@@ -1323,9 +1323,9 @@ impl App {
     }
 
     pub(crate) fn native_settings_contains(&self, x: f32, y: f32) -> bool {
-        // 모달은 창 전체 입력을 받는다 — 카드 밖을 눌러도 뒤 터미널로 새지 않는다.
-        if self.onboarding_modal() {
-            return true;
+        // 안내 패널은 제 자리만 받는다 — 그 밖은 실제 칸이다.
+        if let Some(r) = self.onboarding_panel_rect() {
+            return x >= r.0 && x <= r.0 + r.2 && y >= r.1 && y <= r.1 + r.3;
         }
         self.settings_room_active()
             && self.window.as_ref().is_some_and(|w| {
@@ -2063,9 +2063,6 @@ impl App {
                     self.native_settings_activate_focus();
                 }
             }
-            // 초점 없는 Enter 는 첫 실행 마법사의 「다음」이다 — 아래 `native_onboarding_key` 로 넘긴다.
-            NamedKey::Enter if self.settings_input.is_none() && self.settings_scene.first_run()
-                && self.settings_scene.keyboard_hit().is_none() => return false,
             NamedKey::Enter | NamedKey::Space if self.settings_input.is_none() => {
                 if !repeat && self.settings_scene.keyboard_hit().is_some() {
                     self.settings_scene.arm_activation_key(key);
@@ -2220,8 +2217,7 @@ impl App {
         if self.settings_input.is_none() {
             let activate = matches!(event.logical_key, Key::Named(NamedKey::Enter | NamedKey::Space))
                 || matches!(&event.logical_key, Key::Character(value) if value.as_str() == " ");
-            // 첫 실행 마법사는 초점 없는 Enter 를 「다음」으로 받는다 — 여기서 삼키면 Enter 로 넘어가지 않았다.
-            if activate && !(self.settings_scene.first_run() && self.settings_scene.keyboard_hit().is_none()) {
+            if activate {
                 if modified { return false; }
                 if !event.repeat && self.settings_scene.keyboard_hit().is_some() {
                     self.settings_scene.arm_activation_key(NamedKey::Space);
@@ -2232,9 +2228,6 @@ impl App {
             }
         }
         let Some(field) = self.settings_input else {
-            if self.settings_scene.first_run() {
-                return self.native_onboarding_key(event);
-            }
             let nav = matching_categories(&self.settings_scene.query);
             if nav.is_empty() { return true; }
             let active = active_navigation_category(&nav, self.settings_scene.category());
@@ -4588,12 +4581,6 @@ pub(crate) fn paint_accent_swatches(g: &mut gpu::GpuRenderer, s: &Snapshot, hits
     *y += appearance_preview::paint_accents(g, s, hits, x, *y, w, false);
 }
 
-/// 실제 셸 칸. 높이를 쓴 만큼 `y` 를 내린다.
-pub(crate) fn paint_live_shell(g: &mut gpu::GpuRenderer, s: &Snapshot, hits: &mut Vec<Hit>, x: f32, y: &mut f32, w: f32, height: f32, idle: &str) {
-    appearance_preview::paint_shell_panel(g, s, hits, (x, *y, w, height), idle);
-    *y += height;
-}
-
 fn plain_hint(g: &mut gpu::GpuRenderer, x: f32, y: &mut f32, w: f32, message: &str) {
     let lines = wrap_words(g, message, w, 10.5);
     if lines.is_empty() {
@@ -5407,42 +5394,6 @@ pub(crate) fn paint_onboarding_character_step(
     *y += ROW_H;
     plain_hint(g, x, y, w, "새로 시작하는 캐릭터가 이 이름으로 불러요. 비워 두면 테마의 기본 호칭을 써요.");
     paint_setup_section(g, s, hits, x, y, w, 0);
-}
-
-/// 첫 실행 마법사 머리 — 고른 테마의 고른(없으면 첫) 캐릭터가 지금 고른 터미널 색·강조색을 입고 한마디 한다.
-/// 단계를 넘기며 고른 것이 이 한 장에 쌓여 보인다.
-pub(crate) fn paint_onboarding_character(g: &mut gpu::GpuRenderer, s: &Snapshot, rect: Rect, line: &str) {
-    let (x, y, w, h) = rect;
-    let app_layer = theme::without_settings_layer();
-    let surface = theme::pane_bg();
-    crate::native_controls::panel(g, rect, surface);
-    stroke_round(g, rect, theme::radius_md(), theme::lerp(surface, theme::accent(), 0.55));
-    let ink = theme::enforce_min_contrast(theme::fg(), surface);
-    let dim = theme::lerp(surface, ink, 0.62);
-    let chosen = s.themes.iter().find(|row| row.id == s.character_theme).and_then(|row| {
-        let key = if row.id.is_empty() { kasa_characters::character::BASE_THEME_KEY } else { &row.id };
-        s.theme_rosters.get(key).and_then(|roster| {
-            roster.iter().find(|c| character_choice_selected(s, key, &c.name)).or_else(|| roster.first())
-                .map(|c| (row.id.clone(), c.slug.clone(), c.name.clone(), row.label.clone()))
-        })
-    });
-    let face = (x + 18.0, y + 8.0, ((h - 16.0) * 0.82).min(104.0), h - 16.0);
-    let drawn = chosen.as_ref().is_some_and(|(theme, slug, ..)| draw_face_or_bundled(g, s, theme, slug, face));
-    if !drawn {
-        g.queue_icon("settings-characters", face.0 + (face.2 - 36.0) * 0.5, y + (h - 36.0) * 0.5, 36.0, dim);
-    }
-    let tx = face.0 + face.2 + 18.0;
-    let room = (x + w - tx - 18.0).max(0.0);
-    let (name, theme_label) = chosen.as_ref().map_or(("", "기본 캐릭터"), |(_, _, name, label)| (name.as_str(), label.as_str()));
-    let shown = fit(g, name, room, 17.0, true);
-    g.draw_text(tx, y + 18.0, &shown, gpu::DrawOpts { font_size: 17.0, color: ink, bold: true, italic: false });
-    let label = fit(g, theme_label, room, 11.0, false);
-    draw_text(g, tx, y + 44.0, &label, 11.0, dim, false);
-    let prompt = theme::enforce_contrast_at(theme::accent(), surface, 3.0);
-    draw_text(g, tx, y + h - 40.0, "❯", 14.0, prompt, true);
-    let said = fit(g, line, (room - 20.0).max(0.0), 14.0, false);
-    draw_text(g, tx + 20.0, y + h - 40.0, &said, 14.0, ink, false);
-    drop(app_layer);
 }
 
 fn paint_student_preview(

@@ -2484,9 +2484,9 @@ impl App {
             })
             .flatten();
         let onboarding_title = self.onboarding_modal();
-        let onboarding_snapshot = onboarding_title
-            .then(|| self.native_settings_snapshot(crate::native_onboarding::modal_area((win_px.0 / scale, win_px.1 / scale))))
-            .flatten();
+        let onboarding_snapshot = self
+            .onboarding_panel_rect()
+            .and_then(|panel| self.native_settings_snapshot(panel));
         let mut settings_paint = None;
         // 원격 방 이름 편집칸 — GPU 를 빌리기 전에 읽어 둔다.
         self.info.navigation.rename = self.remote_rename_overlay();
@@ -4501,8 +4501,7 @@ impl App {
                         // SVG 아이콘은 텍스트 글리프 밑으로 깔려(2026-09-14 실측: 학생 pane
                         // 처럼 첫 줄에 글자가 차면 점이 글자 뒤로 숨어 「⋮ 이 안 뜬다」가
                         // 됐다) 흐린 색으로는 아예 안 보였다. 칩은 hover 띠 안에서만.
-                        // 첫 실행 모달 뒤의 칸은 손이 닿지 않는다 — 핸들이 커서를 따라 뜨면 눌러도 되는 줄 안다.
-                        if (on_handle || in_zone) && !onboarding_title {
+                        if on_handle || in_zone {
                             round_rect(g, hx, hy, HANDLE, HANDLE, 6.0, theme::surface_active());
                             g.round_rect_stroke(hx, hy, HANDLE, HANDLE, 6.0, 1.0, theme::border());
                             let dot = 2.5_f32;
@@ -4656,7 +4655,7 @@ impl App {
                 self.handle_menu_hits = menu_hits;
             }
             // A compact side panel covers pane headers and footers as well as terminal cells.
-            if git_col_w > 0.0 {
+            if git_col_w > 0.0 && !onboarding_title {
                 side_column::paint(
                     g,
                     &mut self.git,
@@ -4832,10 +4831,6 @@ impl App {
                 );
             }
             if let Some(snapshot) = onboarding_snapshot.as_ref() {
-                let (ww, wh) = (win_px.0 / scale, win_px.1 / scale);
-                g.rect(0.0, 0.0, ww, wh, [0, 0, 0, 132]);
-                let (x, y, w, h) = snapshot.area;
-                g.round_rect_stroke(x - 1.0, y - 1.0, w + 2.0, h + 2.0, theme::radius_md(), 1.0, theme::border());
                 settings_paint = Some(crate::native_settings::paint(g, snapshot));
             }
             if self.restore_prompt.is_some() {

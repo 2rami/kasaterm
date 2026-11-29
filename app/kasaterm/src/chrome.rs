@@ -1363,7 +1363,10 @@ impl App {
             } else {
                 0.0
             },
-            if self.git.col_visible {
+            // 첫 실행 안내 패널이 오른쪽 기둥 자리를 쓴다 — 실제 첫 칸이 그만큼 줄어 가려지지 않는다.
+            if self.onboarding_modal() {
+                crate::native_onboarding::PANEL_W
+            } else if self.git.col_visible {
                 self.git.col_w_logical
             } else {
                 0.0
@@ -2772,14 +2775,6 @@ impl App {
             _ => {}
         }
         true
-    }
-
-    pub(crate) fn open_settings_inline(
-        &mut self,
-        _event_loop: &ActiveEventLoop,
-        cat: Option<crate::SettingsCat>,
-    ) -> bool {
-        self.open_settings_room(cat)
     }
 
     pub(crate) fn open_settings_window(

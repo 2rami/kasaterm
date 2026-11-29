@@ -609,9 +609,37 @@ impl App {
         self.internal_room_active(crate::internal_room::InternalRoomKind::Settings)
     }
 
-    /// 첫 실행 마법사가 사용자 방 위에 모달로 떠 있다. 설정 방에서 열었으면 방이 그린다.
+    /// 첫 실행 안내 패널이 사용자 방 오른쪽에 떠 있다. 설정 방에서 열었으면 방이 그린다.
     pub(crate) fn onboarding_modal(&self) -> bool {
         self.settings_scene.onboarding_modal() && !self.settings_room_active()
+    }
+
+    /// 안내 패널 자리 — 오른쪽 기둥(창이 좁아 기둥이 작업 영역을 덮으면 창 전체).
+    pub(crate) fn onboarding_panel_rect(&self) -> Option<crate::native_settings::Rect> {
+        if !self.onboarding_modal() {
+            return None;
+        }
+        let window = self.window.as_ref()?;
+        let scale = self.effective_scale();
+        let size = window.inner_size();
+        let (w, h) = (size.width as f32 / scale, size.height as f32 / scale);
+        let panel_w = if self.side_column_covers_workspace() { w } else { self.git_col_w() };
+        Some((w - panel_w, crate::TITLE_HEIGHT, panel_w, (h - crate::TITLE_HEIGHT - self.status_h()).max(1.0)))
+    }
+
+    /// 패널이 키를 받는가 — 패널의 입력칸·선택 상자를 쓰는 동안만. 그 밖의 키는 실제 칸으로 간다.
+    pub(crate) fn onboarding_takes_keys(&self) -> bool {
+        self.onboarding_modal() && (self.settings_input.is_some() || self.settings_scene.dropdown().is_some())
+    }
+
+    /// 안내 패널이 열리고 닫힐 때 칸 폭이 바뀐다 — 셸에 새 크기를 알린다.
+    pub(crate) fn reflow_for_onboarding_panel(&mut self) {
+        let (cols, rows) = self.window_cells();
+        self.resize_backend(cols, rows);
+        self.chrome_dirty = true;
+        if let Some(window) = self.window.as_ref() {
+            window.request_redraw();
+        }
     }
 
     /// 설정 화면이 그리기·입력을 받는다 — 설정 방이거나 첫 실행 모달.
@@ -619,7 +647,8 @@ impl App {
         self.settings_room_active() || self.onboarding_modal()
     }
 
-    /// 첫 실행은 설정 방으로 넘기지 않고 첫 터미널 위에 마법사를 띄운다 — 설정 안에서 시작하는 것처럼 보였다(2026-11-29).
+    /// 첫 실행은 설정 방으로 넘기지 않고 실제 첫 칸 옆에 안내 패널을 띄운다 — 설정 안에서 시작하는 것처럼 보였고,
+    /// 미리보기보다 진짜 칸에서 에이전트를 켜는 것이 먼저다(2026-11-29).
     pub(crate) fn open_onboarding_modal(&mut self) -> bool {
         if !self.settings_scene.first_run() || self.windows.is_empty() {
             return false;
@@ -631,10 +660,7 @@ impl App {
         self.refresh_native_settings_dynamic_cache();
         self.refresh_native_settings_media_cache();
         self.begin_native_onboarding();
-        self.chrome_dirty = true;
-        if let Some(window) = self.window.as_ref() {
-            window.request_redraw();
-        }
+        self.reflow_for_onboarding_panel();
         true
     }
 

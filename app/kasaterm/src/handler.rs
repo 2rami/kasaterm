@@ -3677,7 +3677,12 @@ impl ApplicationHandler<UserEvent> for App {
                     self.restore_picker.wheel(delta);
                     self.chrome_dirty = true;
                     window.request_redraw();
-                } else if self.settings_scene_live() {
+                } else if self.settings_room_active()
+                    || self.onboarding_panel_rect().is_some_and(|r| {
+                        let (cx, cy) = self.cursor_px;
+                        cx >= r.0 && cx <= r.0 + r.2 && cy >= r.1 && cy <= r.1 + r.3
+                    })
+                {
                     self.native_settings_wheel(delta);
                 } else {
                     self.handle_wheel(delta);
@@ -4736,16 +4741,22 @@ impl ApplicationHandler<UserEvent> for App {
                         return;
                     }
                 }
-                // 첫 실행 모달이 떠 있는 동안 좌클릭은 모두 마법사가 받는다 — 뒤 터미널·사이드바로 새지 않게.
-                if self.onboarding_modal() {
-                    if matches!(state, ElementState::Pressed) {
-                        self.last_input_at = Instant::now();
-                        self.native_settings_click(self.cursor_px.0, self.cursor_px.1);
-                    } else {
-                        self.native_settings_end_drag();
+                // 첫 실행 안내 패널 안의 좌클릭은 패널이 받는다. 밖은 실제 칸 그대로 — 칸을 눌러 바로 쓸 수 있다.
+                if let Some(panel) = self.onboarding_panel_rect() {
+                    let (cx, cy) = self.cursor_px;
+                    if cx >= panel.0 && cx <= panel.0 + panel.2 && cy >= panel.1 && cy <= panel.1 + panel.3 {
+                        if matches!(state, ElementState::Pressed) {
+                            self.last_input_at = Instant::now();
+                            self.native_settings_click(cx, cy);
+                        } else {
+                            self.native_settings_end_drag();
+                        }
+                        window.request_redraw();
+                        return;
                     }
-                    window.request_redraw();
-                    return;
+                    if matches!(state, ElementState::Pressed) && self.settings_input.is_some() {
+                        self.native_settings_blur();
+                    }
                 }
                 // File-tree context menu open: a press resolves a menu item or
                 // dismisses the menu. Above every other hit-test so the overlay
@@ -6680,7 +6691,7 @@ impl ApplicationHandler<UserEvent> for App {
                     window.request_redraw();
                     return;
                 }
-                if self.settings_scene_live() {
+                if self.settings_room_active() || self.onboarding_takes_keys() {
                     self.native_settings_ime(ime);
                     return;
                 }
@@ -6974,7 +6985,7 @@ impl ApplicationHandler<UserEvent> for App {
                         }
                     }
                 }
-                if self.settings_scene_live() {
+                if self.settings_room_active() || self.onboarding_takes_keys() {
                     self.native_settings_key(&event);
                     window.request_redraw();
                     return;
@@ -7812,7 +7823,7 @@ impl ApplicationHandler<UserEvent> for App {
 
 impl App {
     pub(crate) fn main_pointer_modal(&self) -> bool {
-        self.main_confirmation_modal() || self.git.commit_modal_open || self.onboarding_modal()
+        self.main_confirmation_modal() || self.git.commit_modal_open
     }
 
     pub(crate) fn main_confirmation_modal(&self) -> bool {

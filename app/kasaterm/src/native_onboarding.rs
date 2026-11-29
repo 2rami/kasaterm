@@ -210,8 +210,10 @@ fn shell_id(label: &str) -> &'static str {
 
 #[derive(Clone, Debug)]
 pub(crate) struct State {
-    /// 마법사 쪽 — `WELCOME`, 단계 1..=4(`STEPS`), `READY`.
-    page: u8,
+    /// 펼친 묶음(설정 묶음 번호). 처음은 에이전트 켜기.
+    open: Option<u8>,
+    /// 한 번이라도 펼쳐 본 묶음 — 접으면 머리에 체크가 선다.
+    visited: [bool; 4],
     details: [bool; 4],
     last_imported: Option<String>,
     data: Arc<Data>,
@@ -228,7 +230,8 @@ pub(crate) struct State {
 impl Default for State {
     fn default() -> Self {
         Self {
-            page: WELCOME,
+            open: Some(2),
+            visited: [false, false, true, false],
             details: [false; 4],
             last_imported: None,
             data: Arc::new(Data::default()),
@@ -275,23 +278,15 @@ impl State {
         }
     }
 
-    /// 환영 쪽은 목록을 읽는 동안에도 넘길 수 있다 — 단계 쪽이 읽는 중 표시를 그린다.
-    fn go(&mut self, page: u8) -> bool {
-        if page > READY {
+    /// 묶음 하나를 펼치거나 접는다 — 한 번에 하나만 펼친다.
+    fn toggle(&mut self, section: u8) -> bool {
+        if section > 3 {
             return false;
         }
-        let changed = self.page != page;
-        self.page = page;
+        self.open = if self.open == Some(section) { None } else { Some(section) };
+        self.visited[section as usize] = true;
         self.notice = None;
-        changed
-    }
-
-    fn next(&mut self) -> bool {
-        self.go((self.page + 1).min(READY))
-    }
-
-    fn back(&mut self) -> bool {
-        self.go(self.page.saturating_sub(1))
+        true
     }
 
     /// 설치는 내려받기까지 몇 분 걸린다 — 3초마다 10분 동안 설치됐나 본다.
@@ -299,17 +294,6 @@ impl State {
         self.installing = Some(provider);
         self.auth_poll = Some((provider, std::time::Instant::now() + std::time::Duration::from_secs(3), 200, false));
         self.auth_generation = None;
-    }
-
-    fn start_auth_poll(&mut self, provider: AccountProvider) {
-        self.auth_poll = Some((
-            provider,
-            std::time::Instant::now() + std::time::Duration::from_secs(1),
-            60,
-            true,
-        ));
-        self.auth_generation = None;
-        self.notice = Some((true, "브라우저에서 로그인을 마쳐 주세요".to_string()));
     }
 
     fn poll_auth(&mut self, proxy: &EventLoopProxy<UserEvent>) -> bool {
@@ -327,7 +311,7 @@ impl State {
             let settled = auth.status != AuthStatus::Checking && (!installing || installed);
             if installing && installed {
                 self.installing = None;
-                self.notice = Some((true, "설치를 확인했어요. 이제 로그인하세요".to_string()));
+                self.notice = Some((true, "설치를 확인했어요. 「켜기」를 누르세요".to_string()));
             }
             let mut data = (*self.data).clone();
             *data.auth_mut(provider) = auth;
@@ -387,8 +371,11 @@ impl State {
         self.notice = Some((ok, text.into()));
     }
 
-    fn force_page_for_capture(&mut self, page: u8) {
-        self.page = page.min(READY);
+    fn force_open_for_capture(&mut self, section: u8) {
+        if section <= 3 {
+            self.open = Some(section);
+            self.visited[section as usize] = true;
+        }
     }
 }
 
@@ -461,16 +448,12 @@ fn take_auth_data(generation: u64, provider: AccountProvider) -> Option<AuthInfo
 pub(crate) enum Action {
     Go(u8),
     ToggleDetails(u8),
-    Back,
-    Next,
     Skip,
     Finish,
     Import(String),
     Font(String),
-    Login(AccountProvider),
-    CancelLogin,
-    Preferred(AccountProvider),
     Install(AccountProvider),
+    Launch(AccountProvider),
     Shell(String),
 }
 
@@ -481,7 +464,8 @@ pub(crate) struct Snapshot {
     scroll: f32,
     shell: String,
     theme: String,
-    preferred_agent: String,
+    /// 실제 첫 칸에서 지금 도는 에이전트.
+    running_agent: Option<AccountProvider>,
     palettes: Arc<Vec<crate::native_settings::PaletteChoice>>,
     state: State,
     language: String,
@@ -506,7 +490,7 @@ pub(crate) fn snapshot(app: &App, area: Rect) -> Snapshot {
         scroll: app.settings_scene.scroll(),
         shell: app.set_shell.clone(),
         theme: theme::theme_name(),
-        preferred_agent: crate::agent_preferences::preferred_agent().to_string(),
+        running_agent: app.active_pane_agent(),
         palettes: app.settings_scene.cache().palettes.clone(),
         state: app.settings_scene.onboarding().clone(),
         language: app.settings_scene.cache().language().to_string(),
@@ -514,14 +498,16 @@ pub(crate) fn snapshot(app: &App, area: Rect) -> Snapshot {
 }
 
 impl App {
-    /// 셸이 있는 단계(모양·에이전트·터미널)에 들어서면 마법사 셸을 연다. 초점은 주지 않는다 —
-    /// Enter·←→ 는 마법사가 받다가, 셸 칸을 누르면 그때부터 셸이 받는다.
-    fn sync_onboarding_shell(&mut self) {
-        let page = self.settings_scene.onboarding().page;
-        let wants = (1..=STEPS.len() as u8).contains(&page) && STEPS[(page - 1) as usize].0 != 0;
-        if wants && !self.settings_scene.appearance_shell.running() {
-            self.settings_scene.appearance_shell.open(&self.set_shell);
-            self.settings_scene.appearance_shell.blur();
+    /// 실제 첫 칸(지금 칸)에서 도는 에이전트 — 안내 패널이 「켜기」 대신 켜져 있다고 보인다.
+    pub(crate) fn active_pane_agent(&self) -> Option<AccountProvider> {
+        let ws = self.ws.lock().ok()?;
+        let pane = ws.active_pane.clone()?;
+        let pid = ws.active_tab_pid(&pane);
+        drop(ws);
+        match self.pty.get(&pid)?.active_agent()? {
+            kasa_pty::AgentKind::Claude => Some(AccountProvider::Claude),
+            kasa_pty::AgentKind::Codex => Some(AccountProvider::Codex),
+            _ => None,
         }
     }
 
@@ -531,13 +517,12 @@ impl App {
                 if let Ok(step) = step.parse::<u8>() {
                     self.settings_scene
                         .onboarding_mut()
-                        .force_page_for_capture(step);
+                        .force_open_for_capture(step);
                 }
             }
             self.settings_scene
                 .onboarding_mut()
                 .request_load(&self.proxy);
-            self.sync_onboarding_shell();
         }
     }
 
@@ -572,24 +557,6 @@ impl App {
         }
     }
 
-    pub(crate) fn native_onboarding_key(&mut self, event: &winit::event::KeyEvent) -> bool {
-        use winit::event::ElementState;
-        use winit::keyboard::{Key, NamedKey};
-        if event.state != ElementState::Pressed || !self.settings_scene.first_run() {
-            return false;
-        }
-        let ready = self.settings_scene.onboarding().page == READY;
-        let action = match event.logical_key {
-            Key::Named(NamedKey::ArrowLeft) => Action::Back,
-            Key::Named(NamedKey::ArrowRight) => Action::Next,
-            Key::Named(NamedKey::Enter) if ready || self.host_mod() => Action::Finish,
-            Key::Named(NamedKey::Enter) => Action::Next,
-            _ => return true,
-        };
-        self.native_onboarding_action(action);
-        true
-    }
-
     pub(crate) fn native_onboarding_action(&mut self, action: Action) {
         match action {
             Action::ToggleDetails(section) => {
@@ -602,25 +569,9 @@ impl App {
                     *details = !*details;
                 }
             }
-            Action::Go(step) => {
-                if self.settings_scene.onboarding_mut().go(step) {
+            Action::Go(section) => {
+                if self.settings_scene.onboarding_mut().toggle(section) {
                     self.native_settings_blur();
-                    self.settings_scene.reset_scroll();
-                    self.sync_onboarding_shell();
-                }
-            }
-            Action::Back => {
-                if self.settings_scene.onboarding_mut().back() {
-                    self.native_settings_blur();
-                    self.settings_scene.reset_scroll();
-                    self.sync_onboarding_shell();
-                }
-            }
-            Action::Next => {
-                if self.settings_scene.onboarding_mut().next() {
-                    self.native_settings_blur();
-                    self.settings_scene.reset_scroll();
-                    self.sync_onboarding_shell();
                 }
             }
             Action::Skip => self.finish_native_onboarding(None, true),
@@ -672,62 +623,26 @@ impl App {
                     .onboarding_mut()
                     .set_notice(false, error),
             },
-            Action::Login(provider) => {
-                if settings::hidden_login_running() {
-                    self.settings_scene
-                        .onboarding_mut()
-                        .set_notice(false, "다른 로그인이 끝난 뒤 다시 시도해 주세요");
-                    return;
-                }
-                self.settings_apply(match provider {
-                    AccountProvider::Claude => SettingsAction::AddClaudeAccount,
-                    AccountProvider::Codex => SettingsAction::AddCodexAccount,
-                });
-                if settings::hidden_login_running() {
-                    self.settings_scene
-                        .onboarding_mut()
-                        .start_auth_poll(provider);
-                }
-            }
-            Action::CancelLogin => {
-                settings::cancel_hidden_login();
-                self.settings_scene.onboarding_mut().auth_poll = None;
-                self.settings_scene.onboarding_mut().auth_generation = None;
-                self.settings_scene
-                    .onboarding_mut()
-                    .set_notice(true, "로그인을 취소했어요");
-            }
-            Action::Preferred(provider) => {
-                if self
-                    .settings_scene
-                    .onboarding()
-                    .data
-                    .auth(provider)
-                    .logged_in()
-                {
-                    self.settings_apply(SettingsAction::PreferredAgent(match provider {
-                        AccountProvider::Claude => "claude",
-                        AccountProvider::Codex => "codex",
-                    }));
-                    self.settings_scene.refresh_cache();
-                }
-            }
             Action::Install(provider) => {
-                // 설치는 마법사 안의 실제 셸에서 돈다 — 진행·오류를 그 자리에서 보고, 끝나면 「로그인」으로 바뀐다.
+                // 설치는 실제 첫 칸에서 돈다 — 진행·오류를 그 자리에서 보고, 끝나면 「켜기」로 바뀐다.
                 let (command, note) = install_command(provider);
-                self.settings_scene.appearance_shell.open(&self.set_shell);
-                self.settings_scene.appearance_shell.send(format!("{command}\r").as_bytes());
+                self.send_bytes(format!("{command}\r").as_bytes());
                 let state = self.settings_scene.onboarding_mut();
                 state.start_install_poll(provider);
                 state.set_notice(true, note);
+            }
+            Action::Launch(provider) => {
+                let command = match provider {
+                    AccountProvider::Claude => "claude",
+                    AccountProvider::Codex => "codex",
+                };
+                self.send_bytes(format!("{command}\r").as_bytes());
+                self.settings_scene.onboarding_mut().set_notice(true, "왼쪽 칸에서 켜고 있어요. 처음이면 거기서 로그인을 물어요");
             }
             Action::Shell(id) => match onboarding::apply_default_shell(&id) {
                 Ok(path) => {
                     self.set_shell = path;
                     self.settings_scene.onboarding_mut().set_shell(id);
-                    // 고른 셸로 미리보기 셸을 다시 연다 — 첫 칸이 어떻게 뜰지 그 자리에서 본다.
-                    self.settings_scene.appearance_shell.close();
-                    self.sync_onboarding_shell();
                 }
                 Err(error) => self
                     .settings_scene
@@ -774,9 +689,9 @@ impl App {
         };
         match result {
             Ok(()) => {
-                self.settings_scene.appearance_shell.close();
                 self.settings_scene.finish_onboarding();
                 self.return_from_settings_room();
+                self.reflow_for_onboarding_panel();
             }
             Err(error) => self
                 .settings_scene
@@ -786,35 +701,16 @@ impl App {
     }
 }
 
-/// 마법사가 떠 있는 동안의 창 제목.
+/// 첫 실행 안내 패널이 떠 있는 동안의 창 제목.
 pub(crate) const TITLE: &str = "kasaterm 시작하기";
 
-/// 마법사 쪽 번호. 단계 쪽은 1..=4 로 `STEPS` 를 차례로 보인다.
-pub(crate) const WELCOME: u8 = 0;
-pub(crate) const READY: u8 = 5;
+/// 오른쪽 안내 패널 폭. 왼쪽 실제 칸이 이만큼 줄어든다.
+pub(crate) const PANEL_W: f32 = 380.0;
 
-/// 단계 순서와 그 단계가 그리는 설정 묶음(0 캐릭터 · 1 모양 · 2 코딩 에이전트 · 3 터미널).
-/// 고르는 재미가 큰 모양을 앞에, 손이 가장 많이 가는 터미널을 끝에 둔다.
-const STEPS: [(u8, &str, &str); 4] = [
-    (1, "모양 고르기", "화면 색과 모서리, 강조색을 고르세요"),
-    (0, "캐릭터 고르기", "칸마다 함께할 캐릭터 테마를 고르세요"),
-    (2, "코딩 에이전트 연결", "첫 터미널에서 쓸 에이전트를 고르고 로그인하세요"),
-    (3, "터미널 설정", "새 칸이 쓸 셸과 글자 크기, 글꼴을 고르세요"),
-];
+/// 패널 묶음 순서 — 에이전트를 켜는 것이 먼저다. 값은 설정 묶음 번호(0 캐릭터 · 1 모양 · 2 코딩 에이전트 · 3 터미널).
+const ORDER: [u8; 4] = [2, 1, 0, 3];
 
-const SECTION_LABELS: [&str; 4] = ["캐릭터", "모양", "코딩 에이전트", "터미널"];
-
-/// 미리보기 캐릭터가 단계마다 하는 말 — `STEPS` 순서, 마지막은 준비 끝.
-const LINES: [&str; 5] = [
-    "어떤 색이 좋아? 고르면 바로 바뀌어",
-    "같이 다닐 친구들을 골라 줘",
-    "같이 일할 에이전트를 깔고 로그인하자",
-    "마지막이야. 셸이랑 글꼴만 정하자",
-    "준비 끝! 터미널을 열자",
-];
-
-/// 환영 쪽에 서는 두 주인공.
-const WELCOME_FACES: [&str; 2] = ["kasa_tsuyu", "kasa_ame"];
+const SECTION_LABELS: [&str; 4] = ["캐릭터", "모양", "에이전트 켜기", "터미널"];
 
 pub(crate) fn paint(
     g: &mut gpu::GpuRenderer,
@@ -822,28 +718,13 @@ pub(crate) fn paint(
     settings: &crate::native_settings::Snapshot,
 ) -> crate::native_settings::PaintOutput {
     crate::native_strings::set_language(&snapshot.language);
-    use crate::native_settings::{PaintOutput, Target};
+    use crate::native_settings::{HitCursor, PaintOutput, Target};
     let (ax, ay, aw, ah) = snapshot.area;
-    let page = snapshot.state.page;
+    let (mx, mw) = (ax + 20.0, (aw - 40.0).max(1.0));
     let mut hits = Vec::new();
     let mut caret_rect = None;
-    g.rect(ax, ay, aw, ah, theme::bg());
-    if page == WELCOME {
-        paint_welcome(g, snapshot, &mut hits, snapshot.area);
-        return PaintOutput {
-            hits,
-            dropdown_scroll_max: 0.0,
-            content_h: ah,
-            view_h: ah,
-            caret_rect: None,
-            multiline_layouts: Vec::new(),
-            motion_preview_visible: false,
-            weather_preview: None,
-            appearance_scroll: None,
-            preview_shell_size: None,
-        };
-    }
-    let (mx, mw) = wizard_column(ax, aw);
+    g.rect(ax, ay, aw, ah, theme::panel_bg());
+    g.rect(ax, ay, 1.0, ah, theme::border());
     let feedback = snapshot
         .state
         .notice
@@ -856,67 +737,73 @@ pub(crate) fn paint(
                 .restart_required
                 .then_some((true, "새 글꼴은 kasaterm을 다시 열면 적용돼요."))
         });
-    let footer_h = if feedback.is_some() { 102.0 } else { 62.0 };
-    let header_h = 230.0;
-    crate::native_settings::paint_onboarding_character(g, settings, (mx, ay + 20.0, mw, 122.0), LINES[(page - 1) as usize]);
-    dots(g, snapshot, &mut hits, mx + mw / 2.0, ay + 156.0, page);
-    let (title, hint) = if page == READY {
-        ("준비 끝!", "고른 값으로 첫 터미널을 열어요. 바꾸고 싶은 줄은 「변경」을 누르세요.")
-    } else {
-        let (_, title, hint) = STEPS[(page - 1) as usize];
-        (title, hint)
-    };
-    text(g, mx, ay + 172.0, title, 20.0, theme::text(), true);
-    let hint = fit(g, hint, mw, 11.5, false);
-    text(g, mx, ay + 204.0, &hint, 11.5, theme::text_dim(), false);
-    let body_top = ay + header_h;
-    let view_h = (ah - header_h - footer_h - 8.0).max(1.0);
-    // 스테퍼는 본문 밖이다 — 본문 자르기에 같이 넣으면 단계를 눌러도 안 넘어간다.
-    let header_hits = hits.len();
-    g.push_clip(mx, body_top, mw, view_h);
-    let mut y = body_top + 8.0 - snapshot.scroll;
+    let footer_h = if feedback.is_some() { 96.0 } else { 58.0 };
+    text(g, mx, ay + 18.0, TITLE, 15.0, theme::text(), true);
+    let hint = crate::native_settings::wrap_words(g, "왼쪽이 실제 첫 터미널이에요. 여기서 고르면 바로 반영되고, 칸을 눌러 그대로 써도 돼요.", mw, 11.0);
+    for (i, line) in hint.iter().take(2).enumerate() {
+        text(g, mx, ay + 44.0 + i as f32 * 17.0, line, 11.0, theme::text_dim(), false);
+    }
+    let body_top = ay + 86.0;
+    let view_h = (ah - 86.0 - footer_h).max(1.0);
+    g.push_clip(ax, body_top, aw, view_h);
+    let mut y = body_top - snapshot.scroll;
     if !snapshot.state.loaded {
         loading_slab(g, mx, &mut y, mw);
-    } else if page == READY {
-        paint_ready(g, snapshot, settings, &mut hits, mx, &mut y, mw);
     } else {
-        let section = STEPS[(page - 1) as usize].0;
-        paint_step(g, snapshot, settings, &mut hits, &mut caret_rect, mx, &mut y, mw, section);
+        for (index, section) in ORDER.into_iter().enumerate() {
+            let open = snapshot.state.open == Some(section);
+            let row = (ax, y, aw, 56.0);
+            let done = section_done(snapshot, settings, section);
+            let dot = (mx, y + 17.0, 22.0, 22.0);
+            if done {
+                round_rect(g, dot.0, dot.1, dot.2, dot.3, 11.0, theme::accent());
+                g.queue_icon("check", dot.0 + 5.0, dot.1 + 5.0, 12.0, theme::bg());
+            } else {
+                g.round_rect_stroke(dot.0, dot.1, dot.2, dot.3, 11.0, 1.5, if open { theme::accent() } else { theme::border() });
+                let number = (index + 1).to_string();
+                let nw = g.measure_chrome_text(&number, 11.5, true);
+                text(g, dot.0 + (22.0 - nw) / 2.0, dot.1 + 4.0, &number, 11.5, if open { theme::accent() } else { theme::text_dim() }, true);
+            }
+            text(g, mx + 34.0, y + 12.0, SECTION_LABELS[section as usize], 13.0, theme::text(), true);
+            let value = fit(g, &quick_value(snapshot, settings, section), mw - 60.0, 11.0, false);
+            text(g, mx + 34.0, y + 32.0, &value, 11.0, theme::text_dim(), false);
+            g.queue_icon(if open { "chevron-down" } else { "chevron-right" }, mx + mw - 16.0, y + 20.0, 16.0, theme::text_dim());
+            hit(&mut hits, Target::Onboarding(Action::Go(section)), row, HitCursor::Pointer);
+            g.hover_pointer |= inside(row, snapshot.cursor);
+            y += 56.0;
+            if open {
+                y += 4.0;
+                paint_section(g, snapshot, settings, &mut hits, &mut caret_rect, mx, &mut y, mw, section);
+                y += 14.0;
+            }
+            divider(g, mx, y, mw);
+        }
     }
-    let mut content_hits = hits.split_off(header_hits);
+    let mut content_hits = std::mem::take(&mut hits);
     clip_hits(g, &mut content_hits);
     hits.extend(content_hits);
     g.pop_clip();
 
     divider(g, mx, ay + ah - footer_h, mw);
     if let Some((ok, message)) = feedback {
-        let feedback_y = ay + ah - footer_h + 12.0;
-        g.queue_icon(
-            if ok { "check" } else { "triangle-alert" },
-            mx,
-            feedback_y,
-            14.0,
-            if ok { theme::text_dim() } else { theme::danger() },
-        );
-        let shown = fit(g, message, mw - 24.0, 11.5, false);
-        text(g, mx + 24.0, feedback_y + 1.0, &shown, 11.5, theme::text(), false);
+        let lines = crate::native_settings::wrap_words(g, message, mw - 22.0, 11.0);
+        let fy = ay + ah - footer_h + 10.0;
+        g.queue_icon(if ok { "check" } else { "triangle-alert" }, mx, fy + 1.0, 13.0, if ok { theme::text_dim() } else { theme::danger() });
+        for (i, line) in lines.iter().take(2).enumerate() {
+            text(g, mx + 20.0, fy + i as f32 * 16.0, line, 11.0, theme::text(), false);
+        }
     }
-    let row_y = ay + ah - 47.0;
-    if page != READY {
-        text_button(g, snapshot, &mut hits, (mx, row_y, 100.0, 32.0), "건너뛰기", Target::Onboarding(Action::Skip));
-    }
-    let forward = (mx + mw - 120.0, row_y, 120.0, 32.0);
-    text_button(g, snapshot, &mut hits, (forward.0 - 88.0, row_y, 80.0, 32.0), "이전", Target::Onboarding(Action::Back));
-    if page == READY && !snapshot.state.loaded {
-        stroke(g, forward, theme::border());
-        text(g, forward.0 + 24.0, forward.1 + 9.0, "확인 중…", 11.5, theme::text_mute(), false);
-    } else if page == READY {
-        button(g, snapshot, &mut hits, forward, "터미널 열기", Target::Onboarding(Action::Finish), true);
+    let row_y = ay + ah - 44.0;
+    text_button(g, snapshot, &mut hits, (mx - 8.0, row_y, 84.0, 30.0), "나중에", Target::Onboarding(Action::Skip));
+    let finish = (mx + mw - 104.0, row_y, 104.0, 30.0);
+    if snapshot.state.loaded {
+        button(g, snapshot, &mut hits, finish, "끝내기", Target::Onboarding(Action::Finish), true);
     } else {
-        button(g, snapshot, &mut hits, forward, "다음", Target::Onboarding(Action::Next), true);
+        stroke(g, finish, theme::border());
+        text(g, finish.0 + 22.0, finish.1 + 8.0, "확인 중…", 11.5, theme::text_mute(), false);
     }
-    let content_h = (y + snapshot.scroll - body_top + 18.0).max(view_h);
-    crate::native_settings::paint_scroll_affordance(g, mx, body_top, mw + 14.0, view_h, content_h, snapshot.scroll);
+    let content_h = (y + snapshot.scroll - body_top + 12.0).max(view_h);
+    crate::native_settings::paint_scroll_affordance(g, ax, body_top, aw - 4.0, view_h, content_h, snapshot.scroll);
     PaintOutput {
         hits,
         dropdown_scroll_max: 0.0,
@@ -931,91 +818,17 @@ pub(crate) fn paint(
     }
 }
 
-/// 첫 터미널 위에 뜨는 마법사 카드(최대 820×760). 창이 작으면 바깥 여백 24 만 남긴다.
-pub(crate) fn modal_area(window: (f32, f32)) -> Rect {
-    let w = (window.0 - 48.0).clamp(1.0, 820.0);
-    let h = (window.1 - 48.0).clamp(1.0, 760.0);
-    ((window.0 - w) / 2.0, (window.1 - h) / 2.0, w, h)
-}
-
-/// 읽기 열 — 옆 목록 없이 가운데 한 줄. 좁은 창에서는 양옆 20px 만 남긴다.
-fn wizard_column(ax: f32, width: f32) -> (f32, f32) {
-    let content = (width - 40.0).clamp(1.0, 720.0);
-    (ax + (width - content) / 2.0, content)
-}
-
-/// 미리보기 아래 진행 점 — 지금 단계는 긴 알약, 지난 단계까지 강조색. 누르면 그 단계로 간다.
-fn dots(g: &mut gpu::GpuRenderer, s: &Snapshot, hits: &mut Vec<crate::native_settings::Hit>, cx: f32, y: f32, page: u8) {
-    use crate::native_settings::{HitCursor, Target};
-    let widths: Vec<f32> = (1..=STEPS.len()).map(|step| if step == page as usize { 22.0 } else { 8.0 }).collect();
-    let total = widths.iter().sum::<f32>() + 8.0 * (STEPS.len() - 1) as f32;
-    let mut x = cx - total / 2.0;
-    for (index, w) in widths.iter().enumerate() {
-        let step = index as u8 + 1;
-        let on = step <= page;
-        round_rect(g, x, y, *w, 8.0, 4.0, if on { theme::accent() } else { theme::border() });
-        let rect = (x - 4.0, y - 8.0, w + 8.0, 24.0);
-        hit(hits, Target::Onboarding(Action::Go(step)), rect, HitCursor::Pointer);
-        g.hover_pointer |= inside(rect, s.cursor);
-        x += w + 8.0;
+/// 묶음 머리의 체크 — 에이전트는 실제 칸에서 켜졌거나 로그인됐을 때, 나머지는 한 번 펼쳐 본 뒤.
+fn section_done(s: &Snapshot, settings: &crate::native_settings::Snapshot, section: u8) -> bool {
+    if section == 2 {
+        let provider = if settings.preferred_agent == "codex" { AccountProvider::Codex } else { AccountProvider::Claude };
+        return s.running_agent.is_some() || s.state.data.auth(provider).logged_in();
     }
+    s.state.visited[section as usize] && s.state.open != Some(section)
 }
-
-fn paint_welcome(
-    g: &mut gpu::GpuRenderer,
-    s: &Snapshot,
-    hits: &mut Vec<crate::native_settings::Hit>,
-    area: Rect,
-) {
-    use crate::native_settings::Target;
-    let (ax, ay, aw, ah) = area;
-    let cx = ax + aw / 2.0;
-    let face = (aw.min(ah) * 0.16).clamp(84.0, 132.0);
-    let block_h = face + 28.0 + 40.0 + 64.0 + 38.0 + 52.0;
-    let mut y = ay + ((ah - block_h) / 2.0).max(24.0);
-    let gap = 18.0;
-    let mut fx = cx - (face * WELCOME_FACES.len() as f32 + gap * (WELCOME_FACES.len() - 1) as f32) / 2.0;
-    for slug in WELCOME_FACES {
-        let key = format!("onboarding-face:{slug}");
-        if !g.has_image(&key) {
-            if let Some(image) = kasa_characters::bundled::portrait(slug).and_then(|bytes| image::load_from_memory(bytes).ok()) {
-                let rgba = image.to_rgba8();
-                g.upload_image(&key, rgba.as_raw(), rgba.width(), rgba.height());
-            }
-        }
-        if g.has_image(&key) {
-            g.queue_image_above(&key, fx, y, face, face);
-        }
-        fx += face + gap;
-    }
-    y += face + 28.0;
-    centered(g, cx, y, "kasaterm에 오신 걸 환영해요", 26.0, theme::text(), true);
-    y += 40.0;
-    for line in [
-        "AI 에이전트와 함께 쓰는 터미널이에요.",
-        "모양 · 캐릭터 · 에이전트 · 터미널, 네 가지만 고르면 바로 시작해요.",
-    ] {
-        centered(g, cx, y, line, 12.5, theme::text_dim(), false);
-        y += 22.0;
-    }
-    y += 20.0;
-    button(g, s, hits, (cx - 90.0, y, 180.0, 38.0), "시작하기", Target::Onboarding(Action::Next), true);
-    y += 52.0;
-    text_button(g, s, hits, (cx - 60.0, y, 120.0, 28.0), "건너뛰기", Target::Onboarding(Action::Skip));
-    centered(g, cx, ay + ah - 36.0, "고른 값은 나중에 설정에서 언제든 바꿀 수 있어요.", 11.0, theme::text_mute(), false);
-}
-
-fn centered(g: &mut gpu::GpuRenderer, cx: f32, y: f32, value: &str, size: f32, color: [u8; 4], bold: bool) {
-    let shown = crate::native_strings::text(value);
-    let w = g.measure_chrome_text(&shown, size, bold);
-    text(g, cx - w / 2.0, y, value, size, color, bold);
-}
-
-/// 실제 셸 칸의 높이 — 프롬프트와 설치 출력 몇 줄이 보인다.
-const SHELL_H: f32 = 140.0;
 
 #[allow(clippy::too_many_arguments)]
-fn paint_step(
+fn paint_section(
     g: &mut gpu::GpuRenderer,
     s: &Snapshot,
     settings: &crate::native_settings::Snapshot,
@@ -1028,11 +841,9 @@ fn paint_step(
 ) {
     use crate::native_settings as ns;
     match section {
-        // 모양: 카드를 고르면 바로 아래 실제 셸이 그 색으로 바뀐다. 강조색은 설정과 같은 둥근 견본이다.
+        2 => paint_agents(g, s, hits, x, y, w),
         1 => {
             ns::paint_featured_palettes(g, settings, hits, x, y, w);
-            ns::paint_live_shell(g, settings, hits, x, y, w, SHELL_H, "셸을 여는 중…");
-            *y += 22.0;
             ns::paint_accent_swatches(g, settings, hits, x, y, w);
             ns::paint_theme_choices(g, settings, hits, x, y, w);
             if matches!(s.state.data.platform, "macos" | "windows") {
@@ -1042,25 +853,16 @@ fn paint_step(
                 }
             }
         }
-        // 에이전트: 「설치」 가 이 셸에서 공식 설치를 돌린다.
-        2 => {
-            paint_auth(g, s, hits, x, y, w);
-            ns::paint_live_shell(g, settings, hits, x, y, w, SHELL_H, "셸을 여는 중…");
-            *y += 22.0;
-            ns::paint_setup_section(g, settings, hits, x, y, w, section);
-        }
-        3 => {
+        0 => ns::paint_onboarding_character_step(g, settings, hits, caret, x, y, w),
+        _ => {
             ns::paint_setup_section(g, settings, hits, x, y, w, section);
             onboarding_shell_field(g, settings, hits, caret, x, *y, w);
             *y += 68.0;
-            ns::paint_live_shell(g, settings, hits, x, y, w, SHELL_H, "셸을 여는 중…");
-            *y += 12.0;
             details_toggle(g, s, hits, x, y, w, section, "터미널 글꼴");
             if s.state.details[section as usize] {
                 paint_fonts(g, s, hits, x, y, w);
             }
         }
-        _ => ns::paint_onboarding_character_step(g, settings, hits, caret, x, y, w),
     }
 }
 
@@ -1090,33 +892,49 @@ fn details_toggle(
     *y += 40.0;
 }
 
-fn paint_ready(
+/// 에이전트 줄 — 없으면 「설치」(실제 칸에서 공식 설치), 있으면 「켜기」(실제 칸에서 실행). 칸에서 돌고 있으면 그렇다고만.
+/// 로그인은 처음 켤 때 에이전트가 직접 묻는다.
+fn paint_agents(
     g: &mut gpu::GpuRenderer,
     s: &Snapshot,
-    settings: &crate::native_settings::Snapshot,
     hits: &mut Vec<crate::native_settings::Hit>,
     x: f32,
     y: &mut f32,
     w: f32,
 ) {
     use crate::native_settings::Target;
-    for (index, (section, _, _)) in STEPS.iter().enumerate() {
-        let value = quick_value(s, settings, *section);
-        text(g, x, *y + 10.0, SECTION_LABELS[*section as usize], 12.5, theme::text(), true);
-        let shown = fit(g, &value, w - 100.0, 11.5, false);
-        text(g, x, *y + 32.0, &shown, 11.5, theme::text_dim(), false);
-        text_button(g, s, hits, (x + w - 64.0, *y + 14.0, 64.0, 28.0), "변경", Target::Onboarding(Action::Go(index as u8 + 1)));
-        divider(g, x, *y + 59.0, w);
-        *y += 60.0;
+    for provider in [AccountProvider::Claude, AccountProvider::Codex] {
+        let auth = s.state.data.auth(provider);
+        let rect = (x, *y, w, 52.0);
+        g.queue_icon(provider.icon(), rect.0 + 2.0, rect.1 + 15.0, 20.0, theme::text());
+        text(g, rect.0 + 34.0, rect.1 + 9.0, provider.label(), 12.5, theme::text(), true);
+        let running = s.running_agent == Some(provider);
+        let status = if running {
+            "왼쪽 칸에서 켜져 있어요"
+        } else if s.state.installing == Some(provider) {
+            "왼쪽 칸에서 설치하고 있어요"
+        } else {
+            auth_label(auth.status)
+        };
+        let shown = fit(g, auth.account.as_deref().filter(|_| !running).unwrap_or(status), w - 130.0, 11.0, false);
+        text(g, rect.0 + 34.0, rect.1 + 29.0, &shown, 11.0, theme::text_dim(), false);
+        let slot = (rect.0 + rect.2 - 72.0, rect.1 + 13.0, 72.0, 26.0);
+        if running {
+            g.queue_icon("check", slot.0 + 50.0, slot.1 + 6.0, 14.0, theme::accent());
+        } else if s.state.installing == Some(provider) {
+            g.queue_icon("rotate-cw", slot.0 + 50.0, slot.1 + 6.0, 14.0, theme::text_mute());
+        } else if auth.status == AuthStatus::NotInstalled {
+            button(g, s, hits, slot, "설치", Target::Onboarding(Action::Install(provider)), true);
+        } else if auth.status != AuthStatus::Checking {
+            button(g, s, hits, slot, "켜기", Target::Onboarding(Action::Launch(provider)), true);
+        }
+        divider(g, x, rect.1 + 51.0, w);
+        *y += 52.0;
     }
-    let provider = if settings.preferred_agent == "codex" { AccountProvider::Codex } else { AccountProvider::Claude };
-    if s.state.data.auth(provider).status == AuthStatus::NotInstalled {
-        *y += 18.0;
-        g.queue_icon("triangle-alert", x, *y + 6.0, 14.0, theme::text_dim());
-        let message = fit(g, "에이전트가 아직 설치되지 않았어요. 에이전트 단계에서 바로 설치할 수 있어요", w - 150.0, 11.5, false);
-        text(g, x + 22.0, *y + 7.0, &message, 11.5, theme::text(), false);
-        button(g, s, hits, (x + w - 104.0, *y, 104.0, 26.0), "설치하러 가기", Target::Onboarding(Action::Go(3)), true);
-        *y += 40.0;
+    *y += 8.0;
+    for line in crate::native_settings::wrap_words(g, "처음 켜면 에이전트가 직접 로그인을 물어요. 인증정보는 각 도구가 보관하고 kasaterm은 저장하지 않아요.", w, 10.5) {
+        text(g, x, *y, &line, 10.5, theme::text_dim(), false);
+        *y += 16.0;
     }
 }
 
@@ -1333,172 +1151,6 @@ pub(crate) fn paint_fonts(
     }
 }
 
-fn paint_auth(
-    g: &mut gpu::GpuRenderer,
-    s: &Snapshot,
-    hits: &mut Vec<crate::native_settings::Hit>,
-    x: f32,
-    y: &mut f32,
-    w: f32,
-) {
-    section(
-        g,
-        x,
-        y,
-        "첫 터미널에서 먼저 쓸 Agent",
-        "로그인된 항목을 기본으로 고를 수 있습니다",
-    );
-    for provider in [AccountProvider::Claude, AccountProvider::Codex] {
-        auth_row(g, s, hits, x, y, w, provider);
-    }
-    *y += 12.0;
-    // 목업: 채움 없이 회색 왼쪽 선 하나에 작은 안내문.
-    let rect = (x, *y, w, 36.0);
-    g.rect(rect.0, rect.1, 2.0, rect.3, theme::border());
-    text(
-        g,
-        rect.0 + 14.0,
-        rect.1 + 11.0,
-        "인증정보는 각 도구가 보관하고, kasaterm은 토큰이나 비밀번호를 저장하지 않아요.",
-        11.0,
-        theme::text_dim(),
-        false,
-    );
-    *y += 48.0;
-}
-
-fn auth_row(
-    g: &mut gpu::GpuRenderer,
-    s: &Snapshot,
-    hits: &mut Vec<crate::native_settings::Hit>,
-    x: f32,
-    y: &mut f32,
-    w: f32,
-    provider: AccountProvider,
-) {
-    use crate::native_settings::Target;
-    let auth = s.state.data.auth(provider);
-    let selected = s.preferred_agent
-        == match provider {
-            AccountProvider::Claude => "claude",
-            AccountProvider::Codex => "codex",
-        };
-    let rect = (x, *y, w, 56.0);
-    if selected {
-        // 목업 .sel — 행을 살짝 감싸는 강조색 테두리만.
-        g.round_rect_stroke(
-            rect.0 - 8.0,
-            rect.1 + 3.0,
-            rect.2 + 16.0,
-            rect.3 - 6.0,
-            theme::radius_md().min(5.0),
-            1.0,
-            theme::accent(),
-        );
-    }
-    g.queue_icon(
-        provider.icon(),
-        rect.0 + 2.0,
-        rect.1 + 17.0,
-        22.0,
-        theme::text(),
-    );
-    let label = provider.label();
-    text(
-        g,
-        rect.0 + 40.0,
-        rect.1 + 10.0,
-        label,
-        12.5,
-        theme::text(),
-        true,
-    );
-    if selected {
-        let lw = g.measure_chrome_text(label, 12.5, true);
-        text(
-            g,
-            rect.0 + 46.0 + lw,
-            rect.1 + 11.0,
-            "기본",
-            11.0,
-            theme::accent(),
-            false,
-        );
-    }
-    text(
-        g,
-        rect.0 + 40.0,
-        rect.1 + 31.0,
-        auth.account
-            .as_deref()
-            .unwrap_or_else(|| auth_label(auth.status)),
-        11.0,
-        theme::text_dim(),
-        false,
-    );
-    if auth.logged_in() {
-        if !selected {
-            text_button(
-                g,
-                s,
-                hits,
-                (rect.0 + rect.2 - 72.0, rect.1 + 15.0, 72.0, 26.0),
-                "기본으로",
-                Target::Onboarding(Action::Preferred(provider)),
-            );
-        }
-        hit(
-            hits,
-            Target::Onboarding(Action::Preferred(provider)),
-            rect,
-            crate::native_settings::HitCursor::Pointer,
-        );
-    } else if settings::hidden_login_running() {
-        button(
-            g,
-            s,
-            hits,
-            (rect.0 + rect.2 - 64.0, rect.1 + 15.0, 64.0, 26.0),
-            "취소",
-            Target::Onboarding(Action::CancelLogin),
-            false,
-        );
-    } else if auth.status == AuthStatus::LoggedOut {
-        button(
-            g,
-            s,
-            hits,
-            (rect.0 + rect.2 - 64.0, rect.1 + 15.0, 64.0, 26.0),
-            "로그인",
-            Target::Onboarding(Action::Login(provider)),
-            true,
-        );
-    } else if s.state.installing == Some(provider) {
-        g.queue_icon("rotate-cw", rect.0 + rect.2 - 96.0, rect.1 + 21.0, 14.0, theme::text_mute());
-        text(g, rect.0 + rect.2 - 76.0, rect.1 + 21.0, "설치 중…", 11.5, theme::text_dim(), false);
-    } else if auth.status == AuthStatus::NotInstalled {
-        button(
-            g,
-            s,
-            hits,
-            (rect.0 + rect.2 - 64.0, rect.1 + 15.0, 64.0, 26.0),
-            "설치",
-            Target::Onboarding(Action::Install(provider)),
-            true,
-        );
-    } else if auth.status == AuthStatus::Checking {
-        g.queue_icon(
-            "rotate-cw",
-            rect.0 + rect.2 - 22.0,
-            rect.1 + 21.0,
-            14.0,
-            theme::text_mute(),
-        );
-    }
-    divider(g, x, rect.1 + 55.0, w);
-    *y += 56.0;
-}
-
 /// Windows 셸 목록. 직접 경로 칸은 부르는 쪽이 공통 입력칸으로 그린다 — 여기서도 그리면 설정 화면에 경로 칸이 둘 생겼다.
 pub(crate) fn paint_platform(
     g: &mut gpu::GpuRenderer,
@@ -1584,10 +1236,10 @@ fn onboarding_shell_field(
         SettingsInput::Shell, settings.settings_caret, false);
 }
 
-/// 처음 쓰는 PC 는 에이전트가 안 깔려 있다. 마법사 셸에 넣을 공식 설치 명령과 안내.
+/// 처음 쓰는 PC 는 에이전트가 안 깔려 있다. 실제 첫 칸에 넣을 공식 설치 명령과 안내.
 /// Windows 는 첫 셸이 cmd·PowerShell·Git Bash 중 무엇이든 돌도록 PowerShell 을 불러 공식 스크립트를 탄다.
 fn install_command(provider: AccountProvider) -> (&'static str, &'static str) {
-    const RUNNING: &str = "아래 셸에서 설치하고 있어요. 끝나면 「로그인」이 나타나요";
+    const RUNNING: &str = "왼쪽 칸에서 설치하고 있어요. 끝나면 「켜기」가 나타나요";
     match provider {
         AccountProvider::Claude if cfg!(windows) => {
             ("powershell -NoProfile -Command \"irm https://claude.ai/install.ps1 | iex\"", RUNNING)
@@ -1595,7 +1247,7 @@ fn install_command(provider: AccountProvider) -> (&'static str, &'static str) {
         AccountProvider::Claude => ("curl -fsSL https://claude.ai/install.sh | bash", RUNNING),
         AccountProvider::Codex => (
             "npm install -g @openai/codex",
-            "아래 셸에서 설치하고 있어요. Codex 는 Node.js 가 있어야 해요",
+            "왼쪽 칸에서 설치하고 있어요. Codex 는 Node.js 가 있어야 해요",
         ),
     }
 }
@@ -1935,47 +1587,31 @@ mod tests {
     use super::*;
 
     #[test]
-    fn wizard_walks_welcome_steps_and_ready_without_losing_choices() {
+    fn panel_opens_one_section_at_a_time_starting_with_agents() {
         let mut state = State::default();
-        assert_eq!(state.page, WELCOME);
-        // 목록을 읽는 동안에도 환영 쪽에서 넘어간다 — 단계 쪽이 읽는 중 표시를 그린다.
-        assert!(state.next());
-        assert_eq!(state.page, 1);
-        state.loaded = true;
+        assert_eq!(state.open, Some(2));
+        assert!(state.toggle(1));
+        assert_eq!(state.open, Some(1));
+        assert!(state.visited[1]);
         state.details[3] = true;
-        assert!(state.go(4));
-        assert!(state.next());
-        assert_eq!(state.page, READY);
-        assert!(!state.next());
-        assert!(!state.go(READY + 1));
-        assert!(state.back());
-        assert_eq!(state.page, 4);
+        assert!(state.toggle(1));
+        assert_eq!(state.open, None);
+        assert!(!state.toggle(4));
         assert!(state.details[3]);
-        assert!(state.go(WELCOME));
-        assert!(!state.back());
-        assert_eq!(STEPS.iter().map(|step| step.0).collect::<std::collections::BTreeSet<_>>().len(), 4);
+        assert_eq!(ORDER[0], 2, "에이전트 켜기가 맨 위다");
+        assert_eq!(ORDER.iter().copied().collect::<std::collections::BTreeSet<_>>().len(), 4);
     }
 
     #[test]
-    fn wizard_column_stays_inside_window_and_centers() {
-        for width in [320.0, 390.0, 520.0, 640.0, 760.0, 1280.0, 2560.0] {
-            let (x, content) = wizard_column(0.0, width);
-            assert!(content <= 720.0 && content > 0.0);
-            assert!(x >= 20.0 - 0.01 && x + content <= width - 20.0 + 0.01);
-            assert!((x - (width - x - content)).abs() < 0.01);
-        }
-    }
-
-    #[test]
-    fn auth_reload_preserves_page_and_details() {
+    fn auth_reload_preserves_open_section_and_details() {
         let mut state = State::default();
         let mut data = Data::default();
         data.claude.status = AuthStatus::LoggedIn;
         state.apply_loaded(data.clone());
-        state.go(3);
+        state.toggle(3);
         state.details[1] = true;
         state.apply_loaded(data);
-        assert_eq!(state.page, 3);
+        assert_eq!(state.open, Some(3));
         assert!(state.details[1]);
         assert!(state.data.auth(AccountProvider::Claude).logged_in());
     }
@@ -2056,7 +1692,7 @@ mod tests {
     }
 
     #[test]
-    fn login_actions_are_guarded_before_a_second_job_can_spawn() {
+    fn login_job_is_guarded_and_panel_actions_type_into_the_real_pane() {
         let settings = include_str!("settings.rs");
         let spawn = settings
             .split_once("fn spawn_hidden_login(")
@@ -2069,16 +1705,12 @@ mod tests {
             spawn.find("LoginState::Running").unwrap() < spawn.find("std::thread::spawn").unwrap()
         );
 
-        let action = include_str!("native_onboarding.rs")
-            .split_once("Action::Login(provider) =>")
-            .unwrap()
-            .1
-            .split_once("Action::CancelLogin")
-            .unwrap()
-            .0;
-        assert!(
-            action.find("hidden_login_running").unwrap() < action.find("settings_apply").unwrap()
-        );
+        // 안내 패널의 설치·켜기는 숨은 프로세스가 아니라 실제 첫 칸에 명령을 친다 — 사람이 진행과 로그인을 그 자리에서 본다.
+        let source = include_str!("native_onboarding.rs");
+        let install = source.split_once("Action::Install(provider) =>").unwrap().1.split_once("Action::Launch(").unwrap().0;
+        assert!(install.contains("self.send_bytes(") && install.contains("start_install_poll"));
+        let launch = source.split_once("Action::Launch(provider) =>").unwrap().1.split_once("Action::Shell(").unwrap().0;
+        assert!(launch.contains("self.send_bytes(") && !launch.contains("std::process"));
     }
 
     #[test]
