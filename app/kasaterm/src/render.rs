@@ -2483,8 +2483,8 @@ impl App {
                 ))
             })
             .flatten();
-        let onboarding_snapshot = self
-            .onboarding_modal()
+        let onboarding_title = self.onboarding_modal();
+        let onboarding_snapshot = onboarding_title
             .then(|| self.native_settings_snapshot(crate::native_onboarding::modal_area((win_px.0 / scale, win_px.1 / scale))))
             .flatten();
         let mut settings_paint = None;
@@ -2889,7 +2889,10 @@ impl App {
                     .and_then(|id| pane_identities.get(&id))
                     .filter(|identity| identity.machine.remote)
                     .map(|identity| (identity.machine.name.clone(), identity.machine.label.clone()));
-                let title_text: String = {
+                // 첫 실행 마법사가 떠 있는 동안은 뒤 칸 이름 대신 시작 안내가 제목이다.
+                let title_text: String = if onboarding_title {
+                    crate::native_strings::text(crate::native_onboarding::TITLE).into_owned()
+                } else {
                     let ws = self.ws.lock().unwrap();
                     let active = ws.active_pane.clone();
                     // claude code 가 이 pane 의 foreground 프로세스면 타이틀바에
@@ -3092,10 +3095,14 @@ impl App {
                     }
                 }
                 if !self.lite && !title_text.is_empty() {
-                    let icon_name = sb_icons
-                        .get(sb_active)
-                        .copied()
-                        .unwrap_or_else(|| tab_icon_glyph(&title_text));
+                    let icon_name = if onboarding_title {
+                        "sparkles"
+                    } else {
+                        sb_icons
+                            .get(sb_active)
+                            .copied()
+                            .unwrap_or_else(|| tab_icon_glyph(&title_text))
+                    };
                     g.queue_icon(
                         icon_name,
                         start + pad,
@@ -4494,7 +4501,8 @@ impl App {
                         // SVG 아이콘은 텍스트 글리프 밑으로 깔려(2026-09-14 실측: 학생 pane
                         // 처럼 첫 줄에 글자가 차면 점이 글자 뒤로 숨어 「⋮ 이 안 뜬다」가
                         // 됐다) 흐린 색으로는 아예 안 보였다. 칩은 hover 띠 안에서만.
-                        if on_handle || in_zone {
+                        // 첫 실행 모달 뒤의 칸은 손이 닿지 않는다 — 핸들이 커서를 따라 뜨면 눌러도 되는 줄 안다.
+                        if (on_handle || in_zone) && !onboarding_title {
                             round_rect(g, hx, hy, HANDLE, HANDLE, 6.0, theme::surface_active());
                             g.round_rect_stroke(hx, hy, HANDLE, HANDLE, 6.0, 1.0, theme::border());
                             let dot = 2.5_f32;

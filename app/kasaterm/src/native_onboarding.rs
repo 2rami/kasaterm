@@ -747,6 +747,9 @@ impl App {
     }
 }
 
+/// 마법사가 떠 있는 동안의 창 제목.
+pub(crate) const TITLE: &str = "kasaterm 시작하기";
+
 /// 마법사 쪽 번호. 단계 쪽은 1..=4 로 `STEPS` 를 차례로 보인다.
 pub(crate) const WELCOME: u8 = 0;
 pub(crate) const READY: u8 = 5;
@@ -761,6 +764,9 @@ const STEPS: [(u8, &str, &str); 4] = [
 ];
 
 const SECTION_LABELS: [&str; 4] = ["캐릭터", "모양", "코딩 에이전트", "터미널"];
+
+/// 스테퍼에 쓰는 짧은 단계 이름 — `STEPS` 순서.
+const STEP_LABELS: [&str; 4] = ["모양", "캐릭터", "에이전트", "터미널"];
 
 /// 환영 쪽에 서는 두 주인공.
 const WELCOME_FACES: [&str; 2] = ["kasa_tsuyu", "kasa_ame"];
@@ -806,20 +812,21 @@ pub(crate) fn paint(
                 .then_some((true, "새 글꼴은 kasaterm을 다시 열면 적용돼요."))
         });
     let footer_h = if feedback.is_some() { 102.0 } else { 62.0 };
-    let header_h = 104.0;
-    if page == READY {
-        text(g, mx, ay + 30.0, "준비 끝!", 22.0, theme::text(), true);
-        let hint = fit(g, "고른 값으로 첫 터미널을 열어요. 바꾸고 싶은 줄은 「변경」을 누르세요.", mw, 11.5, false);
-        text(g, mx, ay + 68.0, &hint, 11.5, theme::text_dim(), false);
+    let header_h = 128.0;
+    stepper(g, snapshot, &mut hits, mx, ay + 22.0, mw, page);
+    let (title, hint) = if page == READY {
+        ("준비 끝!", "고른 값으로 첫 터미널을 열어요. 바꾸고 싶은 줄은 「변경」을 누르세요.")
     } else {
         let (_, title, hint) = STEPS[(page - 1) as usize];
-        progress(g, mx, ay + 22.0, page);
-        text(g, mx, ay + 44.0, title, 22.0, theme::text(), true);
-        let hint = fit(g, hint, mw, 11.5, false);
-        text(g, mx, ay + 80.0, &hint, 11.5, theme::text_dim(), false);
-    }
+        (title, hint)
+    };
+    text(g, mx, ay + 66.0, title, 20.0, theme::text(), true);
+    let hint = fit(g, hint, mw, 11.5, false);
+    text(g, mx, ay + 98.0, &hint, 11.5, theme::text_dim(), false);
     let body_top = ay + header_h;
     let view_h = (ah - header_h - footer_h - 8.0).max(1.0);
+    // 스테퍼는 본문 밖이다 — 본문 자르기에 같이 넣으면 단계를 눌러도 안 넘어간다.
+    let header_hits = hits.len();
     g.push_clip(mx, body_top, mw, view_h);
     let mut y = body_top + 8.0 - snapshot.scroll;
     if !snapshot.state.loaded {
@@ -830,7 +837,9 @@ pub(crate) fn paint(
         let section = STEPS[(page - 1) as usize].0;
         paint_step(g, snapshot, settings, &mut hits, &mut caret_rect, mx, &mut y, mw, section);
     }
-    clip_hits(g, &mut hits);
+    let mut content_hits = hits.split_off(header_hits);
+    clip_hits(g, &mut content_hits);
+    hits.extend(content_hits);
     g.pop_clip();
 
     divider(g, mx, ay + ah - footer_h, mw);
@@ -889,16 +898,53 @@ fn wizard_column(ax: f32, width: f32) -> (f32, f32) {
     (ax + (width - content) / 2.0, content)
 }
 
-/// 「1 / 4」 와 단계 점.
-fn progress(g: &mut gpu::GpuRenderer, x: f32, y: f32, page: u8) {
-    let label = format!("{page} / {}", STEPS.len());
-    text(g, x, y, &label, 11.0, theme::text_dim(), false);
-    let dots_x = x + g.measure_chrome_text(&label, 11.0, false) + 12.0;
-    let mut dx = dots_x;
-    for index in 1..=STEPS.len() {
-        let w = if index == page as usize { 18.0 } else { 6.0 };
-        round_rect(g, dx, y + 5.0, w, 6.0, 3.0, if index <= page as usize { theme::accent() } else { theme::border() });
-        dx += w + 6.0;
+/// 단계 이름이 붙은 스테퍼. 지난 단계는 체크, 지금 단계는 채운 원, 남은 단계는 흐린 원이고, 누르면 그 단계로 간다.
+/// 준비 끝 쪽에서는 넷 다 체크다. 폭이 모자라면 지금 단계 이름만 남긴다.
+fn stepper(
+    g: &mut gpu::GpuRenderer,
+    s: &Snapshot,
+    hits: &mut Vec<crate::native_settings::Hit>,
+    x: f32,
+    y: f32,
+    w: f32,
+    page: u8,
+) {
+    use crate::native_settings::{HitCursor, Target};
+    const DOT: f32 = 22.0;
+    let labels: Vec<String> = STEP_LABELS.iter().map(|label| crate::native_strings::text(label).into_owned()).collect();
+    let label_w: Vec<f32> = labels.iter().map(|label| g.measure_chrome_text(label, 12.0, true)).collect();
+    let full: f32 = label_w.iter().map(|lw| DOT + 8.0 + lw).sum::<f32>() + 24.0 * (STEPS.len() - 1) as f32;
+    let compact = full > w;
+    let node_w = |index: usize| if compact && index + 1 != page as usize { DOT } else { DOT + 8.0 + label_w[index] };
+    let nodes: f32 = (0..STEPS.len()).map(node_w).sum();
+    let line = ((w - nodes) / (STEPS.len() - 1) as f32).max(12.0);
+    let mut nx = x;
+    for index in 0..STEPS.len() {
+        let step = index as u8 + 1;
+        let (done, current) = (step < page, step == page);
+        let fill = if current { theme::accent() } else { theme::bg() };
+        round_rect(g, nx, y, DOT, DOT, DOT / 2.0, fill);
+        g.round_rect_stroke(nx, y, DOT, DOT, DOT / 2.0, 1.5, if done || current { theme::accent() } else { theme::border() });
+        if done {
+            g.queue_icon("check", nx + 5.0, y + 5.0, 12.0, theme::accent());
+        } else {
+            let number = step.to_string();
+            let nw = g.measure_chrome_text(&number, 11.5, true);
+            text(g, nx + (DOT - nw) / 2.0, y + 4.0, &number, 11.5, if current { theme::bg() } else { theme::text_dim() }, true);
+        }
+        let width = node_w(index);
+        if width > DOT {
+            let color = if current { theme::text() } else if done { theme::text_dim() } else { theme::text_mute() };
+            g.draw_text(nx + DOT + 8.0, y + 4.0, &labels[index], gpu::DrawOpts { font_size: 12.0, color, bold: current, italic: false });
+        }
+        let rect = (nx - 4.0, y - 6.0, width + 8.0, DOT + 12.0);
+        hit(hits, Target::Onboarding(Action::Go(step)), rect, HitCursor::Pointer);
+        g.hover_pointer |= inside(rect, s.cursor);
+        nx += width;
+        if index + 1 < STEPS.len() {
+            g.rect(nx + 8.0, y + DOT / 2.0, line - 16.0, 1.5, if done { theme::accent() } else { theme::border() });
+            nx += line;
+        }
     }
 }
 

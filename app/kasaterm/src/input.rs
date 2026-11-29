@@ -1862,13 +1862,17 @@ impl App {
         };
         let Some((id, osc)) = active else { return };
         let _ = osc;
-        let label = self
-            .pty
-            .get(&id)
-            .and_then(|p| p.shell_pid())
-            .and_then(socket::pid_cwd)
-            .map(|p| crate::session::tilde_home(&p.to_string_lossy()))
-            .unwrap_or_else(|| Self::resolve_pane_label(&self.pty, &id, None));
+        // 작업 표시줄·⌘Tab 에도 첫 실행 중임을 보인다 — 뒤 칸의 경로가 제목이면 터미널을 쓰는 중으로 읽힌다.
+        let label = if self.onboarding_modal() {
+            crate::native_strings::text(crate::native_onboarding::TITLE).into_owned()
+        } else {
+            self.pty
+                .get(&id)
+                .and_then(|p| p.shell_pid())
+                .and_then(socket::pid_cwd)
+                .map(|p| crate::session::tilde_home(&p.to_string_lossy()))
+                .unwrap_or_else(|| Self::resolve_pane_label(&self.pty, &id, None))
+        };
         // Claude Code response indicator. Priority:
         //   1. Lift Claude Code's own status line straight from the
         //      cell grid ("✻ Brewed for 5s") so the user sees the

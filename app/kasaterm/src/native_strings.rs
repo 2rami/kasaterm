@@ -620,6 +620,7 @@ fn english(value: &str) -> Option<&'static str> {
         "로그인이 필요해요" => "Sign-in required",
         "설치되지 않았어요" => "Not installed",
         "kasaterm에 오신 걸 환영해요" => "Welcome to kasaterm",
+        "kasaterm 시작하기" => "Get started with kasaterm",
         "AI 에이전트와 함께 쓰는 터미널이에요." => "A terminal you share with AI agents.",
         "모양 · 캐릭터 · 에이전트 · 터미널, 네 가지만 고르면 바로 시작해요." => "Pick four things — look, characters, agent, terminal — and you're set.",
         "고른 값은 나중에 설정에서 언제든 바꿀 수 있어요." => "You can change any of these later in Settings.",
