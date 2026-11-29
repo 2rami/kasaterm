@@ -590,6 +590,12 @@ while [ -n \"$REAL\" ] && [ \"$REAL\" -ef \"$0\" ]; do\n\
   CLEAN_PATH=$(printf '%s' \"$CLEAN_PATH\" | tr ':' '\\n' | grep -vxF \"$(dirname -- \"$REAL\")\" | paste -sd: -)\n\
   REAL=$(PATH=\"$CLEAN_PATH\" command -v claude 2>/dev/null)\n\
 done\n\
+# 공식 설치 스크립트는 ~/.local/bin 에 놓고 PATH 는 사람에게 맡긴다 — 첫 실행 마법사에서 막 깐 PC 는 아직 PATH 에 없다.\n\
+if [ -z \"$REAL\" ]; then\n\
+  for KT_NATIVE in \"$HOME/.local/bin/claude\" \"$HOME/.local/bin/claude.exe\"; do\n\
+    [ -x \"$KT_NATIVE\" ] && {{ REAL=$KT_NATIVE; break; }}\n\
+  done\n\
+fi\n\
 if [ -z \"$REAL\" ]; then\n\
   echo \"kasaterm claude shim: real claude not found on PATH\" >&2\n\
   exit 127\n\

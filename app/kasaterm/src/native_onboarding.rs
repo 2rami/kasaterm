@@ -220,6 +220,8 @@ pub(crate) struct State {
     load_generation: Option<u64>,
     auth_poll: Option<(AccountProvider, std::time::Instant, u8, bool)>,
     auth_generation: Option<(u64, AccountProvider)>,
+    /// 마법사 셸에서 설치를 돌리는 중인 에이전트 — 설치가 보일 때까지 상태를 다시 읽는다.
+    installing: Option<AccountProvider>,
     notice: Option<(bool, String)>,
 }
 
@@ -235,6 +237,7 @@ impl Default for State {
             load_generation: None,
             auth_poll: None,
             auth_generation: None,
+            installing: None,
             notice: None,
         }
     }
@@ -291,6 +294,13 @@ impl State {
         self.go(self.page.saturating_sub(1))
     }
 
+    /// 설치는 내려받기까지 몇 분 걸린다 — 3초마다 10분 동안 설치됐나 본다.
+    fn start_install_poll(&mut self, provider: AccountProvider) {
+        self.installing = Some(provider);
+        self.auth_poll = Some((provider, std::time::Instant::now() + std::time::Duration::from_secs(3), 200, false));
+        self.auth_generation = None;
+    }
+
     fn start_auth_poll(&mut self, provider: AccountProvider) {
         self.auth_poll = Some((
             provider,
@@ -312,19 +322,29 @@ impl State {
             };
             self.auth_generation = None;
             let logged_in = auth.logged_in();
-            let settled = auth.status != AuthStatus::Checking;
+            let installing = self.installing == Some(provider);
+            let installed = auth.status != AuthStatus::NotInstalled;
+            let settled = auth.status != AuthStatus::Checking && (!installing || installed);
+            if installing && installed {
+                self.installing = None;
+                self.notice = Some((true, "설치를 확인했어요. 이제 로그인하세요".to_string()));
+            }
             let mut data = (*self.data).clone();
             *data.auth_mut(provider) = auth;
             self.data = Arc::new(data);
             if logged_in || left <= 1 || (!waiting_login && settled) {
+                if left <= 1 {
+                    self.installing = None;
+                }
                 self.auth_poll = None;
                 if waiting_login {
                     self.notice = logged_in.then(|| (true, "로그인을 확인했어요".to_string()));
                 }
             } else {
+                let wait = if installing { 3 } else { 1 };
                 self.auth_poll = Some((
                     provider,
-                    std::time::Instant::now() + std::time::Duration::from_secs(1),
+                    std::time::Instant::now() + std::time::Duration::from_secs(wait),
                     left - 1,
                     waiting_login,
                 ));
@@ -447,11 +467,10 @@ pub(crate) enum Action {
     Finish,
     Import(String),
     Font(String),
-    Accent(String),
     Login(AccountProvider),
     CancelLogin,
     Preferred(AccountProvider),
-    CopyInstall(AccountProvider),
+    Install(AccountProvider),
     Shell(String),
 }
 
@@ -462,7 +481,6 @@ pub(crate) struct Snapshot {
     scroll: f32,
     shell: String,
     theme: String,
-    accent: String,
     preferred_agent: String,
     palettes: Arc<Vec<crate::native_settings::PaletteChoice>>,
     state: State,
@@ -488,7 +506,6 @@ pub(crate) fn snapshot(app: &App, area: Rect) -> Snapshot {
         scroll: app.settings_scene.scroll(),
         shell: app.set_shell.clone(),
         theme: theme::theme_name(),
-        accent: theme::accent_name().to_string(),
         preferred_agent: crate::agent_preferences::preferred_agent().to_string(),
         palettes: app.settings_scene.cache().palettes.clone(),
         state: app.settings_scene.onboarding().clone(),
@@ -497,6 +514,17 @@ pub(crate) fn snapshot(app: &App, area: Rect) -> Snapshot {
 }
 
 impl App {
+    /// 셸이 있는 단계(모양·에이전트·터미널)에 들어서면 마법사 셸을 연다. 초점은 주지 않는다 —
+    /// Enter·←→ 는 마법사가 받다가, 셸 칸을 누르면 그때부터 셸이 받는다.
+    fn sync_onboarding_shell(&mut self) {
+        let page = self.settings_scene.onboarding().page;
+        let wants = (1..=STEPS.len() as u8).contains(&page) && STEPS[(page - 1) as usize].0 != 0;
+        if wants && !self.settings_scene.appearance_shell.running() {
+            self.settings_scene.appearance_shell.open(&self.set_shell);
+            self.settings_scene.appearance_shell.blur();
+        }
+    }
+
     pub(crate) fn begin_native_onboarding(&mut self) {
         if self.settings_scene.first_run() {
             if let Ok(step) = std::env::var("KASATERM_AUTOONBOARDING_STEP") {
@@ -509,6 +537,7 @@ impl App {
             self.settings_scene
                 .onboarding_mut()
                 .request_load(&self.proxy);
+            self.sync_onboarding_shell();
         }
     }
 
@@ -577,18 +606,21 @@ impl App {
                 if self.settings_scene.onboarding_mut().go(step) {
                     self.native_settings_blur();
                     self.settings_scene.reset_scroll();
+                    self.sync_onboarding_shell();
                 }
             }
             Action::Back => {
                 if self.settings_scene.onboarding_mut().back() {
                     self.native_settings_blur();
                     self.settings_scene.reset_scroll();
+                    self.sync_onboarding_shell();
                 }
             }
             Action::Next => {
                 if self.settings_scene.onboarding_mut().next() {
                     self.native_settings_blur();
                     self.settings_scene.reset_scroll();
+                    self.sync_onboarding_shell();
                 }
             }
             Action::Skip => self.finish_native_onboarding(None, true),
@@ -640,7 +672,6 @@ impl App {
                     .onboarding_mut()
                     .set_notice(false, error),
             },
-            Action::Accent(name) => self.settings_apply(SettingsAction::Accent(name)),
             Action::Login(provider) => {
                 if settings::hidden_login_running() {
                     self.settings_scene
@@ -681,15 +712,22 @@ impl App {
                     self.settings_scene.refresh_cache();
                 }
             }
-            Action::CopyInstall(provider) => {
+            Action::Install(provider) => {
+                // 설치는 마법사 안의 실제 셸에서 돈다 — 진행·오류를 그 자리에서 보고, 끝나면 「로그인」으로 바뀐다.
                 let (command, note) = install_command(provider);
-                crate::lineedit::copy_text(command);
-                self.settings_scene.onboarding_mut().set_notice(true, note);
+                self.settings_scene.appearance_shell.open(&self.set_shell);
+                self.settings_scene.appearance_shell.send(format!("{command}\r").as_bytes());
+                let state = self.settings_scene.onboarding_mut();
+                state.start_install_poll(provider);
+                state.set_notice(true, note);
             }
             Action::Shell(id) => match onboarding::apply_default_shell(&id) {
                 Ok(path) => {
                     self.set_shell = path;
                     self.settings_scene.onboarding_mut().set_shell(id);
+                    // 고른 셸로 미리보기 셸을 다시 연다 — 첫 칸이 어떻게 뜰지 그 자리에서 본다.
+                    self.settings_scene.appearance_shell.close();
+                    self.sync_onboarding_shell();
                 }
                 Err(error) => self
                     .settings_scene
@@ -736,6 +774,7 @@ impl App {
         };
         match result {
             Ok(()) => {
+                self.settings_scene.appearance_shell.close();
                 self.settings_scene.finish_onboarding();
                 self.return_from_settings_room();
             }
@@ -998,6 +1037,9 @@ fn centered(g: &mut gpu::GpuRenderer, cx: f32, y: f32, value: &str, size: f32, c
     text(g, cx - w / 2.0, y, value, size, color, bold);
 }
 
+/// 실제 셸 칸의 높이 — 프롬프트와 설치 출력 몇 줄이 보인다.
+const SHELL_H: f32 = 168.0;
+
 #[allow(clippy::too_many_arguments)]
 fn paint_step(
     g: &mut gpu::GpuRenderer,
@@ -1010,34 +1052,41 @@ fn paint_step(
     w: f32,
     section: u8,
 ) {
-    if section == 2 {
-        paint_auth(g, s, hits, x, y, w);
-    }
-    crate::native_settings::paint_setup_section(g, settings, hits, x, y, w, section);
+    use crate::native_settings as ns;
     match section {
+        // 모양: 카드를 고르면 바로 아래 실제 셸이 그 색으로 바뀐다. 강조색은 설정과 같은 둥근 견본이다.
         1 => {
-            *y += 12.0;
-            paint_accent(g, s, hits, x, y, w);
+            ns::paint_featured_palettes(g, settings, hits, x, y, w);
+            ns::paint_live_shell(g, settings, hits, x, y, w, SHELL_H, "셸을 여는 중…");
+            *y += 22.0;
+            ns::paint_accent_swatches(g, settings, hits, x, y, w);
+            ns::paint_theme_choices(g, settings, hits, x, y, w);
             if matches!(s.state.data.platform, "macos" | "windows") {
                 details_toggle(g, s, hits, x, y, w, section, "기존 터미널에서 가져오기");
                 if s.state.details[section as usize] {
                     paint_imports(g, s, hits, x, y, w);
                 }
             }
-            *y += 20.0;
-            paint_preview(g, s, settings, x, y, w);
+        }
+        // 에이전트: 「설치」 가 이 셸에서 공식 설치를 돌린다.
+        2 => {
+            paint_auth(g, s, hits, x, y, w);
+            ns::paint_live_shell(g, settings, hits, x, y, w, SHELL_H, "셸을 여는 중…");
+            *y += 22.0;
+            ns::paint_setup_section(g, settings, hits, x, y, w, section);
         }
         3 => {
+            ns::paint_setup_section(g, settings, hits, x, y, w, section);
             onboarding_shell_field(g, settings, hits, caret, x, *y, w);
             *y += 68.0;
+            ns::paint_live_shell(g, settings, hits, x, y, w, SHELL_H, "셸을 여는 중…");
+            *y += 12.0;
             details_toggle(g, s, hits, x, y, w, section, "터미널 글꼴");
             if s.state.details[section as usize] {
                 paint_fonts(g, s, hits, x, y, w);
             }
-            *y += 20.0;
-            paint_preview(g, s, settings, x, y, w);
         }
-        _ => {}
+        _ => ns::paint_setup_section(g, settings, hits, x, y, w, section),
     }
 }
 
@@ -1090,9 +1139,9 @@ fn paint_ready(
     if s.state.data.auth(provider).status == AuthStatus::NotInstalled {
         *y += 18.0;
         g.queue_icon("triangle-alert", x, *y + 6.0, 14.0, theme::text_dim());
-        let message = fit(g, "에이전트가 아직 설치되지 않았어요. 설치 명령을 첫 터미널에 붙여 넣으세요", w - 150.0, 11.5, false);
+        let message = fit(g, "에이전트가 아직 설치되지 않았어요. 에이전트 단계에서 바로 설치할 수 있어요", w - 150.0, 11.5, false);
         text(g, x + 22.0, *y + 7.0, &message, 11.5, theme::text(), false);
-        button(g, s, hits, (x + w - 104.0, *y, 104.0, 26.0), "설치 명령 복사", Target::Onboarding(Action::CopyInstall(provider)), true);
+        button(g, s, hits, (x + w - 104.0, *y, 104.0, 26.0), "설치하러 가기", Target::Onboarding(Action::Go(3)), true);
         *y += 40.0;
     }
 }
@@ -1139,95 +1188,6 @@ fn quick_value(s: &Snapshot, settings: &crate::native_settings::Snapshot, sectio
             }
         }
     }
-}
-
-fn paint_preview(
-    g: &mut gpu::GpuRenderer,
-    s: &Snapshot,
-    settings: &crate::native_settings::Snapshot,
-    x: f32,
-    y: &mut f32,
-    w: f32,
-) {
-    text(g, x, *y, "미리보기", 11.0, theme::text_dim(), false);
-    *y += 24.0;
-    let rect = (x, *y, w, 112.0);
-    stroke(g, rect, theme::border());
-    text(
-        g,
-        x + 14.0,
-        *y + 12.0,
-        "kasaterm · 터미널 예시",
-        11.0,
-        theme::text_dim(),
-        false,
-    );
-    divider(g, x, *y + 34.0, w);
-    text(
-        g,
-        x + 14.0,
-        *y + 49.0,
-        "$ pwd",
-        12.0,
-        theme::accent(),
-        false,
-    );
-    text(
-        g,
-        x + 14.0,
-        *y + 72.0,
-        "~/project",
-        12.0,
-        theme::text(),
-        false,
-    );
-    if let Some(row) = settings
-        .themes
-        .iter()
-        .find(|row| row.id == settings.character_theme)
-    {
-        if let Some((slug, _)) = row.faces.first() {
-            settings
-                .media
-                .draw_face(g, &row.id, slug, (x + w - 60.0, *y + 42.0, 40.0, 54.0));
-        }
-    }
-    *y += 124.0;
-    let summary = fit(
-        g,
-        &format!(
-            "{} · {}",
-            quick_value(s, settings, 0),
-            quick_value(s, settings, 1)
-        ),
-        w,
-        10.5,
-        false,
-    );
-    text(g, x, *y, &summary, 10.5, theme::text_dim(), false);
-    *y += 24.0;
-}
-/// 강조색 — 선택 영역·커서·링크가 함께 쓴다.
-fn paint_accent(
-    g: &mut gpu::GpuRenderer,
-    s: &Snapshot,
-    hits: &mut Vec<crate::native_settings::Hit>,
-    x: f32,
-    y: &mut f32,
-    w: f32,
-) {
-    section(g, x, y, "강조색", "선택 영역과 커서, 링크에 함께 씁니다");
-    let accents = theme::ACCENT_PRESETS
-        .iter()
-        .map(|(name, _)| {
-            (
-                (*name).to_string(),
-                s.accent == *name,
-                Action::Accent((*name).to_string()),
-            )
-        })
-        .collect();
-    chips(g, s, hits, x, y, w, accents);
 }
 
 /// 기존 터미널(Mac 터미널·iTerm2·Windows Terminal)의 색과 글꼴 가져오기.
@@ -1539,14 +1499,17 @@ fn auth_row(
             Target::Onboarding(Action::Login(provider)),
             true,
         );
+    } else if s.state.installing == Some(provider) {
+        g.queue_icon("rotate-cw", rect.0 + rect.2 - 96.0, rect.1 + 21.0, 14.0, theme::text_mute());
+        text(g, rect.0 + rect.2 - 76.0, rect.1 + 21.0, "설치 중…", 11.5, theme::text_dim(), false);
     } else if auth.status == AuthStatus::NotInstalled {
         button(
             g,
             s,
             hits,
-            (rect.0 + rect.2 - 104.0, rect.1 + 15.0, 104.0, 26.0),
-            "설치 명령 복사",
-            Target::Onboarding(Action::CopyInstall(provider)),
+            (rect.0 + rect.2 - 64.0, rect.1 + 15.0, 64.0, 26.0),
+            "설치",
+            Target::Onboarding(Action::Install(provider)),
             true,
         );
     } else if auth.status == AuthStatus::Checking {
@@ -1647,18 +1610,18 @@ fn onboarding_shell_field(
         SettingsInput::Shell, settings.settings_caret, false);
 }
 
-/// 처음 쓰는 PC 는 에이전트가 안 깔려 있다. 첫 터미널에 붙여 넣을 공식 설치 명령과 안내.
+/// 처음 쓰는 PC 는 에이전트가 안 깔려 있다. 마법사 셸에 넣을 공식 설치 명령과 안내.
 /// Windows 는 첫 셸이 cmd·PowerShell·Git Bash 중 무엇이든 돌도록 PowerShell 을 불러 공식 스크립트를 탄다.
 fn install_command(provider: AccountProvider) -> (&'static str, &'static str) {
-    const PASTE: &str = "설치 명령을 복사했어요. 시작하기 뒤 첫 터미널에 붙여 넣고 Enter를 누르세요";
+    const RUNNING: &str = "아래 셸에서 설치하고 있어요. 끝나면 「로그인」이 나타나요";
     match provider {
         AccountProvider::Claude if cfg!(windows) => {
-            ("powershell -NoProfile -Command \"irm https://claude.ai/install.ps1 | iex\"", PASTE)
+            ("powershell -NoProfile -Command \"irm https://claude.ai/install.ps1 | iex\"", RUNNING)
         }
-        AccountProvider::Claude => ("curl -fsSL https://claude.ai/install.sh | bash", PASTE),
+        AccountProvider::Claude => ("curl -fsSL https://claude.ai/install.sh | bash", RUNNING),
         AccountProvider::Codex => (
             "npm install -g @openai/codex",
-            "설치 명령을 복사했어요. Node.js가 있어야 해요 — 시작하기 뒤 첫 터미널에 붙여 넣고 Enter를 누르세요",
+            "아래 셸에서 설치하고 있어요. Codex 는 Node.js 가 있어야 해요",
         ),
     }
 }

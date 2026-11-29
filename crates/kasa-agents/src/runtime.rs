@@ -47,6 +47,8 @@ pub fn claude_bin() -> std::path::PathBuf {
         format!("{home}/.claude/local/claude"),
         format!("{home}/.npm-global/bin/claude"),
         format!("{home}/.local/bin/claude"),
+        // Windows 공식 설치판은 확장자까지 붙어야 있다고 나온다 — PATH 는 레지스트리에만 더해져 떠 있는 앱은 못 본다.
+        format!("{home}/.local/bin/claude.exe"),
         "/opt/homebrew/bin/claude".to_string(),
         "/usr/local/bin/claude".to_string(),
     ];

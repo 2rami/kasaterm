@@ -888,15 +888,34 @@ pub(crate) fn command_available(name: &str) -> bool {
     if !matches!(name, "claude" | "codex") {
         return false;
     }
-    static CLAUDE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    static CODEX: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    // 찾은 것은 그대로 믿고, 못 찾은 것은 2초 뒤 다시 본다 — 첫 실행 마법사 셸에서 막 설치한 것을 알아채야 한다.
+    type Seen = std::sync::Mutex<Option<(bool, std::time::Instant)>>;
+    static CLAUDE: Seen = std::sync::Mutex::new(None);
+    static CODEX: Seen = std::sync::Mutex::new(None);
     let cell = if name == "claude" { &CLAUDE } else { &CODEX };
-    *cell.get_or_init(|| command_available_uncached(name))
+    if let Some((found, at)) = *cell.lock().unwrap_or_else(|e| e.into_inner()) {
+        if found || at.elapsed() < std::time::Duration::from_secs(2) {
+            return found;
+        }
+    }
+    let found = command_available_uncached(name);
+    *cell.lock().unwrap_or_else(|e| e.into_inner()) = Some((found, std::time::Instant::now()));
+    found
 }
 
 fn command_available_uncached(name: &str) -> bool {
+    // 공식 설치 스크립트는 `~/.local/bin`(Windows 는 `%USERPROFILE%\.local\bin`)에 놓고 PATH 는 사람·레지스트리에
+    // 맡긴다 — 이미 떠 있는 앱의 PATH·로그인 셸로는 마법사에서 막 설치한 것을 못 본다.
+    #[cfg(windows)]
+    if kasa_socket::home_dir().is_some_and(|home| home.join(".local").join("bin").join(format!("{name}.exe")).is_file()) {
+        return true;
+    }
     #[cfg(windows)]
     let status = crate::proc::command("where.exe").arg(name).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).status();
+    #[cfg(not(windows))]
+    if kasa_socket::home_dir().is_some_and(|home| home.join(".local").join("bin").join(name).is_file()) {
+        return true;
+    }
     #[cfg(not(windows))]
     let status = {
         let shell = crate::resolve_default_shell().unwrap_or_else(|| "/bin/sh".to_string());

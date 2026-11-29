@@ -64,6 +64,7 @@ pub(super) fn paint_palette_strip(
     height
 }
 
+/// `picker` 가 거짓이면 「색 고르기」 없이 견본만 — 첫 실행 마법사에는 색 고르기 판이 없다.
 pub(super) fn paint_accents(
     g: &mut gpu::GpuRenderer,
     s: &Snapshot,
@@ -71,6 +72,7 @@ pub(super) fn paint_accents(
     x: f32,
     y: f32,
     w: f32,
+    picker: bool,
 ) -> f32 {
     draw_text(g, x, y, "강조색", 13.0, theme::text(), true);
 
@@ -103,6 +105,9 @@ pub(super) fn paint_accents(
         g.hover_pointer |= hot;
     }
     let row_count = count.div_ceil(columns);
+    if !picker {
+        return top - y + row_count as f32 * row_h + 8.0;
+    }
     let used = ((count - 1) % columns + 1) as f32 * cell_w;
     let inline = used + change_w <= w;
     let button_x = if inline { x + used } else { x };
@@ -161,7 +166,20 @@ fn paint_shell(
     let shown = fit(g, "미리보기", (w - width - 14.0).max(0.0), 12.0, true);
     draw_text(g, x, y + 8.0, &shown, 12.0, theme::text(), true);
     let top = y + CTL_H + 8.0;
-    let pane = (x, top, w, height);
+    paint_shell_panel(g, s, hits, (x, top, w, height), "셸을 열고 입력을 테스트하세요");
+
+    let controls = [
+        ("터미널 바탕", Target::Setting(SettingsAction::FocusPaletteHex(27)), s.input == Some(SettingsInput::PaletteHex(27))),
+        ("터미널 글자", Target::Setting(SettingsAction::FocusPaletteHex(1)), s.input == Some(SettingsInput::PaletteHex(1))),
+    ];
+    let buttons = button_row(g, s, hits, (x, top + height + 10.0, w, 0.0), &controls, crate::native_layout::Align::Start);
+    CTL_H + 8.0 + height + 10.0 + buttons
+}
+
+/// 실제 셸 칸 — 고른 테마의 터미널 색 그대로 그린다. 누르면 셸에 초점이 간다. `idle` 은 셸이 아직 없을 때의 안내.
+pub(super) fn paint_shell_panel(g: &mut gpu::GpuRenderer, s: &Snapshot, hits: &mut Vec<Hit>, pane: Rect, idle: &str) {
+    let shell = &s.appearance_shell;
+    let (x, top, w, height) = pane;
     let app_layer = theme::without_settings_layer();
     crate::native_controls::panel(g, pane, theme::pane_bg());
     let ink = theme::enforce_min_contrast(theme::fg(), theme::pane_bg());
@@ -207,18 +225,11 @@ fn paint_shell(
         }
     }
     if !shell.running && shell.rows.is_empty() {
-        let message = shell.error.as_deref().unwrap_or("셸을 열고 입력을 테스트하세요");
+        let message = shell.error.as_deref().unwrap_or(idle);
         let message = fit(g, message, (w - 28.0).max(0.0), 12.0, false);
         g.centered_chrome_text(pane, &message, gpu::DrawOpts { font_size: 12.0, color: ink, bold: false, italic: false });
     }
     drop(app_layer);
-
-    let controls = [
-        ("터미널 바탕", Target::Setting(SettingsAction::FocusPaletteHex(27)), s.input == Some(SettingsInput::PaletteHex(27))),
-        ("터미널 글자", Target::Setting(SettingsAction::FocusPaletteHex(1)), s.input == Some(SettingsInput::PaletteHex(1))),
-    ];
-    let buttons = button_row(g, s, hits, (x, top + height + 10.0, w, 0.0), &controls, crate::native_layout::Align::Start);
-    CTL_H + 8.0 + height + 10.0 + buttons
 }
 
 #[cfg(test)]

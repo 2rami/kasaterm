@@ -2997,6 +2997,7 @@ pub(crate) fn paint(g: &mut gpu::GpuRenderer, snapshot: &Snapshot) -> PaintOutpu
         let mut output = crate::native_onboarding::paint(g, &snapshot.onboarding, snapshot);
         let feedback = take_paint_feedback();
         output.multiline_layouts = feedback.multiline_layouts;
+        output.preview_shell_size = feedback.preview_shell_size;
         output.dropdown_scroll_max = finish_dropdown_paint(g, snapshot, &mut output.hits, feedback.dropdown).0;
         paint_keyboard_focus(g, snapshot, &output.hits);
         return output;
@@ -3600,7 +3601,7 @@ fn paint_appearance(
     w: f32,
 ) {
     paint_palette_editor(g, s, hits, caret, x, y, w);
-    *y += appearance_preview::paint_accents(g, s, hits, x, *y, w);
+    *y += appearance_preview::paint_accents(g, s, hits, x, *y, w, true);
     if !crate::lite_mode() {
         let shapes: Vec<_> = theme::SHAPE_PRESETS.iter().map(|(key, label, _)|
             (preset_label(label), s.shape == *key, SettingsAction::Shape(key))).collect();
@@ -4519,18 +4520,8 @@ pub(crate) fn paint_setup_section(
             }
         }
         1 => {
-            row_label(g, x, y, "색상 테마");
-            *y += appearance_preview::paint_palette_strip(g, s, hits, x, *y, w);
-            let choices: Vec<_> = s.palettes.iter()
-                .filter(|palette| !appearance_preview::FEATURED_PALETTES.contains(&palette.key.as_str()))
-                .map(|palette| (palette.label.as_str(), s.theme == palette.key,
-                    SettingsAction::ThemeMode(palette.key.clone()))).collect();
-            choice_row(g, s, hits, x, y, w, "다른 팔레트", &choices);
-            if !crate::lite_mode() {
-                let shapes: Vec<_> = theme::SHAPE_PRESETS.iter().map(|(key, label, _)|
-                    (preset_label(label), s.shape == *key, SettingsAction::Shape(key))).collect();
-                choice_row(g, s, hits, x, y, w, "모서리 형태", &shapes);
-            }
+            paint_featured_palettes(g, s, hits, x, y, w);
+            paint_theme_choices(g, s, hits, x, y, w);
         }
         2 => {
             choice_row(g, s, hits, x, y, w, "기본 에이전트", &[
@@ -4574,6 +4565,37 @@ pub(crate) fn paint_setup_section(
         }
         _ => {}
     }
+}
+
+/// 「색상 테마」 이름표와 대표 팔레트 넷.
+pub(crate) fn paint_featured_palettes(g: &mut gpu::GpuRenderer, s: &Snapshot, hits: &mut Vec<Hit>, x: f32, y: &mut f32, w: f32) {
+    row_label(g, x, y, "색상 테마");
+    *y += appearance_preview::paint_palette_strip(g, s, hits, x, *y, w);
+}
+
+/// 대표 넷 밖의 팔레트와 모서리 형태.
+pub(crate) fn paint_theme_choices(g: &mut gpu::GpuRenderer, s: &Snapshot, hits: &mut Vec<Hit>, x: f32, y: &mut f32, w: f32) {
+    let choices: Vec<_> = s.palettes.iter()
+        .filter(|palette| !appearance_preview::FEATURED_PALETTES.contains(&palette.key.as_str()))
+        .map(|palette| (palette.label.as_str(), s.theme == palette.key,
+            SettingsAction::ThemeMode(palette.key.clone()))).collect();
+    choice_row(g, s, hits, x, y, w, "다른 팔레트", &choices);
+    if !crate::lite_mode() {
+        let shapes: Vec<_> = theme::SHAPE_PRESETS.iter().map(|(key, label, _)|
+            (preset_label(label), s.shape == *key, SettingsAction::Shape(key))).collect();
+        choice_row(g, s, hits, x, y, w, "모서리 형태", &shapes);
+    }
+}
+
+/// 설정과 같은 둥근 강조색 견본(색 고르기 판 없이).
+pub(crate) fn paint_accent_swatches(g: &mut gpu::GpuRenderer, s: &Snapshot, hits: &mut Vec<Hit>, x: f32, y: &mut f32, w: f32) {
+    *y += appearance_preview::paint_accents(g, s, hits, x, *y, w, false);
+}
+
+/// 실제 셸 칸. 높이를 쓴 만큼 `y` 를 내린다.
+pub(crate) fn paint_live_shell(g: &mut gpu::GpuRenderer, s: &Snapshot, hits: &mut Vec<Hit>, x: f32, y: &mut f32, w: f32, height: f32, idle: &str) {
+    appearance_preview::paint_shell_panel(g, s, hits, (x, *y, w, height), idle);
+    *y += height;
 }
 
 fn plain_hint(g: &mut gpu::GpuRenderer, x: f32, y: &mut f32, w: f32, message: &str) {
