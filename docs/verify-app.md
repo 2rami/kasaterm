@@ -38,6 +38,9 @@ APP=$!                     # 거둘 때는 이 PID 만: kill $APP
 - **`KASATERM_STUDENTS_DIR`** 로 그림 폴더를 격리한다 — 업로드·삭제를 검증하면서 사용자가 실제로 쓰는 `~/.config/kasaterm/students/` 를 건드리지 않는다.
 - **`KASATERM_PET_DIR=/tmp/<검증>/pet`** 은 상태 피드(`board.json`·`overlay.json`·`inbox.jsonl`)와 읽는 앱의 `pet.pid` 자리를 가른다.
 - **`KASATERM_WINDOW_FILE`** 도 빠뜨리지 마라. 안 걸면 검증용 앱이 자기 창 크기를 사용자의 `window.json` 에 적어 두고, 다음에 사람이 앱을 열 때 엉뚱한 크기로 뜬다(2026-08-31 실제로 덮었다 — 세션은 격리해 무사했는데 이 하나가 목록에 없었다).
+- **`KASATERM_WINDOW_SIZE=<가로>,<세로>`** 도 건다. 앱은 이 값(또는 `_POS`)이 있어야 검증 실행으로 보고(`verification_run`)
+  입력칸·첫 실행의 복사를 `KASATERM_TEST_COPY_PATH` 파일로 돌린다. 위 격리 env 만 걸면 리그의 복사가 사람 클립보드를 덮는다
+  (2026-11-29 첫 실행 「설치 명령 복사」 시험에서 덮었다 — 되돌릴 수 없다).
 - **`KASATERM_DEVICE_FILE=/tmp/<네이름>/device.json`** — 관문 계정 로그인 파일. 안 걸면 리그가 사용자의 `device.json` 을 읽어
   설정 「계정」이 사용자 계정으로 로그인된 화면으로 뜬다(2026-10-02). 로그인 전 화면을 보려면 반드시 건다.
 - **`KASATERM_MACHINES='[]'`** — 사용자 명부(`machines.json`)를 안 읽게 한다. 안 걸면 리그가 명부의 기기마다 ssh 터널을 열고,
