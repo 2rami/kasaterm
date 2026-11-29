@@ -41,6 +41,8 @@ pub(crate) struct SettingsScene {
     view_height: f32,
     caret_rect: Option<crate::native_settings::Rect>,
     first_run: bool,
+    /// 첫 실행 마법사를 설정 방이 아니라 사용자 방 위 모달로 띄웠다.
+    onboarding_modal: bool,
     onboarding: crate::native_onboarding::State,
     field_backup: Option<crate::native_settings::FieldBackup>,
     field_dirty: bool,
@@ -84,6 +86,7 @@ impl Default for SettingsScene {
             view_height: 0.0,
             caret_rect: None,
             first_run: crate::onboarding::launch_pending(),
+            onboarding_modal: false,
             onboarding: crate::native_onboarding::State::default(),
             field_backup: None,
             field_dirty: false,
@@ -415,6 +418,11 @@ impl SettingsScene {
 
     pub(crate) fn finish_onboarding(&mut self) {
         self.first_run = false;
+        self.onboarding_modal = false;
+    }
+
+    pub(crate) fn onboarding_modal(&self) -> bool {
+        self.first_run && self.onboarding_modal
     }
 
     pub(crate) fn onboarding(&self) -> &crate::native_onboarding::State {
@@ -599,6 +607,35 @@ impl App {
 
     pub(crate) fn settings_room_active(&self) -> bool {
         self.internal_room_active(crate::internal_room::InternalRoomKind::Settings)
+    }
+
+    /// 첫 실행 마법사가 사용자 방 위에 모달로 떠 있다. 설정 방에서 열었으면 방이 그린다.
+    pub(crate) fn onboarding_modal(&self) -> bool {
+        self.settings_scene.onboarding_modal() && !self.settings_room_active()
+    }
+
+    /// 설정 화면이 그리기·입력을 받는다 — 설정 방이거나 첫 실행 모달.
+    pub(crate) fn settings_scene_live(&self) -> bool {
+        self.settings_room_active() || self.onboarding_modal()
+    }
+
+    /// 첫 실행은 설정 방으로 넘기지 않고 첫 터미널 위에 마법사를 띄운다 — 설정 안에서 시작하는 것처럼 보였다(2026-11-29).
+    pub(crate) fn open_onboarding_modal(&mut self) -> bool {
+        if !self.settings_scene.first_run() || self.windows.is_empty() {
+            return false;
+        }
+        let return_pane = self.active_user_pane();
+        self.settings_scene.enter(None, return_pane);
+        self.settings_scene.onboarding_modal = true;
+        self.settings_scene.refresh_cache();
+        self.refresh_native_settings_dynamic_cache();
+        self.refresh_native_settings_media_cache();
+        self.begin_native_onboarding();
+        self.chrome_dirty = true;
+        if let Some(window) = self.window.as_ref() {
+            window.request_redraw();
+        }
+        true
     }
 
     #[allow(dead_code)] // 다음 단계의 native painter 진입점.

@@ -876,6 +876,13 @@ pub(crate) fn paint(
     }
 }
 
+/// 첫 터미널 위에 뜨는 마법사 카드. 창이 작으면 바깥 여백 24 만 남긴다.
+pub(crate) fn modal_area(window: (f32, f32)) -> Rect {
+    let w = (window.0 - 48.0).clamp(1.0, 820.0);
+    let h = (window.1 - 48.0).clamp(1.0, 680.0);
+    ((window.0 - w) / 2.0, (window.1 - h) / 2.0, w, h)
+}
+
 /// 읽기 열 — 옆 목록 없이 가운데 한 줄. 좁은 창에서는 양옆 20px 만 남긴다.
 fn wizard_column(ax: f32, width: f32) -> (f32, f32) {
     let content = (width - 40.0).clamp(1.0, 720.0);
@@ -2007,7 +2014,7 @@ mod tests {
     fn launch_records_open_only_after_the_room_exists_and_before_restore_prompt() {
         let handler = include_str!("handler.rs");
         let resumed = handler.split_once("fn resumed(").unwrap().1;
-        let open = resumed.find("self.open_settings_inline").unwrap();
+        let open = resumed.find("self.open_onboarding_modal()").unwrap();
         let marked = resumed.find("crate::onboarding::mark_opened();").unwrap();
         let restore = resumed.find("self.restore_prompt = Some(state);").unwrap();
         assert!(open < marked && marked < restore);

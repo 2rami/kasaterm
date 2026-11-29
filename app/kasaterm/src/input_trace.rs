@@ -83,7 +83,7 @@ impl App {
         cover(self.move_confirm.is_some(), "move-confirm");
         cover(self.account_switch_confirm.is_some(), "account-confirm");
         cover(self.main_confirmation_modal(), "modal");
-        cover(self.settings_room_active(), "settings");
+        cover(self.settings_scene_live(), "settings");
         cover(self.account_menu, "account-menu");
         cover(self.image_preview.focused(), "image-preview");
         cover(self.side_column_covers_workspace(), "side-column");

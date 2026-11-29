@@ -2483,6 +2483,10 @@ impl App {
                 ))
             })
             .flatten();
+        let onboarding_snapshot = self
+            .onboarding_modal()
+            .then(|| self.native_settings_snapshot(crate::native_onboarding::modal_area((win_px.0 / scale, win_px.1 / scale))))
+            .flatten();
         let mut settings_paint = None;
         // 원격 방 이름 편집칸 — GPU 를 빌리기 전에 읽어 둔다.
         self.info.navigation.rename = self.remote_rename_overlay();
@@ -4818,6 +4822,13 @@ impl App {
                 confirm_btn_hits = crate::mirror_close::paint_confirmation(
                     g, dlg, (win_px.0 / scale, win_px.1 / scale), self.cursor_px,
                 );
+            }
+            if let Some(snapshot) = onboarding_snapshot.as_ref() {
+                let (ww, wh) = (win_px.0 / scale, win_px.1 / scale);
+                g.rect(0.0, 0.0, ww, wh, [0, 0, 0, 132]);
+                let (x, y, w, h) = snapshot.area;
+                g.round_rect_stroke(x - 1.0, y - 1.0, w + 2.0, h + 2.0, theme::radius_md(), 1.0, theme::border());
+                settings_paint = Some(crate::native_settings::paint(g, snapshot));
             }
             if self.restore_prompt.is_some() {
                 restore_btn_hits = crate::restore_picker::paint(

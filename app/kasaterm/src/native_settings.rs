@@ -1061,7 +1061,7 @@ impl App {
 
     pub(crate) fn settings_media_animating(&self) -> bool {
         if !motion_preview_pump_needed(
-            self.settings_room_active(),
+            self.settings_scene_live(),
             self.students_selected.is_some() && !self.students_slug.is_empty(),
             self.settings_scene.motion_preview_visible(),
         ) {
@@ -1085,7 +1085,7 @@ impl App {
     /// 느린 틱에서만 캐시를 갱신하므로 auth probe가 자식 프로세스를 띄우더라도
     /// 프레임마다 반복되지 않는다.
     pub(crate) fn refresh_native_settings_dynamic_cache(&mut self) {
-        if !self.settings_room_active() {
+        if !self.settings_scene_live() {
             return;
         }
         let accounts = account_choices(self);
@@ -1096,7 +1096,7 @@ impl App {
     }
 
     pub(crate) fn settings_shell_polling(&self) -> bool {
-        self.settings_room_active() && self.settings_scene.appearance_shell.running()
+        self.settings_scene_live() && self.settings_scene.appearance_shell.running()
     }
 
     pub(crate) fn native_settings_tick(&mut self) {
@@ -1106,11 +1106,11 @@ impl App {
             self.chrome_dirty = true;
             if let Some(window) = self.window.as_ref() { window.request_redraw(); }
         }
-        if self.settings_room_active() {
+        if self.settings_scene_live() {
             self.pump_autosettings_scroll();
             self.pump_autosettings_tour();
         }
-        if self.settings_room_active() && self.settings_scene.dynamic_refresh_due() {
+        if self.settings_scene_live() && self.settings_scene.dynamic_refresh_due() {
             self.refresh_native_settings_dynamic_cache();
             self.chrome_dirty = true;
             if let Some(window) = self.window.as_ref() {
@@ -1120,7 +1120,7 @@ impl App {
     }
 
     pub(crate) fn native_settings_snapshot(&self, area: Rect) -> Option<Snapshot> {
-        if !self.settings_room_active() {
+        if !self.settings_scene_live() {
             return None;
         }
         let scene = &self.settings_scene;
@@ -1323,6 +1323,10 @@ impl App {
     }
 
     pub(crate) fn native_settings_contains(&self, x: f32, y: f32) -> bool {
+        // 모달은 창 전체 입력을 받는다 — 카드 밖을 눌러도 뒤 터미널로 새지 않는다.
+        if self.onboarding_modal() {
+            return true;
+        }
         self.settings_room_active()
             && self.window.as_ref().is_some_and(|w| {
                 let s = self.effective_scale();
@@ -1341,7 +1345,7 @@ impl App {
     }
 
     pub(crate) fn native_settings_click(&mut self, x: f32, y: f32) -> bool {
-        if !self.settings_room_active() {
+        if !self.settings_scene_live() {
             return false;
         }
         let hit = self.settings_scene.hit_at(x, y).cloned();
@@ -2028,7 +2032,7 @@ impl App {
     pub(crate) fn native_settings_control_key(&mut self, key: winit::keyboard::NamedKey, reverse: bool, repeat: bool) -> bool {
         use winit::keyboard::NamedKey;
         if self.settings_scene.consume_activation_key(key, true, repeat) { return true; }
-        if !self.settings_room_active() { return false; }
+        if !self.settings_scene_live() { return false; }
         match key {
             NamedKey::Tab => {
                 if self.settings_scene.keyboard_focus().is_none() {
@@ -2059,6 +2063,9 @@ impl App {
                     self.native_settings_activate_focus();
                 }
             }
+            // 초점 없는 Enter 는 첫 실행 마법사의 「다음」이다 — 아래 `native_onboarding_key` 로 넘긴다.
+            NamedKey::Enter if self.settings_input.is_none() && self.settings_scene.first_run()
+                && self.settings_scene.keyboard_hit().is_none() => return false,
             NamedKey::Enter | NamedKey::Space if self.settings_input.is_none() => {
                 if !repeat && self.settings_scene.keyboard_hit().is_some() {
                     self.settings_scene.arm_activation_key(key);
@@ -2080,7 +2087,7 @@ impl App {
                     self.settings_scene.set_keyboard_focus(None);
                 } else if self.settings_scene.keyboard_focus().is_some() {
                     self.settings_scene.set_keyboard_focus(None);
-                } else {
+                } else if !self.onboarding_modal() {
                     self.close_settings_room();
                 }
             }
@@ -2096,7 +2103,7 @@ impl App {
             if matches!(hit.target, Target::Range(..)) { return; }
             let dropdown = self.settings_scene.dropdown();
             self.native_settings_click(hit.rect.0 + hit.rect.2 / 2.0, hit.rect.1 + hit.rect.3 / 2.0);
-            if self.settings_room_active() {
+            if self.settings_scene_live() {
                 self.settings_scene.set_keyboard_focus(Some(if let Some(field) = self.settings_input {
                     Target::Focus(field)
                 } else if let Some(id) = dropdown {
@@ -2107,7 +2114,7 @@ impl App {
     }
 
     pub(crate) fn native_settings_paste_clipboard(&mut self) -> bool {
-        if !self.settings_room_active() { return false; }
+        if !self.settings_scene_live() { return false; }
         if self.settings_scene.appearance_shell.focused() {
             if let Ok(text) = arboard::Clipboard::new().and_then(|mut clipboard| clipboard.get_text()) {
                 self.settings_scene.appearance_shell.paste(&text);
@@ -2135,7 +2142,7 @@ impl App {
         use winit::event::ElementState;
         use winit::keyboard::{Key, KeyCode, NamedKey, PhysicalKey};
         if self.consume_settings_activation_key(event) { return true; }
-        if !self.settings_room_active() {
+        if !self.settings_scene_live() {
             return false;
         }
         if event.state != ElementState::Pressed {
@@ -2213,7 +2220,8 @@ impl App {
         if self.settings_input.is_none() {
             let activate = matches!(event.logical_key, Key::Named(NamedKey::Enter | NamedKey::Space))
                 || matches!(&event.logical_key, Key::Character(value) if value.as_str() == " ");
-            if activate {
+            // 첫 실행 마법사는 초점 없는 Enter 를 「다음」으로 받는다 — 여기서 삼키면 Enter 로 넘어가지 않았다.
+            if activate && !(self.settings_scene.first_run() && self.settings_scene.keyboard_hit().is_none()) {
                 if modified { return false; }
                 if !event.repeat && self.settings_scene.keyboard_hit().is_some() {
                     self.settings_scene.arm_activation_key(NamedKey::Space);
@@ -2443,7 +2451,7 @@ impl App {
     }
 
     pub(crate) fn native_settings_ime(&mut self, ime: winit::event::Ime) {
-        if !self.settings_room_active() {
+        if !self.settings_scene_live() {
             return;
         }
         if self.settings_scene.appearance_shell.focused() {
@@ -2517,7 +2525,7 @@ impl App {
     }
 
     pub(crate) fn native_settings_drop(&mut self, path: std::path::PathBuf) -> bool {
-        if !self.settings_room_active() {
+        if !self.settings_scene_live() {
             return false;
         }
         if path

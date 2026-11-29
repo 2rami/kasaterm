@@ -1765,7 +1765,7 @@ impl ApplicationHandler<UserEvent> for App {
                     Ok(ok) => Ok(serde_json::json!({ "ok": ok, "message": message })),
                     Err(e) => Err(e),
                 });
-                if settings_changed && self.settings_room_active() {
+                if settings_changed && self.settings_scene_live() {
                     self.settings_scene.refresh_cache();
                     self.refresh_native_settings_dynamic_cache();
                     if media_changed {
@@ -3228,9 +3228,8 @@ impl ApplicationHandler<UserEvent> for App {
         if let Err(e) = backend_result {
             eprintln!("[kasaterm] backend start failed: {e}");
         }
-        // HTTP 설정 서버가 선 뒤에 연다. 페이지는 /onboarding/state 를 읽고 미완료면
-        // 설정 폼 대신 첫 설치 흐름을 전체 화면으로 그린다.
-        if crate::onboarding::launch_pending() && self.open_settings_inline(event_loop, None) {
+        // 첫 설치 흐름은 첫 터미널 위 모달이다 — 설정 방으로 넘기면 설정 안에서 시작하는 것처럼 보였다.
+        if crate::onboarding::launch_pending() && self.open_onboarding_modal() {
             crate::onboarding::mark_opened();
         }
         if let Some(state) = saved {
@@ -3678,7 +3677,7 @@ impl ApplicationHandler<UserEvent> for App {
                     self.restore_picker.wheel(delta);
                     self.chrome_dirty = true;
                     window.request_redraw();
-                } else if self.settings_room_active() {
+                } else if self.settings_scene_live() {
                     self.native_settings_wheel(delta);
                 } else {
                     self.handle_wheel(delta);
@@ -4736,6 +4735,17 @@ impl ApplicationHandler<UserEvent> for App {
                         window.request_redraw();
                         return;
                     }
+                }
+                // 첫 실행 모달이 떠 있는 동안 좌클릭은 모두 마법사가 받는다 — 뒤 터미널·사이드바로 새지 않게.
+                if self.onboarding_modal() {
+                    if matches!(state, ElementState::Pressed) {
+                        self.last_input_at = Instant::now();
+                        self.native_settings_click(self.cursor_px.0, self.cursor_px.1);
+                    } else {
+                        self.native_settings_end_drag();
+                    }
+                    window.request_redraw();
+                    return;
                 }
                 // File-tree context menu open: a press resolves a menu item or
                 // dismisses the menu. Above every other hit-test so the overlay
@@ -6670,7 +6680,7 @@ impl ApplicationHandler<UserEvent> for App {
                     window.request_redraw();
                     return;
                 }
-                if self.settings_room_active() {
+                if self.settings_scene_live() {
                     self.native_settings_ime(ime);
                     return;
                 }
@@ -6964,7 +6974,7 @@ impl ApplicationHandler<UserEvent> for App {
                         }
                     }
                 }
-                if self.settings_room_active() {
+                if self.settings_scene_live() {
                     self.native_settings_key(&event);
                     window.request_redraw();
                     return;
@@ -7802,7 +7812,7 @@ impl ApplicationHandler<UserEvent> for App {
 
 impl App {
     pub(crate) fn main_pointer_modal(&self) -> bool {
-        self.main_confirmation_modal() || self.git.commit_modal_open
+        self.main_confirmation_modal() || self.git.commit_modal_open || self.onboarding_modal()
     }
 
     pub(crate) fn main_confirmation_modal(&self) -> bool {
