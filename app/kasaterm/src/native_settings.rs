@@ -910,6 +910,8 @@ pub(crate) struct Snapshot {
     pub(crate) file_open_app: String,
     pub(crate) file_open_cmd: String,
     character_user_name: String,
+    /// 지금 테마가 사람을 부르는 기본 호칭(명단의 `user_title`). 「부를 이름」을 비우면 이것으로 부른다.
+    user_title: String,
     pub(crate) file_tree_default: bool,
     pub(crate) autosave_ms: u64,
     pub(crate) shell: String,
@@ -1183,6 +1185,10 @@ impl App {
             } else {
                 cache.character_user_name.clone()
             },
+            user_title: cache.roster.as_ref()
+                .and_then(|roster| roster.get("user_title").and_then(serde_json::Value::as_str))
+                .unwrap_or("선생님")
+                .to_string(),
             file_tree_default: self.set_file_tree_default,
             autosave_ms: self.set_autosave.map_or(0, |d| d.as_millis() as u64),
             shell: self.set_shell.clone(),
@@ -7339,6 +7345,14 @@ fn text_field_bounds(x: f32, y: f32, w: f32, has_label: bool, multiline: bool) -
     }
 }
 
+/// 칸의 예시 글. 「부를 이름」은 비웠을 때 실제로 불릴 호칭을 보인다 — 「기본 호칭」만으로는 뭐라고 불리는지 몰랐다.
+fn placeholder_for(s: &Snapshot, field: SettingsInput) -> String {
+    match field {
+        SettingsInput::CharacterUserName => format!("비워 두면 {}", s.user_title),
+        _ => field_placeholder(field).to_string(),
+    }
+}
+
 fn field_placeholder(field: SettingsInput) -> &'static str {
     match field {
         SettingsInput::Search => "검색…",
@@ -7354,7 +7368,7 @@ fn field_placeholder(field: SettingsInput) -> &'static str {
         SettingsInput::FileOpenCmd => "편집기 실행 명령…",
         SettingsInput::Shell => "셸 실행 파일 경로…",
         SettingsInput::StudentName => "캐릭터 이름…",
-        SettingsInput::CharacterUserName => "기본 호칭",
+        SettingsInput::CharacterUserName => "",
         SettingsInput::StudentPersona => "말투와 특징…",
         SettingsInput::FeedbackBody => "문제와 재현 방법…",
         SettingsInput::StudentRaw => "JSON 또는 YAML…",
@@ -7467,7 +7481,7 @@ pub(crate) fn text_field(
         let composing = focused && !s.preedit.is_empty();
         let (shown, visible_start) = if value.is_empty() {
             // 빈 칸에서 조합이 시작되면 예시 글을 감춘다 — 조합 중인 첫 글자가 예시 위에 겹쳐 보였다.
-            (if composing { String::new() } else { fit(g, field_placeholder(field), (rect.2 - 22.0).max(0.0), 13.0, false) }, 0)
+            (if composing { String::new() } else { fit(g, &placeholder_for(s, field), (rect.2 - 22.0).max(0.0), 13.0, false) }, 0)
         } else if focused {
             single_line_window(g, value, caret, rect.2 - 22.0, 13.0)
         } else {

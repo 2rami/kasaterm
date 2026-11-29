@@ -35,6 +35,9 @@ pub(crate) fn text(value: &str) -> Cow<'_, str> {
     if let Some(duration) = english_duration(value) {
         return Cow::Owned(duration);
     }
+    if let Some(title) = value.strip_prefix("비워 두면 ") {
+        return Cow::Owned(format!("Leave empty for {title}"));
+    }
     if let Some(identity) = value.strip_suffix(" · 로그인 확인 중…") {
         return Cow::Owned(format!("{identity} · Checking sign-in…"));
     }
@@ -681,6 +684,7 @@ mod tests {
         assert_eq!(text("설정"), "Settings");
         assert_eq!(text("연결 기기"), "Connected devices");
         assert_eq!(text("저장"), "Save");
+        assert_eq!(text("비워 두면 선생님"), "Leave empty for 선생님");
         for status in [
             "설치 환경을 확인하고 있어요",
             "로그인됨",
