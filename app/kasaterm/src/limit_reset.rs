@@ -17,6 +17,8 @@
 use super::*;
 
 const USAGE_PAGE: &str = "https://claude.ai/settings/usage";
+/// Codex 초기화권도 공식 사용량 페이지에서 쓴다(OpenAI 도움말 「How resets work in Codex」). CLI 는 `/usage` → Redeem reset.
+const CODEX_USAGE_PAGE: &str = "https://chatgpt.com/codex/settings/usage";
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct ResetGrant {
@@ -106,9 +108,30 @@ pub(crate) fn current(account: &str) -> Option<ResetGrant> {
 impl App {
     /// 브라우저에 로그인된 계정의 페이지가 열린다. kasaterm 의 활성 계정과 다를 수
     /// 있지만, 초기화권은 계정마다 따로라 그 페이지가 보여 주는 장수가 곧 그 계정 것이다.
-    pub(crate) fn use_claude_limit_reset(&mut self) {
-        crate::chrome::open_url_in_browser(USAGE_PAGE);
-        self.set_toast("claude.ai 사용량 페이지를 열었어요 — 「무료로 초기화」를 누르면 써져요".into());
+    pub(crate) fn use_limit_reset(&mut self, provider: AccountProvider) {
+        match provider {
+            AccountProvider::Claude => {
+                crate::chrome::open_url_in_browser(USAGE_PAGE);
+                self.set_toast("claude.ai 사용량 페이지를 열었어요 — 「무료로 초기화」를 누르면 써져요".into());
+            }
+            AccountProvider::Codex => {
+                crate::chrome::open_url_in_browser(CODEX_USAGE_PAGE);
+                self.set_toast("Codex 사용량 페이지를 열었어요 — 초기화권(「Full reset」)을 고르면 써져요".into());
+            }
+        }
+    }
+
+    /// 모든 계정이 한도에 닿아 옮길 곳이 없을 때 한 번 권한다. 초기화권은 되돌릴 수 없는 소모라 쓰지는 않고,
+    /// 계정 메뉴를 「웹에서 쓰기」 줄이 보이게 열어 둔다 — 사람이 한 번 누르면 된다.
+    pub(crate) fn offer_limit_reset(&mut self, provider: AccountProvider, left: u32) {
+        let name = provider.label();
+        let body = format!("모든 {name} 계정이 한도에 닿았어요 · 초기화권 {left}장 남음 — 계정 메뉴의 「웹에서 쓰기」를 누르면 바로 써요");
+        self.set_toast(body.clone());
+        crate::chrome::notify_desktop(&format!("{name} 한도"), &body, None, Some(&format!("limit-reset:{name}")), None);
+        if let Some(anchor) = self.status_account_rect.or(self.account_chip_rect) {
+            self.open_account_menu_at(anchor);
+            self.account_menu_provider = Some(provider);
+        }
     }
 }
 

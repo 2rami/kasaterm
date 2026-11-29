@@ -328,6 +328,26 @@ impl App {
         self.chrome_dirty = true;
     }
 
+    /// 하단바 계정 칩 자리에 계정 메뉴를 연다. 다른 펼친 메뉴는 닫는다 — 한 화면에 떠 있는 메뉴는 하나다.
+    pub(crate) fn open_account_menu_at(&mut self, anchor: (f32, f32, f32, f32)) {
+        self.handle_menu = None;
+        self.shell_picker.close();
+        self.sidebar_menu = None;
+        self.statusbar.popover = None;
+        self.statusbar.clip_menu = None;
+        self.file_tree.ctx_menu = None;
+        self.git.close_panel_menus();
+        self.info.pane_menu = None;
+        self.info.machine_menu = None;
+        self.info.navigation.room_menu = None;
+        self.account_menu = true;
+        self.account_menu_anchor = Some(anchor);
+        self.account_menu_rect = None;
+        self.account_menu_hits.clear();
+        self.account_menu_scroll = 0.0;
+        self.chrome_dirty = true;
+    }
+
     fn close_account_menu(&mut self) {
         self.account_menu = false;
         self.account_menu_provider = None;
@@ -365,21 +385,7 @@ impl App {
                     .or_else(|| self.account_chip_rect.filter(|rect| account_menu_contains(Some(*rect), self.cursor_px)))
             } else { None };
             if let Some(anchor) = opening_anchor {
-                self.handle_menu = None;
-                self.shell_picker.close();
-                self.sidebar_menu = None;
-                self.statusbar.popover = None;
-                self.statusbar.clip_menu = None;
-                self.file_tree.ctx_menu = None;
-                self.git.close_panel_menus();
-                self.info.pane_menu = None;
-                self.info.machine_menu = None;
-                self.info.navigation.room_menu = None;
-                self.account_menu = true;
-                self.account_menu_anchor = Some(anchor);
-                self.account_menu_rect = None;
-                self.account_menu_hits.clear();
-                self.account_menu_scroll = 0.0;
+                self.open_account_menu_at(anchor);
                 // 하단바가 「로그인 필요」를 띄운 채 눌렸으면 Claude 계정 목록을 펼쳐 연다 —
                 // 풀린 줄이 바로 보여야 한 번 더 눌러 그 슬롯 로그인으로 간다.
                 self.account_menu_provider = if crate::settings::claude_signed_out(&self.set_claude_account) {
@@ -389,7 +395,6 @@ impl App {
                 } else {
                     None
                 };
-                self.chrome_dirty = true;
             }
             if !account_menu_capture_button(self.account_menu, &mut self.account_menu_suppressed_buttons, *state, *button) {
                 return false;
@@ -509,9 +514,9 @@ impl App {
                 self.settings_apply(SettingsAction::ReauthAccount(provider, id, crate::settings::LoginBrowser::Default));
                 let _ = self.open_settings_room(Some(SettingsCat::Claude));
             }
-            AccountMenuItem::UseLimitReset => {
+            AccountMenuItem::UseLimitReset(provider) => {
                 self.close_account_menu();
-                self.use_claude_limit_reset();
+                self.use_limit_reset(provider);
             }
             AccountMenuItem::CheckUpdates => {
                 self.close_account_menu();

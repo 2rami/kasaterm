@@ -2037,6 +2037,12 @@ impl ApplicationHandler<UserEvent> for App {
                 self.render_frame();
                 return;
             }
+            UserEvent::LimitResetOffer { provider, left } => {
+                self.offer_limit_reset(*provider, *left);
+                self.chrome_dirty = true;
+                self.render_frame();
+                return;
+            }
             UserEvent::CodexAccountAutoswitch { from, to, pct } => {
                 // 판정과 지금 사이에 사람이 계정을 골랐거나 기능을 껐으면 옛 숫자로 옮기지 않는다.
                 if !socket::read_account_autoswitch()
@@ -2594,6 +2600,8 @@ impl ApplicationHandler<UserEvent> for App {
                 // 90% 를 넘은 한도 창을 사람에게 한 번씩만 알린다. 폴러는 60초마다 도니
                 // 이 기억이 없으면 같은 말을 매분 한다.
                 let mut quota_alerts = crate::quota_alerts::AlertTracker::default();
+                // 갈 곳 없이 소진된 계정에 초기화권을 한 번만 권한다 — 기준 아래로 내려가면 다시 권할 수 있다.
+                let mut reset_offered: Option<String> = None;
                 // 자동 전환 판정이 쓰는 값 — 신선한 조회만 담고, 지금 도는 모델의 한도만
                 // 골라 본다. 아무도 안 쓰는 모델의 주간 한도로 계정을 옮기면 멀쩡한 자리를
                 // 버리는 셈이다.
@@ -2979,8 +2987,22 @@ impl ApplicationHandler<UserEvent> for App {
                                 &socket::read_account_cooldowns(),
                                 now,
                             );
-                            // 갈 곳이 없어도 여기서 따로 알리지 않는다 — 한도 경고가
-                            // 위에서 이미 나갔고, 그쪽은 전환이 되는 경우까지 덮는다.
+                            // 갈 곳이 없으면 한도 경고(위)에 더해, 초기화권이 있을 때만 그것을 쓰라고 한 번 권한다.
+                            // 쓰는 것은 사람이 사용량 페이지에서 한다(`limit_reset`).
+                            if to.is_none() && p.pct >= limit {
+                                let grant = crate::limit_reset::current(&active_id).filter(|g| g.left > 0 && g.usable_now);
+                                if let Some(grant) = grant {
+                                    if reset_offered.as_deref() != Some(active_id.as_str()) {
+                                        reset_offered = Some(active_id.clone());
+                                        let offer = UserEvent::LimitResetOffer { provider: crate::AccountProvider::Claude, left: grant.left };
+                                        if usage_proxy.send_event(offer).is_err() {
+                                            break;
+                                        }
+                                    }
+                                }
+                            } else {
+                                reset_offered = None;
+                            }
                             if let Some(to) = to {
                                 last_switch = Some(std::time::Instant::now());
                                 let ev = UserEvent::ClaudeAccountAutoswitch {

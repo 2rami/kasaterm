@@ -131,6 +131,15 @@ Codex도 같은 스위치와 기준으로 다음 계정을 고른다(`codexlimit
 (`~/.codex`) 뒤에 `codex_accounts` 등록 순서다. 사용률은 공용 `codex` bucket의 가장 높은 값으로 판단한다.
 Plus·Pro는 한도를 넘으면 크레딧 잔액을 사용한다. Codex는 조회가 실패한 슬롯을 빼며 쿨다운 표 사용은 Claude에 한정한다.
 
+### 갈 곳이 없을 때 — 초기화권 권하기
+
+자동 전환이 켜져 있고 지금 계정이 기준에 닿았는데 옮길 계정이 없으면, 그 계정에 쓸 수 있는 초기화권이 있을 때만
+한 번 권한다(Claude `limit_reset::current` 의 grant, Codex `rateLimitResetCredits.availableCount`). 데스크톱 알림·앱 안
+안내 「모든 … 계정이 한도에 닿았어요 · 초기화권 n장 남음」을 띄우고, 계정 메뉴를 그 제공자 탭으로 열어 「초기화권 n장 ·
+웹에서 쓰기」 줄이 바로 보이게 한다. 누르면 공식 사용량 페이지(Claude `claude.ai/settings/usage`, Codex
+`chatgpt.com/codex/settings/usage`)가 열린다. 초기화권은 되돌릴 수 없는 소모라 앱이 대신 쓰지 않는다. 같은 소진에는
+한 번만 권하고, 사용량이 기준 아래로 내려가면 다음 소진 때 다시 권한다.
+
 계정 메뉴의 안내는 지금 따라가는 정본의 상태가 지난 P2P 전송 결과보다 먼저다. 새 정본이 오면 다른 계정을 보낸
 지난 P2P 결과는 걷는다.
 

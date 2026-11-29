@@ -1538,7 +1538,7 @@ pub(crate) enum AccountMenuItem {
     Select(AccountProvider, String),
     Reauth(AccountProvider, String),
     ManageAccounts,
-    UseLimitReset,
+    UseLimitReset(AccountProvider),
     CheckUpdates,
 }
 
@@ -4247,6 +4247,8 @@ enum UserEvent {
         pct: f32,
     },
     ClaudeQuotaWarning(quota_alerts::QuotaAlert),
+    /// 모든 계정이 한도에 닿아 옮길 곳이 없는데 지금 계정에 초기화권이 남았다.
+    LimitResetOffer { provider: AccountProvider, left: u32 },
     /// 디스크 지키기 — 참이면 문턱을 새로 넘어 사람을 부를 일(disk_warning.rs).
     DiskGuard(bool),
     /// 관문 사슬로 도는 Claude 로그인이 곧 끊기거나 끊겼다(`kasa_device::agent_chains`). (제목, 본문)

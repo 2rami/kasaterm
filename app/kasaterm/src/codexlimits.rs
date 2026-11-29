@@ -35,6 +35,8 @@ pub(crate) struct CodexLimits {
     pub stale: bool,
     /// 구독 플랜(`pro` 등). 같은 퍼센트도 플랜에 따라 뜻이 다르다.
     pub plan: Option<String>,
+    /// 쌓아 둔 무료 초기화권 장수(`rateLimitResetCredits.availableCount`). 쓰는 것은 사람이 사용량 페이지에서 한다.
+    pub reset_credits: u32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -270,6 +272,8 @@ fn pick_autoswitch<'a>(
 pub(crate) fn spawn_poller(proxy: winit::event_loop::EventLoopProxy<crate::UserEvent>) {
     std::thread::spawn(move || {
         let mut last_switch: Option<Instant> = None;
+        // 같은 소진에 초기화권을 한 번만 권한다 — 기준 아래로 내려가면 다시 권할 수 있다.
+        let mut reset_offered: Option<String> = None;
         while !kasa_socket::session_end::is_ending() {
             let visible = crate::handler::watching_account_usage();
             let every = Duration::from_secs(if visible { 60 } else { 300 });
@@ -291,11 +295,23 @@ pub(crate) fn spawn_poller(proxy: winit::event_loop::EventLoopProxy<crate::UserE
                 && last_switch.is_none_or(|at| at.elapsed() >= Duration::from_secs(300))
             {
                 let from = current_account_id();
-                if let Some((to, pct)) = autoswitch_target(&from, &order, crate::socket::read_account_autoswitch_pct()) {
+                let threshold = crate::socket::read_account_autoswitch_pct();
+                if let Some((to, pct)) = autoswitch_target(&from, &order, threshold) {
                     last_switch = Some(Instant::now());
+                    reset_offered = None;
                     if proxy.send_event(crate::UserEvent::CodexAccountAutoswitch { from, to, pct }).is_err() {
                         return;
                     }
+                } else if let Some(left) = exhausted_with_resets(&from, threshold) {
+                    if reset_offered.as_deref() != Some(from.as_str()) {
+                        reset_offered = Some(from);
+                        let offer = crate::UserEvent::LimitResetOffer { provider: crate::AccountProvider::Codex, left };
+                        if proxy.send_event(offer).is_err() {
+                            return;
+                        }
+                    }
+                } else {
+                    reset_offered = None;
                 }
             }
             std::thread::sleep(Duration::from_secs(5));
@@ -481,7 +497,17 @@ fn parse(result: &serde_json::Value) -> Option<CodexLimits> {
             .get("planType")
             .and_then(|v| v.as_str())
             .map(str::to_string),
+        reset_credits: result
+            .pointer("/rateLimitResetCredits/availableCount")
+            .and_then(|v| v.as_u64())
+            .map_or(0, |n| n.min(u32::MAX as u64) as u32),
     })
+}
+
+/// 지금 계정이 기준을 넘었고 초기화권이 있으면 그 장수. 다른 계정으로 옮길 곳이 없을 때 사람에게 권한다.
+fn exhausted_with_resets(current: &str, threshold: f32) -> Option<u32> {
+    let limits = snapshot_for(current).filter(|limits| !limits.stale)?;
+    (pressure(&limits)? >= threshold && limits.reset_credits > 0).then_some(limits.reset_credits)
 }
 
 #[cfg(test)]
@@ -684,6 +710,20 @@ mod tests {
                 resets_at: None,
             }]
         );
+    }
+
+    /// 실측 응답(2026-11-29, 기본 Pro 로그인이 한도에 닿아 크레딧을 쓰던 때). 쌓아 둔 초기화권은 맨 위 묶음에 있다.
+    #[test]
+    fn 쌓아_둔_초기화권_장수를_읽는다() {
+        let v: serde_json::Value = serde_json::from_str(
+            r#"{"ordinaryUsageAllowed":false,"rateLimits":{"limitId":"codex","primary":{"usedPercent":100,"windowDurationMins":10080,"resetsAt":1796000000},"secondary":null,"credits":{"hasCredits":true,"unlimited":false,"balance":"7"},"planType":"pro","rateLimitReachedType":"rate_limit_reached"},"rateLimitResetCredits":{"availableCount":3,"credits":[]}}"#,
+        )
+        .unwrap();
+        let got = parse(&v).expect("읽혀야 한다");
+        assert_eq!(got.reset_credits, 3);
+        assert_eq!(pressure(&got), Some(100.0));
+        let none: serde_json::Value = serde_json::from_str(r#"{"rateLimits":{"primary":{"usedPercent":10,"windowDurationMins":300}}}"#).unwrap();
+        assert_eq!(parse(&none).unwrap().reset_credits, 0);
     }
 
     /// 실측 응답(2026-09-07). 창을 짧은 것부터 담고, 플랜과 초기화권도 함께 든다.

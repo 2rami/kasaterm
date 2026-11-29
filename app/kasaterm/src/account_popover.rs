@@ -240,8 +240,13 @@ pub(super) fn paint(g: &mut gpu::GpuRenderer, st: MenuState<'_>, frame: &Frame<'
         AccountProvider::Claude
     });
     let rows = account_rows(frame, provider);
-    let grant = (provider == AccountProvider::Claude)
-        .then(|| crate::limit_reset::current(frame.accounts.claude)).flatten();
+    // 초기화권 줄 — Claude 는 usage 의 grant, Codex 는 rateLimits 의 쌓아 둔 장수. 둘 다 쓰는 곳은 웹 사용량 페이지다.
+    let grant = match provider {
+        AccountProvider::Claude => crate::limit_reset::current(frame.accounts.claude),
+        AccountProvider::Codex => crate::codexlimits::snapshot_for(frame.accounts.codex)
+            .filter(|limits| limits.reset_credits > 0)
+            .map(|limits| crate::limit_reset::ResetGrant { left: limits.reset_credits, ends_at: None, usable_now: true }),
+    };
     let sync: Option<crate::session::SyncNotice> = (provider == AccountProvider::Claude)
         .then(|| crate::session::account_sync_notice(frame.accounts.claude)).flatten()
         .filter(|notice| notice.failed || notice.pending);
@@ -294,7 +299,7 @@ pub(super) fn paint(g: &mut gpu::GpuRenderer, st: MenuState<'_>, frame: &Frame<'
         text(g, x + 15.0, row_y + 14.0, &note, 11.5, theme::text_dim(), false);
         if grant.usable_now {
             menu_button(g, st.hits, cursor, (x + w - width - 12.0, row_y + 6.0, width, 28.0),
-                "웹에서 쓰기", AccountMenuItem::UseLimitReset, true);
+                "웹에서 쓰기", AccountMenuItem::UseLimitReset(provider), true);
         }
         row_y += 42.0;
     }
