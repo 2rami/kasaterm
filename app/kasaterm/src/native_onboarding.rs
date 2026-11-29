@@ -210,8 +210,8 @@ fn shell_id(label: &str) -> &'static str {
 
 #[derive(Clone, Debug)]
 pub(crate) struct State {
-    step: u8,
-    expanded: Option<u8>,
+    /// 마법사 쪽 — `WELCOME`, 단계 1..=4(`STEPS`), `READY`.
+    page: u8,
     details: [bool; 4],
     last_imported: Option<String>,
     data: Arc<Data>,
@@ -226,8 +226,7 @@ pub(crate) struct State {
 impl Default for State {
     fn default() -> Self {
         Self {
-            step: 0,
-            expanded: None,
+            page: WELCOME,
             details: [false; 4],
             last_imported: None,
             data: Arc::new(Data::default()),
@@ -273,27 +272,23 @@ impl State {
         }
     }
 
-    fn go(&mut self, step: u8) -> bool {
-        if step > 3 || !self.loaded {
+    /// 환영 쪽은 목록을 읽는 동안에도 넘길 수 있다 — 단계 쪽이 읽는 중 표시를 그린다.
+    fn go(&mut self, page: u8) -> bool {
+        if page > READY {
             return false;
         }
-        let changed = self.expanded != Some(step);
-        self.step = step;
-        self.expanded = Some(step);
+        let changed = self.page != page;
+        self.page = page;
         self.notice = None;
         changed
     }
 
     fn next(&mut self) -> bool {
-        if !self.loaded {
-            return false;
-        }
-        let step = (self.step + 1).min(3);
-        self.go(step)
+        self.go((self.page + 1).min(READY))
     }
 
     fn back(&mut self) -> bool {
-        self.go(self.step.saturating_sub(1))
+        self.go(self.page.saturating_sub(1))
     }
 
     fn start_auth_poll(&mut self, provider: AccountProvider) {
@@ -372,10 +367,8 @@ impl State {
         self.notice = Some((ok, text.into()));
     }
 
-    fn force_step_for_capture(&mut self, step: u8) {
-        let step = step.min(3);
-        self.step = step;
-        self.expanded = Some(step);
+    fn force_page_for_capture(&mut self, page: u8) {
+        self.page = page.min(READY);
     }
 }
 
@@ -447,7 +440,6 @@ fn take_auth_data(generation: u64, provider: AccountProvider) -> Option<AuthInfo
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Action {
     Go(u8),
-    ToggleSection(u8),
     ToggleDetails(u8),
     Back,
     Next,
@@ -511,7 +503,7 @@ impl App {
                 if let Ok(step) = step.parse::<u8>() {
                     self.settings_scene
                         .onboarding_mut()
-                        .force_step_for_capture(step);
+                        .force_page_for_capture(step);
                 }
             }
             self.settings_scene
@@ -557,15 +549,12 @@ impl App {
         if event.state != ElementState::Pressed || !self.settings_scene.first_run() {
             return false;
         }
+        let ready = self.settings_scene.onboarding().page == READY;
         let action = match event.logical_key {
-            Key::Named(NamedKey::ArrowLeft | NamedKey::ArrowUp) => Action::Back,
-            Key::Named(NamedKey::ArrowRight | NamedKey::ArrowDown) => Action::Next,
-            Key::Named(NamedKey::Enter) if self.host_mod() => Action::Finish,
-            Key::Named(NamedKey::Enter) => {
-                Action::ToggleSection(self.settings_scene.onboarding().step)
-            }
-            Key::Named(NamedKey::Home) => Action::Go(0),
-            Key::Named(NamedKey::End) => Action::Go(3),
+            Key::Named(NamedKey::ArrowLeft) => Action::Back,
+            Key::Named(NamedKey::ArrowRight) => Action::Next,
+            Key::Named(NamedKey::Enter) if ready || self.host_mod() => Action::Finish,
+            Key::Named(NamedKey::Enter) => Action::Next,
             _ => return true,
         };
         self.native_onboarding_action(action);
@@ -574,20 +563,6 @@ impl App {
 
     pub(crate) fn native_onboarding_action(&mut self, action: Action) {
         match action {
-            Action::ToggleSection(section) => {
-                if section > 3 || !self.settings_scene.onboarding().loaded {
-                    return;
-                }
-                self.native_settings_blur();
-                let state = self.settings_scene.onboarding_mut();
-                state.step = section;
-                state.expanded = if state.expanded == Some(section) {
-                    None
-                } else {
-                    Some(section)
-                };
-                self.settings_scene.reset_scroll();
-            }
             Action::ToggleDetails(section) => {
                 if let Some(details) = self
                     .settings_scene
@@ -772,15 +747,52 @@ impl App {
     }
 }
 
+/// 마법사 쪽 번호. 단계 쪽은 1..=4 로 `STEPS` 를 차례로 보인다.
+pub(crate) const WELCOME: u8 = 0;
+pub(crate) const READY: u8 = 5;
+
+/// 단계 순서와 그 단계가 그리는 설정 묶음(0 캐릭터 · 1 모양 · 2 코딩 에이전트 · 3 터미널).
+/// 고르는 재미가 큰 모양을 앞에, 손이 가장 많이 가는 터미널을 끝에 둔다.
+const STEPS: [(u8, &str, &str); 4] = [
+    (1, "모양 고르기", "화면 색과 모서리, 강조색을 고르세요"),
+    (0, "캐릭터 고르기", "칸마다 함께할 캐릭터 테마를 고르세요"),
+    (2, "코딩 에이전트 연결", "첫 터미널에서 쓸 에이전트를 고르고 로그인하세요"),
+    (3, "터미널 설정", "새 칸이 쓸 셸과 글자 크기, 글꼴을 고르세요"),
+];
+
+const SECTION_LABELS: [&str; 4] = ["캐릭터", "모양", "코딩 에이전트", "터미널"];
+
+/// 환영 쪽에 서는 두 주인공.
+const WELCOME_FACES: [&str; 2] = ["kasa_tsuyu", "kasa_ame"];
+
 pub(crate) fn paint(
     g: &mut gpu::GpuRenderer,
     snapshot: &Snapshot,
     settings: &crate::native_settings::Snapshot,
 ) -> crate::native_settings::PaintOutput {
     crate::native_strings::set_language(&snapshot.language);
-    use crate::native_settings::{HitCursor, PaintOutput, Target};
+    use crate::native_settings::{PaintOutput, Target};
     let (ax, ay, aw, ah) = snapshot.area;
-    let (rail_w, mx, mw) = quick_columns(ax, aw);
+    let page = snapshot.state.page;
+    let mut hits = Vec::new();
+    let mut caret_rect = None;
+    g.rect(ax, ay, aw, ah, theme::bg());
+    if page == WELCOME {
+        paint_welcome(g, snapshot, &mut hits, snapshot.area);
+        return PaintOutput {
+            hits,
+            dropdown_scroll_max: 0.0,
+            content_h: ah,
+            view_h: ah,
+            caret_rect: None,
+            multiline_layouts: Vec::new(),
+            motion_preview_visible: false,
+            weather_preview: None,
+            appearance_scroll: None,
+            preview_shell_size: None,
+        };
+    }
+    let (mx, mw) = wizard_column(ax, aw);
     let feedback = snapshot
         .state
         .notice
@@ -794,205 +806,31 @@ pub(crate) fn paint(
                 .then_some((true, "새 글꼴은 kasaterm을 다시 열면 적용돼요."))
         });
     let footer_h = if feedback.is_some() { 102.0 } else { 62.0 };
-    let mut hits = Vec::new();
-    let mut caret_rect = None;
-    g.rect(ax, ay, aw, ah, theme::bg());
-    // The summary rows below already provide every section action on a narrow window.
-    if rail_w > 0.0 {
-        g.rect(ax, ay, rail_w, ah, theme::panel_bg());
-        text(
-            g,
-            ax + 20.0,
-            ay + 24.0,
-            "kasaterm",
-            13.0,
-            theme::text(),
-            true,
-        );
-        text(
-            g,
-            ax + 20.0,
-            ay + 58.0,
-            "처음 설정",
-            11.0,
-            theme::text_dim(),
-            false,
-        );
-        for (index, (label, icon, _)) in QUICK_SECTIONS.iter().enumerate() {
-            let rect = (
-                ax + 12.0,
-                ay + 88.0 + index as f32 * 40.0,
-                rail_w - 24.0,
-                40.0,
-            );
-            let on = snapshot.state.expanded == Some(index as u8);
-            let color = if on {
-                theme::accent()
-            } else {
-                theme::text_dim()
-            };
-            g.queue_icon(icon, rect.0 + 8.0, rect.1 + 12.0, 16.0, color);
-            text(g, rect.0 + 32.0, rect.1 + 13.0, label, 12.0, color, on);
-            if snapshot.state.loaded {
-                hit(
-                    &mut hits,
-                    Target::Onboarding(Action::ToggleSection(index as u8)),
-                    rect,
-                    HitCursor::Pointer,
-                );
-                g.hover_pointer |= inside(rect, snapshot.cursor);
-            }
-        }
+    let header_h = 104.0;
+    if page == READY {
+        text(g, mx, ay + 30.0, "준비 끝!", 22.0, theme::text(), true);
+        let hint = fit(g, "고른 값으로 첫 터미널을 열어요. 바꾸고 싶은 줄은 「변경」을 누르세요.", mw, 11.5, false);
+        text(g, mx, ay + 68.0, &hint, 11.5, theme::text_dim(), false);
+    } else {
+        let (_, title, hint) = STEPS[(page - 1) as usize];
+        progress(g, mx, ay + 22.0, page);
+        text(g, mx, ay + 44.0, title, 22.0, theme::text(), true);
+        let hint = fit(g, hint, mw, 11.5, false);
+        text(g, mx, ay + 80.0, &hint, 11.5, theme::text_dim(), false);
     }
-    text(g, mx, ay + 24.0, "빠른 설정", 20.0, theme::text(), true);
-    let hint = fit(
-        g,
-        "핵심만 고르고 시작하세요. 나중에도 설정에서 바꿀 수 있어요.",
-        mw,
-        11.5,
-        false,
-    );
-    text(g, mx, ay + 56.0, &hint, 11.5, theme::text_dim(), false);
-
-    let body_top = ay + 88.0;
-    let view_h = (ah - 88.0 - footer_h - 8.0).max(1.0);
-    let nav_hit_count = hits.len();
+    let body_top = ay + header_h;
+    let view_h = (ah - header_h - footer_h - 8.0).max(1.0);
     g.push_clip(mx, body_top, mw, view_h);
-    let mut y = body_top - snapshot.scroll;
+    let mut y = body_top + 8.0 - snapshot.scroll;
     if !snapshot.state.loaded {
         loading_slab(g, mx, &mut y, mw);
+    } else if page == READY {
+        paint_ready(g, snapshot, settings, &mut hits, mx, &mut y, mw);
     } else {
-        for (index, (label, icon, hint)) in QUICK_SECTIONS.iter().enumerate() {
-            let section = index as u8;
-            let expanded = snapshot.state.expanded == Some(section);
-            let value = quick_value(snapshot, settings, section);
-            let row_h = if mw < 470.0 { 80.0 } else { 64.0 };
-            let row = (mx, y, mw, row_h);
-            g.queue_icon(icon, mx, y + 14.0, 16.0, theme::text_dim());
-            text(g, mx + 26.0, y + 12.0, label, 12.0, theme::text(), true);
-            let desc = fit(
-                g,
-                hint,
-                if mw < 470.0 {
-                    mw - 100.0
-                } else {
-                    mw * 0.48 - 26.0
-                },
-                10.5,
-                false,
-            );
-            text(
-                g,
-                mx + 26.0,
-                y + 33.0,
-                &desc,
-                10.5,
-                theme::text_dim(),
-                false,
-            );
-            let value_w = if mw < 470.0 {
-                mw - 100.0
-            } else {
-                mw * 0.48 - 86.0
-            };
-            let shown = fit(g, &value, value_w.max(40.0), 11.5, false);
-            let value_x = if mw < 470.0 {
-                mx + 26.0
-            } else {
-                mx + mw * 0.52
-            };
-            text(
-                g,
-                value_x,
-                y + if mw < 470.0 { 56.0 } else { 23.0 },
-                &shown,
-                11.5,
-                theme::text_dim(),
-                false,
-            );
-            button(
-                g,
-                snapshot,
-                &mut hits,
-                (mx + mw - 64.0, y + 12.0, 64.0, 26.0),
-                if expanded { "접기" } else { "변경" },
-                Target::Onboarding(Action::ToggleSection(section)),
-                expanded,
-            );
-            y += row.3;
-            if expanded {
-                if section == 2 {
-                    paint_auth(g, snapshot, &mut hits, mx, &mut y, mw);
-                }
-                // Windows 도 같은 묶음을 탄다 — 셸 목록은 그 안에서 고르고, 글자 크기·커서가 Windows 에서만 빠져 있었다.
-                crate::native_settings::paint_setup_section(
-                    g,
-                    settings,
-                    &mut hits,
-                    mx,
-                    &mut y,
-                    mw,
-                    section,
-                );
-                if section == 3 {
-                    onboarding_shell_field(g, settings, &mut hits, &mut caret_rect, mx, y, mw);
-                    y += 68.0;
-                }
-                if section == 1 || section == 3 {
-                    let detail_rect = (mx, y, mw, 40.0);
-                    g.queue_icon(
-                        if snapshot.state.details[index] {
-                            "chevron-down"
-                        } else {
-                            "chevron-right"
-                        },
-                        mx,
-                        y + 12.0,
-                        16.0,
-                        theme::text_dim(),
-                    );
-                    text(
-                        g,
-                        mx + 26.0,
-                        y + 13.0,
-                        if section == 1 && matches!(snapshot.state.data.platform, "macos" | "windows") {
-                            "세부 설정 · 강조색 · 기존 터미널에서 가져오기"
-                        } else if section == 1 {
-                            "세부 설정 · 강조색"
-                        } else {
-                            "세부 설정 · 터미널 글꼴"
-                        },
-                        11.5,
-                        theme::text_dim(),
-                        false,
-                    );
-                    hit(
-                        &mut hits,
-                        Target::Onboarding(Action::ToggleDetails(section)),
-                        detail_rect,
-                        HitCursor::Pointer,
-                    );
-                    g.hover_pointer |= inside(detail_rect, snapshot.cursor);
-                    y += 40.0;
-                    if snapshot.state.details[index] {
-                        if section == 1 {
-                            paint_appearance(g, snapshot, &mut hits, mx, &mut y, mw);
-                        } else {
-                            paint_fonts(g, snapshot, &mut hits, mx, &mut y, mw);
-                        }
-                    }
-                }
-                y += 14.0;
-            }
-            divider(g, mx, y, mw);
-        }
-        y += 24.0;
-        paint_preview(g, snapshot, settings, mx, &mut y, mw);
+        let section = STEPS[(page - 1) as usize].0;
+        paint_step(g, snapshot, settings, &mut hits, &mut caret_rect, mx, &mut y, mw, section);
     }
-    // The scrolling content clip must not erase the fixed navigation targets.
-    let mut content_hits = hits.split_off(nav_hit_count);
-    clip_hits(g, &mut content_hits);
-    hits.extend(content_hits);
+    clip_hits(g, &mut hits);
     g.pop_clip();
 
     divider(g, mx, ay + ah - footer_h, mw);
@@ -1003,64 +841,27 @@ pub(crate) fn paint(
             mx,
             feedback_y,
             14.0,
-            if ok {
-                theme::text_dim()
-            } else {
-                theme::danger()
-            },
+            if ok { theme::text_dim() } else { theme::danger() },
         );
         let shown = fit(g, message, mw - 24.0, 11.5, false);
-        text(
-            g,
-            mx + 24.0,
-            feedback_y + 1.0,
-            &shown,
-            11.5,
-            theme::text(),
-            false,
-        );
+        text(g, mx + 24.0, feedback_y + 1.0, &shown, 11.5, theme::text(), false);
     }
-    text_button(
-        g,
-        snapshot,
-        &mut hits,
-        (mx, ay + ah - 47.0, 100.0, 32.0),
-        "건너뛰기",
-        Target::Onboarding(Action::Skip),
-    );
-    let forward = (mx + mw - 120.0, ay + ah - 47.0, 120.0, 32.0);
-    if snapshot.state.loaded {
-        button(
-            g,
-            snapshot,
-            &mut hits,
-            forward,
-            "시작하기",
-            Target::Onboarding(Action::Finish),
-            true,
-        );
-    } else {
+    let row_y = ay + ah - 47.0;
+    if page != READY {
+        text_button(g, snapshot, &mut hits, (mx, row_y, 100.0, 32.0), "건너뛰기", Target::Onboarding(Action::Skip));
+    }
+    let forward = (mx + mw - 120.0, row_y, 120.0, 32.0);
+    text_button(g, snapshot, &mut hits, (forward.0 - 88.0, row_y, 80.0, 32.0), "이전", Target::Onboarding(Action::Back));
+    if page == READY && !snapshot.state.loaded {
         stroke(g, forward, theme::border());
-        text(
-            g,
-            forward.0 + 24.0,
-            forward.1 + 9.0,
-            "확인 중…",
-            11.5,
-            theme::text_mute(),
-            false,
-        );
+        text(g, forward.0 + 24.0, forward.1 + 9.0, "확인 중…", 11.5, theme::text_mute(), false);
+    } else if page == READY {
+        button(g, snapshot, &mut hits, forward, "터미널 열기", Target::Onboarding(Action::Finish), true);
+    } else {
+        button(g, snapshot, &mut hits, forward, "다음", Target::Onboarding(Action::Next), true);
     }
     let content_h = (y + snapshot.scroll - body_top + 18.0).max(view_h);
-    crate::native_settings::paint_scroll_affordance(
-        g,
-        mx,
-        body_top,
-        mw + 14.0,
-        view_h,
-        content_h,
-        snapshot.scroll,
-    );
+    crate::native_settings::paint_scroll_affordance(g, mx, body_top, mw + 14.0, view_h, content_h, snapshot.scroll);
     PaintOutput {
         hits,
         dropdown_scroll_max: 0.0,
@@ -1075,19 +876,172 @@ pub(crate) fn paint(
     }
 }
 
-const QUICK_SECTIONS: [(&str, &str, &str); 4] = [
-    ("캐릭터", "users", "함께 사용할 캐릭터 테마"),
-    ("모양", "sparkles", "색상과 화면 형태"),
-    ("코딩 에이전트", "claude", "연결 계정과 권한 기본값"),
-    ("터미널", "terminal", "새 작업의 셸과 글꼴"),
-];
+/// 읽기 열 — 옆 목록 없이 가운데 한 줄. 좁은 창에서는 양옆 20px 만 남긴다.
+fn wizard_column(ax: f32, width: f32) -> (f32, f32) {
+    let content = (width - 40.0).clamp(1.0, 720.0);
+    (ax + (width - content) / 2.0, content)
+}
 
-fn quick_columns(ax: f32, width: f32) -> (f32, f32, f32) {
-    let rail = if width < 600.0 { 0.0 } else if width < 760.0 { 154.0 } else { 190.0 };
-    let pad = if width < 760.0 { 20.0 } else { 28.0 };
-    let available = (width - rail - pad * 2.0).max(1.0);
-    let content = available.min(800.0);
-    (rail, ax + rail + pad + (available - content) / 2.0, content)
+/// 「1 / 4」 와 단계 점.
+fn progress(g: &mut gpu::GpuRenderer, x: f32, y: f32, page: u8) {
+    let label = format!("{page} / {}", STEPS.len());
+    text(g, x, y, &label, 11.0, theme::text_dim(), false);
+    let dots_x = x + g.measure_chrome_text(&label, 11.0, false) + 12.0;
+    let mut dx = dots_x;
+    for index in 1..=STEPS.len() {
+        let w = if index == page as usize { 18.0 } else { 6.0 };
+        round_rect(g, dx, y + 5.0, w, 6.0, 3.0, if index <= page as usize { theme::accent() } else { theme::border() });
+        dx += w + 6.0;
+    }
+}
+
+fn paint_welcome(
+    g: &mut gpu::GpuRenderer,
+    s: &Snapshot,
+    hits: &mut Vec<crate::native_settings::Hit>,
+    area: Rect,
+) {
+    use crate::native_settings::Target;
+    let (ax, ay, aw, ah) = area;
+    let cx = ax + aw / 2.0;
+    let face = (aw.min(ah) * 0.16).clamp(84.0, 132.0);
+    let block_h = face + 28.0 + 40.0 + 64.0 + 38.0 + 52.0;
+    let mut y = ay + ((ah - block_h) / 2.0).max(24.0);
+    let gap = 18.0;
+    let mut fx = cx - (face * WELCOME_FACES.len() as f32 + gap * (WELCOME_FACES.len() - 1) as f32) / 2.0;
+    for slug in WELCOME_FACES {
+        let key = format!("onboarding-face:{slug}");
+        if !g.has_image(&key) {
+            if let Some(image) = kasa_characters::bundled::portrait(slug).and_then(|bytes| image::load_from_memory(bytes).ok()) {
+                let rgba = image.to_rgba8();
+                g.upload_image(&key, rgba.as_raw(), rgba.width(), rgba.height());
+            }
+        }
+        if g.has_image(&key) {
+            g.queue_image_above(&key, fx, y, face, face);
+        }
+        fx += face + gap;
+    }
+    y += face + 28.0;
+    centered(g, cx, y, "kasaterm에 오신 걸 환영해요", 26.0, theme::text(), true);
+    y += 40.0;
+    for line in [
+        "AI 에이전트와 함께 쓰는 터미널이에요.",
+        "모양 · 캐릭터 · 에이전트 · 터미널, 네 가지만 고르면 바로 시작해요.",
+    ] {
+        centered(g, cx, y, line, 12.5, theme::text_dim(), false);
+        y += 22.0;
+    }
+    y += 20.0;
+    button(g, s, hits, (cx - 90.0, y, 180.0, 38.0), "시작하기", Target::Onboarding(Action::Next), true);
+    y += 52.0;
+    text_button(g, s, hits, (cx - 60.0, y, 120.0, 28.0), "건너뛰기", Target::Onboarding(Action::Skip));
+    centered(g, cx, ay + ah - 36.0, "고른 값은 나중에 설정에서 언제든 바꿀 수 있어요.", 11.0, theme::text_mute(), false);
+}
+
+fn centered(g: &mut gpu::GpuRenderer, cx: f32, y: f32, value: &str, size: f32, color: [u8; 4], bold: bool) {
+    let shown = crate::native_strings::text(value);
+    let w = g.measure_chrome_text(&shown, size, bold);
+    text(g, cx - w / 2.0, y, value, size, color, bold);
+}
+
+#[allow(clippy::too_many_arguments)]
+fn paint_step(
+    g: &mut gpu::GpuRenderer,
+    s: &Snapshot,
+    settings: &crate::native_settings::Snapshot,
+    hits: &mut Vec<crate::native_settings::Hit>,
+    caret: &mut Option<Rect>,
+    x: f32,
+    y: &mut f32,
+    w: f32,
+    section: u8,
+) {
+    if section == 2 {
+        paint_auth(g, s, hits, x, y, w);
+    }
+    crate::native_settings::paint_setup_section(g, settings, hits, x, y, w, section);
+    match section {
+        1 => {
+            *y += 12.0;
+            paint_accent(g, s, hits, x, y, w);
+            if matches!(s.state.data.platform, "macos" | "windows") {
+                details_toggle(g, s, hits, x, y, w, section, "기존 터미널에서 가져오기");
+                if s.state.details[section as usize] {
+                    paint_imports(g, s, hits, x, y, w);
+                }
+            }
+            *y += 20.0;
+            paint_preview(g, s, settings, x, y, w);
+        }
+        3 => {
+            onboarding_shell_field(g, settings, hits, caret, x, *y, w);
+            *y += 68.0;
+            details_toggle(g, s, hits, x, y, w, section, "터미널 글꼴");
+            if s.state.details[section as usize] {
+                paint_fonts(g, s, hits, x, y, w);
+            }
+            *y += 20.0;
+            paint_preview(g, s, settings, x, y, w);
+        }
+        _ => {}
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn details_toggle(
+    g: &mut gpu::GpuRenderer,
+    s: &Snapshot,
+    hits: &mut Vec<crate::native_settings::Hit>,
+    x: f32,
+    y: &mut f32,
+    w: f32,
+    section: u8,
+    label: &str,
+) {
+    use crate::native_settings::{HitCursor, Target};
+    let rect = (x, *y, w, 40.0);
+    g.queue_icon(
+        if s.state.details[section as usize] { "chevron-down" } else { "chevron-right" },
+        x,
+        *y + 12.0,
+        16.0,
+        theme::text_dim(),
+    );
+    text(g, x + 26.0, *y + 13.0, label, 11.5, theme::text_dim(), false);
+    hit(hits, Target::Onboarding(Action::ToggleDetails(section)), rect, HitCursor::Pointer);
+    g.hover_pointer |= inside(rect, s.cursor);
+    *y += 40.0;
+}
+
+fn paint_ready(
+    g: &mut gpu::GpuRenderer,
+    s: &Snapshot,
+    settings: &crate::native_settings::Snapshot,
+    hits: &mut Vec<crate::native_settings::Hit>,
+    x: f32,
+    y: &mut f32,
+    w: f32,
+) {
+    use crate::native_settings::Target;
+    for (index, (section, _, _)) in STEPS.iter().enumerate() {
+        let value = quick_value(s, settings, *section);
+        text(g, x, *y + 10.0, SECTION_LABELS[*section as usize], 12.5, theme::text(), true);
+        let shown = fit(g, &value, w - 100.0, 11.5, false);
+        text(g, x, *y + 32.0, &shown, 11.5, theme::text_dim(), false);
+        text_button(g, s, hits, (x + w - 64.0, *y + 14.0, 64.0, 28.0), "변경", Target::Onboarding(Action::Go(index as u8 + 1)));
+        divider(g, x, *y + 59.0, w);
+        *y += 60.0;
+    }
+    let provider = if settings.preferred_agent == "codex" { AccountProvider::Codex } else { AccountProvider::Claude };
+    if s.state.data.auth(provider).status == AuthStatus::NotInstalled {
+        *y += 18.0;
+        g.queue_icon("triangle-alert", x, *y + 6.0, 14.0, theme::text_dim());
+        let message = fit(g, "에이전트가 아직 설치되지 않았어요. 설치 명령을 첫 터미널에 붙여 넣으세요", w - 150.0, 11.5, false);
+        text(g, x + 22.0, *y + 7.0, &message, 11.5, theme::text(), false);
+        button(g, s, hits, (x + w - 104.0, *y, 104.0, 26.0), "설치 명령 복사", Target::Onboarding(Action::CopyInstall(provider)), true);
+        *y += 40.0;
+    }
 }
 
 fn quick_value(s: &Snapshot, settings: &crate::native_settings::Snapshot, section: u8) -> String {
@@ -1200,7 +1154,8 @@ fn paint_preview(
     text(g, x, *y, &summary, 10.5, theme::text_dim(), false);
     *y += 24.0;
 }
-fn paint_appearance(
+/// 강조색 — 선택 영역·커서·링크가 함께 쓴다.
+fn paint_accent(
     g: &mut gpu::GpuRenderer,
     s: &Snapshot,
     hits: &mut Vec<crate::native_settings::Hit>,
@@ -1208,9 +1163,6 @@ fn paint_appearance(
     y: &mut f32,
     w: f32,
 ) {
-    use crate::native_settings::Target;
-    let windows = s.state.data.platform == "windows";
-    // 글꼴은 「터미널」 한 곳에서만 고른다 — 여기와 두 군데라 어디서 바꿔야 하는지 헷갈렸다.
     section(g, x, y, "강조색", "선택 영역과 커서, 링크에 함께 씁니다");
     let accents = theme::ACCENT_PRESETS
         .iter()
@@ -1223,123 +1175,133 @@ fn paint_appearance(
         })
         .collect();
     chips(g, s, hits, x, y, w, accents);
-    if s.state.data.platform == "macos" || windows {
-        *y += 12.0;
-        section(
+}
+
+/// 기존 터미널(Mac 터미널·iTerm2·Windows Terminal)의 색과 글꼴 가져오기.
+fn paint_imports(
+    g: &mut gpu::GpuRenderer,
+    s: &Snapshot,
+    hits: &mut Vec<crate::native_settings::Hit>,
+    x: f32,
+    y: &mut f32,
+    w: f32,
+) {
+    use crate::native_settings::Target;
+    let windows = s.state.data.platform == "windows";
+    section(
+        g,
+        x,
+        y,
+        if windows { "Windows Terminal에서 가져오기" } else { "Mac 터미널에서 가져오기" },
+        "색상과 글꼴만 읽고 원본 프로필은 바꾸지 않습니다",
+    );
+    if s.state.data.imports.is_empty() {
+        empty_slab(
             g,
             x,
             y,
-            if windows { "Windows Terminal에서 가져오기" } else { "Mac 터미널에서 가져오기" },
-            "색상과 글꼴만 읽고 원본 프로필은 바꾸지 않습니다",
+            w,
+            if windows {
+                "가져올 Windows Terminal 프로필을 찾지 못했어요"
+            } else {
+                "가져올 Apple Terminal 또는 iTerm2 프로필을 찾지 못했어요"
+            },
         );
-        if s.state.data.imports.is_empty() {
-            empty_slab(
-                g,
-                x,
-                y,
-                w,
-                if windows {
-                    "가져올 Windows Terminal 프로필을 찾지 못했어요"
-                } else {
-                    "가져올 Apple Terminal 또는 iTerm2 프로필을 찾지 못했어요"
-                },
-            );
-        }
-        for source in s.state.data.imports.iter() {
-            // 목업: 구분선 행. 왼쪽 작은 미리보기, 이름·프로필, 오른쪽 아웃라인 단추.
-            let rect = (x, *y, w, 60.0);
-            let bg = source
-                .background
-                .as_deref()
-                .and_then(theme::parse_hex)
-                .map(rgba)
-                .unwrap_or_else(theme::surface);
-            let fg = source
-                .foreground
-                .as_deref()
-                .and_then(theme::parse_hex)
-                .map(rgba)
-                .unwrap_or_else(theme::text_dim);
-            let preview = (rect.0, rect.1 + 8.0, 84.0, 44.0);
-            round_rect(
-                g,
-                preview.0,
-                preview.1,
-                preview.2,
-                preview.3,
-                theme::radius_sm(),
-                bg,
-            );
-            g.round_rect_stroke(
-                preview.0,
-                preview.1,
-                preview.2,
-                preview.3,
-                theme::radius_sm(),
-                1.0,
-                theme::border(),
-            );
-            text(
-                g,
-                preview.0 + 8.0,
-                preview.1 + 6.0,
-                "❯ kasaterm",
-                10.0,
-                fg,
-                false,
-            );
-            for (index, color) in source.ansi16.iter().skip(1).take(5).enumerate() {
-                if let Some(color) = theme::parse_hex(color).map(rgba) {
-                    round_rect(
-                        g,
-                        preview.0 + 8.0 + index as f32 * 9.0,
-                        preview.1 + 30.0,
-                        6.0,
-                        6.0,
-                        3.0,
-                        color,
-                    );
-                }
-            }
-            text(
-                g,
-                rect.0 + 104.0,
-                rect.1 + 13.0,
-                &source.label,
-                12.5,
-                theme::text(),
-                true,
-            );
-            let detail = source
-                .profile
-                .as_deref()
-                .or(source.reason.as_deref())
-                .unwrap_or("가져올 수 없음");
-            text(
-                g,
-                rect.0 + 104.0,
-                rect.1 + 33.0,
-                detail,
-                11.0,
-                theme::text_dim(),
-                false,
-            );
-            let supported = import_supported(source);
-            let applied = s.state.last_imported.as_deref() == Some(source.id.as_str());
-            if supported {
-                button(
+    }
+    for source in s.state.data.imports.iter() {
+        // 목업: 구분선 행. 왼쪽 작은 미리보기, 이름·프로필, 오른쪽 아웃라인 단추.
+        let rect = (x, *y, w, 60.0);
+        let bg = source
+            .background
+            .as_deref()
+            .and_then(theme::parse_hex)
+            .map(rgba)
+            .unwrap_or_else(theme::surface);
+        let fg = source
+            .foreground
+            .as_deref()
+            .and_then(theme::parse_hex)
+            .map(rgba)
+            .unwrap_or_else(theme::text_dim);
+        let preview = (rect.0, rect.1 + 8.0, 84.0, 44.0);
+        round_rect(
+            g,
+            preview.0,
+            preview.1,
+            preview.2,
+            preview.3,
+            theme::radius_sm(),
+            bg,
+        );
+        g.round_rect_stroke(
+            preview.0,
+            preview.1,
+            preview.2,
+            preview.3,
+            theme::radius_sm(),
+            1.0,
+            theme::border(),
+        );
+        text(
+            g,
+            preview.0 + 8.0,
+            preview.1 + 6.0,
+            "❯ kasaterm",
+            10.0,
+            fg,
+            false,
+        );
+        for (index, color) in source.ansi16.iter().skip(1).take(5).enumerate() {
+            if let Some(color) = theme::parse_hex(color).map(rgba) {
+                round_rect(
                     g,
-                    s,
-                    hits,
-                    (rect.0 + rect.2 - 76.0, rect.1 + 17.0, 76.0, 26.0),
-                    if applied { "적용됨" } else { "가져오기" },
-                    Target::Onboarding(Action::Import(source.id.clone())),
-                    !applied,
+                    preview.0 + 8.0 + index as f32 * 9.0,
+                    preview.1 + 30.0,
+                    6.0,
+                    6.0,
+                    3.0,
+                    color,
                 );
             }
-            divider(g, x, rect.1 + 59.0, w);
-            *y += 60.0;
         }
+        text(
+            g,
+            rect.0 + 104.0,
+            rect.1 + 13.0,
+            &source.label,
+            12.5,
+            theme::text(),
+            true,
+        );
+        let detail = source
+            .profile
+            .as_deref()
+            .or(source.reason.as_deref())
+            .unwrap_or("가져올 수 없음");
+        text(
+            g,
+            rect.0 + 104.0,
+            rect.1 + 33.0,
+            detail,
+            11.0,
+            theme::text_dim(),
+            false,
+        );
+        let supported = import_supported(source);
+        let applied = s.state.last_imported.as_deref() == Some(source.id.as_str());
+        if supported {
+            button(
+                g,
+                s,
+                hits,
+                (rect.0 + rect.2 - 76.0, rect.1 + 17.0, 76.0, 26.0),
+                if applied { "적용됨" } else { "가져오기" },
+                Target::Onboarding(Action::Import(source.id.clone())),
+                !applied,
+            );
+        }
+        divider(g, x, rect.1 + 59.0, w);
+        *y += 60.0;
     }
 }
 
@@ -1983,46 +1945,47 @@ mod tests {
     use super::*;
 
     #[test]
-    fn quick_setup_opens_any_section_after_loading_without_overwriting_choices() {
+    fn wizard_walks_welcome_steps_and_ready_without_losing_choices() {
         let mut state = State::default();
-        assert_eq!(state.expanded, None);
-        assert!(!state.go(2));
-        state.loaded = true;
-        state.details[1] = true;
-        assert!(state.go(3));
-        assert_eq!(state.expanded, Some(3));
-        assert!(state.back());
-        assert_eq!(state.expanded, Some(2));
-        assert!(state.go(0));
+        assert_eq!(state.page, WELCOME);
+        // 목록을 읽는 동안에도 환영 쪽에서 넘어간다 — 단계 쪽이 읽는 중 표시를 그린다.
         assert!(state.next());
-        assert_eq!(state.expanded, Some(1));
-        assert!(state.details[1]);
-        assert!(!state.go(4));
+        assert_eq!(state.page, 1);
+        state.loaded = true;
+        state.details[3] = true;
+        assert!(state.go(4));
+        assert!(state.next());
+        assert_eq!(state.page, READY);
+        assert!(!state.next());
+        assert!(!state.go(READY + 1));
+        assert!(state.back());
+        assert_eq!(state.page, 4);
+        assert!(state.details[3]);
+        assert!(state.go(WELCOME));
+        assert!(!state.back());
+        assert_eq!(STEPS.iter().map(|step| step.0).collect::<std::collections::BTreeSet<_>>().len(), 4);
     }
 
     #[test]
-    fn quick_setup_column_stays_inside_window_and_centers_at_wide_sizes() {
+    fn wizard_column_stays_inside_window_and_centers() {
         for width in [320.0, 390.0, 520.0, 640.0, 760.0, 1280.0, 2560.0] {
-            let (rail, x, content) = quick_columns(0.0, width);
-            assert!(x >= rail + 20.0);
-            assert!(content <= 800.0 && content > 0.0);
-            assert!(x + content <= width - 20.0);
-            let left = x - rail;
-            let right = width - x - content;
-            assert!((left - right).abs() < 0.01);
+            let (x, content) = wizard_column(0.0, width);
+            assert!(content <= 720.0 && content > 0.0);
+            assert!(x >= 20.0 - 0.01 && x + content <= width - 20.0 + 0.01);
+            assert!((x - (width - x - content)).abs() < 0.01);
         }
     }
 
     #[test]
-    fn auth_reload_preserves_expanded_controls() {
+    fn auth_reload_preserves_page_and_details() {
         let mut state = State::default();
         let mut data = Data::default();
         data.claude.status = AuthStatus::LoggedIn;
         state.apply_loaded(data.clone());
-        state.go(2);
+        state.go(3);
         state.details[1] = true;
         state.apply_loaded(data);
-        assert_eq!(state.expanded, Some(2));
+        assert_eq!(state.page, 3);
         assert!(state.details[1]);
         assert!(state.data.auth(AccountProvider::Claude).logged_in());
     }
