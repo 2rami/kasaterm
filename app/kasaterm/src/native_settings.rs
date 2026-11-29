@@ -4496,11 +4496,7 @@ pub(crate) fn paint_setup_section(
             toggle_row(g, s, hits, x, y, w, "캐릭터 페르소나", s.claude_persona, SettingsAction::ToggleClaudePersona);
             plain_hint(g, x, y, w, "외형은 그림과 장식에 즉시 적용됩니다. 페르소나는 새로 시작하는 에이전트의 말투에 적용됩니다.");
             if s.first_run {
-                let choices: Vec<_> = s.themes.iter().map(|row| (
-                    row.label.clone(), s.character_theme == row.id,
-                    SettingsAction::SelectTheme(row.id.clone()),
-                )).collect();
-                choice_row(g, s, hits, x, y, w, "캐릭터 테마", &choices);
+                paint_theme_picker(g, s, hits, x, y, w);
             } else {
                 // 같은 고르기가 「캐릭터 테마」 페이지 카드로 또 있어 칩 줄을 걷었다(2026-10-07 승인).
                 // 지금 테마만 보이고 바꾸는 길은 「테마 관리」 하나다.
@@ -5355,6 +5351,98 @@ fn character_choice_selected_from(
     picks.iter().find(|(theme, names)| names.iter().any(|n| n == name)
         && rosters.get(theme).is_some_and(|roster| roster.iter().any(|c| c.name == name)))
         .is_some_and(|(theme, _)| theme.as_str() == key)
+}
+
+/// 설정 그림 캐시는 첫 실행 직후 아직 얼굴을 못 읽었을 수 있다 — 그때는 앱에 실린 그림으로 그린다.
+fn draw_face_or_bundled(g: &mut gpu::GpuRenderer, s: &Snapshot, theme: &str, slug: &str, rect: Rect) -> bool {
+    if s.media.draw_face(g, theme, slug, rect).is_ready() {
+        return true;
+    }
+    let key = format!("bundled-face:{slug}");
+    if !g.has_image(&key) {
+        let Some(image) = kasa_characters::bundled::portrait(slug).and_then(|bytes| image::load_from_memory(bytes).ok()) else {
+            return false;
+        };
+        let rgba = image.to_rgba8();
+        g.upload_image(&key, rgba.as_raw(), rgba.width(), rgba.height());
+    }
+    let side = rect.2.min(rect.3);
+    g.queue_image_above(&key, rect.0 + (rect.2 - side) / 2.0, rect.1 + (rect.3 - side) / 2.0, side, side);
+    true
+}
+
+/// 첫 실행 마법사의 캐릭터 테마 고르기 — 설정 「캐릭터 테마」 카드처럼 이름·인원·얼굴을 보인다(관리 단추 없이).
+fn paint_theme_picker(g: &mut gpu::GpuRenderer, s: &Snapshot, hits: &mut Vec<Hit>, x: f32, y: &mut f32, w: f32) {
+    row_label(g, x, y, "캐릭터 테마");
+    let gap = 10.0;
+    let cols = if w >= 520.0 { 2 } else { 1 };
+    let cw = (w - gap * (cols - 1) as f32) / cols as f32;
+    let ch = 88.0;
+    for (i, theme_row) in s.themes.iter().enumerate() {
+        let rect = (x + (i % cols) as f32 * (cw + gap), *y + (i / cols) as f32 * (ch + gap), cw, ch);
+        choice_card(g, s, hits, rect, s.character_theme == theme_row.id,
+            Target::Setting(SettingsAction::SelectTheme(theme_row.id.clone())));
+        let label = fit(g, &theme_row.label, rect.2 - 28.0, 13.0, true);
+        draw_text(g, rect.0 + 14.0, rect.1 + 12.0, &label, 13.0, theme::text(), true);
+        draw_text(g, rect.0 + 14.0, rect.1 + 32.0, &format!("캐릭터 {}명", theme_row.count), 10.5, theme::text_dim(), false);
+        let fit_faces = (((rect.2 - 24.0) / 30.0).floor() as usize).clamp(1, theme_row.faces.len().max(1));
+        for (j, (slug, _)) in theme_row.faces.iter().take(fit_faces).enumerate() {
+            let face = (rect.0 + 12.0 + j as f32 * 30.0, rect.1 + 50.0, 26.0, 32.0);
+            if !draw_face_or_bundled(g, s, &theme_row.id, slug, face) {
+                round_rect(g, face.0, face.1 + 6.0, 22.0, 22.0, 11.0, color_for_word(slug));
+            }
+        }
+    }
+    let rows = s.themes.len().div_ceil(cols);
+    *y += rows as f32 * (ch + gap) + 6.0;
+}
+
+/// 첫 실행 「캐릭터」 단계 — 설정 「캐릭터」 화면과 같은 차례(부를 이름 → 외형·페르소나 → 테마).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn paint_onboarding_character_step(
+    g: &mut gpu::GpuRenderer, s: &Snapshot, hits: &mut Vec<Hit>, caret: &mut Option<Rect>, x: f32, y: &mut f32, w: f32,
+) {
+    text_field(g, s, hits, caret, x, *y, w, "부를 이름", &s.character_user_name,
+        SettingsInput::CharacterUserName, s.settings_caret, false);
+    *y += ROW_H;
+    plain_hint(g, x, y, w, "새로 시작하는 캐릭터가 이 이름으로 불러요. 비워 두면 테마의 기본 호칭을 써요.");
+    paint_setup_section(g, s, hits, x, y, w, 0);
+}
+
+/// 첫 실행 마법사 머리 — 고른 테마의 고른(없으면 첫) 캐릭터가 지금 고른 터미널 색·강조색을 입고 한마디 한다.
+/// 단계를 넘기며 고른 것이 이 한 장에 쌓여 보인다.
+pub(crate) fn paint_onboarding_character(g: &mut gpu::GpuRenderer, s: &Snapshot, rect: Rect, line: &str) {
+    let (x, y, w, h) = rect;
+    let app_layer = theme::without_settings_layer();
+    let surface = theme::pane_bg();
+    crate::native_controls::panel(g, rect, surface);
+    stroke_round(g, rect, theme::radius_md(), theme::lerp(surface, theme::accent(), 0.55));
+    let ink = theme::enforce_min_contrast(theme::fg(), surface);
+    let dim = theme::lerp(surface, ink, 0.62);
+    let chosen = s.themes.iter().find(|row| row.id == s.character_theme).and_then(|row| {
+        let key = if row.id.is_empty() { kasa_characters::character::BASE_THEME_KEY } else { &row.id };
+        s.theme_rosters.get(key).and_then(|roster| {
+            roster.iter().find(|c| character_choice_selected(s, key, &c.name)).or_else(|| roster.first())
+                .map(|c| (row.id.clone(), c.slug.clone(), c.name.clone(), row.label.clone()))
+        })
+    });
+    let face = (x + 18.0, y + 8.0, ((h - 16.0) * 0.82).min(104.0), h - 16.0);
+    let drawn = chosen.as_ref().is_some_and(|(theme, slug, ..)| draw_face_or_bundled(g, s, theme, slug, face));
+    if !drawn {
+        g.queue_icon("settings-characters", face.0 + (face.2 - 36.0) * 0.5, y + (h - 36.0) * 0.5, 36.0, dim);
+    }
+    let tx = face.0 + face.2 + 18.0;
+    let room = (x + w - tx - 18.0).max(0.0);
+    let (name, theme_label) = chosen.as_ref().map_or(("", "기본 캐릭터"), |(_, _, name, label)| (name.as_str(), label.as_str()));
+    let shown = fit(g, name, room, 17.0, true);
+    g.draw_text(tx, y + 18.0, &shown, gpu::DrawOpts { font_size: 17.0, color: ink, bold: true, italic: false });
+    let label = fit(g, theme_label, room, 11.0, false);
+    draw_text(g, tx, y + 44.0, &label, 11.0, dim, false);
+    let prompt = theme::enforce_contrast_at(theme::accent(), surface, 3.0);
+    draw_text(g, tx, y + h - 40.0, "❯", 14.0, prompt, true);
+    let said = fit(g, line, (room - 20.0).max(0.0), 14.0, false);
+    draw_text(g, tx + 20.0, y + h - 40.0, &said, 14.0, ink, false);
+    drop(app_layer);
 }
 
 fn paint_student_preview(

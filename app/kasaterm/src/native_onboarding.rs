@@ -804,8 +804,14 @@ const STEPS: [(u8, &str, &str); 4] = [
 
 const SECTION_LABELS: [&str; 4] = ["캐릭터", "모양", "코딩 에이전트", "터미널"];
 
-/// 스테퍼에 쓰는 짧은 단계 이름 — `STEPS` 순서.
-const STEP_LABELS: [&str; 4] = ["모양", "캐릭터", "에이전트", "터미널"];
+/// 미리보기 캐릭터가 단계마다 하는 말 — `STEPS` 순서, 마지막은 준비 끝.
+const LINES: [&str; 5] = [
+    "어떤 색이 좋아? 고르면 바로 바뀌어",
+    "같이 다닐 친구들을 골라 줘",
+    "같이 일할 에이전트를 깔고 로그인하자",
+    "마지막이야. 셸이랑 글꼴만 정하자",
+    "준비 끝! 터미널을 열자",
+];
 
 /// 환영 쪽에 서는 두 주인공.
 const WELCOME_FACES: [&str; 2] = ["kasa_tsuyu", "kasa_ame"];
@@ -851,17 +857,18 @@ pub(crate) fn paint(
                 .then_some((true, "새 글꼴은 kasaterm을 다시 열면 적용돼요."))
         });
     let footer_h = if feedback.is_some() { 102.0 } else { 62.0 };
-    let header_h = 128.0;
-    stepper(g, snapshot, &mut hits, mx, ay + 22.0, mw, page);
+    let header_h = 230.0;
+    crate::native_settings::paint_onboarding_character(g, settings, (mx, ay + 20.0, mw, 122.0), LINES[(page - 1) as usize]);
+    dots(g, snapshot, &mut hits, mx + mw / 2.0, ay + 156.0, page);
     let (title, hint) = if page == READY {
         ("준비 끝!", "고른 값으로 첫 터미널을 열어요. 바꾸고 싶은 줄은 「변경」을 누르세요.")
     } else {
         let (_, title, hint) = STEPS[(page - 1) as usize];
         (title, hint)
     };
-    text(g, mx, ay + 66.0, title, 20.0, theme::text(), true);
+    text(g, mx, ay + 172.0, title, 20.0, theme::text(), true);
     let hint = fit(g, hint, mw, 11.5, false);
-    text(g, mx, ay + 98.0, &hint, 11.5, theme::text_dim(), false);
+    text(g, mx, ay + 204.0, &hint, 11.5, theme::text_dim(), false);
     let body_top = ay + header_h;
     let view_h = (ah - header_h - footer_h - 8.0).max(1.0);
     // 스테퍼는 본문 밖이다 — 본문 자르기에 같이 넣으면 단계를 눌러도 안 넘어간다.
@@ -924,10 +931,10 @@ pub(crate) fn paint(
     }
 }
 
-/// 첫 터미널 위에 뜨는 마법사 카드. 창이 작으면 바깥 여백 24 만 남긴다.
+/// 첫 터미널 위에 뜨는 마법사 카드(최대 820×760). 창이 작으면 바깥 여백 24 만 남긴다.
 pub(crate) fn modal_area(window: (f32, f32)) -> Rect {
     let w = (window.0 - 48.0).clamp(1.0, 820.0);
-    let h = (window.1 - 48.0).clamp(1.0, 680.0);
+    let h = (window.1 - 48.0).clamp(1.0, 760.0);
     ((window.0 - w) / 2.0, (window.1 - h) / 2.0, w, h)
 }
 
@@ -937,53 +944,20 @@ fn wizard_column(ax: f32, width: f32) -> (f32, f32) {
     (ax + (width - content) / 2.0, content)
 }
 
-/// 단계 이름이 붙은 스테퍼. 지난 단계는 체크, 지금 단계는 채운 원, 남은 단계는 흐린 원이고, 누르면 그 단계로 간다.
-/// 준비 끝 쪽에서는 넷 다 체크다. 폭이 모자라면 지금 단계 이름만 남긴다.
-fn stepper(
-    g: &mut gpu::GpuRenderer,
-    s: &Snapshot,
-    hits: &mut Vec<crate::native_settings::Hit>,
-    x: f32,
-    y: f32,
-    w: f32,
-    page: u8,
-) {
+/// 미리보기 아래 진행 점 — 지금 단계는 긴 알약, 지난 단계까지 강조색. 누르면 그 단계로 간다.
+fn dots(g: &mut gpu::GpuRenderer, s: &Snapshot, hits: &mut Vec<crate::native_settings::Hit>, cx: f32, y: f32, page: u8) {
     use crate::native_settings::{HitCursor, Target};
-    const DOT: f32 = 22.0;
-    let labels: Vec<String> = STEP_LABELS.iter().map(|label| crate::native_strings::text(label).into_owned()).collect();
-    let label_w: Vec<f32> = labels.iter().map(|label| g.measure_chrome_text(label, 12.0, true)).collect();
-    let full: f32 = label_w.iter().map(|lw| DOT + 8.0 + lw).sum::<f32>() + 24.0 * (STEPS.len() - 1) as f32;
-    let compact = full > w;
-    let node_w = |index: usize| if compact && index + 1 != page as usize { DOT } else { DOT + 8.0 + label_w[index] };
-    let nodes: f32 = (0..STEPS.len()).map(node_w).sum();
-    let line = ((w - nodes) / (STEPS.len() - 1) as f32).max(12.0);
-    let mut nx = x;
-    for index in 0..STEPS.len() {
+    let widths: Vec<f32> = (1..=STEPS.len()).map(|step| if step == page as usize { 22.0 } else { 8.0 }).collect();
+    let total = widths.iter().sum::<f32>() + 8.0 * (STEPS.len() - 1) as f32;
+    let mut x = cx - total / 2.0;
+    for (index, w) in widths.iter().enumerate() {
         let step = index as u8 + 1;
-        let (done, current) = (step < page, step == page);
-        let fill = if current { theme::accent() } else { theme::bg() };
-        round_rect(g, nx, y, DOT, DOT, DOT / 2.0, fill);
-        g.round_rect_stroke(nx, y, DOT, DOT, DOT / 2.0, 1.5, if done || current { theme::accent() } else { theme::border() });
-        if done {
-            g.queue_icon("check", nx + 5.0, y + 5.0, 12.0, theme::accent());
-        } else {
-            let number = step.to_string();
-            let nw = g.measure_chrome_text(&number, 11.5, true);
-            text(g, nx + (DOT - nw) / 2.0, y + 4.0, &number, 11.5, if current { theme::bg() } else { theme::text_dim() }, true);
-        }
-        let width = node_w(index);
-        if width > DOT {
-            let color = if current { theme::text() } else if done { theme::text_dim() } else { theme::text_mute() };
-            g.draw_text(nx + DOT + 8.0, y + 4.0, &labels[index], gpu::DrawOpts { font_size: 12.0, color, bold: current, italic: false });
-        }
-        let rect = (nx - 4.0, y - 6.0, width + 8.0, DOT + 12.0);
+        let on = step <= page;
+        round_rect(g, x, y, *w, 8.0, 4.0, if on { theme::accent() } else { theme::border() });
+        let rect = (x - 4.0, y - 8.0, w + 8.0, 24.0);
         hit(hits, Target::Onboarding(Action::Go(step)), rect, HitCursor::Pointer);
         g.hover_pointer |= inside(rect, s.cursor);
-        nx += width;
-        if index + 1 < STEPS.len() {
-            g.rect(nx + 8.0, y + DOT / 2.0, line - 16.0, 1.5, if done { theme::accent() } else { theme::border() });
-            nx += line;
-        }
+        x += w + 8.0;
     }
 }
 
@@ -1038,7 +1012,7 @@ fn centered(g: &mut gpu::GpuRenderer, cx: f32, y: f32, value: &str, size: f32, c
 }
 
 /// 실제 셸 칸의 높이 — 프롬프트와 설치 출력 몇 줄이 보인다.
-const SHELL_H: f32 = 168.0;
+const SHELL_H: f32 = 140.0;
 
 #[allow(clippy::too_many_arguments)]
 fn paint_step(
@@ -1086,7 +1060,7 @@ fn paint_step(
                 paint_fonts(g, s, hits, x, y, w);
             }
         }
-        _ => ns::paint_setup_section(g, settings, hits, x, y, w, section),
+        _ => ns::paint_onboarding_character_step(g, settings, hits, caret, x, y, w),
     }
 }
 
