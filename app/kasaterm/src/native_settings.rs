@@ -3524,11 +3524,11 @@ fn paint_general(
     section_title(g, x, *y, "셸", "");
     *y += 54.0;
     if cfg!(target_os = "windows") {
-        crate::native_onboarding::paint_platform(g, &s.onboarding, hits, caret, x, y, w);
+        crate::native_onboarding::paint_platform(g, &s.onboarding, hits, x, y, w);
     } else {
         shell_dropdown(g, s, hits, x, y, w);
     }
-    let known = matches!(s.shell.as_str(), "" | "/bin/zsh" | "/bin/bash");
+    let known = matches!(s.shell.as_str(), "" | "/bin/zsh" | "/bin/bash") || s.onboarding.shell_is_preset(&s.shell);
     text_field(
         g,
         s,
@@ -4476,7 +4476,6 @@ pub(crate) fn paint_setup_section(
     g: &mut gpu::GpuRenderer,
     s: &Snapshot,
     hits: &mut Vec<Hit>,
-    caret: &mut Option<Rect>,
     x: f32,
     y: &mut f32,
     w: f32,
@@ -4554,7 +4553,7 @@ pub(crate) fn paint_setup_section(
         }
         3 => {
             if cfg!(target_os = "windows") {
-                crate::native_onboarding::paint_platform(g, &s.onboarding, hits, caret, x, y, w);
+                crate::native_onboarding::paint_platform(g, &s.onboarding, hits, x, y, w);
             } else {
                 shell_dropdown(g, s, hits, x, y, w);
             }
@@ -4607,7 +4606,7 @@ fn paint_claude(
     *y += 18.0;
     section_title(g, x, *y, "에이전트 기본값", "새로 띄우는 Claude와 Codex 작업에 적용됩니다");
     *y += 54.0;
-    paint_setup_section(g, s, hits, caret, x, y, w, 2);
+    paint_setup_section(g, s, hits, x, y, w, 2);
 }
 
 /// 계정 칸. KASA 계정과 로그인 방법이다. 코딩 에이전트 로그인은 「코딩 에이전트」, Face ID 로 허락할 폰은
@@ -5373,7 +5372,7 @@ fn paint_students(
             SettingsInput::CharacterUserName, s.settings_caret, false);
         *y += ROW_H;
         plain_hint(g, x, y, w, "새로 시작하는 캐릭터가 이 이름으로 불러요. 비워 두면 테마의 기본 호칭을 써요.");
-        paint_setup_section(g, s, hits, caret, x, y, w, 0);
+        paint_setup_section(g, s, hits, x, y, w, 0);
         *y += 14.0;
         if disclosure(g, s, hits, x, y, w, "characters", "세부 캐릭터 · 사용할 캐릭터와 개별 편집") {
             paint_character_theme_row(g, s, hits, x, y, w);
@@ -7300,7 +7299,7 @@ fn field_placeholder(field: SettingsInput) -> &'static str {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn text_field(
+pub(crate) fn text_field(
     g: &mut gpu::GpuRenderer,
     s: &Snapshot,
     hits: &mut Vec<Hit>,
@@ -7366,6 +7365,7 @@ fn text_field(
             visible_lines,
         });
         let mut caret_xy = (rect.0 + 11.0, rect.1 + 10.0);
+        let composing = focused && !s.preedit.is_empty();
         for (i, (line, start)) in lines
             .iter()
             .skip(first_line)
@@ -7379,24 +7379,26 @@ fn text_field(
                     crate::lineedit::paint_band(g, line, (from - start, to - start), rect.0 + 11.0, ly, 12.0, false, rect.0 + rect.2 - 10.0);
                 }
             }
-            g.draw_text(rect.0 + 11.0, ly, line, gpu::DrawOpts {
-                font_size:12.0, color:theme::text(), bold:false, italic:false,
-            });
             let end = start + line.chars().count();
-            if caret >= *start && caret <= end {
-                let prefix: String = line.chars().take(caret - start).collect();
-                caret_xy = (
-                    rect.0 + 11.0 + g.measure_chrome_text(&prefix, 12.0, false),
-                    ly,
-                );
+            let on_caret = caret >= *start && caret <= end;
+            let (before, after) = split_at_char(line, if on_caret { caret - start } else { line.chars().count() });
+            draw_value(g, rect.0 + 11.0, ly, &before, 12.0, theme::text());
+            let before_w = g.measure_chrome_text(&before, 12.0, false);
+            if on_caret {
+                caret_xy = (rect.0 + 11.0 + before_w, ly);
             }
+            // 조합 중인 글자는 커서 자리에 끼워 그 뒤 글을 밀어낸다 — 덮어 그리면 뒤 글자와 겹친다.
+            let push = if on_caret && composing { g.measure_chrome_text(&s.preedit, 12.0, false) } else { 0.0 };
+            draw_value(g, rect.0 + 11.0 + before_w + push, ly, &after, 12.0, theme::text());
         }
         if focused {
             draw_preedit_and_caret(g, s, caret_xy, 17.0, 12.0, caret_out);
         }
     } else {
+        let composing = focused && !s.preedit.is_empty();
         let (shown, visible_start) = if value.is_empty() {
-            (fit(g, field_placeholder(field), (rect.2 - 22.0).max(0.0), 13.0, false), 0)
+            // 빈 칸에서 조합이 시작되면 예시 글을 감춘다 — 조합 중인 첫 글자가 예시 위에 겹쳐 보였다.
+            (if composing { String::new() } else { fit(g, field_placeholder(field), (rect.2 - 22.0).max(0.0), 13.0, false) }, 0)
         } else if focused {
             single_line_window(g, value, caret, rect.2 - 22.0, 13.0)
         } else {
@@ -7404,7 +7406,7 @@ fn text_field(
         };
         push_multiline_layout(single_line_layout(field, rect, value, &shown, visible_start,
             |text| g.measure_chrome_text(text, 13.0, false)));
-        let m=g.chrome_text_metrics(&shown,13.0,false);
+        let m=g.chrome_text_metrics(if shown.is_empty() { &s.preedit } else { &shown },13.0,false);
         let (_,text_y)=m.centered_origin(rect,g.scale());
         if let Some((a, b)) = picked.filter(|_| !value.is_empty()) {
             let shown_len = shown.chars().count();
@@ -7413,18 +7415,15 @@ fn text_field(
                 crate::lineedit::paint_band(g, &shown, (from - visible_start, to - visible_start), rect.0 + 11.0, text_y, 13.0, false, rect.0 + rect.2 - 10.0);
             }
         }
-        g.draw_text(rect.0 + 11.0, text_y, &shown, gpu::DrawOpts {
-            font_size: 13.0, color: if value.is_empty() { theme::text_dim() } else { theme::text() },
-            bold: false, italic: false,
-        });
+        let color = if value.is_empty() { theme::text_dim() } else { theme::text() };
+        let split = if focused && !value.is_empty() { caret.saturating_sub(visible_start) } else { shown.chars().count() };
+        let (before, after) = split_at_char(&shown, split);
+        draw_value(g, rect.0 + 11.0, text_y, &before, 13.0, color);
+        let cx = rect.0 + 11.0 + g.measure_chrome_text(&before, 13.0, false);
+        let push = if composing { g.measure_chrome_text(&s.preedit, 13.0, false) } else { 0.0 };
+        draw_value(g, cx + push, text_y, &after, 13.0, color);
         if focused {
-            let prefix: String = value
-                .chars()
-                .skip(visible_start)
-                .take(caret.saturating_sub(visible_start).min(value.chars().count()))
-                .collect();
-            let cx = rect.0 + 11.0 + g.measure_chrome_text(&prefix, 13.0, false);
-            draw_preedit_and_caret(g, s, (cx, text_y), 18.0, 13.0, caret_out);
+            draw_preedit_and_caret(g, s, (if value.is_empty() { rect.0 + 11.0 } else { cx }, text_y), 18.0, 13.0, caret_out);
         }
     }
     g.pop_clip();
@@ -7456,6 +7455,18 @@ fn single_line_window(
         end += 1;
     }
     (chars[start..end].iter().collect(), start)
+}
+
+fn split_at_char(text: &str, n: usize) -> (String, String) {
+    let at = text.char_indices().nth(n).map_or(text.len(), |(i, _)| i);
+    (text[..at].to_string(), text[at..].to_string())
+}
+
+/// 사람이 친 값을 그린다. `draw_text` 는 화면 문구 번역을 거쳐 값이 문구표와 같으면 바뀐다.
+fn draw_value(g: &mut gpu::GpuRenderer, x: f32, y: f32, text: &str, size: f32, color: [u8; 4]) {
+    if !text.is_empty() {
+        g.draw_text(x, y, text, gpu::DrawOpts { font_size: size, color, bold: false, italic: false });
+    }
 }
 
 fn draw_preedit_and_caret(

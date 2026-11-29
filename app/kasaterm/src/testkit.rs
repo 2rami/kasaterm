@@ -3750,6 +3750,17 @@ impl App {
                 eprintln!("[autokeys] {key}");
                 continue;
             }
+            // `ime:가` — 설정 입력칸에 조합 중 글자를 넣는다. Windows IME 가 winit 으로 보내는 Preedit 와 같은 길이다.
+            // 맥 OS IME 를 거친 것이 아니라 실제 한글 IME 검증을 대신하지 않는다.
+            if let Some(text) = key.strip_prefix("ime:") {
+                self.native_settings_ime(winit::event::Ime::Preedit(text.to_string(), None));
+                self.chrome_dirty = true;
+                if let Some(window) = self.window.as_ref() {
+                    window.request_redraw();
+                }
+                eprintln!("[autokeys] {key}");
+                continue;
+            }
             match key.strip_prefix("text:") {
                 Some(text) => text.chars().for_each(|ch| self.native_key(0, ch)),
                 None => {

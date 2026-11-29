@@ -20,6 +20,8 @@ unicode-normalization.workspace = true
 kasa-socket = { workspace = true, default-features = true }
 kasa-ime.workspace = true
 kasa-cells.workspace = true
+# 글꼴 파일 이름표(가족·굵기) 읽기 — kasa-cells 가 이미 끌어온 같은 판이라 빌드가 늘지 않는다.
+swash.workspace = true
 kasa-gridview.workspace = true
 wgpu.workspace = true
 bytemuck.workspace = true

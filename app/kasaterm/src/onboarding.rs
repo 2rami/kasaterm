@@ -172,6 +172,8 @@ impl ImportSource {
 struct FontChoice {
     family: String,
     path: PathBuf,
+    /// 보통 굵기·바로 선 꼴 파일. 한 가족의 굵기·기울임 파일 가운데 이것을 대표로 고른다.
+    upright: bool,
 }
 
 fn font_extension(path: &Path) -> bool {
@@ -204,7 +206,47 @@ fn font_key(s: &str) -> String {
 
 fn likely_terminal_font(path: &Path) -> bool {
     let k = font_key(path.file_stem().and_then(|s| s.to_str()).unwrap_or_default());
-    ["mono", "code", "menlo", "consol", "courier", "terminal", "d2coding", "cascadia", "hack", "fira", "iosevka", "sourcecode", "victor"].iter().any(|needle| k.contains(needle))
+    // Windows 는 파일 이름이 줄임말이다 — Courier New 는 `cour*.ttf`, Lucida Console 은 `lucon.ttf`.
+    ["mono", "code", "menlo", "consol", "cour", "lucon", "terminal", "d2coding", "cascadia", "hack", "fira", "iosevka", "sourcecode", "victor"].iter().any(|needle| k.contains(needle))
+}
+
+#[derive(Debug, PartialEq)]
+struct FontFace {
+    family: String,
+    upright: bool,
+    /// 고정폭 표시(`post.isFixedPitch`). 파일 이름으로만 고르면 `ArialUnicode` 가 「code」로 끼었다.
+    monospace: bool,
+}
+
+/// 고정폭 표시를 안 해 둔 고정폭 글꼴(가변 글꼴·옛 Courier)도 있어 좁은 글자와 넓은 글자의 폭을 직접 잰다.
+fn even_advances(font: &swash::FontRef) -> bool {
+    let (charmap, glyphs) = (font.charmap(), font.glyph_metrics(&[]));
+    let widths: Vec<f32> = ['i', 'm', 'W', '0']
+        .into_iter()
+        .map(|ch| charmap.map(ch))
+        .filter(|&glyph| glyph != 0)
+        .map(|glyph| glyphs.advance_width(glyph))
+        .collect();
+    widths.len() == 4 && widths.windows(2).all(|pair| (pair[0] - pair[1]).abs() < 0.5)
+}
+
+/// 글꼴 파일 안 이름표의 가족 이름과 꼴. 파일 이름(`consolab`·`AzeretMono-Italic-VariableFont_wght`)은
+/// 사람이 고를 이름이 아니고, 그것으로 고르면 굵기·기울임 파일마다 칩이 따로 생겼다.
+fn font_face(path: &Path) -> Option<FontFace> {
+    let data = std::fs::read(path).ok()?;
+    let font = swash::FontRef::from_index(&data, 0)?;
+    let strings = font.localized_strings();
+    let family = [swash::StringId::TypographicFamily, swash::StringId::Family]
+        .into_iter()
+        .find_map(|id| strings.find_by_id(id, Some("en")).or_else(|| strings.find_by_id(id, None)))
+        .map(|name| name.to_string().trim().to_string())
+        .filter(|name| !name.is_empty())?;
+    let attributes = font.attributes();
+    Some(FontFace {
+        family,
+        upright: attributes.style() == swash::Style::Normal && attributes.weight() == swash::Weight::NORMAL,
+        monospace: font.metrics(&[]).is_monospace || even_advances(&font),
+    })
 }
 
 fn collect_fonts(dir: &Path, depth: usize, out: &mut Vec<FontChoice>) {
@@ -222,7 +264,12 @@ fn collect_fonts(dir: &Path, depth: usize, out: &mut Vec<FontChoice>) {
         if kind.is_dir() {
             collect_fonts(&path, depth - 1, out);
         } else if kind.is_file() && font_extension(&path) && likely_terminal_font(&path) {
-            out.push(FontChoice { family: font_label(&path), path });
+            // 이름이 점으로 시작하는 것은 macOS 가 숨겨 둔 시스템 전용 글꼴이다(`.SF NS Mono`).
+            match font_face(&path) {
+                Some(face) if !face.monospace || face.family.starts_with('.') => {}
+                Some(face) => out.push(FontChoice { family: face.family, path, upright: face.upright }),
+                None => out.push(FontChoice { family: font_label(&path), path, upright: true }),
+            }
         }
     }
 }
@@ -254,7 +301,7 @@ fn build_font_catalog() -> Vec<FontChoice> {
         collect_fonts(Path::new("/usr/share/fonts"), 4, &mut out);
     }
     out.retain(|f| safe_font_path(&f.path).is_some());
-    out.sort_by(|a, b| a.family.to_lowercase().cmp(&b.family.to_lowercase()));
+    out.sort_by(|a, b| a.family.to_lowercase().cmp(&b.family.to_lowercase()).then(b.upright.cmp(&a.upright)));
     out.dedup_by(|a, b| font_key(&a.family) == font_key(&b.family));
     out
 }
@@ -881,6 +928,18 @@ pub(crate) fn base_state_json() -> serde_json::Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn terminal_fonts_are_named_by_family_with_the_upright_file_first() {
+        let dir = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../crates/kasa-gridview/assets/fonts"));
+        let face = |file: &str| font_face(&dir.join(file)).map(|f| (f.family, f.upright, f.monospace));
+        assert_eq!(face("D2Coding-Regular.ttf"), Some(("D2Coding".to_string(), true, true)));
+        assert_eq!(face("D2Coding-Bold.ttf"), Some(("D2Coding".to_string(), false, true)));
+        let sans = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/assets/fonts/NotoSansKR-Variable.ttf"));
+        assert_eq!(font_face(sans).map(|f| f.monospace), Some(false));
+        assert!(likely_terminal_font(Path::new(r"C:\Windows\Fonts\courbd.ttf")));
+        assert!(likely_terminal_font(Path::new(r"C:\Windows\Fonts\lucon.ttf")));
+    }
 
     fn source() -> ImportSource {
         ImportSource {

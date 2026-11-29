@@ -9,12 +9,6 @@ use super::*;
 pub(crate) type Rect = (f32, f32, f32, f32);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum AppearanceMode {
-    Import,
-    Manual,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum AuthStatus {
     LoggedIn,
     LoggedOut,
@@ -219,7 +213,6 @@ pub(crate) struct State {
     step: u8,
     expanded: Option<u8>,
     details: [bool; 4],
-    appearance: AppearanceMode,
     last_imported: Option<String>,
     data: Arc<Data>,
     loaded: bool,
@@ -236,7 +229,6 @@ impl Default for State {
             step: 0,
             expanded: None,
             details: [false; 4],
-            appearance: AppearanceMode::Manual,
             last_imported: None,
             data: Arc::new(Data::default()),
             loaded: false,
@@ -267,14 +259,6 @@ impl State {
     }
 
     fn apply_loaded(&mut self, data: Data) {
-        if !self.loaded {
-            self.appearance =
-                if matches!(data.platform, "macos" | "windows") && data.imports.iter().any(import_supported) {
-                    AppearanceMode::Import
-                } else {
-                    AppearanceMode::Manual
-                };
-        }
         self.loaded = true;
         self.loading = false;
         self.load_generation = None;
@@ -469,14 +453,13 @@ pub(crate) enum Action {
     Next,
     Skip,
     Finish,
-    Appearance(AppearanceMode),
     Import(String),
     Font(String),
-    FontDelta(i8),
     Accent(String),
     Login(AccountProvider),
     CancelLogin,
     Preferred(AccountProvider),
+    CopyInstall(AccountProvider),
     Shell(String),
 }
 
@@ -485,14 +468,9 @@ pub(crate) struct Snapshot {
     area: Rect,
     cursor: (f32, f32),
     scroll: f32,
-    caret_on: bool,
-    input: Option<SettingsInput>,
-    preedit: String,
-    settings_caret: usize,
     shell: String,
     theme: String,
     accent: String,
-    font_size: f32,
     preferred_agent: String,
     palettes: Arc<Vec<crate::native_settings::PaletteChoice>>,
     state: State,
@@ -500,6 +478,11 @@ pub(crate) struct Snapshot {
 }
 
 impl Snapshot {
+    /// Windows 셸 목록에 있는 경로 — 목록이 이미 보여 주니 직접 경로 칸에 다시 적지 않는다.
+    pub(crate) fn shell_is_preset(&self, path: &str) -> bool {
+        self.state.shell_path_is_preset(path)
+    }
+
     /// 설정 「외형」의 글꼴 고르기가 같은 목록·같은 현재 값을 쓴다.
     pub(crate) fn terminal_fonts(&self) -> (&[String], Option<&str>) {
         (&self.state.data.fonts, self.state.data.font_family.as_deref())
@@ -511,14 +494,9 @@ pub(crate) fn snapshot(app: &App, area: Rect) -> Snapshot {
         area,
         cursor: app.cursor_px,
         scroll: app.settings_scene.scroll(),
-        caret_on: app.last_blink_on,
-        input: app.settings_input,
-        preedit: app.preedit.clone(),
-        settings_caret: app.settings_caret,
         shell: app.set_shell.clone(),
         theme: theme::theme_name(),
         accent: theme::accent_name().to_string(),
-        font_size: app.font_size,
         preferred_agent: crate::agent_preferences::preferred_agent().to_string(),
         palettes: app.settings_scene.cache().palettes.clone(),
         state: app.settings_scene.onboarding().clone(),
@@ -656,10 +634,6 @@ impl App {
                     .then_some(preferred);
                 self.finish_native_onboarding(preferred, false);
             }
-            Action::Appearance(mode) => {
-                self.settings_scene.onboarding_mut().appearance = mode;
-                self.settings_scene.reset_scroll();
-            }
             Action::Import(id) => match onboarding::apply_terminal_profile(&id) {
                 Ok(applied) => {
                     if let Some(size) = applied.font_size {
@@ -691,7 +665,6 @@ impl App {
                     .onboarding_mut()
                     .set_notice(false, error),
             },
-            Action::FontDelta(delta) => self.settings_apply(SettingsAction::FontSizeDelta(delta)),
             Action::Accent(name) => self.settings_apply(SettingsAction::Accent(name)),
             Action::Login(provider) => {
                 if settings::hidden_login_running() {
@@ -732,6 +705,11 @@ impl App {
                     }));
                     self.settings_scene.refresh_cache();
                 }
+            }
+            Action::CopyInstall(provider) => {
+                let (command, note) = install_command(provider);
+                crate::lineedit::copy_text(command);
+                self.settings_scene.onboarding_mut().set_notice(true, note);
             }
             Action::Shell(id) => match onboarding::apply_default_shell(&id) {
                 Ok(path) => {
@@ -946,23 +924,19 @@ pub(crate) fn paint(
                 if section == 2 {
                     paint_auth(g, snapshot, &mut hits, mx, &mut y, mw);
                 }
-                if section == 3 && snapshot.state.data.platform == "windows" {
-                    paint_platform(g, snapshot, &mut hits, &mut caret_rect, mx, &mut y, mw);
-                } else {
-                    crate::native_settings::paint_setup_section(
-                        g,
-                        settings,
-                        &mut hits,
-                        &mut caret_rect,
-                        mx,
-                        &mut y,
-                        mw,
-                        section,
-                    );
-                    if section == 3 {
-                        onboarding_shell_field(g, snapshot, &mut hits, &mut caret_rect, mx, y, mw);
-                        y += 60.0;
-                    }
+                // Windows 도 같은 묶음을 탄다 — 셸 목록은 그 안에서 고르고, 글자 크기·커서가 Windows 에서만 빠져 있었다.
+                crate::native_settings::paint_setup_section(
+                    g,
+                    settings,
+                    &mut hits,
+                    mx,
+                    &mut y,
+                    mw,
+                    section,
+                );
+                if section == 3 {
+                    onboarding_shell_field(g, settings, &mut hits, &mut caret_rect, mx, y, mw);
+                    y += 68.0;
                 }
                 if section == 1 || section == 3 {
                     let detail_rect = (mx, y, mw, 40.0);
@@ -981,8 +955,10 @@ pub(crate) fn paint(
                         g,
                         mx + 26.0,
                         y + 13.0,
-                        if section == 1 {
-                            "세부 설정 · 기존 터미널에서 가져오기"
+                        if section == 1 && matches!(snapshot.state.data.platform, "macos" | "windows") {
+                            "세부 설정 · 강조색 · 기존 터미널에서 가져오기"
+                        } else if section == 1 {
+                            "세부 설정 · 강조색"
                         } else {
                             "세부 설정 · 터미널 글꼴"
                         },
@@ -1234,30 +1210,21 @@ fn paint_appearance(
 ) {
     use crate::native_settings::Target;
     let windows = s.state.data.platform == "windows";
+    // 글꼴은 「터미널」 한 곳에서만 고른다 — 여기와 두 군데라 어디서 바꿔야 하는지 헷갈렸다.
+    section(g, x, y, "강조색", "선택 영역과 커서, 링크에 함께 씁니다");
+    let accents = theme::ACCENT_PRESETS
+        .iter()
+        .map(|(name, _)| {
+            (
+                (*name).to_string(),
+                s.accent == *name,
+                Action::Accent((*name).to_string()),
+            )
+        })
+        .collect();
+    chips(g, s, hits, x, y, w, accents);
     if s.state.data.platform == "macos" || windows {
-        segmented(
-            g,
-            s,
-            hits,
-            x,
-            *y,
-            w,
-            &[
-                (
-                    "기존 설정 가져오기",
-                    s.state.appearance == AppearanceMode::Import,
-                    Action::Appearance(AppearanceMode::Import),
-                ),
-                (
-                    "직접 설정",
-                    s.state.appearance == AppearanceMode::Manual,
-                    Action::Appearance(AppearanceMode::Manual),
-                ),
-            ],
-        );
-        *y += 48.0;
-    }
-    if s.state.appearance == AppearanceMode::Import && (s.state.data.platform == "macos" || windows) {
+        *y += 12.0;
         section(
             g,
             x,
@@ -1373,23 +1340,7 @@ fn paint_appearance(
             divider(g, x, rect.1 + 59.0, w);
             *y += 60.0;
         }
-        return;
     }
-
-    paint_fonts(g, s, hits, x, y, w);
-    *y += 12.0;
-    section(g, x, y, "강조색", "선택 영역과 커서, 링크에 함께 씁니다");
-    let accents = theme::ACCENT_PRESETS
-        .iter()
-        .map(|(name, _)| {
-            (
-                (*name).to_string(),
-                s.accent == *name,
-                Action::Accent((*name).to_string()),
-            )
-        })
-        .collect();
-    chips(g, s, hits, x, y, w, accents);
 }
 
 pub(crate) fn paint_fonts(
@@ -1405,7 +1356,7 @@ pub(crate) fn paint_fonts(
         x,
         y,
         "터미널 글꼴",
-        "설치된 고정폭 글꼴과 글자 크기를 고릅니다",
+        "설치된 고정폭 글꼴을 고릅니다. 새 글꼴은 다시 열면 적용돼요",
     );
     if s.state.data.fonts.is_empty() {
         empty_slab(
@@ -1431,18 +1382,6 @@ pub(crate) fn paint_fonts(
             .collect();
         chips(g, s, hits, x, y, w, fonts);
     }
-    stepper(
-        g,
-        s,
-        hits,
-        x,
-        y,
-        w,
-        "글자 크기",
-        &format!("{:.0}px", s.font_size),
-        Action::FontDelta(-1),
-        Action::FontDelta(1),
-    );
 }
 
 fn paint_auth(
@@ -1585,6 +1524,16 @@ fn auth_row(
             Target::Onboarding(Action::Login(provider)),
             true,
         );
+    } else if auth.status == AuthStatus::NotInstalled {
+        button(
+            g,
+            s,
+            hits,
+            (rect.0 + rect.2 - 104.0, rect.1 + 15.0, 104.0, 26.0),
+            "설치 명령 복사",
+            Target::Onboarding(Action::CopyInstall(provider)),
+            true,
+        );
     } else if auth.status == AuthStatus::Checking {
         g.queue_icon(
             "rotate-cw",
@@ -1598,183 +1547,104 @@ fn auth_row(
     *y += 56.0;
 }
 
+/// Windows 셸 목록. 직접 경로 칸은 부르는 쪽이 공통 입력칸으로 그린다 — 여기서도 그리면 설정 화면에 경로 칸이 둘 생겼다.
 pub(crate) fn paint_platform(
     g: &mut gpu::GpuRenderer,
     s: &Snapshot,
     hits: &mut Vec<crate::native_settings::Hit>,
-    caret: &mut Option<Rect>,
     x: f32,
     y: &mut f32,
     w: f32,
 ) {
     use crate::native_settings::Target;
-    if s.state.data.platform == "windows" {
-        section(
-            g,
-            x,
-            y,
-            "Windows 기본 셸",
-            "새 pane을 열 때 시작할 셸입니다",
-        );
-        for shell in s.state.data.shells.iter() {
-            let rect = (x, *y, w, 48.0);
-            let selected = s.state.data.selected_shell == shell.id;
-            if selected {
-                g.round_rect_stroke(
-                    rect.0 - 8.0,
-                    rect.1 + 3.0,
-                    rect.2 + 16.0,
-                    rect.3 - 6.0,
-                    theme::radius_md().min(5.0),
-                    1.0,
-                    theme::accent(),
-                );
-            }
-            let hover = inside(rect, s.cursor);
-            text(
-                g,
-                rect.0,
-                rect.1 + 8.0,
-                &shell.label,
-                12.5,
-                theme::text(),
-                true,
-            );
-            text(
-                g,
-                rect.0,
-                rect.1 + 28.0,
-                &shell.path,
-                10.5,
-                theme::text_dim(),
-                false,
-            );
-            hit(
-                hits,
-                Target::Onboarding(Action::Shell(shell.id.clone())),
-                rect,
-                crate::native_settings::HitCursor::Pointer,
-            );
-            g.hover_pointer |= hover;
-            divider(g, x, rect.1 + 47.0, w);
-            *y += 48.0;
-        }
-        *y += 14.0;
-        onboarding_shell_field(g, s, hits, caret, x, *y, w);
-        *y += 60.0;
-        return;
-    }
     section(
         g,
         x,
         y,
-        if s.state.data.platform == "macos" {
-            "Mac 터미널 설정"
-        } else {
-            "기본 셸"
-        },
-        "지금까지 고른 값을 첫 pane에 그대로 사용합니다",
+        "Windows 기본 셸",
+        "새 pane을 열 때 시작할 셸입니다",
     );
-    let imported = s
-        .state
-        .last_imported
-        .as_deref()
-        .and_then(|id| s.state.data.imports.iter().find(|source| source.id == id))
-        .map(|source| source.label.as_str())
-        .unwrap_or("kasaterm에서 직접 설정");
-    summary_row(g, x, y, w, "가져온 곳", imported);
-    let theme_label = s
-        .palettes
-        .iter()
-        .find(|palette| palette.key == s.theme)
-        .map(|palette| palette.label.as_str())
-        .unwrap_or(s.theme.as_str());
-    summary_row(g, x, y, w, "현재 테마", theme_label);
-    let font = s.state.data.font_family.as_deref().unwrap_or("시스템 글꼴");
-    summary_row(
-        g,
-        x,
-        y,
-        w,
-        "현재 글꼴",
-        &format!("{font} · {:.0}px", s.font_size),
-    );
-    summary_row(
-        g,
-        x,
-        y,
-        w,
-        "기본 셸",
-        if s.shell.is_empty() {
-            "시스템 기본"
-        } else {
-            &s.shell
-        },
-    );
+    for shell in s.state.data.shells.iter() {
+        let rect = (x, *y, w, 48.0);
+        let selected = s.state.data.selected_shell == shell.id;
+        if selected {
+            g.round_rect_stroke(
+                rect.0 - 8.0,
+                rect.1 + 3.0,
+                rect.2 + 16.0,
+                rect.3 - 6.0,
+                theme::radius_md().min(5.0),
+                1.0,
+                theme::accent(),
+            );
+        }
+        let hover = inside(rect, s.cursor);
+        text(
+            g,
+            rect.0,
+            rect.1 + 8.0,
+            &shell.label,
+            12.5,
+            theme::text(),
+            true,
+        );
+        text(
+            g,
+            rect.0,
+            rect.1 + 28.0,
+            &shell.path,
+            10.5,
+            theme::text_dim(),
+            false,
+        );
+        hit(
+            hits,
+            Target::Onboarding(Action::Shell(shell.id.clone())),
+            rect,
+            crate::native_settings::HitCursor::Pointer,
+        );
+        g.hover_pointer |= hover;
+        divider(g, x, rect.1 + 47.0, w);
+        *y += 48.0;
+    }
+    *y += 14.0;
 }
 
 fn onboarding_shell_field(
     g: &mut gpu::GpuRenderer,
-    s: &Snapshot,
+    settings: &crate::native_settings::Snapshot,
     hits: &mut Vec<crate::native_settings::Hit>,
     caret_out: &mut Option<Rect>,
     x: f32,
     y: f32,
     w: f32,
 ) {
-    use crate::native_settings::{HitCursor, Target};
-    text(g, x, y, "셸 경로 직접 입력", 11.0, theme::text_dim(), false);
-    let rect = (x, y + 18.0, w, 32.0);
-    let focused = s.input == Some(SettingsInput::Shell);
-    g.round_rect_stroke(
-        rect.0,
-        rect.1,
-        rect.2,
-        rect.3,
-        theme::radius_md().min(5.0),
-        1.0,
-        if focused {
-            theme::accent()
-        } else {
-            theme::border()
-        },
-    );
-    hit(
-        hits,
-        Target::Focus(SettingsInput::Shell),
-        rect,
-        HitCursor::Text,
-    );
-    text(
-        g,
-        rect.0 + 10.0,
-        rect.1 + 8.0,
-        if s.shell.is_empty() {
-            "경로를 입력하세요"
-        } else {
-            &s.shell
-        },
-        12.0,
-        if s.shell.is_empty() {
-            theme::text_mute()
-        } else {
-            theme::text()
-        },
-        false,
-    );
-    if focused {
-        let prefix: String = s
-            .shell
-            .chars()
-            .take(s.settings_caret.min(s.shell.chars().count()))
-            .collect();
-        let cx = rect.0 + 10.0 + g.measure_chrome_text(&prefix, 12.0, false);
-        if !s.preedit.is_empty() {
-            text(g, cx, rect.1 + 7.0, &s.preedit, 12.0, theme::text(), false);
-        } else if s.caret_on {
-            g.rect(cx, rect.1 + 7.0, 1.5, 18.0, theme::cursor());
+    // 위 행의 구분선에 이름이 붙어 보이지 않게 한 칸 띄운다.
+    text(g, x, y + 8.0, "셸 경로 직접 입력", 11.0, theme::text_dim(), false);
+    // 목록에서 고른 셸은 목록이 보여 준다. 칸을 누르면 비워서 받는다(`direct_shell_seed`).
+    let focused = settings.input == Some(SettingsInput::Shell);
+    let value = if focused || !settings.onboarding.shell_is_preset(&settings.shell) {
+        settings.shell.as_str()
+    } else {
+        ""
+    };
+    crate::native_settings::text_field(g, settings, hits, caret_out, x, y + 26.0, w, "", value,
+        SettingsInput::Shell, settings.settings_caret, false);
+}
+
+/// 처음 쓰는 PC 는 에이전트가 안 깔려 있다. 첫 터미널에 붙여 넣을 공식 설치 명령과 안내.
+/// Windows 는 첫 셸이 cmd·PowerShell·Git Bash 중 무엇이든 돌도록 PowerShell 을 불러 공식 스크립트를 탄다.
+fn install_command(provider: AccountProvider) -> (&'static str, &'static str) {
+    const PASTE: &str = "설치 명령을 복사했어요. 시작하기 뒤 첫 터미널에 붙여 넣고 Enter를 누르세요";
+    match provider {
+        AccountProvider::Claude if cfg!(windows) => {
+            ("powershell -NoProfile -Command \"irm https://claude.ai/install.ps1 | iex\"", PASTE)
         }
-        *caret_out = Some((cx, rect.1 + 7.0, 2.0, 18.0));
+        AccountProvider::Claude => ("curl -fsSL https://claude.ai/install.sh | bash", PASTE),
+        AccountProvider::Codex => (
+            "npm install -g @openai/codex",
+            "설치 명령을 복사했어요. Node.js가 있어야 해요 — 시작하기 뒤 첫 터미널에 붙여 넣고 Enter를 누르세요",
+        ),
     }
 }
 
@@ -1834,69 +1704,6 @@ fn divider(g: &mut gpu::GpuRenderer, x: f32, y: f32, w: f32) {
     g.rect(x, y, w, 1.0, theme::with_alpha(theme::border(), 140));
 }
 
-/// 이름표 왼쪽 · 값 오른쪽의 정보 행(목업 .kv).
-fn summary_row(g: &mut gpu::GpuRenderer, x: f32, y: &mut f32, w: f32, label: &str, value: &str) {
-    text(g, x, *y + 10.0, label, 11.5, theme::text_dim(), false);
-    let shown = fit(g, value, w - 120.0, 11.5, false);
-    let vw = g.measure_chrome_text(&shown, 11.5, false);
-    text(g, x + w - vw, *y + 10.0, &shown, 11.5, theme::text(), false);
-    divider(g, x, *y + 33.0, w);
-    *y += 34.0;
-}
-
-/// 목업의 구분 선택 — 테두리 하나, 고른 칸만 강조색 테두리+글자. 왼쪽에 붙는다.
-fn segmented(
-    g: &mut gpu::GpuRenderer,
-    s: &Snapshot,
-    hits: &mut Vec<crate::native_settings::Hit>,
-    x: f32,
-    y: f32,
-    w: f32,
-    cells: &[(&str, bool, Action)],
-) {
-    let h = 26.0;
-    let inset = 2.0;
-    let pad = 10.0;
-    let widths: Vec<f32> = cells
-        .iter()
-        .map(|(label, _, _)| g.measure_chrome_text(label, 11.5, false) + pad * 2.0)
-        .collect();
-    let total = (widths.iter().sum::<f32>() + inset * 2.0).min(w);
-    g.round_rect_stroke(x, y, total, h, 4.0, 1.0, theme::border());
-    let mut cx = x + inset;
-    for (index, (label, selected, action)) in cells.iter().enumerate() {
-        let rect = (cx, y + inset, widths[index], h - inset * 2.0);
-        cx += widths[index];
-        let hover = inside(rect, s.cursor);
-        if *selected {
-            g.round_rect_stroke(rect.0, rect.1, rect.2, rect.3, 3.0, 1.0, theme::accent());
-        }
-        let tx = rect.0 + (rect.2 - g.measure_chrome_text(label, 11.5, false)) / 2.0;
-        text(
-            g,
-            tx,
-            rect.1 + 4.0,
-            label,
-            11.5,
-            if *selected {
-                theme::accent()
-            } else if hover {
-                theme::text()
-            } else {
-                theme::text_dim()
-            },
-            false,
-        );
-        hit(
-            hits,
-            crate::native_settings::Target::Onboarding(action.clone()),
-            rect,
-            crate::native_settings::HitCursor::Pointer,
-        );
-        g.hover_pointer |= hover;
-    }
-}
-
 /// 아웃라인 칩 여러 개를 줄바꿈해 깐다 — 고른 것만 강조색.
 fn chips(
     g: &mut gpu::GpuRenderer,
@@ -1944,54 +1751,6 @@ fn chips(
         cx += cw + 6.0;
     }
     *y = cy + 26.0 + 16.0;
-}
-
-/// 이름표 왼쪽 · 오른쪽에 − 값 + 의 조절 행. 구분선으로 마감.
-#[allow(clippy::too_many_arguments)]
-fn stepper(
-    g: &mut gpu::GpuRenderer,
-    s: &Snapshot,
-    hits: &mut Vec<crate::native_settings::Hit>,
-    x: f32,
-    y: &mut f32,
-    w: f32,
-    label: &str,
-    value: &str,
-    minus: Action,
-    plus: Action,
-) {
-    text(g, x, *y + 12.0, label, 12.0, theme::text(), false);
-    let right = x + w;
-    button(
-        g,
-        s,
-        hits,
-        (right - 96.0, *y + 7.0, 26.0, 26.0),
-        "−",
-        crate::native_settings::Target::Onboarding(minus),
-        false,
-    );
-    button(
-        g,
-        s,
-        hits,
-        (right - 26.0, *y + 7.0, 26.0, 26.0),
-        "+",
-        crate::native_settings::Target::Onboarding(plus),
-        false,
-    );
-    let vw = g.measure_chrome_text(value, 11.5, false);
-    text(
-        g,
-        right - 48.0 - vw / 2.0,
-        *y + 13.0,
-        value,
-        11.5,
-        theme::text(),
-        false,
-    );
-    divider(g, x, *y + 39.0, w);
-    *y += 40.0;
 }
 
 /// 고를 수 있는 아웃라인 칸(목업 .btn / .sel) — 채움 없이 테두리 색만 바뀐다.
