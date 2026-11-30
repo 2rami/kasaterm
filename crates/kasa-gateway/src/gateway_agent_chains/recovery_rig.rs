@@ -106,6 +106,7 @@ fn device(root: &std::path::Path, name: &str, token: String, settings: Value, do
         settings: root.join(name).join("settings.json"),
         machines: root.join(name).join("machines.json"),
         binding: root.join(name).join("binding.json"),
+        own_machine: None,
     };
     local::write_private(&paths.settings, &settings).unwrap();
     let store = Memory(std::sync::Mutex::new(docs.iter().map(|(id, doc)| (id.to_string(), doc.clone())).collect()));

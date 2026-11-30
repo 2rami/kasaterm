@@ -209,6 +209,12 @@ pub async fn synchronize(
     let mut changes = if let Some(binding) = previous { local::delta(&binding.observed, &original) }
         else if seed { local::delta(&Snapshot::default(), &original) }
         else { local::Delta::default() };
+    // 이 기기를 적은 항목은 적은 기기의 것이다. 여기서 걸러 안 보이는 것을 지움으로 올리면 그 기기 명부에서 사라진다.
+    let own = paths.own_machine.as_deref();
+    changes.machines.retain(|id, _| {
+        let entry = original.machines.get(id).or_else(|| previous.and_then(|binding| binding.observed.machines.get(id)));
+        !local::is_own_machine(id, entry, own)
+    });
     // The choice is ordered by the relay, not rebased like a field: see `choice::plan`.
     changes.settings.remove(choice::KEY);
     let local_choice = original.settings.get(choice::KEY).cloned();
@@ -269,6 +275,8 @@ pub async fn synchronize(
     if !done { return Err(SyncError::Failed); }
     authorize().map_err(|_| SyncError::Changed)?;
     let mut expected = local::remote_effect(previous, &original, &remote);
+    // 옛 판이 받아 둔 자기 자신 항목도 여기서 빠져 `merge_files` 가 계정이 들여온 그 줄을 걷는다.
+    expected.machines.retain(|id, entry| !local::is_own_machine(id, Some(entry), own));
     // An intent the relay has not answered stays local; anything else follows the relay, even when the relay went
     // A→B→A and left the previous value unchanged.
     let settled = match choice_allowed.then(|| choice::plan(mine.as_ref(), remote.settings.get(choice::KEY))) {
@@ -416,7 +424,8 @@ mod tests {
     }
 
     fn paths(root: &std::path::Path, device: &str) -> Paths {
-        Paths { settings: root.join(device).join("settings.json"), machines: root.join(device).join("machines.json"), binding: root.join(device).join("binding.json") }
+        Paths { settings: root.join(device).join("settings.json"), machines: root.join(device).join("machines.json"),
+            binding: root.join(device).join("binding.json"), own_machine: None }
     }
 
     async fn fixture() -> (DeviceCred, Mock, tokio::task::JoinHandle<()>) {
@@ -461,6 +470,41 @@ mod tests {
         state.failure.store(true, Ordering::Release);
         assert_eq!(sync(b.clone()).await, Err(SyncError::Failed));
         assert_eq!(std::fs::read(&b.settings).unwrap(), before);
+        server.abort();
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_device_drops_its_own_entry_from_another_device_without_deleting_it_there() {
+        let (credential, state, server) = fixture().await;
+        let root = std::env::temp_dir().join(format!("account-sync-own-{}", uuid::Uuid::new_v4()));
+        let writer = paths(&root, "writer");
+        let mut subject = paths(&root, "subject");
+        let own = "subject-machine-0001";
+        local::write_private(&writer.machines, &json!([{"label":"Subject","base":"http://127.0.0.1:19224",
+            "machine_id":own,"roots":{"C:\\work":"/work"}}])).unwrap();
+        local::write_private(&subject.machines, &json!([{"label":"Mini","ssh":"user@mini.example"}])).unwrap();
+        let client = reqwest::Client::new();
+        let allow = || Ok(());
+        let apply = |request| apply_files(&request);
+        let sync = |paths| synchronize(&client, &credential, Stamp::fixture(), paths, &allow, &apply);
+        let lists_own = |paths: &Paths| local::read_json(&paths.machines, json!([])).unwrap().as_array().unwrap().iter()
+            .any(|entry| entry["machine_id"] == own);
+        sync(writer.clone()).await.unwrap();
+        // 고치기 전 판: 자기 자신 항목을 받아 「끊김」으로 세운다.
+        sync(subject.clone()).await.unwrap();
+        assert!(lists_own(&subject));
+        subject.own_machine = Some(own.into());
+        sync(subject.clone()).await.unwrap();
+        assert!(!lists_own(&subject), "계정이 들여온 자기 자신 항목은 걷는다");
+        assert!(state.store.get("alice").unwrap().machines.contains_key(own), "적은 기기의 항목은 계정에 남는다");
+        sync(subject.clone()).await.unwrap();
+        sync(writer.clone()).await.unwrap();
+        assert!(!lists_own(&subject));
+        assert!(state.store.get("alice").unwrap().machines.contains_key(own));
+        let kept = local::read_json(&writer.machines, json!([])).unwrap();
+        assert_eq!(kept[0]["base"], "http://127.0.0.1:19224", "적은 기기 명부의 손으로 적은 줄은 그대로");
+        assert_eq!(kept[0]["roots"]["C:\\work"], "/work");
         server.abort();
         std::fs::remove_dir_all(root).unwrap();
     }

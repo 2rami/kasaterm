@@ -68,6 +68,9 @@ pub struct Paths {
     pub settings: PathBuf,
     pub machines: PathBuf,
     pub binding: PathBuf,
+    /// 이 기기의 영구 id(`/version` 의 machine_id). 다른 기기가 명부에 적은 이 기기 항목이 계정을 타고
+    /// 돌아오면 여기 기기 목록에 「끊김」인 자기 자신으로 섰다 — 그 항목은 받지도 올리지도 않는다.
+    pub own_machine: Option<String>,
 }
 
 impl Paths {
@@ -78,8 +81,14 @@ impl Paths {
         let binding = std::env::var_os("KASATERM_ACCOUNT_SYNC_FILE").map(PathBuf::from)
             .or_else(|| std::env::var_os("KASATERM_DEVICE_FILE").map(|path| PathBuf::from(path).with_extension("sync.json")))
             .unwrap_or_else(|| base.join("account-sync.json"));
-        Some(Self { settings, machines, binding })
+        Some(Self { settings, machines, binding, own_machine: crate::mobile::machine_identity() })
     }
+}
+
+/// 이 기기 자신을 가리키는 명부 항목인가. 열쇠는 보통 그 machine_id 지만 주소로 지은 열쇠(`connection-…`)도
+/// 있어 값의 machine_id 까지 본다.
+pub fn is_own_machine(id: &str, entry: Option<&Value>, own: Option<&str>) -> bool {
+    own.is_some_and(|own| id == own || entry.and_then(|entry| entry["machine_id"].as_str()) == Some(own))
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
