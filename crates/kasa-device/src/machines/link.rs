@@ -266,11 +266,14 @@ pub(super) fn settle(list: &[Machine], failures: &HashMap<String, Failure>) -> b
         .filter(|o| failures.contains_key(&o.label))
         .map(|o| (o.label.clone(), route_of(o)))
         .collect();
-    let unresolved_labels: Vec<String> = super::read_listed()
+    let unresolved_labels: Vec<(String, Option<String>)> = super::read_listed()
         .unwrap_or_default()
         .iter()
         .filter(|e| unresolved(e))
-        .filter_map(|e| entry_label(e).map(str::to_string))
+        .filter_map(|e| {
+            let id = e.get("machine_id").and_then(Value::as_str).filter(|id| !id.is_empty()).map(str::to_string);
+            entry_label(e).map(|label| (label.to_string(), id))
+        })
         .collect();
     let Ok(mut table) = table().lock() else { return false };
     let before = shown(&table);
@@ -325,7 +328,7 @@ fn apply(
     observed: &[Observed],
     failures: &HashMap<String, Failure>,
     routes: &HashMap<String, Route>,
-    unresolved_labels: &[String],
+    unresolved_labels: &[(String, Option<String>)],
     settled: bool,
 ) {
     let current: HashSet<String> = observed.iter().map(|o| o.label.clone()).collect();
@@ -388,7 +391,13 @@ fn apply(
         link.push(false, &reason, &detail);
         (link.reason, link.detail) = (reason, detail);
     }
-    for label in unresolved_labels {
+    for (label, id) in unresolved_labels {
+        // 같은 기기가 다른 이름으로 이미 목록에 있다. 다른 기기가 되돌이 주소로 적은 항목이 계정을 타고 와 여기선
+        // 못 푼 것이라, 세우면 붙어 있는 기기의 「끊김」 사본이 된다(2026-12-01 개인맥북과 「모묘모의 MacBook Pro」).
+        if id.as_deref().is_some_and(|id| live_ids.contains(id)) {
+            table.links.remove(label);
+            continue;
+        }
         if current.contains(label) || table.forgotten.contains(label) {
             continue;
         }
@@ -575,12 +584,25 @@ mod tests {
     #[test]
     fn unresolved_account_sync_entries_show_up_instead_of_vanishing() {
         let mut table = Table::default();
-        apply(&mut table, &[], &HashMap::new(), &HashMap::new(), &["데스크탑".to_string()], true);
-        apply(&mut table, &[], &HashMap::new(), &HashMap::new(), &["데스크탑".to_string()], true);
+        let unresolved = [("데스크탑".to_string(), None)];
+        apply(&mut table, &[], &HashMap::new(), &HashMap::new(), &unresolved, true);
+        apply(&mut table, &[], &HashMap::new(), &HashMap::new(), &unresolved, true);
         let link = &table.links["데스크탑"];
         assert!(link.gone);
         assert_eq!(link.reason, UNRESOLVED);
         assert_eq!(link.events.len(), 1, "같은 이유를 바퀴마다 다시 적지 않는다");
+    }
+
+    #[test]
+    fn an_unresolved_entry_for_a_machine_listed_under_another_name_is_no_ghost() {
+        let mut table = Table::default();
+        let copy = [("모묘모의 MacBook Pro".to_string(), Some("m2".to_string()))];
+        apply(&mut table, &[seen("개인맥북", false, None)], &HashMap::new(), &HashMap::new(), &copy, true);
+        assert!(table.links["모묘모의 MacBook Pro"].gone, "기기 id 를 알기 전엔 못 가른다");
+        apply(&mut table, &[seen("개인맥북", true, Some("m2"))], &HashMap::new(), &HashMap::new(), &copy, true);
+        assert!(!table.links.contains_key("모묘모의 MacBook Pro"), "같은 기기로 밝혀지면 사본은 걷힌다");
+        apply(&mut table, &[seen("개인맥북", false, Some("m2"))], &HashMap::new(), &HashMap::new(), &copy, true);
+        assert!(!table.links.contains_key("모묘모의 MacBook Pro"), "그 기기가 끊겨도 끊김은 원래 이름 한 줄이다");
     }
 
     #[test]
