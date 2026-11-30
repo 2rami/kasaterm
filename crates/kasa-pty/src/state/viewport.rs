@@ -227,6 +227,18 @@ mod viewer_viewport_tests {
     use super::*;
 
     #[test]
+    #[cfg(unix)]
+    fn only_sessions_fed_from_elsewhere_count_as_external() {
+        let (remote, _etx, _wrx, _resized) = ext_session(21, 6);
+        assert!(remote.is_external());
+        let local = PtySession::start(PtyOptions {
+            shell: Some("/bin/sh".into()), pane_id: "external-local".into(), ..Default::default()
+        }).unwrap();
+        assert!(!local.is_external());
+        local.terminate_local();
+    }
+
+    #[test]
     fn viewer_viewport_preserves_gui_size_and_publishes_the_entire_grid() {
         let (sess, etx, _wrx, resized) = ext_session(21, 6);
         let viewer = sess.open_viewer_size();

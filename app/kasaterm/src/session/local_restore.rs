@@ -318,6 +318,11 @@ pub(super) fn history_entry(entry: &Value) -> Option<crate::ClosedPane> {
     if rec.is_null() {
         return None;
     }
+    let retained_by = serde_json::from_value(entry["retained_by"].clone()).ok();
+    // 앱이 스스로 치운 칸 중 되살릴 것이 하나도 없는 기록 — 예전 판이 거울까지 보관해 수백 개가 쌓였다.
+    if retained_by == Some(crate::session::RetainedBy::Recovery) && carries_nothing(entry, &rec) {
+        return None;
+    }
     let text = |key: &str| entry[key].as_str().unwrap_or_default().to_owned();
     Some(crate::ClosedPane {
         ui_id: crate::ClosedPane::next_ui_id(),
@@ -329,10 +334,21 @@ pub(super) fn history_entry(entry: &Value) -> Option<crate::ClosedPane> {
         window: entry["window"].as_u64().unwrap_or(0) as usize,
         alive: false,
         stashed: entry["stashed"].as_bool().unwrap_or(true),
-        retained_by: serde_json::from_value(entry["retained_by"].clone()).ok(),
+        retained_by,
         idle_since: None,
         preview: None,
     })
+}
+
+fn carries_nothing(entry: &Value, rec: &Value) -> bool {
+    let blank = |value: &Value| value.as_str().is_none_or(|text| text.trim().is_empty());
+    blank(&entry["character"])
+        && blank(&entry["folder"])
+        && blank(&rec["cwd"])
+        && blank(&rec["session_id"])
+        && matches!(rec["was_agent"], Value::Null | Value::Bool(false))
+        && rec["remote_owned"].as_bool() != Some(true)
+        && rec["scrollback"].as_array().is_none_or(|lines| lines.iter().all(blank))
 }
 
 #[cfg(test)]
@@ -343,7 +359,7 @@ mod tests {
     fn retained_reasons_round_trip_without_inventing_legacy_user_intent() {
         let state = json!({"stashed_panes":[
             {"rec":{},"pane_id":"%1","stashed":true,"retained_by":"user"},
-            {"rec":{},"pane_id":"%2","stashed":true,"retained_by":"recovery"},
+            {"rec":{"cwd":"/work"},"pane_id":"%2","stashed":true,"retained_by":"recovery"},
             {"rec":{},"pane_id":"%3","stashed":true},
             {"rec":{},"pane_id":"%4","stashed":false},
             {"rec":{},"pane_id":"%5","stashed":true,"retained_by":"future-value"}
@@ -373,6 +389,21 @@ mod tests {
             assert_eq!(again[0].retained_by, entry.retained_by);
             assert_eq!(again[0].stashed, entry.stashed);
         }
+    }
+
+    #[test]
+    fn recovery_records_with_nothing_to_restore_are_dropped() {
+        let blank = json!({"cwd":null,"was_agent":null,"session_id":null,"scrollback":["", "  "]});
+        let state = json!({"stashed_panes":[
+            {"rec":blank,"pane_id":"%1","character":"","folder":"","stashed":true,"retained_by":"recovery"},
+            {"rec":blank,"pane_id":"%2","character":"","folder":"","stashed":true,"retained_by":"user"},
+            {"rec":{"scrollback":["$ make"]},"pane_id":"%3","stashed":true,"retained_by":"recovery"},
+            {"rec":{"was_agent":"codex"},"pane_id":"%4","stashed":true,"retained_by":"recovery"},
+            {"rec":{"remote_owned":true},"pane_id":"%5","stashed":true,"retained_by":"recovery"},
+            {"rec":blank,"pane_id":"%6","character":"유즈","stashed":true,"retained_by":"recovery"}
+        ]});
+        let kept: Vec<_> = history(&state).into_iter().map(|entry| entry.pane_id).collect();
+        assert_eq!(kept, ["%2", "%3", "%4", "%5", "%6"]);
     }
 
     fn remote(id: &str) -> Value {

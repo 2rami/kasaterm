@@ -13,6 +13,12 @@ impl PtySession {
         self.shell_pid
     }
 
+    /// 바이트가 다른 기기(또는 자리 예약)에서 오는 세션인가. `shell_pid` 가 없다는 것만으로는 못 가른다 —
+    /// 실행에 실패한 로컬 셸과 자식 pid 를 모르는 채 입양한 PTY 도 None 이다.
+    pub fn is_external(&self) -> bool {
+        matches!(self.io, SessionIo::External { .. })
+    }
+
     /// 지금 입력줄을 읽는 셸의 프로세스 이름(`zsh`·`cmd.exe`·`pwsh.exe`) — 칸에 칠 명령 줄을 그 셸 문법으로
     /// 짓는다. 갓 세운 칸은 공유 캐시에 아직 없을 수 있어 새로 잰다. cmd 안에서 친 `pwsh` 처럼 셸 하나만 자식으로
     /// 둔 셸은 그 자식이 입력을 받는다.

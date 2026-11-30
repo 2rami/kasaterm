@@ -22,6 +22,17 @@ fn created_rooms() -> &'static Mutex<HashSet<String>> {
     VALUE.get_or_init(Default::default)
 }
 
+/// 도착 셸이 뜨기 전 자리만 잡아 둔 빈 세션 — 그동안은 어느 방에도 없어서 배치 밖 칸 정리가 잃은 칸으로 본다.
+/// 거기서 놓아 버리면 `finish_transfer_spawn` 이 「생성을 취소했어요」로 이사를 실패시킨다.
+fn spawn_reservations() -> &'static Mutex<HashSet<String>> {
+    static VALUE: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
+    VALUE.get_or_init(Default::default)
+}
+
+pub(crate) fn is_spawn_reservation(pane: &str) -> bool {
+    spawn_reservations().lock().unwrap().contains(pane)
+}
+
 /// 이 앱 실행의 번호 — 판(board) 주소의 `instance_id` 와 같은 값이어야 한다. 따로 만들면 이사가 도착 칸에 넣는
 /// 이어 할 일(tell)이 판 주소와 어긋나 「remote pane identity changed」로 거절된다.
 pub(crate) fn instance() -> &'static str {
@@ -249,6 +260,7 @@ impl App {
         let pending = Arc::new(kasa_pty::PtySession::start_external(kasa_pty::PtyOptions { pane_id: pane.clone(), ..Default::default() },
             kasa_pty::ExternalIo { events: receiver, writer: Box::new(std::io::sink()), on_resize: Arc::new(move |_, _| { let _keep = &events; }) })?);
         let expected = Arc::downgrade(&pending);
+        spawn_reservations().lock().unwrap().insert(pane.clone());
         self.insert_pty(pane.clone(), pending);
         let (cols, rows) = self.window_cells();
         Ok(SpawnPlan { pane, expected, room: request.room.clone(), collab_room, cwd: request.cwd.clone(),
@@ -257,6 +269,7 @@ impl App {
 
     pub(crate) fn finish_transfer_spawn(&mut self, spawned: &Spawned, machine: &(String, String)) -> Result<SessionRow> {
         let plan = &spawned.plan;
+        spawn_reservations().lock().unwrap().remove(&plan.pane);
         let Some(current) = self.pty.get(&plan.pane) else { anyhow::bail!("생성을 취소했어요"); };
         if !Weak::ptr_eq(&Arc::downgrade(current), &plan.expected) { anyhow::bail!("생성할 자리가 바뀌었어요"); }
         self.pty.remove(&plan.pane);
@@ -335,6 +348,7 @@ impl App {
     }
 
     pub(crate) fn cancel_transfer_spawn(&mut self, plan: &SpawnPlan) {
+        spawn_reservations().lock().unwrap().remove(&plan.pane);
         if self.pty.get(&plan.pane).is_some_and(|current| Weak::ptr_eq(&Arc::downgrade(current), &plan.expected)) {
             self.pty.remove(&plan.pane);
         }

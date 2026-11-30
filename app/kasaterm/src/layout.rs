@@ -2306,6 +2306,12 @@ impl App {
                 .collect()
         };
         for id in due {
+            if self.lost_pane_is_viewer(&id) {
+                eprintln!("[sweep] pane {id} 은 다른 기기 칸의 거울이라 보관하지 않고 놓았다");
+                self.drop_pane_resources(&id);
+                LOST_SINCE.get_or_init(Default::default).lock().unwrap().remove(&id);
+                continue;
+            }
             // 사용자가 숨긴 적 없는 pane 을 앱이 치우는 것이라, 조용히 하면 안 된다 —
             // 다음에 이 일이 또 나면 무엇이 언제 걷혔는지가 유일한 단서다.
             eprintln!(
@@ -2320,6 +2326,15 @@ impl App {
                 .unwrap()
                 .remove(&id);
         }
+    }
+
+    /// 배치 밖 칸이 되살릴 것 없는 거울인가. 거울의 원본은 그 기기에서 계속 돌고 그 기기 방으로 다시 열리므로,
+    /// 보관하면 화면도 폴더도 대화도 없는 「자동 보관」이 끝없이 쌓인다(2026-11-30 하룻밤 270개, 번호까지 물고 있어
+    /// 새 칸이 %275 부터 섰다). `to` 로 이 앱이 세운 원격 셸(`owned`)은 손잡이가 여기뿐이라 지금처럼 보관한다.
+    fn lost_pane_is_viewer(&self, id: &str) -> bool {
+        self.pty.get(id).is_some_and(|session| session.is_external())
+            && !crate::transfer_endpoints::is_spawn_reservation(id)
+            && kasa_remote::remote::remote_info(id).is_none_or(|info| !info.owned)
     }
 
     /// pane 이 하나도 없는 방 슬롯을 닫는다.
