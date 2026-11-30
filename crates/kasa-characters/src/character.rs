@@ -174,11 +174,25 @@ mod user_name_tests {
     fn personalization_changes_the_address_but_keeps_each_speech_style() {
         let banmal = "사용자를 '팀장님'이라 부른다. 예: 여기 좀 봐봐!";
         let respectful = "사용자를 '팀장님'이라 부른다. 예: 여기 보세요.";
-        assert_eq!(persona_with_user_name(banmal, "팀장님", "유나"),
-            "사용자를 \"유나\"이라 부른다. 예: 여기 좀 봐봐!");
-        assert_eq!(persona_with_user_name(respectful, "팀장님", "유나"),
-            "사용자를 \"유나\"이라 부른다. 예: 여기 보세요.");
-        assert!(persona_with_user_name("말이 짧다.", "", "유나").contains("\"유나\""));
+        let address = r#"사용자에게 말을 걸 때는 설정한 호칭("유나")을 쓴다."#;
+        for (persona, example) in [(banmal, "여기 좀 봐봐!"), (respectful, "여기 보세요.")] {
+            let actual = persona_with_user_name(persona, "팀장님", "유나");
+            assert!(actual.starts_with(address));
+            assert!(actual.ends_with(example));
+            assert!(!actual.contains("팀장님"));
+        }
+        assert!(persona_with_user_name("말이 짧다.", "", "유나").contains(address));
+    }
+
+    #[test]
+    fn a_vocative_form_is_used_for_direct_address_only() {
+        let persona = "차분한 반말을 쓴다. 사용자를 '선생님'이라 부른다.";
+        let actual = persona_with_user_name(persona, "선생님", "민서야");
+        assert!(actual.starts_with("차분한 반말을 쓴다. "));
+        assert!(actual.contains(r#"설정한 호칭("민서야")"#));
+        assert!(actual.contains("직접 부를 때만 그 형태를 쓴다"));
+        assert!(actual.contains("문장 안에서는 원래 이름에 조사를 붙인다"));
+        assert!(!actual.contains(r#""민서야"이라"#));
     }
 }
 
@@ -992,11 +1006,21 @@ pub fn persona_for(chars: &Value, name: &str) -> Option<String> {
 
 fn persona_with_user_name(persona: &str, title: &str, name: &str) -> String {
     let quoted_name = serde_json::Value::String(name.to_string()).to_string();
-    let previous = format!("'{title}'");
-    if !title.is_empty() && persona.contains(&previous) {
-        return persona.replace(&previous, &quoted_name);
+    let address = format!(
+        "사용자에게 말을 걸 때는 설정한 호칭({quoted_name})을 쓴다. 호칭이 이름에 ‘아’나 ‘야’를 붙인 형태라면 직접 부를 때만 그 형태를 쓴다. 문장 안에서는 원래 이름에 조사를 붙인다."
+    );
+    if title.is_empty() {
+        return format!("{persona}\n{address}");
     }
-    format!("{persona}\n사용자를 {quoted_name}(으)로 부른다.")
+    let previous = format!("'{title}'");
+    let default_address = format!("사용자를 {previous}이라 부른다.");
+    if let Some((before, after)) = persona.split_once(&default_address) {
+        let before = before.replace(&previous, &quoted_name);
+        let after = after.replace(&previous, &quoted_name);
+        format!("{before}{address}{after}")
+    } else {
+        format!("{}\n{address}", persona.replace(&previous, &quoted_name))
+    }
 }
 
 /// 이 학생이 뜰 때 붙일 `--model` 값. `claude-opus-5[1m]` 처럼 CLI 가 그대로
