@@ -575,6 +575,22 @@ enum ReadBack {
     Deferred(SwapOutcome),
 }
 
+static DEPARTING_RELOGIN: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+
+pub(crate) fn departing_needs_login(slot: &str) -> bool {
+    DEPARTING_RELOGIN.lock().is_ok_and(|slot_needing_login| slot_needing_login.as_deref() == Some(slot))
+}
+
+pub(crate) fn note_departing_login(slot: &str, required: bool) {
+    if let Ok(mut state) = DEPARTING_RELOGIN.lock() {
+        if required {
+            *state = Some(slot.to_string());
+        } else if state.as_deref() == Some(slot) {
+            *state = None;
+        }
+    }
+}
+
 /// 도는 세션이 갱신해 둔 자격증명을 **금고로 되받는다**. 전환 직전과 주기적으로
 /// 부른다. 되받지 않으면 금고의 refresh token 이 이미 쓴 값으로 굳어, 다음에 그
 /// 계정을 꺼낼 때 로그아웃된 채로 꺼내진다.
@@ -583,9 +599,18 @@ enum ReadBack {
 pub(crate) fn read_back(vault_dir_of: impl Fn(&str) -> Option<PathBuf>) -> bool {
     let _mutation = credential_mutation();
     let Some(stamp_home) = active_dir() else { return false };
-    read_back_in(&stamp_home, workbench_store().as_deref(), vault_dir_of)
+    let outcome = read_back_verified_in(&stamp_home, workbench_store().as_deref(), vault_dir_of, blob_identity_key);
+    if let Some((slot, _)) = read_stamp_in(&stamp_home).filter(|(slot, _)| !slot.is_empty()) {
+        match outcome {
+            ReadBack::Deferred(SwapOutcome::DepartingExpired) => note_departing_login(&slot, true),
+            ReadBack::Saved | ReadBack::Unchanged => note_departing_login(&slot, false),
+            _ => {}
+        }
+    }
+    outcome == ReadBack::Saved
 }
 
+#[cfg(test)]
 fn read_back_in(
     stamp_home: &Path,
     store: Option<&Path>,
@@ -628,8 +653,22 @@ fn read_back_verified_in(
     }
     let Some(identity) = identity_of(&now) else { return defer };
     let stamped_identity = read_stamp_identity_in(stamp_home);
-    let previous_identity = identity_of(&previous)
-        .or_else(|| (previous_digest == stamped_digest).then(|| stamped_identity.clone()).flatten());
+    let previous_identity = identity_of(&previous).or_else(|| {
+        // The stamp binds an old vault snapshot to its owner even after Anthropic stops serving its profile.
+        if previous_digest == stamped_digest {
+            if let Some(owner) = &stamped_identity {
+                return Some(owner.clone());
+            }
+            if credentials_match(&now, &previous) {
+                return Some(identity.clone());
+            }
+        }
+        if !account_sync_credentials_allowed() { return None; }
+        let doc: serde_json::Value = serde_json::from_slice(&previous).ok()?;
+        let token = doc.pointer("/claudeAiOauth/accessToken").or_else(|| doc.get("accessToken"))?.as_str()?;
+        let owner = kasa_device::agent_chains::verified_slot_owner(&stamped_account, token)?;
+        Some(IdentityKey { account_uuid: owner.account_uuid, organization_uuid: owner.organization_uuid })
+    });
     let expected = stamped_identity.as_ref().or(previous_identity.as_ref());
     // An outside /login can replace the workbench with another account, not a token refresh.
     if expected.is_some_and(|expected| expected != &identity)
@@ -639,7 +678,7 @@ fn read_back_verified_in(
     if expected.is_none() || previous_identity.is_none() {
         // 만료된 금고 토큰으로는 신원을 못 묻고, 활성 금고는 회전도 금지라 저절로 살아나지 않는다.
         let now_ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64);
-        if expected.is_none() && expires_at(&previous).is_none_or(|expires| expires <= now_ms) {
+        if previous_identity.is_none() && expires_at(&previous).is_none_or(|expires| expires <= now_ms) {
             return ReadBack::Deferred(SwapOutcome::DepartingExpired);
         }
         return defer;
@@ -1357,6 +1396,24 @@ mod tests {
             assert_eq!(swap_active_with_identity_in(&stamp, Some(&bench), "b", s.vault_of(), None, identity, true), expected);
             assert_eq!(read_credentials(Some(&bench)), Some(fresh.clone()), "the unproven workbench is kept");
         }
+    }
+
+    #[test]
+    fn expired_stamped_vault_with_shared_token_allows_live_switch() {
+        let s = Slots::new("readback-known-credential");
+        let (stamp, bench) = s.bench();
+        let old = br#"{"claudeAiOauth":{"expiresAt":1000,"accessToken":"old-a","refreshToken":"shared-a"}}"#;
+        let renewed = br#"{"claudeAiOauth":{"expiresAt":9000,"accessToken":"new-a","refreshToken":"shared-a"}}"#;
+        let target = creds(8000, "b");
+        assert!(write_credentials(Some(&s.dir("vault-a")), old));
+        assert!(write_credentials(Some(&s.dir("vault-b")), &target));
+        assert!(write_credentials(Some(&bench), renewed));
+        write_stamp_in(&stamp, "a", &digest_of(old));
+
+        let identity = |blob: &[u8]| (blob == renewed).then(|| proof("a"));
+        assert_eq!(swap_active_with_identity_in(&stamp, Some(&bench), "b", s.vault_of(), None, identity, true), SwapOutcome::Swapped);
+        assert_eq!(read_credentials(Some(&s.dir("vault-a"))).as_deref(), Some(renewed.as_slice()));
+        assert_eq!(read_credentials(Some(&bench)), Some(target));
     }
 
     #[test]

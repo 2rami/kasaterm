@@ -4113,6 +4113,7 @@ impl App {
                 check(self.account_menu, "fixture opens popup");
                 if let (Some(panel), Some(anchor)) = (self.account_menu_rect, self.status_account_rect) {
                     check(panel.1 + panel.3 <= anchor.1 + 1.0, "panel stays above statusbar");
+                    check(panel.2 <= 324.0 && panel.3 <= 381.0, "panel retains compact dimensions");
                     check(anchor.1 - panel.1 - panel.3 <= 12.0, "panel is attached to statusbar");
                 } else { check(false, "panel and anchor geometry available"); }
             }
@@ -4558,7 +4559,7 @@ impl App {
                 self.chrome_dirty = true;
                 eprintln!("[autosettings] 기존 고급 커서+아리스색 시드");
             }
-            "account-usage-claude" => {
+            "account-usage-claude" | "account-usage-claude-expired" => {
                 let now = std::time::SystemTime::now()
                     .duration_since(std::time::UNIX_EPOCH)
                     .map_or(0, |duration| duration.as_secs());
@@ -4609,6 +4610,9 @@ impl App {
                         org: String::new(),
                     }),
                 );
+                if std::env::var("KASATERM_AUTOSETTINGS_ACTION").as_deref() == Ok("account-usage-claude-expired") {
+                    crate::claude_auth::note_departing_login("acct-1", true);
+                }
                 self.refresh_native_settings_dynamic_cache();
                 self.settings_scene
                     .toggle_account_usage("claude\0acct-1".to_string());

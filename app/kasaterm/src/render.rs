@@ -1612,38 +1612,6 @@ impl App {
         // 이 프레임이 화면을 어떻게 옮겼는지 확정. 통째로 갈아끼워야 사라진 pane 의
         // 옛 옮김이 남아, 닫힌 창의 좌표로 복사가 어긋나는 일이 없다.
         self.pane_view_shift = view_shifts.into_iter().collect();
-        // 메뉴에는 계정별 네트워크 조회값이 아니라, 현재 창(없으면 같은 방의 최근
-        // 창)이 rollout에 직접 남긴 값을 쓴다. 그래서 다른 슬롯 수치를 현재 선택할
-        // 계정의 한도로 잘못 읽히게 하지 않는다.
-        let codex_rollout = self.socket_backend.as_ref().and_then(|backend| {
-            let ids = self
-                .ws
-                .lock()
-                .ok()
-                .map(|ws| {
-                    let mut ids = Vec::new();
-                    if let Some(active) = ws.active_pane.as_deref() {
-                        let tab = ws.active_tab_pid(active);
-                        ids.push(tab.clone());
-                        if tab != active {
-                            ids.push(active.to_string());
-                        }
-                    }
-                    for outer in ws.panes.keys() {
-                        let tab = ws.active_tab_pid(outer);
-                        if !ids.contains(&tab) {
-                            ids.push(tab);
-                        }
-                        if !ids.contains(outer) {
-                            ids.push(outer.clone());
-                        }
-                    }
-                    ids
-                })
-                .unwrap_or_default();
-            ids.into_iter()
-                .find_map(|id| backend.codex_rollout_snapshot(&id))
-        });
         // Top-right toast. Pre-read here so the render block below never
         // re-borrows self while g is held.
 
@@ -2493,6 +2461,7 @@ impl App {
         let room_rename_view = self.room_rename_view();
         let room_rename_index = self.room_rename.editing.as_ref().map(|(i, _)| *i);
         if room_rename_view.is_some() { crate::lineedit::clear_geometry(crate::chrome::ROOM_FIELD); }
+        let claude_notice = self.account_menu.then(|| crate::session::account_sync_notice(&self.set_claude_account)).flatten();
         let claude_observations: ClaudeObservations = self.set_claude_accounts.iter()
             .map(|account| (account.id.clone(), (self.claude_account_usage(&account.id), self.claude_account_status(&account.id))))
             .collect();
@@ -4818,7 +4787,7 @@ impl App {
                     },
                     provider: self.account_menu_provider,
                     claude_observations: &claude_observations,
-                    codex_rollout: codex_rollout.as_ref(),
+                    claude_notice: claude_notice.as_ref(),
                 },
             );
             git_panel::paint::modal(
@@ -6115,25 +6084,6 @@ fn codex_rate_window_label(minutes: Option<u32>) -> String {
     }
 }
 
-/// 계정 메뉴의 최근 실행 설명. model/effort/mode는 Codex가 rollout에 직접 싣는
-/// 값만 보이고, 빠진 필드는 추측하지 않는다.
-fn codex_run_summary(s: &crate::transcript::CodexRolloutSnapshot) -> String {
-    let mut parts = Vec::new();
-    if !s.model.is_empty() {
-        parts.push(s.model.clone());
-    }
-    if !s.effort.is_empty() {
-        parts.push(format!("effort {}", s.effort));
-    }
-    if !s.collaboration_mode.is_empty() {
-        parts.push(format!("mode {}", s.collaboration_mode));
-    }
-    if let Some(plan) = s.plan_type.as_deref().filter(|p| !p.is_empty()) {
-        parts.push(plan.to_string());
-    }
-    parts.join(" · ")
-}
-
 /// 사용량 임계 색. 60/80 이 경계고 그 아래는 초록이 아니라 **중립**이다 — 초록은
 /// 「좋다」는 신호라 늘 켜져 있으면 아무 말도 안 하는 색이 된다.
 pub(crate) fn usage_pct_color(pct: f32) -> [u8; 4] {
@@ -6257,14 +6207,9 @@ mod tests {
             plan_type: Some("plus".to_string()),
             ..Default::default()
         };
-        assert_eq!(
-            codex_run_summary(&s),
-            "gpt-5.5 · effort high · mode default · plus"
-        );
         assert_eq!(codex_header_summary(&s).as_deref(), Some("high · default"));
 
         let empty = crate::transcript::CodexRolloutSnapshot::default();
-        assert_eq!(codex_run_summary(&empty), "");
         assert_eq!(codex_header_summary(&empty), None);
     }
 }

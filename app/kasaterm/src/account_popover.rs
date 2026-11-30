@@ -22,7 +22,7 @@ pub(super) fn layout(
     let below_room = (viewport.1 - ay - ah - 8.0).max(0.0);
     let above = above_room >= below_room;
     let available = if above { above_room } else { below_room };
-    let height = (fixed_height + content_height).min(available);
+    let height = (fixed_height + content_height.min(MAX_ACCOUNT_HEIGHT)).min(available);
     let body_height = (height - fixed_height).max(0.0);
     let x = (ax + aw - width).clamp(8.0, (viewport.0 - width - 8.0).max(8.0));
     let y = if above { ay - height } else { ay + ah };
@@ -42,7 +42,7 @@ pub(super) struct Frame<'a> {
     pub accounts: AccountSettings<'a>,
     pub provider: Option<AccountProvider>,
     pub claude_observations: &'a ClaudeObservations,
-    pub codex_rollout: Option<&'a crate::transcript::CodexRolloutSnapshot>,
+    pub claude_notice: Option<&'a crate::session::SyncNotice>,
 }
 
 pub(super) struct MenuState<'a> {
@@ -57,17 +57,18 @@ struct AccountRow {
     id: String,
     name: String,
     email: Option<String>,
+    login: Option<crate::settings::ClaudeLoginStatus>,
     active: bool,
     status: &'static str,
     windows: Vec<crate::UsageWindowBadge>,
     stale: bool,
 }
 
-impl AccountRow {
-    fn height(&self) -> f32 {
-        58.0 + self.windows.len() as f32 * crate::native_controls::QUOTA_RAIL_HEIGHT
-    }
-}
+const ROW_HEIGHT: f32 = 46.0;
+const HEADER_HEIGHT: f32 = 39.0;
+const FOOTER_HEIGHT: f32 = 34.0;
+const RESET_HEIGHT: f32 = 32.0;
+const MAX_ACCOUNT_HEIGHT: f32 = 6.0 * ROW_HEIGHT;
 
 fn account_rows(frame: &Frame<'_>, provider: AccountProvider) -> Vec<AccountRow> {
     match provider {
@@ -85,10 +86,15 @@ fn account_rows(frame: &Frame<'_>, provider: AccountProvider) -> Vec<AccountRow>
                         badge.windows.clone()
                     }
                 });
+                let probe = crate::settings::auth_probe(id);
+                let dir = crate::settings::claude_runtime_usage_dir(id, frame.accounts.claude);
+                let logged_in = crate::settings::claude_observed_login(id, &dir, probe.as_ref());
+                let login = crate::settings::claude_login_status(id, probe.as_ref(), logged_in, frame.claude_notice);
                 AccountRow {
                     id: id.clone(),
                     name: crate::settings::account_display(id, &account.label, &format!("계정 {}", i + 1)),
-                    email: crate::settings::auth_probe(id).map(|probe| probe.email),
+                    email: probe.map(|probe| probe.email),
+                    login: Some(login),
                     active: frame.accounts.claude == id,
                     status,
                     windows,
@@ -111,6 +117,7 @@ fn account_rows(frame: &Frame<'_>, provider: AccountProvider) -> Vec<AccountRow>
                     id: id.to_string(),
                     name: crate::settings::codex_account_display(id, label, &fallback),
                     email: crate::settings::codex_identity(id),
+                    login: None,
                     active: frame.accounts.codex == id,
                     status,
                     windows: limits.as_ref().map_or_else(Vec::new, crate::native_settings::codex_usage_windows),
@@ -146,7 +153,7 @@ fn menu_button(
     let hover = g.clip_hit(rect).is_some_and(|r| inside(r, cursor));
     if active || hover {
         let fill = if active { theme::lerp(theme::surface(), theme::accent(), 0.22) } else { theme::surface_active() };
-        round_rect(g, rect.0, rect.1, rect.2, rect.3, rect.3 * 0.5, fill);
+        round_rect(g, rect.0, rect.1, rect.2, rect.3, 6.0, fill);
     }
     let color = if active { theme::enforce_contrast_at(theme::accent(), theme::surface(), 4.5) } else { theme::text() };
     let label = crate::info::fit_text(g, label, (rect.2 - 12.0).max(0.0), 12.0, active);
@@ -166,6 +173,22 @@ fn row_status(row: &AccountRow) -> &'static str {
     }
 }
 
+fn quota_summary(windows: &[crate::UsageWindowBadge]) -> (String, Option<f32>) {
+    let get = |label| windows.iter().find(|window| window.label == label);
+    let short = |window: &crate::UsageWindowBadge| match window.label.as_str() {
+        "5h" => "5시간".to_string(),
+        "7d" => "7일".to_string(),
+        label => label.to_string(),
+    };
+    let part = |window: &crate::UsageWindowBadge| format!("{} {:.0}%", short(window), window.pct);
+    match (get("5h"), get("7d")) {
+        (Some(session), Some(weekly)) => (format!("{}  ·  {}", part(session), part(weekly)), Some(session.pct.max(weekly.pct))),
+        (Some(window), None) | (None, Some(window)) => (part(window), Some(window.pct)),
+        (None, None) => windows.iter().max_by(|a, b| a.pct.total_cmp(&b.pct))
+            .map_or_else(|| (String::new(), None), |window| (part(window), Some(window.pct))),
+    }
+}
+
 fn paint_row(
     g: &mut gpu::GpuRenderer,
     hits: &mut Vec<(AccountMenuItem, Rect)>,
@@ -176,56 +199,65 @@ fn paint_row(
 ) {
     let (x, y, w, h) = rect;
     let needs_login = row.status == "logged_out";
+    let reauth = needs_login || row.login.as_ref().is_some_and(|login| login.relogin.is_some());
     let selectable = !row.active && !needs_login;
     let hover = selectable && g.clip_hit(rect).is_some_and(|r| inside(r, cursor));
-    if hover {
-        round_rect(g, x + 2.0, y + 2.0, w - 4.0, h - 4.0, 10.0, theme::surface_hover());
+    let bg = if hover { theme::surface_hover() } else if row.active { theme::surface_active() } else { theme::surface() };
+    if hover || row.active {
+        round_rect(g, x + 4.0, y + 2.0, (w - 8.0).max(0.0), h - 4.0, 6.0, bg);
     }
     if row.active {
-        round_rect(g, x + 3.0, y + 10.0, 3.0, 22.0, 1.5, theme::accent());
+        round_rect(g, x + 4.0, y + 12.0, 2.0, 22.0, 1.0, theme::accent());
     }
     if selectable {
         hit(g, hits, rect, AccountMenuItem::Select(provider, row.id.clone()));
     }
     g.hover_pointer |= hover;
-    let text_x = x + 15.0;
+
+    let left = x + 13.0;
     let right = x + w - 13.0;
-    let mut action_x = right;
-    if needs_login {
+    let mut title_right = right;
+    if reauth {
         let label = if row.email.as_ref().is_some_and(|email| !email.is_empty()) || !row.id.is_empty() {
             "다시 로그인"
         } else { "로그인" };
-        let width = crate::native_controls::button_width(g, label, 26.0, true);
-        action_x -= width;
-        menu_button(g, hits, cursor, (action_x, y + 8.0, width, 26.0), label,
+        let width = crate::native_controls::button_width(g, label, 26.0, false);
+        title_right -= width + 8.0;
+        menu_button(g, hits, cursor, (right - width, y + 10.0, width, 26.0), label,
             AccountMenuItem::Reauth(provider, row.id.clone()), true);
     } else if row.active {
         let label = "사용 중";
-        action_x -= g.measure_chrome_text(label, 11.0, false);
-        text(g, action_x, y + 12.0, label, 11.0, theme::text_dim(), false);
+        title_right -= g.measure_chrome_text(label, 10.5, false) + 8.0;
+        text(g, title_right + 8.0, y + 7.0, label, 10.5, theme::text_dim(), false);
     }
-    let brand = crate::account_brand::Brand::for_account(provider, &row.id);
-    let name_x = text_x + brand.map_or(0.0, |brand| brand.width(14.0) + 6.0);
+
+    let brand = row.email.as_deref().filter(|email| !email.is_empty())
+        .map(crate::account_brand::Brand::from_email);
+    let name_x = left + brand.map_or(0.0, |brand| brand.width(14.0) + 6.0);
     if let Some(brand) = brand {
-        brand.paint(g, text_x, y + 11.0, 14.0);
+        brand.paint(g, left, y + 6.0, 14.0);
     }
-    let label = crate::info::fit_text(g, &row.name, (action_x - name_x - 8.0).max(0.0), 13.0, true);
-    text(g, name_x, y + 11.0, &label, 13.0, theme::text(), true);
+    let name = crate::info::fit_text(g, &row.name, (title_right - name_x).max(0.0), 13.0, true);
+    text(g, name_x, y + 6.0, &name, 13.0, theme::text(), true);
+
+    let (mut quota, pressure) = if reauth { (String::new(), None) } else { quota_summary(&row.windows) };
+    if row.stale && !quota.is_empty() {
+        quota = format!("이전 {quota}");
+    }
+    let quota_w = g.measure_chrome_text(&quota, 10.5, false).min((right - name_x).max(0.0) * 0.46);
+    if quota_w > 0.0 {
+        let color = pressure.filter(|_| !row.stale).map_or_else(theme::text_mute, usage_pct_color);
+        let quota = crate::info::fit_text(g, &quota, quota_w, 10.5, false);
+        text(g, right - quota_w, y + 26.0, &quota, 10.5, theme::enforce_contrast_at(color, bg, 4.5), false);
+    }
     let status = row_status(row);
-    let email = row.email.as_deref().filter(|email| !email.is_empty() && *email != row.name);
-    let subtitle = match (email, status) {
-        (Some(email), "") => email.to_string(),
-        (Some(email), status) => format!("{status} · {email}"),
-        (None, status) => status.to_string(),
-    };
-    let subtitle = crate::info::fit_text(g, &subtitle, (right - name_x).max(0.0), 10.5, false);
-    text(g, name_x, y + 32.0, &subtitle, 10.5,
-        if needs_login { theme::danger() } else { theme::text_dim() }, false);
-    for (i, window) in row.windows.iter().enumerate() {
-        crate::native_controls::usage_rail(g, (text_x, y + 52.0 + i as f32 * crate::native_controls::QUOTA_RAIL_HEIGHT,
-            right - text_x, crate::native_controls::QUOTA_RAIL_HEIGHT), &window.label, window.pct, window.resets_at, row.stale);
-    }
-    g.rect(text_x, y + h - 1.0, right - text_x, 1.0, theme::border());
+    let subtitle = row.login.as_ref().map(|login| login.label.as_str()).unwrap_or_else(|| {
+        if status.is_empty() { row.email.as_deref().filter(|email| *email != row.name).unwrap_or("") } else { status }
+    });
+    let sub_right = if reauth { title_right } else if quota_w > 0.0 { right - quota_w - 10.0 } else { right };
+    let sub = crate::info::fit_text(g, subtitle, (sub_right - name_x).max(0.0), 10.5, false);
+    let color = if needs_login || row.login.as_ref().is_some_and(|login| login.urgent) { theme::danger() } else { theme::text_dim() };
+    text(g, name_x, y + 26.0, &sub, 10.5, theme::enforce_contrast_at(color, bg, 4.5), false);
 }
 
 pub(super) fn paint(g: &mut gpu::GpuRenderer, st: MenuState<'_>, frame: &Frame<'_>) {
@@ -247,29 +279,18 @@ pub(super) fn paint(g: &mut gpu::GpuRenderer, st: MenuState<'_>, frame: &Frame<'
             .filter(|limits| limits.reset_credits > 0)
             .map(|limits| crate::limit_reset::ResetGrant { left: limits.reset_credits, ends_at: None, usable_now: true }),
     };
-    let sync: Option<crate::session::SyncNotice> = (provider == AccountProvider::Claude)
-        .then(|| crate::session::account_sync_notice(frame.accounts.claude)).flatten()
+    let sync = (provider == AccountProvider::Claude)
+        .then_some(frame.claude_notice).flatten()
         .filter(|notice| notice.failed || notice.pending);
     let resend = sync.is_some() && rows.iter().any(|row| row.active && row.status != "logged_out");
-    let width = 440.0_f32.min((frame.viewport.0 - 16.0).max(0.0));
-    let sync_lines: Vec<String> = sync.as_ref().map_or_else(Vec::new, |notice| {
-        std::iter::once(notice.summary.as_str()).chain(notice.details.lines())
-            .flat_map(|line| crate::native_settings::wrap_words(g, line, (width - 30.0).max(0.0), 10.5))
-            .collect()
-    });
-    let run = if provider == AccountProvider::Codex {
-        frame.codex_rollout.map(codex_run_summary).filter(|summary| !summary.is_empty())
-    } else { None };
-    let sync_height = if sync_lines.is_empty() { 0.0 }
-        else { 12.0 + sync_lines.len() as f32 * 16.0 + if resend { 31.0 } else { 0.0 } };
-    let extra = (if grant.is_some() { 42.0 } else { 0.0 }) + sync_height
-        + if run.is_some() { 25.0 } else { 0.0 };
-    let content = rows.iter().map(AccountRow::height).sum::<f32>().max(44.0) + extra;
-    let minimum_body = (frame.viewport.1 * 0.30).clamp(155.0, 260.0);
-    let panel = layout(frame.viewport, anchor, width, 103.0, content.max(minimum_body));
+    let width = 324.0_f32.min((frame.viewport.0 - 16.0).max(0.0));
+    let sync_height = if sync.is_none() { 0.0 } else if resend { 54.0 } else { 26.0 };
+    let content = (rows.len() as f32 * ROW_HEIGHT).max(ROW_HEIGHT) + sync_height;
+    let fixed_height = HEADER_HEIGHT + FOOTER_HEIGHT + if grant.is_some() { RESET_HEIGHT } else { 0.0 };
+    let panel = layout(frame.viewport, anchor, width, fixed_height, content);
     let rect @ (x, y, w, h) = panel.frame;
     *st.rect = Some(rect);
-    *st.scroll_max = panel.scroll_max.min((content - panel.body_height).max(0.0));
+    *st.scroll_max = panel.scroll_max;
     *st.scroll = st.scroll.clamp(0.0, *st.scroll_max);
     let surface = theme::surface();
     panel_rect_outlined(g, x, y, w, h, theme::radius_md(), surface);
@@ -285,53 +306,48 @@ pub(super) fn paint(g: &mut gpu::GpuRenderer, st: MenuState<'_>, frame: &Frame<'
 
     let tab_width = (w - 26.0).max(0.0) * 0.5;
     for (i, tab) in [AccountProvider::Claude, AccountProvider::Codex].into_iter().enumerate() {
-        menu_button(g, st.hits, cursor, (x + 11.0 + i as f32 * (tab_width + 4.0), y + 9.0, tab_width, 28.0),
+        menu_button(g, st.hits, cursor, (x + 11.0 + i as f32 * (tab_width + 4.0), y + 6.0, tab_width, 26.0),
             tab.label(), AccountMenuItem::Provider(tab), provider == tab);
     }
-    let body = (x + 3.0, y + 46.0, (w - 6.0).max(0.0), panel.body_height);
+    let body = (x + 3.0, y + HEADER_HEIGHT, (w - 6.0).max(0.0), panel.body_height);
     *st.body_rect = Some(body);
     g.rect(x + 12.0, body.1 - 2.0, w - 24.0, 1.0, theme::border());
     g.push_clip(body.0, body.1, body.2, body.3);
     let mut row_y = body.1 - *st.scroll;
-    if let Some(grant) = grant {
-        let width = if grant.usable_now { 100.0 } else { 0.0 };
-        let note = crate::info::fit_text(g, &crate::limit_reset::label(&grant), (w - width - 30.0).max(0.0), 11.5, false);
-        text(g, x + 15.0, row_y + 14.0, &note, 11.5, theme::text_dim(), false);
-        if grant.usable_now {
-            menu_button(g, st.hits, cursor, (x + w - width - 12.0, row_y + 6.0, width, 28.0),
-                "웹에서 쓰기", AccountMenuItem::UseLimitReset(provider), true);
-        }
-        row_y += 42.0;
-    }
-    if let Some(summary) = run {
-        let summary = crate::info::fit_text(g, &summary, (w - 30.0).max(0.0), 10.5, false);
-        text(g, x + 15.0, row_y + 7.0, &summary, 10.5, theme::text_dim(), false);
-        row_y += 25.0;
-    }
     if rows.is_empty() {
         text(g, x + 15.0, row_y + 14.0, "등록한 계정이 없어요", 12.0, theme::text_dim(), false);
-        row_y += 44.0;
+        row_y += ROW_HEIGHT;
     }
     for row in &rows {
-        paint_row(g, st.hits, cursor, (body.0, row_y, body.2, row.height()), provider, row);
-        row_y += row.height();
+        paint_row(g, st.hits, cursor, (body.0, row_y, body.2, ROW_HEIGHT), provider, row);
+        row_y += ROW_HEIGHT;
     }
     if let Some(notice) = sync {
-        let line_y = row_y + 8.0;
-        for (i, line) in sync_lines.iter().enumerate() {
-            text(g, x + 15.0, line_y + i as f32 * 16.0, line, 10.5,
-                if i == 0 && notice.failed { theme::danger() } else { theme::text_dim() }, i == 0);
-        }
+        let label = crate::info::fit_text(g, &notice.summary, (w - 30.0).max(0.0), 10.5, true);
+        text(g, x + 15.0, row_y + 8.0, &label, 10.5, if notice.failed { theme::danger() } else { theme::text_dim() }, true);
         if resend {
-            menu_button(g, st.hits, cursor, (x + 14.0, line_y + sync_lines.len() as f32 * 16.0, 154.0, 26.0),
-                "다른 기기에 다시 보내기", AccountMenuItem::Select(provider, frame.accounts.claude.clone()), false);
+            let label = "다른 기기에 다시 보내기";
+            let width = crate::native_controls::button_width(g, label, 26.0, false);
+            menu_button(g, st.hits, cursor, (x + 12.0, row_y + 25.0, width.min((w - 24.0).max(0.0)), 26.0),
+                label, AccountMenuItem::Select(provider, frame.accounts.claude.clone()), false);
         }
     }
     g.pop_clip();
-    let foot = body.1 + body.3;
+    let mut foot = body.1 + body.3;
     crate::native_settings::paint_scroll_affordance(g, body.0, body.1, body.2, body.3, content, *st.scroll);
-    g.rect(x + 12.0, foot, w - 24.0, 1.0, theme::border());
-    menu_button(g, st.hits, cursor, (x + 8.0, foot + 3.0, 156.0, 25.0),
+    if let Some(grant) = grant {
+        g.rect(x + 12.0, foot, (w - 24.0).max(0.0), 1.0, theme::border());
+        let width = if grant.usable_now { 100.0_f32.min((w - 24.0).max(0.0)) } else { 0.0 };
+        let note = crate::info::fit_text(g, &crate::limit_reset::label(&grant), (w - width - 30.0).max(0.0), 11.0, false);
+        text(g, x + 15.0, foot + 9.0, &note, 11.0, theme::text_dim(), false);
+        if grant.usable_now {
+            menu_button(g, st.hits, cursor, (x + w - width - 12.0, foot + 3.0, width, 26.0),
+                "웹에서 쓰기", AccountMenuItem::UseLimitReset(provider), true);
+        }
+        foot += RESET_HEIGHT;
+    }
+    g.rect(x + 12.0, foot, (w - 24.0).max(0.0), 1.0, theme::border());
+    menu_button(g, st.hits, cursor, (x + 8.0, foot + 4.0, tab_width, 26.0),
         "코딩 에이전트 설정", AccountMenuItem::ManageAccounts, false);
     let version = format!("카사텀 {}", crate::version::label());
     let version_note = if crate::install_pending() {
@@ -346,7 +362,7 @@ pub(super) fn paint(g: &mut gpu::GpuRenderer, st: MenuState<'_>, frame: &Frame<'
             _ => version,
         }
     };
-    menu_button(g, st.hits, cursor, (x + 8.0, foot + 28.0, 156.0, 25.0),
+    menu_button(g, st.hits, cursor, (x + w - tab_width - 8.0, foot + 4.0, tab_width, 26.0),
         &version_note, AccountMenuItem::CheckUpdates, false);
     g.pop_clip();
 }
@@ -354,6 +370,15 @@ pub(super) fn paint(g: &mut gpu::GpuRenderer, st: MenuState<'_>, frame: &Frame<'
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn menu_caps_height_on_large_displays() {
+        let p = layout((1200.0, 1000.0), (950.0, 970.0, 150.0, 30.0),
+            324.0, HEADER_HEIGHT + FOOTER_HEIGHT, 30.0 * ROW_HEIGHT);
+        assert_eq!(p.body_height, MAX_ACCOUNT_HEIGHT);
+        assert_eq!(p.scroll_max, 24.0 * ROW_HEIGHT);
+        assert_eq!(p.frame.1 + p.frame.3, 970.0);
+    }
 
     #[test]
     fn bottom_trigger_and_panel_share_an_edge() {

@@ -1081,6 +1081,13 @@ fn load_owners() -> BTreeMap<String, Owner> {
     owners.iter().filter_map(|(id, v)| Some((id.clone(), serde_json::from_value(v.clone()).ok()?))).collect()
 }
 
+/// The relay recorded the owner of this exact access token before it expired.
+pub fn verified_slot_owner(slot: &str, access_token: &str) -> Option<Who> {
+    let owner = load_owners().remove(slot)?;
+    (owner.fingerprint == fingerprint(access_token))
+        .then(|| Who::new(&owner.who.account_uuid, &owner.who.organization_uuid)).flatten()
+}
+
 fn save_map(map: &BTreeMap<String, String>, owners: &BTreeMap<String, Owner>) {
     if let Some(path) = map_path() {
         let _ = kasa_identity::relay_auth::write_private(&path, &json!({"slots": map, "owners": owners}).to_string());

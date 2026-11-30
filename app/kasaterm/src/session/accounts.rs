@@ -428,6 +428,11 @@ impl App {
             Some(identity) => crate::claude_auth::swap_active_verified(to, socket::claude_account_dir, identity),
             None => crate::claude_auth::swap_active(to, socket::claude_account_dir),
         };
+        if swapped == crate::claude_auth::SwapOutcome::DepartingExpired {
+            crate::claude_auth::note_departing_login(&self.set_claude_account, true);
+            self.settings_scene.refresh_cache();
+            self.chrome_dirty = true;
+        }
         if !matches!(swapped, crate::claude_auth::SwapOutcome::Swapped | crate::claude_auth::SwapOutcome::AlreadyActive) {
             if expected.is_some() || matches!(swapped, crate::claude_auth::SwapOutcome::IdentityUnverified | crate::claude_auth::SwapOutcome::PreservationPending | crate::claude_auth::SwapOutcome::WorkbenchChanged) {
                 if let Some(departing) = crate::claude_auth::workbench_account() {
@@ -437,6 +442,7 @@ impl App {
             }
             return Err(swapped);
         }
+        crate::claude_auth::note_departing_login(&self.set_claude_account, false);
         self.forget_auto_accounts("claude");
         // /status 가 보여주는 신원 캐시(~/.claude.json oauthAccount)도 함께 갈아
         // 끼운다 — 저장소만 바꾸면 과금은 새 계정인데 /status 는 옛말을 한다.

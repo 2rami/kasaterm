@@ -76,6 +76,7 @@ pub(crate) struct AccountChoice {
     name: String,
     sub: String,
     sub_kind: &'static str,
+    login: Option<crate::settings::ClaudeLoginStatus>,
     active: bool,
     slot: bool,
     usage: Option<UsageBadge>,
@@ -447,6 +448,7 @@ fn codex_usage_badge(id: &str, limits: &crate::codexlimits::CodexLimits) -> Opti
 
 fn account_choices(app: &App) -> Vec<AccountChoice> {
     let active_id = app.set_claude_account.clone();
+    let notice = crate::session::account_sync_notice(&active_id);
     let mut rows = Vec::new();
 
     let ordered = socket::ordered_claude_accounts(app.set_claude_accounts.clone());
@@ -469,18 +471,12 @@ fn account_choices(app: &App) -> Vec<AccountChoice> {
             Some(note) => format!("{sub} · {note}"),
             None => sub,
         };
-        let login_left = probe
-            .as_ref()
-            .filter(|value| value.verified && value.logged_in)
-            .and_then(|value| crate::settings::claude_login_left(&value.email, &value.org));
-        let sub = match &login_left {
-            Some((left, _)) => format!("{sub} · {left}"),
-            None => sub,
-        };
         let dir = crate::settings::claude_runtime_usage_dir(&account.id, &active_id);
+        let logged_in = crate::settings::claude_observed_login(&account.id, &dir, probe.as_ref());
+        let login = crate::settings::claude_login_status(&account.id, probe.as_ref(), logged_in, notice.as_ref());
         let usage = app.claude_account_usage(&account.id);
         let usage_state = match crate::settings::claude_usage_state(
-            crate::settings::claude_observed_login(&account.id, &dir, probe.as_ref()),
+            logged_in,
             usage.as_ref(),
             crate::settings::claude_usage_succeeded(&account.id, &dir),
         ) {
@@ -505,11 +501,11 @@ fn account_choices(app: &App) -> Vec<AccountChoice> {
             sub,
             sub_kind: match probe {
                 _ if org_note.is_some() => "danger",
-                _ if login_left.as_ref().is_some_and(|(_, urgent)| *urgent) => "danger",
                 Some(ref value) if value.verified && !value.logged_in => "danger",
                 Some(_) => "mute",
                 None => "faint",
             },
+            login: Some(login),
             active: account.id == active_id,
             slot: true,
             usage,
@@ -541,6 +537,7 @@ fn account_choices(app: &App) -> Vec<AccountChoice> {
             }
         }),
         sub_kind: if default_codex_logged_in { "mute" } else { "danger" },
+        login: None,
         active: app.set_codex_account.is_empty(),
         slot: false,
         usage_state: account_usage_state(
@@ -585,6 +582,7 @@ fn account_choices(app: &App) -> Vec<AccountChoice> {
                 })
             },
             sub_kind: if logged_in { "mute" } else { "danger" },
+            login: None,
             active: account.id == app.set_codex_account,
             slot: true,
             usage_state: account_usage_state(
@@ -5961,18 +5959,22 @@ fn home_accounts_view() -> Option<HomeAccountsView> {
                 _ => AccountUsageState::Loading,
             };
             Some(AccountChoice {
-                // 본진이 보낸 부제가 곧 그 계정의 신원이다 — 주소 꼴일 때만
-                // 도메인 표가 선다.
-                email: v
-                    .get("sub")
-                    .and_then(|x| x.as_str())
-                    .filter(|t| t.contains('@'))
-                    .unwrap_or("")
-                    .to_string(),
+                email: v.get("email").or_else(|| v.get("sub"))
+                    .and_then(|v| v.as_str()).filter(|value| value.contains('@'))
+                    .unwrap_or_default().to_string(),
+                login: v.get("login_status").and_then(|v| v.as_str()).map(|label| crate::settings::ClaudeLoginStatus {
+                    label: label.to_string(),
+                    urgent: v.get("login_urgent").and_then(|v| v.as_bool()) == Some(true),
+                    relogin: v.get("relogin").and_then(|v| v.as_str()).map(|_| "account_login_required"),
+                }),
                 provider: AccountProvider::Claude,
                 active: id == value.active,
                 name: v.get("name").and_then(|x| x.as_str()).unwrap_or(&id).to_string(),
-                sub: v.get("sub").and_then(|x| x.as_str()).unwrap_or("").to_string(),
+                sub: {
+                    let sub = v.get("sub").and_then(|x| x.as_str()).unwrap_or("");
+                    let login = v.get("login_status").and_then(|x| x.as_str()).unwrap_or("");
+                    sub.strip_suffix(login).unwrap_or(sub).trim_end_matches(" · ").to_string()
+                },
                 sub_kind: match v.get("sub_kind").and_then(|x| x.as_str()) {
                     Some("danger") => "danger",
                     Some("faint") => "faint",
@@ -6233,15 +6235,17 @@ fn account_row(
         || s.home_accounts.as_ref().and_then(|h| h.login.as_ref())
             .is_some_and(|(_, state, _)| state == "running" || state == "need_code");
     let needs_login = row.usage_state == AccountUsageState::LoggedOut;
+    let reauth = needs_login || row.login.as_ref().is_some_and(|login| login.relogin.is_some());
     let login_label = if row.email.is_empty() && !row.slot { "로그인" } else { "다시 로그인" };
     let show_slot_actions = row.slot && !busy;
     let movable = show_slot_actions && count > 1;
-    let login_width = if needs_login && !busy {
+    let login_width = if reauth && !busy {
         crate::native_controls::button_width(g, login_label, 26.0, true) + 4.0
     } else { 0.0 };
     let actions_w = login_width + if show_slot_actions { if movable { 122.0 } else { 62.0 } } else { 0.0 };
     let separate_actions = actions_w > 0.0 && w - actions_w < 240.0;
-    let actions_y = *y + if separate_actions { 49.0 } else { 8.0 };
+    let login_height = if row.login.is_some() { 16.0 } else { 0.0 };
+    let actions_y = *y + if separate_actions { 49.0 + login_height } else { 8.0 };
     let label_width = if separate_actions { w - 24.0 } else { w - actions_w - 24.0 };
 
     let lines = if needs_login { Vec::new() } else { account_usage_lines(row) };
@@ -6250,7 +6254,7 @@ fn account_row(
     let visible = if expanded { lines.len() } else { lines.len().min(2) };
     let more = lines.len() > 2;
     let cols = if w >= 540.0 { 2 } else { 1 };
-    let rail_y = *y + if separate_actions { 83.0 } else { 55.0 };
+    let rail_y = *y + login_height + if separate_actions { 83.0 } else { 55.0 };
     let height = rail_y - *y + visible.div_ceil(cols) as f32 * crate::native_controls::QUOTA_RAIL_HEIGHT
         + if more { 28.0 } else { 8.0 };
     let rect = (x, *y, w, height);
@@ -6298,19 +6302,36 @@ fn account_row(
             crate::settings::LoginState::Ok => "로그인을 마쳤어요".to_string(),
             crate::settings::LoginState::Err(error) => error.clone(),
         });
-    let status = home_status.or(local_status).unwrap_or_else(|| {
-        match row.usage_state {
-            AccountUsageState::LoggedOut => "로그인 필요".to_string(),
-            AccountUsageState::Loading => "한도 조회 중…".to_string(),
-            AccountUsageState::Failed if lines.is_empty() => account_usage_summary(row).0,
-            AccountUsageState::Failed => "이전 조회".to_string(),
-            AccountUsageState::Ready if lines.is_empty() => "표시할 사용량 없음".to_string(),
-            AccountUsageState::Ready => row.sub.clone(),
-        }
-    });
-    let status = fit(g, &status, label_width.max(0.0), 10.5, false);
-    draw_text(g, text_x, *y + 31.0, &status, 10.5,
-        if needs_login { theme::danger() } else { theme::text_dim() }, false);
+    let login_job_status = home_status.or(local_status);
+    let quota_status;
+    let status: &str = if row.login.is_some() {
+        &row.sub
+    } else if let Some(job) = &login_job_status {
+        job
+    } else if needs_login {
+        "로그인 필요"
+    } else if row.usage_state == AccountUsageState::Failed || row.sub.is_empty() {
+        quota_status = account_usage_summary(row).0;
+        &quota_status
+    } else {
+        &row.sub
+    };
+    let sub_color = if row.sub_kind == "danger" && row.login.is_none() { theme::danger() } else { theme::text_dim() };
+    let status = fit(g, status, label_width.max(0.0), 10.5, false);
+    draw_text(g, text_x, *y + 30.0, &status, 10.5, sub_color, false);
+    if let Some(login) = &row.login {
+        let mut label = login_job_status.unwrap_or_else(|| login.label.clone());
+        let quota = match row.usage_state {
+            AccountUsageState::Loading => Some("한도 조회 중…"),
+            AccountUsageState::Failed if lines.is_empty() => Some(account_usage_state_text(row.usage_state)),
+            AccountUsageState::Failed => Some("이전 사용량"),
+            _ => None,
+        };
+        if let Some(quota) = quota { label = format!("{label} · {quota}"); }
+        let label = fit(g, &label, (w - 24.0).max(0.0), 11.0, login.urgent);
+        draw_text(g, text_x, *y + 47.0, &label, 11.0,
+            if login.urgent { theme::enforce_contrast_at(theme::danger(), theme::surface(), 4.5) } else { theme::text_dim() }, login.urgent);
+    }
 
     let mut right = x + w - 10.0;
     if show_slot_actions {
@@ -8116,6 +8137,7 @@ mod tests {
             name: "업무".to_string(),
             sub: String::new(),
             sub_kind: "mute",
+            login: None,
             active: true,
             slot: true,
             usage: Some(crate::UsageBadge {

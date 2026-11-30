@@ -2656,14 +2656,13 @@ impl App {
                     kind = "danger";
                     sub_code = None;
                 }
+                let login = claude_login_status(&id, probe.as_ref(), logged_in, sync_notice.as_ref());
                 if logged_in != Some(false) {
-                    if let Some((left, urgent)) = probe.as_ref().and_then(|p| claude_login_left(&p.email, &p.org)) {
-                        sub = format!("{sub} · {left}");
-                        if urgent {
-                            kind = "danger";
-                        }
-                        sub_code = None;
+                    sub = format!("{sub} · {}", login.label);
+                    if login.urgent {
+                        kind = "danger";
                     }
+                    sub_code = None;
                 }
                 let numbered = format!("계정 {}", idx + 1);
                 let name = account_display(&id, &label, &numbered);
@@ -2676,18 +2675,12 @@ impl App {
                     sub_code = None;
                 }
                 let (email, org) = probe.as_ref().map_or((String::new(), String::new()), |p| (p.email.clone(), p.org.clone()));
-                let relogin = claude_relogin_reason(
-                    logged_in,
-                    sync_notice.as_ref().filter(|n| n.relogin_slot.as_deref() == Some(id.as_str())).and_then(|n| n.code),
-                    (!email.is_empty())
-                        .then(|| kasa_device::agent_chains::chain_state(&kasa_device::agent_accounts::account_key("claude", &email, &org, "")))
-                        .flatten()
-                        .as_deref(),
-                );
                 serde_json::json!({
                     "id": id, "label": label, "name": name,
                     "email": email, "org": team_org(&email, &org),
-                    "relogin": relogin,
+                    "relogin": login.relogin,
+                    "login_status": login.label,
+                    "login_urgent": login.urgent,
                     "name_code": name_code,
                     "name_args": { "n": idx + 1 },
                     "sub": sub, "sub_kind": kind, "sub_code": sub_code,
@@ -4816,6 +4809,7 @@ fn finish_login(provider: AccountProvider, id: &str, state: LoginState, attempt:
     // 바로 바뀐계정으로 나와야지 한도랑」).
     if state == LoginState::Ok {
         if provider == AccountProvider::Claude {
+            crate::claude_auth::note_departing_login(id, false);
             refresh_claude_observation(id, true);
             crate::session::retry_choice_after_login(id);
         } else {
@@ -5758,21 +5752,58 @@ pub(crate) fn account_org_note(id: &str) -> Option<String> {
     org_notes().lock().ok()?.get(id).cloned().flatten()
 }
 
-/// 재로그인 도구(`claude-renew`)가 끝 4일 앞에 다시 로그인하니, 3일 안으로 들어왔으면 그 길이 막힌 것이다.
-const LOGIN_URGENT_MS: u64 = 3 * 86_400_000;
-
-/// 그 계정 로그인이 끝날 때까지 남은 때(`로그인 21일 남음`)와 급한지. Claude 로그인 수명은 갱신으로 안 늘어
-/// 약 28일 뒤 끊기므로 그 전에 다시 로그인해야 한다. 기준은 관문이 쥔 그 계정 사슬이라 활성 계정도 나온다.
-pub(crate) fn claude_login_left(email: &str, org: &str) -> Option<(String, bool)> {
-    if !email.contains('@') {
-        return None;
-    }
-    let key = kasa_device::agent_accounts::account_key("claude", email, org, "");
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok()?.as_millis() as u64;
-    login_left_label(kasa_device::agent_chains::login_expires_at(&key)?, now)
+#[derive(Clone)]
+pub(crate) struct ClaudeLoginStatus {
+    pub(crate) label: String,
+    pub(crate) urgent: bool,
+    pub(crate) relogin: Option<&'static str>,
 }
 
-/// 이미 끝났으면 None — 그때는 사슬이 「다시 로그인」으로 바뀌어 그쪽 표시가 맡는다.
+pub(crate) fn claude_login_status(
+    id: &str,
+    probe: Option<&AuthProbe>,
+    logged_in: Option<bool>,
+    notice: Option<&crate::session::SyncNotice>,
+) -> ClaudeLoginStatus {
+    let key = probe.filter(|p| p.email.contains('@')).map(|p|
+        kasa_device::agent_accounts::account_key("claude", &p.email, &p.org, ""));
+    let chain = key.as_deref().and_then(kasa_device::agent_chains::chain_state);
+    let stopped = notice.filter(|n| n.relogin_slot.as_deref() == Some(id)).and_then(|n| n.code)
+        .or_else(|| crate::claude_auth::departing_needs_login(id).then_some("account_sync_departing_expired"));
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as u64);
+    let expires_at = key.as_deref().and_then(kasa_device::agent_chains::login_expires_at);
+    describe_claude_login(logged_in, stopped, chain.as_deref(), expires_at, now)
+}
+
+fn describe_claude_login(
+    logged_in: Option<bool>,
+    stopped: Option<&'static str>,
+    chain: Option<&str>,
+    expires_at: Option<u64>,
+    now: u64,
+) -> ClaudeLoginStatus {
+    let mut relogin = claude_relogin_reason(logged_in, stopped, chain);
+    let label = match stopped {
+        Some("account_sync_departing_expired") => "보관 로그인 만료",
+        _ if expires_at.is_some_and(|expiry| expiry <= now) => {
+            relogin.get_or_insert("account_chain_reconnect");
+            if logged_in == Some(false) { "로그인 만료" } else { "연동 로그인 만료" }
+        }
+        _ if relogin.is_some() => "다시 로그인 필요",
+        _ => {
+            if let Some((label, urgent)) = expires_at.and_then(|at| login_left_label(at, now)) {
+                return ClaudeLoginStatus { label, urgent, relogin };
+            }
+            if logged_in == Some(true) { "로그인됨 · 만료일 미확인" } else { "로그인 확인 중…" }
+        }
+    };
+    ClaudeLoginStatus { label: label.into(), urgent: relogin.is_some(), relogin }
+}
+
+/// 3일 이내면 자동 갱신이 끝내지 못한 로그인을 구별한다.
+const LOGIN_URGENT_MS: u64 = 3 * 86_400_000;
+
 fn login_left_label(expires_at: u64, now: u64) -> Option<(String, bool)> {
     const DAY: u64 = 86_400_000;
     const HOUR: u64 = 3_600_000;
@@ -5787,7 +5818,22 @@ fn login_left_label(expires_at: u64, now: u64) -> Option<(String, bool)> {
 
 #[cfg(test)]
 mod login_left_tests {
-    use super::login_left_label;
+    use super::{describe_claude_login, login_left_label};
+
+    #[test]
+    fn login_status_reports_expiry_even_before_the_relay_changes_state() {
+        let expired = describe_claude_login(Some(true), None, Some("ok"), Some(100), 100);
+        assert_eq!(expired.label, "연동 로그인 만료");
+        assert!(expired.urgent && expired.relogin.is_some());
+
+        let blocked = describe_claude_login(Some(true), Some("account_sync_departing_expired"), Some("ok"), Some(u64::MAX), 100);
+        assert_eq!(blocked.label, "보관 로그인 만료");
+        assert!(blocked.urgent && blocked.relogin.is_some());
+
+        let unknown = describe_claude_login(Some(true), None, None, None, 100);
+        assert_eq!(unknown.label, "로그인됨 · 만료일 미확인");
+        assert!(unknown.relogin.is_none());
+    }
 
     #[test]
     fn days_then_hours_and_red_inside_three_days() {
