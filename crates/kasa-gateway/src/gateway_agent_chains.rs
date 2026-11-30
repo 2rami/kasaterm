@@ -1,4 +1,4 @@
-//! `/relay/agent-chains` — Claude 로그인 사슬 맡기기와 접근 토큰 받기(`agent_chains.rs`,
+//! `/relay/agent-chains` — Claude·Codex 로그인 사슬 맡기기와 접근 토큰 받기(`agent_chains.rs`,
 //! docs/agent-chains.md). 계정은 기기 토큰에서만 온다 — 몸통은 계정을 이름 대지 않는다.
 
 use super::*;
@@ -9,6 +9,7 @@ pub(super) fn routes() -> Router<Gate> {
     Router::new()
         .route("/relay/agent-chains", get(list))
         .route("/relay/agent-chains/seal", axum::routing::post(seal))
+        .route("/relay/agent-chains/codex/seal", axum::routing::post(codex_seal))
 }
 
 impl Gate {
@@ -100,15 +101,22 @@ async fn list(State(gate): State<Gate>, headers: axum::http::HeaderMap) -> axum:
     }
 }
 
+async fn body(req: axum::extract::Request) -> Result<axum::body::Bytes, axum::response::Response> {
+    match tokio::time::timeout(Duration::from_secs(10), axum::body::to_bytes(req.into_body(), MAX_BODY)).await {
+        Ok(Ok(bytes)) => Ok(bytes),
+        Ok(Err(_)) => Err(agent_accounts_error(StatusCode::PAYLOAD_TOO_LARGE, "body_too_large")),
+        Err(_) => Err(agent_accounts_error(StatusCode::REQUEST_TIMEOUT, "request_timeout")),
+    }
+}
+
 async fn seal(State(gate): State<Gate>, req: axum::extract::Request) -> axum::response::Response {
     let (account, device, service) = match who(&gate, req.headers()) {
         Ok(found) => found,
         Err(refusal) => return refusal,
     };
-    let bytes = match tokio::time::timeout(Duration::from_secs(10), axum::body::to_bytes(req.into_body(), MAX_BODY)).await {
-        Ok(Ok(bytes)) => bytes,
-        Ok(Err(_)) => return agent_accounts_error(StatusCode::PAYLOAD_TOO_LARGE, "body_too_large"),
-        Err(_) => return agent_accounts_error(StatusCode::REQUEST_TIMEOUT, "request_timeout"),
+    let bytes = match body(req).await {
+        Ok(bytes) => bytes,
+        Err(refusal) => return refusal,
     };
     let Ok(offer) = serde_json::from_slice::<kasa_device::agent_chains::Offer>(&bytes) else {
         return agent_accounts_error(StatusCode::BAD_REQUEST, "bad_request");
@@ -124,9 +132,36 @@ async fn seal(State(gate): State<Gate>, req: axum::extract::Request) -> axum::re
     }
 }
 
+async fn codex_seal(State(gate): State<Gate>, req: axum::extract::Request) -> axum::response::Response {
+    let (account, device, service) = match who(&gate, req.headers()) {
+        Ok(found) => found,
+        Err(refusal) => return refusal,
+    };
+    let bytes = match body(req).await {
+        Ok(bytes) => bytes,
+        Err(refusal) => return refusal,
+    };
+    let Ok(offer) = serde_json::from_slice::<kasa_device::agent_chains::codex::Offer>(&bytes) else {
+        return agent_accounts_error(StatusCode::BAD_REQUEST, "bad_request");
+    };
+    match service.codex_seal(&account, &device, offer).await {
+        Ok(value) => {
+            if value["held"] == false {
+                gate.hint_agent_chains(&account);
+            }
+            answer(Ok(value))
+        }
+        Err(error) => answer(Err(error)),
+    }
+}
+
 #[cfg(test)]
 #[path = "gateway_agent_chains/tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "gateway_agent_chains/codex_tests.rs"]
+mod codex_tests;
 
 #[cfg(test)]
 #[path = "gateway_agent_chains/recovery_rig.rs"]

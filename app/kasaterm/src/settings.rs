@@ -479,7 +479,8 @@ impl App {
     /// Claude 는 관문이 그 계정 사슬을 쥐고 있으면 로그인 없이 새 슬롯에 접근 토큰만 받아 온다
     /// (`agent_chains`, docs/agent-chains.md). 갱신은 관문 혼자 하므로 기기끼리 로그아웃시키지 않는다.
     /// 사슬이 없으면 이 기기에서 새로 로그인한다 — 쓰던 브라우저의 승인 한 번(이메일을 미리 채운다).
-    /// Codex 는 기기 코드 — 코드를 폰에서 넣어도 된다. 끝나면 신원을 대조해 다른 계정으로 붙었으면 알린다.
+    /// Codex 도 관문이 사슬을 쥐고 있으면 같은 길로 받는다(`agent_chains::codex`). 없으면 기기 코드 — 코드를 폰에서
+    /// 넣어도 된다. 끝나면 신원을 대조해 다른 계정으로 붙었으면 알린다.
     fn adopt_shared_account(&mut self, provider: AccountProvider, key: &str) {
         if hidden_login_running() {
             self.set_toast("다른 로그인이 끝난 뒤 다시 시도해 주세요".to_string());
@@ -495,6 +496,12 @@ impl App {
         if provider == AccountProvider::Claude && kasa_device::agent_chains::held(&acct.key) {
             if self.adopt_held_claude_chain(&acct.key).is_some() {
                 self.set_toast(format!("관문에서 「{name}」 로그인을 받아 와요 — 기존 계정 자리에서 확인해요"));
+            }
+            return;
+        }
+        if provider == AccountProvider::Codex && kasa_device::agent_chains::codex::held(&acct.key) {
+            if self.adopt_held_codex_chain(&acct.key, &acct.label).is_some() {
+                self.set_toast(format!("관문에서 「{name}」 Codex 로그인을 받아 와요"));
             }
             return;
         }
@@ -559,6 +566,32 @@ impl App {
             None => self.new_account_slot(AccountProvider::Claude, &acct.label)?.0,
         };
         adopt_held_into(&id, key, &acct.email, &acct.org);
+        Some(id)
+    }
+
+    /// 관문이 쥔 Codex 사슬을 이 기기 자리로 받는다. 이미 그 사슬에 묶인 자리가 있으면 그 자리, 앞서 받다 만 같은 이름의
+    /// 빈 자리가 있으면 그 자리, 없으면 새 자리. 채우는 일은 사슬 동기화가 한다 — 빈 자리만 채우고 다른 로그인은 덮지 않는다.
+    fn adopt_held_codex_chain(&mut self, key: &str, label: &str) -> Option<String> {
+        let registered = kasa_device::agent_chains::codex::registered_slot(
+            key,
+            self.set_codex_accounts.iter().map(|account| account.id.as_str()),
+        );
+        let id = match registered {
+            Some(id) => id,
+            None => {
+                let unused = self
+                    .set_codex_accounts
+                    .iter()
+                    .find(|a| !label.is_empty() && a.label == label && !codex_logged_in(&a.id))
+                    .map(|a| a.id.clone());
+                match unused {
+                    Some(id) => id,
+                    None => self.new_account_slot(AccountProvider::Codex, label)?.0,
+                }
+            }
+        };
+        kasa_device::agent_chains::codex::adopt(&id, key);
+        kasa_device::agent_accounts::poke();
         Some(id)
     }
 

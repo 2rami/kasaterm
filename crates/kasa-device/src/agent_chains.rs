@@ -43,6 +43,7 @@ const LINEAGE: usize = 4;
 /// 힌트를 놓쳐도 두 번의 5분 pull 안에는 옛 Bearer 를 같은 세대의 새 토큰에 결속할 수 있어야 한다.
 const LINEAGE_TTL_MS: u64 = 10 * 60 * 1000;
 
+pub mod codex;
 pub mod recovery;
 pub use recovery::{Recovered, Ticket};
 
@@ -351,6 +352,10 @@ pub struct Service {
     books: tokio::sync::Mutex<()>,
     pub endpoints: Endpoints,
     http: reqwest::Client,
+    /// Codex 사슬 저장소(`codex.rs`). 따로 봉인해 Claude 사슬과 얽히지 않는다 — 못 열면 Codex 만 꺼진다.
+    codex: Option<kasa_identity::sealed::Vault>,
+    pub codex_endpoints: codex::Endpoints,
+    jwks: tokio::sync::Mutex<codex::Jwks>,
 }
 
 fn opaque(token: &str) -> bool {
@@ -388,12 +393,18 @@ impl Service {
             .user_agent("KASA-AgentChains/1")
             .build()
             .ok()?;
+        let codex = kasa_identity::sealed::Vault::open(directory.join("codex"), "kasa.agent-chains.codex.v1")
+            .map_err(|_| eprintln!("[gateway] codex agent chains disabled: storage_unavailable"))
+            .ok();
         Some(Arc::new(Self {
             vault,
             audit: directory.join("audit.jsonl"),
             books: tokio::sync::Mutex::new(()),
             endpoints: Endpoints::default(),
             http,
+            codex,
+            codex_endpoints: codex::Endpoints::default(),
+            jwks: tokio::sync::Mutex::new(codex::Jwks::default()),
         }))
     }
 
@@ -520,7 +531,7 @@ impl Service {
 
     /// 이 관문 계정이 맡긴 사슬들과 그 접근 토큰.
     pub async fn list(&self, account: &str) -> Result<Value, Error> {
-        let _guard = self.books.lock().await;
+        let guard = self.books.lock().await;
         let mut book = self.load(account)?;
         let stored = book.clone();
         // 붙인 세대를 못 남기면 다음에 다른 세대를 보이게 된다 — 그럴 바엔 세대 없이 보낸다(기기는 복구를 끈다).
@@ -559,7 +570,13 @@ impl Service {
                 login_expires_at: chain.login_expires_at(),
             })
             .collect();
-        Ok(json!({"ok":true,"chains":chains}))
+        drop(guard);
+        let mut answer = json!({"ok":true,"chains":chains});
+        // Codex 칸이 없으면 기기는 Codex 를 모르는 관문으로 본다 — 저장소를 못 연 관문도 그렇게 보인다.
+        if let Some(codex) = self.codex_list(account).await {
+            answer["codex"] = json!(codex);
+        }
+        Ok(answer)
     }
 
     /// 만료가 다가온 사슬을 갱신한다. 갱신한 수, 사람에게 알릴 일, 그리고 기기가 다시 받아 가야 할 관문
@@ -627,7 +644,14 @@ impl Service {
                 changed_accounts.push(account.clone());
             }
         }
-        (refreshed, notices, changed_accounts)
+        let (codex_refreshed, codex_notices, codex_accounts) = self.codex_refresh_due().await;
+        notices.extend(codex_notices);
+        for account in codex_accounts {
+            if !changed_accounts.contains(&account) {
+                changed_accounts.push(account);
+            }
+        }
+        (refreshed + codex_refreshed, notices, changed_accounts)
     }
 
     async fn refresh(&self, chain: &Chain, now: u64) -> Result<Chain, Error> {
@@ -1613,8 +1637,23 @@ async fn sync_local(gateway: &Gateway<'_>, stamp: &crate::device_auth::Stamp) ->
     if let (Some(chains), Ok(mut seen)) = (chains.as_deref(), logins_seen().lock()) {
         *seen = Some((now_ms(), chain_logins(&slots, &map, chains)));
     }
-    raise(device_alerts(&slots, &map, &Local, chains.as_deref(), now_ms()));
-    outcome
+    let mut alerts = device_alerts(&slots, &map, &Local, chains.as_deref(), now_ms());
+    // 관문 로그인이 풀렸거나 사슬 창구를 모르는 관문이면 Codex 도 물을 곳이 없다.
+    let codex = match outcome {
+        Err(SyncError::Unauthorized | SyncError::Unsupported) => Ok(()),
+        _ => {
+            let (codex, codex_alerts) = codex::sync_local(gateway, stamp).await;
+            alerts.extend(codex_alerts);
+            codex
+        }
+    };
+    raise(alerts);
+    match (outcome, codex) {
+        (Err(error), _) => Err(error),
+        // Codex 칸만 모르는 관문은 Claude 사슬이 잘 돌았으면 성공이다.
+        (Ok(()), Err(SyncError::Unsupported)) => Ok(()),
+        (Ok(()), codex) => codex,
+    }
 }
 
 /// 한 주기에 배운 것 중 저장할 때도 맞는 것만 — 슬롯이 이 주기에 본 그대로(같은 저장소·작업대 여부·표식)이고,
@@ -1639,9 +1678,11 @@ pub fn still_current(learned: Learned, seen: &[Slot], now: &[Slot], stores: &dyn
 fn alert_offline() {
     let Some((path, settings)) = load_settings() else { return };
     let map = load_map();
+    let mut alerts = codex::offline_alerts();
     if !map.is_empty() {
-        raise(device_alerts(&local_slots(path.parent(), &settings), &map, &Local, None, now_ms()));
+        alerts.extend(device_alerts(&local_slots(path.parent(), &settings), &map, &Local, None, now_ms()));
     }
+    raise(alerts);
 }
 
 fn display(id: &str) -> &str {

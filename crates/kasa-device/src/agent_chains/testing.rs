@@ -147,3 +147,156 @@ impl Stores for Docs {
         true
     }
 }
+
+// ── Codex ───────────────────────────────────────────────────────────────────────
+
+/// A fake ChatGPT identity: user id, workspace id, email.
+pub type CodexId = (&'static str, &'static str, &'static str);
+pub const CODEX_A: CodexId = ("user-fixture-a", "00000000-0000-4000-8000-0000000000aa", "codex-a@example.invalid");
+pub const CODEX_B: CodexId = ("user-fixture-b", "00000000-0000-4000-8000-0000000000bb", "codex-b@example.invalid");
+/// Same email and workspace as `CODEX_A` (so the same chain key), a different ChatGPT user.
+pub const CODEX_TWIN: CodexId = ("user-fixture-twin", "00000000-0000-4000-8000-0000000000aa", "codex-a@example.invalid");
+const CODEX_KID: &str = "fixture-kid";
+
+fn codex_signer() -> ring::signature::RsaKeyPair {
+    // Test-only key generated for these fixtures; it signs nothing outside tests.
+    ring::signature::RsaKeyPair::from_pkcs8(include_bytes!("testdata/codex-fixture-rsa.pk8")).unwrap()
+}
+
+fn b64url(bytes: &[u8]) -> String {
+    use base64::Engine as _;
+    base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes)
+}
+
+/// Signs `claims` like auth.openai.com does (RS256, fixture kid).
+pub fn codex_sign(claims: &Value) -> String {
+    let head = b64url(json!({"alg":"RS256","typ":"JWT","kid":CODEX_KID}).to_string().as_bytes());
+    let body = b64url(claims.to_string().as_bytes());
+    let signer = codex_signer();
+    let mut signature = vec![0; signer.public().modulus_len()];
+    signer
+        .sign(&ring::signature::RSA_PKCS1_SHA256, &ring::rand::SystemRandom::new(), format!("{head}.{body}").as_bytes(), &mut signature)
+        .unwrap();
+    format!("{head}.{body}.{}", b64url(&signature))
+}
+
+/// A codex access token for `who` that expires `left_ms` from now; `nonce` makes tokens distinct.
+pub fn codex_access(who: CodexId, left_ms: u64, nonce: &str) -> String {
+    let now = now_ms() / 1000;
+    codex_sign(&json!({"iss":"https://auth.openai.com","aud":["https://api.openai.com/v1"],
+        "client_id":codex::CLIENT_ID,"exp":now + left_ms / 1000,"iat":now,"jti":nonce,
+        "https://api.openai.com/auth":{"chatgpt_user_id":who.0,"chatgpt_account_id":who.1,"chatgpt_plan_type":"pro"},
+        "https://api.openai.com/profile":{"email":who.2}}))
+}
+
+pub fn codex_id(who: CodexId, nonce: &str) -> String {
+    let now = now_ms() / 1000;
+    codex_sign(&json!({"iss":"https://auth.openai.com","aud":codex::CLIENT_ID,"exp":now + 3600,"iat":now,"jti":nonce,
+        "email":who.2,"https://api.openai.com/auth":{"chatgpt_user_id":who.0,"chatgpt_account_id":who.1,"chatgpt_plan_type":"pro"}}))
+}
+
+pub fn codex_offer(who: CodexId, left_ms: u64, refresh: &str) -> codex::Offer {
+    codex::Offer {
+        access_token: codex_access(who, left_ms, refresh),
+        id_token: codex_id(who, refresh),
+        refresh_token: refresh.into(),
+    }
+}
+
+/// A codex `auth.json` as codex 0.17x writes it after `codex login`.
+pub fn codex_doc(access: &str, id: &str, refresh: &str) -> Value {
+    json!({"auth_mode":"chatgpt","OPENAI_API_KEY":null,"last_refresh":"2026-11-30T00:00:00Z",
+        "tokens":{"id_token":id,"access_token":access,"refresh_token":refresh,"account_id":"from-file",
+            "login_owner_id":"login-fixture","oauth_provenance":{"issuer":"https://auth.openai.com","client_id":codex::CLIENT_ID}}})
+}
+
+pub fn codex_key(who: CodexId) -> String {
+    format!("codex:{}/{}", who.2, who.1)
+}
+
+/// JWKS: the fixture key. Token: `rt-dead*` → 401 `refresh_token_reused`, `rt-busy*` → 503, `rt-swap*` → a token for
+/// `CODEX_B`, `rt-b*` → `CODEX_B`, anything else rotates for `CODEX_A`. Bodies are recorded as `token`.
+pub async fn openai() -> (String, Seen) {
+    let calls: Seen = Arc::default();
+    let public = ring::signature::RsaPublicKeyComponents::<Vec<u8>>::from(codex_signer().public());
+    let jwks = json!({"keys":[{"kty":"RSA","alg":"RS256","use":"sig","kid":CODEX_KID,"n":b64url(&public.n),"e":b64url(&public.e)}]});
+    let app = axum::Router::new()
+        .route(
+            "/jwks",
+            get(move |State(calls): State<Seen>| {
+                let jwks = jwks.clone();
+                async move {
+                    calls.lock().unwrap().push(("jwks".into(), String::new()));
+                    axum::Json(jwks)
+                }
+            }),
+        )
+        .route(
+            "/token",
+            post(|State(calls): State<Seen>, body: String| async move {
+                calls.lock().unwrap().push(("token".into(), body.clone()));
+                let v: Value = serde_json::from_str(&body).unwrap();
+                let refresh = v["refresh_token"].as_str().unwrap().to_string();
+                if refresh.starts_with("rt-dead") {
+                    return (axum::http::StatusCode::UNAUTHORIZED, axum::Json(json!({"error":{"code":"refresh_token_reused"}})));
+                }
+                if refresh.starts_with("rt-busy") {
+                    return (axum::http::StatusCode::SERVICE_UNAVAILABLE, axum::Json(json!({"error":"busy"})));
+                }
+                let who = if refresh.starts_with("rt-swap") || refresh.starts_with("rt-b") { CODEX_B } else { CODEX_A };
+                let next = format!("{refresh}+");
+                (axum::http::StatusCode::OK, axum::Json(json!({"access_token":codex_access(who, 240 * HOUR, &next),
+                    "id_token":codex_id(who, &next),"refresh_token":next})))
+            }),
+        )
+        .with_state(calls.clone());
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    (base, calls)
+}
+
+pub fn codex_endpoints(base: &str) -> codex::Endpoints {
+    codex::Endpoints { token: format!("{base}/token"), jwks: format!("{base}/jwks") }
+}
+
+pub async fn codex_service() -> (Arc<Service>, Seen, PathBuf) {
+    let dir = state_dir();
+    let mut service = Service::open(Some(&dir.join("state.json"))).unwrap();
+    let (base, calls) = openai().await;
+    Arc::get_mut(&mut service).unwrap().codex_endpoints = codex_endpoints(&base);
+    (service, calls, dir)
+}
+
+/// Makes every Codex chain due: sealed long enough ago and two days from expiry.
+pub fn age_codex_chains(service: &Service, account: &str) {
+    service.codex_age(account, 48 * HOUR);
+}
+
+pub fn codex_chain_refresh(service: &Service, account: &str, key: &str) -> String {
+    service.codex_chain_refresh(account, key)
+}
+
+/// In-memory Codex slots (`auth.json` documents by slot id).
+pub struct CodexDocs(pub std::sync::Mutex<HashMap<String, Value>>);
+
+impl codex::Stores for CodexDocs {
+    fn read(&self, slot: &codex::Slot) -> Read {
+        self.0.lock().unwrap().get(&slot.id).cloned().map_or(Read::Absent, Read::Present)
+    }
+    fn compare_and_write(&self, slot: &codex::Slot, expected: Option<&Value>, doc: &Value) -> bool {
+        let mut docs = self.0.lock().unwrap();
+        if docs.get(&slot.id) != expected {
+            return false;
+        }
+        docs.insert(slot.id.clone(), doc.clone());
+        true
+    }
+    fn same(&self, _: &codex::Slot) -> bool {
+        true
+    }
+}
+
+pub fn codex_slot(id: &str) -> codex::Slot {
+    codex::Slot { id: id.into(), path: PathBuf::from(format!("/nonexistent/{id}/auth.json")) }
+}
