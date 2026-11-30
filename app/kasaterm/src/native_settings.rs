@@ -3007,11 +3007,8 @@ pub(crate) fn paint(g: &mut gpu::GpuRenderer, snapshot: &Snapshot) -> PaintOutpu
     let mut caret_rect = None;
 
     let appearance = snapshot.cat.navigation_parent() == SettingsCat::Appearance;
-    let [canvas, nav_fill, body_fill] = if appearance {
-        theme::weather_settings_plates()
-    } else {
-        [theme::settings_canvas(), theme::settings_nav(), theme::settings_body()]
-    };
+    // 모든 칸이 같은 판이다. 외형·날씨만 파란 판을 쓰던 때는 옆 목록을 오갈 때마다 바탕색이 바뀌었다(2026-12-01).
+    let [canvas, nav_fill, body_fill] = [theme::settings_canvas(), theme::settings_nav(), theme::settings_body()];
     g.rect(outer_x, outer_y, outer_w, outer_h, canvas);
     if !compact {
         g.rect(ax, ay, nav_w, ah, nav_fill);
