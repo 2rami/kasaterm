@@ -74,8 +74,11 @@ fn still_taking(taking: Option<Taking>, busy: bool) -> bool {
 
 /// 차례가 끝날 때까지 붙들 쪽지인가. 사람의 말은 책상에서 친 말과 같다 — 일하는 칸이면 claude 는 예약 줄에
 /// 세우고 codex 는 진행 중인 턴에 넣는다. 앞 쪽지를 받는 중이어도 기다리지 않는다.
-fn waits_for_turn(person: bool, busy: bool, taking: Option<Taking>) -> bool {
-    !person && (busy || still_taking(taking, busy))
+/// codex 칸에는 쪽지도 그렇게 넣는다. 일하는 중의 Enter 는 진행 중인 턴에 한 입력씩 얹혀(steer) claude 처럼 차례
+/// 끝에 뭉치지 않는다. claude 는 도구 사이 훅이 받아 가지만 codex 에는 그 길이 없어, 기다리면 차례가 끝날 때까지
+/// 못 들어갔다(2026-12-01 일하는 codex 칸에 보낸 쪽지가 몇 분째 `waiting:busy`).
+fn waits_for_turn(person: bool, harness: kasa_pty::AgentKind, busy: bool, taking: Option<Taking>) -> bool {
+    !person && !matches!(harness, kasa_pty::AgentKind::Codex) && (busy || still_taking(taking, busy))
 }
 
 #[derive(Default)]
@@ -500,8 +503,8 @@ impl App {
             && delivery.record.expires_at_ms > kasa_socket::tell::now_ms()
     }
 
-    /// `empty` — 붙여넣기 전 판정. 사람이 쓰던 글·막 친 키·조합 중인 글이 있거나, 칸이 일하는 중이거나 앞 쪽지를
-    /// 아직 받는 중이면 넣지 않고 기다린다. 사람 초안을 치우고 넣던 길은 걷었다 — 치우기·되돌리기 사이에 사람이
+    /// `empty` — 붙여넣기 전 판정. 사람이 쓰던 글·막 친 키·조합 중인 글이 있거나, claude 칸이 일하는 중이거나 앞
+    /// 쪽지를 아직 받는 중이면 넣지 않고 기다린다. 사람 초안을 치우고 넣던 길은 걷었다 — 치우기·되돌리기 사이에 사람이
     /// 치던 입력과 도구 실행이 끊겼다(2026-11-18).
     fn tell_ready(&self, record: &Record, pty: &kasa_pty::PtySession, harness: kasa_pty::AgentKind, empty: bool) -> std::result::Result<(),Hold> {
         if pty.input_closed() { return Err(Hold::Closed); }
@@ -517,7 +520,7 @@ impl App {
         if !empty { return Ok(()); }
         let surface = record.address.surface_id.as_str();
         let busy = self.collab.hub.state(surface).is_busy();
-        if waits_for_turn(record.person, busy, taking().lock().unwrap().get(surface).copied()) { return Err(Hold::Busy); }
+        if waits_for_turn(record.person, harness, busy, taking().lock().unwrap().get(surface).copied()) { return Err(Hold::Busy); }
         if pty.input_draft_recent(DRAFT_TRUST) || !pty.input_quiet_for(TYPING_QUIET) { return Err(Hold::Typing); }
         if !prompt_empty_at(&cells,screen.cursor_row as usize,screen.cursor_col as usize,harness) { return Err(Hold::Draft); }
         Ok(())
@@ -560,8 +563,8 @@ impl App {
             finish(&delivery.record,State::Failed,&format!("{why} before the first write"));
             return;
         }
-        // 쉬는 칸에만 붙여넣는다. 일하는 칸에 넣으면 claude 가 줄 세웠다가 그 사이 온 다른 쪽지·사람 글과 한 입력으로
-        // 합쳐 제출했고, 진행 중인 도구 실행이 끊기기도 했다(2026-11-18) — 차례가 끝난 뒤 넣는다.
+        // claude 칸은 쉬는 차례에만 붙여넣는다. 일하는 칸에 넣으면 claude 가 줄 세웠다가 그 사이 온 다른 쪽지·사람 글과
+        // 한 입력으로 합쳐 제출했고, 진행 중인 도구 실행이 끊기기도 했다(2026-11-18).
         let proof = delivery.proof.as_ref().unwrap();
         let hold = if self.tell_proof_current(delivery) { self.tell_ready(&delivery.record,&delivery.pty,proof.harness,true).err() }
             else { Some(Hold::Identity) };
@@ -811,11 +814,21 @@ mod tests {
     #[test]
     fn a_persons_message_does_not_wait_for_the_turn_or_behind_queued_notes() {
         let just_sent = Some(Taking { submitted: Instant::now(), seen_busy: false });
-        assert!(waits_for_turn(false,true,None) && waits_for_turn(false,false,just_sent), "쪽지는 차례 끝·앞 쪽지를 기다린다");
-        assert!(!waits_for_turn(true,true,None) && !waits_for_turn(true,false,just_sent));
+        let claude = kasa_pty::AgentKind::Claude;
+        assert!(waits_for_turn(false,claude,true,None) && waits_for_turn(false,claude,false,just_sent), "쪽지는 차례 끝·앞 쪽지를 기다린다");
+        assert!(!waits_for_turn(true,claude,true,None) && !waits_for_turn(true,claude,false,just_sent));
         let person = Record { person: true, ..record("%1") };
         let selected = Scheduler::default().select(vec![record("%1"),person.clone(),record("%1")],WORKERS);
         assert_eq!(selected.iter().map(|r|r.message_id.as_str()).collect::<Vec<_>>(),[person.message_id.as_str()]);
+    }
+
+    #[test]
+    fn a_working_codex_pane_takes_a_note_into_its_running_turn() {
+        let codex = kasa_pty::AgentKind::Codex;
+        let just_sent = Some(Taking { submitted: Instant::now(), seen_busy: true });
+        assert!(!waits_for_turn(false,codex,true,None), "일하는 codex 칸은 쪽지를 진행 중인 턴에 받는다");
+        assert!(!waits_for_turn(false,codex,true,just_sent), "앞 쪽지가 진행 중인 턴에 있어도 다음 것을 얹는다");
+        assert!(waits_for_turn(false,kasa_pty::AgentKind::Claude,true,None), "claude 는 도구 사이 훅이나 차례 끝에 받는다");
     }
 
     #[derive(Clone)]
@@ -988,7 +1001,7 @@ mod tests {
     }
 
     /// 칸 하나에 쪽지 여럿: 앞 것을 넣은 뒤 그 칸이 일을 시작해 끝낼 때까지 다음 것은 기다린다. 시작이 끝내 안
-    /// 보이면 한도 뒤에 넣는다. 일하는 칸은 앞 쪽지가 없어도 기다린다(`tell_ready` 의 일하는 중 판정).
+    /// 보이면 한도 뒤에 넣는다. 일하는 claude 칸은 앞 쪽지가 없어도 기다린다(`tell_ready` 의 일하는 중 판정).
     #[test]
     fn one_tell_at_a_time_and_never_into_a_working_turn() {
         let just = Taking { submitted: Instant::now(), seen_busy: false };

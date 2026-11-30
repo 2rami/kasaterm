@@ -640,9 +640,14 @@ fn run() -> Result<Option<Response>> {
             // 보관(`accepted`)만 보고 나가면 「갔나?」를 확인할 길이 `tell --status` 나 peek 뿐이다.
             // 붙여넣기와 Enter 는 1초 안에 끝나므로 여기서 그 결과까지 보고 나간다
             // (2026-09-21 지시 「전송됐는지 peek 말고 빠르게」).
-            if let Some(settled) = await_tell_settled(&socket_path, &id, &address) {
-                eprintln!("tell: {}", tell_state_line(&settled));
-                response.result = Some(settled);
+            // 첫 두 줄(대상·영수증 ID)은 대기든 전달이든 같다. 이 줄이 빠지면 「갔다」로 읽혀(2026-12-01) 조회가
+            // 실패해도 모른다고 적는다.
+            match await_tell_settled(&socket_path, &id, &address) {
+                Some(settled) => {
+                    eprintln!("tell: {}", tell_state_line(&settled));
+                    response.result = Some(settled);
+                }
+                None => eprintln!("tell: 맡기기만 확인 — 들어갔는지는 `kasaterm-cli tell --status {id}`"),
             }
         }
     }
@@ -759,12 +764,12 @@ fn tell_state_line(receipt: &Value) -> String {
     if let (true, Some(hold)) = (state == "accepted", crate::tell::Hold::from_reason(reason)) {
         let until = receipt.get("expires_at_ms").and_then(Value::as_u64).and_then(crate::tell::clock_hm)
             .unwrap_or_else(|| "만료 시각".into());
-        return format!("대기 — {}. {} ({until}까지 못 들어가면 버려진다. 버려지면 이 창 위 토스트로만 알린다)", hold.cause(), hold.remedy());
+        return format!("대기, 아직 안 들어갔다 — {}. {} ({until}까지 못 들어가면 버려진다. 버려지면 이 창 위 토스트로만 알린다)", hold.cause(), hold.remedy());
     }
     let said = match state {
         "submitted" => "들어갔다(모델이 읽었는지는 별개)",
-        "accepted" => "아직 큐 — 상대 입력창이 비면 들어간다",
-        "dispatching" => "보내는 중",
+        "accepted" => "대기, 아직 안 들어갔다 — 상대 입력창이 비면 들어간다",
+        "dispatching" => "보내는 중, 아직 안 들어갔다",
         "failed" => "실패",
         "uncertain" => "확인 못 함 — 같은 ID 로만 다시 확인해라",
         _ => state,
@@ -4986,7 +4991,7 @@ mod tests {
         let line = super::tell_state_line(&receipt);
         assert!(line.contains("쓰던 글") && line.contains("비우면") && line.contains("버려진다"), "{line}");
         let old = serde_json::json!({"state":"accepted","reason":"no bytes written; waiting"});
-        assert!(super::tell_state_line(&old).starts_with("아직 큐"));
+        assert!(super::tell_state_line(&old).starts_with("대기, 아직 안 들어갔다"));
     }
 
     #[test]

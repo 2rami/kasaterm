@@ -66,18 +66,24 @@ Restarted dispatching records become uncertain. Expired or
 replaced sessions are never retargeted. Queue policy is independent of readiness.
 
 Delivery requires a live Claude/Codex PTY, full current identity,
-an empty supported input prompt, no approval/question or IME composition, a resting
-receiver, and no earlier message to that pane still being taken.
+an empty supported input prompt and no approval/question or IME composition. A Claude
+receiver must also be resting with no earlier message to that pane still being taken.
 A Claude pane whose in-session bridge mod is live (`docs/claude-mod-bridge.md`) is pasted into like any other.
 From 2026-10-02 to 2026-10-06 such a pane got the message through the mod's `$.prompt.submit` instead. The engine
 runs a plugin's prompt only once the session is idle, so a working pane held every message as `waiting:busy` until
 its turn ended, and the receiver's transcript showed it under a "The kasaterm-bridge plugin sent a message" header.
-A working receiver defers the message as `waiting:busy` until its turn ends. From 2026-10-06 to 2026-11-18 a
+A working Claude receiver defers the message as `waiting:busy`; its session takes it at the next tool boundary or
+when the turn ends (Session take below). From 2026-10-06 to 2026-11-18 a
 paste with Enter joined the running turn the way a person's mid-turn message does, but Claude queues such input
 and submits everything queued as one prompt when the turn ends: several messages and the person's own text went
 in as a single input, and a tool run was cut off ("Request interrupted"). For the same reason one pane takes one
 message at a time: after an Enter the next message to that pane waits until the receiver is seen working and
 then resting, or 15 s pass without it starting. Approval/question screens defer it until the selection UI is gone.
+
+A working Codex receiver gets the message right away. Codex adds an Enter during a turn to that running turn as its
+own input (steer) rather than merging queued inputs at the end, so neither the turn nor an earlier message holds it.
+Codex has no session-take hook, so from 2026-11-18 to 2026-12-01 a message to a working Codex pane waited for the
+whole turn as `waiting:busy`, while the same message to a working Claude pane went in at the next tool boundary.
 
 A person's message (`policy:"person"`) is the exception. `POST /term/chat-send` — the conversation view on the phone
 or on a mirroring machine, and the notification reply field — sends what a person typed. That message does not
@@ -110,8 +116,8 @@ the input box was visibly empty — 21 of 61 messages on one machine in a day.
 
 Each deferral writes a specific reason, `waiting:<word> — …`, with `<word>` one of
 `draft` (input box has text), `typing` (keystroke in the last 3 s), `composition`,
-`approval`, `closed`, `paste_mode`, `identity` or `busy` (mid-turn, or the previous message
-to that pane not yet taken).
+`approval`, `closed`, `paste_mode`, `identity` or `busy` (a Claude receiver mid-turn, or the previous
+message to that pane not yet taken).
 Messages to one pane go in order and only the oldest is examined; a deferral copies its
 reason onto the messages queued behind it on that pane, so every receipt, the sender
 notice and the waiting count tell the same story. Before this, a later message kept its
@@ -119,7 +125,9 @@ notice and the waiting count tell the same story. Before this, a later message k
 another path (2026-10-06: a name tell said `waiting:busy`, an address tell sent two
 seconds later to the same pane still said `stored`, and its sender notice blamed an
 old receiver). The CLI prints the reason in Korean with
-the expiry time. The receiving pane draws nothing for a deferral; the receipt is the
+the expiry time. Its first two lines (target, receipt ID) are the same whether the message waits or went in, so the
+third line `tell: …` starts with `대기, 아직 안 들어갔다` until it goes in, and says only the hand-off is confirmed
+when the status lookup fails; a sender read the first two lines as delivery on 2026-12-01. The receiving pane draws nothing for a deferral; the receipt is the
 record. Its `쪽지 N 대기` label on the input box border was removed on 2026-10-15
 together with the Claude draft hold it mostly announced.
 
