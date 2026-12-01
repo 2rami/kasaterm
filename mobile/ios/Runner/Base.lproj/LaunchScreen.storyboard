@@ -16,30 +16,12 @@
                     <view key="view" contentMode="scaleToFill" id="Ze5-6b-2t3">
                         <autoresizingMask key="autoresizingMask" widthSizable="YES" heightSizable="YES"/>
                         <subviews>
-                            <view contentMode="scaleToFill" translatesAutoresizingMaskIntoConstraints="NO" id="Kasa-Launch-Pair">
-                                <subviews>
-                                    <imageView opaque="NO" clipsSubviews="YES" userInteractionEnabled="NO" contentMode="scaleAspectFit" image="LaunchTsuyu" translatesAutoresizingMaskIntoConstraints="NO" id="Kasa-Launch-Tsuyu">
-                                        <constraints>
-                                            <constraint firstAttribute="width" constant="136" id="Kasa-Tsuyu-Width"/>
-                                        </constraints>
-                                    </imageView>
-                                    <imageView opaque="NO" clipsSubviews="YES" userInteractionEnabled="NO" contentMode="scaleAspectFit" image="LaunchAme" translatesAutoresizingMaskIntoConstraints="NO" id="Kasa-Launch-Ame">
-                                        <constraints>
-                                            <constraint firstAttribute="width" constant="136" id="Kasa-Ame-Width"/>
-                                        </constraints>
-                                    </imageView>
-                                </subviews>
+                            <imageView opaque="NO" clipsSubviews="YES" userInteractionEnabled="NO" contentMode="scaleAspectFit" image="LaunchUmbrellaPair" translatesAutoresizingMaskIntoConstraints="NO" id="Kasa-Launch-Pair">
                                 <constraints>
-                                    <constraint firstAttribute="width" constant="218" id="Kasa-Pair-Width"/>
-                                    <constraint firstAttribute="height" constant="136" id="Kasa-Pair-Height"/>
-                                    <constraint firstItem="Kasa-Launch-Tsuyu" firstAttribute="leading" secondItem="Kasa-Launch-Pair" secondAttribute="leading" id="Kasa-Tsuyu-Leading"/>
-                                    <constraint firstItem="Kasa-Launch-Tsuyu" firstAttribute="top" secondItem="Kasa-Launch-Pair" secondAttribute="top" id="Kasa-Tsuyu-Top"/>
-                                    <constraint firstItem="Kasa-Launch-Tsuyu" firstAttribute="bottom" secondItem="Kasa-Launch-Pair" secondAttribute="bottom" id="Kasa-Tsuyu-Bottom"/>
-                                    <constraint firstItem="Kasa-Launch-Ame" firstAttribute="trailing" secondItem="Kasa-Launch-Pair" secondAttribute="trailing" id="Kasa-Ame-Trailing"/>
-                                    <constraint firstItem="Kasa-Launch-Ame" firstAttribute="top" secondItem="Kasa-Launch-Pair" secondAttribute="top" id="Kasa-Ame-Top"/>
-                                    <constraint firstItem="Kasa-Launch-Ame" firstAttribute="bottom" secondItem="Kasa-Launch-Pair" secondAttribute="bottom" id="Kasa-Ame-Bottom"/>
+                                    <constraint firstAttribute="width" constant="168" id="Kasa-Pair-Width"/>
+                                    <constraint firstAttribute="height" constant="176" id="Kasa-Pair-Height"/>
                                 </constraints>
-                            </view>
+                            </imageView>
                         </subviews>
                         <color key="backgroundColor" red="1" green="1" blue="1" alpha="1" colorSpace="custom" customColorSpace="sRGB"/>
                         <constraints>
@@ -54,7 +36,6 @@
         </scene>
     </scenes>
     <resources>
-        <image name="LaunchTsuyu" width="1024" height="1024"/>
-        <image name="LaunchAme" width="1024" height="1024"/>
+        <image name="LaunchUmbrellaPair" width="880" height="971"/>
     </resources>
 </document>

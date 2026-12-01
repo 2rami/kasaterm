@@ -2,22 +2,23 @@
 
 ## Mobile illustrations
 
-The mobile app bundles the approved full-body illustrations of Tsuyu and Ame as
-1024×1024 RGBA PNGs. It uses them for loading and empty states, and crops the
-same faces for the hub, refresh indicator and account card.
-The native iOS launch storyboard uses identical PNGs in its asset catalog.
+The iOS launch screen and Flutter loading, login and empty states use the
+original personal-site illustration of Tsuyu and Ame sharing an umbrella. The
+small face marks use the artwork already adopted for the KasaTerm and KasaPet
+icons.
 
-| File | Character | SHA-256 |
+| File | Artwork | SHA-256 |
 |---|---|---|
-| `mobile/assets/original/tsuyu.png` | Tsuyu (`kasa_tsuyu`) | `4ee5aff546270bb5d4170aa0be8414bd285ee4bec31b7f566ec3fa2cf818c847` |
-| `mobile/assets/original/ame.png` | Ame (`kasa_ame`) | `205ba83dd604c1547f65354e32fb7261f6089ce7d1382b9fb05f1b9635ab1c3d` |
+| `mobile/assets/original/umbrella-pair.png` | Tsuyu and Ame under one umbrella, original personal-site illustration | `7af12065703eec813b56343a3afe8d6b540a62bf34c47cc1e94134808de71a2d` |
+| `mobile/assets/original/tsuyu.png` | Tsuyu, KasaTerm icon artwork | `2dee5e13c69e9c7fed8fd1879de118ee21f35230ac4dc4926b478e8a4ecac648` |
+| `mobile/assets/original/ame.png` | Ame, KasaPet icon artwork | `007b905979668d5fcf085e127ec05f6a0cfb465d5a434703d4d7449dc69e45a9` |
 
 ## Earlier Sky and Amber artwork
 
 These three static illustrations were generated on 2026-09-28 with
 `openai/gpt-image-2.5-sunburst` through OpenGateway, using the project's original
 umbrella-twin reference. The school-style clothing was replaced with original
-blue and amber rainwear. The reference itself is not redistributed here.
+blue and amber rainwear for that release.
 
 | File | Purpose | SHA-256 |
 |---|---|---|

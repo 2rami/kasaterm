@@ -1,5 +1,6 @@
 const tsuyuSlug = 'kasa_tsuyu';
 const ameSlug = 'kasa_ame';
+const umbrellaPairAsset = 'assets/original/umbrella-pair.png';
 
 const _tsuyuArt = 'assets/original/tsuyu.png';
 const _ameArt = 'assets/original/ame.png';

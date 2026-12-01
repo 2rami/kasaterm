@@ -7,7 +7,7 @@ import 'package:flutter/material.dart';
 import 'look.dart';
 import 'original_assets.dart';
 
-/// 츠유와 아메가 번갈아 깡총 뛴다. 동작 줄이기 설정에서는 나란히 서 있다.
+/// 츠유와 아메가 우산 아래 함께 움직인다. 동작 줄이기 설정에서는 멈춰 있다.
 class TwinsLoading extends StatefulWidget {
   const TwinsLoading({
     super.key,
@@ -17,7 +17,7 @@ class TwinsLoading extends StatefulWidget {
 
   final String label;
 
-  /// 그림 한 장의 정사각 — 켤 때 136, 목록 받는 중 96.
+  /// 원화의 기준 높이 — 켤 때 136, 목록 받는 중 96.
   final double size;
 
   @override
@@ -138,8 +138,7 @@ class TwinsNotice extends StatelessWidget {
   }
 }
 
-/// 두 그림의 투명 여백을 겹쳐 츠유와 아메를 나란히 놓는다.
-/// [t] 는 한 박 안의 자리(0~1). 0 이면 둘 다 땅에 서 있다.
+/// [t]는 한 박 안의 위치다. 우산과 두 캐릭터를 같이 움직인다.
 class TwinsStage extends StatelessWidget {
   const TwinsStage({super.key, required this.t, this.size = Look.twins});
 
@@ -148,77 +147,19 @@ class TwinsStage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final s = size;
-    final k = s / Look.twins;
-    final hopH = Look.twinsHop * k;
-    final shadowH = Look.twinsShadow * k;
-    final ink = Theme.of(context).colorScheme.onSurface;
-    // 츠유 머리카락 끝과 아메의 왼쪽 실루엣이 겹치지 않을 만큼 띄운다.
-    final ameX = s * 0.6;
-    final cache = (s * MediaQuery.devicePixelRatioOf(context)).round();
-    Widget figure(String key, double phase, double hop, double tilt) {
-      final h = _hop(phase);
-      final squash = _squash(phase);
-      return SizedBox(
-        width: s,
-        height: s + hopH,
-        child: Stack(
-          alignment: Alignment.bottomCenter,
-          children: [
-            Positioned(
-              bottom: 0,
-              child: Container(
-                width: s * 0.42 * (1 - 0.3 * h),
-                height: shadowH,
-                decoration: BoxDecoration(
-                  color: ink.withValues(alpha: 0.12 * (1 - 0.5 * h)),
-                  borderRadius: BorderRadius.circular(shadowH),
-                ),
-              ),
-            ),
-            Positioned(
-              // 투명 여백만큼 내려 발끝이 그림자 가운데에 닿게 한다.
-              bottom: shadowH / 2 - s * 0.028 + hop * h,
-              child: Transform(
-                alignment: Alignment.bottomCenter,
-                transform: Matrix4.identity()
-                  ..rotateZ(tilt)
-                  ..scaleByDouble(1 + 0.03 * squash, 1 - 0.05 * squash, 1, 1),
-                child: Image.asset(
-                  originalCharacterAssets[key]!,
-                  width: s,
-                  height: s,
-                  cacheWidth: cache,
-                  gaplessPlayback: true,
-                ),
-              ),
-            ),
-          ],
-        ),
-      );
-    }
-
-    final tsuyu = t;
-    final ame = (t + 0.5) % 1.0;
+    final hop = Look.twinsHop * size / Look.twins;
+    final height = size + hop;
     return SizedBox(
-      width: ameX + s,
-      height: s + hopH,
-      child: Stack(
-        children: [
-          Positioned(
-            left: 0,
-            child: figure(
-              tsuyuSlug,
-              tsuyu,
-              hopH * 0.5,
-              0.03 * math.sin(tsuyu * 2 * math.pi),
-            ),
-          ),
-          Positioned(
-            left: ameX,
-            child: figure(ameSlug, ame, hopH, -0.06 * _hop(ame)),
-          ),
-        ],
+      width: size * 1.6,
+      height: height,
+      child: Transform.translate(
+        offset: Offset(0, -hop * _hop(t)),
+        child: Image.asset(
+          umbrellaPairAsset,
+          fit: BoxFit.contain,
+          cacheHeight: (height * MediaQuery.devicePixelRatioOf(context)).round(),
+          gaplessPlayback: true,
+        ),
       ),
     );
   }
@@ -226,10 +167,6 @@ class TwinsStage extends StatelessWidget {
 
 /// 박의 앞 45% 는 공중, 나머지는 땅.
 double _hop(double p) => p < 0.45 ? math.sin(math.pi * p / 0.45) : 0;
-
-/// 내려앉은 직후 잠깐 눌린다.
-double _squash(double p) =>
-    p >= 0.45 && p < 0.6 ? math.sin(math.pi * (p - 0.45) / 0.15) : 0;
 
 /// 앱바 왼쪽의 쌍둥이 표 — 얼굴 동그라미 둘이 겹친다. [hopping] 이면 번갈아 깡총.
 /// 멈추라 하면 그 박을 마저 뛰고 땅에 선다 — 공중에서 얼지 않게.
@@ -301,7 +238,8 @@ class _TwinsMarkState extends State<TwinsMark>
                     size: d,
                     wash: tone.skyWash,
                     ring: ring,
-                    cy: 0.29,
+                    cx: 0.45,
+                    cy: 0.56,
                   ),
                 ),
                 Positioned(
@@ -312,7 +250,8 @@ class _TwinsMarkState extends State<TwinsMark>
                     size: d,
                     wash: tone.amberWash,
                     ring: ring,
-                    cy: 0.28,
+                    cx: 0.5,
+                    cy: 0.48,
                   ),
                 ),
               ],
@@ -324,23 +263,24 @@ class _TwinsMarkState extends State<TwinsMark>
   }
 }
 
-/// 전신 그림에서 머리만 동그랗게 — 그림을 키워 세로 기준점([cy], 그림 비율)을 동그라미 가운데에 둔다.
+/// 제품 아이콘 원화의 얼굴을 동그라미 가운데에 배치한다.
 class _Face extends StatelessWidget {
   const _Face(
     this.asset, {
     required this.size,
     required this.wash,
     required this.ring,
+    required this.cx,
     required this.cy,
   });
 
   final String asset;
   final double size;
   final Color wash, ring;
-  final double cy;
+  final double cx, cy;
 
   /// 작은 표에서도 눈과 머리 장식이 함께 들어오게 한다.
-  static const _zoom = 2.1;
+  static const _zoom = 1.9;
 
   @override
   Widget build(BuildContext context) {
@@ -358,7 +298,7 @@ class _Face extends StatelessWidget {
         clipBehavior: Clip.hardEdge,
         children: [
           Positioned(
-            left: (size - s) / 2,
+            left: size / 2 - cx * s,
             top: size / 2 - cy * s,
             width: s,
             height: s,

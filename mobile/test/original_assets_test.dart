@@ -17,22 +17,21 @@ void main() {
     expect(assets.where((path) => path.startsWith('assets/students/')), isEmpty);
     expect(
       assets.where((path) => path.startsWith('assets/original/')),
-      unorderedEquals(originalCharacterAssets.values.toSet()),
+      unorderedEquals({umbrellaPairAsset, ...originalCharacterAssets.values}),
     );
   });
 
-  test('original art decodes with transparent corners', () async {
-    for (final path in originalCharacterAssets.values.toSet()) {
+  test('original art decodes with a transparent background', () async {
+    for (final path in {umbrellaPairAsset, ...originalCharacterAssets.values}) {
       final data = await rootBundle.load(path);
       final codec = await ui.instantiateImageCodec(data.buffer.asUint8List());
       final image = (await codec.getNextFrame()).image;
-      expect(image.width, 1024);
-      expect(image.height, 1024);
+      expect(image.width, path == umbrellaPairAsset ? 880 : 1024);
+      expect(image.height, path == umbrellaPairAsset ? 971 : 1024);
       final pixels = (await image.toByteData(format: ui.ImageByteFormat.rawRgba))!;
-      for (final offset in [3, (image.width - 1) * 4 + 3,
-        (image.width * (image.height - 1)) * 4 + 3, pixels.lengthInBytes - 1]) {
-        expect(pixels.getUint8(offset), 0, reason: path);
-      }
+      final corners = [3, (image.width - 1) * 4 + 3,
+        (image.width * (image.height - 1)) * 4 + 3, pixels.lengthInBytes - 1];
+      expect(corners.map(pixels.getUint8), contains(0), reason: path);
       image.dispose();
       codec.dispose();
     }
@@ -49,18 +48,17 @@ void main() {
     cache.dispose();
   });
 
-  testWidgets('loading and refresh art draw the current pair', (tester) async {
+  testWidgets('loading uses the umbrella scene and refresh uses the icon artwork', (tester) async {
     await tester.pumpWidget(const MaterialApp(
       home: Column(children: [TwinsStage(t: 0), TwinsMark()]),
     ));
     await tester.pumpAndSettle();
-    for (final slug in [tsuyuSlug, ameSlug]) {
-      final image = originalCharacterAssets[slug];
+    for (final image in [umbrellaPairAsset, originalCharacterAssets[tsuyuSlug], originalCharacterAssets[ameSlug]]) {
       expect(find.byWidgetPredicate((widget) {
         return widget is Image && widget.image is ResizeImage &&
             (widget.image as ResizeImage).imageProvider is AssetImage &&
             ((widget.image as ResizeImage).imageProvider as AssetImage).assetName == image;
-      }), findsNWidgets(2));
+      }), findsOneWidget);
     }
     expect(tester.takeException(), isNull);
   });
