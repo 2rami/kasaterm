@@ -16,13 +16,35 @@
                     <view key="view" contentMode="scaleToFill" id="Ze5-6b-2t3">
                         <autoresizingMask key="autoresizingMask" widthSizable="YES" heightSizable="YES"/>
                         <subviews>
-                            <imageView opaque="NO" clipsSubviews="YES" multipleTouchEnabled="YES" contentMode="center" image="LaunchImage" translatesAutoresizingMaskIntoConstraints="NO" id="YRO-k0-Ey4">
-                            </imageView>
+                            <view contentMode="scaleToFill" translatesAutoresizingMaskIntoConstraints="NO" id="Kasa-Launch-Pair">
+                                <subviews>
+                                    <imageView opaque="NO" clipsSubviews="YES" userInteractionEnabled="NO" contentMode="scaleAspectFit" image="LaunchTsuyu" translatesAutoresizingMaskIntoConstraints="NO" id="Kasa-Launch-Tsuyu">
+                                        <constraints>
+                                            <constraint firstAttribute="width" constant="136" id="Kasa-Tsuyu-Width"/>
+                                        </constraints>
+                                    </imageView>
+                                    <imageView opaque="NO" clipsSubviews="YES" userInteractionEnabled="NO" contentMode="scaleAspectFit" image="LaunchAme" translatesAutoresizingMaskIntoConstraints="NO" id="Kasa-Launch-Ame">
+                                        <constraints>
+                                            <constraint firstAttribute="width" constant="136" id="Kasa-Ame-Width"/>
+                                        </constraints>
+                                    </imageView>
+                                </subviews>
+                                <constraints>
+                                    <constraint firstAttribute="width" constant="218" id="Kasa-Pair-Width"/>
+                                    <constraint firstAttribute="height" constant="136" id="Kasa-Pair-Height"/>
+                                    <constraint firstItem="Kasa-Launch-Tsuyu" firstAttribute="leading" secondItem="Kasa-Launch-Pair" secondAttribute="leading" id="Kasa-Tsuyu-Leading"/>
+                                    <constraint firstItem="Kasa-Launch-Tsuyu" firstAttribute="top" secondItem="Kasa-Launch-Pair" secondAttribute="top" id="Kasa-Tsuyu-Top"/>
+                                    <constraint firstItem="Kasa-Launch-Tsuyu" firstAttribute="bottom" secondItem="Kasa-Launch-Pair" secondAttribute="bottom" id="Kasa-Tsuyu-Bottom"/>
+                                    <constraint firstItem="Kasa-Launch-Ame" firstAttribute="trailing" secondItem="Kasa-Launch-Pair" secondAttribute="trailing" id="Kasa-Ame-Trailing"/>
+                                    <constraint firstItem="Kasa-Launch-Ame" firstAttribute="top" secondItem="Kasa-Launch-Pair" secondAttribute="top" id="Kasa-Ame-Top"/>
+                                    <constraint firstItem="Kasa-Launch-Ame" firstAttribute="bottom" secondItem="Kasa-Launch-Pair" secondAttribute="bottom" id="Kasa-Ame-Bottom"/>
+                                </constraints>
+                            </view>
                         </subviews>
                         <color key="backgroundColor" red="1" green="1" blue="1" alpha="1" colorSpace="custom" customColorSpace="sRGB"/>
                         <constraints>
-                            <constraint firstItem="YRO-k0-Ey4" firstAttribute="centerX" secondItem="Ze5-6b-2t3" secondAttribute="centerX" id="1a2-6s-vTC"/>
-                            <constraint firstItem="YRO-k0-Ey4" firstAttribute="centerY" secondItem="Ze5-6b-2t3" secondAttribute="centerY" id="4X2-HB-R7a"/>
+                            <constraint firstItem="Kasa-Launch-Pair" firstAttribute="centerX" secondItem="Ze5-6b-2t3" secondAttribute="centerX" id="Kasa-Pair-CenterX"/>
+                            <constraint firstItem="Kasa-Launch-Pair" firstAttribute="centerY" secondItem="Ze5-6b-2t3" secondAttribute="centerY" constant="-12" id="Kasa-Pair-CenterY"/>
                         </constraints>
                     </view>
                 </viewController>
@@ -32,6 +54,7 @@
         </scene>
     </scenes>
     <resources>
-        <image name="LaunchImage" width="168" height="185"/>
+        <image name="LaunchTsuyu" width="1024" height="1024"/>
+        <image name="LaunchAme" width="1024" height="1024"/>
     </resources>
 </document>

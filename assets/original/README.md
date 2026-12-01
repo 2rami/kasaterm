@@ -5,6 +5,7 @@
 The mobile app bundles the approved full-body illustrations of Tsuyu and Ame as
 1024×1024 RGBA PNGs. It uses them for loading and empty states, and crops the
 same faces for the hub, refresh indicator and account card.
+The native iOS launch storyboard uses identical PNGs in its asset catalog.
 
 | File | Character | SHA-256 |
 |---|---|---|
