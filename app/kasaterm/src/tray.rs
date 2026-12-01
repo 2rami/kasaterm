@@ -2,21 +2,40 @@
 //! 창을 닫았다고 같이 꺼지면 안 된다(2026-11-19 「x하면 트레이로 가게, 거기서 종료해야 꺼지게, 클로드앱처럼」).
 //! 맥은 숨기기가 ⌘H 와 같아(앱 숨김) Dock 아이콘·⌘Tab 으로도 돌아온다. ⌘Q 는 그대로 끈다. 맥 메뉴에는 바탕화면 펫을
 //! 다루는 카사펫 칸도 있다(`pet.rs`).
+//!
+//! 카사런처가 돌면 아이콘을 내리고 그 우산 하나에 맡긴다 — 런처 메뉴가 카사텀 열기·종료와 카사펫을 같이 들고, 알림 영역에
+//! 카사 우산이 둘 서지 않게(2026-12-01 「카사런처 트레이로 통합하자」). 닫기는 그대로 숨기기다. 런처가 끄라고 하면
+//! 트레이 「종료」와 같은 길로 끈다: 맥은 분산 알림 [`QUIT_NOTE`], Windows 는 등록 메시지 `kasaterm.quit`
+//! (`session_end` 의 숨은 창이 받는다). 런처가 꺼지면 아이콘이 돌아온다.
 
 #[cfg(target_os = "macos")]
 mod pet;
+
+use std::time::{Duration, Instant};
 
 use muda::{Menu, MenuItem, PredefinedMenuItem};
 use tray_icon::{Icon, TrayIcon, TrayIconBuilder};
 
 use crate::{App, UserEvent};
 
+/// 카사런처가 이 이름의 분산 알림을 보내면 끈다(맥).
+#[cfg(target_os = "macos")]
+const QUIT_NOTE: &str = "com.kasa.kasaterm.quit";
+
+/// 런처가 떴는지·꺼졌는지 다시 보는 사이.
+const LAUNCHER_LOOK_EVERY: Duration = Duration::from_secs(3);
+
 pub(crate) struct Tray {
-    _icon: TrayIcon,
+    icon: TrayIcon,
     pub open: MenuItem,
     pub quit: MenuItem,
     #[cfg(target_os = "macos")]
     pub pet: Option<pet::PetMenu>,
+    /// 아이콘을 런처에 맡겨 내려 둔 동안 참.
+    deferred: bool,
+    next_look: Instant,
+    #[cfg(target_os = "macos")]
+    _quit_watch: Option<objc2::rc::Retained<objc2::runtime::ProtocolObject<dyn objc2::runtime::NSObjectProtocol>>>,
 }
 
 /// 트레이를 세운다. 격리 검증 실행·lite 는 사람의 메뉴 막대를 어지럽히지 않게 세우지 않고 예전처럼 닫기가 끈다.
@@ -48,19 +67,86 @@ pub(crate) fn create(proxy: &winit::event_loop::EventLoopProxy<UserEvent>) -> Op
         .build()
         .map_err(|e| eprintln!("[tray] 트레이를 못 세웠다: {e}"))
         .ok()?;
-    let proxy = proxy.clone();
+    #[cfg(target_os = "macos")]
+    let quit_watch = watch_quit(proxy);
+    let clicks = proxy.clone();
     tray_icon::TrayIconEvent::set_event_handler(Some(move |event: tray_icon::TrayIconEvent| {
         if let tray_icon::TrayIconEvent::Click { button: tray_icon::MouseButton::Left, button_state: tray_icon::MouseButtonState::Up, .. } = event {
-            let _ = proxy.send_event(UserEvent::ShowMainWindow);
+            let _ = clicks.send_event(UserEvent::ShowMainWindow);
         }
     }));
-    Some(Tray {
-        _icon: tray,
+    let mut tray = Tray {
+        icon: tray,
         open,
         quit,
         #[cfg(target_os = "macos")]
         pet,
-    })
+        deferred: false,
+        next_look: Instant::now(),
+        #[cfg(target_os = "macos")]
+        _quit_watch: quit_watch,
+    };
+    // 런처가 이미 돌면 아이콘이 한 번 섰다 사라지지 않게 바로 본다.
+    tray.follow_launcher();
+    Some(tray)
+}
+
+impl Tray {
+    /// 카사런처가 돌면 아이콘을 내리고, 꺼지면 다시 세운다. 때가 안 됐으면 아무것도 안 한다.
+    pub(crate) fn follow_launcher(&mut self) {
+        if Instant::now() < self.next_look {
+            return;
+        }
+        self.next_look = Instant::now() + LAUNCHER_LOOK_EVERY;
+        let present = launcher_running();
+        if present == self.deferred {
+            return;
+        }
+        match self.icon.set_visible(!present) {
+            Ok(()) => {
+                self.deferred = present;
+                eprintln!("[tray] {}", if present { "카사런처가 떠 아이콘을 맡김" } else { "카사런처가 꺼져 아이콘을 다시 세움" });
+            }
+            Err(e) => eprintln!("[tray] 아이콘을 {} 못 했다: {e}", if present { "내리지" } else { "세우지" }),
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn launcher_running() -> bool {
+    use objc2_app_kit::NSRunningApplication;
+    use objc2_foundation::NSString;
+    NSRunningApplication::runningApplicationsWithBundleIdentifier(&NSString::from_str("com.kasa.launcher"))
+        .iter()
+        .any(|app| !app.isTerminated())
+}
+
+/// 런처 판 창이 곧 런처다 — 알림 영역 아이콘의 주인 창이라 런처가 도는 동안 늘 있다.
+#[cfg(windows)]
+fn launcher_running() -> bool {
+    use windows::core::{w, PCWSTR};
+    use windows::Win32::UI::WindowsAndMessaging::FindWindowW;
+    unsafe { FindWindowW(w!("KasaLauncherPanel"), PCWSTR::null()) }.is_ok_and(|hwnd| !hwnd.is_invalid())
+}
+
+#[cfg(not(any(target_os = "macos", windows)))]
+fn launcher_running() -> bool {
+    false
+}
+
+/// 런처의 「카사텀 종료」를 듣는다. 보낸 쪽 스레드에서 불려도 되게 이벤트만 넘긴다.
+#[cfg(target_os = "macos")]
+fn watch_quit(
+    proxy: &winit::event_loop::EventLoopProxy<UserEvent>,
+) -> Option<objc2::rc::Retained<objc2::runtime::ProtocolObject<dyn objc2::runtime::NSObjectProtocol>>> {
+    use objc2_foundation::{NSDistributedNotificationCenter, NSNotification, NSString};
+    let proxy = proxy.clone();
+    let block = block2::RcBlock::new(move |_: std::ptr::NonNull<NSNotification>| {
+        let _ = proxy.send_event(UserEvent::QuitFromLauncher);
+    });
+    let center = NSDistributedNotificationCenter::defaultCenter();
+    // SAFETY: 이름은 NSString, 보낸 객체는 가리지 않고, 블록은 센터가 쥐는 동안 살아 있는 RcBlock 이다.
+    Some(unsafe { center.addObserverForName_object_queue_usingBlock(Some(&NSString::from_str(QUIT_NOTE)), None, None, &block) })
 }
 
 /// 우산 표(하단바·설치 화면과 같은 Lucide 우산). 맥은 검정 본뜨기, Windows 는 강조색 판 위 흰 우산(앱 표와 같은 결).

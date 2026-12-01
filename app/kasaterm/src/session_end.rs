@@ -8,6 +8,9 @@
 //! winit 0.30 은 WM_QUERYENDSESSION/WM_ENDSESSION 을 앱에 넘기지 않고, `with_msg_hook` 은 보내진
 //! (sent) 메시지를 못 본다. 그래서 제 스레드에 숨은 최상위 창을 하나 따로 띄워 받는다 — 메시지 전용
 //! 창(HWND_MESSAGE)에는 이 알림이 오지 않는다.
+//!
+//! 같은 창이 카사런처의 「카사텀 종료」(등록 메시지 `kasaterm.quit`)도 받는다. 런처는 이 창 클래스
+//! (`kasaterm-session-end`)를 찾아 보내고, 트레이로 숨는 본 앱만 그 말을 듣는다(`tray.rs`).
 
 use super::*;
 
@@ -34,8 +37,8 @@ mod win {
     use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
     use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        CreateWindowExW, DefWindowProcW, DispatchMessageW, GetMessageW, RegisterClassW, ENDSESSION_CLOSEAPP, MSG,
-        WM_ENDSESSION, WM_QUERYENDSESSION, WNDCLASSW, WS_OVERLAPPED,
+        CreateWindowExW, DefWindowProcW, DispatchMessageW, GetMessageW, RegisterClassW, RegisterWindowMessageW,
+        ENDSESSION_CLOSEAPP, MSG, WM_ENDSESSION, WM_QUERYENDSESSION, WNDCLASSW, WS_OVERLAPPED,
     };
     use winit::event_loop::EventLoopProxy;
 
@@ -45,10 +48,15 @@ mod win {
 
     thread_local! {
         static PROXY: RefCell<Option<EventLoopProxy<UserEvent>>> = const { RefCell::new(None) };
+        /// 런처의 「카사텀 종료」 — 등록 메시지라 번호는 세션마다 Windows 가 정한다. 0 은 못 받은 것.
+        static QUIT: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
     }
 
     pub(super) fn run(proxy: EventLoopProxy<UserEvent>) {
         PROXY.with(|p| *p.borrow_mut() = Some(proxy));
+        let quit: Vec<u16> = "kasaterm.quit\0".encode_utf16().collect();
+        // SAFETY: 널 끝 문자열.
+        QUIT.with(|q| q.set(unsafe { RegisterWindowMessageW(quit.as_ptr()) }));
         let class: Vec<u16> = "kasaterm-session-end\0".encode_utf16().collect();
         // SAFETY: 이 스레드가 만든 창 하나와 그 메시지 루프. 문자열은 널 끝이고 함수 끝까지 산다.
         unsafe {
@@ -80,6 +88,14 @@ mod win {
     unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
         if let Some(on) = ending_after(msg, wparam, lparam) {
             kasa_socket::session_end::set_ending(on);
+        }
+        if msg != 0 && QUIT.with(|q| q.get()) == msg {
+            PROXY.with(|p| {
+                if let Some(p) = p.borrow().as_ref() {
+                    let _ = p.send_event(UserEvent::QuitFromLauncher);
+                }
+            });
+            return 0;
         }
         match msg {
             WM_QUERYENDSESSION => {

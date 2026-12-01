@@ -1079,6 +1079,13 @@ impl ApplicationHandler<UserEvent> for App {
                 self.show_main_window();
                 return;
             }
+            // 트레이로 숨는 본 앱만 듣는다 — 검증 실행·lite 는 런처가 끌 앱이 아니다.
+            UserEvent::QuitFromLauncher => {
+                if self.tray.is_some() {
+                    self.quit_app(event_loop);
+                }
+                return;
+            }
             UserEvent::ScreenCapsLock => {
                 self.screen_caps_lock();
                 return;
@@ -7260,6 +7267,9 @@ impl ApplicationHandler<UserEvent> for App {
         }
         // Drain menu clicks from muda's global channel. The "오른쪽 패널" item
         // toggles the in-window right column (open/close).
+        if let Some(tray) = self.tray.as_mut() {
+            tray.follow_launcher();
+        }
         #[cfg(target_os = "macos")]
         if let Some(pet) = self.tray.as_mut().and_then(|t| t.pet.as_mut()) {
             pet.refresh();
