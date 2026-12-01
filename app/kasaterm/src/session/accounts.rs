@@ -37,6 +37,17 @@ impl App {
             .map(|line| parse_securestorage_dir(&line))
     }
 
+    /// 계정 재시작이 보는 그 탭의 (바쁨, 바닥남). `pane_activity` 는 칸(leaf) 키라 뒤에
+    /// 숨은 탭을 못 찾아 늘 「기록 없음=바쁨」으로 남았다 — 허브는 탭 pid 로 판정을 든다.
+    pub(super) fn account_restart_state(&self, tab: &str) -> (bool, bool) {
+        let resolved = self.collab.hub.resolved(tab);
+        let state = resolved.as_ref().map(|r| (&r.state, r.bg_active));
+        (
+            account_restart_busy(state),
+            state.is_some_and(|(state, _)| state.account_exhausted()),
+        )
+    }
+
     /// Codex pane의 실제 인증 슬롯. `CODEX_HOME`은 pane별 임시 홈이므로 그 자체를
     /// 계정으로 읽으면 안 된다. 그 안 `auth.json` 링크가 가리키는 **대상 디렉터리**가
     /// 현재 로그인 슬롯의 정본이다.
@@ -328,15 +339,12 @@ impl App {
                     .pane_claude_sid
                     .get(&id)
                     .is_some_and(|s| socket::transcript_path_for_session(s).is_some());
+                let (busy, exhausted) = self.account_restart_state(&id);
                 PaneAccountFact {
                     focused: focused.as_deref() == Some(id.as_str()),
                     closed: self.stashed_record(&id).is_some(),
-                    busy: account_restart_busy(
-                        self.pane_activity.get(&id).is_some_and(|a| a.status == "waiting"),
-                        self.pane_activity
-                            .get(&id)
-                            .map(|a| (a.status.as_str(), a.bg_active)),
-                    ),
+                    busy,
+                    exhausted,
                     boot_dir,
                     resumable,
                     id,
@@ -365,15 +373,12 @@ impl App {
                     .pane_claude_sid
                     .get(&id)
                     .is_some_and(|sid| socket::codex_rollout_for_session(sid).is_some());
+                let (busy, exhausted) = self.account_restart_state(&id);
                 PaneAccountFact {
                     focused: focused.as_deref() == Some(id.as_str()),
                     closed: self.stashed_record(&id).is_some(),
-                    busy: account_restart_busy(
-                        self.pane_activity.get(&id).is_some_and(|a| a.status == "waiting"),
-                        self.pane_activity
-                            .get(&id)
-                            .map(|activity| (activity.status.as_str(), activity.bg_active)),
-                    ),
+                    busy,
+                    exhausted,
                     boot_dir,
                     resumable,
                     id,
@@ -609,6 +614,8 @@ impl App {
         // 갈리는 것과, 대화하던 상대가 눈앞에서 사라지는 것은 전혀 다른 일이다
         // (2026-08-15 "하다가 계정전환하니까 너가 없어졌어"). 표시는 남으므로 헤더
         // 칩을 누르면 그때 갈린다 — 그 pane 만은 사용자가 시점을 고른다.
+        // 계정이 바닥나 멈춘 pane 은 예외다. 옛 계정으로는 이을 것이 없고, 폰에서는
+        // 맥 헤더 칩을 누를 수 없어 한도 창에 갇힌 채 남았다(2026-12-01).
         let focused = {
             let ws = self.ws.lock().unwrap();
             account_switch_focused_tab(&ws)
@@ -617,7 +624,8 @@ impl App {
         let now = std::time::Instant::now();
         let mut restarted = 0usize;
         for id in pending {
-            if focused.as_deref() == Some(id.as_str()) {
+            let (busy, exhausted) = self.account_restart_state(&id);
+            if focused.as_deref() == Some(id.as_str()) && !exhausted {
                 self.pane_account_quiet_since.remove(&id);
                 continue;
             }
@@ -639,12 +647,6 @@ impl App {
             // 일하는 중·승인 대기·백그라운드 작업 중이면 끊지 않는다 — resume 은
             // 대화를 잇지만 진행 중이던 턴은 죽는다. 활동 기록이 아직 없는 pane 도
             // 다음 틱(300ms)까지 미룬다.
-            let busy = account_restart_busy(
-                self.pane_activity.get(&id).is_some_and(|a| a.status == "waiting"),
-                self.pane_activity
-                    .get(&id)
-                    .map(|a| (a.status.as_str(), a.bg_active)),
-            );
             if busy {
                 self.pane_account_quiet_since.remove(&id);
                 continue;
@@ -944,6 +946,8 @@ pub(crate) struct PaneAccountFact {
     pub focused: bool,
     pub closed: bool,
     pub busy: bool,
+    /// 그 계정의 한도·잔액이 바닥나 멈췄다 — 보고 있어도 되띄운다.
+    pub exhausted: bool,
     /// `--resume` 할 transcript 가 실재하나. false 면 대화를 잃고 새로 뜬다.
     pub resumable: bool,
 }
@@ -968,7 +972,7 @@ pub(crate) fn pane_account_fate(f: &PaneAccountFact, target_dir: &str) -> PaneAc
     if f.boot_dir.as_deref() == Some(target_dir) {
         return PaneAccountFate::Unchanged;
     }
-    if f.focused {
+    if f.focused && !f.exhausted {
         return PaneAccountFate::ChipFocused;
     }
     if f.closed {
@@ -982,10 +986,11 @@ pub(crate) fn pane_account_fate(f: &PaneAccountFact, target_dir: &str) -> PaneAc
 
 /// 되띄우기를 미뤄야 하는 pane 인가. 러너와 계산기가 **같은 이 함수**를 쓴다.
 ///
-/// 활동 기록이 아직 없는 pane(`None`)도 바쁜 것으로 친다 — 방금 뜬 pane 을 그 자리에서
-/// 끊지 않으려는 기존 규칙 그대로다.
-pub(crate) fn account_restart_busy(prompt_wait: bool, activity: Option<(&str, bool)>) -> bool {
-    prompt_wait || activity.is_none_or(|(status, bg)| status != "idle" || bg)
+/// 판정 기록이 아직 없는 pane(`None`)도 바쁜 것으로 친다 — 방금 뜬 pane 을 그 자리에서
+/// 끊지 않으려는 기존 규칙 그대로다. 60초 방치(`Waiting{Idle}`)는 턴을 마치고 다음 지시를
+/// 기다리는 것이라 쉬는 쪽이다. 바쁨으로 치면 오래 쉰 pane 일수록 영영 안 넘어간다.
+pub(crate) fn account_restart_busy(state: Option<(&crate::agent_state::AgentState, bool)>) -> bool {
+    state.is_none_or(|(state, bg)| bg || state.is_busy() || state.needs_you())
 }
 
 /// 레이아웃의 활성 pane은 바깥 leaf id지만, PTY와 계정 전환 상태는 탭 pid를 키로 쓴다.
@@ -1273,6 +1278,7 @@ mod tests {
             focused: false,
             closed: false,
             busy: false,
+            exhausted: false,
             resumable: true,
         }
     }
@@ -1439,13 +1445,30 @@ mod tests {
         );
     }
 
-    /// 러너와 계산기가 같은 판정을 쓰는지. 활동 기록이 없는 pane 도 바쁜 것으로 친다.
+    /// 러너와 계산기가 같은 판정을 쓰는지. 판정 기록이 없는 pane 도 바쁜 것으로 친다.
     #[test]
     fn a_pane_with_no_activity_yet_is_treated_as_busy() {
-        assert!(account_restart_busy(true, Some(("idle", false))));
-        assert!(account_restart_busy(false, None));
-        assert!(account_restart_busy(false, Some(("running", false))));
-        assert!(account_restart_busy(false, Some(("idle", true))));
-        assert!(!account_restart_busy(false, Some(("idle", false))));
+        use crate::agent_state::{AgentState, WaitKind};
+        let waiting = |kind| AgentState::Waiting { kind, reason: String::new() };
+        assert!(account_restart_busy(None));
+        assert!(account_restart_busy(Some((&AgentState::Working, false))));
+        assert!(account_restart_busy(Some((&waiting(WaitKind::Permission), false))));
+        assert!(account_restart_busy(Some((&waiting(WaitKind::Question), false))));
+        assert!(account_restart_busy(Some((&AgentState::Idle, true))));
+        assert!(!account_restart_busy(Some((&AgentState::Idle, false))));
+        assert!(!account_restart_busy(Some((&waiting(WaitKind::Idle), false))));
+        let limit = AgentState::Error { label: crate::agent_state::LIMIT_LABEL.into() };
+        assert!(!account_restart_busy(Some((&limit, false))));
+    }
+
+    /// 보고 있는 pane 은 칩만 달지만, 계정이 바닥나 멈춘 pane 은 보고 있어도 되띄운다.
+    #[test]
+    fn a_focused_pane_stopped_by_its_limit_still_switches() {
+        let focused = PaneAccountFact { focused: true, ..fact(Some("/v/codex-1")) };
+        assert_eq!(pane_account_fate(&focused, ""), PaneAccountFate::ChipFocused);
+        let stopped = PaneAccountFact { exhausted: true, ..focused };
+        assert_eq!(pane_account_fate(&stopped, ""), PaneAccountFate::RestartWhenQuiet);
+        assert!(crate::agent_state::AgentState::Error { label: crate::agent_state::CREDIT_LABEL.into() }.account_exhausted());
+        assert!(!crate::agent_state::AgentState::Error { label: "연결 끊김".into() }.account_exhausted());
     }
 }

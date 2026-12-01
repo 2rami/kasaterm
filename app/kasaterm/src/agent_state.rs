@@ -81,9 +81,18 @@ pub(crate) enum AgentState {
     Error { label: String },
 }
 
+/// 계정이 바닥나 멈춘 칸의 라벨. Claude 끊김 문구와 Codex 한도 창이 같은 말을 써야
+/// 계정 전환이 두 하네스를 한 규칙으로 알아본다.
+pub(crate) const LIMIT_LABEL: &str = "한도 소진";
+pub(crate) const CREDIT_LABEL: &str = "잔액 부족";
+
 impl AgentState {
     pub(crate) fn is_busy(&self) -> bool {
         matches!(self, Self::Working | Self::Compacting)
+    }
+    /// 그 계정으로는 더 할 수 있는 일이 없다 — 다른 계정으로 되띄워야만 이어진다.
+    pub(crate) fn account_exhausted(&self) -> bool {
+        matches!(self, Self::Error { label } if label == LIMIT_LABEL || label == CREDIT_LABEL)
     }
     /// 사람 손이 있어야 풀리는가 — 승인·질문뿐이다. 60초 방치(idle_prompt)는 「답을 마치고
     /// 다음 지시를 기다림」이라 보드에는 waiting/idle 로 실리지만 주황 깜빡임·알림·tell 거부는

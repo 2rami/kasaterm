@@ -5132,8 +5132,8 @@ fn codex_overlay(cells: &[Vec<GridCell>], prompt: Option<ApprovalPrompt>) -> Opt
     // use the same numbered rows as a tool approval.
     if footer == "enter select · esc back" && prompt == Some(ApprovalPrompt::Menu) {
         return cells[..last].iter().rev().take(13).find_map(|row| match row_text(row).trim() {
-            "Usage limit reached" => Some(CodexOverlay::UsageLimit("한도 소진")),
-            "You've reached your workspace credit limit" => Some(CodexOverlay::UsageLimit("잔액 부족")),
+            "Usage limit reached" => Some(CodexOverlay::UsageLimit(crate::agent_state::LIMIT_LABEL)),
+            "You've reached your workspace credit limit" => Some(CodexOverlay::UsageLimit(crate::agent_state::CREDIT_LABEL)),
             "Approaching rate limits" | "You’re no longer close to your usage limit." => Some(CodexOverlay::UsageNotice),
             _ => None,
         });

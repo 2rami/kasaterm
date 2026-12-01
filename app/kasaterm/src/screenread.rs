@@ -3931,8 +3931,8 @@ pub(crate) fn connection_trouble_in(line: &str) -> Option<&'static str> {
         // 옛 오류가 다시 잡히지도 않는다.
         ("API Error", "API 오류"),
         ("overloaded_error", "서버 혼잡"),
-        ("usage limit reached", "한도 소진"),
-        ("Credit balance is too low", "잔액 부족"),
+        ("usage limit reached", crate::agent_state::LIMIT_LABEL),
+        ("Credit balance is too low", crate::agent_state::CREDIT_LABEL),
     ];
     // 대소문자는 판에 따라 갈릴 수 있어 낮춰서 본다. 화면 한 줄이라 비용은 무시할 만하다.
     let low = line.to_lowercase();
