@@ -467,7 +467,7 @@ class _AccountCard extends StatelessWidget {
   final Server server;
   final AccountProfile? profile;
 
-  /// 계정 사진을 받는 길 — 옛 주소 연결이면 null 이고 쌍둥이 그림.
+  /// 계정 사진을 받는 길. 옛 주소 연결에서는 츠유와 아메를 표시한다.
   final RelayAccountApi Function()? api;
   final VoidCallback? onTap;
 
@@ -487,7 +487,7 @@ class _AccountCard extends StatelessWidget {
     final dim = theme.textTheme.bodySmall?.copyWith(
       color: theme.colorScheme.onSurfaceVariant,
     );
-    final twins = Container(
+    final characterArt = Container(
       width: Look.accountArt,
       height: Look.accountArt,
       decoration: BoxDecoration(
@@ -498,24 +498,20 @@ class _AccountCard extends StatelessWidget {
           colors: [tone.skyWash, tone.amberWash],
         ),
       ),
-      child: Image.asset(
-        'assets/original/twins.png',
-        cacheWidth: (Look.accountArt * MediaQuery.devicePixelRatioOf(context))
-            .round(),
-      ),
+      child: const Center(child: TwinsMark(face: Look.markFace)),
     );
     final api = this.api;
     Widget body() => Row(
       children: [
         if (api == null)
-          twins
+          characterArt
         else
           AccountFace(
             key: ValueKey(profile?.avatar?.key),
             avatar: profile?.avatar,
             api: api,
             size: Look.accountArt,
-            fallback: twins,
+            fallback: characterArt,
           ),
         const SizedBox(width: Look.cardPad),
         Expanded(
