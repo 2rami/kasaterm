@@ -277,6 +277,18 @@ error·panic 0, 허락된 계정의 런처가 창구에서 카사브라우저 �
 관리자 계정 런처 토큰으로 ios-apps 가 latest·latest-<번들> 판 다섯을 줌. 같은 때 아이폰 런처(`com.debimarlene.kasalauncher`)
 App ID 를 등록하고 맥미니에서 Ad Hoc 판을 올린 뒤 `gateway.sh sync-install` 로 서울에도 놓았다(이번엔 3분 남짓 걸렸다).
 
+## Codex 로그인 사슬 교체 기록 (2026-12-02)
+
+2189d1d4 관문으로 교체(15:46:05, sha256 778e519c…, `/relay/agent-chains/codex/seal` 과 목록의 `codex` 칸, 봉인 저장소
+`agent-chains/codex/`). `gateway.sh build`(도커)로 지었고 서비스 파일·env 변경 없음. 운영 판(3fb7c023) 뒤 main 에 들어온 관문 쪽
+크레이트 변경은 기기 쪽 코드뿐이라 관문 동작의 차이는 Codex 사슬뿐이다. 교체 전 판(3fb7c023, sha256 a29fa32b…)은
+`/usr/local/bin/kasa-relay.bak-20261202-154551`(옆에 `.info`), 교체 직전 `agent-chains/` 사본은 `/var/lib/kasa-relay-chains-bak-20261202-154541`.
+되돌리기는 그 바이너리를 제자리로 놓고 `sudo systemctl restart kasa-relay` — 옛 관문은 Codex 창구에 404 를 주고 기기는 Codex 사슬을
+건너뛴다. 이미 관문 토큰을 받은 기기의 auth.json 은 갱신 토큰이 비어 있어 접근 토큰이 끝나면(길어야 열흘) 그 기기에서 다시 로그인해야
+한다. 사본은 되돌릴 때 덮지 않는다(새 관문이 갱신한 Claude 사슬을 옛 것으로 되돌리게 된다). 확인: `/relay/health` 200, 무토큰
+whoami·agent-chains·Claude seal·devices 401(전후 같음), Codex seal 404 → 401, 계정 토큰 목록 200 에 `codex` 칸, Claude 사슬 다섯의
+상태·갱신 시각·세대·만료 전후 같음, 데스크톱 넷 재접속, 폰 `/u/<주인 slug>/` 200, 관문 기록 error·panic 0.
+
 ## 되돌리기
 
 1. Cloudflare DNS `kasaterm` 을 A → 터널 CNAME 으로: 레코드를 지우고 이 맥에서
