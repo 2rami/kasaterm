@@ -102,6 +102,35 @@ pub(crate) fn pinned_input_top(rows: &[Vec<GridCell>]) -> Option<usize> {
     })
 }
 
+/// Live slash UI can sit above the composer or replace it entirely.
+pub(crate) fn command_panel_top(cells: &[Vec<GridCell>]) -> Option<usize> {
+    let token = |text: &str| {
+        text.trim_start().trim_start_matches(['❯', '›', '>']).trim_start()
+            .split_whitespace().next()
+            .is_some_and(|word| word.starts_with('/') && !word[1..].contains('/'))
+    };
+    if let Some(PromptBox::Bordered { rows, top, .. }) = prompt_box(cells) {
+        if cells.get(rows.start).is_some_and(|row| token(&row_text_only(row))) {
+            let first = (top.saturating_sub(12)..top).rev()
+                .take_while(|&row| token(&row_text_only(&cells[row])))
+                .last();
+            return first.or(Some(top));
+        }
+    }
+    let footer = cells.iter().rposition(|row| {
+        let text = row_text_only(row);
+        text.contains("Esc to cancel")
+            && (text.contains("Enter to save") || text.contains("use this session only"))
+    })?;
+    let start = (footer.saturating_sub(32)..footer).rev().find(|&row| {
+        let text = row_text_only(&cells[row]);
+        let line = text.trim();
+        line.chars().count() >= 8 && line.chars().all(|ch| ch == '▔')
+    })?;
+    let title = row_text_only(cells.get(start + 1)?);
+    matches!(title.trim(), "Select model" | "Effort").then_some(start)
+}
+
 /// ultracode 턴의 입력박스 accent — 보라 숨쉬기. 학생 배정과 무관하게 모든
 /// ultracode pane 이 이걸 쓴다(2026-08-16 「보라색 숨쉬기로」 — 한때는 학생색
 /// 보더 위를 혜성이 돌았다). 누구 pane 인지는 pane 테두리 학생색이 계속 말한다.

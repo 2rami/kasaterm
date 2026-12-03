@@ -40,6 +40,7 @@ mod preview_frame;
 // claude 한도 초기화권 — 잔량 읽기와 쓰는 페이지 열기.
 mod limit_reset;
 mod layout;
+mod pane_tabs;
 mod lineedit;
 mod markdown;
 mod board_digest;
@@ -1578,12 +1579,7 @@ struct TabDrag {
     start: (f32, f32),
     /// True once the cursor moved past the threshold.
     active: bool,
-    /// Current insertion index (0..=tabs.len()) the tab would drop into.
-    target: usize,
-    /// Pane the cursor is currently hovering. Equals `pane` for in-place
-    /// reorder; differs when the user dragged onto another pane's tab strip
-    /// — release commits a cross-pane move into `drop_pane.tabs[target]`.
-    drop_pane: String,
+
 }
 
 /// 닫은 pane 하나 — ⌘⇧T 로 되살릴 대상.
@@ -3921,6 +3917,10 @@ enum UserEvent {
     /// 새 창(사이드바에 하나 더). 창 간 이동(`surface.move`)의 목적지를 만들 때 쓴다 —
     /// 만들 수단이 없으면 그 기능 자체를 CLI 에서 못 쓴다.
     SocketNewWindow,
+    SocketPlaceTab(
+        kasa_socket::backend::TabPlacement,
+        std::sync::mpsc::Sender<Result<(), String>>,
+    ),
     AgentAccountsSnapshot(std::sync::mpsc::Sender<serde_json::Value>),
     AgentPlan(std::sync::mpsc::Sender<Result<serde_json::Value, String>>),
     AgentChoice(std::sync::mpsc::Sender<Result<serde_json::Value, String>>),

@@ -5554,8 +5554,6 @@ impl App {
                     from: 1,
                     start: (0.0, 0.0),
                     active: true,
-                    target: 0,
-                    drop_pane: nb.clone(),
                 };
                 self.drop_tab_into_body(&td, &nb, DropZone::Right);
                 // 꺼낸 pane 이 곧 새 활성 pane 이다(`drop_tab_into_body` 마지막 줄).

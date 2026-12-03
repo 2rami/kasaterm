@@ -1221,12 +1221,13 @@ impl App {
                 )) {
                     return view;
                 }
-                let input_top = crate::screenread::pinned_input_top(&source.cells)
-                    .filter(|top| *top <= source.cursor_row as usize);
+                let command_panel = crate::screenread::command_panel_top(&source.cells);
+                let input_top = command_panel.or_else(|| crate::screenread::pinned_input_top(&source.cells)
+                    .filter(|top| *top <= source.cursor_row as usize));
                 Arc::new(crate::mirror_view::project(
                     &source.cells, (source.cursor_row as usize, source.cursor_col as usize),
                     cols_now.max(2), rows_now.max(1), input_top,
-                    scroll,
+                    scroll.filter(|_| command_panel.is_none()),
                 ))
             });
         let projected_term = term.zip(projection.as_ref()).map(|(source, view)| {
@@ -1857,9 +1858,11 @@ impl App {
         // 제목이 상단보더에 와서 @칩 게이트론 못 가른다 → 화면 시그니처
         // ("Chat about this" 등)로 감지해 resume 와 동일하게 accent 를 끈다.
         let ask_picker = screen_text.ask_picker();
+        let system_panel = agents_view || resume_picker || ask_picker
+            || term.is_some_and(|source| crate::screenread::command_panel_top(&source.cells).is_some());
         let prompt_accent = active_prompt_accent(
             agent_kind,
-            agents_view || resume_picker || ask_picker,
+            system_panel,
             // 로컬·원격 공통 harness 판정으로 관문을 지킨다. `pane.character` 는 pane 단위라 탭이
             // 둘이면 마지막 출력 탭이 이겨, 접힌 `true_char` 와 색이 갈렸다.
             true_char
@@ -1884,7 +1887,7 @@ impl App {
         // 남에게 말하는 자기 이름이다. 헤더 제목과는 겹이 다르다(2026-09-14 결정:
         // 헤더 = 캐릭터 + pane 번호 + 작업명, 세션 이름 = 입력박스 보더 우측).
         // 피커 화면은 입력박스 오탐이 있어 accent 와 같은 조건으로 끈다.
-        if !(agents_view || resume_picker || ask_picker)
+        if !system_panel
             && agent_kind == Some(kasa_pty::AgentKind::Claude)
         {
             // 부팅 때 자동으로 붙는 세션 **주소**(`momoi-p11-9oc` 꼴)는 안 띄운다 — 2026-09-14
@@ -2359,7 +2362,7 @@ impl App {
         // 안 칠해진다(2026-08-12 조사). 피커 게이트는 prompt_accent 와 같은
         // 조건을 그대로 쓴다 — resume/ask 피커 오탐 방지 유지.
         let ultra = self.pane_ultracode.contains(&tab_pid)
-            && !(agents_view || resume_picker || ask_picker)
+            && !system_panel
             && agent_kind.is_some();
         if ultra {
             animated_cells = true;
@@ -2385,7 +2388,7 @@ impl App {
         // **핀이 선 제목만** 쓴다 — OSC 로 들어온 폴더 이름을 배지로 띄우면
         // 창마다 「kasaterm」 이 반복될 뿐이다. 핀은 사람의 개명이나 스캔이
         // 찾은 이름(`sync_codex_titles`)에만 선다.
-        if !(agents_view || resume_picker || ask_picker)
+        if !system_panel
             && agent_kind == Some(kasa_pty::AgentKind::Codex)
         {
             let remote = kasa_remote::remote::cached_pane(&tab_pid);
@@ -2405,7 +2408,7 @@ impl App {
         // 꼬리는 기본 배경으로), 바탕은 학생 accent 를 테마 배경에 살짝
         // 섞은 톤, `❯` 는 accent 원색. 픽커/목록 화면은 선택 강조가
         // (`❯`+배경) 오탐되므로 통째로 건너뛴다.
-        if !(agents_view || resume_picker || ask_picker) {
+        if !system_panel {
             let accent = prompt_accent.unwrap_or_else(|| theme::accent());
             let base = theme::pane_bg();
             let light = base[0] as u16 + base[1] as u16 + base[2] as u16 > 380;

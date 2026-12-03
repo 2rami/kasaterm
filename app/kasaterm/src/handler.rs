@@ -494,6 +494,9 @@ impl ApplicationHandler<UserEvent> for App {
                 let outcome = self.socket_move_pane(moving, target, *zone);
                 let _ = reply.send(outcome);
             }
+            UserEvent::SocketPlaceTab(placement, reply) => {
+                let _ = reply.send(self.place_origin_tab(placement).map_err(|error| error.to_string()));
+            }
             UserEvent::SocketClosedPanes(discard, reply) => {
                 // 지목이 있으면 **먼저** 끈다 — 그 뒤 남은 목록을 실어 보내므로 호출자는
                 // 한 왕복으로 "무엇을 껐고 무엇이 남았는지"를 같이 받는다.
@@ -4270,74 +4273,17 @@ impl ApplicationHandler<UserEvent> for App {
                     }
                     return;
                 }
-                // Tab reorder drag: flip to active past the threshold, then
-                // re-derive the drop index from the cursor's x over this
-                // pane's tab pills. The insertion bar is painted from
-                // `tab_drag.target`.
-                if self.tab_drag.is_some() {
-                    let (px, py) = self.cursor_px;
-                    let (start, src_pane) = {
-                        let d = self.tab_drag.as_ref().unwrap();
-                        (d.start, d.pane.clone())
-                    };
-                    let dx = self.cursor_px.0 - start.0;
-                    let dy = self.cursor_px.1 - start.1;
-                    // Per-pane horizontal extent of the tab strip, derived
-                    // from each pane's tab pills (min(x) .. max(x+w)). The
-                    // cursor counts as "over pane P" when its y is inside
-                    // any of P's pills *and* its x is inside that x-range —
-                    // crucially this still holds while the cursor sits over
-                    // the + button or the action cluster (which interrupt
-                    // the pill row), so the drop_pane doesn't flicker back
-                    // to source mid-flight.
-                    let mut drop_pane = src_pane.clone();
-                    let mut strip_y: HashMap<String, (f32, f32)> = HashMap::new();
-                    let mut strip_x: HashMap<String, (f32, f32)> = HashMap::new();
-                    for (pid, _i, (rx, ry, rw, rh)) in &self.pane_tab_rects {
-                        let y = strip_y.entry(pid.clone()).or_insert((*ry, ry + rh));
-                        y.0 = y.0.min(*ry);
-                        y.1 = y.1.max(ry + rh);
-                        let x = strip_x.entry(pid.clone()).or_insert((*rx, rx + rw));
-                        x.0 = x.0.min(*rx);
-                        x.1 = x.1.max(rx + rw);
-                    }
-                    // Body-hit first — drop_target_at extends the hit box
-                    // to include the strip, so the same pane stays the
-                    // drop target when the cursor slides between body and
-                    // strip. Strip y-range scan is a fallback for cursors
-                    // that drop_target_at can't catch (e.g. between
-                    // panes' gap).
-                    if let Some((target_pane, _)) = self.drop_target_at(px, py) {
-                        drop_pane = target_pane;
-                    } else {
-                        for (pid, (y0, y1)) in &strip_y {
-                            if py >= *y0 && py <= *y1 {
-                                drop_pane = pid.clone();
-                                break;
-                            }
-                        }
-                    }
-                    // Insertion index = #pills of drop_pane whose midpoint sits
-                    // left of cursor. Resets to 0 when the cursor enters a new
-                    // pane's strip so the bar starts at that pane's left edge.
-                    let mut target = 0usize;
-                    for (pid, idx, (rx, _, rw, _)) in &self.pane_tab_rects {
-                        if pid == &drop_pane && px > rx + rw / 2.0 {
-                            target = idx + 1;
-                        }
-                    }
-                    if let Some(d) = self.tab_drag.as_mut() {
-                        if !d.active && dx * dx + dy * dy > 9.0 {
-                            d.active = true;
-                        }
-                        d.target = target;
-                        d.drop_pane = drop_pane;
-                    }
+                if let Some(drag) = self.tab_drag.as_mut() {
+                    let dx = self.cursor_px.0 - drag.start.0;
+                    let dy = self.cursor_px.1 - drag.start.1;
+                    drag.active |= dx * dx + dy * dy > 9.0;
                     if self.tab_drag.as_ref().map(|d| d.active).unwrap_or(false) {
                         window.set_cursor(CursorIcon::Grabbing);
-                        // 단일탭 pane 드래그면 실제 레이아웃을 라이브로 재배치
-                        // (멀티탭은 탭 추출이라 update_live_drag 가 알아서 건너뜀).
-                        self.update_live_drag();
+                        if self.tab_strip_slot().is_some() || self.remote_view_of_window(self.active_window).is_some() {
+                            self.restore_tab_drag_layout();
+                        } else {
+                            self.update_live_drag();
+                        }
                         self.chrome_dirty = true;
                         window.request_redraw();
                     }
@@ -5957,8 +5903,6 @@ impl ApplicationHandler<UserEvent> for App {
                             from: idx,
                             start: self.cursor_px,
                             active: false,
-                            target: idx,
-                            drop_pane: pid,
                         });
                         window.request_redraw();
                         return;
@@ -6313,7 +6257,7 @@ impl ApplicationHandler<UserEvent> for App {
                         }
                         // End a tab drag: a real drag reorders the pane's tab
                         // list; a plain press just switches to that tab.
-                        if let Some(mut td) = self.tab_drag.take() {
+                        if let Some(td) = self.tab_drag.take() {
                             window.set_cursor(CursorIcon::Default);
                             // 탭 알약을 사이드바의 **다른 방 카드**에 놓았다 — 그 방으로
                             // 옮긴다. 헤더 드래그와 같은 자리(사이드바 드롭 최우선)에 둬야
@@ -6385,6 +6329,12 @@ impl ApplicationHandler<UserEvent> for App {
                                     return;
                                 }
                             }
+                            if let Some((target, slot)) = td.active.then(|| self.tab_strip_slot()).flatten() {
+                                self.commit_tab_drop(&td.pane, td.from, &target, Some(slot));
+                                self.chrome_dirty = true;
+                                window.request_redraw();
+                                return;
+                            }
                             // 라이브로 옮기던 단일탭 pane 을 타깃 중앙에 놓았다 —
                             // split 이 아니라 그 pane 의 탭으로 들어간다. 라이브가
                             // 걸린 드래그(drag_orig_layout 이 있는 경우)는 여기서
@@ -6420,28 +6370,13 @@ impl ApplicationHandler<UserEvent> for App {
                                 None
                             };
                             if let Some((target, zone)) = body_drop {
-                                // Center on header = tab merge — route
-                                // through the cross-pane path below by
-                                // rewriting drop_pane; Center on self
-                                // cancels (drop on own header is a no-op).
                                 if zone == DropZone::Center {
                                     if target != td.pane {
-                                        let dst_len = self
-                                            .ws
-                                            .lock()
-                                            .unwrap()
-                                            .panes
-                                            .get(&target)
-                                            .map(|p| p.tabs.len())
-                                            .unwrap_or(0);
-                                        td.drop_pane = target.clone();
-                                        td.target = dst_len;
-                                    } else {
-                                        self.chrome_dirty = true;
-                                        window.request_redraw();
-                                        return;
+                                        self.commit_tab_drop(&td.pane, td.from, &target, None);
                                     }
-                                    // Fall through to cross_pane merge.
+                                    self.chrome_dirty = true;
+                                    window.request_redraw();
+                                    return;
                                 } else {
                                     let src_tab_count = self
                                         .ws
@@ -6489,94 +6424,10 @@ impl ApplicationHandler<UserEvent> for App {
                                     }
                                 }
                             }
-                            let cross_pane = td.active && td.drop_pane != td.pane;
-                            if cross_pane {
-                                // Move the tab to another pane. We do this in
-                                // 3 steps:
-                                //   1. lift the PaneTab out of source.tabs
-                                //   2. update pid_to_pane so future PTY output
-                                //      routes to the destination pane
-                                //   3. insert at the target index in dest.tabs;
-                                //      if source ends up empty, collapse the
-                                //      source pane out of the layout entirely
-                                let mut moved_pid: Option<String> = None;
-                                let mut moved: Option<PaneTab> = None;
-                                let mut src_empty = false;
-                                {
-                                    let mut ws = self.ws.lock().unwrap();
-                                    if let Some(src) = ws.panes.get_mut(&td.pane) {
-                                        let n = src.tabs.len();
-                                        if td.from < n {
-                                            let tab = src.tabs.remove(td.from);
-                                            moved_pid = tab.pid.clone();
-                                            moved = Some(tab);
-                                            if td.from < src.active_tab && src.active_tab > 0 {
-                                                src.active_tab -= 1;
-                                            }
-                                            if src.active_tab >= src.tabs.len()
-                                                && !src.tabs.is_empty()
-                                            {
-                                                src.active_tab = src.tabs.len() - 1;
-                                            }
-                                            src.dirty = true;
-                                            src_empty = src.tabs.is_empty();
-                                        }
-                                    }
-                                    if let (Some(tab), Some(pid)) =
-                                        (moved.take(), moved_pid.clone())
-                                    {
-                                        // 목적지 PaneState 는 첫 화면 프레임이 와야 생긴다
-                                        // (split 직후엔 아직 없다). 없다고 탭을 버리면 그
-                                        // 학생은 PTY 만 돌고 어느 탭에도 없는 고아가 된다 —
-                                        // 누를 수도, 저장할 수도 없다(2026-09-14 실측:
-                                        // 되살린 학생 넷이 방을 옮기다 전부 이렇게 됐다).
-                                        // 자리를 먼저 세우고 넣는다.
-                                        let dst = ws.pane_mut(&td.drop_pane);
-                                        let to = td.target.min(dst.tabs.len());
-                                        dst.tabs.insert(to, tab);
-                                        dst.active_tab = to;
-                                        dst.dirty = true;
-                                        // Re-bind the pid to the new outer.
-                                        ws.pid_to_pane.insert(pid, td.drop_pane.clone());
-                                    }
-                                    if src_empty {
-                                        // Source has no tabs left — drop the
-                                        // outer entry so remove_pane below can
-                                        // collapse the layout cleanly.
-                                        ws.panes.remove(&td.pane);
-                                    }
-                                }
-                                if src_empty {
-                                    // Source is empty because every tab — INCLUDING the
-                                    // primary whose pid equalled the outer id — went to
-                                    // dest. `remove_pane` would kill self.pty[outer]
-                                    // here, which is the very PtySession we just handed
-                                    // to dest. Use a layout-only collapse that leaves
-                                    // self.pty / image textures / markdown untouched
-                                    // since those resources now belong to dest.
-                                    self.collapse_layout_only(&td.pane);
-                                }
-                                // Focus the destination pane so the moved
-                                // tab is immediately interactive.
-                                self.focus_pane(&td.drop_pane);
-                            } else if let Ok(mut ws) = self.ws.lock() {
+                            if !td.active {
+                                let mut ws = self.ws.lock().unwrap();
                                 if let Some(pane) = ws.panes.get_mut(&td.pane) {
-                                    let n = pane.tabs.len();
-                                    if td.active && n > 1 {
-                                        let from = td.from.min(n - 1);
-                                        let mut to = td.target.min(n);
-                                        if to > from {
-                                            to -= 1;
-                                        }
-                                        let item = pane.tabs.remove(from);
-                                        let to = to.min(pane.tabs.len());
-                                        pane.tabs.insert(to, item);
-                                        // Dragging a tab selects it at its new spot.
-                                        pane.active_tab = to;
-                                    } else {
-                                        // Plain click → switch to the pressed tab.
-                                        pane.active_tab = td.from.min(n.saturating_sub(1));
-                                    }
+                                    pane.active_tab = td.from.min(pane.tabs.len().saturating_sub(1));
                                     pane.dirty = true;
                                 }
                             }

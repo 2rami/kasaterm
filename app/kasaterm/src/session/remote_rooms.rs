@@ -440,7 +440,18 @@ impl App {
                 Some((leaf.clone(), rids))
             }).collect()
         };
-        if let Some((leaf, idx, rid)) = view_tab_to_unfold(&per_leaf, panes) {
+        let feed_has_members = kasa_device::machines::find(label).is_some_and(|machine| {
+            if !kasa_remote::layout_watch::is_live(&machine.base) {
+                return false;
+            }
+            let ids: Vec<_> = per_leaf.iter().flat_map(|(_, tabs)| tabs.iter().flatten()).collect();
+            kasa_remote::layout_watch::settled(&machine.base).is_none_or(|(_, rooms)| {
+                !ids.is_empty() && rooms.iter().any(|room| {
+                    ids.iter().all(|id| room.members.values().any(|tabs| tabs.contains(id)))
+                })
+            })
+        });
+        if let Some((leaf, idx, rid)) = (!feed_has_members).then(|| view_tab_to_unfold(&per_leaf, panes)).flatten() {
             eprintln!("[view] {label} {rid} 는 원본에선 칸 — 탭을 칸으로 편다");
             self.unfold_view_tab(window, &leaf, idx);
             return true;
@@ -479,6 +490,7 @@ impl App {
                 self.remove_pane(leaf);
                 return true;
             }
+            if feed_has_members { continue; }
             let Some(outer_rid) = row.get("tab_of").and_then(|v| v.as_str()).filter(|s| !s.is_empty()) else { continue };
             let Some(outer) = outer_of.get(outer_rid).cloned().filter(|o| o != leaf) else { continue };
             eprintln!("[view] {label} {rid} 는 원본에선 {outer_rid} 의 탭 — 옆 칸을 탭으로 접는다");
@@ -744,12 +756,7 @@ impl App {
             let per_leaf: Vec<(String, Vec<String>)> = {
                 let ws = self.ws.lock().unwrap();
                 self.window_leaves(i).into_iter().map(|leaf| {
-                    let mut ids: Vec<String> = ws.panes.get(&leaf)
-                        .map(|p| p.tabs.iter().filter_map(|t| t.pid.clone()).collect())
-                        .unwrap_or_default();
-                    if ids.first() != Some(&leaf) && !ids.iter().any(|id| id == &leaf) {
-                        ids.insert(0, leaf.clone());
-                    }
+                    let ids = crate::mirror_layout::leaf_ptys(&ws, &leaf);
                     (leaf, ids)
                 }).collect()
             };
@@ -758,8 +765,8 @@ impl App {
             for (leaf, ids) in &per_leaf {
                 for (k, id) in ids.iter().enumerate() {
                     let Some(info) = kasa_remote::remote::remote_info(id) else { continue };
+                    outer_of.insert(info.remote_id.clone(), leaf.clone());
                     if k == 0 {
-                        outer_of.insert(info.remote_id.clone(), leaf.clone());
                         if let Some(w) = kasa_device::machines::cached_pane(&label, &info.remote_id)
                             .and_then(|row| row.get("window").and_then(|v| v.as_u64()))
                         {

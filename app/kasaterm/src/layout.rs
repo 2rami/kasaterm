@@ -3786,6 +3786,12 @@ for p in glob.glob(os.path.join(d, '*.json')):
             self.pty_layout = Some(orig);
         }
         self.drag_live_applied = None;
+        if self.remote_view_of_window(self.active_window).is_some()
+            && self.ws.lock().unwrap().panes.get(moving).is_some_and(|pane| pane.tabs.len() == 1)
+        {
+            self.commit_tab_drop(moving, 0, &dst, None);
+            return true;
+        }
         self.merge_pane_into_tabs(moving, &dst)
     }
     pub(crate) fn update_live_drag(&mut self) {

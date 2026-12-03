@@ -149,6 +149,15 @@ pub fn dispatch(backend: &dyn Backend, req: Request) -> Response {
         "surface.report_cwd" => surface_report_cwd(backend, id, &req.params),
         "surface.swap" => surface_swap(backend, id, &req.params),
         "surface.move" => surface_move(backend, id, &req.params),
+        "surface.place_tab" => {
+            match serde_json::from_value::<crate::backend::TabPlacement>(req.params) {
+                Ok(placement) => match backend.place_tab(placement) {
+                    Ok(()) => Response::success(id, json!({"ok": true})),
+                    Err(error) => backend_err(id, error),
+                },
+                Err(error) => param_err(id, &error.to_string()),
+            }
+        }
         "surface.new_tab" => match backend.new_tab(
             req.params.get("outer").and_then(|v| v.as_str()),
             // 기본 no-focus: 자동화가 자기 pane 탭에 서브에이전트를 띄울 때 부모

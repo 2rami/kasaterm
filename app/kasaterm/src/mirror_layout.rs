@@ -39,14 +39,13 @@ fn same_layout(a: &kasa_pty::PtyLayout, b: &kasa_pty::PtyLayout) -> bool {
 }
 
 /// leaf 에 든 PTY 번호들 — 탭을 빼낸 자리는 leaf 번호와 PTY 번호가 다르다.
-fn leaf_ptys(ws: &Workspace, leaf: &str) -> Vec<String> {
-    let mut ids: Vec<String> = ws.panes.get(leaf)
-        .map(|p| p.tabs.iter().filter_map(|t| t.pid.clone()).collect())
+pub(crate) fn leaf_ptys(ws: &Workspace, leaf: &str) -> Vec<String> {
+    let ids: Vec<String> = ws.panes.get(leaf)
+        .map(|pane| pane.tabs.iter().filter_map(|tab| {
+            tab.pid.clone().or_else(|| tab.term().is_some().then(|| leaf.to_string()))
+        }).collect())
         .unwrap_or_default();
-    if !ids.iter().any(|id| id == leaf) {
-        ids.insert(0, leaf.to_string());
-    }
-    ids
+    if ids.is_empty() { vec![leaf.to_string()] } else { ids }
 }
 
 /// 원본 leaf 에 든 PTY 번호들. 옛 원본이 `members` 를 비웠으면 leaf 번호 하나.
@@ -55,6 +54,25 @@ fn source_ptys<'a>(room: &'a kasa_wire::layout_feed::Room, leaf: &'a str) -> Vec
         Some(ids) if !ids.is_empty() => ids.iter().map(String::as_str).collect(),
         _ => vec![leaf],
     }
+}
+
+type ViewTabs = HashMap<String, (String, String)>;
+
+fn ordered_view_groups(
+    room: &kasa_wire::layout_feed::Room,
+    viewers: &ViewTabs,
+) -> Option<Vec<(String, Vec<String>)>> {
+    let mut groups = Vec::new();
+    let mut seen = HashSet::new();
+    for leaf in room.tree.leaves() {
+        let ids = source_ptys(room, leaf).into_iter().filter_map(|id| {
+            viewers.get(id).filter(|_| seen.insert(id)).map(|(_, pid)| pid.clone())
+        }).collect::<Vec<_>>();
+        if !ids.is_empty() {
+            groups.push((leaf.to_string(), ids));
+        }
+    }
+    (seen.len() == viewers.len()).then_some(groups)
 }
 
 thread_local! {
@@ -127,6 +145,10 @@ impl App {
             }
             live.insert(i);
             let Some((stamp, rooms)) = kasa_remote::layout_watch::settled(&base) else { continue };
+            if self.apply_view_tab_groups(i, &base, &rooms) {
+                changed_any = true;
+                changed_active |= i == self.active_window;
+            }
             let Some((fresh, shape)) = self.project_source_room(i, &base, &rooms) else { continue };
             let mut hasher = std::collections::hash_map::DefaultHasher::new();
             (stamp, shape).hash(&mut hasher);
@@ -151,6 +173,7 @@ impl App {
             }
             let (cols, rows) = self.window_cells();
             self.resize_backend(cols, rows);
+            self.handoff_ime_to_active_surface();
         }
         if changed_any {
             self.publish_pty_layout();
@@ -161,6 +184,92 @@ impl App {
             }
         }
         live
+    }
+
+    fn apply_view_tab_groups(&mut self, window: usize, base: &str, rooms: &[kasa_wire::layout_feed::Room]) -> bool {
+        let leaves = self.window_leaves(window);
+        let Some(current) = ({
+            let ws = self.ws.lock().unwrap();
+            leaves.iter().map(|leaf| {
+                let tabs = &ws.panes.get(leaf)?.tabs;
+                Some((leaf.clone(), tabs.iter().map(|tab| tab.pid.as_ref().unwrap_or(leaf).clone()).collect::<Vec<_>>()))
+            }).collect::<Option<HashMap<_, _>>>()
+        }) else { return false };
+        let mut viewers = ViewTabs::new();
+        let mut owners = HashMap::new();
+        for (outer, pids) in &current {
+            for pid in pids {
+                let Some(info) = kasa_remote::remote::remote_info(pid) else { return false };
+                if !info.view || !kasa_device::machines::same_machine_bases(&info.base, base)
+                    || viewers.insert(info.remote_id, (outer.clone(), pid.clone())).is_some() {
+                    return false;
+                }
+                owners.insert(pid.clone(), outer.clone());
+            }
+        }
+        if viewers.len() < 2 { return false; }
+        let mut matches = rooms.iter().filter_map(|room| ordered_view_groups(room, &viewers).map(|groups| (room, groups)));
+        let Some((room, groups)) = matches.next() else { return false };
+        if matches.next().is_some() { return false; }
+        if current.len() == groups.len() && groups.iter().all(|(_, pids)| {
+            current.get(&owners[&pids[0]]) == Some(pids)
+        }) {
+            return false;
+        }
+
+        let mut used = HashSet::new();
+        let mut projected = HashMap::new();
+        let mut plan = Vec::new();
+        for (source_leaf, pids) in groups {
+            let preferred = viewers.get(&source_leaf).filter(|(_, pid)| pids.contains(pid))
+                .map(|(outer, _)| outer);
+            let outer = preferred.into_iter().chain(pids.iter().map(|pid| &owners[pid]))
+                .find(|outer| !used.contains(*outer)).cloned()
+                .unwrap_or_else(|| self.alloc_pane_id());
+            used.insert(outer.clone());
+            projected.insert(source_leaf, outer.clone());
+            plan.push((outer, pids));
+        }
+        let Some(tree) = project(&room.tree, &mut |leaf| projected.get(leaf).cloned()) else { return false };
+        let active = window == self.active_window;
+        {
+            let mut ws = self.ws.lock().unwrap();
+            let focus_pid = ws.active_pane.as_ref().filter(|leaf| current.contains_key(*leaf))
+                .map(|leaf| ws.active_tab_pid(leaf));
+            let mut original = HashMap::new();
+            let mut tabs = HashMap::new();
+            let mut selected = HashSet::new();
+            for leaf in leaves {
+                let mut pane = ws.panes.remove(&leaf).unwrap();
+                let old_tabs = std::mem::take(&mut pane.tabs);
+                if let Some(pid) = current[&leaf].get(pane.active_tab) {
+                    selected.insert(pid.clone());
+                }
+                for (pid, mut tab) in current[&leaf].iter().cloned().zip(old_tabs) {
+                    tab.pid = Some(pid.clone());
+                    tabs.insert(pid, tab);
+                }
+                original.insert(leaf, pane);
+            }
+            for (outer, pids) in plan {
+                let mut pane = original.remove(&outer).unwrap_or_default();
+                let keep = pids.iter().position(|pid| Some(pid) == focus_pid.as_ref());
+                if active && keep.is_some() {
+                    ws.active_pane = Some(outer.clone());
+                }
+                pane.active_tab = keep.or_else(|| pids.iter().position(|pid| selected.contains(pid))).unwrap_or(0);
+                pane.tabs = pids.into_iter().map(|pid| tabs.remove(&pid).unwrap()).collect();
+                pane.dirty = true;
+                ws.panes.insert(outer, pane);
+            }
+            ws.rebuild_pid_map();
+        }
+        if active {
+            self.pty_layout = Some(tree);
+        } else {
+            self.windows[window] = Some(tree);
+        }
+        true
     }
 
     /// `i` 번 보기 창에 앉힐 트리와, 그 판정에 쓴 이쪽 구성. 이쪽 leaf 가 원본 방 하나에
@@ -240,6 +349,32 @@ mod tests {
         let want = split(SplitDir::Vertical, 0.6, PtyLayout::single("%10"), PtyLayout::single("%30"));
         assert!(same_layout(&partial, &want));
         assert!(project(&source, &mut |_| None).is_none());
+    }
+
+    #[test]
+    fn tab_groups_follow_origin_order_even_when_the_outer_id_becomes_a_tab() {
+        let room = kasa_wire::layout_feed::Room {
+            window: 1,
+            tree: PtyLayout::single("%1"),
+            members: [("%1".into(), vec!["%3".into(), "%1".into(), "%2".into()])].into(),
+        };
+        let viewers = [
+            ("%1".into(), ("%10".into(), "%10".into())),
+            ("%2".into(), ("%10".into(), "%20".into())),
+            ("%3".into(), ("%30".into(), "%30".into())),
+        ].into();
+        assert_eq!(ordered_view_groups(&room, &viewers), Some(vec![
+            ("%1".into(), vec!["%30".into(), "%10".into(), "%20".into()]),
+        ]));
+        let mut split_room = room;
+        split_room.tree = split(SplitDir::Vertical, 0.5, PtyLayout::single("%3"), PtyLayout::single("%1"));
+        split_room.members.insert("%1".into(), vec!["%2".into(), "%1".into()]);
+        assert_eq!(ordered_view_groups(&split_room, &viewers), Some(vec![
+            ("%3".into(), vec!["%30".into()]),
+            ("%1".into(), vec!["%20".into(), "%10".into()]),
+        ]));
+        split_room.tree = PtyLayout::single("%1");
+        assert_eq!(ordered_view_groups(&split_room, &viewers), None);
     }
 
     #[test]

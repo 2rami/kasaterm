@@ -42,7 +42,7 @@ pub fn needs_ready(method: &str) -> bool {
         | "surface.send_text" | "surface.launch" | "surface.server" | "surface.paste" | "surface.send_key" | "surface.send_raw"
         | "surface.close" | "surface.close_checked" | "surface.close_idle_checked" | "surface.reopen_checked"
         | "surface.dock" | "surface.undock" | "surface.rename" | "surface.set_color" | "surface.repersona"
-        | "surface.swap" | "surface.move" | "surface.new_tab" | "surface.resize_divider" | "surface.set_ratio" | "surface.set_ratio_between"
+        | "surface.swap" | "surface.move" | "surface.place_tab" | "surface.new_tab" | "surface.resize_divider" | "surface.set_ratio" | "surface.set_ratio_between"
         | "surface.open_preview" | "surface.open_url" | "app.open_document" | "web.drive"
         | "session.new" | "session.switch" | "session.close" | "session.resume"
         | "window.new" | "window.switch" | "window.close" | "window.close_checked" | "window.reorder" | "window.rename"

@@ -647,6 +647,15 @@ pub struct CharacterSave {
     pub raw_yaml: bool,
 }
 
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+pub struct TabPlacement {
+    pub source: String,
+    pub source_key: String,
+    pub anchor: String,
+    pub anchor_key: String,
+    pub append: bool,
+}
+
 pub trait Backend: Send + Sync {
     fn list_workspaces(&self) -> Result<Vec<WorkspaceInfo>>;
     fn current_workspace(&self) -> Result<Option<WorkspaceInfo>>;
@@ -997,6 +1006,9 @@ pub trait Backend: Send + Sync {
         _direction: SplitDirection,
     ) -> Result<()> {
         anyhow::bail!("move_surface unsupported by this backend")
+    }
+    fn place_tab(&self, _placement: TabPlacement) -> Result<()> {
+        anyhow::bail!("place_tab unsupported by this backend")
     }
     /// `outer` **안에 새 탭**을 연다 — 쪼개지 않으므로 화면이 안 줄어든다. `outer` 가
     /// None 이면 포커스된 pane. 새 탭의 surface 를 돌려준다(부른 쪽이 거기에 명령을

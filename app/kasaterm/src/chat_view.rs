@@ -524,8 +524,8 @@ fn chat_frame_key(chat: &ChatPane, src: &TerminalPane, name: Option<&str>, cols:
 }
 
 pub(crate) fn bottom_region(rows: &[Vec<GridCell>]) -> Option<usize> {
-    if rows.is_empty() {
-        return None;
+    if let Some(top) = crate::screenread::command_panel_top(rows) {
+        return Some(top);
     }
     let top = match crate::screenread::prompt_box(rows) {
         Some(crate::screenread::PromptBox::Bordered { top, .. }) => top,
@@ -1284,6 +1284,26 @@ mod tests {
         assert_eq!(bottom_region(&s), Some(2));
         let idle = screen(&["⏺ 답", "", "", &rule, "❯ ", &rule, "  상태줄"], 40);
         assert_eq!(bottom_region(&idle), Some(3));
+    }
+
+    #[test]
+    fn slash_suggestions_above_the_claude_composer_remain_visible() {
+        let rule = "─".repeat(60);
+        let s = screen(&["answer", "", "  ❯ /model    Switch model",
+            "    /effort   Set the model's effort level", &rule, "❯ /mod", &rule, "  auto mode on"], 60);
+        assert_eq!(bottom_region(&s), Some(2));
+    }
+
+    #[test]
+    fn claude_model_and_effort_panels_keep_the_title_and_footer() {
+        let rule = "▔".repeat(64);
+        for title in ["  Select model", "  Effort"] {
+            let rows = ["answer", "", &rule, title, "", "  ❯ 1. Default (recommended)",
+                "  s to use this session only · Enter to save · Esc to cancel"];
+            let s = screen(&rows, 64);
+            let top = bottom_region(&s).unwrap();
+            assert_eq!((top, band_end(&s, top, 5)), (2, 7));
+        }
     }
 
     #[test]

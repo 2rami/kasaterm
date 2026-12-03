@@ -184,7 +184,7 @@ fn rule(row: &[GridCell], src_cols: usize, cols: usize) -> Option<Vec<Glyph>> {
     let marks: Vec<usize> = (0..row.len()).filter(|&i| !matches!(row[i].ch, ' ' | '\0')).collect();
     let first = *marks.first()?;
     let dash = row[first].clone();
-    if !matches!(dash.ch, '─' | '━' | '═' | '╌' | '╍' | '┄' | '┅' | '┈' | '┉') {
+    if !matches!(dash.ch, '─' | '━' | '═' | '╌' | '╍' | '┄' | '┅' | '┈' | '┉' | '▔') {
         return None;
     }
     let glyph = |cell: &GridCell| Glyph { cell: cell.clone(), width: 1, at: None };

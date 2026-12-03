@@ -45,7 +45,7 @@ fn finish_line(line: &mut ProjectedLine, cols: usize, fill: &GridCell, soft_wrap
 /// and ordinary hard line breaks are not inferred to be paragraphs.
 fn rule_cell(row: &[GridCell]) -> Option<&GridCell> {
     let first = row.first()?;
-    if !matches!(first.ch, '─' | '━' | '═' | '╌' | '╍' | '┄' | '┅' | '┈' | '┉' | '-' | '=') { return None; }
+    if !matches!(first.ch, '─' | '━' | '═' | '╌' | '╍' | '┄' | '┅' | '┈' | '┉' | '▔' | '-' | '=') { return None; }
     // Table separators use spaces to keep column boundaries. Only a rule
     // covering every source cell is safe to stretch across the viewer.
     (row.len() >= 3 && row.iter().all(|cell| cell.ch == first.ch)).then_some(first)
@@ -457,6 +457,11 @@ pub(crate) fn project_session_history_target(
     let source: Vec<_> = snapshot.screen.dirty.into_iter().map(|(_, row)| row).collect();
     let history_offset = snapshot.display_offset;
     let live = snapshot.live;
+    if let Some(top) = crate::screenread::command_panel_top(&live) {
+        let mut view = project(&live, cursor, cols, rows, Some(top), None);
+        view.top_abs = view.top_source_row.map(|r| snapshot.history_size as i64 + r as i64);
+        return Some(view);
+    }
     if history_offset == 0 && !crate::screenread::pinned_input_top(&live)
         .is_some_and(|top| top <= cursor.0) {
         let view = project(&source, cursor, cols, rows, None, scroll);

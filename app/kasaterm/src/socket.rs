@@ -2427,6 +2427,14 @@ impl Backend for PtyBackend {
         }
     }
 
+    fn place_tab(&self, placement: kasa_socket::backend::TabPlacement) -> Result<()> {
+        self.prepare_action()?;
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.proxy.send_event(UserEvent::SocketPlaceTab(placement, tx))?;
+        rx.recv_timeout(std::time::Duration::from_secs(8))?
+            .map_err(anyhow::Error::msg)
+    }
+
     fn close_window(&self, idx: usize) -> Result<()> {
         self.prepare_action()?;
         // 방(창) 닫기 — 폰 허브의 「방 닫기」가 `/cmd` 로 부른다(2026-09-07). 결과를

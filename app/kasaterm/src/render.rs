@@ -1671,8 +1671,9 @@ impl App {
         // 항상, tab 드래그는 단일탭 pane 일 때. 진짜 reflow 가 곧 피드백이므로 파란
         // drop-zone 박스를 띄우지 않는다 — 박스는 라이브가 아닌 tab 드래그(멀티탭
         // 탭 추출)에만 남긴다.
+        let strip_drop = tab_drag_active.then(|| self.tab_strip_slot()).flatten();
         let live_drag = header_drag_active
-            || self
+            || (strip_drop.is_none() && self.remote_view_of_window(self.active_window).is_none() && self
                 .tab_drag
                 .as_ref()
                 .map(|t| {
@@ -1684,7 +1685,7 @@ impl App {
                             .and_then(|w| w.panes.get(&t.pane).map(|p| p.tabs.len() <= 1))
                             .unwrap_or(true)
                 })
-                .unwrap_or(false);
+                .unwrap_or(false));
         // 중앙("안에 넣기") 프리뷰는 라이브 드래그에서도 박스를 띄운다 — 소스가
         // 그리드에서 빠지는 것만으론 *어느* pane 안으로 들어가는지 안 보인다.
         let live_center = self
@@ -1698,29 +1699,7 @@ impl App {
         //   - body Center / split            → rectangle overlay
         // 두 인디케이터가 동시에 뜨지 않게 mutually exclusive.
         let current_zone = self.drop_target_at(self.cursor_px.0, self.cursor_px.1);
-        let cursor_on_header = matches!(current_zone, Some((_, DropZone::Center))) && {
-            // 헤더 = pane_top ~ pane_top + header_band. body_top
-            // 10px 위까지 관대 (좁은 헤더에서 마우스 못 맞추는 거 방지).
-            let cur_y = self.cursor_px.1;
-            let leaves = self
-                .pty_layout
-                .as_ref()
-                .map(|t| t.leaves().len())
-                .unwrap_or(1);
-            let header_band = if leaves > 1 { PANE_HEADER_HEIGHT } else { 0.0 };
-            current_zone
-                .as_ref()
-                .and_then(|(id, _)| {
-                    let tree = self.pty_layout.as_ref()?;
-                    let (cols, rows) = self.window_cells();
-                    tree.leaf_rects(cols, rows)
-                        .into_iter()
-                        .find(|(i, ..)| i == id)
-                        .map(|(_, _, cy, _, _)| TITLE_HEIGHT + cy as f32 * self.cell.h)
-                })
-                .map(|pane_top| cur_y < pane_top + header_band + 10.0)
-                .unwrap_or(false)
-        };
+        let cursor_on_header = strip_drop.is_some();
         // Overlay shows when cursor is over a pane BODY (split zone or
         // body-Center). Header-Center routes to the strip insertion bar.
         let zone_overlay_active = tab_drag_active && current_zone.is_some() && !cursor_on_header;
@@ -3591,7 +3570,7 @@ impl App {
                 .tab_drag
                 .as_ref()
                 .filter(|d| d.active && !zone_overlay_active)
-                .map(|d| (d.drop_pane.clone(), d.target));
+                .and(strip_drop);
             // (source_pane, source_idx) — the tab being lifted. The source
             // tab is drawn at reduced alpha so it reads as "in transit"
             // while the user drags it into another strip.
