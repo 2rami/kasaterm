@@ -11,7 +11,18 @@
 }
 
 # 미니 debimarlene Caddy(8090)가 Host 로 가른다 — 뎁마 대시보드·웹패널, 나쵸 웹, mm. 미니 launchd com.geono.kasa-seoul-web-tunnel.
-debimarlene.com, www.debimarlene.com, panel.debimarlene.com, nacho.debimarlene.com, mm.debimarlene.com {
+# 개인 페이지(/whoami)와 포트폴리오는 이름 사이트 2rami.dev 로 옮겼다(2026-12-03). 지원서에 나간 옛 주소는 페이지만 넘기고,
+# 파일(확장자 있는 길)은 그대로 준다 — 캐시된 옛 HTML 이 부르는 모듈 스크립트가 다른 출처로 넘겨지면 CORS 로 막힌다.
+debimarlene.com, www.debimarlene.com {
+	@moved {
+		path /whoami /whoami/* /portfolio /portfolio/*
+		not path_regexp \.[A-Za-z0-9]+$
+	}
+	redir @moved https://2rami.dev{uri} 302
+	import tunneled 18890
+}
+
+panel.debimarlene.com, nacho.debimarlene.com, mm.debimarlene.com {
 	import tunneled 18890
 }
 
@@ -23,8 +34,11 @@ https:// {
 }
 
 # geono 허브 — 미니 :4749(geono-hub scripts/serve-public.sh), 미니 웹 터널 com.geono.kasa-seoul-web-tunnel.
-# 새 이름도 Host 를 그대로 넘긴다 — 허브가 접속한 이름으로 패스키 RP ID 를 고른다.
-geono.debimarlene.com, geono.2rami.dev {
+# 2026-12-03 부터 허브는 2rami.dev 맨 앞에 선다(아래). 옛 두 이름은 화면만 2rami.dev 로 넘기고 /api/* 는 그대로 받는다 —
+# kasaframe 원격 서랍의 기본 주소가 옛 이름이고, 다른 출처로 넘기면 fetch 가 Authorization 을 떼어 토큰 쓰는 호출이 깨진다.
+geono.2rami.dev, geono.debimarlene.com {
+	@page not path /api/*
+	redir @page https://2rami.dev{uri} 308
 	import tunneled 18892
 }
 
@@ -38,6 +52,64 @@ geono.debimarlene.com, geono.2rami.dev {
 		header_up Host {args[1]}
 		header_up CF-Connecting-IP {remote_host}
 		flush_interval -1
+	}
+}
+
+# 뎁마 대시보드 앱(미니 Caddy 18890)은 Host 로 가르니 옛 이름으로 바꿔 넘긴다 — 2rami.dev 의 자기소개·지원용 덱이 그 앱 안에 있다
+(dashboard_app) {
+	reverse_proxy 127.0.0.1:18890 {
+		header_up Host debimarlene.com
+		header_up CF-Connecting-IP {remote_host}
+		flush_interval -1
+	}
+}
+
+# 이름 사이트 2rami.dev — 맨 앞은 허브(로그인 뒤). Host 를 그대로 넘긴다 — 허브가 이 이름으로 패스키 RP ID 를 고른다(미니 plist HUB_PUBLIC_ORIGINS).
+# 작업 목록·상세·아이콘은 이 서버 정적 폴더(/srv/2rami.dev, 2rami-dev 저장소 deploy.sh)에서, 자기소개(/whoami)와 지원용 덱(/portfolio/<이름>)은 뎁마 앱에서.
+www.2rami.dev {
+	tls {
+		on_demand
+	}
+	redir https://2rami.dev{uri} 308
+}
+
+2rami.dev {
+	tls {
+		on_demand
+	}
+	redir /portfolio /portfolio/ 308
+	# 아이콘(츠유) — 허브는 아이콘을 밝히지 않아 기본 /favicon.ico 를 부르고, 뎁마 앱 자기소개는 /icons/icon-192x192.png 를 부른다
+	@icon path /favicon.ico /apple-touch-icon.png /icons/icon-192x192.png
+	handle @icon {
+		root * /srv/2rami.dev/icon
+		# 예전 이 길로 뎁마 아이콘이 1년 immutable 로 나가 브라우저에 박혔다 — 아이콘은 늘 다시 묻게 한다
+		header Cache-Control "no-cache"
+		file_server
+	}
+	@site path /portfolio/ /portfolio/w/* /portfolio/_/*
+	handle @site {
+		root * /srv/2rami.dev
+		encode zstd gzip
+		header /portfolio/_/* Cache-Control "public, max-age=600"
+		file_server
+	}
+	# /fonts/ 는 허브(public/fonts)와 뎁마 앱이 둘 다 쓴다 — 뎁마 앱 글꼴은 그 앱 css(/assets/…)가 부르니 Referer 로 가른다
+	@dm_fonts {
+		path /fonts/*
+		header Referer */assets/*
+	}
+	handle @dm_fonts {
+		import dashboard_app
+	}
+	@dm path /whoami /whoami/* /portfolio/* /api/portfolio/* /assets/* /audio/*
+	handle @dm {
+		import dashboard_app
+	}
+	handle {
+		reverse_proxy 127.0.0.1:18892 {
+			header_up CF-Connecting-IP {remote_host}
+			flush_interval -1
+		}
 	}
 }
 
