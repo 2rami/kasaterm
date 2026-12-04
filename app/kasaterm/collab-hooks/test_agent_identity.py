@@ -1,13 +1,17 @@
 """Regression tests for pre-exec identity delivery. No real harness or user files."""
+import errno
 import importlib.util
+import io
 import json
 import os
 from pathlib import Path
 import socket
 import subprocess
+import sys
 import tempfile
 import threading
 import unittest
+from unittest.mock import patch
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from urllib.parse import parse_qs, urlparse
 
@@ -123,6 +127,51 @@ class IdentityTests(unittest.TestCase):
             new_app.shutdown()
             worker.join()
             new_app.server_close()
+
+    def test_busy_app_retries_the_same_launch_then_uses_its_identity(self):
+        queries = []
+        class Handler(BaseHTTPRequestHandler):
+            def do_POST(self):
+                queries.append(parse_qs(urlparse(self.path).query))
+                busy = len(queries) == 1
+                self.send_response(503 if busy else 200)
+                self.end_headers()
+                payload = {"error": "identity launch timed out"} if busy else {
+                    "character": "fixture", "persona": "current instructions", "slug": "fixture",
+                }
+                self.wfile.write(json.dumps(payload).encode())
+            def log_message(self, *args):
+                pass
+        with HTTPServer(("127.0.0.1", 0), Handler) as server:
+            worker = threading.Thread(target=server.serve_forever, daemon=True)
+            worker.start()
+            try:
+                with tempfile.TemporaryDirectory(prefix="kasaterm-identity-busy-") as tmp:
+                    env = dict(os.environ, KASATERM_PANE_ID="%test", KASATERM_SOCKET_PATH="",
+                               KASASPACE_MCP_PORT=str(server.server_port),
+                               KASATERM_PERSONA="stale instructions",
+                               HTTP_PROXY="http://127.0.0.1:1", NO_PROXY="", no_proxy="")
+                    result = subprocess.run([sys.executable, str(SCRIPT), "codex", tmp, "", "resume", SID],
+                                            env=env, capture_output=True, text=True, timeout=10, check=True)
+                    self.assertEqual((Path(result.stdout.strip()) / "persona").read_text(), "current instructions")
+                    self.assertEqual(len(queries), 2)
+                    self.assertEqual(queries[0], queries[1])
+                    self.assertTrue(queries[0]["launch_id"][0])
+                    self.assertEqual(queries[0]["sid"], [SID])
+            finally:
+                server.shutdown()
+                worker.join()
+
+    def test_temporary_transport_errors_and_unpublished_port_are_retried(self):
+        response = b'{"character":"fixture","persona":"","slug":"fixture"}'
+        busy = identity.urllib.error.URLError(OSError(errno.EMFILE, "too many open files"))
+        with (
+            patch.object(identity, "app_port", side_effect=[ConnectionError("port pending"), 8765, 8765, 8765]),
+            patch.object(identity.LOCAL_APP, "open", side_effect=[busy, TimeoutError(), io.BytesIO(response)]) as call,
+            patch.object(identity.time, "sleep"),
+        ):
+            self.assertEqual(identity.ask_app("surface=fixture")["character"], "fixture")
+            self.assertEqual(call.call_count, 3)
 
     def test_refused_identity_shows_the_app_reason(self):
         class Handler(BaseHTTPRequestHandler):

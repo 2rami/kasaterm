@@ -2952,6 +2952,7 @@ for p in glob.glob(os.path.join(d, '*.json')):
         // 칸 번호와 같은 이름의 PTY 가 **다른 칸**의 탭에 살면 그건 이 칸 것이 아니다 — 놓지 않는다.
         let hosted_elsewhere = self.ws.lock().unwrap().outer_for_pty(target).is_some_and(|o| o != target);
         if !hosted_elsewhere {
+            self.agent_identity_replays.remove(target);
             self.pty.remove(target);
             kasa_collab::surface_keys::remove(target);
         }
@@ -2974,6 +2975,7 @@ for p in glob.glob(os.path.join(d, '*.json')):
                 .collect()
         };
         for pid in &secondary_pids {
+            self.agent_identity_replays.remove(pid);
             self.pty.remove(pid);
             kasa_collab::surface_keys::remove(pid);
         }

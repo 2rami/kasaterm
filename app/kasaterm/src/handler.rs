@@ -1244,8 +1244,8 @@ impl ApplicationHandler<UserEvent> for App {
                 self.repersona_pane(&pane, &character);
                 return;
             }
-            UserEvent::SocketAgentIdentity(pane, sid, character, pid, reply) => {
-                let result = self.prepare_agent_identity(&pane, &sid, &character, *pid)
+            UserEvent::SocketAgentIdentity(pane, sid, character, pid, launch_id, reply) => {
+                let result = self.prepare_agent_identity_request(&pane, &sid, &character, *pid, &launch_id)
                     .map_err(|error| error.to_string());
                 let _ = reply.send(result);
                 return;

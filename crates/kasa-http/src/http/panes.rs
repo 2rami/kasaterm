@@ -259,9 +259,20 @@ async fn agent_identity_handler(
             kasa_characters::character::mark_manual_pick(sid);
         }
     }
-    match backend.prepare_agent_identity(field("surface"), field("sid"), field("character"), field("pid").parse().unwrap_or(0)) {
+    match backend.prepare_agent_identity(
+        field("surface"), field("sid"), field("character"), field("pid").parse().unwrap_or(0), field("launch_id"),
+    ) {
         Ok(identity) => (axum::http::StatusCode::OK, Json(identity)),
-        Err(error) => (axum::http::StatusCode::BAD_REQUEST, Json(serde_json::json!({"error": error.to_string()}))),
+        Err(error) => {
+            let status = if error.downcast_ref::<std::io::Error>()
+                .is_some_and(|error| error.kind() == std::io::ErrorKind::TimedOut)
+            {
+                axum::http::StatusCode::SERVICE_UNAVAILABLE
+            } else {
+                axum::http::StatusCode::BAD_REQUEST
+            };
+            (status, Json(serde_json::json!({"error": error.to_string()})))
+        }
     }
 }
 

@@ -4,6 +4,8 @@
 Stdout is only an immutable launch directory; shell consumers never eval text.
 Failure stops bootstrap instead of quietly launching the previous student's voice.
 """
+import errno
+from http.client import IncompleteRead
 import json
 import os
 from pathlib import Path
@@ -17,6 +19,11 @@ import urllib.request
 import uuid
 
 RESTART_PATIENCE = 20.0
+# A peer lookup can take 1.5s before the GUI's 4s deadline starts.
+REQUEST_TIMEOUT = 7.0
+RETRYABLE_STATUS = {502, 503, 504}
+RETRYABLE_ERRNO = {errno.EAGAIN, errno.EMFILE, errno.ENFILE, errno.ETIMEDOUT}
+LOCAL_APP = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 
 def fresh_conversation(harness, args):
@@ -51,35 +58,52 @@ def session_id(harness, args, anchor):
 
 def app_port():
     socket = os.environ.get("KASATERM_SOCKET_PATH", "")
-    portfile = Path((socket[:-5] if socket.endswith(".sock") else socket) + ".mcp_port")
-    port = portfile.read_text().strip() if socket and portfile.is_file() else os.environ.get("KASASPACE_MCP_PORT", "")
-    if not port.isdigit():
-        raise ValueError("pane app port unavailable")
+    port = ""
+    if socket:
+        portfile = Path((socket[:-5] if socket.endswith(".sock") else socket) + ".mcp_port")
+        try:
+            port = portfile.read_text().strip()
+        except FileNotFoundError:
+            pass
+    port = port or os.environ.get("KASASPACE_MCP_PORT", "").strip()
+    if not port:
+        raise ConnectionError("pane app port unavailable")
+    if not port.isascii() or not port.isdigit() or not 0 < int(port) <= 65535:
+        raise ValueError("invalid pane app port")
     return int(port)
 
 
 def ask_app(query, patience=RESTART_PATIENCE):
-    # 앱이 재시작하는 순간에 실행이 겹치면 옛 앱이 요청을 읽기 전에 닫혀 연결이 끊긴다(ECONNRESET)
-    # 또는 거절된다. 새 앱이 뜰 시간을 주고, 포트가 바뀌었을 수 있어 매번 다시 읽는다.
-    # 앱이 요청을 처리했다면 대화 번호(sid)에 이름이 묶여 있어 다시 물어도 같은 이름이 온다.
+    # Read the port on each attempt because the old server may have closed
+    # before the new process publishes its listener.
     deadline = time.monotonic() + patience
     delay = 0.25
     while True:
-        request = urllib.request.Request(f"http://127.0.0.1:{app_port()}/agent-identity?{query}", data=b"", method="POST")
         try:
-            with urllib.request.urlopen(request, timeout=5) as response:
+            request = urllib.request.Request(
+                f"http://127.0.0.1:{app_port()}/agent-identity?{query}", data=b"", method="POST"
+            )
+            remaining = max(0.001, deadline - time.monotonic())
+            with LOCAL_APP.open(request, timeout=min(REQUEST_TIMEOUT, remaining)) as response:
                 return json.load(response)
         except urllib.error.HTTPError as error:
-            # 앱은 거절 이유를 본문에 싣는다. 상태 줄만 남기면 「HTTP Error 400」 말고는 단서가 없다.
-            try:
-                body = json.loads(error.read() or b"{}")
-            except ValueError:
-                body = {}
-            reason = body.get("error", "") if isinstance(body, dict) else ""
-            raise ValueError(f"앱이 거절함: {reason}" if reason else str(error)) from None
-        except (ConnectionError, urllib.error.URLError) as error:
-            if not isinstance(getattr(error, "reason", error), ConnectionError) or time.monotonic() + delay > deadline:
+            with error:
+                try:
+                    body = json.load(error)
+                except (ValueError, OSError, IncompleteRead):
+                    body = {}
+            reason = body.get("error") if isinstance(body, dict) else None
+            failure = ValueError(f"앱이 거절함: {reason}" if reason else str(error))
+            if error.code not in RETRYABLE_STATUS:
+                raise failure from None
+        except (OSError, IncompleteRead) as error:
+            failure = getattr(error, "reason", error)
+            if not isinstance(failure, (ConnectionError, TimeoutError, IncompleteRead)) and (
+                not isinstance(failure, OSError) or failure.errno not in RETRYABLE_ERRNO
+            ):
                 raise
+        if time.monotonic() + delay >= deadline:
+            raise failure from None
         time.sleep(delay)
         delay = min(delay * 2, 2.0)
 
@@ -97,6 +121,7 @@ def main():
     # resumed: 이 기기가 그 대화의 학생을 모르면 앱이 다른 기기에 묻는다 — 새 대화는 물을 것이 없다.
     query = urllib.parse.urlencode({"surface": pane, "sid": sid, "character": requested,
                                    "resumed": "" if fresh else "1",
+                                   "launch_id": str(uuid.uuid4()),
                                    "pid": os.environ.get("KASATERM_LAUNCH_PID", str(os.getppid()))})
     identity = ask_app(query)
     if not all(isinstance(identity.get(key), str) for key in ("character", "persona", "slug")) or not identity["character"]:

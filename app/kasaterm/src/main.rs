@@ -4006,7 +4006,7 @@ enum UserEvent {
     /// respawn 없는 재배정: 학생 명령(`시로코`)이 claude 실행 직전에 호출, persona
     /// 는 래퍼의 override 파일이 싣고 GUI 는 헤더·마커·세션바인딩만 갱신.
     SocketRepersona(String, String),
-    SocketAgentIdentity(String, String, String, u32, std::sync::mpsc::Sender<std::result::Result<serde_json::Value, String>>),
+    SocketAgentIdentity(String, String, String, u32, String, std::sync::mpsc::Sender<std::result::Result<serde_json::Value, String>>),
     /// `POST /session-close?idx=N` 위임 — 방(윈도우) 닫기(사용자). `close_window` 가
     /// 마지막 윈도우 가드·pane 정리. 닫기 실패(마지막)는 무시(프론트가 가드).
     SocketCloseRoom(usize),
@@ -5713,6 +5713,7 @@ struct App {
     pending_character: Option<String>,
     last_auto_character: Option<String>,
     pane_agent_launches: HashMap<String, u32>,
+    agent_identity_replays: HashMap<String, agent_identity::IdentityReplay>,
     /// 다음 split 이 셸을 띄울 폴더를 강제한다(`spawn_shell_pane` 이 세웠다 걷는다) —
     /// 다른 기계의 `to` 가 「이 폴더에서」를 실어 오는 유일한 길이다.
     pending_spawn_cwd: Option<String>,
@@ -6338,6 +6339,7 @@ impl App {
             pending_character: None,
             last_auto_character: None,
             pane_agent_launches: HashMap::new(),
+            agent_identity_replays: HashMap::new(),
             pending_spawn_cwd: None,
             remote_keep: std::collections::HashSet::new(),
             migrate_handoff: None,

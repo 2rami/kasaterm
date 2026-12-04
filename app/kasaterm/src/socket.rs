@@ -1353,13 +1353,17 @@ impl Backend for PtyBackend {
         Ok(())
     }
 
-    fn prepare_agent_identity(&self, surface: &str, sid: &str, requested: &str, pid: u32) -> Result<serde_json::Value> {
+    fn prepare_agent_identity(&self, surface: &str, sid: &str, requested: &str, pid: u32, launch_id: &str) -> Result<serde_json::Value> {
         let (tx, rx) = std::sync::mpsc::channel();
-        self.proxy.send_event(UserEvent::SocketAgentIdentity(surface.into(), sid.into(), requested.into(), pid, tx))
+        self.proxy.send_event(UserEvent::SocketAgentIdentity(surface.into(), sid.into(), requested.into(), pid, launch_id.into(), tx))
             .map_err(|_| anyhow::anyhow!("gui event loop gone"))?;
-        rx.recv_timeout(std::time::Duration::from_secs(4))
-            .map_err(|_| anyhow::anyhow!("identity launch timed out"))?
-            .map_err(anyhow::Error::msg)
+        match rx.recv_timeout(std::time::Duration::from_secs(4)) {
+            Ok(identity) => identity.map_err(anyhow::Error::msg),
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+                Err(std::io::Error::new(std::io::ErrorKind::TimedOut, "identity launch timed out").into())
+            }
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => Err(anyhow::anyhow!("gui event loop gone")),
+        }
     }
 
     /// 이사가 출발지의 캐릭터 테마 선택을 이 기계에 재현한다 — 설정 화면과 같은

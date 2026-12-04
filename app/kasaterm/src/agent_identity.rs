@@ -36,7 +36,40 @@ fn identity_json(roster: Option<&serde_json::Value>, name: &str, launch_token: &
         "model": model, "backend": backend, "launch_token": launch_token}))
 }
 
+pub(crate) struct IdentityReplay {
+    launch_id: String,
+    surface_key: String,
+    pid: u32,
+    reply: serde_json::Value,
+}
+
 impl App {
+    pub(crate) fn prepare_agent_identity_request(
+        &mut self, pane: &str, sid: &str, requested: &str, pid: u32, launch_id: &str,
+    ) -> anyhow::Result<serde_json::Value> {
+        if launch_id.is_empty() {
+            return self.prepare_agent_identity(pane, sid, requested, pid);
+        }
+        if let Some(previous) = self.agent_identity_replays.get(pane).filter(|entry| entry.launch_id == launch_id) {
+            anyhow::ensure!(
+                kasa_collab::surface_keys::get(pane).as_deref() == Some(previous.surface_key.as_str())
+                    && previous.pid == pid,
+                "launch identity has changed"
+            );
+            return Ok(previous.reply.clone());
+        }
+        // The GUI may finish after the HTTP reply times out. Reuse that
+        // snapshot so a retry cannot seat another student for the same run.
+        let reply = self.prepare_agent_identity(pane, sid, requested, pid)?;
+        self.agent_identity_replays.insert(pane.to_string(), IdentityReplay {
+            launch_id: launch_id.to_string(),
+            surface_key: kasa_collab::surface_keys::ensure(pane),
+            pid,
+            reply: reply.clone(),
+        });
+        Ok(reply)
+    }
+
     /// 이 pane 에 앉은 하네스 **아래에서** 뜬 실행(그 학생의 Bash 도구가 친 `claude --version` 같은 것)은
     /// 자리를 새로 받지 않고 앉은 학생을 빌린다. 받게 두면 그 짧은 실행이 끝날 때 자리째 걷혀, 계속 도는
     /// 원래 학생의 이름표가 비고 그 학생이 다음 pane 에 또 배정된다(2026-10-01 %14 아즈사).
@@ -166,6 +199,7 @@ impl App {
         for pane in finished {
             if self.pane_agent_launches.get(&pane).is_some_and(|pid| fresh.iter().any(|(p, _, _)| p == pid)) { continue; }
             self.pane_agent_launches.remove(&pane);
+            self.agent_identity_replays.remove(&pane);
             self.file_tree.instruction_launches.remove(&pane);
             self.pane_session_id.remove(&pane);
             // 자리를 비우기 전에 비석을 남긴다 — 이 자리가 닫히면 되살리기 줄이 이걸로
@@ -202,7 +236,10 @@ impl App {
         let sid = kasa_characters::character::new_session_id();
         kasa_characters::character::bind_session_character(&sid, "키리").unwrap();
         assert!(!self.ws.lock().unwrap().pane_character.contains_key(&pane), "empty shell has no student");
-        let resolved = self.prepare_agent_identity(&pane, &sid, "", std::process::id()).unwrap();
+        let pid = std::process::id();
+        let resolved = self.prepare_agent_identity_request(&pane, &sid, "", pid, "fixture-launch").unwrap();
+        let replay = self.prepare_agent_identity_request(&pane, &sid, "", pid, "fixture-launch").unwrap();
+        assert_eq!(resolved, replay, "the same transport request must reuse its persona and instruction token");
         assert_eq!(resolved["character"], "키리");
         assert!(resolved["persona"].as_str().unwrap().contains("작업실의 키리"));
         // The exact historical failure: late saved mapping replaces only the
