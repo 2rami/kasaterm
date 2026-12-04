@@ -788,20 +788,23 @@ class Server {
     return query == null ? u : u.replace(queryParameters: query);
   }
 
+  /// 원본 기기의 홈 폴더 — `~/` 로 시작하는 길은 원본만 푼다.
+  Future<String> homeDir({String? machine}) async {
+    final home = await _getJson(
+      'term/path',
+      query: {'path': '/'},
+      machine: machine,
+      timeout: const Duration(seconds: 15),
+    );
+    if (home is! Map || home['home'] is! String || (home['home'] as String).isEmpty) {
+      throw const ServerException('원본 기기의 홈 폴더를 찾지 못했어요');
+    }
+    return home['home'] as String;
+  }
+
   Future<Uint8List> resultFileBytes(String path, {String? machine}) async {
     if (path.startsWith('~/')) {
-      final home = await _getJson(
-        'term/path',
-        query: {'path': '/'},
-        machine: machine,
-        timeout: const Duration(seconds: 15),
-      );
-      if (home is! Map ||
-          home['home'] is! String ||
-          (home['home'] as String).isEmpty) {
-        throw const ServerException('원본 기기의 홈 폴더를 찾지 못했어요');
-      }
-      path = '${home['home']}/${path.substring(2)}';
+      path = '${await homeDir(machine: machine)}/${path.substring(2)}';
     }
     final http.Response response;
     try {
@@ -1670,10 +1673,11 @@ class Server {
   }
 
   /// 원본 기기 폴더 한 층과 줄마다 git 표시 — 빈 셸 명령 보기의 트리(`/term/tree?git=1`).
-  Future<List<TreeEntry>> shellTree(String path, {String? machine}) async {
+  /// 이름 후보만 볼 때는 [git] 을 끈다 — 원본이 git 을 돌지 않아 빠르다.
+  Future<List<TreeEntry>> shellTree(String path, {String? machine, bool git = true}) async {
     final body = await _getJson(
       'term/tree',
-      query: {'path': path, 'git': '1'},
+      query: {'path': path, if (git) 'git': '1'},
       machine: machine,
       timeout: const Duration(seconds: 15),
     );

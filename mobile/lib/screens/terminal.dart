@@ -909,6 +909,7 @@ class _TerminalScreenState extends State<TerminalScreen> {
                                     onTerminal: _showTerminal,
                                     onCommand: _runCommand,
                                     onDraft: _draftCommand,
+                                    input: _chatInput,
                                     bottomTick: _bottomTick,
                                     active: _paging || chat,
                                   ),

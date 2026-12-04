@@ -32,6 +32,7 @@ class ShellBlocksView extends StatefulWidget {
     required this.onTerminal,
     this.onCommand,
     this.onDraft,
+    this.input,
     this.bottomTick = 0,
     this.active = true,
   });
@@ -46,6 +47,9 @@ class ShellBlocksView extends StatefulWidget {
 
   /// 입력칸을 이 글로 채운다(보내지 않는다) — 추천 칩·카드 명령 누르기. 고쳐서 보낸다.
   final ValueChanged<String>? onDraft;
+
+  /// 명령 입력칸 — 치는 동안 칩 줄이 이어질 후보(지난 명령·폴더 이름)로 바뀐다.
+  final TextEditingController? input;
 
   /// 보낼 때마다 오른다 — 맨 아래로 내려간다.
   final int bottomTick;
@@ -90,11 +94,20 @@ class _ShellBlocksViewState extends State<ShellBlocksView> {
   /// 셸이 선 폴더 — 열린 파일 트리 시트가 이걸 따라 새 폴더를 편다.
   late final _cwd = ValueNotifier<String?>(widget.pane.cwd.isEmpty ? null : widget.pane.cwd);
 
+  /// 이름 후보용 폴더 목록 — 묵은 지 [_listFresh] 가 넘으면 다시 받는다.
+  static const _listFresh = Duration(seconds: 10);
+  final _lists = <String, ({DateTime at, List<TreeEntry> entries})>{};
+  final _listing = <String>{};
+  Timer? _listWait;
+  String? _home;
+  bool _homeAsked = false;
+
   @override
   void initState() {
     super.initState();
     BackgroundGrace.instance.addListener(_graceChanged);
     _scroll.addListener(_onScroll);
+    widget.input?.addListener(_onInput);
     if (widget.active) _start();
   }
 
@@ -103,11 +116,17 @@ class _ShellBlocksViewState extends State<ShellBlocksView> {
     super.didUpdateWidget(old);
     if (old.active != widget.active) _graceChanged();
     if (old.bottomTick != widget.bottomTick) _toBottom();
+    if (old.input != widget.input) {
+      old.input?.removeListener(_onInput);
+      widget.input?.addListener(_onInput);
+    }
   }
 
   @override
   void dispose() {
     _timer?.cancel();
+    _listWait?.cancel();
+    widget.input?.removeListener(_onInput);
     _cwd.dispose();
     BackgroundGrace.instance.removeListener(_graceChanged);
     _scroll.dispose();
@@ -163,7 +182,7 @@ class _ShellBlocksViewState extends State<ShellBlocksView> {
         _feed.merge(answer);
         _error = null;
       });
-      _cwd.value = _feed.cwd ?? (widget.pane.cwd.isEmpty ? null : widget.pane.cwd);
+      _cwd.value = _shellCwd;
       // 기다려 받은 바뀜이면 곧바로 다음 바뀜을 기다린다 — 타이머 박자를 안 기다린다.
       again = before != null && before != _feed.since && widget.active;
     } on ServerException catch (e) {
@@ -226,6 +245,90 @@ class _ShellBlocksViewState extends State<ShellBlocksView> {
     send(command);
   }
 
+  String? get _shellCwd => _feed.cwd ?? (widget.pane.cwd.isEmpty ? null : widget.pane.cwd);
+
+  CompletionTarget? _targetFor(String text) {
+    final cwd = _shellCwd;
+    return cwd == null ? null : completionTarget(text, cwd: cwd, home: _home);
+  }
+
+  /// 친 글이 바뀔 때 — 끝 낱말 자리의 폴더 목록이 없거나 묵었으면 잠깐 쉬었다 받는다(글자마다 묻지 않게).
+  void _onInput() {
+    final text = widget.input?.text ?? '';
+    if (!_homeAsked && text.startsWith('~/', lastWordStart(text))) {
+      _homeAsked = true;
+      unawaited(_askHome());
+    }
+    final target = _targetFor(text);
+    if (target == null || _listing.contains(target.dir)) return;
+    final have = _lists[target.dir];
+    if (have != null && DateTime.now().difference(have.at) < _listFresh) return;
+    _listWait?.cancel();
+    _listWait = Timer(const Duration(milliseconds: 120), () => unawaited(_listDir(target.dir)));
+  }
+
+  Future<void> _askHome() async {
+    try {
+      _home = await widget.server.homeDir(machine: widget.pane.machine);
+      if (mounted) _onInput();
+    } on ServerException {
+      // 홈을 모르면 `~/` 뒤 이름만 못 채운다.
+    }
+  }
+
+  Future<void> _listDir(String dir) async {
+    if (!_listing.add(dir)) return;
+    List<TreeEntry> entries = const [];
+    try {
+      entries = await widget.server.shellTree(dir, machine: widget.pane.machine, git: false);
+    } on ServerException {
+      // 아직 없는 폴더·끊김 — 지난 명령 후보만. 빈 목록도 적어 둬 글자마다 다시 묻지 않는다.
+    } finally {
+      _listing.remove(dir);
+    }
+    if (!mounted) return;
+    if (_lists.length >= 32) _lists.remove(_lists.keys.first);
+    setState(() => _lists[dir] = (at: DateTime.now(), entries: entries));
+  }
+
+  List<ShellCompletion> _completions(String text) {
+    final target = _targetFor(text);
+    return shellCompletions(
+      text,
+      history: [for (final b in _feed.blocks.reversed) b.cmd.trim()],
+      target: target,
+      entries: target == null ? const [] : _lists[target.dir]?.entries ?? const [],
+    );
+  }
+
+  /// 칩 줄 — 입력칸이 비면 추천(누르면 채움, 길게 누르면 바로 침), 치는 중이면 이어질 후보(누르면 그 글로 채움).
+  Widget _chipRow(TerminalPalette palette, ValueChanged<String> draft, String text) {
+    final items = text.trim().isEmpty
+        ? [for (final c in _suggestions()) (label: c, fill: c, run: true)]
+        : [for (final c in _completions(text)) (label: c.label, fill: c.text, run: c.history)];
+    return SizedBox(
+      height: Look.tap,
+      child: ListView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: Look.pagePad),
+        children: [
+          for (final c in items)
+            Padding(
+              padding: const EdgeInsets.only(right: 8),
+              child: Center(
+                child: _Chip(
+                  label: c.label,
+                  palette: palette,
+                  onTap: () => draft(c.fill),
+                  onLongPress: c.run ? () => _run(c.fill) : null,
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
   /// 입력칸 위 추천 — 늘 쓰는 것 몇 개와 최근에 친 명령 셋(겹치면 한 번). 빈 셸은 시작 칩(PC 와 같다).
   List<String> _suggestions() {
     if (_feed.fresh) return ['ls', if (_feed.branch != null) 'git status', 'claude'];
@@ -284,7 +387,7 @@ class _ShellBlocksViewState extends State<ShellBlocksView> {
         return _shrunkGrid(context, s, palette);
       }
       // 셸이 폴더를 아직 안 알렸으면(막 연 셸) 칸의 폴더 — 비워 두면 어디인지 안 보였다.
-      final cwd = _feed.cwd ?? (widget.pane.cwd.isEmpty ? null : widget.pane.cwd);
+      final cwd = _shellCwd;
       final branch = _feed.branch;
       final place = cwd == null
           ? null
@@ -302,29 +405,15 @@ class _ShellBlocksViewState extends State<ShellBlocksView> {
               ),
             );
       final draft = widget.onDraft;
-      // 추천 칩 — 누르면 입력칸에 채우고(고쳐서 보낸다), 길게 누르면 바로 친다. 자판으로 치기 번거로운 폰 몫.
+      final input = widget.input;
+      // 칩은 자판으로 치기 번거로운 폰 몫 — 고쳐서 보내도록 채우기만 한다.
       final chips = draft == null
           ? null
-          : SizedBox(
-              height: Look.tap,
-              child: ListView(
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.symmetric(horizontal: Look.pagePad),
-                children: [
-                  for (final c in _suggestions())
-                    Padding(
-                      padding: const EdgeInsets.only(right: 8),
-                      child: Center(
-                        child: _Chip(
-                          label: c,
-                          palette: palette,
-                          onTap: () => draft(c),
-                          onLongPress: () => _run(c),
-                        ),
-                      ),
-                    ),
-                ],
-              ),
+          : input == null
+          ? _chipRow(palette, draft, '')
+          : ListenableBuilder(
+              listenable: input,
+              builder: (context, _) => _chipRow(palette, draft, input.text),
             );
       return ColoredBox(
         color: palette.bg,

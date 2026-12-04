@@ -128,6 +128,104 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  test('이어질 후보 — 앞부분이 같은 지난 명령 다음에 끝 낱말 자리의 이름', () {
+    const entries = [
+      TreeEntry('Desktop', dir: true),
+      TreeEntry('docs', dir: true),
+      TreeEntry('My Notes', dir: true),
+      TreeEntry('.config', dir: true),
+      TreeEntry('deploy.sh'),
+      TreeEntry('Documents.txt'),
+    ];
+    List<String> labels(String text, {List<String> history = const [], String? home}) {
+      final target = completionTarget(text, cwd: '/w', home: home);
+      return [for (final c in shellCompletions(text, history: history, target: target, entries: entries)) c.label];
+    }
+
+    expect(completionTarget('cd De', cwd: '/w'), (dir: '/w', lead: '', prefix: 'De'));
+    expect(completionTarget('cat src/ma', cwd: '/w'), (dir: '/w/src', lead: 'src/', prefix: 'ma'));
+    expect(completionTarget(r'ls My\ No', cwd: '/w'), (dir: '/w', lead: '', prefix: 'My No'));
+    expect(completionTarget('ls /usr/lo', cwd: '/w'), (dir: '/usr', lead: '/usr/', prefix: 'lo'));
+    expect(completionTarget('ls ~/Do', cwd: '/w'), isNull, reason: '홈을 모르면 ~ 는 셸만 푼다');
+    expect(completionTarget('ls ~/Do', cwd: '/w', home: '/Users/me'), (dir: '/Users/me', lead: '~/', prefix: 'Do'));
+    expect(completionTarget('git', cwd: '/w'), isNull, reason: '첫 낱말은 명령');
+    expect(completionTarget('./run', cwd: '/w'), (dir: '/w/.', lead: './', prefix: 'run'));
+    expect(completionTarget(r'echo "$HO', cwd: '/w'), isNull);
+
+    expect(labels('cd d'), ['docs/', 'Desktop/'], reason: 'cd 뒤엔 폴더만, 친 그대로 맞는 것이 먼저');
+    expect(labels('cat d'), ['docs/', 'deploy.sh', 'Desktop/', 'Documents.txt']);
+    expect(labels('cd '), ['Desktop/', 'docs/', 'My Notes/'], reason: '점 이름은 점을 쳐야');
+    expect(labels('cd .c'), ['.config/']);
+    expect(labels('cat deploy.sh'), isEmpty, reason: '다 친 파일은 후보가 아니다');
+    expect(labels('git', history: ['git status', 'git pull', 'git status', 'ls']), ['git status', 'git pull']);
+    final my = shellCompletions('cd My', history: const [], target: completionTarget('cd My', cwd: '/w'), entries: entries);
+    expect(my.single.text, r'cd My\ Notes/');
+    expect(my.single.history, isFalse);
+    final file = shellCompletions('cat dep', history: const [], target: completionTarget('cat dep', cwd: '/w'), entries: entries);
+    expect(file.single.text, 'cat deploy.sh ', reason: '파일은 띄어 다음 낱말로');
+    expect(shellCompletions('  ', history: const ['ls']), isEmpty);
+  });
+
+  testWidgets('치는 동안 칩 줄이 이어질 후보로 — 누르면 입력칸을 그 글로, 폴더를 고르면 그 안을 다시 묻는다', (tester) async {
+    final input = TextEditingController();
+    final asked = <String>[];
+    final answer = {..._answer(3, 1, [_block(1, 'cat notes.md', exit: 0)]), 'cwd': '/w'};
+    final server = Server(
+      Uri.parse('http://127.0.0.1:1/'),
+      client: MockClient((req) async {
+        if (req.url.path.endsWith('term/tree')) {
+          final path = req.url.queryParameters['path']!;
+          asked.add('$path git=${req.url.queryParameters['git']}');
+          final entries = path == '/w'
+              ? [{'name': 'Desktop', 'is_dir': true}, {'name': 'notes.md', 'is_dir': false}]
+              : [{'name': 'kasaterm', 'is_dir': true}];
+          return http.Response(jsonEncode({'ok': true, 'path': path, 'entries': entries}), 200,
+              headers: {'content-type': 'application/json; charset=utf-8'});
+        }
+        return http.Response(jsonEncode(answer), 200, headers: {'content-type': 'application/json; charset=utf-8'});
+      }),
+    );
+    const pane = Pane(id: '%0', name: '', title: '', status: 'idle', window: 0, cwd: '/w');
+    final session = TermSession(server, pane)..state = TermState.connected;
+    addTearDown(session.dispose);
+    void draft(String text) => input.value = TextEditingValue(text: text, selection: TextSelection.collapsed(offset: text.length));
+    await tester.pumpWidget(MaterialApp(
+      theme: buildTheme(Brightness.dark),
+      home: Scaffold(
+        body: ShellBlocksView(
+          server: server,
+          pane: pane,
+          session: session,
+          onTerminal: () {},
+          onCommand: (c) async {},
+          onDraft: draft,
+          input: input,
+        ),
+      ),
+    ));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+    final row = find.byType(ListView).last;
+    List<String?> chips() => tester.widgetList<Text>(find.descendant(of: row, matching: find.byType(Text))).map((t) => t.data).toList();
+    expect(chips(), contains('cd ..'), reason: '빈 입력칸은 늘 쓰는 칩');
+    input.text = 'cat n';
+    await tester.pump(const Duration(milliseconds: 200));
+    await tester.pump();
+    expect(asked, ['/w git=null'], reason: '이름만 볼 땐 git 표시를 안 묻는다');
+    expect(chips(), ['cat notes.md', 'notes.md']);
+    input.text = 'cd D';
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(chips(), ['Desktop/'], reason: '같은 폴더는 다시 안 묻는다');
+    expect(asked, hasLength(1));
+    await tester.tap(find.descendant(of: row, matching: find.text('Desktop/')));
+    await tester.pump(const Duration(milliseconds: 200));
+    await tester.pump();
+    expect(input.text, 'cd Desktop/');
+    expect(asked.last, '/w/Desktop git=null');
+    expect(chips(), ['kasaterm/']);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   test('cd 만 친 셸은 아직 빈 셸이다', () {
     final f = ShellFeed()..merge(_answer(2, 1, [_block(1, "cd -- '/w/app'", exit: 0)]));
     expect(f.fresh, isTrue);
