@@ -405,6 +405,7 @@ class _RootScreenState extends State<RootScreen> with WidgetsBindingObserver {
     weather.bind(null);
     _connection.addListener(_changed);
     _connection.beforeDisconnect = PushBridge.instance.unbind;
+    PushBridge.instance.onPush = _prefetchPushed;
     unawaited(PushBridge.instance.unbind());
     _connection.restore(bakedRoot: _baked, preferBaked: _preferBaked);
     unawaited(_takeSpot());
@@ -431,8 +432,18 @@ class _RootScreenState extends State<RootScreen> with WidgetsBindingObserver {
     KasanetRouter.resumed();
   }
 
+  /// 알림이 온 학생의 대화를 지금 받아 둔다 — 눌러 들어가면 저장본이 이미 새것이다.
+  Future<bool> _prefetchPushed(String pane, String? machine) async {
+    final server = _connection.server;
+    if (server == null || server.isClosed) return false;
+    // 뒤에 있는 동안 망이 바뀌었으면 카사넷 직통 입구가 옛것이다.
+    if (!BackgroundGrace.instance.live) KasanetRouter.resumed();
+    return ConversationCache.of(server).prefetch(pane, machine: machine);
+  }
+
   @override
   void dispose() {
+    PushBridge.instance.onPush = null;
     ApprovalCenter.instance.onNew = null;
     BackgroundGrace.instance.onReturn = null;
     NetworkWatch.instance.removeListener(_freshRoutes);

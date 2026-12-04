@@ -101,6 +101,33 @@ void main() {
     server.close();
   });
 
+  test('학생 알림이 닿으면 그 칸 대화를 받아 두게 하고, 승인·칸 없는 알림은 건드리지 않는다', () async {
+    final bridge = PushBridge.forTesting();
+    final asked = <String>[];
+    bridge.onPush = (pane, machine) async {
+      asked.add('$machine/$pane');
+      return true;
+    };
+    const codec = StandardMethodCodec();
+    Future<Object?> push(Map<String, Object?> m) async {
+      Object? reply;
+      await TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.handlePlatformMessage(
+        'kasaterm/push',
+        codec.encodeMethodCall(MethodCall('onPush', m)),
+        (data) => reply = data == null ? null : codec.decodeEnvelope(data),
+      );
+      return reply;
+    }
+
+    expect(await push({'kind': 'done', 'machine': '~m1', 'pane': '%3'}), isTrue);
+    expect(await push({'kind': 'wait', 'machine': '', 'pane': '%4'}), isTrue);
+    expect(await push({'kind': 'approval', 'approval': 'apv_1', 'pane': '%3'}), isFalse);
+    expect(await push({'kind': 'note'}), isFalse);
+    expect(asked, ['~m1/%3', 'null/%4']);
+    bridge.onPush = null;
+    expect(await push({'kind': 'done', 'pane': '%3'}), isFalse, reason: '연결 전에는 받을 곳이 없다');
+  });
+
   test('server without a push key still owns its saved token', () async {
     final events = <String>[];
     final first = PushServer('first', events, ready: false);

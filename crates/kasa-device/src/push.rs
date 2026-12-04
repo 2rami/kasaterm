@@ -504,6 +504,8 @@ async fn send_local(alert: &Alert) -> usize {
                 "sound": "default",
                 "thread-id": notification_thread(alert),
                 "mutable-content": 1,
+                // 뒤에 있는 폰 앱을 잠깐 깨워 그 칸 대화를 미리 받게 한다(폰 `ConversationCache.prefetch`).
+                "content-available": 1,
             },
             "machine": alert.machine,
             "pane": alert.pane,

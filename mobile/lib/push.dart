@@ -70,6 +70,9 @@ class PushBridge {
     }
   }
 
+  /// 학생 알림이 폰에 닿은 순간(앱이 앞이든 뒤든) — 그 칸 대화를 받아 둔다. 받았으면 참.
+  Future<bool> Function(String pane, String? machine)? onPush;
+
   /// 연결된 서버가 정해질 때마다 부른다 — 토큰이 이미 있으면 바로 맡긴다.
   Future<void> bind(Server server, Future<void> Function(AppLink) onTap) async {
     if (server.account case final account?) {
@@ -258,6 +261,14 @@ class PushBridge {
       case 'onTap':
         final m = (call.arguments as Map?)?.cast<String, Object?>();
         if (m != null) _tap(m);
+      case 'onPush':
+        // 네이티브가 이 답을 기다려 iOS 에 「받을 게 있었다」를 알린다.
+        final m = (call.arguments as Map?)?.cast<String, Object?>();
+        final pane = m?['pane'] as String?;
+        final fetch = onPush;
+        if (pane == null || pane.isEmpty || m?['kind'] == 'approval' || fetch == null) return false;
+        final machine = m?['machine'] as String?;
+        return fetch(pane, (machine == null || machine.isEmpty) ? null : machine);
       case 'onTokenError':
         break;
     }

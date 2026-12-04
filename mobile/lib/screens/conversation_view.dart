@@ -247,6 +247,9 @@ class _ConversationViewState extends State<ConversationView> {
   int _rowsVersion = -1;
   Timer? _timer;
   bool _polling = false;
+
+  /// 받기 한 판의 번호 — 오르면 날아가던 받기의 답은 버린다.
+  int _pollRound = 0;
   bool _loaded = false;
   bool _cached = false;
   bool _receivedLive = false;
@@ -346,6 +349,9 @@ class _ConversationViewState extends State<ConversationView> {
 
   void _graceChanged() {
     if (BackgroundGrace.instance.live && widget.active) {
+      // 뒤에 다녀오는 사이 날아가던 받기는 끊긴 연결에 매달렸을 수 있다 — 끝나길 기다리지 않고 버린 뒤 새로 받는다.
+      _pollRound++;
+      _polling = false;
       _start();
     } else {
       _timer?.cancel();
@@ -457,6 +463,7 @@ class _ConversationViewState extends State<ConversationView> {
   Future<void> _poll() async {
     if (_polling || !mounted || widget.readOnly || widget.asksOnly) return;
     _polling = true;
+    final round = _pollRound;
     var again = false;
     try {
       final pane = widget.pane;
@@ -470,7 +477,7 @@ class _ConversationViewState extends State<ConversationView> {
         waitMs: waited ? _waitMs : null,
         source: _conv.source,
       );
-      if (!mounted) return;
+      if (!mounted || round != _pollRound) return;
       if (epoch != _epoch) {
         again = true;
         return;
@@ -506,10 +513,13 @@ class _ConversationViewState extends State<ConversationView> {
       });
     } on ServerException catch (e) {
       // 한 번 못 받은 것 — 이미 그린 대화는 그대로 두고, 처음이면 이유를 보인다.
-      if (mounted && !_loaded) setState(() => _error = e.message);
+      if (mounted && !_loaded && round == _pollRound) setState(() => _error = e.message);
     } finally {
-      _polling = false;
-      if (again && mounted) unawaited(_poll());
+      // 버린 받기는 뒤를 잇지 않는다 — 새 받기가 이미 돌고 있다.
+      if (round == _pollRound) {
+        _polling = false;
+        if (again && mounted) unawaited(_poll());
+      }
     }
   }
 

@@ -374,11 +374,27 @@ import os
     didReceiveRemoteNotification userInfo: [AnyHashable: Any],
     fetchCompletionHandler completionHandler: @escaping (UIBackgroundFetchResult) -> Void
   ) {
-    guard userInfo["kind"] as? String == "notification:read" else {
+    if userInfo["kind"] as? String == "notification:read" {
+      withdraw(userInfo) { changed in completionHandler(changed ? .newData : .noData) }
+      return
+    }
+    let info = Self.payload(userInfo)
+    guard pushEnabled, let ch = channel, info["pane"] != nil, info["kind"] as? String != "approval" else {
       super.application(application, didReceiveRemoteNotification: userInfo, fetchCompletionHandler: completionHandler)
       return
     }
-    withdraw(userInfo) { changed in completionHandler(changed ? .newData : .noData) }
+    // 학생 알림이 닿은 순간 그 칸 대화를 받아 둔다 — 눌러 들어가면 바로 보이게. `content-available` 이 있으면 iOS 가
+    // 뒤에 있는 앱도 잠깐 깨워 여기로 온다. 30초를 넘기면 iOS 가 앱을 벌하니 25초에 스스로 끝낸다.
+    var finished = false
+    let finish = { (result: UIBackgroundFetchResult) in
+      guard !finished else { return }
+      finished = true
+      completionHandler(result)
+    }
+    DispatchQueue.main.asyncAfter(deadline: .now() + 25) { finish(.failed) }
+    ch.invokeMethod("onPush", arguments: info) { reply in
+      finish((reply as? Bool) == true ? .newData : .noData)
+    }
   }
 
   // 앱이 앞에 떠 있어도 배너·소리를 낸다 — 다른 학생 화면을 보는 중일 수 있다.
@@ -403,6 +419,11 @@ import os
     if kind == "approval" {
       completionHandler(pushEnabled ? [.list] : [])
       return
+    }
+    // `content-available` 없는 옛 관문 알림도 앞에 있을 때는 받아 둔다. 둘 다 오면 Dart 가 하나로 합친다.
+    let pushed = Self.payload(info)
+    if pushEnabled, pushed["pane"] != nil {
+      channel?.invokeMethod("onPush", arguments: pushed)
     }
     completionHandler(pushEnabled ? [.banner, .list, .sound] : [])
   }

@@ -1706,7 +1706,9 @@ class Server {
         if (waitMs != null) 'wait_ms': '$waitMs',
       },
       machine: machine,
-      timeout: waitMs == null ? null : Duration(milliseconds: waitMs + 15000),
+      // 기다리지 않는 첫 받기도 상한이 있어야 한다 — 없으면 뒤에 다녀와 죽은 연결에 매달린 받기가 끝나지 않아
+      // 대화가 저장본(「연결 확인 중」)에 멈춘다.
+      timeout: Duration(milliseconds: (waitMs ?? 0) + 15000),
     );
     if (body is! Map || body['ok'] != true) return null;
     final next = body['offset'];

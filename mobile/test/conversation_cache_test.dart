@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
+import 'package:kasaterm_mobile/background_grace.dart';
 import 'package:kasaterm_mobile/conversation_cache.dart';
 import 'package:kasaterm_mobile/screens/conversation_view.dart';
 import 'package:kasaterm_mobile/term_session.dart';
@@ -30,6 +31,11 @@ class Source extends Server {
       'offset':bytes.length,'raw':utf8.decode(bytes.sublist(changed || offset > bytes.length ? 0 : offset)),
       'machine_name':'fixture'};
   }
+}
+class PushedSource extends Source {
+  List<Pane> list = [pane];
+  @override
+  Future<List<Pane>> panes({String? machine}) async => list;
 }
 const pane = Pane(id:'%1', name:'Assistant', title:'conversation', status:'working', window:0,
     cwd:'/fixture', surfaceKey:'key', harness:'claude');
@@ -63,6 +69,62 @@ void main() {
     expect(find.text('저장된 대화 · 연결 확인 중'),findsNothing);
     await tester.pumpWidget(const SizedBox());
     session.dispose();cache.dispose();server.close();
+  });
+
+  testWidgets('a source read hung across the background is dropped on return so the cached conversation updates', (tester) async {
+    final hung=Completer<http.Response>();
+    var reads=0;
+    http.Response ok(String raw,{int offset=9000,bool reset=true})=>http.Response(jsonEncode({'ok':true,'raw':raw,
+      'offset':offset,'source':'one.jsonl','reset':reset}),200,headers:{'content-type':'application/json'});
+    final server=Server(Uri.parse('https://source.invalid/'),client:MockClient((req) async {
+      if (!req.url.path.endsWith('transcript-raw')) return http.Response('{}',404);
+      if (++reads==1) return hung.future;
+      return req.url.queryParameters['offset']=='9000' ? ok('',reset:false) : ok(message('assistant','answer after return'));
+    }));
+    final store=MemoryArchiveStore();
+    final raw=message('assistant','cached answer');
+    await store.save(server.resumeScope,SavedConversation(entry:entryFor(raw,key:'key'),raw:raw,savedAt:DateTime.utc(2026)),current:()=>true);
+    final cache=ConversationCache(server,repository:ArchiveRepository(server,store:store));
+    ConversationCache.bind(server,cache);
+    final session=TermSession(server,pane);
+    await tester.pumpWidget(MaterialApp(home:Scaffold(body:ConversationView(
+      server:server,pane:pane,session:session,accent:Colors.blue,onTerminal:(){},
+    ))));
+    for (var i=0;i<10;i++) { await tester.pump(const Duration(milliseconds:10)); }
+    await tester.pump(const Duration(seconds:3));
+    expect(reads,1,reason:'the hung read holds every later tick');
+    expect(find.text('저장된 대화 · 연결 확인 중'),findsOneWidget);
+    BackgroundGrace.instance.didChangeAppLifecycleState(AppLifecycleState.paused);
+    await tester.pump();
+    BackgroundGrace.instance.didChangeAppLifecycleState(AppLifecycleState.resumed);
+    for (var i=0;i<10;i++) { await tester.pump(const Duration(milliseconds:10)); }
+    expect(reads,greaterThanOrEqualTo(2));
+    expect(find.textContaining('answer after return',findRichText:true),findsOneWidget);
+    expect(find.text('저장된 대화 · 연결 확인 중'),findsNothing);
+    hung.complete(ok(message('assistant','stale late answer'),offset:100));
+    for (var i=0;i<10;i++) { await tester.pump(const Duration(milliseconds:10)); }
+    expect(find.textContaining('stale late answer',findRichText:true),findsNothing,reason:'a dropped read never lands');
+    expect(find.textContaining('answer after return',findRichText:true),findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    session.dispose();cache.dispose();server.close();
+    BackgroundGrace.instance.resetForTest();
+  });
+
+  test('a pushed pane is saved while the app is away, one fetch per pane at a time', () async {
+    BackgroundGrace.instance.didChangeAppLifecycleState(AppLifecycleState.detached);
+    addTearDown(BackgroundGrace.instance.resetForTest);
+    expect(BackgroundGrace.instance.live,isFalse);
+    final server=PushedSource();
+    final cache=ConversationCache(server,repository:ArchiveRepository(server,store:MemoryArchiveStore()));
+    expect(await Future.wait([cache.prefetch('%1'),cache.prefetch('%1')]),[true,false]);
+    expect((await cache.repository.openPane(pane))?.raw,server.raw);
+    server.raw+=message('assistant','arrived with the push');
+    expect(await cache.prefetch('%1'),isTrue);
+    expect((await cache.repository.openPane(pane))?.raw,server.raw);
+    expect(await cache.prefetch('%9'),isFalse,reason:'a pane the hub no longer has');
+    server.list=[const Pane(id:'%2',name:'',title:'',status:'idle',window:0,cwd:'/fixture',surfaceKey:'shell')];
+    expect(await cache.prefetch('%2'),isFalse,reason:'shells have no conversation');
+    cache.dispose();server.close();
   });
 
   test('background suspension cancels incomplete bytes without pausing future automatic saves', () async {

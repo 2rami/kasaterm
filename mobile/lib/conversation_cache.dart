@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
@@ -29,6 +30,7 @@ class ConversationCache {
   final ArchiveRepository repository;
   final _panes = <String, Pane>{};
   final _last = <String, DateTime>{};
+  final _prefetching = <String>{};
   Timer? _timer;
   bool _running = false, _disposed = false, _started = false;
   DateTime? _catalogAt;
@@ -47,15 +49,60 @@ class ConversationCache {
   void warm(Iterable<Pane> panes, {bool priority = false}) {
     if (_disposed) return;
     for (final pane in panes) {
-      if (pane.closed || pane.isShell || pane.surfaceKey == null) continue;
-      _panes.remove(pane.viewKey);
-      _panes[pane.viewKey] = pane;
-      if (priority) _priority = pane.viewKey;
+      _remember(pane, priority: priority);
     }
-    while (_panes.length > 20) { _panes.remove(_panes.keys.firstWhere((key) => key != _priority)); }
     // A foreground conversation takes the next slot; in-flight downloads remain atomic.
     if (priority) _catalogAt = DateTime.now();
     unawaited(refresh());
+  }
+
+  bool _remember(Pane pane, {bool priority = false}) {
+    if (pane.closed || pane.isShell || pane.surfaceKey == null) return false;
+    _panes.remove(pane.viewKey);
+    _panes[pane.viewKey] = pane;
+    if (priority) _priority = pane.viewKey;
+    while (_panes.length > 20) { _panes.remove(_panes.keys.firstWhere((key) => key != _priority)); }
+    return true;
+  }
+
+  /// 알림이 온 칸의 대화를 지금 받아 저장본에 잇는다 — 눌러 들어가면 새 대화가 바로 보이게. 앱이 뒤에 있어
+  /// [refresh] 가 쉬는 동안에도 돈다(iOS 가 알림으로 깨워 준 30초 안에 끝나게 [deadline]). 같은 칸이 겹치면 하나만.
+  Future<bool> prefetch(String paneId, {String? machine, Duration deadline = const Duration(seconds: 20)}) async {
+    if (_disposed || server.isClosed) return false;
+    final key = jsonEncode([machine ?? '', paneId]);
+    if (!_prefetching.add(key)) return false;
+    final until = DateTime.now().add(deadline);
+    try {
+      if (!BackgroundGrace.instance.live) {
+        // 오래 뒤에 있었으면 묶어 둔 연결이 죽어 있다.
+        server.freshConnections();
+        repository.freshConnections();
+      }
+      final panes = await server.panes(machine: machine).timeout(until.difference(DateTime.now()));
+      final pane = panes.where((p) => p.id == paneId).firstOrNull;
+      if (pane == null || _disposed || !_remember(pane)) return false;
+      final previous = await repository.openPane(pane);
+      if (previous != null && !await repository.autoAllowed(previous.entry.id)) return false;
+      while (!_disposed && !server.isClosed && DateTime.now().isBefore(until)) {
+        if (repository.downloading == null) {
+          try {
+            await repository.savePane(pane, direct: true).timeout(until.difference(DateTime.now()));
+            _last[pane.viewKey] = DateTime.now();
+            return true;
+          } on ArchiveException {
+            // 다른 받기가 먼저 잡았으면 끝나길 기다린다. 그 밖의 거절은 다시 해도 같다.
+            if (repository.downloading == null) return false;
+          }
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 250));
+      }
+      return false;
+    } catch (_) {
+      // 끊김·시간 초과 — 눌러 들어가면 대화 화면이 원본에서 바로 받는다.
+      return false;
+    } finally {
+      _prefetching.remove(key);
+    }
   }
 
   void _reconnect() {
