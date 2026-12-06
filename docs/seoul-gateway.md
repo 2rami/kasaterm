@@ -312,6 +312,7 @@ DNS 는 같은 Cloudflare 계정에 A `211.233.212.132`(DNS only)로 걸었고, 
 | nacho·mm.debimarlene.com | nacho·mm.2rami.dev | `web.caddy` `tunneled_as` — Host 를 옛 이름으로 바꿔 미니 Caddy 로 |
 | geono.debimarlene.com·geono.2rami.dev(허브), debimarlene.com/whoami·/portfolio/* | 2rami.dev | `web.caddy` 길로 가른다 — 맨 앞은 허브(Host 그대로), 작업 목록·아이콘은 서울 정적 폴더 `/srv/2rami.dev`(2rami-dev `deploy.sh`), 자기소개·지원용 덱은 `dashboard_app`(Host debimarlene.com). 옛 허브 이름은 화면만 308, `/api/*` 는 그대로. www 는 맨 앞으로 308 |
 | kasabrowser-update-zmpf.debimarlene.com | update.kasa.page | `web.caddy` `tunneled_as` — 문지기 미리보기로 |
+| l2d-shop-q8zt.2rami.dev | debut.kasa.page | `web.caddy` `tunneled_as` — 상점 미리보기로(판매 전) |
 | `<이름>-<4자>.debimarlene.com` | `<이름>-<4자>.2rami.dev` | `https://` 사이트 + 문지기가 앞 이름으로 둘 다 찾는다 |
 | geono.debimarlene.com | geono.2rami.dev | `web.caddy` 같은 사이트 — Host 를 그대로 넘겨 허브가 접속한 이름으로 패스키 RP ID 를 고른다(옛 이름에 등록한 패스키는 옛 이름에서만) |
 

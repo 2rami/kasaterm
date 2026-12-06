@@ -125,3 +125,8 @@ mm.2rami.dev {
 update.kasa.page {
 	import tunneled_as 18891 kasabrowser-update-zmpf.debimarlene.com
 }
+
+# KASA DEBUT(Live2D 모델 상점) — 미리보기 l2d-shop 을 상점 이름으로. 판매를 열 땐 꺼지지 않는 상점 서버로 옮긴다(l2d-shop README 「판매 시작 순서」).
+debut.kasa.page {
+	import tunneled_as 18891 l2d-shop-q8zt.2rami.dev
+}
