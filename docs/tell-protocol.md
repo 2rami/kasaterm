@@ -66,32 +66,27 @@ Restarted dispatching records become uncertain. Expired or
 replaced sessions are never retargeted. Queue policy is independent of readiness.
 
 Delivery requires a live Claude/Codex PTY, full current identity,
-an empty supported input prompt and no approval/question or IME composition. A Claude
-receiver must also be resting with no earlier message to that pane still being taken.
+an empty supported input prompt and no approval/question or IME composition.
 A Claude pane whose in-session bridge mod is live (`docs/claude-mod-bridge.md`) is pasted into like any other.
 From 2026-10-02 to 2026-10-06 such a pane got the message through the mod's `$.prompt.submit` instead. The engine
 runs a plugin's prompt only once the session is idle, so a working pane held every message as `waiting:busy` until
 its turn ended, and the receiver's transcript showed it under a "The kasaterm-bridge plugin sent a message" header.
-A working Claude receiver defers the message as `waiting:busy`; its session takes it at the next tool boundary or
-when the turn ends (Session take below). From 2026-10-06 to 2026-11-18 a
-paste with Enter joined the running turn the way a person's mid-turn message does, but Claude queues such input
-and submits everything queued as one prompt when the turn ends: several messages and the person's own text went
-in as a single input, and a tool run was cut off ("Request interrupted"). For the same reason one pane takes one
-message at a time: after an Enter the next message to that pane waits until the receiver is seen working and
-then resting, or 15 s pass without it starting. Approval/question screens defer it until the selection UI is gone.
+A working receiver gets the message right away, pasted with Enter the way a person's mid-turn message is.
+Claude puts it in its queue and reads it at the next tool boundary; Codex adds it to the running turn as its own
+input (steer). Neither the turn nor an earlier message to the same pane holds it. Approval/question screens defer
+it until the selection UI is gone.
 
-A working Codex receiver gets the message right away. Codex adds an Enter during a turn to that running turn as its
-own input (steer) rather than merging queued inputs at the end, so neither the turn nor an earlier message holds it.
-Codex has no session-take hook, so from 2026-11-18 to 2026-12-01 a message to a working Codex pane waited for the
-whole turn as `waiting:busy`, while the same message to a working Claude pane went in at the next tool boundary.
+From 2026-11-18 to 2026-12-09 a working Claude receiver held the message as `waiting:busy`, and the session took it
+through its PostToolUse hook (`additionalContext`) or its Stop hook (`decision: block`) instead of the input box.
+That message never appeared in the transcript as a prompt and showed only as a hook notice
+(`PostToolUse:<tool> says: …`), so it was removed in favor of the paste. The hold existed because Claude Code then
+submitted everything queued during a turn as one prompt when the turn ended; it now reads queued input at the next
+tool boundary. From 2026-11-18 to 2026-12-01 a message to a working Codex pane waited for the whole turn the same way.
 
-A person's message (`policy:"person"`) is the exception. `POST /term/chat-send` — the conversation view on the phone
-or on a mirroring machine, and the notification reply field — sends what a person typed. That message does not
-wait for the turn to end, and it does not wait behind earlier messages still being taken. It is pasted into a working
-pane the way the person's own typing would be: Claude puts it in its queue (the phone shows it as 「예약」), and Codex
-adds it to the running turn. It also goes ahead of notes already waiting for that pane, and the session-take hooks
-leave it to the input box so the transcript records it as the person's turn. A draft, recent typing, IME composition
-and approval/question screens still defer it. From 2026-11-18 to 2026-11-27 it waited like a note: the phone showed
+A person's message (`policy:"person"`) goes first. `POST /term/chat-send` — the conversation view on the phone
+or on a mirroring machine, and the notification reply field — sends what a person typed. It goes ahead of notes
+already waiting for that pane, and the phone shows it as 「예약」 while Claude holds it in its queue. A draft, recent
+typing, IME composition and approval/question screens still defer it. From 2026-11-18 to 2026-11-27 it waited like a note: the phone showed
 「보내는 중」 for a whole Codex turn (14 minutes), the person typed the same words in the phone terminal, and the
 held copy went in again when the turn ended.
 
@@ -197,47 +192,6 @@ temporary file and replacement, checking the destination before and after the
 write; failures do not fall back to unprotected storage. Windows does not perform
 the POSIX directory fsync. These storage checks do not bypass the separate live
 identity and input-readiness checks above.
-
-## Session take (세션이 받아 가기)
-
-A waiting message no longer has to wait for the input box. A Claude receiver takes it
-itself from two hooks the pane already runs, without the GUI writing a byte:
-
-- Between tools: the PostToolUse hook (`kasaterm-steer-hook.sh`) runs `kasaterm-cli turn tool`.
-  A taken message comes back as `additionalContext`, so a working receiver reads it at its
-  next tool boundary instead of `waiting:busy` until the turn ends.
-- At the end of a turn: the Stop hook (`kasaterm-turn.sh end`) runs `kasaterm-cli turn end`.
-  A taken message comes back as `{"decision":"block","reason":…}`, so the turn goes on with
-  it; the app does not count that turn as ended. This also covers a receiver whose input
-  box holds a person's draft when its turn ends — the draft stays where it is.
-
-Both carry a `systemMessage` (`쪽지를 입력칸 대신 세션이 받았어요 — <first line>`) so a
-person watching the pane sees the arrival; `additionalContext` itself is not drawn.
-Claude Code 2.1.326 shows it as `PostToolUse:<tool> says: …` or `Stop says: …`; a Stop block
-also raises its own `stop hook reported a problem` notice, which is Claude Code's wording
-for any blocked stop, not a failure (checked 2026-11-18 with a real session: the model
-answered from the tool-boundary context and continued the blocked turn with the message).
-
-`surface.turn` with phase `tool` or `end` calls `Backend::tell_take`
-(`tell_service::take_for_session`). It takes the oldest `accepted` message for that pane,
-only when no message to the pane is `dispatching` (a paste in flight finishes on its own
-path) and only when the pane's live identity equals the message address and receiving
-process and the harness is Claude. Codex receivers keep the paste path. The take is
-`accepted → dispatching → submitted` under the ledger lock, so the GUI scheduler and the
-hook never deliver one message twice: whichever moves it to `dispatching` first owns it.
-The receipt reason says `handed to the session through its <tool|end> hook, not the input
-box`. One message per hook call keeps the order; the next waits for the next boundary.
-A tell `title` still renames the pane; Claude's own session name follows only on the paste
-path (it is set by the turn-start hook).
-
-A harness command (`/rename <title>`, `/compact`: a body that starts with `/name` followed by
-a space or the end, `tell::is_slash_command`) is never taken. Handed to the session, it is
-read as prose and runs nothing. It stays `accepted` for the idle paste, and messages behind
-it wait their turn after it, so `rename-window` on a working Claude pane renames it once
-the turn ends. A path such as `/Users/…` is prose and is taken as usual.
-
-An idle receiver with a draft and no turn running has no hook to run. That message waits
-as `waiting:draft` as before and is taken by the next turn's first tool or its end.
 
 ## Native integration fixture
 

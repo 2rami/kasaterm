@@ -4371,13 +4371,6 @@ impl Backend for PtyBackend {
     fn take_session_title(&self, surface_id: &str) -> Option<String> {
         crate::tell_delivery::take_session_title(surface_id)
     }
-
-    fn tell_take(&self, surface_id: &str, via: &str) -> Result<Option<serde_json::Value>> {
-        // 도구 훅으로 건넨 쪽지는 프롬프트 제출이 아니라 세션 이름을 바꿀 길이 없다. 칸 제목만 꽂으면 세션 이름과 갈린다.
-        let Some(record) = kasa_collab::tell_service::take_for_session(self, surface_id, via)? else { return Ok(None) };
-        kasa_collab::board_service::poke();
-        Ok(Some(serde_json::json!({"message_id": record.message_id, "body": record.body})))
-    }
 }
 
 /// 레지스트리의 PTY 중 칸으로 셀 것의 셸 pid. 창 없는 웹 셸(`web-…`)은 GUI 가 칸으로 든 것만 — GUI 의 PTY 표

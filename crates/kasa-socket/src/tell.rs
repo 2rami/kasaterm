@@ -24,14 +24,14 @@ pub const STORED_REASON: &str = "stored; waiting for safe empty input";
 /// 전달을 미룬 까닭. 영수증 `reason` 의 `waiting:<낱말> — …` 로 실려 보낸 쪽 CLI·받는 쪽 화면이 무엇이
 /// 막았는지 가른다 — 하나로 뭉친 문장으로는 「입력칸이 비었는데 왜」를 못 풀었다(2026-10-01).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Hold { Draft, Typing, Composition, Approval, Closed, PasteMode, Identity, Busy }
+pub enum Hold { Draft, Typing, Composition, Approval, Closed, PasteMode, Identity }
 
 impl Hold {
-    const ALL: [Hold; 8] = [Hold::Draft, Hold::Typing, Hold::Composition, Hold::Approval, Hold::Closed, Hold::PasteMode, Hold::Identity, Hold::Busy];
+    const ALL: [Hold; 7] = [Hold::Draft, Hold::Typing, Hold::Composition, Hold::Approval, Hold::Closed, Hold::PasteMode, Hold::Identity];
     pub fn word(self) -> &'static str {
         match self {
             Hold::Draft => "draft", Hold::Typing => "typing", Hold::Composition => "composition", Hold::Approval => "approval",
-            Hold::Closed => "closed", Hold::PasteMode => "paste_mode", Hold::Identity => "identity", Hold::Busy => "busy",
+            Hold::Closed => "closed", Hold::PasteMode => "paste_mode", Hold::Identity => "identity",
         }
     }
     pub fn reason(self) -> &'static str {
@@ -43,7 +43,6 @@ impl Hold {
             Hold::Closed => "waiting:closed — receiver input is closed",
             Hold::PasteMode => "waiting:paste_mode — receiver screen does not accept a paste now",
             Hold::Identity => "waiting:identity — identity proof went stale; retrying",
-            Hold::Busy => "waiting:busy — Claude receiver is mid-turn or has not taken the previous message yet; its session takes it between tools or once it rests",
         }
     }
     /// 영수증 사유 → 까닭. 옛 판이 쓴 뭉친 문장은 `None`.
@@ -61,7 +60,6 @@ impl Hold {
             Hold::Closed => "받는 창 입력이 닫혀 있어요",
             Hold::PasteMode => "받는 창 화면이 지금 붙여넣기를 안 받아요",
             Hold::Identity => "받는 창 확인이 늦어 다시 보는 중이에요",
-            Hold::Busy => "받는 claude 창이 일하는 중이거나 앞 쪽지를 아직 받는 중이에요",
         }
     }
     /// 사람에게 하는 말 — 언제 들어가나.
@@ -71,7 +69,6 @@ impl Hold {
             Hold::Composition => "글자 조합이 끝나면 들어가요",
             Hold::Approval => "승인·질문에 답하면 들어가요",
             Hold::Typing | Hold::Identity => "곧 들어가요",
-            Hold::Busy => "다음 도구 사이나 일이 끝날 때 세션이 받아 가요",
             Hold::Closed | Hold::PasteMode => "지금은 못 넣어요",
         }
     }
@@ -115,14 +112,6 @@ pub fn leaked_cli_flag(body: &str) -> Option<&'static str> {
     }
     ["--title", "--stdin", "--id", "--address", "--force"].into_iter()
         .find(|flag| text.strip_prefix(flag).is_some_and(|rest| rest.is_empty() || rest.starts_with(char::is_whitespace)))
-}
-
-/// 입력칸에 쳐야만 도는 하네스 명령(`/rename 이름`·`/compact`). 훅으로 세션에 넘기면 명령이 아니라 글로 읽혀
-/// 아무것도 안 바뀐다(2026-11-19 일하는 칸의 `/rename` 이 그렇게 사라졌다). `/Users/…` 같은 경로는 명령이 아니다.
-pub fn is_slash_command(body: &str) -> bool {
-    let Some(rest) = body.trim_start().strip_prefix('/') else { return false };
-    let name_len = rest.find(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | ':'))).unwrap_or(rest.len());
-    name_len > 0 && rest[name_len..].chars().next().is_none_or(char::is_whitespace)
 }
 
 /// 꼬리표에 싣는 이름 — 표식 글자·줄바꿈을 걷고 20자까지. 비면 None.
@@ -539,16 +528,6 @@ mod tests {
         assert_eq!(super::split_sender("유즈"), ("유즈", None));
     }
 
-    #[test]
-    fn harness_commands_are_told_apart_from_paths_and_prose() {
-        assert!(super::is_slash_command("/rename PC 쪽지·기기 업데이트"));
-        assert!(super::is_slash_command("/compact"));
-        assert!(super::is_slash_command("  /plugin:skill 인자"));
-        assert!(!super::is_slash_command("/Users/kasa/a.png 봐 줘"), "경로는 글이다");
-        assert!(!super::is_slash_command("/"));
-        assert!(!super::is_slash_command("이름을 /rename 으로 바꿔"));
-    }
-
     use super::*;
     fn address() -> Address { Address { machine_id:"machine".into(),surface_key:"key".into(),surface_id:"%1".into(),session_id:"session".into(),instance_id:"instance".into() } }
     fn ledger() -> Ledger {
@@ -738,16 +717,16 @@ mod tests {
         ledger.accept(&second,address(),"second".into(),900).unwrap();
         ledger.accept(&elsewhere,other,"other pane".into(),900).unwrap();
         ledger.transition(&first,State::Dispatching,"identity proven").unwrap();
-        ledger.transition(&first,State::Accepted,Hold::Busy.reason()).unwrap();
-        assert_eq!(ledger.records[&second].reason, Hold::Busy.reason(), "같은 칸 뒤의 쪽지도 같은 까닭");
+        ledger.transition(&first,State::Accepted,Hold::Draft.reason()).unwrap();
+        assert_eq!(ledger.records[&second].reason, Hold::Draft.reason(), "같은 칸 뒤의 쪽지도 같은 까닭");
         assert_eq!(ledger.records[&second].state, State::Accepted);
         assert_eq!(ledger.records[&elsewhere].reason, STORED_REASON, "다른 칸은 그대로");
         let reopened = Ledger::open({ let path = ledger.path.clone(); drop(ledger); path }).unwrap();
-        assert_eq!(reopened.records[&second].reason, Hold::Busy.reason(), "디스크에도 실린다");
+        assert_eq!(reopened.records[&second].reason, Hold::Draft.reason(), "디스크에도 실린다");
         let mut ledger = reopened;
         ledger.transition(&first,State::Dispatching,"handed to the mod").unwrap();
         ledger.transition(&first,State::Accepted,"mod did not take it while the receiver rested; requeued").unwrap();
-        assert_eq!(ledger.records[&second].reason, Hold::Busy.reason(), "미룬 까닭이 아닌 문장은 뒤로 안 번진다");
+        assert_eq!(ledger.records[&second].reason, Hold::Draft.reason(), "미룬 까닭이 아닌 문장은 뒤로 안 번진다");
     }
     #[test] fn expiration_covers_every_recipient_before_batch_selection() {
         let mut ledger = ledger();
