@@ -5,6 +5,6 @@
     "windows"
   ],
   "schema": "kasaterm-release-channel/1",
-  "source_commit": "97e0ae25a870d34d91dd41776bce7cc4d43d18f3",
-  "tag": "v0.2.300"
+  "source_commit": "3495da4b9a1c8411946eecb5cc0167c10d81410d",
+  "tag": "v0.2.301"
 }
