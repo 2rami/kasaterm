@@ -54,6 +54,9 @@ requests always use `scope=local`, preventing recursive federation.
 Optional `spawned_by` is the `surface_key` of the pane that split or tabbed this one
 (`summon`, `split`, `tab` from a pane), read from that machine's `spawned-by.json`;
 `null` when unknown. Mirror rows never carry it — the source machine's row is canonical.
+This is creation provenance, not a standing reporting relationship. Completion reports
+are observed through the board and `board --wait`; they never inject a new prompt
+into the creator's terminal.
 
 `collab.peek {address,lines}`, `collab.capture {address,path,max_width}` and
 `collab.where {machine_id}` / `GET /collab/peek|capture|where?params=...` read a pane's

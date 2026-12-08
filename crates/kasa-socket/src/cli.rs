@@ -948,11 +948,10 @@ fn guide_text(args: &[String]) -> Result<String> {
     }
 }
 
-/// 새 일을 건네는 브리프(summon·`tell --title`) 끝에 붙이는 한 줄 — 완료 보고가 없으면 `wait` 가
-/// 끝나지 않고 부른 창도 모른다. 칸의 학생은 이 규칙을 kasapane 스킬 설명으로 늘 받으므로, 보낸 학생 표식
+/// 새 일을 건네는 브리프(summon·`tell --title`) 끝에 붙이는 한 줄 — 완료 보고가 없으면 `wait` 가 끝나지 않는다. 칸의 학생은 이 규칙을 kasapane 스킬 설명으로 늘 받으므로, 보낸 학생 표식
 /// (`⟦이름⟧`)이 있는 브리프에는 붙이지 않는다. 표식이 없는 브리프(칸 밖 프로그램·셸에서 사람이 보낸 것)는
 /// 화면·폰이 「맡긴 일」을 알아보는 표지가 이 줄뿐이라 남긴다.
-const BRIEF_DONE_HINT: &str = "끝나면 `kasaterm-cli done succeeded '끝난 것·남은 것'`(못 끝냈으면 failed, 막히거나 승인이 필요하면 blocked·needs_approval)으로 한 번 보고해 주세요.";
+const BRIEF_DONE_HINT: &str = "끝나면 `kasaterm-cli done succeeded '끝난 것·남은 것'`(못 끝냈으면 failed, 막히거나 승인이 필요하면 blocked·needs_approval)으로 보드와 사용자에게 한 번 보고해 주세요.";
 
 /// 보낸 학생 표식을 단 뒤의 브리프에 부른다.
 fn with_done_hint(brief: &str) -> String {
@@ -983,8 +982,7 @@ fn tell_target_booting(why: &str) -> bool {
 }
 
 /// `summon [--cwd 폴더] [--cmd 부팅명령] [--name 제목] [--tab] [--stdin] [브리프…]` — 부른 pane 옆에 학생을
-/// 세우고, 그 claude 가 보드에 설 때까지 기다렸다가 브리프를 tell 로 건넨다. 학생의 `done` 은 부른 pane
-/// 입력창으로 들어온다(`spawned_by`). 창은 실패해도 닫지 않는다 — 사람이 무엇이 멎었는지 봐야 한다.
+/// 세우고, 그 claude 가 보드에 설 때까지 기다렸다가 브리프를 tell 로 건넨다. 학생의 `done` 은 보드에서 읽고 기다린다. 창은 실패해도 닫지 않는다 — 사람이 무엇이 멎었는지 봐야 한다.
 fn auto_summon_boot(socket_path: &str, requested: &str, machine: Option<&str>) -> Result<String> {
     if !requested.is_empty() && requested != "auto" { return Ok(requested.to_string()); }
     let reply = roundtrip(socket_path, &Request { id: json!("agent-choice"), method: "agent.plan".into(), params: json!({"machine": machine}) })?;
@@ -1111,7 +1109,7 @@ fn run_summon(socket_path: &str, args: &[String]) -> Result<()> {
         let character = row_text(&row, "character");
         let who = if character.is_empty() { surface.clone() } else { format!("{character}({surface})") };
         println!("{who} 소환 · 지시는 첫 입력으로 넣음");
-        println!("done 보고는 이 창 입력으로 들어와요. 막고 기다리려면: {wait}");
+        println!("done 보고는 보드에 남아요. 결과를 기다리려면: {wait}");
         return Ok(());
     }
 
@@ -1150,7 +1148,7 @@ fn run_summon(socket_path: &str, args: &[String]) -> Result<()> {
     let character = row_text(&row, "character");
     let who = if character.is_empty() { surface.clone() } else { format!("{character}({surface})") };
     println!("{who} 소환 · 지시 {state} · 영수증 {message_id}");
-    println!("done 보고는 이 창 입력으로 들어와요. 막고 기다리려면: {wait}");
+    println!("done 보고는 보드에 남아요. 결과를 기다리려면: {wait}");
     Ok(())
 }
 
@@ -2049,7 +2047,7 @@ const HELP_GROUPS: &[(&str, &[&str])] = &[
         "summon [--cwd 폴더] [--tab] [--name 제목] <브리프|--stdin>   캐릭터를 옆에 세우고 브리프까지",
         "summon [--machine 기계] --beside 칸 [--tab] [--cwd 폴더] [--json] …   지정한 작업방에 캐릭터(답: 그 칸 주소)",
         "summon [--machine 기계] --new-room '작업방 이름' [--cwd 폴더] …   새 작업방의 첫 캐릭터(--name 은 캐릭터의 작업명)",
-        "done <succeeded|failed|blocked|needs_restart|needs_approval> [요약]   내 일 보고 — 판에 실리고 부른 창 입력으로 간다",
+        "done <succeeded|failed|blocked|needs_restart|needs_approval> [요약]   내 일 보고 — 보드와 사용자 알림에 남긴다",
         "sessions [N]                              최근 claude·codex 세션 목록",
     ]),
     ("창·칸 조작", &[

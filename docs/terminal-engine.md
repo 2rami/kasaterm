@@ -393,7 +393,7 @@ PTY를 고칠 때마다 레포를 오가야 한다. kasalite는 엔진을 올릴
 | **T1 TUI 뼈대** | kasalite | `kasa server/tui/attach/ls/kill`, 칸 나누기·탭·접두키·마우스·한글 커서·스크롤백·선택·OSC 52, `kasa-keys` | Ghostty·iTerm2·Windows Terminal에서 vim·htop·claude를 칸 넷에 띄워 화면 깨짐 0. 닫았다 붙어도 칸이 산다. 폭 고문 파일 스크린샷 일치. 한글 조합은 사람이 직접 친다(자동 재현 불가) | 3~5천 줄 |
 | **T2 kitty 넘기기** | kasalite | 감지·`a=t`+`U=1`·자리표시·글자 대체 | Ghostty·kitty에서 `kitty icat` 과 Claude Code 그림이 칸 안에 잘려 보이고 스크롤을 따른다. Windows Terminal은 글자 자리표시 | ≈800줄 |
 | **T3 협업 떼기** | kasaterm | `kasa-agents`·`kasa-collab` 크레이트를 만들고 본판이 그것을 쓰게 | 본판 보드·tell·summon·done 회귀 없음(격리 리그 + 기존 시험). 통합 호스트는 재수출로 호출부 0줄 | **가장 큼**. 6~9천 줄 이동, 약 1주 |
-| **T4 TUI 협업** | kasalite | `TuiBackend`·훅 shim·칸 머리 학생 상태·한 기계 두 원천 합치기·feature `net` | TUI 안에서 `kasaterm-cli summon` → 브리프 tell 접수 → done이 부른 칸으로 온다. `board --local` 에 본판·TUI 행이 함께 뜬다. 기기 사이 tell 왕복 | 2~3천 줄 |
+| **T4 TUI 협업** | kasalite | `TuiBackend`·훅 shim·칸 머리 학생 상태·한 기계 두 원천 합치기·feature `net` | TUI 안에서 `kasaterm-cli summon` → 브리프 tell 접수 → done이 보드에서 확인된다. `board --local` 에 본판·TUI 행이 함께 뜬다. 기기 사이 tell 왕복 | 2~3천 줄 |
 | **T5 첫 공개** | kasalite | dist 설정, homebrew-tap 레포, npm, winget 첫 손 제출, 맥 서명·공증 | 깨끗한 맥·윈도·리눅스(도커)에서 brew·npm·winget·셸로 설치 → `kasa tui` 실행. 설치 시간·크기 기록 | 반나절~1일 + 비밀 승인 대기 |
 | **L1 렌더 엔진 떼기** | kasaterm | `kasa-gridview`, `kasa-cells` 정리, 글꼴을 호스트가 넘기게 | 본판 화면 격리 리그 전후 px 차 0(또는 의도한 것만). 본판 그리기 시간 회귀 없음 | 4~5천 줄 이동, 3~5일 |
 | **L2 새 라이트** | kasalite | 창·탭·칸·IME·그림·디스플레이 링크 박자 | §4.3 목표 수치 전부를 맥·윈도 둘 다에서 | 4~6천 줄 |

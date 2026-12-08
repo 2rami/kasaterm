@@ -236,17 +236,8 @@ pub struct PtyBackend {
     /// watcher thread filling a cache.
     bound: Arc<Mutex<HashMap<String, PathBuf>>>,
     tell_binding_epochs: Mutex<HashMap<String,u64>>,
-    /// 새 pane → 그것을 쪼갠 pane. **완료 보고가 갈 주소**다.
-    ///
-    /// `surface.split` 은 부른 쪽의 id 를 이미 함께 받는데(그래야 사람이 보던 pane 이
-    /// 아니라 부른 pane 옆에 열린다) 여태 배치에만 쓰고 버렸다. 그래서 학생이
-    /// `kasaterm-cli done` 으로 보고해도 서버가 **누구에게 전할지 몰랐다** — 보고는
-    /// 쌓이는데 소환한 쪽은 모르는 상태였다(2026-08-15 지적).
-    ///
-    /// 칸 번호가 아니라 surface 키 짝(아이 → 부모)으로 적는다. 번호는 닫힌 뒤 새 칸이 다시 받아서,
-    /// 번호로 적어 두면 같은 번호를 받은 남의 학생 보고가 옛 소환자에게 갔다(2026-10-14 유즈 %2 에
-    /// 유우카가 부른 %0·%10 의 완료). 키는 닫힐 때 걷히니 닫힌 칸 쪽 짝은 저절로 안 풀린다.
-    spawned_by: Arc<Mutex<HashMap<String, String>>>,
+    /// Serializes writes of stable pane provenance for the collaboration board.
+    spawner_write: Mutex<()>,
     /// surface_id → why it's blocked (the `Notification` hook's message, may be
     /// ""). Set by `attention`, cleared by `notify` (turn done) or when the
     /// pane's transcript grows again (claude resumed). The board's only source
@@ -471,12 +462,6 @@ pub(crate) fn agents_error_sids_cached() -> HashSet<String> {
 }
 
 impl PtyBackend {
-    /// 그 칸을 부른 칸의 지금 번호. 메모리에 없으면(재시작 뒤) 파일의 키 짝으로 찾는다.
-    pub(crate) fn spawner_of(&self, child: &str) -> Option<String> {
-        let memory = self.spawned_by.lock().ok()?.clone();
-        spawner_by_keys(&memory, || read_spawner_pairs(&spawner_file()), child)
-    }
-
     /// 이 surface 에 결속된 기록 파일 — GUI 의 턴 판정(`refresh_turn_states`)이 보드와
     /// 같은 파일을 읽게 한다. `Ok(None)` 은 결속 없음(화면 폴백), `Err` 은 **지금 잠겨
     /// 있음** — GUI 스레드는 기다리지 않는다. 소켓 쪽이 이 맵을 쥔 채 pane 마다
@@ -587,7 +572,7 @@ impl PtyBackend {
             done_reports: hub.done_reports.clone(),
             hub,
             tell_binding_epochs: Mutex::new(HashMap::new()),
-            spawned_by: Arc::new(Mutex::new(HashMap::new())),
+            spawner_write: Mutex::new(()),
             attention,
             idle_since: Mutex::new(HashMap::new()),
             hook_activity,
@@ -1053,13 +1038,9 @@ impl PtyBackend {
 }
 
 impl Backend for PtyBackend {
-    /// 소환 관계를 적는다 — 메모리와 함께 surface 키 짝으로 파일에도. 앱을 다시 켜면 번호가 바뀌고
-    /// 메모리가 비어, 재시작 뒤 학생의 done 이 갈 곳을 잃었다(새 판 설치마다 재시작한다).
     fn remember_spawner(&self, child: &str, parent: &str) {
         let pair = (kasa_collab::surface_keys::ensure(child), kasa_collab::surface_keys::ensure(parent));
-        if let Ok(mut m) = self.spawned_by.lock() {
-            m.insert(pair.0.clone(), pair.1.clone());
-        }
+        let Ok(_write) = self.spawner_write.lock() else { return };
         let path = spawner_file();
         let mut pairs = read_spawner_pairs(&path);
         remember_spawner_pair(&mut pairs, pair);
@@ -1843,8 +1824,7 @@ impl Backend for PtyBackend {
                 "split 응답 없음(20초) — GUI 스레드가 막혀 있다. 머신 부하를 확인해라"
             ),
         };
-        // 소환 관계를 남긴다 — 이 pane 이 나중에 `done` 으로 보고하면 여기 적힌
-        // 주소로 전한다. 사람이 손으로 쪼갠 경우(`from` 없음)는 알릴 곳이 없다.
+        // Record provenance so a coordinator can identify the panes it created.
         if let Some(parent) = from.filter(|p| *p != id) {
             self.remember_spawner(&id, parent);
         }
@@ -2384,8 +2364,7 @@ impl Backend for PtyBackend {
                 "탭 생성 응답 없음(20초) — GUI 스레드가 막혀 있다. 머신 부하를 확인해라"
             ),
         };
-        // 소환 관계 — split 과 같다. 이게 없으면 탭으로 띄운 학생의 `done` 보고가
-        // 갈 곳을 몰라 조용히 사라진다(탭의 부모 = 그 탭이 사는 pane 의 claude).
+        // A tab carries the same provenance as a split pane.
         if let Some(parent) = outer.filter(|p| *p != id) {
             self.remember_spawner(&id, parent);
         }
@@ -4348,45 +4327,8 @@ impl Backend for PtyBackend {
             },
         );
         kasa_collab::board_service::poke();
-        // 소환한 pane 에 **직접 전한다.** 여태 보고는 여기 쌓이기만 하고 아무에게도
-        // 안 갔다 — 오케스트레이터가 알려면 손으로 board 를 조회하는 수밖에 없어서,
-        // 학생은 보고했다고 하는데 시킨 쪽은 모르는 상태가 됐다(2026-08-15 지적).
-        //
-        // **부모가 claude 일 때만 보낸다.** 판정은 transcript 바인딩 유무다 — 셸이
-        // 도는 pane 에 글자를 밀어 넣으면 그건 명령줄에 섞여 들어간다. claude 는 턴
-        // 중에 들어온 입력을 다음 턴으로 큐잉하므로 작업을 끊지 않는다.
-        let Some(parent) = self.spawner_of(surface_id) else { return Ok(()) };
-        // 캐릭터는 `pane_character`(탭 pid 키)가 정본이다 — `ws.panes` 는 pane 컨테이너 키라
-        // 탭 학생이 안 걸려 보고가 `[완료] %4(%4)` 로 떴다(2026-08-20).
-        let who = self
-            .ws
-            .lock()
-            .ok()
-            .and_then(|ws| {
-                ws.pane_character.get(surface_id).cloned().or_else(|| {
-                    ws.panes.get(surface_id).and_then(|p| p.character.clone())
-                })
-            })
-            .filter(|name| !name.trim().is_empty())
-            .unwrap_or_else(|| surface_id.to_string());
-        let (mark, summary) = kasa_socket::cli::done_mark(outcome, summary);
-        let line = if summary.is_empty() {
-            format!("[{mark}] {who}({surface_id})")
-        } else {
-            format!("[{mark}] {who}({surface_id}) — {summary}")
-        };
-        // 안전한 tell 로 보낸다. 옛 길은 칸 번호의 **앞 탭**에 Ctrl+U·붙여넣기·Enter 를 바로 썼다 —
-        // 학생을 내 칸의 탭으로 부르면 그 학생 탭이 앞일 때 보고가 학생 자신에게 들어갔고(2026-09-29
-        // 세이아), 사람이 치던 초안을 지웠다. tell 은 그 PTY 를 신원으로 확인하고 빈 입력창을 기다리며
-        // 치는 글을 붙들었다가 넣는다. 셸 칸이면 tell 이 거절한다(명령줄에 섞이지 않게).
-        let params = serde_json::json!({
-            "message_id": kasa_socket::tell::new_message_id(),
-            "surface_id": parent,
-            "body": line,
-        });
-        if let Err(e) = self.collab_tell(&params) {
-            eprintln!("[done] {surface_id} → {parent} 보고 전달 못 함: {e:#}");
-        }
+        // A completion is an observation, not a new prompt in the pane
+        // that happened to create this one. Coordinators read or wait on the board.
         Ok(())
     }
 
@@ -4552,22 +4494,20 @@ mod web_shell_close_tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 
-    /// 닫힌 칸 번호를 새 칸이 받으면 옛 소환 관계가 따라오지 않는다 — 아이 쪽이든 부모 쪽이든.
     #[test]
-    fn a_reused_pane_number_does_not_inherit_the_old_spawner() {
+    fn a_reused_pane_number_does_not_inherit_old_provenance() {
         use kasa_collab::surface_keys;
         let (child, parent) = ("%spawn-test-child", "%spawn-test-parent");
-        let mut memory = std::collections::HashMap::new();
-        memory.insert(surface_keys::ensure(child), surface_keys::ensure(parent));
-        let none = Vec::new;
-        assert_eq!(super::spawner_by_keys(&memory, none, child).as_deref(), Some(parent));
+        let mut pairs = Vec::new();
+        let child_key = surface_keys::ensure(child);
+        let parent_key = surface_keys::ensure(parent);
+        super::remember_spawner_pair(&mut pairs, (child_key.clone(), parent_key.clone()));
         surface_keys::remove(child);
-        surface_keys::ensure(child);
-        assert_eq!(super::spawner_by_keys(&memory, none, child), None, "같은 번호의 새 학생은 옛 소환자에게 보고하지 않는다");
-        memory.insert(surface_keys::get(child).unwrap(), surface_keys::get(parent).unwrap());
+        let newcomer = surface_keys::ensure(child);
+        assert!(!pairs.iter().any(|(key, _)| key == &newcomer));
         surface_keys::remove(parent);
-        surface_keys::ensure(parent);
-        assert_eq!(super::spawner_by_keys(&memory, none, child), None, "소환자 번호를 새 칸이 받아도 그 칸으로 안 간다");
+        assert_ne!(surface_keys::ensure(parent), parent_key);
+        assert_eq!(pairs, vec![(child_key, parent_key)]);
         surface_keys::remove(child);
         surface_keys::remove(parent);
     }
@@ -9738,14 +9678,6 @@ fn read_spawner_pairs(path: &std::path::Path) -> Vec<(String, String)> {
     std::fs::read_to_string(path).ok()
         .and_then(|text| serde_json::from_str(&text).ok())
         .unwrap_or_default()
-}
-
-/// 아이 칸을 부른 칸의 지금 번호를 키 짝으로만 푼다 — 어느 쪽이든 닫혀 키가 걷혔으면 `None`.
-fn spawner_by_keys(memory: &HashMap<String, String>, file: impl FnOnce() -> Vec<(String, String)>, child: &str) -> Option<String> {
-    let key = kasa_collab::surface_keys::get(child)?;
-    let parent_key = memory.get(&key).cloned()
-        .or_else(|| file().into_iter().rev().find(|(c, _)| *c == key).map(|(_, p)| p))?;
-    kasa_collab::surface_keys::find(&parent_key)
 }
 
 /// 같은 자식은 새 부모로 덮고, 오래된 것부터 버려 `SPAWNER_PAIRS_MAX` 를 넘지 않는다.
