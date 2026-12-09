@@ -91,6 +91,10 @@ pub static AGENT_TABLE: &[AgentSpec] = &[
     // `node …/npm-global/bin/gemini`(이 컴퓨터 실측)이고, 패키지를 직접 가리키면
     // Orca 가 쓰는 `node_modules/@google/gemini-cli/…` 가 된다.
     AgentSpec { id: "gemini", label: "Gemini", procs: &["gemini"], argv_hints: &["node_modules/@google/gemini-cli/", "/bin/gemini"] },
+    // Orca 표에 없는 우리 줄. 가재 코드는 `#!/usr/bin/env bun` 스크립트라 comm 이 `bun` 이고
+    // (VM 실측 `bun …/node_modules/.bin/gjc --model …`, 전역 설치면 `bun ~/.bun/bin/gjc`),
+    // process.title 을 바꿔도 comm 은 그대로라 명령줄로만 잡힌다.
+    AgentSpec { id: "gjc", label: "Gajae Code", procs: &["gjc"], argv_hints: &["/bin/gjc", "/.bin/gjc"] },
     AgentSpec { id: "goose", label: "Goose", procs: &["goose"], argv_hints: &[] },
     AgentSpec { id: "grok", label: "Grok", procs: &["grok"], argv_hints: &[] },
     AgentSpec { id: "hermes", label: "Hermes", procs: &["hermes"], argv_hints: &[".hermes/hermes-agent/"] },
@@ -946,9 +950,25 @@ mod 하네스_표_tests {
     /// 빈 채로 남으면 그 줄은 표에 있어도 영영 안 선다.
     #[test]
     fn 이름에_숨는_하네스는_명령줄_힌트를_갖는다() {
-        for id in ["gemini", "cursor", "hermes", "amp"] {
+        for id in ["gemini", "cursor", "hermes", "amp", "gjc"] {
             let spec = AGENT_TABLE.iter().find(|s| s.id == id).expect("표에 없다");
             assert!(!spec.argv_hints.is_empty(), "{id}: argv 힌트가 비었다");
+        }
+    }
+
+    /// 표는 먼저 맞은 줄이 이긴다 — 가재 코드의 명령줄이 앞줄(gemini 의 `/bin/gemini` 등)에
+    /// 먼저 걸리면 엉뚱한 하네스로 선다.
+    #[test]
+    fn 가재_코드는_설치_방식마다_명령줄로_잡힌다() {
+        let by_argv = |argv: &str| {
+            AGENT_TABLE.iter().find(|s| s.argv_hints.iter().any(|h| argv.contains(h))).map(|s| s.id)
+        };
+        for argv in [
+            "bun /opt/gajae-way/gjc/node_modules/.bin/gjc --model og/deepseek/deepseek-v4.1-flash-ultrafast --continue",
+            "bun /home/u/.bun/bin/gjc",
+            "bun /usr/local/bin/gjc",
+        ] {
+            assert_eq!(by_argv(argv), Some("gjc"), "{argv}");
         }
     }
 }
