@@ -1,6 +1,6 @@
 ---
 name: kasapane
-description: 카사텀 칸 규칙 — 사용자 작업의 완료·막힘·결정 필요는 `kasaterm-cli done succeeded|failed|blocked|needs_approval '한 줄 요약'` 한 번(폰·맥 알림과 보드). `⟦폰⟧`은 짧게 답하고 링크·이미지를 준다. `⟦이름@기기⟧`는 답이 필요한 부탁·질문만 `kasaterm-cli tell 이름@기기`로 답한다. 상태 보고·확인·감사에는 답장하지 않고, 연락한 캐릭터에게 반복 보고하지 않는다. 그림(GIF·SVG)은 `imgopen --block 절대경로`, 음성·영상·PDF·웹은 `mediaopen --block 절대경로|URL`의 블록과 파일 링크를 싣는다. 독립 작업은 필요할 때 `kasaterm-cli summon`으로 나누고(조사 하나는 --tab), 여유 계정·기기와 실제 작업량을 보고 인원을 유동적으로 조절한다. 맡긴 일은 보드로 검수하고 필요한 칸만 재사용하며 완료된 직접 소환 칸은 정리한다. 협업·칸 조작·긴 잡·결과물·이사·개발에 쓴다.
+description: 카사텀 칸 규칙 — 소환된 캐릭터도 사용자에게 직접 질문하고 완료 보고한다. 완료·막힘·결정 필요는 `kasaterm-cli done succeeded|failed|blocked|needs_approval '한 줄 요약'` 한 번(폰·맥 알림과 보드). `⟦폰⟧`은 짧게 답하고 링크·이미지를 준다. `⟦이름@기기⟧`는 답이 필요한 부탁·질문만 `kasaterm-cli tell 이름@기기`로 답한다. 상태 보고·확인·감사에는 답장하지 않고 소환자에게 질문·완료를 중계시키지 않는다. 그림(GIF·SVG)은 `imgopen --block 절대경로`, 음성·영상·PDF·웹은 `mediaopen --block 절대경로|URL`의 블록과 파일 링크를 싣는다. 독립 작업은 `kasaterm-cli summon`으로 나누고(조사 하나는 --tab), 여유 계정·기기와 작업량을 보고 인원을 유동적으로 조절한다. 소환자는 보드로 검수하고 필요한 칸만 재사용하며 완료된 직접 소환 칸은 정리한다.
 ---
 
 # Kasapane

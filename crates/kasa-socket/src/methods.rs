@@ -1452,8 +1452,8 @@ fn surface_launch(backend: &dyn Backend, id: Value, params: &Value) -> Response 
     };
     match backend.send_text(Some(target), &line) {
         Ok(()) => {
-            // 이미 있는 칸에 학생을 다시 띄운 칸이 새 부모다 — 안 적으면 그 학생의 `done` 이 처음 쪼갠 옛 부모에게
-            // 간다. 복원 뒤 다른 칸이 같은 칸을 다시 열었을 때 보고가 엉뚱한 칸으로 갔다(2026-11-17).
+            // 다시 띄운 칸의 소환 기록을 갱신한다. 보드에서 이번 작업을 확인하고 정리하는 근거이며
+            // 완료 알림의 수신자를 뜻하지 않는다.
             if let Some(from) = params.get("from").and_then(|v| v.as_str()).filter(|f| !f.is_empty() && *f != target) {
                 backend.remember_spawner(target, from);
             }

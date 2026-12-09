@@ -56,12 +56,14 @@ mod tests {
             assert!(description.contains(rule), "{rule}");
         }
         assert!(description.len() <= 1024, "{}", description.len());
-        for rule in ["상태 보고·확인·감사에는 답장하지 않고", "유동적으로 조절", "완료된 직접 소환 칸은 정리"] {
+        for rule in ["상태 보고·확인·감사에는 답장하지 않고", "유동적으로 조절", "완료된 직접 소환 칸은 정리", "사용자에게 직접 질문"] {
             assert!(description.contains(rule), "{rule}");
         }
         let collab = super::topic("collab").unwrap().text;
         assert!(collab.contains("board --wait") && collab.contains("close --address"));
         assert!(collab.contains("소환자에게 별도 완료 쪽지를 보내지 않는다"));
+        assert!(collab.contains("2번 자신의 칸에서 사용자에게 직접 묻는다"));
+        assert!(collab.contains("사용자가 직접 닫거나 소환자가"));
 
         let files = super::skill_files();
         for link in ["collab.md", "references/panes.md", "references/media.md"] {

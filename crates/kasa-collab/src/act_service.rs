@@ -69,7 +69,11 @@ fn run_local(backend: &dyn Backend, op: &str, address: Option<&Value>, params: &
             let direction = params["direction"].as_str().unwrap_or("right");
             ("surface.move", json!({"surface_id": pane()?, "target": place(backend, target)?, "direction": direction}))
         }
-        "close" => return close(backend, &pane()?, params["force"] == true),
+        "close" => return close(backend, &pane()?, params["force"] == true, None),
+        "close_room_if_last" => {
+            ensure!(params["force"] != true, "checked room cleanup does not support force");
+            return close(backend, &pane()?, false, address);
+        }
         "spawn" => return spawn(backend, address, params),
         "attach" => return attach(backend, address, params),
         _ => bail!("unknown act {op:?}"),
@@ -97,11 +101,28 @@ fn writable(surface: String) -> Result<String> {
 }
 
 /// 닫기 전에 그 칸 폴더의 커밋 안 된 변경을 센다 — CLI `close` 와 같은 보호를 칸이 사는 기기에서.
-fn close(backend: &dyn Backend, surface: &str, force: bool) -> Result<Value> {
+fn close(backend: &dyn Backend, surface: &str, force: bool, checked_address: Option<&Value>) -> Result<Value> {
     let cwd = backend.pane_cwds().into_iter().find(|(id, _)| id == surface).map(|(_, cwd)| cwd).unwrap_or_default();
     let dirty = if force || cwd.is_empty() { 0 } else { kasa_socket::cli::git_dirty_count(&cwd) };
     if dirty > 0 {
         return Ok(json!({"closed": false, "dirty": dirty, "cwd": cwd}));
+    }
+    if let Some(address) = checked_address {
+        // A report can arrive before the worker has finished its turn and
+        // notified the user. Check current source state, not a cached board.
+        let source = backend.collab_board_source()?;
+        let row = source["panes"].as_array().into_iter().flatten()
+            .find(|row| row["address"] == *address && row["place_state"] == "visible")
+            .context("worker is no longer visible at this exact address")?;
+        ensure!(row["status"] == "idle" && row["done_outcome"] == "succeeded"
+            && field(row, "error").is_none()
+            && ["background", "subagents"].iter().all(|key| row[*key].as_array().is_none_or(Vec::is_empty)),
+            "worker has not successfully finished its turn or still has work; leave it open");
+        // The GUI revalidates the full identity and decides whether this last
+        // tab also empties its room. Do not fall back to the legacy hide path.
+        let result = backend.close_checked(&json!({"kind": "tab", "addresses": [address]}))?;
+        ensure!(result["closed"] == true, "{}", result["error"].as_str().unwrap_or("checked close did not complete"));
+        return Ok(json!({"closed": true, "cwd": cwd}));
     }
     let reply = kasa_socket::methods::dispatch(backend, Request {
         id: json!("close"), method: "surface.close".into(), params: json!({"surface_id": surface}),
@@ -215,6 +236,89 @@ async fn request_remote(client: &reqwest::Client, base: &str, token: Option<&str
 mod tests {
     use super::*;
     use std::sync::{Arc, Mutex};
+
+    struct CheckedCloseBackend {
+        calls: Mutex<Vec<Value>>,
+        result: Value,
+        row: Value,
+    }
+
+    impl Backend for CheckedCloseBackend {
+        fn list_workspaces(&self) -> Result<Vec<kasa_socket::backend::WorkspaceInfo>> {
+            unreachable!()
+        }
+        fn current_workspace(&self) -> Result<Option<kasa_socket::backend::WorkspaceInfo>> {
+            unreachable!()
+        }
+        fn list_surfaces(&self) -> Result<Vec<kasa_socket::backend::SurfaceInfo>> {
+            unreachable!()
+        }
+        fn focus_surface(&self, _: &str) -> Result<()> {
+            unreachable!()
+        }
+        fn split_surface(
+            &self, _: kasa_socket::SplitDirection, _: bool, _: Option<&str>,
+        ) -> Result<kasa_socket::backend::SurfaceInfo> {
+            unreachable!()
+        }
+        fn send_text(&self, _: Option<&str>, _: &str) -> Result<()> {
+            unreachable!()
+        }
+        fn send_key(&self, _: Option<&str>, _: &str) -> Result<()> {
+            unreachable!()
+        }
+        fn close_surface(&self, _: &str) -> Result<()> {
+            panic!("checked room cleanup must not fall back to hiding the pane")
+        }
+        fn collab_board_source(&self) -> Result<Value> {
+            Ok(json!({"panes": [self.row.clone()]}))
+        }
+        fn close_checked(&self, request: &Value) -> Result<Value> {
+            self.calls.lock().unwrap().push(request.clone());
+            Ok(self.result.clone())
+        }
+    }
+
+    #[test]
+    fn checked_cleanup_uses_the_exact_address_and_requires_confirmed_close() {
+        let address = json!({"machine_id":"fixture","surface_id":"%1","surface_key":"key","instance_id":"instance","session_id":"session"});
+        let row = json!({"address": address, "place_state": "visible", "status": "idle", "done_outcome": "succeeded"});
+        for success in [true, false] {
+            let backend = CheckedCloseBackend {
+                calls: Mutex::new(Vec::new()),
+                result: json!({"closed": success, "error": "room changed"}),
+                row: row.clone(),
+            };
+            let result = close(&backend, "%1", false, Some(&address));
+            assert_eq!(result.is_ok(), success);
+            if success {
+                assert_eq!(result.unwrap()["closed"], true);
+            }
+            assert_eq!(*backend.calls.lock().unwrap(), vec![json!({"kind":"tab","addresses":[address.clone()]})]);
+        }
+        // In-progress, unanswered, failed, detached and background cases
+        // cannot reach the destructive close path, even with an exact ID.
+        for (key, value) in [
+            ("status", json!("working")),
+            ("status", json!("waiting")),
+            ("done_outcome", json!("failed")),
+            ("done_outcome", Value::Null),
+            ("place_state", json!("detached")),
+            ("error", json!("limit reached")),
+            ("background", json!(["job"])),
+            ("subagents", json!(["worker"])),
+        ] {
+            let mut row = row.clone();
+            row[key] = value;
+            let backend = CheckedCloseBackend {
+                calls: Mutex::new(Vec::new()),
+                result: json!({"closed": true}),
+                row,
+            };
+            assert!(close(&backend, "%1", false, Some(&address)).is_err(), "{key}");
+            assert!(backend.calls.lock().unwrap().is_empty());
+        }
+    }
 
     async fn fake(identity: &'static str, status: u16) -> (String, Arc<Mutex<Vec<Value>>>, tokio::task::JoinHandle<()>) {
         let seen = Arc::new(Mutex::new(Vec::new()));

@@ -1662,12 +1662,17 @@ fn describe_row(p: &Value) -> String {
 /// 둘 다 "무엇이 닫혔고 무엇이 남았나" 한 눈에 보는 편이 싸다.
 fn run_dismiss(socket_path: &str, args: &[String]) -> Result<()> {
     let force = args.iter().any(|a| a == "--force");
+    let room_if_last = args.iter().any(|a| a == "--room-if-last");
+    if room_if_last && (force || !args.iter().any(|a| a.starts_with('{')) || args.iter().any(|a| a.starts_with('%'))) {
+        anyhow::bail!("--room-if-last requires a full pane address and cannot be combined with --force");
+    }
+    let close_op = if room_if_last { "close_room_if_last" } else { "close" };
     // 주소로 고른 칸(`%N@기계`·`--address`)은 그 칸이 사는 기기가 닫는다 — 커밋 안 된 변경 검사도 그 기기에서.
     let mut kept = 0usize;
     for address in args.iter().filter(|a| a.starts_with('{')) {
         let address = view_address(Some(address))?;
         let id = row_text(&address, "surface_id").to_string();
-        let resp = roundtrip(socket_path, &act(json!("close"), "close", json!({ "address": address, "force": force })))?;
+        let resp = roundtrip(socket_path, &act(json!("close"), close_op, json!({ "address": address, "force": force })))?;
         match resp.result.filter(|_| resp.ok) {
             Some(r) if r["closed"] == true => println!("closed  {id} — {}", row_text(&r, "cwd")),
             Some(r) => {
@@ -1687,7 +1692,11 @@ fn run_dismiss(socket_path: &str, args: &[String]) -> Result<()> {
         .collect();
     if targets.is_empty() && args.iter().any(|a| a.starts_with('{')) {
         if kept > 0 {
-            println!("\n남은 {kept}개는 손대지 않았다 — 회수하거나 --force 로 다시.");
+            if room_if_last {
+                anyhow::bail!("남은 {kept}개는 손대지 않았다 — 닫기 결과와 방 구성을 다시 확인하세요.");
+            } else {
+                println!("\n남은 {kept}개는 손대지 않았다 — 회수하거나 --force 로 다시.");
+            }
         }
         return Ok(());
     }
@@ -2046,6 +2055,7 @@ const HELP_GROUPS: &[(&str, &[&str])] = &[
         "move %N <대상> [방향] · resize %N <0..1>  칸 옮기기 · 비율 (move 는 %N@기계 둘도)",
         "focus %N · closed [%N]                    포커스 · 되살리기 목록(%N 을 주면 진짜 끈다)",
         "close %N… [--force]                       칸 닫기(미커밋 변경이 있으면 안 닫는다)",
+        "close --address JSON --room-if-last      완료된 임시 칸 닫기. 방의 마지막 칸이면 방도 닫는다",
         "rename-window [%N] <이름> | rename-window [%N] --color #rrggbb   %N 이면 그 칸 이름·색, 없으면 방 이름",
         "  claude 칸 이름 = 진짜 세션 이름: 쉬는 차례에 /rename 을 쳐 넣는다(일하는 중이면 끝난 뒤). codex 칸은 그 칸의 /rename",
         "rename-window --room <칸> <이름>          그 칸이 든 방 이름",
@@ -2318,8 +2328,8 @@ fn body_flag(args: &[String]) -> Result<Option<String>> {
     }
 }
 
-/// `launch %N [--cwd 폴더] '<명령>'` 의 인자. `caller` 는 부른 칸 — 받는 쪽이 그 칸을 학생의 새 부모로 적어,
-/// 다시 띄운 학생의 `done` 이 처음 쪼갠 옛 부모가 아니라 다시 띄운 칸으로 간다.
+/// `launch %N [--cwd 폴더] '<명령>'` 의 인자. `caller` 는 이번에 칸을 다시 띄운 쪽으로,
+/// 보드의 소환 기록과 작업 정리를 위한 값이다. 완료 알림의 수신자를 정하지 않는다.
 fn launch_params(args: &[String], caller: Option<String>) -> Result<Value> {
     let surface = args.iter().find(|a| a.starts_with('%')).cloned()
         .ok_or_else(|| anyhow!("launch %N [--cwd 폴더] '<명령>'"))?;
@@ -4598,6 +4608,19 @@ mod tests {
         assert_eq!(method(&["create"]).unwrap(), "login_vault.create");
         assert_eq!(method(&["join"]).unwrap(), "login_vault.join");
         assert!(method(&["confirm"]).is_err(), "지문 확인은 사람 몫");
+    }
+
+    #[test]
+    fn checked_room_cleanup_rejects_bare_ids_and_force_before_contacting_backend() {
+        for args in [
+            vec!["%1", "--room-if-last"],
+            vec!["--room-if-last"],
+            vec![r#"{"surface_id":"%1"}"#, "--room-if-last", "--force"],
+        ] {
+            let args = args.into_iter().map(str::to_owned).collect::<Vec<_>>();
+            let err = super::run_dismiss("/unused-test-socket", &args).unwrap_err().to_string();
+            assert!(err.contains("--room-if-last requires"), "{err}");
+        }
     }
 
     #[test]
