@@ -1,6 +1,6 @@
 use super::*;
 use crate::session_transfer::{
-    MachineSnapshot, RoomTarget, SessionIdentity, SessionRow, TransferRequest, TransferStatus,
+    MachineSnapshot, RoomInfo, RoomTarget, SessionIdentity, SessionRow, TransferRequest, TransferStatus,
 };
 use kasa_socket::backend::Backend;
 use std::collections::{HashMap, HashSet};
@@ -219,15 +219,13 @@ impl Destination {
 }
 
 /// 새 방 이름은 출발 방을 잇는다. 「3번 방」 같은 자리 번호는 도착 기계에선 다른 방을 가리킨다.
-fn new_room_title(source: &Seen) -> String {
+fn new_room_title(room_title: Option<&str>) -> String {
     let numbered = |title: &str| {
         title
             .strip_suffix("번 방")
             .is_some_and(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()))
     };
-    source
-        .room_title
-        .as_deref()
+    room_title
         .map(str::trim)
         .filter(|title| {
             !title.is_empty()
@@ -270,7 +268,7 @@ fn request_from_pins(source: &Seen, arrival: &Arrival) -> anyhow::Result<Transfe
     movable(source)?;
     let destination_room = match &arrival.landing {
         Landing::Room(id) => RoomTarget::Existing(id.clone()),
-        Landing::NewRoom => RoomTarget::New(new_room_title(source)),
+        Landing::NewRoom => RoomTarget::New(new_room_title(source.room_title.as_deref())),
     };
     Ok(TransferRequest {
         sessions: vec![source.identity.clone()],
@@ -278,6 +276,18 @@ fn request_from_pins(source: &Seen, arrival: &Arrival) -> anyhow::Result<Transfe
         destination_room,
         confirmed: true,
     })
+}
+
+/// 방 하나를 통째로 옮길 대화 — 대화 번호가 잡힌 Claude·Codex만 간다. 빈 셸은 옮길 대화가 없어 출발 방에 남는다.
+/// 쉬는 대화를 앞에 둔다: 하나씩 도착을 확인하며 옮기므로 턴이 끝나길 기다리는 대화가 앞을 막으면 나머지가 그만큼 늦는다.
+fn room_sessions(snapshot: &MachineSnapshot, room: &str) -> Vec<SessionIdentity> {
+    let mut rows: Vec<&SessionRow> = snapshot.sessions.iter()
+        .filter(|row| row.room_id.as_deref() == Some(room))
+        .filter(|row| matches!(row.harness.as_deref(), Some("claude" | "codex")))
+        .filter(|row| row.identity.session_id.as_ref().is_some_and(|id| !id.is_empty()))
+        .collect();
+    rows.sort_by_key(|row| row.status == "working");
+    rows.into_iter().map(|row| row.identity.clone()).collect()
 }
 
 /// 끌기 시작 때 고정한 출발 신원. 원격은 아직 관측이 없으면 누른 순간 보낸 조회를 기다린다.
@@ -336,10 +346,16 @@ struct Mailbox {
     outcomes: Vec<Outcome>,
 }
 
+/// 확인을 기다리는 이사 — 칸 하나, 또는 방 카드째.
+enum Moving {
+    Pane { ticket: u64, source: DragEndpoint },
+    /// 놓는 순간의 방 열쇠·이름. 방 열쇠는 첫 칸의 정체라 식구가 바뀌면 달라져, 그 사이 바뀐 방은 옮기지 않는다.
+    Room { room: RoomInfo, panes: Vec<String> },
+}
+
 /// 기기 간 이사 확인 카드 — 놓은 끌기를 붙든 채 단추를 기다린다. 학생 교체 카드와 같은 층·모양이다.
 pub(crate) struct PendingMove {
-    ticket: u64,
-    source: DragEndpoint,
+    moving: Moving,
     destination: Destination,
     toward: String,
     pub(crate) title: String,
@@ -567,6 +583,14 @@ fn refusal(ticket: u64, destination: &Destination) -> Option<String> {
         }
         .map(|error| format!("{error:#}")),
     }
+}
+
+fn room_move_question(room: &str, from: &str, to: &str) -> (String, Vec<String>) {
+    (format!("「{room}」 방을 옮길까요?"), vec![
+        format!("{from} → {to} · 새 방"),
+        "방의 Claude·Codex 대화를 이름 그대로 한 방에 옮겨요. 빈 셸은 남아요.".into(),
+        "하던 작업이 있으면 끝난 뒤 옮겨요.".into(),
+    ])
 }
 
 /// 「옮길까요?」 카드의 제목과 설명 줄. 이름을 모르면 대화라고만 한다.
@@ -1071,7 +1095,7 @@ impl App {
             Destination::Machine(_) | Destination::Fixed(Arrival { landing: Landing::NewRoom, .. })
         );
         let (title, lines) = move_question(name.as_deref(), &device(source.host_label()), &device(&toward), new_room);
-        self.move_confirm = Some(PendingMove { ticket, source, destination, toward, title, lines, rects: Vec::new() });
+        self.move_confirm = Some(PendingMove { moving: Moving::Pane { ticket, source }, destination, toward, title, lines, rects: Vec::new() });
         self.chrome_dirty = true;
         if let Some(window) = self.window.as_ref() {
             window.request_redraw();
@@ -1083,11 +1107,145 @@ impl App {
         let Some(pending) = self.move_confirm.take() else {
             return;
         };
-        match btn {
-            MoveBtn::Move => self.queue_drag_transfer(pending.source, pending.ticket, pending.destination, pending.toward),
-            MoveBtn::Cancel => drop_pin(Some(pending.ticket)),
+        match (btn, pending.moving) {
+            (MoveBtn::Move, Moving::Pane { ticket, source }) => self.queue_drag_transfer(source, ticket, pending.destination, pending.toward),
+            (MoveBtn::Move, Moving::Room { room, panes }) => self.queue_room_transfer(room, panes, pending.destination, pending.toward),
+            (MoveBtn::Cancel, Moving::Pane { ticket, .. }) => drop_pin(Some(ticket)),
+            (MoveBtn::Cancel, Moving::Room { .. }) => {}
         }
         self.chrome_dirty = true;
+    }
+
+    /// 방 카드를 다른 기기 머리에 놓았다 — 방의 대화를 그 기기의 새 방 하나로 옮긴다. 칸마다 끌면 대화마다
+    /// 방이 하나씩 섰다(2026-12-10 지적).
+    pub(crate) fn route_room_to_machine(&mut self, idx: usize, label: &str) {
+        let online = self.info.machines_col.machines.iter().any(|m| m.label == label && m.online);
+        let Some(peer) = kasa_device::machines::find(label).filter(|_| online) else {
+            self.set_toast("그 기기에 연결되어 있지 않아요. 연결 상태를 확인해 주세요".into());
+            return;
+        };
+        if self.internal_room_kind_at(idx).is_some() || self.remote_view_of_window(idx).is_some() {
+            self.set_toast("이 기기에서 도는 방만 통째로 옮길 수 있어요. 다른 기기 방은 칸을 끌어 옮겨 주세요".into());
+            return;
+        }
+        if self.move_confirm.is_some() {
+            self.set_toast("앞선 이사를 옮길지 아직 정하지 않았어요".into());
+            return;
+        }
+        let machine = match crate::transfer_endpoints::machine_context() {
+            Ok(machine) => machine.clone(),
+            Err(error) => {
+                self.set_toast(format!("{error:#}"));
+                return;
+            }
+        };
+        let Some(room) = self.transfer_room_at(idx) else {
+            self.set_toast("옮길 방을 확인하지 못했어요".into());
+            return;
+        };
+        let snapshot = self.transfer_snapshot_gui(&machine);
+        // 하네스는 일꾼이 프로세스 표로 다시 가린다. 여기서는 대화 번호가 잡힌 칸이 하나라도 있는지만 본다.
+        let panes: Vec<String> = snapshot.sessions.iter()
+            .filter(|row| row.room_id.as_deref() == Some(room.id.as_str()) && row.identity.session_id.is_some())
+            .map(|row| row.identity.pane_id.clone())
+            .collect();
+        if panes.is_empty() {
+            self.set_toast("이 방에는 옮길 Claude·Codex 대화가 없어요".into());
+            return;
+        }
+        let host = DragEndpoint::RemotePane { label: label.into(), base: peer.base, pane: String::new() };
+        let cached = mailbox().lock().unwrap().hosts.get(&host.origin_key()).cloned();
+        let destination = cached.map_or_else(|| Destination::Machine(host), |host| Destination::Fixed(Arrival::new_room(&host)));
+        let (title, lines) = room_move_question(room.title.trim(), "이 기기", &crate::render::pane_identity::device_name(label));
+        self.move_confirm = Some(PendingMove { moving: Moving::Room { room, panes }, destination, toward: label.into(), title, lines, rects: Vec::new() });
+        self.chrome_dirty = true;
+        if let Some(window) = self.window.as_ref() {
+            window.request_redraw();
+        }
+    }
+
+    fn queue_room_transfer(&mut self, room: RoomInfo, panes: Vec<String>, destination: Destination, toward: String) {
+        let Some(backend) = self.socket_backend.clone() else {
+            self.set_toast("이 백엔드에서는 기기 간 이사를 지원하지 않아요".into());
+            return;
+        };
+        let sources: Vec<DragEndpoint> = panes.into_iter().map(DragEndpoint::LocalPane).collect();
+        let ticket = {
+            let mut state = mailbox().lock().unwrap();
+            if sources.iter().any(|source| state.pending.contains(source)) {
+                drop(state);
+                self.set_toast("이 방의 이사 결과를 확인하고 있어요".into());
+                return;
+            }
+            state.pending.extend(sources.iter().cloned());
+            state.generation += 1;
+            let ticket = state.generation;
+            state.moves.push((ticket, toward, "방의 대화 확인".into()));
+            state.moves_changed = true;
+            ticket
+        };
+        self.set_toast(format!("「{}」 방 이사를 시작했어요 · 대화를 하나씩 옮겨요", room.title.trim()));
+        self.chrome_dirty = true;
+        let backend: Arc<dyn Backend> = backend;
+        let proxy = self.proxy.clone();
+        std::thread::spawn(move || {
+            let prepared = (|| -> anyhow::Result<TransferRequest> {
+                let snapshot = backend.transfer_snapshot()?;
+                anyhow::ensure!(snapshot.rooms.contains(&room), "옮기려던 방이 바뀌었어요. 다시 끌어 주세요");
+                let sessions = room_sessions(&snapshot, &room.id);
+                anyhow::ensure!(!sessions.is_empty(), "이 방에는 옮길 Claude·Codex 대화가 없어요");
+                set_stage(ticket, "도착 기기 확인");
+                let _ = proxy.send_event(UserEvent::Redraw);
+                let arrival = destination.resolve(&backend)?;
+                anyhow::ensure!(snapshot.room_transfer_supported && arrival.supported, "두 기계 모두 도착 방 선택을 지원하는 새 판이 필요해요");
+                Ok(TransferRequest {
+                    sessions,
+                    destination_machine: arrival.machine_id,
+                    destination_room: RoomTarget::New(new_room_title(Some(&room.title))),
+                    confirmed: true,
+                })
+            })();
+            let mut unsettled: HashSet<String> = HashSet::new();
+            let summary = match prepared {
+                Ok(request) => {
+                    let total = request.sessions.len();
+                    set_stage(ticket, &format!("옮기는 중 · 0/{total}"));
+                    let _ = proxy.send_event(UserEvent::Redraw);
+                    let (mut moved, mut failed) = (0, Vec::new());
+                    crate::session_transfer::execute_with_progress(&backend, request, |result| {
+                        match result.status {
+                            TransferStatus::Waiting => set_stage(ticket, &format!("작업이 끝나길 기다리는 중 · {moved}/{total}")),
+                            TransferStatus::Running => set_stage(ticket, &format!("옮기는 중 · {moved}/{total}")),
+                            TransferStatus::Succeeded => moved += 1,
+                            TransferStatus::Unknown => {
+                                unsettled.insert(result.source.pane_id.clone());
+                                failed.push(result.message.clone());
+                            }
+                            TransferStatus::Failed => failed.push(result.message.clone()),
+                        }
+                        let _ = proxy.send_event(UserEvent::Redraw);
+                    });
+                    match failed.first() {
+                        None => format!("「{}」 방의 대화 {moved}개를 옮겼어요", room.title.trim()),
+                        Some(reason) => format!("「{}」 방의 대화 {moved}/{total}개를 옮겼어요 · 남은 것: {reason}", room.title.trim()),
+                    }
+                }
+                Err(error) => format!("{error:#}"),
+            };
+            let mut state = mailbox().lock().unwrap();
+            state.messages.push(summary);
+            state.moves.retain(|(at, _, _)| *at != ticket);
+            state.moves_changed = true;
+            // An indeterminate migration must not become a second migration on the next drop.
+            for source in &sources {
+                if !matches!(source, DragEndpoint::LocalPane(pane) if unsettled.contains(pane)) {
+                    state.pending.remove(source);
+                }
+            }
+            drop(state);
+            kasa_device::machines::poke();
+            let _ = proxy.send_event(UserEvent::Redraw);
+        });
     }
 
     fn queue_drag_transfer(
@@ -1436,6 +1594,29 @@ mod tests {
         }
         let same = Host { machine_id: "source".into(), supported: true };
         assert!(request_from_pins(&seen(&source, "%1"), &Arrival::new_room(&same)).is_err());
+    }
+
+    #[test]
+    fn a_room_move_takes_its_conversations_and_leaves_shells_behind() {
+        let mut source = snapshot("source", "room:work");
+        let row = |pane: &str, room: &str, harness: Option<&str>, sid: Option<&str>, status: &str| SessionRow {
+            identity: SessionIdentity { machine_id: "source".into(), pane_id: pane.into(), session_id: sid.map(str::to_string), ..Default::default() },
+            room_id: Some(room.into()),
+            harness: harness.map(str::to_string),
+            status: status.into(),
+            ..Default::default()
+        };
+        source.sessions = vec![
+            row("%1", "room:work", Some("claude"), Some("a"), "working"),
+            row("%2", "room:work", None, None, "idle"),
+            row("%3", "room:work", Some("codex"), Some("b"), "idle"),
+            row("%4", "room:work", Some("claude"), None, "idle"),
+            row("%5", "room:other", Some("claude"), Some("c"), "idle"),
+            row("%6", "room:work", Some("vim"), Some("d"), "idle"),
+        ];
+        let panes: Vec<String> = room_sessions(&source, "room:work").into_iter().map(|identity| identity.pane_id).collect();
+        assert_eq!(panes, ["%3", "%1"], "쉬는 대화가 앞, 셸·대화 번호 없는 칸·다른 방은 남는다");
+        assert!(room_sessions(&source, "room:none").is_empty());
     }
 
     fn awaiting(screen: &str) -> Pin {

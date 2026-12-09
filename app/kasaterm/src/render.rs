@@ -2203,7 +2203,7 @@ impl App {
         let win_drag_target: Option<usize> = self
             .win_tab_drag
             .as_ref()
-            .filter(|d| d.active)
+            .filter(|d| d.active && d.machine.is_none())
             .map(|d| d.target);
         // Which tab the cursor is over (for hover affordance + showing × only
         // where the user is pointing, Warp-style).

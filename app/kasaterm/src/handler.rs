@@ -4262,11 +4262,13 @@ impl ApplicationHandler<UserEvent> for App {
                             target = i + 1;
                         }
                     }
+                    let machine = if horizontal { None } else { self.navigation_machine_at((px, py)) };
                     if let Some(d) = self.win_tab_drag.as_mut() {
                         if !d.active && dx * dx + dy * dy > 9.0 {
                             d.active = true;
                         }
                         d.target = target;
+                        d.machine = machine;
                     }
                     if self
                         .win_tab_drag
@@ -6251,7 +6253,10 @@ impl ApplicationHandler<UserEvent> for App {
                         if let Some(d) = self.win_tab_drag.take() {
                             if d.active {
                                 window.set_cursor(CursorIcon::Default);
-                                self.reorder_window(d.from, d.target);
+                                match &d.machine {
+                                    Some(label) => self.route_room_to_machine(d.from, label),
+                                    None => self.reorder_window(d.from, d.target),
+                                }
                                 window.request_redraw();
                                 return;
                             }

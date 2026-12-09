@@ -99,6 +99,13 @@ pub struct SpawnRequest {
     pub room: RoomTarget,
     pub cwd: String,
     pub character: Option<String>,
+    /// Shared by every session that leaves the same source room, so a new-room request can land beside the
+    /// ones that went first instead of opening one room per session.
+    #[serde(default)]
+    pub origin_room: Option<String>,
+    /// The name a person pinned on the source pane. Transcript titles do not carry kasaterm renames.
+    #[serde(default)]
+    pub title: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

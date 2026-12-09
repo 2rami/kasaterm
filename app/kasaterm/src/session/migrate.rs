@@ -96,6 +96,26 @@ fn default_migration_request(
         room: RoomTarget::New(title) })
 }
 
+/// 방 식구가 나눠 갖는 출발 방 열쇠 — 바깥 칸 번호 → 열쇠. 방에는 오래 가는 번호가 없어(방 순번은 닫힐 때
+/// 당겨진다) 식구에게 붙인다. 먼저 떠난 식구의 열쇠를 남은 식구가 들고 있어 따로 옮겨도 같은 도착 방에 모인다.
+fn origin_keys() -> &'static std::sync::Mutex<HashMap<String, String>> {
+    static VALUE: std::sync::OnceLock<std::sync::Mutex<HashMap<String, String>>> = std::sync::OnceLock::new();
+    VALUE.get_or_init(Default::default)
+}
+
+/// 식구 중 가장 많이 든 열쇠(같으면 앞 칸 것)를 방 열쇠로 정하고 모두에게 나눠 준다. 다른 방에서 옮겨 온 칸이
+/// 옛 방 열쇠를 들고 있어도 지금 방을 따른다.
+fn pick_origin_key(keys: &mut HashMap<String, String>, members: &[String], fresh: impl FnOnce() -> String) -> String {
+    let mut best: Option<(&String, usize)> = None;
+    for key in members.iter().filter_map(|member| keys.get(member)) {
+        let count = members.iter().filter(|member| keys.get(*member) == Some(key)).count();
+        if best.is_none_or(|(_, top)| count > top) { best = Some((key, count)); }
+    }
+    let key = best.map_or_else(fresh, |(key, _)| key.clone());
+    for member in members { keys.insert(member.clone(), key.clone()); }
+    key
+}
+
 fn release_migration_input(expected: &std::sync::Weak<kasa_pty::PtySession>, current: &Arc<kasa_pty::PtySession>) {
     // An image paste can reserve a new draft revision while the migration still owns this input lock.
     if expected.ptr_eq(&Arc::downgrade(current)) {
@@ -111,6 +131,27 @@ fn ensure_prepared_destination(snapshot: &kasa_socket::transfer::MachineSnapshot
 }
 
 impl App {
+    /// 이 칸이 사는 방의 열쇠. 방 밖으로 뗀 터미널은 혼자 떠난다.
+    fn migration_origin_room(&self, pid: &str) -> Option<String> {
+        let idx = self.window_of_pane(pid)?;
+        let mut members = self.window_leaves(idx);
+        members.extend(self.room_undocked(idx));
+        let alive: std::collections::HashSet<String> = self.ws.lock().unwrap().panes.keys().cloned().collect();
+        let mut keys = origin_keys().lock().unwrap();
+        // 번호는 다시 쓰인다 — 닫힌 칸의 열쇠가 같은 번호의 새 칸에 붙지 않게 먼저 걷는다.
+        keys.retain(|pane, _| alive.contains(pane));
+        Some(pick_origin_key(&mut keys, &members, || uuid::Uuid::new_v4().simple().to_string()))
+    }
+
+    /// 사람이 붙인 칸 이름. 안 붙인 이름(프로그램이 쏜 제목)은 도착 CLI가 다시 쏜다.
+    fn migration_title(&self, pid: &str) -> Option<String> {
+        let ws = self.ws.lock().unwrap();
+        let outer = ws.outer_for_pty(pid).unwrap_or_else(|| pid.to_string());
+        let pane = ws.panes.get(&outer)?;
+        let tab = pane.tabs.iter().find(|tab| tab.pid.as_deref() == Some(pid)).unwrap_or(&**pane);
+        tab.title.clone().filter(|title| tab.title_pinned && !title.trim().is_empty())
+    }
+
     pub(crate) fn migration_working(&self, pid: &str) -> bool {
         // A background tab has its own turn; the cell's selected sibling cannot authorize stopping it.
         self.collab.hub.refresh();
@@ -415,6 +456,8 @@ impl App {
         }
         let label = kasa_device::machines::label_for_base(base).unwrap_or_else(|| base.to_string());
         let origin = crate::transfer_endpoints::machine_context().map(|(_, label)| label.clone()).unwrap_or_default();
+        let origin_room = self.migration_origin_room(pid);
+        let title = self.migration_title(pid);
         let plan = MigratePlan {
             pid: pid.to_string(),
             label: label.clone(),
@@ -435,6 +478,8 @@ impl App {
             transfer,
             resume,
             origin,
+            origin_room,
+            title,
         };
         let mc = &mut self.info.machines_col;
         mc.busy = Some((pid.to_string(), format!("{label} 로 이사 중")));
@@ -1128,6 +1173,23 @@ mod transfer_concurrency_tests {
     use super::*;
 
     #[test]
+    fn room_members_share_one_origin_key_across_separate_moves() {
+        let members = |ids: &[&str]| ids.iter().map(|id| id.to_string()).collect::<Vec<_>>();
+        let mut keys = HashMap::new();
+        let first = pick_origin_key(&mut keys, &members(&["%1", "%2", "%3"]), || "fresh-a".into());
+        assert_eq!(first, "fresh-a");
+        // %1 은 떠났다. 남은 식구가 같은 열쇠를 들고 있어 뒤따라 옮긴 대화도 같은 도착 방을 찾는다.
+        let later = pick_origin_key(&mut keys, &members(&["%2", "%3"]), || "fresh-b".into());
+        assert_eq!(later, "fresh-a");
+        let other = pick_origin_key(&mut keys, &members(&["%7"]), || "fresh-c".into());
+        assert_eq!(other, "fresh-c", "다른 방은 새 열쇠");
+        // 다른 방에서 옮겨 온 칸은 지금 방의 열쇠를 따른다.
+        let joined = pick_origin_key(&mut keys, &members(&["%7", "%2", "%3"]), || "fresh-d".into());
+        assert_eq!(joined, "fresh-a");
+        assert_eq!(keys.get("%7").map(String::as_str), Some("fresh-a"));
+    }
+
+    #[test]
     fn self_migration_pins_conversation_and_source_room() {
         use kasa_socket::transfer::*;
         let identity = SessionIdentity { machine_id: "book".into(), pane_id: "%4".into(),
@@ -1236,6 +1298,8 @@ pub(super) struct MigratePlan {
     pub(super) resume: Option<String>,
     /// 이 기기 이름 — 도착 학생에게 어디서 왔는지 알린다.
     pub(super) origin: String,
+    pub(super) origin_room: Option<String>,
+    pub(super) title: Option<String>,
 }
 
 /// 워커가 끝내고 GUI 에 돌려주는 것 — ⑦(자리 갈아끼우기·켜기)에 필요한 만큼만.
@@ -1330,6 +1394,8 @@ pub(super) fn migrate_worker(p: MigratePlan, proxy: winit::event_loop::EventLoop
                 room: request.room.clone(),
                 cwd: remote_cwd.clone(),
                 character: p.character.clone(),
+                origin_room: p.origin_room.clone(),
+                title: p.title.clone(),
             })?);
             // 긴 복사·도착 방 생성 사이 출발 세션이 바뀌거나 일을 재개할 수 있다.
             validate()?;

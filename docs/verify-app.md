@@ -114,7 +114,8 @@ kasaterm-cli tell --raw "%N" "claude --resume <sid> --model '<model>' --effort '
    `top`·`bottom` 이면 대화 칸 본문 밖으로 끌어 0.9초 쥔다). 대화로 보는 칸은 원본 격자가 아니라 그 보기가 그린 격자에서 찾는다.
    글 대신 `@x,y`(논리 좌표)를 쓰면 그 자리에서 잡거나 놓는다(사이드바 방 카드에 놓기). `native:@x,y` 도 같아서, 올려야 생기는
    단추(파일트리 폴더 줄의 「셸을 이 폴더로」)를 사람 손처럼 옮겨 누른다. `handle:%N` 은 그 칸의 ⋮ 손잡이라
-   머리 없는 칸을 통째로 끈다(`drag:handle:%1>@700,600`).
+   머리 없는 칸을 통째로 끈다(`drag:handle:%1>@700,600`). `room:<번호>`는 이 기기 방 카드의 이름 줄, `device:<라벨>`은
+   사이드바 기기 머리, `move:move`·`move:cancel`은 기기 간 이사 확인 카드 단추다.
    `right:@x,y`는 같은 AppKit 경로로 우클릭 메뉴를 연다. 방 이름 변경 등 메뉴 진입은 실제 창 캡처에서 잰 좌표로 검사한다.
    **키**는 `KASATERM_AUTOKEYS="9000:text:hello;9500:alt+left;10000:cmd+c"`(앱 시작 기준 ms, `shift`·`ctrl`·`alt`·`cmd` +
    `left`·`right`·`up`·`down`·`home`·`end`·`backspace`·`enter`·`esc`·글자) — 같은 AppKit 길로 `forward_key` 까지 탄다.
@@ -219,6 +220,12 @@ KASATERM_AUTOFOREIGNSPLIT_MS=4000`을 더해 검사한다. `KASATERM_AUTOFOREIGN
 Windows 끼리(같은 PC 두 리그)는 `KASATERM_MACHINE_ID` 를 리그마다 다르게 주고, 출발 리그 명부(`KASATERM_MACHINES`)에 도착 리그의 루프백 주소와 `roots` 를 적는다. 도착 폴더는 이미 신뢰한 폴더의 하위로 고른다(새 폴더면 claude 가 신뢰 확인 창에서 멈춘다). 리그 셰임 폴더(`<리그 TEMP>\kasaterm-shim-<pid>\claude.cmd`)를 `--setting-sources project --strict-mcp-config --tools ""` 로 진짜 claude 를 부르는 래퍼로 덮으면 원본 훅·사용자 플러그인 없이 재개 줄이 그 래퍼를 탄다. 셰임 훅이 하던 신원 알리기·기록 묶기는 위 픽스처 2·3번(`/agent-identity`, `bind-transcript`)으로 대신한다. 훅이 없어도 끝난 턴의 기록을 묶으면 상태는 「쉼」이 된다(2026-10-23 꼬리 창 수정 뒤).
 
 훅까지 재야 하면 래퍼에 `--settings <리그 셰임>\claude-hooks-settings.json` 을 더한다(사용자 설정은 여전히 `--setting-sources project` 로 뺀다). 이때 훅은 리그 밖에도 쓴다: agent-roster 는 홈(`~/.config/kasaterm/agent-roster/<cwd 이름>.json`)에, 묶기 표식은 Git sh 의 `/tmp`(리그 TEMP 가 아니라 **사용자 TEMP**)에 칸 번호 이름(`kasaterm-bound-_0`)으로 남아 같은 번호의 사용자 칸 표식을 덮는다. cwd 는 사용자 칸이 안 쓰는 리그 전용 폴더(신뢰한 폴더 하위, 예: worktree 의 `target\rigcwd`)로 하고, 끝나면 그 roster 파일과 내 대화 경로가 든 표식만 지운다.
+
+`python3 app/kasaterm/src/drag_transfer/tests/native.py`는 방째 옮기기를 맥 리그 둘로 검사한다. `room`은 방 카드 이름 줄을
+다른 기기 머리에 끌어 확인 카드의 「옮기기」를 누르고(`KASATERM_AUTOCLICKS`의 `drag:room:<번호>>device:<라벨>`·`native:move:move`),
+`separate`는 같은 방의 두 대화를 CLI로 하나씩 옮긴다. 둘 다 도착 방 하나·방 이름·칸 이름·남은 빈 셸을 대조한다. 앱마다
+`HOME`을 리그 폴더로 바꿔 대화 파일 자리까지 가르고, 가짜 Claude는 `/agent-identity`로 자리를 받은 뒤 `report-cwd`·`turn end`를
+부른다(자리 없이 보낸 대화 번호는 셸 칸이라며 버린다).
 
 대화 운반이 홈의 정본 경로를 요구하면 **이번 리그에서 만든 새 UUID 파일만** 만들고 정리한다. 사용자 세션을 복사해 이사시키거나 같은 UUID로 띄우지 않는다. 실제 Claude 측정은 `--safe-mode --restricted --strict-mcp-config --tools ""`로 훅·도구를 끈 새 대화로 하며, 별도 리그 소켓으로 바인딩한다. 원본 셸 훅·학생 이름 런처는 실행하지 않는다.
 

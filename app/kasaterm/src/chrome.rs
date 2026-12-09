@@ -2256,6 +2256,7 @@ impl App {
                     start: (cx, cy),
                     active: false,
                     target: idx,
+                    machine: None,
                 });
                 return true;
             }
@@ -2290,6 +2291,7 @@ impl App {
                 start: (cx, cy),
                 active: false,
                 target: idx,
+                machine: None,
             });
             return true;
         }

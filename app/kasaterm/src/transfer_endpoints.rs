@@ -22,6 +22,21 @@ fn created_rooms() -> &'static Mutex<HashSet<String>> {
     VALUE.get_or_init(Default::default)
 }
 
+/// 출발 방 열쇠 → 그 방 식구가 처음 도착하며 세운 협업 방. 방 번호는 닫힐 때 당겨지고 방 열쇠는 첫 칸의
+/// 정체라 식구가 들고 나면 바뀐다 — 오래 남는 것은 협업 방 이름뿐이다.
+fn origin_rooms() -> &'static Mutex<HashMap<String, String>> {
+    static VALUE: OnceLock<Mutex<HashMap<String, String>>> = OnceLock::new();
+    VALUE.get_or_init(Default::default)
+}
+
+/// 같은 출발 방에서 앞서 온 식구가 있는 방. 사람이 그 방 이름을 바꿨으면 따로 세운다 — 요청한 쪽은 도착 방을
+/// 이름으로 확인한다.
+fn origin_landing(rooms: Vec<(RoomInfo, usize, Option<String>)>, collab: &str, title: &str) -> Option<RoomInfo> {
+    rooms.into_iter()
+        .find(|(room, _, found)| found.as_deref() == Some(collab) && room.title.trim() == title.trim())
+        .map(|(room, _, _)| room)
+}
+
 /// 도착 셸이 뜨기 전 자리만 잡아 둔 빈 세션 — 그동안은 어느 방에도 없어서 배치 밖 칸 정리가 잃은 칸으로 본다.
 /// 거기서 놓아 버리면 `finish_transfer_spawn` 이 「생성을 취소했어요」로 이사를 실패시킨다.
 fn spawn_reservations() -> &'static Mutex<HashSet<String>> {
@@ -118,6 +133,8 @@ pub(crate) struct SpawnPlan {
     collab_room: Option<String>,
     cwd: String,
     character: Option<String>,
+    origin_room: Option<String>,
+    title: Option<String>,
     cols: u16,
     rows: u16,
 }
@@ -183,6 +200,10 @@ impl App {
         }).collect()
     }
 
+    pub(crate) fn transfer_room_at(&self, idx: usize) -> Option<RoomInfo> {
+        self.transfer_rooms().into_iter().find(|(_, at, _)| *at == idx).map(|(room, _, _)| room)
+    }
+
     pub(crate) fn transfer_snapshot_gui(&self, machine: &(String, String)) -> MachineSnapshot {
         let rooms = self.transfer_rooms();
         // A new PTY starts with an unknown-draft flag; revision zero proves no input or IME reservation has occurred.
@@ -245,10 +266,19 @@ impl App {
 
     pub(crate) fn prepare_transfer_spawn(&mut self, request: &SpawnRequest) -> Result<SpawnPlan> {
         if self.tmux.is_some() { anyhow::bail!("이 실행 방식은 방 이사를 지원하지 않아요"); }
-        let collab_room = match &request.room {
-            RoomTarget::Existing(id) => self.transfer_rooms().into_iter().find(|(room, _, _)| room.id == *id)
+        let joined = match (&request.room, &request.origin_room) {
+            (RoomTarget::New(title), Some(origin)) => {
+                let collab = origin_rooms().lock().unwrap().get(origin).cloned();
+                collab.and_then(|collab| origin_landing(self.transfer_rooms(), &collab, title).map(|room| (room.id, collab)))
+            }
+            _ => None,
+        };
+        let room = joined.as_ref().map_or_else(|| request.room.clone(), |(id, _)| RoomTarget::Existing(id.clone()));
+        let collab_room = match (joined, &request.room) {
+            (Some((_, collab)), _) => Some(collab),
+            (None, RoomTarget::Existing(id)) => self.transfer_rooms().into_iter().find(|(room, _, _)| room.id == *id)
                 .ok_or_else(|| anyhow::anyhow!("도착할 방이 바뀌었어요. 목록을 새로 읽어 주세요"))?.2,
-            RoomTarget::New(title) => {
+            (None, RoomTarget::New(title)) => {
                 if title.trim().is_empty() || title.chars().count() > 80 || title.chars().any(char::is_control) {
                     anyhow::bail!("새 방 이름을 짧게 적어 주세요");
                 }
@@ -263,8 +293,11 @@ impl App {
         spawn_reservations().lock().unwrap().insert(pane.clone());
         self.insert_pty(pane.clone(), pending);
         let (cols, rows) = self.window_cells();
-        Ok(SpawnPlan { pane, expected, room: request.room.clone(), collab_room, cwd: request.cwd.clone(),
-            character: request.character.clone(), cols, rows })
+        let title = request.title.as_deref().map(str::trim)
+            .filter(|title| !title.is_empty() && !title.chars().any(char::is_control))
+            .map(|title| title.chars().take(80).collect());
+        Ok(SpawnPlan { pane, expected, room, collab_room, cwd: request.cwd.clone(),
+            character: request.character.clone(), origin_room: request.origin_room.clone(), title, cols, rows })
     }
 
     pub(crate) fn finish_transfer_spawn(&mut self, spawned: &Spawned, machine: &(String, String)) -> Result<SessionRow> {
@@ -284,7 +317,10 @@ impl App {
                 self.windows.push(None);
                 let idx = self.windows.len() - 1;
                 self.window_name_override.insert(idx, title.trim().into());
-                if let Some(room) = &plan.collab_room { created_rooms().lock().unwrap().insert(room.clone()); }
+                if let Some(room) = &plan.collab_room {
+                    created_rooms().lock().unwrap().insert(room.clone());
+                    if let Some(origin) = &plan.origin_room { origin_rooms().lock().unwrap().insert(origin.clone(), room.clone()); }
+                }
                 (idx, None)
             }
         };
@@ -302,6 +338,12 @@ impl App {
             let mut ws = self.ws.lock().unwrap();
             if let Some(room) = &plan.collab_room { ws.pane_room.insert(plan.pane.clone(), room.clone()); }
             if let Some(name) = &plan.character { ws.pane_character.insert(plan.pane.clone(), name.clone()); }
+            if let Some(title) = &plan.title {
+                // 핀을 같이 세워야 도착 CLI가 처음 쏘는 OSC 제목에 덮이지 않는다.
+                let pane = ws.pane_mut(&plan.pane);
+                pane.title = Some(title.clone());
+                pane.title_pinned = true;
+            }
         }
         if let Some(sid) = sid { self.pane_session_id.insert(plan.pane.clone(), sid); }
         self.pane_cwd_cache.insert(plan.pane.clone(), std::path::PathBuf::from(&plan.cwd));
@@ -386,6 +428,18 @@ mod tests {
     #[test]
     fn a_transfer_identity_names_the_same_app_instance_as_the_board_address() {
         assert_eq!(instance(), kasa_collab::board_service::instance_id());
+    }
+
+    #[test]
+    fn a_later_session_from_the_same_room_lands_beside_the_first() {
+        let room = |id: &str, title: &str, collab: Option<&str>| {
+            (RoomInfo { id: id.into(), title: title.into() }, 0, collab.map(str::to_string))
+        };
+        let rooms = || vec![room("room:a", "작업", Some("room-x")), room("room:b", "작업", Some("room-y")), room("room:c", "작업", None)];
+        assert_eq!(origin_landing(rooms(), "room-y", "작업").map(|room| room.id).as_deref(), Some("room:b"));
+        assert_eq!(origin_landing(rooms(), "room-y", " 작업 ").map(|room| room.id).as_deref(), Some("room:b"));
+        assert!(origin_landing(rooms(), "room-y", "다른 이름").is_none(), "이름을 바꾼 방에는 붙이지 않는다");
+        assert!(origin_landing(rooms(), "room-z", "작업").is_none(), "닫힌 방");
     }
 
     #[test]

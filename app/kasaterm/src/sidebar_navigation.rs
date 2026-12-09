@@ -1840,6 +1840,10 @@ impl App {
             .or_else(|| nav.device_views.iter().find(|(_, view)| hit(cursor, *view)).map(|(label, _)| label.clone()))
     }
 
+    pub(crate) fn navigation_head_rect(&self, label: &str) -> Option<Rect> {
+        self.info.navigation.hits.iter().find_map(|(action, r)| matches!(action, Action::Section(l) if l == label).then_some(*r))
+    }
+
     pub(crate) fn navigation_home_at(&self, cursor: (f32, f32)) -> bool {
         !self.tabs_on_top && self.tab_strip_w() > 0.0
             && self.info.navigation.home.is_some_and(|r| hit(cursor, r))

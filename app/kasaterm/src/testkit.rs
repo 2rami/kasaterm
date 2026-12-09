@@ -3606,11 +3606,7 @@ impl App {
                 .find_map(|(tag, flags)| point.strip_prefix(tag).map(|text| (text, flags)));
             if let Some((text, flags)) = held {
                 // `@x,y`(논리 좌표)는 격자 글 대신 그 자리 — 사이드바·파일트리처럼 칸 밖에 그린 것.
-                let spot = text
-                    .strip_prefix('@')
-                    .and_then(|s| s.split_once(','))
-                    .and_then(|(x, y)| Some((x.trim().parse::<f32>().ok()?, y.trim().parse::<f32>().ok()?)));
-                let Some((x, y)) = spot.or_else(|| self.autoclick_text_px(text)) else {
+                let Some((x, y)) = self.autoclick_spot(text).or_else(|| self.autoclick_text_px(text)) else {
                     eprintln!("[autoclicks] {i}: {text:?} 못 찾음");
                     return;
                 };
@@ -3623,15 +3619,7 @@ impl App {
             // 위·아래 밖으로 끌어 잠시 쥔다(가장자리 너머로 끌어 굴리기). `@x,y`(논리 좌표)는 글 대신 그 자리 —
             // 사이드바 방 카드에 놓을 때. `handle:%N` 은 그 칸의 ⋮ 손잡이(머리 없는 칸을 끄는 자리).
             if let Some((from, to)) = point.strip_prefix("drag:").and_then(|d| d.split_once('>')) {
-                let handles = self.pane_handle_rects.clone();
-                let at = move |spot: &str| {
-                    if let Some(pane) = spot.strip_prefix("handle:") {
-                        return handles.iter().find(|(id, _)| id == pane).map(|(_, r)| (r.0 + r.2 / 2.0, r.1 + r.3 / 2.0));
-                    }
-                    spot.strip_prefix('@')?.split_once(',')
-                        .and_then(|(x, y)| Some((x.trim().parse::<f32>().ok()?, y.trim().parse::<f32>().ok()?)))
-                };
-                let Some(a) = at(from).or_else(|| self.autoclick_text_px(from)) else {
+                let Some(a) = self.autoclick_spot(from).or_else(|| self.autoclick_text_px(from)) else {
                     eprintln!("[autoclicks] {i}: drag {from:?} 못 찾음");
                     return;
                 };
@@ -3640,7 +3628,7 @@ impl App {
                     "bottom" => self.chat_view_edge_px(a, false),
                     _ => None,
                 };
-                let Some(b) = edge.or_else(|| at(to)).or_else(|| self.autoclick_text_px(to)) else {
+                let Some(b) = edge.or_else(|| self.autoclick_spot(to)).or_else(|| self.autoclick_text_px(to)) else {
                     eprintln!("[autoclicks] {i}: drag {to:?} 못 찾음");
                     return;
                 };
@@ -3922,6 +3910,29 @@ impl App {
 
     /// pane 격자(활성 pane 먼저)에서 `text` 가 처음 나오는 칸의 px. 넓은 글자 뒤 칸은 글자가 아니라 건너뛴다.
     /// 대화로 보는 칸은 원본 격자가 아니라 그 보기가 그린 격자에서 찾는다.
+    /// 글 대신 이름으로 고르는 자리 — `@x,y`(논리 좌표), `handle:%N`(칸 ⋮ 손잡이), `room:<번호>`(이 기기 방 카드),
+    /// `device:<라벨>`(사이드바 기기 머리), `move:move|cancel`(기기 간 이사 확인 카드 단추).
+    fn autoclick_spot(&self, spot: &str) -> Option<(f32, f32)> {
+        let center = |r: &(f32, f32, f32, f32)| (r.0 + r.2 / 2.0, r.1 + r.3 / 2.0);
+        if let Some(pane) = spot.strip_prefix("handle:") {
+            return self.pane_handle_rects.iter().find(|(id, _)| id == pane).map(|(_, r)| center(r));
+        }
+        if let Some(room) = spot.strip_prefix("room:") {
+            // 카드 아래쪽은 칸 미니맵이라 거기를 잡으면 칸 하나를 끈다 — 사람처럼 방 이름 줄을 잡는다.
+            let room: usize = room.parse().ok()?;
+            return self.window_tab_rects.iter().find(|(idx, _)| *idx == room).map(|(_, r)| (r.0 + r.2 / 2.0, r.1 + 14.0_f32.min(r.3 / 2.0)));
+        }
+        if let Some(label) = spot.strip_prefix("device:") {
+            return self.navigation_head_rect(label).map(|r| center(&r));
+        }
+        if let Some(button) = spot.strip_prefix("move:") {
+            let want = if button == "move" { crate::drag_transfer::MoveBtn::Move } else { crate::drag_transfer::MoveBtn::Cancel };
+            return self.move_confirm.as_ref()?.rects.iter().find(|(btn, _)| *btn == want).map(|(_, r)| center(r));
+        }
+        spot.strip_prefix('@')?.split_once(',')
+            .and_then(|(x, y)| Some((x.trim().parse::<f32>().ok()?, y.trim().parse::<f32>().ok()?)))
+    }
+
     fn autoclick_text_px(&self, text: &str) -> Option<(f32, f32)> {
         if let Some(px) = self.chat_view_text_px(text) {
             return Some(px);
