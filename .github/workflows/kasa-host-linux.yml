@@ -37,8 +37,9 @@ jobs:
         with:
           ref: ${{ inputs.tag || github.ref }}
           lfs: false
+      # Cargo.lock 은 git 에 없다(docs/workspace.md). 굽는 때 정해진 바이트를 받는 쪽이 sha256 으로 고정한다.
       - name: 굽기
-        run: cargo build --locked --release -p kasa-host
+        run: cargo build --release -p kasa-host
       - name: 판 확인
         run: |
           set -eu
