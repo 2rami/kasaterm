@@ -1,0 +1,83 @@
+name: kasa-host linux
+
+# 리눅스 kasa-host 를 판 태그마다 굽어 그 릴리스에 바이너리와 sha256 을 붙인다. VM 가재(sionic-ai/gajae-launcher)가
+# 업데이트 묶음에 싣는 PTY 호스트이고, 그쪽은 판과 sha256 을 고정해서 받는다.
+#
+# - controller 의 판 흐름(Release 실행·피드)과 따로 돈다. 이 실행이 늦거나 실패해도 맥·Windows 게시는 막히지 않는다.
+# - 릴리스는 controller 가 만든다. 여기서는 만들지 않고, 생길 때까지 기다렸다가 붙인다.
+# - 이미 붙은 자산은 덮어쓰지 않는다. 같은 소스라도 다시 구우면 바이트가 달라질 수 있는데, 받는 쪽이 해시를 고정해 두었기 때문이다.
+# - glibc 2.36(Debian 12) 위에서 구워 Debian 12·13 VM 에서 돈다.
+#
+# 수동 실행(workflow_dispatch, tag=vX.Y.Z): 이 워크플로가 생기기 전의 판이나, 붙이기가 멈춘 판에 다시 붙인다.
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: '자산을 붙일 릴리스 태그(vX.Y.Z)'
+        required: true
+run-name: kasa-host linux ${{ inputs.tag || github.ref_name }}
+
+permissions:
+  contents: write
+
+env:
+  TAG: ${{ inputs.tag || github.ref_name }}
+  ASSET: kasa-host-x86_64-linux-gnu
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container: rust:1.98.1-bookworm
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+          lfs: false
+      - name: 굽기
+        run: cargo build --locked --release -p kasa-host
+      - name: 판 확인
+        run: |
+          set -eu
+          got="$(target/release/kasa-host --version)"
+          test "$got" = "kasa-host ${TAG#v}" || { echo "::error::태그 $TAG 인데 바이너리는 「$got」"; exit 1; }
+          mkdir out
+          cp target/release/kasa-host "out/$ASSET"
+          (cd out && sha256sum "$ASSET" > "$ASSET.sha256" && cat "$ASSET.sha256")
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kasa-host-linux
+          path: out/
+          if-no-files-found: error
+
+  attach:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: kasa-host-linux
+          path: out
+      - name: 릴리스에 붙이기
+        run: |
+          set -eu
+          # controller 는 태그를 올린 뒤 굽기·공증을 마치고 릴리스를 만든다. 보통 한 시간 안이다.
+          for _ in $(seq 1 100); do
+            gh release view "$TAG" --json tagName >/dev/null 2>&1 && break
+            sleep 60
+          done
+          gh release view "$TAG" --json tagName >/dev/null
+          have="$(gh release view "$TAG" --json assets -q ".assets[] | select(.name == \"$ASSET\") | .digest")"
+          want="sha256:$(cut -d' ' -f1 "out/$ASSET.sha256")"
+          if [ -n "$have" ]; then
+            echo "이미 붙어 있음: $have (이번에 구운 것: $want) — 덮어쓰지 않는다"
+            exit 0
+          fi
+          gh release upload "$TAG" "out/$ASSET" "out/$ASSET.sha256"

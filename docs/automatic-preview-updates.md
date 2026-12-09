@@ -76,6 +76,17 @@ controller 는 게시 job 만 실패하고 표식이 `KASATERM_APPCAST_CAS_EXHAU
 
 일반적인 `build-app.sh` 실행이나 자유문구 `done`만으로 공개 발행을 승인하지 않는다. 새 커밋을 검증하고 위 대기열에 등록하는 것까지가 빠른 업데이트 작업의 완료 기준이다.
 
+### 리눅스 kasa-host — 판마다 붙는 덤
+
+판 태그마다 `.github/workflows/kasa-host-linux.yml`이 리눅스 kasa-host를 굽어 그 릴리스에 `kasa-host-x86_64-linux-gnu`와
+`.sha256`을 붙인다. VM 가재(sionic-ai/gajae-launcher)는 이것을 판과 sha256으로 고정해 업데이트 묶음에 싣는다.
+
+- controller 흐름과 따로 돈다. 릴리스를 만들지 않고 controller가 만든 릴리스를 기다렸다 붙인다. 실패해도 맥·Windows 게시와 피드는
+  그대로 나간다.
+- 굽는 자리는 GitHub 러너의 `rust:1.98.1-bookworm` 컨테이너(glibc 2.36)다. 미니의 열쇠·공증과 상관없다.
+- 이미 붙은 자산은 덮어쓰지 않는다. 받는 쪽이 해시를 고정하므로, 다시 구운 다른 바이트로 바꾸면 그쪽 빌드가 깨진다.
+- 이 워크플로가 생기기 전의 판이나 붙이기가 멈춘 판은 `gh workflow run kasa-host-linux.yml -f tag=vX.Y.Z`로 다시 붙인다.
+
 ### 끝난 계획 거두기
 
 계획마다 `plans/<id>/work/` 에 격리 워크트리·dmg·자산(판마다 0.9GB 남짓)이 남는다. 지우는 곳이 없어 맥미니에 38개 29GB 가
