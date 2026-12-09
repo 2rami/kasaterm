@@ -695,6 +695,9 @@ impl StateHub {
             if kasa_remote::remote::is_remote_pane(id) {
                 let facts = kasa_remote::remote::cached_fresh_pane(id);
                 remote_done_until = facts.as_ref().and_then(|v| v["response_end"]["done_until_ms"].as_u64());
+                // 거울 칸의 「뒤에서 도는 중」도 원본이 판정해 실어 보낸다. 이걸 안 옮기면 이 기기의 칸 윤곽·
+                // 배치도·목록 줄에 점선이 서지 않았다(다른 기기 칼럼만 같은 값을 따로 읽어 그렸다).
+                evidence.bg_active = facts.as_ref().is_some_and(row_background);
                 let word = facts
                     .as_ref()
                     .and_then(|v| v.get("status").and_then(|s| s.as_str()))
@@ -890,6 +893,11 @@ impl StateHub {
         }
         cache.get(id)
     }
+}
+
+/// 원격 칸 행에 실린 「뒤에서 도는 중」(백그라운드 셸·감시·서브에이전트). 거울 칸 판정과 기기 칼럼이 함께 읽는다.
+pub(crate) fn row_background(row: &serde_json::Value) -> bool {
+    row["response_end"]["background"].as_bool() == Some(true)
 }
 
 /// 이 칸의 판정을 다른 기기가 볼 응답 종료 증거로 옮긴다. 출처를 모르는 칸은 세션 신원이 없어 싣지 않는다.
@@ -1359,6 +1367,13 @@ mod tests {
         assert_eq!(read(&pane("permission prompt")), None, "모르는 이유는 지어내지 않는다");
         let with_kind = serde_json::json!({"attention_kind": "question", "status_reason": IDLE_PROMPT});
         assert_eq!(read(&with_kind), Some(WaitKind::Question), "칸이 있으면 그것이 먼저다");
+    }
+
+    #[test]
+    fn a_mirror_reads_background_work_from_the_origin_row() {
+        assert!(row_background(&serde_json::json!({"response_end": {"background": true, "idle": true}})));
+        assert!(!row_background(&serde_json::json!({"response_end": {"background": false}})));
+        assert!(!row_background(&serde_json::json!({"status": "idle"})), "구판 원본은 증거가 없어 점선을 세우지 않는다");
     }
 
     #[test]
