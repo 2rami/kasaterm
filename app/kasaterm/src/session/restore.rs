@@ -723,6 +723,9 @@ impl App {
         let used = self.used_pane_ids();
         let id = pick_restore_id(saved, |s| used.contains(s))
             .unwrap_or_else(|| next_free_pane_id(&used));
+        if rec.get(crate::requested_shells::SAVE_KEY).and_then(|v| v.as_bool()) == Some(true) {
+            crate::requested_shells::mark(&id);
+        }
         // ID allocation already excluded every living PTY/tab. Register the
         // identity on that resolved free ID, never overwrite a live source ID.
         let mut key_registration = RestoredSurfaceKey::register(&id, rec);

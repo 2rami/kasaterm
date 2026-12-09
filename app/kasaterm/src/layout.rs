@@ -2102,6 +2102,7 @@ impl App {
             self.sweep_rekey_cells();
             self.sweep_lost_panes();
             self.sweep_empty_rooms();
+            self.sweep_idle_requested_shells();
         }
         // Last pane closed (e.g. user typed `exit` in the only shell): shut the
         // window so kasaterm exits cleanly the way users expect from a regular
@@ -2211,6 +2212,7 @@ impl App {
         if let Some(opener) = self.pane_opener.remove(old) {
             self.pane_opener.insert(new.to_string(), opener);
         }
+        crate::requested_shells::rekey(old, new);
         eprintln!("[layout] 칸 {old} 은 제 셸이 없어 보여 주는 탭 {new} 의 이름으로 바꿨다");
         self.publish_pty_layout();
         self.session_touched = true;

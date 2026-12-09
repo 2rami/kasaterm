@@ -461,7 +461,12 @@ impl ApplicationHandler<UserEvent> for App {
                 self.render_frame();
                 return;
             }
-            UserEvent::SocketNewWindow => self.new_window(),
+            UserEvent::SocketNewWindow => {
+                self.new_window();
+                if let Some(pane) = self.ws.lock().unwrap().active_pane.clone() {
+                    crate::requested_shells::mark(&pane);
+                }
+            }
             UserEvent::AgentAccountsSnapshot(reply) => {
                 let _=reply.send(crate::account_launch::fixture_values().unwrap_or_else(||self.settings_values_json()));
             }
@@ -1144,11 +1149,13 @@ impl ApplicationHandler<UserEvent> for App {
             }
             UserEvent::SocketSpawnShell(cwd, reply) => {
                 let id = self.spawn_shell_pane(cwd.as_deref());
+                crate::requested_shells::mark(&id);
                 let _ = reply.send(id);
                 return;
             }
             UserEvent::SocketSpawnShellAt(at, reply) => {
                 let mut out = self.spawn_shell_pane_at(&at);
+                crate::requested_shells::mark(&out.surface);
                 out.room_number = out.window.and_then(|w| self.room_number_for_window(w)).map(|n| n + 1);
                 let _ = reply.send(out);
                 return;
