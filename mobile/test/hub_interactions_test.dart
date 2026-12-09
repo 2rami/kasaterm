@@ -6,6 +6,7 @@ import 'package:kasaterm_mobile/hub_model.dart';
 import 'package:kasaterm_mobile/hub_prefs.dart';
 import 'package:kasaterm_mobile/main.dart' show buildTheme;
 import 'package:kasaterm_mobile/screens/hub.dart';
+import 'package:kasaterm_mobile/screens/hub_device_drag.dart';
 import 'package:kasaterm_mobile/screens/hub_drag.dart';
 import 'package:kasaterm_mobile/server.dart';
 
@@ -149,6 +150,101 @@ void main() {
     expect(model.view.isRoomFolded(root.layoutKey, rooms[1].layoutKey), isFalse);
     expect(model.view.isRoomFolded(remote.layoutKey, rooms[0].layoutKey), isFalse);
     expect(model.view.isFolded(remote.machine), isTrue);
+  });
+
+  test('device drop slot follows block midpoints, counting blocks scrolled away above', () {
+    expect(hubDeviceSlot([(0, 100), (100, 300)], 40), 0);
+    expect(hubDeviceSlot([(0, 100), (100, 300)], 60), 1);
+    expect(hubDeviceSlot([(0, 100), (100, 300)], 260), 2);
+    expect(hubDeviceSlot([null, (100, 300), null], 120), 1);
+    expect(hubDeviceSlot([null, (100, 300), null], 220), 2);
+    expect(hubDeviceReorder(['a', 'b', 'c'], 'c', 0), ['c', 'a', 'b']);
+    expect(hubDeviceReorder(['a', 'b', 'c'], 'a', 3), ['b', 'c', 'a']);
+    expect(hubDeviceReorder(['a', 'b', 'c'], 'b', 1), isNull);
+    expect(hubDeviceReorder(['a', 'b', 'c'], 'b', 2), isNull);
+  });
+
+  Future<HubFixture> twoDevices(WidgetTester tester) async {
+    final fixture = HubFixture();
+    fixture.machines.add({'label': '검증 맥', 'route': 'id:remote', 'online': true, 'panes': []});
+    await const HubPrefs(scope: 'fixture').save(const HubView(shape: HubShape.list));
+    await pumpHub(tester, fixture);
+    return fixture;
+  }
+
+  Finder marks(bool Function(HubDeviceMarks) test) => find.byWidgetPredicate(
+    (w) => w is CustomPaint && w.foregroundPainter is HubDeviceMarks && test(w.foregroundPainter! as HubDeviceMarks),
+  );
+
+  testWidgets('long pressing a device header drags it above another device', (tester) async {
+    final fixture = await twoDevices(tester);
+    final remote = find.text('검증 맥');
+    final root = find.text('검증 기기');
+    expect(tester.getTopLeft(root).dy, lessThan(tester.getTopLeft(remote).dy));
+
+    final gesture = await tester.startGesture(tester.getCenter(remote));
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(remote, findsNWidgets(2), reason: 'ghost header follows the finger');
+    expect(marks((m) => m.origin), findsOneWidget);
+    await gesture.moveTo(tester.getTopLeft(root) - const Offset(0, 8));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(marks((m) => m.lineAbove && !m.origin), findsOneWidget);
+    await gesture.up();
+    await flush(tester);
+
+    expect(remote, findsOneWidget);
+    expect(marks((_) => true), findsNothing);
+    expect(tester.getTopLeft(remote).dy, lessThan(tester.getTopLeft(root).dy));
+    expect((await const HubPrefs(scope: 'fixture').load()).deviceOrder, ['id:remote', '']);
+    expect(fixture.commands, isEmpty);
+  });
+
+  testWidgets('a device dragged to the top edge scrolls the hub and still lands first', (tester) async {
+    final fixture = HubFixture();
+    for (var i = 3; i < 30; i++) {
+      fixture.rows.add({...fixture.rows[1], 'id': '%$i', 'surface_key': 'k$i', 'session': '긴 목록 $i'});
+    }
+    fixture.machines.add({'label': '검증 맥', 'route': 'id:remote', 'online': true, 'panes': []});
+    await const HubPrefs(scope: 'fixture').save(const HubView(shape: HubShape.list));
+    await pumpHub(tester, fixture);
+    final remote = find.text('검증 맥');
+    await tester.scrollUntilVisible(remote, 400, scrollable: find.byType(Scrollable).first);
+    await flush(tester);
+    expect(find.text('검증 기기'), findsNothing);
+
+    final gesture = await tester.startGesture(tester.getCenter(remote));
+    await tester.pump(const Duration(milliseconds: 600));
+    final top = tester.getTopLeft(find.byType(CustomScrollView));
+    await gesture.moveTo(top + const Offset(200, 20));
+    for (var i = 0; i < 200; i++) {
+      await tester.pump(const Duration(milliseconds: 24));
+    }
+    expect(find.text('검증 기기'), findsOneWidget);
+    await gesture.moveTo(tester.getTopLeft(find.text('검증 기기')) - const Offset(0, 8));
+    await tester.pump(const Duration(milliseconds: 100));
+    await gesture.up();
+    await flush(tester);
+
+    expect((await const HubPrefs(scope: 'fixture').load()).deviceOrder, ['id:remote', '']);
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, 4000));
+    await flush(tester);
+    expect(remote, findsOneWidget);
+    expect(find.text('검증 기기'), findsNothing, reason: 'the long root list now sits below');
+  });
+
+  testWidgets('dropping a device back in place keeps the order', (tester) async {
+    await twoDevices(tester);
+    final remote = find.text('검증 맥');
+    final start = tester.getCenter(remote);
+    final gesture = await tester.startGesture(start);
+    await tester.pump(const Duration(milliseconds: 600));
+    await gesture.moveTo(start + const Offset(0, 6));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(marks((m) => m.lineAbove || m.lineBelow), findsNothing);
+    await gesture.up();
+    await flush(tester);
+    expect((await const HubPrefs(scope: 'fixture').load()).deviceOrder, isEmpty);
+    expect(tester.getTopLeft(find.text('검증 기기')).dy, lessThan(tester.getTopLeft(remote).dy));
   });
 
   testWidgets('room folds independently and can be reordered while folded', (tester) async {

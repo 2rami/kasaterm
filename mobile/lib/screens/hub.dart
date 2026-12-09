@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../app_release.dart';
 import '../connection.dart';
@@ -32,6 +33,7 @@ import 'shared_rooms.dart';
 import 'terminal.dart';
 import 'desktop_tools.dart';
 import 'desktop_controls.dart';
+import 'hub_device_drag.dart';
 import 'hub_drag.dart';
 import 'hub_order.dart';
 
@@ -324,7 +326,15 @@ class _HubScreenState extends State<HubScreen> with HubInteractions {
           body: Stack(
             fit: StackFit.expand,
             children: [
-              WeatherScene(child: _body(theme)),
+              WeatherScene(
+                child: Listener(
+                  onPointerDown: _devicePointerEvent,
+                  onPointerMove: _devicePointerEvent,
+                  onPointerUp: _devicePointerEvent,
+                  onPointerCancel: _devicePointerEvent,
+                  child: _body(theme),
+                ),
+              ),
               // 지난번 목록을 먼저 그렸다 — 새 목록이 닿을 때까지 위에 얇게 「확인 중」.
               if (_model.showingCached)
                 const Positioned(top: 0, left: 0, right: 0, child: TwinBar()),
@@ -371,139 +381,7 @@ class _HubScreenState extends State<HubScreen> with HubInteractions {
       );
     }
     for (final s in sections) {
-      final title = s.machine ?? _model.rootName ?? '이 기계';
-      final tint = machineColor(title, local: s.machine == null);
-      final icon = machineIcon(title);
-      final folded = _model.view.isFolded(s.machine);
-      children.add(
-        _SectionHeader(
-          title: machineName(title, route: s.route, local: s.machine == null),
-          icon: icon,
-          color: tint,
-          root: s.machine == null,
-          online: s.online,
-          seenAt: s.seenAt,
-          checking: widget.offline && widget.connection?.phase == ConnectionPhase.checking,
-          folded: folded,
-          count: s.studentCount,
-          onTap: () => _model.toggleFold(s),
-          onAdd: s.online ? () => _newRoom(s) : null,
-          onScreen: s.online
-              ? () => openDesktopTools(context, server: widget.server, machine: s.route,
-                  title: machineName(title, route: s.route, local: s.machine == null))
-              : null,
-        ),
-      );
-      final disk = s.online ? _model.diskOf(s.machine == null ? null : s.route) : null;
-      if (disk != null) children.add(_DiskWarning(disk: disk));
-      if (folded) continue;
-      if (s.online && s.rooms.isEmpty) {
-        children.add(
-          TwinsNotice(
-            text: '아직 캐릭터가 없어요',
-            action: FilledButton.icon(
-              onPressed: () => _newRoom(s),
-              icon: const Icon(Icons.add, size: Look.iconSize),
-              label: const Text('새 방'),
-            ),
-          ),
-        );
-      }
-      // 아이패드·가로 화면에선 방 상자가 여러 열로 선다 — 한 방이 화면 폭을 다 먹으면
-      // 한 칸짜리 방의 지도가 화면 반을 차지한다.
-      final rooms = <Widget>[];
-      for (final sourceRoom in _model.orderedRooms(s)) {
-        final roomFolded = _model.view.isRoomFolded(s.layoutKey, sourceRoom.layoutKey);
-        final room = sourceRoom.visible(_model.view.hidden);
-        if (room.panes.isEmpty && sourceRoom.panes.isNotEmpty) continue;
-        final inside = <Widget>[
-          _RoomHeader(
-            title: room.title,
-            icon: icon,
-            color: tint,
-            folded: roomFolded,
-            onFold: () => _model.toggleRoomFold(s, sourceRoom),
-            onMenu: s.online ? () => _roomSheet(s, sourceRoom) : () => explainOffline(context, '방을 고칠'),
-          ),
-        ];
-        final hasMap = !roomFolded && room.rects.isNotEmpty && shape != HubShape.list;
-        if (hasMap) {
-          inside.add(
-            _MiniMap(
-              server: widget.server,
-              room: room,
-              // 끊긴 방은 끌기·고르기 없이 누르면 저장한 대화 — 닿지 않는 기기에 화면을 열지 않는다.
-              onOpen: !s.online ? _openFrozen : _tapPane,
-              wrapPane: s.online ? (p, child) => _wrapPane(p, child, online: true) : null,
-              onSubagents: _showSubagents,
-            ),
-          );
-        }
-        // 「지도만」이라도 지도를 못 그리는 방(옛 서버)은 목록으로 — 학생이 사라지면 안 된다.
-        if (!roomFolded && !(shape == HubShape.map && hasMap)) {
-          for (final (i, p) in room.panes.indexed) {
-            inside.add(
-              Appear(
-                key: ValueKey('tile-${p.machine}-${p.id}'),
-                delayIndex: i,
-                child: s.online
-                    ? _wrapPane(p, _PaneTile(server: widget.server, pane: p, onTap: () => _tapPane(p)), online: true)
-                    : _PaneTile(server: widget.server, pane: p, online: false, onTap: () => _openFrozen(p)),
-              ),
-            );
-          }
-        }
-        final content = Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: inside,
-        );
-        rooms.add(
-          _RoomBox(
-            key: ValueKey((s.layoutKey, sourceRoom.layoutKey)),
-            child: roomFolded ? content : WeatherCard(
-              id: 'room:${s.machine ?? ''}|${room.title}',
-              mood: moodOf(
-                room.panes.map(
-                  (p) => weatherMood(StatusStyle.of(p, theme.colorScheme).mood),
-                ),
-              ),
-              child: content,
-            ),
-          ),
-        );
-      }
-      // 웹 터미널·도구가 연 셸은 데스크톱 방 밖에 산다 — 첫 방에 섞으면 정체 모를 「셸」로 보인다.
-      final webShells = s.webShells.where((p) => !_model.view.hidden.contains(p.viewKey)).toList();
-      if (webShells.isNotEmpty) {
-        rooms.add(
-          _RoomBox(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                _RoomHeader(
-                  title: '창 밖 셸 · 데스크톱 창에 없는 셸',
-                  icon: icon,
-                  color: tint,
-                ),
-                for (final (i, p) in webShells.indexed)
-                  Appear(
-                    key: ValueKey('web-${p.machine}-${p.id}'),
-                    delayIndex: i,
-                    child: _PaneTile(
-                      server: widget.server,
-                      pane: p,
-                      onTap: s.online ? () => _open(p) : () => _openFrozen(p),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-        );
-      }
-      if (rooms.isNotEmpty) {
-        final board = Masonry(children: rooms);
-        children.add(s.online ? board : Opacity(key: ValueKey('stale-${s.route ?? ''}'), opacity: Look.staleFade, child: board));
-      }
+      children.add(_deviceBlock(s, sections, _sectionParts(s, theme, shape)));
     }
     if (widget.shared case final shared?) children.add(_SharedSection(repository: shared));
     // 당기면 쌍둥이가 내려온다 — 머티리얼 빙글이 대신(design.md 「쌍둥이 결」).
@@ -524,6 +402,144 @@ class _HubScreenState extends State<HubScreen> with HubInteractions {
         ),
       ],
     );
+  }
+  /// 기기 하나 — 머리글·디스크 경고·방 묶음. 접혔으면 머리글까지만.
+  List<Widget> _sectionParts(HubSection s, ThemeData theme, HubShape shape) {
+    final parts = <Widget>[];
+    final title = s.machine ?? _model.rootName ?? '이 기계';
+    final tint = machineColor(title, local: s.machine == null);
+    final icon = machineIcon(title);
+    final folded = _model.view.isFolded(s.machine);
+    final name = machineName(title, route: s.route, local: s.machine == null);
+    _SectionHeader header({bool bare = false}) => _SectionHeader(
+      title: name,
+      icon: icon,
+      color: tint,
+      root: s.machine == null,
+      online: s.online,
+      seenAt: s.seenAt,
+      checking: widget.offline && widget.connection?.phase == ConnectionPhase.checking,
+      folded: folded,
+      count: s.studentCount,
+      bare: bare,
+      onTap: bare ? null : () => _model.toggleFold(s),
+      onAdd: s.online && !bare ? () => _newRoom(s) : null,
+      onScreen: s.online && !bare
+          ? () => openDesktopTools(context, server: widget.server, machine: s.route, title: name)
+          : null,
+    );
+    parts.add(_dragDevice(s, header(), header(bare: true)));
+    final disk = s.online ? _model.diskOf(s.machine == null ? null : s.route) : null;
+    if (disk != null) parts.add(_DiskWarning(disk: disk));
+    if (folded) return parts;
+    if (s.online && s.rooms.isEmpty) {
+      parts.add(
+        TwinsNotice(
+          text: '아직 캐릭터가 없어요',
+          action: FilledButton.icon(
+            onPressed: () => _newRoom(s),
+            icon: const Icon(Icons.add, size: Look.iconSize),
+            label: const Text('새 방'),
+          ),
+        ),
+      );
+    }
+    // 아이패드·가로 화면에선 방 상자가 여러 열로 선다 — 한 방이 화면 폭을 다 먹으면
+    // 한 칸짜리 방의 지도가 화면 반을 차지한다.
+    final rooms = <Widget>[];
+    for (final sourceRoom in _model.orderedRooms(s)) {
+      final roomFolded = _model.view.isRoomFolded(s.layoutKey, sourceRoom.layoutKey);
+      final room = sourceRoom.visible(_model.view.hidden);
+      if (room.panes.isEmpty && sourceRoom.panes.isNotEmpty) continue;
+      final inside = <Widget>[
+        _RoomHeader(
+          title: room.title,
+          icon: icon,
+          color: tint,
+          folded: roomFolded,
+          onFold: () => _model.toggleRoomFold(s, sourceRoom),
+          onMenu: s.online ? () => _roomSheet(s, sourceRoom) : () => explainOffline(context, '방을 고칠'),
+        ),
+      ];
+      final hasMap = !roomFolded && room.rects.isNotEmpty && shape != HubShape.list;
+      if (hasMap) {
+        inside.add(
+          _MiniMap(
+            server: widget.server,
+            room: room,
+            // 끊긴 방은 끌기·고르기 없이 누르면 저장한 대화 — 닿지 않는 기기에 화면을 열지 않는다.
+            onOpen: !s.online ? _openFrozen : _tapPane,
+            wrapPane: s.online ? (p, child) => _wrapPane(p, child, online: true) : null,
+            onSubagents: _showSubagents,
+          ),
+        );
+      }
+      // 「지도만」이라도 지도를 못 그리는 방(옛 서버)은 목록으로 — 학생이 사라지면 안 된다.
+      if (!roomFolded && !(shape == HubShape.map && hasMap)) {
+        for (final (i, p) in room.panes.indexed) {
+          inside.add(
+            Appear(
+              key: ValueKey('tile-${p.machine}-${p.id}'),
+              delayIndex: i,
+              child: s.online
+                  ? _wrapPane(p, _PaneTile(server: widget.server, pane: p, onTap: () => _tapPane(p)), online: true)
+                  : _PaneTile(server: widget.server, pane: p, online: false, onTap: () => _openFrozen(p)),
+            ),
+          );
+        }
+      }
+      final content = Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: inside,
+      );
+      rooms.add(
+        _RoomBox(
+          key: ValueKey((s.layoutKey, sourceRoom.layoutKey)),
+          child: roomFolded ? content : WeatherCard(
+            id: 'room:${s.machine ?? ''}|${room.title}',
+            mood: moodOf(
+              room.panes.map(
+                (p) => weatherMood(StatusStyle.of(p, theme.colorScheme).mood),
+              ),
+            ),
+            child: content,
+          ),
+        ),
+      );
+    }
+    // 웹 터미널·도구가 연 셸은 데스크톱 방 밖에 산다 — 첫 방에 섞으면 정체 모를 「셸」로 보인다.
+    final webShells = s.webShells.where((p) => !_model.view.hidden.contains(p.viewKey)).toList();
+    if (webShells.isNotEmpty) {
+      rooms.add(
+        _RoomBox(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _RoomHeader(
+                title: '창 밖 셸 · 데스크톱 창에 없는 셸',
+                icon: icon,
+                color: tint,
+              ),
+              for (final (i, p) in webShells.indexed)
+                Appear(
+                  key: ValueKey('web-${p.machine}-${p.id}'),
+                  delayIndex: i,
+                  child: _PaneTile(
+                    server: widget.server,
+                    pane: p,
+                    onTap: s.online ? () => _open(p) : () => _openFrozen(p),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      );
+    }
+    if (rooms.isNotEmpty) {
+      final board = Masonry(children: rooms);
+      parts.add(s.online ? board : Opacity(key: ValueKey('stale-${s.route ?? ''}'), opacity: Look.staleFade, child: board));
+    }
+    return parts;
   }
 }
 
@@ -686,7 +702,11 @@ class _SectionHeader extends StatelessWidget {
     this.seenAt,
     this.checking = false,
     this.addTip = '새 방',
+    this.bare = false,
   });
+
+  /// 끌 때 손가락을 따라오는 고스트 — 바깥 여백·누름 없이 머리 모양만.
+  final bool bare;
 
   /// 끊긴 기기를 마지막으로 본 때 — 「끊김 · 15:32」.
   final DateTime? seenAt;
@@ -730,15 +750,7 @@ class _SectionHeader extends StatelessWidget {
       line.withValues(alpha: 0.16),
       theme.scaffoldBackgroundColor,
     );
-    return Padding(
-      padding: EdgeInsets.only(
-        top: Look.groupGap,
-        bottom: folded ? 0 : Look.cardGap,
-      ),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: Look.corners,
-        child: Column(
+    final face = Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             SizedBox(
@@ -828,7 +840,17 @@ class _SectionHeader extends StatelessWidget {
               ),
             ),
           ],
-        ),
+        );
+    if (bare) return face;
+    return Padding(
+      padding: EdgeInsets.only(
+        top: Look.groupGap,
+        bottom: folded ? 0 : Look.cardGap,
+      ),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: Look.corners,
+        child: face,
       ),
     );
   }

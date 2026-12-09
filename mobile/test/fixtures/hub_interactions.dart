@@ -41,6 +41,7 @@ class HubFixture {
       'cwd': '/fixture',
     },
   ];
+  final List<Map<String, dynamic>> machines = [];
   final Map<String, Map<String, dynamic>> closed = {};
   String? replacedKey;
   bool requireConfirmation = false;
@@ -68,7 +69,7 @@ class HubFixture {
     } else if (path.endsWith('version')) {
       value = {'machine_id': 'fixture'};
     } else if (path.endsWith('machines')) {
-      value = {'machines': []};
+      value = {'machines': machines};
     } else if (path.endsWith('sessions')) {
       value = {
         'labels': ['검증 방'],

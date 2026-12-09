@@ -13,6 +13,15 @@ mixin HubInteractions on State<HubScreen> {
   Timer? _edgeScroll;
   Offset? _dragPoint;
 
+  /// 머리글을 꾹 눌러 끄는 기기 묶음과 놓일 틈. 틈이 null 이면 제자리다.
+  String? _deviceDrag;
+  int? _deviceSlot;
+
+  /// 끄는 손가락. 기기 묶음 끌기의 움직임·놓기는 이 손가락만 따른다.
+  int? _pressPointer;
+  int? _devicePointer;
+  final _deviceBlocks = <String, GlobalKey>{};
+
   List<Pane> get _allHubPanes => [
     for (final section in hubModel.sections) ...[
       for (final room in section.rooms) ...room.panes,
@@ -74,30 +83,41 @@ mixin HubInteractions on State<HubScreen> {
     messenger.clearSnackBars();
     messenger.removeCurrentSnackBar();
     setState(() => _dragData = data);
+    _startEdgeScroll(dock: 156, onAway: _dragEnd);
+  }
+
+  /// 끄는 동안 목록 끝에 가까우면 굴린다. [dock] 은 아래에 뜨는 놓기 판 몫이다.
+  void _startEdgeScroll({
+    required double dock,
+    required VoidCallback onAway,
+    VoidCallback? onTick,
+  }) {
     _dragPoint = null;
     _edgeScroll?.cancel();
     _edgeScroll = Timer.periodic(const Duration(milliseconds: 24), (_) {
       final lifecycle = WidgetsBinding.instance.lifecycleState;
       if (lifecycle != null && lifecycle != AppLifecycleState.resumed) {
-        _dragEnd();
+        onAway();
         return;
       }
       final point = _dragPoint;
       final box = _scrollViewport.currentContext?.findRenderObject();
       if (point == null || box is! RenderBox || !_hubScroll.hasClients) return;
       final y = box.globalToLocal(point).dy;
-      final bottom = box.size.height - 156;
+      final bottom = box.size.height - dock;
       final step = y < 64
           ? -16.0
           : y > bottom - 56 && y < bottom
           ? 16.0
           : 0.0;
-      if (step == 0) return;
-      final next = (_hubScroll.offset + step).clamp(
-        0.0,
-        _hubScroll.position.maxScrollExtent,
-      );
-      if (next != _hubScroll.offset) _hubScroll.jumpTo(next);
+      if (step != 0) {
+        final next = (_hubScroll.offset + step).clamp(
+          0.0,
+          _hubScroll.position.maxScrollExtent,
+        );
+        if (next != _hubScroll.offset) _hubScroll.jumpTo(next);
+      }
+      onTick?.call();
     });
   }
 
@@ -105,6 +125,149 @@ mixin HubInteractions on State<HubScreen> {
     _edgeScroll?.cancel();
     _dragPoint = null;
     if (mounted) setState(() => _dragData = null);
+  }
+
+  // 끄는 머리글이 스크롤 밖으로 나가 사라지면 Draggable 의 움직임 알림이 끊긴다.
+  // 손가락은 허브 전체의 Listener 로 따라가고, 놓기도 거기서 받는다.
+  void _devicePointerEvent(PointerEvent event) {
+    if (event is PointerDownEvent) _pressPointer = event.pointer;
+    if (_deviceDrag == null || event.pointer != _devicePointer) return;
+    if (event is PointerCancelEvent) {
+      _deviceDragEnd();
+      return;
+    }
+    _dragPoint = event.position;
+    if (event is PointerUpEvent) {
+      _trackDeviceSlot();
+      _deviceDrop();
+    }
+  }
+
+  void _deviceDragStart(String key) {
+    HapticFeedback.mediumImpact();
+    setState(() {
+      _deviceDrag = key;
+      _deviceSlot = null;
+    });
+    _devicePointer = _pressPointer;
+    _startEdgeScroll(dock: 0, onAway: _deviceDragEnd, onTick: _trackDeviceSlot);
+  }
+
+  List<String> get _deviceKeys => [
+    for (final s in hubModel.visible) s.layoutKey,
+  ];
+
+  void _trackDeviceSlot() {
+    final point = _dragPoint;
+    final moving = _deviceDrag;
+    if (point == null || moving == null || !mounted) return;
+    final keys = _deviceKeys;
+    final slot = hubDeviceSlot([
+      for (final k in keys) _deviceSpan(k),
+    ], point.dy);
+    final shown = hubDeviceReorder(keys, moving, slot) == null ? null : slot;
+    if (shown == _deviceSlot) return;
+    if (shown != null) HapticFeedback.selectionClick();
+    setState(() => _deviceSlot = shown);
+  }
+
+  (double, double)? _deviceSpan(String key) {
+    final box = _deviceBlocks[key]?.currentContext?.findRenderObject();
+    if (box is! RenderBox || !box.attached || !box.hasSize) return null;
+    // 스크롤 밖에 붙들려 있는 묶음은 그리기 변환이 0 이라 좌표가 숫자가 아니다.
+    final top = box.localToGlobal(Offset.zero).dy;
+    if (!top.isFinite) return null;
+    return (top, top + box.size.height);
+  }
+
+  void _deviceDrop() {
+    final moving = _deviceDrag;
+    final slot = _deviceSlot;
+    _deviceDragEnd();
+    if (moving == null || slot == null) return;
+    final next = hubDeviceReorder(_deviceKeys, moving, slot);
+    if (next == null) return;
+    HapticFeedback.lightImpact();
+    unawaited(hubModel.orderDevices(next));
+  }
+
+  void _deviceDragEnd() {
+    _edgeScroll?.cancel();
+    _dragPoint = null;
+    _devicePointer = null;
+    if (mounted && _deviceDrag != null) {
+      setState(() {
+        _deviceDrag = null;
+        _deviceSlot = null;
+      });
+    }
+  }
+
+  /// 기기 머리글 — 묶음이 둘 이상이면 꾹 눌러 끌어 순서를 바꾼다. [ghost] 가 손가락을 따라온다.
+  Widget _dragDevice(HubSection section, Widget header, Widget ghost) {
+    if (hubModel.visible.length < 2 || _manipulating) return header;
+    final scheme = Theme.of(context).colorScheme;
+    return LayoutBuilder(
+      builder: (context, box) => LongPressDraggable<HubDeviceDrag>(
+        key: ValueKey('hub-device-${section.layoutKey}'),
+        data: HubDeviceDrag(section.layoutKey),
+        maxSimultaneousDrags: _dragData == null && _chosen.isEmpty ? 1 : 0,
+        onDragStarted: () => _deviceDragStart(section.layoutKey),
+        onDraggableCanceled: (_, _) => _deviceDrop(),
+        feedback: Transform.translate(
+          offset: const Offset(-12, 0),
+          child: SizedBox(
+            width: box.maxWidth + 24,
+            child: Padding(
+              padding: const EdgeInsets.only(top: Look.groupGap - 8),
+              child: Opacity(
+                opacity: .78,
+                child: Material(
+                  elevation: 8,
+                  color: scheme.surfaceContainerHigh,
+                  borderRadius: Look.corners,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+                    child: ghost,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+        child: header,
+      ),
+    );
+  }
+
+  /// 기기 하나의 머리글·디스크 경고·방 묶음. 끄는 동안 원래 자리 점선 테두리와 놓일 틈의 점선을 얹는다.
+  Widget _deviceBlock(
+    HubSection section,
+    List<HubSection> order,
+    List<Widget> parts,
+  ) {
+    final index = order.indexOf(section);
+    final slot = _deviceSlot;
+    final origin = _deviceDrag == section.layoutKey;
+    return CustomPaint(
+      key: _deviceBlocks.putIfAbsent(section.layoutKey, GlobalKey.new),
+      foregroundPainter: _deviceDrag == null
+          ? null
+          : HubDeviceMarks(
+              color: Theme.of(context).colorScheme.primary,
+              origin: origin,
+              lineAbove: slot == index,
+              lineBelow: slot == order.length && index == order.length - 1,
+            ),
+      // 끄는 동안에도 같은 모양의 나무를 지켜야 끌고 있는 머리글이 다시 만들어지지 않는다.
+      child: Opacity(
+        opacity: origin ? .35 : 1,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: parts,
+        ),
+      ),
+    );
   }
 
   Future<void> _showPaneMenu(Pane pane) async {
