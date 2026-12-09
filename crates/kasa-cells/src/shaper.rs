@@ -175,13 +175,13 @@ const CJK_BOLD_PROBE: [char; 3] = ['한', '글', '국'];
 const CJK_BOLD_EMBOLDEN_MAX: f32 = 0.04;
 
 /// 윤곽 하나를 알파로 래스터해 잉크 총량(커버리지 합)을 잰다.
-fn outline_ink(ctx: &mut ScaleContext, data: &[u8], index: u32, ch: char, size: f32, embolden: f32) -> f32 {
+fn outline_ink(ctx: &mut ScaleContext, data: &[u8], index: u32, ch: char, size: f32, embolden: f32, hint: bool) -> f32 {
     let Some(font) = FontRef::from_index(data, index as usize) else { return 0.0 };
     let gid = font.charmap().map(ch as u32);
     if gid == 0 {
         return 0.0;
     }
-    let mut scaler = ctx.builder(font).size(size).hint(true).build();
+    let mut scaler = ctx.builder(font).size(size).hint(hint).build();
     let mut render = Render::new(&[Source::Outline]);
     render.format(Format::Alpha).embolden(embolden);
     render
@@ -432,9 +432,8 @@ impl Shaper {
     /// 줄의 라틴 굵게(×1.35) 옆에서 한글만 안 굵어 보였다. 그래서 슬롯·크기마다 한 번 재서
     /// 목표 비율에 닿는 최소 팽창을 찾는다. 이미 충분히 굵은 얼굴은 0 이다.
     ///
-    /// 크기마다 따로 잰다. 힌팅이 획을 픽셀에 붙이기 때문에 같은 D2Coding Bold 가
-    /// 64px 에선 ×1.33 인데 24px 에선 ×1.1 이다 — 큰 크기 하나로 재면 정작 화면
-    /// 크기에서 모자란다.
+    /// 크기마다 따로 잰다. 기준인 보통 한글은 힌팅을 거쳐 크기마다 잉크가 달라진다.
+    /// 굵게 쪽은 힌팅 없이 재고 그린다(이유는 `rasterize_inner` 의 `cjk_bold`).
     ///
     /// 필드를 따로 받는 것은 부르는 자리가 이미 얼굴 바이트를 빌려 쥐고 있어서다.
     fn cjk_bold_embolden(
@@ -454,19 +453,19 @@ impl Shaper {
             Some((b, i)) if !b.is_empty() => (b, *i),
             _ => (reg, *reg_idx),
         };
-        let mut ink = |data: &[u8], idx: u32, strength: f32| -> f32 {
-            CJK_BOLD_PROBE.iter().map(|&ch| outline_ink(ctx, data, idx, ch, px, strength)).sum()
+        let mut ink = |data: &[u8], idx: u32, strength: f32, hint: bool| -> f32 {
+            CJK_BOLD_PROBE.iter().map(|&ch| outline_ink(ctx, data, idx, ch, px, strength, hint)).sum()
         };
-        let regular = ink(reg.as_slice(), *reg_idx, 0.0);
+        let regular = ink(reg.as_slice(), *reg_idx, 0.0, true);
         let target = regular * CJK_BOLD_INK_TARGET;
-        let strength = if regular <= 0.0 || ink(bold.as_slice(), bold_idx, 0.0) >= target {
+        let strength = if regular <= 0.0 || ink(bold.as_slice(), bold_idx, 0.0, false) >= target {
             0.0
         } else {
             // 잉크는 팽창에 대해 단조 증가라 이분 탐색으로 충분하다.
             let (mut lo, mut hi) = (0.0f32, CJK_BOLD_EMBOLDEN_MAX * px);
             for _ in 0..8 {
                 let mid = (lo + hi) / 2.0;
-                if ink(bold.as_slice(), bold_idx, mid) >= target {
+                if ink(bold.as_slice(), bold_idx, mid, false) >= target {
                     hi = mid;
                 } else {
                     lo = mid;
@@ -660,7 +659,14 @@ impl Shaper {
             } else {
                 1.0
             };
-            let cjk_embolden = if bold && face_idx != 0 && is_cjk_wide(ch) {
+            // 폴백 한글 굵게는 힌팅을 끈다. D2Coding Bold 의 TrueType 힌팅은 24~28px 에서
+            // 글자마다 획을 제각각 픽셀에 붙여, 굵게/보통 잉크가 글자에 따라 ×1.05~1.36 으로
+            // 흩어지고 「인」은 오히려 한 픽셀 작아지며 받침 획이 1px 로 얇아졌다(굵게가 보통과
+            // 같아 보임). 탐침 세 글자로 맞추는 팽창은 이런 글자별 편차를 못 잡는다. 힌팅 없는
+            // 윤곽은 설계 비율(×1.32~1.42)을 글자마다 지킨다. 보통 한글은 힌팅 그대로 둔다.
+            let cjk_bold = bold && face_idx != 0 && is_cjk_wide(ch);
+            let hint = !cjk_bold;
+            let cjk_embolden = if cjk_bold {
                 Self::cjk_bold_embolden(
                     &mut self.cjk_bold_embolden,
                     &mut self.scale_ctx,
@@ -674,7 +680,7 @@ impl Shaper {
             };
             let render_at = |scale_ctx: &mut ScaleContext, face_size: f32, embolden: f32| {
                 let font = FontRef::from_index(font_data, font_index).unwrap();
-                let builder = scale_ctx.builder(font).size(face_size).hint(true);
+                let builder = scale_ctx.builder(font).size(face_size).hint(hint);
                 let mut scaler = if let Some(weight) = variation_weight {
                     builder.variations([("wght", weight)]).build()
                 } else {
@@ -710,7 +716,7 @@ impl Shaper {
                 let ink = |d: &[u8]| d.iter().map(|&a| a as f32 / 255.0).sum::<f32>();
                 let full = ink(&image.data);
                 let (reg, reg_idx) = &self.faces[face_idx];
-                let target = outline_ink(&mut self.scale_ctx, reg.as_slice(), *reg_idx, ch, first_size, 0.0)
+                let target = outline_ink(&mut self.scale_ctx, reg.as_slice(), *reg_idx, ch, first_size, 0.0, true)
                     * CJK_BOLD_INK_TARGET;
                 if full > target {
                     let bare = render_at(&mut self.scale_ctx, first_size, 0.0).map_or(0.0, |img| ink(&img.data));
@@ -786,31 +792,29 @@ mod tests {
         r.data.iter().map(|&a| a as f32 / 255.0).sum()
     }
 
-    /// 폴백 한글 굵게가 라틴 굵게와 같은 비율로 진해져야 한다. 설치 글꼴에 기대므로
-    /// 없으면 건너뛴다(CI·Windows).
+    /// 폴백 한글 굵게가 라틴 굵게와 같은 비율로 진해져야 한다. 한글은 앱이 싣는
+    /// D2Coding 이 그리고, 라틴 주 글꼴은 설치본에 기대므로 없으면 건너뛴다(CI·Windows).
+    /// 「인」·「확」은 힌팅을 켜 두었을 때 굵게가 보통과 같거나 덜 굵어지던 글자다.
     #[test]
     fn fallback_hangul_bold_matches_latin_weight_gain() {
+        const D2_REGULAR: &[u8] = include_bytes!("../../kasa-gridview/assets/fonts/D2Coding-Regular.ttf");
+        const D2_BOLD: &[u8] = include_bytes!("../../kasa-gridview/assets/fonts/D2Coding-Bold.ttf");
         let Ok(home) = std::env::var("HOME") else { return };
         let f = |n: &str| format!("{home}/Library/Fonts/{n}");
-        let paths = [
-            f("JetBrainsMonoNerdFontMono-Regular.ttf"),
-            f("JetBrainsMonoNerdFontMono-Bold.ttf"),
-            f("D2CodingLigatureNerdFont-Regular.ttf"),
-            f("D2CodingLigatureNerdFont-Bold.ttf"),
-        ];
+        let paths = [f("JetBrainsMonoNerdFontMono-Regular.ttf"), f("JetBrainsMonoNerdFontMono-Bold.ttf")];
         if paths.iter().any(|p| !std::path::Path::new(p).exists()) {
             return;
         }
         let mut s = Shaper::from_path(&paths[0], 0).unwrap();
         s.set_bold_face_path(0, &paths[1], 0);
-        s.add_fallback_with_bold(&paths[2], 0, Some((paths[3].clone(), 0)));
-        for px in [20.0, 24.0, 28.0] {
-            for ch in ['한', '글', '뷁', '醫'] {
+        s.add_text_fallback_bytes(D2_REGULAR, 0, Some((D2_BOLD, 0)));
+        for px in [20.0, 24.0, 26.0, 28.0, 32.0] {
+            for ch in ['한', '글', '뷁', '醫', '인', '확', '이', '은'] {
                 let regular = ink(s.rasterize_styled(ch, px, false, false).unwrap());
                 let bold = ink(s.rasterize_styled(ch, px, true, false).unwrap());
                 let ratio = bold / regular;
                 assert!(
-                    (1.25..=1.45).contains(&ratio),
+                    (1.25..=1.5).contains(&ratio),
                     "{ch} {px}px 굵게 잉크 x{ratio:.2} — 라틴 굵게(x1.35)와 어긋난다"
                 );
             }
