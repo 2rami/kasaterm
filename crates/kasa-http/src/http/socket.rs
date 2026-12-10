@@ -833,12 +833,32 @@ async fn term_ws_run(
             match msg {
                 // 키 입력은 binary — 텍스트 채널과 섞이지 않아 파싱이 필요 없다.
                 Message::Binary(b) => {
-                    let tag = origin.as_ref().and_then(|(tag, drafts)|
-                        enter_tag(&b, tag, || drafts.composer_has_draft(&tag_surface)));
-                    if let Some(tag) = tag {
-                        let _ = sess_in.send_bytes(tag.as_bytes());
-                        // 글과 Enter 가 한 덩이로 닿으면 하네스가 Enter 를 붙여넣기의 일부로 먹는다(`/send` 와 같은 까닭).
-                        tokio::time::sleep(TAG_ENTER_GAP).await;
+                    if b.as_ref() == b"\r" {
+                        if let Some((tag, drafts)) = &origin {
+                            let agent = sess_in.active_agent();
+                            if agent == Some(kasa_pty::AgentKind::Codex) {
+                                // 망에서 한꺼번에 닿은 마지막 글자(IME 포함)가 Codex의 붙여넣기 배치에
+                                // 남아 있으면 Enter도 줄바꿈이 된다. 입력창 판독도 그 배치가 그려진 뒤에 한다.
+                                if let Some(last) = sess_in.last_key() {
+                                    let remaining = CODEX_RAW_ENTER_GAP.saturating_sub(last.elapsed());
+                                    if !remaining.is_zero() { tokio::time::sleep(remaining).await; }
+                                }
+                            }
+                            if !websocket_session_is_current(&input_session_id, &sess_in) {
+                                replaced_input.notify_one();
+                                continue;
+                            }
+                            if let Some(tag) = enter_tag(&b, tag, || drafts.composer_has_draft(&tag_surface)) {
+                                let bracketed = agent == Some(kasa_pty::AgentKind::Codex) && sess_in.live_screen().bracketed_paste;
+                                let (payload, gap) = origin_tag_input(&tag, agent, bracketed);
+                                let _ = sess_in.send_bytes(payload.as_bytes());
+                                tokio::time::sleep(gap).await;
+                            }
+                            if !websocket_session_is_current(&input_session_id, &sess_in) {
+                                replaced_input.notify_one();
+                                continue;
+                            }
+                        }
                     }
                     let _ = sess_in.send_bytes(&b);
                 }
@@ -1016,6 +1036,19 @@ async fn finish_websocket_tasks(
 
 /// 꼬리표와 Enter 사이 — 하네스가 꼬리표를 다 받아 그린 뒤 Enter 를 읽게.
 const TAG_ENTER_GAP: std::time::Duration = std::time::Duration::from_millis(120);
+const CODEX_RAW_ENTER_GAP: std::time::Duration = std::time::Duration::from_millis(250);
+
+fn origin_tag_input(tag: &str, agent: Option<kasa_pty::AgentKind>, bracketed: bool) -> (String, std::time::Duration) {
+    if agent == Some(kasa_pty::AgentKind::Codex) {
+        if bracketed {
+            // Codex의 raw paste-burst Enter 억제 창은 120ms다. 송신 시각의 120ms는
+            // TUI가 처리한 시각의 120ms가 아니므로, 자동 꼬리표는 명시적 붙여넣기로 구분한다.
+            return (format!("\x1b[200~{tag}\x1b[201~"), TAG_ENTER_GAP);
+        }
+        return (tag.to_string(), CODEX_RAW_ENTER_GAP);
+    }
+    (tag.to_string(), TAG_ENTER_GAP)
+}
 
 /// 폰·미러가 보낸 키 한 덩이가 Enter 하나이고 입력창에 쓰던 글이 있으면, 그 Enter 앞에 칠 출처 꼬리표(앞 칸 띄움).
 /// 승인·고르기 창·빈 입력창·슬래시 명령에는 붙이지 않는다 — 글자가 메뉴를 고르거나 명령 인자가 된다(`draft` 가 가린다).
@@ -1045,6 +1078,24 @@ mod tests {
         let mut asked = false;
         assert_eq!(super::enter_tag(b"a\r", "⟦폰⟧", || { asked = true; true }), None, "Enter 하나가 아니면 묻지도 않는다");
         assert!(!asked);
+    }
+
+    #[test]
+    fn codex_origin_tag_is_an_explicit_paste_without_submit() {
+        use kasa_pty::AgentKind;
+        let tag = " ⟦미러@fixture⟧";
+        let (payload, gap) = super::origin_tag_input(tag, Some(AgentKind::Codex), true);
+        assert_eq!(payload, format!("\x1b[200~{tag}\x1b[201~"));
+        assert!(!payload.contains('\r'));
+        assert_eq!(gap, super::TAG_ENTER_GAP);
+        let (payload, gap) = super::origin_tag_input(tag, Some(AgentKind::Codex), false);
+        assert_eq!(payload, tag);
+        assert!(gap > super::TAG_ENTER_GAP);
+        for agent in [Some(AgentKind::Claude), None] {
+            for bracketed in [true, false] {
+                assert_eq!(super::origin_tag_input(tag, agent, bracketed), (tag.into(), super::TAG_ENTER_GAP));
+            }
+        }
     }
 
     #[tokio::test]
@@ -1121,7 +1172,10 @@ mod tests {
         wait_replacement_text(&source, "INITIAL").await;
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
-        let router = axum::Router::new().route("/term/ws", axum::routing::get(super::term_ws_handler));
+        let backend: std::sync::Arc<dyn super::Backend> = std::sync::Arc::new(
+            kasa_backend::standalone::StandaloneBackend::new(std::env::temp_dir()),
+        );
+        let router = super::routes(&backend);
         let server = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
 
         let (mut legacy, _) = tokio_tungstenite::connect_async(format!("ws://{address}/term/ws?pane={id}")).await.unwrap();
@@ -1146,10 +1200,11 @@ mod tests {
         events.send(kasa_pty::ExtEvent::Bytes(b"\x1b[2;1HUPDATE".to_vec())).unwrap();
         wait_replacement_text(&mirror.session, "UPDATE").await;
         mirror.session.send_bytes(b"UNCHANGED INPUT").unwrap();
+        mirror.session.send_bytes(b"\r").unwrap();
         tokio::time::timeout(std::time::Duration::from_secs(3), async {
-            while input.0.lock().unwrap().is_empty() { tokio::task::yield_now().await; }
+            while input.0.lock().unwrap().len() < b"UNCHANGED INPUT\r".len() { tokio::task::yield_now().await; }
         }).await.unwrap();
-        assert_eq!(&*input.0.lock().unwrap(), b"UNCHANGED INPUT");
+        assert_eq!(&*input.0.lock().unwrap(), b"UNCHANGED INPUT\r", "shell mirror must never get an origin tag or a second Enter");
         assert!(kasa_remote::remote::set_viewport(&local, 100, 8));
         assert!(kasa_remote::remote::touch_source(&local));
         tokio::time::timeout(std::time::Duration::from_secs(3), async {
