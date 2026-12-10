@@ -113,13 +113,12 @@ kasaterm-cli machines [--json] · identify --machine <machine>   # route: local|
 ```
 
 A pane title on an agent pane is that harness's own session name; kasaterm keeps no separate name for it. For a Claude
-pane `rename-window <pane> <title>` types `/rename <title>` through the safe `tell` path (only into an idle, empty
-prompt, so a busy pane gets it after its turn), and the pane title follows once Claude records the name. Codex's `/rename`
-asks for the name in a second prompt, so kasaterm does not type it; it writes the same field `/rename` writes
-(`threads.name` in `~/.codex/state_5.sqlite`). Codex's per-turn row upsert leaves `name` alone, so the name stays, and
-the pane title and `codex resume` list read it. A Codex pane with no bound session yet (before its first message)
-refuses the rename. Agents rename their own pane (`$KASATERM_PANE_ID`) when their work changes, so the minimap shows
-the current work (kasapane rule). `tell --title` follows the same rule: a message submitted through the input box hands the title to Claude's
+or Codex pane `rename-window <pane> <title>` types `/rename <title>` through the safe `tell` path, and the pane title
+follows once the harness records the name (Claude's transcript `custom-title`, Codex's `threads.name`). Both take it
+mid-turn: measured 2026-12-10, Claude renamed its own pane while working and Codex 0.172 applied the one-line
+`/rename` 7 seconds into a running turn. A Codex pane with no bound session yet (before its first message) refuses the
+`tell`. Agents rename their own pane (`$KASATERM_PANE_ID`) when their work changes, so the minimap shows the current
+work (kasapane rule). `tell --title` follows the same rule: a message submitted through the input box hands the title to Claude's
 prompt hook as the session name, and a message delivered through the tool hook mid-turn leaves the name unchanged.
 Neither pins a separate pane title. The pane title follows the session name even over a title pinned by an older build.
 

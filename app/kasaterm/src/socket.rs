@@ -1674,32 +1674,18 @@ impl Backend for PtyBackend {
     fn rename_surface(&self, surface_id: &str, title: &str) -> Result<()> {
         self.prepare_action()?;
         // 학생 칸의 이름은 그 하네스의 진짜 세션 이름 하나다. 칸 제목에 따로 핀을 꽂으면 입력칸·`/resume` 의 이름은
-        // 그대로인 채 칸 제목만 바뀌고, 그 핀이 뒤에 붙는 진짜 이름까지 가렸다(2026-11-18 「진짜 이름으로만」). claude 는
-        // 사람이 하듯 `/rename` 을 안전 전달로 쳐 넣고(쉬는 차례에만 들어간다), 칸 제목은 들어간 뒤 그 이름을 따른다.
+        // 그대로인 채 칸 제목만 바뀌고, 그 핀이 뒤에 붙는 진짜 이름까지 가렸다(2026-11-18 「진짜 이름으로만」). 사람이
+        // 하듯 `/rename <이름>` 을 안전 전달로 쳐 넣고, 칸 제목은 들어간 뒤 그 이름을 따른다. 둘 다 일하는 중에도 받는다
+        // — codex 0.172 도 이름을 한 줄로 받아 곧바로 `threads.name` 에 적는다(2026-12-10 실측, 도는 턴 중 7초).
         match kasa_pty::lookup_session(surface_id).and_then(|live| live.active_agent()) {
-            Some(kasa_pty::AgentKind::Claude) => {
+            Some(kasa_pty::AgentKind::Claude | kasa_pty::AgentKind::Codex) => {
                 let name = kasa_socket::tell::normalize_title(title)?;
-                anyhow::ensure!(!name.is_empty(), "claude 세션 이름이 비었어요");
+                anyhow::ensure!(!name.is_empty(), "세션 이름이 비었어요");
                 let params = serde_json::json!({ "message_id": kasa_socket::tell::new_message_id(), "surface_id": surface_id,
                     "body": format!("/rename {name}"), "title": name });
                 let receipt = kasa_collab::tell_service::submit(self, &params, || self.proxy.send_event(UserEvent::SafeTellWake)
                     .map_err(|_| anyhow::anyhow!("GUI delivery event loop stopped")))?;
                 anyhow::ensure!(receipt["state"] != "failed", "이름 바꾸기를 못 넣었어요: {}", receipt["reason"].as_str().unwrap_or_default());
-                return Ok(());
-            }
-            Some(kasa_pty::AgentKind::Codex) => {
-                // codex 의 `/rename` 은 이름을 묻는 창을 한 번 더 띄워 쪽지로 쳐 넣을 수 없다. 그 명령이 적는 자리
-                // (`threads.name`)에 같은 갱신을 직접 적는다 — 턴마다 도는 codex 의 행 갱신은 이 칸을 건드리지 않아
-                // 되돌아가지 않고, 칸 제목·`codex resume` 목록이 같은 이름을 본다.
-                let name = kasa_socket::tell::normalize_title(title)?;
-                anyhow::ensure!(!name.is_empty(), "codex 세션 이름이 비었어요");
-                let bound = |me: &Self| me.bound.lock().unwrap().get(surface_id).and_then(|path| codex_sid_from_rollout(path));
-                let sid = bound(self).or_else(|| {
-                    self.discover_unbound(&self.live_surfaces());
-                    bound(self)
-                });
-                let sid = sid.ok_or_else(|| anyhow::anyhow!("이 codex 칸의 세션을 아직 못 찾았어요 — 첫 메시지를 보낸 뒤 다시 해 주세요"))?;
-                anyhow::ensure!(codex_set_thread_name(&sid, &name), "codex 세션 이름을 적지 못했어요");
                 return Ok(());
             }
             _ => {}
@@ -8474,13 +8460,12 @@ pub(crate) fn codex_state_db_mtime() -> Option<std::time::SystemTime> {
 /// 이름이 비었거나 컬럼 자체가 없는 옛 db 는 빈 표를 낸다 — 그 자리는 종전대로 OSC
 /// 제목을 쓴다.
 pub(crate) fn codex_thread_names(sids: &[String]) -> HashMap<String, String> {
-    codex_state_db_path().map(|db| codex_thread_names_at(&db, sids)).unwrap_or_default()
-}
-
-fn codex_thread_names_at(db: &std::path::Path, sids: &[String]) -> HashMap<String, String> {
     let mut out = HashMap::new();
+    let Some(db) = codex_state_db_path() else {
+        return out;
+    };
     let Ok(conn) = rusqlite::Connection::open_with_flags(
-        db,
+        &db,
         rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
     ) else {
         return out;
@@ -8498,22 +8483,6 @@ fn codex_thread_names_at(db: &std::path::Path, sids: &[String]) -> HashMap<Strin
         }
     }
     out
-}
-
-/// codex 세션 이름(`threads.name`)을 바꾼다. 그 줄이 있어 바뀌었을 때만 true.
-pub(crate) fn codex_set_thread_name(sid: &str, name: &str) -> bool {
-    codex_state_db_path().is_some_and(|db| codex_set_thread_name_at(&db, sid, name))
-}
-
-fn codex_set_thread_name_at(db: &std::path::Path, sid: &str, name: &str) -> bool {
-    let Ok(conn) = rusqlite::Connection::open_with_flags(
-        db,
-        rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
-    ) else {
-        return false;
-    };
-    let _ = conn.busy_timeout(std::time::Duration::from_secs(2));
-    conn.execute("UPDATE threads SET name = ?1 WHERE id = ?2", [name, sid]).is_ok_and(|rows| rows == 1)
 }
 
 /// `lsof`가 없는 플랫폼/환경의 보조 경로. fresh thread의 rollout_path에는 현재
@@ -9817,23 +9786,6 @@ mod window_geometry_tests {
 #[cfg(test)]
 mod codex_repair_tests {
     use super::codex_repair_thread_paths_at;
-
-    #[test]
-    fn a_codex_session_name_is_written_where_codex_rename_keeps_it() {
-        let dir = std::env::temp_dir().join(format!("kasaterm-codex-name-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        let db = dir.join("state.sqlite");
-        let conn = rusqlite::Connection::open(&db).unwrap();
-        conn.execute_batch("CREATE TABLE threads (id TEXT PRIMARY KEY, title TEXT, name TEXT);
-            INSERT INTO threads VALUES ('t1', 'first prompt', NULL), ('t2', 'other', 'keep');").unwrap();
-        drop(conn);
-        assert!(super::codex_set_thread_name_at(&db, "t1", "계정 연동"));
-        assert!(!super::codex_set_thread_name_at(&db, "missing", "x"), "no row, no rename");
-        assert_eq!(super::codex_thread_names_at(&db, &["t1".into(), "t2".into()]),
-            std::collections::HashMap::from([("t1".to_string(), "계정 연동".to_string()), ("t2".to_string(), "keep".to_string())]));
-        let _ = std::fs::remove_dir_all(&dir);
-    }
 
     #[test]
     fn 죽은_shim_경로만_실체_자리로_옮긴다() {

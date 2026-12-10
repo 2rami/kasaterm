@@ -2057,7 +2057,7 @@ const HELP_GROUPS: &[(&str, &[&str])] = &[
         "close %N… [--force]                       칸 닫기(미커밋 변경이 있으면 안 닫는다)",
         "close --address JSON --room-if-last      완료된 임시 칸 닫기. 방의 마지막 칸이면 방도 닫는다",
         "rename-window [%N] <이름> | rename-window [%N] --color #rrggbb   %N 이면 그 칸 이름·색, 없으면 방 이름",
-        "  칸 이름 = 진짜 세션 이름: claude 는 /rename 을 쳐 넣고, codex 는 그 세션 이름(threads.name)을 바꾼다. 자기 칸은 $KASATERM_PANE_ID",
+        "  칸 이름 = 진짜 세션 이름: claude·codex 칸에 /rename <이름> 을 쳐 넣는다(일하는 중에도 들어간다). 자기 칸은 $KASATERM_PANE_ID",
         "rename-window --room <칸> <이름>          그 칸이 든 방 이름",
         "  다른 기기 칸: focus·close·move·rename-window 의 %N 자리에 %N@기계 · 이름@기계 · --address JSON",
         "attach <%N@기계|주소> [--on 기계] [--into 칸] [--focus]   다른 기기 칸을 거울 탭으로(--on 그 기계 화면에)",
