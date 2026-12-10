@@ -16,9 +16,32 @@ class LongSource extends Server {
   LongSource() : super(Uri.parse('https://source.invalid/'), client: MockClient((_) async => http.Response('{}', 404)));
 
   final head = message('user', 'very first question');
+  final middle = message('assistant', 'middle answer');
   final tail = message('assistant', 'latest answer');
   int get end => 600 * 1024;
   bool archiveFails = false;
+
+  /// 쪽 받기를 아는 원본 — 끝 쪽부터 한 쪽씩 세 쪽. 모르는 옛 원본은 null 이라 처음부터 받기로 물러선다.
+  bool paged = false;
+  final asked = <int?>[];
+  int wholeReads = 0;
+
+  @override
+  Future<({String raw, int offset, bool reset, String source, int start})?> conversationArchivePage(
+    Pane pane, {
+    int? before,
+    String source = '',
+  }) async {
+    if (archiveFails) throw const ServerException('기기 앱이 옛 판이에요');
+    if (!paged) return null;
+    asked.add(before);
+    final third = end ~/ 3;
+    return switch (before) {
+      null => (raw: tail, offset: end, reset: true, source: 'one.jsonl', start: third * 2),
+      final b when b == third * 2 => (raw: middle, offset: b, reset: false, source: 'one.jsonl', start: third),
+      _ => (raw: head, offset: third, reset: false, source: 'one.jsonl', start: 0),
+    };
+  }
 
   @override
   Future<({String raw, int offset, bool reset, String source})?> transcriptRaw(
@@ -32,6 +55,7 @@ class LongSource extends Server {
 
   @override
   Future<Map<String, dynamic>> conversationArchive(Pane pane, int offset, String held) async {
+    wholeReads++;
     if (archiveFails) throw const ServerException('기기 앱이 옛 판이에요');
     // 두 조각으로 나눠 준다 — 화면은 지금 자리까지 이어 받아야 한다.
     final first = offset == 0;
@@ -82,6 +106,35 @@ void main() {
     final first = tester.getTopLeft(find.textContaining('very first question', findRichText: true)).dy;
     final last = tester.getTopLeft(find.textContaining('latest answer', findRichText: true)).dy;
     expect(first, lessThan(last));
+    await _close(tester, server, session, cache);
+  });
+
+  testWidgets('a paging source hands the earlier conversation over one page at a time above what is shown', (tester) async {
+    final (server, session, cache) = await _open(tester);
+    server.paged = true;
+    final whole = server.wholeReads;
+    await tester.tap(find.text('앞 대화 보기'));
+    for (var i = 0; i < 10; i++) { await tester.pump(const Duration(milliseconds: 10)); }
+    expect(find.textContaining('middle answer', findRichText: true), findsNothing, reason: '끝 쪽만 받았다');
+    expect(find.text('앞 대화 보기'), findsOneWidget);
+
+    await tester.tap(find.text('앞 대화 보기'));
+    for (var i = 0; i < 10; i++) { await tester.pump(const Duration(milliseconds: 10)); }
+    expect(find.textContaining('middle answer', findRichText: true), findsOneWidget);
+    expect(find.textContaining('very first question', findRichText: true), findsNothing);
+
+    await tester.tap(find.text('앞 대화 보기'));
+    for (var i = 0; i < 10; i++) { await tester.pump(const Duration(milliseconds: 10)); }
+    expect(find.text('앞 대화 보기'), findsNothing, reason: '처음까지 받았다');
+    final first = tester.getTopLeft(find.textContaining('very first question', findRichText: true)).dy;
+    final mid = tester.getTopLeft(find.textContaining('middle answer', findRichText: true)).dy;
+    final last = tester.getTopLeft(find.textContaining('latest answer', findRichText: true)).dy;
+    expect(first, lessThan(mid));
+    expect(mid, lessThan(last));
+    expect(find.textContaining('latest answer', findRichText: true), findsOneWidget, reason: '끝 쪽과 꼬리가 겹쳐 서지 않는다');
+    final third = server.end ~/ 3;
+    expect(server.asked, [null, third * 2, third]);
+    expect(server.wholeReads, whole, reason: '처음부터 다 받지 않는다');
     await _close(tester, server, session, cache);
   });
 

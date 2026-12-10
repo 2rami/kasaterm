@@ -27,14 +27,10 @@ const META_KEYS: &[&str] = &[
 ];
 const MESSAGE_KEYS: &[&str] = &["id", "model", "usage", "stop_reason", "stop_sequence", "container", "context_management"];
 
-/// 기록 한 줄을 대화 칸에 쓰이는 만큼만 남긴다. 대화에 안 쓰이는 줄이면 None.
-pub(crate) fn slim(line: &str) -> Option<String> {
-    slim_for(line, HistoryView::Screen)
-}
-
 #[derive(Clone, Copy)]
 enum HistoryView { Screen, Archive }
 
+/// 기록 한 줄을 대화 칸에 쓰이는 만큼만 남긴다. 대화에 안 쓰이는 줄이면 None.
 fn slim_for(line: &str, view: HistoryView) -> Option<String> {
     let text_limit = match view { HistoryView::Screen => TEXT_CAP, HistoryView::Archive => usize::MAX };
     let mut v: Value = serde_json::from_str(line).ok()?;
@@ -191,14 +187,14 @@ fn cap(v: &mut Value, limit: usize) {
 /// `read_incremental` 과 같은 약속(완전한 줄만, 반환 `offset` 은 마지막 개행 직후, 줄었거나 처음이면
 /// `reset`)이되 처음 읽기는 꼬리가 아니라 파일 처음부터다. 덧붙은 줄도 같은 거르개를 지난다.
 pub(crate) fn read(path: &std::path::Path, offset: u64) -> std::io::Result<TranscriptChunk> {
-    read_inner(path, offset, None)
+    read_inner(path, offset, HistoryView::Screen, None)
 }
 
 pub(crate) fn read_archive(path: &std::path::Path, offset: u64) -> std::io::Result<TranscriptChunk> {
-    read_inner(path, offset, Some(512 << 10))
+    read_inner(path, offset, HistoryView::Archive, Some(512 << 10))
 }
 
-fn read_inner(path: &std::path::Path, offset: u64, budget: Option<usize>) -> std::io::Result<TranscriptChunk> {
+fn read_inner(path: &std::path::Path, offset: u64, view: HistoryView, budget: Option<usize>) -> std::io::Result<TranscriptChunk> {
     let f = std::fs::File::open(path)?;
     let len = f.metadata()?.len();
     let reset = offset == 0 || offset > len;
@@ -207,12 +203,13 @@ fn read_inner(path: &std::path::Path, offset: u64, budget: Option<usize>) -> std
     if start >= len {
         return Ok(TranscriptChunk { raw: String::new(), offset: len, reset, source });
     }
-    let (raw, next) = lines(f, start, u64::MAX, budget)?;
+    let (raw, next) = lines(f, start, u64::MAX, view, budget)?;
     Ok(TranscriptChunk { raw, offset: next, reset, source })
 }
 
 /// `start` 부터 `until` 앞까지 완전한 줄을 걸러 붙인다. 반환은 (걸러 낸 줄, 다음 읽을 자리).
-fn lines(mut f: std::fs::File, start: u64, until: u64, budget: Option<usize>) -> std::io::Result<(String, u64)> {
+fn lines(mut f: std::fs::File, start: u64, until: u64, view: HistoryView, budget: Option<usize>) -> std::io::Result<(String, u64)> {
+    let archive = matches!(view, HistoryView::Archive);
     use std::io::{BufRead, BufReader, Seek, SeekFrom};
     f.seek(SeekFrom::Start(start))?;
     let mut reader = BufReader::with_capacity(256 * 1024, f);
@@ -221,7 +218,7 @@ fn lines(mut f: std::fs::File, start: u64, until: u64, budget: Option<usize>) ->
     let mut buf = Vec::new();
     while next < until {
         buf.clear();
-        let n = if budget.is_some() {
+        let n = if archive {
             use std::io::Read;
             let count = (&mut reader).take((64 << 20) + 1).read_until(b'\n', &mut buf)?;
             if count > (64 << 20) { return Err(std::io::Error::other("transcript row exceeds archive limit")); }
@@ -232,11 +229,9 @@ fn lines(mut f: std::fs::File, start: u64, until: u64, budget: Option<usize>) ->
             break;
         }
         let line = String::from_utf8_lossy(&buf[..n - 1]);
-        let kept = (!line.trim().is_empty()).then(|| if budget.is_some() {
-            slim_for(&line, HistoryView::Archive)
-        } else { slim(&line) }).flatten();
+        let kept = (!line.trim().is_empty()).then(|| slim_for(&line, view)).flatten();
         if let Some(kept) = kept {
-            if budget.is_some() && kept.len() + 1 > kasa_remote::conversation_archive::MAX_APPEND {
+            if archive && kept.len() + 1 > kasa_remote::conversation_archive::MAX_APPEND {
                 return Err(std::io::Error::other("conversation row exceeds archive limit"));
             }
             if budget.is_some_and(|budget| !raw.is_empty() && raw.len() + kept.len() + 1 > budget) { break; }
@@ -260,17 +255,29 @@ pub(crate) fn page(path: &std::path::Path, ask: &HistoryAsk) -> std::io::Result<
     let source = crate::socket::transcript_source(path);
     let moved = !ask.held.is_empty() && ask.held != source;
     match ask.before {
-        Some(before) if !moved && before > 0 && before <= len => slice(path, before, false, source),
-        _ if moved || ask.offset == 0 || ask.offset > len || ask.before.is_some() => slice(path, len, true, source),
+        Some(before) if !moved && before > 0 && before <= len => slice(path, before, false, source, HistoryView::Screen),
+        _ if moved || ask.offset == 0 || ask.offset > len || ask.before.is_some() => slice(path, len, true, source, HistoryView::Screen),
         _ => Ok(HistoryPage { chunk: read(path, ask.offset)?, start: None }),
     }
 }
 
+/// 폰 대화 보기의 앞 쪽 — 그려서 보기의 쪽과 같은 자리에서 자르되 보관 형식(시각·긴 말 그대로)으로 거른다.
+/// 처음부터 다 받으면 수백 MB 기록이 512KB 조각 수백 번 왕복이라 몇 분씩 걸렸다(2026-12-10 지적).
+pub(crate) fn archive_page(path: &std::path::Path, ask: &HistoryAsk) -> std::io::Result<HistoryPage> {
+    let len = std::fs::metadata(path)?.len();
+    let source = crate::socket::transcript_source(path);
+    let moved = !ask.held.is_empty() && ask.held != source;
+    match ask.before {
+        Some(before) if !moved && before > 0 && before <= len => slice(path, before, false, source, HistoryView::Archive),
+        _ => slice(path, len, true, source, HistoryView::Archive),
+    }
+}
+
 /// `end` 앞 한 쪽 — 줄 경계에서 시작한다. 끝 쪽이면 `end` 가 파일 길이이고 쓰다 만 끝 줄은 다음 바퀴로 미룬다.
-fn slice(path: &std::path::Path, end: u64, reset: bool, source: String) -> std::io::Result<HistoryPage> {
+fn slice(path: &std::path::Path, end: u64, reset: bool, source: String, view: HistoryView) -> std::io::Result<HistoryPage> {
     let mut f = std::fs::File::open(path)?;
     let start = line_start(&mut f, end.saturating_sub(PAGE_BYTES))?;
-    let (raw, next) = lines(f, start, end, None)?;
+    let (raw, next) = lines(f, start, end, view, None)?;
     Ok(HistoryPage { chunk: TranscriptChunk { raw, offset: next, reset, source }, start: Some(start) })
 }
 
@@ -343,6 +350,10 @@ pub(crate) fn remote_page(base: &str, surface: &str, ask: &HistoryAsk) -> anyhow
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn slim(line: &str) -> Option<String> {
+        slim_for(line, HistoryView::Screen)
+    }
 
     #[test]
     fn weight_goes_but_what_the_conversation_reads_stays() {
@@ -493,6 +504,48 @@ mod tests {
 
     fn turn(i: usize) -> String {
         serde_json::json!({"type":"user","sessionId":"s","message":{"content":format!("질문 {i} {}", "x".repeat(200))}}).to_string()
+    }
+
+    #[test]
+    fn archive_pages_walk_back_to_the_same_archive_the_phone_used_to_read_from_the_start() {
+        let dir = std::env::temp_dir().join(format!("kasaterm-archive-page-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("s.jsonl");
+        let n = (PAGE_BYTES as usize * 5 / 2) / 300;
+        let stamped = |i: usize| serde_json::json!({"type":"user","sessionId":"s","timestamp":"2026-12-10T00:00:00Z",
+            "message":{"content":format!("질문 {i} {}", "x".repeat(200))}}).to_string();
+        let body: String = (0..n).map(|i| stamped(i) + "\n").collect();
+        std::fs::write(&path, &body).unwrap();
+        let mut whole = String::new();
+        let mut cursor = 0;
+        loop {
+            let chunk = read_archive(&path, cursor).unwrap();
+            if chunk.offset <= cursor { break; }
+            whole.push_str(&chunk.raw);
+            cursor = chunk.offset;
+        }
+
+        let source = crate::socket::transcript_source(&path);
+        let end = archive_page(&path, &HistoryAsk { offset: 0, before: None, held: source.clone() }).unwrap();
+        assert!(end.chunk.reset);
+        assert_eq!(end.chunk.offset, cursor);
+        assert!(end.chunk.raw.contains("timestamp"), "폰 말풍선 시각이 살아 있다");
+        let mut start = end.start.unwrap();
+        let mut text = end.chunk.raw;
+        let mut asked = 1;
+        while start > 0 {
+            let older = archive_page(&path, &HistoryAsk { offset: cursor, before: Some(start), held: source.clone() }).unwrap();
+            assert!(!older.chunk.reset);
+            assert_eq!(older.chunk.offset, start);
+            text = older.chunk.raw + &text;
+            start = older.start.unwrap();
+            asked += 1;
+        }
+        assert_eq!(text, whole, "쪽을 다 이으면 처음부터 조각으로 받은 것과 같다");
+        assert!(asked <= 3, "8MB 쪽이라 20MB 기록이 세 번이면 끝난다: {asked}");
+        let moved = archive_page(&path, &HistoryAsk { offset: cursor, before: Some(1), held: "other.jsonl".into() }).unwrap();
+        assert!(moved.chunk.reset && moved.start.is_some(), "다른 파일로 옮겨 갔으면 새 끝 쪽부터");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

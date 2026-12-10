@@ -259,8 +259,11 @@ class _ConversationViewState extends State<ConversationView> {
   bool _awayFromBottom = false;
 
   /// 원본의 첫 답은 기록 꼬리 512KB(`socket.rs TRANSCRIPT_TAIL`)라 그보다 긴 대화는 앞이 빠진다 — 맨 위에 닿으면
-  /// 저장본 창구로 처음부터 받아 갈아 끼운다. 저장본 꼴은 시각을 남겨 말풍선 시계가 그대로다(`history=1` 은 걷는다).
+  /// 저장본 창구에서 한 쪽씩 거슬러 받아 앞에 붙인다. 저장본 꼴은 시각을 남겨 말풍선 시계가 그대로다(`history=1` 은 걷는다).
   static const _tailBytes = 512 * 1024;
+
+  /// 앞에 붙인 쪽의 첫 바이트. null 이면 아직 원본 꼬리뿐이라 끝 쪽부터 받아 갈아 끼운다.
+  int? _olderStart;
   bool _olderAvailable = false;
   bool _olderLoading = false;
   String? _olderError;
@@ -501,8 +504,10 @@ class _ConversationViewState extends State<ConversationView> {
         _conv.clear();
         _open.clear();
         _olderAvailable = false;
+        _olderStart = null;
       } else if (chunk.reset) {
         _olderAvailable = chunk.offset > _tailBytes;
+        _olderStart = null;
         _olderError = null;
       }
       if (_loaded && !_missing && !wasCached && _rowsVersion == _conv.version) return;
@@ -533,14 +538,51 @@ class _ConversationViewState extends State<ConversationView> {
     }
   }
 
-  /// 처음부터 지금 자리까지 저장본 조각으로 받아 대화를 갈아 끼운다. 받는 사이 새로 붙은 줄은 갈아 끼운 자리부터
-  /// 다음 바퀴가 잇는다. 칸이 다른 기록으로 옮겨 갔으면 그만둔다 — 지금 대화는 새 기록의 꼬리가 다시 채운다.
+  /// 바로 앞 한 쪽을 받아 붙인다. 처음엔 끝 쪽으로 원본 꼬리를 갈아 끼운다 — 꼬리는 걸러지지 않은 원문이라 어디서
+  /// 시작하는지 모른다. 받는 사이 새로 붙은 줄은 갈아 끼운 자리부터 다음 바퀴가 잇는다. 칸이 다른 기록으로 옮겨 갔으면
+  /// 그만둔다 — 지금 대화는 새 기록의 꼬리가 다시 채운다. 쪽을 모르는 옛 원본이면 처음부터 다 받는다.
   Future<void> _loadOlder() async {
     if (_olderLoading || !mounted) return;
     setState(() {
       _olderLoading = true;
       _olderError = null;
     });
+    final before = _olderStart;
+    final source = _conv.source;
+    try {
+      final page = await widget.server.conversationArchivePage(widget.pane, before: before, source: source);
+      if (!mounted) return;
+      if (page == null) {
+        await _loadAllOlder();
+        return;
+      }
+      final moved = (before != null && page.reset) ||
+          (page.source.isNotEmpty && source.isNotEmpty && page.source != source);
+      if (!moved) {
+        _epoch++;
+        if (before == null) {
+          _conv.hydrateArchive(page.raw, next: page.offset, source: page.source.isEmpty ? source : page.source);
+        } else {
+          _conv.prependArchive(page.raw);
+        }
+        _olderStart = page.start;
+      }
+      setState(() {
+        _olderLoading = false;
+        _olderAvailable = !moved && page.start > 0;
+      });
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _olderLoading = false;
+          _olderError = e is ServerException ? e.message : '연결이 끊겨 앞 대화를 받지 못했어요';
+        });
+      }
+    }
+  }
+
+  /// 쪽을 모르는 옛 원본 — 처음부터 지금 자리까지 저장본 조각으로 받아 대화를 갈아 끼운다.
+  Future<void> _loadAllOlder() async {
     final target = _conv.offset;
     final source = _conv.source;
     final raw = StringBuffer();

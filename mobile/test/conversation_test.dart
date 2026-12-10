@@ -118,6 +118,37 @@ void main() {
     expect(c.offset, 100);
   });
 
+  test('앞 쪽을 붙이면 뒤 쪽 도구 결과가 앞 쪽 호출과 짝을 찾고 자리는 그대로다', () {
+    final c = Conversation();
+    c.apply(
+      lines([
+        user([
+          {'type': 'tool_result', 'tool_use_id': 't9', 'content': 'done'},
+        ]),
+        assistant([{'type': 'text', 'text': '끝났어요'}]),
+      ]),
+      reset: true,
+      next: 900,
+      source: 'one.jsonl',
+    );
+    c.apply(lines([user('다음 할 일')]), reset: false, next: 950, source: 'one.jsonl');
+    expect(c.items.whereType<ChatTool>(), isEmpty);
+    c.prependArchive(lines([
+      user('빌드 돌려줘'),
+      assistant([
+        {'type': 'tool_use', 'id': 't9', 'name': 'Bash', 'input': {'command': 'make', 'description': '빌드'}},
+      ]),
+    ]));
+    final texts = c.items.whereType<ChatBubble>().map((b) => b.text).toList();
+    expect(texts, ['빌드 돌려줘', '끝났어요', '다음 할 일']);
+    expect(c.items.whereType<ChatTool>().single.result, 'done');
+    expect(c.offset, 950);
+    expect(c.source, 'one.jsonl');
+    c.prependArchive(lines([user('맨 처음 말')]));
+    expect(c.items.whereType<ChatBubble>().map((b) => b.text).first, '맨 처음 말');
+    expect(c.items.whereType<ChatBubble>().length, 4, reason: '앞서 붙인 쪽을 두 번 펴지 않는다');
+  });
+
   test('이어 받은 조각이 앞의 도구를 채우고, 세션이 바뀌면 거절한다', () {
     final c = Conversation();
     c.apply(

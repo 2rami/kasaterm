@@ -115,6 +115,27 @@ class Conversation {
     try { apply(raw, reset:true, next:next, source:source); }
     finally { _readingArchive = false; }
   }
+
+  /// 마지막으로 처음부터 편 뒤 받은 조각과 그때의 보관 여부. 앞 쪽을 붙일 때 이것까지 처음부터 다시 편다 —
+  /// 도구 결과·대기열 줄이 앞 쪽의 호출을 가리켜 뒤에만 붙이면 짝을 잃는다.
+  final List<(String, bool)> _pieces = [];
+  bool _replaying = false;
+
+  /// [raw] 를 지금 대화 앞에 붙인다. 앞 쪽은 보관 형식이고 자리([offset])·기록 파일은 그대로다.
+  void prependArchive(String raw) {
+    final pieces = [(raw, true), ..._pieces];
+    final next = offset, from = source;
+    _replaying = true;
+    try {
+      for (var i = 0; i < pieces.length; i++) {
+        _readingArchive = pieces[i].$2;
+        apply(pieces[i].$1, reset: i == 0, next: next, source: from);
+      }
+    } finally {
+      _readingArchive = false;
+      _replaying = false;
+    }
+  }
   final List<ChatItem> items = [];
 
   /// 서버에 다음에 물을 자리(바이트). 0 이면 꼬리부터 다시.
@@ -141,6 +162,7 @@ class Conversation {
 
   void clear() {
     items.clear();
+    _pieces.clear();
     _byToolId.clear();
     _queue.clear();
     _sessionId = null;
@@ -213,7 +235,7 @@ class Conversation {
     if (reset) clear();
     final from = items.length;
     final touched = <ChatItem>[];
-    if (!reset && _sessionId != null) {
+    if (!reset && !_replaying && _sessionId != null) {
       for (final e in events) {
         final sid = e['sessionId'];
         if (sid is String && sid != _sessionId) return false;
@@ -230,6 +252,7 @@ class Conversation {
       }
     }
     _settleEchoes([...items.skip(from), ...touched]);
+    if (raw.isNotEmpty) _pieces.add((raw, _readingArchive));
     offset = next;
     if (source.isNotEmpty) this.source = source;
     if (events.isNotEmpty || reset) version++;

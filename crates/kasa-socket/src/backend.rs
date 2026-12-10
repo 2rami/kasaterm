@@ -1789,6 +1789,11 @@ pub trait Backend: Send + Sync {
         anyhow::bail!("transcript_archive unsupported by this backend")
     }
 
+    /// 보관 형식의 쪽 받기 — `before` 가 없으면 끝 쪽, 있으면 그 앞 한 쪽. 폰이 위로 올릴 때 처음부터 다 받지 않게 한다.
+    fn transcript_archive_page(&self, _surface_id: &str, _ask: &HistoryAsk) -> Result<HistoryPage> {
+        anyhow::bail!("transcript_archive_page unsupported by this backend")
+    }
+
     /// 공유방 host 창구(`/shared-rooms/*`). `action` 은 status·sources·publish·fork·operation 이고 응답은
     /// `ok` 를 뺀 몸통이다. 공유방을 모르는 백엔드는 「없음」으로 답해 폰이 업데이트 필요를 알린다.
     fn shared_room_action(&self, _action: &str, _body: &serde_json::Value) -> Result<serde_json::Value> {

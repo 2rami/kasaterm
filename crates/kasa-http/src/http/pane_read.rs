@@ -194,6 +194,26 @@ async fn conversation_archive_handler(backend: Arc<dyn Backend>, Query(params): 
     let surface = params.get("surface").map(String::as_str).unwrap_or("");
     let offset = params.get("offset").and_then(|s| s.parse::<u64>().ok()).unwrap_or(0);
     let held = params.get("source").map(String::as_str).unwrap_or("");
+    // `page=1` — 처음부터 대신 끝 쪽 한 쪽, `before=<n>` 이면 그 앞 한 쪽(`start` 가 실린다). 모르는 옛 원본은
+    // 처음부터 조각으로 답하고 `start` 가 없다 — 폰은 그것을 보고 처음부터 받기로 물러선다.
+    if params.get("page").is_some_and(|v| v == "1") {
+        let ask = kasa_socket::backend::HistoryAsk {
+            offset,
+            before: params.get("before").and_then(|s| s.parse::<u64>().ok()),
+            held: held.to_string(),
+        };
+        let result = (|| {
+            anyhow::ensure!(!surface.is_empty(), "surface is required");
+            let identity = backend.collab_pane_identity(surface)?;
+            let page = backend.transcript_archive_page(surface, &ask)?;
+            anyhow::ensure!(backend.collab_pane_identity(surface)? == identity, "conversation changed");
+            Ok::<_, anyhow::Error>(serde_json::json!({"ok":true,"archive_version":1,"raw":page.chunk.raw,"offset":page.chunk.offset,
+                "reset":page.chunk.reset,"source":page.chunk.source,"start":page.start,"address":identity,
+                "machine_name":kasa_device::machines::self_label()}))
+        })();
+        let body = result.unwrap_or_else(|_| serde_json::json!({"ok":false,"error":"conversation_archive_unavailable"}));
+        return ([(header::CACHE_CONTROL, "no-store")], Json(body));
+    }
     let result = (|| {
         anyhow::ensure!(!surface.is_empty(), "surface is required");
         let identity = backend.collab_pane_identity(surface)?;
@@ -362,6 +382,47 @@ pub(super) fn routes(backend: &Arc<dyn Backend>) -> axum::Router {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    struct Archive;
+    impl Backend for Archive {
+        fn list_workspaces(&self) -> anyhow::Result<Vec<kasa_socket::backend::WorkspaceInfo>> { Ok(vec![]) }
+        fn current_workspace(&self) -> anyhow::Result<Option<kasa_socket::backend::WorkspaceInfo>> { Ok(None) }
+        fn list_surfaces(&self) -> anyhow::Result<Vec<kasa_socket::backend::SurfaceInfo>> { Ok(vec![]) }
+        fn focus_surface(&self, _: &str) -> anyhow::Result<()> { anyhow::bail!("unexpected") }
+        fn split_surface(&self, _: kasa_socket::SplitDirection, _: bool, _: Option<&str>) -> anyhow::Result<kasa_socket::backend::SurfaceInfo> { anyhow::bail!("unexpected") }
+        fn send_key(&self, _: Option<&str>, _: &str) -> anyhow::Result<()> { anyhow::bail!("unexpected") }
+        fn send_text(&self, _: Option<&str>, _: &str) -> anyhow::Result<()> { anyhow::bail!("unexpected") }
+        fn collab_pane_identity(&self, _: &str) -> anyhow::Result<serde_json::Value> { Ok(serde_json::json!({"surface_key": "key"})) }
+        fn transcript_archive(&self, _: &str, offset: u64) -> anyhow::Result<kasa_socket::backend::TranscriptChunk> {
+            Ok(kasa_socket::backend::TranscriptChunk { raw: "first\n".into(), offset: offset + 10, reset: offset == 0, source: "s.jsonl".into() })
+        }
+        fn transcript_archive_page(&self, _: &str, ask: &kasa_socket::backend::HistoryAsk) -> anyhow::Result<kasa_socket::backend::HistoryPage> {
+            let end = ask.before.unwrap_or(900);
+            Ok(kasa_socket::backend::HistoryPage {
+                chunk: kasa_socket::backend::TranscriptChunk { raw: format!("before {end}\n"), offset: end, reset: ask.before.is_none(), source: "s.jsonl".into() },
+                start: Some(end.saturating_sub(300)),
+            })
+        }
+    }
+
+    async fn archive(query: &[(&str, &str)]) -> serde_json::Value {
+        let params = query.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+        let response = conversation_archive_handler(Arc::new(Archive), Query(params)).await.into_response();
+        serde_json::from_slice(&axum::body::to_bytes(response.into_body(), 1 << 20).await.unwrap()).unwrap()
+    }
+
+    /// 폰이 위로 올릴 때 받는 한 쪽 — 앞 쪽 자리를 실어야 그 앞을 다시 물을 수 있다. `page` 를 안 주면 예전 그대로다.
+    #[tokio::test]
+    async fn an_archive_page_carries_its_start_and_the_old_request_stays_from_the_start() {
+        let end = archive(&[("surface", "%1"), ("page", "1")]).await;
+        assert_eq!((end["raw"].as_str(), end["offset"].as_u64(), end["start"].as_u64(), end["reset"].as_bool()),
+            (Some("before 900\n"), Some(900), Some(600), Some(true)));
+        let older = archive(&[("surface", "%1"), ("page", "1"), ("before", "600"), ("source", "s.jsonl")]).await;
+        assert_eq!((older["raw"].as_str(), older["start"].as_u64(), older["reset"].as_bool()), (Some("before 600\n"), Some(300), Some(false)));
+        assert_eq!(older["archive_version"], 1);
+        let whole = archive(&[("surface", "%1"), ("offset", "0")]).await;
+        assert_eq!((whole["raw"].as_str(), whole.get("start")), (Some("first\n"), None));
+    }
 
     /// 칸 번호는 다음 칸이 물려받고, 칸은 세션을 갈아탄다 — 옛 파일의 자리로 새 파일을 읽으면 중간부터 이어
     /// 붙어 옛 대화 밑에 새 기록이 쌓였다(10-13, codex 줄엔 sessionId 가 없어 폰이 못 알아챘다).
