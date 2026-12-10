@@ -3,14 +3,14 @@
     <channel>
         <title>kasaterm</title>
         <item>
-            <title>0.2.311</title>
-            <pubDate>Thu, 10 Dec 2026 11:01:32 +0000</pubDate>
+            <title>0.2.312</title>
+            <pubDate>Thu, 10 Dec 2026 23:53:22 +0900</pubDate>
             <link>https://github.com/2rami/kasaterm</link>
-            <sparkle:version>0.2.311</sparkle:version>
-            <sparkle:shortVersionString>0.2.311</sparkle:shortVersionString>
+            <sparkle:version>0.2.312</sparkle:version>
+            <sparkle:shortVersionString>0.2.312</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>11.0</sparkle:minimumSystemVersion>
             <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
-            <enclosure url="https://github.com/2rami/kasaterm/releases/download/v0.2.311/kasaterm-v0.2.311.dmg" length="122136181" type="application/octet-stream" sparkle:edSignature="hK3Qe7Pr9J4If+06JSCLOYPs51qDAIJlsoF2F486YxQLWAKABCRQFihAMC4u7bvD1rLlbJyhyWgCsBPGgqaXDg=="/>
+            <enclosure url="https://github.com/2rami/kasaterm/releases/download/v0.2.312/kasaterm-v0.2.312.dmg" length="122093261" type="application/octet-stream" sparkle:edSignature="eTfCgUN7ojDupE3eTE/zbOrj+1pJM9RUKSzQX77hf9YRWhk9B9HE/aMOzGDM27pOmJ/E3/+MYeIjJgcFMp3CDg=="/>
         </item>
     </channel>
 </rss>
