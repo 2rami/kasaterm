@@ -230,7 +230,9 @@ jobs:
   build-dmg:
     needs: resolve
     if: needs.resolve.outputs.platforms != 'windows'
-    runs-on: macos-latest
+    # 저장소 변수 MAC_RUNNER(kasa-mac — 미니·집 맥북 자체 러너, 켜진 쪽이 받는다)는 태그 마무리 실행에만 쓴다. 빌드 검증(빈 태그)·
+    # ci 길은 default-keychain 을 바꾸므로 GitHub 러너로만 간다. GitHub 맥 러너가 자리 없어 취소되던 일(2026-12-10 v0.2.312)을 막는다.
+    runs-on: ${{ (vars.MAC_RUNNER != '' && (inputs.tag != '' || startsWith(github.ref, 'refs/tags/v'))) && vars.MAC_RUNNER || 'macos-latest' }}
     env:
       RELEASE_CHANNEL: ${{ needs.resolve.outputs.channel }}
       RELEASE_PRERELEASE: ${{ needs.resolve.outputs.prerelease }}
@@ -238,11 +240,19 @@ jobs:
     outputs:
       dmg_sha256: ${{ steps.verify_local.outputs.sha256 }}
     steps:
+      - name: Keep self-hosted Macs to verification
+        if: runner.environment == 'self-hosted' && (env.MAC_ARTIFACT == 'ci' || env.RELEASE_TAG == '')
+        run: |
+          echo "::error::자체 맥 러너는 공증 dmg 검증만 한다 — 키체인을 바꾸는 굽기 길은 GitHub 러너에서"; exit 1
+
       # 그림 에셋이 git-lfs 라 안 받으면 130바이트 포인터가 내려오고,
       # build.rs 의 에셋 검사가 거기서 빌드를 세운다(의도된 loud failure).
       # 그림은 CI 가 mac 을 구울 때만 미니에서 받는다. 로컬 dmg 검증은 Cargo.toml·릴리스 노트만 읽는다.
       - name: Checkout
         uses: actions/checkout@v4
+        env:
+          # 자체 러너의 전역 git-lfs 필터가 checkout 에서 그림을 받으려 하지 않게.
+          GIT_LFS_SKIP_SMUDGE: '1'
         with:
           ref: ${{ needs.resolve.outputs.commit }}
           lfs: false
@@ -428,7 +438,7 @@ jobs:
       && needs.resolve.result == 'success'
       && (needs.build-dmg.result == 'success' || (needs.resolve.outputs.platforms == 'windows' && needs.build-dmg.result == 'skipped'))
       && (needs.build-msi.result == 'success' || (needs.resolve.outputs.platforms == 'macos' && needs.build-msi.result == 'skipped'))
-    runs-on: macos-latest
+    runs-on: ${{ vars.MAC_RUNNER || 'macos-latest' }}
     concurrency:
       group: appcast-${{ needs.resolve.outputs.channel }}
       cancel-in-progress: false
@@ -436,6 +446,8 @@ jobs:
       # 실행 코드는 main에서 읽되 게시 커밋은 별도 index로 만든다 — checkout 뒤 main이 움직여도 사람 변경을 보존한다.
       - name: Checkout main
         uses: actions/checkout@v4
+        env:
+          GIT_LFS_SKIP_SMUDGE: '1'
         with:
           ref: main
 
