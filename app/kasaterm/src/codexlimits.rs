@@ -118,6 +118,8 @@ fn store_result(
             if failure == QueryFailure::ReauthRequired {
                 entry.reauth_required = true;
                 entry.limits = None;
+                // 관문 토큰으로 도는 자리면 관문이 사슬을 바로 갈거나 끊긴 것으로 표시하게 알린다 — 만료 전에는 관문이 모른다.
+                kasa_device::agent_chains::codex::report_rejected(account_id);
             } else if let Some(limits) = entry.limits.as_mut() {
                 limits.stale = true;
             }

@@ -84,7 +84,7 @@ async fn devices_share_one_codex_chain_and_only_the_gateway_rotates_it() {
     let laptop_slots = [codex_slot("")];
     let laptop_store = docs(&[("", logged_in(CODEX_A, 200 * HOUR, "rt-a-1"))]);
     let before = tokens(&laptop_store, "")["access_token"].clone();
-    let (learned, chains) = sync_once(&laptop, &laptop_slots, &BTreeMap::new(), &laptop_store, &allow).await.unwrap();
+    let (learned, chains) = sync_once(&laptop, &laptop_slots, &BTreeMap::new(), &laptop_store, &allow, &[]).await.unwrap();
     assert_eq!(learned, BTreeMap::from([(String::new(), key_a.clone())]));
     assert_eq!(chains.unwrap().len(), 1);
     assert_eq!(tokens(&laptop_store, "")["refresh_token"], "");
@@ -98,7 +98,7 @@ async fn devices_share_one_codex_chain_and_only_the_gateway_rotates_it() {
         ("codex-1", logged_in(CODEX_A, 230 * HOUR, "rt-a-mini")),
         ("codex-2", logged_in(CODEX_B, 200 * HOUR, "rt-b-1")),
     ]);
-    sync_once(&mini, &mini_slots, &BTreeMap::new(), &mini_store, &allow).await.unwrap();
+    sync_once(&mini, &mini_slots, &BTreeMap::new(), &mini_store, &allow, &[]).await.unwrap();
     assert_eq!(tokens(&mini_store, "codex-1")["access_token"], before, "the mini follows the gateway chain");
     assert_eq!(tokens(&mini_store, "codex-1")["refresh_token"], "");
     assert_eq!(tokens(&mini_store, "codex-2")["refresh_token"], "");
@@ -108,7 +108,7 @@ async fn devices_share_one_codex_chain_and_only_the_gateway_rotates_it() {
     let spare_slots = [codex_slot("codex-1"), codex_slot("codex-9")];
     let spare_store = docs(&[]);
     let adopted = BTreeMap::from([("codex-1".to_string(), key_a.clone())]);
-    sync_once(&spare, &spare_slots, &adopted, &spare_store, &allow).await.unwrap();
+    sync_once(&spare, &spare_slots, &adopted, &spare_store, &allow, &[]).await.unwrap();
     assert_eq!(tokens(&spare_store, "codex-1")["access_token"], before);
     assert_eq!(tokens(&spare_store, "codex-9"), Value::Null);
 
@@ -128,7 +128,7 @@ async fn devices_share_one_codex_chain_and_only_the_gateway_rotates_it() {
         (&mini, &mini_slots[..], &mini_store, BTreeMap::new()),
         (&spare, &spare_slots[..], &spare_store, adopted.clone()),
     ] {
-        sync_once(device, slots, &map, store, &allow).await.unwrap();
+        sync_once(device, slots, &map, store, &allow, &[]).await.unwrap();
     }
     let rotated = tokens(&laptop_store, "")["access_token"].clone();
     assert_ne!(rotated, before);
@@ -159,7 +159,7 @@ async fn a_slot_is_only_filled_with_its_own_accounts_chain() {
     let (base, _, token, _, _, _) = rig().await;
     let device = kasa_device::agent_chains::Gateway::new(&base, &token);
     sync_once(&device, &[codex_slot("codex-1")], &BTreeMap::new(),
-        &docs(&[("codex-1", logged_in(CODEX_A, 200 * HOUR, "rt-a-1"))]), &|| true).await.unwrap();
+        &docs(&[("codex-1", logged_in(CODEX_A, 200 * HOUR, "rt-a-1"))]), &|| true, &[]).await.unwrap();
 
     // Account B's gateway-fed slot, wrongly mapped to A, keeps B's token; an API key login is never touched.
     let mut b_fed = logged_in(CODEX_B, 30 * HOUR, "rt-b-x");
@@ -170,7 +170,7 @@ async fn a_slot_is_only_filled_with_its_own_accounts_chain() {
         ("codex-2".to_string(), codex_key(CODEX_A)),
         ("codex-3".to_string(), codex_key(CODEX_A)),
     ]);
-    sync_once(&device, &[codex_slot("codex-2"), codex_slot("codex-3")], &map, &store, &|| true).await.unwrap();
+    sync_once(&device, &[codex_slot("codex-2"), codex_slot("codex-3")], &map, &store, &|| true, &[]).await.unwrap();
     assert_eq!(store.0.lock().unwrap()["codex-2"], b_fed);
     assert_eq!(store.0.lock().unwrap()["codex-3"], api);
 }
@@ -197,14 +197,14 @@ async fn a_login_replaced_while_sealing_is_kept_and_unknown_gateways_change_noth
         }
     }
     let store = Relogin(docs(&[("codex-1", logged_in(CODEX_A, 200 * HOUR, "rt-a-1"))]), Default::default());
-    sync_once(&device, &[codex_slot("codex-1")], &BTreeMap::new(), &store, &|| true).await.unwrap();
+    sync_once(&device, &[codex_slot("codex-1")], &BTreeMap::new(), &store, &|| true, &[]).await.unwrap();
     assert_eq!(tokens(&store.0, "codex-1")["refresh_token"], "rt-a-relogin");
 
     // A gateway without the route: nothing changes.
     let old = kasa_device::agent_chains::Gateway::new(&format!("{base}/nowhere"), &token);
     let store = docs(&[("codex-1", logged_in(CODEX_A, 200 * HOUR, "rt-a-1"))]);
     let before = store.0.lock().unwrap().clone();
-    let result = sync_once(&old, &[codex_slot("codex-1")], &BTreeMap::new(), &store, &|| true).await;
+    let result = sync_once(&old, &[codex_slot("codex-1")], &BTreeMap::new(), &store, &|| true, &[]).await;
     assert_eq!(result.err(), Some(SyncError::Unsupported));
     assert_eq!(*store.0.lock().unwrap(), before);
 
@@ -215,7 +215,7 @@ async fn a_login_replaced_while_sealing_is_kept_and_unknown_gateways_change_noth
     let claude_only = format!("http://{}", listener.local_addr().unwrap());
     tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
     let claude_gateway = kasa_device::agent_chains::Gateway::new(&claude_only, &token);
-    let (learned, chains) = sync_once(&claude_gateway, &[codex_slot("codex-1")], &BTreeMap::new(), &store, &|| true).await.unwrap();
+    let (learned, chains) = sync_once(&claude_gateway, &[codex_slot("codex-1")], &BTreeMap::new(), &store, &|| true, &[]).await.unwrap();
     assert!(learned.is_empty() && chains.is_none());
     assert_eq!(*store.0.lock().unwrap(), before);
 }
@@ -240,4 +240,88 @@ async fn the_seal_route_needs_a_device_and_never_echoes_the_refresh_token() {
 
     gate.devices.lock().unwrap().get_mut("dev_desktop_one").unwrap().revoked_at = Some(2);
     assert_eq!(client.post(&url).bearer_auth(&token).json(&offer).send().await.unwrap().status(), 401);
+}
+
+fn jti(tokens: &Value) -> String {
+    use base64::Engine as _;
+    let jwt = tokens["access_token"].as_str().unwrap();
+    let raw = base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(jwt.split('.').nth(1).unwrap()).unwrap();
+    serde_json::from_slice::<Value>(&raw).unwrap()["jti"].as_str().unwrap().to_string()
+}
+
+#[tokio::test]
+async fn a_newer_login_replaces_a_chain_only_when_the_provider_rejects_its_token() {
+    let (base, _, token, _, gate, _) = rig().await;
+    let device = kasa_device::agent_chains::Gateway::new(&base, &token);
+    let service = gate.agent_chains.clone().unwrap();
+    let key = codex_key(CODEX_A);
+    let seal = |refresh: &'static str, left: u64| {
+        let device = &device;
+        async move {
+            let store = docs(&[("codex-1", logged_in(CODEX_A, left, refresh))]);
+            sync_once(device, &[codex_slot("codex-1")], &BTreeMap::new(), &store, &|| true, &[]).await.unwrap();
+            tokens(&store, "codex-1")
+        }
+    };
+
+    // A healthy chain keeps its place against a later login, and that device runs on the chain's token.
+    seal("rt-a-live", 200 * HOUR).await;
+    tokio::time::sleep(std::time::Duration::from_millis(1100)).await;
+    let later = seal("rt-a-later", 239 * HOUR).await;
+    assert_eq!(kasa_device::agent_chains::testing::codex_chain_refresh(&service, "one", &key), "rt-a-live");
+    assert_eq!((jti(&later), later["refresh_token"].clone()), ("rt-a-live".to_string(), Value::String(String::new())));
+
+    // The provider revoked the chain's token: the person's new login must win instead of being overwritten by it.
+    let (base, _, token, _, gate, _) = rig().await;
+    let device = kasa_device::agent_chains::Gateway::new(&base, &token);
+    let service = gate.agent_chains.clone().unwrap();
+    let store = docs(&[("codex-1", logged_in(CODEX_A, 200 * HOUR, "rt-a-revoked"))]);
+    sync_once(&device, &[codex_slot("codex-1")], &BTreeMap::new(), &store, &|| true, &[]).await.unwrap();
+    tokio::time::sleep(std::time::Duration::from_millis(1100)).await;
+    let store = docs(&[("codex-1", logged_in(CODEX_A, 239 * HOUR, "rt-a-fresh"))]);
+    sync_once(&device, &[codex_slot("codex-1")], &BTreeMap::new(), &store, &|| true, &[]).await.unwrap();
+    assert_eq!(kasa_device::agent_chains::testing::codex_chain_refresh(&service, "one", &key), "rt-a-fresh");
+    assert_eq!(jti(&tokens(&store, "codex-1")), "rt-a-fresh");
+
+    // An old copy cannot be newer than the chain's current token, so even a dead chain is not replaced by it.
+    let (base, _, token, _, gate, _) = rig().await;
+    let device = kasa_device::agent_chains::Gateway::new(&base, &token);
+    let service = gate.agent_chains.clone().unwrap();
+    let stale = logged_in(CODEX_A, 200 * HOUR, "rt-a-stale");
+    tokio::time::sleep(std::time::Duration::from_millis(1100)).await;
+    sync_once(&device, &[codex_slot("codex-1")], &BTreeMap::new(),
+        &docs(&[("codex-1", logged_in(CODEX_A, 239 * HOUR, "rt-a-revoked-2"))]), &|| true, &[]).await.unwrap();
+    sync_once(&device, &[codex_slot("codex-2")], &BTreeMap::new(), &docs(&[("codex-2", stale)]), &|| true, &[]).await.unwrap();
+    assert_eq!(kasa_device::agent_chains::testing::codex_chain_refresh(&service, "one", &key), "rt-a-revoked-2");
+}
+
+#[tokio::test]
+async fn a_rejected_token_report_refreshes_the_chain_or_asks_for_a_new_login() {
+    // Revoked access token, live refresh token: one report rotates the chain and every device gets the new token.
+    let (base, _, token, _, gate, calls) = rig().await;
+    let device = kasa_device::agent_chains::Gateway::new(&base, &token);
+    let service = gate.agent_chains.clone().unwrap();
+    let store = docs(&[("codex-1", logged_in(CODEX_A, 200 * HOUR, "rt-a-revoked"))]);
+    sync_once(&device, &[codex_slot("codex-1")], &BTreeMap::new(), &store, &|| true, &[]).await.unwrap();
+    service.codex_age("one", 200 * HOUR);
+    let rejected = ["codex-1".to_string()];
+    let (_, chains) = sync_once(&device, &[codex_slot("codex-1")], &BTreeMap::new(), &store, &|| true, &rejected).await.unwrap();
+    assert_eq!(chains.unwrap()[0].state, "ok");
+    assert_eq!(jti(&tokens(&store, "codex-1")), "rt-a-revoked+");
+    assert_eq!(kasa_device::agent_chains::testing::codex_chain_refresh(&service, "one", &codex_key(CODEX_A)), "rt-a-revoked+");
+
+    // Asked again right away: the gateway does not ask the provider again.
+    let asked = calls.lock().unwrap().iter().filter(|(what, _)| what == "usage").count();
+    sync_once(&device, &[codex_slot("codex-1")], &BTreeMap::new(), &store, &|| true, &rejected).await.unwrap();
+    assert_eq!(calls.lock().unwrap().iter().filter(|(what, _)| what == "usage").count(), asked);
+
+    // The refresh token is dead too: the chain is marked so every device shows "log in again".
+    let (base, _, token, _, gate, _) = rig().await;
+    let device = kasa_device::agent_chains::Gateway::new(&base, &token);
+    let service = gate.agent_chains.clone().unwrap();
+    let store = docs(&[("codex-1", logged_in(CODEX_A, 200 * HOUR, "rt-dead-revoked"))]);
+    sync_once(&device, &[codex_slot("codex-1")], &BTreeMap::new(), &store, &|| true, &[]).await.unwrap();
+    service.codex_age("one", 200 * HOUR);
+    let (_, chains) = sync_once(&device, &[codex_slot("codex-1")], &BTreeMap::new(), &store, &|| true, &rejected).await.unwrap();
+    assert_eq!(chains.unwrap()[0].state, "reconnect_required");
 }

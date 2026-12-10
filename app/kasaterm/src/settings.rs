@@ -4482,11 +4482,18 @@ fn spawn_hidden_login(
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
         let env_key = account_login_env(provider);
-        match dir.as_ref() {
-            Some(path) => {
+        let codex_home = (provider == AccountProvider::Codex)
+            .then(|| dir.clone().or_else(|| kasa_socket::home_dir().map(|home| home.join(".codex"))))
+            .flatten();
+        let staging = codex_home.as_deref().and_then(|home| CodexLoginStaging::new(home, attempt));
+        match (staging.as_ref(), dir.as_ref()) {
+            (Some(staging), _) => {
+                cmd.env(env_key, &staging.0);
+            }
+            (None, Some(path)) => {
                 cmd.env(env_key, path);
             }
-            None => {
+            (None, None) => {
                 // 기본 로그인은 CLI의 기본 저장소를 써야 한다. kasaterm을 다른
                 // 계정 pane 안에서 띄웠어도 부모의 슬롯 env를 물려받지 않는다.
                 cmd.env_remove(env_key);
@@ -4692,16 +4699,55 @@ fn spawn_hidden_login(
             let _ = r.join();
         }
         let out = buf.lock().map(|b| b.clone()).unwrap_or_default();
-        let state = if !code {
+        let checked = staging.as_ref().map(|s| s.0.as_path()).or(dir.as_deref());
+        let mut state = if !code {
             LoginState::Err(if device_code { device_login_error(&out) } else { login_error_line(&out) })
         } else {
             match &opts.expect {
-                Some((want, name)) => verify_login_identity(provider, &id, dir.as_deref(), want, name),
+                Some((want, name)) => verify_login_identity(provider, &id, checked, want, name),
                 None => LoginState::Ok,
             }
         };
+        if let (LoginState::Ok, Some(staging), Some(home)) = (&state, staging.as_ref(), codex_home.as_deref()) {
+            if !staging.adopt(home) {
+                state = LoginState::Err("새 로그인을 그 자리에 저장하지 못했어요 — 다시 해 주세요".into());
+            }
+        }
         finish_login(provider, &id, state, attempt);
     });
+}
+
+/// Codex `login` 은 시작하는 순간 그 홈의 `auth.json` 을 지운다(0.167 실측). 슬롯에서 바로 돌리면 다시 로그인하다
+/// 취소·시간 초과·승인 거절이 나는 것만으로 그 자리가 로그아웃된다. 그래서 옆의 빈 폴더에서 로그인하고, 성공해
+/// 신원까지 맞을 때만 원래 자리로 바꿔 끼운다. `/tmp` 아래는 codex 가 도우미 실행 파일 만들기를 거절해 쓰지 않는다.
+/// 끝나면(성공·실패·취소 모두) 폴더를 지운다.
+struct CodexLoginStaging(std::path::PathBuf);
+
+impl CodexLoginStaging {
+    fn new(home: &std::path::Path, attempt: u64) -> Option<Self> {
+        let name = home.file_name()?.to_string_lossy().trim_start_matches('.').to_string();
+        let dir = home.parent()?.join(format!(".{name}.login-{attempt}"));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).ok()?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).ok()?;
+        }
+        Some(Self(dir))
+    }
+
+    /// 같은 파일 시스템 안의 rename 이라 도는 codex 는 옛 파일 아니면 새 파일만 본다.
+    fn adopt(&self, home: &std::path::Path) -> bool {
+        let fresh = self.0.join("auth.json");
+        fresh.is_file() && std::fs::create_dir_all(home).is_ok() && std::fs::rename(&fresh, home.join("auth.json")).is_ok()
+    }
+}
+
+impl Drop for CodexLoginStaging {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
 }
 
 /// 로그인을 어떻게 돌릴지. 기본값은 지금까지의 「계정 추가·재인증」 그대로다.
@@ -4880,6 +4926,30 @@ fn finish_login_state(
 #[cfg(test)]
 mod login_retry_tests {
     use super::*;
+
+    #[test]
+    fn a_codex_relogin_only_replaces_the_slot_when_it_succeeds() {
+        let root = std::env::temp_dir().join(format!("kt-codex-staging-{}", std::process::id()));
+        let home = root.join("codex-1");
+        std::fs::create_dir_all(&home).unwrap();
+        std::fs::write(home.join("auth.json"), "old").unwrap();
+
+        // codex wipes its home's auth.json as soon as `login` starts; the slot must not see that.
+        let staging = CodexLoginStaging::new(&home, 7).unwrap();
+        assert_eq!(staging.0, root.join(".codex-1.login-7"));
+        assert!(!staging.adopt(&home), "nothing to adopt before the login wrote its file");
+        let dir = staging.0.clone();
+        drop(staging);
+        assert!(!dir.exists());
+        assert_eq!(std::fs::read_to_string(home.join("auth.json")).unwrap(), "old");
+
+        let staging = CodexLoginStaging::new(&home, 8).unwrap();
+        std::fs::write(staging.0.join("auth.json"), "new").unwrap();
+        assert!(staging.adopt(&home));
+        drop(staging);
+        assert_eq!(std::fs::read_to_string(home.join("auth.json")).unwrap(), "new");
+        let _ = std::fs::remove_dir_all(&root);
+    }
 
     #[test]
     fn relogin_reason_prefers_the_device_login_then_the_stopped_follow_then_the_chain() {

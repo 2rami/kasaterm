@@ -10,6 +10,7 @@ pub(super) fn routes() -> Router<Gate> {
         .route("/relay/agent-chains", get(list))
         .route("/relay/agent-chains/seal", axum::routing::post(seal))
         .route("/relay/agent-chains/codex/seal", axum::routing::post(codex_seal))
+        .route("/relay/agent-chains/codex/check", axum::routing::post(codex_check))
 }
 
 impl Gate {
@@ -148,6 +149,34 @@ async fn codex_seal(State(gate): State<Gate>, req: axum::extract::Request) -> ax
         Ok(value) => {
             if value["held"] == false {
                 gate.hint_agent_chains(&account);
+            }
+            answer(Ok(value))
+        }
+        Err(error) => answer(Err(error)),
+    }
+}
+
+async fn codex_check(State(gate): State<Gate>, req: axum::extract::Request) -> axum::response::Response {
+    let (account, device, service) = match who(&gate, req.headers()) {
+        Ok(found) => found,
+        Err(refusal) => return refusal,
+    };
+    let bytes = match body(req).await {
+        Ok(bytes) => bytes,
+        Err(refusal) => return refusal,
+    };
+    let Some(key) = serde_json::from_slice::<serde_json::Value>(&bytes).ok()
+        .and_then(|v| v["key"].as_str().filter(|k| !k.is_empty() && k.len() <= 512).map(str::to_string))
+    else {
+        return agent_accounts_error(StatusCode::BAD_REQUEST, "bad_request");
+    };
+    match service.codex_check(&account, &device, &key).await {
+        Ok((value, notices, changed)) => {
+            if changed {
+                gate.hint_agent_chains(&account);
+            }
+            for notice in notices {
+                approvals::send_push(&gate, &notice.account, push_payload(&notice));
             }
             answer(Ok(value))
         }

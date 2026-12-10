@@ -216,11 +216,29 @@ pub fn codex_key(who: CodexId) -> String {
 
 /// JWKS: the fixture key. Token: `rt-dead*` → 401 `refresh_token_reused`, `rt-busy*` → 503, `rt-swap*` → a token for
 /// `CODEX_B`, `rt-b*` → `CODEX_B`, anything else rotates for `CODEX_A`. Bodies are recorded as `token`.
+/// Usage: 401 `token_revoked` for an access token whose `jti` contains `revoked`, else 200; recorded as `usage`.
 pub async fn openai() -> (String, Seen) {
     let calls: Seen = Arc::default();
     let public = ring::signature::RsaPublicKeyComponents::<Vec<u8>>::from(codex_signer().public());
     let jwks = json!({"keys":[{"kty":"RSA","alg":"RS256","use":"sig","kid":CODEX_KID,"n":b64url(&public.n),"e":b64url(&public.e)}]});
     let app = axum::Router::new()
+        .route(
+            "/usage",
+            get(|State(calls): State<Seen>, headers: axum::http::HeaderMap| async move {
+                use base64::Engine as _;
+                let bearer = headers.get("authorization").and_then(|v| v.to_str().ok()).unwrap_or_default();
+                let jti = bearer.strip_prefix("Bearer ").and_then(|jwt| jwt.split('.').nth(1))
+                    .and_then(|part| base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(part).ok())
+                    .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+                    .and_then(|claims| claims["jti"].as_str().map(str::to_string))
+                    .unwrap_or_default();
+                calls.lock().unwrap().push(("usage".into(), jti.clone()));
+                if jti.contains("revoked") {
+                    return (axum::http::StatusCode::UNAUTHORIZED, axum::Json(json!({"error":{"code":"token_revoked"}})));
+                }
+                (axum::http::StatusCode::OK, axum::Json(json!({"plan_type":"pro"})))
+            }),
+        )
         .route(
             "/jwks",
             get(move |State(calls): State<Seen>| {
@@ -257,7 +275,7 @@ pub async fn openai() -> (String, Seen) {
 }
 
 pub fn codex_endpoints(base: &str) -> codex::Endpoints {
-    codex::Endpoints { token: format!("{base}/token"), jwks: format!("{base}/jwks") }
+    codex::Endpoints { token: format!("{base}/token"), jwks: format!("{base}/jwks"), usage: format!("{base}/usage") }
 }
 
 pub async fn codex_service() -> (Arc<Service>, Seen, PathBuf) {

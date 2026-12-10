@@ -37,6 +37,8 @@ const OFFER_MIN_LEFT_MS: u64 = 60 * 60 * 1000;
 const ALERT_LEFT_MS: u64 = DAY_MS;
 /// 모르는 서명 키를 만나도 공개 키 목록은 이보다 자주 다시 받지 않는다.
 const JWKS_REFETCH_MS: u64 = 60 * 1000;
+/// 기기가 토큰 거절을 알려 와도 같은 사슬은 이보다 자주 공급자에게 묻지 않는다.
+const CHECK_EVERY_MS: u64 = 10 * 60 * 1000;
 
 fn b64(part: &str) -> Option<Vec<u8>> {
     base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(part).ok()
@@ -51,6 +53,10 @@ fn three(jwt: &str) -> Option<(&str, &str, &str)> {
 /// JWT 의 주장 — 서명은 보지 않는다.
 fn payload(jwt: &str) -> Option<Value> {
     serde_json::from_slice(&b64(three(jwt)?.1)?).ok()
+}
+
+fn iat_ms(claims: &Value) -> u64 {
+    claims["iat"].as_u64().unwrap_or(0).saturating_mul(1000)
 }
 
 fn exp_ms(claims: &Value) -> u64 {
@@ -108,6 +114,8 @@ fn chain_key(email: &str, who: &Who) -> String {
 pub struct Endpoints {
     pub token: String,
     pub jwks: String,
+    /// 접근 토큰이 아직 받아들여지는지 묻는 곳 — codex 가 사용량을 읽는 창구라 부작용이 없다.
+    pub usage: String,
 }
 
 impl Default for Endpoints {
@@ -115,6 +123,7 @@ impl Default for Endpoints {
         Self {
             token: format!("{ISSUER}/oauth/token"),
             jwks: format!("{ISSUER}/.well-known/jwks.json"),
+            usage: "https://chatgpt.com/backend-api/wham/usage".into(),
         }
     }
 }
@@ -143,6 +152,8 @@ struct Chain {
     broken: bool,
     #[serde(default)]
     warned: bool,
+    #[serde(default)]
+    checked_at: u64,
     #[serde(flatten)]
     who: Who,
 }
@@ -207,6 +218,7 @@ struct Verified {
     who: Who,
     email: String,
     plan: String,
+    issued_at: u64,
     expires_at: u64,
 }
 
@@ -310,11 +322,34 @@ impl Service {
             .filter(|plan| plan.len() <= 64)
             .unwrap_or_default()
             .to_string();
-        Ok(Verified { who, email, plan, expires_at })
+        Ok(Verified { who, email, plan, issued_at: iat_ms(&claims), expires_at })
+    }
+
+    /// 사슬의 지금 접근 토큰을 공급자가 받아 주는지. 거절(401·403)이면 Some(false), 답을 못 받으면 None.
+    async fn codex_alive(&self, chain: &Chain) -> Option<bool> {
+        let response = self
+            .http
+            .get(&self.codex_endpoints.usage)
+            .bearer_auth(&chain.access_token)
+            .header("chatgpt-account-id", &chain.who.account_id)
+            .timeout(std::time::Duration::from_secs(10))
+            .send()
+            .await
+            .ok()?;
+        match response.status().as_u16() {
+            200..=299 => Some(true),
+            401 | 403 => Some(false),
+            _ => None,
+        }
     }
 
     /// 기기가 Codex 로그인을 맡긴다. 같은 계정의 멀쩡한 사슬이 이미 있으면 그것을 지키고 그 토큰을 돌려준다
     /// (`held: true`) — 기기는 자기 로그인을 버리고 관문 것을 쓴다.
+    ///
+    /// 「멀쩡한」은 만료 전이라는 뜻만은 아니다. 서버가 접근 토큰을 폐기해도 관문은 닷새마다만 갈아서 그 사이엔 모른다.
+    /// 그때 사람이 다시 로그인한 것을 지키면 기기가 새 로그인을 죽은 토큰으로 덮는다(2026-12-10 사이오닉팀 칸이 전환하자마자
+    /// 401 로 꺼짐). 그래서 사슬보다 늦게 난 로그인이 오면 사슬 토큰이 아직 받아들여지는지 묻고, 그렇다고 확인될 때만 지킨다.
+    /// 옛 사본(이미 쓴 갱신 토큰)은 사슬의 지금 토큰보다 늦게 날 수 없으므로 멀쩡한 사슬을 덮지 못한다.
     pub async fn codex_seal(&self, account: &str, device: &str, offer: Offer) -> Result<Value, Error> {
         self.codex_vault()?;
         if !opaque(&offer.access_token) || !opaque(&offer.id_token) || !opaque(&offer.refresh_token) {
@@ -333,9 +368,13 @@ impl Service {
                 self.record(account, device, "seal", &key, "identity_conflict");
                 return Err(Error::Conflict);
             }
-            self.record(account, device, "seal", &key, "held");
-            return Ok(json!({"ok":true,"key":key,"held":true,"access":existing.access(),
-                "user_id":existing.who.user_id,"account_id":existing.who.account_id}));
+            let newer = verified.issued_at > payload(&existing.access_token).map_or(0, |claims| iat_ms(&claims));
+            if !newer || self.codex_alive(existing).await == Some(true) {
+                self.record(account, device, "seal", &key, "held");
+                return Ok(json!({"ok":true,"key":key,"held":true,"access":existing.access(),
+                    "user_id":existing.who.user_id,"account_id":existing.who.account_id}));
+            }
+            self.record(account, device, "seal", &key, "replaced_rejected");
         }
         if !book.contains_key(&key) && book.len() >= MAX_CHAINS {
             return Err(Error::Full);
@@ -352,6 +391,7 @@ impl Service {
             retry_at: 0,
             broken: false,
             warned: false,
+            checked_at: 0,
             who: verified.who,
         };
         let access = chain.access();
@@ -360,6 +400,67 @@ impl Service {
         self.codex_save(account, &book)?;
         self.record(account, device, "seal", &key, "sealed");
         Ok(json!({"ok":true,"key":key,"held":false,"access":access,"user_id":who.user_id,"account_id":who.account_id}))
+    }
+
+    /// 기기가 관문에서 받은 토큰을 공급자가 거절했다고 알린다. 관문이 직접 물어 정말 거절되면 곧바로 갈아 보고, 갱신 토큰도
+    /// 거절되면 끊긴 것으로 표시해 모든 기기가 「다시 로그인」을 보게 한다. 만료를 기다리면 길게는 닷새를 죽은 토큰으로 돈다.
+    /// 돌려주는 것: (답, 알릴 일, 사슬이 바뀌었나).
+    pub async fn codex_check(&self, account: &str, device: &str, key: &str) -> Result<(Value, Vec<Notice>, bool), Error> {
+        self.codex_vault()?;
+        let _guard = self.books.lock().await;
+        let mut book = self.codex_load(account)?;
+        let now = now_ms();
+        let Some(chain) = book.get(key).cloned() else { return Err(Error::Invalid) };
+        let state = |chain: &Chain| json!({"ok":true,"key":key,
+            "state": if chain.broken { "reconnect_required" } else { "ok" }});
+        if chain.broken || now < chain.checked_at + CHECK_EVERY_MS || now < chain.sealed_at + SEAL_SETTLE_MS {
+            return Ok((state(&chain), Vec::new(), false));
+        }
+        book.get_mut(key).expect("key came from the book").checked_at = now;
+        let mut notices = Vec::new();
+        let mut changed = false;
+        if self.codex_alive(&chain).await == Some(false) {
+            match self.codex_refresh(&chain, now).await {
+                Ok(next) => {
+                    let broken = next.broken;
+                    book.insert(key.to_string(), Chain { checked_at: now, ..next });
+                    changed = true;
+                    self.record(account, device, "check", key, if broken { "identity_changed" } else { "refreshed" });
+                    if broken {
+                        notices.push(Notice {
+                            account: account.into(),
+                            key: key.into(),
+                            title: "Codex 로그인이 끊겼어요".into(),
+                            body: format!("{} — 갱신 결과가 다른 계정이라 멈췄어요. 그 계정으로 다시 로그인해 주세요", chain.email),
+                        });
+                    }
+                }
+                Err(Error::Rejected) => {
+                    let dead = book.get_mut(key).expect("key came from the book");
+                    dead.broken = true;
+                    dead.access_token.clear();
+                    dead.id_token.clear();
+                    dead.refresh_token.clear();
+                    dead.updated = now;
+                    changed = true;
+                    self.record(account, device, "check", key, "reconnect_required");
+                    notices.push(Notice {
+                        account: account.into(),
+                        key: key.into(),
+                        title: "Codex 로그인이 끊겼어요".into(),
+                        body: format!("{} — 아무 기기에서 한 번 다시 로그인하면 모든 기기가 이어져요", chain.email),
+                    });
+                }
+                Err(error) => {
+                    eprintln!("[agent-chains] Codex 거절 확인 뒤 갱신 일시 실패({})", error.code());
+                    self.record(account, device, "check", key, "stalled");
+                }
+            }
+        } else {
+            self.record(account, device, "check", key, "accepted");
+        }
+        self.codex_save(account, &book)?;
+        Ok((state(&book[key]), notices, changed))
     }
 
     /// 이 관문 계정이 맡긴 Codex 사슬들과 그 접근 토큰. Codex 저장소를 못 열었으면 None — 기기는 옛 관문처럼 본다.
@@ -657,6 +758,12 @@ impl Gateway<'_> {
         })
     }
 
+    async fn codex_check(&self, key: &str) -> Result<(), SyncError> {
+        self.call(self.http.post(format!("{}/relay/agent-chains/codex/check", self.base)).json(&json!({"key":key})))
+            .await
+            .map(|_| ())
+    }
+
     /// 관문이 쥔 Codex 사슬. 그 칸이 없으면 Codex 를 모르는 관문이다(None).
     async fn codex_list(&self) -> Result<Option<Vec<Held>>, SyncError> {
         let value = self.call(self.http.get(format!("{}/relay/agent-chains", self.base))).await?;
@@ -669,6 +776,7 @@ impl Gateway<'_> {
 
 /// 한 주기: 갱신 토큰이 있는 자리는 맡기고, 관문이 쥔 계정의 자리는 토큰을 받아 채운다. 맡긴 결과든 받은 사슬이든 관문이
 /// 확인한 주인이 그 자리 로그인의 주인과 같아야 덮는다. 빈 자리는 사람이 고른 매핑(`adopt`)이 있어야 채운다.
+/// `rejected` 는 공급자가 토큰을 거절한 자리 — 관문 토큰으로 도는 자리면 사슬을 받기 전에 관문에 확인을 청한다.
 /// 새로 안 자리 → 사슬 열쇠와, 관문이 보여 준 사슬(Codex 를 모르는 관문이면 None)을 돌려준다.
 pub async fn sync_once(
     gateway: &Gateway<'_>,
@@ -676,6 +784,7 @@ pub async fn sync_once(
     map: &BTreeMap<String, String>,
     stores: &dyn Stores,
     authorized: &(dyn Fn() -> bool + Sync),
+    rejected: &[String],
 ) -> Result<(BTreeMap<String, String>, Option<Vec<Held>>), SyncError> {
     let now = now_ms();
     let mut learned = BTreeMap::new();
@@ -720,6 +829,17 @@ pub async fn sync_once(
         if stores.compare_and_write(slot, Some(&current), &with_access(Some(&current), &sealed.access, now)) {
             eprintln!("[agent-chains] Codex {} 자리 로그인을 관문에 맡겼어요", display(&slot.id));
             learned.insert(slot.id.clone(), sealed.key.clone());
+        }
+    }
+    for slot in slots.iter().filter(|slot| rejected.contains(&slot.id)) {
+        let Read::Present(doc) = stores.read(slot) else { continue };
+        if token(&doc, "refresh_token").is_some() {
+            continue;
+        }
+        if let Some(own) = mine(&doc) {
+            if gateway.codex_check(&own.key).await == Err(SyncError::Unsupported) {
+                break;
+            }
         }
     }
     let Some(chains) = gateway.codex_list().await? else { return Ok((learned, None)) };
@@ -994,7 +1114,8 @@ pub(super) async fn sync_local(
     let slots = local_slots(&settings, path.parent(), home.as_deref());
     let mut map = load_map();
     let authorized = || crate::device_auth::stamp_is_current(stamp);
-    let (outcome, chains) = match sync_once(gateway, &slots, &map, &Guarded(stamp), &authorized).await {
+    let rejected = take_rejected();
+    let (outcome, chains) = match sync_once(gateway, &slots, &map, &Guarded(stamp), &authorized, &rejected).await {
         Ok((learned, chains)) => {
             if !learned.is_empty() {
                 let saved = crate::device_auth::with_current(stamp, || {
@@ -1015,6 +1136,30 @@ pub(super) async fn sync_local(
         Err(error) => (Err(error), None),
     };
     (outcome, device_alerts(&slots, &map, &Local, chains.as_deref(), now_ms()))
+}
+
+fn rejected() -> &'static std::sync::Mutex<Vec<String>> {
+    static REJECTED: std::sync::OnceLock<std::sync::Mutex<Vec<String>>> = std::sync::OnceLock::new();
+    REJECTED.get_or_init(Default::default)
+}
+
+/// 이 자리의 토큰을 공급자가 거절했다(사용량 조회 401 등). 다음 주기를 앞당겨 관문에 확인을 청한다 — 관문은 만료 전에는
+/// 갈지 않아 서버가 폐기한 토큰을 모른다.
+pub fn report_rejected(slot: &str) {
+    let fresh = rejected().lock().is_ok_and(|mut ids| {
+        let fresh = !ids.iter().any(|id| id == slot);
+        if fresh {
+            ids.push(slot.to_string());
+        }
+        fresh
+    });
+    if fresh {
+        super::poke();
+    }
+}
+
+fn take_rejected() -> Vec<String> {
+    rejected().lock().map(|mut ids| std::mem::take(&mut *ids)).unwrap_or_default()
 }
 
 /// 관문 로그인이 없을 때도 관문 토큰으로 도는 자리는 끊기기 전에 알린다.

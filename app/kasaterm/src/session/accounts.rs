@@ -159,6 +159,10 @@ impl App {
     /// 읽지 않으므로, 적용 경로는 Claude와 같이 stale 표시와 안전 재시작을 탄다.
     pub(crate) fn codex_account_switch_now(&mut self, id: &str) {
         self.settings_input = None;
+        if let Some(why) = codex_switch_blocked(id) {
+            self.set_toast(why);
+            return;
+        }
         let same = id == self.set_codex_account;
         if !same {
             self.account_flash = Some(std::time::Instant::now());
@@ -172,6 +176,10 @@ impl App {
     /// Codex 계정 선택의 공개 진입점. handler와 settings는 이 함수만 부르면 확인,
     /// 현재 pane 보호, 조용해진 뒤 재시작 규칙을 Claude와 동일하게 얻는다.
     pub(crate) fn ask_or_switch_codex_account(&mut self, to: &str, surface: ConfirmSurface) {
+        if let Some(why) = codex_switch_blocked(to) {
+            self.set_toast(why);
+            return;
+        }
         let impact = self.preview_codex_account_switch(to);
         if !impact.needs_confirm() {
             self.codex_account_switch_now(to);
@@ -199,6 +207,11 @@ impl App {
             .is_some_and(|p| p.surface == ConfirmSurface::Web)
         {
             self.account_switch_confirm = None;
+        }
+        if provider == AccountSwitchProvider::Codex {
+            if let Some(why) = codex_switch_blocked(to) {
+                return Err(why);
+            }
         }
         let (impact, to_label) = match provider {
             AccountSwitchProvider::Claude => (
@@ -1471,4 +1484,11 @@ mod tests {
         assert!(crate::agent_state::AgentState::Error { label: crate::agent_state::CREDIT_LABEL.into() }.account_exhausted());
         assert!(!crate::agent_state::AgentState::Error { label: "연결 끊김".into() }.account_exhausted());
     }
+}
+
+/// 로그인이 서버에서 거절된 Codex 계정으로는 옮기지 않는다. 옮기면 도는 칸이 전부 그 계정으로 다시 떠 곧바로 401 로
+/// 꺼지고 셸만 남는다(2026-12-10 사이오닉팀).
+fn codex_switch_blocked(to: &str) -> Option<String> {
+    crate::codexlimits::reauth_required_for(to)
+        .then(|| "그 Codex 계정은 로그인이 끊겼어요 — 계정 화면에서 다시 로그인한 뒤 바꿔 주세요".to_string())
 }
