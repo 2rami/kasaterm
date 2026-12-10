@@ -445,6 +445,12 @@ pub(crate) struct MachineLink {
     pub(crate) views: usize,
     /// 바뀐 순간들, 새 것이 앞 — (epoch ms, 붙음인가, 이유).
     pub(crate) events: Vec<(u64, bool, String)>,
+    /// 무엇이 꺼졌나 — 「카사텀 꺼짐」·「기기 꺼짐」·「카사데스크 꺼짐」. 모르면 빈 값.
+    pub(crate) verdict: String,
+    /// 그 판정을 풀어 쓴 본문 한 줄.
+    pub(crate) verdict_note: String,
+    /// 앱엔 안 닿아도 기기 자체는 켜져 있나(ssh·화면 서비스가 답함). 모르면 None.
+    pub(crate) host_on: Option<bool>,
 }
 
 /// 창 없는 웹 셸 한 줄. `job` 이 없으면 프롬프트에서 쉬는 빈 셸이다.

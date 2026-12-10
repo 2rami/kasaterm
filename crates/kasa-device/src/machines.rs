@@ -31,6 +31,7 @@ use serde_json::Value;
 
 mod display;
 mod link;
+mod power;
 pub use display::{DisplayIdentity, display_identity};
 
 const POLL_EVERY: Duration = Duration::from_secs(5);

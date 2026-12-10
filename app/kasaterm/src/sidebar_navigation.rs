@@ -417,7 +417,10 @@ fn text(g: &mut gpu::GpuRenderer, value: &str, x: f32, y: f32, width: f32, size:
 
 fn status(machine: &state::MachinesColMachine) -> String {
     if machine.online {
-        if machine.outdated { "연결됨 · 업데이트 필요".into() } else { "연결됨".into() }
+        let mut line = String::from("연결됨");
+        if !machine.link.verdict.is_empty() { line.push_str(&format!(" · {}", machine.link.verdict)); }
+        if machine.outdated { line.push_str(" · 업데이트 필요"); }
+        line
     } else {
         crate::machinescol::offline_status(&machine.link, machine.ago_secs)
     }
@@ -667,7 +670,8 @@ fn draw_rows(
     } else if empty {
         // 끊긴 기기는 지우지 않고 이유를 둔다 — 머리 줄은 잘리니 여기서 이유를 온전히, 그 아래
         // 마지막으로 닿은 때. 방은 다시 붙으면 폴링이 저절로 되돌린다.
-        let reason = if machine.link.reason.is_empty() { "이유 확인 중" } else { machine.link.reason.as_str() };
+        let reason = if !machine.link.verdict_note.is_empty() { machine.link.verdict_note.as_str() }
+            else if machine.link.reason.is_empty() { "이유 확인 중" } else { machine.link.reason.as_str() };
         text(g, reason, 16.0, y + 8.0, width - 32.0, 11.0, theme::text_dim(), false);
         text(g, &crate::machinescol::offline_note(&machine.link), 16.0, y + 25.0, width - 32.0, 10.0,
             theme::text_mute(), false);
@@ -901,6 +905,10 @@ pub(crate) fn draw(g: &mut gpu::GpuRenderer, info: &mut state::InfoState, cursor
         let text_right = plus.0 - 4.0;
         g.queue_icon(if collapsed_devices.contains(&machine.label) { "chevron-right" } else { "chevron-down" }, 12.0, y + 13.0, 10.0, theme::text_dim());
         if !compact { g.queue_icon(&crate::device_icons::icon(&machine.label), 27.0, y + 11.0, 14.0, theme::text_dim()); }
+        // 켜짐 점 — 아이콘 오른쪽 아래(좁으면 펼침 화살표 오른쪽). 글을 안 읽어도 기기가 살아 있는지 보인다.
+        let dot = if compact { (19.0, y + 5.0) } else { (35.5, y + 20.0) };
+        round_rect(g, dot.0 - 1.5, dot.1 - 1.5, 9.0, 9.0, 4.5, theme::panel_bg());
+        round_rect(g, dot.0, dot.1, 6.0, 6.0, 3.0, crate::machinescol::presence_color(machine.online, &machine.link));
         text(g, &crate::render::pane_identity::device_name(&machine.label), text_x, y + 4.0, text_right - text_x, 11.5, theme::text(), true);
         let (line, line_color) = crate::drag_transfer::arriving(&machine.label)
             .map_or_else(|| (status(machine), theme::text_dim()), |stage| (stage, theme::accent()));

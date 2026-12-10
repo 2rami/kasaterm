@@ -757,6 +757,14 @@ pub fn screen_capable(base: &str) -> bool {
     })
 }
 
+/// 그 기기 화면 서비스(카사데스크) 노드에 닿나 — 공용 중계로만 닿아도 살아 있는 것이다. 노드를 모르는 기기(맥처럼
+/// 화면을 앱이 보내는 기기)는 None.
+pub fn screen_service_up(base: &str) -> Option<bool> {
+    let n = NODE.get()?;
+    let state = n.screens.lock().ok()?.get(&key(base)).map(Link::state)?;
+    Some(!matches!(state, LinkState::Down))
+}
+
 /// 화면을 실을 길 — 화면 서비스 노드와 직통·믿는 중계면 그 길, 아니면 앱 노드의 길(`path`).
 pub fn screen_path(base: &str) -> Option<(&'static str, Option<u64>)> {
     let n = NODE.get()?;

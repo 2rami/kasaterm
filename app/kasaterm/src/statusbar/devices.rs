@@ -84,7 +84,10 @@ pub(super) fn paint(g: &mut gpu::GpuRenderer, sb: &mut state::StatusbarState, cu
         let mut state = if !online { "끊김".to_string() } else if machine["online_via"].as_str() == Some("direct") { "직통".into() } else { "중계".into() };
         if online {
             if let Some(ms) = machine["rtt_ms"].as_u64() { state.push_str(&format!(" · {ms}ms")); }
+            if !link.verdict.is_empty() { state.push_str(&format!(" · {}", link.verdict)); }
             if differs { state.push_str(" · 버전 다름"); }
+        } else if !link.verdict.is_empty() {
+            state = link.verdict.clone();
         } else if !link.reason.is_empty() { state.push_str(&format!(" · {}", link.reason)); }
         text(g, x + 14.0, ry + 32.0, &state, available, 10.5, theme::text_dim(), false);
         let height = row_h(install.is_some(), account.as_ref());

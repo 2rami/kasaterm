@@ -3,6 +3,7 @@
 //! 흔적 없이 지워졌다. 판정은 화면과 같은 규칙(`STALE_AFTER`)이라 기록과 사이드바가 어긋나지 않고,
 //! 명부에서 빠진 기기는 이유를 단 채 남는다(`ghosts`).
 
+use super::power::{self, Host};
 use super::{Cache, Machine, STALE_AFTER, canonical_roster, seen_for_machine};
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -140,6 +141,8 @@ struct Link {
     machine_id: Option<String>,
     guest: bool,
     ssh: Option<String>,
+    /// 화면 서비스(카사데스크) 길을 찾는 열쇠 — 명부 주소.
+    base: String,
     /// 마지막으로 닿았을 때 그 기기에 열려 있던 방 수 — 끊긴 동안 「다시 붙으면 돌아온다」고 말할 근거.
     rooms: usize,
     /// 명부에서 빠져 이유만 남은 기기. 다시 들어오면 걷힌다.
@@ -163,6 +166,9 @@ struct Table {
     listed: HashSet<String>,
     /// 사람이 설정에서 지운 이름 — 유령으로 남기지 않는다.
     forgotten: HashSet<String>,
+    /// 지난 바퀴에 화면이 본 것. 전원·화면 서비스 판정은 바퀴 사이에 따로 바뀌어서, 이번 바퀴 시작 때 다시 그리면
+    /// 그 변화가 「전」에도 들어가 바뀐 줄 모른다.
+    last_shown: Vec<(String, Value)>,
 }
 
 fn table() -> &'static Mutex<Table> {
@@ -275,11 +281,20 @@ pub(super) fn settle(list: &[Machine], failures: &HashMap<String, Failure>) -> b
             entry_label(e).map(|label| (label.to_string(), id))
         })
         .collect();
+    let down: Vec<(String, String)> = observed
+        .iter()
+        .filter(|o| !o.online)
+        .filter_map(|o| Some((o.label.clone(), o.ssh.clone().filter(|ssh| !ssh.is_empty())?)))
+        .collect();
+    let up: Vec<String> = observed.iter().filter(|o| o.online).map(|o| o.label.clone()).collect();
+    power::track(&down, &up);
     let Ok(mut table) = table().lock() else { return false };
-    let before = shown(&table);
     drop_merged(&mut table, list, &observed);
     apply(&mut table, &observed, failures, &routes, &unresolved_labels, boot().elapsed() >= STALE_AFTER);
-    shown(&table) != before
+    let now = shown(&table);
+    let changed = now != table.last_shown;
+    table.last_shown = now;
+    changed
 }
 
 /// 화면이 연결 기록에서 읽는 것. 붙어 있는 동안 바퀴마다 오르는 마지막 응답 시각은 빼고 견준다 — 넣으면
@@ -289,7 +304,7 @@ fn shown(table: &Table) -> Vec<(String, Value)> {
         .links
         .iter()
         .map(|(label, link)| {
-            let mut row = view(link);
+            let mut row = view(label, link);
             row["last_ok_ms"] = Value::Null;
             (label.clone(), row)
         })
@@ -339,6 +354,7 @@ fn apply(
         link.machine_id = o.machine_id.clone().or(link.machine_id.take());
         link.guest = o.guest;
         link.ssh = o.ssh.clone();
+        link.base = o.base.clone();
         if o.last_ok_ms.is_some() {
             link.last_ok_ms = o.last_ok_ms;
         }
@@ -422,9 +438,31 @@ pub(super) fn forget(labels: impl IntoIterator<Item = String>) {
     }
 }
 
-fn view(link: &Link) -> Value {
+/// 미니맵이 한눈에 보일 판정 — 카사텀만 꺼졌나, 카사데스크(화면 서비스)가 꺼졌나, 기기가 꺼졌나. (머리 줄에 들어갈
+/// 짧은 말, 본문 한 줄). 모르면 None 이고 화면은 길의 이유를 그대로 쓴다.
+pub(super) fn verdict(up: Option<bool>, desk: Option<bool>, host: Option<Host>) -> Option<(&'static str, &'static str)> {
+    const ON: &str = "기기는 켜져 있어요 · 카사텀을 켜면 붙어요";
+    match up? {
+        true => (desk == Some(false)).then_some(("카사데스크 꺼짐", "화면 보기는 카사데스크가 켜져야 돼요")),
+        false => match (desk, host) {
+            (Some(true), _) => Some(("카사텀 꺼짐", ON)),
+            (Some(false), Some(Host::On)) => Some(("카사텀·카사데스크 꺼짐", "기기는 켜져 있어요")),
+            (_, Some(Host::On)) => Some(("카사텀 꺼짐", ON)),
+            (_, Some(Host::Off)) => Some(("기기 꺼짐", "꺼졌거나 잠들었거나 망이 끊겼어요")),
+            _ => None,
+        },
+    }
+}
+
+fn view(label: &str, link: &Link) -> Value {
+    let desk = (!link.base.is_empty()).then(|| crate::kasanet::screen_service_up(&link.base)).flatten();
+    let host = (link.up == Some(false)).then(|| power::host(label)).flatten();
     json!({
         "state": match link.up { Some(true) => "up", Some(false) => "down", None => "unknown" },
+        "verdict": verdict(link.up, desk, host).map(|v| v.0),
+        "verdict_note": verdict(link.up, desk, host).map(|v| v.1),
+        "host": host.map(|h| if h == Host::On { "on" } else { "off" }),
+        "desk": desk.map(|d| if d { "up" } else { "down" }),
         "reason": (!link.reason.is_empty()).then_some(&link.reason),
         "detail": (!link.detail.is_empty()).then_some(&link.detail),
         "last_ok_ms": link.last_ok_ms,
@@ -439,7 +477,7 @@ fn view(link: &Link) -> Value {
 
 /// 스냅샷 행에 붙일 연결 기록. 아직 한 번도 판정 전이면 None.
 pub(super) fn view_of(label: &str) -> Option<Value> {
-    table().lock().ok()?.links.get(label).map(view)
+    table().lock().ok()?.links.get(label).map(|link| view(label, link))
 }
 
 /// 명부에서 빠졌지만 이유를 남긴 기기들 — 스냅샷 끝에 끊긴 행으로 붙는다.
@@ -465,7 +503,7 @@ pub(super) fn ghosts() -> Vec<Value> {
             "build_match": true,
             "panes": [],
             "gone": true,
-            "link": view(link),
+            "link": view(label, link),
         }))
         .collect()
 }
@@ -492,6 +530,20 @@ mod tests {
         table.links[label].events.iter().map(|e| (e.up, e.reason.clone())).collect()
     }
 
+
+    #[test]
+    fn the_minimap_says_which_part_is_off() {
+        use super::super::power::Host;
+        let short = |up, desk, host| verdict(up, desk, host).map(|v| v.0);
+        assert_eq!(short(Some(true), None, None), None, "a connected machine without a screen service says nothing more");
+        assert_eq!(short(Some(true), Some(false), None), Some("카사데스크 꺼짐"));
+        assert_eq!(short(Some(false), Some(true), None), Some("카사텀 꺼짐"));
+        assert_eq!(short(Some(false), None, Some(Host::On)), Some("카사텀 꺼짐"));
+        assert_eq!(short(Some(false), Some(false), Some(Host::On)), Some("카사텀·카사데스크 꺼짐"));
+        assert_eq!(short(Some(false), Some(false), Some(Host::Off)), Some("기기 꺼짐"));
+        assert_eq!(short(Some(false), None, None), None, "unknown falls back to the route reason");
+        assert_eq!(short(None, Some(false), Some(Host::Off)), None, "nothing before the first verdict");
+    }
     #[test]
     fn only_transitions_are_recorded_and_the_reason_is_the_cause_at_that_moment() {
         let mut table = Table::default();
