@@ -105,7 +105,14 @@ if ! python3 "$ROOT/tools/request_journal/build_manifest.py" begin --project "$R
 fi
 # 릴리스 도구(tools/release)는 격리 target(CARGO_TARGET_DIR)으로 굽는다 — 바이너리는 cargo 가 실제로 쓴 자리에서 가져온다.
 TARGET_DIR="${CARGO_TARGET_DIR:-target}"
-if [[ "$PROFILE" == "release" ]]; then
+if [[ -n "${KASATERM_PREBUILT_BINDIR:-}" ]]; then
+  # 릴리스 도구가 다른 맥에서 같은 버전 커밋·Cargo.lock 으로 구워 해시까지 맞춰 받아 온 바이너리(tools/release/build_hosts.py).
+  [[ "$PROFILE" == "release" ]] || { echo "error: KASATERM_PREBUILT_BINDIR 는 release 굽기에만 쓴다" >&2; exit 1; }
+  for bin in kasaterm kasaterm-cli kasa-acp kasaterm-screen; do
+    [[ -x "$KASATERM_PREBUILT_BINDIR/$bin" ]] || { echo "error: 미리 구운 $bin 이 없다 ($KASATERM_PREBUILT_BINDIR)" >&2; exit 1; }
+  done
+  BINDIR="$KASATERM_PREBUILT_BINDIR"
+elif [[ "$PROFILE" == "release" ]]; then
   cargo build --locked --release -p kasaterm -p kasa-socket -p kasa-gateway -p kasa-device -p kasa-serve -p kasa-acp -p kasaterm-screen --bins
   BINDIR="$TARGET_DIR/release"
 else

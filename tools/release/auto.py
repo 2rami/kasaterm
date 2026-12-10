@@ -259,9 +259,10 @@ class Engine:
 
 
 def checking(state):
-    """검사가 다른 기기에서 도는 중(verify_hosts). 미니에서만 검사하던 때는 tick 이 검사 내내 잠금을 쥐어 새 등록이 끼어들
-    틈이 없었다. 원격 검사 중에도 새 등록에 양보하면 등록이 잦은 날 검사가 끝나지 못하니, 끝날 때까지 기다린다."""
-    return (state.get("stages") or {}).get("verify", {}).get("status") == "waiting"
+    """검사·굽기가 다른 기기에서 도는 중(verify_hosts·build_hosts). 미니에서만 하던 때는 tick 이 그 내내 잠금을 쥐어 새 등록이
+    끼어들 틈이 없었다. 원격에서 도는 중에도 새 등록에 양보하면 등록이 잦은 날 끝나지 못하니, 끝날 때까지 기다린다."""
+    stages = state.get("stages") or {}
+    return any(stages.get(name, {}).get("status") == "waiting" for name in ("verify", "build"))
 
 
 def complete(state):
@@ -450,7 +451,8 @@ def tick(state_dir, engine=None):
             state = engine.run_local(plan, config)
             if not fastpatch.live_ready(plan, state):
                 if checking(state):
-                    entry.update(state="waiting", reason=state["stages"]["verify"].get("detail") or "verification is running")
+                    waiting = next(v for k, v in state["stages"].items() if k in ("verify", "build") and v.get("status") == "waiting")
+                    entry.update(state="waiting", reason=waiting.get("detail") or "verification or build is running")
                     save()
                     return {"state": "waiting", "request": request, "plan_id": plan["plan_id"]}
                 entry.update(state="blocked", reason="verification or build is not ready")

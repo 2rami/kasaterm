@@ -19,7 +19,7 @@ from pathlib import Path
 import re
 import shutil
 
-from tools.release import deps, macsign, verify_hosts
+from tools.release import build_hosts, deps, macsign, verify_hosts
 from tools.release.common import (CHANNEL_MANIFEST, Pending, Refused, channel_manifest, feed_fingerprint,
                                   feed_item, fetch_feed, sha256_bytes, sha256_file, validate_channel_manifest, version_tuple)
 
@@ -416,6 +416,12 @@ class RealBackend:
             env["KASATERM_SIGN_UNLOCK"] = helper
         else:
             self.probe_key(local)
+        self.sync_lock(wt, env)
+        prebuilt = build_hosts.place(self.runner, self.workdir, wt, plan, bump,
+                                     lambda *args, cwd: self.git(*args, cwd=cwd, kind="local"), self.tool("cargo"),
+                                     fixed=verify_hosts.explicit_jobs())
+        if prebuilt:
+            env["KASATERM_PREBUILT_BINDIR"] = prebuilt["bindir"]
         self.bake(wt, env, "build-signed", f" (열쇠고리가 잠겼으면 사람이 {local.get('unlock_helper') or '열쇠고리 풀기'} 를 먼저 — 이 도구는 풀지 않는다)")
         app = wt / "dist/kasaterm.app"
         facts = self.bundle_facts(wt, app, plan, bump)
@@ -424,18 +430,15 @@ class RealBackend:
         problems = macsign.readiness_problems(rows, local["identity"]["team"], debuggable)
         if problems:
             raise Refused("공증에 낼 수 없는 번들 — " + "; ".join(problems[:6]) + (f" 외 {len(problems) - 6}건" if len(problems) > 6 else ""))
-        return {"commit": bump, "built": str(app), "dmg": str(dmg), "dmg_sha256": sha256_file(dmg), **facts,
+        compiled = prebuilt["evidence"] if prebuilt else {"host": "controller", "why": build_hosts.fallback_reason(self.workdir)}
+        return {"commit": bump, "built": str(app), "dmg": str(dmg), "dmg_sha256": sha256_file(dmg), **facts, "compiled": compiled,
                 "machos": len(rows), "identity": identity_of(self.runner, app, self.tools), "signed_with": local["identity"]["name"]}
 
     def bake(self, wt, env, label, hint=""):
         """build-app.sh — 실패하면 전체 출력을 작업 폴더에 남긴다. 끝 몇 줄만으로는 npm 출력이 컴파일 오류를 가린다."""
         # verify가 만든 무시 파일 Cargo.lock은 버전 커밋 뒤에도 예전 버전이다.
         # 존재해도 먼저 동기화해야 굽기 도중 입력이 바뀌어 증명서가 불확실해지지 않는다.
-        if not self.dry:
-            m = self.runner.run([self.tool("cargo"), "metadata", "--format-version", "1"], cwd=wt, timeout=900,
-                                env=env, kind="local")
-            if not m.ok:
-                raise Refused(f"Cargo.lock 을 동기화하지 못했다 — {'시간 초과' if m.timed_out else m.tail(2)}")
+        self.sync_lock(wt, env)
         r = self.runner.run(["bash", "scripts/build-app.sh"], cwd=wt, timeout=3600, env=env, kind="local")
         if r.ok or r.skipped:
             return r
@@ -444,6 +447,14 @@ class RealBackend:
         log.write_text(f"--- stderr ---\n{r.err or ''}\n--- stdout ---\n{r.out or ''}")
         why = "시간 초과" if r.timed_out else "\n".join((r.err or r.out or "").strip().splitlines()[-4:])
         raise Refused(f"굽기 실패 — {why} · 전체 기록 {log}{hint}")
+
+    def sync_lock(self, wt, env):
+        if self.dry:
+            return
+        m = self.runner.run([self.tool("cargo"), "metadata", "--format-version", "1"], cwd=wt, timeout=900,
+                            env=env, kind="local")
+        if not m.ok:
+            raise Refused(f"Cargo.lock 을 동기화하지 못했다 — {'시간 초과' if m.timed_out else m.tail(2)}")
 
     def unlock_helper(self, local):
         """맡겼을 때만 쓰는 풀기 도우미 — 계획이 본 자리 그대로, 지금도 실행 파일일 때."""

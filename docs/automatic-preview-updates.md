@@ -16,7 +16,7 @@
 ### 검사 자리 — 사용량을 보고 고른다
 
 검사(시험만, 결과물 없음)는 controller 와 ssh 로 닿는 맥 가운데 지금 일꾼을 더 많이 낼 수 있는 곳에서 돈다
-(`tools/release/verify_hosts.py`). 굽기·서명·공증은 열쇠고리·공증 프로필이 있는 controller 에서만 한다.
+(`tools/release/verify_hosts.py`). 서명·공증은 열쇠고리·공증 프로필이 있는 controller 에서만 한다. Rust 굽기는 아래 「굽기 자리」.
 
 - 일꾼 수 = min(코어 − 5분 부하, 메모리 여유 ÷ 3GB, 8). 메모리 여유는 `kern.memorystatus_level`(Activity Monitor 의 메모리 여유)이다.
   스왑 사용량은 지난 흔적이라 보지 않는다.
@@ -34,6 +34,23 @@
   한 번 더 돌리고, 또 실패하면 새 계획이 올 때까지 그 실패를 그대로 둔다. 2시간이 넘으면 멈추고 시간 초과로 막는다.
 - 고른 자리와 기기마다의 판정은 verify 단계 기록(`place`·`seen`)에, 원격 진행은 계획 `work/verify-remote.json` 에 남는다.
 - 원격 상태를 손으로 볼 때: 그 기기의 `~/.local/share/kasaterm-verify/run/`(`plan`·`commit`·`exit`·`why`·`test.log`).
+
+### 굽기 자리 — Rust 바이너리는 맥북에서
+
+controller(미니)는 굽기를 일꾼 하나(`CARGO_BUILD_JOBS` 기본 1)로, 계획마다 새 워크트리에서 해 release 굽기만 40분을 넘겼다
+(2026-12-10 0.2.312). 그래서 공증에 낼 판의 Rust 바이너리(`kasaterm`·`kasaterm-cli`·`kasa-acp`·`kasaterm-screen`)는 원격 맥에서 굽고,
+번들·서명·dmg·공증은 controller 가 한다(`tools/release/build_hosts.py`). 처음 굽기(빈 target)가 이 맥북 일꾼 4개로 8분이었다.
+
+- 후보와 재기는 검사와 같다(`KASATERM_VERIFY_HOSTS`, 전원·디스크·`nice 10`). 다만 굽기는 원격이 controller 만큼만 낼 수 있어도
+  원격이고, 부하가 높아도 메모리가 허락하면 일꾼 4개까지는 쓴다 — 사람 맥북은 늘 5분 부하가 10 안팎이라 검사 규칙으로는 하나뿐이다.
+- 버전 커밋은 controller 의 격리 워크트리에만 있어 `git bundle`(`HEAD ^계획커밋`)로, 레포가 무시하는 `Cargo.lock` 은 controller 의
+  것을 scp 로 보내 `--locked` 로 같은 의존성 판을 굽는다. 원격은 `~/.local/share/kasaterm-build` 의 전용 사본(`repo/`)·`target/`
+  에서 HEAD 가 그 버전 커밋이고 트리가 깨끗할 때만 굽고, 바이너리 sha256 을 적는다.
+- controller 는 바이너리를 scp 로 받아 해시를 맞춘 뒤 `KASATERM_PREBUILT_BINDIR` 로 `scripts/build-app.sh` 에 넘긴다 — 이때
+  build-app.sh 는 cargo 를 부르지 않는다. 해시가 다르면 막는다.
+- 굽는 동안 build 단계는 `waiting` 이고, 검사처럼 새 등록이 와도 끝날 때까지 기다린다. 닿지 않은 채 20분, 준비·굽기 실패,
+  90분 초과면 그 계획은 controller 에서 굽는다(실패가 진짜면 거기서 다시 드러난다). 어디서 구웠는지는 build 단계 기록 `compiled`,
+  원격 진행은 계획 `work/build-remote.json`, 손으로 볼 때는 그 기기의 `~/.local/share/kasaterm-build/run/`(`exit`·`why`·`build.log`·`sums`).
 
 ### Windows 덤 — mac 을 기다리게 하지 않는다
 
