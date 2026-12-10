@@ -664,10 +664,15 @@ fn read_back_verified_in(
             }
         }
         if !account_sync_credentials_allowed() { return None; }
-        let doc: serde_json::Value = serde_json::from_slice(&previous).ok()?;
-        let token = doc.pointer("/claudeAiOauth/accessToken").or_else(|| doc.get("accessToken"))?.as_str()?;
-        let owner = kasa_device::agent_chains::verified_slot_owner(&stamped_account, token)?;
-        Some(IdentityKey { account_uuid: owner.account_uuid, organization_uuid: owner.organization_uuid })
+        // 관문 사슬 동기화가 이 자리에 실은 토큰이면 관문이 그 주인을 확인해 둔 것이다. 지문 없는 옛 도장에 금고 토큰까지
+        // 만료되면 신원을 물을 길이 없어 「보관 로그인 만료」로 전환이 막혔는데, 작업대 토큰이 바로 그 동기화가 쓴
+        // 것이면 주인을 안다. 밖에서 /login 한 토큰은 지문이 달라 여기 걸리지 않는다.
+        [previous.as_slice(), now.as_slice()].into_iter().find_map(|blob| {
+            let doc: serde_json::Value = serde_json::from_slice(blob).ok()?;
+            let token = doc.pointer("/claudeAiOauth/accessToken").or_else(|| doc.get("accessToken"))?.as_str()?;
+            let owner = kasa_device::agent_chains::verified_slot_owner(&stamped_account, token)?;
+            Some(IdentityKey { account_uuid: owner.account_uuid, organization_uuid: owner.organization_uuid })
+        })
     });
     let expected = stamped_identity.as_ref().or(previous_identity.as_ref());
     // An outside /login can replace the workbench with another account, not a token refresh.

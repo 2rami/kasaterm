@@ -176,6 +176,29 @@ async fn a_slot_is_only_filled_with_its_own_accounts_chain() {
 }
 
 #[tokio::test]
+async fn a_stale_expired_login_joins_its_accounts_live_chain() {
+    let (base, _, token, _, _, _) = rig().await;
+    let device = kasa_device::agent_chains::Gateway::new(&base, &token);
+    sync_once(&device, &[codex_slot("codex-1")], &BTreeMap::new(),
+        &docs(&[("codex-1", logged_in(CODEX_A, 200 * HOUR, "rt-a-1"))]), &|| true, &[]).await.unwrap();
+
+    // Weeks-old logins that codex never ran again: they cannot be sealed, so the live chain of the same owner takes over.
+    let stale_a = logged_in(CODEX_A, 0, "rt-a-old");
+    let stale_b = logged_in(CODEX_B, 0, "rt-b-old");
+    let live_a = logged_in(CODEX_A, 20 * HOUR, "rt-a-mine");
+    let store = docs(&[("codex-1", stale_a), ("codex-2", stale_b.clone()), ("codex-3", live_a.clone())]);
+    let mini_token = format!("{token}b");
+    let mini = kasa_device::agent_chains::Gateway::new(&base, &mini_token);
+    let slots = [codex_slot("codex-1"), codex_slot("codex-2"), codex_slot("codex-3")];
+    sync_once(&mini, &slots, &BTreeMap::new(), &store, &|| true, &[]).await.unwrap();
+    let filled = tokens(&store, "codex-1");
+    assert_eq!(filled["refresh_token"], "");
+    assert_eq!(jti(&filled), "rt-a-1", "the stale slot now carries the gateway's token");
+    assert_eq!(store.0.lock().unwrap()["codex-2"], stale_b, "no chain for B, so its stale login stays");
+    assert_eq!(tokens(&store, "codex-3")["refresh_token"], "", "a live login with its own refresh token is still sealed, not filled");
+}
+
+#[tokio::test]
 async fn a_login_replaced_while_sealing_is_kept_and_unknown_gateways_change_nothing() {
     let (base, _, token, _, _, _) = rig().await;
     let device = kasa_device::agent_chains::Gateway::new(&base, &token);

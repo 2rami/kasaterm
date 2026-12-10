@@ -691,9 +691,13 @@ fn offer_of(doc: &Value, now: u64) -> Option<Offer> {
     })
 }
 
-/// 관문 토큰으로 채울 자리인가. 자기 갱신 토큰이 있는 자리는 맡길 차례를 기다리는 중이라 건드리지 않는다.
+/// 관문 토큰으로 채울 자리인가. 자기 갱신 토큰이 있는 자리는 맡길 차례를 기다리는 중이라 건드리지 않는다 — 단 접근
+/// 토큰이 이미 끝난 자리는 예외다. 관문은 살아 있는 토큰으로만 주인을 확인해 맡을 수 없고, codex 도 그 로그인으로
+/// 돌지 않아(돌았다면 스스로 갱신했다) 다른 기기에서 그 계정이 멀쩡해도 이 기기에선 영영 「로그아웃」으로 남았다.
+/// 같은 주인의 멀쩡한 사슬이 있으면 그 사슬로 잇는다. 그 사이 codex 가 갱신했으면 잠금 안 비교에서 쓰지 않는다.
 fn wants_fill(doc: Option<&Value>, access: &Access, now: u64) -> bool {
-    if doc.is_some_and(|d| token(d, "refresh_token").is_some() || !chatgpt(d)) {
+    let waiting_to_seal = |d: &Value| token(d, "refresh_token").is_some() && mine(d).is_none_or(|own| own.expires_at > now);
+    if doc.is_some_and(|d| !chatgpt(d) || waiting_to_seal(d)) {
         return false;
     }
     let current = doc.and_then(|d| token(d, "access_token"));
