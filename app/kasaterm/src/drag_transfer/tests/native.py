@@ -2,7 +2,8 @@
 
 `room` drags a room card onto the other device's head and confirms the card. `separate` moves the two
 conversations one at a time through the CLI. Either way both must arrive in one room named after the source
-room, keep the names pinned on their panes, and leave the plain shell behind.
+room and keep the names pinned on their panes. A whole-room move then closes the plain shell left in the source
+room (and the room with it); single moves leave it alone.
 """
 import argparse
 import json
@@ -213,6 +214,8 @@ def run_apps(case, folder, source, dest):
     second = source.rpc('surface.split', {'from': first, 'direction': 'right'})['surface']['id']
     shell_only = source.rpc('surface.split', {'from': second, 'direction': 'down'})['surface']['id']
     source.rpc('window.rename', {'surface_id': first, 'title': '작업방'})
+    # The last room is never closed, so give the source another one to keep.
+    source.rpc('window.new')
     names = {first: '설계 정리', second: '시험 돌리기'}
     sids = {}
     cwd = str(folder)
@@ -259,6 +262,13 @@ def run_apps(case, folder, source, dest):
         rows = [r for r in snap['sessions'] if r['identity'].get('session_id') in sids.values()]
         return snap if len(rows) == 2 and all(r.get('room_id') for r in rows) else None
     final = wait_for(arrived, 90, 'both conversations at the destination')
+    source_titles = lambda: [room['title'] for room in source.snapshot()['rooms']]
+    if case == 'room':
+        try:
+            wait_for(lambda: shell_only not in {p['id'] for p in source.panes()} and '작업방' not in source_titles(),
+                     20, 'source room cleared')
+        except Exception:
+            pass
     time.sleep(2)
     final = dest.snapshot()
     after = source.snapshot()
@@ -276,12 +286,17 @@ def run_apps(case, folder, source, dest):
         'one_destination_room': len(rooms) == 1,
         'room_name_kept': [titles.get(room) for room in rooms] == ['작업방'],
         'session_names_kept': all(by_sid[sids[p]]['title'] == names[p] for p in names),
-        'shell_left_behind': shell_only in {r['identity']['pane_id'] for r in after['sessions']},
+        'destination_has_only_the_conversations': sum(r.get('room_id') in rooms for r in final['sessions']) == len(moved),
         'conversations_left_source': not any(r['identity'].get('session_id') in sids.values() and r.get('harness')
                                              for r in after['sessions']),
     }
+    left = shell_only in {r['identity']['pane_id'] for r in after['sessions']}
     if case == 'room':
         checks['confirmation_card'] = (source.folder / 'confirm.png').exists()
+        checks['empty_shell_closed'] = not left
+        checks['source_room_closed'] = '작업방' not in [room['title'] for room in after['rooms']]
+    else:
+        checks['shell_left_behind'] = left
     report = {'case': case, 'checks': checks}
     (folder / 'report.json').write_text(json.dumps(report, ensure_ascii=False, indent=2))
     print(json.dumps(report, ensure_ascii=False), flush=True)

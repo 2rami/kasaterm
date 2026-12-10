@@ -114,6 +114,40 @@ impl App {
         Ok(json!({"closed": complete && error.is_none(), "records": records, "error": error}))
     }
 
+    /// 방째 이사 뒤 출발 방에 남은 빈 셸을 걷는다. 놓기 전부터 있던 칸(`leftovers`)만, 탭이 다 도는 명령·입력·저장 안 한
+    /// 문서 없는 맨 셸일 때만 닫는다. 방의 칸이 다 그렇다면 방째 닫고, 마지막 방이면 하나는 남긴다. 닫은 칸 기록에 남아 되살릴 수 있다.
+    pub(crate) fn close_leftover_shells(&mut self, leftovers: &[String]) -> usize {
+        let surfaces = |app: &Self, leaf: &str| {
+            close_surface_ids(&app.ws.lock().unwrap(), &PendingClose::Pane { pane: leaf.to_string() })
+        };
+        let Some(idx) = (0..self.windows.len())
+            .find(|i| self.window_leaves(*i).iter().any(|leaf| surfaces(self, leaf).iter().any(|id| leftovers.contains(id))))
+        else { return 0 };
+        let processes = kasa_pty::fresh_process_table();
+        let leaves = self.window_leaves(idx);
+        let idle: Vec<String> = leaves.iter().filter(|leaf| {
+            let ids = surfaces(self, leaf);
+            !ids.is_empty()
+                && ids.iter().all(|id| leftovers.contains(id)
+                    && self.pty.get(id).is_some_and(|s| idle_shell_ready(s, &processes)
+                        && (s.input_revision() == 0 || !s.input_draft_present())))
+                && self.dirty_docs(&PendingClose::Pane { pane: (*leaf).clone() }).is_empty()
+        }).cloned().collect();
+        if idle.is_empty() {
+            return 0;
+        }
+        let whole_room = idle.len() == leaves.len();
+        if whole_room && self.user_room_count() > 1 {
+            return if self.close_window(idx).is_ok() { idle.len() } else { 0 };
+        }
+        let keep = usize::from(whole_room);
+        for leaf in &idle[keep..] {
+            self.close_pane(leaf);
+        }
+        self.publish_pty_layout();
+        idle.len() - keep
+    }
+
     pub(crate) fn reopen_source_checked(&mut self, request: &Value) -> Result<Value> {
         let machine = kasa_collab::board_service::local_source(vec![], true)?;
         anyhow::ensure!(request["machine_id"] == machine["machine_id"], "원본 기기가 바뀌었어요");

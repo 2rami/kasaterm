@@ -350,7 +350,8 @@ struct Mailbox {
 enum Moving {
     Pane { ticket: u64, source: DragEndpoint },
     /// 놓는 순간의 방 열쇠·이름. 방 열쇠는 첫 칸의 정체라 식구가 바뀌면 달라져, 그 사이 바뀐 방은 옮기지 않는다.
-    Room { room: RoomInfo, panes: Vec<String> },
+    /// `leftovers` — 놓는 순간 그 방에 있던 칸 중 옮길 대화가 아닌 것. 다 옮긴 뒤 그중 빈 셸만 걷는다.
+    Room { room: RoomInfo, panes: Vec<String>, leftovers: Vec<String> },
 }
 
 /// 기기 간 이사 확인 카드 — 놓은 끌기를 붙든 채 단추를 기다린다. 학생 교체 카드와 같은 층·모양이다.
@@ -588,7 +589,7 @@ fn refusal(ticket: u64, destination: &Destination) -> Option<String> {
 fn room_move_question(room: &str, from: &str, to: &str) -> (String, Vec<String>) {
     (format!("「{room}」 방을 옮길까요?"), vec![
         format!("{from} → {to} · 새 방"),
-        "방의 Claude·Codex 대화를 이름 그대로 한 방에 옮겨요. 빈 셸은 남아요.".into(),
+        "방의 Claude·Codex 대화를 이름 그대로 한 방에 옮겨요. 남는 빈 셸은 닫아요.".into(),
         "하던 작업이 있으면 끝난 뒤 옮겨요.".into(),
     ])
 }
@@ -1109,7 +1110,7 @@ impl App {
         };
         match (btn, pending.moving) {
             (MoveBtn::Move, Moving::Pane { ticket, source }) => self.queue_drag_transfer(source, ticket, pending.destination, pending.toward),
-            (MoveBtn::Move, Moving::Room { room, panes }) => self.queue_room_transfer(room, panes, pending.destination, pending.toward),
+            (MoveBtn::Move, Moving::Room { room, panes, leftovers }) => self.queue_room_transfer(room, panes, leftovers, pending.destination, pending.toward),
             (MoveBtn::Cancel, Moving::Pane { ticket, .. }) => drop_pin(Some(ticket)),
             (MoveBtn::Cancel, Moving::Room { .. }) => {}
         }
@@ -1157,14 +1158,22 @@ impl App {
         let cached = mailbox().lock().unwrap().hosts.get(&host.origin_key()).cloned();
         let destination = cached.map_or_else(|| Destination::Machine(host), |host| Destination::Fixed(Arrival::new_room(&host)));
         let (title, lines) = room_move_question(room.title.trim(), "이 기기", &crate::render::pane_identity::device_name(label));
-        self.move_confirm = Some(PendingMove { moving: Moving::Room { room, panes }, destination, toward: label.into(), title, lines, rects: Vec::new() });
+        let leaves = self.window_leaves(idx);
+        let leftovers: Vec<String> = {
+            let ws = self.ws.lock().unwrap();
+            leaves.iter()
+                .flat_map(|leaf| crate::mirror_close::close_surface_ids(&ws, &crate::PendingClose::Pane { pane: leaf.clone() }))
+                .filter(|id| !panes.contains(id))
+                .collect()
+        };
+        self.move_confirm = Some(PendingMove { moving: Moving::Room { room, panes, leftovers }, destination, toward: label.into(), title, lines, rects: Vec::new() });
         self.chrome_dirty = true;
         if let Some(window) = self.window.as_ref() {
             window.request_redraw();
         }
     }
 
-    fn queue_room_transfer(&mut self, room: RoomInfo, panes: Vec<String>, destination: Destination, toward: String) {
+    fn queue_room_transfer(&mut self, room: RoomInfo, panes: Vec<String>, leftovers: Vec<String>, destination: Destination, toward: String) {
         let Some(backend) = self.socket_backend.clone() else {
             self.set_toast("이 백엔드에서는 기기 간 이사를 지원하지 않아요".into());
             return;
@@ -1206,6 +1215,7 @@ impl App {
                 })
             })();
             let mut unsettled: HashSet<String> = HashSet::new();
+            let mut all_moved = false;
             let summary = match prepared {
                 Ok(request) => {
                     let total = request.sessions.len();
@@ -1225,6 +1235,7 @@ impl App {
                         }
                         let _ = proxy.send_event(UserEvent::Redraw);
                     });
+                    all_moved = failed.is_empty() && moved == total;
                     match failed.first() {
                         None => format!("「{}」 방의 대화 {moved}개를 옮겼어요", room.title.trim()),
                         Some(reason) => format!("「{}」 방의 대화 {moved}/{total}개를 옮겼어요 · 남은 것: {reason}", room.title.trim()),
@@ -1243,6 +1254,10 @@ impl App {
                 }
             }
             drop(state);
+            // 대화가 다 떠난 방에 맨 셸만 남아 쌓였다(2026-12-10 지적). 하나라도 못 옮겼으면 방을 그대로 둔다.
+            if all_moved && !leftovers.is_empty() {
+                let _ = proxy.send_event(UserEvent::CloseLeftoverShells(leftovers));
+            }
             kasa_device::machines::poke();
             let _ = proxy.send_event(UserEvent::Redraw);
         });

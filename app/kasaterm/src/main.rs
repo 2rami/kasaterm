@@ -4110,6 +4110,8 @@ enum UserEvent {
     SocketClose(String),
     SocketCloseChecked(bool, serde_json::Value,
         std::sync::mpsc::Sender<Result<serde_json::Value, String>>),
+    /// 방째 이사가 다 옮긴 뒤 출발 방에 남은 칸들 — 그중 빈 셸을 걷는다(`close_leftover_shells`).
+    CloseLeftoverShells(Vec<String>),
     /// `window.close` 위임 → `close_window`. 답을 돌려보낸다 — 마지막 방은 못 닫는
     /// 이유를 부른 쪽(폰의 「방 닫기」)이 그대로 보여 줘야 해서다.
     SocketCloseWindow(

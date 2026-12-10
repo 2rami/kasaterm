@@ -241,7 +241,7 @@ fn target_metadata(target: &mut MirrorTarget) {
     target.room_members.sort();
 }
 
-fn close_surface_ids(ws: &Workspace, action: &PendingClose) -> Vec<String> {
+pub(crate) fn close_surface_ids(ws: &Workspace, action: &PendingClose) -> Vec<String> {
     let mut ids = match action {
         // A document tab has no PTY; falling back to its container closes a different tab.
         PendingClose::Tab { pane, idx } => match ws.panes.get(pane) {

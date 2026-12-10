@@ -1493,6 +1493,13 @@ impl ApplicationHandler<UserEvent> for App {
                 self.render_frame();
                 return;
             }
+            UserEvent::CloseLeftoverShells(leftovers) => {
+                if self.close_leftover_shells(leftovers) > 0 {
+                    self.chrome_dirty = true;
+                    self.render_frame();
+                }
+                return;
+            }
             UserEvent::SocketCloseChecked(reopen, request, reply) => {
                 let result = if *reopen { self.reopen_source_checked(request) }
                     else { self.close_source_checked(request) };
