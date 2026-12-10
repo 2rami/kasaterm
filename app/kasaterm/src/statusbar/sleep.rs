@@ -24,7 +24,7 @@ pub(super) fn paint(
     let x = (anchor.0 + anchor.2 - w).clamp(8.0, (win_w - w - 8.0).max(8.0));
     let y = (anchor.1 - h - 6.0).max(8.0);
     sb.popover_rect = Some((x, y, w, h));
-    panel_rect_outlined(g, x, y, w, h, theme::radius_md(), theme::surface());
+    panel_rect_outlined(g, x, y, w, h, theme::radius_md(), theme::bg());
     let text = |g: &mut gpu::GpuRenderer, xx, yy, value: &str, size, color, bold| {
         g.draw_text(xx, yy, value, gpu::DrawOpts { font_size: size, color, bold, italic: false });
     };
@@ -36,7 +36,7 @@ pub(super) fn paint(
         Glance::Off | Glance::Checking => theme::text_mute(),
     };
     round_rect(g, x + 43.0, y + 38.0, 5.0, 5.0, 2.5, status_color);
-    text(g, x + 54.0, y + 35.0, glance.label(), 10.0, status_color, false);
+    text(g, x + 54.0, y + 35.0, glance.label(), 10.0, theme::enforce_contrast_at(status_color, theme::bg(), 4.5), false);
     let sw = (x + w - 52.0, y + 15.0, 36.0, 20.0);
     crate::settings::toggle(g, sw, on, cursor);
     sb.popover_hits.push((state::StatusbarHit::ToggleLidAway, sw));

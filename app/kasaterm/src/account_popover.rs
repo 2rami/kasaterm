@@ -151,11 +151,13 @@ fn menu_button(
     active: bool,
 ) {
     let hover = g.clip_hit(rect).is_some_and(|r| inside(r, cursor));
+    let fill = if active { theme::lerp(theme::bg(), theme::accent(), 0.22) }
+        else if hover { theme::surface_hover() }
+        else { theme::bg() };
     if active || hover {
-        let fill = if active { theme::lerp(theme::surface(), theme::accent(), 0.22) } else { theme::surface_active() };
         round_rect(g, rect.0, rect.1, rect.2, rect.3, 6.0, fill);
     }
-    let color = if active { theme::enforce_contrast_at(theme::accent(), theme::surface(), 4.5) } else { theme::text() };
+    let color = if active { theme::enforce_contrast_at(theme::accent(), fill, 4.5) } else { theme::text() };
     let label = crate::info::fit_text(g, label, (rect.2 - 12.0).max(0.0), 12.0, active);
     g.centered_chrome_text(rect, &label, gpu::DrawOpts { font_size: 12.0, color, bold: active, italic: false });
     g.hover_pointer |= hover;
@@ -202,10 +204,11 @@ fn paint_row(
     let reauth = needs_login || row.login.as_ref().is_some_and(|login| login.relogin.is_some());
     let selectable = !row.active && !needs_login;
     let hover = selectable && g.clip_hit(rect).is_some_and(|r| inside(r, cursor));
-    let bg = if hover { theme::surface_hover() } else if row.active { theme::surface_active() } else { theme::surface() };
+    let bg = if hover { theme::surface_hover() } else if row.active { theme::surface_active() } else { theme::bg() };
     if hover || row.active {
         round_rect(g, x + 4.0, y + 2.0, (w - 8.0).max(0.0), h - 4.0, 6.0, bg);
     }
+    let _row_layer = theme::settings_layer(bg);
     if row.active {
         round_rect(g, x + 4.0, y + 12.0, 2.0, 22.0, 1.0, theme::accent());
     }
@@ -292,7 +295,8 @@ pub(super) fn paint(g: &mut gpu::GpuRenderer, st: MenuState<'_>, frame: &Frame<'
     *st.rect = Some(rect);
     *st.scroll_max = panel.scroll_max;
     *st.scroll = st.scroll.clamp(0.0, *st.scroll_max);
-    let surface = theme::surface();
+    let _layer = crate::statusbar::popover_layer();
+    let surface = theme::bg();
     panel_rect_outlined(g, x, y, w, h, theme::radius_md(), surface);
     let join_left = x.max(anchor.0);
     let join_right = (x + w).min(anchor.0 + anchor.2);
@@ -301,7 +305,6 @@ pub(super) fn paint(g: &mut gpu::GpuRenderer, st: MenuState<'_>, frame: &Frame<'
         g.rect(join_left, edge_y, join_right - join_left, 2.0, surface);
     }
     g.push_clip(x, y, w, h);
-    let _layer = theme::settings_layer(surface);
     let cursor = frame.cursor;
 
     let tab_width = (w - 26.0).max(0.0) * 0.5;
@@ -324,7 +327,7 @@ pub(super) fn paint(g: &mut gpu::GpuRenderer, st: MenuState<'_>, frame: &Frame<'
     }
     if let Some(notice) = sync {
         let label = crate::info::fit_text(g, &notice.summary, (w - 30.0).max(0.0), 10.5, true);
-        text(g, x + 15.0, row_y + 8.0, &label, 10.5, if notice.failed { theme::danger() } else { theme::text_dim() }, true);
+        text(g, x + 15.0, row_y + 8.0, &label, 10.5, if notice.failed { theme::enforce_contrast_at(theme::danger(), theme::bg(), 4.5) } else { theme::text_dim() }, true);
         if resend {
             let label = "다른 기기에 다시 보내기";
             let width = crate::native_controls::button_width(g, label, 26.0, false);

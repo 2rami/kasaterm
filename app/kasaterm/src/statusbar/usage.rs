@@ -10,7 +10,7 @@ pub(super) fn paint(g: &mut gpu::GpuRenderer, sb: &mut state::StatusbarState, cu
     let x = (anchor.0 + anchor.2 - w).clamp(8.0, (viewport.0 - w - 8.0).max(8.0));
     let y = (anchor.1 - h - 6.0).max(8.0);
     sb.popover_rect = Some((x, y, w, h));
-    panel_rect_outlined(g, x, y, w, h, theme::radius_md(), theme::surface());
+    panel_rect_outlined(g, x, y, w, h, theme::radius_md(), theme::bg());
     let back = (x + 8.0, y + 6.0, 32.0, 32.0);
     g.queue_icon("chevron-left", back.0 + 8.0, back.1 + 8.0, 16.0, theme::text());
     sb.popover_hits.push((state::StatusbarHit::UsageBack, back));

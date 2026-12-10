@@ -22,7 +22,7 @@ fn account_lines(g: &mut gpu::GpuRenderer, x: f32, y: f32, width: f32, account: 
     let Some(account) = account else { return };
     text(g, x, y, &account.line, width, 10.5, theme::text_dim(), false);
     if let Some(warning) = &account.warning {
-        text(g, x, y + 17.0, warning, width, 10.5, theme::danger(), false);
+        text(g, x, y + 17.0, warning, width, 10.5, theme::enforce_contrast_at(theme::danger(), theme::bg(), 4.5), false);
     }
 }
 
@@ -53,7 +53,7 @@ pub(super) fn paint(g: &mut gpu::GpuRenderer, sb: &mut state::StatusbarState, cu
     let x = (anchor.0 + anchor.2 - w).clamp(8.0, (viewport.0 - w - 8.0).max(8.0));
     let y = (anchor.1 - h - 6.0).max(8.0);
     sb.popover_rect = Some((x, y, w, h));
-    panel_rect_outlined(g, x, y, w, h, theme::radius_md(), theme::surface());
+    panel_rect_outlined(g, x, y, w, h, theme::radius_md(), theme::bg());
     text(g, x + 14.0, y + 14.0, "기기 · 업데이트", w - 28.0, 13.0, theme::text(), true);
     let summary = crate::machinescol::status_links_summary(&crate::machinescol::status_links());
     if w >= 390.0 && !summary.is_empty() {

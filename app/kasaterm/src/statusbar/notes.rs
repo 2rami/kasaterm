@@ -176,7 +176,7 @@ pub(super) fn paint(g: &mut gpu::GpuRenderer, sb: &mut state::StatusbarState, cu
     let x = (anchor.0 + anchor.2 - w).clamp(8.0, (viewport.0 - w - 8.0).max(8.0));
     let y = (anchor.1 - h - 6.0).max(8.0);
     sb.popover_rect = Some((x, y, w, h));
-    panel_rect_outlined(g, x, y, w, h, theme::radius_md(), theme::surface());
+    panel_rect_outlined(g, x, y, w, h, theme::radius_md(), theme::bg());
     text(g, x + 14.0, y + 13.0, "캐릭터 쪽지", 12.5, theme::text(), true);
     if !rows.is_empty() {
         let label = "모두 읽음";

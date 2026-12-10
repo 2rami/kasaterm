@@ -32,6 +32,10 @@ fn hit(cursor: (f32, f32), r: &(f32, f32, f32, f32)) -> bool {
     cursor.0 >= r.0 && cursor.0 <= r.0 + r.2 && cursor.1 >= r.1 && cursor.1 <= r.1 + r.3
 }
 
+pub(super) fn popover_layer() -> theme::SettingsLayer {
+    theme::settings_layer(theme::settings_body())
+}
+
 /// 상태줄 팝오버. 상태줄을 다 그린 **뒤에** 부른다.
 ///
 /// `App` 메서드가 아니라 자유 함수인 건 borrow 때문이다 — 렌더는 `self.gpu` 를
@@ -50,6 +54,7 @@ pub(crate) fn paint_popover(
     let Some((kind, anchor)) = sb.popover else {
         return;
     };
+    let _layer = popover_layer();
     match kind {
         state::StatusbarPopover::Ports => {
             paint_ports_popover(g, sb, view, cursor, anchor, win_w, win_h)
@@ -102,7 +107,7 @@ fn paint_clipboard_popover(
     let x = (anchor.0 + anchor.2 - w).clamp(8.0, (win_w - w - 8.0).max(8.0));
     let y = (anchor.1 - h - 6.0).max(8.0);
     sb.popover_rect = Some((x, y, w, h));
-    panel_rect_outlined(g, x, y, w, h, theme::radius_md(), theme::surface());
+    panel_rect_outlined(g, x, y, w, h, theme::radius_md(), theme::bg());
 
     g.draw_text(
         x + 12.0,
@@ -185,7 +190,9 @@ fn paint_clipboard_popover(
             let mw = 142.0_f32.min((win_w - 16.0).max(1.0));
             let mx = mx.clamp(8.0, (win_w - mw - 8.0).max(8.0));
             let my = my.clamp(8.0, (win_h - 72.0).max(8.0));
-            panel_rect_outlined(g, mx, my, mw, 64.0, theme::radius_sm(), theme::surface());
+            let fill = theme::surface();
+            panel_rect_outlined(g, mx, my, mw, 64.0, theme::radius_sm(), fill);
+            let _menu_layer = theme::settings_layer(fill);
             for (n, label, action) in [(0, "복사", state::StatusbarHit::CopyClip(id)), (1, "목록에서 삭제", state::StatusbarHit::RemoveClip(id))] {
                 let rect = (mx + 4.0, my + 4.0 + n as f32 * 28.0, mw - 8.0, 28.0);
                 if hit(cursor, &rect) { round_rect(g, rect.0, rect.1, rect.2, rect.3, theme::radius_sm(), theme::surface_hover()); }
@@ -288,7 +295,7 @@ fn paint_usage_popover(
     let x = (anchor.0 + anchor.2 - w).clamp(8.0, (win_w - w - 8.0).max(8.0));
     let y = (anchor.1 - h - 6.0).max(8.0);
     sb.popover_rect = Some((x, y, w, h));
-    panel_rect_outlined(g, x, y, w, h, theme::radius_md(), theme::surface());
+    panel_rect_outlined(g, x, y, w, h, theme::radius_md(), theme::bg());
     g.draw_text(
         x + 12.0,
         y + 8.0,
@@ -329,26 +336,11 @@ fn paint_usage_popover(
             let lw = g.measure_chrome_text(&label, 11.0, on);
             px -= lw + 12.0;
             let r = (px, y + 5.0, lw + 12.0, 22.0);
-            if on {
-                round_rect(
-                    g,
-                    r.0,
-                    r.1,
-                    r.2,
-                    r.3,
-                    theme::radius_sm(),
-                    theme::with_alpha(theme::text(), 0x1c),
-                );
-            } else if hit(cursor, &r) {
-                round_rect(
-                    g,
-                    r.0,
-                    r.1,
-                    r.2,
-                    r.3,
-                    theme::radius_sm(),
-                    theme::with_alpha(theme::text(), 0x0e),
-                );
+            let fill = if on { theme::surface_active() }
+                else if hit(cursor, &r) { theme::surface_hover() }
+                else { theme::bg() };
+            if fill != theme::bg() {
+                round_rect(g, r.0, r.1, r.2, r.3, theme::radius_sm(), fill);
             }
             g.draw_text(
                 px + 6.0,
@@ -358,7 +350,7 @@ fn paint_usage_popover(
                     font_size: 11.0,
                     // 안 고른 쪽은 흐리게 — 다만 경고가 걸린 잣대는 고르지
                     // 않았어도 제 색을 유지한다. 그게 넘어가 보라는 신호다.
-                    color: warn.unwrap_or(if on { theme::text() } else { theme::text_mute() }),
+                    color: theme::enforce_contrast_at(warn.unwrap_or(if on { theme::text() } else { theme::text_mute() }), fill, 4.5),
                     bold: on || warn.is_some(),
                     italic: false,
                 },
@@ -378,6 +370,7 @@ fn paint_usage_popover(
         } else {
             theme::text()
         };
+        let col = theme::enforce_contrast_at(col, theme::bg(), 4.5);
         let my = top + PAD;
         // 제목은 **판정만** 말한다. 이유를 뒤에 이어 붙였더니 300px 안에서
         // `맥북 재시작 권장 · 메모리 압박 경…` 으로 잘렸다(실측 2026-08-27) —
@@ -644,7 +637,7 @@ fn paint_tunnel_popover(
     let x = (anchor.0 + anchor.2 - w).clamp(8.0, (win_w - w - 8.0).max(8.0));
     let y = (anchor.1 - h - 6.0).max(8.0);
     sb.popover_rect = Some((x, y, w, h));
-    panel_rect_outlined(g, x, y, w, h, theme::radius_md(), theme::surface());
+    panel_rect_outlined(g, x, y, w, h, theme::radius_md(), theme::bg());
     g.queue_icon("smartphone", x + 16.0, y + 15.0, 18.0, theme::accent());
     let text = |g: &mut gpu::GpuRenderer, xx, yy, value: &str, size, color, bold| {
         g.draw_text(xx, yy, value, gpu::DrawOpts { font_size: size, color, bold, italic: false });
@@ -655,12 +648,12 @@ fn paint_tunnel_popover(
     let status = if ready { "연결 준비됨" } else if on { "연결 준비 중…" } else { "연결 꺼짐" };
     let status_color = if ready { theme::success() } else { theme::text_mute() };
     round_rect(g, x + 43.0, y + 38.0, 5.0, 5.0, 2.5, status_color);
-    text(g, x + 54.0, y + 35.0, status, 10.0, status_color, false);
+    text(g, x + 54.0, y + 35.0, status, 10.0, theme::enforce_contrast_at(status_color, theme::bg(), 4.5), false);
     let sw = (x + w - 52.0, y + 15.0, 36.0, 20.0);
     crate::settings::toggle(g, sw, on, cursor);
     sb.popover_hits.push((state::StatusbarHit::ToggleTunnel, sw));
 
-    round_rect(g, x + 12.0, y + 60.0, w - 24.0, 38.0, theme::radius_sm(), theme::panel_bg());
+    round_rect(g, x + 12.0, y + 60.0, w - 24.0, 38.0, theme::radius_sm(), theme::surface());
     g.queue_icon("monitor-smartphone", x + 23.0, y + 71.0, 16.0, theme::text_dim());
     text(g, x + 48.0, y + 66.0, "현재 기기", 9.0, theme::text_mute(), false);
     let device = crate::render::pane_identity::local_device_name().unwrap_or_else(|| "이 기기".to_string());
@@ -689,7 +682,7 @@ fn paint_tunnel_popover(
         let button = (tx - 4.0, qy + 118.0, w - (tx - x) - 12.0, 27.0);
         let hovered = hit(cursor, &button);
         round_rect(g, button.0, button.1, button.2, button.3, theme::radius_sm(),
-            if hovered { theme::surface_hover() } else { theme::panel_bg() });
+            if hovered { theme::surface_hover() } else { theme::surface() });
         g.queue_icon("copy", tx + 4.0, button.1 + 7.0, 12.0, theme::text_dim());
         text(g, tx + 23.0, button.1 + 7.0, "링크 복사", 10.0, theme::text(), false);
         g.hover_pointer |= hovered;
@@ -756,7 +749,7 @@ fn paint_chrome_popover(
     let inner = h - HEAD - FOOT;
     sb.popover_rect = Some((x, y, w, h));
     sb.popover_scroll = sb.popover_scroll.clamp(0.0, (total - inner).max(0.0));
-    panel_rect_outlined(g, x, y, w, h, theme::radius_md(), theme::surface());
+    panel_rect_outlined(g, x, y, w, h, theme::radius_md(), theme::bg());
     g.queue_icon("globe", x + 15.0, y + 14.0, 16.0, theme::accent());
     g.draw_text(x + 40.0, y + 14.0, "브라우저 기기", gpu::DrawOpts {
         font_size: 12.0, color: theme::text(), bold: true, italic: false,
@@ -777,7 +770,7 @@ fn paint_chrome_popover(
         let hovered = hit(cursor, &row) && cursor.1 >= top && cursor.1 < top + inner;
         if selected || hovered {
             round_rect(g, row.0, row.1, row.2, row.3, theme::radius_sm(),
-                if hovered { theme::surface_hover() } else { theme::panel_bg() });
+                if hovered { theme::surface_hover() } else { theme::surface_active() });
         }
         g.queue_icon(if phone { "smartphone" } else { "monitor-smartphone" }, x + 16.0, ry + 11.0, 15.0,
             if selected { theme::accent() } else { theme::text_dim() });
@@ -859,6 +852,34 @@ fn build_send_target(label: &str, entries: &[serde_json::Value]) -> Option<Strin
         .and_then(|value| value.as_str())
         .filter(|target| !target.trim().is_empty())
         .map(str::to_string)
+}
+
+#[cfg(test)]
+mod popover_color_tests {
+    use super::*;
+
+    #[test]
+    fn popover_uses_settings_body_and_restores_outer_colors() {
+        let original = theme::bg();
+        let body = theme::settings_body();
+        {
+            let _outer = theme::settings_layer([15, 25, 35, 255]);
+            {
+                let _popover = popover_layer();
+                assert_eq!(theme::bg(), body);
+                assert_ne!(theme::surface(), body);
+                assert_ne!(theme::surface_hover(), body);
+                assert_ne!(theme::surface_active(), body);
+                let contrast = kasa_gridview::palette::contrast_of;
+                let luminance = kasa_gridview::palette::luminance;
+                for ink in [theme::text_dim(), theme::text_mute()] {
+                    assert!(contrast(luminance(ink), luminance(body)) >= 4.49);
+                }
+            }
+            assert_eq!(theme::bg(), [15, 25, 35, 255]);
+        }
+        assert_eq!(theme::bg(), original);
+    }
 }
 
 #[cfg(test)]
@@ -956,7 +977,7 @@ fn paint_ports_popover(
     let x = (anchor.0 + anchor.2 - w).clamp(8.0, (win_w - w - 8.0).max(8.0));
     let y = (anchor.1 - h - 6.0).max(8.0);
     sb.popover_rect = Some((x, y, w, h));
-    panel_rect_outlined(g, x, y, w, h, theme::radius_md(), theme::surface());
+    panel_rect_outlined(g, x, y, w, h, theme::radius_md(), theme::bg());
 
     // ── 제목줄 ── 칩과 같은 그림(콘센트)을 이고 있어야 "방금 누른 그것" 으로 읽힌다.
     g.queue_icon("plug", x + PADX, y + (HEAD_H - 13.0) / 2.0, 13.0, theme::text());
@@ -1152,7 +1173,7 @@ fn paint_schedules_popover(
     let x = (anchor.0 + anchor.2 - w).clamp(8.0, (win_w - w - 8.0).max(8.0));
     let y = (anchor.1 - h - 6.0).max(8.0);
     sb.popover_rect = Some((x, y, w, h));
-    panel_rect_outlined(g, x, y, w, h, theme::radius_md(), theme::surface());
+    panel_rect_outlined(g, x, y, w, h, theme::radius_md(), theme::bg());
 
     g.queue_icon("rotate-cw", x + PADX, y + (HEAD_H - 13.0) / 2.0, 13.0, theme::text());
     g.draw_text(
@@ -1210,7 +1231,7 @@ fn paint_schedules_popover(
         g.hover_pointer |= thov || xhov;
         panel_rect_outlined(
             g, tb.0, tb.1, tb.2, tb.3, theme::radius_sm(),
-            theme::raised_on(theme::surface(), thov),
+            theme::raised_on(if hov { theme::surface_hover() } else { theme::bg() }, thov),
         );
         let tl = if it.enabled { "멈춤" } else { "켜기" };
         let tlw = g.measure_chrome_text(tl, 11.0, false);
