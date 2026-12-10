@@ -289,6 +289,17 @@ App ID 를 등록하고 맥미니에서 Ad Hoc 판을 올린 뒤 `gateway.sh syn
 whoami·agent-chains·Claude seal·devices 401(전후 같음), Codex seal 404 → 401, 계정 토큰 목록 200 에 `codex` 칸, Claude 사슬 다섯의
 상태·갱신 시각·세대·만료 전후 같음, 데스크톱 넷 재접속, 폰 `/u/<주인 slug>/` 200, 관문 기록 error·panic 0.
 
+## Codex 폐기 사슬 감지 교체 기록 (2026-12-10)
+
+8d81f62f 에 7530fdaa 의 관문 쪽 변경(`kasa-device`·`kasa-gateway` 의 Codex 사슬)만 얹어 지은 관문으로 교체했다(15:17:20,
+sha256 8f1fbc02…, `/relay/agent-chains/codex/check` 와 「더 늦게 발급된 로그인이면 사슬 토큰이 살아 있는지 묻고 지키기」). 그 사이
+main 의 다른 크레이트 변경(kasa-collab·kasa-pty·kasa-socket)은 싣지 않았다. `gateway.sh build`(도커), 서비스 파일·env 변경 없음.
+교체 전 판(8d81f62f, 12-04 교체분)은 `/usr/local/bin/kasa-relay.bak-20261210-151720`(옆에 `.info`), 교체 직전 `agent-chains/` 사본은
+`/var/lib/kasa-relay-chains-bak-20261210-151717`. 되돌리기는 그 바이너리를 제자리로 놓고 `sudo systemctl restart kasa-relay` — 옛
+관문은 check 창구에 404 를 주고 기기는 건너뛴다. 확인: `/relay/health` 200, 무토큰 whoami·agent-chains·Codex seal·check 401, 사슬
+일곱의 상태·갱신 시각·세대·만료 전후 같음, 관문 기록 error·panic 0. 바로 뒤 폐기된 사이오닉팀 Codex 사슬에 check 를 불러
+`reconnect_required` 로 바뀐 것을 보고, 다시 로그인한 것이 `sealed` 로 맡겨졌다.
+
 ## 되돌리기
 
 1. Cloudflare DNS `kasaterm` 을 A → 터널 CNAME 으로: 레코드를 지우고 이 맥에서
