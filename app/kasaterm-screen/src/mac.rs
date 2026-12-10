@@ -18,6 +18,8 @@ use crate::state::{unix_now, State};
 
 /// 새 판으로 갈아탈 때의 끝 코드 — launchd(`KeepAlive`)가 바로 다시 띄운다.
 const EXIT_UPGRADE: i32 = 75;
+/// 번들이 이만큼(2초 × 15 = 30초) 이어서 없어야 지워진 것으로 본다 — Sparkle 이 갈아 끼우는 순간엔 잠깐 없다.
+const BUNDLE_GONE_TICKS: u32 = 15;
 
 /// 상태 폴더 — 서비스 키·허용 목록·설정·제어 소켓. 시험 리그는 `KASATERM_SCREEN_STATE` 로 따로 둔다.
 pub fn state_dir() -> Option<PathBuf> {
@@ -104,12 +106,22 @@ pub fn serve() -> i32 {
         let service = service.clone();
         let _ = std::thread::Builder::new().name("screen-service-ctl".into()).spawn(move || listen(&listener, &service, trusted));
     }
+    let mut bundle_missing = 0u32;
     loop {
         service.tick();
         // Sparkle 이 번들째 갈아 끼우면 돌던 이 프로세스는 옛 파일로 계속 돈다. 번들의 서비스 판이 바뀌었고 보는 사람이 없으면
         // 끝나 launchd 가 새 판을 띄운다 — 결정 9.
         if service.node.viewers.count() == 0 && bundle_version().is_some_and(|v| v != crate::VERSION) {
             eprintln!("[screen-service] 번들에 새 판이 깔렸다 — 보는 사람이 없어 갈아탄다");
+            rt.block_on(service.node.shutdown());
+            return EXIT_UPGRADE;
+        }
+        // 번들 자체가 사라졌다 — Sparkle 설치 중의 임시 사본에서 떴다가 그 사본이 지워진 것(2026-12-10 실측: 사흘을 지워진
+        // 파일로 돌며 화면 기록 권한이 안 먹어 남의 창이 빠진 바탕화면만 보냈고, 판을 못 읽어 위 갈아타기도 안 걸렸다). 보는
+        // 사람이 있어도 그 화면은 이미 틀렸으니 끝내 launchd 가 지금 번들로 다시 띄우게 한다. 갈아 끼우는 순간의 빈틈은 넘긴다.
+        bundle_missing = if app_exe().is_some() && bundle_version().is_none() { bundle_missing + 1 } else { 0 };
+        if bundle_missing >= BUNDLE_GONE_TICKS {
+            eprintln!("[screen-service] 이 도우미의 번들이 지워졌다 — 지금 번들로 다시 뜨게 끝낸다");
             rt.block_on(service.node.shutdown());
             return EXIT_UPGRADE;
         }

@@ -145,15 +145,60 @@ mod mac {
             return;
         }
         if status == SMAppServiceStatus::Enabled {
-            return;
-        }
-        if status == SMAppServiceStatus::RequiresApproval {
+            let Some(elsewhere) = helper_outside_bundle() else { return };
+            // 등록이 다른 번들(옛 사본·Sparkle 설치 임시 사본)을 가리킨다 — 그 도우미는 이 앱을 남으로 보고 화면 기록 권한도
+            // 없어 바탕화면만 보낸다(2026-12-10). 이 번들로 다시 등록하면 launchd 가 여기 도우미를 띄운다.
+            eprintln!("[screen-service] 화면 도우미가 이 번들 밖({})에서 돈다 — 이 번들로 다시 등록한다", elsewhere.display());
+            if let Err(e) = unsafe { service.unregisterAndReturnError() } {
+                eprintln!("[screen-service] 도우미 등록을 못 풀었다: {e}");
+                return;
+            }
+        } else if status == SMAppServiceStatus::RequiresApproval {
             eprintln!("[screen-service] 화면 도우미가 「로그인 항목」에서 허용을 기다린다 — 시스템 설정 › 일반 › 로그인 항목");
             return;
         }
         match unsafe { service.registerAndReturnError() } {
             Ok(()) => eprintln!("[screen-service] 화면 도우미를 등록했다"),
             Err(e) => eprintln!("[screen-service] 화면 도우미를 등록 못 했다: {e}"),
+        }
+    }
+
+    /// 돌고 있는 도우미의 실행 파일이 이 앱 번들 밖이면 그 경로. 도우미가 없거나 경로를 모르면 None — 그때는 손대지 않는다.
+    fn helper_outside_bundle() -> Option<PathBuf> {
+        use std::os::fd::AsRawFd;
+        let contents = std::fs::canonicalize(std::env::current_exe().ok()?).ok()?.parent()?.parent()?.to_path_buf();
+        let stream = connect()?;
+        let mut pid: libc::pid_t = 0;
+        let mut len = std::mem::size_of::<libc::pid_t>() as libc::socklen_t;
+        let got = unsafe {
+            libc::getsockopt(stream.as_raw_fd(), libc::SOL_LOCAL, libc::LOCAL_PEERPID, (&mut pid as *mut libc::pid_t).cast(), &mut len)
+        };
+        if got != 0 || pid <= 0 {
+            return None;
+        }
+        let mut buf = vec![0u8; libc::PROC_PIDPATHINFO_MAXSIZE as usize];
+        let n = unsafe { libc::proc_pidpath(pid, buf.as_mut_ptr().cast(), buf.len() as u32) };
+        let exe = PathBuf::from(String::from_utf8_lossy(&buf[..usize::try_from(n).ok().filter(|n| *n > 0)?]).into_owned());
+        outside(&exe, &contents).then_some(exe)
+    }
+
+    pub(super) fn outside(helper: &std::path::Path, contents: &std::path::Path) -> bool {
+        !helper.starts_with(contents.join("Library/LoginItems"))
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use std::path::Path;
+
+        #[test]
+        fn a_helper_from_another_copy_of_the_app_is_outside() {
+            let contents = Path::new("/Users/k/Applications/kasaterm.app/Contents");
+            let mine = Path::new("/Users/k/Applications/kasaterm.app/Contents/Library/LoginItems/KasatermScreen.app/Contents/MacOS/kasaterm-screen");
+            let staged = Path::new("/Users/k/Library/Caches/com.kasa.kasaterm/org.sparkle-project.Sparkle/Installation/a/b/kasaterm.app/Contents/Library/LoginItems/KasatermScreen.app/Contents/MacOS/kasaterm-screen");
+            let old = Path::new("/Users/k/Applications/kasaterm.app.old-20261123/Contents/Library/LoginItems/KasatermScreen.app/Contents/MacOS/kasaterm-screen");
+            assert!(!super::outside(mine, contents));
+            assert!(super::outside(staged, contents));
+            assert!(super::outside(old, contents), "a sibling copy shares the prefix as a string but not as a path");
         }
     }
 
