@@ -274,6 +274,20 @@ pub(crate) fn activity_mark(
     g.activity_outline(rect, (radius - inside).max(0.0), col, theme::activity_edge(kind, focused, true));
 }
 
+/// 접힌 방 카드 둘레의 옅은 윤곽(`theme::collapsed_room_edge`). 카드 안 칸이 안 보이니 그 칸의 펌프도 안 서서, 일하는
+/// 중이면 크롬 박자로 다음 장을 청한다 — 펼친 방의 걷는 학생(70ms)과 같은 값이다. 뒤에서 도는 점선은 칸처럼 펌프하지 않는다.
+pub(crate) fn collapsed_room_glow(g: &mut gpu::GpuRenderer, (x, y, w, h): (f32, f32, f32, f32), radius: f32, kind: theme::Activity) {
+    if g.custom_indicators {
+        return;
+    }
+    const INSIDE: f32 = 1.0;
+    let rect = (x + INSIDE, y + INSIDE, w - 2.0 * INSIDE, h - 2.0 * INSIDE);
+    g.activity_outline(rect, (radius - INSIDE).max(0.0), theme::accent(), theme::collapsed_room_edge(kind));
+    if kind == theme::Activity::Working {
+        crate::sprites::chrome_changes_in(66.0);
+    }
+}
+
 impl App {
 
     /// Phase 2a path. Collects every pane's live cell grid and hands
@@ -1971,6 +1985,9 @@ impl App {
             if self.collapsed_windows.contains(&i) || (Density::sidebar(tab_strip_w).is_wide() && self.internal_room_kind_at(i).is_none()) { self.collapsed_room_summary(i) }
             else { String::new() }
         }).collect();
+        let sb_glow: Vec<Option<theme::Activity>> = (0..sb_labels.len()).map(|i| {
+            self.collapsed_windows.contains(&i).then(|| self.collapsed_room_activity(i)).flatten()
+        }).collect();
         let sb_row_drop: Option<(String, crate::DropZone, String)> = self
             .sidebar_row_drag
             .as_ref()
@@ -3387,6 +3404,7 @@ impl App {
                         expand_t: &sb_expand_t,
                         dots: &sb_dots,
                         summary: &sb_summary,
+                        glow: &sb_glow,
                         closes: &sb_closes,
                     },
                 );

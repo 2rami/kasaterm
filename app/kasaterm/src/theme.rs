@@ -1476,6 +1476,15 @@ pub fn activity_edge(kind: Activity, focused: bool, small: bool) -> ActivityEdge
     }
 }
 
+/// 접힌 방 카드의 둘레 — 칸이 가려져도 안에서 도는 것을 옅게 말한다(2026-12-10 「방 접기 해도 불 은은하게」). 칸 윤곽과
+/// 같은 움직임·위상을 가늘고 옅게 긋는다. 카드는 칸보다 크고 여럿이 늘어서서, 칸만큼 진하면 목록 전체가 번쩍인다.
+pub fn collapsed_room_edge(kind: Activity) -> ActivityEdge {
+    match activity_edge(kind, false, false) {
+        ActivityEdge::Orbit { lap, tail, .. } => ActivityEdge::Orbit { head: 2.0, tail_end: 1.0, lap, tail, alpha: 0x80 },
+        ActivityEdge::Dash { cycle, step, duty, .. } => ActivityEdge::Dash { thick: 1.0, cycle, step, duty, alpha: 0x59 },
+    }
+}
+
 /// 멈춘 테두리 바로 안쪽을 도는 윤곽의 색 — 같은 색이면 실선과 한 줄로 뭉쳐 꼬리가 안 보이므로, 글자색 쪽으로
 /// 40% 옮긴다(어두운 판에선 밝게, 밝은 판에선 진하게 — 어느 쪽이든 바탕과 더 갈린다). 실선이 없으면 그대로.
 pub fn beside_still_edge(col: [u8; 4], beside: bool) -> [u8; 4] {
@@ -2576,6 +2585,19 @@ mod activity_edge_tests {
                 assert!(alpha(on) > alpha(off), "{kind:?} small={small}");
                 assert!(on.reach() >= off.reach(), "{kind:?} small={small}");
                 assert_eq!(std::mem::discriminant(&on), std::mem::discriminant(&off), "초점은 진하기만 바꾸고 움직임은 같다");
+            }
+        }
+    }
+
+    #[test]
+    fn a_collapsed_room_card_glows_fainter_than_any_pane_edge_with_the_same_motion() {
+        for kind in [Activity::Working, Activity::Background] {
+            let card = collapsed_room_edge(kind);
+            for small in [false, true] {
+                let pane = activity_edge(kind, false, small);
+                assert!(alpha(card) < alpha(pane), "{kind:?} small={small}");
+                assert!(card.reach() <= pane.reach(), "{kind:?} small={small}");
+                assert_eq!(std::mem::discriminant(&card), std::mem::discriminant(&pane), "같은 움직임이어야 같은 뜻으로 읽힌다");
             }
         }
     }

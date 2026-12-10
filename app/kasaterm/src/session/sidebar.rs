@@ -100,32 +100,46 @@ impl App {
             && self.internal_room_kind_at(i).is_none())
     }
 
-    pub(crate) fn collapsed_room_summary(&self, room: usize) -> String {
+    fn room_cells(&self, room: usize) -> Vec<Vec<String>> {
         let panes = self.window_leaves(room).into_iter().chain(self.room_undocked(room));
-        let cells = {
-            let ws = self.ws.lock().unwrap();
-            panes.map(|id| {
-                let mut pids: Vec<_> = ws.panes.get(&id).into_iter().flat_map(|p| p.tabs.iter())
-                    .filter_map(|tab| tab.pid.clone()).collect();
-                if !pids.contains(&id) { pids.push(id); }
-                pids
-            }).collect()
-        };
+        let ws = self.ws.lock().unwrap();
+        panes.map(|id| {
+            let mut pids: Vec<_> = ws.panes.get(&id).into_iter().flat_map(|p| p.tabs.iter())
+                .filter_map(|tab| tab.pid.clone()).collect();
+            if !pids.contains(&id) { pids.push(id); }
+            pids
+        }).collect()
+    }
+
+    /// (일하는 중, 뒤에서 도는 중, 손이 필요함)
+    fn cell_flags(&self, pid: &str) -> (bool, bool, bool) {
+        if crate::sidebar_pulse::fixture_on() {
+            let turn = self.row_student(pid).turn;
+            return (turn == crate::sidebar_pulse::RowTurn::Working, false, turn == crate::sidebar_pulse::RowTurn::Yours);
+        }
+        let view = self.pane_activity.get(pid);
+        let mut busy = view.is_some_and(|view| view.state.is_busy());
+        let mut background = view.is_some_and(|view| view.bg_active);
+        let mut waiting = self.pane_needs_you(pid) || self.unread_panes.contains(pid);
+        if let Some(state) = self.collab.hub.resolved(pid) {
+            busy |= state.state.is_busy();
+            background |= state.bg_active;
+            waiting |= state.state.needs_you() || !state.questions.is_empty();
+        }
+        (busy, background, waiting)
+    }
+
+    pub(crate) fn collapsed_room_summary(&self, room: usize) -> String {
         // A hidden tab can need an answer while the front tab is idle. Count its cell once.
-        summarize_cells(cells, |pid| {
-            if crate::sidebar_pulse::fixture_on() {
-                let turn = self.row_student(pid).turn;
-                return (turn == crate::sidebar_pulse::RowTurn::Working, turn == crate::sidebar_pulse::RowTurn::Yours);
-            }
-            let mut working = self.pane_activity.get(pid)
-                .is_some_and(|view| view.state.is_busy() || view.bg_active);
-            let mut waiting = self.pane_needs_you(pid) || self.unread_panes.contains(pid);
-            if let Some(state) = self.collab.hub.resolved(pid) {
-                working |= state.state.is_busy() || state.bg_active;
-                waiting |= state.state.needs_you() || !state.questions.is_empty();
-            }
-            (working, waiting)
+        summarize_cells(self.room_cells(room), |pid| {
+            let (busy, background, waiting) = self.cell_flags(pid);
+            (busy || background, waiting)
         })
+    }
+
+    pub(crate) fn collapsed_room_activity(&self, room: usize) -> Option<crate::theme::Activity> {
+        let flags: Vec<_> = self.room_cells(room).into_iter().flatten().map(|pid| self.cell_flags(&pid)).collect();
+        crate::sidebar_navigation::room_activity(flags.into_iter().map(|(busy, background, _)| (busy, background)))
     }
 
     /// 방 카드 한 장의 치수 — `(body_h, list_h, hidden, undocked)`. 카드 전체 높이는

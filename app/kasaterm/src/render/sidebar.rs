@@ -30,6 +30,7 @@ pub(super) struct Rooms<'a> {
     pub expand_t: &'a [f32],
     pub dots: &'a [Vec<[u8; 4]>],
     pub summary: &'a [String],
+    pub glow: &'a [Option<theme::Activity>],
     pub closes: &'a [(usize, Rect)],
 }
 
@@ -91,6 +92,7 @@ pub(super) fn paint_rooms(g: &mut gpu::GpuRenderer, s: &Strip, r: &Rooms<'_>) {
         expand_t: sb_expand_t,
         dots: sb_dots,
         summary: sb_summary,
+        glow: sb_glow,
         closes: sb_closes,
     } = *r;
     // 칼럼 바닥과 오른쪽 실선은 위 크롬 판에서 한 번에 칠했다.
@@ -158,6 +160,9 @@ pub(super) fn paint_rooms(g: &mut gpu::GpuRenderer, s: &Strip, r: &Rooms<'_>) {
             .cloned()
             .unwrap_or_else(|| (format!("win {}", i + 1), String::new()));
         let collapsed = sb_expand_t.get(*i).copied().unwrap_or(1.0) < 0.5;
+        if let Some(kind) = sb_glow.get(*i).copied().flatten().filter(|_| collapsed) {
+            crate::render::collapsed_room_glow(g, (*tx, *ty, *tw, *th), theme::radius_md(), kind);
+        }
         let subtitle = if collapsed {
             sb_summary.get(*i).filter(|text| !text.is_empty()).map_or(cwd.as_str(), String::as_str)
         } else { cwd.as_str() };
