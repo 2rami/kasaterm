@@ -250,8 +250,11 @@ pub struct Gate {
     usage: Arc<admin::Meter>,
     limiter: Arc<kasa_identity::relay_auth::Limiter>,
     account_sync: Arc<kasa_device::account_sync::server::Store>,
-    /// 웹 로그인 동기화의 잠긴 사본(`gateway_login_vault.rs`). 관문은 풀 열쇠가 없다.
+    /// 기존 escrow 방식. 일반 브라우저 동기화와의 호환을 위해 따로 둔다.
     login_vault: Arc<kasa_device::login_vault::server::Store>,
+    /// 새 금고는 기존 열쇠를 재사용하거나 관문에 맡길 수 없다.
+    #[cfg(test)]
+    sealed_login_vault: Arc<kasa_device::login_vault::server::Store>,
     /// 북마크·탭 동기화의 잠긴 사본 — 창구는 금고와 같고(`login_vault::store_routes`) 보관소·한도만 다르다.
     browser_sync: Arc<kasa_device::login_vault::server::Store>,
     conversations: Option<Arc<conversations::Service>>,
@@ -371,6 +374,11 @@ impl Gate {
             )),
             login_vault: Arc::new(kasa_device::login_vault::server::Store::new(
                 state_path.as_ref().map(|p| p.with_file_name("login-vault")),
+            )),
+            #[cfg(test)]
+            sealed_login_vault: Arc::new(kasa_device::login_vault::server::Store::sealed_only(
+                state_path.as_ref().map(|p| p.with_file_name("sealed-login-vault")),
+                kasa_device::login_vault::server::Limits::LOGINS,
             )),
             browser_sync: Arc::new(kasa_device::login_vault::server::Store::with_limits(
                 state_path.as_ref().map(|p| p.with_file_name("browser-sync")),
@@ -550,6 +558,7 @@ pub fn router(gate: Gate) -> Router {
         .merge(conversations::routes())
         .merge(shared_rooms::routes())
         .merge(login_vault::routes())
+        .merge(login_vault::sealed_routes())
         .merge(launcher::routes())
         .merge(kasanet::routes())
         .merge(login_vault::store_routes("/relay/browser-sync", |gate| &gate.browser_sync))

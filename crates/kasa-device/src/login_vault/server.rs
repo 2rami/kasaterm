@@ -137,6 +137,7 @@ impl Limits {
 pub struct Store {
     dir: Option<PathBuf>,
     limits: Limits,
+    accepts_escrow: bool,
     vaults: Mutex<HashMap<String, Vault>>,
 }
 
@@ -146,7 +147,11 @@ impl Store {
     }
 
     pub fn with_limits(dir: Option<PathBuf>, limits: Limits) -> Self {
-        Self { dir, limits, vaults: Mutex::new(HashMap::new()) }
+        Self { dir, limits, accepts_escrow: true, vaults: Mutex::new(HashMap::new()) }
+    }
+
+    pub fn sealed_only(dir: Option<PathBuf>, limits: Limits) -> Self {
+        Self { dir, limits, accepts_escrow: false, vaults: Mutex::new(HashMap::new()) }
     }
 
     fn load(&self, account: &str, cache: &mut HashMap<String, Vault>) -> Result<Vault, Error> {
@@ -163,11 +168,18 @@ impl Store {
             },
             None => Vault::default(),
         };
+        // An old escrow file must never be treated as a server-blind vault.
+        if !self.accepts_escrow && !vault.escrow.is_empty() {
+            return Err(Error::Storage);
+        }
         cache.insert(account.into(), vault.clone());
         Ok(vault)
     }
 
     fn save(&self, account: &str, vault: Vault, cache: &mut HashMap<String, Vault>) -> Result<(), Error> {
+        if !self.accepts_escrow && !vault.escrow.is_empty() {
+            return Err(Error::Storage);
+        }
         if let Some(dir) = &self.dir {
             write_account_file(dir, account, &vault).map_err(|_| Error::Storage)?;
         }
@@ -259,6 +271,9 @@ impl Store {
     /// 열쇠를 가진 기기가 금고 열쇠를 맡긴다. 관문이 열쇠에서 표식·서명 공개키를 다시 만들어 금고와 같을 때만 받는다 —
     /// 열쇠 없는 기기가 다른 열쇠를 끼워 새 기기들을 엉뚱한 열쇠로 돌게 하지 못하게.
     pub fn put_escrow(&self, account: &str, key: &str) -> Result<(), Error> {
+        if !self.accepts_escrow {
+            return Err(Error::Invalid("escrow_disabled"));
+        }
         if !valid_b64(key, 64) {
             return Err(Error::Invalid("bad_key"));
         }
@@ -279,6 +294,9 @@ impl Store {
 
     /// 맡긴 금고 열쇠. 금고가 없거나 아직 아무도 맡기지 않았으면 None.
     pub fn escrow(&self, account: &str) -> Result<Option<String>, Error> {
+        if !self.accepts_escrow {
+            return Err(Error::Invalid("escrow_disabled"));
+        }
         let mut cache = self.vaults.lock().map_err(|_| Error::Storage)?;
         let vault = self.load(account, &mut cache)?;
         Ok(Some(vault.escrow).filter(|key| !key.is_empty()))
@@ -313,6 +331,34 @@ mod tests {
 
     fn one(n: u8, expected_rev: u64, blob: Option<&str>) -> Vec<Put> {
         vec![Put { id: id(n), expected_rev, blob: blob.map(str::to_string) }]
+    }
+
+    #[test]
+    fn sealed_only_store_rejects_escrow_even_with_the_correct_key() {
+        let store = Store::sealed_only(None, Limits::LOGINS);
+        let writer = Writer::new();
+        writer.init(&store, "alice").unwrap();
+        assert_eq!(store.put_escrow("alice", &writer.key.to_base64()), Err(Error::Invalid("escrow_disabled")));
+        assert_eq!(store.escrow("alice"), Err(Error::Invalid("escrow_disabled")));
+        let record = writer.key.seal("alice", &id(1), b"synthetic fixture").unwrap();
+        writer.put(&store, "alice", &one(1, 0, Some(&record)), 8).unwrap();
+        assert_eq!(store.fetch("alice", 0, 9).unwrap().items[0].blob, record);
+    }
+
+    #[test]
+    fn sealed_only_store_fails_closed_on_a_legacy_escrow_file() {
+        let dir = std::env::temp_dir().join(format!("kasatest-sealed-store-{}", uuid::Uuid::new_v4()));
+        let legacy = Store::new(Some(dir.clone()));
+        let writer = Writer::new();
+        writer.init(&legacy, "alice").unwrap();
+        legacy.put_escrow("alice", &writer.key.to_base64()).unwrap();
+
+        let sealed = Store::sealed_only(Some(dir.clone()), Limits::LOGINS);
+        assert_eq!(sealed.fetch("alice", 0, 9), Err(Error::Storage));
+        assert_eq!(writer.init(&sealed, "alice"), Err(Error::Storage));
+        drop(sealed);
+        drop(legacy);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
