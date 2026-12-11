@@ -197,6 +197,39 @@ impl InlineImgs {
     }
 }
 
+impl PtySession {
+    /// Resolve only a received image owned by this session, never a viewer's path.
+    pub fn inline_image_png(&self, id: u64) -> Option<Vec<u8>> {
+        let path = {
+            let imgs = self.inline_imgs.lock().ok()?;
+            imgs.imgs.iter().find(|im| im.id == id).map(|im| im.path.clone())
+                .or_else(|| imgs.kitty.images.iter().find(|im| im.uid == id).map(|im| im.path.clone()))?
+        };
+        use std::io::Read;
+        const MAX_BYTES: usize = 64 * 1024 * 1024;
+        let mut bytes = Vec::new();
+        std::fs::File::open(path).ok()?.take((MAX_BYTES + 1) as u64).read_to_end(&mut bytes).ok()?;
+        if bytes.len() > MAX_BYTES { return None; }
+        let mut reader = image::ImageReader::new(std::io::Cursor::new(&bytes)).with_guessed_format().ok()?;
+        let mut limits = image::Limits::default();
+        limits.max_image_width = Some(8192);
+        limits.max_image_height = Some(8192);
+        limits.max_alloc = Some(256 * 1024 * 1024);
+        reader.limits(limits);
+        if reader.format() == Some(image::ImageFormat::Png) {
+            let (w, h) = reader.into_dimensions().ok()?;
+            return (w as u64 * h as u64 <= INLINE_IMAGE_PIXEL_BUDGET).then_some(bytes);
+        }
+        // OSC 1337 can contain JPEG and other supported raster data.
+        let decoded = reader.decode().ok()?;
+        if decoded.width() as u64 * decoded.height() as u64 > INLINE_IMAGE_PIXEL_BUDGET { return None; }
+        let mut png = std::io::Cursor::new(Vec::new());
+        decoded.write_to(&mut png, image::ImageFormat::Png).ok()?;
+        let png = png.into_inner();
+        (png.len() <= MAX_BYTES).then_some(png)
+    }
+}
+
 /// pane 이 닫히면 받은 그림 파일도 함께 지운다 — 안 지우면 임시 폴더에 쌓인다.
 impl Drop for InlineImgs {
     fn drop(&mut self) {

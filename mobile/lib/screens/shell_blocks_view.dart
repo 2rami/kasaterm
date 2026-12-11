@@ -498,6 +498,7 @@ class _ShellBlocksViewState extends State<ShellBlocksView> {
               return GridCanvas(
                 onOpenLink: (href) => showResultLink(context, widget.server, href, cwd: widget.pane.cwd, machine: widget.pane.machine),
                 grid: s.grid,
+                images: s.images,
                 version: s.grid.version,
                 palette: palette,
                 contain: true,

@@ -1076,6 +1076,7 @@ class _TerminalScreenState extends State<TerminalScreen> {
     return WrappedCanvas(
       onOpenLink: (href) => showResultLink(context, widget.server, href, cwd: pane.cwd, machine: pane.machine),
       grid: s.grid,
+      images: s.images,
       history: s.history,
       historyVersion: s.historyVersion,
       version: s.grid.version + s.historyVersion,

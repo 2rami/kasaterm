@@ -27,6 +27,22 @@ fn raw_pane_param(raw: Option<&str>) -> Option<String> {
 /// 한 프레임에 실리는 크기를 묶어 둔다.
 const HISTORY_ROWS_MAX: usize = 2000;
 
+#[derive(Clone, Copy, Default)]
+struct GridEncoding {
+    glyphs: bool,
+    images: bool,
+}
+
+impl GridEncoding {
+    fn encode(self, update: &kasa_screen::screen::ScreenUpdate) -> String {
+        if self.images {
+            kasa_screen::wire::encode_with_images(update, self.glyphs).to_string()
+        } else {
+            kasa_wire::gridwire::encode_with_glyphs(update, self.glyphs).to_string()
+        }
+    }
+}
+
 /// 웹 거울이 접을 원본 격자 — 원본 폭 그대로의 전체 행과 마지막 프레임의 나머지
 /// 정보(커서·모드). 프레임은 바뀐 행만 실어 오므로 여기 얹어 전체를 유지한다.
 struct WebSrc {
@@ -66,8 +82,8 @@ impl WebSrc {
         self.meta = Self::meta_of(u);
     }
     /// 원본 폭 그대로, 모든 행을 실은 프레임.
-    fn full_raw(&self, glyphs: bool) -> String {
-        kasa_wire::gridwire::encode_with_glyphs(&self.full_snapshot(), glyphs).to_string()
+    fn full_raw(&self, encoding: GridEncoding) -> String {
+        encoding.encode(&self.full_snapshot())
     }
     fn full_snapshot(&self) -> kasa_screen::screen::ScreenUpdate {
         let mut u = self.meta.clone();
@@ -75,7 +91,7 @@ impl WebSrc {
         u
     }
     /// `cols` 폭으로 다시 접은 프레임 — 행 수는 접힌 줄 수(원본 행 수보다 적으면 그만큼 채움).
-    fn reflowed(&self, cols: u16, glyphs: bool) -> String {
+    fn reflowed(&self, cols: u16, encoding: GridEncoding) -> String {
         let out = kasa_screen::reflow::reflow_lines(
             &self.cells,
             self.meta.cols,
@@ -93,7 +109,9 @@ impl WebSrc {
         u.cursor_row = out.cursor_row.unwrap_or(0);
         u.cursor_col = out.cursor_col;
         u.dirty = rows.into_iter().enumerate().map(|(i, r)| (i as u16, r)).collect();
-        kasa_wire::gridwire::encode_with_glyphs(&u, glyphs).to_string()
+        // Reflow moves cells independently; source placement rectangles cannot follow.
+        u.inline_images.clear();
+        encoding.encode(&u)
     }
 }
 
@@ -148,7 +166,7 @@ impl VisualDelivery {
             self.last_dimensions = None;
             self.pending_since = None;
             self.fallback = false;
-            let mut value: serde_json::Value = serde_json::from_str(&WebSrc::from_full(raw).reflowed(view_cols, self.glyphs)).unwrap();
+            let mut value: serde_json::Value = serde_json::from_str(&WebSrc::from_full(raw).reflowed(view_cols, GridEncoding { glyphs: self.glyphs, images: false })).unwrap();
             value["scene"] = serde_json::Value::Null;
             return Some(value.to_string());
         }
@@ -369,7 +387,10 @@ async fn term_ws_handler(
     let codec = kasa_wire::terminal_wire::Codec::negotiated(
         (!grid).then(|| q.get("compression").map(String::as_str)).flatten(),
     );
-    let glyphs = grid && q.get("glyphs").is_some_and(|v| v == "1" || v == "true");
+    let encoding = GridEncoding {
+        glyphs: grid && q.get("glyphs").is_some_and(|v| v == "1" || v == "true"),
+        images: grid && q.get("inline_images").is_some_and(|v| v == "1" || v == "true"),
+    };
     // images=same — 받는 쪽 파서가 카사텀 그림 별칭(`kitty::SAME_KEY`)을 안다. 첫 화면에서 같은 내용의 그림을
     // 한 번만 싣는다(학생 얼굴이 답마다 새 id 라 칸마다 수십 벌 쌓였다).
     let same_images = !grid && q.get("images").is_some_and(|v| v == "same");
@@ -381,7 +402,7 @@ async fn term_ws_handler(
     // from=phone|<기기 이름> — 폰·다른 기기 미러가 친 Enter 에 출처 꼬리표를 붙인다(`enter_tag`).
     let origin = q.get("from").and_then(|f| kasa_socket::tell::origin_tag(f))
         .zip(drafts.map(|axum::Extension(b)| b));
-    ws.on_upgrade(move |socket| term_ws_run(socket, pane, pane_raw, cwd, grid, own, glyphs, expected_surface_key, codec, origin, same_images))
+    ws.on_upgrade(move |socket| term_ws_run(socket, pane, pane_raw, cwd, grid, own, encoding, expected_surface_key, codec, origin, same_images))
         .into_response()
 }
 
@@ -392,7 +413,7 @@ async fn term_ws_run(
     cwd: Option<String>,
     want_grid: bool,
     own: bool,
-    glyphs: bool,
+    encoding: GridEncoding,
     expected_surface_key: Option<String>,
     codec: kasa_wire::terminal_wire::Codec,
     origin: Option<(String, Arc<dyn Backend>)>,
@@ -464,7 +485,9 @@ async fn term_ws_run(
     }
     let viewport = ViewerViewport::new(sess.clone());
     let viewport_token = viewport.token;
-    let mut visual_subscription = (want_grid && kasa_wire::visual::producer_available())
+    // Raw placement coordinates belong to the PTY grid, not GUI-composed cells.
+    let glyphs = encoding.glyphs;
+    let mut visual_subscription = (want_grid && !encoding.images && kasa_wire::visual::producer_available())
         .then(|| kasa_wire::visual::subscribe(&self_id));
     let native_scene = visual_subscription.is_some();
     // `grid=1` 이면 우리가 파싱해 둔 셀 그리드를 그대로 보낸다 — 받는 쪽에 VT 파서가
@@ -554,7 +577,7 @@ async fn term_ws_run(
         Tap::Grid(rx, snap) => {
             let msg = if native_scene {
                 visual_delivery.encode(&sess.live_screen(), 0, VisualEvent::Raw)
-            } else { Some(kasa_wire::gridwire::encode_with_glyphs(&snap, glyphs).to_string()) };
+            } else { Some(encoding.encode(&snap)) };
             if let Some(msg) = msg { let _ = ws_tx.send(Message::Text(msg.into())).await; }
             web_src = Some(WebSrc::from_full(&snap));
             std::thread::spawn(move || {
@@ -753,9 +776,9 @@ async fn term_ws_run(
                                 let Some(msg) = visual_delivery.encode(&u, vc, VisualEvent::Raw) else { continue };
                                 msg
                             } else if vc > 0 && vc != u.cols {
-                                src.reflowed(vc, glyphs)
+                                src.reflowed(vc, encoding)
                             } else {
-                                kasa_wire::gridwire::encode_with_glyphs(&u, glyphs).to_string()
+                                encoding.encode(&u)
                             };
                             ws_tx.send(Message::Text(msg.into())).await
                         }
@@ -772,9 +795,9 @@ async fn term_ws_run(
                                 let Some(msg) = visual_delivery.encode(&src.full_snapshot(), vc, VisualEvent::Raw) else { continue };
                                 msg
                             } else if vc > 0 && vc != src.meta.cols {
-                                src.reflowed(vc, glyphs)
+                                src.reflowed(vc, encoding)
                             } else {
-                                src.full_raw(glyphs)
+                                src.full_raw(encoding)
                             };
                             ws_tx.send(Message::Text(msg.into())).await
                         }
@@ -1573,6 +1596,99 @@ mod tests {
         assert_eq!(next_grid(&mut glyphs).await["dirty"][0][1][0].as_array().unwrap().len(), 5);
         legacy.close(None).await.unwrap();
         glyphs.close(None).await.unwrap();
+        let _ = events.send(kasa_pty::ExtEvent::Eof);
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn grid_images_are_opt_in_and_assets_are_scoped_to_the_source() {
+        use std::sync::Arc;
+        use base64::Engine;
+        use futures_util::{SinkExt, StreamExt};
+        use serde_json::{json, Value};
+        use tokio_tungstenite::{tungstenite::Message, MaybeTlsStream, WebSocketStream};
+
+        async fn next_grid(
+            ws: &mut WebSocketStream<MaybeTlsStream<tokio::net::TcpStream>>,
+            accept: impl Fn(&Value) -> bool,
+        ) -> Value {
+            tokio::time::timeout(std::time::Duration::from_secs(4), async {
+                while let Some(Ok(Message::Text(text))) = ws.next().await {
+                    let value: Value = serde_json::from_str(&text).unwrap();
+                    if value["t"] == "grid" && accept(&value) { return value; }
+                }
+                panic!("grid stream ended");
+            }).await.unwrap()
+        }
+
+        let pane = format!("grid-image-test-{}", uuid::Uuid::new_v4());
+        let (events, receiver) = crossbeam_channel::unbounded();
+        let source = Arc::new(kasa_pty::PtySession::start_external(
+            kasa_pty::PtyOptions { pane_id: pane.clone(), cols: 24, rows: 8, ..Default::default() },
+            kasa_pty::ExternalIo {
+                events: receiver, writer: Box::new(std::io::sink()), on_resize: Arc::new(|_, _| {}),
+            },
+        ).unwrap());
+        kasa_pty::register_session(&pane, &source);
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let router = axum::Router::new()
+            .route("/term/ws", axum::routing::get(super::term_ws_handler))
+            .route("/term/grid-image", axum::routing::get(super::super::term_assets::term_grid_image));
+        let server = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+        let url = format!("ws://{address}/term/ws?pane={pane}&grid=1");
+        let (mut phone, _) = tokio_tungstenite::connect_async(format!("{url}&inline_images=1")).await.unwrap();
+        assert_eq!(next_grid(&mut phone, |_| true).await["images"], json!([]));
+        let (mut old, _) = tokio_tungstenite::connect_async(&url).await.unwrap();
+        assert!(next_grid(&mut old, |_| true).await.get("images").is_none());
+
+        let b64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNomLAAAANEAbF61zYUAAAAAElFTkSuQmCC";
+        let png = base64::engine::general_purpose::STANDARD.decode(b64).unwrap();
+        events.send(kasa_pty::ExtEvent::Bytes(
+            format!("\x1b[2;3H\x1b_Ga=T,f=100,i=71,c=4,r=2,C=1,q=2;{b64}\x1b\\").into_bytes()
+        )).unwrap();
+        let frame = next_grid(&mut phone, |v| v["images"].as_array().is_some_and(|a| !a.is_empty())).await;
+        let image = &frame["images"][0];
+        let id = image["id"].as_str().unwrap();
+        assert_eq!(image["row"], 1);
+        assert_eq!(image["col"], 2);
+        assert_eq!(image["cols"], 4);
+        assert_eq!(image["rows"], 2);
+        assert_eq!(image["clip"], json!({"row":1,"col":2,"cols":4,"rows":2}));
+        assert!(image.get("path").is_none());
+        let client = reqwest::Client::new();
+        let asset = format!("http://{address}/term/grid-image?pane={pane}&id={id}");
+        let response = client.get(&asset).send().await.unwrap();
+        assert_eq!(response.status(), 200);
+        assert_eq!(response.headers()["content-type"], "image/png");
+        assert_eq!(response.bytes().await.unwrap().as_ref(), png.as_slice());
+        for query in [format!("pane=other&id={id}"), format!("pane={pane}&id=99999"), format!("pane={pane}&id=/tmp/test")] {
+            assert_eq!(client.get(format!("http://{address}/term/grid-image?{query}")).send().await.unwrap().status(), 404);
+        }
+
+        events.send(kasa_pty::ExtEvent::Bytes(
+            format!("\x1b[5;2H\x1b]1337;File=name=b3Nj;width=6;inline=1:{b64}\x07").into_bytes()
+        )).unwrap();
+        let frame = next_grid(&mut phone, |v| v["images"].as_array().is_some_and(|a| a.len() == 2)).await;
+        let osc = &frame["images"][1];
+        assert_eq!(osc["row"], 4);
+        assert_eq!(osc["col"], 1);
+        assert_eq!(osc["cols"], 6);
+        assert!(osc["clip"].is_null());
+        let osc_id = osc["id"].as_str().unwrap();
+        let response = client.get(format!("http://{address}/term/grid-image?pane={pane}&id={osc_id}")).send().await.unwrap();
+        assert_eq!(response.bytes().await.unwrap().as_ref(), png.as_slice());
+
+        let (mut late, _) = tokio_tungstenite::connect_async(format!("{url}&inline_images=1")).await.unwrap();
+        assert_eq!(next_grid(&mut late, |_| true).await["images"], frame["images"]);
+        phone.send(Message::Text(json!({"t":"view","cols":12}).to_string().into())).await.unwrap();
+        assert_eq!(next_grid(&mut phone, |v| v["cols"] == 12).await["images"], json!([]));
+        phone.send(Message::Text(json!({"t":"view","cols":0}).to_string().into())).await.unwrap();
+        assert_eq!(next_grid(&mut phone, |v| v["cols"] == 24).await["images"], frame["images"]);
+        events.send(kasa_pty::ExtEvent::Bytes(b"\x1b_Ga=d,d=I,i=71,q=2;\x1b\\".to_vec())).unwrap();
+        let gone = next_grid(&mut phone, |v| v["images"].as_array().is_some_and(|a| a.len() == 1)).await;
+        assert_eq!(gone["images"][0]["id"], osc_id);
+        assert_eq!(client.get(asset).send().await.unwrap().status(), 404);
         let _ = events.send(kasa_pty::ExtEvent::Eof);
         server.abort();
     }

@@ -119,6 +119,20 @@ pub(super) async fn term_visual_asset(
     }
 }
 
+pub(super) async fn term_grid_image(
+    Query(query): Query<std::collections::HashMap<String, String>>,
+) -> axum::response::Response {
+    let missing = || (axum::http::StatusCode::NOT_FOUND, [(header::CACHE_CONTROL, "no-store")]).into_response();
+    let Some(pane) = query.get("pane") else { return missing() };
+    let Some(id) = query.get("id").and_then(|id| id.parse::<u64>().ok()) else { return missing() };
+    let Some(session) = kasa_pty::lookup_session(pane) else { return missing() };
+    let Ok(Some(bytes)) = tokio::task::spawn_blocking(move || session.inline_image_png(id)).await else {
+        return missing();
+    };
+    // IDs are session-local; a later session may reuse the same pane number.
+    ([(header::CONTENT_TYPE, "image/png"), (header::CACHE_CONTROL, "no-store")], bytes).into_response()
+}
+
 async fn term_grid_css() -> impl IntoResponse {
     (
         [(header::CONTENT_TYPE, "text/css; charset=utf-8")],
@@ -242,6 +256,7 @@ pub(super) fn routes(backend: &Arc<dyn Backend>) -> axum::Router {
         .route("/term/icon/{name}", get(term_icon))
         .route("/term/visual-builtin/{name}", get(term_visual_builtin))
         .route("/term/visual-asset", get(term_visual_asset))
+        .route("/term/grid-image", get(term_grid_image))
         .route("/term/grid.css", get(term_grid_css))
         .route("/term/font.woff2", get(term_asset_font))
         .route("/term/avatar/{slug}", get(term_avatar))

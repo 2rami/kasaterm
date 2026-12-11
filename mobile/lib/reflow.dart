@@ -13,6 +13,7 @@ class ReflowedGrid implements GridLines {
     required this.cursorCol,
     required this.cursorVisible,
     this.slots = const [],
+    this.images = const [],
     this.folds = const [],
   });
 
@@ -33,6 +34,8 @@ class ReflowedGrid implements GridLines {
   final bool cursorVisible;
   @override
   final List<SpriteSlot> slots;
+  @override
+  final List<GridImage> images;
 }
 
 /// 접혀 이어진 조각의 이음새 — 복사할 때 줄바꿈 대신 이어 붙인다. [indent] 는 조각 앞에 채운
@@ -621,6 +624,12 @@ class CombinedGrid implements GridLines {
   @override
   bool get cursorVisible => live.cursorVisible;
   @override
+  List<GridImage> get images => [
+    for (final image in live.images)
+      if (image.restrictedRows(live.rows) case final visible?)
+        visible.shifted(history.length),
+  ];
+  @override
   List<SpriteSlot> get slots => history.isEmpty
       ? live.slots
       : [
@@ -718,8 +727,32 @@ class Reflow {
       lines.addAll(row.chunks);
       r += n;
     }
+    // Image rectangles are meaningful only at the source width, with one-to-one rows.
+    // History may still contain wider rows from before a resize.
+    final images = <GridImage>[];
+    var imageEnd = 0;
+    if (!rewrap) {
+      for (final image in grid.images) {
+        final visible = image.restrictedRows(src.length);
+        if (visible == null) continue;
+        final first = visible.clip.row;
+        final last = first + visible.clip.rows;
+        var intact = true;
+        for (var r = first; r < last; r++) {
+          if (starts[r].length != 1) {
+            intact = false;
+            break;
+          }
+        }
+        if (!intact) continue;
+        final shifted = visible.shifted(lineStart[first] - first);
+        images.add(shifted);
+        final bottom = shifted.clip.row + shifted.clip.rows;
+        if (bottom > imageEnd) imageEnd = bottom;
+      }
+    }
     var end = lines.length;
-    while (end > 0 && lines[end - 1].isEmpty && (cursorRow ?? -1) < end - 1) {
+    while (end > imageEnd && lines[end - 1].isEmpty && (cursorRow ?? -1) < end - 1) {
       end--;
     }
     // 스프라이트 자리도 같은 자로 옮긴다 — 앵커 열이 든 조각의 줄로 가고, 열은 그
@@ -737,6 +770,7 @@ class Reflow {
       cursorCol: cursorCol,
       cursorVisible: grid.cursorVisible,
       slots: slots,
+      images: images,
     );
   }
 }

@@ -42,6 +42,8 @@ class StyledGrid implements GridLines {
   final List<List<Run>> lines;
   @override
   final List<SpriteSlot> slots;
+  @override
+  List<GridImage> get images => live.images;
 
   /// 스피너 glow·도트 걸음처럼 시간이 흐르면 다시 그려야 하는가.
   final bool animated;

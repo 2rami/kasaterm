@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
@@ -36,6 +37,70 @@ class TermSession extends ChangeNotifier {
   final Server server;
   final Pane pane;
   final Grid grid = Grid();
+  final images = <String, ui.Image>{};
+  final _imageRequests = <String, Object>{};
+
+  void _clearImages() {
+    for (final image in images.values) {
+      image.dispose();
+    }
+    images.clear();
+    _imageRequests.clear();
+  }
+
+  void _syncImages() {
+    final ids = grid.images.map((image) => image.id).toSet();
+    images.removeWhere((id, image) {
+      if (ids.contains(id)) return false;
+      image.dispose();
+      return true;
+    });
+    _imageRequests.removeWhere((id, _) => !ids.contains(id));
+    for (final id in ids) {
+      if (_imageRequests.containsKey(id)) continue;
+      final request = Object();
+      _imageRequests[id] = request;
+      unawaited(_loadImage(id, request, _generation));
+    }
+  }
+
+  Future<void> _loadImage(String id, Object request, int generation) async {
+    try {
+      final bytes = await server.imageBytes(server.uri('term/grid-image',
+          query: {'pane': pane.id, 'id': id}, machine: pane.machine));
+      if (_disposed || generation != _generation || _imageRequests[id] != request) return;
+      final buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
+      try {
+        final descriptor = await ui.ImageDescriptor.encoded(buffer);
+        try {
+          final scale = math.min(1.0, 2048 / math.max(descriptor.width, descriptor.height));
+          final codec = await descriptor.instantiateCodec(
+            targetWidth: math.max(1, (descriptor.width * scale).round()),
+            targetHeight: math.max(1, (descriptor.height * scale).round()),
+          );
+          try {
+            final image = (await codec.getNextFrame()).image;
+            if (_disposed || generation != _generation || _imageRequests[id] != request) {
+              image.dispose();
+              return;
+            }
+            images[id] = image;
+            grid.version++;
+            notifyListeners();
+          } finally {
+            codec.dispose();
+          }
+        } finally {
+          descriptor.dispose();
+        }
+      } finally {
+        buffer.dispose();
+      }
+    } catch (_) {
+      // A placement may have left the source before its bytes arrived.
+      // Leave it blank, rather than retrying on every dirty grid frame.
+    }
+  }
 
   /// 살아 있는 화면 위의 지난 줄(오래된 순). 붙을 때 한 번 받고(`history`), 그 뒤로
   /// 화면이 위로 밀릴 때마다 서버가 흘려 준다(`scrolled`). 위로 넘겨 읽는 데 쓴다.
@@ -131,7 +196,7 @@ class TermSession extends ChangeNotifier {
   // from=phone — 폰에서 친 Enter 에 데스크톱이 「⟦폰⟧」 꼬리표를 붙여 세션이 어디서 온 말인지 안다.
   Uri _wsUri({bool gateway = false}) => server.wsUri(
     'term/ws',
-    query: {'pane': pane.id, 'grid': '1', 'from': 'phone'},
+    query: {'pane': pane.id, 'grid': '1', 'from': 'phone', 'inline_images': '1'},
     machine: pane.machine,
     gateway: gateway,
   );
@@ -178,6 +243,7 @@ class TermSession extends ChangeNotifier {
         // 크기가 바뀔 때마다 오는 size 에는 capabilities 가 없다 — 첫 악수에서만 판정한다.
         final caps = msg['capabilities'];
         if (caps is Map) {
+          _clearImages();
           _canHold = caps['viewport_latest'] != null;
           _held = null;
           _yielded = false;
@@ -209,6 +275,7 @@ class TermSession extends ChangeNotifier {
         _opening = null;
         final wasAlt = grid.alt;
         grid.apply(msg);
+        _syncImages();
         if (state != TermState.connected) state = TermState.connected;
         if (grid.alt && !wasAlt && history.isNotEmpty) {
           history.clear();
@@ -423,6 +490,7 @@ class TermSession extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _clearImages();
     server.removeCloseListener(_serverClosed);
     server.routeChanges?.removeListener(_routeChanged);
     NetworkWatch.instance.removeListener(networkChanged);

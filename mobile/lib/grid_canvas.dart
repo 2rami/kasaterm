@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
@@ -270,29 +271,33 @@ class _RowLayout {
   final List<_Piece> pieces;
   final int generation;
 
-  void paint(Canvas canvas, double y, _CellMetrics m) {
-    for (final p in pieces) {
-      final bg = p.bg;
-      if (bg != null) {
-        canvas.drawRect(
-          Rect.fromLTWH(p.x, y, p.width, m.height),
-          Paint()..color = bg,
-        );
+  void paint(Canvas canvas, double y, _CellMetrics m, {bool backgrounds = true, bool text = true}) {
+    if (backgrounds) {
+      for (final p in pieces) {
+        final bg = p.bg;
+        if (bg != null) {
+          canvas.drawRect(
+            Rect.fromLTWH(p.x, y, p.width, m.height),
+            Paint()..color = bg,
+          );
+        }
       }
     }
-    for (final p in pieces) {
-      final tp = p.painter;
-      if (tp == null) continue;
-      // wide 글자는 두 칸 상자 가운데에 — 폴백 글꼴은 정확히 두 배 폭이 아니다.
-      final dx =
-          p.dx ?? (tp.width < p.width ? (p.width - tp.width) / 2 : 0.0);
-      tp.paint(canvas, Offset(p.x + dx, y + p.dy));
-      if (p.underline) {
-        final uy = y + m.height - 1.5;
-        canvas.drawRect(
-          Rect.fromLTWH(p.x, uy, p.width, 1),
-          Paint()..color = p.color,
-        );
+    if (text) {
+      for (final p in pieces) {
+        final tp = p.painter;
+        if (tp == null) continue;
+        // wide 글자는 두 칸 상자 가운데에 — 폴백 글꼴은 정확히 두 배 폭이 아니다.
+        final dx =
+            p.dx ?? (tp.width < p.width ? (p.width - tp.width) / 2 : 0.0);
+        tp.paint(canvas, Offset(p.x + dx, y + p.dy));
+        if (p.underline) {
+          final uy = y + m.height - 1.5;
+          canvas.drawRect(
+            Rect.fromLTWH(p.x, uy, p.width, 1),
+            Paint()..color = p.color,
+          );
+        }
       }
     }
   }
@@ -439,8 +444,10 @@ class _GridPainter extends CustomPainter {
     this.walkFrame = 0,
     this.idleFrame = 0,
     this.composing,
+    this.images = const {},
   });
 
+  final Map<String, ui.Image> images;
   final GridLines grid;
   final int version;
   final TerminalPalette palette;
@@ -465,12 +472,22 @@ class _GridPainter extends CustomPainter {
     final last = clip.bottom.isFinite
         ? math.min(grid.lines.length, (clip.bottom / metrics.height).ceil() + 1)
         : grid.lines.length;
+    final below = grid.images.any((image) => image.z < 0 && images.containsKey(image.id));
+    if (below) {
+      for (var row = first; row < last; row++) {
+        final runs = grid.lines[row];
+        if (runs.isEmpty) continue;
+        cache.layout(runs, palette, metrics)
+            .paint(canvas, row * metrics.height, metrics, text: false);
+      }
+      _paintImages(canvas, size, below: true);
+    }
     for (var row = first; row < last; row++) {
       final runs = grid.lines[row];
       if (runs.isEmpty) continue;
       cache
           .layout(runs, palette, metrics)
-          .paint(canvas, row * metrics.height, metrics);
+          .paint(canvas, row * metrics.height, metrics, backgrounds: !below);
     }
     _paintLinks(canvas, first, last);
     if (grid.cursorVisible && grid.rows > 0) {
@@ -489,7 +506,33 @@ class _GridPainter extends CustomPainter {
         Paint()..color = palette.cursor.withValues(alpha: 0.55),
       );
     }
+    _paintImages(canvas, size, below: false);
     _paintSprites(canvas);
+  }
+
+  void _paintImages(Canvas canvas, Size size, {required bool below}) {
+    Rect cells(ImageCells r) => Rect.fromLTWH(r.col * metrics.width,
+        r.row * metrics.height, r.cols * metrics.width, r.rows * metrics.height);
+    final bounds = Rect.fromLTWH(0, 0,
+        math.min(size.width, grid.cols * metrics.width),
+        math.min(size.height, grid.rows * metrics.height));
+    final paint = Paint()..filterQuality = FilterQuality.medium;
+    for (final slot in grid.images) {
+      if ((slot.z < 0) != below) continue;
+      final image = images[slot.id];
+      if (image == null) continue;
+      final box = cells(slot.rect);
+      final clip = cells(slot.clip).intersect(bounds);
+      if (clip.isEmpty) continue;
+      final w = image.width.toDouble(), h = image.height.toDouble();
+      var scale = math.min(box.width / w, box.height / h);
+      if (!slot.upscale) scale = math.min(scale, 1);
+      final dest = Rect.fromCenter(center: box.center, width: w * scale, height: h * scale);
+      canvas.save();
+      canvas.clipRect(clip);
+      canvas.drawImageRect(image, Rect.fromLTWH(0, 0, w, h), dest, paint);
+      canvas.restore();
+    }
   }
 
   /// 보이는 줄의 주소에 밑줄 — 데스크톱과 같이 누를 수 있다는 표시. 보이는 줄만 훑는다.
@@ -612,9 +655,11 @@ class GridCanvas extends StatefulWidget {
     this.fontSize = 13,
     this.contain = false,
     this.onOpenLink,
+    this.images = const {},
   });
 
   final Grid grid;
+  final Map<String, ui.Image> images;
   final int version;
   final TerminalPalette palette;
   final double fontSize;
@@ -677,6 +722,7 @@ class _GridCanvasState extends State<GridCanvas> {
             palette: widget.palette,
             metrics: _metrics,
             cache: _cache,
+            images: widget.images,
           ),
         ),
       ),
@@ -703,6 +749,7 @@ class WrappedCanvas extends StatefulWidget {
     this.onWheel,
     this.fullScreen = false,
     this.onOpenLink,
+    this.images = const {},
   });
 
   /// 대체 화면(Claude 전체 화면·vim)이다. 지난 줄이 없어 화면보다 짧으면 바닥 대신 위에 붙인다 —
@@ -724,6 +771,7 @@ class WrappedCanvas extends StatefulWidget {
   /// 살아 있는 화면. 지난 줄은 `history` 로 따로 받아 꾸밈(스피너·입력상자 판독)은
   /// 살아 있는 화면에만 건다 — 데스크톱도 화면에 보이는 격자만 판독한다.
   final GridLines grid;
+  final Map<String, ui.Image> images;
   final List<List<Run>> history;
 
   /// 지난 줄이 바뀔 때마다 오른다 — 지난 줄 꾸밈은 이 값이 바뀔 때만 다시 한다(수천 줄).
@@ -964,6 +1012,7 @@ class _WrappedCanvasState extends State<WrappedCanvas> {
         walkFrame: walkFrame,
         idleFrame: idleFrame,
         composing: widget.composing,
+        images: widget.images,
       );
       // 스크롤을 올린 동안은 입력상자부터 화면 끝까지를 바닥에 붙잡아 둔다 — 데스크톱과
       // 같이 지나간 대화를 읽는 중에도 타이핑하는 자리가 제자리에 있다.
@@ -1139,6 +1188,8 @@ class _TailGrid implements GridLines {
   final List<List<Run>> lines;
   @override
   List<SpriteSlot> get slots => const [];
+  @override
+  List<GridImage> get images => const [];
   @override
   int get cols => live.cols;
   @override

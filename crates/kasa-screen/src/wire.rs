@@ -182,6 +182,17 @@ pub fn encode_with_glyphs(u: &ScreenUpdate, glyphs: bool) -> Value {
     })
 }
 
+/// Placement is a complete list, including an empty list when the last image leaves.
+pub fn encode_with_images(u: &ScreenUpdate, glyphs: bool) -> Value {
+    let mut frame = encode_with_glyphs(u, glyphs);
+    frame["images"] = json!(u.inline_images.iter().map(|image| json!({
+        "id": image.id.to_string(),
+        "row": image.row, "col": image.col, "cols": image.cols, "rows": image.rows,
+        "clip": image.clip, "z": image.z,
+    })).collect::<Vec<_>>());
+    frame
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

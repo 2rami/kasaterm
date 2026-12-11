@@ -61,6 +61,51 @@ class Run {
   }
 }
 
+class ImageCells {
+  const ImageCells(this.row, this.col, this.cols, this.rows);
+  final int row, col, cols, rows;
+
+  static ImageCells? parse(Object? raw) {
+    if (raw is! Map) return null;
+    final row = raw['row'], col = raw['col'], cols = raw['cols'], rows = raw['rows'];
+    if (row is! int || col is! int || cols is! int || rows is! int ||
+        cols <= 0 || rows <= 0 || col < 0) return null;
+    return ImageCells(row, col, cols, rows);
+  }
+
+  ImageCells shifted(int dy) => ImageCells(row + dy, col, cols, rows);
+}
+
+class GridImage {
+  const GridImage(this.id, this.rect, this.clip, this.z, {required this.upscale});
+  final String id;
+  final ImageCells rect, clip;
+  final int z;
+  final bool upscale;
+
+  static GridImage? parse(Object? raw) {
+    if (raw is! Map) return null;
+    final id = raw['id'];
+    final rect = ImageCells.parse(raw);
+    final clip = raw['clip'] == null ? rect : ImageCells.parse(raw['clip']);
+    if (id is! String || rect == null || clip == null) return null;
+    return GridImage(id, rect, clip, raw['z'] is int ? raw['z'] as int : 0,
+        upscale: raw['clip'] != null);
+  }
+
+  GridImage shifted(int dy) =>
+      GridImage(id, rect.shifted(dy), clip.shifted(dy), z, upscale: upscale);
+
+  /// The host only supplies live placements. Never draw their clipped-off part over history.
+  GridImage? restrictedRows(int rows) {
+    final top = clip.row.clamp(0, rows);
+    final bottom = (clip.row + clip.rows).clamp(0, rows);
+    if (bottom <= top) return null;
+    return GridImage(id, rect, ImageCells(top, clip.col, clip.cols, bottom - top), z,
+        upscale: upscale);
+  }
+}
+
 /// 그리는 쪽이 보는 화면 — 원본 격자든 폰 폭으로 접은 격자든 같은 모양이다.
 abstract class GridLines {
   int get cols;
@@ -69,6 +114,7 @@ abstract class GridLines {
 
   /// 화면 위에 얹을 학생 스프라이트 자리(셀 단위). 꾸밈이 없는 격자는 비어 있다.
   List<SpriteSlot> get slots;
+  List<GridImage> get images;
   int get cursorRow;
   int get cursorCol;
   bool get cursorVisible;
@@ -77,6 +123,8 @@ abstract class GridLines {
 class Grid implements GridLines {
   @override
   List<SpriteSlot> get slots => const [];
+  @override
+  List<GridImage> images = const [];
   @override
   int cols = 0;
   @override
@@ -126,6 +174,12 @@ class Grid implements GridLines {
         ];
       }
     }
+    final placements = m['images'];
+    images = [
+      if (placements is List)
+        for (final raw in placements)
+          if (GridImage.parse(raw) case final image?) image,
+    ];
     final cursor = m['cursor'];
     if (cursor is List && cursor.length == 2) {
       cursorRow = (cursor[0] as num).toInt();
