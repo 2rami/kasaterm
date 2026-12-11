@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show compute;
+
 /// 대화 보기의 한 칸. 데스크톱 아로나(`TerminalPeekPanel` 의 `eventsToItems`)가 jsonl 을
 /// 말풍선으로 펴는 규칙의 폰판이다. 도구 결과·질문 답은 뒤 줄에서 와 앞 칸을 채우므로
 /// 칸은 가변이다 — 서버가 덧붙은 줄만 주니 전체를 다시 펴지 않고 이어 붙인다.
@@ -121,20 +123,49 @@ class Conversation {
   final List<(String, bool)> _pieces = [];
   bool _replaying = false;
 
-  /// [raw] 를 지금 대화 앞에 붙인다. 앞 쪽은 보관 형식이고 자리([offset])·기록 파일은 그대로다.
-  void prependArchive(String raw) {
-    final pieces = [(raw, true), ..._pieces];
-    final next = offset, from = source;
-    _replaying = true;
+  /// [clear] 마다 오른다 — 따로 펴는 사이 대화가 통째로 갈렸으면 편 것을 버린다.
+  int _generation = 0;
+
+  /// [raw] 를 지금 대화 앞에 붙인다. 앞 쪽은 보관 형식이고 자리([offset])·기록 파일은 그대로다. 다시 펴기는
+  /// 받은 쪽이 쌓일수록 길어져(여섯 쪽째 수천 칸) 화면 스레드 밖에서 편다 — 그 사이 목록이 손가락 밑에서 멎지 않게.
+  /// 펴는 동안 덧붙은 줄은 편 대화에 다시 잇는다. 그 사이 대화가 갈렸으면 붙이지 않고 false.
+  Future<bool> prependArchive(String raw) async {
+    final generation = _generation, seen = _pieces.length;
+    final built = await compute(_replayed, (archived, [(raw, true), ..._pieces], offset, source));
+    if (generation != _generation) return false;
+    built._replaying = true;
     try {
-      for (var i = 0; i < pieces.length; i++) {
-        _readingArchive = pieces[i].$2;
-        apply(pieces[i].$1, reset: i == 0, next: next, source: from);
+      for (final (piece, archive) in _pieces.skip(seen)) {
+        built._readingArchive = archive;
+        built.apply(piece, reset: false, next: offset);
       }
     } finally {
-      _readingArchive = false;
-      _replaying = false;
+      built._readingArchive = false;
+      built._replaying = false;
     }
+    items..clear()..addAll(built.items);
+    _pieces..clear()..addAll(built._pieces);
+    _byToolId..clear()..addAll(built._byToolId);
+    _queue..clear()..addAll(built._queue);
+    _sessionId = built._sessionId;
+    _absorbed = built._absorbed;
+    _lastCodexSay = built._lastCodexSay;
+    _lastCodexPrompt = built._lastCodexPrompt;
+    version++;
+    return true;
+  }
+
+  static Conversation _replayed((bool, List<(String, bool)>, int, String) job) {
+    final (archived, pieces, next, from) = job;
+    final c = Conversation(archived: archived).._replaying = true;
+    for (var i = 0; i < pieces.length; i++) {
+      c._readingArchive = pieces[i].$2;
+      c.apply(pieces[i].$1, reset: i == 0, next: next, source: from);
+    }
+    c
+      .._readingArchive = false
+      .._replaying = false;
+    return c;
   }
   final List<ChatItem> items = [];
 
@@ -161,6 +192,7 @@ class Conversation {
   String? _lastCodexPrompt;
 
   void clear() {
+    _generation++;
     items.clear();
     _pieces.clear();
     _byToolId.clear();

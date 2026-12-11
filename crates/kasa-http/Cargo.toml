@@ -11,6 +11,7 @@ anyhow = { workspace = true }
 axum = { workspace = true, features = ["ws"] }
 base64 = { workspace = true }
 crossbeam-channel = { workspace = true }
+flate2 = { workspace = true }
 futures-util = { workspace = true }
 kasa-agents = { workspace = true }
 kasa-characters = { workspace = true }

@@ -531,12 +531,15 @@ class _ConversationViewState extends State<ConversationView> {
   void _onScroll() {
     final away = _scroll.hasClients && _scroll.offset > 240;
     if (away != _awayFromBottom) setState(() => _awayFromBottom = away);
-    // 거꾸로 선 목록이라 맨 위까지 남은 거리가 extentAfter 다.
+    // 거꾸로 선 목록이라 맨 위까지 남은 거리가 extentAfter 다. 맨 위에 닿기 몇 화면 전에 미리 받아 두어 올리는
+    // 손가락이 「불러오는 중」에 걸리지 않게 한다.
     if (_olderAvailable && !_olderLoading && _olderError == null && _scroll.hasClients &&
-        _scroll.position.extentAfter < 600) {
+        _scroll.position.extentAfter < _olderAhead * _scroll.position.viewportDimension) {
       unawaited(_loadOlder());
     }
   }
+
+  static const _olderAhead = 3;
 
   /// 바로 앞 한 쪽을 받아 붙인다. 처음엔 끝 쪽으로 원본 꼬리를 갈아 끼운다 — 꼬리는 걸러지지 않은 원문이라 어디서
   /// 시작하는지 모른다. 받는 사이 새로 붙은 줄은 갈아 끼운 자리부터 다음 바퀴가 잇는다. 칸이 다른 기록으로 옮겨 갔으면
@@ -558,19 +561,22 @@ class _ConversationViewState extends State<ConversationView> {
       }
       final moved = (before != null && page.reset) ||
           (page.source.isNotEmpty && source.isNotEmpty && page.source != source);
-      if (!moved) {
+      var kept = !moved;
+      if (kept && before == null) {
         _epoch++;
-        if (before == null) {
-          _conv.hydrateArchive(page.raw, next: page.offset, source: page.source.isEmpty ? source : page.source);
-        } else {
-          _conv.prependArchive(page.raw);
-        }
-        _olderStart = page.start;
+        _conv.hydrateArchive(page.raw, next: page.offset, source: page.source.isEmpty ? source : page.source);
+      } else if (kept) {
+        kept = await _conv.prependArchive(page.raw);
+        if (!mounted) return;
       }
+      // 붙이는 사이 대화가 갈렸으면 앞 쪽 자리는 새 대화를 받은 쪽(_poll)이 다시 정했다.
+      if (kept) _olderStart = page.start;
       setState(() {
         _olderLoading = false;
-        _olderAvailable = !moved && page.start > 0;
+        if (kept || moved) _olderAvailable = kept && page.start > 0;
       });
+      // 붙인 쪽이 짧아 아직 맨 위 가까이면 손가락을 더 안 움직여도 다음 쪽을 잇는다.
+      if (kept) WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) _onScroll(); });
     } catch (e) {
       if (mounted) {
         setState(() {

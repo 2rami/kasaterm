@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:math' show Random;
 import 'dart:typed_data';
-import 'package:flutter/foundation.dart' show Listenable, visibleForTesting;
+import 'package:flutter/foundation.dart' show Listenable, compute, visibleForTesting;
 import 'package:http/http.dart' as http;
 
 import 'app_release.dart';
@@ -1025,11 +1025,17 @@ class Server {
       );
     }
     try {
-      return jsonDecode(utf8.decode(res.bodyBytes));
+      final bytes = res.bodyBytes;
+      return bytes.length < _decodeAsideFrom ? _decodeJson(bytes) : await compute(_decodeJson, bytes);
     } catch (_) {
       throw ServerException('${describe()} 응답을 읽지 못했다 ($path)');
     }
   }
+
+  /// 앞 대화 한 쪽(1~2MB)을 화면 스레드에서 풀면 그동안 굴리던 목록이 멎는다 — 큰 답은 따로 푼다.
+  static const _decodeAsideFrom = 256 << 10;
+
+  static Object? _decodeJson(Uint8List bytes) => jsonDecode(utf8.decode(bytes));
 
   /// 색은 장식이라 실패해도 화면을 막지 않는다 — 못 받으면 null, 앱 기본색으로 간다.
   Future<DesignTokens?> designTokens({String? machine}) async {

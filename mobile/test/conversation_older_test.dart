@@ -114,26 +114,22 @@ void main() {
     server.paged = true;
     final whole = server.wholeReads;
     await tester.tap(find.text('앞 대화 보기'));
-    for (var i = 0; i < 10; i++) { await tester.pump(const Duration(milliseconds: 10)); }
-    expect(find.textContaining('middle answer', findRichText: true), findsNothing, reason: '끝 쪽만 받았다');
-    expect(find.text('앞 대화 보기'), findsOneWidget);
-
-    await tester.tap(find.text('앞 대화 보기'));
-    for (var i = 0; i < 10; i++) { await tester.pump(const Duration(milliseconds: 10)); }
-    expect(find.textContaining('middle answer', findRichText: true), findsOneWidget);
-    expect(find.textContaining('very first question', findRichText: true), findsNothing);
-
-    await tester.tap(find.text('앞 대화 보기'));
-    for (var i = 0; i < 10; i++) { await tester.pump(const Duration(milliseconds: 10)); }
+    // 앞 쪽은 화면 스레드 밖에서 펴고(진짜 isolate), 짧은 대화라 맨 위가 그대로 가까워 다음 쪽을 손 없이 잇는다.
+    final first = find.textContaining('very first question', findRichText: true);
+    for (var i = 0; i < 50 && first.evaluate().isEmpty; i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+      await tester.pump(const Duration(milliseconds: 10));
+    }
+    await tester.pump(const Duration(milliseconds: 10));
     expect(find.text('앞 대화 보기'), findsNothing, reason: '처음까지 받았다');
-    final first = tester.getTopLeft(find.textContaining('very first question', findRichText: true)).dy;
+    final top = tester.getTopLeft(first).dy;
     final mid = tester.getTopLeft(find.textContaining('middle answer', findRichText: true)).dy;
     final last = tester.getTopLeft(find.textContaining('latest answer', findRichText: true)).dy;
-    expect(first, lessThan(mid));
+    expect(top, lessThan(mid));
     expect(mid, lessThan(last));
     expect(find.textContaining('latest answer', findRichText: true), findsOneWidget, reason: '끝 쪽과 꼬리가 겹쳐 서지 않는다');
     final third = server.end ~/ 3;
-    expect(server.asked, [null, third * 2, third]);
+    expect(server.asked, [null, third * 2, third], reason: '끝 쪽부터 한 쪽씩');
     expect(server.wholeReads, whole, reason: '처음부터 다 받지 않는다');
     await _close(tester, server, session, cache);
   });

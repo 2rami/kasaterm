@@ -48,7 +48,8 @@
 
 `GET /conversation-archive?surface=&offset=&source=`는 `archive_version:1`, `raw`, `offset`, `reset`, `source`,
 `address`, `machine_name`을 반환한다. `page=1`을 더하면 처음부터 대신 끝 쪽 한 쪽(원본 8 MiB), `before=<n>`이면 그 앞 한 쪽을
-같은 보관 꼴로 주고 그 쪽 첫 줄 자리 `start`를 싣는다(`history.rs::archive_page`). 폰 대화 보기가 위로 올릴 때 쓰며, 저장은 여전히 처음부터 받는다. 읽기 전후 신원을 대조하고, 폰도 기기·surface key·기록 파일이 바뀌면
+같은 보관 꼴로 주고 그 쪽 첫 줄 자리 `start`를 싣는다(`history.rs::archive_page`). 폰 대화 보기가 위로 올릴 때 쓰며, 저장은 여전히 처음부터 받는다. 답이 16KB 넘고 요청이 gzip 을 받으면
+`Content-Encoding: gzip` 으로 줄여 보낸다(기록 글은 5~6배 준다). 읽기 전후 신원을 대조하고, 폰도 기기·surface key·기록 파일이 바뀌면
 저장을 취소한다. 구판의 일반 꼬리 API를 저장 성공으로 대체하지 않는다.
 
 폰의 직접 저장도 원본 cursor부터 추가 완성 행만 받는다. source 변경·파일 축소는 처음부터 다시 받고, 변경이 없는 파일은 다시 쓰지 않는다.

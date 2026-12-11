@@ -136,6 +136,7 @@ bincode = "1"
 bytemuck = { version = "1", features = ["derive"] }
 bytes = "1"
 crossbeam-channel = "0.5"
+flate2 = "1"
 futures-util = "0.3"
 # 셸에서 여는 형식만 싣는다. 기본 기능은 모든 코덱과 rayon 을 끌어온다.
 qrcodegen = "1.8"

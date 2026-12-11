@@ -101,6 +101,7 @@ const TRANSCRIPT_FILE_TICK: std::time::Duration = std::time::Duration::from_mill
 /// file's tail with `reset:true` instead of bytes from the old file's offset.
 async fn transcript_raw_handler(
     backend: Arc<dyn Backend>,
+    headers: HeaderMap,
     Query(params): Query<std::collections::HashMap<String, String>>,
 ) -> impl IntoResponse {
     let surface = params.get("surface").map(String::as_str).unwrap_or("");
@@ -132,7 +133,7 @@ async fn transcript_raw_handler(
             }),
             Some(Err(e)) => serde_json::json!({ "ok": false, "error": e.to_string() }),
         };
-        return ([(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")], Json(body));
+        return ([(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")], packed_json(&headers, &body));
     }
     let read = || read_for_source(backend.as_ref(), surface, offset, held, history);
     let mut chunk = (!surface.is_empty()).then(read);
@@ -168,7 +169,7 @@ async fn transcript_raw_handler(
             Err(e) => serde_json::json!({ "ok": false, "error": e.to_string() }),
         },
     };
-    ([(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")], Json(body))
+    ([(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")], packed_json(&headers, &body))
 }
 
 /// `held` 는 클라이언트가 쥔 `offset` 의 파일. 그 칸이 다른 파일로 옮겨 갔으면 그 자리는 새 파일과
@@ -190,7 +191,8 @@ fn read_for_source(
     Ok(fresh)
 }
 
-async fn conversation_archive_handler(backend: Arc<dyn Backend>, Query(params): Query<std::collections::HashMap<String, String>>) -> impl IntoResponse {
+async fn conversation_archive_handler(backend: Arc<dyn Backend>, headers: HeaderMap,
+    Query(params): Query<std::collections::HashMap<String, String>>) -> impl IntoResponse {
     let surface = params.get("surface").map(String::as_str).unwrap_or("");
     let offset = params.get("offset").and_then(|s| s.parse::<u64>().ok()).unwrap_or(0);
     let held = params.get("source").map(String::as_str).unwrap_or("");
@@ -212,7 +214,7 @@ async fn conversation_archive_handler(backend: Arc<dyn Backend>, Query(params): 
                 "machine_name":kasa_device::machines::self_label()}))
         })();
         let body = result.unwrap_or_else(|_| serde_json::json!({"ok":false,"error":"conversation_archive_unavailable"}));
-        return ([(header::CACHE_CONTROL, "no-store")], Json(body));
+        return ([(header::CACHE_CONTROL, "no-store")], packed_json(&headers, &body));
     }
     let result = (|| {
         anyhow::ensure!(!surface.is_empty(), "surface is required");
@@ -227,7 +229,39 @@ async fn conversation_archive_handler(backend: Arc<dyn Backend>, Query(params): 
             "reset":chunk.reset,"source":chunk.source,"address":identity,"machine_name":kasa_device::machines::self_label()}))
     })();
     let body = result.unwrap_or_else(|_| serde_json::json!({"ok":false,"error":"conversation_archive_unavailable"}));
-    ([(header::CACHE_CONTROL, "no-store")], Json(body))
+    ([(header::CACHE_CONTROL, "no-store")], packed_json(&headers, &body))
+}
+
+/// 이보다 짧은 답(긴 폴링이 실어 오는 덧붙은 몇 줄)은 줄여 봐야 얻는 게 없다.
+const PACK_FROM: usize = 16 << 10;
+
+/// 대화 기록 답. 기록은 JSON 줄 글이라 gzip 이 5~6배 준다 — 중계 너머 폰은 받는 바이트가 곧 기다리는 시간이다
+/// (앞 대화 한 쪽 1.4MB 가 250KB, 2026-12-11 실측). 받는 쪽이 gzip 을 받겠다고 할 때만 줄인다 — 데스크톱끼리의
+/// 원격 읽기(reqwest, gzip 기능 없음)는 그 머리를 안 보내 그대로 받는다.
+fn packed_json(headers: &HeaderMap, body: &serde_json::Value) -> axum::response::Response {
+    let bytes = serde_json::to_vec(body).unwrap_or_default();
+    let packed = (bytes.len() >= PACK_FROM && accepts_gzip(headers)).then(|| {
+        use std::io::Write as _;
+        let mut out = flate2::write::GzEncoder::new(Vec::with_capacity(bytes.len() / 4), flate2::Compression::default());
+        out.write_all(&bytes).and_then(|()| out.finish()).ok()
+    }).flatten();
+    let gzip = packed.is_some();
+    let mut response = packed.unwrap_or(bytes).into_response();
+    let h = response.headers_mut();
+    h.insert(header::CONTENT_TYPE, axum::http::HeaderValue::from_static("application/json"));
+    h.insert(header::VARY, axum::http::HeaderValue::from_static("accept-encoding"));
+    if gzip {
+        h.insert(header::CONTENT_ENCODING, axum::http::HeaderValue::from_static("gzip"));
+    }
+    response
+}
+
+fn accepts_gzip(headers: &HeaderMap) -> bool {
+    headers.get_all(header::ACCEPT_ENCODING).iter().filter_map(|v| v.to_str().ok()).flat_map(|v| v.split(',')).any(|item| {
+        let mut parts = item.split(';');
+        parts.next().is_some_and(|coding| coding.trim().eq_ignore_ascii_case("gzip"))
+            && !parts.any(|p| p.trim().strip_prefix("q=").and_then(|q| q.trim().parse::<f32>().ok()) == Some(0.0))
+    })
 }
 
 /// `GET /session-transcript-raw?id=<uuid>&cwd=<abs>` — a *past* (offline)
@@ -332,12 +366,12 @@ pub(super) fn routes(backend: &Arc<dyn Backend>) -> axum::Router {
         )
         .route(
             "/transcript-raw",
-            get(move |q: Query<std::collections::HashMap<String, String>>| {
-                transcript_raw_handler(transcript_raw_backend.clone(), q)
+            get(move |h: HeaderMap, q: Query<std::collections::HashMap<String, String>>| {
+                transcript_raw_handler(transcript_raw_backend.clone(), h, q)
             }),
         )
-        .route("/conversation-archive", get(move |q: Query<std::collections::HashMap<String, String>>| {
-            conversation_archive_handler(archive_backend.clone(), q)
+        .route("/conversation-archive", get(move |h: HeaderMap, q: Query<std::collections::HashMap<String, String>>| {
+            conversation_archive_handler(archive_backend.clone(), h, q)
         }))
         .route(
             "/session-transcript-raw",
@@ -383,7 +417,8 @@ pub(super) fn routes(backend: &Arc<dyn Backend>) -> axum::Router {
 mod tests {
     use super::*;
 
-    struct Archive;
+    /// `long` 이면 쪽마다 긴 기록을 준다 — 줄여 보내기가 창구까지 이어졌나 본다.
+    struct Archive { long: bool }
     impl Backend for Archive {
         fn list_workspaces(&self) -> anyhow::Result<Vec<kasa_socket::backend::WorkspaceInfo>> { Ok(vec![]) }
         fn current_workspace(&self) -> anyhow::Result<Option<kasa_socket::backend::WorkspaceInfo>> { Ok(None) }
@@ -398,8 +433,9 @@ mod tests {
         }
         fn transcript_archive_page(&self, _: &str, ask: &kasa_socket::backend::HistoryAsk) -> anyhow::Result<kasa_socket::backend::HistoryPage> {
             let end = ask.before.unwrap_or(900);
+            let raw = if self.long { "{\"type\":\"user\"}\n".repeat(4096) } else { format!("before {end}\n") };
             Ok(kasa_socket::backend::HistoryPage {
-                chunk: kasa_socket::backend::TranscriptChunk { raw: format!("before {end}\n"), offset: end, reset: ask.before.is_none(), source: "s.jsonl".into() },
+                chunk: kasa_socket::backend::TranscriptChunk { raw, offset: end, reset: ask.before.is_none(), source: "s.jsonl".into() },
                 start: Some(end.saturating_sub(300)),
             })
         }
@@ -407,7 +443,7 @@ mod tests {
 
     async fn archive(query: &[(&str, &str)]) -> serde_json::Value {
         let params = query.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
-        let response = conversation_archive_handler(Arc::new(Archive), Query(params)).await.into_response();
+        let response = conversation_archive_handler(Arc::new(Archive { long: false }), HeaderMap::new(), Query(params)).await.into_response();
         serde_json::from_slice(&axum::body::to_bytes(response.into_body(), 1 << 20).await.unwrap()).unwrap()
     }
 
@@ -422,6 +458,34 @@ mod tests {
         assert_eq!(older["archive_version"], 1);
         let whole = archive(&[("surface", "%1"), ("offset", "0")]).await;
         assert_eq!((whole["raw"].as_str(), whole.get("start")), (Some("first\n"), None));
+    }
+
+    /// 중계 너머 폰은 받는 바이트가 곧 기다림이다 — gzip 을 받겠다는 쪽에만, 긴 답만 줄인다.
+    #[tokio::test]
+    async fn a_long_transcript_answer_is_gzipped_only_for_a_client_that_takes_gzip() {
+        use std::io::Read as _;
+        use tower::ServiceExt as _;
+        async fn ask(long: bool, encoding: Option<&str>) -> (Option<String>, Vec<u8>) {
+            let backend: Arc<dyn Backend> = Arc::new(Archive { long });
+            let mut request = axum::http::Request::get("/conversation-archive?surface=%251&page=1");
+            if let Some(encoding) = encoding { request = request.header(header::ACCEPT_ENCODING, encoding); }
+            let response = routes(&backend).oneshot(request.body(axum::body::Body::empty()).unwrap()).await.unwrap();
+            let coding = response.headers().get(header::CONTENT_ENCODING).map(|v| v.to_str().unwrap().to_string());
+            (coding, axum::body::to_bytes(response.into_body(), 1 << 20).await.unwrap().to_vec())
+        }
+        let (coding, packed) = ask(true, Some("deflate, gzip;q=0.8, br")).await;
+        assert_eq!(coding.as_deref(), Some("gzip"));
+        let mut text = String::new();
+        flate2::read::GzDecoder::new(&packed[..]).read_to_string(&mut text).unwrap();
+        let page: serde_json::Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(page["raw"].as_str().map(str::len), Some(4096 * 16));
+        assert!(packed.len() < 4096);
+
+        for (long, encoding) in [(true, None), (true, Some("gzip;q=0, br")), (false, Some("gzip"))] {
+            let (coding, plain) = ask(long, encoding).await;
+            assert_eq!(coding, None);
+            assert_eq!(serde_json::from_slice::<serde_json::Value>(&plain).unwrap()["ok"], true);
+        }
     }
 
     /// 칸 번호는 다음 칸이 물려받고, 칸은 세션을 갈아탄다 — 옛 파일의 자리로 새 파일을 읽으면 중간부터 이어
