@@ -137,6 +137,41 @@ const _fontFamily = 'TermMono';
 const _fontFallback = ['TermHangul', 'TermSymbol', 'Menlo', 'Apple Symbols'];
 const _lineHeight = 1.2;
 
+/// 좁은 pane(42열)은 기본 글꼴이면 폰 폭의 2/3 만 쓰고 글자도 작다 — pane 열 수가 폰
+/// 열 수보다 적으면 글꼴을 키워 그 열 수가 폭을 채우게 한다(상한은 `_maxFont`). 넓은 pane 은
+/// 기본 글꼴로 접는다.
+/// 키우는 상한. 22 이던 때는 30열짜리 pane(맥미니 창을 다섯으로 쪼갠 것)이 폰 폭을
+/// 꽉 채우는 광고판 글씨가 됐다 — 「데스크톱 화면 그대로」가 읽히지 않는 화면이 됐다.
+/// 17 이면 42열 pane 은 전과 같고, 그보다 좁은 pane 만 왼쪽에 보통 크기로 선다.
+const _maxFont = 17.0;
+
+/// 넓은 pane(폰 열 수 이상)을 접을 때 기준으로 삼는 열 수 — 데스크톱의 보통 학생
+/// pane(42열)과 같다. 전에는 넓은 pane 을 **기본 글꼴**로 접어, 늘 넓은 pane 에서 도는
+/// 코덱스가 폰에서 42열 클로드보다 글자가 한 치수 작았다(2026-09-07 지시 「코덱스도
+/// 모바일에서 비율 조정」). 같은 폰에서 pane 폭에 따라 글자 크기가 달라질 이유가 없다 —
+/// 42열을 맞출 때와 같은 글꼴로 접어 두 화면의 비율을 맞춘다.
+const _refCols = 42;
+
+/// 넓은 pane 의 접기 글꼴 — `_refCols` 열이 폰 폭을 채우는 크기(상한 `_maxFont`).
+double _wideFont(double maxWidth, _CellMetrics base) {
+  final ratio = base.width / base.fontSize;
+  return (maxWidth / (_refCols * ratio)).clamp(base.fontSize, _maxFont);
+}
+
+_CellMetrics? _phoneBase;
+_CellMetrics? _phoneCell;
+
+/// 폰 화면이 접지 않고 담을 열·줄 — 원본이 이 크기면 넓은 pane 접기 글꼴로 꼭 맞는다. 터미널 보기와 명령 묶음의
+/// 전체 화면 보기가 같은 크기를 쥐도록 여기서만 잰다.
+(int, int) phoneViewport(double width, double height, {double fontSize = 13}) {
+  final base = _phoneBase?.fontSize == fontSize ? _phoneBase! : (_phoneBase = _CellMetrics(fontSize));
+  final size = _wideFont(width, base);
+  final cell = _phoneCell != null && (_phoneCell!.fontSize - size).abs() < 0.01
+      ? _phoneCell!
+      : (_phoneCell = _CellMetrics(size));
+  return (math.max(2, (width / cell.width).floor()), math.max(1, (height / cell.height).floor()));
+}
+
 class _CellMetrics {
   factory _CellMetrics(double fontSize) {
     final cell = _measure('M', fontSize);
@@ -671,8 +706,8 @@ class WrappedCanvas extends StatefulWidget {
   });
 
   /// 대체 화면(Claude 전체 화면·vim)이다. 지난 줄이 없어 화면보다 짧으면 바닥 대신 위에 붙인다 —
-  /// 폰은 보기만 해서는 원본 크기를 안 바꾸니 데스크톱 칸이 작으면(24×15) 그 줄 수뿐이고, 바닥에
-  /// 앉히면 위쪽이 통째로 빈다. 터미널이 대체 화면을 그리는 자리(맨 위)와도 같다.
+  /// 데스크톱이 크기를 되찾아 칸이 작으면(24×15) 그 줄 수뿐이고, 바닥에 앉히면 위쪽이 통째로 빈다.
+  /// 터미널이 대체 화면을 그리는 자리(맨 위)와도 같다.
   final bool fullScreen;
   final ValueChanged<String>? onOpenLink;
 
@@ -775,14 +810,6 @@ class _WrappedCanvasState extends State<WrappedCanvas> {
   (int, int)? _reported;
   final _wheel = _WheelDrag();
 
-  /// 좁은 pane(42열)은 기본 글꼴이면 폰 폭의 2/3 만 쓰고 글자도 작다 — pane 열 수가 폰
-  /// 열 수보다 적으면 글꼴을 키워 그 열 수가 폭을 채우게 한다(상한은 `_maxFont`). 넓은 pane 은
-  /// 기본 글꼴로 접는다.
-  /// 키우는 상한. 22 이던 때는 30열짜리 pane(맥미니 창을 다섯으로 쪼갠 것)이 폰 폭을
-  /// 꽉 채우는 광고판 글씨가 됐다 — 「데스크톱 화면 그대로」가 읽히지 않는 화면이 됐다.
-  /// 17 이면 42열 pane 은 전과 같고, 그보다 좁은 pane 만 왼쪽에 보통 크기로 선다.
-  static const _maxFont = 17.0;
-
   @override
   void didUpdateWidget(WrappedCanvas old) {
     super.didUpdateWidget(old);
@@ -818,22 +845,8 @@ class _WrappedCanvasState extends State<WrappedCanvas> {
   /// 좁은 pane 에 맞춰 키운 글꼴인가 — 그때는 열 수를 pane 열 수와 **정확히** 맞춘다.
   bool _fitsPane(double maxWidth) => _fitSize(maxWidth) != null;
 
-  /// 넓은 pane(폰 열 수 이상)을 접을 때 기준으로 삼는 열 수 — 데스크톱의 보통 학생
-  /// pane(42열)과 같다. 전에는 넓은 pane 을 **기본 글꼴**로 접어, 늘 넓은 pane 에서 도는
-  /// 코덱스가 폰에서 42열 클로드보다 글자가 한 치수 작았다(2026-09-07 지시 「코덱스도
-  /// 모바일에서 비율 조정」). 같은 폰에서 pane 폭에 따라 글자 크기가 달라질 이유가 없다 —
-  /// 42열을 맞출 때와 같은 글꼴로 접어 두 화면의 비율을 맞춘다.
-  static const _refCols = 42;
-
-  /// 넓은 pane 의 접기 글꼴 — `_refCols` 열이 폰 폭을 채우는 크기(상한 `_maxFont`).
-  double _wideSize(double maxWidth) {
-    final ratio = _base.width / _base.fontSize;
-    final size = maxWidth / (_refCols * ratio);
-    return size.clamp(widget.fontSize, _maxFont);
-  }
-
   _CellMetrics _wideMetrics(double maxWidth) {
-    final size = _wideSize(maxWidth);
+    final size = _wideFont(maxWidth, _base);
     final cached = _wide;
     if (cached != null && (cached.fontSize - size).abs() < 0.01) return cached;
     return _wide = _CellMetrics(size);
@@ -894,13 +907,9 @@ class _WrappedCanvasState extends State<WrappedCanvas> {
               wrapCols: cols,
             );
       final animated = live is StyledGrid && live.animated;
-      // 넓은 pane 을 접는 글꼴로 잰다 — 원본이 이 크기가 되면 [_fitSize] 가 같은 글꼴을 고른다.
-      final wide = _wideMetrics(constraints.maxWidth);
+      // 원본이 이 크기가 되면 [_fitSize] 가 같은 글꼴을 고른다.
       final viewport = constraints.hasBoundedHeight
-          ? (
-              math.max(2, (constraints.maxWidth / wide.width).floor()),
-              math.max(1, (constraints.maxHeight / wide.height).floor()),
-            )
+          ? phoneViewport(constraints.maxWidth, constraints.maxHeight, fontSize: widget.fontSize)
           : null;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;

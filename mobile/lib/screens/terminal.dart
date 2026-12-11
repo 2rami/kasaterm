@@ -717,9 +717,9 @@ class _TerminalScreenState extends State<TerminalScreen> {
       final blocks = _canBlocks(pane);
       final second = canChat || blocks;
       final chat = second && _facing.value == PaneView.chat;
-      // 폰 폭으로 접어 보는 터미널에서 친 동안만 원본 격자를 폰 크기로 쥔다(TermSession.holdViewport).
-      // 셸 칸은 쥐지 않는다 — 명령 묶음·줄여 보기로 원본 크기 없이 그린다(docs/mirror-render.md).
-      final hold = !chat && !blocks;
+      // 터미널 보기가 떠 있는 동안 원본 격자를 폰 크기로 쥔다(TermSession.holdViewport) — 데스크톱 폭 TUI 를 접으면 깨진다.
+      // 명령 묶음은 원본 크기 없이 그리지만, 전체 화면 프로그램(vim·htop)이 도는 동안은 원본 격자를 보이므로 그때도 쥔다.
+      final hold = !chat || (blocks && s.grid.alt);
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) s.holdViewport = hold;
       });

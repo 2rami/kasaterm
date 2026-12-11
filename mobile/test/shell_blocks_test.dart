@@ -377,7 +377,7 @@ void main() {
     );
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
-    expect(session.held, isFalse, reason: '셸 칸은 명령 묶음·줄여 보기로 원본 크기 없이 그린다');
+    expect(session.held, isFalse, reason: '명령 묶음은 원본 크기 없이 그린다');
     expect(find.byType(ShellBlocksView), findsOneWidget);
     expect(find.byTooltip('터미널로 보기'), findsOneWidget);
     expect(find.text('cargo build --release'), findsWidgets, reason: '카드와 추천 칩');
@@ -385,6 +385,9 @@ void main() {
     await tester.tap(find.byType(SendButton).last);
     await tester.pump(const Duration(milliseconds: 50));
     expect(server.replies, ['git status']);
+    await tester.tap(find.byTooltip('터미널로 보기'));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(session.held, isTrue, reason: '터미널 보기는 폰 크기를 쥐어 TUI 가 폰 폭으로 그린다');
     // 세션은 화면이 닫으며 놓는다.
     await tester.pumpWidget(const SizedBox());
   });

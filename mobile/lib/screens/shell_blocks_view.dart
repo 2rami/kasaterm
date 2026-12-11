@@ -486,12 +486,23 @@ class _ShellBlocksViewState extends State<ShellBlocksView> {
           ),
         ),
         Expanded(
-          child: GridCanvas(
-            onOpenLink: (href) => showResultLink(context, widget.server, href, cwd: widget.pane.cwd, machine: widget.pane.machine),
-            grid: s.grid,
-            version: s.grid.version,
-            palette: palette,
-            contain: true,
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              // 전체 화면 프로그램이 도는 동안 터미널 화면이 이 크기를 쥔다(TermSession.holdViewport) — 폰 폭으로 그리게.
+              if (constraints.hasBoundedHeight) {
+                final (cols, rows) = phoneViewport(constraints.maxWidth, constraints.maxHeight);
+                WidgetsBinding.instance.addPostFrameCallback((_) {
+                  if (mounted) s.setViewport(cols, rows);
+                });
+              }
+              return GridCanvas(
+                onOpenLink: (href) => showResultLink(context, widget.server, href, cwd: widget.pane.cwd, machine: widget.pane.machine),
+                grid: s.grid,
+                version: s.grid.version,
+                palette: palette,
+                contain: true,
+              );
+            },
           ),
         ),
       ],
