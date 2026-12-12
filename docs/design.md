@@ -349,7 +349,8 @@ Claude·Codex 가 똑같이 읽는다 — 메시지마다 문맥을 다는 훅�
   [Apple의 백그라운드 알림 동작](https://developer.apple.com/documentation/usernotifications/pushing-background-updates-to-your-app).
 - 종류는 `done` · `waiting:permission` · `waiting:question` · `waiting:blocked`(막힘). 소리는 둘뿐이다 — 알림 확장이 `waiting*` 에
   고를 것 소리(상승 3음 `kasa-wait.caf`), `done` 에 끝냄 소리(2음 `kasa-done.caf`)를 고르고, 그 밖(학생이 「이 폰」으로 연 페이지
-  `note:link`·카사브라우저 깨우기)은 소리 없이 띄운다. 옛 관문이 막힘 종류를 거절하면 같은 알림 ID를 `done` 종류로 다시 제출한다.
+  `note:link`·카사브라우저 깨우기)은 소리 없이 띄운다. 카사브라우저 깨우기는 「카사브라우저 앱을 열어 주세요」이고, 로그인 부탁
+  (`kb phone-login`)이면 「에이전트가 폰에서 <사이트> 로그인을 부탁했어요」로 사이트를 밝힌다 — 그 부탁은 앞 깨우기의 1분 사이 두기에 묻히지 않는다. 옛 관문이 막힘 종류를 거절하면 같은 알림 ID를 `done` 종류로 다시 제출한다.
 - 세션의 보고와 사람이 답해야 하는 요청은 원본 기기의 종 목록에 남긴다(`kasa_students::notes`, 아래 「학생 쪽지」).
   디스크 경고는 시스템 푸시로 전달한다.
 - 아이콘 자리에 보낸 학생 얼굴(대화 알림). 이 기기에 맡긴 폰은 `<서버>/term/avatar/<slug>.png`, 계정 폰은 관문이 맡아 둔 그림
