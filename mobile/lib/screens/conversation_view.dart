@@ -42,6 +42,7 @@ class ChatComposer extends StatelessWidget {
     this.leading,
     this.onStop,
     this.photos = const [],
+    this.onRemovePhoto,
     this.hint = '메시지 보내기',
     this.stopTip = '멈추기 (esc)',
     this.command = false,
@@ -68,6 +69,9 @@ class ChatComposer extends StatelessWidget {
   /// 입력상자에 붙여 두고 아직 안 보낸 사진 — 대화 보기는 상자의 `[Image #1]` 이 안 보인다.
   final List<Uint8List> photos;
 
+  /// 붙인 사진 하나 빼기(몇째인지). 없으면 미리보기에 X 가 없다.
+  final ValueChanged<int>? onRemovePhoto;
+
   /// 작업 중일 때만 — esc 로 멈춘다.
   final VoidCallback? onStop;
 
@@ -79,7 +83,7 @@ class ChatComposer extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (photos.isNotEmpty) _PendingPhotos(photos),
+        if (photos.isNotEmpty) _PendingPhotos(photos, onRemove: enabled ? onRemovePhoto : null),
         _row(),
       ],
     ),
@@ -130,8 +134,9 @@ class ChatComposer extends StatelessWidget {
 }
 
 class _PendingPhotos extends StatelessWidget {
-  const _PendingPhotos(this.photos);
+  const _PendingPhotos(this.photos, {this.onRemove});
   final List<Uint8List> photos;
+  final ValueChanged<int>? onRemove;
 
   @override
   Widget build(BuildContext context) => Padding(
@@ -148,15 +153,7 @@ class _PendingPhotos extends StatelessWidget {
                 children: [
                   for (final (i, p) in photos.indexed) ...[
                     if (i > 0) const SizedBox(width: Look.groupTitleGap),
-                    ClipRRect(
-                      borderRadius: Look.smallCorners,
-                      child: Image.memory(
-                        p,
-                        width: Look.attachThumb,
-                        height: Look.attachThumb,
-                        fit: BoxFit.cover,
-                      ),
-                    ),
+                    _thumb(p, i),
                   ],
                 ],
               ),
@@ -174,6 +171,42 @@ class _PendingPhotos extends StatelessWidget {
       ),
     ),
   );
+
+  // 48 칸 전체가 누름 영역(44 이상)이고 X 는 표시다 — 칸 밖으로 X 를 내밀면 옆으로 미는 줄이 잘라 못 누른다.
+  Widget _thumb(Uint8List p, int i) {
+    final image = ClipRRect(
+      borderRadius: Look.smallCorners,
+      child: Image.memory(p, width: Look.attachThumb, height: Look.attachThumb, fit: BoxFit.cover),
+    );
+    final remove = onRemove;
+    if (remove == null) return image;
+    return Tooltip(
+      message: '사진 빼기',
+      child: Semantics(
+        button: true,
+        label: '사진 ${i + 1} 빼기',
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () => remove(i),
+          child: Stack(
+            children: [
+              image,
+              Positioned(
+                top: 3,
+                right: 3,
+                child: Container(
+                  width: 20,
+                  height: 20,
+                  decoration: const BoxDecoration(color: Color(0x99000000), shape: BoxShape.circle),
+                  child: const Icon(Icons.close, size: 14, color: Colors.white),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 /// 한 pane 의 대화를 말풍선으로. 격자 소켓(`session`)은 그대로 살려 두고 화면 글에서

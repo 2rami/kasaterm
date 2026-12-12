@@ -135,6 +135,42 @@ void main() {
     semantics.dispose();
   });
 
+  testWidgets('대화 보기: X 로 사진 하나를 빼면 상자를 비우고 남은 사진만 다시 붙인다', (tester) async {
+    final semantics = tester.ensureSemantics();
+    final (server, session) = await _openChat(tester);
+    for (var i = 0; i < 2; i++) {
+      await tester.tap(find.byTooltip('사진 첨부'));
+      await tester.pump();
+      await tester.pump();
+    }
+    expect(server.pasted, 2);
+    expect(find.bySemanticsLabel(RegExp('보낼 사진 2장')), findsOneWidget);
+
+    await tester.tap(find.bySemanticsLabel('사진 1 빼기'));
+    await tester.pump();
+    await tester.pump(TermSession.enterGap);
+    await tester.pump();
+    expect(session.entered, ['\x05\x15']);
+    expect(server.pasted, 3, reason: '남은 한 장만 다시');
+    expect(find.bySemanticsLabel(RegExp('보낼 사진 1장')), findsOneWidget);
+
+    await tester.tap(find.bySemanticsLabel('사진 1 빼기'));
+    await tester.pump();
+    await tester.pump(TermSession.enterGap);
+    await tester.pump();
+    expect(session.entered, ['\x05\x15', '\x05\x15']);
+    expect(server.pasted, 3);
+    expect(find.text('보내면 함께 가요'), findsNothing);
+
+    // 다 뺐으니 보내기는 글만 — 상자를 건드리는 사진 길을 안 탄다.
+    await tester.enterText(find.byType(TextField), '사진 없이');
+    await tester.tap(find.byTooltip('보내기'));
+    await tester.pump();
+    expect(server.chatted, ['사진 없이']);
+    await _close(tester);
+    semantics.dispose();
+  });
+
   testWidgets('대화 보기: 사진만 보내면 Enter 하나', (tester) async {
     final (server, session) = await _openChat(tester);
     await tester.tap(find.byTooltip('사진 첨부'));

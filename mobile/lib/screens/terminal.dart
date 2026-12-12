@@ -984,6 +984,7 @@ class _TerminalScreenState extends State<TerminalScreen> {
                       leading: _photoButton(s, pane, chat: true),
                       // 숨은 동안은 미리보기를 풀지 않는다 — 보이는 순간 다시 그린다.
                       photos: chat ? _pendingPhotos : const [],
+                      onRemovePhoto: _removePhoto,
                       onStop: pane.isBusy && s.canSend
                           ? () => s.sendText('\x1b')
                           : null,
@@ -1041,6 +1042,40 @@ class _TerminalScreenState extends State<TerminalScreen> {
         ),
     ],
   );
+
+  /// 붙인 사진은 원본 입력상자에 `[Image #N]` 으로 이미 들어가 있고 하나만 골라 지울 길이 없다 — 상자를 비우고(^E^U)
+  /// 남은 사진을 다시 붙인다. 대화 보기의 글은 폰 입력칸에 있으니 상자에는 사진 자리표뿐이다.
+  Future<void> _removePhoto(int index) async {
+    if (_sending || _attaching || index >= _pendingPhotos.length) return;
+    final session = _session;
+    final pane = _pane;
+    if (!session.canSend) {
+      _toast('다시 연결되면 뺄 수 있어요.');
+      return;
+    }
+    setState(() {
+      _attaching = true;
+      _pendingPhotos.removeAt(index);
+    });
+    final keep = List.of(_pendingPhotos);
+    var pasted = 0;
+    try {
+      session.sendText('\x05\x15');
+      // 지우기는 소켓, 붙이기는 HTTP 라 순서가 보장되지 않는다 — 붙인 사진이 먼저 닿으면 지우기에 같이 쓸린다.
+      await Future<void>.delayed(TermSession.enterGap);
+      for (final photo in keep) {
+        await widget.server.pasteImage(pane.id, photo, machine: pane.machine);
+        pasted++;
+      }
+    } on ServerException catch (e) {
+      if (mounted) {
+        setState(() => _pendingPhotos.removeRange(pasted, _pendingPhotos.length));
+        _toast('남은 사진을 다시 붙이지 못했어요 — ${e.message}');
+      }
+    } finally {
+      if (mounted) setState(() => _attaching = false);
+    }
+  }
 
   Widget _photoButton(TermSession s, Pane pane, {bool chat = false}) => PhotoAttachmentButton(
     server: widget.server,
