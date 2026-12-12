@@ -258,6 +258,9 @@ class _ConversationViewState extends State<ConversationView> {
   String? _error;
   bool _awayFromBottom = false;
 
+  /// 위로 올려 보는 동안 맨 위에 붙인 사람 말 — 화면 맨 위 줄이 든 턴의 말이고, 그 말의 위 끝이 화면 위로 밀렸을 때만.
+  ChatBubble? _pinned;
+
   /// 원본의 첫 답은 기록 꼬리 512KB(`socket.rs TRANSCRIPT_TAIL`)라 그보다 긴 대화는 앞이 빠진다 — 맨 위에 닿으면
   /// 저장본 창구에서 한 쪽씩 거슬러 받아 앞에 붙인다. 저장본 꼴은 시각을 남겨 말풍선 시계가 그대로다(`history=1` 은 걷는다).
   static const _tailBytes = 512 * 1024;
@@ -531,6 +534,7 @@ class _ConversationViewState extends State<ConversationView> {
   void _onScroll() {
     final away = _scroll.hasClients && _scroll.offset > 240;
     if (away != _awayFromBottom) setState(() => _awayFromBottom = away);
+    _updatePin();
     // 거꾸로 선 목록이라 맨 위까지 남은 거리가 extentAfter 다. 맨 위에 닿기 몇 화면 전에 미리 받아 두어 올리는
     // 손가락이 「불러오는 중」에 걸리지 않게 한다.
     if (_olderAvailable && !_olderLoading && _olderError == null && _scroll.hasClients &&
@@ -685,8 +689,19 @@ class _ConversationViewState extends State<ConversationView> {
     return false;
   }
 
+  /// 데스크톱 대화 보기와 같다 — 위로 올려 보는 동안만 붙이고, 맨 아래에선 「맨 아래로」처럼 걷는다.
+  void _updatePin() {
+    final pin = _awayFromBottom && !widget.asksOnly ? _topWhere(_isPrompt, cut: true) : null;
+    if (!identical(pin, _pinned) && mounted) setState(() => _pinned = pin as ChatBubble?);
+  }
+
+  static bool _isPrompt(Object r) => r is ChatBubble && r.user && !r.sending && !r.queued;
+
   /// [wanted] 가운데 화면 맨 위 줄을 품은 칸 — 맨 위 줄의 칸에서 거슬러 올라가 처음 만나는 것.
-  Object? _topOf(Set<Object> wanted) {
+  Object? _topOf(Set<Object> wanted) => _topWhere((r) => wanted.any((w) => identical(w, r)));
+
+  /// [cut] 이면 맨 위 줄의 칸은 위 끝이 화면 위로 밀렸을 때만 든다 — 위 끝이 보이면 붙일 까닭이 없다.
+  Object? _topWhere(bool Function(Object) wanted, {bool cut = false}) {
     if (!_scroll.hasClients || !mounted) return null;
     final view = context.findRenderObject();
     if (view is! RenderBox || !view.attached) return null;
@@ -699,11 +714,11 @@ class _ConversationViewState extends State<ConversationView> {
       final y = box.localToGlobal(Offset.zero).dy;
       if (y + box.size.height <= top) continue;
       // 맨 위를 덮은 칸이 열쇠 없는 도구 묶음이면 그 앞 칸부터.
-      start = y <= top ? i : i - 1;
+      start = (cut ? y < top - 2 : y <= top) ? i : i - 1;
       break;
     }
     for (var i = start ?? -1; i >= 0; i--) {
-      if (wanted.any((w) => identical(w, list[i]))) return list[i];
+      if (wanted(list[i])) return list[i];
     }
     return null;
   }
@@ -1012,6 +1027,8 @@ class _ConversationViewState extends State<ConversationView> {
     final md = _markdownStyle(theme);
     final extra = typing ? 1 : 0;
     final older = !widget.readOnly && (_olderAvailable || _olderLoading || _olderError != null);
+    // 위로 올려 둔 채 새 줄이 붙거나 앞 쪽이 붙으면 손가락 없이도 맨 위 줄의 턴이 바뀐다.
+    if (_awayFromBottom) WidgetsBinding.instance.addPostFrameCallback((_) => _updatePin());
     return LayoutBuilder(
       builder: (context, box) {
         final maxBubble = box.maxWidth * 0.8;
@@ -1054,6 +1071,17 @@ class _ConversationViewState extends State<ConversationView> {
                 return row is ChatItem ? KeyedSubtree(key: _rowKeys[row] ??= GlobalKey(), child: built) : built;
               },
             ),
+            if (_pinned case final pin?)
+              Positioned(
+                left: 0,
+                right: 0,
+                top: 0,
+                child: _PinnedPrompt(
+                  bubble: pin,
+                  sender: pin.mine ? null : _senderAccent(pin.from),
+                  onTap: () => unawaited(_rowToTop(pin)),
+                ),
+              ),
             if (_awayFromBottom)
               Positioned(
                 right: 12,
@@ -1205,6 +1233,80 @@ String? selectedBubbleText(RenderBox box, SelectionGeometry geometry) {
 
   final first = at(rects.first.center);
   return first != null && identical(first, at(rects.last.center)) ? first.text : null;
+}
+
+/// 위로 올려 보는 동안 맨 위에 붙는 그 턴의 사람 말(데스크톱 대화 보기의 맨 위 줄과 같다). 누르면 그 말풍선으로 올라간다.
+class _PinnedPrompt extends StatelessWidget {
+  const _PinnedPrompt({required this.bubble, required this.onTap, this.sender});
+
+  final ChatBubble bubble;
+  final VoidCallback onTap;
+
+  /// 다른 학생이 넣은 말이면 그 학생 색.
+  final Color? sender;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final text = bubble.text.trim().replaceAll(RegExp(r'\s*\n\s*'), ' ');
+    final photos = bubble.images.length + bubble.omittedImages;
+    final mark = bubble.mine ? scheme.primary : sender ?? scheme.onSurfaceVariant;
+    final ground = theme.scaffoldBackgroundColor;
+    // 바탕 띠가 뒤 글을 가린다 — 카드 둘레로 지나가는 글 조각이 비치면 어수선했다.
+    return ColoredBox(
+      color: ground,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(8, 6, 8, 6),
+        child: Material(
+          color: Color.alphaBlend(mark.withValues(alpha: 0.14), ground),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Look.radius)),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: onTap,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: Look.tap),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(10, 8, 6, 8),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 3,
+                      height: 30,
+                      decoration: BoxDecoration(color: mark, borderRadius: BorderRadius.circular(2)),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text.rich(
+                        TextSpan(children: [
+                          if (!bubble.mine && bubble.from != null)
+                            TextSpan(
+                              text: '${bubble.from} · ',
+                              style: TextStyle(color: mark, fontWeight: FontWeight.w600),
+                            ),
+                          TextSpan(text: text.isNotEmpty ? text : '그림 $photos장'),
+                        ]),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 14, height: 1.35, color: scheme.onSurface),
+                      ),
+                    ),
+                    Semantics(
+                      label: '그 말로 올라가기',
+                      child: SizedBox(
+                        width: 32,
+                        child: Icon(Icons.north, size: 18, color: scheme.onSurfaceVariant),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 class _Bubble extends StatelessWidget {
