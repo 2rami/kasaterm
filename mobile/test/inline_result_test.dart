@@ -7,6 +7,7 @@ import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:kasaterm_mobile/image_viewer.dart';
 import 'package:kasaterm_mobile/inline_card_visibility.dart';
 import 'package:kasaterm_mobile/inline_result.dart';
 import 'package:kasaterm_mobile/server.dart';
@@ -249,5 +250,61 @@ void main() {
     await tester.tap(find.byIcon(Icons.visibility_outlined));
     await tester.pump();
     expect(find.text('가려짐'), findsOneWidget);
+  });
+
+  testWidgets('그림을 누르면 화면 가득 열리고, 두 번 누르면 키우고, 원래 크기에서 아래로 밀면 닫힌다', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final png = File('test/fixtures/inline-result.png').readAsBytesSync();
+    final server = Server(
+      Uri.parse('https://example.test/u/fixture/'),
+      client: MockClient((req) async => http.Response.bytes(png, 200, headers: {'content-type': 'image/png'})),
+    );
+    addTearDown(server.close);
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: SingleChildScrollView(
+          child: InlineResultBody(
+            server: server,
+            text: block(),
+            style: MarkdownStyleSheet(),
+            onLink: (_) {},
+          ),
+        ),
+      ),
+    ));
+    // 받기와 그림 풀기는 진짜 시간이 흘러야 끝난다 — 풀기 전의 그림은 크기가 0 이라 누를 데가 없다.
+    final shown = find.bySemanticsLabel('결과 이미지');
+    for (var i = 0; i < 40 && (shown.evaluate().isEmpty || tester.getSize(shown).height < 10); i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 25)));
+      await tester.pump();
+    }
+    await tester.tap(shown);
+    await tester.pumpAndSettle();
+    expect(find.byType(ImageViewerScreen), findsOneWidget);
+
+    final viewer = find.byType(InteractiveViewer);
+    double scale() => tester.widget<InteractiveViewer>(viewer).transformationController!.value.getMaxScaleOnAxis();
+    final center = tester.getCenter(viewer);
+    await tester.tapAt(center);
+    await tester.pump(const Duration(milliseconds: 50));
+    await tester.tapAt(center);
+    await tester.pumpAndSettle();
+    expect(scale(), closeTo(2.5, 0.01));
+
+    // 키운 동안 끌면 그림이 옮겨질 뿐 닫히지 않는다.
+    await tester.drag(viewer, const Offset(0, 300));
+    await tester.pumpAndSettle();
+    expect(find.byType(ImageViewerScreen), findsOneWidget);
+
+    await tester.tapAt(center);
+    await tester.pump(const Duration(milliseconds: 50));
+    await tester.tapAt(center);
+    await tester.pumpAndSettle();
+    expect(scale(), closeTo(1, 0.01));
+    await tester.drag(viewer, const Offset(0, 200));
+    await tester.pumpAndSettle();
+    expect(find.byType(ImageViewerScreen), findsNothing);
   });
 }

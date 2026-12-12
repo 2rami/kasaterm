@@ -7,6 +7,7 @@ import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'chat_markdown.dart';
 import 'inline_card_visibility.dart';
 import 'inline_media.dart';
+import 'image_viewer.dart';
 import 'server.dart';
 
 class InlineResultPart {
@@ -261,12 +262,16 @@ class _InlineResultImageState extends State<InlineResultImage> {
           ),
         );
       }
-      final image = Image.memory(
-        snapshot.data!,
-        fit: BoxFit.contain,
-        alignment: Alignment.centerLeft,
-        semanticLabel: '결과 이미지',
-        errorBuilder: (_, _, _) => _failed(),
+      final bytes = snapshot.data!;
+      final image = GestureDetector(
+        onTap: () => Navigator.of(context).push(ImageViewerScreen.route(bytes, label: '결과 이미지')),
+        child: Image.memory(
+          bytes,
+          fit: BoxFit.contain,
+          alignment: Alignment.centerLeft,
+          semanticLabel: '결과 이미지',
+          errorBuilder: (_, _, _) => _failed(),
+        ),
       );
       return ConstrainedBox(
         constraints: const BoxConstraints(maxHeight: 360),

@@ -8,6 +8,7 @@ import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 
 import '../background_grace.dart';
 import '../chat_markdown.dart';
+import '../image_viewer.dart';
 import '../inline_result.dart';
 import '../conversation.dart';
 import '../conversation_cache.dart';
@@ -1610,13 +1611,7 @@ class _Photo extends StatelessWidget {
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.only(bottom: 6),
     child: GestureDetector(
-      onTap: () => showDialog<void>(
-        context: context,
-        builder: (ctx) => GestureDetector(
-          onTap: () => Navigator.of(ctx).pop(),
-          child: InteractiveViewer(child: Image.memory(bytes)),
-        ),
-      ),
+      onTap: () => Navigator.of(context).push(ImageViewerScreen.route(bytes, label: '보낸 사진')),
       child: ClipRRect(
         borderRadius: Look.corners,
         child: ConstrainedBox(
