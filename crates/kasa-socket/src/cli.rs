@@ -2067,6 +2067,7 @@ const HELP_GROUPS: &[(&str, &[&str])] = &[
         "paste [--show] | paste --into [%N] | paste --env VAR -- <명령…>   읽기 · 값을 안 보고 붙이기 · 환경변수로",
         "open <url>                                사람이 보는 브라우저로(어느 기기인지는 사람이 고른다)",
         "phone browser open <url> | shot [--out 경로] | text | url | eval <JS> | back | forward | reload [--timeout 초]   (카사브라우저 폰 앱)",
+        "                                          폰 로그인을 데스크톱 탭으로 옮기는 일은 kb command phone.login(카사브라우저가 열쇠를 쥔다)",
         "                                          별도 카사브라우저 폰 앱에서 실행한다. 꺼져 있으면 카사텀 폰 앱으로 알림을 보낸다",
     ]),
     ("기기·네트워크", &[
@@ -2619,7 +2620,7 @@ fn build_request(cmd: &str, args: &[String]) -> Result<Request> {
                 }
             }
             let op = positional.first().cloned()
-                .ok_or_else(|| anyhow!("phone browser 다음에 open|shot|text|url|eval|back|forward|reload"))?;
+                .ok_or_else(|| anyhow!("phone browser 다음에 open|shot|text|url|eval|back|forward|reload|login"))?;
             let mut arg = positional[1..].join(" ");
             if op == "shot" {
                 let path = out.unwrap_or_else(|| format!("phone-shot-{}.png", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)));
@@ -4709,6 +4710,9 @@ mod tests {
         assert!(std::path::Path::new(path).is_absolute() && path.ends_with(".png"), "{path}");
         assert_eq!(shot.params["timeout_ms"], 60_000);
         assert!(super::build_request("phone:browser", &[]).is_err());
+        let login = super::build_request("phone:browser", &["login".into(), r#"{"url":"https://example.com/"}"#.into(), "--timeout".into(), "600".into()]).unwrap();
+        assert_eq!((login.params["op"].as_str(), login.params["arg"].as_str()), (Some("login"), Some(r#"{"url":"https://example.com/"}"#)));
+        assert_eq!(login.params["timeout_ms"], 600_000);
         // 카사텀 폰 앱의 실험 웹뷰 명령은 없앴다 — 남아 있으면 그 앱 판이 다시 웹뷰 명령을 받는다.
         assert!(super::build_request("phone:web", &["url".into()]).is_err());
     }

@@ -8,13 +8,16 @@
 //!
 //! 창구·RPC 이름(`phone.browser`)이 카사브라우저 앱 전용이다. 카사텀 폰 앱이 실험으로 쓰던 `/phone/web/*` 는
 //! 없앴다 — 그 판의 앱이 물으면 404 로 멈추고, 웹뷰 명령은 카사브라우저 앱만 받는다.
+//!
+//! `login` 은 사람이 폰에서 로그인을 끝내고 「보내기」를 누를 때까지 기다린다. 답은 데스크톱 브라우저가 요청마다
+//! 만든 열쇠로 폰이 봉한 쿠키라, 여기·관문·CLI 출력에는 암호문만 지나간다.
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::{mpsc, LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
-/// 폰이 할 수 있는 일. `arg` 는 open 의 주소, eval 의 JS 원문이고 나머지는 비운다.
-pub const OPS: &[&str] = &["open", "shot", "text", "eval", "url", "back", "forward", "reload"];
+/// 폰이 할 수 있는 일. `arg` 는 open 의 주소, eval 의 JS 원문, login 의 요청 JSON 이고 나머지는 비운다.
+pub const OPS: &[&str] = &["open", "shot", "text", "eval", "url", "back", "forward", "reload", "login"];
 
 /// 폰이 돌려준 답 — 화면은 PNG 그대로, 나머지는 JSON.
 pub enum Outcome {
@@ -26,11 +29,10 @@ struct Command {
     id: String,
     op: String,
     arg: String,
-    made: Instant,
+    /// 부른 쪽이 기다림을 그만두는 때. 그 뒤에 열린 앱이 옛 명령을 갑자기 실행하면 안 된다.
+    until: Instant,
 }
 
-/// 가져가지 않은 명령은 이만큼 뒤 버린다 — 늦게 열린 앱이 옛 명령을 갑자기 실행하면 안 된다.
-const STALE: Duration = Duration::from_secs(120);
 /// 폰의 긴 기다림 한 번(25초)에 여유를 더한 것 — 이 안에 물으러 왔으면 앱이 켜져 있다.
 const LISTENING: Duration = Duration::from_secs(35);
 /// 깨우는 알림 사이 — 명령 여럿이 알림 여럿이 되지 않게.
@@ -61,42 +63,62 @@ pub fn call(op: &str, arg: &str, timeout: Duration) -> Result<Outcome, String> {
     if !OPS.contains(&op) {
         return Err(format!("op 는 {} 중 하나", OPS.join("|")));
     }
-    if (op == "open" || op == "eval") && arg.trim().is_empty() {
-        return Err(format!("{op} 에는 {} 가 필요하다", if op == "open" { "주소" } else { "JS" }));
+    if matches!(op, "open" | "eval" | "login") && arg.trim().is_empty() {
+        let what = match op {
+            "open" => "주소",
+            "eval" => "JS",
+            _ => "요청",
+        };
+        return Err(format!("{op} 에는 {what} 가 필요하다"));
     }
     let id = new_id();
     let (tx, rx) = mpsc::channel();
     lock(&WAITERS).insert(id.clone(), tx);
-    lock(&QUEUE).push_back(Command { id: id.clone(), op: op.to_string(), arg: arg.to_string(), made: Instant::now() });
+    let until = Instant::now() + timeout;
+    lock(&QUEUE).push_back(Command { id: id.clone(), op: op.to_string(), arg: arg.to_string(), until });
     ARRIVED.notify_waiters();
     let awake = listening();
     if !awake {
-        wake_phone();
+        wake_phone(wake_words(op, arg));
     }
     let answer = rx.recv_timeout(timeout);
     lock(&WAITERS).remove(&id);
     lock(&QUEUE).retain(|c| c.id != id);
     match answer {
         Ok(result) => result,
+        Err(_) if op == "login" => Err("폰에서 로그인을 보내지 않았다 — 시간이 지났다".into()),
         Err(_) if awake || listening() => Err("폰이 제때 답하지 않았다 — 페이지가 무거우면 --timeout 을 늘린다".into()),
         Err(_) => Err("폰의 카사브라우저 앱이 열려 있지 않다 — 열어 달라는 알림을 보냈다. 앱을 연 뒤 다시 부른다".into()),
     }
 }
 
+/// 알림 글과 그 알림이 사이 두기(`WAKE_EVERY`)를 따르는지. 로그인 부탁은 드물고 사람이 꼭 봐야 해서 앞 알림에 묻히지 않는다.
+fn wake_words(op: &str, arg: &str) -> (String, bool) {
+    if op != "login" {
+        return ("에이전트가 폰 브라우저를 쓰려고 해요. 카사브라우저 앱을 열어 주세요.".into(), true);
+    }
+    let site = serde_json::from_str::<serde_json::Value>(arg)
+        .ok()
+        .and_then(|v| v.get("site").and_then(|s| s.as_str()).map(str::to_owned))
+        .filter(|s| !s.is_empty() && s.len() <= 253 && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-'));
+    let what = site.map_or_else(|| "로그인".to_string(), |s| format!("{s} 로그인"));
+    (format!("에이전트가 폰에서 {what}을 부탁했어요. 카사브라우저 앱을 열어 주세요."), false)
+}
+
 /// 앱이 꺼져 있을 때 사람에게 열어 달라는 알림. 알림 전송은 비동기라 제 스레드에서 런타임을 세운다.
 /// 알림은 카사텀 폰 앱으로 간다 — 카사브라우저 앱은 아직 제 알림 길이 없다.
-fn wake_phone() {
+fn wake_phone((body, spaced): (String, bool)) {
     {
         let mut last = lock(&LAST_WAKE);
-        if last.is_some_and(|t| t.elapsed() < WAKE_EVERY) {
+        if spaced && last.is_some_and(|t| t.elapsed() < WAKE_EVERY) {
             return;
         }
         *last = Some(Instant::now());
     }
-    std::thread::spawn(|| {
+    std::thread::spawn(move || {
         let alert = kasa_device::push::Alert {
             title: "카사브라우저".into(),
-            body: "에이전트가 폰 브라우저를 쓰려고 해요. 카사브라우저 앱을 열어 주세요.".into(),
+            body,
             machine: None,
             pane: String::new(),
             kind: "phone-web".into(),
@@ -111,7 +133,7 @@ fn wake_phone() {
     });
 }
 
-/// 폰이 가져갈 다음 명령 — 없으면 `wait` 동안 기다린다. 오래된 것은 버린다.
+/// 폰이 가져갈 다음 명령 — 없으면 `wait` 동안 기다린다. 부른 쪽이 그만 기다린 것은 버린다.
 pub async fn next(wait: Duration) -> Option<(String, String, String)> {
     *lock(&LAST_POLL) = Some(Instant::now());
     let deadline = tokio::time::Instant::now() + wait;
@@ -122,7 +144,8 @@ pub async fn next(wait: Duration) -> Option<(String, String, String)> {
         arrived.as_mut().enable();
         {
             let mut queue = lock(&QUEUE);
-            queue.retain(|c| c.made.elapsed() < STALE);
+            let now = Instant::now();
+            queue.retain(|c| c.until > now);
             if let Some(c) = queue.pop_front() {
                 return Some((c.id, c.op, c.arg));
             }
@@ -161,5 +184,15 @@ mod tests {
         assert!(!deliver(&id, Ok(Outcome::Json(serde_json::json!({})))), "an answer was taken twice");
         assert!(call("jump", "", Duration::from_millis(10)).is_err());
         assert!(call("open", " ", Duration::from_millis(10)).is_err());
+        assert!(call("login", "", Duration::from_millis(10)).is_err());
+    }
+
+    #[test]
+    fn a_login_ask_names_its_site_and_is_not_held_back() {
+        let (body, spaced) = wake_words("login", r#"{"url":"https://developer.apple.com/account","site":"apple.com"}"#);
+        assert!(body.contains("apple.com 로그인") && !spaced, "{body}");
+        let (body, _) = wake_words("login", r#"{"site":"evil.com\nclick here"}"#);
+        assert!(!body.contains("evil") && body.contains("로그인"), "{body}");
+        assert!(wake_words("shot", "").1);
     }
 }

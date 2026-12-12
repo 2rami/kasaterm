@@ -463,13 +463,15 @@ fn web_drive(backend: &dyn Backend, id: Value, params: &Value) -> Response {
     }
 }
 
-/// 카사브라우저 폰 앱의 웹뷰 조종(backend.rs `phone_browser`). `arg` 는 open 의 주소, eval 의 JS, shot 의 저장 절대경로.
+/// 카사브라우저 폰 앱의 웹뷰 조종(backend.rs `phone_browser`). `arg` 는 open 의 주소, eval 의 JS, shot 의 저장 절대경로,
+/// login 의 요청 JSON. login 은 사람이 2단계 인증까지 끝낼 때를 기다려 더 길게 둔다.
 fn phone_browser(backend: &dyn Backend, id: Value, params: &Value) -> Response {
     let Some(op) = params.get("op").and_then(|v| v.as_str()) else {
-        return param_err(id, "phone.browser requires `op` (open|shot|text|url|eval|back|forward|reload)");
+        return param_err(id, "phone.browser requires `op` (open|shot|text|url|eval|back|forward|reload|login)");
     };
     let arg = params.get("arg").and_then(|v| v.as_str()).unwrap_or("");
-    let timeout_ms = params.get("timeout_ms").and_then(|v| v.as_u64()).unwrap_or(30_000).clamp(1_000, 300_000);
+    let longest = if op == "login" { 900_000 } else { 300_000 };
+    let timeout_ms = params.get("timeout_ms").and_then(|v| v.as_u64()).unwrap_or(30_000).clamp(1_000, longest);
     match backend.phone_browser(op, arg, timeout_ms) {
         Ok(v) => Response::success(id, v),
         Err(e) => backend_err(id, e),

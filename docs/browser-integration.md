@@ -71,6 +71,10 @@ kb phone.* → kasaterm-cli phone browser → RPC phone.browser
 ```
 
 실제 `kb` 호출은 `kb command '{"name":"phone.text"}'`처럼 이름 있는 명령을 사용한다.
+사람 손이 필요한 로그인은 `kb phone-login {"url", "tabId"?}`가 `phone browser login <요청 JSON>`으로 맡긴다.
+폰은 사람이 로그인을 마치고 「보내기」를 누를 때만 그 사이트 쿠키를 kb의 요청별 X25519 열쇠로 봉해 올린다.
+그래서 이 대기열, 관문, CLI 출력에는 암호문만 지나간다. login은 사람을 기다리므로 RPC 시간 한도가 15분이고, 명령은
+부른 쪽이 기다리는 동안 대기열에 남는다. 흐름과 봉투는 kasabrowser-go `docs/phone-login.md`가 정본이다.
 폰이 `GET /phone/browser/next?wait=25`로 명령을 받아 실행한 뒤
 `POST /phone/browser/result?id=...`에 JSON 또는 PNG를 올린다. 경로·RPC 이름·CLI 인자와
 기존 푸시 분류 `phone-web`은 유지한다. 옛 `/phone/web/*`와 `phone web`은 복구하지 않는다.
