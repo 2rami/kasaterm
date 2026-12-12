@@ -197,6 +197,75 @@ async fn paste_image_handler(
     }
 }
 
+/// `POST /attach-file?name=<파일 이름>` (body=파일 바이트) — 폰이 붙인 사진 아닌 파일을 이 기계에 두고 그 절대 경로를
+/// 돌려준다. 폰은 그 경로를 학생 입력상자에 넣는다 — 학생은 파일을 경로로 읽는다(그림처럼 붙일 길이 없다).
+async fn attach_file_handler(
+    Query(params): Query<std::collections::HashMap<String, String>>,
+    body: Bytes,
+) -> impl IntoResponse {
+    let cors = [(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")];
+    let name = attachment_name(params.get("name").map(String::as_str).unwrap_or_default());
+    if body.is_empty() {
+        return (cors, Json(serde_json::json!({ "ok": false, "error": "빈 파일" })));
+    }
+    let Some(root) = attachments_root() else {
+        return (cors, Json(serde_json::json!({ "ok": false, "error": "home directory unavailable" })));
+    };
+    let saved = tokio::task::spawn_blocking(move || save_attachment(&root, &name, &body, std::time::SystemTime::now())).await;
+    match saved {
+        Ok(Ok(path)) => (cors, Json(serde_json::json!({ "ok": true, "path": path.display().to_string() }))),
+        Ok(Err(error)) => (cors, Json(serde_json::json!({ "ok": false, "error": error.to_string() }))),
+        Err(_) => (cors, Json(serde_json::json!({ "ok": false, "error": "attach worker stopped" }))),
+    }
+}
+
+/// 폰이 보낸 파일 — 이만큼 지난 묶음은 다음 받을 때 치운다. 학생이 읽고 나면 쓸 일이 없고 디스크만 먹는다.
+const ATTACHMENT_KEEP: std::time::Duration = std::time::Duration::from_secs(14 * 24 * 3600);
+
+fn attachments_root() -> Option<std::path::PathBuf> {
+    if let Some(root) = kasa_socket::isolated_collab_root() {
+        return Some(root.join("attachments"));
+    }
+    Some(kasa_socket::home_dir()?.join(".config/kasaterm/attachments"))
+}
+
+/// 경로를 오르내릴 글자와 빈칸을 뺀다 — 경로는 학생 입력상자에 그대로 들어가 빈칸이 있으면 두 낱말로 읽힌다.
+fn attachment_name(raw: &str) -> String {
+    let base = raw.rsplit(['/', '\\']).next().unwrap_or_default();
+    let clean: String = base
+        .chars()
+        .map(|c| if c.is_whitespace() || c.is_control() || matches!(c, ':' | '"' | '\'' | '`' | '$') { '_' } else { c })
+        .collect();
+    let clean = clean.trim_start_matches('.').to_string();
+    if clean.is_empty() { "file".to_string() } else { clean.chars().take(120).collect() }
+}
+
+/// 받을 때마다 새 폴더 — 같은 이름 파일이 앞 것을 덮지 않는다.
+fn save_attachment(root: &std::path::Path, name: &str, bytes: &[u8], now: std::time::SystemTime) -> std::io::Result<std::path::PathBuf> {
+    prune_attachments(root, now);
+    let stamp = now.duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
+    let dir = root.join(format!("{}-{:09}", stamp.as_secs(), stamp.subsec_nanos()));
+    std::fs::create_dir_all(&dir)?;
+    let path = dir.join(name);
+    std::fs::write(&path, bytes)?;
+    Ok(path)
+}
+
+fn prune_attachments(root: &std::path::Path, now: std::time::SystemTime) {
+    let Ok(entries) = std::fs::read_dir(root) else { return };
+    for entry in entries.flatten() {
+        let old = entry
+            .metadata()
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|t| now.duration_since(t).ok())
+            .is_some_and(|age| age > ATTACHMENT_KEEP);
+        if old && entry.file_type().is_ok_and(|t| t.is_dir()) {
+            let _ = std::fs::remove_dir_all(entry.path());
+        }
+    }
+}
+
 /// `GET /list-dir?path=<path>` — 그 경로의 하위 디렉터리 목록(방 경로 변경 모달).
 /// path 없으면 active 방 cwd. 숨김(.) 제외·디렉터리만·이름 정렬. parent 로 상위 이동.
 async fn list_dir_handler(
@@ -427,6 +496,11 @@ pub(super) fn routes(backend: &Arc<dyn Backend>) -> axum::Router {
             }).layer(axum::extract::DefaultBodyLimit::max(32 << 20)),
         )
         .route(
+            "/attach-file",
+            post(|q: Query<std::collections::HashMap<String, String>>, b: Bytes| attach_file_handler(q, b))
+                .layer(axum::extract::DefaultBodyLimit::max(64 << 20)),
+        )
+        .route(
             "/list-dir",
             get(move |q: Query<std::collections::HashMap<String, String>>| {
                 list_dir_handler(list_dir_backend.clone(), q)
@@ -438,6 +512,38 @@ pub(super) fn routes(backend: &Arc<dyn Backend>) -> axum::Router {
                 room_cd_handler(room_cd_backend.clone(), q)
             }),
         )
+}
+
+#[cfg(test)]
+mod attachment_tests {
+    use super::*;
+
+    #[test]
+    fn an_attachment_name_cannot_climb_out_or_split_into_words() {
+        assert_eq!(attachment_name("../../etc/passwd"), "passwd");
+        assert_eq!(attachment_name("..\\..\\x.txt"), "x.txt");
+        assert_eq!(attachment_name("회의 자료 (최종).pdf"), "회의_자료_(최종).pdf");
+        assert_eq!(attachment_name(".hidden"), "hidden");
+        assert_eq!(attachment_name(""), "file");
+        assert_eq!(attachment_name("a$b`c'd\"e:f"), "a_b_c_d_e_f");
+    }
+
+    #[test]
+    fn each_attachment_gets_its_own_folder_and_old_ones_are_swept() {
+        let root = std::env::temp_dir().join(format!("kt-attach-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let now = std::time::SystemTime::now();
+        let a = save_attachment(&root, "same.txt", b"one", now).unwrap();
+        let b = save_attachment(&root, "same.txt", b"two", now + std::time::Duration::from_nanos(1)).unwrap();
+        assert_ne!(a, b);
+        assert_eq!(std::fs::read(&a).unwrap(), b"one");
+        assert_eq!(std::fs::read(&b).unwrap(), b"two");
+        let later = now + ATTACHMENT_KEEP + std::time::Duration::from_secs(60);
+        let c = save_attachment(&root, "new.txt", b"three", later).unwrap();
+        assert!(!a.exists() && !b.exists(), "two weeks later the old folders go");
+        assert!(c.exists());
+        let _ = std::fs::remove_dir_all(&root);
+    }
 }
 
 #[cfg(test)]
