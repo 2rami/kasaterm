@@ -25,21 +25,25 @@
 ## 다른 앱의 공유
 
 iOS 공유 확장(`mobile/ios/ShareExtension`, 번들 `com.debimarlene.kasaterm.ShareExtension`)이 받은 사진·파일·글을
-본 앱에 넘긴다. 확장과 본 앱은 보통 앱 그룹 폴더로 주고받지만, 앱 그룹은 개발자 사이트에 애플 계정으로 로그인해야만
-만들 수 있다(App Store Connect API 키로는 못 만든다 — `/v1/appGroups` 가 없다). 그래서 같은 팀 앱끼리만 보이는
-이름 붙은 대지(`com.debimarlene.kasaterm.share`)에 목록(JSON)과 파일들을 올리고 `kasaterm://open?share=<id>` 로 본 앱을
-연다. 확장에서 앱을 여는 공식 길이 없어 응답 사슬의 `UIApplication` 을 찾아 `openURL:options:completionHandler:` 를
-셀렉터로 부른다 — 플러터 빌드가 확장에 `APPLICATION_EXTENSION_API_ONLY=YES` 를 강제해 직접 부를 수 없고, 옛 `openURL:` 은
-iOS 18 에서 없어졌다.
-Ad Hoc 판에는 문제가 없지만 앱스토어 심사에서는 걸릴 수 있다 — 그때는 앱 그룹을 만들어 폴더로 넘긴다.
+본 앱에 넘긴다. 둘은 앱 그룹 `group.com.debimarlene.kasaterm`(2026-12-12 개발자 사이트에서 만들고 두 앱 ID 에 붙였다 —
+App Store Connect API 키로는 못 만든다, `/v1/appGroups` 가 없다)을 같이 쓴다. 확장은 그룹 폴더 `share/<id>/` 에 파일을
+기억에 올리지 않고 그대로 복사하고 `manifest.json`(`id`, `files[{name, file, image}]`, `text`)을 남긴 뒤
+`kasaterm://open?share=<id>` 로 본 앱을 연다. 파일 하나는 컴퓨터가 받는 한도와 같은 60 MB까지다.
 
-확장은 기억이 120MB 남짓이라 한 번에 60 MB까지만 넘긴다. 본 앱은 꺼내 가며 대지를 비우고(`AppDelegate`
-`kasaterm/attach` `takeShared`) 받을 학생을 고르게 한 뒤(`share_target.dart`) 그 학생의 대화 보기를 붙인 채로 연다.
-그림은 사진처럼, 나머지는 파일처럼 붙고 글은 입력칸에 든다.
+확장에서 앱을 여는 공식 길은 없어 응답 사슬의 `UIApplication` 을 찾아 `openURL:options:completionHandler:` 를 셀렉터로
+부른다 — 플러터 빌드가 확장에 `APPLICATION_EXTENSION_API_ONLY=YES` 를 강제해 직접 부를 수 없고, 옛 `openURL:` 은
+iOS 18 에서 없어졌다. Ad Hoc 판에는 문제가 없지만 앱스토어 심사에서는 걸릴 수 있다 — 그때는 공유창 안에서 학생을 고르고
+보내기까지 끝내야 한다(앱 그룹은 이미 있으니 연결 정보를 그룹으로 나누면 된다).
+
+본 앱은 그 묶음을 앱 임시 폴더로 옮겨 가고(`AppDelegate` `kasaterm/attach` `takeShared`, 하루 넘은 다른 묶음은 지운다)
+받을 학생을 고르게 한 뒤(`share_target.dart`) 그 학생의 대화 보기를 붙인 채로 연다. 그림은 사진처럼, 나머지는 파일처럼
+붙고 글은 입력칸에 든다.
 
 서명: Ad Hoc 재서명(`adhoc_sign.py`)은 `PlugIns/*.appex` 마다 그 번들의 프로파일을 받으므로 확장 번들 ID 만 등록해
-두면 된다(`asc.py bundle-id com.debimarlene.kasaterm.ShareExtension`, 2026-12-12 등록). 맥미니의 수동 서명 아카이브
-(`ios-archive.sh` 의 `KASA_PROFILE_*`)는 확장용 개발 프로파일 이름이 아직 없다 — 그 길로 구우려면 하나 더 만든다.
+두면 된다(`asc.py bundle-id com.debimarlene.kasaterm.ShareExtension`, 2026-12-12 등록). 권한은 프로파일에서 고르고
+(앱 그룹은 프로파일에 실제 그룹 이름으로 실린다), 앱 ID 에 능력을 새로 켜 프로파일에 그 권한이 없으면 새로 받는다. 맥미니의 수동 서명 아카이브
+(`ios-archive.sh` 의 `KASA_PROFILE_*`)는 확장용 개발 프로파일 이름이 아직 없다 — 그 길로 구우려면 하나 더 만든다. 2026-12-12 두 앱 ID 에 앱 그룹을 켜면서 그 앱 ID 를 담은 수동 서명용(개발·앱스토어)
+프로파일도 애플 쪽에서 무효가 됐다 — 그 길로 구울 땐 앱 그룹을 담아 다시 받는다.
 
 판 번호: 확장 타깃도 구성마다 `baseConfigurationReference` 로 `Flutter/Generated.xcconfig` 를 물어야 한다. 빠지면
 `FLUTTER_BUILD_NUMBER` 가 비어 확장 Info.plist 에서 `CFBundleVersion`·`CFBundleShortVersionString` 이 사라지고, iOS 는

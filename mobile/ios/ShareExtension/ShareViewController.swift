@@ -1,15 +1,13 @@
 import UIKit
 import UniformTypeIdentifiers
 
-/// 다른 앱의 「공유」로 받은 사진·파일·글을 본 앱에 넘긴다. 앱 그룹 없이 넘기는 길이다 — 앱 그룹은 개발자 사이트에
-/// 로그인해야만 만들 수 있고 API 키로는 못 만든다. 같은 팀 앱끼리만 보이는 이름 붙은 대지에 두고 본 앱을 연다.
-/// 본 앱이 꺼내 가며 지운다(`AppDelegate` 의 `kasaterm/attach` `takeShared`).
+/// 다른 앱의 「공유」로 받은 사진·파일·글을 본 앱에 넘긴다. 앱 그룹 폴더 `share/<id>/` 에 파일을 그대로 복사하고
+/// `manifest.json` 을 남긴 뒤 본 앱을 연다. 본 앱이 꺼내 가며 지운다(`AppDelegate` 의 `kasaterm/attach` `takeShared`).
+/// 기억에 올리지 않고 복사하므로 확장의 기억 한도(120MB 남짓)에 걸리지 않는다.
 final class ShareViewController: UIViewController {
-  static let board = UIPasteboard.Name("com.debimarlene.kasaterm.share")
-  static let manifestType = "com.debimarlene.kasaterm.share.manifest"
-  static let fileType = "com.debimarlene.kasaterm.share.file"
-  /// 확장은 기억이 120MB 남짓이라 대지로 넘길 수 있는 양에 선을 긋는다.
-  static let limit = 60 << 20
+  static let group = "group.com.debimarlene.kasaterm"
+  /// 컴퓨터가 파일 하나를 받는 한도(`Server.maxFileBytes`)와 같다.
+  static let fileLimit = 60 << 20
 
   private var started = false
 
@@ -26,27 +24,33 @@ final class ShareViewController: UIViewController {
   }
 
   private func hand() async {
+    guard let root = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: Self.group) else {
+      return fail("넘기지 못했어요.")
+    }
+    let id = UUID().uuidString
+    let dir = root.appendingPathComponent("share/\(id)", isDirectory: true)
+    do { try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true) } catch { return fail("넘기지 못했어요.") }
     let providers = (extensionContext?.inputItems as? [NSExtensionItem] ?? []).flatMap { $0.attachments ?? [] }
     var files: [[String: Any]] = []
-    var blobs: [Data] = []
     var texts: [String] = []
-    var total = 0
     for provider in providers {
-      if let file = await Self.file(provider) {
-        total += file.data.count
-        if total > Self.limit { return fail("한 번에 60 MB까지 보낼 수 있어요.") }
-        files.append(["name": file.name, "image": file.image])
-        blobs.append(file.data)
-      } else if let text = await Self.text(provider) {
-        texts.append(text)
+      switch await Self.file(provider, into: dir, index: files.count + 1) {
+      case .copied(let name, let file, let image):
+        files.append(["name": name, "file": file, "image": image])
+      case .tooBig:
+        try? FileManager.default.removeItem(at: dir)
+        return fail("파일 하나는 60 MB까지 보낼 수 있어요.")
+      case .notFile:
+        if let text = await Self.text(provider) { texts.append(text) }
       }
     }
-    if files.isEmpty && texts.isEmpty { return fail("보낼 수 있는 것이 없어요.") }
-    let id = UUID().uuidString
     let manifest: [String: Any] = ["id": id, "files": files, "text": texts.joined(separator: "\n")]
-    guard let json = try? JSONSerialization.data(withJSONObject: manifest),
-          let board = UIPasteboard(name: Self.board, create: true) else { return fail("넘기지 못했어요.") }
-    board.items = [[Self.manifestType: json]] + blobs.map { [Self.fileType: $0] }
+    guard !files.isEmpty || !texts.isEmpty,
+          let json = try? JSONSerialization.data(withJSONObject: manifest),
+          (try? json.write(to: dir.appendingPathComponent("manifest.json"))) != nil else {
+      try? FileManager.default.removeItem(at: dir)
+      return fail(files.isEmpty && texts.isEmpty ? "보낼 수 있는 것이 없어요." : "넘기지 못했어요.")
+    }
     var link = URLComponents()
     link.scheme = "kasaterm"
     link.host = "open"
@@ -78,28 +82,40 @@ final class ShareViewController: UIViewController {
     present(alert, animated: true)
   }
 
-  private static func file(_ p: NSItemProvider) async -> (name: String, data: Data, image: Bool)? {
+  enum Taken {
+    case copied(name: String, file: String, image: Bool)
+    case tooBig
+    case notFile
+  }
+
+  private static func file(_ p: NSItemProvider, into dir: URL, index: Int) async -> Taken {
     // 웹 주소·글은 파일이 아니다 — 받는 쪽 입력칸에 글로 넣는다.
     if p.hasItemConformingToTypeIdentifier(UTType.url.identifier) && !p.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
-      return nil
+      return .notFile
     }
     if p.hasItemConformingToTypeIdentifier(UTType.plainText.identifier) && p.registeredTypeIdentifiers.count == 1 {
-      return nil
+      return .notFile
     }
     let image = p.hasItemConformingToTypeIdentifier(UTType.image.identifier)
     let type = image ? UTType.image.identifier
       : p.registeredTypeIdentifiers.first { UTType($0)?.conforms(to: .data) ?? false } ?? UTType.data.identifier
     let suggested = p.suggestedName
     return await withCheckedContinuation { done in
-      // 넘겨받은 파일 주소는 이 처리기 안에서만 살아 있다 — 안에서 읽는다.
+      // 넘겨받은 파일 주소는 이 처리기 안에서만 살아 있다 — 안에서 복사한다.
       _ = p.loadFileRepresentation(forTypeIdentifier: type) { url, _ in
-        guard let url, let data = try? Data(contentsOf: url) else { return done.resume(returning: nil) }
+        guard let url else { return done.resume(returning: .notFile) }
+        let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+        if size > fileLimit { return done.resume(returning: .tooBig) }
         var name = url.lastPathComponent
         if let suggested, !suggested.isEmpty, !name.contains(suggested) {
           let ext = url.pathExtension
           name = ext.isEmpty || suggested.hasSuffix(".\(ext)") ? suggested : "\(suggested).\(ext)"
         }
-        done.resume(returning: (name, data, image))
+        let file = "\(index)-\(name.replacingOccurrences(of: "/", with: "_"))"
+        guard (try? FileManager.default.copyItem(at: url, to: dir.appendingPathComponent(file))) != nil else {
+          return done.resume(returning: .notFile)
+        }
+        done.resume(returning: .copied(name: name, file: file, image: image))
       }
     }
   }

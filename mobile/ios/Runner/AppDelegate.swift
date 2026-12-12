@@ -810,24 +810,31 @@ final class AttachmentBridge: NSObject, UIDocumentPickerDelegate {
     pending = nil
   }
 
-  /// 확장이 올린 이름 붙은 대지에서 꺼내 임시 파일로 두고 대지를 비운다. 다른 공유의 것이면 건드리지 않는다.
+  /// 공유 확장이 앱 그룹 `share/<id>/` 에 둔 것을 앱 임시 폴더로 옮겨 넘긴다. 하루 넘게 남은 다른 묶음은 버려진 것이라 지운다.
   static func takeShared(id: String) -> [String: Any]? {
-    guard let board = UIPasteboard(name: UIPasteboard.Name("com.debimarlene.kasaterm.share"), create: false) else { return nil }
-    let items = board.items
-    guard let json = items.first?["com.debimarlene.kasaterm.share.manifest"] as? Data,
+    let fm = FileManager.default
+    guard !id.isEmpty, !id.contains("/"),
+          let root = fm.containerURL(forSecurityApplicationGroupIdentifier: "group.com.debimarlene.kasaterm")?
+            .appendingPathComponent("share", isDirectory: true) else { return nil }
+    for old in (try? fm.contentsOfDirectory(at: root, includingPropertiesForKeys: [.creationDateKey])) ?? [] {
+      let made = (try? old.resourceValues(forKeys: [.creationDateKey]).creationDate) ?? .distantPast
+      if old.lastPathComponent != id && made < Date(timeIntervalSinceNow: -86400) { try? fm.removeItem(at: old) }
+    }
+    let src = root.appendingPathComponent(id, isDirectory: true)
+    let dir = fm.temporaryDirectory.appendingPathComponent("share-\(id)", isDirectory: true)
+    try? fm.removeItem(at: dir)
+    guard (try? fm.moveItem(at: src, to: dir)) != nil,
+          let json = try? Data(contentsOf: dir.appendingPathComponent("manifest.json")),
           let manifest = try? JSONSerialization.jsonObject(with: json) as? [String: Any],
           manifest["id"] as? String == id else { return nil }
-    let dir = FileManager.default.temporaryDirectory.appendingPathComponent("share-\(id)", isDirectory: true)
-    try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
     var files: [[String: Any]] = []
-    for (i, meta) in (manifest["files"] as? [[String: Any]] ?? []).enumerated() {
-      guard i + 1 < items.count, let data = items[i + 1]["com.debimarlene.kasaterm.share.file"] as? Data else { continue }
-      let name = (meta["name"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "file-\(i + 1)"
-      let url = dir.appendingPathComponent("\(i + 1)-\(name)")
-      guard (try? data.write(to: url)) != nil else { continue }
+    for meta in manifest["files"] as? [[String: Any]] ?? [] {
+      guard let file = meta["file"] as? String, !file.contains("/") else { continue }
+      let url = dir.appendingPathComponent(file)
+      guard fm.fileExists(atPath: url.path) else { continue }
+      let name = (meta["name"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? file
       files.append(["name": name, "path": url.path, "image": meta["image"] as? Bool ?? false])
     }
-    board.items = []
     return ["text": manifest["text"] as? String ?? "", "files": files]
   }
 }

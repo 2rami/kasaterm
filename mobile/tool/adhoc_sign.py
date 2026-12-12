@@ -89,12 +89,23 @@ def profile_entitlements(profile):
     return plistlib.loads(run("security", "cms", "-D", "-i", str(profile)))["Entitlements"]
 
 
+# 앱 ID 능력 → 프로파일에 실리는 권한. 개발자 사이트에서 능력을 켜면 옛 프로파일은 무효가 되는데 받아 둔 파일엔 그 권한이 없다.
+CAPABILITY_KEYS = {"APP_GROUPS": "com.apple.security.application-groups",
+                   "ASSOCIATED_DOMAINS": "com.apple.developer.associated-domains",
+                   "PUSH_NOTIFICATIONS": "aps-environment"}
+
+
 def profile_for(bid, cert_id, device_ids, needs=()):
-    """그 번들의 Ad Hoc 프로파일 — 기기·인증서가 그대로고 한 주 넘게 남았고 [needs] 권한을 다 담았으면 받아 둔 것을 쓴다.
-    앱 ID 에 능력을 새로 켜면(Associated Domains 등) 옛 프로파일엔 그 권한이 없어 새로 받는다."""
+    """그 번들의 Ad Hoc 프로파일 — 기기·인증서가 그대로고 한 주 넘게 남았고 [needs] 와 앱 ID 능력의 권한을 다 담았으면
+    받아 둔 것을 쓴다."""
     book_path = STATE / "profiles.json"
     book = json.loads(book_path.read_text()) if book_path.exists() else {}
     saved = STATE / f"{bid}.mobileprovision"
+    r = asc.call("GET", "/bundleIds", params={"filter[identifier]": bid, "include": "bundleIdCapabilities"})
+    b = next(x for x in r.get("data", []) if x["attributes"]["identifier"] == bid)
+    mine = {x["id"] for x in b["relationships"]["bundleIdCapabilities"].get("data", [])}
+    caps = {c["attributes"]["capabilityType"] for c in r.get("included", []) if c["id"] in mine}
+    needs = set(needs) | {CAPABILITY_KEYS[c] for c in caps if c in CAPABILITY_KEYS}
     rec = book.get(bid)
     if rec and saved.exists() and rec["cert"] == cert_id and rec["devices"] == device_ids and rec["until"] > time.time() + 7 * 86400 \
             and all(k in profile_entitlements(saved) for k in needs):
@@ -103,7 +114,6 @@ def profile_for(bid, cert_id, device_ids, needs=()):
     old = asc.call("GET", "/profiles", params={"filter[name]": name, "limit": 20}).get("data", [])
     for p in old:
         asc.call("DELETE", f"/profiles/{p['id']}")
-    b = next(x for x in asc.call("GET", "/bundleIds", params={"filter[identifier]": bid}).get("data", []) if x["attributes"]["identifier"] == bid)
     r = asc.call("POST", "/profiles", {"data": {"type": "profiles", "attributes": {"name": name, "profileType": "IOS_APP_ADHOC"}, "relationships": {
         "bundleId": {"data": {"type": "bundleIds", "id": b["id"]}},
         "certificates": {"data": [{"type": "certificates", "id": cert_id}]},
@@ -118,7 +128,8 @@ def profile_for(bid, cert_id, device_ids, needs=()):
 # 서명 없이 아카이브한 판(관문 기계에서 구울 때)은 권한을 프로파일에서 고른다. keychain-access-groups 는 빼야 한다 —
 # 넣으면 키체인 기본 그룹이 바뀌어 폰에 저장된 로그인을 못 읽는다.
 PROFILE_KEYS = ("application-identifier", "com.apple.developer.team-identifier", "get-task-allow",
-                "aps-environment", "com.apple.developer.usernotifications.communication")
+                "aps-environment", "com.apple.developer.usernotifications.communication",
+                "com.apple.security.application-groups")
 # 프로파일에는 「*」로만 있어 앱이 바라는 값(판과 함께 올라온 entitlements.plist)을 써야 하는 권한.
 WANTED_KEYS = ("com.apple.developer.associated-domains",)
 
