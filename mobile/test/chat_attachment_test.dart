@@ -1,7 +1,9 @@
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kasaterm_mobile/attachments.dart';
 import 'package:kasaterm_mobile/chat_markdown.dart';
 import 'package:kasaterm_mobile/main.dart' show buildTheme;
 import 'package:kasaterm_mobile/screens/terminal.dart';
@@ -33,6 +35,15 @@ class ChatServer extends Server {
   @override
   Future<void> send(String pane, String text, {String? machine}) async {
     sent.add(text);
+  }
+
+  /// 그 기계에 둔 파일 — 이름과 바이트.
+  final files = <(String, List<int>)>[];
+
+  @override
+  Future<String> attachFile(String pane, String name, List<int> bytes, {String? machine}) async {
+    files.add((name, bytes));
+    return '/Users/me/.config/kasaterm/attachments/1/$name';
   }
 
   /// 대화 보기의 글 — 원본이 mod 길·빈 입력칸으로 넣는다.
@@ -79,7 +90,11 @@ final _png = Uint8List.fromList([
   0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
 ]);
 
-Future<(ChatServer, ChatSession)> _openChat(WidgetTester tester) async {
+Future<(ChatServer, ChatSession)> _openChat(
+  WidgetTester tester, {
+  Future<List<LocalFile>> Function()? pickFiles,
+  SharedDrop? share,
+}) async {
   final server = ChatServer();
   final session = ChatSession(server, target);
   await tester.pumpWidget(
@@ -89,6 +104,8 @@ Future<(ChatServer, ChatSession)> _openChat(WidgetTester tester) async {
         pane: target,
         session: session,
         pickImage: () async => _png,
+        pickFiles: pickFiles,
+        initialShare: share,
       ),
     ),
   );
@@ -169,6 +186,65 @@ void main() {
     expect(server.chatted, ['사진 없이']);
     await _close(tester);
     semantics.dispose();
+  });
+
+  testWidgets('대화 보기: 파일은 그 기계에 두고 경로를 상자에 넣고, X 로 빼면 상자를 비운다', (tester) async {
+    final semantics = tester.ensureSemantics();
+    final dir = Directory.systemTemp.createTempSync('kt-attach-');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final pdf = File('${dir.path}/보고서.pdf')..writeAsBytesSync([1, 2, 3]);
+    final (server, session) = await _openChat(tester, pickFiles: () async => [LocalFile('보고서.pdf', pdf.path)]);
+    await tester.tap(find.byTooltip('첨부'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('파일'));
+    // 파일 읽기는 진짜 입출력이라 가짜 시계 밖에서 기다린다.
+    for (var i = 0; i < 50 && server.files.isEmpty; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+    }
+    await tester.pumpAndSettle();
+    expect(server.files.single.$1, '보고서.pdf');
+    expect(server.files.single.$2, [1, 2, 3]);
+    const path = '/Users/me/.config/kasaterm/attachments/1/보고서.pdf';
+    expect(session.entered, ['\x1b[200~ $path \x1b[201~']);
+    expect(find.bySemanticsLabel(RegExp('보낼 파일 1개')), findsOneWidget);
+    expect(server.pasted, 0, reason: '그림이 아니면 사진 길을 안 탄다');
+
+    await tester.tap(find.bySemanticsLabel('보고서.pdf 빼기'));
+    await tester.pump();
+    await tester.pump(TermSession.enterGap);
+    await tester.pump();
+    expect(session.entered.last, '\x05\x15');
+    expect(find.text('보내면 함께 가요'), findsNothing);
+    await _close(tester);
+    semantics.dispose();
+  });
+
+  testWidgets('공유로 열면 글은 입력칸에, 파일은 붙인 채로 연다', (tester) async {
+    final dir = Directory.systemTemp.createTempSync('kt-share-');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final note = File('${dir.path}/memo.txt')..writeAsStringSync('hi');
+    final (server, session) = await _openChat(
+      tester,
+      share: SharedDrop(text: 'https://example.com/a', files: [LocalFile('memo.txt', note.path)]),
+    );
+    for (var i = 0; i < 50 && session.entered.isEmpty; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+    }
+    await tester.pump();
+    expect(find.text('https://example.com/a'), findsOneWidget);
+    expect(server.files.single.$1, 'memo.txt');
+    expect(session.entered.single, contains('/attachments/1/memo.txt'));
+
+    await tester.tap(find.byTooltip('보내기'));
+    await tester.pump();
+    await tester.pump(TermSession.enterGap);
+    await tester.pump();
+    // 글은 붙인 경로 뒤에 덧붙여 한 번에 — 상자를 비우는 길을 안 탄다.
+    expect(session.entered.skip(1), ['\x1b[200~ https://example.com/a\x1b[201~', '\r']);
+    expect(server.chatted, isEmpty);
+    await _close(tester);
   });
 
   testWidgets('대화 보기: 사진만 보내면 Enter 하나', (tester) async {

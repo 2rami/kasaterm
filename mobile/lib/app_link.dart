@@ -3,7 +3,7 @@ import 'package:flutter/widgets.dart';
 /// 웹 화면이 앱으로 건너뛸 때 주는 링크 `kasaterm://open?root=…&machine=…&pane=…`.
 /// 폰의 사파리(슬랙 알림 링크·주소 직접 열기)로 들어와도 앱에서 그 학생을 연다.
 class AppLink {
-  const AppLink({this.root, this.machine, this.pane, this.scroll, this.url, this.approval, this.agentAccounts = false, this.notificationId});
+  const AppLink({this.root, this.machine, this.pane, this.scroll, this.url, this.approval, this.share, this.agentAccounts = false, this.notificationId});
 
   static const scheme = 'kasaterm';
 
@@ -24,6 +24,9 @@ class AppLink {
 
   final bool agentAccounts;
 
+  /// 공유 확장이 넘긴 묶음의 id — 받을 학생을 고르게 한다(docs/phone-attachments.md).
+  final String? share;
+
   /// 엔진이 스킴을 벗기고 `/?pane=…` 꼴로 줄 수도 있어 쿼리만으로도 알아본다.
   static AppLink? parse(Uri? u) {
     if (u == null) return null;
@@ -31,6 +34,7 @@ class AppLink {
     if (u.scheme != scheme &&
         !q.containsKey('pane') &&
         !q.containsKey('root') &&
+        !q.containsKey('share') &&
         !(u.scheme.isEmpty && q['agent_accounts'] == '1')) {
       return null;
     }
@@ -40,6 +44,7 @@ class AppLink {
       machine: nz(q['machine']),
       pane: nz(q['pane']),
       scroll: double.tryParse(q['scroll'] ?? ''),
+      share: nz(q['share']),
       agentAccounts: q['agent_accounts'] == '1',
     );
   }

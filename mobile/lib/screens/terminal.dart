@@ -6,6 +6,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
+import 'package:image_picker/image_picker.dart' show XFile;
 
 import '../claude_style.dart';
 import '../conversation.dart';
@@ -18,6 +19,7 @@ import '../hardware_keys.dart';
 import '../live_input.dart';
 import '../resume_spot.dart';
 import '../push.dart';
+import '../attachments.dart';
 import '../image_attachment.dart';
 import '../photo_attachment_button.dart';
 import '../hub_model.dart';
@@ -43,6 +45,8 @@ class TerminalScreen extends StatefulWidget {
     this.initialScroll,
     this.session,
     this.pickImage,
+    this.pickFiles,
+    this.initialShare,
     this.initialView,
     this.initialChatDraft = '',
     this.initialTermDraft = '',
@@ -66,6 +70,11 @@ class TerminalScreen extends StatefulWidget {
   final TermSession? session;
   @visibleForTesting
   final Future<Uint8List?> Function()? pickImage;
+  @visibleForTesting
+  final Future<List<LocalFile>> Function()? pickFiles;
+
+  /// 다른 앱의 공유로 이 학생을 골라 열었을 때 — 열자마자 입력줄에 붙인다(docs/phone-attachments.md).
+  final SharedDrop? initialShare;
 
   @override
   State<TerminalScreen> createState() => _TerminalScreenState();
@@ -87,7 +96,15 @@ class _TerminalScreenState extends State<TerminalScreen> {
 
   /// 입력상자에 붙여 두고 아직 안 보낸 사진. 대화 보기는 상자를 안 보여 주니 입력줄 위에 띄운다.
   final List<Uint8List> _pendingPhotos = [];
-  bool get _pendingAttachment => _pendingPhotos.isNotEmpty;
+
+  /// 상자에 경로로 넣어 둔 파일 — 그 기계에 둔 절대 경로.
+  final List<({String name, String path})> _pendingFiles = [];
+  bool get _pendingAttachment => _pendingPhotos.isNotEmpty || _pendingFiles.isNotEmpty;
+
+  void _clearPending() {
+    _pendingPhotos.clear();
+    _pendingFiles.clear();
+  }
 
   /// 대화 보기의 기록 — 보낸 말을 기록보다 먼저 세우려고 화면이 쥔다.
   final _conversation = Conversation();
@@ -277,6 +294,9 @@ class _TerminalScreenState extends State<TerminalScreen> {
     _chatFocus.addListener(_focusMoved);
     _session.connect();
     _startPaneRefresh();
+    if (widget.initialShare case final drop?) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => unawaited(_takeShare(drop)));
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) => unawaited(_readPane(_pane)));
   }
 
@@ -414,7 +434,7 @@ class _TerminalScreenState extends State<TerminalScreen> {
       if (!mounted || widget.server.isClosed) return;
       field.clear();
       _ctrl = false;
-      _pendingPhotos.clear();
+      _clearPending();
     } on ServerException catch (e) {
       if (echo != null) _conversation.withdraw(echo);
       if (mounted) _toast(e.message);
@@ -520,7 +540,7 @@ class _TerminalScreenState extends State<TerminalScreen> {
       return;
     }
     if (!mounted || widget.server.isClosed) return;
-    if (enter == '\r') _pendingPhotos.clear();
+    if (enter == '\r') _clearPending();
     _toBottom();
     _inputFocus.requestFocus();
   }
@@ -984,7 +1004,9 @@ class _TerminalScreenState extends State<TerminalScreen> {
                       leading: _photoButton(s, pane, chat: true),
                       // 숨은 동안은 미리보기를 풀지 않는다 — 보이는 순간 다시 그린다.
                       photos: chat ? _pendingPhotos : const [],
-                      onRemovePhoto: _removePhoto,
+                      files: chat ? [for (final f in _pendingFiles) f.name] : const [],
+                      onRemovePhoto: (i) => _removeAttachment(photo: i),
+                      onRemoveFile: (i) => _removeAttachment(file: i),
                       onStop: pane.isBusy && s.canSend
                           ? () => s.sendText('\x1b')
                           : null,
@@ -1016,7 +1038,7 @@ class _TerminalScreenState extends State<TerminalScreen> {
                 ctrl: _ctrl,
                 onCtrl: () => setState(() => _ctrl = !_ctrl),
                 onKey: _toBottom,
-                onSubmit: () => setState(_pendingPhotos.clear),
+                onSubmit: () => setState(_clearPending),
               ),
             ),
           ),
@@ -1043,10 +1065,11 @@ class _TerminalScreenState extends State<TerminalScreen> {
     ],
   );
 
-  /// 붙인 사진은 원본 입력상자에 `[Image #N]` 으로 이미 들어가 있고 하나만 골라 지울 길이 없다 — 상자를 비우고(^E^U)
-  /// 남은 사진을 다시 붙인다. 대화 보기의 글은 폰 입력칸에 있으니 상자에는 사진 자리표뿐이다.
-  Future<void> _removePhoto(int index) async {
-    if (_sending || _attaching || index >= _pendingPhotos.length) return;
+  /// 붙인 것은 원본 입력상자에 `[Image #N]`·경로로 이미 들어가 있고 하나만 골라 지울 길이 없다 — 상자를 비우고(^E^U)
+  /// 남은 것을 다시 넣는다. 대화 보기의 글은 폰 입력칸에 있으니 상자에는 붙인 것뿐이다.
+  Future<void> _removeAttachment({int? photo, int? file}) async {
+    if (_sending || _attaching) return;
+    if ((photo ?? -1) >= _pendingPhotos.length || (file ?? -1) >= _pendingFiles.length) return;
     final session = _session;
     final pane = _pane;
     if (!session.canSend) {
@@ -1055,7 +1078,8 @@ class _TerminalScreenState extends State<TerminalScreen> {
     }
     setState(() {
       _attaching = true;
-      _pendingPhotos.removeAt(index);
+      if (photo != null) _pendingPhotos.removeAt(photo);
+      if (file != null) _pendingFiles.removeAt(file);
     });
     final keep = List.of(_pendingPhotos);
     var pasted = 0;
@@ -1063,15 +1087,84 @@ class _TerminalScreenState extends State<TerminalScreen> {
       session.sendText('\x05\x15');
       // 지우기는 소켓, 붙이기는 HTTP 라 순서가 보장되지 않는다 — 붙인 사진이 먼저 닿으면 지우기에 같이 쓸린다.
       await Future<void>.delayed(TermSession.enterGap);
-      for (final photo in keep) {
-        await widget.server.pasteImage(pane.id, photo, machine: pane.machine);
+      for (final p in keep) {
+        await widget.server.pasteImage(pane.id, p, machine: pane.machine);
         pasted++;
+      }
+      for (final f in _pendingFiles) {
+        session.sendText(_pathPaste(f.path));
       }
     } on ServerException catch (e) {
       if (mounted) {
         setState(() => _pendingPhotos.removeRange(pasted, _pendingPhotos.length));
         _toast('남은 사진을 다시 붙이지 못했어요 — ${e.message}');
       }
+    } finally {
+      if (mounted) setState(() => _attaching = false);
+    }
+  }
+
+  /// 앞뒤 빈칸 — 앞 자리표나 뒤에 칠 글과 한 덩이가 되지 않게.
+  static String _pathPaste(String path) => '\x1b[200~ $path \x1b[201~';
+
+  static const _imageExtensions = {'png', 'jpg', 'jpeg', 'heic', 'heif', 'gif', 'webp', 'bmp', 'tif', 'tiff'};
+
+  /// 고른 파일·공유로 받은 것을 붙인다. 그림은 사진처럼 붙여 학생이 그림으로 보고, 나머지는 그 기계에 두고 경로를 상자에 넣는다.
+  Future<void> _attachLocal(List<LocalFile> files, {required bool chat}) async {
+    final pane = _pane;
+    final session = _session;
+    var added = 0;
+    for (final f in files) {
+      if (!mounted || _pane.id != pane.id || _pane.machine != pane.machine) return;
+      try {
+        final bytes = await XFile(f.path).readAsBytes();
+        final ext = f.name.contains('.') ? f.name.split('.').last.toLowerCase() : '';
+        Uint8List? png;
+        if (f.image || _imageExtensions.contains(ext)) {
+          try {
+            png = await normalizeAttachmentImage(bytes);
+          } on ServerException {
+            png = null;
+          }
+        }
+        if (png != null) {
+          await widget.server.pasteImage(pane.id, png, machine: pane.machine);
+          if (mounted) setState(() => _pendingPhotos.add(png!));
+        } else {
+          final path = await widget.server.attachFile(pane.id, f.name, bytes, machine: pane.machine);
+          if (!await _waitSendable(session)) throw const ServerException('연결이 끊겨 파일 경로를 넣지 못했어요.');
+          session.sendText(_pathPaste(path));
+          if (mounted) setState(() => _pendingFiles.add((name: f.name, path: path)));
+        }
+        added++;
+      } on ServerException catch (e) {
+        if (mounted) _toast('${f.name} — ${e.message}');
+      } catch (_) {
+        if (mounted) _toast('${f.name} 을 읽지 못했어요.');
+      }
+    }
+    if (mounted) setState(() => _bottomTick++);
+    if (mounted && added > 0 && !chat) _toast('입력창에 붙였어요. 보내기를 누르면 함께 전달돼요.');
+  }
+
+  /// 공유로 막 연 화면은 소켓이 아직 안 섰을 수 있다.
+  Future<bool> _waitSendable(TermSession session) async {
+    for (var i = 0; i < 50 && !session.canSend; i++) {
+      if (!mounted) return false;
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+    }
+    return session.canSend;
+  }
+
+  Future<void> _takeShare(SharedDrop drop) async {
+    final text = drop.text.trim();
+    if (text.isNotEmpty && _chatInput.text.trim().isEmpty) {
+      _chatInput.value = TextEditingValue(text: text, selection: TextSelection.collapsed(offset: text.length));
+    }
+    if (drop.files.isEmpty) return;
+    setState(() => _attaching = true);
+    try {
+      await _attachLocal(drop.files, chat: true);
     } finally {
       if (mounted) setState(() => _attaching = false);
     }
@@ -1098,6 +1191,8 @@ class _TerminalScreenState extends State<TerminalScreen> {
       _pendingPhotos.add(photo);
       _bottomTick++;
     }),
+    pickFiles: widget.pickFiles ?? (canPickFiles ? pickAttachmentFiles : null),
+    onFiles: (files) => _attachLocal(files, chat: chat),
   );
 
   Widget _view(TermSession s) {

@@ -23,6 +23,12 @@ void main() {
       expect(l.root, isNull);
     });
 
+    test('공유 확장이 연 링크는 그 묶음 id 를 싣는다 — 스킴이 벗겨져 와도', () {
+      expect(AppLink.parse(Uri.parse('kasaterm://open?share=AB-12'))!.share, 'AB-12');
+      expect(AppLink.parse(Uri.parse('/?share=AB-12'))!.share, 'AB-12');
+      expect(AppLink.parse(Uri.parse('kasaterm://open?pane=%253'))!.share, isNull);
+    });
+
     test('보통 경로는 링크가 아니다', () {
       expect(AppLink.parse(Uri.parse('/')), isNull);
       expect(AppLink.parse(Uri.parse('https://h/u/abc/')), isNull);

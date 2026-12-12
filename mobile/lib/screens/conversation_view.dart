@@ -43,6 +43,8 @@ class ChatComposer extends StatelessWidget {
     this.onStop,
     this.photos = const [],
     this.onRemovePhoto,
+    this.files = const [],
+    this.onRemoveFile,
     this.hint = '메시지 보내기',
     this.stopTip = '멈추기 (esc)',
     this.command = false,
@@ -72,6 +74,10 @@ class ChatComposer extends StatelessWidget {
   /// 붙인 사진 하나 빼기(몇째인지). 없으면 미리보기에 X 가 없다.
   final ValueChanged<int>? onRemovePhoto;
 
+  /// 상자에 경로로 넣어 둔 파일 이름.
+  final List<String> files;
+  final ValueChanged<int>? onRemoveFile;
+
   /// 작업 중일 때만 — esc 로 멈춘다.
   final VoidCallback? onStop;
 
@@ -83,7 +89,13 @@ class ChatComposer extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (photos.isNotEmpty) _PendingPhotos(photos, onRemove: enabled ? onRemovePhoto : null),
+        if (photos.isNotEmpty || files.isNotEmpty)
+          _PendingPhotos(
+            photos,
+            files: files,
+            onRemove: enabled ? onRemovePhoto : null,
+            onRemoveFile: enabled ? onRemoveFile : null,
+          ),
         _row(),
       ],
     ),
@@ -123,7 +135,7 @@ class ChatComposer extends StatelessWidget {
       ListenableBuilder(
         listenable: controller,
         builder: (context, _) => SendButton(
-          ready: controller.text.trim().isNotEmpty || photos.isNotEmpty,
+          ready: controller.text.trim().isNotEmpty || photos.isNotEmpty || files.isNotEmpty,
           busy: busy,
           onPressed: enabled ? onSend : null,
           round: true,
@@ -134,15 +146,22 @@ class ChatComposer extends StatelessWidget {
 }
 
 class _PendingPhotos extends StatelessWidget {
-  const _PendingPhotos(this.photos, {this.onRemove});
+  const _PendingPhotos(this.photos, {this.files = const [], this.onRemove, this.onRemoveFile});
   final List<Uint8List> photos;
+  final List<String> files;
   final ValueChanged<int>? onRemove;
+  final ValueChanged<int>? onRemoveFile;
+
+  String get _label => [
+    if (photos.isNotEmpty) '보낼 사진 ${photos.length}장',
+    if (files.isNotEmpty) '보낼 파일 ${files.length}개',
+  ].join(', ');
 
   @override
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.fromLTRB(Look.tap, 0, 0, Look.groupTitleGap),
     child: Semantics(
-      label: '보낼 사진 ${photos.length}장',
+      label: _label,
       child: Row(
         children: [
           // 여러 장이면 옆으로 민다 — 안내 글은 늘 보인다.
@@ -154,6 +173,10 @@ class _PendingPhotos extends StatelessWidget {
                   for (final (i, p) in photos.indexed) ...[
                     if (i > 0) const SizedBox(width: Look.groupTitleGap),
                     _thumb(p, i),
+                  ],
+                  for (final (i, name) in files.indexed) ...[
+                    if (i > 0 || photos.isNotEmpty) const SizedBox(width: Look.groupTitleGap),
+                    _file(context, name, i),
                   ],
                 ],
               ),
@@ -171,6 +194,47 @@ class _PendingPhotos extends StatelessWidget {
       ),
     ),
   );
+
+  /// 파일은 그림이 없으니 이름 칸 — 높이는 사진 칸과 같은 48, 칸 전체가 빼기 누름 영역.
+  Widget _file(BuildContext context, String name, int i) {
+    final scheme = Theme.of(context).colorScheme;
+    final chip = Container(
+      height: Look.attachThumb,
+      constraints: const BoxConstraints(maxWidth: 168),
+      padding: const EdgeInsets.fromLTRB(10, 0, 8, 0),
+      decoration: BoxDecoration(color: scheme.surfaceContainerHighest, borderRadius: Look.smallCorners),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(Icons.insert_drive_file_outlined, size: 18, color: scheme.onSurfaceVariant),
+          const SizedBox(width: 6),
+          Flexible(
+            child: Text(
+              name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: Look.sub, color: scheme.onSurface),
+            ),
+          ),
+          if (onRemoveFile != null) ...[
+            const SizedBox(width: 6),
+            Icon(Icons.close, size: 16, color: scheme.onSurfaceVariant),
+          ],
+        ],
+      ),
+    );
+    final remove = onRemoveFile;
+    if (remove == null) return chip;
+    return Tooltip(
+      message: '파일 빼기',
+      child: Semantics(
+        button: true,
+        label: '$name 빼기',
+        excludeSemantics: true,
+        child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: () => remove(i), child: chip),
+      ),
+    );
+  }
 
   // 48 칸 전체가 누름 영역(44 이상)이고 X 는 표시다 — 칸 밖으로 X 를 내밀면 옆으로 미는 줄이 잘라 못 누른다.
   Widget _thumb(Uint8List p, int i) {

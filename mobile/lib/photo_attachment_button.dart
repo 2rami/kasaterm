@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 
+import 'attachments.dart';
 import 'image_attachment.dart';
 import 'server.dart';
 
@@ -16,6 +17,8 @@ class PhotoAttachmentButton extends StatefulWidget {
     this.confirm = true,
     this.disabledReason,
     this.pickImage = pickAttachmentImage,
+    this.pickFiles,
+    this.onFiles,
   });
 
   final Server server;
@@ -33,6 +36,10 @@ class PhotoAttachmentButton extends StatefulWidget {
   /// 붙였다는 알림 띠. 붙인 사진을 화면이 따로 보여 주면 끈다.
   final bool confirm;
   final Future<Uint8List?> Function() pickImage;
+
+  /// 있으면 누를 때 사진·파일을 고른다. 고른 파일은 [onFiles] 가 붙인다(그 기계에 두고 경로를 상자에).
+  final Future<List<LocalFile>> Function()? pickFiles;
+  final Future<void> Function(List<LocalFile>)? onFiles;
 
   @override
   State<PhotoAttachmentButton> createState() => _PhotoAttachmentButtonState();
@@ -85,6 +92,60 @@ class _PhotoAttachmentButtonState extends State<PhotoAttachmentButton> {
     }
   }
 
+  Future<void> _choose() async {
+    final pick = await showModalBottomSheet<int>(
+      context: context,
+      showDragHandle: true,
+      builder: (context) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.photo_library_outlined),
+              title: const Text('사진'),
+              onTap: () => Navigator.pop(context, 0),
+            ),
+            ListTile(
+              leading: const Icon(Icons.insert_drive_file_outlined),
+              title: const Text('파일'),
+              onTap: () => Navigator.pop(context, 1),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (!mounted) return;
+    if (pick == 0) await _attach();
+    if (pick == 1) await _attachFiles();
+  }
+
+  Future<void> _attachFiles() async {
+    final pick = widget.pickFiles;
+    final attach = widget.onFiles;
+    if (_busy || !widget.enabled || pick == null || attach == null) return;
+    final server = widget.server;
+    final pane = widget.pane;
+    setState(() => _busy = true);
+    widget.onBusy?.call(true);
+    try {
+      final files = await pick();
+      if (files.isEmpty || !mounted) return;
+      if (widget.pane.id != pane.id || widget.pane.machine != pane.machine || widget.server != server) return;
+      setState(() => _uploading = true);
+      await attach(files);
+    } catch (_) {
+      if (mounted) _message('파일을 불러오지 못했어요. 다시 골라 주세요.');
+    } finally {
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _uploading = false;
+        });
+        widget.onBusy?.call(false);
+      }
+    }
+  }
+
   void _message(String message) {
     ScaffoldMessenger.of(
       context,
@@ -95,12 +156,20 @@ class _PhotoAttachmentButtonState extends State<PhotoAttachmentButton> {
   Widget build(BuildContext context) {
     final reason = widget.disabledReason;
     final off = !widget.enabled && reason != null;
+    final both = widget.pickFiles != null && widget.onFiles != null;
     return IconButton(
-      tooltip: _busy ? (_uploading ? '사진 첨부 중' : '사진 선택 중') : '사진 첨부',
+      tooltip: switch ((_busy, _uploading, both)) {
+        (true, true, true) => '첨부 중',
+        (true, true, false) => '사진 첨부 중',
+        (true, false, true) => '고르는 중',
+        (true, false, false) => '사진 선택 중',
+        (false, _, true) => '첨부',
+        (false, _, false) => '사진 첨부',
+      },
       onPressed: _busy
           ? null
           : widget.enabled
-          ? _attach
+          ? (both ? _choose : _attach)
           : off
           ? () => _message(reason)
           : null,
@@ -112,7 +181,7 @@ class _PhotoAttachmentButtonState extends State<PhotoAttachmentButton> {
               height: 18,
               child: CircularProgressIndicator(strokeWidth: 2),
             )
-          : const Icon(Icons.add_photo_alternate_outlined, size: 22),
+          : Icon(both ? Icons.attach_file : Icons.add_photo_alternate_outlined, size: 22),
     );
   }
 }

@@ -7,6 +7,7 @@ import 'package:flutter/services.dart' show SystemUiOverlayStyle;
 import 'background_grace.dart';
 import 'connection.dart';
 import 'app_link.dart';
+import 'attachments.dart';
 import 'approvals.dart';
 import 'desktop_palette.dart';
 import 'hub_prefs.dart';
@@ -25,6 +26,7 @@ import 'screens/conversation_view.dart';
 import 'screens/hub.dart';
 import 'documents/documents_tab.dart';
 import 'screens/offline_hub.dart';
+import 'screens/share_target.dart';
 import 'screens/terminal.dart';
 import 'screens/saved_conversations.dart';
 import 'screens/shared_rooms.dart';
@@ -527,6 +529,10 @@ class _RootScreenState extends State<RootScreen> with WidgetsBindingObserver {
       await openShownLink(nav, server, url, machine: link.machine);
       return;
     }
+    if (link.share case final id?) {
+      await _receiveShare(server, id);
+      return;
+    }
     final pane = link.pane;
     if (pane == null) return;
     final List<Pane> panes;
@@ -568,6 +574,21 @@ class _RootScreenState extends State<RootScreen> with WidgetsBindingObserver {
         ),
       ),
     );
+  }
+
+  /// 공유 확장이 넘긴 것 — 받을 학생을 고르게 하고 그 학생 대화를 붙인 채로 연다.
+  Future<void> _receiveShare(Server server, String id) async {
+    final drop = await takeSharedDrop(id);
+    final nav = navigatorKey.currentState;
+    if (drop == null || drop.isEmpty || nav == null || !mounted) return;
+    nav.popUntil((r) => r.isFirst);
+    final pane = await nav.push<Pane>(
+      MaterialPageRoute(fullscreenDialog: true, builder: (_) => ShareTargetScreen(server: server, drop: drop)),
+    );
+    if (pane == null || !mounted || server.isClosed || _connection.server != server) return;
+    unawaited(nav.push(MaterialPageRoute<void>(
+      builder: (_) => TerminalScreen(server: server, pane: pane, initialView: PaneView.chat, initialShare: drop),
+    )));
   }
 
   OverlayEntry? _approvalBanner;

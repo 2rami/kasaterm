@@ -1805,6 +1805,44 @@ class Server {
     }
   }
 
+  /// 데스크톱 `attach-file` 본문 상한(64 MB)보다 조금 아래 — 넘김 머리까지 들어가게.
+  static const maxFileBytes = 60 << 20;
+
+  /// 사진 아닌 파일을 그 칸이 도는 기계에 두고 그 절대 경로를 돌려받는다 — 학생은 파일을 경로로 읽는다
+  /// (docs/phone-attachments.md). 옛 데스크톱은 이 주소가 없다.
+  Future<String> attachFile(String pane, String name, List<int> bytes, {String? machine}) async {
+    if (bytes.isEmpty || bytes.length > maxFileBytes) {
+      throw const ServerException('비어 있거나 너무 큰 파일이에요. 파일은 60 MB까지 붙일 수 있어요.');
+    }
+    final upload = Duration(milliseconds: bytes.length ~/ 256);
+    final http.Response res;
+    try {
+      res = await _mutate(
+        'attach-file',
+        query: {'surface': pane, 'name': name},
+        machine: machine,
+        bytes: bytes,
+        contentType: 'application/octet-stream',
+        first: mutateFirstWait + upload,
+        retry: mutateRetryWait + upload,
+      );
+    } on ServerException {
+      throw const ServerException('파일 전송을 확인하지 못했어요. 다시 시도해 주세요.');
+    }
+    if (res.statusCode == 404 || res.statusCode == 405) {
+      throw const ServerException('컴퓨터 카사텀을 업데이트해 주세요 — 지금 판은 파일을 받지 못해요.');
+    }
+    Object? result;
+    try {
+      result = res.statusCode == 200 ? jsonDecode(utf8.decode(res.bodyBytes)) : null;
+    } catch (_) {}
+    final path = result is Map && result['ok'] == true ? result['path'] : null;
+    if (path is! String || path.isEmpty) {
+      throw ServerException('파일을 넘기지 못했어요 (${res.statusCode}).');
+    }
+    return path;
+  }
+
   /// 관문에 올라온 Ad Hoc 판. 관문은 관리자 계정에게만 준다 — 옛 주소 연결·다른 계정·옛 관문·끊김이면 null.
   Future<AppRelease?> latestRelease() async => (await watchRelease())?.release;
 

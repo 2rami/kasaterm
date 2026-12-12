@@ -3,6 +3,7 @@ import Flutter
 import LocalAuthentication
 import Network
 import UIKit
+import UniformTypeIdentifiers
 import QuickLook
 import UserNotifications
 import os
@@ -14,6 +15,7 @@ import os
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
   private let filePreview = ResultFilePreview()
+  private let attachments = AttachmentBridge()
   private var channel: FlutterMethodChannel?
   private var a11yChannel: FlutterMethodChannel?
   private var screenVideo: ScreenVideoPlugin?
@@ -77,6 +79,19 @@ import os
         return
       }
       self.filePreview.open(name: name, data: bytes.data, result: result)
+    }
+    let attach = FlutterMethodChannel(name: "kasaterm/attach", binaryMessenger: messenger)
+    attach.setMethodCallHandler { [weak self] call, result in
+      guard let self else { return result(nil) }
+      switch call.method {
+      case "pickFiles":
+        self.attachments.pick(from: self.window?.rootViewController, result: result)
+      case "takeShared":
+        let id = (call.arguments as? [String: Any])?["id"] as? String ?? ""
+        result(AttachmentBridge.takeShared(id: id))
+      default:
+        result(FlutterMethodNotImplemented)
+      }
     }
     // 「투명도 줄이기」는 플러터가 안 알려 준다 — 날씨가 이 값을 보고 꺼진다(docs/weather.md 접근성).
     let a11y = FlutterMethodChannel(name: "kasaterm/a11y", binaryMessenger: messenger)
@@ -765,5 +780,54 @@ private final class ResultFilePreview: NSObject, QLPreviewControllerDataSource, 
     file = nil
     directory = nil
     self.controller = nil
+  }
+}
+
+/// 입력줄의 파일 첨부와 공유 확장이 넘긴 것 꺼내기(`lib/attachments.dart`, docs/phone-attachments.md).
+final class AttachmentBridge: NSObject, UIDocumentPickerDelegate {
+  private var pending: FlutterResult?
+
+  func pick(from host: UIViewController?, result: @escaping FlutterResult) {
+    var top = host
+    while let shown = top?.presentedViewController { top = shown }
+    guard let top else { return result([]) }
+    pending?([])
+    pending = result
+    // 사본으로 받는다 — 원본 주소는 권한 범위 밖이면 금세 못 읽는다.
+    let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.item], asCopy: true)
+    picker.allowsMultipleSelection = true
+    picker.delegate = self
+    top.present(picker, animated: true)
+  }
+
+  func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+    pending?(urls.map { ["name": $0.lastPathComponent, "path": $0.path] })
+    pending = nil
+  }
+
+  func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+    pending?([])
+    pending = nil
+  }
+
+  /// 확장이 올린 이름 붙은 대지에서 꺼내 임시 파일로 두고 대지를 비운다. 다른 공유의 것이면 건드리지 않는다.
+  static func takeShared(id: String) -> [String: Any]? {
+    guard let board = UIPasteboard(name: UIPasteboard.Name("com.debimarlene.kasaterm.share"), create: false) else { return nil }
+    let items = board.items
+    guard let json = items.first?["com.debimarlene.kasaterm.share.manifest"] as? Data,
+          let manifest = try? JSONSerialization.jsonObject(with: json) as? [String: Any],
+          manifest["id"] as? String == id else { return nil }
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent("share-\(id)", isDirectory: true)
+    try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    var files: [[String: Any]] = []
+    for (i, meta) in (manifest["files"] as? [[String: Any]] ?? []).enumerated() {
+      guard i + 1 < items.count, let data = items[i + 1]["com.debimarlene.kasaterm.share.file"] as? Data else { continue }
+      let name = (meta["name"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "file-\(i + 1)"
+      let url = dir.appendingPathComponent("\(i + 1)-\(name)")
+      guard (try? data.write(to: url)) != nil else { continue }
+      files.append(["name": name, "path": url.path, "image": meta["image"] as? Bool ?? false])
+    }
+    board.items = []
+    return ["text": manifest["text"] as? String ?? "", "files": files]
   }
 }
