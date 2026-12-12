@@ -65,8 +65,14 @@ fi
 if [ "$mode" != publish ]; then
   info=$arch/Products/Applications/Runner.app/Info.plist
   python3 - "$info" "$out/meta.json" <<'PY'
-import json, plistlib, sys, time
+import json, pathlib, plistlib, sys, time
 p = plistlib.load(open(sys.argv[1], "rb"))
+# 확장의 판 번호가 비면 iOS 가 설치를 말없이 거절하고, 폰은 같은 판을 계속 「설치하세요」라 띄운다(2026-12-12 공유 확장).
+for ext in sorted(pathlib.Path(sys.argv[1]).parent.glob("PlugIns/*.appex")):
+    e = plistlib.load(open(ext / "Info.plist", "rb"))
+    for key in ("CFBundleVersion", "CFBundleShortVersionString"):
+        if e.get(key) != p[key]:
+            sys.exit(f"{ext.name} 의 {key} 가 {e.get(key)!r} — 앱({p[key]})과 같아야 설치된다")
 json.dump({"bundle_id": p["CFBundleIdentifier"], "version": p["CFBundleShortVersionString"],
            "build": p["CFBundleVersion"], "title": p.get("CFBundleDisplayName") or p["CFBundleName"],
            "uploaded": int(time.time())}, open(sys.argv[2], "w"))

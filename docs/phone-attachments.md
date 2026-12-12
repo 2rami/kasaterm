@@ -40,3 +40,8 @@ Ad Hoc 판에는 문제가 없지만 앱스토어 심사에서는 걸릴 수 있
 서명: Ad Hoc 재서명(`adhoc_sign.py`)은 `PlugIns/*.appex` 마다 그 번들의 프로파일을 받으므로 확장 번들 ID 만 등록해
 두면 된다(`asc.py bundle-id com.debimarlene.kasaterm.ShareExtension`, 2026-12-12 등록). 맥미니의 수동 서명 아카이브
 (`ios-archive.sh` 의 `KASA_PROFILE_*`)는 확장용 개발 프로파일 이름이 아직 없다 — 그 길로 구우려면 하나 더 만든다.
+
+판 번호: 확장 타깃도 구성마다 `baseConfigurationReference` 로 `Flutter/Generated.xcconfig` 를 물어야 한다. 빠지면
+`FLUTTER_BUILD_NUMBER` 가 비어 확장 Info.plist 에서 `CFBundleVersion`·`CFBundleShortVersionString` 이 사라지고, iOS 는
+설치를 말없이 거절해 폰이 같은 판을 계속 「설치하세요」라 띄운다(2612121534·2612121742 가 그랬다). `adhoc.sh` 가 올리기 전에
+확장마다 두 값이 앱과 같은지 본다.
