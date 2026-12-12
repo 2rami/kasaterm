@@ -11,7 +11,7 @@ import '../chat_markdown.dart';
 import '../inline_result.dart';
 import '../conversation.dart';
 import '../conversation_cache.dart';
-import '../my_prompts.dart' show ConversationJump;
+import '../my_prompts.dart' show ConversationJump, codexAnswers;
 import '../file_link.dart';
 import '../grid.dart' show DefaultColor, flagInverse;
 import '../server.dart';
@@ -258,7 +258,7 @@ class _ConversationViewState extends State<ConversationView> {
   String? _error;
   bool _awayFromBottom = false;
 
-  /// 위로 올려 보는 동안 맨 위에 붙인 사람 말 — 화면 맨 위 줄이 든 턴의 말이고, 그 말의 위 끝이 화면 위로 밀렸을 때만.
+  /// 위로 올려 보는 동안 맨 위에 붙인 내 말 — 화면 맨 위 줄 위로 가장 가까운 것이고, 그 말의 위 끝이 화면 위로 밀렸을 때만.
   ChatBubble? _pinned;
 
   /// 원본의 첫 답은 기록 꼬리 512KB(`socket.rs TRANSCRIPT_TAIL`)라 그보다 긴 대화는 앞이 빠진다 — 맨 위에 닿으면
@@ -534,7 +534,7 @@ class _ConversationViewState extends State<ConversationView> {
   void _onScroll() {
     final away = _scroll.hasClients && _scroll.offset > 240;
     if (away != _awayFromBottom) setState(() => _awayFromBottom = away);
-    _updatePin();
+    _queuePin();
     // 거꾸로 선 목록이라 맨 위까지 남은 거리가 extentAfter 다. 맨 위에 닿기 몇 화면 전에 미리 받아 두어 올리는
     // 손가락이 「불러오는 중」에 걸리지 않게 한다.
     if (_olderAvailable && !_olderLoading && _olderError == null && _scroll.hasClients &&
@@ -689,13 +689,28 @@ class _ConversationViewState extends State<ConversationView> {
     return false;
   }
 
+  /// 굴림 알림은 칸들이 새 자리에 그려지기 전에 와서 그때 재면 한 박자 옛 자리다 — 옮겨 간 말풍선이 아직 밀려 있는
+  /// 것으로 보여 붙은 카드가 남았다. 그린 뒤 한 번 잰다.
+  void _queuePin() {
+    if (_pinQueued) return;
+    _pinQueued = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _pinQueued = false;
+      _updatePin();
+    });
+  }
+
+  bool _pinQueued = false;
+
   /// 데스크톱 대화 보기와 같다 — 위로 올려 보는 동안만 붙이고, 맨 아래에선 「맨 아래로」처럼 걷는다.
   void _updatePin() {
     final pin = _awayFromBottom && !widget.asksOnly ? _topWhere(_isPrompt, cut: true) : null;
     if (!identical(pin, _pinned) && mounted) setState(() => _pinned = pin as ChatBubble?);
   }
 
-  static bool _isPrompt(Object r) => r is ChatBubble && r.user && !r.sending && !r.queued;
+  /// 사람이 직접 친 말만 — 쪽지·완료 보고(남이 넣은 말)와 codex 질문에 고른 답은 친 말이 아니다(Info 「내 프롬프트」와 같다).
+  static bool _isPrompt(Object r) =>
+      r is ChatBubble && r.mine && !r.sending && !r.queued && codexAnswers(r.text.trim()) == null;
 
   /// [wanted] 가운데 화면 맨 위 줄을 품은 칸 — 맨 위 줄의 칸에서 거슬러 올라가 처음 만나는 것.
   Object? _topOf(Set<Object> wanted) => _topWhere((r) => wanted.any((w) => identical(w, r)));
@@ -1028,7 +1043,7 @@ class _ConversationViewState extends State<ConversationView> {
     final extra = typing ? 1 : 0;
     final older = !widget.readOnly && (_olderAvailable || _olderLoading || _olderError != null);
     // 위로 올려 둔 채 새 줄이 붙거나 앞 쪽이 붙으면 손가락 없이도 맨 위 줄의 턴이 바뀐다.
-    if (_awayFromBottom) WidgetsBinding.instance.addPostFrameCallback((_) => _updatePin());
+    if (_awayFromBottom) _queuePin();
     return LayoutBuilder(
       builder: (context, box) {
         final maxBubble = box.maxWidth * 0.8;
@@ -1076,11 +1091,7 @@ class _ConversationViewState extends State<ConversationView> {
                 left: 0,
                 right: 0,
                 top: 0,
-                child: _PinnedPrompt(
-                  bubble: pin,
-                  sender: pin.mine ? null : _senderAccent(pin.from),
-                  onTap: () => unawaited(_rowToTop(pin)),
-                ),
+                child: _PinnedPrompt(bubble: pin, onTap: () => unawaited(_rowToTop(pin))),
               ),
             if (_awayFromBottom)
               Positioned(
@@ -1235,15 +1246,12 @@ String? selectedBubbleText(RenderBox box, SelectionGeometry geometry) {
   return first != null && identical(first, at(rects.last.center)) ? first.text : null;
 }
 
-/// 위로 올려 보는 동안 맨 위에 붙는 그 턴의 사람 말(데스크톱 대화 보기의 맨 위 줄과 같다). 누르면 그 말풍선으로 올라간다.
+/// 위로 올려 보는 동안 맨 위에 붙는 내가 친 말. 누르면 그 말풍선으로 올라간다.
 class _PinnedPrompt extends StatelessWidget {
-  const _PinnedPrompt({required this.bubble, required this.onTap, this.sender});
+  const _PinnedPrompt({required this.bubble, required this.onTap});
 
   final ChatBubble bubble;
   final VoidCallback onTap;
-
-  /// 다른 학생이 넣은 말이면 그 학생 색.
-  final Color? sender;
 
   @override
   Widget build(BuildContext context) {
@@ -1251,7 +1259,7 @@ class _PinnedPrompt extends StatelessWidget {
     final scheme = theme.colorScheme;
     final text = bubble.text.trim().replaceAll(RegExp(r'\s*\n\s*'), ' ');
     final photos = bubble.images.length + bubble.omittedImages;
-    final mark = bubble.mine ? scheme.primary : sender ?? scheme.onSurfaceVariant;
+    final mark = scheme.primary;
     final ground = theme.scaffoldBackgroundColor;
     // 바탕 띠가 뒤 글을 가린다 — 카드 둘레로 지나가는 글 조각이 비치면 어수선했다.
     return ColoredBox(
@@ -1277,15 +1285,8 @@ class _PinnedPrompt extends StatelessWidget {
                     ),
                     const SizedBox(width: 10),
                     Expanded(
-                      child: Text.rich(
-                        TextSpan(children: [
-                          if (!bubble.mine && bubble.from != null)
-                            TextSpan(
-                              text: '${bubble.from} · ',
-                              style: TextStyle(color: mark, fontWeight: FontWeight.w600),
-                            ),
-                          TextSpan(text: text.isNotEmpty ? text : '그림 $photos장'),
-                        ]),
+                      child: Text(
+                        text.isNotEmpty ? text : '그림 $photos장',
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(fontSize: 14, height: 1.35, color: scheme.onSurface),

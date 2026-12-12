@@ -17,7 +17,8 @@ class TwoTurns extends Server {
   static String answer(String tag) => List.generate(150, (i) => '$tag 답 문단 $i').join('\n\n');
 
   final raw = message('user', '첫 질문') + message('assistant', answer('첫')) +
-      message('user', '둘째 질문은 길어서\n두 줄로 쳤다') + message('assistant', answer('둘째'));
+      message('user', '둘째 질문은 길어서\n두 줄로 쳤다') + message('assistant', answer('둘째')) +
+      message('user', '⟦유즈⟧ 쪽지로 연 턴') + message('assistant', answer('셋째'));
 
   @override
   Future<({String raw, int offset, bool reset, String source})?> transcriptRaw(
@@ -48,9 +49,16 @@ void main() {
     final pinned = find.textContaining('둘째 질문은 길어서 두 줄로 쳤다', findRichText: true);
     expect(pinned, findsNothing, reason: '맨 아래에선 붙이지 않는다');
 
-    // 둘째 답 가운데까지 올린다 — 둘째 질문은 화면 위로 밀렸다.
+    // 쪽지로 연 셋째 턴 가운데 — 붙는 것은 쪽지가 아니라 그 위로 가장 가까운 내가 친 말이다.
     final list = find.byType(Scrollable).first;
     await tester.drag(list, const Offset(0, 900));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('셋째 답 문단', findRichText: true), findsWidgets);
+    expect(find.textContaining('쪽지로 연 턴', findRichText: true), findsNothing);
+    expect(pinned, findsOneWidget, reason: '쪽지는 내가 친 말이 아니다');
+
+    // 둘째 답 가운데까지 올린다 — 둘째 질문은 화면 위로 밀렸다.
+    await tester.drag(list, const Offset(0, 4000));
     await tester.pumpAndSettle();
     expect(find.textContaining('둘째 답 문단', findRichText: true), findsWidgets);
     expect(pinned, findsOneWidget);
