@@ -184,7 +184,9 @@ class Conversation {
 
   String? _sessionId;
   final Map<String, ChatItem> _byToolId = {};
-  final List<ChatBubble?> _queue = [];
+  /// 예약 — 클로드 코드의 큐는 순서대로만 빠지지 않는다(사람 말이 알림보다 먼저 꺼내지고, `remove` 는 가운데 것을 뺀다).
+  /// 그래서 글로 짝짓는다. 주입(알림 등)은 말풍선이 없다.
+  final List<({String said, ChatBubble? bubble})> _queue = [];
 
   /// 방금 작업 중에 흡수된 예약 — 바로 뒤 `queued_command` 첨부가 그 말의 사진을 싣는다.
   ChatBubble? _absorbed;
@@ -486,6 +488,9 @@ class Conversation {
       return;
     }
     final clean = stripMeta(raw);
+    // 같은 글의 예약이 남아 있으면 큐 기록을 놓친 것이다 — 정식 턴이 왔으니 대기 말풍선을 거둔다.
+    final waiting = _takeQueued(clean);
+    if (waiting?.bubble != null) items.remove(waiting!.bubble);
     if (clean.isEmpty || isInjection(clean)) return;
     final mate = relayedMessage(clean);
     items.add(
@@ -495,33 +500,42 @@ class Conversation {
     );
   }
 
-  /// 작업 중 보낸 예약은 정식 user 턴이 아니라 큐 조작으로만 남는다. enqueue 를 대기
-  /// 말풍선으로 세우고, dequeue 로 꺼내지면 같은 글이 정식 턴으로 다시 오니 뺀다.
+  /// 작업 중 보낸 예약은 정식 user 턴이 아니라 큐 조작으로만 남는다. enqueue 를 대기 말풍선으로 세우고, dequeue 로
+  /// 꺼내지면 같은 글이 정식 턴으로 다시 오니 뺀다. remove(작업 중 흡수)는 그 말을 대기에서 풀기만 한다.
+  /// 2026-12-12 순서로만 짝짓다 어긋나 이미 답한 말이 「예약 · 대기 중」으로 남았다 — 글로 찾고, 글이 없을 때만 순서를 쓴다.
   void _queueOp(Map<String, Object?> ev, DateTime? at) {
+    final raw = ev['content'];
+    final said = raw is String ? stripMeta(raw) : '';
     switch (ev['operation']) {
       case 'enqueue':
-        final raw = ev['content'];
-        final clean = raw is String ? stripMeta(raw) : '';
-        if (clean.isEmpty || isInjection(clean)) {
-          _queue.add(null);
+        if (said.isEmpty || isInjection(said)) {
+          _queue.add((said: said, bubble: null));
           return;
         }
-        final mate = relayedMessage(clean);
-        final b = ChatBubble(user: true, text: mate?.body ?? clean, at: at,
+        final mate = relayedMessage(said);
+        final b = ChatBubble(user: true, text: mate?.body ?? said, at: at,
             from: mate?.name, via: mate?.via, queued: true);
         items.add(b);
-        _queue.add(b);
-      case 'dequeue' || 'popAll':
-        final n = ev['operation'] == 'popAll' ? _queue.length : 1;
-        for (var i = 0; i < n && _queue.isNotEmpty; i++) {
-          final b = _queue.removeAt(0);
-          if (b != null) items.remove(b);
+        _queue.add((said: said, bubble: b));
+      case 'popAll':
+        for (final q in _queue) {
+          if (q.bubble != null) items.remove(q.bubble);
         }
+        _queue.clear();
+      case 'dequeue':
+        // 사람 말은 알림보다 먼저 꺼내진다 — 글이 없으면 말풍선 있는 첫 예약.
+        final q = _takeQueued(said) ?? _takeQueued(null, person: true) ?? _takeQueued(null);
+        if (q?.bubble != null) items.remove(q!.bubble);
       case 'remove':
-        final b = _queue.isEmpty ? null : _queue.removeAt(0);
-        b?.queued = false;
-        _absorbed = b;
+        final q = _takeQueued(said) ?? (said.isEmpty ? _takeQueued(null) : null);
+        q?.bubble?.queued = false;
+        _absorbed = q?.bubble;
     }
+  }
+
+  ({String said, ChatBubble? bubble})? _takeQueued(String? said, {bool person = false}) {
+    final i = _queue.indexWhere((q) => said == null ? (!person || q.bubble != null) : said.isNotEmpty && q.said == said);
+    return i < 0 ? null : _queue.removeAt(i);
   }
 
   // ── codex ─────────────────────────────────────────────────────────────────

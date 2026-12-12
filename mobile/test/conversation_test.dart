@@ -270,6 +270,37 @@ void main() {
     expect(answered.pairs, [('어디에 둘까?', '위')]);
   });
 
+  test('예약은 글로 짝짓는다 — 꺼내지지 않은 알림이 앞에 있어도 답한 말이 대기로 남지 않는다', () {
+    Map<String, Object?> q(String op, [String? content]) =>
+        {'type': 'queue-operation', 'operation': op, 'content': ?content};
+    const note = '<task-notification>\n<task-id>b1</task-id>\n</task-notification>';
+    final c = Conversation();
+    c.apply(
+      lines([
+        q('enqueue', note),
+        q('enqueue', '8빼고 다해줘 ⟦폰⟧'),
+        q('dequeue'),
+        user('8빼고 다해줘 ⟦폰⟧'),
+        q('enqueue', '8은 다시 설명해줘 ⟦폰⟧'),
+        q('remove', '8은 다시 설명해줘 ⟦폰⟧'),
+        q('enqueue', '끝나면 커밋'),
+      ]),
+      reset: true,
+      next: 1,
+    );
+    final mine = c.items.whereType<ChatBubble>().where((b) => b.mine).toList();
+    expect(mine.map((b) => (b.text, b.queued)), [
+      ('8빼고 다해줘 ⟦폰⟧', false),
+      ('8은 다시 설명해줘 ⟦폰⟧', false),
+      ('끝나면 커밋', true),
+    ]);
+
+    // 큐 기록을 놓쳐도 같은 글의 정식 턴이 오면 대기 말풍선을 거둔다.
+    c.apply(lines([user('끝나면 커밋')]), reset: false, next: 2);
+    final after = c.items.whereType<ChatBubble>().where((b) => b.text == '끝나면 커밋').toList();
+    expect(after.map((b) => b.queued), [false]);
+  });
+
   // 1×1 PNG — 사진 자리만 확인한다.
   const png =
       'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
