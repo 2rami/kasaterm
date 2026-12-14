@@ -22,13 +22,13 @@
 }
 
 :root {
-  color-scheme: dark;
-  --kf-bg: #0b0c0e;
-  --kf-surface: #131519;
-  --kf-line: #23262d;
-  --kf-ink: #e7e9ee;
-  --kf-dim: #adb4bf;
-  --kf-accent: #7ce0c3;
+  color-scheme: light;
+  --kf-bg: #fbfaf6;
+  --kf-surface: #fffefd;
+  --kf-line: #d6d1c4;
+  --kf-ink: #141414;
+  --kf-dim: #56534b;
+  --kf-accent: #006783;
   --kf-font-sans: Inter, Pretendard, "Apple SD Gothic Neo", system-ui, sans-serif;
   --kf-font-mono: "SF Mono", Consolas, Pretendard, monospace;
   --kf-radius: 1.1rem;

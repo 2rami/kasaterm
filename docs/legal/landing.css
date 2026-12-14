@@ -1,0 +1,212 @@
+/* 2rami.dev root landing: geono-hub/src/styles/landing.css, Opening.tsx and Words.tsx. */
+@font-face { font-family: Anton; src: url("/assets/anton.woff2") format("woff2"); font-weight: 400; font-display: swap; }
+body.landing {
+  --ink: #141414;
+  --bg: #FBFAF6;
+  --surface: #EFEDE6;
+  --line: #CFCBBF;
+  --accent: #0A8CC7;
+  --cyan: #19B7F2;
+  --lime: #DCF26A;
+  --mute: #DAD6CB;
+  --display: 'Anton', 'Paperlogy', 'Apple SD Gothic Neo', sans-serif;
+  font-synthesis: none;
+}
+
+/* ScrollSmoother 가 굴림을 맡는다. 브라우저의 부드러운 굴림이 겹치면 이동이 두 번 늦어진다. */
+html:has(body.landing) { scroll-behavior: auto; }
+
+/* Anton 은 똑바른 한 벌뿐이라 Mat 의 기운 압축체는 기울여서 낸다. 한글(Paperlogy Black)도 같이 기운다. */
+.slant { display: inline-block; transform: skewX(-9deg); }
+
+/* ---------- 위 막대: 왼쪽 이름 · 가운데 이름표 · 오른쪽 Memory / Menu ---------- */
+
+.top-bar {
+  position: fixed;
+  inset: 0 0 auto 0;
+  z-index: 40;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: start;
+  padding: 18px var(--edge);
+  pointer-events: none;
+  transition: opacity 0.35s, visibility 0s;
+}
+.top-bar > * { pointer-events: auto; }
+/* 목차 막은 위 막대 안에서 뜬다. 막대의 글자·단추가 그 막 위에 남아야 Close 를 누를 수 있다. */
+.top-brand, .top-meta, .top-link { position: relative; z-index: 36; }
+.top-brand { justify-self: start; font: 400 26px/0.9 var(--display); text-transform: uppercase; color: var(--ink); text-decoration: none; transition: opacity 0.4s, transform 0.4s; }
+.top-links { justify-self: end; display: flex; gap: 22px; }
+.top-link { display: inline-flex; align-items: flex-start; gap: 6px; padding: 0; border: 0; background: none; font: 400 22px/0.9 var(--display); text-transform: uppercase; color: var(--ink); text-decoration: none; cursor: pointer; }
+.top-link:hover { color: var(--accent); }
+/* ---------- 첫 화면: GEO · 기울어진 카드 · NO(src/client/Opening.tsx) ---------- */
+
+.op-frame { position: relative; height: 100svh; overflow: hidden; }
+.op-word { position: absolute; margin: 0; font: 400 clamp(150px, 31vw, 560px)/0.8 var(--display); text-transform: uppercase; color: var(--cyan); pointer-events: none; will-change: transform; }
+.op-ka { left: calc(var(--edge) - 0.04em); top: 9svh; z-index: 1; }
+.op-sa { right: var(--edge); bottom: 3svh; z-index: 3; }
+.op-in { position: absolute; inset: 0; z-index: 2; pointer-events: none; }
+.op-card {
+  --k: 1;
+  position: absolute;
+  inset: 14px;
+  overflow: hidden;
+  border: calc(2px * var(--k)) solid var(--ink);
+  border-radius: calc(14px * var(--k));
+  background: var(--bg);
+  pointer-events: auto;
+  cursor: pointer;
+  will-change: transform;
+}
+.op-card[data-live] { cursor: auto; }
+.op-reel { position: absolute; inset: 0; z-index: 2; background: var(--surface); }
+.op-reel img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; }
+.op-reel img[data-on] { opacity: 1; }
+.op-scroll { position: absolute; left: var(--edge); bottom: 22px; z-index: 4; width: 150px; margin: 0; overflow: hidden; padding: 6px 0 5px; border: 1.5px solid var(--ink); border-radius: 6px; background: var(--lime); }
+.op-scroll > span { display: flex; width: max-content; animation: op-marquee 5s linear infinite; }
+.op-scroll i { padding: 0 10px; font: 500 10px/1 var(--sans); font-style: normal; letter-spacing: 0.08em; text-transform: uppercase; }
+.op-scroll i + i::before { content: ''; display: inline-block; width: 20px; height: 1.5px; margin: 0 10px 0 -10px; vertical-align: middle; background: var(--ink); }
+@keyframes op-marquee { to { transform: translateX(-50%); } }
+
+
+/* ---------- 나: 가운데 온 낱말만 진해지는 큰 낱말 목록(src/client/Words.tsx) ---------- */
+
+.wd { background: var(--tint, var(--bg)); transition: background-color 0.6s ease; }
+.wd-frame { position: relative; height: 100svh; overflow: hidden; }
+.wd-label { position: absolute; left: 50%; top: 16svh; z-index: 2; translate: -50% 0; }
+.wd-list { position: absolute; left: 0; right: 0; top: 0; display: grid; justify-items: center; will-change: transform; }
+.wd-item { position: relative; }
+.wd-word { padding: 0 0.12em; border: 0; background: none; font: 900 clamp(60px, 10.5vw, 176px)/1.02 var(--display); letter-spacing: -0.045em; color: var(--mute); cursor: pointer; transition: color 0.35s; }
+.wd-item[data-on] .wd-word { color: var(--ink); }
+.wd-sticker { position: absolute; right: -0.35em; top: -0.1em; display: grid; place-items: center; width: clamp(56px, 6vw, 96px); aspect-ratio: 1; border: 2px solid var(--ink); border-radius: 50%; background: var(--lime); color: var(--ink); font-size: clamp(60px, 10.5vw, 176px); pointer-events: none; scale: 0; rotate: -30deg; transition: scale 0.45s cubic-bezier(0.34, 1.56, 0.64, 1), rotate 0.45s; }
+.wd-item:nth-child(3n + 2) .wd-sticker { background: var(--cyan); }
+.wd-item:nth-child(3n) .wd-sticker { background: #FFB8CB; }
+.wd-item[data-on] .wd-sticker { scale: 1; rotate: 10deg; }
+/* 카사 앱: 스티커가 그 앱 캐릭터 얼굴이다. 낱말 옆에서 얼굴이 읽히게 아이콘 스티커보다 크게 */
+.wd-sticker.is-art { width: clamp(84px, 9vw, 150px); overflow: hidden; }
+.wd-sticker.is-art img { width: 100%; height: 100%; object-fit: cover; }
+
+
+body.landing {
+  --edge: clamp(16px, 2.25vw, 32px);
+  --sans: Pretendard, "Apple SD Gothic Neo", sans-serif;
+  --display: Anton, Pretendard, "Apple SD Gothic Neo", sans-serif;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--sans);
+}
+
+.landing a:focus-visible, .landing summary:focus-visible { outline-color: var(--accent); }
+.landing .sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.top-bar { align-items: center; padding-block: 9px; }
+.landing[data-scene="top"] .top-brand:not(:focus-visible) { opacity: 0; transform: translateY(-8px); pointer-events: none; }
+.top-bar > p { margin: 0; }
+.top-meta { width: max-content; font: 600 12px/1.4 var(--sans); }
+.top-brand, .top-link { display: inline-flex; min-height: 44px; align-items: center; }
+.top-link { align-items: center; }
+.top-links { grid-column: 3; gap: clamp(12px, 2vw, 26px); align-items: start; }
+.top-nav { position: relative; }
+.top-nav summary { list-style: none; }
+.top-nav summary::-webkit-details-marker { display: none; }
+.top-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  display: grid;
+  width: max-content;
+  padding: 8px 14px;
+  background: var(--bg);
+  border: 2px solid var(--ink);
+  border-radius: 10px;
+}
+.top-menu a { min-height: 44px; display: flex; align-items: center; color: var(--ink); text-decoration: none; font-weight: 600; }
+.top-menu a + a { border-top: 1px solid var(--line); }
+.top-menu a:hover { color: var(--accent); }
+
+.op { position: relative; }
+.op-frame { isolation: isolate; }
+.op-card {
+  transform: translateY(-50%) rotate(var(--angle, -4deg)) scale(var(--scale, .42));
+  inset: auto 14px auto;
+  top: 50%;
+  height: var(--card-height, calc(100% - 28px));
+}
+.op-card:focus-visible { outline-offset: 8px; }
+.op-word { transform: translateY(var(--word-y, 0px)); }
+.op-reel { background: #0b0c0e; }
+.op-scroll { color: var(--ink); text-decoration: none; min-height: 44px; align-content: center; }
+.op-scroll > span { pointer-events: none; }
+.landing[data-motion] .op { min-height: 270svh; }
+.landing[data-motion] .op-frame, .landing[data-motion] .wd-frame { position: sticky; top: 0; }
+.landing[data-motion] .wd { min-height: 240svh; }
+
+.wd-label { font-weight: 600; white-space: nowrap; }
+.wd-list { margin: 0; padding: 0; list-style: none; transform: translateY(var(--words-y, 0px)); }
+.wd-word { display: block; color: var(--ink); text-decoration: none; width: max-content; }
+.wd-word:focus-visible .slant { color: var(--accent); }
+.wd-sticker.is-art img { display: block; }
+.wd-sticker.is-art { overflow: visible; }
+.wd-sticker.is-art img { object-fit: contain; filter: drop-shadow(1px 2px 0 #14141413); }
+.wd-item:focus-within .wd-sticker { scale: 1; rotate: 10deg; }
+.landing[data-motion] .wd-item:not([data-on]):not(:focus-within) .wd-word { color: #716d63; }
+.landing:not([data-motion]) .wd-frame {
+  height: auto;
+  padding: clamp(3rem, 11svh, 7rem) var(--edge);
+}
+.landing:not([data-motion]) .wd-label,
+.landing:not([data-motion]) .wd-list { position: static; transform: none; translate: none; }
+.landing:not([data-motion]) .wd-label { text-align: center; margin-bottom: 2rem; }
+.landing:not([data-motion]) .wd-sticker { scale: 1; rotate: 10deg; }
+
+.app-guide {
+  display: grid;
+  grid-template-columns: 1fr 1.2fr;
+  gap: clamp(2rem, 8vw, 7rem);
+  max-width: 80rem;
+  margin-inline: auto;
+  padding: clamp(3rem, 9vw, 8rem) var(--edge);
+}
+.app-guide h2 { font: 400 clamp(3rem, 7vw, 6.5rem)/.95 var(--display); text-transform: uppercase; }
+.app-guide p { max-width: 28rem; color: #56534b; }
+.app-guide .account-description { margin-top: 1.1rem; }
+.app-guide ul { list-style: none; margin: 0; padding: 0; border-top: 2px solid var(--ink); }
+.app-guide li { border-bottom: 1px solid var(--line); }
+.app-guide li a { color: var(--ink); text-decoration: none; display: grid; grid-template-columns: 88px minmax(0, 1fr); gap: 1rem; align-items: center; padding-block: .85rem; min-height: 44px; }
+.app-guide li a:hover { color: var(--accent); }
+.app-guide li img { width: 100%; height: 58px; object-fit: contain; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); }
+.app-guide li strong { display: block; color: inherit; }
+.app-guide li span { display: block; color: #56534b; font-size: .92rem; }
+
+.landing .site-footer { color: var(--ink); border-color: var(--line); }
+.landing .site-footer .footer-links a { color: #56534b; }
+.landing .site-footer .footer-links a:hover { color: var(--accent); }
+
+@media (max-width: 720px) {
+  .top-meta { display: none; }
+  .top-bar { grid-template-columns: 1fr auto; }
+  .top-links { grid-column: 2; }
+  .top-link { font-size: 18px; }
+  .op-word { font-size: 40vw; }
+  .op-ka { top: 12svh; }
+  .op-sa { bottom: 12svh; }
+  .op-card { height: var(--card-height, 44svh); transform: translateY(-50%) rotate(var(--angle, -4deg)) scale(var(--scale, .87)); }
+  .op-reel img { object-fit: contain; }
+  .op-scroll { width: 120px; }
+  .wd-word { font-size: clamp(34px, 12vw, 100px); }
+  .wd-sticker.is-art { width: clamp(44px, 15vw, 75px); }
+  .app-guide { grid-template-columns: 1fr; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .op-scroll > span { animation: none; }
+  .wd, .wd-word, .wd-sticker { transition: none; }
+}
