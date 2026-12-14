@@ -721,8 +721,9 @@ mod tests {
     }
     #[test] fn messages_queued_behind_a_held_one_carry_its_reason() {
         let mut ledger = ledger();
-        let first = new_message_id();
-        let second = new_message_id();
+        let issued = now_ms();
+        let first = format!("kt1.{issued}.0000000000000001");
+        let second = format!("kt1.{issued}.0000000000000002");
         let mut other = address(); other.surface_id = "%2".into();
         let elsewhere = new_message_id();
         ledger.accept(&first,address(),"first".into(),900).unwrap();
