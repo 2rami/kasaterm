@@ -39,6 +39,8 @@
 - `screenread.rs` — claude/codex **화면 그리드 판독·재작성** 자유함수: 스피너(`find_claude_spinner`)·입력박스(`prompt_box`)·배너/픽커/앵커 감지, 팀메시지(tell/SendMessage) 색칠·프사 배치·상태줄 mod 가 막 지은 줄 덧칠(`paint_status_line`)
   `screenread/foreground.rs`는 원본 TUI의 닫힌 테두리 판을 보존하고, 본문 후처리 범위·학생 장식의 실제 사각형 차폐를 공통으로 판정한다.
 - `sprites.rs` — 학생 스프라이트·프사 **에셋 적재와 드로잉**: 번들/override 프레임, idle GIF 캐시, `draw_student_*`
+- `claude_spark.rs` — 일하는 claude 로고 칸의 `writing` 스파크 여덟 장. `claude.svg` 빛살을 공식 장에서 잰 박자로 줄여 `claude-spark-N` 아이콘으로 내고, `sprites::draw_harness_logo` 가 크롬 시계로 장을 고른다
+- `codex_shine.rs` — 일하는 codex 로고 칸의 빛줄기. Codex CLI `shimmer.rs` 값으로 띠 자리마다 덧칠 한 장(`codex-shine-N`)을 짓고, `sprites::draw_harness_logo` 가 크롬 시계로 골라 흰색으로 얹는다
 - `handler.rs` — winit `ApplicationHandler`(`window_event`/`user_event`/`new_events`/`resumed`/`exiting`/`about_to_wait`). 소켓 백엔드 위임(`SocketBytes`/`SocketSplit`/`SocketFocus`) 처리·`window.json` 저장(`exiting`)/복원(`resumed`)·header/divider drag·tab-drag move·socket 명령 드레인
 - `layout.rs` — pane 조작(`split_active_pane`/`move_pane`/`close_active_pane`/`spawn_new_tab`/`swap_dir`/`focus_dir`/`drop_*`/`divider_at_px`/`toggle_pane_zoom`/`close_tab`) + `resize_backend`/`publish_pty_layout`/좌표·`target_*`
 - `requested_shells.rs` — 부탁받아 세운 맨 셸 표시(`mark`·저장 키)와 10분 방치 뒤 닫기(`sweep_idle_requested_shells`).

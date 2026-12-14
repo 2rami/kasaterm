@@ -261,7 +261,7 @@ pub(crate) fn paint_row(g: &mut gpu::GpuRenderer, rect: Rect, p: &RowPaint) {
     let walked = p.busy && crate::sprites::draw_student_walk(g, &s.who, fx - 5.0, fy - 4.0, face + 10.0, phase);
     if !walked
         && !crate::sprites::draw_student_face_anim(g, &s.who, fx, fy, face, phase)
-        && !crate::sprites::draw_harness_logo(g, &s.agent, &s.pane, fx + 2.0, fy + 2.0, face - 4.0)
+        && !crate::sprites::draw_harness_logo(g, &s.agent, &s.pane, crate::sprites::LogoMotion::of(p.busy), fx + 2.0, fy + 2.0, face - 4.0)
     {
         g.queue_icon(p.icon, fx + 4.0, fy + 4.0, 12.0, theme::text_dim());
     }

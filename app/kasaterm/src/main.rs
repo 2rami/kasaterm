@@ -88,6 +88,8 @@ mod settings_media;
 mod settings_room;
 mod socket;
 mod sprites;
+mod codex_shine;
+mod claude_spark;
 mod stream;
 mod testkit;
 mod theme;

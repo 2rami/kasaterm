@@ -603,12 +603,52 @@ pub(crate) fn draw_student_face(
     true
 }
 
+/// 로고 칸이 지금 일하는가 — 일하는 claude 로고는 스파크가 꿈틀거리고 codex 로고 위로는 빛줄기가 지나간다.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum LogoMotion {
+    Still,
+    Working,
+}
+
+impl LogoMotion {
+    pub(crate) fn of(busy: bool) -> Self {
+        if busy { Self::Working } else { Self::Still }
+    }
+}
+
 /// 테마 캐릭터가 없는 학생 칸의 얼굴 자리 — 하네스 로고. 같은 하네스 칸이 여럿이면 같은 학생 여러 칸과
 /// 같은 규칙(`accent_variant` 순번)으로 색을 갈라 어느 칸인지 가린다(2026-10-09 「테마 없는 클로드·코덱스는
 /// 로고, 겹치면 색 다르게」). 학생 하네스가 아니면 아무것도 안 그리고 false.
-pub(crate) fn draw_harness_logo(g: &mut gpu::GpuRenderer, harness: &str, pane: &str, x: f32, y: f32, size: f32) -> bool {
+///
+/// 일하는 칸은 각 하네스가 일하는 동안 보여 주는 움직임을 따른다 — claude 는 claude.ai 가 답을 쓰는 동안의
+/// 스파크(`claude_spark`), codex 는 Codex CLI 「Working」 글자의 빛줄기(`codex_shine`). 학생 칸이 걷는 자리라 로고
+/// 칸도 움직여야 쉬는 칸과 갈린다. agy 는 공식 움직임이 없어 그대로다.
+pub(crate) fn draw_harness_logo(
+    g: &mut gpu::GpuRenderer,
+    harness: &str,
+    pane: &str,
+    motion: LogoMotion,
+    x: f32,
+    y: f32,
+    size: f32,
+) -> bool {
     let Some(icon) = harness_logo(harness) else { return false };
-    g.queue_icon(icon, x, y, size, theme::accent_variant(theme::accent(), logo_ordinal(harness, pane)));
+    let working = motion == LogoMotion::Working;
+    let shape = if working && icon == "claude" {
+        let (frame, left_ms) = crate::claude_spark::frame_at(anim_clock_us());
+        chrome_changes_in(left_ms);
+        frame
+    } else {
+        icon
+    };
+    g.queue_icon(shape, x, y, size, theme::accent_variant(theme::accent(), logo_ordinal(harness, pane)));
+    if working && icon == "codex" {
+        let (shine, left_ms) = crate::codex_shine::frame_at(anim_clock_us());
+        chrome_changes_in(left_ms);
+        if let Some(shine) = shine {
+            g.queue_icon(shine, x, y, size, crate::codex_shine::LIGHT);
+        }
+    }
     true
 }
 

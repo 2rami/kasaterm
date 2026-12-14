@@ -581,7 +581,7 @@ pub(super) fn paint_layouts(
                 // 테마 없이 claude·codex 가 돌면 그 로고(칸마다 다른 색).
                 let isz = face.min(16.0);
                 let (ix, iy) = (fx + (face - isz) / 2.0, fy + (face - isz) / 2.0);
-                if !crate::sprites::draw_harness_logo(g, &info.agent, &info.pane, ix, iy, isz) {
+                if !crate::sprites::draw_harness_logo(g, &info.agent, &info.pane, crate::sprites::LogoMotion::of(info.busy), ix, iy, isz) {
                     g.queue_icon(info.icon, ix, iy, isz, theme::text_dim());
                 }
             }
@@ -765,7 +765,7 @@ pub(super) fn paint_layouts(
             {
                 let isz = face.min(16.0);
                 let (ix, iy) = (fx + (face - isz) / 2.0, fy + (face - isz) / 2.0);
-                if !crate::sprites::draw_harness_logo(g, &info.agent, &info.pane, ix, iy, isz) {
+                if !crate::sprites::draw_harness_logo(g, &info.agent, &info.pane, crate::sprites::LogoMotion::of(info.busy), ix, iy, isz) {
                     g.queue_icon(info.icon, ix, iy, isz, theme::text_dim());
                 }
             }
@@ -882,7 +882,7 @@ pub(super) fn paint_rows(g: &mut gpu::GpuRenderer, s: &Strip, p: &Panes<'_>) {
                 anim_phase_secs(),
             );
         let has_face = has_face
-            || crate::sprites::draw_harness_logo(g, &info.agent, &info.pane, rx + 7.0, ry + 3.0, face);
+            || crate::sprites::draw_harness_logo(g, &info.agent, &info.pane, crate::sprites::LogoMotion::of(info.busy), rx + 7.0, ry + 3.0, face);
         if !has_face {
             if info.icon != "terminal" {
                 // 웹·이미지·md pane 줄 — 상태 점 대신 종류 아이콘.
