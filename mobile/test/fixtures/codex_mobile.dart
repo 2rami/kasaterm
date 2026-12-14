@@ -81,6 +81,137 @@ const codexLimitRows = [
   '  enter select · esc back',
 ];
 
+// Codex 0.177.4 request_user_input_async, read from a live pane on 2026-12-14 (trailing spaces omitted).
+// Turn running, questions folded in the queue above the composer.
+const codexQueueFoldedRows = [
+  '? Pick a fruit',
+  '',
+  '  • Apple',
+  '  • Banana',
+  '',
+  '? Pick a pet',
+  '',
+  '  • Cat',
+  '  • Dog',
+  '',
+  '? Any comment?',
+  '',
+  '• Working (14s • esc to interrupt)',
+  '',
+  '• Queued follow-up inputs',
+  '  ? 3 questions · 19s',
+  '    ⇧← to answer',
+  '',
+  '',
+  '› Ask Codex to do anything',
+  '',
+  '  GPT-6.1-Sol high · /private/tmp/q',
+  '  ← for agents · ? for shortcuts',
+];
+
+const _codexQueueWorking = ['• Working (24s • esc to interrupt)', '', '• Queued follow-up inputs', '', ''];
+
+// ⇧← opened the queue on its first question.
+const codexQueueFruitRows = [
+  ..._codexQueueWorking,
+  '  1 of 3',
+  '  Pick a fruit',
+  '',
+  '  › 1. Apple',
+  '    2. Banana',
+  '    3. Other',
+  '',
+  '  enter submit   ⌃] skip   ⇧→ main prompt   ⇧← next question',
+];
+
+const codexQueuePetRows = [
+  ..._codexQueueWorking,
+  '  2 of 3',
+  '  Pick a pet',
+  '',
+  '  › 1. Cat',
+  '    2. Dog',
+  '    3. Other',
+  '',
+  '  enter submit   ⌃] skip   ⇧→ prev question   ⇧← next question',
+];
+
+// A question without options is one text slot.
+const codexQueueCommentRows = [
+  ..._codexQueueWorking,
+  '  3 of 3',
+  '',
+  '  Any comment?',
+  '',
+  '  Type your answer',
+  '',
+  '  enter submit   ⌃] skip   ⇧→ prev question',
+];
+
+const codexQueueLongTitle =
+    '모델 학습 계획 승인: Qwen3-4B(LoRA r16, 1,180만) + Qwen3-TTS 1.7B(LoRA r16, 640만). '
+    '직접 작성한 대화 데이터와 사용 권한이 확보된 새 목소리로 진행할까? 기존 캐릭터 성우 음성은 별도 권한 확인이 필요해.';
+
+// One question left: no `k of N` line, cursor on Other (drawn dim as a typing placeholder). The title wraps at
+// the fixture's 96 columns.
+const codexQueueLongRows = [
+  ..._codexQueueWorking,
+  '  $codexQueueLongTitle',
+  '',
+  '    1. 오리지널 데이터로 계획 승인',
+  '    2. 권한 확보된 기존 자료 사용 (출처 알려주기)',
+  '    3. 학습은 보류하고 운영 개선 먼저',
+  '  › 4. Other',
+  '',
+  '  enter submit   ⌃] skip   ⇧→ main prompt',
+];
+
+/// Rollout lines of one `request_user_input_async` call asking fruit, pet and comment (envelope as written by
+/// Codex 0.177.4). [answered] replies to the fruit question from the queue; [then] follows as raw lines.
+String codexQueueRollout({bool answered = false, List<Map<String, Object?>> then = const []}) {
+  Map<String, Object?> event(String type, Map<String, Object?> payload) =>
+      {'timestamp': '2026-12-14T13:57:00Z', 'type': type, 'payload': payload};
+  Map<String, Object?> said(String type, String text, [Map<String, Object?> extra = const {}]) => event('event_msg', {
+        'type': 'item_completed',
+        'item': {
+          'type': type,
+          'content': [
+            {'type': type == 'UserMessage' ? 'text' : 'Text', 'text': text},
+          ],
+          ...extra,
+        },
+      });
+  const questions = [
+    {'title': 'Pick a fruit', 'options': ['Apple', 'Banana']},
+    {'title': 'Pick a pet', 'options': ['Cat', 'Dog']},
+    {'title': 'Any comment?', 'options': <String>[]},
+  ];
+  return [
+    said('UserMessage', '과일·동물·한마디를 물어봐 줘'),
+    event('response_item', {
+      'type': 'function_call',
+      'name': 'request_user_input_async',
+      'arguments': jsonEncode({'questions': questions}),
+      'call_id': 'call_q',
+    }),
+    said('AgentMessage', 'Pick a fruit\n- Apple\n- Banana\n\nPick a pet\n- Cat\n- Dog\n\nAny comment?',
+        {'phase': 'final_answer', 'delivery': 'async', 'questions': questions}),
+    event('response_item', {'type': 'function_call_output', 'call_id': 'call_q', 'output': '{"accepted":true}'}),
+    if (answered)
+      said('UserMessage', codexQueueReply('Pick a fruit', 'Banana', 'call_q', 0)),
+    ...then,
+  ].map(jsonEncode).join('\n');
+}
+
+String codexQueueReply(String question, String answer, String call, int index) =>
+    '<send_user_message_question_reply>\n${jsonEncode([
+      {
+        'answer': answer,
+        'question': question,
+        'questionItemId': jsonEncode(['request_user_input_async', call, index]),
+      },
+    ])}\n</send_user_message_question_reply>';
+
 List<String> codexTerminalRows(CodexScene scene) => switch (scene) {
   CodexScene.approval => codexApprovalRows,
   _ => [

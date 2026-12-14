@@ -92,6 +92,21 @@ class ChatAnswered extends ChatItem {
   DateTime? at;
 }
 
+/// codex 가 비동기로 물은 질문 하나(`request_user_input_async` 의 `questions[index]`). 묻고도 일을 이어 가서 TUI 는
+/// 턴이 도는 동안만 입력칸 위 대기열에 답 창을 두고, 턴이 끝나거나 건너뛰면 대화에만 남는다 — 그때는 보통 말로 답한다.
+class CodexAsk {
+  CodexAsk(this.call, this.index, this.title, this.options);
+  final String call;
+  final int index;
+  final String title;
+  final List<String> options;
+
+  /// 도구가 받았다는 답(`{"accepted":true}`)이 왔다. 받기 전·거절된 호출은 질문이 아니다.
+  bool accepted = false;
+
+  String get key => '$call#$index';
+}
+
 /// 서브에이전트·워크플로를 띄웠다는 한 줄.
 class ChatLaunch extends ChatItem {
   ChatLaunch(this.label);
@@ -147,6 +162,7 @@ class Conversation {
     _pieces..clear()..addAll(built._pieces);
     _byToolId..clear()..addAll(built._byToolId);
     _queue..clear()..addAll(built._queue);
+    _codexAsks..clear()..addAll(built._codexAsks);
     _sessionId = built._sessionId;
     _absorbed = built._absorbed;
     _lastCodexSay = built._lastCodexSay;
@@ -193,12 +209,20 @@ class Conversation {
   String? _lastCodexSay;
   String? _lastCodexPrompt;
 
+  /// 물은 차례대로. 답(답 봉투)이 온 칸·사람이 보통 말을 한 뒤·중단된 턴의 것은 빠진다(데스크톱 `transcript/signals.rs`
+  /// `Questions` 와 같은 규칙 — 칸 상태의 「답 기다림」과 카드가 같은 때 걷힌다).
+  final List<CodexAsk> _codexAsks = [];
+
+  /// 답을 기다리는 codex 비동기 질문, 물은 차례대로.
+  List<CodexAsk> get codexPending => [for (final a in _codexAsks) if (a.accepted) a];
+
   void clear() {
     _generation++;
     items.clear();
     _pieces.clear();
     _byToolId.clear();
     _queue.clear();
+    _codexAsks.clear();
     _sessionId = null;
     _lastCodexSay = null;
     _lastCodexPrompt = null;
@@ -567,11 +591,17 @@ class Conversation {
         final t = (p['text'] as String? ?? '').trim();
         if (t.isNotEmpty) items.add(ChatThinking(t));
       case ('event_msg', 'turn_aborted'):
+        _codexAsks.clear();
         items.add(ChatInterrupted());
       case ('response_item', 'function_call' || 'custom_tool_call'):
         final name = p['name'] as String? ?? 'tool';
         final args = p['arguments'] ?? p['input'];
         final input = _codexInput(args);
+        // 물은 글은 같은 호출 id 의 에이전트 말(질문·보기 목록)로 이미 선다 — 도구 줄은 따로 세우지 않는다.
+        if (name.split('.').last == 'request_user_input_async') {
+          _codexAsk(p['call_id'], input['questions']);
+          return;
+        }
         if (name == 'spawn_agent') {
           items.add(ChatLaunch(toolSummary(name, input)));
           return;
@@ -585,6 +615,16 @@ class Conversation {
         'function_call_output' || 'custom_tool_call_output',
       ):
         final id = p['call_id'];
+        if (_codexAsks.any((a) => a.call == id)) {
+          if (_codexInput(p['output'])['accepted'] == true) {
+            for (final a in _codexAsks) {
+              if (a.call == id) a.accepted = true;
+            }
+          } else {
+            _codexAsks.removeWhere((a) => a.call == id);
+          }
+          return;
+        }
         final tool = id is String ? _byToolId[id] : null;
         if (tool is! ChatTool) return;
         final (text, error) = _codexOutput(p['output']);
@@ -604,6 +644,19 @@ class Conversation {
     }
     if (user) {
       _lastCodexPrompt = signature;
+      final replies = _codexReplies(t);
+      // 못 읽은 봉투도 사람 말이 아니다 — 말풍선으로 세우지 않는다.
+      if (replies != null) {
+        _codexAsks.removeWhere((a) => replies.any((r) => r.call == a.call && r.index == a.index));
+        if (replies.isNotEmpty) {
+          items.add(ChatAnswered([for (final r in replies) r.question])
+            ..pairs = [for (final r in replies) (r.question, r.answer)]
+            ..at = at);
+        }
+        return;
+      }
+      // codex 가 스스로 끼우는 `<…>` 덩이는 사람이 넘어간 것이 아니다.
+      if (!t.startsWith('<')) _codexAsks.clear();
     } else {
       _lastCodexSay = t;
       if (_archive && (_lastCodexPrompt?.startsWith('\u0000images:') ?? false)) _lastCodexPrompt = null;
@@ -611,6 +664,53 @@ class Conversation {
     final mate = user ? relayedMessage(stripMeta(t)) : null;
     items.add(ChatBubble(user: user, text: mate?.body ?? t, at: at,
         from: mate?.name, via: mate?.via)..omittedImages = omittedImages);
+  }
+
+  void _codexAsk(Object? call, Object? questions) {
+    if (call is! String || call.isEmpty || questions is! List || _codexAsks.any((a) => a.call == call)) return;
+    for (final (i, q) in questions.indexed) {
+      if (q is! Map) continue;
+      final title = (q['title'] ?? q['question'] ?? '').toString().trim();
+      final options = q['options'];
+      _codexAsks.add(CodexAsk(call, i, title.isEmpty ? '답을 기다려요' : title, [
+        if (options is List)
+          for (final o in options)
+            if ((o is Map ? o['label'] : o)?.toString().trim() case final String label when label.isNotEmpty) label,
+      ]));
+    }
+  }
+
+  /// 사람이 대기열 답 창에서 고른 답 — `<send_user_message_question_reply>[{question, answer, questionItemId}]` 를 감싼
+  /// 사람 턴. `questionItemId` 는 `["request_user_input_async", 호출 id, 차례]` 를 글로 적은 것. 봉투가 아니면 null.
+  static List<({String question, String answer, String? call, int? index})>? _codexReplies(String text) {
+    const open = '<send_user_message_question_reply>', close = '</send_user_message_question_reply>';
+    if (!text.startsWith(open)) return null;
+    var body = text.substring(open.length).trim();
+    if (body.endsWith(close)) body = body.substring(0, body.length - close.length);
+    Object? list;
+    try {
+      list = jsonDecode(body.trim());
+    } on FormatException {
+      list = null;
+    }
+    final out = <({String question, String answer, String? call, int? index})>[];
+    for (final v in list is List ? list : const []) {
+      if (v is! Map || v['question'] is! String || v['answer'] is! String) continue;
+      final item = _codexItem(v['questionItemId']);
+      out.add((question: v['question'] as String, answer: v['answer'] as String, call: item?.$1, index: item?.$2));
+    }
+    return out;
+  }
+
+  static (String, int)? _codexItem(Object? id) {
+    if (id is! String) return null;
+    try {
+      final v = jsonDecode(id);
+      if (v is List && v.length == 3 && v[1] is String && v[2] is int) return (v[1] as String, v[2] as int);
+    } on FormatException {
+      // 모르는 꼴 — 그 질문은 사람이 넘어가거나 턴이 끝날 때 걷힌다.
+    }
+    return null;
   }
 
   static String _codexText(Object? content) => content is List
@@ -1007,9 +1107,13 @@ class PromptMenu {
     this.tabs = const [],
     this.hiddenAbove,
     this.hiddenBelow,
+    this.queued = false,
   });
   final String title;
   final List<PromptOption> options;
+
+  /// codex 비동기 질문의 대기열 답 창 — Esc 는 창만 접고 질문은 대기열에 남아(0.177.4 실측) 카드가 그대로 다시 선다.
+  final bool queued;
 
   /// 제목 위 창 안의 줄들, 화면 차례 그대로 — 도구 이름·설명·명령 원문·계획. 데스크톱 `PromptMenu::context` 와 같은 재료.
   final List<String> context;
@@ -1031,6 +1135,7 @@ class PromptMenu {
         tabs: tabs,
         hiddenAbove: hiddenAbove,
         hiddenBelow: hiddenBelow,
+        queued: queued,
       );
 }
 
@@ -1073,6 +1178,110 @@ const _codexLimitHeaders = {
   'You’re no longer close to your usage limit.',
 };
 
+// codex 0.177.4 비동기 질문의 대기열(실화면 고정본 `test/fixtures/codex_mobile.dart` codexQueue*).
+const _codexQueueHead = '• Queued follow-up inputs';
+final _codexQueueCount = RegExp(r'^\? (\d+) questions?\b');
+final _codexQueueProgress = RegExp(r'^(\d+) of (\d+)$');
+final _codexQueueOption = RegExp(r'^(›\s*)?(\d+)\.\s+(.+)$');
+
+/// 턴이 도는 동안 대기열에 접혀 답을 기다리는 codex 비동기 질문 수(`? 2 questions` 밑 `⇧← to answer`). 없으면 null.
+/// 턴이 끝나면 대기열째 사라지고 ⇧← 도 안 먹는다 — 그 질문은 보통 말로 답한다.
+int? codexQueuedQuestions(List<String> screen) {
+  final last = screen.lastIndexWhere((line) => line.trim().isNotEmpty);
+  final head = screen.lastIndexWhere((line) => line.trim() == _codexQueueHead);
+  if (head < 0 || last - head > 20) return null;
+  for (var i = head + 1; i <= last && i <= head + 12; i++) {
+    final m = _codexQueueCount.firstMatch(screen[i].trim());
+    if (m == null) continue;
+    final hint = '${screen[i]} ${i < last ? screen[i + 1] : ''}';
+    if (hint.contains('⇧← to answer')) return int.tryParse(m[1]!);
+  }
+  return null;
+}
+
+/// ⇧← 로 편 대기열 답 창. 질문이 여럿이면 `1 of 3` 줄, 질문 글(칸 폭에서 접힌다), 보기 — 끝은 늘 「Other」라 고른 채로 치면
+/// 그 자리가 친 글로 바뀐다 —, 보기 없는 질문은 「Type your answer」 칸 하나, 맨 밑 `enter submit   ⌃] skip   ⇧→ …`.
+/// 하나 답하면 창이 다음 질문으로 넘어가고, 다 답하면 닫힌다.
+PromptMenu? _codexQueueOpen(List<String> screen, int last) {
+  String t(int i) => screen[i].trim();
+  var foot = last;
+  if (!t(foot).startsWith('enter submit')) foot--;
+  if (foot < 0 || !t(foot).startsWith('enter submit') || !screen.sublist(foot, last + 1).join(' ').contains('skip')) {
+    return null;
+  }
+  final head = screen.lastIndexWhere((line) => line.trim() == _codexQueueHead, foot);
+  if (head < 0 || foot - head > 40) return null;
+  var i = head + 1;
+  while (i < foot && t(i).isEmpty) {
+    i++;
+  }
+  final progress = i < foot ? _codexQueueProgress.firstMatch(t(i)) : null;
+  if (progress != null) {
+    i++;
+    while (i < foot && t(i).isEmpty) {
+      i++;
+    }
+  }
+  final title = <String>[];
+  for (; i < foot && t(i).isNotEmpty && !_codexQueueOption.hasMatch(t(i)); i++) {
+    title.add(t(i));
+  }
+  if (title.isEmpty) return null;
+  final found = <(int, String, bool)>[];
+  var numberCol = -1;
+  for (; i < foot; i++) {
+    final m = _codexQueueOption.firstMatch(t(i));
+    if (m != null) {
+      final full = m[3]!;
+      final gap = RegExp(r'\s{2,}').firstMatch(full);
+      found.add((int.parse(m[2]!), (gap == null ? full : full.substring(0, gap.start)).trim(), m[1] != null));
+      numberCol = screen[i].indexOf(m[2]!);
+    } else if (found.isNotEmpty && t(i).isNotEmpty && screen[i].indexOf(t(i)) > numberCol) {
+      // 칸 폭에서 접힌 긴 보기의 나머지.
+      final (n, label, current) = found.removeLast();
+      found.add((n, '$label ${t(i)}', current));
+    }
+  }
+  if (found.indexed.any((e) => e.$2.$1 != e.$1 + 1)) return null;
+  const typed = '직접 입력';
+  final options = [
+    for (final (n, label, current) in found)
+      n == found.length && label == 'Other'
+          ? PromptOption(0, typed, current: current, input: true, row: n - 1)
+          : PromptOption(n, label, current: current, row: n - 1),
+    if (found.isEmpty) const PromptOption(0, typed, current: true, input: true, row: 0),
+  ];
+  return PromptMenu(
+    title.join(' '),
+    options,
+    context: progress == null ? const [] : ['질문 ${progress[1]}/${progress[2]}'],
+    queued: true,
+  );
+}
+
+/// 대기열 답 창이 [ask] 를 보이고 있나 — 창은 긴 질문을 칸 폭에서 접어 띄어쓰기 자리가 바뀌고, 끝을 줄이기도 한다.
+bool codexAskShown(PromptMenu menu, CodexAsk ask) {
+  String squash(String s) => s.replaceAll(RegExp(r'\s+'), '');
+  final shown = squash(menu.title), asked = squash(ask.title);
+  if (shown.endsWith('…')) return asked.startsWith(shown.substring(0, shown.length - 1));
+  return shown == asked;
+}
+
+/// 기록에서 읽은 질문으로 세우는 카드 — 보기 다음에 「직접 입력」 칸. 화면 커서가 없으니 어느 칸도 지금 칸이 아니다.
+PromptMenu codexAskMenu(CodexAsk ask, {List<String> context = const []}) => PromptMenu(
+      ask.title,
+      [
+        for (final (i, o) in ask.options.indexed) PromptOption(i + 1, o, current: false, row: i),
+        PromptOption(0, '직접 입력', current: false, input: true, row: ask.options.length),
+      ],
+      context: context,
+    );
+
+/// 대기열이 걷힌 질문에 보통 말로 보내는 답 — 하나면 답만, 여럿이면 `질문 → 답` 줄.
+String codexChatAnswer(List<(CodexAsk, String)> answers) => answers.length == 1
+    ? answers.single.$2
+    : [for (final (ask, answer) in answers) '${ask.title} → $answer'].join('\n');
+
 /// `/model` 이 굴린 목록 끝에 다는 「… +2 models」 — 그쪽에 숨은 칸이 있다는 표식.
 final _moreRe = RegExp(r'^\s*…\s*\+\d+');
 
@@ -1100,6 +1309,10 @@ PromptMenu? parsePromptMenu(List<String> screen, {Map<int, String> lit = const {
   // Match the native bottom-anchored approval scan, not old choices in history.
   final last = screen.lastIndexWhere((line) => line.trim().isNotEmpty);
   if (last < 0) return null;
+  if (codex) {
+    final queued = _codexQueueOpen(screen, last);
+    if (queued != null) return queued;
+  }
   final lines = [for (final line in screen) _leftOfPreview(line)];
   final bottom = (last - 13).clamp(0, last);
   final ending = lines[last].trim();

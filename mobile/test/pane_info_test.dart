@@ -146,8 +146,9 @@ void main() {
       expect(headKey('${'가' * 50}\n다음'), '가' * 40);
       expect(headKey('> 하나 둘'), '하나둘');
       const reply = '<send_user_message_question_reply>[{"question":"배포?","answer":"프리뷰"}]</send_user_message_question_reply>';
-      final rows = [ChatBubble(user: true, text: reply)];
-      expect([for (final p in myPrompts(rows)) (p.text, p.asked)], [('프리뷰', '배포?')]);
+      final codex = Conversation()
+        ..apply(jsonEncode({'type': 'event_msg', 'payload': {'type': 'user_message', 'message': reply}}), reset: true, next: 1);
+      expect([for (final p in myPrompts(codex.items)) (p.text, p.asked)], [('프리뷰', '배포?')]);
       expect(myPrompts([ChatBubble(user: true, text: '보내는 중', sending: true)]), isEmpty);
       expect(myPrompts([ChatBubble(user: true, text: '예약', queued: true)]), isEmpty);
     });

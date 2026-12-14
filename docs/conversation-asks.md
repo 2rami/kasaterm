@@ -1,6 +1,6 @@
-# 폰 대화 보기 안의 승인·로그인 카드
+# 폰 대화 보기 안의 승인·로그인·codex 질문 카드
 
-학생이 사람에게 낸 일을 그 학생의 대화 보기 안에서 끝낸다. 대화를 보다가 승인 화면·Safari 로 갈아타지 않는다.
+학생이 사람에게 낸 일을 그 학생의 대화 보기 안에서 끝낸다. 대화를 보다가 승인 화면·Safari·터미널로 갈아타지 않는다.
 카드는 입력줄 바로 위, 화면 선택지 카드와 같은 판(판 색 모서리 18 + 주의색 테)에 선다(`mobile/lib/screens/conversation_asks.dart`).
 종 아이콘의 학생 쪽지도 승인 카드·선택지 카드를 쪽지 안에 같은 보기로 세운다(`ConversationView.asksOnly`, design.md 「학생 쪽지」).
 로그인 카드는 대화 줄에서 요청을 찾으므로 쪽지 안에는 서지 않는다 — 쪽지를 눌러 대화로 간다.
@@ -69,7 +69,48 @@ CLI OAuth 루프백 로그인)을 버튼 한 번과 확인 한 번으로 끝낸�
 - 로그인 끝이 루프백으로 안 오는 흐름(기기 코드·화면에 코드를 띄우는 흐름)은 대상이 아니다. 그 코드는 사람이 대화로 보낸다.
 - 1024 아래 포트는 iOS 가 안 열어 줄 수 있다 — 그때는 붙여 넣기 길이다.
 
+## codex 질문 카드 — `request_user_input_async`
+
+codex(0.177.4 실측, 2026-12-14)의 질문은 Claude 의 AskUserQuestion 과 달리 **묻고도 일을 이어 간다**. 도구는 바로
+`{"accepted":true}` 를 돌려주고, 질문은 같은 호출 id 의 에이전트 말(질문·보기 목록, `delivery: "async"`·`questions`)로 대화에
+선다. 그래서 화면 선택지 카드처럼 「지금 뜬 창」만 읽어서는 대개 카드가 안 선다 — 실사용 기록(2026-12)의 질문 13개 가운데
+8개는 답이 오기 전에 턴이 끝났다.
+
+TUI 쪽 모양:
+
+- 턴이 도는 동안은 입력칸 위 대기열(`• Queued follow-up inputs`)에 `? 2 questions · 19s` / `⇧← to answer` 로 **접혀** 있다.
+- ⇧← 로 펴면 `1 of 3`(하나 남으면 없음)·질문 글·보기와 끝의 `Other`, 보기 없는 질문은 `Type your answer` 칸 하나, 맨 밑
+  `enter submit   ⌃] skip   ⇧→ main prompt|prev question   ⇧← next question`. ↑↓·Enter 로 고르고, `Other` 에 커서를 두고 치면
+  그 자리가 친 글로 바뀌어 Enter 로 그 글이 답이 된다. 하나 답하면 다음 질문으로 넘어가고 다 답하면 창이 닫힌다. Esc 는 창만
+  접는다(턴은 안 멈춘다). ⌃] 는 그 질문을 답 없이 대기열에서 뺀다 — 기록엔 아무것도 안 남는다.
+- 고른 답은 그 자리에서 하나씩 사람 턴
+  `<send_user_message_question_reply>[{"question","answer","questionItemId":"[\"request_user_input_async\",호출 id,차례]"}]`
+  으로 들어간다(자던 에이전트를 깨운다).
+- **턴이 끝나면 대기열째 사라지고 ⇧← 도 안 먹는다.** 그 뒤의 질문은 보통 말로 답하는 수밖에 없다.
+
+폰 카드(`conversation_view.dart` `_codexCard`, 같은 판·같은 `_MenuCard`, 보기 다음에 「직접 입력」 칸):
+
+| 화면 | 카드 재료 | 고르면 |
+|---|---|---|
+| 대기열 창이 펴져 있다 | 화면(`parsePromptMenu(codex: true)` → `PromptMenu.queued`) | 화면 선택지 카드와 같다 — ↑↓·Enter, 직접 입력은 `Other` 로 옮겨 치고 Enter |
+| 대기열에 접혀 있다 | 기록의 미답 질문 가운데 끝의 N개(N = 화면의 `? N questions`)의 첫 질문 | ⇧← 로 창을 열고, **창이 그 질문을 보일 때만** 고른다. 다른 질문이면 ⇧← 로 넘겨 가며 N번까지 찾고, 못 찾거나 4초 안에 안 열리면 버려 화면 창 카드가 선다 |
+| 대기열이 없다(턴 끝·건너뜀) | 기록의 미답 질문 전부, 하나씩 | 다 고를 때까지 모았다가 입력칸과 같은 길(`TermSession.reply(chat: true)`)로 한 말 — 하나면 답만, 여럿이면 `질문 → 답` 줄. 「나중에」로 접으면 앱이 도는 동안 그 질문들은 다시 안 선다 |
+
+접힌 대기열에서 키를 한 번에 다 보내지 않는 까닭 — 건너뛴 질문이 있으면 창의 첫 질문이 카드의 것과 달라 엉뚱한 질문에 답이 간다.
+질문 맞추기는 띄어쓰기를 걷고 견준다(창은 긴 질문을 칸 폭에서 접고, 끝을 `…` 로 줄이면 앞만 본다).
+
+미답 질문은 데스크톱 `crates/kasa-agents/src/transcript/signals.rs` `Questions` 와 같은 규칙으로 센다(`Conversation.codexPending`):
+받았다는 답이 온 호출만, 답 봉투의 `questionItemId` 로 그 칸만 지우고, 턴이 끝나도 남고, 사람이 보통 말(`<` 로 시작하지 않는
+사람 턴)을 하거나 턴이 중단되면 다 지운다. 답 봉투는 말풍선이 아니라 「질문에 답함」 칸(`ChatAnswered`)으로 선다 — 날 JSON 이
+보였다. 질문을 낸 도구 줄은 세우지 않는다(같은 질문이 에이전트 말로 이미 선다). Plan 모드의 막는 질문(`request_user_input`,
+`Question 1/1` 창)은 예전 그대로 화면 선택지 카드가 맡는다.
+
 ## 시험
+
+`mobile/test/codex_queue_test.dart` — 기록(받음·답 봉투·턴 끝·사람 말·중단·안 받은 호출), 화면(접힘 수·편 창·보기 없는 질문·
+칸 폭에서 접힌 긴 한국어 질문 맞추기), 접힌 카드에서 열고 맞는 질문일 때만 고르기, 다른 질문이 먼저 열리면 ⇧← 로 넘겨 찾아
+직접 입력, 대기열이 없으면 모아서 한 말로 보내기, 「나중에」. 화면 고정본은 살아 있는 codex 0.177.4 칸에서 뜬 것이다
+(`test/fixtures/codex_mobile.dart` `codexQueue*`).
 
 `mobile/test/conversation_asks_test.dart` — 신호 둘·아닌 주소·붙여 넣기 판정·가리기, 루프백 받기(진짜 소켓: 경로·쿼리 없는
 요청은 404, 받으면 창 거두기, 사람이 먼저 닫으면 null, 포트를 못 열면 붙여 넣기 안내), 승인 카드(Face ID 서명·결과 뒤 걷힘·취소면 안
@@ -85,3 +126,5 @@ CLI OAuth 루프백 로그인)을 버튼 한 번과 확인 한 번으로 끝낸�
 | 신호·루프백 받기 | `mobile/lib/login_link.dart` |
 | 칸 맞추기·띠 겹침 | `mobile/lib/approvals.dart`(`fromPane`·`showInPlace`·`shownInPlace`), `mobile/lib/main.dart`(`_announceApproval`) |
 | 로그인 창 거두기 | `mobile/ios/Runner/AppDelegate.swift`(`kasaterm/web_auth` `cancel`), `mobile/lib/screens/oauth_sheet.dart` |
+| codex 질문 — 기록·화면 읽기 | `mobile/lib/conversation.dart`(`CodexAsk`·`codexPending`·`codexQueuedQuestions`·`_codexQueueOpen`·`codexAskShown`·`codexChatAnswer`) |
+| codex 질문 — 카드·키·보내기 | `mobile/lib/screens/conversation_view.dart`(`_codexCard`·`_aimAt`·`_followAim`·`_answerInChat`) |

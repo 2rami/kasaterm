@@ -13,7 +13,7 @@ import '../image_viewer.dart';
 import '../inline_result.dart';
 import '../conversation.dart';
 import '../conversation_cache.dart';
-import '../my_prompts.dart' show ConversationJump, codexAnswers;
+import '../my_prompts.dart' show ConversationJump;
 import '../file_link.dart';
 import '../grid.dart' show DefaultColor, flagInverse;
 import '../server.dart';
@@ -397,6 +397,22 @@ class _ConversationViewState extends State<ConversationView> {
   /// 결정을 못 보낸 요청 — 그 요청은 화면 키로 고른다.
   final _refused = <String>{};
 
+  /// 접힌 대기열의 질문 카드에서 고른 답. ⇧← 로 편 창이 그 질문을 보이면 그 칸을 고르고, 다른 질문이면 ⇧← 로 넘겨 가며
+  /// 찾는다([left] 번까지). 키를 미리 다 보내지 않는 까닭 — 건너뛴 질문이 있으면 창의 첫 질문이 카드의 것과 달라
+  /// 엉뚱한 질문에 답이 간다. 창이 안 열리거나 못 찾으면 버리고 화면의 창 카드가 선다.
+  ({CodexAsk ask, int option, String text, int left, String seen})? _codexAim;
+  Timer? _codexAimTimer;
+
+  /// 대기열이 걷힌 질문에 카드에서 고른 답(열쇠 [CodexAsk.key]) — 다 고르면 한 말로 보낸다.
+  final _codexChat = <String, String>{};
+  String? _codexChatError;
+
+  /// 「나중에」로 접은 질문 — 앱이 도는 동안 다시 안 세운다.
+  final _codexHidden = <String>{};
+
+  /// 대기열 창에서 고른 질문 — 창은 바로 닫혀도 답 봉투가 기록에 닿기까지 미답으로 남아, 그사이 같은 질문을 말로 또 묻지 않는다.
+  final _codexAnswered = <String>{};
+
   @override
   void initState() {
     super.initState();
@@ -447,6 +463,7 @@ class _ConversationViewState extends State<ConversationView> {
   void dispose() {
     _timer?.cancel();
     _holdTimer?.cancel();
+    _codexAimTimer?.cancel();
     _liveRetry?.cancel();
     if (_liveWake?.isCompleted == false) _liveWake!.complete();
     BackgroundGrace.instance.removeListener(_graceChanged);
@@ -844,7 +861,7 @@ class _ConversationViewState extends State<ConversationView> {
 
   /// 사람이 직접 친 말만 — 쪽지·완료 보고(남이 넣은 말)와 codex 질문에 고른 답은 친 말이 아니다(Info 「내 프롬프트」와 같다).
   static bool _isPrompt(Object r) =>
-      r is ChatBubble && r.mine && !r.sending && !r.queued && codexAnswers(r.text.trim()) == null;
+      r is ChatBubble && r.mine && !r.sending && !r.queued;
 
   /// [wanted] 가운데 화면 맨 위 줄을 품은 칸 — 맨 위 줄의 칸에서 거슬러 올라가 처음 만나는 것.
   Object? _topOf(Set<Object> wanted) => _topWhere((r) => wanted.any((w) => identical(w, r)));
@@ -905,6 +922,7 @@ class _ConversationViewState extends State<ConversationView> {
     }
     final step = menuStep(current, i, text: text);
     if (step == null || !widget.session.canSend) return;
+    if (current.queued) _codexAnswered.addAll([for (final a in _conv.codexPending) if (codexAskShown(current, a)) a.key]);
     // 여러 개 고르기의 상자 켜고 끄기는 창이 그대로 남는다 — 카드를 접지 않고 화면이 바뀔 때까지만 막는다.
     _sendMenuKeys(current, step, stays: current.options[i].checked != null);
   }
@@ -984,6 +1002,68 @@ class _ConversationViewState extends State<ConversationView> {
     setState(_holdMenu);
   }
 
+  /// 접힌 대기열 카드에서 고른 답 — 창을 열고(⇧←) 그 질문이 서면 [_followAim] 이 고른다. [option] 이 -1 이면 [text] 로 답한다.
+  void _aimAt(CodexAsk ask, int option, String text, int queued) {
+    if (_codexAim != null || !widget.session.canSend) return;
+    HapticFeedback.selectionClick();
+    widget.session.sendText(_nextQuestion);
+    _codexAimTimer?.cancel();
+    _codexAimTimer = Timer(_aimFor, () {
+      if (mounted) setState(() => _codexAim = null);
+    });
+    setState(() => _codexAim = (ask: ask, option: option, text: text, left: queued - 1, seen: ''));
+  }
+
+  /// 대기열 답 창의 「다음 질문」이자 접힌 대기열을 여는 키(⇧←, xterm 꼴).
+  static const _nextQuestion = '\x1b[1;2D';
+
+  /// 창이 열리고 넘어가기를 기다리는 한도 — 넘기는 한 번마다 화면이 한 번 돌아온다.
+  static const _aimFor = Duration(seconds: 4);
+
+  void _followAim(PromptMenu menu) {
+    final aim = _codexAim;
+    if (!mounted || aim == null || !menu.queued) return;
+    final shown = '${menu.context.join()}\u0000${menu.title}';
+    if (shown == aim.seen) return;
+    if (codexAskShown(menu, aim.ask)) {
+      _codexAimTimer?.cancel();
+      setState(() => _codexAim = null);
+      final slot = menu.options.indexWhere((o) => o.input);
+      final i = aim.option < 0 ? slot : aim.option;
+      // 창이 보기를 다르게 세웠으면(보기 수가 다름) 고르지 않는다 — 화면의 창 카드에서 다시 고른다.
+      if (i < 0 || i >= menu.options.length || (aim.option >= 0 && menu.options[i].input)) return;
+      _pick(menu, i, text: aim.text);
+    } else if (aim.left > 0 && widget.session.canSend) {
+      widget.session.sendText(_nextQuestion);
+      setState(() => _codexAim = (ask: aim.ask, option: aim.option, text: aim.text, left: aim.left - 1, seen: shown));
+    } else {
+      _codexAimTimer?.cancel();
+      setState(() => _codexAim = null);
+    }
+  }
+
+  /// 대기열이 걷힌 질문의 답 — 다 고를 때까지 모았다가 입력칸과 같은 길로 한 말로 보낸다.
+  Future<void> _answerInChat(List<CodexAsk> open, CodexAsk ask, String answer) async {
+    HapticFeedback.selectionClick();
+    setState(() {
+      _codexChat[ask.key] = answer;
+      _codexChatError = null;
+    });
+    if (open.any((a) => !_codexChat.containsKey(a.key))) return;
+    final answers = [for (final a in open) (a, _codexChat[a.key]!)];
+    try {
+      await _sendText(codexChatAnswer(answers));
+      _codexChat.clear();
+    } on ServerException catch (e) {
+      if (mounted) {
+        setState(() {
+          _codexChat.remove(ask.key);
+          _codexChatError = e.message;
+        });
+      }
+    }
+  }
+
   /// 고른 직후엔 화면이 아직 옛 메뉴를 그리고 있다 — 두 번 누르지 않게 잠깐 접는다.
   static const _menuHoldFor = Duration(milliseconds: 1200);
 
@@ -1027,16 +1107,16 @@ class _ConversationViewState extends State<ConversationView> {
     return menu;
   }
 
+  List<String> get _screenRows => [for (final row in widget.session.grid.lines) row.map((r) => r.text).join()];
+
   PromptMenu? get _screenMenu {
-    final lines = <String>[];
     // 질문 탭의 지금 탭은 배경색으로만 칠해진다 — 그 줄의 칠한 글을 함께 넘긴다.
     final lit = <int, String>{};
     for (final (i, row) in widget.session.grid.lines.indexed) {
-      lines.add(row.map((r) => r.text).join());
       final on = [for (final r in row) if (r.bg is! DefaultColor || r.flags & flagInverse != 0) r.text].join();
       if (on.trim().isNotEmpty) lit[i] = on;
     }
-    final menu = parsePromptMenu(lines, lit: lit, codex: widget.pane.harness == 'codex');
+    final menu = parsePromptMenu(_screenRows, lit: lit, codex: widget.pane.harness == 'codex');
     // 화면의 계획 상자는 창 높이에서 잘린다 — mod 가 알린 계획 원문이 더 길면 그것을 싣는다.
     final live = _liveNow;
     if (menu != null && live.live && live.permissions.isNotEmpty &&
@@ -1045,6 +1125,66 @@ class _ConversationViewState extends State<ConversationView> {
       if (plan.length > menu.context.length) return menu.withContext(['계획', ...plan]);
     }
     return menu;
+  }
+
+  /// codex 비동기 질문 카드 — 화면의 창 카드([_MenuCard] + [parsePromptMenu])가 안 선 때. 턴이 도는 동안 대기열에 접힌
+  /// 질문은 창을 열어 고르고([_aimAt]), 대기열이 걷힌 질문(턴이 끝남·건너뜀)은 보통 말로 답한다([_answerInChat]).
+  Widget? _codexCard(PromptMenu? menu, bool connected, Color accent) {
+    if (widget.pane.harness != 'codex' || widget.readOnly || _menuHeld) return null;
+    final aim = _codexAim;
+    if (menu != null && !(menu.queued && aim != null)) return null;
+    final pending = [
+      if (_loaded)
+        for (final a in _conv.codexPending)
+          if (!_codexAnswered.contains(a.key)) a,
+    ];
+    final queued = connected ? codexQueuedQuestions(_screenRows) : null;
+    if (aim != null || queued != null) {
+      // 창을 열어 고를 차례 — 누른 카드를 그대로 두고 키는 그린 뒤에 보낸다(build 안에서 보내지 않는다).
+      if (menu != null) WidgetsBinding.instance.addPostFrameCallback((_) => _followAim(menu));
+      final count = queued ?? aim!.left + 1;
+      // 대기열 = 이번 턴에 묻고 아직 안 건너뛴 것 — 기록의 미답 질문 가운데 끝의 그만큼으로 본다.
+      final ask = aim?.ask ?? pending.skip(pending.length > count ? pending.length - count : 0).firstOrNull;
+      final context = count > 1 ? ['질문 1/$count'] : const <String>[];
+      if (ask == null) {
+        return _MenuCard(
+          menu: PromptMenu('codex 가 답을 기다리는 질문이 $count개 있어요', const [PromptOption(0, '답하기', current: false)],
+              context: context),
+          accent: accent,
+          onPick: (_, _) {
+            if (widget.session.canSend) widget.session.sendText(_nextQuestion);
+          },
+          onDismiss: null,
+          onTerminal: widget.onTerminal,
+        );
+      }
+      return _MenuCard(
+        key: ValueKey('codex:${ask.key}'),
+        menu: codexAskMenu(ask, context: context),
+        accent: accent,
+        onPick: (i, text) => _aimAt(ask, i < ask.options.length ? i : -1, text, count),
+        onDismiss: null,
+        onTerminal: widget.onTerminal,
+      );
+    }
+    final open = [for (final a in pending) if (!_codexHidden.contains(a.key)) a];
+    if (open.isEmpty || _conv.echoes.isNotEmpty) return null;
+    final k = open.indexWhere((a) => !_codexChat.containsKey(a.key));
+    if (k < 0) return null;
+    final ask = open[k];
+    return _MenuCard(
+      key: ValueKey('codex:${ask.key}'),
+      menu: codexAskMenu(ask, context: open.length > 1 ? ['질문 ${k + 1}/${open.length}'] : const []),
+      accent: accent,
+      notice: _codexChatError ?? '답 창이 닫혀 고른 답을 말로 보내요',
+      onPick: (i, text) => unawaited(_answerInChat(open, ask, i < ask.options.length ? ask.options[i] : text)),
+      onDismiss: () => setState(() {
+        _codexHidden.addAll(open.map((a) => a.key));
+        _codexChat.clear();
+      }),
+      dismissLabel: '나중에',
+      onTerminal: widget.onTerminal,
+    );
   }
 
   @override
@@ -1067,7 +1207,7 @@ class _ConversationViewState extends State<ConversationView> {
         toolsAsked: menu != null || (!connected && decidable) || held,
         onSend: _sendText,
       ),
-      if (menu != null)
+      if (menu != null && !(menu.queued && _codexAim != null))
         _MenuCard(
           // 다른 창(다른 질문·다른 탭)이면 펼친 줄과 쓰던 글 칸을 새로 시작한다.
           key: ValueKey('${menu.title}\u0000${menu.currentTab}'),
@@ -1080,7 +1220,7 @@ class _ConversationViewState extends State<ConversationView> {
           onPick: (i, text) => _pick(menu, i, text: text),
           onTab: (j) => _tab(menu, j),
           onReveal: (up) => _reveal(menu, up: up),
-          onDismiss: _dismiss,
+          onDismiss: menu.queued ? null : _dismiss,
           onTerminal: widget.onTerminal,
         )
       // 화면을 아직 못 받았으면 mod 의 요청만으로 묻는다 — 도구와 입력 원문, 허락·거절.
@@ -1101,6 +1241,7 @@ class _ConversationViewState extends State<ConversationView> {
           onDismiss: null,
           onTerminal: widget.onTerminal,
         ),
+      ?_codexCard(menu, connected, accent),
     ];
     if (widget.asksOnly) {
       return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: cards);
@@ -2326,6 +2467,8 @@ class _MenuCard extends StatefulWidget {
     this.onReveal,
     this.reasonFor,
     this.numbered = true,
+    this.notice,
+    this.dismissLabel = '취소 (esc)',
   });
 
   final PromptMenu menu;
@@ -2345,6 +2488,10 @@ class _MenuCard extends StatefulWidget {
   /// 거절 선택지 이름 — 그것을 mod 결정으로 보내 입력칸 글이 까닭이 된다.
   final String? reasonFor;
   final bool numbered;
+
+  /// 단추 밑 한 줄 — 답이 어디로 가는지나 못 보낸 까닭.
+  final String? notice;
+  final String dismissLabel;
 
   /// 처음 펴는 창 안 줄 상한(데스크톱 `CTX_MAX`) — 그 뒤는 「N줄 더 보기」로 접었다가 누르면 다 편다.
   static const _contextMax = 8;
@@ -2471,10 +2618,15 @@ class _MenuCardState extends State<_MenuCard> {
                 padding: const EdgeInsets.only(bottom: 4),
                 child: Text('「${widget.reasonFor}」는 입력칸에 쓴 글을 까닭으로 함께 보내요', style: note),
               ),
+            if (widget.notice != null)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 4),
+                child: Text(widget.notice!, style: note),
+              ),
             Row(
               children: [
                 if (widget.onDismiss != null)
-                  TextButton(onPressed: widget.onDismiss, child: const Text('취소 (esc)')),
+                  TextButton(onPressed: widget.onDismiss, child: Text(widget.dismissLabel)),
                 const Spacer(),
                 TextButton(
                   onPressed: widget.onTerminal,

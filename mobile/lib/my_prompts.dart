@@ -28,7 +28,7 @@ String headKey(String s) {
 }
 
 /// 대화 보기의 칸에서 고른 내 프롬프트, 새 것이 위. 쪽지·완료 보고(다른 쪽이 넣은 말)·예약·보내는 중·슬래시
-/// 명령(따로 [ChatCommand])은 질문이 아니다. codex 가 묻고 고른 답은 사람 턴 안의 `<send_user_message_question_reply>`.
+/// 명령(따로 [ChatCommand])은 질문이 아니다. 묻는 말에 고른 답(codex 답 봉투 포함)은 [ChatAnswered] 다.
 List<MyPrompt> myPrompts(List<Object> rows) {
   final out = <MyPrompt>[];
   void answers(Iterable<(String, String)> pairs, Object row, DateTime? at) {
@@ -41,11 +41,6 @@ List<MyPrompt> myPrompts(List<Object> rows) {
   for (final row in rows) {
     if (row is ChatBubble && row.mine && !row.queued && !row.sending) {
       final text = row.text.trim();
-      final codex = codexAnswers(text);
-      if (codex != null) {
-        answers(codex, row, row.at);
-        continue;
-      }
       final photos = row.images.length + row.omittedImages;
       if (text.isNotEmpty) {
         out.add(MyPrompt(text: text, row: row, at: row.at));
@@ -57,25 +52,6 @@ List<MyPrompt> myPrompts(List<Object> rows) {
     }
   }
   return out.reversed.toList();
-}
-
-/// codex 가 묻고 사람이 고른 답 — `[{"question":…,"answer":…}]` 를 감싼 사람 턴. 못 읽어도 사람 말로 세지 않는다.
-List<(String, String)>? codexAnswers(String text) {
-  const open = '<send_user_message_question_reply>';
-  if (!text.startsWith(open)) return null;
-  var body = text.substring(open.length).trim();
-  const close = '</send_user_message_question_reply>';
-  if (body.endsWith(close)) body = body.substring(0, body.length - close.length);
-  try {
-    final list = jsonDecode(body.trim());
-    return [
-      if (list is List)
-        for (final v in list)
-          if (v is Map && v['question'] is String && v['answer'] is String) (v['question'] as String, v['answer'] as String),
-    ];
-  } on FormatException {
-    return const [];
-  }
 }
 
 /// 친 날짜·시각 `10.12 22:46` — 해가 다르면 앞에 해(데스크톱 `clock`).
