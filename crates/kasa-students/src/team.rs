@@ -576,11 +576,11 @@ mod tests {
 
     #[test]
     fn spawn_args_triple_and_no_parent_session() {
-        let args = spawn_args("kt-x-0001", "니지-1a2b", "magenta", Some("claude-fable-5"), Some("xhigh"));
+        let args = spawn_args("kt-x-0001", "코사메-1a2b", "magenta", Some("claude-fable-5"), Some("xhigh"));
         let s = args.join(" ");
-        // "니지" 3글자 + 리터럴 '-' → 슬러그 로컬파트는 대시 4개.
+        // "코사메" 3글자 + 리터럴 '-' → 슬러그 로컬파트는 대시 4개.
         assert!(s.contains("--agent-id ----1a2b@kt-x-0001"));
-        assert!(s.contains("--agent-name 니지-1a2b"));
+        assert!(s.contains("--agent-name 코사메-1a2b"));
         assert!(s.contains("--team-name kt-x-0001"));
         // magenta 는 8색 밖 — pink 로 정규화.
         assert!(s.contains("--agent-color pink"));
@@ -653,9 +653,9 @@ mod tests {
 
     #[test]
     fn command_line_quotes_korean() {
-        let line = spawn_command_line("kt-x-0001", "니지-1a2b", "red", None, None);
+        let line = spawn_command_line("kt-x-0001", "코사메-1a2b", "red", None, None);
         assert!(line.starts_with("claude --agent-id ----1a2b@kt-x-0001"));
         // 한글 인자는 홑따옴표 인용 — pane 한 줄 주입에서 안 깨진다.
-        assert!(line.contains("--agent-name '니지-1a2b'"));
+        assert!(line.contains("--agent-name '코사메-1a2b'"));
     }
 }
