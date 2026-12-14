@@ -77,8 +77,8 @@ async fn term_shot_get(
 ///
 /// 웹 셸(`web-…`)은 board 에 없다. 그건 이름 없이 id 만 나가고, 클라가 그때 id 를
 /// 그대로 보여 준다.
-/// shim 이 붙이는 자동 이름(`seia-p0-70p` — 슬러그·pane 번호·세 글자)인가. 사람이 붙인
-/// 이름이 아니라 폰 머리의 세션 이름 자리엔 안 어울린다(2026-09-08 지적 「Seia-asdf
+/// shim 이 붙이는 자동 이름(`kasa_tsuyu-p0-70p` — 슬러그·pane 번호·세 글자)인가. 사람이 붙인
+/// 이름이 아니라 폰 머리의 세션 이름 자리엔 안 어울린다(2026-09-08 지적 「kasa_tsuyu-asdf
 /// 이렇게 칩으로 뜨던데」).
 fn is_auto_peer_name(s: &str) -> bool {
     let mut it = s.rsplitn(3, '-');
@@ -620,7 +620,7 @@ mod tests {
         p.peer_name = Some(String::new());
         p.title.clear();
         assert_eq!(super::pane_session_name(&p), None);
-        p.peer_name = Some("seia-p0-70p".into());
+        p.peer_name = Some("kasa_tsuyu-p0-70p".into());
         assert_eq!(super::pane_session_name(&p), None, "자동 이름은 세션 이름이 아니다");
         assert!(super::is_auto_peer_name("kasa_kumo-p4-70p"));
         assert!(!super::is_auto_peer_name("codex /rename, /resume"));

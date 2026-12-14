@@ -1173,7 +1173,7 @@ mod theme_sprite_dir_tests {
     fn other_dirs_are_sorted() {
         let root = std::env::temp_dir().join(format!("kt-themes-sort-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
-        for id in ["zzz", "aaa", "mmm"] {
+        for id in ["pine", "ash", "oak"] {
             theme_at(&root, id, true);
         }
         let got = other_sprite_dirs_in(&root, None);

@@ -289,7 +289,7 @@ mod tests {
         let image = image::RgbaImage::from_pixel(8, 8, image::Rgba([11, 222, 33, 255]));
         let mut png = std::io::Cursor::new(Vec::new());
         image::DynamicImage::ImageRgba8(image).write_to(&mut png, image::ImageFormat::Png).unwrap();
-        let remote_slug = "mirror-runtime-test-momoi";
+        let remote_slug = "mirror-runtime-test-kasa_niji";
         let mut appearance = Appearance { tokens: remote.clone(), ..Default::default() };
         appearance.characters.insert("니지".into(), Character {
             original: "kasa_niji".into(), slug: remote_slug, color: Some([204, 85, 0, 255]), complete: true,

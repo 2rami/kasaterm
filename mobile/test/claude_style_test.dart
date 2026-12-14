@@ -93,7 +93,7 @@ void main() {
           'cursor': [1, 2],
         });
       const dark = StudentStyle(
-        slug: 'seia',
+        slug: 'kasa_tsuyu',
         accent: accent,
         bg: bg,
         codex: true,

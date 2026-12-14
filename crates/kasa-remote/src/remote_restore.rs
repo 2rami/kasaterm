@@ -186,11 +186,11 @@ mod tests {
     #[test]
     fn uuid_follows_conversation_not_reused_number() {
         let rows = candidates(json!([
-            {"id":"%1","session_id":"other","cwd":"/repo","name":"Azusa"},
+            {"id":"%1","session_id":"other","cwd":"/repo","name":"Maple"},
             {"id":"%8","session_id":"saved","cwd":"/else","name":"kasa_niji"}
         ])).unwrap();
-        assert_eq!(select(&rows, "%1", &hint(Some("saved"), Some("/repo"), Some("Azusa"))).unwrap(), "%8");
-        assert!(select(&rows, "%1", &hint(Some("gone"), Some("/repo"), Some("Azusa"))).is_err());
+        assert_eq!(select(&rows, "%1", &hint(Some("saved"), Some("/repo"), Some("Maple"))).unwrap(), "%8");
+        assert!(select(&rows, "%1", &hint(Some("gone"), Some("/repo"), Some("Maple"))).is_err());
     }
 
     #[test]
@@ -203,8 +203,8 @@ mod tests {
 
     #[test]
     fn legacy_same_number_checks_every_available_hint() {
-        let rows = candidates(json!([{"id":"%1","cwd":"/repo","name":"Azusa"}])).unwrap();
-        for identity in [hint(None, Some("/repo"), None), hint(None, None, Some("Azusa")), hint(None, None, None)] {
+        let rows = candidates(json!([{"id":"%1","cwd":"/repo","name":"Maple"}])).unwrap();
+        for identity in [hint(None, Some("/repo"), None), hint(None, None, Some("Maple")), hint(None, None, None)] {
             assert_eq!(select(&rows, "%1", &identity).unwrap(), "%1");
         }
         for identity in [hint(None, Some("/else"), None), hint(None, None, Some("kasa_niji")), hint(None, Some("/repo"), Some("kasa_niji"))] {
@@ -215,13 +215,13 @@ mod tests {
 
     #[test]
     fn legacy_relocation_requires_both_hints_and_unique_match() {
-        let rows = candidates(json!([{"id":"%8","cwd":"/repo","name":"Azusa"}])).unwrap();
-        let identity = hint(None, Some("/repo"), Some("Azusa"));
+        let rows = candidates(json!([{"id":"%8","cwd":"/repo","name":"Maple"}])).unwrap();
+        let identity = hint(None, Some("/repo"), Some("Maple"));
         assert_eq!(select(&rows, "%1", &identity).unwrap(), "%8");
         assert!(select(&rows, "%1", &hint(None, Some("/repo"), None)).is_err());
-        assert!(select(&rows, "%1", &hint(None, None, Some("Azusa"))).is_err());
+        assert!(select(&rows, "%1", &hint(None, None, Some("Maple"))).is_err());
         let duplicated = candidates(json!([
-            {"id":"%8","cwd":"/repo","name":"Azusa"}, {"id":"%9","cwd":"/repo","name":"Azusa"}
+            {"id":"%8","cwd":"/repo","name":"Maple"}, {"id":"%9","cwd":"/repo","name":"Maple"}
         ])).unwrap();
         assert!(select(&duplicated, "%1", &identity).is_err());
     }

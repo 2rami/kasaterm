@@ -9616,15 +9616,15 @@ mod theme_import_tests {
             &root,
             "pack.zip",
             &[
-                ("zzz/theme.json", ROSTER),
-                ("__MACOSX/zzz/._theme.json", b"junk"),
-                ("zzz/.DS_Store", b"junk"),
+                ("lakeside/theme.json", ROSTER),
+                ("__MACOSX/lakeside/._theme.json", b"junk"),
+                ("lakeside/.DS_Store", b"junk"),
             ],
         );
         let id = import_theme_into(&root, &z).unwrap();
-        assert_eq!(id, "zzz");
-        assert!(root.join("zzz/theme.json").is_file());
-        assert!(!root.join("zzz/__MACOSX").exists());
+        assert_eq!(id, "lakeside");
+        assert!(root.join("lakeside/theme.json").is_file());
+        assert!(!root.join("lakeside/__MACOSX").exists());
         assert!(!root.join("__MACOSX").exists());
         let _ = std::fs::remove_dir_all(&root);
     }

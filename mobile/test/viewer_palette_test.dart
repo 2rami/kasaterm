@@ -18,7 +18,7 @@ DesignTokens tokens(bool dark) => DesignTokens(
   textDim: 0xff888888,
   onAccent: 0xffffffff,
   danger: 0xffff0000,
-  characterAccents: const {'seia': 0xffc070d0},
+  characterAccents: const {'kasa_tsuyu': 0xffc070d0},
 );
 
 void main() {
@@ -71,7 +71,7 @@ void main() {
           palette.resolve(const RgbColor(128, 128, 128), foreground: false),
           const Color(0xff808080),
         );
-        expect(source.characterAccents['seia'], 0xffc070d0);
+        expect(source.characterAccents['kasa_tsuyu'], 0xffc070d0);
       },
     );
   }

@@ -1287,7 +1287,7 @@ pub(crate) fn restyle_peer_native_header(
     let text = format!("@ {name}❯");
     // 헤더 행은 `❯` 뒤가 전부 빈칸이다(탐지기가 보장) — 원 라벨이 이름보다 짧으면
     // (`@ 12889❯` 등 pid 라벨) 필요한 만큼 오른쪽으로 늘려 쓴다. 라벨 폭에 가두면
-    // 이름이 잘리고 ❯ 가 사라진다(2026-08-12 실측: `@ kanna` 로 잘림).
+    // 이름이 잘리고 ❯ 가 사라진다.
     let need: usize = text.chars().map(|c| c.width().unwrap_or(1).max(1)).sum();
     let end = (qcol + 1).max(c0 + need).min(row.len());
     for c in row[c0..end].iter_mut() {

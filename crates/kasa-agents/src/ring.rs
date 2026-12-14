@@ -593,9 +593,9 @@ mod tests {
             "맥북·미니 0.2.223 교체·복원·이어가기 완료(/term/walk 200, 방 이름 확인), 옛 0.2.221 백업 정리. 남은 것: 집 PC");
         let reply = "선생님, 맥북이랑 미니를 0.2.223 으로 올리고 학생들 다 이어 놨어요. `/term/walk` 도 200 이 나와요.\n\n            - 옛 0.2.221 백업은 지웠어요\n- 남은 건 집 PC 예요";
         assert_eq!(finished(Some(&kasa_nagi), Some(reply)), "선생님, 맥북이랑 미니를 0.2.223 으로 올리고 학생들 다 이어 놨어요.");
-        let maki = report(2, "succeeded", "kontext-jp 페이지 5장(home·news·shops·about·detail) 높음 · 부품 3(새 3: hero·card·nav)");
-        let maki_said = "네 선생님! kontext-jp 페이지 다섯 장 다 높은 쪽으로 다시 그렸어요. 부품은 세 개 새로 만들었어요.";
-        assert_eq!(finished(Some(&maki), Some(maki_said)), "네 선생님! kontext-jp 페이지 다섯 장 다 높은 쪽으로 다시 그렸어요.");
+        let site_report = report(2, "succeeded", "kontext-jp 페이지 5장(home·news·shops·about·detail) 높음 · 부품 3(새 3: hero·card·nav)");
+        let site_reply = "네 선생님! kontext-jp 페이지 다섯 장 다 높은 쪽으로 다시 그렸어요. 부품은 세 개 새로 만들었어요.";
+        assert_eq!(finished(Some(&site_report), Some(site_reply)), "네 선생님! kontext-jp 페이지 다섯 장 다 높은 쪽으로 다시 그렸어요.");
         assert_eq!(finished(Some(&kasa_nagi), None), "맥북·미니 0.2.223 교체·복원·이어가기 완료, 옛 0.2.221 백업 정리.",
             "답 글을 못 찾을 때만 보고 요약");
         assert_eq!(finished(None, None), "선생님, 다 끝났어요.");

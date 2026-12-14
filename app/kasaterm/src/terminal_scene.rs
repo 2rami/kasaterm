@@ -2376,7 +2376,7 @@ impl App {
                 let slug = teammate_sender_slug(&sender);
                 // 학생을 알면 긴 발신 라벨을 이름으로 갈아끼운다 — 라벨은
                 // 발신 세션의 자동 제목이라 「sendmessage로 7유저에게…」 같은
-                // 소음이다. 표시는 한글 이름으로(agent 명 "kanna-p1-qpo" 를
+                // 소음이다. 표시는 한글 이름으로(agent 명 "kasa_tsuyu-p1-qpo" 를
                 // 그대로 쓰면 로마자 꼬리표가 남는다). 못 찾으면 원문 유지(색만).
                 if let Some(slug) = slug {
                     let display = theme::slug_character_any(slug).unwrap_or(&sender);

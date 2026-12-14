@@ -958,7 +958,7 @@ mod tests {
         progress.built = true;
         progress.entries.get_mut("%1").unwrap().update_remote(Some("http://secret.invalid"), false);
         assert_eq!(progress.status_line(), "작업 기기를 연결하는 중…", "unsafe live fallback must not overwrite a saved display label");
-        progress.track("%agent", &serde_json::json!({"was_agent": "claude", "character": "azusa-p1-xyz"}));
+        progress.track("%agent", &serde_json::json!({"was_agent": "claude", "character": "kasa_tsuyu-p1-xyz"}));
         progress.entries.get_mut("%1").unwrap().ready = true;
         progress.entries.get_mut("%agent").unwrap().update_local(true, false, false);
         assert_eq!(progress.status_line(), "캐릭터를 불러오는 중…");
