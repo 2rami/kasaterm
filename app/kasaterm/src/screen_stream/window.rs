@@ -28,7 +28,7 @@ const START_H: f32 = 800.0;
 pub(crate) struct ScreenWindow {
     pub(crate) view_id: u64,
     pub(crate) label: String,
-    gpu: gpu::GpuRenderer,
+    pub(crate) gpu: gpu::GpuRenderer,
     pub(crate) window: Arc<Window>,
     cursor_px: (f32, f32),
     pub(crate) focused: bool,
@@ -196,6 +196,11 @@ impl App {
                     w.window.request_redraw();
                 }
             }
+            WindowEvent::CursorLeft { .. } => {
+                w.cursor_px = (-1.0, -1.0);
+                w.gpu.icon_tooltips.dismiss();
+                w.window.request_redraw();
+            }
             WindowEvent::MouseInput { state: ElementState::Pressed, button: MouseButton::Left, .. } => {
                 let (x, y) = w.cursor_px;
                 let (bx, by, bw, bh) = w.dock_btn;
@@ -281,8 +286,10 @@ impl App {
         }
         w.gpu.queue_icon("undo-2", bx + (BTN - ICON) / 2.0, by + (BTN - ICON) / 2.0, ICON, if hover { theme::text() } else { theme::text_mute() });
         w.dock_btn = (bx, by, BTN, BTN);
+        w.gpu.icon_tip(w.dock_btn, crate::icon_tooltip::Tip::name("화면 칸으로 되돌리기"));
         let body = (PAD, HEADER_H + PAD, (ww - PAD * 2.0).max(0.0), (wh - HEADER_H - PAD * 2.0).max(0.0));
         super::paint(&mut w.gpu, &mut self.screen_views, &[(w.view_id, body)], on, w.cursor_px);
+        Self::paint_icon_tooltip(&mut w.gpu, w.cursor_px, (ww, wh));
         let _ = w.gpu.render(&[], scale, 0.0, true);
     }
 }

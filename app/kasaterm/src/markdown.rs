@@ -1202,8 +1202,8 @@ impl MarkdownPane {
         use winit::keyboard::{Key, NamedKey};
         let Some(f) = self.find.as_mut() else { return false };
         match &event.logical_key {
-            Key::Named(NamedKey::Escape) => self.find_close(),
-            Key::Named(NamedKey::Enter) => {
+            Key::Named(crate::shortcuts::Shortcut::ESCAPE) => self.find_close(),
+            Key::Named(crate::shortcuts::Shortcut::FIND_STEP) => {
                 if f.focus_replace && !shift {
                     self.find_replace_one();
                 } else {

@@ -149,6 +149,7 @@ pub(super) fn paint(
         "x",
         Style::default(),
     );
+    g.icon_tip(close, crate::icon_tooltip::Tip::shortcut("복원 창 닫기", crate::shortcuts::Shortcut::Named(crate::shortcuts::Shortcut::ESCAPE)));
     hits.push((RestoreBtn::Dismiss, close));
     let details = text_button(
         g,
@@ -251,6 +252,8 @@ pub(super) fn paint(
                 },
             );
             if enabled {
+                let name = if action == RestoreBtn::Previous { "이전 카드" } else { "다음 카드" };
+                g.icon_tip(r, crate::icon_tooltip::Tip::name(name));
                 hits.push((action, r));
             }
         }

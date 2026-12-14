@@ -136,11 +136,9 @@ const WEB_CHORD_JS: &str = r#"(() => {
     else if (c === 'KeyW') cmd = 'close';
     else if (c === 'KeyL') cmd = 'addr';
     else if (c === 'KeyF') cmd = 'find';
-    else if (c === 'KeyR') {
-      // Cmd+R = 페이지 리로드(브라우저 관례). Cmd+Shift+R 은 본창과 같은 렌더러
-      // 리프레시 — 화면 복구 단축키가 웹뷰 안에서만 죽으면 「고장」으로 보인다.
-      if (!mac || e.shiftKey) cmd = 'refresh';
-      else { e.preventDefault(); e.stopImmediatePropagation(); location.reload(); return; }
+    else if (c === '__KASATERM_REFRESH_KEY__' && (!mac || e.shiftKey)) cmd = 'refresh';
+    else if (c === '__KASATERM_RELOAD_KEY__' && mac && !e.shiftKey) {
+      e.preventDefault(); e.stopImmediatePropagation(); location.reload(); return;
     }
     else if (c === 'BracketLeft') cmd = 'cycle-prev';
     else if (c === 'BracketRight') cmd = 'cycle-next';
@@ -414,7 +412,12 @@ impl App {
         // 만들 수 있다. macOS 는 backing, 다른 플랫폼은 main 이 부모다.
         let capability = web_capability();
         let ipc_prefix = format!("chord:{capability}:");
-        let init_script = WEB_CHORD_JS.replace("__KASATERM_WEB_CAPABILITY__", &capability);
+        let mac = cfg!(target_os = "macos");
+        use crate::shortcuts::Shortcut;
+        let init_script = WEB_CHORD_JS
+            .replace("__KASATERM_WEB_CAPABILITY__", &capability)
+            .replace("__KASATERM_REFRESH_KEY__", &Shortcut::RefreshRenderer.web_key(mac))
+            .replace("__KASATERM_RELOAD_KEY__", &Shortcut::ReloadPage.web_key(mac));
         let builder = wry::WebViewBuilder::new()
             .with_url(url.to_string())
             .with_devtools(true)
@@ -1753,7 +1756,7 @@ impl App {
         let mods = crate::lineedit::Mods::of(self.modifiers);
         // Enter 는 lineedit 의 Submit(칸 닫기)이 아니라 「다음 일치」다 — 여기서
         // 먼저 가른다. Shift+Enter 는 이전 일치(브라우저 관례).
-        if matches!(event.logical_key, Key::Named(NamedKey::Enter)) {
+        if matches!(event.logical_key, Key::Named(crate::shortcuts::Shortcut::FIND_STEP)) {
             if let Some(flushed) = self.hangul.flush() {
                 self.web_find_insert(&flushed);
             }

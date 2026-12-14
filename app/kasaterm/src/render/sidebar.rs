@@ -351,6 +351,8 @@ pub(super) fn paint_rooms(g: &mut gpu::GpuRenderer, s: &Strip, r: &Rooms<'_>) {
         // 평소에도 테두리를 둘러 "여긴 버튼"이라고 말해 둔다. 사각은
         // 클릭 판정과 같은 것을 쓴다(`window_expand_rect`).
         if let Some(er) = sb_expand.get(*i).copied().flatten() {
+            let expanded = sb_expand_t.get(*i).copied().unwrap_or(0.0) >= 0.5;
+            g.icon_tip(er, Tip::name(if expanded { "방 접기" } else { "방 펼치기" }));
             let hov = sb_cursor.0 >= er.0
                 && sb_cursor.0 <= er.0 + er.2
                 && sb_cursor.1 >= er.1
@@ -374,7 +376,7 @@ pub(super) fn paint_rooms(g: &mut gpu::GpuRenderer, s: &Strip, r: &Rooms<'_>) {
             // 삼각형은 목록이 절반 열렸을 때 넘어간다 — 누르자마자
             // 바뀌면 아직 닫힌 목록 위에서 이미 열린 표시가 된다.
             g.queue_icon(
-                if sb_expand_t.get(*i).copied().unwrap_or(0.0) >= 0.5 {
+                if expanded {
                     "chevron-down"
                 } else {
                     "chevron-right"
@@ -404,6 +406,7 @@ pub(super) fn paint_rooms(g: &mut gpu::GpuRenderer, s: &Strip, r: &Rooms<'_>) {
             if let Some((_, (cx, cy, cw, ch))) =
                 sb_closes.iter().find(|(ci, _)| ci == i)
             {
+                g.icon_tip((*cx, *cy, *cw, *ch), Tip::name("방 닫기"));
                 // Hover chip behind the × — same lift the pane-header
                 // close gets, so the sidebar close reads as clickable.
                 let x_hover = sb_cursor.0 >= *cx

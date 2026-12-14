@@ -175,6 +175,8 @@ pub(super) fn paint(g: &mut gpu::GpuRenderer, tree: &mut state::FileTreeState, f
             }
             tree.new_folder_rect = (nf_x, bty, btn_sz, btn_sz);
             tree.new_file_rect = (nfile_x, bty, btn_sz, btn_sz);
+            g.icon_tip(tree.new_folder_rect, Tip::name("새 폴더"));
+            g.icon_tip(tree.new_file_rect, Tip::name("새 파일"));
         } else {
             // 안 그린 버튼은 히트렉트도 지운다 — 남겨 두면 검색 상자 위를
             // 눌렀을 때 보이지도 않는 버튼이 먼저 먹는다.
@@ -657,6 +659,7 @@ pub(super) fn paint(g: &mut gpu::GpuRenderer, tree: &mut state::FileTreeState, f
                 g.queue_icon("terminal", b.0 + (b.2 - isz) / 2.0, b.1 + (b.3 - isz) / 2.0, isz, if on { theme::text() } else { theme::text_dim() });
                 g.hover_pointer |= on;
                 if let Some(hr) = g.clip_hit(b) {
+                    g.icon_tip(hr, Tip::name("셸을 이 폴더로"));
                     cd_rects.push((node.path.clone(), hr));
                 }
             }

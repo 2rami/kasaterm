@@ -3594,6 +3594,15 @@ impl App {
         NEXT.store(i + 1, Ordering::Relaxed);
         #[cfg(target_os = "macos")]
         {
+            if let Some(spot) = point.strip_prefix("hover:") {
+                if crate::verification_run() {
+                    if let Some((x, y)) = self.autoclick_spot(spot) {
+                        self.native_mouse(&[(5, x, y)], 0);
+                        eprintln!("[autoclicks] {i}: hover ({x:.0},{y:.0})");
+                    }
+                }
+                return;
+            }
             if let Some((x, y)) = point.strip_prefix("right:@").and_then(|p| p.split_once(','))
                 .and_then(|(x, y)| Some((x.trim().parse::<f32>().ok()?, y.trim().parse::<f32>().ok()?)))
             {

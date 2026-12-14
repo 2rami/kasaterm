@@ -363,9 +363,9 @@ impl State {
                 WindowEvent::KeyboardInput { event, .. } => {
                     if event.state.is_pressed() {
                         match &event.logical_key {
-                            Key::Named(NamedKey::Escape) => action = Some(Action::Close),
-                            Key::Named(NamedKey::ArrowLeft | NamedKey::PageUp) if p.document.is_some() => action = Some(Action::Prev),
-                            Key::Named(NamedKey::ArrowRight | NamedKey::PageDown) if p.document.is_some() => action = Some(Action::Next),
+                            Key::Named(crate::shortcuts::Shortcut::ESCAPE) => action = Some(Action::Close),
+                            Key::Named(crate::shortcuts::Shortcut::PREVIOUS_PAGE | NamedKey::PageUp) if p.document.is_some() => action = Some(Action::Prev),
+                            Key::Named(crate::shortcuts::Shortcut::NEXT_PAGE | NamedKey::PageDown) if p.document.is_some() => action = Some(Action::Next),
                             Key::Named(NamedKey::Tab) => {
                                 if !p.actions.is_empty() {
                                     p.focus = (p.focus
@@ -383,8 +383,8 @@ impl State {
                             }
                             Key::Character(c) => {
                                 action = match c.as_str() {
-                                    "+" | "=" => Some(Action::In),
-                                    "-" => Some(Action::Out),
+                                    k if k == crate::ImageBtn::ZoomIn.key() || k == "=" => Some(Action::In),
+                                    k if k == crate::ImageBtn::ZoomOut.key() => Some(Action::Out),
                                     "0" => Some(Action::Fit),
                                     "1" => Some(Action::Actual),
                                     "c" if modifiers.super_key() || modifiers.control_key() => {
@@ -596,6 +596,7 @@ impl State {
             "x",
             Default::default(),
         );
+        g.icon_tip(close, crate::icon_tooltip::Tip::shortcut("미리보기 닫기", crate::shortcuts::Shortcut::Named(crate::shortcuts::Shortcut::ESCAPE)));
         p.actions.push((Action::Close, close));
         g.draw_text_clipped(
             x,
@@ -649,6 +650,17 @@ impl State {
                 crate::native_controls::text_button(g, (bx, y, width, 32.0), cursor, label, style)
             };
             if enabled {
+                use crate::{icon_tooltip::Tip, shortcuts::Shortcut};
+                let tip = match action {
+                    Action::Out => Some(Tip::shortcut("축소", Shortcut::Image(crate::ImageBtn::ZoomOut))),
+                    Action::In => Some(Tip::shortcut("확대", Shortcut::Image(crate::ImageBtn::ZoomIn))),
+                    Action::Prev => Some(Tip::shortcut("이전 페이지", Shortcut::Named(Shortcut::PREVIOUS_PAGE))),
+                    Action::Next => Some(Tip::shortcut("다음 페이지", Shortcut::Named(Shortcut::NEXT_PAGE))),
+                    _ => None,
+                };
+                if let Some(tip) = tip {
+                    g.icon_tip(rect, tip);
+                }
                 p.actions.push((action, rect));
             }
             bx += width + 8.0;

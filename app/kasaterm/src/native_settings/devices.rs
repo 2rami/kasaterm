@@ -252,6 +252,7 @@ fn device_row(
                 hits,
                 (right, *y + 6.0, CTL_H, CTL_H),
                 "trash-2",
+                "기기 연결 삭제",
                 Target::Setting(SettingsAction::RemoveMachine(index)),
             );
             right -= CTL_H + 8.0;
@@ -261,6 +262,7 @@ fn device_row(
                 hits,
                 (right, *y + 6.0, CTL_H, CTL_H),
                 "settings-2",
+                "기기 연결 편집",
                 Target::Setting(SettingsAction::FocusMachineField(index, true)),
             );
         }
@@ -272,6 +274,7 @@ fn device_row(
                 hits,
                 (right, *y + 6.0, CTL_H, CTL_H),
                 "pencil",
+                "기기 이름 바꾸기",
                 Target::Setting(SettingsAction::FocusDeviceName(row.id.clone())),
             );
         }

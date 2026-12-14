@@ -1,6 +1,7 @@
 //! GPU 렌더 패스 — App 렌더 메서드(cell-renderer 파이프라인 + chrome 오버레이).
 //! main.rs 의 impl App 에서 분리. struct App·자유함수·타입은 crate root 그대로 참조.
 use super::*;
+use crate::{icon_tooltip::Tip, shortcuts::Shortcut};
 pub(crate) use crate::screenread::*;
 pub(crate) use crate::sprites::*;
 
@@ -16,10 +17,6 @@ mod side_column;
 mod sidebar;
 mod status_bar;
 
-fn draw_sidebar_toggle(g: &mut gpu::GpuRenderer, cursor: (f32, f32), rect: (f32, f32, f32, f32), icon: &str, active: bool) {
-    crate::native_controls::toolbar_button(g, rect, cursor, icon, active);
-}
-
 #[derive(Clone, Copy)]
 struct AccountSettings<'a> {
     claude: &'a String,
@@ -31,21 +28,28 @@ struct AccountSettings<'a> {
 /// 슬롯 id → (한도 배지, 로그인 상태). `&self` 메서드로 구하므로 GPU 를 빌리기 전에 읽어 둔다.
 type ClaudeObservations = HashMap<String, (Option<crate::UsageBadge>, &'static str)>;
 
-/// ⋮ 메뉴 칸에 올리면 뜨는 이름. `chat_on` 은 대화 보기가 켜졌나.
-fn handle_menu_tip(action: ActionKind, chat_on: bool) -> &'static str {
-    match action {
-        ActionKind::ChatView if chat_on => "풀스크린으로 보기",
-        ActionKind::ChatView => "그려서 보기",
-        ActionKind::NewTab => if cfg!(windows) { "셸 선택 · 새 탭" } else { "새 탭" },
-        ActionKind::SplitH => "좌우로 나누기",
-        ActionKind::SplitV => "위아래로 나누기",
-        ActionKind::ToggleHeader => "상단바",
-        ActionKind::ToggleZoom => "크게 보기",
-        ActionKind::RefreshRenderer => "화면 새로고침",
-        ActionKind::Undock => "별도 창으로",
-        ActionKind::Close => "닫기",
-        _ => "",
-    }
+fn pane_action_tip(action: ActionKind, alternate: bool) -> Option<Tip> {
+    Some(match action {
+        ActionKind::ChatView if alternate => Tip::name("풀스크린으로 보기"),
+        ActionKind::ChatView => Tip::name("그려서 보기"),
+        ActionKind::NewTab => Tip::name(if cfg!(windows) { "셸 선택 · 새 탭" } else { "새 탭" }),
+        ActionKind::SplitH => Tip::shortcut("좌우로 나누기", Shortcut::SplitColumns),
+        ActionKind::SplitV => Tip::shortcut("위아래로 나누기", Shortcut::SplitRows),
+        ActionKind::ToggleHeader => Tip::name(if alternate { "상단바 숨기기" } else { "상단바 보이기" }),
+        ActionKind::ToggleZoom => Tip::name(if alternate { "크게 보기 해제" } else { "크게 보기" }),
+        ActionKind::RefreshRenderer => Tip::shortcut("화면 새로고침", Shortcut::RefreshRenderer),
+        ActionKind::Undock => Tip::name("별도 창으로"),
+        ActionKind::Close => Tip::name("칸 닫기"),
+        ActionKind::HandleMenu => Tip::name("칸 메뉴"),
+        ActionKind::MdPopout => Tip::name("새 창"),
+        ActionKind::WebBack => Tip::name("뒤로"),
+        ActionKind::WebForward => Tip::name("앞으로"),
+        ActionKind::WebReload if alternate => Tip::name("불러오기 중지"),
+        ActionKind::WebReload => Tip::name("페이지 새로고침")
+            .with_shortcut(cfg!(target_os = "macos").then_some(Shortcut::ReloadPage)),
+        ActionKind::WebOpenExternal => Tip::name("기본 브라우저에서 열기"),
+        ActionKind::MdRender | ActionKind::MdRaw | ActionKind::MdSave | ActionKind::WebAddress => return None,
+    })
 }
 
 fn terminal_preedit_for_active<'a>(
@@ -2731,26 +2735,30 @@ impl App {
                 g.rect(git_col_x, 0.0, git_col_w, sb_win_h, git_col_bg);
                 g.rect(git_col_x, 0.0, 1.0, sb_win_h, theme::border());
             }
-            let switch_tip = if pulse_h > 0.0 {
-                crate::sidebar_pulse::draw_view_switch(g, &mut self.pulse, sb_cursor, tab_strip_w, self.sidebar_list_body)
+            if pulse_h > 0.0 {
+                crate::sidebar_pulse::draw_view_switch(g, &mut self.pulse, sb_cursor, tab_strip_w, self.sidebar_list_body);
             } else {
                 self.pulse.switch = None;
-                None
-            };
+            }
+            let new_room_key = self.tmux.is_none() && !settings_room_active && !shared_room_active;
             crate::sidebar_navigation::draw(g, &mut self.info, sb_cursor, tab_strip_w,
-                (0.0, sb_view.0, tab_strip_w, sb_full_h));
+                (0.0, sb_view.0, tab_strip_w, sb_full_h), new_room_key);
             if !self.lite && !self.tabs_on_top {
-                draw_sidebar_toggle(g, sb_cursor, sidebar_toggle, "panel-left", tab_strip_w > 0.0);
+                crate::native_controls::toolbar_button(g, sidebar_toggle, sb_cursor, "panel-left", tab_strip_w > 0.0);
+                g.icon_tip(sidebar_toggle, Tip::name(if tab_strip_w > 0.0 { "사이드바 접기" } else { "사이드바 열기" }));
             }
             if !self.lite {
-                draw_sidebar_toggle(g, sb_cursor, file_tree_toggle, "folder-tree", tree_col_w > 0.0);
+                crate::native_controls::toolbar_button(g, file_tree_toggle, sb_cursor, "folder-tree", tree_col_w > 0.0);
+                g.icon_tip(file_tree_toggle, Tip::name(if tree_col_w > 0.0 { "파일 트리 닫기" } else { "파일 트리 열기" }));
             }
             if let Some(rect) = settings_title {
-                draw_sidebar_toggle(g, sb_cursor, rect, "settings-2", settings_room_active);
+                crate::native_controls::toolbar_button(g, rect, sb_cursor, "settings-2", settings_room_active);
+                g.icon_tip(rect, Tip::shortcut(if settings_room_active { "설정 닫기" } else { "설정 열기" }, Shortcut::Settings));
             }
 
             if let Some(rect) = git_col_toggle {
-                draw_sidebar_toggle(g, sb_cursor, rect, "panel-right", git_col_w > 0.0);
+                crate::native_controls::toolbar_button(g, rect, sb_cursor, "panel-right", git_col_w > 0.0);
+                g.icon_tip(rect, Tip::name(if git_col_w > 0.0 { "정보 칼럼 닫기" } else { "정보 칼럼 열기" }));
             }
             // Windows frameless window controls (min / max / close) at the
             // strip's right edge. Native decorations are off on Windows, so we
@@ -2760,6 +2768,10 @@ impl App {
                 let ctrls = Self::win_control_rects(win_px.0 / scale);
                 let icons = ["minus", "maximize", "x"];
                 for (i, &(bx, by, bw, bh)) in ctrls.iter().enumerate() {
+                    let names = ["창 최소화", if self.window.as_ref().is_some_and(|w| w.is_maximized()) {
+                        "창 크기 복원"
+                    } else { "창 최대화" }, "창 닫기"];
+                    g.icon_tip((bx, by, bw, bh), Tip::name(names[i]));
                     let hover = sb_cursor.0 >= bx
                         && sb_cursor.0 <= bx + bw
                         && sb_cursor.1 >= by
@@ -3309,6 +3321,7 @@ impl App {
                         if let Some((_, (cx, cy, cw, ch))) =
                             sb_closes.iter().find(|(ci, _)| ci == i)
                         {
+                            g.icon_tip((*cx, *cy, *cw, *ch), Tip::name("방 닫기"));
                             let x_hover = sb_cursor.0 >= *cx
                                 && sb_cursor.0 <= *cx + *cw
                                 && sb_cursor.1 >= *cy
@@ -3332,6 +3345,7 @@ impl App {
                     }
                 }
                 // "+" new-tab button after the last tab.
+                g.icon_tip(sb_plus, Tip::name("새 방").with_shortcut(new_room_key.then_some(Shortcut::NewRoom)));
                 let (px, py, pw, ph) = sb_plus;
                 let plus_hover = sb_cursor.0 >= px
                     && sb_cursor.0 <= px + pw
@@ -3380,7 +3394,7 @@ impl App {
             // 배치도 칸의 hover 팝업(별도창 띠·탭 명단). 사이드바 안에서 정하고 칼럼들
             // 뒤에 그린다 — 안에서 그리면 파일트리가 위에 얹혀 가린다.
             let mut sb_tips: (Option<(f32, f32, String)>, Option<(f32, f32, Vec<TabPeek>)>) =
-                (switch_tip, None);
+                (None, None);
             // Window-tab sidebar, Warp-style. Painted first so per-pane
             // headers / rings layer on top at the seam.
             if tab_strip_w > 0.0 {
@@ -3504,9 +3518,6 @@ impl App {
             // "+" 피커 팝업 — 사이드바 Settings 행·파일트리 위로 뜨는 오버레이라 그 뒤에
             // 한 번만 그린다(먼저 그리면 나중에 그린 chrome 텍스트가 팝업 위로 비친다).
             // 배치도 hover 팝업 — 파일트리 칼럼까지 그린 뒤라 그 위에 뜬다.
-            if let Some((tx, ty, text)) = sb_tips.0 {
-                Self::draw_hover_tip(g, &text, tx, ty, win_px.0 / scale, win_px.1 / scale);
-            }
             if let Some((tx, ty, peeks)) = sb_tips.1 {
                 let fs = 11.0;
                 let (pad, line, dot) = (7.0, fs + 5.0, 5.0);
@@ -3886,8 +3897,17 @@ impl App {
                 );
                 pane_tab_windowing.push((h.id.clone(), strip.first, strip.n_vis, h.active_tab));
                 tab_hits.extend(strip.tab_hits.iter().map(|(i, r)| (h.id.clone(), *i, *r)));
-                tab_close_hits.extend(strip.close_hits.iter().map(|(i, r)| (h.id.clone(), *i, *r)));
+                for (index, rect) in strip.close_hits {
+                    let tip = if index == h.active_tab && h.is_active {
+                        Tip::shortcut("탭 닫기", Shortcut::CloseTab)
+                    } else {
+                        Tip::name("탭 닫기")
+                    };
+                    g.icon_tip(rect, tip);
+                    tab_close_hits.push((h.id.clone(), index, rect));
+                }
                 if let Some(r) = strip.plus_rect {
+                    g.icon_tip(r, Tip::name("새 탭"));
                     plus_hits.push((h.id.clone(), r));
                 }
                 if let Some(a) = strip.accent {
@@ -3936,8 +3956,8 @@ impl App {
                 } else {
                     let mut set = vec![("external-link", None, Some(ActionKind::Undock))];
                     set.extend([
-                        ("columns-2", None, Some(ActionKind::SplitV)),
-                        ("rows-2", None, Some(ActionKind::SplitH)),
+                        ("rows-2", None, Some(ActionKind::SplitV)),
+                        ("columns-2", None, Some(ActionKind::SplitH)),
                     ]);
                     set
                 };
@@ -3958,19 +3978,16 @@ impl App {
                         icon_size,
                         color,
                     );
+                    let rect = (chip_x, chip_y, chip_size, chip_size);
                     if let Some(k) = kind {
-                        image_btn_hits.push((
-                            h.id.clone(),
-                            k,
-                            (chip_x, chip_y, chip_size, chip_size),
-                        ));
+                        g.icon_tip(rect, Tip::shortcut(k.tip(), Shortcut::Image(k)));
+                        image_btn_hits.push((h.id.clone(), k, rect));
                     }
                     if let Some(a) = action {
-                        pane_action_hits.push((
-                            h.id.clone(),
-                            a,
-                            (chip_x, chip_y, chip_size, chip_size),
-                        ));
+                        if let Some(tip) = pane_action_tip(a, h.web_loading) {
+                            g.icon_tip(rect, tip);
+                        }
+                        pane_action_hits.push((h.id.clone(), a, rect));
                     }
                     bx += abw + agap;
                 }
@@ -4268,6 +4285,9 @@ impl App {
                             },
                         );
                     }
+                    if md_compact {
+                        g.icon_tip((sx, seg_y, md_popout_w, seg_h), Tip::name("새 창"));
+                    }
                     pane_action_hits.push((
                         h.id.clone(),
                         ActionKind::MdPopout,
@@ -4468,6 +4488,7 @@ impl App {
                         // 처럼 첫 줄에 글자가 차면 점이 글자 뒤로 숨어 「⋮ 이 안 뜬다」가
                         // 됐다) 흐린 색으로는 아예 안 보였다. 칩은 hover 띠 안에서만.
                         if on_handle || in_zone {
+                            g.icon_tip((hx, hy, HANDLE, HANDLE), Tip::name("칸 메뉴"));
                             round_rect(g, hx, hy, HANDLE, HANDLE, 6.0, theme::surface_active());
                             g.round_rect_stroke(hx, hy, HANDLE, HANDLE, 6.0, 1.0, theme::border());
                             let dot = 2.5_f32;
@@ -4567,6 +4588,7 @@ impl App {
                         } else {
                             hy + HANDLE + 3.0
                         };
+                        g.icon_tooltips.cover((mx, my, mw, mh));
                         round_rect(g, mx, my, mw, mh, theme::radius_sm(), theme::border());
                         round_rect(
                             g,
@@ -4579,7 +4601,6 @@ impl App {
                         );
                         let mut bx2 = mx + pad;
                         let by2 = my + pad;
-                        let mut tip_at: Option<(&str, f32, f32)> = None;
                         for (icon, act) in items {
                             let on = hmx >= bx2 && hmx <= bx2 + bw && hmy >= by2 && hmy <= by2 + bh;
                             if on {
@@ -4601,18 +4622,18 @@ impl App {
                                 bisz,
                                 if on { theme::text() } else { theme::text_dim() },
                             );
-                            // 아이콘만으로는 뜻이 갈리는 칸이 있다 — 올리면 이름을 띄운다.
-                            if on {
-                                let tip = handle_menu_tip(act, view);
-                                if !tip.is_empty() {
-                                    tip_at = Some((tip, bx2, by2 + bh + 6.0));
-                                }
+                            let alternate = match act {
+                                ActionKind::ToggleHeader => hdr_vis,
+                                ActionKind::ToggleZoom => live_zoom_now.as_deref() == Some(fid.as_str()),
+                                ActionKind::ChatView => view,
+                                _ => false,
+                            };
+                            let rect = (bx2, by2, bw, bh);
+                            if let Some(tip) = pane_action_tip(act, alternate) {
+                                g.icon_tip(rect, tip);
                             }
-                            menu_hits.push((act, (bx2, by2, bw, bh)));
+                            menu_hits.push((act, rect));
                             bx2 += bw + gap;
-                        }
-                        if let Some((tip, tx, ty)) = tip_at.take() {
-                            Self::draw_hover_tip(g, tip, tx, ty, win_px.0 / scale, win_px.1 / scale);
                         }
                     }
                 }
@@ -4621,7 +4642,8 @@ impl App {
                 self.handle_menu_hits = menu_hits;
             }
             // A compact side panel covers pane headers and footers as well as terminal cells.
-            if git_col_w > 0.0 && !onboarding_title {
+            let info_tip = if git_col_w > 0.0 && !onboarding_title {
+                g.icon_tooltips.cover((git_col_x, TITLE_HEIGHT, git_col_w, (sb_win_h - TITLE_HEIGHT - status_h).max(0.0)));
                 side_column::paint(
                     g,
                     &mut self.git,
@@ -4640,12 +4662,16 @@ impl App {
                             repo_choice: git_repo_choice.as_ref(),
                         },
                     },
-                );
-            }
+                )
+            } else {
+                None
+            };
             if let Some(snapshot) = settings_snapshot.as_ref() {
+                g.icon_tooltips.cover(snapshot.area);
                 settings_paint = Some(crate::native_settings::paint(g, snapshot));
             }
             if let Some(area) = shared_area {
+                g.icon_tooltips.cover(area);
                 crate::shared_rooms::scene::paint(g, &mut self.shared_rooms, area, sb_cursor, &shared_preedit, shared_caret);
             }
             if !side_column_covers_workspace && !shared_room_active {
@@ -4706,28 +4732,10 @@ impl App {
             if let Some((zx, zy, zw, zh)) = drop_zone_rect {
                 g.rect(zx, zy, zw, zh, theme::with_alpha(theme::accent(), 90));
             }
-            if !self.tabs_on_top && self.info.machine_menu.is_none() && tab_strip_w > 0.0
-                && sb_cursor.0 >= sb_plus.0 && sb_cursor.0 <= sb_plus.0 + sb_plus.2
-                && sb_cursor.1 >= sb_plus.1 && sb_cursor.1 <= sb_plus.1 + sb_plus.3
-            {
-                Self::draw_hover_tip(g, "기기 추가", sb_plus.0, sb_plus.1,
-                    win_px.0 / scale, sb_win_h);
-            }
-            if let (Some((dx, dy, dw, dh)), Some(card)) = (self.disk_warning.card, disk_card.as_ref()) {
-                if !self.tabs_on_top && !menu_open && self.info.machine_menu.is_none()
-                    && sb_cursor.0 >= dx && sb_cursor.0 <= dx + dw && sb_cursor.1 >= dy && sb_cursor.1 <= dy + dh
-                {
-                    Self::draw_hover_tip(g, &card.tip, dx, dy, win_px.0 / scale, sb_win_h);
-                }
+            if !self.tabs_on_top && tab_strip_w > 0.0 && sidebar_tray.is_some() {
+                g.icon_tip(sb_plus, Tip::name("기기 추가"));
             }
             crate::sidebar_navigation::draw_device_drag(g, &self.info, sb_cursor);
-            if !self.tabs_on_top && self.info.machine_menu.is_none() && self.info.navigation.room_menu.is_none()
-                && tab_strip_w > 0.0 && sb_cursor.0 < tab_strip_w
-            {
-                if let Some(tip) = crate::sidebar_navigation::hover_history(&self.info, sb_cursor) {
-                    Self::draw_hover_tip(g, &tip, sb_cursor.0, sb_cursor.1, win_px.0 / scale, sb_win_h);
-                }
-            }
             if self.info.machine_menu.is_some() {
                 info::draw_machine_menu(g, sb_cursor, &mut self.info, 0.0, tab_strip_w.max(240.0), TITLE_HEIGHT, sb_win_h - status_h);
             }
@@ -4797,9 +4805,11 @@ impl App {
                 );
             }
             if let Some(snapshot) = onboarding_snapshot.as_ref() {
+                g.icon_tooltips.begin_frame();
                 settings_paint = Some(crate::native_settings::paint(g, snapshot));
             }
             if self.restore_prompt.is_some() {
+                g.icon_tooltips.begin_frame();
                 restore_btn_hits = crate::restore_picker::paint(
                     g, &mut self.restore_picker, (win_px.0 / scale, win_px.1 / scale), self.cursor_px,
                 );
@@ -5042,8 +5052,47 @@ impl App {
                 }
             }
             weather_spots = std::mem::take(&mut g.weather_spots);
+            if self.image_preview.owns(preview_window_id) || self.media_preview.owns(preview_window_id) {
+                g.icon_tooltips.begin_frame();
+            }
             self.image_preview.paint(preview_window_id, g, (win_px.0 / scale, win_px.1 / scale), self.cursor_px);
             self.media_preview.paint(preview_window_id, g, (win_px.0 / scale, win_px.1 / scale), self.cursor_px);
+            let cursor = self.cursor_px;
+            let modal = self.confirm_close.is_some()
+                || self.character_swap_confirm.is_some() || self.move_confirm.is_some()
+                || self.account_switch_confirm.as_ref().is_some_and(|p| p.surface == crate::session::ConfirmSurface::Main)
+                || self.git.commit_modal_open;
+            let menu = menu_open || self.account_menu
+                || self.info.machine_menu.is_some() || self.info.pane_menu.is_some()
+                || self.sidebar_menu.is_some() || self.info.navigation.room_menu.is_some()
+                || self.file_tree.ctx_menu.is_some() || self.git.panel_menu_open();
+            if modal || menu || self.update_card.covers(cursor)
+                || self.restore_toast_rect.is_some_and(|(x, y, w, h)| cursor.0 >= x && cursor.0 < x + w && cursor.1 >= y && cursor.1 < y + h)
+                || self.file_tree.drag.as_ref().is_some_and(|drag| drag.active) || drag_label.is_some()
+            {
+                g.icon_tooltips.begin_frame();
+                g.icon_tooltips.dismiss();
+            } else {
+                let win_w = win_px.0 / scale;
+                let win_h = win_px.1 / scale;
+                if !Self::paint_icon_tooltip(g, cursor, (win_w, win_h)) && self.statusbar.popover.is_none()
+                    && self.restore_prompt.is_none() && onboarding_snapshot.is_none()
+                    && !self.image_preview.owns(preview_window_id) && !self.media_preview.owns(preview_window_id)
+                {
+                    let disk_tip = self.disk_warning.card.zip(disk_card.as_ref())
+                        .filter(|((x, y, w, h), _)| sb_cursor.0 >= *x && sb_cursor.0 < x + w && sb_cursor.1 >= *y && sb_cursor.1 < y + h)
+                        .map(|((x, y, _, _), card)| (x, y, card.tip.clone()));
+                    let tip = disk_tip.or(sb_tips.0).or(info_tip).or_else(|| {
+                        (!self.tabs_on_top && tab_strip_w > 0.0 && sb_cursor.0 < tab_strip_w)
+                            .then(|| crate::sidebar_navigation::hover_history(&self.info, sb_cursor))
+                            .flatten()
+                            .map(|text| (sb_cursor.0, sb_cursor.1, text))
+                    });
+                    if let Some((x, y, text)) = tip {
+                        Self::draw_hover_tip(g, &text, x, y, win_w, win_h);
+                    }
+                }
+            }
             let remote = std::mem::take(&mut g.remote_indicators);
             let weather_frame = self.weather_frame(
                 scale,
@@ -5209,6 +5258,16 @@ impl App {
         g.queue_image_above(&key, x + PAD, y + PAD, dw, dh);
     }
 
+    pub(crate) fn paint_icon_tooltip(g: &mut gpu::GpuRenderer, cursor: (f32, f32), viewport: (f32, f32)) -> bool {
+        let now = Instant::now();
+        g.icon_tooltips.pointer_changed(cursor, now);
+        g.icon_tooltips.advance(now);
+        if let Some(((x, y, w, h), tip)) = g.icon_tooltips.visible() {
+            Self::draw_hover_tip(g, &tip.text(), x + w / 2.0, y + h / 2.0, viewport.0, viewport.1);
+        }
+        g.icon_tooltips.hit(cursor)
+    }
+
     fn draw_hover_tip(
         g: &mut gpu::GpuRenderer,
         text: &str,
@@ -5259,14 +5318,7 @@ impl App {
             .fold(0.0f32, f32::max);
         let w = tw.min(max_w) + PAD * 2.0;
         let h = lines.len() as f32 * lh + PAD * 2.0;
-        // 마우스 아래가 기본. 아래가 모자라면 위로 뒤집고, 오른쪽으로 넘치면
-        // 왼쪽으로 민다 — 창 밖으로 나간 툴팁은 그리나 마나다.
-        let x = (mx + 12.0).min(win_w - w - 4.0).max(4.0);
-        let y = if my + 18.0 + h < win_h {
-            my + 18.0
-        } else {
-            (my - 12.0 - h).max(4.0)
-        };
+        let (x, y) = crate::icon_tooltip::position((mx, my), (w, h), (win_w, win_h));
         g.rect(x, y, w, h, theme::surface());
         let edge = theme::border();
         g.rect(x, y, w, 1.0, edge);
@@ -5358,6 +5410,7 @@ impl App {
         );
 
         let text_baseline = |row_y: f32| row_y + (ROW - FS) * 0.5 - 1.0;
+        g.icon_tooltips.cover((x0, y0, bar_w, bar_h));
         let row1 = y0 + PAD;
 
         let hot = |r: (f32, f32, f32, f32)| {
@@ -5394,6 +5447,7 @@ impl App {
                     theme::text_dim()
                 },
             );
+            g.icon_tip(tg_hit, Tip::name(if f.replacing { "바꾸기 접기" } else { "바꾸기 펼치기" }));
             hits.push((FindBtn::ToggleReplace, tg_hit));
         }
 
@@ -5558,6 +5612,13 @@ impl App {
                     _ => theme::text_dim(),
                 },
             );
+            let tip = match btn {
+                FindBtn::Prev => Tip::shortcut("이전 검색 결과", Shortcut::PreviousMatch),
+                FindBtn::Next if f.focus_replace => Tip::name("다음 검색 결과"),
+                FindBtn::Next => Tip::shortcut("다음 검색 결과", Shortcut::Named(Shortcut::FIND_STEP)),
+                _ => Tip::shortcut("찾기 닫기", Shortcut::Named(Shortcut::ESCAPE)),
+            };
+            g.icon_tip((bx, row1, BTN, ROW), tip);
             hits.push((btn, (bx, row1, BTN, ROW)));
         }
 

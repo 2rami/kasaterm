@@ -3,6 +3,8 @@ mod sidebar;
 pub(crate) use sidebar::SidebarMetrics;
 use super::*;
 
+pub(crate) const INFO_COL_WIDE: f32 = 620.0;
+
 fn visible_notification_surface(ws: &Workspace) -> Option<String> {
     ws.active_pane.as_ref().map(|outer| ws.active_tab_pid(outer))
 }
@@ -1886,12 +1888,11 @@ impl App {
     /// Expand/restore the right column width (header ⤢ button). Toggles between a
     /// wide reading width and the normal sidebar width; reshapes the PTYs.
     pub(crate) fn toggle_git_col_expand(&mut self) {
-        let wide = 620.0_f32;
         let normal = 340.0_f32;
-        self.git.col_w_logical = if self.git.col_w_logical >= wide - 1.0 {
+        self.git.col_w_logical = if self.git.col_w_logical >= INFO_COL_WIDE - 1.0 {
             normal
         } else {
-            wide
+            INFO_COL_WIDE
         };
         let (cols, rows) = self.window_cells();
         self.resize_backend(cols, rows);
@@ -3045,22 +3046,14 @@ impl App {
     /// Ctrl+Shift instead so Ctrl+letter stays free to deliver control
     /// bytes to the shell.
     pub(crate) fn host_mod(&self) -> bool {
-        if cfg!(target_os = "macos") {
-            self.modifiers.super_key()
-        } else {
-            self.modifiers.control_key() && self.modifiers.shift_key()
-        }
+        self.modifiers.contains(crate::shortcuts::host_modifiers(cfg!(target_os = "macos")))
     }
     /// Secondary modifier that flips a host shortcut into its alternate
     /// behavior (e.g. `Cmd+Shift+D` = stacked split on macOS). The host
     /// chord on Windows/Linux already owns Shift, so Alt fills the same
     /// role there.
     pub(crate) fn host_mod_alt(&self) -> bool {
-        if cfg!(target_os = "macos") {
-            self.modifiers.shift_key()
-        } else {
-            self.modifiers.alt_key()
-        }
+        self.modifiers.contains(crate::shortcuts::alternate_modifier(cfg!(target_os = "macos")))
     }
     /// The foreground job name of `pid`'s session if it's something other than
     /// a plain login shell — what makes closing it worth a confirmation.

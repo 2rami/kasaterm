@@ -11,7 +11,12 @@ pub(super) struct Frame<'a> {
     pub git: crate::git_panel::paint::Frame<'a>,
 }
 
-pub(super) fn paint(g: &mut gpu::GpuRenderer, git: &mut state::GitState, info: &mut state::InfoState, f: &Frame<'_>) {
+pub(super) fn paint(
+    g: &mut gpu::GpuRenderer,
+    git: &mut state::GitState,
+    info: &mut state::InfoState,
+    f: &Frame<'_>,
+) -> Option<(f32, f32, String)> {
     // 상태줄은 늘 있으므로 조건 없이 함께 뺀다 — 안 빼면 칼럼 바닥이 그 띠 뒤로 들어가
     // 가려진다. 시저는 `push_clip` 을 세운 자리에만 걸리는데 여기는 그 바깥이라, 자리를
     // 미리 빼 두는 이 계산이 정본이다.
@@ -27,9 +32,9 @@ pub(super) fn paint(g: &mut gpu::GpuRenderer, git: &mut state::GitState, info: &
         if let Some((tip, r)) = info.tip_rects.iter()
             .find(|(_, r)| cx >= r.0 && cx <= r.0 + r.2 && cy >= r.1 && cy <= r.1 + r.3)
         {
-            App::draw_hover_tip(g, tip, r.0, r.1 + r.3, f.viewport.0, f.viewport.1);
-        } else {
-            crate::info_prompts::draw_card(g, f.x, (f.viewport.0, bottom));
+            return Some((r.0, r.1 + r.3, tip.clone()));
         }
+        crate::info_prompts::draw_card(g, f.x, (f.viewport.0, bottom));
     }
+    None
 }

@@ -32,6 +32,8 @@ mod homeaccounts;
 mod device_accounts;
 mod disk_warning;
 mod input;
+mod icon_tooltip;
+mod shortcuts;
 mod input_trace;
 mod shell_edit;
 mod process_usage;
@@ -1367,13 +1369,44 @@ struct HeaderDrag {
 
 /// Image-pane action button kinds, drawn in place of the terminal-action
 /// cluster on the right side of an image pane's header.
-#[derive(Clone, Copy, PartialEq)]
-enum ImageBtn {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ImageBtn {
     ZoomOut,
     ZoomIn,
     Rotate,
     Reset,
 }
+
+impl ImageBtn {
+    fn tip(self) -> &'static str {
+        match self {
+            Self::ZoomOut => "축소",
+            Self::ZoomIn => "확대",
+            Self::Rotate => "오른쪽으로 회전",
+            Self::Reset => "원래 크기",
+        }
+    }
+
+    fn key(self) -> &'static str {
+        match self {
+            Self::ZoomOut => "-",
+            Self::ZoomIn => "+",
+            Self::Rotate => "R",
+            Self::Reset => "0",
+        }
+    }
+
+    fn from_key(key: &str) -> Option<Self> {
+        let key = match key {
+            "_" => Self::ZoomOut.key(),
+            "=" => Self::ZoomIn.key(),
+            _ => key,
+        };
+        [Self::ZoomOut, Self::ZoomIn, Self::Rotate, Self::Reset].into_iter()
+            .find(|button| key.eq_ignore_ascii_case(button.key()))
+    }
+}
+
 
 /// `to` 가 끝난 뒤 걷을 자리와 열 방. `at` 이 지나면 `tick_migrate_handoff` 가 처리한다.
 struct MigrateHandoff {

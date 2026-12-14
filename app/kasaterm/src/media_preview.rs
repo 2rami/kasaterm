@@ -693,8 +693,8 @@ impl State {
                 WindowEvent::KeyboardInput { event, .. } => {
                     if event.state.is_pressed() {
                         action = match &event.logical_key {
-                            Key::Named(NamedKey::Escape) => Some(Action::Close),
-                            Key::Named(NamedKey::Space) => Some(Action::Toggle),
+                            Key::Named(crate::shortcuts::Shortcut::ESCAPE) => Some(Action::Close),
+                            Key::Named(crate::shortcuts::Shortcut::PLAY_PAUSE) => Some(Action::Toggle),
                             Key::Named(NamedKey::ArrowLeft) => Some(Action::Back),
                             Key::Named(NamedKey::ArrowRight) => Some(Action::Forward),
                             Key::Named(NamedKey::ArrowDown) => Some(Action::Quieter),
@@ -902,6 +902,7 @@ impl State {
             "x",
             Default::default(),
         );
+        g.icon_tip(close, crate::icon_tooltip::Tip::shortcut("미리보기 닫기", crate::shortcuts::Shortcut::Named(crate::shortcuts::Shortcut::ESCAPE)));
         p.actions.push((Action::Close, close));
         inline_media::text(
             g,
@@ -970,6 +971,10 @@ impl State {
                 crate::native_controls::text_button(g, (bx, y, width, 32.0), cursor, label, style)
             };
             if enabled {
+                if action == Action::Toggle {
+                    use crate::{icon_tooltip::Tip, shortcuts::Shortcut};
+                    g.icon_tip(r, Tip::shortcut(label, Shortcut::Named(Shortcut::PLAY_PAUSE)));
+                }
                 p.actions.push((action, r));
             }
             bx += width + 8.0;

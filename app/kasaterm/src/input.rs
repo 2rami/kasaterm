@@ -3254,18 +3254,18 @@ impl App {
             // 키보드 줌은 active pane 중심(anchor 없음). id 를 먼저 떠서 헬퍼에 넘긴다.
             let active_id = self.ws.lock().ok().and_then(|w| w.active_pane.clone());
             if let Key::Character(s) = &event.logical_key {
-                match s.as_str() {
-                    "+" | "=" => {
+                match ImageBtn::from_key(s.as_str()) {
+                    Some(ImageBtn::ZoomIn) => {
                         if let Some(id) = &active_id {
                             changed = self.image_zoom_by(id, 1.25, None);
                         }
                     }
-                    "-" | "_" => {
+                    Some(ImageBtn::ZoomOut) => {
                         if let Some(id) = &active_id {
                             changed = self.image_zoom_by(id, 1.0 / 1.25, None);
                         }
                     }
-                    "0" => {
+                    Some(ImageBtn::Reset) => {
                         if let Ok(mut ws) = self.ws.lock() {
                             if let Some(pane) = ws.active_mut() {
                                 pane.image_zoom = 1.0;
@@ -3276,17 +3276,15 @@ impl App {
                             }
                         }
                     }
-                    "r" | "R" => {
+                    Some(ImageBtn::Rotate) => {
                         if let Ok(mut ws) = self.ws.lock() {
                             if let Some(pane) = ws.active_mut() {
                                 pane.image_rot = (pane.image_rot + 1) % 4;
-                                pane.image_pan_x = 0.0;
-                                pane.image_pan_y = 0.0;
                                 changed = true;
                             }
                         }
                     }
-                    _ => {}
+                    None => {}
                 }
             }
             if changed {
@@ -3591,29 +3589,9 @@ impl App {
                         self.send_bytes(b"\x1f");
                         return;
                     }
-                    // Terminal.app-style split shortcuts. PTY mode only
-                    // — tmux mode lets the daemon handle its own keys.
-                    //   D       → horizontal (stacked, default)
-                    //   Shift+D → vertical (side-by-side, macOS chord)
-                    //   E       → vertical (Windows-friendly chord that
-                    //              avoids the Shift-on-Shift conflict)
-                    // On macOS host_mod_alt resolves to Shift so
-                    // Cmd+Shift+D still flips to vertical. On
-                    // Windows/Linux host_mod already owns Shift, so the
-                    // dedicated KeyE binding is the practical one.
-                    if code == KeyCode::KeyD {
-                        let dir = if self.host_mod_alt() {
-                            kasa_pty::SplitDir::Vertical
-                        } else {
-                            kasa_pty::SplitDir::Horizontal
-                        };
+                    use crate::shortcuts::Shortcut;
+                    if let Some(dir) = Shortcut::split(event.physical_key, self.modifiers) {
                         if let Err(e) = self.request_shell_split(dir) {
-                            eprintln!("[kasaterm] split failed: {e}");
-                        }
-                        return;
-                    }
-                    if code == KeyCode::KeyE {
-                        if let Err(e) = self.request_shell_split(kasa_pty::SplitDir::Vertical) {
                             eprintln!("[kasaterm] split failed: {e}");
                         }
                         return;
@@ -3625,14 +3603,14 @@ impl App {
                     // came back wrong from another monitor — quitting would
                     // take every live pane with it. Plain Cmd+R is left to the
                     // shell (^R reverse-search).
-                    if code == KeyCode::KeyR && self.modifiers.shift_key() {
+                    if Shortcut::RefreshRenderer.matches(event.physical_key, self.modifiers) {
                         self.refresh_renderer();
                         return;
                     }
                     // Close the focused tab (a multi-tab pane keeps its other
                     // tabs). Last-tab/last-pane close is left to the OS close
                     // button.
-                    if code == KeyCode::KeyW {
+                    if Shortcut::CloseTab.matches(event.physical_key, self.modifiers) {
                         self.close_active_tab();
                         return;
                     }
@@ -3657,21 +3635,15 @@ impl App {
                     // only; tmux owns its own windows). Cmd+1..9 switch to
                     // that window. Digit0 is font-reset above, so windows
                     // start at 1.
-                    if code == KeyCode::KeyT && self.tmux.is_none() {
-                        // 되살리기 갈래는 `host_mod_alt` 로 가른다 — Windows/Linux
-                        // 의 host 화음(Ctrl+Shift)이 이미 Shift 를 먹어서, 여기서
-                        // `shift_key()` 를 보면 그 플랫폼에선 **항상** 참이 되고
-                        // 새 탭 갈래에 영영 못 닿는다.
-                        if self.host_mod_alt() {
-                            // Cmd+Shift+T(맥) · Ctrl+Shift+Alt+T(그 외) → 마지막에
-                            // 닫은 pane 되살리기(ghostty). 닫을 때 적어 둔 레코드로
-                            // 세션 복원과 같은 경로를 타므로 claude 였던 pane 은
-                            // 대화까지 --resume 으로 돌아온다.
-                            self.reopen_closed_pane();
-                        } else {
+                    if self.tmux.is_none() {
+                        if Shortcut::NewRoom.matches(event.physical_key, self.modifiers) {
                             self.request_new_window();
+                            return;
                         }
-                        return;
+                        if Shortcut::ReopenPane.matches(event.physical_key, self.modifiers) {
+                            self.reopen_closed_pane();
+                            return;
+                        }
                     }
                     if let Some(idx) = room_digit(code) {
                         if self.tmux.is_none() {

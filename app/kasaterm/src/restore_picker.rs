@@ -126,7 +126,7 @@ impl State {
             Key::Named(NamedKey::Enter) if !repeat => {
                 return Some(self.control_focus.unwrap_or(RestoreBtn::Restore))
             }
-            Key::Named(NamedKey::Escape) if !repeat => {
+            Key::Named(crate::shortcuts::Shortcut::ESCAPE) if !repeat => {
                 return Some(if self.expanded {
                     RestoreBtn::Collapse
                 } else {
@@ -451,6 +451,7 @@ fn paint_selection(
         "chevron-left",
         Style::default(),
     );
+    g.icon_tip(back, crate::icon_tooltip::Tip::shortcut("이전 화면", crate::shortcuts::Shortcut::Named(crate::shortcuts::Shortcut::ESCAPE)));
     hits.push((RestoreBtn::Collapse, back));
     label(
         g,
@@ -489,6 +490,7 @@ fn paint_selection(
         "x",
         Style::default(),
     );
+    g.icon_tip(close, crate::icon_tooltip::Tip::name("복원 창 닫기"));
     hits.push((RestoreBtn::Dismiss, close));
     if !l.compact {
         label(

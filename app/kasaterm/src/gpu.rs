@@ -100,6 +100,7 @@ pub struct GpuRenderer {
     /// 커서는 그대로"인 표면이 계속 새로 생기기 때문이다. 들림을 그리는
     /// 함수가 곧 이 플래그를 세우니 둘이 갈릴 수가 없다.
     pub hover_pointer: bool,
+    pub(crate) icon_tooltips: crate::icon_tooltip::IconTooltips,
     /// 날씨 패스. 본창 렌더러에서 날씨를 켰을 때만 생긴다(끄면 비용 0).
     pub(crate) weather: Option<crate::weather::gpu::WeatherGpu>,
     /// 이번 장에 얹을 날씨 — 앱이 `render` 직전에 넣는다.
@@ -360,6 +361,7 @@ impl GpuRenderer {
             md_bold_shaper,
             text_log: std::env::var_os("KASATERM_TEXT_LOG").map(|_| Vec::new()),
             hover_pointer: false,
+            icon_tooltips: Default::default(),
             weather: None,
             weather_frame: None,
             custom_indicators: false,
@@ -3300,10 +3302,17 @@ impl GpuRenderer {
         (pen_y - top0 + pad).max(0.0)
     }
 
+    pub(crate) fn icon_tip(&mut self, rect: (f32, f32, f32, f32), tip: crate::icon_tooltip::Tip) {
+        if let Some(rect) = self.clip_hit(rect) {
+            self.icon_tooltips.add(rect, tip);
+        }
+    }
+
     /// Drop all pending chrome instances. main.rs calls this at the
     /// top of each frame so stale rects/labels from the previous
     /// frame don't pile up.
     pub fn clear_chrome(&mut self) {
+        self.icon_tooltips.begin_frame();
         self.grid.palette = crate::cells::palette();
         self.grid.clear_chrome();
         if let Some(log) = self.text_log.as_mut() {

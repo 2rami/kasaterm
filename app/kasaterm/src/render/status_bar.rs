@@ -486,6 +486,7 @@ pub(super) fn paint(g: &mut gpu::GpuRenderer, chips: Chips<'_>, f: &Frame<'_>) {
                 _ => {}
             }
             *version_rect = version_rect.and_then(|r| if id == "version" { g.clip_hit(r) } else { Some(r) });
+            bar.link_rect = bar.link_rect.and_then(|r| if id == "devices" { g.clip_hit(r) } else { Some(r) });
             bar.tunnel_rect = bar.tunnel_rect.and_then(|r| if id == "tunnel" { g.clip_hit(r) } else { Some(r) });
             bar.chrome_rect = bar.chrome_rect.and_then(|r| if id == "tunnel" { g.clip_hit(r) } else { Some(r) });
             bar.res_rect = bar.res_rect.and_then(|r| if id == "resources" { g.clip_hit(r) } else { Some(r) });
@@ -736,6 +737,21 @@ pub(super) fn paint(g: &mut gpu::GpuRenderer, chips: Chips<'_>, f: &Frame<'_>) {
             bar.tool_used.insert(id.clone(), slot_right - rx);
         }
 
+    for (rect, name) in [
+        (bar.link_rect, "기기 연결"),
+        (bar.tunnel_rect, "모바일 접속"),
+        (bar.chrome_rect, "브라우저 기기"),
+        (bar.res_rect, "리소스 사용량"),
+        (bar.sleep_rect, "덮어도 마저 하기"),
+        (bar.port_rect, "포트"),
+        (bar.schedule_rect, "예약"),
+        (bar.clip_rect, "클립보드"),
+        (bar.notes_rect, "알림"),
+    ] {
+        if let Some(rect) = rect {
+            g.icon_tip(rect, crate::icon_tooltip::Tip::name(name));
+        }
+    }
     // 팝오버는 상태줄 **뒤**다 — 같은 자리 위로 떠야 하고, 칩을 그린
     // 뒤라야 앵커 사각형이 이번 프레임 값으로 서 있다.
     crate::statusbar::paint_popover(

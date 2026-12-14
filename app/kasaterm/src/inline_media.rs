@@ -426,6 +426,13 @@ pub(crate) fn paint(
                 _ => "play",
             };
             let toggle = crate::native_controls::icon_button(g, (x + 12.0, button_y, BUTTON, BUTTON), cursor, icon, Default::default());
+            let name = match icon {
+                "file-text" => "PDF 열기",
+                "globe" => "웹 페이지 열기",
+                "pause" => "일시정지",
+                _ => "재생",
+            };
+            g.icon_tip(toggle, crate::icon_tooltip::Tip::name(name));
             controls.push((Control::Toggle, toggle));
         } else {
             let style = crate::native_controls::Style { enabled: false, ..Default::default() };
@@ -453,6 +460,14 @@ pub(crate) fn paint(
             let style = crate::native_controls::Style { enabled, ..Default::default() };
             let r = crate::native_controls::icon_button(g, (right - BUTTON, button_y, BUTTON, BUTTON), cursor, icon, style);
             if enabled {
+                let name = match control {
+                    Control::Save => "저장",
+                    Control::Expand => "미리보기",
+                    Control::Mute if volume == 0.0 => "소리 켜기",
+                    Control::Mute => "음소거",
+                    _ => unreachable!("only the right-side card buttons register here"),
+                };
+                g.icon_tip(r, crate::icon_tooltip::Tip::name(name));
                 controls.push((control, r));
             }
             right -= BUTTON + GAP;

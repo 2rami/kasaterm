@@ -216,6 +216,7 @@ pub(super) fn paint(g: &mut gpu::GpuRenderer, sb: &mut state::StatusbarState, cu
         }
         let side = if hover {
             crate::native_controls::icon_button(g, close, cursor, "x", Default::default());
+            g.icon_tip(close, crate::icon_tooltip::Tip::name("알림 삭제"));
             22.0
         } else {
             let when = ago(note.when, now);

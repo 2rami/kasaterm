@@ -3030,7 +3030,7 @@ pub(crate) fn paint(g: &mut gpu::GpuRenderer, snapshot: &Snapshot) -> PaintOutpu
         &snapshot.query, SettingsInput::Search, snapshot.settings_caret, false);
     if !snapshot.query.is_empty() {
         mini_icon_button(g, snapshot, &mut hits, (search.0 + search.2 - CTL_H, search.1, CTL_H, CTL_H),
-            "x", Target::ClearSearch);
+            "x", "검색 지우기", Target::ClearSearch);
     }
     let nav = matching_categories(&snapshot.query);
     let mut navigation = navigation_layout((ax, ay, aw, ah), nav_w, nav.len().max(1));
@@ -4049,6 +4049,7 @@ fn move_button(
         },
     );
     if enabled {
+        g.icon_tip(rect, crate::icon_tooltip::Tip::name(if icon == "arrow-up" { "위로 이동" } else { "아래로 이동" }));
         register_clipped(
             g,
             hits,
@@ -5114,6 +5115,7 @@ fn paint_themes(
             hits,
             inspect,
             "users",
+            "테마 캐릭터 보기",
             Target::Setting(SettingsAction::InspectTheme(theme_row.id.clone())),
         );
         if !theme_row.id.is_empty() {
@@ -5126,6 +5128,7 @@ fn paint_themes(
                 hits,
                 rename,
                 "edit-3",
+                "테마 이름 바꾸기",
                 Target::Setting(SettingsAction::FocusThemeLabel(theme_row.id.clone())),
             );
             mini_icon_button(
@@ -5134,6 +5137,7 @@ fn paint_themes(
                 hits,
                 open,
                 "folder-open",
+                "테마 폴더 열기",
                 Target::Setting(SettingsAction::OpenThemeDir(theme_row.id.clone())),
             );
             mini_icon_button(
@@ -5142,6 +5146,7 @@ fn paint_themes(
                 hits,
                 delete,
                 "x",
+                "테마 삭제",
                 Target::Setting(SettingsAction::DeleteTheme(theme_row.id.clone())),
             );
         } else {
@@ -5321,7 +5326,7 @@ fn paint_character_theme_row(
             let name = fit(g, &character.name, (cw - 88.0).max(0.0), 12.0, on);
             draw_text(g, rect.0 + 50.0, rect.1 + 17.0, &name, 12.0, theme::text(), on);
             draw_text(g, rect.0 + 50.0, rect.1 + 40.0, if on { "사용 중" } else { "선택" }, 10.5, theme::text_dim(), false);
-            mini_icon_button(g, s, hits, (rect.0 + cw - 32.0, rect.1 + 24.0, 26.0, 26.0), "edit-3", Target::Setting(SettingsAction::SelectStudentInTheme(row.id.clone(), character.name.clone())));
+            mini_icon_button(g, s, hits, (rect.0 + cw - 32.0, rect.1 + 24.0, 26.0, 26.0), "edit-3", "캐릭터 편집", Target::Setting(SettingsAction::SelectStudentInTheme(row.id.clone(), character.name.clone())));
         }
         *y += ((roster.len() + cols - 1) / cols) as f32 * 82.0 + 24.0;
     }
@@ -6344,12 +6349,12 @@ fn account_row(
             AccountProvider::Claude => SettingsAction::RemoveClaudeAccount(row.id.clone()),
             AccountProvider::Codex => SettingsAction::RemoveCodexAccount(row.id.clone()),
         };
-        for (icon, action) in [
-            ("trash-2", remove),
-            ("pencil", SettingsAction::FocusAccountLabel(row.provider, row.id.clone())),
+        for (icon, name, action) in [
+            ("trash-2", "계정 제거", remove),
+            ("pencil", "계정 이름 바꾸기", SettingsAction::FocusAccountLabel(row.provider, row.id.clone())),
         ] {
             right -= 28.0;
-            mini_icon_button(g, s, hits, (right, actions_y, 26.0, 26.0), icon, Target::Setting(action));
+            mini_icon_button(g, s, hits, (right, actions_y, 26.0, 26.0), icon, name, Target::Setting(action));
         }
         if movable {
             for (direction, active, icon) in [(1, index + 1 < count, "arrow-down"), (-1, index > 0, "arrow-up")] {
@@ -7723,9 +7728,11 @@ fn mini_icon_button(
     hits: &mut Vec<Hit>,
     rect: Rect,
     icon: &str,
+    label: &'static str,
     target: Target,
 ) {
     let rect = crate::native_controls::icon_button(g, rect, s.cursor, icon, Default::default());
+    g.icon_tip(rect, crate::icon_tooltip::Tip::name(label));
     register_clipped(g, hits, target, rect, HitCursor::Pointer);
 }
 

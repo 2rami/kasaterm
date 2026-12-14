@@ -145,32 +145,27 @@ fn switch_rects(width: f32) -> Option<(Rect, Rect)> {
     Some(((SIDEBAR_TAB_INSET, y, side, height), (SIDEBAR_TAB_INSET + side + GAP, y, side, height)))
 }
 
-/// 사이드바 맨 위, 기기 머리줄 위의 「목록 | 배치도」 아이콘. 고른 것은 전체 기본(`sidebar_body`)이고,
-/// 방마다 우클릭으로 고른 것이 그보다 이긴다. 글자가 없으니 마우스가 올라간 쪽의 이름을 툴팁으로
-/// 돌려준다 — 칼럼들을 다 그린 뒤에 얹어야 파일트리에 안 가린다.
 pub(crate) fn draw_view_switch(
     g: &mut gpu::GpuRenderer,
     pulse: &mut Pulse,
     cursor: (f32, f32),
     width: f32,
     list: bool,
-) -> Option<(f32, f32, String)> {
+) {
     pulse.switch = None;
-    let (list_rect, map_rect) = switch_rects(width)?;
+    let Some((list_rect, map_rect)) = switch_rects(width) else { return };
     let style = |active| crate::native_controls::Style { active, ..Default::default() };
     let (left, right) = if Density::sidebar(width).is_wide() {
         (crate::native_controls::text_button(g, list_rect, cursor, "목록", style(list)),
          crate::native_controls::text_button(g, map_rect, cursor, "배치도", style(!list)))
     } else {
-        (crate::native_controls::icon_button(g, list_rect, cursor, "list", style(list)),
-         crate::native_controls::icon_button(g, map_rect, cursor, "layout-grid", style(!list)))
+        let left = crate::native_controls::icon_button(g, list_rect, cursor, "list", style(list));
+        let right = crate::native_controls::icon_button(g, map_rect, cursor, "layout-grid", style(!list));
+        g.icon_tip(left, crate::icon_tooltip::Tip::name("목록"));
+        g.icon_tip(right, crate::icon_tooltip::Tip::name("배치도"));
+        (left, right)
     };
     pulse.switch = Some((left, right));
-    let inside = |r: Rect| cursor.0 >= r.0 && cursor.0 < r.0 + r.2 && cursor.1 >= r.1 && cursor.1 < r.1 + r.3;
-    [(left, "목록"), (right, "배치도")]
-        .into_iter()
-        .find(|(r, _)| inside(*r))
-        .map(|(_, name)| (cursor.0, cursor.1, name.to_string()))
 }
 
 /// 방 안 순서 — 내 차례 → 하는 중 → 쉬는 중.

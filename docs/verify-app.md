@@ -116,6 +116,8 @@ kasaterm-cli tell --raw "%N" "claude --resume <sid> --model '<model>' --effort '
    단추(파일트리 폴더 줄의 「셸을 이 폴더로」)를 사람 손처럼 옮겨 누른다. `handle:%N` 은 그 칸의 ⋮ 손잡이라
    머리 없는 칸을 통째로 끈다(`drag:handle:%1>@700,600`). `room:<번호>`는 이 기기 방 카드의 이름 줄, `device:<라벨>`은
    사이드바 기기 머리, `move:move`·`move:cancel`은 기기 간 이사 확인 카드 단추다.
+   `hover:@x,y`는 누르지 않고 같은 AppKit 경로로 커서만 옮긴다. 툴팁 지연은 `KASATERM_AUTOCAPTURE_MS`에
+   진입 뒤 500ms 전후의 시각을 쉼표로 지정해 비교한다.
    `right:@x,y`는 같은 AppKit 경로로 우클릭 메뉴를 연다. 방 이름 변경 등 메뉴 진입은 실제 창 캡처에서 잰 좌표로 검사한다.
    **키**는 `KASATERM_AUTOKEYS="9000:text:hello;9500:alt+left;10000:cmd+c"`(앱 시작 기준 ms, `shift`·`ctrl`·`alt`·`cmd` +
    `left`·`right`·`up`·`down`·`home`·`end`·`backspace`·`enter`·`esc`·글자) — 같은 AppKit 길로 `forward_key` 까지 탄다.

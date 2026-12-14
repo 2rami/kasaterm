@@ -409,6 +409,7 @@ fn draw_web_shells(
             text(g, &shell.cwd, line.0 + 16.0, line.1 + 22.0, close.0 - line.0 - 22.0, 10.5, theme::text_mute(), false);
         }
         if let Some(r) = clipped(close, view) {
+            g.icon_tip(r, crate::icon_tooltip::Tip::name("창 밖 셸 닫기"));
             hits.push((Action::CloseWebShell { label: label.to_string(), id: shell.id.clone() }, r));
         }
         if let Some(r) = clipped(line, view) {
@@ -790,9 +791,13 @@ fn draw_rows(
             // 배지는 접고 펴고, 머리 나머지는 본기기 방 탭처럼 그 방으로 간다. 배지가
             // 앞이어야 한다 — 맞춤은 앞선 것이 이긴다.
             if let Some(c) = (!compact).then(|| clipped(close, view)).flatten() {
+                g.icon_tip(c, crate::icon_tooltip::Tip::name("방 닫기"));
                 hits.push((Action::CloseRoom { label: machine.label.clone(), window: list[0].window, room: room.clone() }, c));
             }
-            if let Some(b) = clipped(badge, view) { hits.push((Action::Room(key.clone()), b)); }
+            if let Some(b) = clipped(badge, view) {
+                g.icon_tip(b, crate::icon_tooltip::Tip::name(if collapsed { "방 펼치기" } else { "방 접기" }));
+                hits.push((Action::Room(key.clone()), b));
+            }
             hits.push((Action::Open {
                 label: machine.label.clone(), window: list[0].window, room: room.clone(), focus: None,
             }, head_visible));
@@ -839,7 +844,7 @@ fn draw_device_section(g: &mut gpu::GpuRenderer, label: &str, area: Rect) {
         crate::render::pane_identity::device_section_border(base, label));
 }
 
-pub(crate) fn draw(g: &mut gpu::GpuRenderer, info: &mut state::InfoState, cursor: (f32, f32), width: f32, viewport: Rect) {
+pub(crate) fn draw(g: &mut gpu::GpuRenderer, info: &mut state::InfoState, cursor: (f32, f32), width: f32, viewport: Rect, new_room_key: bool) {
     let sections = if width > 0.0 { devices::sections(info, width, info.navigation.local_content_h) } else { Vec::new() };
     let nav = &mut info.navigation;
     nav.hits.clear();
@@ -882,7 +887,12 @@ pub(crate) fn draw(g: &mut gpu::GpuRenderer, info: &mut state::InfoState, cursor
     g.hover_pointer |= clipped(head, viewport).is_some_and(|r| hit(cursor, r));
     g.queue_icon("plus", plus.0 + 7.0, plus.1 + 13.0, 14.0, theme::text_dim());
     if wide { text(g, "새 방", plus.0 + 27.0, plus.1 + 13.0, plus.2 - 31.0, 11.0, theme::text_dim(), false); }
-    if let Some(r) = clipped(plus, viewport) { nav.hits.push((Action::NewLocalRoom, r)); }
+    if let Some(r) = clipped(plus, viewport) {
+        if !wide {
+            g.icon_tip(r, crate::icon_tooltip::Tip::name("새 방").with_shortcut(new_room_key.then_some(crate::shortcuts::Shortcut::NewRoom)));
+        }
+        nav.hits.push((Action::NewLocalRoom, r));
+    }
     if let Some(r) = clipped(head, viewport) { nav.hits.push((Action::Section(String::new()), r)); }
     if let Some(r) = clipped((head.0, head.1, (plus.0 - head.0).max(0.0), head.3), viewport) {
         nav.device_heads.push((String::new(), r));
@@ -931,7 +941,10 @@ pub(crate) fn draw(g: &mut gpu::GpuRenderer, info: &mut state::InfoState, cursor
         g.hover_pointer |= clipped(head, viewport).is_some_and(|r| hit(cursor, r));
         if machine.online {
             g.queue_icon("plus", plus.0 + 4.0, plus.1 + 4.0, 14.0, theme::text_dim());
-            if let Some(r) = clipped(plus, viewport) { hits.push((Action::NewRoom(machine.label.clone()), r)); }
+            if let Some(r) = clipped(plus, viewport) {
+                g.icon_tip(r, crate::icon_tooltip::Tip::name("이 기기에 새 방"));
+                hits.push((Action::NewRoom(machine.label.clone()), r));
+            }
         }
         g.queue_icon("ellipsis-horizontal", menu.0 + 4.0, menu.1 + 4.0, 14.0, theme::text_dim());
         if let Some(r) = clipped(menu, viewport) { hits.push((Action::Menu(machine.label.clone()), r)); }
@@ -957,6 +970,9 @@ fn draw_shared_section(g: &mut gpu::GpuRenderer, nav: &mut NavigationState, curs
     g.queue_icon(if nav.shared.collapsed { "chevron-right" } else { "chevron-down" }, 12.0, y + 17.0, 10.0, theme::text_dim());
     text(g, "공유방", 28.0, y + 13.0, (join.0 - 32.0).max(0.0), 12.0, theme::text(), true);
     g.queue_icon("plus", plus.0 + 3.0, plus.1 + 5.0, 16.0, theme::text_dim());
+    if let Some(r) = clipped(plus, viewport) {
+        g.icon_tip(r, crate::icon_tooltip::Tip::name("공유방 만들기"));
+    }
     text(g, "참여", join.0 + 3.0, join.1 + 6.0, join.2 - 6.0, 11.0, theme::text_dim(), false);
     for (action, rect) in [(Action::SharedCreate, plus), (Action::SharedJoin, join), (Action::SharedToggle, head)] {
         if let Some(rect) = clipped(rect, viewport) {

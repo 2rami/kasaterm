@@ -54,6 +54,7 @@ pub(crate) fn paint_popover(
     let Some((kind, anchor)) = sb.popover else {
         return;
     };
+    g.icon_tooltips.begin_frame();
     let _layer = popover_layer();
     match kind {
         state::StatusbarPopover::Ports => {
@@ -703,6 +704,7 @@ fn paint_tunnel_popover(
         let hovered = hit(cursor, &copy);
         if hovered { hover_rect(g, copy.0, copy.1, copy.2, copy.3, theme::radius_sm()); }
         g.queue_icon("copy", copy.0 + 7.0, copy.1 + 6.0, 12.0, theme::text_dim());
+        g.icon_tip(copy, crate::icon_tooltip::Tip::name(if index == 0 { "웹 터미널 주소 복사" } else { "대화 보기 주소 복사" }));
         sb.popover_hits.push((copy_hit, copy));
         let address_rect = (x + 12.0, top + 13.0, w - 60.0, 25.0);
         let address_hovered = hit(cursor, &address_rect);
@@ -1121,6 +1123,7 @@ fn paint_ports_popover(
                         10.0,
                         if bhov { theme::danger() } else { theme::text_mute() },
                     );
+                    g.icon_tip(br, crate::icon_tooltip::Tip::name("포트 프로세스 종료"));
                     sb.popover_hits.push((state::StatusbarHit::KillPort(p.pid), br));
                     g.queue_icon(
                         "external-link",
@@ -1283,6 +1286,7 @@ fn paint_schedules_popover(
             gpu::DrawOpts { font_size: 10.5, color: theme::text_dim(), bold: false, italic: false },
         );
         sb.popover_hits.push((state::StatusbarHit::ScheduleToggle(it.id.clone()), tb));
+        g.icon_tip(xb, crate::icon_tooltip::Tip::name("예약 삭제"));
         sb.popover_hits.push((state::StatusbarHit::ScheduleDelete(it.id.clone()), xb));
         ry += ROW_H;
     }

@@ -3345,6 +3345,20 @@ impl ApplicationHandler<UserEvent> for App {
                 let dpi = self.window.as_ref().map(|window| window.scale_factor()).unwrap_or(1.0);
                 self.cursor_sample = PointerSample::new(*position, dpi);
                 self.reproject_main_cursor();
+                let changed = self.gpu.as_mut()
+                    .is_some_and(|g| g.icon_tooltips.pointer_changed(self.cursor_px, Instant::now()));
+                if changed {
+                    self.chrome_dirty = true;
+                    self.window.as_ref().unwrap().request_redraw();
+                }
+            } else if matches!(&event, WindowEvent::CursorLeft { .. }) && self.autohover.is_none() {
+                if let Some(g) = self.gpu.as_mut() {
+                    g.icon_tooltips.dismiss();
+                }
+                self.cursor_sample = None;
+                self.cursor_px = (-1.0, -1.0);
+                self.chrome_dirty = true;
+                self.window.as_ref().unwrap().request_redraw();
             }
             if let WindowEvent::MouseInput { button, .. } = &event {
                 let workspace = self.internal_room_active_any().then(|| {
@@ -6838,11 +6852,7 @@ impl ApplicationHandler<UserEvent> for App {
                 // tab-vs-pane 판정 + job 실행 중 확인 모달까지 처리(사용자: 커맨드 W 로도 닫기).
                 if matches!(event.state, ElementState::Pressed)
                     && !event.repeat
-                    && self.host_mod()
-                    && matches!(
-                        event.physical_key,
-                        winit::keyboard::PhysicalKey::Code(winit::keyboard::KeyCode::KeyW)
-                    )
+                    && crate::shortcuts::Shortcut::CloseTab.matches(event.physical_key, self.modifiers)
                 {
                     match self.internal_room_kind_at(self.active_window) {
                         Some(crate::internal_room::InternalRoomKind::Settings) => {
@@ -6857,11 +6867,7 @@ impl ApplicationHandler<UserEvent> for App {
                 // Cmd+, (macOS) / Ctrl+Shift+,: 네이티브 설정 방 토글. PTY 로는 안 흘린다.
                 if matches!(event.state, ElementState::Pressed)
                     && !event.repeat
-                    && self.host_mod()
-                    && matches!(
-                        event.physical_key,
-                        winit::keyboard::PhysicalKey::Code(winit::keyboard::KeyCode::Comma)
-                    )
+                    && crate::shortcuts::Shortcut::Settings.matches(event.physical_key, self.modifiers)
                 {
                     self.toggle_settings_web(event_loop, None);
                     self.session_touched = session_touched_before_event;
@@ -6939,6 +6945,7 @@ impl ApplicationHandler<UserEvent> for App {
         let _turn = crate::turn_probe::TurnEnd;
         self.poll_vault();
         self.poll_document_theme();
+        self.advance_aux_tooltips(Instant::now());
         if self.viewer_only {
             self.flush_aux_opens(event_loop);
             while let Ok(event) = muda::MenuEvent::receiver().try_recv() {
@@ -6953,14 +6960,17 @@ impl ApplicationHandler<UserEvent> for App {
             self.run_pending_autoviewer(event_loop);
             if !self.viewer_has_work() {
                 event_loop.exit();
-            } else if self.viewer_needs_blink()
-                || std::env::var_os("KASATERM_TEST_VIEWER_E2E").is_some()
-            {
-                event_loop.set_control_flow(ControlFlow::WaitUntil(
-                    Instant::now() + std::time::Duration::from_millis(BLINK_HALF_PERIOD_MS),
-                ));
             } else {
-                event_loop.set_control_flow(ControlFlow::WaitUntil(Instant::now() + std::time::Duration::from_millis(700)));
+                let millis = if self.viewer_needs_blink()
+                    || std::env::var_os("KASATERM_TEST_VIEWER_E2E").is_some()
+                {
+                    BLINK_HALF_PERIOD_MS
+                } else {
+                    700
+                };
+                let mut deadline = Instant::now() + std::time::Duration::from_millis(millis);
+                if let Some(tip) = self.aux_tooltip_deadline() { deadline = deadline.min(tip); }
+                event_loop.set_control_flow(ControlFlow::WaitUntil(deadline));
             }
             return;
         }
@@ -7039,6 +7049,12 @@ impl ApplicationHandler<UserEvent> for App {
         if self.session_touched && self.session_saved_at.elapsed() >= crate::SESSION_AUTOSAVE_PERIOD
         {
             self.autosave_session();
+        }
+        if self.gpu.as_mut().is_some_and(|g| g.icon_tooltips.advance(Instant::now())) {
+            self.chrome_dirty = true;
+            if let Some(w) = &self.window {
+                w.request_redraw();
+            }
         }
         // `[Image #N]` 썸네일은 커서가 **멎어 있을 때** 뜬다 — 그동안 이벤트가
         // 없으니 만기에 스스로 깨어나 한 프레임 더 돌지 않으면 영영 안 뜬다.
@@ -7660,6 +7676,8 @@ impl ApplicationHandler<UserEvent> for App {
                 .then(|| self.session_saved_at + crate::SESSION_AUTOSAVE_PERIOD)
                 .into_iter()
                 .chain(autosave_due)
+                .chain(self.gpu.as_ref().and_then(|g| g.icon_tooltips.deadline()))
+                .chain(self.aux_tooltip_deadline())
                 .chain(self.control_exit.as_ref().map(|exit| exit.at))
                 // 툴팁 지연도 "조용해진 직후"가 중요한 만기다 — 커서가 멎어 있는
                 // 동안은 이 만기 말고 루프를 깨울 것이 없다.

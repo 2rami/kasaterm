@@ -44,7 +44,7 @@ pub(crate) struct AuxTerminal {
     /// 떠나온 방(창 인덱스). dock 이 돌아갈 곳이고 헤더 라벨에 쓴다. 방 순서가
     /// 바뀌거나 방이 닫히면 session.rs 의 remap 이 함께 옮긴다.
     pub(crate) home_window: usize,
-    gpu: gpu::GpuRenderer,
+    pub(crate) gpu: gpu::GpuRenderer,
     inline_images: kasa_gridview::images::InlineImages,
     inline_anim: crate::inline_result::anim::Player,
     dirty: bool,
@@ -105,7 +105,7 @@ impl AuxTerminal {
         (cols, rows)
     }
 
-    fn redraw(&mut self) {
+    pub(crate) fn redraw(&mut self) {
         self.dirty = true;
         self.window.request_redraw();
     }
@@ -167,7 +167,14 @@ fn draw_term_header_btns(t: &mut AuxTerminal, w: f32) {
                 theme::text_mute()
             },
         );
-        t.header_hits.push((kind, (bx, by, B, B)));
+        let label = match kind {
+            TermHeaderBtn::Pin if t.pinned => "항상 위 해제",
+            TermHeaderBtn::Pin => "항상 위에 두기",
+            TermHeaderBtn::Dock => "방 안으로 되돌리기",
+        };
+        let rect = (bx, by, B, B);
+        t.gpu.icon_tip(rect, crate::icon_tooltip::Tip::name(label));
+        t.header_hits.push((kind, rect));
     }
 }
 
@@ -668,6 +675,12 @@ impl App {
                 frozen_slots: None,
             };
             t.tabs_out = crate::render::draw_pane_tabs(&mut t.gpu, &ctx);
+            for (_, rect) in &t.tabs_out.close_hits {
+                t.gpu.icon_tip(*rect, crate::icon_tooltip::Tip::name("탭 닫기"));
+            }
+            if let Some(rect) = t.tabs_out.plus_rect {
+                t.gpu.icon_tip(rect, crate::icon_tooltip::Tip::name("새 탭"));
+            }
         } else {
             t.tabs_out = Default::default();
         }
@@ -759,11 +772,20 @@ impl App {
         }
         // 창 외곽선 — 셀 위에 얹어야 가장자리 글자에 안 먹힌다.
         draw_aux_border(t, w, h, accent, focused);
+        if self.image_preview.owns(t.window.id()) || self.media_preview.owns(t.window.id()) {
+            t.gpu.icon_tooltips.begin_frame();
+        }
         self.image_preview.paint(t.window.id(), &mut t.gpu, (w, h), t.cursor_px);
         self.media_preview.paint(t.window.id(), &mut t.gpu, (w, h), t.cursor_px);
         t.close_hits = confirmation.as_ref().map_or_else(Vec::new, |dlg| {
             crate::mirror_close::paint_confirmation(&mut t.gpu, dlg, (w, h), t.cursor_px)
         });
+        if confirmation.is_some() {
+            t.gpu.icon_tooltips.begin_frame();
+            t.gpu.icon_tooltips.dismiss();
+        } else {
+            Self::paint_icon_tooltip(&mut t.gpu, t.cursor_px, (w, h));
+        }
         let _ = t.gpu.render(&[], scale, 0.0, true);
         t.dirty = false;
         // 스윕바·애니 셀은 다음 프레임을 스스로 불러야 한다 — PTY 출력이 없으면
@@ -912,9 +934,17 @@ impl App {
                     t.cursor_px = (position.x as f32 / scale, position.y as f32 / scale);
                     // 헤더를 지나는 동안만 다시 그린다 — 셀 위에서 매 픽셀 재렌더는
                     // 낭비다. 띠를 벗어나는 프레임도 한 번은 그려야 hover 가 안 굳는다.
-                    if was_header || t.cursor_px.1 <= band {
+                    let tooltip_changed = t.gpu.icon_tooltips.pointer_changed(t.cursor_px, Instant::now());
+                    if was_header || t.cursor_px.1 <= band || tooltip_changed {
                         t.redraw();
                     }
+                }
+            }
+            WindowEvent::CursorLeft { .. } => {
+                if let Some(t) = self.aux.terminals.get_mut(idx) {
+                    t.cursor_px = (-1.0, -1.0);
+                    t.gpu.icon_tooltips.dismiss();
+                    t.redraw();
                 }
             }
             WindowEvent::MouseInput {

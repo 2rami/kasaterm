@@ -600,6 +600,12 @@ impl AuxWindow {
         } else {
             self.viewer_prompt_hits.clear();
         }
+        if self.viewer_prompt.is_some() || self.toolbar_menu_open {
+            self.gpu.icon_tooltips.begin_frame();
+            self.gpu.icon_tooltips.dismiss();
+        } else {
+            App::paint_icon_tooltip(&mut self.gpu, self.cursor_px, (w, h));
+        }
         let _ = self.gpu.render(&[], scale, 0.0, true);
         self.dirty = false;
         if let Some(scroll) = layout_reveal {
@@ -705,7 +711,9 @@ impl AuxWindow {
                 font_size: 11.0, color: crate::theme::text_dim(), bold: false, italic: false,
             });
         } else if !self.toolbar_menu_open {
-            let hovered = self.header_hits.iter().find(|(_, rect)| hit(self.cursor_px, *rect));
+            let hovered = self.header_hits.iter().find(|(button, rect)| {
+                !matches!(button, HeaderButton::More | HeaderButton::Outline) && hit(self.cursor_px, *rect)
+            });
             if let Some((button, rect)) = hovered {
                 let label = self.header_tooltip(*button);
                 let tw = self.gpu.measure_chrome_text(label, 11.0, false) + 16.0;
@@ -791,6 +799,13 @@ impl AuxWindow {
         let rect = crate::native_controls::icon_button(&mut self.gpu, rect, self.cursor_px, icon,
             crate::native_controls::Style { active, enabled, ..Default::default() });
         if enabled {
+            use crate::{icon_tooltip::Tip, shortcuts::Shortcut};
+            let tip = match kind {
+                HeaderButton::Outline if active => Tip::shortcut("목차 닫기", Shortcut::Named(Shortcut::ESCAPE)),
+                HeaderButton::Outline => Tip::name("문서 목차 열기"),
+                _ => Tip::name("문서 옵션"),
+            };
+            self.gpu.icon_tip(rect, tip);
             self.header_hits.push((kind, rect));
         }
         enabled && hit(self.cursor_px, rect)
@@ -803,7 +818,7 @@ impl AuxWindow {
             HeaderButton::View => "읽기 화면으로 전환",
             HeaderButton::Edit => "원문 편집으로 전환",
             HeaderButton::Find => "문서에서 찾기 (⌘F)",
-            HeaderButton::Outline if self.outline_open => "목차 닫기 (Esc)",
+            HeaderButton::Outline if self.outline_open => "목차 닫기",
             HeaderButton::Outline => "문서 목차 열기",
             HeaderButton::Wrap if self.editor.wrap => "긴 줄 줄바꿈 끄기",
             HeaderButton::Wrap => "긴 줄 줄바꿈 켜기",
@@ -2755,7 +2770,8 @@ impl App {
                 if !self.aux_outline_scrollbar_drag(index) && !self.aux_scrollbar_drag(index) {
                     self.aux_drag_selection(index);
                 }
-                if hover_chrome || previous_hover {
+                let tooltip_changed = self.aux.windows[index].gpu.icon_tooltips.pointer_changed(point, Instant::now());
+                if hover_chrome || previous_hover || tooltip_changed {
                     self.aux.windows[index].dirty = true;
                     self.aux.windows[index].window.request_redraw();
                 }
@@ -2763,6 +2779,7 @@ impl App {
             WindowEvent::CursorLeft { .. } => {
                 let aux = &mut self.aux.windows[index];
                 aux.cursor_seen = false;
+                aux.gpu.icon_tooltips.dismiss();
                 if !aux.selecting && aux.scrollbar_drag_offset.is_none() && aux.outline_scrollbar_drag_offset.is_none() {
                     aux.cursor_px = (-1.0, -1.0);
                 }
@@ -2796,6 +2813,29 @@ impl App {
             _ => {}
         }
         true
+    }
+
+    pub(crate) fn aux_tooltip_deadline(&self) -> Option<Instant> {
+        self.aux.windows.iter().map(|aux| &aux.gpu)
+            .chain(self.aux.terminals.iter().map(|term| &term.gpu))
+            .chain(self.screen_windows.iter().map(|screen| &screen.gpu))
+            .filter_map(|gpu| gpu.icon_tooltips.deadline())
+            .min()
+    }
+
+    pub(crate) fn advance_aux_tooltips(&mut self, now: Instant) {
+        for aux in &mut self.aux.windows {
+            if aux.gpu.icon_tooltips.advance(now) {
+                aux.dirty = true;
+                aux.window.request_redraw();
+            }
+        }
+        for term in &mut self.aux.terminals {
+            if term.gpu.icon_tooltips.advance(now) { term.redraw(); }
+        }
+        for screen in &mut self.screen_windows {
+            if screen.gpu.icon_tooltips.advance(now) { screen.window.request_redraw(); }
+        }
     }
 
     pub(crate) fn aux_request_redraws(&mut self) {
@@ -3466,7 +3506,7 @@ impl App {
             self.aux_redraw(index);
             return;
         }
-        if matches!(event.logical_key, Key::Named(NamedKey::Escape))
+        if matches!(event.logical_key, Key::Named(crate::shortcuts::Shortcut::ESCAPE))
             && self.aux.windows[index].outline_open
         {
             self.aux.windows[index].outline_open = false;

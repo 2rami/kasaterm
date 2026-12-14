@@ -2001,12 +2001,16 @@ pub(crate) fn draw_side_head(
     let expand_x = x + w - 12.0 - bi;
     let button_y = top + 4.0;
     let refresh_x = expand_x - bi - 8.0;
-    info.refresh_rect = Some(crate::native_controls::icon_button(
+    let refresh = crate::native_controls::icon_button(
         g, (refresh_x, button_y, bi, bi), cursor, "rotate-cw", Default::default(),
-    ));
-    git.col_expand_rect = Some(crate::native_controls::icon_button(
+    );
+    let expand = crate::native_controls::icon_button(
         g, (expand_x, button_y, bi, bi), cursor, "maximize", Default::default(),
-    ));
+    );
+    info.refresh_rect = Some(refresh);
+    git.col_expand_rect = Some(expand);
+    g.icon_tip(refresh, crate::icon_tooltip::Tip::name("정보 새로고침"));
+    g.icon_tip(expand, crate::icon_tooltip::Tip::name(if git.col_w_logical >= crate::chrome::INFO_COL_WIDE - 1.0 { "정보 칼럼 폭 복원" } else { "정보 칼럼 확대" }));
     button_y + bi + 10.0
 }
 
@@ -2199,7 +2203,7 @@ pub(crate) fn draw_info_col(
                             crate::native_controls::Style { active: info.pane_menu.is_some(), ..Default::default() },
                         );
                         if let Some(rect) = info.focus_menu_rect {
-                            info.tip_rects.push(("칸 메뉴".into(), rect));
+                            g.icon_tip(rect, crate::icon_tooltip::Tip::name("칸 메뉴"));
                         }
                         right - 34.0
                     } else { right };

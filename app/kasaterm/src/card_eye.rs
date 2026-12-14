@@ -120,7 +120,8 @@ pub(crate) fn paint(g: &mut gpu::GpuRenderer, owner: WindowId, slots: &[InlineSl
         let e = eye(slot, shown);
         // 그림 위에서도 보이게 바탕을 깐다.
         g.round_rect_fill(e.0, e.1, e.2, e.3, 6.0, theme::with_alpha(theme::surface(), 230));
-        crate::native_controls::icon_button(g, e, cursor, if shown { "eye" } else { "eye-off" }, Default::default());
+        let rect = crate::native_controls::icon_button(g, e, cursor, if shown { "eye" } else { "eye-off" }, Default::default());
+        g.icon_tip(rect, crate::icon_tooltip::Tip::name(if shown { "결과 숨기기" } else { "결과 보이기" }));
         g.pop_clip();
         let target = if shown { e } else { b };
         let target = crate::inline_media::intersection(target, (v.0, v.1, b.2.max(v.2), v.3));
