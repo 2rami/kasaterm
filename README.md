@@ -1,279 +1,151 @@
-# 카사텀 (KasaTerm)
+<p align="center">
+  <img src="docs/readme/icon.webp" width="112" alt="">
+</p>
 
-카사텀은 Claude Code와 Codex 같은 AI 에이전트를 여러 작업 칸에서 실행하고, 대화와 진행 상태를 한 화면에서 볼 수 있는 GPU 터미널이다.
+<h1 align="center">KasaTerm</h1>
 
-## 설치
+<p align="center">A GPU terminal for running AI coding agents side by side.</p>
 
-1. **카사런처로 설치·업데이트.** [카사런처 안내](https://kasa.page/#launcher)에서 운영체제를 확인하고 [카사런처 다운로드](https://github.com/2rami/kasalauncher/releases/latest)에서 런처를 받는다. 런처에서 **카사텀**을 선택한다.
-2. **GitHub에서 직접 받기.** [카사텀 릴리스](https://github.com/2rami/kasaterm/releases)의 Assets에서 macOS(Apple Silicon)는 `.dmg`, Windows(x64)는 `.msi`가 제공되는 판을 고른다. macOS는 DMG를 열어 앱을 응용 프로그램 폴더로 옮기고, Windows는 MSI를 실행한다.
+<p align="center">
+  <a href="https://github.com/2rami/kasaterm/releases"><img src="https://img.shields.io/github/v/release/2rami/kasaterm?include_prereleases&style=flat-square&label=preview&color=19B7F2&labelColor=141414" alt="preview release"></a>
+  <img src="https://img.shields.io/badge/macOS%20%C2%B7%20Windows%20%C2%B7%20iOS-DCF26A?style=flat-square&labelColor=141414" alt="macOS · Windows · iOS">
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/2rami/kasaterm?style=flat-square&color=FBFAF6&labelColor=141414" alt="MIT license"></a>
+</p>
 
-iPhone·iPad에는 **카사텀 모바일**을 iOS Ad Hoc으로 설치한다. 발급받은 설치 링크를 Safari에서 열어 기기를 등록하고 앱을 설치한다. 데스크톱과 모바일에서 같은 KASA 계정으로 로그인하면 모바일에서 작업을 확인하고 승인할 수 있다. [카사텀 모바일 Ad Hoc 설치 안내](docs/ios-adhoc-install.md).
+<p align="center">
+  <a href="https://kasa.page">Website</a> ·
+  <a href="https://kasa.page/#launcher">Download</a> ·
+  <a href="docs/">Docs</a> ·
+  <a href="README.ko.md">한국어</a>
+</p>
 
-## 데모
+<p align="center">
+  <img src="docs/readme/tsuyu.webp" width="72" alt="Tsuyu">
+  <img src="docs/readme/ame.webp" width="72" alt="Ame">
+  <img src="docs/readme/shizuku.webp" width="72" alt="Shizuku">
+  <img src="docs/readme/kiri.webp" width="72" alt="Kiri">
+  <img src="docs/readme/nagi.webp" width="72" alt="Nagi">
+</p>
 
-<div align="center">
-  <img src="docs/readme/shot-terminal.webp" width="820" alt="kasaterm — GUI 버튼·드래그로 나눈 멀티페인. 한글 커밋 로그와 색재현이 그대로." />
-  <br/>
-  <sub>GUI 버튼·드래그로 나눈 멀티페인. tmux prefix 키 없이 분할하고, 한글·색·box-drawing이 자체 렌더러로 그려진다.</sub>
-</div>
+KasaTerm runs Claude Code, Codex and plain shells in split panes and shows what every agent is doing in one window. Each agent gets a character, so you can tell at a glance who is working, who is waiting and who needs you. Sessions can move to another machine, and the iOS app lets you check in and approve commands from your phone.
 
-## 에이전트와 작업하기
+## Install
 
-칸마다 Claude Code나 Codex를 띄워 작업하고, KASA 작업 공간에서 각 칸의 상태와 대화를 확인한다.
+The easiest way is [KasaLauncher](https://kasa.page/#launcher). It installs KasaTerm, keeps it updated, and lets you pick the stable or preview channel.
 
-- **작업이 굴러가는 걸 본다** — pane에서 Claude가 하는 일이 채팅·작업 트리로 실시간 표시된다.
-- **pane끼리 연동된다** — pane이 격리된 창이 아니라, 에이전트가 pane을 넘나들며 협업하는 하나의 작업 공간이다. 방이 달라도 서로 말을 걸고, 닫힌 pane에 일을 시키는 건 보내기 직전에 막힌다.
-- **창 전체가 한눈에** — 사이드바 배치도가 어느 칸에 누가 앉아 있는지, 무엇이 얼마나 도는 중인지, 손이 필요한 칸은 어디인지 그린다. 안 볼 pane은 죽이지 않고 치워 둔다.
-- **계정을 갈아끼운다** — 상태줄에 claude·codex 계정 슬롯이 모여 있고, 전환하면 도는 pane도 새 계정으로 되띄운다. 5시간·7일 한도와 무엇이 그걸 잡아먹는지가 하단바에 상시 표시된다.
-- **확장을 한 화면에서** — MCP·플러그인·에이전트·커맨드·훅을 하네스별·스코프별로 보고 거기서 바로 켜고 끈다.
+To install by hand, download from [Releases](https://github.com/2rami/kasaterm/releases):
 
-### KASA 캐릭터가 작업 칸을 구분한다
-
-기본 로스터는 날씨에서 영감을 받은 츠유·아메와 28명의 KASA 캐릭터로 구성된다. 에이전트가 실행되는 칸에 이름·색·초상화를 붙이고, 열려 있는 칸의 배정을 살펴 빈 캐릭터부터 고른다. 명부와 프로필의 슬러그로 대화와 그림을 연결한다.
-
-테마 팩에는 명부·그림·색 프리셋을 담을 수 있다. 설정에서 가져오거나 캐릭터를 골라 배정 대상을 좁힐 수 있다. 시작 배너와 입력창에는 상태에 맞춰 움직이는 도트 전신이, 대화에는 도트 초상화가 표시된다.
-
-<div align="center">
-  <img src="docs/readme/tsuyu.webp" width="96" alt="츠유" />
-  <img src="docs/readme/ame.webp" width="96" alt="아메" />
-  <img src="docs/readme/shizuku.webp" width="96" alt="시즈쿠" />
-  <img src="docs/readme/kiri.webp" width="96" alt="키리" />
-  <img src="docs/readme/nagi.webp" width="96" alt="나기" />
-</div>
-
-| 층 | 코드네임 | 역할 | 상태 |
-|---|---|---|---|
-| ① 엔진 | **kasaterm** | 터미널 — wgpu 셀 렌더 · PTY · 한글 IME · multipane | 거의 안정 |
-| ② 작업환경 | **kasaspace** | 파일트리 · git 관리 · pane 간 에이전트 연결 | 진행 중 |
-| ③ 오케스트레이션 | **KASA 작업 공간** | 여러 에이전트의 대화와 작업을 보는 하네스 GUI (대화 보기) | 무게중심 |
-
----
-
-## 기계를 가로지른다
-
-pane이 한 대의 컴퓨터에 묶여 있지 않다. 노트북에서 띄운 캐릭터를 데스크톱·서버로 옮기고, 그 화면은 원래 창에 그대로 남기고, 폰에서 같은 pane을 이어서 본다.
-
-CLI에서는 `kasaterm-cli machines`로 도착 기기 이름을 확인하고 `kasaterm-cli machines move %3 맥미니`로 옮긴다. 내 칸은 `%3`을 생략하고, 이쪽 거울을 데려올 때는 `machines move %3 local`을 쓴다. [세션 이동 절차](docs/session-transfer.md)와 `kasaterm-cli machines move --help`에 경로 지정·예약·실패 확인 예시가 있다.
-
-| | 무엇 |
+| Platform | File |
 |---|---|
-| **이사(machines move)** | 도는 claude·codex 세션을 다른 기계로 통째로 옮긴다. 대화·모델·작업 경로가 따라가고, 커밋 안 한 변경과 안 올린 커밋까지 떠서 도착지에 재현한다 |
-| **거울 pane** | 옮긴 뒤에도 원래 창에 그 화면이 남는다. 거울 창을 줄여도 원본 기계의 화면 크기는 안 변한다 — 글자만 작아진다 |
-| **세션 소통** | 기계들이 중계소에 스스로 등록한다. 다른 기계에서 도는 세션이 내 목록에 뜨고, 메시지 한 통이면 거기까지 배달된다. 기계가 죽으면 1분 안에 목록에서 빠진다 |
-| **폰 웹터미널** | 앱이 켜지면 관문에 붙어 자기 주소를 하나 받는다. 폰에서 그 주소를 열면 방·캐릭터 목록이 나오고, 고르면 그 pane이 그대로 뜬다. 끊기면 화면이 보일 때 저절로 재접속 |
+| macOS (Apple Silicon) | `.dmg`, then drag KasaTerm to Applications |
+| Windows (x64) | `.msi` |
+| iPhone and iPad | KasaTerm Mobile, installed through [Ad Hoc](docs/ios-adhoc-install.md) |
 
-기계를 명부에 적어 두면 **원격 탭**에서 방별로 캐릭터를 보고, 캐릭터 줄을 누르면 그 화면이 포커스된 pane의 탭으로 열리고(거울), 기계 하나의 캐릭터 전부를 방 단위로 거울로 펼치고, 「화면 보기」로 그 기계의 화면공유를 연다. Info 탭 「다른 기계」 줄이 그 기계의 캐릭터 수·기다림·거울 수를 요약한다. 원격 pane은 몸통에 색 리본이 붙어 헤더를 안 봐도 갈린다.
+Sign in with the same KASA Account on your computer and phone to connect them.
 
-## Claude Code 플러그인 (kasapane 스킬)
+## Agents in panes
 
-칸 조작·캐릭터 협업·긴 작업·미디어 전달·세션 이동·카사텀 개발을 안내하는 스킬이다.
+Split the window with the toolbar buttons or by dragging a pane. There is no prefix key to learn. Start Claude Code or Codex in any pane and its chat and task tree show up live next to the terminal.
+
+The sidebar map draws every pane in the window: which character sits where, what is running, and which pane is waiting for you. Panes you are not watching can be put away without killing them.
+
+Agents can talk to each other across panes and rooms. `kasaterm-cli board` shows what everyone is doing and `kasaterm-cli tell` sends a message to a pane. A message to a closed pane is stopped before it is sent.
+
+## Characters
+
+Every agent pane gets a KASA character with a name, a color and a pixel portrait. The default roster is Tsuyu, Ame and 28 more, all original. New panes take the first free character. Theme packs can replace the roster, the art and the color presets, and you can narrow the roster in Settings.
+
+## Accounts and limits
+
+Claude and Codex account slots live in the status bar. Switch accounts and running panes restart on the new one. The bottom bar shows the 5 hour and 7 day limits and what is using them up.
+
+MCP servers, plugins, agents, commands and hooks are listed by harness and scope on one screen, and you can turn each one on or off there.
+
+## Across machines
+
+A pane is not tied to one computer. Move a running Claude or Codex session to another machine and its conversation, model, working directory, uncommitted changes and unpushed commits go with it. The original window keeps a mirror of the pane.
+
+```bash
+kasaterm-cli machines              # list machines you can move to
+kasaterm-cli machines move %3 mini # move pane %3 to the machine named "mini"
+```
+
+Machines register with the relay on their own. Sessions running elsewhere appear in your list, and a machine that goes away drops off within a minute. See [moving sessions](docs/session-transfer.md) for targets, scheduling and failure checks.
+
+## On your phone
+
+When the app starts it gets its own address from the relay. Open it on your phone, pick a room and a character, and the pane opens as it is. The connection comes back on its own when the screen turns on. KasaTerm Mobile adds push notifications and lets you approve commands from the phone.
+
+## Scripting
+
+`kasaterm-cli` ships with the app and controls panes, rooms and characters from any shell. `kasaterm-cli guide` prints short how-to topics and works without the app running.
+
+Configuration and scripts can be written in Lua: `init.lua` runs at startup and `kasaterm-cli do script.lua` runs a script inside the app. See [docs/lua.md](docs/lua.md).
+
+A Claude Code plugin teaches agents the same commands:
 
 ```bash
 claude plugin marketplace add 2rami/kasaterm
 claude plugin install kasapane@kasaterm
 ```
 
-플러그인 배포 범위는 `skills/kasapane`뿐이며 앱 소스·빌드 산출물은 캐시에 복사하지 않는다.
-
-설치 후 `/kasapane`으로 호출한다. 짧은 주제 목록에서 해당 문서 하나만 읽는다. 스킬 설치 없이도 `kasaterm-cli guide media`처럼 필요한 안내를 조회할 수 있다. `guide`는 앱 연결 없이 어느 디렉터리에서도 동작하며, 무인자는 주제 목록만 출력한다.
-
-Claude·Codex 실행과 새 작업 브리프에는 짧은 주제 안내만 넣는다. 전체 규약을 매번 붙이지 않고, 이미 읽은 안내는 작업 조건이나 파일이 바뀔 때만 다시 확인한다.
-
----
-
-## 단축키
-
-macOS는 `Cmd`, Windows/Linux는 `Ctrl+Shift`를 "호스트 modifier"로 쓴다 (Ctrl+letter는 셸로 흘려보내기 위함). 폰트 zoom만 Windows/Linux에서 `Ctrl` 단독.
-
 <details>
-<summary><b>pane 조작 · 크기/폰트 · 윈도우 단축키 (펼치기)</b></summary>
+<summary><b>Keyboard shortcuts</b></summary>
 
-### pane 조작
+macOS uses `Cmd`. Windows and Linux use `Ctrl+Shift`, so plain `Ctrl+letter` still reaches the shell.
 
-| 동작 | macOS | Windows / Linux |
+| Action | macOS | Windows / Linux |
 |---|---|---|
-| 가로 분할 (위아래로 쌓기) | `Cmd + D` | `Ctrl + Shift + D` |
-| 세로 분할 (좌우로 나누기) | `Cmd + Shift + D` 또는 `Cmd + E` | `Ctrl + Shift + E` |
-| 포커스된 pane 닫기 | `Cmd + W` | `Ctrl + Shift + W` |
-| pane 포커스 순환 | `Cmd + [` / `Cmd + ]` | `Ctrl + Shift + [` / `]` |
-| 방향 쪽 pane으로 포커스 이동 | `Cmd + Option + 방향키` | `Ctrl + Shift + Alt + 방향키` |
-| 두 pane 위치 맞바꾸기(swap) | `Cmd + Option + Shift + 방향키` | (동일 패턴) |
+| Split, stacked | `Cmd D` | `Ctrl Shift D` |
+| Split, side by side | `Cmd Shift D` or `Cmd E` | `Ctrl Shift E` |
+| Close pane | `Cmd W` | `Ctrl Shift W` |
+| Next / previous pane | `Cmd ]` / `Cmd [` | `Ctrl Shift ]` / `[` |
+| Focus pane in a direction | `Cmd Option Arrow` | `Ctrl Shift Alt Arrow` |
+| Swap with pane in a direction | `Cmd Option Shift Arrow` | |
+| Zoom whole UI | `Cmd =` / `Cmd -` / `Cmd 0` | `Ctrl =` / `Ctrl -` / `Ctrl 0` |
+| Zoom focused pane font | `Cmd Shift =` / `-` / `0` | `Ctrl Alt =` / `-` / `0` |
+| New window | `Cmd T` | |
+| Switch to window 1 to 9 | `Cmd 1` to `Cmd 9` | |
+| Accept suggestion | `Right` / `End` / `Ctrl E` | |
+| Accept one word | `Option F` | `Alt F` |
+| Delete one word | `Option Backspace` | `Alt Backspace` |
 
-### 크기 / 폰트
-
-| 동작 | macOS | Windows / Linux |
-|---|---|---|
-| 전체 UI 확대 / 축소 / 리셋 | `Cmd + =` / `Cmd + -` / `Cmd + 0` | `Ctrl + =` / `Ctrl + -` / `Ctrl + 0` |
-| 포커스된 pane만 폰트 확대 / 축소 / 리셋 | `Cmd + Shift + =` / `Cmd + Shift + -` / `Cmd + Shift + 0` | `Ctrl + Alt + =` / `Ctrl + Alt + -` / `Ctrl + Alt + 0` |
-
-pane 사이 비율 조절은 **경계선(divider) 마우스 드래그**, pane을 끌어 합치거나 나누는 건 **drag → merge/split 존**으로 한다 (키보드 단축키 없음).
-
-### 윈도우 / 셸 입력 보조
-
-| 동작 | 키 |
-|---|---|
-| 새 윈도우 (PTY 백엔드) | `Cmd + T` |
-| 윈도우 1~9 전환 | `Cmd + 1` ~ `Cmd + 9` |
-| 자동완성 suggestion 수락 | `→` / `End` / `Ctrl + E` |
-| suggestion 단어 단위 수락 | `Alt(Option) + F` |
-| 단어 단위 삭제 | `Alt(Option) + Backspace` |
+Resize panes by dragging the divider. Drag a pane onto another to merge or split.
 
 </details>
 
----
+## Terminal engine
 
-## 소스에서 빌드
+The engine is split into crates you can use without the app.
+
+| Crate | What it does |
+|---|---|
+| [`kasa-cells`](crates/kasa-cells) | wgpu cell renderer. Glyphs are baked once into a swash atlas and drawn as one instance per cell. Box drawing, CJK and emoji fallback, Display P3 output on macOS. Framework neutral, so it pairs with `alacritty_terminal` or `wezterm-term`. |
+| [`kasa-pty`](crates/kasa-pty) | PTY host on `portable-pty` and `alacritty_terminal`. The same code path runs on ConPTY and Unix PTYs. |
+| [`kasa-ime`](crates/kasa-ime) | Hangul input automaton that does not depend on the OS IME. |
+| [`kasa-socket`](crates/kasa-socket) | cmux compatible JSON-RPC server over a Unix socket, plus `kasaterm-cli`. |
+| [`kasa-bridge`](crates/kasa-bridge) | tmux control mode (`-C`) bridge with no GUI dependency. |
+
+The full crate list and dependency graph are in [docs/workspace.md](docs/workspace.md).
+
+## Build from source
 
 ```bash
-# 소스 받기
 git clone https://github.com/2rami/kasaterm.git
 cd kasaterm
-
-# 개발 빌드
-cargo run -p kasaterm
-
-# 성능 확인용 빌드
-cargo run --release -p kasaterm
+cargo run -p kasaterm            # debug build
+cargo run --release -p kasaterm  # release build
 ```
 
-macOS `.app`은 `scripts/build-app.sh`, Windows `.msi`와 portable ZIP은 `scripts/windows/package.ps1`로 빌드한다. Windows 패키징은 완성된 MSI를 다시 추출해 앱·CLI·대화 UI·캐릭터 로스터·협업 훅의 누락까지 검사한다. 앱을 실행하면 pane 제어 CLI(`kasaterm-cli`)를 바로 쓸 수 있다.
+`scripts/build-app.sh` builds the macOS `.app`. `scripts/windows/package.ps1` builds the Windows `.msi` and portable ZIP, then unpacks the MSI to check that nothing is missing.
 
-<details>
-<summary><b>예전 <code>tmuxify</code> 폴더를 쓰고 있다면 (펼치기)</b></summary>
+## License
 
-폴더만 손으로 바꾸면 Claude Code 대화와 연결 worktree가 이전 경로를 계속 가리킨다. 먼저
-kasaterm·Claude Code·Codex를 모두 정상 종료하고, 저장소의 **바깥 폴더**에서 이전 도구를
-실행한다. 첫 명령은 바뀔 항목만 보여주는 dry-run이다.
+[MIT](LICENSE). If KasaTerm is useful to you, you can [sponsor the work](https://github.com/sponsors/2rami).
 
-```bash
-cd /path/to/parent
-./tmuxify/scripts/rename-repo-to-kasaterm.sh \
-  --source "$PWD/tmuxify" \
-  --target "$PWD/kasaterm"
-
-# dry-run 내용을 확인한 뒤 실제 적용
-./tmuxify/scripts/rename-repo-to-kasaterm.sh \
-  --source "$PWD/tmuxify" \
-  --target "$PWD/kasaterm" \
-  --apply
-```
-
-적용 시 설정 원본과 Git 연결 정보는 `~/.config/kasaterm/migrations/` 아래에 백업된다.
-스크립트는 연결 worktree를 복구·검증하고, 이전 경로를 가리키는 영구 symlink는 만들지 않는다.
-
-</details>
-
-## 터미널 엔진
-
-터미널 엔진은 렌더러, 한글 입력기, PTY 백엔드를 개별 크레이트로 제공한다.
-
-| | 무엇 | crate |
-|---|---|---|
-| **GPU 셀 렌더** | swash atlas에 글리프를 한 번 굽고 셀당 인스턴스 1개로 그린다. box-drawing은 wgpu quad, CJK·이모지 fallback 내장 | `kasa-cells` |
-| **한글 IME** | OS IME에 의존하지 않는 두벌식 입력 오토마타. 복합 종성까지 자체 조합 | `kasa-ime` |
-| **크로스플랫폼 PTY** | `portable-pty` + `alacritty_terminal`. macOS·Linux BSD PTY와 Windows ConPTY가 **동일 코드 경로** | `kasa-pty` |
-| **색재현** | shader sRGB→DisplayP3 변환 + root `CAMetalLayer`. 터미널 색을 Display P3로 출력 | `kasa-cells` |
-
-### 크로스플랫폼
-
-macOS·Windows·Linux를 같은 코드로 굴린다. PTY는 `portable-pty`로 추상화해 Windows에서는 ConPTY, 그 외에서는 BSD PTY로 자동 분기한다 — 플랫폼별 백엔드 분기 없이 동일 경로. macOS `.app`, Windows `.msi` 번들을 빌드 스크립트로 굽는다.
-
-### 재사용 가능한 crate
-
-워크스페이스가 곧 부품 카탈로그다. 각 crate는 kasaterm 없이도 독립적으로 쓸 수 있게 경계를 잡았다 — 특히 `kasa-cells`는 프레임워크 중립이라 `alacritty_terminal`·`wezterm-term` 같은 터미널 상태머신과 짝지어 **다른 터미널을 만드는 데 그대로 가져다 쓸 수 있다.**
-
-| crate | 한 줄 | 독립 사용 |
-|---|---|---|
-| **`kasa-cells`** | 프레임워크 중립 GPU 셀 렌더러 (wgpu). swash atlas·sRGB→P3·box-drawing·Nerd 폰트 번들 | 터미널/그리드 UI 제작용 |
-| **`kasa-pty`** | PTY + `alacritty_terminal` 백엔드. 크로스플랫폼(ConPTY 포함) | 헤드리스 PTY 호스트 |
-| **`kasa-ime`** | 두벌식 한글 입력 오토마타. OS IME 비의존 | 한글 입력이 필요한 Rust 앱 |
-| **`kasa-socket`** | cmux 호환 Unix-socket JSON-RPC 서버. `kasaterm-cli` 포함 | pane 제어 프로토콜 |
-| **`kasa-bridge`** | tmux control-mode(`-C`) 브리지. GUI 비의존, 이벤트·화면 채널만 넘긴다 | tmux를 붙이는 다른 UI |
-| **`kasa-http`** | 이 기기의 HTTP 라우터·칸·화면 API | 로컬 API 호스트 |
-| **`kasa-gateway`** | 폰 관문·계정 라우팅·설치판 창구 | kasa-relay 서버 |
-| **`kasa-device`** | 기기 계정·명부·업링크·폰 입구 | 기기 클라이언트와 kasa-device |
-| **`kasa-identity`** | OAuth·권한 연결·봉인 자격 | 관문과 기기의 공통 인증 |
-| **`kasa-remote`** | 원격 칸·포트·화면·레포 전송 | 기기 간 연결 |
-| **`kasa-students`** | 캐릭터 호출·팀·예약·작업 | 하네스 운영 |
-| **`kasa-characters`** | 캐릭터 자산·페르소나 | 캐릭터 표시·설정 |
-| **`kasa-git`** | Git 작업·상태·파일 감시 | Git 판과 API |
-| **`kasa-wire`** | 화면 전송 형식·레이아웃·변경 피드 | 화면 전송 계약 |
-| **`kasa-backend`** | 창 없는 Backend 구현 | 호스트와 통합 시험 |
-| **`kasa-serve`** | 독립 HTTP 실행기 | kasa-serve-web |
-| `app/kasaterm` | 메인 바이너리 — winit+wgpu 윈도우, chrome UI, 입력·단축키 라우팅 | — |
-
-전체 crate 목록과 의존 방향은 [워크스페이스 표와 그림](docs/workspace.md)을 따른다.
-
-## 구조
-
-<details>
-<summary><b>렌더러 env · 모델이 쓰는 도구 (펼치기)</b></summary>
-
-워크스페이스 멤버는 [재사용 가능한 crate](#재사용-가능한-crate) 표 참고. `spikes/*`는 iced/egui/gpui/warpui 등 채택 안 된 GUI 프레임워크 PoC다.
-
-### 렌더러 / 환경 변수
-
-기본 렌더러는 cell-renderer(`gpu.rs`) + P3. 주요 env 토글:
-
-| 변수 | 효과 |
-|---|---|
-| `KASATERM_P3_ROOT=0` | P3 root-layer 경로 끄고 옛 sRGB sublayer 폴백 |
-| `KASATERM_TEXT_GAMMA` / `_CONTRAST` / `_COLOR_SAT` | 텍스트 감마·대비·채도 노브 |
-| `KASATERM_AUTOSPLIT` / `_MS` | N초 후 자동 분할 (`"vh"` 등, 헤드리스 검증용) |
-| `KASATERM_AUTOCAPTURE_MS` / `_PATH` | N초 후 자동 스크린샷 (자체 테스트용) |
-| `KASATERM_AUTOSEND` / `_MS` | N초 후 키 자동 전송 (자체 테스트용) |
-
-### 모델이 쓰는 도구
-
-pane 목록·이름·분할·전송 같은 **조작은 전부 `kasaterm-cli`**가 맡는다(앱 빌드에 내장). 모델이 셸에서 그대로 부르는 편이 왕복이 적고, 도구 설명이 매 요청 실리지도 않는다 — `kasaterm-cli board`로 남이 뭘 하는지 보고, `kasaterm-cli tell`로 말을 건다. 예전의 kasaspace MCP 도구는 이것과 겹쳐 걷었고, 앱이 부팅할 때 옛 등록 항목을 AI 클라이언트 설정에서 지운다.
-
-</details>
-
----
-
-## 로드맵
-
-세 층이 같이 진화 중이다. 아래층이 안정될수록 위층을 더 단단히 떠받친다.
-
-| 층 | 항목 | 상태 |
-|---|---|---|
-| ① 엔진 | wgpu 셀 렌더 · P3 색재현 | 안정 |
-| ① 엔진 | 두벌식 한글 IME (OS 비의존) | 안정 |
-| ① 엔진 | 크로스플랫폼 PTY (macOS · Windows · Linux) | 안정 |
-| ① 엔진 | `claude --resume` 세션 복원 | 안정 |
-| ② 작업환경 | 파일트리 · git 패널 | 진행 중 |
-| ② 작업환경 | pane 간 에이전트 연결 | 안정 |
-| ② 작업환경 | 기계 간 세션 이사 · 거울 pane | 진행 중 |
-| ② 작업환경 | 폰 웹터미널 (관문 주소) | 진행 중 |
-| ③ 오케스트레이션 | KASA 작업 공간 — 작업 실시간 시각화 | 진행 중 |
-| ③ 오케스트레이션 | 여러 Claude 협업 (대화 보기) | 안정 |
-| ③ 오케스트레이션 | 테마 팩 — 캐릭터 세트 교체 | 안정 |
-| ③ 오케스트레이션 | claude · codex 계정 슬롯 전환 | 진행 중 |
-
----
-
-## 왜 만들었나
-
-tmux로 Claude Code 팀모드를 굴리다 시작됐다. 여러 에이전트를 한 화면에 띄워 쓰다 보니, "작업할 때만이 아니라 평소에도 에이전트끼리 소통하면 어떨까" 싶었다.
-
-마침 불편한 게 겹쳤다. ghostty 같은 GPU 터미널은 쾌적한데 윈도우엔 마땅한 게 없었고, 터미널 안에서 여러 에이전트가 무슨 작업을 하는지는 로그를 헤집어야 보였다. 그래서 세 가지를 한 번에 풀기로 했다 — **플랫폼에 묶이지 않는 GPU 터미널**, 그 위에 올린 **나만의 하네스**, 그리고 **작업이 굴러가는 걸 한눈에 보여주는 UI**.
-
-기성 라이브러리에 기대지 않고 직접 만들고 싶었다. 디자이너로 일하다 개발에 입문한 터라, 터미널이 정보를 보여주는 방식 자체가 늘 답답했던 것도 있다. GPU 셀 렌더러(P3 색재현), 두벌식 한글 IME(OS IME 비의존), 크로스플랫폼 PTY까지 전부 자체 구현했고, 그 과정에서 깎인 부품들을 누구나 가져다 쓸 수 있는 crate로 남겼다. 결과물보다 만들면서 배운 게 더 컸다.
-
-무료로 공개한다. 누군가에게 쓸모가 되거나, 같은 길을 걷는 사람에게 참고가 되면 충분하다.
-
----
-
-## 후원
-
-혼자 만드는 프로젝트입니다. 쓸모가 있었다면 후원으로 응원해주세요.
-
-[![GitHub Sponsors](https://img.shields.io/github/sponsors/2rami?label=Sponsor&logo=githubsponsors&color=ff69b4)](https://github.com/sponsors/2rami)
-
-## 라이선스
-
-[MIT](LICENSE)
-
----
-
-[kasa.page](https://kasa.page/) · [이용약관](https://kasa.page/terms/) · [개인정보처리방침](https://kasa.page/privacy/) · 문의 [support@kasa.page](mailto:support@kasa.page)
+<p align="center"><sub>
+  <a href="https://kasa.page">kasa.page</a> ·
+  <a href="https://kasa.page/terms/">Terms</a> ·
+  <a href="https://kasa.page/privacy/">Privacy</a> ·
+  <a href="mailto:support@kasa.page">support@kasa.page</a>
+</sub></p>
