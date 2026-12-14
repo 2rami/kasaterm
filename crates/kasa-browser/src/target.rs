@@ -23,7 +23,9 @@ async fn response_json(response: reqwest::Response) -> Result<Value> {
 }
 
 pub async fn resolve_url(url: &str, selected: &str) -> Result<String> {
-    if selected.is_empty() || !crate::route::is_loopback_url(url) {
+    if selected.is_empty() || (!crate::route::is_loopback_url(url)
+        && kasa_remote::netfwd::loopback_callback_port(url).is_none())
+    {
         return Ok(url.to_string());
     }
     let base = target_base(selected)?;
@@ -35,13 +37,21 @@ pub async fn resolve_url(url: &str, selected: &str) -> Result<String> {
         request = request.header("x-kasa-token", token);
     }
     let value = response_json(request.send().await?).await?;
-    value["url"].as_str().map(str::to_string).context("대상 기기가 열 주소를 보내지 않았어요")
+    let resolved = value["url"].as_str().context("대상 기기가 열 주소를 보내지 않았어요")?;
+    if kasa_remote::netfwd::loopback_callback_port(url).is_some() {
+        anyhow::ensure!(resolved == url, "콜백이 들어 있는 로그인 주소가 바뀌었어요");
+    }
+    Ok(resolved.to_string())
 }
 
 /// Only the selected target is addressed. No viewer broadcast or local fallback.
-pub async fn open_selected(url: &str, selected: &str) -> Result<()> {
+pub async fn open_selected(url: &str, selected: &str) -> Result<Option<String>> {
     anyhow::ensure!(!selected.is_empty(), "remote browser target required");
-    let resolved = resolve_url(url, selected).await?;
+    let (resolved, warning) = match resolve_url(url, selected).await {
+        Ok(resolved) => (resolved, None),
+        Err(error) if kasa_remote::netfwd::loopback_callback_port(url).is_some() => (url.to_string(), Some(error.to_string())),
+        Err(error) => return Err(error),
+    };
     anyhow::ensure!(kasa_device::machines::kasachrome_machine() == selected,
         "브라우저 기기가 바뀌었어요. 다시 열어 주세요");
     let base = target_base(selected)?;
@@ -51,10 +61,10 @@ pub async fn open_selected(url: &str, selected: &str) -> Result<()> {
         request = request.header("x-kasa-token", token);
     }
     response_json(request.send().await?).await?;
-    Ok(())
+    Ok(warning)
 }
 
-pub fn open_selected_blocking(url: &str, selected: &str) -> Result<()> {
+pub fn open_selected_blocking(url: &str, selected: &str) -> Result<Option<String>> {
     tokio::runtime::Builder::new_current_thread().enable_all().build()?
         .block_on(open_selected(url, selected))
 }

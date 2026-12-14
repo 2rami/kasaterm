@@ -9,8 +9,10 @@
 //! 다 쓰고 쓰기를 닫은 뒤 응답을 기다리는 클라이언트가 있어 한쪽 끝을 전체 닫기로 바꾸면 응답이 잘린다.
 //! 그 밖의 텍스트는 무시하고, 웹소켓 Close·끊김은 전체 닫기다.
 
+mod callback;
+
 use std::collections::BTreeMap;
-use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
@@ -20,7 +22,7 @@ use axum::response::{IntoResponse, Response};
 use bytes::Bytes;
 use futures_util::{Sink, SinkExt, Stream, StreamExt};
 use serde_json::{json, Value};
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::Message as WsMessage;
@@ -80,13 +82,11 @@ fn to_ws(f: Frame) -> WsMessage {
 
 /// TCP 하나와 웹소켓 하나를 잇는다. 두 방향은 따로 돈다 — 한쪽 쓰기가 막힌 동안 다른 쪽 읽기까지 멈추면
 /// 서로의 받는 버퍼가 차 둘 다 멈춘다. 양쪽이 다 `eof` 를 냈을 때만 정상 종료(Close)다.
-async fn pump<R, W>(mut rx: R, tx: W, tcp: TcpStream, ping: Option<Duration>)
+async fn pump<R, W>(mut rx: R, tx: W, mut rd: impl AsyncRead + Unpin, mut wr: impl AsyncWrite + Unpin, ping: Option<Duration>)
 where
     R: Stream<Item = Frame> + Unpin,
     W: Sink<Frame> + Unpin,
 {
-    let _ = tcp.set_nodelay(true);
-    let (mut rd, mut wr) = tcp.into_split();
     let tx = tokio::sync::Mutex::new(tx);
     let up = async {
         let mut buf = vec![0u8; 64 * 1024];
@@ -193,21 +193,34 @@ pub async fn tcp_ws_handler(req: axum::extract::Request) -> Response {
     }
     use axum::extract::FromRequestParts as _;
     let (mut parts, _body) = req.into_parts();
+    let host = match parts.uri.query().and_then(|q| q.split('&').find_map(|kv| kv.strip_prefix("host="))) {
+        None => None,
+        Some(host) => match host.parse::<IpAddr>() {
+            Ok(ip) if ip.is_loopback() => Some(ip),
+            _ => return (axum::http::StatusCode::BAD_REQUEST, "host must be a loopback IP").into_response(),
+        },
+    };
     let ws = match WebSocketUpgrade::from_request_parts(&mut parts, &()).await {
         Ok(ws) => ws,
         Err(e) => return e.into_response(),
     };
     // 업그레이드 전에 붙여 본다 — 끌어오는 쪽이 「아무도 안 듣는다」를 101 뒤 끊김이 아니라 502 로 받게.
-    let tcp = match connect_loopback(port).await {
+    let connected = match host {
+        Some(host) => TcpStream::connect((host, port)).await,
+        None => connect_loopback(port).await,
+    };
+    let tcp = match connected {
         Ok(s) => s,
         Err(_) => {
             return (axum::http::StatusCode::BAD_GATEWAY, format!("nothing listening on 127.0.0.1:{port}")).into_response();
         }
     };
+    let _ = tcp.set_nodelay(true);
     ws.on_upgrade(move |socket| async move {
         let (tx, rx) = socket.split();
         let tx = tx.with(|f: Frame| std::future::ready(Ok::<_, axum::Error>(to_axum(f))));
-        pump(rx.map(from_axum), Box::pin(tx), tcp, Some(PING_EVERY)).await;
+        let (rd, wr) = tcp.into_split();
+        pump(rx.map(from_axum), Box::pin(tx), rd, wr, Some(PING_EVERY)).await;
     })
 }
 
@@ -238,6 +251,7 @@ struct Forward {
     local: u16,
     v6: bool,
     by: &'static str,
+    callback: Option<callback::Callback>,
     active: Arc<AtomicUsize>,
     total: Arc<AtomicU64>,
     stop: tokio::sync::watch::Sender<bool>,
@@ -289,9 +303,16 @@ type Dialed = tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStre
 
 /// 상대 `/net/tcp` 하나. 기기 base 대신 P2 입구(`route_base`)로 간다 — 입구가 직통이면 카사넷, 아니면 원래 길.
 async fn dial(base: &str, port: u16) -> Result<Dialed, String> {
+    dial_loopback(base, port, None).await
+}
+
+async fn dial_loopback(base: &str, port: u16, host: Option<IpAddr>) -> Result<Dialed, String> {
     let entry = kasa_device::kasanet::route_base(base);
-    let mut req = format!("{}/net/tcp?port={port}", ws_base(&entry))
-        .into_client_request()
+    let mut url = format!("{}/net/tcp?port={port}", ws_base(&entry));
+    if let Some(host) = host {
+        url.push_str(&format!("&host={host}"));
+    }
+    let mut req = url.into_client_request()
         .map_err(|e| format!("주소를 못 만들었어요: {e}"))?;
     if let Some(token) = crate::remote::connection_auth_token(base).and_then(|t| t.parse().ok()) {
         req.headers_mut().insert("x-kasa-token", token);
@@ -321,6 +342,7 @@ impl Drop for Counted {
 async fn carry(tcp: TcpStream, target: Arc<Target>, mut stop: tokio::sync::watch::Receiver<bool>, active: Arc<AtomicUsize>) {
     active.fetch_add(1, Ordering::Relaxed);
     let _counted = Counted(active);
+    let _ = tcp.set_nodelay(true);
     let base = target.current_base();
     let ws = tokio::select! {
         ws = dial(&base, target.port) => ws,
@@ -333,12 +355,17 @@ async fn carry(tcp: TcpStream, target: Arc<Target>, mut stop: tokio::sync::watch
             return;
         }
     };
-    let (tx, rx) = ws.split();
-    let tx = tx.with(|f: Frame| std::future::ready(Ok::<_, tokio_tungstenite::tungstenite::Error>(to_ws(f))));
+    let (rd, wr) = tcp.into_split();
     tokio::select! {
-        _ = pump(rx.map(from_ws), Box::pin(tx), tcp, None) => {}
+        _ = carry_dialed(rd, wr, ws) => {}
         _ = stop.changed() => {}
     }
+}
+
+async fn carry_dialed(rd: impl AsyncRead + Unpin, wr: impl AsyncWrite + Unpin, ws: Dialed) {
+    let (tx, rx) = ws.split();
+    let tx = tx.with(|f: Frame| std::future::ready(Ok::<_, tokio_tungstenite::tungstenite::Error>(to_ws(f))));
+    pump(rx.map(from_ws), Box::pin(tx), rd, wr, None).await;
 }
 
 async fn accept_loop(
@@ -388,7 +415,11 @@ fn bind_local(preferred: u16, strict: bool) -> Result<(std::net::TcpListener, Op
     if !someone_listens(preferred) {
         match bind_pair(preferred) {
             Ok(pair) => return Ok(pair),
-            Err(_) if strict => return Err(busy()),
+            Err(e) if strict => return Err(if e.kind() == std::io::ErrorKind::AddrInUse {
+                busy()
+            } else {
+                format!("이 기기 {preferred} 포트를 열지 못했어요: {e}")
+            }),
             Err(_) => {}
         }
     } else if strict {
@@ -405,14 +436,18 @@ struct Opened {
     reused: bool,
 }
 
-async fn open(target: Target, local: Option<u16>, by: &'static str) -> Result<Opened, String> {
-    // 같은 상대를 동시에 두 번 열면 둘 다 새로 묶는다 — 여는 일은 한 번에 하나.
+fn open_gate() -> &'static tokio::sync::Mutex<()> {
     static GATE: OnceLock<tokio::sync::Mutex<()>> = OnceLock::new();
-    let _gate = GATE.get_or_init(Default::default).lock().await;
+    GATE.get_or_init(Default::default)
+}
+
+async fn open(target: Target, local: Option<u16>, by: &'static str) -> Result<Opened, String> {
+    // 같은 상대를 동시에 두 번 열면 둘 다 새로 묶는다.
+    let _gate = open_gate().lock().await;
     {
         let list = forwards().lock().map_err(|_| "끌어오기 목록이 잠겼어요".to_string())?;
         if local.is_none() {
-            if let Some(f) = list.values().find(|f| same_base(&f.target.base, &target.base) && f.target.port == target.port) {
+            if let Some(f) = list.values().find(|f| f.callback.is_none() && same_base(&f.target.base, &target.base) && f.target.port == target.port) {
                 return Ok(Opened { local: f.local, v6: f.v6, reused: true });
             }
         }
@@ -442,7 +477,7 @@ async fn open(target: Target, local: Option<u16>, by: &'static str) -> Result<Op
     eprintln!("[netfwd] localhost:{port} ← {}:{} ({by})", target.label, target.port);
     forwards().lock().map_err(|_| "끌어오기 목록이 잠겼어요".to_string())?.insert(
         port,
-        Forward { target, local: port, v6: has_v6, by, active, total, stop, listeners },
+        Forward { target, local: port, v6: has_v6, by, callback: None, active, total, stop, listeners },
     );
     Ok(Opened { local: port, v6: has_v6, reused: false })
 }
@@ -565,11 +600,13 @@ fn loopback_url(raw: &str) -> Option<(reqwest::Url, u16)> {
     if !matches!(url.scheme(), "http" | "https" | "ws" | "wss") || !url.username().is_empty() || url.password().is_some() {
         return None;
     }
-    let host = url.host_str()?;
-    let loopback = matches!(host, "localhost" | "localhost.")
-        || host.trim_matches(['[', ']']).parse::<std::net::IpAddr>().is_ok_and(|ip| ip.is_loopback());
     let port = url.port_or_known_default().filter(|p| *p != 0)?;
-    loopback.then_some((url, port))
+    is_loopback_host(&url).then_some((url, port))
+}
+
+fn is_loopback_host(url: &reqwest::Url) -> bool {
+    url.host_str().is_some_and(|host| matches!(host, "localhost" | "localhost.")
+        || host.trim_matches(['[', ']']).parse::<IpAddr>().is_ok_and(|ip| ip.is_loopback()))
 }
 
 /// 호스트는 되도록 원래 모양 그대로(쿠키·OAuth 되돌아오기 주소가 호스트까지 맞춘다), 포트만 바꾼다.
@@ -591,16 +628,24 @@ async fn show(target: Target, url: reqwest::Url) -> Result<(String, u16), String
     Ok((rewrite(url, opened.local, opened.v6), opened.local))
 }
 
-/// 거울이 받은 원본 기기의 `open-url` — 그 주소가 원본의 localhost 면 포트를 끌어와 이 기기 주소로 바꾼다.
-/// 끌어올 게 아니면 None, 못 끌어오면 오류(부른 쪽이 원래 주소로 열지 정한다).
+pub fn loopback_callback_port(raw: &str) -> Option<u16> {
+    callback::parse(raw).map(|callback| callback.port)
+}
+
+/// A remote open can be a development URL or an OAuth URL whose redirect must stay byte-for-byte intact.
 pub async fn show_from_base(base: &str, raw: &str) -> Option<Result<String, String>> {
-    let (url, port) = loopback_url(raw)?;
-    let label = kasa_device::machines::label_for_base(base).unwrap_or_else(|| base.to_string());
-    let target = Target { label, machine: None, base: base.to_string(), port };
-    Some(match rt().spawn(show(target, url)).await {
-        Ok(r) => r.map(|(u, _)| u),
-        Err(e) => Err(e.to_string()),
-    })
+    let target = |port| {
+        let label = kasa_device::machines::label_for_base(base).unwrap_or_else(|| base.to_string());
+        Target { label, machine: None, base: base.to_string(), port }
+    };
+    if let Some((url, port)) = loopback_url(raw) {
+        let target = target(port);
+        let shown = rt().spawn(async move { show(target, url).await.map(|(url, _)| url) }).await;
+        return Some(shown.map_err(|e| e.to_string()).and_then(|result| result));
+    }
+    let callback = callback::parse(raw)?;
+    let opened = rt().spawn(callback::open(target(callback.port), callback, callback::LIFETIME)).await;
+    Some(opened.map_err(|e| e.to_string()).and_then(|result| result).map(|()| raw.to_string()))
 }
 
 /// 브라우저 기기(`/browser/resolve-localhost`)가 원본 기기의 localhost 를 끌어온다. (열 주소, 로컬 포트, 원본 포트).

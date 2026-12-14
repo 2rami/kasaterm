@@ -129,6 +129,7 @@ kasa-screen = { path = "crates/kasa-screen" }
 kasa-socket = { path = "crates/kasa-socket", default-features = false }
 
 anyhow = "1"
+tempfile = "3"
 arboard = "3"
 axum = "0.8.9"
 base64 = "0.22"

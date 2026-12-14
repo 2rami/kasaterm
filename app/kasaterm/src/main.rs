@@ -4066,7 +4066,7 @@ enum UserEvent {
     BrowserSyncAsk(crate::native_settings::device_account::vault::Ask),
     /// 원격 호스트가 거울로 되돌려 보낸 `open-url` — (로컬 pane id, url). 이 기계의
     /// 기본 브라우저로 연다(맥북에서 미니 학생의 페이지를 보는 길).
-    RemoteOpenUrl(String, String),
+    RemoteOpenUrl(String, String, Option<String>),
     /// 웹뷰 안에서 친 앱 단축키(Cmd+D 분할 등). 자식 창이 key 인 동안 winit
     /// 키 이벤트는 앱에 안 오므로(WKWebView 가 first responder), 웹뷰에 심은
     /// 초기화 스크립트가 keydown 을 잡아 wry IPC → 이 이벤트로 넘긴다.
@@ -6743,9 +6743,11 @@ fn main() -> Result<(), Box<dyn Error>> {
     // 원격 호스트의 `open-url` 되돌림을 GUI 이벤트로 — kasa-http 는 창을 모른다.
     if !launch.viewer_only {
         let p = std::sync::Mutex::new(proxy.clone());
-        kasa_remote::remote::set_open_url_sink(Box::new(move |pane, url| {
+        kasa_remote::remote::set_open_url_sink(Box::new(move |pane, url, forward_error| {
             if let Ok(p) = p.lock() {
-                let _ = p.send_event(UserEvent::RemoteOpenUrl(pane.to_string(), url.to_string()));
+                let _ = p.send_event(UserEvent::RemoteOpenUrl(
+                    pane.to_string(), url.to_string(), forward_error.map(str::to_string),
+                ));
             }
         }));
     }

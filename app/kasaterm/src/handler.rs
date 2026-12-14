@@ -1883,8 +1883,11 @@ impl ApplicationHandler<UserEvent> for App {
                 self.open_url_for_pane(url, target.as_deref());
                 return;
             }
-            UserEvent::RemoteOpenUrl(pane, url) => {
-                self.open_url_here(url, Some(pane));
+            UserEvent::RemoteOpenUrl(pane, url, forward_error) => {
+                self.open_url_here(url, forward_error.is_none().then_some(pane.as_str()));
+                if let Some(error) = forward_error {
+                    self.set_toast(format!("포트를 끌어오지 못했어요. 링크는 열었어요: {error}"));
+                }
                 return;
             }
             UserEvent::SocketOpenWeb(url, target) => {

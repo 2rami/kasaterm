@@ -18,6 +18,8 @@ use kasa_backend::standalone::StandaloneBackend;
 const DEFAULT_PORT: u16 = 8766;
 
 fn main() -> anyhow::Result<()> {
+    #[cfg(target_os = "linux")]
+    kasa_socket::cli::run_browser_opener_if_invoked();
     // claude pane 안에서 손으로 띄우는 경우가 실제로 있다(이사 리허설·수동 배포).
     // 그 env 의 claude 마커를 물려받으면 이 데몬이 낳는 **모든 셸**의 claude 가
     // transcript 저장을 끈다 — 이사(migrate)로 옮겨 온 대화가 그 순간부터 안 남는다.
@@ -83,7 +85,17 @@ fn main() -> anyhow::Result<()> {
         last_login_dir: kasa_socket::home_dir().map(|h| h.join(".config").join("kasaterm")),
         clipboard: None,
     });
-    let backend = Arc::new(StandaloneBackend::new(root.clone()));
+    let backend = StandaloneBackend::new(root.clone());
+    #[cfg(target_os = "linux")]
+    let (_browser_shim, backend) = {
+        std::env::set_var("KASASPACE_MCP_PORT", port.to_string());
+        let shim = install_browser_default().unwrap_or_else(|error| {
+            eprintln!("kasa-serve-web: browser shim unavailable: {error}");
+            None
+        });
+        (shim, backend.with_url_opener(open_url_in_viewer))
+    };
+    let backend = Arc::new(backend);
     // Scheduler OFF: firing/consuming ~/.config/kasaterm/schedule.json is kasaterm's
     // job — a headless run bails on delivery yet would still persist items as consumed.
     let bound = kasa_http::spawn_http_server_opts(backend, port, false)?;
@@ -105,4 +117,26 @@ fn main() -> anyhow::Result<()> {
     loop {
         std::thread::park();
     }
+}
+
+#[cfg(target_os = "linux")]
+fn install_browser_default() -> std::io::Result<Option<tempfile::TempDir>> {
+    if std::env::var_os("BROWSER").is_some() {
+        return Ok(None);
+    }
+    let dir = tempfile::Builder::new().prefix("kasa-browser-").tempdir()?;
+    let opener = dir.path().join("kasaterm-open");
+    std::os::unix::fs::symlink(std::env::current_exe()?, &opener)?;
+    std::env::set_var("BROWSER", opener);
+    Ok(Some(dir))
+}
+
+#[cfg(target_os = "linux")]
+fn open_url_in_viewer(url: &str, pane: Option<&str>) -> anyhow::Result<()> {
+    let pane = pane.filter(|pane| kasa_pty::lookup_session(pane).is_some())
+        .ok_or_else(|| anyhow::anyhow!("open_url requires a managed pane"))?;
+    anyhow::ensure!(url.starts_with("https://") || url.starts_with("http://"), "HTTP(S) URL required");
+    let message = serde_json::json!({"t":"open-url","url":url}).to_string();
+    anyhow::ensure!(kasa_http::push_viewer_control(pane, &message) > 0, "no connected viewer");
+    Ok(())
 }

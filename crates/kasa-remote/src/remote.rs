@@ -213,7 +213,7 @@ pub fn remote_meta(local_id: &str) -> Option<(String, String)> {
 /// 이 pane 이 원격 링크인가.
 /// 호스트가 거울로 밀어 준 `open-url` 을 받을 GUI 쪽 손잡이 — (로컬 pane id, URL).
 /// kasa-http 는 창을 모르니 앱이 시작할 때 EventLoopProxy 를 물려 등록한다.
-type OpenUrlSink = Box<dyn Fn(&str, &str) + Send + Sync>;
+type OpenUrlSink = Box<dyn Fn(&str, &str, Option<&str>) + Send + Sync>;
 
 fn open_url_sink() -> &'static std::sync::OnceLock<OpenUrlSink> {
     static S: std::sync::OnceLock<OpenUrlSink> = std::sync::OnceLock::new();
@@ -224,10 +224,10 @@ pub fn set_open_url_sink(f: OpenUrlSink) {
     let _ = open_url_sink().set(f);
 }
 
-fn fire_open_url(local: &str, url: &str) {
+fn fire_open_url(local: &str, url: &str, forward_error: Option<&str>) {
     match open_url_sink().get() {
-        Some(f) => f(local, url),
-        None => eprintln!("[remote] open-url 받았지만 받을 창이 없어요: {url}"),
+        Some(f) => f(local, url, forward_error),
+        None => eprintln!("[remote] open-url 받았지만 받을 창이 없어요"),
     }
 }
 
@@ -900,15 +900,11 @@ async fn manager(
                                             // localhost 로 연다(카사넷 P3). 공개 터널을 세우지 않는다.
                                             let (local, url, base) = (local.clone(), u.to_string(), spec.base.clone());
                                             tokio::spawn(async move {
-                                                let shown = match crate::netfwd::show_from_base(&base, &url).await {
-                                                    Some(Ok(pulled)) => pulled,
-                                                    Some(Err(e)) => {
-                                                        eprintln!("[remote] {url} 포트를 끌어오지 못해 그대로 연다: {e}");
-                                                        url
-                                                    }
-                                                    None => url,
-                                                };
-                                                fire_open_url(&local, &shown);
+                                                match crate::netfwd::show_from_base(&base, &url).await {
+                                                    Some(Ok(pulled)) => fire_open_url(&local, &pulled, None),
+                                                    Some(Err(error)) => fire_open_url(&local, &url, Some(&error)),
+                                                    None => fire_open_url(&local, &url, None),
+                                                }
                                             });
                                         }
                                     }

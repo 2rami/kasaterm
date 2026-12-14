@@ -12,6 +12,10 @@ kasa-http = { workspace = true }
 kasa-pty = { workspace = true, default-features = true }
 kasa-socket = { workspace = true, default-features = true }
 
+[target.'cfg(target_os = "linux")'.dependencies]
+serde_json = { workspace = true }
+tempfile = { workspace = true }
+
 [[bin]]
 name = "kasa-serve-web"
 path = "src/bin/serve_web.rs"

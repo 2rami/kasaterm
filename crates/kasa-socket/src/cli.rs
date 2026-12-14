@@ -61,10 +61,14 @@ fn parse_api_target(args: &mut Vec<String>) -> Result<Option<ApiTarget>> {
     Ok(Some(ApiTarget {base:base.trim_end_matches('/').to_owned(),token_file}))
 }
 
-pub fn main() {
+pub fn run_browser_opener_if_invoked() {
     if browser::invoked_as_opener() {
         std::process::exit(browser::run());
     }
+}
+
+pub fn main() {
+    run_browser_opener_if_invoked();
     match run() {
         Ok(Some(resp)) => {
             // 사람이 터미널에서 직접 쳤으면(`to 맥미니` 같은 셰임) JSON 덩어리 대신

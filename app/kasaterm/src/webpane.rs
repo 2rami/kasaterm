@@ -551,7 +551,8 @@ impl App {
             std::thread::spawn(move || {
                 let result = kasa_browser::target::open_selected_blocking(&url, &selected);
                 let message = match result {
-                    Ok(()) => format!("{selected} 브라우저로 열었어요"),
+                    Ok(None) => format!("{selected} 브라우저로 열었어요"),
+                    Ok(Some(warning)) => format!("{selected} 브라우저로 열었어요. 콜백 포트를 끌어오지 못했어요: {warning}"),
                     Err(error) => format!("{selected} 브라우저로 열지 못했어요: {error}"),
                 };
                 let _ = proxy.send_event(UserEvent::SocketToast(message));

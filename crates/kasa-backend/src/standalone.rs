@@ -33,17 +33,25 @@ use kasa_socket::sessions::{
     transcript_turns_at,
 };
 
+type UrlOpener = fn(&str, Option<&str>) -> Result<()>;
+
 pub struct StandaloneBackend {
     /// The cwd all disk lookups resolve against when a caller doesn't pass one.
     /// There's no GUI proxy to ask for the "active" pane cwd, so it's fixed at
     /// construction (from `--cwd` or the process cwd). `recent_sessions` and
     /// `session_transcript_raw` fall back to this when their `cwd` arg is None.
     root: PathBuf,
+    url_opener: Option<UrlOpener>,
 }
 
 impl StandaloneBackend {
     pub fn new(root: PathBuf) -> Self {
-        Self { root }
+        Self { root, url_opener: None }
+    }
+
+    pub fn with_url_opener(mut self, opener: UrlOpener) -> Self {
+        self.url_opener = Some(opener);
+        self
     }
 
     /// 세션 하나를 **여는** 길. 목록을 만드는 길과 갈리지 않게 한 자리로 모았다.
@@ -61,6 +69,11 @@ impl StandaloneBackend {
 }
 
 impl Backend for StandaloneBackend {
+    fn open_url(&self, url: &str, target: Option<&str>) -> Result<()> {
+        let opener = self.url_opener.ok_or_else(|| anyhow::anyhow!("open_url not supported"))?;
+        opener(url, target)
+    }
+
     fn collab_snapshot(&self, params: &serde_json::Value) -> Result<serde_json::Value> {
         kasa_collab::board_service::snapshot(params)
     }

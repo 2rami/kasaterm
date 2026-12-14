@@ -1,5 +1,5 @@
 //! `kasaterm-open` — 칸 안 CLI 가 여는 URL 을 사람이 보는 브라우저로. 칸 셰임 폴더에 kasaterm-cli 를 이 이름으로
-//! 두고 Windows 칸의 `BROWSER` 를 가리키게 한다(맥은 `open` 셰임이 같은 일을 한다). Claude Code·gh·Python 은
+//! 두고 Windows와 Linux 원격 칸의 `BROWSER` 를 가리키게 한다(맥은 `open` 셰임이 같은 일을 한다). Claude Code·gh·Python 은
 //! `BROWSER` 가 있으면 그 프로그램에 URL 하나를 넘긴다. 앱의 `/open-url` 이 그 칸을 보는 기기(거울·폰)로 돌리고,
 //! 앱에 못 닿으면 원래 브라우저로 연다 — 잃는 것이 없다.
 
@@ -98,6 +98,10 @@ fn open_natively(url: &str) -> std::io::Result<()> {
         None => {
             let mut c = std::process::Command::new(if cfg!(target_os = "macos") { "open" } else { "xdg-open" });
             c.arg(url);
+            // xdg-open can consult BROWSER again when no desktop launcher is available.
+            if cfg!(target_os = "linux") {
+                c.env_remove("BROWSER");
+            }
             c
         }
     };

@@ -340,7 +340,31 @@ fn launch_ssh(_: u16, _: &LocalUrl, _: &Target) -> std::io::Result<Child> {
     Err(std::io::Error::new(std::io::ErrorKind::Unsupported, "SSH forwarding supervisor is unavailable"))
 }
 
+async fn resolve_callback(request: ResolveRequest, port: u16) -> (StatusCode, Json<serde_json::Value>) {
+    let is_local = request.source_machine_id.as_deref().is_some_and(|id| {
+        kasa_device::mobile::machine_identity().as_deref() == Some(id)
+    });
+    if !is_local {
+        let machine = match registered_machine(&request) {
+            Ok(machine) if !machine.base.trim().is_empty() => machine,
+            Ok(_) => return (StatusCode::BAD_GATEWAY, Json(serde_json::json!({
+                "ok": false, "error": "원본 기기로 가는 길이 없어요",
+            }))),
+            Err(RouteError(status, error)) => return (status, Json(serde_json::json!({"ok":false,"error":error}))),
+        };
+        if let Some(Err(error)) = kasa_remote::netfwd::show_from_base(&machine.base, &request.url).await {
+            return (StatusCode::CONFLICT, Json(serde_json::json!({"ok":false,"error":error})));
+        }
+    }
+    (StatusCode::OK, Json(serde_json::json!(ResolveResponse {
+        ok: true, url: request.url, forwarded: !is_local, local_port: port, source_port: port,
+    })))
+}
+
 pub async fn resolve_handler(Json(request): Json<ResolveRequest>) -> impl IntoResponse {
+    if let Some(port) = kasa_remote::netfwd::loopback_callback_port(&request.url) {
+        return resolve_callback(request, port).await;
+    }
     let result = tokio::task::spawn_blocking(move || {
         let local = parse_local_url(&request.url)?;
         if request.source_machine_id.as_deref().is_some_and(|id| {
