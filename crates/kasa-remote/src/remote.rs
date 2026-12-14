@@ -588,6 +588,8 @@ pub struct Held {
     pub shell: Option<String>,
     pub shell_pid: Option<u32>,
     pub tty: Option<String>,
+    /// 셸 환경의 OSC 7577 토큰. 옛 쥐는 프로세스는 알려 주지 않는다.
+    pub resume_token: Option<String>,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -676,14 +678,15 @@ fn connect_inner(
             ));
         }),
     };
-    if let Some(Held { shell_pid, tty, .. }) = held {
+    if let Some(Held { shell_pid, tty, resume_token, .. }) = held {
         let kill = Mutex::new(Some(ktx));
         let on_close: Arc<dyn Fn() + Send + Sync> = Arc::new(move || {
             if let Some(kill) = kill.lock().unwrap().take() {
                 let _ = kill.send(());
             }
         });
-        let session = Arc::new(PtySession::start_held(opts, io, kasa_pty::HeldProcess { shell_pid, tty, on_close })?);
+        let session =
+            Arc::new(PtySession::start_held(opts, io, kasa_pty::HeldProcess { shell_pid, tty, on_close, resume_token })?);
         let _ = start_tx.send(());
         if (cols, rows) != (rc, rr) {
             let _ = session.resize(cols, rows);

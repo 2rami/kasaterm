@@ -579,7 +579,7 @@ fi\n"
 # wrapper isn't on PATH and claude runs exactly as the user configured it.\n\
 HOOKS_DIR=\"{hd}\"\n\
 SELF_DIR=$(CDPATH= cd -- \"$(dirname -- \"$0\")\" && pwd)\n\
-CLEAN_PATH=$(printf '%s' \"$PATH\" | tr ':' '\\n' | grep -vxF \"$SELF_DIR\" | grep -vE '(^|/)kasaterm-shim-[0-9]+/?$' | paste -sd: -)\n\
+CLEAN_PATH=$(printf '%s' \"$PATH\" | tr ':' '\\n' | grep -vxF \"$SELF_DIR\" | grep -vE '(^|/)kasaterm-shim-([0-9]+|held)/?$' | paste -sd: -)\n\
 REAL=$(PATH=\"$CLEAN_PATH\" command -v claude 2>/dev/null)\n\
 # 같은 디렉터리가 다른 표기로 PATH 에 남으면 위 grep 이 못 지운다 — Git Bash 는\n\
 # /tmp 를 AppData/Local/Temp 의 별칭으로 두어, PATH 엔 `/tmp/kasaterm-shim-N` 이\n\

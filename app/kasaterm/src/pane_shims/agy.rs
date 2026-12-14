@@ -92,7 +92,7 @@ pub(crate) fn install_agy_hook_shim(shim_dir: &std::path::Path) {
 # ~/.gemini 는 agents/kasaterm-*.md 만 쓴다(그 파일들은 GUI 가 부팅 때 굽는다).
 # pane 밖에선 이 래퍼가 PATH 에 없어 순정 agy 가 돈다.
 SELF_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-CLEAN_PATH=$(printf '%s' "$PATH" | tr ':' '\n' | grep -vxF "$SELF_DIR" | grep -vE '(^|/)kasaterm-shim-[0-9]+/?$' | paste -sd: -)
+CLEAN_PATH=$(printf '%s' "$PATH" | tr ':' '\n' | grep -vxF "$SELF_DIR" | grep -vE '(^|/)kasaterm-shim-([0-9]+|held)/?$' | paste -sd: -)
 REAL=$(PATH="$CLEAN_PATH" command -v agy 2>/dev/null)
 # 같은 디렉터리가 다른 표기로 PATH 에 남으면 위 grep 이 못 지운다 — Git Bash 는
 # /tmp 를 AppData/Local/Temp 의 별칭으로 두어, PATH 엔 `/tmp/kasaterm-shim-N` 이

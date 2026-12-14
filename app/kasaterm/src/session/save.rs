@@ -542,6 +542,7 @@ impl App {
                 obj.insert(crate::program_resume::SAVE_KEY.into(), resume);
             }
         }
+        crate::pty_holder::note_record(surface, obj);
     }
 
     /// Walk a live PtyLayout into the nested JSON the restore loader reads,

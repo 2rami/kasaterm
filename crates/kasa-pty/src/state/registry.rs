@@ -57,12 +57,14 @@ fn persistent() -> &'static Mutex<std::collections::HashMap<String, Arc<PtySessi
 /// 사람이 따로 없는 웹 전용 셸에만 쓴다.
 pub fn keep_session(id: &str, sess: Arc<PtySession>) {
     let watch = sess.screens.clone();
+    let mine = Arc::downgrade(&sess);
     persistent()
         .lock()
         .unwrap()
         .insert(id.to_string(), sess);
     let id = id.to_string();
-    // 셸이 끝나면 스스로 빠진다 — 안 그러면 죽은 세션이 목록에 영원히 남는다.
+    // 셸이 끝나면 스스로 빠진다 — 안 그러면 죽은 세션이 목록에 영원히 남는다. 같은 id 에 다른 세션이 앉았으면
+    // (쥐는 프로세스가 셸을 도로 쥐거나 넘겨받을 때) 그것은 남의 것이라 건드리지 않는다 — 걷으면 그 셸이 끊긴다.
     std::thread::Builder::new()
         .name(format!("pty-keep-{id}"))
         .spawn(move || {
@@ -71,7 +73,10 @@ pub fn keep_session(id: &str, sess: Arc<PtySession>) {
                     break;
                 }
             }
-            persistent().lock().unwrap().remove(&id);
+            let mut kept = persistent().lock().unwrap();
+            if kept.get(&id).is_some_and(|cur| std::sync::Weak::ptr_eq(&Arc::downgrade(cur), &mine)) {
+                kept.remove(&id);
+            }
         })
         .ok();
 }
@@ -86,4 +91,26 @@ pub fn kept_sessions() -> Vec<String> {
     let mut ids: Vec<String> = persistent().lock().unwrap().keys().cloned().collect();
     ids.sort();
     ids
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::test_support::ext_session;
+    use super::*;
+
+    /// 같은 id 에 새 세션이 앉은 뒤 옛 세션이 끝나도 새 세션은 붙들린 채여야 한다 — 쥐는 프로세스가 셸을 도로
+    /// 쥘 때 옛 세션의 끝이 새 세션을 놓아 그 셸에 끊김이 갔다.
+    #[test]
+    fn an_ended_session_does_not_release_the_one_that_replaced_it() {
+        let (old, old_events, _, _) = ext_session(20, 4);
+        let (new, _new_events, _, _) = ext_session(20, 4);
+        let id = format!("keep-replaced-{}", uuid::Uuid::new_v4().simple());
+        keep_session(&id, old.clone());
+        keep_session(&id, new.clone());
+        drop(old);
+        old_events.send(ExtEvent::Eof).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        assert!(persistent().lock().unwrap().get(&id).is_some_and(|kept| Arc::ptr_eq(kept, &new)));
+        assert!(release_session(&id));
+    }
 }

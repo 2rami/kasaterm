@@ -63,23 +63,16 @@ fn scrub_env() {
     }
 }
 
-pub(super) fn run(control: std::path::PathBuf) {
+/// 판 갈아타기 동안 제어 요청을 한 줄로 세운다 — 넘기는 사이에 새로 띄운 셸이 목록에서 빠지면 옛 프로세스와
+/// 함께 죽는다.
+static CONTROL: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// `take_over` 면 같은 자리에 떠 있는 옛 쥐는 프로세스의 셸을 fd 째 넘겨받은 뒤 그 자리를 잇는다.
+pub(super) fn run(control: std::path::PathBuf, take_over: bool) {
     scrub_env();
-    if std::os::unix::net::UnixStream::connect(&control).is_ok() {
+    if !take_over && std::os::unix::net::UnixStream::connect(&control).is_ok() {
         eprintln!("[pty-holder] {} 에 이미 떠 있다", control.display());
         return;
-    }
-    let _ = std::fs::remove_file(&control);
-    let listener = match std::os::unix::net::UnixListener::bind(&control) {
-        Ok(l) => l,
-        Err(e) => {
-            eprintln!("[pty-holder] {} 를 못 열었다: {e}", control.display());
-            return;
-        }
-    };
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = std::fs::set_permissions(&control, std::fs::Permissions::from_mode(0o600));
     }
     let last_login_dir = control.parent().map(|d| d.to_path_buf());
     kasa_pty::set_host_policy(kasa_pty::HostPolicy {
@@ -92,12 +85,51 @@ pub(super) fn run(control: std::path::PathBuf) {
         Ok(port) => port,
         Err(e) => {
             eprintln!("[pty-holder] /term/ws 를 못 열었다: {e}");
-            let _ = std::fs::remove_file(&control);
             return;
         }
     };
+    // 새 자리에 먼저 열어 두고 이름만 바꿔 끼운다 — 옛 프로세스가 끝나는 사이에도 앱의 연결이 늘 받는 쪽을 만난다.
+    let staged = control.with_extension(format!("sock.{}", std::process::id()));
+    let _ = std::fs::remove_file(&staged);
+    let listener = match std::os::unix::net::UnixListener::bind(&staged) {
+        Ok(l) => l,
+        Err(e) => {
+            eprintln!("[pty-holder] {} 를 못 열었다: {e}", staged.display());
+            return;
+        }
+    };
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&staged, std::fs::Permissions::from_mode(0o600));
+    }
+    let old = if take_over {
+        match take_over_from(&control) {
+            Ok((n, old)) => {
+                eprintln!("[pty-holder] 옛 쥐는 프로세스에서 셸 {n}개를 넘겨받았다");
+                Some(old)
+            }
+            Err(e) => {
+                // 옛 프로세스는 셸을 도로 쥐고 계속 돈다. 이 프로세스는 자리를 뺏지 않고 물러난다.
+                eprintln!("[pty-holder] 넘겨받기 실패 — 옛 쥐는 프로세스를 그대로 둔다: {e:#}");
+                let _ = std::fs::remove_file(&staged);
+                return;
+            }
+        }
+    } else {
+        None
+    };
+    if let Err(e) = std::fs::rename(&staged, &control) {
+        eprintln!("[pty-holder] {} 로 옮기지 못했다: {e}", control.display());
+        let _ = std::fs::remove_file(&staged);
+        return;
+    }
+    let owned = socket_inode(&control);
+    // 자리를 이은 뒤에야 옛 프로세스를 보낸다 — 먼저 보내면 그 사이 앱의 hello 가 빈 자리를 만나 셸을 버린다.
+    if let Some(mut old) = old {
+        let _ = writeln!(old, "{}", serde_json::json!({ "method": "exported", "params": {} }));
+    }
     let _ = std::fs::write(control.with_file_name("pty-holder.pid"), std::process::id().to_string());
-    eprintln!("[pty-holder] pid {} proto {} port {port}", std::process::id(), super::PROTO);
+    eprintln!("[pty-holder] pid {} proto {} build {} port {port}", std::process::id(), super::PROTO, super::build_id());
     let idle_control = control.clone();
     std::thread::Builder::new()
         .name("pty-holder-idle".into())
@@ -108,8 +140,12 @@ pub(super) fn run(control: std::path::PathBuf) {
                 if kasa_pty::kept_sessions().is_empty() {
                     let since = *empty_since.get_or_insert_with(std::time::Instant::now);
                     if since.elapsed() >= IDLE_EXIT {
+                        let _guard = CONTROL.lock().unwrap_or_else(|e| e.into_inner());
                         eprintln!("[pty-holder] 셸이 없어 끝낸다");
-                        let _ = std::fs::remove_file(&idle_control);
+                        // 그 사이 다음 판이 자리를 이었으면 그 소켓은 남의 것이다.
+                        if owned.is_some() && socket_inode(&idle_control) == owned {
+                            let _ = std::fs::remove_file(&idle_control);
+                        }
                         std::process::exit(0);
                     }
                 } else {
@@ -124,6 +160,8 @@ pub(super) fn run(control: std::path::PathBuf) {
         "port": port,
         "key": key,
         "version": env!("CARGO_PKG_VERSION"),
+        "build": super::build_id(),
+        "handoff": HANDOFF,
     });
     for stream in listener.incoming() {
         let Ok(stream) = stream else { continue };
@@ -134,21 +172,246 @@ pub(super) fn run(control: std::path::PathBuf) {
     }
 }
 
+/// `export` 의 모양. 판이 바뀌어도 이 모양은 그대로 둔다 — 옛 판이 내놓은 것을 새 판이 읽어야 한다.
+const HANDOFF: u64 = 1;
+
+fn socket_inode(path: &std::path::Path) -> Option<(u64, u64)> {
+    use std::os::unix::fs::MetadataExt;
+    std::fs::symlink_metadata(path).ok().map(|m| (m.dev(), m.ino()))
+}
+
 fn serve(stream: std::os::unix::net::UnixStream, hello: &serde_json::Value) {
     let Ok(mut out) = stream.try_clone() else { return };
-    for line in BufReader::new(stream).lines() {
-        let Ok(line) = line else { return };
+    let mut reader = BufReader::new(stream);
+    loop {
+        let mut line = String::new();
+        if !matches!(reader.read_line(&mut line), Ok(n) if n > 0) {
+            return;
+        }
+        let guard = CONTROL.lock().unwrap_or_else(|e| e.into_inner());
         let reply = match serde_json::from_str::<serde_json::Value>(&line) {
+            Ok(req) if req["method"].as_str() == Some("export") => {
+                match export(&mut out, &mut reader, kept()) {
+                    // 셸은 넘겨받은 쪽이 쥔다. 소멸자를 돌리지 않고 끝내야 셸에 EOF 가 가지 않는다.
+                    Ok(n) => {
+                        eprintln!("[pty-holder] 셸 {n}개를 다음 판에 넘기고 끝낸다");
+                        std::process::exit(0);
+                    }
+                    Err(e) => {
+                        eprintln!("[pty-holder] 넘기기 실패 — 셸을 도로 쥔다: {e:#}");
+                        return;
+                    }
+                }
+            }
             Ok(req) => match handle(req["method"].as_str().unwrap_or_default(), &req["params"], hello) {
                 Ok(result) => serde_json::json!({ "ok": true, "result": result }),
                 Err(e) => serde_json::json!({ "ok": false, "error": format!("{e:#}") }),
             },
             Err(e) => serde_json::json!({ "ok": false, "error": format!("bad request: {e}") }),
         };
+        drop(guard);
         if writeln!(out, "{reply}").is_err() {
             return;
         }
     }
+}
+
+/// 쥔 셸을 모두 다음 판에 넘긴다: 읽기를 세우고, 화면·정체를 한 줄로, master fd 를 하나씩 SCM_RIGHTS 로 보낸 뒤
+/// 받은 쪽이 자리를 이었다는 답(`exported`)을 기다린다. 답이 안 오면 같은 fd 로 셸을 도로 쥔다 — 읽기 스레드는
+/// 다시 세울 수 없어 입양 길로 새 세션을 만든다.
+fn kept() -> Vec<(String, Arc<kasa_pty::PtySession>)> {
+    kasa_pty::kept_sessions()
+        .into_iter()
+        .filter_map(|id| kasa_pty::lookup_session(&id).filter(|s| !s.output_closed()).map(|s| (id, s)))
+        .collect()
+}
+
+fn export(
+    out: &mut std::os::unix::net::UnixStream,
+    reader: &mut BufReader<std::os::unix::net::UnixStream>,
+    sessions: Vec<(String, Arc<kasa_pty::PtySession>)>,
+) -> anyhow::Result<usize> {
+    let fds = sessions
+        .iter()
+        .map(|(id, s)| s.master_raw_fd().ok_or_else(|| anyhow::anyhow!("{id} 의 master fd 가 없다")))
+        .collect::<anyhow::Result<Vec<_>>>()?;
+    for (_, s) in &sessions {
+        s.stop_reader();
+    }
+    // 읽기 스레드는 다음 poll 틱(≤250ms)에 물러난다. 그 뒤 화면을 떠야 마지막 출력까지 담긴다.
+    std::thread::sleep(std::time::Duration::from_millis(400));
+    let rows: Vec<serde_json::Value> = sessions.iter().map(|(id, s)| exported_row(id, s)).collect();
+    let sent = (|| -> anyhow::Result<()> {
+        writeln!(out, "{}", serde_json::json!({ "ok": true, "result": { "handoff": HANDOFF, "sessions": rows } }))?;
+        for fd in &fds {
+            send_fd(out, *fd)?;
+        }
+        out.set_read_timeout(Some(std::time::Duration::from_secs(20)))?;
+        let mut ack = String::new();
+        reader.read_line(&mut ack)?;
+        let ack: serde_json::Value = serde_json::from_str(&ack).unwrap_or_default();
+        anyhow::ensure!(ack["method"].as_str() == Some("exported"), "다음 판이 자리를 잇지 못했다");
+        Ok(())
+    })();
+    match sent {
+        Ok(()) => {
+            for (_, s) in &sessions {
+                s.disarm_kill();
+            }
+            Ok(sessions.len())
+        }
+        Err(e) => {
+            for ((id, s), row) in sessions.iter().zip(&rows) {
+                if let Err(e) = readopt(id, s, row) {
+                    eprintln!("[pty-holder] {id} 를 도로 쥐지 못했다: {e:#}");
+                }
+            }
+            Err(e)
+        }
+    }
+}
+
+fn exported_row(id: &str, s: &kasa_pty::PtySession) -> serde_json::Value {
+    use base64::Engine as _;
+    let (screen, (cols, rows)) = s.sized_snapshot_bytes();
+    serde_json::json!({
+        "id": id,
+        "shell": s.shell_program(),
+        "shell_pid": s.shell_pid(),
+        "tty": s.tty(),
+        "cols": cols,
+        "rows": rows,
+        "resume_token": s.resume_token(),
+        "resume": super::records_json(&s.resume_records()),
+        "screen": base64::engine::general_purpose::STANDARD.encode(screen),
+    })
+}
+
+fn readopt(id: &str, old: &Arc<kasa_pty::PtySession>, row: &serde_json::Value) -> anyhow::Result<()> {
+    let fd = old.master_raw_fd().ok_or_else(|| anyhow::anyhow!("master fd 가 없다"))?;
+    let dup = unsafe { libc::dup(fd) };
+    anyhow::ensure!(dup >= 0, "dup 실패");
+    let owned = unsafe { <std::os::fd::OwnedFd as std::os::fd::FromRawFd>::from_raw_fd(dup) };
+    adopt(row, owned)?;
+    old.disarm_kill();
+    eprintln!("[pty-holder] {id} 를 도로 쥐었다");
+    Ok(())
+}
+
+/// 넘겨받은 한 줄과 fd 로 같은 id 의 세션을 세운다. 옛 판과 새 판 어느 쪽이 불러도 같은 길이다.
+fn adopt(row: &serde_json::Value, fd: std::os::fd::OwnedFd) -> anyhow::Result<Arc<kasa_pty::PtySession>> {
+    use base64::Engine as _;
+    let id = row["id"].as_str().ok_or_else(|| anyhow::anyhow!("id 가 없다"))?.to_string();
+    let screen = row["screen"]
+        .as_str()
+        .map(|b| base64::engine::general_purpose::STANDARD.decode(b))
+        .transpose()?
+        .unwrap_or_default();
+    let text = |k: &str| row[k].as_str().map(str::to_string);
+    let session = Arc::new(kasa_pty::PtySession::adopt_live(
+        kasa_pty::PtyOptions {
+            shell: text("shell"),
+            cols: row["cols"].as_u64().unwrap_or(80).clamp(2, u16::MAX as u64) as u16,
+            rows: row["rows"].as_u64().unwrap_or(24).clamp(1, u16::MAX as u64) as u16,
+            pane_id: id.clone(),
+            ..Default::default()
+        },
+        fd,
+        kasa_pty::Adoption {
+            child_pid: row["shell_pid"].as_u64().map(|p| p as u32),
+            tty: text("tty"),
+            screen,
+            resume_token: text("resume_token"),
+        },
+    )?);
+    session.seed_resume_records(super::records_from_json(&row["resume"]));
+    kasa_pty::register_session(&id, &session);
+    kasa_pty::keep_session(&id, session.clone());
+    Ok(session)
+}
+
+/// 옛 쥐는 프로세스에 `export` 를 청해 셸을 모두 넘겨받는다. 돌려주는 연결로 자리를 이었다는 답을 보낸다.
+fn take_over_from(control: &std::path::Path) -> anyhow::Result<(usize, std::os::unix::net::UnixStream)> {
+    use std::io::Read;
+    let mut stream = std::os::unix::net::UnixStream::connect(control)?;
+    stream.set_read_timeout(Some(std::time::Duration::from_secs(20)))?;
+    writeln!(stream, "{}", serde_json::json!({ "method": "export", "params": {} }))?;
+    // 줄 뒤에 fd 를 실은 바이트가 따라온다. 버퍼로 읽으면 그 바이트를 일반 읽기로 삼켜 fd 를 잃는다.
+    let mut line = Vec::new();
+    let mut byte = [0u8; 1];
+    while byte[0] != b'\n' {
+        anyhow::ensure!(stream.read(&mut byte)? == 1, "옛 쥐는 프로세스가 답 없이 닫았다");
+        line.push(byte[0]);
+    }
+    let reply: serde_json::Value = serde_json::from_slice(&line)?;
+    anyhow::ensure!(reply["ok"].as_bool() == Some(true), "{}", reply["error"].as_str().unwrap_or("export 실패"));
+    let rows = reply["result"]["sessions"].as_array().cloned().unwrap_or_default();
+    let mut adopted = Vec::new();
+    let taken = rows.iter().try_for_each(|row| -> anyhow::Result<()> {
+        adopted.push(adopt(row, recv_fd(&stream)?)?);
+        Ok(())
+    });
+    if let Err(e) = taken {
+        // 답을 못 받은 옛 프로세스가 셸을 도로 쥔다. 여기서 읽거나 놓으면 출력을 가로채거나 셸에 끊김(SIGHUP)이 간다.
+        for session in &adopted {
+            session.stop_reader();
+            session.disarm_kill();
+        }
+        return Err(e);
+    }
+    Ok((adopted.len(), stream))
+}
+
+fn send_fd(sock: &std::os::unix::net::UnixStream, fd: std::os::fd::RawFd) -> std::io::Result<()> {
+    use std::os::fd::AsRawFd;
+    let mut byte = [0u8; 1];
+    let mut iov = libc::iovec { iov_base: byte.as_mut_ptr().cast(), iov_len: 1 };
+    let space = unsafe { libc::CMSG_SPACE(std::mem::size_of::<std::os::fd::RawFd>() as u32) } as usize;
+    let mut control = vec![0u8; space];
+    let mut msg: libc::msghdr = unsafe { std::mem::zeroed() };
+    msg.msg_iov = &mut iov;
+    msg.msg_iovlen = 1;
+    msg.msg_control = control.as_mut_ptr().cast();
+    msg.msg_controllen = space as _;
+    unsafe {
+        let cmsg = libc::CMSG_FIRSTHDR(&msg);
+        (*cmsg).cmsg_level = libc::SOL_SOCKET;
+        (*cmsg).cmsg_type = libc::SCM_RIGHTS;
+        (*cmsg).cmsg_len = libc::CMSG_LEN(std::mem::size_of::<std::os::fd::RawFd>() as u32) as _;
+        std::ptr::write_unaligned(libc::CMSG_DATA(cmsg).cast::<std::os::fd::RawFd>(), fd);
+        if libc::sendmsg(sock.as_raw_fd(), &msg, 0) != 1 {
+            return Err(std::io::Error::last_os_error());
+        }
+    }
+    Ok(())
+}
+
+fn recv_fd(sock: &std::os::unix::net::UnixStream) -> anyhow::Result<std::os::fd::OwnedFd> {
+    use std::os::fd::{AsRawFd, FromRawFd};
+    let mut byte = [0u8; 1];
+    let mut iov = libc::iovec { iov_base: byte.as_mut_ptr().cast(), iov_len: 1 };
+    let space = unsafe { libc::CMSG_SPACE(std::mem::size_of::<std::os::fd::RawFd>() as u32) } as usize;
+    let mut control = vec![0u8; space];
+    let mut msg: libc::msghdr = unsafe { std::mem::zeroed() };
+    msg.msg_iov = &mut iov;
+    msg.msg_iovlen = 1;
+    msg.msg_control = control.as_mut_ptr().cast();
+    msg.msg_controllen = space as _;
+    let fd = unsafe {
+        let n = libc::recvmsg(sock.as_raw_fd(), &mut msg, 0);
+        anyhow::ensure!(n == 1, "fd 를 못 받았다({})", std::io::Error::last_os_error());
+        let cmsg = libc::CMSG_FIRSTHDR(&msg);
+        anyhow::ensure!(
+            !cmsg.is_null() && (*cmsg).cmsg_level == libc::SOL_SOCKET && (*cmsg).cmsg_type == libc::SCM_RIGHTS,
+            "fd 가 실리지 않았다"
+        );
+        std::ptr::read_unaligned(libc::CMSG_DATA(cmsg).cast::<std::os::fd::RawFd>())
+    };
+    // 이 프로세스가 띄우는 셸에 넘겨받은 master 가 새지 않게.
+    unsafe {
+        libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC);
+    }
+    Ok(unsafe { std::os::fd::OwnedFd::from_raw_fd(fd) })
 }
 
 fn handle(method: &str, params: &serde_json::Value, hello: &serde_json::Value) -> anyhow::Result<serde_json::Value> {
@@ -183,6 +446,7 @@ fn handle(method: &str, params: &serde_json::Value, hello: &serde_json::Value) -
             kasa_pty::keep_session(&id, session.clone());
             Ok(serde_json::json!({
                 "id": id, "shell": session.shell_program(), "shell_pid": session.shell_pid(), "tty": session.tty(),
+                "resume_token": session.resume_token(),
             }))
         }
         "list" => Ok(kasa_pty::kept_sessions()
@@ -196,6 +460,8 @@ fn handle(method: &str, params: &serde_json::Value, hello: &serde_json::Value) -
                     "tty": session.tty(),
                     "alive": !session.output_closed(),
                     "size": session.size(),
+                    "resume_token": session.resume_token(),
+                    "resume": super::records_json(&session.resume_records()),
                 }))
             })
             .collect()),
@@ -256,7 +522,7 @@ mod tests {
                 pane,
                 60,
                 10,
-                kasa_remote::remote::Held { shell: Some("/bin/sh".into()), shell_pid: None, tty: None },
+                kasa_remote::remote::Held { shell: Some("/bin/sh".into()), shell_pid: None, tty: None, resume_token: None },
             )
         };
         let status = |query: &str| {
@@ -285,5 +551,99 @@ mod tests {
 
         again.terminate_local();
         wait_for("닫으면 쥐는 쪽 셸이 끝난다", || !kasa_pty::kept_sessions().contains(&id));
+    }
+
+    fn spawned(mark: &str) -> (String, Arc<kasa_pty::PtySession>, u32) {
+        let reply = handle(
+            "spawn",
+            &serde_json::json!({ "shell": "/bin/sh", "cols": 60, "rows": 10, "env": [["PS1", "$ "]] }),
+            &serde_json::json!({}),
+        )
+        .unwrap();
+        let id = reply["id"].as_str().unwrap().to_string();
+        assert!(reply["resume_token"].is_string(), "앱 쪽 사본이 7577 보고를 함께 받으려면 토큰이 와야 한다");
+        let session = kasa_pty::lookup_session(&id).unwrap();
+        session.send_bytes(format!("MARK={mark}; echo before-$MARK\r").as_bytes()).unwrap();
+        wait_for("셸 출력이 와야 한다", || session.visible_text(10).contains(&format!("before-{mark}")));
+        let pid = session.shell_pid().unwrap();
+        (id, session, pid)
+    }
+
+    fn export_once(
+        path: &std::path::Path,
+        sessions: Vec<(String, Arc<kasa_pty::PtySession>)>,
+    ) -> std::thread::JoinHandle<anyhow::Result<usize>> {
+        let listener = std::os::unix::net::UnixListener::bind(path).unwrap();
+        std::thread::spawn(move || {
+            let (stream, _) = listener.accept()?;
+            let mut out = stream.try_clone()?;
+            let mut reader = BufReader::new(stream);
+            let mut request = String::new();
+            reader.read_line(&mut request)?;
+            export(&mut out, &mut reader, sessions)
+        })
+    }
+
+    fn reaped(pid: u32) -> bool {
+        (0..60).any(|_| {
+            let mut status = 0;
+            let done = unsafe { libc::waitpid(pid as i32, &mut status, libc::WNOHANG) } == pid as i32;
+            if !done {
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+            done
+        })
+    }
+
+    /// 판 갈아타기: 돌던 셸이 같은 pid·같은 변수로 새 판에 넘어가고, 화면도 다음 출력 전부터 그대로다.
+    #[test]
+    fn handoff_moves_a_live_shell_and_its_screen_to_the_next_holder() {
+        let (id, before, pid) = spawned("handoff-7");
+        let dir = std::env::temp_dir().join(format!("kt-handoff-{}", uuid::Uuid::new_v4().simple()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("c.sock");
+        let old = export_once(&path, vec![(id.clone(), before.clone())]);
+        let (n, mut ack) = take_over_from(&path).unwrap();
+        assert_eq!(n, 1);
+        writeln!(ack, "{}", serde_json::json!({ "method": "exported" })).unwrap();
+        assert_eq!(old.join().unwrap().unwrap(), 1);
+        let after = kasa_pty::lookup_session(&id).unwrap();
+        assert!(!Arc::ptr_eq(&after, &before), "새 판의 세션이 같은 id 를 이어야 한다");
+        assert!(after.visible_text(10).contains("before-handoff-7"), "넘겨받은 화면이 다음 출력 전에도 있어야 한다");
+        assert!(after.resume_token().is_some(), "7577 토큰도 넘어와야 한다");
+        drop(before);
+        after.send_bytes(b"echo after-$MARK-$$\r").unwrap();
+        wait_for("같은 셸이 새 판에서 답해야 한다", || after.visible_text(10).contains(&format!("after-handoff-7-{pid}")));
+        handle("close", &serde_json::json!({ "id": id }), &serde_json::json!({})).unwrap();
+        assert!(reaped(pid), "넘겨받은 셸도 close 로 끝나야 한다");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// 받는 쪽이 자리를 잇지 못하면(답 없이 끊김) 옛 쪽이 같은 fd 로 셸을 도로 쥔다 — 셸도 화면도 잃지 않는다.
+    #[test]
+    fn a_failed_handoff_leaves_the_shell_with_the_old_holder() {
+        let (id, before, pid) = spawned("stays-3");
+        let dir = std::env::temp_dir().join(format!("kt-handoff-{}", uuid::Uuid::new_v4().simple()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("c.sock");
+        let old = export_once(&path, vec![(id.clone(), before.clone())]);
+        let (_, ack) = take_over_from(&path).unwrap();
+        // 받는 쪽이 죽은 것과 같다 — 그 프로세스의 세션은 읽지도, 소멸자를 돌리지도 않고 사라진다.
+        let dead = kasa_pty::lookup_session(&id).unwrap();
+        dead.stop_reader();
+        dead.disarm_kill();
+        std::thread::sleep(std::time::Duration::from_millis(400));
+        drop(dead);
+        drop(ack);
+        assert!(old.join().unwrap().is_err());
+        let kept = kasa_pty::lookup_session(&id).unwrap();
+        assert!(!Arc::ptr_eq(&kept, &before));
+        drop(before);
+        assert!(kept.visible_text(10).contains("before-stays-3"));
+        kept.send_bytes(b"echo still-$MARK-$$\r").unwrap();
+        wait_for("옛 쪽이 같은 셸을 계속 쥐어야 한다", || kept.visible_text(10).contains(&format!("still-stays-3-{pid}")));
+        handle("close", &serde_json::json!({ "id": id }), &serde_json::json!({})).unwrap();
+        assert!(reaped(pid));
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

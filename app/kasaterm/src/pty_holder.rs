@@ -9,10 +9,17 @@ mod holder;
 
 use std::sync::{Arc, Mutex, Weak};
 
-/// 제어 소켓 규약의 판. 다르면 새 칸은 이 프로세스에 맡기지 않고 앱이 직접 쥔다.
+/// 제어 소켓 규약의 판. 다르면 새 칸은 이 프로세스에 맡기지 않고 앱이 직접 쥔다(넘겨받기로 판을 맞추지 못할 때).
 const PROTO: u64 = 1;
 #[cfg(unix)]
 const ARG: &str = "--pty-holder";
+#[cfg(unix)]
+const TAKE_OVER: &str = "--take-over";
+
+/// 이 실행 파일의 판. 쥐는 프로세스와 다르면 PTY·VT 고침이 붙은 칸에 들어가지 않으므로 넘겨받기로 갈아탄다.
+pub(crate) fn build_id() -> String {
+    format!("{}+{}", env!("CARGO_PKG_VERSION"), env!("KASATERM_GIT_REV"))
+}
 
 /// 설정 `pty_holder`(기본 false). 리그는 `KASATERM_PTY_HOLDER=1|0` 으로 덮는다.
 pub(crate) fn enabled() -> bool {
@@ -33,9 +40,10 @@ pub(crate) fn run_if_invoked(args: &[std::ffi::OsString]) -> bool {
     if args.first().map(|a| a.as_os_str()) != Some(std::ffi::OsStr::new(ARG)) {
         return false;
     }
+    let take_over = args.get(2).is_some_and(|a| a.as_os_str() == std::ffi::OsStr::new(TAKE_OVER));
     match args.get(1) {
-        Some(sock) => holder::run(std::path::PathBuf::from(sock)),
-        None => eprintln!("usage: kasaterm {ARG} <control socket>"),
+        Some(sock) => holder::run(std::path::PathBuf::from(sock), take_over),
+        None => eprintln!("usage: kasaterm {ARG} <control socket> [{TAKE_OVER}]"),
     }
     true
 }
@@ -58,13 +66,36 @@ fn app_alias_path() -> Option<std::path::PathBuf> {
 
 #[derive(Clone)]
 struct HolderInfo {
+    pid: u32,
     port: u16,
     key: String,
+    proto: u64,
+    build: String,
+    /// 옛 판이 `export` 로 셸을 넘길 수 있는가.
+    handoff: bool,
+}
+
+impl HolderInfo {
+    fn from_hello(v: &serde_json::Value) -> anyhow::Result<Self> {
+        Ok(Self {
+            pid: v["pid"].as_u64().ok_or_else(|| anyhow::anyhow!("pid 가 없다"))? as u32,
+            port: v["port"].as_u64().ok_or_else(|| anyhow::anyhow!("포트가 없다"))? as u16,
+            key: v["key"].as_str().ok_or_else(|| anyhow::anyhow!("열쇠가 없다"))?.to_string(),
+            proto: v["proto"].as_u64().unwrap_or_default(),
+            build: v["build"].as_str().unwrap_or_default().to_string(),
+            handoff: v["handoff"].as_u64() == Some(1),
+        })
+    }
 }
 
 struct HeldEntry {
     holder_id: String,
+    /// 붙을 때의 쥐는 프로세스. 칸이 끝났을 때 이 프로세스가 아직 그 자리에 있는지로 「셸이 끝남」과
+    /// 「쥐는 프로세스가 죽음」을 가른다.
+    holder_pid: u32,
     session: Weak<kasa_pty::PtySession>,
+    /// 마지막 세션 저장이 이 칸에 실은 것 — 쥐는 프로세스가 죽은 뒤엔 셸·프로그램이 없어 다시 잴 수 없다.
+    record: Option<serde_json::Value>,
 }
 
 /// 앱 칸 번호 → 쥐는 쪽 세션. 세션 저장이 읽는다.
@@ -101,13 +132,7 @@ pub(crate) fn start_local(opts: kasa_pty::PtyOptions) -> anyhow::Result<Arc<kasa
 
 /// 재시작 복원 — 저장된 쥐는 쪽 세션이 살아 있으면 다시 붙는다. 없으면 None 이고 복원은 예전 길로 간다.
 pub(crate) fn reattach(pane: &str, holder_id: &str, cols: u16, rows: u16) -> Option<Arc<kasa_pty::PtySession>> {
-    let info = match control_path().map(|p| request(&p, "hello", serde_json::json!({}))) {
-        Some(Ok(v)) if v["proto"].as_u64() == Some(PROTO) => HolderInfo {
-            port: v["port"].as_u64()? as u16,
-            key: v["key"].as_str()?.to_string(),
-        },
-        _ => return None,
-    };
+    let info = current_holder(false).ok().filter(|info| info.proto == PROTO)?;
     let listed = request(&control_path()?, "list", serde_json::json!({})).ok()?;
     let row = listed.as_array()?.iter().find(|r| r["id"].as_str() == Some(holder_id))?;
     if row["alive"].as_bool() != Some(true) {
@@ -115,12 +140,51 @@ pub(crate) fn reattach(pane: &str, holder_id: &str, cols: u16, rows: u16) -> Opt
     }
     point_app_alias();
     match attach(&info, pane, holder_id, cols, rows, held_process(row)) {
-        Ok(session) => Some(session),
+        Ok(session) => {
+            // 앱이 꺼져 있던 동안 온 보고는 바이트로 다시 오지 않는다 — 쥐는 쪽이 받아 둔 것을 이어받는다.
+            session.seed_resume_records(records_from_json(&row["resume"]));
+            Some(session)
+        }
         Err(e) => {
             eprintln!("[pty-holder] {pane} 다시 붙기 실패: {e:#}");
             None
         }
     }
+}
+
+/// 칸의 출력이 끝났을 때, 셸이 스스로 끝난 것이 아니라 그 칸을 쥔 프로세스가 죽은 것인가. 그 프로세스가 빠진
+/// 자리를 제어 소켓으로 본다 — 죽은 프로세스는 소켓을 받지 못하고, 그 사이 새로 뜬 쥐는 프로세스는 pid 가 다르다.
+/// pid 만 보면 아직 거두지 않은 좀비가 살아 있는 것처럼 보인다.
+pub(crate) fn holder_lost(pane: &str, session: &Arc<kasa_pty::PtySession>) -> bool {
+    let pid = {
+        let map = held().lock().unwrap();
+        match map.get(pane) {
+            Some(entry) if entry.session.upgrade().is_some_and(|s| Arc::ptr_eq(&s, session)) => entry.holder_pid,
+            _ => return false,
+        }
+    };
+    let Some(path) = control_path() else { return true };
+    match request_within(&path, "hello", serde_json::json!({}), std::time::Duration::from_secs(1)) {
+        Ok(v) => v["pid"].as_u64() != Some(u64::from(pid)),
+        Err(_) => true,
+    }
+}
+
+/// 세션 저장이 칸 기록을 만들 때마다 붙은 칸 것만 남겨 둔다. 스크롤백은 되살릴 때 앱 쪽 사본에서 다시 뜬다.
+pub(crate) fn note_record(pane: &str, record: &serde_json::Map<String, serde_json::Value>) {
+    if !record.contains_key("held") {
+        return;
+    }
+    if let Some(entry) = held().lock().unwrap().get_mut(pane) {
+        let mut kept = record.clone();
+        kept.remove("scrollback");
+        entry.record = Some(serde_json::Value::Object(kept));
+    }
+}
+
+/// 쥐는 프로세스가 죽어 그 칸을 다시 세울 때 쓸 마지막 기록을 꺼내고 칸을 명부에서 뺀다.
+pub(crate) fn take_lost(pane: &str) -> Option<serde_json::Value> {
+    held().lock().unwrap().remove(pane).and_then(|entry| entry.record)
 }
 
 /// 다시 붙지 않을 세션을 끝낸다 — 복원이 다른 길을 고르면 쥐는 쪽 셸이 주인 없이 남는다.
@@ -131,7 +195,8 @@ pub(crate) fn discard(holder_id: &str) {
 }
 
 fn spawn_held(opts: &kasa_pty::PtyOptions) -> anyhow::Result<Arc<kasa_pty::PtySession>> {
-    let info = ensure_holder()?;
+    let info = current_holder(true)?;
+    anyhow::ensure!(info.proto == PROTO, "쥐는 프로세스 판이 다르다({})", info.proto);
     point_app_alias();
     let reply = request(
         &control_path().ok_or_else(|| anyhow::anyhow!("세션 폴더를 모른다"))?,
@@ -154,7 +219,37 @@ fn held_process(row: &serde_json::Value) -> kasa_remote::remote::Held {
         shell: row["shell"].as_str().map(str::to_string),
         shell_pid: row["shell_pid"].as_u64().map(|p| p as u32),
         tty: row["tty"].as_str().map(str::to_string),
+        resume_token: row["resume_token"].as_str().map(str::to_string),
     }
+}
+
+/// 제어 소켓·`export` 로 오가는 OSC 7577 기록.
+fn records_json(records: &[kasa_pty::ResumeRecord]) -> serde_json::Value {
+    records
+        .iter()
+        .map(|r| {
+            serde_json::json!({
+                "pid": r.pid, "started": r.started, "argv": r.argv, "cwd": r.cwd, "time": r.time, "depth": r.depth,
+            })
+        })
+        .collect()
+}
+
+fn records_from_json(v: &serde_json::Value) -> Vec<kasa_pty::ResumeRecord> {
+    v.as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|r| {
+            Some(kasa_pty::ResumeRecord {
+                pid: r["pid"].as_u64()? as u32,
+                started: r["started"].as_u64(),
+                argv: serde_json::from_value(r["argv"].clone()).ok().filter(|a: &Vec<String>| !a.is_empty())?,
+                cwd: r["cwd"].as_str().map(str::to_string),
+                time: r["time"].as_u64()?,
+                depth: r["depth"].as_u64()? as u32,
+            })
+        })
+        .collect()
 }
 
 fn attach(
@@ -175,7 +270,12 @@ fn attach(
     let remote = kasa_remote::remote::connect_held(spec, pane, cols, rows, process)?;
     held().lock().unwrap().insert(
         pane.to_string(),
-        HeldEntry { holder_id: holder_id.to_string(), session: Arc::downgrade(&remote.session) },
+        HeldEntry {
+            holder_id: holder_id.to_string(),
+            holder_pid: info.pid,
+            session: Arc::downgrade(&remote.session),
+            record: None,
+        },
     );
     Ok(remote.session)
 }
@@ -224,20 +324,28 @@ fn point_app_alias() {
 #[cfg(not(unix))]
 fn point_app_alias() {}
 
-fn ensure_holder() -> anyhow::Result<HolderInfo> {
+/// 지금 이 세션 폴더의 쥐는 프로세스. 판이 다르고 옛 판이 넘길 줄 알면, 이 앱이 아직 아무 칸도 붙이지 않은 첫
+/// 만남에 새 판으로 갈아탄다 — 붙은 칸이 있으면 그 연결이 끊겨 칸이 끝난 것으로 보인다. `launch` 면 없을 때 띄운다.
+fn current_holder(launch: bool) -> anyhow::Result<HolderInfo> {
+    static CHECKED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
     let path = control_path().ok_or_else(|| anyhow::anyhow!("세션 폴더를 모른다"))?;
-    let hello = |path: &std::path::Path| -> anyhow::Result<HolderInfo> {
-        let v = request(path, "hello", serde_json::json!({}))?;
-        anyhow::ensure!(v["proto"].as_u64() == Some(PROTO), "쥐는 프로세스 판이 다르다({})", v["proto"]);
-        Ok(HolderInfo {
-            port: v["port"].as_u64().ok_or_else(|| anyhow::anyhow!("포트가 없다"))? as u16,
-            key: v["key"].as_str().ok_or_else(|| anyhow::anyhow!("열쇠가 없다"))?.to_string(),
-        })
-    };
+    let hello = |path: &std::path::Path| request(path, "hello", serde_json::json!({})).and_then(|v| HolderInfo::from_hello(&v));
     if let Ok(info) = hello(&path) {
+        let first = !CHECKED.swap(true, std::sync::atomic::Ordering::AcqRel);
+        if first && info.build != build_id() && info.handoff && attached_none() {
+            match upgrade(&path, &info) {
+                Ok(next) => {
+                    eprintln!("[pty-holder] 판 갈아타기 {} → {} (pid {} → {})", info.build, next.build, info.pid, next.pid);
+                    return Ok(next);
+                }
+                Err(e) => eprintln!("[pty-holder] 판 갈아타기 실패 — 옛 판을 그대로 쓴다: {e:#}"),
+            }
+        }
         return Ok(info);
     }
-    launch_holder(&path)?;
+    anyhow::ensure!(launch, "쥐는 프로세스가 없다");
+    CHECKED.store(true, std::sync::atomic::Ordering::Release);
+    launch_holder(&path, false)?;
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
     loop {
         match hello(&path) {
@@ -248,8 +356,30 @@ fn ensure_holder() -> anyhow::Result<HolderInfo> {
     }
 }
 
+fn attached_none() -> bool {
+    held().lock().unwrap().values().all(|entry| entry.session.strong_count() == 0)
+}
+
+/// 이 실행 파일로 새 쥐는 프로세스를 띄워 옛 것의 셸을 fd 째 넘겨받게 한다. 새 것이 자리를 이으면 hello 의 pid 가
+/// 바뀐다. 넘겨받기가 실패하면 새 것은 그냥 끝나고 옛 것이 셸을 도로 쥔다.
+fn upgrade(path: &std::path::Path, old: &HolderInfo) -> anyhow::Result<HolderInfo> {
+    let exited = launch_holder(path, true)?;
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    loop {
+        if let Ok(info) = request(path, "hello", serde_json::json!({})).and_then(|v| HolderInfo::from_hello(&v)) {
+            if info.pid != old.pid {
+                return Ok(info);
+            }
+        }
+        anyhow::ensure!(exited.try_recv().is_err(), "새 쥐는 프로세스가 넘겨받지 못하고 끝났다");
+        anyhow::ensure!(std::time::Instant::now() < deadline, "새 쥐는 프로세스가 30초 안에 자리를 잇지 못했다");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+}
+
+/// 띄운 쥐는 프로세스가 끝나면 신호가 오는 받는 쪽을 돌려준다.
 #[cfg(unix)]
-fn launch_holder(control: &std::path::Path) -> anyhow::Result<()> {
+fn launch_holder(control: &std::path::Path, take_over: bool) -> anyhow::Result<std::sync::mpsc::Receiver<()>> {
     use std::os::unix::process::CommandExt;
     let exe = std::env::current_exe()?;
     let log = std::fs::OpenOptions::new()
@@ -257,9 +387,11 @@ fn launch_holder(control: &std::path::Path) -> anyhow::Result<()> {
         .append(true)
         .open(control.with_file_name("pty-holder.log"))?;
     let mut cmd = crate::proc::command(exe);
-    cmd.arg(ARG)
-        .arg(control)
-        .stdin(std::process::Stdio::null())
+    cmd.arg(ARG).arg(control);
+    if take_over {
+        cmd.arg(TAKE_OVER);
+    }
+    cmd.stdin(std::process::Stdio::null())
         .stdout(log.try_clone()?)
         .stderr(log);
     // 앱의 세션·프로세스 묶음에서 떼어야 앱이 끝날 때 함께 신호를 받지 않는다.
@@ -270,23 +402,34 @@ fn launch_holder(control: &std::path::Path) -> anyhow::Result<()> {
         });
     }
     let mut child = cmd.spawn()?;
+    let (tx, rx) = std::sync::mpsc::channel();
     // 쥐는 프로세스가 앱보다 먼저 끝나면 좀비가 남지 않게 거둔다.
     std::thread::Builder::new().name("pty-holder-reap".into()).spawn(move || {
         let _ = child.wait();
+        let _ = tx.send(());
     })?;
-    Ok(())
+    Ok(rx)
 }
 
 #[cfg(not(unix))]
-fn launch_holder(_control: &std::path::Path) -> anyhow::Result<()> {
+fn launch_holder(_control: &std::path::Path, _take_over: bool) -> anyhow::Result<std::sync::mpsc::Receiver<()>> {
     anyhow::bail!("쥐는 프로세스는 아직 유닉스만 된다")
 }
 
-#[cfg(unix)]
 fn request(path: &std::path::Path, method: &str, params: serde_json::Value) -> anyhow::Result<serde_json::Value> {
+    request_within(path, method, params, std::time::Duration::from_secs(10))
+}
+
+#[cfg(unix)]
+fn request_within(
+    path: &std::path::Path,
+    method: &str,
+    params: serde_json::Value,
+    wait: std::time::Duration,
+) -> anyhow::Result<serde_json::Value> {
     use std::io::{BufRead, Write};
     let mut stream = std::os::unix::net::UnixStream::connect(path)?;
-    stream.set_read_timeout(Some(std::time::Duration::from_secs(10)))?;
+    stream.set_read_timeout(Some(wait))?;
     let line = serde_json::json!({ "method": method, "params": params }).to_string();
     stream.write_all(line.as_bytes())?;
     stream.write_all(b"\n")?;
@@ -300,6 +443,11 @@ fn request(path: &std::path::Path, method: &str, params: serde_json::Value) -> a
 }
 
 #[cfg(not(unix))]
-fn request(_path: &std::path::Path, _method: &str, _params: serde_json::Value) -> anyhow::Result<serde_json::Value> {
+fn request_within(
+    _path: &std::path::Path,
+    _method: &str,
+    _params: serde_json::Value,
+    _wait: std::time::Duration,
+) -> anyhow::Result<serde_json::Value> {
     anyhow::bail!("쥐는 프로세스는 아직 유닉스만 된다")
 }

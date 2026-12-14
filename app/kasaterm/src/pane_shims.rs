@@ -134,8 +134,11 @@ pub(crate) fn install_pane_shims(lite: bool) {
         eprintln!("[shim] shim_inject=off — 순정 모드, pane shim 미설치");
         return;
     }
+    // 쥐는 프로세스의 셸은 앱보다 오래 산다. pid 가 든 폴더를 PATH·ZDOTDIR 로 쥐면 그 폴더가 정리된 뒤 앱을
+    // 다시 켜도 옛 셸의 래퍼·rc 가 사라진다 — 실험이 켜진 앱은 고정 폴더를 쓰고 켤 때마다 내용을 새로 쓴다.
+    let tag = if crate::pty_holder::enabled() { HELD_SHIM_TAG.to_string() } else { std::process::id().to_string() };
     let Some(shim_dir) = socket::settings_file_path()
-        .and_then(|settings| pane_shim_dir(&settings, lite, std::process::id())) else {
+        .and_then(|settings| pane_shim_dir(&settings, lite, &tag)) else {
         eprintln!("[shim] settings directory unavailable — pane shim skipped");
         return;
     };
@@ -196,11 +199,14 @@ pub(crate) fn install_pane_shims(lite: bool) {
     eprintln!("[shim] pane shim dir={shim_dir:?}");
 }
 
-fn pane_shim_dir(settings: &std::path::Path, lite: bool, pid: u32) -> Option<std::path::PathBuf> {
+/// 앱 pid 대신 폴더 이름에 붙는 꼬리 — 래퍼가 PATH 에서 shim 폴더를 거를 때도 이 이름을 안다.
+pub(crate) const HELD_SHIM_TAG: &str = "held";
+
+fn pane_shim_dir(settings: &std::path::Path, lite: bool, tag: &str) -> Option<std::path::PathBuf> {
     // A running app can outlive macOS temporary-file cleanup. These files must
     // survive until later panes source their rc and launch identity helpers.
     Some(settings.parent()?.join("runtime").join(format!(
-        "kasaterm{}-shim-{pid}", if lite { "-lite" } else { "" }
+        "kasaterm{}-shim-{tag}", if lite { "-lite" } else { "" }
     )))
 }
 
@@ -330,7 +336,7 @@ pub(crate) fn install_rust_analyzer_shim(shim_dir: &std::path::Path) {
 # ⚠️ --server-path 에 **진짜 경로**를 넘겨야 한다. 안 주면 ra-multiplex 가 PATH 에서
 #    rust-analyzer 를 찾는데 그게 이 shim 이라 자기를 무한히 다시 부른다.
 SELF_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-CLEAN_PATH=$(printf '%s' "$PATH" | tr ':' '\n' | grep -vxF "$SELF_DIR" | grep -vE '(^|/)kasaterm-shim-[0-9]+/?$' | paste -sd: -)
+CLEAN_PATH=$(printf '%s' "$PATH" | tr ':' '\n' | grep -vxF "$SELF_DIR" | grep -vE '(^|/)kasaterm-shim-([0-9]+|held)/?$' | paste -sd: -)
 REAL=$(PATH="$CLEAN_PATH" command -v rust-analyzer 2>/dev/null)
 # 같은 디렉터리가 다른 표기로 PATH 에 남으면 위 grep 이 못 지운다 — Git Bash 는
 # /tmp 를 AppData/Local/Temp 의 별칭으로 두어, PATH 엔 `/tmp/kasaterm-shim-N` 이
@@ -400,7 +406,7 @@ case "$1 $2" in
 "-L claude-swarm-"*) [ -f __SCRIPT__ ] && command -v python3 >/dev/null 2>&1 && exec python3 __SCRIPT__ "$@" ;;
 esac
 SELF_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-CLEAN_PATH=$(printf '%s' "$PATH" | tr ':' '\n' | grep -vxF "$SELF_DIR" | grep -vE '(^|/)kasaterm-shim-[0-9]+/?$' | paste -sd: -)
+CLEAN_PATH=$(printf '%s' "$PATH" | tr ':' '\n' | grep -vxF "$SELF_DIR" | grep -vE '(^|/)kasaterm-shim-([0-9]+|held)/?$' | paste -sd: -)
 REAL=$(PATH="$CLEAN_PATH" command -v tmux 2>/dev/null)
 while [ -n "$REAL" ] && [ "$REAL" -ef "$0" ]; do
   CLEAN_PATH=$(printf '%s' "$CLEAN_PATH" | tr ':' '\n' | grep -vxF "$(dirname -- "$REAL")" | paste -sd: -)
@@ -778,10 +784,13 @@ mod tests {
         let home = root.join("home");
         let bin = home.join(".local/bin");
         let settings = home.join(".config/kasaterm/settings.json");
-        let shim = pane_shim_dir(&settings, false, 123).unwrap();
+        let shim = pane_shim_dir(&settings, false, "123").unwrap();
         assert!(shim.starts_with(settings.parent().unwrap()));
-        assert_ne!(shim, pane_shim_dir(&settings, true, 123).unwrap());
-        assert_ne!(shim, pane_shim_dir(&settings, false, 124).unwrap());
+        assert_ne!(shim, pane_shim_dir(&settings, true, "123").unwrap());
+        assert_ne!(shim, pane_shim_dir(&settings, false, "124").unwrap());
+        let held = pane_shim_dir(&settings, false, HELD_SHIM_TAG).unwrap();
+        assert_eq!(held, pane_shim_dir(&settings, false, HELD_SHIM_TAG).unwrap(), "앱을 다시 켜도 같은 자리");
+        assert_ne!(held, pane_shim_dir(&settings, true, HELD_SHIM_TAG).unwrap());
         for dir in [&temporary, &bin, &shim] { std::fs::create_dir_all(dir).unwrap(); }
         std::fs::write(home.join(".zshenv"), "export PATH=\"$HOME/.local/bin:$PATH\"\n").unwrap();
         write_shim(&bin.join("claude"), "#!/bin/sh\nprintf RECOVERED\n").unwrap();

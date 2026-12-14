@@ -95,7 +95,7 @@ pub fn codex_pane_env_config(vars: impl IntoIterator<Item = (String, String)>, e
     added.then(|| Value::Object(config).to_string())
 }
 
-/// PATH 에서 실행 파일을 찾되 카사텀 칸의 shim 폴더(`kasaterm-shim-N`)는 건너뛴다.
+/// PATH 에서 실행 파일을 찾되 카사텀 칸의 shim 폴더(`kasaterm-shim-N`·`kasaterm-shim-held`)는 건너뛴다.
 /// shim 의 `claude`·`codex` 는 대화형 실행에 훅·페르소나·session-id 플래그를 얹는데,
 /// 어댑터가 SDK 모드로 부르는 호출에 그것이 섞이면 안 된다.
 pub fn find_program(name: &str, path: &OsStr) -> Option<PathBuf> {
@@ -114,7 +114,7 @@ fn is_shim_dir(dir: &Path) -> bool {
     dir.file_name()
         .and_then(OsStr::to_str)
         .and_then(|n| n.strip_prefix("kasaterm-shim-"))
-        .is_some_and(|rest| !rest.is_empty() && rest.bytes().all(|b| b.is_ascii_digit()))
+        .is_some_and(|rest| rest == "held" || (!rest.is_empty() && rest.bytes().all(|b| b.is_ascii_digit())))
 }
 
 #[cfg(test)]
@@ -189,6 +189,11 @@ mod tests {
         fs::write(real.join(exe), "").expect("write");
         let path = std::env::join_paths([&shim, &real]).expect("path");
         assert_eq!(find_program("claude", &path), Some(real.join(exe)));
+        let held = root.join("kasaterm-shim-held");
+        fs::create_dir_all(&held).expect("dir");
+        fs::write(held.join(exe), "").expect("write");
+        let path = std::env::join_paths([&held, &real]).expect("path");
+        assert_eq!(find_program("claude", &path), Some(real.join(exe)), "쥐는 프로세스 칸의 고정 shim 도 건너뛴다");
         fs::write(not_shim.join(exe), "").expect("write");
         let path = std::env::join_paths([&not_shim, &real]).expect("path");
         assert_eq!(find_program("claude", &path), Some(not_shim.join(exe)));

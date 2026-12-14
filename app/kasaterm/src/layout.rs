@@ -2085,6 +2085,9 @@ impl App {
             if !self.pty.contains_key(&id) && !self.leaf_lingers_anywhere(&id) {
                 continue;
             }
+            if self.revive_lost_held(&id) {
+                continue;
+            }
             self.remove_finished_surface(&id);
             reaped = true;
         }

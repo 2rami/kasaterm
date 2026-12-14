@@ -38,3 +38,5 @@ pub use state::{
     AGENT_TABLE,
     PtySession, ResumeRecord, RESUME_TOKEN_ENV, ViewerRevision, ViewerSnapshot,
 };
+#[cfg(unix)]
+pub use state::Adoption;

@@ -18,7 +18,7 @@ pub(crate) fn install_codex_shim(shim_dir: &std::path::Path) {
 # kasaterm pane-only codex wrapper — pane 전용 CODEX_HOME 을 세워 훅·페르소나를 얹는다.
 # ~/.codex 는 읽기만 한다. pane 밖에선 이 래퍼가 PATH 에 없어 순정 codex 가 돈다.
 SELF_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-CLEAN_PATH=$(printf '%s' "$PATH" | tr ':' '\n' | grep -vxF "$SELF_DIR" | grep -vE '(^|/)kasaterm-shim-[0-9]+/?$' | paste -sd: -)
+CLEAN_PATH=$(printf '%s' "$PATH" | tr ':' '\n' | grep -vxF "$SELF_DIR" | grep -vE '(^|/)kasaterm-shim-([0-9]+|held)/?$' | paste -sd: -)
 REAL=$(PATH="$CLEAN_PATH" command -v codex 2>/dev/null)
 # 같은 디렉터리가 다른 표기로 PATH 에 남으면 위 grep 이 못 지운다 — Git Bash 는
 # /tmp 를 AppData/Local/Temp 의 별칭으로 두어, PATH 엔 `/tmp/kasaterm-shim-N` 이
@@ -360,7 +360,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         install_codex_shim(&dir);
         let body = std::fs::read_to_string(dir.join("codex")).unwrap();
-        assert!(body.contains("kasaterm-shim-[0-9]+"), "exclude every older wrapper, not just this directory");
+        assert!(body.contains("kasaterm-shim-([0-9]+|held)"), "exclude every older wrapper, not just this directory");
         assert!(body.contains("agent-identity.py\" codex"), "resolve resume identity before loading AGENTS.md");
         assert!(body.find("agent-identity.py\" codex").unwrap() < body.find("cp \"$SRC/AGENTS.md\"").unwrap());
         assert!(

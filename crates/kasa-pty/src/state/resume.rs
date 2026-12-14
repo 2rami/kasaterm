@@ -166,6 +166,23 @@ impl Inbox {
         self.rev.load(Ordering::Acquire)
     }
 
+    /// 다른 프로세스가 같은 토큰으로 받아 둔 기록을 들인다 — 이 사본이 뜨기 전에 온 보고는 바이트로 다시 오지 않는다.
+    pub(crate) fn seed(&self, records: Vec<ResumeRecord>) {
+        if records.is_empty() {
+            return;
+        }
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        for record in records {
+            state.records.retain(|r| r.pid != record.pid);
+            if state.records.len() >= MAX_RECORDS {
+                state.records.remove(0);
+            }
+            note_time(&mut state.last_time, record.pid, record.time);
+            state.records.push(record);
+        }
+        self.rev.fetch_add(1, Ordering::Release);
+    }
+
     pub(crate) fn retain(&self, mut keep: impl FnMut(&ResumeRecord) -> bool) {
         let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
         let before = state.records.len();
@@ -185,6 +202,18 @@ impl super::PtySession {
     /// 기록이 바뀔 때마다 오른다 — 앱이 세션 저장을 다시 할지 이것만 보고 가른다.
     pub fn resume_revision(&self) -> u64 {
         self.resume.as_ref().map_or(0, |inbox| inbox.revision())
+    }
+
+    /// 같은 셸을 보는 다른 사본(쥐는 프로세스)이 받아 둔 기록을 이어받는다.
+    pub fn seed_resume_records(&self, records: Vec<ResumeRecord>) {
+        if let Some(inbox) = &self.resume {
+            inbox.seed(records);
+        }
+    }
+
+    /// 칸 셸 환경의 OSC 7577 토큰 — 같은 셸을 보는 다른 사본에 넘겨 보고를 함께 받게 한다.
+    pub fn resume_token(&self) -> Option<String> {
+        self.resume.as_ref().map(|inbox| inbox.token.clone())
     }
 
     /// 주인이 끝난 기록 같은 것을 앱이 걷는다.

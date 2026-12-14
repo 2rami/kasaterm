@@ -45,6 +45,22 @@ pub struct HeldProcess {
     pub tty: Option<String>,
     /// 사람이 칸을 닫을 때(`terminate_local`) 쥐는 프로세스에 셸을 끝내 달라고 하는 길.
     pub on_close: Arc<dyn Fn() + Send + Sync>,
+    /// 셸 환경의 OSC 7577 토큰. 같은 바이트를 보는 앱 쪽 사본도 보고를 검증해, 쥐는 프로세스가 죽어도
+    /// 앱이 다시 켤 명령을 안다.
+    pub resume_token: Option<String>,
+}
+
+/// `adopt_live` 에 넘기는 넘겨준 쪽의 상태.
+#[cfg(unix)]
+#[derive(Default)]
+pub struct Adoption {
+    pub child_pid: Option<u32>,
+    /// 셸의 tty 짧은 이름. 에이전트 감지·OSC 7577 주인 검사가 쓴다.
+    pub tty: Option<String>,
+    /// 넘겨준 쪽 화면을 다시 세우는 VT 바이트(`sized_snapshot_bytes`). 프롬프트 표식(OSC 133 B)도 함께 온다.
+    pub screen: Vec<u8>,
+    /// 칸 셸이 환경에 쥔 OSC 7577 토큰. 같은 토큰이어야 셸 안 프로그램의 보고를 계속 받는다.
+    pub resume_token: Option<String>,
 }
 
 /// ExtEvent 채널을 `Read` 로 감싼다 — `spawn_reader_thread` 의 입력이
@@ -101,6 +117,7 @@ struct Wiring {
     title_handle: Arc<Mutex<Option<String>>>,
     responder: PtyEventForwarder,
     term: Arc<Mutex<Term<PtyEventForwarder>>>,
+    prompt_at: Arc<Mutex<Option<(i64, u16)>>>,
 }
 
 /// 생성자마다 다른 것 — 바이트가 오가는 길과 셸의 정체.
@@ -130,7 +147,7 @@ impl Wiring {
         };
         let responder = listener.clone();
         let term = Arc::new(Mutex::new(make_term(opts.cols, opts.rows, listener)));
-        Self { size, writer, title_handle, responder, term }
+        Self { size, writer, title_handle, responder, term, prompt_at: Arc::default() }
     }
 
     /// 텍스트 줄을 셸의 첫 출력보다 먼저 파서에 먹인다 — 프로그램 출력처럼(v1: 색·속성 없는 글).
@@ -144,6 +161,22 @@ impl Wiring {
             proc.advance(&mut *t, line.as_bytes());
             proc.advance(&mut *t, b"\r\n");
         }
+    }
+
+    /// 넘겨받은 화면(VT 바이트)을 셸의 다음 출력보다 먼저 먹인다. 파서는 OSC 133 을 버리므로 B 표식 자리의
+    /// 커서를 따로 남긴다 — 읽기 스레드가 표식을 볼 때와 같은 자리다.
+    #[cfg(unix)]
+    fn seed_bytes(&self, bytes: &[u8]) {
+        let mut proc: Processor<StdSyncHandler> = Processor::new();
+        let mut t = self.term.lock().unwrap();
+        let mut from = 0;
+        for at in super::reader::PromptMark::default().feed(bytes) {
+            proc.advance(&mut *t, &bytes[from..at]);
+            from = at;
+            let point = t.grid().cursor.point;
+            *self.prompt_at.lock().unwrap() = Some((t.grid().history_size() as i64 + point.line.0 as i64, point.column.0 as u16));
+        }
+        proc.advance(&mut *t, &bytes[from..]);
     }
 
     /// Spin up the VT processor loop. Owns the Term, drains the
@@ -198,6 +231,7 @@ impl Wiring {
             l.parsed_generation,
             l.resume.clone(),
             events.clone(),
+            Arc::clone(&self.prompt_at),
         );
         #[cfg(windows)]
         if let (SessionIo::Local { .. }, Some(pid)) = (&l.io, l.shell_pid) {
@@ -248,6 +282,7 @@ impl Wiring {
             last_input: Mutex::new(None),
             last_key: Mutex::new(None),
             resume: l.resume,
+            prompt_at: self.prompt_at,
         }
     }
 }
@@ -546,11 +581,11 @@ impl PtySession {
                 poll_fd: None,
                 parsed_generation: Some(parsed_generation),
                 io: SessionIo::Held { on_resize: io.on_resize, on_close: held.on_close },
+                resume: held
+                    .resume_token
+                    .map(|token| Arc::new(super::resume::Inbox::new(token).bind(held.shell_pid, held.tty.clone()))),
                 shell_pid: held.shell_pid,
                 tty_short: held.tty,
-                // OSC 7577 의 열쇠는 셸을 띄운 쥐는 쪽 세션에 있다. 붙은 칸은 프로그램이 앱 재시작을 넘어 살므로
-                // 다시 켤 명령을 앱이 따로 들 까닭이 적다.
-                resume: None,
             },
         ))
     }
@@ -569,7 +604,15 @@ impl PtySession {
         fd: std::os::fd::OwnedFd,
         child_pid: Option<u32>,
     ) -> Result<Self> {
+        Self::adopt_live(opts, fd, Adoption { child_pid, ..Default::default() })
+    }
+
+    /// `adopt` 에 넘겨준 쪽의 화면(VT 바이트)·tty·OSC 7577 토큰까지 받는다 — 쥐는 프로세스 판 갈아타기.
+    /// 텍스트 스크롤백만 이으면 색·커서·프롬프트 표식이 빠져, 다음 출력까지 칸이 「셸 준비 중」으로 남는다.
+    #[cfg(unix)]
+    pub fn adopt_live(opts: PtyOptions, fd: std::os::fd::OwnedFd, from: Adoption) -> Result<Self> {
         use std::os::fd::{AsRawFd, FromRawFd};
+        let child_pid = from.child_pid;
         let raw = fd.as_raw_fd();
         let rdup = unsafe { libc::dup(raw) };
         anyhow::ensure!(rdup >= 0, "dup(reader) 실패");
@@ -582,6 +625,7 @@ impl PtySession {
         // 입양자가 이제 유일한 호스트다 — 자동 응답도 이쪽 몫.
         let wiring = Wiring::new(&opts, writer, true);
         wiring.seed(&opts.initial_scrollback);
+        wiring.seed_bytes(&from.screen);
         Ok(wiring.launch(
             &opts,
             Launch {
@@ -590,8 +634,10 @@ impl PtySession {
                 parsed_generation: None,
                 io: SessionIo::Adopted { fd, child_pid },
                 shell_pid: child_pid,
-                tty_short: None,
-                resume: None,
+                resume: from
+                    .resume_token
+                    .map(|token| Arc::new(super::resume::Inbox::new(token).bind(child_pid, from.tty.clone()))),
+                tty_short: from.tty,
             },
         ))
     }
@@ -633,26 +679,20 @@ impl PtySession {
             on_close();
             return;
         }
+        // 넘겨받은 셸은 이 프로세스의 자식이 아니라 핸들이 없다 — pid 가 아직 그 셸인지는 출력 길이 열려 있는지로 본다.
+        #[cfg(unix)]
+        if let SessionIo::Adopted { child_pid: Some(root), .. } = &self.io {
+            if *root > 1 && !self.output_closed() {
+                kill_process_tree(*root);
+            }
+            return;
+        }
         let SessionIo::Local { child, .. } = &self.io else { return };
         let Ok(mut child) = child.lock() else { return };
         if !matches!(child.try_wait(), Ok(None)) { return; }
         if let Some(root) = child.process_id().filter(|pid| *pid > 1) {
             #[cfg(unix)]
-            {
-                // Fresh parent links, rooted in the still-owned child handle.
-                // Never select processes by an executable name or shared tty.
-                let table = process_table_raw();
-                let mut owned = vec![root];
-                let mut i = 0;
-                while i < owned.len() {
-                    let parent = owned[i];
-                    for (pid, ppid, _) in &table {
-                        if *ppid == parent && *pid > 1 && !owned.contains(pid) { owned.push(*pid); }
-                    }
-                    i += 1;
-                }
-                for pid in owned.into_iter().rev() { unsafe { libc::kill(pid as i32, libc::SIGKILL); } }
-            }
+            kill_process_tree(root);
             #[cfg(windows)]
             {
                 use std::os::windows::process::CommandExt;
@@ -662,6 +702,22 @@ impl PtySession {
         }
         let _ = child.kill();
     }
+}
+
+/// Fresh parent links, rooted in a pid this session owns. Never select processes by an executable name or shared tty.
+#[cfg(unix)]
+fn kill_process_tree(root: u32) {
+    let table = process_table_raw();
+    let mut owned = vec![root];
+    let mut i = 0;
+    while i < owned.len() {
+        let parent = owned[i];
+        for (pid, ppid, _) in &table {
+            if *ppid == parent && *pid > 1 && !owned.contains(pid) { owned.push(*pid); }
+        }
+        i += 1;
+    }
+    for pid in owned.into_iter().rev() { unsafe { libc::kill(pid as i32, libc::SIGKILL); } }
 }
 
 impl Drop for PtySession {
@@ -1018,6 +1074,7 @@ mod external_session_tests {
                     on_close: Arc::new(move || {
                         counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
                     }),
+                    resume_token: None,
                 },
             )
             .unwrap();
@@ -1134,5 +1191,55 @@ mod handoff_tests {
             std::thread::sleep(std::time::Duration::from_millis(100));
         }
         assert!(reaped, "입양자를 버렸는데 셸이 안 죽었다");
+    }
+
+    /// 판 갈아타기: 넘겨받은 쪽은 화면(VT)·프롬프트 표식·OSC 7577 토큰까지 이어받아, 셸이 다음 출력을 내기 전에도
+    /// 화면이 그대로고 셸이 준비된 것으로 보이며 같은 토큰의 보고를 받는다. 닫기는 넘겨받은 셸을 끝낸다.
+    #[test]
+    fn adopt_live_keeps_the_screen_prompt_and_resume_token() {
+        let a = PtySession::start(PtyOptions {
+            cols: 60,
+            rows: 12,
+            pane_id: "live-a".into(),
+            shell: Some("/bin/sh".into()),
+            env: vec![("PS1".into(), "$ ".into())],
+            ..Default::default()
+        })
+        .expect("start");
+        a.send_bytes(b"printf 'SCREEN-KEPT\\n\\033]133;B\\007'\r").unwrap();
+        assert!(wait_contains(&a, "SCREEN-KEPT"));
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        let token = a.resume_token().expect("직접 띄운 칸은 토큰을 안다");
+        let pid = a.shell_pid().expect("pid");
+        a.stop_reader();
+        std::thread::sleep(std::time::Duration::from_millis(400));
+        let (screen, (cols, rows)) = a.sized_snapshot_bytes();
+        let dup = unsafe { libc::dup(a.master_raw_fd().expect("fd")) };
+        let owned = unsafe { std::os::fd::OwnedFd::from_raw_fd(dup) };
+        let b = PtySession::adopt_live(
+            PtyOptions { cols, rows, pane_id: "live-b".into(), ..Default::default() },
+            owned,
+            Adoption { child_pid: Some(pid), tty: a.tty().map(str::to_string), screen, resume_token: Some(token.clone()) },
+        )
+        .expect("adopt");
+        a.disarm_kill();
+        drop(a);
+        assert!(b.visible_text(12).contains("SCREEN-KEPT"), "셸이 다시 그리기 전에도 화면이 이어져야 한다");
+        assert!(b.prompt_at.lock().unwrap().is_some(), "프롬프트 표식이 이어져야 한다");
+        assert_eq!(b.resume_token(), Some(token));
+        assert!(b.owns_resume());
+        b.send_bytes(b"echo ADOPTED-$$\r").unwrap();
+        assert!(wait_contains(&b, &format!("ADOPTED-{pid}")), "같은 셸이어야 한다");
+        b.terminate_local();
+        let mut gone = false;
+        for _ in 0..40 {
+            let mut st = 0i32;
+            if unsafe { libc::waitpid(pid as i32, &mut st, libc::WNOHANG) } == pid as i32 {
+                gone = true;
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        assert!(gone, "넘겨받은 칸을 닫으면 그 셸이 끝나야 한다");
     }
 }

@@ -11,13 +11,13 @@ use super::screen::publish_screen_update;
 use super::vt::history_lines_for_cols;
 
 #[derive(Default)]
-struct PromptMark {
+pub(super) struct PromptMark {
     matched: usize,
     pending: bool,
 }
 
 impl PromptMark {
-    fn feed(&mut self, bytes: &[u8]) -> Vec<usize> {
+    pub(super) fn feed(&mut self, bytes: &[u8]) -> Vec<usize> {
         const MARK: &[u8] = b"\x1b]133;B";
         let mut positions = Vec::new();
         for (at, &byte) in bytes.iter().enumerate() {
@@ -198,6 +198,7 @@ pub(super) fn spawn_reader_thread(
     parsed_generation: Option<Arc<std::sync::atomic::AtomicU64>>,
     resume: Option<Arc<super::resume::Inbox>>,
     events: crate::events::Source,
+    prompt_at: Arc<Mutex<Option<(i64, u16)>>>,
 ) -> std::thread::JoinHandle<()> {
     std::thread::spawn(move || {
         use unicode_normalization::UnicodeNormalization;
@@ -478,12 +479,15 @@ pub(super) fn spawn_reader_thread(
                     // Prompt redraws can include the entire edited buffer in one read.
                     // Sampling at the marker keeps its origin independent of the final caret.
                     if kind == 0 {
+                        let point = t.grid().cursor.point;
+                        let at = (t.grid().history_size() as i64 + point.line.0 as i64, point.column.0 as u16);
+                        *prompt_at.lock().unwrap() = Some(at);
                         prompt_point = (processor.sync_bytes_count() == 0).then(|| {
-                            let point = t.grid().cursor.point;
                             blk_prompt = Some((point.line.0.max(0) as u16, point.column.0 as u16));
-                            (t.grid().history_size() as i64 + point.line.0 as i64, point.column.0 as u16)
+                            at
                         });
                     } else if kind == 1 {
+                        *prompt_at.lock().unwrap() = None;
                         blk_cmd = Some(command_at_cursor(&t, current_size, blk_prompt));
                     }
                     from = at;

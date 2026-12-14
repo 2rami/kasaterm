@@ -381,8 +381,33 @@ impl PtySession {
     }
 
     fn sized_snapshot_locked(&self, t: &Term<PtyEventForwarder>, same_images: bool) -> (Vec<u8>, (u16, u16)) {
-        snapshot_bytes_with_images(t, &self.inline_imgs, &self.pane_id, &self.title_handle, same_images)
+        let (mut bytes, size) =
+            snapshot_bytes_with_images(t, &self.inline_imgs, &self.pane_id, &self.title_handle, same_images);
+        bytes.extend(prompt_mark_bytes(t, *self.prompt_at.lock().unwrap()));
+        (bytes, size)
     }
+}
+
+/// 셸이 프롬프트에 있으면 그 입력 시작점에 OSC 133 B 를 다시 싣는다. 받는 쪽은 이 표식으로 셸이 준비됐음과
+/// 편집할 입력줄의 시작을 안다 — 화면만 실으면 셸이 다음 프롬프트를 낼 때까지 둘 다 모른다(붙은 칸의 「준비 중」).
+fn prompt_mark_bytes(t: &Term<PtyEventForwarder>, at: Option<(i64, u16)>) -> Vec<u8> {
+    let Some((line, col)) = at else { return Vec::new() };
+    if t.mode().contains(alacritty_terminal::term::TermMode::ALT_SCREEN) {
+        return Vec::new();
+    }
+    let row = line - t.grid().history_size() as i64;
+    if row < 0 || row >= t.grid().screen_lines() as i64 || usize::from(col) >= t.grid().columns() {
+        return Vec::new();
+    }
+    let cursor = t.grid().cursor.point;
+    format!(
+        "\x1b[{};{}H\x1b]133;B\x07\x1b[{};{}H",
+        row + 1,
+        col + 1,
+        cursor.line.0 + 1,
+        cursor.column.0 + 1
+    )
+    .into_bytes()
 }
 
 pub(super) fn snapshot_bytes_with_images(
@@ -655,6 +680,38 @@ mod snapshot_tap_tests {
 #[cfg(test)]
 mod external_screen_tests {
     use super::*;
+
+    fn wait_frame_prompt(session: &PtySession) -> Option<(u16, u16)> {
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(2);
+        while std::time::Instant::now() < until {
+            if let Ok(frame) = session.screens.recv_timeout(std::time::Duration::from_millis(100)) {
+                if frame.prompt_end.is_some() {
+                    return frame.prompt_end;
+                }
+            }
+        }
+        None
+    }
+
+    /// 쥐는 프로세스에 다시 붙은 칸은 스냅샷만 받는다. 셸이 프롬프트에 있으면 그 입력 시작점이 함께 와야
+    /// 붙는 쪽이 「셸 준비 중」에 머물지 않고 편집할 입력줄을 안다. 명령이 돌기 시작하면 싣지 않는다.
+    #[test]
+    fn snapshot_carries_the_shell_prompt_mark_until_a_command_runs() {
+        let (source, events, _, _) = ext_session(30, 5);
+        events.send(ExtEvent::Bytes(b"hello\r\np> \x1b]133;B\x07typed".to_vec())).unwrap();
+        assert!(wait_text(&source, "typed"));
+        let (bytes, _) = source.sized_snapshot_bytes();
+        assert!(String::from_utf8_lossy(&bytes).contains("\x1b]133;B"), "프롬프트 표식이 스냅샷에 없다");
+        let (copy, copy_events, _, _) = ext_session(30, 5);
+        copy_events.send(ExtEvent::Bytes(bytes)).unwrap();
+        assert_eq!(wait_frame_prompt(&copy), Some((1, 3)), "붙는 쪽이 입력 시작점을 알아야 한다");
+        assert!(copy.visible_text(5).contains("p> typed"), "{:?}", copy.visible_text(5));
+
+        events.send(ExtEvent::Bytes(b"\r\n\x1b]133;C\x07running".to_vec())).unwrap();
+        assert!(wait_text(&source, "running"));
+        let (bytes, _) = source.sized_snapshot_bytes();
+        assert!(!String::from_utf8_lossy(&bytes).contains("\x1b]133;B"), "명령이 도는 동안엔 프롬프트가 아니다");
+    }
 
     #[test]
     fn visible_text_keeps_wide_glyphs_together() {

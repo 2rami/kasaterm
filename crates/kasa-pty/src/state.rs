@@ -61,6 +61,8 @@ mod test_support;
 pub use agents::{AGENT_TABLE, AgentKind, AgentSpec, agent_for_shell, agent_nested_in_pane, agent_pid_for_pane, agent_pid_for_pane_shared, agent_pid_for_shell, agent_pid_for_shell_shared};
 pub use blocks::CommandBlock;
 pub use lifecycle::{ExternalIo, ExtEvent, HeldProcess};
+#[cfg(unix)]
+pub use lifecycle::Adoption;
 pub use process::{fresh_process_table, process_table, process_table_shared};
 pub use registry::{
     keep_session, kept_sessions, live_sessions, lookup_session, register_session, release_session,
@@ -268,6 +270,9 @@ pub struct PtySession {
     /// 사람이 무언가를 **누른** 마지막 시각 — `last_input` 에서 포커스·휠·호버 리포트를 뺀 것.
     /// 엔진이 승인 창의 답을 알리지 않아, 창이 뜬 뒤 칸에 들어온 이 입력이 「답했다」의 증거다.
     last_key: Mutex<Option<Instant>>,
-    /// OSC 7577 받은편지함. 이 기기가 PTY 를 가진 칸(Local)만 있다 — 거울·입양 칸은 토큰을 모르니 받지 않는다.
+    /// OSC 7577 받은편지함. 셸 환경의 토큰을 아는 칸(직접 띄움·쥐는 프로세스에 붙음·입양)만 있다 — 원격 거울은 없다.
     resume: Option<Arc<resume::Inbox>>,
+    /// 셸이 지금 프롬프트에 있으면 그 입력 시작점(OSC 133 B 자리, 스크롤백 포함 절대 줄·칸). 명령이 돌면(C) 비운다.
+    /// 파서는 OSC 133 을 버리므로 화면 스냅샷이 표식을 다시 실으려면 여기 따로 둬야 한다.
+    prompt_at: Arc<Mutex<Option<(i64, u16)>>>,
 }

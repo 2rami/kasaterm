@@ -381,17 +381,7 @@ impl App {
         for (id, old) in self.pty.drain() {
             crate::pty_holder::end_replaced(&id, &old);
         }
-        {
-            let mut ws = self.ws.lock().unwrap();
-            ws.panes.clear();
-            // 칸 표에서 나온 색인이라 함께 비운다. 남기면 부팅 칸 번호(`%0`)가 「쓰는 중」으로 잡혀 저장된 번호를
-            // 되찾지 못하고 칸마다 번호가 하나씩 밀린다 — 앱 밖에서 산 셸은 옛 번호를 환경에 쥐고 있다.
-            // 실험을 끈 복원은 지금 동작을 바꾸지 않는다.
-            if crate::pty_holder::enabled() {
-                ws.pid_to_pane.clear();
-            }
-            ws.active_pane = None;
-        }
+        forget_boot_panes(&mut self.ws.lock().unwrap());
         self.pty_layout = None;
         self.windows.clear();
         self.window_name_override.clear();
@@ -1132,6 +1122,37 @@ impl App {
             key_registration.committed = true;
             return Some(id);
         }
+        if !self.relaunch_saved(
+            &id,
+            session,
+            rec,
+            restores_agent,
+            was_agent,
+            session_id.as_deref(),
+            saved_char.as_deref(),
+            attach_target,
+        ) {
+            return Some(id);
+        }
+        key_registration.committed = true;
+        Some(id)
+    }
+
+    /// 되살린 셸에 저장된 프로그램을 다시 켠다 — 에이전트는 `--resume`, 셸 칸은 서버·OSC 7577·감지 규칙 명령.
+    /// 재시작 복원과 쥐는 프로세스가 죽은 칸 다시 세우기가 같이 쓴다. 저장된 계정을 확인하지 못해 에이전트를
+    /// 띄우지 않았으면 false.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn relaunch_saved(
+        &mut self,
+        id: &str,
+        session: std::sync::Arc<kasa_pty::PtySession>,
+        rec: &serde_json::Value,
+        restores_agent: bool,
+        was_agent: Option<&'static str>,
+        session_id: Option<&str>,
+        who: Option<&str>,
+        attach_target: Option<String>,
+    ) -> bool {
         // Bring the agent back: --resume the saved conversation (the shim
         // re-attaches team/persona/character from the session id), or a fresh
         // one when the pane ran an agent but no session id was captured.
@@ -1149,7 +1170,6 @@ impl App {
             // 파일이 사는 곳이 하네스마다 다르다 — claude 는 `~/.claude/projects/<슬러그>/
             // <sid>.jsonl`, codex 는 `~/.codex/sessions/<Y>/<M>/<D>/rollout-<ts>-<sid>.jsonl`.
             let resumable = session_id
-                .as_deref()
                 .and_then(|sid| {
                     if was_agent == Some("codex") {
                         socket::codex_rollout_for_session(sid)
@@ -1167,7 +1187,7 @@ impl App {
                 self.set_toast(
                     format!(
                         "{} 이어갈 대화를 못 찾아 새로 시작합니다",
-                        saved_char.as_deref().unwrap_or("이 pane 은")
+                        who.unwrap_or("이 pane 은")
                     ));
             }
             // `--effort ultracode` 로 되살린 pane 은 **transcript 에 아무 흔적을 안
@@ -1176,7 +1196,7 @@ impl App {
             // 그렇게 띄웠다는 사실만이 유일한 근거다. 안 세워 두면 복원하자마자 다시
             // 끄는 것만으로 ultracode 가 xhigh 로 풀린다.
             if saved_effort(rec) == Some("ultracode") {
-                self.mark_restored_ultracode(&id);
+                self.mark_restored_ultracode(id);
             }
             // 하네스와 어긋나는 모델은 여기서 버린다 — 2026-09-05 이전에 저장된
             // 오염분(갈아 끼운 자리에 남은 옛 모델)이 `codex -m 'claude-…'` 로
@@ -1196,19 +1216,19 @@ impl App {
             // 방금 이 값으로 띄웠다는 사실을 남긴다 — statusline 보고가 오기 전에
             // 저장이 돌면 그 창의 모델·effort 가 통째로 빠진다.
             self.mark_restored_agent_cfg(
-                &id,
+                id,
                 use_model.unwrap_or_default(),
                 use_effort.unwrap_or_default(),
             );
             // sid 지도도 바로 채운다 — 훅(첫 프롬프트 뒤)만 기다리면 「재시작 직후엔
             // 이사를 못 보낸다」가 남는다. 잘못 묶일 값이 아니다: 이 pane 의 저장본이
             // 실은 그 sid 고, 훅이 오면 어차피 같은 값으로 덮는다.
-            if let (Some(sid), true) = (session_id.as_deref(), resumable) {
-                self.pane_claude_sid.insert(id.clone(), sid.to_string());
+            if let (Some(sid), true) = (session_id, resumable) {
+                self.pane_claude_sid.insert(id.to_string(), sid.to_string());
             }
             let mut cmd = restore_agent_command(
                 was_agent,
-                session_id.as_deref(),
+                session_id,
                 resumable,
                 use_model,
                 use_effort,
@@ -1227,22 +1247,21 @@ impl App {
             }
             match crate::account_launch::restore_command(rec,&kasa_collab::board_service::local_id().unwrap_or_default(),&cmd) {
                 Ok(pinned)=>cmd=pinned,
-                Err(_)=>{self.set_toast("저장된 계정을 확인할 수 없어 대화를 자동 실행하지 않았어요".into()); return Some(id);}
+                Err(_)=>{self.set_toast("저장된 계정을 확인할 수 없어 대화를 자동 실행하지 않았어요".into()); return false;}
             }
             let cmd = windows_shell_line(&session, None, &cmd).unwrap_or(cmd);
             let at = std::time::Instant::now() + std::time::Duration::from_millis(900);
             self.pending_restores.push((session, cmd, at));
         } else {
-            self.restore_server(&id, &session, rec);
+            self.restore_server(id, &session, rec);
             if rec.get("server").is_none() {
-                self.restore_program(&id, &session, rec);
+                self.restore_program(id, &session, rec);
             }
             if let Some(target) = attach_target {
-                self.restore_attach(&id, target);
+                self.restore_attach(id, target);
             }
         }
-        key_registration.committed = true;
-        Some(id)
+        true
     }
 
     /// 배경 세션을 비추던 칸 — 그 세션이 아직 살아 있으면 같은 칸에서 다시 붙이고, 끝났거나 지워졌으면 빈
@@ -1271,6 +1290,15 @@ impl App {
             }
         });
     }
+}
+
+/// 복원이 부팅 칸을 걷을 때 칸 표와 그 색인(`pid_to_pane`)을 함께 비운다. 색인만 남으면 부팅 칸 번호(`%0`)가
+/// 「쓰는 중」으로 잡혀 저장된 번호를 되찾지 못하고 칸마다 번호가 하나씩 밀린다. `--resume` 으로 돌아온 학생과
+/// 앱 밖에서 산 셸은 옛 번호를 기억해, 밀리면 쪽지·훅이 남의 칸으로 간다.
+fn forget_boot_panes(ws: &mut Workspace) {
+    ws.panes.clear();
+    ws.pid_to_pane.clear();
+    ws.active_pane = None;
 }
 
 pub(super) fn restored_scrollback(rec: &serde_json::Value, restarting_agent: bool) -> Vec<String> {
@@ -2023,6 +2051,18 @@ mod tests {
             pick_restore_id(Some("%9"), |_| false).as_deref(),
             Some("%9")
         );
+    }
+
+    #[test]
+    fn restore_frees_the_boot_pane_number_for_the_saved_pane() {
+        let mut ws = Workspace::default();
+        ws.pane_mut("%0");
+        ws.pid_to_pane.insert("%0".into(), "%0".into());
+        ws.active_pane = Some("%0".into());
+        forget_boot_panes(&mut ws);
+        let used: std::collections::HashSet<String> = ws.panes.keys().chain(ws.pid_to_pane.keys()).cloned().collect();
+        assert_eq!(pick_restore_id(Some("%0"), |s| used.contains(s)).as_deref(), Some("%0"), "저장본 %0 이 %1 로 밀리면 안 된다");
+        assert_eq!(ws.active_pane, None);
     }
 
     #[test]
