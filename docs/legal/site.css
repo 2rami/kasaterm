@@ -118,7 +118,7 @@ h1, h2, h3, p, figure { margin: 0; }
 .document-copy strong { color: var(--kf-ink); }
 .document-copy code { font-size: .91em; }
 .document-copy table { width: 100%; border-collapse: collapse; text-align: start; }
-.document-copy th, .document-copy td { padding: .5rem .55rem; border-bottom: 1px solid var(--kf-line); text-align: start; vertical-align: top; }
+.document-copy th, .document-copy td { padding: .5rem .55rem; border-bottom: 1px solid var(--kf-line); text-align: start; vertical-align: top; overflow-wrap: break-word; }
 
 .contents {
   position: sticky;
@@ -129,7 +129,7 @@ h1, h2, h3, p, figure { margin: 0; }
 
 .contents p { color: var(--kf-dim); font-weight: 600; }
 .contents ul { margin: .4rem 0 0; padding: 0; list-style: none; }
-.contents a { display: block; padding-block: .43rem; text-decoration: none; line-height: 1.4; font-size: .92rem; }
+.contents a { display: flex; align-items: center; min-height: 44px; text-decoration: none; line-height: 1.4; font-size: .92rem; }
 .contents a:hover { text-decoration: underline; }
 .error-page { padding-block: 5rem; }
 

@@ -1,6 +1,6 @@
 # KASA 공개 약관·개인정보처리방침
 
-한국어 정본은 [이용약관](terms.ko.md)과 [개인정보처리방침](privacy.ko.md)이다. [영문 이용약관](terms.en.md)과 [영문 개인정보처리방침](privacy.en.md)을 함께 유지한다. 문서에 표시한 빈칸은 운영자 결정과 법률 검토 뒤 채운다.
+한국어 정본은 [이용약관](terms.ko.md)과 [개인정보처리방침](privacy.ko.md)이다. [영문 이용약관](terms.en.md)과 [영문 개인정보처리방침](privacy.en.md)을 함께 유지한다. 운영자 정보·문의처·보관 기한을 바꾸면 한·영 네 문서를 함께 고친다. 보관 기한은 관문 코드와 서버 설정([관문 문서](../seoul-gateway.md))에서 확인한 값이라, 보관·삭제 동작을 바꾸는 변경은 방침도 함께 고친다. 문의 메일 `support@kasa.page` 는 Cloudflare Email Routing(kasa.page 영역)이 운영자 메일로 넘긴다.
 
 ## 게시
 

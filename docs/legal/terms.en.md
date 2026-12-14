@@ -1,6 +1,6 @@
 # Terms of Service
 
-**Draft for legal review · Effective date pending**
+**Effective December 14, 2026**
 
 ## 1. Scope
 
@@ -8,7 +8,7 @@ These terms apply to KASA Account, KASA Terminal for desktop and mobile, KasaLau
 
 ## 2. Accounts and devices
 
-You can sign in with the available Google, GitHub, or username and password methods and register through a supported method while registration is open. Linking a new sign-in method to an existing account requires proof that you control that account. Connect only the accounts and devices you are authorized to use, and manage access to your credentials and linked devices. You can unlink devices you lose or are no longer authorized to use through the supported device controls.
+You can sign in with the available Google, GitHub, Apple, or username and password methods and register through a supported method while registration is open. You must be at least 14 years old to create an account. Linking a new sign-in method to an existing account requires proof that you control that account. Connect only the accounts and devices you are authorized to use, and manage access to your credentials and linked devices. You can unlink devices you lose or are no longer authorized to use through the supported device controls.
 
 ## 3. Content you send or share
 
@@ -22,15 +22,15 @@ Do not access accounts, devices or data without permission, distribute malicious
 
 ## 5. Changes and closure
 
-Notice methods, timing and procedures for service changes or closure, updates to these terms and account closure requests `________________`. You can manage device links in the app. See the Privacy Policy for how KASA handles personal data after account closure.
+When the operator updates these terms or changes the service, it posts the changes and their effective date on kasa.page at least 7 days in advance, or 30 days in advance for changes that are unfavorable to users. The operator gives at least 30 days of notice the same way before ending the service. You can close your account at any time with Delete account on the account screen of KASA Terminal for desktop or mobile. You can manage device links in the app. See the Privacy Policy for how KASA handles personal data after account closure.
 
 ## 6. Questions and disputes
 
-Service inquiry and dispute contact `________________`. Applicable statutory user and consumer rights continue to apply. Governing law and dispute procedure `________________`
+Send questions and disputes to [support@kasa.page](mailto:support@kasa.page). Applicable statutory user and consumer rights continue to apply. These terms are governed by the laws of the Republic of Korea, and disputes arising from use of the service are resolved by the court with jurisdiction under the Korean Civil Procedure Act.
 
 ## Operator details
 
-- Service operator `________________`
-- Business details and address, if applicable `________________`
-- Customer support contact `________________`
-- Effective date `________________`
+- Service operator: Irami (representative: Goenho Yang)
+- Business registration number: 643-20-02370
+- Support: [support@kasa.page](mailto:support@kasa.page)
+- Effective date: December 14, 2026
