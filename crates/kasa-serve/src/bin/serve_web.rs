@@ -94,6 +94,7 @@ fn main() -> anyhow::Result<()> {
         term_program: Some(("kasaterm".into(), env!("CARGO_PKG_VERSION").into())),
         last_login_dir: kasa_socket::home_dir().map(|h| h.join(".config").join("kasaterm")),
         clipboard: None,
+        scrollback_mb: None,
     });
     let backend = StandaloneBackend::new(root.clone());
     #[cfg(target_os = "linux")]

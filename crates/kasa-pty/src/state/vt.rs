@@ -278,9 +278,8 @@ const SCROLLBACK_MAX_LINES: usize = 100_000;
 const SCROLLBACK_DEFAULT_MB: usize = 1024;
 
 fn scrollback_budget_bytes() -> usize {
-    std::env::var("KASATERM_SCROLLBACK_MB")
-        .ok()
-        .and_then(|s| s.parse::<usize>().ok())
+    crate::host::scrollback_mb()
+        .or_else(|| std::env::var("KASATERM_SCROLLBACK_MB").ok().and_then(|s| s.parse::<usize>().ok()))
         .filter(|mb| *mb > 0)
         .unwrap_or(SCROLLBACK_DEFAULT_MB)
         * 1024

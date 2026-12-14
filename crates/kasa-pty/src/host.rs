@@ -30,13 +30,23 @@ pub struct HostPolicy {
     /// OSC 52 를 받을 곳. `None` 이면 OS 클립보드(feature `os-clipboard`), 그 feature 가
     /// 꺼져 있으면 읽기는 빈 글·쓰기는 버린다.
     pub clipboard: Option<Arc<dyn ClipboardSink>>,
+    /// 칸 하나의 스크롤백 예산(MB). `None` 이면 `KASATERM_SCROLLBACK_MB`·기본값을 따른다. 그리는 쪽이 없는
+    /// PTY 쥐는 프로세스는 다시 붙을 때 보낼 만큼만 들면 되어 작게 잡는다 — 긴 스크롤백은 앱이 든다.
+    pub scrollback_mb: Option<usize>,
 }
 
 static HOST: RwLock<Option<HostPolicy>> = RwLock::new(None);
+/// 프레임마다 읽는 값이라(`history_lines_for_cols`) 정책 전체를 복제하지 않게 따로 둔다. 0 = 정하지 않음.
+static SCROLLBACK_MB: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
 /// 호스트가 켤 때 한 번 부른다. 이미 열린 칸에는 새 이름이 안 간다(env 는 띄울 때 정해진다).
 pub fn set_host_policy(policy: HostPolicy) {
+    SCROLLBACK_MB.store(policy.scrollback_mb.unwrap_or(0), std::sync::atomic::Ordering::Relaxed);
     *HOST.write().unwrap_or_else(|e| e.into_inner()) = Some(policy);
+}
+
+pub(crate) fn scrollback_mb() -> Option<usize> {
+    Some(SCROLLBACK_MB.load(std::sync::atomic::Ordering::Relaxed)).filter(|mb| *mb > 0)
 }
 
 pub(crate) fn host_policy() -> HostPolicy {

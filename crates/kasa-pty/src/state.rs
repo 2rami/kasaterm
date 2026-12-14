@@ -33,6 +33,17 @@ use crossbeam_channel::{bounded, Receiver, Sender};
 /// 맥에서는 그게 우선순위를 낮추는 swtch_pri 라 거울 연결마다 뜨는 중계 스레드가 출력이 잦을수록 그 양보로 돌았다
 /// (2026-11-18 맥북 칸 13개·거울 20여 연결, 앱 136.9% 중 대기 아닌 표본 1위). std 는 비면 바로 park 한다.
 pub(crate) type TapSender<T> = std::sync::mpsc::SyncSender<T>;
+
+/// raw 바이트 구독 하나.
+pub(crate) enum ByteTap {
+    /// 받는 쪽이 밀리면 끊는다 — 받는 쪽은 다시 붙어 스냅샷부터 받고, 셸은 계속 읽힌다(거울).
+    Channel(TapSender<Vec<u8>>),
+    /// 이 칸을 그리는 주인(같은 기계의 앱)에게 읽기 스레드가 바로 쓴다(`attach_sink`). 밀리면 쓰기가 막혀 읽기도
+    /// 멈추고 셸은 PTY 에서 기다린다 — 직접 쥔 칸이 앱의 읽기 속도에 맞춰지는 것과 같다. 끊으면 다시 붙는 사이의
+    /// 출력이 주인의 스크롤백에서 빠진다.
+    Sink(u64, Arc<Mutex<Box<dyn Write + Send>>>),
+}
+pub(crate) type ByteTaps = Arc<Mutex<Vec<ByteTap>>>;
 use portable_pty::{native_pty_system, Child, CommandBuilder, MasterPty, PtySize};
 use std::collections::VecDeque;
 use std::io::{Read, Write};
@@ -212,12 +223,14 @@ pub struct PtySession {
     /// 셀이 아니라 셸이 뱉은 바이트 그 자체라, 받는 쪽이 kasaterm 내부 구조에
     /// 전혀 묶이지 않는다. `blocks` 와 같은 이유로 Arc 공유 — HTTP 백엔드가
     /// GUI 스레드를 거치지 않고 직접 붙는다.
-    byte_taps: Arc<Mutex<Vec<TapSender<Vec<u8>>>>>,
+    byte_taps: ByteTaps,
     /// 우리가 파싱한 **셀 그리드**를 그대로 받는 소비자를 위한 tee. `byte_taps` 가
     /// 바이트를 주는 것과 달리 여기로는 `ScreenUpdate` 가 간다 — 받는 쪽이 자기 VT
     /// 파서 없이 화면을 그린다(웹텀). `screens` 채널을 대신 쓸 수는 없다: 그건 MPMC라
     /// 구독자가 늘면 GUI 와 프레임을 **나눠 갖게 되어** 네이티브 화면이 깨진다.
     screen_taps: Arc<Mutex<Vec<TapSender<ScreenUpdate>>>>,
+    /// false 면 읽기 스레드가 격자 구독이 있을 때만 화면 프레임을 짓는다(`set_headless`).
+    frames: Arc<std::sync::atomic::AtomicBool>,
     /// 셀-흐름 인라인 이미지(OSC 1337) 기록. 리더 스레드가 채우고, 스냅샷을
     /// 만드는 모든 경로(reader·scroll·full_snapshot)가 뷰포트 배치로 환산해
     /// ScreenUpdate 에 싣는다.

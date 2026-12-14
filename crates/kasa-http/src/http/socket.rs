@@ -563,7 +563,15 @@ async fn term_ws_run(
     let initial_raw = match tap {
         Tap::Bytes(rx, screen, _) => {
             std::thread::spawn(move || {
-                while let Ok(chunk) = rx.recv() {
+                while let Ok(mut chunk) = rx.recv() {
+                    // 밀린 조각은 한 프레임으로 — 받는 쪽은 프레임마다 파싱하고 화면 프레임을 지어, 셸이 빨리 뱉을 때
+                    // 잘게 보내면 같은 출력에 몇 배를 일한다.
+                    while chunk.len() < kasa_wire::terminal_wire::CHUNK {
+                        match rx.try_recv() {
+                            Ok(more) => chunk.extend_from_slice(&more),
+                            Err(_) => break,
+                        }
+                    }
                     if btx.blocking_send(Frame::Bytes(chunk)).is_err() {
                         return;
                     }

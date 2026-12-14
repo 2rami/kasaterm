@@ -150,7 +150,7 @@ pub(super) fn announce_closed(
     output_closed: &std::sync::atomic::AtomicBool,
     tx: &Sender<ScreenUpdate>,
     screen_taps: &Mutex<Vec<TapSender<ScreenUpdate>>>,
-    byte_taps: &Mutex<Vec<TapSender<Vec<u8>>>>,
+    byte_taps: &Mutex<Vec<ByteTap>>,
 ) -> bool {
     if output_closed.swap(true, std::sync::atomic::Ordering::AcqRel) {
         return false;
@@ -171,6 +171,13 @@ pub(super) fn announce_closed(
     true
 }
 
+/// 그리는 쪽이 없는 세션(`set_headless`, PTY 쥐는 프로세스)이 출력이 몰릴 때 다음 읽기 앞에서 쉬는 시간. 프레임을
+/// 안 짓자 읽기가 빨라져 PTY 를 평균 95바이트씩 퍼내며 셸과 번갈아 깨어났다 — `yes` 2백만 줄에 읽기가 직접 쥔 칸의
+/// 4배, 두 프로세스 CPU 가 직접 쥔 칸의 2배였다. 100µs 면 읽기 크기가 직접 쥔 칸과 비슷해져 걸리는 시간은 같고 CPU 는
+/// 직접 쥔 칸의 절반이다(50·150·200µs 와 견줬다). 바로 앞 읽기가 1ms 안의 작은 조각일 때만 쉬므로, 조용하던 칸의
+/// 첫 출력(키 에코)은 기다리지 않는다.
+const BURST_NAP: std::time::Duration = std::time::Duration::from_micros(100);
+
 pub(super) fn spawn_reader_thread(
     mut reader: Box<dyn Read + Send>,
     reader_stop: Arc<std::sync::atomic::AtomicBool>,
@@ -187,8 +194,9 @@ pub(super) fn spawn_reader_thread(
     block_rev: Arc<std::sync::atomic::AtomicU64>,
     content_rev: Arc<std::sync::atomic::AtomicU64>,
     cwd_handle: Arc<Mutex<Option<std::path::PathBuf>>>,
-    byte_taps: Arc<Mutex<Vec<TapSender<Vec<u8>>>>>,
+    byte_taps: ByteTaps,
     screen_taps: Arc<Mutex<Vec<TapSender<ScreenUpdate>>>>,
+    frames: Arc<std::sync::atomic::AtomicBool>,
     inline_imgs: Arc<Mutex<InlineImgs>>,
     responder: PtyEventForwarder,
     scheme_reports: Arc<std::sync::atomic::AtomicBool>,
@@ -209,6 +217,8 @@ pub(super) fn spawn_reader_thread(
         // per-read snapshot cost by 2-3× and capping throughput at ~90 fps.
         let mut buf = [0u8; 65536];
         let mut current_size = (cols, rows);
+        let mut last_read: Option<(Instant, usize)> = None;
+        let mut burst_nap = true;
         // Raw byte trace for diagnosing capability-detection differences
         // between us and ghostty. Set `KASATERM_PTY_LOG=/tmp/pty.log` and
         // each read appends `[pane_id] hex bytes\n` to that file. Open it
@@ -294,6 +304,15 @@ pub(super) fn spawn_reader_thread(
             }
             #[cfg(not(unix))]
             let _ = poll_fd;
+            if burst_nap
+                && !frames.load(std::sync::atomic::Ordering::Relaxed)
+                && last_read.is_some_and(|(at, n)| n < 1024 && at.elapsed() < std::time::Duration::from_millis(1))
+            {
+                let nap = Instant::now();
+                std::thread::sleep(BURST_NAP);
+                // 짧은 잠을 못 지키는 기계에서는 쉴수록 출력이 늦어진다 — 그런 세션은 쉬지 않는다.
+                burst_nap = nap.elapsed() < BURST_NAP * 10;
+            }
             let n = match reader.read(&mut buf) {
                 Ok(0) => {
                     eprintln!("[pty-backend] EOF on PTY reader — shell exited");
@@ -318,6 +337,7 @@ pub(super) fn spawn_reader_thread(
                             beats.push_back(now);
                         }
                     }
+                    last_read = Some((Instant::now(), n));
                     n
                 }
                 Err(e) => {
@@ -450,6 +470,9 @@ pub(super) fn spawn_reader_thread(
             // OSC 7501 상태 보고 — 이 배치를 파서에 먹이기 전에 본다(질의 답이 뒤따르는 DA1 답보다 먼저 나가야 한다).
             super::program_status::feed(&mut status_scan, &program_status, processed_bytes, |reply| responder.write_to_pty(reply));
 
+            // 주인 구독(`ByteTap::Sink`)에 쓸 바이트 — 막힐 수 있는 쓰기는 term 락 밖에서 한다(이 회차 끝).
+            let mut sinks: Vec<(u64, Arc<Mutex<Box<dyn Write + Send>>>)> = Vec::new();
+            let mut sink_bytes: Vec<u8> = Vec::new();
             let update = {
                 let mut t = term.lock().unwrap();
                 let follow_live_tail = t.grid().display_offset() == 0;
@@ -505,14 +528,27 @@ pub(super) fn spawn_reader_thread(
                         if taps.is_empty() {
                             break;
                         }
-                        taps.retain(|sub| sub.try_send(chunk.to_vec()).is_ok());
+                        taps.retain(|sub| match sub {
+                            ByteTap::Channel(tx) => tx.try_send(chunk.to_vec()).is_ok(),
+                            ByteTap::Sink(..) => true,
+                        });
+                    }
+                    // 목록은 락 안에서 떠 둔다. 그 뒤에 붙는 주인은 이 바이트가 든 스냅샷을 받으므로 여기 없어야 맞다.
+                    sinks = taps.iter().filter_map(|sub| match sub {
+                        ByteTap::Sink(id, sink) => Some((*id, Arc::clone(sink))),
+                        ByteTap::Channel(_) => None,
+                    }).collect();
+                    if !sinks.is_empty() {
+                        sink_bytes = bytes;
                     }
                 }
                 // alacritty buffers DECSET 2026 synchronized output internally:
                 // while its sync buffer is non-empty the Term grid still holds
                 // the pre-sync frame, so skip the snapshot until it flushes on
                 // ?2026l or the sync timeout — no torn frame ever reaches us.
-                if processor.sync_bytes_count() > 0 {
+                let wanted = frames.load(std::sync::atomic::Ordering::Relaxed)
+                    || !screen_taps.lock().unwrap().is_empty();
+                if processor.sync_bytes_count() > 0 || !wanted {
                     None
                 } else {
                     // 새 출력은 맨 아래를 보고 있던 사람만 따라간다. 위의 내용을
@@ -595,6 +631,11 @@ pub(super) fn spawn_reader_thread(
                     Ok(()) => {}
                     Err(crossbeam_channel::TrySendError::Full(_)) => {}
                     Err(crossbeam_channel::TrySendError::Disconnected(_)) => return,
+                }
+            }
+            for (id, sink) in sinks {
+                if sink.lock().unwrap().write_all(&sink_bytes).is_err() {
+                    byte_taps.lock().unwrap().retain(|tap| !matches!(tap, ByteTap::Sink(sink, _) if *sink == id));
                 }
             }
         }

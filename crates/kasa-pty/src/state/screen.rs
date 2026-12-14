@@ -300,6 +300,13 @@ impl PtySession {
         }
     }
 
+    /// 이 프로세스에 화면을 그리는 쪽이 없다(PTY 쥐는 프로세스). 읽을 때마다 짓던 프레임을 격자 구독이
+    /// 있을 때만 짓는다 — 아무도 받지 않는 프레임이 출력 처리 시간의 상당 부분이었다. 파서·스크롤백·바이트
+    /// 구독·블록은 그대로라 다시 붙을 때의 스냅샷은 같다. 셸이 끝났다는 알림은 따로 간다(`announce_closed`).
+    pub fn set_headless(&self) {
+        self.frames.store(false, std::sync::atomic::Ordering::Relaxed);
+    }
+
     /// GUI 채널과 모든 그리드 tap 에 한 프레임을 내보낸다.
     fn publish_screen(&self, update: ScreenUpdate) {
         let _ = publish_screen_update(&self.screens_tx, &self.screen_taps, update);
@@ -329,7 +336,7 @@ impl PtySession {
     /// 이 구독을 끊는다(`spawn_reader_thread` 의 tee 주석 참고).
     pub fn tap_bytes(&self) -> crate::TapReceiver<Vec<u8>> {
         let (tx, rx) = std::sync::mpsc::sync_channel(64);
-        self.byte_taps.lock().unwrap().push(tx);
+        self.byte_taps.lock().unwrap().push(ByteTap::Channel(tx));
         rx
     }
 
@@ -364,8 +371,34 @@ impl PtySession {
         // 탭 등록은 스냅샷과 같은 락 안이어야 한다 — 둘 사이에 들어온 프레임은
         // 스냅샷에도 탭에도 없이 사라진다.
         let (tx, rx) = std::sync::mpsc::sync_channel(64);
-        self.byte_taps.lock().unwrap().push(tx);
+        self.byte_taps.lock().unwrap().push(ByteTap::Channel(tx));
         (rx, bytes, size)
+    }
+
+    /// 이 칸을 그리는 주인이 같은 기계의 소켓으로 붙는다(PTY 쥐는 프로세스). `greet` 이 지금 크기와 화면(스크롤백
+    /// 포함)을 먼저 내보내고, 그 뒤 출력은 읽기 스레드가 `sink` 에 바로 쓴다(`ByteTap::Sink`). 셸이 이미 끝났으면
+    /// 거절한다 — 끝난 뒤에 단 구독은 아무도 닫아 주지 않는다. 돌려준 번호로 `detach_sink`.
+    pub fn attach_sink(
+        &self,
+        sink: Box<dyn Write + Send>,
+        greet: impl FnOnce((u16, u16), &[u8]) -> std::io::Result<()>,
+    ) -> std::io::Result<u64> {
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+        let t = self.term.lock().unwrap();
+        let (bytes, size) = self.sized_snapshot_locked(&t, true);
+        greet(size, &bytes)?;
+        let id = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        self.byte_taps.lock().unwrap().push(ByteTap::Sink(id, Arc::new(Mutex::new(sink))));
+        drop(t);
+        if self.output_closed() {
+            self.detach_sink(id);
+            return Err(std::io::ErrorKind::BrokenPipe.into());
+        }
+        Ok(id)
+    }
+
+    pub fn detach_sink(&self, id: u64) {
+        self.byte_taps.lock().unwrap().retain(|tap| !matches!(tap, ByteTap::Sink(sink, _) if *sink == id));
     }
 
     /// 지금 화면(스크롤백 포함)을 ANSI 바이트로 — 탭을 새로 열지 않는다. 이미 붙어
@@ -674,6 +707,67 @@ mod snapshot_tap_tests {
             checked >= 12,
             "경쟁 상태를 충분히 못 만들었다 ({checked}회) — 검증이 무의미하다"
         );
+    }
+
+    #[test]
+    fn a_headless_session_parses_without_frames_until_a_grid_subscriber_comes() {
+        let sess = sh("%h1");
+        sess.set_headless();
+        while sess.screens.recv_timeout(Duration::from_millis(300)).is_ok() {}
+        sess.send_bytes(b"echo head''less\r").unwrap();
+        wait_on_screen(&sess, "headless");
+        assert!(sess.screens.try_recv().is_err(), "그리는 쪽이 없으면 프레임을 짓지 않는다");
+        let (grid, _) = sess.tap_screens_with_snapshot();
+        sess.send_bytes(b"echo gr''id\r").unwrap();
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !grid.recv_timeout(Duration::from_millis(200)).is_ok_and(|u| u.dirty.iter().any(|(_, row)| {
+            row.iter().map(|c| c.ch).collect::<String>().contains("grid")
+        })) {
+            assert!(Instant::now() < deadline, "격자 구독이 붙으면 그 구독에는 프레임이 간다");
+        }
+    }
+
+    /// 주인 구독은 밀려도 끊기지 않는다 — 다 받을 때까지 읽기가 기다린다. 떨어지면 구독만 빠지고 셸은 산다.
+    #[test]
+    fn a_sink_receives_every_byte_after_its_snapshot_and_paces_the_reader() {
+        struct Gate(std::sync::mpsc::SyncSender<Vec<u8>>);
+        impl Write for Gate {
+            fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+                self.0.send(buf.to_vec()).map_err(|_| std::io::ErrorKind::BrokenPipe)?;
+                Ok(buf.len())
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+        let (session, events, _, _) = ext_session(40, 8);
+        events.send(ExtEvent::Bytes(b"before".to_vec())).unwrap();
+        assert!(wait_text(&session, "before"));
+        let (tx, rx) = std::sync::mpsc::sync_channel::<Vec<u8>>(0);
+        let mut greeting = Vec::new();
+        let id = session.attach_sink(Box::new(Gate(tx)), |_, screen| {
+            greeting = screen.to_vec();
+            Ok(())
+        }).unwrap();
+        assert!(String::from_utf8_lossy(&greeting).contains("before"), "붙기 전 화면은 인사에 실린다");
+        events.send(ExtEvent::Bytes(b"<0>".to_vec())).unwrap();
+        std::thread::sleep(Duration::from_millis(200));
+        for i in 1..100 {
+            events.send(ExtEvent::Bytes(format!("<{i}>").into_bytes())).unwrap();
+        }
+        std::thread::sleep(Duration::from_millis(200));
+        let text = session.visible_text(8);
+        assert!(text.contains("<0>") && !text.contains("<1>"), "받는 쪽이 안 받으면 다음 읽기를 기다린다: {text}");
+        let mut got = String::new();
+        while !got.contains("<99>") {
+            got.push_str(&String::from_utf8_lossy(&rx.recv_timeout(Duration::from_secs(5)).unwrap()));
+        }
+        assert_eq!(got, (0..100).map(|i| format!("<{i}>")).collect::<String>(), "빠짐도 겹침도 없다");
+        assert!(!got.contains("before"), "스냅샷에 든 바이트는 다시 안 온다");
+        session.detach_sink(id);
+        drop(rx);
+        events.send(ExtEvent::Bytes(b"\r\nafter".to_vec())).unwrap();
+        assert!(wait_text(&session, "after"), "주인이 떨어져도 셸 출력은 계속 읽힌다");
     }
 }
 

@@ -255,6 +255,134 @@ fn records_from_json(v: &serde_json::Value) -> Vec<kasa_pty::ResumeRecord> {
         .collect()
 }
 
+/// 제어 소켓의 `attach` 로 붙는다(holder.rs `attach`). 키는 넘겨받은 PTY fd 에 바로 쓰고, 출력은 쥐는 쪽 읽기
+/// 스레드가 소켓에 쓴 것을 이 칸의 읽기 스레드가 바로 읽는다. 웹소켓 길은 키 하나·출력 한 조각마다 스레드를 여러 번
+/// 건너고 프레임을 감싸, 쥐는 쪽 CPU 의 절반 가까이가 전달이었다. `attach` 를 모르는 옛 쥐는 프로세스면 None.
+#[cfg(unix)]
+fn attach_stream(
+    pane: &str,
+    holder_id: &str,
+    cols: u16,
+    rows: u16,
+    process: &kasa_remote::remote::Held,
+) -> anyhow::Result<Option<Arc<kasa_pty::PtySession>>> {
+    let path = control_path().ok_or_else(|| anyhow::anyhow!("세션 폴더를 모른다"))?;
+    attach_over(std::os::unix::net::UnixStream::connect(path)?, pane, holder_id, cols, rows, process)
+}
+
+#[cfg(unix)]
+fn attach_over(
+    stream: std::os::unix::net::UnixStream,
+    pane: &str,
+    holder_id: &str,
+    cols: u16,
+    rows: u16,
+    process: &kasa_remote::remote::Held,
+) -> anyhow::Result<Option<Arc<kasa_pty::PtySession>>> {
+    use std::io::{Read, Write};
+    stream.set_read_timeout(Some(std::time::Duration::from_secs(10)))?;
+    let request = serde_json::json!({
+        "method": "attach",
+        "params": { "id": holder_id, "cols": cols, "rows": rows },
+    });
+    (&stream).write_all(format!("{request}\n").as_bytes())?;
+    // 답 줄 바로 뒤에 fd 를 실은 한 바이트가 온다. 그 바이트를 보통 read 로 먼저 읽으면 fd 가 버려지므로 줄은
+    // 한 바이트씩 읽는다.
+    let mut line = Vec::new();
+    let mut byte = [0u8; 1];
+    while byte[0] != b'\n' {
+        anyhow::ensure!((&stream).read(&mut byte)? == 1, "쥐는 프로세스가 답 없이 끊었다");
+        line.push(byte[0]);
+    }
+    let reply: serde_json::Value = serde_json::from_slice(&line)?;
+    if reply["ok"].as_bool() != Some(true) {
+        let error = reply["error"].as_str().unwrap_or("쥐는 프로세스 오류");
+        if error.starts_with("unknown method") {
+            return Ok(None);
+        }
+        anyhow::bail!("{error}");
+    }
+    let input = holder::recv_fd(&stream)?;
+    stream.set_read_timeout(None)?;
+    stream_buffers(&stream);
+    let size = |k: &str| reply["result"][k].as_u64().map(|n| n as u16);
+    let (snap_cols, snap_rows) = (size("cols").unwrap_or(cols), size("rows").unwrap_or(rows));
+    let control = Arc::new(Mutex::new(stream.try_clone()?));
+    let send = move |frame: serde_json::Value| {
+        let _ = control.lock().unwrap().write_all(format!("{frame}\n").as_bytes());
+    };
+    let on_close: Arc<dyn Fn() + Send + Sync> = {
+        let send = send.clone();
+        Arc::new(move || send(serde_json::json!({ "t": "close" })))
+    };
+    // 이 칸이 놓이면(앱이 다른 셸로 갈아 끼움·칸을 걷음) 연결을 닫아 읽기 스레드와 쥐는 쪽 구독을 함께 끝낸다.
+    // 셸은 산다 — 끝내는 것은 `on_close` 뿐이다.
+    let detach = Detach(stream.try_clone()?);
+    let on_resize: Arc<dyn Fn(u16, u16) + Send + Sync> = Arc::new(move |cols, rows| {
+        let _ = &detach;
+        send(serde_json::json!({ "t": "resize", "cols": cols, "rows": rows }));
+    });
+    let session = kasa_pty::PtySession::start_held_stream(
+        kasa_pty::PtyOptions {
+            cols: snap_cols,
+            rows: snap_rows,
+            pane_id: pane.to_string(),
+            shell: process.shell.clone(),
+            ..Default::default()
+        },
+        Box::new(stream),
+        Box::new(std::fs::File::from(input)),
+        on_resize,
+        kasa_pty::HeldProcess {
+            shell_pid: process.shell_pid,
+            tty: process.tty.clone(),
+            on_close,
+            resume_token: process.resume_token.clone(),
+        },
+    )?;
+    Ok(Some(Arc::new(session)))
+}
+
+#[cfg(not(unix))]
+fn attach_stream(
+    _pane: &str,
+    _holder_id: &str,
+    _cols: u16,
+    _rows: u16,
+    _process: &kasa_remote::remote::Held,
+) -> anyhow::Result<Option<Arc<kasa_pty::PtySession>>> {
+    Ok(None)
+}
+
+#[cfg(unix)]
+struct Detach(std::os::unix::net::UnixStream);
+
+#[cfg(unix)]
+impl Drop for Detach {
+    fn drop(&mut self) {
+        let _ = self.0.shutdown(std::net::Shutdown::Both);
+    }
+}
+
+/// 화면 스트림의 소켓 버퍼. macOS 유닉스 소켓 기본(8KB)이면 출력이 몰릴 때 8KB 마다 양쪽이 번갈아 깨어난다 —
+/// 직접 쥔 칸이 64KB 씩 읽는 것과 맞춘다. 막히면 셸이 기다리는 것은 그대로다.
+#[cfg(unix)]
+fn stream_buffers(stream: &std::os::unix::net::UnixStream) {
+    use std::os::fd::AsRawFd;
+    let size: libc::c_int = 512 * 1024;
+    for option in [libc::SO_SNDBUF, libc::SO_RCVBUF] {
+        unsafe {
+            libc::setsockopt(
+                stream.as_raw_fd(),
+                libc::SOL_SOCKET,
+                option,
+                &size as *const _ as *const libc::c_void,
+                std::mem::size_of::<libc::c_int>() as libc::socklen_t,
+            );
+        }
+    }
+}
+
 fn attach(
     info: &HolderInfo,
     pane: &str,
@@ -270,17 +398,20 @@ fn attach(
         token: Some(info.key.clone()),
         identity: Default::default(),
     };
-    let remote = kasa_remote::remote::connect_held(spec, pane, cols, rows, process)?;
+    let session = match attach_stream(pane, holder_id, cols, rows, &process)? {
+        Some(session) => session,
+        None => kasa_remote::remote::connect_held(spec, pane, cols, rows, process)?.session,
+    };
     held().lock().unwrap().insert(
         pane.to_string(),
         HeldEntry {
             holder_id: holder_id.to_string(),
             holder_pid: info.pid,
-            session: Arc::downgrade(&remote.session),
+            session: Arc::downgrade(&session),
             record: None,
         },
     );
-    Ok(remote.session)
+    Ok(session)
 }
 
 /// 앱이 직접 띄웠을 때 셸이 받았을 환경을 그대로 만든다. `PtySession::start` 는 띄우는 **프로세스의**

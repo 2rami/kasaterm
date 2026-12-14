@@ -75,6 +75,8 @@ struct ExtReader {
     size: Arc<Mutex<(u16, u16)>>,
     /// 64KB read 버퍼보다 큰 프레임의 남은 조각.
     pending: Vec<u8>,
+    /// 바이트를 이어 붙이다 만난 다른 이벤트 — 붙인 바이트를 다 파싱한 뒤 다음 read 가 처리한다.
+    deferred: Option<ExtEvent>,
 }
 
 impl Read for ExtReader {
@@ -89,13 +91,30 @@ impl Read for ExtReader {
                 }
                 return Ok(n);
             }
-            match self.events.recv() {
+            let event = match self.deferred.take() {
+                Some(event) => Ok(event),
+                None => self.events.recv(),
+            };
+            match event {
                 Ok(ExtEvent::Generation(generation)) => self.generation = generation,
                 Ok(ExtEvent::Bytes(b)) => {
                     if b.is_empty() {
                         continue;
                     }
                     self.pending = b;
+                    // 밀려 있는 바이트를 PTY read 처럼 한 번에 넘긴다. 보내는 쪽이 잘게 쪼개 보내면 조각마다
+                    // 파싱·화면 프레임을 지어, 같은 출력에 직접 쥔 칸보다 몇 배 일했다(출력 28MB 를 5만 번에 나눠 받았다).
+                    // 크기·세대 이벤트에서 멈춰야 그 앞 바이트가 옛 크기·옛 세대로 파싱된다.
+                    while self.pending.len() < buf.len() {
+                        match self.events.try_recv() {
+                            Ok(ExtEvent::Bytes(more)) => self.pending.extend_from_slice(&more),
+                            Ok(other) => {
+                                self.deferred = Some(other);
+                                break;
+                            }
+                            Err(_) => break,
+                        }
+                    }
                 }
                 Ok(ExtEvent::SetSize(c, r)) => {
                     // resize() 와 같은 하한 — alacritty MIN_COLUMNS 밑은 밟지 않는다.
@@ -136,7 +155,11 @@ struct Launch {
 impl Wiring {
     /// `respond` 는 자동 응답(DSR·OSC 색 질의 등)을 이쪽이 하는가 — 원격 미러는 원격 Term 이 이미 답한다.
     fn new(opts: &PtyOptions, writer: Box<dyn Write + Send>, respond: bool) -> Self {
-        let size = Arc::new(Mutex::new((opts.cols, opts.rows)));
+        Self::with_size(opts, Arc::new(Mutex::new((opts.cols, opts.rows))), writer, respond)
+    }
+
+    /// 읽기 쪽이 크기를 먼저 알아야 할 때(`ExtReader` 의 크기 이벤트) 그 크기를 함께 쓴다.
+    fn with_size(opts: &PtyOptions, size: Arc<Mutex<(u16, u16)>>, writer: Box<dyn Write + Send>, respond: bool) -> Self {
         let writer: Arc<Mutex<Box<dyn Write + Send>>> = Arc::new(Mutex::new(writer));
         let title_handle = Arc::new(Mutex::new(None));
         let listener = PtyEventForwarder {
@@ -195,7 +218,7 @@ impl Wiring {
         let instance = NEXT_INSTANCE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let events = crate::events::Source::new(&opts.pane_id, instance);
         let cwd_handle: Arc<Mutex<Option<std::path::PathBuf>>> = Arc::new(Mutex::new(None));
-        let byte_taps: Arc<Mutex<Vec<TapSender<Vec<u8>>>>> = Arc::new(Mutex::new(Vec::new()));
+        let byte_taps: ByteTaps = Arc::new(Mutex::new(Vec::new()));
         let screen_taps: Arc<Mutex<Vec<TapSender<ScreenUpdate>>>> = Arc::new(Mutex::new(Vec::new()));
         let inline_imgs: Arc<Mutex<InlineImgs>> = Arc::new(Mutex::new(InlineImgs::default()));
         let scheme_reports = Arc::new(std::sync::atomic::AtomicBool::new(false));
@@ -204,6 +227,7 @@ impl Wiring {
         let reader_stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let output_closed = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let output_beats: Arc<Mutex<VecDeque<Instant>>> = Arc::new(Mutex::new(VecDeque::new()));
+        let frames = Arc::new(std::sync::atomic::AtomicBool::new(true));
         let reader_thread = spawn_reader_thread(
             l.reader,
             Arc::clone(&reader_stop),
@@ -222,6 +246,7 @@ impl Wiring {
             Arc::clone(&cwd_handle),
             Arc::clone(&byte_taps),
             Arc::clone(&screen_taps),
+            Arc::clone(&frames),
             Arc::clone(&inline_imgs),
             self.responder,
             Arc::clone(&scheme_reports),
@@ -256,6 +281,7 @@ impl Wiring {
             screens_tx: tx,
             byte_taps,
             screen_taps,
+            frames,
             title_handle: self.title_handle,
             pane_id: opts.pane_id.clone(),
             instance,
@@ -546,6 +572,7 @@ impl PtySession {
             events: io.events,
             size: Arc::clone(&wiring.size),
             pending: Vec::new(),
+            deferred: None,
         });
         // ExtReader 는 채널이라 poll 대상이 없다 — 정지는 채널 닫힘이 대신한다.
         Ok(wiring.launch(
@@ -562,32 +589,61 @@ impl PtySession {
         ))
     }
 
-    /// 같은 기계의 쥐는 프로세스가 가진 PTY 에 붙는 로컬 파서 세션. 전송은 `start_external` 과 같고,
-    /// 셸 pid·tty 를 알아 프로세스 판정이 로컬 칸처럼 돈다. 자동 응답은 쥐는 쪽 Term 이 한다.
+    /// 같은 기계의 쥐는 프로세스가 가진 PTY 에 웹소켓으로 붙는 로컬 파서 세션 — 소켓 스트림을 모르는 옛 쥐는
+    /// 프로세스에 붙는 길이다. 전송은 `start_external` 과 같고, 셸 pid·tty 를 알아 프로세스 판정이 로컬 칸처럼
+    /// 돈다. 자동 응답은 쥐는 쪽 Term 이 한다.
     pub fn start_held(opts: PtyOptions, io: ExternalIo, held: HeldProcess) -> Result<Self> {
-        let wiring = Wiring::new(&opts, io.writer, false);
         let parsed_generation = Arc::new(std::sync::atomic::AtomicU64::new(0));
+        let size = Arc::new(Mutex::new((opts.cols, opts.rows)));
         let reader = Box::new(ExtReader {
             generation: 0,
             parsed_generation: parsed_generation.clone(),
             events: io.events,
-            size: Arc::clone(&wiring.size),
+            size: Arc::clone(&size),
             pending: Vec::new(),
+            deferred: None,
         });
-        Ok(wiring.launch(
+        Ok(Self::held(opts, size, reader, io.writer, io.on_resize, held, Some(parsed_generation)))
+    }
+
+    /// 쥐는 프로세스가 소켓에 그대로 흘리는 PTY 바이트를 읽는 세션. 키는 `writer`(넘겨받은 PTY master)로 바로
+    /// 쓰고, 출력은 쥐는 쪽 읽기 스레드가 쓴 것을 이 읽기 스레드가 바로 읽는다 — 직접 쥔 칸보다 건너는 프로세스가
+    /// 하나 더 있을 뿐이다. 크기는 이쪽이 먼저 접고 `on_resize` 로 알린다.
+    pub fn start_held_stream(
+        opts: PtyOptions,
+        reader: Box<dyn Read + Send>,
+        writer: Box<dyn Write + Send>,
+        on_resize: Arc<dyn Fn(u16, u16) + Send + Sync>,
+        held: HeldProcess,
+    ) -> Result<Self> {
+        let size = Arc::new(Mutex::new((opts.cols, opts.rows)));
+        Ok(Self::held(opts, size, reader, writer, on_resize, held, None))
+    }
+
+    fn held(
+        opts: PtyOptions,
+        size: Arc<Mutex<(u16, u16)>>,
+        reader: Box<dyn Read + Send>,
+        writer: Box<dyn Write + Send>,
+        on_resize: Arc<dyn Fn(u16, u16) + Send + Sync>,
+        held: HeldProcess,
+        parsed_generation: Option<Arc<std::sync::atomic::AtomicU64>>,
+    ) -> Self {
+        let wiring = Wiring::with_size(&opts, size, writer, false);
+        wiring.launch(
             &opts,
             Launch {
                 reader,
                 poll_fd: None,
-                parsed_generation: Some(parsed_generation),
-                io: SessionIo::Held { on_resize: io.on_resize, on_close: held.on_close },
+                parsed_generation,
+                io: SessionIo::Held { on_resize, on_close: held.on_close },
                 resume: held
                     .resume_token
                     .map(|token| Arc::new(super::resume::Inbox::new(token).bind(held.shell_pid, held.tty.clone()))),
                 shell_pid: held.shell_pid,
                 tty_short: held.tty,
             },
-        ))
+        )
     }
 
     /// 다른 프로세스가 띄운 PTY 를 **산 채로** 입양한다 — 무중단 핸드오프의 받는 쪽.
@@ -809,7 +865,7 @@ fn watch_shell_exit(
     events: crate::events::Source,
     tx: Sender<ScreenUpdate>,
     screen_taps: Arc<Mutex<Vec<TapSender<ScreenUpdate>>>>,
-    byte_taps: Arc<Mutex<Vec<TapSender<Vec<u8>>>>>,
+    byte_taps: ByteTaps,
     output_closed: Arc<std::sync::atomic::AtomicBool>,
 ) {
     let Some(exit) = crate::procinfo::ExitWait::open(pid) else { return };
@@ -916,7 +972,7 @@ mod external_session_tests {
         let (tx, rx) = crossbeam_channel::unbounded();
         let parsed = Arc::new(std::sync::atomic::AtomicU64::new(0));
         let mut reader = ExtReader { events: rx, size: Arc::new(Mutex::new((80, 24))),
-            pending: Vec::new(), generation: 0, parsed_generation: parsed.clone() };
+            pending: Vec::new(), deferred: None, generation: 0, parsed_generation: parsed.clone() };
         tx.send(ExtEvent::Generation(1)).unwrap();
         tx.send(ExtEvent::Bytes(b"firstframe".to_vec())).unwrap();
         let mut small = [0u8; 5];
@@ -931,6 +987,14 @@ mod external_session_tests {
         assert_eq!(reader.read(&mut small).unwrap(), 5);
         assert_eq!(reader.read(&mut small).unwrap(), 1);
         assert_eq!(parsed.load(std::sync::atomic::Ordering::Acquire), 2);
+        tx.send(ExtEvent::Bytes(b"ab".to_vec())).unwrap();
+        tx.send(ExtEvent::Generation(3)).unwrap();
+        tx.send(ExtEvent::Bytes(b"cd".to_vec())).unwrap();
+        let mut big = [0u8; 64];
+        assert_eq!(reader.read(&mut big).unwrap(), 2, "밀린 바이트를 붙여 읽어도 세대가 바뀌는 자리는 넘지 않는다");
+        assert_eq!(parsed.load(std::sync::atomic::Ordering::Acquire), 2);
+        assert_eq!(reader.read(&mut big).unwrap(), 2);
+        assert_eq!(parsed.load(std::sync::atomic::Ordering::Acquire), 3);
     }
 
     #[test]
@@ -1057,6 +1121,27 @@ mod external_session_tests {
         etx.send(ExtEvent::Bytes(b"\x1bcfresh".to_vec())).unwrap();
         assert!(wait_text(&sess, "fresh"));
         assert_eq!(sess.view_state().1, 0, "RIS 뒤 히스토리는 0 이어야 한다");
+    }
+
+    /// 보내는 쪽이 잘게 보낸 바이트를 한 번에 읽는다 — 크기 이벤트는 넘지 않는다.
+    #[test]
+    fn queued_bytes_are_read_together_but_never_across_a_size_change() {
+        let (tx, rx) = crossbeam_channel::unbounded();
+        let size = Arc::new(Mutex::new((20, 5)));
+        let mut reader = ExtReader { events: rx, size: size.clone(), pending: Vec::new(), deferred: None,
+            generation: 0, parsed_generation: Default::default() };
+        for chunk in [&b"ab"[..], b"cd", b"ef"] {
+            tx.send(ExtEvent::Bytes(chunk.to_vec())).unwrap();
+        }
+        tx.send(ExtEvent::SetSize(30, 6)).unwrap();
+        tx.send(ExtEvent::Bytes(b"gh".to_vec())).unwrap();
+        let mut buf = [0u8; 64];
+        let n = reader.read(&mut buf).unwrap();
+        assert_eq!(&buf[..n], b"abcdef");
+        assert_eq!(*size.lock().unwrap(), (20, 5), "크기 앞의 바이트는 옛 크기로 파싱된다");
+        let n = reader.read(&mut buf).unwrap();
+        assert_eq!(&buf[..n], b"gh");
+        assert_eq!(*size.lock().unwrap(), (30, 6));
     }
 
     #[test]

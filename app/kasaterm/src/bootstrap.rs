@@ -367,6 +367,7 @@ pub(crate) fn install_pty_host_policy() {
         term_program: Some(("kasaterm".into(), env!("CARGO_PKG_VERSION").into())),
         last_login_dir,
         clipboard: crate::shell_edit::verification_clipboard(),
+        scrollback_mb: None,
     });
 }
 

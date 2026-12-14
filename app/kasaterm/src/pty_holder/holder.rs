@@ -7,6 +7,11 @@ use std::sync::Arc;
 /// 셸이 하나도 없을 때 이만큼 기다렸다 끝난다. 앱 재시작 사이(수 초)보다 넉넉해야 한다.
 const IDLE_EXIT: std::time::Duration = std::time::Duration::from_secs(60);
 
+/// 칸 하나의 스크롤백 예산. 긴 스크롤백은 앱이 들고, 여기 것은 앱이 다시 켜질 때 처음 채울 화면이다 —
+/// 폭 80칸이면 약 1만 7천 줄, 200칸이면 약 7천 줄(직접 쥔 칸의 재시작 복원은 500줄이다). 앱과 같은 10만 줄을
+/// 들면 출력 2백만 줄 뒤 이 프로세스만 약 250MB 였다.
+const SCROLLBACK_MB: usize = 32;
+
 struct NoClipboard;
 
 /// OSC 52 쓰기는 붙은 앱의 파서 사본이 같은 바이트로 처리한다. 여기서도 쓰면 앱이 없는 동안 남의
@@ -90,6 +95,7 @@ pub(super) fn run(control: std::path::PathBuf, take_over: bool) {
         term_program: Some(("kasaterm".into(), env!("CARGO_PKG_VERSION").into())),
         last_login_dir,
         clipboard: Some(Arc::new(NoClipboard)),
+        scrollback_mb: Some(SCROLLBACK_MB),
     });
     let key = uuid::Uuid::new_v4().simple().to_string();
     let port = match kasa_http::spawn_term_ws_server(Arc::new(HolderBackend), key.clone()) {
@@ -216,8 +222,14 @@ fn serve(stream: std::os::unix::net::UnixStream, hello: &serde_json::Value) {
         if !matches!(reader.read_line(&mut line), Ok(n) if n > 0) {
             return;
         }
+        let req = serde_json::from_str::<serde_json::Value>(&line);
+        if let Ok(req) = &req {
+            if req["method"].as_str() == Some("attach") {
+                return attach(reader, out, &req["params"]);
+            }
+        }
         let guard = CONTROL.lock().unwrap_or_else(|e| e.into_inner());
-        let reply = match serde_json::from_str::<serde_json::Value>(&line) {
+        let reply = match req {
             Ok(req) if req["method"].as_str() == Some("export") => {
                 match export(&mut out, &mut reader, kept(), RELAY.get().map(|relay| relay.raw_fd())) {
                     // 셸은 넘겨받은 쪽이 쥔다. 소멸자를 돌리지 않고 끝내야 셸에 EOF 가 가지 않는다. API 소켓도 넘겼으니
@@ -359,6 +371,7 @@ fn adopt(row: &serde_json::Value, fd: std::os::fd::OwnedFd) -> anyhow::Result<Ar
         },
     )?);
     session.seed_resume_records(super::records_from_json(&row["resume"]));
+    session.set_headless();
     kasa_pty::register_session(&id, &session);
     kasa_pty::keep_session(&id, session.clone());
     Ok(session)
@@ -402,7 +415,7 @@ fn take_over_from(
     Ok((adopted.len(), stream, api))
 }
 
-fn send_fd(sock: &std::os::unix::net::UnixStream, fd: std::os::fd::RawFd) -> std::io::Result<()> {
+pub(super) fn send_fd(sock: &std::os::unix::net::UnixStream, fd: std::os::fd::RawFd) -> std::io::Result<()> {
     use std::os::fd::AsRawFd;
     let mut byte = [0u8; 1];
     let mut iov = libc::iovec { iov_base: byte.as_mut_ptr().cast(), iov_len: 1 };
@@ -426,7 +439,7 @@ fn send_fd(sock: &std::os::unix::net::UnixStream, fd: std::os::fd::RawFd) -> std
     Ok(())
 }
 
-fn recv_fd(sock: &std::os::unix::net::UnixStream) -> anyhow::Result<std::os::fd::OwnedFd> {
+pub(super) fn recv_fd(sock: &std::os::unix::net::UnixStream) -> anyhow::Result<std::os::fd::OwnedFd> {
     use std::os::fd::{AsRawFd, FromRawFd};
     let mut byte = [0u8; 1];
     let mut iov = libc::iovec { iov_base: byte.as_mut_ptr().cast(), iov_len: 1 };
@@ -452,6 +465,79 @@ fn recv_fd(sock: &std::os::unix::net::UnixStream) -> anyhow::Result<std::os::fd:
         libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC);
     }
     Ok(unsafe { std::os::fd::OwnedFd::from_raw_fd(fd) })
+}
+
+/// 앱이 이 칸의 주인으로 붙는다. 이 연결은 그 칸 전용이 된다:
+/// - 답 한 줄 `{ok, result: {cols, rows}}` 뒤에 그 PTY 의 master fd 를 건넨다(`send_fd`). 앱은 키를 거기 바로 쓴다 —
+///   이쪽 fd 는 그대로 쥐므로 앱이 꺼져도 PTY 는 닫히지 않는다.
+/// - 이어서 그 크기의 화면(스크롤백 포함)과 그 뒤 PTY 출력이 가공 없이 흐른다. 이쪽 읽기 스레드가 바로 쓴다.
+/// - 앱 → 이쪽은 한 줄 JSON 제어다: `{"t":"resize","cols","rows"}`·`{"t":"close"}`.
+///
+/// 연결이 끊기면(앱 종료) 구독만 떼고 셸은 둔다. 웹소켓(`/term/ws`)과 달리 거울 규칙·재접속이 없다 — 주인은 앱
+/// 하나이고, 크기는 앱이 스스로 접은 뒤 알린다.
+fn attach(mut lines: BufReader<std::os::unix::net::UnixStream>, out: std::os::unix::net::UnixStream, params: &serde_json::Value) {
+    let id = params["id"].as_str().unwrap_or_default().to_string();
+    // 붙이는 동안은 판 갈아타기와 줄을 세운다 — 넘기는 중인 셸에 붙으면 그 구독은 옛 프로세스와 함께 끊긴다.
+    let guard = CONTROL.lock().unwrap_or_else(|e| e.into_inner());
+    let found = kasa_pty::lookup_session(&id)
+        .filter(|_| kasa_pty::kept_sessions().contains(&id))
+        .and_then(|session| Some((session.master_raw_fd()?, session)));
+    let Some((fd, session)) = found else {
+        let _ = writeln!(&out, "{}", serde_json::json!({ "ok": false, "error": format!("no held session {id}") }));
+        return;
+    };
+    let size = |v: &serde_json::Value| Some((v["cols"].as_u64()? as u16, v["rows"].as_u64()? as u16));
+    // 앱의 칸 크기로 먼저 접어야 아래 스냅샷이 앱 격자에 맞는다. 붙은 뒤 크기를 바꾸면 그 사이 출력이 어긋난다.
+    if let Some((cols, rows)) = size(params) {
+        let _ = session.resize(cols, rows);
+    }
+    let Ok(sink) = out.try_clone() else { return };
+    super::stream_buffers(&out);
+    let attached = session.attach_sink(Box::new(Sink(sink)), |(cols, rows), screen| {
+        writeln!(&out, "{}", serde_json::json!({ "ok": true, "result": { "cols": cols, "rows": rows } }))?;
+        send_fd(&out, fd)?;
+        (&out).write_all(screen)
+    });
+    drop(guard);
+    let Ok(sink_id) = attached else { return };
+    let mut line = String::new();
+    while matches!(lines.read_line(&mut line), Ok(n) if n > 0) {
+        let v: serde_json::Value = serde_json::from_str(&line).unwrap_or_default();
+        line.clear();
+        match v["t"].as_str() {
+            Some("resize") => {
+                if let Some((cols, rows)) = size(&v) {
+                    let _ = session.resize(cols, rows);
+                }
+            }
+            Some("close") => {
+                kasa_pty::release_session(&id);
+                session.terminate_local();
+                break;
+            }
+            _ => {}
+        }
+    }
+    session.detach_sink(sink_id);
+}
+
+/// 앱에 붙은 화면 스트림. 구독이 떨어지면(셸 끝·떼기) 연결을 닫는다 — 앱의 읽기와 이쪽 제어 읽기가 같은 연결의
+/// 다른 fd 를 쥐고 있어, 하나를 놓는 것만으로는 둘 다 끝나지 않는다.
+struct Sink(std::os::unix::net::UnixStream);
+
+impl Write for Sink {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.0.write(buf)
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+impl Drop for Sink {
+    fn drop(&mut self) {
+        let _ = self.0.shutdown(std::net::Shutdown::Both);
+    }
 }
 
 fn handle(method: &str, params: &serde_json::Value, hello: &serde_json::Value) -> anyhow::Result<serde_json::Value> {
@@ -482,6 +568,7 @@ fn handle(method: &str, params: &serde_json::Value, hello: &serde_json::Value) -
                 pane_id: id.clone(),
                 initial_scrollback: scrollback,
             })?);
+            session.set_headless();
             kasa_pty::register_session(&id, &session);
             kasa_pty::keep_session(&id, session.clone());
             Ok(serde_json::json!({
@@ -693,5 +780,61 @@ mod tests {
         handle("close", &serde_json::json!({ "id": id }), &serde_json::json!({})).unwrap();
         assert!(reaped(pid));
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    fn attach_stream(pane: &str, id: &str, cols: u16, rows: u16) -> Arc<kasa_pty::PtySession> {
+        let (app, holder) = std::os::unix::net::UnixStream::pair().unwrap();
+        std::thread::spawn(move || serve(holder, &serde_json::json!({})));
+        let process =
+            kasa_remote::remote::Held { shell: Some("/bin/sh".into()), shell_pid: None, tty: None, resume_token: None };
+        super::super::attach_over(app, pane, id, cols, rows, &process).unwrap().expect("이 쥐는 프로세스는 attach 를 안다")
+    }
+
+    #[test]
+    fn a_stream_attached_pane_types_straight_into_the_pty_and_survives_a_detach() {
+        let reply = handle(
+            "spawn",
+            &serde_json::json!({
+                "shell": "/bin/sh", "cols": 60, "rows": 10,
+                "env": [["KASATERM_PANE_ID", "%93"], ["PS1", "$ "]],
+            }),
+            &serde_json::json!({}),
+        )
+        .unwrap();
+        let id = reply["id"].as_str().unwrap().to_string();
+        let held = kasa_pty::lookup_session(&id).unwrap();
+        let pane = attach_stream("%93", &id, 70, 12);
+        assert_eq!(held.size(), (70, 12), "쥐는 쪽이 앱 칸 크기로 먼저 접는다");
+        assert_eq!(pane.size(), (70, 12), "그 크기의 화면으로 시작한다");
+        pane.send_bytes(b"echo pane=$KASATERM_PANE_ID\r").unwrap();
+        wait_for("키가 PTY 에 바로 가고 출력이 소켓으로 온다", || pane.visible_text(12).contains("pane=%93"));
+        pane.resize(50, 8).unwrap();
+        wait_for("앱이 접은 크기를 쥐는 쪽이 따른다", || held.size() == (50, 8));
+
+        drop(pane);
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        assert!(kasa_pty::kept_sessions().contains(&id), "앱이 떨어져도 셸은 산다");
+        held.send_bytes(b"echo while-away\r").unwrap();
+        let again = attach_stream("%93", &id, 50, 8);
+        wait_for("다시 붙으면 떨어진 사이의 출력까지 화면으로 받는다", || {
+            let text = again.visible_text(8);
+            text.contains("pane=%93") && text.contains("while-away")
+        });
+        again.terminate_local();
+        wait_for("닫으면 쥐는 쪽 셸이 끝난다", || !kasa_pty::kept_sessions().contains(&id));
+        wait_for("셸이 끝나면 붙은 칸도 끝을 받는다", || again.output_closed());
+    }
+
+    #[test]
+    fn an_old_holder_without_attach_falls_back_to_the_websocket() {
+        let (app, holder) = std::os::unix::net::UnixStream::pair().unwrap();
+        std::thread::spawn(move || {
+            let mut line = String::new();
+            let mut reader = BufReader::new(holder.try_clone().unwrap());
+            reader.read_line(&mut line).unwrap();
+            writeln!(&holder, "{}", serde_json::json!({ "ok": false, "error": "unknown method attach" })).unwrap();
+        });
+        let process = kasa_remote::remote::Held { shell: None, shell_pid: None, tty: None, resume_token: None };
+        assert!(super::super::attach_over(app, "%94", "held-x", 80, 24, &process).unwrap().is_none());
     }
 }

@@ -102,7 +102,8 @@
 - `pty_holder.rs` — 실험(기본 꺼짐, 설정 `pty_holder`): 로컬 칸의 PTY 를 앱 밖 프로세스(같은 실행 파일 `--pty-holder`)가 쥔다.
   앱 쪽은 칸 띄우기(`start_local`)·재시작 복원(`reattach`)·저장(`saved_id`)·판 갈아타기(`current_holder`)·죽음 판정
   (`holder_lost`), `pty_holder/holder.rs` 는 쥐는 프로세스 본체(0600 제어 소켓·`kasa_http::spawn_term_ws_server`·`export`/
-  `--take-over` fd 넘기기). 붙는 길은 `kasa_remote::remote::connect_held` → `kasa_pty::PtySession::start_held`, 넘겨받는 길은
+  `--take-over` fd 넘기기·`attach` 화면 스트림). 붙는 길은 제어 소켓 `attach` → `kasa_pty::PtySession::start_held_stream`
+  (쥐는 쪽은 `attach_sink`, 옛 쥐는 프로세스면 `kasa_remote::remote::connect_held` → `start_held`), 넘겨받는 길은
   `PtySession::adopt_live`. 쥐는 프로세스가 죽은 칸을 같은 자리에 다시 세우는 것은 `session/held_revive.rs`(꼬리는 재시작 복원과
   같은 `session/restore.rs` 의 `relaunch_saved`). 붙은 칸의 API 중계와 앱 쪽 곁 기록(`/held-api/*`)은
   `kasa-students/src/proxy/held.rs`. 계약·측정 [pty-holder.md](pty-holder.md)
