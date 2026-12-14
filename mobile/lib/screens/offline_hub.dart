@@ -5,9 +5,11 @@ import 'package:flutter/material.dart';
 import '../connection.dart';
 import '../conversation_cache.dart';
 import '../look.dart';
+import '../relay_account.dart';
 import '../server.dart';
 import '../shared_rooms_repository.dart';
 import 'controls.dart';
+import 'settings_account.dart';
 import 'saved_conversations.dart';
 import 'shared_rooms.dart';
 
@@ -267,6 +269,26 @@ class AccountStatus extends StatelessWidget {
           FilledButton(
             onPressed: checking ? null : () => unawaited(connection.retry()),
             child: Text(checking ? '확인 중' : '연결 다시 확인'),
+          ),
+          const SizedBox(height: 8),
+          FilledButton.tonalIcon(
+            onPressed: () => leaveSheet((context) {
+              final nav = Navigator.of(context);
+              RelayAccountApi api() => RelayAccountApi(account.origin, session: account);
+              final providerApi = RelayAccountApi(account.origin);
+              final providers = providerApi.oauthProviders().whenComplete(providerApi.close);
+              unawaited(nav.push(MaterialPageRoute<void>(builder: (_) => AccountSettingsScreen(
+                api: api,
+                providers: providers,
+                requestDeletion: (receipt, password) => connection.requestAccountDeletion(account, receipt, password),
+                onDeleted: (status) async {
+                  nav.popUntil((route) => route.isFirst);
+                  await connection.accountDeleted(account, status);
+                },
+              ))));
+            }),
+            icon: const Icon(Icons.manage_accounts_outlined),
+            label: const Text('계정 설정'),
           ),
           const SizedBox(height: 8),
           OutlinedButton(

@@ -632,3 +632,20 @@ fn checkpoints_only_move_forward_and_retire_with_their_generation() {
     assert_ne!(reborn.id, newest.id);
     assert_eq!(named(&fixture, &shared, ".checkpoint").into_iter().map(|f| f.0).collect::<Vec<_>>(), vec![format!("{}.checkpoint", reborn.id)]);
 }
+
+
+#[test]
+fn removing_an_account_erases_its_room_and_preserves_other_owners_rooms() {
+    let fixture = Fixture::new();
+    let mut store = fixture.store();
+    let alice = room(&mut store, "alice", true);
+    let bob = room(&mut store, "bob", true);
+    join(&mut store, &alice, "bob");
+    join(&mut store, &bob, "alice");
+    store.remove_account("alice").unwrap();
+    store.remove_account("alice").unwrap();
+    assert!(matches!(store.room("bob", alice.id(), &ok), Err(Error::Missing)));
+    assert!(matches!(store.room("alice", bob.id(), &ok), Err(Error::Missing)));
+    assert!(store.room("bob", bob.id(), &ok).is_ok());
+    assert!(!fixture.room_dir(&alice).exists());
+}

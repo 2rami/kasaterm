@@ -614,8 +614,67 @@ impl Store {
         Ok((account == room.owner).then_some(room))
     }
 
+    pub fn remove_account(&mut self, account: &str) -> Result<(), Error> {
+        if !valid_account(account) { return Err(Error::Invalid); }
+        let rooms = self.dir("rooms")?;
+        let tombstones = self.dir("tombstones")?;
+        let mut owned = std::collections::HashSet::new();
+        for file in std::fs::read_dir(&tombstones).map_err(|_| Error::Storage)? {
+            let file = file.map_err(|_| Error::Storage)?;
+            let path = file.path();
+            let Some(id) = path.file_stem().and_then(|name| name.to_str()).filter(|id| hex(id, 32)) else { continue; };
+            if path.extension().is_some_and(|ext| ext == "json")
+                && read_json::<serde_json::Value>(&path, 4 << 10)?["owner"] == account
+            {
+                owned.insert(id.to_string());
+            }
+        }
+        for file in std::fs::read_dir(&rooms).map_err(|_| Error::Storage)? {
+            let file = file.map_err(|_| Error::Storage)?;
+            let name = file.file_name();
+            let Some(id) = name.to_str().filter(|id| hex(id, 32)) else { continue; };
+            let mut room = self.load(id)?;
+            if room.owner == account {
+                self.bury(&room, &|| true)?;
+                let trash = rooms.join(format!(".trash-{id}"));
+                std::fs::rename(self.room_dir(id)?, &trash).map_err(|_| Error::Storage)?;
+                sync_dir(&rooms)?;
+                owned.insert(id.to_string());
+                for member in &room.members {
+                    self.drop_index(&member.account, &[id]);
+                }
+            } else {
+                let before = room.members.len() + room.removed.len();
+                room.members.retain(|member| member.account != account);
+                room.removed.retain(|removed| removed.account != account);
+                if before != room.members.len() + room.removed.len() {
+                    room.touch(self.now())?;
+                    self.save(&room, &|| true)?;
+                }
+            }
+        }
+        self.remove_account_forks(account, &owned)?;
+        for id in owned {
+            remove_if_exists(&rooms.join(format!(".trash-{id}")), |path| std::fs::remove_dir_all(path))?;
+            remove_if_exists(&tombstones.join(format!("{id}.json")), |path| std::fs::remove_file(path))?;
+        }
+        sync_dir(&rooms)?;
+        sync_dir(&tombstones)?;
+        let index = self.index_path(account)?;
+        remove_if_exists(&index, |path| std::fs::remove_file(path))?;
+        sync_dir(&self.dir("accounts")?)
+    }
+
     fn owner_usage(&self, account: &str) -> Result<u64, Error> {
         Ok(self.list(account)?.iter().filter(|r| r.owner == account).flat_map(|r| &r.sessions)
             .map(|s| s.bytes + s.checkpoint.as_ref().map_or(0, |c| c.bytes)).sum())
+    }
+}
+
+fn remove_if_exists(path: &Path, remove: impl FnOnce(&Path) -> std::io::Result<()>) -> Result<(), Error> {
+    match remove(path) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(_) => Err(Error::Storage),
     }
 }

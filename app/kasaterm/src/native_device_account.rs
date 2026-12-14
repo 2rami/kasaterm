@@ -23,6 +23,9 @@ pub(crate) enum Action {
     Cancel,
     AskLogout,
     Logout,
+    AskDelete,
+    DeleteAccount,
+    AccountDeleted { complete: bool },
     OAuth(Provider),
     Linked,
     /// A settings link that also brought GitHub's pull-request permission.
@@ -57,6 +60,7 @@ pub(crate) struct State {
     pub(crate) password: String,
     form: bool,
     confirm_logout: bool,
+    confirm_delete: bool,
     status: serde_json::Value,
     message: Option<(String, bool)>,
     pending: Option<Receiver<Result<Action, String>>>,
@@ -81,6 +85,9 @@ pub(crate) struct View {
     password_mask: String,
     form: bool,
     confirm_logout: bool,
+    confirm_delete: bool,
+    can_delete: bool,
+    deletion_needs_password: bool,
     status: serde_json::Value,
     message: Option<(String, bool)>,
     busy: bool,
@@ -160,6 +167,9 @@ impl State {
             password_mask: mask(&self.password),
             form: self.form,
             confirm_logout: self.confirm_logout,
+            confirm_delete: self.confirm_delete,
+            can_delete: self.profile.can_delete(),
+            deletion_needs_password: self.profile.deletion_needs_password(),
             status: self.status.clone(),
             message: self.message.clone(),
             busy: self.pending.is_some(),
@@ -202,6 +212,7 @@ impl State {
         self.password.clear();
         self.form = false;
         self.confirm_logout = false;
+        self.confirm_delete = false;
         if let Some(cancel) = &self.oauth_cancel {
             if !cancel.swap(true, Ordering::AcqRel) {
                 kasa_device::device_auth::cancel_oauth();
@@ -281,6 +292,15 @@ impl State {
                 };
                 self.message = Some((text.into(), false));
             }
+            Ok(Action::AccountDeleted { complete }) => {
+                self.hide();
+                self.status = kasa_device::device_auth::status();
+                self.message = Some((if complete {
+                    "KASA 계정을 삭제했어요."
+                } else {
+                    "계정 삭제를 접수했어요. 서버가 남은 데이터를 정리하고 있어요."
+                }.into(), false));
+            }
             Ok(Action::CancelOAuth) => self.message = Some(("로그인을 취소했어요".into(), false)),
             Ok(Action::CancelChoice) => self.choice = None,
             Ok(_) => {
@@ -346,6 +366,10 @@ impl App {
     /// 입력칸의 Enter — 다음 칸으로 가거나 그 칸 묶음을 보낸다.
     pub(crate) fn device_account_enter(&mut self, field: SettingsInput) {
         use profile::{Act, Form};
+        if self.device_account.confirm_delete {
+            self.native_settings_blur();
+            return;
+        }
         let form = self.device_account.profile.form;
         let next = match (field, form) {
             (SettingsInput::DeviceAccountName, _) | (SettingsInput::DeviceAccountNewLogin, _) => {
@@ -424,6 +448,37 @@ impl App {
             Action::Cancel => self.device_account.hide(),
             Action::ReviewPrRequests => self.review_pr_requests(),
             Action::AskLogout => self.device_account.confirm_logout = true,
+            Action::AskDelete => {
+                if self.device_account.profile.can_delete() && self.device_account.status["logged_in"] == true {
+                    self.device_account.password.clear();
+                    self.device_account.confirm_delete = true;
+                    if self.device_account.profile.deletion_needs_password() {
+                        self.native_settings_focus(SettingsInput::DeviceAccountPassword);
+                    }
+                }
+            }
+            Action::DeleteAccount => {
+                if !self.device_account.confirm_delete {
+                    return;
+                }
+                let password = std::mem::take(&mut self.device_account.password);
+                if password.is_empty() && self.device_account.profile.deletion_needs_password() {
+                    self.device_account.message = Some(("지금 비밀번호를 입력해 주세요.".into(), true));
+                    self.chrome_dirty = true;
+                    return;
+                }
+                self.native_settings_blur();
+                let (tx, rx) = mpsc::channel();
+                self.device_account.pending = Some(rx);
+                std::thread::spawn(move || {
+                    let params = serde_json::json!({"op":"account_delete","password":password});
+                    let result = kasa_device::device_auth::handle(&params)
+                        .map(|result| Action::AccountDeleted { complete: result["status"] == "complete" })
+                        .map_err(|error| deletion_error(&error.to_string()));
+                    let _ = tx.send(result);
+                });
+            }
+            Action::AccountDeleted { .. } => unreachable!(),
             Action::OAuth(provider) => {
                 if !provider_enabled(&self.device_account.providers, provider) {
                     return;
@@ -526,6 +581,17 @@ impl App {
     }
 }
 
+fn deletion_error(error: &str) -> String {
+    match error {
+        "bad_credentials" => "지금 비밀번호가 맞지 않아요.",
+        "password_required" => "지금 비밀번호를 입력해 주세요.",
+        "deletion_pending" => "이미 계정 삭제를 진행 중이에요.",
+        "deletion_unavailable" | "update_required" => "서버를 업데이트한 뒤 계정을 삭제할 수 있어요.",
+        "rate_limited" => RATE_LIMITED,
+        _ => "계정 삭제를 확인하지 못했어요. 잠시 뒤 다시 시도해 주세요.",
+    }.into()
+}
+
 fn status_label(status: &serde_json::Value) -> (&'static str, bool) {
     match status["state"].as_str() {
         Some("connected") => ("계정으로 연결됨", false),
@@ -599,6 +665,16 @@ pub(super) fn paint(
         }
     } else if let Some(choice) = &v.choice {
         paint_choice(g, s, hits, caret, x, y, w, v, choice);
+    } else if v.confirm_delete && signed_in {
+        draw_text(g, x, *y, "KASA 계정 삭제", 14.0, theme::danger(), true);
+        *y += ROW_H;
+        info_slab(g, x, y, w, "모든 기기에서 로그아웃돼요. 프로필과 연결된 로그인, 서버에 동기화한 데이터를 영구 삭제해요.");
+        if v.deletion_needs_password {
+            text_field(g, s, hits, caret, x, *y, w, "지금 비밀번호", &v.password_mask,
+                SettingsInput::DeviceAccountPassword, s.settings_caret, false);
+            *y += ROW_H;
+        }
+        account_buttons(g, s, hits, x, y, w, "계정 삭제", Action::DeleteAccount, "취소", Action::Cancel);
     } else if v.confirm_logout {
         info_slab(
             g,
@@ -652,6 +728,13 @@ pub(super) fn paint(
                 "로그아웃",
                 Action::AskLogout,
             );
+            if v.can_delete {
+                let label = "계정 삭제";
+                let width = (g.measure_chrome_text(label, 12.0, false) + 32.0).min(w);
+                button(g, s, hits, (x, *y, width, CTL_H), label,
+                    Target::Setting(SettingsAction::DeviceAccount(Action::AskDelete)), false);
+                *y += ROW_H;
+            }
         }
     } else {
         // Signing in with Google·GitHub is the main path; an ID and password is the fallback.

@@ -75,6 +75,10 @@ impl Admins {
         Self { accounts, sessions: Mutex::new(HashMap::new()) }
     }
 
+    pub(super) fn remove_account(&self, account: &str) {
+        self.sessions.lock().unwrap().retain(|_, (owner, _)| owner != account);
+    }
+
     fn enabled(&self) -> bool {
         !self.accounts.is_empty()
     }
@@ -134,6 +138,7 @@ impl Gate {
     /// 업링크 하나가 지난번 뒤로 쌓은 연결 시간·바이트·요청 수를 그 계정 몫에 접어 넣는다.
     pub(super) fn meter(&self, up: &Uplink) {
         let Some(account) = &up.account else { return };
+        if self.account_removal_pending(account) { return; }
         let ms = {
             let mut last = up.metered.lock().unwrap();
             let now = Instant::now();
@@ -208,6 +213,15 @@ impl Meter {
         if let Err(error) = written {
             eprintln!("[admin] 사용량 저장 실패: {error}");
         }
+    }
+
+    pub(super) fn remove_account(&self, account: &str) -> std::io::Result<()> {
+        let mut inner = self.inner.lock().unwrap();
+        inner.0.remove(account);
+        if let Some(path) = &self.path {
+            kasa_identity::relay_auth::write_private(path, &serde_json::to_string(&inner.0).map_err(std::io::Error::other)?)?;
+        }
+        Ok(())
     }
 
     fn snapshot(&self) -> HashMap<String, Usage> {

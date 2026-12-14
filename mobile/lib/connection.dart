@@ -31,6 +31,8 @@ class ConnectionController extends ChangeNotifier {
   Server? archiveServer;
   String? message;
   Future<bool> Function()? beforeDisconnect;
+  AccountSession? _deletingAccount;
+  String? _deletionReceipt;
   List<Map<String, dynamic>> devices = [];
   int _generation = 0;
   bool _disposed = false;
@@ -268,18 +270,84 @@ class ConnectionController extends ChangeNotifier {
     }
   }
 
-  Future<void> logout({bool revoke = true}) async {
+  Future<AccountDeletionStatus> requestAccountDeletion(
+    AccountSession session,
+    String receipt,
+    String? password,
+  ) async {
+    if (account?.token != session.token || _deletingAccount != null) {
+      throw const AccountException('계정 연결을 확인하고 다시 시도해 주세요.');
+    }
+    final api = _relay(session.origin, session);
+    _deletingAccount = session;
+    try {
+      final result = await api.deleteAccount(receipt, password: password);
+      _deletionReceipt = receipt;
+      return result;
+    } catch (_) {
+      _deletingAccount = null;
+      rethrow;
+    } finally {
+      api.close();
+    }
+  }
+
+  Future<void> accountDeleted(AccountSession session, AccountDeletionStatus status) async {
+    final receipt = _deletionReceipt;
+    _deletingAccount = null;
+    _deletionReceipt = null;
+    if (account?.token != session.token) return;
+    final expected = _generation + 1;
+    await logout(
+      revoke: false,
+      confirmation: status == AccountDeletionStatus.complete
+          ? 'KASA 계정을 삭제했어요.'
+          : '계정 삭제를 접수했어요. 서버가 남은 데이터를 정리하고 있어요.',
+    );
+    if (status == AccountDeletionStatus.pending && receipt != null) {
+      unawaited(_checkDeletion(session.origin, receipt, expected));
+    }
+  }
+
+  Future<void> _checkDeletion(Uri origin, String receipt, int generation) async {
+    final api = _relay(origin, null);
+    try {
+      for (var attempt = 0; attempt < 12 && _current(generation); attempt++) {
+        await Future<void>.delayed(const Duration(seconds: 5));
+        if (!_current(generation)) return;
+        try {
+          final status = await api.deletionStatus(receipt);
+          if (_current(generation) && status == AccountDeletionStatus.complete) {
+            message = 'KASA 계정을 삭제했어요.';
+            _notify();
+            return;
+          }
+        } on AccountException {
+          // The request is already registered with the server.
+        }
+      }
+    } finally {
+      api.close();
+    }
+  }
+
+  Future<void> logout({bool revoke = true, String? confirmation}) async {
+    if (!revoke && confirmation == null && _deletingAccount?.token == account?.token
+        && _deletingAccount != null) {
+      return;
+    }
     final previous = account;
     final cleanup = beforeDisconnect?.call() ?? Future.value(true);
     final generation = _reset();
     phase = ConnectionPhase.signedOut;
+    message = confirmation;
     _notify();
     unawaited(() async {
       final cleaned = await cleanup.timeout(
         const Duration(seconds: 3),
         onTimeout: () => false,
       );
-      if (!cleaned && _current(generation)) {
+      if (!cleaned && confirmation == null && _current(generation)) {
         message = '이 폰의 연결은 종료했어요. 이전 기기의 알림 해제는 연결이 돌아오면 다시 확인해야 해요.';
         _notify();
       }

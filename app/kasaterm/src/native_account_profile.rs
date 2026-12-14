@@ -89,6 +89,14 @@ fn readable(error: &str) -> String {
 }
 
 impl State {
+    pub(crate) fn can_delete(&self) -> bool {
+        self.data["can_delete"] == true
+    }
+
+    pub(crate) fn deletion_needs_password(&self) -> bool {
+        self.data["has_password"] == true
+    }
+
     pub(crate) fn view(&self) -> View {
         View {
             data: self.data.clone(),
@@ -117,7 +125,7 @@ impl State {
     /// 검증 실행 화면: Google 은 이어졌고 GitHub 은 아니며, 바꾼 아이디와 닉네임이 있다.
     pub(crate) fn fixture(&mut self, form: Option<Form>) {
         self.fixture = true;
-        self.data = serde_json::json!({"ok":true,"account":"fixture","login":"kasa","has_password":true,
+        self.data = serde_json::json!({"ok":true,"account":"fixture","login":"kasa","has_password":true,"can_delete":true,
             "nickname":"나","display_name":"나","avatar":null,
             "identities":[{"provider":"google","display":"me@example.com","picture":null}]});
         self.form = form;

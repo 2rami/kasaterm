@@ -40,6 +40,7 @@ pub async fn serve_with_database(
     };
     gate.retire_gmail().await;
     gate.spawn_agent_chains();
+    gate.spawn_account_deletions();
     let app = router().merge(crate::gateway::router(gate)).merge(crate::feedback::router());
     let listener = tokio::net::TcpListener::bind((bind, port)).await?;
     let addr = listener.local_addr()?;

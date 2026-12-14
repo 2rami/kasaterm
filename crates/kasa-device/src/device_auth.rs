@@ -268,6 +268,22 @@ async fn logout() -> anyhow::Result<()> {
     Ok(())
 }
 
+fn forget_deleted(credential: &DeviceCred) -> anyhow::Result<()> {
+    {
+        let _guard = CREDENTIALS.lock().map_err(|_| anyhow::anyhow!("credential lock unavailable"))?;
+        let Some(current) = current().filter(|current| current.token == credential.token) else {
+            return Ok(());
+        };
+        EPOCH.fetch_add(1, Ordering::AcqRel);
+        crate::agent_accounts::clear_cache();
+        clear()?;
+        crate::account_sync::credentials_changed(Some(&current), None);
+    }
+    crate::uplink::poke();
+    crate::account_sync::poke();
+    Ok(())
+}
+
 async fn devices() -> anyhow::Result<Value> {
     let c = current().ok_or_else(|| anyhow::anyhow!("로그인돼 있지 않아요"))?;
     let res = client()?.get(format!("{}/relay/devices", c.relay)).bearer_auth(&c.token).send().await?;
@@ -363,7 +379,7 @@ pub fn handle(params: &Value) -> anyhow::Result<Value> {
                     connections::handle(&op, &params).await
                 }
                 "profile" | "profile_update" | "avatar_remove" | "login_change"
-                | "password_change" => profile::handle(&op, &params).await,
+                | "password_change" | "account_delete" => profile::handle(&op, &params).await,
                 "login" => {
                     let account = params["account"].as_str().unwrap_or("").trim().to_lowercase();
                     let password = params["password"].as_str().unwrap_or("");

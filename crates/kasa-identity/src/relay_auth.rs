@@ -157,6 +157,27 @@ pub fn write_private(path: &Path, body: &str) -> std::io::Result<()> {
     std::fs::rename(&tmp, path)
 }
 
+pub fn remove_account_audit(path: &Path, account: &str) -> std::io::Result<()> {
+    for path in [path.with_extension("jsonl.1"), path.to_path_buf()] {
+        let raw = match std::fs::read_to_string(&path) {
+            Ok(raw) => raw,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(error) => return Err(error),
+        };
+        let mut kept = String::with_capacity(raw.len());
+        for line in raw.split_inclusive('\n') {
+            let owned = serde_json::from_str::<serde_json::Value>(line).is_ok_and(|row| row["account"] == account);
+            if !owned {
+                kept.push_str(line);
+            }
+        }
+        if kept.len() != raw.len() {
+            write_private(&path, &kept)?;
+        }
+    }
+    Ok(())
+}
+
 pub fn save_accounts(path: &Path, file: &AccountsFile) -> std::io::Result<()> {
     let body = serde_json::to_string_pretty(&AccountsFile { version: 1, accounts: file.accounts.clone() })
         .map_err(std::io::Error::other)?;

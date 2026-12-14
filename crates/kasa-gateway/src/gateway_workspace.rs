@@ -26,6 +26,10 @@ pub(super) struct Service {
 }
 
 impl Service {
+    pub(super) fn remove_account(&self, account: &str) -> Result<(), kasa_device::workspace_assistant::Error> {
+        self.store.remove_account(account)
+    }
+
     /// `None` when the gateway keeps no state directory: the route then answers
     /// `storage_unavailable` rather than holding account keys in memory only.
     pub(super) fn open(state_path: Option<&std::path::Path>) -> Option<Arc<Self>> {

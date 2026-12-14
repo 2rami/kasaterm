@@ -14,6 +14,7 @@ import 'account_profile.dart';
 import 'character_picks.dart';
 import 'claude_accounts.dart';
 import 'controls.dart';
+import 'delete_account.dart';
 import 'settings_account.dart';
 import 'settings_devices.dart';
 import 'settings_glyph.dart';
@@ -26,6 +27,8 @@ class SettingsScreen extends StatefulWidget {
     required this.onChangeAddress,
     this.installId,
     this.accountApi,
+    this.onAccountDeleted,
+    this.requestDeletion,
   });
 
   final Server server;
@@ -36,6 +39,8 @@ class SettingsScreen extends StatefulWidget {
 
   /// 검사용 — 계정 길(`/relay/…`)을 가짜 관문으로. 없으면 [server] 의 계정 세션으로 붙는다.
   final RelayAccountApi Function()? accountApi;
+  final Future<void> Function(AccountDeletionStatus)? onAccountDeleted;
+  final SubmitAccountDeletion? requestDeletion;
 
   @override
   State<SettingsScreen> createState() => _SettingsScreenState();
@@ -136,6 +141,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
         providers: _providers,
         profile: _profile,
         installId: widget.installId,
+        onDeleted: widget.onAccountDeleted,
+        requestDeletion: widget.requestDeletion,
         onProfile: (p) {
           if (mounted) setState(() => _profile = p);
         },

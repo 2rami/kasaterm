@@ -44,12 +44,43 @@ fn remember_name(credential: &DeviceCred, profile: &Value) {
     }
 }
 
+async fn delete_account(credential: &DeviceCred, password: Option<&str>) -> anyhow::Result<Value> {
+    let receipt = uuid::Uuid::new_v4().to_string();
+    let url = format!("{}/relay/profile/delete", credential.relay);
+    let http = client()?;
+    let mut result = send(http.post(&url).json(&json!({
+        "confirm": true, "receipt": receipt, "password": password,
+    })), credential).await;
+    let retry = result.as_ref().is_err_and(|error| error.to_string() == "gateway_unreachable")
+        || result.as_ref().is_ok_and(|value| value["status"] == "pending");
+    if retry {
+        for _ in 0..4 {
+            tokio::time::sleep(std::time::Duration::from_millis(650)).await;
+            let Ok(Ok(response)) = tokio::time::timeout(
+                std::time::Duration::from_secs(2), http.get(format!("{url}/status")).bearer_auth(&receipt).send()
+            ).await else { continue; };
+            if let Ok(value) = response.error_for_status() {
+                if let Ok(value) = value.json::<Value>().await {
+                    let complete = value["status"] == "complete";
+                    result = Ok(value);
+                    if complete { break; }
+                }
+            }
+        }
+    }
+    let result = result?;
+    anyhow::ensure!(matches!(result["status"].as_str(), Some("pending" | "complete")), "invalid_response");
+    forget_deleted(credential)?;
+    Ok(result)
+}
+
 pub(super) async fn handle(op: &str, params: &Value) -> anyhow::Result<Value> {
     let credential = signed_in()?;
     let url = |path: &str| format!("{}/relay/profile{path}", credential.relay);
     let http = client()?;
     let value = match op {
         "profile" => send(http.get(url("")), &credential).await?,
+        "account_delete" => return delete_account(&credential, params["password"].as_str()).await,
         "profile_update" => {
             let mut body = serde_json::Map::new();
             for name in ["nickname", "avatar"] {

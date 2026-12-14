@@ -12,7 +12,11 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 
-const SCHEMA_VERSION: i32 = 1;
+mod deletion;
+
+pub use deletion::{Deletion, DeletionStatus};
+
+const SCHEMA_VERSION: i32 = 2;
 
 #[derive(Clone, Copy)]
 pub enum Section {
@@ -122,6 +126,12 @@ impl Db {
     pub fn export(&self, sections: &[Section]) -> Result<(Vec<Value>, Avatars)> {
         let mut conn = self.0.lock().map_err(|_| anyhow::anyhow!("relay database lock unavailable"))?;
         let tx = conn.transaction()?;
+        let pending = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM relay_account_deletions WHERE account IS NOT NULL)",
+            [],
+            |row| row.get::<_, bool>(0),
+        )?;
+        ensure!(!pending, "legacy export requires all account deletions to finish");
         let sections = sections.iter().map(|section| read_section(&tx, *section)).collect::<Result<_>>()?;
         let mut statement = tx.prepare("SELECT account, body FROM relay_avatars")?;
         let avatars = statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
@@ -145,6 +155,7 @@ impl Db {
                    body BLOB NOT NULL
                  ) WITHOUT ROWID;",
             )?;
+            tx.execute_batch(deletion::SCHEMA)?;
             for (section, value) in sections {
                 write_section(&tx, *section, value)?;
             }
@@ -212,12 +223,18 @@ fn check_file(path: &Path) -> Result<()> {
 
 fn open(path: &Path, flags: OpenFlags) -> Result<Connection> {
     check_file(path)?;
-    let conn = Connection::open_with_flags(path, flags)?;
+    let mut conn = Connection::open_with_flags(path, flags)?;
     let version: i32 = conn.pragma_query_value(None, "user_version", |row| row.get(0))?;
-    ensure!(version == SCHEMA_VERSION, "unsupported relay database version {version}");
+    ensure!((1..=SCHEMA_VERSION).contains(&version), "unsupported relay database version {version}");
     conn.busy_timeout(Duration::from_secs(3))?;
     if flags.contains(OpenFlags::SQLITE_OPEN_READ_WRITE) {
         conn.pragma_update(None, "secure_delete", true)?;
+        if version == 1 {
+            let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            tx.execute_batch(deletion::SCHEMA)?;
+            tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
+            tx.commit()?;
+        }
     }
     Ok(conn)
 }

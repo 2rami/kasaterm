@@ -309,6 +309,7 @@ pub(super) struct Store {
     keys: Mutex<HashMap<String, KeyReg>>,
     keys_path: Option<PathBuf>,
     audit_path: Option<PathBuf>,
+    audit_write: Mutex<()>,
     /// 시간이 닫은 요청 — 폰 알림을 「처리됨」으로 한 번 갈아 끼우려고 창구가 꺼내 간다.
     expired: Mutex<Vec<(String, Value)>>,
 }
@@ -318,6 +319,14 @@ fn now_ms() -> u64 {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_millis() as u64)
         .unwrap_or(0)
+}
+
+fn save_registrations(path: Option<&std::path::Path>, registrations: &impl serde::Serialize) -> std::io::Result<()> {
+    if let Some(path) = path {
+        let body = serde_json::to_string_pretty(registrations).map_err(std::io::Error::other)?;
+        kasa_identity::relay_auth::write_private(path, &body)?;
+    }
+    Ok(())
 }
 
 fn new_id() -> String {
@@ -358,8 +367,31 @@ impl Store {
             keys: Mutex::new(keys),
             keys_path,
             audit_path: state_path.map(|p| p.with_file_name("relay-approvals-audit.jsonl")),
+            audit_write: Mutex::new(()),
             expired: Mutex::new(Vec::new()),
         }
+    }
+
+    pub(super) fn remove_account(&self, account: &str, devices: &[String]) -> std::io::Result<()> {
+        self.open.lock().unwrap().remove(account);
+        self.expired.lock().unwrap().retain(|(owner, _)| owner != account);
+        self.approvers.lock().unwrap().retain(|id, _| !devices.contains(id));
+        {
+            let mut push = self.push.lock().unwrap();
+            push.retain(|id, _| !devices.contains(id));
+            save_registrations(self.push_path.as_deref(), &*push)?;
+        }
+        {
+            let mut keys = self.keys.lock().unwrap();
+            keys.retain(|id, _| !devices.contains(id));
+            save_registrations(self.keys_path.as_deref(), &*keys)?;
+        }
+        let _audit = self.audit_write.lock().unwrap();
+        if let Some(path) = &self.audit_path {
+            kasa_identity::relay_auth::remove_account_audit(path, account)?;
+        }
+        self.bump();
+        Ok(())
     }
 
     fn bump(&self) {
@@ -367,6 +399,7 @@ impl Store {
     }
 
     fn record(&self, line: Value) {
+        let _audit = self.audit_write.lock().unwrap();
         let Some(path) = &self.audit_path else { return };
         if std::fs::metadata(path).is_ok_and(|meta| meta.len() > AUDIT_ROTATE) {
             let _ = std::fs::rename(path, path.with_extension("jsonl.1"));
@@ -626,9 +659,8 @@ impl Store {
     }
 
     fn save_keys(&self) {
-        let Some(path) = &self.keys_path else { return };
-        let body = serde_json::to_string_pretty(&*self.keys.lock().unwrap()).unwrap_or_default();
-        if let Err(error) = kasa_identity::relay_auth::write_private(path, &body) {
+        let keys = self.keys.lock().unwrap();
+        if let Err(error) = save_registrations(self.keys_path.as_deref(), &*keys) {
             eprintln!("[gateway] approval keys not saved: {error}");
         }
     }
@@ -716,9 +748,8 @@ impl Store {
     }
 
     fn save_push(&self) {
-        let Some(path) = &self.push_path else { return };
-        let body = serde_json::to_string_pretty(&*self.push.lock().unwrap()).unwrap_or_default();
-        if let Err(error) = kasa_identity::relay_auth::write_private(path, &body) {
+        let push = self.push.lock().unwrap();
+        if let Err(error) = save_registrations(self.push_path.as_deref(), &*push) {
             eprintln!("[gateway] push registrations not saved: {error}");
         }
     }

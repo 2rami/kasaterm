@@ -42,6 +42,15 @@ impl Ids {
         Self { path: None, export: Some(export.to_path_buf()), map: Mutex::default() }
     }
 
+    pub(super) fn remove_devices(&self, ids: &[String]) -> std::io::Result<()> {
+        let mut map = self.map.lock().unwrap();
+        map.retain(|id, _| !ids.contains(id));
+        if let Some(path) = &self.path {
+            write_atomic(path, &serde_json::to_vec(&*map).map_err(std::io::Error::other)?, 0o600)?;
+        }
+        Ok(())
+    }
+
     fn save(&self, map: &HashMap<String, Vec<String>>) {
         let Some(path) = &self.path else { return };
         if let Err(e) = write_atomic(path, &serde_json::to_vec(map).unwrap_or_default(), 0o600) {

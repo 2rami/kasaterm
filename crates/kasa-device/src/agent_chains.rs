@@ -9,7 +9,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
@@ -348,6 +348,7 @@ impl Default for Endpoints {
 pub struct Service {
     vault: kasa_identity::sealed::Vault,
     audit: PathBuf,
+    audit_write: Mutex<()>,
     /// 사슬 읽고-고치고-쓰기를 한 줄로 세운다. 갱신 토큰은 한 번만 쓸 수 있어 두 갱신이 겹치면 안 된다.
     books: tokio::sync::Mutex<()>,
     pub endpoints: Endpoints,
@@ -399,6 +400,7 @@ impl Service {
         Some(Arc::new(Self {
             vault,
             audit: directory.join("audit.jsonl"),
+            audit_write: Mutex::new(()),
             books: tokio::sync::Mutex::new(()),
             endpoints: Endpoints::default(),
             http,
@@ -406,6 +408,19 @@ impl Service {
             codex_endpoints: codex::Endpoints::default(),
             jwks: tokio::sync::Mutex::new(codex::Jwks::default()),
         }))
+    }
+
+    pub async fn remove_account(&self, account: &str) -> Result<(), Error> {
+        let _guard = self.books.lock().await;
+        self.vault.remove(account)?;
+        if let Some(codex) = &self.codex {
+            codex.remove(account)?;
+        } else if self.audit.with_file_name("codex").join(format!("{account}.sealed")).exists() {
+            return Err(Error::Storage);
+        }
+        let _audit = self.audit_write.lock().unwrap();
+        kasa_identity::relay_auth::remove_account_audit(&self.audit, account).map_err(|_| Error::Storage)?;
+        Ok(())
     }
 
     fn load(&self, account: &str) -> Result<Book, Error> {
@@ -417,6 +432,7 @@ impl Service {
     }
 
     fn record(&self, account: &str, device: &str, action: &str, key: &str, result: &str) {
+        let _audit = self.audit_write.lock().unwrap();
         let line = json!({"at":kasa_identity::relay_auth::now_secs(),"account":account,"device":device,
             "action":action,"key":key,"result":result});
         if std::fs::metadata(&self.audit).is_ok_and(|meta| meta.len() > AUDIT_ROTATE) {

@@ -20,6 +20,10 @@ impl Service {
         Some(Arc::new(Self { sender, uploads: tokio::sync::Semaphore::new(4) }))
     }
 
+    pub(super) async fn remove_account(&self, account: String) -> Result<(), Error> {
+        self.run(move |store| store.remove_account(&account)).await
+    }
+
     async fn run<T: Send + 'static>(&self, work: impl FnOnce(&mut Store) -> Result<T, Error> + Send + 'static) -> Result<T, Error> {
         let (send, receive) = tokio::sync::oneshot::channel();
         self.sender.try_send(Box::new(move |store| { let _ = send.send(work(store)); })).map_err(|_| Error::Busy)?;

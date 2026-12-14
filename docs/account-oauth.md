@@ -74,6 +74,25 @@ OAuth sign-up records the provider, sign-up time and a display name in the ident
 - `POST /relay/profile/login` (`password`, `login`) changes the login ID; `POST /relay/profile/password` (`password`, `new_password`, at least 8 characters) changes the password. Both check the current password under the login lockout. The account key stays the same — device records, OAuth links, account sync and the sealed connection store keep using it — so devices stay signed in. The new ID is stored as `login` on the account in `relay-accounts.json`. The old ID no longer signs in and is not released: another account cannot take it, because the key with that name still exists. Changing back to the key name clears `login`. `kasa-relay account add` refuses a name in use as someone's login ID; `list` shows it.
 - Desktop `relay.account` operations are `profile`, `profile_update`, `avatar_remove`, `login_change` and `password_change`; the settings screen uploads the picture through `kasa_device::device_auth::profile::upload`. A changed nickname is written to the device credential and the connection status at once so the account menu and status bar follow without reconnecting.
 
+## Account deletion
+
+A profile served by the SQLite gateway includes `can_delete: true`. On desktop and phone,
+open account settings and select **계정 삭제**. Password accounts confirm the current password.
+OAuth-only accounts confirm the permanent deletion in the app.
+
+- `POST /relay/profile/delete` accepts `confirm: true`, a random UUIDv4 `receipt`,
+  and `password` for a password account. The gateway derives the account from the signed-in
+  device. A successful request immediately blocks its device sessions and queues durable work.
+- `GET /relay/profile/delete/status` accepts the receipt in the `x-kasa-deletion-receipt` header.
+  It returns HTTP 202 with `pending` or HTTP 200 with `complete`. Keep the receipt private
+  and reuse it to check a request whose response was interrupted.
+
+The cleanup removes linked sign-in identities, profiles, device records, provider grants,
+sealed connections and account sync data. It also clears account-owned conversation archives,
+shared publications and their server-side forks. The worker resumes pending requests after a
+restart. The completed audit record keeps the hashed receipt, timestamps and the number of
+unconfirmed provider revocations.
+
 ## Client API
 
 - `GET /relay/oauth/providers` returns public provider availability, whether new sign-up is allowed, and `redirect_login: true` when the relay supports redirect login. Clients use the typed-code flow against relays without it.

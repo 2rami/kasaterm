@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 import 'dart:typed_data';
@@ -174,6 +175,7 @@ class AccountProfile {
   const AccountProfile({
     this.login,
     this.hasPassword = false,
+    this.canDelete = false,
     this.nickname,
     this.displayName,
     this.avatar,
@@ -183,6 +185,7 @@ class AccountProfile {
   /// 아이디·비밀번호로 들어올 때 치는 아이디. Google·GitHub 로 만든 계정은 없다.
   final String? login;
   final bool hasPassword;
+  final bool canDelete;
   final String? nickname;
   final String? displayName;
   final ProfileAvatar? avatar;
@@ -200,6 +203,7 @@ class AccountProfile {
     return AccountProfile(
       login: text(json['login']),
       hasPassword: json['has_password'] == true,
+      canDelete: json['can_delete'] == true,
       nickname: text(json['nickname']),
       displayName: text(json['display_name']),
       avatar: switch (source) {
@@ -552,6 +556,17 @@ class OriginClient extends http.BaseClient {
   }
 }
 
+enum AccountDeletionStatus { pending, complete }
+
+String newDeletionReceipt() {
+  final bytes = List.generate(16, (_) => OAuthRedirect._rng.nextInt(256));
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  final hex = bytes.map((value) => value.toRadixString(16).padLeft(2, '0')).join();
+  return '${hex.substring(0, 8)}-${hex.substring(8, 12)}-${hex.substring(12, 16)}-'
+      '${hex.substring(16, 20)}-${hex.substring(20)}';
+}
+
 class RelayAccountApi {
   RelayAccountApi(this.origin, {http.Client? client, AccountSession? session})
     : _client = OriginClient(origin, client: client, token: session?.token) {
@@ -573,6 +588,7 @@ class RelayAccountApi {
     Map<String, String> headers = const {},
     String? method,
     List<int>? bytes,
+    bool acceptPending = false,
   }) async {
     try {
       final uri = origin.resolve('/relay/$path');
@@ -601,7 +617,7 @@ class RelayAccountApi {
                       body: jsonEncode(body),
                     ))
               .timeout(const Duration(seconds: 30));
-      if (response.statusCode != 200) {
+      if (response.statusCode != 200 && !(acceptPending && response.statusCode == 202)) {
         String? code;
         String? detail;
         try {
@@ -874,6 +890,48 @@ class RelayAccountApi {
 
   Future<void> changePassword(String password, String newPassword) =>
       _request('profile/password', body: {'password': password, 'new_password': newPassword}, error: profileError);
+
+  Future<AccountDeletionStatus> deleteAccount(String receipt, {String? password}) async {
+    AccountDeletionStatus? status;
+    AccountException? networkError;
+    try {
+      status = _deletionStatus(await _request(
+        'profile/delete',
+        body: {'confirm': true, 'receipt': receipt, 'password': ?password},
+        error: profileError,
+        acceptPending: true,
+      ));
+    } on AccountException catch (error) {
+      if (error.status != null) rethrow;
+      networkError = error;
+    }
+    for (var attempt = 0; attempt < 4 && status != AccountDeletionStatus.complete; attempt++) {
+      await Future<void>.delayed(const Duration(milliseconds: 650));
+      try {
+        status = await deletionStatus(receipt).timeout(const Duration(seconds: 2));
+      } on AccountException {
+        // A lost POST response can still leave a durable deletion request.
+      } on TimeoutException {
+        // Keep the last confirmed status.
+      }
+    }
+    return status ?? (throw (networkError ?? const AccountException('계정 삭제 상태를 확인하지 못했어요.')));
+  }
+
+  Future<AccountDeletionStatus> deletionStatus(String receipt) async => _deletionStatus(
+    await _request(
+      'profile/delete/status',
+      headers: {'x-kasa-deletion-receipt': receipt},
+      acceptPending: true,
+    ),
+  );
+
+  AccountDeletionStatus _deletionStatus(Map<String, dynamic> response) =>
+      switch (response['status']) {
+        'complete' => AccountDeletionStatus.complete,
+        'pending' => AccountDeletionStatus.pending,
+        _ => throw const AccountException('계정 삭제 상태를 확인하지 못했어요.'),
+      };
 
   Future<WorkList> work() async =>
       WorkList.fromJson(await _request('connections', error: workError));

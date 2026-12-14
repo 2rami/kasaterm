@@ -1046,6 +1046,33 @@ impl OAuth {
         Ok(account)
     }
 
+    pub fn remove_account(&self, account: &str) -> Result<(), &'static str> {
+        let mut guard = self.identities.lock().map_err(|_| "storage_unavailable")?;
+        let mut next = guard.as_ref().ok_or("storage_unavailable")?.clone();
+        next.accounts.remove(account);
+        next.profiles.remove(account);
+        let mut removed = std::collections::HashSet::new();
+        next.identities.retain(|key, owner| {
+            if owner != account {
+                return true;
+            }
+            removed.insert(key.clone());
+            next.labels.remove(key);
+            false
+        });
+        self.commit(&mut guard, next)?;
+        drop(guard);
+        let owned = |identity: &Identity| removed.contains(&format!("{}:{}", identity.provider.name(), identity.subject));
+        self.pending.lock().map_err(|_| "unavailable")?.retain(|_, pending| {
+            !pending.link.as_ref().is_some_and(|link| link.account == account)
+                && !matches!(&pending.outcome, Outcome::Ready(identity) if owned(identity))
+        });
+        self.held.lock().map_err(|_| "unavailable")?.retain(|_, held| {
+            !held.ready.link.as_ref().is_some_and(|link| link.account == account) && !owned(&held.ready.identity)
+        });
+        Ok(())
+    }
+
     /// Logins linked to `account`, Google first.
     pub fn linked(&self, account: &str) -> Vec<Linked> {
         let Ok(book) = self.identities.lock() else {

@@ -235,11 +235,23 @@ class _HubScreenState extends State<HubScreen> with HubInteractions {
   void _openFrozen(Pane pane) => unawaited(openFrozenPane(context, widget.server, pane));
 
   void _openSettings() {
-    Navigator.of(context).push(
+    final navigator = Navigator.of(context);
+    final connection = widget.connection;
+    final session = widget.server.account;
+    navigator.push(
       MaterialPageRoute<void>(
         builder: (_) => SettingsScreen(
           server: widget.server,
           onChangeAddress: widget.onChangeAddress,
+          requestDeletion: connection == null || session == null
+              ? null
+              : (receipt, password) => connection.requestAccountDeletion(session, receipt, password),
+          onAccountDeleted: connection == null || session == null
+              ? null
+              : (status) async {
+                  navigator.popUntil((route) => route.isFirst);
+                  await connection.accountDeleted(session, status);
+                },
         ),
       ),
     );

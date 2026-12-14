@@ -31,6 +31,8 @@ use tokio::sync::mpsc;
 
 #[path = "gateway_admin.rs"]
 mod admin;
+#[path = "gateway_deletion.rs"]
+mod deletion;
 #[path = "gateway_install.rs"]
 mod install;
 #[path = "gateway_oauth.rs"]
@@ -278,6 +280,7 @@ pub struct Gate {
     auth_changes: tokio::sync::watch::Sender<u64>,
     state_path: Option<PathBuf>,
     db: Option<kasa_identity::relay_db::Db>,
+    deletions: Arc<deletion::Work>,
     state_write: Arc<Mutex<()>>,
     seq: Arc<AtomicU64>,
 }
@@ -437,6 +440,7 @@ impl Gate {
             auth_changes: tokio::sync::watch::channel(0).0,
             state_path,
             db,
+            deletions: Arc::default(),
             state_write: Arc::new(Mutex::new(())),
             seq: Arc::new(AtomicU64::new(1)),
         };
@@ -472,12 +476,12 @@ impl Gate {
     }
 
     // Publish device credentials to callers only after the entire state change is durable.
-    fn change_devices<T>(&self, change: impl FnOnce(&mut HashMap<String, DeviceRec>) -> T) -> std::io::Result<T> {
+    fn change_devices<T>(&self, change: impl FnOnce(&mut HashMap<String, DeviceRec>) -> std::io::Result<T>) -> std::io::Result<T> {
         let _write = self.state_write.lock().unwrap();
         let slugs = self.keys.lock().unwrap().clone();
         let mut devices = self.devices.lock().unwrap();
         let mut next = devices.clone();
-        let result = change(&mut next);
+        let result = change(&mut next)?;
         if let Some(path) = &self.state_path {
             let agent_accounts = self.agents.lock().unwrap().clone();
             self.write_state(path, StateFile { version: 2, slugs, devices: next.clone(), agent_accounts })?;
@@ -488,6 +492,9 @@ impl Gate {
 
     fn save_device(&self, id: &str, device: DeviceRec, replace: ReplaceDevice) -> std::io::Result<()> {
         let revoked = self.change_devices(|devices| {
+            if !self.account_active(&device.account) {
+                return Err(std::io::Error::from(std::io::ErrorKind::PermissionDenied));
+            }
             let mut revoked = Vec::new();
             if matches!(replace, ReplaceDevice::SameMachine) {
                 for (id, old) in devices.iter_mut() {
@@ -500,7 +507,7 @@ impl Gate {
                 }
             }
             devices.insert(id.to_string(), device);
-            revoked
+            Ok(revoked)
         })?;
         self.kick_devices(&revoked);
         Ok(())
@@ -512,6 +519,9 @@ impl Gate {
     }
 
     fn account_active(&self, account: &str) -> bool {
+        if self.account_removal_pending(account) {
+            return false;
+        }
         match self.accounts.status(account) {
             Ok(Some(active)) => active,
             Ok(None) => self.oauth.active(account),
@@ -555,10 +565,10 @@ impl Gate {
     fn revoke(&self, device_id: &str) -> std::io::Result<bool> {
         let done = self.change_devices(|devices| {
             let Some(device) = devices.get_mut(device_id).filter(|device| device.revoked_at.is_none()) else {
-                return false;
+                return Ok(false);
             };
             device.revoked_at = Some(now_secs());
-            true
+            Ok(true)
         })?;
         if done {
             self.kick_devices(&[device_id.to_string()]);
@@ -639,6 +649,7 @@ pub fn router(gate: Gate) -> Router {
         .merge(install::routes())
         .merge(approvals::routes())
         .merge(profile::routes())
+        .merge(deletion::routes())
         .merge(chains::routes())
         .merge(push_alert::routes())
         .merge(conversations::routes())
@@ -661,6 +672,7 @@ pub fn router(gate: Gate) -> Router {
         .route("/u/{slug}", any(need_slash))
         .route("/u/{slug}/", any(proxy_root))
         .route("/u/{slug}/{*rest}", any(proxy))
+        .layer(axum::middleware::from_fn_with_state(gate.clone(), deletion::protect_writes))
         .with_state(gate)
 }
 

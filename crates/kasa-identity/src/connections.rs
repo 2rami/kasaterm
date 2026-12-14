@@ -263,6 +263,7 @@ impl Default for Endpoints {
 pub struct Service {
     vault: crate::sealed::Vault,
     audit: PathBuf,
+    audit_write: Mutex<()>,
     /// Serializes read-modify-write of the sealed books, including token refresh: a GitHub
     /// refresh token is single-use, so two refreshes must never race.
     books: tokio::sync::Mutex<()>,
@@ -293,6 +294,7 @@ impl Service {
         Some(Arc::new(Self {
             vault,
             audit: directory.join("audit.jsonl"),
+            audit_write: Mutex::new(()),
             books: tokio::sync::Mutex::new(()),
             approvers: Mutex::new(HashMap::new()),
             config,
@@ -355,6 +357,7 @@ impl Service {
     }
 
     fn record(&self, caller: &Caller, via: &str, action: &str, target: Value, result: &str) {
+        let _audit = self.audit_write.lock().unwrap();
         let line = json!({"at":crate::relay_auth::now_secs(),"account":caller.account,"device":caller.device,
             "via":via,"action":action,"target":target,"result":result});
         if std::fs::metadata(&self.audit).is_ok_and(|meta| meta.len() > AUDIT_ROTATE) {
@@ -487,6 +490,28 @@ impl Service {
             if revoked { "ok" } else { "provider_revoke_unconfirmed" },
         );
         Ok(json!({"ok":true,"provider_revoked":revoked}))
+    }
+
+    pub async fn remove_account(&self, account: &str, devices: &[String]) -> Result<u32, Error> {
+        let book = {
+            let _guard = self.books.lock().await;
+            self.load(account)?
+        };
+        // Leave the sealed grants available for a retry if the relay stops during revocation.
+        let mut unconfirmed = 0;
+        for connection in book.connections {
+            if !tokio::time::timeout(Duration::from_secs(4), self.revoke(&connection)).await.unwrap_or(false) {
+                unconfirmed += 1;
+            }
+        }
+        let _guard = self.books.lock().await;
+        {
+            let _audit = self.audit_write.lock().unwrap();
+            crate::relay_auth::remove_account_audit(&self.audit, account).map_err(|_| Error::Storage)?;
+        }
+        self.vault.remove(account)?;
+        self.approvers.lock().unwrap().retain(|id, _| !devices.contains(id));
+        Ok(unconfirmed)
     }
 
     async fn revoke(&self, connection: &Connection) -> bool {

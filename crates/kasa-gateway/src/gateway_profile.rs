@@ -55,6 +55,10 @@ impl Profiles {
         Ok(Self { db: Some(db), path: None, dir: None, book: Mutex::new(book) })
     }
 
+    pub(super) fn remove_account(&self, account: &str) -> Result<(), &'static str> {
+        self.change(account, AvatarChange::Remove, |entry| *entry = Entry::default())
+    }
+
     pub(super) fn nickname(&self, account: &str) -> Option<String> {
         let book = self.book.lock().ok()?;
         book.accounts.get(account).map(|e| e.nickname.clone()).filter(|n| !n.is_empty())
@@ -246,6 +250,7 @@ async fn view(gate: &Gate, account: &str) -> serde_json::Value {
         "account": account,
         "login": login,
         "has_password": login.is_some(),
+        "can_delete": gate.db.is_some(),
         "nickname": (!entry.nickname.is_empty()).then_some(entry.nickname),
         "display_name": gate.display_name(account),
         "avatar": avatar,

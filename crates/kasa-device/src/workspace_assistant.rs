@@ -403,6 +403,14 @@ impl Store {
         Ok(())
     }
 
+    pub fn remove_account(&self, account: &str) -> Result<()> {
+        let mut accounts = self.accounts.lock().map_err(|_| Error::Storage)?;
+        self.vault.remove(account)?;
+        accounts.remove(account);
+        self.route_rate.lock().map_err(|_| Error::Storage)?.remove(account);
+        Ok(())
+    }
+
     pub fn snapshot(&self, ctx: &AuthContext) -> Result<Snapshot> {
         let mut accounts = self.accounts.lock().map_err(|_| Error::Storage)?;
         let account = self.account(ctx, &mut accounts)?;

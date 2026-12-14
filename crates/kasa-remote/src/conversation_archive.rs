@@ -115,6 +115,20 @@ pub struct Store { root: PathBuf }
 impl Store {
     pub fn open(root: PathBuf) -> Result<Self, Error> { private_dir(&root)?; Ok(Self { root }) }
 
+    pub fn remove_account(&mut self, account: &str) -> Result<(), Error> {
+        if !kasa_identity::relay_auth::valid_account_name(account) { return Err(Error::Invalid); }
+        private_dir(&self.root)?;
+        match std::fs::remove_dir_all(self.root.join(account)) {
+            Ok(()) => {
+                #[cfg(unix)]
+                std::fs::File::open(&self.root).and_then(|dir| dir.sync_all()).map_err(|_| Error::Storage)?;
+                Ok(())
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(_) => Err(Error::Storage),
+        }
+    }
+
     pub fn enabled(&self, account: &str) -> Result<bool, Error> {
         let path = self.account_dir(account)?.join("archive.prefs");
         match regular(&path, 1024) {

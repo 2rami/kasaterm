@@ -247,6 +247,19 @@ impl Vault {
         value.map(Some)
     }
 
+    pub fn remove(&self, account: &str) -> Result<()> {
+        let path = self.path(account)?;
+        match std::fs::remove_file(path) {
+            Ok(()) => {
+                #[cfg(unix)]
+                File::open(&self.directory).and_then(|file| file.sync_all()).map_err(|_| Error::Storage)?;
+                Ok(())
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(_) => Err(Error::Storage),
+        }
+    }
+
     pub fn write<T: Serialize>(&self, account: &str, value: &T) -> Result<()> {
         let path = self.path(account)?;
         if std::fs::symlink_metadata(&path)

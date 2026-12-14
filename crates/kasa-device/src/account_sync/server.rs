@@ -35,6 +35,15 @@ impl Store {
         Ok(snapshot)
     }
 
+    pub fn remove_account(&self, account: &str) -> Result<(), Error> {
+        let mut cache = self.snapshots.lock().map_err(|_| Error::Storage)?;
+        if let Some(dir) = &self.dir {
+            remove_account_file(dir, account).map_err(|_| Error::Storage)?;
+        }
+        cache.remove(account);
+        Ok(())
+    }
+
     pub fn get(&self, account: &str) -> Result<Snapshot, Error> {
         let mut cache = self.snapshots.lock().map_err(|_| Error::Storage)?;
         self.load(account, &mut cache)
@@ -90,6 +99,24 @@ pub(crate) fn read_account_file(dir: &Path, account: &str, max: usize) -> Result
         }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(_) => Err(()),
+    }
+}
+
+pub(crate) fn remove_account_file(dir: &Path, account: &str) -> std::io::Result<()> {
+    if !kasa_identity::relay_auth::valid_account_name(account)
+        || std::fs::symlink_metadata(dir).is_ok_and(|meta| meta.is_symlink())
+    {
+        return Err(std::io::Error::other("invalid account storage path"));
+    }
+    let path = dir.join(format!("{account}.json"));
+    match std::fs::remove_file(path) {
+        Ok(()) => {
+            #[cfg(unix)]
+            std::fs::File::open(dir)?.sync_all()?;
+            Ok(())
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(error),
     }
 }
 

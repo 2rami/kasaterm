@@ -111,6 +111,29 @@ impl Faces {
         }
     }
 
+    pub(in crate::gateway) fn remove_account(&self, account: &str) -> Result<(), &'static str> {
+        let mut book = self.book.lock().map_err(|_| "storage_unavailable")?;
+        let Some(entries) = book.accounts.get(account) else { return Ok(()); };
+        for entry in entries {
+            if !is_id(&entry.id) {
+                return Err("storage_unavailable");
+            }
+            if let Some(path) = self.file(&entry.id) {
+                if let Err(error) = std::fs::remove_file(path) {
+                    if error.kind() != std::io::ErrorKind::NotFound {
+                        return Err("storage_unavailable");
+                    }
+                }
+            }
+        }
+        let entries = book.accounts.remove(account).unwrap_or_default();
+        if let Err(error) = self.save(&book) {
+            book.accounts.insert(account.to_string(), entries);
+            return Err(error);
+        }
+        Ok(())
+    }
+
     fn sweep(&self, now: u64) {
         let Ok(mut book) = self.book.lock() else { return };
         let mut gone = Vec::new();

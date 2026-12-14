@@ -10,6 +10,7 @@ import '../status_style.dart';
 import '../twins_loading.dart';
 import 'account_profile.dart';
 import 'controls.dart';
+import 'delete_account.dart';
 import 'legal_links.dart';
 import 'oauth_sheet.dart';
 import 'settings_glyph.dart';
@@ -25,6 +26,8 @@ class AccountSettingsScreen extends StatefulWidget {
     this.profile,
     this.installId,
     this.onProfile,
+    this.onDeleted,
+    this.requestDeletion,
   });
 
   final RelayAccountApi Function() api;
@@ -36,6 +39,8 @@ class AccountSettingsScreen extends StatefulWidget {
 
   /// 받거나 바꾼 프로필을 첫 화면에 — 계정 판·계정 줄 요약이 같이 바뀐다(두 칸이면 이 페이지가 닫히지 않는다).
   final ValueChanged<AccountProfile>? onProfile;
+  final Future<void> Function(AccountDeletionStatus)? onDeleted;
+  final SubmitAccountDeletion? requestDeletion;
 
   @override
   State<AccountSettingsScreen> createState() => _AccountSettingsScreenState();
@@ -68,6 +73,15 @@ class _AccountSettingsScreenState extends State<AccountSettingsScreen> {
     } finally {
       api.close();
     }
+  }
+
+  Future<void> _deleteAccount() async {
+    final profile = _profile;
+    final finish = widget.onDeleted;
+    final request = widget.requestDeletion;
+    if (profile == null || finish == null || request == null) return;
+    final result = await showDeleteAccountSheet(context, profile: profile, submit: request);
+    if (result != null) await finish(result);
   }
 
   Future<void> _editSecret({required bool password}) async {
@@ -154,6 +168,19 @@ class _AccountSettingsScreenState extends State<AccountSettingsScreen> {
                 ),
               ],
             ),
+            if (_profile?.canDelete == true && widget.onDeleted != null && widget.requestDeletion != null)
+              SettingsGroup(
+                children: [
+                  SettingsRow(
+                    key: const Key('delete-account'),
+                    title: '계정 삭제',
+                    icon: Icons.person_remove_outlined,
+                    danger: true,
+                    chevron: true,
+                    onTap: () => unawaited(_deleteAccount()),
+                  ),
+                ],
+              ),
             const LegalLinks(),
           ],
         ),

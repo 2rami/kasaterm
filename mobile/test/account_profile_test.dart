@@ -8,6 +8,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:kasaterm_mobile/relay_account.dart';
 import 'package:kasaterm_mobile/screens/account_profile.dart';
+import 'package:kasaterm_mobile/screens/delete_account.dart';
 
 final origin = Uri.parse('https://gateway.invalid');
 
@@ -82,6 +83,54 @@ void main() {
     expect(gate.requests[1].bodyBytes, [0x89, 0x50, 0x4e, 0x47]);
     expect(gate.requests[2].url.path, '/relay/profile/login');
     expect(jsonDecode(gate.requests[2].body), {'password': 'current-pass', 'login': 'kasa'});
+  });
+
+  test('deletion uses explicit confirmation and a receipt on the authenticated origin', () async {
+    final receipt = newDeletionReceipt();
+    final gate = FakeProfileGateway((req) {
+      expect(req.url.origin, origin.origin);
+      expect(req.url.query, isEmpty);
+      if (req.url.path.endsWith('/status')) {
+        expect(req.headers['x-kasa-deletion-receipt'], receipt);
+        return json({'ok': true, 'status': 'complete'});
+      }
+      expect(req.url.path, '/relay/profile/delete');
+      expect(jsonDecode(req.body), {'confirm': true, 'receipt': receipt, 'password': 'fixture-pass'});
+      return json({'ok': true, 'status': 'pending'}, 202);
+    });
+    final api = gate.api();
+    expect(await api.deleteAccount(receipt, password: 'fixture-pass'), AccountDeletionStatus.complete);
+    expect(gate.requests, hasLength(2));
+    api.close();
+  });
+
+  testWidgets('cancel closes the deletion confirmation without requesting deletion', (tester) async {
+    final gate = FakeProfileGateway((req) => json({'ok': true, 'status': 'complete'}));
+    await tester.pumpWidget(MaterialApp(
+      home: Builder(builder: (context) => TextButton(
+        onPressed: () => showDeleteAccountSheet(
+          context,
+          profile: const AccountProfile(canDelete: true, hasPassword: true),
+          submit: (receipt, password) async {
+            final api = gate.api();
+            try {
+              return await api.deleteAccount(receipt, password: password);
+            } finally {
+              api.close();
+            }
+          },
+        ),
+        child: const Text('open'),
+      )),
+    ));
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    expect(find.text('KASA 계정 삭제'), findsOneWidget);
+    expect(find.text('지금 비밀번호'), findsOneWidget);
+    await tester.tap(find.text('취소'));
+    await tester.pumpAndSettle();
+    expect(find.text('KASA 계정 삭제'), findsNothing);
+    expect(gate.requests, isEmpty);
   });
 
   test('gateway refusals become plain sentences', () async {

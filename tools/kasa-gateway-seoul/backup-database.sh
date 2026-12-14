@@ -37,5 +37,7 @@ REMOTE
 stamp=$(date -u +%Y%m%dT%H%M%SZ)
 snapshot="$PWD/relay-$stamp.sqlite3.age"
 ln -- "$tmp" "$snapshot"
-find "$PWD" -maxdepth 1 -type f -name 'relay-????????T??????Z.sqlite3.age' -mtime +29 -delete
+find "$PWD" -maxdepth 1 -type f \( \
+    -name 'relay-????????T??????Z.sqlite3.age' -o -name 'pre-sqlite-??????.tar.gz.age' \
+    \) -mtime +29 -delete
 echo "Relay backup saved to $snapshot"

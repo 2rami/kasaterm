@@ -6,7 +6,7 @@ use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
 
-use crate::account_sync::server::{read_account_file, write_account_file};
+use crate::account_sync::server::{read_account_file, remove_account_file, write_account_file};
 
 use super::crypto::{signature_ok, VaultKey};
 
@@ -172,6 +172,15 @@ impl Store {
             write_account_file(dir, account, &vault).map_err(|_| Error::Storage)?;
         }
         cache.insert(account.into(), vault);
+        Ok(())
+    }
+
+    pub fn remove_account(&self, account: &str) -> Result<(), Error> {
+        let mut cache = self.vaults.lock().map_err(|_| Error::Storage)?;
+        if let Some(dir) = &self.dir {
+            remove_account_file(dir, account).map_err(|_| Error::Storage)?;
+        }
+        cache.remove(account);
         Ok(())
     }
 

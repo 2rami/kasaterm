@@ -97,6 +97,30 @@ impl Store {
         Ok(dir)
     }
 
+    pub(super) fn remove_account_forks(
+        &mut self,
+        account: &str,
+        owned: &std::collections::HashSet<String>,
+    ) -> Result<(), Error> {
+        let parent = self.dir("forks")?;
+        super::remove_if_exists(&parent.join(account), |path| std::fs::remove_dir_all(path))?;
+        sync_dir(&parent)?;
+        if owned.is_empty() {
+            return Ok(());
+        }
+        for recipient in std::fs::read_dir(&parent).map_err(|_| Error::Storage)? {
+            let recipient = recipient.map_err(|_| Error::Storage)?;
+            let name = recipient.file_name();
+            let Some(recipient) = name.to_str().filter(|name| valid_account(name)) else { continue; };
+            for fork in self.forks(recipient, &|| true)? {
+                if owned.contains(&fork.room_id) {
+                    self.delete_fork(recipient, &fork.id, &|| true)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
     fn load_fork(&self, account: &str, id: &str) -> Result<SharedFork, Error> {
         if !hex(id, 32) { return Err(Error::Missing); }
         let fork: SharedFork = read_json(&self.forks_dir(account)?.join(format!("{id}.json")), MAX_FORK_FILE)?;
