@@ -158,10 +158,10 @@ class _ConnectScreenState extends State<ConnectScreen> {
 
   /// 처음 보는 Google·GitHub 을 어떻게 받는지. 옛 서버는 묻지 않고 새 계정을 만든다.
   String get _oauthHint => switch ((_providers.choose, _providers.signup)) {
-    (true, true) => '처음 쓰는 Google·GitHub 이면 새 계정을 만들지, 이미 있는 KASA 계정에 연결할지 물어봐요.',
-    (true, false) => '처음 쓰는 Google·GitHub 은 이미 있는 KASA 계정에 한 번 연결하면 그다음부터 바로 들어가요.',
-    (false, true) => '처음 쓰는 Google·GitHub 은 새 계정이 돼요. 데스크톱과 같은 계정을 쓰려면 아이디로 로그인한 뒤 설정에서 연결해 주세요.',
-    (false, false) => '데스크톱 설정 → 계정에서 연결해 둔 Google·GitHub 으로 들어가요.',
+    (true, true) => '처음 쓰는 로그인은 새 계정을 만들지, 이미 있는 KASA 계정에 연결할지 물어봐요.',
+    (true, false) => '처음 쓰는 로그인은 이미 있는 KASA 계정에 한 번 연결하면 그다음부터 바로 들어가요.',
+    (false, true) => '처음 쓰는 로그인은 새 계정이 돼요. 데스크톱과 같은 계정을 쓰려면 아이디로 로그인한 뒤 설정에서 연결해 주세요.',
+    (false, false) => '데스크톱 설정 → 계정에서 연결해 둔 로그인으로 들어가요.',
   };
 
   @override
@@ -196,6 +196,19 @@ class _ConnectScreenState extends State<ConnectScreen> {
                   const SizedBox(height: 24),
                   if (oauth) ...[
                     for (final provider in _providers.enabled) ...[
+                      if (provider == OAuthProvider.apple)
+                        FilledButton.icon(
+                          key: const Key('oauth-apple'),
+                          style: FilledButton.styleFrom(
+                            minimumSize: const Size(Look.tap, Look.buttonH),
+                            backgroundColor: Colors.black,
+                            foregroundColor: Colors.white,
+                          ),
+                          onPressed: _busy ? null : () => _oauth(provider),
+                          icon: const Icon(Icons.apple),
+                          label: const Text('Apple로 로그인'),
+                        )
+                      else
                       FilledButton(
                         key: Key('oauth-${provider.id}'),
                         style: FilledButton.styleFrom(

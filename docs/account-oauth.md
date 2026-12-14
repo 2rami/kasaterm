@@ -111,6 +111,28 @@ The SQLite gateway enables sending when `KASA_RESEND_API_KEY` is configured.
 `https://kasaterm.kasa.page`. Store the sending key in the private relay environment file and
 use a verified sender with link tracking disabled. [Resend domain setup](https://resend.com/docs/dashboard/domains/introduction)
 
+## Sign in with Apple
+
+The Services ID `page.kasa.kasaterm.signin` is grouped with the primary KASATERM
+App ID `com.debimarlene.kasaterm`. It registers the Apple callback at
+`https://kasaterm.kasa.page/relay/oauth/apple/callback` and at the equivalent
+legacy host. Apple's form POST callback is bound to the browser's state cookie
+and a nonce. The app still redeems its one-time KASA result using PKCE.
+
+The SQLite gateway reads `KASA_OAUTH_APPLE_CLIENT_ID`, `KASA_OAUTH_APPLE_APP_ID`,
+`KASA_OAUTH_APPLE_TEAM_ID`, `KASA_OAUTH_APPLE_KEY_ID` and
+`KASA_OAUTH_APPLE_KEY_PATH`. Keep the private key in a service-owned mode 0600
+file outside the repository. Apple identity is keyed by its signed subject.
+Refresh tokens are sealed in the gateway's `apple-signin/` folder for revocation
+when the user deletes their account.
+
+The primary App ID sends notifications to
+`https://kasaterm.kasa.page/relay/oauth/apple/notifications`. Signed revocation
+events end active device sessions. A permanent Apple Account deletion starts
+KASA account cleanup when Apple was its only login. Future iOS signing uses an
+updated provisioning profile containing the Sign in with Apple entitlement.
+[Apple Developer web configuration](https://developer.apple.com/help/account/capabilities/configure-sign-in-with-apple-for-the-web/)
+
 ## Client API
 
 - `GET /relay/oauth/providers` returns public provider availability, whether new sign-up is allowed, and `redirect_login: true` when the relay supports redirect login. Clients use the typed-code flow against relays without it.

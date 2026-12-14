@@ -17,6 +17,10 @@ pub(super) struct Work {
 }
 
 impl Work {
+    pub(super) fn wake(&self) {
+        self.wake.notify_one();
+    }
+
     pub(super) fn account(&self, account: &str) -> Arc<tokio::sync::RwLock<()>> {
         let mut accounts = self.accounts.lock().unwrap();
         if let Some(lock) = accounts.get(account).and_then(Weak::upgrade) {
@@ -223,6 +227,7 @@ impl Gate {
             self.require_missing(&["connections", &sealed])?;
         }
 
+        self.oauth.revoke_apple(account).await.map_err(|_| "apple")?;
         self.profiles.remove_account(account).map_err(|_| "profile")?;
         self.oauth.remove_account(account).map_err(|_| "oauth")?;
         self.admins.remove_account(account);

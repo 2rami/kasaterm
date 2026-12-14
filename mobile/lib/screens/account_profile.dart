@@ -17,16 +17,21 @@ class ProviderLogo extends StatelessWidget {
   final double size;
 
   @override
-  Widget build(BuildContext context) => Image.asset(
-    provider == OAuthProvider.google
-        ? 'assets/icons/google.png'
-        : 'assets/icons/github.png',
-    width: size,
-    height: size,
-    color: provider == OAuthProvider.github
-        ? Theme.of(context).colorScheme.onSurface
-        : null,
-  );
+  Widget build(BuildContext context) {
+    if (provider == OAuthProvider.apple) {
+      return Icon(Icons.apple, size: size, color: Theme.of(context).colorScheme.onSurface);
+    }
+    return Image.asset(
+      provider == OAuthProvider.google
+          ? 'assets/icons/google.png'
+          : 'assets/icons/github.png',
+      width: size,
+      height: size,
+      color: provider == OAuthProvider.github
+          ? Theme.of(context).colorScheme.onSurface
+          : null,
+    );
+  }
 }
 
 /// 올린 계정 사진은 기기 자격증명으로만 받는다 — 판(`rev`)마다 한 번.

@@ -20,11 +20,16 @@ const MAX_PENDING: usize = 256;
 const MAX_CLAIM_FAILURES: u8 = 5;
 const MAX_RESPONSE: usize = 128 * 1024;
 
+mod apple;
+
+pub use apple::Event as AppleEvent;
+
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq, Hash)]
 #[serde(rename_all = "lowercase")]
 pub enum Provider {
     Google,
     Github,
+    Apple,
 }
 
 impl Provider {
@@ -32,18 +37,21 @@ impl Provider {
         match self {
             Self::Google => "google",
             Self::Github => "github",
+            Self::Apple => "apple",
         }
     }
     fn authorize_url(self) -> &'static str {
         match self {
             Self::Google => "https://accounts.google.com/o/oauth2/v2/auth",
             Self::Github => "https://github.com/login/oauth/authorize",
+            Self::Apple => "https://appleid.apple.com/auth/authorize",
         }
     }
     fn token_url(self) -> &'static str {
         match self {
             Self::Google => "https://oauth2.googleapis.com/token",
             Self::Github => "https://github.com/login/oauth/access_token",
+            Self::Apple => "https://appleid.apple.com/auth/token",
         }
     }
 }
@@ -60,6 +68,7 @@ pub struct Config {
     clients: HashMap<Provider, ClientConfig>,
     secondary_origin: Option<String>,
     secondary_github: Option<ClientConfig>,
+    apple: Option<std::sync::Arc<apple::Client>>,
     allow_signup: bool,
     /// GitHub App that grants pull-request work permissions; sign-in keeps the OAuth App.
     github_app: Option<ClientConfig>,
@@ -104,6 +113,7 @@ impl Config {
                 "KASA_OAUTH_SECONDARY_GITHUB_CLIENT_ID",
                 "KASA_OAUTH_SECONDARY_GITHUB_CLIENT_SECRET",
             ),
+            apple: apple::Client::load(&get).map(std::sync::Arc::new),
             allow_signup: get("KASA_OAUTH_ALLOW_SIGNUP").as_deref() == Some("1"),
             github_app: client("KASA_GITHUB_APP_CLIENT_ID", "KASA_GITHUB_APP_CLIENT_SECRET"),
             github_app_slug: get("KASA_GITHUB_APP_SLUG").filter(|slug| {
@@ -142,15 +152,26 @@ impl Config {
         self.github_app_slug.as_deref()
     }
 
+    fn apple_for_origin(&self, origin: &str) -> Option<&apple::Client> {
+        if origin != self.origin && self.secondary_origin.as_deref() != Some(origin) {
+            return None;
+        }
+        self.apple.as_deref()
+    }
+
     pub fn enabled(&self, provider: Provider, origin: &str) -> bool {
-        self.credentials(provider, false, origin).is_some()
+        if provider == Provider::Apple {
+            self.apple_for_origin(origin).is_some()
+        } else {
+            self.credentials(provider, false, origin).is_some()
+        }
     }
 
     pub fn signup_enabled(&self) -> bool {
         self.allow_signup
     }
     pub fn providers(&self, storage_ready: bool, origin: &str) -> Value {
-        let providers = [Provider::Google, Provider::Github].map(|provider| {
+        let providers = [Provider::Google, Provider::Github, Provider::Apple].map(|provider| {
             let enabled = storage_ready && self.enabled(provider, origin);
             json!({"id":provider.name(),"enabled":enabled,"reason":if enabled { "" } else { "setup_required" }})
         });
@@ -411,6 +432,8 @@ pub struct OAuth {
     pending: Mutex<HashMap<String, Pending>>,
     held: Mutex<HashMap<String, Held>>,
     identities: Mutex<Option<Book>>,
+    apple_tokens: Option<crate::sealed::Vault>,
+    apple_write: Mutex<()>,
     #[cfg(feature = "relay-sqlite")]
     db: Option<crate::relay_db::Db>,
     path: Option<PathBuf>,
@@ -418,6 +441,12 @@ pub struct OAuth {
     pub mock_identity: Mutex<Option<Identity>>,
     #[cfg(any(test, feature = "test-support"))]
     pub mock_grant: Mutex<Option<Grant>>,
+}
+
+#[derive(Deserialize, Serialize)]
+struct AppleRefresh {
+    token: String,
+    stored_at: u64,
 }
 
 #[derive(Clone, Default, Deserialize, Serialize)]
@@ -464,6 +493,8 @@ impl OAuth {
             pending: Mutex::new(HashMap::new()),
             held: Mutex::new(HashMap::new()),
             identities: Mutex::new(book),
+            apple_tokens: None,
+            apple_write: Mutex::new(()),
             #[cfg(feature = "relay-sqlite")]
             db: None,
             path,
@@ -483,6 +514,95 @@ impl OAuth {
     #[cfg(feature = "relay-sqlite")]
     pub fn normalize_legacy_book(value: Value) -> serde_json::Result<Value> {
         serde_json::to_value(serde_json::from_value::<Book>(value)?)
+    }
+
+    pub fn open_apple_tokens(&mut self, state: Option<&std::path::Path>, allow_apple: bool) {
+        let directory = state.map(|state| state.with_file_name("apple-signin"));
+        self.apple_tokens = directory
+            .filter(|dir| dir.exists() || (allow_apple && self.config.apple.is_some()))
+            .and_then(|dir| crate::sealed::Vault::open(dir, "kasa.apple-signin.v1").ok());
+        if !allow_apple || self.apple_tokens.is_none() {
+            self.config.apple = None;
+        }
+    }
+
+    pub fn remember_apple(&self, account: &str, ready: &Ready) -> Result<(), &'static str> {
+        if ready.identity.provider != Provider::Apple {
+            return Ok(());
+        }
+        let grant = ready.grant.as_ref().filter(|grant| grant.provider == Provider::Apple && grant.subject == ready.identity.subject)
+            .ok_or("invalid_token")?;
+        let refresh = grant.refresh_token.as_ref().ok_or("invalid_token")?;
+        let vault = self.apple_tokens.as_ref().ok_or("storage_unavailable")?;
+        let _write = self.apple_write.lock().map_err(|_| "storage_unavailable")?;
+        let mut tokens = vault.read::<HashMap<String, AppleRefresh>>(account).map_err(|_| "storage_unavailable")?.unwrap_or_default();
+        tokens.insert(grant.subject.clone(), AppleRefresh { token: refresh.clone(), stored_at: crate::relay_auth::now_secs() });
+        vault.write(account, &tokens).map_err(|_| "storage_unavailable")
+    }
+
+    pub async fn revoke_apple(&self, account: &str) -> Result<(), &'static str> {
+        let Some(vault) = &self.apple_tokens else { return Ok(()); };
+        let tokens = {
+            let _write = self.apple_write.lock().map_err(|_| "storage_unavailable")?;
+            vault.read::<HashMap<String, AppleRefresh>>(account).map_err(|_| "storage_unavailable")?.unwrap_or_default()
+        };
+        if tokens.is_empty() { return Ok(()); }
+        let client = self.config.apple.as_ref().ok_or("setup_required")?;
+        for token in tokens.values() {
+            client.revoke(&token.token).await?;
+        }
+        let _write = self.apple_write.lock().map_err(|_| "storage_unavailable")?;
+        vault.remove(account).map_err(|_| "storage_unavailable")
+    }
+
+    pub async fn apple_notification(&self, jwt: &str) -> Result<AppleEvent, &'static str> {
+        self.config.apple.as_ref().ok_or("setup_required")?.notification(jwt).await
+    }
+
+    pub fn apple_owner(&self, subject: &str) -> Option<String> {
+        self.identities.lock().ok()?.as_ref()?.identities.get(&format!("apple:{subject}")).cloned()
+    }
+
+    pub fn apple_event_obsolete(&self, account: &str, subject: &str, at: u64) -> Result<bool, &'static str> {
+        let Some(vault) = &self.apple_tokens else { return Ok(false); };
+        let _write = self.apple_write.lock().map_err(|_| "storage_unavailable")?;
+        let tokens = vault.read::<HashMap<String, AppleRefresh>>(account).map_err(|_| "storage_unavailable")?;
+        Ok(tokens.and_then(|tokens| tokens.get(subject).map(|grant| grant.stored_at)).is_some_and(|stored| stored > at))
+    }
+
+    pub fn apple_end_session(&self, account: &str, subject: &str, at: u64, remove_identity: bool) -> Result<(), &'static str> {
+        if self.apple_event_obsolete(account, subject, at)? {
+            return Ok(());
+        }
+        let key = format!("apple:{subject}");
+        if remove_identity {
+            let mut guard = self.identities.lock().map_err(|_| "storage_unavailable")?;
+            let Some(book) = guard.as_ref() else { return Err("storage_unavailable"); };
+            if book.identities.get(&key).is_some_and(|owner| owner == account) {
+                let mut next = book.clone();
+                next.identities.remove(&key);
+                next.labels.remove(&key);
+                self.commit(&mut guard, next)?;
+            }
+        }
+        if let Some(vault) = &self.apple_tokens {
+            let _write = self.apple_write.lock().map_err(|_| "storage_unavailable")?;
+            if let Some(mut tokens) = vault.read::<HashMap<String, AppleRefresh>>(account).map_err(|_| "storage_unavailable")? {
+                if tokens.get(subject).is_some_and(|grant| grant.stored_at > at) {
+                    return Ok(());
+                }
+                tokens.remove(subject);
+                if tokens.is_empty() {
+                    vault.remove(account).map_err(|_| "storage_unavailable")?;
+                } else {
+                    vault.write(account, &tokens).map_err(|_| "storage_unavailable")?;
+                }
+            }
+        }
+        let from_apple = |identity: &Identity| identity.provider == Provider::Apple && identity.subject == subject;
+        self.pending.lock().map_err(|_| "unavailable")?.retain(|_, pending| !matches!(&pending.outcome, Outcome::Ready(identity) if from_apple(identity)));
+        self.held.lock().map_err(|_| "unavailable")?.retain(|_, held| !from_apple(&held.ready.identity));
+        Ok(())
     }
 
     pub fn storage_ready(&self) -> bool {
@@ -505,7 +625,11 @@ impl OAuth {
         connect: Option<Vec<Feature>>,
         origin: &str,
     ) -> Result<Value, &'static str> {
-        let enabled = self.config.credentials(device.provider, connect.is_some(), origin).is_some();
+        let enabled = if connect.is_some() {
+            self.config.credentials(device.provider, true, origin).is_some()
+        } else {
+            self.config.enabled(device.provider, origin)
+        };
         if !enabled || !self.storage_ready() {
             return Err("setup_required");
         }
@@ -585,7 +709,7 @@ impl OAuth {
         let cookie = secret();
         request.browser_hash = Some(digest(&cookie));
         request.outcome = Outcome::Confirmed;
-        Ok(Some((state_cookie(&request.state, &cookie), url)))
+        Ok(Some((state_cookie(request.device.provider, &request.state, &cookie), url)))
     }
 
     /// Redeems a redirect flow's one-time code. A presented code is spent even when the verifier or
@@ -641,7 +765,7 @@ impl OAuth {
         request.browser_hash = Some(digest(&cookie));
         request.csrf_hash = Some(digest(&csrf));
         Ok(BrowserConfirmation {
-            cookie: state_cookie(&request.state, &cookie),
+            cookie: state_cookie(request.device.provider, &request.state, &cookie),
             csrf,
             label: request.label.clone(),
             machine_id: request.device.machine_id.clone(),
@@ -684,19 +808,24 @@ impl OAuth {
 
     fn authorization_url(&self, state: &str, exchange: &Exchange) -> Result<String, &'static str> {
         let provider = exchange.provider;
-        let (client_id, _) = self
-            .config
-            .credentials(provider, exchange.connect.is_some(), &exchange.origin)
-            .ok_or("setup_required")?;
+        let client_id = if provider == Provider::Apple {
+            self.config.apple_for_origin(&exchange.origin).ok_or("setup_required")?.client_id.as_str()
+        } else {
+            self.config.credentials(provider, exchange.connect.is_some(), &exchange.origin).ok_or("setup_required")?.0
+        };
         let mut url = reqwest::Url::parse(provider.authorize_url()).map_err(|_| "unavailable")?;
         url.query_pairs_mut().extend_pairs([
             ("client_id", client_id),
             ("redirect_uri", &exchange.callback_url()),
             ("response_type", "code"),
             ("state", state),
-            ("code_challenge", &challenge(&exchange.verifier)),
-            ("code_challenge_method", "S256"),
         ]);
+        if provider != Provider::Apple {
+            url.query_pairs_mut().extend_pairs([
+                ("code_challenge", challenge(&exchange.verifier).as_str()),
+                ("code_challenge_method", "S256"),
+            ]);
+        }
         match (provider, &exchange.connect) {
             // Identity scopes only: anything more puts an unverified-app warning on the consent.
             (Provider::Google, _) => {
@@ -709,8 +838,12 @@ impl OAuth {
             (Provider::Github, None) => {
                 url.query_pairs_mut().append_pair("scope", "read:user");
             }
+            (Provider::Apple, None) => {
+                url.query_pairs_mut().append_pair("scope", "name email").append_pair("response_mode", "form_post");
+            }
+            (Provider::Apple, Some(_)) => return Err("invalid_request"),
         }
-        if provider == Provider::Google {
+        if matches!(provider, Provider::Google | Provider::Apple) {
             url.query_pairs_mut().append_pair("nonce", &exchange.nonce);
         }
         Ok(url.to_string())
@@ -739,7 +872,7 @@ impl OAuth {
             connect: None,
         };
         let url = self.authorization_url(&state, &exchange)?;
-        let header = state_cookie(&state, &cookie);
+        let header = state_cookie(provider, &state, &cookie);
         pending.insert(
             secret(),
             Pending {
@@ -1090,6 +1223,7 @@ impl OAuth {
                 let provider = match provider {
                     "google" => Provider::Google,
                     "github" => Provider::Github,
+                    "apple" => Provider::Apple,
                     _ => return None,
                 };
                 Some(Linked {
@@ -1165,6 +1299,7 @@ impl OAuth {
             let provider = match key.split_once(':').map(|(provider, _)| provider) {
                 Some("google") => Provider::Google,
                 Some("github") => Provider::Github,
+                Some("apple") => Provider::Apple,
                 _ => continue,
             };
             let info = out.entry(account.clone()).or_insert_with(|| AccountInfo {
@@ -1196,6 +1331,9 @@ impl OAuth {
                 .as_ref()
                 .and_then(|_| self.mock_grant.lock().unwrap().clone());
             return Ok((identity, grant));
+        }
+        if exchange.provider == Provider::Apple {
+            return self.config.apple_for_origin(&exchange.origin).ok_or("setup_required")?.exchange(exchange, code).await;
         }
         let (client_id, client_secret) = self
             .config
@@ -1231,6 +1369,7 @@ impl OAuth {
             return Err("invalid_token");
         }
         let identity = match exchange.provider {
+            Provider::Apple => unreachable!(),
             Provider::Google => {
                 let jwt = token["id_token"]
                     .as_str()
@@ -1282,9 +1421,11 @@ fn cookie_name(state: &str) -> String {
     format!("__Secure-kasa_oauth_{}", &digest(state)[..16])
 }
 
-fn state_cookie(state: &str, cookie: &str) -> String {
+fn state_cookie(provider: Provider, state: &str, cookie: &str) -> String {
+    // Apple delivers the authorization code in a cross-site POST.
+    let same_site = if provider == Provider::Apple { "None" } else { "Lax" };
     format!(
-        "{}={cookie}; Path=/relay/oauth/; Secure; HttpOnly; SameSite=Lax; Max-Age=600",
+        "{}={cookie}; Path=/relay/oauth/; Secure; HttpOnly; SameSite={same_site}; Max-Age=600",
         cookie_name(state)
     )
 }
@@ -1363,6 +1504,10 @@ fn google_identity(
     nonce: &str,
     now: u64,
 ) -> Result<Identity, &'static str> {
+    google_claims(&rsa_claims(jwt, jwks)?, audience, nonce, now)
+}
+
+fn rsa_claims(jwt: &str, jwks: &Value) -> Result<Value, &'static str> {
     let parts: Vec<_> = jwt.split('.').collect();
     if parts.len() != 3 {
         return Err("invalid_token");
@@ -1400,8 +1545,7 @@ fn google_identity(
             &decode(parts[2])?,
         )
         .map_err(|_| "invalid_token")?;
-    let claims: Value = serde_json::from_slice(&decode(parts[1])?).map_err(|_| "invalid_token")?;
-    google_claims(&claims, audience, nonce, now)
+    serde_json::from_slice(&decode(parts[1])?).map_err(|_| "invalid_token")
 }
 
 fn google_claims(

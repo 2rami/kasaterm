@@ -398,11 +398,12 @@ impl Gate {
     fn with_storage(
         state_path: Option<PathBuf>,
         accounts: kasa_identity::relay_auth::Accounts,
-        oauth: kasa_identity::oauth_accounts::OAuth,
+        mut oauth: kasa_identity::oauth_accounts::OAuth,
         profiles: profile::Profiles,
         (keys, devices, agents): Loaded,
         db: Option<kasa_identity::relay_db::Db>,
     ) -> Self {
+        oauth.open_apple_tokens(state_path.as_deref(), db.is_some());
         let oauth_config = oauth.config.clone();
         let gate = Self {
             by_slug: Arc::new(Mutex::new(HashMap::new())),

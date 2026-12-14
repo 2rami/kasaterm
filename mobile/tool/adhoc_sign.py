@@ -92,7 +92,9 @@ def profile_entitlements(profile):
 # 앱 ID 능력 → 프로파일에 실리는 권한. 개발자 사이트에서 능력을 켜면 옛 프로파일은 무효가 되는데 받아 둔 파일엔 그 권한이 없다.
 CAPABILITY_KEYS = {"APP_GROUPS": "com.apple.security.application-groups",
                    "ASSOCIATED_DOMAINS": "com.apple.developer.associated-domains",
-                   "PUSH_NOTIFICATIONS": "aps-environment"}
+                   "PUSH_NOTIFICATIONS": "aps-environment",
+                   "APPLE_ID_AUTH": "com.apple.developer.applesignin",
+                   "SIGN_IN_WITH_APPLE": "com.apple.developer.applesignin"}
 
 
 def profile_for(bid, cert_id, device_ids, needs=()):
@@ -131,7 +133,7 @@ PROFILE_KEYS = ("application-identifier", "com.apple.developer.team-identifier",
                 "aps-environment", "com.apple.developer.usernotifications.communication",
                 "com.apple.security.application-groups")
 # 프로파일에는 「*」로만 있어 앱이 바라는 값(판과 함께 올라온 entitlements.plist)을 써야 하는 권한.
-WANTED_KEYS = ("com.apple.developer.associated-domains",)
+WANTED_KEYS = ("com.apple.developer.associated-domains", "com.apple.developer.applesignin")
 
 
 def wanted(release):

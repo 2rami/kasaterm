@@ -174,7 +174,7 @@ pub(super) async fn providers() -> anyhow::Result<Value> {
         .json()
         .await
         .map_err(|_| anyhow::anyhow!("oauth_unavailable"))?;
-    let providers = ["google", "github"].map(|id| json!({"id":id,"enabled":value["providers"].as_array()
+    let providers = ["google", "github", "apple"].map(|id| json!({"id":id,"enabled":value["providers"].as_array()
         .is_some_and(|providers| providers.iter().any(|provider| provider["id"] == id && provider["enabled"] == true))}));
     let state = if providers.iter().any(|provider| provider["enabled"] == true) {
         "ready"
@@ -553,6 +553,7 @@ async fn settle(attempt: Attempt, value: Value) -> anyhow::Result<Value> {
         let provider = match value["provider"].as_str() {
             Some("google") => "google",
             Some("github") => "github",
+            Some("apple") => "apple",
             _ => "",
         };
         // The ticket stays in this process; the UI only learns who signed in and what it may do.

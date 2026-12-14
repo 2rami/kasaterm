@@ -118,7 +118,7 @@ class _AccountSettingsScreenState extends State<AccountSettingsScreen> {
       final id = await (widget.installId ?? const ConnectionStore().installId)();
       if (!mounted) return;
       // GitHub 은 같은 허용으로 PR 일 권한까지 붙인다 — 「일 권한」에서 따로 연결하지 않는다.
-      final r = await showOAuthSheet(context, api: api, provider: provider, machineId: id, link: true, work: true);
+      final r = await showOAuthSheet(context, api: api, provider: provider, machineId: id, link: true, work: provider == OAuthProvider.github);
       if (r == null || !mounted) return;
       final text = switch ((r.connected, r.linked)) {
         (true, true) => '${provider.label} 로그인과 일 권한을 연결했어요.',
@@ -215,7 +215,9 @@ class _AccountSettingsScreenState extends State<AccountSettingsScreen> {
     final profile = _profile;
     final unknown = profile == null ? (_profileError ?? '확인 중이에요') : null;
     return [
-      for (final p in OAuthProvider.values) _loginRow(p, profile?.linked(p), enabled: providers.contains(p), unknown: unknown),
+      for (final p in OAuthProvider.values)
+        if (p != OAuthProvider.apple || providers.contains(p) || profile?.linked(p) != null)
+          _loginRow(p, profile?.linked(p), enabled: providers.contains(p), unknown: unknown),
       if (profile?.login case final login?) ...[
         SettingsRow(
           key: const Key('change-login'),
@@ -237,7 +239,7 @@ class _AccountSettingsScreenState extends State<AccountSettingsScreen> {
         SettingsRow(
           icon: Icons.badge_outlined,
           title: '아이디·비밀번호',
-          subtitle: unknown ?? '없음 · Google·GitHub 로만 들어와요',
+          subtitle: unknown ?? '없음 · 연결한 로그인으로 들어와요',
         ),
     ];
   }
@@ -252,7 +254,8 @@ class _AccountSettingsScreenState extends State<AccountSettingsScreen> {
       final LinkedLogin l => l.display.isEmpty ? '연결됨' : l.display,
       null when unknown != null => unknown,
       null when !enabled => '이 서버는 아직 연결을 받지 않아요',
-      null => p == OAuthProvider.google ? '연결하면 이 계정에 Google 로그인을 더해요' : '연결하면 로그인과 PR 일 권한을 한 번에 붙여요',
+      null when p == OAuthProvider.github => '연결하면 로그인과 PR 일 권한을 한 번에 붙여요',
+      null => '연결하면 이 계정에 ${p.label} 로그인을 더해요',
     },
     trailing: linked != null
         ? Icon(Icons.check_circle_rounded, key: Key('linked-${p.id}'), color: StatusStyle.success, size: Look.iconSize)

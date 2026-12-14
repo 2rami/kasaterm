@@ -10,6 +10,8 @@ pub(super) fn routes() -> Router<Gate> {
         .route("/relay/oauth/start", axum::routing::post(start))
         .route("/relay/oauth/authorize/{id}", get(authorize).post(confirm))
         .route("/relay/oauth/{provider}/callback", get(callback))
+        .route("/relay/oauth/apple/callback", axum::routing::post(apple_callback).layer(axum::extract::DefaultBodyLimit::max(16 * 1024)))
+        .route("/relay/oauth/apple/notifications", axum::routing::post(apple_notification))
         .route("/relay/oauth/poll", axum::routing::post(poll))
         .route("/relay/oauth/token", axum::routing::post(token))
         .route("/relay/oauth/cancel", axum::routing::post(cancel))
@@ -37,7 +39,7 @@ async fn secure_response(mut response: axum::response::Response) -> axum::respon
         ("x-content-type-options", "nosniff"),
         (
             "content-security-policy",
-            "default-src 'none'; frame-ancestors 'none'; form-action 'self' https://accounts.google.com https://github.com; base-uri 'none'",
+            "default-src 'none'; frame-ancestors 'none'; form-action 'self' https://accounts.google.com https://github.com https://appleid.apple.com; base-uri 'none'",
         ),
     ] {
         response.headers_mut().insert(
@@ -349,6 +351,23 @@ async fn callback(
     Query(input): Query<Callback>,
     headers: axum::http::HeaderMap,
 ) -> axum::response::Response {
+    finish_callback(gate, provider, input, headers).await
+}
+
+async fn apple_callback(
+    State(gate): State<Gate>,
+    headers: axum::http::HeaderMap,
+    axum::Form(input): axum::Form<Callback>,
+) -> axum::response::Response {
+    finish_callback(gate, Provider::Apple, input, headers).await
+}
+
+async fn finish_callback(
+    gate: Gate,
+    provider: Provider,
+    input: Callback,
+    headers: axum::http::HeaderMap,
+) -> axum::response::Response {
     let Some(origin) = browser_origin(&gate, &headers) else {
         return json_err(StatusCode::BAD_REQUEST, "invalid_state");
     };
@@ -395,6 +414,74 @@ async fn callback(
         message,
     )
         .into_response()
+}
+
+#[derive(Deserialize)]
+struct AppleNotification {
+    payload: String,
+}
+
+async fn apple_notification(State(gate): State<Gate>, req: axum::extract::Request) -> axum::response::Response {
+    if gate.limiter.allow("apple_notification", &client_ip(&req)).is_err() {
+        return json_err(StatusCode::TOO_MANY_REQUESTS, "rate_limited");
+    }
+    let bytes = match tokio::time::timeout(Duration::from_secs(10), axum::body::to_bytes(req.into_body(), 40 * 1024)).await {
+        Ok(Ok(bytes)) => bytes,
+        _ => return json_err(StatusCode::BAD_REQUEST, "bad_request"),
+    };
+    let Ok(input) = serde_json::from_slice::<AppleNotification>(&bytes) else {
+        return json_err(StatusCode::BAD_REQUEST, "bad_request");
+    };
+    let event = match gate.oauth.apple_notification(&input.payload).await {
+        Ok(event) => event,
+        Err("invalid_token" | "invalid_identity") => return json_err(StatusCode::BAD_REQUEST, "invalid_token"),
+        Err(_) => return json_err(StatusCode::SERVICE_UNAVAILABLE, "provider_unavailable"),
+    };
+    if !event.revoke {
+        return StatusCode::OK.into_response();
+    }
+    let Some(account) = gate.oauth.apple_owner(&event.subject) else { return StatusCode::OK.into_response(); };
+    let lock = gate.deletions.account(&account);
+    let guard = lock.write().await;
+    match gate.oauth.apple_event_obsolete(&account, &event.subject, event.at) {
+        Ok(true) => return StatusCode::OK.into_response(),
+        Ok(false) => {}
+        Err(_) => return json_err(StatusCode::SERVICE_UNAVAILABLE, "storage_unavailable"),
+    }
+    let last_login = event.delete && !gate.accounts.exists(&account)
+        && gate.oauth.linked(&account).iter().all(|link| link.provider == Provider::Apple && link.subject == event.subject);
+    if last_login {
+        let Some(db) = &gate.db else { return json_err(StatusCode::SERVICE_UNAVAILABLE, "storage_unavailable"); };
+        let deletion = kasa_identity::relay_db::Deletion {
+            account: account.clone(),
+            receipt_hash: kasa_identity::relay_auth::token_hash(&kasa_identity::oauth_accounts::secret()),
+        };
+        if db.begin_deletion(&deletion, now_secs()).is_err()
+            || gate.oauth.apple_end_session(&account, &event.subject, event.at, false).is_err()
+        {
+            return json_err(StatusCode::SERVICE_UNAVAILABLE, "storage_unavailable");
+        }
+        drop(guard);
+        gate.deletions.wake();
+        return StatusCode::OK.into_response();
+    }
+    // Revoke existing sessions before removing the Apple identity, so a retry can still find the account.
+    let revoked = match gate.change_devices(|devices| {
+        let now = now_secs();
+        Ok(devices.iter_mut().filter(|(_, device)| device.account == account && device.revoked_at.is_none() && device.created <= event.at)
+            .map(|(id, device)| {
+                device.revoked_at = Some(now);
+                id.clone()
+            }).collect::<Vec<_>>())
+    }) {
+        Ok(revoked) => revoked,
+        Err(_) => return json_err(StatusCode::SERVICE_UNAVAILABLE, "storage_unavailable"),
+    };
+    gate.kick_devices(&revoked);
+    if gate.oauth.apple_end_session(&account, &event.subject, event.at, event.delete).is_err() {
+        return json_err(StatusCode::SERVICE_UNAVAILABLE, "storage_unavailable");
+    }
+    StatusCode::OK.into_response()
 }
 
 async fn poll(State(gate): State<Gate>, req: axum::extract::Request) -> axum::response::Response {
@@ -473,7 +560,7 @@ async fn connect(gate: &Gate, ready: Ready) -> axum::response::Response {
     };
     let installed = match grant.provider {
         Provider::Github => connections.github_installed(&grant.access_token).await,
-        Provider::Google => None,
+        Provider::Google | Provider::Apple => None,
     };
     match connections.store(&caller, grant, features).await {
         Ok(summary) => {
@@ -514,9 +601,10 @@ fn complete(gate: &Gate, ready: Ready) -> axum::response::Response {
             .resolve(&ready.identity, Some(&link.account), |name| {
                 gate.accounts.exists(name)
             }) {
-            Ok(account) => {
-                axum::Json(json!({"ok":true,"status":"linked","account":account})).into_response()
-            }
+            Ok(account) => match gate.oauth.remember_apple(&account, &ready) {
+                Ok(()) => axum::Json(json!({"ok":true,"status":"linked","account":account})).into_response(),
+                Err(error) => json_err(StatusCode::SERVICE_UNAVAILABLE, error),
+            },
             Err(error) => json_err(StatusCode::CONFLICT, error),
         };
     }
@@ -544,8 +632,15 @@ fn complete(gate: &Gate, ready: Ready) -> axum::response::Response {
 
 /// Issues a device credential for an account the provider identity now belongs to.
 fn sign_in(gate: &Gate, account: String, ready: Ready) -> axum::response::Response {
-    if !gate.account_active(&account) {
-        return json_err(StatusCode::UNAUTHORIZED, "account_disabled");
+    {
+        // Account deletion takes this same lock before blocking new sessions.
+        let _devices = gate.devices.lock().unwrap();
+        if !gate.account_active(&account) {
+            return json_err(StatusCode::UNAUTHORIZED, "account_disabled");
+        }
+        if let Err(error) = gate.oauth.remember_apple(&account, &ready) {
+            return json_err(StatusCode::SERVICE_UNAVAILABLE, error);
+        }
     }
     let token = kasa_identity::relay_auth::new_token();
     let device_id = kasa_identity::relay_auth::new_device_id();

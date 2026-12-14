@@ -322,7 +322,7 @@ const RATE_LIMITED: &str = "로그인 시도가 많아요. 잠시 후 다시 시
 
 fn safe_error(error: &str) -> String {
     if error.contains("setup_required") {
-        "Google·GitHub 로그인은 서버의 OAuth 앱 등록이 필요해요".into()
+        "이 로그인 방법은 서버의 공급자 설정이 필요해요".into()
     } else if error.contains("account_not_linked") {
         "먼저 기존 KASA 계정으로 로그인한 뒤 Google 또는 GitHub를 연결해 주세요".into()
     } else if error.contains("already_linked") {
@@ -755,7 +755,7 @@ pub(super) fn paint(
                 x,
                 y,
                 w,
-                "처음 쓰는 Google·GitHub 이면 새 계정을 만들지, 이미 있는 KASA 계정에 연결할지 물어봐요.",
+                "처음 쓰는 로그인은 새 계정을 만들지, 이미 있는 KASA 계정에 연결할지 물어봐요.",
             );
         }
         draw_text(g, x, *y + 4.0, "다른 방법", 11.0, theme::text_dim(), false);
@@ -835,15 +835,15 @@ pub(super) fn paint(
 }
 
 fn provider_name(provider: Provider) -> &'static str {
-    if provider == Provider::Google {
-        "Google"
-    } else {
-        "GitHub"
+    match provider {
+        Provider::Google => "Google",
+        Provider::Github => "GitHub",
+        Provider::Apple => "Apple",
     }
 }
 
 fn provider_buttons_ready(v: &View) -> bool {
-    [Provider::Google, Provider::Github]
+    [Provider::Google, Provider::Github, Provider::Apple]
         .into_iter()
         .any(|provider| provider_enabled(&v.providers, provider))
 }
@@ -868,8 +868,14 @@ fn provider_buttons(
     w: f32,
     v: &View,
 ) -> bool {
-    let providers=[Provider::Google,Provider::Github];
-    let labels:Vec<_>=providers.iter().map(|p|format!("{} 로그인",provider_name(*p))).collect();
+    let mut providers = vec![Provider::Google, Provider::Github];
+    if provider_enabled(&v.providers, Provider::Apple) {
+        providers.push(Provider::Apple);
+    }
+    let labels: Vec<_> = providers.iter().map(|provider| match provider {
+        Provider::Apple => "Apple로 로그인".to_string(),
+        _ => format!("{} 로그인", provider_name(*provider)),
+    }).collect();
     let widths:Vec<_>=labels.iter().map(|label|crate::native_controls::button_width(g,label,CTL_H,true)).collect();
     let (rects,height)=crate::native_layout::flow(&widths,(x,*y,w,0.0),CTL_H,8.0,crate::native_layout::Align::Start);
     for ((provider,label),rect) in providers.into_iter().zip(labels).zip(rects) {
@@ -902,13 +908,13 @@ fn provider_buttons(
     if !ready {
         let hint = match v.providers["state"].as_str() {
             Some("setup_required") => {
-                "Google·GitHub 로그인 준비 중 · 서버에 OAuth 앱을 등록해야 사용할 수 있어요."
+                "외부 로그인 준비 중 · 서버에 공급자를 등록해야 사용할 수 있어요."
             }
             Some("isolated") => "검증 실행에서는 실제 계정 로그인을 사용하지 않아요.",
             Some("unavailable") => {
                 "로그인 방법을 확인하지 못했어요. 연결 서버의 상태와 업데이트를 확인해 주세요."
             }
-            _ => "Google·GitHub 로그인 사용 가능 여부 확인 중…",
+            _ => "로그인 방법을 확인하고 있어요…",
         };
         info_slab(g, x, y, w, hint);
     }

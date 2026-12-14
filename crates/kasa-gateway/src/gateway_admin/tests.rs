@@ -118,6 +118,7 @@ async fn admin_login(gate: &Gate, address: std::net::SocketAddr, client: &reqwes
     assert!(location.starts_with(match provider {
         Provider::Google => "https://accounts.google.com/",
         Provider::Github => "https://github.com/",
+        Provider::Apple => "https://appleid.apple.com/",
     }));
     assert!(location.contains("code_challenge_method=S256"));
     callback(gate, address, client, provider, &state_of(&location), &first_cookie(&started), who).await

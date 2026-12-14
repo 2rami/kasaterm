@@ -79,7 +79,7 @@ fn readable(error: &str) -> String {
         "invalid_login" => "아이디는 소문자·숫자·-·_ 로 2~32자예요".into(),
         "weak_password" => format!("비밀번호는 {}자 이상으로 해 주세요", kasa_identity::relay_auth::MIN_PASSWORD_CHARS),
         "rate_limited" => "시도가 많았어요. 잠시 뒤 다시 해 주세요".into(),
-        "no_password" => "Google·GitHub 로 만든 계정이라 비밀번호가 없어요".into(),
+        "no_password" => "외부 로그인으로 만든 계정이라 비밀번호가 없어요".into(),
         "invalid_email" => "복구 이메일 주소를 확인해 주세요".into(),
         "mail_unavailable" => "확인 메일을 보내지 못했어요. 잠시 뒤 다시 시도해 주세요".into(),
         "recovery_unavailable" => "이 서버는 비밀번호 찾기를 아직 켜지 않았어요".into(),
@@ -541,7 +541,7 @@ pub(super) fn paint_profile(
     let sub = match v.data["login"].as_str() {
         Some(login) => format!("아이디 {login}"),
         None if v.data.is_null() => String::new(),
-        None => "Google·GitHub 로 들어오는 계정".into(),
+        None => "연결된 로그인으로 들어오는 계정".into(),
     };
     let sub = fit(g, &sub, text_w, 10.5, false);
     draw_text(g, x + 52.0, *y + 30.0, &sub, 10.5, theme::text_dim(), false);
@@ -602,14 +602,22 @@ fn provider_row(
         .into_iter()
         .flatten()
         .find(|identity| identity["provider"] == provider.name());
-    let name = if provider == Provider::Google { "Google" } else { "GitHub" };
-    if provider == Provider::Google {
-        g.queue_icon_colored("google", x, *y + 12.0, 16.0, 1.0);
-    } else {
-        g.queue_icon("github", x, *y + 12.0, 16.0, theme::text());
-    }
+    let (name, connect) = match provider {
+        Provider::Google => {
+            g.queue_icon_colored("google", x, *y + 12.0, 16.0, 1.0);
+            ("Google", "Google 연결")
+        }
+        Provider::Github => {
+            g.queue_icon("github", x, *y + 12.0, 16.0, theme::text());
+            ("GitHub", "GitHub 연결")
+        }
+        Provider::Apple => {
+            g.queue_icon("shield", x, *y + 12.0, 16.0, theme::text());
+            ("Apple", "Apple 연결")
+        }
+    };
     let enabled = provider_enabled(&account.providers, provider);
-    let (label, primary) = if identity.is_some() { ("다시 연결", false) } else { (if provider == Provider::Google { "Google 연결" } else { "GitHub 연결" }, true) };
+    let (label, primary) = if identity.is_some() { ("다시 연결", false) } else { (connect, true) };
     let label_w = g.measure_chrome_text(label, 12.0, primary) + 32.0;
     let text_w = w - 26.0 - label_w - 34.0;
     draw_text(g, x + 26.0, *y + 4.0, name, 12.0, theme::text(), false);
@@ -653,6 +661,11 @@ pub(super) fn paint_methods(
     *y += 24.0;
     provider_row(g, s, hits, x, y, w, Provider::Google);
     provider_row(g, s, hits, x, y, w, Provider::Github);
+    if provider_enabled(&account.providers, Provider::Apple)
+        || v.data["identities"].as_array().is_some_and(|items| items.iter().any(|entry| entry["provider"] == "apple"))
+    {
+        provider_row(g, s, hits, x, y, w, Provider::Apple);
+    }
 
     g.queue_icon("shield", x, *y + 12.0, 16.0, theme::text_dim());
     draw_text(g, x + 26.0, *y + 4.0, "아이디·비밀번호", 12.0, theme::text(), false);
@@ -669,7 +682,7 @@ pub(super) fn paint_methods(
     let sub = match login {
         Some(login) => format!("아이디 {login}"),
         None if v.data.is_null() => String::new(),
-        None => "없음 · Google·GitHub 로만 들어와요".into(),
+        None => "없음 · 연결한 로그인으로 들어와요".into(),
     };
     let sub = fit(g, &sub, text_w, 10.5, false);
     draw_text(g, x + 26.0, *y + 21.0, &sub, 10.5, theme::text_dim(), false);

@@ -127,7 +127,7 @@ String profileError(String? code, int status) => switch (code) {
   'invalid_login' => '아이디는 소문자·숫자·-·_ 로 2~32자예요.',
   'weak_password' => '비밀번호는 $minPasswordChars자 이상으로 해 주세요.',
   'rate_limited' => '시도가 많았어요. 잠시 뒤 다시 해 주세요.',
-  'no_password' => 'Google·GitHub 로 만든 계정이라 비밀번호가 없어요.',
+  'no_password' => '외부 로그인으로 만든 계정이라 비밀번호가 없어요.',
   'invalid_nickname' => '닉네임은 40자까지예요.',
   'invalid_email' => '복구 이메일 주소를 확인해 주세요.',
   'mail_unavailable' => '확인 메일을 보내지 못했어요. 잠시 뒤 다시 시도해 주세요.',
@@ -234,7 +234,7 @@ class AccountProfile {
 
 /// Google·GitHub 로그인의 관문 오류 — 데스크톱 `native_device_account.rs` 의 `safe_error` 와 같은 뜻으로 말한다.
 String oauthError(String? code, int status) => switch (code) {
-  'setup_required' || 'oauth_unavailable' => '이 서버는 Google·GitHub 로그인을 아직 켜지 않았어요.',
+  'setup_required' || 'oauth_unavailable' => '이 서버는 이 로그인 방법을 아직 켜지 않았어요.',
   'account_not_linked' => '이 로그인이 연결된 KASA 계정이 없어요. 기존 계정으로 로그인한 뒤 설정에서 연결해 주세요.',
   'already_linked' => '이미 다른 KASA 계정에 연결된 로그인이에요. 계정은 자동으로 합치지 않아요.',
   'expired' || 'account_changed' || 'link_expired' || 'invalid_grant' => '로그인 요청이 만료되었거나 계정이 바뀌었어요. 다시 시작해 주세요.',
@@ -249,7 +249,8 @@ String oauthError(String? code, int status) => switch (code) {
 
 enum OAuthProvider {
   google('google', 'Google'),
-  github('github', 'GitHub');
+  github('github', 'GitHub'),
+  apple('apple', 'Apple');
 
   const OAuthProvider(this.id, this.label);
   final String id;
@@ -259,7 +260,7 @@ enum OAuthProvider {
 /// 연결 한 번에 함께 붙는 그 공급자의 일 권한. Google 은 로그인 신원만 잇는다 — Gmail 범위를 실으면 동의 화면에
 /// 「확인되지 않은 앱」 경고가 떠서 걷었다(docs/account-connections.md).
 List<String> workFeatures(OAuthProvider provider) => switch (provider) {
-  OAuthProvider.google => const [],
+  OAuthProvider.google || OAuthProvider.apple => const [],
   OAuthProvider.github => const ['github.pr'],
 };
 
