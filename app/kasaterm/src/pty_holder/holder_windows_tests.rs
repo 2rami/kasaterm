@@ -280,6 +280,9 @@ fn the_holder_process_outlives_its_app_and_leaves_the_installed_exe_free() {
 #[test]
 #[ignore = "빌드한 kasaterm.exe(KASATERM_HOLDER_EXE)가 있어야 한다 — Windows 워크플로가 돌린다"]
 fn held_and_direct_panes_measured_with_the_same_rig() {
+    // 직접 쥔 칸도 쥐는 프로세스와 같은 ConPTY 여야 견줄 수 있다 — 이 시험 실행 파일 옆 `conpty\` 가 있으면 동봉판을 싣는다
+    // (쥐는 프로세스는 `KASATERM_HOLDER_EXE` 옆의 것을 복사해 싣는다).
+    crate::bootstrap::preload_bundled_conpty();
     let src = holder_exe();
     let dir = session_dir("bench");
     let control = dir.join("pty-holder.sock");
@@ -314,7 +317,8 @@ fn held_and_direct_panes_measured_with_the_same_rig() {
     for (label, pane, other) in [("직접 쥔 칸", &direct, None), ("붙은 칸", &held, Some(holder_pid))] {
         report.push(format!("{label}: {}", measure(pane, other, &big)));
     }
-    eprintln!("\n[pty-holder bench]\n{}\n", report.join("\n"));
+    let conpty = if kasa_pty::bundled_conpty_loaded() { "동봉 ConPTY" } else { "시스템 ConPTY" };
+    eprintln!("\n[pty-holder bench] {conpty}\n{}\n", report.join("\n"));
     drop(reap);
     let _ = std::fs::remove_dir_all(&dir);
 }

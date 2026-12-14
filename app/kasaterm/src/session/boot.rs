@@ -208,7 +208,7 @@ impl App {
         let http_port = if self.lite {
             Err(std::io::Error::other("lite: no http server"))
         } else {
-            kasa_http::spawn_http_server(backend.clone(), CANONICAL_MCP_PORT)
+            kasa_http::spawn_http_server(backend.clone(), rig_http_port().unwrap_or(CANONICAL_MCP_PORT))
         };
         let http_port = match http_port {
             Ok(port) => {
@@ -310,4 +310,11 @@ impl App {
         }
         self.start_socket_with(backend);
     }
+}
+
+/// 격리 리그의 HTTP 포트(`KASATERM_HTTP_PORT`, 0 이면 OS 가 고른다). 사람 앱이 `0.0.0.0:8765` 를 쥔 Windows 에서도 리그가
+/// `127.0.0.1:8765` 를 따로 잡을 수 있어, 그러면 루프백으로 오는 사람 앱 요청이 리그로 샌다. 피하려고 다른 루프백 주소에
+/// 열면 `127.0.0.1:<포트>` 로 부르는 칸의 API 주소·쥐는 프로세스 중계가 리그에 닿지 않는다 — 리그는 루프백 그대로 다른 포트를 쓴다.
+fn rig_http_port() -> Option<u16> {
+    std::env::var("KASATERM_HTTP_PORT").ok()?.trim().parse().ok()
 }
