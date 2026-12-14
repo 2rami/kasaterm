@@ -13,6 +13,7 @@ import 'desktop_palette.dart';
 import 'hub_prefs.dart';
 import 'hub_snapshot.dart';
 import 'kasanet.dart';
+import 'launch_look.dart';
 import 'look.dart';
 import 'network_watch.dart';
 import 'push.dart';
@@ -43,9 +44,11 @@ final navigatorKey = GlobalKey<NavigatorState>();
 /// 색이고 상단 바·키 줄·입력창은 기본 흰색으로 남았다.
 final designTokens = ValueNotifier<DesignTokens?>(null);
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   AppLinkObserver.instance.install();
+  await launchLook.restore(phoneThemeMode, designTokens);
+  launchLook.keep(phoneThemeMode, designTokens);
   runApp(const KasatermApp());
 }
 
@@ -705,8 +708,9 @@ class _RootScreenState extends State<RootScreen> with WidgetsBindingObserver {
       };
     }
     if (_boundServer != server) {
+      // 켠 뒤 처음 붙는 기계는 지난번 색을 그대로 두고 새 색을 기다린다 — 비우면 대기 화면이 기본 얼굴로 뒤집힌다.
+      if (_boundServer != null) designTokens.value = null;
       _boundServer = server;
-      designTokens.value = null;
       PaintingBinding.instance.imageCache.clear();
       PaintingBinding.instance.imageCache.clearLiveImages();
       PushBridge.instance.unbind();

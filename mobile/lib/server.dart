@@ -152,6 +152,15 @@ class Pane {
 
   /// 「하는 중」 뒤에 붙는 사정. 모르면 null.
   String? get busyDetail {
+    final context = busyContext;
+    if (context != null) return context;
+    final d = doing ?? '';
+    return d.isEmpty ? null : d;
+  }
+
+  /// [busyDetail] 에서 최신 도구 라벨을 뺀 것. 그 라벨은 기록 꼬리의 마지막 도구라, 새 말을 보낸 뒤 첫 도구가
+  /// 돌기 전까지는 앞 턴의 일이다.
+  String? get busyContext {
     // compact 는 도구 라벨보다 먼저 — 그동안 학생은 답을 못 하니 「무엇을 하던 중」
     // 보다 「지금 압축 중」이 사람이 알아야 할 말이다.
     if (isCompacting) {
@@ -167,8 +176,7 @@ class Pane {
     if (subagents.isNotEmpty) {
       return '서브에이전트 ${subagents.length} · ${subagents.first}';
     }
-    final d = doing ?? '';
-    return d.isEmpty ? null : d;
+    return null;
   }
 
   /// 사람 손이 필요한가 — 승인·질문뿐이다. 데스크톱 `MachinesColRow::needs_you` 와 같은 규칙이라
@@ -673,6 +681,29 @@ class DesignTokens {
         _ => defaultMinContrast,
       },
     );
+  }
+
+  /// [fromJson] 이 다시 읽는 모양.
+  Map<String, Object?> toJson() {
+    String hex(int c) => '#${(c & 0xffffff).toRadixString(16).padLeft(6, '0')}';
+    return {
+      'theme': dark ? 'dark' : 'light',
+      'palette': {
+        'bg': hex(bg),
+        'fg': hex(fg),
+        'accent': hex(accent),
+        'surface': hex(surface),
+        'surface_hover': hex(surfaceHover),
+        'border': hex(border),
+        'text': hex(text),
+        'text_dim': hex(textDim),
+        'on_accent': hex(onAccent),
+        'danger': hex(danger),
+      },
+      'ansi': [for (final c in ansi) hex(c)],
+      'character_accents': {for (final e in characterAccents.entries) e.key: hex(e.value)},
+      'min_contrast': minContrast,
+    };
   }
 }
 

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
@@ -358,6 +359,9 @@ class _ConversationViewState extends State<ConversationView> {
 
   /// 위로 올려 보는 동안 맨 위에 붙인 내 말 — 화면 맨 위 줄 위로 가장 가까운 것이고, 그 말의 위 끝이 화면 위로 밀렸을 때만.
   ChatBubble? _pinned;
+
+  /// 이동해 도착한 칸 — [tick] 이 오를 때마다 그 칸이 한 번 반짝인다.
+  ({Object? row, int tick}) _flash = (row: null, tick: 0);
 
   /// 원본의 첫 답은 기록 꼬리 512KB(`socket.rs TRANSCRIPT_TAIL`)라 그보다 긴 대화는 앞이 빠진다 — 맨 위에 닿으면
   /// 저장본 창구에서 한 쪽씩 거슬러 받아 앞에 붙인다. 저장본 꼴은 시각을 남겨 말풍선 시계가 그대로다(`history=1` 은 걷는다).
@@ -756,35 +760,67 @@ class _ConversationViewState extends State<ConversationView> {
     return lo == null ? null : (lo, hi!);
   }
 
-  /// 그 칸의 위 끝을 화면 맨 위에 붙여 세운다. 목록은 게으르게 그려 먼 칸은 아직 없다 — 그려진 칸과 차례를
-  /// 견줘 그쪽으로 화면 한 장부터 두 배씩 성큼 걷고, 지나치면 돌아서 반씩 걷다가 그 칸이 서면 맞춘다.
+  /// 그 칸의 위 끝을 화면 맨 위에 붙여 세우고 한 번 반짝인다. 목록은 게으르게 그려 먼 칸은 아직 없다 — 그려진
+  /// 칸들의 평균 높이로 남은 거리를 어림해 그쪽으로 굴려 가고, 가는 길에 그 칸이 서면 멈춰 맞춘다.
+  /// 뛰어 옮기면 어디로 갔는지 몰랐다(2026-12-14 「누르면 올라가는 느낌이 없고」).
   Future<bool> _rowToTop(Object row) async {
     final list = rows;
     final target = list.indexWhere((r) => identical(r, row));
     if (target < 0 || row is! ChatItem || !_scroll.hasClients) return false;
     final key = _rowKeys[row] ??= GlobalKey();
-    final page = _scroll.position.viewportDimension;
-    var step = page;
-    int? lastWay;
-    for (var tries = 0; tries < 80 && mounted && _scroll.hasClients; tries++) {
+    bool arrived() => key.currentContext?.mounted ?? false;
+    for (var tries = 0; tries < 12 && mounted && _scroll.hasClients; tries++) {
       final ctx = key.currentContext;
       if (ctx != null && ctx.mounted) {
         // 거꾸로 선 목록(맨 아래가 0)이라 칸의 위 끝은 끝쪽 가장자리다 — 1.0 이 화면 맨 위.
-        await Scrollable.ensureVisible(ctx, alignment: 1.0, duration: const Duration(milliseconds: 240), curve: Curves.easeOut);
+        await Scrollable.ensureVisible(ctx, alignment: 1.0, duration: _rollSettle, curve: Curves.easeOutCubic);
+        if (mounted) setState(() => _flash = (row: row, tick: _flash.tick + 1));
         return true;
       }
       final span = _mountedSpan(list);
       if (span == null) return false;
       final way = target < span.$1 ? 1 : -1;
-      if (lastWay != null) step = way == lastWay ? (step * 2).clamp(page, page * 8) : (step / 2).clamp(page / 2, page * 8);
-      lastWay = way;
       final pos = _scroll.position;
-      final next = (pos.pixels + way * step).clamp(pos.minScrollExtent, pos.maxScrollExtent);
+      final next = (pos.pixels + way * _guessDistance(list, span, target)).clamp(pos.minScrollExtent, pos.maxScrollExtent);
       if (next == pos.pixels) return false;
-      _scroll.jumpTo(next);
+      final pages = (next - pos.pixels).abs() / pos.viewportDimension;
+      void stopOnArrival() {
+        if (arrived() && _scroll.hasClients) _scroll.jumpTo(_scroll.offset);
+      }
+
+      _scroll.addListener(stopOnArrival);
+      try {
+        await _scroll.animateTo(
+          next,
+          duration: Duration(milliseconds: (220 + 90 * pages).clamp(220, 650).round()),
+          curve: tries == 0 ? Curves.easeInCubic : Curves.linear,
+        );
+      } finally {
+        _scroll.removeListener(stopOnArrival);
+      }
       await WidgetsBinding.instance.endOfFrame;
     }
     return false;
+  }
+
+  static const _rollSettle = Duration(milliseconds: 320);
+
+  /// 그려진 칸에서 [target] 까지 남은 거리 어림 — 그려진 칸의 평균 높이 × 사이 칸 수. 끝에 닿기 조금 앞에서
+  /// 그 칸이 서도록 반 화면 덜 간다.
+  double _guessDistance(List<Object> list, (int, int) span, int target) {
+    var height = 0.0, count = 0;
+    for (var i = span.$1; i <= span.$2; i++) {
+      final r = list[i];
+      final box = r is ChatItem ? _rowKeys[r]?.currentContext?.findRenderObject() : null;
+      if (box is RenderBox && box.hasSize) {
+        height += box.size.height;
+        count++;
+      }
+    }
+    final page = _scroll.position.viewportDimension;
+    final each = count == 0 ? page / 4 : height / count;
+    final between = target < span.$1 ? span.$1 - target : target - span.$2;
+    return math.max(page / 2, between * each - page / 2);
   }
 
   /// 굴림 알림은 칸들이 새 자리에 그려지기 전에 와서 그때 재면 한 박자 옛 자리다 — 옮겨 간 말풍선이 아직 밀려 있는
@@ -828,6 +864,8 @@ class _ConversationViewState extends State<ConversationView> {
       if (y + box.size.height <= top) continue;
       // 맨 위를 덮은 칸이 열쇠 없는 도구 묶음이면 그 앞 칸부터.
       start = (cut ? y < top - 2 : y <= top) ? i : i - 1;
+      // 찾는 칸의 위 끝이 맨 위에 보이면 붙일 것이 없다 — 이동해 세운 말 위에 그 앞 말이 덮였다.
+      if (cut && start == i - 1 && wanted(r)) return null;
       break;
     }
     for (var i = start ?? -1; i >= 0; i--) {
@@ -842,6 +880,16 @@ class _ConversationViewState extends State<ConversationView> {
       _rowsVersion = _conv.version;
     }
     return _rows;
+  }
+
+  /// 마지막 user 턴 뒤에 도구가 아직 없나 — 그러면 칸의 최신 도구 라벨은 앞 턴 것이다.
+  static bool _promptAfterTools(List<Object> list) {
+    for (var i = list.length - 1; i >= 0; i--) {
+      final row = list[i];
+      if (row is ToolRun) return false;
+      if (row is ChatBubble && row.user) return true;
+    }
+    return false;
   }
 
   /// 화면에서 읽은 메뉴의 한 칸을 고른다 — 지금 커서 자리에서 그만큼 ↑↓ 옮기고(글 칸이면 [text] 를 치고) Enter.
@@ -1175,22 +1223,48 @@ class _ConversationViewState extends State<ConversationView> {
                             fallback: face,
                           ),
                     accent: widget.accent,
-                    detail: live.doing ?? pane.busyDetail,
+                    detail: live.doing ?? (_promptAfterTools(list) ? pane.busyContext : pane.busyDetail),
                   );
                 }
                 final at = list.length - 1 - (i - extra);
                 final row = list[at];
                 final built = _row(context, list, at, face, md, maxBubble);
-                return row is ChatItem ? KeyedSubtree(key: _rowKeys[row] ??= GlobalKey(), child: built) : built;
+                if (row is! ChatItem) return built;
+                // 늘 같은 꼴로 감싼다 — 반짝일 칸만 감싸면 그 칸 아래가 새로 붙어 그림이 다시 풀린다.
+                return KeyedSubtree(
+                  key: _rowKeys[row] ??= GlobalKey(),
+                  child: _ArrivalFlash(
+                    tick: identical(_flash.row, row) ? _flash.tick : 0,
+                    color: Theme.of(context).colorScheme.primary,
+                    alignment: row is ChatBubble && row.user ? Alignment.centerRight : Alignment.centerLeft,
+                    child: built,
+                  ),
+                );
               },
             ),
-            if (_pinned case final pin?)
-              Positioned(
-                left: 0,
-                right: 0,
-                top: 0,
-                child: _PinnedPrompt(bubble: pin, onTap: () => unawaited(_rowToTop(pin))),
+            Positioned(
+              left: 0,
+              right: 0,
+              top: 0,
+              child: AnimatedSwitcher(
+                duration: const Duration(milliseconds: 180),
+                transitionBuilder: (child, run) => FadeTransition(
+                  opacity: run,
+                  child: SlideTransition(
+                    position: Tween(begin: const Offset(0, -0.25), end: Offset.zero).animate(run),
+                    child: child,
+                  ),
+                ),
+                child: switch (_pinned) {
+                  final pin? => _PinnedPrompt(
+                    key: ObjectKey(pin),
+                    bubble: pin,
+                    onTap: () => unawaited(_rowToTop(pin)),
+                  ),
+                  null => const SizedBox.shrink(),
+                },
               ),
+            ),
             if (_awayFromBottom)
               Positioned(
                 right: 12,
@@ -1344,9 +1418,10 @@ String? selectedBubbleText(RenderBox box, SelectionGeometry geometry) {
   return first != null && identical(first, at(rects.last.center)) ? first.text : null;
 }
 
-/// 위로 올려 보는 동안 맨 위에 붙는 내가 친 말. 누르면 그 말풍선으로 올라간다.
+/// 위로 올려 보는 동안 맨 위에 떠 있는 내가 친 말. 누르면 그 말풍선으로 굴러 올라간다.
+/// 내 말풍선 색의 알약 — 데스크톱 웹 대화 보기의 붙는 프롬프트와 같은 얼굴(2026-12-14 「아로나 ui 때처럼」).
 class _PinnedPrompt extends StatelessWidget {
-  const _PinnedPrompt({required this.bubble, required this.onTap});
+  const _PinnedPrompt({super.key, required this.bubble, required this.onTap});
 
   final ChatBubble bubble;
   final VoidCallback onTap;
@@ -1357,53 +1432,120 @@ class _PinnedPrompt extends StatelessWidget {
     final scheme = theme.colorScheme;
     final text = bubble.text.trim().replaceAll(RegExp(r'\s*\n\s*'), ' ');
     final photos = bubble.images.length + bubble.omittedImages;
-    final mark = scheme.primary;
     final ground = theme.scaffoldBackgroundColor;
-    // 바탕 띠가 뒤 글을 가린다 — 카드 둘레로 지나가는 글 조각이 비치면 어수선했다.
-    return ColoredBox(
-      color: ground,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(8, 6, 8, 6),
+    final fill = Color.alphaBlend(scheme.primary.withValues(alpha: 0.9), ground);
+    final ink = scheme.onPrimary;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(_pillRadius),
+          boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.18), blurRadius: 12, offset: const Offset(0, 3))],
+        ),
         child: Material(
-          color: Color.alphaBlend(mark.withValues(alpha: 0.14), ground),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Look.radius)),
+          color: fill,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(_pillRadius),
+            side: BorderSide(color: Color.alphaBlend(Colors.black.withValues(alpha: 0.12), scheme.primary)),
+          ),
           clipBehavior: Clip.antiAlias,
           child: InkWell(
             onTap: onTap,
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(minHeight: Look.tap),
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(10, 8, 6, 8),
-                child: Row(
-                  children: [
-                    Container(
-                      width: 3,
-                      height: 30,
-                      decoration: BoxDecoration(color: mark, borderRadius: BorderRadius.circular(2)),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Text(
-                        text.isNotEmpty ? text : '그림 $photos장',
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(fontSize: 14, height: 1.35, color: scheme.onSurface),
+            child: Semantics(
+              button: true,
+              label: '그 말로 올라가기',
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: Look.tap),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                  child: Row(
+                    children: [
+                      Icon(Icons.arrow_upward_rounded, size: 16, color: ink),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          text.isNotEmpty ? text : '그림 $photos장',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 14, height: 1.3, fontWeight: FontWeight.w600, color: ink),
+                        ),
                       ),
-                    ),
-                    Semantics(
-                      label: '그 말로 올라가기',
-                      child: SizedBox(
-                        width: 32,
-                        child: Icon(Icons.north, size: 18, color: scheme.onSurfaceVariant),
-                      ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ),
           ),
         ),
       ),
+    );
+  }
+
+  static const _pillRadius = 14.0;
+}
+
+/// 이동해 도착한 칸을 한 번 반짝인다 — 옅은 띠가 번졌다 사라지고 말풍선이 살짝 부푼다. [tick] 이 오를 때만 돈다.
+class _ArrivalFlash extends StatefulWidget {
+  const _ArrivalFlash({required this.tick, required this.color, required this.alignment, required this.child});
+
+  final int tick;
+  final Color color;
+  final Alignment alignment;
+  final Widget child;
+
+  @override
+  State<_ArrivalFlash> createState() => _ArrivalFlashState();
+}
+
+class _ArrivalFlashState extends State<_ArrivalFlash> with SingleTickerProviderStateMixin {
+  AnimationController? _run;
+
+  static final _glow = TweenSequence<double>([
+    TweenSequenceItem(tween: Tween(begin: 0.0, end: 1.0).chain(CurveTween(curve: Curves.easeOut)), weight: 15),
+    TweenSequenceItem(tween: ConstantTween(1.0), weight: 30),
+    TweenSequenceItem(tween: Tween(begin: 1.0, end: 0.0).chain(CurveTween(curve: Curves.easeIn)), weight: 55),
+  ]);
+  static final _swell = TweenSequence<double>([
+    TweenSequenceItem(tween: Tween(begin: 1.0, end: 1.035).chain(CurveTween(curve: Curves.easeOut)), weight: 18),
+    TweenSequenceItem(tween: Tween(begin: 1.035, end: 1.0).chain(CurveTween(curve: Curves.easeInOut)), weight: 22),
+    TweenSequenceItem(tween: ConstantTween(1.0), weight: 60),
+  ]);
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.tick > 0) _play();
+  }
+
+  @override
+  void didUpdateWidget(_ArrivalFlash old) {
+    super.didUpdateWidget(old);
+    if (widget.tick > 0 && widget.tick != old.tick) _play();
+  }
+
+  void _play() {
+    final run = _run ??= AnimationController(vsync: this, duration: const Duration(milliseconds: 1200))
+      ..addListener(() => setState(() {}));
+    run.forward(from: 0);
+  }
+
+  @override
+  void dispose() {
+    _run?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = _run?.value ?? 1;
+    final glow = _run == null || !_run!.isAnimating ? 0.0 : _glow.transform(t);
+    final swell = _run == null || !_run!.isAnimating ? 1.0 : _swell.transform(t);
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: widget.color.withValues(alpha: 0.2 * glow),
+        borderRadius: BorderRadius.circular(Look.radius),
+      ),
+      child: Transform.scale(scale: swell, alignment: widget.alignment, child: widget.child),
     );
   }
 }

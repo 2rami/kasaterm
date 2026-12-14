@@ -60,6 +60,7 @@ class PhoneThemeSync {
 
   Future<void> bind(AccountSession? account) async {
     final generation = ++_generation;
+    final switching = _account != null;
     _api?.close();
     _account = account;
     _api = account == null ? null : _factory(account);
@@ -67,7 +68,8 @@ class PhoneThemeSync {
     _prefs = ThemePrefs(
       scope: account == null ? '' : account.scope,
     );
-    phoneThemeMode.value = ThemeMode.system;
+    // 켤 때 첫 연결은 지난 밝기(launch_look)를 그대로 두고 저장된 값을 기다린다. 계정을 바꿀 때만 비운다.
+    if (switching) phoneThemeMode.value = ThemeMode.system;
     final edit = _edit;
     final local = await _prefs.load();
     if (generation != _generation || edit != _edit) return;
