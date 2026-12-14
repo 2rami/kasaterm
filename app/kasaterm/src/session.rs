@@ -127,7 +127,7 @@ impl App {
         // 캐릭터 자동 배정: pending(사용자 지정) 우선, 없으면 통합 풀 순서. 마커·
         // session-id 기록 후 KASATERM_CHARACTER/SESSION_ID/PERSONA env 를 더한다(claude shim 적용).
         env.extend(self.assign_character_env(&id, cwd.as_deref(), room.as_deref()));
-        let session = Arc::new(kasa_pty::PtySession::start(kasa_pty::PtyOptions {
+        let session = crate::pty_holder::start_local(kasa_pty::PtyOptions {
             shell: self.pending_shell.take().or_else(resolve_default_shell),
             cwd: cwd.clone(),
             cols,
@@ -135,7 +135,7 @@ impl App {
             env,
             pane_id: id.clone(),
             initial_scrollback: Vec::new(),
-        })?);
+        })?;
         self.pump_pty_screens(
             session.screens.clone(),
             id.clone(),

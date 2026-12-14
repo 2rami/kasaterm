@@ -519,7 +519,7 @@ pub fn connect(
     // 되살리면 두 창이 크기를 번갈아 덮으므로 기존 GUI 자리만 거울로 승계한다.
     // 새 셸과 web-* 소유 연결의 생성·종료 책임은 그대로 둔다.
     let view = is_gui_pane(spec.pane.as_deref());
-    connect_inner(spec, local_pane_id, cols, rows, view, Attach::Wait, None)
+    connect_inner(spec, local_pane_id, cols, rows, view, Attach::Wait, None, None)
 }
 
 /// 접속을 누가 어떻게 기다리나.
@@ -536,7 +536,7 @@ enum Attach {
 /// Mirrors follow the server's grid and fit it locally; they take size control only
 /// when a person touches them (`touch_source`).
 pub fn connect_view(spec: RemoteSpec, local_pane_id: &str) -> Result<RemoteSession> {
-    connect_inner(spec, local_pane_id, 0, 0, true, Attach::Wait, None)
+    connect_inner(spec, local_pane_id, 0, 0, true, Attach::Wait, None, None)
 }
 
 /// 사람이 연 거울. `connect_view` 는 첫 악수까지 붙잡는데, 원본이 느리거나 꺼져 있으면
@@ -544,7 +544,7 @@ pub fn connect_view(spec: RemoteSpec, local_pane_id: &str) -> Result<RemoteSessi
 /// 무지개 커서 1~19초). 격자는 원본의 첫 `size` 가 바로 덮으니 그 전까지만 임시 크기다.
 pub fn open_view(spec: RemoteSpec, local_pane_id: &str) -> Result<RemoteSession> {
     anyhow::ensure!(spec.pane.as_deref().is_some_and(|id| !id.is_empty()), "missing remote pane");
-    connect_inner(spec, local_pane_id, 80, 24, true, Attach::Background, None)
+    connect_inner(spec, local_pane_id, 80, 24, true, Attach::Background, None, None)
 }
 
 /// Restore a known remote identity immediately, even while its host is starting.
@@ -556,7 +556,7 @@ pub fn restore_connection(
     // Old snapshots may have saved GUI panes as own=1. Deferred restore must
     // preserve the same host-owned dimensions as a normal legacy attach.
     let view = view || is_gui_pane(spec.pane.as_deref());
-    connect_inner(spec, local_pane_id, cols.max(1), rows.max(1), view, Attach::Restore, None)
+    connect_inner(spec, local_pane_id, cols.max(1), rows.max(1), view, Attach::Restore, None, None)
 }
 
 /// Deferred restoration with a source-issued identity. Resolution is read-only
@@ -567,9 +567,30 @@ pub fn restore_connection_identified(
 ) -> Result<RemoteSession> {
     anyhow::ensure!(spec.pane.as_deref().is_some_and(|id| !id.is_empty()), "missing restored remote pane");
     let view = view || is_gui_pane(spec.pane.as_deref());
-    connect_inner(spec, local_pane_id, cols.max(1), rows.max(1), view, Attach::Restore, Some(hint))
+    connect_inner(spec, local_pane_id, cols.max(1), rows.max(1), view, Attach::Restore, Some(hint), None)
 }
 
+/// 같은 기계의 쥐는 프로세스가 가진 셸에 주인으로 붙는다. 원격 칸 명부(`links`)에는 올리지 않는다 —
+/// 올리면 기기 배지·이사·닫기가 이 칸을 다른 기기 칸으로 본다. 칸을 닫으면(`terminate_local`) 쥐는 쪽에
+/// kill 을 보내고, 세션이 그냥 떨어지면(앱 종료) 떼기만 해서 셸이 산다.
+pub fn connect_held(
+    spec: RemoteSpec,
+    local_pane_id: &str,
+    cols: u16,
+    rows: u16,
+    process: Held,
+) -> Result<RemoteSession> {
+    connect_inner(spec, local_pane_id, cols, rows, false, Attach::Wait, None, Some(process))
+}
+
+/// 쥐는 쪽 셸의 정체 — 앱 쪽 사본이 프로세스 판정과 저장에 쓴다.
+pub struct Held {
+    pub shell: Option<String>,
+    pub shell_pid: Option<u32>,
+    pub tty: Option<String>,
+}
+
+#[allow(clippy::too_many_arguments)]
 fn connect_inner(
     mut spec: RemoteSpec,
     local_pane_id: &str,
@@ -578,6 +599,7 @@ fn connect_inner(
     view: bool,
     attach: Attach,
     hint: Option<crate::remote_restore::RestoreIdentity>,
+    held: Option<Held>,
 ) -> Result<RemoteSession> {
     let deferred = attach != Attach::Wait;
     // Additional mirrors use the same authenticated host connection without
@@ -602,6 +624,7 @@ fn connect_inner(
     let spec2 = spec.clone();
     let local2 = local_pane_id.to_string();
     let (start_tx, start_rx) = std::sync::mpsc::sync_channel::<()>(1);
+    let is_held = held.is_some();
     std::thread::Builder::new()
         .name(format!("remote-ws-{local_pane_id}"))
         .spawn(move || {
@@ -618,7 +641,7 @@ fn connect_inner(
             // Deferred links must be registered before the manager may finish
             // and unlink them (a fast "gone" reply otherwise leaves a stale link).
             if deferred && start_rx.recv().is_err() { return; }
-            rt.block_on(manager(spec2, local2, token, etx, orx, krx, htx, view, manager_viewport, attach, hint));
+            rt.block_on(manager(spec2, local2, token, etx, orx, krx, htx, view, manager_viewport, attach, hint, is_held));
         })
         .context("remote-ws 스레드")?;
     let (remote_id, rc, rr) = if deferred {
@@ -632,28 +655,42 @@ fn connect_inner(
     // 외부 파서가 writer를 공유해 sender 종료만 기다리면 순환이 생긴다.
     // 세션이 직접 소유한 resize 콜백의 수명으로 WS 종료를 명시한다.
     let lifetime = DetachOnDrop { outgoing: otx.as_ref().clone(), viewport: viewport.clone() };
-    let session = PtySession::start_external(
-        PtyOptions {
-            cols: rc,
-            rows: rr,
-            pane_id: local_pane_id.to_string(),
-            ..Default::default()
-        },
-        ExternalIo {
-            events: erx,
-            writer: Box::new(WsWriter(otx.as_ref().clone())),
-            on_resize: Arc::new(move |c, r| {
-                let _lifetime = &lifetime;
-                // A viewer must never send owner resize controls to the source.
-                if view {
-                    return;
-                }
-                let _ = otx_resize.send(Out::Control(
-                    serde_json::json!({"t": "resize", "cols": c, "rows": r}).to_string(),
-                ));
-            }),
-        },
-    )?;
+    let opts = PtyOptions {
+        cols: rc,
+        rows: rr,
+        pane_id: local_pane_id.to_string(),
+        shell: held.as_ref().and_then(|h| h.shell.clone()),
+        ..Default::default()
+    };
+    let io = ExternalIo {
+        events: erx,
+        writer: Box::new(WsWriter(otx.as_ref().clone())),
+        on_resize: Arc::new(move |c, r| {
+            let _lifetime = &lifetime;
+            // A viewer must never send owner resize controls to the source.
+            if view {
+                return;
+            }
+            let _ = otx_resize.send(Out::Control(
+                serde_json::json!({"t": "resize", "cols": c, "rows": r}).to_string(),
+            ));
+        }),
+    };
+    if let Some(Held { shell_pid, tty, .. }) = held {
+        let kill = Mutex::new(Some(ktx));
+        let on_close: Arc<dyn Fn() + Send + Sync> = Arc::new(move || {
+            if let Some(kill) = kill.lock().unwrap().take() {
+                let _ = kill.send(());
+            }
+        });
+        let session = Arc::new(PtySession::start_held(opts, io, kasa_pty::HeldProcess { shell_pid, tty, on_close })?);
+        let _ = start_tx.send(());
+        if (cols, rows) != (rc, rr) {
+            let _ = session.resize(cols, rows);
+        }
+        return Ok(RemoteSession { session, remote_id });
+    }
+    let session = PtySession::start_external(opts, io)?;
     links().lock().unwrap().insert(
         local_pane_id.to_string(),
         Link {
@@ -689,6 +726,7 @@ async fn manager(
     viewport: Arc<ViewportState>,
     attach: Attach,
     mut hint: Option<crate::remote_restore::RestoreIdentity>,
+    held: bool,
 ) {
     let retry_initial = attach == Attach::Restore;
     // 어떤 길로 나가든 명부를 걷는다 — 안 걷으면 pane 번호가 재사용될 때 새 로컬
@@ -1028,6 +1066,13 @@ async fn manager(
                 backoff_ms = 500;
             }
             Err(e) => {
+                // 같은 기계의 쥐는 프로세스에 다시 못 붙으면 망이 아니라 그 프로세스가 끝난 것이다 — 셸도 함께
+                // 사라졌으니 기다리면 칸이 굳은 채 남는다. 연결이 끊기기만 한 것은(크기가 바뀌면 서버가 raw 거울을
+                // 다시 붙인다) 여기 오지 않는다.
+                if held && had_attach {
+                    let _ = etx.send(ExtEvent::Eof);
+                    break 'outer;
+                }
                 *viewport.connection_error.lock().unwrap() = Some("기기에 연결하지 못했어요. 자동으로 다시 시도하고 있어요".into());
                 if !had_attach {
                     attempts_before_first += 1;
@@ -1042,6 +1087,12 @@ async fn manager(
         // 세션이 이미 사라졌으면 재접속할 이유가 없다.
         if orx.is_closed() {
             break 'outer;
+        }
+        // 같은 기계라 비켜 줄 망이 없다. 칸 크기가 바뀌면 서버가 raw 연결을 다시 붙게 하는데, 그때 원격용
+        // 백오프(0.5초)를 기다리면 새 칸이 그만큼 늦게 뜬다. 다시 못 붙으면 위 `Err` 가 칸을 끝낸다.
+        if held {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+            continue;
         }
         reconnect_pause(&viewport, &mut backoff_ms).await;
     }

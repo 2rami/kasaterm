@@ -1304,7 +1304,7 @@ impl App {
                 .insert(new_id.clone(), r.clone());
         }
         env.extend(self.assign_character_env(&new_id, cwd.as_deref(), room.as_deref()));
-        let session = kasa_pty::PtySession::start(kasa_pty::PtyOptions {
+        let session = crate::pty_holder::start_local(kasa_pty::PtyOptions {
             shell: self.pending_shell.take().or_else(resolve_default_shell),
             cwd,
             cols: win_cols,
@@ -1313,7 +1313,6 @@ impl App {
             pane_id: new_id.clone(),
             initial_scrollback: Vec::new(),
         })?;
-        let session = Arc::new(session);
         self.pump_pty_screens(
             session.screens.clone(),
             new_id.clone(),
@@ -1796,7 +1795,7 @@ impl App {
             session
         } else {
             env.extend(self.assign_character_env(&new_pid, cwd.as_deref(), room.as_deref()));
-            Arc::new(kasa_pty::PtySession::start(kasa_pty::PtyOptions {
+            crate::pty_holder::start_local(kasa_pty::PtyOptions {
                 shell: self.pending_shell.take().or_else(resolve_default_shell),
                 cwd,
                 cols,
@@ -1804,7 +1803,7 @@ impl App {
                 env,
                 pane_id: new_pid.clone(),
                 initial_scrollback: Vec::new(),
-            })?)
+            })?
         };
         self.pump_pty_screens(
             session.screens.clone(),
@@ -2384,7 +2383,7 @@ impl App {
             .unwrap_or_else(|| self.window_cells());
         let cwd = self.spawn_cwd_from(Some(source));
         let new_id = self.alloc_pane_id();
-        let session = kasa_pty::PtySession::start(kasa_pty::PtyOptions {
+        let session = crate::pty_holder::start_local(kasa_pty::PtyOptions {
             shell: resolve_default_shell(),
             cwd,
             cols,
@@ -2393,7 +2392,6 @@ impl App {
             pane_id: new_id.clone(),
             initial_scrollback: Vec::new(),
         })?;
-        let session = Arc::new(session);
         self.pump_pty_screens(
             session.screens.clone(),
             new_id.clone(),

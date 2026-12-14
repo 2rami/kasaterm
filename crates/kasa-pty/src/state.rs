@@ -60,7 +60,7 @@ mod test_support;
 
 pub use agents::{AGENT_TABLE, AgentKind, AgentSpec, agent_for_shell, agent_nested_in_pane, agent_pid_for_pane, agent_pid_for_pane_shared, agent_pid_for_shell, agent_pid_for_shell_shared};
 pub use blocks::CommandBlock;
-pub use lifecycle::{ExternalIo, ExtEvent};
+pub use lifecycle::{ExternalIo, ExtEvent, HeldProcess};
 pub use process::{fresh_process_table, process_table, process_table_shared};
 pub use registry::{
     keep_session, kept_sessions, live_sessions, lookup_session, register_session, release_session,
@@ -128,6 +128,13 @@ enum SessionIo {
     },
     External {
         on_resize: Arc<dyn Fn(u16, u16) + Send + Sync>,
+    },
+    /// 같은 기계의 쥐는 프로세스가 PTY 를 가진 칸의 로컬 파서 사본. 바이트는 External 처럼 들어오지만
+    /// 셸은 이 기계의 프로세스라 pid·tty 판정(에이전트 감지·전경 작업·cwd)을 로컬 칸과 같이 한다.
+    /// 앱이 꺼져도 셸이 살아야 하므로 Drop 은 떼기만 하고, 사람이 칸을 닫을 때만 `on_close` 로 끝낸다.
+    Held {
+        on_resize: Arc<dyn Fn(u16, u16) + Send + Sync>,
+        on_close: Arc<dyn Fn() + Send + Sync>,
     },
     /// 다른 프로세스(GUI)가 띄운 PTY 를 **산 채로 입양**했다 — 핸드오프의 데몬 쪽.
     /// fd 는 SCM_RIGHTS 로 건너온 master 이고, child 는 우리 자식이 아니라

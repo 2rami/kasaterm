@@ -377,10 +377,19 @@ impl App {
         // clear its pane state so the rebuilt layout starts from an empty slate.
         // The socket server (start_socket_pty) stays up — only panes are rebuilt.
         self.pending_restores.clear();
-        self.pty.clear();
+        // 부팅 칸이 앱 밖 프로세스에 떠 있으면 놓기만 해서는 그 셸이 주인 없이 남는다.
+        for (id, old) in self.pty.drain() {
+            crate::pty_holder::end_replaced(&id, &old);
+        }
         {
             let mut ws = self.ws.lock().unwrap();
             ws.panes.clear();
+            // 칸 표에서 나온 색인이라 함께 비운다. 남기면 부팅 칸 번호(`%0`)가 「쓰는 중」으로 잡혀 저장된 번호를
+            // 되찾지 못하고 칸마다 번호가 하나씩 밀린다 — 앱 밖에서 산 셸은 옛 번호를 환경에 쥐고 있다.
+            // 실험을 끈 복원은 지금 동작을 바꾸지 않는다.
+            if crate::pty_holder::enabled() {
+                ws.pid_to_pane.clear();
+            }
             ws.active_pane = None;
         }
         self.pty_layout = None;
@@ -1041,7 +1050,15 @@ impl App {
                 let _ = kasa_characters::character::bind_session_character(sid, &now);
             }
         }
-        let session = match kasa_pty::PtySession::start(kasa_pty::PtyOptions {
+        // 앱 밖 프로세스가 쥔 셸이 살아 있으면 그대로 다시 붙는다. 못 붙으면 그 셸을 끝내고 예전처럼
+        // 되살린다 — 남겨 두면 같은 대화를 두 claude 가 연다.
+        let held = rec.get("held").and_then(|v| v.as_str());
+        let reattached = held.and_then(|h| crate::pty_holder::reattach(&id, h, cols, rows));
+        if let (Some(h), None) = (held, &reattached) {
+            crate::pty_holder::discard(h);
+        }
+        let is_reattached = reattached.is_some();
+        let session = match reattached.map(Ok).unwrap_or_else(|| crate::pty_holder::start_local(kasa_pty::PtyOptions {
             shell: crate::spawn_env::resolve_restored_shell(rec.get("shell").and_then(|v| v.as_str())),
             cwd: cwd.clone(),
             cols,
@@ -1049,8 +1066,8 @@ impl App {
             env,
             pane_id: id.clone(),
             initial_scrollback: scrollback,
-        }) {
-            Ok(s) => Arc::new(s),
+        })) {
+            Ok(s) => s,
             Err(e) => {
                 // 조용히 버리면 사용자는 「세션이 없어졌다」만 안다 — 어느 창이
                 // 왜 빠졌는지 화면에 말한다. 대화 파일은 그대로라 resume 으로
@@ -1104,6 +1121,16 @@ impl App {
             let pane = ws.pane_mut(&id);
             pane.title = Some(t.to_string());
             pane.title_pinned = true;
+        }
+        if is_reattached {
+            if restores_agent {
+                if let Some(sid) = session_id.as_deref() {
+                    self.pane_claude_sid.insert(id.clone(), sid.to_string());
+                }
+                self.mark_restored_agent_cfg(&id, saved_model(rec).unwrap_or_default(), saved_effort(rec).unwrap_or_default());
+            }
+            key_registration.committed = true;
+            return Some(id);
         }
         // Bring the agent back: --resume the saved conversation (the shim
         // re-attaches team/persona/character from the session id), or a fresh

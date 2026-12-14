@@ -392,6 +392,9 @@ impl App {
         if let Some(shell) = pty.get(surface).and_then(|session| session.shell_program()) {
             obj.insert("shell".into(), serde_json::json!(shell));
         }
+        if let Some(held) = pty.get(surface).and_then(|session| crate::pty_holder::saved_id(surface, session)) {
+            obj.insert("held".into(), serde_json::json!(held));
+        }
         // 캐릭터 영속(사용자: 재시작하면 아사히로 둔갑): pane_character 는
         // claude 프로세스 감지(was_claude)와 무관하게 살아있으므로, 감지가
         // 실패해도 캐릭터는 여기서 확실히 저장한다.

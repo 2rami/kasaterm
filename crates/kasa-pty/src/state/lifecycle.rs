@@ -38,6 +38,15 @@ pub struct ExternalIo {
     pub on_resize: Arc<dyn Fn(u16, u16) + Send + Sync>,
 }
 
+/// `start_held` 에 넘기는 셸의 정체 — PTY 는 같은 기계의 다른 프로세스가 쥐고 있다.
+pub struct HeldProcess {
+    pub shell_pid: Option<u32>,
+    /// 셸의 tty 짧은 이름(`ttys004`). 칸 tty 로 프로세스를 가르는 판정이 쓴다.
+    pub tty: Option<String>,
+    /// 사람이 칸을 닫을 때(`terminate_local`) 쥐는 프로세스에 셸을 끝내 달라고 하는 길.
+    pub on_close: Arc<dyn Fn() + Send + Sync>,
+}
+
 /// ExtEvent 채널을 `Read` 로 감싼다 — `spawn_reader_thread` 의 입력이
 /// `Box<dyn Read + Send>` 라서, 이 어댑터 하나로 파서·tap·스냅샷 배관 전부를
 /// 로컬 PTY 와 공유한다.
@@ -518,6 +527,34 @@ impl PtySession {
         ))
     }
 
+    /// 같은 기계의 쥐는 프로세스가 가진 PTY 에 붙는 로컬 파서 세션. 전송은 `start_external` 과 같고,
+    /// 셸 pid·tty 를 알아 프로세스 판정이 로컬 칸처럼 돈다. 자동 응답은 쥐는 쪽 Term 이 한다.
+    pub fn start_held(opts: PtyOptions, io: ExternalIo, held: HeldProcess) -> Result<Self> {
+        let wiring = Wiring::new(&opts, io.writer, false);
+        let parsed_generation = Arc::new(std::sync::atomic::AtomicU64::new(0));
+        let reader = Box::new(ExtReader {
+            generation: 0,
+            parsed_generation: parsed_generation.clone(),
+            events: io.events,
+            size: Arc::clone(&wiring.size),
+            pending: Vec::new(),
+        });
+        Ok(wiring.launch(
+            &opts,
+            Launch {
+                reader,
+                poll_fd: None,
+                parsed_generation: Some(parsed_generation),
+                io: SessionIo::Held { on_resize: io.on_resize, on_close: held.on_close },
+                shell_pid: held.shell_pid,
+                tty_short: held.tty,
+                // OSC 7577 의 열쇠는 셸을 띄운 쥐는 쪽 세션에 있다. 붙은 칸은 프로그램이 앱 재시작을 넘어 살므로
+                // 다시 켤 명령을 앱이 따로 들 까닭이 적다.
+                resume: None,
+            },
+        ))
+    }
+
     /// 다른 프로세스가 띄운 PTY 를 **산 채로** 입양한다 — 무중단 핸드오프의 받는 쪽.
     ///
     /// `fd` 는 SCM_RIGHTS 로 건너온 master. reader/writer 는 dup 로 가르고,
@@ -580,7 +617,7 @@ impl PtySession {
             SessionIo::Local { master, .. } => {
                 master.lock().unwrap().as_raw_fd().map(|f| f as i32)
             }
-            SessionIo::External { .. } => None,
+            SessionIo::External { .. } | SessionIo::Held { .. } => None,
             SessionIo::Adopted { fd, .. } => {
                 use std::os::fd::AsRawFd;
                 Some(fd.as_raw_fd())
@@ -592,6 +629,10 @@ impl PtySession {
     /// and pending writes may still hold it. Only terminate our local child tree.
     pub fn terminate_local(&self) {
         if self.kill_disarmed.load(std::sync::atomic::Ordering::Acquire) { return; }
+        if let SessionIo::Held { on_close, .. } = &self.io {
+            on_close();
+            return;
+        }
         let SessionIo::Local { child, .. } = &self.io else { return };
         let Ok(mut child) = child.lock() else { return };
         if !matches!(child.try_wait(), Ok(None)) { return; }
@@ -659,7 +700,7 @@ impl Drop for PtySession {
             // External: 원격 세션은 detach 로 살아남는 것이 목적이다 — 정말 죽일
             // 때는 호출자가 제어 메시지(kill)를 원격에 보낸다. 전송 스레드는
             // writer/이벤트 채널이 닫히면 스스로 끝난다.
-            SessionIo::External { .. } => {}
+            SessionIo::External { .. } | SessionIo::Held { .. } => {}
             #[cfg(unix)]
             SessionIo::Adopted { child_pid, .. } => {
                 if let Some(pid) = child_pid {
@@ -960,6 +1001,43 @@ mod external_session_tests {
         etx.send(ExtEvent::Bytes(b"\x1bcfresh".to_vec())).unwrap();
         assert!(wait_text(&sess, "fresh"));
         assert_eq!(sess.view_state().1, 0, "RIS 뒤 히스토리는 0 이어야 한다");
+    }
+
+    #[test]
+    fn held_session_ends_its_shell_only_on_explicit_close() {
+        let closes = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let start = |closes: &Arc<std::sync::atomic::AtomicUsize>| {
+            let (etx, erx) = crossbeam_channel::unbounded();
+            let counted = Arc::clone(closes);
+            let sess = PtySession::start_held(
+                PtyOptions { cols: 20, rows: 5, pane_id: "%7".into(), shell: Some("/bin/zsh".into()), ..Default::default() },
+                ExternalIo { events: erx, writer: Box::new(std::io::sink()), on_resize: Arc::new(|_, _| {}) },
+                HeldProcess {
+                    shell_pid: Some(std::process::id()),
+                    tty: Some("ttys999".into()),
+                    on_close: Arc::new(move || {
+                        counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    }),
+                },
+            )
+            .unwrap();
+            (sess, etx)
+        };
+        let (sess, etx) = start(&closes);
+        etx.send(ExtEvent::Bytes(b"held-screen".to_vec())).unwrap();
+        assert!(wait_text(&sess, "held-screen"));
+        assert!(!sess.is_external(), "셸은 이 기계의 프로세스다");
+        assert_eq!(sess.shell_pid(), Some(std::process::id()));
+        assert_eq!(sess.tty(), Some("ttys999"));
+        assert_eq!(sess.shell_program(), Some("/bin/zsh"), "복원이 셸 종류를 저장한다");
+        drop(sess);
+        assert_eq!(closes.load(std::sync::atomic::Ordering::SeqCst), 0, "앱이 꺼져 떨어진 칸은 셸을 끝내지 않는다");
+        let (sess, _etx) = start(&closes);
+        sess.terminate_local();
+        assert_eq!(closes.load(std::sync::atomic::Ordering::SeqCst), 1, "사람이 닫은 칸은 쥐는 쪽 셸을 끝낸다");
+        sess.disarm_kill();
+        sess.terminate_local();
+        assert_eq!(closes.load(std::sync::atomic::Ordering::SeqCst), 1, "넘겨준 칸은 끝내지 않는다");
     }
 }
 

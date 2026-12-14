@@ -413,7 +413,9 @@ impl App {
         let room = self.ws.lock().unwrap().pane_room.get(pane).cloned();
         let (cols, rows) = self.window_cells();
         // old PTY 종료(셸·claude 죽음). pump 스레드는 EOF 로 빠진다.
-        self.pty.remove(pane);
+        if let Some(old) = self.pty.remove(pane) {
+            crate::pty_holder::end_replaced(pane, &old);
+        }
         // 새 persona 강제 — assign_character_env 가 pending 우선 사용해 마커·env 갱신.
         self.pending_character = Some(character.to_string());
         let mut env = crate::proxy_env(pane);
@@ -421,7 +423,7 @@ impl App {
             env.push(("KASATERM_ROOM".to_string(), r.clone()));
         }
         env.extend(self.assign_character_env(pane, cwd.as_deref(), room.as_deref()));
-        match kasa_pty::PtySession::start(kasa_pty::PtyOptions {
+        match crate::pty_holder::start_local(kasa_pty::PtyOptions {
             shell: resolve_default_shell(),
             cwd,
             cols,
@@ -430,8 +432,7 @@ impl App {
             pane_id: pane.to_string(),
             initial_scrollback: Vec::new(),
         }) {
-            Ok(session) => {
-                let sess = Arc::new(session);
+            Ok(sess) => {
                 self.pump_pty_screens(
                     sess.screens.clone(),
                     pane.to_string(),
@@ -510,14 +511,16 @@ impl App {
         let (cols, rows) = self.window_cells();
         // 옛 PTY 종료 — 여기서 옛 계정 토큰을 문 프로세스가 사라진다. pump 스레드는
         // EOF 로 빠진다.
-        self.pty.remove(pane);
+        if let Some(old) = self.pty.remove(pane) {
+            crate::pty_holder::end_replaced(pane, &old);
+        }
         let mut env = crate::proxy_env(pane);
         if let Some(ref r) = room {
             env.push(("KASATERM_ROOM".to_string(), r.clone()));
         }
         // 캐릭터는 유지한다 — 계정이 바뀌었다고 학생이 바뀔 이유가 없다.
         env.extend(self.assign_character_env(pane, cwd.as_deref(), room.as_deref()));
-        match kasa_pty::PtySession::start(kasa_pty::PtyOptions {
+        match crate::pty_holder::start_local(kasa_pty::PtyOptions {
             shell: resolve_default_shell(),
             cwd,
             cols,
@@ -526,8 +529,7 @@ impl App {
             pane_id: pane.to_string(),
             initial_scrollback: Vec::new(),
         }) {
-            Ok(session) => {
-                let sess = Arc::new(session);
+            Ok(sess) => {
                 self.pump_pty_screens(
                     sess.screens.clone(),
                     pane.to_string(),

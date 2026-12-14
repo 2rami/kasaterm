@@ -352,6 +352,45 @@ pub fn spawn_http_server_at(
     Ok(port)
 }
 
+/// `/term/ws` 만 여는 서버 — 앱 밖에서 PTY 를 쥐는 프로세스가 쓴다. 보드 수집기·폰·관문 입구를 켜지
+/// 않아 같은 칸이 보드에 두 번 실리지 않는다. 루프백에만 묶고, 띄운 쪽이 준 열쇠(`t=`)가 맞는 연결만 받는다 —
+/// 열쇠가 없으면 같은 기계의 아무 프로세스나 빈 `pane` 으로 새 셸을 띄울 수 있다.
+pub fn spawn_term_ws_server(backend: Arc<dyn Backend>, key: String) -> std::io::Result<u16> {
+    let listener = std::net::TcpListener::bind(("127.0.0.1", 0))?;
+    let port = listener.local_addr()?.port();
+    listener.set_nonblocking(true)?;
+    let key = Arc::new(key);
+    std::thread::Builder::new().name("pty-holder-http".into()).spawn(move || {
+        let rt = match tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build() {
+            Ok(rt) => rt,
+            Err(e) => {
+                eprintln!("[pty-holder] tokio runtime build failed: {e}");
+                return;
+            }
+        };
+        rt.block_on(async move {
+            let Ok(listener) = tokio::net::TcpListener::from_std(listener) else { return };
+            let app = socket::routes(&backend).layer(axum::middleware::from_fn(
+                move |req: axum::extract::Request, next: axum::middleware::Next| {
+                    let key = key.clone();
+                    async move {
+                        let given = req.uri().query().unwrap_or_default().split('&')
+                            .find_map(|kv| kv.strip_prefix("t="));
+                        if given != Some(key.as_str()) {
+                            return (axum::http::StatusCode::FORBIDDEN, "pty holder key required").into_response();
+                        }
+                        next.run(req).await
+                    }
+                },
+            ));
+            if let Err(e) = axum::serve(axum::serve::ListenerExt::tap_io(listener, interactive_tcp), app).await {
+                eprintln!("[pty-holder] serve error: {e}");
+            }
+        });
+    })?;
+    Ok(port)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

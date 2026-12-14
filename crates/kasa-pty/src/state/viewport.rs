@@ -187,7 +187,7 @@ impl PtySession {
                 pty.resize(pty_size(cols, rows))
                 .context("pty resize")?;
             }
-            SessionIo::External { on_resize } => (on_resize)(cols, rows),
+            SessionIo::External { on_resize } | SessionIo::Held { on_resize, .. } => (on_resize)(cols, rows),
             #[cfg(unix)]
             SessionIo::Adopted { fd, .. } => {
                 use std::os::fd::AsRawFd;
