@@ -201,7 +201,11 @@ pub(super) fn history_ansi_with_images(
             )));
         }
         if let Some(body) = kasa_screen::screen::row_ansi(&row) {
-            out.push_str(&restore_placeholders(&body, &source));
+            if body.contains(crate::kitty::PLACEHOLDER) {
+                out.push_str(&restore_placeholders(&body, &source));
+            } else {
+                out.push_str(&body);
+            }
         }
         if row.last().is_some_and(|cell| cell.wrapped) {
             // Full-width row_ansi + HT commits the source's actual soft wrap.

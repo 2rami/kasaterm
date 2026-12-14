@@ -560,9 +560,8 @@ async fn term_ws_run(
     // 거울(이미 있는 pane 을 보는 접속)도, 이 접속이 새로 띄운 원격 셸도 등록한다 —
     // 후자는 만든 쪽이 곧 보는 사람이라(맥북의 `mini` 창) 거기가 브라우저의 자리다.
     let ctl_token = register_viewer_ctl(&ctl_pane, btx.clone());
-    match tap {
+    let initial_raw = match tap {
         Tap::Bytes(rx, screen, _) => {
-            let _ = send_raw_chunks(&mut ws_tx, screen, codec).await;
             std::thread::spawn(move || {
                 while let Ok(chunk) = rx.recv() {
                     if btx.blocking_send(Frame::Bytes(chunk)).is_err() {
@@ -573,6 +572,7 @@ async fn term_ws_run(
                 // not make brx.recv return None.
                 let _ = btx.blocking_send(Frame::TapEnded);
             });
+            Some(screen)
         }
         Tap::Grid(rx, snap) => {
             let msg = if native_scene {
@@ -587,8 +587,9 @@ async fn term_ws_run(
                     }
                 }
             });
+            None
         }
-    }
+    };
 
     // 브라우저가 Ping 에 자동으로 돌려주는 Pong 의 마지막 시각. 폰 탭이
     // 백그라운드로 잠들면 TCP 는 한참 살아 있어서, 이걸 봐야 끊김-복원(아래)이
@@ -623,6 +624,12 @@ async fn term_ws_run(
     // 없으면 폰은 살아 있는 화면만 받아 위로 넘길 지난 줄이 없다.
     let mut last_hist = sess.view_state().1;
     let to_browser = tokio::spawn(async move {
+        // A large first screen must not delay reading keys for the newly attached pane.
+        if let Some(screen) = initial_raw {
+            if send_raw_chunks(&mut ws_tx, screen, codec).await.is_err() {
+                return false;
+            }
+        }
         // Migration/replacement preserves the pane id but installs another
         // PtySession. A quiet terminal must reconnect too; this timer is local
         // only and must not turn the 30-second keepalive into a ping flood.
@@ -1273,7 +1280,7 @@ mod tests {
 
     #[cfg(unix)]
     #[tokio::test]
-    async fn oversized_file_graphics_closes_raw_tap_then_reconnects_with_pixels() {
+    async fn oversized_file_graphics_streams_on_live_tap_and_snapshot() {
         use base64::Engine;
         use futures_util::StreamExt;
         use tokio_tungstenite::tungstenite::Message;
@@ -1296,49 +1303,51 @@ mod tests {
             shell: Some("/bin/sh".into()), cols: 40, rows: 6, pane_id: id.clone(), ..Default::default()
         }).unwrap());
         kasa_pty::register_session(&id, &source);
-        source.send_bytes(b"printf 'READY\\n'\n").unwrap();
+        source.send_bytes(b"stty -echo; printf 'READY\\n'\n").unwrap();
         wait_replacement_text(&source, "READY").await;
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
         let router = axum::Router::new().route("/term/ws", axum::routing::get(super::term_ws_handler));
         let server = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
         let url = format!("ws://{address}/term/ws?pane={id}&own=0");
-        let (mut client, _) = tokio_tungstenite::connect_async(&url).await.unwrap();
-        tokio::time::timeout(std::time::Duration::from_secs(4), async {
-            while let Some(Ok(message)) = client.next().await {
-                if matches!(message, Message::Binary(_)) { return; }
-            }
-            panic!("initial snapshot missing");
-        }).await.unwrap();
+        let mut client = tokio_tungstenite::connect_async(&url).await.unwrap().0;
+        let (live, live_events, _) = replacement_source("large-graphics-live", 40);
+        assert!(matches!(client.next().await.unwrap().unwrap(), Message::Text(_)));
+        assert!(matches!(client.next().await.unwrap().unwrap(), Message::Binary(_)));
         let file = base64::engine::general_purpose::STANDARD.encode(path.to_str().unwrap());
-        let command = format!("printf '\\033[2;3H\\033_Ga=T,t=f,f=100,i=71,p=1,c=4,r=2,C=1,q=2;%s\\033\\\\' '{file}'; printf 'PIXELS_READY'\n");
+        let command = format!("printf '\\033[2;3H\\033_Ga=T,t=f,f=100,i=71,p=1,c=4,r=2,C=1,q=2;%s\\033\\\\' '{file}'; printf 'PIXELS_%s' 'READY'\n");
         source.send_bytes(command.as_bytes()).unwrap();
         tokio::time::timeout(std::time::Duration::from_secs(5), async {
-            while let Some(Ok(message)) = client.next().await {
-                match message {
-                    Message::Close(_) => return,
-                    Message::Text(text) => assert_ne!(serde_json::from_str::<serde_json::Value>(&text).unwrap()["t"], "gone"),
-                    _ => {},
+            while let Some(Ok(Message::Binary(bytes))) = client.next().await {
+                assert!(bytes.len() <= kasa_wire::terminal_wire::CHUNK);
+                live_events.send(kasa_pty::ExtEvent::Bytes(bytes.to_vec())).unwrap();
+                if bytes.windows(b"PIXELS_READY".len()).any(|window| window == b"PIXELS_READY") {
+                    return;
                 }
             }
-            panic!("oversized image did not request a reconnect");
+            panic!("raw stream ended before the output following the image");
         }).await.unwrap();
+        wait_replacement_text(&live, "PIXELS_READY").await;
+        let images = live.live_screen().inline_images;
+        assert_eq!(images.len(), 1);
+        assert_eq!(std::fs::read(&images[0].path).unwrap(), png);
         assert!(!source.output_closed());
-        let _ = client.close(None).await;
         std::fs::remove_file(&path).unwrap();
+
         let (mirror, mirror_events, _) = replacement_source("large-graphics-replay", 40);
-        let (mut reconnected, _) = tokio_tungstenite::connect_async(&url).await.unwrap();
+        let mut reconnected = tokio_tungstenite::connect_async(&url).await.unwrap().0;
         tokio::time::timeout(std::time::Duration::from_secs(5), async {
-            while let Some(Ok(message)) = reconnected.next().await {
-                if let Message::Binary(bytes) = message {
-                    assert!(bytes.len() <= 65536);
-                    mirror_events.send(kasa_pty::ExtEvent::Bytes(bytes.to_vec())).unwrap();
-                    tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-                    if !mirror.live_screen().inline_images.is_empty() { return; }
+            let _ = reconnected.next().await.unwrap().unwrap();
+            while let Some(Ok(Message::Binary(bytes))) = reconnected.next().await {
+                assert!(bytes.len() <= kasa_wire::terminal_wire::CHUNK);
+                mirror_events.send(kasa_pty::ExtEvent::Bytes(bytes.to_vec())).unwrap();
+                if bytes.windows(b"PIXELS_READY".len()).any(|window| window == b"PIXELS_READY") {
+                    return;
                 }
             }
-            panic!("reconnected snapshot omitted graphics");
+            panic!("reconnected snapshot omitted the output following the image");
         }).await.unwrap();
+        wait_replacement_text(&mirror, "PIXELS_READY").await;
         let images = mirror.live_screen().inline_images;
         assert_eq!(images.len(), 1);
         assert_eq!(std::fs::read(&images[0].path).unwrap(), png);

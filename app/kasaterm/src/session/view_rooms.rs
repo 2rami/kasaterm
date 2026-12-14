@@ -25,7 +25,7 @@ pub(crate) struct ViewRoom {
 #[derive(Default)]
 pub(crate) struct PendingViews {
     rooms: Vec<ViewRoom>,
-    checked: Option<Instant>,
+    checked: Option<(Instant, u64)>,
 }
 
 enum Reopen {
@@ -148,17 +148,21 @@ impl App {
 
     /// 기다리던 보기 방을 그 기기가 답하는 대로 다시 연다. 보던 방은 그대로 둔다.
     pub(crate) fn reopen_view_rooms(&mut self) {
+        let generation = self.info.machines_col.last_generation;
         if self.pending_views.rooms.is_empty()
             || self.tmux.is_some()
             || self.restore_prompt.is_some()
             || self.restoration_blocks_input()
             || self.close_freeze.live()
             || self.internal_room_active_any()
-            || self.pending_views.checked.is_some_and(|at| at.elapsed() < Duration::from_secs(1))
+            || self.pending_views.checked.is_some_and(|(at, seen)| {
+                seen == generation && at.elapsed() < Duration::from_secs(1)
+            })
         {
             return;
         }
-        self.pending_views.checked = Some(Instant::now());
+        // A newly available machine can satisfy a pending room before the retry timer.
+        self.pending_views.checked = Some((Instant::now(), generation));
         let mut open = self.open_view_rooms();
         let back = self.active_window;
         let mut reopened = Vec::new();

@@ -233,6 +233,17 @@ impl Cell {
         format!("\x1b[{}m", p.join(";"))
     }
 
+    fn same_sgr(&self, previous: &Self) -> bool {
+        self.fg == previous.fg
+            && self.bg == previous.bg
+            && self.bold == previous.bold
+            && self.dim == previous.dim
+            && self.italic == previous.italic
+            && self.underline == previous.underline
+            && self.inverse == previous.inverse
+            && self.hidden == previous.hidden
+    }
+
     /// 행 끝에서 잘라내도 화면이 같은가. 배경색·밑줄·반전이 걸린 칸은 눈에
     /// 보이므로 남긴다.
     fn is_trailing_blank(&self) -> bool {
@@ -353,7 +364,7 @@ pub fn row_ansi(cells: &[Cell]) -> Option<String> {
         return None;
     }
     let mut out = String::new();
-    let mut style: Option<String> = None;
+    let mut style: Option<&Cell> = None;
     // 거울이 다시 그린 화면에서도 하네스가 숨긴 링크 대상을 열 수 있어야 한다.
     let mut link: Option<std::sync::Arc<str>> = None;
     // 와이드 글자가 먹은 뒷칸을 건너뛰기 위한 표시.
@@ -370,10 +381,9 @@ pub fn row_ansi(cells: &[Cell]) -> Option<String> {
             spacer = false;
             continue;
         }
-        let sgr = cell.sgr();
-        if style.as_deref() != Some(sgr.as_str()) {
-            out.push_str(&sgr);
-            style = Some(sgr);
+        if style.is_none_or(|previous| !cell.same_sgr(previous)) {
+            out.push_str(&cell.sgr());
+            style = Some(cell);
         }
         if cell.link != link {
             out.push_str(&format!("\x1b]8;;{}\x1b\\", cell.link.as_deref().unwrap_or_default()));

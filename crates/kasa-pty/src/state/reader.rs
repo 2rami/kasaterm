@@ -228,7 +228,6 @@ pub(super) fn spawn_reader_thread(
         let mut img_buf: Vec<u8> = Vec::new();
         let mut img_capturing = false;
         let mut inline_scan = InlineScan::default();
-        let mut raw_resnapshot_pending = false;
         // OSC 777 desktop-notification capture state (payload can span reads).
         let mut notify_buf: Vec<u8> = Vec::new();
         let mut notify_capturing = false;
@@ -442,7 +441,7 @@ pub(super) fn spawn_reader_thread(
                 let follow_live_tail = t.grid().display_offset() == 0;
                 // Snapshot subscription and this export share the term lock, so
                 // canonical image data cannot race ahead of its text cells.
-                let export = !raw_resnapshot_pending && !byte_taps.lock().unwrap().is_empty();
+                let export = !byte_taps.lock().unwrap().is_empty();
                 let mut wire = export.then(Vec::new);
                 let scanned = inline_scan.busy()
                     || (inline_cell_flow()
@@ -483,19 +482,14 @@ pub(super) fn spawn_reader_thread(
                 if let Some(mut bytes) = wire {
                     if !scanned { bytes.extend_from_slice(processed_bytes); }
                     let mut taps = byte_taps.lock().unwrap();
-                    // File-backed images can expand past the bounded raw queue.
-                    // Reattach gets the same parsed image in the chunked snapshot.
-                    if bytes.len() > 65536 {
-                        raw_resnapshot_pending = true;
-                    } else if !bytes.is_empty() {
-                        taps.retain(|sub| sub.try_send(bytes.clone()).is_ok());
+                    // A canonical image can expand beyond one read. Preserve the queue's
+                    // byte bound by splitting it into the same-sized pieces as PTY reads.
+                    for chunk in bytes.chunks(buf.len()) {
+                        if taps.is_empty() {
+                            break;
+                        }
+                        taps.retain(|sub| sub.try_send(chunk.to_vec()).is_ok());
                     }
-                }
-                if raw_resnapshot_pending && processor.sync_bytes_count() == 0 {
-                    // Reconnecting inside synchronized output would snapshot the
-                    // old grid but subscribe after the already-buffered prefix.
-                    byte_taps.lock().unwrap().clear();
-                    raw_resnapshot_pending = false;
                 }
                 // alacritty buffers DECSET 2026 synchronized output internally:
                 // while its sync buffer is non-empty the Term grid still holds
