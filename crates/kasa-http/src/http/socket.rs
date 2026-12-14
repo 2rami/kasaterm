@@ -846,6 +846,7 @@ async fn term_ws_run(
     let tag_surface = self_id.clone();
     let to_shell = tokio::spawn(async move {
         let mut logical_viewport = false;
+        let mut tagged_at: Option<std::time::Instant> = None;
         while let Some(Ok(msg)) = ws_rx.next().await {
             if !websocket_session_is_current(&input_session_id, &sess_in) {
                 // Drop obsolete input/resize/kill instead of touching the old
@@ -871,11 +872,13 @@ async fn term_ws_run(
                                 replaced_input.notify_one();
                                 continue;
                             }
-                            if let Some(tag) = enter_tag(&b, tag, || drafts.composer_has_draft(&tag_surface)) {
+                            let draft = || retag_allowed(tagged_at) && drafts.composer_has_draft(&tag_surface);
+                            if let Some(tag) = enter_tag(&b, tag, draft) {
                                 let bracketed = agent == Some(kasa_pty::AgentKind::Codex) && sess_in.live_screen().bracketed_paste;
                                 let (payload, gap) = origin_tag_input(&tag, agent, bracketed);
                                 let _ = sess_in.send_bytes(payload.as_bytes());
                                 tokio::time::sleep(gap).await;
+                                tagged_at = Some(std::time::Instant::now());
                             }
                             if !websocket_session_is_current(&input_session_id, &sess_in) {
                                 replaced_input.notify_one();
@@ -1073,6 +1076,14 @@ fn origin_tag_input(tag: &str, agent: Option<kasa_pty::AgentKind>, bracketed: bo
     (tag.to_string(), TAG_ENTER_GAP)
 }
 
+/// 꼬리표를 붙여 보낸 Enter 뒤, 하네스가 입력창을 비워 다시 그릴 때까지는 화면의 입력창이 보낸 글 그대로다.
+/// 그 사이 두 번째 Enter 는 빈 입력창에 닿으므로 꼬리표를 다시 붙이면 꼬리표만 한 줄로 나간다.
+const RETAG_GUARD: std::time::Duration = std::time::Duration::from_millis(1500);
+
+fn retag_allowed(tagged_at: Option<std::time::Instant>) -> bool {
+    tagged_at.is_none_or(|at| at.elapsed() >= RETAG_GUARD)
+}
+
 /// 폰·미러가 보낸 키 한 덩이가 Enter 하나이고 입력창에 쓰던 글이 있으면, 그 Enter 앞에 칠 출처 꼬리표(앞 칸 띄움).
 /// 승인·고르기 창·빈 입력창·슬래시 명령에는 붙이지 않는다 — 글자가 메뉴를 고르거나 명령 인자가 된다(`draft` 가 가린다).
 fn enter_tag(frame: &[u8], tag: &str, draft: impl FnOnce() -> bool) -> Option<String> {
@@ -1101,6 +1112,14 @@ mod tests {
         let mut asked = false;
         assert_eq!(super::enter_tag(b"a\r", "⟦폰⟧", || { asked = true; true }), None, "Enter 하나가 아니면 묻지도 않는다");
         assert!(!asked);
+    }
+
+    #[test]
+    fn a_second_enter_right_after_a_tagged_one_is_not_tagged_again() {
+        let now = std::time::Instant::now();
+        assert!(super::retag_allowed(None));
+        assert!(!super::retag_allowed(Some(now)), "보낸 글이 아직 입력창에 보이는 사이");
+        assert!(super::retag_allowed(now.checked_sub(super::RETAG_GUARD)));
     }
 
     #[test]

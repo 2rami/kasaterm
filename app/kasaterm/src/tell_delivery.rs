@@ -417,6 +417,12 @@ fn composer_draft_at(cells: &[Vec<GridCell>], row: usize, col: usize, harness: k
     if draft.starts_with(['/', '!', '#']) {
         return false;
     }
+    // 바로 앞 Enter 가 꼬리표를 쳐 넣고 보낸 뒤, 하네스가 입력창을 비워 다시 그리기 전에 두 번째 Enter 가 오면 화면엔
+    // 보낸 글이 그대로 남아 있다. 그걸 쓰던 글로 읽으면 빈 입력창에 꼬리표만 쳐 넣어 꼬리표 한 줄이 따로 나간다.
+    let tail = draft.trim_end_matches(edge);
+    if tail.ends_with('⟧') && tail.contains('⟦') {
+        return false;
+    }
     // 커서가 마지막 글 줄의 끝 — 글 가운데에서 친 Enter 에 붙이면 꼬리표가 글 가운데 박힌다.
     let last = rows.clone().filter(|&r| cells.get(r).is_some_and(typed)).last();
     last == Some(row) && cells[row].iter().skip(col).all(|cell| edge(cell.ch))
@@ -877,6 +883,8 @@ mod tests {
         assert!(!composer_draft_at(&screen("❯ !ls"), 3, 5, Claude), "셸 명령");
         assert!(!composer_draft_at(&draft, 3, 15, Codex), "하네스와 입력창 모양이 다르면 모른다");
         assert!(!composer_draft_at(&[row("plain shell $ ls")], 0, 16, Claude), "입력창이 없다");
+        assert!(!composer_draft_at(&screen("❯ commit please ⟦미러@맥북⟧"), 3, 26, Claude), "이미 꼬리표가 붙은 글");
+        assert!(!composer_draft_at(&screen("❯ commit please ⟦폰⟧"), 3, 20, Claude), "이미 꼬리표가 붙은 글");
     }
 
     /// 2026-11-18 모모이 칸 실화면: 747자 쪽지가 입력칸을 넘쳐 앞 5줄이 접히고(`↑ 5 more`) `❯` 행이 사라졌다.
