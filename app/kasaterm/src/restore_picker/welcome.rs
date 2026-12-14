@@ -295,11 +295,11 @@ pub(super) fn paint(
             label(
                 g,
                 (l.preview.0, l.preview.1 + 43.0, l.preview.2, 16.0),
-                if row.folder.is_empty() {
+                row.resume.as_deref().unwrap_or(if row.folder.is_empty() {
                     "작업 폴더 기록 없음"
                 } else {
                     &row.folder
-                },
+                }),
                 11.5,
                 false,
                 theme::text_mute(),

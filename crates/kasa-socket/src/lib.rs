@@ -43,6 +43,8 @@ pub mod server;
 pub mod sessions;
 pub mod session_storage;
 pub mod shared_rooms;
+/// 재시작 복원 도우미 `kasaterm-cli resume-exec` — 소유자 전용 표를 읽고 지운 뒤 argv 그대로 exec.
+pub mod resume_exec;
 /// 칸에 쳐 넣는 명령 줄을 그 칸 셸(POSIX·fish·PowerShell·cmd) 문법으로.
 pub mod shell_line;
 pub mod transport;

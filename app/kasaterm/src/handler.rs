@@ -7302,6 +7302,7 @@ impl ApplicationHandler<UserEvent> for App {
             });
         }
         self.refresh_registered_servers();
+        self.refresh_program_resume();
         self.tick_restore_progress();
         self.tick_migrate_handoff();
         self.tick_transfer_launches();

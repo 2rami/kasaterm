@@ -167,6 +167,7 @@
 
 새 App 메서드 추가 시 도메인 맞는 모듈에. 다른 모듈/crate root 에서 호출되면 `pub(crate)`. 상세 [[reference_kasaterm_main_module_split]].
 
+- `program_resume.rs` — 셸 칸 프로그램 재시작 복원: 설정 규칙(`program_resume`, 기본 꺼짐)·저장(`saved`)·복원 판정(`plan_saved`)·고르기 화면 미리 보기·주인 끝남 정리(`refresh_program_resume`). 감지 규칙은 `program_resume/detect.rs`, OSC 7577 받기는 `kasa_pty` `state/resume.rs`, 실행은 `kasaterm-cli resume-exec`(`kasa_socket::resume_exec`). 정본 `docs/program-resume.md`.
 - `restore_picker.rs` — 복원 선택 상태·키보드와 방·탭 상세 목록. `restore_picker/welcome.rs`는 작은 얼굴 카드·페이지 이동·작업 미리보기를 그린다. `session/restore_selection.rs`는 저장 정보의 표시 모델, `session/local_restore.rs`는 선택한 탭의 배치 재구성과 미선택 작업의 보류 기록을 맡는다.
 
 - `design_study.rs` · `design_study/style.rs` — 전면 개편 A/B/C 네이티브 비교 시안. 격리 검증 환경에서만 진입하며, 페이지·색·선택 값은 메모리에만 두고 실제 설정이나 세션에 반영하지 않는다.

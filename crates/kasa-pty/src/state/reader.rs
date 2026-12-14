@@ -195,6 +195,7 @@ pub(super) fn spawn_reader_thread(
     shell_editor: Arc<std::sync::atomic::AtomicU8>,
     output_beats: Arc<Mutex<VecDeque<Instant>>>,
     parsed_generation: Option<Arc<std::sync::atomic::AtomicU64>>,
+    resume: Option<Arc<super::resume::Inbox>>,
 ) -> std::thread::JoinHandle<()> {
     std::thread::spawn(move || {
         use unicode_normalization::UnicodeNormalization;
@@ -370,6 +371,7 @@ pub(super) fn spawn_reader_thread(
             }
 
             shell_editor.feed(&buf[..n]);
+            if let Some(inbox) = &resume { inbox.feed(&buf[..n]); }
             // NFC-normalize so decomposed Hangul (NFD jamo) collapses to
             // precomposed syllables before alacritty stores them. Pure-ASCII
             // batches (the common case — TUI rendering, ANSI control flow)

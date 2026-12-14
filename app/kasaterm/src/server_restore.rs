@@ -91,7 +91,7 @@ fn cmd_helper_script(cwd: &str, command: &str) -> String {
     )
 }
 
-fn contains_literal_secret(command: &str) -> bool {
+pub(crate) fn contains_literal_secret(command: &str) -> bool {
     let lowered = command.to_ascii_lowercase();
     if [
         "sk-",

@@ -74,6 +74,7 @@ mod pane_shims;
 mod shell_picker;
 mod spawn_env;
 mod server_restore;
+mod program_resume;
 mod session_transfer;
 mod confirm_card;
 mod drag_transfer;
@@ -4827,6 +4828,8 @@ pub(crate) enum SettingsAction {
     /// 최소 대비 프리셋 이름 (`theme::CONTRAST_PRESETS`).
     MinContrast(&'static str),
     ToggleFileTree,
+    /// 재시작 뒤 같은 칸에서 다시 켤 프로그램 규칙 하나를 켜고 끈다.
+    ProgramResume(crate::program_resume::Kind),
     /// 날씨 페이지의 한 번 누름.
     Weather(crate::weather::model::Change),
     /// Editor autosave quiet period in ms; 0 = off.

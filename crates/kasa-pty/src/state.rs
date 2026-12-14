@@ -17,7 +17,7 @@
 //! `lifecycle`(띄우기·입양·닫기) · `reader`(읽기 스레드) · `vt`(파서·답장·호스트 색) ·
 //! `grid`(격자 → 행·ANSI) · `screen`(읽기·구독 API) · `viewport`(크기의 주인) · `input`(쓰기 관문) ·
 //! `blocks`(OSC 133) · `inline`(OSC 1337·kitty 그림) · `program_status`(OSC 7501 상태 보고) ·
-//! `process`·`agents`(프로세스·에이전트 감지) · `registry`(세션 등록부).
+//! `resume`(OSC 7577 재시작 보고) · `process`·`agents`(프로세스·에이전트 감지) · `registry`(세션 등록부).
 
 use std::time::Instant;
 use alacritty_terminal::event::{Event as AlacEvent, EventListener, WindowSize};
@@ -54,6 +54,7 @@ mod inline;
 mod process;
 mod agents;
 mod program_status;
+mod resume;
 #[cfg(test)]
 mod test_support;
 
@@ -70,6 +71,7 @@ pub use program_status::{BlockedKind, ProgramReport, ProgramState};
 pub(crate) use inline::{b64_decode, png_size};
 pub(crate) use process::{process_cmdline, process_env_vars};
 pub use process::input_shell_pid;
+pub use resume::{ResumeRecord, TOKEN_ENV as RESUME_TOKEN_ENV};
 use agents::AgentsViewCache;
 use inline::InlineImgs;
 use program_status::ProgramStatus;
@@ -257,4 +259,6 @@ pub struct PtySession {
     /// 사람이 무언가를 **누른** 마지막 시각 — `last_input` 에서 포커스·휠·호버 리포트를 뺀 것.
     /// 엔진이 승인 창의 답을 알리지 않아, 창이 뜬 뒤 칸에 들어온 이 입력이 「답했다」의 증거다.
     last_key: Mutex<Option<Instant>>,
+    /// OSC 7577 받은편지함. 이 기기가 PTY 를 가진 칸(Local)만 있다 — 거울·입양 칸은 토큰을 모르니 받지 않는다.
+    resume: Option<Arc<resume::Inbox>>,
 }

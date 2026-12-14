@@ -5395,6 +5395,16 @@ pub fn write_session_state(state: &serde_json::Value) {
     let _ = write_session_state_checked(state);
 }
 
+/// 다른 사용자가 못 읽는 새 파일로 쓴다 — 세션 저장본에는 재시작 때 저절로 돌 명령(`resume`·`server`)이 실린다.
+pub(crate) fn write_private_file(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    options.open(path)?.write_all(bytes)
+}
+
 pub(crate) fn write_session_state_checked(state: &serde_json::Value) -> anyhow::Result<()> {
     use std::io::Write;
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
@@ -5403,7 +5413,12 @@ pub(crate) fn write_session_state_checked(state: &serde_json::Value) -> anyhow::
     let seq = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let tmp = path.with_extension(format!("json.{}.{}.tmp", std::process::id(), seq));
     let result = (|| -> anyhow::Result<()> {
-        let mut file = std::fs::OpenOptions::new().write(true).create_new(true).open(&tmp)?;
+        let mut options = std::fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        // `write_private_file` 과 같은 까닭 — 다른 사용자가 못 읽게(OSC 7577 명세 MUST).
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+        let mut file = options.open(&tmp)?;
         file.write_all(state.to_string().as_bytes())?;
         file.sync_all()?;
         drop(file);

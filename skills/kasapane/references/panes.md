@@ -38,3 +38,4 @@ ssh 가 막혀도 카사넷 길로 그 기기 셸을 쓸 수 있다. 사람이 �
 - 실제 모니터는 `app screen [--machine 기기] [--display 번호] --out /새/경로.jpg`로 한 장 본다. 화면 기록 권한은 OS가 관리하고, 그 기기 앱에 권한이 없으면 409로 거절된다.
 - 복원은 `app restore … --expect <방금 inspect의 revision>`, 재시작과 자동 복원은 `app restart … --expect <revision>`이다. 사용자가 허락한 시점에 실행하고 이미 받은 승인을 되묻지 않는다. 바쁜 작업 중단을 허락받았으면 `--interrupt`를 붙인다. 미저장 문서는 이 옵션으로도 넘지 못한다.
 - 재시작 응답의 job_id를 `app-restart status`로 확인하고 새 앱의 `app inspect`로 복원 완료를 확인한다. 대화 복원과 중단된 작업의 자동 재개는 다르다. `app update-check … --expect <revision>`은 표준 업데이트 창만 연다. 상세 계약은 `docs/app-controls.md`다.
+- 셸 칸의 ssh·편집기·`tail -f`·개발 서버·OSC 7577 로 알린 프로그램은 사람이 설정에서 켠 규칙만 재시작 뒤 다시 켜진다(기본 꺼짐). 무엇이 다시 켜질지는 `app restore`의 항목 `resume`에 보인다. 칸에 찍히는 `kasaterm-cli resume-exec <id>`는 앱이 친 한 줄이라 손대지 않는다. 상세는 `docs/program-resume.md`다.

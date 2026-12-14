@@ -12,6 +12,8 @@ pub(crate) struct Row {
     pub group: usize,
     pub tab: usize,
     pub hidden: bool,
+    /// 이 칸에서 다시 켤 프로그램(escape 한 명령과 할지 말지).
+    pub resume: Option<String>,
 }
 
 #[derive(Clone, Debug)]
@@ -122,12 +124,14 @@ impl Plan {
     fn surface(&mut self, rec: &Value, group: usize, tab: usize, hidden: bool) {
         let agent = agent_kind(rec);
         let item = super::restore_dialog::Item::from_record(rec, agent.is_some());
+        let resume = crate::program_resume::preview(rec);
         let kind = match agent {
             Some("claude") => "Claude".into(),
             Some("codex") => "Codex".into(),
             Some(other) => other.to_owned(),
             None if rec.get("web_url").is_some() => "웹".into(),
             None if rec.get("server").is_some() => "서버".into(),
+            None if resume.is_some() => "프로그램".into(),
             None => "터미널".into(),
         };
         let folder = text(rec, "cwd").unwrap_or("").to_owned();
@@ -137,9 +141,15 @@ impl Plan {
             .map(str::to_owned)
             .unwrap_or_else(|| {
                 let project = folder.rsplit(['/', '\\']).find(|s| !s.is_empty());
+                // 다시 켤 프로그램이 있으면 「프로그램」보다 그 이름(`vim`·`ssh`)이 무엇인지 가른다.
+                let what = agent
+                    .is_none()
+                    .then(|| crate::program_resume::preview_program(rec))
+                    .flatten()
+                    .unwrap_or_else(|| kind.clone());
                 project
-                    .map(|p| format!("{p} · {kind}"))
-                    .unwrap_or_else(|| kind.clone())
+                    .map(|p| format!("{p} · {what}"))
+                    .unwrap_or(what)
             });
         let mut identity = if hidden { format!("직접 숨김 · {kind}") } else { kind.clone() };
         if agent.is_some() {
@@ -151,6 +161,7 @@ impl Plan {
             identity.push_str(&format!(" · {pane}"));
         }
         let mut details = Vec::new();
+        details.extend(resume.clone());
         if let Some(model) = text(rec, "model") {
             details.push(model.to_owned());
         }
@@ -171,6 +182,7 @@ impl Plan {
             group,
             tab,
             hidden,
+            resume,
         });
     }
 }

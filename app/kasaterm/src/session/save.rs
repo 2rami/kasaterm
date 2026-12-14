@@ -534,6 +534,10 @@ impl App {
             obj.insert("session_id".into(), serde_json::Value::Null);
             obj.remove("was_claude");
             obj.remove("character");
+        } else if !restores_agent {
+            if let Some(resume) = pty.get(surface).and_then(|session| crate::program_resume::saved(session)) {
+                obj.insert(crate::program_resume::SAVE_KEY.into(), resume);
+            }
         }
     }
 

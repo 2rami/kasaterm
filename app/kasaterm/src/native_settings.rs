@@ -910,6 +910,7 @@ pub(crate) struct Snapshot {
     pub(crate) file_open_mode: String,
     pub(crate) file_open_app: String,
     pub(crate) file_open_cmd: String,
+    pub(crate) program_resume: crate::program_resume::Rules,
     character_user_name: String,
     /// 지금 테마가 사람을 부르는 기본 호칭(명단의 `user_title`). 「부를 이름」을 비우면 이것으로 부른다.
     user_title: String,
@@ -1182,6 +1183,7 @@ impl App {
             file_open_mode: self.set_file_open_mode.clone(),
             file_open_app: self.set_file_open_app.clone(),
             file_open_cmd: self.set_file_open_cmd.clone(),
+            program_resume: crate::program_resume::rules(),
             character_user_name: if self.settings_input == Some(SettingsInput::CharacterUserName) {
                 self.character_user_name_draft.clone()
             } else {
@@ -4634,6 +4636,34 @@ fn paint_claude(
     section_title(g, x, *y, "에이전트 기본값", "새로 띄우는 Claude와 Codex 작업에 적용됩니다");
     *y += 54.0;
     paint_setup_section(g, s, hits, x, y, w, 2);
+    *y += 18.0;
+    section_title(g, x, *y, "재시작 때 다시 켤 프로그램", "");
+    *y += 54.0;
+    paint_program_resume(g, s, hits, x, y, w);
+}
+
+/// 에이전트 밖의 프로그램을 재시작 뒤 같은 칸에서 다시 켜는 규칙. 사람 권한으로 저절로 도는 명령이라 모두 꺼진 채
+/// 시작한다. 에이전트(claude·codex·agy)는 위 계정·기본값 길로 늘 이어지므로 여기 없다(docs/program-resume.md).
+fn paint_program_resume(g: &mut gpu::GpuRenderer, s: &Snapshot, hits: &mut Vec<Hit>, x: f32, y: &mut f32, w: f32) {
+    use crate::program_resume::Kind;
+    for kind in Kind::ALL {
+        let rule = s.program_resume.get(kind);
+        let mut hint = kind.hint().to_string();
+        if !rule.dirs.is_empty() {
+            hint.push_str(&format!(" · 폴더 {}", rule.dirs.join(", ")));
+        }
+        if !rule.drop.is_empty() {
+            hint.push_str(&format!(" · 빼는 플래그 {}", rule.drop.join(" ")));
+        }
+        toggle_row_hint(g, s, hits, x, y, w, kind.label(), &hint, rule.on, SettingsAction::ProgramResume(kind));
+    }
+    plain_hint(
+        g,
+        x,
+        y,
+        w,
+        "켠 것만 앱을 다시 켠 뒤 같은 칸에서 실행합니다. 폴더 제한과 뺄 플래그는 settings.json 의 program_resume 에 적습니다.",
+    );
 }
 
 /// 계정 칸. KASA 계정과 로그인 방법이다. 코딩 에이전트 로그인은 「코딩 에이전트」, Face ID 로 허락할 폰은

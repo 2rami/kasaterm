@@ -39,7 +39,7 @@ impl State {
     pub(crate) fn control_view(&self) -> Value {
         json!({"selected_count":self.count(), "hidden_selected_count":self.hidden_count(), "items": self.plan.rows.iter().enumerate().map(|(i, row)|
             json!({"index":i, "title":row.title, "kind":row.kind, "character":row.character,
-                "selected":self.selected[i], "group":row.group, "hidden":row.hidden})).collect::<Vec<_>>()})
+                "selected":self.selected[i], "group":row.group, "hidden":row.hidden, "resume":row.resume})).collect::<Vec<_>>()})
     }
 
     fn count(&self) -> usize {
@@ -638,11 +638,11 @@ fn paint_selection(
                 label(
                     g,
                     (left, ry + 49.0, width, 16.0),
-                    if row.folder.is_empty() {
+                    row.resume.as_deref().unwrap_or(if row.folder.is_empty() {
                         "작업 폴더 기록 없음"
                     } else {
                         &row.folder
-                    },
+                    }),
                     11.5,
                     false,
                     theme::text_mute(),

@@ -104,6 +104,7 @@ struct Launch {
     io: SessionIo,
     shell_pid: Option<u32>,
     tty_short: Option<String>,
+    resume: Option<Arc<super::resume::Inbox>>,
 }
 
 impl Wiring {
@@ -183,6 +184,7 @@ impl Wiring {
             Arc::clone(&shell_editor),
             Arc::clone(&output_beats),
             l.parsed_generation,
+            l.resume.clone(),
         );
         #[cfg(windows)]
         if let (SessionIo::Local { .. }, Some(pid)) = (&l.io, l.shell_pid) {
@@ -231,6 +233,7 @@ impl Wiring {
             output_beats,
             last_input: Mutex::new(None),
             last_key: Mutex::new(None),
+            resume: l.resume,
         }
     }
 }
@@ -411,6 +414,9 @@ impl PtySession {
         for (k, v) in &opts.env {
             cmd.env(k, v);
         }
+        // 칸마다 새 토큰 — 부르는 쪽 env 나 앱이 물려받은 값으로 덮이지 않게 맨 뒤에 둔다.
+        let resume_token = super::resume::new_token();
+        cmd.env(super::resume::TOKEN_ENV, &resume_token);
         let child = pair
             .slave
             .spawn_command(cmd)
@@ -468,6 +474,7 @@ impl PtySession {
                 poll_fd,
                 parsed_generation: None,
                 io: SessionIo::Local { master, child: Arc::new(Mutex::new(child)) },
+                resume: Some(Arc::new(super::resume::Inbox::new(resume_token).bind(shell_pid, tty_short.clone()))),
                 shell_pid,
                 tty_short,
             },
@@ -501,6 +508,7 @@ impl PtySession {
                 io: SessionIo::External { on_resize: io.on_resize },
                 shell_pid: None,
                 tty_short: None,
+                resume: None,
             },
         ))
     }
@@ -541,6 +549,7 @@ impl PtySession {
                 io: SessionIo::Adopted { fd, child_pid },
                 shell_pid: child_pid,
                 tty_short: None,
+                resume: None,
             },
         ))
     }

@@ -272,6 +272,90 @@ pub fn process_env_var(pid: u32, key: &str) -> Option<String> {
     process_env_vars(pid, &[key]).remove(key)
 }
 
+/// 프로세스 하나의 짧은 신원 — 재시작 복원이 보고의 주인과 칸의 전경 작업을 가릴 때 쓴다.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ProcBrief {
+    pub ppid: u32,
+    /// 주인 uid. 모르는 플랫폼(Windows)은 None.
+    pub uid: Option<u32>,
+    /// 시작 시각(플랫폼 단위 그대로). 같은 pid 를 다른 프로세스가 물려받았는지 가른다.
+    pub started: Option<u64>,
+    /// 커널이 아는 짧은 실행 이름.
+    pub name: String,
+    pub pgid: Option<u32>,
+    /// 이 프로세스가 붙은 터미널의 전경 프로세스 묶음.
+    pub tpgid: Option<u32>,
+}
+
+#[cfg(target_os = "macos")]
+pub fn proc_brief(pid: u32) -> Option<ProcBrief> {
+    let mut info: libc::proc_bsdinfo = unsafe { std::mem::zeroed() };
+    let size = std::mem::size_of::<libc::proc_bsdinfo>() as libc::c_int;
+    let got = unsafe {
+        libc::proc_pidinfo(pid as libc::c_int, libc::PROC_PIDTBSDINFO, 0, (&mut info as *mut libc::proc_bsdinfo).cast(), size)
+    };
+    if got != size {
+        return None;
+    }
+    let raw: Vec<u8> = info.pbi_comm.iter().take_while(|&&c| c != 0).map(|&c| c as u8).collect();
+    Some(ProcBrief {
+        ppid: info.pbi_ppid,
+        uid: Some(info.pbi_uid),
+        started: Some(info.pbi_start_tvsec.saturating_mul(1_000_000).saturating_add(info.pbi_start_tvusec)),
+        name: String::from_utf8_lossy(&raw).into_owned(),
+        pgid: Some(info.pbi_pgid),
+        tpgid: (info.e_tpgid > 0).then_some(info.e_tpgid),
+    })
+}
+
+#[cfg(target_os = "linux")]
+pub fn proc_brief(pid: u32) -> Option<ProcBrief> {
+    use std::os::unix::fs::MetadataExt;
+    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    let (open, close) = (stat.find('(')?, stat.rfind(')')?);
+    // 괄호 뒤는 3번째 칸(상태)부터다 — ppid 4, pgrp 5, tpgid 8, starttime 22.
+    let rest: Vec<&str> = stat.get(close + 1..)?.split_whitespace().collect();
+    Some(ProcBrief {
+        ppid: rest.get(1)?.parse().ok()?,
+        uid: Some(std::fs::metadata(format!("/proc/{pid}")).ok()?.uid()),
+        started: rest.get(19).and_then(|s| s.parse().ok()),
+        name: stat.get(open + 1..close)?.to_string(),
+        pgid: rest.get(2).and_then(|s| s.parse().ok()),
+        tpgid: rest.get(5).and_then(|s| s.parse::<i64>().ok()).filter(|v| *v > 0).map(|v| v as u32),
+    })
+}
+
+#[cfg(windows)]
+pub fn proc_brief(pid: u32) -> Option<ProcBrief> {
+    let (_, ppid, name) = crate::state::fresh_process_table().into_iter().find(|(p, _, _)| *p == pid)?;
+    Some(ProcBrief { ppid, name, ..ProcBrief::default() })
+}
+
+#[cfg(all(unix, not(any(target_os = "macos", target_os = "linux"))))]
+pub fn proc_brief(_pid: u32) -> Option<ProcBrief> {
+    None
+}
+
+/// pid 의 argv 를 낱낱으로. 모르는 플랫폼(Windows 는 명령줄이 한 줄뿐이다)은 None.
+pub fn process_argv(pid: u32) -> Option<Vec<String>> {
+    #[cfg(target_os = "macos")]
+    {
+        procargs(pid).map(|(argv, _)| argv).filter(|argv| !argv.is_empty())
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let raw = std::fs::read(format!("/proc/{pid}/cmdline")).ok()?;
+        let raw = raw.strip_suffix(&[0]).unwrap_or(&raw);
+        let argv: Vec<String> = raw.split(|&b| b == 0).map(|s| String::from_utf8_lossy(s).into_owned()).collect();
+        (!raw.is_empty()).then_some(argv)
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    {
+        let _ = pid;
+        None
+    }
+}
+
 /// pid 가 아직 살아 있나. 0 은 늘 거짓이다 — 유닉스 `kill(0, 0)` 은 내 프로세스 묶음 전체에 묻는 꼴이라 참이 된다.
 pub fn pid_alive(pid: u32) -> bool {
     pid != 0 && !wait_exit(pid, std::time::Duration::ZERO)

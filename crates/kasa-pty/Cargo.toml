@@ -33,6 +33,10 @@ memchr = "2"
 image.workspace = true
 # kitty 그림 프로토콜의 `o=z`(zlib) 본문 풀기. png 가 이미 끌어오는 판이다.
 miniz_oxide.workspace = true
+# OSC 7577 재시작 보고 — 칸마다 새 토큰(uuid 의 OS 난수)과 보고의 mac(sha256), argv 의 base64.
+uuid.workspace = true
+sha2.workspace = true
+base64.workspace = true
 
 # Windows has no `ps`: enumerate the process table (pid/ppid/exe name) via a
 # Toolhelp snapshot, and read a single process's argv out of its PEB over

@@ -1087,6 +1087,9 @@ impl App {
                 self.set_file_open_app = name;
                 self.settings_save();
             }
+            SettingsAction::ProgramResume(kind) => {
+                crate::program_resume::set_on(kind, !crate::program_resume::rules().get(kind).on);
+            }
             SettingsAction::ToggleFileTree => {
                 self.set_file_tree_default = !self.set_file_tree_default;
                 self.settings_save();

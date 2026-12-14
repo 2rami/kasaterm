@@ -150,6 +150,8 @@ pub(crate) fn scrub_inherited_claude_markers() {
     for k in CLAUDE_MARKER_ENV {
         std::env::remove_var(k);
     }
+    // 바깥 터미널 칸의 재시작 토큰. 칸마다 새로 만들어 주므로 앱이 띄우는 다른 자식에게 새면 안 된다.
+    std::env::remove_var(kasa_pty::RESUME_TOKEN_ENV);
 }
 
 /// 패닉을 파일로 남긴다 — Finder 로 뜬 앱은 stderr 가 버려져서, 패닉으로 죽으면

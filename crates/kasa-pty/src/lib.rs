@@ -24,8 +24,8 @@ pub use host::{set_host_policy, ClipboardSink, HostPolicy};
 pub use kitty::{cell_pixels, set_cell_pixels};
 pub use layout::{bento, bento_shape, fleet, fleet_capacity, Bento, Divider, PtyLayout, SplitDir};
 pub use procinfo::{
-    bundled_conpty_loaded, pid_alive, process_cmdline, process_env_var, process_env_vars, runs_on_tty, terminate_pid,
-    wait_exit,
+    bundled_conpty_loaded, pid_alive, proc_brief, process_argv, process_cmdline, process_env_var, process_env_vars,
+    runs_on_tty, terminate_pid, wait_exit, ProcBrief,
 };
 #[cfg(windows)]
 pub use procinfo::open_files;
@@ -35,5 +35,5 @@ pub use state::{
     process_table, process_table_shared, fresh_process_table,
     register_session, set_host_colors, AgentKind, AgentSpec, BlockedKind, CommandBlock, ProgramReport, ProgramState, PromptAnchor, PtyOptions,
     AGENT_TABLE,
-    PtySession, ViewerRevision, ViewerSnapshot,
+    PtySession, ResumeRecord, RESUME_TOKEN_ENV, ViewerRevision, ViewerSnapshot,
 };

@@ -358,9 +358,9 @@ impl App {
                 .duration_since(std::time::UNIX_EPOCH)
                 .map(|d| d.as_secs())
                 .unwrap_or(0);
-            let _ = std::fs::write(
-                dir.join(format!("session-restored-{ts}.json")),
-                original.to_string(),
+            let _ = crate::socket::write_private_file(
+                &dir.join(format!("session-restored-{ts}.json")),
+                original.to_string().as_bytes(),
             );
             let _ = kasa_socket::session_storage::prune_restored(&dir, 5);
         }
@@ -1207,6 +1207,9 @@ impl App {
             self.pending_restores.push((session, cmd, at));
         } else {
             self.restore_server(&id, &session, rec);
+            if rec.get("server").is_none() {
+                self.restore_program(&id, &session, rec);
+            }
             if let Some(target) = attach_target {
                 self.restore_attach(&id, target);
             }

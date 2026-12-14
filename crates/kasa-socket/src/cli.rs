@@ -108,6 +108,10 @@ pub fn main() {
 
 fn run() -> Result<Option<Response>> {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
+    // 앱이 재시작 복원으로 칸에 친 줄. 소켓·`--api` 를 거치지 않고, 성공하면 이 프로세스가 그 프로그램이 된다.
+    if args.first().is_some_and(|a| a == "resume-exec") {
+        return Err(crate::resume_exec::run(&args[1..]));
+    }
     if let Some(target) = parse_api_target(&mut args)? { let _ = API_TARGET.set(target); }
     if let Some(help) = session_move::help_for(&args) {
         eprintln!("{help}");
@@ -2113,6 +2117,9 @@ const HELP_GROUPS: &[(&str, &[&str])] = &[
         "agent-plan [--machine ID]                전체 로그인 계정의 사용량으로 새 세션 계획 조회",
         "app inspect|screen|restore|restart|update-check [--machine 기계] …  현재 화면·복원·재시작 (guide panes)",
         "app-restart plan|run|status …            기기 앱 재시작 계획·실행",
+    ]),
+    ("재시작 복원 (앱이 칸에 친다)", &[
+        "resume-exec <id>                          앱이 남긴 0600 기록을 읽고 지운 뒤 그 argv 를 그대로 실행(docs/program-resume.md)",
     ]),
     ("훅 (claude 훅이 부른다)", &[
         "bind-transcript <path> · attention [--surface %N] [사유]",
