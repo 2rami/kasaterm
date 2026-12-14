@@ -6,7 +6,15 @@
 
 Python 환경에 Python-Markdown이 필요하다. `python3 docs/legal/build-site.py <출력-폴더>`로 정적 파일을 생성한다. 출력 폴더의 내용만 ZIP으로 묶어 Cloudflare Pages의 KASA 공개 사이트에 프로덕션 배포한다. 루트와 `/terms/`, `/privacy/`, `/en/`, `/en/terms/`, `/en/privacy/`가 로그인 없이 HTTPS 200을 반환하고 언어 전환과 홈·문서 링크가 맞는지 검사한다.
 
-홈페이지의 츠유·아메 원화와 모바일 아이콘은 `mobile/` 자산을, 카사텀 화면과 런처 아이콘은 2rami.dev 포트폴리오에 공개한 이미지를 사용한다. Pretendard는 앱과 같은 글꼴을 WOFF2로 변환해 사이트에서 직접 제공한다.
+홈페이지는 [2rami.dev 자기소개](https://2rami.dev/whoami)의 어두운 바탕, 민트색 터미널 프롬프트, 타이포그래피를 참조한다. 카사텀 화면은 2rami.dev 포트폴리오에서, 모바일 화면은 검증용 이미지 `mobile/test/goldens/hub_minimap.png`에서, 런처 화면은 격리된 앱 실행에서 가져왔다. Inter와 Pretendard는 사이트에서 직접 제공한다.
+
+## 메인 일러스트레이션
+
+내장 ImageGen으로 `mobile/assets/original/umbrella-pair.png`를 캐릭터 정체성 참고로 사용했다. 게시용 이미지는 [assets/hero-rain.webp](assets/hero-rain.webp)다.
+
+```text
+Use case: illustration-story. Create a new wide editorial hero illustration for the KASA product site, with the supplied original mascot pair as an identity reference. The exact same two KASA mascots must be immediately recognizable: Tsuyu on the left has ice-blue long side ponytails, straight bangs, two lavender bows, blue eyes, a white sailor dress with pale blue bow and dark mary janes. Ame on the right has pale warm-blonde twin buns, yellow bows, amber eyes, a matching white sailor dress with a pale yellow bow and dark mary janes. They share their single familiar umbrella, half ice blue on the left and half pale lemon on the right, with a simple charcoal handle. Use the same cute, small, round-faced chibi proportions and clear inked silhouettes as the reference. Reimagine their poses naturally, standing side by side under the umbrella, with slightly different expressions but matched facial drawing, line weight and finish. A calm midnight rain scene: near-black charcoal background, quiet teal light reflecting on black wet pavement, very sparse rain and reflected ripples, restrained hints of aqua and amber, subtle film grain. Foreground characters brightly legible and crisply painted with editorial-quality cel shading and restrained soft highlights. Treat the night setting as breathing room, no buildings, excessive glow or scenery. Wide horizontal composition around 3:2, centered pair at human focal scale, umbrella apex, feet and subtle reflection completely inside the image, with generous safe margins on every edge for mobile adaptation. No typography, lettering, symbols, logos, frames, other characters or props. This is an illustration to sit inside a charcoal terminal-themed homepage; make the backdrop dark and the reference mascot identities exact.
+```
 
 ## 현행 코드의 근거
 

@@ -12,21 +12,22 @@ from markdown import Markdown
 SOURCE = Path(__file__).resolve().parent
 ORIGIN = "https://kasa.page"
 PRODUCTS = (
-    ("KasaTerm", "/assets/terminal.webp", 768, 589, "https://github.com/2rami/kasaterm"),
-    ("KASA Mobile", "/assets/mobile.webp", 300, 300, "https://github.com/2rami/kasaterm/blob/main/docs/ios-adhoc-install.md"),
-    ("KasaLauncher", "/assets/launcher.webp", 300, 300, "https://github.com/2rami/kasalauncher/releases/latest"),
+    ("KasaTerm", "terminal", "/assets/terminal.webp", 768, 589, "https://github.com/2rami/kasaterm"),
+    ("KASA Mobile", "mobile", "/assets/mobile-screen.webp", 390, 520, "https://github.com/2rami/kasaterm/blob/main/docs/ios-adhoc-install.md"),
+    ("KasaLauncher", "launcher", "/assets/launcher-screen.webp", 640, 1203, "https://github.com/2rami/kasalauncher/releases/latest"),
 )
 LANGUAGES = {
     "ko": {
         "terms": "이용약관",
         "privacy": "개인정보처리방침",
         "home": "KASA",
-        "account": "카사 계정으로 데스크톱과 폰을 연결하고, 기기 간 작업과 설정을 이어서 사용하세요.",
+        "account_label": "카사 계정",
+        "account": "데스크톱의 작업을 폰에서 확인하고, 런처에서 카사 앱을 관리하세요.",
         "apps": "카사 앱",
         "navigation": "주 메뉴",
         "contents": "이 문서에서",
         "skip": "본문으로 건너뛰기",
-        "art": "우산을 함께 쓰는 카사의 츠유와 아메",
+        "art": "빗속에서 우산을 함께 쓰는 카사의 츠유와 아메",
         "products": (
             ("터미널과 코딩 에이전트 작업을 한곳에서 관리하는 데스크톱 앱", "GitHub에서 보기"),
             ("폰에서 데스크톱의 작업을 확인하고 승인하는 모바일 앱", "iPhone 설치 안내"),
@@ -37,12 +38,13 @@ LANGUAGES = {
         "terms": "Terms of Service",
         "privacy": "Privacy Policy",
         "home": "KASA",
-        "account": "Use your KASA Account to connect your desktop and phone, pick up your work, and sync selected settings.",
+        "account_label": "KASA Account",
+        "account": "Follow your desktop work on your phone and manage your KASA apps from the launcher.",
         "apps": "KASA apps",
         "navigation": "Main menu",
         "contents": "On this page",
         "skip": "Skip to content",
-        "art": "KASA characters Tsuyu and Ame sharing an umbrella",
+        "art": "KASA characters Tsuyu and Ame sharing an umbrella in the rain",
         "products": (
             ("A desktop terminal for managing sessions and coding agents", "View on GitHub"),
             ("View and approve work on your desktop from your phone", "iPhone installation guide"),
@@ -59,8 +61,8 @@ def route(language, page):
 
 def home_content(labels):
     cards = []
-    for (name, image, width, height, url), (description, action) in zip(PRODUCTS, labels["products"]):
-        cards.append(f"""    <article class="product">
+    for (name, product, image, width, height, url), (description, action) in zip(PRODUCTS, labels["products"]):
+        cards.append(f"""    <article class="product product-{product}">
       <div class="product-image">
         <img src="{image}" width="{width}" height="{height}" alt="" loading="lazy">
       </div>
@@ -72,12 +74,13 @@ def home_content(labels):
     cards_html = "\n".join(cards)
     return f"""  <section class="hero">
     <div class="hero-copy">
+      <p class="prompt"><span aria-hidden="true">~/kasa <b>$</b></span> {labels['account_label']}</p>
       <h1>KASA<span aria-hidden="true">.</span></h1>
-      <p>{labels['account']}</p>
+      <p class="hero-detail">{labels['account']}</p>
       <a class="primary-link" href="#apps">{labels['apps']}<span aria-hidden="true"> ↓</span></a>
     </div>
     <div class="hero-art">
-      <img src="/assets/umbrella-pair.webp" width="585" height="646" alt="{labels['art']}" fetchpriority="high">
+      <img src="/assets/hero-rain.webp" width="1200" height="800" alt="{labels['art']}" fetchpriority="high">
     </div>
   </section>
   <section class="apps" id="apps" aria-labelledby="apps-title">
@@ -123,9 +126,9 @@ def write_page(output, language, page, content, stylesheet):
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{title}</title>
-  <meta name="theme-color" content="#deeae5">
+  <meta name="theme-color" content="#0f0f0f">
   <meta property="og:title" content="{title}">
-  <meta property="og:image" content="{ORIGIN}/assets/umbrella-pair.webp">
+  <meta property="og:image" content="{ORIGIN}/assets/hero-rain.webp">
   <link rel="icon" type="image/png" href="/assets/kasa-icon.png">
   <link rel="stylesheet" href="{stylesheet}">
   <link rel="canonical" href="{ORIGIN}{path}">
@@ -138,6 +141,7 @@ def write_page(output, language, page, content, stylesheet):
     <nav class="nav-inner" aria-label="{labels['navigation']}">
       <a class="wordmark" href="{route(language, 'home')}"><span class="mark" aria-hidden="true"></span>KASA</a>
       <div class="nav-links">
+        <a class="apps-nav" href="{route(language, 'home')}#apps">{labels['apps']}</a>
         <a href="{terms}"{' aria-current="page"' if page == 'terms' else ''}>{labels['terms']}</a>
         <a href="{privacy}"{' aria-current="page"' if page == 'privacy' else ''}>{labels['privacy']}</a>
         <a class="language" lang="{alternate}" hreflang="{alternate}" href="{route(alternate, page)}">{alt_label}</a>
