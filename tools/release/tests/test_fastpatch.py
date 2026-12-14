@@ -1219,7 +1219,8 @@ class LocalFixture(Fixture):
     def setUp(self):
         super().setUp()
         self.ci_signing = "local"
-        self.tools = {**self.tools, "security": {"path": "security"}, "xcrun": {"path": "xcrun"}, "ditto": {"path": "ditto"}}
+        self.tools = {**self.tools, "security": {"path": "security"}, "xcrun": {"path": "xcrun"}, "ditto": {"path": "ditto"},
+                      "xattr": {"path": "xattr"}}
         (self.work / ".github/workflows/release.yml").write_text(LOCAL_WORKFLOW)
         bake = self.work / "scripts/build-app.sh"
         bake.write_text(bake.read_text() + "KASATERM_SIGN_HARDENED\n")
@@ -1288,6 +1289,12 @@ class LocalFixture(Fixture):
             with open(stage / "kasaterm.app/Contents/Info.plist", "rb") as fh:
                 version = plistlib.load(fh)["CFBundleShortVersionString"]
             dmg.write_bytes(f"dmg|{version}|{time.time_ns()}".encode())
+            return Result(0)
+        if tool == "hdiutil" and rest[0] == "convert":
+            self.calls.append(argv)
+            shutil.copyfile(rest[1], rest[-1])
+            return Result(0)
+        if tool == "xattr":
             return Result(0)
         if tool == "hdiutil" and rest[0] == "attach":
             mnt, data = Path(rest[rest.index("-mountpoint") + 1]), Path(rest[-1]).read_bytes()

@@ -1766,3 +1766,5 @@ PC 미러의 `[[ki:…]]` 이미지 표식은 원본 기기의 인증된 이미�
 - DMG 는 `scripts/dmg-layout.sh`(발행기는 `macsign.stage_dmg_layout`)가 배경과 `assets/dmg/DS_Store`(창 660×400, 아이콘 112,
   앱 (170,228)·Applications (490,228))를 스테이징 맨 위에 놓는다. DS_Store 의 배경 별칭은 볼륨 이름 `kasaterm` 을 가리키니
   `hdiutil -volname` 을 바꾸면 dmgbuild 로 DS_Store 를 다시 만든다.
+- DMG 묶기는 `scripts/dmg-pack.sh`(발행기는 `macsign.dmg_commands`)다. 볼륨 아이콘(`assets/AppIcon.icns` → `.VolumeIcon.icns`)은
+  쓰기 이미지를 열어 볼륨 루트에 사용자 아이콘 표시를 세운 뒤 LZMA(ULMO)로 줄인다 — `-srcfolder` 는 루트 속성을 옮기지 않는다.

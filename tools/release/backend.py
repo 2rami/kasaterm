@@ -494,7 +494,7 @@ class RealBackend:
         return {"version": version, "sha256": sha256_file(binary)}
 
     def make_dmg(self, app, plan, local=None, out=None):
-        """release.yml(ci)과 같은 모양의 dmg — 앱과 /Applications 바로가기, UDZO. 계획 작업 폴더에만 만든다."""
+        """release.yml(ci)과 같은 모양의 dmg — 앱과 /Applications 바로가기, 볼륨 아이콘, ULMO. 계획 작업 폴더에만 만든다."""
         out = Path(out or self.workdir / "out")
         stage = out / "stage"
         shutil.rmtree(stage, ignore_errors=True)
@@ -507,10 +507,13 @@ class RealBackend:
         macsign.stage_dmg_layout(stage, Path(app).parents[1])
         dmg = out / asset_names(plan["tag"])["macos"]
         (out / "notary.json").unlink(missing_ok=True)
-        for argv in macsign.dmg_commands(self.tools, stage, dmg, local):
-            r = self.runner.run(argv, timeout=900, kind="local")
-            if not r.ok:
-                raise Refused(f"dmg 만들기 실패({os.path.basename(argv[0])}) — {r.tail(2)}")
+        try:
+            for argv in macsign.dmg_commands(self.tools, stage, dmg, local):
+                r = self.runner.run(argv, timeout=900, kind="local")
+                if not r.ok:
+                    raise Refused(f"dmg 만들기 실패({os.path.basename(argv[0])}) — {r.tail(2)}")
+        finally:
+            dmg.with_name(dmg.stem + ".rw.dmg").unlink(missing_ok=True)
         shutil.rmtree(stage, ignore_errors=True)
         return dmg
 

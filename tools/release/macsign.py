@@ -71,7 +71,7 @@ def local_signing(runner, tools, env=None, exists=os.path.exists):
             or DEFAULT_PROFILE, "identity": None, "unlock_helper": UNLOCK_HELPER if exists(UNLOCK_HELPER) else None,
             "problems": []}
     security = (tools.get("security") or {}).get("path")
-    for name in ("security", "xcrun", "ditto"):
+    for name in ("security", "xcrun", "ditto", "xattr"):
         if not (tools.get(name) or {}).get("path"):
             info["problems"].append((tools.get(name) or {}).get("why") or f"{name} 이 도구 표에 없다")
     if not exists(keychain):
@@ -193,16 +193,31 @@ def bundle_version(app):
 
 
 def stage_dmg_layout(stage, root):
-    """DMG 창 겉모습(배경·아이콘 자리) — scripts/dmg-layout.sh 와 같은 두 파일. 그 파일이 없는 옛 커밋은 맨 창 그대로 낸다."""
-    for src, name in (("assets/dmg/background.tiff", ".background.tiff"), ("assets/dmg/DS_Store", ".DS_Store")):
+    """DMG 창 겉모습(배경·아이콘 자리·볼륨 아이콘) — scripts/dmg-layout.sh 와 같은 파일. 그 파일이 없는 옛 커밋은 맨 창 그대로 낸다."""
+    for src, name in (("assets/dmg/background.tiff", ".background.tiff"), ("assets/dmg/DS_Store", ".DS_Store"),
+                      ("assets/AppIcon.icns", ".VolumeIcon.icns")):
         path = Path(root) / src
         if path.is_file():
             shutil.copyfile(path, Path(stage) / name)
 
 
+# FinderInfo 32바이트 중 플래그(8번째 바이트부터 둘)의 kHasCustomIcon — 볼륨 루트에 서야 .VolumeIcon.icns 를 쓴다.
+VOLUME_ICON_FLAG = "00" * 8 + "0400" + "00" * 22
+
+
 def dmg_commands(tools, stage, dmg, sign=None):
-    """dmg 는 release.yml(ci) 과 같은 모양 — 앱과 /Applications 바로가기, UDZO. 로컬 판은 dmg 자체도 서명한다."""
-    out = [[tools["hdiutil"]["path"], "create", "-volname", "kasaterm", "-srcfolder", str(stage), "-ov", "-format", "UDZO", str(dmg)]]
+    """scripts/dmg-pack.sh 와 같은 dmg — 앱과 /Applications 바로가기, LZMA(ULMO, zlib 보다 약 18% 작다).
+    `-srcfolder` 는 폴더 루트의 속성을 볼륨에 옮기지 않아서, 볼륨 아이콘은 쓰기 이미지를 열어 붙인 뒤 줄인다.
+    로컬 판은 dmg 자체도 서명한다."""
+    stage, dmg = Path(stage), Path(dmg)
+    hdiutil = tools["hdiutil"]["path"]
+    rw, mnt = dmg.with_name(dmg.stem + ".rw.dmg"), dmg.with_name(dmg.stem + ".rw-mnt")
+    out = [[hdiutil, "create", "-quiet", "-volname", "kasaterm", "-srcfolder", str(stage), "-ov", "-format", "UDRW", str(rw)]]
+    if (stage / ".VolumeIcon.icns").is_file():
+        out += [[hdiutil, "attach", "-quiet", "-readwrite", "-nobrowse", "-noautoopen", "-noverify", "-mountpoint", str(mnt), str(rw)],
+                [tools["xattr"]["path"], "-wx", "com.apple.FinderInfo", VOLUME_ICON_FLAG, str(mnt)],
+                [hdiutil, "detach", "-quiet", "-force", str(mnt)]]
+    out.append([hdiutil, "convert", str(rw), "-quiet", "-format", "ULMO", "-ov", "-o", str(dmg)])
     if sign:
         out.append([tools["codesign"]["path"], "--force", "--sign", sign["identity"]["sha1"], "--timestamp",
                     "--keychain", sign["keychain"], str(dmg)])

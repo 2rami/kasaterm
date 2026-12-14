@@ -43,9 +43,9 @@ cp -R "$APP" "$STAGE/"
 ln -s /Applications "$STAGE/Applications"
 bash "$(dirname "$0")/dmg-layout.sh" "$STAGE"
 
-# 3. Compressed DMG (UDZO).
+# 3. Compressed DMG (볼륨 아이콘 + ULMO).
 rm -f "$DMG"
-hdiutil create -volname "kasaterm" -srcfolder "$STAGE" -ov -format UDZO "$DMG" >/dev/null
+bash "$(dirname "$0")/dmg-pack.sh" "$STAGE" "$DMG"
 rm -rf "$STAGE"
 echo "built $DMG ($(du -h "$DMG" | cut -f1))"
 
