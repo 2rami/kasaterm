@@ -18,7 +18,7 @@ APPS = (
     {"id": "kasaterm", "name": "KasaTerm", "ko": "카사텀", "tint": "#E3F1FA", "ring": "#19B7F2",
      "platforms": ("macOS", "Windows"), "url": "https://github.com/2rami/kasaterm", "action": "github",
      "line": ("AI 에이전트와 함께 쓰는 터미널", "A terminal you share with AI agents")},
-    {"id": "kasaphone", "name": "Mobile", "ko": "카사 모바일", "tint": "#FDEBDD", "ring": "#FF9F6B",
+    {"id": "kasaterm-mobile", "name": "Mobile", "ko": "카사텀 모바일", "tint": "#E9EEFB", "ring": "#8EA8EE",
      "platforms": ("iOS",), "url": "https://github.com/2rami/kasaterm/blob/main/docs/ios-adhoc-install.md", "action": "iphone",
      "line": ("폰에서 데스크톱 작업을 확인하고 승인하는 앱", "View and approve desktop work from your phone")},
     {"id": "kasa-browser", "name": "Browser", "ko": "카사브라우저", "tint": "#E2F5EA", "ring": "#6FD39B",

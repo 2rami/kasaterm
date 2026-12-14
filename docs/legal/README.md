@@ -13,7 +13,7 @@ Python 환경에 Python-Markdown이 필요하다. `python3 docs/legal/build-site
 새로 그리지 않고 원본 캐릭터 그림만 쓴다. 첫 화면과 아이콘이 같은 화풍이어야 해서다.
 
 - 첫 화면: `mobile/assets/original/umbrella-pair.png`를 [assets/kasa-pair.webp](assets/kasa-pair.webp)로 옮겼다. 공유 미리보기 [assets/og.png](assets/og.png)는 같은 그림과 KASA 글자로 만든다.
-- 앱 아이콘: [assets/apps/](assets/apps/)는 각 앱의 원래 캐릭터 아이콘이다(`2rami/geono-hub`의 `public/kasa/apps/`와 같은 파일). 앱 목록과 한 줄 설명은 카사런처 카탈로그(`kasalauncher/catalog/catalog.json`)를 따른다. 공개 내려받기가 없는 카사펫은 넣지 않는다.
+- 앱 아이콘: [assets/apps/](assets/apps/)는 각 앱의 원래 캐릭터 아이콘이다(`2rami/geono-hub`의 `public/kasa/apps/`와 같은 파일). 카사텀 모바일만 iOS 앱 아이콘(`mobile/ios/Runner/Assets.xcassets/AppIcon.appiconset/`)을 줄였다 — geono-hub 의 `kasaphone` 은 별개 앱(AI 대신 전화·문자)이다. 앱 목록과 한 줄 설명은 카사런처 카탈로그(`kasalauncher/catalog/catalog.json`)를 따른다. 공개 내려받기가 없는 카사펫은 넣지 않는다.
 
 ## 현행 코드의 근거
 
