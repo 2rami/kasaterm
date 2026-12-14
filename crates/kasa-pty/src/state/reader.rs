@@ -191,6 +191,7 @@ pub(super) fn spawn_reader_thread(
     inline_imgs: Arc<Mutex<InlineImgs>>,
     responder: PtyEventForwarder,
     scheme_reports: Arc<std::sync::atomic::AtomicBool>,
+    program_status: Arc<Mutex<super::ProgramStatus>>,
     shell_editor: Arc<std::sync::atomic::AtomicU8>,
     output_beats: Arc<Mutex<VecDeque<Instant>>>,
     parsed_generation: Option<Arc<std::sync::atomic::AtomicU64>>,
@@ -243,6 +244,7 @@ pub(super) fn spawn_reader_thread(
         let mut blk_start: Option<Instant> = None;
         let mut blk_prompt: Option<(u16, u16)> = None;
         let mut prompt_mark = PromptMark::default();
+        let mut status_scan = super::program_status::StatusScan::default();
         let mut prompt_point: Option<(i64, u16)> = None;
         // read 경계에서 잘린 다중 바이트 글자 — 다음 배치 앞에 붙여 한글이 깨지지 않게.
         let mut blk_utf8: Vec<u8> = Vec::new();
@@ -435,6 +437,8 @@ pub(super) fn spawn_reader_thread(
             if memchr::memmem::find(processed_bytes, b"\x1b[?2031l").is_some() {
                 scheme_reports.store(false, std::sync::atomic::Ordering::Relaxed);
             }
+            // OSC 7501 상태 보고 — 이 배치를 파서에 먹이기 전에 본다(질의 답이 뒤따르는 DA1 답보다 먼저 나가야 한다).
+            super::program_status::feed(&mut status_scan, &program_status, processed_bytes, |reply| responder.write_to_pty(reply));
 
             let update = {
                 let mut t = term.lock().unwrap();

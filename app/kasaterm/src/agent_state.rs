@@ -12,6 +12,10 @@
 //! - claude 명부 `agents --json` 의 idle|busy|waiting
 //! - PTY 출력 박동(살아 있나만) · Enter 직후 브리지 · codex·agy 전용 화면 승인 폴백
 //!
+//! 칸 안 프로그램이 OSC 7501(Program Status Protocol)로 스스로 알린 상태가 있으면 그것이 맨 먼저다
+//! (`resolve_reported`) — Claude Code 는 턴마다 working·blocked(승인·질문)·done·idle 을 보낸다. 아래 재료는
+//! 그 뜻 안에서 결(압축 중·방치 대기·계정 소진 라벨)만 보탠다. 보고가 없는 하네스(Codex·옛 Claude)는 아래 그대로다.
+//!
 //! claude 칸에 연결 mod(`collab-hooks/claude-mods/kasaterm-bridge`)가 실려 있으면 그것이 엔진 이벤트로 알린
 //! 사실(`kasa_students::claude_mod`)이 위 전부를 대신한다 — 그 칸에서는 화면·기록 턴·명부·Enter 다리가 쉰다.
 //! 위 재료들은 mod 없는 claude 와 codex·agy 몫으로 남는다.
@@ -169,8 +173,10 @@ pub(crate) struct Evidence {
     /// 정확하게」). 정본이 아니라, 정본이 없거나 정본과 어긋날 때만 판정을 바꾼다. None 은 그
     /// pane 의 격자를 못 본 것(원격·아직 스캔 전) — 그때는 화면 규칙이 전부 쉰다.
     pub screen: Option<ScreenSigns>,
-    /// 칸 안 mod 가 알린 지금 — 있으면 이 칸의 정본이다(`resolve_module`).
+    /// 칸 안 mod 가 알린 지금 — 보고가 없을 때 이 칸의 정본이다(`resolve_module`).
     pub module: Option<ModuleSigns>,
+    /// 칸 안 프로그램이 OSC 7501 로 알린 지금 — 있으면 판정의 정본이다(`resolve_reported`).
+    pub reported: Option<kasa_pty::ProgramReport>,
     /// 훅·기록이 본 뒤 작업(서브에이전트·백그라운드).
     pub bg_active: bool,
     pub intent: String,
@@ -439,6 +445,52 @@ pub(crate) fn resolve(e: &Evidence) -> (AgentState, &'static str) {
     if e.harness.is_none() {
         return (AgentState::Idle, "shell");
     }
+    if let Some(r) = &e.reported {
+        return resolve_reported(e, r);
+    }
+    resolve_observed(e)
+}
+
+/// 보고가 정한 뜻(일함·기다림·쉼·오류) 안에서 다른 재료의 결을 보탠다. 계정 소진은 보고가 쉼이라 해도 남긴다 —
+/// 그 라벨이 계정 전환을 부른다.
+fn resolve_reported(e: &Evidence, r: &kasa_pty::ProgramReport) -> (AgentState, &'static str) {
+    use kasa_pty::{BlockedKind, ProgramState};
+    let (observed, why) = resolve_observed(e);
+    let msg = r.msg.as_deref().map(str::trim).filter(|m| !m.is_empty());
+    match r.state {
+        ProgramState::Working if observed == AgentState::Compacting => (observed, "osc7501 working"),
+        ProgramState::Working => (AgentState::Working, "osc7501 working"),
+        ProgramState::Blocked => {
+            let kind = match r.kind {
+                Some(BlockedKind::Permission | BlockedKind::Auth) => WaitKind::Permission,
+                Some(BlockedKind::Question) | None => WaitKind::Question,
+            };
+            let reason = match (msg, observed) {
+                (Some(msg), _) => msg.to_string(),
+                (None, AgentState::Waiting { kind: seen, reason }) if seen == kind && !reason.trim().is_empty() => reason,
+                (None, _) if r.kind == Some(BlockedKind::Auth) => "인증 기다림".to_string(),
+                (None, _) => kind.default_reason().to_string(),
+            };
+            (AgentState::Waiting { kind, reason }, "osc7501 blocked")
+        }
+        ProgramState::Done | ProgramState::Idle => match observed {
+            AgentState::Waiting { kind: WaitKind::Idle, .. } => (observed, why),
+            exhausted if exhausted.account_exhausted() => (exhausted, why),
+            _ if r.state == ProgramState::Done => (AgentState::Idle, "osc7501 done"),
+            _ => (AgentState::Idle, "osc7501 idle"),
+        },
+        ProgramState::Error => {
+            let label = match observed {
+                AgentState::Error { label } if !label.is_empty() => label,
+                _ => msg.map_or_else(|| "오류로 끝남".to_string(), str::to_string),
+            };
+            (AgentState::Error { label }, "osc7501 error")
+        }
+    }
+}
+
+/// 보고가 없는 칸의 판정 — 훅·기록·명부·mod·화면.
+fn resolve_observed(e: &Evidence) -> (AgentState, &'static str) {
     if let Some(m) = &e.module {
         return resolve_module(e, m);
     }
@@ -535,6 +587,8 @@ pub(crate) struct StateHub {
     /// surface_id → 명시적 완료 보고(`kasaterm-cli done`). transcript 휴리스틱은 "놀고 있다"만 알지 "맡은 일이
     /// 성공/실패로 끝났다"는 모른다 — 학생 자기 보고가 완료 판정의 정본. 보드 빌더(`PtyBackend`)와 같은 맵이다.
     pub done_reports: Arc<Mutex<HashMap<String, DoneReport>>>,
+    /// 지난 판정 때 칸에서 돌던 에이전트 프로세스. 바뀌거나 사라지면 그 프로그램의 진행 중 보고를 버린다.
+    agent_pids: Mutex<HashMap<String, u32>>,
     transcript: Mutex<HashMap<String, TurnObservation>>,
     resolved: Mutex<(Option<Instant>, HashMap<String, Resolved>)>,
     notifications: Mutex<crate::agent_transitions::Observer>,
@@ -671,6 +725,7 @@ impl StateHub {
         }
         self.perm_mode.lock().unwrap().retain(|id, _| live.contains(id));
         self.screen.lock().unwrap().retain(|id, _| live.contains(id));
+        self.agent_pids.lock().unwrap().retain(|id, _| live.contains(id));
         kasa_students::claude_mod::retain(&live);
         let official = crate::socket::agents_status_cached();
         let official_errors = crate::socket::agents_error_sids_cached();
@@ -687,12 +742,14 @@ impl StateHub {
         transcript.retain(|id, _| live.contains(id));
         for id in &live {
             let session = kasa_pty::lookup_session(id);
-            let harness = session.as_ref().and_then(|p| p.active_agent());
+            let agent = session.as_ref().and_then(|p| p.active_agent_pid());
+            let harness = agent.map(|(kind, _)| kind);
             let mut evidence = Evidence { harness, ..Default::default() };
             let mut source = None;
             let mut continues = false;
             let mut remote_done_until = None;
-            if kasa_remote::remote::is_remote_pane(id) {
+            let mirrored = kasa_remote::remote::is_remote_pane(id);
+            if mirrored {
                 let facts = kasa_remote::remote::cached_fresh_pane(id);
                 remote_done_until = facts.as_ref().and_then(|v| v["response_end"]["done_until_ms"].as_u64());
                 // 거울 칸의 「뒤에서 도는 중」도 원본이 판정해 실어 보낸다. 이걸 안 옮기면 이 기기의 칸 윤곽·
@@ -720,10 +777,23 @@ impl StateHub {
                 };
                 source = facts.as_ref().and_then(|v| v["session_id"].as_str()).map(|sid| format!("remote:{sid}"));
                 evidence.remote = Some((word, why, kind));
-            } else if harness.is_some() {
+            } else {
+                // 셸 통합이 없어 프롬프트 표식(OSC 133 A)이 안 오는 칸도 프로세스 종료 규칙을 지킨다.
+                let mut pids = self.agent_pids.lock().unwrap();
+                let pid = agent.map(|(_, pid)| pid);
+                if pids.get(id).is_some_and(|was| Some(*was) != pid) {
+                    if let Some(p) = session.as_ref() { p.program_ended(); }
+                }
+                match pid {
+                    Some(pid) => pids.insert(id.clone(), pid),
+                    None => pids.remove(id),
+                };
+            }
+            if !mirrored && harness.is_some() {
                 if let Some(p) = session.as_ref() {
                     evidence.heartbeat = p.output_heartbeat();
                     evidence.last_submit_age = p.last_submit().map(|s| now.duration_since(s));
+                    evidence.reported = p.program_status();
                 }
                 if let Some(obs) = Self::observe(&mut transcript, id, bound.get(id)) {
                     source = Some(obs.path.to_string_lossy().into_owned());
@@ -943,6 +1013,12 @@ fn current_report(reports: &mut HashMap<String, DoneReport>, id: &str, state: &A
 /// 같은 응답을 두 번 알리지 않는다.
 fn completion_evidence(e: &Evidence) -> Option<u64> {
     if e.remote.is_some() || e.harness.is_none() { return None; }
+    if let Some(r) = &e.reported {
+        if r.state != kasa_pty::ProgramState::Done { return None; }
+        let mut hash = std::collections::hash_map::DefaultHasher::new();
+        r.at.hash(&mut hash);
+        return Some(hash.finish());
+    }
     if let Some(m) = &e.module {
         let at = m.completed_at?;
         let mut hash = std::collections::hash_map::DefaultHasher::new();
@@ -997,6 +1073,92 @@ mod tests {
     }
     fn secs(n: u64) -> Duration {
         Duration::from_secs(n)
+    }
+
+    fn reported(state: kasa_pty::ProgramState, kind: Option<kasa_pty::BlockedKind>, msg: Option<&str>) -> Option<kasa_pty::ProgramReport> {
+        Some(kasa_pty::ProgramReport { state, kind, progress: None, app: Some("claude-code".into()), title: None,
+            msg: msg.map(str::to_string), at: Instant::now() })
+    }
+
+    /// 보고가 있으면 화면·훅·기록이 뭐라 하든 보고의 뜻을 따른다(실측 순서: working → blocked → working → done).
+    #[test]
+    fn a_program_status_report_outranks_screen_and_hooks() {
+        use kasa_pty::{BlockedKind, ProgramState};
+        let mut e = claude();
+        e.hook_turn = Some((HookTurn::Closed, secs(1)));
+        e.transcript_turn = Some(TurnState::Idle);
+        e.transcript_age = Some(secs(1));
+        e.reported = reported(ProgramState::Working, None, None);
+        assert_eq!(resolve(&e), (AgentState::Working, "osc7501 working"));
+
+        e.reported = reported(ProgramState::Blocked, Some(BlockedKind::Permission), Some("approve Bash: touch probe.txt"));
+        assert_eq!(resolve(&e).0, AgentState::Waiting { kind: WaitKind::Permission, reason: "approve Bash: touch probe.txt".into() });
+        e.reported = reported(ProgramState::Blocked, Some(BlockedKind::Question), Some("answer: 빨강? (빨강 · 파랑)"));
+        assert_eq!(resolve(&e), (AgentState::Waiting { kind: WaitKind::Question, reason: "answer: 빨강? (빨강 · 파랑)".into() }, "osc7501 blocked"));
+        assert!(resolve(&e).0.needs_you());
+
+        // 화면은 스피너가 돌고 훅은 턴이 열렸다는데 보고가 끝났다 — 보고를 따른다.
+        sc(&mut e).spinner = true;
+        e.heartbeat = true;
+        e.hook_turn = Some((HookTurn::Open, secs(0)));
+        e.reported = reported(ProgramState::Done, None, None);
+        assert_eq!(resolve(&e), (AgentState::Idle, "osc7501 done"));
+        e.reported = reported(ProgramState::Idle, None, None);
+        assert_eq!(resolve(&e), (AgentState::Idle, "osc7501 idle"));
+    }
+
+    #[test]
+    fn other_evidence_only_refines_the_reported_meaning() {
+        use kasa_pty::{BlockedKind, ProgramState};
+        let mut e = claude();
+        // 압축은 일하는 중의 한 결이다.
+        e.compact_age = Some(secs(3));
+        e.reported = reported(ProgramState::Working, None, None);
+        assert_eq!(resolve(&e), (AgentState::Compacting, "osc7501 working"));
+        e.compact_age = None;
+        // 글이 없는 승인 보고는 mod 가 본 도구 이름을 쓴다. 종류가 다르면 쓰지 않는다.
+        e.module = Some(ModuleSigns { permission: Some("Bash".into()), ..Default::default() });
+        e.reported = reported(ProgramState::Blocked, Some(BlockedKind::Permission), None);
+        assert_eq!(resolve(&e).0, AgentState::Waiting { kind: WaitKind::Permission, reason: "Bash 승인 대기".into() });
+        e.reported = reported(ProgramState::Blocked, None, None);
+        assert_eq!(resolve(&e).0, AgentState::Waiting { kind: WaitKind::Question, reason: WaitKind::Question.default_reason().into() });
+        e.module = None;
+        e.reported = reported(ProgramState::Blocked, Some(BlockedKind::Auth), None);
+        assert_eq!(resolve(&e).0, AgentState::Waiting { kind: WaitKind::Permission, reason: "인증 기다림".into() });
+        // 끝난 뒤 60초 방치 알림은 그대로 방치 대기다.
+        e.attention = Some((WaitKind::Idle, String::new(), Some(secs(2))));
+        e.reported = reported(ProgramState::Done, None, None);
+        assert_eq!(resolve(&e), (AgentState::Waiting { kind: WaitKind::Idle, reason: WaitKind::Idle.default_reason().into() }, IDLE_PROMPT));
+        e.attention = None;
+        // 계정 소진 라벨은 쉼 보고로 지우지 않는다 — 계정 전환이 그 라벨을 본다.
+        e.transcript_error = Some(HarnessError { label: LIMIT_LABEL.into(), hard: true });
+        assert!(resolve(&e).0.account_exhausted());
+        // 오류 보고는 분류된 라벨이 있으면 그것을, 없으면 보고 글을 쓴다.
+        e.reported = reported(ProgramState::Error, None, Some("rate limited"));
+        assert_eq!(resolve(&e), (AgentState::Error { label: LIMIT_LABEL.into() }, "osc7501 error"));
+        e.transcript_error = None;
+        assert_eq!(resolve(&e).0, AgentState::Error { label: "rate limited".into() });
+        e.reported = reported(ProgramState::Error, None, None);
+        assert_eq!(resolve(&e).0, AgentState::Error { label: "오류로 끝남".into() });
+    }
+
+    #[test]
+    fn mirrors_and_shells_ignore_local_reports_and_completion_follows_done() {
+        use kasa_pty::ProgramState;
+        let mut e = claude();
+        e.reported = reported(ProgramState::Working, None, None);
+        e.remote = Some(("idle".into(), None, None));
+        assert_eq!(resolve(&e), (AgentState::Idle, "remote"), "거울은 원본의 판정을 따른다");
+        e.remote = None;
+        e.harness = None;
+        assert_eq!(resolve(&e), (AgentState::Idle, "shell"));
+        e.harness = Some(AgentKind::Claude);
+        e.transcript_completion = Some(7);
+        assert_eq!(completion_evidence(&e), None, "보고가 일하는 중이면 옛 기록의 끝은 증거가 아니다");
+        e.reported = reported(ProgramState::Done, None, None);
+        let done = completion_evidence(&e);
+        assert!(done.is_some() && done != Some(7));
+        assert_eq!(completion_evidence(&e), done, "같은 done 보고는 같은 열쇠");
     }
 
     #[test]
@@ -1192,7 +1354,6 @@ mod tests {
         assert!(matches!(resolve(&e).0, AgentState::Error { .. }));
     }
 
-    #[test]
     /// Enter 뒤에 훅이 닫았으면 브리지가 아니다 — Stop 이 정본. 반대로 훅이 닫힌 뒤 Enter 를
     /// 쳤으면 브리지가 잇는다.
     #[test]
@@ -1207,6 +1368,7 @@ mod tests {
         assert_eq!(resolve(&e), (AgentState::Working, "hook turn open"));
     }
 
+    #[test]
     fn enter_bridge_and_official_busy_cover_the_hookless_gaps() {
         let mut e = claude();
         e.transcript_turn = Some(TurnState::Idle);

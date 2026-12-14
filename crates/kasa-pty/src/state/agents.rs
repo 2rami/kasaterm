@@ -20,8 +20,12 @@ impl PtySession {
     /// 그래서 직속 자식이 런처류(node·npm·sh…)면 한 세대 더 내려간다. 프로세스
     /// 테이블은 300ms 공유 캐시라 `ps` 추가 호출이 없다.
     pub fn active_agent(&self) -> Option<AgentKind> {
-        let pid = self.shell_pid?;
-        agent_pid_for_shell_shared(pid).map(|(kind, _)| kind)
+        self.active_agent_pid().map(|(kind, _)| kind)
+    }
+
+    /// `active_agent` 와 그 프로세스 — 판정 쪽이 상태를 알린 프로그램이 끝났는지 pid 로 가른다.
+    pub fn active_agent_pid(&self) -> Option<(AgentKind, u32)> {
+        agent_pid_for_shell_shared(self.shell_pid?)
     }
 
     /// `claude agents`(에이전트 목록 뷰)로 도는 pane 인지 — argv 서브커맨드로 판정.

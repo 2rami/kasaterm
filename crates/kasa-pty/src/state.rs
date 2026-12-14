@@ -16,8 +16,8 @@
 //! 필드는 여기 `PtySession` 한 곳에 두고, 자식 모듈이 책임별로 제 몫의 `impl` 을 든다:
 //! `lifecycle`(띄우기·입양·닫기) · `reader`(읽기 스레드) · `vt`(파서·답장·호스트 색) ·
 //! `grid`(격자 → 행·ANSI) · `screen`(읽기·구독 API) · `viewport`(크기의 주인) · `input`(쓰기 관문) ·
-//! `blocks`(OSC 133) · `inline`(OSC 1337·kitty 그림) · `process`·`agents`(프로세스·에이전트 감지) ·
-//! `registry`(세션 등록부).
+//! `blocks`(OSC 133) · `inline`(OSC 1337·kitty 그림) · `program_status`(OSC 7501 상태 보고) ·
+//! `process`·`agents`(프로세스·에이전트 감지) · `registry`(세션 등록부).
 
 use std::time::Instant;
 use alacritty_terminal::event::{Event as AlacEvent, EventListener, WindowSize};
@@ -53,6 +53,7 @@ mod emoji;
 mod inline;
 mod process;
 mod agents;
+mod program_status;
 #[cfg(test)]
 mod test_support;
 
@@ -65,11 +66,13 @@ pub use registry::{
 };
 pub use screen::{PromptAnchor, ViewerRevision, ViewerSnapshot};
 pub use vt::set_host_colors;
+pub use program_status::{BlockedKind, ProgramReport, ProgramState};
 pub(crate) use inline::{b64_decode, png_size};
 pub(crate) use process::{process_cmdline, process_env_vars};
 pub use process::input_shell_pid;
 use agents::AgentsViewCache;
 use inline::InlineImgs;
+use program_status::ProgramStatus;
 use viewport::ViewportSizes;
 use vt::PtyEventForwarder;
 
@@ -211,6 +214,9 @@ pub struct PtySession {
     /// `theme: auto` 등)에게만 테마 전환 때 `CSI ?997;N n` 리포트를 보낸다 —
     /// 구독 안 한 셸에 보내면 입력줄에 이스케이프 쓰레기가 박힌다.
     scheme_reports: Arc<std::sync::atomic::AtomicBool>,
+    /// 칸 안 프로그램이 OSC 7501 로 알린 상태 기록. 읽기 스레드가 바이트 순서대로 채우고(프롬프트·RIS 의 지우기도
+    /// 순서가 맞아야 한다), 상태 판정이 아무 스레드에서나 요약을 읽는다.
+    program_status: Arc<Mutex<ProgramStatus>>,
     // Enhanced editing keys are valid only while the shell's ZLE widgets own input.
     shell_editor: Arc<std::sync::atomic::AtomicU8>,
     /// reader 스레드 정지 신호 — 핸드오프(fd 를 다른 프로세스로 넘기기) 직전에

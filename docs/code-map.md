@@ -99,7 +99,8 @@
   `keys.rs`(키 이름 → 바이트)
 - `kasa-pty/src/state.rs` — `PtySession` 의 필드 한 곳, 책임별 `impl` 은 `state/` 자식: `lifecycle`(띄우기·입양·닫기) ·
   `reader`(읽기 스레드) · `vt`(파서·답장) · `grid`(격자 → 행·ANSI) · `screen`(읽기·구독) · `viewport`(크기의 주인) ·
-  `input`(쓰기 관문) · `blocks`(OSC 133) · `inline`(OSC 1337·kitty) · `process`·`agents`(프로세스·에이전트 감지) ·
+  `input`(쓰기 관문) · `blocks`(OSC 133) · `inline`(OSC 1337·kitty) · `program_status`(OSC 7501 질의 답·칸별 상태 기록 —
+  `app/kasaterm/src/agent_state.rs` 의 판정이 맨 먼저 읽는다) · `process`·`agents`(프로세스·에이전트 감지) ·
   `registry`(세션 등록부). 상세 지도는 `state.rs` 머리말이 정본
 - `kasa-http/src/http.rs` — 호스트 HTTP 서버. `http/router.rs` 가 모듈마다의 `routes()` 를 한 표로 합치고 공통 레이어
   (`kasa-device/access/auth`)를 두른다. 자식은 기능별: `socket`(`/term/ws`) · `term_*`(웹 터미널) · `sessions`·`panes`·`pane_read`(세션·칸) ·
