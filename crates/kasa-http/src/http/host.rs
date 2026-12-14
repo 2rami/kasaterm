@@ -30,6 +30,9 @@ async fn version_handler() -> impl IntoResponse {
             // 폰은 이것을 보고서야 답 없는 요청을 같은 표식으로 다시 보낸다(`http/replay.rs`) — 옛 판은 두 번 넣는다.
             "replay": true,
             "kasadesk_rgb": cfg!(windows),
+            // 판을 갈아 끼우려는 쪽이 쥔 셸이 있는지 보고 멈출지 정한다(`kasa-serve-web --ping`).
+            "pid": std::process::id(),
+            "sessions": kasa_pty::live_sessions().len(),
         })),
     )
 }

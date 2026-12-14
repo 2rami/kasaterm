@@ -1,14 +1,13 @@
-//! `kasa-serve-web` — the standalone webview backend.
+//! `kasa-serve-web` — 창 없는 카사텀 서버. 두 갈래로 쓴다.
 //!
-//! kasaterm serves the workspace-ui webview + daemon-session endpoints off 8765
-//! through `spawn_http_server`; when the terminal exits, the webview loses its
-//! backend. This bin runs the SAME http server against a headless
-//! `StandaloneBackend`, so the webview keeps showing `claude agents`
-//! background sessions and their transcripts with no terminal running.
+//! - 웹뷰 받침(`--port`, 기본 8766): kasaterm 이 꺼져도 workspace-ui 가 `claude agents` 배경 세션과
+//!   대화 기록을 계속 보게 같은 HTTP 서버를 띄운다. workspace-ui 의 BASE 가 8765 가 죽으면 이 포트로 내려온다.
+//! - ssh 로 붙는 기기(`--socket`): 다른 기기의 앱이 `machines connect ssh://…` 로 이 실행 파일을
+//!   `~/.local/bin` 에 놓고 띄운다. 셸(PTY)은 이 프로세스가 쥐고, 앱은 ssh `-L` 로 이 소켓을 끌어가 붙는다.
 //!
-//!   kasa-serve-web [--cwd <dir>] [--port <n>]   (default port 8766)
-//!
-//! workspace-ui's BASE falls back to this port when 8765 (kasaterm) is down.
+//!   kasa-serve-web [--cwd <dir>] [--port <n>]
+//!   kasa-serve-web --socket <path> [--cwd <dir>] [--detach]
+//!   kasa-serve-web --ping <path> | --stop <path> | --version
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -57,26 +56,37 @@ fn main() -> anyhow::Result<()> {
     for k in stale {
         std::env::remove_var(&k);
     }
-    let mut cwd: Option<PathBuf> = None;
-    let mut port: u16 = DEFAULT_PORT;
-    let mut it = std::env::args().skip(1);
-    while let Some(a) = it.next() {
-        match a.as_str() {
-            "--cwd" => cwd = it.next().map(PathBuf::from),
-            "--port" => {
-                if let Some(p) = it.next().and_then(|s| s.parse().ok()) {
-                    port = p;
-                }
-            }
-            "-h" | "--help" => {
-                eprintln!("usage: kasa-serve-web [--cwd <dir>] [--port <n>]");
-                return Ok(());
-            }
-            _ => {}
-        }
+    let opts = Opts::parse();
+    if opts.version {
+        println!("kasa-serve-web {} {}", env!("CARGO_PKG_VERSION"), build());
+        return Ok(());
     }
-
+    #[cfg(unix)]
+    if let Some(sock) = opts.ping.as_deref() {
+        return match host::status(sock) {
+            Ok(v) => {
+                println!("{v}");
+                Ok(())
+            }
+            Err(e) => {
+                eprintln!("kasa-serve-web: {e:#}");
+                std::process::exit(1);
+            }
+        };
+    }
+    #[cfg(unix)]
+    if let Some(sock) = opts.stop.as_deref() {
+        return host::stop(sock);
+    }
+    #[cfg(unix)]
+    if opts.detach {
+        let sock = opts.socket.as_deref().ok_or_else(|| anyhow::anyhow!("--detach needs --socket <path>"))?;
+        return host::detach(sock, opts.cwd.as_deref());
+    }
+    kasa_device::machines::set_build_id(build());
+    let (cwd, port) = (opts.cwd.clone(), opts.port);
     let root = cwd
+        .or_else(|| opts.socket.as_ref().and_then(|_| kasa_socket::home_dir()))
         .or_else(|| std::env::current_dir().ok())
         .unwrap_or_else(|| PathBuf::from("."));
     // 웹 셸도 본판 칸과 같은 이름·「Last login」 파일을 쓴다.
@@ -88,7 +98,11 @@ fn main() -> anyhow::Result<()> {
     let backend = StandaloneBackend::new(root.clone());
     #[cfg(target_os = "linux")]
     let (_browser_shim, backend) = {
-        std::env::set_var("KASASPACE_MCP_PORT", port.to_string());
+        // 칸의 `kasaterm-open` 이 이 서버를 찾는 길 — 소켓으로 떴으면 포트가 없다.
+        match opts.socket.as_ref() {
+            Some(sock) => std::env::set_var("KASATERM_SERVE_SOCKET", sock),
+            None => std::env::set_var("KASASPACE_MCP_PORT", port.to_string()),
+        }
         let shim = install_browser_default().unwrap_or_else(|error| {
             eprintln!("kasa-serve-web: browser shim unavailable: {error}");
             None
@@ -98,6 +112,14 @@ fn main() -> anyhow::Result<()> {
     let backend = Arc::new(backend);
     // Scheduler OFF: firing/consuming ~/.config/kasaterm/schedule.json is kasaterm's
     // job — a headless run bails on delivery yet would still persist items as consumed.
+    #[cfg(unix)]
+    if let Some(sock) = opts.socket.clone() {
+        kasa_http::spawn_http_server_at(backend, kasa_http::Ingress::Unix(sock.clone()), false)?;
+        eprintln!("kasa-serve-web {} ({}): ssh host on {} (root {})", env!("CARGO_PKG_VERSION"), build(), sock.display(), root.display());
+        loop {
+            std::thread::park();
+        }
+    }
     let bound = kasa_http::spawn_http_server_opts(backend, port, false)?;
     // workspace-ui probes a FIXED fallback port (VITE_MCP_FALLBACK_PORT, default 8766) with
     // no runtime discovery, so silently landing on an OS-assigned port (spawn_http_server's
@@ -116,6 +138,152 @@ fn main() -> anyhow::Result<()> {
     // an unpark; a bare park() could return and tear down the detached http thread.
     loop {
         std::thread::park();
+    }
+}
+
+/// 이 실행 파일의 빌드 표식 — git 이 없던 굽기(빈 컨테이너)는 크레이트 판으로 물러선다.
+fn build() -> &'static str {
+    match env!("KASA_SERVE_BUILD") {
+        "" => env!("CARGO_PKG_VERSION"),
+        rev => rev,
+    }
+}
+
+#[derive(Default)]
+#[cfg_attr(not(unix), allow(dead_code))]
+struct Opts {
+    cwd: Option<PathBuf>,
+    port: u16,
+    socket: Option<PathBuf>,
+    detach: bool,
+    ping: Option<PathBuf>,
+    stop: Option<PathBuf>,
+    version: bool,
+}
+
+impl Opts {
+    fn parse() -> Self {
+        let mut o = Opts { port: DEFAULT_PORT, ..Default::default() };
+        let mut it = std::env::args().skip(1);
+        while let Some(a) = it.next() {
+            match a.as_str() {
+                "--cwd" => o.cwd = it.next().map(PathBuf::from),
+                "--port" => {
+                    if let Some(p) = it.next().and_then(|s| s.parse().ok()) {
+                        o.port = p;
+                    }
+                }
+                "--socket" => o.socket = it.next().map(PathBuf::from),
+                "--detach" => o.detach = true,
+                "--ping" => o.ping = it.next().map(PathBuf::from),
+                "--stop" => o.stop = it.next().map(PathBuf::from),
+                "--version" | "-V" => o.version = true,
+                "-h" | "--help" => {
+                    eprintln!("usage: kasa-serve-web [--cwd <dir>] [--port <n>]\n       kasa-serve-web --socket <path> [--cwd <dir>] [--detach]\n       kasa-serve-web --ping <path> | --stop <path> | --version");
+                    std::process::exit(0);
+                }
+                _ => {}
+            }
+        }
+        o
+    }
+}
+
+/// ssh 로 붙는 기기의 서버 다루기 — 앱이 ssh 명령 한 줄로 부르므로 답은 JSON 한 줄이다.
+#[cfg(unix)]
+mod host {
+    use std::io::{Read, Write};
+    use std::os::unix::net::UnixStream;
+    use std::path::Path;
+    use std::time::Duration;
+
+    use anyhow::{anyhow, bail, Context, Result};
+    use serde_json::{json, Value};
+
+    fn get(sock: &Path, path: &str) -> Result<Value> {
+        let mut s = UnixStream::connect(sock).with_context(|| format!("no server on {}", sock.display()))?;
+        s.set_read_timeout(Some(Duration::from_secs(5)))?;
+        write!(s, "GET {path} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")?;
+        let mut raw = Vec::new();
+        s.read_to_end(&mut raw)?;
+        let text = String::from_utf8_lossy(&raw);
+        let (head, body) = text.split_once("\r\n\r\n").ok_or_else(|| anyhow!("no HTTP reply"))?;
+        if !head.starts_with("HTTP/1.1 200") {
+            bail!("{}", head.lines().next().unwrap_or("bad reply"));
+        }
+        let start = body.find('{').ok_or_else(|| anyhow!("no JSON body"))?;
+        let end = body.rfind('}').ok_or_else(|| anyhow!("no JSON body"))?;
+        Ok(serde_json::from_str(&body[start..=end])?)
+    }
+
+    pub fn status(sock: &Path) -> Result<Value> {
+        let v = get(sock, "/version")?;
+        Ok(json!({
+            "ok": true,
+            "version": v["version"],
+            "build": v["build"],
+            "pid": v["pid"],
+            "sessions": v["sessions"],
+        }))
+    }
+
+    pub fn detach(sock: &Path, cwd: Option<&Path>) -> Result<()> {
+        use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+        use std::os::unix::process::CommandExt;
+        if let Ok(mut v) = status(sock) {
+            v["started"] = json!(false);
+            println!("{v}");
+            return Ok(());
+        }
+        let dir = sock.parent().ok_or_else(|| anyhow!("socket path has no parent"))?;
+        std::fs::DirBuilder::new().recursive(true).mode(0o700).create(dir)?;
+        let log_path = sock.with_extension("log");
+        let log = std::fs::OpenOptions::new().create(true).write(true).truncate(true).mode(0o600).open(&log_path)?;
+        let mut cmd = std::process::Command::new(std::env::current_exe()?);
+        cmd.arg("--socket").arg(sock);
+        if let Some(cwd) = cwd {
+            cmd.arg("--cwd").arg(cwd);
+        }
+        cmd.stdin(std::process::Stdio::null()).stdout(log.try_clone()?).stderr(log);
+        // ssh 세션이 끝나도 남는다 — 새 세션의 머리가 되어 그 세션의 끊김 신호를 받지 않는다.
+        unsafe {
+            cmd.pre_exec(|| {
+                if libc::setsid() == -1 {
+                    return Err(std::io::Error::last_os_error());
+                }
+                Ok(())
+            });
+        }
+        let mut child = cmd.spawn()?;
+        for _ in 0..100 {
+            if let Ok(mut v) = status(sock) {
+                v["started"] = json!(true);
+                println!("{v}");
+                return Ok(());
+            }
+            if let Some(code) = child.try_wait()? {
+                let tail = std::fs::read_to_string(&log_path).unwrap_or_default();
+                bail!("server exited ({code}): {}", tail.lines().last().unwrap_or(""));
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        bail!("server did not answer within 10 s — see {}", log_path.display())
+    }
+
+    pub fn stop(sock: &Path) -> Result<()> {
+        let pid = get(sock, "/version")?["pid"].as_i64().filter(|p| *p > 1).ok_or_else(|| anyhow!("server reported no pid"))?;
+        if unsafe { libc::kill(pid as libc::pid_t, libc::SIGTERM) } != 0 {
+            bail!("kill {pid}: {}", std::io::Error::last_os_error());
+        }
+        for _ in 0..50 {
+            if UnixStream::connect(sock).is_err() {
+                let _ = std::fs::remove_file(sock);
+                println!("{}", json!({"ok": true, "stopped": pid}));
+                return Ok(());
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        bail!("server {pid} still answers after SIGTERM")
     }
 }
 

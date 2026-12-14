@@ -4482,6 +4482,16 @@ impl App {
                     self.save_machine_edit();
                 }
             }
+            // `KASATERM_AUTOSETTINGS_MACHINE='이름|ssh://user@host:port'` — 「기기 추가」에 ssh 주소를 넣고 저장해 접속 방이 서는지 본다.
+            "settings-machine-ssh" if crate::verification_run() => {
+                self.settings_apply(SettingsAction::AddMachine);
+                let spec = std::env::var("KASATERM_AUTOSETTINGS_MACHINE").unwrap_or_default();
+                if let (Some(edit), Some((label, address))) = (self.machine_edit.as_mut(), spec.split_once('|')) {
+                    edit.label = label.into();
+                    edit.address = address.into();
+                }
+                self.save_machine_edit();
+            }
             "settings-machine-delete" if crate::verification_run() => {
                 self.settings_apply(SettingsAction::RemoveMachine(0));
             }

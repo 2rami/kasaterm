@@ -77,6 +77,9 @@ pub struct Machine {
     pub key: Option<String>,
     /// `base` 가 이 앱의 자동 터널(`tunnel_loop`)인가 — 그 항목만 터널을 스폰한다.
     pub tunneled: bool,
+    /// ssh 주소로 붙인 기기(`machines connect ssh://…`)의 서버 소켓 — 저쪽엔 카사텀 앱이 없고
+    /// `kasa-serve-web` 이 이 소켓만 연다. 있으면 터널이 8765 대신 이 소켓을 끌어오고, 서버가 꺼져 있으면 띄운다.
+    pub serve_socket: Option<String>,
     /// 명부 파일이 아니라 **상대가 알려 와서** 생긴 항목(`announce_guest`). 그쪽 ssh 가
     /// 여기로 되돌아오는 포트(-R)를 열어 두어 이쪽은 ssh 없이도 그 카사텀에 닿는다.
     /// 알림이 끊기면 저절로 빠지고, 설정 화면에서 고치거나 지울 것이 없다.
@@ -205,6 +208,7 @@ fn guest_machines(taken: &[String]) -> Vec<Machine> {
             ssh: None,
             key: None,
             tunneled: false,
+            serve_socket: None,
             chrome_port: None,
             guest: true,
         })
@@ -362,6 +366,12 @@ fn parse(v: &Value) -> Vec<Machine> {
                 .map(|b| b.trim().trim_end_matches('/').to_string())
                 .filter(|b| !b.is_empty());
             let tunneled = explicit_base.is_none() && ssh.is_some();
+            let serve_socket = m
+                .get("serve_socket")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| s.starts_with('/'))
+                .map(str::to_string);
             let chrome_port = m.get("chrome_port").and_then(|v| v.as_u64()).map(|n| n as u16);
             let base = match explicit_base {
                 Some(b) => b,
@@ -445,6 +455,7 @@ fn parse(v: &Value) -> Vec<Machine> {
                 ssh,
                 key,
                 tunneled,
+                serve_socket,
                 chrome_port,
                 guest: false,
             })
@@ -500,6 +511,42 @@ pub fn save_entries(list: &[Value]) -> std::io::Result<()> {
     roster_written();
     link::forget(dropped);
     Ok(())
+}
+
+/// ssh 주소로 붙인 기기를 명부에 올리고 그 이름을 돌려준다(`machines connect ssh://…` 의 마지막 걸음).
+/// 같은 ssh 주소가 이미 있으면 그 항목의 이름·열쇠·경로 규칙을 살리고 서버 소켓만 고친다 — 다시 붙여도
+/// 기기가 둘이 되지 않는다. 다른 기기가 같은 이름을 쓰면 거절한다(이름이 곧 `machines connect <이름>` 의 주소다).
+pub fn register_ssh(label: &str, ssh: &str, serve_socket: &str) -> Result<String, String> {
+    let path = machines_path().ok_or("이 실행은 기기 명부를 쓰지 않아요(KASATERM_MACHINES)")?;
+    let label = label.trim();
+    if label.is_empty() || label.chars().count() > 64 || label.chars().any(char::is_control) {
+        return Err("기기 이름은 줄바꿈 없이 64자까지예요".into());
+    }
+    if !serve_socket.starts_with('/') {
+        return Err(format!("서버 소켓은 절대 경로여야 해요: {serve_socket}"));
+    }
+    let same = |a: &str, b: &str| {
+        let norm = |s: &str| s.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase();
+        norm(a) == norm(b)
+    };
+    let chosen = crate::account_sync::local::edit_json(&path, serde_json::json!([]), |value| {
+        let list = value.as_array_mut().ok_or("기기 명부 파일을 읽지 못했어요")?;
+        if let Some(entry) = list.iter_mut().find(|e| e.get("ssh").and_then(Value::as_str) == Some(ssh)) {
+            let object = entry.as_object_mut().ok_or("기기 항목을 읽지 못했어요")?;
+            object.insert("serve_socket".into(), Value::String(serve_socket.into()));
+            object.remove("base");
+            object.remove("account_sync_unresolved");
+            return Ok(object.get("label").and_then(Value::as_str).unwrap_or(label).to_string());
+        }
+        if list.iter().any(|e| e.get("label").and_then(Value::as_str).is_some_and(|l| same(l, label))) {
+            return Err(format!("「{label}」 이름의 기기가 이미 있어요 — --name 으로 다른 이름을 주세요"));
+        }
+        list.push(serde_json::json!({ "label": label, "ssh": ssh, "serve_socket": serve_socket }));
+        Ok(label.to_string())
+    })?;
+    roster_written();
+    poke();
+    Ok(chosen)
 }
 
 // ── 자동 터널 ────────────────────────────────────────────────────────────
@@ -617,7 +664,7 @@ fn remember_key(target: &str, key: &str) {
 
 /// 그 ssh 대상의 hostname(화면공유 주소)과 홈을 한 번 물어 둔다. 실패는 60초에
 /// 한 번만 다시 — 안 닿는 기계에 매 바퀴 ssh 를 쏘지 않게.
-fn ensure_meta(target: &str, key: Option<&str>) {
+fn ensure_meta(target: &str, key: Option<&str>, control: &[String]) {
     static TRIED: OnceLock<Mutex<HashMap<String, Instant>>> = OnceLock::new();
     let tried = TRIED.get_or_init(|| Mutex::new(HashMap::new()));
     let known = meta_cache()
@@ -643,7 +690,7 @@ fn ensure_meta(target: &str, key: Option<&str>) {
         })
         .unwrap_or_default();
     let run = |kargs: &[String], cmd: &str| {
-        let mut args: Vec<&str> = kargs.iter().map(String::as_str).collect();
+        let mut args: Vec<&str> = control.iter().chain(kargs).map(String::as_str).collect();
         args.extend([target, cmd]);
         ssh_run(&args)
     };
@@ -812,7 +859,7 @@ fn chrome_tunnel_tick() {
     let Some((label, target, port, key)) = want else { return };
     // 열쇠는 8765 터널과 같은 길 — 기본 열쇠가 거절되면 ~/.ssh 에서 맞는 것을 찾아
     // 명부에 적어 둔다(base 가 손 터널이라 8765 터널이 안 도는 기계는 여기서 처음 찾는다).
-    ensure_meta(&target, key.as_deref());
+    ensure_meta(&target, key.as_deref(), &[]);
     let key = key.or_else(|| {
         entries()
             .iter()
@@ -906,17 +953,21 @@ fn spawn_due(key: &str) -> bool {
 }
 
 fn tunnel_tick() {
-    let want: Vec<(String, String, u16, Option<String>)> = listed_machines()
+    let want: Vec<(String, String, u16, Option<String>, Option<String>)> = listed_machines()
         .into_iter()
         .filter(|m| m.tunneled)
-        .filter_map(|m| Some((m.label.clone(), m.ssh.clone()?, tunnel_port(&m.label), m.key.clone())))
+        .filter_map(|m| {
+            Some((m.label.clone(), m.ssh.clone()?, tunnel_port(&m.label), m.key.clone(), m.serve_socket.clone()))
+        })
         .collect();
     let Ok(mut t) = tunnels().lock() else { return };
     let Ok(mut r) = reverse_tunnels().lock() else { return };
-    // 명부에서 빠졌거나 대상이 바뀐 터널은 걷는다.
-    for map in [&mut *t, &mut *r] {
+    // 명부에서 빠졌거나 대상이 바뀐 터널은 걷는다. ssh 주소 기기는 되돌아오는 길을 들지 않는다.
+    for (map, reverse) in [(&mut *t, false), (&mut *r, true)] {
         map.retain(|label, tun| {
-            let keep = want.iter().any(|(l, tg, p, _)| l == label && *tg == tun.target && *p == tun.port);
+            let keep = want.iter().any(|(l, tg, p, _, sock)| {
+                l == label && *tg == tun.target && *p == tun.port && !(reverse && sock.is_some())
+            });
             if !keep {
                 stop_watched(tun);
                 eprintln!("[machines] {label} 터널 걷음(명부에서 빠짐)");
@@ -924,8 +975,9 @@ fn tunnel_tick() {
             keep
         });
     }
-    for (label, target, port, key) in want {
-        ensure_meta(&target, key.as_deref());
+    for (label, target, port, key, serve_socket) in want {
+        let control = if serve_socket.is_some() { kasa_socket::ssh_host::control_args() } else { Vec::new() };
+        ensure_meta(&target, key.as_deref(), &control);
         // 열쇠는 ensure_meta 가 방금 찾아 적었을 수 있다 — 파일에서 다시 읽는다.
         let key = key.or_else(|| {
             entries()
@@ -933,27 +985,53 @@ fn tunnel_tick() {
                 .find(|e| e.get("ssh").and_then(|v| v.as_str()) == Some(target.as_str()))
                 .and_then(|e| e.get("key").and_then(|v| v.as_str()).map(str::to_string))
         });
-        let kargs = key_args(key.as_deref());
+        let mut kargs = key_args(key.as_deref());
+        kargs.extend(control);
+        // 저쪽 서버가 꺼졌으면(재부팅·누가 끔) `-L` 은 연결마다 실패할 뿐 ssh 는 안 죽는다. 비밀번호 기기는 포워드를
+        // 마스터가 쥐어 터널 프로세스가 아예 없다. 그래서 프로세스가 아니라 폴링이 답을 받았는지로 보고 서버부터 다시 띄운다.
+        if let Some(sock) = serve_socket.as_deref() {
+            let key = format!("serve:{label}");
+            if answered_recently(&label) {
+                if let Ok(mut f) = fail_streak().lock() {
+                    f.remove(&key);
+                }
+            } else if local_port_open(port) && spawn_due(&key) {
+                bump_fail_streak(&key);
+                if let Err(why) = ensure_serve(&target, &kargs, sock) {
+                    eprintln!("[machines] {label} 서버 다시 띄우기 실패 — {why}");
+                }
+            }
+        }
         // 그 포트를 이미 누가 듣고 있으면(앱이 죽으며 남긴 고아 ssh, 또는 같은 명부를
         // 든 다른 인스턴스) 그걸 그냥 쓴다 — ExitOnForwardFailure 로 새 ssh 는 곧장
         // 죽어 8초마다 헛스폰만 돌고, base 는 그 고아가 이미 살리고 있다.
-        if !reap_tunnel(&mut t, &label, &label, "터널")
-            && spawn_due(&label)
-            && std::net::TcpStream::connect_timeout(
-                &std::net::SocketAddr::from(([127, 0, 0, 1], port)),
-                Duration::from_millis(300),
-            )
-            .is_err()
-        {
+        if !reap_tunnel(&mut t, &label, &label, "터널") && spawn_due(&label) && !local_port_open(port) {
             let err = tunnel_err_path(&port.to_string());
-            let forwards = ["-L".to_string(), format!("{port}:127.0.0.1:8765")];
+            let forward = match serve_socket.as_deref() {
+                Some(sock) => {
+                    // 저쪽 서버가 없으면 먼저 띄운다. 못 띄우면 이번 바퀴는 터널을 안 들고, 그 까닭을 연결 기록이
+                    // 읽는 자리(터널 stderr)에 남긴다.
+                    if let Err(why) = ensure_serve(&target, &kargs, sock) {
+                        let _ = std::fs::write(&err, format!("{why}\n"));
+                        bump_fail_streak(&label);
+                        eprintln!("[machines] {label} 서버를 못 띄움 — {why}");
+                        continue;
+                    }
+                    format!("{port}:{sock}")
+                }
+                None => format!("{port}:127.0.0.1:8765"),
+            };
+            let forwards = ["-L".to_string(), forward.clone()];
             match spawn_watched_ssh(&kargs, &forwards, &target, &err) {
                 Ok(child) => {
-                    eprintln!("[machines] {label} 터널 염: 127.0.0.1:{port} → {target}:8765");
+                    eprintln!("[machines] {label} 터널 염: 127.0.0.1:{forward} ({target})");
                     t.insert(label.clone(), Tunnel { child, target: target.clone(), port, spawned: Instant::now(), err });
                 }
                 Err(e) => eprintln!("[machines] {label} 터널 스폰 실패: {e}"),
             }
+        }
+        if serve_socket.is_some() {
+            continue;
         }
         // 되돌아오는 길 — 저쪽에서 이쪽 카사텀으로 오는 `-R`. 이 포트를 폴링이
         // `/machines/announce` 로 알려 주면 저쪽 명부에 손을 안 대도 그쪽 `to` 에 이
@@ -974,6 +1052,48 @@ fn tunnel_tick() {
             }
         }
     }
+}
+
+fn local_port_open(port: u16) -> bool {
+    std::net::TcpStream::connect_timeout(&std::net::SocketAddr::from(([127, 0, 0, 1], port)), Duration::from_millis(300)).is_ok()
+}
+
+/// 폴링이 이 기기에서 답을 받은 지 오래지 않나. 한 번도 못 받았으면 false.
+fn answered_recently(label: &str) -> bool {
+    cache().lock().ok().is_some_and(|c| c.get(label).is_some_and(|s| s.at.elapsed() < STALE_AFTER))
+}
+
+fn bump_fail_streak(key: &str) {
+    if let Ok(mut f) = fail_streak().lock() {
+        let e = f.entry(key.to_string()).or_default();
+        *e = e.saturating_add(1);
+    }
+}
+
+/// ssh 주소 기기의 서버를 띄운다(떠 있으면 그대로). 실행 파일 자리는 그 소켓과 같은 홈에서 뽑는다 —
+/// 처음 붙인 CLI 가 둘을 같은 홈 아래 놓았다(`kasa_socket::ssh_host`).
+fn ensure_serve(target: &str, kargs: &[String], socket: &str) -> Result<(), String> {
+    let home = socket
+        .strip_suffix(kasa_socket::ssh_host::REMOTE_SOCKET)
+        .map(|h| h.trim_end_matches('/'))
+        .filter(|h| !h.is_empty())
+        .ok_or_else(|| format!("서버 소켓 자리를 모르겠어요: {socket}"))?;
+    let mut args: Vec<&str> = kargs.iter().map(String::as_str).collect();
+    let command = kasa_socket::ssh_host::ensure_command(home);
+    args.extend([target, command.as_str()]);
+    let reply = ssh_run(&args).map_err(|why| {
+        if why.contains("No such file") || why.contains("not found") {
+            "그 기기에 서버 실행 파일이 없어요 — `kasaterm-cli machines connect` 로 다시 붙이면 깔아요".to_string()
+        } else if why.contains("Permission denied") || why.contains("Host key verification failed") {
+            format!("ssh 로그인이 안 돼요(비밀번호 기기면 `kasaterm-cli machines connect` 로 칸에서 다시 로그인) — {why}")
+        } else {
+            why
+        }
+    })?;
+    if reply.contains("\"started\":true") {
+        eprintln!("[machines] {target} 서버를 띄움: {reply}");
+    }
+    Ok(())
 }
 
 /// 이쪽 카사텀의 MCP 포트 — 앱이 서버를 띄우며 env 에 적는다(session.rs).
@@ -1734,7 +1854,7 @@ pub async fn poll_loop() {
                     GENERATION.fetch_add(1, Ordering::Relaxed);
                 }
             }
-            if m.tunneled {
+            if m.tunneled && m.serve_socket.is_none() {
                 announce.push(m.base.clone());
             }
         }

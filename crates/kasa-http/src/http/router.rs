@@ -49,15 +49,62 @@ pub fn spawn_http_server_opts(
     preferred_port: u16,
     run_scheduler: bool,
 ) -> std::io::Result<u16> {
+    spawn_http_server_at(backend, Ingress::Tcp(preferred_port), run_scheduler)
+}
+
+/// 본 입구. ssh 로 붙는 창 없는 서버는 유닉스 소켓만 연다 — 루프백 TCP 도 같은 기기의 다른 계정이 닿아
+/// 그 계정이 이 사람의 셸을 열 수 있다. 소켓은 0700 폴더 안에 두어 주인만 닿는다.
+pub enum Ingress {
+    Tcp(u16),
+    #[cfg(unix)]
+    Unix(std::path::PathBuf),
+}
+
+enum Bound {
+    Tcp(std::net::TcpListener),
+    #[cfg(unix)]
+    Unix(std::os::unix::net::UnixListener),
+}
+
+#[cfg(unix)]
+fn bind_unix(path: &std::path::Path) -> std::io::Result<std::os::unix::net::UnixListener> {
+    use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+    let dir = path.parent().ok_or_else(|| std::io::Error::other("socket path has no parent"))?;
+    std::fs::DirBuilder::new().recursive(true).mode(0o700).create(dir)?;
+    std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))?;
+    if std::os::unix::net::UnixStream::connect(path).is_ok() {
+        return Err(std::io::Error::new(std::io::ErrorKind::AddrInUse, "a server already answers on this socket"));
+    }
+    let _ = std::fs::remove_file(path);
+    let listener = std::os::unix::net::UnixListener::bind(path)?;
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))?;
+    listener.set_nonblocking(true)?;
+    Ok(listener)
+}
+
+/// 유닉스 소켓 입구로 띄우면 돌려주는 포트는 0 이다.
+pub fn spawn_http_server_at(
+    backend: Arc<dyn Backend>,
+    ingress: Ingress,
+    run_scheduler: bool,
+) -> std::io::Result<u16> {
     crate::install_collab_env();
     kasa_device::push::face::set_source(term_assets::avatar_png);
     // Bind synchronously so we can learn (and return) the real port before
     // handing the socket to tokio.
     let addr = bind_addr();
-    let listener = std::net::TcpListener::bind((addr.as_str(), preferred_port))
-        .or_else(|_| std::net::TcpListener::bind((addr.as_str(), 0)))?;
-    let port = listener.local_addr()?.port();
-    listener.set_nonblocking(true)?;
+    let (listener, port) = match ingress {
+        Ingress::Tcp(preferred_port) => {
+            let listener = std::net::TcpListener::bind((addr.as_str(), preferred_port))
+                .or_else(|_| std::net::TcpListener::bind((addr.as_str(), 0)))?;
+            let port = listener.local_addr()?.port();
+            listener.set_nonblocking(true)?;
+            (Bound::Tcp(listener), port)
+        }
+        #[cfg(unix)]
+        Ingress::Unix(path) => (Bound::Unix(bind_unix(&path)?), 0),
+    };
+    let tcp = matches!(listener, Bound::Tcp(_));
     // 업링크 전용 입구 — 관문을 거친 요청은 여기로만 들어와 `ViaUplink` 표식을 단다. 본체는
     // 늘, standalone 은 리그가 `KASATERM_GATEWAY` 로 로컬 관문을 가리켰을 때만(사용자 관문에
     // 가짜 기계를 올리지 않게).
@@ -81,7 +128,7 @@ pub fn spawn_http_server_opts(
         Ok(collector) => Some(collector),
         Err(_) => { eprintln!("[collaboration] observer unavailable"); None },
     };
-    if !matches!(addr.as_str(), "127.0.0.1" | "localhost" | "::1") {
+    if tcp && !matches!(addr.as_str(), "127.0.0.1" | "localhost" | "::1") {
         // 여는 순간 토큰이 유일한 방어다. 어디서 얻는지를 로그에 남겨 두지 않으면
         // 「왜 403 이냐」로 헤매다 결국 토큰을 끄는 쪽으로 가게 된다.
         eprintln!(
@@ -107,13 +154,6 @@ pub fn spawn_http_server_opts(
                 }
             };
             rt.block_on(async move {
-                let tokio_listener = match tokio::net::TcpListener::from_std(listener) {
-                    Ok(l) => l,
-                    Err(e) => {
-                        eprintln!("[kasaspace-mcp] listener convert failed: {e}");
-                        return;
-                    }
-                };
                 // 스케줄러 백그라운드 타이머 — due 항목을 학생에게 발사(10s 주기). standalone
                 // (run_scheduler=false)은 공유 schedule.json 을 소비/영속하면 안 됨(유령버블·유실·레이스).
                 if run_scheduler {
@@ -275,15 +315,35 @@ pub fn spawn_http_server_opts(
                         }
                     });
                 }
-                // ConnectInfo 를 붙여야 `origin_guard_mw` 가 peer 주소를 보고
-                // 로컬/원격을 가를 수 있다. 이게 없으면 원격도 로컬 규칙을 타서
-                // 토큰 없이 통과한다.
-                if let Err(e) = axum::serve(
-                    axum::serve::ListenerExt::tap_io(tokio_listener, interactive_tcp),
-                    app.into_make_service_with_connect_info::<std::net::SocketAddr>(),
-                )
-                .await
-                {
+                let served = match listener {
+                    // ConnectInfo 를 붙여야 `origin_guard_mw` 가 peer 주소를 보고
+                    // 로컬/원격을 가를 수 있다. 이게 없으면 원격도 로컬 규칙을 타서
+                    // 토큰 없이 통과한다.
+                    Bound::Tcp(listener) => match tokio::net::TcpListener::from_std(listener) {
+                        Ok(l) => axum::serve(
+                            axum::serve::ListenerExt::tap_io(l, interactive_tcp),
+                            app.into_make_service_with_connect_info::<std::net::SocketAddr>(),
+                        )
+                        .await,
+                        Err(e) => Err(e),
+                    },
+                    // 주인만 닿는 소켓이라 이 기기 루프백 호출과 같은 자격으로 본다.
+                    #[cfg(unix)]
+                    Bound::Unix(listener) => match tokio::net::UnixListener::from_std(listener) {
+                        Ok(l) => {
+                            let loopback = std::net::SocketAddr::from(([127, 0, 0, 1], 0));
+                            let local = tower::ServiceBuilder::new()
+                                .map_request(move |mut req: axum::extract::Request| {
+                                    req.extensions_mut().insert(axum::extract::ConnectInfo(loopback));
+                                    req
+                                })
+                                .service(app);
+                            axum::serve(l, local.into_make_service()).await
+                        }
+                        Err(e) => Err(e),
+                    },
+                };
+                if let Err(e) = served {
                     eprintln!("[kasaspace-mcp] serve error: {e}");
                 }
             });

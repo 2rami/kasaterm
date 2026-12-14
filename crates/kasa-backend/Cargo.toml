@@ -16,6 +16,7 @@ kasa-device = { workspace = true }
 kasa-pty = { workspace = true, default-features = true }
 kasa-socket = { workspace = true, default-features = true }
 serde_json = { workspace = true }
+uuid = { workspace = true }
 
 [dev-dependencies]
 kasa-device = { workspace = true, features = ["test-isolation"] }

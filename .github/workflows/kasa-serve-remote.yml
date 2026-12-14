@@ -1,0 +1,133 @@
+name: kasa-serve remote
+
+# ssh 주소로 붙는 기기(`kasaterm-cli machines connect ssh://…`)에 올릴 창 없는 서버를 판 태그마다 굽어 그 릴리스에 붙인다.
+# 앱(CLI)은 제 판의 `kasa-serve-web-<triple>` 과 `.sha256` 을 받아 sha256 을 맞춘 뒤 ssh 로 올린다(docs/ssh-connect.md).
+#
+# - controller 의 판 흐름(Release 실행·피드)과 따로 돈다. 늦거나 실패해도 맥·Windows 게시는 막히지 않는다 — 그 판에서는
+#   ssh 주소 접속이 「이 판의 서버를 받지 못했다」로 서고, KASATERM_REMOTE_SERVE_DIR 로 손으로 구운 것을 줄 수 있다.
+# - 릴리스는 controller 가 만든다. 여기서는 만들지 않고, 생길 때까지 기다렸다가 붙인다. 이미 붙은 자산은 덮어쓰지 않는다.
+# - Linux 는 musl 정적 실행 파일이다 — 배포판·glibc 판과 상관없이 돈다. 각 CPU 의 러너에서 alpine 컨테이너로 굽는다.
+# - LFS 그림은 받지 않는다. 그림 창구(학생 얼굴)는 비지만, 이 서버의 일은 셸을 쥐고 거울로 내주는 것이다.
+#
+# 수동 실행(workflow_dispatch, tag=vX.Y.Z): 이 워크플로가 생기기 전의 판이나, 붙이기가 멈춘 판에 다시 붙인다.
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: '자산을 붙일 릴리스 태그(vX.Y.Z)'
+        required: true
+run-name: kasa-serve remote ${{ inputs.tag || github.ref_name }}
+
+permissions:
+  contents: write
+
+env:
+  TAG: ${{ inputs.tag || github.ref_name }}
+
+jobs:
+  linux:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - triple: x86_64-unknown-linux-musl
+            runner: ubuntu-latest
+          - triple: aarch64-unknown-linux-musl
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    container: rust:1.98.1-alpine
+    timeout-minutes: 90
+    env:
+      ASSET: kasa-serve-web-${{ matrix.triple }}
+    steps:
+      - name: 굽기 도구
+        run: apk add --no-cache git musl-dev build-base perl cmake linux-headers
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+          lfs: false
+      # 빌드 표식(git rev)을 읽으려면 컨테이너 사용자와 다른 소유의 checkout 을 git 이 믿어야 한다.
+      - name: 굽기
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          cargo build --release -p kasa-serve --bin kasa-serve-web
+      - name: 판 확인
+        run: |
+          set -eu
+          got="$(target/release/kasa-serve-web --version | cut -d' ' -f1-2)"
+          test "$got" = "kasa-serve-web ${TAG#v}" || { echo "::error::태그 $TAG 인데 바이너리는 「$got」"; exit 1; }
+          file_kind="$(head -c 4 target/release/kasa-serve-web | od -An -c | tr -d ' ')"
+          test "$file_kind" = "177ELF" || { echo "::error::ELF 가 아니다: $file_kind"; exit 1; }
+          mkdir out
+          cp target/release/kasa-serve-web "out/$ASSET"
+          (cd out && sha256sum "$ASSET" > "$ASSET.sha256" && cat "$ASSET.sha256")
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.ASSET }}
+          path: out/
+          if-no-files-found: error
+
+  macos:
+    runs-on: macos-15
+    timeout-minutes: 90
+    env:
+      ASSET: kasa-serve-web-aarch64-apple-darwin
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+          lfs: false
+      - name: 굽기
+        run: |
+          rustup toolchain install 1.98.1 --profile minimal
+          cargo +1.98.1 build --release -p kasa-serve --bin kasa-serve-web
+      - name: 판 확인
+        run: |
+          set -eu
+          got="$(target/release/kasa-serve-web --version | cut -d' ' -f1-2)"
+          test "$got" = "kasa-serve-web ${TAG#v}" || { echo "::error::태그 $TAG 인데 바이너리는 「$got」"; exit 1; }
+          mkdir out
+          cp target/release/kasa-serve-web "out/$ASSET"
+          (cd out && shasum -a 256 "$ASSET" > "$ASSET.sha256" && cat "$ASSET.sha256")
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.ASSET }}
+          path: out/
+          if-no-files-found: error
+
+  attach:
+    needs: [linux, macos]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: kasa-serve-web-*
+          path: out
+          merge-multiple: true
+      - name: 릴리스에 붙이기
+        run: |
+          set -eu
+          ls out
+          # controller 는 태그를 올린 뒤 굽기·공증을 마치고 릴리스를 만든다. 보통 한 시간 안이다.
+          for _ in $(seq 1 100); do
+            gh release view "$TAG" --json tagName >/dev/null 2>&1 && break
+            sleep 60
+          done
+          gh release view "$TAG" --json tagName >/dev/null
+          for sum in out/*.sha256; do
+            asset="$(basename "$sum" .sha256)"
+            have="$(gh release view "$TAG" --json assets -q ".assets[] | select(.name == \"$asset\") | .digest")"
+            if [ -n "$have" ]; then
+              echo "이미 붙어 있음: $asset $have — 덮어쓰지 않는다"
+              continue
+            fi
+            gh release upload "$TAG" "out/$asset" "$sum"
+          done

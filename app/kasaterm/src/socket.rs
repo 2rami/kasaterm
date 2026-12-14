@@ -1996,6 +1996,14 @@ impl Backend for PtyBackend {
         }
     }
 
+    fn register_ssh_machine(&self, params: &serde_json::Value) -> Result<serde_json::Value> {
+        let text = |k: &str| params.get(k).and_then(|v| v.as_str()).unwrap_or_default();
+        let ssh = kasa_socket::ssh_host::SshAddress::parse(text("ssh")).map_err(anyhow::Error::msg)?.uri();
+        let label = kasa_device::machines::register_ssh(text("label"), &ssh, text("serve_socket"))
+            .map_err(anyhow::Error::msg)?;
+        Ok(serde_json::json!({ "label": label }))
+    }
+
     fn list_machines(&self, from: Option<&str>) -> Result<serde_json::Value> {
         // 명부·폴링 캐시·원격 링크 표만 읽는다 — GUI 소유물이 없어 스레드 위임이
         // 필요 없다(home_machine 과 같은 이유).

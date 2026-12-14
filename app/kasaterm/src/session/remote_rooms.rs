@@ -39,6 +39,7 @@ pub(super) fn self_view_machine() -> Result<kasa_device::machines::Machine> {
         chrome_port: None,
         key: None,
         tunneled: false,
+        serve_socket: None,
         guest: false,
     })
 }

@@ -56,6 +56,10 @@ pub fn dispatch(backend: &dyn Backend, req: Request) -> Response {
         "machine.unfold" => machine_unfold(backend, id, &req.params),
         "machine.home" => machine_home(backend, id),
         "machine.list" => machine_list(backend, id, &req.params),
+        "machine.add_ssh" => match backend.register_ssh_machine(&req.params) {
+            Ok(v) => Response::success(id, v),
+            Err(e) => backend_err(id, e),
+        },
         "surface.split_fleet" => surface_split_fleet(backend, id, &req.params),
         "surface.capture" => surface_capture(backend, id, &req.params),
         // 되살리기 목록. `pane` 을 주면 그것만 끄고 남은 목록을 돌려준다 — 조회와 종료를
@@ -409,6 +413,7 @@ fn system_capabilities(id: Value) -> Response {
                 "machine.unfold",
                 "machine.home",
                 "machine.list",
+                "machine.add_ssh",
                 "net.forward",
                 "file.copy",
                 "surface.split_fleet",

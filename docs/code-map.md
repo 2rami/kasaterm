@@ -115,7 +115,7 @@
   `kasa-browser`(브라우저 URL 도착 기기·폰 명령 중계),
   `kasa-students`(학생 디스패치·팀·스케줄·작업), `kasa-characters`(캐릭터·페르소나),
   `kasa-git`(Git 상태·작업·감시),
-  `kasa-wire`(화면 전송 형식·피드), `kasa-backend`(독립 Backend), `kasa-serve`(`kasa-serve-web`).
+  `kasa-wire`(화면 전송 형식·피드), `kasa-backend`(독립 Backend), `kasa-serve`(`kasa-serve-web` — 웹뷰 받침과 ssh 주소로 붙는 기기의 서버, [ssh-connect.md](ssh-connect.md)).
   `kasa-http`는 이 표면들을 같은 HTTP 경로로 합친다. 학생 디스패처 정본은 `crates/kasa-students/src/dispatch.rs`다.
 - 기기 화면 거울 — `kasa-remote/src/screen_mirror.rs`(소켓·ack 창 2장·뜨는 박자, 앱이 꽂는 `Source`)·`http/screen.rs`(`/screen/ws` — 폰.
   PC 는 화면 칸), `kasa-cast-host/src/jpeg.rs`(macOS `CGDisplayCreateImage`·

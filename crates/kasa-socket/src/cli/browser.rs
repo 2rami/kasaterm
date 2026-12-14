@@ -40,16 +40,28 @@ pub(super) fn run() -> i32 {
 
 /// 앱의 `/open-url` 에 맡긴다. 폰 도착지면 앱이 임시 터널을 세우느라 수십 초 걸릴 수 있다.
 fn ask_app(url: &str) -> Option<serde_json::Value> {
+    let pane = std::env::var("KASATERM_PANE_ID").unwrap_or_default();
+    // ssh 로 붙은 기기의 서버(`kasa-serve-web --socket`)는 포트 없이 소켓만 연다.
+    #[cfg(unix)]
+    if let Some(sock) = std::env::var_os("KASATERM_SERVE_SOCKET").filter(|s| !s.is_empty()) {
+        let stream = std::os::unix::net::UnixStream::connect(sock).ok()?;
+        stream.set_read_timeout(Some(std::time::Duration::from_secs(75))).ok()?;
+        return ask_app_over(stream, "localhost", &pane, url);
+    }
     let port: u16 = std::env::var("KASASPACE_MCP_PORT").ok()?.trim().parse().ok()?;
-    ask_app_at(port, &std::env::var("KASATERM_PANE_ID").unwrap_or_default(), url)
+    ask_app_at(port, &pane, url)
 }
 
 fn ask_app_at(port: u16, pane: &str, url: &str) -> Option<serde_json::Value> {
     let addr = std::net::SocketAddr::from(([127, 0, 0, 1], port));
-    let mut stream = std::net::TcpStream::connect_timeout(&addr, std::time::Duration::from_secs(2)).ok()?;
+    let stream = std::net::TcpStream::connect_timeout(&addr, std::time::Duration::from_secs(2)).ok()?;
     stream.set_read_timeout(Some(std::time::Duration::from_secs(75))).ok()?;
+    ask_app_over(stream, &format!("127.0.0.1:{port}"), pane, url)
+}
+
+fn ask_app_over(mut stream: impl Read + Write, host: &str, pane: &str, url: &str) -> Option<serde_json::Value> {
     let request = format!(
-        "GET /open-url?url={}&pane={} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n",
+        "GET /open-url?url={}&pane={} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n",
         query_escape(url),
         query_escape(pane)
     );

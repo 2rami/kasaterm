@@ -56,7 +56,7 @@ mod replay;
 use kasa_socket::test_support;
 
 use auth::remote_token;
-pub use router::{spawn_http_server, spawn_http_server_opts};
+pub use router::{spawn_http_server, spawn_http_server_at, spawn_http_server_opts, Ingress};
 use kasa_agents::claude_bin;
 pub use socket::push_viewer_control;
 pub(crate) use auth::{MobileAuth, guest_denied, is_remote_peer, origin_guard_mw, ws_origin_ok};

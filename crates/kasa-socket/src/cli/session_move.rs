@@ -6,6 +6,9 @@ const MACHINES_HELP: &str = "kasaterm-cli machines — 기기 목록·연결·�
 
   machines [--names|--json]                  등록된 기기 이름과 연결 상태
   machines connect <기기> [--here]           그 기기에 새 셸
+  machines connect ssh://[user@]host[:port] [--name 이름]
+                                            카사텀이 없는 기기에 서버를 놓고 명부에 올린 뒤 새 셸
+                                            (--reinstall 다시 올리기, --restart 셸을 쥔 옛 판 서버도 갈아 끼우기)
   machines move [%N] <기기|local>            기존 claude·codex 세션 이동
   machines move --help                      이동 순서·예시·주의점";
 

@@ -324,6 +324,15 @@ impl App {
 
     pub(crate) fn save_machine_edit(&mut self) {
         let Some(edit) = self.machine_edit.as_ref() else { return };
+        match edit.connect_command(&kasa_device::machines::entries()) {
+            Ok(Some(command)) => return self.open_ssh_connect_room(&command),
+            Ok(None) => {}
+            Err(error) => {
+                if let Some(edit) = self.machine_edit.as_mut() { edit.error = Some(error); }
+                self.chrome_dirty = true;
+                return;
+            }
+        }
         let deleting = edit.deleting;
         let result = edit.updated(&kasa_device::machines::entries()).and_then(|entries| {
             kasa_device::machines::save_entries(&entries).map_err(|e| format!("저장하지 못했습니다: {e}"))
@@ -345,6 +354,29 @@ impl App {
                 if let Some(edit) = self.machine_edit.as_mut() { edit.error = Some(error); }
             }
         }
+        self.chrome_dirty = true;
+    }
+
+    /// ssh 주소 기기는 저장 대신 새 방에서 `machines connect ssh://…` 를 돌린다 — 그 칸에서 사람이 ssh 의
+    /// 호스트 확인·비밀번호에 답하고, 끝나면 그 칸이 그 기기의 셸이 된다(`--here`). 명부에는 CLI 가 올린다.
+    fn open_ssh_connect_room(&mut self, command: &str) {
+        self.machine_edit = None;
+        self.settings_input = None;
+        self.settings_scene.take_field_backup();
+        self.settings_scene.clear_field_selection();
+        self.ime_focus = None;
+        self.preedit.clear();
+        self.in_preedit = false;
+        self.new_window();
+        let pane = self.ws.lock().unwrap().active_pane.clone();
+        let typed = pane
+            .as_deref()
+            .and_then(kasa_pty::lookup_session)
+            .map(|session| session.send_bytes(format!("{command}\r").as_bytes()));
+        self.set_toast(match typed {
+            Some(Ok(())) => "새 방에서 기기에 접속합니다 — 묻는 것이 있으면 그 칸에서 답해 주세요".into(),
+            _ => format!("접속 칸을 열지 못했습니다. 터미널에서 직접 실행해 주세요: {command}"),
+        });
         self.chrome_dirty = true;
     }
 

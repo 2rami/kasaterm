@@ -164,6 +164,23 @@ impl Backend for StandaloneBackend {
         anyhow::bail!("standalone webview server has no live panes")
     }
 
+    /// 방이 없는 서버라 자리 지정(`window=new`·`beside`·`tab_of`)은 무시하고 셸만 세운다 — 붙은 앱이
+    /// 제 화면의 그 자리에 거울로 앉힌다. 연결이 끊겨도 남는다(`/term/ws` 새 셸과 같은 수명).
+    fn spawn_shell(&self, cwd: Option<&str>) -> Result<String> {
+        let id = format!("web-{}", uuid::Uuid::new_v4());
+        let opts = kasa_pty::PtyOptions {
+            cwd: cwd.map(str::to_string).or_else(|| Some(self.root.display().to_string())),
+            cols: 120,
+            rows: 32,
+            pane_id: id.clone(),
+            ..Default::default()
+        };
+        let sess = std::sync::Arc::new(kasa_pty::PtySession::start(opts)?);
+        kasa_pty::register_session(&id, &sess);
+        kasa_pty::keep_session(&id, sess);
+        Ok(id)
+    }
+
     // --- the 3 that actually work off disk ---------------------------------
     fn active_cwd(&self) -> Option<PathBuf> {
         Some(self.root.clone())

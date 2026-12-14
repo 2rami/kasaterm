@@ -38,6 +38,7 @@ mod disk;
 mod cp;
 mod lua;
 mod pane_wait;
+mod ssh_connect;
 use summon_place::SummonSpot;
 
 struct ApiTarget { base: String, token_file: Option<std::path::PathBuf> }
@@ -159,6 +160,11 @@ fn run() -> Result<Option<Response>> {
     if let Some(help) = command_help(&cmd, &args) {
         eprintln!("{help}");
         return Ok(None);
+    }
+    // ssh 주소면 그 기기에 서버를 놓고 명부에 올리는 걸음이 먼저다 — 사람이 이 칸에서 ssh 에 답할 수 있어야 해서
+    // 앱이 아니라 이 프로세스가 ssh 를 부른다.
+    if cmd == "machines:connect" && args.iter().any(|a| a.starts_with("ssh://")) {
+        return Ok(Some(ssh_connect::run(&resolve_socket_path()?, &args)?));
     }
     if API_TARGET.get().is_some() {
         if !matches!(cmd.as_str(),"board"|"board-watch"|"activity"|"tell"|"tell:status"|"peek"|"capture"|"where"
@@ -2107,6 +2113,7 @@ const HELP_GROUPS: &[(&str, &[&str])] = &[
         "machines [--names|--json|--history]       명부 기계 목록과 닿는 길, 끊긴 이유와 붙음·끊김 기록",
         "identify --machine 기계                   그 기계에 닿나(0 닿음 · 1 끊김) — 판에 칸이 없어도",
         "machines connect <기기|http://호스트:포트> [--here] [--cwd 경로] [--run 명령]   그 기기에 새 방(보기 창은 뒤에) · --here 면 이 칸 자리를 그 기기 셸로",
+        "machines connect ssh://[user@]host[:port] [--name 이름] [--here] [--reinstall] [--restart]   카사텀이 없는 기기에 서버를 놓고 명부에 올린 뒤 셸",
         "machines move [%N] <기기|local>            claude·codex 세션을 다른 기기로 옮기기. 생략하면 내 칸, local 은 이쪽 거울을 데려오기",
         "  예: machines move %3 맥미니 · machines move %3 local --cwd /레포 · 상세: machines move --help",
         "net forward <기기> <port> [--local L] · net list · net stop <L>   다른 기기 포트 끌어오기",

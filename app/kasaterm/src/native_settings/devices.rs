@@ -534,6 +534,22 @@ impl Editor {
         }
     }
 
+    /// `ssh://` 주소를 새로 넣었으면 저장 대신 그 기기에 서버를 놓는 접속 칸에 칠 한 줄을 준다 — 비밀번호·호스트 확인을
+    /// 사람이 그 칸에서 치게 하려고(앱은 비밀번호를 받지 않는다). 이미 붙인 기기의 이름만 고칠 때는 None(그냥 저장).
+    pub(crate) fn connect_command(&self, entries: &[Value]) -> Result<Option<String>, String> {
+        let address = self.address.trim();
+        if self.deleting || !address.to_ascii_lowercase().starts_with("ssh://") {
+            return Ok(None);
+        }
+        let uri = kasa_socket::ssh_host::SshAddress::parse(address)?.uri();
+        if self.original.as_ref().is_some_and(|(_, v)| v["ssh"].as_str() == Some(uri.as_str())) {
+            return Ok(None);
+        }
+        self.updated(entries)?;
+        let quote = kasa_socket::ssh_host::quote;
+        Ok(Some(format!("kasaterm-cli machines connect {} --name {} --here", quote(&uri), quote(self.label.trim()))))
+    }
+
     pub(crate) fn updated(&self, entries: &[Value]) -> Result<Vec<Value>, String> {
         if let Some((index, original)) = &self.original {
             if entries.get(*index) != Some(original) {
@@ -598,10 +614,12 @@ impl Editor {
                 );
             }
             parsed.to_string()
+        } else if address.to_ascii_lowercase().starts_with("ssh://") {
+            kasa_socket::ssh_host::SshAddress::parse(address)?.uri()
         } else if address.contains("://")
             || address.contains([';', '|', '&', '$', '`', '\'', '"', '<', '>'])
         {
-            return Err("SSH 별칭·user@host 또는 http(s) 주소를 입력해 주세요".into());
+            return Err("SSH 별칭·user@host·ssh:// 주소 또는 http(s) 주소를 입력해 주세요".into());
         } else {
             address.to_string()
         };
@@ -659,6 +677,28 @@ mod tests {
     }
 
     #[test]
+    fn an_ssh_address_opens_a_connect_pane_instead_of_saving() {
+        let entries = vec![json!({"label":"미니", "ssh":"mini"})];
+        let mut editor = Editor { label: "빌드 서버".into(), address: "ssh://kasa@10.0.0.5:2222".into(), ..Default::default() };
+        assert_eq!(
+            editor.connect_command(&entries).unwrap().as_deref(),
+            Some("kasaterm-cli machines connect 'ssh://kasa@10.0.0.5:2222' --name '빌드 서버' --here")
+        );
+        editor.label = "미니".into();
+        assert!(editor.connect_command(&entries).is_err(), "duplicate name must be refused before connecting");
+        editor.address = "ssh://kasa@host;reboot".into();
+        assert!(editor.connect_command(&entries).is_err());
+
+        let joined = json!({"label":"빌드", "ssh":"ssh://kasa@10.0.0.5:2222", "serve_socket":"/home/kasa/.local/state/kasaterm/serve.sock"});
+        let mut rename = Editor::existing(0, &joined);
+        rename.label = "빌드 2".into();
+        assert_eq!(rename.connect_command(&[joined.clone()]).unwrap(), None, "renaming a joined device just saves");
+        let saved = rename.updated(&[joined.clone()]).unwrap();
+        assert_eq!(saved[0]["serve_socket"], joined["serve_socket"]);
+        assert_eq!(saved[0]["label"], "빌드 2");
+    }
+
+    #[test]
     fn edits_preserve_unknown_metadata_and_reject_changed_rows() {
         let original = json!({"label":"미니", "ssh":"old", "machine_id":"stable", "home":true,
             "key":"fixture-key", "custom":{"keep":true}});
@@ -695,7 +735,8 @@ mod tests {
             "user@host\nnext",
             "a b",
             "x;reboot",
-            "ssh://host",
+            "ssh://-oProxyCommand=x",
+            "ssh://u:pw@host",
             "http://user:secret@host",
             "https://host/?token=secret",
             "http://host/#fragment",

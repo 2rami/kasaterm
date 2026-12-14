@@ -8,12 +8,17 @@ license.workspace = true
 [dependencies]
 anyhow = { workspace = true }
 kasa-backend = { workspace = true }
+kasa-device = { workspace = true }
 kasa-http = { workspace = true }
 kasa-pty = { workspace = true, default-features = true }
 kasa-socket = { workspace = true, default-features = true }
+serde_json = { workspace = true }
+
+# ssh 로 띄우는 서버가 ssh 세션과 갈라서고(setsid), 멈추라는 요청에 제 pid 로 신호를 보낸다.
+[target.'cfg(unix)'.dependencies]
+libc = { workspace = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
-serde_json = { workspace = true }
 tempfile = { workspace = true }
 
 [[bin]]

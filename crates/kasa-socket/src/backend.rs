@@ -752,6 +752,11 @@ pub trait Backend: Send + Sync {
     fn list_machines(&self, _from: Option<&str>) -> Result<serde_json::Value> {
         anyhow::bail!("machines: 이 백엔드는 지원하지 않는다")
     }
+    /// ssh 주소로 붙인 기기를 명부에 올린다 — `machines connect ssh://…` 가 저쪽 서버를 띄운 뒤 부른다.
+    /// params `{label, ssh, serve_socket}` → `{label}`(같은 ssh 주소가 이미 있으면 그 이름).
+    fn register_ssh_machine(&self, _params: &serde_json::Value) -> Result<serde_json::Value> {
+        anyhow::bail!("machines: 이 백엔드는 지원하지 않는다")
+    }
     /// pane → 작업 폴더. `/term/panes` 의 cwd 폴백 — board(claude 바인딩)가 못
     /// 싣는 순수 셸 pane 의 cwd 를 셸 pid 에서 직접 읽는다. GUI 백엔드 전용.
     fn pane_cwds(&self) -> Vec<(String, String)> {
