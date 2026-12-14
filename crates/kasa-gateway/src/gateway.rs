@@ -42,7 +42,7 @@ mod connections;
 #[path = "gateway_approvals.rs"]
 mod approvals;
 #[path = "gateway_profile.rs"]
-mod profile;
+pub(crate) mod profile;
 #[path = "gateway_agent_chains.rs"]
 mod chains;
 #[path = "gateway_push_alert.rs"]
@@ -277,6 +277,7 @@ pub struct Gate {
     kasanet_ids: Arc<kasanet::Ids>,
     auth_changes: tokio::sync::watch::Sender<u64>,
     state_path: Option<PathBuf>,
+    db: Option<kasa_identity::relay_db::Db>,
     state_write: Arc<Mutex<()>>,
     seq: Arc<AtomicU64>,
 }
@@ -285,6 +286,11 @@ pub struct Gate {
 struct SlugRec {
     key_hash: String,
     last_seen: u64,
+}
+
+enum ReplaceDevice {
+    Keep,
+    SameMachine,
 }
 
 #[derive(serde::Serialize, serde::Deserialize)]
@@ -316,25 +322,37 @@ fn load_state(p: &std::path::Path, now: u64) -> Loaded {
     let Ok(raw) = std::fs::read_to_string(p) else {
         return Default::default();
     };
-    let (slugs, devices, agents) = if let Ok(v2) = serde_json::from_str::<StateFile>(&raw) {
-        (v2.slugs, v2.devices, v2.agent_accounts)
-    } else if let Ok(v1) = serde_json::from_str::<HashMap<String, String>>(&raw) {
-        let slugs = v1
-            .into_iter()
-            .map(|(slug, key_hash)| (slug, SlugRec { key_hash, last_seen: now }))
-            .collect();
-        (slugs, HashMap::new(), HashMap::new())
-    } else {
+    let Ok(state) = parse_legacy_state(&raw, now) else {
         let aside = p.with_extension(format!("json.corrupt-{now}"));
         let _ = std::fs::rename(p, &aside);
         eprintln!("[gateway] 상태 파일을 못 읽어 {} 로 치웠어요", aside.display());
         return Default::default();
     };
-    let slugs = slugs
-        .into_iter()
-        .filter(|(_, rec)| now.saturating_sub(rec.last_seen) < SLUG_RETENTION_SECS)
-        .collect();
-    (slugs, devices, agents)
+    state.into_loaded(now)
+}
+
+fn parse_legacy_state(raw: &str, now: u64) -> serde_json::Result<StateFile> {
+    if let Ok(state) = serde_json::from_str::<StateFile>(raw) {
+        return Ok(state);
+    }
+    let old: HashMap<String, String> = serde_json::from_str(raw)?;
+    Ok(StateFile {
+        version: 2,
+        slugs: old.into_iter().map(|(slug, key_hash)| (slug, SlugRec { key_hash, last_seen: now })).collect(),
+        devices: HashMap::new(),
+        agent_accounts: HashMap::new(),
+    })
+}
+
+pub(crate) fn normalize_legacy_state(raw: &str) -> serde_json::Result<serde_json::Value> {
+    serde_json::to_value(parse_legacy_state(raw, now_secs())?)
+}
+
+impl StateFile {
+    fn into_loaded(mut self, now: u64) -> Loaded {
+        self.slugs.retain(|_, rec| now.saturating_sub(rec.last_seen) < SLUG_RETENTION_SECS);
+        (self.slugs, self.devices, self.agent_accounts)
+    }
 }
 
 impl Gate {
@@ -350,17 +368,44 @@ impl Gate {
             .map(|p| load_state(p, now_secs()))
             .unwrap_or_default();
         let oauth_config = kasa_identity::oauth_accounts::Config::from_env();
+        let accounts = kasa_identity::relay_auth::Accounts::new(accounts_path);
+        let oauth = kasa_identity::oauth_accounts::OAuth::new(
+            state_path.as_ref().map(|p| p.with_file_name("relay-oauth-identities.json")),
+            oauth_config,
+        );
+        let profiles = profile::Profiles::open(state_path.as_deref());
+        Self::with_storage(state_path, accounts, oauth, profiles, (keys, devices, agents), None)
+    }
+
+    pub(crate) fn with_database(state_path: PathBuf, db: kasa_identity::relay_db::Db) -> anyhow::Result<Self> {
+        let state: StateFile = db.read(kasa_identity::relay_db::Section::Devices)?;
+        Ok(Self::with_storage(
+            Some(state_path),
+            kasa_identity::relay_auth::Accounts::from_db(db.clone()),
+            kasa_identity::oauth_accounts::OAuth::from_db(db.clone(), kasa_identity::oauth_accounts::Config::from_env())?,
+            profile::Profiles::from_db(db.clone())?,
+            state.into_loaded(now_secs()),
+            Some(db),
+        ))
+    }
+
+    fn with_storage(
+        state_path: Option<PathBuf>,
+        accounts: kasa_identity::relay_auth::Accounts,
+        oauth: kasa_identity::oauth_accounts::OAuth,
+        profiles: profile::Profiles,
+        (keys, devices, agents): Loaded,
+        db: Option<kasa_identity::relay_db::Db>,
+    ) -> Self {
+        let oauth_config = oauth.config.clone();
         let gate = Self {
             by_slug: Arc::new(Mutex::new(HashMap::new())),
             keys: Arc::new(Mutex::new(keys)),
             live: Arc::new(Mutex::new(HashMap::new())),
             devices: Arc::new(Mutex::new(devices)),
             agents: Arc::new(Mutex::new(agents)),
-            accounts: Arc::new(kasa_identity::relay_auth::Accounts::new(accounts_path)),
-            oauth: Arc::new(kasa_identity::oauth_accounts::OAuth::new(
-                state_path.as_ref().map(|p| p.with_file_name("relay-oauth-identities.json")),
-                oauth_config.clone(),
-            )),
+            accounts: Arc::new(accounts),
+            oauth: Arc::new(oauth),
             admins: Arc::new(admin::Admins::from_env()),
             usage: Arc::new(admin::Meter::open(
                 state_path.as_ref().map(|p| p.with_file_name("relay-usage.json")),
@@ -386,11 +431,12 @@ impl Gate {
             approvals: Arc::new(approvals::Store::open(state_path.as_deref())),
             push_alerts: Arc::default(),
             push_faces: Arc::new(push_alert::Faces::open(state_path.as_deref())),
-            profiles: Arc::new(profile::Profiles::open(state_path.as_deref())),
+            profiles: Arc::new(profiles),
             launcher: Arc::default(),
             kasanet_ids: Arc::new(kasanet::Ids::open(state_path.as_deref())),
             auth_changes: tokio::sync::watch::channel(0).0,
             state_path,
+            db,
             state_write: Arc::new(Mutex::new(())),
             seq: Arc::new(AtomicU64::new(1)),
         };
@@ -414,9 +460,50 @@ impl Gate {
         let slugs = self.keys.lock().map_err(|_| unavailable())?.clone();
         let devices = self.devices.lock().map_err(|_| unavailable())?.clone();
         let agent_accounts = self.agents.lock().map_err(|_| unavailable())?.clone();
-        let body = serde_json::to_string_pretty(&StateFile { version: 2, slugs, devices, agent_accounts })
-            .map_err(std::io::Error::other)?;
-        kasa_identity::relay_auth::write_private(p, &body)
+        self.write_state(p, StateFile { version: 2, slugs, devices, agent_accounts })
+    }
+
+    fn write_state(&self, path: &std::path::Path, state: StateFile) -> std::io::Result<()> {
+        if let Some(db) = &self.db {
+            return db.write(kasa_identity::relay_db::Section::Devices, &state).map_err(std::io::Error::other);
+        }
+        let body = serde_json::to_string_pretty(&state).map_err(std::io::Error::other)?;
+        kasa_identity::relay_auth::write_private(path, &body)
+    }
+
+    // Publish device credentials to callers only after the entire state change is durable.
+    fn change_devices<T>(&self, change: impl FnOnce(&mut HashMap<String, DeviceRec>) -> T) -> std::io::Result<T> {
+        let _write = self.state_write.lock().unwrap();
+        let slugs = self.keys.lock().unwrap().clone();
+        let mut devices = self.devices.lock().unwrap();
+        let mut next = devices.clone();
+        let result = change(&mut next);
+        if let Some(path) = &self.state_path {
+            let agent_accounts = self.agents.lock().unwrap().clone();
+            self.write_state(path, StateFile { version: 2, slugs, devices: next.clone(), agent_accounts })?;
+        }
+        *devices = next;
+        Ok(result)
+    }
+
+    fn save_device(&self, id: &str, device: DeviceRec, replace: ReplaceDevice) -> std::io::Result<()> {
+        let revoked = self.change_devices(|devices| {
+            let mut revoked = Vec::new();
+            if matches!(replace, ReplaceDevice::SameMachine) {
+                for (id, old) in devices.iter_mut() {
+                    if old.revoked_at.is_none() && old.account == device.account
+                        && old.kind == device.kind && old.machine_id == device.machine_id
+                    {
+                        old.revoked_at = Some(device.created);
+                        revoked.push(id.clone());
+                    }
+                }
+            }
+            devices.insert(id.to_string(), device);
+            revoked
+        })?;
+        self.kick_devices(&revoked);
+        Ok(())
     }
 
     /// 사람에게 보일 계정 이름 — 사람이 정한 닉네임, 없으면 구글·깃허브로 만든 계정의 이메일·아이디.
@@ -425,7 +512,11 @@ impl Gate {
     }
 
     fn account_active(&self, account: &str) -> bool {
-        if self.accounts.exists(account) { self.accounts.active(account) } else { self.oauth.active(account) }
+        match self.accounts.status(account) {
+            Ok(Some(active)) => active,
+            Ok(None) => self.oauth.active(account),
+            Err(_) => false,
+        }
     }
 
     /// `Authorization: Bearer <기기 토큰>` 의 주인. 폐기됐거나 계정이 막혔으면 None.
@@ -461,28 +552,31 @@ impl Gate {
     }
 
     /// 기기를 폐기하고 그 기기의 업링크를 끊는다.
-    fn revoke(&self, device_id: &str) -> bool {
-        let done = {
-            let mut devices = self.devices.lock().unwrap();
-            match devices.get_mut(device_id) {
-                Some(d) if d.revoked_at.is_none() => {
-                    d.revoked_at = Some(now_secs());
-                    true
-                }
-                _ => false,
-            }
-        };
+    fn revoke(&self, device_id: &str) -> std::io::Result<bool> {
+        let done = self.change_devices(|devices| {
+            let Some(device) = devices.get_mut(device_id).filter(|device| device.revoked_at.is_none()) else {
+                return false;
+            };
+            device.revoked_at = Some(now_secs());
+            true
+        })?;
         if done {
-            self.auth_changes.send_modify(|n| *n = n.wrapping_add(1));
-            for (_, up) in self.live.lock().unwrap().values() {
-                if up.device_id.as_deref() == Some(device_id) {
-                    up.kick.notify_one();
-                }
-            }
-            self.persist();
-            self.export_kasanet_ids();
+            self.kick_devices(&[device_id.to_string()]);
         }
-        done
+        Ok(done)
+    }
+
+    fn kick_devices(&self, revoked: &[String]) {
+        if revoked.is_empty() {
+            return;
+        }
+        self.auth_changes.send_modify(|n| *n = n.wrapping_add(1));
+        for (_, up) in self.live.lock().unwrap().values() {
+            if up.device_id.as_ref().is_some_and(|id| revoked.contains(id)) {
+                up.kick.notify_one();
+            }
+        }
+        self.export_kasanet_ids();
     }
 
     /// 이 키가 이 slug 를 써도 되나 — 처음이면 묶고, 아니면 같은 키여야 한다.
@@ -659,36 +753,23 @@ async fn login(State(gate): State<Gate>, req: axum::extract::Request) -> axum::r
         eprintln!("[gateway] 로그인 실패 — 계정 {account:?}, 출처 {ip}");
         return json_err(StatusCode::UNAUTHORIZED, "bad_credentials");
     };
-    if kind != "phone" {
-        let old: Vec<String> = gate
-            .devices
-            .lock()
-            .unwrap()
-            .iter()
-            .filter(|(_, d)| d.revoked_at.is_none() && d.account == account && d.kind == kind && d.machine_id == machine_id)
-            .map(|(id, _)| id.clone())
-            .collect();
-        for id in old {
-            gate.revoke(&id);
-        }
-    }
     let token = kasa_identity::relay_auth::new_token();
     let device_id = kasa_identity::relay_auth::new_device_id();
     let now = now_secs();
-    gate.devices.lock().unwrap().insert(
-        device_id.clone(),
-        DeviceRec {
-            token_hash: kasa_identity::relay_auth::token_hash(&token),
-            account: account.clone(),
-            kind: kind.to_string(),
-            machine_id,
-            label: label.clone(),
-            created: now,
-            last_seen: now,
-            revoked_at: None,
-        },
-    );
-    gate.persist();
+    let device = DeviceRec {
+        token_hash: kasa_identity::relay_auth::token_hash(&token),
+        account: account.clone(),
+        kind: kind.to_string(),
+        machine_id,
+        label: label.clone(),
+        created: now,
+        last_seen: now,
+        revoked_at: None,
+    };
+    let replace = if kind == "phone" { ReplaceDevice::Keep } else { ReplaceDevice::SameMachine };
+    if gate.save_device(&device_id, device, replace).is_err() {
+        return json_err(StatusCode::SERVICE_UNAVAILABLE, "storage_unavailable");
+    }
     eprintln!("[gateway] 로그인 — 계정 {account}, 기기 {device_id}({kind} {label:?})");
     axum::Json(serde_json::json!({ "ok": true, "account": account, "device_id": device_id, "token": token }))
         .into_response()
@@ -796,7 +877,9 @@ async fn logout(State(gate): State<Gate>, headers: axum::http::HeaderMap) -> axu
     let Some((id, _)) = gate.any_device_of(&headers) else {
         return json_err(StatusCode::UNAUTHORIZED, "unauthorized");
     };
-    gate.revoke(&id);
+    if gate.revoke(&id).is_err() {
+        return json_err(StatusCode::SERVICE_UNAVAILABLE, "storage_unavailable");
+    }
     axum::Json(serde_json::json!({ "ok": true })).into_response()
 }
 
@@ -810,10 +893,14 @@ async fn revoke_device(
         return json_err(StatusCode::UNAUTHORIZED, "unauthorized");
     };
     let same_account = gate.devices.lock().unwrap().get(&target).is_some_and(|t| t.account == d.account);
-    if !same_account || !gate.revoke(&target) {
+    if !same_account {
         return json_err(StatusCode::NOT_FOUND, "no_such_device");
     }
-    axum::Json(serde_json::json!({ "ok": true })).into_response()
+    match gate.revoke(&target) {
+        Ok(true) => axum::Json(serde_json::json!({ "ok": true })).into_response(),
+        Ok(false) => json_err(StatusCode::NOT_FOUND, "no_such_device"),
+        Err(_) => json_err(StatusCode::SERVICE_UNAVAILABLE, "storage_unavailable"),
+    }
 }
 
 /// 같은 관문 계정의 폐기 안 된 기기들(id → 이름).
@@ -2521,6 +2608,86 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    #[tokio::test]
+    async fn sqlite_import_restart_backup_and_rollback_keep_account_and_device_state() {
+        use crate::relay_migration;
+        use kasa_identity::oauth_accounts::{Identity, Provider};
+        use kasa_identity::relay_db::Db;
+        use serde_json::json;
+
+        let dir = std::env::temp_dir().join(format!("kasa-sqlite-migration-{}", uuid::Uuid::new_v4()));
+        let state = dir.join("relay-state.json");
+        let database = dir.join(relay_migration::DB_NAME);
+        let fixture = account_gate(&dir);
+        let subject = Identity { provider: Provider::Google, subject: "migration-fixture".into(), display: "Fixture".into(), picture: None };
+        fixture.oauth.resolve(&subject, Some("tester"), |_| true).unwrap();
+        let legacy = spawn_relay(fixture).await;
+        let (status, old) = post(legacy, "/relay/login", None, json!({
+            "account": "tester", "password": "correct horse", "kind": "phone"
+        })).await;
+        assert_eq!(status, 200);
+        let token = old["token"].as_str().unwrap();
+        let png = b"\x89PNG\r\n\x1a\nfixture";
+        let client = reqwest::Client::new();
+        let url = |addr| format!("http://{addr}/relay/profile/avatar");
+        assert_eq!(client.put(url(legacy)).bearer_auth(token).body(png.as_slice()).send().await.unwrap().status(), 200);
+        let legacy_accounts = std::fs::read(dir.join("relay-accounts.json")).unwrap();
+        relay_migration::import(&dir, &database).unwrap();
+        assert_eq!(std::fs::read(dir.join("relay-accounts.json")).unwrap(), legacy_accounts);
+        assert!(relay_migration::import(&dir, &database).is_err());
+        assert!(relay_migration::ensure_legacy_mode(Some(&state)).is_err());
+        let lock = Db::lock_relay(&database).unwrap();
+        assert!(Db::lock_relay(&database).is_err());
+        let gate = Gate::with_database(state.clone(), Db::open(&database).unwrap()).unwrap();
+        assert_eq!(gate.oauth.lookup(&subject).as_deref(), Some("tester"));
+        let sqlite = spawn_relay(gate).await;
+        assert_eq!(get_json(sqlite, "/relay/whoami", token).await.0, 200);
+        assert_eq!(client.get(url(sqlite)).bearer_auth(token).send().await.unwrap().bytes().await.unwrap().as_ref(), png);
+        let (status, _) = post(sqlite, "/relay/profile/login", Some(token), json!({
+            "password":"correct horse", "login":"renamed"
+        })).await;
+        assert_eq!(status, 200);
+        let (status, fresh) = post(sqlite, "/relay/login", None, json!({
+            "account":"renamed", "password":"correct horse", "kind":"phone"
+        })).await;
+        assert_eq!(status, 200);
+        let fresh = fresh["token"].as_str().unwrap();
+        assert_eq!(post(sqlite, "/relay/logout", Some(token), json!({})).await.0, 200);
+
+        let backup = dir.join("offsite-fixture.sqlite3");
+        Db::backup(&database, &backup).unwrap();
+        Db::check(&backup).unwrap();
+        assert!(Db::backup(&database, &backup).is_err());
+        let restored = Gate::with_database(state, Db::open(&backup).unwrap()).unwrap();
+        assert!(restored.device_by_token(token).is_none());
+        assert!(restored.device_by_token(fresh).is_some());
+        assert_eq!(restored.accounts.resolve("renamed").as_deref(), Some("tester"));
+
+        let rollback = dir.join("legacy-rollback");
+        relay_migration::export(&backup, &rollback).unwrap();
+        let rolled_back = Gate::new(Some(rollback.join("relay-state.json")));
+        assert!(rolled_back.device_by_token(token).is_none());
+        assert!(rolled_back.device_by_token(fresh).is_some());
+        assert_eq!(rolled_back.oauth.lookup(&subject).as_deref(), Some("tester"));
+        assert_eq!(std::fs::read(profile::avatar_path(&rollback.join("relay-avatars"), "tester")).unwrap(), png);
+        drop(lock);
+    }
+
+    #[test]
+    fn sqlite_import_refuses_corrupt_json_without_creating_a_database() {
+        let dir = std::env::temp_dir().join(format!("kasa-sqlite-corrupt-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir(&dir).unwrap();
+        let invalid = dir.join("relay-oauth-identities.json");
+        let raw = r#"{"accounts":{"fixture":"invalid-boolean"}}"#;
+        std::fs::write(&invalid, raw).unwrap();
+        let database = dir.join(crate::relay_migration::DB_NAME);
+        let error = crate::relay_migration::import(&dir, &database).unwrap_err();
+        assert!(error.to_string().contains("relay-oauth-identities.json"));
+        assert!(!error.to_string().contains("invalid-boolean"));
+        assert!(!database.exists());
+        assert_eq!(std::fs::read_to_string(&invalid).unwrap(), raw);
+    }
+
     #[test]
     fn state_round_trip() {
         let dir = std::env::temp_dir().join(format!("kasa-gate-{}", uuid::Uuid::new_v4()));
@@ -2639,7 +2806,7 @@ mod tests {
             std::fs::File::options().write(true).open(&path).unwrap()
                 .set_modified(std::time::SystemTime::now() + Duration::from_secs(2)).unwrap();
         } else {
-            assert!(gate.revoke("dev_catalog_fixture"));
+            assert!(gate.revoke("dev_catalog_fixture").unwrap());
         }
         resume_tx.send(()).unwrap();
         let response = tokio::time::timeout(Duration::from_secs(2), task).await.unwrap().unwrap();

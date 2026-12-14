@@ -502,7 +502,7 @@ mod tests {
         assert_eq!(rig.alert(Some("kasa_not-a-token"), done()).await.0, 401);
         assert_eq!(rig.alert(Some(&phone), done()).await, (403, json!({"ok": false, "error": "desktop_only"})));
         assert_eq!(rig.alert(Some(&desk), done()).await.0, 200);
-        assert!(rig.gate.revoke("dev_desk"));
+        assert!(rig.gate.revoke("dev_desk").unwrap());
         assert_eq!(rig.alert(Some(&desk), done()).await.0, 401);
     }
 
@@ -566,7 +566,7 @@ mod tests {
         assert_eq!(rig.alert(Some(&desk), done()).await.1["phones"], 1);
         rig.give_push_token(&second, &"b2".repeat(32)).await;
         assert_eq!(rig.alert(Some(&desk), done()).await.1["phones"], 2);
-        assert!(rig.gate.revoke("dev_phone1"));
+        assert!(rig.gate.revoke("dev_phone1").unwrap());
         assert_eq!(rig.alert(Some(&desk), done()).await.1["phones"], 1);
     }
 

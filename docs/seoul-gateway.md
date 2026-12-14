@@ -69,6 +69,60 @@ Nagle 이 프레임마다 상대의 지연 ACK(40ms)를 기다리게 해 요청 
   `state` · `sync-install` · `edge`(Caddy·nginx 설정만, 재시작) · `allow <이름>`(on-demand 인증서 허가) · `status`.
   중계는 `tools/kasanet-relay/relay.sh`.
 
+## 계정 저장소 SQLite 전환
+
+계정·OAuth 신원·프로필과 프사·기기 토큰 해시·slug·기기 에이전트 목록은 `relay.sqlite3`에 보관한다.
+진행 중인 OAuth 교환과 로그인 시도 제한은 관문을 재시작하면 초기화된다. 봉인함·동기화·설치판 등 다른 상태는
+`--state` 옆의 기존 저장소에 있으므로 서버 전체를 복구할 때는 그 상태도 보관한다.
+
+### 서울 전환
+
+1. [구성과 기존 교체 절차](#구성)를 확인하고 복구용 바이너리·systemd 유닛·env를 root 전용 경로에 백업한다.
+   새 바이너리를 별도 이름에 준비해 버전과 체크섬을 기록한다. 관문 중단과 상태 이전은 운영 승인 뒤에 시작한다.
+2. `sudo systemctl stop kasa-relay`로 마지막 쓰기를 끝낸 뒤 `/var/lib/kasa-relay` 전체를 보호된 별도 경로에 백업한다.
+   계정 파일을 편집하는 CLI도 전환 동안 멈춘다.
+3. 새 바이너리를 `kasa-relay` 사용자로 실행해 가져오고 검사한다. 다음 명령에서 `/path/to/new/kasa-relay`는 준비한 바이너리다.
+   원본 JSON은 보관하며 오류가 있으면 DB가 생성되지 않는다.
+
+   ```sh
+   sudo -u kasa-relay /path/to/new/kasa-relay database import \
+     --from /var/lib/kasa-relay --database /var/lib/kasa-relay/relay.sqlite3
+   sudo -u kasa-relay /path/to/new/kasa-relay database check \
+     --database /var/lib/kasa-relay/relay.sqlite3
+   ```
+
+4. 준비한 바이너리를 설치하고 `/etc/systemd/system/kasa-relay.service.d/database.conf`에 아래 내용을 넣는다.
+   `sudo systemctl daemon-reload` 뒤에 관문을 켠다. 이후 `kasa-relay account` 명령도 `--database /var/lib/kasa-relay/relay.sqlite3`를 사용한다.
+
+   ```ini
+   [Service]
+   Environment=KASA_RELAY_DATABASE=/var/lib/kasa-relay/relay.sqlite3
+   ```
+
+5. 두 서비스 주소에서 health·OAuth 공급자 목록과 기존 기기의 whoami를 확인한다. 기존 로그인·연결 사진도 확인하고,
+   로그와 기기 재연결을 확인한다. 운영 계정·토큰과 확인 응답은 출력하지 않는다.
+6. 복구 담당 기기에서 `age` 복구 열쇠를 만들고 공개 수신자만 미니의
+   `~/.local/share/kasa-relay-backup/recipients.txt`에 둔다. 복구 열쇠는 미니 밖에서 보관한다.
+   서울 SSH와 비대화형 sudo, `age`가 준비된 미니에서 `backup-database.sh`를 같은 디렉터리에 설치한다.
+   수동 실행으로 `~/.local/share/kasa-relay-backups/`에 받은 첫 사본을 복구 담당 기기에서 복호화하고
+   `kasa-relay database check --database <복호화한 파일>`로 확인한다.
+7. 미니의 `~/Library/LaunchAgents/`에 `kasa-relay-backup.plist`를 설치하고 로그인 사용자의
+   `gui/$(id -u)` 도메인에 `launchctl bootstrap`한다. 서울에서 무결성 검사를 마친 온라인 스냅샷을
+   미니가 매일 04:20에 당긴다. 전송 스트림을 곧바로 암호화해 30일간 보관한다.
+   최초 예약 실행의 종료 상태와 암호화된 사본을 확인한다.
+
+### SQLite 도입 되돌리기
+
+1. 관문을 정지하고 현재 SQLite 스냅샷을 별도 보관한다. 중단 전까지 쓰기가 있었다면 새 바이너리로
+   `database export --database /var/lib/kasa-relay/relay.sqlite3 --to <새 비공개 디렉터리>`를 실행해 최신 상태를 내보낸다.
+2. 기존 JSON과 프사 디렉터리를 별도로 보관한 뒤 내보낸 `relay-accounts.json`, `relay-oauth-identities.json`,
+   `relay-profiles.json`, `relay-state.json`, `relay-avatars/`를 제자리에 설치한다. 소유자는 `kasa-relay`이고
+   파일은 0600, 디렉터리는 0700이다. 다른 상태 디렉터리는 그대로 이어서 쓴다.
+3. 현재 SQLite 파일을 복구용 디렉터리로 옮기고 이전 바이너리·env·유닛을 복구한다. SQLite용 systemd drop-in을
+   별도로 보관한 뒤 제거하고 `daemon-reload`와 `start`를 실행한다. 백업 잡은 미니에서 `launchctl bootout`으로 멈춘다.
+4. 서울 전환과 같은 health·로그인·기기 검사를 한다. 서비스에서 쓰기가 시작되기 전에 실패했다면 2단계에서 전환 직전
+   JSON 백업을 바로 복구할 수 있다.
+
 ## Cloudflare 에서 옮기기 (2026-10-08)
 
 Cloudflare 터널·`access ssh` 로 닿던 길을 전부 이 서버 경유로 옮겼다. 각 기계가 서울로 ssh 역터널을 걸고(기계마다 제한 키),

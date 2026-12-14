@@ -11,7 +11,7 @@ axum = { workspace = true, features = ["ws"] }
 base64 = { workspace = true }
 futures-util = { workspace = true }
 kasa-device = { workspace = true }
-kasa-identity = { workspace = true }
+kasa-identity = { workspace = true, features = ["relay-sqlite"] }
 kasa-remote = { workspace = true }
 kasa-socket = { workspace = true, default-features = true }
 libc = { workspace = true }

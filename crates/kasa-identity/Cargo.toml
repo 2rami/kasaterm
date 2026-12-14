@@ -7,6 +7,7 @@ license.workspace = true
 
 [features]
 test-support = []
+relay-sqlite = ["dep:rusqlite"]
 
 [dependencies]
 anyhow = { workspace = true }
@@ -16,6 +17,7 @@ kasa-socket = { workspace = true, default-features = true }
 libc = { workspace = true }
 reqwest = { workspace = true }
 ring = { workspace = true }
+rusqlite = { workspace = true, features = ["backup"], optional = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 sha2 = { workspace = true }

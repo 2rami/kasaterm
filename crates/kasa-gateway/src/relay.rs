@@ -19,7 +19,25 @@ pub fn router() -> Router {
 /// 기본 바인드가 loopback 인 이유: 공용 입구는 같은 기계의 cloudflared 가 loopback 으로
 /// 붙는다. 0.0.0.0 으로 열면 랜·VPN 에서 TLS 없이 관문에 닿는 뒷문이 하나 더 생긴다.
 pub async fn serve(bind: &str, port: u16, state: Option<std::path::PathBuf>) -> anyhow::Result<()> {
-    let gate = crate::gateway::Gate::new(state);
+    serve_with_database(bind, port, state, None).await
+}
+
+pub async fn serve_with_database(
+    bind: &str,
+    port: u16,
+    state: Option<std::path::PathBuf>,
+    database: Option<std::path::PathBuf>,
+) -> anyhow::Result<()> {
+    let (gate, _lock) = if let Some(path) = database {
+        use kasa_identity::relay_db::Db;
+        let state = state.ok_or_else(|| anyhow::anyhow!("SQLite mode requires a state path"))?;
+        let lock = Db::lock_relay(&path)?;
+        let db = Db::open(&path)?;
+        (crate::gateway::Gate::with_database(state, db)?, Some(lock))
+    } else {
+        crate::relay_migration::ensure_legacy_mode(state.as_deref())?;
+        (crate::gateway::Gate::new(state), None)
+    };
     gate.retire_gmail().await;
     gate.spawn_agent_chains();
     let app = router().merge(crate::gateway::router(gate)).merge(crate::feedback::router());

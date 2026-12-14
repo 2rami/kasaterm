@@ -411,6 +411,8 @@ pub struct OAuth {
     pending: Mutex<HashMap<String, Pending>>,
     held: Mutex<HashMap<String, Held>>,
     identities: Mutex<Option<Book>>,
+    #[cfg(feature = "relay-sqlite")]
+    db: Option<crate::relay_db::Db>,
     path: Option<PathBuf>,
     #[cfg(any(test, feature = "test-support"))]
     pub mock_identity: Mutex<Option<Identity>>,
@@ -462,12 +464,25 @@ impl OAuth {
             pending: Mutex::new(HashMap::new()),
             held: Mutex::new(HashMap::new()),
             identities: Mutex::new(book),
+            #[cfg(feature = "relay-sqlite")]
+            db: None,
             path,
             #[cfg(any(test, feature = "test-support"))]
             mock_identity: Mutex::new(None),
             #[cfg(any(test, feature = "test-support"))]
             mock_grant: Mutex::new(None),
         }
+    }
+
+    #[cfg(feature = "relay-sqlite")]
+    pub fn from_db(db: crate::relay_db::Db, config: Config) -> anyhow::Result<Self> {
+        let book = db.read(crate::relay_db::Section::OAuth)?;
+        Ok(Self { db: Some(db), identities: Mutex::new(Some(book)), ..Self::new(None, config) })
+    }
+
+    #[cfg(feature = "relay-sqlite")]
+    pub fn normalize_legacy_book(value: Value) -> serde_json::Result<Value> {
+        serde_json::to_value(serde_json::from_value::<Book>(value)?)
     }
 
     pub fn storage_ready(&self) -> bool {
@@ -1062,6 +1077,12 @@ impl OAuth {
     }
 
     fn commit(&self, guard: &mut Option<Book>, next: Book) -> Result<(), &'static str> {
+        #[cfg(feature = "relay-sqlite")]
+        if let Some(db) = &self.db {
+            db.write(crate::relay_db::Section::OAuth, &next).map_err(|_| "storage_unavailable")?;
+            *guard = Some(next);
+            return Ok(());
+        }
         let path = self.path.as_ref().ok_or("storage_unavailable")?;
         crate::relay_auth::write_private(
             path,

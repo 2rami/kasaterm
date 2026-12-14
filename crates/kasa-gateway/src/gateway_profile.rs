@@ -6,6 +6,7 @@
 
 use super::*;
 use kasa_identity::oauth_accounts::Provider;
+use kasa_identity::relay_db::{AvatarChange, Avatars, Db, Section};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
@@ -32,6 +33,7 @@ struct Entry {
 }
 
 pub(super) struct Profiles {
+    db: Option<Db>,
     path: Option<PathBuf>,
     dir: Option<PathBuf>,
     book: Mutex<Book>,
@@ -45,7 +47,12 @@ impl Profiles {
             .and_then(|p| std::fs::read_to_string(p).ok())
             .and_then(|raw| serde_json::from_str(&raw).ok())
             .unwrap_or_default();
-        Self { path, dir: state_path.map(|p| p.with_file_name("relay-avatars")), book: Mutex::new(book) }
+        Self { db: None, path, dir: state_path.map(|p| p.with_file_name("relay-avatars")), book: Mutex::new(book) }
+    }
+
+    pub(super) fn from_db(db: Db) -> anyhow::Result<Self> {
+        let book = db.read(Section::Profiles)?;
+        Ok(Self { db: Some(db), path: None, dir: None, book: Mutex::new(book) })
     }
 
     pub(super) fn nickname(&self, account: &str) -> Option<String> {
@@ -57,8 +64,7 @@ impl Profiles {
         self.book.lock().ok().and_then(|b| b.accounts.get(account).cloned()).unwrap_or_default()
     }
 
-    fn change(&self, account: &str, edit: impl FnOnce(&mut Entry)) -> Result<(), &'static str> {
-        let path = self.path.as_ref().ok_or("storage_unavailable")?;
+    fn change(&self, account: &str, avatar: AvatarChange<'_>, edit: impl FnOnce(&mut Entry)) -> Result<(), &'static str> {
         let mut book = self.book.lock().map_err(|_| "storage_unavailable")?;
         let mut entry = book.accounts.get(account).cloned().unwrap_or_default();
         edit(&mut entry);
@@ -68,34 +74,35 @@ impl Profiles {
         } else {
             next.accounts.insert(account.to_string(), entry);
         }
-        let body = serde_json::to_string_pretty(&next).map_err(|_| "storage_unavailable")?;
-        kasa_identity::relay_auth::write_private(path, &body).map_err(|_| "storage_unavailable")?;
+        if let Some(db) = &self.db {
+            db.write_profile(&next, account, avatar).map_err(|_| "storage_unavailable")?;
+        } else {
+            let path = self.path.as_ref().ok_or("storage_unavailable")?;
+            let body = serde_json::to_string_pretty(&next).map_err(|_| "storage_unavailable")?;
+            kasa_identity::relay_auth::write_private(path, &body).map_err(|_| "storage_unavailable")?;
+        }
         *book = next;
         Ok(())
     }
 
-    /// 그림 파일 이름은 계정 이름의 해시 — 계정 이름이 경로에 그대로 들어가지 않는다.
     fn file(&self, account: &str) -> Option<PathBuf> {
-        use sha2::Digest;
-        let hash = sha2::Sha256::digest(account.as_bytes());
-        let name: String = hash[..16].iter().map(|b| format!("{b:02x}")).collect();
-        Some(self.dir.as_ref()?.join(name))
+        Some(avatar_path(self.dir.as_deref()?, account))
     }
 
     fn save_upload(&self, account: &str, kind: &str, bytes: &[u8]) -> Result<String, &'static str> {
         use sha2::Digest;
-        let dir = self.dir.as_ref().ok_or("storage_unavailable")?;
-        std::fs::create_dir_all(dir).map_err(|_| "storage_unavailable")?;
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let _ = std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700));
+        if let Some(dir) = &self.dir {
+            std::fs::create_dir_all(dir).map_err(|_| "storage_unavailable")?;
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                let _ = std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700));
+            }
+            write_private_bytes(&avatar_path(dir, account), bytes).map_err(|_| "storage_unavailable")?;
         }
-        let file = self.file(account).ok_or("storage_unavailable")?;
-        write_private_bytes(&file, bytes).map_err(|_| "storage_unavailable")?;
         let rev: String = sha2::Sha256::digest(bytes)[..8].iter().map(|b| format!("{b:02x}")).collect();
         let saved = (kind.to_string(), rev.clone());
-        self.change(account, |e| {
+        self.change(account, AvatarChange::Set(bytes), |e| {
             e.upload = Some(saved);
             e.pick = None;
         })?;
@@ -103,7 +110,7 @@ impl Profiles {
     }
 
     fn remove_upload(&self, account: &str) -> Result<(), &'static str> {
-        self.change(account, |e| e.upload = None)?;
+        self.change(account, AvatarChange::Remove, |e| e.upload = None)?;
         if let Some(file) = self.file(account) {
             let _ = std::fs::remove_file(file);
         }
@@ -111,12 +118,40 @@ impl Profiles {
     }
 
     fn upload(&self, account: &str) -> Option<(String, Vec<u8>)> {
-        let (kind, _) = self.entry(account).upload?;
-        Some((kind, std::fs::read(self.file(account)?).ok()?))
+        let book = self.book.lock().ok()?;
+        let (kind, _) = book.accounts.get(account)?.upload.as_ref()?;
+        let bytes = if let Some(db) = &self.db {
+            db.avatar(account).ok()??
+        } else {
+            std::fs::read(self.file(account)?).ok()?
+        };
+        Some((kind.clone(), bytes))
     }
 }
 
-pub(super) fn write_private_bytes(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
+/// 그림 파일 이름은 계정 이름의 해시 — 계정 이름이 경로에 그대로 들어가지 않는다.
+pub(crate) fn avatar_path(dir: &std::path::Path, account: &str) -> PathBuf {
+    use sha2::Digest;
+    let hash = sha2::Sha256::digest(account.as_bytes());
+    let name: String = hash[..16].iter().map(|b| format!("{b:02x}")).collect();
+    dir.join(name)
+}
+
+pub(crate) fn import_legacy(raw: serde_json::Value, dir: &std::path::Path) -> anyhow::Result<(serde_json::Value, Avatars)> {
+    use anyhow::Context as _;
+    let book: Book = serde_json::from_value(raw)?;
+    let mut avatars = Vec::new();
+    for (account, entry) in &book.accounts {
+        if let Some((kind, _)) = &entry.upload {
+            let body = std::fs::read(avatar_path(dir, account)).context("read referenced legacy avatar")?;
+            anyhow::ensure!(body.len() <= MAX_AVATAR && image_kind(&body) == Some(kind), "invalid legacy avatar");
+            avatars.push((account.clone(), body));
+        }
+    }
+    Ok((serde_json::to_value(book)?, avatars))
+}
+
+pub(crate) fn write_private_bytes(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
     use std::io::Write as _;
     let tmp = path.with_extension("tmp");
     let mut opts = std::fs::OpenOptions::new();
@@ -258,16 +293,18 @@ async fn update(State(gate): State<Gate>, req: axum::extract::Request) -> axum::
         Some("github") => Some(Some(Provider::Github)),
         Some(_) => return json_err(StatusCode::BAD_REQUEST, "bad_request"),
     };
-    if pick.is_some() {
+    if pick.is_some() && gate.profiles.db.is_none() {
         if let Err(error) = gate.profiles.remove_upload(&account) {
             return json_err(StatusCode::SERVICE_UNAVAILABLE, error);
         }
     }
-    let result = gate.profiles.change(&account, |entry| {
+    let avatar = if pick.is_some() { AvatarChange::Remove } else { AvatarChange::Keep };
+    let result = gate.profiles.change(&account, avatar, |entry| {
         if let Some(nickname) = nickname {
             entry.nickname = nickname;
         }
         if let Some(pick) = pick {
+            entry.upload = None;
             entry.pick = pick;
         }
     });

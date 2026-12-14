@@ -79,7 +79,7 @@ fn linking_rechecks_revocation_and_prevents_cross_account_takeover() {
         complete(&gate, ready(Some(two))).status(),
         StatusCode::CONFLICT
     );
-    gate.revoke(&one.device_id);
+    gate.revoke(&one.device_id).unwrap();
     assert_eq!(
         complete(&gate, ready(Some(one))).status(),
         StatusCode::UNAUTHORIZED
@@ -426,7 +426,7 @@ async fn late_oauth_poll_never_revokes_a_newer_password_login() {
         gate.device_by_token(newer_password["token"].as_str().unwrap())
             .is_some()
     );
-    gate.revoke(old_completion["device_id"].as_str().unwrap());
+    gate.revoke(old_completion["device_id"].as_str().unwrap()).unwrap();
     assert!(
         gate.device_by_token(newer_password["token"].as_str().unwrap())
             .is_some(),
@@ -461,7 +461,7 @@ async fn lost_poll_response_and_client_save_failure_keep_existing_login() {
         kasa_identity::relay_auth::write_private(&bad_parent.join("device.json"), &unsaved.to_string())
             .is_err()
     );
-    gate.revoke(unsaved["device_id"].as_str().unwrap());
+    gate.revoke(unsaved["device_id"].as_str().unwrap()).unwrap();
     assert!(
         gate.device_by_token(existing["token"].as_str().unwrap())
             .is_some()

@@ -6,8 +6,7 @@
 //!   계정이 있는지가 새지 않게 한다.
 //! - 기기 토큰: 32B 무작위(`kdt_` + base64url). 관문은 sha256 만 쥔다 — 상태 파일이 새도 토큰은
 //!   안 샌다.
-//! - 계정 파일(`relay-accounts.json`, 0600)은 사람이 CLI 로 고친다. 돌고 있는 관문은 mtime 을
-//!   보고 다시 읽는다 — 관문과 CLI 가 한 파일의 쓰기를 다투지 않는다.
+//! SQLite 관문에서는 CLI와 앱의 계정 변경이 같은 쓰기 트랜잭션을 쓴다.
 
 use std::collections::HashMap;
 use std::num::NonZeroU32;
@@ -166,16 +165,32 @@ pub fn save_accounts(path: &Path, file: &AccountsFile) -> std::io::Result<()> {
 
 /// 관문이 쥐는 계정 표. 파일이 바뀌었으면 읽을 때 다시 읽는다.
 pub struct Accounts {
+    #[cfg(feature = "relay-sqlite")]
+    db: Option<crate::relay_db::Db>,
     path: Option<PathBuf>,
     cache: Mutex<(Option<SystemTime>, AccountsFile)>,
 }
 
 impl Accounts {
     pub fn new(path: Option<PathBuf>) -> Self {
-        Self { path, cache: Mutex::new((None, AccountsFile::default())) }
+        Self {
+            #[cfg(feature = "relay-sqlite")]
+            db: None,
+            path,
+            cache: Mutex::new((None, AccountsFile::default())),
+        }
+    }
+
+    #[cfg(feature = "relay-sqlite")]
+    pub fn from_db(db: crate::relay_db::Db) -> Self {
+        Self { db: Some(db), ..Self::new(None) }
     }
 
     fn with<R>(&self, f: impl FnOnce(&AccountsFile) -> R) -> R {
+        #[cfg(feature = "relay-sqlite")]
+        if let Some(db) = &self.db {
+            return f(&db.read(crate::relay_db::Section::Accounts).unwrap_or_default());
+        }
         let mut cache = self.cache.lock().unwrap();
         if let Some(p) = &self.path {
             let mtime = std::fs::metadata(p).and_then(|m| m.modified()).ok();
@@ -188,11 +203,19 @@ impl Accounts {
 
     /// 로그인해도 되는 계정인가(있고 막히지 않음).
     pub fn active(&self, name: &str) -> bool {
-        self.with(|f| f.accounts.get(name).is_some_and(|a| !a.disabled))
+        self.status(name) == Ok(Some(true))
     }
 
     pub fn exists(&self, name: &str) -> bool {
-        self.with(|f| f.accounts.contains_key(name))
+        self.status(name).is_ok_and(|status| status.is_some())
+    }
+
+    pub fn status(&self, name: &str) -> Result<Option<bool>, &'static str> {
+        #[cfg(feature = "relay-sqlite")]
+        if let Some(db) = &self.db {
+            return db.password_account(name).map(|a| a.map(|a| !a.disabled)).map_err(|_| "storage_unavailable");
+        }
+        Ok(self.with(|f| f.accounts.get(name).map(|a| !a.disabled)))
     }
 
     /// 관리 화면용 — 이름·만든 시각·막힘뿐, 비밀번호 해시는 내지 않는다.
@@ -204,11 +227,7 @@ impl Accounts {
     /// 안 간다.
     pub fn resolve(&self, typed: &str) -> Option<String> {
         self.with(|f| {
-            f.accounts
-                .iter()
-                .find(|(_, a)| a.login.as_deref() == Some(typed))
-                .or_else(|| f.accounts.get_key_value(typed).filter(|(_, a)| a.login.is_none()))
-                .map(|(key, _)| key.clone())
+            found_login(f, typed).map(|(key, _)| key.clone())
         })
     }
 
@@ -219,18 +238,21 @@ impl Accounts {
 
     /// 아이디·비밀번호로 들어와서 그 계정 열쇠를 받는다. 없는 아이디도 같은 계산을 거친다.
     pub fn check_login(&self, typed: &str, pw: &str) -> Option<String> {
-        match self.resolve(typed) {
-            Some(key) => self.check(&key, pw).then_some(key),
-            None => {
-                self.check("\u{0}", pw);
-                None
-            }
-        }
+        let (key, hash) = self.with(|file| {
+            let found = found_login(file, typed);
+            let hash = candidate_hash(file, found.map(|(_, a)| a));
+            (found.filter(|(_, a)| !a.disabled).map(|(key, _)| key.clone()), hash)
+        });
+        verify_password(pw, &hash).then_some(key).flatten()
     }
 
     /// 계정 표를 디스크에서 새로 읽어 고치고 쓴다. CLI 가 그사이 고친 줄을 덮지 않게 캐시가 아니라
     /// 파일을 기준으로 한다.
-    fn update(&self, change: impl FnOnce(&mut AccountsFile) -> Result<(), &'static str>) -> Result<(), &'static str> {
+    pub fn update(&self, change: impl FnOnce(&mut AccountsFile) -> Result<(), &'static str>) -> Result<(), &'static str> {
+        #[cfg(feature = "relay-sqlite")]
+        if let Some(db) = &self.db {
+            return db.update(crate::relay_db::Section::Accounts, change);
+        }
         let path = self.path.as_ref().ok_or("storage_unavailable")?;
         let mut cache = self.cache.lock().unwrap();
         let mut file = load_accounts(path);
@@ -270,15 +292,26 @@ impl Accounts {
     /// 비밀번호가 맞는가. 없는 계정·막힌 계정도 같은 계산을 거친다 — 걸린 시간으로 계정 유무를
     /// 가늠하지 못하게.
     pub fn check(&self, name: &str, pw: &str) -> bool {
-        let (hash, usable) = self.with(|f| match f.accounts.get(name) {
-            Some(a) => (a.pbkdf2_sha256.clone(), !a.disabled),
-            None => {
-                let iterations = f.accounts.values().next().map_or(ITERATIONS, |a| a.pbkdf2_sha256.iterations);
-                (decoy(iterations), false)
-            }
+        let (hash, usable) = self.with(|file| {
+            let account = file.accounts.get(name);
+            (candidate_hash(file, account), account.is_some_and(|account| !account.disabled))
         });
         verify_password(pw, &hash) && usable
     }
+}
+
+fn found_login<'a>(file: &'a AccountsFile, typed: &str) -> Option<(&'a String, &'a Account)> {
+    file.accounts
+        .iter()
+        .find(|(_, a)| a.login.as_deref() == Some(typed))
+        .or_else(|| file.accounts.get_key_value(typed).filter(|(_, a)| a.login.is_none()))
+}
+
+fn candidate_hash(file: &AccountsFile, account: Option<&Account>) -> PwHash {
+    account.map_or_else(
+        || decoy(file.accounts.values().next().map_or(ITERATIONS, |a| a.pbkdf2_sha256.iterations)),
+        |a| a.pbkdf2_sha256.clone(),
+    )
 }
 
 /// 없는 계정용 미끼 해시 — 반복 수마다 한 번 만들어 둔다.

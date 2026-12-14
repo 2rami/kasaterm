@@ -550,21 +550,17 @@ fn sign_in(gate: &Gate, account: String, ready: Ready) -> axum::response::Respon
     let machine_id = Some(ready.device.machine_id);
     let kind = ready.device.kind;
     let now = now_secs();
-    gate.devices.lock().unwrap().insert(
-        device_id.clone(),
-        DeviceRec {
-            token_hash: kasa_identity::relay_auth::token_hash(&token),
-            account: account.clone(),
-            kind: kind.clone(),
-            machine_id: machine_id.clone(),
-            label: ready.label,
-            created: now,
-            last_seen: now,
-            revoked_at: None,
-        },
-    );
-    if gate.persist_result().is_err() {
-        gate.devices.lock().unwrap().remove(&device_id);
+    let device = DeviceRec {
+        token_hash: kasa_identity::relay_auth::token_hash(&token),
+        account: account.clone(),
+        kind: kind.clone(),
+        machine_id,
+        label: ready.label,
+        created: now,
+        last_seen: now,
+        revoked_at: None,
+    };
+    if gate.save_device(&device_id, device, ReplaceDevice::Keep).is_err() {
         return json_err(StatusCode::SERVICE_UNAVAILABLE, "storage_unavailable");
     }
     // The requester may lose the response or fail to save it; existing credentials remain explicitly revocable.
