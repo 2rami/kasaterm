@@ -53,7 +53,10 @@ impl TuiForeground {
                             .all(|ch| ch.is_ascii_digit() || ch == '.'))
                 });
                 let header: String = row[left + 1..right].iter().map(|cell| cell.ch).collect();
-                let sprite_welcome = (header.contains("Claude Code") && !find_clawd_banners(&rows[top + 1..bottom]).is_empty())
+                let sprite_welcome = (header.contains("Claude Code") && (
+                    !find_clawd_banners(&rows[top + 1..bottom]).is_empty()
+                    || super::clawd::boxed_clawd_has_entrance(rows, top, left, right)
+                ))
                     || (header.contains("Antigravity") && !find_agy_banners(&rows[top + 1..bottom]).is_empty());
                 if codex_welcome || sprite_welcome {
                     continue;

@@ -114,6 +114,9 @@ impl App {
         let launch_token = kasa_characters::character::new_session_id();
         let identity = identity_json(roster.as_ref(), &name, &launch_token)?;
         if !sid.is_empty() { kasa_characters::character::bind_session_character(sid, &name)?; }
+        let previous_sid = self.pane_claude_sid.get(pane)
+            .or_else(|| self.pane_session_id.get(pane));
+        let new_session = !sid.is_empty() && previous_sid.is_some_and(|previous| previous != sid);
         // GUI event serialization makes allocation and publication one operation
         // across all rooms. The old *pane label* is deliberately NOT a fallback —
         // 자리 기억은 위의 비석(pane_last_seat) 하나로만 잇는다.
@@ -124,6 +127,11 @@ impl App {
         else { self.pane_session_id.insert(pane.into(), sid.into()); }
         {
             let mut ws = self.ws.lock().unwrap();
+            if let Some(tab) = new_session.then(|| ws.find_tab_by_pty(pane)).flatten()
+                .and_then(|(pane, tab)| pane.tabs.get_mut(tab))
+            {
+                tab.clawd_entrance.take();
+            }
             ws.pane_next_character.remove(pane);
             ws.pane_launch_character.insert(pane.into(), name.clone());
         }

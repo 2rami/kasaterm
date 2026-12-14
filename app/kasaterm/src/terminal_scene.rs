@@ -24,6 +24,12 @@ fn codex_session_label(local_pinned: Option<&str>, remote: Option<&serde_json::V
     })
 }
 
+const CLAWD_ENTRANCE_DURATION: Duration = Duration::from_millis(1350);
+
+fn banner_entrance_elapsed(start: &std::sync::OnceLock<Instant>) -> Option<Duration> {
+    start.get().map(Instant::elapsed).filter(|&elapsed| elapsed < CLAWD_ENTRANCE_DURATION)
+}
+
 #[allow(clippy::too_many_arguments)]
 fn compose_student_banners(
     composed: &mut Vec<Vec<GridCell>>,
@@ -34,35 +40,71 @@ fn compose_student_banners(
     body_top: f32,
     scw: f32,
     sch: f32,
-    banner_slots: &mut Vec<(&'static str, (f32, f32, f32, f32), (f32, f32))>,
+    entrance: Option<&std::sync::OnceLock<Instant>>,
+    banner_slots: &mut Vec<BannerSprite>,
 ) {
-    let logos: Vec<(isize, usize, usize, usize, &[char])> = find_clawd_banners(&composed)
-        .into_iter()
-        .map(|(br, bc)| (br, bc, CLAWD_COLS, CLAWD_ROWS, CLAWD_TITLE))
+    if !student_has_sprite(slug, "idle") {
+        return;
+    }
+    let mut clawd = find_clawd_banners(composed);
+    let mut elapsed = entrance.and_then(banner_entrance_elapsed);
+    let header = find_clawd_header(composed, elapsed.is_some());
+    let mut entrance_anchor = None;
+    let mut unsettled = None;
+    if let Some(header) = header {
+        let (row, col) = header.anchor;
+        let settled = clawd.iter().copied()
+            .find(|&(br, bc)| br.abs_diff(row) <= 1 && bc.abs_diff(col) <= 2);
+        if settled.is_none() {
+            // A moving pose can match a clipped banner or show its resting
+            // glyphs before reaching the actual banner seat.
+            clawd.retain(|&anchor| !header.overlaps_art(anchor));
+            if let Some(start) = entrance.filter(|_| student_has_sprite(slug, "walk")) {
+                start.get_or_init(Instant::now);
+                elapsed = banner_entrance_elapsed(start);
+            }
+            header.erase_art(composed);
+            entrance_anchor = Some((row, col));
+            unsettled = entrance_anchor;
+        } else if elapsed.is_some() {
+            entrance_anchor = settled;
+        }
+    }
+    let logos = clawd.into_iter().map(|(br, bc)| (br, bc, CLAWD_COLS, CLAWD_ROWS, CLAWD_TITLE, true))
         .chain(
-            find_agy_banners(&composed)
+            find_agy_banners(composed)
                 .into_iter()
-                .map(|(br, bc)| (br, bc, AGY_COLS, AGY_ROWS, AGY_TITLE)),
+                .map(|(br, bc)| (br, bc, AGY_COLS, AGY_ROWS, AGY_TITLE, true)),
         )
-        .filter(|_| student_has_sprite(slug, "idle"))
-        .collect();
-    for (br, bc, lcols, lrows, title) in logos {
+        .chain(unsettled.map(|(br, bc)| (br, bc, CLAWD_COLS, CLAWD_ROWS, CLAWD_TITLE, false)));
+    let logos: Vec<_> = logos.collect();
+    for (br, bc, lcols, lrows, title, settled) in logos {
         // br 은 스크롤로 위가 잘리면 음수, 아래가 잘리면 박스가
         // 그리드 밖까지 이어진다 — 스프라이트는 pane 세로 범위로
         // 클립해 셀 스크롤과 함께 자연스럽게 잘려 나가게 한다.
         // 로고 칸이 Clawd 보다 크면 도트를 늘리지 말고 비율을 지켜
         // 안에 맞춘 뒤 바닥에 세운다(발이 로고 밑선에 닿는다).
         let (bw, bh) = fit_sprite_box(lcols, lrows, scw, sch);
-        banner_slots.push((
-            slug,
+        let x = body_left + bc as f32 * scw + (lcols as f32 * scw - bw) * 0.5;
+        let y = body_top + br as f32 * sch + (lrows as f32 * sch - bh);
+        let height = composed.len() as f32 * sch;
+        let walking = elapsed.filter(|_| entrance_anchor == Some((br, bc)) && title == CLAWD_TITLE);
+        let (x, clip) = if let Some(walking) = walking {
+            let start = body_left - bw;
+            let progress = walking.as_secs_f32() / CLAWD_ENTRANCE_DURATION.as_secs_f32();
             (
-                body_left + bc as f32 * scw + (lcols as f32 * scw - bw) * 0.5,
-                body_top + br as f32 * sch + (lrows as f32 * sch - bh),
-                bw,
-                bh,
-            ),
-            (body_top, body_top + composed.len() as f32 * sch),
-        ));
+                start + (x - start) * progress,
+                (body_left, body_top, x + bw - body_left, height),
+            )
+        } else {
+            (x, (x, body_top, bw, height))
+        };
+        banner_slots.push(BannerSprite {
+            slug, rect: (x, y, bw, bh), clip, walking_ms: walking.map(|time| time.as_millis()),
+        });
+        if !settled {
+            continue;
+        }
         let r0 = br.max(0) as usize;
         let r1 = (br + lrows as isize).clamp(0, composed.len() as isize) as usize;
         for row in composed[r0..r1].iter_mut() {
@@ -288,8 +330,8 @@ impl TerminalComposition {
                 if foreground { "bottom" } else { "center" },
             );
         };
-        for (slug, rect, (c0, c1)) in &self.banner_slots {
-            sprite(slug, "idle", *rect, (rect.0, *c0, rect.2, *c1 - *c0), false);
+        for banner in &self.banner_slots {
+            sprite(banner.slug, "idle", banner.rect, banner.clip, false);
         }
         for (slug, rect) in &self.spinner_slots {
             sprite(slug, "walk", *rect, full_clip, true);
@@ -775,7 +817,7 @@ pub(crate) struct TerminalComposition {
     pub(crate) unrepeatable_animation: bool,
     /// 쉬는 칸은 지난 합성을 다시 쓰므로 프레임마다 격자를 복사하지 않게 나눠 든다.
     pub(crate) rows: Arc<Vec<Vec<GridCell>>>,
-    pub(crate) banner_slots: Vec<(&'static str, (f32, f32, f32, f32), (f32, f32))>,
+    pub(crate) banner_slots: Vec<BannerSprite>,
     pub(crate) spinner_slots: Vec<(&'static str, (f32, f32, f32, f32))>,
     pub(crate) waiting_slots: Vec<(&'static str, (f32, f32, f32, f32))>,
     pub(crate) standing_slots: Vec<(&'static str, &'static str, (f32, f32, f32, f32))>,
@@ -975,6 +1017,50 @@ mod visual_scene_tests {
     }
 
     #[test]
+    fn clawd_entrance_plays_once_and_settled_banner_never_starts_it() {
+        let now = Instant::now();
+        let entrance = std::sync::OnceLock::new();
+        let compose = |rows: &mut Vec<Vec<GridCell>>, entrance| {
+            let mut slots = Vec::new();
+            compose_student_banners(
+                rows, "츠유", "kasa_tsuyu", None, 20.0, 0.0, 9.0, 18.0, Some(entrance), &mut slots,
+            );
+            assert_eq!(slots.len(), 1);
+            slots.pop().unwrap()
+        };
+        let mut settled = banner(60, 3);
+        assert!(compose(&mut settled, &entrance).walking_ms.is_none());
+        assert!(entrance.get().is_none());
+
+        let moving = || {
+            let mut rows = banner(60, 3);
+            for row in &mut rows {
+                row[..CLAWD_COLS].fill(GridCell::blank());
+            }
+            for (cell, ch) in rows[2][22..].iter_mut().zip("▐█▛█▜".chars()) {
+                cell.ch = ch;
+                cell.fg = kasa_bridge::screen::Color::Rgb(215, 119, 87);
+            }
+            for (cell, ch) in rows[0][34..].iter_mut().zip("  ▝▝ ▝▝  ".chars()) {
+                cell.ch = ch;
+                cell.fg = kasa_bridge::screen::Color::Rgb(215, 119, 87);
+            }
+            rows
+        };
+        let entering = compose(&mut moving(), &entrance);
+        assert!(entering.walking_ms.is_some());
+        assert!(entering.rect.0 < 20.0);
+        assert_eq!(entering.clip.0, 20.0);
+        assert!(compose(&mut banner(60, 3), &entrance).walking_ms.is_some());
+
+        let finished = std::sync::OnceLock::from(now - CLAWD_ENTRANCE_DURATION);
+        let still = compose(&mut moving(), &finished);
+        assert!(still.walking_ms.is_none());
+        assert_eq!(still.rect.0, compose(&mut banner(60, 3), &finished).rect.0);
+        assert_eq!(finished.get(), Some(&(now - CLAWD_ENTRANCE_DURATION)));
+    }
+
+    #[test]
     fn visual_scene_erases_banner_and_returns_art_in_the_same_composition() {
         for cols in [16, 40, 100] {
             for visible in [2, 3] {
@@ -990,10 +1076,11 @@ mod visual_scene_tests {
                     0.0,
                     9.0,
                     18.0,
+                    None,
                     &mut slots,
                 );
                 assert_eq!(slots.len(), 1, "{cols} columns / {visible} rows");
-                assert_eq!(slots[0].2, (0.0, visible as f32 * 18.0));
+                assert_eq!((slots[0].clip.1, slots[0].clip.3), (0.0, visible as f32 * 18.0));
                 assert!(rows
                     .iter()
                     .all(|row| row[..CLAWD_COLS].iter().all(|c| c.ch == ' ')));
@@ -1016,10 +1103,11 @@ mod visual_scene_tests {
             0.0,
             9.0,
             18.0,
+            None,
             &mut slots,
         );
         assert_eq!(slots.len(), 1);
-        assert!(slots[0].1 .1 < 0.0);
+        assert!(slots[0].rect.1 < 0.0);
         let scene = TerminalComposition {
             rows: Arc::new(rows),
             banner_slots: slots,
@@ -1276,8 +1364,7 @@ impl App {
             row.resize(cols_now, GridCell::blank());
             row
         };
-        let mut banner_slots: Vec<(&'static str, (f32, f32, f32, f32), (f32, f32))> =
-            Default::default();
+        let mut banner_slots = Vec::new();
         let mut spinner_slots: Vec<(&'static str, (f32, f32, f32, f32))> = Default::default();
         let mut waiting_slots: Vec<(&'static str, (f32, f32, f32, f32))> = Default::default();
         let mut standing_slots: Vec<(&'static str, &'static str, (f32, f32, f32, f32))> =
@@ -1640,6 +1727,9 @@ impl App {
                 body_top,
                 scw,
                 sch,
+                (desktop_view && agent_kind == Some(kasa_pty::AgentKind::Claude)
+                    && term.is_some_and(|t| t.scroll_offset == 0 && !t.laid_out))
+                    .then(|| &pane.tab_for_pid(&tab_pid).clawd_entrance),
                 &mut banner_slots,
             );
             // codex 시작 패널: 세울 아트가 없어 이름표만 바꾼다. 도트 유무와
@@ -1692,7 +1782,10 @@ impl App {
             if let Some((anchor, _)) = stand_anchor {
                 let foot = body_top + (anchor + 1) as f32 * sch;
                 let head = foot - crate::screenread::INPUT_STANDING_ROWS as f32 * sch;
-                if banner_slots[banner_start..].iter().any(|(_, (_, y, _, h), _)| *y < foot && y + h > head) {
+                if banner_slots[banner_start..].iter().any(|banner| {
+                    let (_, y, _, h) = banner.rect;
+                    y < foot && y + h > head
+                }) {
                     stand_anchor = None;
                 }
             }
@@ -2439,7 +2532,11 @@ impl App {
                 true
             }
         };
-        banner_slots.retain(|(_, rect, _)| visible(*rect));
+        banner_slots.retain(|banner| visible(banner.rect));
+        if banner_slots.iter().any(|banner| banner.walking_ms.is_some()) {
+            animated_cells = true;
+            unrepeatable_animation = true;
+        }
         spinner_slots.retain(|(_, rect)| visible(*rect));
         waiting_slots.retain(|(_, rect)| !foreground.overlaps(*rect, (body_left, body_top), cell));
         standing_slots.retain(|(_, _, rect)| !foreground.overlaps(*rect, (body_left, body_top), cell));

@@ -2031,6 +2031,7 @@ impl Default for PaneContent {
 #[derive(Default)]
 struct PaneTab {
     close_identity: mirror_close::TabIdentity,
+    clawd_entrance: std::sync::OnceLock<Instant>,
     content: PaneContent,
     server: Option<server_restore::RegisteredServer>,
     /// OSC 0/2 title — `printf '\e]0;hello\a'` from this tab's shell, or a

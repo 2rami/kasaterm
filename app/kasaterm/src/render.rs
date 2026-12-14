@@ -942,7 +942,7 @@ impl App {
         // (에셋 슬러그, 배너 박스 LOGICAL px). 셀 스냅샷에서 감지·수집.
         // (slug, 배너 박스 rect, pane 세로 클립(y0, y1)) — 박스는 스크롤로
         // pane 밖까지 이어질 수 있고, 그리기는 클립 범위 안만.
-        let mut banner_slots: Vec<(&'static str, (f32, f32, f32, f32), (f32, f32))> = Vec::new();
+        let mut banner_slots = Vec::new();
         // agents 뷰 SCHALE 로고 자리(Clawd 마스코트 위치 / 헤더 왼쪽 여백) — 위치만.
         let mut kasa_logo_slots: Vec<(f32, f32, f32, f32)> = Vec::new();
         // agents 목록·resume 피커 화면의 교실 배경(셀 뒤 cover-fit). pane 본문 rect.

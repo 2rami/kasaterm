@@ -459,6 +459,138 @@ void bannerTests() {
     bg: bg,
   );
 
+  test('moving Clawd leaves the heading and terminal body intact', () {
+    for (final offset in [0, 4, 34]) {
+      final grid = Grid()
+        ..apply({
+          'cols': 60,
+          'rows': 5,
+          'dirty': [
+            [
+              0,
+              [
+                [
+                  ' ' * offset + '   ▛██▌',
+                  [215, 119, 87],
+                  null,
+                  0,
+                ],
+              ],
+            ],
+            [
+              1,
+              [
+                ['           Claude Code v2.1.346', null, null, 0],
+              ],
+            ],
+            [
+              2,
+              [
+                [
+                  ' ' * offset + '  ▐█▛█▜',
+                  [235, 159, 127],
+                  null,
+                  0,
+                ],
+                [
+                  '▄',
+                  [80, 150, 255],
+                  null,
+                  0,
+                ],
+              ],
+            ],
+            [
+              3,
+              [
+                [
+                  '  ▘▘  ▘▘',
+                  [215, 119, 87],
+                  null,
+                  0,
+                ],
+              ],
+            ],
+            [
+              4,
+              [
+                [
+                  'Body ▐▛███▜█',
+                  [215, 119, 87],
+                  null,
+                  0,
+                ],
+              ],
+            ],
+          ],
+        });
+      final styled = restyleClaude(grid, named, 0);
+      final slot = styled.slots.single;
+      expect((slot.motion, slot.row, slot.col), ('idle', 1.0, 0.0));
+      expect(text(styled.lines[0]).trim(), isEmpty);
+      expect(text(styled.lines[1]), text(grid.lines[1]));
+      expect(text(styled.lines[2]).trim(), '▄');
+      expect(text(styled.lines[3]).trim(), isEmpty);
+      expect(text(styled.lines[4]), text(grid.lines[4]));
+    }
+  });
+
+  test('boxed Clawd leaves the tips column intact', () {
+    const orange = [215, 119, 87];
+    final grid = Grid()
+      ..apply({
+        'cols': 47,
+        'rows': 7,
+        'dirty': [
+          [
+            0,
+            [
+              ['╭─ Claude Code v2.1.346 ${'─' * 22}╮', null, null, 0],
+            ],
+          ],
+          [
+            1,
+            [
+              [
+                '│${'     Welcome back reader!'.padRight(34)}│Tips      │',
+                null,
+                null,
+                0,
+              ],
+            ],
+          ],
+          [
+            2,
+            [
+              ['│  ', null, null, 0],
+              ['▐████', orange, null, 0],
+              ['${' ' * 27}│', null, null, 0],
+              ['▐████', orange, null, 0],
+              ['     │', null, null, 0],
+            ],
+          ],
+          for (var r = 3; r < 6; r++)
+            [
+              r,
+              [
+                ['│${' ' * 34}│${' ' * 10}│', null, null, 0],
+              ],
+            ],
+          [
+            6,
+            [
+              ['╰${'─' * 45}╯', null, null, 0],
+            ],
+          ],
+        ],
+      });
+    final styled = restyleClaude(grid, named, 0);
+    final slot = styled.slots.single;
+    expect((slot.motion, slot.row, slot.col), ('idle', 3.0, 11.0));
+    expect(text(styled.lines[0]), text(grid.lines[0]));
+    expect(text(styled.lines[2]), '│${' ' * 34}│▐████     │');
+  });
+
   test('시작 배너: Clawd 그림 자리에 도트, 제목은 학생 이름, 환영문은 학생 말투', () {
     final g = gridOf([
       '╭──────────────────────────────────────╮',

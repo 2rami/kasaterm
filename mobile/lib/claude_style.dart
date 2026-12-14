@@ -618,6 +618,129 @@ List<(int, int)> _findClawdBanners(List<List<_Cell>> rows) {
   return out;
 }
 
+bool _isBlock(int rune) => rune >= 0x2580 && rune <= 0x259f;
+
+bool _isClawdInk(_Cell cell) =>
+    _isBlock(cell.rune) &&
+    switch (cell.fg) {
+      RgbColor(r: 215 || 217, g: 119, b: 87) ||
+      RgbColor(r: 235, g: 159, b: 127) => true,
+      _ => false,
+    };
+
+/// The title stays put while the mascot's pose and horizontal position change.
+void _replaceMovingClawd(
+  List<List<_Cell>> rows,
+  Set<int> touched,
+  List<SpriteSlot> slots,
+  List<(int, int)> settled,
+) {
+  final title = '$_clawdTitle v'.runes.toList();
+  final welcome = 'Welcome back '.runes.toList();
+  for (var r = 0; r < rows.length; r++) {
+    final row = rows[r];
+    final first = row.indexWhere((cell) => !cell.blank);
+    if (first < 0) continue;
+    for (var c = first; c + title.length < row.length; c++) {
+      if (!_matchesAt(row, c, title)) continue;
+      final digit = row[c + title.length].rune;
+      if (digit < 0x30 || digit > 0x39) continue;
+
+      var top = r;
+      var col = c - 11;
+      var left = 0;
+      var right = row.length;
+      var bottom = rows.length;
+      final boxed = row[first].rune == 0x256d || row[first].rune == 0x250c;
+      if (boxed) {
+        top = r + 3;
+        if (top >= rows.length) continue;
+        left = first + 1;
+        right = row.lastIndexWhere(
+          (cell) => cell.rune == 0x256e || cell.rune == 0x2510,
+        );
+        if (right <= c) continue;
+        final greeting = rows[r + 1];
+        var start = left;
+        while (start < greeting.length &&
+            !_matchesAt(greeting, start, welcome)) {
+          start++;
+        }
+        var end = start + welcome.length;
+        while (end < greeting.length &&
+            greeting[end].rune != 0x21 &&
+            greeting[end].rune != 0x2502) {
+          end++;
+        }
+        if (end >= greeting.length || greeting[end].rune != 0x21) continue;
+        col = math.max(
+          left,
+          (_colOf(greeting, start) + _colOf(greeting, end + 1) - clawdCols) ~/
+              2,
+        );
+        final divider = greeting.indexWhere(
+          (cell) => cell.rune == 0x2502,
+          end + 1,
+        );
+        if (divider >= 0) right = math.min(right, _colOf(greeting, divider));
+        if (col + clawdCols > right) continue;
+        for (var i = top - 1; i < rows.length; i++) {
+          if (first >= rows[i].length || rows[i][first].rune != 0x2502) {
+            bottom = i;
+            break;
+          }
+        }
+      } else if (col < 0 ||
+          row.take(c).any((cell) => !cell.blank && !_isBlock(cell.rune))) {
+        continue;
+      }
+      if (top >= bottom ||
+          settled.any(
+            (anchor) =>
+                (anchor.$1 - top).abs() <= 1 && (anchor.$2 - col).abs() <= 2,
+          )) {
+        continue;
+      }
+      var hasArt = false;
+      for (
+        var i = math.max(0, top - 1);
+        i < math.min(bottom, top + clawdRows);
+        i++
+      ) {
+        var cellCol = 0;
+        for (final cell in rows[i]) {
+          final width = cellWidth(cell.rune);
+          if (cellCol >= right && boxed) break;
+          if (cellCol >= left && _isClawdInk(cell)) {
+            _blankCell(cell);
+            touched.add(i);
+            hasArt = true;
+          }
+          cellCol += width;
+        }
+      }
+      if (hasArt) {
+        settled.removeWhere(
+          (anchor) =>
+              anchor.$1 < math.min(bottom, top + clawdRows) &&
+              anchor.$1 + clawdRows > math.max(0, top - 1) &&
+              (!boxed || (anchor.$2 < right && anchor.$2 + clawdCols > left)),
+        );
+        slots.add(
+          SpriteSlot(
+            'idle',
+            top.toDouble(),
+            col.toDouble(),
+            clawdRows.toDouble(),
+            clawdCols.toDouble(),
+          ),
+        );
+        return;
+      }
+    }
+  }
+}
+
 void _blankCell(_Cell c) {
   c
     ..rune = 0x20
@@ -822,8 +945,10 @@ bool _restyleBanners(
 ) {
   final name = st.name;
   if (name == null) return false;
-  var any = false;
-  for (final (br, bc) in _findClawdBanners(rows)) {
+  final settled = _findClawdBanners(rows);
+  final before = slots.length;
+  _replaceMovingClawd(rows, touched, slots, settled);
+  for (final (br, bc) in settled) {
     final r0 = math.max(0, br), r1 = math.min(rows.length, br + clawdRows);
     for (var r = r0; r < r1; r++) {
       final i0 = _idxAtCol(rows[r], bc);
@@ -842,13 +967,12 @@ bool _restyleBanners(
         clawdCols.toDouble(),
       ),
     );
-    any = true;
     final acc = _rgb(st.accent);
     _replaceBannerTitle(rows, touched, br, bc, name, acc);
     _replaceWelcome(rows, touched, br, name, acc, st.userName);
     _tintWelcomeBox(rows, touched, math.max(0, br), br + clawdRows, acc);
   }
-  return any;
+  return slots.length > before;
 }
 
 void _restyleUserPromptBands(

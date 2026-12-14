@@ -5,6 +5,8 @@
 use super::*;
 use crate::sprites::{sprite_key_prefix, student_profile_rgba, student_sprite_frames};
 
+mod clawd;
+pub(crate) use clawd::find_clawd_header;
 mod foreground;
 pub(crate) use foreground::TuiForeground;
 
@@ -3437,8 +3439,7 @@ pub(crate) fn screen_is_ask_picker(rows: &[Vec<GridCell>]) -> bool {
 /// 한 벌이어야 한다.
 #[derive(Default)]
 pub(crate) struct StudentOverlays {
-    /// Clawd 배너 자리 — `(slug, rect, (클립 위, 클립 아래))`. 스크롤로 잘리게 클립.
-    pub(crate) banner: Vec<(&'static str, (f32, f32, f32, f32), (f32, f32))>,
+    pub(crate) banner: Vec<BannerSprite>,
     /// working 스피너 자리 — 제자리 걸음(walk).
     pub(crate) spinner: Vec<(&'static str, (f32, f32, f32, f32))>,
     /// 승인 대기 — 한 팔 인사(wave).
@@ -3447,6 +3448,14 @@ pub(crate) struct StudentOverlays {
     pub(crate) standing: Vec<(&'static str, &'static str, (f32, f32, f32, f32))>,
     /// statusline 프사(bust) 자리.
     pub(crate) profile: Vec<(&'static str, (f32, f32, f32, f32))>,
+}
+
+#[derive(Clone)]
+pub(crate) struct BannerSprite {
+    pub(crate) slug: &'static str,
+    pub(crate) rect: (f32, f32, f32, f32),
+    pub(crate) clip: (f32, f32, f32, f32),
+    pub(crate) walking_ms: Option<u128>,
 }
 
 /// 모은 자리에 스프라이트를 얹는다. `anim_ms` 는 창이 공유하는 애니 시계
@@ -3475,10 +3484,19 @@ pub(crate) fn paint_student_overlays(
             }
         }
     };
-    for (slug, (bx, by, bw, bh), (clip_y0, clip_y1)) in &slots.banner {
-        ensure_anim(g, slug, "idle");
-        g.push_clip(*bx, *clip_y0, *bw, *clip_y1 - *clip_y0);
-        g.queue_image(&format!("student:{slug}:f{anim_idx}"), *bx, *by, *bw, *bh, 1.0, 0.0, 0.0);
+    for sprite in &slots.banner {
+        let slug = sprite.slug;
+        let (motion, idx) = if let Some(ms) = sprite.walking_ms {
+            STUDENT_WALK_ANIMATING.store(true, std::sync::atomic::Ordering::Relaxed);
+            ("walk", (ms as f32 / STUDENT_WALK_FRAME_MS) as usize % STUDENT_WALK_FRAMES)
+        } else {
+            ("idle", anim_idx)
+        };
+        ensure_anim(g, slug, motion);
+        let (bx, by, bw, bh) = sprite.rect;
+        let (cx, cy, cw, ch) = sprite.clip;
+        g.push_clip(cx, cy, cw, ch);
+        g.queue_image(&format!("student:{slug}:{}{idx}", sprite_key_prefix(motion)), bx, by, bw, bh, 1.0, 0.0, 0.0);
         g.pop_clip();
     }
     for (slug, (bx, by, bw, bh)) in &slots.spinner {
