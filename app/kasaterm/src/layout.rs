@@ -3312,6 +3312,19 @@ for p in glob.glob(os.path.join(d, '*.json')):
     /// my claude pane" bug). Routes through `confirm_or_close_tab`, which both
     /// decides tab-vs-pane (last tab → pane, no-op on a single-pane window) and
     /// raises the "close while a job is running?" modal when needed.
+    /// ⌘W 와 Lua `tab.close`: 내부 방(설정·공유 방)이면 그 방을, 아니면 칸의 탭을 닫는다.
+    pub(crate) fn close_focused_tab(&mut self) {
+        match self.internal_room_kind_at(self.active_window) {
+            Some(crate::internal_room::InternalRoomKind::Settings) => {
+                self.close_settings_room();
+            }
+            Some(crate::internal_room::InternalRoomKind::SharedRooms) => {
+                self.close_shared_room_view();
+            }
+            None => self.close_active_tab(),
+        }
+    }
+
     pub(crate) fn close_active_tab(&mut self) {
         let (pane, idx) = {
             let ws = self.ws.lock().unwrap();

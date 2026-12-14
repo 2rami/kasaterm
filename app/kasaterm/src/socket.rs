@@ -2839,6 +2839,10 @@ impl Backend for PtyBackend {
         }
     }
 
+    fn lua(&self, method: &str, params: &serde_json::Value) -> Result<serde_json::Value> {
+        crate::lua_config::socket(method, params)
+    }
+
     fn settings_action(
         &self,
         action: &str,

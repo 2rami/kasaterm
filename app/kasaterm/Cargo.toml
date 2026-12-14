@@ -18,6 +18,7 @@ kasa-agents.workspace = true
 sha2.workspace = true
 unicode-normalization.workspace = true
 kasa-socket = { workspace = true, default-features = true }
+kasa-lua.workspace = true
 kasa-ime.workspace = true
 kasa-cells.workspace = true
 # 글꼴 파일 이름표(가족·굵기) 읽기 — kasa-cells 가 이미 끌어온 같은 판이라 빌드가 늘지 않는다.

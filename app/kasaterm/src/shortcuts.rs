@@ -83,7 +83,27 @@ impl Shortcut {
         self.label_on(cfg!(target_os = "macos"))
     }
 
+    /// init.lua 가 같은 동작을 묶을 때 쓰는 이름(`docs/lua.md`). 툴팁이 사람이 고친 키를 보여 주게.
+    fn lua_action(self) -> Option<(&'static str, Option<&'static str>)> {
+        Some(match self {
+            Self::SplitColumns => ("pane.split", Some("right")),
+            Self::SplitRows => ("pane.split", Some("down")),
+            Self::NewRoom => ("room.new", None),
+            Self::ReopenPane => ("pane.reopen", None),
+            Self::CloseTab => ("tab.close", None),
+            Self::Settings => ("settings.toggle", None),
+            Self::RefreshRenderer => ("renderer.refresh", None),
+            _ => return None,
+        })
+    }
+
     fn label_on(self, mac: bool) -> String {
+        if let Some(action) = self.lua_action() {
+            let default = self.binding(mac).and_then(|b| crate::lua_config::chord_of(b.key, b.required));
+            if let Some(label) = crate::lua_config::shortcut_label(action, default, mac) {
+                return label;
+            }
+        }
         let Some(Binding { key, required, .. }) = self.binding(mac) else {
             return match self {
                 Self::Named(NamedKey::ArrowLeft) => "←".into(),

@@ -1632,6 +1632,15 @@ impl ApplicationHandler<UserEvent> for App {
                 self.converge_claude_choice();
                 return;
             }
+            UserEvent::LuaConfig(report, reply) => {
+                let report = self.apply_lua_report((**report).clone());
+                let _ = reply.send(report);
+                if let Some(window) = &self.window { window.request_redraw(); }
+            }
+            UserEvent::LuaToast(text) => {
+                self.set_toast(text.clone());
+                if let Some(window) = &self.window { window.request_redraw(); }
+            }
             UserEvent::SocketSettingsAction(action, args, reply) => {
                 let (id, label) = (&args.id, &args.label);
                 if action.starts_with("claude-phone-login-") {
@@ -6842,6 +6851,10 @@ impl ApplicationHandler<UserEvent> for App {
                     window.request_redraw();
                     return;
                 }
+                // init.lua 가 묶은 키는 앱 단축키보다 먼저다(docs/lua.md).
+                if self.lua_key(&event, event_loop) {
+                    return;
+                }
                 // Cmd+Q (macOS) / Ctrl+Shift+Q (Win/Linux): quit, but raise the
                 // confirm modal first when a job is running. macOS hands Cmd+Q
                 // to us as a key event — we never register an app-menu Quit item
@@ -6867,13 +6880,7 @@ impl ApplicationHandler<UserEvent> for App {
                     && !event.repeat
                     && crate::shortcuts::Shortcut::CloseTab.matches(event.physical_key, self.modifiers)
                 {
-                    match self.internal_room_kind_at(self.active_window) {
-                        Some(crate::internal_room::InternalRoomKind::Settings) => {
-                            self.close_settings_room();
-                        }
-                        Some(crate::internal_room::InternalRoomKind::SharedRooms) => { self.close_shared_room_view(); }
-                        None => self.close_active_tab(),
-                    }
+                    self.close_focused_tab();
                     window.request_redraw();
                     return;
                 }

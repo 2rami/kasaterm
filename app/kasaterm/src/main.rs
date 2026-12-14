@@ -16,6 +16,7 @@ mod auxterm;
 mod auxwin;
 mod agent_state;
 mod agent_transitions;
+mod lua_config;
 mod bridge;
 mod cells;
 mod chat_view;
@@ -4183,6 +4184,10 @@ enum UserEvent {
     /// **끝난 뒤** 회신한다. 세 캐시(테마 해석·로스터·GPU)가 그 사이에 비워지므로,
     /// 부른 쪽이 회신을 받고 나서 다시 읽으면 새 상태가 보장된다.
     /// `(액션, 테마 id, 새 이름, 회신)`.
+    /// init.lua 를 (다시) 불러온 결과 — GUI 가 키 표·설정에 붙이고 최종 결과(설정 경고 포함)를 돌려준다.
+    LuaConfig(Box<kasa_lua::Report>, std::sync::mpsc::Sender<kasa_lua::Report>),
+    /// Lua `kasa.toast`.
+    LuaToast(String),
     SocketSettingsAction(
         String,
         SettingsActionArgs,

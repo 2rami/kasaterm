@@ -33,6 +33,7 @@
 
 - `render.rs` — GPU 렌더 패스(`render_frame`/`render_frame_gpu`/`paint_gpu_overlays`/`gpu_overlay_snapshot`). 자유함수는 2026-08-15 에 아래 두 모듈로 분리(13180→8360줄), 옛 `render::…` 경로는 glob 재수출로 유지.
 - `icon_tooltip.rs`·`shortcuts.rs` — 데스크톱 아이콘의 클릭 영역을 따라 툴팁 지연·위치를 정하고 `draw_hover_tip`으로 표시한다. 단축키 표기는 같은 키 바인딩에서 만든다.
+- `lua_config.rs` — init.lua 의 앱 쪽(`docs/lua.md`): `kasa_lua::Config` 스레드를 띄우고, 묶은 키를 키 처리 맨 앞(`handler.rs` `lua_key`)에서 가로채 이름 동작은 GUI 에서·함수는 Lua 스레드로 보낸다. `shortcuts.rs` 툴팁이 같은 표를 읽고, `kasa.set` 은 `settings_web_action` 으로 들어가 설정 화면 맨 위에 「init.lua에서 정함」으로 보인다. 소켓 `config.reload`·`lua.*`(`kasaterm-cli do`)도 여기서 받는다.
 - `terminal_scene/preedit.rs` — 터미널 입력칸의 조합 글자 삽입·줄 접기. 화면 사본과 원본 셀 대응표를 함께 바꿔 뒤 문장·팝업을 보존하고 조합 밑줄 범위를 반환한다.
   `render_frame_gpu` 는 그리는 **차례**를 보여 주고, 화면 구역별 패스는 자식 모듈이 그린다: `render/sidebar.rs`(방 카드·배치도/별도창 띠·pane 줄·목록 가장자리·줄 우클릭 메뉴) · `render/file_tree_column.rs`(파일트리 칼럼) · `render/side_column.rs`(오른쪽 칼럼 — 다시 읽기·확대 단추 머리 + Info 본문, 탭 없음) · `render/status_bar.rs`(하단 상태줄) · `account_popover.rs`(계정 드롭다운 배치와 그리기). 자식 패스는 `g` 와 이 프레임에 읽는 작은 `Frame`, 고쳐 쓸 상태 `&mut` 만 받는다 — `g` 가 `self.gpu` 를 잡은 안쪽이라 `&self` 메서드로 구할 값은 부르는 쪽이 미리 풀어 넘긴다. 클립·히트렉트·그리는 순서는 옮기기 전과 같다
 - `screenread.rs` — claude/codex **화면 그리드 판독·재작성** 자유함수: 스피너(`find_claude_spinner`)·입력박스(`prompt_box`)·배너/픽커/앵커 감지, 팀메시지(tell/SendMessage) 색칠·프사 배치·상태줄 mod 가 막 지은 줄 덧칠(`paint_status_line`)
@@ -94,7 +95,7 @@
   `kasa-screen`(셀·행·ScreenUpdate·ANSI·리플로우·칸 배치·웹 grid 프레임 `wire` — kasa-bridge 가 재수출) ·
   `kasa-collab`(보드 수집기 `board_service`·tell 장부 `tell_service`·칸 열쇠 `surface_keys`·기계 id `identity`·GUI 없는
   호스트용 tell 전달 `delivery`·claude 훅 설치 `hooks`. 기기 명부·관문·원격 칸은 호스트가 `env::CollabEnv` 로 꽂는다 —
-  본판은 `kasa_http::install_collab_env`, 소비자는 kasa-collab을 직접 참조) · `kasa-agents`(대화 기록 읽기 · 설정·학생 드롭다운·폰이 쓰는 Claude 모델 목록 `claude_models` — CLI 초기화 응답에서 받는다) · `kasa-acp`(ACP 클라이언트 — 어댑터를 띄워 이벤트로 부린다, `docs/acp.md`) ·
+  본판은 `kasa_http::install_collab_env`, 소비자는 kasa-collab을 직접 참조) · `kasa-agents`(대화 기록 읽기 · 설정·학생 드롭다운·폰이 쓰는 Claude 모델 목록 `claude_models` — CLI 초기화 응답에서 받는다) · `kasa-acp`(ACP 클라이언트 — 어댑터를 띄워 이벤트로 부린다, `docs/acp.md`) · `kasa-lua`(init.lua·`do` 스크립트의 Lua 런타임, `docs/lua.md`) ·
   `kasa-socket::cli`(`kasaterm-cli` 본체 — 바이너리와 `kasa tui` 멀티콜이 부른다)
 - `kasa-host` — 창 없는 카사텀(설계·소켓 계약 `docs/kasa-host.md`). `lib.rs`(세션 표·메서드) · `server.rs`(유닉스 소켓) ·
   `keys.rs`(키 이름 → 바이트)

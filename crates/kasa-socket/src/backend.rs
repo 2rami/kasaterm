@@ -1573,6 +1573,10 @@ pub trait Backend: Send + Sync {
     /// `id` 는 테마 폴더 이름(`select-theme` 에선 빈 문자열 = 번들), `label` 은
     /// `rename-theme` 의 새 이름. 반환값은 `{ok, message}` — `message` 는 네이티브가
     /// 토스트로 띄우려던 문구다. 웹뷰는 그 토스트를 못 보므로 그대로 실어 보낸다.
+    /// `config.reload`·`lua.run`·`lua.poll`·`lua.stop` — 앱 안 Lua(`docs/lua.md`). 창 없는 호스트에는 없다.
+    fn lua(&self, method: &str, _params: &serde_json::Value) -> Result<serde_json::Value> {
+        anyhow::bail!("{method}: 이 호스트에는 Lua 가 없다")
+    }
     fn settings_action(
         &self,
         _action: &str,

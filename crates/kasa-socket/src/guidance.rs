@@ -18,6 +18,7 @@ pub const TOPICS: &[Topic] = &[
     Topic { name: "media", file: "references/media.md", summary: "완성한 그림·음성·영상·PDF·웹 카드 전달", text: include_str!("../../../skills/kasapane/references/media.md") },
     Topic { name: "transfer", file: "references/transfer.md", summary: "다른 기기로 세션 옮기기", text: include_str!("../../../skills/kasapane/references/transfer.md") },
     Topic { name: "develop", file: "references/develop.md", summary: "카사텀 자체의 코드·화면 수정", text: include_str!("../../../skills/kasapane/references/develop.md") },
+    Topic { name: "lua", file: "references/lua.md", summary: "init.lua 고치기·kasaterm-cli do 스크립트", text: include_str!("../../../skills/kasapane/references/lua.md") },
 ];
 
 pub fn topic(name: &str) -> Option<&'static Topic> {

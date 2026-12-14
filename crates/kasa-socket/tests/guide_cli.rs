@@ -65,5 +65,5 @@ fn guide_rejects_unknown_topics_and_stray_arguments() {
 fn full_help_lists_guide() {
     let out = cli(&["--help"], "/missing-kasa-guide-test/socket");
     assert!(out.status.success());
-    assert!(String::from_utf8_lossy(&out.stderr).contains("guide [collab|panes|jobs|media|transfer|develop]"));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("guide [collab|panes|jobs|media|transfer|develop|lua]"));
 }

@@ -1,0 +1,19 @@
+[package]
+name = "kasa-lua"
+description = "Lua runtime for kasaterm's init.lua and `kasaterm-cli do` scripts: a sandboxed Lua 5.4 per program, the `kasa.*` API over the socket method dispatcher, key/setting/handler registries, timers and per-callback time limits."
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+serde_json.workspace = true
+# Lua 를 앱에 같이 굽는다 — 사람 기계에 lua 가 없어도 init.lua 가 돈다. 5.4 하나로 고정해 문서의 문법이 한 벌이다.
+mlua = { version = "0.12", features = ["lua54", "vendored", "serde"] }
+
+[dev-dependencies]
+# 래퍼가 부르는 메서드 이름이 디스패처에 실제로 있는지 시험이 진짜 디스패처로 확인한다.
+kasa-socket.workspace = true
+anyhow.workspace = true
+
+[lints]
+workspace = true

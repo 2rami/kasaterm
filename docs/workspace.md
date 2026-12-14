@@ -27,6 +27,7 @@
 | 보기 | 5 | `kasa-castview` | 화면 스트림 보는 쪽 하나 — 풀기 일꾼·소리 틀기·조작 판정·HUD 그리기. 본 앱 화면 탭과 보기 앱 KasaDesk(따로 된 저장소 2rami/kasadesk, 서브모듈로 받는다)가 같이 쓴다 | 허용 | 금지 |
 | 협업 | 3 | `kasa-agents` | 하네스 지식: Claude Code·Codex 대화 기록, CLI 위치·공용 명부 캐시 | 금지 | feature 뒤만 |
 | 협업 | 3 | `kasa-acp` | ACP 클라이언트와 칸 runner `kasa-acp` — Claude Code·Codex 어댑터를 stdio JSON-RPC 로 부린다(`docs/acp.md`). 디스패처(`kasa-students`)가 받는다 | 금지 | 금지 |
+| 스크립트 | 3 | `kasa-lua` | init.lua·`kasaterm-cli do` 의 Lua 5.4 런타임 — 샌드박스·`kasa.*`·키 묶음·타이머·시간 상한. 앱이 디스패처를 넘겨 쓴다([lua.md](lua.md)) | 금지 | 금지 |
 | 협업 | 4 | `kasa-collab` | 보드 수집기·tell 장부·칸 열쇠·기계 id. 다른 기계와의 HTTP 는 feature `net` | 금지 | feature 뒤만 |
 | 호스트 | 5 | `kasa-identity` | 관문 계정·OAuth·권한 연결·봉인 자격의 공통 구현 | 금지 | 허용 |
 | 호스트 | 5 | `kasa-characters` | 캐릭터 자산·페르소나·세션 표시 규칙 | 금지 | 허용 |
@@ -54,7 +55,7 @@ kasaterm (12) ─┬─ kasa-http (10) ─┬─ kasa-git (9) ── kasa-remote
                │                  ├─ kasa-browser (9) ── kasa-remote (8), kasa-device (6)
                │                  └─ kasa-wire · kasa-characters (5)
                ├─ kasa-device (6) ── kasa-identity · kasa-characters (5)
-               └─ kasa-agents (3), kasa-gridview, kasa-pty, kasa-socket
+               └─ kasa-agents (3), kasa-lua (3), kasa-gridview, kasa-pty, kasa-socket
 kasa-gateway (9) ── kasa-remote (8), kasa-device (6), kasa-identity (5)
 kasa-serve (11) ── kasa-http (10), kasa-backend (7) ── kasa-device (6)
 kasa-http ── kasa-backend (7) [시험]
@@ -65,6 +66,7 @@ kasa-gridview ── kasa-cells · kasa-screen
 kasa-castview (5) ── kasa-cast-host (4) · kasa-cast (3) · kasa-gridview · kasa-ime ← kasaterm · (저장소 밖) kasadesk
 kasa-net-ffi ── kasa-net
 kasa-acp (3, 내부 의존 없음) ← kasa-students (7)
+kasa-lua (3, 내부 의존 없음 · 시험만 kasa-socket) ← kasaterm
 kasa-host ── kasa-pty · kasa-screen
 spikes/* ── kasa-bridge ── kasa-screen
 ```

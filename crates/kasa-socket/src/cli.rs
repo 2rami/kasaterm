@@ -36,6 +36,7 @@ mod session_move;
 mod summon_place;
 mod disk;
 mod cp;
+mod lua;
 use summon_place::SummonSpot;
 
 struct ApiTarget { base: String, token_file: Option<std::path::PathBuf> }
@@ -595,6 +596,11 @@ fn run() -> Result<Option<Response>> {
         println!("{}", disk::run(&args)?);
         return Ok(None);
     }
+    if cmd == "do" || cmd == "config" {
+        let code = if cmd == "do" { lua::run_do(&args)? } else { lua::config(&args)? };
+        let _ = std::io::Write::flush(&mut std::io::stdout());
+        std::process::exit(code);
+    }
     // `claude-trust <폴더>` — pane claude shim 이 실행 직전에 부른다(폴더 신뢰 화면 선해결).
     // 소켓을 안 거쳐 앱이 없어도 돈다. 실패는 조용히 — 화면은 앱이 한 번 넘겨 준다.
     if cmd == "claude-trust" {
@@ -603,7 +609,6 @@ fn run() -> Result<Option<Response>> {
         }
         return Ok(None);
     }
-    let mut args = args;
     // 사람은 주소 JSON 을 안 친다(2026-09-16 지시 「몇 개 안 쳐도 바로 되게」) —
     // `tell 이름 본문` 은 보드에서 주소를 찾고, `tell --status ID` 는 보낼 때 적어 둔 주소를 쓴다.
     let tell_label = if cmd == "tell" { resolve_tell_target(&mut args)? } else { None };
@@ -2095,6 +2100,11 @@ const HELP_GROUPS: &[(&str, &[&str])] = &[
         "secret status                             믿는 폰 열쇠(값 없음)",
         "login-vault status|create|join            로그인 금고 상태·금고 만들기·이 기기 등록(폰 Face ID·지문 확인은 사람)",
     ]),
+    ("Lua (docs/lua.md)", &[
+        "do <파일.lua> | do -e '<코드>' | do - [키=값…] [--args JSON|@파일] [--machine 기계] [--for 10m] [--json]   스크립트를 앱에서 돌린다",
+        "                                          kasa.on·타이머가 남으면 그동안 산다(Ctrl-C 로 끝). 돌려준 값은 JSON 으로 찍는다",
+        "config reload [--json]                    설정 폴더의 init.lua 다시 불러오기(깨지면 앞 설정 유지, 1 로 끝)",
+    ]),
     ("진단", &[
         "input-trace [초=120]                      키가 씹혔을 때 — 받은 키·간 칸·버린 이유(글자는 종류만)",
     ]),
@@ -2131,7 +2141,7 @@ fn print_help() {
 /// 글을 받는 명령은 `--help` 가 맨 앞일 때만 본다 — `tell --raw %5 git --help` 의 `--help` 는 넣을 글이다.
 fn command_help(cmd: &str, args: &[String]) -> Option<String> {
     let is_help = |a: &String| matches!(a.as_str(), "-h" | "--help");
-    let takes_text = matches!(cmd, "tell" | "tell:raw" | "tell:key" | "launch" | "copy" | "summon" | "done" | "rename-window" | "tab:server");
+    let takes_text = matches!(cmd, "tell" | "tell:raw" | "tell:key" | "launch" | "copy" | "summon" | "done" | "rename-window" | "tab:server" | "do");
     let asked = if takes_text {
         args.first().is_some_and(is_help)
     } else {

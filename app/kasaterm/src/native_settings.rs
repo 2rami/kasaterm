@@ -3181,6 +3181,10 @@ pub(crate) fn paint(g: &mut gpu::GpuRenderer, snapshot: &Snapshot) -> PaintOutpu
         y += appearance_preview::paint(g, snapshot, &mut hits, &mut caret_rect, content_x, y, content_w, preview_height) + 16.0;
     }
 
+    if let Some(note) = crate::lua_config::settings_note(snapshot.cat) {
+        plain_hint(g, content_x, &mut y, content_w, &note);
+        y += 6.0;
+    }
     let mut appearance_scroll = None;
     match snapshot.cat {
         SettingsCat::General | SettingsCat::Shell => paint_general(

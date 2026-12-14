@@ -68,6 +68,12 @@ pub fn dispatch(backend: &dyn Backend, req: Request) -> Response {
                 Err(e) => backend_err(id, e),
             }
         }
+        // init.lua·`do` 스크립트(docs/lua.md). HTTP 창구(`kasa-http` panes ALLOWED)에는 열지 않는다 —
+        // 다른 기기가 보낸 것으로 이 기기 설정을 바꾸거나 코드를 돌리지 못하게.
+        "config.reload" | "lua.run" | "lua.poll" | "lua.stop" => match backend.lua(&req.method, &req.params) {
+            Ok(value) => Response::success(id, value),
+            Err(error) => backend_err(id, error),
+        },
         "surface.send_text" => surface_send_text(backend, id, &req.params),
         "surface.launch" => surface_launch(backend, id, &req.params),
         "agent.plan" => match backend.agent_plan(req.params.get("machine").and_then(Value::as_str), req.params["peek"]==true) {
@@ -404,6 +410,7 @@ fn system_capabilities(id: Value) -> Response {
                 "surface.split_fleet",
                 "surface.closed",
                 "surface.send_text",
+                "config.reload", "lua.run", "lua.poll", "lua.stop",
                 "surface.launch", "agent.choice", "agent.plan", "agent.account_env",
                 "surface.server",
                 "surface.paste",

@@ -36,6 +36,7 @@ LAYERS = {
     "kasa-castview": ("view", 5),
     "kasa-agents": ("collab", 3),
     "kasa-acp": ("collab", 3),
+    "kasa-lua": ("script", 3),
     "kasa-collab": ("collab", 4),
     "kasa-identity": ("host", 5),
     "kasa-characters": ("host", 5),

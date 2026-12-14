@@ -27,6 +27,7 @@ members = [
     "crates/kasa-collab",
     "crates/kasa-agents",
     "crates/kasa-acp",
+    "crates/kasa-lua",
     "crates/kasa-net",
     "crates/kasa-net-ffi",
     "crates/kasa-cast",
@@ -68,6 +69,7 @@ default-members = [
     "crates/kasa-collab",
     "crates/kasa-agents",
     "crates/kasa-acp",
+    "crates/kasa-lua",
     "crates/kasa-net",
     "crates/kasa-net-ffi",
     "crates/kasa-cast",
@@ -105,6 +107,7 @@ borrowed_box = "warn"
 # 클립보드 arboard)은 앱·호스트만 싣는다 — kasa-agents·kasa-collab·`kasa tui` 는 끈 채 받는다.
 kasa-agents = { path = "crates/kasa-agents" }
 kasa-acp = { path = "crates/kasa-acp" }
+kasa-lua = { path = "crates/kasa-lua" }
 kasa-bridge = { path = "crates/kasa-bridge" }
 kasa-cells = { path = "crates/kasa-cells" }
 kasa-collab = { path = "crates/kasa-collab" }
