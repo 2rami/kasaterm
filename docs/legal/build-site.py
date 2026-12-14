@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Build the static KASA homepage and legal pages with Python-Markdown."""
 
+from hashlib import sha256
 from html import escape
 from pathlib import Path
 import shutil
@@ -106,7 +107,7 @@ def legal_content(content, labels):
   </div>"""
 
 
-def write_page(output, language, page, content):
+def write_page(output, language, page, content, stylesheet):
     path = route(language, page)
     terms = route(language, "terms")
     privacy = route(language, "privacy")
@@ -126,7 +127,7 @@ def write_page(output, language, page, content):
   <meta property="og:title" content="{title}">
   <meta property="og:image" content="{ORIGIN}/assets/umbrella-pair.webp">
   <link rel="icon" type="image/png" href="/assets/kasa-icon.png">
-  <link rel="stylesheet" href="/site.css">
+  <link rel="stylesheet" href="{stylesheet}">
   <link rel="canonical" href="{ORIGIN}{path}">
   <link rel="alternate" hreflang="ko" href="{ORIGIN}{route('ko', page)}">
   <link rel="alternate" hreflang="en" href="{ORIGIN}{route('en', page)}">
@@ -159,17 +160,21 @@ def write_page(output, language, page, content):
 
 
 def main(output):
+    css = (SOURCE / "site.css").read_bytes()
+    stylesheet = f"/assets/site-{sha256(css).hexdigest()[:12]}.css"
+    shutil.copytree(SOURCE / "assets", output / "assets", dirs_exist_ok=True)
+    # Older cached pages still point to the original stylesheet URL.
+    (output / "site.css").write_bytes(css)
+    (output / stylesheet.lstrip("/")).write_bytes(css)
     for language, labels in LANGUAGES.items():
-        write_page(output, language, "home", home_content(labels))
+        write_page(output, language, "home", home_content(labels), stylesheet)
         for page in ("terms", "privacy"):
             content = (SOURCE / f"{page}.{language}.md").read_text(encoding="utf-8")
-            write_page(output, language, page, legal_content(content, labels))
-    shutil.copyfile(SOURCE / "site.css", output / "site.css")
-    shutil.copytree(SOURCE / "assets", output / "assets", dirs_exist_ok=True)
+            write_page(output, language, page, legal_content(content, labels), stylesheet)
     (output / "404.html").write_text(
         '<!doctype html><html lang="ko"><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width, initial-scale=1">'
-        '<title>페이지를 찾을 수 없습니다 · KASA</title><link rel="stylesheet" href="/site.css">'
+        f'<title>페이지를 찾을 수 없습니다 · KASA</title><link rel="stylesheet" href="{stylesheet}">'
         '<main class="error-page"><h1>페이지를 찾을 수 없습니다</h1>'
         '<p><a href="/">KASA</a></p></main></html>',
         encoding="utf-8",
