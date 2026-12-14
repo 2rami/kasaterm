@@ -200,6 +200,9 @@ cp crates/kasa-gridview/assets/fonts/OFL-D2Coding.txt "$APP/Contents/Resources/l
 # (locate_collab_hooks_dir 의 번들 경로). install-hooks.sh 배포 불필요.
 cp -R app/kasaterm/collab-hooks "$APP/Contents/Resources/collab-hooks"
 rm -rf "$APP/Contents/Resources/collab-hooks/__pycache__"
+# 시험 파일은 사람 기기에 갈 일이 없다(Windows 설치판 package.ps1 과 같은 기준).
+rm -f "${APP:?}"/Contents/Resources/collab-hooks/test_*.py
+find "${APP:?}/Contents/Resources/collab-hooks/claude-mods" -mindepth 2 -maxdepth 2 -type d -name tests -exec rm -rf {} +
 # 자기설치가 볼 「새로 구운 번들」 자리 — 구운 워킹트리가 아니라 **본 레포**의 dist 다.
 # 남의 미커밋 변경을 빼려고 임시 워크트리에서 구워도 설치본은 늘 본 레포 dist 를
 # 본다(main.rs install_pending_paths 가 이 표를 컴파일 경로보다 먼저 읽는다).

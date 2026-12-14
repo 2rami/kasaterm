@@ -210,7 +210,7 @@ $stageRoot = Reset-Directory -Path (Join-Path $workRoot "stage") -AllowedRoot $t
 $collabStage = Join-Path $stageRoot "collab-hooks"
 New-Item -ItemType Directory -Path $collabStage -Force | Out-Null
 Get-ChildItem -LiteralPath (Join-Path $repoRoot "app\kasaterm\collab-hooks") -File |
-    Where-Object { $_.Extension -ne ".md" } |
+    Where-Object { $_.Extension -ne ".md" -and $_.Name -notlike "test_*" } |
     Copy-Item -Destination $collabStage -Force
 # claude mod(claude-mods/<이름>/)는 폴더째 싣는다(시험 제외). shim 이 실행 때 쓸 수 있는 자리로 복사해 쓴다.
 Get-ChildItem -LiteralPath (Join-Path $repoRoot "app\kasaterm\collab-hooks\claude-mods") -Directory | ForEach-Object {
