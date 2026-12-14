@@ -149,6 +149,9 @@ impl Wiring {
         static NEXT_BASE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let base = NEXT_BASE.fetch_add(1 << 40, std::sync::atomic::Ordering::Relaxed);
         let content_rev = Arc::new(std::sync::atomic::AtomicU64::new(base));
+        static NEXT_INSTANCE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+        let instance = NEXT_INSTANCE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let events = crate::events::Source::new(&opts.pane_id, instance);
         let cwd_handle: Arc<Mutex<Option<std::path::PathBuf>>> = Arc::new(Mutex::new(None));
         let byte_taps: Arc<Mutex<Vec<TapSender<Vec<u8>>>>> = Arc::new(Mutex::new(Vec::new()));
         let screen_taps: Arc<Mutex<Vec<TapSender<ScreenUpdate>>>> = Arc::new(Mutex::new(Vec::new()));
@@ -185,10 +188,11 @@ impl Wiring {
             Arc::clone(&output_beats),
             l.parsed_generation,
             l.resume.clone(),
+            events.clone(),
         );
         #[cfg(windows)]
         if let (SessionIo::Local { .. }, Some(pid)) = (&l.io, l.shell_pid) {
-            watch_shell_exit(pid, opts.pane_id.clone(), tx.clone(), Arc::clone(&screen_taps), Arc::clone(&byte_taps), Arc::clone(&output_closed));
+            watch_shell_exit(pid, events, tx.clone(), Arc::clone(&screen_taps), Arc::clone(&byte_taps), Arc::clone(&output_closed));
         }
         let launch_shell = if matches!(&l.io, SessionIo::External { .. }) { None } else { opts.shell.clone() };
         PtySession {
@@ -211,6 +215,7 @@ impl Wiring {
             screen_taps,
             title_handle: self.title_handle,
             pane_id: opts.pane_id.clone(),
+            instance,
             tty_short: l.tty_short,
             blocks,
             block_rev,
@@ -704,7 +709,7 @@ const BASH_PROMPT_MARKS: &str = r#"[[ "$PS1" == *'133;B'* ]] || PS1='\[\e]133;A\
 #[cfg(windows)]
 fn watch_shell_exit(
     pid: u32,
-    pane_id: String,
+    events: crate::events::Source,
     tx: Sender<ScreenUpdate>,
     screen_taps: Arc<Mutex<Vec<TapSender<ScreenUpdate>>>>,
     byte_taps: Arc<Mutex<Vec<TapSender<Vec<u8>>>>>,
@@ -714,8 +719,8 @@ fn watch_shell_exit(
     let _ = std::thread::Builder::new().name("pty-exit-watch".into()).spawn(move || {
         exit.wait();
         std::thread::sleep(std::time::Duration::from_millis(200));
-        if super::reader::announce_closed(&pane_id, &output_closed, &tx, &screen_taps, &byte_taps) {
-            eprintln!("[pty-backend] shell {pid} exited — closing {pane_id}");
+        if super::reader::announce_closed(&events, &output_closed, &tx, &screen_taps, &byte_taps) {
+            eprintln!("[pty-backend] shell {pid} exited — closing {}", events.pane());
         }
     });
 }

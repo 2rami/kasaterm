@@ -28,6 +28,8 @@ unicode-normalization.workspace = true
 # Fast SIMD substring search — used in the reader hot path to short-circuit
 # the OSC 1337 / kitty graphics scans when neither prefix is present.
 memchr = "2"
+# `wait --text` 가 칸 출력에서 찾는 정규식(events.rs).
+regex.workspace = true
 # 인라인 그림 머리말에서 픽셀 수만 읽는다(픽셀 합계 한도). 앱과 같은 판·같은
 # 형식 집합이라 GUI 가 디코드할 수 있는 그림만 셈에 든다.
 image.workspace = true
@@ -60,6 +62,9 @@ windows-sys = { workspace = true, features = [
     # 칸 ConPTY 가 동봉 OpenConsole 인가(bundled_conpty_loaded) — 실린 conpty.dll 모듈을 이름으로 찾는다.
     "Win32_System_LibraryLoader",
 ] }
+
+[dev-dependencies]
+serde_json.workspace = true
 
 [lints]
 workspace = true

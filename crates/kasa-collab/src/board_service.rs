@@ -833,7 +833,11 @@ const VIEW_TEXT_MAX: usize = 256 * 1024;
 /// 다른 기기로 실어 보내는 캡처 PNG 상한. base64 로 4/3 배가 되어도 `MAX_SOURCE_BYTES` 안에 든다.
 const VIEW_PNG_MAX: usize = 2_500_000;
 
-/// 칸 하나의 화면 글(`peek`)·그림(`capture`)·최근 대화(`transcript`)와 기기 하나의 방 배치(`where`). 주소의 기기(`where` 는
+/// 다른 기기 칸 이벤트를 한 번에 기다리는 상한. 관문 우회는 답 머리를 20초까지만 기다린다.
+#[cfg(feature = "net")]
+const REMOTE_EVENTS_WAIT_MS: u64 = 10_000;
+
+/// 칸 하나의 화면 글(`peek`)·그림(`capture`)·최근 대화(`transcript`)·이벤트(`events`)와 기기 하나의 방 배치(`where`). 주소의 기기(`where` 는
 /// `machine_id`, 없으면 이 기기)가 다른 기기면 activity 와 같은 길(직통 → 관문 우회)로 그 기기에 묻는다.
 /// 다른 기기에서 온 요청(`local_only`)은 이 기기 칸만 답하고, 그림은 파일 대신 본문(`png_base64`)으로 준다 —
 /// 요청에 실린 경로를 이 기기 디스크에 쓰지 않는다.
@@ -841,7 +845,7 @@ pub fn view(backend: &dyn Backend, op: &str, params: &Value) -> Result<Value> {
     let local = local_id()?;
     let machine = match op {
         "where" => params["machine_id"].as_str().filter(|m| !m.is_empty()).unwrap_or(local.as_str()).to_owned(),
-        "peek" | "capture" | "transcript" => {
+        "peek" | "capture" | "transcript" | "events" => {
             let address = params.get("address").filter(|a| a.is_object()).context("view requires address")?;
             field(address, "machine_id").context("view requires machine_id")?.to_owned()
         }
@@ -867,6 +871,17 @@ pub fn view(backend: &dyn Backend, op: &str, params: &Value) -> Result<Value> {
         bail!("surface identity changed; refresh the board");
     }
     validate_address(&backend.collab_pane_identity(surface)?, address)?;
+    if op == "events" {
+        let mut ask = json!({"pane": surface});
+        for key in ["since", "wait_ms", "text"] {
+            if !params[key].is_null() {
+                ask[key] = params[key].clone();
+            }
+        }
+        let mut out = backend.pane_events(&ask)?;
+        out["address"] = address.clone();
+        return Ok(out);
+    }
     if op == "transcript" {
         let turns = params["turns"].as_u64().unwrap_or(6).clamp(1, 50) as usize;
         let mut turns = backend.transcript_tail(surface, turns)?;
@@ -959,8 +974,16 @@ fn view_remote(op: &str, machine: &str, params: &Value) -> Result<Value> {
         object.remove("path");
         object.remove("inline");
     }
+    let events_wait = params["wait_ms"].as_u64().unwrap_or(0).min(REMOTE_EVENTS_WAIT_MS);
+    if op == "events" {
+        remote_params["wait_ms"] = json!(events_wait);
+    }
     // 원본 앱은 그림 한 장을 그리고 읽어 내는 데 5초까지 쓴다(`capture_surface`).
-    let timeout = Duration::from_secs(if op == "capture" { 12 } else { 5 });
+    let timeout = match op {
+        "capture" => Duration::from_secs(12),
+        "events" => Duration::from_millis(events_wait) + Duration::from_secs(5),
+        _ => Duration::from_secs(5),
+    };
     let (op_owned, machine_owned) = (op.to_owned(), machine.to_owned());
     let sent = remote_params.clone();
     let mut value = std::thread::spawn(move || {
@@ -990,6 +1013,8 @@ fn view_remote(op: &str, machine: &str, params: &Value) -> Result<Value> {
         write_view_capture(&mut value, params["path"].as_str())?;
     } else if op == "transcript" {
         ensure!(value["turns"].is_array(), "invalid transcript response");
+    } else if op == "events" {
+        ensure!(value["events"].is_array() && value["last"].is_u64(), "invalid events response");
     } else if !value["text"].is_string() {
         bail!("invalid peek response");
     }

@@ -69,6 +69,11 @@ text at 256 KiB and PNGs at 2.5 MB. Over HTTP a capture always returns
 `peek|capture %N@machine` (or `name@machine`, or `--address JSON`) and
 `where --machine <label|id>`.
 
+`collab.events {address,since,wait_ms,text}` / `GET /collab/events` is the same read route
+for a pane's event stream (command finished with exit code, shell exited, folder, notification).
+The source long-polls at most 10 s per request. CLI: `events --pane`, `wait` and
+`launch --wait` with `%N@machine` — contract in [pane-events.md](pane-events.md).
+
 `collab.transcript {address,turns}` / `GET /collab/transcript` is the same read route
 for a pane's recent conversation turns (user and agent text, at most 50 turns,
 256 KiB). A source refusal (stale address, no bound transcript) comes back as

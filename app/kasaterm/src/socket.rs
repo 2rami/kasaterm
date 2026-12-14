@@ -490,6 +490,14 @@ impl PtyBackend {
     /// `panes` 만 모으면 탭으로 띄운 학생이 transcript 바인딩 후보에서부터 빠지고,
     /// 그러면 board 의 `bound.filter(live.contains)` 에서도 탈락해 **아예 등재되지
     /// 않는다** — 화면에도 board 에도 없는 유령이 된다(사용자 2026-08-07).
+    /// 칸이 지금 어느 방에 서 있나 — `/term/panes` 의 `closed` 와 같은 기준. 닫은 칸은 되살리기 유예 동안
+    /// `panes` 에 남아 있어 그것만으로는 닫힘을 못 가른다. 탭은 바깥 칸으로, 폰 웹 셸은 세션으로 본다.
+    fn pane_open(&self, id: &str) -> bool {
+        let ws = self.ws.lock().unwrap();
+        let outer = ws.pid_to_pane.get(id).map_or(id, String::as_str);
+        ws.pane_window.contains_key(outer) || (id.starts_with("web-") && kasa_pty::lookup_session(id).is_some())
+    }
+
     fn live_surfaces(&self) -> std::collections::HashSet<String> {
         let ws = self.ws.lock().unwrap();
         ws.panes
@@ -3116,6 +3124,18 @@ impl Backend for PtyBackend {
             .get(&key)
             .ok_or_else(|| anyhow::anyhow!("no such pane: {surface_id}"))?;
         Ok(pane.tab_for_pid(surface_id).visible_text_ansi(lines))
+    }
+
+    fn pane_events(&self, params: &serde_json::Value) -> Result<serde_json::Value> {
+        let ask = kasa_pty::events::Ask {
+            pane: params["pane"].as_str().map(str::to_owned),
+            since: params["since"].as_u64(),
+            wait: std::time::Duration::from_millis(params["wait_ms"].as_u64().unwrap_or(0).min(30_000)),
+            text: params["text"].as_str().map(str::to_owned),
+        };
+        let answer = kasa_pty::events::answer(&ask, &|id| self.pane_open(id))
+            .map_err(|why| anyhow::anyhow!(why))?;
+        Ok(serde_json::to_value(answer)?)
     }
 
     fn pane_blocks(&self, surface_id: &str, limit: usize) -> Result<Vec<PaneBlock>> {

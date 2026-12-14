@@ -435,6 +435,7 @@ pub(super) fn routes(backend: &Arc<dyn Backend>) -> axum::Router {
     let collab_changes_backend = backend.clone();
     let collab_inspect_backend = backend.clone();
     let collab_peek_backend = backend.clone();
+    let collab_events_backend = backend.clone();
     let collab_capture_backend = backend.clone();
     let collab_where_backend = backend.clone();
     let collab_transcript_backend = backend.clone();
@@ -458,6 +459,8 @@ pub(super) fn routes(backend: &Arc<dyn Backend>) -> axum::Router {
             collab_read_handler(collab_inspect_backend.clone(),"inspect",q)))
         .route("/collab/peek", get(move |q: Query<std::collections::HashMap<String,String>>|
             collab_read_handler(collab_peek_backend.clone(),"peek",q)))
+        .route("/collab/events", get(move |q: Query<std::collections::HashMap<String,String>>|
+            collab_read_handler(collab_events_backend.clone(),"events",q)))
         .route("/collab/capture", get(move |q: Query<std::collections::HashMap<String,String>>|
             collab_read_handler(collab_capture_backend.clone(),"capture",q)))
         .route("/collab/where", get(move |q: Query<std::collections::HashMap<String,String>>|

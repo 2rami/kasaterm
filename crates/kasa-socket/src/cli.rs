@@ -37,6 +37,7 @@ mod summon_place;
 mod disk;
 mod cp;
 mod lua;
+mod pane_wait;
 use summon_place::SummonSpot;
 
 struct ApiTarget { base: String, token_file: Option<std::path::PathBuf> }
@@ -398,6 +399,19 @@ fn run() -> Result<Option<Response>> {
     if cmd == "board:wait" {
         let socket_path = resolve_socket_path()?;
         std::process::exit(run_wait(&socket_path, &args)?);
+    }
+    // 칸 이벤트 — 명령 끝·셸 끝·폴더·알림을 번호 붙여 받는다. `peek` 를 되풀이해 화면을 긁던 기다림을 대신한다.
+    if cmd == "events" {
+        std::process::exit(pane_wait::events(&args)?);
+    }
+    if cmd == "wait" {
+        std::process::exit(pane_wait::wait(&args)?);
+    }
+    if cmd == "launch" && API_TARGET.get().is_none() {
+        let parsed = launch_args(&args)?;
+        if parsed.wait || parsed.target.as_deref().is_some_and(|t| !t.starts_with('%') || t.contains('@')) {
+            std::process::exit(pane_wait::launch(parsed)?);
+        }
     }
     // `close <id>…` — pane 을 한 번에 닫는다. 일 끝난 학생은 인사말·완료 보고를 주고받는 대신
     // 그냥 닫는다(회수할 게 있으면 git 이 막고, --force 로만 넘는다).
@@ -2046,6 +2060,9 @@ const HELP_GROUPS: &[(&str, &[&str])] = &[
         "capture [%N | %N@기계 | 이름@기계 | --address JSON] [경로] | --window [경로]   pane 또는 창 전체 스크린샷",
         "transcript [%N | %N@기계 | --address JSON] [N]   claude 최근 대화 N 턴(다른 기기 칸은 카사넷으로)",
         "activity [%N | --address JSON] [N]        실제로 한 도구·인자·결과(시간순)",
+        "wait <%N|%N@기계|이름@기계> [--for 10m] [--text '<정규식>'] [--json]   지금 도는 명령의 끝·그 출력에 글이 뜨기를 기다린다",
+        "                                          끝 코드는 board --wait 와 같다. peek 를 되풀이하지 말고 이것으로",
+        "events [--pane %N|%N@기계] [--since N] [--once] [--json]   칸 이벤트(명령 끝·셸 끝·폴더·알림)를 번호 붙여 흘린다",
     ]),
     ("캐릭터·협업", &[
         "tell <이름|이름@기계|%N|--address JSON> [--title \"지금 일\"] <글|--stdin>   안전 전달, 영수증 ID 를 준다. 새 일이면 --title",
@@ -2062,7 +2079,9 @@ const HELP_GROUPS: &[(&str, &[&str])] = &[
         "split <left|right|up|down> [%N] [--focus] [--count N]   칸 나누기 — 방 전체가 같은 크기 격자로 다시 짜인다",
         "split <방향> %N@기계 · tab %N@기계        다른 기기 칸 옆·탭에 세우기",
         "tab [%N] [--focus]                        그 칸에 새 탭",
-        "launch %N [--cwd 폴더] '<명령>'           빈 셸 칸에서 명령 실행 — 그 칸 셸(cmd·PowerShell·zsh) 문법으로 바꿔 친다",
+        "launch %N [--cwd 폴더] [--] '<명령>'      빈 셸 칸에서 명령 실행 — 그 칸 셸(cmd·PowerShell·zsh) 문법으로 바꿔 친다",
+        "launch <%N|%N@기계> --wait [--for 10m] [--json] [--] '<명령>'   띄우고 그 명령이 끝날 때까지(0 성공·1 실패·3 시간초과·4 사라짐)",
+        "                                          명령 자체의 종료 코드는 --json 의 exit_code. 셸 통합 없는 셸은 exit_known:false",
         "tab --server --surface %N [--cwd 폴더] [--name 라벨] '<명령>' | --clear   서버 실행·복원 등록(비밀값 금지)",
         "window-new [--machine 기계]               새 방(그 기계에 만들고 여기서 보기) — 사람이 보던 화면이 그 방으로 넘어간다",
         "window-new --on 기계 [--cwd 폴더]         그 기계 자신의 새 방(거울 아님, 답: 빈 칸 주소) — 이쪽 화면은 그대로",
@@ -2354,21 +2373,59 @@ fn body_flag(args: &[String]) -> Result<Option<String>> {
 
 /// `launch %N [--cwd 폴더] '<명령>'` 의 인자. `caller` 는 이번에 칸을 다시 띄운 쪽으로,
 /// 보드의 소환 기록과 작업 정리를 위한 값이다. 완료 알림의 수신자를 정하지 않는다.
-fn launch_params(args: &[String], caller: Option<String>) -> Result<Value> {
-    let surface = args.iter().find(|a| a.starts_with('%')).cloned()
-        .ok_or_else(|| anyhow!("launch %N [--cwd 폴더] '<명령>'"))?;
-    let cwd = flag_value(args, "--cwd");
-    let mut skip = false;
-    let command = args.iter().filter(|a| {
-        let keep = !skip && !a.starts_with('%') && *a != "--cwd";
-        skip = *a == "--cwd";
-        keep
-    }).cloned().collect::<Vec<_>>().join(" ");
-    if command.trim().is_empty() {
-        return Err(anyhow!("launch %N [--cwd 폴더] '<명령>'"));
+const LAUNCH_USAGE: &str = "launch <%N|%N@기계|이름@기계|--address JSON> [--cwd 폴더] [--wait [--for 10m] [--json]] [--] '<명령>'";
+
+/// `launch` 의 인자. `--` 뒤는 글 그대로 명령이다 — `printf %s` 의 `%s` 를 칸으로 읽어 버리지 않게.
+#[derive(Default)]
+struct LaunchArgs {
+    target: Option<String>,
+    cwd: Option<String>,
+    command: String,
+    wait: bool,
+    limit: Option<String>,
+    json: bool,
+}
+
+fn launch_args(args: &[String]) -> Result<LaunchArgs> {
+    let mut out = LaunchArgs::default();
+    let mut words: Vec<&str> = Vec::new();
+    let mut i = 0;
+    while let Some(arg) = args.get(i) {
+        match arg.as_str() {
+            "--" => {
+                words.extend(args[i + 1..].iter().map(String::as_str));
+                break;
+            }
+            "--cwd" | "--for" | "--address" => {
+                let value = args.get(i + 1).cloned().ok_or_else(|| anyhow!("{arg} 뒤에 값을 주세요 — {LAUNCH_USAGE}"))?;
+                match arg.as_str() {
+                    "--cwd" => out.cwd = Some(value),
+                    "--for" => out.limit = Some(value),
+                    _ => out.target = Some(value),
+                }
+                i += 1;
+            }
+            "--wait" => out.wait = true,
+            "--json" => out.json = true,
+            a if out.target.is_none() && words.is_empty() && (a.starts_with('%') || a.starts_with('{') || a.contains('@')) => {
+                out.target = Some(a.to_owned());
+            }
+            a => words.push(a),
+        }
+        i += 1;
     }
-    let mut params = json!({ "surface_id": surface, "command": command });
-    if let Some(dir) = cwd { params["cwd"] = json!(dir); }
+    out.command = words.join(" ");
+    if out.target.is_none() || out.command.trim().is_empty() {
+        return Err(anyhow!("{LAUNCH_USAGE}"));
+    }
+    Ok(out)
+}
+
+fn launch_params(args: &[String], caller: Option<String>) -> Result<Value> {
+    let parsed = launch_args(args)?;
+    let surface = parsed.target.filter(|t| t.starts_with('%') && !t.contains('@')).ok_or_else(|| anyhow!("{LAUNCH_USAGE}"))?;
+    let mut params = json!({ "surface_id": surface, "command": parsed.command });
+    if let Some(dir) = parsed.cwd { params["cwd"] = json!(dir); }
     if let Some(me) = caller.filter(|me| !me.is_empty() && *me != surface) {
         params["from"] = json!(me);
     }
@@ -4637,6 +4694,18 @@ mod tests {
             let params = super::launch_params(&args(&["%9", "claude"]), caller).unwrap();
             assert!(params.get("from").is_none(), "{params}");
         }
+    }
+
+    #[test]
+    fn launch_reads_wait_flags_and_keeps_everything_after_the_dashes() {
+        let args = |list: &[&str]| list.iter().map(|a| a.to_string()).collect::<Vec<_>>();
+        let got = super::launch_args(&args(&["%3", "--wait", "--for", "5m", "--json", "--", "printf", "%s", "--wait"])).unwrap();
+        assert_eq!((got.target.as_deref(), got.command.as_str(), got.wait, got.json), (Some("%3"), "printf %s --wait", true, true));
+        assert_eq!(got.limit.as_deref(), Some("5m"));
+        let remote = super::launch_args(&args(&["%3@맥미니", "ssh user@host"])).unwrap();
+        assert_eq!((remote.target.as_deref(), remote.command.as_str()), (Some("%3@맥미니"), "ssh user@host"));
+        assert!(super::launch_args(&args(&["%3", "--wait"])).is_err(), "명령이 없으면 거절");
+        assert!(super::launch_params(&args(&["%3@맥미니", "ls"]), None).is_err(), "다른 기기 칸은 이 기기 소켓 길이 아니다");
     }
 
     #[test]

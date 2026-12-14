@@ -146,7 +146,7 @@ fn chunk_is_only_particles(buf: &[u8]) -> bool {
 /// 셸이 끝났다고 칸과 구독자에게 **한 번만** 알린다. 출력 통로의 EOF·읽기 오류가 부르고, Windows 는
 /// 셸 끝 감시도 부른다(ConPTY 는 셸이 끝나도 통로를 안 닫는다). 이미 알렸으면 false.
 pub(super) fn announce_closed(
-    pane_id: &str,
+    events: &crate::events::Source,
     output_closed: &std::sync::atomic::AtomicBool,
     tx: &Sender<ScreenUpdate>,
     screen_taps: &Mutex<Vec<TapSender<ScreenUpdate>>>,
@@ -155,7 +155,8 @@ pub(super) fn announce_closed(
     if output_closed.swap(true, std::sync::atomic::Ordering::AcqRel) {
         return false;
     }
-    let eof = || ScreenUpdate { pane_id: pane_id.to_string(), eof: true, ..Default::default() };
+    events.emit(crate::events::What::Exited);
+    let eof = || ScreenUpdate { pane_id: events.pane().to_string(), eof: true, ..Default::default() };
     // The PtySession also holds a Sender (for scroll/resize), so dropping our
     // clone alone never closes the channel — the recv loop would block forever
     // and the pane would linger as a zombie. An explicit eof sentinel reaps it.
@@ -196,6 +197,7 @@ pub(super) fn spawn_reader_thread(
     output_beats: Arc<Mutex<VecDeque<Instant>>>,
     parsed_generation: Option<Arc<std::sync::atomic::AtomicU64>>,
     resume: Option<Arc<super::resume::Inbox>>,
+    events: crate::events::Source,
 ) -> std::thread::JoinHandle<()> {
     std::thread::spawn(move || {
         use unicode_normalization::UnicodeNormalization;
@@ -294,7 +296,7 @@ pub(super) fn spawn_reader_thread(
             let n = match reader.read(&mut buf) {
                 Ok(0) => {
                     eprintln!("[pty-backend] EOF on PTY reader — shell exited");
-                    announce_closed(&pane_id, &output_closed, &tx, &screen_taps, &byte_taps);
+                    announce_closed(&events, &output_closed, &tx, &screen_taps, &byte_taps);
                     return;
                 }
                 Ok(n) => {
@@ -319,7 +321,7 @@ pub(super) fn spawn_reader_thread(
                 }
                 Err(e) => {
                     eprintln!("[pty-backend] read error: {e}");
-                    announce_closed(&pane_id, &output_closed, &tx, &screen_taps, &byte_taps);
+                    announce_closed(&events, &output_closed, &tx, &screen_taps, &byte_taps);
                     return;
                 }
             };
@@ -413,6 +415,8 @@ pub(super) fn spawn_reader_thread(
                 if let Some(n) =
                     scan_osc_notify(processed_bytes, &mut notify_buf, &mut notify_capturing)
                 {
+                    let (title, body) = (crate::events::clip(&n.0), crate::events::clip(&n.1));
+                    events.emit(crate::events::What::Notification { title, body });
                     pending_notify = Some(n);
                 }
             }
@@ -424,6 +428,9 @@ pub(super) fn spawn_reader_thread(
             if memchr::memmem::find(processed_bytes, b"\x1b]9;9;").is_some() {
                 if let Some(p) = scan_osc_cwd(processed_bytes) {
                     if let Ok(mut c) = cwd_handle.lock() {
+                        if c.as_ref() != Some(&p) {
+                            events.emit(crate::events::What::CwdChanged { cwd: p.display().to_string() });
+                        }
                         *c = Some(p);
                     }
                 }
@@ -567,6 +574,7 @@ pub(super) fn spawn_reader_thread(
                 &mut blk_start,
                 blk_prompt,
                 &mut blk_cmd,
+                &events,
             );
             if let Some(upd) = update {
                 // try_send (not send) so the reader is NEVER paced by the

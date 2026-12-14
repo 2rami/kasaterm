@@ -1734,6 +1734,12 @@ pub trait Backend: Send + Sync {
         anyhow::bail!("peek_ansi not supported")
     }
 
+    /// 칸 이벤트 흐름(`kasa_pty::events`) 한 번 — `{pane?, since?, wait_ms?, text?}` 를 받아
+    /// `{epoch, last, reset, events, pane?, text?}` 를 준다. 칸이 있는지는 이 기기 배치만 알아서 백엔드가 답한다.
+    fn pane_events(&self, _params: &serde_json::Value) -> Result<serde_json::Value> {
+        anyhow::bail!("pane events unsupported by this backend")
+    }
+
     /// The accumulated OSC 133 command blocks of a pane (newest last, capped at
     /// `limit`), so the GUI can render a Warp-style block stack. Default: none.
     fn pane_blocks(&self, _surface_id: &str, _limit: usize) -> Result<Vec<PaneBlock>> {

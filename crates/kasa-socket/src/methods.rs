@@ -211,7 +211,11 @@ pub fn dispatch(backend: &dyn Backend, req: Request) -> Response {
         "collab.reach" => match backend.collab_reach() {
             Ok(value) => Response::success(id, value), Err(error) => backend_err(id, error),
         },
-        "collab.peek" | "collab.capture" | "collab.where" => {
+        "pane.events" => match backend.pane_events(&req.params) {
+            Ok(value) => Response::success(id, value),
+            Err(e) => backend_err(id, e),
+        },
+        "collab.peek" | "collab.capture" | "collab.where" | "collab.events" => {
             match backend.collab_view(&req.method["collab.".len()..], &req.params) {
                 Ok(value) => Response::success(id, value), Err(error) => backend_err(id, error),
             }
@@ -419,6 +423,7 @@ fn system_capabilities(id: Value) -> Response {
                 "surface.resize",
                 "surface.scroll",
                 "surface.peek",
+                "pane.events",
                 "surface.open_preview",
                 "surface.open_url",
                 "web.drive",
@@ -439,6 +444,7 @@ fn system_capabilities(id: Value) -> Response {
                 "collab.changes",
                 "collab.inspect",
                 "collab.peek",
+                "collab.events",
                 "collab.capture",
                 "collab.where",
                 "collab.act",
@@ -1862,6 +1868,10 @@ mod tests {
         assert!(methods.iter().any(|m| m == "surface.split"));
         assert!(methods.iter().any(|m| m == "system.ping"));
         assert!(methods.iter().any(|m| m == "surface.resize_divider"));
+        assert!(methods.iter().any(|m| m == "pane.events"));
+        assert!(methods.iter().any(|m| m == "collab.events"));
+        let events = dispatch(&backend, req("pane.events", json!({"pane": "%1"})));
+        assert!(!events.ok, "이벤트를 모르는 백엔드는 지어내지 않고 거절한다");
     }
 
     #[test]

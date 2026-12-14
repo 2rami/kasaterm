@@ -168,6 +168,8 @@ objc2-foundation = "0.3"
 pollster = "0.4"
 portable-pty = "0.9"
 raw-window-handle = "0.6"
+# 칸 이벤트 기다리기(`kasaterm-cli wait --text`)의 정규식. tree-sitter 가 이미 트리에 들인 판이다.
+regex = "1"
 # rustls 로 시스템 openssl 의존을 피한다. 기본 기능(native-tls)을 켜면 그게 돌아온다.
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "stream", "http2", "json"] }
 ring = "0.17"

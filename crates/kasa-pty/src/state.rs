@@ -176,6 +176,8 @@ pub struct PtySession {
     screens_tx: Sender<ScreenUpdate>,
     title_handle: Arc<Mutex<Option<String>>>,
     pane_id: String,
+    /// 이 프로세스에서 세션마다 다른 번호. 칸 번호는 다시 쓰여 이벤트가 어느 세션 것인지 이것으로 가른다.
+    instance: u64,
     /// The shell's controlling tty short name (e.g. "ttys004"), captured from
     /// the PTY master at spawn — what ghostty / Terminal.app surface. Immutable
     /// for the pane's life; None on Windows. Shown in the pane header.

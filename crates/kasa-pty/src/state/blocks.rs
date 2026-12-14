@@ -45,6 +45,16 @@ impl PtySession {
     pub fn blocks_rev(&self) -> u64 {
         self.block_rev.load(std::sync::atomic::Ordering::Acquire)
     }
+
+    /// 이 세션의 이벤트 번호(`crate::events`). 칸 번호와 달리 다시 쓰이지 않는다.
+    pub fn instance(&self) -> u64 {
+        self.instance
+    }
+
+    /// 읽기 스레드 밖(앱의 상태 판정 등)에서 이 칸 이름으로 이벤트를 낼 때.
+    pub fn event_source(&self) -> crate::events::Source {
+        crate::events::Source::new(&self.pane_id, self.instance)
+    }
 }
 
 /// Max command blocks retained per pane, and max output bytes per block —
@@ -72,6 +82,7 @@ pub(super) fn parse_command_blocks(
     start: &mut Option<Instant>,
     prompt: Option<(u16, u16)>,
     early_command: &mut Option<String>,
+    events: &crate::events::Source,
 ) {
     const PREFIX: &[u8] = b"\x1b]133;";
     // Fast path: nothing to do unless we're mid-block or a mark is present.
@@ -105,7 +116,7 @@ pub(super) fn parse_command_blocks(
                         // A C while still capturing means the prior block never
                         // got a D (e.g. Ctrl-C at the prompt) — close it first.
                         if *capturing {
-                            block_finalize(blocks, None, start);
+                            block_finalize(blocks, None, start, events);
                         }
                         let command = early_command
                             .take()
@@ -120,7 +131,7 @@ pub(super) fn parse_command_blocks(
                     Some(b'D') => {
                         let (exit, consumed) = parse_d_payload(rest);
                         if *capturing {
-                            block_finalize(blocks, exit, start);
+                            block_finalize(blocks, exit, start, events);
                             *capturing = false;
                         }
                         rest = &rest[consumed.min(rest.len())..];
@@ -245,26 +256,41 @@ fn block_finalize(
     blocks: &Arc<Mutex<VecDeque<CommandBlock>>>,
     exit: Option<i32>,
     start: &mut Option<Instant>,
+    events: &crate::events::Source,
 ) {
     let dur = start.take().map(|s| s.elapsed().as_millis() as u64);
-    let mut b = blocks.lock().unwrap();
-    if let Some(last) = b.back_mut() {
-        // zsh PROMPT_SP draws a reverse-video '%' + filler ending in "\r \r"
-        // right before the next prompt; it leaks into the C..D capture. Drop
-        // that trailing marker line so the block output stays clean (Warp-like).
-        if last.output.ends_with("\r \r") {
-            match last.output.rfind('\n') {
-                Some(nl) => last.output.truncate(nl + 1),
-                None => last.output.clear(),
-            }
-        }
-        if last.exit_code.is_none() {
-            last.exit_code = exit;
-        }
-        if last.duration_ms.is_none() {
-            last.duration_ms = dur;
+    let finished = {
+        let mut b = blocks.lock().unwrap();
+        close_last_block(&mut b, exit, dur)
+    };
+    if let Some(what) = finished {
+        events.emit(what);
+    }
+}
+
+fn close_last_block(b: &mut VecDeque<CommandBlock>, exit: Option<i32>, dur: Option<u64>) -> Option<crate::events::What> {
+    let last = b.back_mut()?;
+    // zsh PROMPT_SP draws a reverse-video '%' + filler ending in "\r \r"
+    // right before the next prompt; it leaks into the C..D capture. Drop
+    // that trailing marker line so the block output stays clean (Warp-like).
+    if last.output.ends_with("\r \r") {
+        match last.output.rfind('\n') {
+            Some(nl) => last.output.truncate(nl + 1),
+            None => last.output.clear(),
         }
     }
+    if last.exit_code.is_none() {
+        last.exit_code = exit;
+    }
+    if last.duration_ms.is_none() {
+        last.duration_ms = dur;
+    }
+    Some(crate::events::What::CommandFinished {
+        block: last.id,
+        exit_code: last.exit_code,
+        duration_ms: last.duration_ms,
+        tui: last.is_tui,
+    })
 }
 
 /// Read the typed command out of the grid at C time. Enter moves the cursor to
@@ -398,6 +424,30 @@ mod command_block_tests {
         send(b"printf abcdefghijklmnopqrstuvwxyz");
         send(b"\r\n\x1b]133;C\x07");
         assert_eq!(wait_cmd(2), "printf abcdefghijklmnopqrstuvwxyz");
+    }
+
+    /// 읽기 스레드가 폴더 바뀜·명령 끝·알림·셸 끝을 그 세션 번호로 낸다. 같은 칸 번호의 다른 세션 것과 섞이지 않는다.
+    #[test]
+    fn reader_emits_pane_events_for_its_own_session() {
+        use crate::events::{wait_for, What};
+        let since = crate::events::last();
+        let (sess, etx, _w, _) = ext_session(40, 6);
+        let me = sess.instance();
+        etx.send(ExtEvent::Bytes(b"\x1b]9;9;/tmp/ev\x07$ \x1b]133;B\x07false\r\n\x1b]133;C\x07".to_vec())).unwrap();
+        etx.send(ExtEvent::Bytes(b"\x1b]133;D;1\x07\x1b]9;9;/tmp/ev\x07\x1b]777;notify;Build;done\x07".to_vec())).unwrap();
+        etx.send(ExtEvent::Eof).unwrap();
+        let deadline = Instant::now() + std::time::Duration::from_secs(10);
+        let (mut seen, mut at) = (Vec::new(), since);
+        while Instant::now() < deadline && seen.last() != Some(&What::Exited) {
+            let batch = wait_for(at, Some("rmt-test"), deadline, None, || false);
+            at = batch.last;
+            seen.extend(batch.events.into_iter().filter(|e| e.instance == me).map(|e| e.what));
+        }
+        assert_eq!(seen.len(), 4, "{seen:?}");
+        assert!(seen.contains(&What::CwdChanged { cwd: "/tmp/ev".into() }), "같은 폴더는 한 번만");
+        assert!(seen.contains(&What::Notification { title: "Build".into(), body: "done".into() }));
+        assert!(seen.iter().any(|w| matches!(w, What::CommandFinished { block: 1, exit_code: Some(1), tui: false, .. })));
+        assert_eq!(seen.last(), Some(&What::Exited));
     }
 
     #[test]
