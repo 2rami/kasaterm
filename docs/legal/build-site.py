@@ -1,38 +1,52 @@
 #!/usr/bin/env python3
 """Build the static KASA homepage and legal pages with Python-Markdown."""
 
+from html import escape
 from pathlib import Path
 import shutil
 import sys
 
-from markdown import markdown
+from markdown import Markdown
 
 SOURCE = Path(__file__).resolve().parent
 ORIGIN = "https://kasa.page"
+PRODUCTS = (
+    ("KasaTerm", "/assets/terminal.webp", 768, 589, "https://github.com/2rami/kasaterm"),
+    ("KASA Mobile", "/assets/mobile.webp", 300, 300, "https://github.com/2rami/kasaterm/blob/main/docs/ios-adhoc-install.md"),
+    ("KasaLauncher", "/assets/launcher.webp", 300, 300, "https://github.com/2rami/kasalauncher/releases/latest"),
+)
 LANGUAGES = {
     "ko": {
         "terms": "이용약관",
         "privacy": "개인정보처리방침",
-        "home": "KASA 계정",
-        "intro": (
-            "카사텀은 데스크톱의 터미널과 에이전트 작업을 관리하고, 카사 모바일은 "
-            "연결한 기기의 작업을 보고 승인할 수 있게 합니다. 카사런처는 카사 앱을 "
-            "설치하고 연결한 기기의 업데이트를 관리합니다."
+        "home": "KASA",
+        "account": "카사 계정으로 데스크톱과 폰을 연결하고, 기기 간 작업과 설정을 이어서 사용하세요.",
+        "apps": "카사 앱",
+        "navigation": "주 메뉴",
+        "contents": "이 문서에서",
+        "skip": "본문으로 건너뛰기",
+        "art": "우산을 함께 쓰는 카사의 츠유와 아메",
+        "products": (
+            ("터미널과 코딩 에이전트 작업을 한곳에서 관리하는 데스크톱 앱", "GitHub에서 보기"),
+            ("폰에서 데스크톱의 작업을 확인하고 승인하는 모바일 앱", "iPhone 설치 안내"),
+            ("카사 앱을 설치하고 연결된 기기의 업데이트를 관리하는 런처", "런처 다운로드"),
         ),
-        "account": "KASA 계정으로 기기를 연결하고 선택한 설정을 동기화할 수 있습니다.",
-        "missing": "페이지를 찾을 수 없습니다",
     },
     "en": {
         "terms": "Terms of Service",
         "privacy": "Privacy Policy",
-        "home": "KASA Account",
-        "intro": (
-            "KASA Terminal manages terminals and agent work on your desktop. "
-            "KASA Mobile lets you view and approve work on connected devices. "
-            "KasaLauncher installs KASA apps and manages updates for connected devices."
+        "home": "KASA",
+        "account": "Use your KASA Account to connect your desktop and phone, pick up your work, and sync selected settings.",
+        "apps": "KASA apps",
+        "navigation": "Main menu",
+        "contents": "On this page",
+        "skip": "Skip to content",
+        "art": "KASA characters Tsuyu and Ame sharing an umbrella",
+        "products": (
+            ("A desktop terminal for managing sessions and coding agents", "View on GitHub"),
+            ("View and approve work on your desktop from your phone", "iPhone installation guide"),
+            ("Install KASA apps and manage updates across connected devices", "Download KasaLauncher"),
         ),
-        "account": "Use your KASA Account to connect devices and sync selected settings.",
-        "missing": "Page not found",
     },
 }
 
@@ -42,13 +56,64 @@ def route(language, page):
     return "/" + prefix + (f"{page}/" if page != "home" else "")
 
 
+def home_content(labels):
+    cards = []
+    for (name, image, width, height, url), (description, action) in zip(PRODUCTS, labels["products"]):
+        cards.append(f"""    <article class="product">
+      <div class="product-image">
+        <img src="{image}" width="{width}" height="{height}" alt="" loading="lazy">
+      </div>
+      <h3>{name}</h3>
+      <p>{description}</p>
+      <a class="product-link" href="{url}">{action}<span aria-hidden="true"> ↗</span></a>
+    </article>""")
+
+    cards_html = "\n".join(cards)
+    return f"""  <section class="hero">
+    <div class="hero-copy">
+      <h1>KASA<span aria-hidden="true">.</span></h1>
+      <p>{labels['account']}</p>
+      <a class="primary-link" href="#apps">{labels['apps']}<span aria-hidden="true"> ↓</span></a>
+    </div>
+    <div class="hero-art">
+      <img src="/assets/umbrella-pair.webp" width="585" height="646" alt="{labels['art']}" fetchpriority="high">
+    </div>
+  </section>
+  <section class="apps" id="apps" aria-labelledby="apps-title">
+    <h2 id="apps-title">{labels['apps']}</h2>
+    <div class="products">
+{cards_html}
+    </div>
+  </section>"""
+
+
+def legal_content(content, labels):
+    markdown = Markdown(extensions=["tables", "toc"])
+    article = markdown.convert(content)
+    headings = [child for heading in markdown.toc_tokens for child in heading["children"]]
+    links = "\n".join(
+        f'        <li><a href="#{escape(heading["id"], quote=True)}">{escape(heading["name"])}</a></li>'
+        for heading in headings
+    )
+    return f"""  <div class="document">
+    <article class="document-copy">{article}</article>
+    <nav class="contents" aria-label="{labels['contents']}">
+      <p>{labels['contents']}</p>
+      <ul>
+{links}
+      </ul>
+    </nav>
+  </div>"""
+
+
 def write_page(output, language, page, content):
     path = route(language, page)
     terms = route(language, "terms")
     privacy = route(language, "privacy")
     alternate = "en" if language == "ko" else "ko"
     alt_label = "English" if language == "ko" else "한국어"
-    title = LANGUAGES[language][page]
+    labels = LANGUAGES[language]
+    title = labels[page] if page == "home" else f"{labels[page]} · KASA"
     destination = output / path.lstrip("/") / "index.html"
     destination.parent.mkdir(parents=True, exist_ok=True)
     destination.write_text(f"""<!doctype html>
@@ -56,21 +121,37 @@ def write_page(output, language, page, content):
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{title} · KASA</title>
+  <title>{title}</title>
+  <meta name="theme-color" content="#deeae5">
+  <meta property="og:title" content="{title}">
+  <meta property="og:image" content="{ORIGIN}/assets/umbrella-pair.webp">
+  <link rel="icon" type="image/png" href="/assets/kasa-icon.png">
   <link rel="stylesheet" href="/site.css">
   <link rel="canonical" href="{ORIGIN}{path}">
   <link rel="alternate" hreflang="ko" href="{ORIGIN}{route('ko', page)}">
   <link rel="alternate" hreflang="en" href="{ORIGIN}{route('en', page)}">
 </head>
 <body>
-  <header class="page-header">
-    <a class="wordmark" href="{route(language, 'home')}">KASA</a>
-    <a lang="{alternate}" hreflang="{alternate}" href="{route(alternate, page)}">{alt_label}</a>
+  <a class="skip-link" href="#main">{labels['skip']}</a>
+  <header class="site-header">
+    <nav class="nav-inner" aria-label="{labels['navigation']}">
+      <a class="wordmark" href="{route(language, 'home')}"><span class="mark" aria-hidden="true"></span>KASA</a>
+      <div class="nav-links">
+        <a href="{terms}"{' aria-current="page"' if page == 'terms' else ''}>{labels['terms']}</a>
+        <a href="{privacy}"{' aria-current="page"' if page == 'privacy' else ''}>{labels['privacy']}</a>
+        <a class="language" lang="{alternate}" hreflang="{alternate}" href="{route(alternate, page)}">{alt_label}</a>
+      </div>
+    </nav>
   </header>
-  <main>{content}</main>
-  <footer>
-    <a href="{terms}">{LANGUAGES[language]['terms']}</a>
-    <a href="{privacy}">{LANGUAGES[language]['privacy']}</a>
+  <main id="main" class="{'home' if page == 'home' else 'legal'}">
+{content}
+  </main>
+  <footer class="site-footer">
+    <a class="wordmark" href="{route(language, 'home')}">KASA</a>
+    <div class="footer-links">
+      <a href="{terms}">{labels['terms']}</a>
+      <a href="{privacy}">{labels['privacy']}</a>
+    </div>
   </footer>
 </body>
 </html>
@@ -79,19 +160,18 @@ def write_page(output, language, page, content):
 
 def main(output):
     for language, labels in LANGUAGES.items():
-        write_page(
-            output, language, "home",
-            f"<h1>{labels['home']}</h1><p>{labels['intro']}</p><p>{labels['account']}</p>",
-        )
+        write_page(output, language, "home", home_content(labels))
         for page in ("terms", "privacy"):
             content = (SOURCE / f"{page}.{language}.md").read_text(encoding="utf-8")
-            write_page(output, language, page, markdown(content, extensions=["tables"]))
+            write_page(output, language, page, legal_content(content, labels))
     shutil.copyfile(SOURCE / "site.css", output / "site.css")
+    shutil.copytree(SOURCE / "assets", output / "assets", dirs_exist_ok=True)
     (output / "404.html").write_text(
         '<!doctype html><html lang="ko"><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width, initial-scale=1">'
         '<title>페이지를 찾을 수 없습니다 · KASA</title><link rel="stylesheet" href="/site.css">'
-        '<main><h1>페이지를 찾을 수 없습니다</h1><p><a href="/">KASA</a></p></main></html>',
+        '<main class="error-page"><h1>페이지를 찾을 수 없습니다</h1>'
+        '<p><a href="/">KASA</a></p></main></html>',
         encoding="utf-8",
     )
 

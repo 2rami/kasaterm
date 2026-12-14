@@ -6,6 +6,8 @@
 
 Python 환경에 Python-Markdown이 필요하다. `python3 docs/legal/build-site.py <출력-폴더>`로 정적 파일을 생성한다. 출력 폴더의 내용만 ZIP으로 묶어 Cloudflare Pages의 KASA 공개 사이트에 프로덕션 배포한다. 루트와 `/terms/`, `/privacy/`, `/en/`, `/en/terms/`, `/en/privacy/`가 로그인 없이 HTTPS 200을 반환하고 언어 전환과 홈·문서 링크가 맞는지 검사한다.
 
+홈페이지의 츠유·아메 원화와 모바일 아이콘은 `mobile/` 자산을, 카사텀 화면과 런처 아이콘은 2rami.dev 포트폴리오에 공개한 이미지를 사용한다. Pretendard는 앱과 같은 글꼴을 WOFF2로 변환해 사이트에서 직접 제공한다.
+
 ## 현행 코드의 근거
 
 서울 관문은 계정·기기·OAuth 신원·프로필 데이터를 `relay.sqlite3`로 옮겼다. 기존 JSON과 아바타 폴더는 이전 입력과 복구용 형식이다. 운영 중인 SQLite 스냅샷은 매일 미니에 전송하면서 암호화하고 30일간 보관한다. 계정 전체의 보유 및 탈퇴 후 파기 기한은 별도로 확정해야 한다. [관문 운영 문서](../seoul-gateway.md#계정-저장소-sqlite-전환)
