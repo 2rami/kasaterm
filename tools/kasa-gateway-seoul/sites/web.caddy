@@ -122,8 +122,24 @@ mm.2rami.dev {
 }
 
 # 카사브라우저 업데이트 — 미리보기 kasabrowser-update 를 고정 주소로.
+# 카사텀 채널 매니페스트(/kasaterm/*)는 카사텀 GitHub Pages 가 발행한다 — 런처는 이 주소만 읽는다(docs/update-manifests.md).
 update.kasa.page {
-	import tunneled_as 18891 kasabrowser-update-zmpf.debimarlene.com
+	tls {
+		on_demand
+	}
+	handle /kasaterm/* {
+		rewrite * /kasaterm{uri}
+		reverse_proxy https://2rami.github.io {
+			header_up Host 2rami.github.io
+		}
+	}
+	handle {
+		reverse_proxy 127.0.0.1:18891 {
+			header_up Host kasabrowser-update-zmpf.debimarlene.com
+			header_up CF-Connecting-IP {remote_host}
+			flush_interval -1
+		}
+	}
 }
 
 # KASA DEBUT(Live2D 모델 상점) — 미리보기 l2d-shop 을 상점 이름으로. 판매를 열 땐 꺼지지 않는 상점 서버로 옮긴다(l2d-shop README 「판매 시작 순서」).
