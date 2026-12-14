@@ -220,6 +220,9 @@ pub(crate) fn panel(
         );
         git.commit_btn_rect = main_active.then_some((bx, by, main_w, bh));
         git.commit_caret_rect = can_drop.then_some((bx + main_w, by, caret_w, bh));
+        if let Some(rect) = git.commit_caret_rect {
+            g.icon_tip(rect, crate::icon_tooltip::Tip::name("커밋 동작 메뉴"));
+        }
         y += 24.0;
         g.rect(gcx0, y, gcw, 1.0, theme::with_alpha(theme::border(), 0x80));
         list_top = y + 10.0;
@@ -404,11 +407,9 @@ pub(crate) fn panel(
                             13.0,
                             if bh { theme::text() } else { icon_dim },
                         );
-                        stage_rects.push((
-                            !staged,
-                            path.clone(),
-                            (ax - 1.0, ry, aw + 2.0, item_h),
-                        ));
+                        let rect = (ax - 1.0, ry, aw + 2.0, item_h);
+                        g.icon_tip(rect, crate::icon_tooltip::Tip::name(if staged { "스테이지 해제" } else { "스테이지에 올리기" }));
+                        stage_rects.push((!staged, path.clone(), rect));
                         ax -= aw + agap;
                     }
                     if show_acts {
@@ -434,11 +435,9 @@ pub(crate) fn panel(
                             13.0,
                             if bh { DIFF_RED } else { icon_dim },
                         );
-                        discard_rects.push((
-                            path.clone(),
-                            untracked,
-                            (ax - 1.0, ry, aw + 2.0, item_h),
-                        ));
+                        let rect = (ax - 1.0, ry, aw + 2.0, item_h);
+                        g.icon_tip(rect, crate::icon_tooltip::Tip::name(if untracked { "새 파일 삭제" } else { "변경 내용 버리기" }));
+                        discard_rects.push((path.clone(), untracked, rect));
                         ax -= aw + agap;
                     }
                     if show_acts {
@@ -464,8 +463,9 @@ pub(crate) fn panel(
                             13.0,
                             if bh { theme::text() } else { icon_dim },
                         );
-                        open_rects
-                            .push((path.clone(), (ax - 1.0, ry, aw + 2.0, item_h)));
+                        let rect = (ax - 1.0, ry, aw + 2.0, item_h);
+                        g.icon_tip(rect, crate::icon_tooltip::Tip::name("파일 열기"));
+                        open_rects.push((path.clone(), rect));
                     }
                     // numstat — right-aligned just left of the actions.
                     let mut text_right = ax - 4.0;
@@ -976,9 +976,11 @@ pub(crate) fn modal(
                 theme::text_mute()
             },
         );
-        git
-            .commit_modal_rects
-            .push((GitModalBtn::Close, (xx - 5.0, my, 26.0, 26.0)));
+        let rect = (xx - 5.0, my, 26.0, 26.0);
+        g.icon_tip(rect, crate::icon_tooltip::Tip::shortcut(
+            "커밋 창 닫기", crate::shortcuts::Shortcut::Named(crate::shortcuts::Shortcut::ESCAPE),
+        ));
+        git.commit_modal_rects.push((GitModalBtn::Close, rect));
         my += 44.0;
         g.draw_text(
             cx,

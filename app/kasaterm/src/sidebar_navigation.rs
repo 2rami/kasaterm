@@ -377,7 +377,12 @@ fn draw_web_shells(
             g.draw_text(button.0 + 8.0, button.1 + 5.0, button_label, gpu::DrawOpts {
                 font_size: 10.5, color: if hover { theme::text() } else { theme::text_dim() }, bold: false, italic: false });
         }
-        if let Some(r) = clipped(button, view) { hits.push((Action::CloseIdleWebShells(label.to_string()), r)); }
+        if let Some(r) = clipped(button, view) {
+            if compact {
+                g.icon_tip(r, crate::icon_tooltip::Tip::name("빈 셸 닫기"));
+            }
+            hits.push((Action::CloseIdleWebShells(label.to_string()), r));
+        }
     }
     if let Some(r) = clipped(row, view) { hits.push((Action::WebShells(label.to_string()), r)); }
     if !open { return PANE_H; }
@@ -947,7 +952,10 @@ pub(crate) fn draw(g: &mut gpu::GpuRenderer, info: &mut state::InfoState, cursor
             }
         }
         g.queue_icon("ellipsis-horizontal", menu.0 + 4.0, menu.1 + 4.0, 14.0, theme::text_dim());
-        if let Some(r) = clipped(menu, viewport) { hits.push((Action::Menu(machine.label.clone()), r)); }
+        if let Some(r) = clipped(menu, viewport) {
+            g.icon_tip(r, crate::icon_tooltip::Tip::name("기기 메뉴"));
+            hits.push((Action::Menu(machine.label.clone()), r));
+        }
         if let Some(r) = clipped(head, viewport) { hits.push((Action::Section(machine.label.clone()), r)); }
         if let Some(r) = clipped((head.0, head.1, (plus.0 - head.0).max(0.0), head.3), viewport) {
             heads.push((machine.label.clone(), r));

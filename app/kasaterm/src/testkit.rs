@@ -3855,6 +3855,7 @@ impl App {
             ' ' => 49,
             '=' | '+' => 24,
             '-' | '_' => 27,
+            ',' => 43,
             c => match LETTERS.chars().position(|l| l == c.to_ascii_lowercase()) {
                 Some(at) => at as u16,
                 None => match c.to_ascii_lowercase() {

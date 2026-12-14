@@ -4795,6 +4795,9 @@ impl App {
                     claude_notice: claude_notice.as_ref(),
                 },
             );
+            if self.git.commit_modal_open {
+                g.icon_tooltips.begin_frame();
+            }
             git_panel::paint::modal(
                 g, &mut self.git, &git_view, (win_px.0 / scale, win_px.1 / scale),
                 self.cursor_px, &self.preedit, commit_caret_on,
@@ -5060,8 +5063,7 @@ impl App {
             let cursor = self.cursor_px;
             let modal = self.confirm_close.is_some()
                 || self.character_swap_confirm.is_some() || self.move_confirm.is_some()
-                || self.account_switch_confirm.as_ref().is_some_and(|p| p.surface == crate::session::ConfirmSurface::Main)
-                || self.git.commit_modal_open;
+                || self.account_switch_confirm.as_ref().is_some_and(|p| p.surface == crate::session::ConfirmSurface::Main);
             let menu = menu_open || self.account_menu
                 || self.info.machine_menu.is_some() || self.info.pane_menu.is_some()
                 || self.sidebar_menu.is_some() || self.info.navigation.room_menu.is_some()
@@ -5076,7 +5078,7 @@ impl App {
                 let win_w = win_px.0 / scale;
                 let win_h = win_px.1 / scale;
                 if !Self::paint_icon_tooltip(g, cursor, (win_w, win_h)) && self.statusbar.popover.is_none()
-                    && self.restore_prompt.is_none() && onboarding_snapshot.is_none()
+                    && self.restore_prompt.is_none() && onboarding_snapshot.is_none() && !self.git.commit_modal_open
                     && !self.image_preview.owns(preview_window_id) && !self.media_preview.owns(preview_window_id)
                 {
                     let disk_tip = self.disk_warning.card.zip(disk_card.as_ref())

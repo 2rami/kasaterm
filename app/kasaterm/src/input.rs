@@ -22,7 +22,7 @@ fn commit_modal_key_plan(
 ) -> CommitModalKey {
     use winit::keyboard::{Key, KeyCode, NamedKey};
     if !pressed || is_modifier_logical(key) { return CommitModalKey::Consume; }
-    if matches!(key, Key::Named(NamedKey::Escape)) {
+    if matches!(key, Key::Named(crate::shortcuts::Shortcut::ESCAPE)) {
         return if repeat { CommitModalKey::Consume } else { CommitModalKey::Close };
     }
     if host && !repeat {
