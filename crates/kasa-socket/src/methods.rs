@@ -1093,7 +1093,8 @@ fn surface_move(backend: &dyn Backend, id: Value, params: &Value) -> Response {
         Some("down") => SplitDirection::Down,
         _ => return param_err(id, "surface.move requires `direction` (left/right/up/down)"),
     };
-    match backend.move_surface(surface_id, target, dir) {
+    let tab = params.get("tab").and_then(Value::as_bool).unwrap_or(false);
+    match backend.move_surface(surface_id, target, dir, tab) {
         Ok(()) => Response::success(id, json!({"ok": true})),
         Err(e) => backend_err(id, e),
     }

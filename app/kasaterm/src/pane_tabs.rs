@@ -34,6 +34,12 @@ impl App {
             .map(|(pane, slot)| (pane.to_string(), slot))
     }
 
+    /// 그 탭의 PTY 번호. 첫 탭은 번호를 따로 안 들기도 한다 — 그때는 칸 번호가 곧 그 PTY 다.
+    pub(crate) fn tab_pty(&self, outer: &str, index: usize) -> Option<String> {
+        let ws = self.ws.lock().unwrap();
+        ws.panes.get(outer)?.tabs.get(index).map(|tab| tab.pid.clone().unwrap_or_else(|| outer.to_string()))
+    }
+
     pub(crate) fn restore_tab_drag_layout(&mut self) {
         self.drag_live_applied = None;
         if let Some(original) = self.drag_orig_layout.take() {
@@ -46,27 +52,23 @@ impl App {
     pub(crate) fn commit_tab_drop(&mut self, src: &str, from: usize, dst: &str, slot: Option<usize>) {
         self.restore_tab_drag_layout();
         if self.remote_view_of_window(self.active_window).is_some() {
-            let endpoints = {
-                let ws = self.ws.lock().unwrap();
-                let pid = |outer: &str, index: usize| {
-                    ws.panes.get(outer)?.tabs.get(index)
-                        .map(|tab| tab.pid.clone().unwrap_or_else(|| outer.to_string()))
-                };
-                pid(src, from).zip(slot.and_then(|at| pid(dst, at)).or_else(|| pid(dst, 0)))
-                    .map(|(source, anchor)| (source, anchor, slot.is_none_or(|at| pid(dst, at).is_none())))
-            };
+            let pid = |outer: &str, index: usize| self.tab_pty(outer, index);
+            let endpoints = pid(src, from).zip(slot.and_then(|at| pid(dst, at)).or_else(|| pid(dst, 0)))
+                .map(|(source, anchor)| (source, anchor, slot.is_none_or(|at| pid(dst, at).is_none())));
             if let Some((source, anchor, append)) = endpoints {
                 if source == anchor && !append {
                     let _ = self.reveal_pane_tab(&source);
                     return;
                 }
-                match self.queue_origin_tab(&source, &anchor, append) {
+                match self.queue_origin_tabs(std::slice::from_ref(&source), &anchor, append) {
                     Ok(()) => {
                         let _ = self.reveal_pane_tab(&source);
                         return;
                     }
                     Err(error) => self.set_toast(format!("탭을 놓지 못했어요 — {error}")),
                 }
+            } else {
+                self.set_toast("탭을 놓지 못했어요 — 탭이나 놓을 칸이 사라졌어요".into());
             }
             return;
         }
@@ -75,27 +77,61 @@ impl App {
         }
     }
 
-    fn queue_origin_tab(&self, source: &str, anchor: &str, append: bool) -> Result<()> {
-        let source_info = kasa_remote::remote::remote_info(source).context("출발 탭의 연결을 확인하고 있어요")?;
-        let anchor_info = kasa_remote::remote::remote_info(anchor).context("도착 탭의 연결을 확인하고 있어요")?;
-        if !source_info.view || !anchor_info.view
-            || !kasa_device::machines::same_machine_bases(&source_info.base, &anchor_info.base) {
-            anyhow::bail!("같은 원본 기기의 탭에 놓아 주세요");
-        }
-        let placement = TabPlacement {
-            source: source_info.remote_id,
-            source_key: kasa_remote::remote::remote_surface_key(source).context("출발 탭을 확인하고 있어요")?,
-            anchor: anchor_info.remote_id,
-            anchor_key: kasa_remote::remote::remote_surface_key(anchor).context("도착 탭을 확인하고 있어요")?,
-            append,
+    /// 거울 방에서 탭을 칸 옆에 놓았다 — 원본 기기에서 그 탭을 꺼내 그 칸의 그 방향에 세운다. 제 칸 옆이면
+    /// 남는 탭을 겨눈다: 들어낼 탭 자신을 겨누면 원본이 「자기 옆」이라 거절한다.
+    pub(crate) fn lift_origin_tab(&mut self, outer: &str, index: usize, target: &str, zone: DropZone) {
+        let source = self.tab_pty(outer, index);
+        let tabs = self.ws.lock().unwrap().panes.get(target).map_or(0, |pane| pane.tabs.len());
+        let anchor = (0..tabs).filter_map(|i| self.tab_pty(target, i)).find(|pid| Some(pid) != source.as_ref());
+        let (Some(source), Some(anchor)) = (source, anchor) else {
+            self.set_toast("탭을 꺼내지 못했어요 — 탭이나 놓을 칸이 사라졌어요".into());
+            return;
         };
-        let base = source_info.base;
+        let (source, anchor) = (self.drag_endpoint_for_pid(&source), self.drag_endpoint_for_pid(&anchor));
+        self.route_tab_lift(source, anchor, zone);
+    }
+
+    /// 거울 방에서 칸을 통째로 다른 칸 가운데에 놓았다 — 원본에서 그 칸의 탭을 차례로 대상 칸 끝에 붙인다.
+    pub(crate) fn merge_origin_pane(&mut self, src: &str, dst: &str) {
+        let tabs = self.ws.lock().unwrap().panes.get(src).map_or(0, |pane| pane.tabs.len());
+        let sources: Vec<String> = (0..tabs).filter_map(|index| self.tab_pty(src, index)).collect();
+        let result = match self.tab_pty(dst, 0) {
+            Some(anchor) if !sources.is_empty() => self.queue_origin_tabs(&sources, &anchor, true),
+            _ => Err(anyhow::anyhow!("칸이 사라졌어요")),
+        };
+        if let Err(error) = result {
+            self.set_toast(format!("칸을 탭으로 합치지 못했어요 — {error}"));
+        }
+    }
+
+    /// 원본 기기에서 탭들을 차례로 `anchor` 앞(또는 그 칸 끝)에 놓는다. 하나라도 거절되면 거기서 멈추고 알린다.
+    fn queue_origin_tabs(&self, sources: &[String], anchor: &str, append: bool) -> Result<()> {
+        let anchor_info = kasa_remote::remote::remote_info(anchor).context("도착 탭의 연결을 확인하고 있어요")?;
+        let anchor_key = kasa_remote::remote::remote_surface_key(anchor).context("도착 탭을 확인하고 있어요")?;
+        let placements = sources.iter().map(|source| {
+            let source_info = kasa_remote::remote::remote_info(source).context("출발 탭의 연결을 확인하고 있어요")?;
+            if !source_info.view || !anchor_info.view
+                || !kasa_device::machines::same_machine_bases(&source_info.base, &anchor_info.base) {
+                anyhow::bail!("같은 원본 기기의 탭에 놓아 주세요");
+            }
+            Ok(TabPlacement {
+                source: source_info.remote_id,
+                source_key: kasa_remote::remote::remote_surface_key(source).context("출발 탭을 확인하고 있어요")?,
+                anchor: anchor_info.remote_id.clone(),
+                anchor_key: anchor_key.clone(),
+                append,
+            })
+        }).collect::<Result<Vec<_>>>()?;
+        let base = anchor_info.base;
         let proxy = self.proxy.clone();
         std::thread::spawn(move || {
-            let result = serde_json::to_value(placement).map_err(anyhow::Error::from)
-                .and_then(|params| kasa_remote::remote::remote_cmd(&base, "surface.place_tab", params));
+            let result = placements.into_iter().try_for_each(|placement| {
+                serde_json::to_value(placement).map_err(anyhow::Error::from)
+                    .and_then(|params| kasa_remote::remote::remote_cmd(&base, "surface.place_tab", params))
+                    .map(drop)
+            });
             match result {
-                Ok(_) => kasa_device::machines::poke(),
+                Ok(()) => kasa_device::machines::poke(),
                 Err(error) => {
                     let _ = proxy.send_event(UserEvent::SocketToast(format!("원격 탭을 놓지 못했어요 — {error}")));
                 }

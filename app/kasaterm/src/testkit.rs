@@ -3561,6 +3561,25 @@ impl App {
         static NEXT: AtomicUsize = AtomicUsize::new(0);
         // 뗄 시각과, AppKit 길로 눌렀으면 그 자리와 수정키(뗌도 같은 길로 보낸다).
         static RELEASE: Mutex<Option<(Instant, Option<(f32, f32, u64)>)>> = Mutex::new(None);
+        // `KASATERM_AUTOCLICKS_DRAG_MS` 끌기 — 시작 시각·걸리는 ms·잡은 자리·놓을 자리. 녹화가 손의 움직임을 담도록
+        // 커서를 틱마다 조금씩 옮기고, 닿으면 잠시 쥐었다 뗀다.
+        static GLIDE: Mutex<Option<(Instant, u64, (f32, f32), (f32, f32))>> = Mutex::new(None);
+        #[cfg(target_os = "macos")]
+        {
+            let glide = *GLIDE.lock().unwrap();
+            if let Some((start, ms, a, b)) = glide {
+                let t = (start.elapsed().as_millis() as f32 / ms as f32).min(1.0);
+                self.native_mouse(&[(6, a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t)], 0);
+                if t >= 1.0 {
+                    *GLIDE.lock().unwrap() = None;
+                    *RELEASE.lock().unwrap() = Some((Instant::now() + std::time::Duration::from_millis(600), Some((b.0, b.1, 0))));
+                }
+                if let Some(w) = &self.window {
+                    w.request_redraw();
+                }
+                return;
+            }
+        }
         let Some((due, gap, points)) = PLAN.get_or_init(|| {
             let spec = std::env::var("KASATERM_AUTOCLICKS").ok()?;
             let points = spec.split(';').map(str::to_string).collect();
@@ -3641,6 +3660,13 @@ impl App {
                     eprintln!("[autoclicks] {i}: drag {to:?} 못 찾음");
                     return;
                 };
+                let glide = std::env::var("KASATERM_AUTOCLICKS_DRAG_MS").ok().and_then(|s| s.parse::<u64>().ok()).filter(|ms| *ms > 0);
+                if let Some(ms) = glide {
+                    self.native_mouse(&[(5, a.0, a.1), (1, a.0, a.1)], 0);
+                    *GLIDE.lock().unwrap() = Some((Instant::now(), ms, a, b));
+                    eprintln!("[autoclicks] {i}: drag {from:?} ({:.0},{:.0}) → {to:?} ({:.0},{:.0}) over {ms}ms", a.0, a.1, b.0, b.1);
+                    return;
+                }
                 let mut events = vec![(5, a.0, a.1), (1, a.0, a.1)];
                 events.extend((1..=8).map(|k| {
                     let t = k as f32 / 8.0;
@@ -3930,12 +3956,10 @@ impl App {
     /// pane 격자(활성 pane 먼저)에서 `text` 가 처음 나오는 칸의 px. 넓은 글자 뒤 칸은 글자가 아니라 건너뛴다.
     /// 대화로 보는 칸은 원본 격자가 아니라 그 보기가 그린 격자에서 찾는다.
     /// 글 대신 이름으로 고르는 자리 — `@x,y`(논리 좌표), `handle:%N`(칸 ⋮ 손잡이), `room:<번호>`(이 기기 방 카드),
-    /// `device:<라벨>`(사이드바 기기 머리), `move:move|cancel`(기기 간 이사 확인 카드 단추).
+    /// `device:<라벨>`(사이드바 기기 머리), `move:move|cancel`(기기 간 이사 확인 카드 단추), `tab:%N`·`before:%N`(탭 알약 가운데·앞쪽),
+    /// `header:%N`(탭 옆 빈 머리), `edge:%N:<left|right|up|down|center>`(칸 본문의 그 방향 자리), `middle`(방 본문 한가운데).
     fn autoclick_spot(&self, spot: &str) -> Option<(f32, f32)> {
         let center = |r: &(f32, f32, f32, f32)| (r.0 + r.2 / 2.0, r.1 + r.3 / 2.0);
-        if let Some(pane) = spot.strip_prefix("handle:") {
-            return self.pane_handle_rects.iter().find(|(id, _)| id == pane).map(|(_, r)| center(r));
-        }
         if let Some(room) = spot.strip_prefix("room:") {
             // 카드 아래쪽은 칸 미니맵이라 거기를 잡으면 칸 하나를 끈다 — 사람처럼 방 이름 줄을 잡는다.
             let room: usize = room.parse().ok()?;
@@ -3947,6 +3971,61 @@ impl App {
         if let Some(button) = spot.strip_prefix("move:") {
             let want = if button == "move" { crate::drag_transfer::MoveBtn::Move } else { crate::drag_transfer::MoveBtn::Cancel };
             return self.move_confirm.as_ref()?.rects.iter().find(|(btn, _)| *btn == want).map(|(_, r)| center(r));
+        }
+        // 거울 칸은 원본 번호로 고른다 — 이쪽 번호는 실행마다 다르고 원본 번호와 겹친다.
+        let names = |pty: &str, id: &str| match kasa_remote::remote::remote_info(pty) {
+            Some(info) => info.remote_id == id,
+            None => pty == id,
+        };
+        let leaf_named = |id: &str| {
+            let ws = self.ws.lock().ok()?;
+            self.pty_layout.as_ref()?.leaves().into_iter().find(|leaf| {
+                ws.panes.get(*leaf).is_some_and(|p| p.tabs.iter().any(|tab| names(tab.pid.as_deref().unwrap_or(leaf), id)))
+            }).map(str::to_string)
+        };
+        if let Some(pane) = spot.strip_prefix("handle:") {
+            let leaf = leaf_named(pane).unwrap_or_else(|| pane.to_string());
+            return self.pane_handle_rects.iter().find(|(id, _)| *id == leaf).map(|(_, r)| center(r));
+        }
+        // `before:%N` 은 그 알약의 앞쪽 — 거기 놓으면 그 탭 앞자리다.
+        let pill = spot.strip_prefix("tab:").map(|id| (id, 0.5)).or_else(|| spot.strip_prefix("before:").map(|id| (id, 0.2)));
+        if let Some((id, at)) = pill {
+            let ws = self.ws.lock().ok()?;
+            return self.pane_tab_rects.iter().find(|(outer, index, _)| {
+                ws.panes.get(outer).and_then(|p| p.tabs.get(*index))
+                    .is_some_and(|tab| names(tab.pid.as_deref().unwrap_or(outer), id))
+            }).map(|(_, _, r)| (r.0 + r.2 * at, r.1 + r.3 / 2.0));
+        }
+        // `edge:%N:<left|right|up|down|center>` — 그 칸 본문에서 그 방향 가장자리 쪽 자리.
+        // `header:%N` — 탭 알약 오른쪽의 빈 머리(칸 통째 끌기).
+        let cell_of = |id: &str| {
+            let leaf = leaf_named(id)?;
+            let (cols, rows) = self.window_cells();
+            let (_, cx, cy, cw, ch) = self.effective_leaf_rects(cols, rows).into_iter().find(|r| r.0 == leaf)?;
+            let x = WINDOW_PADDING + self.effective_sidebar_w() + cx as f32 * self.cell.w;
+            Some((x, TITLE_HEIGHT + cy as f32 * self.cell.h, cw as f32 * self.cell.w, ch as f32 * self.cell.h))
+        };
+        // `middle` — 방 본문 한가운데. 칸을 통째로 끄는 동안 남은 칸이 벌어져 차지하는 자리의 가운데다.
+        if spot == "middle" {
+            let (cols, rows) = self.window_cells();
+            let x = WINDOW_PADDING + self.effective_sidebar_w() + cols as f32 * self.cell.w / 2.0;
+            return Some((x, TITLE_HEIGHT + rows as f32 * self.cell.h / 2.0));
+        }
+        if let Some(id) = spot.strip_prefix("header:") {
+            let (x, y, w, _) = cell_of(id)?;
+            return Some((x + w * 0.6, y + PANE_HEADER_HEIGHT / 2.0));
+        }
+        if let Some((id, side)) = spot.strip_prefix("edge:").and_then(|s| s.split_once(':')) {
+            let (x, y, w, h) = cell_of(id)?;
+            let (fx, fy) = match side {
+                "left" => (0.12, 0.5),
+                "right" => (0.88, 0.5),
+                "up" => (0.5, 0.12),
+                "down" => (0.5, 0.88),
+                _ => (0.5, 0.5),
+            };
+            let (y, h) = (y + PANE_HEADER_HEIGHT, h - PANE_HEADER_HEIGHT);
+            return Some((x + w * fx, y + h * fy));
         }
         spot.strip_prefix('@')?.split_once(',')
             .and_then(|(x, y)| Some((x.trim().parse::<f32>().ok()?, y.trim().parse::<f32>().ok()?)))

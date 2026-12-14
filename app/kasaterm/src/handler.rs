@@ -501,8 +501,8 @@ impl ApplicationHandler<UserEvent> for App {
                 };
                 let _ = reply.send(outcome);
             }
-            UserEvent::SocketMovePane(moving, target, zone, reply) => {
-                let outcome = self.socket_move_pane(moving, target, *zone);
+            UserEvent::SocketMovePane(moving, target, zone, tab, reply) => {
+                let outcome = self.socket_move_pane(moving, target, *zone, *tab);
                 let _ = reply.send(outcome);
             }
             UserEvent::SocketPlaceTab(placement, reply) => {
@@ -5946,8 +5946,7 @@ impl ApplicationHandler<UserEvent> for App {
                         // (no movement) switches to this tab on release; a
                         // drag past the threshold reorders instead.
                         self.focus_pane(&pid);
-                        let drag_pid = self.ws.lock().unwrap().panes.get(&pid)
-                            .and_then(|pane| pane.tabs.get(idx)).and_then(|tab| tab.pid.clone());
+                        let drag_pid = self.tab_pty(&pid, idx);
                         if let Some(drag_pid) = drag_pid {
                             self.begin_drag_identity(self.drag_endpoint_for_pid(&drag_pid));
                         }
@@ -6333,8 +6332,7 @@ impl ApplicationHandler<UserEvent> for App {
                                         self.resize_backend(cols, rows);
                                     }
                                     self.drag_live_applied = None;
-                                    let tab_pid = self.ws.lock().unwrap().panes.get(&td.pane)
-                                        .and_then(|pane| pane.tabs.get(td.from)).and_then(|tab| tab.pid.clone());
+                                    let tab_pid = self.tab_pty(&td.pane, td.from);
                                     if let Some(pid) = tab_pid {
                                         let source = self.drag_endpoint_for_pid(&pid);
                                         if self.navigation_home_at(self.cursor_px) {
@@ -6357,8 +6355,7 @@ impl ApplicationHandler<UserEvent> for App {
                                         self.resize_backend(cols, rows);
                                     }
                                     self.drag_live_applied = None;
-                                    let tab_pid = self.ws.lock().unwrap().panes.get(&td.pane)
-                                        .and_then(|pane| pane.tabs.get(td.from)).and_then(|tab| tab.pid.clone());
+                                    let tab_pid = self.tab_pty(&td.pane, td.from);
                                     if let Some(pid) = tab_pid {
                                         if self.route_drag_move(self.drag_endpoint_for_pid(&pid), destination.clone(), zone) {
                                             self.chrome_dirty = true;

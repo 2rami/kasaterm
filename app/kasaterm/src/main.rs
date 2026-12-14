@@ -3951,11 +3951,12 @@ enum UserEvent {
         std::sync::mpsc::Sender<std::result::Result<String, String>>,
     ),
     /// pane 을 **다른 pane 옆으로** 옮긴다 — 그 대상이 다른 창에 있으면 창을 건너뛴다
-    /// (PTY 는 안 죽는다, 트리만 옮겨 붙는다). 셋째는 놓을 방향.
+    /// (PTY 는 안 죽는다, 트리만 옮겨 붙는다). 셋째는 놓을 방향, 넷째는 첫 탭이어도 그 탭만 옮길지.
     SocketMovePane(
         String,
         String,
         crate::DropZone,
+        bool,
         std::sync::mpsc::Sender<std::result::Result<String, String>>,
     ),
     /// 새 창(사이드바에 하나 더). 창 간 이동(`surface.move`)의 목적지를 만들 때 쓴다 —

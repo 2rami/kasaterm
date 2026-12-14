@@ -1003,12 +1003,14 @@ pub trait Backend: Send + Sync {
     /// Move `surface_id` beside `target` along `direction` — detach its leaf
     /// and re-insert next to target. The PTY stays alive (pure layout move,
     /// unlike close). Drag-and-drop relocation routes through this so the
-    /// daemon stays the layout authority. Default: unsupported.
+    /// daemon stays the layout authority. `tab` moves only that tab even when it is the pane's first
+    /// one, whose id also names the whole pane. Default: unsupported.
     fn move_surface(
         &self,
         _surface_id: &str,
         _target: &str,
         _direction: SplitDirection,
+        _tab: bool,
     ) -> Result<()> {
         anyhow::bail!("move_surface unsupported by this backend")
     }

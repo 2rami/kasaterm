@@ -136,6 +136,11 @@ kasaterm-cli tell --raw "%N" "claude --resume <sid> --model '<model>' --effort '
    단추(파일트리 폴더 줄의 「셸을 이 폴더로」)를 사람 손처럼 옮겨 누른다. `handle:%N` 은 그 칸의 ⋮ 손잡이라
    머리 없는 칸을 통째로 끈다(`drag:handle:%1>@700,600`). `room:<번호>`는 이 기기 방 카드의 이름 줄, `device:<라벨>`은
    사이드바 기기 머리, `move:move`·`move:cancel`은 기기 간 이사 확인 카드 단추다.
+   `tab:%N`·`before:%N`은 그 탭 알약의 가운데·앞쪽, `header:%N`은 탭 옆 빈 머리(칸 통째 끌기),
+   `edge:%N:<left|right|up|down|center>`는 그 칸 본문의 그 방향 자리, `middle`은 방 본문 한가운데다(칸을 통째로 끄는 동안엔
+   남은 칸이 벌어져 자리를 채우므로, 합치기 과녁은 끌기 전 배치의 `edge:…:center`가 아니라 이것이다). 거울 칸은 **원본 번호**로 고른다 — 이쪽 번호는
+   실행마다 다르고 원본 번호와 겹친다. `KASATERM_AUTOCLICKS_DRAG_MS=<ms>`면 `drag:`가 그동안 커서를 틱마다 옮기고
+   닿은 뒤 0.6초 쥐었다 뗀다(녹화가 손의 움직임을 담는다).
    `hover:@x,y`는 누르지 않고 같은 AppKit 경로로 커서만 옮긴다. 툴팁 지연은 `KASATERM_AUTOCAPTURE_MS`에
    진입 뒤 500ms 전후의 시각을 쉼표로 지정해 비교한다.
    `right:@x,y`는 같은 AppKit 경로로 우클릭 메뉴를 연다. 방 이름 변경 등 메뉴 진입은 실제 창 캡처에서 잰 좌표로 검사한다.
@@ -235,6 +240,11 @@ KASATERM_AUTOFOREIGNSPLIT_MS=4000`을 더해 검사한다. `KASATERM_AUTOFOREIGN
 일반 셸은 `surface.close_idle_checked`로 원본에서 재검사한 뒤 확인 없이 닫힌다. 빈 셸·마지막 탭, 실행 중인 명령·셸 내장 명령,
 바쁜 형제 탭이 섞인 칸·방, 오래된 주소·구판 원본을 대조한다. 자동 검사 오류 뒤의 「다시 시도」도 일반 셸 검사로 돌아가야 한다.
 `python3 app/kasaterm/src/mirror_close/tests/native.py`는 격리한 두 앱에서 이 경로를 확인한다. `--case idle-pane`처럼 한 사례만 고를 수 있고, `CARGO_TARGET_DIR`로 검증 바이너리 위치를 지정한다.
+
+거울 방 탭 끌기는 `python3 app/kasaterm/src/pane_tabs/tests/native.py`가 같은 두 앱 구성으로 확인한다. 탭 꺼내기·첫 탭·제 칸 옆·
+칸을 탭으로 합치기(탭 하나·여럿)·탭 순서·원본 멈춤을 보기 창에서 진짜 끌기로 하고, 판정은 보기 창이 아니라 원본의 `/term/panes`
+(`tab_of`·`rect`)로 한다. `--frames`는 끌기를 4초로 늘려 걸음마다 보기 창을 `frames/`에 찍는다 — 디버그 판은 한 장 찍을 때 메인 스레드를
+1초쯤 잡아 촘촘히 찍으면 끄는 장면이 빠진다.
 
 ## 기기 간 드래그 이사 리그
 

@@ -608,6 +608,7 @@ fn remote_drop_command(
     source: &str,
     target: &str,
     zone: DropZone,
+    tab: bool,
 ) -> (&'static str, serde_json::Value) {
     let direction = match zone {
         DropZone::Center => {
@@ -621,10 +622,11 @@ fn remote_drop_command(
         DropZone::Up => "up",
         DropZone::Down => "down",
     };
-    (
-        "surface.move",
-        serde_json::json!({ "surface_id": source, "target": target, "direction": direction }),
-    )
+    let mut params = serde_json::json!({ "surface_id": source, "target": target, "direction": direction });
+    if tab {
+        params["tab"] = true.into();
+    }
+    ("surface.move", params)
 }
 
 impl App {
@@ -829,7 +831,7 @@ impl App {
                     base: target_base, ..
                 },
             ) if source_base == target_base => {
-                self.queue_remote_seat_move(source, destination, zone, ticket);
+                self.queue_remote_seat_move(source, destination, zone, ticket, false);
             }
             _ => {
                 let toward = destination.host_label().to_string();
@@ -838,6 +840,24 @@ impl App {
             }
         }
         true
+    }
+
+    /// 거울 방의 탭을 원본에서 꺼내 그 칸 옆에 세운다. 첫 탭도 칸 통째가 아니라 그 탭만 옮기도록 원본에 밝힌다.
+    pub(crate) fn route_tab_lift(&mut self, source: DragEndpoint, destination: DragEndpoint, zone: DropZone) {
+        let ticket = self.claim_pin(&source);
+        let same_origin = matches!(
+            (&source, &destination),
+            (DragEndpoint::RemotePane { base: a, .. }, DragEndpoint::RemotePane { base: b, .. }) if a == b
+        );
+        if !same_origin {
+            drop_pin(ticket);
+            self.set_toast("탭을 꺼내지 못했어요 — 같은 원본 기기의 칸 옆에 놓아 주세요".into());
+            return;
+        }
+        let Some(ticket) = ticket.or_else(|| self.pin_now(&source)) else {
+            return;
+        };
+        self.queue_remote_seat_move(source, destination, zone, ticket, true);
     }
 
     /// 기기 머리(방 밖)에 놓으면 그 기기에 새 방을 세우고 그리로 옮긴다.
@@ -939,6 +959,7 @@ impl App {
         destination: DragEndpoint,
         zone: DropZone,
         ticket: u64,
+        tab: bool,
     ) {
         let Some(backend) = self.socket_backend.clone() else {
             drop_pin(Some(ticket));
@@ -949,7 +970,8 @@ impl App {
             drop_pin(Some(ticket));
             return;
         }
-        if !self.start_move(&source, ticket, None, "원격 방으로 창을 옮기고 있어요") {
+        let toast = if tab { "원본에서 탭을 꺼내고 있어요" } else { "원격 방으로 창을 옮기고 있어요" };
+        if !self.start_move(&source, ticket, None, toast) {
             return;
         }
         let target_seen = mailbox()
@@ -964,7 +986,6 @@ impl App {
         let move_started = Instant::now();
         self.remote_view_push_at = Some(move_started);
         std::thread::spawn(move || {
-            let mut submitted = false;
             let mut landed = None;
             let result = (|| -> anyhow::Result<bool> {
                 let expected = wait_pin(ticket)?;
@@ -994,12 +1015,12 @@ impl App {
                     &source_row.identity.pane_id,
                     &target_row.identity.pane_id,
                     zone,
+                    tab,
                 );
                 // 외톨이 두 칸 맞바꾸기는 스냅샷으로 못 가려 원본 배치 채널의 창 번호로 본다 — 보내기 전 자리.
                 let feed_before = kasa_remote::layout_watch::settled(base).and_then(|(_, rooms)| {
                     Some((feed_room_of(&rooms, source.pane())?, feed_room_of(&rooms, destination.pane())?))
                 });
-                submitted = true;
                 kasa_remote::remote::remote_cmd(base, method, params)?;
                 if cross_room {
                     let deadline = Instant::now() + Duration::from_secs(10);
@@ -1034,7 +1055,6 @@ impl App {
                 Ok(false)
             })();
             let ok = result.is_ok();
-            let unknown = submitted && !ok;
             let refreshed = result.is_ok()
                 && match &source {
                     DragEndpoint::RemotePane { base, .. } => {
@@ -1046,6 +1066,7 @@ impl App {
                 Ok(true) => "선택한 원격 방에 도착한 것을 확인했어요".into(),
                 Ok(false) if refreshed => "원격 자리 배치를 갱신했어요".into(),
                 Ok(false) => "자리 이동 요청을 보냈어요. 배치를 확인하고 있어요".into(),
+                Err(error) if tab => format!("원본에서 탭을 꺼내지 못했어요: {error:#}"),
                 Err(error) => format!("창 이동 결과를 확인해 주세요: {error:#}"),
             };
             let mut state = mailbox().lock().unwrap();
@@ -1056,9 +1077,9 @@ impl App {
             state.messages.push(message);
             state.moves.retain(|(at, _, _)| *at != ticket);
             state.moves_changed = true;
-            if !unknown {
-                state.pending.remove(&source);
-            }
+            // 자리 이동은 배치만 바꿔 다시 보내도 대화가 둘로 갈리지 않는다. 결과를 모른다고 잡아 두면 원본이
+            // 한 번 거절한 칸·탭을 앱을 다시 켤 때까지 못 옮긴다.
+            state.pending.remove(&source);
             drop(state);
             kasa_device::machines::poke();
             let _ = proxy.send_event(UserEvent::Redraw);
@@ -1497,14 +1518,19 @@ mod tests {
 
     #[test]
     fn remote_center_swaps_and_edge_moves() {
-        let (method, params) = remote_drop_command("%1", "%2", DropZone::Center);
+        let (method, params) = remote_drop_command("%1", "%2", DropZone::Center, false);
         assert_eq!(method, "surface.swap");
         assert_eq!(params, serde_json::json!({ "a": "%1", "b": "%2" }));
-        let (method, params) = remote_drop_command("%1", "%2", DropZone::Left);
+        let (method, params) = remote_drop_command("%1", "%2", DropZone::Left, false);
         assert_eq!(method, "surface.move");
         assert_eq!(
             params,
             serde_json::json!({ "surface_id": "%1", "target": "%2", "direction": "left" })
+        );
+        let (_, params) = remote_drop_command("%1", "%2", DropZone::Down, true);
+        assert_eq!(
+            params,
+            serde_json::json!({ "surface_id": "%1", "target": "%2", "direction": "down", "tab": true })
         );
     }
 

@@ -2464,9 +2464,19 @@ impl App {
             // slips through here, abort the split so we don't double-spawn.
             DropZone::Center => return,
         };
-        let Some(new_outer) = self.lift_tab_into_own_pane(&td.pane, td.from) else { return };
+        // 거울 방의 배치는 원본 기기가 정한다 — 이쪽 트리만 고치면 다음 배치 동기화가 탭을 원본대로 되붙인다.
+        if self.remote_view_of_window(self.active_window).is_some() {
+            self.lift_origin_tab(&td.pane, td.from, target, zone);
+            return;
+        }
+        let Some((new_outer, rest)) = self.lift_tab_into_own_pane(&td.pane, td.from) else { return };
+        // 첫 탭을 들어냈으면 남은 탭들이 새 번호로 그 자리에 섰다.
+        let target = match rest {
+            Some(rest) if target == td.pane => rest,
+            _ => target.to_string(),
+        };
         if let Some(tree) = self.pty_layout.as_mut() {
-            if !tree.insert_beside(target, dir, before, new_outer.clone()) {
+            if !tree.insert_beside(&target, dir, before, new_outer.clone()) {
                 // Target gone — fall back to inserting at the first leaf.
                 if let Some(anchor) = tree.leaves().first().map(|s| s.to_string()) {
                     tree.insert_beside(&anchor, dir, before, new_outer.clone());
@@ -2484,9 +2494,16 @@ impl App {
         }
     }
     /// `outer` 칸의 `idx` 번째 탭을 들어내 그 탭 하나만 든 새 칸으로 세운다. 트리에는 아직 안 넣는다 —
-    /// 어디에 붙일지는 부르는 쪽이 정한다. 돌려주는 것은 새 칸 번호. 탭을 다 들어내 빈 소스는 트리에서 걷는다
-    /// (PtySession 은 살아 있다 — 지금 새 칸으로 다시 붙일 바로 그 셸이다).
-    pub(crate) fn lift_tab_into_own_pane(&mut self, outer: &str, idx: usize) -> Option<String> {
+    /// 어디에 붙일지는 부르는 쪽이 정한다. 돌려주는 것은 새 칸 번호와 남은 탭들이 트리에 선 칸 번호(탭을
+    /// 다 들어냈으면 없다). 빈 소스는 트리에서 걷는다(PtySession 은 살아 있다 — 지금 새 칸으로 다시 붙일
+    /// 바로 그 셸이다).
+    pub(crate) fn lift_tab_into_own_pane(&mut self, outer: &str, idx: usize) -> Option<(String, Option<String>)> {
+        let first_names_pane = idx == 0 && self.ws.lock().unwrap().panes.get(outer).is_some_and(|p| {
+            p.tabs.len() > 1 && p.tabs[0].pid.as_deref().is_none_or(|pid| pid == outer)
+        });
+        if first_names_pane {
+            return self.lift_first_tab(outer);
+        }
         let (moved, src_empty) = {
             let mut ws = self.ws.lock().unwrap();
             let src = ws.panes.get_mut(outer)?;
@@ -2531,14 +2548,56 @@ impl App {
             ws.pid_to_pane.insert(pid, new_outer.clone());
         }
         ws.active_pane = Some(new_outer.clone());
-        Some(new_outer)
+        Some((new_outer, (!src_empty).then(|| outer.to_string())))
+    }
+
+    /// 첫 탭의 PTY 번호는 칸 번호와 같다. 그 탭에 새 칸 번호를 주면 칸과 PTY 번호가 엇갈려 원본 목록이 남은
+    /// 탭을 들어낸 탭의 탭으로 싣고, 거울·학생 자리가 엉뚱한 칸을 따라간다 — 그래서 들어낸 탭이 칸 번호를
+    /// 갖고 나가고, 남은 탭들은 새 첫 탭의 번호로 그 자리에 다시 선다.
+    fn lift_first_tab(&mut self, outer: &str) -> Option<(String, Option<String>)> {
+        let window = self.window_of_pane(outer)?;
+        let next = self.ws.lock().unwrap().panes.get(outer)?.tabs.get(1)?.pid.clone();
+        let rest = next.filter(|id| self.leaf_id_free(id)).unwrap_or_else(|| self.alloc_pane_id());
+        {
+            let mut ws = self.ws.lock().unwrap();
+            let src = ws.panes.get_mut(outer)?;
+            let mut tabs = std::mem::take(&mut src.tabs);
+            let active = src.active_tab;
+            src.tabs.push(tabs.remove(0));
+            src.active_tab = 0;
+            src.tab_first = 0;
+            src.tab_last_active = 0;
+            src.dirty = true;
+            let mut left = PaneState::default();
+            left.active_tab = active.saturating_sub(1).min(tabs.len() - 1);
+            left.tabs = tabs;
+            left.dirty = true;
+            ws.panes.insert(rest.clone(), left);
+            ws.rebuild_pid_map();
+            ws.active_pane = Some(outer.to_string());
+        }
+        let tree = if window == self.active_window {
+            self.pty_layout.as_mut()
+        } else {
+            self.windows.get_mut(window).and_then(Option::as_mut)
+        };
+        if let Some(tree) = tree {
+            tree.replace_leaf(outer, kasa_pty::PtyLayout::single(rest.clone()));
+        }
+        Some((outer.to_string(), Some(rest)))
+    }
+
+    /// 어느 칸도 어느 방 트리도 안 쓰는 번호인가.
+    fn leaf_id_free(&self, id: &str) -> bool {
+        !self.ws.lock().unwrap().panes.contains_key(id)
+            && (0..self.windows.len()).all(|i| !self.window_leaves(i).iter().any(|leaf| leaf == id))
     }
 
     /// 소켓 `move`. 드래그(`move_pane`)는 실패해도 화면이 말해 주지만 소켓은 답으로 말해야 한다 —
     /// 탭을 칸으로 보고 옮기면 트리에 그 번호가 없어 아무 일도 없는데 「같은 방에 있다」로 성공이라
     /// 답했고, 거울 칸 옆은 기기 간 이사 길로 빠져 「트리에서 떨어졌다」만 남겼다(2026-10-09).
     /// 그래서 탭·거울을 먼저 가르고, 옮긴 뒤 **실제로 대상의 그 방향에 붙었는지** 재서 돌려준다.
-    pub(crate) fn socket_move_pane(&mut self, moving: &str, target: &str, zone: DropZone) -> Result<String, String> {
+    pub(crate) fn socket_move_pane(&mut self, moving: &str, target: &str, zone: DropZone, tab: bool) -> Result<String, String> {
         if moving == target {
             return Err("자기 자신 옆으로는 못 옮긴다".into());
         }
@@ -2560,26 +2619,29 @@ impl App {
         if let Some(info) = mirror(target) {
             return Err(format!("놓을 칸 {target} 은 「{}」 기기 칸 {} 의 거울이다 — 이 기기 칸은 거울 옆에 못 붙인다", info.label, info.remote_id));
         }
-        let target = self.outer_of(target);
         let outer = self.outer_of(moving);
         let tabs = self.ws.lock().unwrap().panes.get(&outer).map(|p| {
-            (p.tabs.len(), p.tabs.iter().position(|t| t.pid.as_deref() == Some(moving)))
+            (p.tabs.len(), p.tabs.iter().position(|t| t.pid.as_deref().unwrap_or(&outer) == moving))
         });
         let moving = match tabs {
-            // 여러 탭 중 하나를 고른 것이면 그 탭만 들어내 제 칸 옆에 세운 뒤 옮긴다.
-            Some((n, Some(idx))) if n > 1 && outer != moving => {
-                let lifted = self.lift_tab_into_own_pane(&outer, idx)
+            // 여러 탭 중 하나를 고른 것이면 그 탭만 들어내 제 칸 옆에 세운 뒤 옮긴다. 첫 탭은 번호가 칸 번호와
+            // 같아 칸 통째 옮기기와 못 가르므로 `tab` 으로 밝힌 것만 들어낸다.
+            Some((n, Some(idx))) if n > 1 && (outer != moving || tab) => {
+                let (lifted, rest) = self.lift_tab_into_own_pane(&outer, idx)
                     .ok_or_else(|| format!("{moving} 탭을 칸에서 못 들어냈다"))?;
+                let stays = rest.unwrap_or_else(|| outer.clone());
                 let beside = lifted.clone();
-                if !self.edit_layout_of_pane(&outer, |tree| {
-                    tree.insert_beside(&outer, kasa_pty::SplitDir::Horizontal, false, beside)
+                if !self.edit_layout_of_pane(&stays, |tree| {
+                    tree.insert_beside(&stays, kasa_pty::SplitDir::Horizontal, false, beside)
                 }) {
-                    return Err(format!("{moving} 탭을 들어냈지만 {outer} 옆에 못 세웠다"));
+                    return Err(format!("{moving} 탭을 들어냈지만 {stays} 옆에 못 세웠다"));
                 }
                 lifted
             }
             _ => outer,
         };
+        // 들어낸 뒤에 접는다 — 첫 탭을 들어내면 남은 탭들의 칸 번호가 바뀐다.
+        let target = self.outer_of(target);
         if moving == target {
             return Err("자기 자신 옆으로는 못 옮긴다".into());
         }
@@ -3804,10 +3866,8 @@ for p in glob.glob(os.path.join(d, '*.json')):
             self.pty_layout = Some(orig);
         }
         self.drag_live_applied = None;
-        if self.remote_view_of_window(self.active_window).is_some()
-            && self.ws.lock().unwrap().panes.get(moving).is_some_and(|pane| pane.tabs.len() == 1)
-        {
-            self.commit_tab_drop(moving, 0, &dst, None);
+        if self.remote_view_of_window(self.active_window).is_some() {
+            self.merge_origin_pane(moving, &dst);
             return true;
         }
         self.merge_pane_into_tabs(moving, &dst)

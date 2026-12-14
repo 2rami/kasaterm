@@ -591,7 +591,7 @@ impl App {
     /// 배치 투영이 원본대로 잡는다. 배치를 맞추는 일이라 사람의 초점은 옮기지 않는다.
     fn unfold_view_tab(&mut self, window: usize, leaf: &str, idx: usize) {
         let focus = self.ws.lock().unwrap().active_pane.clone();
-        let Some(new_outer) = self.lift_tab_into_own_pane(leaf, idx) else { return };
+        let Some((new_outer, rest)) = self.lift_tab_into_own_pane(leaf, idx) else { return };
         self.ws.lock().unwrap().active_pane = focus;
         let tree = if window == self.active_window {
             self.pty_layout.as_mut()
@@ -599,7 +599,7 @@ impl App {
             self.windows.get_mut(window).and_then(Option::as_mut)
         };
         if let Some(tree) = tree {
-            tree.insert_beside(leaf, kasa_pty::SplitDir::Horizontal, false, new_outer);
+            tree.insert_beside(rest.as_deref().unwrap_or(leaf), kasa_pty::SplitDir::Horizontal, false, new_outer);
         }
         crate::mirror_layout::forget_applied_views();
         self.apply_remote_view_trees();

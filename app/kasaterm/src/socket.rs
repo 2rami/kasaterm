@@ -2400,6 +2400,7 @@ impl Backend for PtyBackend {
         surface_id: &str,
         target: &str,
         direction: SplitDirection,
+        tab: bool,
     ) -> Result<()> {
         self.prepare_action()?;
         let zone = match direction {
@@ -2417,6 +2418,7 @@ impl Backend for PtyBackend {
             surface_id.to_string(),
             target.to_string(),
             zone,
+            tab,
             tx,
         ));
         match rx.recv_timeout(std::time::Duration::from_secs(20)) {
