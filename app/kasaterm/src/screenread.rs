@@ -1421,43 +1421,66 @@ pub(crate) fn restyle_tell_messages(
         ) {
             faces.push((r, col, slug));
         }
-        r += 1;
-        while r < rows.len() {
-            let cols = foreground.prefix_end(r, rows[r].len());
-            let paragraph = msg_blank_row(&rows[r][..cols]) && rows[r + 1..].iter().enumerate()
-                .find(|(i, row)| !msg_blank_row(&row[..foreground.prefix_end(r + 1 + i, row.len())]))
-                .is_some_and(|(i, row)| {
-                    let next = &row[..foreground.prefix_end(r + 1 + i, row.len())];
-                    tell_body_row(next, band.as_ref())
-                        && rows[r..r + 1 + i].iter().enumerate().all(|(j, row)| {
-                            let row = &row[..foreground.prefix_end(r + j, row.len())];
-                            band.as_ref().is_none_or(|band| band_edges(row).as_ref() == Some(band))
-                        })
-                });
-            let row = &mut rows[r][..cols];
-            if (!tell_body_row(row, band.as_ref()) && !paragraph)
-                || band.as_ref().is_some_and(|band| band_edges(row).as_ref() != Some(band))
-            {
-                break;
-            }
-            if let Some(band) = &band {
-                recolor_band(row, band, &fill);
-            }
-            tint_row(row, accent);
-            r += 1;
+        r = tint_tell_body(rows, foreground, r + 1, band.as_ref(), accent);
+    }
+    faces
+}
+
+/// 머리가 화면 위로 밀려난 쪽지의 본문을 화면 첫 행부터 칠한다. `band` 는 밀려난 머리 행의 띠다.
+/// 들여쓰기만으로 이으면 쪽지 아래 세션 자신의 들여쓴 줄(도구 요약·걸린 시간)까지 발신자 색이 된다.
+pub(crate) fn restyle_carried_tell(
+    rows: &mut [Vec<GridCell>],
+    foreground: &TuiForeground,
+    band: Option<&kasa_bridge::screen::Color>,
+    accent: [u8; 4],
+) {
+    tint_tell_body(rows, foreground, 0, band, accent);
+}
+
+/// `r` 행부터 같은 쪽지의 본문을 칠하고, 본문 다음 행 번호를 준다.
+fn tint_tell_body(
+    rows: &mut [Vec<GridCell>],
+    foreground: &TuiForeground,
+    mut r: usize,
+    band: Option<&kasa_bridge::screen::Color>,
+    accent: [u8; 4],
+) -> usize {
+    let fill = message_fill(accent);
+    while r < rows.len() {
+        let cols = foreground.prefix_end(r, rows[r].len());
+        let paragraph = msg_blank_row(&rows[r][..cols]) && rows[r + 1..].iter().enumerate()
+            .find(|(i, row)| !msg_blank_row(&row[..foreground.prefix_end(r + 1 + i, row.len())]))
+            .is_some_and(|(i, row)| {
+                let next = &row[..foreground.prefix_end(r + 1 + i, row.len())];
+                tell_body_row(next, band)
+                    && rows[r..r + 1 + i].iter().enumerate().all(|(j, row)| {
+                        let row = &row[..foreground.prefix_end(r + j, row.len())];
+                        band.is_none_or(|band| band_edges(row).as_ref() == Some(band))
+                    })
+            });
+        let row = &mut rows[r][..cols];
+        if (!tell_body_row(row, band) && !paragraph)
+            || band.is_some_and(|band| band_edges(row).as_ref() != Some(band))
+        {
+            break;
         }
-        // codex 는 내 말 띠 위아래에 빈 띠 줄을 한 줄씩 둔다. 글줄만 바꾸면 띠가 두 색으로 갈린다.
-        if let Some(band) = &band {
-            if r < rows.len() {
-                let cols = foreground.prefix_end(r, rows[r].len());
-                if band_pad_row(&rows[r][..cols], band) {
-                    recolor_band(&mut rows[r][..cols], band, &fill);
-                    r += 1;
-                }
+        if let Some(band) = band {
+            recolor_band(row, band, &fill);
+        }
+        tint_row(row, accent);
+        r += 1;
+    }
+    // codex 는 내 말 띠 위아래에 빈 띠 줄을 한 줄씩 둔다. 글줄만 바꾸면 띠가 두 색으로 갈린다.
+    if let Some(band) = band {
+        if r < rows.len() {
+            let cols = foreground.prefix_end(r, rows[r].len());
+            if band_pad_row(&rows[r][..cols], band) {
+                recolor_band(&mut rows[r][..cols], band, &fill);
+                r += 1;
             }
         }
     }
-    faces
+    r
 }
 
 fn tell_body_row(row: &[GridCell], band: Option<&kasa_bridge::screen::Color>) -> bool {
@@ -1653,8 +1676,8 @@ pub(crate) fn msg_paragraph_gap(rows: &[Vec<GridCell>], at: usize) -> bool {
 /// 뷰포트 위 스크롤백에서 찾은 팀메시지 헤더 — 화면 첫 행이 wrap 연속일 때
 /// 그 본문이 누구 메시지인지의 답.
 pub(crate) enum CarriedHeader {
-    /// 크로스-방 tell 마커 `⟦캐릭터⟧` — 이름이 곧 유효 캐릭터다.
-    Tell(String),
+    /// 크로스-방 tell 마커 `⟦캐릭터⟧` — 이름이 곧 유효 캐릭터다. 둘째는 머리 행의 띠(있으면 본문도 그 띠다).
+    Tell(String, Option<kasa_bridge::screen::Color>),
     /// 펼친 `@ 라벨❯` 헤더 — 라벨 인정(transcript 대조·로스터꼴)은 호출부 몫.
     Native(String),
 }
@@ -1673,7 +1696,7 @@ pub(crate) fn carried_message_header(above: &[Vec<GridCell>]) -> Option<CarriedH
             continue;
         }
         if let Some((_, _, name)) = tell_marker_line(row) {
-            return Some(CarriedHeader::Tell(name));
+            return Some(CarriedHeader::Tell(name, band_edges(row)));
         }
         if let Some((_, _, label)) = peer_native_header_line(row) {
             return Some(CarriedHeader::Native(label));
@@ -5876,7 +5899,7 @@ mod teammate_msg_tests {
             row_from("⏺ 이전 어시스턴트 출력", 80),
         ];
         match carried_message_header(&above) {
-            Some(CarriedHeader::Tell(name)) => assert_eq!(name, "시즈쿠"),
+            Some(CarriedHeader::Tell(name, band)) => assert_eq!((name.as_str(), band), ("시즈쿠", None)),
             _ => panic!("tell 마커 헤더를 찾아야 한다"),
         }
         let native = vec![row_from("  들여쓴 본문", 80), row_from("@ kasa_shizuku-p4-v32❯", 80)];
@@ -6079,6 +6102,40 @@ mod teammate_msg_tests {
             assert!(rows[r].iter().all(|c| c.bg == fill), "{r}행 띠가 줄 끝까지 한 색이 아니다");
         }
         assert_eq!(rows[2], original[2]);
+    }
+
+    /// 긴 쪽지가 위로 밀려 머리가 화면 밖일 때: 화면의 띠 본문만 발신자 색이고, 그 아래 세션 자신의
+    /// 들여쓴 줄(도구 요약·걸린 시간)은 띠가 없으니 원본이다. 띠 없이 들여쓰기만 보던 동안엔 함께 칠해졌다.
+    #[test]
+    fn carried_tell_tints_only_its_band_not_the_session_lines_below() {
+        use kasa_bridge::screen::Color;
+        let band = Color::Rgb(55, 55, 55);
+        let banded = |s: &str| {
+            let mut row = row_from(s, 60);
+            for cell in &mut row { cell.bg = band.clone(); }
+            row
+        };
+        let above = vec![banded("  first body line"), banded("❯ ⟦시즈쿠⟧ header"), row_from("⏺ earlier", 60)];
+        let Some(CarriedHeader::Tell(name, head_band)) = carried_message_header(&above) else {
+            panic!("밀려난 머리를 찾아야 한다");
+        };
+        assert_eq!((name.as_str(), head_band.as_ref()), ("시즈쿠", Some(&band)));
+        let mut rows = vec![
+            banded("  second body line"),
+            banded("  third body line"),
+            row_from("", 60),
+            row_from("  Ran 1 shell command", 60),
+            row_from("", 60),
+            row_from("   2분 걸려 끝났어요", 60),
+        ];
+        let original = rows.clone();
+        restyle_carried_tell(&mut rows, &TuiForeground::default(), head_band.as_ref(), [230, 120, 60, 255]);
+        for r in 0..2 {
+            assert_ne!(rows[r], original[r], "{r}행은 쪽지 본문");
+        }
+        for r in 2..6 {
+            assert_eq!(rows[r], original[r], "{r}행은 세션 자신의 줄");
+        }
     }
 
     /// codex 실측(2026-10-17 스샷): 내 말 띠는 위아래 빈 띠 줄을 하나씩 두고 칸 전폭이다. 글줄만 바꾸고
