@@ -246,6 +246,9 @@ class _DesktopSettingsScreenState extends State<DesktopSettingsScreen> {
             'preferred-agent',
             const [('claude', 'Claude'), ('codex', 'Codex')],
           ),
+        if (agents.containsKey('summon_mix'))
+          _toggle('소환할 때 섞어 부르기', agents['summon_mix'] == true,
+              'summon-mix', explicit: true),
         for (final provider in ['claude', 'codex'])
           if (desktopMap(agents['permissions']).containsKey(provider))
             SettingsRow(

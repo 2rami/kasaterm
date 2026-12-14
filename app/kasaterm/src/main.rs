@@ -77,6 +77,7 @@ mod drag_transfer;
 mod settings;
 mod agent_preferences;
 mod account_launch;
+mod summon_mix;
 mod account_brand;
 mod settings_media;
 mod settings_room;
@@ -3926,7 +3927,8 @@ enum UserEvent {
         std::sync::mpsc::Sender<Result<(), String>>,
     ),
     AgentAccountsSnapshot(std::sync::mpsc::Sender<serde_json::Value>),
-    AgentPlan(std::sync::mpsc::Sender<Result<serde_json::Value, String>>),
+    /// 조회만 하는 계획인지(`peek`)와 답할 곳.
+    AgentPlan(bool, std::sync::mpsc::Sender<Result<serde_json::Value, String>>),
     AgentChoice(std::sync::mpsc::Sender<Result<serde_json::Value, String>>),
     SocketFocus(String),
     /// tmux control-mode가 보고한 실제 활성 pane 변경. 백엔드 스레드가 App 의
@@ -4746,6 +4748,7 @@ impl SettingsInput {
 pub(crate) enum SettingsAction {
     DeviceAccount(native_settings::device_account::Action),
     PreferredAgent(&'static str),
+    SummonMix(bool),
     AgentPermission(&'static str, &'static str),
     AgentStatusline(&'static str, bool),
     AgentStatuslineCustom(bool),
@@ -5920,6 +5923,7 @@ struct App {
     /// 화면 이름을 고치는 기기 — (기기 id, 버퍼).
     device_name_edit: Option<(String, String)>,
     device_account: native_settings::device_account::State,
+    summon_pending: summon_mix::Pending,
     /// 마지막으로 화면에 반영한 신원 조회 세대. `settings::probe_generation`.
     probe_seen: u64,
     /// 로그인 중인 슬롯에 붙여넣는 OAuth 코드 버퍼. 진행 중인 로그인은 한 건뿐이라
@@ -6448,6 +6452,7 @@ impl App {
             machine_edit: None,
             device_name_edit: None,
             device_account: native_settings::device_account::State::default(),
+            summon_pending: summon_mix::Pending::default(),
             probe_seen: 0,
             login_code_edit: String::new(),
             settings_caret: 0,

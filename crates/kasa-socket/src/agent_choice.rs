@@ -57,6 +57,7 @@ mod tests {
             "accounts":[{"id":"c","logged_in":true,"usage":claude,"usage_stale":false,"usage_state":"ready"}],
             "codex_accounts":[{"id":"","logged_in":true,"usage":codex,"usage_stale":false,"usage_state":"ready"}]}})
     }
+    const IDLE: Running = Running {claude:0,codex:0};
     fn row(id:&str, used:f64)->Value {
         json!({"id":id,"label":id,"logged_in":true,"usage":used,"usage_stale":false,"usage_state":"ready"})
     }
@@ -65,19 +66,19 @@ mod tests {
     fn the_first_account_in_the_chosen_order_with_room_is_used() {
         let mut v=values(47.0,17.0);
         v["claude"]["accounts"].as_array_mut().unwrap().push(row("gmail",0.0));
-        let choice=choose(&v).unwrap();
+        let choice=choose(&v,IDLE).unwrap();
         assert_eq!((choice.provider,choice.account_id.as_str(),choice.reason),("claude","c","account_order"),
             "the account people put first is used while it has room, not the least used one");
         v["claude"]["autoswitch"]=json!(true);
         v["claude"]["autoswitch_pct"]=json!(45.0);
-        assert_eq!(choose(&v).unwrap().account_id,"gmail","past the switch line the next in order takes over");
+        assert_eq!(choose(&v,IDLE).unwrap().account_id,"gmail","past the switch line the next in order takes over");
         v["claude"]["accounts"][1]["usage"]=json!(60.0);
         v["claude"]["codex_accounts"].as_array_mut().unwrap().push(row("codex-spare",2.0));
-        let choice=choose(&v).unwrap();
+        let choice=choose(&v,IDLE).unwrap();
         assert_eq!((choice.provider,choice.account_id.as_str()),("codex",""),"Codex only once every Claude account is past the line");
         v["claude"]["codex_accounts"][0]["usage"]=json!(90.0);
         v["claude"]["codex_accounts"][1]["usage"]=json!(50.0);
-        let choice=choose(&v).unwrap();
+        let choice=choose(&v,IDLE).unwrap();
         assert_eq!((choice.provider,choice.account_id.as_str(),choice.reason),("claude","c","remaining_usage"),
             "when all are past it, the least used");
         assert_eq!(v["claude"]["account"],"c");
@@ -90,7 +91,7 @@ mod tests {
         v["claude"]["accounts"][1]["usage_stale"]=json!(true);
         v["claude"]["accounts"][2]["usage_state"]=json!("logged_out");
         v["claude"]["accounts"][0]["usage"]=json!(100.0);
-        assert_eq!(choose(&v).unwrap().provider,"codex","a stale, revoked or full Claude slot is no room");
+        assert_eq!(choose(&v,IDLE).unwrap().provider,"codex","a stale, revoked or full Claude slot is no room");
         let selected=Selection{provider:"claude".into(),account_id:"stale".into()};
         assert!(validate_selection(&v,&selected).is_err());
         assert!(validate_resume(&v,&selected).is_ok());
@@ -123,14 +124,46 @@ mod tests {
     fn ties_keep_provider_and_current_slot_and_unknown_fallback_never_picks_a_standby() {
         let mut v=values(5.0,5.0);
         v["claude"]["accounts"].as_array_mut().unwrap().push(row("aaa",5.0));
-        assert_eq!(choose(&v).unwrap().account_id,"c");
+        assert_eq!(choose(&v,IDLE).unwrap().account_id,"c");
         v["agents"]["preferred_agent"]=json!("codex");
-        assert_eq!(choose(&v).unwrap().provider,"codex");
+        assert_eq!(choose(&v,IDLE).unwrap().provider,"codex");
         for key in ["accounts","codex_accounts"] {
             for row in v["claude"][key].as_array_mut().unwrap() {row["usage_stale"]=json!(true);}
         }
-        let choice=choose(&v).unwrap();
+        let choice=choose(&v,IDLE).unwrap();
         assert_eq!((choice.provider,choice.account_id.as_str(),choice.used_percent),("codex","",None));
+    }
+
+    #[test]
+    fn mixing_picks_the_harness_with_fewer_running_panes() {
+        let mut v=values(10.0,10.0);
+        v["agents"]["preferred_agent"]=json!("codex");
+        let pick=|v:&Value,claude,codex|choose(v,Running {claude,codex}).unwrap().provider;
+        assert_eq!(pick(&v,0,3),"claude","the preferred harness waits while the other has fewer panes");
+        assert_eq!(pick(&v,2,1),"codex");
+        assert_eq!(pick(&v,2,2),"codex","a tie keeps the preferred harness");
+        v["agents"]["summon_mix"]=json!(true);
+        assert_eq!(pick(&v,0,3),"claude");
+    }
+
+    #[test]
+    fn mixing_only_considers_a_harness_with_an_account_under_the_line() {
+        let mut v=values(97.0,10.0);
+        v["claude"]["accounts"].as_array_mut().unwrap().push(row("busy",96.0));
+        assert_eq!(choose(&v,Running {claude:0,codex:5}).unwrap().provider,"codex",
+            "fewer Claude panes do not matter once every Claude account is past the line");
+        v["claude"]["accounts"][1]["usage"]=json!(20.0);
+        let choice=choose(&v,Running {claude:0,codex:5}).unwrap();
+        assert_eq!((choice.provider,choice.account_id.as_str()),("claude","busy"),"inside a harness the account order rule is unchanged");
+    }
+
+    #[test]
+    fn turning_mixing_off_keeps_the_preferred_harness_first() {
+        let mut v=values(10.0,10.0);
+        v["agents"]["summon_mix"]=json!(false);
+        assert_eq!(choose(&v,Running {claude:4,codex:0}).unwrap().provider,"claude");
+        v["claude"]["accounts"][0]["usage"]=json!(99.0);
+        assert_eq!(choose(&v,Running {claude:4,codex:0}).unwrap().provider,"codex","only past the line does it move on");
     }
 
     #[test]
@@ -233,9 +266,29 @@ pub fn validate_selection(values: &Value, selected: &Selection) -> Result<(), &'
     Ok(())
 }
 
-pub fn choose(values: &Value) -> Result<Choice, &'static str> {
+/// 이 기기에서 지금 도는 하네스 칸 수.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Running {
+    pub claude: usize,
+    pub codex: usize,
+}
+
+impl Running {
+    pub fn of(&self, provider: &str) -> usize {
+        if provider == "codex" { self.codex } else { self.claude }
+    }
+}
+
+/// 섞어 부르기(`agents.summon_mix`, 기본 켬)는 지금 칸이 적은 제공자를 먼저 본다. 선호 제공자만 먼저 보면
+/// 그쪽 계정에 여유가 있는 한 한 방의 학생이 모두 같은 하네스가 된다. 칸 수가 같으면 선호 제공자이고,
+/// 먼저 본 쪽에 여유 계정이 없으면 `choose_among` 이 다음 제공자로 넘어간다.
+pub fn choose(values: &Value, running: Running) -> Result<Choice, &'static str> {
     let preferred = if values["agents"]["preferred_agent"] == "codex" {"codex"} else {"claude"};
-    choose_among(values, if preferred=="claude" {&["claude","codex"]} else {&["codex","claude"]})
+    let mut order = if preferred=="claude" {["claude","codex"]} else {["codex","claude"]};
+    if values["agents"]["summon_mix"] != false {
+        order.sort_by_key(|provider| running.of(provider));
+    }
+    choose_among(values, &order)
 }
 
 /// 이어 갈 대화의 저장 계정이 로그아웃됐을 때 같은 하네스에서 쓸 수 있는 계정. 대화 기록은 계정마다 따로가

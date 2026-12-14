@@ -1442,9 +1442,10 @@ pub trait Backend: Send + Sync {
             .and_then(|choice| serde_json::to_value(choice).map_err(Into::into))
     }
 
-    fn agent_plan(&self, machine: Option<&str>) -> Result<serde_json::Value> {
+    /// `peek` 은 조회만 하는 계획(`agent-plan`)이다 — 띄울 계획만 섞어 부르기의 몫으로 센다.
+    fn agent_plan(&self, machine: Option<&str>, _peek: bool) -> Result<serde_json::Value> {
         anyhow::ensure!(machine.is_none_or(str::is_empty), "remote account planning unsupported");
-        crate::agent_choice::choose(&self.settings_values()).map_err(anyhow::Error::msg)
+        crate::agent_choice::choose(&self.settings_values(), Default::default()).map_err(anyhow::Error::msg)
             .and_then(|choice| serde_json::to_value(choice).map_err(Into::into))
     }
 

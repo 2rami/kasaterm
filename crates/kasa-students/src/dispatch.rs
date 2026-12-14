@@ -828,7 +828,7 @@ fn launch_config(cfg: &DispatchConfig, task: &QueueTask, choose: impl FnOnce() -
 fn account_launch_config(backend: &dyn Backend, cfg: &DispatchConfig, task: &QueueTask) -> Result<(DispatchConfig, Option<kasa_socket::agent_choice::Selection>)> {
     let mut account=None;
     let selected=launch_config(cfg,task,|| {
-        let choice=backend.agent_plan(None)?;
+        let choice=backend.agent_plan(None,false)?;
         let plan=kasa_socket::agent_choice::selection(&choice).map_err(anyhow::Error::msg)?;
         let provider=plan.provider.clone();
         account=Some(plan);

@@ -172,7 +172,7 @@ fn run() -> Result<Option<Response>> {
         return app_control::run(&args);
     }
     if cmd == "agent-plan" && API_TARGET.get().is_some() {
-        let response=roundtrip(&resolve_socket_path()?,&Request{id:json!("agent-plan"),method:"agent.plan".into(),params:json!({})})?;
+        let response=roundtrip(&resolve_socket_path()?,&Request{id:json!("agent-plan"),method:"agent.plan".into(),params:json!({"peek":true})})?;
         if let Some(machine)=flag_value(&args,"--machine").filter(|_|response.ok) {
             if response.result.as_ref().and_then(|v|v["machine_id"].as_str())!=Some(machine.as_str()) {return Err(anyhow!("account plan target identity changed"));}
         }
@@ -3059,7 +3059,7 @@ fn build_request(cmd: &str, args: &[String]) -> Result<Request> {
                 json!({ "surface_id": surface, "outcome": outcome, "summary": summary }),
             )
         }
-        "agent-plan" => ("agent.plan",json!({"machine":flag_value(args,"--machine")})),
+        "agent-plan" => ("agent.plan",json!({"machine":flag_value(args,"--machine"),"peek":true})),
         "where" => match args.iter().position(|a| a == "--machine-id") {
             Some(pos) => {
                 let machine = args.get(pos + 1).ok_or_else(|| anyhow!("--machine-id needs a machine id"))?;

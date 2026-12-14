@@ -22,6 +22,19 @@ pub(crate) fn set_preferred_agent(provider: &str) -> Result<(), String> {
         .map_err(|error| error.to_string())
 }
 
+/// 자동 소환이 Claude·Codex 를 섞어 고르는지. `preferred_agent` 는 사람이 여는 새 칸의 기본 하네스라 따로 둔다.
+pub(crate) fn summon_mix() -> bool {
+    crate::socket::read_settings()
+        .get("summon_mix")
+        .and_then(Value::as_bool)
+        .unwrap_or(true)
+}
+
+pub(crate) fn set_summon_mix(on: bool) -> Result<(), String> {
+    crate::socket::write_settings_patch_atomic(&[("summon_mix", json!(on))])
+        .map_err(|error| error.to_string())
+}
+
 fn permission_from(settings: &Value, provider: &str) -> &'static str {
     let key = format!("agent_permission_{provider}");
     if let Some(value) = settings.get(&key).and_then(Value::as_str) {
@@ -129,6 +142,7 @@ fn fresh_defaults_patch(settings: &Value) -> Vec<(&'static str, Value)> {
 pub(crate) fn values() -> Value {
     json!({"account_selection":1,
         "preferred_agent": preferred_agent(),
+        "summon_mix": summon_mix(),
         "permissions": {"claude": permission("claude"), "codex": permission("codex")},
         "statusline": {"customized": statusline_customized(), "model": statusline_enabled("model"), "usage": statusline_enabled("usage"), "cwd": statusline_enabled("cwd")},
     })

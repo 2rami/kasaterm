@@ -2956,13 +2956,14 @@ impl Backend for PtyBackend {
         Ok(serde_json::to_value(choice)?)
     }
 
-    fn agent_plan(&self, machine: Option<&str>) -> Result<serde_json::Value> {
+    fn agent_plan(&self, machine: Option<&str>, peek: bool) -> Result<serde_json::Value> {
         if let Some(base) = restart_remote(machine)? {
-            let plan = kasa_remote::remote::remote_get_json_bounded(&base, "/agents/plan", 64*1024)?;
+            let path = if peek { "/agents/plan?params=%7B%22peek%22%3Atrue%7D" } else { "/agents/plan" };
+            let plan = kasa_remote::remote::remote_get_json_bounded(&base, path, 64*1024)?;
             return crate::account_launch::remote_plan(&plan,machine);
         }
         let (tx,rx)=std::sync::mpsc::channel();
-        self.proxy.send_event(UserEvent::AgentPlan(tx)).map_err(|_|anyhow::anyhow!("app event loop gone"))?;
+        self.proxy.send_event(UserEvent::AgentPlan(peek, tx)).map_err(|_|anyhow::anyhow!("app event loop gone"))?;
         rx.recv_timeout(std::time::Duration::from_secs(8)).map_err(|_|anyhow::anyhow!("account plan timed out"))?.map_err(anyhow::Error::msg)
     }
 

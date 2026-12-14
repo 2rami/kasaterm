@@ -204,6 +204,8 @@ fn english(value: &str) -> Option<&'static str> {
         "등록 안 함" => "None",
         "사용자 SVG" => "Custom SVG",
         "새 작업의 권한" => "Permissions for new tasks",
+        "소환할 때 섞어 부르기" => "Mix agents when summoning",
+        "여유 있는 계정이 있으면 지금 덜 돌고 있는 쪽으로 부릅니다. 같으면 기본 에이전트입니다." => "Summons the agent with fewer running panes when it has an account with capacity. Ties use the default agent.",
         "작업 폴더는 편집을 허용하고, 제한 없음은 승인 확인을 건너뜁니다." => "Workspace allows edits. Unrestricted skips approval prompts.",
         "기준에 닿으면 위에서부터 여유 있는 계정으로 전환합니다." => "At the threshold, switches to the first account with capacity.",
         "팔레트를 직접 고르면 고정됩니다." => "Choosing a palette fixes the colors.",

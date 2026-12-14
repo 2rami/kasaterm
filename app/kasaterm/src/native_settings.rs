@@ -157,6 +157,7 @@ pub(crate) struct HomeAccountsView {
 #[derive(Clone, Default)]
 pub(crate) struct SettingsCache {
     preferred_agent: String,
+    summon_mix: bool,
     agent_permissions: [String; 2],
     agent_statusline: [bool; 3],
     agent_statusline_customized: bool,
@@ -210,6 +211,7 @@ impl SettingsCache {
     pub(crate) fn refresh(&mut self) {
         self.refresh_devices();
         self.preferred_agent = crate::agent_preferences::preferred_agent().to_string();
+        self.summon_mix = crate::agent_preferences::summon_mix();
         self.agent_permissions = ["claude", "codex"].map(|provider| crate::agent_preferences::permission(provider).to_string());
         self.agent_statusline = ["model", "usage", "cwd"].map(crate::agent_preferences::statusline_enabled);
         self.agent_statusline_customized = crate::agent_preferences::statusline_customized();
@@ -881,6 +883,7 @@ pub(crate) struct Snapshot {
     pub(crate) weather_phase: crate::weather::indicator::Phase,
     pub(crate) device_account: device_account::View,
     pub(crate) preferred_agent: String,
+    pub(crate) summon_mix: bool,
     pub(crate) disclosures: std::collections::HashSet<&'static str>,
     pub(crate) agent_permissions: [String; 2],
     pub(crate) agent_statusline: [bool; 3],
@@ -1148,6 +1151,7 @@ impl App {
             weather_phase: scene.weather_phase,
             device_account: self.device_account.view(),
             preferred_agent: cache.preferred_agent.clone(),
+            summon_mix: cache.summon_mix,
             disclosures: scene.disclosures().clone(),
             agent_permissions: cache.agent_permissions.clone(),
             agent_statusline: cache.agent_statusline,
@@ -2703,6 +2707,7 @@ fn action_refreshes_cache(action: &SettingsAction) -> bool {
         action,
         SettingsAction::UiLanguage(_)
             | SettingsAction::PreferredAgent(_)
+            | SettingsAction::SummonMix(_)
             | SettingsAction::AgentPermission(_, _)
             | SettingsAction::AgentStatusline(_, _)
             | SettingsAction::AgentStatuslineCustom(_)
@@ -2939,7 +2944,7 @@ fn category_matches(cat: SettingsCat, query: &str) -> bool {
         SettingsCat::Statusbar => "하단 상태줄 상태바 사용량 cpu 메모리 계정 표시 statusbar usage memory",
         SettingsCat::Weather => "날씨 비 물방울 프로세스바 애니메이션 움직임 투명도 weather rain motion",
         SettingsCat::Accounts => "계정 로그인 로그아웃 비밀번호 패스워드 oauth kasa 구글 github 프로필 account login password profile",
-        SettingsCat::Claude => "클로드 claude 코덱스 codex 계정 로그인 재인증 자동 전환 한도 사용량 차례 순서 기본 에이전트 권한 상태줄 account login order permission",
+        SettingsCat::Claude => "클로드 claude 코덱스 codex 계정 로그인 재인증 자동 전환 한도 사용량 차례 순서 기본 에이전트 소환 섞기 섞어 부르기 권한 상태줄 account login order permission summon mix",
         SettingsCat::Students | SettingsCat::Theme => "학생 캐릭터 이름 호칭 부를 이름 말투 페르소나 스프라이트 테마 character persona sprite theme",
         SettingsCat::Machines => "기기 연결 현재 이 기기 다른 기기 컴퓨터 맥미니 서버 ssh 주소 덮개 덮어 마저 잠자기 핫스팟 폰 face id 키체인 비밀 승인 열쇠 lid sleep hotspot 브라우저 기기 카사브라우저 페이지 열기 device connection machine browser phone keychain secret",
         SettingsCat::Feedback => "피드백 문의 오류 버그 문제 제안 feedback bug report",
@@ -4518,6 +4523,9 @@ pub(crate) fn paint_setup_section(
                 ("Claude Code", s.preferred_agent == "claude", SettingsAction::PreferredAgent("claude")),
                 ("Codex", s.preferred_agent == "codex", SettingsAction::PreferredAgent("codex")),
             ]);
+            toggle_row_hint(g, s, hits, x, y, w, "소환할 때 섞어 부르기",
+                "여유 있는 계정이 있으면 지금 덜 돌고 있는 쪽으로 부릅니다. 같으면 기본 에이전트입니다.",
+                s.summon_mix, SettingsAction::SummonMix(!s.summon_mix));
             row_label(g, x, y, "새 작업의 권한");
             for (i, (provider, label)) in [("claude", "Claude Code"), ("codex", "Codex")].iter().enumerate() {
                 let cells: Vec<_> = [("기존 설정", "default"), ("작업 폴더", "workspace"), ("제한 없음", "unrestricted")].iter().map(|(label, mode)|
@@ -8077,6 +8085,7 @@ mod tests {
     fn agent_preferences_refresh_the_visible_controls() {
         for action in [
             SettingsAction::PreferredAgent("codex"),
+            SettingsAction::SummonMix(false),
             SettingsAction::AgentPermission("claude", "workspace"),
             SettingsAction::AgentStatusline("model", false),
             SettingsAction::AgentStatuslineCustom(true),

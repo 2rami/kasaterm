@@ -882,6 +882,11 @@ impl App {
                     self.regen_pane_shims();
                 }
             }
+            SettingsAction::SummonMix(on) => {
+                if let Err(error) = agent_preferences::set_summon_mix(on) {
+                    self.set_toast(error);
+                }
+            }
             SettingsAction::DeviceAccount(action) => self.device_account_action(action),
             SettingsAction::DeviceIcon(label, preset) => {
                 match crate::device_icons::set_preset(&label, &preset) {
@@ -2289,6 +2294,11 @@ impl App {
                 let provider = pick(agent_preferences::PROVIDERS, id).ok_or_else(|| unknown(id))?;
                 self.settings_apply(SettingsAction::PreferredAgent(provider));
                 Ok(agent_preferences::preferred_agent() == provider)
+            }
+            "summon-mix" => {
+                let on = match label { Some("true") => true, Some("false") => false, _ => return Err(unknown(label.unwrap_or(""))) };
+                self.settings_apply(SettingsAction::SummonMix(on));
+                Ok(agent_preferences::summon_mix() == on)
             }
             "agent-statusline" => {
                 let field = pick(agent_preferences::FIELDS, id).ok_or_else(|| unknown(id))?;

@@ -19,6 +19,7 @@ http.Response reply(String body, int status) => http.Response.bytes(
 Map<String, Object?> fixture() => {
   'agents': {
     'preferred_agent': 'claude',
+    'summon_mix': true,
     'permissions': {'claude': 'default', 'codex': 'workspace'},
     'statusline': {
       'customized': true,
@@ -225,6 +226,35 @@ void main() {
       expect(find.text('Claude'), findsOneWidget);
     },
   );
+
+  testWidgets('summon mixing toggles on the selected device', (tester) async {
+    final posts = <http.Request>[];
+    final server = Server(
+      Uri.parse('https://fixture.test/'),
+      client: MockClient((r) async {
+        if (r.method == 'POST') {
+          posts.add(r);
+          return reply('{"ok":true}', 200);
+        }
+        return reply(jsonEncode(fixture()), 200);
+      }),
+    );
+    addTearDown(server.close);
+    await tester.pumpWidget(MaterialApp(
+      home: DesktopSettingsScreen(
+          server: server, title: '미니', machine: '~mini-id'),
+    ));
+    await tester.pumpAndSettle();
+    final row = find.widgetWithText(SwitchListTile, '소환할 때 섞어 부르기');
+    await tester.ensureVisible(row);
+    await tester.pumpAndSettle();
+    expect(tester.widget<SwitchListTile>(row).value, isTrue);
+    await tester.tap(row);
+    await tester.pumpAndSettle();
+    expect(posts.single.url.path, '/m/~mini-id/settings/action');
+    expect(jsonDecode(posts.single.body),
+        {'action': 'summon-mix', 'label': 'false'});
+  });
 
   for (final width in [320.0, 390.0, 430.0]) {
     testWidgets('settings search and large text fit $width px with keyboard', (

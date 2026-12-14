@@ -470,9 +470,15 @@ impl ApplicationHandler<UserEvent> for App {
             UserEvent::AgentAccountsSnapshot(reply) => {
                 let _=reply.send(crate::account_launch::fixture_values().unwrap_or_else(||self.settings_values_json()));
             }
-            UserEvent::AgentPlan(reply) => {
-                let choice = kasa_socket::agent_choice::choose(&crate::account_launch::fixture_values().unwrap_or_else(||self.settings_values_json()))
-                    .map_err(str::to_string).and_then(|v|serde_json::to_value(v).map_err(|e|e.to_string()));
+            UserEvent::AgentPlan(peek, reply) => {
+                let values = crate::account_launch::fixture_values().unwrap_or_else(||self.settings_values_json());
+                let now = std::time::Instant::now();
+                let running = self.summon_pending.running(crate::summon_mix::live(), now);
+                let choice = kasa_socket::agent_choice::choose(&values, running);
+                if let (Ok(choice), false) = (&choice, *peek) {
+                    self.summon_pending.record(choice.provider, running, now);
+                }
+                let choice = choice.map_err(str::to_string).and_then(|v|serde_json::to_value(v).map_err(|e|e.to_string()));
                 let _ = reply.send(choice);
             }
             UserEvent::AgentChoice(reply) => {

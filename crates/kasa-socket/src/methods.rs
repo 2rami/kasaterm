@@ -70,7 +70,7 @@ pub fn dispatch(backend: &dyn Backend, req: Request) -> Response {
         }
         "surface.send_text" => surface_send_text(backend, id, &req.params),
         "surface.launch" => surface_launch(backend, id, &req.params),
-        "agent.plan" => match backend.agent_plan(req.params.get("machine").and_then(Value::as_str)) {
+        "agent.plan" => match backend.agent_plan(req.params.get("machine").and_then(Value::as_str), req.params["peek"]==true) {
             Ok(choice) => Response::success(id, choice), Err(error) => backend_err(id, error),
         },
         "agent.account_env" => {

@@ -29,7 +29,7 @@
 - `shell_edit.rs`·`shell_edit/zsh.zsh` — 일반 zsh 입력의 시각적 줄 이동·선택·삭제·클립보드와 프롬프트 검증. `pane_shims.rs`가 ZLE 위젯을 설치하고 `kasa-pty/state/shell_editor.rs`가 편집 준비·선택 표식을 읽는다. `input.rs`는 실제 셸이 편집을 소유할 때만 전용 키를 쓴다.
 - `spawn_env.rs` — 칸이 뜰 자리: 시작 cwd(`resolve_spawn_cwd`)·기본 셸·훅용 셸(`hook_shell_program`)·고를 수 있는 셸, 이 인스턴스의 소켓 경로(`resolve_kasaterm_socket_path`)와 HTTP 포트(`mcp_panel_port`)
 - `shell_picker.rs` — Windows의 새 방·분할·탭에서 사용할 셸 선택과 입력 포커스. `session/save.rs`·`restore.rs`가 `PtySession::shell_program`을 탭별로 보존한다.
-- `crates/kasa-socket/src/agent_choice.rs` — 새 학생이 사용할 현재 Claude·Codex 로그인의 최신 사용량 비교. `agent.choice` RPC를 CLI 소환과 디스패처가 공유하며, 원격 소환은 도착 기기 설정을 읽는다.
+- `crates/kasa-socket/src/agent_choice.rs` — 새 학생이 사용할 Claude·Codex 계정 비교와 섞어 부르기 차례(`Running` 칸 수). `agent.plan` RPC를 CLI 소환과 디스패처가 공유하며, 원격 소환은 도착 기기의 `/agents/plan`이 고른다.
 
 - `render.rs` — GPU 렌더 패스(`render_frame`/`render_frame_gpu`/`paint_gpu_overlays`/`gpu_overlay_snapshot`). 자유함수는 2026-08-15 에 아래 두 모듈로 분리(13180→8360줄), 옛 `render::…` 경로는 glob 재수출로 유지.
 - `terminal_scene/preedit.rs` — 터미널 입력칸의 조합 글자 삽입·줄 접기. 화면 사본과 원본 셀 대응표를 함께 바꿔 뒤 문장·팝업을 보존하고 조합 밑줄 범위를 반환한다.
@@ -196,4 +196,5 @@
 
 - `app_control.rs` · `kasa-socket::app_control` · `kasa-http::http::app_control` — 에이전트의 현재 앱 상태·실제 모니터 캡처·선택 복원·재시작과 자동 복원. 관측 revision을 GUI에서 다시 확인하고 기존 재기동 도우미를 공유한다. 계약은 [app-controls.md](app-controls.md).
 
+- 앱 `summon_mix.rs` — 섞어 부르기가 비교할 이 기기의 Claude·Codex 칸 수와 막 골라 준 몫.
 - `kasa-socket::agent_choice`·`cli/account_run.rs`·앱 `account_launch.rs` — 새 세션의 전체 Claude/Codex 계정 선택과 자식별 인증 경로, 같은 기기 복원 시 계정 유지. TUI·ACP·원격 소환이 같은 계획을 사용한다. 계약은 [agent-auto-accounts.md](agent-auto-accounts.md).
