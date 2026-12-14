@@ -4,14 +4,13 @@
 //! 급하지 않아서다. 새 판이 나왔다는 사실은 30분 늦게 알아도 잃는 게 없는데,
 //! 상시 폴링은 아무도 안 보는 동안에도 바깥으로 요청을 내보낸다.
 //!
-//! HTTP 는 `curl` 로 낸다 — Windows 쪽 appcast 확인(`win_sparkle`)이 이미 같은
-//! 길이고, 이 한 건 때문에 HTTP 클라이언트를 의존성에 들이는 것보다 두 OS 다
-//! 기본 탑재인 curl 을 부르는 편이 싸다.
+//! 상태줄과 Windows 업데이터는 같은 `curl` 요청 경로를 쓴다.
 //!
 //! 화면은 여기서 안 그린다. 결과를 읽는 자리는 상태줄 버전 조각과 계정 메뉴
 //! 바닥 줄(둘 다 `render.rs`)이고, 스레드가 끝난 뒤의 다시 그리기는 커서 깜빡임
 //! 타이머가 어차피 반 주기마다 루프를 깨우므로 따로 깨울 필요가 없다.
 
+use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -51,22 +50,106 @@ pub(crate) fn label() -> String {
     }
 }
 
-#[cfg(not(windows))]
-const FEED: &str = "https://2rami.github.io/kasaterm/appcast.xml";
-
-/// 빠른 업데이트(preview)에 참여한 기기인가 — 맥·Windows 가 같은 두 기기 설정으로 가른다
-/// (`docs/automatic-preview-updates.md` 「처음 한 번: 받는 기기」).
-pub(crate) fn preview_opted_in(settings: &serde_json::Value) -> bool {
-    settings["update_channel"].as_str() == Some("preview")
-        && settings["automatic_update_on_quit"].as_bool() == Some(true)
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Channel {
+    Stable,
+    Preview,
 }
 
-/// 판 번호 줄이 견주는 피드 — Windows 는 업데이터가 보는 채널 피드와 같아야 「최신」이 거짓말을 안 한다.
-fn feed() -> &'static str {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct UpdatePolicy {
+    pub(crate) channel: Channel,
+    pub(crate) automatic: bool,
+}
+
+impl UpdatePolicy {
+    pub(crate) fn resolve(settings: &serde_json::Value, launcher: Option<Channel>) -> Self {
+        let consent = settings["automatic_update_on_quit"].as_bool() == Some(true);
+        let channel = launcher.unwrap_or_else(|| {
+            if consent && settings["update_channel"].as_str() == Some("preview") {
+                Channel::Preview
+            } else {
+                Channel::Stable
+            }
+        });
+        Self { channel, automatic: channel == Channel::Preview && consent }
+    }
+}
+
+fn launcher_path() -> Option<PathBuf> {
+    #[cfg(target_os = "macos")]
+    let base = kasa_socket::home_dir()?.join("Library/Application Support");
     #[cfg(windows)]
-    return crate::win_sparkle::Channel::of(&crate::socket::read_settings()).feed();
+    let base = PathBuf::from(std::env::var_os("LOCALAPPDATA")?);
+    #[cfg(not(any(target_os = "macos", windows)))]
+    return None;
+    #[cfg(any(target_os = "macos", windows))]
+    base.is_absolute().then(|| base.join("KasaLauncher/channels.json"))
+}
+
+fn launcher_channel(path: &Path) -> Option<Channel> {
+    let data: serde_json::Value = serde_json::from_slice(&std::fs::read(path).ok()?).ok()?;
+    match data["kasaterm"].as_str()? {
+        "stable" => Some(Channel::Stable),
+        "preview" => Some(Channel::Preview),
+        _ => None,
+    }
+}
+
+/// Snapshot once for every check and install in this process. The launcher can
+/// change its selection for the next launch without switching a staged update.
+pub(crate) fn update_policy() -> UpdatePolicy {
+    static POLICY: OnceLock<UpdatePolicy> = OnceLock::new();
+    *POLICY.get_or_init(|| {
+        let launcher = launcher_path().as_deref().and_then(launcher_channel);
+        UpdatePolicy::resolve(&crate::socket::read_settings(), launcher)
+    })
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct FeedUrls {
+    pub(crate) primary: &'static str,
+    pub(crate) fallback: &'static str,
+}
+
+#[cfg(not(windows))]
+pub(crate) const MAC_STABLE_FEEDS: FeedUrls = FeedUrls {
+    primary: "https://update.kasa.page/kasaterm/stable/macos.xml",
+    fallback: "https://2rami.github.io/kasaterm/appcast.xml",
+};
+
+impl FeedUrls {
+    pub(crate) fn fetch<T>(self, timeout: &str, parse: impl Fn(&str) -> Option<T>) -> Option<T> {
+        #[cfg(windows)]
+        let curl = "curl.exe";
+        #[cfg(not(windows))]
+        let curl = "curl";
+        self.try_each(|url| {
+            let out = crate::proc::command(curl)
+                .args(["-fsSL", "--proto", "=https", "--proto-redir", "=https", "--max-time", timeout, url])
+                .output()
+                .ok()?;
+            if !out.status.success() {
+                return None;
+            }
+            parse(std::str::from_utf8(&out.stdout).ok()?)
+        })
+    }
+
+    fn try_each<T>(self, mut attempt: impl FnMut(&str) -> Option<T>) -> Option<T> {
+        attempt(self.primary).or_else(|| attempt(self.fallback))
+    }
+}
+
+fn latest_version() -> Option<String> {
+    #[cfg(windows)]
+    return crate::win_sparkle::fetch_item(update_policy().channel, "8").map(|item| item.version);
+    #[cfg(target_os = "macos")]
+    let urls = crate::macos_sparkle::feeds(update_policy().channel);
+    #[cfg(not(any(target_os = "macos", windows)))]
+    let urls = MAC_STABLE_FEEDS;
     #[cfg(not(windows))]
-    FEED
+    urls.fetch("8", crate::win_sparkle::parse_appcast_version)
 }
 
 /// 성공한 확인을 다시 하기까지. 릴리스는 하루에 몇 번 나오는 것이 아니다.
@@ -104,7 +187,11 @@ pub(crate) fn state() -> Check {
 pub(crate) fn ensure_check() {
     // 손수 구운 판은 견줄 대상이 아니다 — 번호가 같아도 내용이 수백 커밋 앞이라
     // 어떤 답이 나오든 뜻이 없다. 요청도 내보내지 않는다.
-    if is_local_build() {
+    if is_local_build()
+        || crate::lite_mode()
+        || crate::verification_run()
+        || isolated_environment(|key| std::env::var_os(key).is_some())
+    {
         return;
     }
     {
@@ -120,7 +207,7 @@ pub(crate) fn ensure_check() {
         g.1 = Some(Instant::now());
     }
     std::thread::spawn(|| {
-        let next = match fetch().and_then(|xml| crate::win_sparkle::parse_appcast_version(&xml)) {
+        let next = match latest_version() {
             Some(v) if crate::win_sparkle::version_newer(&v, CURRENT) => Check::Newer(v),
             Some(_) => Check::Latest,
             None => Check::Failed,
@@ -130,20 +217,6 @@ pub(crate) fn ensure_check() {
             g.1 = Some(Instant::now());
         }
     });
-}
-
-fn fetch() -> Option<String> {
-    #[cfg(windows)]
-    let curl = "curl.exe";
-    #[cfg(not(windows))]
-    let curl = "curl";
-    let out = crate::proc::command(curl)
-        .args(["-fsS", "--max-time", "8", feed()])
-        .output()
-        .ok()?;
-    out.status
-        .success()
-        .then(|| String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
 /// 업데이터가 없는 판이 새 판을 받는 곳 — CI 가 서명해 올린 릴리스 파일. 소스·빌드 환경이 없어도 된다.
@@ -164,7 +237,7 @@ pub(crate) enum UpdateEntry {
 /// 사용자 기본값(NSUserDefaults)과 설치본을 건드리니, 격리판이 얹으면 리그 밖으로 샌다.
 pub(crate) fn isolated_environment(has: impl Fn(&str) -> bool) -> bool {
     ["KASATERM_SETTINGS_FILE", "KASATERM_SESSION_FILE", "KASATERM_WINDOW_FILE",
-        "KASATERM_AUTOQUIT_MS", "KASATERM_LITE_ROOT"].iter().any(|key| has(key))
+        "KASATERM_AUTOQUIT_MS", "KASATERM_LITE_ROOT", "KASATERM_UPDATE_RIG_FEED"].iter().any(|key| has(key))
 }
 
 pub(crate) fn update_entry(sparkle: bool, win_updater: bool, windows: bool) -> UpdateEntry {
@@ -217,19 +290,80 @@ mod tests {
     }
 
     #[test]
-    fn preview_requires_both_explicit_settings() {
-        assert!(preview_opted_in(&serde_json::json!({"update_channel":"preview", "automatic_update_on_quit":true})));
+    fn legacy_preview_requires_both_explicit_settings() {
+        let both = serde_json::json!({"update_channel":"preview", "automatic_update_on_quit":true});
+        assert_eq!(UpdatePolicy::resolve(&both, None), UpdatePolicy { channel: Channel::Preview, automatic: true });
         for settings in [serde_json::json!({}), serde_json::json!({"update_channel":"preview"}),
             serde_json::json!({"update_channel":"stable", "automatic_update_on_quit":true}),
             serde_json::json!({"update_channel":"preview", "automatic_update_on_quit":false})] {
-            assert!(!preview_opted_in(&settings));
+            assert_eq!(UpdatePolicy::resolve(&settings, None), UpdatePolicy { channel: Channel::Stable, automatic: false });
         }
+    }
+
+    #[test]
+    fn launcher_channel_and_automatic_consent_are_independent() {
+        for old_channel in ["stable", "preview"] {
+            for consent in [false, true] {
+                let settings = serde_json::json!({
+                    "update_channel": old_channel, "automatic_update_on_quit": consent
+                });
+                let stable = UpdatePolicy::resolve(&settings, Some(Channel::Stable));
+                assert_eq!(stable, UpdatePolicy { channel: Channel::Stable, automatic: false });
+                let preview = UpdatePolicy::resolve(&settings, Some(Channel::Preview));
+                assert_eq!(preview, UpdatePolicy { channel: Channel::Preview, automatic: consent });
+            }
+        }
+        let preview = UpdatePolicy::resolve(&serde_json::json!({}), Some(Channel::Preview));
+        assert_eq!(preview, UpdatePolicy { channel: Channel::Preview, automatic: false });
+    }
+
+    #[test]
+    fn launcher_channel_uses_only_the_explicit_kasaterm_entry() {
+        let dir = std::env::temp_dir().join(format!("kasaterm-channel-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir(&dir).unwrap();
+        let path = dir.join("channels.json");
+        assert_eq!(launcher_channel(&path), None);
+        for (json, expected) in [
+            (r#"{"kasaterm":"preview","kasadesk":"stable"}"#, Some(Channel::Preview)),
+            (r#"{"kasaterm":"stable"}"#, Some(Channel::Stable)),
+            (r#"{"kasadesk":"preview"}"#, None),
+            (r#"{"kasaterm":"beta"}"#, None),
+            (r#"{"kasaterm":true}"#, None),
+            (r#"{"kasaterm":"preview"#, None),
+        ] {
+            let pending = dir.join("pending.json");
+            std::fs::write(&pending, json).unwrap();
+            std::fs::rename(&pending, &path).unwrap();
+            assert_eq!(launcher_channel(&path), expected, "{json}");
+        }
+        std::fs::remove_file(&path).unwrap();
+        std::fs::remove_dir(dir).unwrap();
+    }
+
+    #[test]
+    fn appcast_fallback_runs_only_when_the_primary_cannot_supply_a_result() {
+        let pair = FeedUrls { primary: "central", fallback: "legacy" };
+        let mut attempts = Vec::new();
+        let result = pair.try_each(|url| {
+            attempts.push(url.to_owned());
+            (url == "legacy").then_some("legacy result")
+        });
+        assert_eq!(result, Some("legacy result"));
+        assert_eq!(attempts, ["central", "legacy"]);
+        attempts.clear();
+        let result = pair.try_each(|url| {
+            attempts.push(url.to_owned());
+            Some("central result")
+        });
+        assert_eq!(result, Some("central result"));
+        assert_eq!(attempts, ["central"]);
     }
 
     #[test]
     fn rig_redirects_mark_an_isolated_run() {
         assert!(!isolated_environment(|_| false));
-        for key in ["KASATERM_SETTINGS_FILE", "KASATERM_SESSION_FILE", "KASATERM_WINDOW_FILE", "KASATERM_AUTOQUIT_MS", "KASATERM_LITE_ROOT"] {
+        for key in ["KASATERM_SETTINGS_FILE", "KASATERM_SESSION_FILE", "KASATERM_WINDOW_FILE",
+            "KASATERM_AUTOQUIT_MS", "KASATERM_LITE_ROOT", "KASATERM_UPDATE_RIG_FEED"] {
             assert!(isolated_environment(|candidate| candidate == key));
         }
     }

@@ -149,13 +149,13 @@ impl App {
 
     pub(crate) fn update_deadline(&self) -> Option<std::time::Instant> {
         #[cfg(target_os = "macos")]
-        if let Some(updater) = self.sparkle_updater.as_ref().filter(|updater| updater.automatic()) {
+        if let Some(updater) = self.sparkle_updater.as_ref() {
             let probe = updater.next_probe();
-            if matches!(crate::update_card::current(), Some(Stage::Ready { .. })) {
+            if updater.automatic() && matches!(crate::update_card::current(), Some(Stage::Ready { .. })) {
                 let retry = std::time::Instant::now() + idle_recheck_in(untouched_for());
-                return Some(probe.min(retry));
+                return Some(probe.map_or(retry, |probe| probe.min(retry)));
             }
-            return Some(probe);
+            return probe;
         }
         None
     }

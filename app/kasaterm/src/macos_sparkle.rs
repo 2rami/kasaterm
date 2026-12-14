@@ -9,12 +9,13 @@
 //! 찾고·받고·풀고·설치하는 단계를 앱 안 새 판 카드(`update_card.rs`)로 보이고 카드의 단추로 답한다. 피드 확인·EdDSA
 //! 서명 확인·설치·다시 켜기는 그대로 Sparkle 몫이다.
 //!
-//! 받기는 사람이 카드에서 「받기」를 눌렀을 때만 한다 — Sparkle 은 한 번 받은 판을 종료 때 반드시 설치하므로, 자동
-//! 받기를 끄는 것이 몰래 바뀌지 않게 하는 유일한 막음이다. 표준 창일 때는 일반 앱이면 「앱이 다시 활성화될 때」까지
+//! Sparkle 은 받은 판을 종료 때 설치할 수 있으므로, preview 자동 받기와 다시 켜기는 앱 설정의 동의를 따른다.
+//! 표준 창일 때는 일반 앱이면 「앱이 다시 활성화될 때」까지
 //! 창이 미뤄져 앱 안에 있는 사람에겐 끝내 안 뜨기도 했다(2026-10-02 리그 재현) — 카드는 늘 그 자리에 선다.
 
 use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
@@ -24,12 +25,24 @@ use objc2::{define_class, msg_send, AllocAnyThread, ClassType, DefinedClass};
 use objc2_foundation::{NSBundle, NSError, NSString, NSUserDefaults};
 
 use crate::update_card::{self, Action, Stage};
+use crate::version::{self, Channel, FeedUrls, UpdatePolicy};
 
 const PREVIEW_FEED: &str = "https://2rami.github.io/kasaterm/appcast-preview.xml";
 /// 켠 뒤 첫 확인까지. 창이 서고 세션이 돌아온 뒤에 카드가 서게 한다.
 const FIRST_PROBE: Duration = Duration::from_secs(10);
 const PROBE_EVERY: Duration = Duration::from_secs(3600);
 const PROBE_WHILE_BUSY: Duration = Duration::from_secs(30);
+const RETRY_WHILE_BUSY: Duration = Duration::from_millis(250);
+
+pub(crate) fn feeds(channel: Channel) -> FeedUrls {
+    match channel {
+        Channel::Stable => version::MAC_STABLE_FEEDS,
+        Channel::Preview => FeedUrls {
+            primary: "https://update.kasa.page/kasaterm/preview/macos.xml",
+            fallback: PREVIEW_FEED,
+        },
+    }
+}
 
 /// `SPUUserUpdateChoice`.
 const CHOICE_SKIP: isize = 0;
@@ -246,23 +259,95 @@ fn writable_install_parent(exe: &Path) -> bool {
     unsafe { libc::access(path.as_ptr(), libc::W_OK | libc::X_OK) == 0 }
 }
 
-struct DelegateIvars {
-    /// preview 피드. `None` 이면 Info.plist 의 안정판 피드.
-    feed: Option<Retained<NSString>>,
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum FeedAttempt {
+    #[default]
+    Primary,
+    PrimaryLoaded,
+    Retry { manual: bool },
+    Fallback,
+}
+
+struct Appcast {
+    primary: Retained<NSString>,
+    fallback: Option<Retained<NSString>>,
+    attempt: Cell<FeedAttempt>,
+}
+
+impl Appcast {
+    fn new(primary: &str, fallback: Option<&str>) -> Rc<Self> {
+        Rc::new(Self {
+            primary: NSString::from_str(primary),
+            fallback: fallback.map(NSString::from_str),
+            attempt: Cell::default(),
+        })
+    }
+
+    fn url(&self) -> Retained<NSString> {
+        if self.attempt.get() == FeedAttempt::Fallback {
+            if let Some(url) = &self.fallback {
+                return url.clone();
+            }
+        }
+        self.primary.clone()
+    }
+
+    fn can_retry(&self, error: &NSError) -> bool {
+        // Sparkle 2.9.3 uses SUDownloadError for both the feed and the archive.
+        // After loading a feed or resuming a staged item, errors belong to that update.
+        const SU_APPCAST_PARSE_ERROR: isize = 1000;
+        const SU_APPCAST_ERROR: isize = 1002;
+        const SU_DOWNLOAD_ERROR: isize = 2001;
+        self.fallback.is_some()
+            && self.attempt.get() == FeedAttempt::Primary
+            && matches!(error.code(), SU_APPCAST_PARSE_ERROR | SU_APPCAST_ERROR | SU_DOWNLOAD_ERROR)
+            && error.domain().to_string() == "SUSparkleErrorDomain"
+    }
+
+    fn loaded_update(&self) {
+        if self.attempt.get() == FeedAttempt::Primary {
+            self.attempt.set(FeedAttempt::PrimaryLoaded);
+        }
+    }
+
+    fn complete(&self, manual: bool, error: Option<&NSError>) {
+        let attempt = if error.is_some_and(|error| self.can_retry(error)) {
+            FeedAttempt::Retry { manual }
+        } else {
+            FeedAttempt::Primary
+        };
+        self.attempt.set(attempt);
+    }
+
+    fn start_fallback(&self) -> Option<bool> {
+        let FeedAttempt::Retry { manual } = self.attempt.get() else { return None };
+        self.attempt.set(FeedAttempt::Fallback);
+        Some(manual)
+    }
 }
 
 define_class!(
     #[unsafe(super(NSObject))]
     #[name = "KasatermUpdateDelegate"]
-    #[ivars = DelegateIvars]
+    #[ivars = Rc<Appcast>]
     struct UpdateDelegate;
 
     unsafe impl NSObjectProtocol for UpdateDelegate {}
 
     impl UpdateDelegate {
         #[unsafe(method_id(feedURLStringForUpdater:))]
-        fn feed_url(&self, _updater: &AnyObject) -> Option<Retained<NSString>> {
-            self.ivars().feed.clone()
+        fn feed_url(&self, _updater: &AnyObject) -> Retained<NSString> {
+            self.ivars().url()
+        }
+
+        #[unsafe(method(updater:didFinishLoadingAppcast:))]
+        fn loaded_appcast(&self, _updater: &AnyObject, _appcast: &AnyObject) {
+            self.ivars().loaded_update();
+        }
+
+        #[unsafe(method(updater:didFindValidUpdate:))]
+        fn found_update(&self, _updater: &AnyObject, _item: &AnyObject) {
+            self.ivars().loaded_update();
         }
 
         #[unsafe(method(updaterWillRelaunchApplication:))]
@@ -273,16 +358,18 @@ define_class!(
         }
 
         #[unsafe(method(updater:didFinishUpdateCycleForUpdateCheck:error:))]
-        fn cycle_finished(&self, _updater: &AnyObject, _check: isize, error: Option<&NSError>) {
+        fn cycle_finished(&self, _updater: &AnyObject, check: isize, error: Option<&NSError>) {
             // Sparkle can finish a cycle without asking the user driver to display an error.
             interrupted_relaunch(error);
+            // SPUUpdateCheckUpdates is the user-initiated check.
+            self.ivars().complete(check == 0, error);
         }
     }
 );
 
 impl UpdateDelegate {
-    fn new(feed: Option<&str>) -> Retained<Self> {
-        let delegate = Self::alloc().set_ivars(DelegateIvars { feed: feed.map(NSString::from_str) });
+    fn new(appcast: Rc<Appcast>) -> Retained<Self> {
+        let delegate = Self::alloc().set_ivars(appcast);
         unsafe { msg_send![super(delegate), init] }
     }
 }
@@ -309,6 +396,7 @@ define_class!(
     /// `SPUUserDriver` — Sparkle 이 단계마다 부르는 화면. 런타임에 그 프로토콜을 단다(`init`).
     #[unsafe(super(NSObject))]
     #[name = "KasatermUserDriver"]
+    #[ivars = Rc<Appcast>]
     struct UserDriver;
 
     unsafe impl NSObjectProtocol for UserDriver {}
@@ -366,9 +454,11 @@ define_class!(
         fn failed(&self, error: &NSError, ack: &block2::DynBlock<dyn Fn()>) {
             clear_responses();
             clear_relaunch_attempt();
-            let message = error_text(error);
-            eprintln!("[sparkle] update failed: {message} ({})", error.code());
-            update_card::post(Some(Stage::Failed { message }));
+            if !self.ivars().can_retry(error) {
+                let message = error_text(error);
+                eprintln!("[sparkle] update failed: {message} ({})", error.code());
+                update_card::post(Some(Stage::Failed { message }));
+            }
             ack.call(());
         }
 
@@ -452,8 +542,8 @@ define_class!(
 );
 
 impl UserDriver {
-    fn new() -> Retained<Self> {
-        let driver = Self::alloc().set_ivars(());
+    fn new(appcast: Rc<Appcast>) -> Retained<Self> {
+        let driver = Self::alloc().set_ivars(appcast);
         unsafe { msg_send![super(driver), init] }
     }
 }
@@ -462,8 +552,9 @@ pub(crate) struct Updater {
     updater: Retained<AnyObject>,
     // Sparkle only holds weak delegate references.
     _driver: Retained<UserDriver>,
-    _delegate: Retained<UpdateDelegate>,
+    delegate: Retained<UpdateDelegate>,
     preview: bool,
+    automatic: bool,
     next_probe: Cell<Instant>,
 }
 
@@ -493,7 +584,15 @@ pub(crate) fn init() -> Option<Updater> {
     let isolated = crate::verification_run() || crate::version::isolated_environment(|key| std::env::var_os(key).is_some());
     let rig = rig_feed(std::env::var("KASATERM_UPDATE_RIG_FEED").ok().as_deref());
     if rig.is_none() && !installed_app(&exe, &home, isolated) { return None; }
-    let preview = crate::version::preview_opted_in(&crate::socket::read_settings());
+    let (policy, appcast) = if let Some(rig) = rig {
+        let policy = UpdatePolicy::resolve(&crate::socket::read_settings(), None);
+        (policy, Appcast::new(&rig, None))
+    } else {
+        let policy = version::update_policy();
+        let urls = feeds(policy.channel);
+        (policy, Appcast::new(urls.primary, Some(urls.fallback)))
+    };
+    let preview = policy.channel == Channel::Preview;
     if preview && !writable_install_parent(&exe) { return None; }
     unsafe {
         // .app/Contents/Frameworks/Sparkle.framework/Versions/B/Sparkle 를 dlopen 해
@@ -505,12 +604,12 @@ pub(crate) fn init() -> Option<Updater> {
             return None; // dev 빌드 — framework 미번들. graceful no-op.
         }
         let cls = AnyClass::get(c"SPUUpdater")?;
-        let driver = UserDriver::new();
+        let driver = UserDriver::new(appcast.clone());
         let protocol = objc_getProtocol(c"SPUUserDriver".as_ptr());
         if !protocol.is_null() {
             let _ = class_addProtocol(UserDriver::class(), protocol);
         }
-        let delegate = UpdateDelegate::new(preview.then(|| rig.as_deref().unwrap_or(PREVIEW_FEED)));
+        let delegate = UpdateDelegate::new(appcast);
         if preview { configure_session(&NSUserDefaults::standardUserDefaults())?; }
         let bundle = NSBundle::mainBundle();
         let alloc: *mut AnyObject = msg_send![cls, alloc];
@@ -531,25 +630,54 @@ pub(crate) fn init() -> Option<Updater> {
             // covers a local dist build that finishes after Sparkle stages.
             OWNER.store(true, Ordering::Release);
         }
-        Some(Updater { updater, _driver: driver, _delegate: delegate, preview, next_probe: Cell::new(Instant::now() + FIRST_PROBE) })
+        Some(Updater {
+            updater,
+            _driver: driver,
+            delegate,
+            preview,
+            automatic: policy.automatic,
+            next_probe: Cell::new(Instant::now() + FIRST_PROBE),
+        })
     }
 }
 
 impl Updater {
-    /// 미리보기 참여 기기 — 앱이 새 판을 묻지 않고 받고 쉴 때 다시 켠다(`update_notice`).
+    /// preview의 자동 받기와 유휴 재시작은 기존 동의 설정을 함께 확인한다.
     pub(crate) fn automatic(&self) -> bool {
-        self.preview
+        self.automatic
     }
 
-    pub(crate) fn next_probe(&self) -> Instant {
-        self.next_probe.get()
+    pub(crate) fn next_probe(&self) -> Option<Instant> {
+        if matches!(self.delegate.ivars().attempt.get(), FeedAttempt::Retry { .. }) {
+            return Some(Instant::now() + RETRY_WHILE_BUSY);
+        }
+        self.preview.then(|| self.next_probe.get())
+    }
+
+    fn retry_feed(&self, user_initiated: bool) -> bool {
+        let appcast = self.delegate.ivars();
+        if !matches!(appcast.attempt.get(), FeedAttempt::Retry { .. }) {
+            return false;
+        }
+        unsafe {
+            // Stable Sparkle may still be scheduling its next check as the old cycle ends.
+            let busy: Bool = msg_send![&*self.updater, sessionInProgress];
+            if !busy.as_bool() {
+                if appcast.start_fallback() == Some(true) || user_initiated {
+                    let _: () = msg_send![&*self.updater, checkForUpdates];
+                } else {
+                    let _: () = msg_send![&*self.updater, checkForUpdatesInBackground];
+                }
+            }
+        }
+        true
     }
 }
 
 /// 주 스레드 루프 턴마다 — preview 의 시간마다 확인.
 pub(crate) fn tick(updater: &Updater) {
     rig_watch_windows();
-    if !updater.preview { return; }
+    if updater.retry_feed(false) || !updater.preview { return; }
     let now = Instant::now();
     if now < updater.next_probe.get() { return; }
     unsafe {
@@ -566,6 +694,7 @@ pub(crate) fn tick(updater: &Updater) {
 
 /// "업데이트 확인" — 찾는 중 카드부터 선다. 「나중에」로 미룬 받은 판이 있으면 Sparkle 이 다시 켤지를 다시 묻는다.
 pub(crate) fn check_for_updates(updater: &Updater) {
+    if updater.retry_feed(true) { return; }
     unsafe {
         let can: Bool = msg_send![&*updater.updater, canCheckForUpdates];
         if can.as_bool() {
@@ -602,21 +731,75 @@ mod tests {
     }
 
     #[test]
-    fn the_feed_is_ours_only_on_preview() {
+    fn the_delegate_retries_once_on_the_same_channel_and_returns_to_central() {
         let dummy = NSObject::new();
-        let delegate = UpdateDelegate::new(Some(PREVIEW_FEED));
-        let feed: Option<Retained<NSString>> = unsafe { msg_send![&*delegate, feedURLStringForUpdater: &*dummy] };
-        assert_eq!(feed.map(|f| f.to_string()).as_deref(), Some(PREVIEW_FEED));
-        let stable = UpdateDelegate::new(None);
-        let feed: Option<Retained<NSString>> = unsafe { msg_send![&*stable, feedURLStringForUpdater: &*dummy] };
-        assert!(feed.is_none(), "안정판은 Info.plist 피드를 쓴다");
+        let error = sparkle_error(2001);
+        for (channel, primary, fallback, check) in [
+            (Channel::Stable, "https://update.kasa.page/kasaterm/stable/macos.xml",
+                "https://2rami.github.io/kasaterm/appcast.xml", 0isize),
+            (Channel::Preview, "https://update.kasa.page/kasaterm/preview/macos.xml",
+                "https://2rami.github.io/kasaterm/appcast-preview.xml", 1isize),
+        ] {
+            let urls = feeds(channel);
+            let appcast = Appcast::new(urls.primary, Some(urls.fallback));
+            let delegate = UpdateDelegate::new(appcast.clone());
+            let feed = || {
+                let value: Retained<NSString> = unsafe { msg_send![&*delegate, feedURLStringForUpdater: &*dummy] };
+                value.to_string()
+            };
+            let complete = || unsafe {
+                let _: () = msg_send![&*delegate, updater: &*dummy, didFinishUpdateCycleForUpdateCheck: check, error: &*error];
+            };
+            assert_eq!(feed(), primary);
+            complete();
+            assert_eq!(appcast.attempt.get(), FeedAttempt::Retry { manual: check == 0 });
+            assert_eq!(feed(), primary);
+            assert_eq!(appcast.start_fallback(), Some(check == 0));
+            assert_eq!(feed(), fallback);
+            complete();
+            assert_eq!(appcast.start_fallback(), None);
+            assert_eq!(feed(), primary);
+        }
+    }
+
+    fn sparkle_error(code: isize) -> Retained<NSError> {
+        unsafe { NSError::errorWithDomain_code_userInfo(&NSString::from_str("SUSparkleErrorDomain"), code, None) }
+    }
+
+    #[test]
+    fn a_valid_appcast_archive_error_or_rig_never_uses_fallback() {
+        let urls = feeds(Channel::Stable);
+        let appcast = Appcast::new(urls.primary, Some(urls.fallback));
+        let delegate = UpdateDelegate::new(appcast.clone());
+        let dummy = NSObject::new();
+        for code in [1001, 3001, 4005] {
+            appcast.complete(true, Some(&sparkle_error(code)));
+            assert_eq!(appcast.start_fallback(), None);
+        }
+        unsafe {
+            let _: () = msg_send![&*delegate, updater: &*dummy, didFinishLoadingAppcast: &*dummy];
+        }
+        appcast.complete(true, Some(&sparkle_error(2001)));
+        assert_eq!(appcast.start_fallback(), None);
+        unsafe {
+            let _: () = msg_send![&*delegate, updater: &*dummy, didFindValidUpdate: &*dummy];
+        }
+        appcast.complete(true, Some(&sparkle_error(2001)));
+        assert_eq!(appcast.start_fallback(), None);
+        appcast.complete(true, Some(&sparkle_error(1000)));
+        assert_eq!(appcast.start_fallback(), Some(true));
+
+        let rig = Appcast::new("http://127.0.0.1:8080/appcast.xml", None);
+        rig.complete(true, Some(&sparkle_error(2001)));
+        assert_eq!(rig.start_fallback(), None);
+        assert_eq!(rig.url().to_string(), "http://127.0.0.1:8080/appcast.xml");
     }
 
     /// Sparkle 이 부르는 차례 그대로 — 찾음 → 받기 → 진행 → 준비 → 다시 켜기. 답은 카드의 단추가 부를 때만 간다.
     #[test]
     fn the_card_answers_sparkle_only_when_a_person_presses() {
         let _card = CARD_TEST.lock().unwrap();
-        let driver = UserDriver::new();
+        let driver = UserDriver::new(Appcast::new("http://127.0.0.1:8080/appcast.xml", None));
         let dummy = NSObject::new();
         let answered = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
         let seen = answered.clone();
@@ -665,8 +848,9 @@ mod tests {
         );
 
         let _card = CARD_TEST.lock().unwrap();
-        let driver = UserDriver::new();
-        let delegate = UpdateDelegate::new(None);
+        let appcast = Appcast::new("http://127.0.0.1:8080/appcast.xml", None);
+        let driver = UserDriver::new(appcast.clone());
+        let delegate = UpdateDelegate::new(appcast);
         let dummy = NSObject::new();
         let state: Retained<ResumedUpdate> = unsafe { msg_send![ResumedUpdate::alloc(), init] };
         let choice = std::rc::Rc::new(Cell::new(None));

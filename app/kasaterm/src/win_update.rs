@@ -54,6 +54,8 @@ pub(crate) use imp::{available, check_now, init, respond, tick};
 mod imp {
     use super::*;
     use crate::update_card::{self, Stage};
+    use crate::version::{self, Channel};
+    use crate::win_sparkle::fetch_item;
     use kasa_socket::app_update::{self as update, FeedItem};
     use std::path::{Path, PathBuf};
     use std::sync::atomic::{AtomicBool, Ordering};
@@ -93,14 +95,15 @@ mod imp {
         if let Some(dir) = cache() {
             mark_booted(&dir);
         }
-        let channel = crate::win_sparkle::Channel::of(&crate::socket::read_settings());
+        let policy = version::update_policy();
+        update_card::set_automatic(policy.automatic);
         std::thread::Builder::new()
             .name("update-probe".into())
             .spawn(move || {
                 std::thread::sleep(crate::win_sparkle::FIRST_PROBE);
                 loop {
-                    probe(channel.feed());
-                    std::thread::sleep(channel.probe_every());
+                    probe(policy.channel);
+                    std::thread::sleep(policy.channel.probe_every());
                 }
             })
             .ok();
@@ -127,13 +130,9 @@ mod imp {
         }
     }
 
-    fn feed() -> &'static str {
-        crate::win_sparkle::Channel::of(&crate::socket::read_settings()).feed()
-    }
-
     /// 주기 확인 — 건너뛴 판은 거르고, 서 있는 카드(받는 중·다른 결정)를 덮지 않는다.
-    fn probe(feed: &str) {
-        let Some(item) = fetch(feed).and_then(|xml| update::parse_feed(&xml)) else { return };
+    fn probe(channel: Channel) {
+        let Some(item) = fetch_item(channel, "15") else { return };
         if !crate::win_sparkle::version_newer(&item.version, crate::version::CURRENT) {
             return;
         }
@@ -161,17 +160,12 @@ mod imp {
         update_card::post(Some(Stage::Checking));
         std::thread::Builder::new()
             .name("update-check".into())
-            .spawn(|| match fetch(feed()).and_then(|xml| update::parse_feed(&xml)) {
+            .spawn(|| match fetch_item(version::update_policy().channel, "15") {
                 Some(item) if crate::win_sparkle::version_newer(&item.version, crate::version::CURRENT) => offer(item),
                 Some(_) => update_card::post(Some(Stage::Latest)),
                 None => update_card::post(Some(Stage::Failed { message: "새 판 목록을 받지 못했어요. 망을 확인해 주세요.".into() })),
             })
             .ok();
-    }
-
-    fn fetch(feed: &str) -> Option<String> {
-        let out = crate::proc::command("curl.exe").args(["-fsSL", "--max-time", "15", feed]).output().ok()?;
-        out.status.success().then(|| String::from_utf8_lossy(&out.stdout).into_owned())
     }
 
     /// 1초마다 받은 크기를 카드에 옮긴다 — curl 은 따로 진행을 안 알린다.

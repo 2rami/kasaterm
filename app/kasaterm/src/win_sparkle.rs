@@ -3,16 +3,14 @@
 //! 예전엔 WinSparkle.dll 이 받기·설치를 맡았는데 그 창은 OS 모양으로 고정이라 앱 겉모습을 입힐 수 없었다. 서명 확인(EdDSA)과
 //! MSI 갈아 끼우기 도우미는 원격 업데이트 창구(`kasa_socket::app_update`)에 이미 있어 그것을 쓴다.
 //!
-//! 확인 주기는 맥과 같다 — 켠 지 10초 뒤, 그 뒤 안정판은 하루, preview 참여 기기는 한 시간마다. 참여 판정도
-//! 맥과 같은 두 설정(`version::preview_opted_in`)이고, 참여 기기는 피드만 preview 로 바뀐다.
+//! 확인 주기는 맥과 같다 — 켠 지 10초 뒤, 그 뒤 안정판은 하루, preview는 한 시간마다.
 
 #[cfg(any(windows, test))]
 use std::time::Duration;
 
 #[cfg(any(windows, test))]
-const STABLE_FEED: &str = "https://2rami.github.io/kasaterm/appcast-win.xml";
-#[cfg(any(windows, test))]
-const PREVIEW_FEED: &str = "https://2rami.github.io/kasaterm/appcast-win-preview.xml";
+use crate::version::{Channel, FeedUrls};
+
 /// 켠 뒤 첫 확인까지 — 창이 서고 세션이 돌아온 뒤에 카드가 서게 한다(맥 `FIRST_PROBE`).
 #[cfg(windows)]
 pub(crate) const FIRST_PROBE: Duration = Duration::from_secs(10);
@@ -21,25 +19,18 @@ pub(crate) const FIRST_PROBE: Duration = Duration::from_secs(10);
 #[cfg(windows)]
 pub(crate) const ED_PUBLIC_KEY: &str = "E4tFAb2UND+0QhgTSv2pFYKIC3ReT/dLia20KHfZxKw=";
 
-/// 이 기기가 받는 판 — 빠른 업데이트(preview)에 참여했나.
-#[cfg(any(windows, test))]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Channel {
-    Stable,
-    Preview,
-}
-
 #[cfg(any(windows, test))]
 impl Channel {
-    pub(crate) fn of(settings: &serde_json::Value) -> Self {
-        if crate::version::preview_opted_in(settings) { Self::Preview } else { Self::Stable }
-    }
-
-    /// 이 채널의 Windows 피드.
-    pub(crate) fn feed(self) -> &'static str {
+    pub(crate) fn windows_feeds(self) -> FeedUrls {
         match self {
-            Self::Stable => STABLE_FEED,
-            Self::Preview => PREVIEW_FEED,
+            Self::Stable => FeedUrls {
+                primary: "https://update.kasa.page/kasaterm/stable/windows.xml",
+                fallback: "https://2rami.github.io/kasaterm/appcast-win.xml",
+            },
+            Self::Preview => FeedUrls {
+                primary: "https://update.kasa.page/kasaterm/preview/windows.xml",
+                fallback: "https://2rami.github.io/kasaterm/appcast-win-preview.xml",
+            },
         }
     }
 
@@ -52,10 +43,16 @@ impl Channel {
     }
 }
 
+#[cfg(windows)]
+pub(crate) fn fetch_item(channel: Channel, timeout: &str) -> Option<kasa_socket::app_update::FeedItem> {
+    channel.windows_feeds().fetch(timeout, kasa_socket::app_update::parse_feed)
+}
+
 /// appcast XML 에서 최신 항목의 `sparkle:version` 을 뽑는다. CI 가 최신 1건만
 /// 쓰는 단순 피드(docs/appcast-win.xml)라 첫 매치가 곧 최신이다.
 /// 실피드(release.sh/release.yml)는 `<sparkle:version>x</sparkle:version>`
 /// 엘리먼트형 — 속성형(`sparkle:version="x"`)은 Sparkle 호환 폴백.
+#[cfg(any(not(windows), test))]
 pub(crate) fn parse_appcast_version(xml: &str) -> Option<String> {
     const ELEM: &str = "<sparkle:version>";
     if let Some(i) = xml.find(ELEM) {
@@ -120,14 +117,14 @@ mod tests {
 
     #[test]
     fn preview_devices_watch_their_own_feed_hourly_and_others_daily() {
-        assert_eq!(Channel::Stable.feed(), "https://2rami.github.io/kasaterm/appcast-win.xml");
-        assert_eq!(Channel::Preview.feed(), "https://2rami.github.io/kasaterm/appcast-win-preview.xml");
+        let stable = Channel::Stable.windows_feeds();
+        assert_eq!(stable.primary, "https://update.kasa.page/kasaterm/stable/windows.xml");
+        assert_eq!(stable.fallback, "https://2rami.github.io/kasaterm/appcast-win.xml");
+        let preview = Channel::Preview.windows_feeds();
+        assert_eq!(preview.primary, "https://update.kasa.page/kasaterm/preview/windows.xml");
+        assert_eq!(preview.fallback, "https://2rami.github.io/kasaterm/appcast-win-preview.xml");
         assert_eq!((Channel::Preview.probe_every(), Channel::Stable.probe_every()),
                    (Duration::from_secs(3600), Duration::from_secs(86_400)));
-        assert_eq!(Channel::of(&serde_json::json!({"update_channel":"preview", "automatic_update_on_quit":true})), Channel::Preview);
-        assert_eq!(Channel::of(&serde_json::json!({"update_channel":"preview"})), Channel::Stable);
-        // 릴리스 도구(tools/release)는 이 글자로 「이 판의 Windows 앱이 preview 피드를 안다」고 판정한다.
-        assert!(include_str!("win_sparkle.rs").contains("appcast-win-preview.xml"));
     }
 
     #[test]

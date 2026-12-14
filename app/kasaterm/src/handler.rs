@@ -2268,12 +2268,7 @@ impl ApplicationHandler<UserEvent> for App {
         // Windows 새 판 확인 시작 — MSI 설치본만(검증·격리·라이트 실행은 init 이 거른다).
         // mac 메뉴 블록은 cfg(macos) 라, 여기(메뉴 밖)서 별도로 건다.
         #[cfg(windows)]
-        {
-            crate::win_update::init();
-            crate::update_card::set_automatic(
-                crate::win_update::available() && crate::version::preview_opted_in(&crate::socket::read_settings()),
-            );
-        }
+        crate::win_update::init();
         #[cfg(windows)]
         crate::session_end::watch(self.proxy.clone());
         // macOS menu bar: app submenu (About/Quit) + a "보기" submenu with
