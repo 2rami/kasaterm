@@ -1,0 +1,74 @@
+name: PTY holder (Windows)
+
+# 쥐는 프로세스의 Windows 길(docs/pty-holder.md 「Windows」)은 맥에서 타입 검사까지만 된다. 이 워크플로가 Windows
+# 러너에서 시험을 돌리고, 구운 kasaterm.exe 로 앱 재시작·판 갈아타기·쥐는 프로세스 죽음·설치본 잠김을 끝까지 보고,
+# 직접 쥔 칸과 붙은 칸을 같은 틀로 잰다. 수동 실행이나 `ci/pty-holder*` 가지에 올릴 때만 돈다.
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - 'ci/pty-holder*'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pty-holder-windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: false
+
+      - name: Fetch LFS assets
+        uses: ./.github/actions/lfs-pull
+        with:
+          skip: mobile/ web/workspace-ui/character-src/
+
+      - name: Rust toolchain (stable)
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cargo cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: pty-holder
+          # 시험이 실패해도 구운 것은 남긴다 — 다시 돌릴 때마다 처음부터 굽지 않게.
+          cache-on-failure: true
+
+      # 측정이 macOS 표와 견줄 만하도록 시험·실행 파일 모두 release 로 굽는다.
+      - name: ConPTY and pipe tests
+        run: cargo test --release -p kasa-pty --lib conpty -- --nocapture
+
+      - name: Holder tests
+        if: ${{ !cancelled() }}
+        run: cargo test --release -p kasaterm --bin kasaterm -- pty_holder a_running_shim_copy --nocapture
+
+      - name: Build kasaterm.exe and kasaterm-cli.exe
+        if: ${{ !cancelled() }}
+        run: cargo build --release -p kasaterm --bin kasaterm -p kasa-socket --bin kasaterm-cli
+
+      - name: End-to-end and measurement
+        if: ${{ !cancelled() }}
+        env:
+          KASATERM_HOLDER_EXE: ${{ github.workspace }}\target\release\kasaterm.exe
+        run: cargo test --release -p kasaterm --bin kasaterm -- pty_holder --ignored --nocapture --test-threads=1
+
+      # 격리 앱을 두 번 띄워 앱 재시작 뒤 같은 셸에 다시 붙는지, 쥐는 프로세스를 죽이면 칸이 다시 서는지 본다.
+      - name: App restart smoke
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: ./scripts/windows/holder-restart.ps1
+
+      - name: Holder logs
+        if: ${{ always() }}
+        shell: pwsh
+        run: |
+          Get-ChildItem -Path $env:TEMP -Directory -Filter 'kt-holder-*' -ErrorAction SilentlyContinue | ForEach-Object {
+            $log = Join-Path $_.FullName 'pty-holder.log'
+            if (Test-Path $log) { Write-Host "== $log"; Get-Content $log -Tail 80 }
+          }

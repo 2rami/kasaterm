@@ -33,6 +33,9 @@ pub struct HostPolicy {
     /// 칸 하나의 스크롤백 예산(MB). `None` 이면 `KASATERM_SCROLLBACK_MB`·기본값을 따른다. 그리는 쪽이 없는
     /// PTY 쥐는 프로세스는 다시 붙을 때 보낼 만큼만 들면 되어 작게 잡는다 — 긴 스크롤백은 앱이 든다.
     pub scrollback_mb: Option<usize>,
+    /// Windows: 칸 ConPTY 의 입력 파이프를 다른 프로세스가 `DuplicateHandle` 로 가져갈 수 있게 띄운다
+    /// (`PtySession::input_handle`). 쥐는 프로세스만 켠다 — 앱이 직접 쥔 칸은 portable-pty 그대로다.
+    pub shared_input: bool,
 }
 
 static HOST: RwLock<Option<HostPolicy>> = RwLock::new(None);

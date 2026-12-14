@@ -6649,7 +6649,6 @@ fn main() -> Result<(), Box<dyn Error>> {
     let args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
     if inline_image::run(&args)? { return Ok(()); }
     if inline_media::run(&args)? { return Ok(()); }
-    #[cfg(unix)]
     if pty_holder::run_if_invoked(&args) { return Ok(()); }
     let executable = std::env::current_exe()
         .ok()

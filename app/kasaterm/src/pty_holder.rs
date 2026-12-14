@@ -1,19 +1,19 @@
 //! 실험(기본 꺼짐): 로컬 칸의 PTY 를 앱 밖 프로세스가 쥔다. 앱을 업데이트·재시작해도 셸과 그 안의
 //! 프로그램이 산다. 쥐는 프로세스는 같은 실행 파일을 `--pty-holder <소켓>` 으로 띄운 것이고 PTY 와
 //! 화면(스크롤백)만 가진다. 칸 배치·방·이름·협업은 계속 앱 혼자 쥔다 — 6월 데몬이 배치까지 쥐어 두 주인이
-//! 다퉜던 길을 피한다. 앱은 원격 칸과 같은 `/term/ws` 로 붙되 원격 칸 명부에는 올리지 않는다.
-//! 계약·측정·남은 위험은 docs/pty-holder.md.
+//! 다퉜던 길을 피한다. 앱은 제어 통로의 `attach` 스트림으로 붙되 원격 칸 명부에는 올리지 않는다.
+//! 계약·측정·남은 위험은 docs/pty-holder.md(Windows 는 그 문서의 「Windows」 절).
 
-#[cfg(unix)]
+mod conn;
 mod holder;
+#[cfg(windows)]
+mod pipe;
 
 use std::sync::{Arc, Mutex, Weak};
 
 /// 제어 소켓 규약의 판. 다르면 새 칸은 이 프로세스에 맡기지 않고 앱이 직접 쥔다(넘겨받기로 판을 맞추지 못할 때).
 const PROTO: u64 = 1;
-#[cfg(unix)]
 const ARG: &str = "--pty-holder";
-#[cfg(unix)]
 const TAKE_OVER: &str = "--take-over";
 
 /// 이 실행 파일의 판. 쥐는 프로세스와 다르면 PTY·VT 고침이 붙은 칸에 들어가지 않으므로 넘겨받기로 갈아탄다.
@@ -23,7 +23,7 @@ pub(crate) fn build_id() -> String {
 
 /// 설정 `pty_holder`(기본 false). 리그는 `KASATERM_PTY_HOLDER=1|0` 으로 덮는다.
 pub(crate) fn enabled() -> bool {
-    if !cfg!(unix) {
+    if !cfg!(any(unix, windows)) {
         return false;
     }
     match std::env::var("KASATERM_PTY_HOLDER").ok().as_deref() {
@@ -35,7 +35,6 @@ pub(crate) fn enabled() -> bool {
 }
 
 /// 이 실행이 쥐는 프로세스로 불렸으면 끝까지 돌고 true. 로그·설정·셰임을 건드리기 전에 부른다.
-#[cfg(unix)]
 pub(crate) fn run_if_invoked(args: &[std::ffi::OsString]) -> bool {
     if args.first().map(|a| a.as_os_str()) != Some(std::ffi::OsStr::new(ARG)) {
         return false;
@@ -60,8 +59,41 @@ fn control_path() -> Option<std::path::PathBuf> {
 
 /// 붙은 셸이 앱을 부르는 소켓의 고정 이름. 앱 소켓은 pid 로 이름이 바뀌어 다시 켠 뒤엔 옛 셸의
 /// `KASATERM_SOCKET_PATH` 가 죽은 자리를 가리킨다 — 앱이 붙을 때마다 이 링크를 자기 소켓으로 돌린다.
+#[cfg(unix)]
 fn app_alias_path() -> Option<std::path::PathBuf> {
     holder_dir().map(|d| d.join("pty-holder-app.sock"))
+}
+
+/// Windows 는 링크 대신 앱이 이 이름의 파이프를 하나 더 연다(`serve_app_alias`). 앱 소켓은 경로의 마지막 조각이 파이프
+/// 이름이라 세션 폴더의 해시를 넣는다. 열지 못했으면 None — 셸은 앱 소켓을 그대로 받는다. 없는 이름을 주면 CLI 가
+/// 다른 앱에 붙는다.
+#[cfg(windows)]
+fn app_alias_path() -> Option<std::path::PathBuf> {
+    ALIAS_SERVED.get().cloned()
+}
+
+#[cfg(windows)]
+static ALIAS_SERVED: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
+
+/// 앱 소켓 서버를 고정 이름으로 하나 더 띄운다(Windows). 다시 켠 앱이 같은 이름을 열므로 옛 셸의 `kasaterm-cli`·훅이
+/// 새 앱에 닿는다. 실험이 꺼져 있으면 열지 않는다.
+#[cfg(windows)]
+pub(crate) fn serve_app_alias(backend: Arc<dyn kasa_socket::Backend>, http_port: Option<u16>) {
+    if !enabled() {
+        return;
+    }
+    let Some(dir) = holder_dir() else { return };
+    let alias = dir.join(format!("kasaterm-held-{}.sock", conn::dir_key(&dir)));
+    match kasa_socket::Server::bind(&alias) {
+        Ok(server) => {
+            if let Some(port) = http_port {
+                let _ = std::fs::write(crate::spawn_env::mcp_port_file_for(&alias.to_string_lossy()), port.to_string());
+            }
+            let _ = server.spawn(backend);
+            let _ = ALIAS_SERVED.set(alias);
+        }
+        Err(e) => eprintln!("[pty-holder] 앱 별칭 {} 를 못 열었다 — 붙은 셸은 이 앱 소켓을 받는다: {e:#}", alias.display()),
+    }
 }
 
 #[derive(Clone)]
@@ -71,8 +103,10 @@ struct HolderInfo {
     key: String,
     proto: u64,
     build: String,
-    /// 옛 판이 `export` 로 셸을 넘길 수 있는가.
+    /// 옛 판이 `export` 로 셸을 넘길 수 있는가(유닉스).
     handoff: bool,
+    /// 옛 판이 물러나 새 칸을 새 판에 맡길 수 있는가(Windows — 의사 콘솔은 다른 프로세스로 못 옮긴다).
+    generations: bool,
     /// 칸의 API 연결을 받는 중계 포트. 옛 판엔 없다 — 그러면 칸은 예전처럼 앱 프록시로 간다.
     api_port: Option<u16>,
 }
@@ -86,6 +120,7 @@ impl HolderInfo {
             proto: v["proto"].as_u64().unwrap_or_default(),
             build: v["build"].as_str().unwrap_or_default().to_string(),
             handoff: v["handoff"].as_u64() == Some(1),
+            generations: v["generations"].as_u64() == Some(1),
             api_port: v["api_port"].as_u64().and_then(|p| u16::try_from(p).ok()),
         })
     }
@@ -96,6 +131,8 @@ struct HeldEntry {
     /// 붙을 때의 쥐는 프로세스. 칸이 끝났을 때 이 프로세스가 아직 그 자리에 있는지로 「셸이 끝남」과
     /// 「쥐는 프로세스가 죽음」을 가른다.
     holder_pid: u32,
+    /// 물러난 옛 판에 남은 셸이면 그 판의 개인 파이프(Windows). 칸이 끝났을 때 그 판이 아직 있는지 거기서 묻는다.
+    via: Option<std::path::PathBuf>,
     session: Weak<kasa_pty::PtySession>,
     /// 마지막 세션 저장이 이 칸에 실은 것 — 쥐는 프로세스가 죽은 뒤엔 셸·프로그램이 없어 다시 잴 수 없다.
     record: Option<serde_json::Value>,
@@ -142,7 +179,8 @@ pub(crate) fn reattach(pane: &str, holder_id: &str, cols: u16, rows: u16) -> Opt
         return None;
     }
     point_app_alias();
-    match attach(&info, pane, holder_id, cols, rows, held_process(row)) {
+    let elder = row["via"].as_str().map(|via| (std::path::PathBuf::from(via), row["holder_pid"].as_u64().unwrap_or_default() as u32));
+    match attach(&info, elder, pane, holder_id, cols, rows, held_process(row)) {
         Ok(session) => {
             // 앱이 꺼져 있던 동안 온 보고는 바이트로 다시 오지 않는다 — 쥐는 쪽이 받아 둔 것을 이어받는다.
             session.seed_resume_records(records_from_json(&row["resume"]));
@@ -159,14 +197,14 @@ pub(crate) fn reattach(pane: &str, holder_id: &str, cols: u16, rows: u16) -> Opt
 /// 자리를 제어 소켓으로 본다 — 죽은 프로세스는 소켓을 받지 못하고, 그 사이 새로 뜬 쥐는 프로세스는 pid 가 다르다.
 /// pid 만 보면 아직 거두지 않은 좀비가 살아 있는 것처럼 보인다.
 pub(crate) fn holder_lost(pane: &str, session: &Arc<kasa_pty::PtySession>) -> bool {
-    let pid = {
+    let (pid, via) = {
         let map = held().lock().unwrap();
         match map.get(pane) {
-            Some(entry) if entry.session.upgrade().is_some_and(|s| Arc::ptr_eq(&s, session)) => entry.holder_pid,
+            Some(entry) if entry.session.upgrade().is_some_and(|s| Arc::ptr_eq(&s, session)) => (entry.holder_pid, entry.via.clone()),
             _ => return false,
         }
     };
-    let Some(path) = control_path() else { return true };
+    let Some(path) = via.or_else(control_path) else { return true };
     match request_within(&path, "hello", serde_json::json!({}), std::time::Duration::from_secs(1)) {
         Ok(v) => v["pid"].as_u64() != Some(u64::from(pid)),
         Err(_) => true,
@@ -214,7 +252,7 @@ fn spawn_held(opts: &kasa_pty::PtyOptions) -> anyhow::Result<Arc<kasa_pty::PtySe
         }),
     )?;
     let id = reply["id"].as_str().ok_or_else(|| anyhow::anyhow!("세션 id 가 없다"))?.to_string();
-    attach(&info, &opts.pane_id, &id, opts.cols, opts.rows, held_process(&reply)).inspect_err(|_| discard(&id))
+    attach(&info, None, &opts.pane_id, &id, opts.cols, opts.rows, held_process(&reply)).inspect_err(|_| discard(&id))
 }
 
 fn held_process(row: &serde_json::Value) -> kasa_remote::remote::Held {
@@ -255,24 +293,23 @@ fn records_from_json(v: &serde_json::Value) -> Vec<kasa_pty::ResumeRecord> {
         .collect()
 }
 
-/// 제어 소켓의 `attach` 로 붙는다(holder.rs `attach`). 키는 넘겨받은 PTY fd 에 바로 쓰고, 출력은 쥐는 쪽 읽기
-/// 스레드가 소켓에 쓴 것을 이 칸의 읽기 스레드가 바로 읽는다. 웹소켓 길은 키 하나·출력 한 조각마다 스레드를 여러 번
-/// 건너고 프레임을 감싸, 쥐는 쪽 CPU 의 절반 가까이가 전달이었다. `attach` 를 모르는 옛 쥐는 프로세스면 None.
-#[cfg(unix)]
+/// 제어 통로의 `attach` 로 붙는다(holder.rs `attach`). 키는 넘겨받은 PTY 입력 길(유닉스 master fd·Windows ConPTY 입력
+/// 파이프)에 바로 쓰고, 출력은 쥐는 쪽 읽기 스레드가 통로에 쓴 것을 이 칸의 읽기 스레드가 바로 읽는다. 웹소켓 길은 키
+/// 하나·출력 한 조각마다 스레드를 여러 번 건너고 프레임을 감싸, 쥐는 쪽 CPU 의 절반 가까이가 전달이었다. `attach` 를
+/// 모르는 옛 쥐는 프로세스면 None.
 fn attach_stream(
+    endpoint: &std::path::Path,
     pane: &str,
     holder_id: &str,
     cols: u16,
     rows: u16,
     process: &kasa_remote::remote::Held,
 ) -> anyhow::Result<Option<Arc<kasa_pty::PtySession>>> {
-    let path = control_path().ok_or_else(|| anyhow::anyhow!("세션 폴더를 모른다"))?;
-    attach_over(std::os::unix::net::UnixStream::connect(path)?, pane, holder_id, cols, rows, process)
+    attach_over(conn::Stream::connect(endpoint)?, pane, holder_id, cols, rows, process)
 }
 
-#[cfg(unix)]
 fn attach_over(
-    stream: std::os::unix::net::UnixStream,
+    stream: conn::Stream,
     pane: &str,
     holder_id: &str,
     cols: u16,
@@ -286,8 +323,8 @@ fn attach_over(
         "params": { "id": holder_id, "cols": cols, "rows": rows },
     });
     (&stream).write_all(format!("{request}\n").as_bytes())?;
-    // 답 줄 바로 뒤에 fd 를 실은 한 바이트가 온다. 그 바이트를 보통 read 로 먼저 읽으면 fd 가 버려지므로 줄은
-    // 한 바이트씩 읽는다.
+    // 답 줄 바로 뒤에 fd 를 실은 한 바이트(유닉스)나 화면 바이트가 온다. 버퍼로 읽으면 그 바이트를 삼키므로 줄은 한
+    // 바이트씩 읽는다.
     let mut line = Vec::new();
     let mut byte = [0u8; 1];
     while byte[0] != b'\n' {
@@ -302,7 +339,7 @@ fn attach_over(
         }
         anyhow::bail!("{error}");
     }
-    let input = holder::recv_fd(&stream)?;
+    let input = take_input(&stream, &reply["result"])?;
     stream.set_read_timeout(None)?;
     stream_buffers(&stream);
     let size = |k: &str| reply["result"][k].as_u64().map(|n| n as u16);
@@ -343,21 +380,24 @@ fn attach_over(
     Ok(Some(Arc::new(session)))
 }
 
-#[cfg(not(unix))]
-fn attach_stream(
-    _pane: &str,
-    _holder_id: &str,
-    _cols: u16,
-    _rows: u16,
-    _process: &kasa_remote::remote::Held,
-) -> anyhow::Result<Option<Arc<kasa_pty::PtySession>>> {
-    Ok(None)
+/// 답 줄 뒤에 따라온 master fd.
+#[cfg(unix)]
+fn take_input(stream: &conn::Stream, _result: &serde_json::Value) -> anyhow::Result<std::os::fd::OwnedFd> {
+    holder::recv_fd(stream)
 }
 
-#[cfg(unix)]
-struct Detach(std::os::unix::net::UnixStream);
+/// 쥐는 프로세스의 ConPTY 입력 파이프를 이 프로세스로 복제한다. 통로는 이미 이 사용자 소유로 확인했고, 답의 pid 도
+/// 이 사용자의 프로세스여야 한다 — 남의 프로세스에서 핸들을 가져오지 않게.
+#[cfg(windows)]
+fn take_input(_stream: &conn::Stream, result: &serde_json::Value) -> anyhow::Result<std::os::windows::io::OwnedHandle> {
+    let pid = result["pid"].as_u64().ok_or_else(|| anyhow::anyhow!("입력 파이프의 pid 가 없다"))? as u32;
+    let value = result["input"].as_u64().ok_or_else(|| anyhow::anyhow!("입력 파이프가 없다"))? as usize;
+    anyhow::ensure!(pipe::same_user(pid)?, "입력 파이프를 준 프로세스({pid})가 이 사용자가 아니다");
+    Ok(pipe::take_handle(pid, value)?)
+}
 
-#[cfg(unix)]
+struct Detach(conn::Stream);
+
 impl Drop for Detach {
     fn drop(&mut self) {
         let _ = self.0.shutdown(std::net::Shutdown::Both);
@@ -365,9 +405,9 @@ impl Drop for Detach {
 }
 
 /// 화면 스트림의 소켓 버퍼. macOS 유닉스 소켓 기본(8KB)이면 출력이 몰릴 때 8KB 마다 양쪽이 번갈아 깨어난다 —
-/// 직접 쥔 칸이 64KB 씩 읽는 것과 맞춘다. 막히면 셸이 기다리는 것은 그대로다.
+/// 직접 쥔 칸이 64KB 씩 읽는 것과 맞춘다. 막히면 셸이 기다리는 것은 그대로다. Windows 파이프는 만들 때 정한다.
 #[cfg(unix)]
-fn stream_buffers(stream: &std::os::unix::net::UnixStream) {
+fn stream_buffers(stream: &conn::Stream) {
     use std::os::fd::AsRawFd;
     let size: libc::c_int = 512 * 1024;
     for option in [libc::SO_SNDBUF, libc::SO_RCVBUF] {
@@ -383,8 +423,13 @@ fn stream_buffers(stream: &std::os::unix::net::UnixStream) {
     }
 }
 
+#[cfg(windows)]
+fn stream_buffers(_stream: &conn::Stream) {}
+
+/// `elder` 는 물러난 옛 판에 남은 셸일 때 그 판의 개인 파이프와 pid 다(Windows) — 거기 바로 붙는다.
 fn attach(
     info: &HolderInfo,
+    elder: Option<(std::path::PathBuf, u32)>,
     pane: &str,
     holder_id: &str,
     cols: u16,
@@ -398,7 +443,11 @@ fn attach(
         token: Some(info.key.clone()),
         identity: Default::default(),
     };
-    let session = match attach_stream(pane, holder_id, cols, rows, &process)? {
+    let endpoint = match &elder {
+        Some((via, _)) => via.clone(),
+        None => control_path().ok_or_else(|| anyhow::anyhow!("세션 폴더를 모른다"))?,
+    };
+    let session = match attach_stream(&endpoint, pane, holder_id, cols, rows, &process)? {
         Some(session) => session,
         None => kasa_remote::remote::connect_held(spec, pane, cols, rows, process)?.session,
     };
@@ -406,7 +455,8 @@ fn attach(
         pane.to_string(),
         HeldEntry {
             holder_id: holder_id.to_string(),
-            holder_pid: info.pid,
+            holder_pid: elder.as_ref().map_or(info.pid, |(_, pid)| *pid),
+            via: elder.map(|(via, _)| via),
             session: Arc::downgrade(&session),
             record: None,
         },
@@ -429,7 +479,8 @@ fn shell_env(opts: &kasa_pty::PtyOptions, api_port: Option<u16>) -> Vec<(String,
         .collect();
     if let Ok(shim) = std::env::var("KASATERM_TMUX_SHIM_DIR") {
         let path = std::env::var("PATH").unwrap_or_default();
-        env.push(("PATH".into(), format!("{shim}:{path}")));
+        let sep = if cfg!(windows) { ';' } else { ':' };
+        env.push(("PATH".into(), format!("{shim}{sep}{path}")));
         env.push(("ZDOTDIR".into(), shim));
     }
     env.push(("KASATERM_PANE_ID".into(), opts.pane_id.clone()));
@@ -501,7 +552,9 @@ fn point_app_alias() {
 }
 
 #[cfg(not(unix))]
-fn point_app_alias() {}
+fn point_app_alias() {
+    announce_app();
+}
 
 /// 지금 이 세션 폴더의 쥐는 프로세스. 판이 다르고 옛 판이 넘길 줄 알면, 이 앱이 아직 아무 칸도 붙이지 않은 첫
 /// 만남에 새 판으로 갈아탄다 — 붙은 칸이 있으면 그 연결이 끊겨 칸이 끝난 것으로 보인다. `launch` 면 없을 때 띄운다.
@@ -511,7 +564,7 @@ fn current_holder(launch: bool) -> anyhow::Result<HolderInfo> {
     let hello = |path: &std::path::Path| request(path, "hello", serde_json::json!({})).and_then(|v| HolderInfo::from_hello(&v));
     if let Ok(info) = hello(&path) {
         let first = !CHECKED.swap(true, std::sync::atomic::Ordering::AcqRel);
-        if first && info.build != build_id() && info.handoff && attached_none() {
+        if first && info.build != build_id() && (info.handoff || info.generations) && attached_none() {
             match upgrade(&path, &info) {
                 Ok(next) => {
                     eprintln!("[pty-holder] 판 갈아타기 {} → {} (pid {} → {})", info.build, next.build, info.pid, next.pid);
@@ -590,16 +643,199 @@ fn launch_holder(control: &std::path::Path, take_over: bool) -> anyhow::Result<s
     Ok(rx)
 }
 
-#[cfg(not(unix))]
-fn launch_holder(_control: &std::path::Path, _take_over: bool) -> anyhow::Result<std::sync::mpsc::Receiver<()>> {
-    anyhow::bail!("쥐는 프로세스는 아직 유닉스만 된다")
+/// Windows: 판별로 복사한 실행 파일(`<세션 폴더>\holder\<판>\`)로, 창 없이, 새 프로세스 그룹으로, 앱의 job 에서
+/// 빠져나와 띄운다. 설치본 `kasaterm.exe` 로 돌면 MSI·업데이트 도우미가 그 파일을 못 바꾸고 도는 앱으로 센다.
+#[cfg(windows)]
+fn launch_holder(control: &std::path::Path, take_over: bool) -> anyhow::Result<std::sync::mpsc::Receiver<()>> {
+    let dir = control.parent().ok_or_else(|| anyhow::anyhow!("세션 폴더를 모른다"))?;
+    let exe = holder_bin::prepare(dir, &std::env::current_exe()?)?;
+    let mut child = spawn_holder(&exe, control, take_over)?;
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::Builder::new().name("pty-holder-reap".into()).spawn(move || {
+        let _ = child.wait();
+        let _ = tx.send(());
+    })?;
+    Ok(rx)
+}
+
+#[cfg(windows)]
+fn spawn_holder(exe: &std::path::Path, control: &std::path::Path, take_over: bool) -> anyhow::Result<std::process::Child> {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    const CREATE_BREAKAWAY_FROM_JOB: u32 = 0x0100_0000;
+    let breakaway = match job::breakaway()? {
+        job::Breakaway::NotNeeded | job::Breakaway::Stay => 0,
+        job::Breakaway::Allowed => CREATE_BREAKAWAY_FROM_JOB,
+    };
+    let log = std::fs::OpenOptions::new().create(true).append(true).open(control.with_file_name("pty-holder.log"))?;
+    // `proc::command` 가 창 숨김을 걸고, 아래 `creation_flags` 는 그 값을 덮으므로 숨김을 다시 싣는다.
+    let mut cmd = crate::proc::command(exe);
+    cmd.arg(ARG).arg(control);
+    if take_over {
+        cmd.arg(TAKE_OVER);
+    }
+    cmd.stdin(std::process::Stdio::null())
+        .stdout(log.try_clone()?)
+        .stderr(log)
+        .creation_flags(CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW | breakaway);
+    Ok(cmd.spawn()?)
+}
+
+#[cfg(windows)]
+mod job {
+    use windows_sys::Win32::System::JobObjects::{
+        IsProcessInJob, JobObjectExtendedLimitInformation, QueryInformationJobObject,
+        JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JOB_OBJECT_LIMIT_BREAKAWAY_OK, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+        JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK,
+    };
+    use windows_sys::Win32::System::Threading::GetCurrentProcess;
+
+    pub(super) enum Breakaway {
+        /// job 밖이거나 저절로 빠진다.
+        NotNeeded,
+        /// `CREATE_BREAKAWAY_FROM_JOB` 로 빠져나온다.
+        Allowed,
+        /// 빠져나올 수 없다 — job 안에 띄운다.
+        Stay,
+    }
+
+    /// 앱이 job 안에서 돌면 쥐는 프로세스가 그 job 의 수명에 묶이지 않게 빠져나온다. 빠져나오기를 막는 job 이면 그
+    /// 안에 띄운다 — `KILL_ON_JOB_CLOSE` 는 앱이 꺼질 때가 아니라 job 을 만든 쪽(앱을 띄운 터미널·러너)이 job 을 닫을 때
+    /// 안의 프로세스를 끝내므로, 앱 재시작·업데이트는 그대로 견딘다. 그 job 이 닫히면 앱도 함께 꺼지므로 직접 쥔 칸보다
+    /// 나빠지지 않는다.
+    pub(super) fn breakaway() -> anyhow::Result<Breakaway> {
+        let mut in_job = 0;
+        if unsafe { IsProcessInJob(GetCurrentProcess(), std::ptr::null_mut(), &mut in_job) } == 0 || in_job == 0 {
+            return Ok(Breakaway::NotNeeded);
+        }
+        let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = unsafe { std::mem::zeroed() };
+        let ok = unsafe {
+            QueryInformationJobObject(
+                std::ptr::null_mut(),
+                JobObjectExtendedLimitInformation,
+                (&mut info as *mut JOBOBJECT_EXTENDED_LIMIT_INFORMATION).cast(),
+                std::mem::size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
+                std::ptr::null_mut(),
+            )
+        };
+        anyhow::ensure!(ok != 0, "앱의 job 을 읽지 못했다: {}", std::io::Error::last_os_error());
+        let flags = info.BasicLimitInformation.LimitFlags;
+        let decided = decide(flags);
+        if matches!(decided, Breakaway::Stay) && flags & JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE != 0 {
+            eprintln!("[pty-holder] 앱의 job 이 빠져나오기를 막는다 — 쥐는 프로세스는 그 job 을 연 쪽이 닫힐 때까지만 산다");
+        }
+        Ok(decided)
+    }
+
+    pub(super) fn decide(flags: u32) -> Breakaway {
+        if flags & JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK != 0 {
+            Breakaway::NotNeeded
+        } else if flags & JOB_OBJECT_LIMIT_BREAKAWAY_OK != 0 {
+            Breakaway::Allowed
+        } else {
+            Breakaway::Stay
+        }
+    }
+}
+
+/// 쥐는 프로세스가 돌 실행 파일. 설치본을 그대로 쓰면 그 파일이 잠겨 MSI 가 못 바꾸고, 업데이트 도우미는 같은 경로의
+/// 프로세스를 「아직 도는 앱」으로 세어 상한까지 기다린다. 그래서 판마다 세션 폴더 아래로 복사해 그것으로 띄운다 —
+/// 동봉 ConPTY(`conpty\`)도 함께. 옛 판 폴더는 그 판 쥐는 프로세스가 끝난 뒤(실행 파일이 안 잠긴 뒤) 지운다.
+#[cfg(windows)]
+mod holder_bin {
+    pub(super) fn base(session_dir: &std::path::Path) -> std::path::PathBuf {
+        session_dir.join("holder")
+    }
+
+    /// 폴더 이름에 쓸 판 — 경로에 못 쓰는 글자는 바꾼다.
+    pub(super) fn folder(build: &str) -> String {
+        build.chars().map(|c| if c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_' | '+') { c } else { '_' }).collect()
+    }
+
+    fn same(a: &std::path::Path, b: &std::path::Path) -> bool {
+        let (Ok(a), Ok(b)) = (std::fs::metadata(a), std::fs::metadata(b)) else { return false };
+        a.len() == b.len() && a.modified().ok() == b.modified().ok()
+    }
+
+    /// 판 폴더를 채우고 그 안의 실행 파일 경로를 돌려준다. 같은 판이 이미 돌면(잠김) 그대로 쓴다.
+    pub(super) fn prepare(session_dir: &std::path::Path, src: &std::path::Path) -> anyhow::Result<std::path::PathBuf> {
+        let src = src.to_path_buf();
+        let src_dir = src.parent().ok_or_else(|| anyhow::anyhow!("실행 파일 폴더를 모른다"))?;
+        let name = src.file_name().ok_or_else(|| anyhow::anyhow!("실행 파일 이름을 모른다"))?;
+        let base = base(session_dir);
+        let mut dir = base.join(folder(&super::build_id()));
+        if dir.join(name).is_file() && !same(&src, &dir.join(name)) && !remove_unlocked(&dir) {
+            // 같은 판 이름의 다른 빌드(개발판)가 돌고 있다 — 그 폴더는 두고 이 실행만의 폴더로.
+            dir = base.join(format!("{}-{}", folder(&super::build_id()), std::process::id()));
+        }
+        let exe = dir.join(name);
+        if !(exe.is_file() && same(&src, &exe)) {
+            let staged = base.join(format!(".staging-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&staged);
+            std::fs::create_dir_all(staged.join("conpty"))?;
+            copy_keeping_time(&src, &staged.join(name))?;
+            for file in ["conpty.dll", "OpenConsole.exe", "LICENSE.txt"] {
+                let from = src_dir.join("conpty").join(file);
+                if from.is_file() {
+                    copy_keeping_time(&from, &staged.join("conpty").join(file))?;
+                }
+            }
+            if let Err(e) = std::fs::rename(&staged, &dir) {
+                let _ = std::fs::remove_dir_all(&staged);
+                // 다른 앱(같은 세션 폴더)이 한발 먼저 채웠으면 그것을 쓴다.
+                anyhow::ensure!(exe.is_file() && same(&src, &exe), "{} 를 채우지 못했다: {e}", dir.display());
+            }
+        }
+        prune(&base, &dir);
+        Ok(exe)
+    }
+
+    fn copy_keeping_time(from: &std::path::Path, to: &std::path::Path) -> std::io::Result<()> {
+        std::fs::copy(from, to)?;
+        if let Ok(modified) = std::fs::metadata(from).and_then(|m| m.modified()) {
+            let _ = std::fs::File::options().write(true).open(to).and_then(|f| f.set_modified(modified));
+        }
+        Ok(())
+    }
+
+    /// 지금 판이 아닌 폴더를 지운다. 복사 중인 폴더(`.staging-…`)는 건드리지 않는다.
+    fn prune(base: &std::path::Path, keep: &std::path::Path) {
+        let Ok(entries) = std::fs::read_dir(base) else { return };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path == keep || !path.is_dir() || entry.file_name().to_string_lossy().starts_with('.') {
+                continue;
+            }
+            remove_unlocked(&path);
+        }
+    }
+
+    /// 실행 파일(쥐는 프로세스·OpenConsole)부터 지워 보고, 하나라도 잠겨 있으면(그 판이 아직 셸을 쥐고 있다) 폴더를
+    /// 통째로 둔다 — 반쯤 지우면 그 판이 다음 셸을 띄울 OpenConsole 이 없어진다.
+    pub(super) fn remove_unlocked(dir: &std::path::Path) -> bool {
+        let exes: Vec<_> = walk(dir).into_iter().filter(|p| p.extension().is_some_and(|x| x.eq_ignore_ascii_case("exe"))).collect();
+        exes.iter().all(|exe| std::fs::remove_file(exe).is_ok()) && std::fs::remove_dir_all(dir).is_ok()
+    }
+
+    fn walk(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
+        let mut out = Vec::new();
+        for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                out.extend(walk(&path));
+            } else {
+                out.push(path);
+            }
+        }
+        out
+    }
 }
 
 fn request(path: &std::path::Path, method: &str, params: serde_json::Value) -> anyhow::Result<serde_json::Value> {
     request_within(path, method, params, std::time::Duration::from_secs(10))
 }
 
-#[cfg(unix)]
 fn request_within(
     path: &std::path::Path,
     method: &str,
@@ -607,7 +843,7 @@ fn request_within(
     wait: std::time::Duration,
 ) -> anyhow::Result<serde_json::Value> {
     use std::io::{BufRead, Write};
-    let mut stream = std::os::unix::net::UnixStream::connect(path)?;
+    let mut stream = conn::Stream::connect(path)?;
     stream.set_read_timeout(Some(wait))?;
     let line = serde_json::json!({ "method": method, "params": params }).to_string();
     stream.write_all(line.as_bytes())?;
@@ -619,16 +855,6 @@ fn request_within(
         anyhow::bail!("{}", v["error"].as_str().unwrap_or("쥐는 프로세스 오류"));
     }
     Ok(v["result"].clone())
-}
-
-#[cfg(not(unix))]
-fn request_within(
-    _path: &std::path::Path,
-    _method: &str,
-    _params: serde_json::Value,
-    _wait: std::time::Duration,
-) -> anyhow::Result<serde_json::Value> {
-    anyhow::bail!("쥐는 프로세스는 아직 유닉스만 된다")
 }
 
 #[cfg(test)]

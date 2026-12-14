@@ -760,6 +760,12 @@ pub(crate) fn stage_shim(src: &std::path::Path, target: &std::path::Path) -> std
     }
     #[cfg(windows)]
     {
+        // 붙은 칸의 셸은 앱 업데이트 뒤에도 산다. 설치본을 가리키는 링크로 두면 그 셸에서 오래 도는 kasaterm-cli
+        // (`wait` 등)가 설치본을 잠가 MSI 가 못 바꾼다 — 실험이 켜진 앱은 고정 shim 폴더에 복사본만 둔다.
+        if crate::pty_holder::enabled() {
+            set_aside_running(target);
+            return std::fs::copy(src, target).map(|_| ());
+        }
         match std::os::windows::fs::symlink_file(src, target) {
             Ok(()) => Ok(()),
             Err(_) => {
@@ -772,9 +778,50 @@ pub(crate) fn stage_shim(src: &std::path::Path, target: &std::path::Path) -> std
     }
 }
 
+/// 도는 실행 파일은 지울 수 없지만 이름은 바꿀 수 있다 — 옛 셸에서 아직 도는 복사본을 옆으로 비켜 새 것을 놓을 자리를
+/// 낸다. 비켜 둔 것 가운데 이제 안 도는 것은 지운다.
+#[cfg(windows)]
+fn set_aside_running(target: &std::path::Path) {
+    let (Some(dir), Some(name)) = (target.parent(), target.file_name().and_then(|n| n.to_str())) else { return };
+    let prefix = format!("{name}.old-");
+    for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        if entry.file_name().to_string_lossy().starts_with(&prefix) {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
+    if target.exists() && std::fs::remove_file(target).is_err() {
+        let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or_default();
+        let _ = std::fs::rename(target, dir.join(format!("{prefix}{}-{stamp}", std::process::id())));
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    fn a_running_shim_copy_is_set_aside_so_the_new_one_can_land() {
+        let dir = std::env::temp_dir().join(format!("kt-shim-aside-{}", uuid::Uuid::new_v4().simple()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let target = dir.join("kasaterm-cli.exe");
+        let system = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
+        std::fs::copy(format!(r"{system}\System32\cmd.exe"), &target).unwrap();
+        // 옛 셸에서 아직 도는 복사본 — 실행 중인 이미지는 지울 수 없고 이름만 바꿀 수 있다.
+        let mut running = std::process::Command::new(&target).args(["/c", "ping -n 30 127.0.0.1 >nul"]).spawn().unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        assert!(std::fs::remove_file(&target).is_err());
+        set_aside_running(&target);
+        assert!(!target.exists(), "새 복사본이 놓일 자리가 비어야 한다");
+        std::fs::write(&target, b"new").unwrap();
+        running.kill().unwrap();
+        running.wait().unwrap();
+        set_aside_running(&dir.join("other.exe"));
+        set_aside_running(&target);
+        let left: Vec<_> = std::fs::read_dir(&dir).unwrap().flatten().map(|e| e.file_name()).collect();
+        assert!(left.iter().all(|n| !n.to_string_lossy().contains(".old-")), "안 도는 옛 복사본은 지운다: {left:?}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[cfg(target_os = "macos")]
     #[test]

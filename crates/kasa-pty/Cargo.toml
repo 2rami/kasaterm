@@ -61,6 +61,10 @@ windows-sys = { workspace = true, features = [
     "Win32_Storage_FileSystem",
     # 칸 ConPTY 가 동봉 OpenConsole 인가(bundled_conpty_loaded) — 실린 conpty.dll 모듈을 이름으로 찾는다.
     "Win32_System_LibraryLoader",
+    # 쥐는 프로세스의 ConPTY(conpty.rs) — 입력 파이프를 붙은 앱에 넘기려고 의사 콘솔·파이프를 직접 만든다.
+    "Win32_System_Console",
+    "Win32_System_Pipes",
+    "Win32_Security",
 ] }
 
 [dev-dependencies]

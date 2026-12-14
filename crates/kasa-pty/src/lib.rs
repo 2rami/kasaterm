@@ -11,6 +11,8 @@
 //! in-process multiplexer (`Workspace` of `PtySession`s).
 
 pub mod block_lines;
+#[cfg(windows)]
+mod conpty;
 pub mod events;
 pub mod input_trace;
 pub mod layout;

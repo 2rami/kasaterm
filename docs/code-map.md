@@ -108,7 +108,9 @@
   (쥐는 쪽은 `attach_sink`, 옛 쥐는 프로세스면 `kasa_remote::remote::connect_held` → `start_held`), 넘겨받는 길은
   `PtySession::adopt_live`. 쥐는 프로세스가 죽은 칸을 같은 자리에 다시 세우는 것은 `session/held_revive.rs`(꼬리는 재시작 복원과
   같은 `session/restore.rs` 의 `relaunch_saved`). 붙은 칸의 API 중계와 앱 쪽 곁 기록(`/held-api/*`)은
-  `kasa-students/src/proxy/held.rs`. 계약·측정 [pty-holder.md](pty-holder.md)
+  `kasa-students/src/proxy/held.rs`. 통로는 `pty_holder/conn.rs`(유닉스 소켓·Windows 파이프 이름), Windows 는
+  `pty_holder/pipe.rs`(현재 사용자 전용 overlapped named pipe·입력 파이프 `DuplicateHandle`)와 `kasa-pty/src/conpty.rs`(입력
+  파이프를 넘길 수 있는 ConPTY, `HostPolicy::shared_input`). 계약·측정 [pty-holder.md](pty-holder.md)
 - `kasa-pty/src/state.rs` — `PtySession` 의 필드 한 곳, 책임별 `impl` 은 `state/` 자식: `lifecycle`(띄우기·입양·닫기) ·
   `reader`(읽기 스레드) · `vt`(파서·답장) · `grid`(격자 → 행·ANSI) · `screen`(읽기·구독) · `viewport`(크기의 주인) ·
   `input`(쓰기 관문) · `blocks`(OSC 133) · `inline`(OSC 1337·kitty) · `program_status`(OSC 7501 질의 답·칸별 상태 기록 —

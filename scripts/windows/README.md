@@ -153,6 +153,7 @@ scripts\windows\verify.ps1 -GenerateLockfile             # 경계·check·test·
 scripts\windows\verify.ps1 -Stage boundaries,check       # 빠른 것만
 scripts\windows\smoke.ps1                                # 이미 구운 target\release 만 띄워 본다
 scripts\windows\smoke.ps1 -PortableZip dist\kasaterm-v<판>-windows-x86_64-portable.zip -Label portable -UserProfileOnly -NoRedirect
+scripts\windows\holder-restart.ps1                      # PTY 쥐는 프로세스: 앱 재시작 뒤 같은 셸·쥐는 프로세스 죽음 뒤 다시 서기
 ```
 
 - 병렬은 `-Jobs 2`, 테스트 스레드는 `-TestThreads 2` 가 기본이다(코어 많은 기계에서 rustc 가 메모리 경합으로 죽는다).
@@ -161,6 +162,10 @@ scripts\windows\smoke.ps1 -PortableZip dist\kasaterm-v<판>-windows-x86_64-porta
   HTTP `/version`·자동 캡처·자동 종료·사용자 파일/레지스트리(`HKCU\Software\momewomo`) 무변경·종료 뒤 자식 정리를
   확인하고, 이번에 띄운 PID 와 그 자손만 거둔다. 결과는 `target\windows-smoke\<라벨>-<시각>-<id>\`
   (로그·`window.png`·`summary.json`·`processes.json`) — 있던 결과는 지우지 않는다.
+- holder-restart 는 smoke 와 같은 격리로 앱을 `KASATERM_PTY_HOLDER=1` 로 두 번 띄운다. 첫 칸 셸에 표식을 남기고 앱이 정상
+  종료된 뒤 셸·쥐는 프로세스가 살았는지, 다시 띄운 앱이 같은 셸 pid 에 다시 붙고 옛 셸의 `kasaterm-cli` 가 새 앱에
+  닿는지, 쥐는 프로세스를 죽이면 같은 칸에 새 셸이 서는지 본다. 리그 폴더(`%TEMP%\kt-holder-restart-<id>`)는 지우지 않는다.
+  GitHub 러너에서는 `.github/workflows/pty-holder-windows.yml` 이 돌린다(`docs/pty-holder.md` 「Windows」).
 - 자식 판정은 PID뿐 아니라 생성 시각을 모든 부모·자식 연결에서 확인한다. PID가 재사용돼 부모보다 먼저 생긴
   다른 프로세스는 자식으로 세거나 종료하지 않는다([Win32_Process 계약](https://learn.microsoft.com/en-us/windows/win32/cimwin32prov/win32-process)).
   `process-tree.Tests.ps1`의 가짜 목록 시험은 PowerShell 7·5.1에서 모두 돌며, 실제 자식은 이름과 관계없이 종료 검사를 받는다.

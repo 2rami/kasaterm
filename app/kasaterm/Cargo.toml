@@ -194,6 +194,11 @@ windows-sys = { workspace = true, features = [
     "Win32_System_SystemInformation",
     # 세션 끝 알림을 받는 숨은 창(session_end.rs) — RegisterClassW·WNDCLASSW 가 이 기능 뒤에 있다.
     "Win32_Graphics_Gdi",
+    # PTY 쥐는 프로세스(pty_holder): 현재 사용자 전용 named pipe 를 overlapped 로 읽고 쓰고(SDDL·OVERLAPPED),
+    # 앱이 든 job 에서 빠져나올 수 있는지 본다.
+    "Win32_Security_Authorization",
+    "Win32_System_IO",
+    "Win32_System_JobObjects",
 ] }
 # 파일·폴더 고르기 창(win_dialog.rs) — 셸의 IFileOpenDialog·IFileSaveDialog. 데스크톱 기능은
 # 그 창을 사람 화면 밖(숨은 데스크톱)에서 띄워 보는 시험이 쓴다. GDI·HiDpi·LibraryLoader·

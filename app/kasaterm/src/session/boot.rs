@@ -265,6 +265,8 @@ impl App {
         if let Some(port) = http_port {
             let _ = std::fs::write(mcp_port_file_for(&resolved), port.to_string());
         }
+        #[cfg(windows)]
+        crate::pty_holder::serve_app_alias(backend.clone(), http_port);
         let _join = server.spawn(backend);
     }
     pub(crate) fn start_socket_tmux(&self, tmux: Arc<kasa_bridge::TmuxSession>) {

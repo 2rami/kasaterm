@@ -98,6 +98,7 @@ kasaterm-cli app-restart run                           # 지금은 계획을 보
   object 안에서 돌아도 같이 꺼지지 않게 job 에서 빠져나오고, job 이 막으면 빠져나오기 없이 띄운다.
 - 옛 앱은 pid 가 아니라 프로세스 핸들로 기다린다(`WaitForExit`, 60초 상한, 강제 종료 없음) — 꺼진 뒤 그 pid 가 다시 쓰이면 pid
   로 재는 기다림은 상한까지 헛돈다. 같은 앱은 실행 파일 경로가 `…\kasaterm\bin\kasaterm.exe` 인 프로세스로만 센다.
+  PTY 쥐는 프로세스(실험)는 세션 폴더 아래 판별 복사본에서 돌아 세지 않는다([pty-holder.md](pty-holder.md) 「Windows」).
 - 재기동은 `explorer.exe <설치본 실행 파일>` — 사용자 셸이 띄우므로 새 앱은 도우미의 좁힌 env 가 아니라 사용자 세션의 env 로 뜬다.
   explorer 는 띄우고도 1 로 끝나 종료 코드로 성공을 못 가리므로, 새 프로세스가 90초 안에 보이는지로 잰다.
 - 그 세션에 explorer 가 없으면(다른 셸로 바꾼 PC) explorer.exe 를 부르는 순간 그것이 사용자 셸(작업표시줄)로 선다. 그래서 그땐

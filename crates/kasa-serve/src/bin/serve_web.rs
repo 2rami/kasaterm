@@ -95,6 +95,7 @@ fn main() -> anyhow::Result<()> {
         last_login_dir: kasa_socket::home_dir().map(|h| h.join(".config").join("kasaterm")),
         clipboard: None,
         scrollback_mb: None,
+        shared_input: false,
     });
     let backend = StandaloneBackend::new(root.clone());
     #[cfg(target_os = "linux")]

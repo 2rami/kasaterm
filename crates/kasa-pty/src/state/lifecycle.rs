@@ -315,6 +315,11 @@ impl Wiring {
 
 impl PtySession {
     pub fn start(opts: PtyOptions) -> Result<Self> {
+        let host = crate::host::host_policy();
+        #[cfg(windows)]
+        let pty_system: Box<dyn portable_pty::PtySystem + Send> =
+            if host.shared_input { Box::new(crate::conpty::SharedConPty) } else { native_pty_system() };
+        #[cfg(not(windows))]
         let pty_system = native_pty_system();
         let pair = pty_system
             .openpty(pty_size(opts.cols, opts.rows))
@@ -384,7 +389,6 @@ impl PtySession {
         // keeps the env simple and avoids breaking on ghostty-less
         // machines that don't have the bundle paths above.
         cmd.env("TERM", "xterm-256color");
-        let host = crate::host::host_policy();
         match &host.term_program {
             Some((name, version)) => {
                 cmd.env("TERM_PROGRAM", name);
@@ -454,21 +458,6 @@ impl PtySession {
             // kasaterm-cli wins over brew. zsh-only; other shells ignore
             // ZDOTDIR and use the PATH prepend above.
             cmd.env("ZDOTDIR", &shim_dir);
-            // 이사 도착 셸의 준비 판정(`prompt_end`)은 OSC 133 A/B 표식이다 — zsh 는 위 rc, PowerShell 은
-            // PWSH_CWD_SHIM 이 심는다. cmd 는 프롬프트 환경변수로, Git bash 는 프롬프트마다 도는 PROMPT_COMMAND
-            // 로 PS1 을 한 번 감싼다. 사용자 rc 가 PROMPT_COMMAND 를 덮으면 표식 없이 뜨고, 이사는 「도착 셸이
-            // 준비되지 않았어요」로 멈춘다. 셸을 안 고르면 ComSpec(cmd)이 뜬다.
-            #[cfg(windows)]
-            match stem.as_str() {
-                "cmd" | "" => {
-                    let user = std::env::var("PROMPT").ok().filter(|p| !p.is_empty()).unwrap_or_else(|| "$P$G".into());
-                    if !user.contains("133;B") {
-                        cmd.env("PROMPT", format!("$e]133;A$e\\{user}$e]133;B$e\\"));
-                    }
-                }
-                "bash" => cmd.env("PROMPT_COMMAND", BASH_PROMPT_MARKS),
-                _ => {}
-            }
         }
         // TMUX is intentionally NOT set in the child env: Claude Code / ink /
         // chalk read its presence as "inside tmux" and downgrade truecolor to
@@ -488,6 +477,29 @@ impl PtySession {
         // callers can still inject a synthetic TERM if they need to.
         for (k, v) in &opts.env {
             cmd.env(k, v);
+        }
+        // 이사 도착 셸의 준비 판정(`prompt_end`)은 OSC 133 A/B 표식이다 — zsh 는 shim rc, PowerShell 은
+        // PWSH_CWD_SHIM 이 심는다. cmd 는 프롬프트 환경변수로, Git bash 는 프롬프트마다 도는 PROMPT_COMMAND
+        // 로 PS1 을 한 번 감싼다. 사용자 rc 가 PROMPT_COMMAND 를 덮으면 표식 없이 뜨고, 이사는 「도착 셸이
+        // 준비되지 않았어요」로 멈춘다. 셸을 안 고르면 ComSpec(cmd)이 뜬다. 쥐는 프로세스는 shim·사용자 PROMPT 를
+        // 자기 환경이 아니라 앱이 넘긴 환경(`opts.env`)으로 받으므로, 그것까지 얹은 뒤에 감싼다.
+        #[cfg(windows)]
+        if cmd.get_env("KASATERM_TMUX_SHIM_DIR").is_some() {
+            match stem.as_str() {
+                "cmd" | "" => {
+                    let user = cmd
+                        .get_env("PROMPT")
+                        .and_then(|p| p.to_str())
+                        .filter(|p| !p.is_empty())
+                        .unwrap_or("$P$G")
+                        .to_string();
+                    if !user.contains("133;B") {
+                        cmd.env("PROMPT", format!("$e]133;A$e\\{user}$e]133;B$e\\"));
+                    }
+                }
+                "bash" => cmd.env("PROMPT_COMMAND", BASH_PROMPT_MARKS),
+                _ => {}
+            }
         }
         // 칸마다 새 토큰 — 부르는 쪽 env 나 앱이 물려받은 값으로 덮이지 않게 맨 뒤에 둔다.
         let resume_token = super::resume::new_token();
@@ -725,6 +737,16 @@ impl PtySession {
                 Some(fd.as_raw_fd())
             }
         }
+    }
+
+    /// 쥐는 프로세스가 붙은 앱에 넘길 ConPTY 입력 파이프(이 프로세스 안의 핸들 값). `HostPolicy::shared_input` 으로
+    /// 띄운 칸만 Some.
+    #[cfg(windows)]
+    pub fn input_handle(&self) -> Option<std::os::windows::io::RawHandle> {
+        let SessionIo::Local { master, .. } = &self.io else { return None };
+        let master = master.lock().unwrap();
+        let master: &dyn MasterPty = &**master;
+        master.downcast_ref::<crate::conpty::SharedMaster>().map(|m| m.input_handle())
     }
 
     /// Explicit close cannot rely on the last Arc disappearing: HTTP viewers

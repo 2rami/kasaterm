@@ -368,6 +368,7 @@ pub(crate) fn install_pty_host_policy() {
         last_login_dir,
         clipboard: crate::shell_edit::verification_clipboard(),
         scrollback_mb: None,
+        shared_input: false,
     });
 }
 
