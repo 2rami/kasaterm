@@ -2285,6 +2285,7 @@ impl App {
         if self.side_column_covers_workspace() { return; }
         if self.screen_paste() { return; }
         let surface = self.target_surface();
+        if self.paste_remote_files(surface.as_deref()) { return; }
         if let Some(clipboard) = crate::shell_edit::verification_clipboard() {
             self.paste_terminal_text(surface.as_deref(), &clipboard.load());
             return;

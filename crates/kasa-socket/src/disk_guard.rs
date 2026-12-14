@@ -311,8 +311,18 @@ fn volume_space(_path: &Path) -> Option<(u64, u64)> {
 /// 홈이 있는 볼륨의 (남은, 전체) 바이트 — `df` 의 Avail 과 같다(APFS 의 지울 수 있는 공간은 빼고 본다).
 pub fn free_space() -> Option<(u64, u64)> {
     let (free, total) = volume_space(&crate::home_dir()?)?;
-    let fake = std::env::var(FAKE_FREE_ENV).ok().and_then(|v| v.trim().parse::<f64>().ok()).filter(|g| *g >= 0.0);
-    Some((fake.map_or(free, |gib| (gib * GIB as f64) as u64), total))
+    Some((fake_free().unwrap_or(free), total))
+}
+
+/// `path` 가 있는 볼륨의 남은 바이트 — 다른 기기에서 받는 파일이 디스크 여유를 남기는지 본다. 속이기는 `free_space` 와 같다.
+pub fn free_space_at(path: &Path) -> Option<u64> {
+    let (free, _) = volume_space(path)?;
+    Some(fake_free().unwrap_or(free))
+}
+
+fn fake_free() -> Option<u64> {
+    let gib = std::env::var(FAKE_FREE_ENV).ok()?.trim().parse::<f64>().ok().filter(|g| *g >= 0.0)?;
+    Some((gib * GIB as f64) as u64)
 }
 
 #[cfg(unix)]

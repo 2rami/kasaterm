@@ -69,6 +69,7 @@
 - `git_panel.rs` — Info 안의 Git 묶음. 활성 터미널 탭의 저장소를 가려 상태를 읽고, 다른 기기는 원본 HTTP를 감시한다. `git_panel/paint.rs`(저장소·브랜치·변경 파일·diff·커밋 대화상자), `interaction.rs`(누르기·굴리기), `history.rs`·`graph.rs`(커밋과 레인 배치). Git 명령·파일 감시는 `kasa-git`.
 - `info_split.rs` — Info 열 위(카드·「내 프롬프트」)·아래(「결과물」·Git) 영역 나눔. 끄는 경계·최소 높이·한 흐름으로 물러나는 조건, 비율 저장(`info-layout.json`, 설정 파일 옆), 휠이 굴릴 영역
 - `nl_command.rs` — 셸 입력줄의 `# 자연어 요청` + 맨 Enter 를 명령 한 줄로 바꿔 **넣기만** 한다(실행은 사람이 Enter). 셸 프롬프트 판정은 OSC 133 `B` 마크 + 마지막 명령 블록이 닫힘(`C` 뒤 `D` 전이면 claude·vim 같은 그 명령이 키를 받는 중이라 안 가로챈다). 모델은 OpenGateway(`themegen::og_key`·`curl_post`), settings `nl_command`·`nl_command_model`. 시험 `KASATERM_AUTONLCMD`
+- `remote_drop.rs` — 파일 놓기·Finder 붙여넣기(`drop_file`). 다른 기기 칸이면 한 사건 묶음을 모아 `kasa_remote::upload` 로 올리고 받은 경로를 그 칸에 넣는다. 진행 카드 `paint_card`. 받는 쪽은 `kasa-http/http/pane_upload.rs`([remote-file-drop.md](remote-file-drop.md))
 - `input.rs` — `send_bytes`·mouse(`send_mouse_sgr`·호버 전달 `forward_hover`·손가락 커서 판정 `refresh_hover_pointer`)·copy/paste·`handle_wheel`·`forward_key`·claude 상태 글리프
 - `markdown.rs` — `md_editor_*`·md 링크/블록
 - `lineedit.rs` — 입력칸(방 이름·git 커밋·트리 검색·웹 주소·MCP·설정 칸) 공용 편집기: macOS 표준 키·선택·클립보드·되돌리기, 고른 바탕 `paint_band`. 선택·기록은 초점 칸 하나만 여기 둔다

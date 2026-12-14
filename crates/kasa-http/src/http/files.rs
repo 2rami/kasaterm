@@ -199,6 +199,7 @@ async fn paste_image_handler(
 
 /// `POST /attach-file?name=<파일 이름>` (body=파일 바이트) — 폰이 붙인 사진 아닌 파일을 이 기계에 두고 그 절대 경로를
 /// 돌려준다. 폰은 그 경로를 학생 입력상자에 넣는다 — 학생은 파일을 경로로 읽는다(그림처럼 붙일 길이 없다).
+/// `upload=` 가 붙은 조각 올리기(다른 기기 칸·`cp`)는 `pane_upload` 가 받는다.
 async fn attach_file_handler(
     Query(params): Query<std::collections::HashMap<String, String>>,
     body: Bytes,
@@ -220,9 +221,9 @@ async fn attach_file_handler(
 }
 
 /// 폰이 보낸 파일 — 이만큼 지난 묶음은 다음 받을 때 치운다. 학생이 읽고 나면 쓸 일이 없고 디스크만 먹는다.
-const ATTACHMENT_KEEP: std::time::Duration = std::time::Duration::from_secs(14 * 24 * 3600);
+pub(super) const ATTACHMENT_KEEP: std::time::Duration = std::time::Duration::from_secs(14 * 24 * 3600);
 
-fn attachments_root() -> Option<std::path::PathBuf> {
+pub(super) fn attachments_root() -> Option<std::path::PathBuf> {
     if let Some(root) = kasa_socket::isolated_collab_root() {
         return Some(root.join("attachments"));
     }
@@ -234,6 +235,7 @@ fn attachment_name(raw: &str) -> String {
     let base = raw.rsplit(['/', '\\']).next().unwrap_or_default();
     let clean: String = base
         .chars()
+        .filter(|c| !super::pane_upload::invisible(*c))
         .map(|c| if c.is_whitespace() || c.is_control() || matches!(c, ':' | '"' | '\'' | '`' | '$') { '_' } else { c })
         .collect();
     let clean = clean.trim_start_matches('.').to_string();
@@ -260,7 +262,8 @@ fn prune_attachments(root: &std::path::Path, now: std::time::SystemTime) {
             .ok()
             .and_then(|t| now.duration_since(t).ok())
             .is_some_and(|age| age > ATTACHMENT_KEEP);
-        if old && entry.file_type().is_ok_and(|t| t.is_dir()) {
+        // 칸 묶음(`panes/`)은 제 규칙으로 치운다(`pane_upload::make_room`).
+        if old && entry.file_name() != "panes" && entry.file_type().is_ok_and(|t| t.is_dir()) {
             let _ = std::fs::remove_dir_all(entry.path());
         }
     }
@@ -444,6 +447,7 @@ pub(super) fn routes(backend: &Arc<dyn Backend>) -> axum::Router {
     let room_cd_backend = backend.clone();
     let sent_images_backend = backend.clone();
     let paste_image_backend = backend.clone();
+    let attach_backend = backend.clone();
     axum::Router::new()
         .route("/term/inline-result", get(inline_result_handler))
         .route("/term/inline-result/anim", get(inline_result_anim_handler))
@@ -497,8 +501,18 @@ pub(super) fn routes(backend: &Arc<dyn Backend>) -> axum::Router {
         )
         .route(
             "/attach-file",
-            post(|q: Query<std::collections::HashMap<String, String>>, b: Bytes| attach_file_handler(q, b))
-                .layer(axum::extract::DefaultBodyLimit::max(64 << 20)),
+            post(move |q: Query<std::collections::HashMap<String, String>>, req: axum::extract::Request| {
+                let backend = attach_backend.clone();
+                async move {
+                    if q.contains_key("upload") {
+                        return super::pane_upload::handle(backend, q.0, req).await;
+                    }
+                    match axum::body::to_bytes(req.into_body(), 64 << 20).await {
+                        Ok(body) => attach_file_handler(q, body).await.into_response(),
+                        Err(e) => (axum::http::StatusCode::PAYLOAD_TOO_LARGE, e.to_string()).into_response(),
+                    }
+                }
+            }),
         )
         .route(
             "/list-dir",

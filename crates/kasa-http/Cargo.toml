@@ -33,6 +33,7 @@ sha2 = { workspace = true }
 tokio = { workspace = true, features = ["rt-multi-thread", "net", "macros", "sync", "time"] }
 tokio-tungstenite = { workspace = true }
 tower = { workspace = true }
+unicode-normalization.workspace = true
 uuid = { workspace = true }
 
 [dev-dependencies]

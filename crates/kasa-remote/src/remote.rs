@@ -459,7 +459,7 @@ pub fn urlencode(s: &str) -> String {
     out
 }
 
-fn http_base(base: &str) -> String {
+pub(crate) fn http_base(base: &str) -> String {
     // Control requests must survive the same SSH outage as their terminal stream.
     kasa_device::kasanet::route_base(base).trim_end_matches('/').to_owned()
 }

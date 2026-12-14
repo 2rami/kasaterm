@@ -35,6 +35,7 @@ mod app_control;
 mod session_move;
 mod summon_place;
 mod disk;
+mod cp;
 use summon_place::SummonSpot;
 
 struct ApiTarget { base: String, token_file: Option<std::path::PathBuf> }
@@ -2081,6 +2082,7 @@ const HELP_GROUPS: &[(&str, &[&str])] = &[
         "machines move [%N] <기기|local>            claude·codex 세션을 다른 기기로 옮기기. 생략하면 내 칸, local 은 이쪽 거울을 데려오기",
         "  예: machines move %3 맥미니 · machines move %3 local --cwd /레포 · 상세: machines move --help",
         "net forward <기기> <port> [--local L] · net list · net stop <L>   다른 기기 포트 끌어오기",
+        "cp <파일>… <기기>:[경로]                  다른 기기로 파일 보내기 — 경로가 없으면 그 기기 앱 폴더, ~/·상대 경로는 그 기기 홈 기준",
         "lid-away install|uninstall|status         덮어도 마저 하기(맥북): 잠자기 막음 허락(sudo)·감시 설치",
     ]),
     ("계정 일 권한 (설정 → 계정에서 연결한 GitHub)", &[
@@ -2389,6 +2391,7 @@ fn build_request(cmd: &str, args: &[String]) -> Result<Request> {
             Some("connections") => ("relay.account", json!({ "op": "connections" })),
             _ => return Err(anyhow!("pr create --repo 주인/레포 --head 브랜치 --title 제목 · pr connections")),
         },
+        "cp" => cp::params(args)?,
         // 카사넷 포트 공유 — 다른 기기 개발 서버를 이 기기 localhost 로 끌어온다(docs/kasanet.md P3).
         "net" => match args.first().map(String::as_str) {
             Some("forward") => {

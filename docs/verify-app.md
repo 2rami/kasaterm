@@ -121,6 +121,9 @@ kasaterm-cli tell --raw "%N" "claude --resume <sid> --model '<model>' --effort '
    `right:@x,y`는 같은 AppKit 경로로 우클릭 메뉴를 연다. 방 이름 변경 등 메뉴 진입은 실제 창 캡처에서 잰 좌표로 검사한다.
    **키**는 `KASATERM_AUTOKEYS="9000:text:hello;9500:alt+left;10000:cmd+c"`(앱 시작 기준 ms, `shift`·`ctrl`·`alt`·`cmd` +
    `left`·`right`·`up`·`down`·`home`·`end`·`backspace`·`enter`·`esc`·글자) — 같은 AppKit 길로 `forward_key` 까지 탄다.
+   `drop:<경로>|<경로>` 는 파일을 놓은 것과 같은 `drop_file` 길이다(Finder 끌기 세션은 아니다). `cmd+v` 는 검증 실행에서
+   `KASATERM_TEST_PASTE_FILES`(줄바꿈으로 나눈 경로)를 Finder 에서 복사한 파일로 읽는다 — 다른 기기 칸 올리기는
+   [remote-file-drop.md](remote-file-drop.md) 「검증」.
    `tell --raw` 는 PTY 에 바로 써서 키 처리를 못 본다. 입력칸 ⌘C·⌘V 는 검증 실행에서 사람 클립보드 대신
    `KASATERM_TEST_COPY_PATH` 파일에 쓰고 `KASATERM_TEST_PASTE_TEXT` 를 붙인다(`lineedit::SystemClip`). ⚠️ 한가한 리그는 프레임을 드물게 돌아 예약 시각이 몇 초씩 밀리고 뒤
    걸음끼리 한 틱에 몰린다 — 옆에서 `kasaterm-cli peek` 을 0.25초마다 불러 깨워 두고, 걸음 사이를 넉넉히(수 초) 띄워라.

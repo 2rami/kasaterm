@@ -228,6 +228,9 @@ pub fn dispatch(backend: &dyn Backend, req: Request) -> Response {
         "net.forward" => match backend.net_forward(&req.params) {
             Ok(value) => Response::success(id, value), Err(error) => backend_err(id, error),
         },
+        "file.copy" => match backend.file_copy(&req.params) {
+            Ok(value) => Response::success(id, value), Err(error) => backend_err(id, error),
+        },
         "collab.board" => {
             // Opt-in screen capture: a plain board stays metadata-only (cheap,
             // what board-watch polling wants), but an orchestrator pane can
@@ -397,6 +400,7 @@ fn system_capabilities(id: Value) -> Response {
                 "machine.home",
                 "machine.list",
                 "net.forward",
+                "file.copy",
                 "surface.split_fleet",
                 "surface.closed",
                 "surface.send_text",

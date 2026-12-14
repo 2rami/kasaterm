@@ -2,6 +2,7 @@
 
 pub mod remote;
 pub mod netfwd;
+pub mod upload;
 pub mod remote_restore;
 pub mod reposync;
 pub mod remoteboard;

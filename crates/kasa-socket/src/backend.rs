@@ -1671,6 +1671,11 @@ pub trait Backend: Send + Sync {
         Err(anyhow::anyhow!("이 백엔드는 포트 공유를 못 해요"))
     }
 
+    /// 다른 기기로 파일 보내기(`file.copy`, `{machine, files, dest?}`) — CLI `cp`. 올리기는 kasa-remote 에 있다.
+    fn file_copy(&self, _params: &serde_json::Value) -> Result<serde_json::Value> {
+        Err(anyhow::anyhow!("이 백엔드는 다른 기기로 파일을 못 보내요"))
+    }
+
     /// Geometry of the panes in the visible window, as window-relative
     /// percentages — so a caller can see who sits where (right half, top
     /// third) and pick a spot to split. Default: empty (backends that don't

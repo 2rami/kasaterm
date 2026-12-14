@@ -137,6 +137,7 @@ mod app_restart;
 mod app_control;
 mod app_update;
 mod restore_progress;
+mod remote_drop;
 mod restore_picker;
 mod mirror_close;
 mod close_grace;
@@ -4192,6 +4193,10 @@ enum UserEvent {
     /// claude 가 [Image] 칩으로 첨부하게 한다(터미널 DroppedFile 과 같은 경로). `(surface, bytes)`.
     SocketPasteImage(String, Vec<u8>, Option<std::sync::mpsc::Sender<Result<(), String>>>),
     ImagePasteDone(Result<(), String>),
+    /// 다른 기기 칸에 올리는 파일의 조각이 닿았다 — 진행 카드를 다시 그린다.
+    RemoteUploadProgress,
+    /// 다른 기기 칸에 놓은 파일 묶음을 다 올렸거나 실패했다 — 받은 경로를 그 칸에 넣는다.
+    RemoteUploadDone(remote_drop::Done),
     /// `POST /git-panel` — 쿠모 타이틀바 버튼. 창구 이름은 옛 Git 열 때의 것이고, 지금은
     /// 메인 창을 띄우고 오른쪽 열(Info)을 여닫는다.
     SocketToggleSideColumn,
@@ -5537,6 +5542,8 @@ struct App {
     /// 그 화면이 멈춰 있게 한 뒤에 재구성을 시작한다.
     restore_applying: Option<(serde_json::Value, std::time::Instant)>,
     restore_progress: Option<restore_progress::RestoreProgress>,
+    /// 다른 기기 칸에 놓은 파일 — 모으는 중인 것과 올리는 중인 것(진행 카드).
+    uploads: remote_drop::Uploads,
     restore_retry_rect: Option<(f32, f32, f32, f32)>,
     restore_toast_rect: Option<(f32, f32, f32, f32)>,
     /// Restore-prompt button hit rects, refreshed each frame: `(btn, rect)`.
@@ -6324,6 +6331,7 @@ impl App {
             restore_picker: restore_picker::State::default(),
             restore_applying: None,
             restore_progress: None,
+            uploads: Default::default(),
             restore_retry_rect: None,
             restore_toast_rect: None,
             restore_btn_rects: Vec::new(),

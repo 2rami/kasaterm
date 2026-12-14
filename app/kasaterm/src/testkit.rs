@@ -3715,7 +3715,7 @@ impl App {
             }
         }
     }
-    /// `KASATERM_AUTOKEYS="9000:text:hello;9500:alt+left;10000:cmd+c;10500:flags:58:1"` — 앱 시작 기준 ms 에 AppKit 키
+    /// `KASATERM_AUTOKEYS="9000:text:hello;9500:alt+left;10000:cmd+c;10500:flags:58:1;11000:drop:/tmp/a.csv|/tmp/b.pdf"` — 앱 시작 기준 ms 에 AppKit 키
     /// NSEvent 를 winit 뷰에 넘긴다. winit 이 그 깃발로 수정키를 갱신하고 `forward_key` 까지 사람 손과 같은
     /// 길을 탄다(소켓 `tell --raw` 는 PTY 에 바로 써서 키 처리를 못 본다). 창 서버를 안 거쳐 초점은 안 뺏는다.
     #[cfg(target_os = "macos")]
@@ -3755,6 +3755,15 @@ impl App {
                 if let Some(window) = self.window.as_ref() {
                     window.request_redraw();
                 }
+                eprintln!("[autokeys] {key}");
+                continue;
+            }
+            // `drop:<경로>|<경로>` — 파일을 놓은 것과 같은 `drop_file` 길. Finder 의 진짜 끌기(AppKit 끌기 세션)는 아니다.
+            if let Some(paths) = key.strip_prefix("drop:") {
+                for path in paths.split('|').filter(|p| !p.is_empty()) {
+                    self.drop_file(std::path::PathBuf::from(path));
+                }
+                self.flush_remote_drops();
                 eprintln!("[autokeys] {key}");
                 continue;
             }

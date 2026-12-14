@@ -4883,12 +4883,19 @@ impl App {
             }
             self.restore_retry_rect = restore_retry;
             self.restore_toast_rect = restore_toast;
-            // 새 판 카드 — 복원 카드가 서 있으면 그 위에 쌓는다.
+            // 다른 기기 칸에 올리는 파일 — 복원 카드 위에 쌓는다.
+            let upload_card = self.uploads.card().map(|view| crate::remote_drop::paint_card(
+                g, &view, (win_px.0 / scale, win_px.1 / scale), restore_bottom_reserved, restore_toast.map_or(0.0, |r| r.3),
+            ));
+            // 새 판 카드 — 복원·올리기 카드가 서 있으면 그 위에 쌓는다.
             self.update_card.card = None;
             self.update_card.hits.clear();
             if let Some(stage) = self.update_card.stage.clone() {
                 let content = crate::update_card::content(&stage, self.update_card.interrupts.as_deref(), crate::update_card::LATER_INSTALLS, crate::update_card::relaunches_on_its_own());
-                let above = restore_toast.map_or(0.0, |r| r.3);
+                let above = match (restore_toast, upload_card) {
+                    (Some(a), Some(b)) => a.3 + 10.0 + b.3,
+                    (a, b) => a.or(b).map_or(0.0, |r| r.3),
+                };
                 let card = crate::update_card::rect((win_px.0 / scale, win_px.1 / scale), restore_bottom_reserved, above, &content);
                 self.update_card.hits = crate::update_card::paint(g, card, &content, self.cursor_px, std::time::Instant::now());
                 self.update_card.card = Some(card);

@@ -1860,6 +1860,16 @@ impl ApplicationHandler<UserEvent> for App {
                 if let Err(error) = result { self.set_toast(error.clone()); }
                 return;
             }
+            UserEvent::RemoteUploadProgress => {
+                self.chrome_dirty = true;
+                if let Some(w) = self.window.as_ref() { w.request_redraw(); }
+                return;
+            }
+            UserEvent::RemoteUploadDone(done) => {
+                self.finish_remote_upload(done.clone());
+                if let Some(w) = self.window.as_ref() { w.request_redraw(); }
+                return;
+            }
             UserEvent::SocketOpenPreview(path, target) => {
                 let path = std::path::PathBuf::from(path);
                 if crate::is_image_path(&path) {
@@ -6906,35 +6916,7 @@ impl ApplicationHandler<UserEvent> for App {
                     window.request_redraw();
                     return;
                 }
-                // 이미지 파일을 떨구면 클립보드에 비트맵으로 실은 뒤 이미지-paste
-                // 키(CLAUDE_IMG_PASTE)를 위임한다 — claude code 가 클립보드 그림을
-                // 직접 읽어 [Image] 칩으로 첨부한다. 경로 텍스트만 박던 옛 방식은
-                // claude 가 이미지로 인식 못 해 칩이 안 떴다.
-                let is_img = path
-                    .extension()
-                    .and_then(|e| e.to_str())
-                    .map(|e| {
-                        matches!(
-                            e.to_ascii_lowercase().as_str(),
-                            "png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp"
-                        )
-                    })
-                    .unwrap_or(false);
-                if is_img {
-                    if let Some(surface) = self.target_surface() {
-                        match std::fs::read(&path) {
-                            Ok(bytes) => self.paste_image_to_surface(surface, bytes),
-                            Err(error) => self.set_toast(format!("이미지 파일을 읽지 못했어: {error}")),
-                        }
-                        return;
-                    }
-                }
-                // 비이미지(코드 파일 등) 또는 디코드/클립보드 실패 → 경로 입력.
-                // iTerm 동작: shell-quoted 경로 + 끝 공백. 작은따옴표로 공백을
-                // 한 토큰으로 묶고, 경로 속 따옴표는 '\'' 로 escape.
-                let p = path.to_string_lossy();
-                let quoted = format!("'{}' ", p.replace('\'', "'\\''"));
-                self.send_bytes(quoted.as_bytes());
+                self.drop_file(path);
             }
             WindowEvent::RedrawRequested => {
                 self.render_frame_paced();
@@ -6979,6 +6961,7 @@ impl ApplicationHandler<UserEvent> for App {
         }
         self.flush_aux_opens(event_loop);
         self.apply_human_touch();
+        self.flush_remote_drops();
         let web_visual_deadline = self.publish_web_visual_scenes();
         self.warm_visible_drag_identities();
         // 신원 조회가 값을 채웠으면 그 자리에서 다시 그린다. 조회는 백그라운드
