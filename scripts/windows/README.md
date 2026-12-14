@@ -166,6 +166,12 @@ scripts\windows\holder-restart.ps1                      # PTY 쥐는 프로세�
   종료된 뒤 셸·쥐는 프로세스가 살았는지, 다시 띄운 앱이 같은 셸 pid 에 다시 붙고 옛 셸의 `kasaterm-cli` 가 새 앱에
   닿는지, 쥐는 프로세스를 죽이면 같은 칸에 새 셸이 서는지 본다. 리그 폴더(`%TEMP%\kt-holder-restart-<id>`)는 지우지 않는다.
   GitHub 러너에서는 `.github/workflows/pty-holder-windows.yml` 이 돌린다(`docs/pty-holder.md` 「Windows」).
+- `holder-rig\` 는 사람 앱이 켜진 PC 에서 PTY 쥐는 프로세스를 실기로 보는 리그다(ASCII PowerShell, 관리자 ssh 세션 0 에서 돌면 창이
+  안 뜬다). `claude-restart.ps1 -AppDir <target\release>`(실제 claude haiku 칸의 앱 재시작 생존, 로그인된 사용자 프로필을 그대로 쓴다),
+  `relay-update.ps1 -AppDir …`(가짜 상류로 흐르던 응답·앱 없는 동안의 요청, 앱이 꺼진 뒤 설치 폴더 사본을 Restart Manager 로 묻고 바꿔
+  끼우기), `bench.ps1 -Root <target 를 가진 폴더>`(동봉·시스템 ConPTY 로 직접/붙음 측정, `cargo test --release --no-run` 뒤). 리그 HTTP
+  는 `KASATERM_BIND=127.0.0.1`·`KASATERM_HTTP_PORT=0` 로 사람 앱의 8765 를 피하고, 결과는 `%TEMP%\kt-holder-rig\<이름>-<id>\results.txt`.
+  ssh 세션이 끝나면 그 세션의 프로세스가 모두 끝나므로 한 스크립트를 ssh 호출 하나로 돌린다. 결과는 `docs/pty-holder.md` 「Windows」.
 - 자식 판정은 PID뿐 아니라 생성 시각을 모든 부모·자식 연결에서 확인한다. PID가 재사용돼 부모보다 먼저 생긴
   다른 프로세스는 자식으로 세거나 종료하지 않는다([Win32_Process 계약](https://learn.microsoft.com/en-us/windows/win32/cimwin32prov/win32-process)).
   `process-tree.Tests.ps1`의 가짜 목록 시험은 PowerShell 7·5.1에서 모두 돌며, 실제 자식은 이름과 관계없이 종료 검사를 받는다.
