@@ -1,4 +1,3 @@
-/* The thin mint rule and terminal typography carry over from 2rami.dev/whoami. */
 @font-face {
   font-family: Inter;
   src: url("/assets/inter-latin.woff2") format("woff2");
@@ -28,7 +27,7 @@
   --kf-line: #d6d1c4;
   --kf-ink: #141414;
   --kf-dim: #56534b;
-  --kf-accent: #006783;
+  --kf-accent: #0A8CC7;
   --kf-font-sans: Inter, Pretendard, "Apple SD Gothic Neo", system-ui, sans-serif;
   --kf-font-mono: "SF Mono", Consolas, Pretendard, monospace;
   --kf-radius: 1.1rem;
@@ -62,88 +61,21 @@ h1, h2, h3, p, figure { margin: 0; }
 }
 .skip-link:focus { transform: none; }
 
-.site-header {
-  position: relative;
-  z-index: 2;
-  border-bottom: 1px solid var(--kf-line);
-}
 
-.site-header::before {
-  position: absolute;
-  content: "";
-  top: 0;
-  left: 0;
-  width: min(17vw, 12rem);
-  height: 2px;
-  background: var(--kf-accent);
-}
 
-.nav-inner {
-  max-width: calc(var(--page-width) + 2 * var(--gutter));
-  margin-inline: auto;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: .2rem .8rem;
-  min-height: 4.3rem;
-  padding: .4rem var(--gutter);
-}
 
-.wordmark {
-  display: inline-flex;
-  align-items: center;
-  min-height: 2.75rem;
-  gap: .57rem;
-  color: var(--kf-ink);
-  font: 600 .81rem/1 var(--kf-font-mono);
-  letter-spacing: .04em;
-  text-decoration: none;
-  white-space: nowrap;
-}
 
-.mark {
-  width: .46rem;
-  height: .46rem;
-  border-radius: 50%;
-  background: var(--kf-accent);
-  box-shadow: 0 0 0 .22rem #85e1cc22, 0 0 1.5rem #85e1cc44;
-}
 
-.nav-links { display: flex; flex-wrap: wrap; align-items: center; justify-content: end; gap: 0 1.1rem; }
 
-.nav-links a {
-  display: inline-flex;
-  align-items: center;
-  min-height: 2.75rem;
-  color: var(--kf-dim);
-  text-decoration: none;
-  font-size: .86rem;
-  white-space: nowrap;
-}
 
-.nav-links a:hover, .nav-links a[aria-current] { color: var(--kf-accent); }
-.nav-links .language { color: var(--kf-ink); font-size: .84rem; }
 
-.site-footer, .document, .error-page {
+.document, .error-page {
   max-width: calc(var(--page-width) + 2 * var(--gutter));
   margin-inline: auto;
   padding-inline: var(--gutter);
 }
 
-.site-footer {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  align-items: center;
-  gap: .25rem 1.2rem;
-  padding-block: .8rem 1.9rem;
-  border-top: 1px solid var(--kf-line);
-}
 
-.site-footer a { display: inline-flex; align-items: center; min-height: 2.75rem; }
-.footer-links { display: flex; flex-wrap: wrap; gap: 0 1.3rem; }
-.footer-links a { font-size: .88rem; color: var(--kf-dim); text-decoration: none; }
-.footer-links a:hover { color: var(--kf-accent); }
 
 .document {
   display: grid;
@@ -202,10 +134,6 @@ h1, h2, h3, p, figure { margin: 0; }
 .error-page { padding-block: 5rem; }
 
 @media (max-width: 760px) {
-  .nav-inner { min-height: 3.55rem; gap: .1rem .45rem; }
-  .nav-links { gap: 0 .59rem; }
-  .nav-links a, .nav-links .language { font-size: .76rem; }
-  .nav-links .apps-link { display: none; }
   .document { display: flex; flex-direction: column; gap: 1.25rem; padding-block: 1.45rem; }
   .document-copy, .contents { width: 100%; }
   .document-copy h2:first-of-type { margin-block-start: 1.2rem; padding-block-start: .8rem; }
@@ -214,6 +142,4 @@ h1, h2, h3, p, figure { margin: 0; }
 
 @media (max-width: 350px) {
   :root { --gutter: .85rem; }
-  .nav-links { gap: 0 .5rem; }
-  .nav-links a { font-size: .7rem; }
 }

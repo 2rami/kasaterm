@@ -11,49 +11,70 @@ from markdown import Markdown
 
 SOURCE = Path(__file__).resolve().parent
 ORIGIN = "https://kasa.page"
-PRODUCTS = (
-    ("KasaTerm", "terminal", "/assets/terminal.webp", 768, 589, "https://github.com/2rami/kasaterm"),
-    ("KASA Mobile", "mobile", "/assets/mobile-screen.webp", 390, 520, "https://github.com/2rami/kasaterm/blob/main/docs/ios-adhoc-install.md"),
-    ("KasaLauncher", "launcher", "/assets/launcher-screen.webp", 640, 1203, "https://github.com/2rami/kasalauncher/releases/latest"),
+LAUNCHER_URL = "https://github.com/2rami/kasalauncher/releases/latest"
+# Names and one-line descriptions follow the KasaLauncher catalog (kasalauncher/catalog/catalog.json).
+# Icons are the original app character art; the hero pair is mobile/assets/original/umbrella-pair.png.
+APPS = (
+    {"id": "kasaterm", "name": "KasaTerm", "ko": "카사텀", "tint": "#E3F1FA", "ring": "#19B7F2",
+     "platforms": ("macOS", "Windows"), "url": "https://github.com/2rami/kasaterm", "action": "github",
+     "line": ("AI 에이전트와 함께 쓰는 터미널", "A terminal you share with AI agents")},
+    {"id": "kasaphone", "name": "Mobile", "ko": "카사 모바일", "tint": "#FDEBDD", "ring": "#FF9F6B",
+     "platforms": ("iOS",), "url": "https://github.com/2rami/kasaterm/blob/main/docs/ios-adhoc-install.md", "action": "iphone",
+     "line": ("폰에서 데스크톱 작업을 확인하고 승인하는 앱", "View and approve desktop work from your phone")},
+    {"id": "kasa-browser", "name": "Browser", "ko": "카사브라우저", "tint": "#E2F5EA", "ring": "#6FD39B",
+     "platforms": ("macOS", "Windows"), "url": "#launcher", "action": "launcher",
+     "line": ("에이전트와 같이 쓰는 브라우저", "A browser you share with agents")},
+    {"id": "kasadesk", "name": "Desk", "ko": "카사데스크", "tint": "#EEE8F8", "ring": "#B79BE6",
+     "platforms": ("macOS", "Windows"), "url": "#launcher", "action": "launcher",
+     "line": ("다른 기기 화면을 보는 뷰어", "View another device's screen")},
+    {"id": "kasalite", "name": "Lite", "ko": "카사라이트", "tint": "#E8EEF6", "ring": "#9DB4D8", "tile": True,
+     "platforms": ("macOS", "Windows"), "url": "#launcher", "action": "launcher",
+     "line": ("터미널만 남긴 가벼운 카사텀", "KasaTerm, just the terminal")},
+    {"id": "kasa-studio", "name": "Studio", "ko": "카사스튜디오", "tint": "#FCE6EC", "ring": "#FF7FA0", "tile": True,
+     "platforms": ("macOS", "Windows"), "url": "#launcher", "action": "launcher",
+     "line": ("Live2D 방송 작업실", "Live2D streaming studio")},
+    {"id": "kasarig", "name": "Rig", "ko": "카사리그", "tint": "#F8E2E4", "ring": "#D9566B",
+     "platforms": ("macOS", "Windows"), "url": "#launcher", "action": "launcher",
+     "line": ("Live2D 리그를 살펴보고 고치는 작업실", "Inspect and correct Live2D rigs")},
 )
+# Rain streak positions are fixed so every build produces the same page.
+RAIN = tuple(((ix * 37 + 11) % 100, (ix * 53) % 17 / 10, 0.9 + (ix * 29) % 7 / 10, 0.25 + (ix * 13) % 5 / 10) for ix in range(34))
 LANGUAGES = {
     "ko": {
         "terms": "이용약관",
         "privacy": "개인정보처리방침",
         "home": "KASA",
         "account_label": "카사 계정",
-        "account": "데스크톱의 작업을 폰에서 확인하고, 런처에서 카사 앱을 관리하세요.",
         "apps": "카사 앱",
         "navigation": "주 메뉴",
         "contents": "이 문서에서",
         "skip": "본문으로 건너뛰기",
-        "scroll": "앱 목록으로 스크롤",
         "menu": "메뉴",
-        "art": "빗속에서 우산을 함께 쓰는 카사의 츠유와 아메",
-        "products": (
-            ("터미널과 코딩 에이전트 작업을 한곳에서 관리하는 데스크톱 앱", "GitHub에서 보기"),
-            ("폰에서 데스크톱의 작업을 확인하고 승인하는 모바일 앱", "iPhone 설치 안내"),
-            ("카사 앱을 설치하고 연결된 기기의 업데이트를 관리하는 런처", "런처 다운로드"),
-        ),
+        "art": "우산을 함께 쓰는 카사의 츠유와 아메",
+        "launcher_line": "카사 앱을 설치하고 업데이트를 관리하는 런처",
+        "get_launcher": "런처 받기",
+        "get_mac": "macOS용 받기",
+        "get_windows": "Windows용 받기",
+        "actions": {"github": "GitHub에서 보기", "iphone": "iPhone 설치 안내", "launcher": "런처로 설치"},
+        "lang_ix": 0,
     },
     "en": {
         "terms": "Terms of Service",
         "privacy": "Privacy Policy",
         "home": "KASA",
         "account_label": "KASA Account",
-        "account": "Follow your desktop work on your phone and manage your KASA apps from the launcher.",
         "apps": "KASA apps",
         "navigation": "Main menu",
         "contents": "On this page",
         "skip": "Skip to content",
-        "scroll": "Scroll to the apps",
         "menu": "Menu",
-        "art": "KASA characters Tsuyu and Ame sharing an umbrella in the rain",
-        "products": (
-            ("A desktop terminal for managing sessions and coding agents", "View on GitHub"),
-            ("View and approve work on your desktop from your phone", "iPhone installation guide"),
-            ("Install KASA apps and manage updates across connected devices", "Download KasaLauncher"),
-        ),
+        "art": "KASA characters Tsuyu and Ame sharing an umbrella",
+        "launcher_line": "Install KASA apps and manage their updates",
+        "get_launcher": "Get the launcher",
+        "get_mac": "Download for macOS",
+        "get_windows": "Download for Windows",
+        "actions": {"github": "View on GitHub", "iphone": "iPhone install guide", "launcher": "Install with the launcher"},
+        "lang_ix": 1,
     },
 }
 
@@ -64,54 +85,50 @@ def route(language, page):
 
 
 def home_content(labels):
-    words, details = [], []
-    for ix, ((name, product, image, width, height, url), (description, action)) in enumerate(zip(PRODUCTS, labels["products"])):
-        words.append(f"""        <li class="wd-item"{' data-on' if ix == 0 else ''}>
-          <a class="wd-word" href="{url}" aria-label="{name} · {action}"><span class="slant">{name}</span></a>
-          <span class="wd-sticker is-art" aria-hidden="true"><img src="/assets/{product}-painted.webp" width="320" height="320" alt="" loading="lazy"></span>
-        </li>""")
-        details.append(f"""      <li>
-        <a href="{url}">
-          <img src="{image}" width="{width}" height="{height}" alt="" loading="lazy">
-          <span><strong>{name}</strong><span>{description}</span></span>
-        </a>
-      </li>""")
-
-    words_html = "\n".join(words)
-    details_html = "\n".join(details)
-    return f"""  <section class="op" id="top">
-      <div class="op-frame">
-        <h1 class="sr-only">KASA</h1>
-        <p class="op-word op-ka" aria-hidden="true"><span class="slant">Ka</span></p>
-        <div class="op-in">
-          <a class="op-card" href="#apps" aria-label="{labels['apps']}">
-            <div class="op-reel">
-              <img data-on src="/assets/hero-rain.webp" width="1200" height="800" alt="{labels['art']}" fetchpriority="high">
-            </div>
+    ix = labels["lang_ix"]
+    rain = "".join(
+        f'<i style="--x:{x}%;--d:{delay}s;--t:{speed}s;--o:{opacity}"></i>' for x, delay, speed, opacity in RAIN
+    )
+    rows = []
+    for app in APPS:
+        platforms = "".join(f"<li>{name}</li>" for name in app["platforms"])
+        local_name = f'<span class="ap-ko">{app["ko"]}</span>' if ix == 0 else ""
+        tile = " is-tile" if app.get("tile") else ""
+        rows.append(f"""        <li class="ap-row" style="--tint:{app['tint']};--ring:{app['ring']}">
+          <a class="ap-link" href="{app['url']}">
+            <span class="ap-icon{tile}" aria-hidden="true"><img src="/assets/apps/{app['id']}.webp" width="256" height="256" alt="" loading="lazy"></span>
+            <span class="ap-name"><span class="slant">{app['name']}</span></span>
+            <span class="ap-meta">
+              <span class="ap-line">{local_name}{app['line'][ix]}</span>
+              <ul class="ap-os" aria-label="OS">{platforms}</ul>
+              <span class="ap-go">{labels['actions'][app['action']]}<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 13 13 3M6 3h7v7"/></svg></span>
+            </span>
           </a>
+        </li>""")
+    rows_html = "\n".join(rows)
+    return f"""  <section class="hr" id="top">
+      <h1 class="sr-only">KASA</h1>
+      <div class="hr-rain" aria-hidden="true">{rain}</div>
+      <img class="hr-pair" src="/assets/kasa-pair.webp" width="880" height="971" alt="{labels['art']}" fetchpriority="high">
+      <p class="hr-word" aria-hidden="true"><span>K</span><span>A</span><span>S</span><span>A</span></p>
+      <a class="hr-get" href="#launcher"><span>{labels['get_launcher']}</span><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v11M3 8l5 5 5-5"/></svg></a>
+    </section>
+    <section class="ap" id="apps" aria-labelledby="apps-title">
+      <h2 class="ap-title" id="apps-title"><span class="slant">Apps</span><span class="ap-sub">{labels['apps']}</span></h2>
+      <ol class="ap-list">
+{rows_html}
+      </ol>
+    </section>
+    <section class="ln" id="launcher" aria-labelledby="launcher-title">
+      <div class="ln-card" aria-hidden="true"><img src="/assets/apps/kasalauncher.webp" width="256" height="256" alt=""></div>
+      <div class="ln-copy">
+        <h2 id="launcher-title"><span class="slant">KasaLauncher</span></h2>
+        <p>{labels['launcher_line']}</p>
+        <div class="ln-get">
+          <a href="{LAUNCHER_URL}"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v9M4 7l4 4 4-4M2.5 14h11"/></svg>{labels['get_mac']}</a>
+          <a href="{LAUNCHER_URL}"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v9M4 7l4 4 4-4M2.5 14h11"/></svg>{labels['get_windows']}</a>
         </div>
-        <p class="op-word op-sa" aria-hidden="true"><span class="slant">Sa</span></p>
-        <a class="op-scroll" href="#apps" aria-label="{labels['scroll']}">
-          <span aria-hidden="true"><i>Scroll</i><i>Scroll</i><i>Scroll</i><i>Scroll</i></span>
-        </a>
       </div>
-    </section>
-    <section class="wd" id="apps" aria-labelledby="apps-title">
-      <div class="wd-frame">
-        <h2 class="label wd-label" id="apps-title">{labels['apps']}</h2>
-        <ul class="wd-list">
-{words_html}
-        </ul>
-      </div>
-    </section>
-    <section class="app-guide">
-      <div>
-        <h2>{labels['account_label']}</h2>
-        <p class="account-description">{labels['account']}</p>
-      </div>
-      <ul>
-{details_html}
-      </ul>
     </section>"""
 
 
@@ -143,7 +160,7 @@ def write_page(output, language, page, content, stylesheet, script):
     labels = LANGUAGES[language]
     home = page == "home"
     title = labels[page] if home else f"{labels[page]} · KASA"
-    body_class = ' class="landing" data-scene="top"' if home else ""
+    body_class = ' class="landing"' if home else ' class="paper"'
     script_tag = f'<script src="{script}" defer></script>' if home else ""
     language_link = f'<a class="language" lang="{alternate}" hreflang="{alternate}" href="{route(alternate, page)}">{alt_label}</a>'
     terms_current = ' aria-current="page"' if page == "terms" else ""
@@ -152,24 +169,16 @@ def write_page(output, language, page, content, stylesheet, script):
         f'<a href="{terms}"{terms_current}>{labels["terms"]}</a> '
         f'<a href="{privacy}"{privacy_current}>{labels["privacy"]}</a>'
     )
-    if home:
-        header = f"""<header class="top-bar">
-    <a class="top-brand" href="#top"><span class="slant">KASA</span></a>
-    <p class="label top-meta">{labels['account_label']} · KASA</p>
+    apps_link = "#apps" if home else f"{route(language, 'home')}#apps"
+    header = f"""<header class="top-bar">
+    <a class="top-brand" href="{route(language, 'home')}"><span class="slant">KASA</span></a>
+    <p class="top-meta">{labels['apps']} · {labels['account_label']}</p>
     <nav class="top-links" aria-label="{labels['navigation']}">
-      <a class="top-link" href="#apps">Apps</a>
+      <a class="top-link" href="{apps_link}"><span class="slant">Apps</span></a>
       <details class="top-nav">
-        <summary class="top-link" aria-label="{labels['menu']}">Menu +</summary>
+        <summary class="top-link" aria-label="{labels['menu']}"><span class="slant">Menu</span> +</summary>
         <div class="top-menu">{legal_links}{language_link}</div>
       </details>
-    </nav>
-  </header>"""
-    else:
-        header = f"""<header class="nav-inner">
-    <a class="wordmark" href="{route(language, 'home')}"><span class="mark" aria-hidden="true"></span>KASA</a>
-    <nav class="nav-links" aria-label="{labels['navigation']}">
-      <a class="apps-link" href="{route(language, 'home')}#apps">{labels['apps']}</a>
-      {legal_links}{language_link}
     </nav>
   </header>"""
     destination = output / path.lstrip("/") / "index.html"
@@ -180,9 +189,9 @@ def write_page(output, language, page, content, stylesheet, script):
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{title}</title>
-  <meta name="theme-color" content="#fbfaf6">
+  <meta name="theme-color" content="#FBFAF6">
   <meta property="og:title" content="{title}">
-  <meta property="og:image" content="{ORIGIN}/assets/hero-rain.webp">
+  <meta property="og:image" content="{ORIGIN}/assets/og.png">
   <link rel="icon" type="image/png" href="/assets/kasa-landing-icon.png">
   <link rel="stylesheet" href="{stylesheet}">
   <link rel="canonical" href="{ORIGIN}{path}">
@@ -197,8 +206,8 @@ def write_page(output, language, page, content, stylesheet, script):
 {content}
   </main>
   <footer class="site-footer">
-    <a class="wordmark" href="{route(language, 'home')}">KASA</a>
-    <div class="footer-links">{legal_links}</div>
+    <a class="ft-word" href="{route(language, 'home')}"><span class="slant">KASA</span></a>
+    <div class="footer-links">{legal_links}{language_link}<a href="https://github.com/2rami">GitHub</a></div>
   </footer>
 </body>
 </html>

@@ -6,27 +6,14 @@
 
 Python 환경에 Python-Markdown이 필요하다. `python3 docs/legal/build-site.py <출력-폴더>`로 정적 파일을 생성한다. 출력 폴더의 내용만 ZIP으로 묶어 Cloudflare Pages의 KASA 공개 사이트에 프로덕션 배포한다. 루트와 `/terms/`, `/privacy/`, `/en/`, `/en/terms/`, `/en/privacy/`가 로그인 없이 HTTPS 200을 반환하고 언어 전환과 홈·문서 링크가 맞는지 검사한다.
 
-홈페이지는 [2rami.dev 루트](https://2rami.dev/)의 종이색 바탕, 큰 청색 글자, 스크롤로 커지는 카드와 앱 목록을 사용한다. 원본은 `2rami/geono-hub`의 `src/styles/landing.css`, `src/client/Opening.tsx`, `src/client/Words.tsx`다. 카사 사이트는 공통 장면 스타일을 [landing.css](landing.css)에 가져오고, 스크롤 연출을 [landing.js](landing.js)에서 실행한다. 카사텀 화면은 2rami.dev 포트폴리오에서, 모바일 화면은 검증용 이미지 `mobile/test/goldens/hub_minimap.png`에서, 런처 화면은 격리된 앱 실행에서 가져왔다. Anton, Inter와 Pretendard는 사이트에서 직접 제공한다.
+홈페이지는 2rami.dev와 같은 옷(종이색 바탕, 하늘색 Anton 기운 글자, 라임 알약, 잉크 테두리)을 입는다. 첫 화면은 큰 KASA 글자 앞에 우산 두 아이, 그다음 앱 줄 목록(가운데 온 줄이 진해지고 배경이 그 앱 색으로 바뀐다), 런처 받기 띠, 바닥 순서다. 스타일은 [landing.css](landing.css), 스크롤 반응은 [landing.js](landing.js)에 있다. Anton, Inter와 Pretendard는 사이트에서 직접 제공한다.
 
-## 메인 일러스트레이션
+## 그림
 
-내장 ImageGen으로 `mobile/assets/original/umbrella-pair.png`를 캐릭터 정체성 참고로 사용했다. 게시용 이미지는 [assets/hero-rain.webp](assets/hero-rain.webp)다.
+새로 그리지 않고 원본 캐릭터 그림만 쓴다. 첫 화면과 아이콘이 같은 화풍이어야 해서다.
 
-```text
-Use case: illustration-story. Create a new wide editorial hero illustration for the KASA product site, with the supplied original mascot pair as an identity reference. The exact same two KASA mascots must be immediately recognizable: Tsuyu on the left has ice-blue long side ponytails, straight bangs, two lavender bows, blue eyes, a white sailor dress with pale blue bow and dark mary janes. Ame on the right has pale warm-blonde twin buns, yellow bows, amber eyes, a matching white sailor dress with a pale yellow bow and dark mary janes. They share their single familiar umbrella, half ice blue on the left and half pale lemon on the right, with a simple charcoal handle. Use the same cute, small, round-faced chibi proportions and clear inked silhouettes as the reference. Reimagine their poses naturally, standing side by side under the umbrella, with slightly different expressions but matched facial drawing, line weight and finish. A calm midnight rain scene: near-black charcoal background, quiet teal light reflecting on black wet pavement, very sparse rain and reflected ripples, restrained hints of aqua and amber, subtle film grain. Foreground characters brightly legible and crisply painted with editorial-quality cel shading and restrained soft highlights. Treat the night setting as breathing room, no buildings, excessive glow or scenery. Wide horizontal composition around 3:2, centered pair at human focal scale, umbrella apex, feet and subtle reflection completely inside the image, with generous safe margins on every edge for mobile adaptation. No typography, lettering, symbols, logos, frames, other characters or props. This is an illustration to sit inside a charcoal terminal-themed homepage; make the backdrop dark and the reference mascot identities exact.
-```
-
-## 웹 앱 아이콘
-
-각 제품의 원래 아이콘을 편집 대상으로, 메인 그림을 화풍 참고로 사용해 내장 ImageGen으로 [카사텀](assets/terminal-painted.webp), [카사 모바일](assets/mobile-painted.webp), [카사런처](assets/launcher-painted.webp) 웹 아이콘을 만들었다. 카사텀 원본은 채택된 KasaTerm 제품 아이콘, 모바일 원본은 `mobile/ios/Runner/Assets.xcassets/AppIcon.appiconset/`, 런처 원본은 `kasalauncher/brand/launcher-icon.png`다.
-
-```text
-Use case: style-transfer. Image 1 is the exact existing KASA app icon to edit; its visual identity, characters, composition, camera crop, and all props are the source of truth. Image 2 is the KASA rainy-night main illustration, serving ONLY as a reference for the brushwork, inking, cel shading, organic edge texture, and rendering finish. Apply only those finish qualities from image 2 onto image 1. Preserve every identity and every facial expression from image 1, its character count, hair silhouettes and hair colors, outfits, ornaments, body poses, focal scale, hand gestures, composition, crop and framing, umbrella shape and color split, and every existing prop. Do not use the hero's cast, facial expression, poses, composition, rainy night background, palette, or stage lighting as content. Preserve the original icon's background colors and its square outline/corner transparency from image 1. The result must read like the same icon with slightly more polished hand-inked linework, subtle cel highlights and shadows, and fine rendering texture. Keep the small-icon readability, no lettering, no watermarks.
-
-Image 1 shows only Tsuyu, winking one eye, long pale-blue hair and lavender bow clips, holding her original umbrella handle with both hands. Preserve her winking face and mouth, the blue/yellow umbrella cropped by the upper/right edge, and the existing raised white rounded-square tile with transparent outside corners. Do not add a phone, screen, cursor or other object.
-Image 1 shows only Tsuyu, winking one eye, long pale-blue hair and lavender bow clips, holding the original umbrella handle and with the small blue phone/chat badge present on the lower right. Preserve all of those, including the phone badge in its exact original location and the existing white background and edge crop.
-Image 1 has exactly four original characters in a 2-by-2 arrangement under the same umbrella. Top-left blue-haired Tsuyu, top-right blonde twin-bun Ame, bottom-left silver-haired winking Shirayuki, and bottom-right green-haired Shizuku with her green cap and magnifying glass. Preserve all four and their exact positions, expressions, outfits, poses, props, framing and relative sizes. Preserve the light-blue rainy rounded app tile and its original transparent outside corners.
-```
+- 첫 화면: `mobile/assets/original/umbrella-pair.png`를 [assets/kasa-pair.webp](assets/kasa-pair.webp)로 옮겼다. 공유 미리보기 [assets/og.png](assets/og.png)는 같은 그림과 KASA 글자로 만든다.
+- 앱 아이콘: [assets/apps/](assets/apps/)는 각 앱의 원래 캐릭터 아이콘이다(`2rami/geono-hub`의 `public/kasa/apps/`와 같은 파일). 앱 목록과 한 줄 설명은 카사런처 카탈로그(`kasalauncher/catalog/catalog.json`)를 따른다. 공개 내려받기가 없는 카사펫은 넣지 않는다.
 
 ## 현행 코드의 근거
 
