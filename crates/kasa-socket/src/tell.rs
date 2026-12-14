@@ -249,6 +249,16 @@ pub fn valid_id(id: &str) -> Result<()> {
 /// `evicted-through` 에 남아 재시작 뒤에도 그 아래 ID 를 받지 않는다. 장부 꼴은 그대로라 옛 판이 읽는다.
 pub struct Ledger { path: PathBuf, records: BTreeMap<String, Record>, forgotten_through: u64, _lock: fs::File,
     #[cfg(windows)] _directory: crate::private_store::DirGuard }
+
+#[cfg(unix)]
+impl Drop for Ledger {
+    fn drop(&mut self) {
+        use std::os::fd::AsRawFd as _;
+        // A child can inherit this file description between fork and exec.
+        let _ = unsafe { libc::flock(self._lock.as_raw_fd(), libc::LOCK_UN) };
+    }
+}
+
 impl Ledger {
     pub fn open(path: PathBuf) -> Result<Self> {
         let directory = path.parent().context("tell storage parent unavailable")?;
@@ -673,6 +683,8 @@ mod tests {
         assert_eq!(ledger.accept(&ids[0],address(),body,900).unwrap().state, State::Accepted);
         let replay = |ledger: &mut Ledger| ledger.accept(&ids[3],address(),format!("{:0>8}", 3),900).unwrap_err().to_string();
         assert!(replay(&mut ledger).contains("receipt_expired"), "뺀 ID 로 다시 와도 붙여 넣지 않는다");
+        #[cfg(unix)]
+        let _inherited = ledger._lock.try_clone().unwrap();
         let mut reopened = Ledger::open({ let path = ledger.path.clone(); drop(ledger); path }).unwrap();
         assert!(replay(&mut reopened).contains("receipt_expired"), "재시작 뒤에도");
         assert_eq!(reopened.records.len(), MAX_RECORDS);
