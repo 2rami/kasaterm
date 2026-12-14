@@ -12,7 +12,7 @@ iPhone·iPad에는 **카사텀 모바일**을 iOS Ad Hoc으로 설치한다. 발
 ## 데모
 
 <div align="center">
-  <img src="assets/shot-terminal.png" width="820" alt="kasaterm — GUI 버튼·드래그로 나눈 멀티페인. 한글 커밋 로그와 색재현이 그대로." />
+  <img src="docs/readme/shot-terminal.webp" width="820" alt="kasaterm — GUI 버튼·드래그로 나눈 멀티페인. 한글 커밋 로그와 색재현이 그대로." />
   <br/>
   <sub>GUI 버튼·드래그로 나눈 멀티페인. tmux prefix 키 없이 분할하고, 한글·색·box-drawing이 자체 렌더러로 그려진다.</sub>
 </div>
@@ -34,11 +34,11 @@ iPhone·iPad에는 **카사텀 모바일**을 iOS Ad Hoc으로 설치한다. 발
 테마 팩에는 명부·그림·색 프리셋을 담을 수 있다. 설정에서 가져오거나 캐릭터를 골라 배정 대상을 좁힐 수 있다. 시작 배너와 입력창에는 상태에 맞춰 움직이는 도트 전신이, 대화에는 도트 초상화가 표시된다.
 
 <div align="center">
-  <img src="app/kasaterm/assets/students/profile/kasa_tsuyu.png" width="96" alt="츠유" />
-  <img src="app/kasaterm/assets/students/profile/kasa_ame.png" width="96" alt="아메" />
-  <img src="app/kasaterm/assets/students/profile/kasa_shizuku.png" width="96" alt="시즈쿠" />
-  <img src="app/kasaterm/assets/students/profile/kasa_kiri.png" width="96" alt="키리" />
-  <img src="app/kasaterm/assets/students/profile/kasa_nagi.png" width="96" alt="나기" />
+  <img src="docs/readme/tsuyu.webp" width="96" alt="츠유" />
+  <img src="docs/readme/ame.webp" width="96" alt="아메" />
+  <img src="docs/readme/shizuku.webp" width="96" alt="시즈쿠" />
+  <img src="docs/readme/kiri.webp" width="96" alt="키리" />
+  <img src="docs/readme/nagi.webp" width="96" alt="나기" />
 </div>
 
 | 층 | 코드네임 | 역할 | 상태 |
