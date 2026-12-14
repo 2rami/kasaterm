@@ -26,6 +26,8 @@
 
 최초 이관은 기존 공개 피드와 GitHub 릴리스 자산이 일치할 때 `python3 -m tools.release.update_manifest --bootstrap`으로 로컬에서 생성한다. 발행 비밀 `KASA_UPDATE_MANIFEST_ED25519`에는 전용 Ed25519 PEM을 등록한다. 같은 이름의 공개키는 검증자에 들어가며 개인키와 Sparkle 자산 서명 키는 각각 관리한다.
 
+전환 전에 시작한 CI가 기존 preview 피드만 올린 경우 최신 main의 깨끗한 체크아웃에서 `python3 -m tools.release.update_manifest --sync-preview`로 카사텀 중앙 preview 피드를 맞춘다. 공개 릴리스와 산출물 신원을 대조한 뒤 이전보다 높은 판만 로컬에 반영한다.
+
 런처의 명시적인 카사텀 채널 선택은 다음에 앱을 시작할 때 앱 안 업데이터에도 적용된다. preview에서 stable로 갈아타도 높은 버전이 이미 설치돼 있으면 stable이 따라올 때까지 그 판을 사용한다.
 
 다른 카사 앱은 기존 창구를 계속 제공하면서 앱별로 같은 스키마를 도입한다. 브라우저의 `/v1/` 경로는 기존 클라이언트용으로 제공한다. 카사펫은 현행 로컬 설치 항목이다.

@@ -10,7 +10,7 @@ from unittest import mock
 
 from tools.release import backend, deps, feed_publish, update_manifest
 from tools.release.backend import RealBackend
-from tools.release.common import CHANNEL_MANIFEST, Refused, channel_manifest, sha256_file
+from tools.release.common import CHANNEL_MANIFEST, FEED_PATHS, Refused, channel_manifest, sha256_file
 from tools.release.proc import Result, Runner
 
 
@@ -112,6 +112,30 @@ class FeedPublishTests(unittest.TestCase):
                                   sh(self.repo, "git", "status", "--porcelain")))
         self.assertEqual((self.repo / "Cargo.toml").read_text(), "unstaged edit")
         self.assertEqual(self.publisher.publish()["state"], "already_published")
+
+    def test_cutover_sync_updates_only_a_newer_preview_artifact(self):
+        signer = update_manifest.Signer(OPENSSL["path"], self.key.read_text(), self.public)
+        previous_xml = xml("0.2.1", self.sign(self.asset), self.asset.stat().st_size)
+        previous = update_manifest.artifact(previous_xml, "macos", self.source, self.candidate.sha256)
+        manifest = self.writer / update_manifest.channel_path("preview")
+        mirror = self.writer / update_manifest.appcast_path("preview", "macos")
+        mirror.parent.mkdir(parents=True)
+        mirror.write_bytes(previous_xml)
+        manifest.write_bytes(signer.sign("preview", {"darwin-arm64": previous}, self.root))
+        legacy = self.writer / FEED_PATHS["preview", "macos"]
+        legacy.write_bytes(self.candidate.raw)
+        windows = self.writer / FEED_PATHS["preview", "windows"]
+        windows.write_bytes(b"<rss><channel/></rss>")
+        candidate = update_manifest.artifact(self.candidate.raw, "macos", self.tagged, self.candidate.sha256)
+        with mock.patch.object(update_manifest, "preexisting", return_value=candidate) as resolve:
+            update_manifest.sync_preview(self.writer, signer, self.root)
+        resolve.assert_called_once_with(self.writer, "preview", "macos", self.candidate.raw)
+        self.assertEqual(signer.verify(manifest.read_bytes(), "preview", self.root), {"darwin-arm64": candidate})
+        self.assertEqual(mirror.read_bytes(), self.candidate.raw)
+        self.assertEqual((self.writer / FEED_PATHS["stable", "macos"]).read_bytes(), b"stable untouched")
+        legacy.write_bytes(previous_xml)
+        with self.assertRaises(Refused):
+            update_manifest.sync_preview(self.writer, signer, self.root)
 
     def test_main_race_retries_only_feed_commit_and_preserves_concurrent_change(self):
         push = self.publisher.push

@@ -14,7 +14,7 @@ import xml.etree.ElementTree as ET
 
 from tools.release import deps
 from tools.release.backend import ed25519_ok
-from tools.release.common import FEED_PATHS, Refused
+from tools.release.common import FEED_PATHS, Refused, version_tuple
 from tools.release.proc import Runner
 
 SLUG = "2rami/kasaterm"
@@ -164,6 +164,40 @@ def bootstrap(repo, signer, scratch):
             stream.write(raw)
 
 
+def sync_preview(repo, signer, scratch):
+    """Reconcile a legacy preview publication already in flight at cutover."""
+    from tools.release.feed_publish import item
+
+    channel = "preview"
+    manifest = repo / channel_path(channel)
+    artifacts = signer.verify(manifest.read_bytes(), channel, scratch)
+    pending = {}
+    for platform, name in PLATFORMS.items():
+        legacy = (repo / FEED_PATHS[channel, platform]).read_bytes()
+        mirror = repo / appcast_path(channel, platform)
+        previous = artifacts.get(name)
+        current = item(legacy, empty=True)
+        if not current:
+            if previous:
+                raise Refused(f"{platform} 기존 preview 피드가 비었다")
+            continue
+        if previous:
+            mirrored = mirror.read_bytes()
+            if artifact(mirrored, platform, previous["revision"], "sha256:" + previous["sha256"]) != previous:
+                raise Refused(f"{platform} 기존 중앙 피드의 신원이 다르다")
+            if legacy == mirrored:
+                continue
+            if version_tuple(current["version"]) <= version_tuple(previous["version"]):
+                raise Refused(f"{platform} 기존 preview 피드가 역행하거나 같은 판을 교체했다")
+        artifacts[name] = preexisting(repo, channel, platform, legacy)
+        pending[mirror] = legacy
+    if pending:
+        pending[manifest] = signer.sign(channel, artifacts, scratch)
+        for file, raw in pending.items():
+            file.parent.mkdir(parents=True, exist_ok=True)
+            file.write_bytes(raw)
+
+
 def signing_tool():
     tool = deps.find_openssl(Runner("local"))
     if not tool["path"]:
@@ -172,14 +206,18 @@ def signing_tool():
 
 
 def main():
-    parser = argparse.ArgumentParser(description="기존 공개 피드에서 최초 중앙 매니페스트를 로컬에 생성")
-    parser.add_argument("--bootstrap", action="store_true", required=True)
+    parser = argparse.ArgumentParser(description="기존 공개 피드에서 서명된 중앙 매니페스트를 로컬에 생성")
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--bootstrap", action="store_true")
+    mode.add_argument("--sync-preview", action="store_true", help="전환 중 이미 출발한 기존 preview 발행을 반영")
     parser.add_argument("--repo", type=Path, default=Path("."))
     args = parser.parse_args()
     try:
-        signer = Signer(signing_tool(), os.environ.get(KEY_ENV))
+        private = os.environ.pop(KEY_ENV, None)
+        signer = Signer(signing_tool(), private)
         with tempfile.TemporaryDirectory(prefix="kasa-update-manifest-") as directory:
-            bootstrap(args.repo, signer, Path(directory))
+            generate = bootstrap if args.bootstrap else sync_preview
+            generate(args.repo, signer, Path(directory))
     except (OSError, Refused, ValueError, subprocess.SubprocessError) as error:
         parser.exit(1, f"{error}\n")
 
