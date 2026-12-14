@@ -80,10 +80,15 @@ def umbrella(draw, cx, cy, r, color, width):
     draw.arc((cx, cy + r * 0.62 - hook, cx + hook * 2, cy + r * 0.62 + hook), 0, 180, fill=color, width=width)
 
 
+# Windows 대화상자 바탕색(COLOR_BTNFACE). 끝 화면의 「바로 열기」 체크 상자는 투명하게 못 그려 이 색 사각형으로 뜬다 —
+# 그림 오른쪽을 같은 색으로 두어야 흰 바탕 위에 회색 상자가 떠 보이지 않는다.
+DIALOG_FACE = (240, 240, 240)
+
+
 def dialog():
-    """WixUI 환영·끝 화면 바탕(493×312). 왼쪽 164px 만 그림 자리 — 오른쪽에는 설치기가 검은 글자와 약관 칸을 얹는다."""
+    """WixUI 환영·끝 화면 바탕(493×312). 왼쪽 164px 만 그림 자리 — 오른쪽에는 설치기가 검은 글자와 끝 화면 체크 상자를 얹는다."""
     w, h, panel = 493, 312, 164
-    img = Image.new("RGBA", (w, h), (255, 255, 255, 255))
+    img = Image.new("RGBA", (w, h), (*DIALOG_FACE, 255))
     left = vertical((panel, h), ACCENT, ACCENT_2)
     # 판 아래 큰 우산 — 강조색보다 한 단계 밝은 선이라 물러나 보인다. 왼쪽 판 안에서만 그린다.
     umbrella(ImageDraw.Draw(left), panel - 30, h - 30, 58, (88, 146, 224), 5)

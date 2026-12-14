@@ -1,9 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- WixUI 기본 한국어(「~하십시오」)를 앱 말투로 덮는다. 설치기가 쓰는 화면(WixUI_Minimal)에 보이는 줄만.
+<!-- WixUI 기본 한국어(「~하십시오」)를 앱 말투로 덮는다. 설치기가 쓰는 화면(main.wxs KasatermUI)에 보이는 줄만.
      코드 페이지 949 에 없는 글자(— 등)는 light 가 거절한다(LGHT0311). -->
 <WixLocalization Culture="ko-kr" Codepage="949" xmlns="http://schemas.microsoft.com/wix/2006/localization">
-  <String Id="WelcomeEulaDlgTitle" Overridable="yes">{\WixUI_Font_Title}[ProductName]을 설치할게요</String>
-  <String Id="WelcomeEulaDlgLicenseAcceptedCheckBox" Overridable="yes">사용권 계약에 동의해요(&amp;A)</String>
+  <String Id="WelcomeDlgTitle" Overridable="yes">{\WixUI_Font_Bigger}[ProductName]을 설치할게요</String>
+  <String Id="WelcomeDlgDescription" Overridable="yes">학생들과 함께 일하는 터미널을 이 PC 에 놓아요. 「다음」을 누르면 설치할 준비를 해요.</String>
+  <String Id="VerifyReadyDlgInstallTitle" Overridable="yes">{\WixUI_Font_Title}설치할 준비가 됐어요</String>
+  <String Id="VerifyReadyDlgInstallText" Overridable="yes">「설치」를 누르면 시작해요. Windows 가 관리자 확인을 물으면 「예」를 눌러 주세요.</String>
+  <String Id="VerifyReadyDlgInstall" Overridable="yes">설치(&amp;I)</String>
+  <String Id="VerifyReadyDlgRepairTitle" Overridable="yes">{\WixUI_Font_Title}[ProductName]을 고칠 준비가 됐어요</String>
+  <String Id="VerifyReadyDlgRepairText" Overridable="yes">「고치기」를 누르면 빠지거나 망가진 파일을 다시 놓아요. 설정은 그대로 남아요.</String>
+  <String Id="VerifyReadyDlgRepair" Overridable="yes">고치기(&amp;R)</String>
+  <String Id="VerifyReadyDlgRemoveTitle" Overridable="yes">{\WixUI_Font_Title}[ProductName]을 지울 준비가 됐어요</String>
+  <String Id="VerifyReadyDlgRemoveText" Overridable="yes">「지우기」를 누르면 이 PC 에서 [ProductName]을 지워요.</String>
+  <String Id="VerifyReadyDlgRemove" Overridable="yes">지우기(&amp;R)</String>
+  <String Id="KasatermLaunchCheckbox">[ProductName] 바로 열기</String>
   <String Id="ProgressDlgTitleInstalling" Overridable="yes">{\WixUI_Font_Title}[ProductName] 설치하는 중</String>
   <String Id="ProgressDlgTextInstalling" Overridable="yes">잠깐이면 끝나요. 다 되면 바로 열 수 있어요.</String>
   <String Id="ProgressDlgTitleUpdating" Overridable="yes">{\WixUI_Font_Title}[ProductName] 새 판으로 바꾸는 중</String>
@@ -15,7 +25,7 @@
   <String Id="ProgressDlgTitleRemoving" Overridable="yes">{\WixUI_Font_Title}[ProductName] 지우는 중</String>
   <String Id="ProgressDlgTextRemoving" Overridable="yes">잠깐이면 끝나요.</String>
   <String Id="ExitDialogTitle" Overridable="yes">{\WixUI_Font_Bigger}[ProductName]을 설치했어요</String>
-  <String Id="ExitDialogDescription" Overridable="yes">「마침」을 누르고 시작 메뉴나 바탕 화면에서 열어요.</String>
+  <String Id="ExitDialogDescription" Overridable="yes">시작 메뉴와 바탕 화면에서도 열 수 있어요. 아래 상자를 켜 두면 「마침」을 누를 때 바로 열려요.</String>
   <String Id="UserExitTitle" Overridable="yes">{\WixUI_Font_Bigger}설치를 멈췄어요</String>
   <String Id="UserExitDescription1" Overridable="yes">PC 에는 아무것도 바뀌지 않았어요. 언제든 다시 설치할 수 있어요.</String>
   <String Id="UserExitDescription2" Overridable="yes">「마침」을 누르면 닫혀요.</String>

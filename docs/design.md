@@ -1760,10 +1760,12 @@ PC 미러의 `[[ki:…]]` 이미지 표식은 원본 기기의 인증된 이미�
 
 - 그림은 `scripts/installer-art.py` 가 앱 아이콘(`assets/AppIcon.png`)과 클린 블루로 그린다 — MSI `Banner.bmp`(493×58, 왼쪽은
   설치기가 검은 제목을 쓰니 흰색, 오른쪽 끝에 아이콘)·`Dialog.bmp`(493×312, 왼쪽 164px 강조색 판에 아이콘과 `KASATERM · 작업 OS`,
-  오른쪽은 약관 칸 자리라 흰색), DMG `assets/dmg/background.tiff`(660×400 과 @2x). 아이콘·색을 바꾸면 다시 돌려 함께 넣는다.
+  오른쪽은 설치기가 글자와 끝 화면 「바로 열기」 체크 상자를 얹는 자리라 Windows 대화상자 바탕색 #F0F0F0 — 체크 상자는 투명하게 못 그린다), DMG `assets/dmg/background.tiff`(660×400 과 @2x). 아이콘·색을 바꾸면 다시 돌려 함께 넣는다.
 - DMG 바탕은 다음 시각 방향인 「비에 젖은 유리」다: 하늘색 바탕 위 반투명 두 판에 앱과 Applications 를 하나씩 앉히고 사이에 흰 화살표.
   Finder 는 아이콘 이름을 다크 모드에서 흰 글씨, 라이트 모드에서 검은 글씨로 쓰니 이름 자리의 상대 휘도를 0.18 근처로 둬서 둘 다
   4.5:1 을 넘긴다(밝은 바탕은 다크 모드에서 흰 이름이 사라진다). 아래 30px 은 제목줄 높이에 따라 잘려도 되게 비운다.
+- MSI 차례는 `main.wxs` 의 `KasatermUI` 다: 환영 → 설치 준비(관리자 확인) → 진행 → 끝. 사용권 동의 쪽은 없다(MIT, 파일은 설치 폴더에
+  남는다). 끝 화면 「kasaterm 바로 열기」는 기본 켬이고 사람 권한으로 띄운다. 앱 안 업데이트(`/passive`)는 이 화면을 안 거친다.
 - MSI 는 `-cultures:ko-kr` 에 `app/kasaterm/wix/ko-kr.wxl` 로 WixUI 기본 한국어(「~하십시오」)를 앱 말투로 덮는다. 코드 페이지
   949 라 `—` 같은 글자는 MSI 문자열에 못 쓴다(light LGHT0311) — 주석은 괜찮다.
 - DMG 는 `scripts/dmg-layout.sh`(발행기는 `macsign.stage_dmg_layout`)가 배경과 `assets/dmg/DS_Store`(창 660×422 — 제목줄 포함,

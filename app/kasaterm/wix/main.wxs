@@ -378,25 +378,44 @@
         -->
         <!--<Property Id='ARPHELPLINK' Value='ChangeMe'/>-->
 
-        <UI>
-            <UIRef Id='WixUI_Minimal'/>
-            <!--
-              Disabling the EULA dialog in the installer is a two step process:
+        <!-- 설치 차례: 환영 → 설치 준비(관리자 확인) → 진행 → 끝. MIT 사용권은 동의를 받을 일이 아니라 첫 쪽의 동의 상자를
+             뺐다(사용권 파일은 설치 폴더에 그대로 남는다). 끝 화면의 「바로 열기」는 기본으로 켜 두고, 마침을 누르면 사람 권한의
+             설치기 창(UI 차례)에서 앱을 띄운다 — 관리자 권한으로 뜨지 않는다. 앱 안 업데이트는 /passive 라 이 화면을 안 거친다. -->
+        <UI Id='KasatermUI'>
+            <TextStyle Id='WixUI_Font_Normal' FaceName='!(loc.Advanced_Font_FaceName)' Size='!(loc.Advanced_Font_Normal_Size)'/>
+            <TextStyle Id='WixUI_Font_Bigger' FaceName='!(loc.Advanced_Font_FaceName)' Size='!(loc.Advanced_Font_Bigger_Size)'/>
+            <TextStyle Id='WixUI_Font_Title' FaceName='!(loc.Advanced_Font_FaceName)' Size='!(loc.Advanced_Font_Title_Size)' Bold='yes'/>
+            <Property Id='DefaultUIFont' Value='WixUI_Font_Normal'/>
+            <Property Id='WixUI_Mode' Value='Minimal'/>
 
-                 1. Uncomment the following two `Publish` tags
-                 2. Comment out or remove the `<WiXVariable Id='WixUILicenseRtf'...` tag further down
+            <DialogRef Id='ErrorDlg'/>
+            <DialogRef Id='FatalError'/>
+            <DialogRef Id='FilesInUse'/>
+            <DialogRef Id='MsiRMFilesInUse'/>
+            <DialogRef Id='PrepareDlg'/>
+            <DialogRef Id='ProgressDlg'/>
+            <DialogRef Id='ResumeDlg'/>
+            <DialogRef Id='UserExit'/>
+            <DialogRef Id='WelcomeDlg'/>
 
-            -->
-            <!--<Publish Dialog='WelcomeDlg' Control='Next' Event='NewDialog' Value='CustomizeDlg' Order='99'>1</Publish>-->
-            <!--<Publish Dialog='CustomizeDlg' Control='Back' Event='NewDialog' Value='WelcomeDlg' Order='99'>1</Publish>-->
-            
+            <Publish Dialog='WelcomeDlg' Control='Next' Event='NewDialog' Value='VerifyReadyDlg'>1</Publish>
+            <Publish Dialog='VerifyReadyDlg' Control='Back' Event='NewDialog' Value='WelcomeDlg' Order='1'>NOT Installed OR PATCH</Publish>
+            <Publish Dialog='VerifyReadyDlg' Control='Back' Event='NewDialog' Value='MaintenanceTypeDlg' Order='2'>Installed AND NOT PATCH</Publish>
+            <Publish Dialog='MaintenanceWelcomeDlg' Control='Next' Event='NewDialog' Value='MaintenanceTypeDlg'>1</Publish>
+            <Publish Dialog='MaintenanceTypeDlg' Control='RepairButton' Event='NewDialog' Value='VerifyReadyDlg'>1</Publish>
+            <Publish Dialog='MaintenanceTypeDlg' Control='RemoveButton' Event='NewDialog' Value='VerifyReadyDlg'>1</Publish>
+            <Publish Dialog='MaintenanceTypeDlg' Control='Back' Event='NewDialog' Value='MaintenanceWelcomeDlg'>1</Publish>
+            <Publish Dialog='ExitDialog' Control='Finish' Event='DoAction' Value='LaunchKasaterm' Order='1'>WIXUI_EXITDIALOGOPTIONALCHECKBOX = 1 AND NOT Installed</Publish>
+            <Publish Dialog='ExitDialog' Control='Finish' Event='EndDialog' Value='Return' Order='999'>1</Publish>
+
+            <Property Id='ARPNOMODIFY' Value='1'/>
         </UI>
+        <UIRef Id='WixUI_Common'/>
 
-        <!--
-          Disabling the EULA dialog in the installer requires commenting out
-          or removing the following `WixVariable` tag
-        -->
-        <WixVariable Id='WixUILicenseRtf' Value='app\kasaterm\wix\License.rtf'/>
+        <Property Id='WIXUI_EXITDIALOGOPTIONALCHECKBOXTEXT' Value='!(loc.KasatermLaunchCheckbox)'/>
+        <Property Id='WIXUI_EXITDIALOGOPTIONALCHECKBOX' Value='1'/>
+        <Property Id='WixShellExecTarget' Value='[#exe0]'/>
+        <CustomAction Id='LaunchKasaterm' BinaryKey='WixCA' DllEntry='WixShellExec' Impersonate='yes' Return='ignore'/>
         
         
         <!--
