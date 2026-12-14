@@ -33,6 +33,8 @@ use tokio::sync::mpsc;
 mod admin;
 #[path = "gateway_deletion.rs"]
 mod deletion;
+#[path = "gateway_recovery.rs"]
+mod recovery;
 #[path = "gateway_install.rs"]
 mod install;
 #[path = "gateway_oauth.rs"]
@@ -281,6 +283,7 @@ pub struct Gate {
     state_path: Option<PathBuf>,
     db: Option<kasa_identity::relay_db::Db>,
     deletions: Arc<deletion::Work>,
+    recovery: Option<Arc<recovery::Mail>>,
     state_write: Arc<Mutex<()>>,
     seq: Arc<AtomicU64>,
 }
@@ -441,6 +444,7 @@ impl Gate {
             state_path,
             db,
             deletions: Arc::default(),
+            recovery: recovery::Mail::from_env(),
             state_write: Arc::new(Mutex::new(())),
             seq: Arc::new(AtomicU64::new(1)),
         };
@@ -650,6 +654,7 @@ pub fn router(gate: Gate) -> Router {
         .merge(approvals::routes())
         .merge(profile::routes())
         .merge(deletion::routes())
+        .merge(recovery::routes())
         .merge(chains::routes())
         .merge(push_alert::routes())
         .merge(conversations::routes())

@@ -251,6 +251,8 @@ async fn view(gate: &Gate, account: &str) -> serde_json::Value {
         "login": login,
         "has_password": login.is_some(),
         "can_delete": gate.db.is_some(),
+        "can_manage_recovery": gate.recovery_ready() && login.is_some(),
+        "recovery_email": gate.db.as_ref().and_then(|db| db.recovery_email(account).ok().flatten()),
         "nickname": (!entry.nickname.is_empty()).then_some(entry.nickname),
         "display_name": gate.display_name(account),
         "avatar": avatar,

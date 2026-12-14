@@ -129,6 +129,10 @@ String profileError(String? code, int status) => switch (code) {
   'rate_limited' => '시도가 많았어요. 잠시 뒤 다시 해 주세요.',
   'no_password' => 'Google·GitHub 로 만든 계정이라 비밀번호가 없어요.',
   'invalid_nickname' => '닉네임은 40자까지예요.',
+  'invalid_email' => '복구 이메일 주소를 확인해 주세요.',
+  'mail_unavailable' => '확인 메일을 보내지 못했어요. 잠시 뒤 다시 시도해 주세요.',
+  'password_required' => '지금 비밀번호를 입력해 주세요.',
+  'recovery_unavailable' => '이 서버는 비밀번호 찾기를 아직 켜지 않았어요.',
   'not_an_image' || 'too_large' => 'PNG·JPEG 사진을 골라 주세요.',
   _ when status == 404 => '관문이 이 기능을 아직 몰라요. 관문 업데이트가 필요해요.',
   _ => accountError(status),
@@ -176,6 +180,8 @@ class AccountProfile {
     this.login,
     this.hasPassword = false,
     this.canDelete = false,
+    this.canManageRecovery = false,
+    this.recoveryEmail,
     this.nickname,
     this.displayName,
     this.avatar,
@@ -186,6 +192,8 @@ class AccountProfile {
   final String? login;
   final bool hasPassword;
   final bool canDelete;
+  final bool canManageRecovery;
+  final String? recoveryEmail;
   final String? nickname;
   final String? displayName;
   final ProfileAvatar? avatar;
@@ -204,6 +212,8 @@ class AccountProfile {
       login: text(json['login']),
       hasPassword: json['has_password'] == true,
       canDelete: json['can_delete'] == true,
+      canManageRecovery: json['can_manage_recovery'] == true,
+      recoveryEmail: text(json['recovery_email']),
       nickname: text(json['nickname']),
       displayName: text(json['display_name']),
       avatar: switch (source) {
@@ -400,6 +410,7 @@ class OAuthProviders {
     this.signup = false,
     this.redirect = false,
     this.choose = false,
+    this.passwordRecovery = false,
     this.connect = const {},
   });
   final List<OAuthProvider> enabled;
@@ -415,6 +426,7 @@ class OAuthProviders {
 
   /// 처음 보는 신원을 바로 새 계정으로 만들지 않고 고르게 해 주는 관문인가.
   final bool choose;
+  final bool passwordRecovery;
 }
 
 class AccountSyncSnapshot {
@@ -680,6 +692,7 @@ class RelayAccountApi {
         signup: json['signup_enabled'] == true,
         redirect: json['redirect_login'] == true,
         choose: json['choose_account'] == true,
+        passwordRecovery: json['password_recovery'] == true,
         connect: {
           if (json['connect'] case final Map<String, dynamic> c)
             for (final p in OAuthProvider.values)
@@ -932,6 +945,13 @@ class RelayAccountApi {
         'pending' => AccountDeletionStatus.pending,
         _ => throw const AccountException('계정 삭제 상태를 확인하지 못했어요.'),
       };
+
+  Future<void> requestRecoveryEmail(String email, String password) => _request(
+    'profile/recovery-email',
+    body: {'email': email.trim(), 'password': password},
+    error: profileError,
+    acceptPending: true,
+  );
 
   Future<WorkList> work() async =>
       WorkList.fromJson(await _request('connections', error: workError));

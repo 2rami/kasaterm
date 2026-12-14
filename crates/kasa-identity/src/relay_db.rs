@@ -13,10 +13,12 @@ use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 
 mod deletion;
+mod recovery;
 
 pub use deletion::{Deletion, DeletionStatus};
+pub use recovery::RecoveryPurpose;
 
-const SCHEMA_VERSION: i32 = 2;
+const SCHEMA_VERSION: i32 = 3;
 
 #[derive(Clone, Copy)]
 pub enum Section {
@@ -93,11 +95,21 @@ impl Db {
         let unavailable = |_| "storage_unavailable";
         let mut conn = self.0.lock().map_err(|_| "storage_unavailable")?;
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate).map_err(|_| "storage_unavailable")?;
-        let mut data = serde_json::from_value(read_section(&tx, section).map_err(unavailable)?)
-            .map_err(|_| "storage_unavailable")?;
+        let prior = read_section(&tx, section).map_err(unavailable)?;
+        let mut data = T::deserialize(&prior).map_err(|_| "storage_unavailable")?;
         change(&mut data)?;
         let data = serde_json::to_value(data).map_err(|_| "storage_unavailable")?;
         write_section(&tx, section, &data).map_err(unavailable)?;
+        if matches!(section, Section::Accounts) {
+            if let Some(accounts) = prior["accounts"].as_object() {
+                for (key, account) in accounts {
+                    let next = &data["accounts"][key];
+                    if next.is_null() || account["pbkdf2_sha256"] != next["pbkdf2_sha256"] || next["disabled"] == true {
+                        recovery::clear_tokens(&tx, key).map_err(|_| "storage_unavailable")?;
+                    }
+                }
+            }
+        }
         tx.commit().map_err(|_| "storage_unavailable")
     }
 
@@ -156,6 +168,7 @@ impl Db {
                  ) WITHOUT ROWID;",
             )?;
             tx.execute_batch(deletion::SCHEMA)?;
+            tx.execute_batch(recovery::SCHEMA)?;
             for (section, value) in sections {
                 write_section(&tx, *section, value)?;
             }
@@ -229,9 +242,10 @@ fn open(path: &Path, flags: OpenFlags) -> Result<Connection> {
     conn.busy_timeout(Duration::from_secs(3))?;
     if flags.contains(OpenFlags::SQLITE_OPEN_READ_WRITE) {
         conn.pragma_update(None, "secure_delete", true)?;
-        if version == 1 {
+        if version < SCHEMA_VERSION {
             let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
             tx.execute_batch(deletion::SCHEMA)?;
+            tx.execute_batch(recovery::SCHEMA)?;
             tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
             tx.commit()?;
         }

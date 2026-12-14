@@ -379,7 +379,7 @@ pub fn handle(params: &Value) -> anyhow::Result<Value> {
                     connections::handle(&op, &params).await
                 }
                 "profile" | "profile_update" | "avatar_remove" | "login_change"
-                | "password_change" | "account_delete" => profile::handle(&op, &params).await,
+                | "password_change" | "account_delete" | "recovery_email" => profile::handle(&op, &params).await,
                 "login" => {
                     let account = params["account"].as_str().unwrap_or("").trim().to_lowercase();
                     let password = params["password"].as_str().unwrap_or("");

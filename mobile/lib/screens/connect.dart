@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../server.dart';
 import '../twins_loading.dart';
@@ -301,6 +302,15 @@ class _ConnectScreenState extends State<ConnectScreen> {
                     ),
                   ],
                   const SizedBox(height: 8),
+                  if (_providers.passwordRecovery && _providersFor == parseGateway(_gateway.text))
+                    TextButton(
+                      key: const Key('forgot-password'),
+                      onPressed: _busy ? null : () => unawaited(launchUrl(
+                        _providersFor!.resolve('/relay/recovery'),
+                        mode: LaunchMode.externalApplication,
+                      )),
+                      child: const Text('비밀번호 찾기'),
+                    ),
                   const LegalLinks(),
                   ExpansionTile(
                     title: const Text('고급 설정'),

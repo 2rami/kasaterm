@@ -73,6 +73,7 @@ impl Db {
             "DELETE FROM relay_records WHERE section = 'accounts' AND collection = 'accounts' AND key = ?1",
             [&deletion.account],
         )?;
+        super::recovery::remove_account(&tx, &deletion.account)?;
         let changed = tx.execute(
             "UPDATE relay_account_deletions SET account = NULL, completed_at = ?1 WHERE receipt_hash = ?2 AND account = ?3",
             params![now, deletion.receipt_hash, deletion.account],

@@ -17,7 +17,7 @@ pub(super) struct Work {
 }
 
 impl Work {
-    fn account(&self, account: &str) -> Arc<tokio::sync::RwLock<()>> {
+    pub(super) fn account(&self, account: &str) -> Arc<tokio::sync::RwLock<()>> {
         let mut accounts = self.accounts.lock().unwrap();
         if let Some(lock) = accounts.get(account).and_then(Weak::upgrade) {
             return lock;

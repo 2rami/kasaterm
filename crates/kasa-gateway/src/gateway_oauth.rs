@@ -48,7 +48,7 @@ async fn secure_response(mut response: axum::response::Response) -> axum::respon
     response
 }
 
-async fn body<T: serde::de::DeserializeOwned>(
+pub(super) async fn body<T: serde::de::DeserializeOwned>(
     req: axum::extract::Request,
 ) -> Result<T, axum::response::Response> {
     let bytes = tokio::time::timeout(
@@ -72,7 +72,9 @@ pub(super) fn request_origin<'a>(gate: &'a Gate, headers: &axum::http::HeaderMap
 
 async fn providers(State(gate): State<Gate>, headers: axum::http::HeaderMap) -> axum::response::Response {
     let origin = request_origin(&gate, &headers);
-    axum::Json(gate.oauth.config.providers(gate.oauth.storage_ready(), origin)).into_response()
+    let mut providers = gate.oauth.config.providers(gate.oauth.storage_ready(), origin);
+    providers["password_recovery"] = serde_json::Value::Bool(gate.recovery_ready());
+    axum::Json(providers).into_response()
 }
 
 #[derive(Deserialize)]

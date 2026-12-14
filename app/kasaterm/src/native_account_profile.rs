@@ -14,6 +14,7 @@ pub(crate) enum Form {
     Profile,
     Login,
     Password,
+    RecoveryEmail,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -26,6 +27,7 @@ pub(crate) enum Act {
     RemovePhoto,
     SaveLogin,
     SavePassword,
+    SendRecoveryEmail,
 }
 
 /// 원으로 잘라 둔 프사 RGBA. `key` 는 관문이 준 사진의 판(올린 그림 판·공급자 주소)이다.
@@ -78,6 +80,9 @@ fn readable(error: &str) -> String {
         "weak_password" => format!("비밀번호는 {}자 이상으로 해 주세요", kasa_identity::relay_auth::MIN_PASSWORD_CHARS),
         "rate_limited" => "시도가 많았어요. 잠시 뒤 다시 해 주세요".into(),
         "no_password" => "Google·GitHub 로 만든 계정이라 비밀번호가 없어요".into(),
+        "invalid_email" => "복구 이메일 주소를 확인해 주세요".into(),
+        "mail_unavailable" => "확인 메일을 보내지 못했어요. 잠시 뒤 다시 시도해 주세요".into(),
+        "recovery_unavailable" => "이 서버는 비밀번호 찾기를 아직 켜지 않았어요".into(),
         "invalid_nickname" => "닉네임은 40자까지예요".into(),
         "not_an_image" | "too_large" | "unreadable_image" => "PNG·JPEG·WebP 사진을 골라 주세요".into(),
         "update_required" => "관문이 이 기능을 아직 몰라요. 관문 업데이트가 필요해요".into(),
@@ -118,6 +123,7 @@ impl State {
 
     pub(crate) fn hide(&mut self) {
         self.form = None;
+        self.new_login.clear();
         self.new_password.clear();
         self.new_password2.clear();
     }
@@ -347,6 +353,10 @@ impl App {
                         SettingsInput::DeviceAccountNewLogin
                     }
                     Form::Password => SettingsInput::DeviceAccountPassword,
+                    Form::RecoveryEmail => {
+                        profile.new_login = profile.data["recovery_email"].as_str().unwrap_or("").into();
+                        SettingsInput::DeviceAccountNewLogin
+                    }
                 };
                 self.native_settings_focus(field);
             }
@@ -392,6 +402,21 @@ impl App {
                     self.device_account.profile.run(move || {
                         call(serde_json::json!({"op":"login_change","login":login,"password":password}),
                             "로그인 아이디를 바꿨어요. 다음 로그인부터 새 아이디를 써요")
+                    });
+                }
+            }
+            Act::SendRecoveryEmail => {
+                let email = account.profile.new_login.trim().to_string();
+                if email.is_empty() || account.password.is_empty() {
+                    account.profile.message = Some(("복구 이메일과 지금 비밀번호를 입력해 주세요".into(), true));
+                } else {
+                    let password = std::mem::take(&mut account.password);
+                    self.native_settings_blur();
+                    self.device_account.profile.run(move || {
+                        kasa_device::device_auth::handle(&serde_json::json!({
+                            "op":"recovery_email", "email":email, "password":password
+                        })).map(|_| (serde_json::Value::Null, "확인 링크를 보냈어요. 메일에서 주소를 확인해 주세요".into()))
+                            .map_err(|error| error.to_string())
                     });
                 }
             }
@@ -658,7 +683,29 @@ pub(super) fn paint_methods(
         flow_buttons(g, s, hits, x + 26.0, y, w - 26.0, &buttons);
     }
 
+    if v.data["can_manage_recovery"] == true && v.form.is_none() && !v.busy {
+        let label = "복구 이메일";
+        let buttons = [(label, act(Act::Open(Form::RecoveryEmail)), false)];
+        flow_buttons(g, s, hits, x, y, w, &buttons);
+        if let Some(email) = v.data["recovery_email"].as_str() {
+            let email = fit(g, email, w, 10.5, false);
+            draw_text(g, x, *y + 4.0, &email, 10.5, theme::text_dim(), false);
+            *y += ROW_H;
+        }
+    }
+
     match v.form {
+        Some(Form::RecoveryEmail) => {
+            text_field(g, s, hits, caret, x, *y, w, "복구 이메일 주소", &v.new_login,
+                SettingsInput::DeviceAccountNewLogin, s.settings_caret, false);
+            *y += ROW_H;
+            text_field(g, s, hits, caret, x, *y, w, "지금 비밀번호", &account.password_mask,
+                SettingsInput::DeviceAccountPassword, s.settings_caret, false);
+            *y += ROW_H;
+            if !v.busy {
+                flow_buttons(g, s, hits, x, y, w, &[("확인 링크 보내기", act(Act::SendRecoveryEmail), true), ("취소", act(Act::Close), false)]);
+            }
+        }
         Some(Form::Login) => {
             text_field(g, s, hits, caret, x, *y, w, "새 아이디", &v.new_login,
                 SettingsInput::DeviceAccountNewLogin, s.settings_caret, false);

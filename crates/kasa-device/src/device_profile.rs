@@ -81,6 +81,13 @@ pub(super) async fn handle(op: &str, params: &Value) -> anyhow::Result<Value> {
     let value = match op {
         "profile" => send(http.get(url("")), &credential).await?,
         "account_delete" => return delete_account(&credential, params["password"].as_str()).await,
+        "recovery_email" => send(
+            http.post(url("/recovery-email")).json(&json!({
+                "email": params["email"].as_str().unwrap_or(""),
+                "password": params["password"].as_str().unwrap_or(""),
+            })),
+            &credential,
+        ).await?,
         "profile_update" => {
             let mut body = serde_json::Map::new();
             for name in ["nickname", "avatar"] {

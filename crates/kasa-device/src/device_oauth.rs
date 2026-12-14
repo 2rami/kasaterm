@@ -183,7 +183,8 @@ pub(super) async fn providers() -> anyhow::Result<Value> {
     };
     // Whether linking GitHub from settings also brings its work permissions. Google links sign-in only.
     let connect = json!({"github":value["redirect_login"] == true && value["connect"]["github"] == true});
-    Ok(json!({"state":state,"providers":providers,"connect":connect}))
+    Ok(json!({"state":state,"providers":providers,"connect":connect,
+        "password_recovery":value["password_recovery"] == true}))
 }
 
 pub(super) async fn start(params: &Value) -> anyhow::Result<Value> {

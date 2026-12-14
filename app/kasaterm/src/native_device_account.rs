@@ -39,6 +39,7 @@ pub(crate) enum Action {
     ReviewPrRequests,
     OpenTerms,
     OpenPrivacy,
+    OpenRecovery,
     Op(op::Act),
     Profile(profile::Act),
 }
@@ -390,6 +391,7 @@ impl App {
         let action = match (field, form) {
             (SettingsInput::DeviceAccountNickname, _) => Action::Profile(Act::SaveNickname),
             (SettingsInput::DeviceAccountPassword, Some(Form::Login)) => Action::Profile(Act::SaveLogin),
+            (SettingsInput::DeviceAccountPassword, Some(Form::RecoveryEmail)) => Action::Profile(Act::SendRecoveryEmail),
             (SettingsInput::DeviceAccountNewPassword2, _) => Action::Profile(Act::SavePassword),
             _ => Action::Login,
         };
@@ -404,6 +406,14 @@ impl App {
         };
         if let Some(url) = legal_url {
             crate::chrome::open_url_in_browser(url);
+            return;
+        }
+        if action == Action::OpenRecovery {
+            if self.device_account.providers["password_recovery"] == true {
+                if let Some(gateway) = kasa_device::mobile::gateway().filter(|url| kasa_identity::oauth_accounts::valid_origin(url)) {
+                    crate::chrome::open_url_in_browser(&format!("{gateway}/relay/recovery"));
+                }
+            }
             return;
         }
         if let Action::Op(act) = action {
@@ -432,7 +442,7 @@ impl App {
             action => action,
         };
         match action {
-            Action::OpenTerms | Action::OpenPrivacy => unreachable!(),
+            Action::OpenTerms | Action::OpenPrivacy | Action::OpenRecovery => unreachable!(),
             Action::OpenLogin => {
                 self.device_account.refresh();
                 if self.device_account.account.is_empty() {
@@ -752,6 +762,13 @@ pub(super) fn paint(
         *y += 24.0;
         if v.form {
             password_form(g, s, hits, caret, x, y, w, v, "로그인", Action::Cancel);
+            if v.providers["password_recovery"] == true {
+                let label = "비밀번호 찾기";
+                let width = (g.measure_chrome_text(label, 12.0, false) + 32.0).min(w);
+                button(g, s, hits, (x, *y, width, CTL_H), label,
+                    Target::Setting(SettingsAction::DeviceAccount(Action::OpenRecovery)), false);
+                *y += ROW_H;
+            }
         } else {
             let label = "아이디로 로그인";
             let bw = (g.measure_chrome_text(label, 12.0, false) + 32.0).min(w);

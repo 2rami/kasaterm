@@ -13,6 +13,7 @@ import 'controls.dart';
 import 'delete_account.dart';
 import 'legal_links.dart';
 import 'oauth_sheet.dart';
+import 'recovery_email.dart';
 import 'settings_glyph.dart';
 import 'work_permissions.dart';
 
@@ -73,6 +74,14 @@ class _AccountSettingsScreenState extends State<AccountSettingsScreen> {
     } finally {
       api.close();
     }
+  }
+
+  Future<void> _editRecoveryEmail(AccountProfile profile) async {
+    final sent = await showRecoveryEmailSheet(context, profile: profile, api: widget.api);
+    if (sent != true || !mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+      content: Text('확인 링크를 보냈어요. 메일에서 주소를 확인해 주세요.'),
+    ));
   }
 
   Future<void> _deleteAccount() async {
@@ -152,6 +161,19 @@ class _AccountSettingsScreenState extends State<AccountSettingsScreen> {
                 detail: _profile?.login,
               ),
             SettingsGroup(title: '로그인 방법', children: _loginRows(snap.data?.enabled ?? const [])),
+            if (_profile case final profile? when profile.canManageRecovery)
+              SettingsGroup(
+                children: [
+                  SettingsRow(
+                    key: const Key('recovery-email'),
+                    icon: Icons.email_outlined,
+                    title: '복구 이메일',
+                    subtitle: profile.recoveryEmail ?? '비밀번호를 찾을 이메일을 등록해요',
+                    chevron: true,
+                    onTap: () => unawaited(_editRecoveryEmail(profile)),
+                  ),
+                ],
+              ),
             SettingsGroup(
               title: '일 권한',
               children: [

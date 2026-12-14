@@ -93,6 +93,24 @@ shared publications and their server-side forks. The worker resumes pending requ
 restart. The completed audit record keeps the hashed receipt, timestamps and the number of
 unconfirmed provider revocations.
 
+## Password recovery
+
+Password accounts can register a recovery address in account settings. The gateway checks
+the current password, sends a verification link and keeps the previous address until the new
+one is verified. OAuth-only accounts use the recovery process of their login provider.
+
+The **비밀번호 찾기** action on mobile and desktop opens `/relay/recovery`. Enter the login ID
+to request a message at its verified address. The public response is the same for all IDs.
+Verification links expire in 30 minutes and password reset links in 15 minutes. The link
+secret is carried in the browser fragment and submitted in a same-origin POST. The database
+keeps its digest. Resetting consumes the link, changes the password and revokes the account's
+device credentials in one transaction.
+
+The SQLite gateway enables sending when `KASA_RESEND_API_KEY` is configured.
+`KASA_RECOVERY_FROM` defaults to `accounts@auth.kasa.page` and `KASA_RECOVERY_ORIGIN` to
+`https://kasaterm.kasa.page`. Store the sending key in the private relay environment file and
+use a verified sender with link tracking disabled. [Resend domain setup](https://resend.com/docs/dashboard/domains/introduction)
+
 ## Client API
 
 - `GET /relay/oauth/providers` returns public provider availability, whether new sign-up is allowed, and `redirect_login: true` when the relay supports redirect login. Clients use the typed-code flow against relays without it.

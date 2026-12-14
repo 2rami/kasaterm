@@ -1,0 +1,62 @@
+:root {
+  color-scheme: light dark;
+  font-family: system-ui, sans-serif;
+  line-height: 1.5;
+  background: Canvas;
+  color: CanvasText;
+}
+
+body {
+  margin: 0;
+  padding: clamp(20px, 8vw, 80px) 20px;
+}
+
+main {
+  max-width: 400px;
+  margin-inline: auto;
+  padding: clamp(20px, 5vw, 32px);
+  border: 1px solid color-mix(in srgb, CanvasText 18%, transparent);
+  border-radius: 16px;
+}
+
+.brand {
+  margin: 0 0 8px;
+  color: LinkText;
+  font-weight: 650;
+}
+
+h1 {
+  margin: 0;
+  font-size: 1.75rem;
+  line-height: 1.25;
+}
+
+p {
+  margin: 12px 0;
+}
+
+form:not([hidden]) {
+  display: grid;
+  gap: 10px;
+  margin-top: 24px;
+}
+
+input, button {
+  min-height: 44px;
+  padding: 8px 12px;
+  box-sizing: border-box;
+  border: 1px solid color-mix(in srgb, CanvasText 25%, transparent);
+  border-radius: 8px;
+  font: inherit;
+}
+
+button {
+  margin-top: 8px;
+  color: white;
+  background: #304eae;
+  cursor: pointer;
+}
+
+button:disabled {
+  opacity: .6;
+}
