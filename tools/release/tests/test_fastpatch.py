@@ -1907,8 +1907,14 @@ class LocalSigningRepoTests(unittest.TestCase):
         self.assertIn('APP_ENTITLEMENTS="$ROOT/scripts/kasaterm.entitlements"', self.bake)
         self.assertIn('APP_SIGN_ARGS+=(--entitlements "$APP_ENTITLEMENTS")', self.bake)
         ent = plistlib.loads((REPO / "scripts/kasaterm.entitlements").read_bytes())
-        self.assertEqual(ent, {"com.apple.security.device.audio-input": True, "com.apple.security.automation.apple-events": True})
-        self.assertIn("NSMicrophoneUsageDescription", self.bake)
+        self.assertEqual(ent, {key: True for key in (
+            "com.apple.security.device.audio-input", "com.apple.security.device.camera",
+            "com.apple.security.automation.apple-events", "com.apple.security.personal-information.addressbook",
+            "com.apple.security.personal-information.calendars", "com.apple.security.personal-information.location",
+            "com.apple.security.personal-information.photos-library")})
+        for key in ("NSMicrophoneUsageDescription", "NSCameraUsageDescription", "NSAppleEventsUsageDescription",
+                    "NSLocalNetworkUsageDescription", "NSContactsUsageDescription", "NSCalendarsFullAccessUsageDescription"):
+            self.assertIn(key, self.bake)
 
 
 class PreviewReleaseTests(LocalFixture):

@@ -282,7 +282,37 @@ cat > "$APP/Contents/Info.plist" <<PLIST
          정상 크기의 무음 wav, ffmpeg avfoundation 은 SIGABRT). 권한 팝업도 안 뜨고
          시스템 설정 마이크 목록에 앱이 아예 안 나타나 사용자가 켤 방법조차 없다. -->
     <key>NSMicrophoneUsageDescription</key>
-    <string>kasaterm 이 회의 녹음과 음성 입력을 위해 마이크를 사용합니다.</string>
+    <string>kasaterm 이 회의 녹음과 음성 입력을 위해 마이크를 사용합니다. 칸에서 실행한 녹음 도구도 이 권한을 씁니다.</string>
+    <!-- 칸 안 프로그램의 개인정보 접근은 TCC 가 kasaterm 에게 묻는다. 문구(와 hardened runtime 권한)가 없으면
+         팝업 없이 거절되거나 프로세스가 죽고, 시스템 설정 목록에도 안 떠서 사람이 켤 방법이 없다. -->
+    <key>NSAppleEventsUsageDescription</key>
+    <string>kasaterm 칸에서 실행한 프로그램(osascript 등)이 다른 앱을 조종하려 합니다. kasaterm 이 스스로 보내는 명령은 아닙니다.</string>
+    <key>NSCameraUsageDescription</key>
+    <string>kasaterm 칸에서 실행한 프로그램이 카메라를 쓰려 합니다. kasaterm 자체는 카메라를 쓰지 않습니다.</string>
+    <key>NSAudioCaptureUsageDescription</key>
+    <string>kasaterm 칸에서 실행한 프로그램이 이 Mac 의 소리를 녹음하려 합니다.</string>
+    <key>NSLocationUsageDescription</key>
+    <string>kasaterm 칸에서 실행한 프로그램이 현재 위치를 알려 합니다. kasaterm 자체는 위치를 기록하지 않습니다.</string>
+    <key>NSLocationWhenInUseUsageDescription</key>
+    <string>kasaterm 칸에서 실행한 프로그램이 현재 위치를 알려 합니다. kasaterm 자체는 위치를 기록하지 않습니다.</string>
+    <key>NSContactsUsageDescription</key>
+    <string>kasaterm 칸에서 실행한 프로그램이 연락처를 읽으려 합니다.</string>
+    <key>NSCalendarsUsageDescription</key>
+    <string>kasaterm 칸에서 실행한 프로그램이 캘린더를 읽으려 합니다.</string>
+    <key>NSCalendarsFullAccessUsageDescription</key>
+    <string>kasaterm 칸에서 실행한 프로그램이 캘린더를 읽고 바꾸려 합니다.</string>
+    <key>NSCalendarsWriteOnlyAccessUsageDescription</key>
+    <string>kasaterm 칸에서 실행한 프로그램이 캘린더에 일정을 더하려 합니다.</string>
+    <key>NSRemindersUsageDescription</key>
+    <string>kasaterm 칸에서 실행한 프로그램이 미리 알림을 읽으려 합니다.</string>
+    <key>NSRemindersFullAccessUsageDescription</key>
+    <string>kasaterm 칸에서 실행한 프로그램이 미리 알림을 읽고 바꾸려 합니다.</string>
+    <key>NSPhotoLibraryUsageDescription</key>
+    <string>kasaterm 칸에서 실행한 프로그램이 사진 보관함을 쓰려 합니다.</string>
+    <key>NSBluetoothAlwaysUsageDescription</key>
+    <string>kasaterm 칸에서 실행한 프로그램이 블루투스를 쓰려 합니다.</string>
+    <key>NSLocalNetworkUsageDescription</key>
+    <string>kasaterm 이 같은 네트워크의 내 기기를 찾고 잇는 데 씁니다. 칸에서 실행한 프로그램도 이 권한으로 로컬 기기에 붙습니다.</string>
     <key>NSRequiresAquaSystemAppearance</key>
     <false/>
     <key>SUFeedURL</key>
