@@ -5,13 +5,14 @@
 
     python3 scripts/installer-art.py
 
-색은 DESIGN.md 클린 블루(바탕 #F5FAFE→#EAF3FC, 글자 #15294A, 강조 #2F6FD4). 글꼴은 macOS 의 Apple SD Gothic Neo.
+색은 DESIGN.md 클린 블루(바탕 #F5FAFE→#EAF3FC, 글자 #15294A, 강조 #2F6FD4). DMG 는 design.md 다음 방향인 「비에 젖은 유리」 —
+하늘색 바탕·유리 판(호박색은 앱 아이콘의 우산이 맡는다). 글꼴은 macOS 의 Apple SD Gothic Neo.
 """
 from pathlib import Path
 import subprocess
 import tempfile
 
-from PIL import Image, ImageDraw, ImageFilter, ImageFont
+from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
 
 ROOT = Path(__file__).resolve().parent.parent
 ICON = ROOT / "assets" / "AppIcon.png"
@@ -121,33 +122,65 @@ def banner():
     return img.convert("RGB")
 
 
+def screen_glow(img, center, radius, color, strength):
+    """번진 빛 한 점을 스크린 합성으로 얹는다 — 알파로 섞으면 하늘색과 호박색이 회색으로 탁해진다."""
+    layer = Image.new("RGB", img.size, (0, 0, 0))
+    cx, cy = center
+    tint = tuple(round(c * strength) for c in color)
+    ImageDraw.Draw(layer).ellipse((cx - radius, cy - radius, cx + radius, cy + radius), fill=tint)
+    lit = ImageChops.screen(img.convert("RGB"), layer.filter(ImageFilter.GaussianBlur(radius * 0.5)))
+    return lit.convert("RGBA")
+
+
+DMG_W, DMG_H, DMG_ICON = 660, 400, 128
+DMG_SLOTS = ((170, 215), (490, 215))
+# 다크 모드 Finder 는 아이콘 이름을 흰 글씨로, 라이트 모드는 검은 글씨로 쓴다. 이름 자리의 밝기(상대 휘도)를 0.18 근처에 두면
+# 둘 다 4.5:1 언저리로 읽힌다 — 예전 밝은 바탕은 다크 모드에서 흰 이름이 사라졌다.
+DMG_TOP, DMG_BOTTOM = (62, 104, 176), (56, 96, 166)
+
+
 def dmg_background(scale):
-    """DMG 창(660×400) 바탕 — 아이콘 자리는 앱 (170, 228)·Applications (490, 228), 크기 112."""
-    w, h = 660 * scale, 400 * scale
-    img = vertical((w, h), PAPER, WASH).convert("RGBA")
-    d = ImageDraw.Draw(img)
+    """DMG 창(660×400) 바탕 — 비에 젖은 유리. 두 칸 판 위에 앱·Applications(아이콘 128, 자리는 DMG_SLOTS).
+    아래 30px 은 Finder 제목줄 높이에 따라 잘릴 수 있어 그림 없이 바탕만 둔다."""
     s = scale
-    mark = 26 * s
-    mx, my = 32 * s, 30 * s
-    d.rounded_rectangle((mx, my, mx + mark, my + mark), 8 * s, fill=ACCENT)
-    umbrella(d, mx + mark / 2, my + mark * 0.52, 7.5 * s, (255, 255, 255), max(2, round(1.7 * s)))
-    spaced(d, (mx + mark + 10 * s, my + 4 * s), "KASATERM", font(14 * s), INK, 1.4 * s)
-    title = font(22 * s)
+    w, h = DMG_W * s, DMG_H * s
+    img = vertical((w, h), DMG_TOP, DMG_BOTTOM).convert("RGBA")
+    img = screen_glow(img, (40 * s, -20 * s), 170 * s, (150, 196, 244), 0.14)
+    d = ImageDraw.Draw(img)
+    mark = 24 * s
+    mx, my = 28 * s, 22 * s
+    d.rounded_rectangle((mx, my, mx + mark, my + mark), 7 * s, fill=(255, 255, 255, 235))
+    umbrella(d, mx + mark / 2, my + mark * 0.52, 7 * s, ACCENT, max(2, round(1.6 * s)))
+    spaced(d, (mx + mark + 9 * s, my + 3 * s), "KASATERM", font(13 * s), (255, 255, 255), 1.4 * s)
+    title = font(20 * s)
     msg = "Applications 폴더로 끌어다 놓으면 설치돼요"
     tw = d.textlength(msg, font=title)
-    d.text(((w - tw) / 2, 78 * s), msg, font=title, fill=INK)
-    hint = font(13 * s, "Medium")
+    d.text(((w - tw) / 2, 52 * s), msg, font=title, fill=(255, 255, 255))
+    hint = font(12 * s, "Medium")
     sub = "설치한 뒤에는 이 창을 닫고 디스크를 꺼내도 돼요"
     hw = d.textlength(sub, font=hint)
-    d.text(((w - hw) / 2, 112 * s), sub, font=hint, fill=MUTE)
-    y = 228 * s
-    x0, x1 = 252 * s, 404 * s
-    dash, gap = 10 * s, 8 * s
-    x = x0
-    while x < x1 - 18 * s:
-        d.line((x, y, min(x + dash, x1 - 18 * s), y), fill=ACCENT, width=round(3 * s))
-        x += dash + gap
-    d.polygon([(x1, y), (x1 - 18 * s, y - 11 * s), (x1 - 18 * s, y + 11 * s)], fill=ACCENT)
+    d.text(((w - hw) / 2, 81 * s), sub, font=hint, fill=(232, 241, 252))
+    panels = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    shade = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    pd, sd = ImageDraw.Draw(panels), ImageDraw.Draw(shade)
+    half_w, top, bottom = 126, 108, 346
+    for cx, _ in DMG_SLOTS:
+        box = ((cx - half_w) * s, top * s, (cx + half_w) * s, bottom * s)
+        sd.rounded_rectangle((box[0], box[1] + 8 * s, box[2], box[3] + 8 * s), 26 * s, fill=(16, 38, 80, 60))
+        pd.rounded_rectangle(box, 26 * s, fill=(255, 255, 255, 50), outline=(255, 255, 255, 120), width=max(1, round(1.2 * s)))
+    img.alpha_composite(shade.filter(ImageFilter.GaussianBlur(12 * s)))
+    img.alpha_composite(panels)
+    d = ImageDraw.Draw(img)
+    y = DMG_SLOTS[0][1] * s
+    x0, x1 = 312 * s, 348 * s
+    head = 9 * s
+    arrow = dict(fill=(255, 255, 255, 235), width=round(3.4 * s))
+    d.line((x0, y, x1, y), **arrow)
+    d.line((x1 - head, y - head, x1, y), **arrow)
+    d.line((x1 - head, y + head, x1, y), **arrow)
+    for px, py in ((x0, y), (x1, y), (x1 - head, y - head), (x1 - head, y + head)):
+        r = 1.7 * s
+        d.ellipse((px - r, py - r, px + r, py + r), fill=(255, 255, 255, 235))
     return img.convert("RGB")
 
 
