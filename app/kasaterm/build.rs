@@ -26,11 +26,21 @@ fn main() {
     // Windows: stamp the app icon into the exe so the taskbar / Start menu /
     // installer use it instead of the generic default. rc.exe (MSVC) does the
     // embed; a missing toolchain just warns rather than failing the build.
+    // 회사·저작권·원래 이름이 비면 작업 관리자·방화벽·SmartScreen 창에 게시자와 설명이 빈칸으로 뜬다.
+    // 매니페스트가 없으면 Windows 10/11 지원 선언·긴 경로·공용 컨트롤 v6(대화상자 모양)이 빠진다.
     #[cfg(windows)]
     {
         println!("cargo:rerun-if-changed=../../assets/app.ico");
+        println!("cargo:rerun-if-changed=../../assets/windows/kasaterm.manifest");
         let mut res = winresource::WindowsResource::new();
-        res.set_icon("../../assets/app.ico");
+        res.set_icon("../../assets/app.ico")
+            .set("CompanyName", "momewomo")
+            .set("FileDescription", "kasaterm")
+            .set("ProductName", "kasaterm")
+            .set("InternalName", "kasaterm")
+            .set("OriginalFilename", "kasaterm.exe")
+            .set("LegalCopyright", "Copyright (c) 2026 2rami. MIT License.")
+            .set_manifest_file("../../assets/windows/kasaterm.manifest");
         if let Err(e) = res.compile() {
             println!("cargo:warning=winresource icon embed failed: {e}");
         }
