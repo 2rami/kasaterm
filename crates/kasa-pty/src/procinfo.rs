@@ -88,11 +88,25 @@ fn parse_argv0(raw: &[u8]) -> Option<String> {
 #[cfg(unix)]
 pub(crate) fn comm_name(comm: &str) -> String {
     let comm = comm.split_whitespace().collect::<Vec<_>>().join(" ");
-    std::path::Path::new(&comm)
-        .file_name()
-        .and_then(|s| s.to_str())
-        .unwrap_or(&comm)
-        .to_string()
+    let path = std::path::Path::new(&comm);
+    if is_claude_release(path) {
+        return "claude".to_string();
+    }
+    path.file_name().and_then(|s| s.to_str()).unwrap_or(&comm).to_string()
+}
+
+/// Claude Code 설치본의 실제 실행 파일(`…/claude/versions/2.1.346`). 사람이 치는 `claude` 는 이것을 가리키는
+/// 링크라 이름이 `claude` 로 남지만, Agent 도구의 팀원은 리더가 제 실행 파일 경로를 그대로 띄워 이름이 판 번호다 —
+/// 그대로 두면 하네스 판정이 팀원 칸을 셸로 보고 보드·미니맵에서 claude 를 놓친다(2026-12-14 팀원 칸 셋).
+#[cfg(unix)]
+fn is_claude_release(path: &std::path::Path) -> bool {
+    fn name(p: Option<&std::path::Path>) -> Option<&str> {
+        p?.file_name()?.to_str()
+    }
+    let versions = path.parent();
+    name(versions) == Some("versions")
+        && name(versions.and_then(|v| v.parent())) == Some("claude")
+        && name(Some(path)).is_some_and(|v| v.starts_with(|c: char| c.is_ascii_digit()) && v.contains('.'))
 }
 
 /// 프로세스 표(pid, ppid, 이름)를 커널에 바로 묻는다 — `ps -A -o pid=,ppid=,comm=` 를 띄우던 자리.
@@ -628,6 +642,14 @@ mod tests {
     fn comm_name_keeps_the_last_path_piece() {
         assert_eq!(comm_name("/Users/k/.local/bin/claude"), "claude");
         assert_eq!(comm_name("postgres: checkpointer "), "postgres: checkpointer");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn claude_release_binary_is_named_claude() {
+        assert_eq!(comm_name("/Users/k/.local/share/claude/versions/2.1.346"), "claude");
+        assert_eq!(comm_name("/opt/app/versions/2.1.346"), "2.1.346");
+        assert_eq!(comm_name("/Users/k/.local/share/claude/versions/latest"), "latest");
     }
 
     /// 커널 표가 `ps -A -o pid=,ppid=,comm=` 와 같은 답을 내는가 — 내 프로세스 전부를 견준다.
