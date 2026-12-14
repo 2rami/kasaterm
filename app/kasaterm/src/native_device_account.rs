@@ -34,6 +34,8 @@ pub(crate) enum Action {
     Signup,
     CancelChoice,
     ReviewPrRequests,
+    OpenTerms,
+    OpenPrivacy,
     Op(op::Act),
     Profile(profile::Act),
 }
@@ -371,6 +373,15 @@ impl App {
     }
 
     pub(crate) fn device_account_action(&mut self, action: Action) {
+        let legal_url = match action {
+            Action::OpenTerms => Some("https://kasa.page/terms/"),
+            Action::OpenPrivacy => Some("https://kasa.page/privacy/"),
+            _ => None,
+        };
+        if let Some(url) = legal_url {
+            crate::chrome::open_url_in_browser(url);
+            return;
+        }
         if let Action::Op(act) = action {
             self.op_approval_action(act);
             return;
@@ -397,6 +408,7 @@ impl App {
             action => action,
         };
         match action {
+            Action::OpenTerms | Action::OpenPrivacy => unreachable!(),
             Action::OpenLogin => {
                 self.device_account.refresh();
                 if self.device_account.account.is_empty() {
@@ -700,7 +712,26 @@ pub(super) fn paint(
     if let Some(message) = v.status["sync"]["message"].as_str() {
         info_slab(g, x, y, w, message);
     }
-    *y += 24.0;
+    *y += 8.0;
+    let mut bx = x;
+    for (label, action) in [
+        ("이용약관", Action::OpenTerms),
+        ("개인정보처리방침", Action::OpenPrivacy),
+    ] {
+        let label_width = crate::native_controls::button_width(
+            g, &crate::native_strings::text(label), CTL_H, false,
+        ).min(w);
+        if bx > x && bx + label_width > x + w {
+            bx = x;
+            *y += ROW_H;
+        }
+        button(
+            g, s, hits, (bx, *y, label_width, CTL_H), label,
+            Target::Setting(SettingsAction::DeviceAccount(action)), false,
+        );
+        bx += label_width + 8.0;
+    }
+    *y += ROW_H + 16.0;
 }
 
 fn provider_name(provider: Provider) -> &'static str {

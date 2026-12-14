@@ -392,6 +392,8 @@ fn english(value: &str) -> Option<&'static str> {
         "macOS 「동작 줄이기」에 따라 날씨를 정지 화면으로 표시합니다" => "Weather is still while Reduce Motion is on.",
         "Windows 「애니메이션 효과」 설정에 따라 날씨를 정지 화면으로 표시합니다" => "Weather is still while animation effects are off.",
         "PR 요청 확인" => "Review PR requests",
+        "이용약관" => "Terms of Service",
+        "개인정보처리방침" => "Privacy Policy",
         "기다리는 PR 요청이 없어요" => "No pending PR requests",
         "PR 요청을 가져오지 못했어요. 다시 시도해 주세요" => "Could not load PR requests. Try again.",
         "말풍선 표시" => "Show speech bubbles",

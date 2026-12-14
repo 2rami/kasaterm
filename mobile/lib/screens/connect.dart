@@ -8,6 +8,7 @@ import '../twins_loading.dart';
 import '../relay_account.dart';
 import '../look.dart';
 import 'controls.dart';
+import 'legal_links.dart';
 import 'oauth_sheet.dart';
 
 class ConnectScreen extends StatefulWidget {
@@ -300,6 +301,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
                     ),
                   ],
                   const SizedBox(height: 8),
+                  const LegalLinks(),
                   ExpansionTile(
                     title: const Text('고급 설정'),
                     tilePadding: EdgeInsets.zero,

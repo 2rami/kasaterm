@@ -10,6 +10,7 @@ import '../status_style.dart';
 import '../twins_loading.dart';
 import 'account_profile.dart';
 import 'controls.dart';
+import 'legal_links.dart';
 import 'oauth_sheet.dart';
 import 'settings_glyph.dart';
 import 'work_permissions.dart';
@@ -153,6 +154,7 @@ class _AccountSettingsScreenState extends State<AccountSettingsScreen> {
                 ),
               ],
             ),
+            const LegalLinks(),
           ],
         ),
       ),

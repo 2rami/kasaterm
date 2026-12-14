@@ -1,0 +1,56 @@
+:root {
+  color-scheme: light dark;
+  --text: #24344d;
+  --paper: #f8fafd;
+  --link: #2a63be;
+  --line: #c7d3e1;
+  font-family: system-ui, "Apple SD Gothic Neo", sans-serif;
+  line-height: 1.65;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --text: #e8eef5;
+    --paper: #242a33;
+    --link: #9cbbfa;
+    --line: #536176;
+  }
+}
+
+body {
+  color: var(--text);
+  background: var(--paper);
+  margin: 0 auto;
+  padding: 0 clamp(18px, 5vw, 40px);
+  max-width: 46rem;
+  overflow-wrap: anywhere;
+}
+
+a { color: var(--link); }
+a:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+
+.page-header, footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 1rem;
+  flex-wrap: wrap;
+}
+
+.page-header { border-block-end: 1px solid var(--line); }
+footer { border-block-start: 1px solid var(--line); justify-content: flex-start; margin-block-start: 2rem; }
+
+.page-header a, footer a {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: 44px;
+}
+
+.wordmark { font-weight: 750; letter-spacing: .07em; text-decoration: none; }
+h1 { font-size: clamp(1.9rem, 6vw, 2.75rem); line-height: 1.2; margin-block: 1.4rem .75rem; }
+h2 { font-size: 1.25rem; line-height: 1.35; margin-block: 1.75rem .45rem; }
+p, ul { margin-block: .5rem .85rem; }
+ul { padding-inline-start: 1.3rem; }
+li + li { margin-block-start: .42rem; }
+table { border-collapse: collapse; text-align: start; width: 100%; }
+th, td { padding: .5rem .6rem; border-block-end: 1px solid var(--line); text-align: start; vertical-align: top; }

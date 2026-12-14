@@ -9,6 +9,7 @@ import '../look.dart';
 import '../twins_loading.dart';
 import '../relay_account.dart';
 import 'controls.dart';
+import 'legal_links.dart';
 
 /// 시스템 로그인 창으로 [url] 을 열고, [scheme] 주소로 돌아온 순간 그 주소를 준다. 사람이 닫으면 null.
 typedef WebAuthenticate = Future<Uri?> Function(Uri url, String scheme);
@@ -287,6 +288,7 @@ class _OAuthSheetState extends State<_OAuthSheet> with WidgetsBindingObserver {
             onPressed: _busy ? null : () => unawaited(_answer(claim: false)),
             child: const Text('새 계정 만들기'),
           ),
+          const LegalLinks(),
         ],
         const SizedBox(height: 8),
         OutlinedButton(
