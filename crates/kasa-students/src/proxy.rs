@@ -25,6 +25,21 @@ use futures_util::StreamExt;
 const ANTHROPIC: &str = "https://api.anthropic.com";
 const RECOVERY_TIMEOUT: Duration = Duration::from_secs(8);
 
+/// 상류 주소. 격리 시험은 `KASATERM_PROXY_UPSTREAM` 으로 가짜 상류를 준다 — 루프백 http 만 받아, 이 값이 잘못
+/// 들어가도 칸의 토큰이 기계 밖으로 나가지 않는다.
+pub fn upstream_base() -> String {
+    std::env::var("KASATERM_PROXY_UPSTREAM")
+        .ok()
+        .filter(|url| loopback_http(url))
+        .unwrap_or_else(|| ANTHROPIC.to_string())
+}
+
+fn loopback_http(url: &str) -> bool {
+    let Some(rest) = url.strip_prefix("http://") else { return false };
+    let host = if rest.starts_with('[') { rest.split(']').next().map(|h| &h[1..]) } else { rest.split([':', '/']).next() };
+    matches!(host, Some("127.0.0.1" | "localhost" | "::1"))
+}
+
 trait RecoveryAdapter: Send + Sync {
     fn issue(&self, headers: &HeaderMap) -> Option<BoxFuture<'static, Option<HeaderValue>>>;
 }
@@ -517,12 +532,16 @@ fn gateway_log(pane: &str, method: &str, rest: &str, status: &str, ms: u128) {
         return;
     }
     static GATE: Mutex<()> = Mutex::new(());
-    let Some(home) =
-        std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"))
-    else {
+    // 설정 폴더를 가른 격리 실행은 로그도 그 곁에 쓴다 — 리그의 가짜 상류 줄이 사람의 로그에 섞이지 않게.
+    let isolated = std::env::var_os("KASATERM_SETTINGS_FILE")
+        .and_then(|file| std::path::PathBuf::from(file).parent().map(std::path::Path::to_path_buf));
+    let Some(dir) = isolated.or_else(|| {
+        std::env::var_os("HOME")
+            .or_else(|| std::env::var_os("USERPROFILE"))
+            .map(|home| std::path::PathBuf::from(home).join(".config/kasaterm"))
+    }) else {
         return;
     };
-    let dir = std::path::PathBuf::from(home).join(".config/kasaterm");
     let path = dir.join("gateway.log");
     let _g = GATE.lock();
     let _ = std::fs::create_dir_all(&dir);
@@ -622,52 +641,14 @@ impl BufferedResponse {
     }
 }
 
-/// 내장 HTTP 라우터가 호출자 출처를 증명해 넘기는 복구 가능 입구.
-pub async fn proxy_handler_with_recovery(
-    store: ConvStore,
-    client: reqwest::Client,
-    pane: String,
-    rest: String,
-    method: Method,
-    headers: HeaderMap,
-    body: Bytes,
-    direct_loopback: bool,
-) -> Response {
-    proxy_handler_inner(
-        store,
-        client,
-        pane,
-        rest,
-        method,
-        headers,
-        body,
-        direct_loopback,
-        &AgentChainRecovery,
-        ProxyConfig {
-            upstream: ANTHROPIC,
-            recovery_timeout: RECOVERY_TIMEOUT,
-        },
-    )
-    .await
-}
-
-async fn proxy_handler_inner(
-    store: ConvStore,
-    client: reqwest::Client,
-    pane: String,
-    rest: String,
-    method: Method,
-    headers: HeaderMap,
-    body: Bytes,
-    direct_loopback: bool,
-    recovery: &dyn RecoveryAdapter,
-    config: ProxyConfig<'_>,
-) -> Response {
+/// 메인 대화 요청이면 요청 본문의 대화를 칸 기록에 싣고 true — 그 응답 SSE 도 캡처한다. 앱 프록시와
+/// 쥐는 프로세스의 곁 기록(`held::begin`)이 같이 쓴다.
+fn capture_request(store: &ConvStore, pane: &str, method: &Method, rest: &str, body: &[u8]) -> bool {
     // 캡처: 실제 생성 호출(POST /v1/messages)이면서 **메인 대화**일 때만. count_tokens·
     // 프롬프트 제안·제목·요약 등 유틸 호출은 포워드만(응답 SSE 도 캡처 안 함 → capture).
     let mut capture = false;
     if method == Method::POST && rest == "v1/messages" {
-        if let Ok(v) = serde_json::from_slice::<serde_json::Value>(&body) {
+        if let Ok(v) = serde_json::from_slice::<serde_json::Value>(body) {
             // 캡처 판정 진단 — KASATERM_PROXY_DIAG 켜졌을 때만. 메인/보조 오분류
             // (nudge·요약 호출이 메인 대화로 새는 케이스)를 raw 로 잡으려 stderr 로.
             if std::env::var_os("KASATERM_PROXY_DIAG").is_some() {
@@ -696,7 +677,7 @@ async fn proxy_handler_inner(
                 let model = v.get("model").and_then(|m| m.as_str()).map(str::to_string);
                 let effort = effort_from_request(&v);
                 if let Ok(mut s) = store.lock() {
-                    let e = s.entry(pane.clone()).or_default();
+                    let e = s.entry(pane.to_string()).or_default();
                     e.turns = turns;
                     e.streaming.clear();
                     e.sse_buf.clear();
@@ -716,6 +697,52 @@ async fn proxy_handler_inner(
             }
         }
     }
+    capture
+}
+
+/// 내장 HTTP 라우터가 호출자 출처를 증명해 넘기는 복구 가능 입구.
+pub async fn proxy_handler_with_recovery(
+    store: ConvStore,
+    client: reqwest::Client,
+    pane: String,
+    rest: String,
+    method: Method,
+    headers: HeaderMap,
+    body: Bytes,
+    direct_loopback: bool,
+) -> Response {
+    let upstream = upstream_base();
+    proxy_handler_inner(
+        store,
+        client,
+        pane,
+        rest,
+        method,
+        headers,
+        body,
+        direct_loopback,
+        &AgentChainRecovery,
+        ProxyConfig {
+            upstream: &upstream,
+            recovery_timeout: RECOVERY_TIMEOUT,
+        },
+    )
+    .await
+}
+
+async fn proxy_handler_inner(
+    store: ConvStore,
+    client: reqwest::Client,
+    pane: String,
+    rest: String,
+    method: Method,
+    headers: HeaderMap,
+    body: Bytes,
+    direct_loopback: bool,
+    recovery: &dyn RecoveryAdapter,
+    config: ProxyConfig<'_>,
+) -> Response {
+    let capture = capture_request(&store, &pane, &method, &rest, &body);
 
     // 복구 표는 원요청 Bearer 가 어느 관리 계정·세대에 속했는지 I/O 없이 묶는다.
     // 첫 401 뒤 현재 선택 슬롯을 보고 추측하면 계정 전환 틈에 다른 계정 토큰을 보낼 수 있다.
@@ -1057,6 +1084,8 @@ mod tests {
         assert_eq!(c.streaming, "한글"); // 깨지지 않고 온전히 누적
     }
 }
+
+pub mod held;
 
 #[cfg(test)]
 mod recovery_tests;

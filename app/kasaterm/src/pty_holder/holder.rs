@@ -53,7 +53,12 @@ impl kasa_socket::backend::Backend for HolderBackend {
 /// 앱이 띄운 실행이 물려준 환경 가운데 여기서 쓰는 것만 남긴다. 칸 셸의 환경은 앱이 칸마다 넘긴다 —
 /// 남겨 두면 그것을 넘기지 않은 이름이 옛 앱 값으로 셸에 샌다. 스레드를 띄우기 전이라 지워도 안전하다.
 fn scrub_env() {
-    const KEEP: &[&str] = &["HOME", "USER", "LOGNAME", "SHELL", "PATH", "TMPDIR", "LANG", "KASATERM_SESSION_FILE"];
+    // 프록시·인증서 설정은 칸의 API 연결(`relay`)이 상류에 닿는 데 쓴다. 가짜 상류는 격리 시험만 준다(루프백만 받는다).
+    const KEEP: &[&str] = &[
+        "HOME", "USER", "LOGNAME", "SHELL", "PATH", "TMPDIR", "LANG", "KASATERM_SESSION_FILE", "KASATERM_PROXY_UPSTREAM",
+        "HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy", "NO_PROXY", "no_proxy",
+        "SSL_CERT_FILE", "SSL_CERT_DIR",
+    ];
     let drop: Vec<String> = std::env::vars_os()
         .filter_map(|(k, _)| k.into_string().ok())
         .filter(|k| !KEEP.contains(&k.as_str()) && !k.starts_with("LC_"))
@@ -66,6 +71,12 @@ fn scrub_env() {
 /// 판 갈아타기 동안 제어 요청을 한 줄로 세운다 — 넘기는 사이에 새로 띄운 셸이 목록에서 빠지면 옛 프로세스와
 /// 함께 죽는다.
 static CONTROL: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// 칸의 API 연결을 받는 중계(`kasa_students::proxy::held`). 붙은 칸의 `ANTHROPIC_BASE_URL` 이 이 포트다.
+static RELAY: std::sync::OnceLock<kasa_students::proxy::held::RelayHandle> = std::sync::OnceLock::new();
+
+/// 판을 넘긴 뒤 옛 중계가 흐르던 응답을 마저 흘리는 한도. 긴 생각을 거치는 응답도 몇 분이면 끝난다.
+const DRAIN_LIMIT: std::time::Duration = std::time::Duration::from_secs(15 * 60);
 
 /// `take_over` 면 같은 자리에 떠 있는 옛 쥐는 프로세스의 셸을 fd 째 넘겨받은 뒤 그 자리를 잇는다.
 pub(super) fn run(control: std::path::PathBuf, take_over: bool) {
@@ -102,10 +113,12 @@ pub(super) fn run(control: std::path::PathBuf, take_over: bool) {
         use std::os::unix::fs::PermissionsExt;
         let _ = std::fs::set_permissions(&staged, std::fs::Permissions::from_mode(0o600));
     }
+    let mut api_listener = None;
     let old = if take_over {
         match take_over_from(&control) {
-            Ok((n, old)) => {
-                eprintln!("[pty-holder] 옛 쥐는 프로세스에서 셸 {n}개를 넘겨받았다");
+            Ok((n, old, api)) => {
+                eprintln!("[pty-holder] 옛 쥐는 프로세스에서 셸 {n}개를 넘겨받았다(API 소켓 {})", if api.is_some() { "이어받음" } else { "없음" });
+                api_listener = api;
                 Some(old)
             }
             Err(e) => {
@@ -124,6 +137,20 @@ pub(super) fn run(control: std::path::PathBuf, take_over: bool) {
         return;
     }
     let owned = socket_inode(&control);
+    // 칸 환경의 API 주소는 셸이 뜰 때 박힌다. 넘겨받은 소켓이면 같은 포트라 옛 칸의 주소가 그대로 맞는다.
+    let api_listener = api_listener.or_else(|| std::net::TcpListener::bind(("127.0.0.1", 0)).ok());
+    if let (Some(listener), Some(dir)) = (api_listener, control.parent()) {
+        let link = kasa_students::proxy::held::Link {
+            dir: dir.to_path_buf(),
+            upstream: kasa_students::proxy::upstream_base(),
+        };
+        match kasa_students::proxy::held::spawn_relay(listener, link) {
+            Ok(relay) => {
+                let _ = RELAY.set(relay);
+            }
+            Err(e) => eprintln!("[pty-holder] API 중계를 못 열었다: {e}"),
+        }
+    }
     // 자리를 이은 뒤에야 옛 프로세스를 보낸다 — 먼저 보내면 그 사이 앱의 hello 가 빈 자리를 만나 셸을 버린다.
     if let Some(mut old) = old {
         let _ = writeln!(old, "{}", serde_json::json!({ "method": "exported", "params": {} }));
@@ -162,6 +189,7 @@ pub(super) fn run(control: std::path::PathBuf, take_over: bool) {
         "version": env!("CARGO_PKG_VERSION"),
         "build": super::build_id(),
         "handoff": HANDOFF,
+        "api_port": RELAY.get().map(|relay| relay.port()),
     });
     for stream in listener.incoming() {
         let Ok(stream) = stream else { continue };
@@ -191,10 +219,14 @@ fn serve(stream: std::os::unix::net::UnixStream, hello: &serde_json::Value) {
         let guard = CONTROL.lock().unwrap_or_else(|e| e.into_inner());
         let reply = match serde_json::from_str::<serde_json::Value>(&line) {
             Ok(req) if req["method"].as_str() == Some("export") => {
-                match export(&mut out, &mut reader, kept()) {
-                    // 셸은 넘겨받은 쪽이 쥔다. 소멸자를 돌리지 않고 끝내야 셸에 EOF 가 가지 않는다.
+                match export(&mut out, &mut reader, kept(), RELAY.get().map(|relay| relay.raw_fd())) {
+                    // 셸은 넘겨받은 쪽이 쥔다. 소멸자를 돌리지 않고 끝내야 셸에 EOF 가 가지 않는다. API 소켓도 넘겼으니
+                    // 새 연결은 다음 판이 받고, 이쪽은 흐르던 응답만 마저 흘린다.
                     Ok(n) => {
-                        eprintln!("[pty-holder] 셸 {n}개를 다음 판에 넘기고 끝낸다");
+                        eprintln!("[pty-holder] 셸 {n}개를 다음 판에 넘겼다 — 흐르던 API 응답을 마저 흘리고 끝낸다");
+                        if let Some(relay) = RELAY.get() {
+                            relay.drain(DRAIN_LIMIT);
+                        }
                         std::process::exit(0);
                     }
                     Err(e) => {
@@ -230,6 +262,7 @@ fn export(
     out: &mut std::os::unix::net::UnixStream,
     reader: &mut BufReader<std::os::unix::net::UnixStream>,
     sessions: Vec<(String, Arc<kasa_pty::PtySession>)>,
+    api: Option<std::os::fd::RawFd>,
 ) -> anyhow::Result<usize> {
     let fds = sessions
         .iter()
@@ -242,8 +275,9 @@ fn export(
     std::thread::sleep(std::time::Duration::from_millis(400));
     let rows: Vec<serde_json::Value> = sessions.iter().map(|(id, s)| exported_row(id, s)).collect();
     let sent = (|| -> anyhow::Result<()> {
-        writeln!(out, "{}", serde_json::json!({ "ok": true, "result": { "handoff": HANDOFF, "sessions": rows } }))?;
-        for fd in &fds {
+        let result = serde_json::json!({ "handoff": HANDOFF, "sessions": rows, "api": api.is_some() });
+        writeln!(out, "{}", serde_json::json!({ "ok": true, "result": result }))?;
+        for fd in fds.iter().chain(&api) {
             send_fd(out, *fd)?;
         }
         out.set_read_timeout(Some(std::time::Duration::from_secs(20)))?;
@@ -331,7 +365,9 @@ fn adopt(row: &serde_json::Value, fd: std::os::fd::OwnedFd) -> anyhow::Result<Ar
 }
 
 /// 옛 쥐는 프로세스에 `export` 를 청해 셸을 모두 넘겨받는다. 돌려주는 연결로 자리를 이었다는 답을 보낸다.
-fn take_over_from(control: &std::path::Path) -> anyhow::Result<(usize, std::os::unix::net::UnixStream)> {
+fn take_over_from(
+    control: &std::path::Path,
+) -> anyhow::Result<(usize, std::os::unix::net::UnixStream, Option<std::net::TcpListener>)> {
     use std::io::Read;
     let mut stream = std::os::unix::net::UnixStream::connect(control)?;
     stream.set_read_timeout(Some(std::time::Duration::from_secs(20)))?;
@@ -359,7 +395,11 @@ fn take_over_from(control: &std::path::Path) -> anyhow::Result<(usize, std::os::
         }
         return Err(e);
     }
-    Ok((adopted.len(), stream))
+    let api = match reply["result"]["api"].as_bool() {
+        Some(true) => Some(std::net::TcpListener::from(recv_fd(&stream)?)),
+        _ => None,
+    };
+    Ok((adopted.len(), stream, api))
 }
 
 fn send_fd(sock: &std::os::unix::net::UnixStream, fd: std::os::fd::RawFd) -> std::io::Result<()> {
@@ -572,6 +612,7 @@ mod tests {
     fn export_once(
         path: &std::path::Path,
         sessions: Vec<(String, Arc<kasa_pty::PtySession>)>,
+        api: Option<std::os::fd::RawFd>,
     ) -> std::thread::JoinHandle<anyhow::Result<usize>> {
         let listener = std::os::unix::net::UnixListener::bind(path).unwrap();
         std::thread::spawn(move || {
@@ -580,7 +621,7 @@ mod tests {
             let mut reader = BufReader::new(stream);
             let mut request = String::new();
             reader.read_line(&mut request)?;
-            export(&mut out, &mut reader, sessions)
+            export(&mut out, &mut reader, sessions, api)
         })
     }
 
@@ -602,9 +643,16 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("kt-handoff-{}", uuid::Uuid::new_v4().simple()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("c.sock");
-        let old = export_once(&path, vec![(id.clone(), before.clone())]);
-        let (n, mut ack) = take_over_from(&path).unwrap();
+        let api = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let api_port = api.local_addr().unwrap().port();
+        let old = export_once(&path, vec![(id.clone(), before.clone())], Some(std::os::fd::AsRawFd::as_raw_fd(&api)));
+        let (n, mut ack, taken) = take_over_from(&path).unwrap();
         assert_eq!(n, 1);
+        let taken = taken.expect("API 소켓도 넘어와야 한다");
+        assert_eq!(taken.local_addr().unwrap().port(), api_port, "칸 환경의 API 주소가 그대로 맞으려면 같은 포트여야 한다");
+        drop(api);
+        let _client = std::net::TcpStream::connect(("127.0.0.1", api_port)).unwrap();
+        assert!(taken.accept().is_ok(), "옛 쪽이 소켓을 닫아도 넘겨받은 쪽이 같은 포트로 받는다");
         writeln!(ack, "{}", serde_json::json!({ "method": "exported" })).unwrap();
         assert_eq!(old.join().unwrap().unwrap(), 1);
         let after = kasa_pty::lookup_session(&id).unwrap();
@@ -626,8 +674,8 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("kt-handoff-{}", uuid::Uuid::new_v4().simple()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("c.sock");
-        let old = export_once(&path, vec![(id.clone(), before.clone())]);
-        let (_, ack) = take_over_from(&path).unwrap();
+        let old = export_once(&path, vec![(id.clone(), before.clone())], None);
+        let (_, ack, _) = take_over_from(&path).unwrap();
         // 받는 쪽이 죽은 것과 같다 — 그 프로세스의 세션은 읽지도, 소멸자를 돌리지도 않고 사라진다.
         let dead = kasa_pty::lookup_session(&id).unwrap();
         dead.stop_reader();

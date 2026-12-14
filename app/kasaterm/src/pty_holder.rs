@@ -73,6 +73,8 @@ struct HolderInfo {
     build: String,
     /// 옛 판이 `export` 로 셸을 넘길 수 있는가.
     handoff: bool,
+    /// 칸의 API 연결을 받는 중계 포트. 옛 판엔 없다 — 그러면 칸은 예전처럼 앱 프록시로 간다.
+    api_port: Option<u16>,
 }
 
 impl HolderInfo {
@@ -84,6 +86,7 @@ impl HolderInfo {
             proto: v["proto"].as_u64().unwrap_or_default(),
             build: v["build"].as_str().unwrap_or_default().to_string(),
             handoff: v["handoff"].as_u64() == Some(1),
+            api_port: v["api_port"].as_u64().and_then(|p| u16::try_from(p).ok()),
         })
     }
 }
@@ -206,7 +209,7 @@ fn spawn_held(opts: &kasa_pty::PtyOptions) -> anyhow::Result<Arc<kasa_pty::PtySe
             "cwd": opts.cwd,
             "cols": opts.cols,
             "rows": opts.rows,
-            "env": shell_env(opts),
+            "env": shell_env(opts, info.api_port),
             "scrollback": opts.initial_scrollback,
         }),
     )?;
@@ -283,7 +286,7 @@ fn attach(
 /// 앱이 직접 띄웠을 때 셸이 받았을 환경을 그대로 만든다. `PtySession::start` 는 띄우는 **프로세스의**
 /// 환경에서 PATH 앞 shim·ZDOTDIR·칸 번호를 정하는데, 쥐는 프로세스의 환경은 그를 띄운 옛 앱 것이라
 /// 앱이 여기서 정해 넘긴다. TERM·TERM_PROGRAM 처럼 PTY 층이 스스로 정하는 이름은 넘기지 않는다.
-fn shell_env(opts: &kasa_pty::PtyOptions) -> Vec<(String, String)> {
+fn shell_env(opts: &kasa_pty::PtyOptions, api_port: Option<u16>) -> Vec<(String, String)> {
     const PTY_OWNED: &[&str] = &[
         "TERM", "TERM_PROGRAM", "TERM_PROGRAM_VERSION", "COLORTERM", "KASATERM_INLINE_IMAGE_SLOTS",
         "KASATERM_KITTY_IMAGES", "CLAUDE_CODE_FORCE_TERMINAL_IMAGES", "ITERM_SESSION_ID", "ITERM_PROFILE",
@@ -305,11 +308,56 @@ fn shell_env(opts: &kasa_pty::PtyOptions) -> Vec<(String, String)> {
         env.push(("CMUX_SOCKET_PATH".into(), alias));
     }
     env.extend(opts.env.iter().cloned());
+    if let Some(port) = api_port {
+        held_api_base(&mut env, port);
+    }
     env
+}
+
+/// 앱 프록시를 가리키던 칸의 API 주소(`http://127.0.0.1:<앱 포트>/p/<칸>`)를 쥐는 프로세스의 중계로 돌린다. 앱 포트는 앱을
+/// 다시 켤 때마다 바뀔 수 있고 그 사이엔 아무도 받지 않는다 — 중계는 쥐는 프로세스와 함께 살아 진행 중인 턴이 끊기지
+/// 않는다. 사람이 손수 준 다른 주소는 건드리지 않는다.
+fn held_api_base(env: &mut [(String, String)], port: u16) {
+    for (_, value) in env.iter_mut().filter(|(k, _)| k == "ANTHROPIC_BASE_URL") {
+        let pane = value.strip_prefix("http://127.0.0.1:").and_then(|rest| rest.split_once("/p/")).map(|(_, pane)| pane.to_string());
+        if let Some(pane) = pane {
+            *value = format!("http://127.0.0.1:{port}/p/{pane}");
+        }
+    }
+}
+
+/// 쥐는 프로세스의 중계가 앱을 찾는 자리를 적는다 — 앱 HTTP 포트(8765 를 못 잡은 앱은 켤 때마다 다르다)와, 곁 기록
+/// 요청이 이 앱의 쥐는 프로세스에서 왔다는 열쇠. 둘 다 세션 폴더의 0600 파일이다.
+pub(crate) fn announce_app() {
+    let (Some(dir), Ok(port)) = (holder_dir(), std::env::var("KASASPACE_MCP_PORT")) else { return };
+    if !(enabled() || dir.join("pty-holder.sock").exists()) {
+        return;
+    }
+    static SECRET: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    let secret = SECRET.get_or_init(|| {
+        let secret = uuid::Uuid::new_v4().simple().to_string();
+        kasa_students::proxy::held::set_secret(&secret);
+        secret
+    });
+    for (name, value) in [
+        (kasa_students::proxy::held::SECRET_FILE, secret.as_str()),
+        (kasa_students::proxy::held::APP_PORT_FILE, port.as_str()),
+    ] {
+        let path = dir.join(name);
+        if std::fs::read_to_string(&path).is_ok_and(|now| now == value) {
+            continue;
+        }
+        // 중계가 반쯤 쓴 파일을 읽지 않게 옆에 쓰고 이름을 바꿔 끼운다.
+        let staged = path.with_extension(format!("{}.tmp", std::process::id()));
+        if crate::socket::write_private_file(&staged, value.as_bytes()).is_ok() && std::fs::rename(&staged, &path).is_err() {
+            let _ = std::fs::remove_file(&staged);
+        }
+    }
 }
 
 #[cfg(unix)]
 fn point_app_alias() {
+    announce_app();
     let (Some(alias), Ok(target)) = (app_alias_path(), std::env::var("KASATERM_SOCKET_PATH")) else { return };
     if std::fs::read_link(&alias).is_ok_and(|now| now == std::path::Path::new(&target)) {
         return;
@@ -450,4 +498,21 @@ fn request_within(
     _wait: std::time::Duration,
 ) -> anyhow::Result<serde_json::Value> {
     anyhow::bail!("쥐는 프로세스는 아직 유닉스만 된다")
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn held_panes_send_api_calls_to_the_holder_relay_and_keep_a_hand_set_base() {
+        let mut env = vec![
+            ("ANTHROPIC_BASE_URL".to_string(), "http://127.0.0.1:53874/p/12".to_string()),
+            ("OTHER".to_string(), "http://127.0.0.1:53874/p/12".to_string()),
+        ];
+        super::held_api_base(&mut env, 61002);
+        assert_eq!(env[0].1, "http://127.0.0.1:61002/p/12");
+        assert_eq!(env[1].1, "http://127.0.0.1:53874/p/12", "다른 이름은 건드리지 않는다");
+        let mut custom = vec![("ANTHROPIC_BASE_URL".to_string(), "https://proxy.example/v1".to_string())];
+        super::held_api_base(&mut custom, 61002);
+        assert_eq!(custom[0].1, "https://proxy.example/v1", "사람이 준 주소는 그대로");
+    }
 }

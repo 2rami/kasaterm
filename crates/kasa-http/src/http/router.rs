@@ -281,6 +281,58 @@ pub fn spawn_http_server_at(
                         // 오판했다(2026-09-16 실측). 상류 한도는 상류가 판정하게 둔다.
                         .layer(axum::extract::DefaultBodyLimit::max(PROXY_BODY_LIMIT)),
                     )
+                    // 쥐는 프로세스가 상류로 직접 보내는 칸 요청의 곁 기록(캡처·첫 401 복구·사용량). 열쇠가 맞는 루프백
+                    // 호출만 받는다 — 새 토큰을 돌려주는 길이라서.
+                    .route(
+                        "/held-api/begin",
+                        axum::routing::post({
+                            let store = conv_store.clone();
+                            move |peer: Option<axum::extract::Extension<axum::extract::ConnectInfo<std::net::SocketAddr>>>,
+                                  via_uplink: Option<axum::extract::Extension<ViaUplink>>,
+                                  mobile_auth: Option<axum::extract::Extension<MobileAuth>>,
+                                  headers: HeaderMap,
+                                  body: Bytes| {
+                                let loopback = direct_loopback_proxy_caller(
+                                    peer.map(|peer| peer.0.0), via_uplink.is_some(), mobile_auth.is_some(), &headers,
+                                );
+                                kasa_students::proxy::held::begin(store.clone(), loopback, headers, body)
+                            }
+                        })
+                        .layer(axum::extract::DefaultBodyLimit::max(PROXY_BODY_LIMIT)),
+                    )
+                    .route(
+                        "/held-api/head",
+                        axum::routing::post(
+                            move |peer: Option<axum::extract::Extension<axum::extract::ConnectInfo<std::net::SocketAddr>>>,
+                                  via_uplink: Option<axum::extract::Extension<ViaUplink>>,
+                                  mobile_auth: Option<axum::extract::Extension<MobileAuth>>,
+                                  headers: HeaderMap,
+                                  body: Bytes| {
+                                let loopback = direct_loopback_proxy_caller(
+                                    peer.map(|peer| peer.0.0), via_uplink.is_some(), mobile_auth.is_some(), &headers,
+                                );
+                                kasa_students::proxy::held::head(loopback, headers, body)
+                            },
+                        ),
+                    )
+                    .route(
+                        "/held-api/body",
+                        axum::routing::post({
+                            let store = conv_store.clone();
+                            move |peer: Option<axum::extract::Extension<axum::extract::ConnectInfo<std::net::SocketAddr>>>,
+                                  via_uplink: Option<axum::extract::Extension<ViaUplink>>,
+                                  mobile_auth: Option<axum::extract::Extension<MobileAuth>>,
+                                  Query(q): Query<std::collections::HashMap<String, String>>,
+                                  headers: HeaderMap,
+                                  body: axum::body::Body| {
+                                let loopback = direct_loopback_proxy_caller(
+                                    peer.map(|peer| peer.0.0), via_uplink.is_some(), mobile_auth.is_some(), &headers,
+                                );
+                                let id = q.get("id").cloned().unwrap_or_default();
+                                kasa_students::proxy::held::body(store.clone(), loopback, headers, id, body)
+                            }
+                        }),
+                    )
                     // 폰이 같은 표식으로 다시 보낸 요청은 한 번만 — 자격 검사(아래 겹) 뒤에 표식을 잡는다.
                     .layer(axum::middleware::from_fn(replay::replay_mw))
                     // 부작용 있는 요청에 두르는 마지막 한 겹. 라우트마다 손으로

@@ -214,6 +214,8 @@ impl App {
             Ok(port) => {
                 eprintln!("[kasaspace-mcp] HTTP on 127.0.0.1:{port}");
                 std::env::set_var("KASASPACE_MCP_PORT", port.to_string());
+                // 앱 밖에서 산 칸의 API 중계가 다시 켠 이 앱을 찾는다 — 잡아 둔 요청이 여기서 풀린다.
+                crate::pty_holder::announce_app();
                 // 다른 기계가 `/version` 으로 묻는 빌드 표식 — 앱 build.rs 가 박은
                 // git 리비전. kasa-http 는 자기 것이 없어 여기서 넘긴다.
                 kasa_device::machines::set_build_id(env!("KASATERM_GIT_REV"));
