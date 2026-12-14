@@ -11,7 +11,7 @@ import tempfile
 import time
 import xml.etree.ElementTree as ET
 
-from tools.release import deps
+from tools.release import deps, update_manifest
 from tools.release.backend import ed25519_ok
 from tools.release.common import (CHANNEL_MANIFEST, FEED_PATHS, Refused, sha256_file,
                                   validate_channel_manifest, version_tuple)
@@ -81,7 +81,7 @@ class Candidate:
 
 
 class Publisher:
-    def __init__(self, repo, tag, channel, commit, candidates, *, remote="origin", openssl=None):
+    def __init__(self, repo, tag, channel, commit, candidates, *, remote="origin", openssl=None, signer=None):
         self.repo, self.tag, self.channel, self.commit = Path(repo), tag, channel, commit
         self.candidates, self.remote = tuple(candidates), remote
         if (not re.fullmatch(r"v\d+\.\d+\.\d+", tag or "") or channel not in ("stable", "preview")
@@ -100,6 +100,7 @@ class Publisher:
         if not tool.get("path"):
             raise Refused(tool["why"])
         self.openssl = tool["path"]
+        self.signer = signer
 
     def git(self, *args, data=None, extra=None, check=True):
         # CI의 피드 전용 push가 사용자/LFS hook을 실행하면 고정 산출물 밖의 작업까지 게시할 수 있다.
@@ -162,6 +163,11 @@ class Publisher:
                 or not isinstance(release.get("assets"), list) or any(not isinstance(asset, dict) for asset in release["assets"])):
             raise Refused("릴리스의 공개 상태·채널이 다르다")
         replacements = []
+        manifest_assets = {}
+        manifest_path = update_manifest.channel_path(self.channel)
+        if self.signer:
+            manifest_assets = self.signer.verify(self.file_at(base, manifest_path), self.channel, scratch)
+        staged_platforms = set()
         for candidate in self.candidates:
             suffix = ".dmg" if candidate.platform == "macos" else "-windows-x86_64.msi"
             name = f"kasaterm-{self.tag}{suffix}"
@@ -175,12 +181,40 @@ class Publisher:
             if not ed25519_ok(self.runner, self.openssl, public[1].strip(), value["signature"], candidate.asset, scratch):
                 raise Refused("appcast EdDSA 서명이 고정한 산출물과 다르다")
             relative = candidate.destination(self.channel)
-            previous = item(self.file_at(base, relative), empty=True)
+            previous_raw = self.file_at(base, relative)
+            previous = item(previous_raw, empty=True)
+            published_raw = candidate.raw
             if previous and version_tuple(previous["version"]) >= version_tuple(value["version"]):
-                if previous == value:
+                if previous != value:
+                    raise Refused(f"{relative}의 더 새 판이나 같은 판의 다른 파일을 덮을 수 없다")
+                published_raw = previous_raw
+            else:
+                replacements.append((relative, candidate.raw))
+            if self.signer:
+                platform = candidate.platform
+                name = update_manifest.PLATFORMS[platform]
+                staged_platforms.add(name)
+                manifest_assets[name] = update_manifest.artifact(published_raw, platform, self.commit, candidate.sha256)
+                mirror = update_manifest.appcast_path(self.channel, platform)
+                if self.file_at(base, mirror) != published_raw:
+                    replacements.append((mirror, published_raw))
+        if self.signer:
+            for platform, name in update_manifest.PLATFORMS.items():
+                if name in staged_platforms:
                     continue
-                raise Refused(f"{relative}의 더 새 판이나 같은 판의 다른 파일을 덮을 수 없다")
-            replacements.append((relative, candidate.raw))
+                legacy = self.file_at(base, FEED_PATHS[self.channel, platform])
+                if not item(legacy, empty=True):
+                    if name in manifest_assets:
+                        raise Refused("매니페스트에만 남은 플랫폼이 있다")
+                    continue
+                existing = manifest_assets.get(name)
+                mirror = self.file_at(base, update_manifest.appcast_path(self.channel, platform))
+                if (not existing or mirror != legacy
+                        or update_manifest.artifact(mirror, platform, existing["revision"], "sha256:" + existing["sha256"]) != existing):
+                    raise Refused("다른 플랫폼의 매니페스트와 기존 피드가 다르다")
+            signed = self.signer.sign(self.channel, manifest_assets, scratch)
+            if self.file_at(base, manifest_path) != signed:
+                replacements.append((manifest_path, signed))
         return replacements
 
     def commit_feeds(self, base, replacements, scratch):
@@ -247,6 +281,16 @@ class Publisher:
         expected = {candidate.destination(self.channel): item(candidate.raw) for candidate in self.candidates}
         if any(item(self.file_at(commit, path)) != value for path, value in expected.items()):
             raise Refused("게시 커밋의 피드가 검증한 후보와 다르다")
+        central = {}
+        if self.signer:
+            manifest = update_manifest.channel_path(self.channel)
+            central[manifest] = self.file_at(commit, manifest)
+            for candidate in self.candidates:
+                legacy = self.file_at(commit, candidate.destination(self.channel))
+                mirror = update_manifest.appcast_path(self.channel, candidate.platform)
+                if self.file_at(commit, mirror) != legacy:
+                    raise Refused("중앙 피드와 기존 피드가 다르다")
+                central[mirror] = legacy
         site = self.pages_api("GET")
         if (site.get("build_type") != "legacy" or site.get("source") != {"branch": "main", "path": "/docs"}
                 or site.get("html_url") != PAGES_URL):
@@ -287,6 +331,8 @@ class Publisher:
             if relevant and status == "built":
                 if any(item(self.file_at(built, path)) != value for path, value in expected.items()):
                     raise Refused("Pages가 빌드한 피드가 검증한 후보에서 바뀌었다")
+                if any(not value or self.file_at(built, path) != value for path, value in central.items()):
+                    raise Refused("Pages가 빌드한 중앙 피드·매니페스트가 검증한 값에서 바뀌었다")
                 matches = True
                 for path, value in expected.items():
                     url = PAGES_URL + path.removeprefix("docs/")
@@ -295,9 +341,13 @@ class Publisher:
                         matches = code == 200 and item(raw) == value and matches
                     except Refused:
                         matches = False
+                for path, value in central.items():
+                    url = PAGES_URL + path.removeprefix("docs/")
+                    code, raw = http.get(url, headers={"Cache-Control": "no-cache"}, timeout=15)
+                    matches = code == 200 and raw == value and matches
                 if matches:
                     return {"state": "deployed", "commit": built, "attempts": attempt,
-                            "feeds": [PAGES_URL + path.removeprefix("docs/") for path in expected]}
+                            "feeds": [PAGES_URL + path.removeprefix("docs/") for path in (*expected, *central)]}
             if attempt < attempts:
                 wait(delay)
         raise PagesUnfinished(f"Pages 배포·공개 피드 확인 {attempts}회 소진 — 피드 커밋은 유지되며 배포 완료가 아니다")
@@ -317,6 +367,7 @@ def main(argv=None):
     parser.add_argument("--msi-sha256")
     parser.add_argument("--attempts", type=int, default=5)
     parser.add_argument("--deploy-pages", action="store_true")
+    parser.add_argument("--sign-manifest", action="store_true")
     args = parser.parse_args(argv)
     try:
         candidates = []
@@ -328,7 +379,12 @@ def main(argv=None):
             if not all((args.windows, args.msi, args.msi_sha256)):
                 raise Refused("Windows 피드·산출물·검증 해시가 모두 필요하다")
             candidates.append(Candidate.read("windows", args.windows, args.msi, args.msi_sha256))
+        private = os.environ.pop(update_manifest.KEY_ENV, None)
         publisher = Publisher(args.repo, args.tag, args.channel, args.commit, candidates)
+        if args.sign_manifest:
+            if not private:
+                raise Refused(f"{update_manifest.KEY_ENV} 서명 키가 없다")
+            publisher.signer = update_manifest.Signer(publisher.openssl, private)
         result = publisher.publish(args.attempts)
         if args.deploy_pages:
             result["pages"] = publisher.deploy_pages(result)

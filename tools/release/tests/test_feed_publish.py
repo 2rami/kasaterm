@@ -8,7 +8,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from tools.release import backend, deps, feed_publish
+from tools.release import backend, deps, feed_publish, update_manifest
 from tools.release.backend import RealBackend
 from tools.release.common import CHANNEL_MANIFEST, Refused, channel_manifest, sha256_file
 from tools.release.proc import Result, Runner
@@ -25,6 +25,7 @@ def sh(repo, *args):
 def xml(version, signature, length, platform="macos"):
     suffix = ".dmg" if platform == "macos" else "-windows-x86_64.msi"
     return (f'<rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle"><channel><item>'
+            f'<pubDate>Mon, 14 Dec 2026 00:00:00 +0000</pubDate>'
             f'<sparkle:version>{version}</sparkle:version><enclosure length="{length}" '
             f'url="https://github.com/2rami/kasaterm/releases/download/v{version}/kasaterm-v{version}{suffix}" '
             f'sparkle:edSignature="{signature}"/></item></channel></rss>').encode()
@@ -121,6 +122,37 @@ class FeedPublishTests(unittest.TestCase):
         result = self.publisher.publish()
         self.assertEqual(result["state"], "published")
         self.assertEqual(self.remote_file("other.txt"), b"concurrent work")
+
+    def test_signed_publication_preserves_other_platform_and_is_idempotent(self):
+        signer = update_manifest.Signer(OPENSSL["path"], self.key.read_text(), self.public)
+        win_asset = self.root / "signed-windows.msi"
+        win_asset.write_bytes(b"previous MSI")
+        win_xml = xml("0.2.1", self.sign(win_asset), win_asset.stat().st_size, "windows")
+        directory = self.writer / "docs/kasaterm/preview"
+        directory.mkdir(parents=True)
+        (directory / "windows.xml").write_bytes(win_xml)
+        (self.writer / "docs/appcast-win-preview.xml").write_bytes(win_xml)
+        previous = update_manifest.artifact(win_xml, "windows", self.source, sha256_file(win_asset))
+        signed = signer.sign("preview", {"windows-amd64": previous}, self.root)
+        (directory.parent / "preview.json").write_bytes(signed)
+        self.commit("bootstrap")
+        sh(self.writer, "git", "push", "-q", "origin", "main")
+        self.publisher.signer = signer
+        result = self.publisher.publish()
+        self.assertEqual(result["state"], "published")
+        self.assertEqual(self.remote_file("docs/kasaterm/preview/macos.xml"), self.candidate.raw)
+        self.assertEqual(self.remote_file("docs/kasaterm/preview/windows.xml"), win_xml)
+        published = self.remote_file("docs/kasaterm/preview.json")
+        both = signer.verify(published, "preview", self.root)
+        self.assertEqual(both["windows-amd64"], previous)
+        self.assertEqual(both["darwin-arm64"]["version"], "0.2.2")
+        with self.assertRaises(Refused):
+            signer.verify(published, "stable", self.root)
+        envelope = json.loads(published)
+        envelope["payload"] = update_manifest.b64(b"changed")
+        with self.assertRaises(Refused):
+            signer.verify(update_manifest.encoded(envelope), "preview", self.root)
+        self.assertEqual(self.publisher.publish()["state"], "already_published")
 
     def test_single_race_is_recovered_in_same_invocation(self):
         push = self.publisher.push

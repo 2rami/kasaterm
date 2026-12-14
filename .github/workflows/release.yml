@@ -524,6 +524,7 @@ jobs:
                       <link>https://github.com/2rami/kasaterm</link>
                       <sparkle:version>$VER</sparkle:version>
                       <sparkle:shortVersionString>$VER</sparkle:shortVersionString>
+                      <sparkle:minimumSystemVersion>10.0</sparkle:minimumSystemVersion>
                       <enclosure url="https://github.com/2rami/kasaterm/releases/download/$VERSION/$MSI_NAME"
                                  sparkle:os="windows" type="application/octet-stream" $SIG_LINE />
                   </item>
@@ -537,6 +538,7 @@ jobs:
       - name: Publish verified appcasts
         env:
           GH_TOKEN: ${{ github.token }}
+          KASA_UPDATE_MANIFEST_ED25519: ${{ secrets.KASA_UPDATE_MANIFEST_ED25519 }}
           PLATFORMS: ${{ needs.resolve.outputs.platforms }}
           RELEASE_CHANNEL: ${{ needs.resolve.outputs.channel }}
           RELEASE_COMMIT: ${{ needs.resolve.outputs.commit }}
@@ -553,7 +555,7 @@ jobs:
           if [[ "$PLATFORMS" != "macos" ]]; then
             FEED_ARGS+=(--windows "$ASSETS/appcast-win.xml" --msi "$ASSETS/kasaterm-$VERSION-windows-x86_64.msi" --msi-sha256 "$MSI_SHA")
           fi
-          python3 -m tools.release.feed_publish "${FEED_ARGS[@]}" --attempts 5 --deploy-pages
+          python3 -m tools.release.feed_publish "${FEED_ARGS[@]}" --sign-manifest --attempts 5 --deploy-pages
 
   # preview 가 Windows 를 실으면 mac 피드를 낸 뒤 같은 태그의 Windows 덤 실행을 부른다. 따로 도는 실행이라 Windows 굽기의 시간·
   # 실패가 이 실행(과 이것을 기다리는 controller)에 안 묻는다. 부르기가 실패해도 이 실행을 실패로 만들지 않는다 — mac 은 이미

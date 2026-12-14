@@ -20,6 +20,16 @@ PUBLISH=0
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
+if [[ "$PUBLISH" -eq 1 ]]; then
+  : "${KASA_UPDATE_MANIFEST_ED25519:?manifest signing key is required for publishing}"
+  [[ "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "invalid stable release tag" >&2; exit 1; }
+  RELEASE_COMMIT="$(git rev-parse "refs/tags/$VERSION^{commit}")"
+  if [[ "$RELEASE_COMMIT" != "$(git rev-parse HEAD)" ]]; then
+    echo "check out the release tag before building" >&2
+    exit 1
+  fi
+fi
+
 # 1. Build + sign the release .app.
 bash scripts/build-app.sh
 
@@ -45,6 +55,9 @@ if [[ "$PUBLISH" -eq 0 ]]; then
 fi
 
 # 4. Publish. Needs the tag's commit pushed already.
+APPCAST_DIR="$(mktemp -d "${TMPDIR:-/tmp}/kasaterm-feed.XXXXXX")"
+trap 'if [[ "$APPCAST_DIR" == "${TMPDIR:-/tmp}/kasaterm-feed."* ]]; then rm -rf -- "${APPCAST_DIR:?}"; fi' EXIT
+
 NOTES="$(cat <<EOF
 kasaterm $VERSION — 한글 특화 GUI 터미널 + Claude 런처
 
@@ -62,41 +75,46 @@ EOF
 
 # 릴리스가 이미 있으면(예: Windows .msi 를 굽는 CI 가 태그 push 로 먼저 생성) dmg 만
 # 첨부하고, 없으면 새로 만든다 — Windows .msi(CI) + mac .dmg(로컬)를 한 릴리스에 모은다.
-if gh release view "$VERSION" >/dev/null 2>&1; then
-  gh release upload "$VERSION" "$DMG" --clobber
+REPO=2rami/kasaterm
+if status="$(gh release view "$VERSION" --repo "$REPO" --json isDraft,isPrerelease --jq '.isDraft or .isPrerelease' 2>/dev/null)"; then
+  [[ "$status" == false ]] || { echo "release is not stable" >&2; exit 1; }
+  assets="$(gh release view "$VERSION" --repo "$REPO" --json assets --jq '.assets[].name')"
+  name="kasaterm-$VERSION.dmg"
+  if grep -Fxq "$name" <<<"$assets"; then
+    gh release download "$VERSION" --repo "$REPO" -p "$name" -O "$APPCAST_DIR/$name"
+    DMG="$APPCAST_DIR/$name"
+  else
+    gh release upload "$VERSION" "$DMG" --repo "$REPO"
+  fi
 else
-  gh release create "$VERSION" "$DMG" \
+  gh release create "$VERSION" "$DMG" --repo "$REPO" --verify-tag \
     --title "kasaterm $VERSION" \
     --notes "$NOTES"
 fi
-echo "published: $(gh release view "$VERSION" --json url -q .url)"
+echo "published: $(gh release view "$VERSION" --repo "$REPO" --json url -q .url)"
 
-# 5. Sparkle appcast — dmg 를 EdDSA 서명(Keychain 개인키)해 appcast.xml 생성하고
-#    docs/ 로 커밋·push 한다. docs = GitHub Pages(SUFeedURL). 설치된 앱들이 이 feed 를
-#    보고 자동 업데이트한다. enclosure URL 은 방금 만든 GitHub release 자산을 가리킨다.
-APPCAST_DIR="$(mktemp -d)"
-cp "$DMG" "$APPCAST_DIR/"
+# The CI publisher binds both public feeds to the uploaded bytes.
+if [[ "$DMG" != "$APPCAST_DIR/"* ]]; then
+  cp "$DMG" "$APPCAST_DIR/"
+fi
 "$ROOT/vendor/Sparkle/bin/generate_appcast" \
   --download-url-prefix "https://github.com/2rami/kasaterm/releases/download/$VERSION/" \
   --link "https://github.com/2rami/kasaterm" \
   "$APPCAST_DIR"
-mkdir -p docs
-cp "$APPCAST_DIR/appcast.xml" docs/appcast.xml
-touch docs/.nojekyll  # Jekyll 이 .xml 을 건드리지 않게
-rm -rf "$APPCAST_DIR"
+FEED_ARGS=(--tag "$VERSION" --channel stable --commit "$RELEASE_COMMIT"
+  --mac "$APPCAST_DIR/appcast.xml" --dmg "$DMG" --dmg-sha256 "$(shasum -a 256 "$DMG" | cut -d' ' -f1)")
 
 # 6. Windows appcast — Windows CI(windows-release.yml)가 태그 push 시 릴리스에 올린
 #    .msi 를 같은 EdDSA 키(Keychain)로 서명해 appcast-win.xml 을 만든다. 앱의 Windows 업데이터가
 #    이 피드를 본다(win_sparkle.rs 의 STABLE_FEED). .msi 가 아직 릴리스에 없으면(Windows
 #    CI 미완료) 건너뛰고 경고만 — CI 완료 후 release.sh 를 재실행하면 갱신된다.
-WIN_APPCAST=""
-MSI_TMP="$(mktemp -d)/win.msi"
-if gh release download "$VERSION" -p '*.msi' -O "$MSI_TMP" --clobber 2>/dev/null && [[ -s "$MSI_TMP" ]]; then
-  MSI_NAME="$(gh release view "$VERSION" --json assets -q '.assets[].name' | grep -E '\.msi$' | head -1)"
+MSI_NAME="kasaterm-$VERSION-windows-x86_64.msi"
+MSI_TMP="$APPCAST_DIR/$MSI_NAME"
+if gh release download "$VERSION" --repo "$REPO" -p "$MSI_NAME" -O "$MSI_TMP" 2>/dev/null && [[ -s "$MSI_TMP" ]]; then
   # sign_update 출력이 그대로 enclosure 속성: sparkle:edSignature="..." length="..."
   SIG_LINE="$("$ROOT/vendor/Sparkle/bin/sign_update" "$MSI_TMP")"
   VER="${VERSION#v}"
-  cat > docs/appcast-win.xml <<XML
+  cat > "$APPCAST_DIR/appcast-win.xml" <<XML
 <?xml version="1.0" standalone="yes"?>
 <rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0">
     <channel>
@@ -107,24 +125,16 @@ if gh release download "$VERSION" -p '*.msi' -O "$MSI_TMP" --clobber 2>/dev/null
             <link>https://github.com/2rami/kasaterm</link>
             <sparkle:version>$VER</sparkle:version>
             <sparkle:shortVersionString>$VER</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>10.0</sparkle:minimumSystemVersion>
             <enclosure url="https://github.com/2rami/kasaterm/releases/download/$VERSION/$MSI_NAME"
                        sparkle:os="windows" type="application/octet-stream" $SIG_LINE />
         </item>
     </channel>
 </rss>
 XML
-  WIN_APPCAST="docs/appcast-win.xml"
-  echo "appcast-win → docs/appcast-win.xml ($MSI_NAME)"
+  FEED_ARGS+=(--windows "$APPCAST_DIR/appcast-win.xml" --msi "$MSI_TMP"
+    --msi-sha256 "$(shasum -a 256 "$MSI_TMP" | cut -d' ' -f1)")
 else
   echo "⚠ .msi 아직 릴리스에 없음 — Windows CI 완료 후 release.sh 재실행하면 appcast-win 갱신"
 fi
-rm -rf "$(dirname "$MSI_TMP")"
-
-git add docs/appcast.xml docs/.nojekyll
-[[ -n "$WIN_APPCAST" ]] && git add "$WIN_APPCAST"
-git commit -m "chore(release): appcast $VERSION" >/dev/null 2>&1 || true
-git push
-echo "appcast → docs/appcast.xml (Pages: https://2rami.github.io/kasaterm/appcast.xml)"
-if [[ -n "$WIN_APPCAST" ]]; then
-  echo "appcast-win → https://2rami.github.io/kasaterm/appcast-win.xml"
-fi
+python3 -m tools.release.feed_publish "${FEED_ARGS[@]}" --sign-manifest --deploy-pages
