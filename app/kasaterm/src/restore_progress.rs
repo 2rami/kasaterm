@@ -773,7 +773,7 @@ mod tests {
     #[test]
     fn saving_during_restore_keeps_current_layout_and_original_pending_session() {
         let original = serde_json::json!({"pane_id":"%1", "was_agent":"codex", "session_id":"old-conversation",
-            "cwd":"/original", "model":"gpt-model", "effort":"high", "bypass":true, "character":"아즈사",
+            "cwd":"/original", "model":"gpt-model", "effort":"high", "bypass":true, "character":"나래",
             "tabs":[{"pane_id":"%2", "was_agent":"claude", "session_id":"tab-conversation"}], "active_tab":0});
         let mut progress = RestoreProgress::new(serde_json::json!({}));
         progress.track("%1", &original);
@@ -903,7 +903,7 @@ mod tests {
     #[test]
     fn built_restore_never_globally_blocks_even_with_pending_mirrors() {
         let mut progress = RestoreProgress::new(serde_json::json!({}));
-        progress.track("%local", &serde_json::json!({"was_agent": "claude", "character": "아즈사"}));
+        progress.track("%local", &serde_json::json!({"was_agent": "claude", "character": "나래"}));
         progress.track("%remote", &serde_json::json!({"remote_base": "http://restore.invalid"}));
         assert!(progress.blocks_all_input(), "batch allocation still protects workspace state");
         progress.dismiss_modal();
@@ -921,7 +921,7 @@ mod tests {
     #[test]
     fn status_tracks_real_stages_and_stable_saved_order() {
         let mut progress = RestoreProgress::new(serde_json::json!({}));
-        let agent = serde_json::json!({"was_agent": "claude", "character": "아즈사"});
+        let agent = serde_json::json!({"was_agent": "claude", "character": "나래"});
         progress.track("%20", &agent);
         progress.track("%3", &serde_json::json!({"remote_base": "http://restore.invalid", "remote_label": "나쵸네코(맥미니)"}));
         progress.track("%20", &agent);
@@ -931,7 +931,7 @@ mod tests {
         progress.built = true;
         assert_eq!(progress.status_line(), "pane을 복원하는 중…");
         progress.entries.get_mut("%20").unwrap().update_local(true, true, false);
-        assert_eq!(progress.status_line(), "아즈사를 불러오는 중…");
+        assert_eq!(progress.status_line(), "나래를 불러오는 중…");
         progress.entries.get_mut("%20").unwrap().update_local(true, false, true);
         assert_eq!(progress.status_line(), "나쵸네코(맥미니)를 연결하는 중…");
         progress.entries.get_mut("%3").unwrap().update_remote(Some("나쵸네코"), true);
@@ -941,7 +941,7 @@ mod tests {
         assert_eq!(progress.status_line(), "나쵸네코를 연결하는 중…");
         progress.entries.get_mut("%3").unwrap().ready = true;
         assert_eq!(progress.status_line(), "웹 화면을 불러오는 중…");
-        assert_eq!(object_name("아리스"), "아리스를");
+        assert_eq!(object_name("스즈"), "스즈를");
     }
 
     #[test]
@@ -982,8 +982,8 @@ mod tests {
     #[test]
     fn a_given_up_entry_keeps_its_saved_record_and_leaves_the_pending_list() {
         let mut progress = RestoreProgress::new(serde_json::json!({}));
-        progress.track("%gone", &serde_json::json!({"pane_id": "%gone", "session_id": "keep-me", "character": "코유키"}));
-        progress.track("%live", &serde_json::json!({"pane_id": "%live", "character": "아로나"}));
+        progress.track("%gone", &serde_json::json!({"pane_id": "%gone", "session_id": "keep-me", "character": "시라유키"}));
+        progress.track("%live", &serde_json::json!({"pane_id": "%live", "character": "쿠모"}));
         progress.built = true;
         progress.entries.get_mut("%gone").unwrap().given_up = true;
         assert_eq!(progress.given_up_count(), 1);
@@ -996,7 +996,7 @@ mod tests {
     #[test]
     fn a_missing_agent_stops_blocking_after_the_grace_and_is_named() {
         let mut progress = RestoreProgress::new(serde_json::json!({}));
-        progress.track("%local", &serde_json::json!({"was_agent": "claude", "character": "코유키"}));
+        progress.track("%local", &serde_json::json!({"was_agent": "claude", "character": "시라유키"}));
         progress.built = true;
         let entry = progress.entries.get_mut("%local").unwrap();
         entry.update_local(true, false, false);
@@ -1004,20 +1004,20 @@ mod tests {
         entry.shell_since = Some(Instant::now() - AGENT_GRACE - Duration::from_secs(1));
         entry.update_local(true, false, false);
         assert!(entry.ready, "학생이 안 돌아와도 복원 카드는 끝나야 한다");
-        assert_eq!(progress.missing_agents(), ["코유키"]);
+        assert_eq!(progress.missing_agents(), ["시라유키"]);
     }
 
     #[test]
     fn pending_lines_name_each_unfinished_entry_and_fold_the_rest() {
         let mut progress = RestoreProgress::new(serde_json::json!({}));
-        for (id, character) in [("%1", "코유키"), ("%2", "아로나"), ("%3", "미도리"),
-            ("%4", "유우카"), ("%5", "시로코")] {
+        for (id, character) in [("%1", "시라유키"), ("%2", "쿠모"), ("%3", "아사히"),
+            ("%4", "하스"), ("%5", "시오")] {
             progress.track(id, &serde_json::json!({"was_agent": "claude", "character": character}));
         }
         progress.built = true;
         let lines = progress.pending_lines();
         assert_eq!(lines.len(), PENDING_LINES_MAX + 1);
-        assert!(lines[0].starts_with("코유키 · "), "{:?}", lines);
+        assert!(lines[0].starts_with("시라유키 · "), "{:?}", lines);
         assert_eq!(lines[PENDING_LINES_MAX], "외 1개");
         for id in ["%1", "%2", "%3", "%4", "%5"] { progress.entries.get_mut(id).unwrap().ready = true; }
         assert_eq!(progress.pending_lines(), ["마무리하는 중…"]);

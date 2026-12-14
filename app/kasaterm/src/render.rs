@@ -769,7 +769,7 @@ impl App {
         // Every pane's status bar wants its own repo badge — feed all pane cwds
         // to the same poller.
         self.publish_pane_git_cwds();
-        // Mirror each pane's cwd+badge for the BA GUI's `/layout` (Warp bar on
+        // Mirror each pane's cwd+badge for the web workspace's `/layout` (Warp bar on
         // plain terminal tiles). Reads the caches above; no extra git/lsof.
         self.publish_pane_status();
         let Some(window) = self.window.as_ref() else {
@@ -943,7 +943,7 @@ impl App {
         // (slug, 배너 박스 rect, pane 세로 클립(y0, y1)) — 박스는 스크롤로
         // pane 밖까지 이어질 수 있고, 그리기는 클립 범위 안만.
         let mut banner_slots = Vec::new();
-        // agents 뷰 SCHALE 로고 자리(Clawd 마스코트 위치 / 헤더 왼쪽 여백) — 위치만.
+        // agents 뷰 KASA 로고 자리(Clawd 마스코트 위치 / 헤더 왼쪽 여백) — 위치만.
         let mut kasa_logo_slots: Vec<(f32, f32, f32, f32)> = Vec::new();
         // agents 목록·resume 피커 화면의 교실 배경(셀 뒤 cover-fit). pane 본문 rect.
         let mut classroom_slots: Vec<(f32, f32, f32, f32)> = Vec::new();
@@ -1094,7 +1094,7 @@ impl App {
             // anchor to the box bottom even on a lone unsplit pane.
             let mut footer_slots: Vec<(String, f32, f32, f32, f32)> = Vec::new();
             // claude agents(에이전트 목록 뷰)로 판정된 pane 집합 — 개별 학생 대신
-            // SCHALE 조직 정체성(타이틀·테두리)으로 표시한다. 판정은 루프 안에서
+            // KASA 조직 정체성(타이틀·테두리)으로 표시한다. 판정은 루프 안에서
             // argv(is_claude_agents) + statusline 프사 슬롯(U+FFFC) 부재로 하고,
             // 루프 뒤 타이틀바·테두리 패스가 이 집합을 읽는다.
             let mut agents_view_panes: std::collections::HashSet<String> =
@@ -1490,8 +1490,8 @@ impl App {
                 // 터미널은 hover ⋮ 핸들로 — has_header()가 그 경계를 가른다.
                 if pane.has_header() {
                     let shown_id = pane_identity::shown_pane_id(&tab_pid, pane.term().is_some());
-                    // 캐릭터 배정 pane(학생)은 헤더에도 이름을 — "미도리 · 작업명"(작업명
-                    // =OSC title). BA GUI board 라벨과 통일(사용자: 터미널 탭도 학생 이름).
+                    // 캐릭터 배정 pane(학생)은 헤더에도 이름을 — "아사히 · 작업명"(작업명
+                    // =OSC title). web workspace board 라벨과 통일(사용자: 터미널 탭도 학생 이름).
                     // 비배정 pane 만 기존 "%N · 프로세스" 폴백.
                     let label = if agents_view {
                         // 목록 화면은 세션에 배정된 캐릭터와 구별되어야 한다.
@@ -1508,7 +1508,7 @@ impl App {
                         // 헤더 학생명은 `display_pane_char`(=true_char) 정본을 쓴다 —
                         // raw pane.character 만 보면 claude agents 로 이어받은 백그라운드
                         // 세션은 ws.pane_character 가 비어(attach 스폰이 캐릭터 미배정)
-                        // 이 분기를 못 타고 아래 폴백으로 흘러 "미도리 · 작업명" 대신
+                        // 이 분기를 못 타고 아래 폴백으로 흘러 "아사히 · 작업명" 대신
                         // 세션제목이 칩자리에 박혔다(사용자 Q1). session_character(bound sid)
                         // 로 해석하면 스프라이트·프사(둘 다 true_char)와 헤더가 일치한다.
                         match pane
@@ -1524,8 +1524,8 @@ impl App {
                             // 든다. 학생 pane 은 여태 캐릭터만 실어 아이디가 어디에도
                             // 없었다. 거울은 몸통이 있는 기기의 pane 번호를 표시한다.
                             //
-                            // agent 이름(`midori-p1`)을 그대로 싣지 않는 이유: 그건 캐릭터
-                            // 슬러그 + pane 번호라 `미도리 %1` 과 같은 정보인데, 로마자
+                            // agent 이름(`kasa_asahi-p1`)을 그대로 싣지 않는 이유: 그건 캐릭터
+                            // 슬러그 + pane 번호라 `아사히 %1` 과 같은 정보인데, 로마자
                             // 슬러그는 스프라이트·board 의 한글 이름과 안 맞아 두 이름을
                             // 오가게 만든다. 정체 표시는 한 벌로 둔다.
                             Some(t) => format!("{c} {shown_id} · {t}"),
@@ -2493,14 +2493,14 @@ impl App {
                     g.upload_image(&key, &rgba, w, h);
                 }
             }
-            if !classroom_slots.is_empty() && !g.has_image("schale:classroom") {
+            if !classroom_slots.is_empty() && !g.has_image("kasa:classroom") {
                 if let Some((rgba, w, h)) = workspace_background_rgba() {
-                    g.upload_image("schale:classroom", &rgba, w, h);
+                    g.upload_image("kasa:classroom", &rgba, w, h);
                 }
             }
             for (_, x, y, w, h) in &footer_slots {
                 // Only a decoded user background replaces the themed surface.
-                if g.has_image("schale:classroom")
+                if g.has_image("kasa:classroom")
                     && classroom_slots.contains(&(*x, *y, *w, *h)) { continue; }
                 g.rect(*x, *y, *w, *h, theme::pane_bg());
             }
@@ -2539,19 +2539,19 @@ impl App {
             };
             paint_student_overlays(g, &student_slots, anim_ms);
             crate::chat_view::paint_scrollbars(g, &self.chat_view);
-            if g.has_image("schale:classroom") {
+            if g.has_image("kasa:classroom") {
                 for (bx, by, bw, bh) in &classroom_slots {
-                    g.queue_image_cover("schale:classroom", *bx, *by, *bw, *bh);
+                    g.queue_image_cover("kasa:classroom", *bx, *by, *bw, *bh);
                 }
             }
             if !kasa_logo_slots.is_empty() {
-                if !g.has_image("schale:logo") {
+                if !g.has_image("kasa:logo") {
                     if let Some((rgba, w, h)) = kasa_logo_rgba() {
-                        g.upload_image("schale:logo", &rgba, w, h);
+                        g.upload_image("kasa:logo", &rgba, w, h);
                     }
                 }
                 for (bx, by, bw, bh) in &kasa_logo_slots {
-                    g.queue_image_above("schale:logo", *bx, *by, *bw, *bh);
+                    g.queue_image_above("kasa:logo", *bx, *by, *bw, *bh);
                 }
             }
             // /rename 세션명 아웃라인 — 입력박스 위 구분선 이름을 사각 테두리로(4변).
@@ -5861,7 +5861,7 @@ fn draw_compact_cells(
 ///
 /// **겹치면 안 줄인다.** 슬롯 둘이 같은 아이디에 다른 도메인이면
 /// (`sampleuser@maila.example.test` · `sampleuser@mailb.example.test`) 화면에서 통째로 같은 글자가 되어,
-/// 지금 어느 계정인지 이 자리로는 알 수가 없다(토키 실측 2026-08-15). 그때만
+/// 지금 어느 계정인지 이 자리로는 알 수가 없다(나래 실측 2026-08-15). 그때만
 /// 도메인 앞머리를 붙여 가른다(`sampleuser·mailb`) — 짧은 채로 갈리는 것이 요점이라
 /// 도메인 전체는 안 쓴다.
 ///
@@ -6562,7 +6562,7 @@ pub(crate) fn draw_pane_tabs(g: &mut gpu::GpuRenderer, c: &TabStrip) -> TabStrip
             None => (per_tab - x_reserve - 14.0).max(0.0),
         };
         // 자를 땐 **뒤**를 자른다. 여기 오는 라벨은 전부 앞이 정체다 —
-        // 학생 이름(`미도리 · 작업명`), 폴더명 한 조각, 프로세스명. 앞을
+        // 학생 이름(`아사히 · 작업명`), 폴더명 한 조각, 프로세스명. 앞을
         // 자르면 그 정체가 먼저 사라져 탭들이 다 `…작업명` 이 된다.
         // 앞자르기가 옳은 건 경로 전체를 실을 때인데, 셸 탭이 받는 값은
         // `smart_pane_label` → `cwd_basename`, 즉 경로가 아니라 마지막

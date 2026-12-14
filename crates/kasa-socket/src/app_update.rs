@@ -1613,11 +1613,11 @@ mod tests {
         let err = |f: &Facts, v: &str, n: &Nacho, on: bool, j: &UpdateJob| authorize(&req(j), f, v, n, on, NOW).unwrap_err();
         assert!(err(&f, "0.2.0", &ok, false, &job).starts_with("update_disabled"));
         assert!(err(&Facts { os: "windows".into(), ..f.clone() }, "0.2.0", &ok, true, &job).starts_with("unsupported_os"));
-        let busy = Facts { busy: vec![app_restart::BusyPane { surface: "%1".into(), character: "아리스".into(), state: "working".into() }], ..f.clone() };
+        let busy = Facts { busy: vec![app_restart::BusyPane { surface: "%1".into(), character: "스즈".into(), state: "working".into() }], ..f.clone() };
         // 바쁜 학생·미저장 편집기는 받기·준비를 막지 않는다 — 갈아 끼울 때(`blocking(apply)`) 막는다.
         let dirty = Facts { dirty_editors: 1, ..f.clone() };
         assert_eq!(authorize(&req(&job), &busy, "0.2.0", &ok, true, NOW).map(|_| ()), Ok(()));
-        assert!(blocking(&busy, &job.job_id, NOW, true)[0].message().contains("아리스"));
+        assert!(blocking(&busy, &job.job_id, NOW, true)[0].message().contains("스즈"));
         assert!(blocking(&dirty, &job.job_id, NOW, true)[0].message().contains("저장"));
         assert!(blocking(&dirty, &job.job_id, NOW, false).is_empty());
         assert!(err(&f, "0.2.1", &ok, true, &job).starts_with("downgrade"));
@@ -2278,10 +2278,10 @@ mod tests {
         let w = World { job, ..w };
         let public = w.key.public();
         let dev = device(&w, fake_launch(&exe), &public);
-        let busy = Facts { busy: vec![app_restart::BusyPane { surface: "%2".into(), character: "모모이".into(), state: "working".into() }],
+        let busy = Facts { busy: vec![app_restart::BusyPane { surface: "%2".into(), character: "니지".into(), state: "working".into() }],
                            dirty_editors: 1, ..f.clone() };
         let step = drive(&dev, &w.job, &|| Ok(busy.clone()), &|| Ok(()), &|| NOW).unwrap();
-        assert!(matches!(&step, Step::Waiting(why) if why.contains("모모이")), "{step:?}");
+        assert!(matches!(&step, Step::Waiting(why) if why.contains("니지")), "{step:?}");
         assert_eq!(w.state(), State::Staged);
         assert_eq!(marker(&w.installed), "old");
         let step = drive(&dev, &w.job, &|| Ok(f.clone()), &|| Ok(()), &|| NOW).unwrap();
@@ -2568,7 +2568,7 @@ mod tests {
         assert!(matches!(&out[0].1, Outcome::Failed { reason, .. } if reason.contains("바뀌었다")));
         // 바쁜 학생은 소비를 막지 않는다 — 적용만 기다린다.
         let (r, mut devs) = two(Mode::Normal);
-        devs[0].0.busy = vec![app_restart::BusyPane { surface: "%2".into(), character: "모모이".into(), state: "working".into() }];
+        devs[0].0.busy = vec![app_restart::BusyPane { surface: "%2".into(), character: "니지".into(), state: "working".into() }];
         let nacho = nacho_for(&r);
         h.go(&r, &nacho, &Fleet::new(devs, h.clock.clone()), None, &RunPolicy::default());
         assert_eq!(*nacho.consumes.borrow(), 1);

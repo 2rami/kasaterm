@@ -367,7 +367,7 @@ impl App {
         // 예전엔 `session_character(sid)` 를 우선했는데, 재배정·테마전환은 pane_character
         // 만 갱신하고 `session_characters.json` 의 옛 claude-stem 바인딩은 안 지워서,
         // 그걸 우선하면 재배정 전 캐릭터(옛 테마)가 얼굴·이름으로 되살아났다(사용자 실측:
-        // 배정은 히후미인데 info 는 고블린). pane 이 살아 있는 한 pane_character 를 믿고,
+        // 배정은 미나모인데 info 는 고블린). pane 이 살아 있는 한 pane_character 를 믿고,
         // 그것이 빈(복원 직후 아직 미배정) 순간에만 세션 바인딩으로 되짚는다.
         ws.pane_character
             .get(tab)
@@ -388,7 +388,7 @@ impl App {
         pane: &PaneState,
     ) -> Vec<String> {
         // 단일 탭 + 배정된 학생이면 탭 제목을 비운다 — render 의 tab_list
-        // 폴백(h.tabs.is_empty → h.label)이 character label("미도리 · 작업명")
+        // 폴백(h.tabs.is_empty → h.label)이 character label("아사히 · 작업명")
         // 을 헤더에 그리게(사용자: 탭 제목이 학생 이름을 덮어쓰던 버그). 멀티탭/
         // 비배정 pane 은 기존대로 탭별 제목.
         if pane.tabs.len() <= 1 && pane.character.as_deref().is_some_and(|c| !c.is_empty()) {
@@ -634,7 +634,7 @@ impl App {
             }
             // 60초 방치는 알릴 일이 아니다 — 학생이 답을 마치고 서 있는 것뿐이고, 그건 완료 알림과
             // 입력창 위 손 흔들기가 이미 말했다. 여기서 토스트·알림·읽지 않음을 세우면 승인처럼
-            // 보인다(2026-09-18 코유키).
+            // 보인다(2026-09-18 시라유키).
             Transition::Waiting { kind: crate::agent_state::WaitKind::Idle, .. } => {}
             Transition::Waiting { kind, reason, key } => {
                 self.notify_flash.remove(id);
@@ -1845,7 +1845,7 @@ impl App {
     /// one. The poller dedups + rate-limits, so a flat overwrite each frame is
     /// fine.
     pub(crate) fn publish_pane_git_cwds(&self) {
-        // Always feed every pane's cwd. The BA GUI — now opened in an external
+        // Always feed every pane's cwd. The web workspace — now opened in an external
         // browser tab — consumes per-pane badges
         // through `/layout`, and the GUI can't tell whether that tab is open. The
         // poller dedups by cwd and only wakes on a change, so an idle feed is one
@@ -1858,7 +1858,7 @@ impl App {
         }
     }
     /// Publish each pane's cwd + git badge into `pane_status_pub` so the socket
-    /// thread's `/layout` can stamp them onto every `PaneRect` — the BA GUI draws
+    /// thread's `/layout` can stamp them onto every `PaneRect` — the web workspace draws
     /// a Warp-style cwd/branch/diff bar on plain (non-claude) terminal tiles from
     /// it. Reads only the already-resolved `pane_cwd_cache` + `window_git` caches,
     /// so nothing here touches the lsof/git hot path.
@@ -4250,7 +4250,7 @@ fn status_feed_inbox_pop() -> Option<(String, String, String)> {
 /// 「이(가)」처럼 둘 다 적어 두면 읽는 사람이 고르게 떠넘기는 셈이고, 말풍선 한 줄에
 /// 괄호가 끼면 문장이 아니라 서식으로 읽힌다(2026-09-07 지적).
 ///
-/// 한글이 아니면 받침이 없는 것으로 친다. 로마자 이름(Mao·huohuo)은 우리말로 읽을 때
+/// 한글이 아니면 받침이 없는 것으로 친다. 로마자 이름(Mao·Maple)은 우리말로 읽을 때
 /// 받침이 붙는 경우가 드물고, 틀려도 「마오는」이 「마오은」보다 낫다.
 pub(crate) fn josa(word: &str, with_final: &'static str, without: &'static str) -> &'static str {
     let Some(c) = word.chars().last() else {
@@ -4384,7 +4384,7 @@ mod sidebar_tray_tests {
 }
 
 /// 기본 브라우저로 URL 열기 — macOS `open`, Windows `cmd /C start`, 그 외 `xdg-open`.
-/// BA GUI 버튼이 arona-ui 를 외부 탭으로 띄울 때 쓴다(wry 임베드 비활성 대체).
+/// web workspace 버튼이 workspace-ui 를 외부 탭으로 띄울 때 쓴다(wry 임베드 비활성 대체).
 pub(crate) fn open_url_in_browser(url: &str) {
     // 절대경로다 — pane 셸에 `open` 셰임(install_open_shim)이 깔려 있어서, 이름으로
     // 부르면 그 셰임 → 앱 → 다시 여기로 도는 고리가 될 수 있다.
@@ -4478,7 +4478,7 @@ mod room_rename_tests {
 
     #[test]
     fn 캐릭터_메뉴는_키보드_이동과_닫기를_모두_가진다() {
-        let tab = include_str!("../../../web/arona-ui/src/settings/ThemeTab.tsx");
+        let tab = include_str!("../../../web/workspace-ui/src/settings/ThemeTab.tsx");
         for key in ["ArrowDown", "ArrowUp", "Home", "End", "Escape"] {
             assert!(tab.contains(key), "메뉴 키가 없다: {key}");
         }
@@ -4488,7 +4488,7 @@ mod room_rename_tests {
 
     #[test]
     fn 보조_확인창은_키보드_포커스를_가둔_뒤_돌려준다() {
-        let panel = include_str!("../../../web/arona-ui/src/components/TerminalPeekPanel.tsx");
+        let panel = include_str!("../../../web/workspace-ui/src/components/TerminalPeekPanel.tsx");
         for marker in [
             "role=\"alertdialog\"",
             "aria-modal=\"true\"",
@@ -4503,7 +4503,7 @@ mod room_rename_tests {
 
     #[test]
     fn 빈_교실_오버레이는_뒤의_자리표시자를_숨긴다() {
-        let view = include_str!("../../../web/arona-ui/src/components/ClassroomView.tsx");
+        let view = include_str!("../../../web/workspace-ui/src/components/ClassroomView.tsx");
         assert!(view.contains("onAdd && sorted.length > 0 && seats.slice(sorted.length)"));
     }
 }
@@ -4515,21 +4515,21 @@ mod josa_tests {
     /// 받침이 있으면 앞것, 없으면 뒷것 — 「이(가)」로 둘 다 적는 것이 아니라 골라 준다.
     #[test]
     fn picks_by_final_consonant() {
-        assert_eq!(josa("유즈", "이", "가"), "가");
-        assert_eq!(josa("코하루", "이", "가"), "가");
+        assert_eq!(josa("나기", "이", "가"), "가");
+        assert_eq!(josa("코사메", "이", "가"), "가");
         // 받침 있는 쪽 — 학생 이름은 대개 모음으로 끝나 이 갈래가 드물다.
         assert_eq!(josa("선생님", "이", "가"), "이");
-        assert_eq!(josa("아리스", "이", "가"), "가");
-        assert_eq!(josa("세이아", "은", "는"), "는");
-        assert_eq!(josa("호두", "은", "는"), "는");
-        assert_eq!(josa("모모이", "은", "는"), "는");
+        assert_eq!(josa("스즈", "이", "가"), "가");
+        assert_eq!(josa("츠유", "은", "는"), "는");
+        assert_eq!(josa("밤솔", "은", "는"), "은");
+        assert_eq!(josa("니지", "은", "는"), "는");
     }
 
     /// 한글이 아니면 받침 없는 쪽. 「마오은」보다 「마오는」이 낫다.
     #[test]
     fn non_hangul_falls_back_to_the_open_form() {
         assert_eq!(josa("Mao", "은", "는"), "는");
-        assert_eq!(josa("huohuo", "이", "가"), "가");
+        assert_eq!(josa("Maple", "이", "가"), "가");
         assert_eq!(josa("", "은", "는"), "는");
     }
 }
@@ -4540,7 +4540,7 @@ mod status_feed_tests {
     fn a_two_line_remark_survives_the_round_trip() {
         // 「무엇을 하는 중」은 두 줄이다(누구·무엇 / 몇 분째). 손으로 이어 붙이던 시절
         // 그 개행이 규격을 깨서 펫이 판을 통째로 못 읽었다.
-        let text = "유즈 · 설정 화면\n7분째 \"굽는 중\" — C:\\경로";
+        let text = "나기 · 설정 화면\n7분째 \"굽는 중\" — C:\\경로";
         let j = super::status_feed_json("busy", text, "%5", None);
         let v: serde_json::Value = serde_json::from_str(&j).expect("다시 읽힌다");
         assert_eq!(v["text"], text);

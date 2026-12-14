@@ -79,7 +79,7 @@ void main() {
 
   final pane = Pane(
     id: '%3',
-    name: '유우카',
+    name: '하스',
     title: '',
     status: 'active',
     window: 0,

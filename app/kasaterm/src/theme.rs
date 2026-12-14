@@ -519,14 +519,6 @@ pub const THEME_PRESETS: &[(&str, &str, &Palette)] = &[
     ("nacho", "Nachoneko", &NACHO),
 ];
 
-fn palette_key(key: &str) -> &str {
-    match key {
-        "schale-light" => "kasa-light",
-        "schale-dark" => "kasa-dark",
-        _ => key,
-    }
-}
-
 /// 지금 store_palette 가 화면 밖 쓰기를 하지 않는 호출에서 불렸나. OS 색 패널의
 /// 미리보기와 독립 Viewer 시작은 원자 색 슬롯만 필요하고, Claude 설정 파일은
 /// 건드리면 안 된다. 미리보기는 손을 뗄 때 진짜 커밋이 같은 값을 다시 적용한다.
@@ -787,7 +779,7 @@ fn system_slot_theme_in(s: &serde_json::Value, light: bool) -> String {
             None => fallback.to_string(),
         };
     }
-    palette_key(raw).to_string()
+    raw.to_string()
 }
 
 /// system 모드가 지금 이 순간 실제로 입힐 팔레트를 굳힌다 — OS 밝기가 가리키는
@@ -821,7 +813,6 @@ fn apply_system_palette() {
 /// Switch to a preset theme by key; unknown keys fall back to dark.
 /// `custom:<slug>`(및 옛 `custom`)은 설정 파일의 팔레트를 다시 읽는다.
 pub fn set_theme(mode: &str) {
-    let mode = palette_key(mode);
     if let Some(slug) = custom_key(mode) {
         apply_custom_theme(&crate::socket::read_settings(), slug);
         return;
@@ -925,7 +916,7 @@ pub fn custom_palette(e: &serde_json::Value) -> Palette {
     let base_key = e.get("base").and_then(|x| x.as_str()).unwrap_or("dark");
     let (_, _, base) = THEME_PRESETS
         .iter()
-        .find(|(k, _, _)| *k == palette_key(base_key))
+        .find(|(k, _, _)| *k == base_key)
         .unwrap_or(&THEME_PRESETS[0]);
     let mut p: Palette = **base;
     let Some(o) = e.as_object() else { return p };
@@ -1089,7 +1080,7 @@ pub fn palette_slot_label(index: usize) -> String {
 pub fn custom_theme_seed(base_key: &str, slug: &str, label: &str) -> serde_json::Value {
     let (key, _, p) = THEME_PRESETS
         .iter()
-        .find(|(k, _, _)| *k == palette_key(base_key))
+        .find(|(k, _, _)| *k == base_key)
         .unwrap_or(&THEME_PRESETS[0]);
     let mut o = serde_json::Map::new();
     o.insert("slug".to_string(), serde_json::Value::String(slug.to_string()));
@@ -1245,7 +1236,7 @@ pub fn ui_font_gen() -> u32 {
 // ── Shape axis ───────────────────────────────────────────────────────────
 // Form lives on its own axis, independent of the color Palette: a palette says
 // what something is colored, a shape says what silhouette it's cut to. Keeping
-// them apart means any palette can be worn with any silhouette (Schale's colors
+// them apart means any palette can be worn with any silhouette (KASA's colors
 // with pixel corners), which is the same reason accent isn't baked into Palette
 // — see `set_accent`. Baking radii into Palette would multiply presets instead.
 
@@ -1649,7 +1640,7 @@ pub fn character_accent(name: &str) -> Option<[u8; 4]> {
 ///
 /// tell 마커(`⟦이름⟧`)는 **발신 pane 의 테마**로 찍히는데 받는 쪽은 자기 명부를
 /// 본다. 둘이 다르면 이름이 안 걸려 마커가 걷히지 않고 날것으로 화면에 남았다
-/// (2026-08-24 실측: 치이카와 활성 + 블루아카 이름 pane 이 공존하는 화면).
+/// (2026-08-24 실측: 외부 테마 활성 + 기존 테마 이름 pane 이 공존하는 화면).
 ///
 /// **아무 이름이나 받아 주면 안 되는 이유**: 이 조회는 가짜 마커 문지기를 겸한다 —
 /// 사람이 본문에 친 `⟦메모⟧` 까지 걷어내면 화면 내용을 조용히 바꾸는 셈이다.
@@ -1699,7 +1690,7 @@ fn slug_beyond_active(name: &str, extra: &[Roster]) -> Option<&'static str> {
 /// 학생 지정 스폰이 중복을 허용하므로 색으로 인스턴스를 구분한다(사용자).
 /// 0=원색, 이후 파스텔↔딥톤 교대 사다리. hue 는 유지해 학생 정체성과 타 학생
 /// 색 충돌을 피하고, 단차는 한눈에 갈리게 크게(사용자: 첫 판 20%는 미묘했음).
-/// 프라나처럼 원색이 흰 계열이면 밝히는 쪽이 안 보여 딥톤 사다리만 탄다.
+/// 키리처럼 원색이 흰 계열이면 밝히는 쪽이 안 보여 딥톤 사다리만 탄다.
 pub fn accent_variant(base: [u8; 4], ordinal: usize) -> [u8; 4] {
     if ordinal == 0 {
         return base;
@@ -1743,7 +1734,7 @@ pub fn character_accent_n(name: &str, ordinal: usize) -> Option<[u8; 4]> {
     // **활성 밖까지 본다**(`_any`). pane 을 다른 테마 학생으로 바꾸는 건 지원되는
     // 조작인데(2026-08-24 지시), 활성 로스터만 보면 그렇게 바뀐 pane 은 색을 못 찾아
     // 폴백으로 떨어진다 — 이름·얼굴은 새 학생인데 테두리·프사·스피너만 앞 학생 색으로
-    // 남는다(2026-08-25: star-rail 로 바꾼 %12 가 그랬다. 「미니맵 인포는 바뀌었는데
+    // 남는다(2026-08-25: 다른 테마 로 바꾼 %12 가 그랬다. 「미니맵 인포는 바뀌었는데
     // 스피너나 pane 테마가 안 바뀐다」). 활성 안 학생은 `_any` 가 활성을 먼저 보므로
     // 그대로다.
     accent_n_with(name, ordinal, other_rosters())
@@ -1757,7 +1748,7 @@ fn accent_n_with(name: &str, ordinal: usize, extra: &[Roster]) -> Option<[u8; 4]
         .map(|c| accent_variant(c, ordinal))
 }
 
-// 캐릭터명 ↔ 에셋 슬러그 대응표(`assets/students/profile/<slug>.png`, arona-ui 디렉토리명·shim
+// 캐릭터명 ↔ 에셋 슬러그 대응표(`assets/students/profile/<slug>.png`, workspace-ui 디렉토리명·shim
 // 팀원 로마자 이름과 동일). 정/역방향이 같은 표를 읽는다.
 //
 // 표 자체는 `collab-hooks/characters.json` 에서 build.rs 가 생성한다 — 정본이 둘이면
@@ -1858,8 +1849,8 @@ pub fn character_slugs() -> &'static [(&'static str, &'static str)] {
 fn build_roster() -> Roster {
     // 테스트에서는 사용자 파일을 아예 안 읽는다. 활성 로스터는 이 컴퓨터의
     // `~/.config/kasaterm`(고른 테마 → characters.json override)에서 오는데, 테스트는
-    // 번들 이름("아로나"·"히마리")으로 조회한다 — 사용자가 테마를 고르는 순간 그 조회가
-    // 전부 None 이 되어 **그 컴퓨터에서만** 테스트가 깨진다(2026-08-24 실측: 치이카와
+    // 번들 이름("쿠모"·"미조레")으로 조회한다 — 사용자가 테마를 고르는 순간 그 조회가
+    // 전부 None 이 되어 **그 컴퓨터에서만** 테스트가 깨진다(2026-08-24 실측: 외부 테마
     // 테마를 켜자 theme·screenread·sprites 12개 실패). 코드 회귀가 아닌 것이 회귀처럼
     // 보이는 쪽이 훨씬 비싸다.
     // `characters_json` 이 아니라 `roster_in_use` — 다른 테마에서 고른 학생도 활성
@@ -1961,18 +1952,17 @@ pub fn character_slug(name: &str) -> Option<&'static str> {
 pub fn agent_slug(name: &str) -> String {
     // Mirrored image keys are viewer-local GPU identities, never inbox names.
     character_slug(name).or_else(|| slug_beyond_active(name, other_rosters()))
-        .or_else(|| kasa_characters::character::retired_slug(name))
         .map(String::from)
         .unwrap_or_else(|| kasa_students::team::ascii_ident(name))
 }
 
-/// 슬러그 → 캐릭터명 — 팀원 agent 이름("aru-9c88")의 로마자 앞부분에서 보낸
+/// 슬러그 → 캐릭터명 — 팀원 agent 이름("kasa_kaze-9c88")의 로마자 앞부분에서 보낸
 /// 학생을 역추적할 때 쓴다(접힌 팀메시지 줄 학생색).
 pub fn slug_character(slug: &str) -> Option<&'static str> {
     roster().slugs.iter().find(|(_, s)| *s == slug).map(|(n, _)| *n)
 }
 
-/// `slug_character` 의 합집합 판 — agent 이름(`midori-p4-v32`)의 로마자 머리로
+/// `slug_character` 의 합집합 판 — agent 이름(`kasa_asahi-p4-v32`)의 로마자 머리로
 /// 학생을 되짚는 자리들이 쓴다.
 ///
 /// 이 역매핑이 활성 명부만 보면, 테마를 바꾼 순간 옛 이름 pane 이 보낸 메시지의
@@ -2112,7 +2102,7 @@ pub fn tokens_json() -> serde_json::Value {
             .collect::<Vec<_>>(),
         // 캐릭터별 고정 accent(이름 → hex). 팔레트와 달리 **테마가 정하는 값**이라
         // 여기 실어야 한다 — 전에는 웹이 이 표를 `lib/mcp.ts` 에 손으로 베껴 뒀고,
-        // 그게 번들 로스터에 얼어붙어 있어서 사용자가 만든 테마의 색이 아로나
+        // 그게 번들 로스터에 얼어붙어 있어서 사용자가 만든 테마의 색이 쿠모
         // 창에 영영 닿지 않았다(커스텀 캐릭터는 아예 표에 없어 색이 pane 번호
         // 순환색으로 떨어졌다). 정본은 활성 로스터 하나다.
         "character_accents": character_accents_json(),
@@ -2253,10 +2243,10 @@ mod roster_tests {
     /// `leader` 는 `leaders[0]` 을 한 번 더 적어 둔 하위호환 필드라 접혀야 한다.
     #[test]
     fn duplicate_leader_entry_folds() {
-        let one = serde_json::json!({ "name": "아로나", "slug": "arona" });
+        let one = serde_json::json!({ "name": "쿠모", "slug": "kasa_kumo" });
         let v = serde_json::json!({ "leader": one, "leaders": [one], "members": [] });
         let r = roster_from(&v).unwrap();
-        assert_eq!(r.slugs, &[("아로나", "arona")]);
+        assert_eq!(r.slugs, &[("쿠모", "kasa_kumo")]);
     }
 
     /// 합집합 조회 — 활성 밖 갈래가 **양방향**을 다 닫는가.
@@ -2277,14 +2267,14 @@ mod roster_tests {
 
         // 활성 밖 + 설치 테마 안.
         let themed = serde_json::json!({
-            "members": [{ "name": "하치와레", "slug": "hachiware", "header_color": "#4A90D9" }]
+            "members": [{ "name": "별솔", "slug": "star-pine", "header_color": "#4A90D9" }]
         });
         let extra = [roster_from(&themed).expect("테마 명부")];
-        assert_eq!(accent_beyond_active("하치와레", &extra), Some([0x4a, 0x90, 0xd9, 255]));
-        assert_eq!(slug_beyond_active("하치와레", &extra), Some("hachiware"));
-        // 역방향도 같은 범위여야 한다 — agent 이름(`hachiware-p2-1uc`)의 로마자
+        assert_eq!(accent_beyond_active("별솔", &extra), Some([0x4a, 0x90, 0xd9, 255]));
+        assert_eq!(slug_beyond_active("별솔", &extra), Some("star-pine"));
+        // 역방향도 같은 범위여야 한다 — agent 이름(`star-pine-p2-1uc`)의 로마자
         // 머리로 학생을 되짚는 자리가 이걸 쓴다.
-        assert_eq!(name_beyond_active("hachiware", &extra), Some("하치와레"));
+        assert_eq!(name_beyond_active("star-pine", &extra), Some("별솔"));
         assert_eq!(name_beyond_active("kasa_tsuyu", &[]), Some("츠유"));
 
         // 어느 명부에도 없으면 None — **이 None 이 가짜 마커 문지기다.** 사람이
@@ -2298,25 +2288,25 @@ mod roster_tests {
 
     /// pane 색(테두리·프사·스피너)이 **합집합을 보는가**.
     ///
-    /// 2026-08-25: star-rail 로 바꾼 `%12` 가 이름·얼굴만 새 학생이고 색은 앞
+    /// 2026-08-25: 다른 테마 로 바꾼 `%12` 가 이름·얼굴만 새 학생이고 색은 앞
     /// 학생 것으로 남았다. 원인은 이 자리가 활성 로스터만 보는 조회를 쓰고 있던
     /// 것 — 다른 테마 학생으로 바꾸는 건 지원되는 조작이라(2026-08-24 지시)
     /// 활성 밖 이름이 정상적으로 들어온다.
     #[test]
     fn pane_accent_covers_installed_themes() {
         let themed = serde_json::json!({
-            "members": [{ "name": "하치와레", "slug": "hachiware", "header_color": "#4A90D9" }]
+            "members": [{ "name": "별솔", "slug": "star-pine", "header_color": "#4A90D9" }]
         });
         let extra = [roster_from(&themed).expect("테마 명부")];
         // 활성 밖이지만 설치 테마 안 — 색이 나와야 한다. 되돌리면 여기서 None 이다.
         assert_eq!(
-            accent_n_with("하치와레", 0, &extra),
+            accent_n_with("별솔", 0, &extra),
             Some([0x4a, 0x90, 0xd9, 255]),
             "다른 테마로 바꾼 pane 이 색을 못 찾는다"
         );
         // 같은 학생이 둘 이상 떠 있을 때의 변주도 활성 안과 같은 사다리를 탄다.
         assert_eq!(
-            accent_n_with("하치와레", 1, &extra),
+            accent_n_with("별솔", 1, &extra),
             Some(accent_variant([0x4a, 0x90, 0xd9, 255], 1))
         );
         // 활성 안 이름은 그대로 — 넓힌 조회가 기존 색을 바꾸면 안 된다.
@@ -2326,7 +2316,7 @@ mod roster_tests {
     }
 
     /// 합집합이어도 **활성이 먼저다** — 같은 이름을 두 명부가 다른 색으로 가지면
-    /// 화면은 지금 고른 테마의 색을 보여야 한다. 그리고 로스터 밖 특례(샬레)가
+    /// 화면은 지금 고른 테마의 색을 보여야 한다. 그리고 로스터 밖 특례(KASA)가
     /// 합집합 경로에서도 살아 있어야 한다(에이전트 목록 뷰의 조직색).
     #[test]
     fn accent_any_prefers_active_and_keeps_workspace_color() {
@@ -2494,7 +2484,7 @@ mod custom_theme_tests {
         let gone = json!({ "theme_system_dark": "custom:없다", "custom_themes": [] });
         assert_eq!(system_slot_theme_in(&gone, false), "dark");
         // 프리셋과 미설정은 그대로.
-        let preset = json!({ "theme_system_light": "schale-light" });
+        let preset = json!({ "theme_system_light": "kasa-light" });
         assert_eq!(system_slot_theme_in(&preset, true), "kasa-light");
         assert_eq!(system_slot_theme_in(&json!({}), true), "light");
     }
@@ -2523,9 +2513,9 @@ mod accent_tests {
     #[test]
     fn ordinal_orders_same_character_panes_by_pane_id() {
         let mut m = HashMap::new();
-        m.insert("%7".to_string(), "시로코".to_string());
-        m.insert("%2".to_string(), "시로코".to_string());
-        m.insert("%3".to_string(), "유즈".to_string());
+        m.insert("%7".to_string(), "시오".to_string());
+        m.insert("%2".to_string(), "시오".to_string());
+        m.insert("%3".to_string(), "나기".to_string());
         assert_eq!(character_ordinal(&m, "%2"), 0);
         assert_eq!(character_ordinal(&m, "%7"), 1);
         assert_eq!(character_ordinal(&m, "%3"), 0);

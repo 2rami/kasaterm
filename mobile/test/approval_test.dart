@@ -16,7 +16,7 @@ Map<String, Object?> pending({String id = 'apv_0123456789abcdef0123456789abcdef'
   'state': 'pending',
   'machine': '내 MacBook Pro',
   'device': 'dev_book',
-  'student': '유우카',
+  'student': '하스',
   'pane': '%3',
   'cwd': '/Users/kasa/Desktop/momewomo/kasaterm',
   'tool': 'Bash',
@@ -74,7 +74,7 @@ void main() {
     await tester.pumpWidget(host(center, id));
     await tester.pump();
 
-    expect(find.text('유우카'), findsOneWidget);
+    expect(find.text('하스'), findsOneWidget);
     expect(find.text('내 MacBook Pro · %3'), findsOneWidget);
     expect(find.text('Bash'), findsOneWidget);
     expect(find.text('rm -rf target/debug && API_KEY=•••••• cargo build --release'), findsOneWidget);

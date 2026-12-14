@@ -442,7 +442,7 @@ mod tests {
             .env("PATH", "/usr/bin:/bin")
             .env("CODEX_HOME", "/tmp/h")
             .env("KASATERM_PANE_ID", "%3")
-            .env("KASATERM_CHARACTER", "시로코")
+            .env("KASATERM_CHARACTER", "시오")
             .env("KASASPACE_MCP_PORT", "50992")
             .env("KASATERM_SOCKET_PATH", "/tmp/a \"b\"\\c.sock")
             .env("KASATERM_PERSONA", "말투\n규약")
@@ -454,7 +454,7 @@ mod tests {
         for want in [
             "shell_environment_policy.set.CODEX_HOME=\"/tmp/h\"",
             "shell_environment_policy.set.KASATERM_PANE_ID=\"%3\"",
-            "shell_environment_policy.set.KASATERM_CHARACTER=\"시로코\"",
+            "shell_environment_policy.set.KASATERM_CHARACTER=\"시오\"",
             "shell_environment_policy.set.KASASPACE_MCP_PORT=\"50992\"",
             "shell_environment_policy.set.KASATERM_SOCKET_PATH=\"/tmp/a \\\"b\\\"\\\\c.sock\"",
         ] {

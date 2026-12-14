@@ -6,7 +6,7 @@
 //! 학생 목록·거울·방 펼치기·화면 보기는 그 줄을 누르면 뜨는 메뉴에, 보내기·데려오기는
 //! 학생 줄 우클릭 메뉴에 넣었다(그리기는 info.rs). 여기엔 데이터 조립과 동작만 남는다.
 //!
-//! 처음엔 Persona 식 자식 웹뷰(`/arona-ui/machines.html`)였는데 같은 날 네이티브로
+//! 처음엔 Persona 식 자식 웹뷰(`/workspace-ui/machines.html`)였는데 같은 날 네이티브로
 //! 뒤집었다(2026-08-29 지적 「타우리 말고 wgpu로 해야되지않나」). 우측 패널의 다른
 //! 탭이 전부 셀 렌더인데 이 탭만 OS 뷰라 테마·z순서·캡처가 다 갈렸고, 무엇보다
 //! 데이터(기계 캐시·pane 상태)가 **같은 프로세스**에 있어 HTTP 왕복이 낭비였다.
@@ -82,7 +82,7 @@ mod visibility_tests {
     #[test]
     fn web_shells_keep_only_windowless_shells_with_busy_first() {
         let rows = vec![
-            serde_json::json!({ "id": "%3", "name": "유즈" }),
+            serde_json::json!({ "id": "%3", "name": "나기" }),
             serde_json::json!({ "id": "web-b", "cwd": null, "job": null }),
             serde_json::json!({ "id": "web-a", "cwd": "/tmp", "job": "cargo" }),
             serde_json::json!({ "id": "web-c", "mirror_of": "맥미니" }),
@@ -351,7 +351,7 @@ pub(crate) fn remote_pane_facts(id: &str) -> Option<(String, serde_json::Value)>
         .find(|p| p.get("id").and_then(|v| v.as_str()) == Some(info.remote_id.as_str()))?
         .clone();
     // pane 번호는 그 기계가 재시작하면 재사용된다 — 거울이 아는 surface_key 와 다르면 지금
-    // 그 번호에 앉은 건 남이다(2026-09-17: 죽은 셸의 거울이 모모이로 둔갑해 「탭」이 됐다).
+    // 그 번호에 앉은 건 남이다(2026-09-17: 죽은 셸의 거울이 니지로 둔갑해 「탭」이 됐다).
     // `legacy:%N` 은 열쇠가 아니라 「옛 기록이라 열쇠를 모른다」는 자리표시다 — 대조하면 멀쩡한
     // 자기 pane 을 남으로 본다(2026-09-17: 재시작 뒤 옛 `to` 링크가 정리 후보에서 빠졌다).
     if let (Some(mine), Some(theirs)) = (
@@ -656,7 +656,7 @@ impl App {
 
     /// 이사 칼럼 클릭 — 버튼에 맞으면 이사를 실행하고 true.
     ///
-    /// 이사는 이 자리(GUI 스레드)에서 동기로 돈다 — CLI·아로나 경로도 결국 GUI
+    /// 이사는 이 자리(GUI 스레드)에서 동기로 돈다 — CLI·쿠모 경로도 결국 GUI
     /// 이벤트로 위임돼 같은 스레드에서 돌므로, 어는 정도는 기존과 같다. 대신
     /// 시작 전에 「이사 중」 상태를 한 프레임 그려 둔다.
     pub(crate) fn machines_col_click(&mut self, cx: f32, cy: f32) -> bool {

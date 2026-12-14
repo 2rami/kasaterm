@@ -146,7 +146,7 @@ async fn term_grid_page(
     html_with_token_cookie(include_str!("../../assets/term/grid.html"), &q)
 }
 
-/// agent 이름(`aru-p151-1uc`)의 앞 토막이 캐릭터 슬러그다.
+/// agent 이름(`kasa_kaze-p151-1uc`)의 앞 토막이 캐릭터 슬러그다.
 ///
 /// ⚠️ 이름→슬러그 표(`theme::character_slug`)를 여기 복제하지 않는다. 그건 인박스
 /// 파일명을 정하는 정본이라 두 벌이 되면 어긋나고, 어긋나도 오류가 안 난다. 우리는
@@ -155,7 +155,7 @@ async fn term_grid_page(
 pub(super) fn avatar_slug(agent_name: &str) -> Option<String> {
     let head = agent_name.split('-').next()?;
     // 번들 슬러그 목록은 **번들 프사가 있느냐**의 답일 뿐이다. 테마 학생의 슬러그는
-    // 거기 없어 전부 떨어졌고(에무·하치와레·진천우 → `null`), 그 목록을 읽는 쪽에서
+    // 거기 없어 전부 떨어졌고(노을·별솔·여울 → `null`), 그 목록을 읽는 쪽에서
     // 이사 간 학생만 얼굴이 비었다. 아는 명부 전부에 물어본다 — 그림 실재는
     // `term_avatar` 가 따로 판정한다.
     kasa_characters::character::known_slug(head)
@@ -198,7 +198,7 @@ pub(crate) fn avatar_png(slug: &str) -> Option<Vec<u8>> {
 
 /// 슬러그(또는 학생 이름) → (그림, 디스크에서 왔나).
 fn avatar_lookup(slug: &str) -> Option<(Vec<u8>, bool)> {
-    // 대화 보기의 쪽지는 보낸 학생 이름(`⟦아로나⟧`)만 안다 — 슬러그가 아니면 명부에서 이름으로 찾는다.
+    // 대화 보기의 쪽지는 보낸 학생 이름(`⟦쿠모⟧`)만 안다 — 슬러그가 아니면 명부에서 이름으로 찾는다.
     let raw = slug.trim_end_matches(".png");
     let slug = if raw.is_ascii() {
         raw.to_string()
@@ -282,7 +282,7 @@ mod tests {
         fn send_key(&self, _: Option<&str>, _: &str) -> anyhow::Result<()> { anyhow::bail!("unexpected") }
         fn send_text(&self, _: Option<&str>, _: &str) -> anyhow::Result<()> { anyhow::bail!("unexpected") }
         fn student_walk_sheet(&self, slug: &str) -> Option<(Vec<u8>, usize, u32)> {
-            (slug == "arisu").then(|| (b"\x89PNG-sheet".to_vec(), 6, 140))
+            (slug == "kasa_suzu").then(|| (b"\x89PNG-sheet".to_vec(), 6, 140))
         }
     }
 
@@ -296,7 +296,7 @@ mod tests {
     /// 프레임이 섞인다. 그림이 없는 학생은 404 여야 폰이 얼굴로 돌아간다.
     #[tokio::test]
     async fn walk_sheet_carries_frame_count_and_pace() {
-        let response = get("/term/walk/arisu.png").await;
+        let response = get("/term/walk/kasa_suzu.png").await;
         assert_eq!(response.status(), axum::http::StatusCode::OK);
         assert_eq!(response.headers()[header::CONTENT_TYPE], "image/png");
         assert_eq!(response.headers()["x-kasa-walk-frames"], "6");

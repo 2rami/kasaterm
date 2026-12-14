@@ -29,7 +29,7 @@ async fn open_file_handler(
     (cors, Json(serde_json::json!({ "ok": spawned.is_ok() })))
 }
 
-/// `GET /image-file?path=<abs>` — 로컬 이미지 파일을 바이트로 서빙(BA GUI 대화창
+/// `GET /image-file?path=<abs>` — 로컬 이미지 파일을 바이트로 서빙(web workspace 대화창
 /// 인라인 표시용). 이미지 확장자만 허용(임의 파일 노출 방지), 127.0.0.1 한정.
 async fn image_file_handler(
     Query(params): Query<std::collections::HashMap<String, String>>,
@@ -125,7 +125,7 @@ async fn inline_result_anim_handler(
 }
 
 /// `GET /sent-images?surface=<id>&n=N` — 그 방의 sent-images.jsonl 에서 이 pane 이
-/// SendUserFile 로 보낸 이미지 경로 최근 N 개(auto-imgopen 훅이 기록). BA GUI 대화창
+/// SendUserFile 로 보낸 이미지 경로 최근 N 개(auto-imgopen 훅이 기록). web workspace 대화창
 /// 인라인 이미지 소스. transcript 엔 경로가 안 남아(input:{}) 훅 기록이 유일.
 async fn sent_images_handler(
     backend: Arc<dyn Backend>,
@@ -136,7 +136,7 @@ async fn sent_images_handler(
     let n = params.get("n").and_then(|s| s.parse::<usize>().ok()).unwrap_or(12);
     let cwd = resolve_cwd(&backend);
     // sent-images.jsonl 은 messages.jsonl 과 독립이라 find_collab_dir 의 messages.jsonl
-    // 존재 게이트를 거치면 안 된다 — 터미널서 이미지만 보내고 모모톡 발신이 0이면
+    // 존재 게이트를 거치면 안 된다 — 터미널서 이미지만 보내고 쪽지 발신이 0이면
     // messages.jsonl 이 없어 게이트가 실패해 영영 빈 배열이었다. collab_messages 와
     // 똑같이 방-인지 dir 을 직접 계산(방 모드면 `{slug}__room_{r}`, 훅 기록 경로와 일치).
     let dir = match backend.active_room().as_deref() {
@@ -174,7 +174,7 @@ async fn sent_images_handler(
     (cors, Json(serde_json::json!({ "ok": true, "images": imgs })))
 }
 
-/// `POST /paste-image?surface=%N` (body=이미지 raw 바이트) — 아로나 프롬프트 입력창에
+/// `POST /paste-image?surface=%N` (body=이미지 raw 바이트) — 쿠모 프롬프트 입력창에
 /// 이미지 드롭. 그 pane claude 에 시스템 클립보드 비트맵+Ctrl+V 로 첨부(GUI 위임).
 async fn paste_image_handler(
     backend: Arc<dyn Backend>,
@@ -186,7 +186,7 @@ async fn paste_image_handler(
     if surface.is_empty() || body.is_empty() {
         return (cors, Json(serde_json::json!({ "ok": false })));
     }
-    // 클립보드+Ctrl+V 로 claude 입력에 [Image] 첨부만. 아로나 대화창엔 send 후 프록시가
+    // 클립보드+Ctrl+V 로 claude 입력에 [Image] 첨부만. 쿠모 대화창엔 send 후 프록시가
     // 캡처한 user 메시지(텍스트+이미지)로 말풍선에 뜬다 — sent-images 큰 박스 write 안 함(사용자).
     // GUI 답을 10초까지 기다린다 — 비동기 일꾼을 그동안 붙들면 같은 기기의 다른 요청이 밀린다.
     let pasted = tokio::task::spawn_blocking(move || backend.paste_image(&surface, body.to_vec())).await;
@@ -304,7 +304,7 @@ async fn list_dir_handler(
 /// `POST /room-cd?path=<path>` — 방(active pane)을 그 경로로 이동.
 /// **셸 pane 일 때만** `cd '<path>'` + CR 을 주입한다. claude 등 다른 포그라운드가
 /// 떠 있으면 raw `cd` 가 그 프로그램 입력칸에 박히므로(사용자: "프롬프트에 cd~~가 입력돼")
-/// 아무것도 보내지 않고 현재 cwd 를 유지한다 — BA GUI 는 돌아가는 세션을 건드리지 않는다.
+/// 아무것도 보내지 않고 현재 cwd 를 유지한다 — web workspace 는 돌아가는 세션을 건드리지 않는다.
 async fn room_cd_handler(
     backend: Arc<dyn Backend>,
     Query(params): Query<std::collections::HashMap<String, String>>,

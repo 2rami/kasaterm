@@ -1208,7 +1208,7 @@ mod tests {
     }
     fn ask(cmd: &str) -> Ask {
         Ask {
-            student: "유우카".into(),
+            student: "하스".into(),
             pane: "%3".into(),
             cwd: "/repo".into(),
             tool: "Bash".into(),
@@ -1249,7 +1249,7 @@ mod tests {
 
     fn challenge(device: &str, now: u64, nonce: &str) -> String {
         json!({"v": 1, "kind": "keychain.read", "nonce": nonce, "account": "tester", "device": device,
-            "student": "유우카", "pane": "%3", "cwd": "/repo",
+            "student": "하스", "pane": "%3", "cwd": "/repo",
             "command": "kasaterm-cli secret read keychain://db.example#deploy",
             "refs": ["keychain://db.example#deploy"], "exp": now + 60_000})
         .to_string()
@@ -1258,7 +1258,7 @@ mod tests {
     /// 아직 키체인 판으로 안 올린 맥이 보내는 1Password 도전값.
     fn legacy_challenge(device: &str, now: u64, nonce: &str) -> String {
         json!({"v": 1, "kind": "op.read", "nonce": nonce, "account": "tester", "device": device,
-            "student": "유우카", "pane": "%3", "cwd": "/repo",
+            "student": "하스", "pane": "%3", "cwd": "/repo",
             "command": "kasaterm-cli op read op://kasaterm-agents/db/password",
             "refs": ["op://kasaterm-agents/db/password"], "exp": now + 60_000})
         .to_string()
@@ -1378,10 +1378,10 @@ mod tests {
         let again = Store::open(Some(&d.path().join("relay-state.json")));
         assert_eq!(again.push_targets(&["p2".into()])[0].env, "prod");
         assert_eq!(s.push_register("p1", "not-hex", "dev").unwrap_err(), Refuse::BadRequest);
-        let payload = push_new(&json!({"id":"apv_1","student":"유우카","machine":"맥북","tool":"Bash","fields":[{"text":"ls\nsecond"}]}));
+        let payload = push_new(&json!({"id":"apv_1","student":"하스","machine":"맥북","tool":"Bash","fields":[{"text":"ls\nsecond"}]}));
         assert_eq!(payload["aps"]["alert"]["body"], "ls");
         assert_eq!(payload["kind"], "approval");
-        let closed = push_closed(&json!({"id":"apv_1","student":"유우카","tool":"Bash","state":"allowed","by":{"label":"맥미니"}}));
+        let closed = push_closed(&json!({"id":"apv_1","student":"하스","tool":"Bash","state":"allowed","by":{"label":"맥미니"}}));
         assert_eq!(closed["aps"]["interruption-level"], "passive");
         assert!(closed["aps"].get("sound").is_none());
     }
@@ -1394,7 +1394,7 @@ mod tests {
         assert_eq!(v["kind"], "secret");
         assert_eq!(v["challenge"], c);
         assert_eq!(v["tool"], "키체인");
-        assert_eq!(v["student"], "유우카");
+        assert_eq!(v["student"], "하스");
         assert_eq!(v["expires"], 61_000, "도전값 만료가 더 이르면 그것이 만료다");
         assert_eq!(v["fields"][0]["text"], "keychain://db.example#deploy");
         let old = s.create("tester", &desk("book"), secret_ask(legacy_challenge("book", 1_000, &NONCE.replace('a', "b"))), 1_000).unwrap();

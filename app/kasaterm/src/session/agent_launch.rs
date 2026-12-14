@@ -38,7 +38,7 @@ impl App {
         };
         let rslug = kasa_characters::character::rslug(std::path::Path::new(cwd), room);
         // 통합 풀(member_names = leader/leaders/members 병합) — god 개념 폐기(사용자
-        // 2026-07-13): 아로나·프라나도 별도 클래스가 아닌 같은 배정 풀에 포함한다.
+        // 2026-07-13): 쿠모·키리도 별도 클래스가 아닌 같은 배정 풀에 포함한다.
         // 배정 풀 — 골라 둔 명단이 있으면 그것만, 없으면 전원(지금까지의 동작).
         let members = kasa_characters::character::assignable_names(&chars);
         // `KASATERM_ASSIGN_DEBUG=1` — 풀이 왜 그 크기인지 찍는다. 「골랐는데 안 고른
@@ -55,7 +55,7 @@ impl App {
         // Explicit selections/restored identities stay reserved until launch.
         let Some(name) = self.pending_character.take() else { return blank() };
         self.ws.lock().unwrap().pane_next_character.insert(id.into(), name.clone());
-        // 학생 명령(`시로코`)이 남긴 persona override 는 이 spawn 의 fresh env 보다
+        // 학생 명령(`시오`)이 남긴 persona override 는 이 spawn 의 fresh env 보다
         // 오래된 정체성 — 지워서 이 pane 의 다음 claude 가 env 기준으로 돌아가게.
         if let Ok(shim) = std::env::var("KASATERM_TMUX_SHIM_DIR") {
             // 다섯을 함께 지운다 — 하나라도 남으면 그것이 새 학생에게 따라붙어,
@@ -158,8 +158,8 @@ impl App {
         // 우선순위: 세션 자신의 바인딩 > 부모 상속 > env anchor. 예전엔 부모가 바인딩을
         // 덮었지만("첫 호출에 박힌 랜덤 바인딩 교정"용) — 지금 바인딩은 전부 의도적
         // 기록(ResumeSession 해석/신선 배정, lazy own, 여기 None-arm 영속화)이라 부모가
-        // 이기면 오히려 진실이 뒤집힌다: 미도리로 확정된 포크 세션(2535079b)의 부모
-        // (b18e41d2)가 히마리라서, BgAgentsChanged 재적용마다 미도리→히마리로 둔갑+
+        // 이기면 오히려 진실이 뒤집힌다: 아사히로 확정된 포크 세션(2535079b)의 부모
+        // (b18e41d2)가 미조레라서, BgAgentsChanged 재적용마다 아사히→미조레로 둔갑+
         // 재바인딩되는 지뢰였다(사용자 07-16). 부모는 자기 바인딩이 없을 때만.
         match kasa_characters::character::session_character(sid) {
             Some(mapped) => {
@@ -191,7 +191,7 @@ impl App {
                 // stem 매핑도 부모도 없는 포크/재접속(claude 가 transcript id 를 새로 발급,
                 // parentSessionId 부재) — 랜덤 cur 를 정본으로 굳히기 전에 pane 프로세스 env 의
                 // KASATERM_SESSION_ID(스폰 때 학생에 바인딩된 원본 anchor, env 상속으로 보존)로
-                // 진짜 학생을 복원한다(사용자: 백그라운드 재접속에서 미도리→유우카 둔갑).
+                // 진짜 학생을 복원한다(사용자: 백그라운드 재접속에서 아사히→하스 둔갑).
                 let anchored = self
                     .pty
                     .get(pane)
@@ -208,7 +208,7 @@ impl App {
                         let _ = kasa_characters::character::bind_session_character(sid, &true_char);
                     }
                     None => {
-                        if let Some(cur) = cur.filter(|c| !c.is_empty() && !kasa_characters::character::retired_character(c)) {
+                        if let Some(cur) = cur.filter(|c| crate::theme::character_slug_any(c).is_some()) {
                             let _ = kasa_characters::character::bind_session_character(sid, &cur);
                         } else if let Some(chars) = kasa_characters::character::roster_in_use() {
                             // Windows에서는 `ps eww`로 스폰 시점의 환경변수를 복구할 수
@@ -248,7 +248,7 @@ impl App {
         }
     }
 
-    /// pane 캐릭터 재배정, respawn 없음 — 학생 명령(`시로코`)이 claude 실행 직전에
+    /// pane 캐릭터 재배정, respawn 없음 — 학생 명령(`시오`)이 claude 실행 직전에
     /// `/repersona` 로 호출한다. persona 는 래퍼가 override 파일로 직접 싣고 여기선
     /// GUI 상태(헤더·테두리·board 마커·세션 바인딩)만 새 캐릭터로 맞춘다. 중복 허용
     /// — 같은 학생 pane 은 색 변주(character_ordinal)로 구분(사용자).
@@ -292,7 +292,7 @@ impl App {
         // (pane_claude_sid)은 다를 수 있는데(claude 가 자기 세션 id 를 새로 발급), info
         // 그림과 persona 재주입은 **stem** 을 읽는다(chrome.rs display_tab_char·http.rs
         // /persona). stem 을 빼먹으면 재배정해도 옛 테마 캐릭터의 얼굴·말투가 남는다
-        // (사용자 실측: 배정은 히후미인데 info·말투는 고블린).
+        // (사용자 실측: 배정은 미나모인데 info·말투는 고블린).
         for sid in [
             self.pane_session_id.get(pane),
             self.pane_claude_sid.get(pane),
@@ -312,7 +312,7 @@ impl App {
         // 그런데 바인딩만 갱신하면 **다시 띄워도 옛 말투로 뜬다**: shim 이 spawn 때
         // 고정된 `KASATERM_PERSONA`(옛 캐릭터)로 `--append-system-prompt` 를 붙이고,
         // SessionStart 훅은 그 인자가 보이면 자기 주입을 건너뛰기 때문이다. 학생
-        // 명령(`시로코`)이 쓰는 override 파일에 새 말투를 남겨 그 사슬을 끊는다.
+        // 명령(`시오`)이 쓰는 override 파일에 새 말투를 남겨 그 사슬을 끊는다.
         write_persona_override(pane, character);
         self.chrome_dirty = true;
         if let Some(w) = self.window.as_ref() {
@@ -710,7 +710,7 @@ pub(crate) enum CharacterSwapBtn {
 }
 
 /// 받침에 맞춘 「으로/로」. 학생 이름은 사람이 읽는 문장 안에 그대로 들어가므로
-/// 조사가 어긋나면 바로 눈에 띈다(2026-08-25 실측 캡처: 「은랑 로 바꿀까요?」).
+/// 조사가 어긋나면 바로 눈에 띈다(2026-08-25 실측 캡처: 「노을 로 바꿀까요?」).
 ///
 /// ㄹ 받침은 「로」다 — 「서울로」. 한글이 아닌 이름(로마자·기호)도 「로」로 둔다.
 pub(super) fn euro_ro(word: &str) -> &'static str {
@@ -862,15 +862,15 @@ pub(crate) fn pane_reassigned(pane: &str) -> bool {
 /// 정본인가. 사람이 이 pane 을 재배정했거나 바인딩된 학생이 지금 명단에 없을 때만 —
 /// 그 밖엔 세션이 이긴다: 갓 자동 배정된 탭에서 `claude --resume` 으로 남의 대화를
 /// 이으면 그 pane 은 그 대화의 학생이 돼야지, 우연히 앉은 학생으로 대화를 덮으면
-/// 안 된다(2026-09-08 실측: 세이아 대화가 아즈사로 둔갑하고 바인딩까지 덮였다).
+/// 안 된다(2026-09-08 실측: 츠유 대화가 나래로 둔갑하고 바인딩까지 덮였다).
 pub(crate) fn pane_pick_wins(reassigned: bool, bound_assignable: bool) -> bool {
     reassigned || !bound_assignable
 }
 
 /// 띄운 실행이 그 안에서 다른 대화로 옮겼을 때(`/resume`) 이름표가 그 대화에 묶인 학생으로 넘어가는가.
 /// 옮긴 순간 SessionStart 훅이 그 학생 말투를 다시 넣어(`/persona`) 모델이 읽는 것도 그 학생이 된다.
-/// 같은 대화의 늦은 정보, 묶임 없는 새 대화(`/clear`·포크)는 띄울 때 학생을 지킨다. 2026-10-15 시로코로
-/// 뜬 칸에서 아즈사 대화를 이었더니 대화는 아즈사인데 이름표·판은 시로코로 남았다.
+/// 같은 대화의 늦은 정보, 묶임 없는 새 대화(`/clear`·포크)는 띄울 때 학생을 지킨다. 2026-10-15 시오로
+/// 뜬 칸에서 나래 대화를 이었더니 대화는 나래인데 이름표·판은 시오로 남았다.
 pub(crate) fn resume_takes_over(launch_sid: Option<&str>, sid: &str, launched: &str, bound: &str, keep_pane: bool) -> bool {
     launch_sid.is_some_and(|launch| launch != sid) && bound != launched && !keep_pane
 }
@@ -955,24 +955,24 @@ mod character_swap_plan_tests {
             plan_character_swap(true, Some("claude"), false),
             SwapPlan::Ask { resumable: false }
         );
-        let (_, lines) = character_swap_confirm_text("은랑", false);
+        let (_, lines) = character_swap_confirm_text("별빛", false);
         assert!(
             lines.iter().any(|l| l.contains("사라집니다")),
             "대화를 잃는다는 사실이 카드에 안 적힌다"
         );
         // 이어붙일 대화가 있을 때는 반대로 「그대로」임을 말해야 한다.
-        let (title, ok) = character_swap_confirm_text("은랑", true);
-        assert!(title.contains("은랑으로"), "조사가 어긋난다: {title}");
+        let (title, ok) = character_swap_confirm_text("별빛", true);
+        assert!(title.contains("별빛으로"), "조사가 어긋난다: {title}");
         // 받침 없는 이름과 ㄹ 받침은 「로」다.
-        assert!(character_swap_confirm_text("미도리", true)
+        assert!(character_swap_confirm_text("아사히", true)
             .0
-            .contains("미도리로"));
-        assert!(character_swap_confirm_text("하치와레", true)
+            .contains("아사히로"));
+        assert!(character_swap_confirm_text("별솔", true)
             .0
-            .contains("하치와레로"));
-        assert!(character_swap_confirm_text("페이몬", true)
+            .contains("별솔로"));
+        assert!(character_swap_confirm_text("햇빛", true)
             .0
-            .contains("페이몬으로"));
+            .contains("햇빛으로"));
         assert!(ok.iter().any(|l| l.contains("그대로")));
     }
 }
@@ -1018,10 +1018,10 @@ mod tests {
     #[test]
     fn resuming_another_conversation_inside_a_run_takes_its_student() {
         use super::resume_takes_over;
-        assert!(resume_takes_over(Some("launch"), "resumed", "시로코", "아즈사", false), "/resume 한 대화의 학생");
-        assert!(!resume_takes_over(Some("launch"), "launch", "시로코", "아즈사", false), "같은 대화의 늦은 정보는 띄울 때 학생");
-        assert!(!resume_takes_over(Some("launch"), "resumed", "시로코", "시로코", false));
-        assert!(!resume_takes_over(Some("launch"), "resumed", "시로코", "아즈사", true), "사람이 고른 칸은 칸이 이긴다");
-        assert!(!resume_takes_over(None, "resumed", "시로코", "아즈사", false), "띄운 대화 번호를 모르면 건드리지 않는다");
+        assert!(resume_takes_over(Some("launch"), "resumed", "시오", "나래", false), "/resume 한 대화의 학생");
+        assert!(!resume_takes_over(Some("launch"), "launch", "시오", "나래", false), "같은 대화의 늦은 정보는 띄울 때 학생");
+        assert!(!resume_takes_over(Some("launch"), "resumed", "시오", "시오", false));
+        assert!(!resume_takes_over(Some("launch"), "resumed", "시오", "나래", true), "사람이 고른 칸은 칸이 이긴다");
+        assert!(!resume_takes_over(None, "resumed", "시오", "나래", false), "띄운 대화 번호를 모르면 건드리지 않는다");
     }
 }

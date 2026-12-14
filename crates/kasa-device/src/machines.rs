@@ -1,7 +1,7 @@
 //! 기계 명부 — 학생을 옮겨 다니게 할 「다른 기계」들의 정본.
 //!
 //! remoteboard(원격 kasaterm 의 board 를 합쳐 오는 것)와 별개다. 여기 항목은
-//! **pane 호스트(kasa-serve-web)의 주소**이고, 이사(migrate)의 목적지·아로나
+//! **pane 호스트(kasa-serve-web)의 주소**이고, 이사(migrate)의 목적지·쿠모
 //! 이사 탭의 기계 목록·경로 매핑(roots)이 전부 이 파일 하나를 본다.
 //!
 //! 설정: `~/.config/kasaterm/machines.json`
@@ -18,7 +18,7 @@
 //! env `KASATERM_MACHINES`(같은 JSON)가 우선 — 검증용 인스턴스가 사용자 설정을
 //! 안 건드리고 가짜 원격을 가리키기 위해서다(다른 격리 env 들과 같은 규율).
 //!
-//! ⚠️ 원격 상태는 요청 시점에 묻지 않는다 — remoteboard 와 같은 이유다. 아로나가
+//! ⚠️ 원격 상태는 요청 시점에 묻지 않는다 — remoteboard 와 같은 이유다. 쿠모가
 //! 몇 초마다 폴링하는데 기계가 꺼져 있으면 그 폴링마다 타임아웃만큼 응답이 선다.
 //! 백그라운드 루프가 미리 받아 두고, `snapshot()` 은 캐시만 즉시 읽는다.
 
@@ -1831,7 +1831,7 @@ async fn watch_changes(client: reqwest::Client, base: String) {
 }
 
 /// 그 기계의 `/term/panes` 행 하나(캐시). 거울 pane 은 몸통이 저쪽이라 이쪽 board 에
-/// 줄이 없다 — 폰 목록이 거울을 「셸」로 그렸다(2026-09-08 지적 「푸리나가 그냥 셸이라고
+/// 줄이 없다 — 폰 목록이 거울을 「셸」로 그렸다(2026-09-08 지적 「이슬가 그냥 셸이라고
 /// 떠, 미니 미러링된 건데」). 폴링 캐시라 기계가 방금 죽었어도 마지막 모습이 남는다.
 pub fn cached_pane(label: &str, pane: &str) -> Option<Value> {
     let c = cache().lock().ok()?;
@@ -1907,8 +1907,8 @@ fn native_character_names<'a>(rows: impl Iterator<Item = (&'a str, &'a Value)>) 
 }
 
 /// 다른 기기들이 그 대화에 묶어 둔 학생. 대화↔학생 묶음은 기기마다 따로 적혀서, 다른 기기에서
-/// `claude --resume` 으로 이어 열면 이 기기는 그 대화를 몰라 다음 차례 학생을 앉혔다(2026-10-14 맥북 히후미
-/// 대화를 맥미니 새 칸에서 열자 세이아가 되어 이름·말투·테마가 바뀌었다). 실행 직전 한 번이라 짧게만 기다린다.
+/// `claude --resume` 으로 이어 열면 이 기기는 그 대화를 몰라 다음 차례 학생을 앉혔다(2026-10-14 맥북 미나모
+/// 대화를 맥미니 새 칸에서 열자 츠유가 되어 이름·말투·테마가 바뀌었다). 실행 직전 한 번이라 짧게만 기다린다.
 pub async fn peer_session_character(sid: &str) -> Option<String> {
     let bases: Vec<String> = machines().into_iter().map(|m| m.base).collect();
     first_session_character(&bases, sid, PEER_CHARACTER_TIMEOUT).await
@@ -2207,10 +2207,10 @@ mod tests {
             let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
             format!("http://{}", listener.local_addr().unwrap())
         };
-        let bases = [closed, serve("").await, serve("히후미").await];
+        let bases = [closed, serve("").await, serve("미나모").await];
         let started = Instant::now();
         let found = first_session_character(&bases, "aaf2028c-0da5-4419-892f-330ba9aa7ad2", Duration::from_secs(2)).await;
-        assert_eq!(found.as_deref(), Some("히후미"));
+        assert_eq!(found.as_deref(), Some("미나모"));
         assert!(started.elapsed() < Duration::from_secs(2), "a dead device must not hold the launch");
         assert_eq!(first_session_character(&bases, "unknown-session", Duration::from_secs(2)).await, None);
     }
@@ -2329,12 +2329,12 @@ mod tests {
 
     #[test]
     fn student_inventory_ignores_mirrors_closed_seats_and_duplicate_routes() {
-        let first = serde_json::json!({"id":"%1", "surface_key":"one", "name":"아로나"});
-        let second = serde_json::json!({"id":"%2", "surface_key":"two", "name":"미도리"});
-        let mirror = serde_json::json!({"id":"%6", "surface_key":"one", "name":"아로나", "mirror_of":"mini"});
-        let closed = serde_json::json!({"id":"%3", "name":"모모이", "closed":true});
+        let first = serde_json::json!({"id":"%1", "surface_key":"one", "name":"쿠모"});
+        let second = serde_json::json!({"id":"%2", "surface_key":"two", "name":"아사히"});
+        let mirror = serde_json::json!({"id":"%6", "surface_key":"one", "name":"쿠모", "mirror_of":"mini"});
+        let closed = serde_json::json!({"id":"%3", "name":"니지", "closed":true});
         assert_eq!(native_character_names([("mini", &first), ("mini", &first), ("book", &second),
-            ("book", &mirror), ("mini", &closed)].into_iter()), ["아로나", "미도리"]);
+            ("book", &mirror), ("mini", &closed)].into_iter()), ["쿠모", "아사히"]);
     }
 
     #[test]

@@ -25,7 +25,7 @@ class ClaimTests(unittest.TestCase):
         self.git("commit", "-qm", "init")
         self.collab = root / "collab"
         self.board = root / "board.json"
-        self.set_live({A: ("%9", "시로코"), B: ("%6", "프라나")})
+        self.set_live({A: ("%9", "시오"), B: ("%6", "키리")})
         cli = root / "fake-cli"
         cli.write_text(f"#!/bin/sh\ncat '{self.board}'\n")
         cli.chmod(0o755)
@@ -61,7 +61,7 @@ class ClaimTests(unittest.TestCase):
     def test_uncommitted_edit_holds_the_file_against_others(self):
         self.assertTrue(self.edit(A, "%9"))
         self.assertFalse(self.edit(B, "%6"))
-        self.assertIn("시로코(%9)", self.last_reason)
+        self.assertIn("시오(%9)", self.last_reason)
         self.assertIn("release", self.last_reason)
         self.assertTrue(self.edit(A, "%9"), "잡은 본인은 계속 고친다")
 
@@ -79,7 +79,7 @@ class ClaimTests(unittest.TestCase):
 
     def test_closed_pane_releases(self):
         self.assertTrue(self.edit(A, "%9"))
-        self.set_live({B: ("%6", "프라나")})
+        self.set_live({B: ("%6", "키리")})
         self.assertTrue(self.edit(B, "%6"))
 
     def test_release_command_hands_over(self):

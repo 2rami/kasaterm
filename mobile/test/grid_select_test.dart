@@ -47,7 +47,7 @@ GridLines _grid(List<String> rows, int cols) {
 
 const _pane = Pane(
   id: '%7',
-  name: '세이아',
+  name: '츠유',
   title: '',
   status: 'idle',
   window: 0,

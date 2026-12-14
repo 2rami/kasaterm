@@ -516,7 +516,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("kasa-workspace-route-{}", uuid::Uuid::new_v4()));
         let addr = serve(gate_in(&dir)).await;
         let token = login(addr, "tester", "workspace-mac").await;
-        let body = json!({"message":"미러링 다시 봐","students":[{"id":"s0","name":"유우카","title":"미러링","latest":"","status":"waiting"}]});
+        let body = json!({"message":"미러링 다시 봐","students":[{"id":"s0","name":"하스","title":"미러링","latest":"","status":"waiting"}]});
         assert_eq!(call(addr, "POST", "/route", None, Some(body.clone())).await.0, 401);
         let (status, reply) = call(addr, "POST", "/route", Some(&token), Some(json!({"message":"x","students":[],"account":"other"}))).await;
         assert_eq!((status, reply["error"].as_str()), (400, Some("invalid_request")));

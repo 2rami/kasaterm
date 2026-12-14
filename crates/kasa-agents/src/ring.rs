@@ -310,7 +310,7 @@ fn sentences(text: &str) -> Vec<String> {
     out
 }
 
-/// 인사·추임새뿐인 문장(「네, 선생님!」·「마키 왔어요~」·「다 됐어요!」) — 호칭·기호를 빼면 몇 자 안 남는다.
+/// 인사·추임새뿐인 문장(「네, 확인했어요!」·「솔비 왔어요~」·「다 됐어요!」) — 호칭·기호를 빼면 몇 자 안 남는다.
 fn filler(sentence: &str) -> bool {
     sentence.replace("선생님", "").chars().filter(|c| c.is_alphanumeric()).count() <= 6
 }
@@ -332,7 +332,7 @@ fn joined(parts: &[String]) -> String {
 /// 학생이 한 말을 알림 첫머리로 — 첫 문장, 그것이 인사·추임새뿐이면 알맹이가 나올 때까지 다음 문장까지(세 문장 안),
 /// [`BODY_MAX`] 안으로. 코드 덩이·표·머리글·목록 기호·괄호 속 메모·경로를 걷는다.
 pub fn spoken(text: &str) -> String {
-    // 쪽지·전달 글의 보낸 이 표(`⟦유즈⟧`)는 말이 아니다.
+    // 쪽지·전달 글의 보낸 이 표(`⟦나기⟧`)는 말이 아니다.
     let text = text.trim_start();
     let text = text.strip_prefix('⟦').and_then(|rest| rest.split_once('⟧')).map_or(text, |(_, said)| said);
     let all = sentences(text);
@@ -579,39 +579,39 @@ mod tests {
 
     #[test]
     fn a_greeting_alone_carries_on_to_the_next_sentence() {
-        assert_eq!(spoken("네, 선생님! 마키 왔어요~ kontext-jp 페이지 다섯 장 다 새로 그렸어요. 부품도 셋 만들었고요."),
-            "네, 선생님! 마키 왔어요~ kontext-jp 페이지 다섯 장 다 새로 그렸어요.");
+        assert_eq!(spoken("네, 선생님! 솔비 왔어요~ kontext-jp 페이지 다섯 장 다 새로 그렸어요. 부품도 셋 만들었고요."),
+            "네, 선생님! 솔비 왔어요~ kontext-jp 페이지 다섯 장 다 새로 그렸어요.");
         assert_eq!(spoken("다 됐어요!\n\n- 시험 통과"), "다 됐어요! 시험 통과");
-        assert_eq!(spoken("⟦유즈⟧ 선생님, 올렸어요."), "선생님, 올렸어요.");
+        assert_eq!(spoken("⟦나기⟧ 선생님, 올렸어요."), "선생님, 올렸어요.");
     }
 
     /// 실제로 받은 모양 — 판 메모 같은 보고 요약이 아니라 학생이 선생님께 한 답 글이 본문이 된다(2026-11-13 「알림이 나한테
     /// 하는 말처럼 안 와」).
     #[test]
     fn the_body_is_the_reply_to_the_teacher_not_the_board_memo() {
-        let yuzu = report(1, "succeeded",
+        let kasa_nagi = report(1, "succeeded",
             "맥북·미니 0.2.223 교체·복원·이어가기 완료(/term/walk 200, 방 이름 확인), 옛 0.2.221 백업 정리. 남은 것: 집 PC");
-        let yuzu_said = "선생님, 맥북이랑 미니를 0.2.223 으로 올리고 학생들 다 이어 놨어요. `/term/walk` 도 200 이 나와요.\n\n            - 옛 0.2.221 백업은 지웠어요\n- 남은 건 집 PC 예요";
-        assert_eq!(finished(Some(&yuzu), Some(yuzu_said)), "선생님, 맥북이랑 미니를 0.2.223 으로 올리고 학생들 다 이어 놨어요.");
+        let reply = "선생님, 맥북이랑 미니를 0.2.223 으로 올리고 학생들 다 이어 놨어요. `/term/walk` 도 200 이 나와요.\n\n            - 옛 0.2.221 백업은 지웠어요\n- 남은 건 집 PC 예요";
+        assert_eq!(finished(Some(&kasa_nagi), Some(reply)), "선생님, 맥북이랑 미니를 0.2.223 으로 올리고 학생들 다 이어 놨어요.");
         let maki = report(2, "succeeded", "kontext-jp 페이지 5장(home·news·shops·about·detail) 높음 · 부품 3(새 3: hero·card·nav)");
         let maki_said = "네 선생님! kontext-jp 페이지 다섯 장 다 높은 쪽으로 다시 그렸어요. 부품은 세 개 새로 만들었어요.";
         assert_eq!(finished(Some(&maki), Some(maki_said)), "네 선생님! kontext-jp 페이지 다섯 장 다 높은 쪽으로 다시 그렸어요.");
-        assert_eq!(finished(Some(&yuzu), None), "맥북·미니 0.2.223 교체·복원·이어가기 완료, 옛 0.2.221 백업 정리.",
+        assert_eq!(finished(Some(&kasa_nagi), None), "맥북·미니 0.2.223 교체·복원·이어가기 완료, 옛 0.2.221 백업 정리.",
             "답 글을 못 찾을 때만 보고 요약");
         assert_eq!(finished(None, None), "선생님, 다 끝났어요.");
     }
 
     #[test]
     fn the_title_is_the_student_and_the_session_of_that_pane() {
-        assert_eq!(title("유즈", "폰 대화 복사"), "유즈: 폰 대화 복사");
-        assert_eq!(title("유즈", "✳ 폰 대화 복사"), "유즈: 폰 대화 복사", "일하는 중 표시는 뗀다");
-        assert_eq!(title("유즈", "⠂ 세션 요약"), "유즈: 세션 요약");
-        for plain in ["", "  ", "유즈", "✳ Claude Code", "codex"] {
-            assert_eq!(title("유즈", plain), "유즈", "{plain:?}");
+        assert_eq!(title("나기", "폰 대화 복사"), "나기: 폰 대화 복사");
+        assert_eq!(title("나기", "✳ 폰 대화 복사"), "나기: 폰 대화 복사", "일하는 중 표시는 뗀다");
+        assert_eq!(title("나기", "⠂ 세션 요약"), "나기: 세션 요약");
+        for plain in ["", "  ", "나기", "✳ Claude Code", "codex"] {
+            assert_eq!(title("나기", plain), "나기", "{plain:?}");
         }
-        let long = title("유즈", &"가".repeat(80));
-        assert_eq!(long.chars().count(), "유즈: ".chars().count() + SESSION_MAX);
-        assert_eq!(title("마키", "「kontext-jp」 페이지"), "마키: 「kontext-jp」 페이지");
+        let long = title("나기", &"가".repeat(80));
+        assert_eq!(long.chars().count(), "나기: ".chars().count() + SESSION_MAX);
+        assert_eq!(title("솔비", "「kontext-jp」 페이지"), "솔비: 「kontext-jp」 페이지");
     }
 
     #[test]

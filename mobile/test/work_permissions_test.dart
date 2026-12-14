@@ -16,7 +16,7 @@ Map<String, dynamic> pendingPr() => {
   'digest': 'digest-a',
   'provider': 'github',
   'display': 'octo',
-  'device_label': 'MacBook · 케이',
+  'device_label': 'MacBook · 이토',
   'write': {
     'kind': 'pr',
     'repo': '2rami/kasaterm',

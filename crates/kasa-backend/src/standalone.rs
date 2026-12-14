@@ -1,5 +1,5 @@
 //! A headless `Backend` for the standalone webview server (the `kasa-serve-web`
-//! bin). kasaterm normally serves the arona-ui webview off 8765 via
+//! bin). kasaterm normally serves the workspace-ui webview off 8765 via
 //! `spawn_http_server`, so when the terminal exits the webview goes blind. This
 //! backend lets a tiny stand-alone process keep serving the *daemon* view —
 //! `claude agents` background sessions and their transcripts — with no GUI, no

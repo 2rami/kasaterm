@@ -85,7 +85,7 @@ pub(crate) fn locate_collab_hooks_dir() -> Option<std::path::PathBuf> {
 ///    it shipped with, so this WINS over the env override. Otherwise a leaked
 ///    `KASATERM_COLLAB_HOOKS_DIR` (e.g. inherited from a dev shell) would point
 ///    a release `.app` at version-skewed repo hooks (the bug this guards).
-///    Windows MSI 는 exe 옆 `bin\collab-hooks\` — arona-ui 번들과 같은 자리,
+///    Windows MSI 는 exe 옆 `bin\collab-hooks\` — workspace-ui 번들과 같은 자리,
 ///    같은 이유로 env 보다 우선.
 /// 2. `KASATERM_COLLAB_HOOKS_DIR` — dev convenience for non-bundle `cargo run`,
 ///    where no bundle Resources sits next to `target/{debug,release}/kasaterm`.
@@ -175,7 +175,7 @@ fi
 /// instead of edits to ~/.claude/settings.json, so claude outside a kasaterm
 /// pane runs exactly as the user configured it and install-hooks.sh is no
 /// longer needed.
-/// claude shim 의 teammate 이름/색 case 분기(`미도리) AGENT=midori; ACOLOR=green ;;`) —
+/// claude shim 의 teammate 이름/색 case 분기(`아사히) AGENT=kasa_asahi; ACOLOR=green ;;`) —
 /// 배정 캐릭터(한글)를 ASCII agent 이름과 8색 --agent-color 로 사상한다. 로마자 슬러그가
 /// 정본(inbox 파일명이 agent-name 슬러그라 한글은 "---" 로 붕괴), 슬러그 없는 커스텀
 /// 캐릭터는 해시 축약으로 방어. 색은 characters.json claude_color 를 8색으로 정규화 —
@@ -289,7 +289,7 @@ pub(crate) fn install_claude_hook_shim(shim_dir: &std::path::Path) {
             // UserPromptSubmit(board-context.py) 제거 — 프롬프트마다 persona+board+inbox 를
             // additionalContext 로 주입해 소넷 워커 컨텍스트가 누적·과대했다(사용자 06-14).
             // persona 는 스폰 시 `--append-system-prompt`로 1회(캐시돼 per-turn 0) 대체.
-            // board/inbox 자동인지는 폐기 — 조율은 GUI(SCHALE OS) 와 명시적 kasacollab 으로.
+            // board/inbox 자동인지는 폐기 — 조율은 GUI(KASA OS) 와 명시적 kasacollab 으로.
             // 같은 방 다른 pane 이 같은 파일을 작업 중이면 Edit 직전에 막는다
             // (transcript 직접 비교, 데몬 무관). 모든 pane 공통 안전망.
             // 진행 표시 정본(`kasaterm-agent-status.sh`) — 서브에이전트·백그라운드의
@@ -518,7 +518,7 @@ fi\n";
     // 함께 남아 있는 resume 연속성 처리(트리플과 무관):
     // - TSID 파싱(--session-id/--resume 값, --continue 는 cwd 프로젝트 최신 transcript 추론)
     // - KASATERM_RESUMED_SID/RESUME_PICKER 마커(statusline ⑂bg 오발화 방지)
-    // - resume 부팅 캐릭터 정합 교정(사용자: 모모이 세션이 프라나 배지·persona 로 부팅)
+    // - resume 부팅 캐릭터 정합 교정(사용자: 니지 세션이 키리 배지·persona 로 부팅)
     let team_arms = teammate_case_arms();
     install_agent_identity_helper(shim_dir);
     let identity_block = identity_bootstrap_sh("claude", "$TSID");
@@ -646,7 +646,7 @@ case \"$SUB\" in mcp|config|configuration|doctor|update|upgrade|install|installa
 # 훅은 붙으려는 배경 세션이 스폰 때 이미 받았다.\n\
 BARE=\"\"\n\
 case \"$SUB\" in attach|stop|logs|rm|respawn) SID=\"\"; PERSONA_OK=\"\"; BARE=1 ;; esac\n\
-# 학생 명령(`시로코`)의 pane 별 정체성 override — env 는 셸 spawn 시 고정이라 재배정은\n\
+# 학생 명령(`시오`)의 pane 별 정체성 override — env 는 셸 spawn 시 고정이라 재배정은\n\
 # 파일로 온다. 있으면 persona/character 를 덮는다(빈 파일 = persona 없는 학생 = 미적용).\n\
 OVP=\"$SELF_DIR/repersona-${{KASATERM_PANE_ID}}.persona\"\n\
 if [ -n \"$KASATERM_PANE_ID\" ] && [ -f \"$OVP\" ]; then\n\
@@ -666,7 +666,7 @@ fi\n\
 {nblk}\
 [ -n \"$SID\" ] && set -- --session-id \"$SID\" \"$@\"\n\
 # task store(~/.claude/tasks/<id>)를 transcript session 과 같은 키로 묶는다 — 없으면 claude\n\
-# 가 매 실행 임의 session-<hex8> 로 task 를 저장해 pane↔task 매핑이 끊긴다(사용자: 유즈\n\
+# 가 매 실행 임의 session-<hex8> 로 task 를 저장해 pane↔task 매핑이 끊긴다(사용자: 나기\n\
 # 업무탭 빔). SID 비면(사용자 --resume) claude 기본.\n\
 # 이름은 CLAUDE_CODE_ 접두어다. CLAUDE_TASK_LIST_ID 로 주면 claude 가 안 읽고, 그러면\n\
 # 목록 키가 안 잡히면서 Task 도구 자체가 세션에 안 실린다(2026-09-15 실측).\n\

@@ -16,7 +16,7 @@ import 'mobile_terminal_qa_test.dart' show loadFonts;
 
 const target = Pane(
   id: '%7',
-  name: '세이아',
+  name: '츠유',
   title: '',
   status: 'idle',
   window: 0,
@@ -522,14 +522,14 @@ void main() {
       'type': 'user',
       'sessionId': 's1',
       'timestamp': '2026-10-02T01:00:00Z',
-      'message': {'role': 'user', 'content': '⟦아로나⟧ 폰 판 구워서 올려'},
+      'message': {'role': 'user', 'content': '⟦쿠모⟧ 폰 판 구워서 올려'},
     })}\n';
     await _open(tester, view: PaneView.chat, transcript: relayed + _transcript);
     await tester.pump(const Duration(milliseconds: 100));
-    expect(find.textContaining('아로나 · 쪽지', findRichText: true), findsOneWidget);
+    expect(find.textContaining('쿠모 · 쪽지', findRichText: true), findsOneWidget);
     expect(
       askedImages.map((u) => Uri.decodeComponent(u.path)),
-      contains(endsWith('term/avatar/아로나.png')),
+      contains(endsWith('term/avatar/쿠모.png')),
     );
     await _close(tester);
   });

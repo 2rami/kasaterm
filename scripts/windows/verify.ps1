@@ -2,7 +2,7 @@
 #
 #   scripts\windows\verify.ps1 -GenerateLockfile            # 전부(경계·check·test·굽기·smoke·조립), lock 없으면 만든다
 #   scripts\windows\verify.ps1 -Stage boundaries,check      # 빠른 것만
-#   scripts\windows\verify.ps1 -Stage build,smoke -SkipUi   # arona-ui dist 가 이미 있을 때
+#   scripts\windows\verify.ps1 -Stage build,smoke -SkipUi   # workspace-ui dist 가 이미 있을 때
 #   scripts\windows\verify.ps1 -Stage smoke -SmokeShells default,cmd   # 이 기계에 없는 셸을 명시적으로 뺄 때
 #
 # 맥의 `cargo check` 는 `#[cfg(windows)]` 를 한 줄도 안 보고, 맥에서 MSVC 로 크로스 체크하면 ring 이
@@ -105,7 +105,7 @@ foreach ($current in $stages) {
         }
         "build" {
             if (-not $SkipUi) {
-                Push-Location (Join-Path $repoRoot "web\arona-ui")
+                Push-Location (Join-Path $repoRoot "web\workspace-ui")
                 try {
                     Invoke-Native -FilePath "npm.cmd" -ArgumentList @("ci")
                     Invoke-Native -FilePath "npm.cmd" -ArgumentList @("run", "build")
@@ -113,8 +113,8 @@ foreach ($current in $stages) {
                     Pop-Location
                 }
             }
-            if (-not (Test-Path -LiteralPath (Join-Path $repoRoot "web\arona-ui\dist\index.html"))) {
-                throw "arona-ui build output is missing: web\arona-ui\dist\index.html"
+            if (-not (Test-Path -LiteralPath (Join-Path $repoRoot "web\workspace-ui\dist\index.html"))) {
+                throw "workspace-ui build output is missing: web\workspace-ui\dist\index.html"
             }
             # package.ps1 과 같은 두 번의 굽기 — 함께 구우면 kasa-socket 기능이 앱 쪽과 합쳐져
             # 배포되는 CLI 와 다른 CLI 를 시험하게 된다.

@@ -310,7 +310,7 @@ impl App {
             // 14px slots at both ends host the overflow chevrons — reserved
             // unconditionally so geometry doesn't depend on overflow state.
             let x0 = tbx + tbw + 10.0 + 14.0;
-            // Right-side chip cluster (arona + settings + git-col) stays clear.
+            // Right-side chip cluster (web view + settings + git-col) stays clear.
             let right_reserved = 110.0 + 14.0;
             let plus_w = 26.0;
             let gap = 4.0;

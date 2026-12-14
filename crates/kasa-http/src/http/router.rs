@@ -42,7 +42,7 @@ pub fn spawn_http_server(
 /// a headless backend can't deliver a due reminder (`send_text` bails), yet the
 /// loop would still persist the item as consumed in the SHARED
 /// `~/.config/kasaterm/schedule.json` (silent reminder loss), append phantom
-/// "sensei" bubbles, and race kasaterm's own loop on the same file. Firing and
+/// user bubbles, and race kasaterm's own loop on the same file. Firing and
 /// consuming schedules is kasaterm's job alone.
 pub fn spawn_http_server_opts(
     backend: Arc<dyn Backend>,
@@ -176,7 +176,7 @@ pub fn spawn_http_server_opts(
                     .merge(phone_browser::routes())
                     .merge(machine_proxy::routes())
                     .merge(screen::routes())
-                    .merge(arona_ui::routes(&backend))
+                    .merge(workspace_ui::routes(&backend))
                     .merge(files::routes(&backend))
                     .merge(inline_media::routes())
                     .merge(claude_account::routes())

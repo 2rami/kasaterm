@@ -231,8 +231,8 @@ fn term_panes_rows(backend: &dyn Backend) -> Vec<serde_json::Value> {
                 }
             });
             // 학생이 지금 돌고 있는 자리만 학생이다. 이름표(`pane_character`)는 claude 가
-            // 끝나도 자리에 남아, 셸만 남은 pane 이 「우사기」로 떴다(2026-09-07 지적
-            // 「아무것도 없는 pane 셸인데 우사기라고 뜨지」). `harness` 는 셸 밑에 살아
+            // 끝나도 자리에 남아, 셸만 남은 pane 이 「바다」로 떴다(2026-09-07 지적
+            // 「아무것도 없는 pane 셸인데 바다라고 뜨지」). `harness` 는 셸 밑에 살아
             // 있는 하네스 프로세스를 본 것이라 그 판정에 맞다. 거울 pane 은 하네스가
             // 저쪽 기계에 있어 이 관문을 안 탄다(이름은 저쪽 목록에서 온다).
             // 거울 pane 은 이쪽 board 에 줄이 없다(몸통이 저쪽). 저 기계의 목록 캐시에서
@@ -508,7 +508,7 @@ async fn term_agent_stop_post(
     // 달리 여기는 이사 전용이고, `/send` 가 이미 %N 에 입력(exit·Ctrl-C 포함)을
     // 넣을 수 있어 종료만 막는 것은 방어가 아니었다 — 그 반쪽 금지가 「진짜
     // pane(spawn-student)으로 나간 학생은 자동으로 못 데려온다」만 남겼다
-    // (2026-08-30 실측: 미도리·미쿠 둘 다 수동 절차로 데려왔다).
+    // (2026-08-30 실측: 아사히·미쿠 둘 다 수동 절차로 데려왔다).
     let Some(pane) = q.get("pane").filter(|p| web_pane_ok(p) || p.starts_with('%')) else {
         return err("`pane`(web-… 또는 %N) 이 필요해요".into());
     };
@@ -622,7 +622,7 @@ mod tests {
         assert_eq!(super::pane_session_name(&p), None);
         p.peer_name = Some("seia-p0-70p".into());
         assert_eq!(super::pane_session_name(&p), None, "자동 이름은 세션 이름이 아니다");
-        assert!(super::is_auto_peer_name("arona-p4-70p"));
+        assert!(super::is_auto_peer_name("kasa_kumo-p4-70p"));
         assert!(!super::is_auto_peer_name("codex /rename, /resume"));
         assert!(!super::is_auto_peer_name("wgpu로바꾸기"));
         assert!(!super::is_auto_peer_name("my-p1-thing"), "꼬리가 세 글자가 아니면 사람 이름");

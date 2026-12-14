@@ -17,7 +17,7 @@ fn home() -> Option<PathBuf> {
     kasa_socket::home_var().ok().map(PathBuf::from)
 }
 
-/// 이름(「아로나」) → slug(`arona`). 그림 파일이 slug 로 놓여 있어서 필요하다.
+/// 이름(「쿠모」) → slug(`kasa_kumo`). 그림 파일이 slug 로 놓여 있어서 필요하다.
 pub fn slug_for(name: &str) -> Option<String> {
     let chars = crate::character::characters_json()?;
     let want = name.trim();
@@ -151,7 +151,7 @@ pub struct ChatReq {
     pub message: String,
     #[serde(default)]
     pub history: Vec<Turn>,
-    /// 마스코트 이름. 비면 env → 아로나 순으로 떨어진다.
+    /// 마스코트 이름. 비면 env → 쿠모 순으로 떨어진다.
     #[serde(default)]
     pub character: String,
     /// 사용자가 물어서 하는 말인지, 상태가 바뀌어 스스로 여는 말인지. 후자는
@@ -182,7 +182,7 @@ pub fn character_name(req_name: &str) -> String {
     std::env::var("KASATERM_PERSONA_CHARACTER")
         .ok()
         .filter(|s| !s.trim().is_empty())
-        .unwrap_or_else(|| "아로나".into())
+        .unwrap_or_else(|| "쿠모".into())
 }
 
 /// 마스코트를 바꾼다. 로스터에 없는 이름은 거절한다 — 오타 하나로 그림도 말투도

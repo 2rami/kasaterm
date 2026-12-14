@@ -1298,7 +1298,7 @@ mod tests {
     #[test]
     fn slug_becomes_a_readable_name() {
         assert_eq!(display_name("chen_qianyu"), "Chen Qianyu");
-        assert_eq!(display_name("hatsune-miku"), "Hatsune Miku");
+        assert_eq!(display_name("maple-finch"), "Maple Finch");
         assert_eq!(display_name("rin"), "Rin");
     }
 

@@ -129,10 +129,10 @@ if ($env:PROCESSOR_ARCHITECTURE -ne "AMD64") {
     throw "this package currently supports x64 Windows only; host architecture is $env:PROCESSOR_ARCHITECTURE"
 }
 
-$uiRoot = Join-Path $repoRoot "web\arona-ui"
+$uiRoot = Join-Path $repoRoot "web\workspace-ui"
 $uiDist = Join-Path $uiRoot "dist"
 if (-not $SkipUi) {
-    Write-Host "-- build arona-ui"
+    Write-Host "-- build workspace-ui"
     Push-Location $uiRoot
     try {
         Invoke-External -FilePath "npm.cmd" -ArgumentList @("ci")
@@ -142,7 +142,7 @@ if (-not $SkipUi) {
     }
 }
 if (-not (Test-Path -LiteralPath (Join-Path $uiDist "index.html"))) {
-    throw "arona-ui build output is missing: $uiDist"
+    throw "workspace-ui build output is missing: $uiDist"
 }
 
 if (-not $SkipBuild) {
@@ -222,12 +222,12 @@ Get-ChildItem -LiteralPath (Join-Path $repoRoot "app\kasaterm\collab-hooks\claud
 }
 
 $wixBuildRoot = Reset-Directory -Path (Join-Path $workRoot "wix") -AllowedRoot $targetRoot
-$aronaWxs = Join-Path $wixBuildRoot "aronaui.wxs"
+$workspaceWxs = Join-Path $wixBuildRoot "workspaceui.wxs"
 $collabWxs = Join-Path $wixBuildRoot "collabhooks.wxs"
 Invoke-External -FilePath $heatExe -ArgumentList @(
-    "dir", $uiDist, "-cg", "AronaUiGroup", "-dr", "AronaUiDir",
-    "-var", "var.AronaUiDir", "-srd", "-sfrag", "-gg", "-g1", "-sreg",
-    "-scom", "-nologo", "-out", $aronaWxs
+    "dir", $uiDist, "-cg", "WorkspaceUiGroup", "-dr", "WorkspaceUiDir",
+    "-var", "var.WorkspaceUiDir", "-srd", "-sfrag", "-gg", "-g1", "-sreg",
+    "-scom", "-nologo", "-out", $workspaceWxs
 )
 Invoke-External -FilePath $heatExe -ArgumentList @(
     "dir", $collabStage, "-cg", "CollabHooksGroup", "-dr", "CollabHooksDir",
@@ -247,7 +247,7 @@ $screenGuid = [Guid]::new([byte[]]$screenHash[0..15]).ToString().ToUpperInvarian
 
 $mainWxs = Join-Path $repoRoot "app\kasaterm\wix\main.wxs"
 $mainObj = Join-Path $wixBuildRoot "main.wixobj"
-$aronaObj = Join-Path $wixBuildRoot "aronaui.wixobj"
+$workspaceObj = Join-Path $wixBuildRoot "workspaceui.wixobj"
 $collabObj = Join-Path $wixBuildRoot "collabhooks.wixobj"
 Invoke-External -FilePath $candleExe -ArgumentList @(
     "-nologo", "-arch", "x64", "-ext", $wixUtilExtension, "-ext", $wixFirewallExtension,
@@ -256,7 +256,7 @@ Invoke-External -FilePath $candleExe -ArgumentList @(
     "-out", $mainObj, $mainWxs
 )
 Invoke-External -FilePath $candleExe -ArgumentList @(
-    "-nologo", "-arch", "x64", "-dAronaUiDir=$uiDist", "-out", $aronaObj, $aronaWxs
+    "-nologo", "-arch", "x64", "-dWorkspaceUiDir=$uiDist", "-out", $workspaceObj, $workspaceWxs
 )
 Invoke-External -FilePath $candleExe -ArgumentList @(
     "-nologo", "-arch", "x64", "-dCollabHooksDir=$collabStage", "-out", $collabObj, $collabWxs
@@ -272,7 +272,7 @@ if (Test-Path -LiteralPath $wixPdbPath) {
 Invoke-External -FilePath $lightExe -ArgumentList @(
     "-nologo", "-spdb", "-ext", $wixUiExtension, "-ext", $wixUtilExtension, "-ext", $wixFirewallExtension, "-cultures:ko-kr;en-us",
     "-loc", (Join-Path $repoRoot "app\kasaterm\wix\ko-kr.wxl"), "-out", $msiPath,
-    $mainObj, $aronaObj, $collabObj
+    $mainObj, $workspaceObj, $collabObj
 )
 
 $portableStage = Reset-Directory -Path (Join-Path $workRoot "portable\kasaterm") -AllowedRoot $targetRoot
@@ -285,7 +285,7 @@ Copy-Item -LiteralPath @(
     (Join-Path $repoRoot "app\kasaterm\assets\fonts\OFL-NotoSansKR.txt"),
     (Join-Path $repoRoot "crates\kasa-gridview\assets\fonts\OFL-D2Coding.txt")
 ) -Destination $portableFonts -Force
-Copy-Item -LiteralPath $uiDist -Destination (Join-Path $portableStage "arona-ui") -Recurse -Force
+Copy-Item -LiteralPath $uiDist -Destination (Join-Path $portableStage "workspace-ui") -Recurse -Force
 Copy-Item -LiteralPath $collabStage -Destination (Join-Path $portableStage "collab-hooks") -Recurse -Force
 Copy-Item -LiteralPath $conptyRelease -Destination (Join-Path $portableStage "conpty") -Recurse -Force
 

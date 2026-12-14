@@ -7,7 +7,7 @@ void main() {
   const limit = "You've hit your weekly limit · resets Nov 18, 9pm (Asia/Seoul)";
   Pane pane(Map<String, Object?> extra) => Pane.fromJson({
     'id': '%1',
-    'name': '아루',
+    'name': '카제',
     'harness': 'claude',
     'status': 'idle',
     ...extra,

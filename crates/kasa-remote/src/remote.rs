@@ -1241,13 +1241,13 @@ pub fn transfer_migrate(base: &str, request: &kasa_socket::transfer::MigrateRequ
 
 /// 원격 pane 의 캐릭터를 그 이름으로 못 박는다(`GET /repersona`).
 ///
-/// 소환만으로는 못 미덥다 — 2026-08-27 실측에서 `spawn-student?character=유즈` 로
-/// 만든 자리가 **이름표는 유즈, 실제 말투는 남의 캐릭터**로 떴다(pane id 가 재사용된
+/// 소환만으로는 못 미덥다 — 2026-08-27 실측에서 `spawn-student?character=나기` 로
+/// 만든 자리가 **이름표는 나기, 실제 말투는 남의 캐릭터**로 떴다(pane id 가 재사용된
 /// 자리였다). 그래서 claude 를 띄우기 **직전에** 한 번 더 박는다 — 학생 명령 셰임이
 /// 쓰는 것과 같은 창구고, respawn 없이 override 파일만 갱신한다.
 /// `sid` 는 이사 전용 — 학생의 **원 대화 세션 id** 를 주면 서버가 그 sid 에
 /// 캐릭터를 바인딩+수동 표식으로 못박아, resume 뒤의 복원·명단 검사가 이사 온
-/// 학생을 개명하지 못한다(2026-08-31 실측: 시로코가 왕복에서 케이로 돌아왔다).
+/// 학생을 개명하지 못한다(2026-08-31 실측: 시오가 왕복에서 이토로 돌아왔다).
 /// 낡은 서버는 파라미터를 몰라도 무시할 뿐 오류가 아니다.
 pub fn repersona(
     base: &str,
@@ -1506,7 +1506,7 @@ pub fn relay_send(
 }
 
 /// 원격이 그 pane 에 붙여 둔 캐릭터 이름. 미러로 붙일 때 **이 창에도 같은 학생**을
-/// 앉히려고 읽는다 — 안 읽으면 몸통은 유즈인데 이 창만 이름·색·얼굴이 없다
+/// 앉히려고 읽는다 — 안 읽으면 몸통은 나기인데 이 창만 이름·색·얼굴이 없다
 /// (2026-08-27 사용자 지적: 「옮기면 왜 테마가 없어져」).
 pub fn remote_pane_character(base: &str, pane: &str, token: Option<&str>) -> Option<String> {
     let u = format!("{}/term/panes", http_base(base));
@@ -1591,7 +1591,7 @@ pub fn connection_auth_token(base: &str) -> Option<String> {
 
 /// 원격 pane 이 지금 쥔 claude(또는 codex) 세션 id — 그 기계의 `GET /pane-session`
 /// (bound transcript stem). **원격에서 태어난 학생**의 거울은 이 창이 sid 를 모르므로
-/// 데려오기(`migrate … local`)가 여기서 묻는다(2026-09-02 코유키 감사: 「sid 없음으로
+/// 데려오기(`migrate … local`)가 여기서 묻는다(2026-09-02 시라유키 감사: 「sid 없음으로
 /// 거부 — 수동 bind-transcript 없이 데려와야」). 미바인딩·미지정은 None.
 pub fn remote_pane_session(base: &str, pane: &str, token: Option<&str>) -> Option<String> {
     let u = format!(
@@ -2246,7 +2246,7 @@ pub fn remote_repo_state(
 /// 이사(agent-stop)로 학생을 내준 pane 들 — HTTP 핸들러는 App 상태(pane 의 sid
 /// 주장)를 못 만지므로 여기 적어 두고, GUI 틱이 걷어 간다. 안 걷으면 세션 저장이
 /// 그 대화를 「이 pane 것」으로 계속 굳혀, 재시작 복원이 **남의 기계로 이사 간
-/// 대화를 다시 연다**(2026-08-30 실측: 미니 재기동이 맥북으로 간 미도리의 대화를
+/// 대화를 다시 연다**(2026-08-30 실측: 미니 재기동이 맥북으로 간 아사히의 대화를
 /// 열어 이중 열림).
 static MIGRATED_AWAY: Mutex<Vec<String>> = Mutex::new(Vec::new());
 

@@ -8,7 +8,7 @@
 //! ③ 주소에서 `?t=` 가 빠지는 순간(pane 전환·북마크 정리) 되살릴 길이 없다.
 //!
 //! 이제 **주소 자체가 자격**이다: `https://<host>/u/<slug>/…`. slug 는 유저마다 따로
-//! 뽑은 비밀이고, 그 아래 모든 경로(`term/grid` · `arona-ui/` · `m/<기계>/…`)가 상대
+//! 뽑은 비밀이고, 그 아래 모든 경로(`term/grid` · `workspace-ui/` · `m/<기계>/…`)가 상대
 //! 주소라 어디로 가든 자격이 따라간다. 쿠키는 보조일 뿐이다(옛 절대경로 fetch 용).
 //!
 //! 저장: `~/.config/kasaterm/mobile-users.json` (0600). env `KASATERM_MOBILE_USERS` 가
@@ -356,7 +356,7 @@ pub enum Rewrite {
     /// 모르는 slug — 404. 있는지 없는지 구분 안 되게 한 종류로.
     Unknown,
     /// `/u/<slug>` 에 슬래시가 없다 — `/u/<slug>/` 로 보낸다. 상대 주소가 디렉터리
-    /// 기준으로 풀리려면 꼬리 슬래시가 있어야 한다(`/arona-ui` → `/arona-ui/` 와 같은 이유).
+    /// 기준으로 풀리려면 꼬리 슬래시가 있어야 한다(`/workspace-ui` → `/workspace-ui/` 와 같은 이유).
     NeedSlash(String),
     /// 접두를 벗긴 경로로 라우팅. 빈 꼬리(`/u/<slug>/`)는 허브다.
     Route { user: MobileUser, path: String },

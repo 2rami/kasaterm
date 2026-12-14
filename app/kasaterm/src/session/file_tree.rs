@@ -353,7 +353,7 @@ impl App {
     }
 
     /// 파일 미리보기를 연다. `as_tab`이면 `target`(=요청자 pid, `$KASATERM_PANE_ID`)
-    /// 이 가리키는 pane 의 보조 탭으로 붙인다 — BSP 트리를 안 바꿔(크롬 탭) arona
+    /// 이 가리키는 pane 의 보조 탭으로 붙인다 — BSP 트리를 안 바꿔(크롬 탭) web view
     /// 멀티뷰가 빈 pane 으로 미러하던 문제를 피한다. `as_tab=false`(파일트리 더블클릭·
     /// 드롭)면 종전처럼 active pane 옆으로 split. target pane 을 못 찾으면 split 폴백.
     pub(crate) fn open_file(

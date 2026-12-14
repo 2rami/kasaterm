@@ -164,7 +164,7 @@ pub(crate) struct PortRow {
     /// 소유자를 안 밝히면 "3000 이 누구 건지" 를 결국 사람이 추적해야 한다.
     pub(crate) pane: Option<String>,
     /// 그 pane 에 배정된 학생 이름. pane id(`%17`)는 기계의 이름이라 사람이 못
-    /// 외운다 — 얼굴과 이름이 있어야 "코하루가 띄운 3000" 으로 읽힌다.
+    /// 외운다 — 얼굴과 이름이 있어야 "코사메가 띄운 3000" 으로 읽힌다.
     pub(crate) label: String,
     /// 무엇이 떠 있는지 — 프로젝트 폴더명, 알려진 서비스명, 또는 응답한 HTML 의
     /// `<title>`. 포트 번호만으로는 며칠 전 띄워둔 서버의 정체를 알 수 없다.
@@ -1347,7 +1347,7 @@ mod tests {
         let row = |local: &str, source: &str| state::MachinesColRow {
             background: false, done_until_ms: None,
             pane: local.into(), remote_id: source.into(), remote_cwd: "/work/project".into(),
-            name: "모모이".into(), title: "작업".into(), status: "working".into(),
+            name: "니지".into(), title: "작업".into(), status: "working".into(),
             room: "방 1".into(), closed: false, rect: None, window: None, tab_of: None,
             attention_kind: None, error: None,
         };
@@ -1792,14 +1792,14 @@ impl App {
                     // 셸만 도는 pane 엔 학생 이름을 안 붙인다. 배정은 spawn 때 **모든**
                     // pane 에 되지만(`assign_character_env`) 표시는 클로드가 실제로 돌
                     // 때만이다 — 테두리·타이틀바가 쓰는 조건과 같아야 한 pane 이 자리마다
-                    // 다른 얼굴을 갖지 않는다. 안 걸었더니 `%1 유우카 zsh` 처럼 셸에
+                    // 다른 얼굴을 갖지 않는다. 안 걸었더니 `%1 하스 zsh` 처럼 셸에
                     // 학생이 붙었다(사용자 2026-08-07: "일반pane은 실행전에 학생배정
                     // 안되게하지않았나").
                     //
                     // `display_pane_char` 가 아니라 `display_tab_char` 다 — 전자는 pane 의
                     // **지금 보는 탭**으로 접어 부르는데, 첫 탭의 PTY id 가 바깥 pane id 와
                     // 같아서 탭이 여럿인 pane 의 첫 탭이 활성 탭의 학생을 뒤집어썼다
-                    // (2026-09-14 실측: 프라나 탭이 「아로나」로 섰다).
+                    // (2026-09-14 실측: 키리 탭이 「쿠모」로 섰다).
                     label: if facts.is_some() {
                         self.display_tab_char(&ws, id)
                             .or_else(|| remote_str("name"))
@@ -3111,7 +3111,7 @@ mod fold_tabs_tests {
     #[test]
     fn folding_one_pane_leaves_its_neighbours_untouched() {
         let mut solo = grp("%3");
-        solo.label = "이로하".into();
+        solo.label = "라온".into();
         solo.cwd = "~/work".into();
         solo.rows = vec![ProcRow { pid: 42, ..Default::default() }];
         let mut panes = vec![grp("%0"), grp("%1"), solo.clone()];

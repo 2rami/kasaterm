@@ -115,7 +115,7 @@ for forbidden in \
   "$STAGE/Contents/MacOS/kasa-serve-web" \
   "$STAGE/Contents/Frameworks" \
   "$STAGE/Contents/Resources/Sparkle.framework" \
-  "$STAGE/Contents/Resources/arona-ui" \
+  "$STAGE/Contents/Resources/workspace-ui" \
   "$STAGE/Contents/Resources/build-root" \
   "$STAGE/Contents/Resources/collab-hooks"; do
   [[ ! -e "$forbidden" ]] || { echo "error: lite contains $(basename "$forbidden")" >&2; exit 1; }

@@ -34,7 +34,7 @@ async fn session_switch_handler(
 }
 
 /// `POST /session-new?character=<name>` — 새 방(윈도우) + 첫 pane 캐릭터 지정 스폰
-/// (사용자: 방 추가 시 캐릭터 선택). 미지정이면 아로나 기본. 구 클라이언트의
+/// (사용자: 방 추가 시 캐릭터 선택). 미지정이면 쿠모 기본. 구 클라이언트의
 /// `?god=` 파라미터도 당분간 수용(god 개념 폐기 후 하위호환).
 async fn session_new_handler(
     backend: Arc<dyn Backend>,
@@ -45,7 +45,7 @@ async fn session_new_handler(
         .or_else(|| params.get("god"))
         .filter(|s| !s.is_empty())
         .map(|s| s.as_str())
-        .unwrap_or("아로나");
+        .unwrap_or("쿠모");
     let body = match backend.new_room(character) {
         Ok(()) => serde_json::json!({ "ok": true, "character": character }),
         Err(e) => serde_json::json!({ "ok": false, "error": e.to_string() }),
@@ -113,7 +113,7 @@ fn with_bound_characters(sessions: &[kasa_socket::backend::RecentSession]) -> se
 }
 
 /// `GET /recent-sessions?cwd=<abs>&scope=here|all` — recent sessions for the
-/// arona-ui resume picker. Newest first:
+/// workspace-ui resume picker. Newest first:
 /// `{ ok, sessions: [{harness, id, label, mtime, cwd, character?}] }`.
 ///
 /// `scope=here`(기본) 는 `cwd`(생략 시 활성 pane 의 cwd) 아래의 세션만. 이쪽도
@@ -260,7 +260,7 @@ fn cached_agents_output(cwd: Option<&str>) -> std::io::Result<std::process::Outp
 /// `GET /background-agents?cwd=<abs>` — the `claude agents --json --all` view:
 /// the background/interactive sessions Claude's own supervisor hosts, as
 /// `{ ok, agents: [{pid,id,cwd,kind,startedAt,sessionId,name,status,state}] }`.
-/// The arona classroom polls this to render off-pane "students" (background
+/// The web view classroom polls this to render off-pane "students" (background
 /// agents) alongside the local-pane ones; a card click resumes its `sessionId`
 /// via `/session-resume`, promoting it back to a foreground pane. `cwd` filters
 /// to sessions started under that path (`--cwd`); omitted shows all rooms.

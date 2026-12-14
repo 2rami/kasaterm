@@ -712,7 +712,7 @@ mod tests {
     }
 
     fn row(status: &str, end: Option<(&str, bool)>) -> serde_json::Value {
-        let mut row = serde_json::json!({"id": "%3", "name": "시로코", "status": status});
+        let mut row = serde_json::json!({"id": "%3", "name": "시오", "status": status});
         if let Some((completion, background)) = end {
             row["response_end"] = serde_json::json!({"surface_id": "%3", "session_id": "s1", "source": "a",
                 "completion": completion, "idle": status == "idle", "error": false, "background": background});
@@ -735,7 +735,7 @@ mod tests {
         let asked = feed(&mut rows, waiting.clone(), at(4));
         assert_eq!(asked.len(), 1);
         assert_eq!((asked[0].title.as_str(), asked[0].body.as_str(), asked[0].kind.as_str()),
-            ("시로코: 폰 대화 복사 (mini)", "선생님, 명령을 실행해도 될까요?", "waiting:permission"));
+            ("시오: 폰 대화 복사 (mini)", "선생님, 명령을 실행해도 될까요?", "waiting:permission"));
         assert!(feed(&mut rows, waiting, at(8)).is_empty(), "같은 대기는 한 번");
 
         assert!(feed(&mut rows, row("idle", Some(("0a", true))), at(12)).is_empty());
@@ -779,8 +779,8 @@ mod tests {
             pane: "%3".into(),
             kind: "note:link".into(),
             collapse: None,
-            sender: Some("시로코\t".repeat(10)),
-            avatar_slug: Some("shiroko".into()),
+            sender: Some("코사메\t".repeat(12)),
+            avatar_slug: Some("kasa_shio".into()),
             url: Some("javascript:alert(1)".into()),
         };
         let body = super::relay_body(&alert, None);
@@ -851,9 +851,9 @@ mod tests {
 
         let face = super::face::Face { hash: "ab".repeat(32), png: vec![1, 2, 3] };
         let alert = super::Alert {
-            title: "시로코".into(), body: "끝났어요.".into(), machine: None,
+            title: "시오".into(), body: "끝났어요.".into(), machine: None,
             pane: "%3".into(), kind: "done".into(), collapse: None,
-            sender: Some("시로코".into()), avatar_slug: Some("shiroko".into()), url: None,
+            sender: Some("시오".into()), avatar_slug: Some("kasa_shio".into()), url: None,
         };
         assert_eq!(super::relay_alert(&base, "kasa_test", &alert, Some(&face)).await, 2);
         assert_eq!(accepted.load(std::sync::atomic::Ordering::SeqCst), 1, "한 번만 울린다");
@@ -882,14 +882,14 @@ mod tests {
             return;
         }
         let alert = super::Alert {
-            title: "시로코 · 서버 경로 시험".into(),
+            title: "시오 · 서버 경로 시험".into(),
             body: "앱과 같은 코드로 보낸 알림".into(),
             machine: None,
             pane: "%0".into(),
             kind: "test".into(),
             collapse: None,
-            sender: Some("시로코".into()),
-            avatar_slug: kasa_characters::character::slug_for_any("시로코"),
+            sender: Some("시오".into()),
+            avatar_slug: kasa_characters::character::slug_for_any("시오"),
             url: None,
         };
         let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();

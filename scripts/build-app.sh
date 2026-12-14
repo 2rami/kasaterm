@@ -35,7 +35,7 @@ cd "$ROOT"
 #
 # 판정의 정본은 **워킹트리**다. board 의 `changed_files` 는 transcript 누적이라
 # 커밋한 뒤에도 남아서, 그것만 보면 오늘 그 파일을 만진 pane 이 하나라도 있으면
-# 영영 못 굽는다(2026-08-11 실측: 아루가 커밋을 끝내 워킹트리가 깨끗한데도 계속
+# 영영 못 굽는다(2026-08-11 실측: 카제가 커밋을 끝내 워킹트리가 깨끗한데도 계속
 # 막혔다). 미커밋 Rust 가 없으면 물어볼 것도 없이 통과하고, 있을 때만 board 로
 # "그게 누구 것인지" 를 묻는다 — 파일이 안 겹치는 작업끼리 서로 기다리지 않는다.
 if [[ $FORCE -eq 0 ]] && command -v kasaterm-cli >/dev/null 2>&1; then
@@ -211,28 +211,28 @@ printf '%s' "$MAIN_ROOT" > "$APP/Contents/Resources/build-root"
 mkdir -p "$APP/Contents/Frameworks"
 ditto "$SPARKLE_FW" "$APP/Contents/Frameworks/Sparkle.framework"
 
-# 아로나(god 모드) UI 정적 번들 → Resources/arona-ui. node/npm 없으면 경고+skip
+# 쿠모(god 모드) UI 정적 번들 → Resources/workspace-ui. node/npm 없으면 경고+skip
 # (solo 전용 사용자는 영향 0 — god 모드일 때만 이 웹뷰를 띄운다). lock 있으면
 # 재현 빌드(npm ci), 없으면 npm install 폴백.
 if command -v npm >/dev/null 2>&1; then
-  echo "[build-app] arona-ui 번들 중..."
-  if ( cd web/arona-ui && { [ -f package-lock.json ] && npm ci --silent || npm install --silent --no-audit --no-fund; } && npm run build >/dev/null 2>&1 ); then
-    rm -rf "$APP/Contents/Resources/arona-ui"
-    cp -R web/arona-ui/dist "$APP/Contents/Resources/arona-ui"
-    echo "[build-app] arona-ui → Resources/arona-ui"
+  echo "[build-app] workspace-ui 번들 중..."
+  if ( cd web/workspace-ui && { [ -f package-lock.json ] && npm ci --silent || npm install --silent --no-audit --no-fund; } && npm run build >/dev/null 2>&1 ); then
+    rm -rf "$APP/Contents/Resources/workspace-ui"
+    cp -R web/workspace-ui/dist "$APP/Contents/Resources/workspace-ui"
+    echo "[build-app] workspace-ui → Resources/workspace-ui"
   else
     # 여기서 멈춘다. 경고로 넘기면 **웹 UI 가 통째로 빠진 앱**이 나오는데(설정 창·
-    # 아로나 화면이 아예 안 뜬다) 굽기는 성공처럼 보인다 — 2026-08-25 에 타입 오류
+    # 쿠모 화면이 아예 안 뜬다) 굽기는 성공처럼 보인다 — 2026-08-25 에 타입 오류
     # 한 줄로 그런 번들이 나왔고, 구운 사람이 아니라 **다음에 앱을 켠 사람**이 발견했다.
     # npm 이 아예 없는 환경은 위 분기에서 이미 skip 하므로, 여기 오는 것은 코드가
     # 깨진 경우뿐이다.
-    echo "[build-app] ✖ arona-ui 빌드 실패 — 굽기를 멈춘다(반쪽 번들을 만들지 않는다)"
+    echo "[build-app] ✖ workspace-ui 빌드 실패 — 굽기를 멈춘다(반쪽 번들을 만들지 않는다)"
     echo "[build-app]   아래는 타입체크 결과다:"
-    ( cd web/arona-ui && npx tsc --noEmit 2>&1 | head -20 ) || true
+    ( cd web/workspace-ui && npx tsc --noEmit 2>&1 | head -20 ) || true
     exit 1
   fi
 else
-  echo "[build-app] ⚠ npm 없음 — arona-ui 번들 skip(god 모드 UI 제외)"
+  echo "[build-app] ⚠ npm 없음 — workspace-ui 번들 skip(god 모드 UI 제외)"
 fi
 
 # Minimal Info.plist. Bundle id namespaced under the project root so

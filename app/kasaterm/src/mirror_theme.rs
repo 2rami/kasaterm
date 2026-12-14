@@ -291,8 +291,8 @@ mod tests {
         image::DynamicImage::ImageRgba8(image).write_to(&mut png, image::ImageFormat::Png).unwrap();
         let remote_slug = "mirror-runtime-test-momoi";
         let mut appearance = Appearance { tokens: remote.clone(), ..Default::default() };
-        appearance.characters.insert("모모이".into(), Character {
-            original: "momoi".into(), slug: remote_slug, color: Some([204, 85, 0, 255]), complete: true,
+        appearance.characters.insert("니지".into(), Character {
+            original: "kasa_niji".into(), slug: remote_slug, color: Some([204, 85, 0, 255]), complete: true,
         });
         appearance.assets.insert((remote_slug.into(), "profile".into(), 0), png.into_inner().into());
         {
@@ -303,20 +303,20 @@ mod tests {
         for key in ["theme", "accent_name", "palette", "ansi", "shape", "min_contrast"] {
             assert_eq!(crate::theme::tokens_json()[key], local[key], "remote focus changed local {key}");
         }
-        assert_eq!(character_color("모모이"), Some([204, 85, 0, 255]));
-        assert_eq!(crate::theme::character_slug_any("모모이"), Some(remote_slug));
+        assert_eq!(character_color("니지"), Some([204, 85, 0, 255]));
+        assert_eq!(crate::theme::character_slug_any("니지"), Some(remote_slug));
         // Rendering resolves the host's actual image, not the viewer's bundled
-        // Momoi or stale Yuuka profile. Inbox identities retain canonical slugs.
-        assert_eq!(crate::theme::agent_slug("모모이"), "momoi");
+        // kasa_niji or stale kasa_hasu profile. Inbox identities retain canonical slugs.
+        assert_eq!(crate::theme::agent_slug("니지"), "kasa_niji");
         let (pixels, width, height) = crate::sprites::student_profile_rgba(remote_slug).unwrap();
         assert!(width > 0 && height > 0);
         assert!(pixels.chunks_exact(4).all(|p| p == [11, 222, 33, 255]));
 
         let mut ws = Workspace::default();
-        ws.pane_character.insert("%local-42".into(), "유우카".into());
-        assert!(apply_remote_assignments(&mut ws, [("%local-42".into(), "모모이".into())]));
-        assert_eq!(ws.pane_character.get("%local-42").map(String::as_str), Some("모모이"));
-        assert!(!apply_remote_assignments(&mut ws, [("%local-42".into(), "모모이".into())]));
+        ws.pane_character.insert("%local-42".into(), "하스".into());
+        assert!(apply_remote_assignments(&mut ws, [("%local-42".into(), "니지".into())]));
+        assert_eq!(ws.pane_character.get("%local-42").map(String::as_str), Some("니지"));
+        assert!(!apply_remote_assignments(&mut ws, [("%local-42".into(), "니지".into())]));
 
         {
             let mut c = cache().lock().unwrap();
@@ -328,14 +328,14 @@ mod tests {
         }
         assert_eq!(crate::theme::tokens_json(), local);
         assert_eq!(crate::theme::min_contrast(), 2.5);
-        assert_ne!(crate::theme::character_slug_any("모모이"), Some(remote_slug));
+        assert_ne!(crate::theme::character_slug_any("니지"), Some(remote_slug));
     }
 
     #[test]
     fn remote_palette_publishes_before_character_download_and_uses_host_identity() {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let base = format!("http://{}", listener.local_addr().unwrap());
-        let tokens = serde_json::json!({"theme": "custom:remote", "character_accents": {"모모이": "#abcdef"}});
+        let tokens = serde_json::json!({"theme": "custom:remote", "character_accents": {"니지": "#abcdef"}});
         let expected = tokens.clone();
         let server = std::thread::spawn(move || {
             for index in 0..3 {
@@ -345,15 +345,15 @@ mod tests {
                 let request = String::from_utf8_lossy(&request[..n]);
                 let body = match index {
                     0 => { assert!(request.starts_with("GET /design-tokens ")); tokens.to_string().into_bytes() },
-                    1 => { assert!(request.starts_with("GET /character-sprite-status?slug=momoi ")); serde_json::json!({"motions": [{"motion":"profile", "frames":1, "source":"user"}]}).to_string().into_bytes() },
-                    _ => { assert!(request.starts_with("GET /character-sprite?slug=momoi&motion=profile&frame=0 ")); b"remote-avatar".to_vec() },
+                    1 => { assert!(request.starts_with("GET /character-sprite-status?slug=kasa_niji ")); serde_json::json!({"motions": [{"motion":"profile", "frames":1, "source":"user"}]}).to_string().into_bytes() },
+                    _ => { assert!(request.starts_with("GET /character-sprite?slug=kasa_niji&motion=profile&frame=0 ")); b"remote-avatar".to_vec() },
                 };
                 write!(stream, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len()).unwrap();
                 stream.write_all(&body).unwrap();
             }
         });
         let published = std::sync::atomic::AtomicBool::new(false);
-        let row = serde_json::json!({"id":"%16", "name":"모모이", "slug":"momoi", "harness":"codex"});
+        let row = serde_json::json!({"id":"%16", "name":"니지", "slug":"kasa_niji", "harness":"codex"});
         let result = fetch_appearance(&base, vec![row], Appearance::default(), |a| {
             assert_eq!(a.tokens, expected);
             assert!(a.characters.is_empty());
@@ -361,11 +361,11 @@ mod tests {
         });
         server.join().unwrap();
         assert!(published.load(std::sync::atomic::Ordering::Relaxed));
-        let student = result.characters.get("모모이").unwrap();
+        let student = result.characters.get("니지").unwrap();
         assert!(student.slug.starts_with("mirror-"));
-        assert_eq!(student.original, "momoi");
+        assert_eq!(student.original, "kasa_niji");
         assert_eq!(student.color, Some([0xab, 0xcd, 0xef, 255]));
-        assert!(!result.characters.contains_key("유우카"));
+        assert!(!result.characters.contains_key("하스"));
         assert_eq!(&*result.assets[&(student.slug.to_string(), "profile".into(), 0)], b"remote-avatar");
     }
 

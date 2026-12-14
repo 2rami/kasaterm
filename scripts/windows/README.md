@@ -1,6 +1,6 @@
 # 맥(Apple Silicon)에서 kasaterm Windows 실제 실행 테스트
 
-목적: wgpu 렌더·한글 IME·아로나 웹뷰를 **Windows에서 직접 띄워 눈으로 확인**한다.
+목적: wgpu 렌더·한글 IME·웹 작업공간를 **Windows에서 직접 띄워 눈으로 확인**한다.
 Apple Silicon은 x86_64 Windows를 네이티브로 못 돌린다 → Windows 11 **ARM64**를
 VM으로 띄우고, 그 안에서 kasaterm를 **네이티브(aarch64-pc-windows-msvc)로 소스 빌드**한다.
 
@@ -73,9 +73,9 @@ powershell -ExecutionPolicy Bypass -File scripts\windows\setup.ps1 -Check
 cd C:\kasaterm
 scripts\windows\build-run.ps1
 ```
-- `web/arona-ui`를 먼저 빌드해 dist를 만들고(개발 실행은 설치 번들 밖이므로),
+- `web/workspace-ui`를 먼저 빌드해 dist를 만들고(개발 실행은 설치 번들 밖이므로),
 - `cargo build --release -p kasaterm` 후,
-- `KASATERM_ARONA_UI_DIR`를 잡고 exe를 실행한다.
+- `KASATERM_WORKSPACE_UI_DIR`를 잡고 exe를 실행한다.
 
 반복 빌드에서 웹뷰를 안 고쳤으면 `-SkipUi`로 npm 단계를 건너뛴다.
 
@@ -87,7 +87,7 @@ scripts\windows\build-run.ps1
   ```powershell
   scripts\windows\build-run.ps1 -SkipUi -WgpuBackend dx12   # 안 되면 vulkan, gl 순서로
   ```
-- **아로나 웹뷰가 빈 화면** — `web\arona-ui\dist\index.html`이 있는지 확인. 없으면
+- **웹 작업공간가 빈 화면** — `web\workspace-ui\dist\index.html`이 있는지 확인. 없으면
   `-SkipUi` 없이 다시 실행해 dist를 만든다.
 - **link.exe / rc.exe 못 찾음** — VS Build Tools 설치가 덜 됨. "x64 Native Tools /
   ARM64 Native Tools Command Prompt"에서 실행하거나 새 로그인으로 PATH 반영.
@@ -134,7 +134,7 @@ scripts\windows\package.ps1
 - `kasaterm-vX.Y.Z-windows-x86_64-portable.zip`
 - `kasaterm-vX.Y.Z-windows-x86_64-portable.zip.sha256`
 
-스크립트는 MSI를 다시 추출해 앱, CLI, ConPTY, 아로나 UI, 학생 로스터와 협업 훅이
+스크립트는 MSI를 다시 추출해 앱, CLI, ConPTY, 웹 작업공간, 학생 로스터와 협업 훅이
 모두 들어갔는지 확인한다. 이미 최신 release 빌드와 UI dist가 있으면 조립만 다시 할 수 있다.
 
 ```powershell

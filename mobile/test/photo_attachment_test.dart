@@ -18,7 +18,7 @@ import 'package:kasaterm_mobile/screens/terminal.dart';
 const slug = 'abcdefghij0123456789abcde';
 const target = Pane(
   id: '%7',
-  name: '세이아',
+  name: '츠유',
   title: '',
   status: 'idle',
   window: 0,
@@ -404,7 +404,7 @@ void disabledReasonTests() {
     server.next = [
       const Pane(
         id: '%7',
-        name: '세이아',
+        name: '츠유',
         title: '',
         status: 'compacting',
         window: 0,
@@ -416,7 +416,7 @@ void disabledReasonTests() {
     ];
     await tester.pump(HubModel.pollEvery);
     await tester.pump();
-    expect(find.text('세이아'), findsOneWidget);
+    expect(find.text('츠유'), findsOneWidget);
     expect(find.textContaining('하는 중 · 컴팩트 40%'), findsOneWidget);
     expect(server.listed, ['~mini-stable']);
   });

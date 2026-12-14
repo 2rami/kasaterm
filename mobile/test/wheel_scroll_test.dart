@@ -13,7 +13,7 @@ Grid claudeScreen({int rows = 15}) => Grid()
         [
           r,
           [
-            ['줄 $r 유우카가 확인', null, null, 0],
+            ['줄 $r 하스가 확인', null, null, 0],
           ],
         ],
     ],

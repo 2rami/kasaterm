@@ -8,7 +8,7 @@ void main() {
     final n = Note.fromJson({
       'id': 7,
       'pane': '%3',
-      'character': '유우카',
+      'character': '하스',
       'kind': 'done',
       'summary': '폰 상태줄 한 줄로 맞췄어요',
       'when': 1700000000,

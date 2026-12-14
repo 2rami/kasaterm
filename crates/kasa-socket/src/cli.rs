@@ -949,7 +949,7 @@ fn with_done_hint(brief: &str) -> String {
 /// 부팅한 claude 가 보드에 설 때까지 기다리는 상한.
 const SUMMON_BOOT_SECS: u64 = 90;
 
-/// 부팅 명령이 새 codex 대화를 여는가(`codex`·`시로코 codex`·`codex --model x`). 이어 열기·한 번 실행 같은
+/// 부팅 명령이 새 codex 대화를 여는가(`codex`·`시오 codex`·`codex --model x`). 이어 열기·한 번 실행 같은
 /// 서브커맨드는 첫 입력 인자를 받는 자리가 아니라 빼고, 따옴표로 지시를 이미 준 명령에는 덧붙이지 않는다.
 fn boots_fresh_codex(boot: &str) -> bool {
     let boot=if boot.starts_with("kasaterm-cli account-run ") { boot.split_once(" -- ").map_or(boot,|(_,command)|command) } else { boot };
@@ -1072,7 +1072,7 @@ fn run_summon(socket_path: &str, args: &[String]) -> Result<()> {
     let body = crate::tell::normalize(&body)?;
 
     // codex 는 첫 입력 전엔 대화 기록이 없어 tell 이 겨눌 주소(대화 번호)가 영영 안 선다 — 브리프를 첫
-    // 입력 인자로 넘긴다(2026-10-02 실측: `--cmd '호시노 codex'` 가 90초 뒤 「안 떴어요」로 끝났다).
+    // 입력 인자로 넘긴다(2026-10-02 실측: `--cmd '요이 codex'` 가 90초 뒤 「안 떴어요」로 끝났다).
     let first_prompt = boots_fresh_codex(&boot);
     send_boot(socket_path, &BootTo::Here(&surface), Some(&cwd), &boot, first_prompt.then_some(body.as_str()))?;
     let wait = format!("kasaterm-cli board --wait {surface} --since {since}");
@@ -1360,7 +1360,7 @@ fn run_wait(socket_path: &str, args: &[String]) -> Result<i32> {
         }
     }
     if targets.is_empty() {
-        return Err(anyhow!("board --wait 는 기다릴 캐릭터가 필요해요 — kasaterm-cli board --wait 미도리"));
+        return Err(anyhow!("board --wait 는 기다릴 캐릭터가 필요해요 — kasaterm-cli board --wait 아사히"));
     }
     let local = targets.iter().all(|t| !t.contains('@'));
     let rows = snapshot_rows(socket_path, local)?;
@@ -1451,7 +1451,7 @@ fn row_address<'a>(row: &'a Value, key: &str) -> &'a str {
     row.get("address").and_then(|a| a.get(key)).and_then(|v| v.as_str()).unwrap_or("")
 }
 
-/// 사람이 부르는 이름(`미도리`·`미도리@맥미니`·`%12`)에 맞는 줄 — 세션이 붙은 pane 만.
+/// 사람이 부르는 이름(`아사히`·`아사히@맥미니`·`%12`)에 맞는 줄 — 세션이 붙은 pane 만.
 fn board_matches<'a>(rows: &'a [Value], target: &str) -> Vec<&'a Value> {
     board_rows_named(rows, target).into_iter()
         .filter(|p| p.get("address").and_then(|a| a.get("session_id")).is_some())
@@ -4041,7 +4041,7 @@ fn live_session_ids() -> std::collections::HashSet<String> {
     out
 }
 
-/// unix secs → "방금/N분 전/N시간 전/N일 전" (arona 웹뷰 피커와 동일 규칙).
+/// unix secs → "방금/N분 전/N시간 전/N일 전" (웹 작업공간 피커와 동일 규칙).
 fn rel_time(mtime: u64) -> String {
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -4142,21 +4142,6 @@ const SL_RESET: &str = "\x1b[0m";
 const SL_BOLD: &str = "\x1b[1m";
 const SL_DIM: &str = "\x1b[2m";
 
-// 학생명 → accent hex (kasaterm theme.rs character_accent 와 동일 값)
-const SL_STUDENT_HEX: &[(&str, &str)] = &[
-    ("아로나", "4a90e2"),
-    ("프라나", "e6e9f0"),
-    ("미도리", "6bcf7f"),
-    ("모모이", "ff6b6b"),
-    ("유즈", "e64980"),
-    ("아리스", "4c6ef5"),
-    ("유우카", "7a5fd4"),
-    ("시로코", "8fb8d8"),
-    ("호시노", "f2a0c0"),
-    ("코하루", "f27b9b"),
-    ("히마리", "a88be0"),
-    ("아루", "e85d4a"),
-];
 const SL_EFFORT_HEX: &[(&str, &str)] = &[
     ("low", "565f89"),
     ("medium", "7aa2f7"),
@@ -4337,12 +4322,7 @@ fn sl_line(d: &Value, cwd: &str, at: &SlSurroundings) -> String {
         if at.in_pane {
             prefix = SL_SPRITE;
         } else {
-            let hex = SL_STUDENT_HEX
-                .iter()
-                .find(|(k, _)| *k == name)
-                .map(|(_, v)| *v)
-                .unwrap_or(SL_C_FALLBACK);
-            let c = ansi_fg(hex);
+            let c = ansi_fg(SL_C_FALLBACK);
             parts.push(format!("{c}●{SL_RESET} {c}{SL_BOLD}{name}{SL_RESET}"));
         }
     }
@@ -4662,9 +4642,9 @@ mod tests {
 
     #[test]
     fn tell_marks_sender_character_once() {
-        assert_eq!(super::mark_tell_sender("본문".into(), Some("아로나")), "⟦아로나⟧ 본문");
-        assert_eq!(super::mark_tell_sender("  두 줄\n둘째".into(), Some("아로나")), "⟦아로나⟧ 두 줄\n둘째");
-        assert_eq!(super::mark_tell_sender("⟦아로나⟧ 이미".into(), Some("아로나")), "⟦아로나⟧ 이미");
+        assert_eq!(super::mark_tell_sender("본문".into(), Some("쿠모")), "⟦쿠모⟧ 본문");
+        assert_eq!(super::mark_tell_sender("  두 줄\n둘째".into(), Some("쿠모")), "⟦쿠모⟧ 두 줄\n둘째");
+        assert_eq!(super::mark_tell_sender("⟦쿠모⟧ 이미".into(), Some("쿠모")), "⟦쿠모⟧ 이미");
         assert_eq!(super::mark_tell_sender("본문".into(), None), "본문");
         assert_eq!(super::mark_tell_sender("본문".into(), Some(" ")), "본문");
     }
@@ -4809,7 +4789,7 @@ mod tests {
     fn wait_since_reads_epoch_ms_or_tell_receipt() {
         assert_eq!(super::since_ms("1790589573069"), Some(1_790_589_573_069));
         assert_eq!(super::since_ms("kt1.1790589573069.10336-18d973bad15450f0-0"), Some(1_790_589_573_069));
-        assert_eq!(super::since_ms("미도리"), None);
+        assert_eq!(super::since_ms("아사히"), None);
     }
 
     #[test]
@@ -4820,10 +4800,10 @@ mod tests {
 
     #[test]
     fn summon_hands_codex_the_brief_as_its_first_input_only_for_a_fresh_conversation() {
-        for boot in ["codex", "시로코 codex", "kimi codex", "codex --model gpt-5"] {
+        for boot in ["codex", "시오 codex", "kimi codex", "codex --model gpt-5"] {
             assert!(super::boots_fresh_codex(boot), "{boot}");
         }
-        for boot in ["claude", "시로코", "codex resume abc", "codex exec 'x'", "codex '이미 준 지시'", "codexx"] {
+        for boot in ["claude", "시오", "codex resume abc", "codex exec 'x'", "codex '이미 준 지시'", "codexx"] {
             assert!(!super::boots_fresh_codex(boot), "{boot}");
         }
     }
@@ -4833,15 +4813,15 @@ mod tests {
         let resp: super::Response = serde_json::from_value(serde_json::json!({"id":"t","ok":true,"result":{"rooms":[
             {"window":0,"label":"kasaterm","active":true,"cells":[
                 {"cell":"%1","row":1,"col":1,"x":0,"y":0,"w":50,"h":100,"tabs":[
-                    {"n":1,"active":false,"kind":"terminal","surface":"%1","character":"유우카","title":"미러링"},
+                    {"n":1,"active":false,"kind":"terminal","surface":"%1","character":"하스","title":"미러링"},
                     {"n":2,"active":true,"kind":"web","title":"Example","url":"https://example.com"}]},
-                {"cell":"%4","row":1,"col":2,"x":50,"y":0,"w":50,"h":100,"tabs":[{"n":1,"active":true,"kind":"terminal","surface":"%4","character":"시로코"}]}]}]}}))
+                {"cell":"%4","row":1,"col":2,"x":50,"y":0,"w":50,"h":100,"tabs":[{"n":1,"active":true,"kind":"terminal","surface":"%4","character":"시오"}]}]}]}}))
             .unwrap();
         let all = super::render_where(&resp, "", Some("%4"));
         assert!(all.starts_with("방 1 「kasaterm」 (보는 중)"), "{all}");
         assert!(all.contains("┌") && all.contains("%4"), "방마다 배치도를 먼저 그린다: {all}");
-        assert!(all.contains("1행 1열(%1) · 탭 1/2(뒤) · 터미널 %1 · 유우카 · 미러링"), "{all}");
-        assert!(all.contains("1행 2열(%4) · 터미널 %4 · 시로코  ← 나"), "{all}");
+        assert!(all.contains("1행 1열(%1) · 탭 1/2(뒤) · 터미널 %1 · 하스 · 미러링"), "{all}");
+        assert!(all.contains("1행 2열(%4) · 터미널 %4 · 시오  ← 나"), "{all}");
         let web = super::render_where(&resp, "example", None);
         assert_eq!(web, "방 1 「kasaterm」 (보는 중) · 1행 1열(%1) · 탭 2/2 · 웹 · Example · https://example.com");
         assert!(super::render_where(&resp, "없는학생", None).contains("맞는 칸·탭이 없어요"));
@@ -4956,7 +4936,7 @@ mod tests {
         let unmarked = super::with_done_hint("본문 한 줄");
         assert_eq!(unmarked, format!("본문 한 줄\n\n{}", super::BRIEF_DONE_HINT));
         assert_eq!(super::with_done_hint(&unmarked), unmarked, "재전달해도 한 벌이다");
-        assert_eq!(super::with_done_hint("⟦아로나⟧ 본문"), "⟦아로나⟧ 본문");
+        assert_eq!(super::with_done_hint("⟦쿠모⟧ 본문"), "⟦쿠모⟧ 본문");
         assert_eq!(super::with_done_hint("끝나면 kasaterm-cli done 으로"), "끝나면 kasaterm-cli done 으로", "이미 말한 브리프엔 겹쳐 붙이지 않는다");
         let dashed = super::build_request("tell", &v(&["%1", "--", "--로 시작하는 본문"])).unwrap();
         assert!(dashed.params["body"].as_str().unwrap().ends_with("--로 시작하는 본문"));
@@ -4997,17 +4977,17 @@ mod tests {
     #[test]
     fn board_matches_by_name_machine_or_surface_with_a_session() {
         let rows = vec![
-            serde_json::json!({"character":"미도리","machine_label":"맥미니","address":{"surface_id":"%3","session_id":"s1"}}),
-            serde_json::json!({"character":"미도리","machine_label":"맥북","address":{"surface_id":"%5","session_id":"s2"}}),
-            serde_json::json!({"character":"유즈","machine_label":"맥북","address":{"surface_id":"%6"}}),
+            serde_json::json!({"character":"아사히","machine_label":"맥미니","address":{"surface_id":"%3","session_id":"s1"}}),
+            serde_json::json!({"character":"아사히","machine_label":"맥북","address":{"surface_id":"%5","session_id":"s2"}}),
+            serde_json::json!({"character":"나기","machine_label":"맥북","address":{"surface_id":"%6"}}),
         ];
-        assert_eq!(super::board_matches(&rows, "미도리").len(), 2);
-        assert_eq!(super::board_matches(&rows, "미도리@맥미니").len(), 1);
-        let nbsp = vec![serde_json::json!({"character":"유우카","machine_label":"내 MacBook\u{a0}Pro","address":{"surface_id":"%3","session_id":"s"}})];
-        assert_eq!(super::board_matches(&nbsp, "유우카@내 MacBook Pro").len(), 1, "줄바꿈 없는 공백도 띄어쓰기로 본다");
+        assert_eq!(super::board_matches(&rows, "아사히").len(), 2);
+        assert_eq!(super::board_matches(&rows, "아사히@맥미니").len(), 1);
+        let nbsp = vec![serde_json::json!({"character":"하스","machine_label":"내 MacBook\u{a0}Pro","address":{"surface_id":"%3","session_id":"s"}})];
+        assert_eq!(super::board_matches(&nbsp, "하스@내 MacBook Pro").len(), 1, "줄바꿈 없는 공백도 띄어쓰기로 본다");
         assert_eq!(super::board_matches(&rows, "%5").len(), 1);
-        assert!(super::board_matches(&rows, "유즈").is_empty());
-        assert_eq!(super::board_rows_named(&rows, "유즈").len(), 1, "화면 보기는 셸 칸도 고른다");
+        assert!(super::board_matches(&rows, "나기").is_empty());
+        assert_eq!(super::board_rows_named(&rows, "나기").len(), 1, "화면 보기는 셸 칸도 고른다");
         assert_eq!(super::board_rows_named(&rows, "%3@맥미니").len(), 1);
     }
 
@@ -5153,7 +5133,7 @@ mod tests {
         fn hidden_statusline_fields_keep_the_pane_marker() {
         let d = serde_json::json!({"model": {"id": "claude-fixture", "display_name": "FixtureModel"}, "context_window": {"used_percentage": 23}});
         let off = serde_json::json!({"agent_statusline_model": false, "agent_statusline_usage": false, "agent_statusline_cwd": false});
-        assert_eq!(statusline(&d, true, Some("프라나"), &off), super::SL_SPRITE);
+        assert_eq!(statusline(&d, true, Some("키리"), &off), super::SL_SPRITE);
     }
 
     #[test]

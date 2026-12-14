@@ -25,8 +25,8 @@ def items(rows):
 
 class TranscriptItems(unittest.TestCase):
     def test_a_tell_is_a_prompt_and_its_framing_is_not_its_text(self):
-        got = items([("user", "The kasaterm-bridge plugin sent a message:\n⟦아즈사⟧ 할 일\n\n끝", {"origin": {"kind": "plugin", "name": "kasaterm-bridge"}})])
-        self.assertEqual(got, [("u", "⟦아즈사⟧ 할 일")])
+        got = items([("user", "The kasaterm-bridge plugin sent a message:\n⟦나래⟧ 할 일\n\n끝", {"origin": {"kind": "plugin", "name": "kasaterm-bridge"}})])
+        self.assertEqual(got, [("u", "⟦나래⟧ 할 일")])
 
     def test_drawn_rows_that_are_no_prompt_keep_their_place(self):
         got = items([

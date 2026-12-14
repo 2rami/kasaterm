@@ -10,7 +10,7 @@
 3. 설치 후 시작 메뉴/바탕화면의 kasaterm 실행
 
 - 자동 업데이트 내장 — 새 버전이 나오면 앱 안 새 판 카드가 서고, 「받기」·「다시 켜기」로 받아 설치한다.
-- 아로나 웹뷰 UI는 v0.1.11부터 MSI에 번들돼 있어 별도 설정 불필요.
+- 웹 작업공간 UI는 v0.1.11부터 MSI에 번들돼 있어 별도 설정 불필요.
 - 웹뷰가 안 뜨는 경우에만: WebView2 런타임 확인
   (Win10/11은 Edge에 포함돼 거의 항상 있음. 없으면
   https://developer.microsoft.com/microsoft-edge/webview2/ 에서 Evergreen 설치)

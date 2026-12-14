@@ -154,12 +154,12 @@ mod tests {
     fn probe() -> serde_json::Value {
         let at = 1_000_000_u64;
         let panes: Vec<serde_json::Value> = [
-            ("device-a", "아로나", "working", "fresh", None, None),
-            ("device-a", "모모이", "waiting", "fresh", Some("question"), None),
-            ("device-a", "미도리", "idle", "fresh", None, None),
-            ("device-b", "아로나", "idle", "fresh", None, Some("succeeded")),
+            ("device-a", "쿠모", "working", "fresh", None, None),
+            ("device-a", "니지", "waiting", "fresh", Some("question"), None),
+            ("device-a", "아사히", "idle", "fresh", None, None),
+            ("device-b", "쿠모", "idle", "fresh", None, Some("succeeded")),
             ("device-b", "", "unknown", "fresh", None, None),
-            ("device-c", "유즈", "working", "stale", None, None),
+            ("device-c", "나기", "working", "stale", None, None),
         ].into_iter().enumerate().map(|(index, (machine, character, status, freshness, kind, done))| serde_json::json!({
             "id": format!("{machine}/surface-{index}"),
             "address": {"machine_id": machine, "surface_key": format!("surface-{index}"), "surface_id": format!("%{}", index % 3 + 1)},
@@ -222,7 +222,7 @@ mod tests {
         let digest = pulse_digest(value).unwrap();
         assert_eq!(digest.waiting.len(), digest.counts.yours);
         let first = &digest.waiting[0];
-        assert_eq!(first.name, "모모이");
+        assert_eq!(first.name, "니지");
         assert_eq!(first.line, "답 기다림 · 주문 내역 화면 점검");
         assert!(first.local, "device-a 는 이 기기다");
     }

@@ -447,7 +447,7 @@ pub(super) fn cell_text(spans: &[MdSpan]) -> String {
 }
 
 /// classic 표 — 줄마다 가름선이 서는 상자. 칸 폭보다 넓으면 Claude Code 처럼 칸마다 글을 접는다. 예전엔
-/// 오른쪽을 그대로 잘라, 미니 유우카 칸 거울에서 셋째 칸이 통째로 사라지고 글이 중간에 끊겼다(2026-10-15).
+/// 오른쪽을 그대로 잘라, 미니 하스 칸 거울에서 셋째 칸이 통째로 사라지고 글이 중간에 끊겼다(2026-10-15).
 /// 칸 나누기·머리글 가운데·짧은 칸 세로 가운데는 2.1.300 을 90칸에서 잰 꼴이다.
 fn table(width: usize, indent: usize, head: &[Vec<MdSpan>], rows: &[Vec<Vec<MdSpan>>], align: &[MdAlign], ink: &Ink) -> Vec<Vec<GridCell>> {
     let mut all: Vec<&[Vec<MdSpan>]> = Vec::new();

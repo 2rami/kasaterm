@@ -12,7 +12,7 @@ TARGET = Path(os.environ.get('CARGO_TARGET_DIR', ROOT / 'target'))
 RUN = Path(tempfile.mkdtemp(prefix='kasaterm-tell-paragraphs-'))
 DRAW = '''import os,sys,time
 sys.stdout.write('\\x1b[2J\\x1b[H')
-rows=['› ⟦유즈⟧ 여러 문단의 보고', '  첫 문단은 같은 색으로 보여요.', '',
+rows=['› ⟦나기⟧ 여러 문단의 보고', '  첫 문단은 같은 색으로 보여요.', '',
       '  실패 결과', '  - 문단 사이 빈 줄 뒤에도 같은 배경이에요.', '', '',
       '  | 항목 | 결과 |', '  | 문단 | 정상 |', '',
       '  마지막 문단도 발신자 색을 유지해요.', '']

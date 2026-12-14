@@ -61,7 +61,7 @@
   },
   {
    "id": 4,
-   "cmd": "git -C /tmp/yuuka/wt log --oneline --color=always -4",
+   "cmd": "git -C /tmp/kasa_hasu/wt log --oneline --color=always -4",
    "start_ms": 1791267290780,
    "running": false,
    "count": 4,
@@ -83,7 +83,7 @@
       "f": 3
      },
      {
-      "t": "yuuka/mirror-shell-blocks",
+      "t": "kasa_hasu/mirror-shell-blocks",
       "f": 2,
       "s": 1
      },
@@ -92,7 +92,7 @@
       "f": 3
      },
      {
-      "t": "yuzu/mirror-chat",
+      "t": "kasa_nagi/mirror-chat",
       "f": 2,
       "s": 1
      },
@@ -146,7 +146,7 @@
       "f": 3
      },
      {
-      "t": "yuzu/git-signal",
+      "t": "kasa_nagi/git-signal",
       "f": 2,
       "s": 1
      },

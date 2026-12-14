@@ -25,7 +25,7 @@ pub fn remote_token_cookie(q: &std::collections::HashMap<String, String>) -> Opt
         .map(token_cookie)
 }
 
-/// 토큰 쿠키 한 벌. 심는 자리가 셋(`?t=` 입구 · 유저 주소 관문 · 아로나 입구)이라 여기서만 짓는다.
+/// 토큰 쿠키 한 벌. 심는 자리가 셋(`?t=` 입구 · 유저 주소 관문 · 쿠모 입구)이라 여기서만 짓는다.
 ///
 /// HttpOnly — 페이지 스크립트가 토큰을 읽을 이유가 없다.
 /// SameSite=**Lax** — 전엔 Strict 였는데, 그러면 슬랙·디스코드 알림에서 링크를 눌러

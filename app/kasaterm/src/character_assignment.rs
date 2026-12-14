@@ -86,13 +86,13 @@ mod tests {
     fn parked_rooms_and_new_tabs_reserve_names_without_disk_markers_or_cwd() {
         let active = Arc::new(Mutex::new(Workspace::default()));
         let parked = Arc::new(Mutex::new(Workspace::default()));
-        active.lock().unwrap().pane_character.insert("%1".into(), "아로나".into());
-        parked.lock().unwrap().pane_character.insert("%2".into(), "미도리".into());
+        active.lock().unwrap().pane_character.insert("%1".into(), "쿠모".into());
+        parked.lock().unwrap().pane_character.insert("%2".into(), "아사히".into());
         // No PaneState/cwd/process/marker yet: newly allocated tabs still count.
         let taken = workspace_characters([&active, &parked, &active].into_iter(), "%new");
         assert_eq!(taken.len(), 2, "an active workspace must not be counted twice");
-        let members = ["미도리", "모모이", "아로나"].map(String::from);
-        assert_eq!(kasa_characters::character::pick_in_order(&members, &taken.into_values().collect::<Vec<_>>()).as_deref(), Some("모모이"));
+        let members = ["아사히", "니지", "쿠모"].map(String::from);
+        assert_eq!(kasa_characters::character::pick_in_order(&members, &taken.into_values().collect::<Vec<_>>()).as_deref(), Some("니지"));
         assert_eq!(workspace_characters([&active, &parked].into_iter(), "%1").len(), 1);
     }
 }

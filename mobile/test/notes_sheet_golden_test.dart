@@ -17,7 +17,7 @@ void main() {
       Note(
         id: 3,
         pane: '%3',
-        character: '유우카',
+        character: '하스',
         kind: 'done',
         summary: '폰 상태줄 두 줄을 폴더 이름 빼서 한 줄로 맞추고 커밋했어요.',
         when: now.subtract(const Duration(minutes: 4)),
@@ -26,7 +26,7 @@ void main() {
       Note(
         id: 2,
         pane: '%7',
-        character: '코하루',
+        character: '코사메',
         kind: 'permission',
         summary: '선생님, 미니맵 탭 줄 굽게 Bash 허락해 주시겠어요?',
         when: now.subtract(const Duration(hours: 2)),
@@ -35,7 +35,7 @@ void main() {
       Note(
         id: 1,
         pane: '%9',
-        character: '세이아',
+        character: '츠유',
         kind: 'blocked',
         summary: '선생님, 막혔어요. 랙 미니 재시작이 실패해서 로그만 남겼어요.',
         when: now.subtract(const Duration(days: 1)),

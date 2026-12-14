@@ -10,7 +10,7 @@
 //! 정작 상대는 명부에 없어 애초에 닿지도 않았다.
 //!
 //! ⚠️ **이름으로 잇지 마라.** 명부의 `name` 은 `/rename` 으로 바뀌고(예: pane 이
-//! `arisu-p116-ybz` 인데 명부엔 `agy code`), 같은 캐릭터가 여러 pane 에 뜨면
+//! `kasa_suzu-p116-ybz` 인데 명부엔 `agy code`), 같은 캐릭터가 여러 pane 에 뜨면
 //! 겹치기도 한다. 안정적인 열쇠는 **`sessionId`** 뿐이다 — kasaterm 은 pane 마다
 //! 그 값을 이미 쥐고 있다(`pane_claude_sid`).
 
@@ -131,7 +131,7 @@ mod tests {
     fn peer(sock: &str) -> Peer {
         Peer {
             session_id: "sid".into(),
-            name: "aru-p1-abc".into(),
+            name: "kasa_kaze-p1-abc".into(),
             pid: 42,
             socket_path: PathBuf::from(sock),
         }

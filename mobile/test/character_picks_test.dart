@@ -51,7 +51,7 @@ class _Fake {
         return _json({
           'active_theme': '',
           'themes': [
-            {'id': '', 'label': '블루 아카이브', 'count': 3, 'faces': ['alice'], 'picked': []},
+            {'id': '', 'label': 'KASA', 'count': 3, 'faces': ['alice'], 'picked': []},
             {'id': 'b', 'label': '두 번째', 'count': 3, 'faces': ['bob'], 'picked': []},
           ],
         });

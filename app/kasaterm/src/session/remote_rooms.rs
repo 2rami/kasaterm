@@ -429,7 +429,7 @@ impl App {
         static MOVED_SINCE: OnceLock<Mutex<HashMap<String, Instant>>> = OnceLock::new();
         let leaves = self.window_leaves(window);
         // 원본에서 칸이 된 거울 탭은 여기서도 칸으로 편다. 접는 길만 있어 원본에서 탭을 칸으로 펼쳐도
-        // 보기 창은 탭으로 남았다(2026-10-19 맥미니 마리 방 — 미니맵은 다섯 칸인데 열면 한 칸에 탭 다섯).
+        // 보기 창은 탭으로 남았다(2026-10-19 맥미니 라온 방 — 미니맵은 다섯 칸인데 열면 한 칸에 탭 다섯).
         let per_leaf: Vec<(String, Vec<Option<String>>)> = {
             let ws = self.ws.lock().unwrap();
             leaves.iter().filter_map(|leaf| {

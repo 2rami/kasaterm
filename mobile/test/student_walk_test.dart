@@ -15,11 +15,11 @@ import 'package:kasaterm_mobile/student_walk.dart';
 import 'package:kasaterm_mobile/term_session.dart';
 
 /// 데스크톱 `/term/walk` 가 주는 꼴 그대로 — 사이드바 프레임(합집합 크롭)을 가로로 이은 여섯 장.
-final _sheet = File('test/fixtures/walk_arisu.png').readAsBytesSync();
+final _sheet = File('test/fixtures/walk_kasa_suzu.png').readAsBytesSync();
 
 http.Response? _walk(http.Request req) {
   final path = req.url.path;
-  if (path.endsWith('term/walk/arisu.png')) {
+  if (path.endsWith('term/walk/kasa_suzu.png')) {
     return http.Response.bytes(_sheet, 200, headers: {
       'content-type': 'image/png',
       'x-kasa-walk-frames': '6',
@@ -46,14 +46,14 @@ void main() {
 
   test('걷기 시트는 프레임 수·간격과 함께 오고, 옛 서버·헤더 없는 답은 얼굴로 돌린다', () async {
     final server = _server();
-    final got = await server.walkSheet('arisu');
+    final got = await server.walkSheet('kasa_suzu');
     expect(got, isNotNull);
     expect((got!.frames, got.frameMs), (6, 140));
     expect(got.png, _sheet);
     expect(await server.walkSheet('old'), isNull, reason: '길이 없는 옛 서버는 404');
     expect(await server.walkSheet('bare'), isNull);
     // 다른 기기 칸은 그 기기로 건너가는 문으로 묻는다 — 얼굴(`avatar`)과 같은 길.
-    expect(server.walk('arisu', machine: 'mini').path, '/m/mini/term/walk/arisu.png');
+    expect(server.walk('kasa_suzu', machine: 'mini').path, '/m/mini/term/walk/kasa_suzu.png');
   });
 
   testWidgets('받기 전엔 얼굴, 받으면 사이드바 박자로 걷고 움직임 줄이기에선 첫 걸음에 선다', (tester) async {
@@ -74,16 +74,16 @@ void main() {
       ),
     );
     // 그림 풀기는 가짜 시계로는 안 끝난다 — 받기를 실제 시간 쪽에서 시작만 해 두고, 위젯은 그 받기를 기다린다.
-    late Future<WalkSheet?> arisu, old;
+    late Future<WalkSheet?> kasa_suzu, old;
     await tester.runAsync(() async {
-      arisu = sheets.load(server, 'arisu', null);
+      kasa_suzu = sheets.load(server, 'kasa_suzu', null);
       old = sheets.load(server, 'old', null);
     });
-    await tester.pumpWidget(walker('arisu'));
+    await tester.pumpWidget(walker('kasa_suzu'));
     expect(find.text('얼굴'), findsOneWidget);
-    final sheet = (await tester.runAsync(() => arisu))!;
+    final sheet = (await tester.runAsync(() => kasa_suzu))!;
     expect(sheet.frames, hasLength(6));
-    expect({for (final f in sheet.frames) (f.width, f.height)}, {(86, 208)});
+    expect({for (final f in sheet.frames) (f.width, f.height)}, {(248, 468)});
     await tester.pump();
     expect(find.text('얼굴'), findsNothing);
     final frames = sheet.frames;
@@ -96,7 +96,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 140 * 5));
     expect(shown().image, frames[0], reason: '여섯 걸음이 한 바퀴');
 
-    await tester.pumpWidget(walker('arisu', still: true));
+    await tester.pumpWidget(walker('kasa_suzu', still: true));
     await tester.pump(const Duration(milliseconds: 500));
     expect(shown().image, frames[0]);
 
@@ -116,13 +116,13 @@ void main() {
       final path = req.url.path;
       if (path.endsWith('term/panes')) {
         return _json([
-          {'id': '%1', 'name': '아리스', 'slug': 'arisu', 'title': '걷는 칸', 'status': 'working',
+          {'id': '%1', 'name': '스즈', 'slug': 'kasa_suzu', 'title': '걷는 칸', 'status': 'working',
             'window': 0, 'cwd': '/w', 'color': '#7c9cff'},
-          {'id': '%2', 'name': '아리스', 'slug': 'arisu', 'title': '쉬는 칸', 'status': 'idle',
+          {'id': '%2', 'name': '스즈', 'slug': 'kasa_suzu', 'title': '쉬는 칸', 'status': 'idle',
             'window': 0, 'cwd': '/w', 'color': '#7c9cff'},
         ]);
       }
-      if (path.endsWith('sessions')) return _json({'labels': ['게임개발부']});
+      if (path.endsWith('sessions')) return _json({'labels': ['개발팀']});
       if (path.endsWith('machines')) return _json({'machines': []});
       if (path.endsWith('windows')) {
         return _json({
@@ -141,7 +141,7 @@ void main() {
       return http.Response('', 404);
     });
     // 앱이 함께 쓰는 캐시에 미리 받아 둔다 — 실제로도 한 번 받은 학생은 다시 설 때 첫 그림부터 걷는다.
-    await tester.runAsync(() => walkSheets.load(server, 'arisu', null));
+    await tester.runAsync(() => walkSheets.load(server, 'kasa_suzu', null));
     await tester.pumpWidget(
       MaterialApp(
         theme: buildTheme(Brightness.light),
@@ -171,8 +171,8 @@ void main() {
         : http.Response('', 404));
     const pane = Pane(
       id: '%1',
-      name: '아리스',
-      slug: 'arisu',
+      name: '스즈',
+      slug: 'kasa_suzu',
       title: '',
       status: 'working',
       window: 0,
@@ -180,12 +180,12 @@ void main() {
       doing: 'Bash flutter test',
     );
     final session = TermSession(server, pane)..state = TermState.connected;
-    await tester.runAsync(() => walkSheets.load(server, 'arisu', null));
+    await tester.runAsync(() => walkSheets.load(server, 'kasa_suzu', null));
     await tester.pumpWidget(
       MaterialApp(
         theme: buildTheme(Brightness.light),
         home: Scaffold(
-          appBar: AppBar(title: const Text('아리스')),
+          appBar: AppBar(title: const Text('스즈')),
           body: ConversationView(
             server: server,
             pane: pane,

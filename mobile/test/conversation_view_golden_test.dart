@@ -69,7 +69,7 @@ void main() {
     );
     const pane = Pane(
       id: '%1',
-      name: '아리스',
+      name: '스즈',
       title: '',
       status: 'working',
       window: 0,
@@ -93,7 +93,7 @@ void main() {
       MaterialApp(
         theme: buildTheme(Brightness.light),
         home: Scaffold(
-          appBar: AppBar(title: const Text('아리스')),
+          appBar: AppBar(title: const Text('스즈')),
           body: ConversationView(
             server: server,
             pane: pane,

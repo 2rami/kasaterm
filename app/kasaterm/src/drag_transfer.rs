@@ -1369,11 +1369,11 @@ mod tests {
     #[test]
     fn the_move_question_names_the_student_and_both_devices() {
         assert_eq!(
-            move_question(Some("미도리"), "이 기기", "맥미니", true),
-            ("미도리를 옮길까요?".into(), vec!["이 기기 → 맥미니 · 새 방".into(), "하던 작업이 있으면 끝난 뒤 옮겨요.".into()])
+            move_question(Some("아사히"), "이 기기", "맥미니", true),
+            ("아사히를 옮길까요?".into(), vec!["이 기기 → 맥미니 · 새 방".into(), "하던 작업이 있으면 끝난 뒤 옮겨요.".into()])
         );
-        assert_eq!(move_question(Some("호시노"), "맥미니", "이 기기", false).0, "호시노를 옮길까요?");
-        assert_eq!(move_question(Some("유우카"), "맥미니", "이 기기", false).0, "유우카를 옮길까요?");
+        assert_eq!(move_question(Some("요이"), "맥미니", "이 기기", false).0, "요이를 옮길까요?");
+        assert_eq!(move_question(Some("하스"), "맥미니", "이 기기", false).0, "하스를 옮길까요?");
         assert_eq!(move_question(Some("아론"), "맥미니", "이 기기", false).0, "아론을 옮길까요?");
         assert_eq!(move_question(Some(" "), "맥미니", "이 기기", false).0, "이 대화를 옮길까요?");
         assert_eq!(move_question(None, "맥미니", "집 PC", false).1[0], "맥미니 → 집 PC");

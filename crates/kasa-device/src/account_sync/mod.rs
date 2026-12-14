@@ -532,9 +532,9 @@ mod tests {
         let root = std::env::temp_dir().join(format!("account-sync-picks-{}", uuid::Uuid::new_v4()));
         let a = paths(&root, "one");
         let b = paths(&root, "two");
-        let picks = json!({"__base":["아즈사","미도리"], "project-sekai":["에무"]});
-        local::write_private(&a.settings, &json!({"character_theme":"project-sekai","character_picks":picks})).unwrap();
-        local::write_private(&b.settings, &json!({"character_picks":{"__base":["아로나"]}})).unwrap();
+        let picks = json!({"__base":["나래","아사히"], "meadow":["노을"]});
+        local::write_private(&a.settings, &json!({"character_theme":"meadow","character_picks":picks})).unwrap();
+        local::write_private(&b.settings, &json!({"character_picks":{"__base":["쿠모"]}})).unwrap();
         let client = reqwest::Client::new();
         let allow = || Ok(());
         let changed = Mutex::new(Vec::new());
@@ -547,12 +547,12 @@ mod tests {
         sync(b.clone()).await.unwrap();
         let received = local::read_json(&b.settings, json!({})).unwrap();
         assert_eq!(received["character_picks"], picks, "order is the assignment order and must survive");
-        assert_eq!(received["character_theme"], "project-sekai");
+        assert_eq!(received["character_theme"], "meadow");
         assert_eq!(*changed.lock().unwrap(), [false, true]);
-        local::edit_json(&b.settings, json!({}), |value| { value["character_picks"] = json!({"__base":["미도리"]}); Ok(()) }).unwrap();
+        local::edit_json(&b.settings, json!({}), |value| { value["character_picks"] = json!({"__base":["아사히"]}); Ok(()) }).unwrap();
         sync(b.clone()).await.unwrap();
         sync(a.clone()).await.unwrap();
-        assert_eq!(local::read_json(&a.settings, json!({})).unwrap()["character_picks"], json!({"__base":["미도리"]}));
+        assert_eq!(local::read_json(&a.settings, json!({})).unwrap()["character_picks"], json!({"__base":["아사히"]}));
         server.abort();
         std::fs::remove_dir_all(root).unwrap();
     }

@@ -19,7 +19,7 @@ http.Response _answer(http.Request req) {
     body = [
       {
         'id': '%1',
-        'name': '아리스',
+        'name': '스즈',
         'title': '폰 미니맵',
         'session': '폰 목록 줄',
         'status': 'working',
@@ -30,7 +30,7 @@ http.Response _answer(http.Request req) {
       },
       {
         'id': '%2',
-        'name': '모모이',
+        'name': '니지',
         'title': '◐ 권한 묻는 칸',
         'status': 'waiting',
         'kind': 'permission',
@@ -46,10 +46,10 @@ http.Response _answer(http.Request req) {
         'window': 0,
         'cwd': '/w/shell',
       },
-      // 아리스 자리의 둘째 탭 — 칸을 좌우로 넘겨 본다.
+      // 스즈 자리의 둘째 탭 — 칸을 좌우로 넘겨 본다.
       {
         'id': '%6',
-        'name': '호시노',
+        'name': '요이',
         'title': '✳ 탭 넘김 확인',
         'status': 'idle',
         // 뒤에서 도는 일만 있다 — 지도 칸·목록 줄이 흐르는 점선을 긋는다.
@@ -61,7 +61,7 @@ http.Response _answer(http.Request req) {
       // 탭 안에 숨은 학생 — 옛 서버는 배치에 탭을 안 실어 어느 칸에도 없다.
       {
         'id': '%4',
-        'name': '세이아',
+        'name': '츠유',
         'title': '',
         'status': 'waiting',
         'kind': 'question',
@@ -72,7 +72,7 @@ http.Response _answer(http.Request req) {
       // 별도 OS 창으로 뗀 학생 — 방은 그대로, 배치 칸엔 없다.
       {
         'id': '%7',
-        'name': '유즈',
+        'name': '나기',
         'title': '',
         'status': 'working',
         'window': 0,
@@ -83,7 +83,7 @@ http.Response _answer(http.Request req) {
     ];
   } else if (path.endsWith('sessions')) {
     body = {
-      'labels': ['게임개발부'],
+      'labels': ['개발팀'],
     };
   } else if (path.endsWith('machines')) {
     body = {'machines': []};
@@ -142,21 +142,21 @@ void main() {
     await tester.pump();
     // 떠오르기(Appear)가 끝난 뒤를 찍는다 — 중간 프레임을 골든으로 굳히면 안 된다.
     await tester.pump(const Duration(milliseconds: 1200));
-    expect(find.text('게임개발부'), findsOneWidget);
-    // 지도 칸은 앞 탭(호시노)을 보이고, 칸 글은 데스크톱 배치도 칸처럼 도는 표시를 뗀 창
+    expect(find.text('개발팀'), findsOneWidget);
+    // 지도 칸은 앞 탭(요이)을 보이고, 칸 글은 데스크톱 배치도 칸처럼 도는 표시를 뗀 창
     // 이름이다. 목록 줄은 학생 이름 없이 세션 이름과 도는 시간만(데스크톱 사이드바 목록 줄과
     // 같다) — 학생 이름은 지도에도 목록에도 글로 안 나온다.
     expect(find.text('탭 넘김 확인'), findsOneWidget);
     expect(find.text('권한 묻는 칸'), findsOneWidget);
     expect(find.text('shell'), findsWidgets);
-    expect(find.text('호시노'), findsNothing);
-    // 뒤에서 도는 칸은 점선(데스크톱 `Activity::Background`) — 호시노 칸은 제 백그라운드에 더해 뒤 탭의
-    // 아리스가 일하는 중이다. 일하는 중인 칸은 한 바퀴 그대로다.
+    expect(find.text('요이'), findsNothing);
+    // 뒤에서 도는 칸은 점선(데스크톱 `Activity::Background`) — 요이 칸은 제 백그라운드에 더해 뒤 탭의
+    // 스즈가 일하는 중이다. 일하는 중인 칸은 한 바퀴 그대로다.
     bool dashed(Widget w) => w is CustomPaint && w.foregroundPainter is DashPainter;
     bool orbit(Widget w) => w is CustomPaint && w.foregroundPainter is OrbitPainter;
     expect(find.byWidgetPredicate(dashed), findsNWidgets(2), reason: '지도 칸 하나 + 목록 줄 하나');
     expect(find.byWidgetPredicate(orbit), findsWidgets);
-    expect(find.text('아리스'), findsNothing);
+    expect(find.text('스즈'), findsNothing);
     expect(find.text('폰 목록 줄'), findsOneWidget);
     expect(find.text('14분'), findsOneWidget);
     // 숨은 탭 학생은 지도 밑 「탭 안」 줄에, 별도창 학생은 「별도창」 줄에 선다. 목록에도 줄은 있다.

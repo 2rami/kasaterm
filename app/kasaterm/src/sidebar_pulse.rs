@@ -315,12 +315,12 @@ pub(crate) fn fixture_on() -> bool {
 /// 격리 검증 앱의 가짜 학생 — 진짜 claude 없이 줄 모양·순서·강조와 배치도 띠를 잰다. pane id 의
 /// 숫자로 고른다. 넷째 값은 도는 중인 줄의 경과 초(배치도 칸과 목록 줄이 같은 시간을 말하나).
 const FIXTURE_ROWS: [(&str, &str, RowTurn, Option<u64>); 6] = [
-    ("케이", "계정 설정·하단바·우측패널", RowTurn::Working, Some(12 * 60)),
-    ("유우카", "미러링 방식 변경", RowTurn::Yours, None),
+    ("이토", "계정 설정·하단바·우측패널", RowTurn::Working, Some(12 * 60)),
+    ("하스", "미러링 방식 변경", RowTurn::Yours, None),
     ("츠유", "패치 검토", RowTurn::Resting, None),
-    ("코유키", "카사넷 iroh P2P 직통", RowTurn::Yours, None),
-    ("모모이", "작업현황 판 웹 목업", RowTurn::Working, Some(47 * 60)),
-    ("호시노", "슬랙 요청 채널 접수대 — 스레드 원글까지 붙이는 긴 제목", RowTurn::Resting, None),
+    ("시라유키", "카사넷 iroh P2P 직통", RowTurn::Yours, None),
+    ("니지", "작업현황 판 웹 목업", RowTurn::Working, Some(47 * 60)),
+    ("요이", "슬랙 요청 채널 접수대 — 스레드 원글까지 붙이는 긴 제목", RowTurn::Resting, None),
 ];
 
 fn fixture_entry(pane: &str) -> Option<(&'static str, &'static str, RowTurn, Option<u64>)> {
@@ -575,7 +575,7 @@ mod tests {
         };
         let digest = PulseDigest {
             counts: PulseCounts { yours: 3, working: 2, done: 1 },
-            waiting: vec![student("미도리", true, None), student("아리스", false, Some("%9")), student("유즈", false, None)],
+            waiting: vec![student("아사히", true, None), student("스즈", false, Some("%9")), student("나기", false, None)],
         };
         let json = overlay_json(&digest, |_| None);
         assert_eq!(json["counts"]["yours"], 3);

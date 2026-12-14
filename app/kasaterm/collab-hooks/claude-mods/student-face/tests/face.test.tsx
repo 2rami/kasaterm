@@ -6,7 +6,7 @@ type Engine = Parameters<TestBody>[0]
 
 type Host = { name?: string; face?: Record<string, unknown>; down?: boolean }
 
-const FACE = { name: '유우카', color: '#7A5FD4', file: '/tmp/kasaterm-faces/yuuka.png', generation: 7 }
+const FACE = { name: '하스', color: '#7A5FD4', file: '/tmp/kasaterm-faces/kasa_hasu.png', generation: 7 }
 
 // 엔진과 앱 자리 — 답 블록은 글자 하나로 그리고, 앱은 정해 둔 학생을 돌려준다.
 function host(on: On, h: Host) {
@@ -39,19 +39,19 @@ async function reply($: Engine, surface: 'terminal' | 'desktop' | 'mobile', prop
 }
 
 test("a student's pane puts the face above the reply, without consuming its width", async ($, on) => {
-  const asked = host(on, { name: '유우카', face: FACE })
+  const asked = host(on, { name: '하스', face: FACE })
   await $.session.start(START)
   expect(asked).toEqual(['http://127.0.0.1:4321/claude-mod/face?name=%EC%9C%A0%EC%9A%B0%EC%B9%B4'])
   const ui = await reply($, 'terminal')
   const [image] = await ui.findAll({ type: 'Image' })
   expect(image?.props).toMatchObject({ source: { file: FACE.file, format: 'png', generation: 7 }, columns: 4, rows: 2 })
-  expect((await ui.findAll({ type: 'Text' })).some(t => t.text === '유우카')).toBe(false)
+  expect((await ui.findAll({ type: 'Text' })).some(t => t.text === '하스')).toBe(false)
   expect((await ui.findAll({ type: 'Box' }))[0]?.props).toMatchObject({ flexDirection: 'column' })
   await ui.unmount()
 })
 
 test('a surface without pictures is left as the engine draws it', async ($, on) => {
-  host(on, { name: '유우카', face: FACE })
+  host(on, { name: '하스', face: FACE })
   await $.session.start(START)
   for (const surface of ['desktop', 'mobile'] as const) {
     const ui = await reply($, surface)
@@ -62,7 +62,7 @@ test('a surface without pictures is left as the engine draws it', async ($, on) 
 })
 
 test('only the first block of a reply carries the face', async ($, on) => {
-  host(on, { name: '유우카', face: FACE })
+  host(on, { name: '하스', face: FACE })
   await $.session.start(START)
   const ui = await reply($, 'terminal', { text: '이어서', isFirstOfReply: false })
   expect(await ui.findAll({ type: 'Image' })).toHaveLength(0)
@@ -80,7 +80,7 @@ test('a pane without a student is left as the engine draws it', async ($, on) =>
 })
 
 test('with the character look turned off nothing is drawn, and turning it back on returns once the app is asked again', async ($, on) => {
-  const h: Host = { name: '유우카', face: {} }
+  const h: Host = { name: '하스', face: {} }
   host(on, h)
   await $.session.start(START)
   const off = await reply($, 'terminal')
@@ -94,7 +94,7 @@ test('with the character look turned off nothing is drawn, and turning it back o
 })
 
 test('a student with no picture gets no face on the reply', async ($, on) => {
-  host(on, { name: '미치루', face: { name: '미치루', color: '#FFB25E' } })
+  host(on, { name: '가람', face: { name: '가람', color: '#FFB25E' } })
   await $.session.start(START)
   const ui = await reply($, 'terminal')
   expect(await ui.findAll({ type: 'Box' })).toHaveLength(0)
@@ -102,7 +102,7 @@ test('a student with no picture gets no face on the reply', async ($, on) => {
 })
 
 test('when the app cannot be reached the face it already knew stays', async ($, on) => {
-  const h: Host = { name: '유우카', face: FACE }
+  const h: Host = { name: '하스', face: FACE }
   host(on, h)
   await $.session.start(START)
   h.down = true
@@ -113,7 +113,7 @@ test('when the app cannot be reached the face it already knew stays', async ($, 
 })
 
 test('redrawing an old answer before a new reply cannot consume its face header', async ($, on) => {
-  host(on, { name: '유우카', face: FACE })
+  host(on, { name: '하스', face: FACE })
   await $.session.start(START)
   await $.turn.start({ text: 'new question', turnId: 'new-turn' })
   const first = await reply($, 'terminal', REPLY, { newTurn: false, id: 'older-answer' })
@@ -129,10 +129,10 @@ test('redrawing an old answer before a new reply cannot consume its face header'
 })
 
 test('the working line says what the student is doing, in Korean', async ($, on) => {
-  host(on, { name: '유우카', face: FACE })
+  host(on, { name: '하스', face: FACE })
   await $.session.start(START)
   const ui = await $.ui.mount({ plugin: 'student-face', surface: 'terminal', component: 'Spinner', props: { word: 'Sauteing', message: null, suffix: '…', mode: 'tool-use' } })
-  expect((await ui.findAll({ type: 'Text' })).some(t => t.text === '유우카가 확인하는 중')).toBe(true)
+  expect((await ui.findAll({ type: 'Text' })).some(t => t.text === '하스가 확인하는 중')).toBe(true)
   await ui.unmount()
   const busy = await $.ui.mount({ plugin: 'student-face', surface: 'terminal', component: 'Spinner', props: { word: 'Sauteing', message: 'Compacting', suffix: '…', mode: 'requesting' } })
   expect((await busy.findAll({ type: 'Text' })).some(t => t.text === 'Compacting')).toBe(true)
@@ -140,7 +140,7 @@ test('the working line says what the student is doing, in Korean', async ($, on)
 })
 
 test('the turn line is in the student colour with the face as its mark', async ($, on) => {
-  host(on, { name: '유우카', face: FACE })
+  host(on, { name: '하스', face: FACE })
   await $.session.start(START)
   const ui = await $.ui.mount({ plugin: 'student-face', surface: 'terminal', component: 'TurnDuration', props: { word: 'Baked', durationMs: 67000 } })
   const [image] = await ui.findAll({ type: 'Image' })
@@ -151,7 +151,7 @@ test('the turn line is in the student colour with the face as its mark', async (
 })
 
 test('the face takes the bullet\'s place: the first block is drawn as markdown below it, without the engine\'s row', async ($, on) => {
-  host(on, { name: '유우카', face: FACE })
+  host(on, { name: '하스', face: FACE })
   await $.session.start(START)
   const ui = await reply($, 'terminal', { text: '**고쳤어요** 이제 돼요', isFirstOfReply: true })
   expect(await ui.findAll({ type: 'Image' })).toHaveLength(1)

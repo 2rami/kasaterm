@@ -470,7 +470,7 @@ fn decorate_process_name(comm: &str) -> String {
 
 /// claude Code 가 OSC 제목에 붙이는 선행 활동 글리프(✳/✶/✻/✽ … dingbat 별표류
 /// + ∗ ＊ * + 브라유 스피너 ⠂⠐… U+2800 블록)와 공백 run 을 벗긴다. 타이틀바·
-/// 헤더·board 라벨이 "아로나 · ⠂ 요약" 대신 "아로나 · 요약" 을 보이게(사용자).
+/// 헤더·board 라벨이 "쿠모 · ⠂ 요약" 대신 "쿠모 · 요약" 을 보이게(사용자).
 /// 활동 글리프로 시작 안 하면 원문 그대로(rename 사용자 값 보호).
 pub(crate) fn strip_activity_prefix(s: &str) -> &str {
     s.trim_start_matches(|c: char| {
@@ -1596,7 +1596,7 @@ struct TabDrag {
 /// 새로 띄우고 `--resume` 까지 그 함수가 처리한다. `alive` 가 그 두 길을 가른다.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum InlineWebKind {
-    Arona,
+    Web,
 }
 
 pub(crate) struct InlineWebHost {
@@ -2290,7 +2290,7 @@ struct PaneState {
     /// a tab switch (from any of its many call sites) and auto-reveals the
     /// newly active tab, without touching free wheel scrolling.
     tab_last_active: usize,
-    /// 배정된 캐릭터명(미도리 등). 진실 소스는 Workspace.pane_character,
+    /// 배정된 캐릭터명(아사히 등). 진실 소스는 Workspace.pane_character,
     /// apply_screen_update 가 매 업데이트 동기. 타이틀바(render)가 claude 실행 중
     /// (agents --json)일 때만 이 이름을 그린다 — 작업 중 표시는 pane_activity 로딩바.
     character: Option<String>,
@@ -2356,7 +2356,7 @@ impl PaneState {
     /// **탭을 지목한 조회가 지나야 하는 유일한 문이다.** `PaneState` 는 `Deref` 로
     /// 활성 탭을 가리키므로, 탭 pid 를 outer pane 으로 접은 뒤 그냥 읽으면 **앞 탭
     /// 화면이 돌아온다** — 실패가 아니라 조용히 틀린 답이라 부른 쪽이 알 수가 없다
-    /// (아루 실측 2026-08-07: `peek %뒤탭` 이 앞 탭 화면을 줬다).
+    /// (카제 실측 2026-08-07: `peek %뒤탭` 이 앞 탭 화면을 줬다).
     pub(crate) fn tab_for_pid(&self, pid: &str) -> &PaneTab {
         self.tabs
             .iter()
@@ -3499,7 +3499,7 @@ struct Workspace {
     /// 없음 → cwd-slug 그대로. ws 에 둬서 GUI(spawn)와 PtyBackend(collab_board) 가
     /// 같은 매핑을 본다(별 스레드라 App 필드는 socket.rs 가 못 봄).
     pane_room: HashMap<String, String>,
-    /// pane → 배정 캐릭터명(미도리 등). pane_room 과 같은 이유로 ws 에 둔다 —
+    /// pane → 배정 캐릭터명(아사히 등). pane_room 과 같은 이유로 ws 에 둔다 —
     /// pump 스레드(apply_screen_update)가 PaneState.character 를 동기하고, 헤더
     /// 렌더(render.rs)가 같은 매핑을 본다. 새 대화 실행 시 채우고 종료하면 비운다.
     pane_character: HashMap<String, String>,
@@ -3510,11 +3510,11 @@ struct Workspace {
     auto_accounts: HashMap<String, account_launch::Binding>,
     /// 활성 윈도우(보이는 방)의 leaf pane id 집합. `publish_pty_layout` 이 갱신한다.
     /// collab_board 가 이걸로 bound pane 을 필터해 *활성 방 학생만* board 에 올린다
-    /// (사용자: 아로나 방 + 프라나 방이 한 교실에 같이 뜨던 문제 — 방별 격리).
+    /// (사용자: 두 방의 캐릭터이 한 교실에 같이 뜨던 문제 — 방별 격리).
     active_window_panes: std::collections::HashSet<String>,
     /// pane → 속한 윈도우(방) 인덱스. 전 윈도우 leaf 를 `publish_pty_layout` 이 채운다.
     /// collab_board(PtyBackend, 별 스레드)가 App 의 windows/pty_layout 을 못 봐서 ws 로
-    /// 미러 — board 가 전 방 학생을 window_idx 와 함께 실어 arona 좌측 방별 트리를 영속한다.
+    /// 미러 — board 가 전 방 학생을 window_idx 와 함께 실어 Web 좌측 방별 트리를 영속한다.
     pane_window: HashMap<String, usize>,
     /// 별도 OS 창으로 뗀 pane(auxterm.rs). `pane_window` 에는 떠나온 방으로 실리고
     /// 여기엔 「트리 밖」이라는 표시만 — 폰·board 가 닫힌 pane 과 가른다.
@@ -3609,7 +3609,7 @@ impl Workspace {
     ///
     /// 칸 번호와 PTY 번호는 같은 `%N` 이름을 나눠 쓴다. 제 PTY 가 끝나 「빈 자리」로 남은 칸(`%4`)에
     /// 남의 학생이 탭으로 앉고 `%4` 라는 PTY 가 다른 칸에 있을 수 있다 — 그때 표나 이름만 믿으면
-    /// 그 PTY 의 화면이 엉뚱한 칸의 첫 탭에 써지고, 정작 보이는 칸은 얼어붙는다(2026-10-08 히후미).
+    /// 그 PTY 의 화면이 엉뚱한 칸의 첫 탭에 써지고, 정작 보이는 칸은 얼어붙는다(2026-10-08 미나모).
     /// 그래서 실제로 그 pid 의 탭을 든 칸만 돌려준다.
     fn outer_for_pty(&self, pty_id: &str) -> Option<String> {
         let hosts = |p: &PaneState| p.tabs.iter().any(|t| t.pid.as_deref() == Some(pty_id));
@@ -3954,7 +3954,7 @@ enum UserEvent {
     SocketQueryPanePids(std::sync::mpsc::Sender<Vec<(String, u32)>>),
     /// `GET /sessions` 위임 — 로컬 PTY 모드의 '방' = App 윈도우. PtyBackend 는 App
     /// 상태를 직접 못 봐(별 스레드) `SocketQueryPanePids` 패턴으로 질의: 응답은
-    /// (윈도우 수, 활성 idx, [(name, cwd)] 라벨). arona-ui 좌측 방 네비가 쓴다.
+    /// (윈도우 수, 활성 idx, [(name, cwd)] 라벨). workspace-ui 좌측 방 네비가 쓴다.
     SocketQuerySessions(std::sync::mpsc::Sender<(usize, usize, Vec<(String, String)>)>),
     /// 재시작 계획용 사실 — 바쁜 학생·미저장 편집기는 GUI 스레드만 안다.
     AppControl(app_control::Event),
@@ -3976,7 +3976,7 @@ enum UserEvent {
     /// 자동통솔 폐기(06-18)로 claude 자동 스폰 없음. `new_room_with_character` 가 처리.
     SocketNewRoom(String),
     /// `POST /spawn-student?character=<name>` 위임 — 현재 방에 캐릭터 지정 학생 추가
-    /// (split + pending_character). 아로나/프라나도 학생처럼 고를 수 있다(사용자).
+    /// (split + pending_character). 쿠모/키리도 학생처럼 고를 수 있다(사용자).
     /// Sender 로 새 pane id 를 돌려준다(SocketSplit 패턴) — 디스패처가 스폰 직후
     /// 그 pane 에 브리프를 쏘려면 주소가 필요하다. 빈 문자열 = pane 미생성.
     SocketSpawnStudent(String, std::sync::mpsc::Sender<String>),
@@ -4007,7 +4007,7 @@ enum UserEvent {
     /// 그 pane PTY 를 새 persona 로 respawn(대화 리셋, persona 는 셸 spawn 시 고정).
     SocketSwapCharacter(String, String),
     /// `GET /repersona?surface=<id>&character=<name>` 위임 — (pane, 캐릭터).
-    /// respawn 없는 재배정: 학생 명령(`시로코`)이 claude 실행 직전에 호출, persona
+    /// respawn 없는 재배정: 학생 명령(`시오`)이 claude 실행 직전에 호출, persona
     /// 는 래퍼의 override 파일이 싣고 GUI 는 헤더·마커·세션바인딩만 갱신.
     SocketRepersona(String, String),
     SocketAgentIdentity(String, String, String, u32, String, std::sync::mpsc::Sender<std::result::Result<serde_json::Value, String>>),
@@ -4076,7 +4076,7 @@ enum UserEvent {
     },
     /// `collab.bind_transcript`(SessionStart 훅) 위임 — (pane, 세션 id). transcript
     /// 파일명(stem) = claude 세션 id. 세션→캐릭터 영속 매핑을 조회/저장해 --resume 시
-    /// 캐릭터 둔갑을 막는다(사용자: 재시작하면 프라나가 미도리로). `apply_session_character`.
+    /// 캐릭터 둔갑을 막는다(사용자: 재시작하면 키리가 아사히로). `apply_session_character`.
     SocketSessionBound(String, String),
     /// `claude attach` 실행이 칸에 보였다 — (pane, 대상 세션 id, 그 claude pid). 그 세션의 학생을 이
     /// 실행에 앉히고, 실행이 끝나면 `release_finished_agent_identities` 가 걷는다.
@@ -4152,16 +4152,16 @@ enum UserEvent {
         SettingsActionArgs,
         std::sync::mpsc::Sender<std::result::Result<serde_json::Value, String>>,
     ),
-    /// `POST /paste-image?surface=%N` — 아로나 프롬프트 입력창에 이미지 드롭(webview).
+    /// `POST /paste-image?surface=%N` — 쿠모 프롬프트 입력창에 이미지 드롭(webview).
     /// 이미지 바이트를 시스템 클립보드에 비트맵으로 싣고 그 pane 에 Ctrl+V(0x16)를 보내
     /// claude 가 [Image] 칩으로 첨부하게 한다(터미널 DroppedFile 과 같은 경로). `(surface, bytes)`.
     SocketPasteImage(String, Vec<u8>, Option<std::sync::mpsc::Sender<Result<(), String>>>),
     ImagePasteDone(Result<(), String>),
-    /// `POST /git-panel` — 아로나 타이틀바 버튼. 창구 이름은 옛 Git 열 때의 것이고, 지금은
+    /// `POST /git-panel` — 쿠모 타이틀바 버튼. 창구 이름은 옛 Git 열 때의 것이고, 지금은
     /// 메인 창을 띄우고 오른쪽 열(Info)을 여닫는다.
     SocketToggleSideColumn,
     /// Show/hide the main terminal window, delegated from the socket thread
-    /// (`POST /terminal-reveal` — the arona classroom's red-pill button).
+    /// (`POST /terminal-reveal` — the Web classroom's red-pill button).
     /// `(show, focus_pane)`: a reveal may also focus a specific pane so the
     /// classroom can jump the user to a character's seat.
     SocketRevealTerminal(bool, Option<String>),
@@ -4187,7 +4187,7 @@ enum UserEvent {
     /// pane header. Used by the rename override.
     SocketRenameWindow(String, String),
     SocketColor(String, [u8; 4]),
-    /// `POST /session-resume` from arona-ui — open a pane and queue the resume
+    /// `POST /session-resume` from workspace-ui — open a pane and queue the resume
     /// command once its shell prompt is up. `newroom` opens a fresh window;
     /// otherwise it splits the active one. `cwd` (when set) is the session's
     /// project dir so resume lands in the right place.
@@ -4640,7 +4640,7 @@ impl SettingsCat {
         }
     }
 
-    /// 웹 설정(arona-ui)이 쓰는 카테고리 키. 딥링크를 URL 과 스크립트 양쪽으로
+    /// 웹 설정(workspace-ui)이 쓰는 카테고리 키. 딥링크를 URL 과 스크립트 양쪽으로
     /// 보내야 해서 이름이 한 곳에 있어야 한다 — 문자열을 부르는 자리마다 적으면
     /// 오타가 나도 **아무 일도 안 일어나** 원인을 못 찾는다(모르는 값은 무시된다).
     pub(crate) fn web_key(self) -> &'static str {
@@ -5050,7 +5050,7 @@ fn code_lang_for_path(p: &std::path::Path) -> &'static str {
 }
 
 /// A pane's cwd + git badge, published by the GUI for the socket thread's
-/// `/layout` so the BA GUI can draw a Warp-style status bar on plain terminal
+/// `/layout` so the web workspace can draw a Warp-style status bar on plain terminal
 /// tiles. Both fields come from caches the GUI already maintains off the
 /// lsof/git hot path (`pane_cwd_cache` / `window_git`).
 #[derive(Clone, Debug)]
@@ -5701,7 +5701,7 @@ struct App {
     /// breadcrumb. Refreshed on a timer off the render path: `pid_cwd` shells
     /// out to `lsof`, so resolving it per pane on every frame would spawn a
     /// burst during a scroll/hover storm. See `refresh_pane_cwds`.
-    /// 아로나 자동 시작(P5): characters 있는 방의 첫 pane 에 띄울
+    /// 쿠모 자동 시작(P5): characters 있는 방의 첫 pane 에 띄울
     /// claude 명령. start_pty 에서 가드 통과 시 세팅, 셸 prompt-end(OSC133) 감지
     /// 또는 타임아웃 시 1회 주입 후 None. solo·무테마면 애초에 None(무동작).
     pane_cwd_cache: HashMap<String, std::path::PathBuf>,
@@ -5715,7 +5715,7 @@ struct App {
     pending_room: Option<String>,
     next_room_seq: u32,
     /// 다음 spawn 할 pane 에 강제할 캐릭터(new_room_with_character 가 세팅). None 이면
-    /// 빈 슬롯 순환 배정(미도리→모모이→…). 배정 결과는 KASATERM_CHARACTER env + /tmp 마커.
+    /// 빈 슬롯 순환 배정(아사히→니지→…). 배정 결과는 KASATERM_CHARACTER env + /tmp 마커.
     pending_character: Option<String>,
     last_auto_character: Option<String>,
     pane_agent_launches: HashMap<String, u32>,
@@ -5756,7 +5756,7 @@ struct App {
     /// cmux socket backend 핸들 — ResumeSession(attach/재개)이 세션 id 를 아는 유일한
     /// 시점에 pane↔transcript 를 bind_transcript 로 즉석 확정하기 위해 보관. attach 뷰는
     /// bind hook 이 안 떠서 board discovery 의 recent-jsonl 추측이 남의 활성 세션에
-    /// 오귀속됐다(사용자: 왼쪽 pane 둘 다 프라나).
+    /// 오귀속됐다(사용자: 왼쪽 pane 둘 다 키리).
     socket_backend: Option<std::sync::Arc<socket::PtyBackend>>,
     /// 사용량 폴러에게 빌려주는 같은 핸들. 폴러 스레드는 소켓 backend 가 생기기 전에
     /// 뜰 수 있어 `socket_backend` 를 그때 클론해 갈 수 없다 — 이 자리를 통해 나중에
@@ -5787,10 +5787,10 @@ struct App {
     /// cwds the git poller should refresh, set from the current windows' repr
     /// cwd just before the sidebar paints. Shared with the poll thread.
     git_poll_cwds: std::sync::Arc<std::sync::Mutex<Vec<std::path::PathBuf>>>,
-    /// surface_id → {cwd, git badge} snapshot for the BA GUI's `/layout` (read
+    /// surface_id → {cwd, git badge} snapshot for the web workspace's `/layout` (read
     /// off-thread by `socket::PtyBackend::window_layout`). The GUI fills it each
     /// frame from `pane_cwd_cache` + `window_git` (both already off the lsof/git
-    /// hot path), so the socket thread never shells out — it lets the BA GUI
+    /// hot path), so the socket thread never shells out — it lets the web workspace
     /// draw a Warp-style cwd/branch/diff bar on plain (non-claude) terminal
     /// tiles, which carry no board row to read cwd from. CLAUDE.md 병렬 규칙.
     pane_status_pub: std::sync::Arc<std::sync::Mutex<HashMap<String, PaneStatus>>>,
@@ -6844,7 +6844,7 @@ mod tests {
     /// 경로는 각각 막았지만 `Deref` 는 `PaneState` 를 쓰는 **모든** 자리가
     /// 지나는 길이라, 불변식이 또 깨져도 렌더가 살아남는지를 여기서 못 박는다.
     /// 칸 `%4` 가 「빈 자리」로 남아 남의 학생(`%13`)을 탭으로 들고, `%4` 라는 PTY 는 다른 칸 `%19`
-    /// 의 탭에 있을 때 — 표가 낡아 `%4 → %4` 를 가리켜도 화면은 `%19` 로 가야 한다(2026-10-08 히후미
+    /// 의 탭에 있을 때 — 표가 낡아 `%4 → %4` 를 가리켜도 화면은 `%19` 로 가야 한다(2026-10-08 미나모
     /// 칸이 15:00 에 얼어붙은 꼴). 아무 칸도 안 든 번호는 남의 칸에 앉히지 않는다.
     #[test]
     fn pty_updates_route_to_the_pane_that_actually_hosts_them() {
@@ -7348,7 +7348,7 @@ mod tests {
         // pane 에 배정하므로, 이걸 세면 순수 셸 3개짜리 창이 "claude 세션 3개"로
         // 표시된다(실제 발생). 이 단언이 그 회귀를 막는다.
         let char_only = serde_json::json!({ "sessions": [{ "windows": [{
-            "leaf": { "cwd": "/repo", "was_claude": false, "session_id": null, "character": "아루" }
+            "leaf": { "cwd": "/repo", "was_claude": false, "session_id": null, "character": "카제" }
         }]}]});
         assert_eq!(
             App::count_claude_panes(&char_only),
@@ -7486,8 +7486,8 @@ mod tests {
         std::fs::create_dir_all(&other).unwrap();
         let my_char = mine.join("character-1");
         let other_char = other.join("character-1");
-        std::fs::write(&my_char, "미도리").unwrap();
-        std::fs::write(&other_char, "아리스").unwrap();
+        std::fs::write(&my_char, "아사히").unwrap();
+        std::fs::write(&other_char, "스즈").unwrap();
         App::cleanup_collab_markers("%1", Some(std::path::Path::new("/tmp/room/mine")));
         assert!(!my_char.exists(), "내 방의 닫힌 pane 마커는 삭제");
         assert!(other_char.exists(), "다른 방의 같은 번호 마커는 보존");
@@ -7629,7 +7629,7 @@ mod tests {
     /// 그래서 웹의 목록을 소스에서 직접 읽어 대조한다.
     #[test]
     fn every_settings_cat_web_key_exists_in_the_web_nav() {
-        let src = include_str!("../../../web/arona-ui/src/settings/SettingsApp.tsx");
+        let src = include_str!("../../../web/workspace-ui/src/settings/SettingsApp.tsx");
         let cats = src
             .split_once("const CATS = [")
             .expect("CATS 목록을 못 찾았다 — 웹이 이름을 바꿨으면 여기도 같이 봐라")

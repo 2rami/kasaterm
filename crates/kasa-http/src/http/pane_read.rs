@@ -39,7 +39,7 @@ async fn peek_handler(
 
 /// `GET /blocks?surface=%N&limit=50` — a plain terminal pane's Warp-style
 /// command blocks (OSC 133 C/D delimited: command, output, exit code,
-/// duration). Newest last. Backs the BA GUI's command-block stack.
+/// duration). Newest last. Backs the web workspace's command-block stack.
 async fn blocks_handler(
     backend: Arc<dyn Backend>,
     Query(params): Query<std::collections::HashMap<String, String>>,
@@ -94,7 +94,7 @@ const TRANSCRIPT_FILE_TICK: std::time::Duration = std::time::Duration::from_mill
 /// `GET /transcript-raw?surface=%N&offset=<n>` — a pane's bound transcript jsonl,
 /// raw and *incremental*. `offset=0` (or omitted) returns the tail window with
 /// `reset:true`; `offset>0` returns only whole lines appended since that byte
-/// (`reset:false`, empty when unchanged). The BA GUI accumulates `offset` and
+/// (`reset:false`, empty when unchanged). The web workspace accumulates `offset` and
 /// appends, instead of re-parsing the whole (multi-MB) file every poll. Response
 /// `{ ok, surface_id, raw, offset, reset, source }` — send `source` back with the
 /// next `offset`; when the pane's file is no longer that one, the answer is the new
@@ -266,7 +266,7 @@ fn accepts_gzip(headers: &HeaderMap) -> bool {
 
 /// `GET /session-transcript-raw?id=<uuid>&cwd=<abs>` — a *past* (offline)
 /// session's transcript jsonl, raw and unparsed, addressed by its session uuid
-/// + the cwd it ran in (no live pane needed). The BA GUI's resume picker reads
+/// + the cwd it ran in (no live pane needed). The web workspace's resume picker reads
 /// this to preview a recent session read-only before the user decides to resume.
 async fn session_transcript_raw_handler(
     backend: Arc<dyn Backend>,
@@ -287,7 +287,7 @@ async fn session_transcript_raw_handler(
 
 /// `GET /subagents?surface=%N` — the subagents (Task/Agent) a pane's claude has
 /// spawned, newest first, from its `subagents/agent-*.meta.json` sidecars. The
-/// BA GUI lists these so the user can drill into a subagent's full dialogue.
+/// web workspace lists these so the user can drill into a subagent's full dialogue.
 async fn subagents_handler(
     backend: Arc<dyn Backend>,
     Query(params): Query<std::collections::HashMap<String, String>>,
@@ -306,7 +306,7 @@ async fn subagents_handler(
 
 /// `GET /subagent-transcript-raw?surface=%N&agentId=<id>` — one subagent's
 /// transcript jsonl, raw and unparsed. Same `{ raw }` shape as `/transcript-raw`;
-/// the BA GUI renders it with the same per-tool path.
+/// the web workspace renders it with the same per-tool path.
 async fn subagent_transcript_raw_handler(
     backend: Arc<dyn Backend>,
     Query(params): Query<std::collections::HashMap<String, String>>,
@@ -325,7 +325,7 @@ async fn subagent_transcript_raw_handler(
 }
 
 /// `GET /layout` — 현재 윈도우의 pane split 배치(% rect 배열, window_layout 재활용).
-/// BA GUI 가 이걸로 터미널 분할을 그대로 미러한 그리드를 그린다(각 pane = 세션 뷰어 칸).
+/// web workspace 가 이걸로 터미널 분할을 그대로 미러한 그리드를 그린다(각 pane = 세션 뷰어 칸).
 /// rect 가 이미 % 좌표라 프론트는 position:absolute 로 배치만 하면 된다.
 /// 방(윈도우)마다의 배치 — 폰 허브 미니맵. 보고 있는 방은 `/layout` 과 같은 사각형이고,
 /// 안 보는 방은 데스크톱이 창 크기로 펴 둔 배치의 비율이다.

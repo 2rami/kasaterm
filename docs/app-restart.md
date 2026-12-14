@@ -20,7 +20,7 @@
 
 ### 켜려면(권한 갈림길)
 
-1. 나쵸(마시로): `approvals.ACTIONS` 에 `kasaterm_restart`(risk low), `GET /api/app/approvals/{id}`·
+1. 나쵸(동료): `approvals.ACTIONS` 에 `kasaterm_restart`(risk low), `GET /api/app/approvals/{id}`·
    `POST …/{id}/consume {scope, consumer_machine_id}`, 주인 확인 단추로만 decide, `NACHO_APPROVALS=on` env 게이트(기본 off).
 2. 주인: 그 게이트를 켜는 결정. 실제 켜기(env·재시작)는 나쵸 selfcare.
 3. 나쵸 키가 없는 기기(맥북): 그 기기의 명부 **파일**(`~/.config/kasaterm/machines.json`)에서 나쵸가 도는 기기 항목에
@@ -139,7 +139,7 @@ kasaterm-cli app-restart run                           # 지금은 계획을 보
   **요청이 대는 승인 기기**(`authority` — 고르는 데 쓰지 않고, 위임한 기기와 다르면 거부), 명부에 등록됐다는 사실만
   (스스로 알려 와서 생기는 손님 항목·폴링으로 배운 id 는 위임이 아니다), `find_route` 의 주소(끊긴 파일 항목을 같은 id 를
   댄 손님 경로로 갈아 끼운다 — 위임 기기 주소는 파일 항목에서만 읽는다).
-- 나쵸 쪽(마시로 확인, 2026-09-26): 소비는 consumer 가 나쵸가 도는 기기이면서 저장된 `scope.controller` 일 때만 한 번
+- 나쵸 쪽(동료 확인, 2026-09-26): 소비는 consumer 가 나쵸가 도는 기기이면서 저장된 `scope.controller` 일 때만 한 번
   (그래서 **조종 기기는 나쵸가 도는 기기**여야 한다). GET 도 앱 키 필수, `consumed_by`·`consumed_at_ms` 는 저장값만, HTTP 로는
   `kasaterm_restart` 승인만 읽고 쓰며 결정 창구는 주인 확인 단추뿐이다.
 - 한 승인은 기기마다 작업 하나만 만든다 — 작업 id 가 (계획 해시, 기기)이고 `create_new` 로 적는다. 재기동 뒤에는 pid 가

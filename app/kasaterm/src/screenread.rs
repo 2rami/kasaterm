@@ -12,7 +12,7 @@ pub(crate) use foreground::TuiForeground;
 
 // ── Clawd 시작 배너 → 학생 도트 교체 헬퍼 ──────────────────────────────
 // Claude Code 웰컴 박스의 Clawd 아트(블록문자 3행)를 감지해, 그 자리에
-// 이 pane에 배정된 학생의 idle 도트(arona-ui walk 스프라이트 frame-00)를
+// 이 pane에 배정된 학생의 idle 도트(workspace-ui walk 스프라이트 frame-00)를
 // 그리기 위한 자유함수들. 감지는 캐릭터 배정 pane에 한정된다.
 
 /// Clawd 아트가 차지하는 셀 박스 크기 (cols × rows).
@@ -269,7 +269,7 @@ pub(crate) fn overlay_codex_session_label(
 /// claude 자리의 세션 이름 배지 — `/rename` 을 안 한 창에도.
 ///
 /// claude 는 `/rename` 을 친 뒤에야 위보더 우측 끝에 이름을 그린다. 그 전에는 명부
-/// (`~/.claude/sessions/<pid>.json`)에 부팅 때 붙은 이름(`momoi-p11-9oc` 꼴)이 있어도
+/// (`~/.claude/sessions/<pid>.json`)에 부팅 때 붙은 이름(`kasa_niji-p11-9oc` 꼴)이 있어도
 /// 화면엔 아무것도 없어서, codex 창에 배지를 단 뒤에도 claude 창만 화면으로는 무슨
 /// 자리인지 알 수 없었다(2026-09-17 지적 「/rename 안 해도 코덱스처럼 프롬프트
 /// 입력창에 나오게」). 그 자리를 앱이 대신 채운다 — claude 가 그리는 것과 같은 꼴
@@ -407,7 +407,7 @@ fn uniform_prompt_fill(row: &[GridCell]) -> Option<kasa_bridge::screen::Color> {
 
 /// 세션명이 칸보다 길 때 claude 가 그리는 입력칸 윗줄 — 앞 대시 없이 이름으로 시작해 `… ─` 로 끝난다
 /// (` 회의전사프로그램 만들다가 … 다른목소리쓸수있는… ─`). 대시가 과반이어야 테두리로 보던 판정이 이 줄을
-/// 놓쳐 입력칸 장식·세션명 테두리가 통째로 빠졌다(2026-10-20 2번 방 아로나).
+/// 놓쳐 입력칸 장식·세션명 테두리가 통째로 빠졌다(2026-10-20 2번 방 쿠모).
 pub(crate) fn overflowed_title_rule(r: &[GridCell]) -> bool {
     let glyphs: Vec<char> = r.iter().map(|c| c.ch).filter(|c| !matches!(c, ' ' | '\0')).collect();
     let start = r.iter().position(|c| !matches!(c.ch, ' ' | '\0'));
@@ -417,7 +417,7 @@ pub(crate) fn overflowed_title_rule(r: &[GridCell]) -> bool {
 }
 
 /// 입력이 입력칸보다 길면 claude 가 앞줄을 접고 윗줄에 `─── ↑ 5 more ───…─` 를 새긴다. 접힌 칸에는 `❯` 행이
-/// 없어서 마커로만 찾으면 입력칸을 놓치고, 그 위에 칠해진 지난 질문 행을 입력창으로 짚었다(2026-11-18 모모이
+/// 없어서 마커로만 찾으면 입력칸을 놓치고, 그 위에 칠해진 지난 질문 행을 입력창으로 짚었다(2026-11-18 니지
 /// 칸: 긴 쪽지를 붙인 뒤 다른 글을 읽어 Enter 를 보류했다).
 pub(crate) fn scrolled_prompt_rule(r: &[GridCell]) -> bool {
     let glyphs: String = r.iter().map(|c| c.ch).filter(|c| !matches!(c, ' ' | '\0')).collect();
@@ -1262,9 +1262,7 @@ pub(crate) fn tell_marker_line(row: &[GridCell]) -> Option<(usize, usize, String
         .collect();
     // 다른 기기 학생은 `⟦이름@기기⟧` — 색·얼굴은 이름으로 찾는다.
     let name = kasa_socket::tell::split_sender(&name).0.to_string();
-    if theme::character_accent_any(&name).is_none()
-        && kasa_characters::character::retired_slug(&name).is_none()
-    {
+    if theme::character_accent_any(&name).is_none() {
         return None;
     }
     Some((first, first + 1 + close_rel + 1, name))
@@ -1539,7 +1537,7 @@ fn message_ink(accent: [u8; 4], background: &kasa_bridge::screen::Color) -> kasa
     kasa_bridge::screen::Color::Rgb(fg[0], fg[1], fg[2])
 }
 
-/// 학생 완료 보고 줄 감지 — `[완료] 미도리(%4) — …` / `[실패] …`. socket.rs
+/// 학생 완료 보고 줄 감지 — `[완료] 아사히(%4) — …` / `[실패] …`. socket.rs
 /// `pane_done` 이 부모 pane 입력창에 주입해 제출되는 형식이다. 큐잉(>)·제출(❯)
 /// 프롬프트 마커 뒤에 올 수 있고, `(%N)` 괄호까지 요구해 사용자가 우연히 친
 /// `[완료]` 텍스트 오탐을 줄인다. 반환: 보고한 캐릭터명.
@@ -1588,7 +1586,7 @@ pub(crate) fn done_report_line(row: &[GridCell]) -> Option<String> {
 ///
 /// ⚠️ 「정확히 2」로 가두면 안 된다 — 목록 항목("- …"·"1. …")의 wrap 은 4~5칸
 /// 들여쓰기로 떨어지고, 거기서 걸음이 끊기면 **그 아래 문단 전체가 무테마**로
-/// 남는다(2026-08-20 사용자 스샷: 사오리 브리프가 셋째 줄부터 흰색). 걸음은
+/// 남는다(2026-08-20 사용자 스샷: 해솔 브리프가 셋째 줄부터 흰색). 걸음은
 /// 헤더부터 연속 행만 따라가므로, 다음 블록(⏺ col0·입력박스 보더)에서 어차피
 /// 멈춘다 — 깊은 들여쓰기를 받아도 남의 출력까지 번지지 않는다.
 pub(crate) fn tell_wrap_continuation(row: &[GridCell]) -> bool {
@@ -1771,11 +1769,11 @@ pub(crate) fn native_sender_accent(
     (sender, accent)
 }
 
-/// 팀원 agent 이름("aru-9c88")의 보낸 학생 accent — 로마자 앞부분(마지막 '-'
+/// 팀원 agent 이름("kasa_kaze-9c88")의 보낸 학생 accent — 로마자 앞부분(마지막 '-'
 /// 앞)을 로스터로 역매핑. 로스터 밖(team-lead 등)은 transcript 태그의 color
 /// 명 → 그것도 없으면 테마 accent.
 /// 팀메시지 발신자 이름 → 학생 슬러그(프사 에셋 키). `from` 이 한글 표시명
-/// ("프라나")인 경우와 agent-name 꼬리표가 붙은 슬러그("midori-2535") 둘 다 받는다.
+/// ("키리")인 경우와 agent-name 꼬리표가 붙은 슬러그("kasa_asahi-2535") 둘 다 받는다.
 ///
 /// ⚠️ **프사 게이트를 걸지 마라.** 이 함수는 「아는 발신자인가」 판정에도 쓰인다
 /// (render.rs 의 세션 역추적 갈래) — 그림 없는 학생이 여기서 None 이 되면 아는
@@ -1785,14 +1783,12 @@ pub(crate) fn teammate_sender_slug(name: &str) -> Option<&'static str> {
     let head = sender_roman_head(name);
     theme::character_slug_any(name)
         .or_else(|| theme::slug_character_any(head).and_then(theme::character_slug_any))
-        .or_else(|| kasa_characters::character::retired_slug(name))
-        .or_else(|| kasa_characters::character::retired_slug_head(head))
 }
 
 /// agent 이름에서 로스터가 아는 로마자 부분만. **첫 토막**이다.
 ///
-/// 전에는 마지막 `-` 앞을 뗐는데(`aru-9c88` → `aru`), 2026-08-04 에 이름이
-/// `<슬러그>-p<pane 번호>-<접미>` 세 토막이 되면서 `himari-p2-1uc` → `himari-p2` 가
+/// 전에는 마지막 `-` 앞을 뗐는데(`kasa_kaze-9c88` → `kasa_kaze`), 2026-08-04 에 이름이
+/// `<슬러그>-p<pane 번호>-<접미>` 세 토막이 되면서 `kasa_mizore-p2-1uc` → `kasa_mizore-p2` 가
 /// 되어 로스터에 없는 이름으로 떨어졌다 — 그래서 남이 보낸 메시지가 학생색도 프사도
 /// 없이 떴다(사용자 2026-08-11: "sendmessage 학생테마 안나오는거"). 첫 토막을 보면 두
 /// 형식이 다 걸린다.
@@ -1806,8 +1802,8 @@ pub(crate) fn sender_roman_head(name: &str) -> &str {
 /// 파일(`~/.claude/sessions/<pid>.json`)이 사라져 발신자 복원이 통째로 실패하고,
 /// 옛 메시지는 tail(256KB) 밖으로 밀려나 대조 자체가 안 된다. 둘 다 화면에는
 /// 라벨이 그대로 남아 있으니 이름꼴로 판정한다(2026-08-20 사용자 스샷:
-/// `@ midori-p4-v32❯` 가 무테마로 남았다). `-p<번호>` 토막까지 요구해 사용자가
-/// 우연히 친 텍스트("midori-chan" 등)는 안 걸린다.
+/// `@ kasa_asahi-p4-v32❯` 가 무테마로 남았다). `-p<번호>` 토막까지 요구해 사용자가
+/// 우연히 친 텍스트("kasa_asahi-chan" 등)는 안 걸린다.
 /// `@ 라벨❯` 의 라벨을 명부(`~/.claude/sessions/*.json`)의 세션 이름으로 되짚어
 /// sessionId 를 얻는다.
 ///
@@ -1958,8 +1954,7 @@ pub(crate) fn label_is_roster_agent(label: &str) -> bool {
     let Some((head, rest)) = label.split_once('-') else {
         return false;
     };
-    (theme::slug_character_any(head).is_some()
-        || kasa_characters::character::retired_slug_head(head).is_some())
+    theme::slug_character_any(head).is_some()
         && rest.split('-').next().is_some_and(|p| {
             p.len() > 1 && p.starts_with('p') && p[1..].chars().all(|c| c.is_ascii_digit())
         })
@@ -1967,7 +1962,7 @@ pub(crate) fn label_is_roster_agent(label: &str) -> bool {
 
 pub(crate) fn teammate_sender_accent(name: &str, tag_color: Option<&str>) -> [u8; 4] {
     // 발신자가 한글 캐릭터 표시명인 경우(F-2 인박스 규칙의 `from` = 발신 캐릭터명)
-    // 를 먼저 본다 — 슬러그 경로만 타면 "프라나" 같은 이름이 매칭에 실패해 학생색
+    // 를 먼저 본다 — 슬러그 경로만 타면 "키리" 같은 이름이 매칭에 실패해 학생색
     // 대신 tag_color 폴백으로 떨어졌다(사용자 2026-07-27: SendMessage 도 학생 테마).
     if let Some(c) = theme::character_accent_any(name) {
         return c;
@@ -2027,7 +2022,7 @@ pub(crate) fn socket_pid(from: &str) -> Option<&str> {
 /// 소켓 경로 → 그 세션이 명부(`~/.claude/sessions/<pid>.json`)에 남긴 신원.
 ///
 /// 둘을 같이 꺼내는 이유는 **이름만으로는 학생을 못 찾기 때문**이다. 명부의 `name`
-/// 은 세션 제목이라 자동 요약에 덮인다 — 실측(2026-08-11)으로 모모이 pane 은
+/// 은 세션 제목이라 자동 요약에 덮인다 — 실측(2026-08-11)으로 니지 pane 은
 /// `mcp, skill사이드바` 였다. 거기엔 로스터가 아는 글자가 하나도 없어서 색도 프사도
 /// 못 걸린다. `sessionId` 는 그런 일이 없고, 그걸로 pane 을 되짚으면 배정 학생을
 /// 직접 물을 수 있다. 이름은 그래도 화면에 뭐라도 쓰기 위해 함께 들고 온다.
@@ -2448,7 +2443,7 @@ fn expand_teammate_message_with_face(
     has_face.then_some(start)
 }
 
-/// agents 목록 뷰에서 SCHALE 로고를 얹을 위치 — "Claude Code" 헤더 행을 찾아 그
+/// agents 목록 뷰에서 KASA 로고를 얹을 위치 — "Claude Code" 헤더 행을 찾아 그
 /// 왼쪽 여백(logo_cols + 2칸 갭 앞)의 top-left (row, col)을 돌려준다. Clawd 블록아트가
 /// 없는 목록 뷰에서 startup 배너의 Clawd 자리와 같은 쪽(헤더 왼쪽)에 앵커한다.
 pub(crate) fn find_agents_header_anchor(rows: &[Vec<GridCell>], logo_cols: usize) -> Option<(usize, usize)> {
@@ -4630,7 +4625,7 @@ mod picker_tag_tests {
     }
 
     // AskUserQuestion picker 는 "Chat about this"(항상 마지막 옵션) + 하단
-    // 네비 힌트로 감지한다 — 정상 입력박스(미도리 세션제목 보더든 @칩이든)는
+    // 네비 힌트로 감지한다 — 정상 입력박스(아사히 세션제목 보더든 @칩이든)는
     // 건드리지 않고 picker 만 accent 배제(사용자: question 도 사각형 잔상).
     #[test]
     fn ask_picker_detected_by_signature() {
@@ -4827,11 +4822,11 @@ mod clawd_banner_tests {
     #[test]
     fn agy_title_becomes_the_student_name() {
         let mut rows: Vec<_> = AGY.iter().map(|s| row_from(s)).collect();
-        replace_banner_title(&mut rows, 0, 2, AGY_COLS, AGY_ROWS, AGY_TITLE, "시로코", None);
+        replace_banner_title(&mut rows, 0, 2, AGY_COLS, AGY_ROWS, AGY_TITLE, "시오", None);
         let line: String = rows[0].iter().map(|c| c.ch).collect();
         // 와이드 글자는 뒷칸에 스페이서가 붙어 `시 로 코` 로 읽힌다 — 글자만 본다.
         let packed = line.replace(' ', "");
-        assert!(packed.contains("시로코"), "학생 이름이 안 들어갔다: {line:?}");
+        assert!(packed.contains("시오"), "학생 이름이 안 들어갔다: {line:?}");
         assert!(line.contains("1.1.12"), "버전이 사라졌다: {line:?}");
         assert!(!line.contains("Antigravity"), "제품명이 남았다: {line:?}");
     }
@@ -4843,10 +4838,10 @@ mod clawd_banner_tests {
             "│ >_ OpenAI Codex (v0.147.0)                     │",
         )];
         let n = rows.len();
-        replace_banner_title(&mut rows, 0, 0, 0, n, CODEX_TITLE, "아리스", None);
+        replace_banner_title(&mut rows, 0, 0, 0, n, CODEX_TITLE, "스즈", None);
         let line: String = rows[0].iter().map(|c| c.ch).collect();
         let packed = line.replace(' ', "");
-        assert!(packed.contains("아리스"), "학생 이름이 안 들어갔다: {line:?}");
+        assert!(packed.contains("스즈"), "학생 이름이 안 들어갔다: {line:?}");
         assert!(line.contains("(v0.147.0)"), "버전이 사라졌다: {line:?}");
         assert!(!line.contains("OpenAI"), "제품명이 남았다: {line:?}");
     }
@@ -4857,7 +4852,7 @@ mod clawd_banner_tests {
         let mut rows = vec![row_from("OpenAI Codex 는 어떤 도구인가요?")];
         let before: String = rows[0].iter().map(|c| c.ch).collect();
         let n = rows.len();
-        replace_banner_title(&mut rows, 0, 0, 0, n, CODEX_TITLE, "아리스", None);
+        replace_banner_title(&mut rows, 0, 0, 0, n, CODEX_TITLE, "스즈", None);
         let after: String = rows[0].iter().map(|c| c.ch).collect();
         assert_eq!(before, after, "본문이 바뀌었다");
     }
@@ -4972,13 +4967,13 @@ mod clawd_banner_tests {
     fn banner_title_replaced_with_student_name() {
         let mut rows = vec![row_from(""), row_from(HEAD), row_from(BODY), row_from(FEET)];
         replace_banner_title(
-            &mut rows, 1, 0, CLAWD_COLS, CLAWD_ROWS, CLAWD_TITLE, "아루",
+            &mut rows, 1, 0, CLAWD_COLS, CLAWD_ROWS, CLAWD_TITLE, "카제",
             Some([255, 128, 0, 255]),
         );
         // HEAD 에서 "Claude Code" 는 col 10 부터 — 이름이 그 자리에 앉는다.
-        assert_eq!(rows[1][10].ch, '아');
+        assert_eq!(rows[1][10].ch, '카');
         assert_eq!(rows[1][11].ch, ' '); // 와이드 스페이서
-        assert_eq!(rows[1][12].ch, '루');
+        assert_eq!(rows[1][12].ch, '제');
         assert_eq!(
             rows[1][10].fg,
             kasa_bridge::screen::Color::Rgb(255, 128, 0)
@@ -4998,7 +4993,7 @@ mod clawd_banner_tests {
         let mut rows = vec![row_from(""), row_from(head_box), row_from(""), row_from("")];
         let border = head_box.chars().count() - 1;
         replace_banner_title(
-            &mut rows, 1, 1, CLAWD_COLS, CLAWD_ROWS, CLAWD_TITLE, "시로코", None,
+            &mut rows, 1, 1, CLAWD_COLS, CLAWD_ROWS, CLAWD_TITLE, "시오", None,
         );
         assert_eq!(rows[1][border].ch, '│');
         assert_eq!(rows[1][12].ch, '시');
@@ -5012,7 +5007,7 @@ mod clawd_banner_tests {
         let mut rows = vec![row_from(BODY), row_from(FEET), row_from("")];
         let before = rows.clone();
         replace_banner_title(
-            &mut rows, -1, 0, CLAWD_COLS, CLAWD_ROWS, CLAWD_TITLE, "아루", None,
+            &mut rows, -1, 0, CLAWD_COLS, CLAWD_ROWS, CLAWD_TITLE, "카제", None,
         );
         assert_eq!(rows, before);
     }
@@ -5034,11 +5029,11 @@ mod clawd_banner_tests {
         ];
         let corner = top.chars().count() - 1;
         replace_banner_title(
-            &mut rows, 2, 8, CLAWD_COLS, CLAWD_ROWS, CLAWD_TITLE, "히나",
+            &mut rows, 2, 8, CLAWD_COLS, CLAWD_ROWS, CLAWD_TITLE, "후유",
             Some([255, 128, 0, 255]),
         );
         let line: String = rows[0].iter().map(|c| c.ch).collect();
-        assert!(line.contains('히') && line.contains('나'), "이름 치환: {line}");
+        assert!(line.contains('후') && line.contains('유'), "이름 치환: {line}");
         assert!(line.contains("v2.1.237"), "버전 꼬리 유지: {line}");
         assert!(!line.contains("Claude Code"), "원 타이틀 제거: {line}");
         assert_eq!(rows[0][corner].ch, '╮', "우측 코너 제자리");
@@ -5067,7 +5062,7 @@ mod clawd_banner_tests {
     #[test]
     fn unknown_slug_or_motion_is_none() {
         assert!(student_sprite_png("nobody", "idle").is_none());
-        assert!(student_sprite_png("koharu", "sob").is_none());
+        assert!(student_sprite_png("kasa_kosame", "sob").is_none());
     }
 
     // 텍스처 캐시 키 접두: idle 만 "f"(기존 배너 캐시 호환), 나머지는 이름 그대로.
@@ -5147,7 +5142,7 @@ mod clawd_banner_tests {
             row_from("  ▘▘ ▝▝"),
         ];
         let border = rows[0].iter().rposition(|c| c.ch == '│').unwrap();
-        replace_welcome_greeting(&mut rows, 1, "아루", None, None); // 아루 인사말 = 긴 편
+        replace_welcome_greeting(&mut rows, 1, "카제", None, None); // 카제 인사말 = 긴 편
         assert_eq!(rows[0][border].ch, '│', "우측 보더 보존");
         assert!(
             rows[0][border + 1..].iter().all(|c| matches!(c.ch, ' ' | '\0')),
@@ -5165,7 +5160,7 @@ mod clawd_banner_tests {
         ];
         let tips_col = rows[0].iter().position(|c| c.ch == 'T').unwrap();
         let tips_before: Vec<char> = rows[0][tips_col..].iter().map(|c| c.ch).collect();
-        replace_welcome_greeting(&mut rows, 1, "아루", None, None);
+        replace_welcome_greeting(&mut rows, 1, "카제", None, None);
         let tips_after: Vec<char> = rows[0][tips_col..].iter().map(|c| c.ch).collect();
         assert_eq!(tips_before, tips_after, "오른쪽 Tips 컬럼 보존");
     }
@@ -5179,13 +5174,13 @@ mod clawd_banner_tests {
             row_from("▝▜█████▛▘"),
         ];
         let before = rows.clone();
-        replace_welcome_greeting(&mut rows, 1, "코하루", None, None);
+        replace_welcome_greeting(&mut rows, 1, "코사메", None, None);
         assert_eq!(rows, before, "웰컴 행 없으면 무변경");
     }
 
     // 개별 인사말이 없는 로스터 학생도 범용 존대 한 줄로 치환된다 — 12명만
     // 알고 None 을 돌려보내던 동안 그 학생 pane 은 테두리 학생색까지 통째로
-    // 빠졌다(2026-08-20 히나 pane 실측).
+    // 빠졌다(2026-08-20 후유 pane 실측).
     #[test]
     fn welcome_greeting_fallback_for_unlisted_student() {
         let pad = " ".repeat(40);
@@ -5193,7 +5188,7 @@ mod clawd_banner_tests {
             wide_row(&format!("  Welcome back 한글!{pad}")),
             row_from(" ▐▛███▛█"),
         ];
-        replace_welcome_greeting(&mut rows, 1, "히나", Some([200, 50, 50, 255]), None);
+        replace_welcome_greeting(&mut rows, 1, "후유", Some([200, 50, 50, 255]), None);
         let line = row_text(&rows[0]);
         assert!(line.contains("어서 오세요"), "범용 인사말 치환: {line}");
         assert!(line.contains("한글"), "이름 추출·삽입: {line}");
@@ -5214,7 +5209,7 @@ mod clawd_banner_tests {
             row_from("╰───────────────╯"),
             row_from("╭─ other box ─╮"),
         ];
-        replace_welcome_greeting(&mut rows, 2, "코하루", Some(acc), None);
+        replace_welcome_greeting(&mut rows, 2, "코사메", Some(acc), None);
         tint_welcome_box(&mut rows, 2, 5, acc);
         let want = kasa_bridge::screen::Color::Rgb(80, 160, 240);
         assert_eq!(rows[0][0].fg, want, "상단 보더 ╭ 틴트");
@@ -5242,7 +5237,7 @@ mod clawd_banner_tests {
             row_from("╰──────────────────────────────────────╯"),
         ];
         let br = 3isize; // 아트 머리 행
-        replace_welcome_greeting(&mut rows, br, "히나", Some(acc), None);
+        replace_welcome_greeting(&mut rows, br, "후유", Some(acc), None);
         tint_welcome_box(&mut rows, br as usize, (br + 3) as usize, acc);
         let want = kasa_bridge::screen::Color::Rgb(120, 90, 200);
         assert_eq!(rows[0][0].fg, want, "상단 보더 틴트");
@@ -5270,19 +5265,19 @@ mod spinner_tests {
     fn spinner_ascii_ellipsis_keeps_every_animation_frame_themed() {
         for head in ['·', '✢', '✳', '✶', '✻', '✽', '*', '●'] {
             for suffix in ["…", "..."] {
-                let rows = vec![row_from(&format!("{head} 미도리가 생각하는 중{suffix} (3s · ↓ 100 tokens)"))];
+                let rows = vec![row_from(&format!("{head} 아사히가 생각하는 중{suffix} (3s · ↓ 100 tokens)"))];
                 assert_eq!(find_claude_spinner(&rows), Some((0, 0)), "{head} {suffix}");
                 assert_eq!(unconfirmed_spinner_row(&rows), None);
             }
         }
-        let quoted = vec![row_from("* 미도리가 생각하는 중... (3s)"), row_from("⏺ 이 줄은 인용이에요")];
+        let quoted = vec![row_from("* 아사히가 생각하는 중... (3s)"), row_from("⏺ 이 줄은 인용이에요")];
         assert_eq!(find_claude_spinner(&quoted), None);
         assert_eq!(find_claude_spinner(&[row_from("* 항목을 확인 중... (설명)")]), None);
     }
 
     #[test]
     fn spinner_ascii_ellipsis_keeps_startup_and_tip_detection() {
-        let startup = vec![row_from("* 미도리가 생각하는 중...")];
+        let startup = vec![row_from("* 아사히가 생각하는 중...")];
         assert_eq!(find_claude_spinner(&startup), None);
         assert_eq!(unconfirmed_spinner_row(&startup), Some((0, 0, '*')));
         assert_eq!(lenient_spinner_row(&startup), Some((0, 0)));
@@ -5297,7 +5292,7 @@ mod spinner_tests {
     fn spinner_glow_stops_after_the_suffix_in_wide_cell_coordinates() {
         for suffix in ["…", "..."] {
             let mut row = Vec::new();
-            for ch in format!("* 미도리가 생각하는 중{suffix} (3s · ↓ 100 tokens)").chars() {
+            for ch in format!("* 아사히가 생각하는 중{suffix} (3s · ↓ 100 tokens)").chars() {
                 row.extend(row_from(&ch.to_string()));
                 if ('가'..='힣').contains(&ch) {
                     let mut spacer = GridCell::blank();
@@ -5644,21 +5639,21 @@ mod teammate_msg_tests {
 
     #[test]
     fn detects_collapsed_line() {
-        let row = row_from("  › Message from @aru-9c88", 80);
+        let row = row_from("  › Message from @kasa_kaze-9c88", 80);
         assert_eq!(
             teammate_collapsed_line(&row),
-            Some((2, 1, "aru-9c88".to_string()))
+            Some((2, 1, "kasa_kaze-9c88".to_string()))
         );
         // v2.1.216+: 이름 뒤 "(ctrl+o to expand)" 단축키 힌트가 붙어도 접힌 줄.
-        let hinted = row_from("  › Message from @aru-9c88 (ctrl+o to expand)", 80);
+        let hinted = row_from("  › Message from @kasa_kaze-9c88 (ctrl+o to expand)", 80);
         assert_eq!(
             teammate_collapsed_line(&hinted),
-            Some((2, 1, "aru-9c88".to_string()))
+            Some((2, 1, "kasa_kaze-9c88".to_string()))
         );
-        let plural_hinted = row_from("› 3 messages from @yuzu-1ba1 (ctrl+o to expand)", 80);
+        let plural_hinted = row_from("› 3 messages from @kasa_nagi-1ba1 (ctrl+o to expand)", 80);
         assert_eq!(
             teammate_collapsed_line(&plural_hinted),
-            Some((0, 3, "yuzu-1ba1".to_string()))
+            Some((0, 3, "kasa_nagi-1ba1".to_string()))
         );
     }
 
@@ -5710,15 +5705,15 @@ mod teammate_msg_tests {
     // 복수형 "› N messages from @이름" → count=N, 이름 추출(여러 자릿수 포함).
     #[test]
     fn detects_plural_collapsed_line() {
-        let row = row_from("  › 3 messages from @aru-9c88", 80);
+        let row = row_from("  › 3 messages from @kasa_kaze-9c88", 80);
         assert_eq!(
             teammate_collapsed_line(&row),
-            Some((2, 3, "aru-9c88".to_string()))
+            Some((2, 3, "kasa_kaze-9c88".to_string()))
         );
-        let row2 = row_from("› 12 messages from @yuzu-1ba1", 80);
+        let row2 = row_from("› 12 messages from @kasa_nagi-1ba1", 80);
         assert_eq!(
             teammate_collapsed_line(&row2),
-            Some((0, 12, "yuzu-1ba1".to_string()))
+            Some((0, 12, "kasa_nagi-1ba1".to_string()))
         );
     }
 
@@ -5739,24 +5734,24 @@ mod teammate_msg_tests {
             teammate_collapsed_line(&preview_hint).map(|(_, n, s)| (n, s)),
             Some((1, "sidebar".to_string()))
         );
-        let quoted = row_from("› Message from @aru-9c88 라고 떴다", 80);
+        let quoted = row_from("› Message from @kasa_kaze-9c88 라고 떴다", 80);
         assert_eq!(teammate_collapsed_line(&quoted), None);
-        let plain = row_from("Message from @aru-9c88", 80);
+        let plain = row_from("Message from @kasa_kaze-9c88", 80);
         assert_eq!(teammate_collapsed_line(&plain), None);
         // 복수형도 이름 뒤 텍스트면 거부.
-        let plural_quoted = row_from("› 3 messages from @aru-9c88 이라고", 80);
+        let plural_quoted = row_from("› 3 messages from @kasa_kaze-9c88 이라고", 80);
         assert_eq!(teammate_collapsed_line(&plural_quoted), None);
     }
 
     #[test]
     fn extract_tag_attrs_and_body() {
-        let text = "<teammate-message teammate_id=\"aru-9c88\" color=\"orange\" \
+        let text = "<teammate-message teammate_id=\"kasa_kaze-9c88\" color=\"orange\" \
                     summary=\"확인 통지\">아루다. 확인했다.</teammate-message>";
-        let m = extract_teammate_msg(text, "aru-9c88").unwrap();
+        let m = extract_teammate_msg(text, "kasa_kaze-9c88").unwrap();
         assert_eq!(m.body, "아루다. 확인했다.");
         assert_eq!(m.color.as_deref(), Some("orange"));
         // 다른 보낸이의 태그는 건너뛰고 일치하는 태그만.
-        assert!(extract_teammate_msg(text, "yuzu-1ba1").is_none());
+        assert!(extract_teammate_msg(text, "kasa_nagi-1ba1").is_none());
     }
 
     // 세션명 rule 검출: 진짜 "── 이름 ──" 만. 둥근 입력박스 테두리(╭────╮·╰────╯)의
@@ -5939,8 +5934,8 @@ mod teammate_msg_tests {
     /// 그리는 자리에서 `face_ready` 로 따로 본다.
     #[test]
     fn sender_slug_is_not_gated_by_the_picture() {
-        assert_eq!(teammate_sender_slug("미도리"), Some("midori"));
-        assert_eq!(teammate_sender_slug("midori-p4-v32"), Some("midori"));
+        assert_eq!(teammate_sender_slug("아사히"), Some("kasa_asahi"));
+        assert_eq!(teammate_sender_slug("kasa_asahi-p4-v32"), Some("kasa_asahi"));
         // 로스터 밖은 여전히 None — 이름을 바꾼 세션은 이름만으로 알 길이 없다.
         assert!(teammate_sender_slug("모바일").is_none());
     }
@@ -5950,8 +5945,8 @@ mod teammate_msg_tests {
     /// 화면에 새는 것이 이번 수리의 본체다.
     #[test]
     fn marker_is_always_consumed_even_without_a_face() {
-        assert!(student_face_slug("미도리").is_none());
-        let mut row = row_from("⟦미도리⟧ 본문", 80);
+        assert!(student_face_slug("로스터에 없는 학생").is_none());
+        let mut row = row_from("⟦아사히⟧ 본문", 80);
         let (s0, e0, name) = tell_marker_line(&row).expect("마커");
         restyle_tell_line(&mut row, s0, e0, &name, [107, 207, 127, 255]);
         let text = row_text(&row);
@@ -6309,24 +6304,24 @@ mod teammate_msg_tests {
 
     #[test]
     fn appearance_off_keeps_student_sender_and_message_visible() {
-        let mut rows = vec![row_from("› Message from @aru-9c88", 80)];
+        let mut rows = vec![row_from("› Message from @kasa_kaze-9c88", 80)];
         let face = expand_teammate_message_with_face(
-            &mut rows, 0, 0, "aru-9c88", Some("review completed"), [255, 128, 0, 255], false,
+            &mut rows, 0, 0, "kasa_kaze-9c88", Some("review completed"), [255, 128, 0, 255], false,
         );
         assert_eq!(face, None);
         let text = row_text(&rows[0]);
-        assert!(text.starts_with("@ aru-9c88❯ review completed"), "{text}");
+        assert!(text.starts_with("@ kasa_kaze-9c88❯ review completed"), "{text}");
     }
 
     // 이어 쓸 blank 행이 없으면 말줄임으로 끝난다 — 다음 항목 침범 없음.
     #[test]
     fn restyle_truncates_with_ellipsis() {
         let mut rows = vec![
-            row_from("› Message from @aru-9c88", 24),
+            row_from("› Message from @sky-9c88", 24),
             row_from("다음 항목", 24),
         ];
         expand_teammate_message(
-            &mut rows, 0, 0, "aru-9c88",
+            &mut rows, 0, 0, "sky-9c88",
             Some("긴 본문이 한 줄을 넘겨 잘린다"),
             [255, 0, 0, 255],
         );
@@ -6340,14 +6335,14 @@ mod teammate_msg_tests {
     #[test]
     fn expands_into_blank_rows_keeping_separator() {
         let mut rows = vec![
-            row_from("› Message from @aru-9c88", 24),
+            row_from("› Message from @sky-9c88", 24),
             row_from("", 24),
             row_from("", 24),
             row_from("", 24),
             row_from("다음 항목", 24),
         ];
         expand_teammate_message(
-            &mut rows, 0, 0, "aru-9c88",
+            &mut rows, 0, 0, "sky-9c88",
             Some("긴 본문이 여러 줄에 걸쳐 이어진다"),
             [255, 0, 0, 255],
         );
@@ -6368,12 +6363,12 @@ mod teammate_msg_tests {
     #[test]
     fn expands_to_viewport_bottom_without_separator() {
         let mut rows = vec![
-            row_from("› Message from @aru-9c88", 24),
+            row_from("› Message from @sky-9c88", 24),
             row_from("", 24),
             row_from("", 24),
         ];
         expand_teammate_message(
-            &mut rows, 0, 0, "aru-9c88",
+            &mut rows, 0, 0, "sky-9c88",
             Some("본문이 바닥까지 이어져 내려간다 아주 길게 계속"),
             [255, 0, 0, 255],
         );
@@ -6384,9 +6379,9 @@ mod teammate_msg_tests {
     // 본문 회수 실패 시엔 원문 유지 + 색만.
     #[test]
     fn restyle_without_body_recolors_only() {
-        let mut rows = vec![row_from("› Message from @aru-9c88", 40)];
-        expand_teammate_message(&mut rows, 0, 0, "aru-9c88", None, [0, 255, 0, 255]);
-        assert_eq!(row_text(&rows[0]), "› Message from @aru-9c88");
+        let mut rows = vec![row_from("› Message from @kasa_kaze-9c88", 40)];
+        expand_teammate_message(&mut rows, 0, 0, "kasa_kaze-9c88", None, [0, 255, 0, 255]);
+        assert_eq!(row_text(&rows[0]), "› Message from @kasa_kaze-9c88");
         assert_eq!(rows[0][0].fg, kasa_bridge::screen::Color::Rgb(0, 255, 0));
     }
 
@@ -6496,7 +6491,7 @@ mod prompt_box_tests {
     // 좁은 칸에서는 접힘 표시와 세션명이 대시보다 많아도 입력칸 윗줄이다.
     #[test]
     fn scrolled_prompt_rule_is_a_border_even_when_the_label_outweighs_the_dashes() {
-        let top = row_from("── ↑ 12 more ──── 아주 긴 세션 이름이 들어간 작업 영역: 배포 확인·미도리 소견 ─");
+        let top = row_from("── ↑ 12 more ──── 아주 긴 세션 이름이 들어간 작업 영역: 배포 확인·아사히 소견 ─");
         assert!(scrolled_prompt_rule(&top));
         let rows = vec![top, row_from("  접힌 입력의 끝줄"), row_from(&"─".repeat(60))];
         assert!(matches!(prompt_box(&rows), Some(PromptBox::Bordered { top: 0, bottom: 2, .. })));
@@ -6929,9 +6924,9 @@ mod prompt_box_tests {
             bordered("❯ "),
             bordered(&dashes),
         ];
-        overlay_claude_session_label(&mut rows, "momoi-p11-9oc", [200, 120, 255, 255]);
+        overlay_claude_session_label(&mut rows, "kasa_niji-p11-9oc", [200, 120, 255, 255]);
         let top = top_of(&rows);
-        assert!(top.ends_with(" momoi-p11-9oc ─"), "배지가 우측 끝에 안 붙었다: {top:?}");
+        assert!(top.ends_with(" kasa_niji-p11-9oc ─"), "배지가 우측 끝에 안 붙었다: {top:?}");
         assert!(top.starts_with(&"─".repeat(10)), "앞쪽 대시가 남아야 테두리다: {top:?}");
         assert_eq!(
             find_titled_rule(&rows).map(|(r, _, _)| r),
@@ -6943,9 +6938,9 @@ mod prompt_box_tests {
         // claude 가 /rename 이름을 이미 그린 줄 — 그대로 둔다.
         let own = format!("{} my-work ─", "─".repeat(50));
         let mut rows = vec![row_from("x"), bordered(&own), bordered("❯ "), bordered(&dashes)];
-        overlay_claude_session_label(&mut rows, "momoi-p11-9oc", [200, 120, 255, 255]);
+        overlay_claude_session_label(&mut rows, "kasa_niji-p11-9oc", [200, 120, 255, 255]);
         let top = top_of(&rows);
-        assert!(top.ends_with(" my-work ─") && !top.contains("momoi"), "{top:?}");
+        assert!(top.ends_with(" my-work ─") && !top.contains("kasa_niji"), "{top:?}");
 
         // 한글 이름은 두 칸씩 — 스페이서를 걷으면 그대로 읽힌다.
         let mut rows = vec![row_from("x"), bordered(&dashes), bordered("❯ "), bordered(&dashes)];
@@ -7054,17 +7049,17 @@ This came from another Claude session";
             "userType": "external",
             "attachment": {
                 "type": "queued_command",
-                "prompt": "<cross-session-message from=\"uds:/tmp/cc-socks/13455.sock\" from-name=\"yuuka-p18-ly2\" from-mode=\"bypass\">\n두번째확인\n</cross-session-message>",
-                "origin": { "kind": "peer", "name": "yuuka-p18-ly2" }
+                "prompt": "<cross-session-message from=\"uds:/tmp/cc-socks/13455.sock\" from-name=\"kasa_hasu-p18-ly2\" from-mode=\"bypass\">\n두번째확인\n</cross-session-message>",
+                "origin": { "kind": "peer", "name": "kasa_hasu-p18-ly2" }
             }
         });
         std::fs::write(&path, format!("{line}\n")).unwrap();
         let m = latest_teammate_msg(&path, PEER_LABEL)
             .expect("배달 attachment 가 프리필터에서 걸러졌다 — 테마가 통째로 안 붙는다");
         assert_eq!(m.body, "두번째확인");
-        // 화면 라벨(`@ yuuka-p18-ly2❯`)과 대조되는 값 — 이게 비면 label_hit 가 실패해
+        // 화면 라벨(`@ kasa_hasu-p18-ly2❯`)과 대조되는 값 — 이게 비면 label_hit 가 실패해
         // 파싱이 됐어도 렌더가 그 줄을 건너뛴다.
-        assert_eq!(m.from_label.as_deref(), Some("yuuka-p18-ly2"));
+        assert_eq!(m.from_label.as_deref(), Some("kasa_hasu-p18-ly2"));
         let _ = std::fs::remove_file(&path);
     }
 
@@ -7134,12 +7129,12 @@ This came from another Claude session";
     fn restyled_header_name_is_bold() {
         let mut row = row_from("@ 12889❯", 40);
         let (c0, qcol, _) = peer_native_header_line(&row).unwrap();
-        restyle_peer_native_header(&mut row, c0, qcol, "후부키", [0xa9, 0xd5, 0xea, 255]);
+        restyle_peer_native_header(&mut row, c0, qcol, "코오리", [0xa9, 0xd5, 0xea, 255]);
         // 한글 wide 셀 뒤엔 스페이서(' ')가 실리므로 공백 무시 대조.
         let text: String =
             row.iter().map(|c| c.ch).filter(|c| !c.is_whitespace() && *c != '\0').collect();
         assert!(text.ends_with("❯"), "❯ 유지: {text:?}");
-        assert!(text.contains("후부키"), "이름 재작성: {text:?}");
+        assert!(text.contains("코오리"), "이름 재작성: {text:?}");
         for (i, c) in row.iter().enumerate() {
             if c.ch != ' ' && c.ch != '\0' {
                 assert!(c.bold, "col {i} ({:?}) 가 bold 아님", c.ch);
@@ -7155,26 +7150,26 @@ This came from another Claude session";
     /// `❯` 없이 '@' 로 시작하는 행(사용자 입력·멘션)은 잡으면 안 된다.
     #[test]
     fn native_header_rejects_plain_at_lines() {
-        assert!(peer_native_header_line(&row_from("@ 아루 봐줘", 40)).is_none());
-        assert!(peer_native_header_line(&row_from("@아루", 40)).is_none());
+        assert!(peer_native_header_line(&row_from("@ 카제 봐줘", 40)).is_none());
+        assert!(peer_native_header_line(&row_from("@카제", 40)).is_none());
         // '❯' 뒤에 딴 글자가 이어지면 본문 인용이다.
         assert!(
             peer_native_header_line(&row_from("@ 제목❯ 이어지는 말", 40)).is_none()
         );
     }
 
-    /// 완료 보고 줄(`[완료] 미도리(%4) — …`)은 두 스페이서 경로('\0'/' ') 모두에서
+    /// 완료 보고 줄(`[완료] 아사히(%4) — …`)은 두 스페이서 경로('\0'/' ') 모두에서
     /// 캐릭터명을 뽑아야 한다 — 색칠이 이 이름으로 학생을 찾는다.
     #[test]
     fn all_report_states_are_recognized_in_terminal_rows() {
         for mark in ["완료", "실패", "막힘", "재시작 필요", "승인 필요"] {
             for prompt in ["", "❯ ", "› ", "> "] {
-                let row = row_from(&format!("{prompt}[{mark}] 시즈코(%13) — 검사 완료"), 80);
-                assert_eq!(done_report_line(&row).as_deref(), Some("시즈코"));
+                let row = row_from(&format!("{prompt}[{mark}] 시모(%13) — 검사 완료"), 80);
+                assert_eq!(done_report_line(&row).as_deref(), Some("시모"));
             }
             assert!(done_report_line(&row_from(&format!("[{mark}] 일반 문장"), 80)).is_none());
         }
-        assert!(done_report_line(&row_from("[미정] 시즈코(%13)", 80)).is_none());
+        assert!(done_report_line(&row_from("[미정] 시모(%13)", 80)).is_none());
     }
 
     #[test]
@@ -7195,36 +7190,36 @@ This came from another Claude session";
             out
         };
         for spacer in ['\0', ' '] {
-            let row = wide("[완료] 미도리(%4) — 판독 24장 완료", spacer);
-            assert_eq!(done_report_line(&row).as_deref(), Some("미도리"), "spacer {spacer:?}");
+            let row = wide("[완료] 아사히(%4) — 판독 24장 완료", spacer);
+            assert_eq!(done_report_line(&row).as_deref(), Some("아사히"), "spacer {spacer:?}");
         }
         // 큐잉(>)·제출(❯) 마커 뒤에서도, 요약이 없어도 잡힌다.
-        assert_eq!(done_report_line(&row_from("❯ [완료] 유즈(%12)", 40)).as_deref(), Some("유즈"));
-        assert_eq!(done_report_line(&row_from("> [실패] 아루(%3) — 빌드 깨짐", 40)).as_deref(), Some("아루"));
+        assert_eq!(done_report_line(&row_from("❯ [완료] 나기(%12)", 40)).as_deref(), Some("나기"));
+        assert_eq!(done_report_line(&row_from("> [실패] 카제(%3) — 빌드 깨짐", 40)).as_deref(), Some("카제"));
         // 캐릭터 없이 pane id 만 남은 옛 형식 — 이름이 %4 로 나온다(색칠부가
         // 로스터 조회 실패로 원색 유지).
         assert_eq!(done_report_line(&row_from("[완료] %4(%4) — x", 40)).as_deref(), Some("%4"));
         // 오탐 방지 — (%N) 괄호가 없거나 [완료] 로 안 시작하면 안 잡는다.
-        assert_eq!(done_report_line(&row_from("[완료] 미도리 — 괄호 없음", 40)), None);
-        assert_eq!(done_report_line(&row_from("[완료] 미도리(4번) — % 없음", 40)), None);
-        assert_eq!(done_report_line(&row_from("완료했어요 미도리(%4)", 40)), None);
+        assert_eq!(done_report_line(&row_from("[완료] 아사히 — 괄호 없음", 40)), None);
+        assert_eq!(done_report_line(&row_from("[완료] 아사히(4번) — % 없음", 40)), None);
+        assert_eq!(done_report_line(&row_from("완료했어요 아사히(%4)", 40)), None);
     }
 
     /// transcript 대조가 불가능한(발신 pane dismiss·tail 밖) 헤더의 보조 관문 —
     /// 로스터 슬러그 + `-p<번호>` 이름꼴만 통과한다(2026-08-20 사용자 스샷 재발 방지).
     #[test]
     fn roster_agent_label_shape_is_narrow() {
-        assert!(label_is_roster_agent("midori-p4-v32"));
-        assert!(label_is_roster_agent("yuuka-p18-ly2"));
-        assert!(label_is_roster_agent("momoi-p98"));
+        assert!(label_is_roster_agent("kasa_asahi-p4-v32"));
+        assert!(label_is_roster_agent("kasa_hasu-p18-ly2"));
+        assert!(label_is_roster_agent("kasa_niji-p98"));
         // 로스터 밖 머리, p<번호> 없음, 사용자가 칠 법한 텍스트 — 전부 거부.
         assert!(!label_is_roster_agent("team-lead"));
-        assert!(!label_is_roster_agent("midori-abbb"));
-        assert!(!label_is_roster_agent("midori-chan"));
-        assert!(!label_is_roster_agent("midori"));
-        assert!(!label_is_roster_agent("미도리"));
+        assert!(!label_is_roster_agent("kasa_asahi-abbb"));
+        assert!(!label_is_roster_agent("kasa_asahi-chan"));
+        assert!(!label_is_roster_agent("kasa_asahi"));
+        assert!(!label_is_roster_agent("아사히"));
         assert!(!label_is_roster_agent("mcp, skill사이드바"));
-        assert!(!label_is_roster_agent("midori-p"));
+        assert!(!label_is_roster_agent("kasa_asahi-p"));
     }
 
     /// 사람이 붙인 pane 이름은 모양으로 못 가른다 — 명부 대조가 유일한 관문이므로
@@ -7291,15 +7286,15 @@ This came from another Claude session";
     #[test]
     fn real_sender_comes_from_socket_pid_not_from_name() {
         // from-name 은 세션 이름이라 자동 제목에 덮인다 — 이 검체가 그 실물이다
-        // (진짜 발신자는 aru-p107-a2x 인데 「타이틀 생성 푸시」로 실려 왔다).
+        // (진짜 발신자는 kasa_kaze-p107-a2x 인데 「타이틀 생성 푸시」로 실려 왔다).
         // 그래서 되찾기는 소켓 경로의 pid 로만 한다.
         assert_eq!(socket_pid("uds:/tmp/cc-socks/27516.sock"), Some("27516"));
         assert_eq!(socket_pid("uds:/tmp/cc-socks/abc.sock"), None);
         assert_eq!(socket_pid("bridge:whatever"), None);
     }
 
-    /// 명부 파일 실물(2026-08-11 채집, 모모이 pane 의 `~/.claude/sessions/78476.json`).
-    /// **`name` 이 세션 제목이다** — agent 이름(`momoi-p98-rv8`)이 아니다.
+    /// 명부 파일 실물(2026-08-11 채집, 니지 pane 의 `~/.claude/sessions/78476.json`).
+    /// **`name` 이 세션 제목이다** — agent 이름(`kasa_niji-p98-rv8`)이 아니다.
     const ROSTER_FILE: &str = r#"{
         "pid": 78476,
         "sessionId": "53b6a9c9-b6e8-4f15-87ae-fbf9ee9d5b4b",
@@ -7341,8 +7336,8 @@ This came from another Claude session";
     #[test]
     fn teammate_tag_still_matches_by_name() {
         // 옛 형식은 이름 대조 그대로 — 쌓인 transcript 를 거슬러 읽을 때 만난다.
-        let t = "<teammate-message teammate_id=\"momoi\" color=\"red\">안녕</teammate-message>";
-        let m = extract_teammate_msg(t, "momoi").expect("옛 형식이 깨졌다");
+        let t = "<teammate-message teammate_id=\"kasa_niji\" color=\"red\">안녕</teammate-message>";
+        let m = extract_teammate_msg(t, "kasa_niji").expect("옛 형식이 깨졌다");
         assert_eq!(m.body, "안녕");
         assert_eq!(m.color.as_deref(), Some("red"));
         assert!(m.sender.is_none());
@@ -7676,12 +7671,12 @@ mod pinned_input_tests {
     #[test]
     fn auto_session_addresses_are_not_names() {
         // 부팅 때 자동으로 붙는 주소 꼴 — 배지·헤더 어디에도 안 뜬다.
-        assert!(label_is_roster_agent("momoi-p11-9oc"));
-        assert!(label_is_roster_agent("yuzu-p0-4iz"));
+        assert!(label_is_roster_agent("kasa_niji-p11-9oc"));
+        assert!(label_is_roster_agent("kasa_nagi-p0-4iz"));
         // 사람이 /rename 으로 붙인 이름은 남는다.
         assert!(!label_is_roster_agent("crm"));
         assert!(!label_is_roster_agent("미러링 속도"));
-        assert!(!label_is_roster_agent("momoi-crm"));
+        assert!(!label_is_roster_agent("kasa_niji-crm"));
     }
 
     use super::*;
@@ -7756,7 +7751,7 @@ mod footer_hint_tests {
 
     #[test]
     fn the_student_walks_at_the_spinner_not_on_the_mode_line() {
-        let rows = screen(Some("* 케이가 확인하는 중… (2m 1s · ↓ 8.7k tokens)"));
+        let rows = screen(Some("* 이토가 확인하는 중… (2m 1s · ↓ 8.7k tokens)"));
         assert_eq!(find_claude_spinner(&rows), Some((2, 0)));
     }
 

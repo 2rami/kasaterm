@@ -21,7 +21,7 @@ import 'relay_account_test.dart' show session;
 const _route = '~machine-book';
 
 Pane _pane({String id = '%3', String? machine = _route}) =>
-    Pane(id: id, name: '유우카', title: '', status: 'idle', window: 0, cwd: '/repo', machine: machine);
+    Pane(id: id, name: '하스', title: '', status: 'idle', window: 0, cwd: '/repo', machine: machine);
 
 http.Response _json(Object body, [int status = 200]) =>
     http.Response(jsonEncode(body), status, headers: {'content-type': 'application/json; charset=utf-8'});
@@ -344,7 +344,7 @@ void main() {
           await tester.pump();
         }
       });
-      expect(find.text('돌아온 주소를 유우카에게 보낼까요?'), findsOneWidget);
+      expect(find.text('돌아온 주소를 하스에게 보낼까요?'), findsOneWidget);
       expect(find.text('localhost:$port/?code=4%2F…IjK&state=s1'), findsOneWidget);
       expect(sent, isEmpty, reason: '사람이 보내기를 누르기 전엔 안 간다');
 
@@ -376,7 +376,7 @@ void main() {
       ));
       await pumpRows([ChatBubble(user: false, text: url), ChatBubble(user: true, text: '했어')]);
       expect(find.text('로그인 요청'), findsNothing);
-      await pumpRows([ChatBubble(user: true, from: '아로나', text: url)]);
+      await pumpRows([ChatBubble(user: true, from: '쿠모', text: url)]);
       expect(find.text('로그인 요청'), findsNothing);
       await pumpRows([ChatBubble(user: false, text: url)]);
       expect(find.text('로그인 요청'), findsOneWidget);

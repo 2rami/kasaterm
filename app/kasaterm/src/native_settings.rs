@@ -8471,16 +8471,16 @@ mod tests {
     fn native_settings_keeps_every_web_settings_feature_reachable() {
         let native = include_str!("native_settings.rs");
         let web = [
-            include_str!("../../../web/arona-ui/src/settings/GeneralTab.tsx"),
-            include_str!("../../../web/arona-ui/src/settings/lang.tsx"),
-            include_str!("../../../web/arona-ui/src/settings/AppearanceTab.tsx"),
-            include_str!("../../../web/arona-ui/src/settings/ShellTab.tsx"),
-            include_str!("../../../web/arona-ui/src/settings/ClaudeTab.tsx"),
-            include_str!("../../../web/arona-ui/src/settings/ThemeTab.tsx"),
-            include_str!("../../../web/arona-ui/src/settings/CharacterDetail.tsx"),
-            include_str!("../../../web/arona-ui/src/settings/ThemeGen.tsx"),
-            include_str!("../../../web/arona-ui/src/settings/MotionSprites.tsx"),
-            include_str!("../../../web/arona-ui/src/settings/FeedbackTab.tsx"),
+            include_str!("../../../web/workspace-ui/src/settings/GeneralTab.tsx"),
+            include_str!("../../../web/workspace-ui/src/settings/lang.tsx"),
+            include_str!("../../../web/workspace-ui/src/settings/AppearanceTab.tsx"),
+            include_str!("../../../web/workspace-ui/src/settings/ShellTab.tsx"),
+            include_str!("../../../web/workspace-ui/src/settings/ClaudeTab.tsx"),
+            include_str!("../../../web/workspace-ui/src/settings/ThemeTab.tsx"),
+            include_str!("../../../web/workspace-ui/src/settings/CharacterDetail.tsx"),
+            include_str!("../../../web/workspace-ui/src/settings/ThemeGen.tsx"),
+            include_str!("../../../web/workspace-ui/src/settings/MotionSprites.tsx"),
+            include_str!("../../../web/workspace-ui/src/settings/FeedbackTab.tsx"),
         ]
         .join("\n");
         for (feature, web_needle, native_needle) in [

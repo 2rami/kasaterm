@@ -139,7 +139,7 @@ fn main() -> Result<()> {
         heavy_launcher: String::new(),
         light_launcher: "glm".into(), // 가벼운 일은 게이트웨이로 — 명령 조립을 눈으로 보려고
 
-        characters: vec!["미도리".into(), "유즈".into(), "아리스".into()],
+        characters: vec!["아사히".into(), "나기".into(), "스즈".into()],
         runtime: "tui".into(),
         acp_harness: String::new(),
         acp_mode: String::new(),

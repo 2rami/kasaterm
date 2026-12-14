@@ -591,7 +591,7 @@ fn tunnel_url(host: &str, path: &str) -> String {
 /// 팝오버에 **보일** 짧은 주소. 스킴과 토큰을 떼고, 넘치면 호스트를 줄인다.
 ///
 /// 기본 우측 잘림에 맡기면 안 된다 — 두 줄을 가르는 것은 경로(`/term/grid` ·
-/// `/arona-ui/`)뿐인데 그게 맨 뒤라, 288px 안에서 두 줄이 `https://kasaterm-…`
+/// `/workspace-ui/`)뿐인데 그게 맨 뒤라, 288px 안에서 두 줄이 `https://kasaterm-…`
 /// 으로 글자 하나까지 똑같아진다(실측). 호스트는 두 줄이 어차피 같으니 그쪽을 깎는다.
 ///
 /// 여는 것·복사하는 것은 위 `tunnel_url` 의 완성 주소 그대로다. 표시만 짧다.
@@ -694,7 +694,7 @@ fn paint_tunnel_popover(
     let below = y + 286.0;
     let rows = [
         ("웹 터미널", "/u/…/", state::StatusbarHit::OpenTunnelUrl, state::StatusbarHit::CopyTunnelHost),
-        ("대화 보기", "/u/…/arona-ui/", state::StatusbarHit::OpenAronaUrl, state::StatusbarHit::CopyAronaUrl),
+        ("대화 보기", "/u/…/workspace-ui/", state::StatusbarHit::OpenWorkspaceUrl, state::StatusbarHit::CopyWorkspaceUrl),
     ];
     for (index, (label, path, open_hit, copy_hit)) in rows.into_iter().enumerate() {
         let top = below + index as f32 * 42.0;
@@ -1410,7 +1410,7 @@ impl crate::App {
         // 아직 한 번도 안 그려졌으면 **삼키고 기다린다.** 히트박스도 바깥 판정용
         // 사각형도 render 가 채우는데, 여는 클릭과 다음 프레임 사이에 클릭이 하나
         // 더 오면 「아무것도 안 맞음 = 밖」이 되어 열리자마자 닫힌다(계정 메뉴에서
-        // 실제로 관측됐다 — 토키 2026-08-15). 칩 자체를 다시 누른 경우는 부르는
+        // 실제로 관측됐다 — 나래 2026-08-15). 칩 자체를 다시 누른 경우는 부르는
         // 쪽에서 이미 걸러 온다.
         if self.statusbar.popover_rect.is_none() {
             return true;
@@ -1539,9 +1539,9 @@ impl crate::App {
                 }
                 return true;
             }
-            Some(state::StatusbarHit::OpenAronaUrl) => {
+            Some(state::StatusbarHit::OpenWorkspaceUrl) => {
                 if let Some(h) = self.statusbar.tunnel_host.clone() {
-                    self.open_url(&tunnel_url(&h, "/arona-ui/"));
+                    self.open_url(&tunnel_url(&h, "/workspace-ui/"));
                 }
                 return true;
             }
@@ -1553,9 +1553,9 @@ impl crate::App {
                 }
                 return true;
             }
-            Some(state::StatusbarHit::CopyAronaUrl) => {
+            Some(state::StatusbarHit::CopyWorkspaceUrl) => {
                 if let Some(h) = self.statusbar.tunnel_host.clone() {
-                    self.copy_to_clipboard(tunnel_url(&h, "/arona-ui/"), "대화 주소 복사됨");
+                    self.copy_to_clipboard(tunnel_url(&h, "/workspace-ui/"), "대화 주소 복사됨");
                 }
                 return true;
             }

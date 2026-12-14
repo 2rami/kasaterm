@@ -3,7 +3,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show compute;
 
-/// 대화 보기의 한 칸. 데스크톱 아로나(`TerminalPeekPanel` 의 `eventsToItems`)가 jsonl 을
+/// 대화 보기의 한 칸. 데스크톱 웹 작업공간(`TerminalPeekPanel` 의 `eventsToItems`)가 jsonl 을
 /// 말풍선으로 펴는 규칙의 폰판이다. 도구 결과·질문 답은 뒤 줄에서 와 앞 칸을 채우므로
 /// 칸은 가변이다 — 서버가 덧붙은 줄만 주니 전체를 다시 펴지 않고 이어 붙인다.
 sealed class ChatItem {}
@@ -682,7 +682,7 @@ List<Object> groupRows(List<ChatItem> items) {
   return out;
 }
 
-// ── 글 다듬기(데스크톱 아로나와 같은 규칙) ──────────────────────────────────────
+// ── 글 다듬기(데스크톱 웹 작업공간과 같은 규칙) ──────────────────────────────────────
 
 const _metaBlocks = [
   ('<system-reminder>', '</system-reminder>'),
@@ -742,7 +742,7 @@ final _injection = RegExp(
 bool isInjection(String text) => _injection.hasMatch(text);
 
 /// 사람이 아니라 다른 칸·카사텀·나쵸가 이 학생 입력칸에 넣은 말이면 보낸 쪽과 본문. 데스크톱
-/// 발신 표식의 이름에서 기기를 뗀다 — `유즈@맥미니` → (`유즈`, `맥미니`). 데스크톱 `tell::split_sender`.
+/// 발신 표식의 이름에서 기기를 뗀다 — `나기@맥미니` → (`나기`, `맥미니`). 데스크톱 `tell::split_sender`.
 (String, String?) splitSender(String raw) {
   final at = raw.indexOf('@');
   if (at > 0 && at < raw.length - 1) {
@@ -1346,7 +1346,7 @@ String _leftOfPreview(String line) {
 }
 
 /// 질문 창(`Chat about this` 가 딸린 고르기)의 맨 위 칸막이. 미리보기가 붙으면 선택지가 그림 상자 높이만큼 위로
-/// 밀려 바닥 13줄 밖에 선다(10-13 유우카 칸 — 대화 보기에 질문이 안 떴다). 창 안만 훑어 지난 대화의 번호 줄은 안 섞는다.
+/// 밀려 바닥 13줄 밖에 선다(10-13 하스 칸 — 대화 보기에 질문이 안 떴다). 창 안만 훑어 지난 대화의 번호 줄은 안 섞는다.
 int? _questionTop(List<String> lines, int last) {
   final from = (last - 60).clamp(0, last);
   final bottom = lines.sublist(from, last + 1).map((l) => l.trim()).toList();

@@ -1217,7 +1217,7 @@ class _ConversationViewState extends State<ConversationView> {
     return v == null ? null : Color(v);
   }
 
-  /// 쪽지를 넣은 학생 얼굴 — 기록엔 이름(`⟦아로나⟧`)뿐이라 서버가 명부로 이름을 슬러그로 바꿔 그린다.
+  /// 쪽지를 넣은 학생 얼굴 — 기록엔 이름(`⟦쿠모⟧`)뿐이라 서버가 명부로 이름을 슬러그로 바꿔 그린다.
   /// 모르는 이름(카사텀·커스텀 캐릭터)은 첫 글자.
   Widget _senderFace(String name) => widget.readOnly ? _Initial(name) : ClipOval(
     child: ServerImage(

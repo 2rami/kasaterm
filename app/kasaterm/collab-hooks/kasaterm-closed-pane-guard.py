@@ -74,7 +74,7 @@ def main():
     row = None
     for r in board_rows():
         # 이름은 명부가 부르는 대로(`agent_name`)가 정본이고, surface id 로 보내는
-        # 사람도 있어 그것도 본다. 캐릭터 이름(`유우카`)은 **안 쓴다** — 여러 방에
+        # 사람도 있어 그것도 본다. 캐릭터 이름(`하스`)은 **안 쓴다** — 여러 방에
         # 같은 학생이 있을 수 있어 엉뚱한 pane 을 짚는다.
         keys = {r.get("agent_name"), r.get("peer_name"), r.get("surface_id")}
         if keys & set(names):

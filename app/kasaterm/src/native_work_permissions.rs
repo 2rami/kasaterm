@@ -316,7 +316,7 @@ impl State {
         let data = serde_json::json!({
             "github_install_url":"https://github.com/apps/kasa-work/installations/new",
             "pending":[
-                {"id":"pw_a","digest":"d","provider":"github","display":"octo","device_label":"내 MacBook Pro · 케이",
+                {"id":"pw_a","digest":"d","provider":"github","display":"octo","device_label":"내 MacBook Pro · 이토",
                  "write":{"kind":"pr","repo":"2rami/kasaterm","base":"main","head":"feat/login-first","title":"로그인 첫 화면 정리",
                  "body":format!("이번 판에서 한 일\n\n{body}\n폰 화면은 다음 판에 붙입니다."),"draft":false}},
                 {"id":"pw_b","digest":"d","provider":"github","display":"octo","device_label":"맥미니 · 나쵸",
@@ -505,7 +505,7 @@ mod tests {
 
     fn pending(id: &str, digest: &str) -> serde_json::Value {
         serde_json::json!({"id":id,"digest":digest,"provider":"github","display":"octo",
-            "device_label":"Laptop · 케이","write":{"kind":"pr","repo":"2rami/kasaterm","base":"main","head":"feat/x",
+            "device_label":"Laptop · 이토","write":{"kind":"pr","repo":"2rami/kasaterm","base":"main","head":"feat/x",
             "title":"주간 정리","body":"한 줄\n  들여 쓴 둘째 줄\n\n`셋째` 줄 <b>그대로</b>","draft":true}})
     }
 
@@ -527,7 +527,7 @@ mod tests {
         let item = pending("pw_a", "d");
         let (info, body) = sheet_text(&item, 0);
         assert_eq!(body.as_deref(), Some("한 줄\n  들여 쓴 둘째 줄\n\n`셋째` 줄 <b>그대로</b>"));
-        for line in ["보낼 계정  GitHub · octo", "레포  2rami/kasaterm", "브랜치  feat/x → main (초안)", "제목  주간 정리", "요청한 곳  Laptop · 케이"] {
+        for line in ["보낼 계정  GitHub · octo", "레포  2rami/kasaterm", "브랜치  feat/x → main (초안)", "제목  주간 정리", "요청한 곳  Laptop · 이토"] {
             assert!(info.lines().any(|l| l == line), "missing {line:?} in {info:?}");
         }
         let mut empty = pending("pw_b", "d");

@@ -50,7 +50,7 @@ async fn git_push_handler(backend: Arc<dyn Backend>) -> impl IntoResponse {
     ([(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")], Json(body))
 }
 
-/// `POST /git-panel` — 아로나 타이틀바 버튼 → 터미널 GUI git 소스컨트롤 패널 토글(사용자).
+/// `POST /git-panel` — 쿠모 타이틀바 버튼 → 터미널 GUI git 소스컨트롤 패널 토글(사용자).
 async fn git_panel_handler(backend: Arc<dyn Backend>) -> impl IntoResponse {
     let cors = [(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")];
     let ok = backend.toggle_git_panel().is_ok();

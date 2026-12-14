@@ -5,7 +5,7 @@
 //! 디스패처의 판단·배정 로직은 `crate::dispatch` 에 있고 여기선 HTTP 표면만 붙인다.
 
 use super::*;
-use crate::messages::{persist_sensei_msg, submit_payload};
+use crate::messages::{persist_user_msg, submit_payload};
 
 #[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq)]
 pub struct ScheduleItem {
@@ -143,9 +143,9 @@ pub async fn schedule_loop(backend: Arc<dyn Backend>) {
             }
             // 발사 — 학생 TUI 제출(submit_payload).
             let _ = backend.send_text(Some(&it.surface), &submit_payload(&it.text));
-            // 모모톡에도 노란 버블로 — send_text 는 PTY 주입만 하고 messages.jsonl 에 안 남겨
+            // 쪽지에도 노란 버블로 — send_text 는 PTY 주입만 하고 messages.jsonl 에 안 남겨
             // 예약/타이머 발신이 대화창에 안 떴다(사용자). read=false 로 inbox(미확인) 기록.
-            persist_sensei_msg(
+            persist_user_msg(
                 &resolve_cwd(&backend),
                 &it.surface,
                 &it.text,

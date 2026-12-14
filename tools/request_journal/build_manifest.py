@@ -59,7 +59,7 @@ def source_snapshot(project):
         listed = git(root, "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--",
                      "app", "crates", "web", "scripts", "assets", "Cargo.toml", "Cargo.lock", "rust-toolchain.toml", ".cargo/config.toml")
         paths = set(os.fsdecode(p) for p in listed.split(b"\0") if p)
-        paths.update(p for p in ("Cargo.lock", "web/arona-ui/package-lock.json") if (root / p).is_file())
+        paths.update(p for p in ("Cargo.lock", "web/workspace-ui/package-lock.json") if (root / p).is_file())
         inputs, excluded = [], 0
         for relative in sorted(paths):
             if credential_path(relative):

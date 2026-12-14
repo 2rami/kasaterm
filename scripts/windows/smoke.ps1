@@ -361,17 +361,17 @@ try {
         KASATERM_SHELL = $Shell
         KASATERM_PANE_ID = $null
         KASATERM_TMUX_SHIM_DIR = $null
-        KASATERM_ARONA_UI_DIR = $null
+        KASATERM_WORKSPACE_UI_DIR = $null
         KASATERM_LITE_ROOT = $null
         NO_COLOR = $null
     }
     if ($UserProfileOnly) {
         $appEnvironment["HOME"] = $null
     }
-    $bundledUi = Join-Path $appDir "arona-ui\index.html"
-    $repoUi = Join-Path $repoRoot "web\arona-ui\dist"
+    $bundledUi = Join-Path $appDir "workspace-ui\index.html"
+    $repoUi = Join-Path $repoRoot "web\workspace-ui\dist"
     if (-not (Test-Path -LiteralPath $bundledUi) -and (Test-Path -LiteralPath (Join-Path $repoUi "index.html"))) {
-        $appEnvironment["KASATERM_ARONA_UI_DIR"] = $repoUi
+        $appEnvironment["KASATERM_WORKSPACE_UI_DIR"] = $repoUi
     }
 
     Write-Host "== kasaterm smoke ($Label): $appExe =="

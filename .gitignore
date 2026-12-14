@@ -14,9 +14,9 @@ Cargo.lock
 
 # 임시 산출물 (README 미리보기, 임시 캡처)
 /_readme_*
-/schale-light.png
-web/arona-ui/character-src/_*.png
-web/arona-ui/character-src/.walklog-*.log
+/kasa-light.png
+web/workspace-ui/character-src/_*.png
+web/workspace-ui/character-src/.walklog-*.log
 
 # macOS Finder 폴더 커스텀 아이콘 — 이름이 Icon+CR 이라 Windows 가 checkout 못 한다
 # (CR 하나는 gitignore 파서가 CRLF 로 보고 먹으므로 두 번 쓴다)
@@ -30,10 +30,7 @@ theme-src/*/ref.png
 theme-src-*/*/ref.png
 theme-src/*/out*/
 theme-src-*/*/out*/
-# 새 작품 폴더(theme-src-<id>)의 위키 사본은 커밋하지 않는다 — 스크립트가 다시
-# 받는 타사 텍스트라 공개 레포에 쌓을 이유가 없고, `git add theme-src-<id>` 통째
-# 커밋이 실어 가는 사고를 막는다(2026-08-24 시사 지적). 위 BA 용 theme-src/ 의
-# 78개는 이미 추적 중이라 그대로 둔다(ignore 는 추적 파일에 안 먹는다).
+# 위키 사본은 공개 저장소에 담지 않는다.
 theme-src-*/*/wiki.json
 theme-src-*/_index.json
 # ref 후보로 받아 둔 위키 원화들 — ref.png 와 같은 이유(타사 저작물)로 제외.

@@ -254,7 +254,7 @@ fn round_face(bytes: &[u8]) -> Option<Vec<u8>> {
 }
 
 fn fixture_face() -> Option<Face> {
-    let bytes = crate::sprites::student_profile_png("arona")?;
+    let bytes = crate::sprites::student_profile_png("kasa_kumo")?;
     Some(Face { key: "fixture".into(), rgba: Arc::new(round_face(bytes)?) })
 }
 

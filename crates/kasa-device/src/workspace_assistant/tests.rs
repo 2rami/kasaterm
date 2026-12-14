@@ -710,7 +710,7 @@ fn route_input(message: &str, ids: &[&str]) -> RouteInput {
         message: message.into(),
         students: ids
             .iter()
-            .map(|id| RouteStudent { id: (*id).into(), name: "유우카".into(), title: "미러링 방식 변경".into(), latest: "peek 는 글자만 넘긴다".into(), status: "waiting".into() })
+            .map(|id| RouteStudent { id: (*id).into(), name: "하스".into(), title: "미러링 방식 변경".into(), latest: "peek 는 글자만 넘긴다".into(), status: "waiting".into() })
             .collect(),
     }
 }

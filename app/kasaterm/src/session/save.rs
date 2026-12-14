@@ -392,7 +392,7 @@ impl App {
         if let Some(shell) = pty.get(surface).and_then(|session| session.shell_program()) {
             obj.insert("shell".into(), serde_json::json!(shell));
         }
-        // 캐릭터 영속(사용자: 재시작하면 미도리로 둔갑): pane_character 는
+        // 캐릭터 영속(사용자: 재시작하면 아사히로 둔갑): pane_character 는
         // claude 프로세스 감지(was_claude)와 무관하게 살아있으므로, 감지가
         // 실패해도 캐릭터는 여기서 확실히 저장한다.
         if let Some(name) = ws.pane_character.get(surface) {
@@ -421,7 +421,7 @@ impl App {
         // 프로그램이 쏜 OSC 라, 그걸 굳혀 두면 다음에 켤 때 「사람이 정한
         // 이름」인 척하면서 그 뒤의 OSC 를 영영 막는다.
         //
-        // 자동으로 붙는 세션 주소(`yuzu-p0-4iz` 꼴)는 핀이 서 있어도 싣지 않는다.
+        // 자동으로 붙는 세션 주소(`kasa_nagi-p0-4iz` 꼴)는 핀이 서 있어도 싣지 않는다.
         // 그 주소가 이름표에 오르는 길은 2026-09-14 에 닫았지만, 닫기 전에 이미
         // 굳어 파일에 들어간 값은 재시작마다 되살아나 핀까지 물고 온다. 거르는
         // 자리는 여기 한 곳이어야 한다 — 호출부(leaf·탭)에 나눠 두면 한쪽만
@@ -435,8 +435,8 @@ impl App {
         // per-pane 실제 세션은 SocketSessionBound 로 채워진 pane_claude_sid
         // (정본)로 최우선 확정한다. 예전엔 argv(pane_record)·cwd 최신 jsonl 로
         // 폴백했는데, argv 없는 fresh `claude` 여럿이 같은 cwd 면 전부 cwd 최신
-        // 세션 하나로 뭉쳐 재시작 시 여러 pane 이 다 같은 대화+캐릭터(미도리)로
-        // 복원됐다(사용자: 다른 세션이 다 미도리로 뭉침). cwd 최신 폴백을 제거하고
+        // 세션 하나로 뭉쳐 재시작 시 여러 pane 이 다 같은 대화+캐릭터(아사히)로
+        // 복원됐다(사용자: 다른 세션이 다 아사히로 뭉침). cwd 최신 폴백을 제거하고
         // pane_claude_sid 로만 session_id 를 확정한다 — 없으면 pane_record 의
         // argv sid, 그것도 없으면 restore_leaf 가 fresh claude 로 복원.
         if let Some(sid) = pane_claude_sid.get(surface) {
@@ -717,7 +717,7 @@ mod tests {
         }, pid, 80, 24, true).unwrap();
         let mut record = serde_json::Map::new();
         let mut ws = crate::Workspace::default();
-        ws.pane_character.insert(pid.into(), "모모이".into());
+        ws.pane_character.insert(pid.into(), "니지".into());
         super::App::fill_surface_record(&mut record, pid, Some("거울 탭"), None,
             &Default::default(), &ws, &Default::default(), &Default::default());
         assert_eq!(record["remote_base"], base);
@@ -726,7 +726,7 @@ mod tests {
         assert_eq!(record["remote_label"], "맥미니");
         assert_eq!(record["remote_cwd"], "/source/project");
         assert_eq!(record["remote_origin_cwd"], "/viewer/project");
-        assert_eq!(record["character"], "모모이");
+        assert_eq!(record["character"], "니지");
         assert_eq!(record["title"], "거울 탭");
         drop(remote);
     }

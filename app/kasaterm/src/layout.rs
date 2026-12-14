@@ -901,7 +901,7 @@ impl App {
     /// backend forwards this id back to the teammate launcher; an empty
     /// string means no pane was created (tmux backend / no active pane).
     /// 현재 방에 캐릭터 지정 학생 추가(StudentNav '+ 학생'). pending_character 를 세팅하고
-    /// split — assign_character_env 가 그 캐릭터로 마커·persona env 를 입힌다(아로나/프라나
+    /// split — assign_character_env 가 그 캐릭터로 마커·persona env 를 입힌다(쿠모/키리
     /// 포함). 자동 빈슬롯 순환 대신 사용자가 고른 캐릭터.
     /// 새 pane 의 surface id 를 돌려준다(빈 문자열 = 실패) — 디스패처가 스폰 직후
     /// 그 학생에게 브리프를 주입할 주소로 쓴다.
@@ -1289,7 +1289,7 @@ impl App {
         let cwd = self.spawn_cwd_from(Some(active));
         // split = room 만 상속, 학생은 전역 빈 자리 순서로 배정. 07-13 의 "소스 학생 상속"
         // 설계는 모든 pane 이 루트 학생 하나로 수렴하는 부작용(사용자 07-17: pane 열면 다
-        // 프라나)으로 폐기 — 상속이 막으려던 "둔갑"(랜덤으로 떴다 뒤늦게 교정)은 배정이
+        // 키리)으로 폐기 — 상속이 막으려던 "둔갑"(랜덤으로 떴다 뒤늦게 교정)은 배정이
         // spawn 시점 즉시(assign_character_env)가 된 지금은 재발하지 않는다. resume 은
         // shim 의 /character 교정이 세션 정본 캐릭터로 되돌리고, 사용자가 '+ 학생'·학생
         // 명령으로 명시 지정한 pending 은 그대로 존중(중복 허용, 색 변주로 구분).
@@ -2163,7 +2163,7 @@ impl App {
     ///
     /// 칸 번호와 PTY 번호는 같은 `%N` 이름을 나눠 쓴다. 칸 `%19` 가 제 셸을 잃고 학생 `%7` 만 탭으로
     /// 품으면, `%19` 는 칸 이름일 뿐인데 PTY 이름처럼 쓰이는 자리(닫기·자원 놓기·화면 갱신 경로)에서
-    /// 남의 PTY 를 건드리고(2026-10-08 히후미 칸 얼어붙음·엉뚱한 Ctrl-C), 탭이 다 끝나면 탭 0개 빈 칸으로
+    /// 남의 PTY 를 건드리고(2026-10-08 미나모 칸 얼어붙음·엉뚱한 Ctrl-C), 탭이 다 끝나면 탭 0개 빈 칸으로
     /// 남았다(같은 날 kasaframe 방). 첫 탭을 닫거나 저장·복원을 거치면 이렇게 갈린다. 칸 이름을 실제로
     /// 보여 주는 PTY 이름에 맞추면 둘이 다시 갈릴 일이 없다.
     fn sweep_rekey_cells(&mut self) {
@@ -2509,7 +2509,7 @@ impl App {
         // 칸 번호와 PTY 번호는 갈라졌지만, 그 pid 가 지금 어디에도 안 쓰이면(방금 비운 소스의 옛
         // 바깥 번호가 보통 그렇다) **그 번호를 그대로 쓴다** — 거울 등록·학생 자리·PTY 가 전부 그
         // 번호에 걸려 있어, 새 번호를 주면 거울이 「PTY 없는 빈 자리」가 되고 자리 배정은 옛 번호
-        // 주인으로 둔갑한다(2026-09-18: 거울 방에서 아리스를 탭으로 합쳤다 빼내니 미도리 이름을 달고
+        // 주인으로 둔갑한다(2026-09-18: 거울 방에서 스즈를 탭으로 합쳤다 빼내니 아사히 이름을 달고
         // 보드에서 거울이 아니게 됐다).
         let reusable = moved.pid.clone().filter(|pid| {
             !self.ws.lock().unwrap().panes.contains_key(pid) && self.window_of_pane(pid).is_none()
@@ -3257,7 +3257,7 @@ for p in glob.glob(os.path.join(d, '*.json')):
     /// Close `pid`'s pane: remove it from the BSP tree and drop its PTY.
     /// Shared by Cmd+W and the header × button. When `pid` is the window's
     /// last pane we don't leave an empty window — we spawn a fresh shell in
-    /// its place (사용자: BA GUI 종료 버튼으로 마지막 claude pane 을 닫으면 빈 창이
+    /// its place (사용자: web workspace 종료 버튼으로 마지막 claude pane 을 닫으면 빈 창이
     /// 되어 안 닫히던 것 → 새 tty 셸로 교체). Otherwise just remove it.
     pub(crate) fn close_pane(&mut self, pid: &str) {
         if self.tmux.is_some() {

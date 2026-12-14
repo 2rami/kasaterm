@@ -2141,7 +2141,7 @@ mod tests {
         let backend = FakeBackend {
             board: vec![crate::backend::PaneActivity {
                 surface_id: "surf-1".into(),
-                agent_name: Some("prana-p5".into()),
+                agent_name: Some("kasa_kiri-p5".into()),
                 team: Some("kt-x".into()),
                 // 막는 근거는 「이 pane 에 하네스가 실제로 잡혔다」 하나다(a9acb69) —
                 // 줄이 있다는 것만으론 셸뿐인 빈 탭까지 막혀 정작 학생을 못 띄웠다.
@@ -2159,7 +2159,7 @@ mod tests {
         );
         assert!(!r.ok);
         // 무엇을 대신 쓸지까지 알려줘야 부른 쪽이 고칠 수 있다.
-        assert!(r.error.unwrap().message.contains("prana-p5"));
+        assert!(r.error.unwrap().message.contains("kasa_kiri-p5"));
         assert!(
             backend.sent_text.lock().unwrap().is_empty(),
             "거부했으면 보내지 않는다"

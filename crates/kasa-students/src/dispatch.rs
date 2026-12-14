@@ -60,7 +60,7 @@ pub struct QueueTask {
     /// 에서 부팅됐다). 그래서 지시를 받은 시점의 경로를 작업에 새겨 두고 스폰할 때 cd 한다.
     #[serde(default)]
     pub cwd: String,
-    /// 완료 보고를 받을 pane(`%N`). 비면 보고 지시를 붙이지 않는다 — 아로나 UI 처럼
+    /// 완료 보고를 받을 pane(`%N`). 비면 보고 지시를 붙이지 않는다 — 웹 작업공간 처럼
     /// pane 이 아닌 곳에서 낸 지시는 받을 주소가 없다.
     #[serde(default)]
     pub report_to: String,
@@ -1488,7 +1488,7 @@ mod tests {
         q[0].result = "cell_tighten() 이 env 만 읽는다".into();
         q[1].brief = "B: 슬라이더 위젯".into();
         q[1].surface = "%2".into();
-        q[1].character = "유즈".into();
+        q[1].character = "나기".into();
         q[2].brief = "C: 렌더 연결".into();
         q[2].report_to = "%3".into();
 
@@ -1574,12 +1574,12 @@ mod tests {
     #[test]
     fn character_pick_avoids_taken() {
         let cfg = DispatchConfig {
-            characters: vec!["미도리".into(), "유즈".into(), "아리스".into()],
+            characters: vec!["아사히".into(), "나기".into(), "스즈".into()],
             ..Default::default()
         };
-        let taken: HashSet<String> = ["미도리".to_string()].into_iter().collect();
+        let taken: HashSet<String> = ["아사히".to_string()].into_iter().collect();
         let mut cur = 0;
-        assert_eq!(pick_character(&cfg, &taken, &mut cur), "유즈", "쓰이는 이름은 건너뛴다");
+        assert_eq!(pick_character(&cfg, &taken, &mut cur), "나기", "쓰이는 이름은 건너뛴다");
     }
 
     // ── 판단(decide) ──
@@ -1588,7 +1588,7 @@ mod tests {
         DispatchConfig {
             enabled: true,
             max_students: max,
-            characters: vec!["미도리".into(), "유즈".into(), "아리스".into()],
+            characters: vec!["아사히".into(), "나기".into(), "스즈".into()],
             ..Default::default()
         }
     }
@@ -1606,7 +1606,7 @@ mod tests {
     fn single_task_never_spawns_when_a_student_is_free() {
         let q = vec![task("t1", "pending", &["a.rs"], &[])];
         let board = vec![row("%1", "idle", &[])];
-        let state = DispatchState { students: vec![owned("%1", "미도리")] };
+        let state = DispatchState { students: vec![owned("%1", "아사히")] };
         let mut cur = 0;
         let d = decide_t(&q, &board, &state, &cfg_for(4), &settled(&["%1"], 2), 1000.0, &mut cur);
         assert_eq!(
@@ -1648,7 +1648,7 @@ mod tests {
             task("t2", "pending", &["app/main.rs"], &[]),
         ];
         let board = vec![row("%1", "working", &[])];
-        let mut state = DispatchState { students: vec![owned("%1", "미도리")] };
+        let mut state = DispatchState { students: vec![owned("%1", "아사히")] };
         state.students[0].surface = "%1".into();
         let mut q = q;
         q[0].surface = "%1".into();
@@ -1674,7 +1674,7 @@ mod tests {
         q[0].assigned_ts = 990.0; // 10초 전 — 기본 유예 45초 안
         let mut board = vec![row("%1", "idle", &[])];
         board[0].last_reply = "아직 시작도 안 했다".into();
-        let state = DispatchState { students: vec![owned("%1", "미도리")] };
+        let state = DispatchState { students: vec![owned("%1", "아사히")] };
         let mut cur = 0;
         let d = decide_t(&q, &board, &state, &cfg_for(4), &settled(&["%1"], 9), 1000.0, &mut cur);
         assert!(d.is_empty(), "부팅 직후의 idle 을 완료로 오해하면 안 된다");
@@ -1687,7 +1687,7 @@ mod tests {
         q[0].assigned_ts = 100.0;
         let mut board = vec![row("%1", "idle", &[])];
         board[0].last_reply = "다 했어요".into();
-        let state = DispatchState { students: vec![owned("%1", "미도리")] };
+        let state = DispatchState { students: vec![owned("%1", "아사히")] };
         let mut cur = 0;
         // idle 1회 — agents 상태가 2초 캐시라 이것만으론 못 믿는다.
         let d = decide_t(&q, &board, &state, &cfg_for(4), &settled(&["%1"], 1), 1000.0, &mut cur);
@@ -1706,7 +1706,7 @@ mod tests {
         q[0].assigned_ts = 100.0;
         let mut board = vec![row("%1", "idle", &[])];
         board[0].last_reply = "끝".into();
-        let state = DispatchState { students: vec![owned("%1", "미도리")] };
+        let state = DispatchState { students: vec![owned("%1", "아사히")] };
         let mut cur = 0;
         let d = decide_t(&q, &board, &state, &cfg_for(1), &settled(&["%1"], 3), 1000.0, &mut cur);
         assert_eq!(d.len(), 2, "수확과 재배정이 한 tick 에 이어진다");
@@ -1728,7 +1728,7 @@ mod tests {
         q[0].surface = "%1".into();
         q[0].assigned_ts = 995.0; // 5초 전 — 유예 45초 안
         let live: HashSet<String> = ["%1".to_string()].into_iter().collect();
-        let state = DispatchState { students: vec![owned("%1", "미도리")] };
+        let state = DispatchState { students: vec![owned("%1", "아사히")] };
         let mut cur = 0;
         let d = decide(&q, &[], &live, &state, &cfg_for(4), &HashMap::new(), &HashMap::new(), 1000.0, &mut cur);
         assert!(d.is_empty(), "부팅 중인 학생은 건드리지 않는다: {d:?}");
@@ -1741,7 +1741,7 @@ mod tests {
         q[0].surface = "%1".into();
         q[0].assigned_ts = 100.0;
         let live: HashSet<String> = ["%1".to_string()].into_iter().collect();
-        let state = DispatchState { students: vec![owned("%1", "미도리")] };
+        let state = DispatchState { students: vec![owned("%1", "아사히")] };
         let mut cur = 0;
 
         // 1회차 — 껍데기를 치우고 다시 대기열로.
@@ -1767,7 +1767,7 @@ mod tests {
         let q = vec![task("t1", "pending", &["a.rs"], &[]), task("t2", "pending", &["b.rs"], &[])];
         let live: HashSet<String> = ["%1".to_string(), "%2".to_string()].into_iter().collect();
         let state =
-            DispatchState { students: vec![owned("%1", "미도리"), owned("%2", "유즈")] };
+            DispatchState { students: vec![owned("%1", "아사히"), owned("%2", "나기")] };
         let mut cur = 0;
         // board 는 비어 있다(둘 다 아직 claude 없음) — 그래도 상한 2 는 이미 찼다.
         let d = decide(&q, &[], &live, &state, &cfg_for(2), &HashMap::new(), &HashMap::new(), 1000.0, &mut cur);
@@ -1790,7 +1790,7 @@ mod tests {
         // 컨텍스트가 꽉 찬 학생 — 새 일을 주면 바로 한도에 부딪힌다.
         let mut board = vec![row("%1", "idle", &[])];
         board[0].context_pct = 90;
-        let state = DispatchState { students: vec![owned("%1", "미도리")] };
+        let state = DispatchState { students: vec![owned("%1", "아사히")] };
         let mut cur = 0;
         let d = decide_t(&q, &board, &state, &cfg_for(1), &settled(&["%1"], 5), 1000.0, &mut cur);
         assert!(d.is_empty(), "상한이 1이고 그 학생은 쓸 수 없으니 대기");
@@ -1867,7 +1867,7 @@ mod tests {
 
     #[test]
     fn acp_task_is_harvested_the_moment_its_turn_is_done() {
-        let state = DispatchState { students: vec![acp_owned("%5", "미도리")] };
+        let state = DispatchState { students: vec![acp_owned("%5", "아사히")] };
         // 배정 2초 뒤 — TUI 라면 45초 유예와 idle 연속을 기다릴 자리다.
         let q = vec![acp_task("t1", "assigned", "%5", 2, 998.0)];
         assert!(decide_acp(&q, &state, &[("%5", runner("idle", 1, Some("end_turn"), "old"))], 1000.0).is_empty(),
@@ -1881,7 +1881,7 @@ mod tests {
 
     #[test]
     fn acp_runner_death_fails_the_task_unless_its_turn_finished() {
-        let state = DispatchState { students: vec![acp_owned("%5", "미도리")] };
+        let state = DispatchState { students: vec![acp_owned("%5", "아사히")] };
         let q = vec![acp_task("t1", "assigned", "%5", 1, 900.0)];
         let mut dead = runner("exited", 1, Some("error"), "");
         dead.error = Some("agent exited".into());
@@ -1897,7 +1897,7 @@ mod tests {
 
     #[test]
     fn acp_runner_that_never_wrote_status_falls_back_to_the_boot_grace() {
-        let state = DispatchState { students: vec![acp_owned("%5", "미도리")] };
+        let state = DispatchState { students: vec![acp_owned("%5", "아사히")] };
         let q = vec![acp_task("t1", "assigned", "%5", 1, 990.0)];
         assert!(decide_acp(&q, &state, &[], 1000.0).is_empty(), "still booting");
         assert_eq!(
@@ -1908,18 +1908,18 @@ mod tests {
 
     #[test]
     fn idle_acp_student_takes_work_without_an_idle_streak() {
-        let state = DispatchState { students: vec![acp_owned("%5", "미도리")] };
+        let state = DispatchState { students: vec![acp_owned("%5", "아사히")] };
         let q = vec![task("t2", "pending", &["b.rs"], &[])];
         let d = decide_acp(&q, &state, &[("%5", runner("idle", 3, Some("end_turn"), ""))], 1000.0);
         assert_eq!(
             d,
-            vec![Decision::AssignExisting { idx: 0, surface: "%5".into(), character: "미도리".into(), inbox: None }]
+            vec![Decision::AssignExisting { idx: 0, surface: "%5".into(), character: "아사히".into(), inbox: None }]
         );
     }
 
     #[test]
     fn working_acp_student_holds_the_files_it_edited() {
-        let state = DispatchState { students: vec![acp_owned("%5", "미도리")] };
+        let state = DispatchState { students: vec![acp_owned("%5", "아사히")] };
         let q = vec![task("t2", "pending", &["/repo/a.rs"], &[])];
         let mut busy = runner("working", 1, None, "");
         busy.files = vec!["/repo/a.rs".into()];
@@ -1929,7 +1929,7 @@ mod tests {
 
     #[test]
     fn exited_acp_student_without_work_is_retired() {
-        let state = DispatchState { students: vec![acp_owned("%5", "미도리"), acp_owned("%6", "유즈")] };
+        let state = DispatchState { students: vec![acp_owned("%5", "아사히"), acp_owned("%6", "나기")] };
         let q = vec![acp_task("t1", "assigned", "%6", 1, 900.0)];
         let d = decide_acp(
             &q,

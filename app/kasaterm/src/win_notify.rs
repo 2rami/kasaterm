@@ -571,8 +571,8 @@ mod tests {
 
     #[test]
     fn toast_text_cannot_break_out_of_the_document() {
-        let xml = toast_xml("유우카 <끝>", "a & b \"c\"\u{1}", None, "kasaterm-notify-1|%3|");
-        assert!(xml.contains("<text>유우카 &lt;끝&gt;</text>"));
+        let xml = toast_xml("하스 <끝>", "a & b \"c\"\u{1}", None, "kasaterm-notify-1|%3|");
+        assert!(xml.contains("<text>하스 &lt;끝&gt;</text>"));
         assert!(xml.contains("<text>a &amp; b &quot;c&quot; </text>"));
         assert!(xml.contains(r#"launch="kasaterm-notify-1|%3|""#));
         assert!(!xml.contains("<image"));
@@ -580,8 +580,8 @@ mod tests {
 
     #[test]
     fn image_paths_become_file_uris() {
-        let uri = file_uri(Path::new(r"C:\Users\김 선\AppData\yuuka.png"));
-        assert_eq!(uri, "file:///C:/Users/%EA%B9%80%20%EC%84%A0/AppData/yuuka.png");
+        let uri = file_uri(Path::new(r"C:\Users\김 선\AppData\kasa_hasu.png"));
+        assert_eq!(uri, "file:///C:/Users/%EA%B9%80%20%EC%84%A0/AppData/kasa_hasu.png");
     }
 
     #[test]

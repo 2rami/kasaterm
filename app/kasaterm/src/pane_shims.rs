@@ -92,7 +92,7 @@ pub(crate) fn write_cmd_launcher(shim_dir: &std::path::Path, name: &str) {
 }
 
 /// 셰임 이름을 본문에 안 적고 `%~dpn0`(이 파일 경로에서 확장자만 뺀 것)으로 부른다 — cmd 는
-/// 배치 본문을 콘솔 코드페이지로 읽어서, UTF-8 로 적은 학생 이름(`시로코`)이 깨진다.
+/// 배치 본문을 콘솔 코드페이지로 읽어서, UTF-8 로 적은 학생 이름(`시오`)이 깨진다.
 pub(crate) fn cmd_launcher_body(sh: &str) -> String {
     format!("@echo off\r\n\"{}\" \"%~dpn0\" %*\r\n", sh.replace('/', "\\"))
 }
@@ -183,8 +183,8 @@ pub(crate) fn install_pane_shims(lite: bool) {
     // 있을 때만 — 없으면 shim 이 진짜를 그대로 exec 한다).
     install_rust_analyzer_shim(&shim_dir);
     install_tmux_swarm_shim(&shim_dir);
-    // 학생 이름 자체를 명령으로(`시로코`/`shiroko`) — 이 pane 을 그 학생으로
-    // 재배정하고 하네스(claude 기본, `시로코 codex`)를 띄운다. characters.json
+    // 학생 이름 자체를 명령으로(`시오`/`kasa_shio`) — 이 pane 을 그 학생으로
+    // 재배정하고 하네스(claude 기본, `시오 codex`)를 띄운다. characters.json
     // 기준 부팅 1회 생성.
     install_student_shims(&shim_dir);
     // 내장 `/rename` 을 가리는 대체 커맨드. 셰임이 아니라 `~/.claude/commands` 라
@@ -564,9 +564,9 @@ pub(crate) fn proxy_env(pane_id: &str) -> Vec<(String, String)> {
 /// teammate 이름 꼬리 — **이 앱 부팅 동안 고정**인 3자 토큰(`-k7q`).
 ///
 /// 없을 때 무슨 일이 났나: 이름이 `<슬러그>-p<pane번호>` 뿐이라 인박스 파일명이
-/// `midori-p3.json` 이었고, pane 번호는 앱을 껐다 켜면 낮은 수부터 다시 쓰인다.
-/// 그래서 **새 학생이 죽은 학생의 인박스를 물려받았다** — 실측 2026-08-06: `koharu-p7`
-/// 에 08-04 "영문 데모 쇼케이스 브리프", `momoi-p1` 에 "폴더 정리 제외 요청" 이 배달
+/// `kasa_asahi-p3.json` 이었고, pane 번호는 앱을 껐다 켜면 낮은 수부터 다시 쓰인다.
+/// 그래서 **새 학생이 죽은 학생의 인박스를 물려받았다** — 실측 2026-08-06: `kasa_kosame-p7`
+/// 에 08-04 "영문 데모 쇼케이스 브리프", `kasa_niji-p1` 에 "폴더 정리 제외 요청" 이 배달
 /// 안 된 채 남아 있었고, 그 번호에 새 학생이 뜨면 이틀 전 지시를 자기 것으로 읽는다.
 /// 같은 이유로 같은 레포에 인스턴스를 둘 띄우면 두 학생이 한 파일을 나눠 먹는다.
 ///
@@ -637,7 +637,7 @@ export KASATERM_LAUNCH_OWNER="$SELF_DIR:$KASATERM_PANE_ID"
 "#.replace("HARNESS", harness).replace("ANCHOR", anchor)
 }
 
-/// 학생 이름을 pane 명령으로 스테이징 — `시로코`(또는 슬러그 `shiroko`)를 치면
+/// 학생 이름을 pane 명령으로 스테이징 — `시오`(또는 슬러그 `kasa_shio`)를 치면
 /// 그 pane 을 해당 학생으로 재배정하고 claude 를 실행한다. persona 는 override
 /// 파일(`repersona-<pane>.persona`)로 claude 래퍼에 전달(env 는 셸 spawn 시
 /// 고정이라 늦게 못 바꿈), GUI 상태(헤더·테두리·board 마커·세션바인딩)는
@@ -1054,7 +1054,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("kt-cmd-launcher-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        for name in ["시로코", "probe"] {
+        for name in ["시오", "probe"] {
             write_shim(&dir.join(name), "#!/bin/sh\nprintf '%s\\n' \"$@\"\n").unwrap();
             write_cmd_launcher(&dir, name);
             assert!(dir.join(format!("{name}.cmd")).is_file(), "{name}.cmd 를 안 썼다");
@@ -1079,7 +1079,7 @@ mod tests {
             String::from_utf8(out.stdout).unwrap().replace("\r\n", "\n")
         };
         // Rust 는 .cmd 를 cmd.exe 로 띄우고 인자를 배치 규칙대로 감싼다 — PowerShell 이 .cmd 를 부르는 자리와 같다.
-        assert_eq!(run(std::process::Command::new(dir.join("시로코.cmd")).args(["a", "b c", "한글"])), "a\nb c\n한글\n");
+        assert_eq!(run(std::process::Command::new(dir.join("시오.cmd")).args(["a", "b c", "한글"])), "a\nb c\n한글\n");
         let path = format!("{};{}", dir.display(), std::env::var("PATH").unwrap_or_default());
         assert_eq!(
             run(std::process::Command::new("powershell.exe")

@@ -62,7 +62,7 @@ function themeEntries(id) {
 
 /// 이름 하나를 어느 명부에서 읽을지 정하는 **순서**가 이 파일의 핵심이다.
 ///
-/// 이름이 두 테마에 겹치면(실측: 「리오」가 번들과 eternalreturn 양쪽에 있다) 순서가
+/// 이름이 두 테마에 겹치면(실측: 「모래」가 번들과 harbor 양쪽에 있다) 순서가
 /// 곧 정체다 — 순서가 없으면 사용자가 켠 적도 없는 쪽 얼굴이 브라우저 오버레이에
 /// 뜬다. 그래서 **사용자가 그 이름을 고른 테마**를 맨 앞에 세운다. 그다음이 활성
 /// 테마, 그다음 번들, 마지막이 나머지 설치본이다. 앱 쪽 배정 규칙과 같은 줄을 서야
@@ -89,23 +89,14 @@ function rosters(name) {
   return out
 }
 
-// 프로필 파일명은 로마자(`midori-profile.png`)인데 옛 명부에는 한글 이름뿐이라
-// 이 표가 다리였다. 지금은 명부에 slug 가 있어 그쪽이 이긴다 — 명부를 못 읽은
-// 경우의 마지막 그물로만 남긴다.
-const SLUGS = {
-  아로나: 'arona', 프라나: 'prana', 미도리: 'midori', 모모이: 'momoi', 유즈: 'yuzu',
-  아리스: 'arisu', 유우카: 'yuuka', 시로코: 'shiroko', 호시노: 'hoshino',
-  코하루: 'koharu', 히마리: 'himari', 아루: 'aru',
-}
-
 function slugOf(entry, name) {
-  return entry.slug || SLUGS[name] || (/^[a-z0-9_-]+$/i.test(name) ? name.toLowerCase() : null)
+  return entry.slug || (/^[a-z0-9_-]+$/i.test(name) ? name.toLowerCase() : null)
 }
 
 /// 그림도 **그 캐릭터가 온 명부와 같은 자리**에서 찾는다. 테마 팩은 명부와 그림이
 /// 한 벌이라, 이름은 테마에서 왔는데 그림은 번들에서 찾으면 영영 못 찾는다 — 그게
-/// 테마 학생이 전부 민색 원으로 떨어지던 이유였다(2026-08-29 실측: 에무·하치와레·
-/// 진천우 모두 슬러그부터 null 이었다).
+/// 테마 학생이 전부 민색 원으로 떨어지던 이유였다(2026-08-29 실측: 노을·별솔·
+/// 여울 모두 슬러그부터 null 이었다).
 function profileDataUrl(dir, slug, themeId) {
   if (!slug) return null
   // 실제 구조는 `profile/<slug>.png` 다. 예전엔 `<slug>-profile.png` 를 봤는데 그런

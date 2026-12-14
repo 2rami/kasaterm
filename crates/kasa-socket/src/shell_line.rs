@@ -253,7 +253,7 @@ pub fn plain_path(path: &str) -> String {
     }
 }
 
-/// 학생 부팅 한 줄(Enter 포함). `command` 는 POSIX 셸 꼴로 받은 그대로다(`claude`·`시로코 codex`·
+/// 학생 부팅 한 줄(Enter 포함). `command` 는 POSIX 셸 꼴로 받은 그대로다(`claude`·`시오 codex`·
 /// `claude --model 'opus[1m]'`) — POSIX 칸엔 그대로 치고, 다른 셸이면 단어로 나눠 그 셸 문법으로 다시 감싼다.
 ///
 /// `prompt` 는 codex 첫 입력이다. cmd·PowerShell 칸은 줄바꿈·따옴표를 명령줄로 넘길 수 없어서(`.cmd`
@@ -336,8 +336,8 @@ mod tests {
     fn posix_words_split_like_a_shell() {
         assert_eq!(split_posix_words("claude").unwrap(), ["claude"]);
         assert_eq!(
-            split_posix_words(r#"시로코  codex --model 'opus[1m]' "a \"b\"" c\ d ''"#).unwrap(),
-            ["시로코", "codex", "--model", "opus[1m]", r#"a "b""#, "c d", ""]
+            split_posix_words(r#"시오  codex --model 'opus[1m]' "a \"b\"" c\ d ''"#).unwrap(),
+            ["시오", "codex", "--model", "opus[1m]", r#"a "b""#, "c d", ""]
         );
         assert!(split_posix_words("claude 'open").is_none());
     }
@@ -354,8 +354,8 @@ mod tests {
     fn posix_boot_line_is_the_old_summon_line() {
         let line = launch_line(ShellKind::Posix, Some("/a b/it's"), "claude", None, None).unwrap();
         assert_eq!(line, format!("cd '/a b/it'\\''s' && claude{}", ShellKind::Posix.enter()));
-        let codex = launch_line(ShellKind::Posix, Some("/r"), "시로코 codex", Some("할 일\n둘째 줄"), None).unwrap();
-        assert_eq!(codex, format!("cd '/r' && 시로코 codex '할 일\n둘째 줄'{}", ShellKind::Posix.enter()));
+        let codex = launch_line(ShellKind::Posix, Some("/r"), "시오 codex", Some("할 일\n둘째 줄"), None).unwrap();
+        assert_eq!(codex, format!("cd '/r' && 시오 codex '할 일\n둘째 줄'{}", ShellKind::Posix.enter()));
     }
 
     #[test]
@@ -365,7 +365,7 @@ mod tests {
         let ps = launch_line(ShellKind::PowerShell, Some(r"C:\it's"), "claude --model 'opus[1m]'", None, None).unwrap();
         assert_eq!(ps, "Set-Location -LiteralPath 'C:\\it''s' -ErrorAction Stop; claude --model 'opus[1m]'\r");
         assert!(launch_line(ShellKind::PowerShell, None, "claude 'a&b'", None, None).is_err(), "cmd 가 다시 읽으면 끊긴다");
-        assert_eq!(launch_line(ShellKind::PowerShell, None, "호시노 codex", None, None).unwrap(), "호시노 codex\r");
+        assert_eq!(launch_line(ShellKind::PowerShell, None, "요이 codex", None, None).unwrap(), "요이 codex\r");
         let first = launch_line(ShellKind::Cmd, None, "'my tool' x", None, None).unwrap();
         assert_eq!(first, "\"my tool\" x\r");
         assert_eq!(launch_line(ShellKind::PowerShell, None, "'my tool'", None, None).unwrap(), "& 'my tool'\r");
@@ -425,8 +425,8 @@ mod tests {
         for (kind, program) in shells {
             let program = program.as_str();
             let (command, want) = match kind {
-                ShellKind::Cmd => ("kprobe --model 'opus[1m]' 'a&b|c' '50%PATH%' 호시노 'x y'", "--model|opus[1m]|a&b|c|50%PATH%|호시노|x y"),
-                _ => ("kwrap --model 'opus[1m]' 호시노 'x y' \"it's\"", "--model|opus[1m]|호시노|x y|it's"),
+                ShellKind::Cmd => ("kprobe --model 'opus[1m]' 'a&b|c' '50%PATH%' 요이 'x y'", "--model|opus[1m]|a&b|c|50%PATH%|요이|x y"),
+                _ => ("kwrap --model 'opus[1m]' 요이 'x y' \"it's\"", "--model|opus[1m]|요이|x y|it's"),
             };
             let _ = std::fs::remove_file(target.join("got.txt"));
             let line = launch_line(kind, Some(&target.to_string_lossy()), command, None, None).unwrap();

@@ -599,7 +599,7 @@ impl App {
         }
         t.gpu.clear_chrome();
         t.gpu.rect(0.0, 0.0, w, h, theme::bg());
-        // ── 헤더 ── 왼쪽에 「아루 · %3 · 2번 방」, 오른쪽에 접기·되돌리기. 배경은
+        // ── 헤더 ── 왼쪽에 「카제 · %3 · 2번 방」, 오른쪽에 접기·되돌리기. 배경은
         // 창 배경 그대로 두고 아래 hairline 만 남긴다.
         {
             t.gpu.rect(0.0, AUX_HEADER_H - 1.0, w, 1.0, theme::border());

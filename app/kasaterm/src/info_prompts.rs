@@ -1222,7 +1222,7 @@ mod tests {
     #[test]
     fn prompts_find_their_rows_even_when_the_screen_holds_tells_and_commands() {
         let prompts = s(&["첫 질문", "두 번째 질문은 길어서\n여러 줄이다", "ㅇㅇ"]);
-        let shown = s(&["❯ 첫 질문", "⟦미도리⟧ 브리프 간다", "/model", "두 번째 질문은 길", "ㅇㅇ"]);
+        let shown = s(&["❯ 첫 질문", "⟦아사히⟧ 브리프 간다", "/model", "두 번째 질문은 길", "ㅇㅇ"]);
         assert_eq!(place(&prompts, &shown), [Some(0), Some(3), Some(4)]);
     }
 
@@ -1236,7 +1236,7 @@ mod tests {
     #[test]
     fn collapsed_pastes_fill_the_gap_between_matched_neighbours_in_order() {
         let prompts = s(&["앞 질문", "긴 로그를 붙여넣은 질문", "뒤 질문"]);
-        let shown = s(&["앞 질문", "⟦유즈⟧ 쪽지", "[Pasted text #1 +40 lines]", "뒤 질문"]);
+        let shown = s(&["앞 질문", "⟦나기⟧ 쪽지", "[Pasted text #1 +40 lines]", "뒤 질문"]);
         assert_eq!(place(&prompts, &shown), [Some(0), Some(2), Some(3)]);
     }
 
@@ -1251,8 +1251,8 @@ mod tests {
     fn only_words_the_person_typed_are_collected_from_claude_and_codex() {
         let raw = [
             r#"{"type":"user","sessionId":"s","timestamp":"2026-10-13T08:00:00Z","message":{"content":"직접 친 질문"}}"#,
-            r#"{"type":"user","sessionId":"s","message":{"content":"⟦미도리⟧ 쪽지 본문"}}"#,
-            r#"{"type":"user","sessionId":"s","message":{"content":"[완료] 시로코(%27) — 끝"}}"#,
+            r#"{"type":"user","sessionId":"s","message":{"content":"⟦아사히⟧ 쪽지 본문"}}"#,
+            r#"{"type":"user","sessionId":"s","message":{"content":"[완료] 시오(%27) — 끝"}}"#,
             r#"{"type":"user","sessionId":"s","isMeta":true,"message":{"content":"스킬 본문"}}"#,
             r#"{"type":"user","sessionId":"s","message":{"content":[{"type":"tool_result","tool_use_id":"t1","content":"출력"}]}}"#,
             r#"{"type":"user","sessionId":"s","message":{"content":"<command-name>/model</command-name>"}}"#,
@@ -1273,7 +1273,7 @@ mod tests {
 
         let codex = [
             r#"{"timestamp":"2026-10-13T08:01:00Z","type":"event_msg","payload":{"type":"user_message","message":"codex 에 친 말"}}"#,
-            r#"{"timestamp":"2026-10-13T08:02:00Z","type":"event_msg","payload":{"type":"user_message","message":"⟦유즈⟧ 쪽지"}}"#,
+            r#"{"timestamp":"2026-10-13T08:02:00Z","type":"event_msg","payload":{"type":"user_message","message":"⟦나기⟧ 쪽지"}}"#,
             r#"{"timestamp":"2026-10-13T08:03:00Z","type":"event_msg","payload":{"type":"agent_message","message":"답"}}"#,
             r#"{"timestamp":"2026-10-13T08:04:00Z","type":"event_msg","payload":{"type":"item_completed","item":{"type":"UserMessage","content":[{"type":"text","text":"<send_user_message_question_reply>\n[{\"answer\":\"고른 답\",\"question\":\"어느 쪽?\"}]\n</send_user_message_question_reply>"}]}}}"#,
         ]

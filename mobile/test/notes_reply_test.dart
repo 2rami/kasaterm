@@ -17,7 +17,7 @@ import 'inline_result_fonts.dart';
 Note _note(int id, {String pane = '%3', String kind = 'done', bool read = false, String? machine, String summary = '한 줄'}) => Note(
   id: id,
   pane: pane,
-  character: '유우카',
+  character: '하스',
   kind: kind,
   summary: summary,
   // 「N분 전」이 시험 시각에 따라 안 바뀌게 지금에 묶는다.
@@ -26,7 +26,7 @@ Note _note(int id, {String pane = '%3', String kind = 'done', bool read = false,
   machine: machine,
 );
 
-Pane _pane(String id, {String status = 'idle', String? kind, String harness = 'claude', String name = '유우카', String? machine}) => Pane(
+Pane _pane(String id, {String status = 'idle', String? kind, String harness = 'claude', String name = '하스', String? machine}) => Pane(
   id: id,
   name: name,
   title: '',

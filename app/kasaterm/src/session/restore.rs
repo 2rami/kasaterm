@@ -344,7 +344,7 @@ impl App {
             eprintln!("[restore] codex rollout 경로 {fixed}줄을 실체 자리로 고침");
         }
         // 복원 직전 저장본을 곁에 남긴다 — 복원에서 창이 빠졌을 때(2026-08-30
-        // 「재시작했는데 세션이 없어진 것 같다」, %0 미도리가 소리 없이 빠짐)
+        // 「재시작했는데 세션이 없어진 것 같다」, %0 아사히가 소리 없이 빠짐)
         // 무엇이 저장돼 있었는지 되짚을 증거가 이것뿐이다. 원본 session.json 은
         // 몇 초 안에 현재 상태로 덮여 사라진다. 최근 5벌만 남긴다.
         // 저장본이 놓인 폴더에 함께 둔다 — `home_dir()` 를 직접 부르면
@@ -392,7 +392,7 @@ impl App {
         // 그래서 앞 차례의 leaf 가 새로 배정받다가 뒤 leaf 의 학생을 집어가면, 뒤
         // leaf 는 「이미 다른 자리가 쓰는 중」으로 밀려 엉뚱한 학생이 된다 —
         // 대화는 `--resume` 으로 그대로 이어지는데 이름·얼굴·말투만 갈린다
-        // (2026-08-28 실측: 재시작 한 번에 우사기 자리가 리오가 됐고, 정작 우사기는
+        // (2026-08-28 실측: 재시작 한 번에 바다 자리가 모래가 됐고, 정작 바다는
         // 어느 자리에도 없었다 — 밀어낸 쪽이 그 뒤 사라진 것이다).
         //
         // 그래서 되살릴 학생을 **전부 먼저** 예약한다. 부팅(`resumed`)이 첫 pane 을
@@ -874,7 +874,7 @@ impl App {
                     // 이사로 나간 학생의 대화 id 를 지도(pane_claude_sid)에도 되살린다 —
                     // 데려오기(migrate_pane_back)의 유일한 열쇠인데 지도는 메모리라
                     // 재시작 한 번에 증발했고, leaf 에 저장은 되면서 복원이 안 채워
-                    // 「세션 id 를 모른다」로 서던 자리다(2026-08-30 실측: 미도리·미쿠
+                    // 「세션 id 를 모른다」로 서던 자리다(2026-08-30 실측: 아사히·미쿠
                     // 둘 다 수동 이사로 돌아왔다).
                     if let Some(sid) = rec
                         .get("session_id")
@@ -945,7 +945,7 @@ impl App {
             // **이미 다른 자리가 쓰는 학생이면 되살리지 않는다.** `pending_character`
             // 는 배정의 중복 회피(taken)를 건너뛰는 지름길이라, 저장본에 겹침이 하나
             // 있으면 그대로 복원되고 그 상태가 다시 저장돼 **재시작마다 누적된다**
-            // (2026-08-26 실측: 아리스 %0·%9, 세이아 %17·%19 — 후보가 넉넉한데도
+            // (2026-08-26 실측: 스즈 %0·%9, 츠유 %17·%19 — 후보가 넉넉한데도
             // 겹쳤다). pending 을 안 세우면 아래 assign_character_env 가 taken 을
             // 보고 빈 학생을 새로 뽑는다.
             //
@@ -1033,8 +1033,8 @@ impl App {
         // `--resume <옛 sid>` 로 돌아오고, board 는 그 sid 의 바인딩을 최우선으로 읽어
         // pane 색·이름·프사를 정한다. 옛 이름이 남아 있으면 방금 새로 뽑은 학생을 매
         // 폴링마다 되덮어, **재배정이 화면에 영영 반영되지 않는다** — 저장본이 다시 옛
-        // 이름으로 쓰이니 재시작해도 그대로다(2026-08-26 실측: 이름표는 코유키인데
-        // 바인딩만 아리스라 board·헤더가 계속 아리스였다).
+        // 이름으로 쓰이니 재시작해도 그대로다(2026-08-26 실측: 이름표는 시라유키인데
+        // 바인딩만 이전 학생이라 보드와 헤더에 이전 이름이 남았다).
         if stored_char.is_some() && !revived {
             let now = self.ws.lock().unwrap().pane_character.get(&id).cloned();
             if let (Some(sid), Some(now)) = (session_id.as_deref(), now) {
@@ -1087,7 +1087,7 @@ impl App {
         // 도는 **도중**에 도착한다. 그때 명부에 그 번호가 없으면 `pane_replaced` 가
         // 「바뀐 적 없다」로 답해 죽음표시가 그대로 실리고, 저장본이 같은 번호(%0)로
         // 되살린 pane 을 다음 턴 reap 이 걷는다 — 2026-09-08 13:13 재시작에서 4번방
-        // 미도리(%0)가 그렇게 사라졌다(격리 앱에선 EOF 가 늦어 안 걸린다). 같은 번호로
+        // 아사히(%0)가 그렇게 사라졌다(격리 앱에선 EOF 가 늦어 안 걸린다). 같은 번호로
         // 다시 띄운 자리(`swap_character`)와 같은 규칙으로 옛 표시를 지운다.
         self.dead_panes.lock().unwrap().retain(|x| x != &id);
         // 붙인 이름을 되살린다. 핀도 같이 세워야 한다 — 안 세우면 되살린 이름이
@@ -1115,7 +1115,7 @@ impl App {
         if restores_agent {
             // --resume 대상 대화가 실재할 때만 resume 한다. 저장된 sid 의 jsonl 이
             // 사라졌으면 claude 가 "No conversation found" 를 뱉고 빈 셸만 남아 학생
-            // pane 이 통째 죽는다(사용자: %3 시로코 복원 실패 — claude 세션이 없어 board
+            // pane 이 통째 죽는다(사용자: %3 시오 복원 실패 — claude 세션이 없어 board
             // 순회에서 빠졌다). 그땐 fresh claude 로 폴백해 최소한 학생 pane(캐릭터는
             // env/marker 로 유지)은 살린다 — 대화는 잃지만 pane 이 통째 죽는 것보다 낫다.
             //
@@ -1133,7 +1133,7 @@ impl App {
                 .map(|p| p.exists())
                 .unwrap_or(false);
             // 이어가기 실패는 무증상이었다 — 빈 세션이 학생 얼굴로 멀쩡히 떠서,
-            // 대화를 잃은 줄 모른 채 계속 쓰게 된다(미도리 실측). 자리를 만들어
+            // 대화를 잃은 줄 모른 채 계속 쓰게 된다(아사히 실측). 자리를 만들어
             // 준 것만으로는 부족하고 잃은 것을 말해 줘야 한다. 하네스와 무관하게
             // 같다 — codex 도 이제 이어가므로 잃으면 똑같이 말해야 한다.
             if session_id.is_some() && !resumable {
@@ -1760,7 +1760,7 @@ mod agy_restore_tests {
         let unknown = serde_json::json!({
             "was_agent": null,
             "session_id": claude_sid,
-            "character": "아루"
+            "character": "카제"
         });
         let agent = saved_agent_map_with(unknown.as_object().unwrap(), |_| false);
         assert_eq!(agent, None, "exact Codex root가 없으면 추측 금지");
@@ -1825,7 +1825,7 @@ mod room_body_tests {
 
 /// 복원이 **같은 학생을 둘 앉히지 않는가.**
 ///
-/// 2026-08-26 실측: 후보가 넉넉한데도 아리스가 `%0`·`%9`, 세이아가 `%17`·`%19` 에
+/// 2026-08-26 실측: 후보가 넉넉한데도 스즈가 `%0`·`%9`, 츠유가 `%17`·`%19` 에
 /// 겹쳐 있었다. 복원이 `pending_character` 로 배정을 건너뛰는데 그 지름길은 중복
 /// 회피도 함께 건너뛰어서, 겹침이 하나 생기면 재시작마다 그대로 실려 누적된다.
 #[cfg(test)]
@@ -1963,16 +1963,16 @@ mod tests {
             "sessions": [
                 {"windows": [{"leaf": {"character": "다른세션"}}]},
                 {"windows": [
-                    {"split": {"a": {"leaf": {"character": "호시노"}},
+                    {"split": {"a": {"leaf": {"character": "요이"}},
                                "b": {"split": {"a": {"leaf": {"character": ""}},
-                                               "b": {"leaf": {"character": "세이아"}}}}}},
-                    {"leaf": {"character": "유즈"}}
+                                               "b": {"leaf": {"character": "츠유"}}}}}},
+                    {"leaf": {"character": "나기"}}
                 ]}
             ]
         });
         assert_eq!(
             super::App::saved_characters(&state),
-            vec!["호시노", "세이아", "유즈"]
+            vec!["요이", "츠유", "나기"]
         );
         assert!(super::App::saved_characters(&serde_json::json!({})).is_empty());
     }

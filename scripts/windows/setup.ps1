@@ -121,7 +121,7 @@ Install-Pkg "Microsoft.VisualStudio.2022.BuildTools" @(
 )
 
 Install-Pkg "Rustlang.Rustup"       @()   # host = 머신 아키텍처(ARM VM → aarch64-pc-windows-msvc)
-Install-Pkg "OpenJS.NodeJS.LTS"     @()   # arona-ui(웹뷰) 빌드
+Install-Pkg "OpenJS.NodeJS.LTS"     @()   # workspace-ui(웹뷰) 빌드
 Install-Pkg "Git.Git"               @()   # clone · build.rs 의 git rev 스탬프 · 칸 훅의 sh.exe
 Install-Pkg "Python.Python.3.12"    @()   # 칸 훅·kasacollab·하네스 신원 확인 · check-workspace.py
 

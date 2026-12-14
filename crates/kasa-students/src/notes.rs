@@ -292,15 +292,15 @@ mod tests {
     }
 
     fn add(p: &Path, pane: &str, summary: &str) -> Option<Note> {
-        add_to(p, pane, "유우카", "done", summary, None, None, false)
+        add_to(p, pane, "하스", "done", summary, None, None, false)
     }
 
     #[test]
     fn only_the_two_alert_kinds_are_kept_or_listed() {
         let p = tmp("kinds");
-        assert!(add_to(&p, "%3", "유우카", "link", "페이지", None, None, false).is_none(), "알림 두 가지 밖은 안 받는다");
+        assert!(add_to(&p, "%3", "하스", "link", "페이지", None, None, false).is_none(), "알림 두 가지 밖은 안 받는다");
         for kind in KINDS {
-            assert!(add_to(&p, "%3", "유우카", kind, "본문", None, None, false).is_some(), "{kind}");
+            assert!(add_to(&p, "%3", "하스", kind, "본문", None, None, false).is_some(), "{kind}");
         }
         let mut body = load(&p);
         body.notes.push(Note { id: 99, pane: "%1".into(), character: String::new(), kind: "done_ok".into(),

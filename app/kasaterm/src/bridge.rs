@@ -615,8 +615,8 @@ mod tests {
 
     #[test]
     fn slug_sid4_accepts_only_hex_tail() {
-        assert_eq!(slug_sid4("midori-2535"), Some("2535".into()));
-        assert_eq!(slug_sid4("yuuka-3d51"), Some("3d51".into()));
+        assert_eq!(slug_sid4("kasa_asahi-2535"), Some("2535".into()));
+        assert_eq!(slug_sid4("kasa_hasu-3d51"), Some("3d51".into()));
         assert_eq!(slug_sid4("team-lead"), None);
         assert_eq!(slug_sid4("persona-roster"), None);
         assert_eq!(slug_sid4("solo"), None);
@@ -626,11 +626,11 @@ mod tests {
     fn format_delivery_flattens_newlines_and_tags_nonce() {
         let msgs = vec![InboxMsg {
             id: "abc".into(),
-            from: "yuuka-3d51".into(),
+            from: "kasa_hasu-3d51".into(),
             text: "첫 줄\n둘째 줄".into(),
         }];
         let s = format_delivery(&msgs, "deadbeef");
-        assert!(s.starts_with("[캐릭터채팅 msg:deadbeef] yuuka-3d51: 첫 줄 / 둘째 줄"));
+        assert!(s.starts_with("[캐릭터채팅 msg:deadbeef] kasa_hasu-3d51: 첫 줄 / 둘째 줄"));
         assert!(!s.contains('\n'));
     }
 

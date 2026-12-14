@@ -21,12 +21,12 @@ void main() {
     addTearDown(tester.view.reset);
     final server = Server(Uri.parse('https://report-fixture.invalid/'),
       client: MockClient((_) async => http.Response('{}', 404)));
-    const pane = Pane(id:'%1', name:'호시노', title:'보고 확인', status:'idle', window:0, cwd:'');
+    const pane = Pane(id:'%1', name:'요이', title:'보고 확인', status:'idle', window:0, cwd:'');
     final session = TermSession(server, pane);
     const marks = ['완료', '실패', '막힘', '재시작 필요', '승인 필요'];
     final raw = [
       '보고를 확인해 줘.',
-      for (final mark in marks) '[$mark] 시즈코(%13) — $mark 상태의 작업 보고입니다.',
+      for (final mark in marks) '[$mark] 시모(%13) — $mark 상태의 작업 보고입니다.',
     ].map((text) => jsonEncode({'type':'user','message':{'content':text}})).join('\n');
     final conversation = Conversation(archived:true)..apply(raw,reset:true,next:100);
     await tester.pumpWidget(MaterialApp(
@@ -42,7 +42,7 @@ void main() {
     expect(bubbles.where((b) => b.mine),hasLength(1));
     expect(bubbles.where((b) => !b.mine),hasLength(5));
     for (final mark in marks) {
-      expect(find.text('시즈코 · $mark 보고',findRichText:true),findsOneWidget);
+      expect(find.text('시모 · $mark 보고',findRichText:true),findsOneWidget);
       final body = tester.getRect(find.text('$mark 상태의 작업 보고입니다.',findRichText:true));
       expect(body.left,lessThan(195));
     }

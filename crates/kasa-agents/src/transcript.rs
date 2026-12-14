@@ -1009,7 +1009,7 @@ pub fn snapshot_from_tail(surface_id: &str, tail: &str, idle: bool) -> PaneActiv
                                     .unwrap_or("백그라운드 작업");
                                 bg_launch.push((id.to_string(), clip(desc, 40)));
                             }
-                            // Monitor 도구도 백그라운드 작업(사용자: 유즈 "2 monitors" 누락) — 단
+                            // Monitor 도구도 백그라운드 작업(사용자: 나기 "2 monitors" 누락) — 단
                             // board-watch·학생 기다리기(wait)는 협업 감시(작업 아님)라 제외.
                             if name == "Monitor" {
                                 let cmd = b
@@ -1588,7 +1588,7 @@ mod tests {
         let tail = [
             r#"{"type":"user","isMeta":true,"message":{"content":"<command-name>/clear</command-name>"}}"#,
             r#"{"type":"user","message":{"content":"<bash-stdout>ok</bash-stdout>"}}"#,
-            r#"{"type":"user","message":{"content":"<teammate-message teammate_id=\"yuzu-p23\" color=\"pink\">끝났다</teammate-message>"}}"#,
+            r#"{"type":"user","message":{"content":"<teammate-message teammate_id=\"kasa_nagi-p23\" color=\"pink\">끝났다</teammate-message>"}}"#,
             r#"{"type":"user","message":{"content":"진짜 지시"}}"#,
         ]
         .join("\n");

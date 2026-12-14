@@ -1106,13 +1106,13 @@ mod tests {
     #[test]
     fn indented_bullet_list_rejoins_at_viewer_width() {
         let body = ["    - 반영 뒤 같은 채널에서 다시 태그만 쳐 보시면, 그", "      링크를 보고 답할 거예요.",
-            "    - 미치루 수정이 오면, 이 수리까지 같이 반영할게요."];
+            "    - 가람 수정이 오면, 이 수리까지 같이 반영할게요."];
         let source = agent_screen(&body, 60, false);
         let view = project(&source, (body.len() + 1, 3), 118, 20, Some(body.len()), None);
         let lines: Vec<String> = view.body_lines.iter().map(|line| line.cells.iter()
             .filter(|cell| cell.ch != '\0').map(|cell| cell.ch).collect::<String>().trim_end().to_string()).collect();
         assert_eq!(lines, ["    - 반영 뒤 같은 채널에서 다시 태그만 쳐 보시면, 그 링크를 보고 답할 거예요.",
-            "    - 미치루 수정이 오면, 이 수리까지 같이 반영할게요."]);
+            "    - 가람 수정이 오면, 이 수리까지 같이 반영할게요."]);
     }
 
     /// 풀스크린 Claude 는 지난 줄을 앱 안에만 둔다. 원본보다 넓거나 높은 칸에 다시 접으면 위가 비고, 같은

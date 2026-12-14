@@ -677,7 +677,7 @@ mod tests {
     }
 
     fn origin() -> Origin {
-        Origin { pane: "%3".into(), student: "유우카".into(), alive: Box::new(|| true) }
+        Origin { pane: "%3".into(), student: "하스".into(), alive: Box::new(|| true) }
     }
 
     fn sent(nonce: &str) -> Sent {
@@ -766,7 +766,7 @@ mod tests {
         assert!(!v["command"].as_str().unwrap().contains("sk-live"), "{}", v["command"]);
         assert_eq!(v["refs"][0], "keychain://db.example#deploy");
         assert_eq!(v["kind"], "keychain.read");
-        assert_eq!(v["student"], "유우카");
+        assert_eq!(v["student"], "하스");
     }
 
     #[test]

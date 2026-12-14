@@ -18,7 +18,7 @@ void main() {
   test('거울(다른 기기 방의 보기 창)은 이 기기 방으로 안 선다', () {
     final mirror = Pane(
       id: '%9',
-      name: '시로코',
+      name: '시오',
       title: '',
       status: 'working',
       window: 1,
@@ -111,7 +111,7 @@ void main() {
   test('닫아 둔(되살리기) pane 은 방에 안 들어간다', () {
     final closed = Pane(
       id: '%7',
-      name: '아로나',
+      name: '쿠모',
       title: '',
       status: 'idle',
       window: 0,

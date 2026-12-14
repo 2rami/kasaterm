@@ -115,7 +115,7 @@ PATH 앞이라, 사람 셸에서 멀쩡하던 같은 명령이 다른 도구를 
 
 ### 승인 — 나쵸 장부에서만, 이 계획에 한 번
 
-앱 재시작 승인([app-restart.md](app-restart.md))과 같은 틀이고, 나쵸 쪽 계약은 아리스와 맞췄다(2026-09-27):
+앱 재시작 승인([app-restart.md](app-restart.md))과 같은 틀이고, 나쵸 쪽 계약은 스즈와 맞췄다(2026-09-27):
 
 - scope 는 키 10개 그대로: `action`(kasaterm_release) · `plan` · `controller` · `tag`(=`v`+version) · `commit`(소문자 40자)
   · `version` · `channel`(stable) · `feed_base` · `platforms`(정렬·중복 없음·비지 않음) · `devices`(정렬, 0~16, 명부 기기).
@@ -308,7 +308,7 @@ its LFS budget」) 2026-09-27 CI 굽기가, 09-29 15:58~09-30 09:40 controller �
 |---|---|
 | 사람 — pull·checkout | `.lfsconfig` 를 따라 미니에서. 토큰 없음(남이 clone 해도 그림이 보인다) |
 | 사람 — push | pre-push 가 새 그림만 미니로 올린다. git 자격 도우미의 올리기 토큰이 있어야 한다(아래 `login`). 이미 있는 그림만 든 push 는 토큰 없이 통과 |
-| CI build-msi | `.github/actions/lfs-pull` 로 `mobile/`·`web/arona-ui/character-src/`(vite 빌드가 안 읽는다)를 뺀 약 80 MB. 받아야 할 것이 포인터로 남으면 멈춘다(빈칸 그림 판 방지) |
+| CI build-msi | `.github/actions/lfs-pull` 로 `mobile/`·`web/workspace-ui/character-src/`(vite 빌드가 안 읽는다)를 뺀 약 80 MB. 받아야 할 것이 포인터로 남으면 멈춘다(빈칸 그림 판 방지) |
 | CI build-dmg — ci·빌드 검증 | 같은 액션으로 전부 |
 | CI build-dmg local·appcast·resolve | 안 받는다(`lfs: false` → checkout 이 `GIT_LFS_SKIP_SMUDGE=1`). 로컬 dmg 검증은 Cargo.toml·릴리스 노트만 읽는다 |
 | controller | `lfs.storage` 가 서버 저장소 그 폴더라 격리 워크트리가 네트워크 없이 선다 |

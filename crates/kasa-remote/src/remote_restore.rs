@@ -187,7 +187,7 @@ mod tests {
     fn uuid_follows_conversation_not_reused_number() {
         let rows = candidates(json!([
             {"id":"%1","session_id":"other","cwd":"/repo","name":"Azusa"},
-            {"id":"%8","session_id":"saved","cwd":"/else","name":"Momoi"}
+            {"id":"%8","session_id":"saved","cwd":"/else","name":"kasa_niji"}
         ])).unwrap();
         assert_eq!(select(&rows, "%1", &hint(Some("saved"), Some("/repo"), Some("Azusa"))).unwrap(), "%8");
         assert!(select(&rows, "%1", &hint(Some("gone"), Some("/repo"), Some("Azusa"))).is_err());
@@ -207,7 +207,7 @@ mod tests {
         for identity in [hint(None, Some("/repo"), None), hint(None, None, Some("Azusa")), hint(None, None, None)] {
             assert_eq!(select(&rows, "%1", &identity).unwrap(), "%1");
         }
-        for identity in [hint(None, Some("/else"), None), hint(None, None, Some("Momoi")), hint(None, Some("/repo"), Some("Momoi"))] {
+        for identity in [hint(None, Some("/else"), None), hint(None, None, Some("kasa_niji")), hint(None, Some("/repo"), Some("kasa_niji"))] {
             assert!(select(&rows, "%1", &identity).is_err());
         }
         assert!(select(&rows, "%8", &RestoreIdentity::default()).is_err());

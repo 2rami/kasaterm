@@ -125,7 +125,7 @@ pub(crate) fn install_open_doc_handler(proxy: EventLoopProxy<UserEvent>) {
 
 /// 표준 edit 액션(`copy:`/`paste:`)을 `NSApplication.sendAction:to:from:` 으로
 /// key 창의 first responder 에 보낸다. to=nil 이면 responder chain 을 타는 표준
-/// 동작 — 아로나 webview 가 key 면 거기서 처리(true 반환)하고, 터미널 창처럼
+/// 동작 — 쿠모 webview 가 key 면 거기서 처리(true 반환)하고, 터미널 창처럼
 /// `paste:` 를 구현한 responder 가 없으면 false 를 반환한다.
 ///
 /// **왜:** 네이티브 Edit 메뉴(Cmd+V/Cmd+C)가 단축키 keyDown 을 가로채 winit 까지

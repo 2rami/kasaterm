@@ -163,7 +163,7 @@ test('a dropped tell shows as a toast in the sending pane and never as a prompt'
   const clock = mock.clock(on)
   const submitted: string[] = []
   const toasts: { text: string; timeoutMs?: number }[] = []
-  const notice = '쪽지 못 감 → 아즈사@맥북 — 기다리다 만료됐어요. «보드 걷기»'
+  const notice = '쪽지 못 감 → 나래@맥북 — 기다리다 만료됐어요. «보드 걷기»'
   const sent = host(on, { '/claude-mod/notices': [{ notices: [notice] }] }, submitted)
   // 2.1.292 시험 엔진은 결과가 void 인 자리 훅도 { value } 를 돌려줘야 쓴다 — 없으면 건너뛰고 「구현 없음」으로 토스트를 버린다.
   on('ui.toast', ($, e) => {

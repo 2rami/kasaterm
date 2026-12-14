@@ -4,7 +4,7 @@
 //! 부팅된 세션이 `teams/<팀>/inboxes/<슬러그(agent-name)>.json` 을 스스로 폴링해 새 항목을
 //! `<teammate-message>` user 턴으로 주입받는다(SendMessage 의 실체 = 이 파일 append). 폴러
 //! arm 은 **트리플 플래그만으로 켜진다** — config.json 이 아예 없어도 수신 주입·SendMessage
-//! 발신·명시적 --session-id 공존까지 전부 동작(v2.1.211 재실측, 미도리 07-16). config 는
+//! 발신·명시적 --session-id 공존까지 전부 동작(v2.1.211 재실측, 아사히 07-16). config 는
 //! `claude agents` 표시·명부용이지 폴러 전제가 아니다.
 //! 슬러그 규칙·config 스키마는 비공개 내부 실측이라 Claude Code 버전 업 시 재검증 대상.
 //!
@@ -29,7 +29,7 @@ pub const AGENT_COLORS: [&str; 8] =
     ["red", "blue", "green", "yellow", "purple", "orange", "pink", "cyan"];
 
 /// 팔레트 밖 색을 8색으로 정규화 — characters.json 에 팔레트 밖 값이 실재한다
-/// (프라나=magenta → pink). 모르는 색은 blue: 스폰이 색 때문에 죽지 않게 보수적 폴백.
+/// (키리=magenta → pink). 모르는 색은 blue: 스폰이 색 때문에 죽지 않게 보수적 폴백.
 pub fn normalize_agent_color(c: &str) -> &'static str {
     let c = c.trim().to_ascii_lowercase();
     if let Some(k) = AGENT_COLORS.iter().find(|k| **k == c) {
@@ -349,7 +349,7 @@ fn iso8601_now() -> String {
 }
 
 /// inbox 로 보낼 메시지 — `from` 은 **발신 세션의 배정 학생 캐릭터명**(사용자: team-lead 고정
-/// 금지, 예: "프라나"). 리더 명부 엔트리(team-lead)와 별개 — 메시지 표기만 캐릭터.
+/// 금지, 예: "키리"). 리더 명부 엔트리(team-lead)와 별개 — 메시지 표기만 캐릭터.
 pub struct InboxMessage<'a> {
     pub from: &'a str,
     pub text: &'a str,
@@ -471,35 +471,35 @@ mod tests {
 
     #[test]
     fn slug_matches_binary_rule() {
-        assert_eq!(claude_slug("momoi"), "momoi");
+        assert_eq!(claude_slug("kasa_niji"), "kasa_niji");
         assert_eq!(claude_slug("team-lead_2"), "team-lead_2");
         assert_eq!(claude_slug("수신생"), "---");
-        assert_eq!(claude_slug("유즈-yz"), "---yz");
+        assert_eq!(claude_slug("나기-yz"), "---yz");
         assert_eq!(claude_slug("a b.c/d"), "a-b-c-d");
     }
 
     #[test]
     fn unique_agent_name_disambiguates_korean() {
         // ASCII 안전 이름은 그대로 — 꼬리표 없음.
-        assert_eq!(unique_agent_name("momoi"), "momoi");
+        assert_eq!(unique_agent_name("kasa_niji"), "kasa_niji");
         assert_eq!(unique_agent_name("team-lead"), "team-lead");
         // 같은 길이 한글 이름은 슬러그가 같아지는 게 문제였다 — 꼬리표가 갈라야 한다.
-        let a = unique_agent_name("유즈");
-        let b = unique_agent_name("아리스");
+        let a = unique_agent_name("나기");
+        let b = unique_agent_name("스즈");
         assert_ne!(claude_slug(&a), claude_slug(&b));
         // 결정론: 같은 이름 = 같은 agent-name(재스폰 시 정체성 유지).
-        assert_eq!(a, unique_agent_name("유즈"));
-        assert!(a.starts_with("유즈-"));
+        assert_eq!(a, unique_agent_name("나기"));
+        assert!(a.starts_with("나기-"));
     }
 
     #[test]
     fn ascii_ident_is_pure_ascii_and_deterministic() {
         // 안전 이름은 통과, 한글은 원문 없이 해시 축약 — 슬러그 붕괴·플래그 오인 불가.
-        assert_eq!(ascii_ident("midori"), "midori");
-        let a = ascii_ident("유즈");
-        let b = ascii_ident("아리스");
+        assert_eq!(ascii_ident("kasa_asahi"), "kasa_asahi");
+        let a = ascii_ident("나기");
+        let b = ascii_ident("스즈");
         assert_ne!(a, b);
-        assert_eq!(a, ascii_ident("유즈"));
+        assert_eq!(a, ascii_ident("나기"));
         assert!(a.chars().all(|c| c.is_ascii_alphanumeric()));
         // 선두 '-' 는 플래그로 오인되므로 해시로 도피.
         assert!(!ascii_ident("-x").starts_with('-'));
@@ -541,7 +541,7 @@ mod tests {
         assert_eq!(cfg["leadSessionId"], "lead-sid-2");
         assert_eq!(cfg["members"].as_array().unwrap().len(), 1);
 
-        let agent = unique_agent_name("모모이");
+        let agent = unique_agent_name("니지");
         let spec = StudentSpec {
             agent_name: &agent,
             color: "red",
@@ -576,11 +576,11 @@ mod tests {
 
     #[test]
     fn spawn_args_triple_and_no_parent_session() {
-        let args = spawn_args("kt-x-0001", "모모이-1a2b", "magenta", Some("claude-fable-5"), Some("xhigh"));
+        let args = spawn_args("kt-x-0001", "니지-1a2b", "magenta", Some("claude-fable-5"), Some("xhigh"));
         let s = args.join(" ");
-        // "모모이" 3글자 + 리터럴 '-' → 슬러그 로컬파트는 대시 4개.
+        // "니지" 3글자 + 리터럴 '-' → 슬러그 로컬파트는 대시 4개.
         assert!(s.contains("--agent-id ----1a2b@kt-x-0001"));
-        assert!(s.contains("--agent-name 모모이-1a2b"));
+        assert!(s.contains("--agent-name 니지-1a2b"));
         assert!(s.contains("--team-name kt-x-0001"));
         // magenta 는 8색 밖 — pink 로 정규화.
         assert!(s.contains("--agent-color pink"));
@@ -588,20 +588,20 @@ mod tests {
         assert!(s.contains("--effort xhigh"));
         assert!(!s.contains("--parent-session-id"));
         // 모델·effort 미지정이면 플래그 자체가 빠진다(shim 주입과 중복 방지).
-        let bare = spawn_args("kt-x-0001", "momoi", "blue", None, None).join(" ");
+        let bare = spawn_args("kt-x-0001", "kasa_niji", "blue", None, None).join(" ");
         assert!(!bare.contains("--model") && !bare.contains("--effort"));
     }
 
     #[test]
     fn nearest_color_matches_student_accents() {
         // theme.rs character_accent 6종 — pane 테두리와 TUI 테마가 일치해야 하는 실값.
-        // (2026-07-13 원작색 교정: 아로나 sky·프라나 은백·유즈 핑크레드·아리스 남색)
-        assert_eq!(nearest_agent_color([0x4a, 0x90, 0xe2]), "blue"); // 아로나 sky
-        assert_eq!(nearest_agent_color([0xe6, 0xe9, 0xf0]), "blue"); // 프라나 silver-white(무채 폴백)
-        assert_eq!(nearest_agent_color([0x6b, 0xcf, 0x7f]), "green"); // 미도리 mint
-        assert_eq!(nearest_agent_color([0xff, 0x6b, 0x6b]), "red"); // 모모이 coral
-        assert_eq!(nearest_agent_color([0xe6, 0x49, 0x80]), "pink"); // 유즈 pink-red
-        assert_eq!(nearest_agent_color([0x4c, 0x6e, 0xf5]), "blue"); // 아리스 navy-indigo
+        // (2026-07-13 원작색 교정: 쿠모 sky·키리 은백·나기 핑크레드·스즈 남색)
+        assert_eq!(nearest_agent_color([0x4a, 0x90, 0xe2]), "blue"); // 쿠모 sky
+        assert_eq!(nearest_agent_color([0xe6, 0xe9, 0xf0]), "blue"); // 키리 silver-white(무채 폴백)
+        assert_eq!(nearest_agent_color([0x6b, 0xcf, 0x7f]), "green"); // 아사히 mint
+        assert_eq!(nearest_agent_color([0xff, 0x6b, 0x6b]), "red"); // 니지 coral
+        assert_eq!(nearest_agent_color([0xe6, 0x49, 0x80]), "pink"); // 나기 pink-red
+        assert_eq!(nearest_agent_color([0x4c, 0x6e, 0xf5]), "blue"); // 스즈 navy-indigo
         // 회색(무채도)은 hue 판정 불가 — blue 폴백.
         assert_eq!(nearest_agent_color([0x80, 0x80, 0x80]), "blue");
         // 경계 확인: 주황·핑크 계열.
@@ -624,7 +624,7 @@ mod tests {
         add_member(&root, team, &spec).unwrap();
         // from = 발신 세션의 배정 캐릭터명(사용자) — team-lead 고정이 아니다.
         let msg = InboxMessage {
-            from: "프라나",
+            from: "키리",
             text: "브리핑이다",
             summary: Some("브리핑"),
             color: Some("magenta"),
@@ -636,7 +636,7 @@ mod tests {
         let arr: Vec<serde_json::Value> = serde_json::from_str(&raw).unwrap();
         assert_eq!(arr.len(), 2);
         let e = &arr[0];
-        assert_eq!(e["from"], "프라나");
+        assert_eq!(e["from"], "키리");
         assert_eq!(e["text"], "브리핑이다");
         assert_eq!(e["summary"], "브리핑");
         assert_eq!(e["color"], "pink"); // magenta → 8색 정규화
@@ -653,9 +653,9 @@ mod tests {
 
     #[test]
     fn command_line_quotes_korean() {
-        let line = spawn_command_line("kt-x-0001", "모모이-1a2b", "red", None, None);
+        let line = spawn_command_line("kt-x-0001", "니지-1a2b", "red", None, None);
         assert!(line.starts_with("claude --agent-id ----1a2b@kt-x-0001"));
         // 한글 인자는 홑따옴표 인용 — pane 한 줄 주입에서 안 깨진다.
-        assert!(line.contains("--agent-name '모모이-1a2b'"));
+        assert!(line.contains("--agent-name '니지-1a2b'"));
     }
 }

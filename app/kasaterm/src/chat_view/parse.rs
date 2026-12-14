@@ -496,7 +496,7 @@ pub(crate) fn group_rows(items: &[Item]) -> Vec<Row> {
     out
 }
 
-// ── 글 다듬기(폰·데스크톱 아로나와 같은 규칙) ─────────────────────────────────
+// ── 글 다듬기(폰·데스크톱 웹 작업공간과 같은 규칙) ─────────────────────────────────
 
 const META_BLOCKS: &[(&str, &str)] = &[
     ("<system-reminder>", "</system-reminder>"),
@@ -1068,7 +1068,7 @@ fn left_of_preview(line: &str) -> &str {
 }
 
 /// 질문 창(`Chat about this` 가 딸린 고르기)의 맨 위 칸막이. 미리보기가 붙으면 선택지가 그림 상자 높이만큼 위로
-/// 밀려 바닥 13줄 밖에 선다(10-13 유우카 칸). 창 안만 훑어 지난 대화의 번호 줄은 안 섞는다.
+/// 밀려 바닥 13줄 밖에 선다(10-13 하스 칸). 창 안만 훑어 지난 대화의 번호 줄은 안 섞는다.
 fn question_top(lines: &[String], last: usize) -> Option<usize> {
     let from = last.saturating_sub(60);
     let bottom = &lines[from..=last];
@@ -1132,11 +1132,11 @@ mod tests {
         let c = conv(&[
             r#"{"type":"user","message":{"content":"<command-name>/model</command-name><command-args>opus</command-args>"}}"#,
             r#"{"type":"user","message":{"content":"<local-command-stdout>\u001b[1m바꿈\u001b[0m</local-command-stdout>"}}"#,
-            r#"{"type":"user","message":{"content":"<teammate-message teammate_id=\"아로나\">끝났어요</teammate-message>"}}"#,
+            r#"{"type":"user","message":{"content":"<teammate-message teammate_id=\"쿠모\">끝났어요</teammate-message>"}}"#,
         ]);
         assert_eq!(c.items[0], Item::Command { name: "/model".into(), args: "opus".into() });
         assert_eq!(c.items[1], Item::Output("바꿈".into()));
-        assert!(matches!(&c.items[2], Item::Bubble { from: Some(f), text, .. } if f.name == "아로나" && text == "끝났어요"));
+        assert!(matches!(&c.items[2], Item::Bubble { from: Some(f), text, .. } if f.name == "쿠모" && text == "끝났어요"));
     }
 
     /// tell·완료 보고는 사람 말풍선이 아니라 보낸 쪽 이름을 단 말이다.
@@ -1149,7 +1149,7 @@ mod tests {
             let summary = format!("{note}{body}");
             let (emitted, summary) = kasa_socket::cli::done_mark(outcome, &summary);
             assert_eq!(emitted, mark);
-            let report = format!("[{emitted}] 시즈코(%13) — {summary}");
+            let report = format!("[{emitted}] 시모(%13) — {summary}");
             for event in [
                 serde_json::json!({"type":"user","message":{"content":report}}),
                 serde_json::json!({"type":"queue-operation","operation":"enqueue","content":report}),
@@ -1158,20 +1158,20 @@ mod tests {
                 let raw = event.to_string();
                 let parsed = conv(&[&raw]);
                 assert!(matches!(&parsed.items[0], Item::Bubble { from:Some(sender), text, .. }
-                    if sender.name == "시즈코" && sender.via == format!("{mark} 보고") && text == body));
+                    if sender.name == "시모" && sender.via == format!("{mark} 보고") && text == body));
             }
             assert!(relayed(&format!("[{mark}] 표시만 적은 말")).is_none());
             assert!(relayed(&format!("[{mark}] 사람(13번) — 일반 문장")).is_none());
         }
-        assert!(relayed("[미정] 시즈코(%13) — 모르는 표식").is_none());
+        assert!(relayed("[미정] 시모(%13) — 모르는 표식").is_none());
     }
 
     #[test]
     fn relayed_turns_name_who_put_them_in() {
         let c = conv(&[
-            r#"{"type":"user","message":{"content":"⟦아즈사⟧ 폰 판 구워서 올려"}}"#,
-            r#"{"type":"user","message":{"content":"\n\n<pasted_content id=\"95ad\">\n⟦유우카⟧ 나쵸 쪽 답\n둘째 줄\n</pasted_content id=\"95ad\">\n"}}"#,
-            r#"{"type":"user","message":{"content":"[완료] 코유키(%0) — 카사넷 끝"}}"#,
+            r#"{"type":"user","message":{"content":"⟦나래⟧ 폰 판 구워서 올려"}}"#,
+            r#"{"type":"user","message":{"content":"\n\n<pasted_content id=\"95ad\">\n⟦하스⟧ 나쵸 쪽 답\n둘째 줄\n</pasted_content id=\"95ad\">\n"}}"#,
+            r#"{"type":"user","message":{"content":"[완료] 시라유키(%0) — 카사넷 끝"}}"#,
             r#"{"type":"user","message":{"content":"[완료] 표시만 친 사람 말"}}"#,
             r#"{"type":"user","message":{"content":"사람 말"}}"#,
             r#"{"type":"user","message":{"content":"[실패] (%1) — CI 깨짐"}}"#,
@@ -1184,9 +1184,9 @@ mod tests {
                 _ => unreachable!(),
             })
             .collect();
-        assert_eq!(who[0], Some(("아즈사", "쪽지", "폰 판 구워서 올려")));
-        assert_eq!(who[1], Some(("유우카", "쪽지", "나쵸 쪽 답\n둘째 줄")));
-        assert_eq!(who[2], Some(("코유키", "완료 보고", "카사넷 끝")));
+        assert_eq!(who[0], Some(("나래", "쪽지", "폰 판 구워서 올려")));
+        assert_eq!(who[1], Some(("하스", "쪽지", "나쵸 쪽 답\n둘째 줄")));
+        assert_eq!(who[2], Some(("시라유키", "완료 보고", "카사넷 끝")));
         assert_eq!(who[3], None, "괄호 속 칸 번호가 없으면 사람이 친 글이다");
         assert_eq!(who[4], None);
         assert_eq!(who[5], Some(("%1", "실패 보고", "CI 깨짐")));
@@ -1202,8 +1202,8 @@ mod tests {
             Some(("카사텀".into(), "맡긴 일", "폰 알림 고쳐\n\n둘째 문단".into()))
         );
         assert_eq!(relayed(&format!("폰 알림 고쳐\n\n{hint}")).map(|(_, b)| b).as_deref(), Some("폰 알림 고쳐"));
-        assert!(relayed(&format!("⟦아로나⟧ 일\n\n{hint}")).is_some_and(|(s, _)| s.name == "아로나"));
-        assert!(relayed("⟦유즈@맥미니⟧ 다른 기기에서").is_some_and(|(s, b)| s.name == "유즈" && b == "다른 기기에서"));
+        assert!(relayed(&format!("⟦쿠모⟧ 일\n\n{hint}")).is_some_and(|(s, _)| s.name == "쿠모"));
+        assert!(relayed("⟦나기@맥미니⟧ 다른 기기에서").is_some_and(|(s, b)| s.name == "나기" && b == "다른 기기에서"));
         assert!(relayed(&format!("{hint}\n\n사람 말")).is_none());
         assert!(relayed(hint).is_none());
     }
@@ -1211,15 +1211,15 @@ mod tests {
     #[test]
     fn queued_and_codex_messages_keep_their_sender() {
         let mut c = conv(&[
-            r#"{"type":"queue-operation","operation":"enqueue","content":"⟦유즈⟧ report"}"#,
+            r#"{"type":"queue-operation","operation":"enqueue","content":"⟦나기⟧ report"}"#,
             r#"{"type":"queue-operation","operation":"enqueue","content":"my words"}"#,
-            r#"{"type":"event_msg","payload":{"type":"user_message","message":"⟦아로나⟧ codex report"}}"#,
+            r#"{"type":"event_msg","payload":{"type":"user_message","message":"⟦쿠모⟧ codex report"}}"#,
         ]);
-        assert!(matches!(&c.items[0], Item::Bubble { from:Some(from), queued:true, text, .. } if from.name == "유즈" && text == "report"));
+        assert!(matches!(&c.items[0], Item::Bubble { from:Some(from), queued:true, text, .. } if from.name == "나기" && text == "report"));
         assert!(matches!(&c.items[1], Item::Bubble { from:None, queued:true, .. }));
-        assert!(matches!(&c.items[2], Item::Bubble { from:Some(from), text, .. } if from.name == "아로나" && text == "codex report"));
+        assert!(matches!(&c.items[2], Item::Bubble { from:Some(from), text, .. } if from.name == "쿠모" && text == "codex report"));
         c.apply(r#"{"type":"queue-operation","operation":"remove"}"#);
-        assert!(matches!(&c.items[0], Item::Bubble { from:Some(from), queued:false, .. } if from.name == "유즈"));
+        assert!(matches!(&c.items[0], Item::Bubble { from:Some(from), queued:false, .. } if from.name == "나기"));
     }
 
     #[test]
@@ -1363,7 +1363,7 @@ mod tests {
             &dash,
             " Do you want to proceed?",
             " ❯ 1. Yes",
-            "   2. Yes, and always allow access to /private/tmp/yuzu/tui/work from this project",
+            "   2. Yes, and always allow access to /private/tmp/kasa_nagi/tui/work from this project",
             "   3. No",
             "",
             " Esc to cancel · Tab to amend",
@@ -1372,7 +1372,7 @@ mod tests {
         assert_eq!(bash.title, "Do you want to proceed?");
         assert_eq!(bash.context, ["Bash command", "rm -f nothing-here.txt", "Remove nothing-here.txt file with force flag"]);
         let labels: Vec<&str> = bash.options.iter().map(|o| o.label.as_str()).collect();
-        assert_eq!(labels, ["Yes", "Yes, and always allow access to /private/tmp/yuzu/tui/work from this project", "No"]);
+        assert_eq!(labels, ["Yes", "Yes, and always allow access to /private/tmp/kasa_nagi/tui/work from this project", "No"]);
         assert!(bash.options.iter().all(|o| o.note.is_empty()));
 
         let write = parse_prompt_menu(&screen(&[

@@ -1,7 +1,7 @@
 # ⑤ munder 메시징 · idle wake · 말풍선 조사 보고서
 
 > 사용자 질문 ⑤ + 8d3f(말풍선) 대응. munder-difflin(`~/Desktop/munder-difflin`) 코드 직접 조사 +
-> 우리 kasacollab / board 대비 + 샬레 교실 말풍선 구현안. 인용은 munder 측 `파일:줄`.
+> 우리 kasacollab / board 대비 + KASA 교실 말풍선 구현안. 인용은 munder 측 `파일:줄`.
 
 ---
 
@@ -167,7 +167,7 @@ action과 동형) · `last_prompt` · `last_reply` · `status`(working/waiting/b
 | 세션복구 | --resume(hook 기록 sessionId) | claude --resume(pane_record 저장) — **같은 결** |
 | 컨텍스트 재주입 | --append-system-prompt(identity/role) | 워커 컨텍스트 주입(persona 요지+규약 tell, god-elect.sh) — **같은 결** |
 | 재활성화 | 수동(탭 열기), 자동 respawn 없음 | **leader 자동시작 + 복구 안내 주입**(board-context.py _recovery_candidates) — 우리가 더 적극적 |
-| 앱 재시작 | registry 읽기만, 수동 respawn | relaunch → roster 복구로 재집결(아로나 자동) |
+| 앱 재시작 | registry 읽기만, 수동 respawn | relaunch → roster 복구로 재집결(쿠모 자동) |
 | idle 깨우기 | (감지만, 깨움은 사람) | god-loop idle nudge(워커 done→idle god 깨움) |
 
 ### 차용 후보
@@ -266,7 +266,7 @@ kasaterm-cli tell "$PANE" ""       # 빈 엔터로 PostToolUse 유도(idle 에�
 ```
 idle 에이전트는 tell 엔터로 즉행, busy 에이전트는 steer 파일을 다음 훅 경계에서 소비.
 
-**우선순위**: 스텝 1·2 먼저(독립 구현, 회귀 없음). 스텝 3 은 god-loop 수정이라 아로나 검토 후 적용.
+**우선순위**: 스텝 1·2 먼저(독립 구현, 회귀 없음). 스텝 3 은 god-loop 수정이라 쿠모 검토 후 적용.
 
 ### 현재 우리가 이미 가진 것
 - Stop 훅 drain(`kasaterm-stop-drain.sh`): Stop 경계 inbox 읽기 보장 — 이미 munder B절 채택.

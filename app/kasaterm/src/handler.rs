@@ -417,7 +417,7 @@ impl ApplicationHandler<UserEvent> for App {
                                 // 고정 140ms 는 「Ink 가 paste 처리를 끝냈다」의
                                 // 대역이었다(50ms 는 메뉴 상태에서 CR 이 먹혔던
                                 // 실측으로 상향). 그런데 이 140ms 를 소켓으로 오는
-                                // **모든** 프롬프트(tell·아로나 지시·디스패처)가
+                                // **모든** 프롬프트(tell·쿠모 지시·디스패처)가
                                 // 먹어, 제출까지 0.15~0.17초의 「맨 상태」 공백이
                                 // 보였다(2026-08-19 실측 — 렌더는 같은 프레임이고
                                 // 이 대기가 지연의 전부다). 처리 완료의 직접 신호는
@@ -787,7 +787,7 @@ impl ApplicationHandler<UserEvent> for App {
                     return;
                 }
                 // 예약·검사 실패는 여기서 답한다. 「바쁨」 잠금도 여기서 풀어야 한다 —
-                // GUI 클릭이 아닌 이 경로(CLI·셀프·아로나)에서 안 지우면 원격 메뉴가
+                // GUI 클릭이 아닌 이 경로(CLI·셀프·쿠모)에서 안 지우면 원격 메뉴가
                 // 통째로 잠긴 채 남아 「거울」 클릭까지 삼킨다(2026-09-03 실측).
                 if !self.migrate_running_any() {
                     self.info.machines_col.busy = None;
@@ -848,7 +848,7 @@ impl ApplicationHandler<UserEvent> for App {
                 }
                 // 이사가 끝났으면(성공·실패 무관) 「바쁨」 잠금을 반드시 푼다 —
                 // migrate_pane 안 migrate_progress 가 세운 것이라, GUI 클릭이 아닌
-                // 이 경로(CLI·셀프·아로나)는 여기서 안 지우면 원격 칼럼이 통째로
+                // 이 경로(CLI·셀프·쿠모)는 여기서 안 지우면 원격 칼럼이 통째로
                 // 잠긴 채 남아 「거울」 클릭까지 삼킨다(2026-09-03 실측).
                 self.info.machines_col.busy = None;
                 let _ = reply.send(outcome);
@@ -950,7 +950,7 @@ impl ApplicationHandler<UserEvent> for App {
                 return;
             }
             UserEvent::SocketFocus(id) => {
-                // GUI(SCHALE OS)에서 다른 방(=다른 윈도우)의 학생을 포커스하면 그
+                // GUI(KASA OS)에서 다른 방(=다른 윈도우)의 학생을 포커스하면 그
                 // 윈도우를 앞으로 가져와야 한다. active_pane 만 바꾸면 보이지 않는
                 // 윈도우의 pane 이 선택돼 화면은 그대로라 "방전환→윈도우전환"이 안 됐다.
                 // switch_window 가 leaves[0] 로 active_pane 을 덮으니 그 뒤에 원하는
@@ -1282,10 +1282,10 @@ impl ApplicationHandler<UserEvent> for App {
                 // 다르면(재배정이 stem 을 안 갱신한 자국), 현재 배정을 정본으로 stem 을
                 // 맞춘다. 안 그러면 바로 아래 apply_session_character 가 그 옛 바인딩을
                 // 읽어 pane 을 옛 캐릭터로 되돌리고, persona 재주입(http.rs /persona)도
-                // 옛 말투를 되살린다(사용자 실측: 배정은 히후미인데 info·말투는 고블린).
+                // 옛 말투를 되살린다(사용자 실측: 배정은 미나모인데 info·말투는 고블린).
                 // ⚠️ **기존 바인딩이 있고 다를 때만** — 바인딩이 없는(None) 포크·bg
                 // 세션은 건드리지 않는다. 그건 apply 가 부모 상속·anchor 로 복원할 몫이고,
-                // 여기서 굳히면 그 복원을 막아 옛 「미도리→유우카 둔갑」 회귀가 난다.
+                // 여기서 굳히면 그 복원을 막아 옛 「아사히→하스 둔갑」 회귀가 난다.
                 if let Some(cur) = self
                     .ws
                     .lock()
@@ -1407,7 +1407,7 @@ impl ApplicationHandler<UserEvent> for App {
                     self.handoff_ime_to_active_surface();
                     // pane↔세션 transcript 즉석 확정(파싱 우선): attach 뷰는 bind hook 이
                     // 안 떠서 board discovery 의 recent-jsonl 추측이 같은 cwd 의 남의 활성
-                    // 세션에 오귀속됐다(사용자: 왼쪽 pane 둘 다 프라나 + board 내용 뒤섞임).
+                    // 세션에 오귀속됐다(사용자: 왼쪽 pane 둘 다 키리 + board 내용 뒤섞임).
                     // 세션 id 를 아는 유일한 시점인 여기서 bind_transcript 한 호출로
                     // bound(board)·SocketSessionBound(render pane_claude_sid + 캐릭터)를
                     // 정렬한다. jsonl 미존재(막 포크돼 첫 기록 전)면 기존 discovery 폴백.
@@ -2129,7 +2129,7 @@ impl ApplicationHandler<UserEvent> for App {
             UserEvent::BgAgentsChanged => {
                 // agents/attach 뷰 pane 재바인딩을 board 폴링에만 맡기지 않는다 — 웹뷰/
                 // CLI 가 board 를 안 부르는 세션에선 rebind 가 영영 안 돌아 pane 이 스폰
-                // 로컬 랜덤에 머물렀다(사용자: 이번엔 유우카로 떠). 3s 폴러에 편승해 항상
+                // 로컬 랜덤에 머물렀다(사용자: 이번엔 하스로 떠). 3s 폴러에 편승해 항상
                 // 돈다. bind_transcript 는 proxy 이벤트(SocketSessionBound)라 다음 루프에
                 // apply_session_character 로 이어진다.
                 if let Some(be) = self.socket_backend.clone() {
@@ -2307,7 +2307,7 @@ impl ApplicationHandler<UserEvent> for App {
             let memory_item = MenuItem::with_id("open-memory-workspace", "메모리 열기", true,
                 "CmdOrCtrl+Shift+M".parse::<Accelerator>().ok());
             let _ = view_m.append(&memory_item);
-            // 편집 메뉴 — macOS 는 이 메뉴(Cmd+V/Cmd+C 단축키)가 있어야 아로나
+            // 편집 메뉴 — macOS 는 이 메뉴(Cmd+V/Cmd+C 단축키)가 있어야 쿠모
             // webview 입력창 붙여넣기가 먹는다. 다만 PredefinedMenuItem::paste/copy 는
             // 그 단축키 keyDown 을 NSMenu 가 가로채 winit 까지 안 내려보내 터미널
             // paste/copy 가 먹통이었다(사용자). 그래서 Copy/Paste 만 *커스텀* 항목으로
@@ -3246,7 +3246,7 @@ impl ApplicationHandler<UserEvent> for App {
         // 저장본은 첫 pane 을 띄우기 **전에** 읽는다. 첫 pane 도 스폰 때 명단에서
         // 이름을 뽑는데, 그것이 저장본의 학생을 집으면 복원되는 자리가 「이미 쓰는
         // 중」으로 밀려 다른 학생이 된다 — 2026-09-03 실측: 재시작 한 번에 방3
-        // 호시노 자리가 모모이가 됐고, 호시노는 그 첫 빈 셸이 집고 있었다. 복원
+        // 요이 자리가 니지가 됐고, 요이는 그 첫 빈 셸이 집고 있었다. 복원
         // 안의 예약(`restore_session_state`)은 그보다 늦어 이 첫 pane 을 못 막는다.
         // 그래서 저장본의 학생을 여기서 먼저 예약한다 — 복원이 끝나며 걷고, 「새로
         // 시작」·닫기는 `restore_dialog_pick` 이 푼다.

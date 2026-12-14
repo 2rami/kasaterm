@@ -8,7 +8,7 @@ import 'package:kasaterm_mobile/reflow.dart';
 const accent = Color(0xff4c6ef5);
 const bg = Color(0xff252c35);
 const _accentRgb = RgbColor(0x4c, 0x6e, 0xf5);
-const st = StudentStyle(slug: 'arisu', accent: accent, bg: bg);
+const st = StudentStyle(slug: 'kasa_suzu', accent: accent, bg: bg);
 
 Grid gridOf(List<String> rows, {int cols = 60, List<int>? cursor}) =>
     Grid()..apply({
@@ -197,7 +197,7 @@ void main() {
           '${' ' * 20}Pursuing goal (2m)',
     ], cols: 120);
     const codex = StudentStyle(
-      slug: 'yuuka',
+      slug: 'kasa_hasu',
       accent: accent,
       bg: bg,
       codex: true,
@@ -227,7 +227,7 @@ void main() {
       '  Fable 5.1 1M │ main │ kasaterm │ 42% │ xhigh',
     ], cols: 60);
     const codex = StudentStyle(
-      slug: 'yuuka',
+      slug: 'kasa_hasu',
       accent: accent,
       bg: bg,
       codex: true,
@@ -263,7 +263,7 @@ void main() {
         'cursor': [0, 2],
       });
     const codex = StudentStyle(
-      slug: 'yuuka',
+      slug: 'kasa_hasu',
       accent: accent,
       bg: bg,
       codex: true,
@@ -307,7 +307,7 @@ void main() {
         'cursor': [0, 2],
       });
     const codex = StudentStyle(
-      slug: 'yuuka',
+      slug: 'kasa_hasu',
       accent: accent,
       bg: bg,
       codex: true,
@@ -390,7 +390,7 @@ void main() {
         'cursor': [0, 2],
       });
     const codex = StudentStyle(
-      slug: 'yuuka',
+      slug: 'kasa_hasu',
       accent: accent,
       bg: bg,
       codex: true,
@@ -690,8 +690,8 @@ void pinnedTests() {
 void historyTests() {
   test('지난 줄에도 프롬프트 띠·프사 자리표 지우기·배너 치환이 입혀진다', () {
     const named = StudentStyle(
-      slug: 'arisu',
-      name: '아리스',
+      slug: 'kasa_suzu',
+      name: '스즈',
       accent: accent,
       bg: bg,
     );
@@ -718,7 +718,7 @@ void historyTests() {
     expect(lines[1].last.bg, isA<DefaultColor>());
     expect(slots.single.motion, 'idle');
     expect(slots.single.row, 2);
-    expect(text(lines[2]), contains('아리스'));
+    expect(text(lines[2]), contains('스즈'));
     expect(text(lines[3]).contains('█'), isFalse);
     // 지난 줄 슬롯은 합칠 때 그대로, 살아 있는 화면 슬롯은 지난 줄 수만큼 내려간다.
     final live = restyleClaude(

@@ -12,7 +12,7 @@ import 'package:kasaterm_mobile/term_session.dart';
 
 import 'mobile_terminal_qa_test.dart' show loadFonts;
 
-const _pane = Pane(id: '%7', name: '세이아', title: '', status: 'idle', window: 0, cwd: '/', harness: 'claude', surfaceKey: 'sk');
+const _pane = Pane(id: '%7', name: '츠유', title: '', status: 'idle', window: 0, cwd: '/', harness: 'claude', surfaceKey: 'sk');
 
 String _said(String role, String text, String at) => '${jsonEncode({
       'type': role,

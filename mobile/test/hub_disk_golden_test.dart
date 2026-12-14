@@ -20,7 +20,7 @@ http.Response _answer(http.Request req) {
     body = [
       {
         'id': '%1',
-        'name': '아리스',
+        'name': '스즈',
         'title': '디스크 지키기',
         'status': 'working',
         'window': 0,

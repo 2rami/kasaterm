@@ -22,7 +22,7 @@ String challenge({String nonce = '00112233445566778899aabbccddeeff', bool legacy
   'nonce': nonce,
   'account': 'tester',
   'device': 'dev_book',
-  'student': '유우카',
+  'student': '하스',
   'pane': '%3',
   'cwd': '/Users/kasa/repo',
   'command': legacy ? 'kasaterm-cli op run -e DB=op://kasaterm-agents/db/password -- psql' : 'kasaterm-cli secret run -e DB=keychain://db.example#deploy -- psql',
@@ -88,7 +88,7 @@ void main() {
     final a = Approval.fromJson(secretPending())!;
     expect(a.isSecret, isTrue);
     expect(a.secretValid, isTrue);
-    expect(a.student, '유우카');
+    expect(a.student, '하스');
     expect(a.pane, '%3');
     expect(a.cwd, '/Users/kasa/repo');
     expect(a.refs, ['keychain://db.example#deploy']);

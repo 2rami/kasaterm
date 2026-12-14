@@ -212,7 +212,7 @@ pub fn stamp_tag(
         Some(cur) if cur == want => return Ok(false),
         // 학생 이름이 아닌 태그 = 사용자 지정 — 존중.
         //
-        // ⚠️ **첫 토막**으로 본다. 태그가 `우사기 #account-theme` 처럼 두 낱말이
+        // ⚠️ **첫 토막**으로 본다. 태그가 `바다 #account-theme` 처럼 두 낱말이
         // 되면서, 값 전체로 대조하면 우리가 방금 찍은 것도 「사용자 지정」으로
         // 읽혀 그 세션은 영영 갱신이 멈춘다.
         Some(cur) if !students.contains(cur.split(' ').next().unwrap_or_default()) => {
@@ -231,7 +231,7 @@ pub fn stamp_tag(
 /// `/resume` 행 설명줄에 세울 태그 값 — `<학생>` 또는 `<학생> #<세션이름>`.
 ///
 /// claude 는 이 값을 `#<값>` 으로 렌더하므로, 두 번째 `#` 을 **값 안에** 넣어야
-/// `#우사기 #account-theme` 처럼 둘 다 태그로 선다(실측 2026-08-27). 태그 라인을
+/// `#바다 #account-theme` 처럼 둘 다 태그로 선다(실측 2026-08-27). 태그 라인을
 /// 두 개 append 하는 길은 안 된다 — 마지막 것만 그려져 **학생 이름이 사라진다**.
 ///
 /// 세션 이름의 공백은 하이픈으로 바꾼다. 그대로 두면 `#account theme` 이
@@ -315,8 +315,8 @@ fn load_bindings(path: &Path) -> HashMap<String, String> {
 /// `stamp_tag` 가 「이 태그는 우리가 찍은 것인가, 사용자가 손수 붙인 것인가」를 이
 /// 집합으로 가른다. 활성 명단만 담으면 테마를 갈아탄 순간 옛 캐릭터 이름이 집합
 /// 밖으로 나가고, 그 태그가 사용자 지정으로 오인돼 **영영 갱신되지 않는다**
-/// (2026-08-27 실측: 배정이 아리스로 바뀐 세션의 /resume 행에 옛 테마 페이몬 얼굴이
-/// 붙은 채 굳어 있었다 — 태그는 `페이몬`, 바인딩은 `아리스`).
+/// (2026-08-27 실측: 배정이 스즈로 바뀐 세션의 /resume 행에 옛 테마 달솔 얼굴이
+/// 붙은 채 굳어 있었다 — 태그는 `달솔`, 바인딩은 `스즈`).
 fn student_names() -> HashSet<String> {
     names_from_rosters(&crate::character::all_rosters())
 }
@@ -366,7 +366,7 @@ mod tests {
     }
 
     fn students() -> HashSet<String> {
-        ["시로코", "프라나"].into_iter().map(String::from).collect()
+        ["시오", "키리"].into_iter().map(String::from).collect()
     }
 
     #[test]
@@ -415,24 +415,24 @@ mod tests {
         let p = d.join(format!("{SID}.jsonl"));
         std::fs::write(&p, team_line("kt-room-abcd")).unwrap();
         // 첫 스탬프 → tag 라인 append.
-        assert!(stamp_tag(&p, SID, "시로코", &students(), None).unwrap());
+        assert!(stamp_tag(&p, SID, "시오", &students(), None).unwrap());
         let body = std::fs::read_to_string(&p).unwrap();
         assert!(body.contains("\"type\":\"tag\""));
-        assert!(body.contains("\"tag\":\"시로코\""));
+        assert!(body.contains("\"tag\":\"시오\""));
         // 같은 값 재실행 = 무쓰기(멱등).
-        assert!(!stamp_tag(&p, SID, "시로코", &students(), None).unwrap());
+        assert!(!stamp_tag(&p, SID, "시오", &students(), None).unwrap());
         // 바인딩이 바뀌면(학생 이름 태그) 갱신 append — 마지막 태그가 이긴다.
-        assert!(stamp_tag(&p, SID, "프라나", &students(), None).unwrap());
+        assert!(stamp_tag(&p, SID, "키리", &students(), None).unwrap());
         assert_eq!(
             current_tag(&p, std::fs::metadata(&p).unwrap().len()).unwrap().as_deref(),
-            Some("프라나")
+            Some("키리")
         );
         // 사용자 지정 태그(학생 이름 아님)는 안 덮는다.
         let user = serde_json::json!({"type":"tag","tag":"내태그","sessionId":SID});
         let mut f = std::fs::OpenOptions::new().append(true).open(&p).unwrap();
         f.write_all(format!("{user}\n").as_bytes()).unwrap();
         drop(f);
-        assert!(!stamp_tag(&p, SID, "시로코", &students(), None).unwrap());
+        assert!(!stamp_tag(&p, SID, "시오", &students(), None).unwrap());
     }
 
     /// `/rename` 한 창은 그 이름도 태그에 실린다 — 요약 제목만으로는 어느 창인지
@@ -442,38 +442,38 @@ mod tests {
         let d = tmpdir("tag-rename");
         let p = d.join(format!("{SID}.jsonl"));
         std::fs::write(&p, team_line("kt-room-abcd")).unwrap();
-        assert!(stamp_tag(&p, SID, "시로코", &students(), Some("account theme")).unwrap());
+        assert!(stamp_tag(&p, SID, "시오", &students(), Some("account theme")).unwrap());
         assert_eq!(
             current_tag(&p, std::fs::metadata(&p).unwrap().len()).unwrap().as_deref(),
-            Some("시로코 #account-theme"),
+            Some("시오 #account-theme"),
             "공백은 하이픈으로 — 안 그러면 화면에서 두 낱말로 갈린다"
         );
         // 우리가 찍은 두 낱말 태그를 「사용자 지정」으로 오해하면 그 세션은 영영
         // 갱신이 멈춘다 — 첫 토막으로 가르는지 본다.
-        assert!(!stamp_tag(&p, SID, "시로코", &students(), Some("account theme")).unwrap());
-        assert!(stamp_tag(&p, SID, "시로코", &students(), Some("딴이름")).unwrap());
+        assert!(!stamp_tag(&p, SID, "시오", &students(), Some("account theme")).unwrap());
+        assert!(stamp_tag(&p, SID, "시오", &students(), Some("딴이름")).unwrap());
         assert_eq!(
             current_tag(&p, std::fs::metadata(&p).unwrap().len()).unwrap().as_deref(),
-            Some("시로코 #딴이름")
+            Some("시오 #딴이름")
         );
         // 사용자 지정 태그는 두 낱말 규칙에서도 존중된다.
         let user = serde_json::json!({"type":"tag","tag":"내태그 #뭐시기","sessionId":SID});
         let mut f = std::fs::OpenOptions::new().append(true).open(&p).unwrap();
         f.write_all(format!("{user}\n").as_bytes()).unwrap();
         drop(f);
-        assert!(!stamp_tag(&p, SID, "시로코", &students(), Some("account theme")).unwrap());
+        assert!(!stamp_tag(&p, SID, "시오", &students(), Some("account theme")).unwrap());
     }
 
     #[test]
     fn tag_value_shapes() {
-        assert_eq!(tag_value("우사기", None), "우사기");
-        assert_eq!(tag_value("우사기", Some("  ")), "우사기");
+        assert_eq!(tag_value("바다", None), "바다");
+        assert_eq!(tag_value("바다", Some("  ")), "바다");
         // 이름을 학생 이름 그대로 붙인 창은 같은 말을 두 번 하지 않는다.
-        assert_eq!(tag_value("우사기", Some("우사기")), "우사기");
-        assert_eq!(tag_value("모모이", Some("sidebar")), "모모이 #sidebar");
+        assert_eq!(tag_value("바다", Some("바다")), "바다");
+        assert_eq!(tag_value("니지", Some("sidebar")), "니지 #sidebar");
         assert_eq!(
-            tag_value("케이", Some("터미널 미러링 데몬 pty")),
-            "케이 #터미널-미러링-데몬-pty"
+            tag_value("이토", Some("터미널 미러링 데몬 pty")),
+            "이토 #터미널-미러링-데몬-pty"
         );
     }
 
@@ -489,13 +489,13 @@ mod tests {
         std::fs::write(&plain, "{\"type\":\"user\"}\n").unwrap();
         let agent = proj.join("agent-abc123.jsonl");
         std::fs::write(&agent, team_line("kt-room-abcd")).unwrap();
-        let bindings: HashMap<String, String> = [(SID.to_string(), "시로코".to_string())].into();
+        let bindings: HashMap<String, String> = [(SID.to_string(), "시오".to_string())].into();
         // 바인딩 세션 = 패치+태그(1건 변경), 무팀·무바인딩 세션 = 무변경,
         // agent-*.jsonl = 제외.
         assert_eq!(sweep_projects_root(&d, &bindings, &students()), 1);
         let body = std::fs::read_to_string(&bound).unwrap();
         assert!(!body.contains("\"teamName\""));
-        assert!(body.contains("\"tag\":\"시로코\""));
+        assert!(body.contains("\"tag\":\"시오\""));
         assert!(!std::fs::read_to_string(&plain).unwrap().contains("tag"));
         assert!(std::fs::read_to_string(&agent).unwrap().contains("\"teamName\""));
     }
@@ -517,9 +517,9 @@ mod tests {
         // 둘째 바퀴 = 파일도 바인딩도 그대로 → 건너뛴다.
         assert_eq!(sweep_projects_root(&d, &none, &students()), 0);
         // 바인딩이 새로 생기면 같은 파일이라도 다시 봐서 태그를 찍는다.
-        let bound: HashMap<String, String> = [(SID.to_string(), "프라나".to_string())].into();
+        let bound: HashMap<String, String> = [(SID.to_string(), "키리".to_string())].into();
         assert_eq!(sweep_projects_root(&d, &bound, &students()), 1);
-        assert!(std::fs::read_to_string(&path).unwrap().contains("\"tag\":\"프라나\""));
+        assert!(std::fs::read_to_string(&path).unwrap().contains("\"tag\":\"키리\""));
     }
 
     #[cfg(unix)]
@@ -534,7 +534,7 @@ mod tests {
         let c = std::ffi::CString::new(p.to_str().unwrap()).unwrap();
         unsafe { libc::utimes(c.as_ptr(), times.as_ptr()) };
         assert!(patch_file(&p).unwrap());
-        assert!(stamp_tag(&p, SID, "시로코", &students(), None).unwrap());
+        assert!(stamp_tag(&p, SID, "시오", &students(), None).unwrap());
         let m = std::fs::metadata(&p).unwrap().modified().unwrap();
         let secs = m.duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
         assert_eq!(secs, 1_600_000_000);
@@ -544,14 +544,14 @@ mod tests {
     /// 오인돼 영영 안 갈린다(2026-08-27 실측). 합집합인 것이 그 방어다.
     #[test]
     fn names_come_from_every_roster_not_just_the_active_one() {
-        let blue = serde_json::json!({ "leader": { "name": "아리스" }, "members": [{ "name": "시로코" }] });
-        let genshin = serde_json::json!({ "members": [{ "name": "페이몬" }, { "name": "호두" }] });
-        let names = names_from_rosters(&[blue.clone(), genshin.clone()]);
-        for n in ["아리스", "시로코", "페이몬", "호두"] {
+        let blue = serde_json::json!({ "leader": { "name": "스즈" }, "members": [{ "name": "시오" }] });
+        let orchard = serde_json::json!({ "members": [{ "name": "달솔" }, { "name": "밤솔" }] });
+        let names = names_from_rosters(&[blue.clone(), orchard.clone()]);
+        for n in ["스즈", "시오", "달솔", "밤솔"] {
             assert!(names.contains(n), "{n} 이 빠졌다 — 합집합이 아니다");
         }
-        // 활성 명단만 보던 옛 동작이면 이쪽이 비어 페이몬을 남의 태그로 오인한다.
-        assert!(!names_from_rosters(&[blue]).contains("페이몬"));
+        // 활성 명단만 보던 옛 동작이면 이쪽이 비어 달솔을 남의 태그로 오인한다.
+        assert!(!names_from_rosters(&[blue]).contains("달솔"));
     }
 
 }

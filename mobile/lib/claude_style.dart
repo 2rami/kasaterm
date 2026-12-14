@@ -79,7 +79,7 @@ class StudentStyle {
   /// 도트 파일명의 학생 슬러그 — 없으면 색만 입힌다.
   final String? slug;
 
-  /// 표시 이름(「아리스」) — 시작 배너의 제목·환영문에 들어간다.
+  /// 표시 이름(「스즈」) — 시작 배너의 제목·환영문에 들어간다.
   final String? name;
   final String? userName;
   final Color accent;

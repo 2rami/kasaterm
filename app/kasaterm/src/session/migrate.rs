@@ -449,7 +449,7 @@ impl App {
             .filter(|c| !c.is_empty());
         // 출발 전에 이 학생의 정체를 **이 기계에도** 못박는다(바인딩+수동 표식) —
         // 돌아왔을 때의 복원·명단 검사가 개명하지 못하게. 도착지 쪽은 워커의
-        // repersona 가 sid 를 실어 같은 못박기를 한다(2026-08-31 시로코→케이 실측).
+        // repersona 가 sid 를 실어 같은 못박기를 한다(2026-08-31 시오→이토 실측).
         if let (Some(s), Some(ch)) = (&sid, &character) {
             let _ = kasa_characters::character::bind_session_character(s, ch);
             if !crate::verification_run() { kasa_characters::character::mark_manual_pick(s); }
@@ -799,7 +799,7 @@ impl App {
         };
         // sid — 이사로 나간 pane 은 이 창이 기억하지만, **원격에서 태어난 학생**의
         // 거울은 모른다(bind-transcript 는 몸통이 있는 기계에서만 돈다). 그때는 그
-        // 기계에 묻는다(2026-09-02 코유키 감사 — 전엔 「sid 없음」으로 거부해 손으로
+        // 기계에 묻는다(2026-09-02 시라유키 감사 — 전엔 「sid 없음」으로 거부해 손으로
         // bind-transcript 를 해야 했다). 얻은 값은 기억해 둔다 — 다음 시도·저장에.
         let local_sid = self.pane_claude_sid.get(pid).cloned();
         let fetched = if local_sid.is_none() {
@@ -954,7 +954,7 @@ impl App {
         }
         // 데려온 학생은 **같은 캐릭터로** 앉힌다 — pending 없이 배정을 돌리면
         // 랜덤 풀에서 새 학생이 뽑혀, 몸(대화)은 그대로인데 이름·얼굴이 바뀐다
-        // (2026-08-31 실측: 시로코가 이사 왕복 뒤 케이로 둔갑 — 이 줄이 주사위였다).
+        // (2026-08-31 실측: 시오가 이사 왕복 뒤 이토로 둔갑 — 이 줄이 주사위였다).
         // pending 은 명시 지정이라 중복이어도 존중된다(assign_character_env 규칙).
         let prior_character = self.ws.lock().unwrap().pane_character.get(pid).cloned();
         if let Some(ref ch) = prior_character {

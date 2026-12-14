@@ -2761,7 +2761,7 @@ mod tests {
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as u64;
         let open = |nonce: &str| serde_json::json!({"kind": "secret", "challenge": serde_json::json!({
             "v": 1, "kind": "keychain.read", "nonce": nonce, "account": "tester", "device": desk["device_id"],
-            "student": "유우카", "pane": "%3", "cwd": "/repo", "command": "kasaterm-cli secret read keychain://svc#me",
+            "student": "하스", "pane": "%3", "cwd": "/repo", "command": "kasaterm-cli secret read keychain://svc#me",
             "refs": ["keychain://svc#me"], "exp": now + 60_000}).to_string()});
         let (status, created) = post(addr, "/relay/approvals", Some(desk_token), open("0123456789abcdef0123456789abcdef")).await;
         assert_eq!(status, 200, "{created}");

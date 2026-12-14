@@ -39,7 +39,7 @@ class IdentityTests(unittest.TestCase):
                 queries.append(parse_qs(urlparse(self.path).query))
                 self.send_response(200)
                 self.end_headers()
-                self.wfile.write(json.dumps({"character": "코하루", "persona": "너는 코하루.", "slug": "koharu", "launch_token": str(len(queries))}).encode())
+                self.wfile.write(json.dumps({"character": "코사메", "persona": "너는 코사메.", "slug": "kasa_kosame", "launch_token": str(len(queries))}).encode())
             def log_message(self, *args):
                 pass
         server = HTTPServer(("127.0.0.1", 0), Handler)
@@ -50,15 +50,15 @@ class IdentityTests(unittest.TestCase):
                 root = Path(tmp)
                 (root / "socket.mcp_port").write_text(str(server.server_port))
                 env = dict(os.environ, KASATERM_PANE_ID="%test", KASATERM_SOCKET_PATH=str(root / "socket.sock"),
-                           KASASPACE_MCP_PORT="1", KASATERM_CHARACTER="모모이", KASATERM_PERSONA="너는 모모이.")
+                           KASASPACE_MCP_PORT="1", KASATERM_CHARACTER="니지", KASATERM_PERSONA="너는 니지.")
                 for harness, args in [("codex", ["resume", SID]), ("claude", ["--resume", SID])]:
                     result = subprocess.run(["python3", str(SCRIPT), harness, str(root), "old", *args],
                                             env=env, capture_output=True, text=True, check=True)
                     target = Path(result.stdout.strip())
                     self.assertEqual(target.parent, root)
-                    self.assertEqual((target / "character").read_text(encoding="utf-8"), "코하루")
-                    self.assertEqual((target / "persona").read_text(encoding="utf-8"), "너는 코하루.")
-                    self.assertIn("너는 코하루.", (target / "append.md").read_text(encoding="utf-8"))
+                    self.assertEqual((target / "character").read_text(encoding="utf-8"), "코사메")
+                    self.assertEqual((target / "persona").read_text(encoding="utf-8"), "너는 코사메.")
+                    self.assertIn("너는 코사메.", (target / "append.md").read_text(encoding="utf-8"))
                     self.assertIn("전체 시스템 지침은 아니에요", (target / "append.md").read_text(encoding="utf-8"))
                     marker = json.loads((root / "instruction-_test.json").read_text())
                     self.assertEqual(marker["path"], str(target / "append.md"))
@@ -84,7 +84,7 @@ class IdentityTests(unittest.TestCase):
     def test_unreachable_identity_does_not_launch_with_stale_persona(self):
         with tempfile.TemporaryDirectory(prefix="kasaterm-identity-fail-") as tmp:
             env = dict(os.environ, KASATERM_PANE_ID="%test", KASATERM_SOCKET_PATH=str(Path(tmp) / "missing.sock"),
-                       KASASPACE_MCP_PORT="0", KASATERM_PERSONA="너는 모모이.")
+                       KASASPACE_MCP_PORT="0", KASATERM_PERSONA="너는 니지.")
             result = subprocess.run(["python3", str(SCRIPT), "codex", tmp, "", "resume", SID],
                                     env=env, capture_output=True, text=True)
             self.assertNotEqual(result.returncode, 0)

@@ -9,7 +9,7 @@ use super::test_support::{ext_session, wait_rev};
 /// and `D;<exit>` (command end). Accumulated by the reader thread off the
 /// raw byte stream — vte drops OSC 133, so we sniff it like OSC 777/1337.
 /// Exposed over the `/blocks` HTTP endpoint to render Warp-style command
-/// blocks in the arona GUI. `output` is the raw C..D byte run (ANSI kept).
+/// blocks in the web view GUI. `output` is the raw C..D byte run (ANSI kept).
 #[derive(Clone, Debug)]
 pub struct CommandBlock {
     pub id: u64,

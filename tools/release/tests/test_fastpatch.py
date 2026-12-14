@@ -111,7 +111,7 @@ class FakeNacho:
             return out(200, {"ok": True, "approval": dict(a)})
         consumer = body.get("consumer_machine_id")
         if parts[-1] == "resume":
-            # 아리스 계약: 소비된 것만, 같은 소비 기기·같은 해시, 7일 안, 이을 단계, 태그 부모 == 계획 커밋.
+            # 승인 계약: 소비된 것만, 같은 소비 기기·같은 해시, 7일 안, 이을 단계, 태그 부모 == 계획 커밋.
             if not a["consumed_at_ms"]:
                 return out(409, {"error": "not_consumed"})
             if consumer != self.local or consumer != a["consumed_by"]:
@@ -1847,7 +1847,7 @@ class LocalSigningRepoTests(unittest.TestCase):
         # 로컬 dmg 검증·appcast 는 그림이 필요 없다.
         self.assertIn("lfs: false", msi)
         self.assertIn("uses: ./.github/actions/lfs-pull", msi)
-        self.assertIn("skip: mobile/ web/arona-ui/character-src/", msi)
+        self.assertIn("skip: mobile/ web/workspace-ui/character-src/", msi)
         self.assertLess(msi.index("Fetch LFS assets for the Windows build"), msi.index("Build and verify Windows packages"))
         # 받는 곳은 GitHub LFS 가 아니라 .lfsconfig 의 미니 LFS 서버다(자세한 계약은 test_mini_lfs). 로컬 dmg 검증은 안 받는다.
         fetch = dmg[dmg.index("- name: Fetch LFS assets for the CI mac build"):dmg.index("- name: Rust toolchain")]
@@ -1888,14 +1888,14 @@ class LocalSigningRepoTests(unittest.TestCase):
 
     def test_the_lfs_folders_the_windows_build_skips_are_really_unused_by_it(self):
         # 빼는 폴더가 Windows 굽기에 쓰이면 그림이 포인터로 들어가 빈칸이 된다 — 굽기가 읽는 자리에서 그 이름을 찾는다.
-        for rel in ("scripts/windows/package.ps1", "web/arona-ui/package.json", "web/arona-ui/vite.config.ts"):
+        for rel in ("scripts/windows/package.ps1", "web/workspace-ui/package.json", "web/workspace-ui/vite.config.ts"):
             text = (REPO / rel).read_text()
             self.assertNotIn("character-src", text, rel)
             self.assertNotIn("mobile/", text, rel)
         for path in list((REPO / "app").rglob("*.rs")) + list((REPO / "crates").rglob("*.rs")):
             for m in re.finditer(r'include_bytes!\(\s*(?:concat!\(\s*)?"([^"]+)"', path.read_text(errors="ignore")):
                 target = os.path.normpath(os.path.join(path.parent.relative_to(REPO), m.group(1)))
-                self.assertFalse(target.startswith(("mobile/", "web/arona-ui/character-src/")), f"{path}: {target}")
+                self.assertFalse(target.startswith(("mobile/", "web/workspace-ui/character-src/")), f"{path}: {target}")
 
     def test_the_hardened_bake_signs_every_listed_piece_with_runtime_and_timestamp(self):
         for rel in macsign.HARDENED_SIGNED:

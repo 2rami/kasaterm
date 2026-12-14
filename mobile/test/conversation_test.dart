@@ -27,7 +27,7 @@ Map<String, Object?> assistant(List<Object> blocks) => {
 void main() {
   test('all emitted report states retain the sender in live, queued, Codex and archived history', () {
     for (final mark in ['완료', '실패', '막힘', '재시작 필요', '승인 필요']) {
-      final report = '[$mark] 시즈코(%13) — 끝난 것: 검사 완료.\n남은 것: 최종 판단.';
+      final report = '[$mark] 시모(%13) — 끝난 것: 검사 완료.\n남은 것: 최종 판단.';
       final events = [
         user(report),
         {'type':'queue-operation', 'operation':'enqueue', 'content':report},
@@ -41,7 +41,7 @@ void main() {
           c.apply(lines([event]), reset:true, next:100);
           final bubble = c.items.whereType<ChatBubble>().single;
           expect(bubble.mine, isFalse, reason:'$mark: $event');
-          expect(bubble.from, '시즈코');
+          expect(bubble.from, '시모');
           expect(bubble.via, '$mark 보고');
           expect(bubble.text, '끝난 것: 검사 완료.\n남은 것: 최종 판단.');
           expect(c.echoes, contains(echo));
@@ -51,28 +51,28 @@ void main() {
       expect(relayedMessage('[$mark] 표시만 적은 말'), isNull);
       expect(relayedMessage('[$mark] 사람(13번) — 일반 문장'), isNull);
     }
-    expect(relayedMessage('[미정] 시즈코(%13) — 알 수 없는 표식'), isNull);
-    final remote = relayedMessage('⟦유즈@맥미니⟧ 다른 기기에서');
-    expect((remote?.name, remote?.via, remote?.body), ('유즈', '맥미니 쪽지', '다른 기기에서'));
-    expect(relayedMessage('승인 필요 시즈코(%13) — 괄호 없는 표식'), isNull);
+    expect(relayedMessage('[미정] 시모(%13) — 알 수 없는 표식'), isNull);
+    final remote = relayedMessage('⟦나기@맥미니⟧ 다른 기기에서');
+    expect((remote?.name, remote?.via, remote?.body), ('나기', '맥미니 쪽지', '다른 기기에서'));
+    expect(relayedMessage('승인 필요 시모(%13) — 괄호 없는 표식'), isNull);
   });
 
   test('queued tell and Codex delivery retain the sender without settling my echo', () {
     final c = Conversation();
     final echo = c.echo('report');
     c.apply(lines([
-      {'type':'queue-operation','operation':'enqueue','content':'⟦유즈⟧ report'},
+      {'type':'queue-operation','operation':'enqueue','content':'⟦나기⟧ report'},
       {'type':'queue-operation','operation':'enqueue','content':'my words'},
-      {'type':'event_msg','payload':{'type':'user_message','message':'⟦아로나⟧ report'}},
+      {'type':'event_msg','payload':{'type':'user_message','message':'⟦쿠모⟧ report'}},
     ]), reset: true, next: 10);
     final bubbles = c.items.cast<ChatBubble>();
     expect(bubbles.map((b) => b.mine), [false, true, false]);
-    expect(bubbles.map((b) => b.from), ['유즈', null, '아로나']);
+    expect(bubbles.map((b) => b.from), ['나기', null, '쿠모']);
     expect(bubbles.first.queued, isTrue);
     expect(bubbles.first.text, 'report');
     expect(c.echoes, contains(echo));
     c.apply(lines([{'type':'queue-operation','operation':'remove'}]), reset:false, next:20);
-    expect(bubbles.first.from, '유즈');
+    expect(bubbles.first.from, '나기');
     expect(bubbles.first.queued, isFalse);
   });
 
@@ -226,7 +226,7 @@ void main() {
           'content': '끝나면 커밋',
           'timestamp': '2026-09-25T01:01:00Z',
         },
-        user('<teammate-message teammate_id="유즈">다 했어요</teammate-message>'),
+        user('<teammate-message teammate_id="나기">다 했어요</teammate-message>'),
         assistant([
           {
             'type': 'tool_use',
@@ -247,7 +247,7 @@ void main() {
     expect((c.items[1] as ChatOutput).text, 'Set model to Opus');
     final queued = c.items[2] as ChatBubble;
     expect(queued.queued, isTrue);
-    expect((c.items[3] as ChatBubble).from, '유즈');
+    expect((c.items[3] as ChatBubble).from, '나기');
     expect((c.items[3] as ChatBubble).via, '쪽지');
     expect(groupRows(c.items).whereType<ChatAnswered>(), isEmpty);
 
@@ -461,12 +461,12 @@ void main() {
       return m == null ? null : '${m.name}|${m.via}|${m.body}';
     }
 
-    expect(who('⟦아즈사⟧ 폰 판 구워서 올려'), '아즈사|쪽지|폰 판 구워서 올려');
+    expect(who('⟦나래⟧ 폰 판 구워서 올려'), '나래|쪽지|폰 판 구워서 올려');
     expect(
-      who('\n\n<pasted_content id="95ad">\n⟦유우카⟧ 나쵸 쪽 답\n둘째 줄\n</pasted_content id="95ad">\n'),
-      '유우카|쪽지|나쵸 쪽 답\n둘째 줄',
+      who('\n\n<pasted_content id="95ad">\n⟦하스⟧ 나쵸 쪽 답\n둘째 줄\n</pasted_content id="95ad">\n'),
+      '하스|쪽지|나쵸 쪽 답\n둘째 줄',
     );
-    expect(who('[완료] 코유키(%0) — 카사넷 끝'), '코유키|완료 보고|카사넷 끝');
+    expect(who('[완료] 시라유키(%0) — 카사넷 끝'), '시라유키|완료 보고|카사넷 끝');
     expect(who('[완료] 표시만 친 사람 말'), isNull);
     expect(who('사람 말'), isNull);
   });
@@ -481,7 +481,7 @@ void main() {
     const start = 'Kasaterm: read `kasaterm-cli guide TOPIC` once when needed: collab.';
     expect(who('폰 알림 고쳐\n\n둘째 문단\n\n$start\n\n$hint'), '카사텀|맡긴 일|폰 알림 고쳐\n\n둘째 문단');
     expect(who('폰 알림 고쳐\n\n$hint'), '카사텀|맡긴 일|폰 알림 고쳐');
-    expect(who('⟦아로나⟧ 일\n\n$hint'), startsWith('아로나|쪽지|'));
+    expect(who('⟦쿠모⟧ 일\n\n$hint'), startsWith('쿠모|쪽지|'));
     expect(who('$hint\n\n사람 말'), isNull);
     expect(who(hint), isNull);
   });
@@ -531,7 +531,7 @@ void main() {
       dash,
       ' Do you want to proceed?',
       ' ❯ 1. Yes',
-      '   2. Yes, and always allow access to /private/tmp/yuzu/tui/work from this project',
+      '   2. Yes, and always allow access to /private/tmp/kasa_nagi/tui/work from this project',
       '   3. No',
       '',
       ' Esc to cancel · Tab to amend',
@@ -540,7 +540,7 @@ void main() {
     expect(bash.context, ['Bash command', 'rm -f nothing-here.txt', 'Remove nothing-here.txt file with force flag']);
     expect(bash.options.map((o) => o.label), [
       'Yes',
-      'Yes, and always allow access to /private/tmp/yuzu/tui/work from this project',
+      'Yes, and always allow access to /private/tmp/kasa_nagi/tui/work from this project',
       'No',
     ]);
     expect(bash.options.every((o) => o.note.isEmpty), isTrue);

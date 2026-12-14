@@ -39,8 +39,8 @@ void main() {
 
   test('unknown legacy sprites keep terminal text instead of requesting removed files', () {
     final cache = SpriteCache();
-    expect(cache.available('shiroko', 'idle'), isFalse);
-    expect(cache.frame('shiroko', 'idle', 0), isNull);
+    expect(cache.available('kasa_shio', 'idle'), isFalse);
+    expect(cache.frame('kasa_shio', 'idle', 0), isNull);
     expect(cache.available(tsuyuSlug, 'idle'), isTrue);
     expect(cache.available(ameSlug, 'idle'), isTrue);
     expect(originalCharacterAssets['kasa_sky'], originalCharacterAssets[tsuyuSlug]);
@@ -64,7 +64,7 @@ void main() {
   });
 
   testWidgets('unknown portraits show a neutral fallback', (tester) async {
-    await tester.pumpWidget(const MaterialApp(home: StudentFace(slug: 'shiroko')));
+    await tester.pumpWidget(const MaterialApp(home: StudentFace(slug: 'kasa_shio')));
     await tester.pumpAndSettle();
     expect(find.byIcon(Icons.person_outline), findsOneWidget);
     expect(tester.takeException(), isNull);

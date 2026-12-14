@@ -176,7 +176,7 @@ impl App {
             return;
         }
         eprintln!("[autonotify] 데스크톱 알림 발사");
-        crate::chrome::notify_desktop("아리스 프로브", "알림 아이콘 경로 확인", None, None, None);
+        crate::chrome::notify_desktop("스즈 프로브", "알림 아이콘 경로 확인", None, None, None);
     }
     /// `KASATERM_AUTOEXPANDCLICK="<방idx>"` (+ `_MS`) — 그 방의 **펼치기 버튼**을
     /// 진짜로 누른다. `"2:body"` 는 같은 카드의 이름줄, `"2:dots"` 는 버튼 바로
@@ -484,7 +484,7 @@ impl App {
         eprintln!("[autoconfirm] confirm_or_close_window -> raised={raised}");
     }
     /// Headless 학생 교체 확인 repro: `KASATERM_AUTOSWAPCONFIRM_MS` 뒤에 카드를
-    /// 띄운다. `_TO=<학생>`(기본 은랑), `_FRESH=1` 이면 이어붙일 대화가 없는 판.
+    /// 띄운다. `_TO=<학생>`(기본 노을), `_FRESH=1` 이면 이어붙일 대화가 없는 판.
     ///
     /// 실제 경로(`ask_or_repersona`)를 태울 수 없는 이유는 계정 카드와 같다 —
     /// 헤드리스에는 claude 가 도는 pane 이 없어 늘 「묻지 않고 바로」로 갈린다.
@@ -505,7 +505,7 @@ impl App {
         if Instant::now() < due || FIRED.swap(true, Ordering::SeqCst) {
             return;
         }
-        let to = std::env::var("KASATERM_AUTOSWAPCONFIRM_TO").unwrap_or_else(|_| "은랑".into());
+        let to = std::env::var("KASATERM_AUTOSWAPCONFIRM_TO").unwrap_or_else(|_| "노을".into());
         let resumable = std::env::var_os("KASATERM_AUTOSWAPCONFIRM_FRESH").is_none();
         eprintln!("[autoswapconfirm] to={to} resumable={resumable}");
         self.character_swap_confirm = Some(crate::session::PendingCharacterSwap {
@@ -2854,13 +2854,13 @@ impl App {
         if crate::verification_run() && matches!(preview.as_str(), "mirrors" | "rooms") {
             self.info.view = crate::info::InfoSnap {
                 panes: vec![
-                    crate::info::PaneGroup { pane: "%0".into(), label: "코하루".into(),
+                    crate::info::PaneGroup { pane: "%0".into(), label: "코사메".into(),
                         shell: "zsh".into(), shell_pid: 123, ..Default::default() },
-                    crate::info::PaneGroup { pane: "%1".into(), label: "미도리".into(),
+                    crate::info::PaneGroup { pane: "%1".into(), label: "아사히".into(),
                         machine: Some("맥미니".into()), active: true,
                         session: "아주 긴 세션 제목이 있어도 실행하는 기기 이름은 남아야 해요".into(),
                         cwd: "/workspace/remote-project".into(), ..Default::default() },
-                    crate::info::PaneGroup { pane: "%2".into(), label: "유우카".into(),
+                    crate::info::PaneGroup { pane: "%2".into(), label: "하스".into(),
                         machine: Some("맥북".into()), ..Default::default() },
                 ], ..Default::default()
             };
@@ -2868,16 +2868,16 @@ impl App {
             if preview == "rooms" {
                 use crate::info::{PaneGroup, ProcKind, ProcRow};
                 self.info.view.panes = vec![
-                    PaneGroup { pane: "%0".into(), label: "코하루".into(),
+                    PaneGroup { pane: "%0".into(), label: "코사메".into(),
                         window: 0, window_label: "앱 개발".into(),
                         session: "복원 입력 수정".into(), shell: "zsh".into(), shell_pid: 120,
                         rows: vec![ProcRow { pid: 121, name: "codex".into(),
                             kind: ProcKind::Codex, ..Default::default() }], ..Default::default() },
-                    PaneGroup { pane: "%2".into(), label: "하치와레".into(),
+                    PaneGroup { pane: "%2".into(), label: "별솔".into(),
                         window: 0, window_label: "앱 개발".into(),
                         machine: Some("맥북".into()), active: true,
                         session: "브라우저 연동".into(), ..Default::default() },
-                    PaneGroup { pane: "%1".into(), label: "아즈사".into(),
+                    PaneGroup { pane: "%1".into(), label: "나래".into(),
                         window: 1, window_label: "브랜딩".into(),
                         session: "브랜딩 화면".into(), shell: "zsh".into(), shell_pid: 130,
                         rows: vec![ProcRow { pid: 131, name: "claude".into(),
@@ -2888,7 +2888,7 @@ impl App {
                     closed: 0, web_shells: Vec::new(), link: Default::default(),
                     mirrored: vec![crate::state::MachinesColRow {
                         background: false, done_until_ms: None,
-                        pane: "%2".into(), remote_id: "%13".into(), name: "하치와레".into(),
+                        pane: "%2".into(), remote_id: "%13".into(), name: "별솔".into(),
                         title: "브라우저 연동".into(), status: "working".into(),
                         room: "방 1 · 브라우저".into(), remote_cwd: String::new(), closed: false,
                         rect: Some([0.0, 0.0, 1.0, 1.0]), window: Some(0), tab_of: None,
@@ -2897,7 +2897,7 @@ impl App {
                     }],
                     remote: vec![crate::state::MachinesColRow {
                         background: false, done_until_ms: None,
-                        pane: String::new(), remote_id: "%4".into(), name: "히후미".into(),
+                        pane: String::new(), remote_id: "%4".into(), name: "미나모".into(),
                         title: "모바일 연결".into(), status: "idle".into(),
                         room: "방 2 · 모바일".into(), remote_cwd: String::new(), closed: false,
                         rect: Some([0.0, 0.0, 0.6, 1.0]), window: Some(1), tab_of: None,
@@ -2905,7 +2905,7 @@ impl App {
                         error: None,
                     }, crate::state::MachinesColRow {
                         background: false, done_until_ms: None,
-                        pane: String::new(), remote_id: "%5".into(), name: "아루".into(),
+                        pane: String::new(), remote_id: "%5".into(), name: "카제".into(),
                         title: "탭 학생".into(), status: "idle".into(),
                         room: "방 2 · 모바일".into(), remote_cwd: String::new(), closed: false,
                         rect: Some([0.0, 0.0, 0.6, 1.0]), window: Some(1), tab_of: Some("%4".into()),
@@ -2913,7 +2913,7 @@ impl App {
                         error: None,
                     }, crate::state::MachinesColRow {
                         background: false, done_until_ms: None,
-                        pane: String::new(), remote_id: "%6".into(), name: "카즈사".into(),
+                        pane: String::new(), remote_id: "%6".into(), name: "호수".into(),
                         title: "옆 자리".into(), status: "waiting".into(),
                         room: "방 2 · 모바일".into(), remote_cwd: String::new(), closed: false,
                         rect: Some([0.6, 0.0, 0.4, 1.0]), window: Some(1), tab_of: None,
@@ -2923,7 +2923,7 @@ impl App {
                         // 같은 `waiting` 낱말인데 주황으로 부르지 않는 쪽 — 화면에서 둘을
                         // 나란히 놓아야 가름이 도로 무너졌을 때 눈에 띈다.
                         background: false, done_until_ms: None,
-                        pane: String::new(), remote_id: "%7".into(), name: "시로코".into(),
+                        pane: String::new(), remote_id: "%7".into(), name: "시오".into(),
                         title: "다음 지시 기다림".into(), status: "waiting".into(),
                         room: "방 3 · 방치".into(), remote_cwd: String::new(), closed: false,
                         rect: Some([0.0, 0.0, 1.0, 1.0]), window: Some(2), tab_of: None,
@@ -3373,9 +3373,9 @@ impl App {
             let Some(first) = active(self).filter(|pid| pid.starts_with('%')) else { return; };
             let add = |pane: &str, who: &str, kind: &str, text: &str| kasa_students::notes::add(pane, who, kind, text, None).map_or(0, |n| n.id);
             let ids = [
-                add(&first, "유우카", "done", "하단바에 학생 쪽지 칩을 붙였어요."),
+                add(&first, "하스", "done", "하단바에 학생 쪽지 칩을 붙였어요."),
                 add("%999", "학생", "blocked", "이 쪽지는 × 로 지워져야 해요"),
-                add(&first, "코하루", "done", "두 줄을 넘는 본문은 둘째 줄 끝이 줄임표로 잘려야 해요. 길게 이어 쓴 문장이라 폭을 넘깁니다."),
+                add(&first, "코사메", "done", "두 줄을 넘는 본문은 둘째 줄 끝이 줄임표로 잘려야 해요. 길게 이어 쓴 문장이라 폭을 넘깁니다."),
             ];
             crate::statusbar::notes::forget();
             let split = self.split_active_pane_focused(kasa_pty::SplitDir::Horizontal).is_ok();
@@ -4564,11 +4564,11 @@ impl App {
                 if let Some(outer) = self.settings_scene.return_pane().map(str::to_string) {
                     if let Ok(mut ws) = self.ws.lock() {
                         let tab_pid = ws.active_tab_pid(&outer);
-                        ws.pane_character.insert(tab_pid, "아리스".to_string());
+                        ws.pane_character.insert(tab_pid, "스즈".to_string());
                     }
                 }
                 self.chrome_dirty = true;
-                eprintln!("[autosettings] 기존 고급 커서+아리스색 시드");
+                eprintln!("[autosettings] 기존 고급 커서와 캐릭터 색 시드");
             }
             "account-usage-claude" | "account-usage-claude-expired" => {
                 let now = std::time::SystemTime::now()
@@ -5434,7 +5434,7 @@ impl App {
                 .ok()
                 .and_then(|s| s.parse::<u64>().ok())?;
             let who = std::env::var("KASATERM_AUTOTABCYCLE_STUDENT")
-                .unwrap_or_else(|_| "미도리".to_string());
+                .unwrap_or_else(|_| "아사히".to_string());
             Some((Instant::now() + std::time::Duration::from_millis(ms), who))
         });
         let Some((due, who)) = due else { return };
@@ -5516,7 +5516,7 @@ impl App {
                             // **진짜 claude 가 보내는 꼴**(`✳ 작업명`)을 만든다. 가짜
                             // claude 는 제목을 안 달아서, 이걸 안 심으면 탭 라벨의
                             // 접두 벗기기 경로가 통째로 안 돌고도 통과해 버린다.
-                            // 덤으로 형제 탭과 이름이 갈려 「둘 다 미도리」가 아니게 된다.
+                            // 덤으로 형제 탭과 이름이 갈려 「둘 다 아사히」가 아니게 된다.
                             // ⚠️두 번에 나눠 보내면 안 된다 — 셸이 첫 줄을 아직
                             // exec 하기 전이라 둘째가 **그 명령줄 안으로 빨려 들어가고**,
                             // 화면엔 printf 만 에코된 채 아무것도 안 돈다(실측).
@@ -7562,7 +7562,7 @@ impl App {
                 .ok()
                 .and_then(|s| s.parse::<u64>().ok())?;
             let who = std::env::var("KASATERM_AUTOSTUDENT")
-                .unwrap_or_else(|_| "미도리".to_string());
+                .unwrap_or_else(|_| "아사히".to_string());
             Some((Instant::now() + std::time::Duration::from_millis(ms), who))
         });
         let Some((due, who)) = due else { return };
@@ -9234,9 +9234,9 @@ impl App {
                 owner_dead: dead,
             };
             self.info.view.ports = vec![
-                row(5173, 111, "kasaterm", "kasaterm 웹터미널", "node", "코하루", false, false),
-                row(3000, 222, "kasaterm", "arona-ui", "npm", "코하루", true, false),
-                row(8080, 333, "mission-control", "Mission Control", "next-server", "유우카", true, true),
+                row(5173, 111, "kasaterm", "kasaterm 웹터미널", "node", "코사메", false, false),
+                row(3000, 222, "kasaterm", "workspace-ui", "npm", "코사메", true, false),
+                row(8080, 333, "mission-control", "Mission Control", "next-server", "하스", true, true),
                 row(4000, 444, "", "(제목 없음)", "python3", "", true, false),
             ];
             self.info.view.outside = 22;

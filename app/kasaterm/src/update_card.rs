@@ -387,8 +387,8 @@ mod tests {
         let calm = content(&ready, None, true, false);
         assert!(!calm.warn);
         assert_eq!(calm.buttons.last().map(|b| b.1), Some(Action::Relaunch));
-        let busy = content(&ready, Some("일하는 창: 아리스 외 1개"), false, false);
-        assert!(busy.warn && busy.body[0].contains("아리스 외 1개"));
+        let busy = content(&ready, Some("일하는 창: 스즈 외 1개"), false, false);
+        assert!(busy.warn && busy.body[0].contains("스즈 외 1개"));
         assert_eq!(busy.buttons.last().map(|b| b.0), Some("그래도 다시 켜기"));
         assert!(busy.body[1].contains("다시 알려"), "Windows 는 끌 때 설치하지 않는다");
         let alone = content(&ready, None, true, true);

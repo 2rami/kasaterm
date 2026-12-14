@@ -711,7 +711,7 @@ impl App {
     pub(crate) fn open_settings_room(&mut self, category: Option<SettingsCat>) -> bool {
         // lite 의 설정은 「색」 한 칸뿐이다 — 어느 딥링크로 들어와도 모양 페이지로.
         let category = if self.lite { Some(SettingsCat::Appearance) } else { category };
-        // 아로나/보드 자식 웹뷰가 떠 있으면 native 방 위를 계속 덮는다. 설정으로
+        // 쿠모/보드 자식 웹뷰가 떠 있으면 native 방 위를 계속 덮는다. 설정으로
         // 들어가는 순간 먼저 걷어 한 화면의 소유자를 하나로 만든다.
         self.close_inline_web();
         let return_pane = self.active_user_pane();

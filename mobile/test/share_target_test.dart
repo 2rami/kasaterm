@@ -12,15 +12,15 @@ class _Server extends Server {
 
   @override
   Future<List<Pane>> panes({String? machine}) async => [
-    _pane('%1', '세이아'),
+    _pane('%1', '츠유'),
     // 셸 칸은 받을 입력상자가 없다.
     const Pane(id: '%2', name: '', title: '', status: 'idle', window: 0, cwd: '/'),
   ];
 
   @override
   Future<List<Machine>> machines() async => [
-    Machine(label: '맥북', online: true, panes: [_pane('%7', '아로나', machine: '맥북')]),
-    Machine(label: '꺼진 기계', online: false, panes: [_pane('%9', '프라나', machine: '꺼진 기계')]),
+    Machine(label: '맥북', online: true, panes: [_pane('%7', '쿠모', machine: '맥북')]),
+    Machine(label: '꺼진 기계', online: false, panes: [_pane('%9', '키리', machine: '꺼진 기계')]),
   ];
 }
 
@@ -49,10 +49,10 @@ void main() {
     expect(find.text('사진 1장 · 파일 1개 · 이거 봐'), findsOneWidget);
     expect(find.text('이 기계'), findsOneWidget);
     expect(find.text('맥북'), findsOneWidget);
-    expect(find.text('세이아'), findsOneWidget);
+    expect(find.text('츠유'), findsOneWidget);
     expect(find.text('셸'), findsNothing);
-    expect(find.text('프라나'), findsNothing, reason: '꺼진 기계는 받지 못한다');
-    await tester.tap(find.text('아로나'));
+    expect(find.text('키리'), findsNothing, reason: '꺼진 기계는 받지 못한다');
+    await tester.tap(find.text('쿠모'));
     await tester.pumpAndSettle();
     expect(picked?.id, '%7');
     expect(picked?.machine, '맥북');

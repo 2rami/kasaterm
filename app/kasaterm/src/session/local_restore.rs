@@ -400,7 +400,7 @@ mod tests {
             {"rec":{"scrollback":["$ make"]},"pane_id":"%3","stashed":true,"retained_by":"recovery"},
             {"rec":{"was_agent":"codex"},"pane_id":"%4","stashed":true,"retained_by":"recovery"},
             {"rec":{"remote_owned":true},"pane_id":"%5","stashed":true,"retained_by":"recovery"},
-            {"rec":blank,"pane_id":"%6","character":"유즈","stashed":true,"retained_by":"recovery"}
+            {"rec":blank,"pane_id":"%6","character":"나기","stashed":true,"retained_by":"recovery"}
         ]});
         let kept: Vec<_> = history(&state).into_iter().map(|entry| entry.pane_id).collect();
         assert_eq!(kept, ["%2", "%3", "%4", "%5", "%6"]);

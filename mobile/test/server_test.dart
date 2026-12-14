@@ -103,11 +103,11 @@ void main() {
               jsonEncode([
                 {
                   'id': '%3',
-                  'name': '아리스',
+                  'name': '스즈',
                   'title': '앱',
                   'status': 'waiting',
                   'kind': 'permission',
-                  'slug': 'arisu',
+                  'slug': 'kasa_suzu',
                   'window': 1,
                   'cwd': '/x',
                   'color': '#4a90e2',
@@ -135,7 +135,7 @@ void main() {
                     'route': '~mini-stable',
                     'online': true,
                     'panes': [
-                      {'id': '%1', 'name': '유즈', 'status': 'idle', 'window': 0},
+                      {'id': '%1', 'name': '나기', 'status': 'idle', 'window': 0},
                     ],
                   },
                   {'label': '집', 'online': false, 'panes': []},
@@ -214,7 +214,7 @@ void _designTokensTests() {
     test('design-tokens 응답을 팔레트로 — 알파는 버리고 theme 이 light 가 아니면 다크', () {
       final t = DesignTokens.fromJson({
         'theme': 'dark',
-        'character_accents': {'아로나': '#4a90e2', '깨진것': 'zz'},
+        'character_accents': {'쿠모': '#4a90e2', '깨진것': 'zz'},
         'palette': {
           'bg': '#252c35',
           'fg': '#ffffff',
@@ -232,7 +232,7 @@ void _designTokensTests() {
       expect(t.fg, 0xffffffff);
       expect(t.accent, 0xff5a8ce6);
       expect(t.ansi[1], 0xff010000);
-      expect(t.characterAccents['아로나'], 0xff4a90e2);
+      expect(t.characterAccents['쿠모'], 0xff4a90e2);
       expect(t.minContrast, DesignTokens.defaultMinContrast);
       expect(
         DesignTokens.fromJson({
@@ -269,7 +269,7 @@ void _designTokensTests() {
 
 void kindTests() {
   Pane pane(Map<String, Object?> extra) =>
-      Pane.fromJson({'id': '%1', 'name': '아리스', ...extra});
+      Pane.fromJson({'id': '%1', 'name': '스즈', ...extra});
 
   // 판정 정본은 데스크톱 `MachinesColRow::needs_you`·`AgentState::needs_you`.
   test('사람을 부르는 것은 승인·질문뿐 — 방치·종류 모를 기다림은 쉬는 중', () {

@@ -1,11 +1,11 @@
 //! 다른 기계의 board 를 물어다 이 기계 것과 **한 목록으로** 내주는 자리.
 //!
-//! 왜 백엔드에서 합치나 — 프론트(`web/arona-ui/src/lib/mcp.ts`)는 `BASE` **하나**를
+//! 왜 백엔드에서 합치나 — 프론트(`web/workspace-ui/src/lib/mcp.ts`)는 `BASE` **하나**를
 //! 골라 쓰고 호출부가 50곳 가까이 된다. 「두 백엔드를 동시에」로 가려면 그 50곳을
 //! 학생별 origin 으로 바꿔야 하고, 학생마다 어느 기계인지를 화면 상태에 계속 들고
 //! 다녀야 한다. 여기서 합쳐 주면 프론트는 한 글자도 안 고쳐도 된다.
 //!
-//! ⚠️ **요청이 올 때 원격을 물으면 안 된다.** 아로나는 board 를 1~2초마다 폴링하는데,
+//! ⚠️ **요청이 올 때 원격을 물으면 안 된다.** 쿠모는 board 를 1~2초마다 폴링하는데,
 //! 원격이 죽어 있으면 그 폴링마다 타임아웃만큼 로컬 board 까지 멈춘다 — 남의 기계가
 //! 꺼졌다고 내 화면이 굳는 건 어떤 타임아웃 값으로도 정당화가 안 된다. 그래서 백그라운드
 //! 루프가 미리 받아 두고, 요청은 **캐시만 즉시** 읽는다(원격이 죽으면 0ms 로 로컬만 나온다).
@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
-/// 폴링 주기. 아로나 폴링(1~2초)보다 느슨해도 되는 이유는 캐시가 그 사이를 메우기
+/// 폴링 주기. 쿠모 폴링(1~2초)보다 느슨해도 되는 이유는 캐시가 그 사이를 메우기
 /// 때문이다 — 화면은 늘 즉시 그려지고, 늦는 건 원격 학생의 상태 신선도뿐이다.
 const POLL_EVERY: Duration = Duration::from_secs(3);
 /// 한 번 물어볼 때 기다리는 한계. 캐시 루프 안이라 이게 길어도 화면은 안 굳는다.
@@ -130,7 +130,7 @@ const DONE_KEEP: usize = 5;
 /// 시작하면 로컬, 아니면 원격」이라는 규칙만으로 상세를 어디에 물을지 가를 수 있다 —
 /// 매핑표가 필요 없다. 그 규칙을 지키려고 UUID 는 건드리지 않는다.
 /// 반대로 원격이 pane 을 가진 kasaterm 본체라면 `%1` 이 양쪽에 생겨 **로컬 pane 자리에
-/// 남의 기계 학생이 들어앉는다**(아로나 그리드가 `layoutRects` 를 돌며
+/// 남의 기계 학생이 들어앉는다**(쿠모 그리드가 `layoutRects` 를 돌며
 /// `agents.find(id === surface_id)` 로 짝을 짓는다). 그 경우만 접두로 갈라 준다.
 fn tag(mut row: Value, label: &str) -> Value {
     let Some(obj) = row.as_object_mut() else { return row };
@@ -390,7 +390,7 @@ mod tests {
             "surface_id": "abc-uuid",
             "status": "idle",
             "reach": "message",
-            "peer_name": "hina-p1-abc",
+            "peer_name": "kasa_fuyu-p1-abc",
             "character": "arithmetic calculation",
             "title": "1+1 계산",
         });
@@ -398,7 +398,7 @@ mod tests {
         assert_eq!(t["machine"], "맥미니");
         // 세션명은 그대로 싣고 reach 만 tell 로 —
         // board 를 읽는 오케스트레이터가 그 이름으로 SendMessage 하면 닿는다.
-        assert_eq!(t["peer_name"], "hina-p1-abc");
+        assert_eq!(t["peer_name"], "kasa_fuyu-p1-abc");
         assert_eq!(t["reach"], "tell");
         // 세션 요약 영어가 남으면 프론트가 그 문자열로 아바타를 찾으러 간다.
         // 지우는 대신 기계 이름을 넣어 이름표가 「맥미니 · 1+1 계산」이 되게 한다.

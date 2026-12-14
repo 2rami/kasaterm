@@ -4,15 +4,15 @@ from unittest.mock import patch
 from tools.request_journal import chatter
 
 
-ROW = {"surface_id": "%4", "character": "유우카", "status": "working", "title": "펫이 먼저 거는 말",
+ROW = {"surface_id": "%4", "character": "하스", "status": "working", "title": "펫이 먼저 거는 말",
        "last_prompt": "10초에 한 줄씩 말하게 하자", "last_reply": "구현 들어갈게요",
        "intent": "Bash cargo test", "recent_tools": ["Bash 빌드", "Edit main.rs"]}
 
 
 class SplitTests(unittest.TestCase):
     def test_bullets_numbers_and_quotes_are_stripped(self):
-        lines = chatter.split("1. 유우카가 펫을 고치는 중이다냥\n- 검사도 돌렸다넹\n· 「한번 봐 보라냥~」", 5)
-        self.assertEqual(lines, ["유우카가 펫을 고치는 중이다냥", "검사도 돌렸다넹", "한번 봐 보라냥~"])
+        lines = chatter.split("1. 하스가 펫을 고치는 중이다냥\n- 검사도 돌렸다넹\n· 「한번 봐 보라냥~」", 5)
+        self.assertEqual(lines, ["하스가 펫을 고치는 중이다냥", "검사도 돌렸다넹", "한번 봐 보라냥~"])
 
     def test_repeats_and_blank_lines_are_dropped_and_count_is_capped(self):
         lines = chatter.split("첫 줄\n\n첫 줄\n둘째 줄\n셋째 줄", 2)
@@ -34,19 +34,19 @@ class ContextTests(unittest.TestCase):
         def cli(*args, **kwargs):
             calls.append(args)
             if args[0] == "board":
-                return True, '{"board":[{"surface_id":"%1"},' + '{"surface_id":"%4","character":"유우카"}]}'
+                return True, '{"board":[{"surface_id":"%1"},' + '{"surface_id":"%4","character":"하스"}]}'
             return True, '{"text":"첫 줄\\n\\n끝 줄"}'
 
         with patch.object(chatter, "run_cli", cli):
             ctx = chatter.context("%4")
-        self.assertEqual(ctx["who"]["character"], "유우카")
+        self.assertEqual(ctx["who"]["character"], "하스")
         self.assertEqual(ctx["screen"], "첫 줄\n끝 줄")
         self.assertNotIn(("board", "--all"), calls, "모든 기기 판은 한 창 혼잣말에 싣지 않는다")
 
 
 class ChatterTests(unittest.TestCase):
     def setUp(self):
-        self.reply = "유우카가 펫을 고치는 중이다넹\n검사 91개 통과했다냥\n한번 봐 보라냥~"
+        self.reply = "하스가 펫을 고치는 중이다넹\n검사 91개 통과했다냥\n한번 봐 보라냥~"
 
     def client(self):
         class Client:
@@ -58,7 +58,7 @@ class ChatterTests(unittest.TestCase):
 
             @staticmethod
             def extract_text(resp, tool_names=()):
-                return "유우카가 펫을 고치는 중이다넹\n검사 91개 통과했다냥\n한번 봐 보라냥~"
+                return "하스가 펫을 고치는 중이다넹\n검사 91개 통과했다냥\n한번 봐 보라냥~"
 
         return Client()
 
@@ -85,10 +85,10 @@ class ChatterTests(unittest.TestCase):
         client = self.client()
         status, payload = self.run_chatter({"pane": "%4", "count": 3}, client=client)
         self.assertEqual(status, 200)
-        self.assertEqual(payload["lines"], ["유우카가 펫을 고치는 중이다넹", "검사 91개 통과했다냥", "한번 봐 보라냥~"])
+        self.assertEqual(payload["lines"], ["하스가 펫을 고치는 중이다넹", "검사 91개 통과했다냥", "한번 봐 보라냥~"])
         sent = type(client).sent
         self.assertIn("내 MacBook Pro", sent["messages"][0]["content"])
-        self.assertIn("유우카", sent["messages"][0]["content"])
+        self.assertIn("하스", sent["messages"][0]["content"])
         self.assertIn("3 줄", sent["system"])
         self.assertEqual(sent["reasoning_effort"], "low")
         self.assertIsNone(sent.get("tools"), "먼저 거는 말은 아무것도 실행하지 않는다")

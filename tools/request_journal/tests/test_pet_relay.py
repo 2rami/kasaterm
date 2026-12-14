@@ -30,15 +30,15 @@ def board_all():
             {"machine_id": "desk", "label": "데스크탑", "state": "offline", "is_local": False},
         ],
         "panes": [
-            {"address": {"machine_id": "mac", "surface_id": "%9"}, "room_label": "kasaterm", "character": "유우카",
+            {"address": {"machine_id": "mac", "surface_id": "%9"}, "room_label": "kasaterm", "character": "하스",
              "title": "펫 기기 요약", "status": "working", "request": "요약해줘", "progress": "판을 읽는 중", "status_reason": "transcript turn open", "freshness": "fresh"},
-            {"address": {"machine_id": "mac", "surface_id": "%2"}, "room_label": "momewomo", "character": "호시노",
+            {"address": {"machine_id": "mac", "surface_id": "%2"}, "room_label": "momewomo", "character": "요이",
              "title": "3d", "status": "idle", "request": "", "progress": "", "status_reason": "transcript turn closed", "freshness": "fresh"},
-            {"address": {"machine_id": "mac", "surface_id": "%0"}, "room_label": "나쵸네코 · swarm", "character": "유즈",
+            {"address": {"machine_id": "mac", "surface_id": "%0"}, "room_label": "나쵸네코 · swarm", "character": "나기",
              "title": "거울", "status": "unknown", "status_reason": "remote mirror; observe agent on its source machine", "freshness": "fresh"},
-            {"address": {"machine_id": "mini", "surface_id": "%0"}, "room_label": "mission-control", "character": "유즈",
+            {"address": {"machine_id": "mini", "surface_id": "%0"}, "room_label": "mission-control", "character": "나기",
              "title": "문서 자동 생성", "status": "working", "request": "문서 만들어", "progress": "", "status_reason": "transcript turn open", "freshness": "stale"},
-            {"address": {"machine_id": "mini", "surface_id": "%1"}, "room_label": "mission-control", "character": "모모이",
+            {"address": {"machine_id": "mini", "surface_id": "%1"}, "room_label": "mission-control", "character": "니지",
              "title": "브리프", "status": "idle", "request": "", "progress": "", "status_reason": "transcript turn closed", "freshness": "fresh"},
         ],
     }
@@ -228,7 +228,7 @@ class CliTests(unittest.TestCase):
 
 class PlainTests(unittest.TestCase):
     def test_markdown_marks_are_stripped_for_the_bubble(self):
-        self.assertEqual(ask.plain("**■ 맥북** — 연결됨\n- **아리스** — 질문 중\n### 끝\n```\nx\n```"), "■ 맥북 — 연결됨\n· 아리스 — 질문 중\n끝\nx")
+        self.assertEqual(ask.plain("**■ 맥북** — 연결됨\n- **스즈** — 질문 중\n### 끝\n```\nx\n```"), "■ 맥북 — 연결됨\n· 스즈 — 질문 중\n끝\nx")
 
 
 if __name__ == "__main__":

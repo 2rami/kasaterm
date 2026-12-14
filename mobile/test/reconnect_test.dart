@@ -159,7 +159,7 @@ void main() {
       });
       final hole = await _Blackhole.to(desk.port);
       final server = Server(Uri.parse('http://127.0.0.1:${hole.port}/'));
-      const pane = Pane(id: '%3', name: '이즈나', title: '', status: 'idle', window: 0, cwd: '/');
+      const pane = Pane(id: '%3', name: '초롱', title: '', status: 'idle', window: 0, cwd: '/');
       final s = TermSession(server, pane, ping: const Duration(milliseconds: 300))..connect();
       await _until(() => s.state == TermState.connected);
       expect(s.state, TermState.connected);

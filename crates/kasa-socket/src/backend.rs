@@ -91,7 +91,7 @@ fn harness_claude() -> String {
 
 /// A past Claude session discoverable for `claude --resume`, built from the
 /// transcript jsonl files under `~/.claude/projects/<encoded-cwd>/`. The
-/// arona-ui lists these so the user can pick one to continue.
+/// workspace-ui lists these so the user can pick one to continue.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RecentSession {
     /// 어느 하네스의 세션인가 — `"claude"` | `"codex"` | `"agy"`. 이어가는 명령이
@@ -261,8 +261,8 @@ pub struct PaneActivity {
     /// 이름을 규칙으로 짐작하면 어긋나므로 실측값만 싣는다.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub peer_name: Option<String>,
-    /// 이 pane 에 배정된 캐릭터명(아로나 모드 테마) — assign-character 가 박은
-    /// `/tmp/kasaterm-collab/<slug>/character-<N>` 마커 내용. arona-ui 가 교실
+    /// 이 pane 에 배정된 캐릭터명(웹 대화 보기 테마) — assign-character 가 박은
+    /// `/tmp/kasaterm-collab/<slug>/character-<N>` 마커 내용. workspace-ui 가 교실
     /// 도트칩 이름표에 쓴다(title 은 작업 제목이라 캐릭터명이 아니다). 캐릭터
     /// 테마 없는 방은 None.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -382,7 +382,7 @@ pub struct PaneActivity {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub branch: Option<String>,
     /// 이 pane 이 속한 kasaterm 윈도우(=방) 인덱스. board 가 활성 윈도우뿐 아니라 전
-    /// 윈도우 pane 을 실으면서 arona-ui 가 방별로 학생을 그룹핑하게 한다(사용자: 좌측 통합).
+    /// 윈도우 pane 을 실으면서 workspace-ui 가 방별로 학생을 그룹핑하게 한다(사용자: 좌측 통합).
     /// 0 기본 — board 빌더(socket.rs)가 윈도우별로 채운다.
     #[serde(default)]
     pub window_idx: usize,
@@ -483,7 +483,7 @@ pub struct PaneRect {
     pub y: u16,
     pub w: u16,
     pub h: u16,
-    /// Shell cwd of the pane (host-resolved), for the BA GUI to render a
+    /// Shell cwd of the pane (host-resolved), for the web workspace to render a
     /// Warp-style status bar on plain (non-claude) terminal tiles. `None` for
     /// callers/backends that don't track per-pane cwd (e.g. ASCII `layout`).
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -871,7 +871,7 @@ pub trait Backend: Send + Sync {
         anyhow::bail!("rename_surface unsupported by this backend")
     }
     /// Add a new student pane to the active room with an explicit character
-    /// (members or leaders — 아로나/프라나 included). Returns the new pane's
+    /// (members or leaders — 쿠모/키리 included). Returns the new pane's
     /// surface id so a caller can immediately address it (the dispatcher sends
     /// the brief there); an empty string means the backend created no pane.
     /// Default: unsupported.
@@ -910,7 +910,7 @@ pub trait Backend: Send + Sync {
     }
     /// Reassign a pane's character *without* respawning its PTY — updates the
     /// header/board/marker/session binding only. The per-student launcher shims
-    /// (`시로코`) call this right before starting claude; the persona itself
+    /// (`시오`) call this right before starting claude; the persona itself
     /// travels via the shim's override file. Default: unsupported.
     fn repersona(&self, _surface_id: &str, _character: &str) -> Result<()> {
         anyhow::bail!("repersona unsupported by this backend")
@@ -1296,7 +1296,7 @@ pub trait Backend: Send + Sync {
     fn new_room(&self, _character: &str) -> Result<()> {
         anyhow::bail!("new_room not supported")
     }
-    /// 활성 pane(보이는 방)의 방 식별자 — 방별 collab(모모톡 inbox 등)을 그 방으로
+    /// 활성 pane(보이는 방)의 방 식별자 — 방별 collab(쪽지 inbox 등)을 그 방으로
     /// 격리한다(사용자: 방끼리 inbox 공유 금지). 기본 방(없음)이면 None.
     fn active_room(&self) -> Option<String> {
         None
@@ -1313,12 +1313,12 @@ pub trait Backend: Send + Sync {
     fn pane_session_ids(&self) -> Result<Vec<(String, String)>> {
         Ok(Vec::new())
     }
-    /// 아로나 프롬프트 입력창 이미지 드롭(`POST /paste-image`) → 그 pane claude 에 첨부
+    /// 쿠모 프롬프트 입력창 이미지 드롭(`POST /paste-image`) → 그 pane claude 에 첨부
     /// (시스템 클립보드 비트맵 + Ctrl+V). 기본 미지원.
     fn paste_image(&self, _surface: &str, _bytes: Vec<u8>) -> Result<()> {
         anyhow::bail!("paste_image not supported")
     }
-    /// 아로나 타이틀바 버튼(`POST /git-panel`) → 터미널 GUI git 소스컨트롤 패널 토글. 기본 미지원.
+    /// 쿠모 타이틀바 버튼(`POST /git-panel`) → 터미널 GUI git 소스컨트롤 패널 토글. 기본 미지원.
     fn toggle_git_panel(&self) -> Result<()> {
         anyhow::bail!("toggle_git_panel not supported")
     }
@@ -1398,7 +1398,7 @@ pub trait Backend: Send + Sync {
     fn phone_browser(&self, _op: &str, _arg: &str, _timeout_ms: u64) -> Result<serde_json::Value> {
         anyhow::bail!("phone_browser not supported")
     }
-    /// Show/hide the *main terminal* window. The arona classroom window calls
+    /// Show/hide the *main terminal* window. The web view classroom window calls
     /// this so entering the classroom can take the screen over and its
     /// red-pill button can bring the terminal back. `focus_pane` additionally
     /// focuses that pane on reveal (the classroom jumps the user to a
@@ -1764,7 +1764,7 @@ pub trait Backend: Send + Sync {
     /// window (`reset: true`, first partial line dropped); `>0` returns only the
     /// whole lines appended since, `reset: false`. A still-being-written trailing
     /// line is held back until the next call completes it, so the returned
-    /// `offset` always lands on a line boundary. Lets the BA GUI append new lines
+    /// `offset` always lands on a line boundary. Lets the web workspace append new lines
     /// instead of re-reading & re-parsing the whole (multi-MB) jsonl every poll.
     /// Default: empty.
     fn transcript_raw(&self, _surface_id: &str, _offset: u64) -> Result<TranscriptChunk> {
@@ -1814,7 +1814,7 @@ pub trait Backend: Send + Sync {
     /// Claude Code writes each subagent's full conversation to a sidecar file
     /// `<session-dir>/subagents/agent-<id>.jsonl` (same jsonl format as the main
     /// transcript) plus an `agent-<id>.meta.json` carrying agentType/description.
-    /// The BA GUI lists these to let the user drill into a subagent's dialogue.
+    /// The web workspace lists these to let the user drill into a subagent's dialogue.
     /// Default: empty.
     fn subagents(&self, _surface_id: &str) -> Result<Vec<SubagentInfo>> {
         Ok(Vec::new())
@@ -1822,7 +1822,7 @@ pub trait Backend: Send + Sync {
 
     /// Read one subagent's transcript jsonl as raw text (every line, unparsed) —
     /// `<session-dir>/subagents/agent-<agent_id>.jsonl`. Same shape as
-    /// `transcript_raw`; the BA GUI renders it with the same per-tool path.
+    /// `transcript_raw`; the web workspace renders it with the same per-tool path.
     /// Default: empty.
     fn subagent_transcript_raw(&self, _surface_id: &str, _agent_id: &str) -> Result<String> {
         Ok(String::new())

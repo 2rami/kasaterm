@@ -1,7 +1,7 @@
 //! 협업 콘솔 — 보드, 학생에게 보내기(`/send`·채팅), 협업방 이벤트·메시지, `/collab/*` 읽기, tell·나쵸 보고.
 
 use super::*;
-use kasa_students::messages::{mode_slug, persist_sensei_msg, submit_payload};
+use kasa_students::messages::{mode_slug, persist_user_msg, submit_payload};
 
 /// `GET /board` — JSON snapshot of every pane's activity (`collab.board`) for
 /// the board panel to poll: `{ board: [{surface_id, intent, status, files}] }`.
@@ -148,8 +148,8 @@ async fn send_handler(
         )
             .into_response();
     }
-    // 모모톡 inbox 발신(`inbox=1`): PTY 에 *주입하지 않고* messages.jsonl 에 read=false
-    // 로만 적는다(사용자: 모모톡은 프롬프트가 아니라 에이전트 inbox). 받는 에이전트는
+    // 쪽지 inbox 발신(`inbox=1`): PTY 에 *주입하지 않고* messages.jsonl 에 read=false
+    // 로만 적는다(사용자: 쪽지은 프롬프트가 아니라 에이전트 inbox). 받는 에이전트는
     // drain_unread 로 컨텍스트에 받고, idle 이면 nudge 가 4s 내 깨운다.
     let inbox = params.get("inbox").map(|v| v == "1" || v == "true").unwrap_or(false);
     if inbox {
@@ -159,27 +159,27 @@ async fn send_handler(
             return (cors, Json(serde_json::json!({ "ok": false, "error": "text is empty" })))
                 .into_response();
         }
-        persist_sensei_msg(&resolve_cwd(&backend), &surface, clean, false, backend.active_room().as_deref());
+        persist_user_msg(&resolve_cwd(&backend), &surface, clean, false, backend.active_room().as_deref());
         return (cors, Json(serde_json::json!({ "ok": true, "surface": surface, "inbox": true })))
             .into_response();
     }
     let payload = if submit { submit_payload(&text) } else { text.clone() };
     let resp = match backend.send_text(Some(&surface), &payload) {
         Ok(()) => {
-            // 선생님 발신을 messages.jsonl 에 영속(모모톡 가시) — 단, 실제 제출(submit)
+            // 사용자 발신을 messages.jsonl 에 영속(쪽지 가시) — 단, 실제 제출(submit)
             // 일 때만. 실시간 미러는 키 한 자마다 `\x15+부분입력`(submit=false)을 쏘는데,
-            // 그걸 다 기록하면 모모톡에 "안녕 너"→"안녕 너 누"→… 한 자씩 쌓이고 `\x15`가
+            // 그걸 다 기록하면 쪽지에 "안녕 너"→"안녕 너 누"→… 한 자씩 쌓이고 `\x15`가
             // ⊠ 글리프로 보였다(사용자 리포트). 메뉴 선택·Ctrl 키도 submit=false → 제외.
             // 제어문자는 한 번 더 걸러 영속 텍스트를 깨끗이 유지한다.
             // `nopersist=1`: 학생별 대화 패널의 개인 지시는 그 학생 대화(캡처 프록시)에만
-            // 떠야 하는데 persist 하면 모모톡 단톡방에까지 노란버블로 샜다(사용자). 모모톡
-            // 발신(모모톡 학생지목)만 persist, 학생별 대화는 nopersist 로 끈다.
+            // 떠야 하는데 persist 하면 쪽지 단톡방에까지 노란버블로 샜다(사용자). 쪽지
+            // 발신(쪽지 학생지목)만 persist, 학생별 대화는 nopersist 로 끈다.
             let nopersist = params.get("nopersist").map(|v| v == "1" || v == "true").unwrap_or(false);
             if submit && !nopersist {
                 let clean: String = text.chars().filter(|c| !c.is_control()).collect();
                 let clean = clean.trim();
                 if !clean.is_empty() {
-                    persist_sensei_msg(&resolve_cwd(&backend), &surface, clean, true, backend.active_room().as_deref());
+                    persist_user_msg(&resolve_cwd(&backend), &surface, clean, true, backend.active_room().as_deref());
                 }
             }
             serde_json::json!({ "ok": true, "surface": surface, "submit": submit })
@@ -192,7 +192,7 @@ async fn send_handler(
 /// 협업방 디렉터리. `room_cwd`(활성 pane cwd — `/mode`·`/git-status` 와 같은
 /// 소스)가 주어지면 **그 방만** 본다: 다른 방의 stale 데이터로 폴백하지 않고,
 /// 없으면 None(빈 결과). 예전엔 MCP 프로세스 cwd(보통 `/`)라 slug 불일치 →
-/// readdir 첫 dir(엉뚱한 방)을 집어 모모톡/기록에 stale 가 떴다. room_cwd 가
+/// readdir 첫 dir(엉뚱한 방)을 집어 쪽지/기록에 stale 가 떴다. room_cwd 가
 /// 없을 때(헤드리스 등)만 레거시 추정으로 폴백한다.
 fn find_collab_dir(room_cwd: Option<&std::path::Path>) -> Option<std::path::PathBuf> {
     let base = kasa_socket::collab_root();

@@ -63,7 +63,7 @@ fn read_claude_tasks(session_id: &str) -> Vec<(String, String, String, String)> 
 /// 정확하고, cwd·mtime 추측이 필요 없다. 같은 방 pane 들이 **같은 목록을 공유하는 건 설계**다
 /// (그래서 여러 pane 을 한 번에 물을 때만 호출부가 dedup 한다).
 ///
-/// 이게 없던 동안 태스크가 **모든 pane 에서 0개**로 떴다(사용자: 아루 태스크가 이상하다).
+/// 이게 없던 동안 태스크가 **모든 pane 에서 0개**로 떴다(사용자: 카제 태스크가 이상하다).
 /// 옛 경로 둘이 다 빗나가서다 — store 는 `tasks/<team>/` 인데 세션 경로는 `tasks/session-<8hex>/`
 /// 를 찾았고, cwd 폴백은 `teams/<team>/config.json` 의 `members[].cwd` 를 읽는데 그 파일이
 /// 이제 안 생긴다(팀 디렉토리엔 `inboxes/` 뿐, 실측 2026-08-05).
@@ -84,7 +84,7 @@ fn team_task_dir_in(base: &std::path::Path, team: &str) -> Option<std::path::Pat
 
 /// pane cwd → 그 cwd 의 **팀(TeamCreate) 세션** task 디렉토리. claude 가 팀 컨텍스트에서
 /// TaskCreate 하면 task store 가 개별 대화 세션이 아니라 **팀 세션 id**(`~/.claude/teams/
-/// session-<id>` = `~/.claude/tasks/session-<id>`)로 keying 된다(실측: 아로나 task=팀
+/// session-<id>` = `~/.claude/tasks/session-<id>`)로 keying 된다(실측: 쿠모 task=팀
 /// session-4c79638c, 그 팀 cwd=/Users/kasa/Desktop). statusline session 으로 못 잡힐 때
 /// (팀 lead≠메인 대화·statusline 미보고) cwd 로 팀을 찾는 폴백. 같은 cwd 팀 여럿이면 mtime 최신.
 fn team_task_dir_for_cwd(cwd: &str) -> Option<std::path::PathBuf> {
@@ -141,7 +141,7 @@ fn team_task_dir_for_cwd(cwd: &str) -> Option<std::path::PathBuf> {
 /// **방 저장소에서는 주인이 찍혀 있어야 내 것이다.** 전에는 `owner: ""` 를 「방 공용이라
 /// 모두의 것」으로 쳤는데, 방 저장소는 그 cwd 에서 돌았던 *모든 옛 세션*이 쌓이는 곳이라
 /// 아무도 안 잡고 죽은 태스크가 새 학생 카드마다 통째로 붙었다(실측 2026-08-07 sionic 방:
-/// 59개 중 55개가 주인 없음 — 7/24 slack-sentry, 8/5 recall-gui·larva, 8/6 ref2va. 모모이
+/// 59개 중 55개가 주인 없음 — 7/24 slack-sentry, 8/5 recall-gui·larva, 8/6 ref2va. 니지
 /// 본인 것은 3개인데 카드엔 58행). 주인 없는 것도 사라지진 않고 UI 가 「미배정 N개」로 접는다.
 ///
 /// 세션 저장소는 반대다 — 그 pane 혼자 쓰는 목록이라 주인 없는 것도 제 것이고, 여기까지
@@ -213,7 +213,7 @@ pub fn pane_tasks_snapshot(
     out
 }
 
-/// `GET /pane-tasks?surface=<id>` — claude TaskCreate 태스크를 pane 별로(arona 업무 탭).
+/// `GET /pane-tasks?surface=<id>` — claude TaskCreate 태스크를 pane 별로(web view 업무 탭).
 /// `pane_session_ids`(bound transcript stem) → 없으면 board cwd 로 팀 task 디렉토리 폴백.
 async fn pane_tasks_handler(
     backend: Arc<dyn Backend>,
@@ -264,15 +264,15 @@ mod tests {
     #[test]
     fn shared_room_tasks_need_an_owner() {
         // 방 저장소: 주인 없는 것은 아무의 것도 아니다(옛 세션 유령이 카드마다 붙던 원인).
-        assert!(!task_is_mine("", "모모이", true));
-        assert!(task_is_mine("모모이", "모모이", true));
-        assert!(!task_is_mine("히마리", "모모이", true));
+        assert!(!task_is_mine("", "니지", true));
+        assert!(task_is_mine("니지", "니지", true));
+        assert!(!task_is_mine("미조레", "니지", true));
         // 이름 없는 pane 은 방 목록에서 아무것도 가져가지 않는다.
         assert!(!task_is_mine("", "", true));
 
         // 세션 저장소: 그 pane 혼자 쓰므로 주인 없는 것도 제 것.
-        assert!(task_is_mine("", "모모이", false));
+        assert!(task_is_mine("", "니지", false));
         assert!(task_is_mine("", "", false));
-        assert!(!task_is_mine("히마리", "모모이", false));
+        assert!(!task_is_mine("미조레", "니지", false));
     }
 }

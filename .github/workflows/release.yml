@@ -109,7 +109,7 @@ jobs:
     runs-on: ${{ vars.WINDOWS_RUNNER || 'windows-latest' }}
     steps:
       # 그림 에셋이 git-lfs 라 안 받으면 130바이트 포인터가 내려오고, build.rs 의 에셋 검사가 거기서 빌드를 세운다
-      # (의도된 loud failure). 받는 것은 이 굽기가 쓰는 것만 — 폰 앱(mobile/)과 arona-ui 캐릭터 원본(character-src/,
+      # (의도된 loud failure). 받는 것은 이 굽기가 쓰는 것만 — 폰 앱(mobile/)과 workspace-ui 캐릭터 원본(character-src/,
       # vite 빌드가 안 읽는다)은 뺀다(126 MB → 약 80 MB). 빼는 목록 밖은 새 폴더가 생겨도 기본으로 받는다.
       - name: Checkout
         uses: actions/checkout@v4
@@ -128,7 +128,7 @@ jobs:
       - name: Fetch LFS assets for the Windows build
         uses: ./.github/actions/lfs-pull
         with:
-          skip: mobile/ web/arona-ui/character-src/
+          skip: mobile/ web/workspace-ui/character-src/
 
       - name: Rust toolchain (stable)
         uses: dtolnay/rust-toolchain@stable
@@ -299,7 +299,7 @@ jobs:
           rm -f "$RUNNER_TEMP/cert.p12"
           security set-key-partition-list -S apple-tool:,apple: -s -k ci "$KC" >/dev/null
 
-      # .app 번들(코드사인 + Sparkle.framework + arona-ui 포함) → dmg 스테이징.
+      # .app 번들(코드사인 + Sparkle.framework + workspace-ui 포함) → dmg 스테이징.
       # Sparkle tarball 다운로드(build-app.sh 내부)가 gh 를 쓰므로 GH_TOKEN 필요.
       - name: Build .app + .dmg
         if: env.MAC_ARTIFACT == 'ci' || env.RELEASE_TAG == ''

@@ -296,7 +296,7 @@ pub struct PtyBackend {
     reported_model_label: Mutex<HashMap<String, String>>,
     /// surface_id → {cwd, git badge}, filled by the GUI each frame (shared Arc).
     /// `window_layout` reads it to stamp cwd/branch/diff onto each `PaneRect` so
-    /// the BA GUI can draw a Warp-style bar without this thread shelling out to
+    /// the web workspace can draw a Warp-style bar without this thread shelling out to
     /// lsof/git. Empty until the GUI's `publish_pane_status` runs.
     pane_status_pub: Arc<Mutex<HashMap<String, PaneStatus>>>,
     /// claude sessionId → parentSessionId(background/fork 세션만). `App.bg_agents`
@@ -393,7 +393,7 @@ fn read_agents() -> (
     // "claude" 이름 호출 금지 — .app 실행 시 kasaterm PATH 는 시스템 기본
     // (/usr/bin:/bin:…)뿐이라 ~/.local/bin 의 claude 가 안 잡혀, 이 캐시가 조용히
     // 늘 빈 값이었다(status 폴백 항상 mtime 휴리스틱 + agents 뷰 이름 매칭 불발 —
-    // 사용자: 이번엔 유우카로 떠). GUI 폴러와 같은 claude_bin() 리졸버를 쓴다.
+    // 사용자: 이번엔 하스로 떠). GUI 폴러와 같은 claude_bin() 리졸버를 쓴다.
     //
     // 배경 에이전트 폴러와 같은 `--all` 한 벌을 나눠 쓴다. `--all` 은 `--json` 에 끝난 배경
     // 세션만 더하고, 배경 세션에는 `status` 가 없어 아래에서 걸러지므로 결과가 같다.
@@ -1062,7 +1062,7 @@ impl Backend for PtyBackend {
     }
 
     /// 로컬 PTY 모드의 '방' = App 윈도우. GUI 스레드에 질의해(별 스레드라 직접 못 봄)
-    /// 윈도우 수·활성 idx·라벨을 받는다. arona-ui 좌측 방 네비가 폴링한다(사용자).
+    /// 윈도우 수·활성 idx·라벨을 받는다. workspace-ui 좌측 방 네비가 폴링한다(사용자).
     fn restart_facts(&self, machine: Option<&str>) -> Result<kasa_socket::app_restart::Facts> {
         match restart_remote(machine)? {
             None => {
@@ -1323,7 +1323,7 @@ impl Backend for PtyBackend {
     }
 
     /// `GET /repersona?surface=<id>&character=<name>` — respawn 없는 캐릭터 재배정.
-    /// 학생 명령(`시로코`)이 claude 실행 직전에 호출한다.
+    /// 학생 명령(`시오`)이 claude 실행 직전에 호출한다.
     fn repersona(&self, surface_id: &str, character: &str) -> Result<()> {
         self.proxy
             .send_event(UserEvent::SocketRepersona(
@@ -1393,7 +1393,7 @@ impl Backend for PtyBackend {
         import_theme(zip_path).map_err(|e| anyhow::anyhow!("{e}"))
     }
 
-    /// 활성 pane(보이는 방)의 방 식별자 — 모모톡 inbox 등을 방별 격리(사용자). ws 공유.
+    /// 활성 pane(보이는 방)의 방 식별자 — 쪽지 inbox 등을 방별 격리(사용자). ws 공유.
     fn active_room(&self) -> Option<String> {
         let ws = self.ws.lock().unwrap();
         ws.active_pane
@@ -1402,7 +1402,7 @@ impl Backend for PtyBackend {
     }
 
     /// 활성 pane 의 포그라운드 프로세스 이름("zsh"·"node"(=claude)·"vim"…). room_cd 가
-    /// **셸일 때만** raw `cd` 를 보내고 claude 등엔 안 보내도록(사용자: BA GUI 가 돌아가는
+    /// **셸일 때만** raw `cd` 를 보내고 claude 등엔 안 보내도록(사용자: web workspace 가 돌아가는
     /// claude 입력칸에 cd 를 박지 않게) 판단 근거로 쓴다.
     fn active_process_name(&self) -> Option<String> {
         let active = self.ws.lock().unwrap().active_pane.clone()?;
@@ -2282,7 +2282,7 @@ impl Backend for PtyBackend {
         // 알 길이 없었다.
         // 첫 탭의 pid 는 비어 있을 수 있다 — 바깥 pane 의 번호가 곧 첫 탭이라 안
         // 적는 경로가 있다(복원된 pane). 그대로 걸러 내면 탭이 둘이어도 목록엔 하나만
-        // 남아 폰이 탭 줄을 안 그린다(2026-09-08 아리스 실측). 그림·마크다운 탭은
+        // 남아 폰이 탭 줄을 안 그린다(2026-09-08 스즈 실측). 그림·마크다운 탭은
         // pid 가 없어 빠지므로, 앞 탭 자리는 남은 목록 기준으로 다시 센다.
         let tabs_of: HashMap<String, (Vec<String>, Option<usize>)> = ws
             .panes
@@ -2587,7 +2587,7 @@ impl Backend for PtyBackend {
         // imgopen/mdopen 셰임·SendUserFile 훅 → 미리보기를 요청 pane 의 보조 탭으로
         // (크롬 탭처럼). `target` = 요청자의 $KASATERM_PANE_ID(=pid) — GUI 가
         // outer_for_pty 로 그 pane 을 찾아 거기 탭으로 붙인다. 별도 split 으로 띄우면
-        // arona 멀티뷰가 터미널 pane 만 미러해 빈 pane 으로 보였던 문제 해소. 로컬 PTY
+        // web view 멀티뷰가 터미널 pane 만 미러해 빈 pane 으로 보였던 문제 해소. 로컬 PTY
         // 모드는 App.pty 를 별도 스레드서 못 만져 GUI 에 위임(open_file 이 확장자 분기·
         // 디코드·탭 push 까지). 데몬 제거로 빠졌던 것.
         let _ = self.proxy.send_event(UserEvent::SocketOpenPreview(
@@ -2712,7 +2712,7 @@ impl Backend for PtyBackend {
     }
 
     fn character_face(&self, slug: &str, theme: Option<&str>) -> Option<Vec<u8>> {
-        if !safe_path_component(slug) || kasa_characters::character::retired_asset_slug(slug) {
+        if !safe_path_component(slug) {
             return None;
         }
         // 새 폴더 구조(`profile/<slug>.png`) 먼저, 옛 평면 이름이 폴백 — 상대 경로
@@ -2730,9 +2730,6 @@ impl Backend for PtyBackend {
             }
             let root = kasa_characters::character::themes_root()?;
             let dir = root.join(id);
-            if kasa_characters::character::retired_theme_dir(&dir) {
-                return None;
-            }
             let sprites = dir.join("sprites");
             return rels
                 .iter()
@@ -3197,7 +3194,7 @@ impl Backend for PtyBackend {
 
     fn transcript_raw(&self, surface_id: &str, offset: u64) -> Result<TranscriptChunk> {
         // Same bound→jsonl mapping as transcript_tail, but hand back raw jsonl
-        // incrementally (tail on first load, appended lines after) so the BA GUI
+        // incrementally (tail on first load, appended lines after) so the web workspace
         // doesn't re-read & re-parse the whole multi-MB file every 1.5s poll.
         let path = self
             .bound
@@ -3263,7 +3260,7 @@ impl Backend for PtyBackend {
 
     fn session_transcript_raw(&self, id: &str, cwd: Option<&str>) -> Result<String> {
         // Offline read by uuid — no bound surface. Resolve the jsonl path the
-        // same way recent_sessions_for discovers candidates, so the BA GUI can
+        // same way recent_sessions_for discovers candidates, so the web workspace can
         // preview a past session before deciding to resume it.
         if !is_uuid(id) {
             anyhow::bail!("invalid session id: {id}");
@@ -3478,7 +3475,7 @@ impl Backend for PtyBackend {
                         // 새로 뜬 claude 는 argv 에 세션이 없다(`--resume` 없이 시작). 그 세션은 claude
                         // 자신이 SessionStart 훅으로 이 pane 에 결속해 둔 기록 파일이다 — 보드 주소의
                         // session_id 도 같은 자리에서 온다. 그것마저 없으면 보류한다(2026-09-17:
-                        // 새로 띄운 모모이에게 tell 이 「session unavailable」로 영영 안 닿았다).
+                        // 새로 띄운 니지에게 tell 이 「session unavailable」로 영영 안 닿았다).
                         let cwd = pid_cwd(shell);
                         let declared = cwd.as_deref().and_then(|cwd| roster_transcript(surface, cwd))
                             .or_else(|| self.bound.lock().unwrap().get(surface).cloned())
@@ -3687,9 +3684,9 @@ impl Backend for PtyBackend {
         // 에서 읽는다 — 같은 cwd 라도 방마다 캐릭터가 다르다. pane_room
         // 없으면(기본 방) 기존 cwd-slug. ws(공유)에서 복제해 아래 map 클로저서 쓴다.
         // active_window_panes: 보이는 방(윈도우)의 pane — board 를 활성 방으로 한정
-        // (사용자: 아로나 방+프라나 방이 한 교실에 같이 뜸). 비었으면(초기) 필터 안 함.
+        // (사용자: 쿠모 방+키리 방이 한 교실에 같이 뜸). 비었으면(초기) 필터 안 함.
         // 전 윈도우(방) pane → window_idx — board 를 활성 방으로 한정하지 않고 모든 방의 학생을
-        // 실어 arona-ui 좌측이 방별 학생 트리를 영속한다(사용자: 좌측 통합·전 방 영속). 이 맵은
+        // 실어 workspace-ui 좌측이 방별 학생 트리를 영속한다(사용자: 좌측 통합·전 방 영속). 이 맵은
         // GUI(App)의 publish_pty_layout 이 ws 로 미러한다 — PtyBackend 는 App.windows 를 못 본다.
         let (pane_room, pane_character, pane_window, room_numbers) = {
             let ws = self.ws.lock().unwrap();
@@ -3743,7 +3740,7 @@ impl Backend for PtyBackend {
         // 끝의 원본 바인딩(session_characters.json)이 retained 학생이다(사용자: bg 재진입 둔갑).
         let daemon_parents = daemon_session_parents();
         // board 빌드 한 폴링 안에서 lazy 배정된 캐릭터 — 같은 폴링에 처음 등장한 두 pane 이
-        // 둘 다 같은 빈 슬롯(예: 미도리)을 고르는 걸 막는다(pane_character 클론은 빌드 중
+        // 둘 다 같은 빈 슬롯(예: 아사히)을 고르는 걸 막는다(pane_character 클론은 빌드 중
         // 안 바뀌므로 별도 누적). 다음 폴링부턴 ws.pane_character 로 잡혀 불필요.
         let mut lazy_assigned: std::collections::HashSet<String> = std::collections::HashSet::new();
         // 훅이 보고한 in-flight — 아래에서 꼬리 판정 위에 얹는다. 루프 밖에서 한 번만
@@ -3755,7 +3752,7 @@ impl Backend for PtyBackend {
             .filter(|(sid, _)| live.contains(sid.as_str()))
             .map(|(sid, path)| {
                 // 512KB: 64KB 윈도는 background/subagent 런치(run_in_background·Monitor·Task)가
-                // 그 뒤 대량 출력에 밀려나 윈도 밖이면 못 잡았다(사용자: 유즈 background 빔 —
+                // 그 뒤 대량 출력에 밀려나 윈도 밖이면 못 잡았다(사용자: 나기 background 빔 —
                 // 최근 런치가 파일 끝에서 ~269KB 지점). 작은 transcript 는 전체라 부담 없음.
                 let TranscriptSnapshot { activity: mut row, codex } = tail_snapshot(sid, path, TranscriptView::Board);
                 // 훅이 본 것을 얹는다. 512KB 도 충분히 큰 세션에선 밀려나는데(24MB 짜리가
@@ -3836,7 +3833,7 @@ impl Backend for PtyBackend {
                     .map(|k| k.as_str().to_string());
                 // 같은 stem(=sessionId)으로 명부를 조회한다. **이름으로 잇지 않는 게
                 // 핵심이다** — 명부의 name 은 /rename 으로 바뀌고(pane 은
-                // arisu-p116 인데 명부엔 "agy code") 같은 캐릭터가 여러 pane 에 뜨면
+                // kasa_suzu-p116 인데 명부엔 "agy code") 같은 캐릭터가 여러 pane 에 뜨면
                 // 겹친다. sessionId 만 안 흔들린다.
                 let peer = stem.and_then(|s| peers.get(s));
                 let peer_alive = peer.map(|p| live_pids.contains(&p.pid)).unwrap_or(false);
@@ -3898,7 +3895,7 @@ impl Backend for PtyBackend {
                     }
                 }
                 // 이 pane 의 방 collab dir = cwd-slug(+ 방이면 __room_<id>). character
-                // 마커를 여기서 읽어 방별로 분리(사용자: 프라나 방에 시로코 뜨던 버그).
+                // 마커를 여기서 읽어 방별로 분리(사용자: 키리 방에 시오 뜨던 버그).
                 let base_slug = path
                     .parent()
                     .and_then(|d| d.file_name())
@@ -3910,7 +3907,7 @@ impl Backend for PtyBackend {
                 };
                 // GUI 가 spawn/swap 시 배정한 ws.pane_character 우선 — 터미널 헤더
                 // 렌더(render.rs)와 같은 소스라 board·탭 캐릭터가 항상 일치(사용자:
-                // board 미도리 둘 / 헤더 모모이 불일치). 없으면 방 dir 의 character-<N> 마커.
+                // board 아사히 둘 / 헤더 니지 불일치). 없으면 방 dir 의 character-<N> 마커.
                 // 세션 자신의 바인딩 → 없으면 포크 부모 사슬을 따라 원본 학생을 찾는다.
                 // detach 포크로 세션 id 가 갈려도 --resume 부모 끝의 바인딩이 retained 진실
                 // (per-세션이라 "다 같은 학생" 아님, 사용자). stem = transcript 파일명 = 세션 id.
@@ -3933,8 +3930,8 @@ impl Backend for PtyBackend {
                     .filter(|c| valid_members.contains(c)));
                 // 셸 env 폴백(foreground 순정 경로) — bg 셸엔 대개 없다. 단 spawn 시
                 // 동결된 KASATERM_CHARACTER 는 --resume/재배정 후 stale 하다(사용자: 복원
-                // 후 board 가 전부 미도리 — env CHARACTER 는 미도리로 굳었지만 pane env 의
-                // SESSION_ID 가 가리키는 실제 세션 bind 는 각자 아루·히마리·아리스였다).
+                // 후 board 가 전부 아사히 — env CHARACTER 는 아사히로 굳었지만 pane env 의
+                // SESSION_ID 가 가리키는 실제 세션 bind 는 서로 다른 학생이었다).
                 // 그래서 SESSION_ID 의 세션 bind 를 먼저(신선) 조회하고, 없을 때만 동결
                 // CHARACTER 로 폴백한다.
                 let env = pane_env.get(sid.as_str());
@@ -4004,8 +4001,8 @@ impl Backend for PtyBackend {
                     let own = stem.and_then(kasa_characters::character::session_character);
                     // respawn/새 세션(claude 가 --resume 없이 새 sid 발급)은 pane 셸 env 의
                     // SESSION_ID(스폰·swap 이 박은 원본 anchor)가 가리키는 학생을 상속한다 —
-                    // 안 하면 lazy 빈슬롯 배정이 미도리로 오배정돼 retained 가 오염됐다(사용자:
-                    // swap 후 %3 이 매 턴 새 세션을 발급하며 계속 미도리로 뭉침). apply_session_
+                    // 안 하면 lazy 빈슬롯 배정이 아사히로 오배정돼 retained 가 오염됐다(사용자:
+                    // swap 후 %3 이 매 턴 새 세션을 발급하며 계속 아사히로 뭉침). apply_session_
                     // character 의 anchored 경로와 동일 규칙.
                     let anchored = pane_shell_pid
                         .get(sid.as_str())
@@ -4016,7 +4013,7 @@ impl Backend for PtyBackend {
                         kasa_characters::character::roster_in_use().and_then(|chars| {
                             let members = kasa_characters::character::assignable_names(&chars);
                             // 살아있는 다른 pane 이 쓰는 캐릭터(이번 폴링 누적 스냅샷)는 피한다 —
-                            // 죽은 pane 마커는 무시. 빈 슬롯 없으면 첫째로 순환(사용자: 모모이 둘).
+                            // 죽은 pane 마커는 무시. 빈 슬롯 없으면 첫째로 순환(사용자: 니지 둘).
                             let mut taken: Vec<_> = pane_character.values().cloned().collect();
                             taken.extend(kasa_characters::character::assigned_global());
                             if !crate::verification_run() {
@@ -4031,7 +4028,7 @@ impl Backend for PtyBackend {
                             let _ = kasa_characters::character::write_marker(&rslug, sid.as_str(), &name);
                             // claude sid(transcript stem)에도 영속 — 재진입·재시작이 같은
                             // transcript id 로 돌아오면 own(session_character(stem))으로 잡혀
-                            // 랜덤 재배정(둔갑) 없이 같은 학생을 유지한다(사용자: 어느새 미도리로
+                            // 랜덤 재배정(둔갑) 없이 같은 학생을 유지한다(사용자: 어느새 아사히로
                             // 바뀜). write_marker/pane_character 만으론 session_characters.json 에
                             // 안 남아 다음 폴링·재진입의 stem 조회가 계속 None → 매번 재랜덤이었다.
                             if let Some(stem) = stem {
@@ -4080,7 +4077,7 @@ impl Backend for PtyBackend {
         // 컨텍스트 % — claude TUI 상태바에서 파싱(transcript 토큰이 0 이어도 robust).
         // 화면 스냅샷은 in-memory(visible_text)라 싸다 — 락 짧게.
         // 화면 스냅샷 + OSC title 을 한 락에서. title 은 board row 라벨을 터미널 탭
-        // 렌더(render.rs)와 같은 소스(OSC title)로 통일 — 양쪽 "미도리 · 작업명".
+        // 렌더(render.rs)와 같은 소스(OSC title)로 통일 — 양쪽 "아사히 · 작업명".
         let (osc_titles, pinned): (HashMap<String, String>, std::collections::HashSet<String>) = {
             let ws = self.ws.lock().unwrap();
             let mut osc_titles = HashMap::new();
@@ -5133,7 +5130,7 @@ pub(crate) fn foreground_proc_name(shell_pid: u32) -> Option<String> {
 /// 값은 감당된다"고 적혀 있었는데, 그 전제가 깨진 지 오래다. 지금은 렌더가
 /// pane 마다 **매 프레임** 부른다(`smart_pane_label`). fork+exec 한 번이 그
 /// 자리에서 수십 ms 라, 마크다운 스크롤 프레임 간격 32ms 중 메인 스레드 샘플의
-/// 절반이 이 함수였다(아리스 제보 → sample 로 확인). 같은 답을 syscall 하나로
+/// 절반이 이 함수였다(스즈 제보 → sample 로 확인). 같은 답을 syscall 하나로
 /// 얻을 수 있다 — Windows 가 PEB 를 직접 읽는 것과 같은 결이다.
 #[cfg(target_os = "macos")]
 pub(crate) fn pid_cwd(pid: u32) -> Option<std::path::PathBuf> {
@@ -5543,7 +5540,7 @@ pub(crate) fn settings_file_path() -> Option<std::path::PathBuf> {
 }
 
 /// 지금 화면이 학생 그림을 찾는 폴더. 모션별 하위 폴더(`idle/<slug>-<i>.png` ·
-/// `walk/` · `wave/` · `cheer/` · `profile/<slug>.png`)와 `schale-logo.png` 를
+/// `walk/` · `wave/` · `cheer/` · `profile/<slug>.png`)와 `kasa-logo.png` 를
 /// 여기 넣으면 번들 도트를 대체한다(render.rs 로더). 폴더가 나뉘기 전의 평면
 /// 이름(`<slug>-walk-<i>.png`)도 계속 읽는다 — 기존 사용자 파일이 구조 변경
 /// 하나로 죽으면 안 된다. 파일이 없으면 로더가 `include_bytes!` 번들로
@@ -6278,7 +6275,7 @@ fn sprite_dir_for_theme(theme: &str) -> Option<std::path::PathBuf> {
         return None;
     }
     let dir = kasa_characters::character::themes_root()?.join(theme);
-    (!kasa_characters::character::retired_theme_dir(&dir)).then(|| dir.join("sprites"))
+    Some(dir.join("sprites"))
 }
 
 fn validate_sprite_frames(slug: &str, motion: &str, frames: &[Vec<u8>]) -> anyhow::Result<()> {
@@ -6559,9 +6556,6 @@ fn sprite_rel_for(slug: &str, motion: &str, frame: usize, foldered: bool) -> Str
 /// 벌 단위로 판정하므로, 여기서 프레임별로 고르면 "폴더에 3장·평면에 6장" 같은
 /// 상태에서 미리보기가 화면에 실제로 뜨는 것과 다른 조합을 보여 준다.
 fn user_sprite_layout(slug: &str, motion: &str) -> Option<(std::path::PathBuf, bool)> {
-    if kasa_characters::character::retired_asset_slug(slug) {
-        return None;
-    }
     let dir = students_dir()?;
     let (n, _) = sprite_spec(motion)?;
     [true, false].into_iter().find_map(|foldered| {
@@ -6585,7 +6579,7 @@ fn image_magic_ok(bytes: &[u8], ext: &str) -> bool {
     }
 }
 
-/// `root` 아래에 실재하는 파일만 읽는다(`arona_ui_serve` 와 같은 방어).
+/// `root` 아래에 실재하는 파일만 읽는다(`workspace_ui_serve` 와 같은 방어).
 fn read_file_under(root: &std::path::Path, path: &std::path::Path) -> Option<Vec<u8>> {
     let (croot, cpath) = (root.canonicalize().ok()?, path.canonicalize().ok()?);
     if !cpath.starts_with(&croot) {
@@ -6848,8 +6842,8 @@ fn import_theme_into(
     }
 
     // ── 2) 껍질 한 겹을 벗길지 정한다 ───────────────────────────────────────
-    // 「폴더째 압축」(`myeongjo/theme.json`)과 「안에서 압축」(`theme.json`)이 둘 다
-    // 흔하다. 전자를 그대로 풀면 `themes/myeongjo/myeongjo/` 가 되어 목록에 안 뜬다.
+    // 「폴더째 압축」(`forest/theme.json`)과 「안에서 압축」(`theme.json`)이 둘 다
+    // 흔하다. 전자를 그대로 풀면 `themes/forest/forest/` 가 되어 목록에 안 뜬다.
     let shell = {
         let firsts: std::collections::BTreeSet<_> = items
             .iter()
@@ -8057,8 +8051,8 @@ fn claude_child_pid(shell_pid: u32) -> Option<u32> {
 
 /// 셸의 부모 사슬에서 처음 만나는 claude(`claude --session-id … → zsh`). 앱 위는 칸 밖이라 앱에서 멈춘다 —
 /// 학생 claude 가 앱을 띄웠거나(리그·업데이트 재시작) Windows 가 죽은 앱 부모의 PID 를 claude 에 다시 주면,
-/// 모든 칸이 그 claude 의 대화로 묶여 이름표가 한 학생으로 몰렸다(2026-10-23 0.2.160 재시작 뒤 리오·아스나·노아
-/// 칸이 유우카로).
+/// 모든 칸이 그 claude 의 대화로 묶여 이름표가 한 학생으로 몰렸다(2026-10-23 0.2.160 재시작 뒤 모래·미즈베·여울
+/// 칸이 하스로).
 fn claude_wrapping_shell(procs: &HashMap<u32, (u32, bool)>, shell_pid: u32, app: u32) -> Option<u32> {
     let mut cur = shell_pid;
     for _ in 0..8 {
@@ -8111,7 +8105,7 @@ pub(crate) fn transcript_path_for_session(sid: &str) -> Option<std::path::PathBu
 /// `$HOME` 없이도 테스트할 수 있게 갈라 뒀다.
 ///
 /// 같은 sid 가 여러 폴더에 있을 수 있다 — rename 을 겪은 사람이 옛 폴더의 대화를
-/// 새 폴더로 복사해 손수 복구하기 때문이다(미도리 실측). `read_dir` 순서는
+/// 새 폴더로 복사해 손수 복구하기 때문이다(아사히 실측). `read_dir` 순서는
 /// 파일시스템이 정하므로 첫 히트를 쓰면 어느 쪽을 이어갈지가 실행마다 달라진다.
 /// 최근에 쓰인 것이 곧 이어가려던 대화라 mtime 최신을 고르고, 같으면 경로
 /// 사전순으로 끊어 답을 하나로 굳힌다.
@@ -8674,7 +8668,7 @@ fn roster_transcript(pane_id: &str, cwd: &std::path::Path) -> Option<std::path::
 /// ⚠️ 폴더명은 **claude 가 시작한 시점의 cwd** 로 굳는다 — 레포 폴더 이름을
 /// 바꾸면 대화는 옛 이름 폴더에 남는데 우리는 새 cwd 로만 찾아, 살아 있는
 /// 세션의 바인딩이 조용히 끊겼다. 그러면 저장에 sid 가 안 실리고 다음 재시작이
-/// 이어가기 대신 빈 세션을 띄운다(미도리 실측: chromeclaude→kasachrome rename
+/// 이어가기 대신 빈 세션을 띄운다(아사히 실측: chromeclaude→kasachrome rename
 /// 뒤 19MB 대화가 끊김). sid 는 uuid 라 전역에서 유일하니 폴더가 갈려도 안전하다.
 pub(crate) fn jsonl_for_session(
     cwd: &std::path::Path,
@@ -9071,7 +9065,7 @@ mod agents_view_tests {
     fn session_found_after_the_repo_folder_was_renamed() {
         // 폴더명은 claude 가 시작한 시점의 cwd 로 굳는다 — rename 하면 대화는 옛
         // 이름 폴더에 남는다. 새 cwd 로만 찾던 동안엔 살아 있는 세션의 바인딩이
-        // 조용히 끊겨 다음 재시작이 빈 세션이 됐다(미도리 실측).
+        // 조용히 끊겨 다음 재시작이 빈 세션이 됐다(아사히 실측).
         let root = std::env::temp_dir().join(format!("kt-proj-{}", std::process::id()));
         std::fs::remove_dir_all(&root).ok();
         let new_cwd = std::path::Path::new("/Users/kasa/Desktop/momewomo/kasachrome");
@@ -9552,16 +9546,16 @@ mod theme_import_tests {
             &root,
             "pack.zip",
             &[
-                ("myeongjo/theme.json", ROSTER),
-                ("myeongjo/sprites/idle/a-0.png", b"x"),
+                ("forest/theme.json", ROSTER),
+                ("forest/sprites/idle/a-0.png", b"x"),
             ],
         );
         let id = import_theme_into(&root, &z).unwrap();
-        assert_eq!(id, "myeongjo");
-        assert!(root.join("myeongjo/theme.json").is_file());
-        assert!(root.join("myeongjo/sprites/idle/a-0.png").is_file());
+        assert_eq!(id, "forest");
+        assert!(root.join("forest/theme.json").is_file());
+        assert!(root.join("forest/sprites/idle/a-0.png").is_file());
         // 껍질이 한 겹 더 남지 않았는지.
-        assert!(!root.join("myeongjo/myeongjo").exists());
+        assert!(!root.join("forest/forest").exists());
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -9571,12 +9565,12 @@ mod theme_import_tests {
         let root = tmp_root("bare");
         let z = make_zip(
             &root,
-            "vocaloid.zip",
+            "music-pack.zip",
             &[("theme.json", ROSTER), ("sprites/profile/a.png", b"x")],
         );
         let id = import_theme_into(&root, &z).unwrap();
-        assert_eq!(id, "vocaloid");
-        assert!(root.join("vocaloid/theme.json").is_file());
+        assert_eq!(id, "music-pack");
+        assert!(root.join("music-pack/theme.json").is_file());
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -9639,18 +9633,18 @@ mod theme_import_tests {
     #[test]
     fn reimport_parks_the_old_one_in_trash() {
         let root = tmp_root("replace");
-        let z = make_zip(&root, "pack.zip", &[("genshin/theme.json", ROSTER)]);
+        let z = make_zip(&root, "pack.zip", &[("orchard/theme.json", ROSTER)]);
         import_theme_into(&root, &z).unwrap();
         // 사용자가 고쳐 둔 흔적.
-        std::fs::write(root.join("genshin/mine.txt"), b"hand-edited").unwrap();
+        std::fs::write(root.join("orchard/mine.txt"), b"hand-edited").unwrap();
 
         let id = import_theme_into(&root, &z).unwrap();
-        assert_eq!(id, "genshin");
-        assert!(root.join("genshin/theme.json").is_file());
+        assert_eq!(id, "orchard");
+        assert!(root.join("orchard/theme.json").is_file());
         // 새로 온 것에는 그 흔적이 없고,
-        assert!(!root.join("genshin/mine.txt").exists());
+        assert!(!root.join("orchard/mine.txt").exists());
         // 옛것은 살아서 `_trash` 에 있다.
-        assert!(root.join("_trash/genshin/mine.txt").is_file());
+        assert!(root.join("_trash/orchard/mine.txt").is_file());
         let _ = std::fs::remove_dir_all(&root);
     }
 }

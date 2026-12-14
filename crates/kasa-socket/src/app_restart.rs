@@ -1100,7 +1100,7 @@ mod tests {
         f.os = "linux".into();
         f.capability = 0;
         f.running_exe = "/repo/target/debug/kasaterm".into();
-        f.busy = vec![BusyPane { surface: "%1".into(), character: "치나츠".into(), state: "working".into() }];
+        f.busy = vec![BusyPane { surface: "%1".into(), character: "해솔".into(), state: "working".into() }];
         f.dirty_editors = 2;
         f.install_pending = Some(PendingInstall { dist_path: "/repo/dist/kasaterm.app".into(), dist_mtime_ms: 5 });
         f.baking = true;
@@ -1297,7 +1297,7 @@ mod tests {
         assert!(authorize_target(&req, &facts("b", 1), &nacho, NOW).is_err(), "다른 기기에 온 작업");
         assert!(authorize_target(&req, &facts("a", 1), &nacho, NOW + 1000).is_err(), "만료");
         let mut busy = facts("a", 1);
-        busy.busy = vec![BusyPane { surface: "%1".into(), character: "치나츠".into(), state: "working".into() }];
+        busy.busy = vec![BusyPane { surface: "%1".into(), character: "해솔".into(), state: "working".into() }];
         assert!(authorize_target(&req, &busy, &nacho, NOW).is_err(), "그 사이 학생이 일을 시작했다");
         let nobody = FakeNacho { items: RefCell::default() };
         assert_eq!(authorize_target(&req, &facts("a", 1), &nobody, NOW).unwrap_err(), "no_approval", "나쵸에 없는 승인");

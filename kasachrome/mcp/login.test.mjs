@@ -80,7 +80,7 @@ test('login fills from the tab host, not from anything the caller passes', async
   const audit = []
   const result = await login({ tabId: 7, host: 'evil.example', showUsername: false }, {
     call, read: async (ref) => { asked.push(ref); return JSON.stringify({ username: USER, password: PASSWORD }) }, audit: (e) => audit.push(e),
-    identity: { name: '유즈', paneId: '%3', sessionId: 's1' },
+    identity: { name: '나기', paneId: '%3', sessionId: 's1' },
   })
   assert.deepEqual(asked, [`web:${HOST}`])
   assert.deepEqual(calls[1], { tool: 'login_fill', args: { tabId: 7, host: HOST, username: USER, password: PASSWORD } })
@@ -89,7 +89,7 @@ test('login fills from the tab host, not from anything the caller passes', async
   assert.equal(result.username, maskName(USER))
   assert.ok(!leaks(result) && !JSON.stringify(result).includes(USER), 'result carries neither password nor username')
   assert.equal(audit.length, 1)
-  assert.deepEqual(audit[0].who, { name: '유즈', pane: '%3', session: 's1' })
+  assert.deepEqual(audit[0].who, { name: '나기', pane: '%3', session: 's1' })
   assert.equal(audit[0].service, `web:${HOST}`)
   assert.equal(audit[0].result, 'filled')
   assert.ok(!leaks(audit) && !JSON.stringify(audit).includes(USER), 'audit carries no values')

@@ -12,7 +12,7 @@ paths = d.get('tool_input', {}).get('files', []) or []
 if isinstance(paths, str): paths = [paths]
 if not isinstance(paths, list): paths = []
 exts = ('.png','.jpg','.jpeg','.gif','.webp','.bmp','.tiff','.tif')
-# BA GUI 대화창 인라인용 기록처 — 이 방의 sent-images.jsonl(pane 별 필터).
+# web workspace 대화창 인라인용 기록처 — 이 방의 sent-images.jsonl(pane 별 필터).
 # 방 모드(KASATERM_ROOM)면 slug 에 __room_<r> 접미 — 서버 sent_images_handler 의
 # 읽기 경로(backend.active_room())와 일치시켜야 GET /sent-images 가 찾는다.
 pane = os.environ.get('KASATERM_PANE_ID', '')
@@ -39,7 +39,7 @@ for p in paths:
     if not p.lower().endswith(exts): continue
     p_abs = p if os.path.isabs(p) else os.path.join(os.getcwd(), p)
     if not os.path.isfile(p_abs): continue
-    # ① BA GUI 대화창 인라인 — transcript 엔 경로가 안 남아(input:{}) 훅이 유일 소스.
+    # ① web workspace 대화창 인라인 — transcript 엔 경로가 안 남아(input:{}) 훅이 유일 소스.
     try:
         os.makedirs(collab, exist_ok=True)
         with open(os.path.join(collab, 'sent-images.jsonl'), 'a') as f:

@@ -94,44 +94,6 @@ def _write_lines_atomic(path, lines):
     os.replace(tmp, path)
 
 
-def _schale_state_path():
-    home = os.environ.get("HOME", "")
-    if not home:
-        return None
-    return os.path.join(home, ".config", "kasaterm", "schale-state.json")
-
-
-def _reward_done():
-    """done 보고 1건 → Credit+50, Exp+30. Exp 300마다 Gold+1000."""
-    path = _schale_state_path()
-    if not path:
-        return
-    default = {"credits": 0, "gold": 0, "affinity_lv": 1, "exp": 0}
-    try:
-        with open(path) as f:
-            s = json.load(f)
-    except Exception:
-        s = dict(default)
-    credits = s.get("credits", 0) + 50
-    exp_prev = s.get("exp", 0)
-    gold = s.get("gold", 0)
-    affinity_lv = s.get("affinity_lv", 1)
-    exp_new = exp_prev + 30
-    gained_lv = exp_new // 300 - exp_prev // 300
-    gold += gained_lv * 1000
-    exp = exp_new % 300
-    affinity_lv += gained_lv
-    new_state = {"credits": credits, "gold": gold, "affinity_lv": affinity_lv, "exp": exp}
-    try:
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        tmp = path + ".tmp"
-        with open(tmp, "w") as f:
-            json.dump(new_state, f)
-        os.replace(tmp, path)
-    except Exception:
-        pass
-
-
 def _room_suffix():
     """방별 분리(사용자): KASATERM_ROOM env 가 있으면 slug 에 `__room_<id>` 를 붙여
     같은 cwd 의 다른 방(윈도우)과 collab(board/inbox/roster)을 격리한다.
@@ -154,7 +116,7 @@ def me():
 # ── sid 라우팅 헬퍼 ────────────────────────────────────────────────
 # 메시지 주소를 pane id 가 아니라 session id(sid)에 묶는다 — pane id 는 재시작
 # 재배치마다 주인이 바뀌어 옛 주소 메시지가 엉뚱한 pane 에 오배달됐다(06-10
-# 실측: 시로코 %3→%2 재배치로 발주가 유우카에게). sid 는 claude 세션에 영속.
+# 실측: 시오 %3→%2 재배치로 발주가 하스에게). sid 는 claude 세션에 영속.
 # pane↔sid 매핑은 bind 마커(/tmp/kasaterm-bound-<N>, 내용 '<sock inode>:<tp>')
 # — inode 가 현 데몬과 다르면 옛 세대 잔재라 무시(복구가드 v2 와 같은 규칙).
 
@@ -378,8 +340,6 @@ def cmd_msg(args):
          "to": pane_sid(to) or to, "to_pane": to,
          "text": text, "ts": time.time(), "read": False}
     append_msg(m)  # 락 안 append — drain 과 같은 임계구역
-    if text.startswith("done:"):
-        _reward_done()
     # steer push — 입력창(PTY) 우회. busy 에이전트도 다음 PostToolUse 경계에서
     # additionalContext로 pull(tell 씹힘 없음, munder 정렬). to_pane = 현 pane id.
     try:

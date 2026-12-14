@@ -16,12 +16,12 @@ impl App {
         if mode == "restore" {
             // This preview has no real conversation IDs and never invokes restoration.
             self.restore_prompt = Some(serde_json::json!({"sessions":[{"windows":[
-                {"leaf":{"character":"아리스","was_agent":"codex","title":"복원창과 대화 기록 화면 정리","cwd":"/work/kasaterm"}},
-                {"leaf":{"character":"마리","title":"로컬 개발 서버","cwd":"/work/website"}},
-                {"leaf":{"character":"미카","was_agent":"claude","title":"폰 연결이 끊기지 않는지 확인","cwd":"/work/mobile"}},
-                {"leaf":{"character":"유우카","was_agent":"codex","title":"파일 검색 개선","cwd":"/work/search-demo"}},
+                {"leaf":{"character":"스즈","was_agent":"codex","title":"복원창과 대화 기록 화면 정리","cwd":"/work/kasaterm"}},
+                {"leaf":{"character":"라온","title":"로컬 개발 서버","cwd":"/work/website"}},
+                {"leaf":{"character":"스미","was_agent":"claude","title":"폰 연결이 끊기지 않는지 확인","cwd":"/work/mobile"}},
+                {"leaf":{"character":"하스","was_agent":"codex","title":"파일 검색 개선","cwd":"/work/search-demo"}},
                 {"leaf":{"title":"문서 정리","cwd":"/work/docs"}},
-                {"leaf":{"character":"호시노","was_agent":"claude","remote_label":"fixture-mini"}}
+                {"leaf":{"character":"요이","was_agent":"claude","remote_label":"fixture-mini"}}
             ]}]}));
             self.chrome_dirty = true;
             self.render_frame();

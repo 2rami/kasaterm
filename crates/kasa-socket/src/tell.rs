@@ -129,7 +129,7 @@ pub fn origin_tag(from: &str) -> Option<String> {
     Some(if from == "phone" { "⟦폰⟧".to_string() } else { format!("⟦미러@{from}⟧") })
 }
 
-/// 다른 기기로 나가는 tell 의 발신 표식에 보낸 기기를 더한다 — `⟦유즈⟧ …` → `⟦유즈@맥미니⟧ …`. 이름만으로는 두 기기에
+/// 다른 기기로 나가는 tell 의 발신 표식에 보낸 기기를 더한다 — `⟦나기⟧ …` → `⟦나기@맥미니⟧ …`. 이름만으로는 두 기기에
 /// 같은 학생이 떠 있을 때 누가 보냈는지 못 가른다. 표식이 없거나(사람이 친 cli) 이미 기기가 붙었으면 그대로.
 pub fn mark_sender_machine(body: &str, machine: &str) -> String {
     let Some(machine) = tag_label(machine) else { return body.to_string() };
@@ -140,7 +140,7 @@ pub fn mark_sender_machine(body: &str, machine: &str) -> String {
     }
 }
 
-/// 발신 표식의 이름에서 기기를 뗀다 — `유즈@맥미니` → (`유즈`, Some(`맥미니`)).
+/// 발신 표식의 이름에서 기기를 뗀다 — `나기@맥미니` → (`나기`, Some(`맥미니`)).
 pub fn split_sender(name: &str) -> (&str, Option<&str>) {
     match name.split_once('@') {
         Some((who, machine)) if !who.trim().is_empty() && !machine.trim().is_empty() => (who.trim(), Some(machine.trim())),
@@ -521,11 +521,11 @@ mod tests {
 
     #[test]
     fn a_tell_leaving_for_another_machine_carries_the_sender_machine() {
-        assert_eq!(super::mark_sender_machine("⟦유즈⟧ 일 끝", "맥미니"), "⟦유즈@맥미니⟧ 일 끝");
-        assert_eq!(super::mark_sender_machine("⟦유즈@맥북⟧ 일 끝", "맥미니"), "⟦유즈@맥북⟧ 일 끝", "이미 붙었으면 그대로");
+        assert_eq!(super::mark_sender_machine("⟦나기⟧ 일 끝", "맥미니"), "⟦나기@맥미니⟧ 일 끝");
+        assert_eq!(super::mark_sender_machine("⟦나기@맥북⟧ 일 끝", "맥미니"), "⟦나기@맥북⟧ 일 끝", "이미 붙었으면 그대로");
         assert_eq!(super::mark_sender_machine("사람이 친 말", "맥미니"), "사람이 친 말");
-        assert_eq!(super::split_sender("유즈@맥미니"), ("유즈", Some("맥미니")));
-        assert_eq!(super::split_sender("유즈"), ("유즈", None));
+        assert_eq!(super::split_sender("나기@맥미니"), ("나기", Some("맥미니")));
+        assert_eq!(super::split_sender("나기"), ("나기", None));
     }
 
     use super::*;
@@ -584,10 +584,10 @@ mod tests {
         assert_eq!(Hold::from_reason("waiting:nonsense — x"), None);
     }
     #[test] fn a_flag_an_old_cli_leaked_into_the_body_is_caught() {
-        assert_eq!(leaked_cli_flag("⟦세이아⟧ --title 카사텀 보드 버튼·창 걷기 --stdin"), Some("--title"));
+        assert_eq!(leaked_cli_flag("⟦츠유⟧ --title 카사텀 보드 버튼·창 걷기 --stdin"), Some("--title"));
         assert_eq!(leaked_cli_flag("--stdin"), Some("--stdin"));
         assert_eq!(leaked_cli_flag("  --id kt1.1.0123456789abcdef hello"), Some("--id"));
-        for fine in ["옵션 --title 은 본문 앞에", "--titles are fine", "⟦유우카⟧ 새 일", "-- 표시"] {
+        for fine in ["옵션 --title 은 본문 앞에", "--titles are fine", "⟦하스⟧ 새 일", "-- 표시"] {
             assert_eq!(leaked_cli_flag(fine), None, "{fine}");
         }
     }

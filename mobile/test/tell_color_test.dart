@@ -22,12 +22,12 @@ void main() {
       addTearDown(tester.view.reset);
       final server = Server(Uri.parse('https://tell-fixture.invalid/'),
         client: MockClient((_) async => http.Response('{}', 404)));
-      const pane = Pane(id: '%1', name: '유즈', title: '쪽지', status: 'idle', window: 0, cwd: '');
+      const pane = Pane(id: '%1', name: '나기', title: '쪽지', status: 'idle', window: 0, cwd: '');
       final session = TermSession(server, pane);
       final raw = [
-        '⟦호시노⟧ 맥북 재시작은 유즈가 맡아 줄래요?',
+        '⟦요이⟧ 맥북 재시작은 나기가 맡아 줄래요?',
         '⟦카사텀⟧ 색이 없는 보낸 쪽',
-        '[완료] 시즈코(%13) — 끝냈어요.',
+        '[완료] 시모(%13) — 끝냈어요.',
       ].map((text) => jsonEncode({'type': 'user', 'message': {'content': text}})).join('\n');
       final conversation = Conversation(archived: true)..apply(raw, reset: true, next: 100);
       await tester.pumpWidget(MaterialApp(
@@ -35,7 +35,7 @@ void main() {
         theme: buildTheme(brightness),
         home: Scaffold(body: ConversationView(
           server: server, pane: pane, session: session, accent: Colors.blue, onTerminal: () {},
-          senderAccents: const {'호시노': 0xfff2a0c0, '시즈코': 0xff4c6ef5},
+          senderAccents: const {'요이': 0xfff2a0c0, '시모': 0xff4c6ef5},
           readOnly: true, conversation: conversation,
         )),
       ));

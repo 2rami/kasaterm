@@ -46,7 +46,7 @@ mod close_authority_tests {
     }
 }
 
-/// `POST /focus?surface=<id>` — pane 포커스(arona-ui 카드 클릭 → 해당 pane).
+/// `POST /focus?surface=<id>` — pane 포커스(workspace-ui 카드 클릭 → 해당 pane).
 /// 쿼리 파라미터인 이유는 session-switch 와 같다(null-origin webview 의 CORS
 /// preflight 회피). surface id 의 '%' 는 %25 인코딩(encodeURIComponent) 권장
 /// — 다만 실측상 미인코딩 '%1' 도 디코더가 literal 로 통과시킨다(curl 검증).
@@ -88,8 +88,8 @@ async fn close_pane_handler(
     ([(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")], Json(body))
 }
 
-/// `POST /spawn-student?character=<name>` — 현재 방에 캐릭터 지정 학생 추가(아로나/
-/// 프라나 포함). 자동 빈슬롯 배정 대신 사용자가 고른 캐릭터로 split.
+/// `POST /spawn-student?character=<name>` — 현재 방에 캐릭터 지정 학생 추가(쿠모/
+/// 키리 포함). 자동 빈슬롯 배정 대신 사용자가 고른 캐릭터로 split.
 async fn spawn_student_handler(
     backend: Arc<dyn Backend>,
     Query(params): Query<std::collections::HashMap<String, String>>,
@@ -208,7 +208,7 @@ async fn swap_character_handler(
 }
 
 /// `GET /repersona?surface=<id>&character=<name>` — pane 캐릭터 재배정(respawn
-/// 없음, 대화·셸 유지). 학생 명령 셰임(`시로코`)이 claude 실행 직전에 호출 —
+/// 없음, 대화·셸 유지). 학생 명령 셰임(`시오`)이 claude 실행 직전에 호출 —
 /// persona 는 셰임의 override 파일이 싣고 GUI 는 헤더·마커·세션바인딩만 갱신.
 /// GET 인 이유: 순수 sh 셰임이 한글 캐릭터명을 percent-encode 할 방법이 없어
 /// `curl --get --data-urlencode` 를 쓴다(imgopen 과 동일 관례).
@@ -228,7 +228,7 @@ async fn repersona_handler(
                 // 있는 sid 만 묶는데, 이사 시점의 원격 pane 은 갓 태어나 원 대화의
                 // sid 를 아직 모른다 — resume 이 붙은 **뒤**의 복원·명단 검사가
                 // 이사 온 학생을 개명하는 구멍이 그래서 남았다(2026-08-31 실측:
-                // 시로코가 이사 왕복에서 케이로 돌아왔고 수동 표식이 없어 자동
+                // 시오가 이사 왕복에서 이토로 돌아왔고 수동 표식이 없어 자동
                 // 개명으로 판정). 낡은 서버는 이 파라미터를 몰라도 그냥 무시한다.
                 if let Some(sid) = params.get("sid").filter(|s| !s.is_empty()) {
                     let _ = kasa_characters::character::bind_session_character(sid, character);
@@ -499,7 +499,7 @@ async fn persona_chat_handler(
 
 /// `GET /character?sid=<sid>` — 세션→캐릭터 바인딩의 정본 캐릭터명(없으면 빈 응답).
 /// claude shim 이 --resume/--session-id 부팅 때 pane 상속 캐릭터 대신 이걸로
-/// teammate 트리플·persona 를 짓는다(사용자: 모모이 세션이 프라나 배지로 부팅).
+/// teammate 트리플·persona 를 짓는다(사용자: 니지 세션이 키리 배지로 부팅).
 async fn character_binding_handler(
     Query(params): Query<std::collections::HashMap<String, String>>,
 ) -> impl IntoResponse {
@@ -515,7 +515,7 @@ async fn character_binding_handler(
     // 옳게 갔고, 이 엔드포인트만 옛 이름을 되돌려주고 있었다.
     //
     // 명단을 안 고른 사용자는 영향이 없다 — `is_assignable` 은 명단이 비면 전부
-    // 통과시킨다. 「모모이 세션이 프라나로 부팅」 회귀도 그대로 막힌다: 모모이가
+    // 통과시킨다. 「니지 세션이 키리로 부팅」 회귀도 그대로 막힌다: 니지가
     // 명단 안이면 여기를 그냥 지난다.
     let body = if sid.is_empty() {
         String::new()
@@ -529,7 +529,7 @@ async fn character_binding_handler(
 }
 
 /// `POST /terminal-reveal?show=0|1[&pane=%N]` — show/hide the main terminal
-/// window. The arona classroom calls this when it opens (hide — the
+/// window. The web view classroom calls this when it opens (hide — the
 /// classroom takes the screen over) and from its red-pill button (show —
 /// back to the terminal). `pane` optionally focuses that pane on reveal so
 /// the classroom can jump the user to a character's seat.

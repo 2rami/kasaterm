@@ -46,7 +46,7 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   Pane pane(String? machine) =>
-      Pane(id: '%3', name: '이즈나', title: '', status: 'active', window: 0, cwd: '/', machine: machine);
+      Pane(id: '%3', name: '초롱', title: '', status: 'active', window: 0, cwd: '/', machine: machine);
 
   test(
     'a machine the account cannot reach says why instead of reconnecting silently',

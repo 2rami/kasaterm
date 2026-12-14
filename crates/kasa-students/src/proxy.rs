@@ -125,9 +125,9 @@ pub struct PaneConv {
     pub tool_uses: Vec<ToolUse>,
     pub model: String,
     /// reasoning effort(low/medium/high/xhigh/max) — 신형은 output_config.effort 문자열,
-    /// 구형만 thinking.budget_tokens 역산. 빈 문자열 = 미상(effort 미지정·기본 high). arona effort 칩.
+    /// 구형만 thinking.budget_tokens 역산. 빈 문자열 = 미상(effort 미지정·기본 high). web view effort 칩.
     pub effort: String,
-    /// 진행 중 응답의 누적 출력 토큰 — arona 라이브 spinner "↓N". message_delta.usage
+    /// 진행 중 응답의 누적 출력 토큰 — web view 라이브 spinner "↓N". message_delta.usage
     /// (정확)와 생성 글자수 추정 중 max(단조증가). message_delta 는 응답 끝에만 와서
     /// 진행 중엔 글자수 추정으로 라이브를 메운다. 새 생성 요청 캡처마다 0 리셋.
     pub tokens_out: u64,
@@ -312,7 +312,7 @@ fn is_subagent_request(body: &serde_json::Value) -> bool {
 fn effort_from_request(body: &serde_json::Value) -> Option<String> {
     // [정정 06-23] ultracode 는 API 에 안 실린다 — 공식: effort 최댓값은 xhigh, ultracode 는 CLI 측
     // workflow orchestration 이라 output_config.effort 엔 xhigh 로만 온다(실측 확인). 그래서 여기선
-    // low~xhigh 만 잡히고, ultracode↔xhigh 구분은 arona 가 transcript 의 /effort stdout 으로 한다.
+    // low~xhigh 만 잡히고, ultracode↔xhigh 구분은 web view 가 transcript 의 /effort stdout 으로 한다.
     if let Some(effort) = body.pointer("/output_config/effort").and_then(|e| e.as_str()) {
         let e = effort.trim();
         if !e.is_empty() {

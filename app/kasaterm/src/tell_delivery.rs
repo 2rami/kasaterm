@@ -464,7 +464,7 @@ impl App {
             return Some("target surface identity changed");
         }
         // 탭 안의 학생도 받는다 — 바깥 pane 의 **활성 탭**이 아니라 그 surface 의 PTY 를 본다.
-        // 활성 탭이 다른 학생이면 늘 「PTY 바뀜」으로 실패했다(2026-09-16 미니 미도리 실측).
+        // 활성 탭이 다른 학생이면 늘 「PTY 바뀜」으로 실패했다(2026-09-16 미니 아사히 실측).
         if !self.pty.get(surface).is_some_and(|current|Arc::ptr_eq(current,&delivery.pty)) {
             return Some("target PTY replaced");
         }
@@ -856,7 +856,7 @@ mod tests {
     #[test]
     fn echo_accepts_the_tail_when_a_narrow_box_scrolls_the_head_away() {
         let filler = "검증 문장을 늘리는 채움 글입니다 — 답은 받음 한 단어. ".repeat(9);
-        let body = format!("⟦아즈사⟧ 폰 터미널 세로 스크롤 맡은 아즈사다. 원인: Claude 전체 화면은 alt 화면+마우스(SGR) 모드라 {filler}");
+        let body = format!("⟦나래⟧ 폰 터미널 세로 스크롤 맡은 나래다. 원인: Claude 전체 화면은 alt 화면+마우스(SGR) 모드라 {filler}");
         let shown = "❯ 검증 문장을 늘리는 채움 글입니다 — 답은 받음 한\n  단어. 검증 문장을 늘리는 채움 글입니다 — 답은\n\
                      받음 한 단어. 검증 문장을 늘리는 채움 글입니다 —\n  답은 받음 한 단어. 검증 문장을 늘리는 채움\n\
                      글입니다 — 답은 받음 한 단어. 검증 문장을 늘리는\n  채움 글입니다 — 답은 받음 한 단어.\n";
@@ -887,27 +887,27 @@ mod tests {
         assert!(!composer_draft_at(&screen("❯ commit please ⟦폰⟧"), 3, 20, Claude), "이미 꼬리표가 붙은 글");
     }
 
-    /// 2026-11-18 모모이 칸 실화면: 747자 쪽지가 입력칸을 넘쳐 앞 5줄이 접히고(`↑ 5 more`) `❯` 행이 사라졌다.
+    /// 2026-11-18 니지 칸 실화면: 747자 쪽지가 입력칸을 넘쳐 앞 5줄이 접히고(`↑ 5 more`) `❯` 행이 사라졌다.
     /// 위에 칠해진 지난 질문을 입력창으로 읽어 Enter 를 보류했다(같은 칸 12번).
     #[test]
     fn echo_reads_the_scrolled_box_not_the_shaded_past_prompt() {
         let shaded = |text: &str| row(text).into_iter()
             .map(|cell|GridCell {bg:kasa_bridge::screen::Color::Rgb(55,55,55),..cell}).collect::<Vec<_>>();
         let cells = vec![
-            shaded("❯ ⟦미도리⟧ [미도리] 알림: 지금 서울 관문(kasa-relay)을 main 48a53430 판으로"),
+            shaded("❯ ⟦아사히⟧ [아사히] 알림: 지금 서울 관문(kasa-relay)을 main 48a53430 판으로"),
             shaded("  갈아 끼워요 — 업링크가 몇 초 끊겼다 다시 붙어요."),
             row(""),
             row("- 옛 판은 백업해 뒀고, 문제가 생기면 바로 되돌려요."),
             row(""),
-            row(&format!("─── ↑ 5 more {} 작업 영역: 배포 확인·미도리 소견 ─","─".repeat(30))),
+            row(&format!("─── ↑ 5 more {} 작업 영역: 배포 확인·아사히 소견 ─","─".repeat(30))),
             row("  보류 문턱·끊긴 올리기·탭 끄기(「꺼질 때 마지막 한 번·기기 빼면 묘비」는 안"),
-            row("  만든 것이라 고침) midori/browser-sync-doc-rules 7579992, windows-port 위"),
+            row("  만든 것이라 고침) kasa_asahi/browser-sync-doc-rules 7579992, windows-port 위"),
             row("  FF 가능."),
             row(&"─".repeat(78)),
             row("  ⏵⏵ bypass permissions on (shift+tab to cycle)"),
         ];
-        let body = "⟦미도리⟧ [미도리] ① 관문: … ② 브라우저 레포 문서 보류 문턱·끊긴 올리기·탭 끄기(「꺼질 때 마지막 한 번·\
-                    기기 빼면 묘비」는 안 만든 것이라 고침) midori/browser-sync-doc-rules 7579992, windows-port 위 FF 가능.";
+        let body = "⟦아사히⟧ [아사히] ① 관문: … ② 브라우저 레포 문서 보류 문턱·끊긴 올리기·탭 끄기(「꺼질 때 마지막 한 번·\
+                    기기 빼면 묘비」는 안 만든 것이라 고침) kasa_asahi/browser-sync-doc-rules 7579992, windows-port 위 FF 가능.";
         let shown = input_box_text(&cells).expect("접힌 입력칸");
         assert!(!shown.contains("알림"), "지난 질문은 입력창이 아니다: {shown:?}");
         assert!(paste_echoed(body,&shown));
@@ -919,11 +919,11 @@ mod tests {
     fn echo_is_read_from_the_input_box_wherever_it_sits() {
         let rule = row(&"─".repeat(40));
         let mut cells = vec![row("▐▛███▜▌ Claude Code"), row(""), rule.clone(),
-            row("❯ ⟦프\0라\0나\0⟧ 검\0증\0용"), rule, row("  footer")];
+            row("❯ ⟦키\0리\0⟧ 검\0증\0용"), rule, row("  footer")];
         cells.extend(std::iter::repeat_with(||row("")).take(40));
         let text = input_box_text(&cells).expect("입력창");
         let compact: String = text.chars().filter(|c|!c.is_whitespace()).collect();
-        assert!(compact.contains("⟦프라나⟧검증용"), "{compact:?}");
+        assert!(compact.contains("⟦키리⟧검증용"), "{compact:?}");
         assert!(!compact.contains("footer"), "입력창 밖은 안 본다");
         assert!(input_box_text(&[row("plain shell $")]).is_none(), "입력창이 없으면 옛 방식으로 넘긴다");
     }
@@ -958,7 +958,7 @@ mod tests {
     fn the_sender_hears_only_a_drop_and_never_while_it_waits() {
         let watch = Watch {
             id: "kt1.1.0123456789abcdef".into(), address: serde_json::json!({}), notify: "%25".into(),
-            label: "아즈사@맥북".into(), first_line: "새 일 — 보드 걷기".into(),
+            label: "나래@맥북".into(), first_line: "새 일 — 보드 걷기".into(),
             sent_at: Instant::now() - Duration::from_secs(3000), next_poll: Instant::now(),
         };
         let held = serde_json::json!({"state":"accepted","reason":Hold::Draft.reason(),"expires_at_ms":0});
@@ -967,7 +967,7 @@ mod tests {
         assert!(matches!(watch_step(&watch,&queued), WatchStep::Keep));
         let expired = serde_json::json!({"state":"failed","reason":"queued message expired"});
         let WatchStep::Drop(Some(gone)) = watch_step(&watch,&expired) else { panic!("버려지면 토스트 한 줄") };
-        assert!(gone.starts_with("쪽지 못 감 → 아즈사@맥북") && gone.contains("만료") && gone.contains("보드 걷기"), "{gone}");
+        assert!(gone.starts_with("쪽지 못 감 → 나래@맥북") && gone.contains("만료") && gone.contains("보드 걷기"), "{gone}");
         assert!(!gone.starts_with('['), "프롬프트 꼴 머리표를 달지 않는다: {gone}");
         let uncertain = serde_json::json!({"state":"uncertain","reason":"GUI stopped after paste"});
         assert!(matches!(watch_step(&watch,&uncertain), WatchStep::Drop(None)), "확인 못 함은 영수증에만");

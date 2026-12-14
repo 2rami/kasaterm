@@ -168,7 +168,7 @@ motion에서는 멈춘다. 늦은 자산 응답에는 scene 세대 가드를 둔
 |---|---|
 | `/u/<slug>/` | **허브** — 이 기계·명부 기계의 pane 목록(대기 ● 먼저), 누르면 `term?pane=` 터미널 |
 | `/u/<slug>/term?pane=%25N` | 터미널(kasaterm.js, 폰 기본) |
-| `/u/<slug>/term/grid?pane=%25N`, `/u/<slug>/arona-ui/` | 서버 격자 보기 · 아로나 — 전부 같은 접두 아래 |
+| `/u/<slug>/term/grid?pane=%25N`, `/u/<slug>/workspace-ui/` | 서버 격자 보기 · 쿠모 — 전부 같은 접두 아래 |
 | `/u/<slug>/m/<기계>/…` | **다른 기계로 넘기는 문** — machines.json 의 그 기계 `/…` 로 프록시(HTTP·WS) |
 | `/hub`, `/m/<기계>/…` | 로컬(127.0.0.1)에서는 접두 없이도 같은 화면 |
 | `GET/POST/DELETE /mobile/users?name=` | 유저 목록·추가(`&rotate=1` 이면 새 주소)·삭제 — **주인 주소나 로컬에서만** |
@@ -176,7 +176,7 @@ motion에서는 멈춘다. 늦은 자산 응답에는 scene 세대 가드를 둔
 - 저장은 `~/.config/kasaterm/mobile-users.json`(0600). 주인 항목은 첫 접근 때 저절로
   생긴다. 검증 리그는 env `KASATERM_MOBILE_USERS` 로 딴 파일을 가리켜라(`kasa-serve-web`
   도 이 env 와 `KASATERM_MACHINES` 는 안 지운다).
-- 앱 우하단 「● 바깥」 팝오버의 두 줄이 이제 이 주소다(폰 허브 · 아로나). 표시는 slug 를
+- 앱 우하단 「● 바깥」 팝오버의 두 줄이 이제 이 주소다(폰 허브 · 쿠모). 표시는 slug 를
   `…` 로 접고, 열기·복사는 완성 주소다.
 - 허브에서 **유저를 더하면 그 사람 주소가 생긴다**(주인 주소로 열었을 때만 보이는 절).
   남에게 준 주소로는 화면만 보이고 유저 목록은 403 이다. 「새 주소」는 샜을 때 —
@@ -222,7 +222,7 @@ motion에서는 멈춘다. 늦은 자산 응답에는 scene 세대 가드를 둔
   kasaterm 으로 가서 다른 사람 slug 는 404 가 된다.
 - 리그: `kasa-relay --port N --state <파일>` + `KASATERM_GATEWAY=http://127.0.0.1:N
   KASATERM_MOBILE_USERS=<파일> kasa-serve-web --port M`. 실측(2026-09-02): 허브·grid·css·
-  panes·arona-ui·/board 200 / 슬래시 없음 307 / 엉뚱 404 / 유저 추가 뒤 그 slug 즉시 200,
+  panes·workspace-ui·/board 200 / 슬래시 없음 307 / 엉뚱 404 / 유저 추가 뒤 그 slug 즉시 200,
   남의 slug 로 users 403 / **키 다른 두 번째 앱은 거절 2개** / 앱 죽이면 오프라인 화면,
   다시 켜면 같은 주소 200 / WS 새 셸 입력 왕복·재접속 스냅샷·없는 pane gone·ping/pong.
   ⚠️ 첫 판의 함정: 업링크가 **주인 slug 가 생기기 전에 hello** 해 「붙었는데 주소 0개」
@@ -242,7 +242,7 @@ motion에서는 멈춘다. 늦은 자산 응답에는 scene 세대 가드를 둔
   검사를 건너뛴다.
 - **페이지는 절대경로 `/term/…` 를 쓰면 안 된다.** `grid.html`·`index.html`·`hub.html` 은
   `location.pathname` 에서 접두(`ROOT`)를 뽑아 fetch·WS·프사에 붙이고, CSS·JS 는
-  상대 참조다. arona-ui 는 `mcp.ts` 의 `PAGE_PREFIX` 가 같은 일을 한다(설정 화면의
+  상대 참조다. workspace-ui 는 `mcp.ts` 의 `PAGE_PREFIX` 가 같은 일을 한다(설정 화면의
   `/settings/…` 절대 fetch 는 아직 쿠키에 기댄다).
 - **프록시는 헤더를 골라 넘긴다.** 쿠키·Origin·`sec-fetch-*`·`X-Forwarded-For` 를 대상
   기계로 넘기면 대상 관문이 「남의 사이트」·「원격이니 토큰 내라」로 막는다(터널 안쪽은

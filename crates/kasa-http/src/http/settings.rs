@@ -383,7 +383,7 @@ async fn settings_character_raw_handler(name: String, want_yaml: bool) -> impl I
 }
 
 /// `POST /settings/character` — 캐릭터 한 명의 성격·이름을 굳힌다.
-/// body(JSON): `{"name": "아로나", "persona": "…", "new_name": "…", "model": "…",
+/// body(JSON): `{"name": "쿠모", "persona": "…", "new_name": "…", "model": "…",
 /// "backend": "…", "raw": "…", "format": "json"|"yaml"}` — **준 것만** 바꾼다.
 /// `raw` 는 정의 전체 교체(원본 뷰 저장)라 오면 낱개 필드보다 우선한다.
 ///

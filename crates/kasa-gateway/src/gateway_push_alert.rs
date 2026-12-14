@@ -257,12 +257,12 @@ mod tests {
 
     fn body(kind: &str) -> AlertBody {
         AlertBody {
-            title: "시로코 · 끝냄".into(),
+            title: "시오 · 끝냄".into(),
             body: "빌드 끝".into(),
             pane: "%3".into(),
             kind: kind.into(),
             collapse: Some("done-/%3".into()),
-            sender: Some("시로코".into()),
+            sender: Some("시오".into()),
             url: None,
             face: None,
         }
@@ -277,7 +277,7 @@ mod tests {
         assert_eq!(p["aps"]["content-available"], 1);
         assert_eq!(p["aps"]["sound"], "default");
         assert_eq!(p["collapse"], "dev_0011223344556677-done-/%3");
-        assert_eq!(p["sender"], "시로코");
+        assert_eq!(p["sender"], "시오");
         assert!(face.is_none() && p.get("avatar").is_none(), "얼굴 주소는 맡긴 그림을 찾은 뒤에만 싣는다");
 
         let mut b = body("done");
@@ -360,8 +360,8 @@ mod tests {
                 pane: "%3".into(),
                 kind: kind.into(),
                 collapse: collapse.map(str::to_string),
-                sender: Some("시로코".into()),
-                avatar_slug: Some("shiroko".into()),
+                sender: Some("시오".into()),
+                avatar_slug: Some("kasa_shio".into()),
                 url: url.map(str::to_string),
             };
             let face = "cd".repeat(32);
@@ -490,7 +490,7 @@ mod tests {
     }
 
     fn done() -> Value {
-        json!({"title": "시로코 · 끝냄", "body": "빌드 끝", "pane": "%3", "kind": "done", "collapse": "done-/%3", "sender": "시로코"})
+        json!({"title": "시오 · 끝냄", "body": "빌드 끝", "pane": "%3", "kind": "done", "collapse": "done-/%3", "sender": "시오"})
     }
 
     #[tokio::test]
@@ -637,14 +637,14 @@ mod tests {
         rig.give_push_token(&phone, &"a1".repeat(32)).await;
         let face = kasa_device::push::face::from_raw(&face_png()).unwrap();
         let alert = kasa_device::push::Alert {
-            title: "시로코".into(),
+            title: "시오".into(),
             body: "빌드 끝났어요.".into(),
             machine: None,
             pane: "%3".into(),
             kind: "done".into(),
             collapse: Some("done-/%3".into()),
-            sender: Some("시로코".into()),
-            avatar_slug: Some("shiroko".into()),
+            sender: Some("시오".into()),
+            avatar_slug: Some("kasa_shio".into()),
             url: None,
         };
         assert_eq!(kasa_device::push::relay_alert(&rig.base, &desk, &alert, Some(&face)).await, 1);

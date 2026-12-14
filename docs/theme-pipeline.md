@@ -97,12 +97,12 @@ PPGEN=/tmp/ppgen THEME_SRC=theme-src-<id> THEME_ROSTER=theme-src-<id>/roster.jso
 
 ### 색이 어긋나면 — `--ref`
 
-묘사만으로도 대개 정확히 나오지만 **가끔 색이 통째로 어긋난다**. 케이는 desc 에
+묘사만으로도 대개 정확히 나오지만 **가끔 색이 통째로 어긋난다**. 이토는 desc 에
 `very long straight white hair` 라고 썼는데도 같은 문장의 pink(헤일로·재킷 안감)에
 끌려 **분홍 머리**로 나왔다. 픽셀 검수는 이걸 못 잡는다 — 그림 자체는 멀쩡하기 때문이다.
 
 ```bash
-python3 scripts/theme-sprites.py gen kei --ref --force
+python3 scripts/theme-sprites.py gen kasa_ito --ref --force
 ```
 
 `③ 캐릭터 조사` 가 받아 둔 참조 원화(`theme-src/<slug>/ref.png`)를 정체성 참조로
@@ -111,7 +111,7 @@ python3 scripts/theme-sprites.py gen kei --ref --force
 한 장에 모아 눈으로 보고, 어긋난 애만 이걸로 다시 굽는 것**이 가장 싸다. 정체성은
 자동 검사보다 사람 눈이 빠르다.
 
-> ⚠️ **ppgen 의 품질 점수를 믿지 마라.** 점수 69로 통과한 케이 프레임이 고유색 10개·
+> ⚠️ **ppgen 의 품질 점수를 믿지 마라.** 점수 69로 통과한 이토 프레임이 고유색 10개·
 > 런 14px 로 형체를 알아볼 수 없었다(정상은 색 28~29·런 2). 그 점수는 프레임 수와 모션
 > 다양성을 보지 **픽셀 양자화 붕괴는 안 본다**. 같은 프롬프트를 다시 돌리면 멀쩡히
 > 나오는 생성 편차라 배치로 수십 명을 돌리면 반드시 몇 명이 이렇게 나온다. 그래서

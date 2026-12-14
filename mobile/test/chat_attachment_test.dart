@@ -14,7 +14,7 @@ import 'mobile_terminal_qa_test.dart' show loadFonts;
 
 const target = Pane(
   id: '%7',
-  name: '세이아',
+  name: '츠유',
   title: '',
   status: 'idle',
   window: 0,

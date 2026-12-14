@@ -209,7 +209,7 @@ fn main() -> Result<()> {
     dispatch::write_config(&dispatch::DispatchConfig {
         enabled: true,
         max_students: 1,
-        characters: vec!["미도리".into()],
+        characters: vec!["아사히".into()],
         runtime: "acp".into(),
         acp_harness: harness.clone(),
         // 사람 없는 학생 — 파일 쓰기는 묻지 않게 한다. codex 는 기본(자동 검토)으로 충분하다.

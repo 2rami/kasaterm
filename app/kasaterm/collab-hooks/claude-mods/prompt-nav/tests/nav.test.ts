@@ -84,8 +84,8 @@ describe('append', () => {
 
 describe('promptLine', () => {
   test('a tell is named by its body, not the engine framing', () => {
-    expect(promptLine('The kasaterm-bridge plugin sent a message:\n⟦아즈사⟧ 할 일\n\n끝')).toBe('⟦아즈사⟧ 할 일')
-    expect(promptLine('⟦아즈사⟧ 할 일\n\n끝')).toBe('⟦아즈사⟧ 할 일')
+    expect(promptLine('The kasaterm-bridge plugin sent a message:\n⟦나래⟧ 할 일\n\n끝')).toBe('⟦나래⟧ 할 일')
+    expect(promptLine('⟦나래⟧ 할 일\n\n끝')).toBe('⟦나래⟧ 할 일')
     expect(promptLine('  그냥 질문  ')).toBe('그냥 질문')
   })
 
@@ -93,9 +93,9 @@ describe('promptLine', () => {
     const m = model()
     const index = new Map(m.items.map((it, i) => [it.id, i]))
     const row = (id: string, text: string) => ({ id, k: 'u' as const, l: 1, c: 0, t: promptLine(text) })
-    append(m, index, row('queued', '⟦미도리⟧ 열셋째'))
-    append(m, index, row('placeholder', '⟦미도리⟧ 열셋째'))
-    append(m, index, row('stored', 'The kasaterm-bridge plugin sent a message:\n⟦미도리⟧ 열셋째\n\nThis is how'))
+    append(m, index, row('queued', '⟦아사히⟧ 열셋째'))
+    append(m, index, row('placeholder', '⟦아사히⟧ 열셋째'))
+    append(m, index, row('stored', 'The kasaterm-bridge plugin sent a message:\n⟦아사히⟧ 열셋째\n\nThis is how'))
     expect(metrics(m).prompts.map(p => p.id)).toEqual(['u1', 'u2', 'u3', 'stored'])
   })
 })

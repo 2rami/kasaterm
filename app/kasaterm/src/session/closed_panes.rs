@@ -68,7 +68,7 @@ impl App {
             );
             // 되살리기 목록의 학생 이름도 「클로드가 돌던 pane 인가」 관문을 지난다 —
             // 배정은 spawn 때 **모든** pane 에 되므로(`assign_character_env`) 안 걸면
-            // 순수 셸을 닫아도 `%7 이로하 · kasaterm` 로 남는다(사용자 2026-08-20).
+            // 순수 셸을 닫아도 `%7 라온 · kasaterm` 로 남는다(사용자 2026-08-20).
             // 닫는 순간 claude 가 이미 내려갔을 수 있어 바인딩된 세션 id 도 함께 본다 —
             // `count_claude_panes` 가 쓰는 기준과 같다.
             let was_agent = self.pane_claude_sid.contains_key(pane)
@@ -136,7 +136,7 @@ impl App {
     /// pane 번호는 재사용된다 — [`Self::used_pane_ids`] 가 `alive` 인 레코드의
     /// 번호만 잡아 두므로, 이미 죽은 레코드의 번호는 다음 pane 에 그대로 다시
     /// 나간다. 그래서 번호만 맞춰 보면 **살아서 도는 남**이 옛 묘비 때문에
-    /// 「닫힌 pane」으로 판정된다(2026-08-25: 방 6 의 `%21` 이 그랬다. 모모이가
+    /// 「닫힌 pane」으로 판정된다(2026-08-25: 방 6 의 `%21` 이 그랬다. 니지가
     /// 멀쩡히 일하는데 인포가 그 pane 을 되살리기 칸으로 보내, 그 방에 설 pane 이
     /// 하나도 없어 **방 자체가 목록에서 사라졌다**).
     ///
@@ -390,21 +390,21 @@ mod dead_agent_seat_tests {
         let mut rec = serde_json::json!({"pane_id": "%13", "was_agent": null, "session_id": null,
             "cwd": "/Users/kasa/Desktop"});
         let mut character = String::new();
-        fill_from_seat(&mut rec, &mut character, ("코유키", "fd844548"));
-        assert_eq!(character, "코유키");
-        assert_eq!(rec["character"], "코유키");
+        fill_from_seat(&mut rec, &mut character, ("시라유키", "fd844548"));
+        assert_eq!(character, "시라유키");
+        assert_eq!(rec["character"], "시라유키");
         assert_eq!(rec["session_id"], "fd844548");
         assert_eq!(rec["was_agent"], "claude");
     }
 
     #[test]
     fn a_live_record_is_never_overwritten_by_the_headstone() {
-        let mut rec = serde_json::json!({"pane_id": "%3", "character": "아로나", "session_id": "live-sid",
+        let mut rec = serde_json::json!({"pane_id": "%3", "character": "쿠모", "session_id": "live-sid",
             "was_agent": "codex"});
-        let mut character = "아로나".to_string();
-        fill_from_seat(&mut rec, &mut character, ("코유키", "fd844548"));
-        assert_eq!(character, "아로나");
-        assert_eq!(rec["character"], "아로나");
+        let mut character = "쿠모".to_string();
+        fill_from_seat(&mut rec, &mut character, ("시라유키", "fd844548"));
+        assert_eq!(character, "쿠모");
+        assert_eq!(rec["character"], "쿠모");
         assert_eq!(rec["session_id"], "live-sid");
         assert_eq!(rec["was_agent"], "codex", "산 기록의 하네스를 비석이 덮으면 안 된다");
     }

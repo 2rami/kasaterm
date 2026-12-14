@@ -67,7 +67,7 @@ impl App {
 
     /// 닫는 칸이 든 PTY 들 — 탭의 pid 로만 센다. 칸 번호를 그대로 PTY 이름으로 쓰면, 제 PTY 가 끝난
     /// 「빈 자리」 칸을 닫을 때 같은 번호로 다른 칸에 사는 학생의 입력이 막히고 Ctrl-C 까지 맞는다
-    /// (2026-10-08 히후미: 14:59:45 에 끊긴 뒤 tell 이 20분 동안 「target input closed」).
+    /// (2026-10-08 미나모: 14:59:45 에 끊긴 뒤 tell 이 20분 동안 「target input closed」).
     pub(crate) fn close_grace_pids(&self, pane: &str) -> Vec<String> {
         let ws = self.ws.lock().unwrap();
         let mut ids: Vec<String> = ws.panes.get(pane).map(|p| p.tabs.iter().filter_map(|t| t.pid.clone()).collect()).unwrap_or_default();

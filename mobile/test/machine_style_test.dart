@@ -47,16 +47,16 @@ void main() {
       window: 0,
       cwd: '/w/kasaterm',
     );
-    expect(p('아리스', '폰 미니맵 화면').subtitle, '');
+    expect(p('스즈', '폰 미니맵 화면').subtitle, '');
     expect(p('', 'zsh').subtitle, 'kasaterm');
   });
 
   test('목록 줄 글은 세션 이름과 도는 시간뿐 — 학생 이름은 안 쓴다', () {
     Pane p(Map<String, Object?> extra) => Pane.fromJson({'id': '%1', 'cwd': '/w/kasaterm', ...extra});
-    expect(p({'name': '아리스', 'session': '폰 목록 줄', 'busy_secs': 840}).rowTitle, '폰 목록 줄');
-    expect(p({'name': '아리스', 'session': '폰 목록 줄', 'busy_secs': 840}).busySecs, 840);
-    expect(p({'name': '아리스', 'harness': 'codex'}).rowTitle, 'Codex');
-    expect(p({'name': '아리스'}).rowTitle, 'Claude');
+    expect(p({'name': '스즈', 'session': '폰 목록 줄', 'busy_secs': 840}).rowTitle, '폰 목록 줄');
+    expect(p({'name': '스즈', 'session': '폰 목록 줄', 'busy_secs': 840}).busySecs, 840);
+    expect(p({'name': '스즈', 'harness': 'codex'}).rowTitle, 'Codex');
+    expect(p({'name': '스즈'}).rowTitle, 'Claude');
     expect(p({}).rowTitle, 'kasaterm', reason: '셸은 폴더');
     // 데스크톱 배치도 칸과 같은 말 — 1분 미만 없음, 두 시간까지 분, 그 뒤 시간(내림).
     expect(elapsedLabel(59), isNull);
@@ -67,7 +67,7 @@ void main() {
   });
 
   test('미니맵 칸 글은 데스크톱 배치도 칸처럼 창 이름 — 학생 이름이 아니다', () {
-    Pane p(Map<String, Object?> extra) => Pane.fromJson({'id': '%1', 'cwd': '/w/kasaterm', 'name': '아리스', ...extra});
+    Pane p(Map<String, Object?> extra) => Pane.fromJson({'id': '%1', 'cwd': '/w/kasaterm', 'name': '스즈', ...extra});
     expect(p({'title': '폰 미니맵', 'session': '폰 목록 줄'}).mapTitle, '폰 미니맵');
     expect(p({'title': '◑ 목록뷰 진행 막대·이름 정리'}).mapTitle, '목록뷰 진행 막대·이름 정리', reason: '도는 표시는 뗀다');
     expect(p({'title': '「계정」 정리'}).mapTitle, '「계정」 정리', reason: '여는 괄호는 남긴다');
@@ -77,7 +77,7 @@ void main() {
   });
 
   test('뒤에서 도는 일은 백그라운드 셸·감시와 서브에이전트 — 데스크톱 bg_active 와 같은 재료', () {
-    Pane p(Map<String, Object?> extra) => Pane.fromJson({'id': '%1', 'cwd': '/w', 'name': '아리스', ...extra});
+    Pane p(Map<String, Object?> extra) => Pane.fromJson({'id': '%1', 'cwd': '/w', 'name': '스즈', ...extra});
     expect(p({}).bgActive, isFalse);
     expect(p({'background': ['Monitor 빌드 감시']}).bgActive, isTrue);
     expect(p({'subagents': ['코드 찾기']}).bgActive, isTrue);

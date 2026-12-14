@@ -18,7 +18,7 @@ class TwoTurns extends Server {
 
   final raw = message('user', '첫 질문') + message('assistant', answer('첫')) +
       message('user', '둘째 질문은 길어서\n두 줄로 쳤다') + message('assistant', answer('둘째')) +
-      message('user', '⟦유즈⟧ 쪽지로 연 턴') + message('assistant', answer('셋째'));
+      message('user', '⟦나기⟧ 쪽지로 연 턴') + message('assistant', answer('셋째'));
 
   @override
   Future<({String raw, int offset, bool reset, String source})?> transcriptRaw(

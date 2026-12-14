@@ -20,7 +20,7 @@ void main() {
         home: Scaffold(
           appBar: AppBar(title: const Text('학생')),
           body: ListView(
-            children: [for (final n in ['아리스', '유즈', '모모이']) ListTile(title: Text(n), subtitle: const Text('일하는 중'))],
+            children: [for (final n in ['스즈', '나기', '니지']) ListTile(title: Text(n), subtitle: const Text('일하는 중'))],
           ),
         ),
       ),

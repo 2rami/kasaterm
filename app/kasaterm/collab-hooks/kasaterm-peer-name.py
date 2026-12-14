@@ -74,7 +74,7 @@ def room_label(row, my_room):
 
 def label_of(peer, char, by_name):
     """같은 캐릭터가 두 pane 에 배정돼 있으면 캐릭터 이름만으로는 사람을 못 가른다
-    (실측: 코유키가 둘이었다). 그때만 세션 이름을 괄호로 덧붙인다."""
+    (실측: 시라유키가 둘이었다). 그때만 세션 이름을 괄호로 덧붙인다."""
     twins = sum(1 for c in by_name.values() if c == char)
     return f"{char}({peer})" if twins > 1 else char
 

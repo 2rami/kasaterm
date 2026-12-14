@@ -115,7 +115,7 @@ case "$SUB" in
     exec "$REAL" "$@" ;;
 esac
 # KASATERM_LAUNCH_IDENTITY
-# 이 pane 의 학생 — `시로코` 런처로 갈아탔으면 그 파일이 env 를 이긴다(env 는 셸
+# 이 pane 의 학생 — `시오` 런처로 갈아탔으면 그 파일이 env 를 이긴다(env 는 셸
 # spawn 시 고정이라 늦게 못 바꾼다). codex 래퍼와 같은 규약.
 C="$KASATERM_CHARACTER"
 OVC="$SELF_DIR/repersona-${{KASATERM_PANE_ID}}.character"

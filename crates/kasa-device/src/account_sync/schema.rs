@@ -318,15 +318,15 @@ mod tests {
 
     #[test]
     fn student_picks_sync_only_as_names_and_only_to_clients_that_ask() {
-        let picks = json!({"__base":["미도리","아즈사"], "project-sekai":["에무"], "지운테마":[]});
+        let picks = json!({"__base":["아사히","나래"], "meadow":["노을"], "지운테마":[]});
         assert!(valid_setting("character_picks", &picks));
         assert!(valid_setting("character_picks", &json!({})), "no picks means everyone");
-        for bad in [json!({"../x":["미도리"]}), json!({"a/b":["미도리"]}), json!({"~":["미도리"]}), json!({"..":[]}),
-            json!({"__base":"미도리"}), json!({"__base":[1]}), json!({"__base":[" "]}), json!({"__base":["a\nb"]}),
-            json!({"__base":["가".repeat(41)]}), json!(["미도리"])] {
+        for bad in [json!({"../x":["아사히"]}), json!({"a/b":["아사히"]}), json!({"~":["아사히"]}), json!({"..":[]}),
+            json!({"__base":"아사히"}), json!({"__base":[1]}), json!({"__base":[" "]}), json!({"__base":["a\nb"]}),
+            json!({"__base":["가".repeat(41)]}), json!(["아사히"])] {
             assert!(!valid_setting("character_picks", &bad), "{bad}");
         }
-        let local = json!({"character_picks": picks.clone(), "character_theme":"project-sekai"});
+        let local = json!({"character_picks": picks.clone(), "character_theme":"meadow"});
         assert_eq!(safe_local_settings(&local).len(), 2);
         let mut snapshot = Snapshot::default();
         snapshot.settings.insert("character_picks".into(), picks);

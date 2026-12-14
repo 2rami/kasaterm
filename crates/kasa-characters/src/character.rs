@@ -47,81 +47,6 @@ fn read_json(path: &Path) -> Option<Arc<Value>> {
     value
 }
 
-const RETIRED_THEME: &str = "blue-archive";
-
-fn retired_theme(value: &Value) -> bool {
-    value.get("theme").and_then(Value::as_str) == Some(RETIRED_THEME)
-}
-
-fn read_roster(path: &Path) -> Option<Arc<Value>> {
-    read_json(path).filter(|value| !retired_theme(value))
-}
-
-fn retired_names() -> &'static std::collections::BTreeMap<String, String> {
-    static NAMES: std::sync::LazyLock<std::collections::BTreeMap<String, String>> =
-        std::sync::LazyLock::new(|| serde_json::from_str(include_str!("retired-character-ids.json"))
-            .expect("retired roster identifiers"));
-    &NAMES
-}
-
-/// Old mailbox filenames still belong to conversations that were already running.
-pub fn retired_slug(name: &str) -> Option<&'static str> {
-    retired_names().get(name).map(String::as_str)
-}
-
-pub fn retired_slug_head(slug: &str) -> Option<&'static str> {
-    retired_names().values().find(|old| old.as_str() == slug).map(String::as_str)
-}
-
-pub fn retired_asset_slug(slug: &str) -> bool {
-    retired_slug_head(slug).is_some() && known_slug(slug).is_none()
-}
-
-pub fn retired_character(name: &str) -> bool {
-    retired_slug(name).is_some() && slug_for_any(name).is_none()
-}
-
-pub fn retired_theme_dir(dir: &Path) -> bool {
-    dir.file_name().and_then(|name| name.to_str()) == Some(RETIRED_THEME)
-        || read_json(&dir.join("theme.json")).is_some_and(|value| retired_theme(&value))
-}
-
-#[cfg(test)]
-mod retired_roster_tests {
-    use super::*;
-
-    #[test]
-    fn an_old_binding_does_not_revive_as_another_themes_namesake() {
-        let kasa = serde_json::json!({"members": [{"name": "코가라시", "slug": "kogarashi"}]});
-        let vocaloid = serde_json::json!({"members": [{"name": "이로하", "slug": "iroha"}]});
-        assert!(retired_slug("이로하").is_some(), "fixture must use a retired name");
-        assert!(!current_name("이로하", Some(&kasa)));
-        assert!(!current_name("이로하", None));
-        assert!(current_name("이로하", Some(&vocaloid)), "a namesake the user put in the roster keeps its sessions");
-        assert!(current_name("코가라시", Some(&kasa)));
-    }
-
-    #[test]
-    fn retired_override_cannot_hide_the_kasa_roster() {
-        let dir = std::env::temp_dir().join(format!("kasaterm-retired-roster-{}", uuid::Uuid::new_v4()));
-        std::fs::create_dir(&dir).unwrap();
-        let old = dir.join("theme.json");
-        std::fs::write(&old, br#"{"theme":"blue-archive","members":[]}"#).unwrap();
-        assert!(read_roster(&old).is_none());
-        assert!(retired_theme_dir(&dir));
-        let custom = dir.join("characters.json");
-        std::fs::write(&custom, br#"{"theme":"custom","members":[]}"#).unwrap();
-        let broken = dir.join("broken.json");
-        std::fs::write(&broken, "{invalid").unwrap();
-        assert_eq!(first_roster(&[old.clone(), broken.clone(), custom.clone()]).unwrap()["theme"], "custom");
-        assert!(first_roster(&[dir.join("missing.json"), old.clone(), broken.clone()]).is_none());
-        std::fs::remove_file(broken).unwrap();
-        std::fs::remove_file(old).unwrap();
-        std::fs::remove_file(custom).unwrap();
-        std::fs::remove_dir(dir).unwrap();
-    }
-}
-
 /// Windows GUI 프로세스엔 HOME 이 없다 — USERPROFILE 이 그 자리.
 fn home() -> Option<PathBuf> {
     std::env::var("HOME").ok().or_else(|| std::env::var("USERPROFILE").ok()).map(PathBuf::from)
@@ -227,9 +152,7 @@ pub fn themes_root() -> Option<PathBuf> {
 /// 뒤지고 있으니, 그 순서만 여기로 옮겨 온다(코드는 못 공유한다 — kasa-http → app 은
 /// 없는 의존 방향이다).
 pub fn profile_png_on_disk(slug: &str) -> Option<Vec<u8>> {
-    if slug.is_empty() || slug.contains('/') || slug.contains("..")
-        || retired_asset_slug(slug)
-    {
+    if slug.is_empty() || slug.contains('/') || slug.contains("..") {
         return None;
     }
     let picked = picked_theme_of_slug().into_iter().find(|(s, _)| s == slug);
@@ -257,7 +180,7 @@ pub fn profile_png_on_disk(slug: &str) -> Option<Vec<u8>> {
             .flatten()
             .flatten()
             .map(|e| e.path())
-            .filter(|d| d.join("theme.json").is_file() && !retired_theme_dir(d))
+            .filter(|d| d.join("theme.json").is_file())
             .map(|d| d.join("sprites"))
             .collect();
         // read_dir 순서는 파일시스템이 정한다 — 같은 슬러그를 가진 테마가 둘이면
@@ -325,7 +248,7 @@ fn active_theme_dir_in(root: &Path, id: &str) -> Option<PathBuf> {
         return None;
     }
     let d = root.join(id);
-    (d.join("theme.json").is_file() && !retired_theme_dir(&d)).then_some(d)
+    (d.join("theme.json").is_file()).then_some(d)
 }
 
 /// 지금 고른 테마 id — 빈 문자열이면 번들. **`active_theme_dir` 과 같은 손잡이를
@@ -350,7 +273,7 @@ fn list_themes_in(root: &Path) -> Vec<(String, String)> {
         .filter_map(|e| {
             let dir = e.path();
             let f = dir.join("theme.json");
-            if !f.is_file() || retired_theme_dir(&dir) {
+            if !f.is_file() {
                 return None;
             }
             let id = e.file_name().to_str()?.to_string();
@@ -371,8 +294,15 @@ fn list_themes_in(root: &Path) -> Vec<(String, String)> {
     out
 }
 
-/// characters.json 후보 경로:
-/// 활성 테마 → ~/.config → env override → .app Resources(mac)/exe 옆(win MSI) → 레포 소스.
+fn read_editable_roster(path: &Path) -> Option<Arc<Value>> {
+    read_json(path).filter(|value| {
+        // Only edits to the KASA roster belong in the built-in theme slot.
+        path.file_name().is_some_and(|name| name != "characters.json")
+            || value.get("theme").and_then(Value::as_str) == Some("kasa")
+    })
+}
+
+/// 활성 테마 → KASA 사용자 편집본 → env override → 앱 번들 → 레포 소스.
 fn candidate_paths() -> Vec<PathBuf> {
     let mut v = Vec::new();
     // 테마가 최우선 — 고른 테마의 로스터가 개별 override 보다 앞선다. 뒤에 두면
@@ -381,7 +311,10 @@ fn candidate_paths() -> Vec<PathBuf> {
         v.push(d.join("theme.json"));
     }
     if let Some(home) = home() {
-        v.push(home.join(".config/kasaterm/characters.json"));
+        let path = home.join(".config/kasaterm/characters.json");
+        if read_editable_roster(&path).is_some() {
+            v.push(path);
+        }
     }
     if let Ok(p) = std::env::var("KASATERM_COLLAB_HOOKS_DIR") {
         v.push(PathBuf::from(p).join("characters.json"));
@@ -394,7 +327,7 @@ fn candidate_paths() -> Vec<PathBuf> {
         {
             v.push(res);
         }
-        // Windows MSI: bin\collab-hooks\ (exe 와 나란히 — arona-ui 번들과 같은 자리)
+        // Windows MSI: bin\collab-hooks\ (exe 와 나란히 — workspace-ui 번들과 같은 자리)
         if let Some(adj) = exe.parent().map(|d| d.join("collab-hooks/characters.json")) {
             v.push(adj);
         }
@@ -409,16 +342,16 @@ pub fn characters_json() -> Option<Value> {
 }
 
 fn first_roster(paths: &[PathBuf]) -> Option<Value> {
-    paths.iter().find_map(|p| read_roster(p)).map(|v| Value::clone(&v))
+    paths.iter().find_map(|p| read_json(p)).map(|v| Value::clone(&v))
 }
 
 /// **실제로 쓰는 명부** — 활성 명부에 고른 캐릭터를 그 사람이 고른 테마의 것으로 얹는다.
 ///
 /// 이름이 두 테마에 겹치면 **어느 명부를 먼저 보느냐가 곧 정체다.** 실측
-/// (2026-08-29): 「리오」가 번들(츠카츠키 리오)과 eternalreturn 양쪽에 있는데
-/// 사용자는 eternalreturn 쪽만 켜 두었다. 그런데 배정도 색도 그림도 활성 명부
-/// (번들)부터 찾으니, **켠 적 없는 블루아카 리오**가 붙었다("리오는 켜지도않았는데
-/// 너 리오잖아 블루아카"). 고른 쪽을 활성보다 앞에 세워 그 자리를 닫는다.
+/// (2026-08-29): 「모래」가 번들(모래)과 harbor 양쪽에 있는데
+/// 사용자는 harbor 쪽만 켜 두었다. 그런데 배정도 색도 그림도 활성 명부
+/// (번들)부터 찾으니, **켠 적 없는 기존 테마 모래**가 붙었다("모래는 켜지도않았는데
+/// 너 모래잖아 기존 테마"). 고른 쪽을 활성보다 앞에 세워 그 자리를 닫는다.
 ///
 /// 덤이 하나 더 있다. 고른 명단은 테마를 가로지르는데(실측 10개 테마 31명) 활성
 /// 명부는 한 벌뿐이라, 다른 테마에서 고른 학생은 **활성 명부에 아예 없었다** —
@@ -512,8 +445,8 @@ fn name_of(m: &Value) -> Option<&str> {
 /// 고른 학생의 **그림이 어느 테마 것인가** — `[(슬러그, 테마 id)]`.
 ///
 /// 이름은 `roster_in_use` 가 고른 쪽으로 정했는데 그림은 슬러그로만 찾는다. 슬러그가
-/// 겹치면 그 둘이 갈라진다 — 실측(2026-08-29) 「리오」는 번들과 eternalreturn 양쪽에
-/// `rio` 라, 이름·색·말투는 eternalreturn 인데 얼굴만 블루아카가 붙었다. 이 표를
+/// 겹치면 그 둘이 갈라진다 — 실측(2026-08-29) 「모래」는 번들과 harbor 양쪽에
+/// `sand` 라, 이름·색·말투는 harbor 인데 얼굴만 기존 테마가 붙었다. 이 표를
 /// 에셋 찾기의 0단으로 세워 그 자리를 닫는다.
 ///
 /// 번들 선택도 남겨야 활성 테마의 같은 슬러그가 선택한 얼굴을 가로채지 않는다.
@@ -552,8 +485,8 @@ pub fn picked_sprite_dir(theme: &str) -> Option<PathBuf> {
 /// 「이 이름이 우리가 배정한 학생 이름인가」를 묻는 쪽은 활성 명단이 아니라 이것을
 /// 봐야 한다. 활성 명단만 보면 테마를 갈아탄 순간 옛 캐릭터가 「학생이 아닌 것」이
 /// 되고, 그 이름으로 남아 있던 자국을 **사용자가 손수 붙인 것**으로 오인해 영영
-/// 손대지 않는다(2026-08-27 실측: /resume 피커에 옛 테마의 페이몬 얼굴이 붙은 채
-/// 굳었다 — 그 세션의 배정은 진작 아리스로 바뀌어 있었다). `agent_slug` 가 같은
+/// 손대지 않는다(2026-08-27 실측: /resume 피커에 옛 테마의 달솔 얼굴이 붙은 채
+/// 굳었다 — 그 세션의 배정은 진작 스즈로 바뀌어 있었다). `agent_slug` 가 같은
 /// 이유로 전 테마 합집합을 보게 넓혀졌다(`0eedb9c4`) — 같은 함정의 다른 자리다.
 pub fn all_rosters() -> Vec<Arc<Value>> {
     let mut out = Vec::new();
@@ -562,7 +495,7 @@ pub fn all_rosters() -> Vec<Arc<Value>> {
         if !seen.insert(p.clone()) {
             return;
         }
-        if let Some(v) = read_roster(&p) {
+        if let Some(v) = read_json(&p) {
             out.push(v);
         }
     };
@@ -603,7 +536,7 @@ pub fn persona_prefixes() -> Vec<(String, String)> {
 pub fn theme_roster_paths(root: &Path) -> Vec<PathBuf> {
     let Ok(rd) = std::fs::read_dir(root) else { return Vec::new() };
     let mut v: Vec<PathBuf> =
-        rd.flatten().map(|e| e.path()).filter(|d| d.is_dir()).filter(|d| !retired_theme_dir(d)).map(|d| d.join("theme.json")).collect();
+        rd.flatten().map(|e| e.path()).filter(|d| d.is_dir()).map(|d| d.join("theme.json")).collect();
     v.sort();
     v
 }
@@ -617,7 +550,7 @@ pub fn base_characters_json() -> Option<Value> {
         if skip.as_deref() == Some(p.as_path()) {
             continue;
         }
-        if let Some(v) = read_roster(&p) {
+        if let Some(v) = read_json(&p) {
             return Some(Value::clone(&v));
         }
     }
@@ -630,10 +563,7 @@ pub fn theme_characters_json(id: &str) -> Option<Value> {
         return None;
     }
     let dir = themes_root()?.join(id);
-    if retired_theme_dir(&dir) {
-        return None;
-    }
-    read_roster(&dir.join("theme.json")).map(|v| Value::clone(&v))
+    read_json(&dir.join("theme.json")).map(|v| Value::clone(&v))
 }
 
 /// persona 합집합 조회 — 활성 → 기본(번들) → 설치 테마 전부. 진행 중 pane 이
@@ -673,7 +603,7 @@ pub fn slug_for_any(name: &str) -> Option<String> {
 ///
 /// agent 이름(`emu-p27-1uc`)의 앞 토막이 곧 슬러그라, 하는 일은 「이게 진짜 슬러그냐」를
 /// 가리는 문지기뿐이다. 번들 슬러그를 손으로 적어 둔 목록으로 재던 자리가 있었는데,
-/// 테마 학생의 슬러그는 그 목록에 없어 전부 떨어졌다(에무·하치와레·진천우 → `null`).
+/// 테마 학생의 슬러그는 그 목록에 없어 전부 떨어졌다(노을·별솔·여울 → `null`).
 pub fn known_slug(head: &str) -> Option<String> {
     if head.is_empty() {
         return None;
@@ -690,8 +620,8 @@ pub fn known_slug(head: &str) -> Option<String> {
 
 pub fn persona_for_any(name: &str) -> Option<String> {
     // `roster_in_use` 가 맨 앞이다 — 이름이 겹칠 때 **말투가 얼굴·색과 갈리면** 안
-    // 된다. 이 자리가 활성 명부를 먼저 보던 탓에 eternalreturn 리오로 배정된 pane 이
-    // 블루아카 리오의 말투로 떴다(2026-08-29).
+    // 된다. 이 자리가 활성 명부를 먼저 보던 탓에 harbor 모래로 배정된 pane 이
+    // 기존 테마 모래의 말투로 떴다(2026-08-29).
     for chars in [roster_in_use(), base_characters_json()].into_iter().flatten() {
         if let Some(p) = persona_for(&chars, name) {
             return Some(p);
@@ -700,8 +630,7 @@ pub fn persona_for_any(name: &str) -> Option<String> {
     let root = themes_root()?;
     for e in std::fs::read_dir(root).ok()?.flatten() {
         let dir = e.path();
-        if retired_theme_dir(&dir) { continue; }
-        let Some(v) = read_roster(&dir.join("theme.json")) else { continue };
+        let Some(v) = read_json(&dir.join("theme.json")) else { continue };
         if let Some(p) = persona_for(&v, name) {
             return Some(p);
         }
@@ -720,7 +649,7 @@ fn names_of(arr: Option<&Value>) -> Vec<String> {
 }
 
 /// 캐릭터 풀 — leader/leaders/members 통합, 이름 중복 제거. god 개념 폐기(사용자
-/// 2026-07-13): 아로나·프라나도 특별 클래스가 아니라 동등한 배정 대상이라
+/// 2026-07-13): 쿠모·키리도 특별 클래스가 아니라 동등한 배정 대상이라
 /// 풀 구분 없이 전원 한 목록이다(config 의 leader/leaders 필드는 하위호환 파싱만).
 pub fn member_names(chars: &Value) -> Vec<String> {
     let mut v = Vec::new();
@@ -875,7 +804,7 @@ pub fn invalidate_character_picks() {
 /// 있으면 테마를 가로질러 그 이름들만 돌려준다.
 ///
 /// `member_names` 를 그대로 필터하지 않는 이유: 그 함수는 배정 말고도 셸 런처 생성
-/// (`시로코` 명령)·agy persona 파일·설정 화면 캐릭터 격자가 쓴다. 거기까지 걸러 버리면
+/// (`시오` 명령)·agy persona 파일·설정 화면 캐릭터 격자가 쓴다. 거기까지 걸러 버리면
 /// 안 고른 캐릭터의 **런처 명령이 사라진다** — 고르기는 「누가 배정되나」의 문제지
 /// 「무엇이 존재하나」의 문제가 아니다.
 ///
@@ -909,7 +838,7 @@ fn assignable_names_with(chars: &Value, picked: &[String]) -> Vec<String> {
         return member_names(chars);
     }
     // **명부에 실재하는 것만.** 고른 이름을 그대로 후보로 쓰면, 그 이름이 명부에서
-    // 다른 사람을 가리키는 경우에 그 사람이 배정된다 — 「리오」가 정확히 그랬다
+    // 다른 사람을 가리키는 경우에 그 사람이 배정된다 — 「모래」가 정확히 그랬다
     // (`roster_in_use` 주석). 명부를 고른 순서대로 짠 뒤 그 명부와 교집합을 잡으면
     // 이름이 가리키는 사람과 배정되는 사람이 갈릴 자리가 없다.
     let have = member_names(chars);
@@ -922,14 +851,9 @@ fn assignable_names_with(chars: &Value, picked: &[String]) -> Vec<String> {
     }
 }
 
-/// 방 학교 판정에서 빼는 소속 — 학원이 아니라 소속 기관이고 인원도 둘뿐이라,
-/// 이게 방 학교로 잡히면 그 방은 두 명 쓰고 곧장 고갈된다.
-const NOT_A_SCHOOL: &str = "샬레";
-
 /// 이름 → 학원. 없는 캐릭터(옛 테마·커스텀)는 `None`.
 pub fn school_of(chars: &Value, name: &str) -> Option<String> {
-    let s = find_character(chars, name)?.get("school")?.as_str()?;
-    (s != NOT_A_SCHOOL).then(|| s.to_string())
+    find_character(chars, name)?.get("school")?.as_str().map(str::to_owned)
 }
 
 /// 후보를 **그 방에 이미 있는 학생들과 같은 학원**으로 좁힌다.
@@ -1126,7 +1050,7 @@ pub fn model_choices(chars: &Value) -> Vec<ModelChoice> {
 }
 
 /// 캐릭터의 claude_color(characters.json) — teammate 스폰 `--agent-color` 용. 팔레트 밖
-/// 값(프라나=magenta)이 실재하므로 8색 정규화는 team::normalize_agent_color 가 맡는다.
+/// 값(키리=magenta)이 실재하므로 8색 정규화는 team::normalize_agent_color 가 맡는다.
 pub fn claude_color_for(chars: &Value, name: &str) -> Option<String> {
     find_character(chars, name)
         .and_then(|m| m.get("claude_color").and_then(|x| x.as_str()))
@@ -1297,42 +1221,9 @@ pub fn user_characters_path() -> Option<PathBuf> {
 /// 막힌다) — 그래서 "전부"가 "엉뚱한 사람까지"가 되지 않는다.
 pub fn update_member(name: &str, key: &str, value: Value) -> std::io::Result<()> {
     let path = user_characters_path().ok_or_else(|| std::io::Error::other("no HOME"))?;
-    let mut root = if path.exists() {
-        std::fs::read_to_string(&path)
-            .ok()
-            .and_then(|s| serde_json::from_str::<Value>(&s).ok())
-    } else {
-        characters_json()
-    }
-    .unwrap_or_else(|| Value::Object(Default::default()));
-
-    let mut applied = false;
-    if let Some(l) = root.get_mut("leader") {
-        if l.get("name").and_then(|n| n.as_str()) == Some(name) {
-            l[key] = value.clone();
-            applied = true;
-        }
-    }
-    for arr_key in ["leaders", "members"] {
-        if let Some(arr) = root.get_mut(arr_key).and_then(|x| x.as_array_mut()) {
-            for m in arr.iter_mut() {
-                if m.get("name").and_then(|n| n.as_str()) == Some(name) {
-                    m[key] = value.clone();
-                    applied = true;
-                }
-            }
-        }
-    }
-    if !applied {
-        return Ok(());
-    }
-    if let Some(d) = path.parent() {
-        std::fs::create_dir_all(d)?;
-    }
-    let tmp = path.with_extension("json.tmp");
-    let body = serde_json::to_string_pretty(&root).map_err(std::io::Error::other)?;
-    std::fs::write(&tmp, body)?;
-    std::fs::rename(&tmp, &path)
+    update_member_at(path, characters_json(), name, |member| {
+        member[key] = value.clone();
+    })
 }
 
 /// 로스터에서 `name` 캐릭터의 **정의 전체**를 새 것으로 갈아 끼운다(원본 편집 저장).
@@ -1349,40 +1240,9 @@ pub fn replace_member(name: &str, def: &Value) -> std::io::Result<()> {
         return Err(std::io::Error::other("정의가 map 이 아님"));
     }
     let path = user_characters_path().ok_or_else(|| std::io::Error::other("no HOME"))?;
-    let mut root = if path.exists() {
-        std::fs::read_to_string(&path).ok().and_then(|s| serde_json::from_str::<Value>(&s).ok())
-    } else {
-        characters_json()
-    }
-    .unwrap_or_else(|| Value::Object(Default::default()));
-
-    let mut applied = false;
-    if let Some(l) = root.get_mut("leader") {
-        if l.get("name").and_then(|n| n.as_str()) == Some(name) {
-            *l = def.clone();
-            applied = true;
-        }
-    }
-    for arr_key in ["leaders", "members"] {
-        if let Some(arr) = root.get_mut(arr_key).and_then(|x| x.as_array_mut()) {
-            for m in arr.iter_mut() {
-                if m.get("name").and_then(|n| n.as_str()) == Some(name) {
-                    *m = def.clone();
-                    applied = true;
-                }
-            }
-        }
-    }
-    if !applied {
-        return Err(std::io::Error::other(format!("로스터에 '{name}' 이 없음")));
-    }
-    if let Some(d) = path.parent() {
-        std::fs::create_dir_all(d)?;
-    }
-    let tmp = path.with_extension("json.tmp");
-    let body = serde_json::to_string_pretty(&root).map_err(std::io::Error::other)?;
-    std::fs::write(&tmp, body)?;
-    std::fs::rename(&tmp, &path)
+    update_member_at(path, characters_json(), name, |member| {
+        *member = def.clone();
+    })
 }
 
 /// 설정 상세가 활성 테마가 아닌 카드에서 열렸을 때도 그 카드의 `theme.json`을
@@ -1436,14 +1296,10 @@ fn update_member_at(
     name: &str,
     mut apply: impl FnMut(&mut Value),
 ) -> std::io::Result<()> {
-    let mut root = if path.exists() {
-        std::fs::read_to_string(&path)
-            .ok()
-            .and_then(|text| serde_json::from_str::<Value>(&text).ok())
-    } else {
-        seed
-    }
-    .unwrap_or_else(|| Value::Object(Default::default()));
+    let mut root = read_editable_roster(&path)
+        .map(|value| Value::clone(&value))
+        .or(seed)
+        .unwrap_or_else(|| Value::Object(Default::default()));
     let mut applied = false;
     if let Some(leader) = root.get_mut("leader") {
         if leader.get("name").and_then(Value::as_str) == Some(name) {
@@ -1578,7 +1434,7 @@ pub fn assigned(rslug: &str) -> Vec<String> {
 /// 모든 방(rslug)의 배정 캐릭터 — 전역 유일 배정용. /tmp/kasaterm-collab/ 아래 각
 /// 방 디렉토리의 character-* 마커를 합친다. 닫힌 pane 마커는 cleanup_collab_markers
 /// (layout.rs)가 지우므로 대체로 live 만 남는다 → 프로젝트(방)를 넘어 같은 학생이
-/// 중복 배정되는 걸 막는다(사용자: 미도리 둘).
+/// 중복 배정되는 걸 막는다(사용자: 아사히 둘).
 pub fn assigned_global() -> Vec<String> {
     assigned_global_except(None)
 }
@@ -1620,7 +1476,7 @@ pub fn read_marker(rslug: &str, surface_id: &str) -> Option<String> {
 /// (`cleanup_collab_markers`). 그래서 앱이 죽거나 그냥 재시작되면 옛 마커가 전부 남고,
 /// 배정은 그것들을 taken 으로 세므로 쓸 수 있는 학생이 재시작마다 줄어든다. 실측
 /// 2026-08-09 에 마커 17개 > 총원 12명이 되어 풀이 통째로 말랐고, 그때 폴백이
-/// members 전체로 되돌아가 **아루가 셋**이 됐다. 지금은 그 폴백이 이 방 live 만 피하는
+/// members 전체로 되돌아가 **카제가 셋**이 됐다. 지금은 그 폴백이 이 방 live 만 피하는
 /// 단계를 거치지만, 그건 피해를 줄일 뿐 마르는 것 자체를 못 막는다.
 ///
 /// 살았는지를 pane 번호로는 못 판단한다 — 번호는 방 간에도 창 간에도 재사용된다.
@@ -1667,7 +1523,7 @@ fn sweep_stale_markers_in(root: &Path, live: impl Fn(u32) -> bool) -> usize {
 ///
 /// pane 수가 학생 총원을 넘으면 중복은 비둘기집이라 못 막는다. 막을 수 있는 건
 /// **몰리는 것**이다 — 예전 폴백은 전체에서 그냥 랜덤이라 이미 셋인 학생이 넷이 됐다
-/// (실측 2026-08-11: pane 15 > 총원 12 인데 아루 3·프라나 3 이고 한 번도 안 쓰인
+/// (실측 2026-08-11: pane 15 > 총원 12 인데 카제 3·키리 3 이고 한 번도 안 쓰인
 /// 학생이 남아 있었다). 최소 사용 횟수인 쪽만 남기면 15명이어도 3명만 2회씩이 된다.
 ///
 /// `taken` 은 **중복을 살린** 목록이어야 한다. HashSet 을 넘기면 횟수가 사라져
@@ -1687,7 +1543,7 @@ pub fn least_used(candidates: &[String], taken: &[String]) -> Vec<String> {
     candidates.iter().filter(|c| n[c.as_str()] == lo).cloned().collect()
 }
 
-/// 후보 중 하나를 유사난수로 고른다 — 순서 고정(늘 미도리부터) 대신 랜덤 배정용
+/// 후보 중 하나를 유사난수로 고른다 — 순서 고정(늘 아사히부터) 대신 랜덤 배정용
 /// (사용자: 완전 랜덤). 시드 = SystemTime nanos ^ pid ^ salt(pane id) 해시라, 같은
 /// 순간 spawn 된 여러 pane 도 서로 갈린다. rand 크레이트 없이 std 만.
 pub fn pick_random(candidates: &[String], salt: &str) -> Option<String> {
@@ -1705,18 +1561,17 @@ pub fn pick_random(candidates: &[String], salt: &str) -> Option<String> {
     Some(candidates[(seed % candidates.len() as u128) as usize].clone())
 }
 
-/// Stable automatic assignment: Arona first (only if selected), then the
-/// configured roster order. Reuse a student only after every candidate is in
+/// Stable automatic assignment follows the configured roster order. Reuse a student only after every candidate is in
 /// use, choosing the least-used student with the same deterministic tie-break.
 pub fn pick_in_order(candidates: &[String], taken: &[String]) -> Option<String> {
     pick_in_order_after(candidates, taken, None)
 }
 
 /// Advance only when a fresh harness starts; freeing a seat does not reset the
-/// order to Arona. Restoring a conversation does not consume the cursor.
+/// roster order. Restoring a conversation does not consume the cursor.
 pub fn pick_in_order_after(candidates: &[String], taken: &[String], previous: Option<&str>) -> Option<String> {
     let mut ordered = Vec::new();
-    for name in candidates.iter().filter(|n| n.as_str() == "아로나").chain(candidates) {
+    for name in candidates {
         if !name.is_empty() && !ordered.contains(name) { ordered.push(name.clone()); }
     }
     if let Some(index) = previous.and_then(|name| ordered.iter().position(|n| n == name)) {
@@ -1748,34 +1603,34 @@ mod ordered_assignment_tests {
 
     #[test]
     fn exiting_a_harness_does_not_reset_the_fresh_launch_order() {
-        let candidates = ["미도리", "모모이", "아로나"].map(String::from);
-        assert_eq!(pick_in_order_after(&candidates, &[], None).as_deref(), Some("아로나"));
-        assert_eq!(pick_in_order_after(&candidates, &[], Some("아로나")).as_deref(), Some("미도리"));
-        assert_eq!(pick_in_order_after(&candidates, &["미도리".into()], Some("아로나")).as_deref(), Some("모모이"));
-        assert_eq!(pick_in_order_after(&candidates, &[], Some("모모이")).as_deref(), Some("아로나"));
+        let candidates = ["쿠모", "아사히", "니지"].map(String::from);
+        assert_eq!(pick_in_order_after(&candidates, &[], None).as_deref(), Some("쿠모"));
+        assert_eq!(pick_in_order_after(&candidates, &[], Some("쿠모")).as_deref(), Some("아사히"));
+        assert_eq!(pick_in_order_after(&candidates, &["아사히".into()], Some("쿠모")).as_deref(), Some("니지"));
+        assert_eq!(pick_in_order_after(&candidates, &[], Some("니지")).as_deref(), Some("쿠모"));
     }
 
     #[test]
-    fn arona_first_then_selected_order_skipping_every_reserved_student() {
-        let candidates = ["미도리", "모모이", "아로나", "히후미"].map(String::from);
+    fn selected_order_skipping_every_reserved_student() {
+        let candidates = ["쿠모", "아사히", "니지", "미나모"].map(String::from);
         let mut assigned = Vec::new();
-        for expected in ["아로나", "미도리", "모모이", "히후미"] {
+        for expected in ["쿠모", "아사히", "니지", "미나모"] {
             let next = pick_in_order(&candidates, &assigned).unwrap();
             assert_eq!(next, expected);
             assigned.push(next);
         }
-        assert_eq!(pick_in_order(&candidates, &assigned).as_deref(), Some("아로나"));
-        assigned.push("아로나".into());
-        assert_eq!(pick_in_order(&candidates, &assigned).as_deref(), Some("미도리"));
+        assert_eq!(pick_in_order(&candidates, &assigned).as_deref(), Some("쿠모"));
+        assigned.push("쿠모".into());
+        assert_eq!(pick_in_order(&candidates, &assigned).as_deref(), Some("아사히"));
     }
 
     #[test]
-    fn selection_and_current_workers_win_over_arona_preference() {
-        let candidates = ["히후미", "미도리", "히후미"].map(String::from);
-        assert_eq!(pick_in_order(&candidates, &[]).as_deref(), Some("히후미"));
-        assert_eq!(pick_in_order(&candidates, &["히후미".into()]).as_deref(), Some("미도리"));
+    fn selection_and_current_workers_determine_assignment() {
+        let candidates = ["미나모", "아사히", "미나모"].map(String::from);
+        assert_eq!(pick_in_order(&candidates, &[]).as_deref(), Some("미나모"));
+        assert_eq!(pick_in_order(&candidates, &["미나모".into()]).as_deref(), Some("아사히"));
         assert!(pick_in_order(&[], &[]).is_none());
-        assert_eq!(pick_in_order(&["미도리".into(), "아로나".into()], &["아로나".into()]).as_deref(), Some("미도리"));
+        assert_eq!(pick_in_order(&["아사히".into(), "쿠모".into()], &["쿠모".into()]).as_deref(), Some("아사히"));
     }
 }
 
@@ -1867,7 +1722,7 @@ pub fn session_character(sid: &str) -> Option<String> {
     session_character_in(&path, sid).or_else(|| {
         let current = session_char_path();
         (current != path).then(|| session_character_in(&current, sid)).flatten()
-    }).filter(|name| !retired_character(name))
+    }).filter(|name| slug_for_any(name).is_some())
 }
 
 fn session_character_in(path: &Path, sid: &str) -> Option<String> {
@@ -2075,14 +1930,14 @@ mod same_school_tests {
 
     fn chars() -> serde_json::Value {
         json!({
-            "leaders": [{"name": "아로나", "slug": "arona", "school": "샬레"}],
+            "leaders": [{"name": "쿠모", "slug": "kasa_kumo"}],
             "members": [
-                {"name": "미도리", "slug": "midori", "school": "밀레니엄"},
-                {"name": "유즈",   "slug": "yuzu",   "school": "밀레니엄"},
-                {"name": "케이",   "slug": "kei",    "school": "밀레니엄"},
-                {"name": "아루",   "slug": "aru",    "school": "게헨나"},
-                {"name": "히나",   "slug": "hina",   "school": "게헨나"},
-                {"name": "코하루", "slug": "koharu", "school": "트리니티"},
+                {"name": "아사히", "slug": "kasa_asahi", "school": "북쪽 팀"},
+                {"name": "나기",   "slug": "kasa_nagi",   "school": "북쪽 팀"},
+                {"name": "이토",   "slug": "kei",    "school": "북쪽 팀"},
+                {"name": "카제",   "slug": "kasa_kaze",    "school": "남쪽 팀"},
+                {"name": "후유",   "slug": "kasa_fuyu",   "school": "남쪽 팀"},
+                {"name": "코사메", "slug": "kasa_kosame", "school": "서쪽 팀"},
             ]
         })
     }
@@ -2093,15 +1948,15 @@ mod same_school_tests {
 
     #[test]
     fn pulls_the_rooms_own_school() {
-        let free = v(&["유즈", "케이", "아루", "히나", "코하루"]);
-        let got = prefer_same_school(&chars(), &free, &v(&["미도리"]));
-        assert_eq!(got, v(&["유즈", "케이"]));
+        let free = v(&["나기", "이토", "카제", "후유", "코사메"]);
+        let got = prefer_same_school(&chars(), &free, &v(&["아사히"]));
+        assert_eq!(got, v(&["나기", "이토"]));
     }
 
     /// 첫 배정은 좁히지 않는다 — 그 학생이 그 방의 학원을 정한다.
     #[test]
     fn empty_room_is_not_narrowed() {
-        let free = v(&["미도리", "아루"]);
+        let free = v(&["아사히", "카제"]);
         assert!(prefer_same_school(&chars(), &free, &[]).is_empty());
     }
 
@@ -2109,51 +1964,51 @@ mod same_school_tests {
     /// 같은 방에서 학생이 안 겹치는 게 먼저다.
     #[test]
     fn exhausted_school_falls_through() {
-        let free = v(&["아루", "히나", "코하루"]);
-        assert!(prefer_same_school(&chars(), &free, &v(&["미도리", "유즈", "케이"])).is_empty());
+        let free = v(&["카제", "후유", "코사메"]);
+        assert!(prefer_same_school(&chars(), &free, &v(&["아사히", "나기", "이토"])).is_empty());
     }
 
-    /// 샬레는 학원이 아니다 — 둘뿐이라 방 학교로 잡히면 그 방이 즉시 마른다.
+    /// 소속 정보가 없는 캐릭터는 방의 배정 범위를 좁히지 않는다.
     #[test]
-    fn shale_never_becomes_a_rooms_school() {
-        assert_eq!(school_of(&chars(), "아로나"), None);
-        let free = v(&["미도리", "아루"]);
-        assert!(prefer_same_school(&chars(), &free, &v(&["아로나"])).is_empty());
+    fn missing_school_does_not_narrow_assignment() {
+        assert_eq!(school_of(&chars(), "쿠모"), None);
+        let free = v(&["아사히", "카제"]);
+        assert!(prefer_same_school(&chars(), &free, &v(&["쿠모"])).is_empty());
     }
 
     /// 방에 두 학원이 섞여 있으면(폴백으로 그렇게 된다) 둘 다 인정한다 — 한쪽만
     /// 고르면 이미 있는 다른 쪽이 영영 안 늘어난다.
     #[test]
     fn mixed_room_keeps_both_schools() {
-        let free = v(&["유즈", "히나", "코하루"]);
-        let got = prefer_same_school(&chars(), &free, &v(&["미도리", "아루"]));
-        assert_eq!(got, v(&["유즈", "히나"]));
+        let free = v(&["나기", "후유", "코사메"]);
+        let got = prefer_same_school(&chars(), &free, &v(&["아사히", "카제"]));
+        assert_eq!(got, v(&["나기", "후유"]));
     }
 
     #[test]
     fn fresh_school_avoids_other_rooms() {
         use super::prefer_fresh_school;
-        let free = v(&["유즈", "케이", "아루", "히나", "코하루"]);
-        // 다른 방이 밀레니엄과 게헨나를 쓰고 있다 → 트리니티만 남는다.
-        let got = prefer_fresh_school(&chars(), &free, &v(&["미도리", "아루"]));
-        assert_eq!(got, v(&["코하루"]));
+        let free = v(&["나기", "이토", "카제", "후유", "코사메"]);
+        // 다른 방이 북쪽 팀과 남쪽 팀를 쓰고 있다 → 서쪽 팀만 남는다.
+        let got = prefer_fresh_school(&chars(), &free, &v(&["아사히", "카제"]));
+        assert_eq!(got, v(&["코사메"]));
     }
 
     /// 학원보다 방이 많아지면 빈 Vec — 방이 갈리는 것보다 학생이 안 겹치는 게 먼저다.
     #[test]
     fn fresh_school_gives_up_when_all_used() {
         use super::prefer_fresh_school;
-        let free = v(&["유즈", "히나"]);
-        let all = v(&["미도리", "아루", "코하루"]);
+        let free = v(&["나기", "후유"]);
+        let all = v(&["아사히", "카제", "코사메"]);
         assert!(prefer_fresh_school(&chars(), &free, &all).is_empty());
     }
 
     /// 로스터에 없는 이름(옛 마커·커스텀 캐릭터)이 방에 있어도 안 흔들린다.
     #[test]
     fn unknown_names_are_ignored() {
-        let free = v(&["유즈", "아루"]);
-        let got = prefer_same_school(&chars(), &free, &v(&["미도리", "모르는이름"]));
-        assert_eq!(got, v(&["유즈"]));
+        let free = v(&["나기", "카제"]);
+        let got = prefer_same_school(&chars(), &free, &v(&["아사히", "모르는이름"]));
+        assert_eq!(got, v(&["나기"]));
     }
 }
 
@@ -2167,56 +2022,56 @@ mod least_used_tests {
 
     #[test]
     fn unused_candidates_win() {
-        let members = v(&["아루", "미도리", "케이"]);
-        let taken = v(&["아루", "아루", "미도리"]);
-        assert_eq!(least_used(&members, &taken), v(&["케이"]));
+        let members = v(&["카제", "아사히", "이토"]);
+        let taken = v(&["카제", "카제", "아사히"]);
+        assert_eq!(least_used(&members, &taken), v(&["이토"]));
     }
 
     /// pane 이 총원을 넘으면 중복은 못 막는다. 막아야 하는 건 **몰리는 것**이다 —
     /// 이미 둘인 학생이 셋이 되는 대신 아직 하나인 쪽이 뽑혀야 한다.
     #[test]
     fn spreads_instead_of_piling_up() {
-        let members = v(&["아루", "미도리", "케이"]);
-        let taken = v(&["아루", "아루", "미도리", "케이"]);
-        assert_eq!(least_used(&members, &taken), v(&["미도리", "케이"]));
+        let members = v(&["카제", "아사히", "이토"]);
+        let taken = v(&["카제", "카제", "아사히", "이토"]);
+        assert_eq!(least_used(&members, &taken), v(&["아사히", "이토"]));
     }
 
-    /// 실측 재현: 총원 12, pane 15 에서 아루 3·프라나 3 이 나왔던 분포.
+    /// 실측 재현: 총원 12, pane 15 에서 카제 3·키리 3 이 나왔던 분포.
     /// 이 폴백이 있었다면 3회짜리는 후보에서 빠졌어야 한다.
     #[test]
-    fn the_aru_times_three_case() {
-        let members = v(&["아루", "프라나", "히마리", "호시노", "유우카", "코하루"]);
+    fn avoids_students_already_used_three_times() {
+        let members = v(&["카제", "키리", "미조레", "요이", "하스", "코사메"]);
         let taken = v(&[
-            "아루", "아루", "아루", "프라나", "프라나", "프라나", "히마리", "히마리",
-            "호시노", "호시노", "유우카", "유우카",
+            "카제", "카제", "카제", "키리", "키리", "키리", "미조레", "미조레",
+            "요이", "요이", "하스", "하스",
         ]);
-        // 한 번도 안 쓰인 코하루만 남아야 한다 — 예전 폴백은 여기서 아루를 넷째로
+        // 한 번도 안 쓰인 코사메만 남아야 한다 — 예전 폴백은 여기서 카제를 넷째로
         // 뽑을 수 있었다.
-        assert_eq!(least_used(&members, &taken), v(&["코하루"]));
+        assert_eq!(least_used(&members, &taken), v(&["코사메"]));
     }
 
     /// `taken` 을 HashSet 으로 넘기면(=중복이 사라지면) 이 함수는 무의미해진다.
     /// 호출부가 중복을 살린 Vec 을 준다는 전제를 여기 박아 둔다.
     #[test]
     fn counts_duplicates_not_presence() {
-        let members = v(&["아루", "미도리"]);
-        let dedup = v(&["아루", "미도리"]);
-        assert_eq!(least_used(&members, &dedup), v(&["아루", "미도리"]));
-        let with_dupes = v(&["아루", "아루", "미도리"]);
-        assert_eq!(least_used(&members, &with_dupes), v(&["미도리"]));
+        let members = v(&["카제", "아사히"]);
+        let dedup = v(&["카제", "아사히"]);
+        assert_eq!(least_used(&members, &dedup), v(&["카제", "아사히"]));
+        let with_dupes = v(&["카제", "카제", "아사히"]);
+        assert_eq!(least_used(&members, &with_dupes), v(&["아사히"]));
     }
 
     #[test]
     fn empty_candidates_stay_empty() {
-        assert!(least_used(&[], &v(&["아루"])).is_empty());
+        assert!(least_used(&[], &v(&["카제"])).is_empty());
     }
 
     /// 로스터에 없는 이름(커스텀 캐릭터·옛 마커)이 섞여도 셈이 흔들리면 안 된다.
     #[test]
     fn ignores_names_outside_the_roster() {
-        let members = v(&["아루", "미도리"]);
-        let taken = v(&["아루", "모르는이름", "또다른이름"]);
-        assert_eq!(least_used(&members, &taken), v(&["미도리"]));
+        let members = v(&["카제", "아사히"]);
+        let taken = v(&["카제", "모르는이름", "또다른이름"]);
+        assert_eq!(least_used(&members, &taken), v(&["아사히"]));
     }
 }
 
@@ -2262,7 +2117,7 @@ mod tests {
     }
 
     /// 슬러그까지 갖춘 명부 — 이름 충돌이 **누구를 가리키는지** 재려면 이름만으론
-    /// 안 된다(둘 다 "리오"라 이름은 같다). 슬러그가 정체의 증거다.
+    /// 안 된다(둘 다 "모래"라 이름은 같다). 슬러그가 정체의 증거다.
     fn roster_slugged(v: &[(&str, &str)]) -> Value {
         serde_json::json!({
             "members": v
@@ -2272,19 +2127,19 @@ mod tests {
         })
     }
 
-    /// 2026-08-29 "리오는 켜지도않았는데 너 리오잖아 블루아카".
+    /// 2026-08-29 "모래는 켜지도않았는데 너 모래잖아 기존 테마".
     ///
-    /// 「리오」가 번들과 eternalreturn 양쪽에 있고 사용자는 eternalreturn 쪽만 켰다.
+    /// 「모래」가 번들과 harbor 양쪽에 있고 사용자는 harbor 쪽만 켰다.
     /// 활성 명부(번들)를 먼저 보면 켠 적 없는 쪽이 이긴다 — 이 순서가 뒤집히면
     /// 화면·말투·그림이 전부 다른 사람을 가리키므로 여기서 못을 박는다.
     #[test]
     fn 고른_테마가_같은_이름의_활성_명부를_이긴다() {
-        let base = roster_slugged(&[("리오", "rio_ba"), ("미도리", "midori")]);
-        let er = roster_slugged(&[("리오", "rio_er"), ("아야", "aya")]);
+        let base = roster_slugged(&[("모래", "sand_base"), ("아사히", "kasa_asahi")]);
+        let er = roster_slugged(&[("모래", "sand_harbor"), ("아야", "aya")]);
         let got = roster_in_use_from(
-            &picks(&[("eternalreturn", &["리오"])]),
+            &picks(&[("harbor", &["모래"])]),
             Some(base),
-            |t| (t == "eternalreturn").then(|| er.clone()),
+            |t| (t == "harbor").then(|| er.clone()),
         )
         .expect("명부가 나와야 한다");
         let slug_of = |n: &str| {
@@ -2293,11 +2148,11 @@ mod tests {
                 .and_then(|v| v.as_str())
                 .map(str::to_string)
         };
-        assert_eq!(slug_of("리오").as_deref(), Some("rio_er"), "고른 쪽이 이겨야 한다");
+        assert_eq!(slug_of("모래").as_deref(), Some("sand_harbor"), "고른 쪽이 이겨야 한다");
         // 활성 명부의 나머지는 그대로 남는다 — 고르기는 덮어쓰기지 갈아치우기가 아니다.
-        assert_eq!(slug_of("미도리").as_deref(), Some("midori"));
+        assert_eq!(slug_of("아사히").as_deref(), Some("kasa_asahi"));
         // 한 사람이 두 번 세어지지 않는다(leader 가 members 와 겹치던 자리).
-        assert_eq!(member_names(&got).iter().filter(|n| *n == "리오").count(), 1);
+        assert_eq!(member_names(&got).iter().filter(|n| *n == "모래").count(), 1);
     }
 
     /// 다른 테마에서 고른 학생은 **활성 명부의 일원이 된다.** 이게 없으면 이름만
@@ -2305,26 +2160,26 @@ mod tests {
     /// "에무랑 카사크롬도 테마 해결해봐").
     #[test]
     fn 다른_테마에서_고른_학생이_활성_명부에_들어온다() {
-        let base = roster_slugged(&[("미도리", "midori")]);
-        let sekai = roster_slugged(&[("에무", "emu"), ("네네", "nene")]);
+        let base = roster_slugged(&[("아사히", "kasa_asahi")]);
+        let sekai = roster_slugged(&[("노을", "sunset"), ("하늬", "breeze")]);
         let got = roster_in_use_from(
-            &picks(&[("project-sekai", &["에무"])]),
+            &picks(&[("meadow", &["노을"])]),
             Some(base),
-            |t| (t == "project-sekai").then(|| sekai.clone()),
+            |t| (t == "meadow").then(|| sekai.clone()),
         )
         .expect("명부가 나와야 한다");
         let names = member_names(&got);
-        assert!(names.contains(&"에무".to_string()), "고른 학생이 명부에 있어야 한다");
-        assert!(names.contains(&"미도리".to_string()));
+        assert!(names.contains(&"노을".to_string()), "고른 학생이 명부에 있어야 한다");
+        assert!(names.contains(&"아사히".to_string()));
         // 안 고른 같은 테마 학생까지 딸려오면 안 된다 — 그건 고르기를 무시하는 것이다.
-        assert!(!names.contains(&"네네".to_string()));
+        assert!(!names.contains(&"하늬".to_string()));
     }
 
     /// 고르기를 한 번도 안 썼으면 활성 명부 **그대로**. 「아무도 안 골랐다」는 제한이
     /// 없다는 뜻이지 명부를 바꾸라는 뜻이 아니다.
     #[test]
     fn 고른_것이_없으면_명부를_손대지_않는다() {
-        let base = roster(&["아로나", "시로코"]);
+        let base = roster(&["쿠모", "시오"]);
         let got = roster_in_use_from(&[], Some(base.clone()), |_| None);
         assert_eq!(got, Some(base));
     }
@@ -2333,59 +2188,59 @@ mod tests {
     /// 학생이 되고, 그건 오류로 안 드러난다.
     #[test]
     fn 지운_테마의_유령은_명부에_안_들어간다() {
-        let base = roster_slugged(&[("미도리", "midori")]);
+        let base = roster_slugged(&[("아사히", "kasa_asahi")]);
         let got = roster_in_use_from(&picks(&[("지운테마", &["누구"])]), Some(base), |_| None)
             .expect("명부가 나와야 한다");
-        assert_eq!(member_names(&got), vec!["미도리".to_string()]);
+        assert_eq!(member_names(&got), vec!["아사히".to_string()]);
     }
 
-    /// 두 「리오」가 **같은 슬러그**를 쓴다 — 이름은 고른 쪽이 이기는데 그림은
-    /// 슬러그로만 찾으니 활성 폴더의 블루아카가 붙었다(2026-08-29 실측). 그 슬러그가
+    /// 두 「모래」가 **같은 슬러그**를 쓴다 — 이름은 고른 쪽이 이기는데 그림은
+    /// 슬러그로만 찾으니 활성 폴더의 기존 테마가 붙었다(2026-08-29 실측). 그 슬러그가
     /// 어느 테마 폴더를 봐야 하는지 표로 남겨 에셋 찾기의 0단으로 쓴다.
     #[test]
     fn 고른_학생의_그림은_그_테마_폴더를_가리킨다() {
-        let er = roster_slugged(&[("리오", "rio")]);
-        let sekai = roster_slugged(&[("에무", "emu")]);
+        let er = roster_slugged(&[("모래", "sand")]);
+        let sekai = roster_slugged(&[("노을", "sunset")]);
         let got = picked_theme_of_slug_from(
-            &picks(&[("eternalreturn", &["리오"]), ("project-sekai", &["에무"])]),
+            &picks(&[("harbor", &["모래"]), ("meadow", &["노을"])]),
             |t| match t {
-                "eternalreturn" => Some(er.clone()),
-                "project-sekai" => Some(sekai.clone()),
+                "harbor" => Some(er.clone()),
+                "meadow" => Some(sekai.clone()),
                 _ => None,
             },
         );
         assert_eq!(
             got,
             vec![
-                ("rio".to_string(), "eternalreturn".to_string()),
-                ("emu".to_string(), "project-sekai".to_string()),
+                ("sand".to_string(), "harbor".to_string()),
+                ("sunset".to_string(), "meadow".to_string()),
             ]
         );
     }
 
     #[test]
     fn 번들에서_고른_학생도_그림_출처를_보존한다() {
-        let base = roster_slugged(&[("미도리", "midori")]);
-        let got = picked_theme_of_slug_from(&picks(&[(BASE_THEME_KEY, &["미도리"])]), |t| {
+        let base = roster_slugged(&[("아사히", "kasa_asahi")]);
+        let got = picked_theme_of_slug_from(&picks(&[(BASE_THEME_KEY, &["아사히"])]), |t| {
             (t == BASE_THEME_KEY).then(|| base.clone())
         });
-        assert_eq!(got, vec![("midori".into(), BASE_THEME_KEY.into())]);
+        assert_eq!(got, vec![("kasa_asahi".into(), BASE_THEME_KEY.into())]);
     }
 
     #[test]
     fn same_slug_follows_the_explicit_base_or_other_theme_pick() {
-        for theme in [BASE_THEME_KEY, "eternalreturn"] {
-            let got = picked_theme_of_slug_from(&picks(&[(theme, &["리오"])]), |_| {
-                Some(roster_slugged(&[("리오", "rio")]))
+        for theme in [BASE_THEME_KEY, "harbor"] {
+            let got = picked_theme_of_slug_from(&picks(&[(theme, &["모래"])]), |_| {
+                Some(roster_slugged(&[("모래", "sand")]))
             });
-            assert_eq!(got, vec![("rio".into(), theme.into())]);
+            assert_eq!(got, vec![("sand".into(), theme.into())]);
         }
     }
 
     /// 고른 것이 없으면 지금까지의 동작 그대로 — 전원이 후보다.
     #[test]
     fn picking_nothing_keeps_every_character_assignable() {
-        let chars = roster(&["아로나", "시로코", "호시노"]);
+        let chars = roster(&["쿠모", "시오", "요이"]);
         assert_eq!(picked_names_from(&[], |_| None), Vec::<String>::new());
         assert_eq!(assignable_names_with(&chars, &[]), member_names(&chars));
     }
@@ -2394,8 +2249,8 @@ mod tests {
     /// 복원이 저장된 이름을 무조건 되살렸기 때문 — 이 판정이 그 자리를 막는다.
     #[test]
     fn a_name_outside_the_picks_is_not_assignable() {
-        let picked = vec!["시로코".to_string(), "미도리".to_string()];
-        assert!(is_assignable_with("미도리", &picked));
+        let picked = vec!["시오".to_string(), "아사히".to_string()];
+        assert!(is_assignable_with("아사히", &picked));
         assert!(!is_assignable_with("고블린", &picked), "안 고른 이름은 배정 대상이 아니다");
     }
 
@@ -2410,53 +2265,53 @@ mod tests {
     /// 밀려 이 테스트가 조용히 꺼져 있었다 — 2026-08-31 경고를 따라가 복구.)
     #[test]
     fn picks_are_gathered_across_themes() {
-        let base = roster(&["아로나", "시로코"]);
-        let genshin = roster(&["푸리나", "나히다"]);
+        let base = roster(&["쿠모", "시오"]);
+        let orchard = roster(&["이슬", "새벽"]);
         let got = picked_names_from(
-            &picks(&[(BASE_THEME_KEY, &["시로코"]), ("genshin", &["푸리나", "나히다"])]),
+            &picks(&[(BASE_THEME_KEY, &["시오"]), ("orchard", &["이슬", "새벽"])]),
             |t| match t {
                 BASE_THEME_KEY => Some(base.clone()),
-                "genshin" => Some(genshin.clone()),
+                "orchard" => Some(orchard.clone()),
                 _ => None,
             },
         );
-        assert_eq!(got, vec!["시로코", "푸리나", "나히다"]);
+        assert_eq!(got, vec!["시오", "이슬", "새벽"]);
     }
 
     /// 지운 테마·바뀐 이름은 유령으로 남는다. 그대로 배정하면 이름은 뜨는데 그림도
     /// 색도 없는 pane 이 되므로 조용히 뺀다.
     #[test]
     fn names_that_no_longer_exist_are_dropped() {
-        let base = roster(&["아로나", "시로코"]);
+        let base = roster(&["쿠모", "시오"]);
         let got = picked_names_from(
-            &picks(&[(BASE_THEME_KEY, &["시로코", "없는애"]), ("지운테마", &["누구"])]),
+            &picks(&[(BASE_THEME_KEY, &["시오", "없는애"]), ("지운테마", &["누구"])]),
             |t| (t == BASE_THEME_KEY).then(|| base.clone()),
         );
-        assert_eq!(got, vec!["시로코"]);
+        assert_eq!(got, vec!["시오"]);
     }
 
     /// 같은 이름이 두 테마에 있어도 한 번만 — 배정은 이름을 키로 쓰므로 둘을 구별
     /// 못 하고, 중복이 있으면 그 이름만 뽑힐 확률이 두 배가 된다.
     #[test]
     fn a_name_in_two_themes_is_listed_once() {
-        let a = roster(&["아로나", "겹침"]);
-        let b = roster(&["푸리나", "겹침"]);
+        let a = roster(&["쿠모", "겹침"]);
+        let b = roster(&["이슬", "겹침"]);
         let got = picked_names_from(
-            &picks(&[("a", &["겹침"]), ("b", &["겹침", "푸리나"])]),
+            &picks(&[("a", &["겹침"]), ("b", &["겹침", "이슬"])]),
             |t| match t {
                 "a" => Some(a.clone()),
                 "b" => Some(b.clone()),
                 _ => None,
             },
         );
-        assert_eq!(got, vec!["겹침", "푸리나"]);
+        assert_eq!(got, vec!["겹침", "이슬"]);
     }
 
     /// ⚠️ 전원을 끄거나 고른 이름이 전부 사라져도 **빈 목록을 주면 안 된다** —
     /// 배정이 통째로 죽어 캐릭터 없는 pane 이 뜬다.
     #[test]
     fn an_empty_pick_never_starves_assignment() {
-        let chars = roster(&["아로나", "시로코"]);
+        let chars = roster(&["쿠모", "시오"]);
         // 고른 이름이 전부 유령인 경우
         let ghosts = picked_names_from(&picks(&[("지운테마", &["누구"])]), |_| None);
         assert!(ghosts.is_empty());
@@ -2477,8 +2332,8 @@ mod tests {
 
         // label 있음 / label 없이 기존 스키마의 theme 필드만 / 둘 다 없음.
         for (id, body) in [
-            ("eternal-return", r#"{"label":"이터널 리턴","members":[]}"#),
-            ("wuwa", r#"{"theme":"명조","members":[]}"#),
+            ("harbor-pack", r#"{"label":"항구 테마","members":[]}"#),
+            ("orchard-pack", r#"{"theme":"과수원 테마","members":[]}"#),
             ("nameless", r#"{"members":[]}"#),
         ] {
             std::fs::create_dir_all(root.join(id)).unwrap();
@@ -2491,15 +2346,15 @@ mod tests {
         assert_eq!(
             got,
             vec![
-                ("eternal-return".into(), "이터널 리턴".into()),
+                ("harbor-pack".into(), "항구 테마".into()),
                 ("nameless".into(), "nameless".into()),
-                ("wuwa".into(), "명조".into()),
+                ("orchard-pack".into(), "과수원 테마".into()),
             ]
         );
 
         assert_eq!(
-            active_theme_dir_in(&root, "eternal-return"),
-            Some(root.join("eternal-return"))
+            active_theme_dir_in(&root, "harbor-pack"),
+            Some(root.join("harbor-pack"))
         );
         // 폴더는 있는데 theme.json 이 없다 → 번들로 폴백.
         assert_eq!(active_theme_dir_in(&root, "half-made"), None);
@@ -2521,16 +2376,16 @@ mod tests {
             .join("session_characters.json");
         // 미매핑 세션 = None → 랜덤 배정 대상.
         assert_eq!(session_character_in(&path, "sid-1"), None);
-        bind_session_character_in(&path, "sid-1", "프라나").unwrap();
-        bind_session_character_in(&path, "sid-2", "미도리").unwrap();
-        assert_eq!(session_character_in(&path, "sid-1").as_deref(), Some("프라나"));
-        assert_eq!(session_character_in(&path, "sid-2").as_deref(), Some("미도리"));
+        bind_session_character_in(&path, "sid-1", "키리").unwrap();
+        bind_session_character_in(&path, "sid-2", "아사히").unwrap();
+        assert_eq!(session_character_in(&path, "sid-1").as_deref(), Some("키리"));
+        assert_eq!(session_character_in(&path, "sid-2").as_deref(), Some("아사히"));
         // 재바인딩은 덮어쓴다(마지막 배정이 정본) — 다른 sid 는 불변.
-        bind_session_character_in(&path, "sid-1", "모모이").unwrap();
-        assert_eq!(session_character_in(&path, "sid-1").as_deref(), Some("모모이"));
-        assert_eq!(session_character_in(&path, "sid-2").as_deref(), Some("미도리"));
+        bind_session_character_in(&path, "sid-1", "니지").unwrap();
+        assert_eq!(session_character_in(&path, "sid-1").as_deref(), Some("니지"));
+        assert_eq!(session_character_in(&path, "sid-2").as_deref(), Some("아사히"));
         // 빈 sid/이름은 무시(파일 오염 방지).
-        bind_session_character_in(&path, "", "유즈").unwrap();
+        bind_session_character_in(&path, "", "나기").unwrap();
         bind_session_character_in(&path, "sid-3", "").unwrap();
         assert_eq!(session_character_in(&path, "sid-3"), None);
         let _ = std::fs::remove_dir_all(path.parent().unwrap());
@@ -2550,12 +2405,12 @@ mod tests {
             .join(format!("kasaterm-sesschar-ext-{}-{n}", std::process::id()))
             .join("session_characters.json");
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(&path, r#"{"sid-x":"프라나"}"#).unwrap();
-        assert_eq!(session_character_in(&path, "sid-x").as_deref(), Some("프라나"));
-        std::fs::write(&path, r#"{"sid-x":"하늘색 미도리"}"#).unwrap();
+        std::fs::write(&path, r#"{"sid-x":"키리"}"#).unwrap();
+        assert_eq!(session_character_in(&path, "sid-x").as_deref(), Some("키리"));
+        std::fs::write(&path, r#"{"sid-x":"하늘색 아사히"}"#).unwrap();
         assert_eq!(
             session_character_in(&path, "sid-x").as_deref(),
-            Some("하늘색 미도리")
+            Some("하늘색 아사히")
         );
         // 파일이 사라지면 캐시가 아니라 없음으로 읽혀야 한다.
         std::fs::remove_file(&path).unwrap();
@@ -2610,13 +2465,13 @@ mod tests {
         let other = root.join("-tmp-room-b");
         std::fs::create_dir_all(&room).unwrap();
         std::fs::create_dir_all(&other).unwrap();
-        std::fs::write(room.join("character-1"), "아루\n111").unwrap();
-        std::fs::write(room.join("character-2"), "미도리\n222").unwrap();
-        std::fs::write(other.join("character-1"), "유즈\n111").unwrap();
+        std::fs::write(room.join("character-1"), "카제\n111").unwrap();
+        std::fs::write(room.join("character-2"), "아사히\n222").unwrap();
+        std::fs::write(other.join("character-1"), "나기\n111").unwrap();
         // 이 코드가 나오기 전 형식 — 주인을 알 수 없으니 지운다.
-        std::fs::write(other.join("character-9"), "프라나").unwrap();
+        std::fs::write(other.join("character-9"), "키리").unwrap();
         // 원자 교체가 남긴 조각은 마커가 아니다.
-        std::fs::write(other.join("character-9.tmp"), "노아\n111").unwrap();
+        std::fs::write(other.join("character-9.tmp"), "여울\n111").unwrap();
 
         assert_eq!(sweep_stale_markers_in(&root, |pid| pid == 111), 2);
         assert!(room.join("character-1").exists(), "살아있는 주인의 마커는 남는다");
@@ -2625,10 +2480,10 @@ mod tests {
         assert!(!other.join("character-9").exists(), "pid 없는 옛 마커는 지운다");
         assert!(other.join("character-9.tmp").exists(), ".tmp 는 건드리지 않는다");
 
-        // 이름을 읽는 쪽은 pid 줄을 못 본다 — 배정·board 가 "아루\n111" 로 굳으면 안 된다.
+        // 이름을 읽는 쪽은 pid 줄을 못 본다 — 배정·board 가 "카제\n111" 로 굳으면 안 된다.
         let mut names = assigned_in(&room);
         names.sort();
-        assert_eq!(names, vec!["아루".to_string()]);
+        assert_eq!(names, vec!["카제".to_string()]);
 
         let _ = std::fs::remove_dir_all(&root);
     }
@@ -2641,9 +2496,9 @@ mod persona_text_tests {
     #[test]
     fn persona_is_the_identity_alone() {
         let chars = serde_json::json!({
-            "members": [{ "name": "치나츠", "persona": "너는 치나츠." }]
+            "members": [{ "name": "해솔", "persona": "너는 해솔." }]
         });
-        assert_eq!(raw_persona_for(&chars, "치나츠").as_deref(), Some("너는 치나츠."));
+        assert_eq!(raw_persona_for(&chars, "해솔").as_deref(), Some("너는 해솔."));
     }
 
     /// 덧붙임은 말투·정체성만 싣는다(2026-10-07 사용자 결정). 내장 명단에 일하는 방식
@@ -2669,16 +2524,16 @@ mod persona_text_tests {
     #[test]
     fn yaml_roundtrip_keeps_every_value() {
         let src = serde_json::json!({
-            "name": "미도리",
-            "slug": "midori",
-            "school": "밀레니엄",
+            "name": "아사히",
+            "slug": "kasa_asahi",
+            "school": "북쪽 팀",
             // `#` 로 시작 — 따옴표를 안 씌우면 YAML 주석이 되어 값이 통째로 사라진다.
             "header_color": "#6BCF7F",
             "model": "claude-opus-5[1m]",
             // 빈 문자열 — 평문으로 두면 null 로 읽힌다.
             "backend": "",
             // 여러 줄 — 블록 스칼라로 나가야 한다.
-            "persona": "너는 미도리.\n차분한 존댓말로 말한다.\n\n보고는 결과 위주.",
+            "persona": "너는 아사히.\n차분한 존댓말로 말한다.\n\n보고는 결과 위주.",
         });
         let y = member_to_yaml(&src);
         assert!(y.contains("persona: |-"), "여러 줄은 블록 스칼라로: {y}");
@@ -2775,14 +2630,7 @@ fn write_manual_picks(path: &Path, list: &[String]) -> std::io::Result<()> {
 /// 필터가 걸리는 자리(복원의 저장된 학생, shim 의 정체성 교정)는 전부 sid 를 들고
 /// 있으므로, 명단만 보는 `is_assignable` 대신 이걸 부른다.
 pub fn is_assignable_for(sid: &str, name: &str) -> bool {
-    current_name(name, roster_in_use().as_ref()) && (is_assignable(name) || is_manual_pick(sid))
-}
-
-/// 세션 묶음에는 이름만 남는다. 은퇴한 이름이 설치된 다른 테마에도 있으면(이로하·리오·이치카·
-/// 하루카·유카리) 옛 대화가 켠 적 없는 테마의 그 사람으로 되살아났다 — 은퇴한 이름은 지금 쓰는
-/// 명부에 있을 때만 그 사람으로 본다.
-fn current_name(name: &str, in_use: Option<&Value>) -> bool {
-    retired_slug(name).is_none() || in_use.is_some_and(|chars| find_character(chars, name).is_some())
+    slug_for_any(name).is_some() && (is_assignable(name) || is_manual_pick(sid))
 }
 
 /// 손으로 고른 자리는 **명단을 바꿔도 지킨다** — 2026-08-26 지시.
@@ -2798,17 +2646,17 @@ mod manual_pick_tests {
 
     #[test]
     fn a_hand_picked_name_survives_a_roster_that_excludes_it() {
-        let picked = vec!["미도리".to_string()];
-        assert!(!assignable_for(false, &picked, "은랑"), "면제가 없으면 걸러진다");
-        assert!(assignable_for(true, &picked, "은랑"), "손으로 고른 것이 안 지켜진다");
+        let picked = vec!["아사히".to_string()];
+        assert!(!assignable_for(false, &picked, "노을"), "면제가 없으면 걸러진다");
+        assert!(assignable_for(true, &picked, "노을"), "손으로 고른 것이 안 지켜진다");
     }
 
     #[test]
     fn the_roster_still_governs_everything_else() {
-        let picked = vec!["미도리".to_string()];
-        assert!(assignable_for(false, &picked, "미도리"));
+        let picked = vec!["아사히".to_string()];
+        assert!(assignable_for(false, &picked, "아사히"));
         // 아무도 안 골랐으면 제한이 없다 — 면제와 무관하게 전원이 대상이다.
-        assert!(assignable_for(false, &[], "은랑"));
+        assert!(assignable_for(false, &[], "노을"));
     }
 
     #[test]
@@ -2835,7 +2683,7 @@ mod theme_roster_tests {
     fn every_theme_folder_contributes_its_roster_path() {
         let d = std::env::temp_dir().join(format!("kt-themes-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
-        for t in ["genshin", "bluearchive"] {
+        for t in ["orchard", "sample-pack"] {
             std::fs::create_dir_all(d.join(t)).unwrap();
             std::fs::write(d.join(t).join("theme.json"), "{}").unwrap();
         }

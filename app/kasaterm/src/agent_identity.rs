@@ -5,7 +5,7 @@ use super::*;
 ///
 /// 셋째가 2026-09-17 에 들어왔다. pane 에서 claude 를 껐다 다시 켜면 그 자리의 학생(비석
 /// `pane_last_seat`)이 아직 다른 곳에 안 앉았는데도 다음 차례를 뽑아, 사용자 눈에는 「재시작했더니
-/// 코하루가 세이아로 바뀌었다」로 보였다. 앱 안 `/resume` 으로 옛 대화를 이어 붙이면 대화는 옛
+/// 코사메가 츠유로 바뀌었다」로 보였다. 앱 안 `/resume` 으로 옛 대화를 이어 붙이면 대화는 옛
 /// 학생 것인데 이름·말투는 새 학생인 상태가 된다. 같은 자리 재시작은 같은 학생이 맞는다 — 새
 /// 학생은 다른 pane 이거나, 그 학생이 이미 다른 자리에 앉았을 때만.
 fn choose<'a>(requested: Option<&'a str>, resumed: Option<&'a str>, seated: Option<&'a str>, next: Option<&'a str>) -> Option<&'a str> {
@@ -72,11 +72,11 @@ impl App {
 
     /// 이 pane 에 앉은 하네스 **아래에서** 뜬 실행(그 학생의 Bash 도구가 친 `claude --version` 같은 것)은
     /// 자리를 새로 받지 않고 앉은 학생을 빌린다. 받게 두면 그 짧은 실행이 끝날 때 자리째 걷혀, 계속 도는
-    /// 원래 학생의 이름표가 비고 그 학생이 다음 pane 에 또 배정된다(2026-10-01 %14 아즈사).
+    /// 원래 학생의 이름표가 비고 그 학생이 다음 pane 에 또 배정된다(2026-10-01 %14 나래).
     ///
     /// 칸 터미널 밖에서 뜬 실행도 같다. 학생이 tmux 로 띄운 표본 claude 는 칸의 환경을 물려받아 이 칸
     /// 이름으로 묻지만, tmux 서버가 떨어져 나가 하네스의 자손이 아니다 — 조상으로는 못 거른다
-    /// (2026-10-14 %6 아로나: 표본 넷이 자리를 차례로 받았다 놓아 미니맵이 로고로 떨어졌다).
+    /// (2026-10-14 %6 쿠모: 표본 넷이 자리를 차례로 받았다 놓아 미니맵이 로고로 떨어졌다).
     fn nested_launch_identity(&self, pane: &str, pid: u32) -> anyhow::Result<Option<serde_json::Value>> {
         let Some(&harness) = self.pane_agent_launches.get(pane) else { return Ok(None) };
         if harness == pid { return Ok(None); }
@@ -95,10 +95,7 @@ impl App {
         if let Some(identity) = self.nested_launch_identity(pane, pid)? { return Ok(identity); }
         let pending = self.ws.lock().unwrap().pane_next_character.get(pane).cloned();
         let requested = (!requested.is_empty()).then_some(requested).or(pending.as_deref())
-            .filter(|name| !kasa_characters::character::retired_character(name));
-        if let Some(name) = requested {
-            anyhow::ensure!(crate::theme::character_slug_any(name).is_some(), "unknown character");
-        }
+            .filter(|name| crate::theme::character_slug_any(name).is_some());
         let mapped = (!sid.is_empty()).then(|| kasa_characters::character::session_character(sid)).flatten()
             .filter(|name| kasa_characters::character::is_assignable_for(sid, name));
         let automatic = requested.is_none() && mapped.is_none();
@@ -161,7 +158,7 @@ impl App {
         });
         // 바인딩도 부모도 없는 세션(포크 parentSessionId 미상) — 비워 두면 split 상속(layout.rs, 같은 맥락
         // 이어보기용)이 소스 pane 의 학생을 물려줘 무관한 세션이 그 학생으로 둔갑했다(사용자: 왼쪽 pane 둘 다
-        // 프라나). 빈 자리 학생을 뽑아 확정한다 — 매핑 없는 pane 없게, 이후엔 파싱만(사용자).
+        // 키리). 빈 자리 학생을 뽑아 확정한다 — 매핑 없는 pane 없게, 이후엔 파싱만(사용자).
         let resolved = resolved.or_else(|| {
             let members = kasa_characters::character::roster_in_use()
                 .map(|c| kasa_characters::character::assignable_names(&c))
@@ -312,9 +309,9 @@ mod tests {
     use super::*;
     #[test]
     fn resume_and_manual_launch_resolve_before_the_next_automatic_student() {
-        assert_eq!(choose(None, Some("코하루"), None, Some("모모이")), Some("코하루"));
-        assert_eq!(choose(Some("아로나"), Some("코하루"), None, Some("모모이")), Some("아로나"));
-        assert_eq!(choose(None, None, None, Some("모모이")), Some("모모이"));
+        assert_eq!(choose(None, Some("코사메"), None, Some("니지")), Some("코사메"));
+        assert_eq!(choose(Some("쿠모"), Some("코사메"), None, Some("니지")), Some("쿠모"));
+        assert_eq!(choose(None, None, None, Some("니지")), Some("니지"));
     }
 
     #[test]
@@ -329,11 +326,11 @@ mod tests {
     #[test]
     fn same_seat_restart_beats_the_next_automatic_student_but_not_resume_or_choice() {
         // 재시작: 비석의 학생이 다음 차례보다 앞선다.
-        assert_eq!(choose(None, None, Some("코하루"), Some("세이아")), Some("코하루"));
+        assert_eq!(choose(None, None, Some("코사메"), Some("츠유")), Some("코사메"));
         // 이어 여는 대화의 학생과 사용자의 선택은 여전히 그보다 앞선다.
-        assert_eq!(choose(None, Some("모모이"), Some("코하루"), Some("세이아")), Some("모모이"));
-        assert_eq!(choose(Some("아로나"), None, Some("코하루"), Some("세이아")), Some("아로나"));
+        assert_eq!(choose(None, Some("니지"), Some("코사메"), Some("츠유")), Some("니지"));
+        assert_eq!(choose(Some("쿠모"), None, Some("코사메"), Some("츠유")), Some("쿠모"));
         // 빈 비석은 없는 것과 같다.
-        assert_eq!(choose(None, None, Some(""), Some("세이아")), Some("세이아"));
+        assert_eq!(choose(None, None, Some(""), Some("츠유")), Some("츠유"));
     }
 }

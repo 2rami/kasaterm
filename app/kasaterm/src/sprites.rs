@@ -59,8 +59,8 @@ pub(crate) fn invalidate_theme_sprite_dirs() {
 /// 고른 학생의 테마 폴더 — 에셋 찾기의 **0단**.
 ///
 /// 이름은 `roster_in_use` 가 고른 쪽으로 정하는데 그림은 슬러그로만 찾는다. 슬러그가
-/// 겹치면 그 둘이 갈라진다 — 실측(2026-08-29) 「리오」는 번들과 eternalreturn 양쪽에
-/// `rio` 라, 이름·색·말투는 eternalreturn 인데 **얼굴만 블루아카**가 붙었다. 활성
+/// 겹치면 그 둘이 갈라진다 — 실측(2026-08-29) 「모래」는 번들과 harbor 양쪽에
+/// `sand` 라, 이름·색·말투는 harbor 인데 **얼굴만 기존 테마**가 붙었다. 활성
 /// 폴더(`students_dir`)에 번들 79명이 통째로 깔려 있어서 그게 늘 먼저 걸린다.
 static PICKED_SPRITE_DIRS: std::sync::RwLock<Option<&'static [(String, std::path::PathBuf)]>> =
     std::sync::RwLock::new(None);
@@ -134,7 +134,7 @@ pub(crate) fn other_sprite_dirs_in(
     for e in rd.flatten() {
         // `theme.json` 이 테마라는 표식이다 — `_trash/`·낱장 파일은 여기서 걸린다.
         let dir = e.path();
-        if !dir.join("theme.json").is_file() || kasa_characters::character::retired_theme_dir(&dir) {
+        if !dir.join("theme.json").is_file() {
             continue;
         }
         let sprites = dir.join("sprites");
@@ -147,9 +147,6 @@ pub(crate) fn other_sprite_dirs_in(
 }
 
 pub(crate) fn has_student_profile(slug: &str) -> bool {
-    if kasa_characters::character::retired_asset_slug(slug) {
-        return false;
-    }
     if student_profile_png(slug).is_some() || crate::mirror_theme::asset(slug, "profile", 0).is_some() { return true; }
     selected_asset(picked_theme_sprite_dir(slug),
         |dir| [true, false].into_iter().any(|foldered| dir.join(profile_rel(slug, foldered)).is_file()).then_some(()),
@@ -166,8 +163,8 @@ pub(crate) fn user_asset_rgba_in(dir: &std::path::Path, filename: &str) -> Optio
 
 /// override 폴더 안 스프라이트 한 장의 상대 경로.
 ///
-/// `foldered` 면 번들과 같은 모션 폴더 구조(`walk/mika-0.png`), 아니면 옛 평면
-/// 이름(`mika-walk-0.png`)이다. 옛 이름을 계속 아는 이유는 폴더 분리 이전에
+/// `foldered` 면 번들과 같은 모션 폴더 구조(`walk/kasa_sumi-0.png`), 아니면 옛 평면
+/// 이름(`kasa_sumi-walk-0.png`)이다. 옛 이름을 계속 아는 이유는 폴더 분리 이전에
 /// 그림을 넣어 둔 사용자가 있어서다 — 구조가 바뀌었다고 그 그림이 하루아침에
 /// 무시되면, 사용자 입장에서는 앱이 자기 파일을 잃어버린 것으로 보인다.
 pub(crate) fn sprite_rel(slug: &str, motion: &str, i: usize, foldered: bool) -> String {
@@ -350,7 +347,7 @@ pub(crate) const SPRITE_README: &str = r#"# 캐릭터 그림 폴더
 | `profile/` | 사이드바·메시지 아바타에 쓰는 얼굴 | `<이름>.png` (1장) |
 | `gif/` | 사이드바 카드의 대기 애니메이션(움직이는 얼굴) | `<이름>.gif` (1장) |
 
-`<이름>` 은 로스터의 영문 슬러그다(`mika`, `arona`, `yuuka` …). 설정의 로스터
+`<이름>` 은 로스터의 영문 슬러그다(`kasa_sumi`, `kasa_kumo`, `kasa_hasu` …). 설정의 로스터
 화면에서 각 캐릭터의 슬러그를 볼 수 있다.
 
 ## 규격
@@ -373,7 +370,7 @@ pub(crate) const SPRITE_README: &str = r#"# 캐릭터 그림 폴더
 
 ## 옛 파일 이름
 
-폴더가 나뉘기 전에는 `mika-0.png` · `mika-walk-0.png` · `mika-profile.png` 처럼
+폴더가 나뉘기 전에는 `kasa_sumi-0.png` · `kasa_sumi-walk-0.png` · `kasa_sumi-profile.png` 처럼
 한 폴더에 평평하게 두었다. 그 이름도 계속 읽으므로 기존 파일을 지울 필요는 없다.
 다만 같은 그림이 양쪽에 있으면 **폴더 쪽이 이긴다**.
 "#;
@@ -391,7 +388,7 @@ pub(crate) const SPRITE_README: &str = r#"# 캐릭터 그림 폴더
 /// 존재만 본다. 디코딩까지 되는지는 안 본다 — 그건 번들 테스트가 잡는 문제고,
 /// 여기서 매 프레임 디코딩할 수는 없다.
 pub(crate) fn student_has_sprite(slug: &str, motion: &str) -> bool {
-    if !theme::character_appearance() || kasa_characters::character::retired_asset_slug(slug) {
+    if !theme::character_appearance() {
         return false;
     }
     if slug.starts_with("mirror-") {
@@ -416,9 +413,6 @@ pub(crate) fn student_has_sprite(slug: &str, motion: &str) -> bool {
 /// 키 차이가 contain-fit 배율 차이로 증폭돼 캐릭터가 들썩인다.
 /// GPU 텍스처 캐시(`has_image`) 미스 시에만 호출되므로 (캐릭터,모션)당 1회.
 pub(crate) fn student_sprite_frames(slug: &str, motion: &str) -> Option<Vec<(Vec<u8>, u32, u32)>> {
-    if kasa_characters::character::retired_asset_slug(slug) {
-        return None;
-    }
     // 고른 테마 → 활성 override(students_dir) → 번들 내장 → 다른 설치 테마.
     let remote = (0..motion_frame_count(motion)).map(|i| {
         let bytes = crate::mirror_theme::asset(slug, motion, i)?;
@@ -514,9 +508,6 @@ pub(crate) fn student_profile_rgba(slug: &str) -> Option<(Vec<u8>, u32, u32)> {
 
 /// 자르기 전 프사 원본 — 고른 테마 → 활성 → 번들 → 다른 설치 테마.
 fn student_profile_rgba_full(slug: &str) -> Option<(Vec<u8>, u32, u32)> {
-    if kasa_characters::character::retired_asset_slug(slug) {
-        return None;
-    }
     if let Some(bytes) = crate::mirror_theme::asset(slug, "profile", 0) {
         let image = downscale_student(image::load_from_memory(&bytes).ok()?).to_rgba8();
         let (w, h) = image.dimensions();
@@ -769,9 +760,6 @@ pub(crate) fn gif_rel(slug: &str) -> String {
 
 /// 지금 쓰는 대기 gif 의 바이트 — 고른 테마가 활성을, 활성이 번들을 덮는다.
 pub(crate) fn student_idle_gif_bytes(slug: &str) -> Option<Vec<u8>> {
-    if kasa_characters::character::retired_asset_slug(slug) {
-        return None;
-    }
     if let Some(bytes) = crate::mirror_theme::asset(slug, "gif", 0) { return Some(bytes.to_vec()); }
     selected_asset(
         picked_theme_sprite_dir(slug),
@@ -850,7 +838,7 @@ fn idle_anim_from_gif(bytes: Vec<u8>) -> Option<std::sync::Arc<IdleAnim>> {
     // 재면 팔이 오르내릴 때 사각이 따라 흔들려 얼굴이 칸 안에서 덜컹거리고,
     // 첫 프레임만 보면 통통 튀는 애니에서 머리가 그 위로 올라간 프레임의
     // 정수리가 잘린다(2026-08-24 사용자 「미니맵에서 얼굴 잘리는 학생 있어」 —
-    // 실측 모몽가 8px·하루나 4px 등 43명). `student_sprite_frames` 가 같은
+    // 실측 가람 8px·하늬 4px 등 43명). `student_sprite_frames` 가 같은
     // 이유로 이미 합집합을 쓴다.
     let (mut ux, mut uy, mut ur) = (u32::MAX, u32::MAX, 0u32);
     for f in &all {
@@ -1066,7 +1054,7 @@ mod idle_anim_tests {
 
     /// 통통 튀는 gif — 둘째 프레임에서 몸이 첫 프레임 bbox 위로 올라간다. 크롭을
     /// 첫 프레임에 고정하면 그 프레임의 정수리가 잘린다(미니맵 얼굴 잘림의 원인,
-    /// 실측 모몽가 8px). 합집합 bbox 크롭은 정수리(초록 표시)를 남겨야 한다.
+    /// 실측 가람 8px). 합집합 bbox 크롭은 정수리(초록 표시)를 남겨야 한다.
     #[test]
     fn bouncing_head_survives_the_fixed_crop() {
         use image::codecs::gif::GifEncoder;
@@ -1115,7 +1103,7 @@ mod theme_sprite_dir_tests {
         let active = root.join("active");
         let picked = root.join("picked");
         let other = root.join("other");
-        for rel in [profile_rel("rio", true), gif_rel("rio"), sprite_rel("rio", "walk", 0, true)] {
+        for rel in [profile_rel("sand", true), gif_rel("sand"), sprite_rel("sand", "walk", 0, true)] {
             for (dir, value) in [(&base, b"base".as_slice()), (&active, b"active"), (&picked, b"picked"), (&other, b"other")] {
                 let path = dir.join(&rel);
                 std::fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -1151,26 +1139,26 @@ mod theme_sprite_dir_tests {
     fn other_dirs_skip_active_and_non_themes() {
         let root = std::env::temp_dir().join(format!("kt-themes-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
-        theme_at(&root, "chiikawa", true);
-        theme_at(&root, "danganronpa", true);
+        theme_at(&root, "daylight", true);
+        theme_at(&root, "twilight", true);
         // theme.json 이 없으면 테마가 아니다 — 치운 것들이 들어오는 자리다.
-        std::fs::create_dir_all(root.join("_trash/chiikawa/sprites")).unwrap();
+        std::fs::create_dir_all(root.join("_trash/daylight/sprites")).unwrap();
         // sprites 폴더가 없는 테마는 뒤질 것이 없다.
-        theme_at(&root, "myeongjo", false);
+        theme_at(&root, "forest", false);
         // 폴더가 아닌 항목도 같은 검사로 걸린다.
         std::fs::write(root.join("sheets.html"), b"x").unwrap();
 
-        let active = root.join("chiikawa/sprites");
+        let active = root.join("daylight/sprites");
         assert_eq!(
             other_sprite_dirs_in(&root, Some(&active)),
-            vec![root.join("danganronpa/sprites")],
+            vec![root.join("twilight/sprites")],
             "활성·비테마·그림 없는 테마가 걸러져야 한다"
         );
 
         // 테마 미선택 — 활성이 없으니 설치본 전부가 선다.
         assert_eq!(
             other_sprite_dirs_in(&root, None),
-            vec![root.join("chiikawa/sprites"), root.join("danganronpa/sprites")],
+            vec![root.join("daylight/sprites"), root.join("twilight/sprites")],
             "번들이 활성일 때 설치 테마 그림이 통째로 빠진다"
         );
 
@@ -1270,7 +1258,7 @@ mod student_asset_tests {
     fn user_asset_missing_falls_back() {
         let dir = std::env::temp_dir().join(format!("kt-noassets-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        assert!(user_asset_rgba_in(&dir, &profile_rel("yuuka", true)).is_none());
+        assert!(user_asset_rgba_in(&dir, &profile_rel("kasa_hasu", true)).is_none());
     }
 
     // override 파일이 있으면 그걸 읽고, 과대 이미지는 MAX_STUDENT_EDGE 로 종횡비
@@ -1283,7 +1271,7 @@ mod student_asset_tests {
             .as_nanos();
         let dir = std::env::temp_dir().join(format!("kt-assets-{}-{n}", std::process::id()));
         std::fs::create_dir_all(dir.join("profile")).unwrap();
-        let rel = profile_rel("yuuka", true);
+        let rel = profile_rel("kasa_hasu", true);
         image::RgbaImage::from_pixel(640, 480, image::Rgba([10, 20, 30, 255]))
             .save(dir.join(&rel))
             .unwrap();
@@ -1333,27 +1321,27 @@ mod student_asset_tests {
 
         // 옛 평면 이름으로 한 벌(6장)을 채워 둔 기존 사용자.
         for i in 0..STUDENT_WALK_FRAMES {
-            put(sprite_rel("mika", "walk", i, false), 20);
+            put(sprite_rel("kasa_sumi", "walk", i, false), 20);
         }
         // 새 폴더로는 절반만 옮긴 상태 — 벌이 안 차므로 아직 옛 벌이 이긴다.
         for i in 0..3 {
-            put(sprite_rel("mika", "walk", i, true), 90);
+            put(sprite_rel("kasa_sumi", "walk", i, true), 90);
         }
-        let got = user_sprite_images_in(&dir, "mika", "walk").expect("옛 평면 한 벌");
+        let got = user_sprite_images_in(&dir, "kasa_sumi", "walk").expect("옛 평면 한 벌");
         assert_eq!(got.len(), STUDENT_WALK_FRAMES);
         assert_eq!(red(&got), 20, "절반만 옮긴 새 폴더가 이기면 애니가 섞인다");
 
         // 나머지를 마저 옮기면 그때부터 새 폴더가 이긴다.
         for i in 3..STUDENT_WALK_FRAMES {
-            put(sprite_rel("mika", "walk", i, true), 90);
+            put(sprite_rel("kasa_sumi", "walk", i, true), 90);
         }
         assert_eq!(
-            red(&user_sprite_images_in(&dir, "mika", "walk").expect("새 구조 한 벌")),
+            red(&user_sprite_images_in(&dir, "kasa_sumi", "walk").expect("새 구조 한 벌")),
             90
         );
 
         // 어느 구조에도 없는 모션은 None → 호출측이 번들 도트로 떨어진다.
-        assert!(user_sprite_images_in(&dir, "mika", "cheer").is_none());
+        assert!(user_sprite_images_in(&dir, "kasa_sumi", "cheer").is_none());
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -1362,12 +1350,12 @@ mod student_asset_tests {
     /// 드러난다.
     #[test]
     fn sprite_paths_follow_the_documented_layout() {
-        assert_eq!(sprite_rel("mika", "idle", 2, true), "idle/mika-2.png");
-        assert_eq!(sprite_rel("mika", "idle", 2, false), "mika-2.png");
-        assert_eq!(sprite_rel("mika", "walk", 5, true), "walk/mika-5.png");
-        assert_eq!(sprite_rel("mika", "walk", 5, false), "mika-walk-5.png");
-        assert_eq!(profile_rel("mika", true), "profile/mika.png");
-        assert_eq!(profile_rel("mika", false), "mika-profile.png");
+        assert_eq!(sprite_rel("kasa_sumi", "idle", 2, true), "idle/kasa_sumi-2.png");
+        assert_eq!(sprite_rel("kasa_sumi", "idle", 2, false), "kasa_sumi-2.png");
+        assert_eq!(sprite_rel("kasa_sumi", "walk", 5, true), "walk/kasa_sumi-5.png");
+        assert_eq!(sprite_rel("kasa_sumi", "walk", 5, false), "kasa_sumi-walk-5.png");
+        assert_eq!(profile_rel("kasa_sumi", true), "profile/kasa_sumi.png");
+        assert_eq!(profile_rel("kasa_sumi", false), "kasa_sumi-profile.png");
     }
 
     // 얼굴 크롭은 **위쪽**을 담는다 — 아래를 담으면 몸통만 남아 누구인지 사라진다.
@@ -1465,15 +1453,15 @@ mod sidebar_blink_tests {
 
     /// 남이 보낸 메시지가 학생 테마로 뜨려면 발신자 이름에서 슬러그가 나와야 한다.
     /// 2026-08-04 에 이름이 세 토막(`<슬러그>-p<번호>-<접미>`)이 되면서 옛 파싱이
-    /// `himari-p2` 를 내어 로스터에 못 걸렸다 — 그때부터 색도 프사도 없이 떴다.
+    /// `kasa_mizore-p2` 를 내어 로스터에 못 걸렸다 — 그때부터 색도 프사도 없이 떴다.
     #[test]
     fn sender_slug_survives_three_part_agent_names() {
-        assert_eq!(teammate_sender_slug("himari-p2-1uc"), Some("himari"));
-        assert_eq!(teammate_sender_slug("arisu-p116-1uc"), Some("arisu"));
+        assert_eq!(teammate_sender_slug("kasa_mizore-p2-1uc"), Some("kasa_mizore"));
+        assert_eq!(teammate_sender_slug("kasa_suzu-p116-1uc"), Some("kasa_suzu"));
         // 옛 두 토막 형식도 그대로 걸려야 한다.
-        assert_eq!(teammate_sender_slug("aru-9c88"), Some("aru"));
+        assert_eq!(teammate_sender_slug("kasa_kaze-9c88"), Some("kasa_kaze"));
         // 한글 표시명은 로스터 정면 매칭.
-        assert_eq!(teammate_sender_slug("히마리"), Some("himari"));
+        assert_eq!(teammate_sender_slug("미조레"), Some("kasa_mizore"));
         // 이름을 바꾼 세션은 이름만으로 캐릭터를 알 길이 없다 — 여기서 None 이 맞고,
         // 그 복구는 소켓 pid 로 pane 을 되짚는 별도 경로가 맡는다.
         assert_eq!(teammate_sender_slug("모바일"), None);

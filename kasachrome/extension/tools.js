@@ -1200,7 +1200,7 @@ const handlers = {
   // 폰뷰는 창이 아니라 탭에 건다. 창은 pane 여럿이 함께 쓰는 자원이라 누가 리사이즈하면 남의
   // 설정이 조용히 사라지고, 크롬 최소 창 폭이 500px 이어서 390 을 만들 수도 없다.
   // ★override 는 디버거 세션에 매여 있어서 세션을 놓으면 통째로 풀린다 — 유휴 15초에 detach 하는
-  // 구조에서 「걸어두면 몇 분 뒤 데스크톱으로 돌아가 있다」의 원인이 이것이다(2026-08-05 아로나 실측).
+  // 구조에서 「걸어두면 몇 분 뒤 데스크톱으로 돌아가 있다」의 원인이 이것이다(2026-08-05 쿠모 실측).
   // 그래서 핀을 걸어 유휴 detach 대상에서 뺀다. 디버깅 배너가 남지만 폰뷰가 유지되는 쪽이 중요하고,
   // off:true 로 끄면 배너도 함께 걷힌다.
   async emulate_device({ tabId, device, width, height, deviceScaleFactor, mobile, touch, landscape, ua, fit = true, off, list } = {}) {

@@ -2,7 +2,7 @@
 
 use super::*;
 
-/// `GET /machines` — 기계 명부와 기계별 세션 목록(캐시). 아로나 이사 탭이 폴링한다.
+/// `GET /machines` — 기계 명부와 기계별 세션 목록(캐시). 쿠모 이사 탭이 폴링한다.
 async fn machines_handler(headers: HeaderMap) -> impl IntoResponse {
     let uplinks = kasa_device::uplink::verified_machines(&headers);
     (
