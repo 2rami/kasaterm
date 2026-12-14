@@ -3628,8 +3628,8 @@ impl App {
                 self.native_mouse(&[(5, x, y), (3, x, y), (4, x, y)], 0);
                 return;
             }
-            // `opt:`·`shift:` 은 그 수정키를 쥔 채 누른다(AppKit 깃발 — winit 이 누름에서 수정키를 갱신한다).
-            let held = [("native:", 0u64), ("opt:", NS_OPTION), ("shift:", NS_SHIFT)]
+            // `opt:`·`shift:`·`cmd:` 은 그 수정키를 쥔 채 누른다(AppKit 깃발 — winit 이 누름에서 수정키를 갱신한다).
+            let held = [("native:", 0u64), ("opt:", NS_OPTION), ("shift:", NS_SHIFT), ("cmd:", NS_COMMAND)]
                 .into_iter()
                 .find_map(|(tag, flags)| point.strip_prefix(tag).map(|text| (text, flags)));
             if let Some((text, flags)) = held {
@@ -4031,7 +4031,7 @@ impl App {
             .and_then(|(x, y)| Some((x.trim().parse::<f32>().ok()?, y.trim().parse::<f32>().ok()?)))
     }
 
-    fn autoclick_text_px(&self, text: &str) -> Option<(f32, f32)> {
+    pub(crate) fn autoclick_text_px(&self, text: &str) -> Option<(f32, f32)> {
         if let Some(px) = self.chat_view_text_px(text) {
             return Some(px);
         }
@@ -4062,12 +4062,30 @@ impl App {
         let scale = self.effective_scale();
         let (w, h) = (size.width as f32 / scale, size.height as f32 / scale);
         // 칸 좌표는 pane 밖(제목줄 등)에서도 가장자리 칸으로 붙어 나오므로 그 칸으로 읽히는 px 들의 가운데를 쓴다.
-        let (mut lo, mut hi) = ((f32::MAX, f32::MAX), (f32::MIN, f32::MIN));
+        // 칸보다 작은 걸음으로 한 점을 찾고 그 둘레만 2px 로 잰다 — 창 전체를 2px 로 훑으면 디버그 판에서 글 하나에 수 초였다.
+        let hit = |x: f32, y: f32| self.px_to_pane_cell(x, y).is_some_and(|(p, c, r)| p == pane && c == col && r == row);
+        let coarse = 6.0;
+        let mut seed = None;
         let mut y = TITLE_HEIGHT;
-        while y < h {
+        'scan: while y < h {
             let mut x = 0.0;
             while x < w {
-                if self.px_to_pane_cell(x, y).is_some_and(|(p, c, r)| p == pane && c == col && r == row) {
+                if hit(x, y) {
+                    seed = Some((x, y));
+                    break 'scan;
+                }
+                x += coarse;
+            }
+            y += coarse;
+        }
+        let (sx, sy) = seed?;
+        let reach = 48.0;
+        let (mut lo, mut hi) = ((f32::MAX, f32::MAX), (f32::MIN, f32::MIN));
+        let mut y = (sy - reach).max(TITLE_HEIGHT);
+        while y < (sy + reach).min(h) {
+            let mut x = (sx - reach).max(0.0);
+            while x < (sx + reach).min(w) {
+                if hit(x, y) {
                     lo = (lo.0.min(x), lo.1.min(y));
                     hi = (hi.0.max(x), hi.1.max(y));
                 }

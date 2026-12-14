@@ -5752,6 +5752,7 @@ impl App {
         // 대화 보기는 기록이 새로 오면 그려야 한다 — 격자가 그대로여도 게이트를 연다.
         self.pump_mirror_views();
         self.pump_chat_views();
+        self.settle_codex_link();
         let blink_changed = blink_on != self.last_blink_on;
         // 보이는 pane 으로 한정한다 — 안 보이는 방의 pane 이 dirty 여도 그릴 그림이
         // 없는데, 전에는 그 하나가 프레임을 통째로 불렀다. 방마다 claude 를 띄우면

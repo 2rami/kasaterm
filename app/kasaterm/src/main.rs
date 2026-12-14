@@ -5485,6 +5485,8 @@ struct App {
     drag_anchor: Option<(u16, u16)>,
     /// Keep the pane and target until release so a redraw or drag cannot open a different file.
     link_armed: Option<(String, String, (f32, f32))>,
+    /// 거울 Codex 칸의 숨은 파일 링크 이름 — 원본 대화 기록에서 대상을 찾는다(`links/hidden.rs`).
+    codex_links: crate::links::CodexLinks,
     /// In-flight pane-divider drag: the BSP tree path of the split being
     /// resized plus its axis. `Some` while the user holds the mouse on a
     /// seam; each motion event re-derives the ratio from the cursor.
@@ -5597,6 +5599,8 @@ struct App {
     /// no mouse-reporting drag is active; selection logic owns the
     /// pointer.
     mouse_forward_pane: Option<String>,
+    /// 끌기를 마지막으로 알린 칸 — 칸이 바뀔 때만 다시 알린다.
+    mouse_forward_cell: Option<(u16, u16)>,
     /// 마지막으로 호버 이동을 보낸 칸과, 그 칸이 호버에 반응했는지(손가락 커서 판정).
     hover_probe: Option<crate::input::HoverProbe>,
     /// Last left-click timestamp + position. Used only for the
@@ -6326,6 +6330,7 @@ impl App {
             selection: None,
             drag_anchor: None,
             link_armed: None,
+            codex_links: Default::default(),
             resize_drag: None,
             last_divider_pos: None,
             last_divider_pty_resize: None,
@@ -6358,6 +6363,7 @@ impl App {
             window_cells_seen: std::cell::Cell::new((0, 0)),
             pending_resize: None,
             mouse_forward_pane: None,
+            mouse_forward_cell: None,
             hover_probe: None,
             last_left_click: None,
             cell_click: None,

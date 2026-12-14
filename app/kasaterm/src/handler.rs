@@ -309,6 +309,7 @@ impl ApplicationHandler<UserEvent> for App {
             if crate::inline_media::cache::changed() || self.image_preview.pending_result() || self.media_preview.tick(&self.proxy) || self.media_preview.active() || self.screen_views_have_new_frame() { self.chrome_dirty = true; }
             crate::turn_probe::lag_received();
             self.drain_drag_transfers();
+            self.settle_codex_link();
             self.aux_request_redraws();
             self.redraw_screen_windows();
         }
@@ -4366,9 +4367,13 @@ impl ApplicationHandler<UserEvent> for App {
                 // we sent the press to, so Claude Code / vim / less
                 // sees a continuous drag.
                 if let Some(pane_id) = self.mouse_forward_pane.clone() {
-                    if let Some((col, row)) =
-                        self.px_to_cell_active(self.cursor_px.0, self.cursor_px.1)
+                    // xterm 처럼 칸이 바뀔 때만 끌기를 알린다. 누름·뗌마다 winit 이 내는 같은 칸 이동까지 알리면
+                    // Codex 는 그 클릭을 끌기로 읽어 링크를 안 열었다.
+                    if let Some((col, row)) = self
+                        .px_to_cell_active(self.cursor_px.0, self.cursor_px.1)
+                        .filter(|cell| self.mouse_forward_cell != Some(*cell))
                     {
+                        self.mouse_forward_cell = Some((col, row));
                         self.send_mouse_sgr(&pane_id, 32, col, row, true);
                     }
                 } else if let (Some(anchor), Some(cell)) = (
@@ -6039,6 +6044,9 @@ impl ApplicationHandler<UserEvent> for App {
                             self.focus_pane(&pid);
                             return;
                         }
+                        if crate::links::click_modifier(self.modifiers) && self.wait_codex_link(self.cursor_px.0, self.cursor_px.1) {
+                            return;
+                        }
                         if let Some((pane_id, col, row)) =
                             self.px_to_pane_cell(self.cursor_px.0, self.cursor_px.1)
                         {
@@ -6057,6 +6065,7 @@ impl ApplicationHandler<UserEvent> for App {
                                 self.drag_anchor = None;
                                 self.send_mouse_sgr(&pane_id, 0, col, row, true);
                                 self.mouse_forward_pane = Some(pane_id.clone());
+                                self.mouse_forward_cell = Some((col, row));
                             } else if switched {
                                 // Daemon owns the active pointer: its cwd poll
                                 self.selection = None;

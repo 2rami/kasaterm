@@ -1,7 +1,10 @@
 //! URL·파일 경로의 실제 화면 셀을 함께 보존해야 줄바꿈·한글 뒤에서도 같은 대상을 연다.
 use super::*;
+mod hidden;
 mod probe;
 mod scan;
+
+pub(crate) use hidden::CodexLinks;
 
 /// 렌더 밑줄용 URL 범위. 실제 여는 주소(url)는 hover/click 이 그때그때 행을 다시
 /// 스캔해 얻으므로 여기엔 담지 않는다.
@@ -168,20 +171,22 @@ fn download_link_file(base: &str, path: &std::path::Path) -> anyhow::Result<std:
 
 impl App {
     pub(crate) fn open_terminal_link(&mut self, pane: &str, target: &str) {
-        if self.record_terminal_link_probe(pane, target) {
+        // 칸 번호는 첫 탭의 것이다 — 거울을 뒤 탭으로 연 칸이면 앞 탭(이 기기 셸) 기준으로 경로를 풀었다.
+        let tab = self.ws.lock().unwrap().active_tab_pid(pane);
+        let remote = kasa_remote::remote::remote_info(&tab).filter(|info| info.view);
+        let web = url::Url::parse(target).ok().filter(|url| matches!(url.scheme(), "http" | "https" | "mailto"));
+        // 원격 파일은 리그에서도 원본에서 받기까지 한다 — `/term/file` 길을 재야 한다.
+        if (remote.is_none() || web.is_some()) && self.record_terminal_link_probe(pane, target) {
             return;
         }
-        if let Ok(url) = url::Url::parse(target) {
-            if matches!(url.scheme(), "http" | "https") {
-                self.open_url_for_pane(url.as_str(), Some(pane));
-                return;
-            }
+        if let Some(url) = web {
             if url.scheme() == "mailto" {
                 crate::chrome::open_url_in_browser(url.as_str());
-                return;
+            } else {
+                self.open_url_for_pane(url.as_str(), Some(pane));
             }
+            return;
         }
-        let remote = kasa_remote::remote::remote_info(pane).filter(|info| info.view);
         let cwd = remote
             .as_ref()
             .and_then(|r| r.remote_cwd.as_deref())
@@ -199,9 +204,18 @@ impl App {
         };
         if let Some(remote) = remote {
             let proxy = self.proxy.clone();
-            std::thread::spawn(move || match download_link_file(&remote.base, &path) {
-                Ok(local) => crate::proc::open_path_default(&local),
-                Err(error) => {
+            let probe = self.link_probe_log();
+            let (pane, target) = (pane.to_string(), target.to_string());
+            std::thread::spawn(move || match (download_link_file(&remote.base, &path), probe) {
+                (Ok(local), Some(log)) => probe::append_probe(&log, serde_json::json!({
+                    "pane": pane, "target": target, "downloaded": local,
+                    "bytes": std::fs::metadata(&local).map_or(0, |m| m.len()),
+                })),
+                (Ok(local), None) => crate::proc::open_path_default(&local),
+                (Err(error), probe) => {
+                    if let Some(log) = probe {
+                        probe::append_probe(&log, serde_json::json!({"pane": pane, "target": target, "error": error.to_string()}));
+                    }
                     let _ = proxy.send_event(UserEvent::SocketToast(format!(
                         "파일을 열지 못했어요: {error}"
                     )));
@@ -231,10 +245,14 @@ impl App {
         // 원본을 그대로 보면 당긴 줄 수만큼 아래 줄에서 주소를 찾는다(복사와 같은
         // 뿌리, 2026-09-05).
         let shift = self.pane_view_shift.get(&pid);
-        link_in(&pid, |r| match shift {
+        let view = |r: usize| match shift {
             Some(shift) => shift.row(r, &term.cells),
             None => term.cells.get(r),
-        }, col, row)
+        };
+        link_in(&pid, view, col, row).or_else(|| {
+            let (spans, target) = self.codex_link_in(&ws.active_tab_pid(&pid), view(row as usize)?, col, row)?;
+            Some((pid.clone(), spans, target))
+        })
     }
 }
 

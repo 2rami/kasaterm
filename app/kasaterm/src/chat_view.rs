@@ -242,11 +242,13 @@ pub(crate) struct Feed {
     pub(crate) missing: bool,
     pub(crate) error: Option<String>,
     busy: bool,
+    /// 끝난 받기 수 — 바뀐 게 없어도 오른다. 누른 뒤 한 번 더 받았는지 보는 쪽(`links/hidden.rs`)이 쓴다.
+    pub(crate) polls: u64,
 }
 
 /// 기록을 어디서 읽나 — 이 기기 파일, 또는 거울이면 원본 기기의 `/transcript-raw`.
 #[derive(Clone)]
-enum Source {
+pub(crate) enum Source {
     File(std::path::PathBuf),
     Remote(String, String),
 }
@@ -278,7 +280,7 @@ fn parsed(text: &str) -> parse::Conversation {
 
 /// 기록 한 번 받기. `older` 면 받은 쪽 앞 한 쪽을, 아니면 처음엔 끝 쪽 한 쪽·그 뒤엔 덧붙은 줄을 받는다.
 /// 받으러 갔으면 true — 이미 받는 중이거나 더 앞이 없으면 false.
-fn poll_feed(feed: Arc<Mutex<Feed>>, source: Option<Source>, proxy: EventLoopProxy<UserEvent>, older: bool) -> bool {
+pub(crate) fn poll_feed(feed: Arc<Mutex<Feed>>, source: Option<Source>, proxy: EventLoopProxy<UserEvent>, older: bool) -> bool {
     {
         let Ok(mut f) = feed.lock() else { return false };
         if f.busy {
@@ -316,6 +318,7 @@ fn poll_feed(feed: Arc<Mutex<Feed>>, source: Option<Source>, proxy: EventLoopPro
         let page = source.read(&ask);
         let Ok(mut f) = feed.lock() else { return };
         f.busy = false;
+        f.polls += 1;
         let mut changed = !f.loaded || f.missing;
         match page {
             Ok(None) if older => f.older_failed = Some(Instant::now()),
