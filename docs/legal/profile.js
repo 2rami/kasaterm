@@ -69,9 +69,9 @@ next.addEventListener('click', () => go(active + 1));
 
 window.addEventListener('keydown', event => {
     if (event.altKey || event.metaKey || event.ctrlKey || event.shiftKey) return;
-    const target = event.target;
-    if (target.closest('input, textarea, select, [contenteditable]')) return;
-    if (event.key === ' ' && target.closest('a, button')) return;
+    const target = event.target instanceof Element ? event.target : document.activeElement;
+    if (target?.closest('input, textarea, select, [contenteditable]')) return;
+    if (event.key === ' ' && target?.closest('a, button')) return;
     const current = slides[active];
     const scrolling = current.scrollHeight > current.clientHeight + 2;
     const atTop = current.scrollTop <= 1;
