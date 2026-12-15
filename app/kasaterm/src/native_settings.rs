@@ -2994,7 +2994,7 @@ struct NavigationLayout {
 
 /// 옆 목록의 묶음 머리 — (`SettingsCat::NAV` 에서 그 묶음이 시작하는 자리, 이름).
 pub(crate) const NAV_GROUPS: [(usize, &str); 4] = [
-    (0, "화면"), (1, "에이전트"), (3, "계정·기기"), (5, "앱"),
+    (0, "화면"), (3, "에이전트"), (5, "계정·기기"), (7, "앱"),
 ];
 const NAV_GROUP_H: f32 = 24.0;
 /// 둘째 묶음부터 머리 위에 더 띄우는 틈. 머리가 위 항목과 4px, 제 항목과 13px 떨어져 있어
@@ -3016,15 +3016,17 @@ fn category_tile(cat: SettingsCat) -> theme::TileHue {
     use theme::TileHue::{Ansi, Gray, Mix};
     match cat {
         SettingsCat::Appearance => Mix(4, 5),
+        SettingsCat::Terminal | SettingsCat::Shell => Ansi(2),
+        SettingsCat::WindowPanes => Ansi(6),
         SettingsCat::Weather => Ansi(4),
-        SettingsCat::Statusbar => Ansi(6),
+        SettingsCat::Statusbar => Mix(4, 6),
         SettingsCat::Claude => Mix(1, 3),
         SettingsCat::Students | SettingsCat::Theme => Mix(1, 5),
         SettingsCat::Accounts => Ansi(4),
-        SettingsCat::Machines => Ansi(2),
-        SettingsCat::Feedback => Ansi(6),
+        SettingsCat::Machines => Ansi(5),
+        SettingsCat::Feedback => Ansi(1),
         SettingsCat::Notifications => Ansi(3),
-        SettingsCat::General | SettingsCat::Shell => Gray,
+        SettingsCat::General => Gray,
     }
 }
 
@@ -3060,17 +3062,20 @@ fn active_navigation_category(nav: &[SettingsCat], current: SettingsCat) -> Sett
 fn category_matches(cat: SettingsCat, query: &str) -> bool {
     let (title, _, detail) = category_meta(cat);
     let aliases = match cat {
-        SettingsCat::General | SettingsCat::Shell => "시작 로그인할 때 로그인 항목 시작 프로그램 켤 때 창 띄우기 폴더 경로 셸 shell cwd 파일 열기 저장 편집 판 버전 업데이트 채널 안정판 미리보기 자동 받기 새 판 앱 아이콘 Dock 메뉴 막대 general directory editor autosave version update channel stable preview download icon menu bar login startup show window 권한 클립보드 읽기 다른 앱 외부 링크 항상 열기 clipboard osc 52 external links trusted ssh 키보드 옵션 메타 option alt meta keyboard",
-        SettingsCat::Notifications => "시스템 알림 소리 음량 배지 독 Dock 작업표시줄 쉬는 중 휴식 OSC 9 OSC 777 일하는 중 기다림 막힘 오류 끝남 notification sound volume badge idle working blocked error done",
-        SettingsCat::Appearance => concat!(
-            "색과 모양 테마 theme 색상 밝기 팔레트 모서리 다크 폰트 font 글꼴 커서 배율 크기 기기 아이콘 ",
-            "창과 칸 탭 탭 아이콘 여백 밀도 칸 머리 테두리 초점 흐림 분할 재배치 마우스 마지막 탭 방 닫힌 칸 되살리기 ",
-            "appearance color cursor scale pane padding tabs focus autobalance undo ",
-            "창 투명도 불투명 블러 배경 window transparency opacity blur acrylic backdrop brightness ",
-            "터미널 고급 가변 굵기 합성 가짜 글자 간격 자간 줄 높이 줄간격 기울임 굵게 대체 글꼴 확장 ANSI 테마 색 ",
+        SettingsCat::General => "시작 로그인할 때 로그인 항목 시작 프로그램 켤 때 창 띄우기 폴더 경로 cwd 파일 열기 저장 편집 판 버전 업데이트 채널 안정판 미리보기 자동 받기 새 판 앱 아이콘 Dock 메뉴 막대 general directory editor autosave version update channel stable preview download icon menu bar login startup show window",
+        SettingsCat::Terminal | SettingsCat::Shell => concat!(
+            "터미널 글꼴 폰트 font 글자 크기 견본 고급 가변 굵기 합성 가짜 글자 간격 자간 줄 높이 줄간격 기울임 굵게 대체 글꼴 확장 팔레트 ANSI 테마 색 ",
             "typography line height letter spacing font style weight italic bold fallback palette text 합자 리거처 ligatures ",
-            "깜빡임 속도 굵기 부드러운 이동 강제 선택 글자색 바탕색 복사 모서리 반짝임 blink selection foreground background copy movement",
+            "커서 cursor 깜빡임 속도 부드러운 이동 강제 선택 글자색 바탕색 복사 모서리 반짝임 blink selection foreground background copy movement ",
+            "키보드 옵션 메타 option alt meta keyboard 권한 클립보드 읽기 다른 앱 외부 링크 항상 열기 clipboard osc 52 external links trusted ssh 셸 shell",
         ),
+        SettingsCat::WindowPanes => concat!(
+            "창과 칸 창 칸 탭 탭 아이콘 여백 밀도 칸 머리 테두리 초점 흐림 흐리기 분할 재배치 마우스 마지막 탭 방 닫힌 칸 되살리기 탭 위치 ",
+            "pane padding tabs focus autobalance undo window ",
+            "창 투명도 투명 불투명 블러 흐림 배경 밝기 transparency opacity blur acrylic backdrop brightness glass",
+        ),
+        SettingsCat::Notifications => "시스템 알림 소리 음량 배지 독 Dock 작업표시줄 쉬는 중 휴식 OSC 9 OSC 777 일하는 중 기다림 막힘 오류 끝남 notification sound volume badge idle working blocked error done",
+        SettingsCat::Appearance => "색과 모양 테마 theme 색상 밝기 팔레트 강조색 모서리 다크 화면 글꼴 배율 크기 대비 기기 아이콘 appearance color accent scale contrast ui font",
         SettingsCat::Statusbar => "하단 상태줄 상태바 사용량 cpu 메모리 계정 표시 statusbar usage memory",
         SettingsCat::Weather => "날씨 비 물방울 프로세스바 애니메이션 움직임 투명도 weather rain motion",
         SettingsCat::Accounts => "계정 로그인 로그아웃 비밀번호 패스워드 oauth kasa 구글 github 프로필 account login password profile",
@@ -3272,7 +3277,7 @@ pub(crate) fn paint(g: &mut gpu::GpuRenderer, snapshot: &Snapshot) -> PaintOutpu
     }
     let mut appearance_scroll = None;
     match snapshot.cat {
-        SettingsCat::General | SettingsCat::Shell => paint_general(
+        SettingsCat::General => paint_general(
             g,
             snapshot,
             &mut hits,
@@ -3281,6 +3286,15 @@ pub(crate) fn paint(g: &mut gpu::GpuRenderer, snapshot: &Snapshot) -> PaintOutpu
             &mut y,
             content_w,
         ),
+        SettingsCat::Terminal | SettingsCat::Shell => {
+            paint_terminal_page(g, snapshot, &mut hits, &mut caret_rect, content_x, &mut y, content_w);
+        }
+        SettingsCat::WindowPanes => {
+            if cfg!(any(target_os = "macos", windows)) {
+                paint_window_glass(g, snapshot, &mut hits, content_x, &mut y, content_w);
+            }
+            paint_window_panes(g, snapshot, &mut hits, content_x, &mut y, content_w);
+        }
         SettingsCat::Notifications => notifications::paint_notifications(g, snapshot, &mut hits, content_x, &mut y, content_w),
         SettingsCat::Appearance | SettingsCat::Statusbar | SettingsCat::Weather => {
             let (x, w) = (content_x, content_w);
@@ -3291,9 +3305,6 @@ pub(crate) fn paint(g: &mut gpu::GpuRenderer, snapshot: &Snapshot) -> PaintOutpu
             paint_appearance(g, snapshot, &mut hits, &mut caret_rect, x, &mut y, w);
             if disclosure(g, snapshot, &mut hits, x, &mut y, w, "appearance-palette", "팔레트·세부 색") {
                 paint_appearance_palette(g, snapshot, &mut hits, x, &mut y, w);
-            }
-            if cfg!(any(target_os = "macos", windows)) {
-                paint_window_glass(g, snapshot, &mut hits, x, &mut y, w);
             }
             if !crate::lite_mode() {
                 let weather_top = y;
@@ -3308,7 +3319,6 @@ pub(crate) fn paint(g: &mut gpu::GpuRenderer, snapshot: &Snapshot) -> PaintOutpu
                     _ => appearance_scroll,
                 };
             }
-            paint_window_panes(g, snapshot, &mut hits, x, &mut y, w);
             paint_appearance_details(g, snapshot, &mut hits, &mut caret_rect, x, &mut y, w);
         }
         SettingsCat::Claude => paint_claude(
@@ -3618,34 +3628,6 @@ fn paint_general(
         SettingsAction::ToggleFileTree,
     );
 
-    // 「터미널」 페이지에 셸 하나만 남아 여기로 합쳤다(2026-10-07 승인). 새 칸이 어떤 셸로 뜨는지는
-    // 시작 폴더와 같은 「새로 열 때」 결정이다.
-    *y += 12.0;
-    section_title(g, x, *y, "셸", "");
-    *y += 54.0;
-    if cfg!(target_os = "windows") {
-        crate::native_onboarding::paint_platform(g, &s.onboarding, hits, x, y, w);
-    } else {
-        shell_dropdown(g, s, hits, x, y, w);
-    }
-    let known = matches!(s.shell.as_str(), "" | "/bin/zsh" | "/bin/bash") || s.onboarding.shell_is_preset(&s.shell);
-    text_field(
-        g,
-        s,
-        hits,
-        caret,
-        x,
-        *y,
-        w,
-        "직접 경로",
-        if known { "" } else { &s.shell },
-        SettingsInput::Shell,
-        s.settings_caret,
-        false,
-    );
-    *y += ROW_H;
-    plain_hint(g, x, y, w, "셸 경로는 실행 파일 하나만 적습니다. 명령 옵션은 각 칸에서 직접 붙여 주세요. 터미널 글꼴·글자 크기·커서는 「외형」에서 바꿔요.");
-
     *y += 12.0;
     section_title(
         g,
@@ -3663,18 +3645,6 @@ fn paint_general(
         autosave.into_iter().map(|(ms, _)| (ms, SettingsAction::AutosaveDelay(ms))));
     range_row(g, s, hits, x, y, w, "휠 스크롤 속도", RangeSetting::WheelSpeed,
         (s.wheel_gain * 100.0).round() as u32);
-    #[cfg(target_os = "macos")]
-    {
-        *y += 12.0;
-        section_title(g, x, *y, "키보드", "");
-        *y += 54.0;
-        let choices = terminal_preferences::OptionAsAlt::CHOICES.map(|(choice, _, label)| {
-            (label, s.terminal_prefs.option_as_alt == choice, SettingsAction::OptionAsAlt(choice))
-        });
-        choice_row_with_id(g, s, hits, x, y, w, "Option 키를 Alt로", DropdownId::Choice("option-as-alt"),
-            "안 함", &choices);
-    }
-    notifications::paint_terminal_permissions(g, s, hits, x, y, w);
 }
 
 fn shell_dropdown(g: &mut gpu::GpuRenderer, s: &Snapshot, hits: &mut Vec<Hit>, x: f32, y: &mut f32, w: f32) {
@@ -3807,7 +3777,7 @@ fn paint_appearance_details(
     w: f32,
 ) {
     *y += 12.0;
-    if !disclosure(g, s, hits, x, y, w, "appearance", "글꼴·크기·기기") {
+    if !disclosure(g, s, hits, x, y, w, "appearance", "기기 아이콘·대비·화면 글꼴") {
         return;
     }
     if !s.custom_active.is_empty() {
@@ -3860,28 +3830,9 @@ fn paint_appearance_details(
     ordered_stepper_row(g, s, hits, x, y, w, "최소 대비", &contrast_label, s.min_contrast,
         contrasts.iter().map(|(label, value)| (*value, SettingsAction::MinContrast(label))));
 
-    // 한 펼침 안에 열다섯 줄이 이름 없이 이어져 있었다 — 무엇을 바꾸는 줄인지 묶음 이름으로 가른다.
-    // 터미널 글꼴은 설치 폴더의 얼굴 이백여 개를 칩으로 깔아 세 화면을 차지했고, 그 끝에
-    // 「글자 크기」가 한 번 더 있었다(2026-10-07). 선택 상자 하나와 크기 하나로 줄인다.
     *y += 12.0;
-    section_title(g, x, *y, "글자와 배율", "");
+    section_title(g, x, *y, "화면 글자와 배율", "");
     *y += 54.0;
-    let (_, terminal_font) = s.onboarding.terminal_fonts();
-    dropdown_row(g, s, hits, x, y, w, "터미널 글꼴", terminal_font.unwrap_or("시스템 기본"), DropdownId::TerminalFont);
-    stepper_row(
-        g,
-        s,
-        hits,
-        x,
-        y,
-        w,
-        "터미널 글자 크기",
-        &format!("{:.0}px", s.font_size),
-        SettingsAction::FontSizeDelta(-1),
-        SettingsAction::FontSizeDelta(1),
-    );
-    terminal_font_specimen(g, x, y, w, s.font_size);
-    typography::paint(g, s, hits, x, y, w);
     // 크롬 글꼴. 터미널 격자와 별개다 — 격자는 고정폭이어야 하지만 탭·설정·상태줄은
     // 산세리프가 더 잘 읽힌다. 바로 먹고 재시작이 필요 없다.
     dropdown_row(
@@ -3919,8 +3870,79 @@ fn paint_appearance_details(
     );
     *y += CTL_H + 10.0;
 
+}
+
+/// 「터미널」 쪽 — 격자 글꼴·글자, 커서, 선택, 키, 권한, 셸. Rex 의 Terminal 쪽처럼 칸 안 글자와
+/// 입력에 닿는 것을 한 쪽에 모았다(2026-12-16). 셸·키보드·권한은 「앱 일반」에 있었다.
+fn paint_terminal_page(
+    g: &mut gpu::GpuRenderer,
+    s: &Snapshot,
+    hits: &mut Vec<Hit>,
+    caret: &mut Option<Rect>,
+    x: f32,
+    y: &mut f32,
+    w: f32,
+) {
+    // 터미널 글꼴은 설치 폴더의 얼굴 이백여 개를 칩으로 깔아 세 화면을 차지했다(2026-10-07).
+    // 선택 상자 하나와 크기 하나로 줄인다.
+    section_title(g, x, *y, "글자", "");
+    *y += 54.0;
+    let (_, terminal_font) = s.onboarding.terminal_fonts();
+    dropdown_row(g, s, hits, x, y, w, "터미널 글꼴", terminal_font.unwrap_or("시스템 기본"), DropdownId::TerminalFont);
+    stepper_row(
+        g,
+        s,
+        hits,
+        x,
+        y,
+        w,
+        "터미널 글자 크기",
+        &format!("{:.0}px", s.font_size),
+        SettingsAction::FontSizeDelta(-1),
+        SettingsAction::FontSizeDelta(1),
+    );
+    terminal_font_specimen(g, x, y, w, s.font_size);
+    typography::paint(g, s, hits, x, y, w);
+    *y += 12.0;
     paint_cursor(g, s, hits, caret, x, y, w);
     paint_terminal_selection(g, s, hits, caret, x, y, w);
+    #[cfg(target_os = "macos")]
+    {
+        *y += 12.0;
+        section_title(g, x, *y, "키보드", "");
+        *y += 54.0;
+        let choices = terminal_preferences::OptionAsAlt::CHOICES.map(|(choice, _, label)| {
+            (label, s.terminal_prefs.option_as_alt == choice, SettingsAction::OptionAsAlt(choice))
+        });
+        choice_row_with_id(g, s, hits, x, y, w, "Option 키를 Alt로", DropdownId::Choice("option-as-alt"),
+            "안 함", &choices);
+    }
+    notifications::paint_terminal_permissions(g, s, hits, x, y, w);
+    *y += 12.0;
+    section_title(g, x, *y, "셸", "");
+    *y += 54.0;
+    if cfg!(target_os = "windows") {
+        crate::native_onboarding::paint_platform(g, &s.onboarding, hits, x, y, w);
+    } else {
+        shell_dropdown(g, s, hits, x, y, w);
+    }
+    let known = matches!(s.shell.as_str(), "" | "/bin/zsh" | "/bin/bash") || s.onboarding.shell_is_preset(&s.shell);
+    text_field(
+        g,
+        s,
+        hits,
+        caret,
+        x,
+        *y,
+        w,
+        "직접 경로",
+        if known { "" } else { &s.shell },
+        SettingsInput::Shell,
+        s.settings_caret,
+        false,
+    );
+    *y += ROW_H;
+    plain_hint(g, x, y, w, "셸 경로는 실행 파일 하나만 적습니다. 명령 옵션은 각 칸에서 직접 붙여 주세요.");
 }
 
 fn paint_window_panes(g: &mut gpu::GpuRenderer, s: &Snapshot, hits: &mut Vec<Hit>, x: f32, y: &mut f32, w: f32) {
@@ -3928,7 +3950,8 @@ fn paint_window_panes(g: &mut gpu::GpuRenderer, s: &Snapshot, hits: &mut Vec<Hit
 
     let p = s.pane_options;
     let change = SettingsAction::PaneOption;
-    section_title(g, x, *y, "창과 칸", "");
+    *y += 12.0;
+    section_title(g, x, *y, "칸 모양", "");
     *y += 54.0;
     let density = [
         ("편안", PaneOptions::COMFORTABLE),
@@ -3960,6 +3983,9 @@ fn paint_window_panes(g: &mut gpu::GpuRenderer, s: &Snapshot, hits: &mut Vec<Hit
     }
     ordered_stepper_row(g, s, hits, x, y, w, "초점 없는 칸 흐리기", &format!("{}%", p.inactive_dim), p.inactive_dim,
         (0..=100).step_by(10).map(|n| (n, change(Change::InactiveDim(n)))));
+    *y += 12.0;
+    section_title(g, x, *y, "나누기와 초점", "");
+    *y += 54.0;
     toggle_row(g, s, hits, x, y, w, "분할 칸 자동 재배치", p.autobalance, change(Change::Autobalance(!p.autobalance)));
     toggle_row(g, s, hits, x, y, w, "마우스를 따라 초점 이동", p.focus_follows_mouse,
         change(Change::FocusFollowsMouse(!p.focus_follows_mouse)));
@@ -3967,6 +3993,9 @@ fn paint_window_panes(g: &mut gpu::GpuRenderer, s: &Snapshot, hits: &mut Vec<Hit
     choice_row(g, s, hits, x, y, w, "마지막 탭을 닫을 때", &last_tab);
     ordered_stepper_row(g, s, hits, x, y, w, "닫기 취소 시간 제한", &format!("{}초", p.close_grace), p.close_grace,
         [0, 1, 2, 5, 10, 15, 30, 60, 120, PaneOptions::MAX_GRACE].into_iter().map(|n| (n, change(Change::CloseGrace(n)))));
+    *y += 12.0;
+    section_title(g, x, *y, "탭", "");
+    *y += 54.0;
     choice_row(g, s, hits, x, y, w, "탭 위치", &[
         ("위", s.tabs_on_top, SettingsAction::TabPosition("top")),
         ("옆", !s.tabs_on_top, SettingsAction::TabPosition("side")),
@@ -6830,7 +6859,17 @@ fn category_meta(cat: SettingsCat) -> (&'static str, &'static str, &'static str)
         SettingsCat::Appearance => (
             "외형",
             "umbrella",
-            "색과 글꼴, 커서, 크기, 기기 색·아이콘을 한 화면에서 맞춥니다",
+            "색과 팔레트, 모서리, 날씨, 하단바, 화면 글꼴과 배율을 맞춥니다",
+        ),
+        SettingsCat::Terminal => (
+            "터미널",
+            "settings-terminal",
+            "터미널 글꼴과 글자, 커서, 선택, 키, 권한, 셸을 정합니다",
+        ),
+        SettingsCat::WindowPanes => (
+            "창과 칸",
+            "settings-window",
+            "창 투명도와 칸 여백·머리·초점, 나누기, 탭을 정합니다",
         ),
         SettingsCat::Statusbar => (
             "앱 하단바",
@@ -6840,7 +6879,7 @@ fn category_meta(cat: SettingsCat) -> (&'static str, &'static str, &'static str)
         SettingsCat::Shell => (
             "터미널",
             "terminal",
-            "새 pane이 어떤 셸로 시작할지 정합니다",
+            "새 칸이 어떤 셸로 시작할지 정합니다",
         ),
         SettingsCat::Weather => (
             "날씨",
@@ -8340,14 +8379,19 @@ mod tests {
 
     #[test]
     fn settings_search_accepts_korean_aliases_and_multiple_terms() {
-        assert!(category_matches(SettingsCat::Appearance, "폰트"));
-        for keyword in ["가변 글꼴 굵기", "줄 높이", "글자 간격", "대체 글꼴", "확장 테마 팔레트", "letter spacing", "합자", "ligatures"] {
-            assert!(category_matches(SettingsCat::Appearance, keyword), "{keyword}");
+        assert!(category_matches(SettingsCat::Terminal, "폰트"));
+        for keyword in ["가변 글꼴 굵기", "줄 높이", "글자 간격", "대체 글꼴", "확장 테마 팔레트", "letter spacing", "합자", "ligatures",
+            "커서 깜빡임", "option alt", "클립보드", "셸"] {
+            assert!(category_matches(SettingsCat::Terminal, keyword), "{keyword}");
+            assert!(!category_matches(SettingsCat::Appearance, keyword), "{keyword} moved to the terminal page");
         }
         assert!(category_matches(SettingsCat::Appearance, "기기 아이콘"));
-        assert!(category_matches(SettingsCat::Appearance, "칸 여백"));
-        assert!(category_matches(SettingsCat::Appearance, "마우스 초점"));
-        assert!(category_matches(SettingsCat::Appearance, "탭 아이콘"));
+        assert!(category_matches(SettingsCat::Appearance, "화면 배율"));
+        for keyword in ["칸 여백", "마우스 초점", "탭 아이콘", "창 투명도", "blur"] {
+            assert!(category_matches(SettingsCat::WindowPanes, keyword), "{keyword}");
+        }
+        assert_eq!(matching_categories("합자").first(), Some(&SettingsCat::Terminal));
+        assert_eq!(matching_categories("투명도").first(), Some(&SettingsCat::WindowPanes));
         assert!(category_matches(SettingsCat::Claude, "CLAUDE 로그인"));
         assert!(category_matches(SettingsCat::Claude, "계정 순서"));
         assert!(!category_matches(SettingsCat::Accounts, "codex"), "agent logins moved to the coding agent page");

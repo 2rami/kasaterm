@@ -3449,6 +3449,8 @@ impl GpuRenderer {
             "settings-feedback" => include_str!("../../../mobile/assets/icons/settings/feedback.svg"),
             "settings-statusbar" => include_str!("../../../mobile/assets/icons/settings/statusbar.svg"),
             "settings-themes" => include_str!("../../../mobile/assets/icons/settings/themes.svg"),
+            "settings-terminal" => include_str!("../../../mobile/assets/icons/settings/terminal.svg"),
+            "settings-window" => include_str!("../../../mobile/assets/icons/settings/window.svg"),
             "weather-cloud" => include_str!("../assets/icons/weather-cloud.svg"),
             "weather-sun" => include_str!("../assets/icons/weather-sun.svg"),
             "weather-wind" => include_str!("../assets/icons/weather-wind.svg"),

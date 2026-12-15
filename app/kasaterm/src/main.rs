@@ -4599,6 +4599,11 @@ pub(crate) enum SettingsCat {
     General,
     Notifications,
     Appearance,
+    /// 터미널 글꼴·글자·커서·선택·키·권한·셸. 「외형」 한 쪽에 모두 쌓여 찾기 어려워 Rex 처럼
+    /// 외형·터미널·창과 칸 세 쪽으로 나눴다(2026-12-16).
+    Terminal,
+    /// 창 투명도와 칸 여백·머리·초점·나누기·탭.
+    WindowPanes,
     Statusbar,
     Shell,
     Claude,
@@ -4646,8 +4651,10 @@ impl SettingsCat {
     ];
 
     /// 하위 페이지의 기존 키는 검색과 바로가기가 계속 사용한다.
-    pub(crate) const NAV: [SettingsCat; 8] = [
+    pub(crate) const NAV: [SettingsCat; 10] = [
         Self::Appearance,
+        Self::Terminal,
+        Self::WindowPanes,
         Self::Claude,
         Self::Students,
         Self::Accounts,
@@ -4664,6 +4671,8 @@ impl SettingsCat {
             Self::Appearance
         } else if self == Self::Theme {
             Self::Students
+        } else if self == Self::Shell {
+            Self::Terminal
         } else {
             self
         }
@@ -4693,6 +4702,8 @@ impl SettingsCat {
             Self::General => "general",
             Self::Notifications => "notifications",
             Self::Appearance => "appearance",
+            Self::Terminal => "terminal",
+            Self::WindowPanes => "window",
             Self::Statusbar => "statusbar",
             Self::Shell => "shell",
             Self::Claude => "claude",
