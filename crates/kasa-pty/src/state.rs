@@ -17,7 +17,8 @@
 //! `lifecycle`(띄우기·입양·닫기) · `reader`(읽기 스레드) · `vt`(파서·답장·호스트 색) ·
 //! `grid`(격자 → 행·ANSI) · `screen`(읽기·구독 API) · `viewport`(크기의 주인) · `input`(쓰기 관문) ·
 //! `blocks`(OSC 133) · `inline`(OSC 1337·kitty 그림) · `program_status`(OSC 7501 상태 보고) ·
-//! `resume`(OSC 7577 재시작 보고) · `process`·`agents`(프로세스·에이전트 감지) · `registry`(세션 등록부).
+//! `resume`(OSC 7577 재시작 보고) · `process`·`agents`(프로세스·에이전트 감지) · `foreground`(전경 프로그램 낱말·스친 명령 거르기) ·
+//! `registry`(세션 등록부).
 
 use std::time::Instant;
 use alacritty_terminal::event::{Event as AlacEvent, EventListener, WindowSize};
@@ -65,6 +66,7 @@ mod inline;
 mod process;
 mod agents;
 mod program_status;
+mod foreground;
 mod resume;
 #[cfg(test)]
 mod test_support;
@@ -81,6 +83,7 @@ pub use registry::{
 pub use screen::{PromptAnchor, ViewerRevision, ViewerSnapshot};
 pub use vt::set_host_colors;
 pub use program_status::{BlockedKind, ProgramReport, ProgramState};
+pub use foreground::{known_program, program_kind};
 pub(crate) use inline::{b64_decode, png_size};
 pub(crate) use process::{process_cmdline, process_env_vars};
 pub use process::input_shell_pid;
@@ -183,6 +186,8 @@ pub struct PtySession {
     /// (last_query_at, cached_name). Throttle the ps(1) shellout to
     /// ~500ms so a 60Hz render loop doesn't fork-exec on every frame.
     proc_cache: Arc<Mutex<(Instant, Option<String>)>>,
+    /// 사이드바 아이콘이 쓰는 전경 프로그램 — 스친 명령은 거른다(`foreground.rs`).
+    program_seen: Mutex<foreground::ProgramSeen>,
     // argv scans must never hold up rendering, including the first lookup.
     agents_cache: Arc<AgentsViewCache>,
     /// Shared Term so `scroll()` can drive alacritty's own scrollback

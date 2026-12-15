@@ -278,6 +278,7 @@ impl Wiring {
                 Instant::now() - std::time::Duration::from_secs(1),
                 None,
             ))),
+            program_seen: Mutex::default(),
             agents_cache: Arc::default(),
             term: self.term,
             screens_tx: tx,

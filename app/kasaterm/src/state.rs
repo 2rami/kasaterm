@@ -493,6 +493,8 @@ pub(crate) struct MachinesColRow {
     pub(crate) attention_kind: Option<String>,
     /// 오류로 멈춘 턴의 문구(그 기기 board 의 `error`). 사이드바 줄 둘째 줄이 「입력 대기」 대신 이것을 말한다.
     pub(crate) error: Option<String>,
+    /// 원본 기기 칸에서 도는 프로그램 낱말(`/term/panes` 의 `program`) — 얼굴 없는 칸의 아이콘. 옛 판 기기는 None.
+    pub(crate) program: Option<&'static str>,
 }
 
 impl MachinesColRow {

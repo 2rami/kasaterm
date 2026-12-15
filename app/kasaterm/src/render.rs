@@ -2149,7 +2149,7 @@ impl App {
                             PaneContent::Image(_) => "image",
                             PaneContent::Markdown(_) => "file-text",
                             PaneContent::SharedRooms => "shared-rooms",
-                            _ => "terminal",
+                            _ => self.pane_program_icon(&ws, id),
                         })
                         .unwrap_or("terminal");
                     // 배치도 칸이 「뒤에 누가 더 있다」를 말할 재료. 이미 잡은 락

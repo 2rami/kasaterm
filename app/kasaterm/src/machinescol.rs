@@ -497,6 +497,7 @@ impl App {
                         }
                         _ => None,
                     }),
+                program: facts.as_ref().and_then(|(_, r)| crate::pane_program::row_program(r)),
             };
             match remote {
                 Some(info) => {
@@ -615,6 +616,7 @@ impl App {
                                             .map(|k| k.as_str().to_string()),
                                         error: p.get("error").and_then(|v| v.as_str())
                                             .filter(|s| !s.is_empty()).map(str::to_string),
+                                        program: crate::pane_program::row_program(p),
                                     },
                                 ))
                             })

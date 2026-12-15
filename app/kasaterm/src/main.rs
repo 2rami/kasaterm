@@ -46,6 +46,7 @@ mod preview_frame;
 mod limit_reset;
 mod layout;
 mod pane_options;
+mod pane_program;
 mod pane_tabs;
 mod lineedit;
 mod markdown;
@@ -5685,6 +5686,8 @@ struct App {
     /// sidebar-window dot; a working→idle flip fires the completion toast. Keyed
     /// by surface id, replaced wholesale on each StateView.
     pane_activity: HashMap<String, crate::stream::PaneStatusView>,
+    /// 보이는 탭(pid)마다 전경 프로그램 낱말 — 사이드바 줄·배치도 칸의 아이콘. `refresh_pane_programs` 가 채운다.
+    pane_programs: HashMap<String, &'static str>,
     /// ultracode 가 켜진 pane — 입력박스를 보라색으로 두른다. claude 는 이 상태를
     /// statusline payload 에 안 실어 주므로(effort 는 low..max 뿐), UserPromptSubmit
     /// 훅이 남기는 `/tmp/kasaterm-collab/ultracode/<sid>.on` 마커를 대신 읽는다.
@@ -6417,6 +6420,7 @@ impl App {
             claude_busy_until: None,
             last_claude_status: None,
             pane_activity: HashMap::new(),
+            pane_programs: HashMap::new(),
             pane_ultracode: std::collections::HashSet::new(),
             theme_light_last: None,
             retheme_queue: HashMap::new(),

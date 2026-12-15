@@ -788,6 +788,18 @@ kasapane 스킬의 설명(`skills/kasapane/SKILL.md`)으로 이 규칙을 받는
 - 배치도 칸 색: 모든 기기의 칸은 테두리 `border` 0x66, 안쪽 바탕 `panel_bg`다. 기기 구분색은 칸 바깥의 기기 묶음에 둔다.
   초점·작업·기다림 신호는 테두리 색으로 말한다.
 - 학생 없는 pane 은 첫 줄에 그 pane 이름(zsh·웹…, 비면 종류). 숨긴 pane 꼬리 줄은 옛 22 한 줄 그대로.
+- 얼굴도 로고도 없는 터미널 칸은 지금 도는 프로그램의 아이콘을 터미널 아이콘 자리(목록 줄 12, 배치도 칸 최대 16)에 단다
+  (`pane_program.rs`, 2026-12-16 「Rex 처럼 칸에서 도는 프로그램 아이콘」). 이 자리를 고른 까닭: 목록 줄·배치도 칸은 늘 보이고
+  이미 「그 칸이 무엇인가」를 말하는 자리다. 칸 머리 띠는 탭이 하나인 터미널에선 기본으로 숨어 있어 한눈에 안 보인다.
+  python(ipython·uv)·node(npm·npx·pnpm·yarn)·bun·deno·ruby·go·rust(cargo)·docker·git(lazygit·tig)·psql·sqlite 같은 DB 셸·
+  lua·php·java 는 파일 종류 세트(`ft/`), vim·nvim 과 ssh·mosh, htop·top·btop 은 저장소에서 그린 선 아이콘(`program-vim`·
+  `program-ssh`·`program-top`)이다. 셸 프롬프트·모르는 프로그램은 터미널 아이콘 그대로.
+  모두 `text_dim` 단색으로 칠한다 — 사이드바의 색은 기다림(`attention`)·끝남(`accent`)·오류(`danger`)와 하네스 로고 순번색이
+  쓰고 있어, 브랜드색(rust·git 주황빨강)이 서면 신호로 읽힌다.
+  바뀐 프로그램은 0.8초 넘게 이어져야 선다(`kasa_pty` `foreground.rs`, 표본은 500ms 박자라 1초 남짓) — `ls`·`git status`
+  처럼 스치는 명령은 아이콘을 깜빡이지 않는다. 판정은 300ms 틱에 한 번이고 그리기는 표만 읽는다.
+  아이콘이 선 줄의 이름은 `decorate_process_name` 표지(`⬢ node`·`⎇ git`)를 뗀다. 다른 기기 칸·거울 칸은 원본이
+  `/term/panes` 행에 싣는 `program` 낱말로 같은 아이콘을 단다(옛 판 원본은 낱말이 없어 터미널 아이콘).
 - 격리 검증: `KASATERM_SIDEBAR_FIXTURE=1`(가짜 학생 여섯, 둘은 도는 중이라 배치도 칸과 목록 줄에 도는 윤곽·시간이 함께 선다).
   칸 상태를 직접 심으려면 `KASATERM_AUTOWAIT="%0:working,%2:bg,%5:blocked"`(일하는 중·뒤에서 도는 중·승인 대기).
 

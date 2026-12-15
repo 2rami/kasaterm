@@ -2931,7 +2931,7 @@ impl App {
                         room: "방 1 · 브라우저".into(), remote_cwd: String::new(), closed: false,
                         rect: Some([0.0, 0.0, 1.0, 1.0]), window: Some(0), tab_of: None,
                         attention_kind: None,
-                        error: None,
+                        error: None, program: None,
                     }],
                     remote: vec![crate::state::MachinesColRow {
                         background: false, done_until_ms: None,
@@ -2940,7 +2940,7 @@ impl App {
                         room: "방 2 · 모바일".into(), remote_cwd: String::new(), closed: false,
                         rect: Some([0.0, 0.0, 0.6, 1.0]), window: Some(1), tab_of: None,
                         attention_kind: None,
-                        error: None,
+                        error: None, program: None,
                     }, crate::state::MachinesColRow {
                         background: false, done_until_ms: None,
                         pane: String::new(), remote_id: "%5".into(), name: "카제".into(),
@@ -2948,7 +2948,7 @@ impl App {
                         room: "방 2 · 모바일".into(), remote_cwd: String::new(), closed: false,
                         rect: Some([0.0, 0.0, 0.6, 1.0]), window: Some(1), tab_of: Some("%4".into()),
                         attention_kind: None,
-                        error: None,
+                        error: None, program: None,
                     }, crate::state::MachinesColRow {
                         background: false, done_until_ms: None,
                         pane: String::new(), remote_id: "%6".into(), name: "호수".into(),
@@ -2956,7 +2956,7 @@ impl App {
                         room: "방 2 · 모바일".into(), remote_cwd: String::new(), closed: false,
                         rect: Some([0.6, 0.0, 0.4, 1.0]), window: Some(1), tab_of: None,
                         attention_kind: Some("permission".into()),
-                        error: None,
+                        error: None, program: None,
                     }, crate::state::MachinesColRow {
                         // 같은 `waiting` 낱말인데 주황으로 부르지 않는 쪽 — 화면에서 둘을
                         // 나란히 놓아야 가름이 도로 무너졌을 때 눈에 띈다.
@@ -2966,7 +2966,7 @@ impl App {
                         room: "방 3 · 방치".into(), remote_cwd: String::new(), closed: false,
                         rect: Some([0.0, 0.0, 1.0, 1.0]), window: Some(2), tab_of: None,
                         attention_kind: Some("idle".into()),
-                        error: None,
+                        error: None, program: None,
                     }],
                 }];
             }

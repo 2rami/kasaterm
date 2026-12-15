@@ -3496,6 +3496,10 @@ impl GpuRenderer {
             "layout-grid" => include_str!("../assets/icons/layout-grid.svg"),
             "copy" => include_str!("../assets/icons/copy.svg"),
             "terminal" => include_str!("../assets/icons/terminal.svg"),
+            // 칸 전경 프로그램(`pane_program.rs`) 중 파일 종류 세트(ft)에 없는 셋 — 이 저장소에서 그린 선 아이콘.
+            "program-vim" => include_str!("../assets/icons/program-vim.svg"),
+            "program-ssh" => include_str!("../assets/icons/program-ssh.svg"),
+            "program-top" => include_str!("../assets/icons/program-top.svg"),
             // 픽셀 세트에는 없다 — `queue_icon` 이 벡터로 폴백하므로 픽셀 테마에서도
             // 뜬다. 라이선스가 다른 세트라 원본에 없는 아이콘을 손으로 그려 넣지 않는다.
             "plug" => include_str!("../assets/icons/plug.svg"),

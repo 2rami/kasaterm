@@ -1,0 +1,125 @@
+//! 칸에서 도는 프로그램의 아이콘 — 사이드바 목록 줄·배치도 칸에서 터미널 아이콘이 서던 자리(`docs/design.md`
+//! 「사이드바 현황 목록」).
+//!
+//! 낱말 판정과 스친 명령 거르기는 `kasa_pty::PtySession::foreground_program` 이 한다. 여기서는 `refresh_pane_activity`
+//! 틱(300ms)에 보이는 탭마다 한 번 물어 표에 둔다 — 그리기는 이 표만 읽어 칸이 늘어도 프레임마다 프로세스를 묻지 않는다.
+
+use super::*;
+
+impl App {
+    pub(crate) fn refresh_pane_programs(&mut self) {
+        let tabs: Vec<String> = {
+            let ws = self.ws.lock().unwrap();
+            ws.panes.keys().map(|id| ws.active_tab_pid(id)).collect()
+        };
+        let mut programs = HashMap::with_capacity(tabs.len());
+        for tab in tabs {
+            let program = match kasa_remote::remote::remote_info(&tab) {
+                Some(info) => mirrored_program(info),
+                // 하네스 칸은 얼굴·로고가 선다. npm 으로 깐 claude 는 `node` 로 읽혀 표에 남으면 다른 기기에 node 로 간다.
+                None => self
+                    .pty
+                    .get(&tab)
+                    .filter(|s| s.active_agent().is_none())
+                    .and_then(|s| s.foreground_program()),
+            };
+            if let Some(program) = program {
+                programs.insert(tab, program);
+            }
+        }
+        if programs != self.pane_programs {
+            self.pane_programs = programs;
+            self.chrome_dirty = true;
+        }
+    }
+
+    /// 칸(보이는 탭)의 아이콘 — 표에 없으면 터미널.
+    pub(crate) fn pane_program_icon(&self, ws: &Workspace, pane: &str) -> &'static str {
+        program_icon(self.pane_programs.get(&ws.active_tab_pid(pane)).copied())
+    }
+}
+
+/// 거울 칸의 프로세스는 원본 기기에 있다 — 원본이 `/term/panes` 에 실은 낱말을 쓴다.
+fn mirrored_program(info: kasa_remote::remote::RemoteInfo) -> Option<&'static str> {
+    let label = if info.label.is_empty() {
+        kasa_device::machines::label_for_base(&info.base)?
+    } else {
+        info.label
+    };
+    kasa_device::machines::with_cached_pane_identity(&label, &info.remote_id, row_program).flatten()
+}
+
+/// 다른 기기 `/term/panes` 행의 프로그램 낱말. 이 판이 모르는 낱말은 버린다.
+pub(crate) fn row_program(row: &serde_json::Value) -> Option<&'static str> {
+    row.get("program").and_then(serde_json::Value::as_str).and_then(kasa_pty::known_program)
+}
+
+/// 프로그램 낱말의 아이콘. 셸이거나 모르는 프로그램이면 터미널이다.
+/// 파일 종류 아이콘(`ft/`)은 단색으로 칠한다 — 사이드바의 색은 기다림·끝남·오류 신호가 쓴다.
+pub(crate) fn program_icon(program: Option<&str>) -> &'static str {
+    match program {
+        Some("python") => "ft/python",
+        Some("node") => "ft/nodejs",
+        Some("bun" | "deno") => "ft/javascript",
+        Some("ruby") => "ft/ruby",
+        Some("go") => "ft/go",
+        Some("rust") => "ft/rust",
+        Some("docker") => "ft/docker",
+        Some("git") => "ft/git",
+        Some("database") => "ft/database",
+        Some("lua") => "ft/lua",
+        Some("php") => "ft/php",
+        Some("java") => "ft/java",
+        Some("vim") => "program-vim",
+        Some("ssh") => "program-ssh",
+        Some("top") => "program-top",
+        _ => "terminal",
+    }
+}
+
+/// `decorate_process_name` 이 이름 앞에 붙인 표지(`⬢ node`·`⎇ git`)를 뗀다 — 프로그램 아이콘이 같은 말을 하는 줄에서
+/// 표지까지 남으면 한 줄에 같은 뜻이 두 번 선다.
+pub(crate) fn without_process_sigil(label: &str) -> &str {
+    match label.split_once(' ') {
+        Some((_, name)) if crate::decorate_process_name(name) == label => name,
+        _ => label,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_known_program_has_a_drawable_icon() {
+        let words = [
+            "python", "node", "bun", "deno", "ruby", "go", "rust", "vim", "ssh", "docker", "git", "top", "database",
+            "lua", "php", "java",
+        ];
+        for word in words {
+            assert_eq!(kasa_pty::known_program(word), Some(word), "{word} is not in kasa-pty's table");
+            let icon = program_icon(Some(word));
+            assert_ne!(icon, "terminal", "{word} fell back to the shell icon");
+            assert!(gpu::GpuRenderer::icon_svg(icon).is_some(), "{icon} is not registered");
+        }
+        assert_eq!(program_icon(None), "terminal");
+        assert_eq!(program_icon(Some("zsh")), "terminal");
+    }
+
+    #[test]
+    fn process_sigils_come_off_only_when_decorated() {
+        assert_eq!(without_process_sigil(&crate::decorate_process_name("node")), "node");
+        assert_eq!(without_process_sigil(&crate::decorate_process_name("git")), "git");
+        assert_eq!(without_process_sigil("python3"), "python3");
+        assert_eq!(without_process_sigil("my project"), "my project");
+        assert_eq!(without_process_sigil("~/work dir"), "~/work dir");
+    }
+
+    #[test]
+    fn remote_rows_only_carry_known_words() {
+        assert_eq!(row_program(&serde_json::json!({"program": "python"})), Some("python"));
+        assert_eq!(row_program(&serde_json::json!({"program": "python3"})), None);
+        assert_eq!(row_program(&serde_json::json!({"program": null})), None);
+        assert_eq!(row_program(&serde_json::json!({})), None);
+    }
+}

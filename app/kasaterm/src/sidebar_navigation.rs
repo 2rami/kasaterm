@@ -508,7 +508,8 @@ fn draw_cell(
     let walked = busy && crate::sprites::draw_student_walk(g, who, fx, fy, face, phase);
     if !walked && !crate::sprites::draw_student_face_anim(g, who, fx, fy, face, phase) {
         let size = face.min(16.0);
-        g.queue_icon("terminal", fx + (face - size) / 2.0, fy + (face - size) / 2.0, size, theme::text_dim());
+        let icon = crate::pane_program::program_icon(row.program);
+        g.queue_icon(icon, fx + (face - size) / 2.0, fy + (face - size) / 2.0, size, theme::text_dim());
     }
     let has_bar = crate::render::minimap_has_bar(mw, mh);
     if signal.is_none() && !g.custom_indicators {
@@ -583,7 +584,7 @@ fn draw_list_row(
         custom_indicators: g.custom_indicators,
         student,
         detail: None,
-        icon: "terminal",
+        icon: crate::pane_program::program_icon(deck[0].program),
         cur,
         hover,
         // 다른 기기 배치도 칸(`draw_cell`)과 같은 값 — 도는 중이면 쓸림 띠, compact %·시간은 저쪽이 안 넘긴다.
@@ -1538,7 +1539,7 @@ mod tests {
             background: false, done_until_ms: None,
             pane: pane.into(), remote_id: remote.into(), room: room.into(), remote_cwd: String::new(),
             name: String::new(), title: String::new(), status: String::new(), closed: false, rect: None,
-            window: None, tab_of: None, attention_kind: None, error: None,
+            window: None, tab_of: None, attention_kind: None, error: None, program: None,
         };
         state::MachinesColMachine {
             label: "test".into(), online: true, ago_secs: None, outdated: false,
@@ -1604,7 +1605,7 @@ mod tests {
             background: false, done_until_ms: None,
             pane: String::new(), remote_id: "%1".into(), room: "A".into(), remote_cwd: String::new(),
             name: String::new(), title: String::new(), status: status.into(), closed: false,
-            rect: None, window: None, tab_of: None, attention_kind: kind.map(str::to_string), error: None,
+            rect: None, window: None, tab_of: None, attention_kind: kind.map(str::to_string), error: None, program: None,
         };
         assert!(row("waiting", Some("permission")).needs_you());
         assert!(row("waiting", Some("question")).needs_you());

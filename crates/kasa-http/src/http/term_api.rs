@@ -269,6 +269,11 @@ fn term_panes_rows(backend: &dyn Backend) -> Vec<serde_json::Value> {
             let harness = b
                 .and_then(|p| p.harness.clone())
                 .or_else(|| kasa_pty::lookup_session(&id).and_then(|s| s.active_agent()).map(|k| k.as_str().to_string()));
+            // 칸에서 도는 프로그램 낱말(python·vim…) — 다른 기기 사이드바가 같은 아이콘을 단다. 하네스 칸은 얼굴·로고가 선다.
+            let program = harness
+                .is_none()
+                .then(|| kasa_pty::lookup_session(&id).and_then(|s| s.foreground_program()))
+                .flatten();
             let surface_key = kasa_collab::surface_keys::get(&id);
             let session = response_ends.get(&id).and_then(|end| end.session_id.as_deref());
             let note = surface_key.as_deref().and_then(|surface| {
@@ -361,6 +366,7 @@ fn term_panes_rows(backend: &dyn Backend) -> Vec<serde_json::Value> {
                 "response_end": response_ends.get(&id),
             });
             row["notifications_owned"] = true.into();
+            row["program"] = program.into();
             if let Some(note) = note {
                 row["notification_id"] = note.id.into();
                 row["notification_read"] = note.read.into();

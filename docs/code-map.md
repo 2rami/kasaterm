@@ -38,6 +38,7 @@
   `render_frame_gpu` 는 그리는 **차례**를 보여 주고, 화면 구역별 패스는 자식 모듈이 그린다: `render/sidebar.rs`(방 카드·배치도/별도창 띠·pane 줄·목록 가장자리·줄 우클릭 메뉴) · `render/file_tree_column.rs`(파일트리 칼럼) · `render/side_column.rs`(오른쪽 칼럼 — 다시 읽기·확대 단추 머리 + Info 본문, 탭 없음) · `render/status_bar.rs`(하단 상태줄) · `account_popover.rs`(계정 드롭다운 배치와 그리기). 자식 패스는 `g` 와 이 프레임에 읽는 작은 `Frame`, 고쳐 쓸 상태 `&mut` 만 받는다 — `g` 가 `self.gpu` 를 잡은 안쪽이라 `&self` 메서드로 구할 값은 부르는 쪽이 미리 풀어 넘긴다. 클립·히트렉트·그리는 순서는 옮기기 전과 같다
 - `screenread.rs` — claude/codex **화면 그리드 판독·재작성** 자유함수: 스피너(`find_claude_spinner`)·입력박스(`prompt_box`)·배너/픽커/앵커 감지, 팀메시지(tell/SendMessage) 색칠·프사 배치·상태줄 mod 가 막 지은 줄 덧칠(`paint_status_line`)
   `screenread/foreground.rs`는 원본 TUI의 닫힌 테두리 판을 보존하고, 본문 후처리 범위·학생 장식의 실제 사각형 차폐를 공통으로 판정한다.
+- `pane_program.rs` — 칸에서 도는 프로그램 아이콘. `refresh_pane_activity` 틱에 보이는 탭마다 `kasa_pty` 의 `foreground_program`(거울 칸은 원본 `/term/panes` 의 `program`)을 물어 `App.pane_programs` 표에 두고, 사이드바 목록 줄·배치도 칸이 그 표로 터미널 아이콘 자리를 채운다
 - `sprites.rs` — 학생 스프라이트·프사 **에셋 적재와 드로잉**: 번들/override 프레임, idle GIF 캐시, `draw_student_*`
 - `claude_spark.rs` — 일하는 claude 로고 칸의 `writing` 스파크 여덟 장. `claude.svg` 빛살을 공식 장에서 잰 박자로 줄여 `claude-spark-N` 아이콘으로 내고, `sprites::draw_harness_logo` 가 크롬 시계로 장을 고른다
 - `codex_shine.rs` — 일하는 codex 로고 칸의 빛줄기. Codex CLI `shimmer.rs` 값으로 띠 자리마다 덧칠 한 장(`codex-shine-N`)을 짓고, `sprites::draw_harness_logo` 가 크롬 시계로 골라 흰색으로 얹는다
@@ -115,6 +116,7 @@
   `reader`(읽기 스레드) · `vt`(파서·답장) · `grid`(격자 → 행·ANSI) · `screen`(읽기·구독) · `viewport`(크기의 주인) ·
   `input`(쓰기 관문) · `blocks`(OSC 133) · `inline`(OSC 1337·kitty) · `program_status`(OSC 7501 질의 답·칸별 상태 기록 —
   `app/kasaterm/src/agent_state.rs` 의 판정이 맨 먼저 읽는다) · `process`·`agents`(프로세스·에이전트 감지) ·
+  `foreground`(칸 전경 프로그램 낱말 — 사이드바 아이콘과 `/term/panes` 의 `program`) ·
   `registry`(세션 등록부). 상세 지도는 `state.rs` 머리말이 정본. 칸 이벤트 허브(명령 끝·셸 끝·폴더·알림)와 `pane.events` 답은
   `kasa-pty/src/events.rs`, CLI `events`·`wait`·`launch --wait` 는 `kasa-socket/src/cli/pane_wait.rs` — [pane-events.md](pane-events.md)
 - `kasa-http/src/http.rs` — 호스트 HTTP 서버. `http/router.rs` 가 모듈마다의 `routes()` 를 한 표로 합치고 공통 레이어

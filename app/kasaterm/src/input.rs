@@ -1447,6 +1447,7 @@ impl App {
         self.sync_remote_view_layouts();
         self.sync_device_colors();
         self.refresh_pane_ultracode();
+        self.refresh_pane_programs();
         self.refresh_tunnel_chip();
         self.run_pending_autotitlesync();
         self.run_pending_autoultrascan();
