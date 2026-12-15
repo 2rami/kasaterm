@@ -7,6 +7,7 @@ mod macos_open;
 #[derive(Debug)]
 enum UserEvent {
     OpenMarkdownWindow(String),
+    ReopenMainWindow,
     Timeout,
 }
 
@@ -27,7 +28,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     impl ApplicationHandler<UserEvent> for Probe {
         fn resumed(&mut self, _event_loop: &ActiveEventLoop) {
-            macos_open::install_open_doc_handler(self.proxy.clone());
+            macos_open::install_open_doc_handler(self.proxy.clone(), false);
             writeln!(self.log, "resumed").unwrap();
         }
 
@@ -40,6 +41,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         event_loop.exit();
                     }
                 }
+                UserEvent::ReopenMainWindow => writeln!(self.log, "reopen").unwrap(),
                 UserEvent::Timeout => event_loop.exit(),
             }
         }
@@ -54,7 +56,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let event_loop = builder.build()?;
     let proxy = event_loop.create_proxy();
     if std::env::var_os("KASATERM_OPEN_PROBE_RESUMED_ONLY").is_none() {
-        macos_open::prepare_open_doc_handler(proxy.clone());
+        macos_open::prepare_open_doc_handler(proxy.clone(), false);
     }
     let timeout_proxy = proxy.clone();
     std::thread::spawn(move || {

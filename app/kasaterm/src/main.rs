@@ -82,6 +82,7 @@ mod session_transfer;
 mod confirm_card;
 mod drag_transfer;
 mod settings;
+mod app_general;
 mod agent_preferences;
 mod account_launch;
 mod summon_mix;
@@ -3986,6 +3987,8 @@ enum UserEvent {
     UpdateExit(String),
     /// 트레이 아이콘을 눌렀다 — 숨긴 창을 다시 앞으로.
     ShowMainWindow,
+    #[cfg(target_os = "macos")]
+    ReopenMainWindow,
     /// 카사런처 메뉴의 「카사텀 종료」 — 트레이 「종료」와 같은 길(`tray.rs`).
     QuitFromLauncher,
     /// 이 앱 창에서 Caps Lock 을 눌렀다(맥) — 조작 중인 Windows 화면 칸이면 그 기기 한/영.
@@ -4781,6 +4784,7 @@ impl SettingsInput {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum SettingsAction {
     CheckUpdates,
+    AppGeneral(app_general::Change),
     DeviceAccount(native_settings::device_account::Action),
     PreferredAgent(&'static str),
     SummonMix(bool),
@@ -6100,6 +6104,7 @@ struct App {
     quit_menu_item: Option<muda::MenuItem>,
     /// 트레이 — 있으면 창 닫기는 숨기기다(`tray.rs`). 검증 실행·lite 는 없다.
     tray: Option<tray::Tray>,
+    general: app_general::State,
     /// Sparkle SPUStandardUpdaterController — 보관해야 판 확인이 유지된다(드롭=정지).
     #[cfg(target_os = "macos")]
     sparkle_updater: Option<macos_sparkle::Updater>,
@@ -6193,7 +6198,7 @@ struct App {
 }
 
 impl App {
-    fn new(proxy: EventLoopProxy<UserEvent>, viewer_only: bool, lite: bool) -> Self {
+    fn new(proxy: EventLoopProxy<UserEvent>, viewer_only: bool, lite: bool, general: app_general::State) -> Self {
         let pane_settings = socket::read_settings();
         pane_options::Header::from_id(pane_settings["pane_header"].as_str().unwrap_or(""))
             .unwrap_or(pane_options::Header::Handle).set();
@@ -6565,6 +6570,7 @@ impl App {
             update_menu_item: None,
             quit_menu_item: None,
             tray: None,
+            general,
             #[cfg(target_os = "macos")]
             sparkle_updater: None,
             update_card: Default::default(),
@@ -6757,18 +6763,23 @@ fn main() -> Result<(), Box<dyn Error>> {
     // Accessory 정책이면 Dock/⌘Tab 에도 안 올라오고 활성 앱도 안 바뀌므로,
     // 캡처를 도는 동안 사용자가 하던 창에 그대로 머문다. `KASATERM_NO_FOCUS`
     // 로 직접 켜고 끌 수도 있다(0/false 면 강제로 평소처럼 뜬다).
+    let general = app_general::State::read(&socket::read_settings());
     let mut builder = EventLoop::<UserEvent>::with_user_event();
     #[cfg(target_os = "macos")]
-    if !launch.viewer_only && background_launch() {
+    if !launch.viewer_only {
         use winit::platform::macos::{ActivationPolicy, EventLoopBuilderExtMacOS};
-        builder
-            .with_activation_policy(ActivationPolicy::Accessory)
-            .with_activate_ignoring_other_apps(false);
+        let accessory = background_launch() || (!launch.lite && general.icon_location == app_general::IconLocation::MenuBar);
+        if accessory {
+            builder.with_activation_policy(ActivationPolicy::Accessory);
+        }
+        if background_launch() || (!launch.lite && !general.show_window) {
+            builder.with_activate_ignoring_other_apps(false);
+        }
     }
     let event_loop = builder.build()?;
     let proxy = event_loop.create_proxy();
     #[cfg(target_os = "macos")]
-    macos_open::prepare_open_doc_handler(proxy.clone());
+    macos_open::prepare_open_doc_handler(proxy.clone(), !launch.viewer_only && !launch.lite);
     turn_probe::start_lag_probe(proxy.clone());
     // 원격 호스트의 `open-url` 되돌림을 GUI 이벤트로 — kasa-http 는 창을 모른다.
     if !launch.viewer_only {
@@ -6795,7 +6806,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             }
         }
     }
-    let mut app = App::new(proxy, launch.viewer_only, launch.lite);
+    let mut app = App::new(proxy, launch.viewer_only, launch.lite, general);
     if launch.viewer_only {
         app.configure_viewer_vault_startup(!launch.paths.is_empty());
         for path in launch.paths {

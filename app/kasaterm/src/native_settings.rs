@@ -13,6 +13,7 @@ pub(crate) mod device_account;
 #[path = "native_appearance_preview.rs"]
 mod appearance_preview;
 pub(crate) mod devices;
+mod general;
 
 pub(crate) type Rect = (f32, f32, f32, f32);
 
@@ -156,6 +157,8 @@ pub(crate) struct HomeAccountsView {
 
 #[derive(Clone, Default)]
 pub(crate) struct SettingsCache {
+    general_update: crate::version::UpdateSettings,
+    login_item: crate::app_general::LoginItem,
     preferred_agent: String,
     summon_mix: bool,
     agent_permissions: [String; 2],
@@ -216,6 +219,8 @@ impl SettingsCache {
         self.agent_statusline = ["model", "usage", "cwd"].map(crate::agent_preferences::statusline_enabled);
         self.agent_statusline_customized = crate::agent_preferences::statusline_customized();
         let saved = socket::read_settings();
+        self.general_update = crate::version::UpdateSettings::read(&saved);
+        self.login_item = crate::app_general::login_status();
         self.refresh_palette_from(&saved);
         let roster = kasa_characters::character::characters_json();
         let characters = roster
@@ -740,7 +745,13 @@ pub(crate) struct Hit {
 }
 
 pub(crate) fn same_keyboard_target(a: &Target, b: &Target) -> bool {
+    use crate::app_general::Change;
+    use SettingsAction::AppGeneral;
+
     match (a, b) {
+        (Target::Setting(AppGeneral(Change::LoginItem(_))), Target::Setting(AppGeneral(Change::LoginItem(_))))
+        | (Target::Setting(AppGeneral(Change::ShowWindow(_))), Target::Setting(AppGeneral(Change::ShowWindow(_))))
+        | (Target::Setting(AppGeneral(Change::AutomaticDownload(_))), Target::Setting(AppGeneral(Change::AutomaticDownload(_)))) => true,
         (Target::Range(a, _), Target::Range(b, _)) => a == b,
         (Target::Setting(SettingsAction::AgentStatusline(a, _)), Target::Setting(SettingsAction::AgentStatusline(b, _))) => a == b,
         (Target::Setting(SettingsAction::AgentStatuslineCustom(_)), Target::Setting(SettingsAction::AgentStatuslineCustom(_))) => true,
@@ -890,6 +901,12 @@ fn take_paint_feedback() -> PaintFeedback {
 
 pub(crate) struct Snapshot {
     pub(crate) titlebar: f32,
+    general_update: crate::version::UpdateSettings,
+    login_item: crate::app_general::LoginItem,
+    show_window_on_launch: bool,
+    app_icon: crate::app_general::Icon,
+    #[cfg(target_os = "macos")]
+    app_icon_location: crate::app_general::IconLocation,
     #[cfg(target_os = "macos")]
     pub(crate) lid_away: crate::lid_away::View,
     pub(crate) disk: crate::disk_warning::SettingsView,
@@ -1161,6 +1178,12 @@ impl App {
             .unwrap_or_else(theme::cursor);
         let mut snapshot = Snapshot {
             titlebar,
+            general_update: cache.general_update,
+            login_item: cache.login_item,
+            show_window_on_launch: self.general.show_window,
+            app_icon: self.general.icon,
+            #[cfg(target_os = "macos")]
+            app_icon_location: self.general.icon_location,
             #[cfg(target_os = "macos")]
             lid_away: crate::lid_away::view(),
             disk: crate::disk_warning::settings_view(),
@@ -2724,6 +2747,8 @@ fn action_refreshes_cache(action: &SettingsAction) -> bool {
     matches!(
         action,
         SettingsAction::UiLanguage(_)
+            | SettingsAction::AppGeneral(crate::app_general::Change::LoginItem(_)
+                | crate::app_general::Change::Channel(_) | crate::app_general::Change::AutomaticDownload(_))
             | SettingsAction::PreferredAgent(_)
             | SettingsAction::SummonMix(_)
             | SettingsAction::AgentPermission(_, _)
@@ -2985,7 +3010,7 @@ fn active_navigation_category(nav: &[SettingsCat], current: SettingsCat) -> Sett
 fn category_matches(cat: SettingsCat, query: &str) -> bool {
     let (title, _, detail) = category_meta(cat);
     let aliases = match cat {
-        SettingsCat::General | SettingsCat::Shell => "시작 폴더 경로 셸 shell cwd 파일 열기 저장 편집 판 버전 업데이트 새 판 general directory editor autosave version update",
+        SettingsCat::General | SettingsCat::Shell => "시작 로그인할 때 로그인 항목 시작 프로그램 켤 때 창 띄우기 폴더 경로 셸 shell cwd 파일 열기 저장 편집 판 버전 업데이트 채널 안정판 미리보기 자동 받기 새 판 앱 아이콘 Dock 메뉴 막대 general directory editor autosave version update channel stable preview download icon menu bar login startup show window",
         SettingsCat::Appearance => "색과 모양 테마 theme 색상 밝기 팔레트 모서리 다크 폰트 font 글꼴 커서 배율 크기 기기 아이콘 창과 칸 탭 탭 아이콘 여백 밀도 칸 머리 테두리 초점 흐림 분할 재배치 마우스 마지막 탭 방 닫힌 칸 되살리기 appearance color cursor scale pane padding tabs focus autobalance undo 창 투명도 불투명 블러 배경 window transparency opacity blur acrylic backdrop brightness",
         SettingsCat::Statusbar => "하단 상태줄 상태바 사용량 cpu 메모리 계정 표시 statusbar usage memory",
         SettingsCat::Weather => "날씨 비 물방울 프로세스바 애니메이션 움직임 투명도 weather rain motion",
@@ -3401,7 +3426,12 @@ fn paint_general(
     w: f32,
 ) {
     *y += 6.0;
-    version_row(g, s, hits, x, y, w);
+    general::updates(g, s, hits, x, y, w);
+    general::startup(g, s, hits, x, y, w);
+    general::app_icon(g, s, hits, x, y, w);
+    *y += 8.0;
+    section_title(g, x, *y, "언어와 파일", "");
+    *y += 54.0;
     choice_row(
         g,
         s,
@@ -3415,15 +3445,6 @@ fn paint_general(
             ("English", s.language == "en", SettingsAction::UiLanguage("en")),
         ],
     );
-    *y += 8.0;
-    section_title(
-        g,
-        x,
-        *y,
-        "시작과 파일",
-        "새 작업 방과 파일을 여는 기본 동작입니다",
-    );
-    *y += 54.0;
     choice_row(
         g,
         s,

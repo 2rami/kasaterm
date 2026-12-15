@@ -31,8 +31,9 @@ pub(crate) struct Tray {
     pub quit: MenuItem,
     #[cfg(target_os = "macos")]
     pub pet: Option<pet::PetMenu>,
-    /// 아이콘을 런처에 맡겨 내려 둔 동안 참.
-    deferred: bool,
+    launcher_present: bool,
+    icon_visible: bool,
+    icon_enabled: bool,
     next_look: Instant,
     #[cfg(target_os = "macos")]
     _quit_watch: Option<objc2::rc::Retained<objc2::runtime::ProtocolObject<dyn objc2::runtime::NSObjectProtocol>>>,
@@ -81,7 +82,9 @@ pub(crate) fn create(proxy: &winit::event_loop::EventLoopProxy<UserEvent>) -> Op
         quit,
         #[cfg(target_os = "macos")]
         pet,
-        deferred: false,
+        launcher_present: false,
+        icon_visible: true,
+        icon_enabled: true,
         next_look: Instant::now(),
         #[cfg(target_os = "macos")]
         _quit_watch: quit_watch,
@@ -98,17 +101,30 @@ impl Tray {
             return;
         }
         self.next_look = Instant::now() + LAUNCHER_LOOK_EVERY;
-        let present = launcher_running();
-        if present == self.deferred {
-            return;
+        self.launcher_present = launcher_running();
+        if let Err(error) = self.sync_icon_visibility() {
+            eprintln!("[tray] 아이콘 표시를 바꾸지 못했다: {error}");
         }
-        match self.icon.set_visible(!present) {
-            Ok(()) => {
-                self.deferred = present;
-                eprintln!("[tray] {}", if present { "카사런처가 떠 아이콘을 맡김" } else { "카사런처가 꺼져 아이콘을 다시 세움" });
-            }
-            Err(e) => eprintln!("[tray] 아이콘을 {} 못 했다: {e}", if present { "내리지" } else { "세우지" }),
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(crate) fn set_icon_enabled(&mut self, enabled: bool) -> bool {
+        let before = self.icon_enabled;
+        self.icon_enabled = enabled;
+        if self.sync_icon_visibility().is_err() {
+            self.icon_enabled = before;
+            return false;
         }
+        true
+    }
+
+    fn sync_icon_visibility(&mut self) -> Result<(), tray_icon::Error> {
+        let visible = self.icon_enabled && !self.launcher_present;
+        if visible != self.icon_visible {
+            self.icon.set_visible(visible)?;
+            self.icon_visible = visible;
+        }
+        Ok(())
     }
 }
 
@@ -265,6 +281,7 @@ impl App {
             w.set_visible(true);
             w.set_minimized(false);
             w.focus_window();
+            w.request_redraw();
         }
         self.chrome_dirty = true;
     }

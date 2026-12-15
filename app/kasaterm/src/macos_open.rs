@@ -18,10 +18,12 @@ use crate::UserEvent;
 // '----' keyDirectObject(직접객체 파라미터 키).
 const K_CORE_EVENT_CLASS: u32 = u32::from_be_bytes(*b"aevt");
 const K_AE_OPEN_DOCUMENTS: u32 = u32::from_be_bytes(*b"odoc");
+const K_AE_REOPEN_APPLICATION: u32 = u32::from_be_bytes(*b"rapp");
 const KEY_DIRECT_OBJECT: u32 = u32::from_be_bytes(*b"----");
 
 struct Ivars {
     proxy: EventLoopProxy<UserEvent>,
+    reopen_terminal: bool,
 }
 
 define_class!(
@@ -38,7 +40,12 @@ define_class!(
     impl OpenDocHandler {
         #[unsafe(method(applicationWillFinishLaunching:))]
         fn application_will_finish_launching(&self, _notification: &NSNotification) {
-            install_open_doc_handler(self.ivars().proxy.clone());
+            install_open_doc_handler(self.ivars().proxy.clone(), self.ivars().reopen_terminal);
+        }
+
+        #[unsafe(method(handleReopen:withReplyEvent:))]
+        fn handle_reopen(&self, _event: &NSAppleEventDescriptor, _reply: &NSAppleEventDescriptor) {
+            let _ = self.ivars().proxy.send_event(UserEvent::ReopenMainWindow);
         }
 
         // NSAppleEventManager 규약 셀렉터. odoc 의 직접객체(keyDirectObject)는
@@ -77,8 +84,8 @@ define_class!(
 );
 
 impl OpenDocHandler {
-    fn new(proxy: EventLoopProxy<UserEvent>) -> Retained<Self> {
-        let this = Self::alloc().set_ivars(Ivars { proxy });
+    fn new(proxy: EventLoopProxy<UserEvent>, reopen_terminal: bool) -> Retained<Self> {
+        let this = Self::alloc().set_ivars(Ivars { proxy, reopen_terminal });
         unsafe { msg_send![super(this), init] }
     }
 }
@@ -86,11 +93,11 @@ impl OpenDocHandler {
 /// Finder can deliver the launch document before winit's `resumed` callback.
 /// AppKit has installed its own handlers by willFinishLaunching, so register
 /// there rather than before `run_app` or after the first document was rejected.
-pub(crate) fn prepare_open_doc_handler(proxy: EventLoopProxy<UserEvent>) {
+pub(crate) fn prepare_open_doc_handler(proxy: EventLoopProxy<UserEvent>, reopen_terminal: bool) {
     use std::sync::Once;
     static ONCE: Once = Once::new();
     ONCE.call_once(|| {
-        let handler = OpenDocHandler::new(proxy);
+        let handler = OpenDocHandler::new(proxy, reopen_terminal);
         unsafe {
             NSNotificationCenter::defaultCenter().addObserver_selector_name_object(
                 &handler,
@@ -105,11 +112,11 @@ pub(crate) fn prepare_open_doc_handler(proxy: EventLoopProxy<UserEvent>) {
 
 /// The resumed fallback shares this guard with willFinishLaunching so the
 /// process retains only one Apple Event handler for its entire lifetime.
-pub(crate) fn install_open_doc_handler(proxy: EventLoopProxy<UserEvent>) {
+pub(crate) fn install_open_doc_handler(proxy: EventLoopProxy<UserEvent>, reopen_terminal: bool) {
     use std::sync::Once;
     static ONCE: Once = Once::new();
     ONCE.call_once(|| {
-        let handler = OpenDocHandler::new(proxy);
+        let handler = OpenDocHandler::new(proxy, reopen_terminal);
         let mgr = NSAppleEventManager::sharedAppleEventManager();
         unsafe {
             mgr.setEventHandler_andSelector_forEventClass_andEventID(
@@ -118,6 +125,14 @@ pub(crate) fn install_open_doc_handler(proxy: EventLoopProxy<UserEvent>) {
                 K_CORE_EVENT_CLASS,
                 K_AE_OPEN_DOCUMENTS,
             );
+            if reopen_terminal {
+                mgr.setEventHandler_andSelector_forEventClass_andEventID(
+                    &handler,
+                    sel!(handleReopen:withReplyEvent:),
+                    K_CORE_EVENT_CLASS,
+                    K_AE_REOPEN_APPLICATION,
+                );
+            }
         }
         std::mem::forget(handler);
     });

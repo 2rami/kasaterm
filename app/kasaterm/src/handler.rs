@@ -1097,6 +1097,18 @@ impl ApplicationHandler<UserEvent> for App {
                 self.show_main_window();
                 return;
             }
+            #[cfg(target_os = "macos")]
+            UserEvent::ReopenMainWindow => {
+                if self.window.as_ref().is_some_and(|w| {
+                    w.is_visible() != Some(true) || w.is_minimized() == Some(true)
+                        || objc2::MainThreadMarker::new().is_some_and(|mtm| {
+                            objc2_app_kit::NSApplication::sharedApplication(mtm).isHidden()
+                        })
+                }) {
+                    self.show_main_window();
+                }
+                return;
+            }
             // 트레이로 숨는 본 앱만 듣는다 — 검증 실행·lite 는 런처가 끌 앱이 아니다.
             UserEvent::QuitFromLauncher => {
                 if self.tray.is_some() {
@@ -2268,7 +2280,7 @@ impl ApplicationHandler<UserEvent> for App {
             }
             self.viewer_resumed = true;
             #[cfg(target_os = "macos")]
-            crate::macos_open::install_open_doc_handler(self.proxy.clone());
+            crate::macos_open::install_open_doc_handler(self.proxy.clone(), false);
             event_loop.set_control_flow(ControlFlow::WaitUntil(
                 Instant::now() + std::time::Duration::from_millis(BLINK_HALF_PERIOD_MS),
             ));
@@ -2300,7 +2312,7 @@ impl ApplicationHandler<UserEvent> for App {
         // Cold-launch documents are handled from willFinishLaunching; keep a
         // fallback for event loops embedded in an already-running NSApplication.
         #[cfg(target_os = "macos")]
-        crate::macos_open::install_open_doc_handler(self.proxy.clone());
+        crate::macos_open::install_open_doc_handler(self.proxy.clone(), !self.lite);
         // Ask for desktop-notification permission up front so the prompt
         // appears at launch rather than mid-work on the first completion.
         crate::chrome::ensure_notification_authorization();
@@ -2387,6 +2399,11 @@ impl ApplicationHandler<UserEvent> for App {
             self.tray = crate::tray::create(&self.proxy);
         }
         #[cfg(target_os = "macos")]
+        if !self.lite && !crate::background_launch() && !self.apply_icon_location(self.general.icon_location) {
+            self.apply_icon_location(crate::app_general::IconLocation::Both);
+        }
+        let show_window = self.lite || self.general.show_window || self.tray.is_none();
+        #[cfg(target_os = "macos")]
         crate::screen_stream::watch_caps_lock(&self.proxy);
         // WaitUntil so the cursor blink ticks even when no terminal output
         // is arriving — the redraw inside RedrawRequested re-arms the
@@ -2443,7 +2460,8 @@ impl ApplicationHandler<UserEvent> for App {
             .with_theme(Some(crate::theme::window_theme()))
             .with_inner_size(LogicalSize::new(init_w, init_h))
             // 배경 실행(검증 캡처)일 땐 뜨면서 키 포커스를 가져가지 않는다.
-            .with_active(!crate::background_launch());
+            .with_visible(show_window)
+            .with_active(show_window && !crate::background_launch());
         // `KASATERM_WINDOW_POS="x,y"` — 저장된 위치를 무시하고 거기 띄운다. 헤드리스
         // 검증용이다: 그냥 두면 테스트 인스턴스가 **저장된 자리**(=쓰던 모니터의
         // 그 자리)에 떠서 작업 화면을 덮는다. `KASATERM_NO_FOCUS` 가 키 포커스는
@@ -2487,7 +2505,7 @@ impl ApplicationHandler<UserEvent> for App {
         // 화면을 안 보는 기계(본진 맥미니)에선 켜지자마자 Dock 으로 내린다 — 창이 화면
         // 공유·원격 콘솔을 덮지 않게(2026-09-06 지시). LaunchAgent 의 EnvironmentVariables
         // 에 `KASATERM_START_MINIMIZED=1` 로 건다. 학생·소켓·서버는 그대로 돈다.
-        if std::env::var_os("KASATERM_START_MINIMIZED").is_some_and(|v| v == "1") {
+        if show_window && std::env::var_os("KASATERM_START_MINIMIZED").is_some_and(|v| v == "1") {
             window.set_minimized(true);
         }
         // Start the launch banner clock when the window actually appears,
@@ -3241,6 +3259,7 @@ impl ApplicationHandler<UserEvent> for App {
             crate::tray::mark_main(&window);
         }
         self.window = Some(window);
+        self.sync_application_icon();
         // 배율을 한 번도 안 고른 사람에게만, 이 모니터에 맞는 값을 넘겨준다.
         // **백엔드보다 먼저** 정해야 한다 — `start_pty` 가 `window_cells()` 로
         // 첫 PTY 의 행·열을 잡는데 그 계산이 배율을 타므로, 나중에 바꾸면 방금
@@ -7174,6 +7193,7 @@ impl ApplicationHandler<UserEvent> for App {
         if let Some(tray) = self.tray.as_mut() {
             tray.follow_launcher();
         }
+        self.sync_application_icon();
         #[cfg(target_os = "macos")]
         if let Some(pet) = self.tray.as_mut().and_then(|t| t.pet.as_mut()) {
             pet.refresh();

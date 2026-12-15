@@ -50,13 +50,30 @@ pub(crate) fn label() -> String {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum Channel {
+    #[default]
     Stable,
     Preview,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+impl Channel {
+    pub(crate) const fn key(self) -> &'static str {
+        match self {
+            Self::Stable => "stable",
+            Self::Preview => "preview",
+        }
+    }
+
+    pub(crate) const fn label(self) -> &'static str {
+        match self {
+            Self::Stable => "안정판",
+            Self::Preview => "미리보기",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct UpdatePolicy {
     pub(crate) channel: Channel,
     pub(crate) automatic: bool,
@@ -64,15 +81,15 @@ pub(crate) struct UpdatePolicy {
 
 impl UpdatePolicy {
     pub(crate) fn resolve(settings: &serde_json::Value, launcher: Option<Channel>) -> Self {
-        let consent = settings["automatic_update_on_quit"].as_bool() == Some(true);
+        let consent = settings["automatic_update_on_quit"].as_bool();
         let channel = launcher.unwrap_or_else(|| {
-            if consent && settings["update_channel"].as_str() == Some("preview") {
+            if consent.is_some() && settings["update_channel"].as_str() == Some("preview") {
                 Channel::Preview
             } else {
                 Channel::Stable
             }
         });
-        Self { channel, automatic: channel == Channel::Preview && consent }
+        Self { channel, automatic: channel == Channel::Preview && consent == Some(true) }
     }
 }
 
@@ -96,14 +113,25 @@ fn launcher_channel(path: &Path) -> Option<Channel> {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct UpdateSettings {
+    pub(crate) launcher: Option<Channel>,
+    pub(crate) policy: UpdatePolicy,
+}
+
+impl UpdateSettings {
+    pub(crate) fn read(settings: &serde_json::Value) -> Self {
+        let isolated = crate::verification_run() || isolated_environment(|key| std::env::var_os(key).is_some());
+        let launcher = if isolated { None } else { launcher_path().as_deref().and_then(launcher_channel) };
+        Self { launcher, policy: UpdatePolicy::resolve(settings, launcher) }
+    }
+}
+
 /// Snapshot once for every check and install in this process. The launcher can
 /// change its selection for the next launch without switching a staged update.
 pub(crate) fn update_policy() -> UpdatePolicy {
     static POLICY: OnceLock<UpdatePolicy> = OnceLock::new();
-    *POLICY.get_or_init(|| {
-        let launcher = launcher_path().as_deref().and_then(launcher_channel);
-        UpdatePolicy::resolve(&crate::socket::read_settings(), launcher)
-    })
+    *POLICY.get_or_init(|| UpdateSettings::read(&crate::socket::read_settings()).policy)
 }
 
 #[derive(Clone, Copy)]
@@ -290,14 +318,20 @@ mod tests {
     }
 
     #[test]
-    fn legacy_preview_requires_both_explicit_settings() {
+    fn local_preview_requires_both_keys_and_accepts_manual_download() {
         let both = serde_json::json!({"update_channel":"preview", "automatic_update_on_quit":true});
         assert_eq!(UpdatePolicy::resolve(&both, None), UpdatePolicy { channel: Channel::Preview, automatic: true });
         for settings in [serde_json::json!({}), serde_json::json!({"update_channel":"preview"}),
             serde_json::json!({"update_channel":"stable", "automatic_update_on_quit":true}),
-            serde_json::json!({"update_channel":"preview", "automatic_update_on_quit":false})] {
+            serde_json::json!({"update_channel":"preview", "automatic_update_on_quit":"true"})] {
             assert_eq!(UpdatePolicy::resolve(&settings, None), UpdatePolicy { channel: Channel::Stable, automatic: false });
         }
+    }
+
+    #[test]
+    fn manual_preview_keeps_the_preview_feed_with_automatic_download_off() {
+        let settings = serde_json::json!({"update_channel":"preview", "automatic_update_on_quit":false});
+        assert_eq!(UpdatePolicy::resolve(&settings, None), UpdatePolicy { channel: Channel::Preview, automatic: false });
     }
 
     #[test]

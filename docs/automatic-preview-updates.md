@@ -206,7 +206,7 @@ python3 -m tools.release.auto --state-dir /절대/상태폴더 observe
 {"update_channel":"preview","automatic_update_on_quit":true}
 ```
 
-`automatic_update_on_quit`는 이름이 옛 동작에서 왔지만 지금은 preview 참여 표식이다. 이미 켜 둔 기기를 그대로 잇기 위해 이름을 바꾸지 않는다.
+「앱 일반」에서도 두 값을 고를 수 있다. `automatic_update_on_quit`는 미리보기 자동 받기 동의 값이다. `false`로 저장해도 채널이 `preview`면 그 피드를 확인하고 직접 받을 수 있다. 카사런처가 채널을 정한 경우 앱은 런처의 채널을 사용한다.
 
 이 동작을 지원하는 앱을 처음 한 번 전달해야 한다. 이후 정식 설치본은 켠 지 10초 뒤와 한 시간마다 `https://2rami.github.io/kasaterm/appcast-preview.xml`을 확인한다(`checkForUpdatesInBackground`). 이 프로세스에서만 Sparkle 자동 확인·자동 받기를 꺼 두므로(`NSArgumentDomain`) 확인은 판을 찾기만 하고 받지 않는다.
 
@@ -362,7 +362,7 @@ python3 -m tools.release.auto --state-dir /절대/상태폴더 observe
 {"update_channel":"preview","automatic_update_on_quit":true}
 ```
 
-`automatic_update_on_quit`는 이름이 옛 동작에서 왔지만 지금은 preview 참여 표식이다. 이미 켜 둔 기기를 그대로 잇기 위해 이름을 바꾸지 않는다.
+「앱 일반」에서도 두 값을 고를 수 있다. `automatic_update_on_quit`는 미리보기 자동 받기 동의 값이다. `false`로 저장해도 채널이 `preview`면 그 피드를 확인하고 직접 받을 수 있다. 카사런처가 채널을 정한 경우 앱은 런처의 채널을 사용한다.
 
 이 동작을 지원하는 앱을 처음 한 번 전달해야 한다. 이후 정식 설치본은 켠 지 10초 뒤와 한 시간마다 `https://2rami.github.io/kasaterm/appcast-preview.xml`을 확인한다(`checkForUpdatesInBackground`). 이 프로세스에서만 Sparkle 자동 확인·자동 받기를 꺼 두므로(`NSArgumentDomain`) 확인은 판을 찾기만 하고 받지 않는다.
 
