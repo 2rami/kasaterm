@@ -56,6 +56,8 @@ LANGUAGES = {
         "get_mac": "macOS용 받기",
         "get_windows": "Windows용 받기",
         "actions": {"github": "GitHub에서 보기", "iphone": "iPhone 설치 안내", "launcher": "런처로 설치"},
+        "film": "카사 앱 소개 영상",
+        "watch": "소리 켜고 처음부터 보기",
         "lang_ix": 0,
     },
     "en": {
@@ -74,6 +76,8 @@ LANGUAGES = {
         "get_mac": "Download for macOS",
         "get_windows": "Download for Windows",
         "actions": {"github": "View on GitHub", "iphone": "iPhone install guide", "launcher": "Install with the launcher"},
+        "film": "KASA apps film",
+        "watch": "Watch with sound",
         "lang_ix": 1,
     },
 }
@@ -112,6 +116,17 @@ def home_content(labels):
       <img class="hr-pair" src="/assets/kasa-pair.webp" width="880" height="971" alt="{labels['art']}" fetchpriority="high">
       <p class="hr-word" aria-hidden="true"><span>K</span><span>A</span><span>S</span><span>A</span></p>
       <a class="hr-get" href="#launcher"><span>{labels['get_launcher']}</span><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v11M3 8l5 5 5-5"/></svg></a>
+    </section>
+    <section class="fm" id="film" aria-labelledby="film-title">
+      <div class="fm-head">
+        <h2 class="fm-title" id="film-title"><span class="slant">Film</span><span class="sr-only"> · {labels['film']}</span></h2>
+        <a class="fm-play" href="/assets/film/kasa.mp4"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 3v10l8-5z"/></svg>{labels['watch']}</a>
+      </div>
+      <div class="fm-frame">
+        <video class="fm-video" muted loop playsinline preload="none" width="1280" height="720" poster="/assets/film/kasa-poster.webp" aria-label="{labels['film']}">
+          <source src="/assets/film/kasa-loop.mp4" type="video/mp4">
+        </video>
+      </div>
     </section>
     <section class="ap" id="apps" aria-labelledby="apps-title">
       <h2 class="ap-title" id="apps-title"><span class="slant">Apps</span><span class="ap-sub">{labels['apps']}</span></h2>

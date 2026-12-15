@@ -30,6 +30,29 @@ for (const row of rows) {
 }
 select(rows[0]);
 
+// The silent loop only plays while on screen; the button swaps in the full film with sound.
+const film = document.querySelector('.fm-video');
+const watch = document.querySelector('.fm-play');
+const calm = matchMedia('(prefers-reduced-motion: reduce)').matches || navigator.connection?.saveData;
+let fullFilm = false;
+if (!calm) {
+    new IntersectionObserver(([entry]) => {
+        if (fullFilm) return;
+        if (entry.isIntersecting) film.play().catch(() => {});
+        else film.pause();
+    }, { threshold: 0.35 }).observe(film);
+}
+watch.addEventListener('click', (event) => {
+    event.preventDefault();
+    fullFilm = true;
+    film.loop = false;
+    film.muted = false;
+    film.controls = true;
+    film.src = watch.getAttribute('href');
+    film.play().catch(() => {});
+    watch.hidden = true;
+});
+
 document.addEventListener('click', (event) => {
     if (menu.open && !menu.contains(event.target)) menu.open = false;
 });

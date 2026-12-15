@@ -18,3 +18,5 @@
 *.woff2 filter=lfs diff=lfs merge=lfs -text
 *.bmp filter=lfs diff=lfs merge=lfs -text
 *.caf filter=lfs diff=lfs merge=lfs -text
+# 홈페이지 영상만 LFS 다. 시험용 작은 mp4 픽스처는 그대로 둔다.
+docs/legal/assets/film/*.mp4 filter=lfs diff=lfs merge=lfs -text

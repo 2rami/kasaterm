@@ -129,10 +129,49 @@ body.landing, body.paper {
 .hr-get:hover { transform: translate(2px, 2px); box-shadow: 2px 2px 0 var(--ink); }
 .hr-get svg, .ap-go svg, .ln-get svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 
+/* ---------- 영상: 첫 화면 위로 올라오는 잉크 판. 보일 때만 소리 없이 돌고, 단추를 누르면 소리 있는 본편 ---------- */
+.fm {
+  position: relative;
+  z-index: 5;
+  margin-top: -28px;
+  padding: clamp(24px, 4vw, 52px) var(--edge) calc(clamp(48px, 8vw, 110px) + 28px);
+  border-top: 2px solid var(--ink);
+  border-radius: 28px 28px 0 0;
+  background: var(--ink);
+  color: var(--bg);
+  display: grid;
+  grid-template-columns: minmax(200px, 22vw) minmax(0, 1fr);
+  align-items: end;
+  gap: clamp(24px, 3.4vw, 56px);
+}
+.fm-head { display: flex; flex-direction: column; align-items: flex-start; justify-content: space-between; align-self: stretch; gap: 24px; }
+.fm-title { margin: 0; font: 400 clamp(64px, 9.6vw, 160px)/.86 var(--display); text-transform: uppercase; color: var(--cyan); }
+.fm-play {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+  padding: 0 20px 0 16px;
+  border: 2px solid var(--bg);
+  border-radius: 999px;
+  background: var(--lime);
+  color: var(--ink);
+  text-decoration: none;
+  font: 700 16px/1 var(--sans);
+  box-shadow: 4px 4px 0 var(--cyan);
+  transition: transform .2s, box-shadow .2s;
+}
+.fm-play:hover { transform: translate(2px, 2px); box-shadow: 2px 2px 0 var(--cyan); }
+.fm-play svg { width: 16px; height: 16px; fill: currentColor; }
+.fm-play[hidden] { display: none; }
+.fm-frame { justify-self: end; width: min(100%, (100svh - 200px) * 16 / 9); overflow: hidden; border: 2px solid var(--bg); border-radius: clamp(14px, 2vw, 26px); background: #000; box-shadow: 10px 10px 0 var(--cyan); }
+.fm-video { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; }
+.landing .fm a:focus-visible { outline-color: var(--lime); }
+
 /* ---------- 앱: 가운데 온 줄이 진해지고 배경이 그 앱 색으로 ---------- */
 .ap {
   position: relative;
-  z-index: 5;
+  z-index: 6;
   margin-top: -28px;
   padding: clamp(28px, 5vw, 64px) var(--edge) clamp(64px, 12vh, 140px);
   border-top: 2px solid var(--ink);
@@ -245,6 +284,9 @@ body.landing, body.paper {
   .ap-link { grid-template-columns: 76px minmax(0, 1fr); gap: 10px 16px; }
   .ap-name { font-size: clamp(48px, 14vw, 72px); }
   .ap-meta { grid-column: 1 / -1; }
+  .fm { grid-template-columns: 1fr; }
+  .fm-head { flex-direction: row; flex-wrap: wrap; align-items: flex-end; gap: 14px 20px; }
+  .fm-frame { width: 100%; box-shadow: 6px 6px 0 var(--cyan); }
   .ln { grid-template-columns: 1fr; }
   .ln-card { width: min(56vw, 240px); }
 }
@@ -253,5 +295,5 @@ body.landing, body.paper {
   .hr-rain i { animation: none; transform: rotate(9deg) translateY(calc(var(--x) * 0.6svh)); }
   .hr-word span { transform: skewX(-9deg); }
   .hr-pair { transform: translateX(-50%); }
-  .ap-icon, .ap-name, .ap { transition: none; }
+  .ap-icon, .ap-name, .ap, .fm-play { transition: none; }
 }

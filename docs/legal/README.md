@@ -6,13 +6,14 @@
 
 Python 환경에 Python-Markdown이 필요하다. `python3 docs/legal/build-site.py <출력-폴더>`로 정적 파일을 생성한다. 출력 폴더의 내용만 ZIP으로 묶어 Cloudflare Pages의 KASA 공개 사이트에 프로덕션 배포한다. 루트와 `/terms/`, `/privacy/`, `/en/`, `/en/terms/`, `/en/privacy/`가 로그인 없이 HTTPS 200을 반환하고 언어 전환과 홈·문서 링크가 맞는지 검사한다.
 
-홈페이지는 2rami.dev와 같은 옷(종이색 바탕, 하늘색 Anton 기운 글자, 라임 알약, 잉크 테두리)을 입는다. 첫 화면은 큰 KASA 글자 앞에 우산 두 아이, 그다음 앱 줄 목록(가운데 온 줄이 진해지고 배경이 그 앱 색으로 바뀐다), 런처 받기 띠, 바닥 순서다. 스타일은 [landing.css](landing.css), 스크롤 반응은 [landing.js](landing.js)에 있다. Anton, Inter와 Pretendard는 사이트에서 직접 제공한다.
+홈페이지는 2rami.dev와 같은 옷(종이색 바탕, 하늘색 Anton 기운 글자, 라임 알약, 잉크 테두리)을 입는다. 첫 화면은 큰 KASA 글자 앞에 우산 두 아이, 그다음 영상 판, 앱 줄 목록(가운데 온 줄이 진해지고 배경이 그 앱 색으로 바뀐다), 런처 받기 띠, 바닥 순서다. 스타일은 [landing.css](landing.css), 스크롤 반응은 [landing.js](landing.js)에 있다. Anton, Inter와 Pretendard는 사이트에서 직접 제공한다.
 
 ## 그림
 
 새로 그리지 않고 원본 캐릭터 그림만 쓴다. 첫 화면과 아이콘이 같은 화풍이어야 해서다.
 
 - 첫 화면: `mobile/assets/original/umbrella-pair.png`를 [assets/kasa-pair.webp](assets/kasa-pair.webp)로 옮겼다. 공유 미리보기 [assets/og.png](assets/og.png)는 같은 그림과 KASA 글자로 만든다.
+- 영상: [assets/film/](assets/film/)의 `kasa.mp4`(24초, 곡 포함)는 kasaframe으로 만든 본편이고, `kasa-loop.mp4`는 그 가운데 12.7초를 1280px로 줄인 무음 반복판, `kasa-poster.webp`는 엔드카드다. 반복판은 화면에 보일 때만 돌고(움직임 줄이기·데이터 절약 설정이면 포스터만), 단추를 누르면 본편으로 바꿔 소리와 함께 처음부터 튼다. 곡은 Pixabay의 Kawaii Friends(ckotty3, Pixabay Content License — 상업 이용 가능, 표기 의무 없음)다. mp4는 Git LFS로 둔다.
 - 앱 아이콘: [assets/apps/](assets/apps/)는 각 앱의 원래 캐릭터 아이콘이다(`2rami/geono-hub`의 `public/kasa/apps/`와 같은 파일). 카사텀 모바일만 iOS 앱 아이콘(`mobile/ios/Runner/Assets.xcassets/AppIcon.appiconset/`)을 줄였다 — geono-hub 의 `kasaphone` 은 별개 앱(AI 대신 전화·문자)이다. 앱 목록과 한 줄 설명은 카사런처 카탈로그(`kasalauncher/catalog/catalog.json`)를 따른다. 공개 내려받기가 없는 카사펫은 넣지 않는다.
 
 ## 현행 코드의 근거
