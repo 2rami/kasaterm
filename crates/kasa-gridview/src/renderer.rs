@@ -750,17 +750,34 @@ impl GridRenderer {
     }
 
     fn rounded_shape(&mut self, rect: (f32, f32, f32, f32), r: f32, t: f32, color: [u8; 4]) {
+        if let Some(shape) = self.rounded_instance(rect, r, t, color) { self.chrome.push(shape); }
+    }
+
+    fn rounded_instance(&self, rect: (f32, f32, f32, f32), r: f32, t: f32, color: [u8; 4]) -> Option<CellInstance> {
         let (x, y, w, h) = rect;
-        if w <= 0.0 || h <= 0.0 { return; }
+        if w <= 0.0 || h <= 0.0 { return None; }
         let scale = self.scale;
-        self.chrome.push(CellInstance {
+        Some(CellInstance {
             cell_px: [x * scale, y * scale, w * scale, h * scale],
             uv_min: [-1.0, -1.0], uv_max: [1.0, 1.0],
             fg_rgba: srgb_rgba_to_linear(color),
             flags: CellInstance::rounded_rect_flags(r.min(w / 2.0).min(h / 2.0) * scale,
                 t.min(w / 2.0).min(h / 2.0) * scale),
             ..Default::default()
-        });
+        })
+    }
+
+    /// 뒤에 깔 판의 자리. 판 크기는 그 위에 올릴 것을 다 그린 뒤에야 알 수 있어 빈 인스턴스로 자리만
+    /// 잡고 [`fill_reserved`](Self::fill_reserved) 로 채운다. 중간에 끼워 넣지 않고 덮어써서 클립 경계와
+    /// 아이콘·그림 워터마크가 그대로 맞고, 클립은 자리를 잡을 때의 것을 따른다. 채우지 않으면 아무것도 안 그린다.
+    pub fn reserve_chrome(&mut self) -> usize {
+        self.chrome.push(CellInstance::default());
+        self.chrome.len() - 1
+    }
+
+    pub fn fill_reserved(&mut self, slot: usize, rect: (f32, f32, f32, f32), r: f32, color: [u8; 4]) {
+        let Some(shape) = self.rounded_instance(rect, r, 0.0, color) else { return };
+        if let Some(reserved) = self.chrome.get_mut(slot) { *reserved = shape; }
     }
 
     /// Draw the IME preedit (composing Hangul) the SAME way the cell

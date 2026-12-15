@@ -33,7 +33,7 @@ fn hit(cursor: (f32, f32), r: &(f32, f32, f32, f32)) -> bool {
 }
 
 pub(super) fn popover_layer() -> theme::SettingsLayer {
-    theme::settings_layer(theme::settings_body())
+    theme::settings_layer(theme::settings_card())
 }
 
 /// 상태줄 팝오버. 상태줄을 다 그린 **뒤에** 부른다.
@@ -861,9 +861,9 @@ mod popover_color_tests {
     use super::*;
 
     #[test]
-    fn popover_uses_settings_body_and_restores_outer_colors() {
+    fn popover_uses_settings_card_and_restores_outer_colors() {
         let original = theme::bg();
-        let body = theme::settings_body();
+        let body = theme::settings_card();
         {
             let _outer = theme::settings_layer([15, 25, 35, 255]);
             {

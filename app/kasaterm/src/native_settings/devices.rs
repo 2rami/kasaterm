@@ -60,7 +60,7 @@ pub(super) fn paint(
         g,
         s,
         hits,
-        (x + w - 92.0, *y + 22.0, 92.0, CTL_H),
+        (x + w - 92.0, *y + 17.0, 92.0, CTL_H),
         "기기 추가",
         Target::Setting(SettingsAction::AddMachine),
         false,

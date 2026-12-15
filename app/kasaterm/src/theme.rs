@@ -1540,19 +1540,21 @@ pub fn raised_on(base: [u8; 4], hover: bool) -> [u8; 4] {
     [step(0), step(1), step(2), 255]
 }
 
-/// 설정 화면의 외곽·메뉴·본문 판. 본문을 `surface` 로 칠하던 때는 그 값이 `bg` 보다 어두운
-/// 팔레트에서 본문이 외곽보다 가라앉았다(Dark 실측 본문 L*10.7 < 외곽 17.7, 2026-10-21) —
-/// 팔레트마다 `surface` 의 방향이 달라 저장 팔레트 대신 `bg`·`text` 에서 유도하고, 명도는 어느
-/// 테마든 외곽 < 메뉴 < 본문이다. 밝은 테마는 `text` 쪽이 어두운 쪽이라 본문만 흰색으로 띄운다.
-fn settings_plates(bg: [u8; 4], ink: [u8; 4]) -> [[u8; 4]; 3] {
+/// 설정 화면의 외곽·메뉴·본문·묶음 카드 판. 본문을 `surface` 로 칠하던 때는 그 값이 `bg` 보다 어두운
+/// 팔레트에서 본문이 외곽보다 가라앉았다(Dark 실측 본문 L*10.7 < 외곽 17.7, 2026-10-21) — 팔레트마다
+/// `surface` 의 방향이 달라 저장 팔레트 대신 `bg`·`text` 에서 유도한다. 행은 묶음 카드에 올라가서
+/// 카드가 가장 떠 있고(옛 본문 값 그대로라 조작 대비도 그대로), 본문은 그 아래 바탕으로 가라앉고, 옆 목록은
+/// 둘 사이에 뜬 판이다(2026-12-15). 밝은 테마는 `text` 쪽이 어두운 쪽이라 메뉴·카드를 흰색으로 띄운다.
+fn settings_plates(bg: [u8; 4], ink: [u8; 4]) -> [[u8; 4]; 4] {
+    let white = [255, 255, 255, 255];
     if is_light(bg) {
-        [lerp(bg, ink, 0.06), lerp(bg, ink, 0.025), lerp(bg, [255, 255, 255, 255], 0.75)]
+        [lerp(bg, ink, 0.06), lerp(bg, white, 0.4), lerp(bg, ink, 0.03), lerp(bg, white, 0.75)]
     } else {
-        [bg, lerp(bg, ink, 0.04), lerp(bg, ink, 0.08)]
+        [bg, lerp(bg, ink, 0.05), lerp(bg, ink, 0.025), lerp(bg, ink, 0.08)]
     }
 }
 
-fn current_settings_plates() -> [[u8; 4]; 3] {
+fn current_settings_plates() -> [[u8; 4]; 4] {
     settings_plates(unpack(S_BG.load(Ordering::Relaxed)), text())
 }
 
@@ -1566,6 +1568,35 @@ pub(crate) fn settings_nav() -> [u8; 4] {
 
 pub(crate) fn settings_body() -> [u8; 4] {
     current_settings_plates()[2]
+}
+
+pub(crate) fn settings_card() -> [u8; 4] {
+    current_settings_plates()[3]
+}
+
+/// 설정 옆 목록 아이콘 판의 색 — 지금 팔레트의 ANSI 색에서 가져와 테마를 따라간다.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum TileHue {
+    /// 색이 뜻을 갖지 않는 곳(앱 일반).
+    Gray,
+    Ansi(usize),
+    /// 두 ANSI 색의 가운데 — 주황(빨강·노랑)·분홍(빨강·자주)처럼 ANSI 에 없는 색.
+    Mix(usize, usize),
+}
+
+/// 색상(hue)만 팔레트에서 받고 채도·밝기는 판에 맞게 세운다 — Dark 처럼 ANSI 가 탁한 팔레트에서 그대로 쓰니
+/// 판이 회색 진흙처럼 가라앉았다(2026-12-15 캡처). 흰 그림이 3:1 이상 읽히도록 마지막에 판만 어둡게 보정해,
+/// 파스텔 팔레트(Catppuccin 등)에서도 그림은 늘 흰색이다.
+pub(crate) fn settings_tile(hue: TileHue) -> [u8; 4] {
+    let ansi = |i: usize| { let [r, g, b] = ansi16(i); [r, g, b, 255] };
+    let fill = match hue {
+        TileHue::Gray => return enforce_contrast_at(lerp(text(), bg(), 0.45), [255, 255, 255, 255], 3.0),
+        TileHue::Ansi(i) => ansi(i),
+        TileHue::Mix(a, b) => lerp(ansi(a), ansi(b), 0.5),
+    };
+    let (h, s, v) = crate::settings::rgb_to_hsv([fill[0], fill[1], fill[2]]);
+    let [r, g, b] = crate::settings::hsv_to_rgb(h, s.max(0.62), v.clamp(0.7, 0.86));
+    enforce_contrast_at([r, g, b, 255], [255, 255, 255, 255], 3.0)
 }
 
 #[derive(Clone, Copy)]
@@ -2659,14 +2690,17 @@ mod settings_surface_tests {
     #[test]
     fn settings_plates_rise_and_keep_text_readable_in_every_builtin_palette() {
         for (key, _, palette) in THEME_PRESETS {
-            let [canvas, nav, body] = settings_plates(palette.bg, palette.text);
-            assert!(luminance(canvas) < luminance(nav) && luminance(nav) < luminance(body), "{key}");
-            let layer = settings_layer_colors(body, palette.text, palette.text_mute);
-            assert!(ratio(palette.text, body) >= 4.5, "{key}");
-            assert!(ratio(enforce_contrast_at(palette.text_dim, body, 4.5), body) >= 4.49, "{key}");
-            assert!(ratio(layer.text_mute, body) >= 4.49, "{key}");
-            for fill in [layer.surface, layer.surface_hover, layer.surface_active] {
-                assert_ne!(fill, body, "{key}");
+            let [canvas, nav, body, card] = settings_plates(palette.bg, palette.text);
+            let rising = [canvas, body, nav, card].map(luminance);
+            assert!(rising.windows(2).all(|pair| pair[0] < pair[1]), "{key}");
+            for plate in [body, nav, card] {
+                let layer = settings_layer_colors(plate, palette.text, palette.text_mute);
+                assert!(ratio(palette.text, plate) >= 4.5, "{key}");
+                assert!(ratio(enforce_contrast_at(palette.text_dim, plate, 4.5), plate) >= 4.49, "{key}");
+                assert!(ratio(layer.text_mute, plate) >= 4.49, "{key}");
+                for fill in [layer.surface, layer.surface_hover, layer.surface_active] {
+                    assert_ne!(fill, plate, "{key}");
+                }
             }
         }
     }

@@ -3935,7 +3935,7 @@ pub(crate) fn picker_relative_position(rect: (f32, f32, f32, f32), point: (f32, 
         ((point.1 - rect.1) / rect.3.max(1.0)).clamp(0.0, 1.0))
 }
 
-fn hsv_to_rgb(h: f32, s: f32, v: f32) -> [u8; 3] {
+pub(crate) fn hsv_to_rgb(h: f32, s: f32, v: f32) -> [u8; 3] {
     let h = h.rem_euclid(360.0) / 60.0;
     let c = v * s;
     let x = c * (1.0 - (h % 2.0 - 1.0).abs());

@@ -2922,6 +2922,26 @@ fn nav_groups_height(groups: usize) -> f32 {
     groups as f32 * NAV_GROUP_H + groups.saturating_sub(1) as f32 * NAV_GROUP_GAP
 }
 
+/// 옆 목록 아이콘 판 색. 메뉴마다 다른 색이라 이름을 읽기 전에 자리를 찾는다.
+fn category_tile(cat: SettingsCat) -> theme::TileHue {
+    use theme::TileHue::{Ansi, Gray, Mix};
+    match cat {
+        SettingsCat::Appearance => Mix(4, 5),
+        SettingsCat::Weather => Ansi(4),
+        SettingsCat::Statusbar => Ansi(6),
+        SettingsCat::Claude => Mix(1, 3),
+        SettingsCat::Students | SettingsCat::Theme => Mix(1, 5),
+        SettingsCat::Accounts => Ansi(4),
+        SettingsCat::Machines => Ansi(2),
+        SettingsCat::Feedback => Ansi(6),
+        SettingsCat::General | SettingsCat::Shell => Gray,
+    }
+}
+
+fn nav_tile_radius(tile: f32) -> f32 {
+    theme::radius_sm().min(tile * 0.3)
+}
+
 fn search_text(value: &str) -> String {
     use unicode_normalization::UnicodeNormalization;
     value.nfc().filter(|ch| !ch.is_whitespace()).flat_map(char::to_lowercase).collect()
@@ -3026,12 +3046,13 @@ pub(crate) fn paint(g: &mut gpu::GpuRenderer, snapshot: &Snapshot) -> PaintOutpu
     // 모든 칸이 같은 판이다. 외형·날씨만 파란 판을 쓰던 때는 옆 목록을 오갈 때마다 바탕색이 바뀌었다(2026-12-01).
     let [canvas, nav_fill, body_fill] = [theme::settings_canvas(), theme::settings_nav(), theme::settings_body()];
     g.rect(outer_x, outer_y, outer_w, outer_h, canvas);
+    g.rect(ax, ay, aw, ah, body_fill);
     if !compact {
-        g.rect(ax, ay, nav_w, ah, nav_fill);
-        g.rect(ax + nav_w, ay, (aw - nav_w).max(0.0), ah, body_fill);
-        g.rect(ax + nav_w - 1.0, ay, 1.0, ah, theme::border());
-    } else {
-        g.rect(ax, ay, aw, ah, body_fill);
+        // 옆 목록은 본문 바탕 위에 뜬 판이다 — 경계선 한 줄로 가르던 때보다 묶음 카드와 같은 말로 읽힌다.
+        let panel = (ax + 6.0, ay + 6.0, nav_w - 8.0, (ah - 12.0).max(0.0));
+        let radius = theme::radius_md() * 1.2;
+        round_rect(g, panel.0, panel.1, panel.2, panel.3, radius, nav_fill);
+        g.round_rect_stroke(panel.0, panel.1, panel.2, panel.3, radius, 1.0, theme::with_alpha(theme::border(), 90));
     }
     let nav_layer = theme::settings_layer(if compact { body_fill } else { nav_fill });
     draw_text(g, ax + 20.0, ay + 18.0, "설정", 13.0, theme::text(), true);
@@ -3071,40 +3092,23 @@ pub(crate) fn paint(g: &mut gpu::GpuRenderer, snapshot: &Snapshot) -> PaintOutpu
         }
         let selected = cat == active;
         let hover = contains(navigation.viewport, snapshot.cursor) && contains(rect, snapshot.cursor);
+        // 색은 아이콘 판이 말하고, 고른 줄은 무채색 판과 굵은 글자로만 가른다 — 강조색 테까지 두르면
+        // 색 판 옆에서 두 색이 다퉜다.
         if selected || hover {
-            round_rect(
-                g,
-                rect.0,
-                rect.1,
-                rect.2,
-                rect.3,
-                crate::native_controls::capsule_radius(rect),
-                if selected {
-                    theme::lerp(theme::surface(), theme::accent(), 0.18)
-                } else {
-                    theme::surface_hover()
-                },
-            );
-            if selected {
-                g.round_rect_stroke(rect.0, rect.1, rect.2, rect.3, crate::native_controls::capsule_radius(rect), 1.0,
-                    theme::with_alpha(theme::accent(), 150));
-            }
+            round_rect(g, rect.0, rect.1, rect.2, rect.3, theme::radius_md(),
+                if selected { theme::surface_active() } else { theme::surface_hover() });
         }
-        g.queue_icon(
-            icon,
-            rect.0 + 10.0,
-            rect.1 + (rect.3 - 14.0) / 2.0,
-            14.0,
-            if selected {
-                theme::text()
-            } else {
-                theme::text_mute()
-            },
-        );
-        let label = fit(g, label, (rect.2 - 40.0).max(0.0), 12.0, selected);
+        let tile = (rect.3 - 10.0).clamp(16.0, 22.0);
+        let tile_x = rect.0 + 6.0;
+        let tile_y = rect.1 + (rect.3 - tile) / 2.0;
+        round_rect(g, tile_x, tile_y, tile, tile, nav_tile_radius(tile), theme::settings_tile(category_tile(cat)));
+        let glyph = (tile * 0.64).round();
+        g.queue_icon(icon, tile_x + (tile - glyph) / 2.0, tile_y + (tile - glyph) / 2.0, glyph, [255, 255, 255, 255]);
+        let label_x = tile_x + tile + 9.0;
+        let label = fit(g, label, (rect.0 + rect.2 - label_x - 8.0).max(0.0), 12.0, selected);
         draw_text(
             g,
-            rect.0 + 32.0,
+            label_x,
             rect.1 + (rect.3 - 12.0) / 2.0 - 1.0,
             &label,
             12.0,
@@ -3186,7 +3190,9 @@ pub(crate) fn paint(g: &mut gpu::GpuRenderer, snapshot: &Snapshot) -> PaintOutpu
         g.pop_clip();
     }
     let view_h = (body_bottom - body_top).max(0.0);
-    g.push_clip(content_x, body_top, content_w, view_h);
+    let card_pad = if compact { 8.0 } else { 12.0 };
+    g.push_clip(content_x - card_pad, body_top, content_w + card_pad * 2.0, view_h);
+    begin_cards(g, content_x, content_w, card_pad);
     let mut y = body_top - snapshot.scroll;
     if appearance && !fixed_preview {
         y += appearance_preview::paint(g, snapshot, &mut hits, &mut caret_rect, content_x, y, content_w, preview_height) + 16.0;
@@ -3287,6 +3293,7 @@ pub(crate) fn paint(g: &mut gpu::GpuRenderer, snapshot: &Snapshot) -> PaintOutpu
             content_w,
         ),
     }
+    end_cards(g);
     g.pop_clip();
     let content_h = (y + snapshot.scroll - body_top + 18.0).max(view_h);
     if input_footer {
@@ -3601,9 +3608,12 @@ fn shell_dropdown(g: &mut gpu::GpuRenderer, s: &Snapshot, hits: &mut Vec<Hit>, x
 fn appearance_section(g: &mut gpu::GpuRenderer, x: f32, y: &mut f32, section: SettingsCat) {
     let (title, icon, _) = category_meta(section);
     *y += 10.0;
-    g.queue_icon(icon, x, *y + 13.0, 18.0, theme::accent());
-    draw_text(g, x + 27.0, *y + 14.0, title, 14.0, theme::text(), true);
+    let tile = 22.0;
+    round_rect(g, x, *y + 11.0, tile, tile, nav_tile_radius(tile), theme::settings_tile(category_tile(section)));
+    g.queue_icon(icon, x + 4.0, *y + 15.0, 14.0, [255, 255, 255, 255]);
+    draw_text(g, x + 32.0, *y + 14.0, title, 14.0, theme::text(), true);
     *y += 44.0;
+    open_card(g, Some(*y));
 }
 
 fn paint_appearance(
@@ -6664,11 +6674,67 @@ fn category_meta(cat: SettingsCat) -> (&'static str, &'static str, &'static str)
     }
 }
 
-/// 묶음 제목. 목업의 `.group h2` — 작은 흐림 글자 하나. 부르는 쪽이 이어서
-/// 54 를 더하므로 제목은 그 아래쪽(첫 행 바로 위)에 앉힌다. 설명은 행마다
-/// 붙는 보조글로 옮겨 가고 여기선 그리지 않는다(2026-09-10 「카드 다 제거하고 플랫하게」).
+/// 묶음 제목. 부르는 쪽이 이어서 54 를 더하므로 제목은 그 아래쪽(첫 행 위)에 앉히고,
+/// 그 아래 행들은 한 장의 묶음 카드에 올린다. 설명은 행마다 붙는 보조글로 옮겨 가고 여기선 그리지 않는다.
 fn section_title(g: &mut gpu::GpuRenderer, x: f32, y: f32, title: &str, _desc: &str) {
-    draw_text(g, x, y + 30.0, title, 11.0, theme::text_dim(), false);
+    close_card(g);
+    draw_text(g, x, y + 26.0, title, 12.0, theme::text(), true);
+    open_card(g, Some(y + 54.0));
+}
+
+/// 묶음 카드. 2026-09-10 「카드 다 제거하고 플랫하게」로 행을 본문에 바로 깔았다가, Rex 설정과 나란히 본 뒤
+/// 「설정색이나 그런거 비슷하게 가져오자」(2026-12-15)로 묶음마다 한 단 떠 있는 판을 되살렸다. 판은 글자 열보다
+/// `pad` 만큼 바깥으로 나가 행 글자와 묶음 제목이 한 세로선에 선다. 크기는 행을 다 그려야 알아서
+/// 자리만 먼저 잡고(`reserve_chrome`) 닫을 때 채운다. 카드가 열려 있는 동안 조작은 카드 판 기준 색을 읽는다.
+struct SectionCard {
+    slot: usize,
+    top: Option<f32>,
+    rows: Vec<Rect>,
+    _layer: theme::SettingsLayer,
+}
+
+thread_local! {
+    static CARD_COLUMN: std::cell::Cell<Option<(f32, f32, f32)>> = const { std::cell::Cell::new(None) };
+    static SECTION_CARD: std::cell::RefCell<Option<SectionCard>> = const { std::cell::RefCell::new(None) };
+}
+
+/// 본문 열에서 카드를 쓰기 시작한다. 제목 없이 시작하는 행(앱 일반의 판 줄 등)도 한 장에 올린다.
+fn begin_cards(g: &mut gpu::GpuRenderer, x: f32, w: f32, pad: f32) {
+    SECTION_CARD.with(|card| card.borrow_mut().take());
+    CARD_COLUMN.with(|column| column.set(Some((x, w, pad))));
+    open_card(g, None);
+}
+
+fn end_cards(g: &mut gpu::GpuRenderer) {
+    close_card(g);
+    CARD_COLUMN.with(|column| column.set(None));
+}
+
+fn open_card(g: &mut gpu::GpuRenderer, top: Option<f32>) {
+    if CARD_COLUMN.with(|column| column.get()).is_none() { return; }
+    close_card(g);
+    let slot = g.reserve_chrome();
+    let layer = theme::settings_layer(theme::settings_card());
+    SECTION_CARD.with(|card| *card.borrow_mut() = Some(SectionCard { slot, top, rows: Vec::new(), _layer: layer }));
+}
+
+/// 열린 카드에 행 하나를 싣는다. 실었으면 행 밑줄은 카드가 닫을 때 행 사이에만 긋는다.
+fn card_row(rect: Rect) -> bool {
+    SECTION_CARD.with(|card| card.borrow_mut().as_mut().map(|card| card.rows.push(rect)).is_some())
+}
+
+fn close_card(g: &mut gpu::GpuRenderer) {
+    let Some(card) = SECTION_CARD.with(|card| card.borrow_mut().take()) else { return };
+    let Some((x, w, pad)) = CARD_COLUMN.with(|column| column.get()) else { return };
+    let (Some(first), Some(last)) = (card.rows.first(), card.rows.last()) else { return };
+    // 위아래는 첫 행 윗변·끝 행 밑변 — 행 안 여백이 카드 안쪽이다. 6px 를 더 두니 바로 뒤에 붙는 단추를 카드가 덮었다.
+    let top = card.top.map_or(first.1, |top| top.min(first.1));
+    let bottom = last.1 + last.3;
+    let radius = theme::radius_md() * 1.2;
+    g.fill_reserved(card.slot, (x - pad, top, w + pad * 2.0, bottom - top), radius, theme::settings_card());
+    for row in &card.rows[..card.rows.len() - 1] {
+        g.rect(row.0, row.1 + row.3 - 1.0, row.2, 1.0, theme::with_alpha(theme::border(), 45));
+    }
 }
 
 /// 플랫 행 하나: 왼쪽 이름(+보조글), 아래 얇은 선. 조작은 부르는 쪽이 오른쪽에 얹는다.
@@ -6686,7 +6752,9 @@ fn flat_row(g:&mut gpu::GpuRenderer,x:f32,y:f32,w:f32,label:&str,hint:&str,text_
         draw_text(g,x+inset,y+9.0,&label,13.0,theme::text(),false);
         draw_text(g,x+inset,y+28.0,&hint,11.0,theme::text_dim(),false);
     }
-    g.rect(x+inset,y+ROW_H-1.0,(w-inset*2.0).max(0.0),1.0,theme::with_alpha(theme::border(),45));
+    if !card_row(rect) {
+        g.rect(x+inset,y+ROW_H-1.0,(w-inset*2.0).max(0.0),1.0,theme::with_alpha(theme::border(),45));
+    }
     rect
 }
 
@@ -6834,7 +6902,9 @@ fn toggle_row_hint(
     let rect=(x,*y,w,height);let ty=*y+(height-text_h)/2.0;
     for(i,(line,_))in labels.iter().enumerate(){draw_text(g,x+inset,ty+i as f32*20.0,line,13.0,theme::text(),false);}
     for(i,(line,_))in hints.iter().enumerate(){draw_text(g,x+inset,ty+labels.len() as f32*20.0+i as f32*18.0,line,11.0,theme::text_dim(),false);}
-    g.rect(x+inset,*y+height-1.0,(w-inset*2.0).max(0.0),1.0,theme::with_alpha(theme::border(),45));
+    if !card_row(rect) {
+        g.rect(x+inset,*y+height-1.0,(w-inset*2.0).max(0.0),1.0,theme::with_alpha(theme::border(),45));
+    }
     let hover = contains(rect, s.cursor);
     let toggle = (x + w - inset - 44.0, *y + (height - 26.0) / 2.0, 44.0, 26.0);
     let (fill, line, _) = crate::native_controls::settings_button_colors(
