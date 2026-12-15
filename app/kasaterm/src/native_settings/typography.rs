@@ -15,6 +15,9 @@ pub(super) fn paint(
         return;
     }
 
+    toggle_row_hint(g, s, hits, x, y, w, "합자", "글꼴이 지원하는 ->, != 같은 글자 조합을 이어서 그립니다.",
+        prefs.ligatures, apply(Change::Ligatures(!prefs.ligatures)));
+
     if let Some(face) = prefs.selected_face(&s.terminal_faces) {
         let styles: Vec<_> = s.terminal_faces.iter().map(|item| (
             item.style.as_str(), item.style == face.style, apply(Change::Face(item.style.clone())),

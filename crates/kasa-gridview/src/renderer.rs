@@ -6,6 +6,10 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use anyhow::{Context, Result};
+mod ligatures;
+pub use ligatures::LigatureOverlays;
+use ligatures::LigatureCache;
+
 use kasa_cells::pipeline::CellInstance;
 use kasa_cells::{Atlas, AtlasEntry, GlyphKey, Pipeline, Shaper};
 use kasa_screen::Cell;
@@ -104,6 +108,8 @@ pub struct GridRenderer {
     pub atlas: Atlas,
     /// 격자 글꼴(font=0).
     pub shaper: Shaper,
+    ligatures_enabled: bool,
+    ligature_cache: Option<LigatureCache>,
     pub bind_group: wgpu::BindGroup,
     pub font_size_px: u32,
     pub cell_w: f32,
@@ -548,6 +554,8 @@ impl GridRenderer {
             pipeline,
             atlas,
             shaper,
+            ligatures_enabled: false,
+            ligature_cache: None,
             bind_group,
             font_size_px,
             cell_w: cell_w / scale,
@@ -751,12 +759,16 @@ impl GridRenderer {
     pub fn set_typography(&mut self, typography: Typography) {
         if self.typography != typography {
             self.typography = typography;
+            if let Some(cache) = self.ligature_cache.as_mut() {
+                cache.style = (typography.bold, typography.italic);
+            }
             self.pane_cells.clear();
         }
     }
 
     pub fn replace_shaper(&mut self, shaper: Shaper) {
         self.shaper = shaper;
+        self.refresh_ligature_cache();
         self.pane_cells.clear();
         self.atlas.request_reset();
     }
@@ -1994,6 +2006,7 @@ impl GridRenderer {
         let mut glyphs = Vec::new();
         self.pane_glyphs(&PaneSlot {
             rows,
+            ligature_overlays: Some(&LigatureOverlays::default()),
             origin_px: (origin.0 * self.scale, origin.1 * self.scale),
             font_scale,
             text_opacity: 100,
@@ -2012,6 +2025,7 @@ impl GridRenderer {
             font_scale: pane.font_scale,
             text_opacity: pane.text_opacity,
             links: pane.links.clone(),
+            ligature_overlays: self.ligature_cache.as_ref().and(pane.ligature_overlays).cloned(),
             default_fg: pane.default_fg,
             source: pane.source,
             selection: pane.selection,
@@ -2082,14 +2096,21 @@ impl GridRenderer {
         let mut mapped = HashMap::new();
         for (r, row) in pane.rows.iter().enumerate() {
             probe_cell_row(r, row, pane.text_opacity < 100, pane.font_scale);
-            let selection = pane.selection.and_then(|(selection, style)| {
-                style.foreground.map(|fg| (selection.row_range(r, row.len()), fg))
+            let selected = pane.selection.map(|(selection, _)| selection.row_range(r, row.len()));
+            let selection = selected.as_ref().zip(pane.selection.and_then(|(_, style)| style.foreground));
+            let shaped = self.ligature_cache.as_mut().zip(pane.ligature_overlays).map(|(cache, overlays)| {
+                cache.row(&self.shaper, row, r as u16, overlays, selected.as_ref(), &pane.links)
             });
+            let mut ligatures = shaped.as_deref().unwrap_or_default().iter().peekable();
+            let mut ligature_end = 0;
             // Right edge of the last glyph painted on this row. A blank
             // cell an oversized neighbour already spilled into is not free
             // room any more, so `fit_cell_glyph` is told about it.
             let mut glyph_right = f32::NEG_INFINITY;
             for (col, cell) in row.iter().enumerate() {
+                if col < ligature_end {
+                    continue;
+                }
                 let adapted = crate::palette::adapt_to_viewer(cell, pane.source.as_ref());
                 let cell = adapted.as_ref();
                 // Blanks contribute no glyph.
@@ -2156,6 +2177,22 @@ impl GridRenderer {
                     fg = LINK_BLUE;
                 }
                 fg[3] = apply_text_opacity(fg[3], pane.text_opacity);
+                if ligatures.peek().is_some_and(|liga| liga.columns.start == col) {
+                    let liga = ligatures.next().unwrap();
+                    let span = liga.columns.len() as f32 * cell_w_px;
+                    let baseline = cell_y + cell_h_px * 0.78;
+                    let drawn = self.ligature_cache.as_mut().and_then(|cache| {
+                        cache.draw(
+                            (&mut self.atlas, &self.device, &self.queue, &self.shaper),
+                            out, liga, pane_size_px, (cell_x, baseline), span, srgb_rgba_to_linear(fg),
+                        )
+                    });
+                    if let Some(right) = drawn {
+                        glyph_right = right;
+                        ligature_end = liga.columns.end;
+                        continue;
+                    }
+                }
                 let icon = is_icon_codepoint(ch as u32);
                 if icon {
                     // Ghostty-style fit-to-cell, done CRISP: scale
@@ -2797,6 +2834,7 @@ struct PaneLook {
     font_scale: f32,
     text_opacity: u8,
     links: Vec<crate::CellSpan>,
+    ligature_overlays: Option<LigatureOverlays>,
     default_fg: [u8; 4],
     source: Option<crate::palette::SourcePalette>,
     selection: Option<(crate::overlay::Selection, crate::overlay::SelectionStyle)>,
@@ -2809,6 +2847,7 @@ struct PaneLook {
 
 pub struct PaneSlot<'a> {
     pub rows: &'a [Vec<Cell>],
+    pub ligature_overlays: Option<&'a LigatureOverlays>,
     /// Pane top-left in physical pixels.
     pub origin_px: (f32, f32),
     /// Per-pane font multiplier. The shared cell metric (`cell_w`/`cell_h`)

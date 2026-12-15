@@ -3068,7 +3068,7 @@ fn category_matches(cat: SettingsCat, query: &str) -> bool {
             "appearance color cursor scale pane padding tabs focus autobalance undo ",
             "창 투명도 불투명 블러 배경 window transparency opacity blur acrylic backdrop brightness ",
             "터미널 고급 가변 굵기 합성 가짜 글자 간격 자간 줄 높이 줄간격 기울임 굵게 대체 글꼴 확장 ANSI 테마 색 ",
-            "typography line height letter spacing font style weight italic bold fallback palette text ",
+            "typography line height letter spacing font style weight italic bold fallback palette text 합자 리거처 ligatures ",
             "깜빡임 속도 굵기 부드러운 이동 강제 선택 글자색 바탕색 복사 모서리 반짝임 blink selection foreground background copy movement",
         ),
         SettingsCat::Statusbar => "하단 상태줄 상태바 사용량 cpu 메모리 계정 표시 statusbar usage memory",
@@ -8341,7 +8341,7 @@ mod tests {
     #[test]
     fn settings_search_accepts_korean_aliases_and_multiple_terms() {
         assert!(category_matches(SettingsCat::Appearance, "폰트"));
-        for keyword in ["가변 글꼴 굵기", "줄 높이", "글자 간격", "대체 글꼴", "확장 테마 팔레트", "letter spacing"] {
+        for keyword in ["가변 글꼴 굵기", "줄 높이", "글자 간격", "대체 글꼴", "확장 테마 팔레트", "letter spacing", "합자", "ligatures"] {
             assert!(category_matches(SettingsCat::Appearance, keyword), "{keyword}");
         }
         assert!(category_matches(SettingsCat::Appearance, "기기 아이콘"));

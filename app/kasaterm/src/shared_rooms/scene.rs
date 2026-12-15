@@ -213,7 +213,7 @@ fn paint_reader(g: &mut gpu::GpuRenderer, state: &mut State, rect: Rect) {
     }
     g.push_clip(rect.0, rect.1, rect.2, rect.3);
     let scale = g.scale();
-    g.draw_cells(&[gpu::PaneSlot { rows: &rows,
+    g.draw_cells(&[gpu::PaneSlot { rows: &rows, ligature_overlays: None,
         origin_px: (rect.0 * scale, (rect.1 - reader.scroll % ch) * scale),
         font_scale: 1.0, text_opacity: 100, links: Vec::new(), default_fg: theme::text(), source: None, selection: None }]);
     for (i, line) in reader.cache.lines.iter().skip(start).take(count).enumerate() {

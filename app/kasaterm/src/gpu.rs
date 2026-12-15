@@ -358,6 +358,7 @@ impl GpuRenderer {
             }
         }
         grid.set_typography(terminal_text.geometry());
+        grid.set_ligatures(terminal_text.ligatures);
         grid.set_font_size(font_size_logical);
         grid.palette = crate::cells::terminal_palette(&terminal_text);
         // Markdown body font — a proportional gothic. Falls back to the primary
@@ -439,6 +440,7 @@ impl GpuRenderer {
             }
         }
         self.grid.set_typography(text.geometry());
+        self.grid.set_ligatures(text.ligatures);
         self.grid.palette = crate::cells::terminal_palette(&text);
         self.terminal_text = text;
     }

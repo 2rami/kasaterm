@@ -15,7 +15,7 @@ pub mod renderer;
 pub use cursor::{cursor_primitives, CursorPrimitives, CursorQuad, CursorShape};
 pub use geometry::{block_rects, box_line_rects};
 pub use palette::{adapt_to_viewer, Palette, SourcePalette};
-pub use renderer::{GridFonts, GridRenderer, PaneSlot};
+pub use renderer::{GridFonts, GridRenderer, LigatureOverlays, PaneSlot};
 
 /// 한 행 안의 셀 구간 `col_start..col_end`(끝 미포함). 칸 위에 밑줄을 긋는 링크 범위에 쓴다.
 #[derive(Debug, Clone, PartialEq)]

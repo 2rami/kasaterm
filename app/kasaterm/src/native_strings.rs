@@ -276,6 +276,8 @@ fn english(value: &str) -> Option<&'static str> {
         "글자에 테마 색 적용" => "Use theme colors for text",
         "RGB와 확장 글자색을 가까운 테마 색으로 바꿉니다." => "Map RGB and extended text colors to the nearest theme color.",
         "글자와 배율" => "Text and zoom",
+        "합자" => "Ligatures",
+        "글꼴이 지원하는 ->, != 같은 글자 조합을 이어서 그립니다." => "Join character sequences like -> and != when the font supports them.",
         "터미널 글자 크기" => "Terminal font size",
         "칸 머리" => "Pane header",
         "상단바" => "Bar",

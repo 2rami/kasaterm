@@ -34,6 +34,7 @@ impl Styles {
 pub(crate) struct Preferences {
     pub(crate) line_height: i32,
     pub(crate) letter_spacing: i32,
+    pub(crate) ligatures: bool,
     pub(crate) style: Option<String>,
     pub(crate) weight: Option<f32>,
     pub(crate) styles: Styles,
@@ -68,6 +69,7 @@ impl Preferences {
         Self {
             line_height: number("line_height", 100, &LINE_HEIGHT),
             letter_spacing: number("letter_spacing", 0, &LETTER_SPACING),
+            ligatures: toggle("terminal_ligatures", false),
             style: settings["font_style"].as_str().map(str::to_owned),
             weight: settings["font_weight"].as_f64().map(|weight| weight as f32).filter(|weight| weight.is_finite()),
             styles,
@@ -159,6 +161,7 @@ impl Preferences {
 pub(crate) enum Change {
     LineHeight(i32),
     LetterSpacing(i32),
+    Ligatures(bool),
     Face(String),
     Weight(i32),
     Styles(Styles),
@@ -188,6 +191,7 @@ impl Change {
         let (key, value) = match self {
             Self::LineHeight(value) => ("line_height", json!(value)),
             Self::LetterSpacing(value) => ("letter_spacing", json!(value)),
+            Self::Ligatures(on) => ("terminal_ligatures", json!(on)),
             Self::Face(name) => {
                 settings["font_weight"] = Value::Null;
                 ("font_style", json!(name))
@@ -222,6 +226,18 @@ impl Change {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ligatures_are_opt_in_and_preserve_character_spacing() {
+        let mut settings = json!({"letter_spacing": 2});
+        assert!(!Preferences::from_settings(&settings).ligatures);
+        Change::Ligatures(true).update(&mut settings);
+        let enabled = Preferences::from_settings(&settings);
+        assert!(enabled.ligatures);
+        assert_eq!(enabled.letter_spacing, 2);
+        Change::Ligatures(false).update(&mut settings);
+        assert!(!Preferences::from_settings(&settings).ligatures);
+    }
 
     #[test]
     fn settings_keep_defaults_and_reorder_only_the_selected_family() {

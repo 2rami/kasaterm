@@ -6,6 +6,9 @@ use swash::scale::{Render, ScaleContext, Source, StrikeWith};
 use swash::zeno::Format;
 use swash::FontRef;
 
+mod ligatures;
+pub use ligatures::{Ligature, LigatureGlyph, LigatureShaper};
+
 /// Backing storage for one font face. `Mapped` is the common case — the
 /// font file is mmap'd, so only the table/glyph pages swash actually touches
 /// become resident (a 180MB color-emoji font costs ~0 RSS until an emoji is
@@ -44,6 +47,49 @@ fn map_font(path: &str, index: u32) -> Option<FontData> {
     let mmap = unsafe { memmap2::Mmap::map(&file).ok()? };
     FontRef::from_index(&mmap[..], index as usize)?;
     Some(FontData::Mapped(mmap))
+}
+
+struct StyledFace<'a> {
+    font: FontRef<'a>,
+    weight: Option<f32>,
+    real_bold: bool,
+    real_italic: bool,
+}
+
+fn styled_face<'a, T>(
+    regular: &'a (FontData, u32),
+    [bold_italic, bold_face, italic_face]: [Option<&'a (FontData, u32)>; 3],
+    (bold, italic): (bool, bool),
+    slot: usize,
+    variation_weight: Option<f32>,
+    mut select: impl FnMut(FontRef<'a>) -> Option<T>,
+) -> Option<(StyledFace<'a>, T)> {
+    for (enabled, face, designed_bold, designed_italic) in [
+        (bold && italic, bold_italic, true, true),
+        (bold, bold_face, true, false),
+        (italic, italic_face, false, true),
+        (true, Some(regular), false, false),
+    ] {
+        if !enabled {
+            continue;
+        }
+        let Some((data, index)) = face else { continue };
+        let Some(font) = FontRef::from_index(data.as_slice(), *index as usize) else { continue };
+        let Some(selected) = select(font) else { continue };
+        let attrs = font.attributes();
+        let mut weight = if slot == 0 && !designed_bold { variation_weight } else { None };
+        if let Some(axis) = font.variations().find_by_tag(swash::tag_from_bytes(b"wght")) {
+            let base = weight.unwrap_or_else(|| axis.default_value());
+            if bold && !designed_bold && axis.max_value() > base {
+                weight = Some((base + 250.0).max(700.0).min(axis.max_value()));
+            }
+        }
+        let real_bold = designed_bold || attrs.weight().0 >= 700
+            || (bold && weight.is_some_and(|w| w > variation_weight.unwrap_or(attrs.weight().0 as f32)));
+        let real_italic = designed_italic || attrs.style() != swash::Style::Normal;
+        return Some((StyledFace { font, weight, real_bold, real_italic }, selected));
+    }
+    None
 }
 
 pub struct Shaper {
@@ -521,37 +567,16 @@ impl Shaper {
             if !Self::accepts(&self.text_faces, slot, ch) {
                 return None;
             }
-            let variants = [
-                (bold && italic, self.bold_italic_faces.get(slot), true, true),
-                (bold, self.bold_faces.get(slot), true, false),
-                (italic, self.italic_faces.get(slot), false, true),
-                (true, Some(regular), false, false),
-            ];
-            for (enabled, face, designed_bold, designed_italic) in variants {
-                if !enabled {
-                    continue;
-                }
-                let Some((data, index)) = face else { continue };
-                let Some(font) = FontRef::from_index(data.as_slice(), *index as usize) else { continue };
-                let glyph = font.charmap().map(ch);
-                if glyph == 0 {
-                    continue;
-                }
-                let attrs = font.attributes();
-                let mut weight = if slot == 0 && !designed_bold { variation_weight } else { None };
-                if let Some(axis) = font.variations().find_by_tag(swash::tag_from_bytes(b"wght")) {
-                    let base = weight.unwrap_or_else(|| axis.default_value());
-                    if bold && !designed_bold && axis.max_value() > base {
-                        weight = Some((base + 250.0).max(700.0).min(axis.max_value()));
-                    }
-                }
-                let real_bold = designed_bold || attrs.weight().0 >= 700
-                    || (bold && weight.is_some_and(|w| w > variation_weight.unwrap_or(attrs.weight().0 as f32)));
-                let real_italic = designed_italic || attrs.style() != swash::Style::Normal;
-                let advance = font.glyph_metrics(&weight_coords(font, weight)).scale(size_px).advance_width(glyph);
-                return Some((slot, font, glyph, advance, weight, real_bold, real_italic));
-            }
-            None
+            let (StyledFace { font, weight, real_bold, real_italic }, glyph) = styled_face(
+                regular,
+                [self.bold_italic_faces.get(slot), self.bold_faces.get(slot), self.italic_faces.get(slot)],
+                (bold, italic), slot, variation_weight, |font| {
+                    let glyph = font.charmap().map(ch);
+                    (glyph != 0).then_some(glyph)
+                },
+            )?;
+            let advance = font.glyph_metrics(&weight_coords(font, weight)).scale(size_px).advance_width(glyph);
+            Some((slot, font, glyph, advance, weight, real_bold, real_italic))
         }).collect();
         if candidates.is_empty() {
             if std::env::var_os("KASATERM_FONT_DEBUG").is_some() {

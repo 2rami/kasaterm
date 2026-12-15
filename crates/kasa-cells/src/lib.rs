@@ -31,4 +31,4 @@ pub mod shaper;
 
 pub use atlas::{Atlas, AtlasEntry, GlyphKey};
 pub use pipeline::{CellInstance, Pipeline};
-pub use shaper::{Rasterized, Shaper};
+pub use shaper::{Ligature, LigatureGlyph, LigatureShaper, Rasterized, Shaper};

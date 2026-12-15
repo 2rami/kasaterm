@@ -210,7 +210,14 @@ pub(super) fn paint_shell_panel(g: &mut gpu::GpuRenderer, s: &Snapshot, hits: &m
                 clipped = lines.iter().map(|line| line[..line.len().min(cols as usize)].to_vec()).collect::<Vec<_>>();
                 clipped.as_slice()
             } else { lines };
+            let mut ligature_overlays = kasa_gridview::LigatureOverlays::default();
+            if let Some((row, col)) = shell.cursor.filter(|_| shell.focused) {
+                if (first..end).contains(&usize::from(row)) && col < cols {
+                    ligature_overlays.block(row - first as u16, col, col.saturating_add(1));
+                }
+            }
             g.draw_cells(&[gpu::PaneSlot {
+                ligature_overlays: Some(&ligature_overlays),
                 rows: lines, origin_px: (body.0 * scale, (body.1 + first as f32 * ch) * scale),
                 font_scale: 1.0, text_opacity: 100, links: Vec::new(), default_fg: ink, source: None, selection: None,
             }]);

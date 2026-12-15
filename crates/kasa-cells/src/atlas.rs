@@ -29,7 +29,7 @@
 use std::collections::HashMap;
 use std::hash::{BuildHasherDefault, Hasher};
 
-use crate::shaper::Shaper;
+use crate::shaper::{LigatureShaper, Shaper};
 
 /// 글자 열쇠 전용 해시(FxHash 와 같은 곱셈 섞기). 그릴 때마다 칸 글자 수만큼(3840x1600 한 장에 2만 번 남짓)
 /// 찾는데, 기본 SipHash 는 하나하나가 열쇠보다 무거웠다. 열쇠는 이 프로세스가 지은 작은 정수 묶음이라
@@ -79,6 +79,14 @@ pub struct GlyphKey {
     pub font: u8,
 }
 
+#[derive(Debug, Clone, Copy, Hash, PartialEq, Eq)]
+pub struct LigatureGlyphKey {
+    pub id: u16,
+    pub size_px: u32,
+    pub bold: bool,
+    pub italic: bool,
+}
+
 #[derive(Debug, Clone, Copy)]
 pub struct AtlasEntry {
     /// UV rectangle in the atlas, 0..1.
@@ -107,6 +115,7 @@ pub struct Atlas {
     cursor_y: u32,
     shelf_h: u32,
     cache: GlyphMap,
+    ligature_cache: HashMap<(u64, LigatureGlyphKey), Option<AtlasEntry>>,
     texture: wgpu::Texture,
     view: wgpu::TextureView,
     sampler: wgpu::Sampler,
@@ -193,6 +202,7 @@ impl Atlas {
             cursor_y: 0,
             shelf_h: 0,
             cache: GlyphMap::default(),
+            ligature_cache: HashMap::new(),
             texture,
             view,
             sampler,
@@ -320,6 +330,7 @@ impl Atlas {
     pub fn reset(&mut self) {
         self.generation += 1;
         self.cache.clear();
+        self.ligature_cache.clear();
         self.cursor_x = 2;
         self.cursor_y = 0;
         self.shelf_h = 2;
@@ -340,11 +351,11 @@ impl Atlas {
 
     /// Live glyph count — diagnostics for the atlas-pressure log.
     pub fn len(&self) -> usize {
-        self.cache.len()
+        self.cache.len() + self.ligature_cache.len()
     }
 
     pub fn is_empty(&self) -> bool {
-        self.cache.is_empty()
+        self.cache.is_empty() && self.ligature_cache.is_empty()
     }
 
     /// Look up a glyph; bake it if it isn't in the cache yet. `None` means
@@ -383,6 +394,34 @@ impl Atlas {
                 None
             }
         }
+    }
+
+    /// Glyph IDs belong to the terminal face for this style, separately
+    /// from the codepoint and UI-font caches.
+    pub fn get_or_bake_ligature(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        shaper: &Shaper,
+        ligatures: &mut LigatureShaper,
+        key: LigatureGlyphKey,
+    ) -> Option<AtlasEntry> {
+        let cache_key = (ligatures.face_key(key.bold, key.italic).value(), key);
+        if let Some(entry) = self.ligature_cache.get(&cache_key) {
+            return *entry;
+        }
+        let render_px = (key.size_px * self.oversample.max(1)) as f32;
+        let Some(raster) = ligatures.rasterize_ligature(shaper, key.id, render_px, key.bold, key.italic) else {
+            self.ligature_cache.insert(cache_key, None);
+            return None;
+        };
+        let entry = self.upload(device, queue, &raster);
+        if let Some(entry) = entry {
+            self.ligature_cache.insert(cache_key, Some(entry));
+        } else {
+            self.full_this_frame = true;
+        }
+        entry
     }
 
     fn try_place(&mut self, w: u32, h: u32) -> Option<(u32, u32)> {

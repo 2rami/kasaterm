@@ -712,8 +712,18 @@ impl App {
         match composition {
             Some(c) => {
                 // origin_px 는 물리 px(draw_cells 규약), 커서 rect 은 논리 px(gpu.rect 규약).
+                let mut ligature_overlays = kasa_gridview::LigatureOverlays::default();
+                if t.gpu.ligatures_active() {
+                    ligature_overlays.block_images(&c.inline_slots, (cell_left, cell_top), (cw, ch), c.rows.len());
+                    if let Some((row, col, visible, _, width)) = cursor {
+                        let preedit_width = kasa_gridview::renderer::cell_cols(&t.preedit) as u16;
+                        let width = if visible && focused { width.max(preedit_width) } else { preedit_width };
+                        ligature_overlays.block(row as u16, col as u16, (col as u16).saturating_add(width));
+                    }
+                }
                 let slot = gpu::PaneSlot {
                     rows: &c.rows,
+                    ligature_overlays: Some(&ligature_overlays),
                     origin_px: (cell_left * scale, cell_top * scale),
                     font_scale: 1.0,
                     text_opacity: 100,

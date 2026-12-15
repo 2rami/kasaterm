@@ -1329,19 +1329,31 @@ impl App {
             SettingsAction::TerminalFont(family) => {
                 self.native_onboarding_action(crate::native_onboarding::Action::Font(family));
             }
-            SettingsAction::TerminalText(change) => match change.save() {
-                Err(error) => self.set_toast(error),
-                Ok(text) => {
-                    if let Some(view) = self.settings_window.as_mut() {
-                        view.gpu.apply_terminal_text(text.clone());
+            SettingsAction::TerminalText(change) => {
+                let ligatures_only = matches!(change, crate::terminal_text::Change::Ligatures(_));
+                match change.save() {
+                    Err(error) => self.set_toast(error),
+                    Ok(text) => {
+                        let ligatures = text.ligatures;
+                        if let Some(view) = self.settings_window.as_mut() {
+                            view.gpu.apply_terminal_text(text.clone());
+                        }
+                        if let Some(gpu) = self.gpu.as_mut() {
+                            gpu.apply_terminal_text(text);
+                        }
+                        if ligatures_only {
+                            self.settings_request_redraw();
+                            for terminal in &mut self.aux.terminals {
+                                terminal.gpu.set_ligatures(ligatures);
+                                terminal.window.request_redraw();
+                            }
+                        } else {
+                            self.apply_effective_scale();
+                        }
+                        self.repaint_all();
                     }
-                    if let Some(gpu) = self.gpu.as_mut() {
-                        gpu.apply_terminal_text(text);
-                    }
-                    self.apply_effective_scale();
-                    self.repaint_all();
                 }
-            },
+            }
             SettingsAction::MinContrast(label) => {
                 let v = theme::CONTRAST_PRESETS
                     .iter()

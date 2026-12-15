@@ -709,8 +709,13 @@ impl App {
             })
             .collect();
         let g = self.gpu.as_mut()?;
+        let mut ligature_overlays = kasa_gridview::LigatureOverlays::default();
+        if g.ligatures_active() {
+            ligature_overlays.block_images(&inline, (0.0, 0.0), cell, snap.len());
+        }
         let slot = gpu::PaneSlot {
             rows: &snap,
+            ligature_overlays: Some(&ligature_overlays),
             origin_px: (0.0, 0.0),
             font_scale: fs,
             text_opacity: 100,
@@ -784,6 +789,7 @@ impl App {
         let preview_window_id = window.id();
         let win_size = window.inner_size();
         let win_px = (win_size.width as f32, win_size.height as f32);
+        let ligatures_active = self.gpu.as_ref().is_some_and(|g| g.ligatures_active());
         // URL under the mouse right now (pane id + cell range). Hovering it
         // draws a blue underline; computed before the workspace lock below so
         // it doesn't re-enter it. None when the cursor isn't over a link.
@@ -796,6 +802,8 @@ impl App {
         // (matches the sugarloaf path's design).
         struct PaneSlot {
             rows: Arc<Vec<Vec<GridCell>>>,
+            ligature_overlays: kasa_gridview::LigatureOverlays,
+            active: bool,
             origin_px: (f32, f32),
             text_opacity: u8,
             font_scale: f32,
@@ -1024,7 +1032,7 @@ impl App {
         let mut weather_focus: Option<String> = None;
         let mut weather_guard: Option<[f32; 4]> = None;
         let mut preedit_cursor = None;
-        let (slots, headers, footer_slots, agents_view_panes, mirror_claude_panes): (
+        let (mut slots, headers, footer_slots, agents_view_panes, mirror_claude_panes): (
             Vec<PaneSlot>,
             Vec<HeaderInfo>,
             Vec<(String, f32, f32, f32, f32)>,
@@ -1290,6 +1298,13 @@ impl App {
                         }
                     }
                 }
+                let mut ligature_overlays = kasa_gridview::LigatureOverlays::default();
+                if ligatures_active {
+                    let cell = (self.cell.w * pane_font_scale, self.cell.h * pane_font_scale);
+                    ligature_overlays.block_images(
+                        &composition.inline_slots, (body_left, body_top), cell, composed.len(),
+                    );
+                }
                 inline_slots.extend(composition.inline_slots);
                 kasa_logo_slots.extend(composition.kasa_logo_slots);
                 title_outline_slots.extend(composition.title_outline_slots);
@@ -1305,6 +1320,8 @@ impl App {
                     .unwrap_or_default();
                 slots.push(PaneSlot {
                     rows: composed,
+                    ligature_overlays,
+                    active: active_id.as_deref() == Some(id.as_str()),
                     origin_px,
                     // Unfocused panes dim their text only (no box veil). Single
                     // un-split pane is never dimmed.
@@ -1652,19 +1669,6 @@ impl App {
         // re-borrows self while g is held.
 
         crate::turn_probe::frame_mark(0);
-        let slot_views: Vec<gpu::PaneSlot<'_>> = slots
-            .iter()
-            .map(|s| gpu::PaneSlot {
-                rows: &s.rows,
-                origin_px: s.origin_px,
-                text_opacity: s.text_opacity,
-                font_scale: s.font_scale,
-                links: s.links.clone(),
-                default_fg: s.default_fg,
-                source: s.source,
-                selection: s.selection.map(|selection| (selection, self.terminal_prefs.selection_style())),
-            })
-            .collect();
         // Recompute the inline suggestion against the freshly-applied
         // grid before snapshotting it into the overlay.
         self.update_suggestion();
@@ -1697,6 +1701,45 @@ impl App {
         } else {
             effects.cursor.reset();
         }
+        if ligatures_active {
+            if let Some(slot) = slots.iter_mut().find(|slot| slot.active) {
+                let breaks = &mut slot.ligature_overlays;
+                if overlay.cursor_visible {
+                    let draw_start = overlay.cursor_draw_col.floor() as u16;
+                    let draw_end = (overlay.cursor_draw_col + f32::from(overlay.cursor_w)).ceil() as u16;
+                    breaks.block(overlay.cursor_row, draw_start, draw_end);
+                    if draw_start != overlay.cursor_col {
+                        breaks.block(overlay.cursor_row, overlay.cursor_col,
+                            overlay.cursor_col.saturating_add(overlay.cursor_w));
+                    }
+                }
+                if let Some(placed) = &preedit_cursor {
+                    for &(row, start, end) in &placed.spans {
+                        breaks.block(row as u16, start as u16, end as u16);
+                    }
+                    let (row, col) = placed.cursor;
+                    breaks.block(row as u16, col as u16, (col as u16).saturating_add(1));
+                } else if !overlay.preedit.is_empty() {
+                    let width = kasa_gridview::renderer::cell_cols(&overlay.preedit) as u16;
+                    breaks.block(overlay.preedit_row, overlay.preedit_col,
+                        overlay.preedit_col.saturating_add(width));
+                }
+            }
+        }
+        let slot_views: Vec<gpu::PaneSlot<'_>> = slots
+            .iter()
+            .map(|s| gpu::PaneSlot {
+                rows: &s.rows,
+                ligature_overlays: Some(&s.ligature_overlays),
+                origin_px: s.origin_px,
+                text_opacity: s.text_opacity,
+                font_scale: s.font_scale,
+                links: s.links.clone(),
+                default_fg: s.default_fg,
+                source: s.source,
+                selection: s.selection.map(|selection| (selection, self.terminal_prefs.selection_style())),
+            })
+            .collect();
         if let Some((owner, selection, at)) = &effects.flash {
             let elapsed = now.saturating_duration_since(*at);
             if active_surface.as_deref() == Some(owner.as_str()) && elapsed < terminal_preferences::COPY_FLASH
