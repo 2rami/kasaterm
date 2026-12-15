@@ -21,6 +21,7 @@ pub(crate) enum Transition {
     Error { label: String },
     /// 오류에서 벗어났다 — 표시만 걷는다.
     Recovered,
+    Working,
     CompactStart,
     CompactEnd,
 }
@@ -109,26 +110,33 @@ impl Observer {
         }).min()
     }
 
-    pub(crate) fn update(&mut self, panes: &HashMap<String, Resolved>) -> Vec<(String, Vec<Transition>)> {
-        self.update_at(panes, Instant::now())
+    pub(crate) fn update(&mut self, panes: &HashMap<String, Resolved>, working_notices: bool) -> Vec<(String, Vec<Transition>)> {
+        self.update_selected_at(panes, Instant::now(), working_notices, |_| true)
     }
 
+    #[cfg(test)]
     fn update_at(&mut self, panes: &HashMap<String, Resolved>, now: Instant) -> Vec<(String, Vec<Transition>)> {
-        self.update_selected_at(panes, now, |_| true)
+        self.update_selected_at(panes, now, false, |_| true)
     }
 
     fn settled_deadline(&self) -> Option<Instant> {
         self.panes.values().filter_map(|seen| seen.finish.deadline()).min()
     }
 
-    fn update_selected_at(&mut self, panes: &HashMap<String, Resolved>, now: Instant, fresh: impl Fn(&String) -> bool) -> Vec<(String, Vec<Transition>)> {
+    fn update_selected_at(
+        &mut self, panes: &HashMap<String, Resolved>, now: Instant, working_notices: bool, fresh: impl Fn(&String) -> bool,
+    ) -> Vec<(String, Vec<Transition>)> {
         self.panes.retain(|id, _| panes.contains_key(id));
         let mut events = Vec::new();
         for (id, next) in panes {
             if !fresh(id) { continue; }
             let old = self.panes.remove(id);
             let same = old.as_ref().filter(|old| old.source == next.source);
-            let mut out = transitions(same.map(|old| &old.state), &next.state);
+            let previous = same.map(|old| &old.state);
+            let mut out = transitions(previous, &next.state);
+            if working_notices && matches!(next.state, AgentState::Working) && previous.is_some_and(|old| !old.is_busy()) {
+                out.push(Transition::Working);
+            }
             // 일하거나 사람을 기다리던 하네스가 사라졌다 — 세션이 팅겼다. 세션이 스스로 알릴 수 없으니 앱이 알린다.
             // 쉬던 칸을 사람이 끝낸 것(/exit·Ctrl-C 두 번)은 쉬는 중을 거치므로 여기 안 걸린다.
             if next.reason == SHELL && old.as_ref().is_some_and(|old| old.alive && (old.state.is_busy() || old.state.needs_you())) {
@@ -244,7 +252,7 @@ impl RemoteObserver {
             (key, remote_fact(row, now))
         }).collect();
         self.samples = samples;
-        let events = self.inner.update_selected_at(&panes, now, |key| fresh.contains(key));
+        let events = self.inner.update_selected_at(&panes, now, false, |key| fresh.contains(key));
         if self.inner.settled_deadline().is_none_or(|at| at > now) { self.wake = None; }
         events.into_iter()
             .flat_map(|(key, events)| events.into_iter()
@@ -348,6 +356,16 @@ mod tests {
     }
 
     #[test]
+    fn working_notice_is_opt_in_and_emitted_once_per_start() {
+        let mut observer = Observer::default();
+        let mut panes = HashMap::from([("%0".into(), fact(AgentState::Idle, None))]);
+        assert!(observer.update(&panes, true).is_empty());
+        panes.insert("%0".into(), fact(AgentState::Working, None));
+        assert_eq!(observer.update(&panes, true), [("%0".into(), vec![Transition::Working])]);
+        assert!(observer.update(&panes, true).is_empty());
+    }
+
+    #[test]
     fn only_a_new_normal_end_not_quiet_or_interruption_notifies() {
         let mut observer = Observer::default();
         assert!(step(&mut observer, fact(AgentState::Working, None)).is_empty());
@@ -369,12 +387,12 @@ mod tests {
             ("%a".into(), fact(AgentState::Working, None)),
             ("%hidden".into(), fact(AgentState::Working, None)),
         ]);
-        assert!(observer.update(&panes).is_empty());
+        assert!(observer.update(&panes, false).is_empty());
         panes.insert("%hidden".into(), fact(AgentState::Idle, Some(3)));
         let now = Instant::now();
         assert!(observer.update_at(&panes, now).is_empty());
         assert_eq!(observer.update_at(&panes, now + ring::SETTLE), [("%hidden".into(), vec![done(3)])]);
-        assert!(observer.update(&panes).is_empty());
+        assert!(observer.update(&panes, false).is_empty());
     }
 
     fn done(key: u64) -> Transition {

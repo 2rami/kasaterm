@@ -2,6 +2,7 @@
 mod sidebar;
 pub(crate) use sidebar::SidebarMetrics;
 use super::*;
+use crate::notification_settings::{self, Status as NoticeStatus};
 
 pub(crate) const INFO_COL_WIDE: f32 = 620.0;
 
@@ -467,46 +468,44 @@ impl App {
     /// Explicit messages are separate from verified response completion so a
     /// shell's OSC notification cannot finish an unrelated agent turn.
     pub(crate) fn handle_notify(&mut self, surface_id: &str, title: &str, body: &str) {
-        if self.lite {
+        let prefs = notification_settings::prefs();
+        if self.lite || !prefs.program {
             return;
         }
-        let is_active_pane = self.notification_surface_is_visible(surface_id);
+        if !prefs.include_idle {
+            use crate::agent_state::{AgentState, WaitKind};
+            let idle = match self.agent_state(surface_id) {
+                AgentState::Idle | AgentState::Waiting { kind: WaitKind::Idle, .. } => true,
+                AgentState::Unknown => self.pid_busy(surface_id).is_none(),
+                _ => false,
+            };
+            if idle { return; }
+        }
         self.wake_blink(surface_id);
-        // A pane in a *background* window finished — pulse that window's sidebar
-        // tab until the user switches to it (switch_window clears the entry).
-        if let Some(wi) = self.window_of_pane(surface_id) {
-            if wi != self.active_window {
-                self.window_alert.insert(wi);
-            }
+        if let Some(wi) = self.window_of_pane(surface_id).filter(|wi| *wi != self.active_window) {
+            self.window_alert.insert(wi);
         }
         self.chrome_dirty = true;
-        // 읽음 처리(=dock 배지)만 지금 보고 있는 pane 을 뺀다. 데스크톱 알림 자체는
-        // 그 pane 을 보고 있어도 쏜다 — 사용자 2026-08-11 "pane별로 그냥 다오게하자".
-        // 학생이 여럿이면 어느 창을 보고 있든 나머지가 끝난 걸 놓치는 쪽이 손해다.
-        if !(self.window_focused && is_active_pane) {
-            self.unread_panes.insert(surface_id.to_string());
+        if !self.window_focused || !self.notification_surface_is_visible(surface_id) {
+            self.mark_notification_unread(surface_id, NoticeStatus::Program);
         }
         let who = self.notification_character(surface_id);
-        // 누구 알림인지는 프사(오른쪽 썸네일)와 제목 둘 다로 말한다 — 캐릭터가 없는
-        // 순정 pane 은 프사가 안 붙으므로 제목만 남는다.
         let titled = match who.as_deref() {
             Some(c) => format!("{c} · {title}"),
             None => title.to_string(),
         };
-        // Explicit messages must not consume the dedup slot of a later verified completion.
         let sid = self.pane_claude_sid.get(surface_id).cloned();
-        notify_desktop(
-            &titled,
-            body,
-            who.as_deref(),
-            Some(&format!("message:{surface_id}")),
-            Some((surface_id, sid.as_deref())),
-        );
-        // 배너는 `notify_desktop` 이 줄 세운다 — 한때 여기서 따로 push 했는데,
-        // 그러면 **배너가 서는 자리와 안 서는 자리가 갈린다.** 실제로 승인 대기·
-        // 계정 한도는 `notify_desktop` 만 부르고 있어서, OS 알림을 끄는 순간 그
-        // 둘은 알림이 통째로 사라질 참이었다(2026-08-21 실측). 발사구를 하나로
-        // 두면 중복 방지 열쇠(`dedup`)도 배너에 그대로 걸린다.
+        // An OSC message cannot consume the dedup slot of a later verified report.
+        notify_desktop_inner(&titled, body, who.as_deref(), Some(&format!("message:{surface_id}")),
+            Some((surface_id, sid.as_deref())), None, Some(NoticeStatus::Program));
+    }
+
+    fn mark_notification_unread(&mut self, id: &str, status: NoticeStatus) {
+        if self.unread_panes.insert(id.to_owned()) {
+            self.unread_badge_states.insert(id.to_owned(), status.bit());
+        } else {
+            *self.unread_badge_states.entry(id.to_owned()).or_default() |= status.bit();
+        }
     }
 
     /// A pane's claude is blocked on a permission / input prompt (its
@@ -539,7 +538,7 @@ impl App {
         // 중복 알림으로 텍스트를 덮지 않는다.
 
         if !(self.window_focused && is_active_pane) {
-            self.unread_panes.insert(surface_id.to_string());
+            self.mark_notification_unread(surface_id, NoticeStatus::Waiting);
         }
         // 완료 알림과 같은 이유로 억제하지 않는다 — 막혀 선 학생은 더더욱 놓치면
         // 안 되는 쪽이다(그 pane 을 보고 있었다면 어차피 화면에도 토스트가 떠 있다).
@@ -611,7 +610,7 @@ impl App {
                 // 완료」)을 제목에 박으면 대화 알림이 제목 자리에 보낸 사람 이름을 그려 그 낱말이 사라졌고, 이름과 상태만
                 // 오는 알림은 열어 봐야 알았다(2026-09-21 「캐릭터랑 세션 이름만 오던데」).
                 if !(self.window_focused && is_active_pane) {
-                    self.unread_panes.insert(id.to_string());
+                    self.mark_notification_unread(id, NoticeStatus::Done);
                 }
                 // 턴 끝만으로는 알리지 않는다 — 끝남 알림은 세션이 `kasaterm-cli done` 으로 직접 보낸 보고뿐이다
                 // (2026-11-13 「진짜 완료알림이나 진짜 내가 선택해야하는거만」). 칸의 반짝임·읽지 않음은 그대로다.
@@ -628,7 +627,7 @@ impl App {
                     self.window_alert.insert(wi);
                 }
                 if !(self.window_focused && is_active_pane) {
-                    self.unread_panes.insert(id.to_string());
+                    self.mark_notification_unread(id, NoticeStatus::Waiting);
                 }
                 let body = kasa_agents::ring::blocked(&report, self.pane_last_words(id).as_deref());
                 let dedup = format!("blocked:{id}:{}", report.key);
@@ -646,7 +645,7 @@ impl App {
                 }
 
                 if !(self.window_focused && is_active_pane) {
-                    self.unread_panes.insert(id.to_string());
+                    self.mark_notification_unread(id, NoticeStatus::Waiting);
                 }
                 // 질문 기다림은 기록의 질문 글보다 먼저 서서, 「답 기다림」 빈 알림 뒤에 진짜 질문이 한 번 더 울렸다
                 // (2026-11-19 하루 7쌍). 글 없는 질문은 붙들었다가 그 사이 글 있는 질문이 오면 버린다.
@@ -667,10 +666,20 @@ impl App {
                 let since = self.held_trouble.get(id).map_or(now, |(_, at)| *at);
                 self.held_trouble.insert(id.to_string(), (label, since));
             }
-            Transition::Error { .. } => {
+            Transition::Error { label } => {
                 self.held_trouble.remove(id);
-                self.mark_trouble(id);
+                self.mark_trouble(id, &label);
             }
+            Transition::Working if (!self.window_focused || !is_active_pane) && !kasa_remote::remote::is_remote_pane(id) => {
+                let prefs = notification_settings::prefs();
+                if prefs.allows(NoticeStatus::Working, notification_settings::Channel::Badge) {
+                    self.mark_notification_unread(id, NoticeStatus::Working);
+                }
+                let target = self.notification_target(id);
+                notify_desktop_inner(&heading, "일하기 시작했어요", character.as_deref(), Some(&format!("working:{id}")),
+                    Some((id, target.session.as_deref())), None, Some(NoticeStatus::Working));
+            }
+            Transition::Working => {}
             Transition::Recovered => {
                 self.held_trouble.remove(id);
             }
@@ -787,6 +796,7 @@ impl App {
             _ => None,
         };
         let was_read = report_key.is_some() && seat.notice_report == report_key && seat.notice.is_some_and(|(_, read)| read);
+        let status = if matches!(&event, Transition::Blocked { .. }) { NoticeStatus::Waiting } else { NoticeStatus::Done };
         let now = std::time::Instant::now();
         let mirrors = self.remote_mirrors(&seat);
         let mut looking = false;
@@ -800,7 +810,7 @@ impl App {
             if self.window_focused && self.notification_surface_is_visible(id) {
                 looking = true;
             } else if !was_read {
-                self.unread_panes.insert(id.clone());
+                self.mark_notification_unread(id, status);
             }
         }
         let col = &mut self.info.machines_col;
@@ -932,14 +942,11 @@ impl App {
             .map(|(id, _)| id.clone())
             .collect();
         for id in due {
-            self.held_trouble.remove(&id);
-            let still = self
-                .collab
-                .hub
-                .resolved(&id)
+            let Some((label, _)) = self.held_trouble.remove(&id) else { continue };
+            let still = self.collab.hub.resolved(&id)
                 .is_some_and(|r| matches!(r.state, crate::agent_state::AgentState::Error { .. }));
             if still {
-                self.mark_trouble(&id);
+                self.mark_trouble(&id, &label);
                 self.chrome_dirty = true;
             }
         }
@@ -984,17 +991,19 @@ impl App {
         self.ring_phone(id, &heading, character.as_deref(), &body, push_kind, format!("wait-/{id}"), &dedup, BellEntry::Choice(key));
     }
 
-    /// 저절로 안 풀리는 오류·한도·세션 팅김 — 칸을 깨워 반짝이고 읽지 않음만 세운다. 맥·폰 알림은 보내지 않는다:
-    /// 알림은 세션이 직접 보낸 보고와 사람이 골라야 하는 것뿐이다(2026-11-19 「학생이 직접 보내는 것만, 오류 같은
-    /// 알림 말고」 — 하루 12건이 「오류로 턴이 끝남」·「API Error 502」였다). 학생이 이어 갈 수 없으면 그 학생이 막힘을 보고한다.
-    fn mark_trouble(&mut self, id: &str) {
-        let is_active_pane = self.notification_surface_is_visible(id);
+    fn mark_trouble(&mut self, id: &str, label: &str) {
         self.wake_blink(id);
         if let Some(wi) = self.window_of_pane(id).filter(|wi| *wi != self.active_window) {
             self.window_alert.insert(wi);
         }
-        if !(self.window_focused && is_active_pane) {
-            self.unread_panes.insert(id.to_string());
+        if !self.window_focused || !self.notification_surface_is_visible(id) {
+            self.mark_notification_unread(id, NoticeStatus::Error);
+            if kasa_remote::remote::is_remote_pane(id) { return; }
+            let character = self.notification_character(id);
+            let heading = self.notification_heading(id, character.as_deref().unwrap_or("pane"));
+            let target = self.notification_target(id);
+            notify_desktop_inner(&heading, label, character.as_deref(), Some(&format!("error:{id}:{label}")),
+                Some((id, target.session.as_deref())), None, Some(NoticeStatus::Error));
         }
     }
 
@@ -1049,7 +1058,7 @@ impl App {
             if reading {
                 return;
             }
-            notify_desktop_inner(heading, body, character, Some(dedup), Some((id, target.session.as_deref())), note_id);
+            notify_desktop_inner(heading, body, character, Some(dedup), Some((id, target.session.as_deref())), note_id, Some(NoticeStatus::desktop_ring(kind)));
         }
         if crate::verification_run() {
             notification_probe(&serde_json::json!({"phone": kind, "title": heading, "body": body, "pane": id, "note": kasa_device::push::alert_note_id(Some(&collapse))}));
@@ -1191,6 +1200,9 @@ impl App {
     /// tick from `about_to_wait` — cheap unless the count actually moves.
     pub(crate) fn sync_dock_badge(&mut self) {
         let active = self.window_focused.then(|| visible_notification_surface(&self.ws.lock().unwrap())).flatten();
+        crate::terminal_permissions::set_clipboard_focus(
+            active.as_ref().filter(|_| !self.settings_window_focused()).and_then(|pane| self.pty.get(pane)),
+        );
         if let Some(pane) = active.as_ref() {
             let unread = self.unread_panes.remove(pane);
             if self.notification_view.as_ref() != Some(pane) || unread {
@@ -1240,7 +1252,11 @@ impl App {
             kasa_wire::changes::bump();
             self.chrome_dirty = true;
         }
-        let n = self.unread_panes.len();
+        self.unread_badge_states.retain(|pane, _| self.unread_panes.contains(pane));
+        let prefs = notification_settings::prefs();
+        let n = self.unread_panes.iter().filter(|pane| {
+            prefs.badges(self.unread_badge_states.get(*pane).copied().unwrap_or(NoticeStatus::Done.bit()))
+        }).count();
         if n != self.dock_badge_n {
             self.dock_badge_n = n;
             #[cfg(windows)]
@@ -3857,25 +3873,36 @@ pub(crate) fn notify_desktop(
     title: &str, body: &str, character: Option<&str>, dedup: Option<&str>,
     route: Option<(&str, Option<&str>)>,
 ) {
-    notify_desktop_inner(title, body, character, dedup, route, None);
+    notify_desktop_inner(title, body, character, dedup, route, None, None);
 }
 
 fn notify_desktop_inner(
     title: &str, body: &str, character: Option<&str>, dedup: Option<&str>,
-    route: Option<(&str, Option<&str>)>, note: Option<u64>,
+    route: Option<(&str, Option<&str>)>, note: Option<u64>, status: Option<NoticeStatus>,
 ) {
-    if crate::lite_mode() || dedup.is_some_and(|k| !notify_dedup_passes(k)) { return; }
+    let output = notification_settings::prefs().output(status);
+    if (!output.desktop && output.volume == 0) || crate::lite_mode()
+        || dedup.is_some_and(|k| !notify_dedup_passes(k)) { return; }
     let windows_rig = cfg!(windows) && std::env::var_os("KASATERM_NOTIFY_TOAST").is_some();
     if crate::verification_run() && !windows_rig {
-        notification_probe(&serde_json::json!({"title": title, "body": body, "route": route, "note": note}));
+        if output.desktop {
+            notification_probe(&serde_json::json!({"title": title, "body": body, "route": route, "note": note}));
+        }
+        if output.volume > 0 {
+            notification_probe(&serde_json::json!({"sound_volume": output.volume, "route": route}));
+        }
         return;
     }
     #[cfg(target_os = "macos")]
     if desktop_notice_allowed(is_bundled(), NOTIFY_AUTH.load(std::sync::atomic::Ordering::Relaxed) == 1) {
-        notify_native(title, body, character, route, note);
+        if output.desktop {
+            notify_native(title, body, character, route, note, output.volume);
+        } else {
+            crate::notification_sound::request_macos(output.volume);
+        }
     }
     #[cfg(windows)]
-    { let _ = crate::win_notify::toast(title, body, character, route, note); }
+    { let _ = crate::win_notify::toast(title, body, character, route, note, output); }
 }
 
 /// 눌렀을 때 갈 자리를 알림 식별자에 싣는다 — `kasaterm-notify-{seq}|{pane}|{sid}`. pane id(`%116`)도
@@ -4086,6 +4113,7 @@ fn notify_native(
     character: Option<&str>,
     route: Option<(&str, Option<&str>)>,
     note: Option<u64>,
+    volume: u8,
 ) {
     use objc2_foundation::{NSArray, NSString, NSURL};
     use objc2_user_notifications::{
@@ -4100,10 +4128,9 @@ fn notify_native(
     let content = UNMutableNotificationContent::new();
     content.setTitle(&NSString::from_str(title));
     content.setBody(&NSString::from_str(body));
-    // 소리를 붙이지 않으면 **무음으로 배달된다**. 권한은 처음부터 `Alert | Sound` 로
-    // 받아 두고 정작 콘텐츠에 안 달아, 창을 뒤로 물린 동안 학생이 끝나도 알 길이
-    // dock 배지뿐이었다 — 그건 "봐야 보이는" 신호다(2026-08-11 조사).
-    content.setSound(Some(&UNNotificationSound::defaultSound()));
+    if volume == 100 {
+        content.setSound(Some(&UNNotificationSound::defaultSound()));
+    }
     // 대화 알림 권한이 없는 판(개발 서명)에서는 큰 아이콘이 앱 아이콘이라 오른쪽 썸네일로 학생 얼굴을 남긴다.
     let face_is_icon = crate::macos_notify::communication_entitled();
     if let Some(p) = character.filter(|_| !face_is_icon).and_then(|c| student_profile_file(c, Some(seq))) {
@@ -4127,6 +4154,8 @@ fn notify_native(
     let done = block2::RcBlock::new(move |err: *mut objc2_foundation::NSError| {
         if let Some(e) = unsafe { err.as_ref() } {
             eprintln!("[notify] 알림센터 배달 실패: {}", e.localizedDescription());
+        } else if volume < 100 {
+            crate::notification_sound::request_macos(volume);
         }
     });
     center.addNotificationRequest_withCompletionHandler(&request, Some(&done));
@@ -4322,7 +4351,7 @@ mod sidebar_tray_tests {
     }
 }
 
-/// 기본 브라우저로 URL 열기 — macOS `open`, Windows `cmd /C start`, 그 외 `xdg-open`.
+/// 기본 브라우저로 URL 열기 — macOS `open`, Windows `ShellExecuteW`, 그 외 `xdg-open`.
 /// web workspace 버튼이 workspace-ui 를 외부 탭으로 띄울 때 쓴다(wry 임베드 비활성 대체).
 pub(crate) fn open_url_in_browser(url: &str) {
     // 절대경로다 — pane 셸에 `open` 셰임(install_open_shim)이 깔려 있어서, 이름으로
@@ -4330,9 +4359,16 @@ pub(crate) fn open_url_in_browser(url: &str) {
     #[cfg(target_os = "macos")]
     let _ = crate::proc::command("/usr/bin/open").arg(url).spawn();
     #[cfg(target_os = "windows")]
-    let _ = crate::proc::command("cmd")
-        .args(["/C", "start", "", url])
-        .spawn();
+    {
+        use windows::Win32::UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL};
+        use windows::core::{PCWSTR, w};
+
+        let wide = url.encode_utf16().chain(std::iter::once(0)).collect::<Vec<_>>();
+        // An OS URL handler takes one value even when the URL contains shell syntax.
+        unsafe {
+            let _ = ShellExecuteW(None, w!("open"), PCWSTR(wide.as_ptr()), PCWSTR::null(), PCWSTR::null(), SW_SHOWNORMAL);
+        }
+    }
     #[cfg(all(not(target_os = "macos"), not(target_os = "windows")))]
     let _ = crate::proc::command("xdg-open").arg(url).spawn();
 }

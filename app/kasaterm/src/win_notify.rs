@@ -74,6 +74,7 @@ struct Request {
     character: Option<String>,
     route: Option<(String, Option<String>)>,
     note: Option<u64>,
+    output: crate::notification_settings::Output,
 }
 
 enum Notification {
@@ -143,7 +144,10 @@ pub(crate) fn install(proxy: EventLoopProxy<UserEvent>, window: &winit::window::
 }
 
 /// 토스트로 낸다. 일꾼이 없으면(조용한 실행·라이트·아직 부팅 전) false를 돌려준다.
-pub(crate) fn toast(title: &str, body: &str, character: Option<&str>, route: Option<(&str, Option<&str>)>, note: Option<u64>) -> bool {
+pub(crate) fn toast(
+    title: &str, body: &str, character: Option<&str>, route: Option<(&str, Option<&str>)>,
+    note: Option<u64>, output: crate::notification_settings::Output,
+) -> bool {
     let Some(tx) = WORKER.get() else { return false };
     tx.send(Notification::Show(Request {
         title: title.to_string(),
@@ -151,6 +155,7 @@ pub(crate) fn toast(title: &str, body: &str, character: Option<&str>, route: Opt
         character: character.map(str::to_string),
         route: route.map(|(p, s)| (p.to_string(), s.map(str::to_string))),
         note,
+        output,
     }))
     .is_ok()
 }
@@ -200,17 +205,28 @@ fn show(id: &Identity, req: &Request, seq: u64) -> windows::core::Result<()> {
     if notifier.Setting().is_ok_and(|s| s != NotificationSetting::Enabled) {
         return Err(E_ACCESSDENIED.into());
     }
+    if !req.output.desktop {
+        if req.output.volume > 0 && !crate::verification_run() {
+            crate::notification_sound::play_windows(req.output.volume);
+        }
+        return Ok(());
+    }
+    let native_sound = req.output.volume == 100;
     let route = req.route.as_ref().map(|(p, s)| (p.as_str(), s.as_deref()));
     let launch = req.note.map_or_else(|| crate::chrome::notify_ident(seq, route), |note| crate::chrome::note_notify_ident(note, route));
     let image = req.character.as_deref().and_then(|c| crate::chrome::student_profile_file(c, None));
     let doc = XmlDocument::new()?;
-    doc.LoadXml(&HSTRING::from(toast_xml(&req.title, &req.body, image.as_deref(), &launch)))?;
+    doc.LoadXml(&HSTRING::from(toast_xml(&req.title, &req.body, image.as_deref(), &launch, native_sound)))?;
     let toast = ToastNotification::CreateToastNotification(&doc)?;
     if let Some(note) = req.note {
         toast.SetTag(&note_tag(note))?;
         toast.SetGroup(&HSTRING::from("student"))?;
     }
-    notifier.Show(&toast)
+    notifier.Show(&toast)?;
+    if req.output.volume > 0 && !native_sound && !crate::verification_run() {
+        crate::notification_sound::play_windows(req.output.volume);
+    }
+    Ok(())
 }
 
 fn note_tag(note: u64) -> HSTRING {
@@ -247,13 +263,14 @@ fn file_uri(path: &Path) -> String {
     out
 }
 
-fn toast_xml(title: &str, body: &str, image: Option<&Path>, launch: &str) -> String {
+fn toast_xml(title: &str, body: &str, image: Option<&Path>, launch: &str, native_sound: bool) -> String {
     // 학생 얼굴은 앱 아이콘 자리에 둥글게 — macOS 의 대화 알림 아바타와 같은 자리다.
     let image = image
         .map(|p| format!(r#"<image placement="appLogoOverride" hint-crop="circle" src="{}"/>"#, xml_escape(&file_uri(p))))
         .unwrap_or_default();
+    let audio = if native_sound { "" } else { r#"<audio silent="true"/>"# };
     format!(
-        r#"<toast launch="{}"><visual><binding template="ToastGeneric"><text>{}</text><text>{}</text>{image}</binding></visual></toast>"#,
+        r#"<toast launch="{}"><visual><binding template="ToastGeneric"><text>{}</text><text>{}</text>{image}</binding></visual>{audio}</toast>"#,
         xml_escape(launch),
         xml_escape(title),
         xml_escape(body),
@@ -571,11 +588,12 @@ mod tests {
 
     #[test]
     fn toast_text_cannot_break_out_of_the_document() {
-        let xml = toast_xml("하스 <끝>", "a & b \"c\"\u{1}", None, "kasaterm-notify-1|%3|");
+        let xml = toast_xml("하스 <끝>", "a & b \"c\"\u{1}", None, "kasaterm-notify-1|%3|", false);
         assert!(xml.contains("<text>하스 &lt;끝&gt;</text>"));
         assert!(xml.contains("<text>a &amp; b &quot;c&quot; </text>"));
         assert!(xml.contains(r#"launch="kasaterm-notify-1|%3|""#));
         assert!(!xml.contains("<image"));
+        assert!(xml.contains(r#"<audio silent="true"/>"#));
     }
 
     #[test]

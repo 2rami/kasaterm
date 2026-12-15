@@ -5,7 +5,8 @@
 //! 인자로 받으면 PTY 를 여는 모든 경로에 실어 날라야 한다).
 
 use std::path::PathBuf;
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, Mutex, OnceLock, RwLock};
+use std::time::{Duration, Instant};
 
 /// OSC 52 읽기·쓰기를 받을 곳. 본판·라이트는 OS 클립보드, `kasa tui` 는 바깥
 /// 터미널로 OSC 52 를 다시 낸다 — SSH 너머에서는 서버 기계의 OS 클립보드가 틀린
@@ -54,6 +55,56 @@ pub(crate) fn scrollback_mb() -> Option<usize> {
 
 pub(crate) fn host_policy() -> HostPolicy {
     HOST.read().unwrap_or_else(|e| e.into_inner()).clone().unwrap_or_default()
+}
+
+/// Per-PTY identity for an OSC 52 read. The host can allow a retry without
+/// holding the parser or retaining the text on the clipboard.
+#[derive(Debug)]
+pub struct ClipboardRead {
+    pane: String,
+    grant_until: Mutex<Option<Instant>>,
+    last_ask: Mutex<Option<Instant>>,
+}
+
+impl ClipboardRead {
+    pub(crate) fn new(pane: String) -> Self {
+        Self { pane, grant_until: Mutex::new(None), last_ask: Mutex::new(None) }
+    }
+
+    pub fn pane(&self) -> &str { &self.pane }
+
+    pub fn grant_once(&self) {
+        *self.grant_until.lock().unwrap() = Some(Instant::now() + Duration::from_secs(15));
+    }
+
+    pub fn take_grant(&self) -> bool {
+        self.grant_until.try_lock().is_ok_and(|mut grant| grant.take().is_some_and(|until| Instant::now() < until))
+    }
+
+    pub fn should_ask(&self) -> bool {
+        let Ok(mut last) = self.last_ask.try_lock() else { return false };
+        let now = Instant::now();
+        if last.is_some_and(|at| now.duration_since(at) < Duration::from_secs(3)) {
+            return false;
+        }
+        *last = Some(now);
+        true
+    }
+}
+
+type ReadPolicy = dyn Fn(&Arc<ClipboardRead>) -> bool + Send + Sync;
+static CLIPBOARD_READ_POLICY: OnceLock<Box<ReadPolicy>> = OnceLock::new();
+
+pub fn set_clipboard_read_policy(policy: impl Fn(&Arc<ClipboardRead>) -> bool + Send + Sync + 'static) {
+    let _ = CLIPBOARD_READ_POLICY.set(Box::new(policy));
+}
+
+pub(crate) fn clipboard_read_policy_installed() -> bool {
+    CLIPBOARD_READ_POLICY.get().is_some()
+}
+
+pub(crate) fn clipboard_read_allowed(request: Option<&Arc<ClipboardRead>>) -> bool {
+    CLIPBOARD_READ_POLICY.get().is_none_or(|policy| request.is_some_and(policy))
 }
 
 pub(crate) fn clipboard_load() -> String {

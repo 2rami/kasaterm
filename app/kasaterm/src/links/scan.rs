@@ -56,6 +56,15 @@ fn web_prefix(chars: &[char]) -> bool {
     .iter()
     .any(|s| prefix.starts_with(s))
         || bare_host(chars)
+        || hierarchical_scheme(chars)
+}
+
+fn hierarchical_scheme(chars: &[char]) -> bool {
+    if !chars.first().is_some_and(char::is_ascii_alphabetic) {
+        return false;
+    }
+    let end = chars.iter().take_while(|ch| ch.is_ascii_alphanumeric() || matches!(**ch, '+' | '-' | '.')).count();
+    end > 1 && chars[end..].starts_with(&[':', '/', '/'])
 }
 
 fn file_prefix(chars: &[char]) -> bool {
@@ -376,8 +385,7 @@ pub(super) fn scan(chars: &[char]) -> Vec<Link> {
                 .filter(|u| match u.scheme() {
                     "http" | "https" => u.host_str().is_some(),
                     "file" => !u.path().is_empty(),
-                    "mailto" => u.path().contains('@'),
-                    _ => false,
+                    _ => crate::terminal_permissions::app_link(u),
                 })
                 .map(|_| url)
         } else if (file && value != "/" && value != "./" && value != "../") || relative_file(&value)

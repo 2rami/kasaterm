@@ -243,9 +243,7 @@ pub(super) fn spawn_reader_thread(
         let mut img_buf: Vec<u8> = Vec::new();
         let mut img_capturing = false;
         let mut inline_scan = InlineScan::default();
-        // OSC 777 desktop-notification capture state (payload can span reads).
-        let mut notify_buf: Vec<u8> = Vec::new();
-        let mut notify_capturing = false;
+        let mut notifications = OscNotifications::default();
         // Keeps a captured notify across frames so a sync-suppressed read
         // (sync_bytes_count > 0 → no snapshot built) still delivers next frame.
         let mut pending_notify: Option<(String, String)> = None;
@@ -427,19 +425,10 @@ pub(super) fn spawn_reader_thread(
             {
                 scan_inline_image(processed_bytes, &mut img_buf, &mut img_capturing);
             }
-            // OSC 777 desktop notification: alacritty drops it unhandled like
-            // OSC 1337, so sniff the raw batch and stash until a snapshot
-            // frame can carry it to the host pump.
-            if notify_capturing
-                || memchr::memmem::find(processed_bytes, b"\x1b]777").is_some()
-            {
-                if let Some(n) =
-                    scan_osc_notify(processed_bytes, &mut notify_buf, &mut notify_capturing)
-                {
-                    let (title, body) = (crate::events::clip(&n.0), crate::events::clip(&n.1));
-                    events.emit(crate::events::What::Notification { title, body });
-                    pending_notify = Some(n);
-                }
+            if let Some(notice) = notifications.scan(processed_bytes) {
+                let (title, body) = (crate::events::clip(&notice.0), crate::events::clip(&notice.1));
+                events.emit(crate::events::What::Notification { title, body });
+                pending_notify = Some(notice);
             }
             // OSC 9;9;<path> working-directory report. Our injected PowerShell
             // prompt emits it every line so the header breadcrumb can follow
@@ -580,7 +569,7 @@ pub(super) fn spawn_reader_thread(
                         // the cursor here is where the typed command begins.
                         blk_prompt = Some(point);
                     }
-                    // Hand off any OSC 777 notify captured this read (or a
+                    // Hand off any OSC notification captured this read (or a
                     // prior sync-suppressed one) to the host pump.
                     snap.notify = pending_notify.take();
                     snap.live_output = true;
@@ -730,64 +719,85 @@ fn scan_osc_cwd(bytes: &[u8]) -> Option<std::path::PathBuf> {
     best
 }
 
-/// Capture an OSC 777 desktop-notification sequence that may span several PTY
-/// reads. Mirror of `scan_inline_image`: marker `ESC ] 777 ; notify ;` …
-/// terminator BEL or ST. alacritty parses the OSC and drops it (unhandled), so
-/// we sniff the raw batch in parallel. Returns the last completed
-/// `(title, body)` in this batch — realistically a single read carries at most
-/// one (a human echoes them one at a time).
-fn scan_osc_notify(
-    bytes: &[u8],
-    buf: &mut Vec<u8>,
-    capturing: &mut bool,
-) -> Option<(String, String)> {
-    const MARKER: &[u8] = b"\x1b]777;notify;";
-    let mut data = bytes;
-    let mut result = None;
-    loop {
-        if *capturing {
-            let bel = data.iter().position(|&b| b == 0x07);
-            let st = find_subslice(data, b"\x1b\\");
-            let end = match (bel, st) {
-                (Some(a), Some(b)) => Some(a.min(b)),
-                (Some(a), None) => Some(a),
-                (None, Some(b)) => Some(b),
-                (None, None) => None,
-            };
-            match end {
-                Some(e) => {
-                    buf.extend_from_slice(&data[..e]);
-                    // Copy out before clearing buf so the borrow is released.
-                    let payload = String::from_utf8_lossy(buf).into_owned();
-                    buf.clear();
-                    result = Some(match payload.split_once(';') {
-                        Some((t, b)) => (t.to_string(), b.to_string()),
-                        None => (payload.clone(), String::new()),
-                    });
-                    *capturing = false;
-                    let term_len = if data.get(e) == Some(&0x07) { 1 } else { 2 };
-                    data = &data[(e + term_len).min(data.len())..];
-                }
-                None => {
-                    // Guard against unbounded growth on a malformed stream.
-                    if buf.len() < 8 * 1024 * 1024 {
-                        buf.extend_from_slice(data);
-                    } else {
-                        buf.clear();
-                        *capturing = false;
+#[derive(Default)]
+struct OscNotifications {
+    escaped: bool,
+    payload: Option<Vec<u8>>,
+}
+
+impl OscNotifications {
+    fn scan(&mut self, mut bytes: &[u8]) -> Option<(String, String)> {
+        const MAX_PAYLOAD: usize = 8192;
+        let mut last = None;
+        while !bytes.is_empty() {
+            if self.escaped {
+                self.escaped = false;
+                let byte = bytes[0];
+                bytes = &bytes[1..];
+                match byte {
+                    b'\\' => {
+                        if let Some(notice) = self.payload.take().and_then(Self::decode) {
+                            last = Some(notice);
+                        }
                     }
-                    return result;
+                    b']' => self.payload = Some(Vec::new()),
+                    0x1b => {
+                        self.payload = None;
+                        self.escaped = true;
+                    }
+                    _ => self.payload = None,
                 }
+                continue;
             }
-        } else {
-            match find_subslice(data, MARKER) {
-                Some(start) => {
-                    *capturing = true;
-                    data = &data[start + MARKER.len()..];
+            if let Some(payload) = self.payload.as_mut() {
+                let end = memchr::memchr3(0x07, 0x1b, 0x18, bytes).unwrap_or(bytes.len());
+                if payload.len() + end <= MAX_PAYLOAD {
+                    payload.extend_from_slice(&bytes[..end]);
+                } else {
+                    self.payload = None;
                 }
-                None => return result,
+                bytes = &bytes[end..];
+                match bytes.split_first() {
+                    Some((&0x07, rest)) => {
+                        if let Some(notice) = self.payload.take().and_then(Self::decode) {
+                            last = Some(notice);
+                        }
+                        bytes = rest;
+                    }
+                    Some((&0x18, rest)) => {
+                        self.payload = None;
+                        bytes = rest;
+                    }
+                    Some((&0x1b, rest)) => {
+                        self.escaped = true;
+                        bytes = rest;
+                    }
+                    _ => {}
+                }
+            } else if let Some(start) = memchr::memchr(0x1b, bytes) {
+                self.escaped = true;
+                bytes = &bytes[start + 1..];
+            } else {
+                break;
             }
         }
+        last
+    }
+
+    fn decode(payload: Vec<u8>) -> Option<(String, String)> {
+        if let Some(payload) = payload.strip_prefix(b"777;notify;") {
+            let payload = String::from_utf8_lossy(payload);
+            let (title, body) = payload.split_once(';').unwrap_or((&payload, ""));
+            return (!title.trim().is_empty() || !body.trim().is_empty())
+                .then(|| (title.into(), body.into()));
+        }
+        let body = payload.strip_prefix(b"9;")?;
+        // OSC 9;9 reports the working directory and OSC 9;4 reports progress.
+        if body.split(|b| *b == b';').next().is_some_and(|sub| [b"4".as_slice(), b"9"].contains(&sub)) {
+            return None;
+        }
+        let body = String::from_utf8_lossy(body);
+        (!body.trim().is_empty()).then(|| ("kasaterm".into(), body.into_owned()))
     }
 }
 
@@ -796,15 +806,25 @@ mod osc_notify_tests {
     use super::*;
 
     fn scan_all(reads: &[&[u8]]) -> Vec<(String, String)> {
-        let mut buf = Vec::new();
-        let mut cap = false;
+        let mut scanner = OscNotifications::default();
         let mut out = Vec::new();
         for r in reads {
-            if let Some(n) = scan_osc_notify(r, &mut buf, &mut cap) {
+            if let Some(n) = scanner.scan(r) {
                 out.push(n);
             }
         }
         out
+    }
+
+    #[test]
+    fn osc9_keeps_the_message_across_split_prefix_and_terminator() {
+        assert_eq!(scan_all(&[b"hello\x1b", b"]9", b";Build; done\x1b", b"\\"]),
+            vec![("kasaterm".into(), "Build; done".into())]);
+    }
+
+    #[test]
+    fn osc9_cwd_and_progress_are_not_notifications() {
+        assert!(scan_all(&[b"\x1b]9;9;/a\x07\x1b]9;4;1;25\x1b\\"]).is_empty());
     }
 
     #[test]

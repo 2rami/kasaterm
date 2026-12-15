@@ -195,6 +195,7 @@ pub struct PtySession {
     /// channel the reader thread feeds.
     screens_tx: Sender<ScreenUpdate>,
     title_handle: Arc<Mutex<Option<String>>>,
+    clipboard_read: Option<Arc<crate::host::ClipboardRead>>,
     pane_id: String,
     /// 이 프로세스에서 세션마다 다른 번호. 칸 번호는 다시 쓰여 이벤트가 어느 세션 것인지 이것으로 가른다.
     instance: u64,

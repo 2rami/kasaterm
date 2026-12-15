@@ -6,6 +6,10 @@ use super::*;
 use super::test_support::test_posix_shell;
 
 impl PtySession {
+    pub fn clipboard_read(&self) -> Option<&Arc<crate::host::ClipboardRead>> {
+        self.clipboard_read.as_ref()
+    }
+
     /// 이 pane 의 앱이 DECSET 2031(컬러스킴 변경 알림)을 켰는가. 테마 전환 때
     /// 여기 참인 pane 에만 `CSI ?997;1n`(다크)/`;2n`(라이트) 리포트를 보낸다.
     pub fn wants_scheme_reports(&self) -> bool {
@@ -73,6 +77,7 @@ pub(super) struct PtyEventForwarder {
     /// (아무도 안 답하면 cmd.exe 류가 DSR 대기로 멎는 함정이 있지만, 그 「한 명」은
     /// 원격 쪽이다 — 렌더버그 카탈로그 #10 참고.)
     pub(super) respond: bool,
+    pub(super) clipboard_read: Option<Arc<crate::host::ClipboardRead>>,
     /// Latest OSC 0 / OSC 2 title pushed by the shell or any TUI
     /// running inside it. `None` after `ResetTitle` or until the
     /// first set. The reader thread reads this on each snapshot so
@@ -89,6 +94,7 @@ impl Clone for PtyEventForwarder {
             size: Arc::clone(&self.size),
             last_title: Arc::clone(&self.last_title),
             respond: self.respond,
+            clipboard_read: self.clipboard_read.clone(),
         }
     }
 }
@@ -102,8 +108,8 @@ impl PtyEventForwarder {
         }
         // Mirror outgoing replies into KASATERM_PTY_OUT_LOG so the
         // ghostty-vs-us escape diff can include OUR side of the
-        // conversation (OSC 11 colour replies, TextAreaSize replies,
-        // clipboard responses, etc) — not just what claude code sends.
+        // conversation (OSC 11 colour replies, TextAreaSize replies, etc.) — not just
+        // what the app sends.
         if let Ok(path) = std::env::var("KASATERM_PTY_OUT_LOG") {
             if let Ok(mut file) = std::fs::OpenOptions::new()
                 .create(true)
@@ -218,9 +224,17 @@ impl EventListener for PtyEventForwarder {
             }
             AlacEvent::ClipboardLoad(_, formatter) => {
                 // 실패해도 빈 글로 답한다 — 답이 없으면 셸이 붙여넣기 응답을 기다리며 멎는다.
-                let text = crate::host::clipboard_load();
+                if !self.respond { return; }
+                let text = if crate::host::clipboard_read_allowed(self.clipboard_read.as_ref()) {
+                    crate::host::clipboard_load()
+                } else {
+                    String::new()
+                };
                 let reply = formatter(&text);
-                self.write_to_pty(reply.as_bytes());
+                // Clipboard contents can include secrets. Skip the protocol trace.
+                if let Ok(mut writer) = self.writer.lock() {
+                    let _ = writer.write_all(reply.as_bytes());
+                }
             }
             AlacEvent::ClipboardStore(_, text) => {
                 // OSC 52 set — Claude Code, helix, etc. push selected
@@ -296,16 +310,45 @@ pub(super) fn history_lines_for_cols(cols: u16) -> usize {
 
 pub(super) fn make_term(cols: u16, rows: u16, listener: PtyEventForwarder) -> Term<PtyEventForwarder> {
     let size = TermSize::new(cols as usize, rows as usize);
-    let config = TermConfig {
+    let mut config = TermConfig {
         scrolling_history: history_lines_for_cols(cols),
         ..TermConfig::default()
     };
+    // Alacritty normally drops queries. When a host policy owns the read,
+    // even a denial needs the formatter to write an empty OSC reply.
+    if listener.respond && crate::host::clipboard_read_policy_installed() {
+        config.osc52 = alacritty_terminal::term::Osc52::CopyPaste;
+    }
     Term::new(config, &size, listener)
 }
 
 #[cfg(test)]
 mod scrollback_probe {
     use super::*;
+
+    #[test]
+    fn denied_clipboard_query_replies_with_empty_osc52() {
+        struct Capture(Arc<Mutex<Vec<u8>>>);
+        impl Write for Capture {
+            fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+                self.0.lock().unwrap().write(bytes)
+            }
+            fn flush(&mut self) -> std::io::Result<()> { Ok(()) }
+        }
+        let out = Arc::new(Mutex::new(Vec::new()));
+        crate::set_clipboard_read_policy(|request| request.pane() != "denied");
+        let listener = PtyEventForwarder {
+            respond: true,
+            writer: Arc::new(Mutex::new(Box::new(Capture(out.clone())))),
+            size: Arc::new(Mutex::new((80, 24))),
+            last_title: Arc::default(),
+            clipboard_read: Some(Arc::new(crate::ClipboardRead::new("denied".into()))),
+        };
+        let mut term = make_term(80, 24, listener);
+        let mut parser: Processor<StdSyncHandler> = Processor::new();
+        parser.advance(&mut term, b"\x1b]52;c;?\x07");
+        assert_eq!(out.lock().unwrap().as_slice(), b"\x1b]52;c;\x07");
+    }
 
     /// 실 PTY 로 스크롤백 **보존 줄수와 그 대가(RSS)** 를 잰다 — 사용자: "히스토리가 왜
     /// 다 안 남지, 보려고 위로 올리면 없어져 있어". 캡은 폭에서 나오므로(예산 ÷ 폭)

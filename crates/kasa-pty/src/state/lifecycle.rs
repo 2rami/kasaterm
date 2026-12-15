@@ -167,6 +167,7 @@ impl Wiring {
             size: Arc::clone(&size),
             last_title: Arc::clone(&title_handle),
             respond,
+            clipboard_read: respond.then(|| Arc::new(crate::host::ClipboardRead::new(opts.pane_id.clone()))),
         };
         let responder = listener.clone();
         let term = Arc::new(Mutex::new(make_term(opts.cols, opts.rows, listener)));
@@ -228,6 +229,7 @@ impl Wiring {
         let output_closed = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let output_beats: Arc<Mutex<VecDeque<Instant>>> = Arc::new(Mutex::new(VecDeque::new()));
         let frames = Arc::new(std::sync::atomic::AtomicBool::new(true));
+        let clipboard_read = self.responder.clipboard_read.clone();
         let reader_thread = spawn_reader_thread(
             l.reader,
             Arc::clone(&reader_stop),
@@ -283,6 +285,7 @@ impl Wiring {
             screen_taps,
             frames,
             title_handle: self.title_handle,
+            clipboard_read,
             pane_id: opts.pane_id.clone(),
             instance,
             tty_short: l.tty_short,

@@ -998,6 +998,7 @@ mod kitty_graphics_tests {
         let out = Arc::new(Mutex::new(Vec::new()));
         let listener = PtyEventForwarder {
             respond,
+            clipboard_read: None,
             writer: Arc::new(Mutex::new(Box::new(Shared(out.clone())))),
             size: Arc::new(Mutex::new((cols, rows))),
             last_title: Arc::new(Mutex::new(None)),

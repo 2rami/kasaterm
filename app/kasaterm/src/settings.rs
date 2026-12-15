@@ -955,6 +955,17 @@ impl App {
                     self.regen_pane_shims();
                 }
             }
+            SettingsAction::Notification(change) => {
+                match crate::notification_settings::save(change) {
+                    Ok(()) => self.sync_dock_badge(),
+                    Err(error) => self.set_toast(error),
+                }
+            }
+            SettingsAction::TerminalPermission(change) => {
+                if let Err(error) = crate::terminal_permissions::save(change) {
+                    self.set_toast(error);
+                }
+            }
             SettingsAction::UiLanguage(language) => {
                 socket::write_setting("language", serde_json::json!(language));
             }

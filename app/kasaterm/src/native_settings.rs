@@ -4,6 +4,7 @@
 //! 캐시와 `App`의 메모리 값만 스냅샷으로 받아, 렌더 중 I/O와 재차용을 함께 막는다.
 
 use super::*;
+mod notifications;
 mod login_probe;
 pub(crate) mod appearance_shell;
 
@@ -637,6 +638,7 @@ pub(crate) enum DropdownId {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum RangeSetting {
+    NotificationVolume,
     Autoswitch { fine: bool },
     WheelSpeed,
     CursorWidth,
@@ -652,6 +654,7 @@ impl RangeSetting {
                 *socket::ACCOUNT_AUTOSWITCH_RANGE.start(),
                 *socket::ACCOUNT_AUTOSWITCH_RANGE.end(),
             ),
+            Self::NotificationVolume => (0, 100),
             Self::WheelSpeed => (*socket::WHEEL_SLIDER_RANGE.start(), *socket::WHEEL_SLIDER_RANGE.end()),
             Self::CursorWidth => (*socket::CURSOR_WIDTH_RANGE.start(), *socket::CURSOR_WIDTH_RANGE.end()),
             Self::WindowTransparency => (0, 100),
@@ -663,6 +666,7 @@ impl RangeSetting {
     fn action(self, value: u32) -> SettingsAction {
         match self {
             Self::Autoswitch { .. } => SettingsAction::AccountAutoswitchPct(value),
+            Self::NotificationVolume => SettingsAction::Notification(crate::notification_settings::Change::Volume(value as u8)),
             Self::WheelSpeed => SettingsAction::WheelPixelGain(value),
             Self::CursorWidth => SettingsAction::CursorThickness(value as u8),
             Self::WindowTransparency => SettingsAction::WindowTransparency(value as u8),
@@ -907,6 +911,8 @@ pub(crate) struct Snapshot {
     app_icon: crate::app_general::Icon,
     #[cfg(target_os = "macos")]
     app_icon_location: crate::app_general::IconLocation,
+    notifications: crate::notification_settings::Prefs,
+    terminal_permissions: crate::terminal_permissions::Prefs,
     #[cfg(target_os = "macos")]
     pub(crate) lid_away: crate::lid_away::View,
     pub(crate) disk: crate::disk_warning::SettingsView,
@@ -1184,6 +1190,8 @@ impl App {
             app_icon: self.general.icon,
             #[cfg(target_os = "macos")]
             app_icon_location: self.general.icon_location,
+            notifications: crate::notification_settings::prefs(),
+            terminal_permissions: crate::terminal_permissions::prefs(),
             #[cfg(target_os = "macos")]
             lid_away: crate::lid_away::view(),
             disk: crate::disk_warning::settings_view(),
@@ -2974,6 +2982,7 @@ fn category_tile(cat: SettingsCat) -> theme::TileHue {
         SettingsCat::Accounts => Ansi(4),
         SettingsCat::Machines => Ansi(2),
         SettingsCat::Feedback => Ansi(6),
+        SettingsCat::Notifications => Ansi(3),
         SettingsCat::General | SettingsCat::Shell => Gray,
     }
 }
@@ -3010,7 +3019,8 @@ fn active_navigation_category(nav: &[SettingsCat], current: SettingsCat) -> Sett
 fn category_matches(cat: SettingsCat, query: &str) -> bool {
     let (title, _, detail) = category_meta(cat);
     let aliases = match cat {
-        SettingsCat::General | SettingsCat::Shell => "시작 로그인할 때 로그인 항목 시작 프로그램 켤 때 창 띄우기 폴더 경로 셸 shell cwd 파일 열기 저장 편집 판 버전 업데이트 채널 안정판 미리보기 자동 받기 새 판 앱 아이콘 Dock 메뉴 막대 general directory editor autosave version update channel stable preview download icon menu bar login startup show window",
+        SettingsCat::General | SettingsCat::Shell => "시작 로그인할 때 로그인 항목 시작 프로그램 켤 때 창 띄우기 폴더 경로 셸 shell cwd 파일 열기 저장 편집 판 버전 업데이트 채널 안정판 미리보기 자동 받기 새 판 앱 아이콘 Dock 메뉴 막대 general directory editor autosave version update channel stable preview download icon menu bar login startup show window 권한 클립보드 읽기 다른 앱 외부 링크 항상 열기 clipboard osc 52 external links trusted ssh",
+        SettingsCat::Notifications => "시스템 알림 소리 음량 배지 독 Dock 작업표시줄 쉬는 중 휴식 OSC 9 OSC 777 일하는 중 기다림 막힘 오류 끝남 notification sound volume badge idle working blocked error done",
         SettingsCat::Appearance => "색과 모양 테마 theme 색상 밝기 팔레트 모서리 다크 폰트 font 글꼴 커서 배율 크기 기기 아이콘 창과 칸 탭 탭 아이콘 여백 밀도 칸 머리 테두리 초점 흐림 분할 재배치 마우스 마지막 탭 방 닫힌 칸 되살리기 appearance color cursor scale pane padding tabs focus autobalance undo 창 투명도 불투명 블러 배경 window transparency opacity blur acrylic backdrop brightness",
         SettingsCat::Statusbar => "하단 상태줄 상태바 사용량 cpu 메모리 계정 표시 statusbar usage memory",
         SettingsCat::Weather => "날씨 비 물방울 프로세스바 애니메이션 움직임 투명도 weather rain motion",
@@ -3222,6 +3232,7 @@ pub(crate) fn paint(g: &mut gpu::GpuRenderer, snapshot: &Snapshot) -> PaintOutpu
             &mut y,
             content_w,
         ),
+        SettingsCat::Notifications => notifications::paint_notifications(g, snapshot, &mut hits, content_x, &mut y, content_w),
         SettingsCat::Appearance | SettingsCat::Statusbar | SettingsCat::Weather => {
             let (x, w) = (content_x, content_w);
             let controls_top = y + snapshot.scroll - body_top;
@@ -3603,6 +3614,7 @@ fn paint_general(
         autosave.into_iter().map(|(ms, _)| (ms, SettingsAction::AutosaveDelay(ms))));
     range_row(g, s, hits, x, y, w, "휠 스크롤 속도", RangeSetting::WheelSpeed,
         (s.wheel_gain * 100.0).round() as u32);
+    notifications::paint_terminal_permissions(g, s, hits, x, y, w);
 }
 
 fn shell_dropdown(g: &mut gpu::GpuRenderer, s: &Snapshot, hits: &mut Vec<Hit>, x: f32, y: &mut f32, w: f32) {
@@ -6683,6 +6695,7 @@ fn category_meta(cat: SettingsCat) -> (&'static str, &'static str, &'static str)
             "settings-general",
             "시작 위치와 파일, 스크롤의 기본값을 정합니다",
         ),
+        SettingsCat::Notifications => ("알림", "settings-notifications", "이 기기의 알림과 배지, 소리를 정합니다"),
         SettingsCat::Appearance => (
             "외형",
             "umbrella",

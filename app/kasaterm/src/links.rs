@@ -174,17 +174,18 @@ impl App {
         // 칸 번호는 첫 탭의 것이다 — 거울을 뒤 탭으로 연 칸이면 앞 탭(이 기기 셸) 기준으로 경로를 풀었다.
         let tab = self.ws.lock().unwrap().active_tab_pid(pane);
         let remote = kasa_remote::remote::remote_info(&tab).filter(|info| info.view);
-        let web = url::Url::parse(target).ok().filter(|url| matches!(url.scheme(), "http" | "https" | "mailto"));
-        // 원격 파일은 리그에서도 원본에서 받기까지 한다 — `/term/file` 길을 재야 한다.
+        let url = url::Url::parse(target).ok();
+        if let Some(url) = url.as_ref().filter(|url| crate::terminal_permissions::app_link(url)) {
+            self.open_external_terminal_link(url.clone());
+            return;
+        }
+        let web = url.filter(|url| matches!(url.scheme(), "http" | "https"));
+        // Remote file probes still exercise the download from the origin.
         if (remote.is_none() || web.is_some()) && self.record_terminal_link_probe(pane, target) {
             return;
         }
         if let Some(url) = web {
-            if url.scheme() == "mailto" {
-                crate::chrome::open_url_in_browser(url.as_str());
-            } else {
-                self.open_url_for_pane(url.as_str(), Some(pane));
-            }
+            self.open_url_for_pane(url.as_str(), Some(pane));
             return;
         }
         let cwd = remote
@@ -345,6 +346,13 @@ mod tests {
         assert_eq!((pid.as_str(), url.as_str()), ("%8", "https://a.b/c"));
         assert_eq!((spans[0].row, spans[0].col_start, spans[0].col_end), (1, 6, 19));
         assert!(link_in("%8", |r| rows.get(r), 1, 0).is_none());
+    }
+
+    #[test]
+    fn finds_an_external_app_link_as_one_target() {
+        let links = detect_links_row(&row("Connect: ssh://name@host.example:22"));
+        assert_eq!(links.len(), 1);
+        assert_eq!(links[0].2, "ssh://name@host.example:22");
     }
 
     #[test]

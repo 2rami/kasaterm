@@ -3436,6 +3436,7 @@ impl GpuRenderer {
             "settings-characters" => include_str!("../../../mobile/assets/icons/settings/characters.svg"),
             "settings-devices" => include_str!("../../../mobile/assets/icons/settings/devices.svg"),
             "settings-general" => include_str!("../../../mobile/assets/icons/settings/general.svg"),
+            "settings-notifications" => include_str!("../../../mobile/assets/icons/settings/notifications.svg"),
             "settings-feedback" => include_str!("../../../mobile/assets/icons/settings/feedback.svg"),
             "settings-statusbar" => include_str!("../../../mobile/assets/icons/settings/statusbar.svg"),
             "settings-themes" => include_str!("../../../mobile/assets/icons/settings/themes.svg"),

@@ -23,7 +23,7 @@ mod state;
 
 pub use crossbeam_channel::Receiver as ScreenReceiver;
 pub use std::sync::mpsc::Receiver as TapReceiver;
-pub use host::{set_host_policy, ClipboardSink, HostPolicy};
+pub use host::{set_clipboard_read_policy, set_host_policy, ClipboardRead, ClipboardSink, HostPolicy};
 pub use kitty::{cell_pixels, set_cell_pixels};
 pub use layout::{bento, bento_shape, fleet, fleet_capacity, Bento, Divider, PtyLayout, SplitDir};
 pub use procinfo::{

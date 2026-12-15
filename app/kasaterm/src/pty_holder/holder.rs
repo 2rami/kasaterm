@@ -111,6 +111,7 @@ pub(super) fn run(control: std::path::PathBuf, take_over: bool) {
         return;
     }
     let last_login_dir = control.parent().map(|d| d.to_path_buf());
+    kasa_pty::set_clipboard_read_policy(|_| false);
     kasa_pty::set_host_policy(kasa_pty::HostPolicy {
         term_program: Some(("kasaterm".into(), env!("CARGO_PKG_VERSION").into())),
         last_login_dir,

@@ -2056,6 +2056,14 @@ impl ApplicationHandler<UserEvent> for App {
                 self.render_frame();
                 return;
             }
+            UserEvent::ClipboardPermission(request) => {
+                self.ask_clipboard_read(request.clone());
+                return;
+            }
+            UserEvent::TerminalPermission(decision) => {
+                self.complete_terminal_permission(decision.clone());
+                return;
+            }
             UserEvent::Attention { surface_id, reason } => {
                 self.handle_attention(surface_id, reason);
                 self.render_frame();
@@ -3775,6 +3783,9 @@ impl ApplicationHandler<UserEvent> for App {
             // 때까지 화면이 stale — "다른 앱 보다가 돌아오면 0.5초 늦음"의 원인.
             WindowEvent::Focused(focused) => {
                 self.window_focused = focused;
+                if !focused {
+                    crate::terminal_permissions::set_clipboard_focus(None);
+                }
                 self.refresh_main_glass(focused);
                 if !focused && self.room_rename.editing.is_some() {
                     crate::lineedit::pointer_release(crate::chrome::ROOM_FIELD);

@@ -685,8 +685,13 @@ impl StateHub {
         self.resolved.lock().unwrap().1.get(surface).cloned()
     }
     pub(crate) fn notification_events(&self) -> Vec<(String, Vec<crate::agent_transitions::Transition>)> {
+        use crate::notification_settings::{prefs, Channel, Status};
+
+        let prefs = prefs();
+        let working = prefs.output(Some(Status::Working));
+        let working_notices = working.desktop || working.volume > 0 || prefs.allows(Status::Working, Channel::Badge);
         let resolved = self.resolved.lock().unwrap();
-        self.notifications.lock().unwrap().update(&resolved.1)
+        self.notifications.lock().unwrap().update(&resolved.1, working_notices)
     }
     pub(crate) fn notification_deadline(&self) -> Option<Instant> {
         self.notifications.lock().unwrap().next_deadline()

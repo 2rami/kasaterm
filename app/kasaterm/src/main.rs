@@ -54,6 +54,8 @@ mod tell_delivery;
 mod trust_prompt;
 mod native_onboarding;
 mod native_settings;
+mod notification_settings;
+mod notification_sound;
 mod device_icons;
 mod feedback_delivery;
 mod account_sync_ui;
@@ -121,6 +123,7 @@ mod info_split;
 mod internal_room;
 mod shared_rooms;
 mod links;
+mod terminal_permissions;
 mod inline_image;
 mod card_eye;
 mod inline_media;
@@ -4254,6 +4257,8 @@ enum UserEvent {
     /// 그릇이라, 알리지 않으면 붙여넣기 전까지 무엇이 담겼는지 알 수가 없다. 소켓
     /// 스레드는 토스트를 못 띄우므로(App 상태) GUI 로 넘긴다.
     SocketToast(String),
+    ClipboardPermission(Arc<kasa_pty::ClipboardRead>),
+    TerminalPermission(terminal_permissions::Decision),
     /// PDF 카드를 눌렀다 — 쪽 넘김 미리보기는 `image_preview` 가 쥐어 카드 쪽(`media_preview`)이 직접 못 연다.
     OpenDocument(winit::window::WindowId, inline_media::Reference),
     /// 웹 카드를 눌렀다 — 칸의 링크를 누른 것과 같은 길로 연다.
@@ -4593,6 +4598,7 @@ impl ImeFocus {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum SettingsCat {
     General,
+    Notifications,
     Appearance,
     Statusbar,
     Shell,
@@ -4625,7 +4631,7 @@ pub(crate) enum SettingsCat {
 impl SettingsCat {
     /// 웹과의 칸 이름 대조에만 쓴다 — 값을 새로 만들 때 여기 빠뜨리면 그 칸은
     /// 대조에서 통째로 빠지므로, 변형을 더하면 이 배열도 같이 늘려라.
-    /// `Weather`는 웹 설정에 대응하는 페이지가 없어 이 대조에서 제외한다.
+    /// `Weather`와 `Notifications`는 네이티브 설정에서 연다.
     #[allow(dead_code)]
     pub(crate) const ALL: [SettingsCat; 10] = [
         Self::General,
@@ -4641,13 +4647,14 @@ impl SettingsCat {
     ];
 
     /// 하위 페이지의 기존 키는 검색과 바로가기가 계속 사용한다.
-    pub(crate) const NAV: [SettingsCat; 7] = [
+    pub(crate) const NAV: [SettingsCat; 8] = [
         Self::Appearance,
         Self::Claude,
         Self::Students,
         Self::Accounts,
         Self::Machines,
         Self::General,
+        Self::Notifications,
         Self::Feedback,
     ];
 
@@ -4685,6 +4692,7 @@ impl SettingsCat {
     pub(crate) fn web_key(self) -> &'static str {
         match self {
             Self::General => "general",
+            Self::Notifications => "notifications",
             Self::Appearance => "appearance",
             Self::Statusbar => "statusbar",
             Self::Shell => "shell",
@@ -4783,6 +4791,8 @@ impl SettingsInput {
 /// hit-testing. String-carrying variants (shell presets) keep this `Clone`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum SettingsAction {
+    Notification(notification_settings::Change),
+    TerminalPermission(terminal_permissions::Change),
     CheckUpdates,
     AppGeneral(app_general::Change),
     DeviceAccount(native_settings::device_account::Action),
@@ -5735,6 +5745,8 @@ struct App {
     /// haven't been opened since — drives the Dock badge count. Cleared when
     /// the pane becomes the focused active pane (`sync_dock_badge`).
     unread_panes: std::collections::HashSet<String>,
+    unread_badge_states: HashMap<String, u8>,
+    terminal_permission_open: bool,
     notification_view: Option<String>,
     remote_notification_view: Option<(String, u64, std::time::Instant)>,
     /// 앱이 뜬 시각. 막 켜진 동안은 상태 판정이 한 번 흔들린다 — 훅·기록·명부가 아직 다 안
@@ -6400,6 +6412,8 @@ impl App {
             sidebar_row_drag: None,
             pane_claude_seen: std::collections::HashSet::new(),
             unread_panes: std::collections::HashSet::new(),
+            unread_badge_states: HashMap::new(),
+            terminal_permission_open: false,
             notification_view: None,
             remote_notification_view: None,
             dock_badge_n: 0,
@@ -6778,6 +6792,8 @@ fn main() -> Result<(), Box<dyn Error>> {
     }
     let event_loop = builder.build()?;
     let proxy = event_loop.create_proxy();
+    terminal_permissions::install_clipboard(proxy.clone());
+    let _ = notification_settings::prefs();
     #[cfg(target_os = "macos")]
     macos_open::prepare_open_doc_handler(proxy.clone(), !launch.viewer_only && !launch.lite);
     turn_probe::start_lag_probe(proxy.clone());

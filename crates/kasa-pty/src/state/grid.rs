@@ -505,6 +505,7 @@ mod raw_snapshot_wrap_tests {
     fn parser(cols: u16, rows: u16) -> Term<PtyEventForwarder> {
         make_term(cols, rows, PtyEventForwarder {
             respond: false,
+            clipboard_read: None,
             writer: Arc::new(Mutex::new(Box::new(std::io::sink()))),
             size: Arc::new(Mutex::new((cols, rows))),
             last_title: Arc::new(Mutex::new(None)),
@@ -721,6 +722,7 @@ mod snapshot_fidelity_tests {
 
         let listener = PtyEventForwarder {
             respond: true,
+            clipboard_read: None,
             writer: Arc::new(Mutex::new(Box::new(std::io::sink()))),
             size: Arc::new(Mutex::new((cols, rows))),
             last_title: Arc::new(Mutex::new(None)),
@@ -771,6 +773,7 @@ mod snapshot_fidelity_tests {
         for chunk in [65536usize, 4096, 1024, 512, 128] {
             let listener = PtyEventForwarder {
                 respond: true,
+                clipboard_read: None,
                 writer: Arc::new(Mutex::new(Box::new(std::io::sink()))),
                 size: Arc::new(Mutex::new((cols, rows))),
                 last_title: Arc::new(Mutex::new(None)),
@@ -821,6 +824,7 @@ mod snapshot_fidelity_tests {
         let (cols, rows) = (40u16, 10u16);
         let listener = PtyEventForwarder {
             respond: true,
+            clipboard_read: None,
             writer: Arc::new(Mutex::new(Box::new(std::io::sink()))),
             size: Arc::new(Mutex::new((cols, rows))),
             last_title: Arc::new(Mutex::new(None)),
@@ -862,6 +866,7 @@ mod snapshot_fidelity_tests {
         let (cols, rows) = (40u16, 10u16);
         let listener = PtyEventForwarder {
             respond: true,
+            clipboard_read: None,
             writer: Arc::new(Mutex::new(Box::new(std::io::sink()))),
             size: Arc::new(Mutex::new((cols, rows))),
             last_title: Arc::new(Mutex::new(None)),
@@ -912,6 +917,7 @@ mod snapshot_fidelity_tests {
         let (cols, rows) = (40u16, 10u16);
         let listener = PtyEventForwarder {
             respond: true,
+            clipboard_read: None,
             writer: Arc::new(Mutex::new(Box::new(std::io::sink()))),
             size: Arc::new(Mutex::new((cols, rows))),
             last_title: Arc::new(Mutex::new(None)),
@@ -974,6 +980,7 @@ mod prompt_anchor_tests {
         let (cols, rows) = (60u16, 10u16);
         let listener = PtyEventForwarder {
             respond: true,
+            clipboard_read: None,
             writer: Arc::new(Mutex::new(Box::new(std::io::sink()))),
             size: Arc::new(Mutex::new((cols, rows))),
             last_title: Arc::new(Mutex::new(None)),
