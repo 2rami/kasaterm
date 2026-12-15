@@ -195,6 +195,11 @@ impl super::PtySession {
         self.program_status.lock().unwrap().summary()
     }
 
+    /// 루트 아래 기록 중 아직 `working` 인 것이 있나. 루트가 일한다고 할 때 그 일이 자식 기록뿐인지 가르는 재료다.
+    pub fn program_workers_running(&self) -> bool {
+        self.program_status.lock().unwrap().workers_running()
+    }
+
     /// 상태를 알린 프로그램의 프로세스가 끝났다 — 셸 통합이 없는 칸에서도 규격의 종료 규칙을 지킨다.
     pub fn program_ended(&self) {
         self.program_status.lock().unwrap().program_ended();
@@ -237,6 +242,10 @@ impl ProgramStatus {
 
     fn is_empty(&self) -> bool {
         self.records.is_empty()
+    }
+
+    pub(crate) fn workers_running(&self) -> bool {
+        self.records.iter().any(|(id, (r, _))| !id.is_empty() && r.state == ProgramState::Working)
     }
 
     /// 칸 상태로 쓸 기록 하나. 어디서든 사람을 기다리는 기록이 있으면 그것(가장 새것), 아니면 루트, 루트가 없으면
@@ -550,6 +559,41 @@ mod tests {
         assert_eq!((top.state, top.kind, top.app.as_deref()), (ProgramState::Blocked, Some(BlockedKind::Permission), Some("deploy")));
         s.apply(Parsed::Clear { id: Some("eu-west".into()) });
         assert_eq!(s.summary().unwrap().state, ProgramState::Working, "막힘이 풀리면 루트가 칸 상태다");
+    }
+
+    /// Claude Code 2.1.347 이 배경 셸을 연 턴을 닫을 때 보낸 그대로(실측 캡처). 턴 끝에 `done` 이 없고 루트는
+    /// working 으로 남는다 — 루트만 보면 턴이 도는 중과 같아서, 자식 기록이 도는지를 따로 읽는다.
+    #[test]
+    fn a_turn_closed_over_a_background_shell_keeps_root_working_beside_a_child() {
+        let store = std::sync::Mutex::new(ProgramStatus::default());
+        let mut scan = StatusScan::default();
+        let turn: &[&[u8]] = &[
+            b"\x1b]7501;state=working:app=claude-code\x07",
+            b"\x1b]7501;state=working:app=claude-code:id=bkz2hp1jb:title=UnVuIHNsZWVwIDkwIHRoZW4gZWNobyBiZ2RvbmUgaW4gYmFja2dyb3VuZA==\x07",
+        ];
+        feed_all(&store, &mut scan, turn);
+        assert!(store.lock().unwrap().workers_running());
+        feed_all(&store, &mut scan, &[b"\x1b]7501;state=working:app=claude-code:msg=MSBzaGVsbCBzdGlsbCBydW5uaW5n\x07"]);
+        let top = store.lock().unwrap().summary().unwrap();
+        assert_eq!((top.state, top.msg.as_deref()), (ProgramState::Working, Some("1 shell still running")));
+        assert!(store.lock().unwrap().workers_running(), "루트가 바뀌어도 자식은 그대로다");
+        // 셸이 끝나면 자식을 지우고 그 알림으로 짧은 턴을 연 뒤 done 으로 닫는다.
+        feed_all(&store, &mut scan, &[b"\x1b]7501;state=working:app=claude-code\x07\x1b]7501;state=clear:id=bkz2hp1jb\x07"]);
+        assert!(!store.lock().unwrap().workers_running());
+        feed_all(&store, &mut scan, &[b"\x1b]7501;state=done:app=claude-code\x07"]);
+        assert_eq!(store.lock().unwrap().summary().unwrap().state, ProgramState::Done);
+        // 끝난 자식·막힌 자식은 도는 일이 아니고, 루트만 있는 칸도 아니다.
+        let mut s = ProgramStatus::default();
+        let now = Instant::now();
+        s.apply(parse(b"state=working", now).unwrap());
+        assert!(!s.workers_running());
+        s.apply(parse(b"state=done:id=a", now).unwrap());
+        s.apply(parse(b"state=blocked:id=b", now).unwrap());
+        assert!(!s.workers_running());
+        s.apply(parse(b"state=working:id=b/c", now).unwrap());
+        assert!(s.workers_running());
+        s.program_ended();
+        assert!(!s.workers_running(), "프로그램이 끝나면 도는 자식도 버린다");
     }
 
     #[test]

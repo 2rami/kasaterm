@@ -177,6 +177,8 @@ pub(crate) struct Evidence {
     pub module: Option<ModuleSigns>,
     /// 칸 안 프로그램이 OSC 7501 로 알린 지금 — 있으면 판정의 정본이다(`resolve_reported`).
     pub reported: Option<kasa_pty::ProgramReport>,
+    /// OSC 7501 의 루트 아래 기록 중 아직 도는 것이 있다. Claude Code 는 배경 작업(셸·Monitor·서브에이전트)마다 하나씩 단다.
+    pub reported_workers: bool,
     /// 훅·기록이 본 뒤 작업(서브에이전트·백그라운드).
     pub bg_active: bool,
     pub intent: String,
@@ -457,8 +459,16 @@ fn resolve_reported(e: &Evidence, r: &kasa_pty::ProgramReport) -> (AgentState, &
     use kasa_pty::{BlockedKind, ProgramState};
     let (observed, why) = resolve_observed(e);
     let msg = r.msg.as_deref().map(str::trim).filter(|m| !m.is_empty());
+    let resting = matches!(observed, AgentState::Idle | AgentState::Waiting { kind: WaitKind::Idle, .. });
     match r.state {
         ProgramState::Working if observed == AgentState::Compacting => (observed, "osc7501 working"),
+        // Claude Code 2.1.347 은 배경 작업을 연 턴을 닫을 때 `done` 대신 루트 working(「1 shell still running」)을
+        // 보내고(그 뒤 턴은 done 으로 닫는다), 작업은 자식 기록으로 단다. 그 루트는 턴이 아니라 자식을 가리킨다 — 훅·기록도
+        // 턴이 닫혔다고 하면 쉬는 중이고, 뒤에서 도는 일은 `bg_active` 의 점선이 보인다. 다른 재료가 턴을 못 가르면 보고대로다.
+        ProgramState::Working if e.reported_workers && resting => match observed {
+            AgentState::Idle => (AgentState::Idle, "osc7501 background"),
+            waiting => (waiting, why),
+        },
         ProgramState::Working => (AgentState::Working, "osc7501 working"),
         ProgramState::Blocked => {
             let kind = match r.kind {
@@ -799,6 +809,7 @@ impl StateHub {
                     evidence.heartbeat = p.output_heartbeat();
                     evidence.last_submit_age = p.last_submit().map(|s| now.duration_since(s));
                     evidence.reported = p.program_status();
+                    evidence.reported_workers = p.program_workers_running();
                 }
                 if let Some(obs) = Self::observe(&mut transcript, id, bound.get(id)) {
                     source = Some(obs.path.to_string_lossy().into_owned());
@@ -860,6 +871,8 @@ impl StateHub {
                     }
                 }
             }
+            // 기록 꼬리·mod 가 아직 못 본 배경 작업도 프로그램이 스스로 알렸으면 점선을 세운다.
+            evidence.bg_active |= evidence.reported_workers;
             let (state, reason) = resolve(&evidence);
             let completion = completion_evidence(&evidence);
             let since = previous
@@ -1145,6 +1158,43 @@ mod tests {
         assert_eq!(resolve(&e).0, AgentState::Error { label: "rate limited".into() });
         e.reported = reported(ProgramState::Error, None, None);
         assert_eq!(resolve(&e).0, AgentState::Error { label: "오류로 끝남".into() });
+    }
+
+    /// 배경 셸만 남기고 닫힌 턴 — 실측 보고는 루트 working(「1 shell still running」)과 도는 자식 기록이다.
+    #[test]
+    fn a_root_working_only_over_background_children_rests_once_the_turn_closed() {
+        use kasa_pty::ProgramState;
+        let mut e = claude();
+        e.reported = reported(ProgramState::Working, None, Some("1 shell still running"));
+        e.reported_workers = true;
+        e.hook_turn = Some((HookTurn::Closed, secs(2)));
+        e.transcript_turn = Some(TurnState::Idle);
+        e.transcript_age = Some(secs(2));
+        assert_eq!(resolve(&e), (AgentState::Idle, "osc7501 background"));
+        e.attention = Some((WaitKind::Idle, String::new(), Some(secs(1))));
+        assert_eq!(resolve(&e), (AgentState::Waiting { kind: WaitKind::Idle, reason: WaitKind::Idle.default_reason().into() }, IDLE_PROMPT));
+        e.attention = None;
+        e.module = Some(ModuleSigns::default());
+        assert_eq!(resolve(&e), (AgentState::Idle, "osc7501 background"), "mod 칸도 엔진이 턴을 닫았으면 쉰다");
+        e.module = Some(ModuleSigns { turn_open: true, ..Default::default() });
+        assert_eq!(resolve(&e), (AgentState::Working, "osc7501 working"), "배경 작업을 둔 채 턴이 열리면 일하는 중");
+        e.module = None;
+        // 배경 작업이 도는 채로 새 턴: Enter 직후 훅이 오기 전에도, 훅이 연 뒤에도 일하는 중.
+        e.last_submit_age = Some(secs(1));
+        assert_eq!(resolve(&e), (AgentState::Working, "osc7501 working"));
+        e.last_submit_age = None;
+        e.hook_turn = Some((HookTurn::Open, secs(0)));
+        assert_eq!(resolve(&e), (AgentState::Working, "osc7501 working"));
+        e.compact_age = Some(secs(3));
+        assert_eq!(resolve(&e).0, AgentState::Compacting);
+        e.compact_age = None;
+        // 자식이 없는 루트 working 은 턴 그 자체다 — 훅이 닫혔다 해도 보고를 따른다.
+        e.hook_turn = Some((HookTurn::Closed, secs(2)));
+        e.reported_workers = false;
+        assert_eq!(resolve(&e), (AgentState::Working, "osc7501 working"));
+        // 턴을 가를 다른 재료가 없으면 보고대로 일하는 중이다.
+        let bare = Evidence { harness: Some(AgentKind::Claude), reported: e.reported.clone(), reported_workers: true, ..Default::default() };
+        assert_eq!(resolve(&bare), (AgentState::Working, "osc7501 working"));
     }
 
     #[test]
