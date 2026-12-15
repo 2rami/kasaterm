@@ -96,7 +96,7 @@ impl App {
     pub(crate) fn keep_own_room(&mut self) {
         use std::sync::{Mutex, OnceLock};
         static LAST: OnceLock<Mutex<Option<Instant>>> = OnceLock::new();
-        // 복원 대화상자가 떠 있으면 아직 부팅 셸만 있고, 설정 방에선 방을 바꾸면 설정이 닫힌다.
+        // 복원 대화상자가 떠 있으면 아직 부팅 셸만 있고, 공유방은 작업 방의 기준 칸이 없다.
         // 문서 뷰어는 칸이 없는 앱이고, 칸이 하나도 없으면 아직 첫 셸을 띄우기 전이다.
         if self.tmux.is_some() || self.lite || self.viewer_only || self.pty.is_empty()
             || self.restore_prompt.is_some()
@@ -143,7 +143,7 @@ mod tests {
     fn only_mirrors_left_needs_an_own_room() {
         assert!(lacks_own_pane(&[room(RoomKind::View, 0), room(RoomKind::View, 0)]));
         assert!(lacks_own_pane(&[room(RoomKind::View, 0), room(RoomKind::Internal, 0)]),
-            "설정 방은 자기 칸이 아니다");
+            "공유방은 자기 칸이 아니다");
         assert!(lacks_own_pane(&[room(RoomKind::Own, 0)]),
             "이사·연결로 몸이 다 저쪽에 간 방도 자기 칸이 없다");
         assert!(!lacks_own_pane(&[room(RoomKind::View, 0), room(RoomKind::Own, 1)]));
@@ -155,7 +155,7 @@ mod tests {
         let rooms = [room(RoomKind::View, 0), room(RoomKind::Internal, 0), room(RoomKind::Own, 1), room(RoomKind::Own, 2)];
         assert_eq!(own_host_room(&rooms, 0), Some(2), "보기 창을 보고 있으면 앞 번호 이 기기 방");
         assert_eq!(own_host_room(&rooms, 3), Some(3), "이 기기 방을 보고 있으면 그 방");
-        assert_eq!(own_host_room(&rooms, 1), Some(2), "설정 방은 자리가 아니다");
+        assert_eq!(own_host_room(&rooms, 1), Some(2), "공유방은 자리가 아니다");
         assert_eq!(own_host_room(&[room(RoomKind::View, 0)], 0), None, "없으면 새로 연다");
     }
 

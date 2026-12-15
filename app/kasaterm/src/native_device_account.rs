@@ -355,11 +355,9 @@ impl App {
         if self.device_account.poll() || profile {
             self.device_account.refresh();
             self.chrome_dirty = true;
-            if let Some(window) = &self.window {
-                window.request_redraw();
-            }
+            self.settings_request_redraw();
         }
-        if !self.settings_room_active() {
+        if !self.settings_window_open() {
             self.device_account.hide();
         }
     }

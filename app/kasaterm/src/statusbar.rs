@@ -936,7 +936,6 @@ fn qr_modules(text: &str) -> Option<(usize, Vec<bool>)> {
 }
 
 #[allow(clippy::too_many_arguments)]
-#[allow(clippy::too_many_arguments)]
 fn paint_ports_popover(
     g: &mut gpu::GpuRenderer,
     sb: &mut state::StatusbarState,
@@ -1587,7 +1586,7 @@ impl crate::App {
             }
             Some(state::StatusbarHit::OpenMachines) => {
                 self.statusbar.popover = None;
-                let _ = self.open_settings_room(Some(crate::SettingsCat::Machines));
+                self.request_settings_window(Some(crate::SettingsCat::Machines));
                 return true;
             }
             Some(state::StatusbarHit::PickClip(id)) => {

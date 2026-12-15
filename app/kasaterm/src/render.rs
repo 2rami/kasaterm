@@ -1843,7 +1843,6 @@ impl App {
         // 여기서 인덱스별로 늘어놓는다.
         let sb_icons: Vec<&'static str> = (0..sb_labels.len())
             .map(|i| match self.internal_room_kind_at(i) {
-                Some(crate::internal_room::InternalRoomKind::Settings) => "settings-2",
                 Some(crate::internal_room::InternalRoomKind::SharedRooms) => "users",
                 None => tab_icon_glyph(&sb_labels[i].0),
             })
@@ -2060,7 +2059,6 @@ impl App {
                             PaneContent::Screen(_) => "monitor",
                             PaneContent::Image(_) => "image",
                             PaneContent::Markdown(_) => "file-text",
-                            PaneContent::Settings => "settings",
                             PaneContent::SharedRooms => "shared-rooms",
                             _ => "terminal",
                         })
@@ -2427,34 +2425,17 @@ impl App {
                 .collect();
             (ws.active_pane.clone(), chars, agents)
         };
-        let settings_room_active = self.settings_room_active();
+        let settings_window_open = self.settings_window_open();
         let shared_room_active = self.shared_room_active();
         let shared_area = shared_room_active.then(|| crate::native_settings::content_area(
             (win_px.0 / scale, win_px.1 / scale), self.effective_sidebar_w(), status_h));
         let shared_preedit = if matches!(self.ime_focus, Some(ImeFocus::SharedRooms)) { self.preedit.clone() } else { String::new() };
         let shared_caret = matches!(self.ime_focus, Some(ImeFocus::SharedRooms)) && self.cursor_blink_on(Instant::now());
         let pulse_h = self.sidebar_pulse_h();
-        // 본진 계정 조작은 백그라운드 스레드에서 끝나므로 그 자리에서 말풍선을
-        // 못 띄운다. 계정 화면이 떠 있는 동안 여기서 받아 올린다 — 실패가 조용히
-        // 사라지면 「눌렀는데 아무 일도 안 남」이 되고, 그 상태로 같은 버튼을
-        // 반복해 누른 것이 애초에 이 기능이 생긴 이유다.
-        if settings_room_active {
-            self.drain_home_account_toasts();
-        }
-        let settings_snapshot = settings_room_active
-            .then(|| {
-                let left = self.effective_sidebar_w();
-                // 패널 아래로 상태줄 자리를 남긴다 — 창 끝까지 차지하면 그 위에
-                // 그려지는 상태줄이 패널 배경에 먹히거나 창 밖으로 밀린다.
-                self.native_settings_snapshot(crate::native_settings::content_area(
-                    (win_px.0 / scale, win_px.1 / scale), left, status_h,
-                ))
-            })
-            .flatten();
         let onboarding_title = self.onboarding_modal();
-        let onboarding_snapshot = self
-            .onboarding_panel_rect()
-            .and_then(|panel| self.native_settings_snapshot(panel));
+        let onboarding_snapshot = self.onboarding_panel_rect().and_then(|panel| {
+            self.with_onboarding_panel(|app| app.native_settings_snapshot(panel, app.cursor_px, app.last_blink_on, 0.0)).flatten()
+        });
         let mut settings_paint = None;
         // 원격 방 이름 편집칸 — GPU 를 빌리기 전에 읽어 둔다.
         self.info.navigation.rename = self.remote_rename_overlay();
@@ -2740,7 +2721,7 @@ impl App {
             } else {
                 self.pulse.switch = None;
             }
-            let new_room_key = self.tmux.is_none() && !settings_room_active && !shared_room_active;
+            let new_room_key = self.tmux.is_none() && !shared_room_active;
             crate::sidebar_navigation::draw(g, &mut self.info, sb_cursor, tab_strip_w,
                 (0.0, sb_view.0, tab_strip_w, sb_full_h), new_room_key);
             if !self.lite && !self.tabs_on_top {
@@ -2752,8 +2733,8 @@ impl App {
                 g.icon_tip(file_tree_toggle, Tip::name(if tree_col_w > 0.0 { "파일 트리 닫기" } else { "파일 트리 열기" }));
             }
             if let Some(rect) = settings_title {
-                crate::native_controls::toolbar_button(g, rect, sb_cursor, "settings-2", settings_room_active);
-                g.icon_tip(rect, Tip::shortcut(if settings_room_active { "설정 닫기" } else { "설정 열기" }, Shortcut::Settings));
+                crate::native_controls::toolbar_button(g, rect, sb_cursor, "settings-2", settings_window_open);
+                g.icon_tip(rect, Tip::shortcut("설정 열기", Shortcut::Settings));
             }
 
             if let Some(rect) = git_col_toggle {
@@ -4666,10 +4647,6 @@ impl App {
             } else {
                 None
             };
-            if let Some(snapshot) = settings_snapshot.as_ref() {
-                g.icon_tooltips.cover(snapshot.area);
-                settings_paint = Some(crate::native_settings::paint(g, snapshot));
-            }
             if let Some(area) = shared_area {
                 g.icon_tooltips.cover(area);
                 crate::shared_rooms::scene::paint(g, &mut self.shared_rooms, area, sb_cursor, &shared_preedit, shared_caret);
@@ -4757,8 +4734,7 @@ impl App {
             // 열자마자 최신을 보는 것이 이 화면의 첫 인상이다.
             {
                 use std::sync::atomic::Ordering;
-                let visible = self.account_menu || settings_snapshot.as_ref()
-                    .is_some_and(|snapshot| snapshot.cat == SettingsCat::Claude);
+                let visible = self.account_menu || (settings_window_open && self.settings_scene.category() == SettingsCat::Claude);
                 let was = crate::handler::usage_menu_open().swap(visible, Ordering::Relaxed);
                 if visible && !was {
                     crate::handler::usage_poke().store(true, Ordering::Relaxed);
@@ -5111,7 +5087,6 @@ impl App {
                 &remote,
                 weather_focus.as_deref(),
                 weather_guard,
-                settings_paint.as_ref().and_then(|out| out.weather_preview),
             );
             let g = self.gpu.as_mut().unwrap();
             if weather_frame.is_none() {
@@ -5126,7 +5101,7 @@ impl App {
             crate::turn_probe::frame_end();
         }
         self.weather_take_spots(weather_spots);
-        let settings_scrolled = settings_paint.is_some_and(|output| self.finish_native_settings_paint(output));
+        let settings_scrolled = settings_paint.and_then(|output| self.with_onboarding_panel(|app| app.finish_native_settings_paint(output))).unwrap_or(false);
         if let Some(p) = self.account_switch_confirm.as_mut() {
             if !account_confirm_hits.is_empty() {
                 p.rects = account_confirm_hits;

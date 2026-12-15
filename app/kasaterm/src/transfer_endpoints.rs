@@ -255,7 +255,7 @@ impl App {
                 anyhow::bail!("선택한 대화가 바뀌었어요. 목록을 새로 읽어 주세요");
             }
         }
-        self.ensure_user_mutation_target(&identity.pane_id, crate::settings_room::SettingsMutation::Split)?;
+        self.ensure_user_mutation_target(&identity.pane_id, crate::internal_room::InternalMutation::Split)?;
         Ok(())
     }
 

@@ -312,6 +312,9 @@ impl ApplicationHandler<UserEvent> for App {
             self.settle_codex_link();
             self.aux_request_redraws();
             self.redraw_screen_windows();
+            if self.settings_window_focused() && self.settings_input.is_some() {
+                self.settings_request_redraw();
+            }
         }
         // 어떤 이벤트가 루프를 깨우는지 — 종류별로 센다. 「UserEvent 쪽이
         // 원인」까지는 옆 계측이 말해 주지만, 그 다음 질문(무엇이)에는 답이 없다.
@@ -1135,11 +1138,17 @@ impl ApplicationHandler<UserEvent> for App {
                 ));
                 return;
             }
+            UserEvent::OpenSettings(category, action) => {
+                if self.open_settings_window(event_loop, *category, None) {
+                    if let Some(action) = action {
+                        self.with_settings_window_input(|app| app.settings_apply(action.clone()));
+                        self.settings_request_redraw();
+                    }
+                }
+                return;
+            }
             UserEvent::SocketSwitchSession(idx) => {
                 match self.internal_room_kind_at(*idx) {
-                    Some(crate::internal_room::InternalRoomKind::Settings) => {
-                        self.open_settings_room(None);
-                    }
                     Some(crate::internal_room::InternalRoomKind::SharedRooms) => { self.open_shared_room_view(None); }
                     None => self.switch_window(*idx),
                 }
@@ -1682,19 +1691,22 @@ impl ApplicationHandler<UserEvent> for App {
                         self.settings_apply(SettingsAction::CloseStudent);
                         Ok(true)
                     }
+                    "open-settings" => Ok(self.open_settings_window(event_loop, SettingsCat::from_web_key(&arg), None)),
                     "open-character-settings" => {
-                        self.open_settings_window(
+                        Ok(self.open_settings_window(
                             event_loop,
                             Some(crate::SettingsCat::Students),
                             (!arg.is_empty()).then(|| arg.clone()),
-                        );
-                        Ok(self.settings_room_active())
+                        ))
                     }
                     "open-student" => {
                         let theme = label.clone().unwrap_or_default();
-                        let _ = self.open_settings_room(Some(crate::SettingsCat::Students));
-                        self.settings_apply(SettingsAction::SelectStudentInTheme(theme, arg.clone()));
-                        Ok(self.settings_room_active())
+                        let opened = self.open_settings_window(event_loop, Some(SettingsCat::Students), None);
+                        if opened {
+                            self.settings_apply(SettingsAction::SelectStudentInTheme(theme, arg.clone()));
+                            self.settings_request_redraw();
+                        }
+                        Ok(opened)
                     }
                     "select-theme" if !arg.is_empty() && !theme_exists(&arg) => {
                         Err(format!("'{arg}' 테마가 없어요"))
@@ -1811,6 +1823,7 @@ impl ApplicationHandler<UserEvent> for App {
                     if media_changed {
                         self.reload_native_settings_media_cache();
                     }
+                    self.settings_request_redraw();
                 }
                 // 네이티브 설정 화면이 열려 있으면 같은 변경을 곧바로 보여야 한다.
                 // `refresh_student_assets` 를 지나는 액션은 스스로 repaint 하지만
@@ -2224,6 +2237,7 @@ impl ApplicationHandler<UserEvent> for App {
         #[cfg(any(target_os = "macos", windows))]
         crate::screen_stream::restore_speakers();
         self.save_aux_windows_state();
+        self.save_settings_window_frame();
         if self.viewer_only {
             return;
         }
@@ -2321,6 +2335,7 @@ impl ApplicationHandler<UserEvent> for App {
                 "CmdOrCtrl+Q".parse::<Accelerator>().ok(),
             );
             let _ = app_m.append(&PredefinedMenuItem::about(None, None));
+            let _ = app_m.append(&MenuItem::with_id("open-settings", "설정…", true, None));
             if !self.lite {
                 let _ = app_m.append(&update_item);
             }
@@ -3348,12 +3363,31 @@ impl ApplicationHandler<UserEvent> for App {
         ) {
             crate::frame_pace::touched();
         }
+        if self.settings_window_id() == Some(id) {
+            self.settings_window_event(event);
+            return;
+        }
         let _input_trace = self.window.as_ref().is_some_and(|window| window.id() == id)
             .then(|| crate::input_trace::begin(&event, || self.input_trace_state())).flatten();
         if let WindowEvent::KeyboardInput { event, .. } = &event {
-            if self.consume_settings_activation_key(event) { return; }
+            let consumed = self.with_onboarding_panel(|app| app.consume_settings_activation_key(event))
+                .unwrap_or_else(|| self.consume_settings_activation_key(event));
+            if consumed { return; }
         }
         let main_window = self.window.as_ref().is_some_and(|window| window.id() == id);
+        if !main_window && !self.viewer_only {
+            match &event {
+                WindowEvent::ModifiersChanged(mods) => self.modifiers = mods.state(),
+                WindowEvent::KeyboardInput { event, .. }
+                    if event.state == ElementState::Pressed && !event.repeat
+                        && crate::shortcuts::Shortcut::Settings.matches(event.physical_key, self.modifiers) =>
+                {
+                    self.open_settings_window(event_loop, None, None);
+                    return;
+                }
+                _ => {}
+            }
+        }
         if main_window && self.sidebar_navigation_drag_event(&event) { return; }
         if main_window {
             if let WindowEvent::MouseInput { state, button: MouseButton::Left, .. } = &event {
@@ -3761,13 +3795,8 @@ impl ApplicationHandler<UserEvent> for App {
                     self.restore_picker.wheel(delta);
                     self.chrome_dirty = true;
                     window.request_redraw();
-                } else if self.settings_room_active()
-                    || self.onboarding_panel_rect().is_some_and(|r| {
-                        let (cx, cy) = self.cursor_px;
-                        cx >= r.0 && cx <= r.0 + r.2 && cy >= r.1 && cy <= r.1 + r.3
-                    })
-                {
-                    self.native_settings_wheel(delta);
+                } else if self.native_settings_contains(self.cursor_px.0, self.cursor_px.1) {
+                    self.with_onboarding_panel(|app| app.native_settings_wheel(delta, app.cursor_px));
                 } else {
                     self.handle_wheel(delta);
                 }
@@ -3822,11 +3851,11 @@ impl ApplicationHandler<UserEvent> for App {
                     window.request_redraw();
                     return;
                 }
-                if self.native_settings_drag_move(self.cursor_px.0, self.cursor_px.1) {
+                if self.with_onboarding_panel(|app| app.native_settings_drag_move(app.cursor_px.0, app.cursor_px.1)) == Some(true) {
                     return;
                 }
                 if self.native_settings_contains(self.cursor_px.0, self.cursor_px.1) {
-                    let cursor = self.native_settings_cursor(self.cursor_px.0, self.cursor_px.1);
+                    let cursor = self.with_onboarding_panel(|app| app.native_settings_cursor(app.cursor_px.0, app.cursor_px.1)).unwrap_or_default();
                     self.text_cursor_shown = cursor == CursorIcon::Text;
                     window.set_cursor(cursor);
                     self.chrome_dirty = true;
@@ -4701,7 +4730,7 @@ impl ApplicationHandler<UserEvent> for App {
                         window.request_redraw();
                         return;
                     }
-                    if self.native_settings_finish_range() || self.native_settings_end_drag() {
+                    if self.with_onboarding_panel(|app| app.native_settings_finish_range() || app.native_settings_end_drag()) == Some(true) {
                         window.request_redraw();
                         return;
                     }
@@ -4780,15 +4809,15 @@ impl ApplicationHandler<UserEvent> for App {
                     if cx >= panel.0 && cx <= panel.0 + panel.2 && cy >= panel.1 && cy <= panel.1 + panel.3 {
                         if matches!(state, ElementState::Pressed) {
                             self.last_input_at = Instant::now();
-                            self.native_settings_click(cx, cy);
+                            self.with_onboarding_panel(|app| app.native_settings_click(cx, cy));
                         } else {
-                            self.native_settings_end_drag();
+                            self.with_onboarding_panel(Self::native_settings_end_drag);
                         }
                         window.request_redraw();
                         return;
                     }
-                    if matches!(state, ElementState::Pressed) && self.settings_input.is_some() {
-                        self.native_settings_blur();
+                    if matches!(state, ElementState::Pressed) && self.onboarding_takes_keys() {
+                        self.with_onboarding_panel(Self::native_settings_blur);
                     }
                 }
                 // File-tree context menu open: a press resolves a menu item or
@@ -4982,18 +5011,6 @@ impl ApplicationHandler<UserEvent> for App {
                     }
                     return;
                 }
-                if self.native_settings_contains(self.cursor_px.0, self.cursor_px.1) {
-                    if matches!(state, ElementState::Pressed) {
-                        self.last_input_at = Instant::now();
-                        self.native_settings_click(self.cursor_px.0, self.cursor_px.1);
-                    }
-                    window.request_redraw();
-                    return;
-                }
-                // Settings: the sidebar entry toggles the screen. While it's
-                // open, clicks in the view area (right of the sidebar) route to
-                // the form; a click on the session sidebar closes settings and
-                // falls through to normal tab handling below.
                 if matches!(state, ElementState::Pressed) {
                     let (cx, cy) = self.cursor_px;
                     let hit = |r: (f32, f32, f32, f32)| {
@@ -5025,7 +5042,7 @@ impl ApplicationHandler<UserEvent> for App {
                         return;
                     }
                     if hit(self.settings_btn_rect) {
-                        self.toggle_settings_web(event_loop, None);
+                        self.open_settings_window(event_loop, None, None);
                         self.session_touched = session_touched_before_event;
                         window.request_redraw();
                         return;
@@ -5145,7 +5162,7 @@ impl ApplicationHandler<UserEvent> for App {
                     }
                     if let Some((bx, by, bw, bh)) = self.settings_title_rect() {
                         if cx >= bx && cx <= bx + bw && cy >= by && cy <= by + bh {
-                            self.toggle_settings_web(event_loop, None);
+                            self.open_settings_window(event_loop, None, None);
                             return;
                         }
                     }
@@ -6633,8 +6650,8 @@ impl ApplicationHandler<UserEvent> for App {
                     window.request_redraw();
                     return;
                 }
-                if self.settings_room_active() || self.onboarding_takes_keys() {
-                    self.native_settings_ime(ime);
+                if self.onboarding_takes_keys() {
+                    self.with_onboarding_panel(|app| app.native_settings_ime(ime));
                     return;
                 }
                 if self.shared_ime(&ime) { window.request_redraw(); return; }
@@ -6890,42 +6907,25 @@ impl ApplicationHandler<UserEvent> for App {
                     window.request_redraw();
                     return;
                 }
-                // Cmd+, (macOS) / Ctrl+Shift+,: 네이티브 설정 방 토글. PTY 로는 안 흘린다.
+                // Cmd+, (macOS) / Ctrl+Shift+,: 설정 창을 앞으로 가져온다. PTY 로는 안 흘린다.
                 if matches!(event.state, ElementState::Pressed)
                     && !event.repeat
                     && crate::shortcuts::Shortcut::Settings.matches(event.physical_key, self.modifiers)
                 {
-                    self.toggle_settings_web(event_loop, None);
+                    self.open_settings_window(event_loop, None, None);
                     self.session_touched = session_touched_before_event;
                     window.request_redraw();
                     return;
                 }
-                // 내부 방(설정)에서도 방 단축키는 산다. 아래 갈래는 키를 전부
-                // 그 화면에 넘기므로, 사이드바 카드가 약속한 `⌘N` 이 설정 안에선
-                // 죽어 있었다(2026-09-07 지시 「커맨드 키 있으면 작동하게 하던가
-                // 아니면 빼버리던가」). 글자 입력 중이어도 ⌘숫자는 글자가 아니다.
-                if self.settings_room_active()
-                    && matches!(event.state, ElementState::Pressed)
-                    && !event.repeat
-                    && self.host_mod()
-                {
-                    if let winit::keyboard::PhysicalKey::Code(code) = event.physical_key {
-                        if let Some(idx) = crate::input::room_digit(code) {
-                            self.goto_room_number(idx);
-                            window.request_redraw();
-                            return;
-                        }
-                    }
-                }
-                if self.settings_room_active() || self.onboarding_takes_keys() {
-                    self.native_settings_key(&event);
+                if self.onboarding_takes_keys() {
+                    self.with_onboarding_panel(|app| app.native_settings_key(&event));
                     window.request_redraw();
                     return;
                 }
                 self.forward_key(&event);
             }
             WindowEvent::DroppedFile(path) => {
-                if self.native_settings_drop(path.clone()) {
+                if self.with_onboarding_panel(|app| app.native_settings_drop(path.clone())) == Some(true) {
                     window.request_redraw();
                     return;
                 }
@@ -7032,7 +7032,9 @@ impl ApplicationHandler<UserEvent> for App {
         self.safe_tell_tick();
         self.trust_prompt_tick();
         self.sidebar_pulse_tick();
-        self.pump_native_onboarding();
+        self.tick_settings_window();
+        self.with_onboarding_panel(Self::pump_native_onboarding);
+        if self.settings_window_open() { self.pump_native_onboarding(); }
         // 창 이동/리사이즈 1초 뒤 프레임 저장(디바운스) — exit 훅에만 맡기면
         // 크래시·강제종료 때 크기·위치가 유실된다. about_to_wait 는 블링크
         // 타이머(WaitUntil)로 주기 호출되니 별도 타이머가 필요 없다.
@@ -7161,6 +7163,10 @@ impl ApplicationHandler<UserEvent> for App {
             pet.refresh();
         }
         while let Ok(ev) = muda::MenuEvent::receiver().try_recv() {
+            if ev.id.as_ref() == "open-settings" {
+                self.open_settings_window(event_loop, None, None);
+                continue;
+            }
             if let Some(tray) = self.tray.as_mut() {
                 #[cfg(target_os = "macos")]
                 if tray.pet.as_mut().is_some_and(|pet| pet.handle(&ev.id)) {
@@ -7192,6 +7198,10 @@ impl ApplicationHandler<UserEvent> for App {
             } else if self.paste_menu_item.as_ref().map(|m| m.id()) == Some(&ev.id) {
                 self.paste_from_menu();
             } else if self.copy_menu_item.as_ref().map(|m| m.id()) == Some(&ev.id) {
+                if self.settings_window_focused() {
+                    self.with_settings_window_input(Self::native_settings_copy_selection);
+                    continue;
+                }
                 // Cmd+C: webview 우선 copy: 위임 → 안 먹으면 터미널 선택영역 복사.
                 #[cfg(target_os = "macos")]
                 let to_webview = !(crate::verification_run() && std::env::var_os("KASATERM_TEST_IMAGE_PREVIEW").is_some())
@@ -7221,11 +7231,14 @@ impl ApplicationHandler<UserEvent> for App {
             .position(|(at, _)| std::time::Instant::now() >= *at)
         {
             let (_, path) = self.pending_capture.remove(pos);
-            if let Some(g) = self.gpu.as_mut() {
+            if self.settings_window_open() && (std::env::var_os("KASATERM_AUTOSETTINGS").is_some()
+                || std::env::var_os("KASATERM_BUTTON_FOCUS_PROBE").is_some())
+                && std::env::var_os("KASATERM_AUTOCAPTURE_MAIN").is_none()
+            {
+                self.capture_settings_window(path);
+            } else if let Some(g) = self.gpu.as_mut() {
                 g.capture_next = Some(path);
-            }
-            if let Some(w) = self.window.as_ref() {
-                w.request_redraw();
+                if let Some(w) = self.window.as_ref() { w.request_redraw(); }
             }
         }
         // 별도창 터미널의 캡처 예약(`KASATERM_AUTOUNDOCK_CAP`)도 같은 박자로 소비.
@@ -7426,8 +7439,8 @@ impl ApplicationHandler<UserEvent> for App {
         self.run_usage_lifecycle_probe(event_loop);
         self.run_pending_session_probe();
         self.run_pending_autolonestash();
-        self.run_pending_autohitaudit();
-        self.run_native_login_paste_probe();
+        self.run_pending_autohitaudit(event_loop);
+        self.run_native_login_paste_probe(event_loop);
         self.run_button_focus_probe(event_loop);
         self.run_cloud_control_probe();
         self.run_terminal_link_probe(event_loop);
@@ -7630,6 +7643,7 @@ impl ApplicationHandler<UserEvent> for App {
             || (self.sidebar_visible && !self.tabs_on_top && self.has_expanded_rooms())
             // 설정 상세의 모션 미리보기는 보일 때만 30fps 펌프를 탄다.
             || self.settings_media_animating()
+            || self.settings_weather_animating()
             || self.settings_shell_polling()
             || self.media_preview.active()
             // 비가 오는 동안(꺼져 있으면 여기서 끝난다 — 끈 사람은 깨우지 않는다).
@@ -7698,6 +7712,8 @@ impl ApplicationHandler<UserEvent> for App {
                 .chain(crate::inline_result::anim::due())
                 // 조용한 셸에서도 이사·복원 명령이 제때 발사되어야 한다. 이 만기를
                 // 빼면 다음 키 입력이나 무관한 출력이 올 때까지 실행이 밀린다.
+                .chain(self.settings_frame_deadline())
+                .chain(self.settings_tooltip_deadline())
                 .chain(self.pending_restores.iter().map(|(_, _, at)| *at))
                 .chain(self.migrate_handoff.as_ref().map(|h| h.at))
                 .chain(self.migration_tick_deadline())
@@ -7730,7 +7746,10 @@ impl ApplicationHandler<UserEvent> for App {
                 self.aux_request_redraws();
                 return;
             }
-            if self.settings_media_animating() || self.media_preview.active() || anim_due {
+            if self.settings_media_animating() || self.settings_weather_animating() {
+                self.settings_request_redraw();
+            }
+            if self.media_preview.active() || anim_due {
                 self.chrome_dirty = true;
             }
             if let Some(w) = &self.window {
@@ -7767,7 +7786,7 @@ impl App {
     /// Disarm existing gestures so their next release cannot move files, type
     /// a path, open a link, or complete an old pane relocation unexpectedly.
     fn cancel_drag_over_restore_toast(&mut self) {
-        self.native_settings_end_drag();
+        self.with_onboarding_panel(Self::native_settings_end_drag);
         self.file_tree.drag = None;
         self.titlebar_drag_pending = None;
         self.link_armed = None;

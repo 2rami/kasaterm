@@ -1,4 +1,4 @@
-//! wgpu 본창 안에서 그리는 설정 방.
+//! 설정 창과 첫 실행 패널의 네이티브 그리기와 편집.
 //!
 //! 페인터는 파일이나 HTTP를 읽지 않는다. 열 때와 파일을 바꾸는 액션 뒤에 만든
 //! 캐시와 `App`의 메모리 값만 스냅샷으로 받아, 렌더 중 I/O와 재차용을 함께 막는다.
@@ -719,7 +719,6 @@ pub(crate) enum Target {
     Focus(SettingsInput),
     Paste(SettingsInput),
     AccountUsage(String),
-    Close,
     Onboarding(crate::native_onboarding::Action),
 }
 
@@ -875,6 +874,7 @@ fn take_paint_feedback() -> PaintFeedback {
 }
 
 pub(crate) struct Snapshot {
+    pub(crate) titlebar: f32,
     #[cfg(target_os = "macos")]
     pub(crate) lid_away: crate::lid_away::View,
     pub(crate) disk: crate::disk_warning::SettingsView,
@@ -1108,22 +1108,22 @@ impl App {
         self.poll_feedback_delivery();
         if self.settings_shell_polling() && self.settings_scene.appearance_shell.tick() {
             self.chrome_dirty = true;
-            if let Some(window) = self.window.as_ref() { window.request_redraw(); }
+            if let Some(window) = self.settings_paint_window() { window.request_redraw(); }
         }
-        if self.settings_scene_live() {
+        if self.settings_window_open() {
             self.pump_autosettings_scroll();
             self.pump_autosettings_tour();
         }
         if self.settings_scene_live() && self.settings_scene.dynamic_refresh_due() {
             self.refresh_native_settings_dynamic_cache();
             self.chrome_dirty = true;
-            if let Some(window) = self.window.as_ref() {
+            if let Some(window) = self.settings_paint_window() {
                 window.request_redraw();
             }
         }
     }
 
-    pub(crate) fn native_settings_snapshot(&self, area: Rect) -> Option<Snapshot> {
+    pub(crate) fn native_settings_snapshot(&self, area: Rect, cursor: (f32, f32), caret_on: bool, titlebar: f32) -> Option<Snapshot> {
         if !self.settings_scene_live() {
             return None;
         }
@@ -1134,7 +1134,7 @@ impl App {
             .lock()
             .ok()
             .and_then(|ws| {
-                let outer = scene.return_pane()?;
+                let outer = ws.active_pane.as_deref()?;
                 let tab_pid = ws.active_tab_pid(outer);
                 let name = ws.pane_character.get(&tab_pid)?;
                 theme::character_accent_n(
@@ -1144,6 +1144,7 @@ impl App {
             })
             .unwrap_or_else(theme::cursor);
         let mut snapshot = Snapshot {
+            titlebar,
             #[cfg(target_os = "macos")]
             lid_away: crate::lid_away::view(),
             disk: crate::disk_warning::settings_view(),
@@ -1167,11 +1168,11 @@ impl App {
             keyboard_focus: scene.keyboard_focus().cloned(),
             keyboard_anchor: scene.keyboard_anchor(),
             range_drag: scene.range_drag,
-            cursor: self.cursor_px,
+            cursor,
             scroll: scene.scroll(),
             navigation_scroll: scene.navigation_scroll(),
             query: scene.query.clone(),
-            caret_on: self.last_blink_on,
+            caret_on,
             input: self.settings_input,
             select_all: scene.field_select_all(),
             preedit: if self.settings_input.is_some_and(device_account::secret) {
@@ -1293,7 +1294,7 @@ impl App {
                 .map(|(motion, frame)| (motion.to_string(), frame)),
             media: scene.media(),
             media_elapsed: scene.media_elapsed(),
-            onboarding: crate::native_onboarding::snapshot(self, area),
+            onboarding: crate::native_onboarding::snapshot(self, area, cursor),
         };
         if crate::verification_run() && std::env::var_os("KASATERM_TEST_SETTINGS_DEVICES").is_some() {
             devices::fixture(&mut snapshot);
@@ -1315,13 +1316,13 @@ impl App {
             output.motion_preview_visible,
         );
         if output.appearance_scroll.is_some_and(|scroll| self.settings_scene.finish_appearance_jump(scroll)) {
-            if let Some(window) = self.window.as_ref() {
+            if let Some(window) = self.settings_paint_window() {
                 window.request_redraw();
             }
             return true;
         }
         if let (Some(window), Some((x, y, w, h))) =
-            (self.window.as_ref(), self.settings_scene.caret_rect())
+            (self.settings_paint_window(), self.settings_scene.caret_rect())
         {
             let (x, y, w, h) = ime_window_rect((x, y, w, h), self.ui_zoom);
             window.set_ime_cursor_area(
@@ -1337,13 +1338,7 @@ impl App {
         if let Some(r) = self.onboarding_panel_rect() {
             return x >= r.0 && x <= r.0 + r.2 && y >= r.1 && y <= r.1 + r.3;
         }
-        self.settings_room_active()
-            && self.window.as_ref().is_some_and(|w| {
-                let s = self.effective_scale();
-                let size = w.inner_size();
-                contains(content_area((size.width as f32 / s, size.height as f32 / s),
-                    self.effective_sidebar_w(), self.status_h()), (x, y))
-            })
+        false
     }
 
     pub(crate) fn native_settings_cursor(&self, x: f32, y: f32) -> winit::window::CursorIcon {
@@ -1458,11 +1453,6 @@ impl App {
                 self.settings_scene.toggle_account_usage(key);
                 self.chrome_dirty = true;
             }
-            Some(Target::Close) => {
-                self.native_settings_blur();
-                self.return_from_settings_room();
-                return true;
-            }
             Some(Target::Onboarding(action)) => {
                 self.native_settings_blur();
                 self.native_onboarding_action(action);
@@ -1470,7 +1460,7 @@ impl App {
             None => self.native_settings_blur(),
         }
         self.chrome_dirty = true;
-        if let Some(window) = self.window.as_ref() {
+        if let Some(window) = self.settings_paint_window() {
             window.request_redraw();
         }
         true
@@ -1497,14 +1487,14 @@ impl App {
         if let Some(drag) = self.settings_scene.range_drag.as_mut() {
             drag.value = drag.setting.value_at(drag.rect, x);
             self.chrome_dirty = true;
-            if let Some(window) = &self.window { window.request_redraw(); }
+            if let Some(window) = self.settings_paint_window() { window.request_redraw(); }
             return true;
         }
         let Some((action, rect)) = self.settings_scene.picker_drag() else { return false };
         self.settings_scene.mark_field_dirty();
         self.picker_preview(&action, rect, (x, y));
         self.chrome_dirty = true;
-        if let Some(window) = self.window.as_ref() {
+        if let Some(window) = self.settings_paint_window() {
             window.request_redraw();
         }
         true
@@ -2084,7 +2074,7 @@ impl App {
                 self.settings_scene.arm_activation_key(key);
                 if self.settings_scene.range_drag.take().is_some() {
                     self.chrome_dirty = true;
-                    if let Some(window) = &self.window { window.request_redraw(); }
+                    if let Some(window) = self.settings_paint_window() { window.request_redraw(); }
                     return true;
                 }
                 if self.settings_scene.dropdown().is_some() {
@@ -2092,16 +2082,14 @@ impl App {
                 } else if self.settings_input.is_some() {
                     self.native_settings_cancel_field();
                     self.settings_scene.set_keyboard_focus(None);
-                } else if self.settings_scene.keyboard_focus().is_some() {
-                    self.settings_scene.set_keyboard_focus(None);
-                } else if !self.onboarding_modal() {
-                    self.close_settings_room();
+                } else if !self.settings_scene.first_run() {
+                    self.close_settings_window();
                 }
             }
             _ => return false,
         }
         self.chrome_dirty = true;
-        if let Some(window) = self.window.as_ref() { window.request_redraw(); }
+        if let Some(window) = self.settings_paint_window() { window.request_redraw(); }
         true
     }
 
@@ -2117,6 +2105,17 @@ impl App {
                     Target::Dropdown(id)
                 } else { hit.target }));
             }
+        }
+    }
+
+    pub(crate) fn native_settings_copy_selection(&mut self) {
+        let Some(field) = self.settings_input else { return };
+        if device_account::secret(field) { return; }
+        let (text, caret) = self.native_settings_field_value(field);
+        if self.settings_scene.field_select_all() {
+            crate::lineedit::copy_text(&text);
+        } else if let Some((start, end)) = crate::lineedit::selection(&settings_field_id(field), caret, text.chars().count()) {
+            crate::lineedit::copy_text(&text.chars().skip(start).take(end - start).collect::<String>());
         }
     }
 
@@ -2138,7 +2137,7 @@ impl App {
             Ok(text) => {
                 self.native_settings_insert_into(field, &pasted_field_text(field, &text));
                 self.chrome_dirty = true;
-                if let Some(window) = &self.window { window.request_redraw(); }
+                if let Some(window) = self.settings_paint_window() { window.request_redraw(); }
             }
             Err(_) => self.set_toast("클립보드에 붙여넣을 글이 없어요".to_string()),
         }
@@ -2193,7 +2192,7 @@ impl App {
                         self.settings_scene.set_keyboard_focus(Some(Target::Range(setting, next)));
                     }
                     self.chrome_dirty = true;
-                    if let Some(window) = &self.window { window.request_redraw(); }
+                    if let Some(window) = self.settings_paint_window() { window.request_redraw(); }
                     return true;
                 }
             }
@@ -2491,18 +2490,18 @@ impl App {
             }
         }
         self.chrome_dirty = true;
-        if let Some(window) = self.window.as_ref() {
+        if let Some(window) = self.settings_paint_window() {
             window.request_redraw();
         }
     }
 
-    pub(crate) fn native_settings_wheel(&mut self, delta: winit::event::MouseScrollDelta) {
+    pub(crate) fn native_settings_wheel(&mut self, delta: winit::event::MouseScrollDelta, cursor: (f32, f32)) {
         let dy = match delta {
             winit::event::MouseScrollDelta::LineDelta(_, y) => y * 42.0,
             winit::event::MouseScrollDelta::PixelDelta(p) => p.y as f32,
         };
         if self.settings_scene.appearance_shell.focused()
-            && self.settings_scene.hit_at(self.cursor_px.0, self.cursor_px.1).is_some_and(|hit| hit.target == Target::PreviewShell)
+            && self.settings_scene.hit_at(cursor.0, cursor.1).is_some_and(|hit| hit.target == Target::PreviewShell)
         {
             self.settings_scene.appearance_shell.scroll((dy / 18.0).round() as i32);
             return;
@@ -2511,7 +2510,7 @@ impl App {
             self.settings_scene.dropdown_scroll_by(-dy)
         } else if let Some(max) = self.settings_scene.hits().iter().find_map(|hit| {
             match hit.target {
-                Target::NavigationScroll(max) if contains(hit.rect, self.cursor_px) => Some(max),
+                Target::NavigationScroll(max) if contains(hit.rect, cursor) => Some(max),
                 _ => None,
             }
         }) {
@@ -2521,7 +2520,7 @@ impl App {
         };
         if scrolled {
             self.chrome_dirty = true;
-            if let Some(window) = self.window.as_ref() {
+            if let Some(window) = self.settings_paint_window() {
                 window.request_redraw();
             }
         }
@@ -2896,7 +2895,6 @@ fn field_buffer(app: &mut App, field: SettingsInput) -> Option<(&mut String, &mu
 struct NavigationLayout {
     columns: usize,
     viewport: Rect,
-    close: Rect,
     groups: bool,
     row_height: f32,
     row_step: f32,
@@ -2992,20 +2990,20 @@ fn navigation_layout(area: Rect, nav_width: f32, count: usize) -> NavigationLayo
         let viewport = (x + 12.0, y + 82.0, (width - 24.0).max(0.0),
             content_height.min((height * 0.28).min(144.0).max(0.0)));
         return NavigationLayout {
-            columns, viewport, close: (x + width - 112.0, y + 8.0, 100.0, 32.0),
+            columns, viewport,
             groups: false, row_height: 32.0, row_step: 36.0, content_height,
         };
     }
-    let close = (x + 12.0, y + (height - 46.0).max(0.0), nav_width - 24.0, 32.0_f32.min(height));
-    let top = (y + 84.0).min(close.1);
-    let viewport = (x, top, nav_width, (close.1 - 8.0 - top).max(0.0));
+    let bottom = y + height - 12.0;
+    let top = (y + 84.0).min(bottom);
+    let viewport = (x, top, nav_width, (bottom - top).max(0.0));
     let groups_height = nav_groups_height(NAV_GROUPS.iter().filter(|(start, _)| *start < count).count());
     let groups = count as f32 * 36.0 + groups_height <= viewport.3;
     let compact_h=crate::native_controls::COMPACT_HEIGHT;
     let compact_step=if count as f32*(compact_h+4.0)>viewport.3 && count as f32*(compact_h+2.0)<=viewport.3 {compact_h+2.0}else{compact_h+4.0};
     let (row_height,row_step)=if groups || count as f32*36.0<=viewport.3 {(32.0,36.0)}else{(compact_h,compact_step)};
     NavigationLayout {
-        columns: 1, viewport, close, groups, row_height, row_step,
+        columns: 1, viewport, groups, row_height, row_step,
         content_height: count as f32 * row_step + if groups { groups_height } else { 0.0 },
     }
 }
@@ -3055,8 +3053,8 @@ pub(crate) fn paint(g: &mut gpu::GpuRenderer, snapshot: &Snapshot) -> PaintOutpu
         g.round_rect_stroke(panel.0, panel.1, panel.2, panel.3, radius, 1.0, theme::with_alpha(theme::border(), 90));
     }
     let nav_layer = theme::settings_layer(if compact { body_fill } else { nav_fill });
-    draw_text(g, ax + 20.0, ay + 18.0, "설정", 13.0, theme::text(), true);
-    let search = (ax + 12.0, ay + 44.0, if compact { aw - 24.0 } else { nav_w - 24.0 }, CTL_H);
+    draw_text(g, ax + 20.0, ay + snapshot.titlebar + 18.0, "설정", 13.0, theme::text(), true);
+    let search = (ax + 12.0, ay + snapshot.titlebar + 44.0, if compact { aw - 24.0 } else { nav_w - 24.0 }, CTL_H);
     let search_width = search.2 - if snapshot.query.is_empty() { 0.0 } else { CTL_H + 4.0 };
     text_field(g, snapshot, &mut hits, &mut caret_rect, search.0, search.1, search_width, "",
         &snapshot.query, SettingsInput::Search, snapshot.settings_caret, false);
@@ -3065,7 +3063,7 @@ pub(crate) fn paint(g: &mut gpu::GpuRenderer, snapshot: &Snapshot) -> PaintOutpu
             "x", "검색 지우기", Target::ClearSearch);
     }
     let nav = matching_categories(&snapshot.query);
-    let mut navigation = navigation_layout((ax, ay, aw, ah), nav_w, nav.len().max(1));
+    let mut navigation = navigation_layout((ax, ay + snapshot.titlebar, aw, ah - snapshot.titlebar), nav_w, nav.len().max(1));
     if !snapshot.query.trim().is_empty() {
         navigation.groups = false;
         navigation.content_height = nav.len().div_ceil(navigation.columns) as f32 * navigation.row_step;
@@ -3130,37 +3128,6 @@ pub(crate) fn paint(g: &mut gpu::GpuRenderer, snapshot: &Snapshot) -> PaintOutpu
     paint_scroll_affordance(g, navigation.viewport.0, navigation.viewport.1,
         navigation.viewport.2, navigation.viewport.3, navigation.content_height, navigation_scroll);
 
-    let close = navigation.close;
-    let close_hover = contains(close, snapshot.cursor);
-    if close_hover {
-        round_rect(
-            g,
-            close.0,
-            close.1,
-            close.2,
-            close.3,
-            crate::native_controls::capsule_radius(close),
-            theme::surface_hover(),
-        );
-    }
-    g.queue_icon(
-        "chevron-left",
-        close.0 + 10.0,
-        close.1 + 9.0,
-        15.0,
-        theme::text_dim(),
-    );
-    let return_label = fit(g, if nav_w < 154.0 { "돌아가기" } else { "작업 방으로" }, (close.2 - 43.0).max(0.0), 12.0, false);
-    draw_text(
-        g,
-        close.0 + 33.0,
-        close.1 + 9.0,
-        &return_label,
-        12.0,
-        theme::text_dim(),
-        false,
-    );
-    register(&mut hits, Target::Close, close, HitCursor::Pointer);
     drop(nav_layer);
     let _body_layer = theme::settings_layer(body_fill);
 
@@ -3170,10 +3137,10 @@ pub(crate) fn paint(g: &mut gpu::GpuRenderer, snapshot: &Snapshot) -> PaintOutpu
         content_column(ax, aw, nav_w)
     };
     let (title, _, _) = category_meta(if appearance { SettingsCat::Appearance } else { snapshot.cat });
-    let title_y = if compact { navigation.viewport.1 + navigation.viewport.3 + 12.0 } else { ay + 24.0 };
+    let title_y = if compact { navigation.viewport.1 + navigation.viewport.3 + 12.0 } else { ay + 24.0 + snapshot.titlebar };
     draw_text(g, content_x, title_y, title, 24.0, theme::text(), true);
 
-    let mut body_top = if compact { title_y + 32.0 } else { ay + HEADER_H + 14.0 };
+    let mut body_top = if compact { title_y + 32.0 } else { ay + HEADER_H + 14.0 + snapshot.titlebar };
     let input_footer = snapshot.input.is_some_and(|field| !matches!(field,
         SettingsInput::Search | SettingsInput::MachineLabel | SettingsInput::MachineAddress | SettingsInput::LoginCode | SettingsInput::AccentHex)
         && !device_account::owns(field));
@@ -5342,7 +5309,7 @@ fn paint_themes(
         x,
         y,
         w,
-        "ZIP 테마 파일은 이 설정 방 어디에든 놓아 가져올 수 있어요.",
+        "ZIP 테마 파일은 이 설정 창 어디에든 놓아 가져올 수 있어요.",
     );
 }
 
@@ -8054,14 +8021,14 @@ mod navigation_layout_tests {
     use super::{navigation_layout, navigation_row};
 
     #[test]
-    fn every_category_fits_above_footer_at_640_by_720_with_zoom() {
+    fn every_category_fits_at_640_by_720_with_zoom() {
         let zoom = 1.5;
         let area = (0.0, 36.0, 640.0 / zoom, 720.0 / zoom - 36.0 - 24.0);
         let layout = navigation_layout(area, 154.0, 10);
         for index in 0..10 {
             let row = navigation_row(&layout, index, 0.0);
             assert!(row.1 >= layout.viewport.1);
-            assert!(row.1 + row.3 <= layout.close.1 - 8.0, "category {index} overlaps the footer");
+            assert!(row.1 + row.3 <= layout.viewport.1 + layout.viewport.3, "category {index} is clipped");
             if index > 0 {
                 let previous = navigation_row(&layout, index - 1, 0.0);
                 assert!(previous.1 + previous.3 < row.1);
@@ -8081,7 +8048,6 @@ mod navigation_layout_tests {
                 let row = navigation_row(&layout, index, scroll);
                 assert!(row.1 >= layout.viewport.1, "height {height}, category {index}");
                 assert!(row.1 + row.3 <= layout.viewport.1 + layout.viewport.3);
-                assert!(row.1 + row.3 < layout.close.1);
             }
         }
     }
@@ -8181,12 +8147,12 @@ mod tests {
     }
 
     #[test]
-    fn search_and_navigation_leave_room_for_the_fixed_return_button() {
+    fn search_and_navigation_fit_below_the_native_titlebar() {
         for height in [200.0, 360.0, 560.0, 720.0, 1080.0] {
-            let layout = navigation_layout((0.0, 0.0, 520.0, height), 154.0, 10);
-            assert!(44.0 + CTL_H <= layout.viewport.1);
-            assert!(layout.viewport.1 + layout.viewport.3 <= layout.close.1);
-            assert!(layout.close.1 + layout.close.3 <= height);
+            let titlebar = 32.0;
+            let layout = navigation_layout((0.0, titlebar, 520.0, height - titlebar), 154.0, 10);
+            assert!(titlebar + 44.0 + CTL_H <= layout.viewport.1);
+            assert!(layout.viewport.1 + layout.viewport.3 <= height);
         }
     }
 
@@ -8388,7 +8354,7 @@ mod tests {
     #[test]
     fn settings_hit_uses_visible_rect_only() {
         let hit = Hit {
-            target: Target::Close,
+            target: Target::ClearSearch,
             rect: (10.0, 20.0, 30.0, 40.0),
             layout_rect: (10.0, 20.0, 30.0, 40.0),
             cursor: HitCursor::Pointer,
@@ -8447,7 +8413,7 @@ mod tests {
     fn keyboard_candidates_skip_overlays_and_coordinate_only_pickers() {
         let hit = |target, rect, cursor| Hit { target, rect, layout_rect: rect, cursor };
         let hits = vec![
-            hit(Target::Close, (0.0, 0.0, 26.0, 26.0), HitCursor::Pointer),
+            hit(Target::ClearSearch, (0.0, 0.0, 26.0, 26.0), HitCursor::Pointer),
             hit(Target::DropdownDismiss, (0.0, 0.0, 100.0, 100.0), HitCursor::Arrow),
             hit(Target::Setting(SettingsAction::UiFont("system".into())), (10.0, 30.0, 80.0, 26.0), HitCursor::Pointer),
             hit(Target::Setting(SettingsAction::PickerSV(SettingsInput::PaletteHex(0))), (0.0, 110.0, 100.0, 100.0), HitCursor::Pointer),
@@ -8580,25 +8546,10 @@ mod tests {
     }
 
     #[test]
-    fn main_modals_own_pointer_and_click_before_the_settings_view() {
-        let handler = include_str!("handler.rs");
-        let cursor = handler
-            .split_once("WindowEvent::CursorMoved { .. } => {")
-            .unwrap()
-            .1;
-        assert!(
-            cursor.find("let main_modal").unwrap()
-                < cursor.find("native_settings_contains").unwrap()
-        );
-
-        let mouse = handler
-            .split_once("button: MouseButton::Left,\n                ..\n            } => {")
-            .unwrap()
-            .1;
-        let native = mouse.find("native_settings_contains").unwrap();
-        assert!(mouse.find("self.confirm_close.is_some()").unwrap() < native);
-        assert!(mouse.find("self.restore_prompt.is_some()").unwrap() < native);
-        assert!(mouse.find("self.account_switch_confirm").unwrap() < native);
+    fn settings_events_are_routed_before_main_pointer_handlers() {
+        let handler = include_str!("handler.rs").split_once("fn window_event").unwrap().1;
+        assert!(handler.find("self.settings_window_event(event)").unwrap()
+            < handler.find("self.sidebar_navigation_drag_event").unwrap());
     }
 
     #[test]
@@ -8879,7 +8830,7 @@ mod nava_layout_tests {
                 for index in 0..SettingsCat::nav().len() {
                     let r = navigation_row(&nav, index, 0.0);
                     assert!(r.0 >= nav.viewport.0 && r.0 + r.2 <= nav.viewport.0 + nav.viewport.2 + 0.01);
-                    assert!(r.1 >= nav.close.1 + nav.close.3);
+                    assert!(r.1 >= nav.viewport.1);
                 }
                 if width == 366.0 && height == 720.0 {
                     assert!(nav.viewport.1 + nav.viewport.3 + 44.0 < 300.0);

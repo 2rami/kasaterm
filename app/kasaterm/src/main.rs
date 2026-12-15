@@ -85,7 +85,8 @@ mod account_launch;
 mod summon_mix;
 mod account_brand;
 mod settings_media;
-mod settings_room;
+mod settings_scene;
+mod settings_window;
 mod socket;
 mod sprites;
 mod codex_shine;
@@ -2023,8 +2024,6 @@ enum PaneContent {
     Web(WebPane),
     /// 다른 기기 화면(`screen_stream`). 연결·풀린 장은 `App.screen_views` 가 쥔다 — `Workspace` 는 PTY 스레드와 공유라.
     Screen(ScreenPane),
-    /// PTY 없는 네이티브 설정 방. 화면 상태는 `App.settings_scene`가 소유한다.
-    Settings,
     SharedRooms,
 }
 
@@ -3766,6 +3765,7 @@ mod settings_action_privacy_tests {
 /// without the ~0.5s blink-cadence lag.
 #[derive(Debug, Clone)]
 enum UserEvent {
+    OpenSettings(Option<SettingsCat>, Option<SettingsAction>),
     GitOpDone(Result<(), String>),
     SharedRooms(shared_rooms::Event),
     SharedLocal(shared_rooms::service::Event),
@@ -4591,7 +4591,7 @@ pub(crate) enum ImeFocus {
     WebAddr,
     /// 웹 pane 페이지 내 찾기 칸(`App.web_find`) — WebAddr 와 같은 규칙.
     WebFind,
-    /// PTY 없는 설정 방의 폼 입력. 필드를 함께 실어야 조합 중 다른 칸을 눌렀을 때
+    /// 설정 화면의 폼 입력. 필드를 함께 실어야 조합 중 다른 칸을 눌렀을 때
     /// 마지막 음절이 새 칸이 아니라 떠나는 칸에 확정된다.
     Settings(SettingsInput),
     SharedRooms,
@@ -4688,6 +4688,13 @@ impl SettingsCat {
         } else {
             &Self::NAV
         }
+    }
+
+    pub(crate) fn from_web_key(key: &str) -> Option<Self> {
+        Self::NAV.into_iter()
+            .chain(Self::APPEARANCE_SECTIONS)
+            .chain([Self::Theme, Self::Shell])
+            .find(|cat| cat.web_key() == key)
     }
 
     /// 웹 설정(workspace-ui)이 쓰는 카테고리 키. 딥링크를 URL 과 스크립트 양쪽으로
@@ -5890,8 +5897,10 @@ struct App {
     /// the loop so the next rebuild dims gitignored rows; until then, un-dimmed.
     git_ignore_req: std::sync::Arc<std::sync::Mutex<Option<(std::path::PathBuf, Vec<String>)>>>,
     git_ignore_started: bool,
-    /// PTY 없는 싱글턴 설정 방의 카테고리와 돌아갈 사용자 pane.
-    settings_scene: settings_room::SettingsScene,
+    /// 설정 창의 폼 상태.
+    settings_scene: settings_scene::SettingsScene,
+    settings_window: Option<settings_window::SettingsWindow>,
+    onboarding_panel: Option<settings_scene::OnboardingPanel>,
     shared_rooms: shared_rooms::State,
     /// In-memory mirror of settings.json, edited live and written on each
     /// change so the next launch (and `resolve_*`) pick it up.
@@ -6461,7 +6470,9 @@ impl App {
             git_ignore_started: false,
             // 헤드리스 초기 열림은 KASATERM_AUTOSETTINGS(testkit)가 event_loop
             // 위에서 담당한다.
-            settings_scene: settings_room::SettingsScene::default(),
+            settings_scene: settings_scene::SettingsScene::default(),
+            settings_window: None,
+            onboarding_panel: None,
             shared_rooms: shared_rooms::State::default(),
             set_cwd_mode: socket::read_default_cwd_mode(),
             set_file_open_mode: socket::read_file_open_mode(),

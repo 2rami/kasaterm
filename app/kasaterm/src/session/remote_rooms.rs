@@ -93,7 +93,7 @@ impl App {
     ) -> Result<String> {
         self.ensure_user_mutation_target(
             pid,
-            crate::settings_room::SettingsMutation::RemotePane,
+            crate::internal_room::InternalMutation::RemotePane,
         )?;
         if self.tmux.is_some() {
             anyhow::bail!("tmux 백엔드에선 원격 pane 을 쓰지 않는다");
@@ -202,7 +202,7 @@ impl App {
             .unwrap_or(anchor);
         self.ensure_user_mutation_target(
             &anchor,
-            crate::settings_room::SettingsMutation::RemotePane,
+            crate::internal_room::InternalMutation::RemotePane,
         )?;
         // 연결 칸은 거울이 아니라 이쪽이 쥔 칸이다 — 보기 창에 섞이면 그 방이 이 기기 방이 된다.
         let anchor = self.own_spawn_host(&anchor);
@@ -317,7 +317,7 @@ impl App {
             .unwrap_or(anchor);
         self.ensure_user_mutation_target(
             &outer,
-            crate::settings_room::SettingsMutation::RemoteMirror,
+            crate::internal_room::InternalMutation::RemoteMirror,
         )?;
         let m = match kasa_device::machines::find(label) {
             Some(m) => m,

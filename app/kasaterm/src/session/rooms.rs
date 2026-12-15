@@ -208,10 +208,6 @@ impl App {
             return;
         }
         match self.internal_room_kind_at(idx) {
-            Some(crate::internal_room::InternalRoomKind::Settings) => {
-                self.commit_room_rename();
-                self.open_settings_room(None);
-            }
             Some(crate::internal_room::InternalRoomKind::SharedRooms) => {
                 self.open_shared_room_view(None);
             }
@@ -434,15 +430,13 @@ impl App {
         }
         if let Some(kind) = self.internal_room_kind_at(idx) {
             let closed = match kind {
-                crate::internal_room::InternalRoomKind::Settings => self.close_settings_room(),
                 crate::internal_room::InternalRoomKind::SharedRooms => self.close_shared_room_view(),
             };
             return closed
                 .then_some(())
                 .ok_or_else(|| anyhow::anyhow!("cannot close internal room"));
         }
-        // 설정 방이 옆에 있어도 마지막 사용자 방은 마지막이다. `windows.len()`만
-        // 보면 사용자 방 하나 + 설정 방 하나를 둘로 세어 작업 공간을 없앨 수 있다.
+        // 공유방은 작업 방 수에 포함하지 않는다.
         if self.user_room_count() <= 1 {
             anyhow::bail!("cannot close the last user window");
         }

@@ -182,12 +182,17 @@ kasaterm-cli tell --raw "%N" "claude --resume <sid> --model '<model>' --effort '
 
 ## 설정·첫 실행 화면 캡처
 
-- 설정: `KASATERM_AUTOSETTINGS=<칸>`(appearance·general·claude…)과 `KASATERM_AUTOSETTINGS_MS=1500` 으로 연다. 접힌 묶음은
+- `KASATERM_AUTOSETTINGS=<칸>`(appearance·general·claude…)과 `KASATERM_AUTOSETTINGS_MS=1500`으로 별도 설정 창을 연다.
+  이 조합에서 `KASATERM_AUTOCAPTURE_MS`와 `KASATERM_AUTOCAPTURE_PATH`는 설정 창의 GPU 프레임을 찍는다. 작업 창을 찍으려면
+  `KASATERM_AUTOCAPTURE_MAIN=1`을 추가하거나 격리 소켓에서 `surface.capture`를 부른다. macOS 신호등은 OS 창 캡처에서 확인한다.
+  설정 창의 위치와 크기는 격리한 `KASATERM_WINDOW_FILE`의 `settings_window`에 저장된다. 격리 HTTP 소켓의
+  `POST /settings/action`에 `{"action":"open-settings","id":"appearance"}`를 보낼 수도 있다. `open-character-settings`는 캐릭터 페이지를 연다.
+- 접힌 묶음은
   `KASATERM_AUTOSETTINGS_DISCLOSE=appearance,…`, 내림은 `KASATERM_AUTOSETTINGS_SCROLL=<px>`, 칸마다 쪽을 넘기며 다 찍는 것은
   `KASATERM_AUTOSETTINGS_TOUR=<폴더>` 다.
 - `_SCROLL` 은 처음 잰 길이로 한 번만 잘린다 — `_DISCLOSE` 로 펼친 아래쪽까지는 못 간다. 투어는 칸마다 12쪽에서 멈춰서 「외형」
   맨 아래(글자와 배율)에 못 닿는다. 그럴 땐 리그 `settings.json` 에 `{"ui_zoom": 0.6}` 을 미리 넣고 투어를 돌린다(2026-12-15).
-- 첫 실행: `KASATERM_FORCE_ONBOARDING=show` 에 `KASATERM_AUTOONBOARDING_STEP=<묶음 번호>`(0 캐릭터 · 1 모양 · 2 에이전트 · 3 터미널 ·
+- 첫 실행 안내는 작업 창의 오른쪽 패널에 그린다. `KASATERM_FORCE_ONBOARDING=show` 에 `KASATERM_AUTOONBOARDING_STEP=<묶음 번호>`(0 캐릭터 · 1 모양 · 2 에이전트 · 3 터미널 ·
   4 알아 둘 키)로 그 묶음을 펼치고, `KASATERM_AUTOONBOARDING_DETAILS=1` 이면 그 묶음의 접힌 줄(가져오기·터미널 글꼴)까지 연다.
 - 가져오기 줄은 사람의 실제 Terminal·iTerm2 설정을 읽기만 한다. Ghostty 는 `XDG_CONFIG_HOME=<리그>/xdg` 아래 `ghostty/config`
   픽스처로 보인다 — 사람의 Application Support 설정도 함께 읽히니 화면에 그 값이 섞일 수 있다.

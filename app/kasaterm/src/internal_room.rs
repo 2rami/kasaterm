@@ -1,7 +1,5 @@
 //! PTY 없는 네이티브 내부 방의 공통 수명 규칙.
 //!
-//! 설정은 사용자 작업 방과 같은 `windows` 목록에 앉지만 셸, cwd, 복원
-//! 기록을 갖지 않는다.
 //! 이 모듈은 내부 방의 marker와 변형 차단을 한 관문으로
 //! 묶어, 새 기능이 내부 화면을 터미널 pane으로 오인하지 않게 한다.
 
@@ -9,33 +7,32 @@ use super::*;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum InternalRoomKind {
-    Settings,
     SharedRooms,
 }
 
 /// 보드가 방이던 때의 기록. 옛 세션 파일에 남아 있으면 사용자 방으로 되살리지 않고 건너뛴다.
-const LEGACY_BOARD: (&str, &str) = ("board", "\0kasaterm-board");
+const LEGACY_ROOMS: [(&str, &str); 2] = [
+    ("board", "\0kasaterm-board"),
+    ("settings", "\0kasaterm-settings"),
+];
 
 impl InternalRoomKind {
-    pub(crate) const ALL: [Self; 2] = [Self::Settings, Self::SharedRooms];
+    pub(crate) const ALL: [Self; 1] = [Self::SharedRooms];
 
     pub(crate) const fn pane_id(self) -> &'static str {
         match self {
-            Self::Settings => "\0kasaterm-settings",
             Self::SharedRooms => crate::shared_rooms::PANE,
         }
     }
 
     pub(crate) const fn label(self) -> &'static str {
         match self {
-            Self::Settings => "설정",
             Self::SharedRooms => "공유방",
         }
     }
 
     pub(crate) const fn saved_name(self) -> &'static str {
         match self {
-            Self::Settings => "settings",
             Self::SharedRooms => "shared_rooms",
         }
     }
@@ -113,8 +110,7 @@ pub(crate) fn is_saved_window(node: &serde_json::Value) -> bool {
         InternalRoomKind::ALL
             .into_iter()
             .any(|kind| saved == Some(kind.saved_name()) || pane == Some(kind.pane_id()))
-            || saved == Some(LEGACY_BOARD.0)
-            || pane == Some(LEGACY_BOARD.1)
+            || LEGACY_ROOMS.iter().any(|&(name, id)| saved == Some(name) || pane == Some(id))
     })
 }
 
@@ -175,17 +171,47 @@ impl App {
 
     pub(crate) fn internal_return_pane(&self, kind: InternalRoomKind) -> Option<&str> {
         match kind {
-            InternalRoomKind::Settings => self.settings_scene.return_pane(),
             InternalRoomKind::SharedRooms => self.shared_rooms.return_pane(),
         }
     }
 
     pub(crate) fn return_from_active_internal_room(&mut self) -> bool {
         match self.internal_room_kind_at(self.active_window) {
-            Some(InternalRoomKind::Settings) => self.return_from_settings_room(),
             Some(InternalRoomKind::SharedRooms) => self.close_shared_room_view(),
             None => false,
         }
+    }
+
+    pub(crate) fn resolve_user_mutation_anchor(
+        &self,
+        requested: Option<&str>,
+        mutation: InternalMutation,
+    ) -> anyhow::Result<String> {
+        let anchor = {
+            let ws = self.ws.lock().unwrap();
+            let resolve = |pane: &str| {
+                if ws.panes.contains_key(pane) {
+                    Some(pane.to_string())
+                } else {
+                    ws.outer_for_pty(pane)
+                }
+            };
+            requested
+                .and_then(resolve)
+                .or_else(|| {
+                    ws.active_pane.as_deref().map(|pane| {
+                        ws.outer_for_pty(pane)
+                            .unwrap_or_else(|| pane.to_string())
+                    })
+                })
+        }
+        .ok_or_else(|| anyhow::anyhow!("기준 pane 이 없다"))?;
+        self.ensure_user_mutation_target(&anchor, mutation)?;
+        Ok(anchor)
+    }
+
+    pub(crate) fn user_room_count(&self) -> usize {
+        self.windows.len().saturating_sub(self.internal_room_count())
     }
 
     pub(crate) fn ensure_user_mutation_target(
@@ -208,7 +234,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn both_internal_rooms_share_the_nonpersist_contract() {
+    fn internal_rooms_follow_the_nonpersist_contract() {
         for kind in InternalRoomKind::ALL {
             let layout = kasa_pty::PtyLayout::single(kind.pane_id());
             assert_eq!(kind_of_layout(&layout), Some(kind));
@@ -219,40 +245,6 @@ mod tests {
         }
         let user = kasa_pty::PtyLayout::single("%1");
         assert!(should_persist_layout(&user));
-    }
-
-    /// 내부 방도 사이드바에서 자리를 옮길 수 있어야 한다 — 탭이 잡히기는 하는데
-    /// 놓으면 아무 일도 없으면 사람에게는 「드래그가 고장 났다」로 보인다
-    /// (2026-09-05 지시). 옮겨도 안전한 근거는 둘이다: 인덱스를 키로 쓰는 필드가
-    /// 하나도 빠짐없이 `reorder_window` 의 remap 을 지나고, 내부 방은 애초에 저장에서
-    /// 빠져 바뀐 순서가 기록에 남지 않는다.
-    /// 내부 방(설정)과 왼쪽 판도 창 하단 상태줄에 자리를 남겨야 한다.
-    ///
-    /// 한때 `status_h()` 가 내부 방에서 0 을 냈다 — 패널이 창을 다 쓰게 하려던
-    /// 것인데, 상태줄을 **그리는** 쪽은 그 0 을 그대로 받아 `win_h - 0` 에서 띠를
-    /// 시작했고, 글자만 창 밖으로 밀려 반쯤 잘린 채 보였다(2026-09-05 지적).
-    /// 자리를 안 주려면 그리지도 말아야 하는데 그리기로 한 이상, 높이는 어느
-    /// 방에서나 같고 패널이 그만큼 물러선다.
-    #[test]
-    fn internal_rooms_leave_room_for_the_status_bar() {
-        let chrome = include_str!("chrome.rs");
-        let after = chrome
-            .split_once("pub(crate) fn status_h(&self) -> f32 {")
-            .expect("status_h")
-            .1;
-        let body = &after[..after.find("\n    }\n").expect("함수 끝")];
-        assert!(
-            !body.contains("internal_room_active_any"),
-            "높이를 0 으로 내리면 상태줄이 창 밖에서 그려진다"
-        );
-        let render = include_str!("render.rs");
-        let compact: String = render.split_whitespace().collect();
-        assert!(compact.contains("native_settings_snapshot(crate::native_settings::content_area((win_px.0/scale,win_px.1/scale),left,status_h,"),
-            "설정 패널은 클릭 영역과 같은 상태줄 제외 함수를 사용해야 한다");
-        for height in [480.0, 720.0, 1000.0] {
-            let area = crate::native_settings::content_area((1000.0, height), 200.0, 30.0);
-            assert_eq!(area.1 + area.3, height - 30.0);
-        }
     }
 
     #[test]
@@ -298,6 +290,54 @@ mod tests {
     }
 
     #[test]
+    fn every_direct_pane_creator_passes_the_typed_internal_room_gate_first() {
+        fn between<'a>(src: &'a str, start: &str, end: &str) -> &'a str {
+            src.split_once(start)
+                .unwrap_or_else(|| panic!("missing function start: {start}"))
+                .1
+                .split_once(end)
+                .unwrap_or_else(|| panic!("missing function end: {end}"))
+                .0
+        }
+        fn before(body: &str, gate: &str, mutation: &str) {
+            let gate_at = body
+                .find(gate)
+                .unwrap_or_else(|| panic!("missing internal room gate: {gate}"));
+            let mutation_at = body
+                .find(mutation)
+                .unwrap_or_else(|| panic!("missing mutation: {mutation}"));
+            assert!(
+                gate_at < mutation_at,
+                "internal room gate must run before {mutation}"
+            );
+        }
+
+        let session = concat!(include_str!("session/remote_rooms.rs"), include_str!("session/file_tree.rs"));
+        before(
+            between(session, "pub(crate) fn spawn_remote_pane", "pub(crate) fn mirror_remote_pane"),
+            "InternalMutation::RemotePane",
+            "remote::connect(",
+        );
+        before(
+            between(session, "pub(crate) fn mirror_remote_pane", "pub(crate) fn reveal_pane_tab"),
+            "InternalMutation::RemoteMirror",
+            "remote::open_view(",
+        );
+        before(
+            between(session, "pub(crate) fn open_file(", "pub(crate) fn open_markdown_window"),
+            "InternalMutation::FilePreview",
+            "panes.insert(new_id.clone(), ps)",
+        );
+
+        let webpane = include_str!("webpane.rs");
+        before(
+            between(webpane, "pub(crate) fn open_web_pane", "pub(crate) fn sync_web_hosts"),
+            "InternalMutation::WebPane",
+            "spawn_web_host",
+        );
+    }
+
+    #[test]
     fn persisted_internal_markers_are_ignored_by_name_or_pane_id() {
         for kind in InternalRoomKind::ALL {
             assert!(is_saved_window(&serde_json::json!({
@@ -307,8 +347,15 @@ mod tests {
                 "leaf": { "pane_id": kind.pane_id() }
             })));
         }
+        for (name, pane) in LEGACY_ROOMS {
+            assert!(is_saved_window(&serde_json::json!({"leaf": {"internal": name}})));
+            assert!(is_saved_window(&serde_json::json!({"leaf": {"pane_id": pane}})));
+        }
         assert!(!is_saved_window(&serde_json::json!({
             "leaf": { "pane_id": "%1" }
+        })));
+        assert!(!is_saved_window(&serde_json::json!({
+            "leaf": { "cwd": "/repo", "was_claude": false }
         })));
     }
 }

@@ -311,7 +311,7 @@ impl App {
     ) -> Result<String> {
         self.ensure_user_mutation_target(
             pid,
-            crate::settings_room::SettingsMutation::Migrate,
+            crate::internal_room::InternalMutation::Migrate,
         )?;
         ensure_migration_slot(&self.migrate_queue, pid)?;
         anyhow::ensure!(!self.migrate_running(pid), "이 세션의 이사가 이미 진행 중이에요. 먼저 도착 상태를 확인해 주세요");
@@ -789,7 +789,7 @@ impl App {
     ) -> Result<String> {
         self.ensure_user_mutation_target(
             pid,
-            crate::settings_room::SettingsMutation::Migrate,
+            crate::internal_room::InternalMutation::Migrate,
         )?;
         let Some(sess) = self.pty.get(pid).cloned() else {
             anyhow::bail!("pane {pid} 이 없다");

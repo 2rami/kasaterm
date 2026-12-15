@@ -156,7 +156,7 @@ impl App {
     pub(crate) fn bring_pane_home(&mut self, pid: &str) -> Result<()> {
         self.ensure_user_mutation_target(
             pid,
-            crate::settings_room::SettingsMutation::RemotePane,
+            crate::internal_room::InternalMutation::RemotePane,
         )?;
         if self.tmux.is_some() {
             return Ok(());
@@ -343,6 +343,7 @@ impl App {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum ConfirmSurface {
     Main,
+    Settings,
     Web,
 }
 

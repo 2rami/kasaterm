@@ -325,7 +325,7 @@ end try"#,
 
 impl App {
     pub(crate) fn account_profile_poll(&mut self) -> bool {
-        let visible = self.settings_room_active();
+        let visible = self.settings_window_open();
         let signed_in = self.device_account.status["logged_in"] == true;
         self.device_account.profile.poll(visible, signed_in)
     }

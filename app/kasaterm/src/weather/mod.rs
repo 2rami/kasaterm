@@ -41,8 +41,6 @@ pub(crate) struct WeatherState {
     shower_time: f32,
     ripple_acc: f32,
     ripple_tail: f32,
-    /// 설정 화면처럼 창 자리를 다른 것이 덮을 때: 창 유리는 그리지 않는다(물은 그대로 남는다).
-    dry: bool,
     settings_preview: Option<SettingsPreview>,
     scale: f32,
     win: [f32; 2],
@@ -283,9 +281,7 @@ impl App {
         remote: &[indicator::RemoteIndicator],
         active: Option<&str>,
         guard: Option<[f32; 4]>,
-        preview: Option<SettingsPreview>,
     ) -> Option<gpu::Frame> {
-        self.weather.settings_preview = preview;
         let v = self.weather.verdict();
         self.weather.indicators.clear();
         self.weather.next_indicator_change = None;
@@ -296,43 +292,10 @@ impl App {
         }
         let s = self.weather.settings.clone();
         let showers = s.style == model::RainStyle::Showers;
-        // The settings page stands where the panes are; keep it dry and readable.
-        let settings_open = self.settings_room_active();
         let mut places = Vec::new();
-        if let Some(preview) = preview {
-            use model::WeatherTarget;
-            let key = key_of("settings-weather-preview");
-            let mut kind = PlaceKind::Pane;
-            let amount = if showers {
-                let rule = s.indicator(preview.phase);
-                self.weather.indicators.insert(key, rule);
-                if rule.weather.is_some() { s.amount } else { RainAmount::None }
-            } else if s.target == WeatherTarget::BackgroundOnly {
-                kind = PlaceKind::Panel;
-                s.amount
-            } else {
-                let over = if s.target == WeatherTarget::PickedOnly { PaneWeather::Picked } else { PaneWeather::Follow };
-                model::pane_amount(&s, over, s.target != WeatherTarget::UnfocusedOnly, PaneMood::Busy)
-            };
-            places.push(Place { key, kind, rect: preview.rect, amount, focused: true, guard: preview.popup });
-            // The sample is the only wet region on this settings page.
-            self.weather.showers.retain(|k, _| *k == key);
-            self.weather.places = places;
-            self.weather.scale = scale;
-            self.weather.win = win;
-            self.weather.dry = false;
-            let frame = self.weather_step(v);
-            return Some(frame);
-        }
-        if settings_open && self.settings_scene.category().navigation_parent() == crate::SettingsCat::Appearance {
-            self.weather.showers.clear();
-            self.weather.places.clear();
-            return None;
-        }
         let now_ms = kasa_socket::board::now_ms();
         let surfaces = panes.iter().map(|p| (p, false)).chain(sidebar.iter().map(|p| (p, true)));
         for ((id, x, y, w, h), small) in surfaces {
-            if showers && settings_open && !small { continue; }
             if places.len() == gpu::MAX_PLACES { break; }
             let key = if small { key_of(&format!("row:{id}")) } else { key_of(id) };
             let focused = !small && active == Some(id.as_str());
@@ -356,8 +319,6 @@ impl App {
                     && !(focused && guard.is_some()) { continue; }
                 self.weather.indicators.insert(key, rule);
                 amount
-            } else if settings_open {
-                RainAmount::None
             } else {
                 let m = if s.by_status { mood(&self.agent_state(id)) } else { PaneMood::Unknown };
                 model::pane_amount(&s, over, focused, m)
@@ -387,7 +348,7 @@ impl App {
             self.weather.places = places;
             self.weather.scale = scale;
             self.weather.win = win;
-            let frame = self.weather_step(v);
+            let frame = self.weather.weather_step(v, self.cursor_px);
             return (!self.weather.showers.is_empty() || self.weather.indicators.values().any(|r| r.edges != 0)).then_some(frame);
         }
         let bg = model::background_amount(&s);
@@ -416,10 +377,9 @@ impl App {
         }
         places.truncate(gpu::MAX_PLACES);
         self.weather.places = places;
-        self.weather.dry = settings_open;
         self.weather.scale = scale;
         self.weather.win = win;
-        Some(self.weather_step(v))
+        Some(self.weather.weather_step(v, self.cursor_px))
     }
 
     /// A frame from the last full frame's places, for redraws where only the weather moved.
@@ -428,14 +388,53 @@ impl App {
         if !v.active || self.weather.places.is_empty() {
             return None;
         }
-        Some(self.weather_step(v))
+        Some(self.weather.weather_step(v, self.cursor_px))
     }
 
-    fn weather_step(&mut self, v: Verdict) -> gpu::Frame {
+}
+
+impl WeatherState {
+    pub(crate) fn preview_animating(&mut self) -> bool {
+        self.settings_preview.is_some() && self.verdict().moving
+    }
+
+    pub(crate) fn preview_frame(&mut self, preview: Option<SettingsPreview>, scale: f32, win: [f32; 2], cursor: (f32, f32)) -> Option<gpu::Frame> {
+        self.settings_preview = preview;
+        let preview = preview?;
+        let v = self.verdict();
+        if !v.active {
+            self.showers.clear();
+            return None;
+        }
+        let s = &self.settings;
+        let showers = s.style == model::RainStyle::Showers;
+        use model::WeatherTarget;
+        let key = key_of("settings-weather-preview");
+        let mut kind = PlaceKind::Pane;
+        let amount = if showers {
+            let rule = s.indicator(preview.phase);
+            self.indicators.insert(key, rule);
+            if rule.weather.is_some() { s.amount } else { RainAmount::None }
+        } else if s.target == WeatherTarget::BackgroundOnly {
+            kind = PlaceKind::Panel;
+            s.amount
+        } else {
+            let over = if s.target == WeatherTarget::PickedOnly { PaneWeather::Picked } else { PaneWeather::Follow };
+            model::pane_amount(&s, over, s.target != WeatherTarget::UnfocusedOnly, PaneMood::Busy)
+        };
+        self.places = vec![Place { key, kind, rect: preview.rect, amount, focused: true, guard: preview.popup }];
+        // The sample is the only wet region on this settings page.
+        self.showers.retain(|k, _| *k == key);
+        self.scale = scale;
+        self.win = win;
+        Some(self.weather_step(v, cursor))
+    }
+
+    fn weather_step(&mut self, v: Verdict, cursor: (f32, f32)) -> gpu::Frame {
         let now = Instant::now();
-        let dt = self.weather.last.map_or(1.0 / 30.0, |l| (now - l).as_secs_f32()).clamp(0.0, 0.1);
-        self.weather.last = Some(now);
-        let st = &mut self.weather;
+        let dt = self.last.map_or(1.0 / 30.0, |l| (now - l).as_secs_f32()).clamp(0.0, 0.1);
+        self.last = Some(now);
+        let st = self;
         let s = st.settings.clone();
         let (scale, win) = (st.scale, st.win);
         if s.style == model::RainStyle::Showers {
@@ -497,7 +496,7 @@ impl App {
         } else {
             Vec::new()
         };
-        let ev = sim::Events { mouse: Some([self.cursor_px.0, self.cursor_px.1]), mouse_down: st.mouse_down };
+        let ev = sim::Events { mouse: Some([cursor.0, cursor.1]), mouse_down: st.mouse_down };
         let places = st.places.clone();
         st.world.step(dt, &s, v.moving, &places, &spots, &ev, win);
 
@@ -624,7 +623,7 @@ impl App {
             showers: false,
             rain: any_streak && v.moving,
             ripple: ripple_on,
-            glass: any_glass && !st.dry && (s.effects.drops || s.effects.mist),
+            glass: any_glass && (s.effects.drops || s.effects.mist),
         }
     }
 }

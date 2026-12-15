@@ -492,7 +492,7 @@ impl App {
             }
             AccountMenuItem::ManageAccounts => {
                 self.close_account_menu();
-                let _ = self.open_settings_room(Some(SettingsCat::Claude));
+                self.request_settings_window(Some(SettingsCat::Claude));
             }
             // 풀린 Claude 줄은 고르지 않고 그 슬롯 로그인을 띄운다. 풀린 계정으로 옮기면
             // 도는 학생들이 다음 요청에서 전부 로그인 화면에 걸린다.
@@ -511,8 +511,10 @@ impl App {
             }
             AccountMenuItem::Reauth(provider, id) => {
                 self.close_account_menu();
-                self.settings_apply(SettingsAction::ReauthAccount(provider, id, crate::settings::LoginBrowser::Default));
-                let _ = self.open_settings_room(Some(SettingsCat::Claude));
+                let _ = self.proxy.send_event(UserEvent::OpenSettings(
+                    Some(SettingsCat::Claude),
+                    Some(SettingsAction::ReauthAccount(provider, id, crate::settings::LoginBrowser::Default)),
+                ));
             }
             AccountMenuItem::UseLimitReset(provider) => {
                 self.close_account_menu();
@@ -2241,7 +2243,13 @@ impl App {
             self.paste_clipboard();
             return;
         }
-        if self.native_settings_paste_clipboard() { return; }
+        if self.settings_window_focused() {
+            self.with_settings_window_input(|app| {
+                if !app.settings_account_confirm() { app.native_settings_paste_clipboard(); }
+            });
+            return;
+        }
+        if self.onboarding_takes_keys() && self.with_onboarding_panel(Self::native_settings_paste_clipboard) == Some(true) { return; }
         #[cfg(target_os = "macos")]
         let to_webview = crate::macos_open::send_paste_action();
         #[cfg(not(target_os = "macos"))]
@@ -2281,7 +2289,7 @@ impl App {
             self.send_bytes(b"image-preview-fixture-paste");
             return;
         }
-        if self.native_settings_paste_clipboard() { return; }
+        if self.onboarding_takes_keys() && self.with_onboarding_panel(Self::native_settings_paste_clipboard) == Some(true) { return; }
         if self.side_column_covers_workspace() { return; }
         if self.screen_paste() { return; }
         let surface = self.target_surface();

@@ -356,8 +356,8 @@ impl App {
 
     /// 묶은 키면 여기서 끝낸다. GUI 는 Lua 를 기다리지 않는다 — 함수 묶음은 Lua 스레드로 보내기만 한다.
     pub(crate) fn lua_key(&mut self, event: &KeyEvent, event_loop: &ActiveEventLoop) -> bool {
-        // 설정 방의 글 칸·첫 실행 화면은 키를 제 입력으로 쓴다.
-        if !event.state.is_pressed() || self.onboarding_takes_keys() || (self.settings_room_active() && self.settings_input.is_some()) {
+        // 첫 실행 패널의 입력칸은 키를 직접 받는다.
+        if !event.state.is_pressed() || self.onboarding_takes_keys() {
             return false;
         }
         let Some(binding) = lookup(event.physical_key, self.modifiers) else { return false };
@@ -414,7 +414,7 @@ impl App {
                     self.goto_room_number(n.saturating_sub(1) as usize);
                 }
             }
-            "settings.toggle" => self.toggle_settings_web(event_loop, None),
+            "settings.toggle" => { self.open_settings_window(event_loop, None, None); },
             "renderer.refresh" => self.refresh_renderer(),
             // 다시 불러오기는 GUI 에 결과를 붙이러 돌아온다 — 여기서 기다리면 서로 기다린다.
             "config.reload" => {

@@ -3,14 +3,14 @@ use super::*;
 pub(super) const CODE: &str = "fixture-authorization-code#fixture-authorization-state";
 
 impl App {
-    pub(crate) fn run_native_login_paste_probe(&mut self) {
+    pub(crate) fn run_native_login_paste_probe(&mut self, event_loop: &winit::event_loop::ActiveEventLoop) {
         use std::sync::{atomic::{AtomicBool, Ordering}, OnceLock};
         static START: OnceLock<Instant> = OnceLock::new();
         static DONE: AtomicBool = AtomicBool::new(false);
         if !crate::verification_run() || std::env::var_os("KASATERM_LOGIN_PASTE_PROBE").is_none()
             || START.get_or_init(Instant::now).elapsed().as_millis() < 1800
             || DONE.swap(true, Ordering::Relaxed) { return; }
-        self.open_settings_room(Some(SettingsCat::Claude));
+        if !self.open_settings_window(event_loop, Some(SettingsCat::Claude), None) { return; }
         self.set_account_scope_home = false;
         let mode = std::env::var("KASATERM_LOGIN_PASTE_PROBE").unwrap_or_default();
         let state = if mode.ends_with("running") {
@@ -24,13 +24,15 @@ impl App {
         let mut target = None;
         for _ in 0..24 {
             self.chrome_dirty = true;
-            self.render_frame();
+            self.render_settings_window();
             target = self.settings_scene.hits().iter().find(|h| h.target == Target::Paste(SettingsInput::LoginCode)).map(|h| h.rect);
             if target.is_some() { break; }
             if !self.settings_scene.scroll_by(80.0) { break; }
         }
-        self.native_settings_focus(SettingsInput::LoginCode);
-        self.paste_from_menu();
+        self.with_settings_window_input(|app| {
+            app.native_settings_focus(SettingsInput::LoginCode);
+            app.native_settings_paste_clipboard();
+        });
         let menu = self.login_code_edit == CODE;
         self.login_code_edit.clear();
         self.settings_caret = 0;
@@ -42,9 +44,9 @@ impl App {
         if let Some(root) = std::env::var_os("TMPDIR").map(std::path::PathBuf::from) {
             let report=serde_json::json!({"seeded":seeded,"field_visible":target.is_some(),"menu_paste":menu,"button_paste":button,"terminal_untouched":terminal_untouched});
             let _=std::fs::write(root.join("login-paste.json"),report.to_string());
-            if let Some(gpu)=self.gpu.as_mut() { gpu.capture_next=Some(root.join("login-paste.png").to_string_lossy().into_owned()); }
+            self.capture_settings_window(root.join("login-paste.png").to_string_lossy().into_owned());
         }
         self.chrome_dirty=true;
-        self.render_frame();
+        self.render_settings_window();
     }
 }

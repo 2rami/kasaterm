@@ -2239,7 +2239,7 @@ impl App {
             .find(|(_, r)| inside(r))
             .map(|(i, _)| *i)
         {
-            // 설정은 고정 이름의 내부 방이다. 이름 편집은 여전히 막는다 —
+            // 공유방은 고정 이름의 내부 방이다. 이름 편집은 여전히 막는다 —
             // 라벨이 방 종류 그 자체라 고칠 것이 없다. 다만 **자리 옮기기는 다른 방과
             // 같게 장전한다**(2026-09-05 지시): 사이드바에서는 똑같이 생긴 탭이라,
             // 잡히지도 않으면 사람 눈에는 고장으로 보인다. 문턱을 못 넘은 드래그는
@@ -2247,9 +2247,6 @@ impl App {
             if let Some(kind) = self.internal_room_kind_at(idx) {
                 self.commit_room_rename();
                 match kind {
-                    crate::internal_room::InternalRoomKind::Settings => {
-                        self.open_settings_room(None);
-                    }
                     crate::internal_room::InternalRoomKind::SharedRooms => { self.open_shared_room_view(None); }
                 }
                 self.win_tab_drag = Some(WinTabDrag {
@@ -2307,8 +2304,9 @@ impl App {
         {
             if !self.tabs_on_top {
                 self.shell_picker.close();
-                let _ = self.open_settings_room(Some(SettingsCat::Machines));
-                self.settings_apply(SettingsAction::AddMachine);
+                let _ = self.proxy.send_event(UserEvent::OpenSettings(
+                    Some(SettingsCat::Machines), Some(SettingsAction::AddMachine),
+                ));
                 self.chrome_dirty = true;
                 return true;
             }
@@ -2713,14 +2711,6 @@ impl App {
         };
         self.set_toast(format!("복사됨 · {head}"));
     }
-    pub(crate) fn toggle_settings_web(
-        &mut self,
-        _event_loop: &ActiveEventLoop,
-        cat: Option<crate::SettingsCat>,
-    ) {
-        self.toggle_settings_room(cat);
-    }
-
     pub(crate) fn close_inline_web(&mut self) {
         if self
             .account_switch_confirm
@@ -2778,24 +2768,6 @@ impl App {
             _ => {}
         }
         true
-    }
-
-    pub(crate) fn open_settings_window(
-        &mut self,
-        _event_loop: &ActiveEventLoop,
-        cat: Option<SettingsCat>,
-        student: Option<String>,
-    ) {
-        if let Some(name) = student {
-            let _ = self.open_settings_room(Some(SettingsCat::Students));
-            self.settings_apply(SettingsAction::SelectStudent(name));
-        } else {
-            let _ = self.open_settings_room(cat);
-        }
-    }
-
-    pub(crate) fn close_settings_inline(&mut self) {
-        self.close_settings_room();
     }
 
     /// 사용자: 새 방(윈도우) + 첫 pane 캐릭터 지정. 방별 collab 격리로 room slug 를
@@ -3027,18 +2999,7 @@ impl App {
     /// Solid for `BLINK_PAUSE_AFTER_INPUT_MS` after any input event, then
     /// toggles every `BLINK_HALF_PERIOD_MS`.
     pub(crate) fn cursor_blink_on(&self, now: Instant) -> bool {
-        // Debug: KASATERM_NOBLINK=1 keeps the cursor solid so a
-        // screenshot can verify cursor position/visibility without
-        // racing the blink phase.
-        if std::env::var_os("KASATERM_NOBLINK").is_some() {
-            return true;
-        }
-        let since_input = now.saturating_duration_since(self.last_input_at);
-        if since_input.as_millis() < BLINK_PAUSE_AFTER_INPUT_MS as u128 {
-            return true;
-        }
-        let elapsed = since_input.as_millis() - BLINK_PAUSE_AFTER_INPUT_MS as u128;
-        (elapsed / BLINK_HALF_PERIOD_MS as u128) % 2 == 0
+        cursor_blink_since(self.last_input_at, now)
     }
     /// "Host modifier" chord that opens the kasaterm shortcut layer
     /// (split / close / focus / copy-paste). macOS conventions reserve
@@ -3242,9 +3203,6 @@ impl App {
     pub(crate) fn confirm_or_close_session(&mut self, idx: usize) {
         if let Some(kind) = self.internal_room_kind_at(idx) {
             match kind {
-                crate::internal_room::InternalRoomKind::Settings => {
-                    self.close_settings_room();
-                }
                 crate::internal_room::InternalRoomKind::SharedRooms => { self.close_shared_room_view(); }
             }
             return;
@@ -4647,4 +4605,19 @@ mod responsive_panel_tests {
             }
         }
     }
+}
+
+pub(crate) fn cursor_blink_since(last_input_at: Instant, now: Instant) -> bool {
+    // Debug: KASATERM_NOBLINK=1 keeps the cursor solid so a
+    // screenshot can verify cursor position/visibility without
+    // racing the blink phase.
+    if std::env::var_os("KASATERM_NOBLINK").is_some() {
+        return true;
+    }
+    let since_input = now.saturating_duration_since(last_input_at);
+    if since_input.as_millis() < BLINK_PAUSE_AFTER_INPUT_MS as u128 {
+        return true;
+    }
+    let elapsed = since_input.as_millis() - BLINK_PAUSE_AFTER_INPUT_MS as u128;
+    (elapsed / BLINK_HALF_PERIOD_MS as u128) % 2 == 0
 }

@@ -391,7 +391,7 @@ impl App {
         let requested = if as_tab { target.as_deref() } else { None };
         let Ok(active) = self.resolve_user_mutation_anchor(
             requested,
-            crate::settings_room::SettingsMutation::FilePreview,
+            crate::internal_room::InternalMutation::FilePreview,
         ) else {
             return;
         };

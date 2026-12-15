@@ -910,7 +910,7 @@ impl App {
         if active.as_deref().is_some_and(|pane| {
             self.ensure_user_mutation_target(
                 pane,
-                crate::settings_room::SettingsMutation::Split,
+                crate::internal_room::InternalMutation::Split,
             )
             .is_err()
         }) {
@@ -946,7 +946,7 @@ impl App {
         if active.as_deref().is_some_and(|pane| {
             self.ensure_user_mutation_target(
                 pane,
-                crate::settings_room::SettingsMutation::Split,
+                crate::internal_room::InternalMutation::Split,
             )
             .is_err()
         }) {
@@ -1095,7 +1095,7 @@ impl App {
         let host = if self.spawns_own_pane() { self.own_spawn_host(&host) } else { host };
         self.ensure_user_mutation_target(
             &host,
-            crate::settings_room::SettingsMutation::Split,
+            crate::internal_room::InternalMutation::Split,
         )?;
         let Some(owner) = self.window_of_pane(&host) else {
             anyhow::bail!("배치할 pane {host} 이 어느 window 트리에도 없다");
@@ -1268,7 +1268,7 @@ impl App {
     ) -> Result<String> {
         self.ensure_user_mutation_target(
             active,
-            crate::settings_room::SettingsMutation::Split,
+            crate::internal_room::InternalMutation::Split,
         )?;
         let new_id = self.alloc_pane_id();
         if let Some(session) = self.spawn_inherited_remote_session(active, &new_id, false, placement)? {
@@ -1559,7 +1559,7 @@ impl App {
         };
         self.ensure_user_mutation_target(
             &active,
-            crate::settings_room::SettingsMutation::Split,
+            crate::internal_room::InternalMutation::Split,
         )?;
         // 탭을 지목받았으면 **그 탭이 든 pane** 을 쪼갠다. 탭은 BSP leaf 가 아니라
         // `split_leaf` 가 못 찾고, 그러면 셸만 새로 띄운 채 통째로 실패한다.
@@ -1743,7 +1743,7 @@ impl App {
         }
         self.ensure_user_mutation_target(
             outer,
-            crate::settings_room::SettingsMutation::Tab,
+            crate::internal_room::InternalMutation::Tab,
         )?;
         // 배경 탭의 학생이 `summon --tab` 하면 탭 번호가 온다. 탭을 실을 곳은 그 탭이 사는 바깥 칸이라
         // 접지 않으면 `panes` 에 없는 번호여서 셸만 뜨고 어느 방에도 안 붙는다(「Unplaced」).
@@ -2376,7 +2376,7 @@ impl App {
     pub(crate) fn split_pane_opposite(&mut self, source: &str, zone: DropZone) -> Result<()> {
         self.ensure_user_mutation_target(
             source,
-            crate::settings_room::SettingsMutation::Split,
+            crate::internal_room::InternalMutation::Split,
         )?;
         if self.tmux.is_some() {
             anyhow::bail!("split via drag unsupported on tmux backend");
@@ -2443,13 +2443,13 @@ impl App {
         if self
             .ensure_user_mutation_target(
                 &td.pane,
-                crate::settings_room::SettingsMutation::Move,
+                crate::internal_room::InternalMutation::Move,
             )
             .is_err()
             || self
                 .ensure_user_mutation_target(
                     target,
-                    crate::settings_room::SettingsMutation::Move,
+                    crate::internal_room::InternalMutation::Move,
                 )
                 .is_err()
         {
@@ -2676,13 +2676,13 @@ impl App {
             || self
                 .ensure_user_mutation_target(
                     src,
-                    crate::settings_room::SettingsMutation::Merge,
+                    crate::internal_room::InternalMutation::Merge,
                 )
                 .is_err()
             || self
                 .ensure_user_mutation_target(
                     dst,
-                    crate::settings_room::SettingsMutation::Merge,
+                    crate::internal_room::InternalMutation::Merge,
                 )
                 .is_err()
         {
@@ -3375,12 +3375,9 @@ for p in glob.glob(os.path.join(d, '*.json')):
     /// my claude pane" bug). Routes through `confirm_or_close_tab`, which both
     /// decides tab-vs-pane (last tab → pane, no-op on a single-pane window) and
     /// raises the "close while a job is running?" modal when needed.
-    /// ⌘W 와 Lua `tab.close`: 내부 방(설정·공유 방)이면 그 방을, 아니면 칸의 탭을 닫는다.
+    /// ⌘W 와 Lua `tab.close`: 공유방이면 그 방을, 아니면 칸의 탭을 닫는다.
     pub(crate) fn close_focused_tab(&mut self) {
         match self.internal_room_kind_at(self.active_window) {
-            Some(crate::internal_room::InternalRoomKind::Settings) => {
-                self.close_settings_room();
-            }
             Some(crate::internal_room::InternalRoomKind::SharedRooms) => {
                 self.close_shared_room_view();
             }
@@ -3726,13 +3723,13 @@ for p in glob.glob(os.path.join(d, '*.json')):
             || self
                 .ensure_user_mutation_target(
                     moving,
-                    crate::settings_room::SettingsMutation::Move,
+                    crate::internal_room::InternalMutation::Move,
                 )
                 .is_err()
             || self
                 .ensure_user_mutation_target(
                     target,
-                    crate::settings_room::SettingsMutation::Move,
+                    crate::internal_room::InternalMutation::Move,
                 )
                 .is_err()
         {

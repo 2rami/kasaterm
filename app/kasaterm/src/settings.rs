@@ -898,6 +898,8 @@ impl App {
             }
         }
         self.chrome_dirty = true;
+        self.settings_request_redraw();
+        if let Some(window) = self.window.as_ref() { window.request_redraw(); }
     }
 
     /// 설정 항목 하나를 실행한다. `settings_click` 에서 갈라 둔 건 히트렉트 없이도
@@ -1369,14 +1371,14 @@ impl App {
                     self.chrome_dirty = true;
                 }
             }
-            SettingsAction::SwitchAccount(provider, id) => match provider {
-                AccountProvider::Claude => {
-                    self.ask_or_switch_claude_account(&id, crate::session::ConfirmSurface::Main)
+            SettingsAction::SwitchAccount(provider, id) => {
+                use crate::session::ConfirmSurface;
+                let surface = if self.settings_window_open() { ConfirmSurface::Settings } else { ConfirmSurface::Main };
+                match provider {
+                    AccountProvider::Claude => self.ask_or_switch_claude_account(&id, surface),
+                    AccountProvider::Codex => self.ask_or_switch_codex_account(&id, surface),
                 }
-                AccountProvider::Codex => {
-                    self.ask_or_switch_codex_account(&id, crate::session::ConfirmSurface::Main)
-                }
-            },
+            }
             SettingsAction::CursorThickness(px) => {
                 let want = (px as u32).clamp(*socket::CURSOR_WIDTH_RANGE.start(), *socket::CURSOR_WIDTH_RANGE.end());
                 if (self.cursor_thickness - want as f32).abs() > 0.01 {
@@ -1908,8 +1910,7 @@ impl App {
             // 창은 키가 WKWebView 로 가 그 경로에 닿지 않는다(사용자 2026-08-15
             // "esc왜안되냐") — 페이지가 keydown 을 잡아 이 액션으로 되돌린다.
             "close-settings" => {
-                self.close_settings_inline();
-                Ok(!self.settings_room_active())
+                Ok(self.with_settings_window_input(Self::close_settings_window).unwrap_or(false))
             }
 
             // ── First install ───────────────────────────────────────────

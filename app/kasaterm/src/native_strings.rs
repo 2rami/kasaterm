@@ -166,7 +166,6 @@ fn english(value: &str) -> Option<&'static str> {
         "SSH 별칭·user@host 또는 http(s) 주소를 입력해 주세요" => "Enter an SSH alias, user@host, or an http(s) address",
         "기기 목록이 바뀌었습니다. 취소 후 해당 기기를 다시 선택해 주세요" => "The device list changed. Cancel and select the device again",
         "열린 편집을 먼저 저장하거나 취소해 주세요" => "Save or cancel the current edit first",
-        "설정 방" => "Settings room",
         "앱의 작업 환경" => "App workspace",
         "작업 방으로" => "Back to workspace",
         "일반" => "General",
@@ -507,7 +506,7 @@ fn english(value: &str) -> Option<&'static str> {
         "기본값으로" => "Use default",
         "현재 테마 복제" => "Duplicate current theme",
         "목록 새로고침" => "Refresh list",
-        "ZIP 테마 파일은 이 설정 방 어디에든 놓아 가져올 수 있어요." => "Drop a ZIP theme anywhere in this room to import it",
+        "ZIP 테마 파일은 이 설정 창 어디에든 놓아 가져올 수 있어요." => "Drop a ZIP theme anywhere in this window to import it",
         "그림 생성 엔진" => "Image generation engine",
         "준비되지 않은 엔진은 이유를 함께 표시합니다" => "Unavailable engines show why",
         "목록으로" => "Back to list",
@@ -695,7 +694,7 @@ mod tests {
     #[test]
     fn language_switch_changes_real_settings_and_onboarding_copy() {
         set_language("en");
-        assert_eq!(text("설정 방"), "Settings room");
+        assert_eq!(text("설정"), "Settings");
         assert_eq!(text("준비가 끝났어요"), "You're ready");
         assert_eq!(text("테마 이름"), "Theme name");
         assert_eq!(text("설정"), "Settings");
@@ -718,6 +717,6 @@ mod tests {
             assert_ne!(text(status), status, "English onboarding leak: {status}");
         }
         set_language("ko");
-        assert_eq!(text("설정 방"), "설정 방");
+        assert_eq!(text("설정"), "설정");
     }
 }

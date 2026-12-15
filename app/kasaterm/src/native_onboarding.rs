@@ -219,10 +219,9 @@ pub(crate) struct State {
     last_imported: Option<String>,
     data: Arc<Data>,
     loaded: bool,
-    loading: bool,
-    load_generation: Option<u64>,
+    pending_load: Option<LoadReceiver<Data>>,
     auth_poll: Option<(AccountProvider, std::time::Instant, u8, bool)>,
-    auth_generation: Option<(u64, AccountProvider)>,
+    pending_auth: Option<LoadReceiver<AuthInfo>>,
     /// 마법사 셸에서 설치를 돌리는 중인 에이전트 — 설치가 보일 때까지 상태를 다시 읽는다.
     installing: Option<AccountProvider>,
     notice: Option<(bool, String)>,
@@ -237,10 +236,9 @@ impl Default for State {
             last_imported: None,
             data: Arc::new(Data::default()),
             loaded: false,
-            loading: false,
-            load_generation: None,
+            pending_load: None,
             auth_poll: None,
-            auth_generation: None,
+            pending_auth: None,
             installing: None,
             notice: None,
         }
@@ -257,17 +255,15 @@ impl State {
 
     /// 부르는 쪽은 루프 턴마다 부른다 — proxy 는 조회를 띄울 때만 복제한다(`refresh_due` 의 같은 함정).
     pub(crate) fn request_load(&mut self, proxy: &EventLoopProxy<UserEvent>) {
-        if self.loading || self.loaded {
+        if self.pending_load.is_some() || self.loaded {
             return;
         }
-        self.loading = true;
-        self.load_generation = Some(request_data(proxy.clone()));
+        self.pending_load = Some(request_data(proxy.clone()));
     }
 
     fn apply_loaded(&mut self, data: Data) {
         self.loaded = true;
-        self.loading = false;
-        self.load_generation = None;
+        self.pending_load = None;
         self.data = Arc::new(data);
         if self.data.claude.status == AuthStatus::Checking {
             self.auth_poll = Some((
@@ -294,18 +290,18 @@ impl State {
     fn start_install_poll(&mut self, provider: AccountProvider) {
         self.installing = Some(provider);
         self.auth_poll = Some((provider, std::time::Instant::now() + std::time::Duration::from_secs(3), 200, false));
-        self.auth_generation = None;
+        self.pending_auth = None;
     }
 
     fn poll_auth(&mut self, proxy: &EventLoopProxy<UserEvent>) -> bool {
         let Some((provider, due, left, waiting_login)) = self.auth_poll else {
             return false;
         };
-        if let Some((generation, pending_provider)) = self.auth_generation {
-            let Some(auth) = take_auth_data(generation, pending_provider) else {
+        if let Some(receiver) = self.pending_auth.as_ref() {
+            let Some(auth) = take_auth_data(receiver) else {
                 return false;
             };
-            self.auth_generation = None;
+            self.pending_auth = None;
             let logged_in = auth.logged_in();
             let installing = self.installing == Some(provider);
             let installed = auth.status != AuthStatus::NotInstalled;
@@ -339,7 +335,7 @@ impl State {
         if std::time::Instant::now() < due {
             return false;
         }
-        self.auth_generation = Some((request_auth_data(proxy.clone(), provider), provider));
+        self.pending_auth = Some(request_auth_data(proxy.clone(), provider));
         false
     }
 
@@ -385,65 +381,31 @@ fn import_supported(source: &onboarding::ImportSource) -> bool {
     source.detected && matches!(source.support.as_str(), "full" | "partial")
 }
 
-type LoadCell = std::sync::Mutex<Option<(u64, Data)>>;
+// Each surface can load its own copy without replacing the other surface's result.
+type LoadReceiver<T> = Arc<std::sync::Mutex<std::sync::mpsc::Receiver<T>>>;
 
-fn load_cell() -> &'static LoadCell {
-    static CELL: std::sync::OnceLock<LoadCell> = std::sync::OnceLock::new();
-    CELL.get_or_init(Default::default)
-}
-
-fn request_data(proxy: EventLoopProxy<UserEvent>) -> u64 {
-    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
-    let generation = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+fn request_data(proxy: EventLoopProxy<UserEvent>) -> LoadReceiver<Data> {
+    let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
-        let data = Data::load();
-        if let Ok(mut cell) = load_cell().lock() {
-            *cell = Some((generation, data));
+        if tx.send(Data::load()).is_ok() {
+            let _ = proxy.send_event(UserEvent::Redraw);
         }
-        let _ = proxy.send_event(UserEvent::Redraw);
     });
-    generation
+    Arc::new(std::sync::Mutex::new(rx))
 }
 
-fn take_data(generation: u64) -> Option<Data> {
-    let mut cell = load_cell().lock().ok()?;
-    if cell.as_ref().is_some_and(|(got, _)| *got == generation) {
-        cell.take().map(|(_, data)| data)
-    } else {
-        None
-    }
-}
-
-type AuthLoadCell = std::sync::Mutex<Option<(u64, AccountProvider, AuthInfo)>>;
-
-fn auth_load_cell() -> &'static AuthLoadCell {
-    static CELL: std::sync::OnceLock<AuthLoadCell> = std::sync::OnceLock::new();
-    CELL.get_or_init(Default::default)
-}
-
-fn request_auth_data(proxy: EventLoopProxy<UserEvent>, provider: AccountProvider) -> u64 {
-    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
-    let generation = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+fn request_auth_data(proxy: EventLoopProxy<UserEvent>, provider: AccountProvider) -> LoadReceiver<AuthInfo> {
+    let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
-        let auth = AuthInfo::load(provider);
-        if let Ok(mut cell) = auth_load_cell().lock() {
-            *cell = Some((generation, provider, auth));
+        if tx.send(AuthInfo::load(provider)).is_ok() {
+            let _ = proxy.send_event(UserEvent::Redraw);
         }
-        let _ = proxy.send_event(UserEvent::Redraw);
     });
-    generation
+    Arc::new(std::sync::Mutex::new(rx))
 }
 
-fn take_auth_data(generation: u64, provider: AccountProvider) -> Option<AuthInfo> {
-    let mut cell = auth_load_cell().lock().ok()?;
-    if cell
-        .as_ref()
-        .is_some_and(|(got, got_provider, _)| *got == generation && *got_provider == provider)
-    {
-        cell.take().map(|(_, _, auth)| auth)
-    } else {
-        None
-    }
+fn take_auth_data(receiver: &LoadReceiver<AuthInfo>) -> Option<AuthInfo> {
+    receiver.lock().ok()?.try_recv().ok()
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -485,10 +447,10 @@ impl Snapshot {
     }
 }
 
-pub(crate) fn snapshot(app: &App, area: Rect) -> Snapshot {
+pub(crate) fn snapshot(app: &App, area: Rect, cursor: (f32, f32)) -> Snapshot {
     Snapshot {
         area,
-        cursor: app.cursor_px,
+        cursor,
         scroll: app.settings_scene.scroll(),
         shell: app.set_shell.clone(),
         theme: theme::theme_name(),
@@ -542,8 +504,9 @@ impl App {
         let loaded = self
             .settings_scene
             .onboarding()
-            .load_generation
-            .and_then(take_data);
+            .pending_load
+            .as_ref()
+            .and_then(|receiver| receiver.lock().ok()?.try_recv().ok());
         let changed = if let Some(data) = loaded {
             self.settings_scene.onboarding_mut().apply_loaded(data);
             true
@@ -554,9 +517,7 @@ impl App {
         };
         if changed {
             self.chrome_dirty = true;
-            if let Some(window) = self.window.as_ref() {
-                window.request_redraw();
-            }
+            self.settings_request_redraw();
         }
     }
 
@@ -693,8 +654,6 @@ impl App {
         match result {
             Ok(()) => {
                 self.settings_scene.finish_onboarding();
-                self.return_from_settings_room();
-                self.reflow_for_onboarding_panel();
             }
             Err(error) => self
                 .settings_scene

@@ -45,7 +45,7 @@ impl App {
                 crate::lineedit::forget(FIELD);
             }
             Action::Refresh => { self.shared_rooms.refreshed = None; }
-            Action::SignIn => { self.open_settings_room(Some(SettingsCat::Accounts)); }
+            Action::SignIn => { self.request_settings_window(Some(SettingsCat::Accounts)); }
             Action::Select(id) => {
                 if let Some(session) = self.shared_rooms.room().and_then(|r| r.sessions.iter().find(|s| s.id == id)).cloned() {
                     self.shared_rooms.view_sequence = self.shared_rooms.view_sequence.wrapping_add(1);
@@ -196,7 +196,7 @@ impl App {
             if let PhysicalKey::Code(code) = event.physical_key {
                 if let Some(number) = crate::input::room_digit(code) { self.goto_room_number(number); return true; }
                 if code == KeyCode::KeyW { self.close_shared_room_view(); return true; }
-                if code == KeyCode::Comma { self.open_settings_room(None); return true; }
+                if code == KeyCode::Comma { self.request_settings_window(None); return true; }
             }
         }
         if self.shared_rooms.form.is_some() {

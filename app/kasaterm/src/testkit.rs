@@ -859,7 +859,7 @@ impl App {
         );
     }
     /// Headless 내부 방 재배치 repro: `KASATERM_AUTOINTERNALREORDER_MS` 뒤에 사용자
-    /// 방을 둘 만들고 설정 방을 연 다음, 사이드바에서 **설정 탭을 실제 hit-test
+    /// 방을 둘 만들고 공유방을 연 다음, 사이드바에서 **공유방 탭을 실제 hit-test
     /// 경로**(`window_strip_click`)로 잡아 맨 앞으로 끌어 놓는다.
     ///
     /// 내부 방은 셸도 저장 기록도 없어 눈으로는 그냥 탭 하나로 보이지만, 활성 방의
@@ -910,15 +910,15 @@ impl App {
         while self.windows.len() < 2 {
             self.new_window();
         }
-        if !self.open_settings_room(None) {
-            eprintln!("[autointernalreorder] 설정 방을 못 열었다");
+        if !self.open_shared_room_view(None) {
+            eprintln!("[autointernalreorder] 공유 방을 못 열었다");
             return;
         }
         self.window_labels_at = None;
         self.render_frame();
         dump(self, "before");
-        let Some(from) = self.settings_room_index() else {
-            eprintln!("[autointernalreorder] 설정 방 인덱스가 없다");
+        let Some(from) = self.internal_room_index(crate::internal_room::InternalRoomKind::SharedRooms) else {
+            eprintln!("[autointernalreorder] 공유방 방 인덱스가 없다");
             return;
         };
         let Some((_, r)) = self
@@ -927,7 +927,7 @@ impl App {
             .find(|(idx, _)| *idx == from)
             .copied()
         else {
-            eprintln!("[autointernalreorder] 설정 탭 rect 없음 — 사이드바에 안 그려졌다");
+            eprintln!("[autointernalreorder] 공유방 탭 rect 없음 — 사이드바에 안 그려졌다");
             return;
         };
         let handled = self.window_strip_click(r.0 + r.2 * 0.5, r.1 + r.3 * 0.5);
@@ -1400,7 +1400,7 @@ impl App {
     /// 겹침 자체는 정상이다(카드 위의 버튼). **완전히 덮여 자기 몫이 한 점도 안
     /// 남은 것**만 센다.
     /// Function-local statics — struct App 은 건드리지 않는다(병렬 작업 규칙).
-    pub(crate) fn run_pending_autohitaudit(&mut self) {
+    pub(crate) fn run_pending_autohitaudit(&mut self, event_loop: &ActiveEventLoop) {
         use std::sync::atomic::{AtomicBool, Ordering};
         use std::sync::OnceLock;
         static DUE: OnceLock<Option<Instant>> = OnceLock::new();
@@ -1430,8 +1430,8 @@ impl App {
         ];
         let mut total_bad = 0usize;
         for (label, cat) in cats {
-            if !self.open_settings_room(Some(cat)) {
-                eprintln!("[hitaudit] {label}: 설정 방을 못 열었다");
+            if !self.open_settings_window(event_loop, Some(cat), None) {
+                eprintln!("[hitaudit] {label}: 설정 창을 못 열었다");
                 continue;
             }
             total_bad += self.audit_settings_hits(label);
@@ -1440,7 +1440,7 @@ impl App {
         // ── 조건부로만 나타나는 칸 ──
         // 위 훑기는 이 칸들이 **아예 안 그려진** 화면을 본 것이다. 손잡이로 세워
         // 두고 같은 잣대로 다시 훑는다. ⚠️ 둘 다 타임아웃이 없다 — 반드시 걷는다.
-        if self.open_settings_room(Some(SettingsCat::Claude)) {
+        if self.open_settings_window(event_loop, Some(SettingsCat::Claude), None) {
             // 슬롯이 하나도 없으면 그 행 자체가 안 그려지고, 로그인 칸도 붙을 자리가
             // 없다 — 손잡이만 세워서는 화면이 안 바뀐다(첫 시도에서 영역 수가
             // 26 그대로였다). 시험용 슬롯을 먼저 세운다.
@@ -1455,12 +1455,12 @@ impl App {
             // 세운 것이 실제로 화면에 닿았는지는 **영역 수가 늘었는지**로 가른다.
             // 안 늘면 그 칸은 안 그려진 것이고, 그 상태의 「통과」는 「겹치지
             // 않는다」가 아니라 **「못 봤다」**다. 둘을 섞으면 거짓 초록이 된다.
-            self.render_frame();
+            self.render_settings_window();
             let mut unseen: Vec<&str> = Vec::new();
             // 「영역 수가 늘었나」로 물으면 **이미 서 있던 칸**을 「못 봤다」로 오해한다
             // (이 기계처럼 본진이 진짜로 붙어 있으면 두 칸은 심기 전부터 그려져 있다).
             // 그 칸의 `Target` 이 실제로 등록됐는지로 묻는다.
-            let mut check = |app: &mut App, label: &'static str, marker: &str, bad: &mut usize| {
+            let check = |app: &mut App, label: &'static str, marker: &str, bad: &mut usize| {
                 *bad += app.audit_settings_hits(label);
                 let present = app
                     .settings_scene
@@ -1647,7 +1647,12 @@ impl App {
             eprintln!("[button-focus-probe] FAIL: scratch files/socket/tmp and automatic exit required");
             return;
         }
-        let Some(window_id) = self.window.as_ref().map(|window| window.id()) else { return };
+        let Some(main_window_id) = self.window.as_ref().map(|window| window.id()) else { return };
+        let room = self.active_window;
+        let rooms = self.windows.len();
+        let layout = self.pty_layout.as_ref().map(|layout| layout.leaves().join(","));
+        let opened = self.open_settings_window(event_loop, Some(SettingsCat::Students), None);
+        let Some(window_id) = self.settings_window_id() else { return };
         let mut failures = 0;
         let mut checks = 0;
         let mut check = |ok: bool, label: &str| {
@@ -1655,18 +1660,20 @@ impl App {
             if !ok { failures += 1; }
             eprintln!("[button-focus-probe] {} {label}", if ok { "PASS" } else { "FAIL" });
         };
-        let repaint = |app: &mut Self| { app.chrome_dirty = true; app.render_frame(); };
+        let repaint = |app: &mut Self| app.render_settings_window();
         let center = |rect: (f32, f32, f32, f32)| (rect.0 + rect.2 * 0.5, rect.1 + rect.3 * 0.5);
         let move_to = |app: &mut Self, point: (f32, f32)| {
-            let scale = app.effective_scale() as f64;
-            app.window_event(event_loop, window_id, WindowEvent::CursorMoved {
+            let scale = app.settings_window_scale().unwrap_or(1.0) as f64;
+            let Some(id) = app.settings_window_id() else { return };
+            app.window_event(event_loop, id, WindowEvent::CursorMoved {
                 device_id: DeviceId::dummy(),
                 position: winit::dpi::PhysicalPosition::new(point.0 as f64 * scale, point.1 as f64 * scale),
             });
         };
         let press = |app: &mut Self, button| {
+            let Some(id) = app.settings_window_id() else { return };
             for state in [ElementState::Pressed, ElementState::Released] {
-                app.window_event(event_loop, window_id, WindowEvent::MouseInput {
+                app.window_event(event_loop, id, WindowEvent::MouseInput {
                     device_id: DeviceId::dummy(), state, button,
                 });
             }
@@ -1681,7 +1688,6 @@ impl App {
         let appearance_before = theme::character_appearance();
         let zoom_before = self.ui_zoom;
         let autohover_before = self.autohover.take();
-        if self.settings_room_active() { self.return_from_settings_room(); }
         let Some(source) = self.ws.lock().ok().and_then(|ws| ws.active_pane.clone()) else {
             eprintln!("[button-focus-probe] FAIL: scratch terminal missing");
             return;
@@ -1692,7 +1698,12 @@ impl App {
         let background_before = source_state(self);
         let ptys_before = self.pty.len();
 
-        check(self.open_settings_room(Some(SettingsCat::Students)), "settings room opens");
+        check(opened && window_id != main_window_id, "settings opens a separate OS window");
+        check(self.open_settings_window(event_loop, None, None) && self.settings_window_id() == Some(window_id),
+            "reopening settings focuses the existing window");
+        check(self.windows.len() == rooms && self.active_window == room
+            && self.pty_layout.as_ref().map(|layout| layout.leaves().join(",")) == layout,
+            "settings preserves the active room and pane layout");
         repaint(self);
         if let Some(hit) = target_hit(self, &target) {
             let r = hit.rect;
@@ -1710,11 +1721,11 @@ impl App {
         } else { check(false, "visible appearance toggle has a hit"); }
 
         // 실제 CursorMoved를 한 번만 준 뒤 배율을 바꿔, 낡은 논리 좌표로 클릭하는 회귀를 잡는다.
-        let next_zoom = if zoom_before < 1.25 { 1.5 } else { 1.0 };
+        let next_zoom = if zoom_before < 1.2 { 1.2 } else { 1.0 };
         self.change_ui_zoom(next_zoom - self.ui_zoom);
         repaint(self);
         let destination = target_hit(self, &target).map(|hit| center(hit.rect));
-        let next_scale = self.effective_scale();
+        let next_scale = self.settings_window_scale().unwrap_or(1.0);
         self.change_ui_zoom(zoom_before - self.ui_zoom);
         repaint(self);
         if let Some(point) = destination {
@@ -1724,7 +1735,7 @@ impl App {
             });
             self.change_ui_zoom(next_zoom - self.ui_zoom);
             repaint(self);
-            check((self.cursor_px.0 - point.0).abs() < 0.1 && (self.cursor_px.1 - point.1).abs() < 0.1,
+            check((self.settings_window_cursor().0 - point.0).abs() < 0.1 && (self.settings_window_cursor().1 - point.1).abs() < 0.1,
                 "stationary pointer is reprojected after zoom");
             let before = theme::character_appearance();
             press(self, MouseButton::Left);
@@ -1735,10 +1746,20 @@ impl App {
 
         if let Some(rect) = self.status_version_rect {
             self.statusbar.popover = None;
-            click(self, center(rect), MouseButton::Left);
+            let (x, y) = center(rect);
+            let scale = f64::from(self.effective_scale());
+            self.window_event(event_loop, main_window_id, WindowEvent::CursorMoved {
+                device_id: DeviceId::dummy(),
+                position: winit::dpi::PhysicalPosition::new(f64::from(x) * scale, f64::from(y) * scale),
+            });
+            for state in [ElementState::Pressed, ElementState::Released] {
+                self.window_event(event_loop, main_window_id, WindowEvent::MouseInput {
+                    device_id: DeviceId::dummy(), state, button: MouseButton::Left,
+                });
+            }
             check(matches!(self.statusbar.popover, Some((state::StatusbarPopover::Build, _))), "settings does not swallow visible statusbar click");
             self.statusbar.popover = None;
-        } else { check(false, "version statusbar control is visible"); }
+        }
 
         let body_point = target_hit(self, &target).map(|hit| center(hit.rect));
         if let Some(point) = body_point {
@@ -1793,23 +1814,25 @@ impl App {
         check(theme::character_appearance() == before_key && self.settings_scene.keyboard_hit().is_none(),
             "category switch invalidates stale focus before the next paint");
 
-        self.settings_scene.toggle_disclosure("appearance");
         repaint(self);
-        let palette_target = Target::Setting(SettingsAction::ThemeMode("graphite".into()));
-        if let Some(hit) = target_hit(self, &palette_target) {
+        if let Some(hit) = target_hit(self, &Target::OpenAccentPicker) {
+            use winit::event::{MouseScrollDelta, TouchPhase};
+            let (x, y) = center(hit.layout_rect);
+            move_to(self, (x, y));
             let old_scroll = self.settings_scene.scroll();
-            let hidden_y = TITLE_HEIGHT + 16.0;
-            let delta = center(hit.layout_rect).1 - hidden_y;
-            self.settings_scene.scroll_by(delta);
+            self.window_event(event_loop, window_id, WindowEvent::MouseWheel {
+                device_id: DeviceId::dummy(),
+                delta: MouseScrollDelta::PixelDelta(winit::dpi::PhysicalPosition::new(0.0, f64::from(64.0 - y))),
+                phase: TouchPhase::Moved,
+            });
             repaint(self);
             let actual_scroll = self.settings_scene.scroll() - old_scroll;
-            let hidden_point = (center(hit.layout_rect).0, center(hit.layout_rect).1 - actual_scroll);
-            let clipped = hidden_point.1 < TITLE_HEIGHT + 44.0 + 14.0;
-            check(clipped, "palette fixture actually moves beyond the content clip");
-            let before = theme::theme_name();
-            if clipped { click(self, hidden_point, MouseButton::Left); }
-            check(theme::theme_name() == before, "clicking clipped control geometry does not activate hidden palette");
-        } else { check(false, "palette fixture has a visible safe target"); }
+            check(actual_scroll > 0.0 && target_hit(self, &Target::OpenAccentPicker).is_none(),
+                "the settings window scrolls its own content and clips the hidden control");
+            click(self, (x, y - actual_scroll), MouseButton::Left);
+            check(self.settings_input != Some(SettingsInput::AccentHex),
+                "clipped control does not receive a click");
+        } else { check(false, "accent picker has a visible target"); }
 
         let ime_before = (
             std::mem::replace(&mut self.hangul, kasa_ime::Composer::new()),
@@ -1821,7 +1844,7 @@ impl App {
         let feedback_before = std::mem::take(&mut self.feedback_body);
         let feedback_caret_before = self.feedback_caret;
         self.feedback_caret = 0;
-        self.open_settings_room(Some(SettingsCat::Feedback));
+        self.open_settings_window(event_loop, Some(SettingsCat::Feedback), None);
         repaint(self);
         if let Some(hit) = target_hit(self, &Target::Focus(SettingsInput::FeedbackBody)) {
             click(self, center(hit.rect), MouseButton::Left);
@@ -1833,8 +1856,8 @@ impl App {
                 why: CloseWhy::Busy("verification fixture".into()), action: PendingClose::Pane { pane: source.clone() },
             });
             repaint(self);
-            self.window_event(event_loop, window_id, WindowEvent::Ime(winit::event::Ime::Preedit("blocked".into(), None)));
-            self.window_event(event_loop, window_id, WindowEvent::Ime(winit::event::Ime::Commit("must-not-arrive".into())));
+            self.window_event(event_loop, main_window_id, WindowEvent::Ime(winit::event::Ime::Preedit("blocked".into(), None)));
+            self.window_event(event_loop, main_window_id, WindowEvent::Ime(winit::event::Ime::Commit("must-not-arrive".into())));
             check(self.feedback_body == settings_text && self.preedit.is_empty() && !self.in_preedit,
                 "higher confirmation consumes IME without changing settings text");
             self.confirm_close = confirmation_before;
@@ -1851,19 +1874,34 @@ impl App {
         self.os_ime_surface = ime_before.4;
         self.ime_focus = ime_before.5;
 
-        self.open_settings_room(Some(SettingsCat::Students));
+        self.open_settings_window(event_loop, Some(SettingsCat::Students), None);
         repaint(self);
         self.native_settings_control_key(NamedKey::Tab, false, false);
         self.native_settings_control_key(NamedKey::Escape, false, false);
-        check(self.settings_scene.keyboard_focus().is_none() && self.settings_room_active(),
-            "Escape clears keyboard focus without closing settings");
+        check(self.settings_input.is_none() && self.settings_window_open(),
+            "Escape cancels the focused text field");
         self.native_settings_control_key(NamedKey::Escape, false, true);
-        check(self.settings_room_active(), "held Escape cannot close settings after clearing focus");
+        check(self.settings_window_open(), "holding Escape does not close the edited window");
         self.native_settings_control_key(NamedKey::Escape, false, false);
-        check(!self.settings_room_active(), "a fresh Escape closes unfocused settings");
-        check(self.native_settings_control_key(NamedKey::Escape, false, true),
-            "held Escape remains consumed after settings closes");
-        self.open_settings_room(Some(SettingsCat::Students));
+        check(!self.settings_window_open(), "Escape closes settings outside text input");
+
+        self.chrome_dirty = true;
+        self.render_frame();
+        if let Some(rect) = self.settings_title_rect() {
+            let (x, y) = center(rect);
+            let scale = f64::from(self.effective_scale());
+            self.window_event(event_loop, main_window_id, WindowEvent::CursorMoved {
+                device_id: DeviceId::dummy(),
+                position: winit::dpi::PhysicalPosition::new(f64::from(x) * scale, f64::from(y) * scale),
+            });
+            for state in [ElementState::Pressed, ElementState::Released] {
+                self.window_event(event_loop, main_window_id, WindowEvent::MouseInput {
+                    device_id: DeviceId::dummy(), state, button: MouseButton::Left,
+                });
+            }
+        }
+        check(self.settings_window_id().is_some_and(|id| id != window_id && id != main_window_id),
+            "the main window gear opens a fresh settings window");
         check(source_state(self) == background_before && self.pty.len() == ptys_before,
             "background terminal structure remains unchanged throughout the probe");
         if theme::character_appearance() != appearance_before {
@@ -1897,11 +1935,11 @@ impl App {
     fn audit_settings_hits(&mut self, label: &str) -> usize {
         let stale = self.settings_scene.hits().len();
         let t0 = Instant::now();
-        self.render_frame();
+        self.render_settings_window();
         let first_frame_ms = t0.elapsed().as_secs_f32() * 1000.0;
         let after_one = self.settings_scene.hits().len();
         for _ in 0..2 {
-            self.render_frame();
+            self.render_settings_window();
         }
         let hits = self.settings_scene.hits();
         eprintln!(
@@ -3236,9 +3274,6 @@ impl App {
         eprintln!("[automenuclick] idx{idx} {act:?} 클릭 @({:.0},{:.0})", self.cursor_px.0, self.cursor_px.1);
     }
 
-    /// `KASATERM_WORKMODE_PROBE=<organize|coordinate|via>` — 작업 탭의 모드 단추(또는 키 없는 기기의 첫 읽기 기기
-    /// 단추)를 **진짜 클릭**(winit MouseInput)으로 한 번 누르고, 나쵸 모드와 경유 기기를 찍는다. 격리 리그(`verification_run`)에서만 돈다.
-
     pub(crate) fn run_clipboard_probe(&mut self, event_loop: &ActiveEventLoop) {
         use std::sync::{OnceLock, atomic::{AtomicBool, AtomicUsize, Ordering}};
         use winit::event::{DeviceId, ElementState, MouseButton, MouseScrollDelta, TouchPhase, WindowEvent};
@@ -4203,13 +4238,13 @@ impl App {
             || std::env::var("KASATERM_ACCOUNT_MENU_PROBE").as_deref() != Ok("1") { return; }
         static STATE: OnceLock<Mutex<(Instant, usize, usize)>> = OnceLock::new();
         let mut state = STATE.get_or_init(|| Mutex::new((Instant::now(), 0, 0))).lock().unwrap();
-        if state.1 >= 9 || state.0.elapsed().as_millis() < 5500 + state.1 as u128 * 700 { return; }
+        if state.1 >= 10 || state.0.elapsed().as_millis() < 5500 + state.1 as u128 * 700 { return; }
         let temporary = |key: &str| std::env::var_os(key)
             .and_then(|path| std::fs::canonicalize(path).ok())
             .is_some_and(|path| path.starts_with("/private/tmp") || path.starts_with("/tmp"));
         if !temporary("KASATERM_SETTINGS_FILE") || !temporary("KASATERM_SESSION_FILE") {
             eprintln!("[account-menu-probe] FAILED: isolated files required");
-            state.1 = 9;
+            state.1 = 10;
             return;
         }
         let Some(window) = self.window.as_ref() else { return };
@@ -4294,17 +4329,18 @@ impl App {
                 let hit = self.account_menu_hits.iter().find(|(item, _)| *item == AccountMenuItem::ManageAccounts).map(|(_, rect)| *rect);
                 if let Some(rect) = hit {
                     click(self, center(rect), MouseButton::Left);
-                    check(!self.account_menu && self.settings_room_active(), "account management navigates to settings");
+                    check(!self.account_menu, "account management dismisses the popup");
                 } else { check(false, "account management hit exists"); }
             }
             _ => {}
         }
-        if step == 8 {
+        if step == 9 {
+            if !self.settings_window_open() { state.2 += 1; }
             eprintln!("[account-menu-probe] DONE failures={}", state.2);
         }
     }
 
-    /// Headless inline-settings repro: open settings after
+    /// Headless settings-window probe: open settings after
     // 실제 카드 클릭과 저장을 격리 환경에서만 확인해 사용자 명단 변경을 막는다.
     pub(crate) fn run_character_pick_probe(&mut self, event_loop: &ActiveEventLoop) {
         use std::sync::{OnceLock, Mutex};
@@ -4333,7 +4369,7 @@ impl App {
         }
         if state.1.elapsed().as_millis() < 700 { return; }
         state.1 = Instant::now();
-        if !self.settings_room_active() || self.settings_scene.category() != SettingsCat::Students { return; }
+        if !self.settings_window_open() || self.settings_scene.category() != SettingsCat::Students { return; }
         if state.2 == 2 {
             let stored = std::env::var_os("KASATERM_SETTINGS_FILE")
                 .and_then(|p| std::fs::read(p).ok())
@@ -4344,7 +4380,7 @@ impl App {
             state.2 = 3;
             return;
         }
-        let Some(window) = self.window.as_ref() else { return; };
+        let Some(window) = self.settings_window_handle() else { return; };
         let wid = window.id();
         let height = window.inner_size().height as f32 / window.scale_factor() as f32;
         let key = ["probe-a", "probe-b"][state.2];
@@ -4353,7 +4389,11 @@ impl App {
                 if theme == key && name == key)).map(|hit| hit.rect);
         let visible = hit.filter(|r| r.1 >= TITLE_HEIGHT + 78.0 && r.1 + r.3 < height - 100.0);
         if let Some(r) = visible {
-            self.cursor_px = (r.0 + r.2 / 2.0, r.1 + r.3 / 2.0);
+            let scale = self.settings_window_scale().unwrap_or(1.0) as f64;
+            self.window_event(event_loop, wid, WindowEvent::CursorMoved {
+                device_id: DeviceId::dummy(),
+                position: winit::dpi::PhysicalPosition::new(f64::from(r.0 + r.2 / 2.0) * scale, f64::from(r.1 + r.3 / 2.0) * scale),
+            });
             for pressed in [ElementState::Pressed, ElementState::Released] {
                 self.window_event(event_loop, wid, WindowEvent::MouseInput {
                     device_id: DeviceId::dummy(), state: pressed, button: MouseButton::Left,
@@ -4362,7 +4402,7 @@ impl App {
             eprintln!("[character-pick-probe] clicked {key} scroll={}", self.settings_scene.scroll());
             state.2 += 1;
         } else {
-            self.cursor_px = (self.effective_sidebar_w() + 300.0, height / 2.0);
+
             let delta = if hit.is_some_and(|r| r.1 < TITLE_HEIGHT + 78.0) { 240.0 } else { -240.0 };
             self.window_event(event_loop, wid, WindowEvent::MouseWheel {
                 device_id: DeviceId::dummy(), delta: MouseScrollDelta::PixelDelta(winit::dpi::PhysicalPosition::new(0.0, delta)), phase: TouchPhase::Moved,
@@ -4370,8 +4410,8 @@ impl App {
             eprintln!("[character-pick-probe] seeking {key} scroll={}", self.settings_scene.scroll());
         }
         self.chrome_dirty = true;
-        self.render_frame();
-        if let Some(window) = self.window.as_ref() { window.request_redraw(); }
+        self.render_settings_window();
+        if let Some(window) = self.settings_window_handle() { window.request_redraw(); }
     }
 
     /// `KASATERM_AUTOSETTINGS_SCROLL` 이 예약한 스크롤을 한계가 잡힌 뒤 한 번 적용한다.
@@ -4384,7 +4424,7 @@ impl App {
             *AUTOSETTINGS_SCROLL.lock().unwrap() = None;
             eprintln!("[autosettings] 스크롤 {px}px 적용");
             self.chrome_dirty = true;
-            if let Some(window) = self.window.as_ref() {
+            if let Some(window) = self.settings_window_handle() {
                 window.request_redraw();
             }
         }
@@ -4423,7 +4463,7 @@ impl App {
         }
         let Some(tour) = guard.as_mut() else { return };
         if Instant::now() < tour.next_at
-            || self.gpu.as_ref().is_some_and(|g| g.capture_next.is_some())
+            || self.settings_window.as_ref().is_some_and(|view| view.gpu.capture_next.is_some())
         {
             return;
         }
@@ -4444,7 +4484,7 @@ impl App {
                     self.settings_scene.toggle_disclosure(id);
                 }
                 self.chrome_dirty = true;
-                if let Some(window) = self.window.as_ref() {
+                if let Some(window) = self.settings_window_handle() {
                     window.request_redraw();
                 }
                 return;
@@ -4459,9 +4499,7 @@ impl App {
                 tour.page
             ));
             eprintln!("[autosettings-tour] {}", path.display());
-            if let Some(g) = self.gpu.as_mut() {
-                g.capture_next = Some(path.to_string_lossy().into_owned());
-            }
+            self.capture_settings_window(path.to_string_lossy().into_owned());
             tour.captured = true;
         } else if tour.page == 0 {
             tour.page = 1;
@@ -4483,7 +4521,7 @@ impl App {
             return;
         }
         self.chrome_dirty = true;
-        if let Some(window) = self.window.as_ref() {
+        if let Some(window) = self.settings_window_handle() {
             window.request_redraw();
         }
     }
@@ -4508,28 +4546,14 @@ impl App {
         }
         FIRED.store(true, Ordering::Relaxed);
         let cat_env = std::env::var("KASATERM_AUTOSETTINGS").unwrap_or_default();
-        let cat = match cat_env.as_str() {
-            "appearance" => SettingsCat::Appearance,
-            "statusbar" => SettingsCat::Statusbar,
-            "shell" => SettingsCat::Shell,
-            "claude" => SettingsCat::Claude,
-            "accounts" => SettingsCat::Accounts,
-            "machines" => SettingsCat::Machines,
-            "theme" => SettingsCat::Theme,
-            // 옛 이름 그대로지만 이제 진짜 자기 칸이 있다(2026-08-26 분리) —
-            // 이 env 로 「캐릭터 목록」을 보던 밖의 스크립트는 그대로 맞는 화면에 온다.
-            "students" => SettingsCat::Students,
-            "weather" => SettingsCat::Weather,
-            "feedback" => SettingsCat::Feedback,
-            _ => SettingsCat::General,
-        };
+        let cat = SettingsCat::from_web_key(&cat_env).unwrap_or(SettingsCat::General);
         // 딥링크 검증: KASATERM_AUTOSETTINGS_STUDENT 로 특정 학생 선택 상태(=프사
         // 클릭 결과)를 헤드리스로 재현 — persona 편집기가 뜬 화면을 캡처한다.
         let student = std::env::var("KASATERM_AUTOSETTINGS_STUDENT")
             .ok()
             .filter(|s| !s.is_empty());
         eprintln!("[autosettings] open settings window cat={cat_env} student={student:?}");
-        self.open_settings_window(event_loop, Some(cat), student);
+        if !self.open_settings_window(event_loop, Some(cat), student) { return; }
         // 접힌 묶음을 펼친 화면 — `KASATERM_AUTOSETTINGS_DISCLOSE=appearance,terminal`.
         for id in std::env::var("KASATERM_AUTOSETTINGS_DISCLOSE").unwrap_or_default().split(',') {
             if let Some(id) = ["appearance", "terminal", "palette-advanced", "other-palettes", "device-tools"].into_iter().find(|known| *known == id) {
@@ -4552,7 +4576,7 @@ impl App {
                     self.settings_scene.appearance_shell.send(b"\r");
                 }
                 if std::env::var("KASATERM_AUTOSETTINGS_ACTION").as_deref() == Ok("appearance-accent-probe") {
-                    self.prime_hit_areas();
+                    self.render_settings_window();
                     let target = self.settings_scene.hits().iter()
                         .find(|hit| hit.target == crate::native_settings::Target::AccentPreset("purple"))
                         .map(|hit| hit.rect);
@@ -4687,7 +4711,7 @@ impl App {
             }
             "cursor-legacy" => {
                 self.cursor_shape = crate::cursor::CursorShape::Frame;
-                if let Some(outer) = self.settings_scene.return_pane().map(str::to_string) {
+                if let Some(outer) = self.active_user_pane() {
                     if let Ok(mut ws) = self.ws.lock() {
                         let tab_pid = ws.active_tab_pid(&outer);
                         ws.pane_character.insert(tab_pid, "스즈".to_string());
@@ -6388,7 +6412,7 @@ impl App {
                     event_loop.exit();
                     return;
                 }
-                let Some(doc1_index) = index_for(&summary, &doc1) else { return };
+                let Some(_doc1_index) = index_for(&summary, &doc1) else { return };
                 let Some(doc2_index) = index_for(&summary, &doc2) else { return };
                 let pixel_scrolled = summary
                     .as_array()

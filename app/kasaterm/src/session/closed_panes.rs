@@ -313,7 +313,7 @@ impl App {
         if anchor.as_deref().is_some_and(|pane| {
             self.ensure_user_mutation_target(
                 pane,
-                crate::settings_room::SettingsMutation::Split,
+                crate::internal_room::InternalMutation::Split,
             )
             .is_err()
         }) {

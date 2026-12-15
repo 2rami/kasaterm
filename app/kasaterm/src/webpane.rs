@@ -669,7 +669,7 @@ impl App {
         };
         let Ok(anchor) = self.resolve_user_mutation_anchor(
             target,
-            crate::settings_room::SettingsMutation::WebPane,
+            crate::internal_room::InternalMutation::WebPane,
         ) else {
             return;
         };

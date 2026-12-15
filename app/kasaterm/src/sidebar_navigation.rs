@@ -1180,7 +1180,7 @@ impl App {
                     r.0 >= 0.0 && r.1 >= 0.0 && r.0 + r.2 <= w && r.1 + r.3 <= h);
                 if let Some(rect) = self.room_list_add_rect { click(self, rect); }
                 report = format!("device_settings={} no_new_terminal={} add_field_focused={} add_button_visible={visible}",
-                    self.settings_room_active() && self.settings_scene.category() == SettingsCat::Machines,
+                    self.settings_window_open() && self.settings_scene.category() == SettingsCat::Machines,
                     self.pty.len() == terminals, self.machine_edit.is_some());
             }
             _ => {}

@@ -7188,15 +7188,6 @@ pub struct CodexAccount {
     pub label: String,
 }
 
-/// 하단바에 안 쓰는 계정의 한도까지 세울지. **기본은 끔.**
-///
-/// 켜 놓고 써 보니 이 줄이 늘 무거웠다(2026-08-29 지시: 「누르기전엔 다른거
-/// 안보여도돼 현재만 보이게해」 — 같은 날 「정보량 좀 줄이고」가 먼저 있었다).
-/// 「어디로 옮기나」는 하루에 몇 번 묻는 질문인데 이 줄은 매 프레임 보이는
-/// 자리라, 그 답을 상시로 세워 두는 값보다 활성 계정을 또렷하게 두는 값이 크다.
-/// 옮길 곳을 고를 때는 누르면 전부 나온다.
-///
-
 /// 등록된 codex 슬롯들. claude 와 같은 규칙 — 기본 로그인(`~/.codex/auth.json`)은
 /// 이 목록에 없고 암묵적 첫 행이다.
 pub fn read_codex_accounts() -> Vec<CodexAccount> {
@@ -7650,6 +7641,38 @@ fn write_window_frame_at(path: &std::path::Path, w: f64, h: f64, pos: Option<(f6
         doc["y"] = serde_json::json!(y);
     }
     write_window_doc_at(path, &doc);
+}
+
+pub(crate) fn read_settings_window_frame() -> (Option<(f64, f64)>, Option<(i32, i32)>) {
+    let Some(path) = settings_frame_path() else { return (None, None) };
+    let doc = read_window_doc_at(&path);
+    let frame = &doc["settings_window"];
+    let size = frame["w"].as_f64().zip(frame["h"].as_f64());
+    let coord = |key: &str| i32::try_from(frame[key].as_i64()?).ok();
+    (size, coord("x").zip(coord("y")))
+}
+
+pub(crate) fn write_settings_window_frame(size: (f64, f64), pos: Option<(i32, i32)>) {
+    let Some(path) = settings_frame_path() else { return };
+    let mut doc = read_window_doc_at(&path);
+    let frame = &mut doc["settings_window"];
+    if !frame.is_object() {
+        *frame = serde_json::json!({});
+    }
+    frame["w"] = serde_json::json!(size.0);
+    frame["h"] = serde_json::json!(size.1);
+    if let Some((x, y)) = pos {
+        frame["x"] = serde_json::json!(x);
+        frame["y"] = serde_json::json!(y);
+    }
+    write_window_doc_at(&path, &doc);
+}
+
+fn settings_frame_path() -> Option<std::path::PathBuf> {
+    if crate::verification_run() {
+        return std::env::var_os("KASATERM_WINDOW_FILE").filter(|path| !path.is_empty()).map(Into::into);
+    }
+    window_size_path()
 }
 
 fn read_window_doc_at(path: &std::path::Path) -> serde_json::Value {
@@ -9766,7 +9789,6 @@ fn where_kind(content: &crate::PaneContent) -> &'static str {
         crate::PaneContent::Screen(_) => "screen",
         crate::PaneContent::Markdown(_) => "doc",
         crate::PaneContent::Image(_) => "image",
-        crate::PaneContent::Settings => "settings",
         crate::PaneContent::SharedRooms => "shared-rooms",
     }
 }
@@ -9802,7 +9824,7 @@ mod window_geometry_tests {
     use super::*;
 
     #[test]
-    fn settings_room_cannot_replace_real_pane_zero_geometry() {
+    fn internal_room_cannot_replace_real_pane_zero_geometry() {
         let source = kasa_pty::PtyLayout::Split {
             dir: kasa_pty::SplitDir::Vertical,
             ratio: 0.5,

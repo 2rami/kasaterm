@@ -1,0 +1,517 @@
+//! The settings scene has its own OS window, renderer and input surface.
+
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use winit::dpi::{LogicalSize, PhysicalPosition};
+use winit::event::{ElementState, MouseButton, WindowEvent};
+use winit::event_loop::ActiveEventLoop;
+use winit::keyboard::{Key, ModifiersState, NamedKey};
+use winit::window::{Window, WindowAttributes, WindowId};
+
+use crate::{gpu, theme, App, ImeFocus, SettingsAction, SettingsCat, UserEvent, FONT_SIZE};
+
+const DEFAULT_SIZE: LogicalSize<f64> = LogicalSize::new(880.0, 640.0);
+const MIN_SIZE: LogicalSize<f64> = LogicalSize::new(600.0, 420.0);
+
+#[derive(Default)]
+struct Input {
+    modifiers: ModifiersState,
+    composer: kasa_ime::Composer,
+    focus: Option<ImeFocus>,
+    preedit: String,
+    composing: bool,
+    ime_active: bool,
+}
+
+impl Input {
+    fn swap_with(&mut self, app: &mut App) {
+        std::mem::swap(&mut self.modifiers, &mut app.modifiers);
+        std::mem::swap(&mut self.composer, &mut app.hangul);
+        std::mem::swap(&mut self.focus, &mut app.ime_focus);
+        std::mem::swap(&mut self.preedit, &mut app.preedit);
+        std::mem::swap(&mut self.composing, &mut app.in_preedit);
+        std::mem::swap(&mut self.ime_active, &mut app.ime_active);
+    }
+}
+
+pub(crate) struct SettingsWindow {
+    pub(crate) gpu: gpu::GpuRenderer,
+    window: Arc<Window>,
+    input: Input,
+    pointer: Option<PhysicalPosition<f64>>,
+    focused: bool,
+    theme: winit::window::Theme,
+    last_input_at: Instant,
+    frame_save_due: Option<Instant>,
+    weather: crate::weather::WeatherState,
+}
+
+impl SettingsWindow {
+    fn cursor(&self, scale: f32) -> (f32, f32) {
+        self.pointer
+            .map_or((-1.0, -1.0), |p| (p.x as f32 / scale, p.y as f32 / scale))
+    }
+
+    fn scale(&self, zoom: f32) -> f32 {
+        self.window.scale_factor() as f32 * zoom
+    }
+}
+
+impl App {
+    pub(crate) fn request_settings_window(&self, category: Option<SettingsCat>) {
+        let _ = self
+            .proxy
+            .send_event(UserEvent::OpenSettings(category, None));
+    }
+
+    pub(crate) fn open_settings_window(
+        &mut self,
+        event_loop: &ActiveEventLoop,
+        category: Option<SettingsCat>,
+        student: Option<String>,
+    ) -> bool {
+        let category = if self.lite {
+            Some(SettingsCat::Appearance)
+        } else if student.is_some() {
+            Some(SettingsCat::Students)
+        } else {
+            category
+        };
+        if self.settings_window.is_none() {
+            let (size, position) = crate::socket::read_settings_window_frame();
+            let size = size.map_or(DEFAULT_SIZE, |(w, h)| {
+                LogicalSize::new(w.max(MIN_SIZE.width), h.max(MIN_SIZE.height))
+            });
+            let mut attrs = WindowAttributes::default()
+                .with_title(crate::native_strings::text("설정").into_owned())
+                .with_inner_size(size)
+                .with_min_inner_size(MIN_SIZE)
+                .with_theme(Some(theme::window_theme()))
+                .with_active(!crate::background_launch());
+            #[cfg(target_os = "macos")]
+            {
+                use winit::platform::macos::WindowAttributesExtMacOS;
+                attrs = attrs
+                    .with_title_hidden(true)
+                    .with_titlebar_transparent(true)
+                    .with_fullsize_content_view(true);
+            }
+            if let Some((x, y)) = position {
+                let pos = PhysicalPosition::new(x, y);
+                if event_loop.available_monitors().any(|monitor| {
+                    let start = monitor.position();
+                    let size = monitor.size();
+                    (start.x..start.x.saturating_add(size.width as i32)).contains(&x)
+                        && (start.y..start.y.saturating_add(size.height as i32)).contains(&y)
+                }) {
+                    attrs = attrs.with_position(pos);
+                }
+            }
+            let result = crate::auxwin::create_untabbed(event_loop, attrs)
+                .map(Arc::new)
+                .map_err(anyhow::Error::from)
+                .and_then(|window| Ok((gpu::GpuRenderer::new(window.clone(), FONT_SIZE)?, window)));
+            let (gpu, window) = match result {
+                Ok(created) => created,
+                Err(error) => {
+                    eprintln!("[settings] window creation failed: {error:#}");
+                    self.set_toast("설정 창을 열 수 없어요".into());
+                    return false;
+                }
+            };
+            window.set_ime_allowed(cfg!(not(target_os = "macos")));
+            self.settings_window = Some(SettingsWindow {
+                gpu,
+                window,
+                input: Input::default(),
+                pointer: None,
+                focused: false,
+                theme: theme::window_theme(),
+                last_input_at: Instant::now(),
+                frame_save_due: None,
+                weather: Default::default(),
+            });
+        }
+        if let Some(category) = category {
+            self.with_settings_window_input(Self::native_settings_blur);
+            self.settings_scene.open_category(category);
+        }
+        self.settings_scene.refresh_cache();
+        self.refresh_native_settings_dynamic_cache();
+        self.refresh_native_settings_media_cache();
+        if let Some(name) = student {
+            self.settings_apply(SettingsAction::SelectStudent(name));
+        }
+        if let Some(view) = &self.settings_window {
+            view.window.set_visible(true);
+            view.window.set_minimized(false);
+            if !crate::background_launch() {
+                view.window.focus_window();
+            }
+        }
+        self.chrome_dirty = true;
+        if let Some(window) = self.window.as_ref() {
+            window.request_redraw();
+        }
+        self.render_settings_window();
+        true
+    }
+
+    pub(crate) fn settings_window_handle(&self) -> Option<&Window> {
+        self.settings_window
+            .as_ref()
+            .map(|view| view.window.as_ref())
+    }
+
+    pub(crate) fn settings_window_scale(&self) -> Option<f32> {
+        Some(self.settings_window.as_ref()?.scale(self.ui_zoom))
+    }
+
+    pub(crate) fn settings_window_cursor(&self) -> (f32, f32) {
+        self.settings_window
+            .as_ref()
+            .map_or((-1.0, -1.0), |view| view.cursor(view.scale(self.ui_zoom)))
+    }
+
+    pub(crate) fn capture_settings_window(&mut self, path: String) {
+        if let Some(view) = self.settings_window.as_mut() {
+            view.gpu.capture_next = Some(path);
+            view.window.request_redraw();
+        }
+    }
+
+    pub(crate) fn settings_tooltip_deadline(&self) -> Option<Instant> {
+        self.settings_window.as_ref()?.gpu.icon_tooltips.deadline()
+    }
+
+    pub(crate) fn settings_weather_animating(&mut self) -> bool {
+        self.settings_window
+            .as_mut()
+            .is_some_and(|view| view.weather.preview_animating())
+    }
+
+    pub(crate) fn settings_window_id(&self) -> Option<WindowId> {
+        self.settings_window.as_ref().map(|view| view.window.id())
+    }
+
+    pub(crate) fn settings_window_open(&self) -> bool {
+        self.settings_window.is_some()
+    }
+
+    pub(crate) fn settings_window_focused(&self) -> bool {
+        self.settings_window
+            .as_ref()
+            .is_some_and(|view| view.focused)
+    }
+
+    pub(crate) fn with_settings_window_input<T>(
+        &mut self,
+        action: impl FnOnce(&mut Self) -> T,
+    ) -> Option<T> {
+        let mut input = std::mem::take(&mut self.settings_window.as_mut()?.input);
+        input.swap_with(self);
+        let result = action(self);
+        input.swap_with(self);
+        if let Some(view) = self.settings_window.as_mut() {
+            view.input = input;
+        }
+        Some(result)
+    }
+
+    pub(crate) fn settings_request_redraw(&self) {
+        if let Some(window) = self.settings_paint_window() {
+            window.request_redraw();
+        }
+    }
+
+    pub(crate) fn settings_paint_window(&self) -> Option<&Window> {
+        if self.settings_scene.first_run() {
+            self.window.as_deref()
+        } else {
+            self.settings_window
+                .as_ref()
+                .map(|view| view.window.as_ref())
+        }
+    }
+
+    pub(crate) fn save_settings_window_frame(&self) {
+        let Some(view) = &self.settings_window else {
+            return;
+        };
+        if view.window.is_minimized() == Some(true) || view.window.is_maximized() {
+            return;
+        }
+        let size = view
+            .window
+            .inner_size()
+            .to_logical::<f64>(view.window.scale_factor());
+        if size.width <= 0.0 || size.height <= 0.0 {
+            return;
+        }
+        let pos = view.window.outer_position().ok().map(|p| (p.x, p.y));
+        crate::socket::write_settings_window_frame((size.width, size.height), pos);
+    }
+
+    pub(crate) fn settings_frame_deadline(&self) -> Option<Instant> {
+        self.settings_window.as_ref()?.frame_save_due
+    }
+
+    pub(crate) fn tick_settings_window(&mut self) {
+        if let Some(view) = self.settings_window.as_mut() {
+            if view.gpu.icon_tooltips.advance(Instant::now()) {
+                view.window.request_redraw();
+            }
+        }
+        if self
+            .settings_frame_deadline()
+            .is_some_and(|due| due <= Instant::now())
+        {
+            self.save_settings_window_frame();
+            if let Some(view) = self.settings_window.as_mut() {
+                view.frame_save_due = None;
+            }
+        }
+    }
+
+    // The caller holds this window's composer so pending text is saved to its field.
+    pub(crate) fn close_settings_window(&mut self) -> bool {
+        if self.settings_window.is_none() {
+            return false;
+        }
+        self.save_settings_window_frame();
+        self.native_settings_blur();
+        self.settings_scene.leave();
+        if self.settings_account_confirm() {
+            self.account_switch_confirm = None;
+        }
+        self.settings_window = None;
+        self.chrome_dirty = true;
+        if let Some(window) = self.window.as_ref() {
+            window.request_redraw();
+        }
+        true
+    }
+
+    pub(crate) fn settings_account_confirm(&self) -> bool {
+        self.account_switch_confirm
+            .as_ref()
+            .is_some_and(|p| p.surface == crate::session::ConfirmSurface::Settings)
+    }
+
+    pub(crate) fn settings_window_event(&mut self, event: WindowEvent) {
+        let Some(view) = self.settings_window.as_mut() else {
+            return;
+        };
+        let window = view.window.clone();
+        let scale = view.scale(self.ui_zoom);
+        if matches!(
+            event,
+            WindowEvent::KeyboardInput { .. }
+                | WindowEvent::MouseInput { .. }
+                | WindowEvent::Ime(_)
+        ) {
+            view.last_input_at = Instant::now();
+        }
+        match event {
+            WindowEvent::RedrawRequested => self.render_settings_window(),
+            WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => {
+                view.frame_save_due = Some(Instant::now() + Duration::from_secs(1));
+                gpu::ensure_view_fills_window(&window);
+                gpu::ensure_layer_scale_matches(&window);
+                gpu::with_disabled_layer_actions(|| self.render_settings_window());
+            }
+            WindowEvent::Moved(_) => {
+                view.frame_save_due = Some(Instant::now() + Duration::from_secs(1));
+            }
+            WindowEvent::CloseRequested => {
+                self.with_settings_window_input(Self::close_settings_window);
+            }
+            WindowEvent::Focused(focused) => {
+                view.focused = focused;
+                if !focused {
+                    view.weather.mouse_down = false;
+                    view.input.modifiers = ModifiersState::empty();
+                }
+                window.request_redraw();
+            }
+            WindowEvent::ModifiersChanged(mods) => view.input.modifiers = mods.state(),
+            WindowEvent::CursorMoved { position, .. } => {
+                view.pointer = Some(position);
+                let (x, y) = view.cursor(scale);
+                view.gpu
+                    .icon_tooltips
+                    .pointer_changed((x, y), Instant::now());
+                let cursor = if self.settings_account_confirm() {
+                    winit::window::CursorIcon::Default
+                } else {
+                    self.native_settings_drag_move(x, y);
+                    self.native_settings_cursor(x, y)
+                };
+                window.set_cursor(cursor);
+                window.request_redraw();
+            }
+            WindowEvent::CursorLeft { .. } => {
+                view.pointer = None;
+                view.gpu.icon_tooltips.dismiss();
+                window.request_redraw();
+            }
+            WindowEvent::MouseInput {
+                button: MouseButton::Left,
+                state,
+                ..
+            } => {
+                let (x, y) = view.cursor(scale);
+                view.weather.mouse_down = state == ElementState::Pressed;
+                if cfg!(target_os = "macos")
+                    && state == ElementState::Pressed
+                    && (0.0..32.0).contains(&(y * self.ui_zoom))
+                {
+                    let _ = window.drag_window();
+                    return;
+                }
+                self.with_settings_window_input(|app| {
+                    if app.settings_account_confirm() {
+                        if state == ElementState::Pressed {
+                            if let Some(button) =
+                                app.account_switch_confirm.as_ref().and_then(|p| {
+                                    p.rects
+                                        .iter()
+                                        .find(|(_, (rx, ry, rw, rh))| {
+                                            x >= *rx && y >= *ry && x < rx + rw && y < ry + rh
+                                        })
+                                        .map(|(button, _)| *button)
+                                })
+                            {
+                                app.account_switch_pick(button);
+                            }
+                        }
+                    } else if state == ElementState::Pressed {
+                        app.native_settings_click(x, y);
+                    } else if !app.native_settings_finish_range() {
+                        app.native_settings_end_drag();
+                    }
+                });
+                window.request_redraw();
+            }
+            WindowEvent::MouseWheel { delta, .. } => {
+                let cursor = view.cursor(scale);
+                if !self.settings_account_confirm() {
+                    self.native_settings_wheel(delta, cursor);
+                }
+                window.request_redraw();
+            }
+            WindowEvent::KeyboardInput { event, .. } => {
+                self.with_settings_window_input(|app| {
+                    use crate::shortcuts::Shortcut;
+                    if event.state == ElementState::Pressed
+                        && !event.repeat
+                        && (Shortcut::Settings.matches(event.physical_key, app.modifiers)
+                            || Shortcut::CloseTab.matches(event.physical_key, app.modifiers))
+                    {
+                        app.close_settings_window();
+                    } else if app.settings_account_confirm() {
+                        if event.state == ElementState::Pressed && !event.repeat {
+                            if let Key::Named(NamedKey::Escape | NamedKey::Enter) =
+                                event.logical_key
+                            {
+                                use crate::session::AccountSwitchBtn;
+                                app.account_switch_pick(
+                                    if event.logical_key == Key::Named(NamedKey::Enter) {
+                                        AccountSwitchBtn::Switch
+                                    } else {
+                                        AccountSwitchBtn::Cancel
+                                    },
+                                );
+                            }
+                        }
+                    } else {
+                        app.native_settings_key(&event);
+                    }
+                });
+                window.request_redraw();
+            }
+            WindowEvent::Ime(ime) => {
+                if !self.settings_account_confirm() {
+                    self.with_settings_window_input(|app| app.native_settings_ime(ime));
+                }
+                window.request_redraw();
+            }
+            WindowEvent::DroppedFile(path) => {
+                if !self.settings_account_confirm() {
+                    self.with_settings_window_input(|app| app.native_settings_drop(path));
+                }
+                window.request_redraw();
+            }
+            _ => {}
+        }
+    }
+
+    pub(crate) fn render_settings_window(&mut self) {
+        let Some(view) = self.settings_window.as_ref() else {
+            return;
+        };
+        let scale = view.scale(self.ui_zoom);
+        let size = view.window.inner_size();
+        if size.width == 0 || size.height == 0 {
+            return;
+        }
+        let (w, h) = (size.width as f32 / scale, size.height as f32 / scale);
+        let cursor = view.cursor(scale);
+        let caret_on =
+            view.focused && crate::chrome::cursor_blink_since(view.last_input_at, Instant::now());
+        let titlebar = if cfg!(target_os = "macos") {
+            32.0 / self.ui_zoom
+        } else {
+            0.0
+        };
+        self.drain_home_account_toasts();
+        let Some(snapshot) = self
+            .with_settings_window_input(|app| {
+                app.native_settings_snapshot((0.0, 0.0, w, h), cursor, caret_on, titlebar)
+            })
+            .flatten()
+        else {
+            return;
+        };
+
+        let view = self.settings_window.as_mut().unwrap();
+        let theme = theme::window_theme();
+        if theme != view.theme {
+            view.theme = theme;
+            view.window.set_theme(Some(theme));
+        }
+        let g = &mut view.gpu;
+        if (g.config.width, g.config.height) != (size.width, size.height) {
+            g.resize(size.width, size.height);
+        }
+        if g.scale() != scale {
+            g.set_scale(scale);
+        }
+        g.maintain_atlas();
+        g.clear_chrome();
+        let output = crate::native_settings::paint(g, &snapshot);
+        if let Some(pending) = self
+            .account_switch_confirm
+            .as_mut()
+            .filter(|p| p.surface == crate::session::ConfirmSurface::Settings)
+        {
+            pending.rects = crate::render::paint_account_switch_confirm(g, (w, h), cursor, pending);
+        }
+        view.weather.settings = self.weather.settings.clone();
+        g.weather_frame = view
+            .weather
+            .preview_frame(output.weather_preview, scale, [w, h], cursor);
+        if g.weather_frame.is_none() {
+            g.weather = None;
+        }
+        Self::paint_icon_tooltip(g, cursor, (w, h));
+        if let Err(error) = g.render(&[], scale, 0.0, true) {
+            eprintln!("[settings] redraw failed: {error:#}");
+        }
+        if g.atlas_needs_another_frame() {
+            view.window.request_redraw();
+        }
+        self.finish_native_settings_paint(output);
+    }
+}

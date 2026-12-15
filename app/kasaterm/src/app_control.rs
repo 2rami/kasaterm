@@ -122,7 +122,9 @@ impl App {
                 "path":tab.preview_path.as_ref().map(|p|p.to_string_lossy())})));
         drop(ws);
         let extra_windows: Vec<_> = self.aux.terminals.iter().map(|w| json!({"kind":"terminal","surface":w.pane_id,"room":w.home_window,"focused":w.window.has_focus()}))
-            .chain(self.aux.windows.iter().map(|w| json!({"kind":"document","focused":w.window.has_focus()}))).collect();
+            .chain(self.aux.windows.iter().map(|w| json!({"kind":"document","focused":w.window.has_focus()})))
+            .chain(self.settings_window_handle().map(|w| json!({"kind":"settings","focused":w.has_focus()})))
+            .collect();
         let focused = self.window_focused || extra_windows.iter().any(|w|w["focused"] == true) || self.image_preview.focused() || self.media_preview.focused();
         let progress = self.restore_progress.as_ref().map(|p| json!({"expected":p.expected,"ready":p.ready,"failure":p.failure,"built":p.built,"background":p.background}));
         let missing = RESTORE_MISSING.load(std::sync::atomic::Ordering::Relaxed);
