@@ -816,6 +816,8 @@ impl App {
             web_loading: bool,
             /// In-pane tab labels (empty = single-tab; header shows `label`).
             tabs: Vec<String>,
+            /// 탭마다 아이콘(`pane.tabs` 순서). `tabs` 가 비어도 보이는 탭 하나의 것이 담긴다.
+            tab_icons: Vec<&'static str>,
             /// Active tab index into `tabs`.
             active_tab: usize,
             /// Overflow windowing: first tab drawn (pane.tab_first snapshot).
@@ -1360,16 +1362,22 @@ impl App {
                         web_url: pane.web().map(|w| w.url.clone()),
                         web_loading,
                         tabs: self.pane_tab_labels(&ws, &id, pane),
+                        tab_icons: self.pane_tab_icons(&id, pane),
                         active_tab: pane.active_tab,
                         tab_first: pane.tab_first,
                         tab_last_active: pane.tab_last_active,
                     });
                 }
             }
-            // Fallback: if nothing is marked active (e.g. active_pane not yet
+            // Fallback: if no drawn pane is active (e.g. active_pane not yet
             // set right after a split), make the first header active so the
-            // focused-tab box/accent always shows on exactly one pane.
-            if !headers.is_empty() && !headers.iter().any(|h| h.is_active) {
+            // focused-tab box/accent always shows on exactly one pane. When the
+            // focus sits on a header-less pane, no header is active — lending
+            // it to the first header made a stale accent claim the focus.
+            let focus_drawn = active_id
+                .as_deref()
+                .is_some_and(|active| footer_slots.iter().any(|(id, ..)| id == active));
+            if !focus_drawn && !headers.is_empty() && !headers.iter().any(|h| h.is_active) {
                 headers[0].is_active = true;
             }
             (
@@ -1573,6 +1581,8 @@ impl App {
         // 이름으로 고르는 `tab_icon_glyph` 는 「설정」에도 터미널 글리프를 줘서
         // 타이틀 알약이 `>_ Settings` 였다. 페인트 루프는 `&self` 를 못 빌리므로
         // 여기서 인덱스별로 늘어놓는다.
+        let tab_list_items = self.tab_list_items();
+        let tab_list_scroll = self.tab_list_scroll();
         let sb_icons: Vec<&'static str> = (0..sb_labels.len())
             .map(|i| match self.internal_room_kind_at(i) {
                 Some(crate::internal_room::InternalRoomKind::SharedRooms) => "users",
@@ -1993,6 +2003,7 @@ impl App {
         // 계정이 바뀐 pane 의 「재시작」 칩 — gpu 대여가 끝난 뒤 self 로 옮긴다.
         let mut restart_chip_hits: Vec<(String, (f32, f32, f32, f32))> = Vec::new();
         let mut plus_hits: Vec<(String, (f32, f32, f32, f32))> = Vec::new();
+        let mut more_hits: Vec<(String, (f32, f32, f32, f32))> = Vec::new();
         // Tab-overflow windowing per pane: (id, effective first, visible
         // count, active tab this frame) — written back to ws.panes after the
         // gpu borrow so the wheel handler and next frame's reveal check see
@@ -3589,6 +3600,7 @@ impl App {
                     g,
                     &TabStrip {
                         tabs: &h.tabs,
+                        icons: &h.tab_icons,
                         label: &h.label,
                         x: h.x,
                         y: h.y,
@@ -3621,6 +3633,7 @@ impl App {
                             .as_ref()
                             .filter(|(p, _)| *p == h.id)
                             .map(|(_, s)| s.as_slice()),
+                        list_open: self.tab_list.as_ref().is_some_and(|m| m.pane == h.id),
                     },
                 );
                 pane_tab_windowing.push((h.id.clone(), strip.first, strip.n_vis, h.active_tab));
@@ -3637,6 +3650,13 @@ impl App {
                 if let Some(r) = strip.plus_rect {
                     g.icon_tip(r, Tip::name("새 탭"));
                     plus_hits.push((h.id.clone(), r));
+                }
+                if let Some(r) = strip.more_rect {
+                    // 목록이 열린 동안 툴팁을 걸면 목록 첫 줄을 덮는다.
+                    if !self.tab_list.as_ref().is_some_and(|m| m.pane == h.id) {
+                        g.icon_tip(r, Tip::name("모든 탭 보기"));
+                    }
+                    more_hits.push((h.id.clone(), r));
                 }
                 if let Some(a) = strip.accent {
                     deferred_accents.push(a);
@@ -4044,6 +4064,9 @@ impl App {
                     let card = (*fx, *fy, *fw, *fbox_h);
                     g.round_rect_stroke(card.0, card.1, card.2, card.3, card_radius,
                         theme::PANE_CARD_BORDER, theme::border());
+                    // pane 테두리 — 분할한 방의 포커스된 pane 하나만 두른다. claude pane 은
+                    // 자기 학생 고정색, 그 밖은 앱 강조색이다. 셸 pane 까지 무테두리이던 때는
+                    // 분할한 방에서 어느 칸에 글자가 들어갈지 안 보였다(2026-12-16).
                     let zoom_focus = zoomed_now.as_deref() == Some(fid.as_str());
                     let focused = active_pane.as_deref() == Some(fid.as_str());
                     // 학생색은 claude 가 도는 pane 에만 — 순수 셸에 남의 학생색이 둘러지면
@@ -4063,7 +4086,7 @@ impl App {
                         && (zoom_focus || (is_split && focused))
                     {
                         let border_col = self.pane_options.focus_color.color(self.pane_options.focus_palette_index).or(edge_col)
-                            .or_else(|| zoom_focus.then_some(accent));
+                            .or(Some(accent));
                         if let Some(col) = border_col {
                             let alpha = (u16::from(col[3]) * u16::from(self.pane_options.focus_opacity) / 100) as u8;
                             let col = theme::with_alpha(col, alpha);
@@ -4332,6 +4355,23 @@ impl App {
                 self.pane_handle_rects = handle_rects;
                 self.pane_top_zones = zones;
                 self.handle_menu_hits = menu_hits;
+                // 넘친 탭 목록은 칸 위에 뜬다 — 이 프레임의 「+N」 단추 아래에 연다.
+                let open = self.tab_list.as_ref().map(|m| m.pane.clone());
+                let anchor = open.and_then(|pane| more_hits.iter().find(|(id, _)| *id == pane).map(|(_, r)| *r));
+                let drawn = anchor.zip(tab_list_items.as_ref()).map(|(anchor, items)| {
+                    let width = tab_list::width(g, items, chrome_font);
+                    let at = tab_list::layout(
+                        anchor,
+                        width,
+                        items.labels.len(),
+                        items.active,
+                        tab_list_scroll,
+                        (win_px.0 / scale, win_px.1 / scale),
+                    );
+                    tab_list::paint(g, &at, items, chrome_font, self.cursor_px);
+                    at
+                });
+                tab_list::note(&mut self.tab_list, drawn);
             }
             // A compact side panel covers pane headers and footers as well as terminal cells.
             let info_tip = if git_col_w > 0.0 && !onboarding_title {
@@ -4834,6 +4874,7 @@ impl App {
         self.pane_tab_close_rects = tab_close_hits;
         self.pane_restart_chip_rects = restart_chip_hits;
         self.pane_plus_rects = plus_hits;
+        self.pane_tab_more_rects = more_hits;
         // Tab-windowing write-back: clamped first + fit count for the wheel
         // handler, and this frame's active tab for the next reveal check.
         // No dirty flip — this must not schedule another frame.
@@ -5403,6 +5444,11 @@ impl App {
             });
         }
         self.probe_pane_labels();
+        if self.tmux.is_none() && self.sync_split_headers() {
+            let (cols, rows) = self.window_cells();
+            self.resize_backend(cols, rows);
+            self.chrome_dirty = true;
+        }
         // commit_overlay's job ends the moment the echo lands and moves
         // the cursor. Retire it permanently then — otherwise erasing
         // back to the commit position re-satisfies `cursor == stored`
@@ -6191,6 +6237,8 @@ fn tab_glyph_color(icon: &str) -> [u8; 4] {
 
 pub(crate) struct TabStrip<'a> {
     pub tabs: &'a [String],
+    /// 탭마다 아이콘(`App::pane_tab_icons`). 모자라면 이름으로 고른다(`tab_icon_glyph`).
+    pub icons: &'a [&'static str],
     /// `tabs` 가 비었을 때 쓸 단일 탭 제목.
     pub label: &'a str,
     pub x: f32,
@@ -6217,6 +6265,8 @@ pub(crate) struct TabStrip<'a> {
     /// 닫는 동안 얼려 둔 알약 자리 `[(x, w)]`. 남은 탭이 이 슬롯을 앞에서부터
     /// 채운다 — 그래야 × 가 방금 누른 자리에 온다. `None` = 평소(라벨 실측 폭).
     pub frozen_slots: Option<&'a [(f32, f32)]>,
+    /// 이 띠의 넘친 탭 목록이 열려 있다 — 「+N」 단추를 눌린 모양으로 그린다.
+    pub list_open: bool,
 }
 
 /// 그린 결과 — 눌린 자리를 가릴 rect 들과, 띠가 실제로 보인 창(`first`·`n_vis`).
@@ -6227,8 +6277,15 @@ pub(crate) struct TabStripOut {
     pub tab_hits: Vec<(usize, (f32, f32, f32, f32))>,
     pub close_hits: Vec<(usize, (f32, f32, f32, f32))>,
     pub plus_rect: Option<(f32, f32, f32, f32)>,
+    /// 넘친 탭 수 단추(「+N」) — 누르면 탭 목록이 열린다.
+    pub more_rect: Option<(f32, f32, f32, f32)>,
     /// 활성 탭 accent 선 — 호출부가 pane 경계 위에 한 번 더 얹는다.
     pub accent: Option<(f32, f32, f32, [u8; 4])>,
+}
+
+/// 넘친 탭 단추의 높이와 그 안 여백 — 탭 알약과 같은 줄에 앉는다(docs/design.md 「칸 머리 탭 띠」).
+fn overflow_badge_w(g: &mut gpu::GpuRenderer, n_tabs: usize, font: f32) -> f32 {
+    g.measure_chrome_text(&format!("+{n_tabs}"), font, false) + 8.0 + 4.0 + 12.0 + 8.0
 }
 
 pub(crate) fn draw_pane_tabs(g: &mut gpu::GpuRenderer, c: &TabStrip) -> TabStripOut {
@@ -6250,18 +6307,17 @@ pub(crate) fn draw_pane_tabs(g: &mut gpu::GpuRenderer, c: &TabStrip) -> TabStrip
     let gap = 6.0_f32;
     // Overflow windowing: whole tabs only — 이 띠는 클립을 안 세우므로
     // 반쪽 알약이 나온다. When they can't all fit at the 56px minimum,
-    // show a contiguous run from `tab_first` and reserve 12px at
-    // each end for the overflow chevrons; the wheel over the strip
-    // steps the run.
+    // show a contiguous run from `tab_first` and reserve the 「+N」 button
+    // after it; the wheel over the strip steps the run. 양끝 화살표만 있던
+    // 때는 몇 개가 숨었는지도, 숨은 탭으로 바로 가는 길도 없었다(2026-12-16).
+    // 넘치면 보이는 탭의 최소 폭을 96 으로 올린다 — 숨은 탭은 목록이 맡으니, 56 짜리 알약을 늘어놓아
+    // 아이콘도 이름도 안 보이게(「D…」) 하느니 덜 놓고 읽히게 한다.
     let n_tabs = tab_list.len();
-    let fits = |area: f32| (((area + gap) / (56.0 + gap)) as usize).max(1);
-    let overflowing = n_tabs > fits(tabs_area);
-    let (strip_pad, area_eff) = if overflowing {
-        (12.0_f32, (tabs_area - 24.0).max(56.0))
-    } else {
-        (0.0, tabs_area)
-    };
-    let n_vis = n_tabs.min(fits(area_eff));
+    let fits = |area: f32, min: f32| (((area + gap) / (min + gap)) as usize).max(1);
+    let overflowing = n_tabs > fits(tabs_area, 56.0);
+    let more_w = if overflowing { overflow_badge_w(g, n_tabs, c.chrome_font) } else { 0.0 };
+    let area_eff = if overflowing { (tabs_area - more_w - gap).max(56.0) } else { tabs_area };
+    let n_vis = n_tabs.min(fits(area_eff, if overflowing { 96.0 } else { 56.0 }));
     let mut first = c.tab_first.min(n_tabs - n_vis);
     // A tab switch since the last frame (click, close, shortcut —
     // whichever of the many sites) reveals the newly active tab;
@@ -6288,12 +6344,8 @@ pub(crate) fn draw_pane_tabs(g: &mut gpu::GpuRenderer, c: &TabStrip) -> TabStrip
     let slot = |i: usize| -> Option<(f32, f32)> { c.frozen_slots.and_then(|s| s.get(i).copied()) };
     // Left edge of each visible tab's pill, for the drag insertion bar.
     let mut tab_edges: Vec<f32> = Vec::with_capacity(n_vis);
-    // Geometry for the post-loop structural border pass.
-    let mut tabs_left: Option<f32> = None;
-    let mut tabs_right_edge: f32 = 0.0;
-    let mut inter_boundaries: Vec<f32> = Vec::new();
     let mut active_tab_box: Option<(f32, f32)> = None;
-    let mut tx = c.x + 8.0 + strip_pad;
+    let mut tx = c.x + 8.0;
     for (i, tab) in tab_list.iter().enumerate().skip(first).take(n_vis) {
         // 화면상 몇 번째 칸인가 — 얼려 둔 슬롯은 화면 순서로 담겨 있다.
         let vi = i - first;
@@ -6333,7 +6385,7 @@ pub(crate) fn draw_pane_tabs(g: &mut gpu::GpuRenderer, c: &TabStrip) -> TabStrip
         // Reserve close-button space before measuring so hovering cannot shift the tab.
         let x_reserve = close_w + 8.0;
         let available = slot(vi).map_or(per_tab, |(_, width)| width);
-        let glyph_w = if c.color_icons && available >= 64.0 { c.icon_size + 4.0 } else { 0.0 };
+        let glyph_w = if available >= 64.0 { c.icon_size + 4.0 } else { 0.0 };
         let budget = match slot(vi) {
             Some((_, sw)) => (sw - 12.0 - x_reserve - glyph_w).max(0.0),
             None => (per_tab - x_reserve - 14.0 - glyph_w).max(0.0),
@@ -6346,42 +6398,31 @@ pub(crate) fn draw_pane_tabs(g: &mut gpu::GpuRenderer, c: &TabStrip) -> TabStrip
         // 폴더명 하나다(경로를 줄이는 `shorten_cwd` 는 이 자리를 안 탄다).
         let label = crate::info::fit_text(g, tab, budget, c.chrome_font, active);
         let lw = g.measure_chrome_text(&label, c.chrome_font, active);
-        // Pill geometry: label + reserved × slot (terminal icon
-        // removed — +button covers "new shell" duty).
+        // Pill geometry: program icon + label + reserved × slot.
         let content_w = if c.fill { (per_tab - 12.0).max(0.0) } else { lw + x_reserve + glyph_w };
-        // First tab sits flush with the pane's left edge so the
-        // active tab's accent strip joins the pane divider with
-        // no visible gap — only while nothing is windowed off
-        // (the overflow chevron owns that sliver otherwise).
         let (box_x, box_right) = match slot(vi) {
             Some((sx, sw)) => (sx, sx + sw),
-            None => (
-                if i == 0 && !overflowing {
-                    c.x
-                } else {
-                    tab_x0 - 6.0
-                },
-                tab_x0 + content_w + 6.0,
-            ),
+            None => (tab_x0 - 6.0, tab_x0 + content_w + 6.0),
         };
         let tw = (box_right - box_x).max(0.0);
         tab_edges.push(box_x);
-        if tabs_left.is_none() {
-            tabs_left = Some(box_x);
-        } else {
-            inter_boundaries.push(box_x);
-        }
-        tabs_right_edge = box_x + tw;
         if active {
             active_tab_box = Some((box_x, tw));
         }
-        // Active tab keeps the band BG (= terminal body) — no
-        // fill — so the tab reads as continuous with the content
-        // below it. The accent top + broken bottom are what
-        // differentiate it. Structural lines drawn post-loop.
+        // 알약은 띠 위아래로 4px 띄운 둥근 판이다. 탭 사이 세로선·띠 윗선으로 칸을 나누던 때는
+        // 탭 하나하나가 상자로 읽혔다(2026-12-16 「탭 모양 덜 상자처럼」). 지금 탭만 판을 깔고,
+        // 초점 칸이면 한 단계 더 올린다 — 비활성 칸의 지금 탭과 초점 칸의 지금 탭이 갈린다.
+        let pill_y = c.y + 4.0;
+        let pill_h = PANE_HEADER_HEIGHT - 8.0;
+        if active && !being_dragged {
+            round_rect(g, box_x, pill_y, tw, pill_h, theme::radius_sm(), theme::raised_on(theme::header_bg(), c.is_active));
+        } else if is_hover {
+            hover_rect(g, box_x, pill_y, tw, pill_h, theme::radius_sm());
+        }
         if glyph_w > 0.0 {
-            let icon = tab_icon_glyph(tab);
-            g.queue_icon(icon, tx, icon_y, c.icon_size, theme::with_alpha(tab_glyph_color(icon), combine(0xFF)));
+            let icon = c.icons.get(i).copied().unwrap_or_else(|| tab_icon_glyph(tab));
+            let col = if c.color_icons { theme::with_alpha(tab_glyph_color(icon), combine(0xFF)) } else { t_icon };
+            g.queue_icon(icon, tx, icon_y, c.icon_size, col);
         }
         let cx = g.draw_text(
             tx + glyph_w,
@@ -6435,57 +6476,14 @@ pub(crate) fn draw_pane_tabs(g: &mut gpu::GpuRenderer, c: &TabStrip) -> TabStrip
         out.tab_hits.push((i, (box_x, c.y, tw, PANE_HEADER_HEIGHT)));
         tx = box_right + gap;
     }
-    // Structural borders. Browser-tab pattern:
-    //   - Top BORDER across the strip, with the active tab's
-    //     segment painted in the focus color (same thickness).
-    //   - Bottom BORDER across the strip but BROKEN under the
-    //     active tab so the active opens straight into the body.
-    //   - Vertical BORDER at each inter-tab boundary (single line
-    //     shared between neighbours).
-    // No outer left/right of the strip — the pane dividers fill
-    // those roles, so leftmost-active never gets two stacked lines.
-    if let Some(left) = tabs_left {
-        let stroke = 1.0_f32;
-        let band_w = (tabs_right_edge - left).max(0.0);
-        g.rect(left, c.y, band_w, stroke, theme::border());
-        // Bottom BORDER across the WHOLE pane header (tabs + plus
-        // button + action cluster), broken only under the active
-        // tab so it flows into the body.
-        let by = c.y + PANE_HEADER_HEIGHT - stroke;
-        let h_right = c.x + c.w;
-        if let Some((ax, aw)) = active_tab_box {
-            let lw = (ax - c.x).max(0.0);
-            g.rect(c.x, by, lw, stroke, theme::border());
-            let rx = ax + aw;
-            let rw = (h_right - rx).max(0.0);
-            g.rect(rx, by, rw, stroke, theme::border());
-        } else {
-            g.rect(c.x, by, c.w, stroke, theme::border());
-        }
-        for b in &inter_boundaries {
-            g.rect(*b, c.y, stroke, PANE_HEADER_HEIGHT, theme::border());
-        }
-        // Right edge of the strip — gives the last tab (often the
-        // active one when only the trailing tab is selected) a
-        // visible right boundary. Left edge is left to the pane
-        // divider so it never doubles up.
-        g.rect(
-            tabs_right_edge - stroke,
-            c.y,
-            stroke,
-            PANE_HEADER_HEIGHT,
-            theme::border(),
-        );
-        if let Some((ax, aw)) = active_tab_box {
-            let accent_col = if c.is_active {
-                theme::accent()
-            } else {
-                theme::text()
-            };
-            // accent 선은 BORDER stroke(1px)보다 살짝 굵게 — 활성 pane 강조.
-            g.rect(ax, c.y, aw, ACTIVE_ACCENT_STROKE, accent_col);
-            out.accent = Some((ax, c.y, aw, accent_col));
-        }
+    // 띠와 본문 사이 머리카락 선 하나. 초점 칸의 지금 탭만 그 선 위에 강조색 밑줄을 얹는다 —
+    // 창 안에 강조색 밑줄은 늘 하나라 글자가 어느 칸으로 갈지 한눈에 읽힌다.
+    let by = c.y + PANE_HEADER_HEIGHT - 1.0;
+    g.rect(c.x, by, c.w, 1.0, theme::border());
+    if let (Some((ax, aw)), true) = (active_tab_box, c.is_active) {
+        let ay = c.y + PANE_HEADER_HEIGHT - ACTIVE_ACCENT_STROKE;
+        g.rect(ax, ay, aw, ACTIVE_ACCENT_STROKE, theme::accent());
+        out.accent = Some((ax, ay, aw, theme::accent()));
     }
     // Drag insertion bar: 6px accent line spanning the strip.
     // 옛 2px는 Retina+at-speed drag에서 사실상 안 보였음.
@@ -6513,6 +6511,25 @@ pub(crate) fn draw_pane_tabs(g: &mut gpu::GpuRenderer, c: &TabStrip) -> TabStrip
     // Hidden while a tab drag is active so the +button doesn't
     // sit on top of the insertion bar / accept a stray drop.
     let dragging_tab = c.drag_src.is_some();
+    if overflowing {
+        let bh = PANE_HEADER_HEIGHT - 8.0;
+        let rect = (tx - 2.0, c.y + 4.0, more_w, bh);
+        if c.list_open {
+            round_rect(g, rect.0, rect.1, rect.2, rect.3, theme::radius_sm(), theme::raised_on(theme::header_bg(), true));
+        } else if inside(rect.0, rect.1, rect.2, rect.3) {
+            hover_rect(g, rect.0, rect.1, rect.2, rect.3, theme::radius_sm());
+        }
+        let count = format!("+{}", n_tabs - n_vis);
+        let end = g.draw_text(
+            rect.0 + 8.0,
+            text_y,
+            &count,
+            gpu::DrawOpts { font_size: c.chrome_font, color: theme::text_dim(), bold: false, italic: false },
+        );
+        g.queue_icon("chevron-down", end + 4.0, c.y + (PANE_HEADER_HEIGHT - 12.0) / 2.0, 12.0, theme::text_dim());
+        out.more_rect = Some(rect);
+        tx += more_w + gap;
+    }
     let plus_iw = g.measure_chrome_text("\u{ea60}", c.icon_size, false);
     let chip_size = (c.icon_size + 6.0).max(plus_iw + 6.0);
     let chip_x = tx + (plus_iw - chip_size) / 2.0;
@@ -6533,24 +6550,6 @@ pub(crate) fn draw_pane_tabs(g: &mut gpu::GpuRenderer, c: &TabStrip) -> TabStrip
     if !dragging_tab {
         g.queue_icon("plus", tx, icon_y, c.icon_size, plus_color);
         out.plus_rect = Some(plus_rect);
-    }
-    // Overflow chevrons in the reserved end slots — more tabs
-    // exist past this edge; the wheel over the strip scrolls.
-    if overflowing {
-        let cis = 12.0_f32;
-        let ccy = c.y + (PANE_HEADER_HEIGHT - cis) / 2.0;
-        if first > 0 {
-            g.queue_icon("chevron-left", c.x + 4.0, ccy, cis, theme::text_mute());
-        }
-        if first + n_vis < n_tabs {
-            g.queue_icon(
-                "chevron-right",
-                tx + plus_iw + 8.0,
-                ccy,
-                cis,
-                theme::text_mute(),
-            );
-        }
     }
     out
 }

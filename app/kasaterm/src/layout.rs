@@ -169,6 +169,32 @@ fn zone_word(zone: DropZone) -> &'static str {
     }
 }
 
+/// 둘 이상으로 나뉜 방의 칸들. 칸 하나뿐인 방의 칸은 빠진다.
+fn split_leaves<'a>(trees: impl Iterator<Item = &'a kasa_pty::PtyLayout>) -> HashSet<String> {
+    trees
+        .map(|tree| tree.leaves())
+        .filter(|leaves| leaves.len() > 1)
+        .flatten()
+        .map(str::to_string)
+        .collect()
+}
+
+#[cfg(test)]
+mod split_header_tests {
+    use kasa_pty::{PtyLayout, SplitDir};
+
+    #[test]
+    fn only_panes_of_split_rooms_are_marked() {
+        let lone = PtyLayout::single("%0");
+        let mut split = PtyLayout::single("%1");
+        assert!(split.split_leaf("%1", SplitDir::Vertical, "%2".into()));
+        let marked = super::split_leaves([&lone, &split].into_iter());
+        let mut ids: Vec<_> = marked.into_iter().collect();
+        ids.sort();
+        assert_eq!(ids, ["%1", "%2"]);
+    }
+}
+
 #[cfg(test)]
 mod mirror_hit_bounds_tests {
     #[test]
@@ -606,6 +632,23 @@ impl App {
         // 다른 기기가 이 방 목록을 5초 폴링 대신 즉시 받게 한다.
         kasa_wire::changes::bump();
     }
+    /// 나뉜 방의 칸 표시(`PaneState::in_split`)를 모든 방의 배치 나무에 맞춘다. 머리 유무가 셀 격자를
+    /// 밀므로 바뀐 것이 있으면 `true` — 부른 쪽이 PTY 크기를 다시 맞춘다. 갓 나눈 칸의 `PaneState` 는
+    /// 첫 출력 때 생겨 표시 없이 태어나므로, 렌더 시작에서도 한 번 맞춘다.
+    pub(crate) fn sync_split_headers(&self) -> bool {
+        let trees = self.windows.iter().enumerate().filter_map(|(i, layout)| {
+            if i == self.active_window { self.pty_layout.as_ref() } else { layout.as_ref() }
+        });
+        let split = split_leaves(trees.chain(self.pty_layout.as_ref()));
+        let mut ws = self.ws.lock().unwrap();
+        let mut changed = false;
+        for (id, pane) in ws.panes.iter_mut() {
+            let on = split.contains(id);
+            changed |= pane.in_split != on;
+            pane.in_split = on;
+        }
+        changed
+    }
     /// Resize every backend session so its grid matches the new window
     /// size. In tmux mode the daemon redistributes for us. In PTY mode
     /// we walk the BSP tree and SIGWINCH each leaf to its own rect.
@@ -627,6 +670,7 @@ impl App {
             }
             return;
         }
+        self.sync_split_headers();
         if self.pty_layout.is_none() {
             return;
         }

@@ -1,16 +1,22 @@
-//! 칸에서 도는 프로그램의 아이콘 — 사이드바 목록 줄·배치도 칸에서 터미널 아이콘이 서던 자리(`docs/design.md`
-//! 「사이드바 현황 목록」).
+//! 칸에서 도는 프로그램의 아이콘 — 사이드바 목록 줄·배치도 칸에서 터미널 아이콘이 서던 자리와 칸 머리 탭 띠의 탭마다
+//! (`docs/design.md` 「사이드바 현황 목록」·「칸 머리 탭 띠」).
 //!
 //! 낱말 판정과 스친 명령 거르기는 `kasa_pty::PtySession::foreground_program` 이 한다. 여기서는 `refresh_pane_activity`
-//! 틱(300ms)에 보이는 탭마다 한 번 물어 표에 둔다 — 그리기는 이 표만 읽어 칸이 늘어도 프레임마다 프로세스를 묻지 않는다.
+//! 틱(300ms)에 탭마다 한 번 물어 표에 둔다 — 그리기는 이 표만 읽어 칸이 늘어도 프레임마다 프로세스를 묻지 않는다.
 
 use super::*;
 
 impl App {
     pub(crate) fn refresh_pane_programs(&mut self) {
+        // 뒤 탭도 묻는다 — 칸 머리 탭 띠가 탭마다 아이콘을 단다. 낱말은 PTY 가 표본으로 쥔 값이라 싸다.
         let tabs: Vec<String> = {
             let ws = self.ws.lock().unwrap();
-            ws.panes.keys().map(|id| ws.active_tab_pid(id)).collect()
+            ws.panes
+                .iter()
+                .flat_map(|(outer, pane)| {
+                    pane.tabs.iter().map(move |tab| tab.pid.clone().unwrap_or_else(|| outer.clone()))
+                })
+                .collect()
         };
         let mut programs = HashMap::with_capacity(tabs.len());
         for tab in tabs {
@@ -35,7 +41,27 @@ impl App {
 
     /// 칸(보이는 탭)의 아이콘 — 표에 없으면 터미널.
     pub(crate) fn pane_program_icon(&self, ws: &Workspace, pane: &str) -> &'static str {
-        program_icon(self.pane_programs.get(&ws.active_tab_pid(pane)).copied())
+        self.tab_program_icon(&ws.active_tab_pid(pane))
+    }
+
+    /// 탭 하나(PTY 번호)의 아이콘 — 표에 없으면 터미널.
+    pub(crate) fn tab_program_icon(&self, tab_pid: &str) -> &'static str {
+        program_icon(self.pane_programs.get(tab_pid).copied())
+    }
+
+    /// 칸 머리 탭 띠의 탭마다 아이콘 — 사이드바 줄이 보이는 탭에 다는 것과 같은 표를 탭마다 쓴다.
+    pub(crate) fn pane_tab_icons(&self, outer: &str, pane: &PaneState) -> Vec<&'static str> {
+        pane.tabs
+            .iter()
+            .map(|tab| match &tab.content {
+                PaneContent::Web(_) => "globe",
+                PaneContent::Screen(_) => "monitor",
+                PaneContent::Image(_) => "image",
+                PaneContent::Markdown(_) => "file-text",
+                PaneContent::SharedRooms => "shared-rooms",
+                PaneContent::Terminal(_) => self.tab_program_icon(tab.pid.as_deref().unwrap_or(outer)),
+            })
+            .collect()
     }
 }
 

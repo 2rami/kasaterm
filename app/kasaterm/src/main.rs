@@ -49,6 +49,7 @@ mod pane_geometry;
 mod pane_options;
 mod pane_program;
 mod pane_tabs;
+mod tab_list;
 mod lineedit;
 mod markdown;
 mod board_digest;
@@ -2315,6 +2316,35 @@ struct PaneState {
     /// 여기 두면 렌더·히트테스트·resize 의 모든 기존 호출부가 그대로 맞는다.
     /// 헤더 유무는 셀 그리드를 밀므로 세 곳이 어긋나면 클릭이 행 하나씩 밀린다.
     header_override: Option<bool>,
+    /// 이 pane 이 둘 이상으로 나뉜 방의 칸인가 — 기본 헤더 방식(점 세 개)에서 분할한 방의
+    /// 칸마다 머리를 세운다. `App::sync_split_headers` 만 쓴다.
+    in_split: bool,
+}
+
+/// 칸마다 고른 머리 설정이 없을 때의 머리 유무. 탭 여럿·웹·문서·이미지의 조작은 어느 방식에서나 머리에 둔다.
+fn header_by_mode(mode: pane_options::Header, controls: bool, in_split: bool) -> bool {
+    controls
+        || match mode {
+            pane_options::Header::Always | pane_options::Header::Hover => true,
+            // 나뉜 방에서 머리 없는 칸은 이름도 닫기도 안 보였다(2026-12-16).
+            pane_options::Header::Handle => in_split,
+            pane_options::Header::Hidden => false,
+        }
+}
+
+#[cfg(test)]
+mod header_mode_tests {
+    use super::header_by_mode;
+    use crate::pane_options::Header;
+
+    #[test]
+    fn split_rooms_raise_headers_only_in_the_default_mode() {
+        assert!(header_by_mode(Header::Handle, false, true));
+        assert!(!header_by_mode(Header::Handle, false, false));
+        assert!(!header_by_mode(Header::Hidden, false, true));
+        assert!(header_by_mode(Header::Hidden, true, false));
+        assert!(header_by_mode(Header::Always, false, false));
+    }
 }
 
 impl Default for PaneState {
@@ -2329,6 +2359,7 @@ impl Default for PaneState {
             character: None,
             dirty: false,
             header_override: None,
+            in_split: false,
         }
     }
 }
@@ -2346,8 +2377,7 @@ impl PaneState {
 
     fn has_header(&self) -> bool {
         self.header_override.unwrap_or_else(|| {
-            self.needs_controls_header()
-                || matches!(pane_options::Header::current(), pane_options::Header::Always | pane_options::Header::Hover)
+            header_by_mode(pane_options::Header::current(), self.needs_controls_header(), self.in_split)
         })
     }
 
@@ -5421,6 +5451,10 @@ struct App {
     pane_restart_chip_rects: Vec<(String, (f32, f32, f32, f32))>,
     /// "+" new-tab button hit rect per pane: (pane id, logical rect).
     pane_plus_rects: Vec<(String, (f32, f32, f32, f32))>,
+    /// 넘친 탭 띠의 「+N」 단추 hit rect: (pane id, logical rect).
+    pane_tab_more_rects: Vec<(String, (f32, f32, f32, f32))>,
+    /// 「+N」 단추로 연 탭 목록(`tab_list.rs`). 그리기가 매 프레임 줄 rect 를 채운다.
+    tab_list: Option<tab_list::TabList>,
     /// Throttle for `refresh_pane_activity`: the working-bar/completion-toast
     /// busy scan walks every pane's grid, so it runs at most a few times a
     /// second rather than per frame. `None` until the first scan.
@@ -6333,6 +6367,8 @@ impl App {
             pane_tab_close_rects: Vec::new(),
             pane_restart_chip_rects: Vec::new(),
             pane_plus_rects: Vec::new(),
+            pane_tab_more_rects: Vec::new(),
+            tab_list: None,
             pane_busy_check: None,
             pane_account_quiet_since: HashMap::new(),
             window_tab_rects: Vec::new(),

@@ -3793,6 +3793,17 @@ impl ApplicationHandler<UserEvent> for App {
                 window.request_redraw();
             }
             WindowEvent::MouseWheel { delta, .. } => {
+                if self.tab_list.is_some() {
+                    let dy = match delta {
+                        winit::event::MouseScrollDelta::LineDelta(_, y) => y * 32.0,
+                        winit::event::MouseScrollDelta::PixelDelta(p) => p.y as f32,
+                    };
+                    let n = self.tab_list_items().map_or(0, |items| items.labels.len());
+                    if self.tab_list_wheel(dy, n) {
+                        window.request_redraw();
+                        return;
+                    }
+                }
                 if self.shell_picker.is_open() {
                     let y = match delta { winit::event::MouseScrollDelta::LineDelta(_, y) => y as f64,
                         winit::event::MouseScrollDelta::PixelDelta(p) => p.y };
@@ -5083,6 +5094,10 @@ impl ApplicationHandler<UserEvent> for App {
                     // hit an item → spawn that shell in a new window; click
                     // anywhere else → dismiss. Checked first so it captures
                     // clicks before the sidebar / cell grid underneath.
+                    if self.tab_list_press() {
+                        window.request_redraw();
+                        return;
+                    }
                     if self.shell_picker.is_open() {
                         let pick = self
                             .shell_menu_hits
@@ -5862,6 +5877,16 @@ impl ApplicationHandler<UserEvent> for App {
                         if let Err(e) = self.request_shell_tab(&pid) {
                             eprintln!("[spawn_new_tab] {e}");
                         }
+                        window.request_redraw();
+                        return;
+                    }
+                    if let Some(pid) = self
+                        .pane_tab_more_rects
+                        .iter()
+                        .find(|(_, r)| cx >= r.0 && cx <= r.0 + r.2 && cy >= r.1 && cy <= r.1 + r.3)
+                        .map(|(id, _)| id.clone())
+                    {
+                        self.toggle_tab_list(&pid);
                         window.request_redraw();
                         return;
                     }
@@ -6706,6 +6731,10 @@ impl ApplicationHandler<UserEvent> for App {
             }
             WindowEvent::KeyboardInput { event, .. } => {
                 if self.shell_picker_key(&event) { return; }
+                if self.tab_list_key(&event) {
+                    window.request_redraw();
+                    return;
+                }
                 if self.main_confirmation_modal() && event.state.is_pressed() {
                     if let Key::Named(key @ (NamedKey::Enter | NamedKey::Escape)) = event.logical_key {
                         if event.repeat { return; }
