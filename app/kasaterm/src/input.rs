@@ -2166,7 +2166,7 @@ impl App {
         (s as u16, e as u16)
     }
 
-    pub(crate) fn copy_selection(&self) {
+    pub(crate) fn copy_selection(&mut self) {
         if crate::verification_run() && std::env::var_os("KASATERM_TEST_IMAGE_PREVIEW").is_some() {
             let text = self.selection.and_then(|selection| self.active_view_rows().map(|rows| extract_selection(&rows, selection))).unwrap_or_default();
             if let Some(path) = std::env::var_os("KASATERM_TEST_IMAGE_SELECTION_COPY_PATH") {
@@ -2201,17 +2201,26 @@ impl App {
         if text.is_empty() {
             return;
         }
-        if let Some(clipboard) = crate::shell_edit::verification_clipboard() {
-            clipboard.store(&text);
+        if crate::verification_run() {
+            let Some(path) = std::env::var_os("KASATERM_TEST_COPY_PATH") else { return };
+            if std::fs::write(path, &text).is_err() { return; }
+        } else if let Err(error) = arboard::Clipboard::new().and_then(|mut clipboard| clipboard.set_text(text)) {
+            eprintln!("[kasaterm] clipboard write failed: {error}");
             return;
         }
-        match arboard::Clipboard::new() {
-            Ok(mut cb) => {
-                if let Err(e) = cb.set_text(text) {
-                    eprintln!("[kasaterm] clipboard write failed: {e}");
+        if self.terminal_prefs.copy_flash {
+            if let Some(pane) = self.target_pane() {
+                let selection = if self.chat_view_showing(&pane) {
+                    self.chat_view_selection(&pane)
+                } else {
+                    self.selection
+                };
+                if let Some((owner, selection)) = self.target_surface().zip(selection) {
+                    self.terminal_effects.flash = Some((owner, selection, Instant::now()));
+                    self.chrome_dirty = true;
+                    if let Some(window) = &self.window { window.request_redraw(); }
                 }
             }
-            Err(e) => eprintln!("[kasaterm] clipboard open failed: {e}"),
         }
     }
     pub(crate) fn paste_image_to_surface(&self, surface: String, bytes: Vec<u8>) {
@@ -3827,6 +3836,18 @@ impl App {
                 }
             }
         }
+        #[cfg(target_os = "macos")]
+        if let Some(bytes) = (!is_md).then(|| self.option_meta_bytes(event)).flatten() {
+            let input = terminal_meta_input(&mut self.hangul, &bytes);
+            self.send_bytes(&input);
+            self.preedit.clear();
+            self.in_preedit = false;
+            self.input_buf.clear();
+            self.current_suggestion = None;
+            self.selection = None;
+            self.chrome_dirty = true;
+            return;
+        }
         // Backspace special: when the in-process Hangul composer is
         // mid-syllable, eat the backspace to chip a jamo off the
         // preedit rather than forwarding `\x7f` to the shell (which
@@ -4130,6 +4151,27 @@ impl App {
             self.send_bytes(&commit_prefix);
         }
     }
+}
+
+#[cfg(target_os = "macos")]
+fn terminal_meta_input(composer: &mut kasa_ime::Composer, meta: &[u8]) -> Vec<u8> {
+    let mut bytes = composer.flush().unwrap_or_default().into_bytes();
+    bytes.extend_from_slice(meta);
+    bytes
+}
+
+#[cfg(all(test, target_os = "macos"))]
+#[test]
+fn terminal_meta_commits_hangul_once_before_the_escape_prefix() {
+    let mut composer = kasa_ime::Composer::new();
+    assert!(composer.feed('ㄱ').is_none());
+    assert!(composer.feed('ㅏ').is_none());
+    assert_eq!(composer.preedit().as_deref(), Some("가"));
+    assert_eq!(terminal_meta_input(&mut composer, b"\x1bf"), "가\x1bf".as_bytes());
+    assert!(composer.flush().is_none());
+    assert!(composer.feed('ㄴ').is_none());
+    assert!(composer.feed('ㅏ').is_none());
+    assert_eq!(composer.flush().as_deref(), Some("나"));
 }
 
 /// 수식키 **단독** 입력인가.

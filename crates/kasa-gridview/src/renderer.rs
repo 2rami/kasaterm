@@ -1907,7 +1907,7 @@ impl GridRenderer {
     /// of pane count.
     /// Push cells from each pane onto the chrome instance list at
     /// the *current* z-order. Caller pushes background rects before
-    /// this and overlays (cursor, selection, preedit) after. The
+    /// this and overlays (cursor, copy flash, preedit) after. The
     /// pipeline draws everything in insertion order, so painting
     /// layers fall out naturally from the call sequence.
     pub fn draw_cells(&mut self, panes: &[PaneSlot<'_>]) {
@@ -2000,6 +2000,7 @@ impl GridRenderer {
             links: Vec::new(),
             default_fg: fg,
             source: None,
+            selection: None,
         }, &mut glyphs);
         self.chrome.extend(glyphs);
     }
@@ -2013,6 +2014,7 @@ impl GridRenderer {
             links: pane.links.clone(),
             default_fg: pane.default_fg,
             source: pane.source,
+            selection: pane.selection,
             palette: self.palette.clone(),
             cell: (self.cell_w, self.cell_h),
             scale: self.scale,
@@ -2053,6 +2055,22 @@ impl GridRenderer {
                 }
             }
         }
+        if let Some((selection, style)) = pane.selection {
+            let scale = self.scale;
+            for (row, cells) in pane.rows.iter().enumerate() {
+                let range = selection.row_range(row, cells.len());
+                if range.is_empty() { continue; }
+                let x = (pane.origin_px.0 + range.start as f32 * cell_w_px) / scale;
+                let y = (pane.origin_px.1 + row as f32 * cell_h_px) / scale;
+                let radius = if style.rounded { 3.0 } else { 0.0 };
+                if let Some(quad) = self.rounded_instance(
+                    (x, y, range.len() as f32 * cell_w_px / scale, cell_h_px / scale),
+                    radius, 0.0, style.background,
+                ) {
+                    out.push(quad);
+                }
+            }
+        }
     }
 
     /// Pass 2 of a pane: glyphs, drawn over every background.
@@ -2064,6 +2082,9 @@ impl GridRenderer {
         let mut mapped = HashMap::new();
         for (r, row) in pane.rows.iter().enumerate() {
             probe_cell_row(r, row, pane.text_opacity < 100, pane.font_scale);
+            let selection = pane.selection.and_then(|(selection, style)| {
+                style.foreground.map(|fg| (selection.row_range(r, row.len()), fg))
+            });
             // Right edge of the last glyph painted on this row. A blank
             // cell an oversized neighbour already spilled into is not free
             // room any more, so `fit_cell_glyph` is told about it.
@@ -2073,6 +2094,9 @@ impl GridRenderer {
                 let cell = adapted.as_ref();
                 // Blanks contribute no glyph.
                 let ch = cell.ch;
+                let selection_fg = selection.as_ref().and_then(|(range, fg)| {
+                    range.contains(&col).then_some(*fg)
+                });
                 if ch == ' ' || ch == '\0' {
                     continue;
                 }
@@ -2088,7 +2112,7 @@ impl GridRenderer {
                 // `box_line_rects`(px), 면은 `block_rects`(비율). 혼합 굵기
                 // 교차처럼 안 다루는 글자만 폰트로 떨어진다.
                 if ('\u{2500}'..='\u{259F}').contains(&ch) {
-                    let mut fg = pal.cell_fg_cached(cell, pane.default_fg, &mut mapped);
+                    let mut fg = selection_fg.unwrap_or_else(|| pal.cell_fg_cached(cell, pane.default_fg, &mut mapped));
                     fg[3] = apply_text_opacity(fg[3], pane.text_opacity);
                     let lin = srgb_rgba_to_linear(fg);
                     let cx = pane.origin_px.0 + col as f32 * cell_w_px;
@@ -2123,8 +2147,8 @@ impl GridRenderer {
                 }
                 let cell_x = pane.origin_px.0 + col as f32 * cell_w_px;
                 let cell_y = pane.origin_px.1 + r as f32 * cell_h_px;
-                let mut fg = pal.cell_fg_cached(cell, pane.default_fg, &mut mapped);
-                if pane.links.iter().any(|l| {
+                let mut fg = selection_fg.unwrap_or_else(|| pal.cell_fg_cached(cell, pane.default_fg, &mut mapped));
+                if selection_fg.is_none() && pane.links.iter().any(|l| {
                     l.row as usize == r
                         && (col as u16) >= l.col_start
                         && (col as u16) < l.col_end
@@ -2775,6 +2799,7 @@ struct PaneLook {
     links: Vec<crate::CellSpan>,
     default_fg: [u8; 4],
     source: Option<crate::palette::SourcePalette>,
+    selection: Option<(crate::overlay::Selection, crate::overlay::SelectionStyle)>,
     palette: crate::palette::Palette,
     cell: (f32, f32),
     scale: f32,
@@ -2803,6 +2828,7 @@ pub struct PaneSlot<'a> {
     /// 거울 pane 이면 원본 기기의 팔레트. 원본 배경·글자색과 같은 명시색을 보는 쪽
     /// 기본색으로 되돌린다(`cells::adapt_to_viewer`). 로컬 pane 은 None.
     pub source: Option<crate::palette::SourcePalette>,
+    pub selection: Option<(crate::overlay::Selection, crate::overlay::SelectionStyle)>,
 }
 
 /// `KASATERM_CELL_PROBE=<문자>` — 그 문자를 담은 행이 **글리프 패스에 도달할 때**

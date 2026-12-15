@@ -571,6 +571,7 @@ impl App {
                     t.cursor_row,
                     t.cursor_col,
                     t.cursor_visible,
+                    self.terminal_prefs.cursor_shape(self.cursor_shape, t.cursor_style),
                     cursor_cell_width(&t.cells, t.cursor_row, t.cursor_col),
                 )
             });
@@ -602,7 +603,8 @@ impl App {
             .get(&pane_id)
             .is_some_and(|a| a.status == "working");
         let anim_ms = self.version_anim_start.elapsed().as_millis() as u64;
-        let (cursor_shape, cursor_thickness) = (self.cursor_shape, self.cursor_thickness);
+        let cursor_thickness = self.cursor_thickness;
+        let rounded = self.terminal_prefs.cursor_rounded;
         let label = match &student {
             Some(name) => format!("{name} · {pane_id} · {}번 방", home + 1),
             None => format!("{pane_id} · {}번 방", home + 1),
@@ -610,10 +612,10 @@ impl App {
         let view_shift = composition.as_ref().and_then(|scene| {
             scene.view_shifts.iter().find(|(id, _)| id == &pane_id).map(|(_, shift)| shift.clone())
         });
-        let cursor = cursor.and_then(|(row, col, visible, width)| {
+        let cursor = cursor.and_then(|(row, col, visible, shape, width)| {
             let position = view_shift.as_ref().map(|shift| shift.display_pos(row as usize, col as usize))
                 .unwrap_or(Some((row as usize, col as usize)));
-            position.map(|(row, col)| (row, col, visible, width))
+            position.map(|(row, col)| (row, col, visible, shape, width))
         });
         let Some(t) = self.aux.terminals.get_mut(idx) else { return };
         t.view_shift = view_shift;
@@ -718,6 +720,7 @@ impl App {
                     links: Vec::new(),
                     default_fg: crate::cells::default_fg(),
                     source: None,
+                    selection: None,
                 };
                 let shown_images = crate::card_eye::visible_images(&c.inline_slots);
                 let images_only: Vec<_> = shown_images.iter().filter(|s| !s.key.starts_with("media:")).cloned().collect();
@@ -741,26 +744,15 @@ impl App {
                 crate::screenread::paint_student_overlays(&mut t.gpu, &overlays, anim_ms);
                 animated = c.animated_cells;
                 // 커서 자리(논리 px). 조합 중 한글이 있으면 프리에딧을, 없으면 blink 커서.
-                if let Some((row, col, vis, cur_w)) = cursor {
+                if let Some((row, col, vis, cursor_shape, cur_w)) = cursor {
                     let px = cell_left + col as f32 * cw;
                     let py = cell_top + row as f32 * ch;
                     if t.preedit.is_empty() {
                         if vis && focused && blink {
                             let mut col = cursor_color;
                             col[3] = 140; // ~0.55 alpha (paint_gpu_overlays 와 동일)
-                            for q in crate::cursor::cursor_primitives(
-                                cursor_shape,
-                                px,
-                                py,
-                                cw,
-                                ch,
-                                cur_w,
-                                cursor_thickness,
-                            )
-                            .as_slice()
-                            {
-                                t.gpu.rect(q.x, q.y, q.width, q.height, col);
-                            }
+                            kasa_gridview::overlay::paint_cursor(&mut t.gpu, cursor_shape,
+                                (px, py, cw, ch), cur_w, cursor_thickness, rounded, col);
                         }
                     } else {
                         let pe = t.preedit.clone();
@@ -980,7 +972,7 @@ impl App {
             WindowEvent::KeyboardInput { event, .. } => self.aux_terminal_key(idx, &event),
             WindowEvent::Ime(ime) => self.aux_terminal_ime(idx, ime),
             WindowEvent::RedrawRequested => {
-                let blink = self.cursor_blink_on(Instant::now());
+                let blink = self.terminal_cursor_blink_on(Instant::now());
                 self.aux_terminal_render(idx, blink);
             }
             _ => {}
@@ -1157,6 +1149,12 @@ impl App {
         self.mirror_view_scroll.remove(&tab_pid);
         // **탭 pid** 로 겨눈다. outer 를 넣으면 조합 중 글자가 첫 탭으로 샌다.
         self.ime_retarget(crate::ImeFocus::Pane(tab_pid.clone()));
+        #[cfg(target_os = "macos")]
+        if let Some(bytes) = self.option_meta_bytes(event) {
+            self.aux_term_flush_hangul(idx, &tab_pid);
+            self.send_bytes_to_surface(Some(&tab_pid), &bytes);
+            return;
+        }
         // macOS in-process 한글 조합: 자모(U+3130..318F)면 composer 로, 완성 음절만 PTY.
         #[cfg(target_os = "macos")]
         if let Some(text) = &event.text {

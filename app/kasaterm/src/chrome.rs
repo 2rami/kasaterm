@@ -3000,11 +3000,11 @@ impl App {
             w.request_redraw();
         }
     }
-    /// True when the cursor block should be visible this frame.
-    /// Solid for `BLINK_PAUSE_AFTER_INPUT_MS` after any input event, then
-    /// toggles every `BLINK_HALF_PERIOD_MS`.
     pub(crate) fn cursor_blink_on(&self, now: Instant) -> bool {
         cursor_blink_since(self.last_input_at, now)
+    }
+    pub(crate) fn terminal_cursor_blink_on(&self, now: Instant) -> bool {
+        self.terminal_prefs.blink(now, self.last_input_at).0
     }
     /// "Host modifier" chord that opens the kasaterm shortcut layer
     /// (split / close / focus / copy-paste). macOS conventions reserve
@@ -4635,16 +4635,5 @@ mod responsive_panel_tests {
 }
 
 pub(crate) fn cursor_blink_since(last_input_at: Instant, now: Instant) -> bool {
-    // Debug: KASATERM_NOBLINK=1 keeps the cursor solid so a
-    // screenshot can verify cursor position/visibility without
-    // racing the blink phase.
-    if std::env::var_os("KASATERM_NOBLINK").is_some() {
-        return true;
-    }
-    let since_input = now.saturating_duration_since(last_input_at);
-    if since_input.as_millis() < BLINK_PAUSE_AFTER_INPUT_MS as u128 {
-        return true;
-    }
-    let elapsed = since_input.as_millis() - BLINK_PAUSE_AFTER_INPUT_MS as u128;
-    (elapsed / BLINK_HALF_PERIOD_MS as u128) % 2 == 0
+    terminal_preferences::blink_phase(BLINK_HALF_PERIOD_MS as u32, now, last_input_at).0
 }

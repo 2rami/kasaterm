@@ -2636,6 +2636,8 @@ impl App {
             }
         }
         if let WindowEvent::ModifiersChanged(modifiers) = &event {
+            #[cfg(target_os = "macos")]
+            self.update_option_sides(modifiers);
             self.modifiers = modifiers.state();
         }
         if let Some(term) = self.aux_terminal_window_index(id) {

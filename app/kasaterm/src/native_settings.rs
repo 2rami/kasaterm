@@ -679,7 +679,10 @@ impl RangeSetting {
     }
 
     fn unit(self) -> &'static str {
-        if self == Self::CursorWidth { "px" } else { "%" }
+        match self {
+            Self::CursorWidth => "px",
+            _ => "%",
+        }
     }
 
     fn step(self) -> u32 {
@@ -946,6 +949,7 @@ pub(crate) struct Snapshot {
     pub(crate) navigation_scroll: f32,
     pub(crate) query: String,
     pub(crate) caret_on: bool,
+    pub(crate) cursor_preview_on: bool,
     pub(crate) input: Option<SettingsInput>,
     pub(crate) select_all: bool,
     pub(crate) preedit: String,
@@ -994,6 +998,7 @@ pub(crate) struct Snapshot {
     pub(crate) pane_options: crate::pane_options::PaneOptions,
     pub(crate) cursor_shape: cursor::CursorShape,
     pub(crate) cursor_thickness: f32,
+    pub(crate) terminal_prefs: terminal_preferences::Prefs,
     pub(crate) cursor_color: [u8; 4],
     pub(crate) mouse_cursor: String,
     pub(crate) statusbar_order: Vec<String>,
@@ -1229,6 +1234,7 @@ impl App {
             navigation_scroll: scene.navigation_scroll(),
             query: scene.query.clone(),
             caret_on,
+            cursor_preview_on: self.terminal_cursor_blink_on(Instant::now()),
             input: self.settings_input,
             select_all: scene.field_select_all(),
             preedit: if self.settings_input.is_some_and(device_account::secret) {
@@ -1279,6 +1285,7 @@ impl App {
             tabs_on_top: self.tabs_on_top,
             pane_options: self.pane_options,
             cursor_shape: self.cursor_shape,
+            terminal_prefs: self.terminal_prefs,
             cursor_thickness: scene.range_drag.filter(|drag| drag.setting == RangeSetting::CursorWidth)
                 .map_or(self.cursor_thickness, |drag| drag.value as f32),
             cursor_color,
@@ -1438,7 +1445,7 @@ impl App {
             Some(Target::FinishInput) => self.native_settings_finish_input(),
             Some(Target::CancelInput) => self.native_settings_cancel_field(),
             Some(Target::Disclosure(id)) => {
-                if !matches!(id, "color-values-accent" | "color-values-palette" | "color-values-statusbar") {
+                if !matches!(id, "color-values-accent" | "color-values-palette" | "color-values-statusbar" | "color-values-selection") {
                     self.native_settings_blur();
                 }
                 self.settings_scene.toggle_disclosure(id);
@@ -1611,8 +1618,12 @@ impl App {
             crate::lineedit::forget(&settings_field_id(field));
             self.native_settings_blur();
             match field {
+                SettingsInput::CursorBlinkMs => {
+                    self.set_palette_edit = self.terminal_prefs.blink_interval.to_string();
+                    self.settings_caret = self.set_palette_edit.len();
+                }
                 SettingsInput::PaletteHex(slot) => self.settings_apply(SettingsAction::FocusPaletteHex(slot)),
-                SettingsInput::AccentHex | SettingsInput::StatusbarHex(_) => self.focus_custom_color(field),
+                SettingsInput::AccentHex | SettingsInput::StatusbarHex(_) | SettingsInput::SelectionHex(_) => self.focus_custom_color(field),
                 SettingsInput::CharacterUserName => {
                     self.character_user_name_draft = kasa_characters::character::user_name().unwrap_or_default();
                 }
@@ -1675,7 +1686,7 @@ impl App {
                     .count();
             }
             SettingsInput::ThemeLabel
-            | SettingsInput::PaletteHex(_) | SettingsInput::AccentHex | SettingsInput::StatusbarHex(_) => {}
+            | SettingsInput::PaletteHex(_) | SettingsInput::AccentHex | SettingsInput::StatusbarHex(_) | SettingsInput::SelectionHex(_) | SettingsInput::CursorBlinkMs => {}
         }
         self.ime_focus = Some(crate::ImeFocus::Settings(field));
         self.preedit.clear();
@@ -1708,6 +1719,7 @@ impl App {
         match field {
             SettingsInput::AccentHex => value = socket::read_settings().get("accent").and_then(|v| v.as_str()).unwrap_or("blue").to_string(),
             SettingsInput::StatusbarHex(id) => value = self.set_statusbar.colors.get(id).cloned().unwrap_or_default(),
+            SettingsInput::SelectionHex(color) => value = self.terminal_prefs.selection_color(color).map(theme::hex_str).unwrap_or_default(),
             _ => {}
         }
         self.settings_scene.arm_field_backup(FieldBackup {
@@ -1771,7 +1783,7 @@ impl App {
                     .unwrap_or_default(),
                 self.settings_caret,
             ),
-            SettingsInput::PaletteHex(_) | SettingsInput::AccentHex | SettingsInput::StatusbarHex(_) => {
+            SettingsInput::PaletteHex(_) | SettingsInput::AccentHex | SettingsInput::StatusbarHex(_) | SettingsInput::SelectionHex(_) | SettingsInput::CursorBlinkMs => {
                 (self.set_palette_edit.clone(), self.settings_caret)
             }
         }
@@ -1860,7 +1872,10 @@ impl App {
                     crate::lineedit::insert(buffer, &mut self.settings_caret, text);
                 }
             }
-            field @ (SettingsInput::PaletteHex(_) | SettingsInput::AccentHex | SettingsInput::StatusbarHex(_)) => {
+            SettingsInput::CursorBlinkMs => {
+                crate::lineedit::insert(&mut self.set_palette_edit, &mut self.settings_caret, text);
+            }
+            field @ (SettingsInput::PaletteHex(_) | SettingsInput::AccentHex | SettingsInput::StatusbarHex(_) | SettingsInput::SelectionHex(_)) => {
                 crate::lineedit::insert(&mut self.set_palette_edit, &mut self.settings_caret, text);
                 self.update_color_edit(field);
             }
@@ -1883,6 +1898,12 @@ impl App {
     }
 
     fn native_settings_finish_input(&mut self) {
+        if self.settings_input == Some(SettingsInput::CursorBlinkMs)
+            && parse_cursor_blink_ms(&self.set_palette_edit).is_none()
+        {
+            self.set_toast("100~3000 사이의 밀리초를 입력해 주세요".into());
+            return;
+        }
         let accent = self.settings_input == Some(SettingsInput::AccentHex);
         if accent {
             if let Some(text) = self.hangul.flush() {
@@ -1913,6 +1934,11 @@ impl App {
             && theme::parse_hex(&self.set_palette_edit).is_none()) {
             if let Some(backup) = backup {
                 self.native_settings_restore_backup(backup);
+            }
+        }
+        if self.settings_input == Some(SettingsInput::CursorBlinkMs) && dirty {
+            if let Some(ms) = parse_cursor_blink_ms(&self.set_palette_edit) {
+                self.settings_apply(SettingsAction::CursorBlinkInterval(ms));
             }
         }
         if self.settings_input == Some(SettingsInput::CharacterUserName) && dirty {
@@ -2025,6 +2051,10 @@ impl App {
             SettingsInput::StatusbarHex(id) => {
                 self.settings_apply(SettingsAction::SetStatusbarColor(id.to_string(), backup.value));
             }
+            SettingsInput::SelectionHex(color) => {
+                self.settings_apply(SettingsAction::SelectionColor(color, theme::parse_hex(&backup.value)));
+            }
+            SettingsInput::CursorBlinkMs => self.set_palette_edit = backup.value,
         }
         match backup.field {
             SettingsInput::StudentPersona => self.students_caret = backup.caret,
@@ -2947,7 +2977,7 @@ fn field_buffer(app: &mut App, field: SettingsInput) -> Option<(&mut String, &mu
             .theme_label_edit
             .as_mut()
             .map(|(_, buffer)| (buffer, &mut app.settings_caret)),
-        SettingsInput::PaletteHex(_) | SettingsInput::AccentHex | SettingsInput::StatusbarHex(_) => {
+        SettingsInput::PaletteHex(_) | SettingsInput::AccentHex | SettingsInput::StatusbarHex(_) | SettingsInput::SelectionHex(_) | SettingsInput::CursorBlinkMs => {
             Some((&mut app.set_palette_edit, &mut app.settings_caret))
         }
     }
@@ -3030,7 +3060,7 @@ fn active_navigation_category(nav: &[SettingsCat], current: SettingsCat) -> Sett
 fn category_matches(cat: SettingsCat, query: &str) -> bool {
     let (title, _, detail) = category_meta(cat);
     let aliases = match cat {
-        SettingsCat::General | SettingsCat::Shell => "시작 로그인할 때 로그인 항목 시작 프로그램 켤 때 창 띄우기 폴더 경로 셸 shell cwd 파일 열기 저장 편집 판 버전 업데이트 채널 안정판 미리보기 자동 받기 새 판 앱 아이콘 Dock 메뉴 막대 general directory editor autosave version update channel stable preview download icon menu bar login startup show window 권한 클립보드 읽기 다른 앱 외부 링크 항상 열기 clipboard osc 52 external links trusted ssh",
+        SettingsCat::General | SettingsCat::Shell => "시작 로그인할 때 로그인 항목 시작 프로그램 켤 때 창 띄우기 폴더 경로 셸 shell cwd 파일 열기 저장 편집 판 버전 업데이트 채널 안정판 미리보기 자동 받기 새 판 앱 아이콘 Dock 메뉴 막대 general directory editor autosave version update channel stable preview download icon menu bar login startup show window 권한 클립보드 읽기 다른 앱 외부 링크 항상 열기 clipboard osc 52 external links trusted ssh 키보드 옵션 메타 option alt meta keyboard",
         SettingsCat::Notifications => "시스템 알림 소리 음량 배지 독 Dock 작업표시줄 쉬는 중 휴식 OSC 9 OSC 777 일하는 중 기다림 막힘 오류 끝남 notification sound volume badge idle working blocked error done",
         SettingsCat::Appearance => concat!(
             "색과 모양 테마 theme 색상 밝기 팔레트 모서리 다크 폰트 font 글꼴 커서 배율 크기 기기 아이콘 ",
@@ -3038,7 +3068,8 @@ fn category_matches(cat: SettingsCat, query: &str) -> bool {
             "appearance color cursor scale pane padding tabs focus autobalance undo ",
             "창 투명도 불투명 블러 배경 window transparency opacity blur acrylic backdrop brightness ",
             "터미널 고급 가변 굵기 합성 가짜 글자 간격 자간 줄 높이 줄간격 기울임 굵게 대체 글꼴 확장 ANSI 테마 색 ",
-            "typography line height letter spacing font style weight italic bold fallback palette text",
+            "typography line height letter spacing font style weight italic bold fallback palette text ",
+            "깜빡임 속도 굵기 부드러운 이동 강제 선택 글자색 바탕색 복사 모서리 반짝임 blink selection foreground background copy movement",
         ),
         SettingsCat::Statusbar => "하단 상태줄 상태바 사용량 cpu 메모리 계정 표시 statusbar usage memory",
         SettingsCat::Weather => "날씨 비 물방울 프로세스바 애니메이션 움직임 투명도 weather rain motion",
@@ -3632,6 +3663,17 @@ fn paint_general(
         autosave.into_iter().map(|(ms, _)| (ms, SettingsAction::AutosaveDelay(ms))));
     range_row(g, s, hits, x, y, w, "휠 스크롤 속도", RangeSetting::WheelSpeed,
         (s.wheel_gain * 100.0).round() as u32);
+    #[cfg(target_os = "macos")]
+    {
+        *y += 12.0;
+        section_title(g, x, *y, "키보드", "");
+        *y += 54.0;
+        let choices = terminal_preferences::OptionAsAlt::CHOICES.map(|(choice, _, label)| {
+            (label, s.terminal_prefs.option_as_alt == choice, SettingsAction::OptionAsAlt(choice))
+        });
+        choice_row_with_id(g, s, hits, x, y, w, "Option 키를 Alt로", DropdownId::Choice("option-as-alt"),
+            "안 함", &choices);
+    }
     notifications::paint_terminal_permissions(g, s, hits, x, y, w);
 }
 
@@ -3877,7 +3919,8 @@ fn paint_appearance_details(
     );
     *y += CTL_H + 10.0;
 
-    paint_cursor(g, s, hits, x, y, w);
+    paint_cursor(g, s, hits, caret, x, y, w);
+    paint_terminal_selection(g, s, hits, caret, x, y, w);
 }
 
 fn paint_window_panes(g: &mut gpu::GpuRenderer, s: &Snapshot, hits: &mut Vec<Hit>, x: f32, y: &mut f32, w: f32) {
@@ -4268,6 +4311,7 @@ fn color_values_disclosure(field: SettingsInput) -> &'static str {
     match field {
         SettingsInput::AccentHex => "color-values-accent",
         SettingsInput::StatusbarHex(_) => "color-values-statusbar",
+        SettingsInput::SelectionHex(_) => "color-values-selection",
         _ => "color-values-palette",
     }
 }
@@ -4445,6 +4489,7 @@ fn paint_cursor(
     g: &mut gpu::GpuRenderer,
     s: &Snapshot,
     hits: &mut Vec<Hit>,
+    caret: &mut Option<Rect>,
     x: f32,
     y: &mut f32,
     w: f32,
@@ -4454,7 +4499,7 @@ fn paint_cursor(
         x,
         *y,
         "커서",
-        "모양만 고르면 색은 현재 캐릭터를 따라가요",
+        "",
     );
     *y += 54.0;
     cursor_shape_grid(
@@ -4522,7 +4567,7 @@ fn paint_cursor(
         theme::text(),
         true,
     );
-    if s.caret_on {
+    if s.cursor_preview_on {
         cursor_sample(
             g,
             s.cursor_shape,
@@ -4530,6 +4575,7 @@ fn paint_cursor(
             preview.1 + 18.0,
             s.cursor_thickness,
             false,
+            s.terminal_prefs.cursor_rounded,
             s.cursor_color,
         );
     }
@@ -4549,7 +4595,26 @@ fn paint_cursor(
         range_row(g, s, hits, x, y, w, "선 굵기", RangeSetting::CursorWidth,
             s.cursor_thickness.round() as u32);
     }
-    *y += 12.0;
+    let prefs = s.terminal_prefs;
+    let speeds = terminal_preferences::BLINK_SPEEDS.map(|(key, label, _)| {
+        (label, prefs.blink_speed == key, SettingsAction::CursorBlinkSpeed(key))
+    });
+    choice_row_with_id(g, s, hits, x, y, w, "깜빡임 속도", DropdownId::Choice("cursor-blink"),
+        "보통", &speeds);
+    if prefs.blink_speed == "custom" {
+        let saved = prefs.blink_interval.to_string();
+        let value = if s.input == Some(SettingsInput::CursorBlinkMs) { &s.palette_edit } else { &saved };
+        text_field(g, s, hits, caret, x, *y, w, "깜빡임 간격 (ms)", value,
+            SettingsInput::CursorBlinkMs, s.settings_caret, false);
+        *y += ROW_H;
+    }
+    for (key, label, on) in [
+        ("cursor_rounded", "커서 모서리 둥글게", prefs.cursor_rounded),
+        ("cursor_force_style", "설정한 커서 모양 강제", prefs.cursor_force_style),
+        ("cursor_smooth_movement", "커서 부드럽게 이동", prefs.cursor_smooth),
+    ] {
+        toggle_row(g, s, hits, x, y, w, label, on, SettingsAction::TerminalToggle(key, !on));
+    }
     choice_row(
         g,
         s,
@@ -4572,6 +4637,52 @@ fn paint_cursor(
         ],
     );
     *y += 8.0;
+}
+
+fn parse_cursor_blink_ms(value: &str) -> Option<u32> {
+    value.trim().parse().ok().filter(|ms| terminal_preferences::BLINK_INTERVAL.contains(ms))
+}
+
+fn paint_terminal_selection(
+    g: &mut gpu::GpuRenderer, s: &Snapshot, hits: &mut Vec<Hit>, caret: &mut Option<Rect>,
+    x: f32, y: &mut f32, w: f32,
+) {
+    use terminal_preferences::SelectionColor;
+    *y += 12.0;
+    section_title(g, x, *y, "텍스트 선택", "");
+    *y += 54.0;
+    let prefs = s.terminal_prefs;
+    let style = prefs.selection_style();
+    for (color, label, swatch) in [
+        (SelectionColor::Foreground, "선택 글자색", style.foreground.unwrap_or_else(crate::cells::default_fg)),
+        (SelectionColor::Background, "선택 바탕색", style.background),
+    ] {
+        let field = SettingsInput::SelectionHex(color);
+        let saved = prefs.selection_color(color);
+        let control_w = (w * 0.48).min(220.0);
+        let row = flat_row(g, x, *y, w, label, "", (w - control_w - 26.0).max(0.0));
+        let control = (x + w - control_w, row.1 + (row.3 - CTL_H) * 0.5, control_w, CTL_H);
+        let half = (control_w - 6.0) / 2.0;
+        button(g, s, hits, (control.0, control.1, half, CTL_H), "팔레트 기본",
+            Target::Setting(SettingsAction::SelectionColor(color, None)), saved.is_none());
+        button(g, s, hits, (control.0 + half + 6.0, control.1, half, CTL_H), "색 고르기",
+            Target::Setting(SettingsAction::FocusColor(field)), saved.is_some() || s.input == Some(field));
+        if w - control_w >= 120.0 {
+            circle_rect(g, control.0 - 16.0, control.1 + 11.0, 10.0, swatch);
+        }
+        *y += ROW_H;
+        if s.input == Some(field) {
+            *y += paint_color_picker(g, s, hits, caret, x, *y, w, field, label, &s.palette_edit,
+                s.eyedropper.then_some(SettingsAction::ColorEyedropper(field)));
+        }
+    }
+    for (key, label, on) in [
+        ("selection_rounded", "선택 모서리 둥글게", prefs.selection_rounded),
+        ("copy_on_selection", "선택하면 바로 복사", prefs.copy_on_selection),
+        ("copy_flash", "복사할 때 반짝이기", prefs.copy_flash),
+    ] {
+        toggle_row(g, s, hits, x, y, w, label, on, SettingsAction::TerminalToggle(key, !on));
+    }
 }
 
 fn disclosure(
@@ -6667,6 +6778,7 @@ fn cursor_shape_grid(
             rect.1 + 17.0,
             s.cursor_thickness,
             true,
+            s.terminal_prefs.cursor_rounded,
             s.cursor_color,
         );
     }
@@ -6681,6 +6793,7 @@ fn cursor_sample(
     y: f32,
     thickness: f32,
     compact: bool,
+    rounded: bool,
     color: [u8; 4],
 ) {
     let cw = if compact { 9.0 } else { 11.0 };
@@ -6703,9 +6816,7 @@ fn cursor_sample(
     );
     let mut color = color;
     color[3] = if compact { 210 } else { 175 };
-    for quad in cursor::cursor_primitives(shape, x, y, cw, ch, 2, thickness).as_slice() {
-        g.rect(quad.x, quad.y, quad.width, quad.height, color);
-    }
+    kasa_gridview::overlay::paint_cursor(g, shape, (x, y, cw, ch), 2, thickness, rounded, color);
 }
 
 fn category_meta(cat: SettingsCat) -> (&'static str, &'static str, &'static str) {
@@ -7645,7 +7756,8 @@ fn field_placeholder(field: SettingsInput) -> &'static str {
         SettingsInput::AccountLabel => "계정 표시 이름…",
         SettingsInput::LoginCode => "브라우저의 인증 코드…",
         SettingsInput::ThemeLabel => "테마 이름…",
-        SettingsInput::PaletteHex(_) | SettingsInput::AccentHex | SettingsInput::StatusbarHex(_) => "#RRGGBB",
+        SettingsInput::PaletteHex(_) | SettingsInput::AccentHex | SettingsInput::StatusbarHex(_) | SettingsInput::SelectionHex(_) => "#RRGGBB",
+        SettingsInput::CursorBlinkMs => "100–3000",
     }
 }
 
@@ -8309,6 +8421,16 @@ mod tests {
         for id in crate::statusbar_config::WIDGETS {
             assert_ne!(statusbar_widget_label(id), "알 수 없는 항목", "{id}");
         }
+    }
+
+    #[test]
+    fn custom_blink_interval_accepts_only_supported_milliseconds() {
+        assert_eq!(parse_cursor_blink_ms(" 315 "), Some(315));
+        assert_eq!(parse_cursor_blink_ms("100"), Some(100));
+        assert_eq!(parse_cursor_blink_ms("3000"), Some(3000));
+        assert_eq!(parse_cursor_blink_ms("99"), None);
+        assert_eq!(parse_cursor_blink_ms("3001"), None);
+        assert_eq!(parse_cursor_blink_ms("0.3"), None);
     }
 
     #[test]

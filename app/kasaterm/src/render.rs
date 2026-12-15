@@ -440,6 +440,7 @@ impl App {
                         pane_origin.1,
                         pane.header_px(),
                         cursor_color,
+                        pane.term().and_then(|t| t.cursor_style),
                     )
                 })
             })
@@ -457,6 +458,7 @@ impl App {
             pane_y,
             header_shift,
             cursor_color,
+            requested_style,
         ) = snap.unwrap_or((
             0,
             0,
@@ -470,6 +472,7 @@ impl App {
             0,
             0.0,
             theme::cursor(),
+            None,
         ));
         // When split OR any pane is multi-tab, every pane body is pushed
         // down by its header band. The cursor / preedit / selection
@@ -490,21 +493,19 @@ impl App {
             cursor_row,
             cursor_col,
             cursor_w,
-            cursor_shape: self.cursor_shape,
+            cursor_shape: self.terminal_prefs.cursor_shape(self.cursor_shape, requested_style),
             cursor_thickness: self.cursor_thickness,
+            cursor_rounded: self.terminal_prefs.cursor_rounded,
+            cursor_draw_col: f32::from(cursor_col),
             cursor_color,
             cursor_visible,
             cols,
-            blink_on: self.cursor_blink_on(Instant::now()),
+            blink_on: self.terminal_cursor_blink_on(Instant::now()),
             preedit,
             preedit_row,
             preedit_col,
             font_scale: pane_font_scale,
-            // 대화로 보는 칸은 문서 선택을 이 화면 칸으로 옮겨 칠한다(굴려도 고른 글이 따라간다).
-            selection: match self.target_pane().filter(|id| self.chat_view_showing(id)) {
-                Some(id) => self.chat_view_selection(&id),
-                None => self.selection,
-            },
+            copy_flash: None,
             suggestion: if active_surface.as_deref().is_some_and(|id| self.chat_view_showing(id))
                 || self.target_pane().is_some_and(|id| self.chat_view_showing(&id))
             {
@@ -716,6 +717,7 @@ impl App {
             links: Vec::new(),
             default_fg,
             source,
+            selection: None,
         };
         let rendered = g.render_cells_offscreen(
             &[slot],
@@ -806,6 +808,7 @@ impl App {
             default_fg: [u8; 4],
             /// 거울 pane 의 원본 팔레트(없으면 None) — gpu::PaneSlot::source.
             source: Option<crate::cells::SourcePalette>,
+            selection: Option<Selection>,
         }
         // Header chrome carried in LOGICAL px — gpu.rect/draw_text
         // promote to physical internally, matching the cell pass.
@@ -1314,6 +1317,13 @@ impl App {
                     links: hover_links,
                     default_fg: cells::default_fg(),
                     source: crate::mirror_theme::pane_source_palette(id.as_str()),
+                    selection: if active_id.as_deref() != Some(id.as_str()) {
+                        None
+                    } else if self.chat_view_showing(id.as_str()) {
+                        self.chat_view_selection(id.as_str())
+                    } else {
+                        self.selection
+                    },
                 });
                 // Body box (header band excluded, inset by the same
                 // PANE_INNER margins the cell grid uses) in logical px.
@@ -1652,6 +1662,7 @@ impl App {
                 links: s.links.clone(),
                 default_fg: s.default_fg,
                 source: s.source,
+                selection: s.selection.map(|selection| (selection, self.terminal_prefs.selection_style())),
             })
             .collect();
         // Recompute the inline suggestion against the freshly-applied
@@ -1669,6 +1680,33 @@ impl App {
             overlay.preedit.clear();
             overlay.cursor_visible = false;
             overlay.suggestion.clear();
+        }
+        let now = Instant::now();
+        let active_surface = self.target_surface();
+        let effects = &mut self.terminal_effects;
+        let grid = (overlay.pad_x, overlay.pad_y, overlay.font_scale);
+        if self.terminal_prefs.cursor_smooth && overlay.cursor_visible && overlay.preedit.is_empty()
+            && self.window_focused && active_surface.is_some()
+        {
+            if effects.cursor_owner.as_deref() != active_surface.as_deref() || effects.cursor_grid != grid {
+                effects.cursor.reset();
+                effects.cursor_owner.clone_from(&active_surface);
+                effects.cursor_grid = grid;
+            }
+            overlay.cursor_draw_col = effects.cursor.position(overlay.cursor_row, overlay.cursor_col, now);
+        } else {
+            effects.cursor.reset();
+        }
+        if let Some((owner, selection, at)) = &effects.flash {
+            let elapsed = now.saturating_duration_since(*at);
+            if active_surface.as_deref() == Some(owner.as_str()) && elapsed < terminal_preferences::COPY_FLASH
+                && slot_views.iter().any(|slot| slot.selection.is_some_and(|(shown, _)| shown == *selection))
+            {
+                overlay.copy_flash = Some((*selection, 1.0 - elapsed.as_secs_f32()
+                    / terminal_preferences::COPY_FLASH.as_secs_f32()));
+            } else {
+                effects.flash = None;
+            }
         }
         let chrome_font = 14.0_f32;
         // Markdown Render/Raw toggle lives in the pane action buttons
@@ -5750,7 +5788,8 @@ impl App {
         self.pump_mirror_views();
         self.pump_chat_views();
         self.settle_codex_link();
-        let blink_changed = blink_on != self.last_blink_on;
+        let terminal_blink_on = self.terminal_cursor_blink_on(now);
+        let blink_changed = blink_on != self.last_blink_on || terminal_blink_on != self.last_terminal_blink_on;
         // 보이는 pane 으로 한정한다 — 안 보이는 방의 pane 이 dirty 여도 그릴 그림이
         // 없는데, 전에는 그 하나가 프레임을 통째로 불렀다. 방마다 claude 를 띄우면
         // 다른 방의 스트리밍이 지금 보는 방의 프레임을 계속 태운다(2026-08-13).
@@ -5808,6 +5847,8 @@ impl App {
             || self.media_preview.active()
             || self.chrome_dirty
             || blink_changed
+            || self.terminal_effects.cursor.animating()
+            || self.terminal_effects.flash.is_some()
             // 계정 전환 반짝임 — 펌프가 깨워도 여기 사유가 없으면 GPU 패스를 건너뛰어
             // 커서 blink(530ms)에나 얹혀 그려진다(혜성이 순간이동으로 보이던 그 함정).
             || self.account_flash_factor().is_some()
@@ -5822,6 +5863,7 @@ impl App {
             return;
         }
         self.last_blink_on = blink_on;
+        self.last_terminal_blink_on = terminal_blink_on;
         if self.window.is_none() {
             return;
         }

@@ -44,6 +44,7 @@ impl App {
         self.reload_pane_options(&settings);
         self.cursor_shape = socket::read_cursor_shape();
         self.cursor_thickness = socket::read_cursor_thickness();
+        self.terminal_prefs = terminal_preferences::Prefs::from_settings(&settings);
         self.mouse_cursor = socket::read_mouse_cursor();
         self.font_size = socket::read_font_size();
         theme::apply_from_settings_read_only();

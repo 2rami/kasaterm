@@ -43,6 +43,7 @@ impl App {
                 cursor_row,
                 cursor_col,
                 cursor_visible,
+                cursor_style,
                 alt_screen,
                 mouse_enabled,
                 mouse_sgr,
@@ -110,6 +111,7 @@ impl App {
                 tp.cursor_row = cursor_row;
                 tp.cursor_col = cursor_col;
                 tp.cursor_visible = cursor_visible;
+                tp.cursor_style = cursor_style;
                 tp.alt_screen = alt_screen;
                 tp.mouse_enabled = mouse_enabled;
                 tp.mouse_sgr = mouse_sgr;

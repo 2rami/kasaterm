@@ -312,6 +312,12 @@ pub(super) fn make_term(cols: u16, rows: u16, listener: PtyEventForwarder) -> Te
     let size = TermSize::new(cols as usize, rows as usize);
     let mut config = TermConfig {
         scrolling_history: history_lines_for_cols(cols),
+        // Hidden is never requested by DECSCUSR. Keep the unset shape distinct
+        // from a requested block so the host can use its own default.
+        default_cursor_style: alacritty_terminal::vte::ansi::CursorStyle {
+            shape: alacritty_terminal::vte::ansi::CursorShape::Hidden,
+            blinking: false,
+        },
         ..TermConfig::default()
     };
     // Alacritty normally drops queries. When a host policy owns the read,

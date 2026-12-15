@@ -2,7 +2,6 @@
 //! [`PaneOverlay`] 로 넘기면, 칸 셀을 그린 뒤 그 위에 얹는다.
 
 use crate::cursor::{cursor_primitives, CursorShape};
-use crate::palette::SELECTION;
 use crate::renderer::GridRenderer;
 
 /// (col, row) anchor + end for drag selection. Both ends in cell units.
@@ -10,6 +9,29 @@ use crate::renderer::GridRenderer;
 pub struct Selection {
     pub anchor: (u16, u16),
     pub end: (u16, u16),
+}
+
+impl Selection {
+    pub fn row_range(self, row: usize, cols: usize) -> std::ops::Range<usize> {
+        let (start, end) = if (self.anchor.1, self.anchor.0) <= (self.end.1, self.end.0) {
+            (self.anchor, self.end)
+        } else {
+            (self.end, self.anchor)
+        };
+        if row < usize::from(start.1) || row > usize::from(end.1) {
+            return 0..0;
+        }
+        let left = if row == usize::from(start.1) { usize::from(start.0).min(cols) } else { 0 };
+        let right = if row == usize::from(end.1) { (usize::from(end.0) + 1).min(cols) } else { cols };
+        left..right
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SelectionStyle {
+    pub foreground: Option<[u8; 4]>,
+    pub background: [u8; 4],
+    pub rounded: bool,
 }
 
 /// 덧그림이 읽는 값 전부. 렌더러를 빌리기 전에 떠 두어 호스트 상태와 렌더러 빌림이 부딪치지 않게 한다.
@@ -26,6 +48,8 @@ pub struct PaneOverlay {
     pub cursor_w: u16,
     pub cursor_shape: CursorShape,
     pub cursor_thickness: f32,
+    pub cursor_rounded: bool,
+    pub cursor_draw_col: f32,
     /// 지금 보이는 탭의 캐릭터색. 미배정 셸만 테마 커서색으로 떨어진다.
     pub cursor_color: [u8; 4],
     pub cursor_visible: bool,
@@ -44,7 +68,7 @@ pub struct PaneOverlay {
     /// zoomed pane would otherwise anchor them on the un-zoomed grid and
     /// drift the composing Hangul off the prompt cell.
     pub font_scale: f32,
-    pub selection: Option<Selection>,
+    pub copy_flash: Option<(Selection, f32)>,
     /// Inline autosuggestion ghost text (empty = none). Drawn dim,
     /// starting at the cursor cell, clipped to the row's right edge.
     pub suggestion: String,
@@ -60,23 +84,12 @@ pub fn paint(g: &mut GridRenderer, ov: &PaneOverlay) {
     let cw = ov.cell_w * ov.font_scale;
     let ch = ov.cell_h * ov.font_scale;
     if ov.cursor_visible && ov.blink_on && ov.preedit.is_empty() {
-        let cx = ov.pad_x + ov.cursor_col as f32 * cw;
+        let cx = ov.pad_x + ov.cursor_draw_col * cw;
         let cy = ov.pad_y + ov.cursor_row as f32 * ch;
-        let mut c = ov.cursor_color;
-        c[3] = 140; // ~0.55 alpha
-        for quad in cursor_primitives(
-            ov.cursor_shape,
-            cx,
-            cy,
-            cw,
-            ch,
-            ov.cursor_w,
-            ov.cursor_thickness,
-        )
-        .as_slice()
-        {
-            g.rect(quad.x, quad.y, quad.width, quad.height, c);
-        }
+        let mut color = ov.cursor_color;
+        color[3] = 140;
+        paint_cursor(g, ov.cursor_shape, (cx, cy, cw, ch), ov.cursor_w,
+            ov.cursor_thickness, ov.cursor_rounded, color);
     }
     // Inline autosuggestion ghost text — dim, on the same baseline as
     // committed cells, starting at the cursor and clipped to the row's
@@ -97,30 +110,52 @@ pub fn paint(g: &mut GridRenderer, ov: &PaneOverlay) {
         // instead of floating above the row.
         g.draw_preedit(px, py, &ov.preedit, ov.cursor_color, ov.font_scale);
     }
-    if let Some(sel) = ov.selection {
-        let (start, stop) = if (sel.anchor.1, sel.anchor.0) <= (sel.end.1, sel.end.0) {
-            (sel.anchor, sel.end)
-        } else {
-            (sel.end, sel.anchor)
-        };
-        let color = SELECTION;
-        if start.1 == stop.1 {
-            let x = ov.pad_x + start.0 as f32 * cw;
-            let y = ov.pad_y + start.1 as f32 * ch;
-            let w = (stop.0 - start.0 + 1) as f32 * cw;
-            g.rect(x, y, w, ch, color);
-        } else {
-            let x = ov.pad_x + start.0 as f32 * cw;
-            let y = ov.pad_y + start.1 as f32 * ch;
-            let row_w = (ov.cols - start.0) as f32 * cw;
-            g.rect(x, y, row_w, ch, color);
-            for r in (start.1 + 1)..stop.1 {
-                let yy = ov.pad_y + r as f32 * ch;
-                g.rect(ov.pad_x, yy, ov.cols as f32 * cw, ch, color);
-            }
-            let yy = ov.pad_y + stop.1 as f32 * ch;
-            let last_w = (stop.0 + 1) as f32 * cw;
-            g.rect(ov.pad_x, yy, last_w, ch, color);
+    if let Some((selection, strength)) = ov.copy_flash {
+        let first = selection.anchor.1.min(selection.end.1);
+        let last = selection.anchor.1.max(selection.end.1);
+        let color = [255, 255, 255, (strength * 120.0) as u8];
+        for row in first..=last {
+            let range = selection.row_range(row.into(), ov.cols.into());
+            if range.is_empty() { continue; }
+            let x = ov.pad_x + range.start as f32 * cw;
+            let y = ov.pad_y + f32::from(row) * ch;
+            g.round_rect_fill(x, y, range.len() as f32 * cw, ch, 3.0, color);
         }
+    }
+}
+
+pub fn paint_cursor(
+    g: &mut GridRenderer,
+    shape: CursorShape,
+    (x, y, cw, ch): (f32, f32, f32, f32),
+    span: u16,
+    thickness: f32,
+    rounded: bool,
+    color: [u8; 4],
+) {
+    for q in cursor_primitives(shape, x, y, cw, ch, span, thickness).as_slice() {
+        if rounded {
+            g.round_rect_fill(q.x, q.y, q.width, q.height, 3.0, color);
+        } else {
+            g.rect(q.x, q.y, q.width, q.height, color);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn selection_spans_normalize_drag_direction_and_clip_to_the_grid() {
+        let selection = Selection { anchor: (8, 3), end: (3, 1) };
+        assert_eq!(selection.row_range(0, 6), 0..0);
+        assert_eq!(selection.row_range(1, 6), 3..6);
+        assert_eq!(selection.row_range(2, 6), 0..6);
+        assert_eq!(selection.row_range(3, 6), 0..6);
+        assert_eq!(selection.row_range(4, 6), 0..0);
+        assert_eq!(selection.row_range(1, 2), 2..2);
+        let one_row = Selection { anchor: (3, 0), end: (1, 0) };
+        assert_eq!(one_row.row_range(0, 6), 1..4);
     }
 }

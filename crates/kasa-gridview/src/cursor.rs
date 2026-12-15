@@ -310,3 +310,67 @@ mod tests {
         }
     }
 }
+
+const CURSOR_TRANSITION: std::time::Duration = std::time::Duration::from_millis(90);
+
+#[derive(Default)]
+pub struct CursorMotion {
+    target: Option<(u16, u16)>,
+    from: f32,
+    start: Option<std::time::Instant>,
+}
+
+impl CursorMotion {
+    pub fn reset(&mut self) {
+        *self = Self::default();
+    }
+
+    pub fn animating(&self) -> bool {
+        self.start.is_some()
+    }
+
+    pub fn position(&mut self, row: u16, col: u16, now: std::time::Instant) -> f32 {
+        let current = self.column(now);
+        if let Some((old_row, old_col)) = self.target.filter(|previous| *previous != (row, col)) {
+            // A wrap, scroll or large jump must never sweep across unrelated cells.
+            self.start = (old_row == row && old_col.abs_diff(col) <= 4).then_some(now);
+            self.from = current;
+        }
+        self.target = Some((row, col));
+        if self.start.is_some_and(|start| now.saturating_duration_since(start) >= CURSOR_TRANSITION) {
+            self.start = None;
+        }
+        self.column(now)
+    }
+
+    fn column(&self, now: std::time::Instant) -> f32 {
+        let target = self.target.map_or(0.0, |(_, col)| f32::from(col));
+        let Some(start) = self.start else { return target };
+        let time = (now.saturating_duration_since(start).as_secs_f32() / CURSOR_TRANSITION.as_secs_f32())
+            .clamp(0.0, 1.0);
+        let progress = 1.0 - (1.0 - time).powi(3);
+        self.from + (target - self.from) * progress
+    }
+}
+
+#[cfg(test)]
+mod motion_tests {
+    use super::*;
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn cursor_interpolates_short_moves_and_snaps_when_it_wraps_or_resets() {
+        let mut motion = CursorMotion::default();
+        let start = Instant::now();
+        assert_eq!(motion.position(0, 1, start), 1.0);
+        assert_eq!(motion.position(0, 2, start), 1.0);
+        let middle = motion.position(0, 2, start + Duration::from_millis(45));
+        assert!(middle > 1.0 && middle < 2.0);
+        assert_eq!(motion.position(0, 2, start + CURSOR_TRANSITION), 2.0);
+        assert!(!motion.animating());
+        assert_eq!(motion.position(1, 0, start + CURSOR_TRANSITION), 0.0);
+        assert_eq!(motion.position(1, 40, start + CURSOR_TRANSITION), 40.0);
+        motion.reset();
+        assert_eq!(motion.position(1, 39, start + CURSOR_TRANSITION), 39.0);
+    }
+}

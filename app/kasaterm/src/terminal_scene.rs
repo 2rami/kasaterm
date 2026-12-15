@@ -540,6 +540,7 @@ impl App {
                 cursor_row: raw.cursor_row,
                 cursor_col: raw.cursor_col,
                 cursor_visible: raw.cursor_visible,
+                cursor_style: raw.cursor_style,
                 alt_screen: raw.alt_screen,
                 inline_images: raw.inline_images.clone(),
                 ..Default::default()
@@ -1329,6 +1330,7 @@ impl App {
                 rows: rows_now.max(1) as u16, cols: cols_now.max(2) as u16,
                 cells: view.rows.clone(), cursor_row: cursor.0 as u16, cursor_col: cursor.1 as u16,
                 cursor_visible: source.cursor_visible && view.cursor.is_some(),
+                cursor_style: source.cursor_style,
                 alt_screen: source.alt_screen, mouse_enabled: source.mouse_enabled,
                 mouse_sgr: source.mouse_sgr, mouse_motion: source.mouse_motion, app_cursor: source.app_cursor,
                 bracketed_paste: source.bracketed_paste, scroll_offset: source.scroll_offset,

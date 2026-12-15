@@ -85,6 +85,7 @@ mod confirm_card;
 mod drag_transfer;
 mod settings;
 mod app_general;
+mod terminal_preferences;
 mod agent_preferences;
 mod account_launch;
 mod summon_mix;
@@ -764,10 +765,6 @@ pub(crate) fn invalidate_wheel_pixel_gain() {
 /// Half-period of the cursor blink in milliseconds. macOS uses 530 by
 /// default; iTerm2 uses 500. 530 matches the platform feel.
 const BLINK_HALF_PERIOD_MS: u64 = 530;
-/// While the user is actively typing we keep the cursor solid for this
-/// long after the last keystroke so it's easy to follow the caret. Same
-/// idea as iTerm2's "smart cursor" pause.
-const BLINK_PAUSE_AFTER_INPUT_MS: u64 = 700;
 
 /// Image-viewer window page. `__NAME__` is the filename (title strip),
 /// `__SRC__` a self-contained `data:` URI of the image bytes (injected at
@@ -1769,6 +1766,7 @@ struct TerminalPane {
     cursor_row: u16,
     cursor_col: u16,
     cursor_visible: bool,
+    cursor_style: Option<kasa_bridge::screen::CursorStyle>,
     alt_screen: bool,
     mouse_enabled: bool,
     mouse_sgr: bool,
@@ -4779,11 +4777,13 @@ pub(crate) enum SettingsInput {
     PaletteHex(usize),
     AccentHex,
     StatusbarHex(&'static str),
+    SelectionHex(terminal_preferences::SelectionColor),
+    CursorBlinkMs,
 }
 
 impl SettingsInput {
     pub(crate) fn is_color(self) -> bool {
-        matches!(self, Self::PaletteHex(_) | Self::AccentHex | Self::StatusbarHex(_))
+        matches!(self, Self::PaletteHex(_) | Self::AccentHex | Self::StatusbarHex(_) | Self::SelectionHex(_))
     }
 }
 
@@ -4893,6 +4893,12 @@ pub(crate) enum SettingsAction {
     /// `SettingsAction` 이 `Eq` 를 derive 하므로 f32 를 실을 수 없다 — 굵기는 어차피
     /// 픽셀 정수라 u8 로 나른다.
     CursorThickness(u8),
+    CursorBlinkSpeed(&'static str),
+    CursorBlinkInterval(u32),
+    TerminalToggle(&'static str, bool),
+    SelectionColor(terminal_preferences::SelectionColor, Option<[u8; 3]>),
+    #[cfg(target_os = "macos")]
+    OptionAsAlt(terminal_preferences::OptionAsAlt),
     /// 터미널 셀 위 마우스 포인터 — `"arrow"` · `"ibeam"`.
     MouseCursor(&'static str),
     /// 떠 있는 pane 보호·확인 카드를 포함한 계정 전환. 빈 id는 기본 로그인.
@@ -6023,6 +6029,7 @@ struct App {
     /// as "something changed" and forces the GPU pass even when
     /// every pane is clean.
     last_blink_on: bool,
+    last_terminal_blink_on: bool,
     /// Chrome-level dirty flag. Set on any non-PTY state change that
     /// needs the next frame to repaint (selection, preedit, focus
     /// shifts, resize, mouse hover, etc.). PTY changes set the
@@ -6166,6 +6173,10 @@ struct App {
     /// settings.json 의 모르는 값은 읽는 경계에서 block 으로 떨어뜨린다.
     cursor_shape: cursor::CursorShape,
     cursor_thickness: f32,
+    terminal_prefs: terminal_preferences::Prefs,
+    terminal_effects: terminal_preferences::Effects,
+    #[cfg(target_os = "macos")]
+    option_sides: (bool, bool),
     /// 터미널 셀 위 마우스 포인터 — `"arrow"`(기본) · `"ibeam"`. settings.json
     /// `mouse_cursor`. 텍스트 입력칸 위 I-beam 은 이 값과 무관하게 늘 뜬다.
     mouse_cursor: String,
@@ -6544,6 +6555,7 @@ impl App {
             feedback_btn_rect: (0.0, 0.0, 0.0, 0.0),
             pulse: sidebar_pulse::Pulse::from_settings(),
             last_blink_on: false,
+            last_terminal_blink_on: false,
             chrome_dirty: true,
             theme_fx: None,
             cursor_sample: None,
@@ -6611,6 +6623,10 @@ impl App {
             // lite 는 Ghostty 프롬프트처럼 얇은 바 — 설정 화면이 색뿐이라 여기서 박는다.
             cursor_shape: if lite { cursor::CursorShape::Bar } else { socket::read_cursor_shape() },
             cursor_thickness: if lite { 1.0 } else { socket::read_cursor_thickness() },
+            terminal_prefs: terminal_preferences::Prefs::from_settings(&socket::read_settings()),
+            terminal_effects: terminal_preferences::Effects::default(),
+            #[cfg(target_os = "macos")]
+            option_sides: (false, false),
             // lite 는 Ghostty 처럼 글자 위에서 I-beam.
             mouse_cursor: if lite { "ibeam".to_string() } else { socket::read_mouse_cursor() },
             pending_open_md: Vec::new(),

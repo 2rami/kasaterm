@@ -264,6 +264,12 @@ impl App {
         self.settings_window.as_ref()?.frame_save_due
     }
 
+    pub(crate) fn settings_caret_deadline(&self, now: Instant) -> Option<Instant> {
+        let view = self.settings_window.as_ref().filter(|view| view.focused)?;
+        self.settings_input?;
+        crate::terminal_preferences::blink_phase(crate::BLINK_HALF_PERIOD_MS as u32, now, view.last_input_at).1
+    }
+
     pub(crate) fn tick_settings_window(&mut self) {
         if let Some(view) = self.settings_window.as_mut() {
             if view.gpu.icon_tooltips.advance(Instant::now()) {

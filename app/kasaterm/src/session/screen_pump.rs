@@ -135,6 +135,7 @@ impl App {
         tp.cursor_row = update.cursor_row;
         tp.cursor_col = update.cursor_col;
         tp.cursor_visible = update.cursor_visible;
+        tp.cursor_style = update.cursor_style;
         tp.alt_screen = update.alt_screen;
         tp.inline_images = update.inline_images;
         tp.mouse_enabled = update.mouse_enabled;

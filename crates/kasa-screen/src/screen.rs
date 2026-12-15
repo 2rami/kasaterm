@@ -116,6 +116,15 @@ pub struct CellClip {
     pub rows: u16,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CursorStyle {
+    Block,
+    Beam,
+    Underline,
+    HollowBlock,
+}
+
 /// Screen diff sent from the flusher thread to consumers.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct ScreenUpdate {
@@ -133,6 +142,8 @@ pub struct ScreenUpdate {
     pub cursor_row: u16,
     pub cursor_col: u16,
     pub cursor_visible: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cursor_style: Option<CursorStyle>,
     pub alt_screen: bool,
     /// True when the inner app enabled any xterm mouse-reporting mode
     /// (DECSET 1000/1002/1003/1006). Lets the host translate wheel
@@ -327,6 +338,13 @@ impl ScreenUpdate {
             self.cursor_row + 1,
             self.cursor_col + 1
         ));
+        if let Some(style) = self.cursor_style {
+            out.push_str(match style {
+                CursorStyle::Block | CursorStyle::HollowBlock => "\x1b[2 q",
+                CursorStyle::Beam => "\x1b[6 q",
+                CursorStyle::Underline => "\x1b[4 q",
+            });
+        }
         out.push_str(if self.cursor_visible {
             "\x1b[?25h"
         } else {

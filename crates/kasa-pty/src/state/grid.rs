@@ -388,6 +388,15 @@ pub(super) fn build_update(
     // user is looking, so drawing it over scrollback is misleading.
     let cursor_visible = display_offset == 0
         && mode.contains(alacritty_terminal::term::TermMode::SHOW_CURSOR);
+    use alacritty_terminal::vte::ansi::CursorShape;
+    use kasa_screen::screen::CursorStyle;
+    let cursor_style = match term.cursor_style().shape {
+        CursorShape::Block => Some(CursorStyle::Block),
+        CursorShape::Beam => Some(CursorStyle::Beam),
+        CursorShape::Underline => Some(CursorStyle::Underline),
+        CursorShape::HollowBlock => Some(CursorStyle::HollowBlock),
+        CursorShape::Hidden => None,
+    };
     let alt_screen = mode.contains(alacritty_terminal::term::TermMode::ALT_SCREEN);
     let mouse_enabled = mode.contains(alacritty_terminal::term::TermMode::MOUSE_REPORT_CLICK)
         || mode.contains(alacritty_terminal::term::TermMode::MOUSE_DRAG)
@@ -412,6 +421,7 @@ pub(super) fn build_update(
         cursor_row,
         cursor_col,
         cursor_visible,
+        cursor_style,
         alt_screen,
         mouse_enabled,
         mouse_sgr,
@@ -515,6 +525,24 @@ mod raw_snapshot_wrap_tests {
     fn feed(term: &mut Term<PtyEventForwarder>, raw: &[u8]) {
         let mut processor: Processor<StdSyncHandler> = Processor::new();
         processor.advance(term, raw);
+    }
+
+    #[test]
+    fn program_cursor_shape_is_reported_and_reset_without_hiding_the_cursor() {
+        use kasa_screen::screen::CursorStyle;
+        let mut term = parser(10, 4);
+        let title = Arc::new(Mutex::new(None));
+        for (bytes, style, visible) in [
+            (&b""[..], None, true),
+            (&b"\x1b[6 q"[..], Some(CursorStyle::Beam), true),
+            (&b"\x1b[3 q"[..], Some(CursorStyle::Underline), true),
+            (&b"\x1b[2 q\x1b[?25l"[..], Some(CursorStyle::Block), false),
+            (&b"\x1b[0 q\x1b[?25h"[..], None, true),
+        ] {
+            feed(&mut term, bytes);
+            let frame = snapshot(&mut term, 10, 4, "%cursor", &title, false);
+            assert_eq!((frame.cursor_style, frame.cursor_visible), (style, visible));
+        }
     }
 
     fn assert_snapshot(source: &mut Term<PtyEventForwarder>, cols: u16, rows: u16, history: bool) {

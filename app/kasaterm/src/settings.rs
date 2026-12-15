@@ -1404,6 +1404,22 @@ impl App {
                     AccountProvider::Codex => self.ask_or_switch_codex_account(&id, surface),
                 }
             }
+            SettingsAction::CursorBlinkSpeed(speed) => {
+                self.write_terminal_preference("cursor_blink_speed", serde_json::json!(speed));
+            }
+            SettingsAction::CursorBlinkInterval(ms) => {
+                self.write_terminal_preference("cursor_blink_interval_ms", serde_json::json!(ms));
+            }
+            SettingsAction::TerminalToggle(key, on) => self.write_terminal_preference(key, serde_json::json!(on)),
+            SettingsAction::SelectionColor(field, rgb) => {
+                self.write_terminal_preference(field.key(), serde_json::json!(rgb.map(theme::hex_str)));
+            }
+            #[cfg(target_os = "macos")]
+            SettingsAction::OptionAsAlt(mode) => {
+                if let Some((_, key, _)) = terminal_preferences::OptionAsAlt::CHOICES.iter().find(|(choice, _, _)| *choice == mode) {
+                    self.write_terminal_preference("option_as_alt", serde_json::json!(key));
+                }
+            }
             SettingsAction::CursorThickness(px) => {
                 let want = (px as u32).clamp(*socket::CURSOR_WIDTH_RANGE.start(), *socket::CURSOR_WIDTH_RANGE.end());
                 if (self.cursor_thickness - want as f32).abs() > 0.01 {
@@ -3412,10 +3428,28 @@ impl App {
         }
     }
 
+    fn write_terminal_preference(&mut self, key: &str, value: serde_json::Value) {
+        socket::write_setting(key, value);
+        self.terminal_prefs = terminal_preferences::Prefs::from_settings(&socket::read_settings());
+        if !self.terminal_prefs.copy_flash {
+            self.terminal_effects.flash = None;
+        }
+        self.repaint_all();
+        self.aux_request_redraws();
+    }
+
     pub(crate) fn focus_custom_color(&mut self, field: SettingsInput) {
         let color = match field {
             SettingsInput::AccentHex => theme::accent(),
             SettingsInput::StatusbarHex(id) => self.set_statusbar.color(id, theme::text_dim()),
+            SettingsInput::SelectionHex(field) => {
+                use terminal_preferences::SelectionColor;
+                let style = self.terminal_prefs.selection_style();
+                match field {
+                    SelectionColor::Foreground => style.foreground.unwrap_or_else(crate::cells::default_fg),
+                    SelectionColor::Background => style.background,
+                }
+            }
             _ => return,
         };
         self.set_palette_edit = theme::hex_str([color[0], color[1], color[2]]);
@@ -3448,6 +3482,7 @@ impl App {
                 self.settings_apply(SettingsAction::Accent(accent));
             }
             SettingsInput::StatusbarHex(id) => self.settings_apply(SettingsAction::SetStatusbarColor(id.to_string(), hex)),
+            SettingsInput::SelectionHex(field) => self.settings_apply(SettingsAction::SelectionColor(field, Some(rgb))),
             _ => {}
         }
     }
@@ -3457,6 +3492,8 @@ impl App {
             SettingsInput::PaletteHex(slot) => self.preview_palette_edit(slot, rgb),
             SettingsInput::AccentHex => theme::preview_accent(rgb),
             SettingsInput::StatusbarHex(id) => self.set_statusbar.set_color(id, &theme::hex_str(rgb)),
+            SettingsInput::SelectionHex(terminal_preferences::SelectionColor::Foreground) => self.terminal_prefs.selection_fg = Some(rgb),
+            SettingsInput::SelectionHex(terminal_preferences::SelectionColor::Background) => self.terminal_prefs.selection_bg = Some(rgb),
             _ => return,
         }
         self.repaint_all();

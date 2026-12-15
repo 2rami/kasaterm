@@ -453,6 +453,9 @@ impl App {
         sel.dragging = false;
         if sel.moved || sel.clicks > 1 {
             self.chrome_dirty = true;
+            if self.terminal_prefs.copy_on_selection && self.target_pane().as_deref() == Some(id.as_str()) {
+                self.copy_selection();
+            }
             return true;
         }
         let at = sel.anchor;

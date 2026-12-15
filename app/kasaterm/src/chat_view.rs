@@ -889,6 +889,7 @@ impl App {
             cursor_row: cursor.map_or(0, |c| c.0),
             cursor_col: cursor.map_or(0, |c| c.1),
             cursor_visible: src.cursor_visible && cursor.is_some(),
+            cursor_style: src.cursor_style,
             alt_screen: src.alt_screen,
             app_cursor: src.app_cursor,
             bracketed_paste: src.bracketed_paste,

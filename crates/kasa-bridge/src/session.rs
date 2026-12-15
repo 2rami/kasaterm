@@ -454,6 +454,7 @@ fn spawn_flusher(
                 cursor_row: snap.cursor_row,
                 cursor_col: snap.cursor_col,
                 cursor_visible: snap.cursor_visible,
+                cursor_style: None,
                 alt_screen: snap.alt_screen,
                 mouse_enabled: snap.mouse_enabled,
                 mouse_sgr: snap.mouse_sgr,

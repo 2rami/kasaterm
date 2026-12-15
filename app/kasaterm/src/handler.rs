@@ -312,7 +312,10 @@ impl ApplicationHandler<UserEvent> for App {
             self.settle_codex_link();
             self.aux_request_redraws();
             self.redraw_screen_windows();
-            if self.settings_window_focused() && self.settings_input.is_some() {
+            if (self.settings_window_focused() && self.settings_input.is_some())
+                || (self.settings_window_open() && self.settings_scene.category() == SettingsCat::Appearance
+                    && self.settings_scene.disclosures().contains("appearance"))
+            {
                 self.settings_request_redraw();
             }
         }
@@ -2550,23 +2553,9 @@ impl ApplicationHandler<UserEvent> for App {
                 }
             });
         }
-        // Cursor-blink timer thread. Ticks every blink half-period and
-        // wakes the loop through the proxy, so about_to_wait can sit on
-        // ControlFlow::Wait — no WaitUntil timer in the hot path for
-        // macOS to coalesce. sleep() drift is irrelevant; the actual
-        // phase is computed from last_input_at in cursor_blink_on.
-        {
-            let blink_proxy = self.proxy.clone();
-            std::thread::spawn(move || loop {
-                std::thread::sleep(std::time::Duration::from_millis(BLINK_HALF_PERIOD_MS));
-                if blink_proxy.send_event(UserEvent::Redraw).is_err() {
-                    break;
-                }
-            });
-        }
+        self.terminal_effects.blink_clock.start(self.proxy.clone());
         // 학생 도트 배너 애니 타이머. Clawd 배너 자리에 학생 도트가 보이는
-        // 동안만 프레임 주기로 redraw를 깨운다(blink 스레드와 같은 proxy
-        // 패턴). 배너가 없으면 sleep+load만 도는 무비용 루프.
+        // 동안만 프레임 주기로 redraw를 깨운다. 배너가 없으면 sleep+load만 도는 루프.
         {
             let anim_proxy = self.proxy.clone();
             std::thread::spawn(move || loop {
@@ -3746,6 +3735,8 @@ impl ApplicationHandler<UserEvent> for App {
                 });
             }
             WindowEvent::ModifiersChanged(mods) => {
+                #[cfg(target_os = "macos")]
+                self.update_option_sides(&mods);
                 let new = mods.state();
                 // Alt/Option held → show pane numbers (tmux display-panes).
                 let alt = new.alt_key();
@@ -3772,6 +3763,8 @@ impl ApplicationHandler<UserEvent> for App {
                     crate::terminal_permissions::set_clipboard_focus(None);
                 }
                 self.refresh_main_glass(focused);
+                #[cfg(target_os = "macos")]
+                if !focused { self.option_sides = (false, false); }
                 if !focused && self.room_rename.editing.is_some() {
                     crate::lineedit::pointer_release(crate::chrome::ROOM_FIELD);
                 }
@@ -4440,6 +4433,7 @@ impl ApplicationHandler<UserEvent> for App {
                     self.drag_anchor,
                     self.px_to_cell_active(self.cursor_px.0, self.cursor_px.1),
                 ) {
+                    self.chrome_dirty |= self.selection != Some(Selection { anchor, end: cell });
                     self.selection = Some(Selection { anchor, end: cell });
                     // 글자를 고르는 중엔 I-beam 그대로 — 이 길은 아래 커서 사슬을 안 탄다.
                     let want = self.mouse_cursor == "ibeam"
@@ -6257,6 +6251,7 @@ impl ApplicationHandler<UserEvent> for App {
                                 } else {
                                     None
                                 };
+                                self.chrome_dirty = true;
                                 match multi {
                                     Some((s, e)) => {
                                         self.drag_anchor = None;
@@ -6659,7 +6654,8 @@ impl ApplicationHandler<UserEvent> for App {
                             if let Some(sel) = self.selection {
                                 if sel.anchor == sel.end {
                                     self.selection = None;
-                                } else {
+                                    self.chrome_dirty = true;
+                                } else if self.terminal_prefs.copy_on_selection {
                                     self.copy_selection();
                                 }
                             }
@@ -6997,7 +6993,11 @@ impl ApplicationHandler<UserEvent> for App {
                 } else {
                     700
                 };
-                let mut deadline = Instant::now() + std::time::Duration::from_millis(millis);
+                let now = Instant::now();
+                let mut deadline = now + std::time::Duration::from_millis(millis);
+                if let Some(blink) = terminal_preferences::blink_phase(BLINK_HALF_PERIOD_MS as u32, now, self.last_input_at).1 {
+                    deadline = deadline.min(blink);
+                }
                 if let Some(tip) = self.aux_tooltip_deadline() { deadline = deadline.min(tip); }
                 event_loop.set_control_flow(ControlFlow::WaitUntil(deadline));
             }
@@ -7626,11 +7626,17 @@ impl ApplicationHandler<UserEvent> for App {
         // zero latency until a real event arrives:
         //   - keystrokes  → window_event
         //   - PTY echo     → proxy UserEvent (ScreenUpdate thread)
-        //   - cursor blink → proxy UserEvent (dedicated blink thread)
-        // Each of those drives a redraw directly, so there's no timer in
-        // the hot path to be coalesced.
-        //
-        if self.any_notify_flash()
+        // The cursor wakes only at a phase change. Repeated input pushes that
+        // deadline back instead of keeping a periodic timer running.
+        let now = Instant::now();
+        let terminal_due = self.terminal_prefs.blink(now, self.last_input_at).1;
+        let editing = self.settings_scene_live() || self.viewer_needs_blink()
+            || self.ime_focus.as_ref().is_some_and(|focus| focus.terminal_surface().is_none());
+        let caret_due = editing.then(|| terminal_preferences::blink_phase(BLINK_HALF_PERIOD_MS as u32, now, self.last_input_at).1).flatten();
+        let settings_caret_due = self.settings_caret_deadline(now);
+        self.terminal_effects.blink_clock.arm(terminal_due.into_iter().chain(caret_due).chain(settings_caret_due).min());
+        let terminal_effect = self.terminal_effects.cursor.animating() || self.terminal_effects.flash.is_some();
+        if terminal_effect || self.any_notify_flash()
             // 계정 전환 반짝임(0.9초). 끝나면 factor 가 None 이 되어 저절로 멎는다.
             || self.account_flash_factor().is_some()
             // A busy pane's header working bar sweeps every frame — pump ~30fps
@@ -7693,7 +7699,7 @@ impl ApplicationHandler<UserEvent> for App {
             let video = self.media_preview.video_active();
             #[cfg(not(windows))]
             let video = false;
-            let period = if self.md_scroll_anim.is_empty()
+            let period = if !terminal_effect && self.md_scroll_anim.is_empty()
                 && self.theme_fx.is_none()
                 && self.expand_anim.is_none()
                 && self.account_flash_factor().is_none()
@@ -7704,7 +7710,7 @@ impl ApplicationHandler<UserEvent> for App {
                 8
             };
             event_loop.set_control_flow(ControlFlow::WaitUntil(
-                Instant::now() + std::time::Duration::from_millis(period),
+                now + std::time::Duration::from_millis(period),
             ));
             // 여기서 `request_redraw` 를 부르면 **타이머가 무의미해진다**. 요청한
             // 리드로우가 곧바로 큐에 들어가 처리되고, 그러면 다시 여기로 돌아와
@@ -7725,6 +7731,7 @@ impl ApplicationHandler<UserEvent> for App {
                 .chain(self.gpu.as_ref().and_then(|g| g.icon_tooltips.deadline()))
                 .chain(self.aux_tooltip_deadline())
                 .chain(self.control_exit.as_ref().map(|exit| exit.at))
+                .chain(self.window_frame_save_due)
                 // 툴팁 지연도 "조용해진 직후"가 중요한 만기다 — 커서가 멎어 있는
                 // 동안은 이 만기 말고 루프를 깨울 것이 없다.
                 .chain(
@@ -8301,6 +8308,7 @@ mod ime_focus_tests {
             cursor_row: 0,
             cursor_col: 0,
             cursor_visible: true,
+            cursor_style: None,
             alt_screen: false,
             mouse_enabled: false,
             mouse_sgr: false,
