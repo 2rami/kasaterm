@@ -681,7 +681,7 @@ fn set_current(key: &str) {
 /// 우리가 창마다 `with_theme(Theme::Dark)` 로 장식을 고정해 둔 값이 되돌아와,
 /// 시스템이 무엇이든 항상 다크라고 답한다.
 #[cfg(target_os = "macos")]
-fn system_is_light() -> Option<bool> {
+pub(crate) fn system_is_light() -> Option<bool> {
     use objc2_foundation::{NSString, NSUserDefaults};
     // AppleInterfaceStyle 은 다크일 때만 "Dark" 로 있고, 라이트면 키가 아예 없다.
     let key = NSString::from_str("AppleInterfaceStyle");
@@ -690,7 +690,7 @@ fn system_is_light() -> Option<bool> {
 }
 
 #[cfg(not(target_os = "macos"))]
-fn system_is_light() -> Option<bool> {
+pub(crate) fn system_is_light() -> Option<bool> {
     // 다른 플랫폼은 창에서 받아 온 값을 쓴다 — handler 가 winit 의 theme 을
     // 여기 넣어 준다(Windows 는 그 경로가 레지스트리를 본다).
     let v = SYSTEM_IS_LIGHT.load(Ordering::Relaxed);

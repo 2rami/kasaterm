@@ -9,6 +9,7 @@ use serde::Serialize;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
+mod ghostty;
 mod windows_terminal;
 
 pub(crate) const VERSION: u64 = 1;
@@ -751,7 +752,7 @@ pub(crate) fn import_sources() -> Vec<ImportSource> {
     #[cfg(target_os = "macos")]
     {
         static SOURCES: std::sync::OnceLock<Vec<ImportSource>> = std::sync::OnceLock::new();
-        SOURCES.get_or_init(|| vec![apple_terminal_source(), iterm_source()]).clone()
+        SOURCES.get_or_init(|| vec![apple_terminal_source(), iterm_source(), ghostty::ghostty_source()]).clone()
     }
     #[cfg(windows)]
     {

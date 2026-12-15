@@ -5,6 +5,7 @@
 //! 다시 확인한다.
 
 use super::*;
+use crate::shortcuts::Shortcut;
 
 pub(crate) type Rect = (f32, f32, f32, f32);
 
@@ -213,8 +214,8 @@ pub(crate) struct State {
     /// 펼친 묶음(설정 묶음 번호). 처음은 에이전트 켜기.
     open: Option<u8>,
     /// 한 번이라도 펼쳐 본 묶음 — 접으면 머리에 체크가 선다.
-    visited: [bool; 4],
-    details: [bool; 4],
+    visited: [bool; SECTIONS],
+    details: [bool; SECTIONS],
     last_imported: Option<String>,
     data: Arc<Data>,
     loaded: bool,
@@ -231,8 +232,8 @@ impl Default for State {
     fn default() -> Self {
         Self {
             open: Some(2),
-            visited: [false, false, true, false],
-            details: [false; 4],
+            visited: [false, false, true, false, false],
+            details: [false; SECTIONS],
             last_imported: None,
             data: Arc::new(Data::default()),
             loaded: false,
@@ -280,7 +281,7 @@ impl State {
 
     /// 묶음 하나를 펼치거나 접는다 — 한 번에 하나만 펼친다.
     fn toggle(&mut self, section: u8) -> bool {
-        if section > 3 {
+        if usize::from(section) >= SECTIONS {
             return false;
         }
         self.open = if self.open == Some(section) { None } else { Some(section) };
@@ -371,10 +372,11 @@ impl State {
         self.notice = Some((ok, text.into()));
     }
 
-    fn force_open_for_capture(&mut self, section: u8) {
-        if section <= 3 {
+    fn force_open_for_capture(&mut self, section: u8, details: bool) {
+        if usize::from(section) < SECTIONS {
             self.open = Some(section);
             self.visited[section as usize] = true;
+            self.details[section as usize] = details;
         }
     }
 }
@@ -515,9 +517,10 @@ impl App {
         if self.settings_scene.first_run() {
             if let Ok(step) = std::env::var("KASATERM_AUTOONBOARDING_STEP") {
                 if let Ok(step) = step.parse::<u8>() {
+                    let details = std::env::var_os("KASATERM_AUTOONBOARDING_DETAILS").is_some();
                     self.settings_scene
                         .onboarding_mut()
-                        .force_open_for_capture(step);
+                        .force_open_for_capture(step, details);
                 }
             }
             self.settings_scene
@@ -707,10 +710,23 @@ pub(crate) const TITLE: &str = "kasaterm 시작하기";
 /// 오른쪽 안내 패널 폭. 왼쪽 실제 칸이 이만큼 줄어든다.
 pub(crate) const PANEL_W: f32 = 380.0;
 
-/// 패널 묶음 순서 — 에이전트를 켜는 것이 먼저다. 값은 설정 묶음 번호(0 캐릭터 · 1 모양 · 2 코딩 에이전트 · 3 터미널).
-const ORDER: [u8; 4] = [2, 1, 0, 3];
+const SECTIONS: usize = 5;
 
-const SECTION_LABELS: [&str; 4] = ["캐릭터", "모양", "에이전트 켜기", "터미널"];
+/// 패널 묶음 순서 — 에이전트를 켜는 것이 먼저고, 고를 것을 다 고른 뒤 쓸 키로 끝낸다.
+/// 값은 묶음 번호(0 캐릭터 · 1 모양 · 2 코딩 에이전트 · 3 터미널 · 4 알아 둘 키).
+const ORDER: [u8; SECTIONS] = [2, 1, 0, 3, 4];
+
+const SECTION_LABELS: [&str; SECTIONS] = ["캐릭터", "모양", "에이전트 켜기", "터미널", "알아 둘 키"];
+
+/// 「알아 둘 키」 — 이름은 칸 머리 단추 툴팁과 같고, 키는 `Shortcut::label` 이라 init.lua 로 바꾼 키도 그대로 보인다.
+const KEYS: [(&str, Shortcut); 6] = [
+    ("좌우로 나누기", Shortcut::SplitColumns),
+    ("위아래로 나누기", Shortcut::SplitRows),
+    ("새 방", Shortcut::NewRoom),
+    ("닫은 칸 다시 열기", Shortcut::ReopenPane),
+    ("탭 닫기", Shortcut::CloseTab),
+    ("설정 열고 닫기", Shortcut::Settings),
+];
 
 pub(crate) fn paint(
     g: &mut gpu::GpuRenderer,
@@ -854,6 +870,7 @@ fn paint_section(
             }
         }
         0 => ns::paint_onboarding_character_step(g, settings, hits, caret, x, y, w),
+        4 => paint_keys(g, x, y, w),
         _ => {
             ns::paint_setup_section(g, settings, hits, x, y, w, section);
             onboarding_shell_field(g, settings, hits, caret, x, *y, w);
@@ -972,6 +989,10 @@ fn quick_value(s: &Snapshot, settings: &crate::native_settings::Snapshot, sectio
                 auth_label(s.state.data.auth(provider).status)
             )
         }
+        4 => {
+            let t = crate::native_strings::text;
+            format!("{} {} · {} {}", t("좌우로 나누기"), Shortcut::SplitColumns.label(), t("설정"), Shortcut::Settings.label())
+        }
         _ => {
             if s.shell.is_empty() {
                 "시스템 기본".into()
@@ -982,7 +1003,29 @@ fn quick_value(s: &Snapshot, settings: &crate::native_settings::Snapshot, sectio
     }
 }
 
-/// 기존 터미널(Mac 터미널·iTerm2·Windows Terminal)의 색과 글꼴 가져오기.
+/// 마지막 묶음 — 첫 칸에서 바로 쓸 키. 이름 왼쪽, 키 알약 오른쪽.
+fn paint_keys(g: &mut gpu::GpuRenderer, x: f32, y: &mut f32, w: f32) {
+    for (label, shortcut) in KEYS {
+        let row = (x, *y, w, 34.0);
+        text(g, row.0, row.1 + 9.0, label, 12.0, theme::text(), false);
+        let keys = shortcut.label();
+        let key_w = g.measure_chrome_text(&keys, 11.5, false) + 16.0;
+        let pill = (row.0 + row.2 - key_w, row.1 + 5.0, key_w, 24.0);
+        round_rect(g, pill.0, pill.1, pill.2, pill.3, theme::radius_sm(), theme::surface());
+        stroke(g, pill, theme::border());
+        let m = g.chrome_text_metrics(&keys, 11.5, false);
+        let (tx, ty) = m.centered_origin(pill, g.scale());
+        text(g, tx, ty, &keys, 11.5, theme::text(), false);
+        *y += 34.0;
+    }
+    *y += 6.0;
+    for line in crate::native_settings::wrap_words(g, "칸 머리 단추에 마우스를 올려도 키가 보여요.", w, 10.5) {
+        text(g, x, *y, &line, 10.5, theme::text_dim(), false);
+        *y += 16.0;
+    }
+}
+
+/// 기존 터미널(Mac Terminal·iTerm2·Ghostty·Windows Terminal)의 색과 글꼴 가져오기.
 fn paint_imports(
     g: &mut gpu::GpuRenderer,
     s: &Snapshot,
@@ -997,10 +1040,13 @@ fn paint_imports(
         g,
         x,
         y,
-        if windows { "Windows Terminal에서 가져오기" } else { "Mac 터미널에서 가져오기" },
+        w,
+        if windows { "Windows Terminal에서 가져오기" } else { "다른 터미널에서 가져오기" },
         "색상과 글꼴만 읽고 원본 프로필은 바꾸지 않습니다",
     );
-    if s.state.data.imports.is_empty() {
+    // 깔려 있지 않은 터미널까지 「설정이 없어요」 줄로 늘어놓으면 Ghostty 가 들며 줄만 늘었다.
+    let installed: Vec<_> = s.state.data.imports.iter().filter(|source| source.available).collect();
+    if installed.is_empty() {
         empty_slab(
             g,
             x,
@@ -1009,11 +1055,11 @@ fn paint_imports(
             if windows {
                 "가져올 Windows Terminal 프로필을 찾지 못했어요"
             } else {
-                "가져올 Apple Terminal 또는 iTerm2 프로필을 찾지 못했어요"
+                "가져올 Terminal·iTerm2·Ghostty 프로필을 찾지 못했어요"
             },
         );
     }
-    for source in s.state.data.imports.iter() {
+    for source in installed {
         // 목업: 구분선 행. 왼쪽 작은 미리보기, 이름·프로필, 오른쪽 아웃라인 단추.
         let rect = (x, *y, w, 60.0);
         let bg = source
@@ -1122,6 +1168,7 @@ pub(crate) fn paint_fonts(
         g,
         x,
         y,
+        w,
         "터미널 글꼴",
         "설치된 고정폭 글꼴을 고릅니다. 새 글꼴은 다시 열면 적용돼요",
     );
@@ -1165,6 +1212,7 @@ pub(crate) fn paint_platform(
         g,
         x,
         y,
+        w,
         "Windows 기본 셸",
         "새 pane을 열 때 시작할 셸입니다",
     );
@@ -1293,14 +1341,16 @@ fn empty_slab(g: &mut gpu::GpuRenderer, x: f32, y: &mut f32, w: f32, message: &s
 }
 
 /// 묶음 머리 한 줄 — 「제목 — 설명」 흐린 글자(목업 .group h2). 줄을 나아가게 한다.
-fn section(g: &mut gpu::GpuRenderer, x: f32, y: &mut f32, title: &str, subtitle: &str) {
-    let line = if subtitle.is_empty() {
-        title.to_string()
-    } else {
-        format!("{title} — {subtitle}")
-    };
-    text(g, x, *y + 6.0, &line, 11.5, theme::text_dim(), false);
-    *y += 32.0;
+/// 묶음 안 머리 — 이름 한 줄, 설명은 그 아래 폭에 맞춰 감싼다. 한 줄에 「이름 — 설명」을 이어 쓰던 때는
+/// 380px 패널 오른쪽 밖으로 넘쳐 설명 끝이 잘렸다.
+fn section(g: &mut gpu::GpuRenderer, x: f32, y: &mut f32, w: f32, title: &str, subtitle: &str) {
+    text(g, x, *y + 6.0, title, 11.5, theme::text(), false);
+    *y += 26.0;
+    for line in crate::native_settings::wrap_words(g, subtitle, w, 10.5) {
+        text(g, x, *y, &line, 10.5, theme::text_dim(), false);
+        *y += 16.0;
+    }
+    *y += 6.0;
 }
 
 /// 행 아래 얇은 구분선. 카드 채움 대신 이것으로 행을 가른다.
@@ -1596,10 +1646,13 @@ mod tests {
         state.details[3] = true;
         assert!(state.toggle(1));
         assert_eq!(state.open, None);
-        assert!(!state.toggle(4));
+        assert!(state.toggle(4));
+        assert!(state.toggle(4));
+        assert!(!state.toggle(5));
         assert!(state.details[3]);
         assert_eq!(ORDER[0], 2, "에이전트 켜기가 맨 위다");
-        assert_eq!(ORDER.iter().copied().collect::<std::collections::BTreeSet<_>>().len(), 4);
+        assert_eq!(ORDER[SECTIONS - 1], 4, "쓸 키 안내가 맨 끝이다");
+        assert_eq!(ORDER.iter().copied().collect::<std::collections::BTreeSet<_>>().len(), SECTIONS);
     }
 
     #[test]

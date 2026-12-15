@@ -4794,6 +4794,7 @@ impl SettingsInput {
 /// hit-testing. String-carrying variants (shell presets) keep this `Clone`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum SettingsAction {
+    CheckUpdates,
     DeviceAccount(native_settings::device_account::Action),
     PreferredAgent(&'static str),
     SummonMix(bool),

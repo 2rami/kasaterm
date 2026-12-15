@@ -1398,6 +1398,7 @@ impl App {
             SettingsAction::UiZoomDelta(d) => {
                 self.change_ui_zoom(d as f32 * 0.1);
             }
+            SettingsAction::CheckUpdates => self.check_for_updates_now(),
             SettingsAction::ResetScale => {
                 self.font_size = socket::DEFAULT_FONT_SIZE;
                 socket::write_setting("font_size", serde_json::json!(self.font_size));

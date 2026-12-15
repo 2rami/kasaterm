@@ -2489,6 +2489,19 @@ mod capture_tests {
     }
 }
 
+#[cfg(test)]
+mod pen_step_tests {
+    use super::pen_step;
+
+    #[test]
+    fn wide_glyphs_keep_the_face_advance_up_to_one_em() {
+        assert_eq!(pen_step('외', 17.3, 20.0), 17.3, "한글을 직접 싣는 UI 글꼴은 자기 폭");
+        assert_eq!(pen_step('외', 24.0, 20.0), 20.0, "고정폭 두 칸은 1em 으로");
+        assert_eq!(pen_step('외', 0.0, 20.0), 20.0, "전진 폭이 없으면 1em");
+        assert_eq!(pen_step('a', 9.4, 20.0), 9.4);
+    }
+}
+
 pub const ATLAS_SIZE: u32 = 2048;
 
 /// Glyph supersampling factor for a render scale. Below Retina the logical
@@ -2740,11 +2753,14 @@ pub fn cell_cols(text: &str) -> usize {
         .sum()
 }
 
-/// 비례 배치 글에서 글자 하나가 펜을 미는 거리(px) — 넓은 글자(CJK)는 전각 한 칸(1em) 고정이다. 글자마다 잉크 폭으로 좁히면
-/// 잉크가 좁은 글자 뒤는 붙고 넓은 글자 뒤는 떠서 낱말이 제멋대로 끊겨 보인다(「개인사이오닉」이 `개인사 이오 닉`).
+/// 비례 배치 글에서 글자 하나가 펜을 미는 거리(px). 넓은 글자(CJK)는 글꼴이 정한 전진 폭을 쓰되 전각 한 칸(1em)을 넘기지 않는다.
+/// 고정폭 얼굴은 한글에 두 칸(≈1.2em)을 주므로 1em 으로 줄인다. 한글을 직접 싣는 UI 글꼴은 자기 폭이 1em 보다 좁은데
+/// (Apple SD Gothic Neo 0.865em), 1em 으로 늘리면 글자마다 0.135em 이 벌어져 「외 형」처럼 읽혔다(2026-12-15).
+/// 글자마다 잉크 폭으로 좁히지는 않는다 — 잉크가 좁은 글자 뒤는 붙고 넓은 글자 뒤는 떠서 낱말이 끊겨 보인다
+/// (「개인사이오닉」이 `개인사 이오 닉`). 한글 글꼴은 음절마다 같은 전진 폭을 주므로 이 규칙은 고르게 남는다.
 pub fn pen_step(ch: char, advance: f32, size_px: f32) -> f32 {
     if is_wide_char(ch) {
-        size_px
+        if advance > 0.0 { advance.min(size_px) } else { size_px }
     } else {
         advance
     }

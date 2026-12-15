@@ -2908,9 +2908,18 @@ pub(crate) const NAV_GROUPS: [(usize, &str); 4] = [
     (0, "화면"), (1, "에이전트"), (3, "계정·기기"), (5, "앱"),
 ];
 const NAV_GROUP_H: f32 = 24.0;
+/// 둘째 묶음부터 머리 위에 더 띄우는 틈. 머리가 위 항목과 4px, 제 항목과 13px 떨어져 있어
+/// 이름이 위 묶음의 끝처럼 읽혔다(2026-12-15). 위 20 · 아래 9 로 제 묶음 쪽에 붙인다.
+const NAV_GROUP_GAP: f32 = 12.0;
+/// 머리 글자 윗변에서 그 묶음 첫 행까지.
+const NAV_GROUP_LABEL_LIFT: f32 = 20.0;
 
 fn nav_groups_before(index: usize) -> usize {
     NAV_GROUPS.iter().filter(|(start, _)| *start <= index).count()
+}
+
+fn nav_groups_height(groups: usize) -> f32 {
+    groups as f32 * NAV_GROUP_H + groups.saturating_sub(1) as f32 * NAV_GROUP_GAP
 }
 
 fn search_text(value: &str) -> String {
@@ -2941,7 +2950,7 @@ fn active_navigation_category(nav: &[SettingsCat], current: SettingsCat) -> Sett
 fn category_matches(cat: SettingsCat, query: &str) -> bool {
     let (title, _, detail) = category_meta(cat);
     let aliases = match cat {
-        SettingsCat::General | SettingsCat::Shell => "시작 폴더 경로 셸 shell cwd 파일 열기 저장 편집 general directory editor autosave",
+        SettingsCat::General | SettingsCat::Shell => "시작 폴더 경로 셸 shell cwd 파일 열기 저장 편집 판 버전 업데이트 새 판 general directory editor autosave version update",
         SettingsCat::Appearance => "색과 모양 테마 theme 색상 밝기 팔레트 모서리 다크 폰트 font 글꼴 커서 배율 크기 기기 아이콘 appearance color cursor scale",
         SettingsCat::Statusbar => "하단 상태줄 상태바 사용량 cpu 메모리 계정 표시 statusbar usage memory",
         SettingsCat::Weather => "날씨 비 물방울 프로세스바 애니메이션 움직임 투명도 weather rain motion",
@@ -2970,7 +2979,7 @@ fn navigation_layout(area: Rect, nav_width: f32, count: usize) -> NavigationLayo
     let close = (x + 12.0, y + (height - 46.0).max(0.0), nav_width - 24.0, 32.0_f32.min(height));
     let top = (y + 84.0).min(close.1);
     let viewport = (x, top, nav_width, (close.1 - 8.0 - top).max(0.0));
-    let groups_height = NAV_GROUPS.iter().filter(|(start, _)| *start < count).count() as f32 * NAV_GROUP_H;
+    let groups_height = nav_groups_height(NAV_GROUPS.iter().filter(|(start, _)| *start < count).count());
     let groups = count as f32 * 36.0 + groups_height <= viewport.3;
     let compact_h=crate::native_controls::COMPACT_HEIGHT;
     let compact_step=if count as f32*(compact_h+4.0)>viewport.3 && count as f32*(compact_h+2.0)<=viewport.3 {compact_h+2.0}else{compact_h+4.0};
@@ -2988,7 +2997,7 @@ fn navigation_row(layout: &NavigationLayout, index: usize, scroll: f32) -> Rect 
             layout.viewport.1 + (index / layout.columns) as f32 * layout.row_step - scroll,
             width, layout.row_height);
     }
-    let group_offset = if layout.groups { nav_groups_before(index) as f32 * NAV_GROUP_H } else { 0.0 };
+    let group_offset = if layout.groups { nav_groups_height(nav_groups_before(index)) } else { 0.0 };
     (layout.viewport.0 + 12.0,
         layout.viewport.1 + index as f32 * layout.row_step + group_offset - scroll,
         layout.viewport.2 - 24.0, layout.row_height)
@@ -3048,7 +3057,7 @@ pub(crate) fn paint(g: &mut gpu::GpuRenderer, snapshot: &Snapshot) -> PaintOutpu
     for (index, &cat) in nav.iter().enumerate() {
         let rect = navigation_row(&navigation, index, navigation_scroll);
         if let Some((_, group)) = NAV_GROUPS.iter().find(|(start, _)| *start == index).filter(|_| navigation.groups) {
-            draw_text(g, ax + 20.0, rect.1 - NAV_GROUP_H, group, 10.5, theme::text_mute(), false);
+            draw_text(g, ax + 20.0, rect.1 - NAV_GROUP_LABEL_LIFT, group, 10.5, theme::text_mute(), false);
         }
         let (mut label, icon, _) = category_meta(cat);
         if compact {
@@ -3397,6 +3406,7 @@ fn paint_general(
     w: f32,
 ) {
     *y += 6.0;
+    version_row(g, s, hits, x, y, w);
     choice_row(
         g,
         s,
@@ -3755,6 +3765,7 @@ fn paint_appearance_details(
         SettingsAction::FontSizeDelta(-1),
         SettingsAction::FontSizeDelta(1),
     );
+    terminal_font_specimen(g, x, y, w, s.font_size);
     // 크롬 글꼴. 터미널 격자와 별개다 — 격자는 고정폭이어야 하지만 탭·설정·상태줄은
     // 산세리프가 더 잘 읽힌다. 바로 먹고 재시작이 필요 없다.
     dropdown_row(
@@ -6748,6 +6759,34 @@ fn choice_row_with_id<T: AsRef<str>>(
     });
 }
 
+/// 지금 판과 업데이트 확인 — 하단바 「기기 · 업데이트」 와 같은 동작이다. 설정에서 판을 찾는 사람이 하단바 칸까지 알 필요가 없게.
+fn version_row(g: &mut gpu::GpuRenderer, s: &Snapshot, hits: &mut Vec<Hit>, x: f32, y: &mut f32, w: f32) {
+    let label = "업데이트 확인";
+    let button_w = crate::native_controls::button_width(g, label, CTL_H, false).min(w);
+    let current = format!("v{}{}", crate::version::CURRENT, if crate::version::is_local_build() { " · 개발 빌드" } else { "" });
+    flat_row(g, x, *y, w, "kasaterm 판", &current, (w - button_w - 12.0).max(0.0));
+    button(g, s, hits, (x + w - button_w, *y + (ROW_H - CTL_H) / 2.0, button_w, CTL_H), label,
+        Target::Setting(SettingsAction::CheckUpdates), false);
+    *y += ROW_H;
+}
+
+/// 터미널 글꼴 견본 — 글꼴·크기를 고르며 헷갈리는 글자(0O 1lI)와 한글 폭을 바로 본다. 위 미리보기는 셸을 열어야
+/// 글자가 보여서, 글꼴 줄 바로 아래에 터미널 바탕·글자색으로 한 줄을 둔다.
+fn terminal_font_specimen(g: &mut gpu::GpuRenderer, x: f32, y: &mut f32, w: f32, font_size: f32) {
+    let size = font_size.clamp(11.0, 18.0);
+    let line_h = (size * 1.45).round();
+    let lines = ["kasaterm ~/repo $ git status", "0O 1lI {}[] => != ~ 가나다 한글 폭"];
+    let rect = (x, *y + 8.0, w, line_h * lines.len() as f32 + 20.0);
+    let _app = theme::without_settings_layer();
+    crate::native_controls::panel(g, rect, theme::pane_bg());
+    let ink = theme::enforce_min_contrast(theme::fg(), theme::pane_bg());
+    for (index, line) in lines.iter().enumerate() {
+        let opts = gpu::DrawOpts { font_size: size, color: ink, bold: false, italic: false };
+        g.draw_terminal_text(rect.0 + 14.0, rect.1 + 10.0 + index as f32 * line_h, line, opts, rect.0 + rect.2 - 10.0);
+    }
+    *y = rect.1 + rect.3 + 8.0;
+}
+
 /// 칩·카드 묶음 위의 이름. 위 행의 밑줄에서 한 칸 띄운다.
 fn row_label(g: &mut gpu::GpuRenderer, x: f32, y: &mut f32, label: &str) {
     *y += 10.0;
@@ -7983,7 +8022,7 @@ mod navigation_layout_tests {
         assert!(layout.groups);
         assert_eq!(layout.row_height, 32.0);
         for (start, _) in super::NAV_GROUPS.iter().skip(1) {
-            assert_eq!(navigation_row(&layout, *start, 0.0).1 - navigation_row(&layout, start - 1, 0.0).1, 60.0);
+            assert_eq!(navigation_row(&layout, *start, 0.0).1 - navigation_row(&layout, start - 1, 0.0).1, 72.0);
             assert_eq!(navigation_row(&layout, start + 1, 0.0).1 - navigation_row(&layout, *start, 0.0).1, 36.0);
         }
     }
@@ -7995,7 +8034,7 @@ mod navigation_layout_tests {
         let starts: Vec<SettingsCat> = super::NAV_GROUPS.iter().map(|(start, _)| nav[*start]).collect();
         assert_eq!(starts, [SettingsCat::Appearance, SettingsCat::Claude, SettingsCat::Accounts, SettingsCat::General]);
         let layout = navigation_layout((0.0, 36.0, 1000.0, 900.0), 200.0, nav.len());
-        assert_eq!(layout.content_height, nav.len() as f32 * 36.0 + 96.0);
+        assert_eq!(layout.content_height, nav.len() as f32 * 36.0 + 132.0);
     }
 }
 
