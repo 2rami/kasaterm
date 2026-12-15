@@ -1366,7 +1366,7 @@ impl App {
         };
         let home_window = self.window_of_pane(pane_id).unwrap_or(self.active_window);
         // 꺼낸 창은 탭이 보이던 pane 칸수를 그대로 담는다.
-        let want_cells = self.leaf_cells_of(pane_id);
+        let want_cells = self.pane_cells(pane_id);
         {
             let mut ws = self.ws.lock().unwrap();
             // 들어올리기 — drop_tab_into_body 1단계와 같은 active 보정.
@@ -1407,15 +1407,6 @@ impl App {
         }
     }
 
-    /// 트리에서 이 leaf 가 지금 차지한 칸수(줌 반영). 트리에서 빼기 **전에** 재야 한다.
-    fn leaf_cells_of(&self, pane_id: &str) -> Option<(u16, u16)> {
-        let (cols, rows) = self.window_cells();
-        self.effective_leaf_rects(cols, rows)
-            .into_iter()
-            .find(|(id, ..)| id == pane_id)
-            .map(|(_, _, _, w, h)| (w, h))
-    }
-
     /// `pane_id` 터미널 pane 을 별도창으로 undock. `remove_pane` 은 쓰지 않는다 —
     /// 그건 `self.pty.remove` 로 세션까지 죽인다. 트리에서 leaf 만 빼고
     /// `self.pty`·`ws.panes` 는 유지해, PtySession 이 살아 있고 그 셀 그리드를
@@ -1447,7 +1438,7 @@ impl App {
             return;
         }
         // 지금 이 pane 이 차지한 칸수 — leaf 를 빼기 전에.
-        let want_cells = self.leaf_cells_of(pane_id);
+        let want_cells = self.pane_cells(pane_id);
         if self.zoomed_pane.as_deref() == Some(pane_id) {
             self.zoomed_pane = None;
         }

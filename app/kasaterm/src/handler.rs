@@ -3703,16 +3703,7 @@ impl ApplicationHandler<UserEvent> for App {
                                 g.resize(size.width, size.height);
                             }
                         }
-                        let (cols, rows) = self.window_cells();
-                        if (cols, rows) != self.last_resized_cells {
-                            self.last_resized_cells = (cols, rows);
-                            // Reshape the PTY on every cell-boundary crossing
-                            // during a live drag. The (cols,rows) guard above
-                            // already coalesces sub-cell pixel moves, so the
-                            // shell reflows the instant the integer grid grows
-                            // — no throttle, the divider path does the same.
-                            self.resize_backend(cols, rows);
-                        }
+                        self.resize_window_backend();
                         self.chrome_dirty = true;
                         self.render_frame();
                     });
@@ -3725,11 +3716,7 @@ impl ApplicationHandler<UserEvent> for App {
                             g.resize(size.width, size.height);
                         }
                     }
-                    let (cols, rows) = self.window_cells();
-                    if (cols, rows) != self.last_resized_cells {
-                        self.last_resized_cells = (cols, rows);
-                        self.resize_backend(cols, rows);
-                    }
+                    self.resize_window_backend();
                     self.chrome_dirty = true;
                     self.render_frame();
                 });
@@ -4144,18 +4131,7 @@ impl ApplicationHandler<UserEvent> for App {
                 //      get truncated before the user sees them
                 if let Some((path, dir)) = self.resize_drag.clone() {
                     let (cols, rows) = self.window_cells();
-                    let pad = WINDOW_PADDING + self.effective_sidebar_w();
-                    let pos = match dir {
-                        kasa_pty::SplitDir::Horizontal => {
-                            (((self.cursor_px.0 - pad) / self.cell.w.max(1.0)).round() as i32)
-                                .clamp(0, cols as i32) as u16
-                        }
-                        kasa_pty::SplitDir::Vertical => {
-                            (((self.cursor_px.1 - TITLE_HEIGHT) / self.cell.h.max(1.0)).round()
-                                as i32)
-                                .clamp(0, rows as i32) as u16
-                        }
-                    };
+                    let pos = self.pane_area().divider_position((cols, rows), dir, self.cursor_px);
                     if Some(pos) != self.last_divider_pos {
                         if let Some(tree) = self.pty_layout.as_mut() {
                             tree.resize_divider(&path, pos, cols, rows);
@@ -4644,41 +4620,11 @@ impl ApplicationHandler<UserEvent> for App {
                     }
                     return;
                 }
-                // 헤더 띠 우클릭 → ⋮ 메뉴. 헤더가 생기면 hover ⋮ 핸들이 사라져
-                // (중복 진입점 제거) 상단바 토글로 되돌아갈 입구가 통째로 없었다
-                // (2026-08-13 지적) — 헤더 자신이 그 메뉴의 진입점이 된다.
-                // 헤더 없는 pane 은 기존 hover ⋮ 가 있으니 여기서 안 잡는다.
-                // `header_at_px` 를 안 쓰는 이유: 분할이 아니면 무조건 None 이라
-                // 홀로 있는 pane 에 ⋮ 로 켠 헤더가 안 잡힌다 — has_header() 로
-                // 실제 그려진 헤더만 가른다.
-                let hdr_hit = {
-                    let (cols, rows) = self.window_cells();
-                    let pad = WINDOW_PADDING + self.effective_sidebar_w();
-                    self.effective_leaf_rects(cols, rows)
-                        .into_iter()
-                        .find(|(_, rx, ry, rw, _)| {
-                            let bx = pad + *rx as f32 * self.cell.w;
-                            let by = TITLE_HEIGHT + *ry as f32 * self.cell.h;
-                            let bw = *rw as f32 * self.cell.w;
-                            cx >= bx && cx <= bx + bw && cy >= by && cy <= by + PANE_HEADER_HEIGHT
-                        })
-                        .map(|(id, ..)| id)
-                };
-                if let Some(pid) = hdr_hit {
-                    let headered = self
-                        .ws
-                        .lock()
-                        .unwrap()
-                        .panes
-                        .get(&pid)
-                        .is_some_and(|p| p.has_header());
-                    if headered {
-                        self.focus_pane(&pid);
-                        self.handle_menu = Some(pid);
-                        self.chrome_dirty = true;
-                        window.request_redraw();
-                        return;
-                    }
+                if let Some(pid) = self.pane_header_at_px(cx, cy) {
+                    self.focus_pane(&pid);
+                    self.handle_menu = Some(pid);
+                    self.chrome_dirty = true;
+                    window.request_redraw();
                 }
             }
             // Middle-click → close the tab under the cursor: in-pane tab pill
@@ -6577,21 +6523,7 @@ impl ApplicationHandler<UserEvent> for App {
                             // divider at a stale pos. Re-derive from the
                             // current cursor and apply once authoritatively.
                             let (cols, rows) = self.window_cells();
-                            let pad = WINDOW_PADDING + self.effective_sidebar_w();
-                            let pos = match dir {
-                                kasa_pty::SplitDir::Horizontal => {
-                                    (((self.cursor_px.0 - pad) / self.cell.w.max(1.0)).round()
-                                        as i32)
-                                        .clamp(0, cols as i32)
-                                        as u16
-                                }
-                                kasa_pty::SplitDir::Vertical => {
-                                    (((self.cursor_px.1 - TITLE_HEIGHT) / self.cell.h.max(1.0))
-                                        .round() as i32)
-                                        .clamp(0, rows as i32)
-                                        as u16
-                                }
-                            };
+                            let pos = self.pane_area().divider_position((cols, rows), dir, self.cursor_px);
                             if let Some(tree) = self.pty_layout.as_mut() {
                                 tree.resize_divider(&path, pos, cols, rows);
                             }
@@ -7174,11 +7106,7 @@ impl ApplicationHandler<UserEvent> for App {
                             g.resize(size.width, size.height);
                         }
                     }
-                    let (cols, rows) = self.window_cells();
-                    if (cols, rows) != self.last_resized_cells {
-                        self.last_resized_cells = (cols, rows);
-                        self.resize_backend(cols, rows);
-                    }
+                    self.resize_window_backend();
                     self.chrome_dirty = true;
                     self.render_frame();
                 });

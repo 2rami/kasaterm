@@ -45,6 +45,7 @@ mod preview_frame;
 // claude 한도 초기화권 — 잔량 읽기와 쓰는 페이지 열기.
 mod limit_reset;
 mod layout;
+mod pane_geometry;
 mod pane_options;
 mod pane_program;
 mod pane_tabs;
@@ -596,17 +597,7 @@ fn file_icon(name: &str) -> Option<&'static str> {
 /// `▀▄▌▐` characters) read as squares instead of tall rectangles. The
 /// earlier 1.3 stretched cells to 1:3 and made the sprite look
 /// elongated next to Ghostty / iTerm2.
-/// Logical-pixel padding between the window edge and the cell grid on
-/// every side. Mirrors what Terminal.app / Ghostty give the content so
-/// text doesn't jam against the chrome. Must match `render_frame`'s
-/// origin and `px_to_pane_cell`'s offset.
-const WINDOW_PADDING: f32 = 0.0;
-/// Logical-pixel height of the custom chrome strip that sits above the
-/// cell grid (traffic light row + future tab bar). macOS's traffic
-/// light buttons end around y ≈ 28 in logical units, so 38 leaves a
-/// few pixels of breathing room. Cells start at y = TITLE_HEIGHT (not
-/// at WINDOW_PADDING) so the title strip is fully clear of glyph
-/// drawing.
+/// Logical height of the window chrome above the pane cards.
 const TITLE_HEIGHT: f32 = 36.0;
 /// Width of the macOS traffic-light cluster (close/min/zoom) measured
 /// from the window's left edge. Mouse events inside this rectangle are
@@ -643,7 +634,6 @@ const ACTIVE_ACCENT_STROKE: f32 = 2.0;
 /// so the layout doesn't reflow when a second tab appears.
 // Warp-style narrow vertical tab strip on the left, one tab per window
 // in the current session. Logical px (the renderer multiplies by scale).
-// Every `col`/`origin_x` calc already adds `WINDOW_PADDING + SIDEBAR_W`,
 // so bumping this off 0 shifts the whole cell grid right automatically.
 // 240 — 목록 줄이 「이름 · 지금 일」과 사정 한 줄의 두 줄이라 200 에서는 지금 일이 거의 다 잘렸다.
 const SIDEBAR_W: f32 = 240.0;
@@ -5605,14 +5595,11 @@ struct App {
     sidebar_w_logical: f32,
     /// In-flight sidebar resize drag — `(start_cursor_x, start_width)`.
     sidebar_resize: Option<(f32, f32)>,
-    /// Cell grid size last published to the PTY backend by the window-resize
-    /// path. Live-resize fires Resized at ~60Hz with pixel-granular sizes,
-    /// but only crosses a cell boundary every 16-32px — without this guard
-    /// we re-shape every pane PTY (alacritty Term::resize + SIGWINCH) and
-    /// re-publish layout on every wiggle of the pointer.
+    /// The base grid can stay fixed while an edge card gains a cell.
+    /// Republish split geometry only when the base grid changes.
     last_resized_cells: (u16, u16),
-    /// `window_cells` 가 보이는 창에서 마지막으로 잰 칸 — 최소화된 동안 이 값을 쓴다(`layout::kept_cells`).
-    window_cells_seen: std::cell::Cell<(u16, u16)>,
+    /// Preserve the last viewport while the OS reports a minimized window.
+    pane_area_seen: std::cell::Cell<Option<pane_geometry::PaneArea>>,
     /// During a macOS live-resize we deliberately do NOT call surface.configure
     /// or render — the CAMetalLayer keeps its old IOSurface and gravity=topLeft
     /// anchors it to the top-left while AppKit stretches the layer bounds
@@ -6402,7 +6389,7 @@ impl App {
             sidebar_w_logical: ui.sidebar_w.unwrap_or(SIDEBAR_W),
             sidebar_resize: None,
             last_resized_cells: (0, 0),
-            window_cells_seen: std::cell::Cell::new((0, 0)),
+            pane_area_seen: std::cell::Cell::new(None),
             pending_resize: None,
             mouse_forward_pane: None,
             mouse_forward_cell: None,

@@ -334,30 +334,12 @@ impl App {
             .unwrap_or(1.0);
         let snap = {
             let ws = self.ws.lock().unwrap();
-            // Active pane's top-left in cell units. When the workspace is
-            // split the cursor/preedit overlay must anchor to THIS pane,
-            // not the global origin (which is the left/top pane).
-            //
-            // 원점은 **실제로 그린 rect**(effective_leaf_rects)에서 온다 —
-            // ws.layout 의 split 좌표는 줌을 모르기 때문이다. 줌한 pane 은 원래
-            // 자리가 아니라 작업영역 한가운데 들여 그려지므로, split 좌표를 쓰면
-            // 커서·조합 오버레이만 옛 자리에 남아 화면 어딘가로 사라진다.
-            // (아래쪽 pane 을 줌하면 예전에도 어긋났고, inset 이 생기며 항상
-            // 드러났다.) leaf_rects 의 id 는 이미 `%n` 꼴이라 변환이 없다.
-            let (gcols, grows) = self.window_cells();
-            let pane_origin = ws
-                .active_pane
-                .as_ref()
-                .and_then(|aid| {
-                    self.effective_leaf_rects(gcols, grows)
-                        .into_iter()
-                        .find(|(id, ..)| id == aid)
-                        .map(|(_, x, y, _, _)| (x, y))
-                })
-                .unwrap_or((0u16, 0u16));
-            ws.active_pane.clone().and_then(|id| {
-                ws.panes.get(&id).map(|pane| {
-                    let tab_pid = ws.active_tab_pid(&id);
+            let leaves = self.effective_leaf_rects(&ws);
+            ws.active_pane.as_ref().and_then(|id| {
+                ws.panes.get(id).and_then(|pane| {
+                    let (_, card) = leaves.iter().find(|(visible, _)| visible == id)?;
+                    let body = self.pane_body_rect(*card, pane.header_px());
+                    let tab_pid = ws.active_tab_pid(id);
                     let cursor_color = ws
                         .pane_character
                         .get(&tab_pid)
@@ -389,9 +371,9 @@ impl App {
                         ),
                         None => (0, 0, false, 80, 1),
                     };
-                    let shift = self.pane_view_shift.get(&id);
+                    let shift = self.pane_view_shift.get(id);
                     // 대화로 보는 칸은 바닥을 그 칸 폭으로 다시 지어 원본 커서가 다른 칸에 선다(chat_view.rs).
-                    let chat = self.chat_view_cursor(&id);
+                    let chat = self.chat_view_cursor(id);
                     let position = match &chat {
                         Some((at, _)) => *at,
                         None => shift.map(|view| view.display_pos(raw_row as usize, raw_col as usize))
@@ -399,7 +381,8 @@ impl App {
                     };
                     let (cur_row, cur_col) = position.map(|(row, col)| (row as u16, col as u16))
                         .unwrap_or((0, 0));
-                    let cur_vis = source_vis && position.is_some();
+                    let (fit_cols, fit_rows) = body.grid((self.cell.w, self.cell.h), pane_font_scale);
+                    let cur_vis = source_vis && position.is_some() && cur_col < fit_cols && cur_row < fit_rows;
                     let cols = match chat {
                         Some((_, width)) => width.min(u16::MAX as usize) as u16,
                         None => shift.and_then(|view| view.projection.as_ref())
@@ -418,7 +401,7 @@ impl App {
                     // 따로 그리므로 같은 글자가 두 군데 보인다(사용자: "입력이
                     // 동시에 되고"). 터미널 오버레이는 터미널일 때만 그린다.
                     let (display, prow, pcol) = match &commit_overlay {
-                        _ if pane.term().is_none() || position.is_none() => (String::new(), base_row, base_col),
+                        _ if pane.term().is_none() || cur_col >= fit_cols || cur_row >= fit_rows || position.is_none() => (String::new(), base_row, base_col),
                         Some((ctext, before, owner))
                             if active_surface.as_deref() == Some(owner.as_str())
                                 && *before == (raw_row, raw_col) =>
@@ -427,7 +410,7 @@ impl App {
                         }
                         _ => (preedit_text.clone(), base_row, base_col),
                     };
-                    (
+                    Some((
                         cur_row,
                         cur_col,
                         cur_vis,
@@ -436,12 +419,11 @@ impl App {
                         prow,
                         pcol,
                         display,
-                        pane_origin.0,
-                        pane_origin.1,
-                        pane.header_px(),
+                        body.x,
+                        body.y,
                         cursor_color,
                         pane.term().and_then(|t| t.cursor_style),
-                    )
+                    ))
                 })
             })
         };
@@ -456,7 +438,6 @@ impl App {
             preedit,
             pane_x,
             pane_y,
-            header_shift,
             cursor_color,
             requested_style,
         ) = snap.unwrap_or((
@@ -468,28 +449,16 @@ impl App {
             0,
             0,
             preedit_text.clone(),
-            0,
-            0,
+            0.0,
             0.0,
             theme::cursor(),
             None,
         ));
-        // When split OR any pane is multi-tab, every pane body is pushed
-        // down by its header band. The cursor / preedit / selection
-        // overlays anchor off the same origin as the cells, so they must
-        // apply the identical shift — otherwise the cursor floats up into
-        // the header row (which is exactly what made it appear one line
-        // above the actual prompt after a cross-pane tab drop).
-        // header_shift = active pane 의 header_px(snap 에서 가져옴). 헤더 있는
-        // pane 은 커서/조합(IME)/선택 오버레이도 셀과 똑같이 헤더만큼 내려간다.
         GpuOverlay {
             cell_w: self.cell.w,
             cell_h: self.cell.h,
-            pad_x: WINDOW_PADDING
-                + self.effective_sidebar_w()
-                + pane_x as f32 * self.cell.w
-                + f32::from(self.pane_options.padding_x),
-            pad_y: TITLE_HEIGHT + pane_y as f32 * self.cell.h + header_shift + f32::from(self.pane_options.padding_y),
+            pad_x: pane_x,
+            pad_y: pane_y,
             cursor_row,
             cursor_col,
             cursor_w,
@@ -585,12 +554,7 @@ impl App {
         let crop = if pane.is_empty() {
             None
         } else {
-            let (gcols, grows) = self.window_cells();
-            let Some((_, cx, cy, cw, ch)) = self
-                .effective_leaf_rects(gcols, grows)
-                .into_iter()
-                .find(|(id, ..)| id == pane)
-            else {
+            let Some(card) = self.visible_pane_rect(pane) else {
                 // 줌 중이면 가려진 pane 은 rect 가 아예 없다. 「없는 pane」과 구분해
                 // 답해야 부른 쪽이 줌을 풀 생각을 한다.
                 let zoomed = self.live_zoom().is_some();
@@ -611,11 +575,8 @@ impl App {
                 return;
             };
             let s = self.effective_scale();
-            let px = (WINDOW_PADDING + self.effective_sidebar_w() + cx as f32 * self.cell.w) * s;
-            let py = (TITLE_HEIGHT + cy as f32 * self.cell.h) * s;
-            let pw = (cw as f32 * self.cell.w * s).round().max(1.0) as u32;
-            let ph = (ch as f32 * self.cell.h * s).round().max(1.0) as u32;
-            Some((px.max(0.0) as u32, py.max(0.0) as u32, pw, ph))
+            Some(((card.x * s).round() as u32, (card.y * s).round() as u32,
+                  (card.w * s).round().max(1.0) as u32, (card.h * s).round().max(1.0) as u32))
         };
         let path = path.unwrap_or_else(|| {
             let name = if pane.is_empty() {
@@ -795,8 +756,6 @@ impl App {
         // it doesn't re-enter it. None when the cursor isn't over a link.
         let hovered_link = crate::links::click_modifier(self.modifiers)
             .then(|| self.link_hit(self.cursor_px.0, self.cursor_px.1)).flatten();
-        let cell_w_px = self.cell.w * scale;
-        let cell_h_px = self.cell.h * scale;
         // Snapshot per-pane cell grids while we hold the workspace
         // lock so the render call below can run without re-locking
         // (matches the sugarloaf path's design).
@@ -833,7 +792,6 @@ impl App {
             w: f32,
             /// Full pane box height (header + body) in logical px, used
             /// to draw the divider / active-focus ring around the pane.
-            box_h: f32,
             label: String,
             is_active: bool,
             color: Option<[u8; 4]>,
@@ -885,31 +843,14 @@ impl App {
             /// 헤더에서는 지금 고른 두 값을 짧게 보인다.
             codex_status: Option<String>,
         }
-        // Captured once so the &mut self.gpu block below (which can't
-        // re-borrow &self) can still see the collapsed/expanded width.
-        // `sidebar_w` = full left chrome (tabs + tree) for the cell-grid
-        // origin; the tab strip and tree column have their own widths so
-        // each paints into its own band.
-        let sidebar_w = self.effective_sidebar_w();
         let tab_strip_w = self.tab_strip_w();
         let tree_col_x = self.file_tree_col_x();
         let tree_col_w = self.file_tree_col_w();
-        // Right column geometry (logical px), captured before the &mut self.gpu
-        // block (which can't re-borrow &self). `git_reserve` is what the
-        // rightmost pane's stretch must leave free on the right: the column plus
-        // one window padding, or 0 when the column is hidden (so the pane keeps
-        // hugging the edge).
         let git_col_w = self.git_col_w();
         let side_column_covers_workspace = self.side_column_covers_workspace();
         let git_col_x = (win_px.0 / scale - git_col_w).max(0.0);
         let git_col_bg = theme::side_panel_bg();
         let tree_col_bg = theme::panel_bg();
-        let reserved_column = self.effective_right_chrome_w();
-        let git_reserve = if reserved_column > 0.0 {
-            reserved_column + WINDOW_PADDING
-        } else {
-            0.0
-        };
         // 폴러가 내용을 바꿨을 때만 사본을 뜬다 — 커밋 그래프 200개와 파일 목록을 장마다 복사·해제했다(2026-11-18 표본).
         let git_view = match self.git.col_data.try_lock() {
             Ok(data) => match self.git.col_frame.as_ref().filter(|seen| ***seen == *data) {
@@ -933,8 +874,6 @@ impl App {
             }
             set.into_iter().collect()
         } else { Vec::new() };
-        let pad_px = (WINDOW_PADDING + sidebar_w) * scale;
-        let title_px = TITLE_HEIGHT * scale;
         // Per-pane font multipliers (keyed by pty/leaf id), so each pane's
         // glyphs can be sized independently of the shared base cell.
         let mut pane_scales = self.pane_font_scales.clone();
@@ -1041,66 +980,7 @@ impl App {
         ) = {
             let ws = self.ws.lock().unwrap();
             let active_id = ws.active_pane.clone();
-            // Total grid rows/cols — used to detect the bottom-row / right-col
-            // pane so it can stretch to the window's true edge (window_cells
-            // floors both, leaving a sub-cell remainder otherwise).
-            let (grid_cols, grid_rows) = self.window_cells();
-            // tmux-style zoom: render only the zoomed pane, filling the grid and
-            // hiding the rest. Skips when the zoomed pane isn't in this window's
-            // map (closed / moved out) so no phantom paints.
-            let zoom_leaves: Option<Vec<(String, u16, u16, u16, u16)>> =
-                match self.live_zoom().filter(|z| ws.panes.contains_key(*z)) {
-                    Some(z) => {
-                        // 사방을 들여 「떠 있는 카드」로 — inset 규칙은
-                        // effective_leaf_rects(PTY resize·히트테스트)와 같은
-                        // 함수를 써야 그린 칸과 PTY 가 어긋나지 않는다.
-                        let (ix, iy) = self.zoom_inset_cells(grid_cols, grid_rows);
-                        Some(vec![(
-                            z.to_string(),
-                            ix,
-                            iy,
-                            grid_cols - ix * 2,
-                            grid_rows - iy * 2,
-                        )])
-                    }
-                    _ => None,
-                };
-            let leaves: Vec<(String, u16, u16, u16, u16)> = if let Some(z) = zoom_leaves {
-                z
-            } else if let Some(layout) = ws.layout.as_ref() {
-                layout
-                    .leaves()
-                    .into_iter()
-                    .filter_map(|n| match n {
-                        Layout::Pane { id, x, y, w, h } => Some((format!("%{id}"), *x, *y, *w, *h)),
-                        _ => None,
-                    })
-                    .collect()
-            } else {
-                // Single-pane fallback (no split tree). `ws.panes` holds EVERY
-                // window's pane (a session shares one pane map across its
-                // windows), so an arbitrary entry would draw another
-                // window's/session's pane here — the dead-pane "resurrection"
-                // in an emptied window. Honor ONLY the active pane; if it's
-                // unset/gone, draw nothing and let the next State broadcast set
-                // the right one. Never fall back to an arbitrary HashMap entry.
-                let active = active_id
-                    .as_ref()
-                    .filter(|id| ws.panes.contains_key(*id))
-                    .cloned();
-                match active {
-                    Some(id) => vec![(id, 0, 0, 0, 0)],
-                    None => Vec::new(),
-                }
-            };
-            // Header bar when split OR when any pane carries multiple tabs.
-            // A lone pane with a single tab stays header-less so the first
-            // session reads as a plain terminal; but a lone pane with two or
-            // more tabs (after a cross-pane drag, or a +button add) MUST
-            // keep its strip so the tabs stay reachable.
-            // ghostty식: 상시 헤더 띠 폐기 → 셀 시프트 0, 헤더 paint 없음.
-            // 비활성 pane dim(흐림)만 split 여부로 유지. pane 컨트롤은
-            // hover ⋮ 핸들로 이관(Phase 2~4).
+            let leaves = self.effective_leaf_rects(&ws);
             let is_split = leaves.len() > 1;
             let mut slots = Vec::new();
             let mut headers = Vec::new();
@@ -1123,64 +1003,26 @@ impl App {
             for (id, ..) in &leaves {
                 pane_scales.insert(id.clone(), self.pane_display_scale(&ws, id));
             }
-            for (id, x_cells, y_cells, w_cells, h_cells) in leaves {
+            for (id, card) in leaves {
                 let Some(pane) = ws.panes.get(&id) else {
                     continue;
                 };
-                // pane.cells already holds the correct view: the PTY
-                // backend snapshots through alacritty's display_offset,
-                // so a scrolled-up frame arrives here pre-composed with
-                // real scrollback (scroll-region TUIs included). Just
-                // normalise each row to the current width so the GPU
-                // pipeline emits exactly `cols` cells per row.
-                // During a divider drag we DEFER the PTY reshape (SIGWINCH +
-                // shell repaint is what causes the flicker), so the PTY's
-                // reported cols/rows are stale. Clip the rendered cells to
-                // the layout's CURRENT pane rect — overflow gets dropped at
-                // the new edge instead of bleeding into the neighbouring
-                // pane. After release, the final resize_backend lets the
-                // shell catch up and the clip is a no-op.
-                //
-                // Single-pane fallback path (no layout tree yet) passes
-                // (0,0,0,0) as a placeholder. A mirror must use the full local
-                // window in that case, never the source terminal dimensions.
+                if card.w <= 0.0 || card.h <= 0.0 {
+                    continue;
+                }
+                let body = self.pane_body_rect(card, pane.header_px());
+                let (body_left, body_top, bw, bh) = body.tuple();
+                let pane_font_scale = pane_scales.get(&id).copied().unwrap_or(1.0);
+                let (cols, rows) = body.grid((self.cell.w, self.cell.h), pane_font_scale);
+                let (layout_cols, layout_rows) = (usize::from(cols), usize::from(rows));
                 let pty_cols = pane.term().map_or(1, |t| t.cols).max(1) as usize;
                 let pty_rows = pane.term().map_or(0, |t| t.cells.len());
                 let independent_view = kasa_remote::remote::is_view_pane(&ws.active_tab_pid(&id));
-                let (cols_now, rows_now) = if !independent_view && (w_cells == 0 || h_cells == 0) {
-                    (pty_cols, pty_rows)
+                // During a resize the PTY snapshot may be one frame behind the card.
+                let (cols_now, rows_now) = if independent_view && self.mirror_source_fit(&ws, &id).is_none() {
+                    (layout_cols.max(2), layout_rows.max(1))
                 } else {
-                    // Mirror resize_backend EXACTLY: pane box in base-grid px,
-                    // minus real insets/header, divided by the ZOOMED cell.
-                    // The clip has to land on the same count the PTY was sized
-                    // to, or a zoomed-out pane (more cols/rows in the PTY) gets
-                    // truncated back to the base-grid count and the TUI's
-                    // layout tears.
-                    let fs = pane_scales
-                        .get(id.as_str())
-                        .copied()
-                        .unwrap_or(1.0);
-                    let cw = self.cell.w.max(1.0);
-                    let ch = self.cell.h.max(1.0);
-                    let scaled_cw = cw * fs;
-                    let scaled_ch = ch * fs;
-                    let header_px_now = pane.header_px();
-                    let local_w = if w_cells == 0 { grid_cols } else { w_cells };
-                    let local_h = if h_cells == 0 { grid_rows } else { h_cells };
-                    let usable_w = (local_w as f32 * cw - 2.0 * f32::from(self.pane_options.padding_x)).max(scaled_cw);
-                    let usable_h =
-                        (local_h as f32 * ch - header_px_now - 2.0 * f32::from(self.pane_options.padding_y))
-                            .max(scaled_ch);
-                    let layout_cols = (usable_w / scaled_cw).floor() as usize;
-                    let layout_rows = (usable_h / scaled_ch).floor() as usize;
-                    if independent_view && self.mirror_source_fit(&ws, &id).is_some() {
-                        // 원본 격자 그대로 키워 맞춘 거울은 다시 접지 않는다 — 남는 자리는 칸 여백이다.
-                        (layout_cols.min(pty_cols).max(2), layout_rows.min(pty_rows).max(1))
-                    } else if independent_view {
-                        (layout_cols.max(2), layout_rows.max(1))
-                    } else {
-                        (layout_cols.min(pty_cols).max(1), layout_rows.min(pty_rows))
-                    }
+                    (layout_cols.min(pty_cols).max(1), layout_rows.min(pty_rows))
                 };
                 // Image/markdown panes carry no PTY grid; an empty rows vec
                 // makes draw_cells a no-op and the content (texture or laid-out
@@ -1235,19 +1077,7 @@ impl App {
                             .map(|d| (d.clone(), m.diff_peek)),
                     )
                 });
-                let header_shift_px = pane.header_px() * scale;
-                let header_shift_logical = pane.header_px();
-                let origin_px = (
-                    pad_px + x_cells as f32 * cell_w_px + f32::from(self.pane_options.padding_x) * scale,
-                    title_px + y_cells as f32 * cell_h_px + header_shift_px + f32::from(self.pane_options.padding_y) * scale,
-                );
-                let body_left =
-                    WINDOW_PADDING + sidebar_w + x_cells as f32 * self.cell.w + f32::from(self.pane_options.padding_x);
-                let body_top = TITLE_HEIGHT
-                    + y_cells as f32 * self.cell.h
-                    + header_shift_logical
-                    + f32::from(self.pane_options.padding_y);
-                let pane_font_scale = pane_scales.get(id.as_str()).copied().unwrap_or(1.0);
+                let origin_px = (body_left * scale, body_top * scale);
                 // 대화로 보는 학생 pane — 위는 기록에서 편 classic 꼴 대화, 아래는 진짜 화면 바닥(chat_view.rs).
                 // 터미널과 같은 합성기를 지나 학생 얼굴·상태줄·입력칸 꾸밈이 그대로 얹힌다.
                 let chat_frame = self.chat_frame(&ws, pane, &id, cols_now, rows_now);
@@ -1342,74 +1172,7 @@ impl App {
                         self.selection
                     },
                 });
-                // Body box (header band excluded, inset by the same
-                // PANE_INNER margins the cell grid uses) in logical px.
-                // Bottom-row stretch mirrors the header's box_h so the
-                // content fills to the window edge with no seam.
-                // Computed for EVERY pane (not just image/md) — in-pane
-                // WebViews need it too.
-                let bx = WINDOW_PADDING + sidebar_w + x_cells as f32 * self.cell.w + f32::from(self.pane_options.padding_x);
-                let by = TITLE_HEIGHT
-                    + y_cells as f32 * self.cell.h
-                    + header_shift_logical
-                    + f32::from(self.pane_options.padding_y);
-                // A single un-split pane reports 0 cells (the layout tree has no
-                // split to divide by). The cell-grid clip above already falls
-                // back to the full window in that case; mirror it here, or the
-                // body box — and the Alt pane-number overlay drawn on it —
-                // collapses to 1px (overlay then skipped by the rw<24 guard).
-                let eff_w_cells = if w_cells == 0 { grid_cols } else { w_cells };
-                let eff_h_cells = if h_cells == 0 { grid_rows } else { h_cells };
-                let base_w = eff_w_cells as f32 * self.cell.w;
-                let full_w = if x_cells + eff_w_cells >= grid_cols {
-                    let extra = self.window.as_ref().map_or(0.0, |w| {
-                        let s = w.scale_factor() as f32 * self.ui_zoom;
-                        let raw_lw = w.inner_size().width as f32 / s;
-                        // Stop at the right column's left padding when it's shown,
-                        // else hug the true window edge (git_reserve == 0).
-                        (raw_lw
-                            - git_reserve
-                            - (WINDOW_PADDING + sidebar_w + grid_cols as f32 * self.cell.w))
-                            .max(0.0)
-                    });
-                    base_w + extra
-                } else {
-                    base_w
-                };
-                // An edge pane meets the window border, not a divider, so it
-                // gets no inner inset on that side — otherwise the right/bottom
-                // edge keeps an inner-pad-width empty strip (the "우측하단 빈칸"
-                // a drag leaves when it puts a pane against the window edge).
-                let right_inset = if x_cells + eff_w_cells >= grid_cols {
-                    0.0
-                } else {
-                    f32::from(self.pane_options.padding_x)
-                };
-                let bw = (full_w - f32::from(self.pane_options.padding_x) - right_inset).max(1.0);
-                let base_h = eff_h_cells as f32 * self.cell.h;
-                let full_h = if y_cells + eff_h_cells >= grid_rows {
-                    let extra = self.window.as_ref().map_or(0.0, |w| {
-                        let s = w.scale_factor() as f32 * self.ui_zoom;
-                        let raw_lh = w.inner_size().height as f32 / s;
-                        (raw_lh
-                            - self.bottom_reserve_h()
-                            - (TITLE_HEIGHT + grid_rows as f32 * self.cell.h))
-                            .max(0.0)
-                    });
-                    base_h + extra
-                } else {
-                    base_h
-                };
-                let bottom_inset = if y_cells + eff_h_cells >= grid_rows {
-                    0.0
-                } else {
-                    f32::from(self.pane_options.padding_y)
-                };
-                let bh = (full_h
-                    - header_shift_logical
-                    - f32::from(self.pane_options.padding_y)
-                    - bottom_inset)
-                .max(1.0);
+                let (bx, by) = (body_left, body_top);
                 body_rects.push((id.clone(), (bx, by, bw, bh)));
                 if let Some(f) = &chat_frame {
                     self.note_chat_frame(&id, f, (bx, by, bw, bh), (self.cell.w * pane_font_scale, self.cell.h * pane_font_scale));
@@ -1472,62 +1235,18 @@ impl App {
                         diff,
                     ));
                 }
-                // Box geometry (logical px). Right/bottom-edge panes stretch to
-                // the window's true edge so the floored sub-cell remainder
-                // doesn't read as a seam. Computed unconditionally — the status
-                // bar anchors off box_y + box_h whether or not a header is drawn.
-                let box_x = WINDOW_PADDING + sidebar_w + x_cells as f32 * self.cell.w;
-                let box_y = TITLE_HEIGHT + y_cells as f32 * self.cell.h;
-                // A lone unsplit pane arrives as a (0,0,0,0) placeholder (see the
-                // clip note above), which would leave the box 0×0. Treat a 0 span
-                // as "fills the grid" so the box spans the whole pane area just
-                // like a real right/bottom-edge leaf.
-                let box_w = {
-                    let base = w_cells as f32 * self.cell.w;
-                    if w_cells == 0 || x_cells + w_cells >= grid_cols {
-                        let right_edge =
-                            WINDOW_PADDING + sidebar_w + (x_cells + w_cells) as f32 * self.cell.w;
-                        let extra = self.window.as_ref().map_or(0.0, |w| {
-                            let s = w.scale_factor() as f32 * self.ui_zoom;
-                            let raw_lw = w.inner_size().width as f32 / s;
-                            (raw_lw - git_reserve - right_edge).max(0.0)
-                        });
-                        base + extra
-                    } else {
-                        base
-                    }
-                };
-                let box_h = {
-                    let base = h_cells as f32 * self.cell.h;
-                    if h_cells == 0 || y_cells + h_cells >= grid_rows {
-                        let bottom_edge = TITLE_HEIGHT + (y_cells + h_cells) as f32 * self.cell.h;
-                        let extra = self.window.as_ref().map_or(0.0, |w| {
-                            let s = w.scale_factor() as f32 * self.ui_zoom;
-                            let raw_lh = w.inner_size().height as f32 / s;
-                            // 상태줄·dock 예약을 빼야 한다 — body_rects 의 stretch 는
-                            // 빼는데 여기만 안 빼서, 하단행 pane 의 박스가 창 끝까지
-                            // 내려가 포커스 테두리 아랫변이 나중에 그려지는 전역
-                            // 상태줄 뒤에 통째로 깔렸다(사용자 2026-08-15 「하단바때문에
-                            // 포커스 테두리 밑에가 안보여」, 창 캡처 실측).
-                            (raw_lh - self.bottom_reserve_h() - bottom_edge).max(0.0)
-                        });
-                        base + extra
-                    } else {
-                        base
-                    }
-                };
+                let (box_x, box_y, box_w, box_h) = card.tuple();
                 footer_slots.push((id.clone(), box_x, box_y, box_w, box_h));
-                // 기존 사용자 배경은 목록에서만 유지해 대화 화면을 가리지 않는다.
                 if agents_view && theme::character_appearance() {
-                    classroom_slots.push((box_x, box_y, box_w, box_h));
+                    classroom_slots.push((bx, by, bw, bh));
                 }
                 let (mx, my) = self.cursor_px;
-                let hovered = mx >= box_x && mx < box_x + box_w
-                    && my >= box_y && my < box_y + box_h
+                let hovered = card.contains_rounded(mx, my, theme::radius_md())
                     || self.handle_menu.as_deref() == Some(id.as_str())
                     || self.tab_drag.as_ref().is_some_and(|drag| drag.pane == *id)
                     || self.header_drag.as_ref().is_some_and(|drag| drag.pane == *id);
-                if pane.header_visible(hovered) {
+                let header = card.header(pane.header_px());
+                if header.h >= pane.header_px() && pane.header_visible(hovered) {
                     let shown_id = pane_identity::shown_pane_id(&tab_pid, pane.term().is_some());
                     // 캐릭터 배정 pane(학생)은 헤더에도 이름을 — "아사히 · 작업명"(작업명
                     // =OSC title). web workspace board 라벨과 통일(사용자: 터미널 탭도 학생 이름).
@@ -1603,10 +1322,9 @@ impl App {
                     headers.push(HeaderInfo {
                         id: id.clone(),
                         active_tab_pid: tab_pid,
-                        x: box_x,
-                        y: box_y,
-                        w: box_w,
-                        box_h,
+                        x: header.x,
+                        y: header.y,
+                        w: header.w,
                         // ● = 미저장 편집(raw 편집기). 단일탭 폴백 라벨에도 붙어야
                         // 헤더 어디로 그려지든 저장 안 된 게 보인다.
                         label: if pane.markdown().map_or(false, |m| m.modified) {
@@ -1815,22 +1533,8 @@ impl App {
             .flatten()
             .filter(|_| live_center || !cursor_on_header)
             .and_then(|(target, zone)| {
-                let tree = self.pty_layout.as_ref()?;
-                let leaves = tree.leaves().len();
-                let (cols, rows) = self.window_cells();
-                let pad = WINDOW_PADDING + self.effective_sidebar_w();
-                let (_, cx, cy, cw, ch) = tree
-                    .leaf_rects(cols, rows)
-                    .into_iter()
-                    .find(|(id, ..)| *id == target)?;
-                let bx = pad + cx as f32 * self.cell.w;
-                let pane_top = TITLE_HEIGHT + cy as f32 * self.cell.h;
-                let bw = cw as f32 * self.cell.w;
-                let bh = ch as f32 * self.cell.h;
-                let header_band = if leaves > 1 { PANE_HEADER_HEIGHT } else { 0.0 };
-                // Split overlay는 body 영역만 색칠 (헤더 띠 침범 X).
-                let body_top = pane_top + header_band;
-                let body_h = (bh - header_band).max(1.0);
+                let (bx, body_top, bw, body_h) = body_rects.iter()
+                    .find(|(id, _)| id == &target)?.1;
                 Some(match zone {
                     DropZone::Left => (bx, body_top, bw / 2.0, body_h),
                     DropZone::Right => (bx + bw / 2.0, body_top, bw / 2.0, body_h),
@@ -1841,68 +1545,7 @@ impl App {
                     DropZone::Center => (bx, body_top, bw, body_h),
                 })
             });
-        // Ghostty-style split seams: one 1px hairline per interior split
-        // boundary instead of a 4-side border around every pane (which
-        // doubled up into a thick seam between abutting panes). Coords match
-        // divider_at_px so drag hit-testing lines up with the drawn line.
-        let pane_seams: Vec<(f32, f32, f32, f32)> = if self.live_zoom().is_some() {
-            // Zoom 최대화 시 형제 pane이 숨겨지므로 분할선도 생략한다 — 안 그러면
-            // 가려진 split 경계선이 최대화 화면 위에 1px 선으로 남는다(C 버그).
-            Vec::new()
-        } else {
-            self.pty_layout
-                .as_ref()
-                .map(|tree| {
-                    let (cols, rows) = self.window_cells();
-                    let pad = WINDOW_PADDING + self.effective_sidebar_w();
-                    // True window edges (logical). window_cells floors the grid,
-                    // so a seam spanning the last row/col must reach past the grid
-                    // to the real edge — otherwise it stops short like box_h did.
-                    // ⚠️ 오른쪽 끝은 **창 끝이 아니라 우측 컬럼(Git·Info) 앞**이다.
-                    // 격자는 `window_cells` 가 그 폭을 이미 접어 두는데 이 선만 창 끝을
-                    // 써서, 마지막 열까지 걸친 가로선이 열려 있는 패널을 관통했다
-                    // (사용자: "73·27 사이 선이 우측 패널까지 뚫어버려").
-                    let (win_right, win_bottom) = self.window.as_ref().map_or(
-                        (
-                            pad + cols as f32 * self.cell.w,
-                            TITLE_HEIGHT + rows as f32 * self.cell.h,
-                        ),
-                        |w| {
-                            let s = w.scale_factor() as f32 * self.ui_zoom;
-                            (
-                                w.inner_size().width as f32 / s - self.effective_right_chrome_w(),
-                                w.inner_size().height as f32 / s,
-                            )
-                        },
-                    );
-                    tree.dividers(cols, rows)
-                        .into_iter()
-                        .map(|d| match d.dir {
-                            kasa_pty::SplitDir::Horizontal => {
-                                let x = pad + d.edge as f32 * self.cell.w;
-                                let y0 = TITLE_HEIGHT + d.span_start as f32 * self.cell.h;
-                                let y1 = if d.span_start + d.span_len >= rows {
-                                    win_bottom
-                                } else {
-                                    TITLE_HEIGHT + (d.span_start + d.span_len) as f32 * self.cell.h
-                                };
-                                (x, y0, 1.0, (y1 - y0).max(0.0))
-                            }
-                            kasa_pty::SplitDir::Vertical => {
-                                let y = TITLE_HEIGHT + d.edge as f32 * self.cell.h;
-                                let x0 = pad + d.span_start as f32 * self.cell.w;
-                                let x1 = if d.span_start + d.span_len >= cols {
-                                    win_right
-                                } else {
-                                    pad + (d.span_start + d.span_len) as f32 * self.cell.w
-                                };
-                                (x0, y, (x1 - x0).max(0.0), 1.0)
-                            }
-                        })
-                        .collect()
-                })
-                .unwrap_or_default()
-        };
+
         // Left window-tab sidebar geometry. Cache the hit rects for the
         // mouse handler; the gpu block below paints from the same numbers so
         // a click always lands on what the user sees.
@@ -2582,11 +2225,10 @@ impl App {
                     g.upload_image("kasa:classroom", &rgba, w, h);
                 }
             }
+            g.backdrop_rect(0.0, 0.0, win_px.0 / scale, win_px.1 / scale, theme::titlebar_bg());
+            let card_radius = theme::radius_md();
             for (_, x, y, w, h) in &footer_slots {
-                // Only a decoded user background replaces the themed surface.
-                if g.has_image("kasa:classroom")
-                    && classroom_slots.contains(&(*x, *y, *w, *h)) { continue; }
-                g.backdrop_rect(*x, *y, *w, *h, theme::pane_bg());
+                g.backdrop_round_rect((*x, *y, *w, *h), card_radius, theme::pane_bg());
             }
             // 가린 결과 그림은 칠하지도 돌리지도 않고, 미리보기로도 안 연다 — 자리엔 `card_eye` 의 띠가 선다.
             let shown_images = crate::card_eye::visible_images(&inline_slots);
@@ -3692,9 +3334,7 @@ impl App {
                 .filter(|d| d.active)
                 .map(|d| (d.pane.clone(), d.from));
             let hover_info: Option<(String, usize)> = self.pane_tab_hover.clone();
-            // Active-tab top accents we need to repaint after the pane
-            // dividers (BORDER) draw, so a horizontal split's seam doesn't
-            // wipe the accent of the lower pane's active tab.
+            // Draw tab accents over the header content.
             let mut deferred_accents: Vec<(f32, f32, f32, [u8; 4])> = Vec::new();
             for (hi, h) in headers.iter().enumerate() {
                 // Completion flash: a finished pane's header pulses SUCCESS for
@@ -3705,7 +3345,10 @@ impl App {
                     Some(k) => theme::lerp(theme::header_bg(), theme::success(), 0.7 * k),
                     None => theme::header_bg(),
                 };
-                g.rect(h.x, h.y, h.w, PANE_HEADER_HEIGHT, hdr_bg);
+                let radius = (card_radius - theme::PANE_CARD_BORDER).max(0.0)
+                    .min(h.w / 2.0).min(PANE_HEADER_HEIGHT / 2.0);
+                g.round_rect_fill(h.x, h.y, h.w, PANE_HEADER_HEIGHT, radius, hdr_bg);
+                g.rect(h.x, h.y + radius, h.w, PANE_HEADER_HEIGHT - radius, hdr_bg);
                 // 「일하는 중」은 머리 띠가 아니라 칸 테두리가 숨쉰다(아래 footer 루프,
                 // 2026-10-07 「프로세스바 걷어내고 숨쉬기 모션으로」). 머리에 남는 건 끝이
                 // 있는 compact 진행뿐이다.
@@ -4380,39 +4023,12 @@ impl App {
                     ));
                 }
             }
-            for (sx, sy, sw, sh) in &pane_seams {
-                g.rect(*sx, *sy, *sw, *sh, theme::border());
-            }
-            // Re-paint the active-tab accent strips so a horizontal pane
-            // divider just above a pane doesn't wipe its accent color.
             for (ax, ay, aw, ac) in &deferred_accents {
                 g.rect(*ax, *ay, *aw, ACTIVE_ACCENT_STROKE, *ac);
             }
-            // ── ghostty식 pane 핸들(⋮) + active 보더 ───────────────────
-            // 헤더 띠를 없앤 대신: ① active pane은 얇은 accent 보더로 강조
-            // (비활성 dim과 함께 focus 단서) ② pane에 마우스를 올리면 우상단에
-            // ⋮ 핸들이 떠서 클릭=메뉴(Phase 3)·드래그=이동(Phase 4) 진입점이 됨.
-            // 설정 화면이 떠 있으면 pane 핸들·보더를 그리지 않는다 — 불투명 설정
-            // backdrop 위로 ⋮ 가 비쳐 보이던 잔상(사용자). hit-rect 도 비워 설정 영역
-            // 클릭이 유령 핸들에 안 걸리게 한다.
-            // active_pane + is_split + 헤더 보유 pane 집합을 한 번에 스냅샷 —
-            // 루프 안에서 self를 재borrow하면 g(=&mut self.gpu)와 충돌하므로 미리
-            // 모은다. statusbar 루프(아래)도 active 보더 inset 계산에 active_pane/
-            // is_split을 쓰므로 settings 분기 밖, 더 넓은 스코프에 둔다.
             let is_split = footer_slots.len() > 1;
-            // 테두리를 실제로 그린 pane 과 그 두께. 하단바(footer)는 나중에 그려지므로
-            // 이 값만큼 안쪽으로 물러나야 테두리를 안 덮는다. 두 곳이 각자 조건을
-            // 계산하면 반드시 어긋난다 — 줌 pane 은 테두리가 있는데 하단바는 그걸
-            // 모르고 덮어 아래쪽만 끊겨 보였다(사용자). 그린 쪽이 기록하고 덮는 쪽이 읽는다.
-            let mut border_inset: HashMap<String, f32> = HashMap::new();
-            // 줌 pane 은 claude 여부·split 여부와 무관하게 테두리를 두른다 — 줌의
-            // 유일한 시각 단서라서(하단 dock 칩 하나로는 안 읽힌다). g(=&mut
-            // self.gpu) 를 잡기 전에 스냅샷.
             let zoomed_now = live_zoom_now.clone();
-            // 헤더를 실제로 그린 pane 집합 — compact 바가 헤더에 뜨므로 footer 쪽 바는
-            // 이 pane 들을 건너뛴다. `ws.panes.has_header()` 가 아니라 방금 그린 `headers`
-            // (pty_layout 기반)에서 뽑아야 ws.panes↔pty_layout 데싱크로 한 pane 에 헤더(위)·
-            // footer(아래) 스윕바가 동시에 뜨는 "로딩바 두개" 버그가 안 난다(사용자).
+            // The compact progress indicator moves to the card edge when the header is hidden.
             let headered: std::collections::HashSet<String> =
                 headers.iter().map(|h| h.id.clone()).collect();
             {
@@ -4425,9 +4041,9 @@ impl App {
                 const HANDLE: f32 = 22.0;
                 const HMARGIN: f32 = 5.0;
                 for (fid, fx, fy, fw, fbox_h) in &footer_slots {
-                    // pane 테두리 — 포커스된(active) claude pane 만 자기 학생 고정색
-                    // 테두리(지금 어느 pane 을 보고 있는지 한눈에). 비활성·순수 셸은
-                    // 무테두리 — 여러 pane 이 동시에 테두리를 둘러 지저분하던 걸 정리(사용자).
+                    let card = (*fx, *fy, *fw, *fbox_h);
+                    g.round_rect_stroke(card.0, card.1, card.2, card.3, card_radius,
+                        theme::PANE_CARD_BORDER, theme::border());
                     let zoom_focus = zoomed_now.as_deref() == Some(fid.as_str());
                     let focused = active_pane.as_deref() == Some(fid.as_str());
                     // 학생색은 claude 가 도는 pane 에만 — 순수 셸에 남의 학생색이 둘러지면
@@ -4452,11 +4068,7 @@ impl App {
                             let alpha = (u16::from(col[3]) * u16::from(self.pane_options.focus_opacity) / 100) as u8;
                             let col = theme::with_alpha(col, alpha);
                             let t = if zoom_focus { 2.0_f32 } else { 1.5_f32 };
-                            g.rect(*fx, *fy, *fw, t, col);
-                            g.rect(*fx, fy + fbox_h - t, *fw, t, col);
-                            g.rect(*fx, *fy, t, *fbox_h, col);
-                            g.rect(fx + fw - t, *fy, t, *fbox_h, col);
-                            border_inset.insert(fid.clone(), t);
+                            g.round_rect_stroke(card.0, card.1, card.2, card.3, card_radius, t, col);
                             still_t = t;
                         }
                     }
@@ -4477,15 +4089,17 @@ impl App {
                     });
                     if let Some(kind) = activity {
                         let look = theme::activity_edge(kind, focused || zoom_focus, false);
-                        let rect = (fx + still_t, fy + still_t, fw - 2.0 * still_t, fbox_h - 2.0 * still_t);
+                        let inset = still_t.max(theme::PANE_CARD_BORDER);
+                        let rect = (fx + inset, fy + inset, fw - 2.0 * inset, fbox_h - 2.0 * inset);
                         let col = edge_col.unwrap_or(accent);
-                        g.activity_outline(rect, 0.0, theme::beside_still_edge(col, still_t > 0.0), look);
-                        border_inset.insert(fid.clone(), still_t + look.reach());
+                        g.activity_outline(rect, (card_radius - inset).max(0.0), theme::beside_still_edge(col, still_t > 0.0), look);
                     }
                     // compact 중이면 box 상단에 왼쪽부터 채워지는 바 — 끝이 있는 일이라 도는 빛이
                     // 아니라 차오르는 모양으로 말한다(헤더 pane 과 같은 형태 언어).
                     if !headered.contains(fid.as_str()) {
                         const BAR_H: f32 = 2.5;
+                        let inset = card_radius.max(theme::PANE_CARD_BORDER).min(*fw / 2.0);
+                        let (x, y, w) = (fx + inset, fy + theme::PANE_CARD_BORDER, fw - 2.0 * inset);
                         let (st, pct) = self
                             .pane_activity
                             .get(fid)
@@ -4499,7 +4113,7 @@ impl App {
                                 let cf = 10.0;
                                 let label = format!("{p}%");
                                 let lw = g.measure_chrome_text(&label, cf, true);
-                                draw_compact_cells(g, *fx, *fy, *fw, BAR_H, accent, p);
+                                draw_compact_cells(g, x, y, w, BAR_H, accent, p);
                                 g.draw_text(
                                     fx + fw - lw - 4.0,
                                     fy + BAR_H + 2.0,
@@ -4512,8 +4126,8 @@ impl App {
                                     },
                                 );
                             } else {
-                                g.rect(*fx, *fy, *fw, BAR_H, theme::with_alpha(accent, 0x2e));
-                                g.compact_bar(*fx, *fy, *fw, BAR_H, accent);
+                                g.rect(x, y, w, BAR_H, theme::with_alpha(accent, 0x2e));
+                                g.compact_bar(x, y, w, BAR_H, accent);
                             }
                         }
                     }
@@ -4524,8 +4138,7 @@ impl App {
                     // (working ≠ waiting) 둘이 한 pane 에 같이 뜨지 않는다.
                     //
                     // 포커스 테두리(학생색) 위에 덧그린다 — 지금 보고 있는 pane 이
-                    // 물어보고 멈춘 경우, 급한 쪽이 이겨야 한다. border_inset 도
-                    // 다시 적어 하단바가 이 테두리를 덮지 않게 한다.
+                    // 물어보고 멈춘 경우, 급한 쪽이 이겨야 한다.
                     // 메서드(`pane_needs_you`)를 쓰면 `&self` 를 통째로 빌려 렌더 루프의
                     // 가변 대여와 부딪힌다 — 필드만 집어 자유함수로 판정한다.
                     if self
@@ -4541,12 +4154,7 @@ impl App {
                             (90.0 + 165.0 * breathe(anim_phase, 1.1)) as u8
                         };
                         let t = 2.0_f32;
-                        g.rect(*fx, *fy, *fw, t, col);
-                        g.rect(*fx, fy + fbox_h - t, *fw, t, col);
-                        g.rect(*fx, *fy, t, *fbox_h, col);
-                        g.rect(fx + fw - t, *fy, t, *fbox_h, col);
-                        let inset = border_inset.entry(fid.clone()).or_insert(t);
-                        *inset = inset.max(t);
+                        g.round_rect_stroke(card.0, card.1, card.2, card.3, card_radius, t, col);
                     }
                     // 헤더 있는 pane(image/md/탭 2개+)은 헤더에 컨트롤이 다 있으니
                     // ··· 핸들은 생략한다 — 중복 진입점 제거. 단 메뉴 자체는 그린다:

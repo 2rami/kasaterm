@@ -72,17 +72,6 @@ impl WebHost {
     }
 }
 
-/// pane 상자 가장자리에서 webview 를 들이는 논리 px — 포커스 테두리(렌더가
-/// pane 상자 모서리에 그린다)가 자식 창에 가려 안 보이는 것을 막는다.
-const WEB_INSET: f32 = 2.0;
-
-/// **시임(분할선)이 닿는 변**의 인셋 — `divider_at_px` 의 잡기 톨러런스(±6px)와
-/// 같아야 한다. 자식 창이 그 띠까지 덮으면 마우스가 자식 창에 먹혀 시임을 웹
-/// pane 쪽에서 잡을 수 없다(웹 pane 크기조절이 안 되던 원인). 이 띠는 본창
-/// 소유로 남겨 hover 커서 전환·드래그가 일반 pane 과 똑같이 동작하게 한다.
-/// 위변은 헤더(34px)가 이미 본창 띠라 따로 안 들인다.
-const WEB_SEAM_INSET: f32 = 6.0;
-
 /// direct child 에 화면 원점을 섞으면 메인 창 이동 때 pane 밖으로 밀리므로,
 /// backing frame 과 WebView 부모 안 원점을 한 판에서 가른다.
 fn web_host_origins(
@@ -770,20 +759,12 @@ impl App {
         };
         #[cfg(not(target_os = "macos"))]
         let main_origin = (0.0, 0.0);
-        // 레이아웃 좌표(pad·cell·TITLE_HEIGHT)는 줌 이전 공간이라 ui_zoom 만
-        // 곱하면 논리 포인트가 된다(effective_scale 은 dpi 까지 곱해 물리 px 용).
+        // Body coordinates are before UI zoom; child view bounds use OS points.
         let zoom = (self.ui_zoom as f64).max(0.1);
-        let (cols, rows) = self.window_cells();
-        let pad = WINDOW_PADDING + self.effective_sidebar_w();
-        let rects = self.effective_leaf_rects(cols, rows);
-
-        // ws 잠금 아래에서 「어느 host 가 어느 셀 상자에 보이나」와 「어느 host 가
-        // 아직 어딘가에 존재하나」만 뽑는다 — pane_header_px 가 다시 잠그므로
-        // 프레임 계산은 잠금 밖에서.
         // A child web view sits above the GPU and would cover the confirmation card.
         let inline_open = self.inline_web.is_some()
             || (self.confirm_close.is_some() && self.close_confirmation_terminal().is_none());
-        let (visible, alive): (Vec<(u64, String, (u16, u16, u16, u16))>, HashSet<u64>) = {
+        let (visible, alive) = {
             let ws = self.ws.lock().unwrap();
             let mut vis = Vec::new();
             let mut alive = HashSet::new();
@@ -795,11 +776,14 @@ impl App {
                 }
             }
             if !inline_open {
-                for (id, x, y, w, h) in &rects {
-                    let Some(p) = ws.panes.get(id) else { continue };
+                for (id, card) in self.effective_leaf_rects(&ws) {
+                    let Some(p) = ws.panes.get(&id) else { continue };
                     let Some(tab) = p.tabs.get(p.active_tab) else { continue };
                     if let Some(web) = tab.web() {
-                        vis.push((web.host_id, id.clone(), (*x, *y, *w, *h)));
+                        let body = self.pane_body_rect(card, p.header_px());
+                        if body.w > 0.0 && body.h > 0.0 {
+                            vis.push((web.host_id, id, body));
+                        }
                     }
                 }
             }
@@ -843,26 +827,9 @@ impl App {
 
         // 이동한 host 의 새 주소 — 루프 안에서 모아 ws 잠금은 아래서 한 번만.
         let mut url_updates: Vec<(String, u64, String)> = Vec::new();
-        for (host_id, pane_id, (x, y, w, h)) in visible {
-            let header = self.pane_header_px(&pane_id);
-            // 시임이 닿는 변만 WEB_SEAM_INSET 으로 들인다 — divider 잡기 띠를
-            // 본창에 남기기 위해서다(상수 주석 참조). 창 바깥변은 시임이 없으니
-            // 포커스 테두리 몫(WEB_INSET)만.
-            let inset_l = if x > 0 { WEB_SEAM_INSET } else { WEB_INSET };
-            let inset_r = if x + w < cols { WEB_SEAM_INSET } else { WEB_INSET };
-            let inset_b = if y + h < rows { WEB_SEAM_INSET } else { WEB_INSET };
-            // 위변은 헤더(34px)가 본창 잡기 띠 노릇을 하지만, ⋮ 로 헤더를 접은
-            // pane 은 그 띠가 없어 좌우아래와 같은 조건이 필요하다(리뷰 지적).
-            let inset_t = if header <= 0.0 && y > 0 { WEB_SEAM_INSET } else { WEB_INSET };
-            let (pad_x, pad_y) = self.pane_options.padding();
-            let (inset_l, inset_r) = (inset_l.max(pad_x), inset_r.max(pad_x));
-            let (inset_t, inset_b) = (inset_t.max(pad_y), inset_b.max(pad_y));
-            let pane_x = (pad + x as f32 * self.cell.w + inset_l) as f64 * zoom;
-            let pane_y =
-                (TITLE_HEIGHT + y as f32 * self.cell.h + header + inset_t) as f64 * zoom;
-            let lw = ((w as f32 * self.cell.w - inset_l - inset_r).max(1.0)) as f64 * zoom;
-            let lh = ((h as f32 * self.cell.h - header - inset_t - inset_b).max(1.0)) as f64
-                * zoom;
+        for (host_id, pane_id, body) in visible {
+            let (pane_x, pane_y) = (f64::from(body.x) * zoom, f64::from(body.y) * zoom);
+            let (lw, lh) = (f64::from(body.w) * zoom, f64::from(body.h) * zoom);
             let Some(host) = self.web_hosts.get_mut(&host_id) else { continue };
             let backed = host.backing.is_some();
             let (frame_origin, webview_origin) =

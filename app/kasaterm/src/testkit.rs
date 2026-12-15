@@ -2602,19 +2602,16 @@ impl App {
             eprintln!("[zoomprobe] 활성 pane 없음");
             return;
         };
-        let Some(size) = self.window.as_ref().map(|w| w.inner_size()) else {
-            eprintln!("[zoomprobe] 창 없음");
-            return;
-        };
-        let scale = self.effective_scale();
-        let (lw, lh) = (size.width as f32 / scale, size.height as f32 / scale);
         let probe = |app: &Self, tag: &str| {
             // 작업영역 안쪽만 — 패딩·타이틀바 밖은 애초에 pane 이 아니다.
-            let x0 = app.effective_sidebar_w() + WINDOW_PADDING + 4.0;
+            let grid = app.window_cells();
+            let card = app.pane_area().card(grid, (0, 0, grid.0, grid.1));
+            let x0 = card.x + 4.0;
+            let y0 = card.y + 4.0;
             for i in 0..5 {
                 for j in 0..5 {
-                    let px = x0 + (lw - x0 - 8.0) * (i as f32 / 4.0);
-                    let py = TITLE_HEIGHT + 4.0 + (lh - TITLE_HEIGHT - 40.0) * (j as f32 / 4.0);
+                    let px = x0 + (card.w - 8.0) * (i as f32 / 4.0);
+                    let py = y0 + (card.h - 8.0) * (j as f32 / 4.0);
                     let hit = app.px_to_pane_cell(px, py);
                     eprintln!(
                         "[zoomprobe] {tag} ({px:.0},{py:.0}) → {}",
@@ -3159,9 +3156,8 @@ impl App {
         for step in due {
             // `@k`: the k-th pane of this window by position (left to right, top to bottom).
             let step = {
-                let (cols, rows) = self.window_cells();
-                let mut leaves = self.effective_leaf_rects(cols, rows);
-                leaves.sort_by_key(|(_, x, y, _, _)| (*x, *y));
+                let mut leaves = self.effective_leaf_rects(&self.ws.lock().unwrap());
+                leaves.sort_by(|(_, a), (_, b)| a.x.total_cmp(&b.x).then(a.y.total_cmp(&b.y)));
                 let mut s = step;
                 for (k, (id, ..)) in leaves.iter().enumerate() {
                     s = s.replace(&format!("@{k}"), id);
@@ -3516,18 +3512,10 @@ impl App {
                 eprintln!("[autohdrmenu] 0 헤더 켬 has_header={on}");
             }
             1 => {
-                let (cols, rows) = self.window_cells();
-                let pad = WINDOW_PADDING + self.effective_sidebar_w();
-                let Some((_, rx, ry, rw, _)) = self
-                    .effective_leaf_rects(cols, rows)
-                    .into_iter()
-                    .find(|(i, ..)| i == &target)
-                else {
+                let Some((x, y)) = self.pane_header_center(&target) else {
                     eprintln!("[autohdrmenu] 1 대상 rect 없음");
                     return;
                 };
-                let x = pad + (rx as f32 + rw as f32 / 2.0) * self.cell.w;
-                let y = TITLE_HEIGHT + ry as f32 * self.cell.h + PANE_HEADER_HEIGHT / 2.0;
                 self.cursor_px = (x, y);
                 for state in [ElementState::Pressed, ElementState::Released] {
                     self.window_event(
@@ -3648,6 +3636,14 @@ impl App {
         NEXT.store(i + 1, Ordering::Relaxed);
         if crate::verification_run() && point == "focus:main" {
             self.window_event(event_loop, wid, WindowEvent::Focused(true));
+            return;
+        }
+        if let Some((w, h)) = point.strip_prefix("resize:").and_then(|size| size.split_once(',')) {
+            if crate::verification_run() {
+                if let (Ok(w), Ok(h), Some(window)) = (w.parse::<u32>(), h.parse::<u32>(), &self.window) {
+                    let _ = window.request_inner_size(winit::dpi::LogicalSize::new(w, h));
+                }
+            }
             return;
         }
         #[cfg(target_os = "macos")]
@@ -4037,25 +4033,19 @@ impl App {
         }
         // `edge:%N:<left|right|up|down|center>` — 그 칸 본문에서 그 방향 가장자리 쪽 자리.
         // `header:%N` — 탭 알약 오른쪽의 빈 머리(칸 통째 끌기).
-        let cell_of = |id: &str| {
-            let leaf = leaf_named(id)?;
-            let (cols, rows) = self.window_cells();
-            let (_, cx, cy, cw, ch) = self.effective_leaf_rects(cols, rows).into_iter().find(|r| r.0 == leaf)?;
-            let x = WINDOW_PADDING + self.effective_sidebar_w() + cx as f32 * self.cell.w;
-            Some((x, TITLE_HEIGHT + cy as f32 * self.cell.h, cw as f32 * self.cell.w, ch as f32 * self.cell.h))
-        };
-        // `middle` — 방 본문 한가운데. 칸을 통째로 끄는 동안 남은 칸이 벌어져 차지하는 자리의 가운데다.
         if spot == "middle" {
-            let (cols, rows) = self.window_cells();
-            let x = WINDOW_PADDING + self.effective_sidebar_w() + cols as f32 * self.cell.w / 2.0;
-            return Some((x, TITLE_HEIGHT + rows as f32 * self.cell.h / 2.0));
+            let grid = self.window_cells();
+            let card = self.pane_area().card(grid, (0, 0, grid.0, grid.1));
+            return Some((card.x + card.w / 2.0, card.y + card.h / 2.0));
         }
         if let Some(id) = spot.strip_prefix("header:") {
-            let (x, y, w, _) = cell_of(id)?;
-            return Some((x + w * 0.6, y + PANE_HEADER_HEIGHT / 2.0));
+            let leaf = leaf_named(id)?;
+            let header = self.visible_pane_rect(&leaf)?.header(self.pane_header_px(&leaf));
+            return Some((header.x + header.w * 0.6, header.y + header.h / 2.0));
         }
         if let Some((id, side)) = spot.strip_prefix("edge:").and_then(|s| s.split_once(':')) {
-            let (x, y, w, h) = cell_of(id)?;
+            let leaf = leaf_named(id)?;
+            let (x, y, w, h) = self.visible_pane_body(&leaf)?.tuple();
             let (fx, fy) = match side {
                 "left" => (0.12, 0.5),
                 "right" => (0.88, 0.5),
@@ -8526,11 +8516,9 @@ impl App {
         }
         let pane = if leaves.iter().any(|s| *s == want) { want } else { leaves[0].clone() };
         // carried pane 을 빼면 형제가 창을 통째로 채운다 — 그 중앙이 곧 Center 존.
-        let (cols, rows) = self.window_cells();
-        let pad = WINDOW_PADDING + self.effective_sidebar_w();
-        let win_w = cols as f32 * self.cell.w;
-        let win_h = rows as f32 * self.cell.h;
-        self.cursor_px = (pad + win_w / 2.0, TITLE_HEIGHT + win_h * 0.5);
+        let grid = self.window_cells();
+        let card = self.pane_area().card(grid, (0, 0, grid.0, grid.1));
+        self.cursor_px = (card.x + card.w / 2.0, card.y + card.h / 2.0);
         self.header_drag =
             Some(HeaderDrag { pane: pane.clone(), start: (0.0, 0.0), active: true, from_handle: false });
         self.update_live_drag();
@@ -8590,17 +8578,15 @@ impl App {
         // base 기준이므로 커서를 *창 전체*의 가로 중앙·하단(80%)에 둬야 Down 쐐기에
         // 확실히 떨어진다(사용자가 말한 1→2 밑). 형제의 옛 rect 기준으로 두면 정규화
         // 좌표상 대각선 경계라 Right 로 새기도 했다.
-        let (cols, rows) = self.window_cells();
-        let pad = WINDOW_PADDING + self.effective_sidebar_w();
-        let win_w = cols as f32 * self.cell.w;
-        let win_h = rows as f32 * self.cell.h;
+        let grid = self.window_cells();
+        let card = self.pane_area().card(grid, (0, 0, grid.0, grid.1));
         // `KASATERM_FORCE_DRAG_AT=center` 면 중앙(병합 프리뷰) 자리에 park —
         // 소스가 그리드에서 빠지고 타깃에 "안에 넣기" 박스가 뜬 순간을 캡처한다.
         let fy = match std::env::var("KASATERM_FORCE_DRAG_AT").as_deref() {
             Ok("center") => 0.5,
             _ => 0.8,
         };
-        self.cursor_px = (pad + win_w / 2.0, TITLE_HEIGHT + win_h * fy);
+        self.cursor_px = (card.x + card.w / 2.0, card.y + card.h * fy);
         self.header_drag = Some(HeaderDrag { pane, start: (0.0, 0.0), active: true, from_handle: false });
         // 라이브 이동을 실제로 적용 — 실드래그의 mouse-move 가 하는 일을 흉내.
         self.update_live_drag();
@@ -8610,21 +8596,9 @@ impl App {
         }
         eprintln!("[force_drag] parked drag; cursor=({:.0},{:.0})", self.cursor_px.0, self.cursor_px.1);
     }
-    /// Pane header centre in logical px, mirroring `drop_target_at`'s box
-    /// expansion. Used by `simulate_tab_merge` to land the synthetic
-    /// cursor exactly where a user would aim "drop on header band".
     pub(crate) fn pane_header_center(&self, id: &str) -> Option<(f32, f32)> {
-        let tree = self.pty_layout.as_ref()?;
-        let leaves = tree.leaves().len();
-        let (cols, rows) = self.window_cells();
-        let rects = tree.leaf_rects(cols, rows);
-        let pad = WINDOW_PADDING + self.effective_sidebar_w();
-        let header_band = if leaves > 1 { PANE_HEADER_HEIGHT } else { 0.0 };
-        let (_, cx, cy, cw, _) = rects.into_iter().find(|(i, ..)| i == id)?;
-        let bx = pad + cx as f32 * self.cell.w;
-        let by = TITLE_HEIGHT + cy as f32 * self.cell.h;
-        let bw = cw as f32 * self.cell.w;
-        Some((bx + bw / 2.0, by - header_band / 2.0))
+        let header = self.visible_pane_rect(id)?.header(self.pane_header_px(id));
+        Some((header.x + header.w / 2.0, header.y + header.h / 2.0))
     }
     /// Simulate dragging `src.tabs[from]` onto `dst`'s header. Mirrors the
     /// release-handler's cross_pane merge branch so we can verify the
@@ -8854,16 +8828,12 @@ impl App {
         // 닿을 수 없다」류 버그를 헤드리스로 잡을 방법이 없었다.
         let at_sidebar =
             std::env::var("KASATERM_AUTOWHEEL_AT").is_ok_and(|v| v.trim() == "sidebar");
-        let (cols, rows) = self.window_cells();
-        let pad = WINDOW_PADDING + self.effective_sidebar_w();
-        self.cursor_px = if at_sidebar {
-            (self.tab_strip_w() / 2.0, TITLE_HEIGHT + 80.0)
-        } else {
-            (
-                pad + cols as f32 * self.cell.w / 2.0,
-                TITLE_HEIGHT + rows as f32 * self.cell.h / 2.0,
-            )
-        };
+        let active_body = self.target_pane().and_then(|id| self.visible_pane_body(&id));
+        if at_sidebar {
+            self.cursor_px = (self.tab_strip_w() / 2.0, TITLE_HEIGHT + 80.0);
+        } else if let Some(body) = active_body {
+            self.cursor_px = (body.x + body.w / 2.0, body.y + body.h / 2.0);
+        }
         let dir = if n < 0 { -1.0 } else { 1.0 };
         eprintln!(
             "[autowheel] {} ticks {} px_mode={px:?} cursor=({:.0},{:.0})",

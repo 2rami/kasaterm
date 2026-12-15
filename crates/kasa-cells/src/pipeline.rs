@@ -215,18 +215,22 @@ impl Pipeline {
         }
     }
 
-    /// A backdrop replaces the existing window tint, with premultiplied RGB
-    /// so the same source-over blend can put glyphs and controls on top.
+    /// Backdrops share the clear color's opacity. Blend premultiplied tint by
+    /// shape coverage while preserving that opacity at antialiased corners.
     pub fn backdrop_pipeline(
         &self, device: &wgpu::Device, format: wgpu::TextureFormat,
     ) -> wgpu::RenderPipeline {
         Self::make_pipeline(device, format, &self.bind_group_layout, wgpu::BlendState {
             color: wgpu::BlendComponent {
                 src_factor: wgpu::BlendFactor::SrcAlpha,
-                dst_factor: wgpu::BlendFactor::Zero,
+                dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
                 operation: wgpu::BlendOperation::Add,
             },
-            alpha: wgpu::BlendComponent::REPLACE,
+            alpha: wgpu::BlendComponent {
+                src_factor: wgpu::BlendFactor::Zero,
+                dst_factor: wgpu::BlendFactor::One,
+                operation: wgpu::BlendOperation::Add,
+            },
         })
     }
 

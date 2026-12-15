@@ -1,5 +1,6 @@
 //! pane 레이아웃 조작 — split/move/close/focus/swap/drop/divider/zoom/tab + 좌표·resize. daemon-authoritative.
 use super::*;
+use crate::pane_geometry::{PaneArea, PaneRect};
 
 /// Rebuild visibility even when the active room has lost its last pane. Live
 /// PTYs may remain in the revive list, but must no longer be published as open.
@@ -136,10 +137,6 @@ fn contained_cell_scale(manual: f32, usable: (f32, f32), grid: (f32, f32), cell:
     }
 }
 
-fn pixel_cell(offset: f32, cell: f32, scale: f32) -> u16 {
-    (offset.max(0.0) / (cell * scale).max(f32::EPSILON)).floor() as u16
-}
-
 fn projection_grid_size(projection: &crate::mirror_view::Projection) -> (u16, u16) {
     (
         projection.rows.iter().map(Vec::len).max().unwrap_or(0).min(u16::MAX as usize) as u16,
@@ -181,8 +178,11 @@ mod mirror_hit_bounds_tests {
             let view = crate::mirror_view::project(&source, (0, 0), cols, rows, None, None);
             let (width, height) = super::projection_grid_size(&view);
             assert_eq!((width, height), (cols as u16, rows as u16));
-            let col = super::pixel_cell((cols as f32 - 0.5) * 10.0, 10.0, 1.0);
-            let row = super::pixel_cell((rows as f32 - 0.5) * 20.0, 20.0, 1.0);
+            let (col, row) = super::PaneRect::default().cell_at(
+                ((cols as f32 - 0.5) * 10.0, (rows as f32 - 0.5) * 20.0),
+                (10.0, 20.0),
+                1.0,
+            );
             assert_eq!((col.min(width - 1), row.min(height - 1)), (cols as u16 - 1, rows as u16 - 1));
         }
     }
@@ -417,23 +417,14 @@ impl App {
 
     /// 칸 본문(헤더·상태줄·안쪽 여백을 뺀) 논리 px.
     fn pane_body_px(&self, ws: &Workspace, pane: &PaneState, id: &str) -> (f32, f32) {
-        let (cols, rows) = self.window_cells();
-        let bounds = self.effective_leaf_rects(cols, rows).into_iter()
-            .find(|(pane_id, ..)| pane_id == id)
-            .map(|(_, _, _, w, h)| (w, h))
-            .or_else(|| ws.layout.as_ref().and_then(|layout| {
-                layout.leaves().into_iter().find_map(|leaf| match leaf {
-                    Layout::Pane { id: pane_id, w, h, .. } if format!("%{pane_id}") == id => Some((*w, *h)),
-                    _ => None,
-                })
-            }))
-            .unwrap_or((cols, rows));
-        let cw = self.cell.w.max(1.0);
-        let ch = self.cell.h.max(1.0);
-        (
-            (bounds.0 as f32 * cw - 2.0 * f32::from(self.pane_options.padding_x)).max(cw),
-            (bounds.1 as f32 * ch - pane.header_px() - 2.0 * f32::from(self.pane_options.padding_y)).max(ch),
-        )
+        let card = self.effective_leaf_rects(ws).into_iter()
+            .find_map(|(pane_id, card)| (pane_id == id).then_some(card))
+            .unwrap_or_else(|| {
+                let grid = self.window_cells();
+                self.pane_area().card(grid, (0, 0, grid.0, grid.1))
+            });
+        let body = self.pane_body_rect(card, pane.header_px());
+        (body.w, body.h)
     }
 
     /// 터미널로 보는 풀스크린(alt-screen) Claude·코덱스 거울을 다시 접지 않고 원본 격자 그대로 칸에 맞춘
@@ -477,128 +468,25 @@ impl App {
         }).then_some(fit)
     }
 
-    /// Convert logical-pixel position into a (pane_id, col, row) cell
-    /// inside the pane the click landed in. Multi-pane aware: walks the
-    /// parsed Layout to find the pane whose rect contains the click,
-    /// then translates the pixel into that pane's cell-local coords.
-    /// Returns None when the workspace has no panes or the click missed
-    /// every pane (gutter between split borders, padding, etc).
     fn displayed_grid_size(&self, id: &str, source_cols: u16, source_rows: u16) -> (u16, u16) {
         self.pane_view_shift.get(id).and_then(|shift| shift.projection.as_ref())
             .map(|projection| projection_grid_size(projection)).unwrap_or((source_cols, source_rows))
     }
 
+    /// Resolve a pointer through the same card and body used to paint the grid.
     pub(crate) fn px_to_pane_cell(&self, px: f32, py: f32) -> Option<(String, u16, u16)> {
-        let sb = self.effective_sidebar_w();
         let ws = self.ws.lock().unwrap();
-        // 줌 중엔 그 pane 하나가 작업영역을 통째로 채운다(effective_leaf_rects) —
-        // 원본 split 트리로 판정하면 클릭이 **숨어 있는** pane 으로 가고, 셀 좌표도
-        // 그 pane 의 옛 박스 원점으로 계산돼 화면과 어긋난다. Claude 프롬프트가
-        // 아래쪽에 있으니 위 절반만 대충 맞고 아래는 통째로 빗나갔다(사용자:
-        // "최대화하고 위치 매핑이 이상해"). 박스가 하나뿐이라 단일 pane 경로와
-        // 계산이 같다. 렌더와 같은 조건(트리에 살아 있는 leaf)일 때만 타서,
-        // 닫힌 pane 의 유령 줌이 클릭을 삼키지 않는다.
-        if let Some(z) = self.zoomed_pane.as_deref() {
-            let live = self
-                .pty_layout
-                .as_ref()
-                .is_some_and(|t| t.leaves().iter().any(|l| *l == z));
-            if live {
-                let pane = ws.panes.get(z)?;
-                let t = pane.term()?;
-                let (cols, rows) = self.displayed_grid_size(z, t.cols, t.rows);
-                if cols == 0 || rows == 0 {
-                    return None;
-                }
-                let fs = self.pane_display_scale(&ws, z);
-                // 줌 pane 은 「떠 있는 카드」라 가장자리에서 zoom_inset_cells 만큼
-                // 들여 그려진다(render_frame_gpu·effective_leaf_rects 와 같은 함수).
-                // 그 원점을 안 빼면 클릭·드래그 선택이 inset 셀수(가로 ~2·세로 1)
-                // 만큼 오른쪽 아래 글자를 집는다(사용자: "확대하면 드래그 위치가
-                // 정확히 안 맞아").
-                let (gc, gr) = self.window_cells();
-                let (ix, iy) = self.zoom_inset_cells(gc, gr);
-                let box_left = sb + WINDOW_PADDING + ix as f32 * self.cell.w;
-                let box_top = TITLE_HEIGHT + iy as f32 * self.cell.h;
-                let lc = pixel_cell(px - box_left - f32::from(self.pane_options.padding_x), self.cell.w, fs);
-                let lr = pixel_cell(py - box_top - pane.header_px() - f32::from(self.pane_options.padding_y), self.cell.h, fs);
-                return Some((z.to_string(), lc.min(cols - 1), lr.min(rows - 1)));
-            }
-        }
-        if let Some(layout) = ws.layout.as_ref() {
-            // ghostty식: 헤더 띠 폐기 → 헤더만큼 셀을 밀던 보정 제거.
-            let header_h = 0.0_f32;
-            // Box hit-test runs in whole-grid cells (header included, no
-            // inset) so a click anywhere in the pane box selects it.
-            let gcol = ((px - sb - WINDOW_PADDING).max(0.0) / self.cell.w).floor() as i32;
-            // Render shifts every split pane down by the header band (origin_y
-            // += header_shift, see render_frame_gpu). The box hit-test must
-            // subtract the same band, or the lower pane's rows map ~one header
-            // above where they're actually drawn — clicks / scroll there miss
-            // the pane entirely.
-            let grow = ((py - TITLE_HEIGHT - header_h).max(0.0) / self.cell.h).floor() as i32;
-            for leaf in layout.leaves() {
-                if let Layout::Pane { id, x, y, w, h } = leaf {
-                    let (bx, by, bw, bh) = (*x as i32, *y as i32, *w as i32, *h as i32);
-                    if gcol >= bx && gcol < bx + bw && grow >= by && grow < by + bh {
-                        // Local cell uses the body origin: box edge + header
-                        // band + inner inset, matching the render origin.
-                        let pid = format!("%{id}");
-                        // Per-pane font zoom: glyphs render at cell × fs, so the
-                        // pixel→cell divisor must use the same zoomed cell or a
-                        // font-bumped pane maps the cursor to the wrong row/col
-                        // (selection + mouse-report drift). The box origin stays
-                        // on the shared grid — only the in-pane step scales.
-                        let fs = self.pane_display_scale(&ws, &pid);
-                        let box_left = sb + WINDOW_PADDING + bx as f32 * self.cell.w;
-                        let box_top = TITLE_HEIGHT + by as f32 * self.cell.h;
-                        // 본문(셀)은 헤더 띠 아래에서 시작 — 헤더 있는 pane은 그만큼
-                        // 빼야 마우스가 실제 그려진 행에 맞는다(render origin과 동일).
-                        // grow(박스 hit-test)는 헤더 포함 박스라 header_h=0 그대로.
-                        let hdr = ws.panes.get(&pid).map(|p| p.header_px()).unwrap_or(0.0);
-                        let lc = pixel_cell(px - box_left - f32::from(self.pane_options.padding_x), self.cell.w, fs);
-                        let lr = pixel_cell(py - box_top - hdr - f32::from(self.pane_options.padding_y), self.cell.h, fs);
-                        let (mc, mr) =
-                            ws.panes
-                                .get(&pid)
-                                .and_then(|p| p.term())
-                                .map_or((lc, lr), |t| {
-                                    let (cols, rows) = self.displayed_grid_size(&pid, t.cols, t.rows);
-                                    (
-                                        lc.min(cols.saturating_sub(1)),
-                                        lr.min(rows.saturating_sub(1)),
-                                    )
-                                });
-                        return Some((pid, mc, mr));
-                    }
-                }
-            }
-            return None;
-        }
-        // No layout yet — single pane fills the window (inset only).
-        let id = ws
-            .active_pane
-            .clone()
-            .or_else(|| ws.panes.keys().next().cloned())?;
+        let (id, card) = self.effective_leaf_rects(&ws).into_iter()
+            .find(|(_, card)| card.contains_rounded(px, py, theme::radius_md()))?;
         let pane = ws.panes.get(&id)?;
-        // PTY 없는 pane(마크다운·이미지)은 셀 격자가 없다 — 그래도 pane 은 맞혀야
-        // 체크박스·링크·선택이 그 pane 으로 간다. 셀 좌표는 쓰는 곳이 없어 0 이다.
-        // 마크다운만 있는 창(오토메모리 링크)에서 클릭이 통째로 사라지던 원인
-        // (2026-09-08 지적 「체크표시 하려고 눌러도 안 돼」).
-        let Some(t) = pane.term() else {
-            return Some((id, 0, 0));
-        };
-        let (cols, rows) = self.displayed_grid_size(&id, t.cols, t.rows);
-        if cols == 0 || rows == 0 {
-            return None;
-        }
+        let Some(term) = pane.term() else { return Some((id, 0, 0)); };
+        let (cols, rows) = self.displayed_grid_size(&id, term.cols, term.rows);
+        let body = self.pane_body_rect(card, pane.header_px());
         let fs = self.pane_display_scale(&ws, &id);
-        // 단일 pane(layout 없음)도 이미지/마크다운/2탭이면 헤더 띠가 있다 —
-        // 본문 셀은 그 아래에서 시작하므로 multi-pane 경로와 동일하게 보정.
-        let hdr = pane.header_px();
-        let lc = pixel_cell(px - sb - WINDOW_PADDING - f32::from(self.pane_options.padding_x), self.cell.w, fs);
-        let lr = pixel_cell(py - TITLE_HEIGHT - hdr - f32::from(self.pane_options.padding_y), self.cell.h, fs);
-        Some((id, lc.min(cols - 1), lr.min(rows - 1)))
+        let (fit_cols, fit_rows) = body.grid((self.cell.w, self.cell.h), fs);
+        let (col, row) = body.cell_at((px, py), (self.cell.w, self.cell.h), fs);
+        Some((id, col.min(cols.min(fit_cols).saturating_sub(1)),
+                  row.min(rows.min(fit_rows).saturating_sub(1))))
     }
     /// Convenience wrapper that returns only the active pane's local
     /// cell coords. Most callers (wheel, selection drag) only care
@@ -663,47 +551,36 @@ impl App {
         drop(ws);
         self.pty.get(&pid)
     }
-    /// Window size in cell coordinates. Source of truth for resize
-    /// distribution + new-pane sizing. The grid lives inside
-    /// `WINDOW_PADDING` on every side, so subtract 2× padding from the
-    /// logical viewport before dividing — otherwise we tell the PTY it
-    /// has N rows but only N-1 fit before clipping, and the last row
-    /// (where most TUIs paint their statusline) gets cut in half.
-    /// Falls back to (80, 24) when the window isn't ready yet.
-    pub(crate) fn window_cells(&self) -> (u16, u16) {
-        let Some(window) = self.window.as_ref() else {
-            return (80, 24);
+    pub(crate) fn pane_area(&self) -> PaneArea {
+        let cell = (self.cell.w.max(1.0), self.cell.h.max(1.0));
+        let fallback = || {
+            let gap = 2.0 * theme::PANE_CARD_GAP;
+            PaneArea::new((0.0, TITLE_HEIGHT, 80.0 * cell.0 + gap, TITLE_HEIGHT + 24.0 * cell.1 + gap), cell, 1.0)
         };
+        let Some(window) = self.window.as_ref() else { return fallback(); };
         let size = window.inner_size();
-        let minimized = window.is_minimized() == Some(true);
-        if let Some(kept) = kept_cells((size.width, size.height), minimized, self.window_cells_seen.get()) {
-            return kept;
+        if keep_pane_area((size.width, size.height), window.is_minimized() == Some(true)) {
+            return self.pane_area_seen.get().unwrap_or_else(fallback);
         }
         let scale = self.effective_scale();
-        let raw_lw = size.width as f32 / scale;
-        let raw_lh = size.height as f32 / scale;
-        let lw = (raw_lw
-            - self.effective_sidebar_w()
-            - self.effective_right_chrome_w()
-            - 2.0 * WINDOW_PADDING)
-            .max(0.0);
-        // Top: TITLE_HEIGHT (chrome strip). Bottom: WINDOW_PADDING. The
-        // asymmetry is intentional — the strip replaces the top padding.
-        // The status bar along the window bottom is reserved from the grid too.
-        let lh = (raw_lh - TITLE_HEIGHT - WINDOW_PADDING - self.bottom_reserve_h()).max(0.0);
-        // 하한이 40 이던 시절엔 이 줄이 거짓말을 했다 — 쓸 폭이 160px 뿐인 창에서도
-        // 40칸(340px)이라고 PTY 에 알려, 터미널이 우측 칼럼 밑으로 180px 파고들어
-        // 그려졌다. 폭을 지키는 일은 `chrome_widths` 의 예산이 맡고, 여기는 0 칸을
-        // 알리지 않을 만큼의 바닥만 맡는다.
-        let cols = (lw / self.cell.w).floor().max(GRID_MIN_COLS) as u16;
-        let rows = (lh / self.cell.h).floor().max(10.0) as u16;
-        if std::env::var_os("KASATERM_LOG_LAYOUT").is_some() {
-            eprintln!(
-                "[layout] win=({raw_lw:.0}x{raw_lh:.0}) usable=({lw:.0}x{lh:.0}) cell=({:.1}x{:.1}) cells=({cols}x{rows})",
-                self.cell.w, self.cell.h
-            );
+        let area = PaneArea::new((
+            self.effective_sidebar_w(),
+            TITLE_HEIGHT,
+            size.width as f32 / scale - self.effective_right_chrome_w(),
+            size.height as f32 / scale - self.bottom_reserve_h(),
+        ), cell, scale);
+        self.pane_area_seen.set(Some(area));
+        area
+    }
+
+    /// Base grid for distributing split ratios. Each PTY is sized from its card body.
+    pub(crate) fn window_cells(&self) -> (u16, u16) {
+        if self.window.is_none() {
+            return (80, 24);
         }
-        self.window_cells_seen.set((cols, rows));
+        let (w, h) = self.pane_area().size();
+        let cols = (w / self.cell.w).floor().max(GRID_MIN_COLS) as u16;
+        let rows = (h / self.cell.h).floor().max(10.0) as u16;
         (cols, rows)
     }
     /// Push the current PtyLayout into `ws.layout` so the renderer
@@ -733,49 +610,36 @@ impl App {
     /// size. In tmux mode the daemon redistributes for us. In PTY mode
     /// we walk the BSP tree and SIGWINCH each leaf to its own rect.
     pub(crate) fn resize_backend(&self, cols: u16, rows: u16) {
+        self.resize_backend_grid(cols, rows, true);
+    }
+
+    pub(crate) fn resize_window_backend(&mut self) {
+        let (cols, rows) = self.window_cells();
+        let republish = self.last_resized_cells != (cols, rows);
+        self.last_resized_cells = (cols, rows);
+        self.resize_backend_grid(cols, rows, republish);
+    }
+
+    fn resize_backend_grid(&self, cols: u16, rows: u16, republish: bool) {
         if let Some(tmux) = self.tmux.as_ref() {
-            let _ = tmux.resize_client(cols, rows);
+            if republish {
+                let _ = tmux.resize_client(cols, rows);
+            }
             return;
         }
-        // The window is the single source of truth for size. Derive every
-        // leaf's usable grid from the window cell box here, then push those
-        // sizes to whoever owns the PTY — the daemon over RPC, or local
-        // sessions. Panes themselves only carry BSP ratios, never absolute
-        // rows/cols, so this one computation feeds both backends.
-        let Some(_tree) = self.pty_layout.as_ref() else {
+        if self.pty_layout.is_none() {
             return;
+        }
+        let leaf_cells: HashMap<String, (u16, u16)> = {
+            let ws = self.ws.lock().unwrap();
+            self.effective_leaf_rects(&ws).into_iter().map(|(id, card)| {
+                let header = ws.panes.get(&id).map_or(0.0, PaneState::header_px);
+                let zoom = self.pane_font_scales.get(&id).copied().unwrap_or(1.0).max(0.1);
+                let (pc, pr) = self.pane_body_rect(card, header)
+                    .grid((self.cell.w, self.cell.h), zoom);
+                (id, (pc.max(1), pr.max(1)))
+            }).collect()
         };
-        // image/md pane만 헤더 띠를 가지므로(pane_header_px) 그 pane의 usable
-        // 높이에서만 헤더를 차감한다 — 루프 안에서 id별로 조회. 일반 터미널은 0.
-        // Per-pane font scale shrinks/grows that pane's usable cells: bigger
-        // glyphs ⇒ fewer cols/rows in the same box. 1.0 panes keep the exact
-        // integer-cell math; scaled panes divide the base cell span by the
-        // factor (the box stays on the base grid, matching the per-slot render
-        // which sizes glyphs by the same factor). Keyed by pty/leaf id.
-        let scale_of = self.pane_font_scales.clone();
-        let cw = self.cell.w.max(1.0);
-        let ch = self.cell.h.max(1.0);
-        let mut leaf_cells: HashMap<String, (u16, u16)> = HashMap::new();
-        for (id, _x, _y, w, h) in self.effective_leaf_rects(cols, rows) {
-            let fs = scale_of.get(&id).copied().unwrap_or(1.0).max(0.1);
-            // Work in logical px on the BASE grid — exactly the span the
-            // renderer fills (origin + w·cell), then subtract the real px
-            // insets/header and divide by the ZOOMED cell. The old path
-            // rounded the inset to whole base cells and divided by fs, so a
-            // shrunk pane (small fs) amplified that ceil error ∝ 1/fs and
-            // told the PTY a grid that no longer matched the drawn area —
-            // that's the "비율 안 맞음" past a certain zoom-out.
-            let box_w_px = w as f32 * cw;
-            let box_h_px = h as f32 * ch;
-            let scaled_cw = cw * fs;
-            let scaled_ch = ch * fs;
-            let header_px = self.pane_header_px(&id);
-            let usable_w = (box_w_px - 2.0 * f32::from(self.pane_options.padding_x)).max(scaled_cw);
-            let usable_h = (box_h_px - header_px - 2.0 * f32::from(self.pane_options.padding_y)).max(scaled_ch);
-            let pcols = (usable_w / scaled_cw).floor().max(1.0) as u16;
-            let prows = (usable_h / scaled_ch).floor().max(1.0) as u16;
-            leaf_cells.insert(id, (pcols, prows));
-        }
         // Each leaf id IS its primary pane's pid, so resize that PTY directly
         // from leaf_cells — no dependency on ws.panes being populated. A
         // freshly split pane has no PaneState until its first output, so the
@@ -825,9 +689,9 @@ impl App {
                 }
             }
         }
-        // Re-publish the layout because rect proportions may have
-        // shifted (rounding) and the renderer caches the previous tree.
-        self.publish_pty_layout();
+        if republish {
+            self.publish_pty_layout();
+        }
     }
     /// 옛 호스트: 확대된 거울만 원본 격자를 함께 키운다(풀면 되돌린다).
     ///
@@ -852,45 +716,18 @@ impl App {
         kasa_remote::remote::expand_source(pid, cols, rows, sess.size());
     }
 
-    /// If the cursor (logical px) rests on a split seam, return the BSP
-    /// tree path of that split plus its axis. A few px of tolerance makes
-    /// the thin seam easy to grab. None when not over any divider.
     pub(crate) fn divider_at_px(&self, x: f32, y: f32) -> Option<(Vec<u8>, kasa_pty::SplitDir)> {
         let tree = self.pty_layout.as_ref()?;
-        // 줌 중엔 경계선을 아예 안 그린다(render 의 pane_seams 가 빈 벡터). 그런데도
-        // 여기서 잡으면 아무것도 없는 자리에서 커서가 리사이즈로 바뀌고, 드래그가
-        // 보이지 않는 분할비를 움직인다 — 보이지 않는 것은 클릭도 먹지 않아야 한다.
         if self.live_zoom().is_some() {
             return None;
         }
-        if tree.leaves().len() <= 1 {
-            return None;
-        }
-        let (cols, rows) = self.window_cells();
-        let pad = WINDOW_PADDING + self.effective_sidebar_w();
-        let tol = 6.0_f32;
-        for d in tree.dividers(cols, rows) {
-            match d.dir {
-                kasa_pty::SplitDir::Horizontal => {
-                    let seam_x = pad + d.edge as f32 * self.cell.w;
-                    let y0 = TITLE_HEIGHT + d.span_start as f32 * self.cell.h;
-                    let y1 = y0 + d.span_len as f32 * self.cell.h;
-                    if (x - seam_x).abs() <= tol && y >= y0 && y <= y1 {
-                        return Some((d.path, d.dir));
-                    }
-                }
-                kasa_pty::SplitDir::Vertical => {
-                    let seam_y = TITLE_HEIGHT + d.edge as f32 * self.cell.h;
-                    let x0 = pad + d.span_start as f32 * self.cell.w;
-                    let x1 = x0 + d.span_len as f32 * self.cell.w;
-                    if (y - seam_y).abs() <= tol && x >= x0 && x <= x1 {
-                        return Some((d.path, d.dir));
-                    }
-                }
-            }
-        }
-        None
+        let grid = self.window_cells();
+        let area = self.pane_area();
+        tree.dividers(grid.0, grid.1).into_iter()
+            .find(|divider| area.divider_hit(grid, divider, (x, y)))
+            .map(|divider| (divider.path, divider.dir))
     }
+
     /// Split the focused pane in PTY mode. Spawns a new shell into a
     /// fresh PTY, inserts it into the BSP tree on the right (Horizontal)
     /// or bottom (Vertical) of the focused leaf, then resizes every
@@ -1104,12 +941,7 @@ impl App {
         // 축은 **호스트 칸의 종횡비**로 고른다 — 창 전체가 아니라. 이미 쪼개진
         // 창에서 호스트가 세로로 긴 칸이면 좌우로 가르는 게 맞다.
         let (win_cols, win_rows) = self.window_cells();
-        let host_rect = self
-            .effective_leaf_rects(win_cols, win_rows)
-            .into_iter()
-            .find(|(id, ..)| *id == host)
-            .map(|(_, _, _, w, h)| (w, h))
-            .unwrap_or((win_cols, win_rows));
+        let host_rect = self.pane_cells(&host).unwrap_or((win_cols, win_rows));
         let dir = pick_split_axis(
             host_rect.0 as f32 * self.cell.w.max(1.0),
             host_rect.1 as f32 * self.cell.h.max(1.0),
@@ -1513,13 +1345,7 @@ impl App {
     /// 것보다 나쁘다). 반대로 세로로 쪼개 16줄을 못 지키면 가로로. 둘 다 못 지키면
     /// 긴 축 규칙 그대로 — 어차피 더 나은 선택이 없다.
     fn auto_split_dir(&mut self, pane: &str) -> kasa_pty::SplitDir {
-        let (cols, rows) = self.window_cells();
-        let Some((_, _, _, w, h)) = self
-            .effective_leaf_rects(cols, rows)
-            .into_iter()
-            .find(|(id, _, _, _, _)| id == pane)
-        else {
-            // 트리에서 못 찾으면 가로 — 창이 대개 가로로 넓다.
+        let Some((w, h)) = self.pane_cells(pane) else {
             return kasa_pty::SplitDir::Horizontal;
         };
         pick_split_axis(
@@ -1835,51 +1661,52 @@ impl App {
         }
         Ok(new_pid)
     }
-    /// Cell extent of `outer` inside the current `pty_layout`. Used by
-    /// `spawn_new_tab` to size a brand-new shell at the pane's real bounds.
-    /// Returns `None` when the layout is in single-pane fallback or the id
-    /// isn't a leaf.
     pub(crate) fn pane_cells(&self, outer: &str) -> Option<(u16, u16)> {
-        // 확대 중이면 그 칸의 새 탭도 확대된 넓이로 태어나야 한다.
-        let (cols, rows) = self.window_cells();
-        self.pty_layout.as_ref()?;
-        self.effective_leaf_rects(cols, rows)
-            .into_iter()
-            .find(|(id, ..)| id == outer)
-            .map(|(_, _, _, w, h)| (w.max(1), h.max(1)))
+        let body = self.visible_pane_body(outer)?;
+        let zoom = self.pane_font_scales.get(outer).copied().unwrap_or(1.0).max(0.1);
+        let (cols, rows) = body.grid((self.cell.w, self.cell.h), zoom);
+        Some((cols.max(1), rows.max(1)))
     }
-    /// Leaf rects for render / hit-test / resize, honoring a tmux-style zoom.
-    /// When a pane is zoomed it fills the whole work area and the others are
-    /// hidden; the daemon's layout tree is untouched (zoom is GUI-local render
-    /// state). If the zoomed pane is gone (closed or moved out by a broadcast)
-    /// this falls back to the real layout, so a stale zoom never paints a
-    /// phantom pane.
-    pub(crate) fn effective_leaf_rects(
-        &self,
-        cols: u16,
-        rows: u16,
-    ) -> Vec<(String, u16, u16, u16, u16)> {
-        if let Some(z) = self.live_zoom() {
-            let (ix, iy) = self.zoom_inset_cells(cols, rows);
-            return vec![(z.to_string(), ix, iy, cols - ix * 2, rows - iy * 2)];
+
+    pub(crate) fn effective_leaf_rects(&self, ws: &Workspace) -> Vec<(String, PaneRect)> {
+        let grid = self.window_cells();
+        let area = self.pane_area();
+        let whole = (0, 0, grid.0, grid.1);
+        if let Some(id) = self.live_zoom() {
+            return vec![(id.to_string(), area.card(grid, whole))];
         }
-        self.pty_layout
-            .as_ref()
-            .map(|t| t.leaf_rects(cols, rows))
-            .unwrap_or_default()
+        if let Some(tree) = &self.pty_layout {
+            return tree.leaf_rects(grid.0, grid.1).into_iter()
+                .map(|(id, x, y, w, h)| (id, area.card(grid, (x, y, w, h))))
+                .collect();
+        }
+        if let Some(layout) = &ws.layout {
+            let (_, _, w, h) = layout.rect();
+            let grid = (w, h);
+            return layout.leaves().into_iter().filter_map(|leaf| match leaf {
+                Layout::Pane { id, x, y, w, h } => Some((format!("%{id}"), area.card(grid, (*x, *y, *w, *h)))),
+                _ => None,
+            }).collect();
+        }
+        ws.active_pane.iter().filter(|id| ws.panes.contains_key(*id))
+            .map(|id| (id.clone(), area.card(grid, whole))).collect()
     }
-    /// 줌 pane 을 작업영역 가장자리에서 들이는 셀 수 `(가로, 세로)`.
-    ///
-    /// 통째로 채우면 줌 화면이 「pane 하나뿐인 평소 화면」과 픽셀 단위로 같아져,
-    /// 최대화 중인지 아닌지 구분이 안 된다(사용자). 여백 + 테두리(render.rs)가
-    /// 「이것만 보고 있다」를 만든다. 셀은 세로로 긴 직사각형이라 사방 1셀씩
-    /// 들이면 여백이 2배 어긋나므로 종횡비로 가로를 보정한다. 창이 좁으면 그
-    /// 축은 들이지 않는다 — 여백보다 내용 칸이 먼저다.
-    pub(crate) fn zoom_inset_cells(&self, cols: u16, rows: u16) -> (u16, u16) {
-        let ratio = (self.cell.h / self.cell.w.max(1.0)).round().clamp(1.0, 4.0) as u16;
-        let ix = if cols > ratio * 2 + 8 { ratio } else { 0 };
-        let iy = if rows > 6 { 1 } else { 0 };
-        (ix, iy)
+
+    pub(crate) fn pane_body_rect(&self, card: PaneRect, header: f32) -> PaneRect {
+        card.body(header, self.pane_options.padding(), theme::radius_md())
+    }
+
+    pub(crate) fn visible_pane_rect(&self, id: &str) -> Option<PaneRect> {
+        self.effective_leaf_rects(&self.ws.lock().unwrap()).into_iter()
+            .find_map(|(pane, card)| (pane == id).then_some(card))
+    }
+
+    pub(crate) fn visible_pane_body(&self, id: &str) -> Option<PaneRect> {
+        let ws = self.ws.lock().unwrap();
+        let header = ws.panes.get(id).map_or(0.0, PaneState::header_px);
+        self.effective_leaf_rects(&ws).into_iter().find_map(|(pane, card)| {
+            (pane == id).then(|| self.pane_body_rect(card, header))
+        })
     }
     /// Toggle tmux-style zoom on `pane`: zoom fills the work area with just that
     /// pane; toggling again (or the pane already being zoomed) restores the
@@ -3535,77 +3362,40 @@ for p in glob.glob(os.path.join(d, '*.json')):
             w.request_redraw();
         }
     }
-    /// Pane whose header band contains the cursor (logical px), or None.
-    /// Headers only exist when the workspace is split.
-    ///
-    /// 띠 높이는 그 pane 이 실제로 그린 `header_px()` 다. 헤더 없는 터미널 pane 은 그 자리에
-    /// 격자 첫 줄이 그려진다 — 띠를 걷은 뒤(07-12)에도 34px 를 헤더로 잡아, 오른쪽에 붙은
-    /// Claude Code 옆 창의 둘째 줄 단추를 누르면 pane 옮기기 누름이 되어 TUI 에 안 갔다
-    /// (2026-10-06 「마우스로 눌러도 안 바뀌어」).
     pub(crate) fn header_at_px(&self, x: f32, y: f32) -> Option<String> {
-        let (cols, rows) = self.window_cells();
-        let rects = self.effective_leaf_rects(cols, rows);
-        // A zoomed pane is a single rect but still has a header (to un-zoom),
-        // so only bail on a lone pane when nothing is zoomed.
-        if rects.len() <= 1 && self.live_zoom().is_none() {
+        if self.live_zoom().is_none() && self.pty_layout.as_ref().is_none_or(|tree| tree.leaves().len() <= 1) {
             return None;
         }
-        let pad = WINDOW_PADDING + self.effective_sidebar_w();
+        self.pane_header_at_px(x, y)
+    }
+
+    pub(crate) fn pane_header_at_px(&self, x: f32, y: f32) -> Option<String> {
         let ws = self.ws.lock().unwrap();
-        let bands = rects.into_iter().map(|(id, cx, cy, cw, _ch)| {
-            let band = ws.panes.get(&id).map_or(0.0, |pane| pane.header_px());
-            let left = pad + cx as f32 * self.cell.w;
-            (id, left, TITLE_HEIGHT + cy as f32 * self.cell.h, cw as f32 * self.cell.w, band)
-        });
-        header_band_hit(bands, x, y)
+        self.effective_leaf_rects(&ws).into_iter().find_map(|(id, card)| {
+            let height = ws.panes.get(&id)?.header_px();
+            (card.contains_rounded(x, y, theme::radius_md()) && card.header(height).contains(x, y))
+                .then_some(id)
+        })
     }
-    /// Pane + edge the cursor is over, for header drag-and-drop. The zone
-    /// is the dominant axis from the pane box centre, so the cursor always
-    /// resolves to one of the four edges. None when off every pane.
+
     pub(crate) fn drop_target_at(&self, x: f32, y: f32) -> Option<(String, DropZone)> {
-        let tree = self.pty_layout.as_ref()?;
-        let leaves_count = tree.leaves().len();
-        let (cols, rows) = self.window_cells();
-        let rects = self.effective_leaf_rects(cols, rows);
-        self.drop_zone_in_rects(&rects, leaves_count, x, y)
+        self.pty_layout.as_ref()?;
+        let ws = self.ws.lock().unwrap();
+        self.drop_zone_in_rects(self.effective_leaf_rects(&ws), &ws, x, y)
     }
-    /// Geometry core of `drop_target_at`, split out so a live drag can hit-test
-    /// against an arbitrary tree's rects (e.g. the base tree with the carried
-    /// pane removed) instead of the current `pty_layout`. `leaves_count` drives
-    /// the header band (single-leaf panes have none).
-    pub(crate) fn drop_zone_in_rects(
-        &self,
-        rects: &[(String, u16, u16, u16, u16)],
-        leaves_count: usize,
-        x: f32,
-        y: f32,
+
+    fn drop_zone_in_rects(
+        &self, rects: Vec<(String, PaneRect)>, ws: &Workspace, x: f32, y: f32,
     ) -> Option<(String, DropZone)> {
-        let pad = WINDOW_PADDING + self.effective_sidebar_w();
-        // When the layout has >1 leaf every pane gets a header band — including
-        // single-tab panes — so a drop onto a single-tab header reads as Center
-        // (tab-merge), not the body's Up zone (the "drag→merge gives split" bug).
-        let header_band = if leaves_count > 1 {
-            PANE_HEADER_HEIGHT
-        } else {
-            0.0
-        };
-        for (id, cx, cy, cw, ch) in rects {
-            let bx = pad + *cx as f32 * self.cell.w;
-            let pane_top = TITLE_HEIGHT + *cy as f32 * self.cell.h;
-            let bw = (*cw as f32 * self.cell.w).max(1.0);
-            let bh = (*ch as f32 * self.cell.h).max(1.0);
-            let body_top = pane_top + header_band;
-            if x >= bx && x <= bx + bw && y >= pane_top && y <= pane_top + bh {
-                if y < body_top {
-                    return Some((id.clone(), DropZone::Center));
-                }
-                let body_h = (pane_top + bh - body_top).max(1.0);
-                let nx = (x - (bx + bw / 2.0)) / (bw / 2.0);
-                let ny = (y - (body_top + body_h / 2.0)) / (body_h / 2.0);
-                return Some((id.clone(), drop_zone_for_offsets(nx, ny)));
-            }
+        let (id, card) = rects.into_iter().find(|(_, card)| card.contains_rounded(x, y, theme::radius_md()))?;
+        let header = ws.panes.get(&id).map_or(0.0, PaneState::header_px);
+        let body = self.pane_body_rect(card, header);
+        if header > 0.0 && y < card.header(header).y + card.header(header).h {
+            return Some((id, DropZone::Center));
         }
-        None
+        let nx = (x - (body.x + body.w / 2.0)) / (body.w / 2.0).max(1.0);
+        let ny = (y - (body.y + body.h / 2.0)) / (body.h / 2.0).max(1.0);
+        Some((id, drop_zone_for_offsets(nx, ny)))
     }
     pub(crate) fn sidebar_pane_drop_target(&self, x: f32, y: f32) -> Option<(crate::drag_transfer::DragEndpoint, DropZone)> {
         if let Some(target) = self.navigation_drop_target((x, y)) { return Some(target); }
@@ -3864,14 +3654,13 @@ for p in glob.glob(os.path.join(d, '*.json')):
         if !base.remove_leaf(moving) {
             return None;
         }
-        let (cols, rows) = self.window_cells();
-        let rects = base.leaf_rects(cols, rows);
-        self.drop_zone_in_rects(
-            &rects,
-            base.leaves().len(),
-            self.cursor_px.0,
-            self.cursor_px.1,
-        )
+        let grid = self.window_cells();
+        let area = self.pane_area();
+        let rects = base.leaf_rects(grid.0, grid.1).into_iter()
+            .map(|(id, x, y, w, h)| (id, area.card(grid, (x, y, w, h))))
+            .collect();
+        let ws = self.ws.lock().unwrap();
+        self.drop_zone_in_rects(rects, &ws, self.cursor_px.0, self.cursor_px.1)
     }
     /// 드롭이 "안에 넣기"(중앙)면 소스 pane 을 타깃 탭 스트립으로 병합하고 true.
     /// 라이브로 옮겨 둔 자리를 원본으로 되돌린 뒤 병합한다 — 안 되돌리면 이미
@@ -4099,32 +3888,6 @@ fn swapped_across_rooms(
         .then_some((ta, tb))
 }
 
-/// `(pane, 왼쪽, 위, 폭, 띠 높이)` 중 `(x, y)` 가 띠 안에 든 pane. 띠가 0 인 pane(헤더 없는
-/// 터미널)은 위 가장자리를 눌러도 헤더가 아니다.
-fn header_band_hit(bands: impl IntoIterator<Item = (String, f32, f32, f32, f32)>, x: f32, y: f32) -> Option<String> {
-    bands.into_iter()
-        .find(|(_, left, top, width, band)| x >= *left && x <= left + width && y >= *top && y < top + band)
-        .map(|(id, ..)| id)
-}
-
-#[cfg(test)]
-mod header_band_tests {
-    use super::*;
-
-    #[test]
-    fn headerless_pane_top_rows_belong_to_the_grid() {
-        // 오른쪽에 붙은 Claude Code 옆 창의 단추는 둘째 줄(위에서 21.5~43px)에 있다.
-        let bands = || vec![
-            ("%0".to_string(), 0.0, 36.0, 600.0, 0.0),
-            ("%1".to_string(), 600.0, 36.0, 600.0, PANE_HEADER_HEIGHT),
-        ];
-        assert_eq!(header_band_hit(bands(), 300.0, 36.0 + 30.0), None);
-        assert_eq!(header_band_hit(bands(), 300.0, 36.0), None);
-        assert_eq!(header_band_hit(bands(), 900.0, 36.0 + 30.0).as_deref(), Some("%1"));
-        assert_eq!(header_band_hit(bands(), 900.0, 36.0 + PANE_HEADER_HEIGHT), None);
-    }
-}
-
 #[cfg(test)]
 mod cross_room_move_tests {
     use super::*;
@@ -4262,7 +4025,7 @@ mod remote_pending_input_tests {
 
 #[cfg(test)]
 mod contain_scale_tests {
-    use super::{contained_cell_scale, pixel_cell};
+    use super::{contained_cell_scale, PaneRect};
 
     #[test]
     fn last_cell_hit_matches_contained_grid_with_manual_zoom() {
@@ -4275,8 +4038,9 @@ mod contain_scale_tests {
                     assert!(grid.1 * cell.1 * scale <= usable.1);
                     let px = (grid.0 - 0.5) * cell.0 * scale;
                     let py = (grid.1 - 0.5) * cell.1 * scale;
-                    assert_eq!(pixel_cell(px, cell.0, scale), grid.0 as u16 - 1);
-                    assert_eq!(pixel_cell(py, cell.1, scale), grid.1 as u16 - 1);
+                    let body = PaneRect { x: 0.0, y: 0.0, w: usable.0, h: usable.1 };
+                    assert_eq!(body.cell_at((px, py), cell, scale),
+                        (grid.0 as u16 - 1, grid.1 as u16 - 1));
                     // Same clip formula as render: fitting cannot trim the last
                     // source row/column even when the viewer is much smaller.
                     assert!((usable.0 / (cell.0 * scale)).floor() >= grid.0);
@@ -4625,23 +4389,21 @@ mod rect_layout_tests {
     }
 }
 
-/// 최소화된 창에서 잰 칸 대신 쓸 값. 윈도는 최소화하면 창 크기를 0×0 으로 알리는데, 그 값으로 재면 모든 칸이
-/// 최소 폭(`GRID_MIN_COLS` 를 칸 수로 나눈 것)으로 접혀 claude 화면이 한 줄 서너 글자가 된다 — 다른 기기 거울에도
-/// 그대로 비친다. 마지막으로 잰 칸을 두고, 한 번도 못 쟀으면 기본 80×24.
-fn kept_cells(size: (u32, u32), minimized: bool, seen: (u16, u16)) -> Option<(u16, u16)> {
-    (minimized || size.0 == 0 || size.1 == 0).then_some(if seen == (0, 0) { (80, 24) } else { seen })
+/// Some platforms report 0×0 while minimized. Resizing the PTY then
+/// would also collapse the grid seen by mirrors.
+fn keep_pane_area(size: (u32, u32), minimized: bool) -> bool {
+    minimized || size.0 == 0 || size.1 == 0
 }
 
 #[cfg(test)]
 mod minimized_window_tests {
-    use super::kept_cells;
+    use super::keep_pane_area;
 
     #[test]
-    fn a_minimized_window_keeps_the_last_measured_cells() {
-        assert_eq!(kept_cells((0, 0), true, (212, 58)), Some((212, 58)), "윈도 최소화 = 0×0");
-        assert_eq!(kept_cells((0, 0), false, (212, 58)), Some((212, 58)), "최소화 표시 없이 0 만 와도");
-        assert_eq!(kept_cells((2880, 1800), true, (212, 58)), Some((212, 58)), "맥 독으로 내린 창");
-        assert_eq!(kept_cells((0, 0), true, (0, 0)), Some((80, 24)), "한 번도 못 쟀으면 기본");
-        assert_eq!(kept_cells((2880, 1800), false, (212, 58)), None, "보이는 창은 지금 크기로 잰다");
+    fn a_minimized_window_keeps_the_last_measured_area() {
+        assert!(keep_pane_area((0, 0), true));
+        assert!(keep_pane_area((0, 0), false));
+        assert!(keep_pane_area((2880, 1800), true));
+        assert!(!keep_pane_area((2880, 1800), false));
     }
 }

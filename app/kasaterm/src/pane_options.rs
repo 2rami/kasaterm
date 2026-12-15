@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 
-use crate::{App, ImeFocus, TITLE_HEIGHT, WINDOW_PADDING, socket, theme};
+use crate::{App, ImeFocus, socket, theme};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
@@ -238,14 +238,11 @@ impl App {
             return;
         }
         let (x, y) = self.cursor_px;
-        let left = WINDOW_PADDING + self.effective_sidebar_w();
-        let (cols, rows) = self.window_cells();
-        let hit = self.effective_leaf_rects(cols, rows).into_iter().find(|(_, cx, cy, cw, ch)| {
-            let bx = left + f32::from(*cx) * self.cell.w;
-            let by = TITLE_HEIGHT + f32::from(*cy) * self.cell.h;
-            x >= bx && x < bx + f32::from(*cw) * self.cell.w
-                && y >= by && y < by + f32::from(*ch) * self.cell.h
-        });
+        let hit = {
+            let ws = self.ws.lock().unwrap();
+            self.effective_leaf_rects(&ws).into_iter()
+                .find(|(_, card)| card.contains_rounded(x, y, theme::radius_md()))
+        };
         if let Some((pane, ..)) = hit {
             if self.ws.lock().unwrap().active_pane.as_deref() != Some(pane.as_str()) {
                 self.focus_pane(&pane);

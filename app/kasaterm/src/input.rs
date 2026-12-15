@@ -972,16 +972,9 @@ impl App {
     pub(crate) fn image_pan_bounds(&self, pane_id: &str) -> (f32, f32) {
         // Body box ≈ the pane's leaf cell span in logical px. Close enough for
         // clamping the stored pan; `queue_image` does the pixel-exact crop.
-        let (cols, rows) = self.window_cells();
-        let Some((bw, bh)) = self
-            .effective_leaf_rects(cols, rows)
-            .into_iter()
-            .find(|(id, _, _, _, _)| id == pane_id)
-            .map(|(_, _, _, cw, ch)| (cw as f32 * self.cell.w, ch as f32 * self.cell.h))
-        else {
-            return (0.0, 0.0);
-        };
-        self.image_pan_bounds_in(pane_id, bw, bh)
+        self.visible_pane_body(pane_id).map_or((0.0, 0.0), |body| {
+            self.image_pan_bounds_in(pane_id, body.w, body.h)
+        })
     }
     /// `image_pan_bounds` 의 본체 — 테스트와 레이아웃 호출부가 잰 본문 박스를 받는다.
     pub(crate) fn image_pan_bounds_in(&self, pane_id: &str, bw: f32, bh: f32) -> (f32, f32) {
@@ -1007,22 +1000,9 @@ impl App {
         let raw_h = ih * fit * z;
         (((raw_w - bw) * 0.5).max(0.0), ((raw_h - bh) * 0.5).max(0.0))
     }
-    /// 이미지 pane 의 화면 박스(원점+크기, logical px). `image_pan_bounds` 와 같은
-    /// `effective_leaf_rects` 기반 — 커서기준 줌의 pane 중심 계산에 쓴다.
+    /// Use the actual image viewport to keep the point under the cursor fixed.
     pub(crate) fn image_pane_box(&self, pane_id: &str) -> Option<(f32, f32, f32, f32)> {
-        let (cols, rows) = self.window_cells();
-        let pad = WINDOW_PADDING + self.effective_sidebar_w();
-        self.effective_leaf_rects(cols, rows)
-            .into_iter()
-            .find(|(id, ..)| id == pane_id)
-            .map(|(_, cx, cy, cw, ch)| {
-                (
-                    pad + cx as f32 * self.cell.w,
-                    TITLE_HEIGHT + cy as f32 * self.cell.h,
-                    cw as f32 * self.cell.w,
-                    ch as f32 * self.cell.h,
-                )
-            })
+        self.visible_pane_body(pane_id).map(crate::pane_geometry::PaneRect::tuple)
     }
     /// 이미지 pane 줌을 `factor` 배(버튼·키보드·핀치·휠 공용). 1.0~8.0 클램프,
     /// fit(≤1.0) 복귀 시 pan 리셋, 아니면 새 zoom 의 pan 한계로 재클램프. `anchor`
@@ -2117,34 +2097,13 @@ impl App {
         )
     }
 
-    /// 마우스가 **터미널 글자판 본문** 위에 있는가 — I-beam 을 줄 자리. 타이틀바·pane
-    /// 헤더 띠·하단 상태줄은 아니다. `px_to_pane_cell` 은 가장자리에서 가장 가까운
-    /// 셀로 접어 주므로 그것만으로는 타이틀바 위에서도 Some 이 나온다.
     pub(crate) fn over_terminal_text(&self, cx: f32, cy: f32) -> bool {
-        if cy <= TITLE_HEIGHT {
-            return false;
-        }
-        let Some((pid, _, _)) = self.px_to_pane_cell(cx, cy) else {
-            return false;
-        };
-        if !self.pane_is_terminal(&pid) {
-            return false;
-        }
-        let (cols, rows) = self.window_cells();
-        let Some((_, _, y_cells, _, _)) = self
-            .effective_leaf_rects(cols, rows)
-            .into_iter()
-            .find(|(id, ..)| *id == pid)
-        else {
-            return false;
-        };
-        let body_top = TITLE_HEIGHT + y_cells as f32 * self.cell.h + self.pane_header_px(&pid);
-        let bottom = self
-            .window
-            .as_ref()
-            .map_or(f32::MAX, |w| w.inner_size().height as f32 / self.effective_scale())
-            - self.status_h();
-        cy >= body_top && cy < bottom
+        let ws = self.ws.lock().unwrap();
+        self.effective_leaf_rects(&ws).into_iter().any(|(id, card)| {
+            ws.panes.get(&id).is_some_and(|pane| {
+                pane.term().is_some() && self.pane_body_rect(card, pane.header_px()).contains(cx, cy)
+            })
+        })
     }
 
     /// 더블클릭한 셀이 속한 단어의 열 범위(양끝 포함). 경계 글자는 Ghostty 의
@@ -3355,23 +3314,8 @@ impl App {
                 // 오해되지 않게 한다.
                 if !is_raw {
                     let id = self.ws.lock().ok().and_then(|ws| ws.active_pane.clone());
-                    let visible = id.as_deref().and_then(|id| {
-                        let (cols, rows) = self.window_cells();
-                        let pane_h = self
-                            .effective_leaf_rects(cols, rows)
-                            .into_iter()
-                            .find(|(pane, ..)| pane == id)
-                            .map(|(_, _, _, _, h)| h as f32 * self.cell.h)
-                            .unwrap_or_else(|| rows.max(1) as f32 * self.cell.h);
-                        let ws = self.ws.lock().ok()?;
-                        let pane = ws.panes.get(id)?;
-                        Some(
-                            (pane_h
-                                - pane.header_px()
-                                - f32::from(self.pane_options.padding_y) * 2.0)
-                                .max(self.cell.h),
-                        )
-                    });
+                    let visible = id.as_deref().and_then(|id| self.visible_pane_body(id))
+                        .map(|body| body.h.max(self.cell.h));
                     let delta = visible.and_then(|page| match &event.logical_key {
                         Key::Named(NamedKey::ArrowUp) => Some(-self.cell.h),
                         Key::Named(NamedKey::ArrowDown) => Some(self.cell.h),

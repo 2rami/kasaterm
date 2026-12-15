@@ -1416,7 +1416,7 @@ impl App {
         if side_column_overlay(win_w, git > 0.0) {
             return (0.0, 0.0, win_w);
         }
-        let keep = GRID_KEEP_COLS * self.cell.w + 2.0 * WINDOW_PADDING;
+        let keep = GRID_KEEP_COLS * self.cell.w + 2.0 * theme::PANE_CARD_GAP;
         let mut over = tab + tree + git - (win_w - keep);
         if over <= 0.0 {
             return (tab, tree, git);

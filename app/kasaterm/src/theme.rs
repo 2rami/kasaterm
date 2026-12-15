@@ -1279,6 +1279,9 @@ macro_rules! f32_slot {
 
 f32_slot!(S_RADIUS_SM, radius_sm, 6.0);
 f32_slot!(S_RADIUS_MD, radius_md, 10.0);
+
+pub const PANE_CARD_GAP: f32 = 6.0;
+pub const PANE_CARD_BORDER: f32 = 1.0;
 f32_slot!(S_BORDER_W, border_w, 1.0);
 f32_slot!(S_SHADOW_OFFSET, shadow_offset, 0.0);
 f32_slot!(S_ROUNDNESS, roundness, 1.0);
@@ -1453,8 +1456,8 @@ pub enum ActivityEdge {
 }
 
 impl ActivityEdge {
-    /// 가장 굵은 자리 — 하단바가 그만큼 물러선다.
-    pub fn reach(self) -> f32 {
+    #[cfg(test)]
+    fn reach(self) -> f32 {
         match self {
             Self::Orbit { head, .. } => head,
             Self::Dash { thick, .. } => thick,

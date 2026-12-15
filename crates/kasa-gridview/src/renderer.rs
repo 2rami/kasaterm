@@ -809,16 +809,28 @@ impl GridRenderer {
         });
     }
 
-    /// Queue these base rectangles before any foreground, image or clip.
+    /// Queue backdrops before any foreground, image or clip.
     pub fn backdrop_rect(&mut self, x: f32, y: f32, w: f32, h: f32, color: [u8; 4]) {
-        if self.backdrop_pipeline.is_none() {
-            self.rect(x, y, w, h, color);
-            return;
+        self.backdrop_round_rect((x, y, w, h), 0.0, color);
+    }
+
+    pub fn backdrop_round_rect(&mut self, rect: (f32, f32, f32, f32), radius: f32, color: [u8; 4]) {
+        let transparent = self.backdrop_pipeline.is_some();
+        let color = if transparent {
+            let [r, g, b, a] = self.backdrop.color(color);
+            let premultiply = |c| ((u16::from(c) * u16::from(a) + 127) / 255) as u8;
+            [premultiply(r), premultiply(g), premultiply(b), 255]
+        } else {
+            color
+        };
+        if let Some(shape) = self.rounded_instance(rect, radius, 0.0, color) {
+            if transparent {
+                debug_assert_eq!(self.backdrop_end as usize, self.chrome.len());
+                debug_assert!(self.clip_stack.is_empty() && self.image_quads.is_empty() && self.icon_quads.is_empty());
+                self.backdrop_end += 1;
+            }
+            self.chrome.push(shape);
         }
-        debug_assert_eq!(self.backdrop_end as usize, self.chrome.len());
-        debug_assert!(self.clip_stack.is_empty() && self.image_quads.is_empty() && self.icon_quads.is_empty());
-        self.rect(x, y, w, h, self.backdrop.color(color));
-        self.backdrop_end = self.chrome.len() as u32;
     }
 
     pub fn supports_window_alpha(&self) -> bool {
