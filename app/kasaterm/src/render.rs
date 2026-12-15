@@ -485,8 +485,8 @@ impl App {
             pad_x: WINDOW_PADDING
                 + self.effective_sidebar_w()
                 + pane_x as f32 * self.cell.w
-                + PANE_INNER_X,
-            pad_y: TITLE_HEIGHT + pane_y as f32 * self.cell.h + header_shift + PANE_INNER_Y,
+                + f32::from(self.pane_options.padding_x),
+            pad_y: TITLE_HEIGHT + pane_y as f32 * self.cell.h + header_shift + f32::from(self.pane_options.padding_y),
             cursor_row,
             cursor_col,
             cursor_w,
@@ -712,7 +712,7 @@ impl App {
             rows: &snap,
             origin_px: (0.0, 0.0),
             font_scale: fs,
-            dim: false,
+            text_opacity: 100,
             links: Vec::new(),
             default_fg,
             source,
@@ -795,7 +795,7 @@ impl App {
         struct PaneSlot {
             rows: Arc<Vec<Vec<GridCell>>>,
             origin_px: (f32, f32),
-            dim: bool,
+            text_opacity: u8,
             font_scale: f32,
             /// The single URL range under the mouse, if it's in this pane —
             /// drawn as a blue hover underline. Empty otherwise (links only
@@ -1156,9 +1156,9 @@ impl App {
                     let header_px_now = pane.header_px();
                     let local_w = if w_cells == 0 { grid_cols } else { w_cells };
                     let local_h = if h_cells == 0 { grid_rows } else { h_cells };
-                    let usable_w = (local_w as f32 * cw - 2.0 * PANE_INNER_X).max(scaled_cw);
+                    let usable_w = (local_w as f32 * cw - 2.0 * f32::from(self.pane_options.padding_x)).max(scaled_cw);
                     let usable_h =
-                        (local_h as f32 * ch - header_px_now - 2.0 * PANE_INNER_Y)
+                        (local_h as f32 * ch - header_px_now - 2.0 * f32::from(self.pane_options.padding_y))
                             .max(scaled_ch);
                     let layout_cols = (usable_w / scaled_cw).floor() as usize;
                     let layout_rows = (usable_h / scaled_ch).floor() as usize;
@@ -1227,15 +1227,15 @@ impl App {
                 let header_shift_px = pane.header_px() * scale;
                 let header_shift_logical = pane.header_px();
                 let origin_px = (
-                    pad_px + x_cells as f32 * cell_w_px + PANE_INNER_X * scale,
-                    title_px + y_cells as f32 * cell_h_px + header_shift_px + PANE_INNER_Y * scale,
+                    pad_px + x_cells as f32 * cell_w_px + f32::from(self.pane_options.padding_x) * scale,
+                    title_px + y_cells as f32 * cell_h_px + header_shift_px + f32::from(self.pane_options.padding_y) * scale,
                 );
                 let body_left =
-                    WINDOW_PADDING + sidebar_w + x_cells as f32 * self.cell.w + PANE_INNER_X;
+                    WINDOW_PADDING + sidebar_w + x_cells as f32 * self.cell.w + f32::from(self.pane_options.padding_x);
                 let body_top = TITLE_HEIGHT
                     + y_cells as f32 * self.cell.h
                     + header_shift_logical
-                    + PANE_INNER_Y;
+                    + f32::from(self.pane_options.padding_y);
                 let pane_font_scale = pane_scales.get(id.as_str()).copied().unwrap_or(1.0);
                 // 대화로 보는 학생 pane — 위는 기록에서 편 classic 꼴 대화, 아래는 진짜 화면 바닥(chat_view.rs).
                 // 터미널과 같은 합성기를 지나 학생 얼굴·상태줄·입력칸 꾸밈이 그대로 얹힌다.
@@ -1305,7 +1305,11 @@ impl App {
                     origin_px,
                     // Unfocused panes dim their text only (no box veil). Single
                     // un-split pane is never dimmed.
-                    dim: is_split && active_id.as_deref() != Some(id.as_str()),
+                    text_opacity: if is_split && active_id.as_deref() != Some(id.as_str()) {
+                        100 - self.pane_options.inactive_dim
+                    } else {
+                        100
+                    },
                     font_scale: pane_font_scale,
                     links: hover_links,
                     default_fg: cells::default_fg(),
@@ -1317,11 +1321,11 @@ impl App {
                 // content fills to the window edge with no seam.
                 // Computed for EVERY pane (not just image/md) — in-pane
                 // WebViews need it too.
-                let bx = WINDOW_PADDING + sidebar_w + x_cells as f32 * self.cell.w + PANE_INNER_X;
+                let bx = WINDOW_PADDING + sidebar_w + x_cells as f32 * self.cell.w + f32::from(self.pane_options.padding_x);
                 let by = TITLE_HEIGHT
                     + y_cells as f32 * self.cell.h
                     + header_shift_logical
-                    + PANE_INNER_Y;
+                    + f32::from(self.pane_options.padding_y);
                 // A single un-split pane reports 0 cells (the layout tree has no
                 // split to divide by). The cell-grid clip above already falls
                 // back to the full window in that case; mirror it here, or the
@@ -1352,9 +1356,9 @@ impl App {
                 let right_inset = if x_cells + eff_w_cells >= grid_cols {
                     0.0
                 } else {
-                    PANE_INNER_X
+                    f32::from(self.pane_options.padding_x)
                 };
-                let bw = (full_w - PANE_INNER_X - right_inset).max(1.0);
+                let bw = (full_w - f32::from(self.pane_options.padding_x) - right_inset).max(1.0);
                 let base_h = eff_h_cells as f32 * self.cell.h;
                 let full_h = if y_cells + eff_h_cells >= grid_rows {
                     let extra = self.window.as_ref().map_or(0.0, |w| {
@@ -1372,11 +1376,11 @@ impl App {
                 let bottom_inset = if y_cells + eff_h_cells >= grid_rows {
                     0.0
                 } else {
-                    PANE_INNER_Y
+                    f32::from(self.pane_options.padding_y)
                 };
                 let bh = (full_h
                     - header_shift_logical
-                    - PANE_INNER_Y
+                    - f32::from(self.pane_options.padding_y)
                     - bottom_inset)
                 .max(1.0);
                 body_rects.push((id.clone(), (bx, by, bw, bh)));
@@ -1490,9 +1494,13 @@ impl App {
                 if agents_view && theme::character_appearance() {
                     classroom_slots.push((box_x, box_y, box_w, box_h));
                 }
-                // image/md pane만 헤더 띠 데이터 생성(전용 컨트롤 자리). 일반
-                // 터미널은 hover ⋮ 핸들로 — has_header()가 그 경계를 가른다.
-                if pane.has_header() {
+                let (mx, my) = self.cursor_px;
+                let hovered = mx >= box_x && mx < box_x + box_w
+                    && my >= box_y && my < box_y + box_h
+                    || self.handle_menu.as_deref() == Some(id.as_str())
+                    || self.tab_drag.as_ref().is_some_and(|drag| drag.pane == *id)
+                    || self.header_drag.as_ref().is_some_and(|drag| drag.pane == *id);
+                if pane.header_visible(hovered) {
                     let shown_id = pane_identity::shown_pane_id(&tab_pid, pane.term().is_some());
                     // 캐릭터 배정 pane(학생)은 헤더에도 이름을 — "아사히 · 작업명"(작업명
                     // =OSC title). web workspace board 라벨과 통일(사용자: 터미널 탭도 학생 이름).
@@ -1639,7 +1647,7 @@ impl App {
             .map(|s| gpu::PaneSlot {
                 rows: &s.rows,
                 origin_px: s.origin_px,
-                dim: s.dim,
+                text_opacity: s.text_opacity,
                 font_scale: s.font_scale,
                 links: s.links.clone(),
                 default_fg: s.default_fg,
@@ -2410,7 +2418,7 @@ impl App {
         // Focus decoration uses the same current character as terminal art.
         // Resolve before borrowing the GPU, so mirrors never fall back to an
         // old local session binding or fail the local process-table gate.
-        let (active_pane, pane_chars, claude_panes) = {
+        let (active_pane, pane_chars, claude_panes, overridden_handles) = {
             let ws = self.ws.lock().unwrap();
             let chars: HashMap<String, String> = footer_slots.iter()
                 .filter_map(|(id, ..)| self.display_pane_char(&ws, id).map(|name| (id.clone(), name)))
@@ -2423,7 +2431,17 @@ impl App {
                 })
                 .map(|(id, ..)| id.clone())
                 .collect();
-            (ws.active_pane.clone(), chars, agents)
+            let overridden_handles: HashSet<String> = if matches!(crate::pane_options::Header::current(),
+                crate::pane_options::Header::Hover | crate::pane_options::Header::Hidden)
+            {
+                footer_slots.iter()
+                    .filter(|(id, ..)| ws.panes.get(id).is_some_and(|pane| pane.header_override == Some(false)))
+                    .map(|(id, ..)| id.clone())
+                    .collect()
+            } else {
+                HashSet::new()
+            };
+            (ws.active_pane.clone(), chars, agents, overridden_handles)
         };
         let settings_window_open = self.settings_window_open();
         let shared_room_active = self.shared_room_active();
@@ -3246,12 +3264,15 @@ impl App {
                     let isz = 14.0_f32;
                     let icon_x = *tx + 8.0;
                     let icon_y = *ty + (*th - isz) / 2.0;
+                    let icon = sb_icons.get(*i).copied().unwrap_or_else(|| tab_icon_glyph(&name));
                     g.queue_icon(
-                        sb_icons.get(*i).copied().unwrap_or_else(|| tab_icon_glyph(&name)),
+                        icon,
                         icon_x,
                         icon_y,
                         isz,
-                        if is_active {
+                        if self.pane_options.tab_icons_color {
+                            tab_glyph_color(icon)
+                        } else if is_active {
                             theme::text_dim()
                         } else {
                             theme::text_mute()
@@ -3854,6 +3875,8 @@ impl App {
                         is_active: h.is_active,
                         color: h.color,
                         right_reserve: btn_cluster,
+                        fill: self.pane_options.tabs_fill,
+                        color_icons: self.pane_options.tab_icons_color,
                         chrome_font,
                         icon_size,
                         act_fg,
@@ -4276,12 +4299,6 @@ impl App {
                     ));
                 }
             }
-            // Focus by contrast: unfocused panes fade their text only (via
-            // PaneSlot.dim in draw_cells), not the whole box — no dark veil.
-            // Ghostty-style: one hairline per interior split boundary, drawn
-            // after the veil so the seam stays crisp on top. No per-pane box
-            // border (that doubled into a thick seam between abutting panes
-            // and read as caged tiles).
             for (sx, sy, sw, sh) in &pane_seams {
                 g.rect(*sx, *sy, *sw, *sh, theme::border());
             }
@@ -4344,13 +4361,15 @@ impl App {
                                 theme::character_accent_n(n, theme::character_ordinal(&pane_chars, fid))
                             })
                     };
-                    // 멈춘 테두리는 「지금 보는 칸」(분할 초점·줌)만 말한다. 줌은 학생이 없는 순수
-                    // 셸에서도 테두리가 있어야 한다 — 없으면 줌 자체가 안 보인다.
                     let mut still_t = 0.0_f32;
-                    if zoom_focus || (is_split && focused && claude_panes.contains(fid.as_str())) {
-                        let border_col = edge_col.or_else(|| zoom_focus.then_some(accent));
+                    if self.pane_options.highlight && self.pane_options.focus_opacity > 0
+                        && (zoom_focus || (is_split && focused))
+                    {
+                        let border_col = self.pane_options.focus_color.color(self.pane_options.focus_palette_index).or(edge_col)
+                            .or_else(|| zoom_focus.then_some(accent));
                         if let Some(col) = border_col {
-                            // 줌은 조금 두껍게 — 여백 위에 홀로 뜬 카드의 윤곽선이다.
+                            let alpha = (u16::from(col[3]) * u16::from(self.pane_options.focus_opacity) / 100) as u8;
+                            let col = theme::with_alpha(col, alpha);
                             let t = if zoom_focus { 2.0_f32 } else { 1.5_f32 };
                             g.rect(*fx, *fy, *fw, t, col);
                             g.rect(*fx, fy + fbox_h - t, *fw, t, col);
@@ -4455,7 +4474,10 @@ impl App {
                     let is_headered = headered.contains(fid.as_str());
                     let hx = fx + (fw - HANDLE) / 2.0;
                     let hy = fy + HMARGIN;
-                    if !is_headered {
+                    let show_handle = overridden_handles.contains(fid)
+                        || !matches!(crate::pane_options::Header::current(),
+                            crate::pane_options::Header::Hover | crate::pane_options::Header::Hidden);
+                    if !is_headered && show_handle {
                         // ⋮ 핸들 — 상단 중앙. 평소엔 완전히 숨김. pane 상단 30% 띠에
                         // 커서가 들어오면 흐릿하게 등장하고, ⋮ 바로 위로 가면 진해진다
                         // (그때 손모양 커서 — handler 측). 클릭=메뉴·드래그=이동.
@@ -6460,6 +6482,20 @@ mod elapsed_tests {
 }
 
 /// pane 안 탭 띠 한 벌.
+fn tab_glyph_color(icon: &str) -> [u8; 4] {
+    match icon {
+        "terminal" => theme::accent(),
+        "settings" | "sliders-horizontal" => {
+            let [r, g, b] = theme::ansi16(5);
+            [r, g, b, 255]
+        }
+        _ => {
+            let [r, g, b] = theme::ansi16(6);
+            [r, g, b, 255]
+        }
+    }
+}
+
 pub(crate) struct TabStrip<'a> {
     pub tabs: &'a [String],
     /// `tabs` 가 비었을 때 쓸 단일 탭 제목.
@@ -6475,6 +6511,8 @@ pub(crate) struct TabStrip<'a> {
     pub color: Option<[u8; 4]>,
     /// 오른쪽 버튼 무리가 이미 가져간 폭 — 탭이 그 밑으로 깔리지 않게.
     pub right_reserve: f32,
+    pub fill: bool,
+    pub color_icons: bool,
     pub chrome_font: f32,
     pub icon_size: f32,
     pub act_fg: [u8; 4],
@@ -6547,7 +6585,8 @@ pub(crate) fn draw_pane_tabs(g: &mut gpu::GpuRenderer, c: &TabStrip) -> TabStrip
     let per_tab = if n_vis == 1 {
         area_eff
     } else {
-        ((area_eff - gap * n_vis.saturating_sub(1) as f32) / n_vis as f32).clamp(56.0, 320.0)
+        let share = (area_eff - gap * n_vis.saturating_sub(1) as f32) / n_vis as f32;
+        if c.fill { share } else { share.clamp(56.0, 320.0) }
     };
     // 닫는 동안엔 알약을 새로 재지 않고 얼려 둔 자리를 앞에서부터 채운다. 탭이 하나
     // 빠지면 `n_vis` 가 줄어 `per_tab` 이 커지고 남은 탭이 넓어지는데, 그러면 × 가
@@ -6576,7 +6615,6 @@ pub(crate) fn draw_pane_tabs(g: &mut gpu::GpuRenderer, c: &TabStrip) -> TabStrip
         // hovered. The width is reserved either way so hover
         // doesn't shift the surrounding layout.
         let show_x = active || is_hover;
-        let reserve_x = true;
         let bright = active || is_hover;
         // Tab being lifted in a cross-pane / reorder drag is
         // drawn faint — reads as "in transit" against the
@@ -6599,13 +6637,13 @@ pub(crate) fn draw_pane_tabs(g: &mut gpu::GpuRenderer, c: &TabStrip) -> TabStrip
             theme::with_alpha(theme::text_dim(), combine(0x82))
         };
         // Truncate this tab's title to its share of the bar.
-        // × space is reserved on every tab — see `reserve_x`.
-        // No per-tab terminal glyph: the +button already signals
-        // "new shell"; doubling that icon on every tab was noise.
-        let x_reserve = if reserve_x { close_w + 8.0 } else { 0.0 };
+        // Reserve close-button space before measuring so hovering cannot shift the tab.
+        let x_reserve = close_w + 8.0;
+        let available = slot(vi).map_or(per_tab, |(_, width)| width);
+        let glyph_w = if c.color_icons && available >= 64.0 { c.icon_size + 4.0 } else { 0.0 };
         let budget = match slot(vi) {
-            Some((_, sw)) => (sw - 12.0 - x_reserve).max(0.0),
-            None => (per_tab - x_reserve - 14.0).max(0.0),
+            Some((_, sw)) => (sw - 12.0 - x_reserve - glyph_w).max(0.0),
+            None => (per_tab - x_reserve - 14.0 - glyph_w).max(0.0),
         };
         // 자를 땐 **뒤**를 자른다. 여기 오는 라벨은 전부 앞이 정체다 —
         // 학생 이름(`아사히 · 작업명`), 폴더명 한 조각, 프로세스명. 앞을
@@ -6613,21 +6651,11 @@ pub(crate) fn draw_pane_tabs(g: &mut gpu::GpuRenderer, c: &TabStrip) -> TabStrip
         // 앞자르기가 옳은 건 경로 전체를 실을 때인데, 셸 탭이 받는 값은
         // `smart_pane_label` → `cwd_basename`, 즉 경로가 아니라 마지막
         // 폴더명 하나다(경로를 줄이는 `shorten_cwd` 는 이 자리를 안 탄다).
-        let mut label = tab.to_string();
-        let mut lw = g.measure_chrome_text(&label, c.chrome_font, active);
-        if lw > budget {
-            while label.chars().count() > 1 {
-                label.pop();
-                lw = g.measure_chrome_text(&format!("{label}…"), c.chrome_font, active);
-                if lw <= budget {
-                    break;
-                }
-            }
-            label.push('…');
-        }
+        let label = crate::info::fit_text(g, tab, budget, c.chrome_font, active);
+        let lw = g.measure_chrome_text(&label, c.chrome_font, active);
         // Pill geometry: label + reserved × slot (terminal icon
         // removed — +button covers "new shell" duty).
-        let content_w = lw + x_reserve;
+        let content_w = if c.fill { (per_tab - 12.0).max(0.0) } else { lw + x_reserve + glyph_w };
         // First tab sits flush with the pane's left edge so the
         // active tab's accent strip joins the pane divider with
         // no visible gap — only while nothing is windowed off
@@ -6658,10 +6686,12 @@ pub(crate) fn draw_pane_tabs(g: &mut gpu::GpuRenderer, c: &TabStrip) -> TabStrip
         // fill — so the tab reads as continuous with the content
         // below it. The accent top + broken bottom are what
         // differentiate it. Structural lines drawn post-loop.
-        let stroke = 1.0_f32;
-        let _ = stroke;
+        if glyph_w > 0.0 {
+            let icon = tab_icon_glyph(tab);
+            g.queue_icon(icon, tx, icon_y, c.icon_size, theme::with_alpha(tab_glyph_color(icon), combine(0xFF)));
+        }
         let cx = g.draw_text(
-            tx,
+            tx + glyph_w,
             text_y,
             &label,
             gpu::DrawOpts {
@@ -6678,9 +6708,12 @@ pub(crate) fn draw_pane_tabs(g: &mut gpu::GpuRenderer, c: &TabStrip) -> TabStrip
         // 기준으로 놓는다 — 라벨 길이가 탭마다 달라서, 라벨 끝에 붙이면 폭을 얼려
         // 놓고도 × 가 제각각이 되어 자리를 얼린 뜻이 없어진다. 두 식은 평소 배치에서
         // 같은 값을 낸다(`box_right = tab_x0 + lw + x_reserve + 6`).
-        let action_x = match slot(vi) {
-            Some(_) => box_right - x_reserve + 2.0,
-            None => cx + 8.0,
+        let action_x = if slot(vi).is_some() {
+            box_right - x_reserve + 2.0
+        } else if c.fill {
+            box_right - x_reserve - 2.0
+        } else {
+            cx + 8.0
         };
         if show_x {
             let close_x = action_x;

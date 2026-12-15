@@ -254,7 +254,7 @@ impl App {
         self.dead_panes.lock().unwrap().retain(|pid| pid != &owner.surface);
         let stopped_primary = original.pane_id == owner.surface;
         let mut dead = original.clone();
-        dead.rec = stopped; dead.pane_id = owner.surface.clone(); dead.alive = false; dead.idle_since = None;
+        dead.rec = stopped; dead.pane_id = owner.surface.clone(); dead.alive = false; dead.undo_deadline = None;
         saved_labels(&mut dead);
         if !stopped_primary { dead.ui_id = ClosedPane::next_ui_id(); }
         if let Some(rec) = remaining {
@@ -266,7 +266,7 @@ impl App {
             kept.alive = next.is_some();
             if let Some(next) = next {
                 if next != kept.pane_id { self.rekey_cell(&kept.pane_id, &next); kept.pane_id = next; }
-            } else { kept.idle_since = None; }
+            } else { kept.undo_deadline = None; }
             if stopped_primary { kept.ui_id = ClosedPane::next_ui_id(); }
             self.push_closed_pane(kept);
         }

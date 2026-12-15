@@ -335,7 +335,7 @@ pub(super) fn history_entry(entry: &Value) -> Option<crate::ClosedPane> {
         alive: false,
         stashed: entry["stashed"].as_bool().unwrap_or(true),
         retained_by,
-        idle_since: None,
+        undo_deadline: None,
         preview: None,
     })
 }

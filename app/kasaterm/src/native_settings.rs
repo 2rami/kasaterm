@@ -751,6 +751,12 @@ pub(crate) fn same_stepper_target(a: &Target, b: &Target) -> bool {
         | (Target::Setting(DiskWarnGib(_)), Target::Setting(DiskWarnGib(_)))
         | (Target::Setting(DiskBuildCapGib(_)), Target::Setting(DiskBuildCapGib(_)))
         | (Target::Setting(Weather(Change::Amount(_))), Target::Setting(Weather(Change::Amount(_)))) => true,
+        (Target::Setting(PaneOption(a)), Target::Setting(PaneOption(b))) => {
+            use crate::pane_options::Change::*;
+            matches!((a, b), (PaddingX(_), PaddingX(_)) | (PaddingY(_), PaddingY(_))
+                | (FocusOpacity(_), FocusOpacity(_)) | (InactiveDim(_), InactiveDim(_))
+                | (CloseGrace(_), CloseGrace(_)))
+        }
         (Target::Setting(Weather(Change::Status(a, _))), Target::Setting(Weather(Change::Status(b, _)))) => a == b,
         _ => false,
     }
@@ -943,7 +949,7 @@ pub(crate) struct Snapshot {
     pub(crate) wheel_gain: f32,
     pub(crate) status_h: f32,
     pub(crate) tabs_on_top: bool,
-    pub(crate) pane_header_bar: bool,
+    pub(crate) pane_options: crate::pane_options::PaneOptions,
     pub(crate) cursor_shape: cursor::CursorShape,
     pub(crate) cursor_thickness: f32,
     pub(crate) cursor_color: [u8; 4],
@@ -1218,7 +1224,7 @@ impl App {
             wheel_gain: self.set_wheel_pixel_gain,
             status_h: self.set_status_h,
             tabs_on_top: self.tabs_on_top,
-            pane_header_bar: crate::PANE_HEADER_BAR.load(std::sync::atomic::Ordering::Relaxed),
+            pane_options: self.pane_options,
             cursor_shape: self.cursor_shape,
             cursor_thickness: scene.range_drag.filter(|drag| drag.setting == RangeSetting::CursorWidth)
                 .map_or(self.cursor_thickness, |drag| drag.value as f32),
@@ -2969,7 +2975,7 @@ fn category_matches(cat: SettingsCat, query: &str) -> bool {
     let (title, _, detail) = category_meta(cat);
     let aliases = match cat {
         SettingsCat::General | SettingsCat::Shell => "시작 폴더 경로 셸 shell cwd 파일 열기 저장 편집 판 버전 업데이트 새 판 general directory editor autosave version update",
-        SettingsCat::Appearance => "색과 모양 테마 theme 색상 밝기 팔레트 모서리 다크 폰트 font 글꼴 커서 배율 크기 기기 아이콘 appearance color cursor scale",
+        SettingsCat::Appearance => "색과 모양 테마 theme 색상 밝기 팔레트 모서리 다크 폰트 font 글꼴 커서 배율 크기 기기 아이콘 창과 칸 탭 탭 아이콘 여백 밀도 칸 머리 테두리 초점 흐림 분할 재배치 마우스 마지막 탭 방 닫힌 칸 되살리기 appearance color cursor scale pane padding tabs focus autobalance undo",
         SettingsCat::Statusbar => "하단 상태줄 상태바 사용량 cpu 메모리 계정 표시 statusbar usage memory",
         SettingsCat::Weather => "날씨 비 물방울 프로세스바 애니메이션 움직임 투명도 weather rain motion",
         SettingsCat::Accounts => "계정 로그인 로그아웃 비밀번호 패스워드 oauth kasa 구글 github 프로필 account login password profile",
@@ -3203,6 +3209,7 @@ pub(crate) fn paint(g: &mut gpu::GpuRenderer, snapshot: &Snapshot) -> PaintOutpu
                     _ => appearance_scroll,
                 };
             }
+            paint_window_panes(g, snapshot, &mut hits, x, &mut y, w);
             paint_appearance_details(g, snapshot, &mut hits, &mut caret_rect, x, &mut y, w);
         }
         SettingsCat::Claude => paint_claude(
@@ -3669,7 +3676,7 @@ fn paint_appearance_details(
     w: f32,
 ) {
     *y += 12.0;
-    if !disclosure(g, s, hits, x, y, w, "appearance", "글꼴·크기·기기와 창 배치") {
+    if !disclosure(g, s, hits, x, y, w, "appearance", "글꼴·크기·기기") {
         return;
     }
     if !s.custom_active.is_empty() {
@@ -3780,38 +3787,60 @@ fn paint_appearance_details(
     );
     *y += CTL_H + 10.0;
 
-    // 외형 칸은 이 페이지 한 곳에 — 상태줄 높이는 「일반」, 글꼴·커서는 「터미널」에 흩어져
-    // 있었다(2026-10-06 「외형 묶고」). 칸 하단바를 켜는 줄도 높이 옆으로 왔다.
-    *y += 12.0;
-    section_title(g, x, *y, "창 배치", "");
-    *y += 54.0;
-    choice_row(
-        g,
-        s,
-        hits,
-        x,
-        y,
-        w,
-        "탭 위치",
-        &[
-            ("위", s.tabs_on_top, SettingsAction::TabPosition("top")),
-            ("옆", !s.tabs_on_top, SettingsAction::TabPosition("side")),
-        ],
-    );
-    choice_row(
-        g,
-        s,
-        hits,
-        x,
-        y,
-        w,
-        "칸 머리",
-        &[
-            ("상단바", s.pane_header_bar, SettingsAction::PaneHeader("bar")),
-            ("점 세 개", !s.pane_header_bar, SettingsAction::PaneHeader("handle")),
-        ],
-    );
     paint_cursor(g, s, hits, x, y, w);
+}
+
+fn paint_window_panes(g: &mut gpu::GpuRenderer, s: &Snapshot, hits: &mut Vec<Hit>, x: f32, y: &mut f32, w: f32) {
+    use crate::pane_options::{Change, FocusColor, Header, LastTab, PaneOptions};
+
+    let p = s.pane_options;
+    let change = SettingsAction::PaneOption;
+    section_title(g, x, *y, "창과 칸", "");
+    *y += 54.0;
+    let density = [
+        ("편안", PaneOptions::COMFORTABLE),
+        ("촘촘", PaneOptions::COMPACT),
+    ].map(|(label, (px, py))| (label, (p.padding_x, p.padding_y) == (px, py), change(Change::Density(px, py))));
+    choice_row(g, s, hits, x, y, w, "칸 밀도", &density);
+    for (label, value, action) in [
+        ("칸 가로 여백", p.padding_x, Change::PaddingX as fn(u8) -> Change),
+        ("칸 세로 여백", p.padding_y, Change::PaddingY),
+    ] {
+        ordered_stepper_row(g, s, hits, x, y, w, label, &format!("{value}px"), value,
+            (0..=PaneOptions::MAX_PADDING).map(|n| (n, change(action(n)))));
+    }
+    let header = Header::current();
+    let headers = Header::CHOICES.map(|(item, _, label)| (label, item == header, SettingsAction::PaneHeader(item)));
+    choice_row(g, s, hits, x, y, w, "칸 머리", &headers);
+    toggle_row(g, s, hits, x, y, w, "초점 칸 테두리", p.highlight, change(Change::Highlight(!p.highlight)));
+    if p.highlight {
+        let colors = FocusColor::CHOICES.map(|(item, _, label)| (label, item == p.focus_color, change(Change::FocusColor(item))));
+        choice_row(g, s, hits, x, y, w, "테두리 색", &colors);
+        if p.focus_color == FocusColor::Palette {
+            let colors: Vec<_> = (0..16).map(|index| {
+                (format!("ANSI {index}"), p.focus_palette_index == index, change(Change::FocusPaletteIndex(index)))
+            }).collect();
+            choice_row(g, s, hits, x, y, w, "ANSI 색", &colors);
+        }
+        ordered_stepper_row(g, s, hits, x, y, w, "테두리 진하기", &format!("{}%", p.focus_opacity), p.focus_opacity,
+            (0..=100).step_by(10).map(|n| (n, change(Change::FocusOpacity(n)))));
+    }
+    ordered_stepper_row(g, s, hits, x, y, w, "초점 없는 칸 흐리기", &format!("{}%", p.inactive_dim), p.inactive_dim,
+        (0..=100).step_by(10).map(|n| (n, change(Change::InactiveDim(n)))));
+    toggle_row(g, s, hits, x, y, w, "분할 칸 자동 재배치", p.autobalance, change(Change::Autobalance(!p.autobalance)));
+    toggle_row(g, s, hits, x, y, w, "마우스를 따라 초점 이동", p.focus_follows_mouse,
+        change(Change::FocusFollowsMouse(!p.focus_follows_mouse)));
+    let last_tab = LastTab::CHOICES.map(|(item, _, label)| (label, item == p.last_tab, change(Change::LastTab(item))));
+    choice_row(g, s, hits, x, y, w, "마지막 탭을 닫을 때", &last_tab);
+    ordered_stepper_row(g, s, hits, x, y, w, "닫기 취소 시간 제한", &format!("{}초", p.close_grace), p.close_grace,
+        [0, 1, 2, 5, 10, 15, 30, 60, 120, PaneOptions::MAX_GRACE].into_iter().map(|n| (n, change(Change::CloseGrace(n)))));
+    choice_row(g, s, hits, x, y, w, "탭 위치", &[
+        ("위", s.tabs_on_top, SettingsAction::TabPosition("top")),
+        ("옆", !s.tabs_on_top, SettingsAction::TabPosition("side")),
+    ]);
+    toggle_row(g, s, hits, x, y, w, "탭 아이콘에 색 사용", p.tab_icons_color, change(Change::TabIconsColor(!p.tab_icons_color)));
+    toggle_row(g, s, hits, x, y, w, "탭 줄을 가득 채우기", p.tabs_fill, change(Change::TabsFill(!p.tabs_fill)));
+    close_card(g);
 }
 
 fn paint_statusbar(
@@ -8103,6 +8132,9 @@ mod tests {
     fn settings_search_accepts_korean_aliases_and_multiple_terms() {
         assert!(category_matches(SettingsCat::Appearance, "폰트"));
         assert!(category_matches(SettingsCat::Appearance, "기기 아이콘"));
+        assert!(category_matches(SettingsCat::Appearance, "칸 여백"));
+        assert!(category_matches(SettingsCat::Appearance, "마우스 초점"));
+        assert!(category_matches(SettingsCat::Appearance, "탭 아이콘"));
         assert!(category_matches(SettingsCat::Claude, "CLAUDE 로그인"));
         assert!(category_matches(SettingsCat::Claude, "계정 순서"));
         assert!(!category_matches(SettingsCat::Accounts, "codex"), "agent logins moved to the coding agent page");

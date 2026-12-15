@@ -854,6 +854,9 @@ impl App {
             // 위변은 헤더(34px)가 본창 잡기 띠 노릇을 하지만, ⋮ 로 헤더를 접은
             // pane 은 그 띠가 없어 좌우아래와 같은 조건이 필요하다(리뷰 지적).
             let inset_t = if header <= 0.0 && y > 0 { WEB_SEAM_INSET } else { WEB_INSET };
+            let (pad_x, pad_y) = self.pane_options.padding();
+            let (inset_l, inset_r) = (inset_l.max(pad_x), inset_r.max(pad_x));
+            let (inset_t, inset_b) = (inset_t.max(pad_y), inset_b.max(pad_y));
             let pane_x = (pad + x as f32 * self.cell.w + inset_l) as f64 * zoom;
             let pane_y =
                 (TITLE_HEIGHT + y as f32 * self.cell.h + header + inset_t) as f64 * zoom;

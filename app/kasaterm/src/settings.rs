@@ -1340,12 +1340,13 @@ impl App {
                     self.resize_backend(cols, rows);
                 }
             }
-            SettingsAction::PaneHeader(style) => {
-                let bar = style == "bar";
-                if self.set_pane_header_bar(bar) {
-                    socket::write_setting("pane_header", serde_json::Value::String(style.to_string()));
+            SettingsAction::PaneHeader(header) => {
+                if pane_options::Header::current() != header {
+                    socket::write_setting("pane_header", serde_json::json!(header.id()));
+                    self.reload_pane_options(&socket::read_settings());
                 }
             }
+            SettingsAction::PaneOption(change) => self.apply_pane_option(change),
             SettingsAction::CursorShape(shape) => {
                 if self.cursor_shape != shape {
                     self.cursor_shape = shape;
@@ -2026,9 +2027,9 @@ impl App {
                 Ok(self.tabs_on_top == (p == "top"))
             }
             "pane-header" => {
-                let p = pick(&["bar", "handle"], id).ok_or_else(|| unknown(id))?;
-                self.settings_apply(SettingsAction::PaneHeader(p));
-                Ok(PANE_HEADER_BAR.load(std::sync::atomic::Ordering::Relaxed) == (p == "bar"))
+                let header = pane_options::Header::from_id(id).ok_or_else(|| unknown(id))?;
+                self.settings_apply(SettingsAction::PaneHeader(header));
+                Ok(pane_options::Header::current() == header)
             }
             "cursor-shape" => {
                 let s = crate::cursor::CursorShape::from_str(id).ok_or_else(|| unknown(id))?;
@@ -2941,7 +2942,7 @@ impl App {
                 "file_tree_default": self.set_file_tree_default,
                 "autosave_ms": self.set_autosave.map_or(0, |d| d.as_millis() as u64),
                 "tabs_on_top": self.tabs_on_top,
-                "pane_header": if PANE_HEADER_BAR.load(std::sync::atomic::Ordering::Relaxed) { "bar" } else { "handle" },
+                "pane_header": pane_options::Header::current().id(),
                 "cursor_shape": self.cursor_shape.as_str(),
                 "cursor_thickness": self.cursor_thickness,
                 "mouse_cursor": self.mouse_cursor,

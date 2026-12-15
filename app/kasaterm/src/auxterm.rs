@@ -27,7 +27,6 @@ const AUX_HEADER_BTN: f32 = 26.0;
 const AUX_HEADER_X: f32 = AUX_HEADER_PAD;
 /// 셀 그리드가 시작되는 y — 헤더 띠 바로 아래. 행 수·커서·원점이 전부 이 하나를
 /// 지나야 마지막 줄이 창 밖으로 밀리거나 커서가 헤더 위에 찍히지 않는다.
-const AUX_CELL_TOP: f32 = PANE_INNER_Y + AUX_HEADER_H;
 /// 칸수로 창 크기를 잴 때의 하한(논리 px).
 const AUX_MIN_W: f32 = 420.0;
 const AUX_MIN_H: f32 = 260.0;
@@ -57,6 +56,7 @@ pub(crate) struct AuxTerminal {
     font_size: f32,
     pinned: bool,
     tab_bar_h: f32,
+    padding: (f32, f32),
     tabs_out: crate::render::TabStripOut,
     header_hits: Vec<(TermHeaderBtn, (f32, f32, f32, f32))>,
     close_hits: crate::mirror_close::ConfirmationHits,
@@ -84,12 +84,12 @@ impl AuxTerminal {
 
     /// 셀 그리드가 시작되는 x. 셀 원점·커서·cols 계산이 전부 이 하나를 지난다.
     fn cell_left(&self) -> f32 {
-        PANE_INNER_X
+        self.padding.0
     }
 
     /// 본문이 시작하는 y. 헤더 아래 탭 띠가 서면 그만큼 내려간다.
     fn cell_top(&self) -> f32 {
-        AUX_CELL_TOP + self.tab_bar_h
+        AUX_HEADER_H + self.padding.1 + self.tab_bar_h
     }
 
     /// 창 client 를 셀수로 환산한 값. PTY resize 와 렌더가 **같은 식**을 쓴다 —
@@ -100,8 +100,8 @@ impl AuxTerminal {
             return (80, 24);
         }
         let (w, h) = self.logical_size();
-        let cols = (((w - self.cell_left() - PANE_INNER_X) / cw).floor() as i32).max(1) as u16;
-        let rows = (((h - self.cell_top() - PANE_INNER_Y) / ch).floor() as i32).max(1) as u16;
+        let cols = (((w - 2.0 * self.padding.0) / cw).floor() as i32).max(1) as u16;
+        let rows = (((h - self.cell_top() - self.padding.1) / ch).floor() as i32).max(1) as u16;
         (cols, rows)
     }
 
@@ -390,8 +390,8 @@ impl App {
                             )
                         })
                         .unwrap_or((1600.0, 1000.0));
-                    let want_w = (PANE_INNER_X * 2.0 + wc as f32 * cw).clamp(AUX_MIN_W, max_w);
-                    let want_h = (AUX_CELL_TOP + PANE_INNER_Y + hc as f32 * ch)
+                    let want_w = (2.0 * self.pane_options.padding().0 + wc as f32 * cw).clamp(AUX_MIN_W, max_w);
+                    let want_h = (AUX_HEADER_H + 2.0 * self.pane_options.padding().1 + hc as f32 * ch)
                         .clamp(AUX_MIN_H, max_h);
                     if let Some(got) = window.request_inner_size(LogicalSize::new(want_w, want_h)) {
                         gpu.resize(got.width, got.height);
@@ -414,6 +414,7 @@ impl App {
             font_size: FONT_SIZE,
             pinned: false,
             tab_bar_h: 0.0,
+            padding: self.pane_options.padding(),
             tabs_out: Default::default(),
             header_hits: Vec::new(),
             close_hits: Vec::new(),
@@ -434,6 +435,14 @@ impl App {
     /// 창 client 크기를 셀수로 환산해 이 창이 보는 pane 의 PTY 를 resize. 활성 탭만이
     /// 아니라 그 pane 의 **모든 터미널 탭**에 보낸다 — 탭을 바꿨을 때 옛 크기로
     /// 남은 셸이 화면을 찢지 않게.
+    pub(crate) fn update_aux_terminal_padding(&mut self) {
+        for idx in 0..self.aux.terminals.len() {
+            self.aux.terminals[idx].padding = self.pane_options.padding();
+            self.aux_terminal_resize_pty(idx);
+            self.aux.terminals[idx].redraw();
+        }
+    }
+
     fn aux_terminal_resize_pty(&mut self, idx: usize) {
         // 탭 띠 높이를 먼저 갱신해야 아래 rows 가 맞는다.
         self.aux_sync_tab_bar(idx);
@@ -673,6 +682,8 @@ impl App {
                 drag_src: None,
                 drag_target: None,
                 frozen_slots: None,
+                fill: self.pane_options.tabs_fill,
+                color_icons: self.pane_options.tab_icons_color,
             };
             t.tabs_out = crate::render::draw_pane_tabs(&mut t.gpu, &ctx);
             for (_, rect) in &t.tabs_out.close_hits {
@@ -695,7 +706,7 @@ impl App {
                     rows: &c.rows,
                     origin_px: (cell_left * scale, cell_top * scale),
                     font_scale: 1.0,
-                    dim: false,
+                    text_opacity: 100,
                     links: Vec::new(),
                     default_fg: crate::cells::default_fg(),
                     source: None,

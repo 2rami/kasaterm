@@ -1,8 +1,9 @@
 # Closed panes: execution and recovery are separate
 
-Ordinary pane close starts a ten-second undo grace measured from the close,
-not from idle detection. Activity and new messages never reset that deadline.
-The GUI schedules a one-shot wakeup so a quiet/minimized app still expires it.
+Ordinary pane close starts the undo grace immediately. The default is ten
+seconds. Appearance → Window and panes sets the time limit for new closes.
+Zero seconds disables shortcut-based undo for an ordinary close.
+The GUI schedules a one-shot wakeup so a quiet or minimized app still expires it.
 
 At close, all terminal tabs in the pane reject input. Local tasks receive one
 interrupt request; a mirror never forwards that interruption to its source.
@@ -13,8 +14,9 @@ without replaying rejected messages or restarting canceled work automatically.
 
 At expiry, owned local processes terminate explicitly even if a viewer retains
 an Arc to the terminal. The recovery record remains in the bounded closed-pane
-list and is saved across app restarts. Reopening after expiry restores from that
-record rather than attaching to a dead process. Explicit stash is exempt.
+list and is saved across app restarts. After the shortcut expires, select the
+record in Info to restore it. An explicit stash stays available until reopened
+or discarded.
 
 `KASATERM_CLOSED_GRACE_SECS` is the isolated-test override. The native regression
 `KASATERM_AUTOCLOSEGRACE=1` covers input rejection, same-session early undo,

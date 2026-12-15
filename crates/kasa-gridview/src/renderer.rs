@@ -1828,9 +1828,7 @@ impl GridRenderer {
             let cell_h_px = self.cell_h * self.scale * pane.font_scale;
             let thick = (cell_h_px * 0.06).max(1.0);
             let mut col = link_rgba;
-            if pane.dim {
-                col[3] = (col[3] as f32 * DIM_TEXT_ALPHA) as u8;
-            }
+            col[3] = apply_text_opacity(col[3], pane.text_opacity);
             let lin = srgb_rgba_to_linear(col);
             for link in &pane.links {
                 let x = pane.origin_px.0 + link.col_start as f32 * cell_w_px;
@@ -1852,7 +1850,7 @@ impl GridRenderer {
         PaneLook {
             origin_px: pane.origin_px,
             font_scale: pane.font_scale,
-            dim: pane.dim,
+            text_opacity: pane.text_opacity,
             links: pane.links.clone(),
             default_fg: pane.default_fg,
             source: pane.source,
@@ -1905,7 +1903,7 @@ impl GridRenderer {
         let cell_h_px = self.cell_h * self.scale * pane.font_scale;
         let pane_size_px = ((self.font_size_px as f32 * pane.font_scale).round() as u32).max(8);
         for (r, row) in pane.rows.iter().enumerate() {
-            probe_cell_row(r, row, pane.dim, pane.font_scale);
+            probe_cell_row(r, row, pane.text_opacity < 100, pane.font_scale);
             // Right edge of the last glyph painted on this row. A blank
             // cell an oversized neighbour already spilled into is not free
             // room any more, so `fit_cell_glyph` is told about it.
@@ -1931,9 +1929,7 @@ impl GridRenderer {
                 // 교차처럼 안 다루는 글자만 폰트로 떨어진다.
                 if ('\u{2500}'..='\u{259F}').contains(&ch) {
                     let mut fg = pal.cell_fg_with(cell, pane.default_fg);
-                    if pane.dim {
-                        fg[3] = (fg[3] as f32 * DIM_TEXT_ALPHA) as u8;
-                    }
+                    fg[3] = apply_text_opacity(fg[3], pane.text_opacity);
                     let lin = srgb_rgba_to_linear(fg);
                     let cx = pane.origin_px.0 + col as f32 * cell_w_px;
                     let cy = pane.origin_px.1 + r as f32 * cell_h_px;
@@ -1975,9 +1971,7 @@ impl GridRenderer {
                 }) {
                     fg = LINK_BLUE;
                 }
-                if pane.dim {
-                    fg[3] = (fg[3] as f32 * DIM_TEXT_ALPHA) as u8;
-                }
+                fg[3] = apply_text_opacity(fg[3], pane.text_opacity);
                 let icon = is_icon_codepoint(ch as u32);
                 if icon {
                     // Ghostty-style fit-to-cell, done CRISP: scale
@@ -2579,9 +2573,9 @@ pub struct ImageEntry {
 /// The URL currently under the mouse renders in this blue — both its glyphs
 /// and its underline — so a hovered link reads like a hyperlink.
 const LINK_BLUE: [u8; 4] = [0x0a, 0x84, 0xff, 0xff];
-/// Glyph alpha for unfocused panes (PaneSlot.dim). Backgrounds keep full
-/// alpha — only the text fades, so the box doesn't darken.
-const DIM_TEXT_ALPHA: f32 = 0.70;
+fn apply_text_opacity(alpha: u8, percent: u8) -> u8 {
+    (u16::from(alpha) * u16::from(percent.min(100)) / 100) as u8
+}
 
 /// A pane's quads as `draw_cells` built them, and what they were built from.
 struct PaneCells {
@@ -2595,7 +2589,7 @@ struct PaneCells {
 struct PaneLook {
     origin_px: (f32, f32),
     font_scale: f32,
-    dim: bool,
+    text_opacity: u8,
     links: Vec<crate::CellSpan>,
     default_fg: [u8; 4],
     source: Option<crate::palette::SourcePalette>,
@@ -2615,9 +2609,8 @@ pub struct PaneSlot<'a> {
     /// smaller than its neighbours without touching the BSP layout (which
     /// stays on the base cell). 1.0 = same as the rest of the UI.
     pub font_scale: f32,
-    /// Unfocused pane: glyphs render at reduced alpha (text-only dim) so
-    /// the active pane stands out without darkening the whole box.
-    pub dim: bool,
+    /// Percentage of glyph opacity to retain, including hyperlink underlines.
+    pub text_opacity: u8,
     /// Clickable URL ranges in this pane's visible rows. Drawn as accent
     /// underlines (always-on hyperlink affordance) after the glyph pass.
     pub links: Vec<crate::CellSpan>,

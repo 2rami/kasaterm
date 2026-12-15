@@ -16,7 +16,7 @@ impl App {
                 character: receipt["character"].as_str().unwrap_or("").to_string(),
                 folder: record["label"].as_str().unwrap_or("원격").to_string(),
                 neighbor: None, window: self.active_window, alive: false, stashed: false,
-                retained_by: None, idle_since: None, preview: None,
+                retained_by: None, undo_deadline: None, preview: None,
             });
         }
     }

@@ -43,6 +43,7 @@ mod preview_frame;
 // claude 한도 초기화권 — 잔량 읽기와 쓰는 페이지 열기.
 mod limit_reset;
 mod layout;
+mod pane_options;
 mod pane_tabs;
 mod lineedit;
 mod markdown;
@@ -201,7 +202,7 @@ use kasa_bridge::layout::{parse_layout, Layout};
 use kasa_bridge::screen::Cell as GridCell;
 use kasa_bridge::screen::Row;
 use kasa_bridge::{ScreenUpdate, StartOptions, TmuxEvent, TmuxSession};
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::error::Error;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
@@ -617,9 +618,6 @@ const TRAFFIC_LIGHT_WIDTH: f32 = if cfg!(windows) { 0.0 } else { 78.0 };
 /// un-split window renders no header at all (matches the iTerm
 /// behavior the user pointed at).
 const PANE_HEADER_HEIGHT: f32 = 34.0;
-/// 설정 「칸 머리」 — 켜면 모든 칸이 머리 띠(제목·단추·더블클릭 확대)를 갖고, 끄면 hover ⋮ 만
-/// 쓴다. `PaneState::has_header` 가 App 을 못 보므로 전역에 둔다.
-static PANE_HEADER_BAR: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 /// 창 맨 아래 상태줄 높이(logical px) — 계정 한도가 **항상** 보이는 자리.
 ///
 /// 조건 없이 늘 예약한다. 한도는 「볼 일이 생겼을 때 찾아보는 값」이
@@ -629,13 +627,6 @@ static PANE_HEADER_BAR: std::sync::atomic::AtomicBool = std::sync::atomic::Atomi
 const STATUS_HEIGHT_DEFAULT: f32 = 24.0;
 /// 활성 탭 상단 accent 선 두께(logical px). BORDER stroke(1px)보다 살짝 굵게.
 const ACTIVE_ACCENT_STROKE: f32 = 2.0;
-/// Inner padding between a pane's box edges and its cell grid, in logical
-/// pixels. Keeps text off the divider / window edge and gives abutting
-/// panes visible breathing room. The PTY's usable cols/rows shrink by the
-/// equivalent cell count so the grid still fits inside the inset box, and
-/// every render origin + click-to-cell map applies the same offset.
-const PANE_INNER_X: f32 = 6.0;
-const PANE_INNER_Y: f32 = 0.0;
 /// Left sidebar width in logical pixels. Hosts the vertical tab list
 /// (one row per tab) plus the new-tab "+" button. The cell grid origin
 /// shifts right by this amount so pane contents never overlap the
@@ -1680,8 +1671,8 @@ pub(crate) struct ClosedPane {
     /// losing a layout slot is not evidence that their work finished.
     pub(crate) stashed: bool,
     pub(crate) retained_by: Option<session::RetainedBy>,
-    /// Ordinary close began here. Activity never extends the undo grace.
-    pub(crate) idle_since: Option<Instant>,
+    /// Undo and any live PTY grace share the deadline assigned when the pane closes.
+    pub(crate) undo_deadline: Option<Instant>,
     /// 이미지·마크다운 미리보기 **탭**이었나 — `(붙어 있던 pane, 파일 경로)`.
     /// 참이면 되살리기는 `restore_leaf` 가 아니라 `open_file` 재호출이고 `rec` 는
     /// Null 이다. pane 닫기와 같은 스택을 쓰므로 ⌘⇧T 의 「가장 최근에 닫은 것」
@@ -1697,20 +1688,6 @@ const CLOSED_PANE_KEEP: usize = 10;
 /// 대신 「원격 pane 을 로컬로 되돌리기」로 해석한다. 셰임 생성(`write_shim`)과
 /// 화면 펌프(`pump_pty_screens`)가 같은 문자열을 써야 하므로 한 곳에 둔다.
 pub(crate) const BRING_HOME_MARKER: &str = "kasaterm-home";
-
-/// Ordinary close gets ten seconds to undo, regardless of ongoing activity.
-/// Explicit stash remains a separate background-execution action.
-const CLOSED_PANE_IDLE_REAP: std::time::Duration = std::time::Duration::from_secs(10);
-
-/// Isolated tests may shorten the grace. Invalid/zero values use ten seconds.
-fn closed_pane_idle_reap() -> std::time::Duration {
-    std::env::var("KASATERM_CLOSED_GRACE_SECS")
-        .ok()
-        .and_then(|s| s.trim().parse::<u64>().ok())
-        .filter(|s| *s > 0)
-        .map(std::time::Duration::from_secs)
-        .unwrap_or(CLOSED_PANE_IDLE_REAP)
-}
 
 /// State for an in-flight window-tab (방) reorder drag in the sidebar / top
 /// strip. Unlike `TabDrag` the press already switched to the tab — a window
@@ -2361,26 +2338,27 @@ impl Default for PaneState {
 }
 
 impl PaneState {
-    /// 탭이 둘 이상이면 탭 스트립을 위해, 이미지·마크다운(.md)이면 전용 컨트롤을
-    /// 위해 헤더 띠를 유지한다. 그 외 일반 터미널은 hover ⋮ 만 쓴다. image()/
-    /// markdown()은 Deref로 active 탭을 본다.
-    fn has_header(&self) -> bool {
-        // 학생 헤더 띠 폐기(사용자) — 학생 이름은 상단 타이틀바(claude 실행 시),
-        // 로딩바는 pane 위 별도. 헤더 띠는 멀티탭·이미지·md 전용 컨트롤만 남긴다.
-        // 코드/텍스트 raw 편집기도 헤더를 가진다 — 파일명 + ● 미저장 도트의 자리.
-        // ⋮ 에서 직접 정했으면 그게 우선 — 탭이 하나인 터미널에도 띠를 띄워
-        // 제목을 쓸 수 있고, md 처럼 자동으로 뜨는 pane 은 접을 수 있다.
-        if let Some(forced) = self.header_override {
-            return forced;
-        }
-        if PANE_HEADER_BAR.load(std::sync::atomic::Ordering::Relaxed) {
-            return true;
-        }
-        self.tabs.len() > 1
-            || self.image().is_some()
-            || self.markdown().is_some()
-            || self.web().is_some()
+    fn follows_hover_header(&self) -> bool {
+        self.header_override.is_none()
+            && pane_options::Header::current() == pane_options::Header::Hover
+            && !self.needs_controls_header()
     }
+
+    fn needs_controls_header(&self) -> bool {
+        self.tabs.len() > 1 || self.image().is_some() || self.markdown().is_some() || self.web().is_some()
+    }
+
+    fn has_header(&self) -> bool {
+        self.header_override.unwrap_or_else(|| {
+            self.needs_controls_header()
+                || matches!(pane_options::Header::current(), pane_options::Header::Always | pane_options::Header::Hover)
+        })
+    }
+
+    fn header_visible(&self, hovered: bool) -> bool {
+        self.has_header() && (!self.follows_hover_header() || hovered)
+    }
+
     /// 셀 그리드를 아래로 미는 헤더 높이(logical px). render/layout 양쪽이
     /// 같은 값을 써야 PTY 그리드↔셀 클립이 어긋나지 않는다.
     fn header_px(&self) -> f32 {
@@ -4892,8 +4870,8 @@ pub(crate) enum SettingsAction {
     ResetScale,
     /// Window-tab placement: "top" (title-strip tabs) or "side" (Warp strip).
     TabPosition(&'static str),
-    /// 칸 머리: "bar"(모든 칸에 머리 띠) · "handle"(hover ⋮ 만).
-    PaneHeader(&'static str),
+    PaneHeader(pane_options::Header),
+    PaneOption(pane_options::Change),
     CursorShape(cursor::CursorShape),
     /// `SettingsAction` 이 `Eq` 를 derive 하므로 f32 를 실을 수 없다 — 굵기는 어차피
     /// 픽셀 정수라 u8 로 나른다.
@@ -6146,6 +6124,8 @@ struct App {
     /// and `tab_strip_w()` pins the side strip to 0, so render + click routing
     /// follow automatically. Persisted as settings.json `tab_position`.
     tabs_on_top: bool,
+    pane_options: pane_options::PaneOptions,
+    pressed_pointer_buttons: HashSet<MouseButton>,
     /// 사이드바 방 카드 본문의 **기본** 보기 — 참이면 배치도 대신 학생 줄 목록.
     /// 사이드바 맨 위 「목록 | 배치도」가 바꾸고 settings.json `sidebar_body` 에 남는다.
     /// 값이 없으면 목록(2026-09-29 합의). 방마다 따로 고른 것은 `room_list_body` 가 이긴다.
@@ -6208,7 +6188,9 @@ struct App {
 
 impl App {
     fn new(proxy: EventLoopProxy<UserEvent>, viewer_only: bool, lite: bool) -> Self {
-        PANE_HEADER_BAR.store(socket::read_pane_header_bar(), std::sync::atomic::Ordering::Relaxed);
+        let pane_settings = socket::read_settings();
+        pane_options::Header::from_id(pane_settings["pane_header"].as_str().unwrap_or(""))
+            .unwrap_or(pane_options::Header::Handle).set();
         if !viewer_only {
             let visual_proxy = proxy.clone();
             kasa_wire::visual::register_producer(Arc::new(move || {
@@ -6593,6 +6575,8 @@ impl App {
             // 기본은 side(사이드바 탭) — read_tab_position 이 "top" 만 top 으로,
             // 그 외/키없음은 side 로 폴백한다.
             tabs_on_top: socket::read_tab_position() == "top",
+            pane_options: pane_options::PaneOptions::load(&pane_settings),
+            pressed_pointer_buttons: HashSet::new(),
             sidebar_list_body: socket::read_settings()
                 .get("sidebar_body")
                 .and_then(|v| v.as_str())

@@ -2208,7 +2208,7 @@ impl App {
         // in this isolated harness; explicit stashes must remain alive.
         self.reap_idle_closed_panes();
         std::thread::sleep(std::time::Duration::from_millis(
-            crate::closed_pane_idle_reap().as_millis() as u64 + 300,
+            self.closed_pane_grace().as_millis() as u64 + 300,
         ));
         self.reap_idle_closed_panes();
         self.render_frame();
@@ -3646,6 +3646,10 @@ impl App {
             return;
         }
         NEXT.store(i + 1, Ordering::Relaxed);
+        if crate::verification_run() && point == "focus:main" {
+            self.window_event(event_loop, wid, WindowEvent::Focused(true));
+            return;
+        }
         #[cfg(target_os = "macos")]
         {
             if let Some(spot) = point.strip_prefix("hover:") {

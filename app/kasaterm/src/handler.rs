@@ -3375,7 +3375,18 @@ impl ApplicationHandler<UserEvent> for App {
             if consumed { return; }
         }
         let main_window = self.window.as_ref().is_some_and(|window| window.id() == id);
-        if !main_window && !self.viewer_only {
+        if main_window {
+            match &event {
+                WindowEvent::MouseInput { state: ElementState::Pressed, button, .. } => {
+                    self.pressed_pointer_buttons.insert(*button);
+                }
+                WindowEvent::MouseInput { state: ElementState::Released, button, .. } => {
+                    self.pressed_pointer_buttons.remove(button);
+                }
+                WindowEvent::Focused(false) => self.pressed_pointer_buttons.clear(),
+                _ => {}
+            }
+        } else if !self.viewer_only {
             match &event {
                 WindowEvent::ModifiersChanged(mods) => self.modifiers = mods.state(),
                 WindowEvent::KeyboardInput { event, .. }
@@ -3862,6 +3873,7 @@ impl ApplicationHandler<UserEvent> for App {
                     window.request_redraw();
                     return;
                 }
+                self.focus_hovered_pane();
                 // 호버 툴팁 시계를 다시 잰다. 셀 하나를 넘게 움직였을 때만 —
                 // 손 떨림 수준의 1px 이동으로 시계가 매번 리셋되면 툴팁이 영원히
                 // 안 뜬다. 이미 떠 있던 툴팁은 자리를 벗어나는 순간 접는다.

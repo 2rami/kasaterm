@@ -12,8 +12,8 @@ pub(crate) fn clear_marker(pane: &str) {
     if let Some(path) = marker_path(pane) { let _ = std::fs::remove_file(path); }
 }
 
-pub(crate) fn expired(record: &ClosedPane, now: Instant, grace: std::time::Duration) -> bool {
-    record.alive && !record.stashed && record.idle_since.is_some_and(|at| now.saturating_duration_since(at) >= grace)
+fn expired(record: &ClosedPane, now: Instant) -> bool {
+    record.alive && !record.stashed && record.undo_deadline.is_some_and(|deadline| now >= deadline)
 }
 
 impl App {
@@ -45,7 +45,7 @@ impl App {
             return;
         }
         let (since, victim, hidden, held) = state.as_ref().unwrap();
-        if since.elapsed() < crate::closed_pane_idle_reap() + std::time::Duration::from_secs(1) { return; }
+        if since.elapsed() < self.closed_pane_grace() + std::time::Duration::from_secs(1) { return; }
         self.finish_close_grace();
         assert!(!self.pty.contains_key(victim));
         assert!(held.input_closed());
@@ -90,7 +90,7 @@ impl App {
         }
         if closed {
             let proxy = self.proxy.clone();
-            let grace = crate::closed_pane_idle_reap();
+            let grace = self.closed_pane_grace();
             std::thread::spawn(move || {
                 std::thread::sleep(grace);
                 let _ = proxy.send_event(UserEvent::CloseGraceExpired);
@@ -100,8 +100,7 @@ impl App {
 
     pub(crate) fn finish_close_grace(&mut self) {
         let now = Instant::now();
-        let grace = crate::closed_pane_idle_reap();
-        let ids: Vec<_> = self.closed_panes.iter().filter(|c| expired(c, now, grace))
+        let ids: Vec<_> = self.closed_panes.iter().filter(|c| expired(c, now))
             .map(|c| c.pane_id.clone()).collect();
         for id in ids {
             // kill_hidden_pane also checks this; never expire a resurrected ID. 화면에 다시 선 칸은 닫힌
@@ -113,7 +112,6 @@ impl App {
             self.kill_hidden_pane(&id);
             for c in self.closed_panes.iter_mut().filter(|c| c.pane_id == id && c.alive) {
                 c.alive = false;
-                c.idle_since = None;
             }
             self.session_touched = true;
             self.chrome_dirty = true;
@@ -127,16 +125,16 @@ mod tests {
     #[test]
     fn close_deadline_is_absolute_and_preserves_the_recovery_record() {
         let at = Instant::now();
+        let grace = std::time::Duration::from_secs(10);
         let mut c = ClosedPane { ui_id: ClosedPane::next_ui_id(), rec: serde_json::json!({"session_id":"keep-me"}),
             pane_id:"%1".into(), character:String::new(), folder:String::new(), neighbor:None,
-            window:0, alive:true, stashed:false, retained_by:None, idle_since:Some(at), preview:None };
-        let grace = std::time::Duration::from_secs(10);
-        assert!(!expired(&c, at + std::time::Duration::from_millis(9999), grace));
-        assert!(expired(&c, at + grace, grace));
+            window:0, alive:true, stashed:false, retained_by:None, undo_deadline:Some(at + grace), preview:None };
+        assert!(!expired(&c, at + std::time::Duration::from_millis(9999)));
+        assert!(expired(&c, at + grace));
         c.stashed = true;
-        assert!(!expired(&c, at + grace * 10, grace));
+        assert!(!expired(&c, at + grace * 10));
         c.stashed = false; c.alive = false;
-        assert!(!expired(&c, at + grace * 10, grace));
+        assert!(!expired(&c, at + grace * 10));
         assert_eq!(c.rec["session_id"], "keep-me");
     }
 }

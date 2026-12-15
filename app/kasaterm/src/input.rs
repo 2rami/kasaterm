@@ -2673,7 +2673,7 @@ impl App {
                     w.inner_size().height as f32 / (w.scale_factor() as f32 * self.ui_zoom)
                 }) - TITLE_HEIGHT
                     - PANE_HEADER_HEIGHT
-                    - 2.0 * PANE_INNER_Y;
+                    - 2.0 * f32::from(self.pane_options.padding_y);
                 let content_h = self.md_content_h.get(id).copied().unwrap_or(0.0);
                 let max_scroll = (content_h - visible_h).max(0.0);
                 // 픽셀 스크롤량: 마우스휠은 노치당 3행, 트랙패드는 픽셀 1:1.
@@ -3357,7 +3357,7 @@ impl App {
                         Some(
                             (pane_h
                                 - pane.header_px()
-                                - PANE_INNER_Y * 2.0)
+                                - f32::from(self.pane_options.padding_y) * 2.0)
                                 .max(self.cell.h),
                         )
                     });

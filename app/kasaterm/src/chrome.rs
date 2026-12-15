@@ -1653,20 +1653,6 @@ impl App {
         }
         self.save_ui_state();
     }
-    /// 설정 「칸 머리」를 바꾼다. 머리 띠가 셀 그리드에서 한 줄을 먹으므로 PTY 크기를
-    /// 다시 잰다(`toggle_pane_header` 와 같은 이유). 바뀌었으면 true.
-    pub(crate) fn set_pane_header_bar(&mut self, bar: bool) -> bool {
-        if crate::PANE_HEADER_BAR.swap(bar, std::sync::atomic::Ordering::Relaxed) == bar {
-            return false;
-        }
-        for pane in self.ws.lock().unwrap().panes.values_mut() {
-            pane.dirty = true;
-        }
-        let (cols, rows) = self.window_cells();
-        self.resize_backend(cols, rows);
-        self.chrome_dirty = true;
-        true
-    }
     /// Flip the pane's top bar (header band), pinning the choice so it stops
     /// following the automatic rule (tabs>1 / image / md).
     ///
@@ -3120,7 +3106,9 @@ impl App {
         } else {
             let owner = self.window_of_pane(pane);
             let leaves = owner.map_or(0, |window| self.window_leaves(window).len());
-            if leaves <= 1 && !mirrored && self.aux_terminal_index(pane).is_none() {
+            if leaves <= 1 && !mirrored && self.aux_terminal_index(pane).is_none()
+                && self.pane_options.last_tab == crate::pane_options::LastTab::Default
+            {
                 // 이 방의 마지막 pane. 방이 여럿이면 **방을 닫는 것**으로 잇는다 —
                 // 전에는 여기서 그냥 return 이라 Cmd+W 가 죽은 키였다(사용자).
                 // 방이 하나뿐이면 그건 앱 종료라 OS 닫기 버튼에 맡기고 no-op.

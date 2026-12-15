@@ -212,7 +212,7 @@ pub(super) fn paint_shell_panel(g: &mut gpu::GpuRenderer, s: &Snapshot, hits: &m
             } else { lines };
             g.draw_cells(&[gpu::PaneSlot {
                 rows: lines, origin_px: (body.0 * scale, (body.1 + first as f32 * ch) * scale),
-                font_scale: 1.0, dim: false, links: Vec::new(), default_fg: ink, source: None,
+                font_scale: 1.0, text_opacity: 100, links: Vec::new(), default_fg: ink, source: None,
             }]);
         }
         if shell.focused {

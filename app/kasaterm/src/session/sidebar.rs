@@ -319,8 +319,8 @@ impl App {
             // reachable by wheel (win_tab_first) and stays out of the rects.
             let n_vis = n.min((((avail + gap) / (72.0 + gap)) as usize).max(1));
             let first = self.win_tab_first.min(n.saturating_sub(n_vis));
-            let tab_w = ((avail - gap * n_vis.saturating_sub(1) as f32) / n_vis.max(1) as f32)
-                .clamp(72.0, 170.0);
+            let share = (avail - gap * n_vis.saturating_sub(1) as f32) / n_vis.max(1) as f32;
+            let tab_w = if self.pane_options.tabs_fill { share } else { share.clamp(72.0, 170.0) };
             let tab_h = 26.0;
             let y = (TITLE_HEIGHT - tab_h) / 2.0;
             let mut tabs = Vec::with_capacity(n_vis);

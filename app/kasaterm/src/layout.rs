@@ -431,8 +431,8 @@ impl App {
         let cw = self.cell.w.max(1.0);
         let ch = self.cell.h.max(1.0);
         (
-            (bounds.0 as f32 * cw - 2.0 * PANE_INNER_X).max(cw),
-            (bounds.1 as f32 * ch - pane.header_px() - 2.0 * PANE_INNER_Y).max(ch),
+            (bounds.0 as f32 * cw - 2.0 * f32::from(self.pane_options.padding_x)).max(cw),
+            (bounds.1 as f32 * ch - pane.header_px() - 2.0 * f32::from(self.pane_options.padding_y)).max(ch),
         )
     }
 
@@ -520,8 +520,8 @@ impl App {
                 let (ix, iy) = self.zoom_inset_cells(gc, gr);
                 let box_left = sb + WINDOW_PADDING + ix as f32 * self.cell.w;
                 let box_top = TITLE_HEIGHT + iy as f32 * self.cell.h;
-                let lc = pixel_cell(px - box_left - PANE_INNER_X, self.cell.w, fs);
-                let lr = pixel_cell(py - box_top - pane.header_px() - PANE_INNER_Y, self.cell.h, fs);
+                let lc = pixel_cell(px - box_left - f32::from(self.pane_options.padding_x), self.cell.w, fs);
+                let lr = pixel_cell(py - box_top - pane.header_px() - f32::from(self.pane_options.padding_y), self.cell.h, fs);
                 return Some((z.to_string(), lc.min(cols - 1), lr.min(rows - 1)));
             }
         }
@@ -556,8 +556,8 @@ impl App {
                         // 빼야 마우스가 실제 그려진 행에 맞는다(render origin과 동일).
                         // grow(박스 hit-test)는 헤더 포함 박스라 header_h=0 그대로.
                         let hdr = ws.panes.get(&pid).map(|p| p.header_px()).unwrap_or(0.0);
-                        let lc = pixel_cell(px - box_left - PANE_INNER_X, self.cell.w, fs);
-                        let lr = pixel_cell(py - box_top - hdr - PANE_INNER_Y, self.cell.h, fs);
+                        let lc = pixel_cell(px - box_left - f32::from(self.pane_options.padding_x), self.cell.w, fs);
+                        let lr = pixel_cell(py - box_top - hdr - f32::from(self.pane_options.padding_y), self.cell.h, fs);
                         let (mc, mr) =
                             ws.panes
                                 .get(&pid)
@@ -596,8 +596,8 @@ impl App {
         // 단일 pane(layout 없음)도 이미지/마크다운/2탭이면 헤더 띠가 있다 —
         // 본문 셀은 그 아래에서 시작하므로 multi-pane 경로와 동일하게 보정.
         let hdr = pane.header_px();
-        let lc = pixel_cell(px - sb - WINDOW_PADDING - PANE_INNER_X, self.cell.w, fs);
-        let lr = pixel_cell(py - TITLE_HEIGHT - hdr - PANE_INNER_Y, self.cell.h, fs);
+        let lc = pixel_cell(px - sb - WINDOW_PADDING - f32::from(self.pane_options.padding_x), self.cell.w, fs);
+        let lr = pixel_cell(py - TITLE_HEIGHT - hdr - f32::from(self.pane_options.padding_y), self.cell.h, fs);
         Some((id, lc.min(cols - 1), lr.min(rows - 1)))
     }
     /// Convenience wrapper that returns only the active pane's local
@@ -770,8 +770,8 @@ impl App {
             let scaled_cw = cw * fs;
             let scaled_ch = ch * fs;
             let header_px = self.pane_header_px(&id);
-            let usable_w = (box_w_px - 2.0 * PANE_INNER_X).max(scaled_cw);
-            let usable_h = (box_h_px - header_px - 2.0 * PANE_INNER_Y).max(scaled_ch);
+            let usable_w = (box_w_px - 2.0 * f32::from(self.pane_options.padding_x)).max(scaled_cw);
+            let usable_h = (box_h_px - header_px - 2.0 * f32::from(self.pane_options.padding_y)).max(scaled_ch);
             let pcols = (usable_w / scaled_cw).floor().max(1.0) as u16;
             let prows = (usable_h / scaled_ch).floor().max(1.0) as u16;
             leaf_cells.insert(id, (pcols, prows));
@@ -1655,8 +1655,8 @@ impl App {
             .iter()
             .map(|id| self.pane_header_px(id))
             .fold(0.0, f32::max);
-        let pad_cols = (2.0 * PANE_INNER_X / cw).ceil() as u16;
-        let pad_rows = ((band_px + 2.0 * PANE_INNER_Y) / ch).ceil() as u16;
+        let pad_cols = (2.0 * f32::from(self.pane_options.padding_x) / cw).ceil() as u16;
+        let pad_rows = ((band_px + 2.0 * f32::from(self.pane_options.padding_y)) / ch).ceil() as u16;
         let (cols, rows) = self.window_cells();
         kasa_pty::bento_shape(
             leaves.len() + extra,
@@ -1693,7 +1693,7 @@ impl App {
     /// 끼운다 — 그 칸이 먼저 연 칸들이 뒤에 잇대어 있으면 그 끝에. 그래서 한 칸이 부른
     /// 학생들이 부른 순서대로 그 옆에 붙는다.
     pub(crate) fn rebento_window(&mut self, window: usize, added: &[String], opener: Option<&str>) {
-        if !self.bento_owns(window) {
+        if !self.pane_options.autobalance || !self.bento_owns(window) {
             return;
         }
         let shape = self.bento_shape_for(window, 0);
@@ -2039,7 +2039,7 @@ impl App {
                     alive: false,
                     stashed: false,
                     retained_by: None,
-                    idle_since: None,
+                    undo_deadline: None,
                     preview: Some((outer.to_string(), path)),
                 });
                 self.chrome_dirty = true;
@@ -3313,8 +3313,27 @@ for p in glob.glob(os.path.join(d, '*.json')):
         if let Some((outer, idx)) = tab_slot {
             self.close_tab(&outer, idx);
         } else if !replaced_cell {
+            let room = self.last_pane_room(pid);
+            if room.is_some() && self.pane_options.last_tab == crate::pane_options::LastTab::KeepRoom {
+                let _ = self.split_beside(pid, kasa_pty::SplitDir::Horizontal, false);
+            }
             self.remove_pane(pid);
+            if let Some(room) = room.filter(|_| self.should_close_last_tab_room()) {
+                let _ = self.close_window(room);
+            }
         }
+    }
+
+    fn last_pane_room(&self, pid: &str) -> Option<usize> {
+        self.window_of_pane(pid).filter(|&i| {
+            self.internal_room_kind_at(i).is_none()
+                && self.remote_view_of_window(i).is_none()
+                && self.window_leaves(i).len() == 1
+        })
+    }
+
+    fn should_close_last_tab_room(&self) -> bool {
+        self.pane_options.last_tab == crate::pane_options::LastTab::CloseRoom && self.user_room_count() > 1
     }
 
     /// Close `pid`'s pane: remove it from the BSP tree and drop its PTY.
@@ -3336,6 +3355,11 @@ for p in glob.glob(os.path.join(d, '*.json')):
             if let Some(w) = &self.window {
                 w.request_redraw();
             }
+            return;
+        }
+        if let Some(room) = self.last_pane_room(pid).filter(|_| self.should_close_last_tab_room()) {
+            self.hide_pane(pid);
+            let _ = self.close_window(room);
             return;
         }
         // stash 윈도우·백그라운드 세션 pane(CLI close)은 active 트리와 무관 —

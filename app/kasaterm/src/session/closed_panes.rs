@@ -25,6 +25,10 @@ impl crate::ClosedPane {
     }
 }
 
+fn shortcut_can_reopen(c: &crate::ClosedPane, now: Instant) -> bool {
+    c.stashed || c.undo_deadline.is_some_and(|deadline| now < deadline)
+}
+
 impl App {
     /// 레코드는 세션 저장이 쓰는 것과 **같은 형식**(`layout_to_json` 의 leaf 본문)이다.
     /// 그래서 되살리기가 `restore_leaf` 재사용이 되고, claude 였던 pane 은 `--resume`
@@ -125,7 +129,7 @@ impl App {
             alive,
             stashed,
             retained_by: if stashed { retained_by } else { None },
-            idle_since: (alive && !stashed).then(Instant::now),
+            undo_deadline: None,
             preview: None,
         });
         self.chrome_dirty = true;
@@ -175,6 +179,9 @@ impl App {
     pub(crate) fn push_closed_pane(&mut self, mut c: crate::ClosedPane) {
         if !c.stashed {
             crate::program_resume::strip(&mut c.rec);
+            if c.undo_deadline.is_none() {
+                c.undo_deadline = Some(Instant::now() + self.closed_pane_grace());
+            }
         }
         if let Some(record) = c.rec.as_object_mut() {
             record.entry("close_record_key").or_insert_with(||
@@ -219,14 +226,18 @@ impl App {
 
     /// ⌘⇧T — 가장 최근에 닫은 pane 을 되살린다.
     pub(crate) fn reopen_closed_pane(&mut self) {
-        let Some(c) = self.closed_panes.pop() else {
+        self.finish_close_grace();
+        let now = Instant::now();
+        let Some(index) = self.closed_panes.iter().rposition(|c| shortcut_can_reopen(c, now)) else {
             return;
         };
+        let c = self.closed_panes.remove(index);
         self.reopen_pane_record(c);
     }
 
     /// 인포의 닫힘 줄 클릭용 — 스택 가운데 하나를 지목해 되살린다.
     pub(crate) fn reopen_closed_pane_at(&mut self, idx: usize) {
+        self.finish_close_grace();
         if idx >= self.closed_panes.len() {
             return;
         }
@@ -430,9 +441,21 @@ mod closed_pane_id_reuse_tests {
             alive,
             stashed: false,
             retained_by: None,
-            idle_since: None,
+            undo_deadline: None,
             preview: None,
         }
+    }
+
+    #[test]
+    fn shortcut_expiry_preserves_records_for_explicit_recovery() {
+        let now = std::time::Instant::now();
+        let mut closed = rec("%1", true, "test");
+        let deadline = now + std::time::Duration::from_secs(2);
+        closed.undo_deadline = Some(deadline);
+        assert!(super::shortcut_can_reopen(&closed, now));
+        assert!(!super::shortcut_can_reopen(&closed, deadline));
+        closed.stashed = true;
+        assert!(super::shortcut_can_reopen(&closed, deadline));
     }
 
     /// 죽은 기록은 번호를 안 잡으므로(`used_pane_ids`) 같은 번호가 다음 pane 에

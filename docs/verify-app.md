@@ -146,6 +146,7 @@ kasaterm-cli tell --raw "%N" "claude --resume <sid> --model '<model>' --effort '
    닿은 뒤 0.6초 쥐었다 뗀다(녹화가 손의 움직임을 담는다).
    `hover:@x,y`는 누르지 않고 같은 AppKit 경로로 커서만 옮긴다. 툴팁 지연은 `KASATERM_AUTOCAPTURE_MS`에
    진입 뒤 500ms 전후의 시각을 쉼표로 지정해 비교한다.
+   `focus:main`은 OS 키 창을 바꾸지 않고 리그의 본창에 포커스 이벤트를 주입한다. 마우스를 따라 칸 초점이 이동하는지 볼 때 먼저 건다.
    `right:@x,y`는 같은 AppKit 경로로 우클릭 메뉴를 연다. 방 이름 변경 등 메뉴 진입은 실제 창 캡처에서 잰 좌표로 검사한다.
    **키**는 `KASATERM_AUTOKEYS="9000:text:hello;9500:alt+left;10000:cmd+c"`(앱 시작 기준 ms, `shift`·`ctrl`·`alt`·`cmd` +
    `left`·`right`·`up`·`down`·`home`·`end`·`backspace`·`enter`·`esc`·글자) — 같은 AppKit 길로 `forward_key` 까지 탄다.
