@@ -23,6 +23,7 @@ mod cells;
 mod chat_view;
 mod chrome;
 mod claude_auth;
+mod claude_follow;
 mod clipboard;
 mod codexlimits;
 use kasa_gridview::cursor;
@@ -5839,6 +5840,8 @@ struct App {
     /// `restart_pane_agent` 가 성공하거나 사용자가 무시하면 지운다. A→B→A 로 되돌아온
     /// pane 도 지운다 — 다시 맞는 계정이 됐는데 물어볼 이유가 없다.
     pane_account_stale: HashMap<String, (String, String)>,
+    /// 계정을 바꾼 뒤 이어 가기 말을 한 번 넣을, 한도로 멈춰 있던 pane(`session::AccountNudge`).
+    pane_account_nudge: HashMap<String, crate::session::AccountNudge>,
     /// cmux socket backend 핸들 — ResumeSession(attach/재개)이 세션 id 를 아는 유일한
     /// 시점에 pane↔transcript 를 bind_transcript 로 즉석 확정하기 위해 보관. attach 뷰는
     /// bind hook 이 안 떠서 board discovery 의 recent-jsonl 추측이 남의 활성 세션에
@@ -6457,6 +6460,7 @@ impl App {
             remote_view_push_at: None,
             pending_views: Default::default(),
             pane_account_stale: HashMap::new(),
+            pane_account_nudge: HashMap::new(),
             socket_backend: None,
             shared_backend: Default::default(),
             bg_agents: std::sync::Arc::new(std::sync::Mutex::new(HashMap::new())),

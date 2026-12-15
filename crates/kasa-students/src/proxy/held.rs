@@ -1,6 +1,7 @@
 //! 쥐는 프로세스가 칸의 API 연결을 쥔다. 붙은 칸의 `ANTHROPIC_BASE_URL` 은 쥐는 프로세스의 고정 루프백 포트(`relay`)를
 //! 가리키고, 상류 연결은 그 프로세스에 있다 — 앱을 다시 켜거나 업데이트해도 흐르던 응답이 끊기지 않는다. 앱 프록시가 하던
-//! 일(대화 캡처·첫 401 의 같은 계정 새 토큰·한도 헤더로 사용량 기록)은 앱이 곁에서 맡는다(`begin`·`head`·`body`). 앱이 없는
+//! 일(대화 캡처·작업대를 따르는 칸의 지금 계정 토큰·첫 401 의 같은 계정 새 토큰·한도 헤더로 사용량 기록)은 앱이 곁에서
+//! 맡는다(`begin`·`head`·`body`). 앱이 없는
 //! 동안 새 요청은 앱이 돌아올 때까지 잡아 둔다. 계약은 docs/pty-holder.md 「API 연결」.
 
 use super::*;
@@ -90,12 +91,20 @@ fn rejected() -> Response {
     StatusCode::FORBIDDEN.into_response()
 }
 
-/// 요청을 상류에 보내기 전 — 캡처하고, 원래 Bearer 를 관리 계정에 묶는 복구 표를 지금 발급한다(보낸 뒤엔 헤더를 믿지 않는다).
+/// 요청을 상류에 보내기 전 — 캡처하고, 작업대를 따르는 칸이면 보낼 토큰을 지금 작업대 것으로 정해 돌려주고(`authorization`),
+/// 보낼 Bearer 를 관리 계정에 묶는 복구 표를 지금 발급한다(보낸 뒤엔 헤더를 믿지 않는다).
 pub async fn begin(store: ConvStore, loopback: bool, headers: HeaderMap, body: Bytes) -> Response {
-    begin_with(store, loopback, headers, body, &AgentChainRecovery)
+    begin_with(store, loopback, headers, body, &AgentChainRecovery, follow::installed()).await
 }
 
-fn begin_with(store: ConvStore, loopback: bool, headers: HeaderMap, body: Bytes, recovery: &dyn RecoveryAdapter) -> Response {
+async fn begin_with(
+    store: ConvStore,
+    loopback: bool,
+    headers: HeaderMap,
+    body: Bytes,
+    recovery: &dyn RecoveryAdapter,
+    follow: Option<&dyn follow::Follow>,
+) -> Response {
     if !loopback || !authorized(&headers) {
         return rejected();
     }
@@ -107,9 +116,14 @@ fn begin_with(store: ConvStore, loopback: bool, headers: HeaderMap, body: Bytes,
         return StatusCode::BAD_REQUEST.into_response();
     };
     let Ok(method) = meta.method.parse::<Method>() else { return StatusCode::BAD_REQUEST.into_response() };
-    let original = header_map(&meta.headers);
     let capture = capture_request(&store, &meta.pane, &method, &meta.rest, &body);
-    let recovery = recovery_path(&method, &meta.rest).then(|| recovery.issue(&original)).flatten();
+    let (sent, followed) = follow::apply(follow, &meta.pane, header_map(&meta.headers)).await;
+    let recovery = recovery_path(&method, &meta.rest).then(|| recovery.issue(&sent)).flatten();
+    let sent_authorization = sent.get(axum::http::header::AUTHORIZATION).cloned();
+    let mut answer = serde_json::json!({ "id": "", "capture": capture });
+    if let Some(value) = sent_authorization.as_ref().filter(|_| followed).and_then(|v| v.to_str().ok()) {
+        answer["authorization"] = serde_json::json!(value);
+    }
     let id = call_id();
     let mut table = calls().lock().unwrap_or_else(|e| e.into_inner());
     table.retain(|_, call| call.at.elapsed() < CALL_TTL);
@@ -120,12 +134,13 @@ fn begin_with(store: ConvStore, loopback: bool, headers: HeaderMap, body: Bytes,
             method: meta.method,
             rest: meta.rest,
             capture,
-            sent_authorization: original.get(axum::http::header::AUTHORIZATION).cloned(),
+            sent_authorization,
             recovery,
             at: Instant::now(),
         },
     );
-    axum::Json(serde_json::json!({ "id": id, "capture": capture })).into_response()
+    answer["id"] = serde_json::json!(id);
+    axum::Json(answer).into_response()
 }
 
 #[derive(serde::Serialize, serde::Deserialize)]
@@ -264,7 +279,7 @@ impl Relay {
         }
     }
 
-    async fn begin(&self, pane: &str, rest: &str, method: &Method, headers: &HeaderMap, body: &Bytes) -> Option<(String, bool)> {
+    async fn begin(&self, pane: &str, rest: &str, method: &Method, headers: &HeaderMap, body: &Bytes) -> Option<Begun> {
         let meta = serde_json::to_vec(&Meta {
             pane: pane.to_string(),
             method: method.to_string(),
@@ -287,7 +302,11 @@ impl Relay {
             .await;
         let Reached::Answer(response) = reached else { return None };
         let v: serde_json::Value = response.json().await.ok()?;
-        Some((v["id"].as_str()?.to_string(), v["capture"].as_bool() == Some(true)))
+        let authorization = v["authorization"].as_str().and_then(|value| HeaderValue::from_str(value).ok()).map(|mut value| {
+            value.set_sensitive(true);
+            value
+        });
+        Some(Begun { id: v["id"].as_str()?.to_string(), capture: v["capture"].as_bool() == Some(true), authorization })
     }
 
     async fn head(&self, head: &Head, wait: bool) -> Option<HeaderValue> {
@@ -335,6 +354,13 @@ impl Relay {
     }
 }
 
+/// 앱이 받아 준 요청. `authorization` 이 있으면 칸이 보낸 토큰 대신 그것으로 보낸다(작업대를 따르는 칸).
+struct Begun {
+    id: String,
+    capture: bool,
+    authorization: Option<HeaderValue>,
+}
+
 async fn relay_call(
     State(relay): State<Arc<Relay>>,
     AxPath((pane, rest)): AxPath<(String, String)>,
@@ -345,7 +371,8 @@ async fn relay_call(
     let call = relay.begin(&pane, &rest, &method, &headers, &body).await;
     let url = format!("{}/{rest}", relay.link.upstream.trim_end_matches('/'));
     let started = Instant::now();
-    let mut upstream = match forward(&relay.upstream, &method, &url, &headers, &body, None).await {
+    let followed = call.as_ref().and_then(|call| call.authorization.as_ref());
+    let mut upstream = match forward(&relay.upstream, &method, &url, &headers, &body, followed).await {
         Ok(response) => response,
         Err(e) => {
             return (StatusCode::BAD_GATEWAY, format!("kasaterm pty holder could not reach the API: {e}")).into_response();
@@ -360,7 +387,7 @@ async fn relay_call(
         retried,
     };
     let mut retried = false;
-    if let Some((id, _)) = &call {
+    if let Some(Begun { id, .. }) = &call {
         if upstream.status() == StatusCode::UNAUTHORIZED && !is_sse_response(&upstream) {
             // 첫 401 은 칸에 아직 한 바이트도 안 썼다 — 앱이 같은 계정의 새 토큰을 찾을 때까지 기다린다.
             let first = head(&upstream, false, id);
@@ -384,7 +411,7 @@ async fn relay_call(
         let body_out = if retried { raw.to_vec() } else { annotate_upstream_error(&raw).unwrap_or_else(|| raw.to_vec()) };
         return out.body(Body::from(body_out)).unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response());
     }
-    let tee = call.filter(|(_, capture)| *capture && upstream_is_sse).and_then(|(id, _)| relay.tee(&id));
+    let tee = call.filter(|call| call.capture && upstream_is_sse).and_then(|call| relay.tee(&call.id));
     let stream = upstream.bytes_stream().map(move |chunk| {
         if let (Some(tee), Ok(bytes)) = (&tee, &chunk) {
             let _ = tee.try_send(bytes.clone());

@@ -7,9 +7,12 @@
 //! 파싱이 실패해도 claude 는 정상 동작한다. auth(authorization/x-api-key)는 손대지
 //! 않고 그대로 통과 — claude 가 보내는 그대로 Anthropic 이 받는다.
 //!
-//! 예외 하나: 관문이 사슬을 갱신하면 옛 접근 토큰은 원래 만료 전에 죽는데, claude 는 키체인을
-//! 30초 캐시해 그 토큰을 한동안 더 보낸다. 그 요청이 첫 응답으로 401 을 맞으면 같은 계정의 더
-//! 새 토큰으로 한 번만 다시 보낸다(`agent_chains::Ticket`). 계정은 원래 Bearer 로만 찾는다.
+//! 예외 둘:
+//! - 작업대(claude 기본 자격 자리)를 보는 칸의 Bearer 는 지금 작업대 토큰으로 바꿔 보낸다(`follow`). 도는 claude 가
+//!   저장소를 다시 읽는 때는 claude 판·기기 사정에 달려 있어(2026-12-16 맥미니: 작업대가 바뀐 뒤 11분 넘게 옛 토큰),
+//!   계정을 바꾼 뒤 다음 요청부터 새 계정으로 나가는 것을 claude 에 맡기지 않는다. 금고·별도 자격으로 뜬 칸은 그대로다.
+//! - 관문이 사슬을 갱신하면 옛 접근 토큰은 원래 만료 전에 죽는다. 그 요청이 첫 응답으로 401 을 맞으면 같은 계정의 더
+//!   새 토큰으로 한 번만 다시 보낸다(`agent_chains::Ticket`). 계정은 보낸 Bearer 로만 찾는다.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -62,7 +65,10 @@ impl RecoveryAdapter for AgentChainRecovery {
 struct ProxyConfig<'a> {
     upstream: &'a str,
     recovery_timeout: Duration,
+    follow: Option<&'a dyn follow::Follow>,
 }
+
+pub mod follow;
 
 #[derive(Clone, serde::Serialize)]
 pub struct Turn {
@@ -576,6 +582,7 @@ async fn forward(
     forwarded.remove(axum::http::header::HOST);
     forwarded.remove(axum::http::header::CONTENT_LENGTH);
     forwarded.remove(axum::http::header::ACCEPT_ENCODING);
+    forwarded.remove(follow::STORE_HEADER);
     forwarded.insert(
         axum::http::header::ACCEPT_ENCODING,
         HeaderValue::from_static("identity"),
@@ -725,6 +732,7 @@ pub async fn proxy_handler_with_recovery(
         ProxyConfig {
             upstream: &upstream,
             recovery_timeout: RECOVERY_TIMEOUT,
+            follow: follow::installed(),
         },
     )
     .await
@@ -743,8 +751,11 @@ async fn proxy_handler_inner(
     config: ProxyConfig<'_>,
 ) -> Response {
     let capture = capture_request(&store, &pane, &method, &rest, &body);
+    // 작업대를 따르는 칸이면 지금 작업대 토큰으로. 복구 표·한도 기록도 바꿔 보낸 토큰에 묶는다. 터널·폰으로 온 요청에는
+    // 이 기기의 자격을 싣지 않는다.
+    let headers = follow::apply(config.follow.filter(|_| direct_loopback), &pane, headers).await.0;
 
-    // 복구 표는 원요청 Bearer 가 어느 관리 계정·세대에 속했는지 I/O 없이 묶는다.
+    // 복구 표는 보내는 Bearer 가 어느 관리 계정·세대에 속했는지 I/O 없이 묶는다.
     // 첫 401 뒤 현재 선택 슬롯을 보고 추측하면 계정 전환 틈에 다른 계정 토큰을 보낼 수 있다.
     let recovery = (direct_loopback && recovery_path(&method, &rest))
         .then(|| recovery.issue(&headers))

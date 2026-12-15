@@ -162,6 +162,23 @@ pub(crate) fn claude_account_export_line(dir: Option<&std::path::Path>) -> Strin
     )
 }
 
+/// 프록시가 이 claude 가 읽는 자격 자리를 알게 한다(`kasa_students::proxy::follow`). 작업대를 보는 칸만 계정 전환을
+/// 다음 요청부터 따르고, 금고·별도 설정 폴더·환경 토큰으로 뜬 칸은 그 자격을 지킨다. 도는 claude 가 작업대를 다시
+/// 읽는 때는 claude 에 달려 있어 전환이 칸마다 늦게, 또는 끝내 안 닿았다. 표식은 이 앱의 프록시로 가는 요청에만
+/// 달고(다른 관문에 흘리지 않는다), 물려받은 옛 표식은 지운 뒤 지금 env 로 다시 단다.
+fn claude_store_header_block() -> &'static str {
+    r#"case "$ANTHROPIC_BASE_URL" in
+  http://127.0.0.1:*/p/*)
+    KT_STORE=own
+    [ -z "$CLAUDE_SECURESTORAGE_CONFIG_DIR$CLAUDE_CONFIG_DIR$CLAUDE_CODE_OAUTH_TOKEN$CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR$ANTHROPIC_API_KEY$ANTHROPIC_AUTH_TOKEN" ] && KT_STORE=workbench
+    [ -n "$ANTHROPIC_CUSTOM_HEADERS" ] && ANTHROPIC_CUSTOM_HEADERS=$(printf '%s\n' "$ANTHROPIC_CUSTOM_HEADERS" | grep -iv '^[[:space:]]*x-kasaterm-claude-store[[:space:]]*:')
+    export ANTHROPIC_CUSTOM_HEADERS="${ANTHROPIC_CUSTOM_HEADERS:+$ANTHROPIC_CUSTOM_HEADERS
+}X-Kasaterm-Claude-Store: $KT_STORE"
+    unset KT_STORE ;;
+esac
+"#
+}
+
 fn automatic_account_backend_guard() -> &'static str {
     r#"if [ -n "$PERSONA_OK" ] && [ -n "$KASATERM_AUTO_ACCOUNT_PROVIDER" ] && [ -n "$KASATERM_BACKEND" ] && [ "$KASATERM_BACKEND" != native ]; then
   echo 'kasaterm: 자동 계정 선택과 지정된 API 실행 통로를 함께 쓸 수 없어요. 실행 통로를 명시해 주세요.' >&2
@@ -664,6 +681,7 @@ fi\n\
 {tblk}\
 {pblk}\
 {nblk}\
+{sblk}\
 [ -n \"$SID\" ] && set -- --session-id \"$SID\" \"$@\"\n\
 # task store(~/.claude/tasks/<id>)를 transcript session 과 같은 키로 묶는다 — 없으면 claude\n\
 # 가 매 실행 임의 session-<hex8> 로 task 를 저장해 pane↔task 매핑이 끊긴다(사용자: 나기\n\
@@ -682,7 +700,7 @@ if [ \"$USER_SETTINGS\" = 1 ] || [ -n \"$HEADLESS\" ] || [ -n \"$BARE\" ] || [ !
 fi\n\
 exec \"$REAL\" --settings \"$SETTINGS\" \"$@\"\n",
         hd = hd, tblk = team_block, pblk = persona_block, ablk = account_block,
-        nblk = claude_mods_block(&install_claude_mods(&hooks_dir, shim_dir)),
+        nblk = claude_mods_block(&install_claude_mods(&hooks_dir, shim_dir)), sblk = claude_store_header_block(),
         permissions = format!("if [ -n \"$PERSONA_OK\" ]; then\n{}fi\n", agent_preferences::permission_shell("claude", agent_preferences::permission("claude")) + ":\n"));
     let wrapper = accept_prompt_file(wrapper);
     let wrapper_path = shim_dir.join("claude");
@@ -779,6 +797,37 @@ mod tests {
             assert_eq!(output.status.success(),allowed);
             assert_eq!(String::from_utf8_lossy(&output.stdout).contains("launched"),allowed);
         }
+    }
+
+    /// 프록시가 바꿔 보낼지 가르는 표식. 작업대를 보는 claude 만 `workbench` 고, 사람이 둔 다른 머리는 지키며, 물려받은
+    /// 옛 표식은 겹치지 않는다. 다른 관문으로 가는 claude 에는 달지 않는다.
+    #[test]
+    fn the_store_header_says_which_credentials_the_claude_reads() {
+        let Some(sh) = test_posix_shell() else { return };
+        let probe = format!("{}printf %s \"${{ANTHROPIC_CUSTOM_HEADERS-UNSET}}\"", claude_store_header_block());
+        let run = |env: &[(&str, &str)]| {
+            let mut c = std::process::Command::new(&sh);
+            c.arg("-c").arg(&probe);
+            for key in ["ANTHROPIC_BASE_URL", "ANTHROPIC_CUSTOM_HEADERS", "CLAUDE_SECURESTORAGE_CONFIG_DIR", "CLAUDE_CONFIG_DIR",
+                "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"] {
+                c.env_remove(key);
+            }
+            c.envs(env.iter().copied());
+            String::from_utf8(c.output().expect("sh").stdout).expect("utf8")
+        };
+        let base = ("ANTHROPIC_BASE_URL", "http://127.0.0.1:8765/p/17");
+        assert_eq!(run(&[base]), "X-Kasaterm-Claude-Store: workbench");
+        assert_eq!(run(&[base, ("CLAUDE_SECURESTORAGE_CONFIG_DIR", "")]), "X-Kasaterm-Claude-Store: workbench",
+            "an empty store dir is the default store");
+        for key in ["CLAUDE_SECURESTORAGE_CONFIG_DIR", "CLAUDE_CONFIG_DIR", "CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"] {
+            assert_eq!(run(&[base, (key, "x")]), "X-Kasaterm-Claude-Store: own", "{key}");
+        }
+        assert_eq!(
+            run(&[base, ("ANTHROPIC_CUSTOM_HEADERS", "X-Team: a\nx-kasaterm-claude-store: workbench\nX-Other: b")]),
+            "X-Team: a\nX-Other: b\nX-Kasaterm-Claude-Store: workbench"
+        );
+        assert_eq!(run(&[("ANTHROPIC_BASE_URL", "https://gateway.example/v1")]), "UNSET");
+        assert_eq!(run(&[]), "UNSET");
     }
 
     #[test]

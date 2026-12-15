@@ -1591,6 +1591,7 @@ impl App {
         if switched > 0 {
             self.set_toast(deferred_account_restart_toast(switched));
         }
+        self.run_pending_account_nudges();
         self.flush_held_trouble();
         self.flush_held_question();
 

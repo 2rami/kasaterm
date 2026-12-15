@@ -33,7 +33,8 @@ fn sse_event(text: &str) -> String {
     )
 }
 
-/// 가짜 상류: `/v1/messages` 에 글자 `count` 개를 `gap` 간격으로 흘리는 SSE. Bearer 가 `old-managed` 면 401.
+/// 가짜 상류: `/v1/messages` 에 글자 `count` 개를 `gap` 간격으로 흘리는 SSE. Bearer 가 `old-managed` 거나 `-rotated` 로
+/// 끝나면 401(관문이 갱신해 죽은 토큰).
 async fn spawn_upstream(count: usize, gap: Duration) -> (String, Arc<Mutex<Vec<String>>>) {
     let seen: Arc<Mutex<Vec<String>>> = Arc::default();
     let log = seen.clone();
@@ -42,7 +43,7 @@ async fn spawn_upstream(count: usize, gap: Duration) -> (String, Arc<Mutex<Vec<S
         async move {
             let authorization = headers.get(header::AUTHORIZATION).and_then(|v| v.to_str().ok()).unwrap_or("").to_string();
             log.lock().unwrap().push(authorization.clone());
-            if authorization == "Bearer old-managed" {
+            if authorization == "Bearer old-managed" || authorization.ends_with("-rotated") {
                 return Response::builder()
                     .status(401)
                     .header(header::CONTENT_TYPE, "application/json")
@@ -80,6 +81,15 @@ struct Hits {
 
 /// 가짜 앱: 곁 기록 세 길만 연다. 돌려준 작업을 끊으면 앱이 꺼진 것이다.
 async fn spawn_app(store: ConvStore, recovery: Arc<dyn RecoveryAdapter>, hits: Arc<Hits>) -> (u16, tokio::task::JoinHandle<()>) {
+    spawn_app_following(store, recovery, hits, None).await
+}
+
+async fn spawn_app_following(
+    store: ConvStore,
+    recovery: Arc<dyn RecoveryAdapter>,
+    hits: Arc<Hits>,
+    following: Option<Arc<dyn follow::Follow>>,
+) -> (u16, tokio::task::JoinHandle<()>) {
     #[derive(serde::Deserialize)]
     struct Id {
         id: String,
@@ -92,8 +102,8 @@ async fn spawn_app(store: ConvStore, recovery: Arc<dyn RecoveryAdapter>, hits: A
             "/held-api/begin",
             post(move |headers: HeaderMap, body: Bytes| {
                 begin_hits.begin.fetch_add(1, Ordering::SeqCst);
-                let response = begin_with(begin_store.clone(), true, headers, body, recovery.as_ref());
-                async move { response }
+                let (store, recovery, following) = (begin_store.clone(), recovery.clone(), following.clone());
+                async move { begin_with(store, true, headers, body, recovery.as_ref(), following.as_deref()).await }
             }),
         )
         .route(
@@ -256,16 +266,73 @@ async fn a_first_401_is_resent_once_with_the_token_the_app_recovers() {
 }
 
 /// 곁 기록은 열쇠가 맞는 루프백 호출만 받는다 — 새 토큰을 돌려주는 길이라서.
-#[test]
-fn side_records_need_the_secret() {
+#[tokio::test]
+async fn side_records_need_the_secret() {
     set_secret(SECRET_VALUE);
     let mut headers = HeaderMap::new();
-    assert_eq!(begin_with(ConvStore::default(), true, headers.clone(), Bytes::new(), &NoRecovery).status(), 403);
+    assert_eq!(begin_with(ConvStore::default(), true, headers.clone(), Bytes::new(), &NoRecovery, None).await.status(), 403);
     headers.insert(SECRET_HEADER, HeaderValue::from_static("wrong-secret-value"));
-    assert_eq!(begin_with(ConvStore::default(), true, headers.clone(), Bytes::new(), &NoRecovery).status(), 403);
+    assert_eq!(begin_with(ConvStore::default(), true, headers.clone(), Bytes::new(), &NoRecovery, None).await.status(), 403);
     headers.insert(SECRET_HEADER, HeaderValue::from_static(SECRET_VALUE));
-    assert_eq!(begin_with(ConvStore::default(), false, headers.clone(), Bytes::new(), &NoRecovery).status(), 403);
-    assert_eq!(begin_with(ConvStore::default(), true, headers, Bytes::new(), &NoRecovery).status(), 400, "열쇠는 맞고 내용이 없다");
+    assert_eq!(begin_with(ConvStore::default(), false, headers.clone(), Bytes::new(), &NoRecovery, None).await.status(), 403);
+    assert_eq!(begin_with(ConvStore::default(), true, headers, Bytes::new(), &NoRecovery, None).await.status(), 400, "열쇠는 맞고 내용이 없다");
+}
+
+async fn send_marked(port: u16, authorization: &str, store: &str) -> reqwest::Response {
+    reqwest::Client::new()
+        .post(format!("http://127.0.0.1:{port}/p/7/v1/messages"))
+        .header(header::AUTHORIZATION, authorization)
+        .header(follow::STORE_HEADER, store)
+        .json(&main_request())
+        .send()
+        .await
+        .unwrap()
+}
+
+/// 계정을 바꾼 뒤: 작업대를 보는 칸이 떠난 계정 토큰을 들고 와도 쥐는 쪽은 앱이 알려 준 지금 작업대 토큰으로 보낸다.
+/// 표식은 상류로 가지 않고, 자기 자격으로 뜬 칸은 그대로 나간다.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_held_workbench_pane_goes_out_on_the_chosen_account() {
+    set_secret(SECRET_VALUE);
+    let (upstream, seen) = spawn_upstream(1, Duration::ZERO).await;
+    let fake = Arc::new(follow::testing::FakeFollow::default());
+    *fake.token.lock().unwrap() = Some("sk-ant-oat01-chosen".into());
+    let (app_port, _app) =
+        spawn_app_following(ConvStore::default(), Arc::new(NoRecovery), Arc::new(Hits::default()), Some(fake.clone())).await;
+    let (link, dir) = link_dir(&upstream);
+    announce(&dir, app_port);
+    let relay = relay_on(link, Duration::from_secs(2));
+    let following = send_marked(relay.port(), "Bearer sk-ant-oat01-departed", follow::STORE_WORKBENCH).await;
+    assert!(following.text().await.unwrap().contains("c0."));
+    let pinned = send_marked(relay.port(), "Bearer sk-ant-oat01-departed", "own").await;
+    assert!(pinned.text().await.unwrap().contains("c0."));
+    assert_eq!(*seen.lock().unwrap(), vec!["Bearer sk-ant-oat01-chosen".to_string(), "Bearer sk-ant-oat01-departed".to_string()]);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// 바꿔 보낸 토큰이 첫 401 을 맞으면 그 토큰의 계정으로 복구한다 — 떠난 계정으로 돌아가지 않는다.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_followed_token_that_hits_401_recovers_on_the_chosen_account() {
+    set_secret(SECRET_VALUE);
+    let (upstream, seen) = spawn_upstream(1, Duration::ZERO).await;
+    let fake = Arc::new(follow::testing::FakeFollow::default());
+    *fake.token.lock().unwrap() = Some("sk-ant-oat01-chosen-rotated".into());
+    struct ChosenOnly;
+    impl RecoveryAdapter for ChosenOnly {
+        fn issue(&self, headers: &HeaderMap) -> Option<BoxFuture<'static, Option<HeaderValue>>> {
+            (headers.get(header::AUTHORIZATION)?.as_bytes() == b"Bearer sk-ant-oat01-chosen-rotated")
+                .then(|| -> BoxFuture<'static, Option<HeaderValue>> { Box::pin(async { Some(HeaderValue::from_static("Bearer new-managed")) }) })
+        }
+    }
+    let (app_port, _app) =
+        spawn_app_following(ConvStore::default(), Arc::new(ChosenOnly), Arc::new(Hits::default()), Some(fake)).await;
+    let (link, dir) = link_dir(&upstream);
+    announce(&dir, app_port);
+    let relay = relay_on(link, Duration::from_secs(2));
+    let response = send_marked(relay.port(), "Bearer sk-ant-oat01-departed", follow::STORE_WORKBENCH).await;
+    assert_eq!(response.status(), 200);
+    assert_eq!(*seen.lock().unwrap(), vec!["Bearer sk-ant-oat01-chosen-rotated".to_string(), "Bearer new-managed".to_string()]);
+    let _ = std::fs::remove_dir_all(dir);
 }
 
 /// 판 갈아타기: 그만 받기로 한 중계는 흐르던 응답을 끝까지 보낸 뒤 끝난다.

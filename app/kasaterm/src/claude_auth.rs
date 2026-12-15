@@ -1,14 +1,17 @@
-//! 재시작 없는 계정 전환 — claude 가 **매 요청 직전 다시 읽는** 자격증명 저장소를
-//! 밖에서 갈아 끼운다.
+//! 재시작 없는 계정 전환 — claude 가 보는 자격증명 저장소(작업대)를 밖에서 갈아 끼우고,
+//! 도는 칸의 다음 요청은 프록시가 그 작업대 토큰으로 보낸다.
 //!
-//! ## 왜 이게 되나 (claude 2.1.233 실물 확인, 2026-08-15)
+//! ## 왜 이게 되나
 //!
 //! 계정은 프로세스 env 라 도는 claude 의 계정을 밖에서 못 바꾼다 — 그래서 전에는
-//! pane 을 재시작했다. 그런데 claude 는 자격증명을 **부팅 때 한 번 읽고 마는 것이
-//! 아니다**: 요청 프리플라이트(`refreshOAuthTokenIfNeeded`)와 401 복구에서 캐시를
-//! 비우고 저장소를 다시 읽고, 저장소에 자기 것과 다른 access token 이 있으면 네트워크
-//! 갱신도 없이 **그것을 그대로 채택**한다. 그러니 그 자리의 내용물을 바꿔 두면 도는
-//! 세션이 다음 메시지부터 새 계정으로 말한다. 지연 상한은 keychain 캐시 30초.
+//! pane 을 재시작했다. claude 는 자격증명을 부팅 때 한 번 읽고 마는 것이 아니라 요청
+//! 프리플라이트(`refreshOAuthTokenIfNeeded`)와 401 복구에서 저장소를 다시 읽고, 자기 것과
+//! 다른 access token 이 있으면 그대로 채택한다(2.1.233, 2026-08-15). 깨끗한 리그에서는
+//! 30초 안에 새 토큰으로 갔지만(2.1.347, 2026-12-16), 며칠 돈 칸은 작업대가 바뀐 뒤에도 옛
+//! 토큰을 계속 보냈다 — 맥미니에서 11분 넘게, 떠난 계정의 주간 한도에 막힌 채로. 프록시의
+//! 같은 계정 401 복구가 401 을 칸에서 가려 claude 가 다시 읽을 계기도 없었다. 그래서 다음
+//! 요청부터 새 계정으로 나가는 것은 claude 가 다시 읽기에 맡기지 않고 프록시가 정한다
+//! (`kasa_students::proxy::follow`, 판정은 `claude_follow`).
 //!
 //! ## 자리 이름 규칙 (claude 의 `WZ()` 재현)
 //!
@@ -514,7 +517,7 @@ fn runtime_dir_cache() -> &'static RuntimeDirCache {
 
 /// 작업대가 바뀔 때마다 오른다. 캐시는 이 값이 그대로일 때만 유효하다 — 시각
 /// 비교만으로는 전환 직후 최대 TTL 만큼 옛 답이 남는다.
-fn workbench_generation() -> u64 {
+pub(crate) fn workbench_generation() -> u64 {
     WORKBENCH_GEN.load(std::sync::atomic::Ordering::Relaxed)
 }
 
@@ -744,6 +747,17 @@ fn verified_blob_identity(blob: &[u8]) -> Option<kasa_device::VerifiedClaudeIden
     let now_ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok()?.as_millis();
     let token = live_access_token_at(blob, now_ms)?;
     kasa_device::verified_claude_identity_for_token(&token)
+}
+
+/// 지금 작업대에 든 로그인 한 벌. 프록시가 작업대를 따르는 칸의 요청에 실을 토큰을 여기서 꺼낸다(`claude_follow`).
+pub(crate) fn read_workbench_credentials() -> Option<Vec<u8>> {
+    read_credentials(workbench_store().as_deref())
+}
+
+/// 살아 있는 접근 토큰과 그 만료 시각(epoch ms). 만료됐거나 로그인이 아니면 None.
+pub(crate) fn live_access_token(blob: &[u8]) -> Option<(String, i64)> {
+    let now_ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok()?.as_millis();
+    Some((live_access_token_at(blob, now_ms)?, expires_at(blob)?))
 }
 
 fn live_access_token_at(blob: &[u8], now_ms: u128) -> Option<String> {

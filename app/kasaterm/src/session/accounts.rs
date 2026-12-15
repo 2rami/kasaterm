@@ -439,9 +439,9 @@ impl App {
             return Err(crate::claude_auth::SwapOutcome::VaultEmpty);
         }
         // ① 작업대를 새 계정으로 갈아 끼운다. 이것만으로 **작업대를 보고 도는 pane 은
-        // 전부** 다음 요청부터 새 계정이 된다 — 재시작도, 대화 끊김도 없다. claude 가
-        // 요청 직전마다 저장소를 다시 읽고, 자기 것과 다른 토큰이 있으면 그대로
-        // 채택하기 때문이다(claude_auth 모듈 머리말).
+        // 전부** 다음 요청부터 새 계정이 된다 — 재시작도, 대화 끊김도 없다. 프록시가 그
+        // 칸들의 요청을 지금 작업대 토큰으로 보내기 때문이다(`claude_follow`). claude 가
+        // 스스로 다시 읽기를 기다리면 칸마다 늦거나 끝내 안 닿았다(claude_auth 모듈 머리말).
         let swapped = match expected {
             Some(identity) => crate::claude_auth::swap_active_verified(to, socket::claude_account_dir, identity),
             None => crate::claude_auth::swap_active(to, socket::claude_account_dir),
@@ -473,12 +473,17 @@ impl App {
         // ② 재시작이 필요한 pane 은 **작업대를 안 보는** 것들뿐이다 — 이 기능이 생기기
         // 전에 뜬 pane 은 특정 금고에 못 박혀 있어 갈아 끼우기가 안 닿는다.
         let target_dir = self.claude_target_dir(to);
+        // 같은 계정을 다시 고른 「맞추기」면 한도 칸은 그 계정 그대로라 이어 가도 또 막힌다.
+        let account_changed = self.set_claude_account != to;
         // 칩을 달지 말지는 **확인 카드가 세는 것과 같은 함수**로 가른다 — 두 곳에
         // 따로 판정하면 「3개가 다시 떠요」라고 물어 놓고 5개가 뜨는 일이 생긴다.
         for f in self.claude_pane_facts() {
             if pane_account_fate(&f, &target_dir) == PaneAccountFate::Unchanged {
                 // 이미 목표 계정으로 도는 pane — 남아 있던 표시도 걷는다(A→B→A 복귀).
                 self.pane_account_stale.remove(&f.id);
+                if account_changed && f.exhausted && f.boot_dir.as_deref() == Some("") {
+                    self.queue_account_nudge(&f.id, false);
+                }
                 continue;
             }
             // 칩의 「A → B」 표기. 실측이 안 되면(다른 플랫폼) 어긋났을 수 있다는
@@ -686,6 +691,9 @@ impl App {
             if self.restart_pane_agent(&id) {
                 self.pane_account_stale.remove(&id);
                 self.pane_account_quiet_since.remove(&id);
+                if exhausted && agent == Some(kasa_pty::AgentKind::Claude) {
+                    self.queue_account_nudge(&id, true);
+                }
                 restarted += 1;
             }
         }
@@ -695,10 +703,124 @@ impl App {
         restarted
     }
 
+    fn queue_account_nudge(&mut self, id: &str, restarted: bool) {
+        self.pane_account_nudge.insert(id.to_string(), AccountNudge::new(std::time::Instant::now(), restarted));
+    }
+
+    /// 계정을 바꾼 뒤 한도로 멈춰 있던 칸에 이어 가기 말을 한 번 넣는다. 300ms 활동 스캔 끝에 불린다.
+    pub(crate) fn run_pending_account_nudges(&mut self) {
+        if self.pane_account_nudge.is_empty() {
+            return;
+        }
+        let now = std::time::Instant::now();
+        let ids: Vec<String> = self.pane_account_nudge.keys().cloned().collect();
+        for id in ids {
+            let claude = self.pty.get(&id).and_then(|pane| pane.active_agent()) == Some(kasa_pty::AgentKind::Claude);
+            let state = PaneNudgeState {
+                claude,
+                restarting: self.pane_account_stale.contains_key(&id),
+                closed: self.stashed_record(&id).is_some(),
+                activity: claude.then(|| self.account_restart_state(&id)),
+            };
+            let Some(nudge) = self.pane_account_nudge.get_mut(&id) else { continue };
+            match nudge.step(&state, now) {
+                NudgeStep::Wait => {}
+                NudgeStep::Drop => {
+                    self.pane_account_nudge.remove(&id);
+                }
+                NudgeStep::Send => {
+                    self.pane_account_nudge.remove(&id);
+                    self.send_account_nudge(&id);
+                }
+            }
+        }
+    }
+
+    /// 사람 말과 같은 안전한 tell 로 넣는다 — 승인·질문 창·초안·한글 조합을 건드리지 않고, 넣을 수 있을 때까지 기다린다.
+    fn send_account_nudge(&self, id: &str) {
+        let Some(backend) = self.socket_backend.clone() else { return };
+        let params = serde_json::json!({
+            "surface_id": id,
+            "message_id": kasa_socket::tell::new_message_id(),
+            "body": ACCOUNT_CONTINUE_TEXT,
+            "policy": "queue",
+            "title": "계정 전환",
+        });
+        let id = id.to_string();
+        std::thread::spawn(move || {
+            if let Err(e) = kasa_socket::Backend::collab_tell(&*backend, &params) {
+                eprintln!("[account] {id} 이어 가기 말을 못 넣었어요: {e}");
+            }
+        });
+    }
+
     /// 되띄우기 전에 요구하는 **연속 조용 시간**. 화면 판독은 300ms 박자라 이 값이면
     /// 열 번 넘게 연속으로 조용한 것을 본 셈이다. 짧으면 턴 중간의 깜빡임에 걸리고,
     /// 길면 전환이 굼떠 보인다.
     pub(super) const ACCOUNT_RESTART_QUIET: std::time::Duration = std::time::Duration::from_secs(4);
+}
+
+/// 계정을 바꾼 뒤 한도로 멈춰 있던 칸에 넣는 말. 한도 화면의 claude 는 초기화 시각에만 스스로 다시 보내서
+/// (「Continuing automatically at 7pm」) 새 계정이 생겨도 사람이 말을 걸 때까지 서 있었다.
+pub(crate) const ACCOUNT_CONTINUE_TEXT: &str = "계정을 바꿨어요. 한도로 멈춘 곳부터 이어서 진행하세요.";
+/// 이만큼 지나도 못 넣었으면 버린다 — 그 사이 사람이 이미 이어 갔거나 칸이 다른 일을 한다.
+const ACCOUNT_NUDGE_TTL: std::time::Duration = std::time::Duration::from_secs(10 * 60);
+
+/// 이어 가기 말 하나의 대기. `restarted` 는 금고로 떠 있다 새 계정으로 되띄운 칸 — 다시 뜬 claude 는 한도 표시가 없으니
+/// 한도 상태 대신 뜬 뒤 조용해진 것을 본다.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct AccountNudge {
+    since: std::time::Instant,
+    quiet_since: Option<std::time::Instant>,
+    restarted: bool,
+}
+
+pub(super) struct PaneNudgeState {
+    pub claude: bool,
+    pub restarting: bool,
+    pub closed: bool,
+    /// (바쁨, 한도 소진). claude 가 아니면 None.
+    pub activity: Option<(bool, bool)>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum NudgeStep {
+    Wait,
+    Drop,
+    Send,
+}
+
+impl AccountNudge {
+    pub(super) fn new(now: std::time::Instant, restarted: bool) -> Self {
+        Self { since: now, quiet_since: None, restarted }
+    }
+
+    pub(super) fn step(&mut self, pane: &PaneNudgeState, now: std::time::Instant) -> NudgeStep {
+        if now.duration_since(self.since) > ACCOUNT_NUDGE_TTL {
+            return NudgeStep::Drop;
+        }
+        // 되띄우기를 기다리는 칸은 다시 뜬 뒤에 넣는다. 닫아 둔 칸에는 넣지 않는다.
+        if pane.restarting || pane.closed {
+            self.quiet_since = None;
+            return NudgeStep::Wait;
+        }
+        let Some((busy, exhausted)) = pane.activity.filter(|_| pane.claude) else {
+            return if self.restarted { NudgeStep::Wait } else { NudgeStep::Drop };
+        };
+        // 그대로 둔 칸이 한도를 벗어났으면 사람이 이미 이었거나 스스로 다시 보냈다.
+        if !self.restarted && !exhausted {
+            return NudgeStep::Drop;
+        }
+        if busy && !exhausted {
+            self.quiet_since = None;
+            return NudgeStep::Wait;
+        }
+        let quiet_since = *self.quiet_since.get_or_insert(now);
+        if now.duration_since(quiet_since) < crate::App::ACCOUNT_RESTART_QUIET {
+            return NudgeStep::Wait;
+        }
+        NudgeStep::Send
+    }
 }
 
 /// 경로 앞의 홈을 `~` 로 접는다. 홈을 못 찾으면 원본 그대로.
@@ -1283,6 +1405,45 @@ mod account_switch_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn pane(activity: Option<(bool, bool)>) -> PaneNudgeState {
+        PaneNudgeState { claude: activity.is_some(), restarting: false, closed: false, activity }
+    }
+
+    /// 한도로 멈춘 채 그대로 둔 칸: 조용한 시간이 차면 한 번 넣고, 그 전에 사람이 이었으면 넣지 않는다.
+    #[test]
+    fn a_stopped_pane_gets_one_continue_after_it_stays_quiet() {
+        let t0 = std::time::Instant::now();
+        let quiet = crate::App::ACCOUNT_RESTART_QUIET;
+        let mut nudge = AccountNudge::new(t0, false);
+        assert_eq!(nudge.step(&pane(Some((false, true))), t0), NudgeStep::Wait);
+        assert_eq!(nudge.step(&pane(Some((true, true))), t0 + quiet / 2), NudgeStep::Wait, "a limit screen is not work");
+        assert_eq!(nudge.step(&pane(Some((false, true))), t0 + quiet), NudgeStep::Send);
+
+        let mut resumed = AccountNudge::new(t0, false);
+        assert_eq!(resumed.step(&pane(Some((true, false))), t0), NudgeStep::Drop, "someone already continued it");
+        let mut gone = AccountNudge::new(t0, false);
+        assert_eq!(gone.step(&pane(None), t0), NudgeStep::Drop);
+        let mut late = AccountNudge::new(t0, false);
+        assert_eq!(late.step(&pane(Some((false, true))), t0 + ACCOUNT_NUDGE_TTL * 2), NudgeStep::Drop);
+    }
+
+    /// 금고로 떠 있다 되띄운 칸: 다시 뜬 claude 가 자리를 잡고 조용해진 뒤에 넣는다. 닫아 둔 칸은 기다린다.
+    #[test]
+    fn a_restarted_pane_gets_its_continue_once_the_new_claude_settles() {
+        let t0 = std::time::Instant::now();
+        let quiet = crate::App::ACCOUNT_RESTART_QUIET;
+        let mut nudge = AccountNudge::new(t0, true);
+        let restarting = PaneNudgeState { restarting: true, ..pane(Some((false, true))) };
+        assert_eq!(nudge.step(&restarting, t0), NudgeStep::Wait);
+        assert_eq!(nudge.step(&pane(None), t0), NudgeStep::Wait, "the new claude is not up yet");
+        assert_eq!(nudge.step(&pane(Some((true, false))), t0), NudgeStep::Wait, "it is still loading the conversation");
+        assert_eq!(nudge.step(&pane(Some((false, false))), t0 + quiet), NudgeStep::Wait);
+        assert_eq!(nudge.step(&pane(Some((false, false))), t0 + quiet * 2), NudgeStep::Send);
+        let mut closed = AccountNudge::new(t0, true);
+        let stashed = PaneNudgeState { closed: true, ..pane(Some((false, false))) };
+        assert_eq!(closed.step(&stashed, t0 + quiet * 3), NudgeStep::Wait);
+    }
 
     fn fact(boot: Option<&str>) -> PaneAccountFact {
         PaneAccountFact {

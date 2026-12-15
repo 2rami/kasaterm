@@ -210,6 +210,7 @@ impl App {
         let http_port = if self.lite {
             Err(std::io::Error::other("lite: no http server"))
         } else {
+            crate::claude_follow::install();
             kasa_http::spawn_http_server(backend.clone(), rig_http_port().unwrap_or(CANONICAL_MCP_PORT))
         };
         let http_port = match http_port {

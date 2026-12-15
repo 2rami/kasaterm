@@ -57,7 +57,7 @@ Every agent pane gets a KASA character with a name, a color and a pixel portrait
 
 ## Accounts and limits
 
-Claude and Codex account slots live in the status bar. Switch accounts and running panes restart on the new one. The bottom bar shows the 5 hour and 7 day limits and what is using them up.
+Claude and Codex account slots live in the status bar. Switch accounts and running Claude panes on every device talk on the new one from their next request; panes stopped at a usage limit pick up where they stopped. The bottom bar shows the 5 hour and 7 day limits and what is using them up.
 
 MCP servers, plugins, agents, commands and hooks are listed by harness and scope on one screen, and you can turn each one on or off there.
 

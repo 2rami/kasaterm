@@ -208,6 +208,7 @@ async fn invoke(
         ProxyConfig {
             upstream,
             recovery_timeout: timeout,
+            follow: None,
         },
     )
     .await
@@ -771,6 +772,7 @@ async fn first_401_is_not_exposed_before_recovery_finishes() {
                         ProxyConfig {
                             upstream: &upstream,
                             recovery_timeout: Duration::from_secs(1),
+                            follow: None,
                         },
                     )
                     .await
@@ -829,4 +831,104 @@ fn proxy_future_remains_send_for_axum() {
         true,
         Default::default(),
     ));
+}
+
+// ── 작업대를 따르는 칸 ──────────────────────────────────────────────────────────────
+
+const WORKBENCH_OLD: &str = "sk-ant-oat01-departed-account";
+const WORKBENCH_NOW: &str = "sk-ant-oat01-chosen-account";
+
+fn following(store: Option<&str>, direct_loopback: bool) -> (HeaderMap, follow::testing::FakeFollow, bool) {
+    let mut headers = request_headers("Bearer sk-ant-oat01-departed-account");
+    if let Some(store) = store {
+        headers.insert(follow::STORE_HEADER, HeaderValue::from_str(store).unwrap());
+    }
+    let fake = follow::testing::FakeFollow::default();
+    *fake.token.lock().unwrap() = Some(WORKBENCH_NOW.into());
+    (headers, fake, direct_loopback)
+}
+
+async fn invoke_following(
+    upstream: &str,
+    recovery: &dyn RecoveryAdapter,
+    headers: HeaderMap,
+    follow: &dyn follow::Follow,
+    direct_loopback: bool,
+) -> Response {
+    proxy_handler_inner(
+        Default::default(),
+        reqwest::Client::new(),
+        "12".into(),
+        "v1/messages".into(),
+        Method::POST,
+        headers,
+        Bytes::from_static(br#"{"messages":[]}"#),
+        direct_loopback,
+        recovery,
+        ProxyConfig { upstream, recovery_timeout: Duration::from_secs(1), follow: Some(follow) },
+    )
+    .await
+}
+
+#[tokio::test]
+async fn a_workbench_pane_goes_out_on_the_chosen_account() {
+    let (recovery, stats) = fixture(|| Box::pin(async { None }));
+    let (upstream, attempts, server) = spawn_upstream(|_, _| Plan::json(StatusCode::OK, r#"{"ok":true}"#)).await;
+    let (headers, fake, loopback) = following(Some("workbench"), true);
+    let response = invoke_following(&upstream, recovery.as_ref(), headers, &fake, loopback).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let attempts = attempts.lock().unwrap();
+    assert_eq!(attempts.len(), 1);
+    assert_eq!(auth(&attempts[0]), format!("Bearer {WORKBENCH_NOW}").as_bytes());
+    assert!(attempts[0].headers.get(follow::STORE_HEADER).is_none(), "the marker stays local");
+    assert_eq!(attempts[0].headers.get_all("x-preserve").iter().count(), 2, "other headers pass as they were");
+    assert_eq!(fake.asked.lock().unwrap().as_slice(), [WORKBENCH_OLD]);
+    assert_eq!(stats.issued.load(Ordering::SeqCst), 1);
+    server.abort();
+}
+
+#[tokio::test]
+async fn a_401_on_the_followed_token_recovers_that_token_not_the_old_one() {
+    let seen = Arc::new(Mutex::new(Vec::<Vec<u8>>::new()));
+    let issued_with = seen.clone();
+    struct Watching(Arc<Mutex<Vec<Vec<u8>>>>);
+    impl RecoveryAdapter for Watching {
+        fn issue(&self, headers: &HeaderMap) -> Option<BoxFuture<'static, Option<HeaderValue>>> {
+            self.0.lock().unwrap().push(headers.get(header::AUTHORIZATION)?.as_bytes().to_vec());
+            Some(Box::pin(async { Some(recovered_authorization()) }))
+        }
+    }
+    let (upstream, attempts, server) = spawn_upstream(|index, _| {
+        if index == 0 {
+            Plan::json(StatusCode::UNAUTHORIZED, r#"{"error":{"message":"rotated"}}"#)
+        } else {
+            Plan::json(StatusCode::OK, r#"{"ok":true}"#)
+        }
+    })
+    .await;
+    let (headers, fake, loopback) = following(Some("workbench"), true);
+    let response = invoke_following(&upstream, &Watching(issued_with), headers, &fake, loopback).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(seen.lock().unwrap().as_slice(), [format!("Bearer {WORKBENCH_NOW}").into_bytes()]);
+    let attempts = attempts.lock().unwrap();
+    assert_eq!(auth(&attempts[1]), b"Bearer new-managed");
+    server.abort();
+}
+
+#[tokio::test]
+async fn pinned_unmarked_and_remote_callers_keep_their_token() {
+    let (recovery, _stats) = fixture(|| Box::pin(async { None }));
+    let (upstream, attempts, server) = spawn_upstream(|_, _| Plan::json(StatusCode::OK, r#"{"ok":true}"#)).await;
+    for (store, loopback) in [(Some("own"), true), (None, true), (Some("workbench"), false)] {
+        let (headers, fake, loopback) = following(store, loopback);
+        let response = invoke_following(&upstream, recovery.as_ref(), headers, &fake, loopback).await;
+        assert_eq!(response.status(), StatusCode::OK);
+    }
+    let attempts = attempts.lock().unwrap();
+    assert_eq!(attempts.len(), 3);
+    for attempt in attempts.iter() {
+        assert_eq!(auth(attempt), format!("Bearer {WORKBENCH_OLD}").as_bytes());
+        assert!(attempt.headers.get(follow::STORE_HEADER).is_none());
+    }
+    server.abort();
 }
