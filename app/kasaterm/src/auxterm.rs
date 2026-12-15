@@ -72,6 +72,12 @@ enum TermHeaderBtn {
 }
 
 impl AuxTerminal {
+    pub(crate) fn apply_glass(&mut self, glass: crate::window_glass::WindowGlass, focused: bool) {
+        if crate::window_glass::Effect::apply(&mut self.gpu, glass, focused) {
+            self.redraw();
+        }
+    }
+
     /// 창 client 영역의 논리 크기(px).
     fn logical_size(&self) -> (f32, f32) {
         let scale = self.gpu.scale().max(0.5);
@@ -353,6 +359,7 @@ impl App {
                 }
             }
         }
+        let attrs = self.window_glass.attributes(attrs);
         let window = match crate::auxwin::create_untabbed(event_loop, attrs) {
             Ok(w) => Arc::new(w),
             Err(e) => {
@@ -365,13 +372,14 @@ impl App {
         window.set_ime_allowed(false);
         #[cfg(not(target_os = "macos"))]
         window.set_ime_allowed(true);
-        let mut gpu = match gpu::GpuRenderer::new(window.clone(), FONT_SIZE) {
+        let mut gpu = match gpu::GpuRenderer::new_work_window(window.clone(), FONT_SIZE, self.window_glass) {
             Ok(g) => g,
             Err(e) => {
                 eprintln!("[auxterm] 터미널 별도창 렌더러 생성 실패: {e}");
                 return None;
             }
         };
+        crate::window_glass::Effect::apply(&mut gpu, self.window_glass, window.has_focus());
         // 그리드에서 쓰던 칸수를 그대로 담을 크기로 창을 다시 잰다. 고정 크기면
         // 넓게 쓰던 pane 이 꺼내는 순간 좁아져 오른쪽·아래가 잘린다. gpu 를 만든
         // 뒤라야 이 창의 셀 크기를 알고, 그래야 칸수→px 환산이 맞는다.
@@ -614,7 +622,7 @@ impl App {
             t.last_title = label.clone();
         }
         t.gpu.clear_chrome();
-        t.gpu.rect(0.0, 0.0, w, h, theme::bg());
+        t.gpu.backdrop_rect(0.0, 0.0, w, h, theme::bg());
         // ── 헤더 ── 왼쪽에 「카제 · %3 · 2번 방」, 오른쪽에 접기·되돌리기. 배경은
         // 창 배경 그대로 두고 아래 hairline 만 남긴다.
         {
@@ -933,6 +941,7 @@ impl App {
             WindowEvent::Focused(f) => {
                 if let Some(t) = self.aux.terminals.get_mut(idx) {
                     t.focused = f;
+                    t.apply_glass(self.window_glass, f);
                     t.redraw();
                 }
             }

@@ -13,6 +13,7 @@
 
 mod autosuggest;
 mod auxterm;
+mod window_glass;
 mod auxwin;
 mod agent_state;
 mod agent_transitions;
@@ -4883,6 +4884,10 @@ pub(crate) enum SettingsAction {
     /// 계정 차례를 한 칸 옮긴다(음수가 위). 자동 전환과 새 작업이 이 차례로 계정을 고른다.
     MoveAccount(AccountProvider, String, i8),
     ToggleClaudePersona,
+    WindowTransparency(u8),
+    WindowBlur(u8),
+    WindowBrightness(u8),
+    ToggleOpaqueInactive,
     ToggleCharacterAppearance,
     /// 계정 추가 — 저장소 dir 을 만들고 그 dir 을 물린 로그인 CLI 를 **터미널 없이**
     /// 돌린다. 브라우저 승인만 사람이 하고, 결과는 설정 화면 그 자리에 뜬다.
@@ -5670,6 +5675,7 @@ struct App {
     /// pointless (the user is looking right at it), so we skip the desktop
     /// alert when `window_focused && notify target == active pane`.
     window_focused: bool,
+    window_glass: window_glass::WindowGlass,
     /// Pane id → instant a completion notification flashed its header, so the
     /// render pass can pulse it for a beat then let it settle.
     notify_flash: HashMap<String, std::time::Instant>,
@@ -6374,6 +6380,7 @@ impl App {
             theme_light_last: None,
             retheme_queue: HashMap::new(),
             window_focused: true,
+            window_glass: window_glass::WindowGlass::load(),
             notify_flash: HashMap::new(),
             held_trouble: HashMap::new(),
             held_question: HashMap::new(),

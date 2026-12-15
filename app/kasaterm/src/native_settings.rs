@@ -635,6 +635,9 @@ pub(crate) enum RangeSetting {
     Autoswitch { fine: bool },
     WheelSpeed,
     CursorWidth,
+    WindowTransparency,
+    WindowBlur,
+    WindowBrightness,
 }
 
 impl RangeSetting {
@@ -646,6 +649,9 @@ impl RangeSetting {
             ),
             Self::WheelSpeed => (*socket::WHEEL_SLIDER_RANGE.start(), *socket::WHEEL_SLIDER_RANGE.end()),
             Self::CursorWidth => (*socket::CURSOR_WIDTH_RANGE.start(), *socket::CURSOR_WIDTH_RANGE.end()),
+            Self::WindowTransparency => (0, 100),
+            Self::WindowBlur => (0, u32::from(window_glass::MAX_BLUR)),
+            Self::WindowBrightness => (0, u32::from(window_glass::MAX_BRIGHTNESS)),
         }
     }
 
@@ -654,6 +660,9 @@ impl RangeSetting {
             Self::Autoswitch { .. } => SettingsAction::AccountAutoswitchPct(value),
             Self::WheelSpeed => SettingsAction::WheelPixelGain(value),
             Self::CursorWidth => SettingsAction::CursorThickness(value as u8),
+            Self::WindowTransparency => SettingsAction::WindowTransparency(value as u8),
+            Self::WindowBlur => SettingsAction::WindowBlur(value as u8),
+            Self::WindowBrightness => SettingsAction::WindowBrightness(value as u8),
         }
     }
 
@@ -946,6 +955,7 @@ pub(crate) struct Snapshot {
     pub(crate) dropdown_scroll: f32,
     pub(crate) font_size: f32,
     pub(crate) ui_zoom: f32,
+    pub(crate) window_glass: window_glass::WindowGlass,
     pub(crate) wheel_gain: f32,
     pub(crate) status_h: f32,
     pub(crate) tabs_on_top: bool,
@@ -1221,6 +1231,7 @@ impl App {
             ui_fonts: crate::onboarding::ui_font_families(),
             font_size: self.font_size,
             ui_zoom: self.ui_zoom,
+            window_glass: self.window_glass,
             wheel_gain: self.set_wheel_pixel_gain,
             status_h: self.set_status_h,
             tabs_on_top: self.tabs_on_top,
@@ -2975,7 +2986,7 @@ fn category_matches(cat: SettingsCat, query: &str) -> bool {
     let (title, _, detail) = category_meta(cat);
     let aliases = match cat {
         SettingsCat::General | SettingsCat::Shell => "시작 폴더 경로 셸 shell cwd 파일 열기 저장 편집 판 버전 업데이트 새 판 general directory editor autosave version update",
-        SettingsCat::Appearance => "색과 모양 테마 theme 색상 밝기 팔레트 모서리 다크 폰트 font 글꼴 커서 배율 크기 기기 아이콘 창과 칸 탭 탭 아이콘 여백 밀도 칸 머리 테두리 초점 흐림 분할 재배치 마우스 마지막 탭 방 닫힌 칸 되살리기 appearance color cursor scale pane padding tabs focus autobalance undo",
+        SettingsCat::Appearance => "색과 모양 테마 theme 색상 밝기 팔레트 모서리 다크 폰트 font 글꼴 커서 배율 크기 기기 아이콘 창과 칸 탭 탭 아이콘 여백 밀도 칸 머리 테두리 초점 흐림 분할 재배치 마우스 마지막 탭 방 닫힌 칸 되살리기 appearance color cursor scale pane padding tabs focus autobalance undo 창 투명도 불투명 블러 배경 window transparency opacity blur acrylic backdrop brightness",
         SettingsCat::Statusbar => "하단 상태줄 상태바 사용량 cpu 메모리 계정 표시 statusbar usage memory",
         SettingsCat::Weather => "날씨 비 물방울 프로세스바 애니메이션 움직임 투명도 weather rain motion",
         SettingsCat::Accounts => "계정 로그인 로그아웃 비밀번호 패스워드 oauth kasa 구글 github 프로필 account login password profile",
@@ -3195,6 +3206,9 @@ pub(crate) fn paint(g: &mut gpu::GpuRenderer, snapshot: &Snapshot) -> PaintOutpu
             paint_appearance(g, snapshot, &mut hits, &mut caret_rect, x, &mut y, w);
             if disclosure(g, snapshot, &mut hits, x, &mut y, w, "appearance-palette", "팔레트·세부 색") {
                 paint_appearance_palette(g, snapshot, &mut hits, x, &mut y, w);
+            }
+            if cfg!(any(target_os = "macos", windows)) {
+                paint_window_glass(g, snapshot, &mut hits, x, &mut y, w);
             }
             if !crate::lite_mode() {
                 let weather_top = y;
@@ -3605,6 +3619,29 @@ fn paint_appearance(
         let shapes: Vec<_> = theme::SHAPE_PRESETS.iter().map(|(key, label, _)|
             (preset_label(label), s.shape == *key, SettingsAction::Shape(key))).collect();
         seg_row(g, s, hits, x, y, w, "모서리 형태", &shapes);
+    }
+}
+
+fn paint_window_glass(
+    g: &mut gpu::GpuRenderer, s: &Snapshot, hits: &mut Vec<Hit>, x: f32, y: &mut f32, w: f32,
+) {
+    section_title(g, x, *y, "창 투명도", "");
+    *y += 54.0;
+    range_row(g, s, hits, x, y, w, "바탕 투명도", RangeSetting::WindowTransparency,
+        u32::from(s.window_glass.transparency));
+    if cfg!(windows) {
+        toggle_row(g, s, hits, x, y, w, "배경 흐림", s.window_glass.blur > 0,
+            SettingsAction::WindowBlur(if s.window_glass.blur == 0 { 50 } else { 0 }));
+    } else {
+        range_row(g, s, hits, x, y, w, "배경 흐림", RangeSetting::WindowBlur,
+            u32::from(s.window_glass.blur));
+    }
+    range_row(g, s, hits, x, y, w, "배경 밝기", RangeSetting::WindowBrightness,
+        u32::from(s.window_glass.brightness));
+    toggle_row(g, s, hits, x, y, w, "비활성일 때 불투명", s.window_glass.opaque_inactive,
+        SettingsAction::ToggleOpaqueInactive);
+    if cfg!(windows) {
+        plain_hint(g, x, y, w, "0%에서 투명도를 켜거나 0%로 끈 뒤 앱을 다시 열면 적용됩니다");
     }
 }
 

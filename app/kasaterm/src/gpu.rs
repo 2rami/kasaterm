@@ -62,6 +62,7 @@ const ICON_GRID_PX: u32 = 24;
 pub struct GpuRenderer {
     /// 칸 격자·그림·클립을 그리는 엔진. `Deref` 로 그 메서드·필드를 그대로 쓴다.
     pub grid: GridRenderer,
+    pub(crate) window_effect: crate::window_glass::Effect,
     /// Bundled pixel face for chrome labels under a pixel Shape (font=3 in the
     /// shared atlas). Loaded on first use, not at startup: most sessions never
     /// select that shape, and the face is 5 MB of Hangul.
@@ -312,12 +313,30 @@ impl std::ops::DerefMut for GpuRenderer {
 
 impl GpuRenderer {
     pub fn new(window: Arc<Window>, font_size_logical: f32) -> Result<Self> {
+        Self::new_with_composition(window, font_size_logical, false)
+    }
+
+    pub(crate) fn new_work_window(
+        window: Arc<Window>, font_size_logical: f32, glass: crate::window_glass::WindowGlass,
+    ) -> Result<Self> {
+        if glass.wants_composition() {
+            match Self::new_with_composition(window.clone(), font_size_logical, true) {
+                Ok(gpu) => return Ok(gpu),
+                Err(error) => eprintln!("[gpu] transparent window unavailable: {error:#}"),
+            }
+        }
+        Self::new(window, font_size_logical)
+    }
+
+    fn new_with_composition(window: Arc<Window>, font_size_logical: f32, composition: bool) -> Result<Self> {
         let primary = std::env::var("KASATERM_GRID_FONT")
             .ok()
             .filter(|p| !p.is_empty())
             .or_else(|| crate::socket::read_font_path().map(|p| p.to_string_lossy().into_owned()));
         let mut grid =
-            GridRenderer::new(window, font_size_logical, GridFonts { primary, bundled: BUNDLED_FONTS.to_vec() })?;
+            GridRenderer::new_with_composition(
+                window, font_size_logical, GridFonts { primary, bundled: BUNDLED_FONTS.to_vec() }, composition,
+            )?;
         grid.palette = crate::cells::palette();
         let font_path = grid.font_path.clone();
         // Markdown body font — a proportional gothic. Falls back to the primary
@@ -351,6 +370,7 @@ impl GpuRenderer {
         attach_fallback_chain(&mut md_bold_shaper, &BUNDLED_FONTS);
         Ok(Self {
             grid,
+            window_effect: Default::default(),
             chrome_shaper: None,
             chrome_shaper_failed: false,
             ui_shaper: None,

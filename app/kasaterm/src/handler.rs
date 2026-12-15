@@ -2477,6 +2477,7 @@ impl ApplicationHandler<UserEvent> for App {
         // from the window edges (see window_event mouse handling).
         #[cfg(windows)]
         let attrs = attrs.with_decorations(false);
+        let attrs = self.window_glass.attributes(attrs);
         let window = Arc::new(create_main_window(event_loop, attrs).expect("create window"));
         // `with_position` 을 무시하는 플랫폼(일부 Wayland 컴포지터)을 위한 폴백.
         // 이미 그 자리에 떴으면 no-op 이라 mac/Windows 에선 값이 없다.
@@ -3214,7 +3215,8 @@ impl ApplicationHandler<UserEvent> for App {
         // sRGB→DisplayP3 + root metal layer install). sugarloaf never
         // had the chrome UI ported across; keeping the branch in was
         // bloating the binary for no user-facing benefit.
-        let renderer = gpu::GpuRenderer::new(window.clone(), FONT_SIZE).expect("GpuRenderer init");
+        let renderer = gpu::GpuRenderer::new_work_window(window.clone(), FONT_SIZE, self.window_glass)
+            .expect("GpuRenderer init");
         self.cell = CellGeom {
             w: renderer.cell_w,
             h: renderer.cell_h,
@@ -3230,6 +3232,7 @@ impl ApplicationHandler<UserEvent> for App {
             (self.cell.h * scale).round() as u32,
         );
         self.gpu = Some(renderer);
+        self.refresh_main_glass(window.has_focus());
         // 토스트 클릭을 받을 활성화기 — **알림이 배달되기 전에** 걸어야 하고, 눌렀을 때 올릴 창이 있어야 한다.
         #[cfg(windows)]
         crate::win_notify::install(self.proxy.clone(), &window);
@@ -3753,6 +3756,7 @@ impl ApplicationHandler<UserEvent> for App {
             // 때까지 화면이 stale — "다른 앱 보다가 돌아오면 0.5초 늦음"의 원인.
             WindowEvent::Focused(focused) => {
                 self.window_focused = focused;
+                self.refresh_main_glass(focused);
                 if !focused && self.room_rename.editing.is_some() {
                     crate::lineedit::pointer_release(crate::chrome::ROOM_FIELD);
                 }

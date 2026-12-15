@@ -30,6 +30,38 @@ pub struct GridFonts {
     pub bundled: Vec<&'static [u8]>,
 }
 
+struct BackdropTint {
+    alpha: u8,
+    color_weight: f32,
+    white_weight: f32,
+}
+
+impl Default for BackdropTint {
+    fn default() -> Self {
+        Self { alpha: 255, color_weight: 1.0, white_weight: 0.0 }
+    }
+}
+
+impl BackdropTint {
+    fn new(transparency: u8, brightness_shift: i16) -> Self {
+        let desktop = f32::from(transparency.min(100)) / 100.0;
+        let brightness = f32::from(brightness_shift.clamp(-100, 100)) / 100.0;
+        // Fold a white or black tint over the desktop into the base color.
+        // This preserves the foreground and needs no desktop readback.
+        let alpha = (1.0 - desktop * (1.0 - brightness.abs())).max(1.0 / 255.0);
+        Self {
+            alpha: (alpha * 255.0).round() as u8,
+            color_weight: (1.0 - desktop) / alpha,
+            white_weight: desktop * brightness.max(0.0) / alpha,
+        }
+    }
+
+    fn color(&self, [r, g, b, _]: [u8; 4]) -> [u8; 4] {
+        let tint = |c| (f32::from(c) * self.color_weight + 255.0 * self.white_weight).round() as u8;
+        [tint(r), tint(g), tint(b), self.alpha]
+    }
+}
+
 pub struct GridRenderer {
     pub window: Arc<Window>,
     pub surface: wgpu::Surface<'static>,
@@ -57,6 +89,11 @@ pub struct GridRenderer {
     /// Per-frame chrome instances. Callers push via `rect()` / text draws
     /// between frames; `render()` drains.
     pub chrome: Vec<CellInstance>,
+    backdrop: BackdropTint,
+    backdrop_end: u32,
+    backdrop_pipeline: Option<wgpu::RenderPipeline>,
+    opaque_mode: wgpu::CompositeAlphaMode,
+    transparent_mode: Option<wgpu::CompositeAlphaMode>,
     /// Each pane's cell quads from the frame that last built them, by origin —
     /// see `draw_cells`.
     pane_cells: HashMap<(u32, u32), PaneCells>,
@@ -205,10 +242,25 @@ impl GridRenderer {
     /// 창에 wgpu 표면을 세우고 주 글꼴로 격자를 잰다. `fonts.primary` 가 없으면 플랫폼 기본 고정폭
     /// 글꼴을 찾고, `fonts.bundled` 는 시스템 대체 글꼴 뒤에 마지막 그물로 붙는다.
     pub fn new(window: Arc<Window>, font_size_logical: f32, fonts: GridFonts) -> Result<Self> {
+        Self::new_with_composition(window, font_size_logical, fonts, false)
+    }
+
+    pub fn new_with_composition(
+        window: Arc<Window>, font_size_logical: f32, fonts: GridFonts, composition: bool,
+    ) -> Result<Self> {
         let scale = window.scale_factor() as f32;
         let font_size_px = (font_size_logical * scale).round() as u32;
         let size = window.inner_size();
-        let instance = wgpu::Instance::default();
+        let instance = if cfg!(windows) && composition {
+            // The default HWND swapchain ignores pixel alpha. Only the opt-in
+            // path needs DirectComposition and its DX12 swapchain.
+            let mut descriptor = wgpu::InstanceDescriptor::default();
+            descriptor.backends = wgpu::Backends::DX12;
+            descriptor.backend_options.dx12.presentation_system = wgpu::Dx12SwapchainKind::DxgiFromVisual;
+            wgpu::Instance::new(&descriptor)
+        } else {
+            wgpu::Instance::default()
+        };
         // P3 color reproduction is the DEFAULT path. Despite ghostty's
         // `+show-config --default` advertising `window-colorspace = srgb`,
         // empirical measurement against ghostty's actual output shows it
@@ -281,6 +333,19 @@ impl GridRenderer {
             trace: wgpu::Trace::Off,
         }))?;
         let caps = surface.get_capabilities(&adapter);
+        let transparent_mode = match info.backend {
+            // Metal HAL calls this PostMultiplied but only toggles
+            // CAMetalLayer.opaque. Core Animation consumes premultiplied RGB.
+            wgpu::Backend::Metal => Some(wgpu::CompositeAlphaMode::PostMultiplied),
+            wgpu::Backend::Dx12 if composition => Some(wgpu::CompositeAlphaMode::PreMultiplied),
+            _ => None,
+        }
+        .filter(|mode| caps.alpha_modes.contains(mode));
+        let opaque_mode = if cfg!(windows) && composition {
+            transparent_mode.context("DirectComposition does not support premultiplied alpha")?
+        } else {
+            caps.alpha_modes[0]
+        };
         // Pick a NON-sRGB (linear-storage) framebuffer and feed it
         // already-sRGB-encoded colours directly. Why not an sRGB
         // target? Alpha blending. An sRGB target makes the hardware
@@ -340,7 +405,7 @@ impl GridRenderer {
             // text grid, and the damage gate already bounds how often we
             // actually present.
             present_mode: wgpu::PresentMode::AutoNoVsync,
-            alpha_mode: caps.alpha_modes[0],
+            alpha_mode: opaque_mode,
             view_formats: vec![],
             // 2 = 드로어블 3장(wgpu-hal metal 은 값+1 을 maximumDrawableCount 로
             // 건다). 1(드로어블 2장)이던 때는 앞 장을 컴포지터가 놓아 줄 때까지
@@ -463,6 +528,11 @@ impl GridRenderer {
             cell_w: cell_w / scale,
             cell_h: cell_h / scale,
             chrome: Vec::with_capacity(1024),
+            backdrop: BackdropTint::default(),
+            backdrop_end: 0,
+            backdrop_pipeline: None,
+            opaque_mode,
+            transparent_mode,
             pane_cells: HashMap::new(),
             scale,
             zoom: 1.0,
@@ -501,6 +571,7 @@ impl GridRenderer {
     /// 이번 장에 쌓은 그리기를 비운다. 호스트가 장마다 맨 앞에서 부른다.
     pub fn clear_chrome(&mut self) {
         self.chrome.clear();
+        self.backdrop_end = 0;
         self.image_quads.clear();
         self.icon_quads.clear();
         self.clip_stack.clear();
@@ -683,6 +754,39 @@ impl GridRenderer {
             fg_rgba: srgb_rgba_to_linear(rgba_u8),
             ..Default::default()
         });
+    }
+
+    /// Queue these base rectangles before any foreground, image or clip.
+    pub fn backdrop_rect(&mut self, x: f32, y: f32, w: f32, h: f32, color: [u8; 4]) {
+        if self.backdrop_pipeline.is_none() {
+            self.rect(x, y, w, h, color);
+            return;
+        }
+        debug_assert_eq!(self.backdrop_end as usize, self.chrome.len());
+        debug_assert!(self.clip_stack.is_empty() && self.image_quads.is_empty() && self.icon_quads.is_empty());
+        self.rect(x, y, w, h, self.backdrop.color(color));
+        self.backdrop_end = self.chrome.len() as u32;
+    }
+
+    pub fn supports_window_alpha(&self) -> bool {
+        self.transparent_mode.is_some()
+    }
+
+    pub fn set_backdrop_tint(&mut self, transparency: u8, brightness_shift: i16) {
+        let Some(transparent_mode) = self.transparent_mode else { return };
+        let mode = if transparency == 0 { self.opaque_mode } else { transparent_mode };
+        if self.config.alpha_mode != mode {
+            self.settle_present();
+            self.config.alpha_mode = mode;
+            self.surface.configure(&self.device, &self.config);
+        }
+        self.backdrop = BackdropTint::new(transparency, brightness_shift);
+        if transparency == 0 {
+            self.backdrop_pipeline = None;
+            self.backdrop_end = 0;
+        } else if self.backdrop_pipeline.is_none() {
+            self.backdrop_pipeline = Some(self.pipeline.backdrop_pipeline(&self.device, self.config.format));
+        }
     }
 
     pub fn color_picker(&mut self, rect: (f32, f32, f32, f32), hue: f32, hue_strip: bool, radius: f32) {
@@ -2253,12 +2357,13 @@ impl GridRenderer {
                             // Raw sRGB bytes → non-sRGB target = shown
                             // verbatim, matching cells::default_bg().
                             let b = self.palette.bg;
-                            wgpu::LoadOp::Clear(wgpu::Color {
-                                r: b[0] as f64 / 255.0,
-                                g: b[1] as f64 / 255.0,
-                                b: b[2] as f64 / 255.0,
-                                a: 1.0,
-                            })
+                            let [r, g, b, a] = if self.backdrop_pipeline.is_some() {
+                                let [r, g, b, a] = self.backdrop.color(b).map(|c| f64::from(c) / 255.0);
+                                [r * a, g * a, b * a, a]
+                            } else {
+                                [f64::from(b[0]) / 255.0, f64::from(b[1]) / 255.0, f64::from(b[2]) / 255.0, 1.0]
+                            };
+                            wgpu::LoadOp::Clear(wgpu::Color { r, g, b, a })
                         },
                         store: wgpu::StoreOp::Store,
                     },
@@ -2308,6 +2413,12 @@ impl GridRenderer {
             };
             let (full_w, full_h) = (self.config.width, self.config.height);
             let mut drawn = 0u32;
+            if let Some(backdrop) = self.backdrop_pipeline.as_ref().filter(|_| self.backdrop_end > 0) {
+                self.pipeline.bind(&mut pass, &self.bind_group);
+                pass.set_pipeline(backdrop);
+                self.pipeline.draw_instances(&mut pass, 0, self.backdrop_end);
+                drawn = self.backdrop_end;
+            }
             let mut run_i = 0usize;
             let mut cur: Option<[u32; 4]> = None;
             // 한 세그먼트를 그리기 직전마다 그 세그먼트의 시저를 정한다. 「클립이 바뀔 때만
@@ -2444,6 +2555,7 @@ impl GridRenderer {
                 wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Bgra8UnormSrgb
             );
             let max_w = std::mem::take(&mut self.capture_max_w);
+            let transparent = self.backdrop_pipeline.is_some();
             {
                 let data = buf.slice(..).get_mapped_range();
                 let mut rgba = Vec::with_capacity((w * h * 4) as usize);
@@ -2451,10 +2563,15 @@ impl GridRenderer {
                     let s = (row * bpr) as usize;
                     let line = &data[s..s + (w * 4) as usize];
                     for px in line.chunks_exact(4) {
-                        if bgra {
-                            rgba.extend_from_slice(&[px[2], px[1], px[0], 0xFF]);
+                        let (r, g, b) = if bgra { (px[2], px[1], px[0]) } else { (px[0], px[1], px[2]) };
+                        let a = if transparent { px[3] } else { 255 };
+                        if a == 0 || a == 255 {
+                            rgba.extend_from_slice(&[r, g, b, a]);
                         } else {
-                            rgba.extend_from_slice(&[px[0], px[1], px[2], 0xFF]);
+                            // PNG stores straight alpha, unlike the window compositor.
+                            let alpha = u16::from(a);
+                            let straight = |c| ((u16::from(c) * 255 + alpha / 2) / alpha).min(255) as u8;
+                            rgba.extend_from_slice(&[straight(r), straight(g), straight(b), a]);
                         }
                     }
                 }
@@ -2489,7 +2606,16 @@ fn capture_region(crop: Option<(u32, u32, u32, u32)>, w: u32, h: u32) -> (u32, u
 
 #[cfg(test)]
 mod capture_tests {
-    use super::capture_region;
+    use super::{BackdropTint, capture_region};
+
+    #[test]
+    fn backdrop_tint_only_changes_the_desktop_contribution() {
+        let color = [64, 100, 144, 255];
+        assert_eq!(BackdropTint::new(0, 100).color(color), color);
+        assert_eq!(BackdropTint::new(50, 0).color(color), [64, 100, 144, 128]);
+        assert_eq!(BackdropTint::new(50, -100).color(color), [32, 50, 72, 255]);
+        assert_eq!(BackdropTint::new(50, 100).color(color), [160, 178, 200, 255]);
+    }
 
     #[test]
     fn capture_keeps_the_origin_and_clips_to_the_drawable() {

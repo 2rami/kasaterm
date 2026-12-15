@@ -142,11 +142,6 @@ impl Pipeline {
         initial_instance_capacity: u32,
         filterable: bool,
     ) -> Self {
-        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("cell-renderer shader"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("shader.wgsl").into()),
-        });
-
         let sampler_ty = if filterable {
             wgpu::SamplerBindingType::Filtering
         } else {
@@ -185,9 +180,70 @@ impl Pipeline {
                 ],
             });
 
+        let pipeline = Self::make_pipeline(
+            device, surface_format, &bind_group_layout, wgpu::BlendState::ALPHA_BLENDING,
+        );
+
+        let instance_buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("cell-renderer instance buffer"),
+            size: (initial_instance_capacity as u64)
+                * std::mem::size_of::<CellInstance>() as u64,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+
+        let uniform_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("cell-renderer uniform buffer"),
+            contents: bytemuck::bytes_of(&Uniforms {
+                screen_px: [1.0, 1.0],
+                text_gamma: 1.3,
+                text_contrast: 1.0,
+                color_sat: 1.0,
+                p3_convert: 0.0,
+                time: 0.0,
+                _pad: 0.0,
+            }),
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+        });
+
+        Self {
+            pipeline,
+            bind_group_layout,
+            instance_buffer,
+            instance_capacity: initial_instance_capacity,
+            uniform_buffer,
+        }
+    }
+
+    /// A backdrop replaces the existing window tint, with premultiplied RGB
+    /// so the same source-over blend can put glyphs and controls on top.
+    pub fn backdrop_pipeline(
+        &self, device: &wgpu::Device, format: wgpu::TextureFormat,
+    ) -> wgpu::RenderPipeline {
+        Self::make_pipeline(device, format, &self.bind_group_layout, wgpu::BlendState {
+            color: wgpu::BlendComponent {
+                src_factor: wgpu::BlendFactor::SrcAlpha,
+                dst_factor: wgpu::BlendFactor::Zero,
+                operation: wgpu::BlendOperation::Add,
+            },
+            alpha: wgpu::BlendComponent::REPLACE,
+        })
+    }
+
+    fn make_pipeline(
+        device: &wgpu::Device,
+        surface_format: wgpu::TextureFormat,
+        bind_group_layout: &wgpu::BindGroupLayout,
+        blend: wgpu::BlendState,
+    ) -> wgpu::RenderPipeline {
+        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("cell-renderer shader"),
+            source: wgpu::ShaderSource::Wgsl(include_str!("shader.wgsl").into()),
+        });
+
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("cell-renderer pipeline layout"),
-            bind_group_layouts: &[&bind_group_layout],
+            bind_group_layouts: &[bind_group_layout],
             immediate_size: 0,
         });
 
@@ -229,7 +285,7 @@ impl Pipeline {
             attributes: &instance_attrs,
         };
 
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("cell-renderer pipeline"),
             layout: Some(&pipeline_layout),
             vertex: wgpu::VertexState {
@@ -254,44 +310,14 @@ impl Pipeline {
                 entry_point: Some("fs_main"),
                 targets: &[Some(wgpu::ColorTargetState {
                     format: surface_format,
-                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                    blend: Some(blend),
                     write_mask: wgpu::ColorWrites::ALL,
                 })],
                 compilation_options: Default::default(),
             }),
             multiview_mask: None,
             cache: None,
-        });
-
-        let instance_buffer = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("cell-renderer instance buffer"),
-            size: (initial_instance_capacity as u64)
-                * std::mem::size_of::<CellInstance>() as u64,
-            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-
-        let uniform_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("cell-renderer uniform buffer"),
-            contents: bytemuck::bytes_of(&Uniforms {
-                screen_px: [1.0, 1.0],
-                text_gamma: 1.3,
-                text_contrast: 1.0,
-                color_sat: 1.0,
-                p3_convert: 0.0,
-                time: 0.0,
-                _pad: 0.0,
-            }),
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-        });
-
-        Self {
-            pipeline,
-            bind_group_layout,
-            instance_buffer,
-            instance_capacity: initial_instance_capacity,
-            uniform_buffer,
-        }
+        })
     }
 
     pub fn make_bind_group(

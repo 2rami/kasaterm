@@ -2505,7 +2505,7 @@ impl App {
                 // Only a decoded user background replaces the themed surface.
                 if g.has_image("kasa:classroom")
                     && classroom_slots.contains(&(*x, *y, *w, *h)) { continue; }
-                g.rect(*x, *y, *w, *h, theme::pane_bg());
+                g.backdrop_rect(*x, *y, *w, *h, theme::pane_bg());
             }
             // 가린 결과 그림은 칠하지도 돌리지도 않고, 미리보기로도 안 연다 — 자리엔 `card_eye` 의 띠가 선다.
             let shown_images = crate::card_eye::visible_images(&inline_slots);

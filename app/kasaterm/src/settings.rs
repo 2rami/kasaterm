@@ -1416,6 +1416,26 @@ impl App {
                 self.settings_save();
                 self.set_toast("페르소나는 새로 시작하는 에이전트부터 적용됩니다".to_string());
             }
+            SettingsAction::WindowTransparency(value) => {
+                self.set_window_glass(window_glass::WindowGlass {
+                    transparency: value.min(100), ..self.window_glass
+                });
+            }
+            SettingsAction::WindowBlur(value) => {
+                self.set_window_glass(window_glass::WindowGlass {
+                    blur: value.min(window_glass::MAX_BLUR), ..self.window_glass
+                });
+            }
+            SettingsAction::WindowBrightness(value) => {
+                self.set_window_glass(window_glass::WindowGlass {
+                    brightness: value.min(window_glass::MAX_BRIGHTNESS), ..self.window_glass
+                });
+            }
+            SettingsAction::ToggleOpaqueInactive => {
+                self.set_window_glass(window_glass::WindowGlass {
+                    opaque_inactive: !self.window_glass.opaque_inactive, ..self.window_glass
+                });
+            }
             SettingsAction::ToggleCharacterAppearance => {
                 let enabled = !theme::character_appearance();
                 socket::write_setting("character_appearance", serde_json::json!(enabled));
