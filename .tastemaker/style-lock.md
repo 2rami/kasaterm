@@ -65,4 +65,4 @@ The user explicitly chose removal of shared-folder screens and mandatory saving 
 
 ## PC mirror drawn default — 2026-11-16
 
-Claude and Codex PC mirrors start in the drawn view (conversation rebuilt from the transcript, live bottom from the source screen), so each viewer scrolls on its own and the source PTY size is untouched. The pane menu toggle reads 「그려서 보기」 (paintbrush) and 「풀스크린으로 보기」 (fullscreen); a pane switched to fullscreen stays fullscreen. Shell mirrors stay terminal. This supersedes the 2026-10-16 terminal default; geometry follows `docs/mirror-render.md`.
+Claude and Codex PC mirrors start in the fullscreen view (the source TUI as drawn, holding the source PTY at the mirror pane size). The pane menu toggle reads 「그려서 보기」 (paintbrush) and 「풀스크린으로 보기」 (fullscreen); a pane switched to the drawn view stays drawn. Shell mirrors stay terminal; the phone still opens 「대화」 first. This supersedes the 2026-11-16 drawn default; geometry follows `docs/mirror-render.md`.

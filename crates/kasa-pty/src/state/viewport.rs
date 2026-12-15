@@ -45,6 +45,11 @@ impl ViewportSizes {
             return false;
         };
         if acquire {
+            // 진 뷰어는 `lost` 를 듣고 다시 만질 때까지 비켜 서서 놓기를 안 보낸다. 그 임대가 크기를 쥔 채 남으면 이긴
+            // 쪽이 놓는 순간 원본이 비켜 선 뷰어의 옛 크기(폰 폭)로 돌아가, 아무도 안 보는데 그 크기에 묶였다.
+            for viewer in &mut self.viewers {
+                viewer.size = None;
+            }
             let mut viewer = self.viewers.remove(i);
             viewer.size = Some(size);
             self.viewers.push(viewer);
@@ -271,21 +276,44 @@ mod viewer_viewport_tests {
         assert!(!sess.has_viewer_size_control());
     }
 
+    /// 늦게 만진 뷰어가 이기면 먼저 쥔 뷰어의 임대는 비워진다 — 그 뷰어는 `lost` 를 듣고 비켜 서서 놓기를
+    /// 안 보내므로, 이긴 쪽이 놓거나 끊으면 원본은 제 칸 크기로 돌아가야 한다(폰이 쥐었다 PC 거울에 진 뒤
+    /// PC 가 놓자 원본이 폰 폭으로 돌아가 묶였다).
     #[test]
-    fn viewer_viewport_passive_resize_cannot_steal_and_active_close_restores_previous() {
+    fn viewer_viewport_a_later_acquire_drops_the_yielded_lease() {
         let (sess, _etx, _wrx, _resized) = ext_session(21, 6);
         let first = sess.open_viewer_size();
         let second = sess.open_viewer_size();
         assert!(!sess.resize_viewer_size(first, 100, 30).unwrap());
         assert_eq!(sess.size(), (21, 6), "resize before acquisition grants no control");
-        assert!(sess.acquire_viewer_size(first, 100, 30).unwrap());
+        assert!(sess.acquire_viewer_size(first, 42, 33).unwrap());
         assert!(sess.acquire_viewer_size(second, 140, 45).unwrap());
         assert!(!sess.resize_viewer_size(first, 110, 35).unwrap());
         assert_eq!(sess.size(), (140, 45));
-        sess.close_viewer_size(second).unwrap();
-        assert_eq!(sess.size(), (110, 35), "a waiting viewer retains its latest desired size");
+        sess.release_viewer_size(second).unwrap();
+        assert_eq!(sess.size(), (21, 6), "the yielded viewer does not inherit the grid");
+        assert!(!sess.has_viewer_size_control());
+        assert!(sess.acquire_viewer_size(first, 42, 33).unwrap(), "touching again wins again");
+        assert_eq!(sess.size(), (42, 33));
         sess.close_viewer_size(first).unwrap();
         assert_eq!(sess.size(), (21, 6));
+        sess.close_viewer_size(second).unwrap();
+        assert_eq!(sess.size(), (21, 6));
+    }
+
+    /// 크기가 같은 두 뷰어(같은 창 크기의 두 PC)도 진 쪽 임대가 남지 않는다 — 크기가 안 바뀌어 진 쪽 연결이
+    /// 다시 붙지 않으니 임대를 걷을 다른 길이 없었다.
+    #[test]
+    fn viewer_viewport_an_equal_size_winner_releasing_returns_the_source_layout() {
+        let (sess, _etx, _wrx, _resized) = ext_session(21, 6);
+        let first = sess.open_viewer_size();
+        let second = sess.open_viewer_size();
+        assert!(sess.acquire_viewer_size(first, 100, 30).unwrap());
+        assert!(sess.acquire_viewer_size(second, 100, 30).unwrap());
+        assert_eq!(sess.viewer_size_owner(), Some(second));
+        sess.release_viewer_size(second).unwrap();
+        assert_eq!(sess.size(), (21, 6));
+        assert_eq!(sess.viewer_size_owner(), None);
     }
 
     #[test]
@@ -312,14 +340,15 @@ mod viewer_viewport_tests {
         assert!(sess.acquire_viewer_size(second, 120, 40).unwrap());
         assert!(sess.acquire_viewer_size(first, 110, 35).unwrap());
         sess.release_viewer_size(first).unwrap();
-        assert_eq!(sess.size(), (120, 40));
+        assert_eq!(sess.size(), (21, 6), "the earlier owner yielded when first touched again");
         assert!(!sess.resize_viewer_size(first, 130, 45).unwrap());
         assert!(sess.acquire_viewer_size(first, 110, 35).unwrap());
         sess.close_viewer_size(first).unwrap();
         assert!(!sess.acquire_viewer_size(first, 200, 60).unwrap());
         assert!(!sess.resize_viewer_size(first, 200, 60).unwrap());
         sess.close_viewer_size(first).unwrap();
-        assert_eq!(sess.size(), (120, 40));
+        assert_eq!(sess.size(), (21, 6));
+        assert!(sess.acquire_viewer_size(second, 120, 40).unwrap());
         sess.close_viewer_size(second).unwrap();
         assert_eq!(sess.size(), (21, 6));
     }

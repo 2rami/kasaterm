@@ -56,10 +56,9 @@ enum AutoStep {
 
 #[derive(Default)]
 pub(crate) struct ChatViews {
-    /// 대화로 보는 pane(바깥 pane id). 없으면 터미널이다. pane 마다 따로 기억한다.
+    /// 대화로 보는 pane(바깥 pane id). 없으면 터미널이다. pane 마다 따로 기억한다 — 거울도 사람이 ⋮ 로
+    /// 그려서 보기를 고른 칸만 여기 들고, 학생이 나갔다 다시 떠도 그대로 그린다.
     panes: HashMap<String, ChatPane>,
-    /// 사람이 풀스크린으로 돌려 둔 거울 칸 — 처음 얼굴(`mirror_render`)이 다시 그리지 않는다.
-    declined: HashSet<String>,
     /// 이번 프레임에 실제로 대화로 그린 pane. 휠·누름·선택 복사는 이것만 본다 — 판이 떠 진짜 터미널을
     /// 보인 프레임이면 비어 있어 손이 그대로 터미널로 간다.
     drawn: RefCell<HashMap<String, Drawn>>,
@@ -643,23 +642,12 @@ impl App {
     pub(crate) fn toggle_chat_view(&mut self, id: &str) {
         if self.chat_view.panes.remove(id).is_some() {
             self.chat_view.drawn.borrow_mut().remove(id);
-            self.chat_view.declined.insert(id.to_string());
         } else {
-            self.chat_view.declined.remove(id);
             self.chat_view.panes.insert(id.to_string(), ChatPane::new());
             self.focus_pane(id);
         }
         self.selection = None;
         self.drag_anchor = None;
-        self.chrome_dirty = true;
-    }
-
-    /// 초점은 그대로 두고 그려서 연다 — 거울의 처음 얼굴(`mirror_render`). 풀스크린으로 돌린 칸은 안 연다.
-    pub(crate) fn open_chat_view_quietly(&mut self, id: &str) {
-        if self.chat_view.declined.contains(id) || self.chat_view.panes.contains_key(id) {
-            return;
-        }
-        self.chat_view.panes.insert(id.to_string(), ChatPane::new());
         self.chrome_dirty = true;
     }
 

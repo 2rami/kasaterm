@@ -263,6 +263,11 @@ KASATERM_AUTOFOREIGNSPLIT_MS=4000`을 더해 검사한다. `KASATERM_AUTOFOREIGN
 바쁜 형제 탭이 섞인 칸·방, 오래된 주소·구판 원본을 대조한다. 자동 검사 오류 뒤의 「다시 시도」도 일반 셸 검사로 돌아가야 한다.
 `python3 app/kasaterm/src/mirror_close/tests/native.py`는 격리한 두 앱에서 이 경로를 확인한다. `--case idle-pane`처럼 한 사례만 고를 수 있고, `CARGO_TARGET_DIR`로 검증 바이너리 위치를 지정한다.
 
+Claude·코덱스 거울의 기본 보기와 원본 크기 잡기는 `python3 app/kasaterm/src/mirror_render/tests/native.py`가 원본 하나(크기를
+적는 가짜 Codex)와 보기 앱으로 확인한다. `default`는 풀스크린으로 열려 원본을 잡고 그려서 보기로 놓았다 다시 잡는지, `pair`·`same`은
+보기 앱 둘이 번갈아 잡지 않고 이긴 쪽을 닫으면 원본이 제 크기로 돌아오는지, `wheel`은 대체 화면 앱에 휠이 닿는지 본다. 판정은 원본
+PTY 가 받은 크기 기록으로 한다.
+
 거울 방 탭 끌기는 `python3 app/kasaterm/src/pane_tabs/tests/native.py`가 같은 두 앱 구성으로 확인한다. 탭 꺼내기·첫 탭·제 칸 옆·
 칸을 탭으로 합치기(탭 하나·여럿)·탭 순서·원본 멈춤을 보기 창에서 진짜 끌기로 하고, 판정은 보기 창이 아니라 원본의 `/term/panes`
 (`tab_of`·`rect`)로 한다. `--frames`는 끌기를 4초로 늘려 걸음마다 보기 창을 `frames/`에 찍는다 — 디버그 판은 한 장 찍을 때 메인 스레드를
