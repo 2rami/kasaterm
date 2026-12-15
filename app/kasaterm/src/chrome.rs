@@ -2905,6 +2905,9 @@ impl App {
             };
             kasa_pty::set_cell_pixels((cw * eff).round() as u32, (ch * eff).round() as u32);
         }
+        if let Some(view) = self.settings_window.as_mut() {
+            view.reflow_terminal_sample(self.ui_zoom, self.font_size);
+        }
         if self.window.is_some() {
             let (cols, rows) = self.window_cells();
             self.resize_backend(cols, rows);

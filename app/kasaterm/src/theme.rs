@@ -156,6 +156,7 @@ pub struct Palette {
     pub syn_function: [u8; 4],
     pub syn_type: [u8; 4],
     pub ansi: [[u8; 3]; 16],
+    pub ansi_extended: Option<kasa_gridview::palette::ExtendedAnsi>,
 }
 
 /// Ghostty default 16 (Tomorrow Night Bright) — the palette kasaterm has always
@@ -197,6 +198,7 @@ const DARK: Palette = Palette {
     syn_comment: [106, 115, 130, 255],
     syn_function: [97, 175, 239, 255],
     syn_type: [229, 192, 123, 255],
+    ansi_extended: None,
     ansi: ANSI_TOMORROW,
 };
 
@@ -219,6 +221,7 @@ const LIGHT: Palette = Palette {
     syn_comment: [160, 166, 176, 255],
     syn_function: [56, 110, 230, 255],
     syn_type: [152, 104, 1, 255],
+    ansi_extended: None,
     ansi: ANSI_GITHUB_LIGHT,
 };
 
@@ -245,6 +248,7 @@ const CATPPUCCIN_MOCHA: Palette = Palette {
     syn_comment: [0x7F, 0x84, 0x9C, 255],   // overlay1
     syn_function: [0x89, 0xB4, 0xFA, 255],  // blue
     syn_type: [0xF9, 0xE2, 0xAF, 255],      // yellow
+    ansi_extended: None,
     ansi: [
         [0x45, 0x47, 0x5A], [0xF3, 0x8B, 0xA8], [0xA6, 0xE3, 0xA1], [0xF9, 0xE2, 0xAF],
         [0x89, 0xB4, 0xFA], [0xF5, 0xC2, 0xE7], [0x94, 0xE2, 0xD5], [0xBA, 0xC2, 0xDE],
@@ -272,6 +276,7 @@ const CATPPUCCIN_LATTE: Palette = Palette {
     syn_comment: [0x9C, 0xA0, 0xB0, 255],   // overlay0
     syn_function: [0x1E, 0x66, 0xF5, 255],  // blue
     syn_type: [0xDF, 0x8E, 0x1D, 255],      // yellow
+    ansi_extended: None,
     ansi: [
         [0x5C, 0x5F, 0x77], [0xD2, 0x0F, 0x39], [0x40, 0xA0, 0x2B], [0xDF, 0x8E, 0x1D],
         [0x1E, 0x66, 0xF5], [0xEA, 0x76, 0xCB], [0x17, 0x92, 0x99], [0xAC, 0xB0, 0xBE],
@@ -299,6 +304,7 @@ const GRUVBOX_DARK: Palette = Palette {
     syn_comment: [0x92, 0x83, 0x74, 255],   // gray
     syn_function: [0x83, 0xA5, 0x98, 255],  // blue
     syn_type: [0xFA, 0xBD, 0x2F, 255],      // bright yellow
+    ansi_extended: None,
     ansi: [
         [0x28, 0x28, 0x28], [0xCC, 0x24, 0x1D], [0x98, 0x97, 0x1A], [0xD7, 0x99, 0x21],
         [0x45, 0x85, 0x88], [0xB1, 0x62, 0x86], [0x68, 0x9D, 0x6A], [0xA8, 0x99, 0x84],
@@ -326,6 +332,7 @@ const TOKYO_NIGHT: Palette = Palette {
     syn_comment: [0x56, 0x5F, 0x89, 255],
     syn_function: [0x7A, 0xA2, 0xF7, 255],  // blue
     syn_type: [0xE0, 0xAF, 0x68, 255],      // yellow
+    ansi_extended: None,
     ansi: [
         [0x15, 0x16, 0x1E], [0xF7, 0x76, 0x8E], [0x9E, 0xCE, 0x6A], [0xE0, 0xAF, 0x68],
         [0x7A, 0xA2, 0xF7], [0xBB, 0x9A, 0xF7], [0x7D, 0xCF, 0xFF], [0xA9, 0xB1, 0xD6],
@@ -394,6 +401,7 @@ const AMBER_CRT: Palette = Palette {
     syn_comment: [0xA0, 0x76, 0x36, 255],
     syn_function: [0xFF, 0xB0, 0x00, 255],
     syn_type: [0xFF, 0x7A, 0xC8, 255],
+    ansi_extended: None,
     ansi: [
         [0x25, 0x1B, 0x11], [0xE8, 0x50, 0x3F], [0x8F, 0xCF, 0x45], [0xFF, 0xB0, 0x00],
         [0x5B, 0x9B, 0xE8], [0xE8, 0x5F, 0xBF], [0x46, 0xC8, 0xD8], [0xE8, 0xD0, 0xA8],
@@ -430,6 +438,7 @@ const NACHO: Palette = Palette {
     syn_comment: [0x6E, 0x7E, 0x7F, 255],
     syn_function: [0x59, 0xAE, 0xC8, 255],  // 원화에서 뽑은 눈 색
     syn_type: [0xC9, 0xD8, 0xE4, 255],      // 은발
+    ansi_extended: None,
     ansi: [
         [0x1C, 0x24, 0x26], [0xFF, 0x7B, 0x72], [0x7F, 0xD9, 0xA0], [0xF2, 0xD6, 0x8A],
         [0x59, 0xAE, 0xC8], [0xC2, 0x9B, 0xE0], [0x55, 0xD6, 0xC2], [0xE4, 0xEC, 0xEC],
@@ -525,7 +534,19 @@ pub const THEME_PRESETS: &[(&str, &str, &Palette)] = &[
 static PREVIEWING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static VIEWER_CHROME: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
+static EXTENDED_ANSI: std::sync::RwLock<Option<std::sync::Arc<kasa_gridview::palette::ExtendedAnsi>>> =
+    std::sync::RwLock::new(None);
+
+pub(crate) fn extended_ansi() -> Option<std::sync::Arc<kasa_gridview::palette::ExtendedAnsi>> {
+    EXTENDED_ANSI.read().ok()?.clone()
+}
+
 fn store_palette(p: &Palette) {
+    if let Ok(mut extended) = EXTENDED_ANSI.write() {
+        if extended.as_deref() != p.ansi_extended.as_ref() {
+            *extended = p.ansi_extended.map(std::sync::Arc::new);
+        }
+    }
     S_BG.store(pack(p.bg), Ordering::Relaxed);
     let surfaces = p.surface_colors();
     S_PANE_BG.store(pack(surfaces.pane), Ordering::Relaxed);
@@ -953,6 +974,10 @@ pub fn custom_palette(e: &serde_json::Value) -> Palette {
             if let Some(c) = v.as_str().and_then(parse_hex) {
                 p.ansi[i] = c;
             }
+        }
+        let extended = std::array::from_fn(|i| arr.get(i + 16).and_then(|v| v.as_str()).and_then(parse_hex));
+        if extended.iter().any(Option::is_some) {
+            p.ansi_extended = Some(extended);
         }
     }
     p

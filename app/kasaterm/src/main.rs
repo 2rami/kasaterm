@@ -99,6 +99,7 @@ mod claude_spark;
 mod stream;
 mod testkit;
 mod theme;
+mod terminal_text;
 mod tray;
 mod update_card;
 mod update_notice;
@@ -4875,6 +4876,7 @@ pub(crate) enum SettingsAction {
     UiFont(String),
     /// 터미널 격자 글꼴(가족 이름). 첫 실행 화면의 글꼴 고르기와 같은 길로 저장한다.
     TerminalFont(String),
+    TerminalText(terminal_text::Change),
     /// Font-size stepper: −1 / +1 logical px on the base cell font.
     FontSizeDelta(i8),
     /// UI 배율 스테퍼(±10%). Cmd+/− 와 같은 축이지만, 키로만 있으면 얼마나
@@ -6047,10 +6049,7 @@ struct App {
     /// phase so the cursor stays solid while the user is actively
     /// interacting and only fades back to blinking on idle.
     last_input_at: Instant,
-    /// Currently-applied logical font size. Mutated by the host_mod+=
-    /// / Ctrl+- shortcuts (see `change_font_size`). Starts at the
-    /// `FONT_SIZE` constant so first-frame layout matches the original
-    /// behavior before any zoom.
+    /// Saved logical terminal font size, before UI and pane scales.
     font_size: f32,
     /// Whole-UI zoom multiplier folded into the effective render scale
     /// (`effective_scale = DPI scale × ui_zoom`). 1.0 = native. Ctrl +/-/0

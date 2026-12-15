@@ -9,7 +9,7 @@ use winit::event_loop::ActiveEventLoop;
 use winit::keyboard::{Key, ModifiersState, NamedKey};
 use winit::window::{Window, WindowAttributes, WindowId};
 
-use crate::{gpu, theme, App, ImeFocus, SettingsAction, SettingsCat, UserEvent, FONT_SIZE};
+use crate::{gpu, theme, App, ImeFocus, SettingsAction, SettingsCat, UserEvent};
 
 const DEFAULT_SIZE: LogicalSize<f64> = LogicalSize::new(880.0, 640.0);
 const MIN_SIZE: LogicalSize<f64> = LogicalSize::new(600.0, 420.0);
@@ -51,6 +51,13 @@ impl SettingsWindow {
     fn cursor(&self, scale: f32) -> (f32, f32) {
         self.pointer
             .map_or((-1.0, -1.0), |p| (p.x as f32 / scale, p.y as f32 / scale))
+    }
+
+    pub(crate) fn reflow_terminal_sample(&mut self, zoom: f32, font_size: f32) {
+        let scale = self.scale(zoom);
+        self.gpu.set_scale(scale);
+        self.gpu.set_font_size(font_size);
+        self.window.request_redraw();
     }
 
     fn scale(&self, zoom: f32) -> f32 {
@@ -111,7 +118,7 @@ impl App {
             let result = crate::auxwin::create_untabbed(event_loop, attrs)
                 .map(Arc::new)
                 .map_err(anyhow::Error::from)
-                .and_then(|window| Ok((gpu::GpuRenderer::new(window.clone(), FONT_SIZE)?, window)));
+                .and_then(|window| Ok((gpu::GpuRenderer::new(window.clone(), self.font_size)?, window)));
             let (gpu, window) = match result {
                 Ok(created) => created,
                 Err(error) => {
@@ -487,6 +494,7 @@ impl App {
         }
         if g.scale() != scale {
             g.set_scale(scale);
+            g.set_font_size(self.font_size);
         }
         g.maintain_atlas();
         g.clear_chrome();

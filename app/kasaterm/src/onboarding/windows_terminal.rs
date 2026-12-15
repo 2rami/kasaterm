@@ -135,6 +135,7 @@ pub(super) fn source(id: &str, label: &str, settings: &str, defaults: Option<&st
         foreground: color("foreground"),
         cursor: color("cursorColor"),
         ansi16,
+        ansi_extended: Vec::new(),
         support: String::new(),
         reason: None,
     }

@@ -11,7 +11,7 @@
 use super::ImportSource;
 use std::path::{Path, PathBuf};
 
-#[derive(Debug, Default, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 struct Config {
     theme: Option<String>,
     font_family: Option<String>,
@@ -19,7 +19,16 @@ struct Config {
     background: Option<String>,
     foreground: Option<String>,
     cursor: Option<String>,
-    palette: [Option<String>; 16],
+    palette: [Option<String>; 256],
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            theme: None, font_family: None, font_size: None, background: None,
+            foreground: None, cursor: None, palette: std::array::from_fn(|_| None),
+        }
+    }
 }
 
 impl Config {
@@ -150,7 +159,9 @@ fn source(config: Config, found: bool, app_available: bool) -> ImportSource {
     }
     let has_look = config.has_look();
     let theme = config.theme.clone();
-    let ansi16: Vec<String> = config.palette.iter().flatten().cloned().collect();
+    let ansi16: Vec<String> = config.palette[..16].iter().flatten().cloned().collect();
+    let mut ansi_extended = config.palette[16..].to_vec();
+    ansi_extended.truncate(ansi_extended.iter().rposition(Option::is_some).map_or(0, |index| index + 1));
     let font_path = config.font_family.as_deref().and_then(super::resolve_font_family)
         .map(|f| f.path.to_string_lossy().into_owned());
     ImportSource {
@@ -167,6 +178,7 @@ fn source(config: Config, found: bool, app_available: bool) -> ImportSource {
         foreground: config.foreground,
         cursor: config.cursor,
         ansi16: if ansi16.len() == 16 { ansi16 } else { Vec::new() },
+        ansi_extended,
         support: String::new(),
         reason: (!has_look).then(|| "설정 파일에 바꾼 색·글꼴이 없어요".to_string()),
     }
@@ -202,6 +214,9 @@ mod tests {
         assert_eq!(config.background.as_deref(), Some("#282a36"));
         assert_eq!(config.cursor, None, "X11 색 이름은 읽지 않는다");
         assert_eq!(config.palette[3].as_deref(), Some("#f1fa8c"));
+        let imported = source(config, true, true);
+        assert_eq!(imported.ansi_extended[99 - 16].as_deref(), Some("#ffffff"));
+        assert_eq!(imported.ansi_extended[0], None);
         let reset = parse("font-family = A\nfont-family =\nfont-family = B\n");
         assert_eq!(reset.font_family.as_deref(), Some("B"));
     }

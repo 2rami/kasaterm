@@ -63,6 +63,9 @@ pub struct GpuRenderer {
     /// 칸 격자·그림·클립을 그리는 엔진. `Deref` 로 그 메서드·필드를 그대로 쓴다.
     pub grid: GridRenderer,
     pub(crate) window_effect: crate::window_glass::Effect,
+    pub(crate) terminal_text: crate::terminal_text::Preferences,
+    pub(crate) terminal_faces: std::sync::Arc<Vec<crate::onboarding::FontChoice>>,
+    terminal_font_index: u32,
     /// Bundled pixel face for chrome labels under a pixel Shape (font=3 in the
     /// shared atlas). Loaded on first use, not at startup: most sessions never
     /// select that shape, and the face is 5 MB of Hangul.
@@ -329,16 +332,34 @@ impl GpuRenderer {
     }
 
     fn new_with_composition(window: Arc<Window>, font_size_logical: f32, composition: bool) -> Result<Self> {
-        let primary = std::env::var("KASATERM_GRID_FONT")
-            .ok()
-            .filter(|p| !p.is_empty())
-            .or_else(|| crate::socket::read_font_path().map(|p| p.to_string_lossy().into_owned()));
+        let settings = crate::socket::read_settings();
+        let override_font = std::env::var("KASATERM_GRID_FONT").ok().filter(|p| !p.is_empty());
+        let saved = crate::socket::read_font_path().map(|p| p.to_string_lossy().into_owned());
+        let primary = override_font.clone().or_else(|| saved.clone());
         let mut grid =
             GridRenderer::new_with_composition(
                 window, font_size_logical, GridFonts { primary, bundled: BUNDLED_FONTS.to_vec() }, composition,
             )?;
-        grid.palette = crate::cells::palette();
         let font_path = grid.font_path.clone();
+        let terminal_font_index = if override_font.is_none() && saved.as_ref() == Some(&font_path) {
+            settings["font_index"].as_u64().and_then(|index| u32::try_from(index).ok()).unwrap_or(0)
+        } else {
+            0
+        };
+        let terminal_faces = std::sync::Arc::new(crate::onboarding::terminal_font_faces(
+            std::path::Path::new(&font_path), terminal_font_index,
+        ));
+        let terminal_text = crate::terminal_text::Preferences::from_settings(&settings);
+        if terminal_font_index != 0 || !terminal_faces.is_empty()
+            || terminal_text.font_differs(&crate::terminal_text::Preferences::default())
+        {
+            if let Ok(shaper) = terminal_text.shaper(&font_path, terminal_font_index, &terminal_faces, &BUNDLED_FONTS) {
+                grid.replace_shaper(shaper);
+            }
+        }
+        grid.set_typography(terminal_text.geometry());
+        grid.set_font_size(font_size_logical);
+        grid.palette = crate::cells::terminal_palette(&terminal_text);
         // Markdown body font — a proportional gothic. Falls back to the primary
         // mono if the gothic can't load so the renderer never panics.
         let (md_font, md_idx) = md_font_path();
@@ -371,6 +392,9 @@ impl GpuRenderer {
         Ok(Self {
             grid,
             window_effect: Default::default(),
+            terminal_text,
+            terminal_faces,
+            terminal_font_index,
             chrome_shaper: None,
             chrome_shaper_failed: false,
             ui_shaper: None,
@@ -407,6 +431,18 @@ impl GpuRenderer {
         })
     }
 
+    pub(crate) fn apply_terminal_text(&mut self, text: crate::terminal_text::Preferences) {
+        if text.font_differs(&self.terminal_text) {
+            if let Ok(shaper) = text.shaper(&self.grid.font_path, self.terminal_font_index, &self.terminal_faces, &BUNDLED_FONTS) {
+                self.grid.replace_shaper(shaper);
+                self.space_advance.clear();
+            }
+        }
+        self.grid.set_typography(text.geometry());
+        self.grid.palette = crate::cells::terminal_palette(&text);
+        self.terminal_text = text;
+    }
+
     /// 엔진의 장 그리기에 날씨 패스를 얹는다.
     pub fn render(
         &mut self,
@@ -438,7 +474,7 @@ impl GpuRenderer {
         paint_below: impl FnOnce(&mut GridRenderer),
         paint: impl FnOnce(&mut GridRenderer),
     ) -> Result<(u32, u32), String> {
-        self.grid.palette = crate::cells::palette();
+        self.grid.palette = crate::cells::terminal_palette(&self.terminal_text);
         self.grid.render_cells_offscreen(panes, w, h, path, max_w, paint_below, paint)
     }
 
@@ -494,19 +530,9 @@ impl GpuRenderer {
     /// result reads as a blurry mono font rather than a pixel one. Measuring and
     /// drawing both come through here so the snapped size can never diverge.
     fn chrome_face(&mut self, font_size: f32, bold: bool) -> (u8, u32) {
-        self.chrome_face_opt(font_size, false, bold)
-    }
-
-    /// `force_mono` pins the terminal face regardless of shape — for chrome that
-    /// is *depicting* the terminal (the theme cards' `ls -la` line). Drawing that
-    /// in the UI face would make the preview lie about what the terminal shows.
-    fn chrome_face_opt(&mut self, font_size: f32, force_mono: bool, bold: bool) -> (u8, u32) {
         let raw = (font_size * self.grid.scale).round().max(1.0) as u32;
-        if !force_mono && crate::theme::viewer_chrome() {
+        if crate::theme::viewer_chrome() {
             return (if bold { 2 } else { 1 }, raw);
-        }
-        if force_mono {
-            return (0, raw);
         }
         if !crate::theme::pixel_chrome() {
             // 픽셀 형태가 아닐 때만 사용자 글꼴이 든다 — 픽셀 형태의 정체성이
@@ -699,11 +725,6 @@ impl GpuRenderer {
         self.draw_text_clipped(x, y, text, opts, f32::NEG_INFINITY, f32::INFINITY)
     }
 
-    /// 화면 글꼴과 상관없이 터미널 격자 글꼴로 그린다 — 설정의 글꼴 견본처럼 터미널을 보여 주는 크롬용.
-    pub fn draw_terminal_text(&mut self, x: f32, y: f32, text: &str, opts: DrawOpts, clip_right: f32) -> f32 {
-        self.draw_text_inner(x, y, text, opts, f32::NEG_INFINITY, clip_right, true)
-    }
-
     /// `draw_text` 에 좌우 울타리(logical px)를 세운 것. Raw 편집기의 긴 코드 줄이
     /// pane 오른쪽으로 넘치거나, 가로 스크롤로 밀렸을 때 줄번호 여백(왼쪽)을 침범하는
     /// 것을 막는다 — pane 오른쪽 끝과 여백의 오른쪽 끝을 넘기면 양쪽이 막힌다.
@@ -730,25 +751,11 @@ impl GpuRenderer {
         clip_left: f32,
         clip_right: f32,
     ) -> f32 {
-        self.draw_text_inner(x, y, text, opts, clip_left, clip_right, false)
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn draw_text_inner(
-        &mut self,
-        x: f32,
-        y: f32,
-        text: &str,
-        opts: DrawOpts,
-        clip_left: f32,
-        clip_right: f32,
-        force_mono: bool,
-    ) -> f32 {
         let s = self.grid.scale;
         if let Some(log) = self.text_log.as_mut() {
             log.push(text.to_string());
         }
-        let (font, size_px) = self.chrome_face_opt(opts.font_size, force_mono, opts.bold);
+        let (font, size_px) = self.chrome_face(opts.font_size, opts.bold);
         // The pixel face sets ascent == em, so its glyphs sit far higher above
         // the baseline than the mono primary's 0.78 assumption — without the
         // taller ratio the whole label rides up out of its row.
@@ -3338,7 +3345,7 @@ impl GpuRenderer {
     /// frame don't pile up.
     pub fn clear_chrome(&mut self) {
         self.icon_tooltips.begin_frame();
-        self.grid.palette = crate::cells::palette();
+        self.grid.palette = crate::cells::terminal_palette(&self.terminal_text);
         self.grid.clear_chrome();
         if let Some(log) = self.text_log.as_mut() {
             log.clear();

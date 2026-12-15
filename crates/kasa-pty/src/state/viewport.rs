@@ -14,13 +14,15 @@ struct ViewerSizeLease {
 #[derive(Clone, Debug)]
 pub(super) struct ViewportSizes {
     gui: (u16, u16),
+    applied_pixels: (u16, u16),
     next_token: u64,
     viewers: Vec<ViewerSizeLease>,
 }
 
 impl ViewportSizes {
     pub(super) fn new(cols: u16, rows: u16) -> Self {
-        Self { gui: (cols, rows), next_token: 1, viewers: Vec::new() }
+        let size = pty_size(cols, rows);
+        Self { gui: (cols, rows), applied_pixels: (size.pixel_width, size.pixel_height), next_token: 1, viewers: Vec::new() }
     }
 
     fn open(&mut self) -> u64 {
@@ -95,8 +97,7 @@ impl PtySession {
     pub fn resize(&self, cols: u16, rows: u16) -> Result<()> {
         let mut sizes = self.viewport_sizes.lock().unwrap();
         sizes.gui = (cols.max(2), rows.max(1));
-        let (cols, rows) = sizes.effective();
-        self.resize_effective(cols, rows)
+        self.resize_effective(&mut sizes)
     }
 
     pub fn has_viewer_size_control(&self) -> bool {
@@ -116,8 +117,7 @@ impl PtySession {
         if !sizes.reclaim() {
             return Ok(false);
         }
-        let (cols, rows) = sizes.effective();
-        self.resize_effective(cols, rows)?;
+        self.resize_effective(&mut sizes)?;
         Ok(true)
     }
 
@@ -140,8 +140,7 @@ impl PtySession {
         if !granted {
             return Ok(false);
         }
-        let (cols, rows) = sizes.effective();
-        if let Err(err) = self.resize_effective(cols, rows) {
+        if let Err(err) = self.resize_effective(&mut sizes) {
             *sizes = previous;
             return Err(err);
         }
@@ -155,8 +154,7 @@ impl PtySession {
         if !controlled {
             return Ok(());
         }
-        let (cols, rows) = sizes.effective();
-        self.resize_effective(cols, rows)
+        self.resize_effective(&mut sizes)
     }
 
     pub fn close_viewer_size(&self, token: u64) -> Result<()> {
@@ -166,16 +164,25 @@ impl PtySession {
         if !controlled {
             return Ok(());
         }
-        let (cols, rows) = sizes.effective();
-        self.resize_effective(cols, rows)
+        self.resize_effective(&mut sizes)
     }
 
-    fn resize_effective(&self, cols: u16, rows: u16) -> Result<()> {
+    fn resize_effective(&self, sizes: &mut ViewportSizes) -> Result<()> {
+        let (cols, rows) = sizes.effective();
         // alacritty 격자 하한(MIN_COLUMNS=2) 밑을 부르면 wide 글자(한글) reflow 가
         // upstream 이 한 번도 안 밟는 경로로 들어간다 — 호출자(GUI floor 1열·
         // auxwin·웹텀)가 최소를 제각각 계산하므로 여기서 한 번에 막는다.
         let (cols, rows) = (cols.max(2), rows.max(1));
-        if self.size() == (cols, rows) {
+        let grid_changed = self.size() != (cols, rows);
+        let px = pty_size(cols, rows);
+        let pixels = (px.pixel_width, px.pixel_height);
+        let local = match &self.io {
+            SessionIo::Local { .. } => true,
+            #[cfg(unix)]
+            SessionIo::Adopted { .. } => true,
+            _ => false,
+        };
+        if !grid_changed && (!local || sizes.applied_pixels == pixels) {
             return Ok(());
         }
         // Kernel-side PTY first (child sees SIGWINCH). External 은 ioctl 대신
@@ -184,14 +191,13 @@ impl PtySession {
         match &self.io {
             SessionIo::Local { master, .. } => {
                 let pty = master.lock().unwrap();
-                pty.resize(pty_size(cols, rows))
+                pty.resize(px)
                 .context("pty resize")?;
             }
             SessionIo::External { on_resize } | SessionIo::Held { on_resize, .. } => (on_resize)(cols, rows),
             #[cfg(unix)]
             SessionIo::Adopted { fd, .. } => {
                 use std::os::fd::AsRawFd;
-                let px = pty_size(cols, rows);
                 let ws = libc::winsize {
                     ws_row: rows,
                     ws_col: cols,
@@ -203,6 +209,11 @@ impl PtySession {
                     let _ = libc::ioctl(fd.as_raw_fd(), libc::TIOCSWINSZ, &ws);
                 }
             }
+        }
+        sizes.applied_pixels = pixels;
+        // A pixel-only change still reaches the child without reflowing its saved rows.
+        if !grid_changed {
+            return Ok(());
         }
         // Reshape the alacritty grid *here*, not lazily in the next reader
         // pass: snapshot() (incl. full_snapshot from the daemon) indexes the

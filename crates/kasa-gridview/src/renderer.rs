@@ -62,6 +62,28 @@ impl BackdropTint {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Typography {
+    pub line_height: f32,
+    pub letter_spacing: f32,
+    pub bold: bool,
+    pub italic: bool,
+}
+
+impl Default for Typography {
+    fn default() -> Self {
+        Self { line_height: 1.0, letter_spacing: 0.0, bold: true, italic: true }
+    }
+}
+
+impl Typography {
+    fn cell_size(self, shaper: &mut Shaper, size_px: f32, scale: f32) -> (f32, f32) {
+        let width = cell_w_for(shaper, size_px) + self.letter_spacing * scale;
+        let height = shaper.line_height(size_px).ceil() * self.line_height;
+        (width.round().max(1.0), height.round().max(1.0))
+    }
+}
+
 pub struct GridRenderer {
     pub window: Arc<Window>,
     pub surface: wgpu::Surface<'static>,
@@ -86,6 +108,8 @@ pub struct GridRenderer {
     pub font_size_px: u32,
     pub cell_w: f32,
     pub cell_h: f32,
+    cell_baseline: f32,
+    typography: Typography,
     /// Per-frame chrome instances. Callers push via `rect()` / text draws
     /// between frames; `render()` drains.
     pub chrome: Vec<CellInstance>,
@@ -426,9 +450,15 @@ impl GridRenderer {
         // Nerd Font → Segoe UI Symbol) reattaches in Phase 2c when
         // chrome text comes back.
         let font_path = fonts.primary.filter(|p| !p.is_empty()).unwrap_or_else(default_font_path);
+        let (font_path, mut shaper) = match Shaper::from_path(&font_path, 0) {
+            Ok(shaper) => (font_path, shaper),
+            Err(_) => {
+                let path = default_font_path();
+                let shaper = Shaper::from_path(&path, 0).context("load platform terminal font")?;
+                (path, shaper)
+            }
+        };
         eprintln!("[font] primary={font_path}");
-        let mut shaper = Shaper::from_path(&font_path, 0)
-            .with_context(|| format!("load font {font_path}"))?;
         // Register a bold variant of the primary face. swash uses this when
         // a cell's BOLD flag is set; no variant → renderer can fall back to
         // double-draw synthesised bold (handled in draw_cells).
@@ -443,13 +473,8 @@ impl GridRenderer {
             shaper.set_italic_face_path(0, &italic_path, italic_idx);
         }
         attach_fallback_chain(&mut shaper, &fonts.bundled);
-        let cell_w = cell_w_for(&mut shaper, font_size_px as f32);
-        // Use the font's natural line metric (ascent+descent+leading)
-        // for cell height instead of an arbitrary multiplier. Lines
-        // pack at the same density sugarloaf produces with
-        // `line_height=1.0` (which itself reads the same metrics
-        // under the hood via cosmic-text).
-        let cell_h = shaper.line_height(font_size_px as f32).ceil();
+        let typography = Typography::default();
+        let (cell_w, cell_h) = typography.cell_size(&mut shaper, font_size_px as f32, scale);
         let mut atlas = Atlas::new(&device, &queue, ATLAS_SIZE);
         // Supersample glyphs on sub-Retina displays (scale < 2): at 100% DPI
         // the logical pixel size (e.g. 13px) is too small to resolve a crisp
@@ -527,6 +552,8 @@ impl GridRenderer {
             font_size_px,
             cell_w: cell_w / scale,
             cell_h: cell_h / scale,
+            cell_baseline: cell_h * 0.78 / scale,
+            typography,
             chrome: Vec::with_capacity(1024),
             backdrop: BackdropTint::default(),
             backdrop_end: 0,
@@ -721,6 +748,19 @@ impl GridRenderer {
         self.atlas.request_reset();
     }
 
+    pub fn set_typography(&mut self, typography: Typography) {
+        if self.typography != typography {
+            self.typography = typography;
+            self.pane_cells.clear();
+        }
+    }
+
+    pub fn replace_shaper(&mut self, shaper: Shaper) {
+        self.shaper = shaper;
+        self.pane_cells.clear();
+        self.atlas.request_reset();
+    }
+
     pub fn set_font_size(&mut self, font_size_logical: f32) -> (f32, f32) {
         let new_px = (font_size_logical * self.scale).round().max(8.0) as u32;
         // Only on a real change: this is called on every DPI event and every
@@ -730,8 +770,9 @@ impl GridRenderer {
             self.atlas.request_reset();
         }
         self.font_size_px = new_px;
-        let cell_w_px = cell_w_for(&mut self.shaper, new_px as f32);
-        let cell_h_px = self.shaper.line_height(new_px as f32).ceil();
+        let (cell_w_px, cell_h_px) = self.typography.cell_size(&mut self.shaper, new_px as f32, self.scale);
+        let natural_h = self.shaper.line_height(new_px as f32).ceil();
+        self.cell_baseline = (natural_h * 0.78 + (cell_h_px - natural_h) * 0.5) / self.scale;
         self.cell_w = cell_w_px / self.scale;
         self.cell_h = cell_h_px / self.scale;
         eprintln!(
@@ -885,8 +926,8 @@ impl GridRenderer {
     }
 
     /// Draw the IME preedit (composing Hangul) the SAME way the cell
-    /// grid draws committed text. `draw_text` used a `size_px * 0.78`
-    /// baseline, but the grid uses `cell_h_px * 0.78`; since the line
+    /// grid draws committed text. Chrome uses the font size for its
+    /// baseline, while the grid includes the configured leading. Since the line
     /// height is taller than the font size the composing syllable
     /// floated above the row ("조합 중 글자가 올라간다"). It also walked
     /// the pen by glyph advance, which drifts wide chars. Here we pin to
@@ -933,7 +974,7 @@ impl GridRenderer {
             ..Default::default()
         });
         // Glyphs — identical placement math to draw_cells.
-        let baseline_y = oy + cell_h_px * 0.78;
+        let baseline_y = oy + self.cell_baseline * self.scale * font_scale;
         let mut col = 0u32;
         for ch in text.chars() {
             let wide = is_wide_char(ch);
@@ -1001,12 +1042,11 @@ impl GridRenderer {
         font_scale: f32,
     ) {
         let cell_w_px = self.cell_w * self.scale * font_scale;
-        let cell_h_px = self.cell_h * self.scale * font_scale;
         let size_px = ((self.font_size_px as f32 * font_scale).round() as u32).max(8);
         let ox = origin_x * self.scale;
         let oy = origin_y * self.scale;
         let fg = srgb_rgba_to_linear(crate::palette::GHOST_FG);
-        let baseline_y = oy + cell_h_px * 0.78;
+        let baseline_y = oy + self.cell_baseline * self.scale * font_scale;
         let mut col = 0u32;
         for ch in text.chars() {
             let wide = is_wide_char(ch);
@@ -1949,6 +1989,21 @@ impl GridRenderer {
         }
     }
 
+    /// Paint terminal glyphs in a chrome preview using the same metrics and atlas as a pane.
+    pub fn draw_terminal_sample(&mut self, rows: &[Vec<Cell>], origin: (f32, f32), font_scale: f32, fg: [u8; 4]) {
+        let mut glyphs = Vec::new();
+        self.pane_glyphs(&PaneSlot {
+            rows,
+            origin_px: (origin.0 * self.scale, origin.1 * self.scale),
+            font_scale,
+            text_opacity: 100,
+            links: Vec::new(),
+            default_fg: fg,
+            source: None,
+        }, &mut glyphs);
+        self.chrome.extend(glyphs);
+    }
+
     /// Everything besides a pane's cells that its quads depend on.
     fn pane_look(&self, pane: &PaneSlot<'_>) -> PaneLook {
         PaneLook {
@@ -1958,7 +2013,7 @@ impl GridRenderer {
             links: pane.links.clone(),
             default_fg: pane.default_fg,
             source: pane.source,
-            palette: self.palette,
+            palette: self.palette.clone(),
             cell: (self.cell_w, self.cell_h),
             scale: self.scale,
             font_size_px: self.font_size_px,
@@ -1974,7 +2029,7 @@ impl GridRenderer {
     /// so they rendered fine. (Reverse-video spaces still fill here — claude's
     /// cursor is an inverse space, "띄어쓰기 커서".)
     fn pane_backgrounds(&self, pane: &PaneSlot<'_>, out: &mut Vec<CellInstance>) {
-        let pal = self.palette;
+        let pal = &self.palette;
         // Per-pane cell size: base metric × this pane's font multiplier.
         let cell_w_px = self.cell_w * self.scale * pane.font_scale;
         let cell_h_px = self.cell_h * self.scale * pane.font_scale;
@@ -2002,10 +2057,11 @@ impl GridRenderer {
 
     /// Pass 2 of a pane: glyphs, drawn over every background.
     fn pane_glyphs(&mut self, pane: &PaneSlot<'_>, out: &mut Vec<CellInstance>) {
-        let pal = self.palette;
+        let pal = &self.palette;
         let cell_w_px = self.cell_w * self.scale * pane.font_scale;
         let cell_h_px = self.cell_h * self.scale * pane.font_scale;
         let pane_size_px = ((self.font_size_px as f32 * pane.font_scale).round() as u32).max(8);
+        let mut mapped = HashMap::new();
         for (r, row) in pane.rows.iter().enumerate() {
             probe_cell_row(r, row, pane.text_opacity < 100, pane.font_scale);
             // Right edge of the last glyph painted on this row. A blank
@@ -2032,7 +2088,7 @@ impl GridRenderer {
                 // `box_line_rects`(px), 면은 `block_rects`(비율). 혼합 굵기
                 // 교차처럼 안 다루는 글자만 폰트로 떨어진다.
                 if ('\u{2500}'..='\u{259F}').contains(&ch) {
-                    let mut fg = pal.cell_fg_with(cell, pane.default_fg);
+                    let mut fg = pal.cell_fg_cached(cell, pane.default_fg, &mut mapped);
                     fg[3] = apply_text_opacity(fg[3], pane.text_opacity);
                     let lin = srgb_rgba_to_linear(fg);
                     let cx = pane.origin_px.0 + col as f32 * cell_w_px;
@@ -2067,7 +2123,7 @@ impl GridRenderer {
                 }
                 let cell_x = pane.origin_px.0 + col as f32 * cell_w_px;
                 let cell_y = pane.origin_px.1 + r as f32 * cell_h_px;
-                let mut fg = pal.cell_fg_with(cell, pane.default_fg);
+                let mut fg = pal.cell_fg_cached(cell, pane.default_fg, &mut mapped);
                 if pane.links.iter().any(|l| {
                     l.row as usize == r
                         && (col as u16) >= l.col_start
@@ -2094,7 +2150,7 @@ impl GridRenderer {
                         &self.device,
                         &self.queue,
                         &mut self.shaper,
-                        GlyphKey { ch, bold: cell.bold, italic: cell.italic, size_px: probe_size, font: 0 },
+                        GlyphKey { ch, bold: cell.bold && self.typography.bold, italic: cell.italic && self.typography.italic, size_px: probe_size, font: 0 },
                     );
                     if let Some(p) = probe {
                         if p.px_h > 0 {
@@ -2113,7 +2169,7 @@ impl GridRenderer {
                                 &self.device,
                                 &self.queue,
                                 &mut self.shaper,
-                                GlyphKey { ch, bold: cell.bold, italic: cell.italic, size_px: final_size, font: 0 },
+                                GlyphKey { ch, bold: cell.bold && self.typography.bold, italic: cell.italic && self.typography.italic, size_px: final_size, font: 0 },
                             );
                             if let Some(e) = entry {
                                 let x = cell_x + (cell_w_px - e.px_w as f32) * 0.5;
@@ -2132,8 +2188,8 @@ impl GridRenderer {
                 }
                 let key = GlyphKey {
                     ch,
-                    bold: cell.bold,
-                    italic: cell.italic,
+                    bold: cell.bold && self.typography.bold,
+                    italic: cell.italic && self.typography.italic,
                     size_px: pane_size_px,
                     font: 0,
                 };
@@ -2145,7 +2201,7 @@ impl GridRenderer {
                 ) else {
                     continue;
                 };
-                let baseline_y = cell_y + cell_h_px * 0.78;
+                let baseline_y = cell_y + self.cell_baseline * self.scale * pane.font_scale;
                 if entry.is_color {
                     // Color emoji: the atlas holds a verbatim RGBA
                     // bitmap. Fit it into a 2-cell box (emoji read as

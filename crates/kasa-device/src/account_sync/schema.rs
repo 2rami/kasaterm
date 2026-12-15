@@ -153,7 +153,10 @@ fn palette(v: &Value) -> bool {
         "bg" | "fg" | "surface" | "surface_hover" | "surface_active" | "border" | "text"
         | "text_dim" | "text_mute" | "success" | "danger" | "pane_bg" | "header_bg" | "sidebar_bg"
         | "titlebar_bg" | "side_panel_bg" => color(value),
-        "ansi" => value.as_array().is_some_and(|a| a.len() == 16 && a.iter().all(color)),
+        "ansi" => value.as_array().is_some_and(|a| {
+            (16..=256).contains(&a.len()) && a[..16].iter().all(color)
+                && a[16..].iter().all(|slot| slot.is_null() || color(slot))
+        }),
         _ => false,
     })
 }
@@ -398,6 +401,15 @@ mod tests {
         assert!(!valid_machine(&json!({"label":"bad", "ssh":"user:password@host"})));
         assert!(!valid_machine(&json!({"label":"bad", "ssh":"host", "key":"secret"})));
         assert!(!valid_machine_id("../../another-account"));
+    }
+
+    #[test]
+    fn custom_palette_accepts_sparse_extended_slots() {
+        let mut slots = vec![json!("#445566"); 16];
+        slots.extend([Value::Null, json!("#112233")]);
+        assert!(valid_setting("custom_theme", &json!({"ansi": slots})));
+        slots[0] = Value::Null;
+        assert!(!valid_setting("custom_theme", &json!({"ansi": slots})));
     }
 
     #[test]

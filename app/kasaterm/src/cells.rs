@@ -12,6 +12,16 @@ pub fn palette() -> kasa_gridview::Palette {
         bg: default_bg(),
         cursor: crate::theme::cursor(),
         min_contrast: crate::theme::min_contrast(),
+        ..Default::default()
+    }
+}
+
+pub(crate) fn terminal_palette(text: &crate::terminal_text::Preferences) -> kasa_gridview::Palette {
+    kasa_gridview::Palette {
+        ansi_extended: if text.extended_palette { crate::theme::extended_ansi() } else { None },
+        force_theme_fg: text.force_palette,
+        bold_bright: text.bold_bright,
+        ..palette()
     }
 }
 

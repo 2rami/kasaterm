@@ -6,6 +6,7 @@
 use super::*;
 mod notifications;
 mod login_probe;
+mod typography;
 pub(crate) mod appearance_shell;
 
 #[path = "native_device_account.rs"]
@@ -634,6 +635,8 @@ pub(crate) enum DropdownId {
     /// 시스템 따라가기에서 밝은(true)·어두운(false) 화면에 입힐 팔레트.
     SystemPalette(bool),
     TerminalFont,
+    FallbackFont,
+    FallbackOrder(String),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -775,6 +778,10 @@ pub(crate) fn same_stepper_target(a: &Target, b: &Target) -> bool {
         | (Target::Setting(DiskWarnGib(_)), Target::Setting(DiskWarnGib(_)))
         | (Target::Setting(DiskBuildCapGib(_)), Target::Setting(DiskBuildCapGib(_)))
         | (Target::Setting(Weather(Change::Amount(_))), Target::Setting(Weather(Change::Amount(_)))) => true,
+        (Target::Setting(TerminalText(a)), Target::Setting(TerminalText(b))) => {
+            use crate::terminal_text::Change::{LetterSpacing, LineHeight, Weight};
+            matches!((a, b), (LetterSpacing(_), LetterSpacing(_)) | (LineHeight(_), LineHeight(_)) | (Weight(_), Weight(_)))
+        }
         (Target::Setting(PaneOption(a)), Target::Setting(PaneOption(b))) => {
             use crate::pane_options::Change::*;
             matches!((a, b), (PaddingX(_), PaddingX(_)) | (PaddingY(_), PaddingY(_))
@@ -977,6 +984,8 @@ pub(crate) struct Snapshot {
     pub(crate) dropdown: Option<DropdownId>,
     pub(crate) dropdown_scroll: f32,
     pub(crate) font_size: f32,
+    terminal_text: crate::terminal_text::Preferences,
+    terminal_faces: Arc<Vec<crate::onboarding::FontChoice>>,
     pub(crate) ui_zoom: f32,
     pub(crate) window_glass: window_glass::WindowGlass,
     pub(crate) wheel_gain: f32,
@@ -1261,6 +1270,8 @@ impl App {
             ui_font: theme::ui_font(),
             ui_fonts: crate::onboarding::ui_font_families(),
             font_size: self.font_size,
+            terminal_text: self.gpu.as_ref().map(|g| g.terminal_text.clone()).unwrap_or_default(),
+            terminal_faces: self.gpu.as_ref().map(|g| g.terminal_faces.clone()).unwrap_or_default(),
             ui_zoom: self.ui_zoom,
             window_glass: self.window_glass,
             wheel_gain: self.set_wheel_pixel_gain,
@@ -3021,7 +3032,14 @@ fn category_matches(cat: SettingsCat, query: &str) -> bool {
     let aliases = match cat {
         SettingsCat::General | SettingsCat::Shell => "시작 로그인할 때 로그인 항목 시작 프로그램 켤 때 창 띄우기 폴더 경로 셸 shell cwd 파일 열기 저장 편집 판 버전 업데이트 채널 안정판 미리보기 자동 받기 새 판 앱 아이콘 Dock 메뉴 막대 general directory editor autosave version update channel stable preview download icon menu bar login startup show window 권한 클립보드 읽기 다른 앱 외부 링크 항상 열기 clipboard osc 52 external links trusted ssh",
         SettingsCat::Notifications => "시스템 알림 소리 음량 배지 독 Dock 작업표시줄 쉬는 중 휴식 OSC 9 OSC 777 일하는 중 기다림 막힘 오류 끝남 notification sound volume badge idle working blocked error done",
-        SettingsCat::Appearance => "색과 모양 테마 theme 색상 밝기 팔레트 모서리 다크 폰트 font 글꼴 커서 배율 크기 기기 아이콘 창과 칸 탭 탭 아이콘 여백 밀도 칸 머리 테두리 초점 흐림 분할 재배치 마우스 마지막 탭 방 닫힌 칸 되살리기 appearance color cursor scale pane padding tabs focus autobalance undo 창 투명도 불투명 블러 배경 window transparency opacity blur acrylic backdrop brightness",
+        SettingsCat::Appearance => concat!(
+            "색과 모양 테마 theme 색상 밝기 팔레트 모서리 다크 폰트 font 글꼴 커서 배율 크기 기기 아이콘 ",
+            "창과 칸 탭 탭 아이콘 여백 밀도 칸 머리 테두리 초점 흐림 분할 재배치 마우스 마지막 탭 방 닫힌 칸 되살리기 ",
+            "appearance color cursor scale pane padding tabs focus autobalance undo ",
+            "창 투명도 불투명 블러 배경 window transparency opacity blur acrylic backdrop brightness ",
+            "터미널 고급 가변 굵기 합성 가짜 글자 간격 자간 줄 높이 줄간격 기울임 굵게 대체 글꼴 확장 ANSI 테마 색 ",
+            "typography line height letter spacing font style weight italic bold fallback palette text",
+        ),
         SettingsCat::Statusbar => "하단 상태줄 상태바 사용량 cpu 메모리 계정 표시 statusbar usage memory",
         SettingsCat::Weather => "날씨 비 물방울 프로세스바 애니메이션 움직임 투명도 weather rain motion",
         SettingsCat::Accounts => "계정 로그인 로그아웃 비밀번호 패스워드 oauth kasa 구글 github 프로필 account login password profile",
@@ -3733,6 +3751,7 @@ fn paint_appearance_palette(
     *y+=button_row(g,s,hits,(x,*y,w,0.0),&actions,crate::native_layout::Align::Start)+12.0;
     if disclosure(g, s, hits, x, y, w, "palette-advanced", "세부 색 · 기본색과 ANSI") {
         paint_palette_slots(g, s, hits, x, y, w);
+        typography::paint_colors(g, s, hits, x, y, w);
     }
 }
 
@@ -3820,6 +3839,7 @@ fn paint_appearance_details(
         SettingsAction::FontSizeDelta(1),
     );
     terminal_font_specimen(g, x, y, w, s.font_size);
+    typography::paint(g, s, hits, x, y, w);
     // 크롬 글꼴. 터미널 격자와 별개다 — 격자는 고정폭이어야 하지만 탭·설정·상태줄은
     // 산세리프가 더 잘 읽힌다. 바로 먹고 재시작이 필요 없다.
     dropdown_row(
@@ -6905,20 +6925,25 @@ fn version_row(g: &mut gpu::GpuRenderer, s: &Snapshot, hits: &mut Vec<Hit>, x: f
     *y += ROW_H;
 }
 
-/// 터미널 글꼴 견본 — 글꼴·크기를 고르며 헷갈리는 글자(0O 1lI)와 한글 폭을 바로 본다. 위 미리보기는 셸을 열어야
-/// 글자가 보여서, 글꼴 줄 바로 아래에 터미널 바탕·글자색으로 한 줄을 둔다.
 fn terminal_font_specimen(g: &mut gpu::GpuRenderer, x: f32, y: &mut f32, w: f32, font_size: f32) {
-    let size = font_size.clamp(11.0, 18.0);
-    let line_h = (size * 1.45).round();
-    let lines = ["kasaterm ~/repo $ git status", "0O 1lI {}[] => != ~ 가나다 한글 폭"];
-    let rect = (x, *y + 8.0, w, line_h * lines.len() as f32 + 20.0);
+    let font_scale = font_size.clamp(11.0, 18.0) / font_size;
+    let rows = ["kasaterm ~/repo $ git status", "0O 1lI {}[] => != ~ 가나다 한글 폭"].map(|line| {
+        let mut cells = Vec::new();
+        for ch in line.chars() {
+            cells.push(kasa_bridge::screen::Cell { ch, ..kasa_bridge::screen::Cell::blank() });
+            if kasa_gridview::renderer::is_wide_char(ch) {
+                cells.push(kasa_bridge::screen::Cell { ch: '\0', ..kasa_bridge::screen::Cell::blank() });
+            }
+        }
+        cells
+    });
+    let rect = (x, *y + 8.0, w, g.cell_h * font_scale * rows.len() as f32 + 20.0);
     let _app = theme::without_settings_layer();
     crate::native_controls::panel(g, rect, theme::pane_bg());
     let ink = theme::enforce_min_contrast(theme::fg(), theme::pane_bg());
-    for (index, line) in lines.iter().enumerate() {
-        let opts = gpu::DrawOpts { font_size: size, color: ink, bold: false, italic: false };
-        g.draw_terminal_text(rect.0 + 14.0, rect.1 + 10.0 + index as f32 * line_h, line, opts, rect.0 + rect.2 - 10.0);
-    }
+    g.push_clip(rect.0 + 10.0, rect.1, (rect.2 - 20.0).max(0.0), rect.3);
+    g.draw_terminal_sample(&rows, (rect.0 + 14.0, rect.1 + 10.0), font_scale, ink);
+    g.pop_clip();
     *y = rect.1 + rect.3 + 8.0;
 }
 
@@ -7181,7 +7206,7 @@ fn dropdown_items(s: &Snapshot, id: &DropdownId) -> Vec<DropdownItem> {
     use crate::weather::{condition::WeatherCondition, indicator::Phase, model::Change};
 
     let items: Vec<_> = match id {
-        DropdownId::Choice(_) | DropdownId::DeviceIcon(_) => return Vec::new(),
+        DropdownId::Choice(_) | DropdownId::DeviceIcon(_) | DropdownId::FallbackOrder(_) => return Vec::new(),
         DropdownId::WeatherPhase => return Phase::ALL.into_iter().map(|phase| (
             phase.label().to_owned(), phase == s.weather_phase, Target::WeatherPhase(phase),
         )).collect(),
@@ -7232,6 +7257,10 @@ fn dropdown_items(s: &Snapshot, id: &DropdownId) -> Vec<DropdownItem> {
                 })
                 .collect()
         }
+        DropdownId::FallbackFont => crate::onboarding::terminal_fallback_fonts().into_iter()
+            .filter(|font| !s.terminal_text.fallbacks.contains(font))
+            .map(|font| (font.clone(), false, SettingsAction::TerminalText(crate::terminal_text::Change::AddFallback(font))))
+            .collect(),
         DropdownId::TerminalFont => {
             let (fonts, current) = s.onboarding.terminal_fonts();
             terminal_font_families(fonts, current)
@@ -7243,9 +7272,7 @@ fn dropdown_items(s: &Snapshot, id: &DropdownId) -> Vec<DropdownItem> {
     items.into_iter().map(|(label, selected, action)| (label, selected, Target::Setting(action))).collect()
 }
 
-/// 글꼴 목록에서 굵기·기울임 얼굴을 걷는다. 설치 폴더를 그대로 훑어 한 가족이 스무 줄로
-/// 갈려 들어오는데(JetBrainsMonoNerdFont-Bold·-ExtraLightItalic …) 격자는 보통 얼굴 하나로
-/// 굵게·기울임을 스스로 만든다. 지금 쓰는 얼굴은 무엇이든 남긴다.
+/// 예전 설정이 가족 이름 대신 파일의 스타일 이름을 저장한 경우에도 현재 선택을 숨기지 않는다.
 fn terminal_font_families<'a>(fonts: &'a [String], current: Option<&str>) -> Vec<&'a str> {
     const STYLE: [&str; 13] = [
         "thin", "extralight", "ultralight", "light", "medium", "semibold", "demibold",
@@ -8202,6 +8229,9 @@ mod tests {
     #[test]
     fn settings_search_accepts_korean_aliases_and_multiple_terms() {
         assert!(category_matches(SettingsCat::Appearance, "폰트"));
+        for keyword in ["가변 글꼴 굵기", "줄 높이", "글자 간격", "대체 글꼴", "확장 테마 팔레트", "letter spacing"] {
+            assert!(category_matches(SettingsCat::Appearance, keyword), "{keyword}");
+        }
         assert!(category_matches(SettingsCat::Appearance, "기기 아이콘"));
         assert!(category_matches(SettingsCat::Appearance, "칸 여백"));
         assert!(category_matches(SettingsCat::Appearance, "마우스 초점"));

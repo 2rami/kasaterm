@@ -67,6 +67,9 @@ pub struct Shaper {
     /// Fonts that ship a designed italic (JetBrains Mono) read much
     /// cleaner than skew-synth which can clip ascenders at the cell edge.
     italic_faces: Vec<(FontData, u32)>,
+    bold_italic_faces: Vec<(FontData, u32)>,
+    synthesize_bold: bool,
+    synthesize_italic: bool,
     scale_ctx: ScaleContext,
     /// `cell_advance` 결과 캐시(size_px 비트 → advance). 이게 없으면 **공백을
     /// 그릴 때마다 'M' 을 통째로 래스터라이즈**한다 — 비트맵 Vec 할당까지 도는
@@ -190,6 +193,10 @@ fn outline_ink(ctx: &mut ScaleContext, data: &[u8], index: u32, ch: char, size: 
         .unwrap_or(0.0)
 }
 
+fn weight_coords(font: FontRef<'_>, weight: Option<f32>) -> Vec<swash::NormalizedCoord> {
+    weight.map_or_else(Vec::new, |weight| font.variations().normalized_coords([("wght", weight)]).collect())
+}
+
 impl Shaper {
     pub fn from_bytes(font_data: Vec<u8>, font_index: u32) -> Result<Self> {
         FontRef::from_index(&font_data, font_index as usize)
@@ -199,6 +206,9 @@ impl Shaper {
             text_faces: Default::default(),
             bold_faces: Vec::new(),
             italic_faces: Vec::new(),
+            bold_italic_faces: Vec::new(),
+            synthesize_bold: true,
+            synthesize_italic: true,
             scale_ctx: ScaleContext::new(),
             cell_adv: std::collections::HashMap::new(),
             variation_weight: None,
@@ -211,29 +221,28 @@ impl Shaper {
         self.cell_adv.clear();
     }
 
-    /// Register an OS-installed bold face that mirrors the regular face at
-    /// the same slot. When `rasterize` sees `bold=true` it'll route to
-    /// `bold_faces[i]` if non-empty, else fall back to synthesised
-    /// emboldening (rendering twice with a 1-px x-offset at draw time —
-    /// handled in the renderer caller, not here). Italic synthesises via
-    /// swash's shear transform inside `rasterize`.
-    pub fn set_bold_face_path(&mut self, idx: usize, path: &str, index: u32) {
-        let Some(data) = map_font(path, index) else { return };
-        while self.bold_faces.len() <= idx {
-            self.bold_faces.push((FontData::empty(), 0));
-        }
-        self.bold_faces[idx] = (data, index);
+    pub fn set_bold_face_path(&mut self, slot: usize, path: &str, index: u32) {
+        Self::set_style_face(&mut self.bold_faces, slot, path, index);
+        self.cjk_bold_embolden.clear();
     }
 
-    /// Register a real italic face for slot `idx`. Mirrors `set_bold_face_path`.
-    /// When present, italic cells render from this face instead of via swash
-    /// skew — JetBrains Mono / Cascadia Italic look much better than synthesis.
-    pub fn set_italic_face_path(&mut self, idx: usize, path: &str, index: u32) {
+    pub fn set_italic_face_path(&mut self, slot: usize, path: &str, index: u32) {
+        Self::set_style_face(&mut self.italic_faces, slot, path, index);
+    }
+
+    pub fn set_bold_italic_face_path(&mut self, slot: usize, path: &str, index: u32) {
+        Self::set_style_face(&mut self.bold_italic_faces, slot, path, index);
+    }
+
+    fn set_style_face(faces: &mut Vec<(FontData, u32)>, slot: usize, path: &str, index: u32) {
         let Some(data) = map_font(path, index) else { return };
-        while self.italic_faces.len() <= idx {
-            self.italic_faces.push((FontData::empty(), 0));
-        }
-        self.italic_faces[idx] = (data, index);
+        faces.resize_with(faces.len().max(slot + 1), || (FontData::empty(), 0));
+        faces[slot] = (data, index);
+    }
+
+    pub fn set_synthetic_styles(&mut self, bold: bool, italic: bool) {
+        self.synthesize_bold = bold;
+        self.synthesize_italic = italic;
     }
 
     pub fn from_path(path: &str, index: u32) -> Result<Self> {
@@ -243,6 +252,9 @@ impl Shaper {
             text_faces: Default::default(),
             bold_faces: Vec::new(),
             italic_faces: Vec::new(),
+            bold_italic_faces: Vec::new(),
+            synthesize_bold: true,
+            synthesize_italic: true,
             scale_ctx: ScaleContext::new(),
             cell_adv: std::collections::HashMap::new(),
             variation_weight: None,
@@ -314,8 +326,8 @@ impl Shaper {
         }
     }
 
-    fn accepts(&self, slot: usize, ch: char) -> bool {
-        !self.text_faces.contains(&slot)
+    fn accepts(text_faces: &std::collections::HashSet<usize>, slot: usize, ch: char) -> bool {
+        !text_faces.contains(&slot)
             || !matches!(ch as u32, 0xE000..=0xF8FF | 0xF0000..=0xFFFFD | 0x100000..=0x10FFFD)
     }
 
@@ -330,7 +342,7 @@ impl Shaper {
     #[allow(dead_code)]
     fn resolve(&self, ch: char) -> Option<(usize, u16)> {
         for i in 0..self.faces.len() {
-            if !self.accepts(i, ch) { continue; }
+            if !Self::accepts(&self.text_faces, i, ch) { continue; }
             let f = self.face(i);
             let gid = f.charmap().map(ch as u32);
             if gid != 0 {
@@ -367,11 +379,12 @@ impl Shaper {
     /// fallback chain to the first face that maps the codepoint.
     pub fn advance(&self, ch: char, size_px: f32) -> f32 {
         for i in 0..self.faces.len() {
-            if !self.accepts(i, ch) { continue; }
+            if !Self::accepts(&self.text_faces, i, ch) { continue; }
             let f = self.face(i);
             let gid = f.charmap().map(ch as u32);
             if gid != 0 {
-                return f.glyph_metrics(&[]).scale(size_px).advance_width(gid);
+                let weight = if i == 0 { self.variation_weight } else { None };
+                return f.glyph_metrics(&weight_coords(f, weight)).scale(size_px).advance_width(gid);
             }
         }
         size_px * 0.5
@@ -381,10 +394,7 @@ impl Shaper {
     /// 비다. 폰트를 섞을 때 크기를 맞추는 표준 방법이고, advance(칸 폭)로
     /// 맞추면 왜 안 되는지는 `rasterize_inner` 의 호출부 주석에 있다.
     /// cap height 가 없는 폰트는 x-height, 그것도 없으면 1.0 으로 물러선다.
-    fn cap_match(&self, font_data: &[u8], font_index: usize) -> f32 {
-        let Some(f) = FontRef::from_index(font_data, font_index) else {
-            return 1.0;
-        };
+    fn cap_match(&self, f: FontRef<'_>) -> f32 {
         // scale(1.0) = em 대비 비율. upm 이 다른 폰트끼리도 그대로 비교된다.
         let pick = |m: &swash::Metrics| {
             if m.cap_height > 0.0 {
@@ -413,7 +423,7 @@ impl Shaper {
     /// if metrics aren't available.
     pub fn line_height(&self, size_px: f32) -> f32 {
         let font = self.face(0);
-        let m = font.metrics(&[]).scale(size_px);
+        let m = font.metrics(&weight_coords(font, self.variation_weight)).scale(size_px);
         let lh = m.ascent + m.descent + m.leading;
         if lh > 0.0 {
             lh
@@ -477,12 +487,6 @@ impl Shaper {
         strength
     }
 
-    /// Style-aware variant. `bold=true` routes to the installed bold face
-    /// when one was registered via `set_bold_face_path`; otherwise falls
-    /// back to the regular face (no fake-bold here — the renderer can
-    /// double-draw with an x-offset for a cheap synthesised bold).
-    /// `italic=true` applies a 14° shear via swash's transform — D2Coding
-    /// has no italic variant on disk, so synthesise unconditionally.
     pub fn rasterize_styled(
         &mut self,
         ch: char,
@@ -510,76 +514,51 @@ impl Shaper {
         } else {
             0.0
         };
-        // Pick the most specific face we have for the (bold, italic)
-        // combo: bold_italic > italic > bold > regular. JetBrains Mono
-        // ships all four with matching metrics so they layer cleanly.
-        // `face_source`: 0 = regular, 1 = italic, 2 = bold. Italic is
-        // the only one that influences geometry, so its index gets the
-        // separate slot tracked in `from_italic_face`. Bold from real
-        // bold face → no synthesised dilation needed.
-        #[derive(Clone, Copy)]
-        enum FaceKind {
-            Regular,
-            Italic,
-            Bold,
-        }
-        let pick_face = |i: usize| -> (FaceKind, &[u8], u32) {
-            // bold + italic both flags → prefer italic_face if it carries
-            // its own bold weight (JetBrains BoldItalic landed there via
-            // set_italic_face_path of the BoldItalic file). For the simple
-            // setup we have, italic file is regular-italic — so for bold+
-            // italic we use bold face and skip italic (or skew on top).
-            if bold {
-                if let Some((b, fi)) = self.bold_faces.get(i)
-                    .filter(|(b, _)| !b.is_empty())
-                    .map(|(b, fi)| (b.as_slice(), *fi))
-                {
-                    return (FaceKind::Bold, b, fi);
-                }
+        // Try the requested style first, then the same family's partial matches.
+        // A style file can have less character coverage than its regular face.
+        let variation_weight = self.variation_weight;
+        let candidates: Vec<_> = self.faces.iter().enumerate().filter_map(|(slot, regular)| {
+            if !Self::accepts(&self.text_faces, slot, ch) {
+                return None;
             }
-            if italic {
-                if let Some((b, fi)) = self.italic_faces.get(i)
-                    .filter(|(b, _)| !b.is_empty())
-                    .map(|(b, fi)| (b.as_slice(), *fi))
-                {
-                    return (FaceKind::Italic, b, fi);
-                }
-            }
-            let (b, fi) = &self.faces[i];
-            (FaceKind::Regular, b.as_slice(), *fi)
-        };
-        let candidates: Vec<(usize, u16, f32, FaceKind)> = {
-            let mut v = Vec::new();
-            for i in 0..self.faces.len() {
-                if !self.accepts(i, ch) { continue; }
-                let (kind, bytes, fi) = pick_face(i);
-                if let Some(f) = FontRef::from_index(bytes, fi as usize) {
-                    let gid = f.charmap().map(ch as u32);
-                    if gid != 0 {
-                        let a = f.glyph_metrics(&[]).scale(size_px).advance_width(gid);
-                        v.push((i, gid, a, kind));
-                        continue;
-                    }
-                }
-                // Selected style face didn't cover this char; fall back to
-                // regular for the same slot before moving on to the next.
-                let f = self.face(i);
-                let gid = f.charmap().map(ch as u32);
-                if gid == 0 {
+            let variants = [
+                (bold && italic, self.bold_italic_faces.get(slot), true, true),
+                (bold, self.bold_faces.get(slot), true, false),
+                (italic, self.italic_faces.get(slot), false, true),
+                (true, Some(regular), false, false),
+            ];
+            for (enabled, face, designed_bold, designed_italic) in variants {
+                if !enabled {
                     continue;
                 }
-                let advance = f.glyph_metrics(&[]).scale(size_px).advance_width(gid);
-                v.push((i, gid, advance, FaceKind::Regular));
+                let Some((data, index)) = face else { continue };
+                let Some(font) = FontRef::from_index(data.as_slice(), *index as usize) else { continue };
+                let glyph = font.charmap().map(ch);
+                if glyph == 0 {
+                    continue;
+                }
+                let attrs = font.attributes();
+                let mut weight = if slot == 0 && !designed_bold { variation_weight } else { None };
+                if let Some(axis) = font.variations().find_by_tag(swash::tag_from_bytes(b"wght")) {
+                    let base = weight.unwrap_or_else(|| axis.default_value());
+                    if bold && !designed_bold && axis.max_value() > base {
+                        weight = Some((base + 250.0).max(700.0).min(axis.max_value()));
+                    }
+                }
+                let real_bold = designed_bold || attrs.weight().0 >= 700
+                    || (bold && weight.is_some_and(|w| w > variation_weight.unwrap_or(attrs.weight().0 as f32)));
+                let real_italic = designed_italic || attrs.style() != swash::Style::Normal;
+                let advance = font.glyph_metrics(&weight_coords(font, weight)).scale(size_px).advance_width(glyph);
+                return Some((slot, font, glyph, advance, weight, real_bold, real_italic));
             }
-            v
-        };
+            None
+        }).collect();
         if candidates.is_empty() {
             if std::env::var_os("KASATERM_FONT_DEBUG").is_some() {
                 eprintln!("[font] U+{:04X} → no face covers", ch as u32);
             }
             return None;
         }
-        let variation_weight = self.variation_weight;
         // Per-face size boost. Fallback faces (anything past index 0)
         // routinely design glyphs at a smaller fraction of the em
         // than monospace primaries — STIX Math's chevron lives at
@@ -587,7 +566,7 @@ impl Shaper {
         // chevron reads as "tiny" at the same size_px. Scale
         // fallback raster sizes up a bit so visible glyph areas
         // come out comparable.
-        for (face_idx, glyph_id, advance, kind) in candidates {
+        for (face_idx, font, glyph_id, advance, weight, real_bold, real_italic) in candidates {
             // Fallback faces get a 1.25× boost so small symbol/icon glyphs
             // read at a comparable size. The primary face and CJK/Hangul stay
             // at size_px. Caveat: a non-CJK glyph that's already cell-sized in
@@ -595,32 +574,7 @@ impl Shaper {
             // cell when boosted, so we re-render it un-boosted if the boosted
             // raster is wider than the advance — no bleed into the next cell.
             let boost = face_idx != 0 && !is_cjk_wide(ch);
-            // Borrow the face bytes (mmap-backed) instead of cloning — the
-            // closure below holds this immutable borrow of `self.faces` while
-            // `render_at` takes `&mut self.scale_ctx`; disjoint fields, so the
-            // borrow checker is fine and we never copy a font into the heap.
-            let (font_data, font_index): (&[u8], usize) = match kind {
-                FaceKind::Bold => {
-                    let (b, fi) = &self.bold_faces[face_idx];
-                    (b.as_slice(), *fi as usize)
-                }
-                FaceKind::Italic => {
-                    let (b, fi) = &self.italic_faces[face_idx];
-                    (b.as_slice(), *fi as usize)
-                }
-                FaceKind::Regular => {
-                    let (b, fi) = &self.faces[face_idx];
-                    (b.as_slice(), *fi as usize)
-                }
-            };
-            // Italic synthesis: if we wanted italic but landed on a
-            // non-italic face (Regular or Bold), apply a 10° skew. With
-            // a real Italic file we skip this. For bold+italic with
-            // only Bold registered, the skew composes over Bold so the
-            // glyph slants without losing weight.
-            let want_skew = italic
-                && !matches!(kind, FaceKind::Italic)
-                && !is_cjk_wide(ch);
+            let want_skew = italic && self.synthesize_italic && !real_italic && !is_cjk_wide(ch);
             let italic_skew = if want_skew {
                 Some(swash::zeno::Transform::skew(
                     swash::zeno::Angle::from_degrees(10.0),
@@ -637,7 +591,7 @@ impl Shaper {
             // bold 가 약해서(한글 1.12x) 팽창한 regular 보다도 얇았기 때문이다.
             // 라틴을 JetBrains 로 옮기면서 그 전제가 사라진다 — JetBrains Bold 는
             // 자체 굵기가 충분해 덧칠이 필요 없다. 그래서 게이팅을 되돌린다.
-            let want_dilate = bold && !matches!(kind, FaceKind::Bold);
+            let want_dilate = bold && self.synthesize_bold && !real_bold;
             // 폴백이 그리는 CJK 는 주 폰트의 **설계 크기**에 맞춘다(cap height 비).
             // 예전엔 "두 칸 폭 ÷ 글리프 advance" 로 맞췄는데, 그리드는 떨어져도
             // 글자가 통째로 부푼다 — JetBrains 칸 0.6em×2 ÷ D2Coding 한글 1.0em
@@ -646,7 +600,7 @@ impl Shaper {
             // 1.05배라 크기가 자연스럽다.
             // primary 가 직접 한글을 그리는 구성에서는 배율을 걸지 않는다.
             let cjk_fit = if is_cjk_wide(ch) && face_idx != 0 {
-                let cap = self.cap_match(font_data, font_index);
+                let cap = self.cap_match(font);
                 // 두 칸 폭에 딱 맞추는 배율. 여기선 목표가 아니라 **상한**이다 —
                 // 칸을 좁힌 구성(`KASATERM_CELL_TIGHTEN`)에선 cap 배율이 두 칸을
                 // 넘길 수 있는데, 그러면 한글이 옆 칸을 침범한다.
@@ -664,9 +618,9 @@ impl Shaper {
             // 흩어지고 「인」은 오히려 한 픽셀 작아지며 받침 획이 1px 로 얇아졌다(굵게가 보통과
             // 같아 보임). 탐침 세 글자로 맞추는 팽창은 이런 글자별 편차를 못 잡는다. 힌팅 없는
             // 윤곽은 설계 비율(×1.32~1.42)을 글자마다 지킨다. 보통 한글은 힌팅 그대로 둔다.
-            let cjk_bold = bold && face_idx != 0 && is_cjk_wide(ch);
+            let cjk_bold = bold && (real_bold || self.synthesize_bold) && face_idx != 0 && is_cjk_wide(ch);
             let hint = !cjk_bold;
-            let cjk_embolden = if cjk_bold {
+            let cjk_embolden = if cjk_bold && self.synthesize_bold {
                 Self::cjk_bold_embolden(
                     &mut self.cjk_bold_embolden,
                     &mut self.scale_ctx,
@@ -679,9 +633,8 @@ impl Shaper {
                 0.0
             };
             let render_at = |scale_ctx: &mut ScaleContext, face_size: f32, embolden: f32| {
-                let font = FontRef::from_index(font_data, font_index).unwrap();
                 let builder = scale_ctx.builder(font).size(face_size).hint(hint);
-                let mut scaler = if let Some(weight) = variation_weight {
+                let mut scaler = if let Some(weight) = weight {
                     builder.variations([("wght", weight)]).build()
                 } else {
                     builder.build()

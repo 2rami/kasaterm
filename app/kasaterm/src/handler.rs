@@ -3241,23 +3241,8 @@ impl ApplicationHandler<UserEvent> for App {
         // sRGB→DisplayP3 + root metal layer install). sugarloaf never
         // had the chrome UI ported across; keeping the branch in was
         // bloating the binary for no user-facing benefit.
-        let renderer = gpu::GpuRenderer::new_work_window(window.clone(), FONT_SIZE, self.window_glass)
-            .expect("GpuRenderer init");
-        self.cell = CellGeom {
-            w: renderer.cell_w,
-            h: renderer.cell_h,
-            baseline: 0.0,
-        };
-        let scale = window.scale_factor() as f32 * self.ui_zoom;
-        eprintln!(
-            "[startup] gpu renderer; cell_geom w={:.2} h={:.2} (scale={scale})",
-            self.cell.w, self.cell.h,
-        );
-        kasa_pty::set_cell_pixels(
-            (self.cell.w * scale).round() as u32,
-            (self.cell.h * scale).round() as u32,
-        );
-        self.gpu = Some(renderer);
+        self.gpu = Some(gpu::GpuRenderer::new_work_window(window.clone(), self.font_size, self.window_glass)
+            .expect("GpuRenderer init"));
         self.refresh_main_glass(window.has_focus());
         // 토스트 클릭을 받을 활성화기 — **알림이 배달되기 전에** 걸어야 하고, 눌렀을 때 올릴 창이 있어야 한다.
         #[cfg(windows)]
@@ -3285,13 +3270,13 @@ impl ApplicationHandler<UserEvent> for App {
                 let guess = crate::socket::guess_ui_zoom(logical_w);
                 if (guess - self.ui_zoom).abs() > 0.01 {
                     self.ui_zoom = guess;
-                    self.apply_effective_scale();
                     eprintln!(
                         "[startup] ui_zoom auto {guess:.2} (logical monitor width {logical_w:.0})"
                     );
                 }
             }
         }
+        self.apply_effective_scale();
         // Backend selection. Defaults to the Phase C direct-PTY path —
         // no tmux daemon, no `set -g focus-events` warnings inside
         // Claude Code, no kasaterm-cli's tmux quirks. KASATERM_BACKEND=tmux

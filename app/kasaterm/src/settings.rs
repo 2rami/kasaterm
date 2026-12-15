@@ -1329,6 +1329,19 @@ impl App {
             SettingsAction::TerminalFont(family) => {
                 self.native_onboarding_action(crate::native_onboarding::Action::Font(family));
             }
+            SettingsAction::TerminalText(change) => match change.save() {
+                Err(error) => self.set_toast(error),
+                Ok(text) => {
+                    if let Some(view) = self.settings_window.as_mut() {
+                        view.gpu.apply_terminal_text(text.clone());
+                    }
+                    if let Some(gpu) = self.gpu.as_mut() {
+                        gpu.apply_terminal_text(text);
+                    }
+                    self.apply_effective_scale();
+                    self.repaint_all();
+                }
+            },
             SettingsAction::MinContrast(label) => {
                 let v = theme::CONTRAST_PRESETS
                     .iter()
@@ -3327,6 +3340,9 @@ impl App {
                 .collect();
             let j = (i - n).min(15);
             arr[j] = serde_json::Value::String(hex);
+            if let Some(saved) = obj.get("ansi").and_then(|value| value.as_array()) {
+                arr.extend(saved.iter().skip(16).take(240).cloned());
+            }
             obj.insert("ansi".to_string(), serde_json::Value::Array(arr));
         }
         list[idx] = serde_json::Value::Object(obj);

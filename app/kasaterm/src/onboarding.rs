@@ -121,6 +121,8 @@ pub(crate) struct ImportSource {
     pub foreground: Option<String>,
     pub cursor: Option<String>,
     pub ansi16: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub ansi_extended: Vec<Option<String>>,
     /// `full` · `partial` · `unsupported` · `unavailable`.
     pub support: String,
     pub reason: Option<String>,
@@ -142,6 +144,7 @@ impl ImportSource {
             foreground: None,
             cursor: None,
             ansi16: Vec::new(),
+            ansi_extended: Vec::new(),
             support: if available { "unsupported" } else { "unavailable" }.to_string(),
             reason: Some(reason.to_string()),
         }
@@ -170,9 +173,14 @@ impl ImportSource {
 }
 
 #[derive(Debug, Clone)]
-struct FontChoice {
-    family: String,
-    path: PathBuf,
+pub(crate) struct FontChoice {
+    pub(crate) family: String,
+    pub(crate) path: PathBuf,
+    pub(crate) index: u32,
+    pub(crate) style: String,
+    pub(crate) weight: u16,
+    pub(crate) slanted: bool,
+    pub(crate) weight_axis: Option<(f32, f32, f32)>,
     /// 보통 굵기·바로 선 꼴 파일. 한 가족의 굵기·기울임 파일 가운데 이것을 대표로 고른다.
     upright: bool,
 }
@@ -211,12 +219,16 @@ fn likely_terminal_font(path: &Path) -> bool {
     ["mono", "code", "menlo", "consol", "cour", "lucon", "terminal", "d2coding", "cascadia", "hack", "fira", "iosevka", "sourcecode", "victor"].iter().any(|needle| k.contains(needle))
 }
 
-#[derive(Debug, PartialEq)]
+#[derive(Debug)]
 struct FontFace {
     family: String,
     upright: bool,
     /// 고정폭 표시(`post.isFixedPitch`). 파일 이름으로만 고르면 `ArialUnicode` 가 「code」로 끼었다.
     monospace: bool,
+    style: String,
+    weight: u16,
+    slanted: bool,
+    weight_axis: Option<(f32, f32, f32)>,
 }
 
 /// 고정폭 표시를 안 해 둔 고정폭 글꼴(가변 글꼴·옛 Courier)도 있어 좁은 글자와 넓은 글자의 폭을 직접 잰다.
@@ -233,9 +245,7 @@ fn even_advances(font: &swash::FontRef) -> bool {
 
 /// 글꼴 파일 안 이름표의 가족 이름과 꼴. 파일 이름(`consolab`·`AzeretMono-Italic-VariableFont_wght`)은
 /// 사람이 고를 이름이 아니고, 그것으로 고르면 굵기·기울임 파일마다 칩이 따로 생겼다.
-fn font_face(path: &Path) -> Option<FontFace> {
-    let data = std::fs::read(path).ok()?;
-    let font = swash::FontRef::from_index(&data, 0)?;
+fn font_face(font: swash::FontRef<'_>) -> Option<FontFace> {
     let strings = font.localized_strings();
     let family = [swash::StringId::TypographicFamily, swash::StringId::Family]
         .into_iter()
@@ -243,11 +253,73 @@ fn font_face(path: &Path) -> Option<FontFace> {
         .map(|name| name.to_string().trim().to_string())
         .filter(|name| !name.is_empty())?;
     let attributes = font.attributes();
+    let slanted = attributes.style() != swash::Style::Normal;
+    let weight = attributes.weight().0;
+    let style = [swash::StringId::TypographicSubFamily, swash::StringId::SubFamily]
+        .into_iter()
+        .find_map(|id| strings.find_by_id(id, Some("en")).or_else(|| strings.find_by_id(id, None)))
+        .map(|name| name.to_string())
+        .filter(|name| !name.is_empty())
+        .unwrap_or_else(|| attributes.weight().to_string());
+    let weight_axis = font.variations().find_by_tag(swash::tag_from_bytes(b"wght"))
+        .map(|axis| (axis.min_value(), axis.default_value(), axis.max_value()));
     Some(FontFace {
-        family,
-        upright: attributes.style() == swash::Style::Normal && attributes.weight() == swash::Weight::NORMAL,
+        family, style, weight, slanted, weight_axis,
+        upright: !slanted && weight == 400,
         monospace: font.metrics(&[]).is_monospace || even_advances(&font),
     })
+}
+
+fn font_file_faces(path: &Path, monospace_only: bool) -> Vec<FontChoice> {
+    let Some(path) = safe_font_path(path) else { return Vec::new() };
+    let Ok(data) = std::fs::read(&path) else { return Vec::new() };
+    let Some(fonts) = swash::FontDataRef::new(&data) else { return Vec::new() };
+    fonts.fonts().enumerate().filter_map(|(index, font)| {
+        let face = font_face(font)?;
+        if (monospace_only && !face.monospace) || face.family.starts_with('.') {
+            return None;
+        }
+        Some(FontChoice {
+            family: face.family, style: face.style, path: path.clone(), index: index as u32,
+            upright: face.upright, weight: face.weight, slanted: face.slanted, weight_axis: face.weight_axis,
+        })
+    }).collect()
+}
+
+pub(crate) fn terminal_font_faces(path: &Path, index: u32) -> Vec<FontChoice> {
+    let canonical = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+    let mut from_file = Vec::new();
+    let base = font_catalog().iter().find(|f| f.path == canonical && f.index == index).or_else(|| {
+        from_file = font_file_faces(&canonical, false);
+        from_file.iter().find(|f| f.index == index)
+    });
+    let Some(base) = base else { return Vec::new() };
+    let key = font_key(&base.family);
+    let mut faces = vec![base.clone()];
+    for face in from_file.iter().chain(font_catalog()) {
+        if font_key(&face.family) == key && !faces.iter().any(|old| old.style == face.style) {
+            faces.push(face.clone());
+        }
+    }
+    faces[1..].sort_by_key(|face| (face.slanted, face.weight));
+    faces
+}
+
+pub(crate) fn terminal_fallback_fonts() -> Vec<String> {
+    let mut names = font_families();
+    names.extend(ui_font_families());
+    names.sort_by_key(|name| name.to_lowercase());
+    names.dedup_by(|a, b| font_key(a) == font_key(b));
+    names
+}
+
+pub(crate) fn terminal_fallback_face(value: &str) -> Option<UiFontChoice> {
+    font_catalog().iter().find(|f| font_key(&f.family) == font_key(value)).map(|f| {
+        let bold = terminal_font_faces(&f.path, f.index).into_iter()
+            .find(|face| !face.slanted && face.weight == 700)
+            .map(|face| (face.path, face.index));
+        UiFontChoice { family: f.family.clone(), path: f.path.clone(), index: f.index, bold }
+    }).or_else(|| resolve_ui_font(value))
 }
 
 fn collect_fonts(dir: &Path, depth: usize, out: &mut Vec<FontChoice>) {
@@ -265,45 +337,17 @@ fn collect_fonts(dir: &Path, depth: usize, out: &mut Vec<FontChoice>) {
         if kind.is_dir() {
             collect_fonts(&path, depth - 1, out);
         } else if kind.is_file() && font_extension(&path) && likely_terminal_font(&path) {
-            // 이름이 점으로 시작하는 것은 macOS 가 숨겨 둔 시스템 전용 글꼴이다(`.SF NS Mono`).
-            match font_face(&path) {
-                Some(face) if !face.monospace || face.family.starts_with('.') => {}
-                Some(face) => out.push(FontChoice { family: face.family, path, upright: face.upright }),
-                None => out.push(FontChoice { family: font_label(&path), path, upright: true }),
-            }
+            out.extend(font_file_faces(&path, true));
         }
     }
 }
 
 fn build_font_catalog() -> Vec<FontChoice> {
     let mut out = Vec::new();
-    #[cfg(target_os = "macos")]
-    {
-        let home = kasa_socket::home_dir();
-        if let Some(home) = home {
-            collect_fonts(&home.join("Library/Fonts"), 3, &mut out);
-        }
-        for root in ["/Library/Fonts", "/System/Library/Fonts", "/System/Library/Fonts/Supplemental"] {
-            collect_fonts(Path::new(root), 3, &mut out);
-        }
+    for dir in font_dirs() {
+        collect_fonts(&dir, 4, &mut out);
     }
-    #[cfg(windows)]
-    {
-        if let Some(local) = std::env::var_os("LOCALAPPDATA") {
-            collect_fonts(&PathBuf::from(local).join("Microsoft/Windows/Fonts"), 2, &mut out);
-        }
-        collect_fonts(Path::new(r"C:\Windows\Fonts"), 2, &mut out);
-    }
-    #[cfg(not(any(target_os = "macos", windows)))]
-    {
-        if let Some(home) = crate::kasa_socket::home_dir() {
-            collect_fonts(&home.join(".local/share/fonts"), 3, &mut out);
-        }
-        collect_fonts(Path::new("/usr/share/fonts"), 4, &mut out);
-    }
-    out.retain(|f| safe_font_path(&f.path).is_some());
-    out.sort_by(|a, b| a.family.to_lowercase().cmp(&b.family.to_lowercase()).then(b.upright.cmp(&a.upright)));
-    out.dedup_by(|a, b| font_key(&a.family) == font_key(&b.family));
+    out.sort_by_key(|f| (font_key(&f.family), !f.upright, f.slanted, f.weight.abs_diff(400)));
     out
 }
 
@@ -522,7 +566,9 @@ pub(crate) fn ui_font_matches(a: &str, b: &str) -> bool {
 }
 
 pub(crate) fn font_families() -> Vec<String> {
-    font_catalog().iter().map(|f| f.family.clone()).collect()
+    let mut fonts: Vec<_> = font_catalog().iter().map(|f| f.family.clone()).collect();
+    fonts.dedup_by(|a, b| font_key(a) == font_key(b));
+    fonts
 }
 
 pub(crate) fn current_font_family() -> Option<String> {
@@ -531,19 +577,25 @@ pub(crate) fn current_font_family() -> Option<String> {
 
 pub(crate) fn apply_font_family(family: &str) -> Result<(), String> {
     let choice = resolve_font_family(family).ok_or_else(|| "설치된 폰트를 찾지 못했어요".to_string())?;
-    apply_font_choice(&choice.family, &choice.path)
+    apply_font_choice(&choice.family, &choice.path, choice.index)
 }
 
 pub(crate) fn apply_font_path(path: &str) -> Result<(), String> {
     let path = safe_font_path(Path::new(path)).ok_or_else(|| "읽을 수 있는 폰트 파일이 아니에요".to_string())?;
     let family = font_label(&path);
-    apply_font_choice(&family, &path)
+    apply_font_choice(&family, &path, 0)
 }
 
-fn apply_font_choice(family: &str, path: &Path) -> Result<(), String> {
+fn apply_font_choice(family: &str, path: &Path, index: u32) -> Result<(), String> {
     let previous = crate::socket::read_font_path();
-    crate::socket::write_settings_patch_atomic(&[("font_family", serde_json::json!(family)), ("font_path", serde_json::json!(path.to_string_lossy()))]).map_err(|e| e.to_string())?;
-    if previous.as_deref() != Some(path) {
+    let settings = crate::socket::read_settings();
+    let previous_index = settings["font_index"].as_u64().unwrap_or(0);
+    if previous.as_deref() != Some(path) || previous_index != u64::from(index) {
+        crate::socket::write_settings_patch_atomic(&[
+            ("font_family", serde_json::json!(family)), ("font_path", serde_json::json!(path.to_string_lossy())),
+            ("font_index", serde_json::json!(index)), ("font_style", serde_json::Value::Null),
+            ("font_weight", serde_json::Value::Null),
+        ]).map_err(|e| e.to_string())?;
         FONT_RESTART_REQUIRED.store(true, Ordering::Relaxed);
     }
     Ok(())
@@ -685,6 +737,7 @@ fn apple_terminal_source() -> ImportSource {
         foreground: color("TextColor"),
         cursor: color("CursorColor"),
         ansi16,
+        ansi_extended: Vec::new(),
         support: String::new(),
         reason: None,
     }
@@ -742,6 +795,7 @@ fn iterm_source() -> ImportSource {
         foreground: color("Foreground Color"),
         cursor: color("Cursor Color"),
         ansi16,
+        ansi_extended: Vec::new(),
         support: String::new(),
         reason: (picked.is_none() && first.is_some()).then(|| "기본 프로필 표식이 없어 첫 프로필을 읽었어요".to_string()),
     }
@@ -804,7 +858,10 @@ fn merge_profile_settings(current: &serde_json::Value, source: &ImportSource) ->
                 obj.insert(key.to_string(), serde_json::json!(value));
             }
         }
-        obj.insert("ansi".to_string(), serde_json::Value::Array(source.ansi16.iter().cloned().map(serde_json::Value::String).collect()));
+        let colors = source.ansi16.iter().cloned().map(serde_json::Value::String)
+            .chain(source.ansi_extended.iter().cloned().map(|color| serde_json::json!(color)))
+            .collect();
+        obj.insert("ansi".to_string(), serde_json::Value::Array(colors));
         let mut customs = crate::theme::custom_themes(current);
         if let Some(old) = customs.iter_mut().find(|e| crate::theme::custom_slug(e) == "terminal-import") {
             *old = entry;
@@ -824,6 +881,11 @@ fn merge_profile_settings(current: &serde_json::Value, source: &ImportSource) ->
         root.insert("font_family".to_string(), serde_json::json!(family));
     }
     if let Some(path) = source.font_path.as_deref().and_then(|p| safe_font_path(Path::new(p))) {
+        if root.get("font_path").and_then(|value| value.as_str()) != path.to_str() {
+            for key in ["font_index", "font_style", "font_weight"] {
+                root.remove(key);
+            }
+        }
         root.insert("font_path".to_string(), serde_json::json!(path.to_string_lossy()));
     }
     Ok(serde_json::Value::Object(root))
@@ -952,11 +1014,15 @@ mod tests {
     #[test]
     fn terminal_fonts_are_named_by_family_with_the_upright_file_first() {
         let dir = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../crates/kasa-gridview/assets/fonts"));
-        let face = |file: &str| font_face(&dir.join(file)).map(|f| (f.family, f.upright, f.monospace));
+        let read_face = |path: &Path| {
+            let data = std::fs::read(path).ok()?;
+            font_face(swash::FontRef::from_index(&data, 0)?)
+        };
+        let face = |file: &str| read_face(&dir.join(file)).map(|f| (f.family, f.upright, f.monospace));
         assert_eq!(face("D2Coding-Regular.ttf"), Some(("D2Coding".to_string(), true, true)));
         assert_eq!(face("D2Coding-Bold.ttf"), Some(("D2Coding".to_string(), false, true)));
         let sans = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/assets/fonts/NotoSansKR-Variable.ttf"));
-        assert_eq!(font_face(sans).map(|f| f.monospace), Some(false));
+        assert_eq!(read_face(sans).map(|f| f.monospace), Some(false));
         assert!(likely_terminal_font(Path::new(r"C:\Windows\Fonts\courbd.ttf")));
         assert!(likely_terminal_font(Path::new(r"C:\Windows\Fonts\lucon.ttf")));
     }
@@ -976,6 +1042,7 @@ mod tests {
             foreground: Some("#f0f4f8".to_string()),
             cursor: Some("#ffcc00".to_string()),
             ansi16: (0..16).map(|i| format!("#{i:02x}{i:02x}{i:02x}")).collect(),
+            ansi_extended: Vec::new(),
             support: "full".to_string(),
             reason: None,
         }

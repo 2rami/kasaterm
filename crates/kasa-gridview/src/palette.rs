@@ -1,6 +1,10 @@
 //! 셀 색을 화면 색으로 푸는 팔레트. 호스트가 테마에서 값을 채워 넘긴다 — 엔진은 테마를 모른다.
 
 use kasa_screen::{Cell, Color};
+use std::collections::HashMap;
+use std::sync::Arc;
+
+pub type ExtendedAnsi = [Option<[u8; 3]>; 240];
 
 /// 선택 영역 띠. 커서와 달리 테마를 따르지 않는 차분한 파랑.
 pub const SELECTION: [u8; 4] = [49, 99, 139, 0x99];
@@ -8,10 +12,13 @@ pub const SELECTION: [u8; 4] = [49, 99, 139, 0x99];
 pub const GHOST_FG: [u8; 4] = [120, 132, 148, 0xff];
 
 /// 셀 색을 풀 때 쓰는 값 전부. 프레임마다 테마에서 새로 채워도 될 만큼 작다.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Palette {
     /// ANSI 0~15. 16~231 은 xterm 6×6×6 큐브, 232~255 는 회색 24단으로 계산한다.
     pub ansi16: [[u8; 3]; 16],
+    pub ansi_extended: Option<Arc<ExtendedAnsi>>,
+    pub force_theme_fg: bool,
+    pub bold_bright: bool,
     /// `Color::Default` 전경.
     pub fg: [u8; 4],
     /// `Color::Default` 배경이자 칸 바탕.
@@ -31,6 +38,9 @@ impl Default for Palette {
                 [0x66, 0x66, 0x66], [0xD5, 0x4E, 0x53], [0xB9, 0xCA, 0x4A], [0xE7, 0xC5, 0x47],
                 [0x7A, 0xA6, 0xDA], [0xC3, 0x97, 0xD8], [0x70, 0xC0, 0xB1], [0xEA, 0xEA, 0xEA],
             ],
+            ansi_extended: None,
+            force_theme_fg: false,
+            bold_bright: false,
             fg: [255, 255, 255, 255],
             bg: [37, 44, 53, 255],
             cursor: [90, 140, 230, 255],
@@ -42,6 +52,9 @@ impl Default for Palette {
 impl Palette {
     /// ANSI 256색 표. 0~15 만 팔레트에서, 나머지는 계산한다(표를 안 만든다).
     pub fn ansi_color(&self, i: u8) -> [u8; 3] {
+        if let Some(color) = self.extended_color(i) {
+            return color;
+        }
         match i {
             0..=15 => self.ansi16[i as usize],
             16..=231 => {
@@ -67,32 +80,53 @@ impl Palette {
         }
     }
 
-    /// 셀 전경색 — tmux `window-style fg=<색>` 등가 칸 틴트 지원. `dfg` 가 이 칸의
-    /// 「기본 전경색」: 기본 전경을 쓰는 셀만 이 색이 되고, 명시 색(ANSI 16/256/
-    /// truecolor) 셀은 그대로다. inverse 셀의 dim 혼합에 쓰이는 fg 참조도 같은 규칙 —
-    /// tmux 와 같이 reverse 도 틴트를 따른다. 틴트 없는 칸은 `self.fg` 를 넘긴다.
-    pub fn cell_fg_with(&self, cell: &Cell, dfg: [u8; 4]) -> [u8; 4] {
-        let mut fg = self.color_to_rgba(&cell.fg, dfg);
-        if cell.inverse {
-            fg = self.color_to_rgba(&cell.bg, self.bg);
+    fn extended_color(&self, i: u8) -> Option<[u8; 3]> {
+        self.ansi_extended.as_ref()?.get(usize::from(i.checked_sub(16)?)).copied().flatten()
+    }
+
+    fn nearest_theme_color(&self, rgb: [u8; 3]) -> [u8; 3] {
+        let distance = |candidate: &[u8; 3]| -> u32 {
+            let squared = |i: usize| u32::from(rgb[i].abs_diff(candidate[i])).pow(2);
+            3 * squared(0) + 6 * squared(1) + squared(2)
+        };
+        self.ansi16.iter().copied()
+            .chain(self.ansi_extended.iter().flat_map(|colors| colors.iter().flatten().copied()))
+            .min_by_key(distance)
+            .unwrap_or(rgb)
+    }
+
+    pub fn cell_fg_with(&self, cell: &Cell, default_fg: [u8; 4]) -> [u8; 4] {
+        self.cell_fg_cached(cell, default_fg, &mut HashMap::new())
+    }
+
+    /// Apply the display's foreground policy after inverse resolves which color is ink.
+    pub(crate) fn cell_fg_cached(
+        &self, cell: &Cell, default_fg: [u8; 4], mapped: &mut HashMap<[u8; 3], [u8; 3]>,
+    ) -> [u8; 4] {
+        let (color, default) = if cell.inverse { (&cell.bg, self.bg) } else { (&cell.fg, default_fg) };
+        let explicit = matches!(color, Color::Rgb(..))
+            || matches!(color, Color::Idx(i) if *i >= 16 && self.extended_color(*i).is_none());
+        let mut fg = match *color {
+            Color::Idx(i @ 0..=7) if self.bold_bright && cell.bold && !cell.dim && !cell.inverse => {
+                self.color_to_rgba(&Color::Idx(i + 8), default)
+            }
+            _ => self.color_to_rgba(color, default),
+        };
+        if explicit && self.force_theme_fg {
+            let rgb = [fg[0], fg[1], fg[2]];
+            let [r, g, b] = *mapped.entry(rgb).or_insert_with(|| self.nearest_theme_color(rgb));
+            fg = [r, g, b, fg[3]];
         }
-        // SGR 2(흐림). Claude Code 가 자동완성 유령 글자에 쓴다 — 없으면 제안이 확정 입력처럼
-        // 읽힌다. 바탕 쪽으로 55% 섞어 읽히되 뒤로 물러나게.
+        let bg = self.cell_bg_with(cell, default_fg);
         if cell.dim {
-            let bg = if cell.inverse {
-                self.color_to_rgba(&cell.fg, dfg)
-            } else {
-                self.color_to_rgba(&cell.bg, self.bg)
-            };
             let t = 0.55_f32;
             for i in 0..3 {
                 fg[i] = (fg[i] as f32 * (1.0 - t) + bg[i] as f32 * t).round() as u8;
             }
-            // 흐림은 물러나겠다는 뜻이다. 대비 하한으로 다시 끌어올리면 앱이 그은 구분이 지워진다.
             return fg;
         }
-        if names_own_color(if cell.inverse { &cell.bg } else { &cell.fg }) {
-            fg = enforce_contrast_at(fg, self.cell_bg_with(cell, dfg), self.min_contrast);
+        if explicit || (self.force_theme_fg && matches!(color, Color::Idx(i) if *i >= 16)) {
+            fg = enforce_contrast_at(fg, bg, self.min_contrast);
         }
         fg
     }
@@ -105,16 +139,6 @@ impl Palette {
             bg = self.color_to_rgba(&cell.fg, dfg);
         }
         bg
-    }
-}
-
-/// 셀이 테마가 정하는 색을 물려받지 않고 스스로 고른 색인지. 그런 색만 대비 하한을 건다 —
-/// `Default` 는 테마의 전경이고 ANSI 0~15 는 팔레트마다 다시 칠해지므로 이미 읽히게 정해져 있다.
-fn names_own_color(c: &Color) -> bool {
-    match c {
-        Color::Default => false,
-        Color::Idx(i) => *i >= 16,
-        Color::Rgb(..) => true,
     }
 }
 
@@ -232,6 +256,32 @@ mod source_palette_tests {
     }
 
     const LATTE: SourcePalette = SourcePalette { bg: [0xef, 0xf1, 0xf5], fg: [0x4c, 0x4f, 0x69] };
+
+    #[test]
+    fn extended_theme_slots_override_only_their_own_indices() {
+        let mut palette = Palette::default();
+        let standard = palette.ansi_color(99);
+        let mut extended = [None; 240];
+        extended[99 - 16] = Some([12, 34, 56]);
+        palette.ansi_extended = Some(Arc::new(extended));
+        assert_ne!(standard, palette.ansi_color(99));
+        assert_eq!(palette.ansi_color(99), [12, 34, 56]);
+        assert_eq!(palette.ansi_color(100), Palette::default().ansi_color(100));
+    }
+
+    #[test]
+    fn bold_bright_and_theme_remapping_only_style_ink() {
+        let palette = Palette { bold_bright: true, force_theme_fg: true, min_contrast: 1.0, ..Palette::default() };
+        let indexed = Cell { bold: true, ..cell(Color::Idx(1), Color::Idx(1)) };
+        assert_eq!(&palette.cell_fg_with(&indexed, palette.fg)[..3], &palette.ansi16[9]);
+        assert_eq!(&palette.cell_bg_with(&indexed, palette.fg)[..3], &palette.ansi16[1]);
+
+        let [r, g, b] = palette.ansi16[5];
+        let rgb = Color::Rgb(r, g, b.saturating_sub(1));
+        let explicit = cell(rgb.clone(), rgb);
+        assert_eq!(palette.cell_fg_with(&explicit, palette.fg), [r, g, b, 255]);
+        assert_eq!(palette.cell_bg_with(&explicit, palette.fg), [r, g, b.saturating_sub(1), 255]);
+    }
 
     #[test]
     fn queued_chip_from_light_host_falls_back_to_viewer_colors() {
