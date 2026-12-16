@@ -1639,12 +1639,22 @@ impl App {
         let sidebar_shown = self.tabs_on_top || self.tab_strip_w() > 0.0;
         // 시저는 픽셀만 자른다. 잘려 안 보이는 부분이 눌리지 않도록 여기서 세로로
         // 교집합을 낸다 — 가로 탭 모드는 띠가 따로라 그대로 둔다.
+        // 접는 중인 것은 그림만 가라앉고 누를 수 없다 — 사라지는 방을 눌러 그 방이 열리면 안 된다.
+        // 펴는 중이면 묶음 경계 안에 들어온 만큼만 눌린다.
+        let local_gone = self.sidebar_local_device_collapsed();
+        let local_fold = crate::sidebar_navigation::local_fold(&self.info.navigation, tab_strip_w).map(|(r, _)| r);
         let clip_y = |r: (f32, f32, f32, f32)| -> Option<(f32, f32, f32, f32)> {
             if self.tabs_on_top {
                 return Some(r);
             }
-            let y0 = r.1.max(sb_view.0);
-            let y1 = (r.1 + r.3).min(sb_view.0 + sb_view.1);
+            if local_gone {
+                return None;
+            }
+            let (top, bottom) = local_fold.map_or((sb_view.0, sb_view.0 + sb_view.1), |f| {
+                (sb_view.0.max(f.1), (sb_view.0 + sb_view.1).min(f.1 + f.3))
+            });
+            let y0 = r.1.max(top);
+            let y1 = (r.1 + r.3).min(bottom);
             (y1 > y0).then_some((r.0, y0, r.2, y1 - y0))
         };
         self.window_tab_rects = if sidebar_shown {
@@ -1661,6 +1671,9 @@ impl App {
         // 누르기 쉬운 쪽이 이긴다.
         // 카드 안 것은 카드 경계로도 자른다 — 접히는 카드 밖으로 나간 줄이 다음 방 자리에서 눌리지 않게.
         let card_y = |i: usize, r: (f32, f32, f32, f32)| -> Option<(f32, f32, f32, f32)> {
+            if self.collapsed_windows.contains(&i) {
+                return None;
+            }
             let r = clip_y(r)?;
             let Some((_, card)) = sb_tabs.iter().find(|(w, _)| *w == i) else { return Some(r) };
             if self.tabs_on_top {

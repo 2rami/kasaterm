@@ -909,6 +909,9 @@ fn draw_rows(
             let open = ctx.glide.scalar(&format!("nav-open:{key}"), if collapsed { 0.0 } else { 1.0 });
             g.push_clip(card.0, card.1, card.2, card.3);
             let body_mark = g.chrome_mark();
+            // 접는 중인 몸통은 그림만 남고 누를 수 없다.
+            let mut gone = Vec::new();
+            let hits: &mut Vec<(Action, Rect)> = if collapsed { &mut gone } else { hits };
             if listed {
                 // 목록 보기 — 배치도 자리에 학생 줄(본기기 목록 줄과 같은 기하·같은 순서).
                 let mut rows: Vec<(crate::sidebar_pulse::RowStudent, &Vec<&state::MachinesColRow>)> =
@@ -1108,7 +1111,14 @@ pub(crate) fn draw(g: &mut gpu::GpuRenderer, info: &mut state::InfoState, cursor
             let open = devices::reveal(glide, collapsed_devices, &machine.label);
             if open < 1.0 { g.push_clip(visible.0, visible.1, visible.2, visible.3); }
             let mark = g.chrome_mark();
-            draw_rows(g, hits, room_cards, &ctx, machine, cursor, width, visible, visible.1 - body.1);
+            // 접는 중인 기기의 방은 그림만 남고 누를 수 없다(손잡이도 안 선다).
+            if collapsed_devices.contains(&machine.label) {
+                let grips = room_cards.grip_mark();
+                draw_rows(g, &mut Vec::new(), room_cards, &ctx, machine, cursor, width, visible, visible.1 - body.1);
+                room_cards.drop_grips_since(grips);
+            } else {
+                draw_rows(g, hits, room_cards, &ctx, machine, cursor, width, visible, visible.1 - body.1);
+            }
             if open < 1.0 {
                 g.fade_since(mark, crate::motion::smooth(open));
                 g.pop_clip();

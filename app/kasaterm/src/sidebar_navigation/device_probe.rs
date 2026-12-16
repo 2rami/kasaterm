@@ -43,7 +43,8 @@ impl App {
         });
         let head = |app: &Self, label: &str| app.info.navigation.device_heads.iter()
             .find(|(key, _)| key == label).map(|(_, r)| (r.0 + r.2 / 2.0, r.1 + r.3 / 2.0));
-        let click = |app: &mut Self, label: &str| {
+        // 누른 장면만 그린다 — 접히기 시작한 순간의 클릭 영역을 볼 때.
+        let press = |app: &mut Self, label: &str| {
             if let Some(point) = head(app, label) {
                 move_to(app, point);
                 button(app, ElementState::Pressed);
@@ -52,6 +53,11 @@ impl App {
                 app.render_frame();
                 true
             } else { false }
+        };
+        let click = |app: &mut Self, label: &str| {
+            let pressed = press(app, label);
+            app.settle_sidebar_motion();
+            pressed
         };
         let order = |app: &Self| app.info.navigation.device_sections.iter().map(|s| s.key.clone()).collect::<Vec<_>>();
         let mut checks = serde_json::Map::new();
@@ -94,9 +100,14 @@ impl App {
             self.chrome_dirty = true;
             self.render_frame();
             check("remote_before_local", order(self) == [B, "", A]);
-            check("remote_collapsed_by_header", click(self, B) && self.info.navigation.collapsed_devices.contains(B));
-            check("local_collapsed_by_header", click(self, "") && self.sidebar_local_device_collapsed());
+            // 접히는 동안 그림은 남지만, 누른 장면부터 그 방들은 안 눌린다.
+            check("remote_collapsed_by_header", press(self, B) && self.info.navigation.collapsed_devices.contains(B));
+            check("folding_remote_takes_no_clicks", !self.info.navigation.hits.iter()
+                .any(|(a, _)| matches!(a, Action::Open { label, .. } if label == B)));
+            self.settle_sidebar_motion();
+            check("local_collapsed_by_header", press(self, "") && self.sidebar_local_device_collapsed());
             check("local_room_hits_hidden", self.window_tab_rects.is_empty());
+            self.settle_sidebar_motion();
             check("other_device_collapsed", click(self, A) && self.info.navigation.collapsed_devices.contains(A));
             check("remote_room_hits_hidden", !self.info.navigation.hits.iter().any(|(a, _)| matches!(a, Action::Open { .. })));
         } else if stage == 3 {

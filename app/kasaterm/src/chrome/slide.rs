@@ -23,6 +23,17 @@ impl App {
         self.sidebar_slide.is_some() || self.info.navigation.glide.moving()
     }
 
+    /// 사이드바 움직임이 다 가라앉을 때까지(최대 1초) 장면을 그린다. 검증 리그가 사람처럼 접히고 펴진 뒤의 자리를
+    /// 보고 다음을 누르게 한다 — 접히는 중에는 아래 머리가 아직 화면 밖일 수 있다.
+    pub(crate) fn settle_sidebar_motion(&mut self) {
+        let until = Instant::now() + Duration::from_secs(1);
+        while self.motion_running() && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(8));
+            self.chrome_dirty = true;
+            self.render_frame();
+        }
+    }
+
     /// 사이드바가 펴진 정도 — 0 닫힘, 1 열림. 미끄러지는 중이면 그 사이.
     pub(crate) fn sidebar_open_k(&self) -> f32 {
         match self.sidebar_slide {
