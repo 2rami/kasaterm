@@ -3684,7 +3684,19 @@ impl App {
             if let Some((x, y)) = point.strip_prefix("right:@").and_then(|p| p.split_once(','))
                 .and_then(|(x, y)| Some((x.trim().parse::<f32>().ok()?, y.trim().parse::<f32>().ok()?)))
             {
-                self.native_mouse(&[(5, x, y), (3, x, y), (4, x, y)], 0);
+                // 이동·누름·뗌을 winit 이벤트로 바로 준다. `mouseEventWithType:` 으로 만든 오른쪽 누름은 buttonNumber 가
+                // 0 이라 winit 이 왼쪽 클릭으로 읽고, AppKit 이동은 다음 틱에 와서 누름이 옛 커서 자리에 떨어진다 —
+                // 메뉴 대신 그 자리를 눌러 기기 머리가 접혔다(2026-12-16).
+                self.native_mouse(&[(5, x, y)], 0);
+                if let Some(id) = self.window.as_ref().map(|w| w.id()) {
+                    let scale = self.effective_scale() as f64;
+                    let position = winit::dpi::PhysicalPosition::new(x as f64 * scale, y as f64 * scale);
+                    self.window_event(event_loop, id, WindowEvent::CursorMoved { device_id: DeviceId::dummy(), position });
+                    for state in [ElementState::Pressed, ElementState::Released] {
+                        self.window_event(event_loop, id, WindowEvent::MouseInput { device_id: DeviceId::dummy(), state, button: MouseButton::Right });
+                    }
+                }
+                eprintln!("[autoclicks] {i}: right ({x:.0},{y:.0})");
                 return;
             }
             // `opt:`·`shift:`·`cmd:` 은 그 수정키를 쥔 채 누른다(AppKit 깃발 — winit 이 누름에서 수정키를 갱신한다).

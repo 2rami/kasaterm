@@ -148,7 +148,8 @@ kasaterm-cli tell --raw "%N" "claude --resume <sid> --model '<model>' --effort '
    진입 뒤 500ms 전후의 시각을 쉼표로 지정해 비교한다.
    `resize:1183,681`은 격리 창의 논리 너비와 높이를 바꿔 운영체제의 창 크기 이벤트를 검증한다.
    `focus:main`은 OS 키 창을 바꾸지 않고 리그의 본창에 포커스 이벤트를 주입한다. 마우스를 따라 칸 초점이 이동하는지 볼 때 먼저 건다.
-   `right:@x,y`는 같은 AppKit 경로로 우클릭 메뉴를 연다. 방 이름 변경 등 메뉴 진입은 실제 창 캡처에서 잰 좌표로 검사한다.
+   `right:@x,y`는 winit 커서 이동·오른쪽 누름·뗌을 바로 넣어 우클릭 메뉴를 연다 — `mouseEventWithType:`로 만든 오른쪽 누름은
+   버튼 번호가 0이라 winit이 왼쪽 클릭으로 읽고, AppKit 이동은 다음 틱에 와 누름이 옛 커서 자리에 떨어졌다(2026-12-16 기기 머리가 메뉴 대신 접혔다). 방 이름 변경 등 메뉴 진입은 실제 창 캡처에서 잰 좌표로 검사한다.
    **키**는 `KASATERM_AUTOKEYS="9000:text:hello;9500:alt+left;10000:cmd+c"`(앱 시작 기준 ms, `shift`·`ctrl`·`alt`·`cmd` +
    `left`·`right`·`up`·`down`·`home`·`end`·`backspace`·`enter`·`esc`·글자) — 같은 AppKit 길로 `forward_key` 까지 탄다.
    `drop:<경로>|<경로>` 는 파일을 놓은 것과 같은 `drop_file` 길이다(Finder 끌기 세션은 아니다). `cmd+v` 는 검증 실행에서
