@@ -4,7 +4,7 @@ mod probe;
 
 const MIN_HEIGHT: f32 = 46.0;
 const MAX_HEIGHT: f32 = 960.0;
-const HIDDEN_ROW: f32 = 32.0;
+pub(super) const HIDDEN_ROW: f32 = 32.0;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum RoomId {
@@ -19,6 +19,9 @@ struct Preferences {
     local_hidden: BTreeSet<usize>,
     remote_heights: BTreeMap<String, f32>,
     remote_hidden: BTreeSet<String>,
+    /// 다른 기기 칸 숨김 — `cell_key`(기기·원본 surface_key). 이 기기 칸 숨기기와 달리 사이드바에서만 치운다:
+    /// 칸은 원본 기기의 배치에 있고, 보기 창에서 빼면 거울 연결을 놓게 된다.
+    remote_hidden_cells: BTreeSet<String>,
 }
 
 impl Preferences {
@@ -40,6 +43,13 @@ impl Preferences {
 pub(super) struct HiddenRoom {
     pub(super) id: RoomId,
     pub(super) name: String,
+}
+
+/// 「숨긴 방 N」·「숨긴 기기 N」을 펼친 줄 하나 — 누르면 다시 보인다.
+pub(super) struct HiddenEntry {
+    pub(super) name: String,
+    pub(super) icon: Option<String>,
+    pub(super) action: Action,
 }
 
 #[derive(Clone)]
@@ -87,6 +97,12 @@ impl RoomCards {
             RoomId::Remote(key) => if let Some(h) = height { self.prefs.remote_heights.insert(key, h); } else { self.prefs.remote_heights.remove(&key); },
         }
     }
+    pub(super) fn cell_hidden(&self, key: &str) -> bool {
+        self.prefs.remote_hidden_cells.contains(key)
+    }
+    pub(super) fn hidden_cells(&self) -> &BTreeSet<String> {
+        &self.prefs.remote_hidden_cells
+    }
     pub(super) fn hidden_height(&self, label: &str, count: usize) -> f32 {
         if count == 0 { 0.0 } else { HIDDEN_ROW * (1 + if self.open.contains(label) { count } else { 0 }) as f32 }
     }
@@ -109,28 +125,40 @@ pub(super) fn remote_hidden(machine: &state::MachinesColMachine, cards: &RoomCar
 pub(super) fn draw_hidden(g: &mut gpu::GpuRenderer, hits: &mut Vec<(Action, Rect)>, cards: &RoomCards,
     label: &str, rows: &[HiddenRoom], cursor: (f32, f32), width: f32, y: f32, view: Rect) -> f32 {
     if rows.is_empty() { return 0.0; }
-    let open = cards.open.contains(label);
+    let entries: Vec<HiddenEntry> = rows.iter().map(|row| HiddenEntry {
+        name: row.name.clone(), icon: None, action: Action::ShowHiddenRoom(row.id.clone()),
+    }).collect();
+    draw_hidden_list(g, hits, &format!("숨긴 방 {}", rows.len()), cards.open.contains(label),
+        Action::HiddenRooms(label.to_string()), &entries, cursor, width, y, view);
+    cards.hidden_height(label, rows.len())
+}
+
+/// 숨긴 것을 모아 두는 흐린 접이 줄 — 머리를 누르면 펼치고, 펼친 줄을 누르면 다시 보인다.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn draw_hidden_list(g: &mut gpu::GpuRenderer, hits: &mut Vec<(Action, Rect)>, title: &str, open: bool,
+    toggle: Action, entries: &[HiddenEntry], cursor: (f32, f32), width: f32, y: f32, view: Rect) {
     let head = (8.0, y, (width - 16.0).max(0.0), HIDDEN_ROW);
     g.queue_icon("folder", 14.0, y + 9.0, 14.0, theme::text_mute());
-    text(g, &format!("숨긴 방 {}", rows.len()), 36.0, y + 9.0, width - 66.0, 11.0, theme::text_dim(), false);
+    text(g, title, 36.0, y + 9.0, width - 66.0, 11.0, theme::text_dim(), false);
     g.queue_icon(if open { "chevron-down" } else { "chevron-right" }, width - 26.0, y + 10.0, 12.0, theme::text_mute());
     if let Some(rect) = clipped(head, view) {
         g.hover_pointer |= hit(cursor, rect);
-        hits.push((Action::HiddenRooms(label.to_string()), rect));
+        hits.push((toggle, rect));
     }
-    if open {
-        for (n, row) in rows.iter().enumerate() {
-            let rect = (16.0, y + HIDDEN_ROW * (n + 1) as f32, (width - 32.0).max(0.0), HIDDEN_ROW);
-            if let Some(visible) = clipped(rect, view) {
-                if hit(cursor, visible) { g.rect(rect.0, rect.1, rect.2, rect.3, theme::surface_hover()); }
-                g.hover_pointer |= hit(cursor, visible);
-                text(g, &row.name, rect.0 + 6.0, rect.1 + 9.0, rect.2 - 36.0, 11.5, theme::text(), false);
-                g.queue_icon("undo-2", rect.0 + rect.2 - 22.0, rect.1 + 9.0, 14.0, theme::text_dim());
-                hits.push((Action::ShowHiddenRoom(row.id.clone()), visible));
-            }
-        }
+    if !open { return; }
+    for (n, entry) in entries.iter().enumerate() {
+        let rect = (16.0, y + HIDDEN_ROW * (n + 1) as f32, (width - 32.0).max(0.0), HIDDEN_ROW);
+        let Some(visible) = clipped(rect, view) else { continue };
+        if hit(cursor, visible) { g.rect(rect.0, rect.1, rect.2, rect.3, theme::surface_hover()); }
+        g.hover_pointer |= hit(cursor, visible);
+        let name_x = if let Some(icon) = &entry.icon {
+            g.queue_icon(icon, rect.0 + 6.0, rect.1 + 9.0, 14.0, theme::text_dim());
+            rect.0 + 26.0
+        } else { rect.0 + 6.0 };
+        text(g, &entry.name, name_x, rect.1 + 9.0, rect.0 + rect.2 - 30.0 - name_x, 11.5, theme::text(), false);
+        g.queue_icon("undo-2", rect.0 + rect.2 - 22.0, rect.1 + 9.0, 14.0, theme::text_dim());
+        hits.push((entry.action.clone(), visible));
     }
-    cards.hidden_height(label, rows.len())
 }
 
 pub(crate) fn draw_grips(g: &mut gpu::GpuRenderer, info: &state::InfoState, cursor: (f32, f32)) {
@@ -176,6 +204,11 @@ impl App {
             RoomId::Local(i) => { self.info.navigation.room_cards.prefs.local_hidden.remove(&i); }
             RoomId::Remote(key) => { self.info.navigation.room_cards.prefs.remote_hidden.remove(&key); }
         }
+        self.sidebar_room_cards_changed();
+    }
+    pub(super) fn set_remote_cell_hidden(&mut self, key: String, hidden: bool) {
+        let cells = &mut self.info.navigation.room_cards.prefs.remote_hidden_cells;
+        if hidden { cells.insert(key); } else { cells.remove(&key); }
         self.sidebar_room_cards_changed();
     }
     pub(crate) fn reset_sidebar_room_height(&mut self, room: RoomId) {
@@ -264,10 +297,53 @@ mod tests {
         p.remap(|i| [Some(1), None, Some(0)].get(i).copied().flatten());
         assert_eq!(p.local_heights, [(0, 360.0), (1, 200.0)].into());
         assert_eq!(p.local_hidden, [1].into());
+        p.remote_hidden_cells.insert("cell".into());
+        p.remap(|i| Some(i));
+        assert_eq!(p.remote_hidden_cells, ["cell".to_string()].into());
         let restored: Preferences = serde_json::from_value(serde_json::to_value(&p).unwrap()).unwrap();
         assert_eq!(restored.remote_hidden, ["remote".to_string()].into());
+        assert_eq!(restored.remote_hidden_cells, p.remote_hidden_cells);
         assert_eq!(restored.local_hidden, p.local_hidden);
     }
+    fn peer(cells: &[(&str, Option<&str>)]) -> state::MachinesColMachine {
+        let mut m = super::super::device_probe::fixture("peer", cells.len());
+        for (row, (id, key)) in m.remote.iter_mut().zip(cells) {
+            row.remote_id = id.to_string();
+            row.surface_key = key.map(str::to_string);
+            row.window = Some(0);
+            row.room = "A".into();
+        }
+        m
+    }
+
+    #[test]
+    fn a_hidden_remote_cell_becomes_a_tail_row_and_the_scroll_height_follows() {
+        let m = peer(&[("%1", Some("k1")), ("%2", Some("k2"))]);
+        let metrics = crate::chrome::SidebarMetrics::new(crate::SIDEBAR_W);
+        let none = std::collections::HashSet::new();
+        let mut cards = RoomCards::default();
+        let before = content_height(&m, &none, &Default::default(), crate::SIDEBAR_W, &cards, &crate::motion::Glide::default());
+        cards.prefs.remote_hidden_cells.insert(cell_key("peer", &m.remote[0]));
+        let list = rows(&m);
+        let (shown, tucked) = split_decks("peer", &list, &cards);
+        assert_eq!((shown[0][0].remote_id.as_str(), tucked[0][0].remote_id.as_str()), ("%2", "%1"));
+        let after = content_height(&m, &none, &Default::default(), crate::SIDEBAR_W, &cards, &crate::motion::Glide::default());
+        assert_eq!(after - before, metrics.body_h(1, false) + metrics.retained_h() - metrics.body_h(2, false));
+        let id = RoomId::Remote(room_key("peer", Some(0), "A"));
+        assert_eq!(card_body(crate::SIDEBAR_W, 0, 2, false, &id, &cards), (0.0, 2.0 * metrics.retained_h()));
+        assert_eq!(deck_cell_key(&m, "%1"), Some(cell_key("peer", &m.remote[0])));
+    }
+
+    #[test]
+    fn remote_cell_keys_follow_the_source_surface_not_a_reused_pane_number() {
+        let old = peer(&[("%3", Some("old"))]);
+        let new = peer(&[("%3", Some("new"))]);
+        let legacy = peer(&[("%3", None)]);
+        assert_ne!(cell_key("peer", &old.remote[0]), cell_key("peer", &new.remote[0]));
+        assert_ne!(cell_key("peer", &legacy.remote[0]), cell_key("peer", &old.remote[0]));
+        assert_ne!(cell_key("peer", &legacy.remote[0]), cell_key("pee", &legacy.remote[0]));
+    }
+
     #[test]
     fn resizing_a_map_does_not_stretch_the_list_or_mutate_saved_height_until_release() {
         let mut cards = RoomCards::default();

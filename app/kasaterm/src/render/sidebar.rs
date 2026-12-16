@@ -1233,11 +1233,11 @@ pub(super) fn paint_row_menu(
         // 트리 밖 pane 을 죽인다 — 되돌리기 하나만.
         vec![(SidebarMenuAction::Dock, "본창으로 되돌리기")]
     } else {
-        // 다른 기기 pane 메뉴와 같은 두 줄이다 — 자리가 같으면 항목도 같아야
-        // 누른 사람이 기계마다 다른 것을 외우지 않는다.
+        // 다른 기기 칸 메뉴(`sidebar_navigation::draw_menu`)와 같은 두 줄이다 — 자리가 같으면
+        // 항목도 같아야 누른 사람이 기계마다 다른 것을 외우지 않는다.
         let mut v = vec![
-            (SidebarMenuAction::ClosePane, "pane 닫기"),
-            (SidebarMenuAction::Hide, "pane 숨기기"),
+            (SidebarMenuAction::ClosePane, "칸 닫기"),
+            (SidebarMenuAction::Hide, "칸 숨기기"),
         ];
         if m.weather_on {
             v.extend(crate::weather::model::PaneWeather::MENU.iter().map(|&w| (SidebarMenuAction::Weather(w), w.menu_label())));

@@ -1349,7 +1349,7 @@ mod tests {
             pane: local.into(), remote_id: source.into(), remote_cwd: "/work/project".into(),
             name: "니지".into(), title: "작업".into(), status: "working".into(),
             room: "방 1".into(), closed: false, rect: None, window: None, tab_of: None,
-            attention_kind: None, error: None, program: None,
+            attention_kind: None, error: None, program: None, surface_key: None,
         };
         let mut machine = state::MachinesColMachine {
             label: "원본 기기".into(), online: true, ago_secs: Some(0), outdated: false,
@@ -2663,7 +2663,7 @@ fn draw_pane_menu(
     }
 }
 
-/// 「다른 기계」 줄을 누르면 뜨는 메뉴 — 방 펼치기·화면 보기, 그 기계 학생마다
+/// 「다른 기계」 줄을 누르면 뜨는 메뉴 — 방 펼치기·화면 보기·기기 숨기기, 그 기계 학생마다
 /// 거울 열기. 옛 「원격」 탭이 본문에 펼쳐 두던 것을
 /// 줄 하나 뒤로 접은 것이다(2026-09-07 지시). 항목 rect 는 `machines_col.btn_rects`
 /// 에 실어 클릭이 옛 탭과 같은 길(`machines_col_click`)을 탄다.
@@ -2695,6 +2695,9 @@ pub(crate) fn draw_machine_menu(
         let row = if items.len() == 1 { row.sep() } else { row };
         items.push((Some(B::ScreenMirror { label: m.label.clone() }), row));
     }
+    // 끊긴 기기에도 둔다 — 늘 꺼 두는 기기가 절을 차지하는 것이 치우고 싶은 첫 까닭이다.
+    let hide = MenuRow::new("기기 숨기기").icon("eye-off");
+    items.push((Some(B::HideDevice { label: m.label.clone() }), if m.online { hide } else { hide.sep() }));
     if m.online && m.outdated {
         items.push((None, MenuRow::new("⚠ 프로그램 낡음 — sync-mini 로 갱신").muted()));
     }

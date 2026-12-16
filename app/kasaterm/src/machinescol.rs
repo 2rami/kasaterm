@@ -498,6 +498,7 @@ impl App {
                         _ => None,
                     }),
                 program: facts.as_ref().and_then(|(_, r)| crate::pane_program::row_program(r)),
+                surface_key: facts.as_ref().and_then(|(_, r)| r["surface_key"].as_str()).map(str::to_string),
             };
             match remote {
                 Some(info) => {
@@ -617,6 +618,7 @@ impl App {
                                         error: p.get("error").and_then(|v| v.as_str())
                                             .filter(|s| !s.is_empty()).map(str::to_string),
                                         program: crate::pane_program::row_program(p),
+                                        surface_key: p["surface_key"].as_str().map(str::to_string),
                                     },
                                 ))
                             })
@@ -741,6 +743,10 @@ impl App {
             self.open_screen_mirror(label);
             return true;
         }
+        if let state::MachinesColBtn::HideDevice { label } = &btn {
+            self.hide_sidebar_device(label);
+            return true;
+        }
         if self.info.machines_col.busy.is_some() {
             return true; // 한 번에 하나 — 이사 중 클릭은 삼킨다.
         }
@@ -782,6 +788,7 @@ impl App {
             }
             state::MachinesColBtn::Bring { pane } => (pane.clone(), "데려오는 중…".to_string()),
             state::MachinesColBtn::ScreenMirror { .. }
+            | state::MachinesColBtn::HideDevice { .. }
             | state::MachinesColBtn::Unfold { .. }
             | state::MachinesColBtn::Mirror { .. } => {
                 unreachable!("위에서 return")
@@ -794,6 +801,7 @@ impl App {
         self.render_frame();
         let outcome = match btn {
             state::MachinesColBtn::ScreenMirror { .. }
+            | state::MachinesColBtn::HideDevice { .. }
             | state::MachinesColBtn::Unfold { .. }
             | state::MachinesColBtn::Mirror { .. } => {
                 unreachable!("위에서 return")

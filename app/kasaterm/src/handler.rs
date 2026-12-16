@@ -31,7 +31,7 @@ fn lid_away_deadline() -> Option<Instant> {
 }
 
 fn interaction_probe_deadline() -> Option<Instant> {
-    (crate::verification_run() && ["KASATERM_AUTODEVICEORDER_DIR", "KASATERM_AUTOROOMCARDS_DIR", "KASATERM_AUTOVOLUME_DIR", "KASATERM_AUTOSHELLEDIT_DIR", "KASATERM_TEST_PREVIEW_FRAME_REPORT"]
+    (crate::verification_run() && ["KASATERM_AUTODEVICEORDER_DIR", "KASATERM_AUTOROOMCARDS_DIR", "KASATERM_AUTOHIDE_DIR", "KASATERM_AUTOVOLUME_DIR", "KASATERM_AUTOSHELLEDIT_DIR", "KASATERM_TEST_PREVIEW_FRAME_REPORT"]
         .iter().any(|key| std::env::var_os(key).is_some()))
         .then(|| Instant::now() + std::time::Duration::from_millis(100))
 }

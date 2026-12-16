@@ -23,6 +23,7 @@ impl NavigationState {
         Self {
             device_order: Order::new(keys("sidebar_device_order")),
             collapsed_devices: keys("sidebar_collapsed_devices").into_iter().collect(),
+            hidden_devices: keys("sidebar_hidden_devices").into_iter().collect(),
             ..Default::default()
         }
     }
@@ -51,7 +52,7 @@ pub(super) fn sections(info: &state::InfoState, width: f32, local_content_h: f32
     let local_body = (LOCAL_GAP + local_content_h + nav.room_cards.hidden_height("", nav.room_cards.local_hidden.len())
         + web_block_h(&info.machines_col.local_web_shells, nav.web_open.contains(""), width)) * reveal(&nav.glide, &nav.collapsed_devices, "");
     let mut sizes = vec![(String::new(), HEADER_H + local_body)];
-    sizes.extend(info.machines_col.machines.iter().map(|machine| {
+    sizes.extend(info.machines_col.machines.iter().filter(|machine| !nav.hidden_devices.contains(&machine.label)).map(|machine| {
         let body = (content_height(machine, &nav.collapsed_rooms, &nav.list_rooms, width, &nav.room_cards, &nav.glide)
             + web_block_h(&machine.web_shells, nav.web_open.contains(&machine.label), width)) * reveal(&nav.glide, &nav.collapsed_devices, &machine.label);
         (machine.label.clone(), SECTION_H + body)
@@ -119,6 +120,7 @@ impl App {
 
     pub(crate) fn sidebar_devices_content_h(&self) -> f32 {
         self.sidebar_sections().last().map_or(0.0, |section| section.top + section.height)
+            + super::hidden_devices::height(&self.info.navigation, &self.info.machines_col.machines)
     }
 
     pub(crate) fn sidebar_local_device_top(&self) -> f32 {

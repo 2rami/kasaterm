@@ -495,6 +495,8 @@ pub(crate) struct MachinesColRow {
     pub(crate) error: Option<String>,
     /// 원본 기기 칸에서 도는 프로그램 낱말(`/term/panes` 의 `program`) — 얼굴 없는 칸의 아이콘. 옛 판 기기는 None.
     pub(crate) program: Option<&'static str>,
+    /// 원본 칸의 `surface_key` — 칸 번호와 달리 그 기기가 다시 켜져도 남의 칸이 받지 않는다. 옛 판 기기는 None.
+    pub(crate) surface_key: Option<String>,
 }
 
 impl MachinesColRow {
@@ -526,6 +528,10 @@ pub(crate) enum MachinesColBtn {
     },
     /// 방 펼치기 — 그 기계 학생 pane 전부를 이 창의 거울로(원격 방마다 새 창).
     Unfold {
+        label: String,
+    },
+    /// 사이드바에서 그 기기 절을 치운다 — 화면만, 거울·원본 작업은 그대로(`sidebar_navigation/hidden_devices.rs`).
+    HideDevice {
         label: String,
     },
     /// 거울 — 그 기계 pane **하나**를 활성 pane 옆에 거울로 앉힌다. 방 펼치기가
