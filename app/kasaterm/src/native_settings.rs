@@ -1912,7 +1912,7 @@ impl App {
         }
         if self.settings_input.is_some_and(SettingsInput::is_color)
             && theme::parse_hex(&self.set_palette_edit).is_none() {
-            self.set_toast("색상은 #RRGGBB 형식으로 입력해 주세요".to_string());
+            self.set_toast("색은 #RRGGBB 형식으로 입력해 주세요".to_string());
             return;
         }
         if accent {
@@ -2624,7 +2624,7 @@ impl App {
             .is_some_and(|ext| ext.eq_ignore_ascii_case("zip"))
         {
             match socket::import_theme(&path) {
-                Ok(id) => self.set_toast(format!("'{id}' 을 가져왔어요 — 테마에서 고르면 켜져요")),
+                Ok(id) => self.set_toast(format!("{id} 테마를 가져왔어요 — 「캐릭터 테마」에서 고르면 바뀌어요")),
                 Err(error) => self.set_toast(format!("테마를 못 가져왔어요 — {error}")),
             }
             socket::invalidate_theme_rows();
@@ -2703,7 +2703,7 @@ impl App {
             self.settings_scene.cache().character_theme.clone()
         };
         if theme_id.is_empty() {
-            self.set_toast("기본 테마에는 못 구워요 — 테마를 복제한 뒤 놓아 주세요".to_string());
+            self.set_toast("기본 테마에는 그림을 만들 수 없어요 — 테마를 복제한 뒤 놓아 주세요".to_string());
             return true;
         }
         if self.students_selected.is_none() {
@@ -3564,7 +3564,7 @@ fn paint_general(
         "파일을 여는 곳",
         &[
             (
-                "카사텀",
+                "kasaterm",
                 s.file_open_mode == "builtin",
                 SettingsAction::FileOpenMode("builtin"),
             ),
@@ -3704,7 +3704,7 @@ fn paint_window_glass(
     toggle_row(g, s, hits, x, y, w, "비활성일 때 불투명", s.window_glass.opaque_inactive,
         SettingsAction::ToggleOpaqueInactive);
     if cfg!(windows) {
-        plain_hint(g, x, y, w, "0%에서 투명도를 켜거나 0%로 끈 뒤 앱을 다시 열면 적용됩니다");
+        plain_hint(g, x, y, w, "0%와 다른 값 사이를 오가면 앱을 다시 열어야 적용돼요");
     }
 }
 
@@ -3728,7 +3728,7 @@ fn paint_appearance_palette(
         y,
         w,
         "시스템 따라가기",
-        "운영체제가 밝은 화면·어두운 화면을 바꾸면 팔레트도 함께 바뀝니다",
+        "시스템이 밝은 화면·어두운 화면으로 바뀌면 팔레트도 따라 바뀌어요",
         follow,
         SettingsAction::ThemeMode(if follow { fixed.clone() } else { "system".to_string() }),
     );
@@ -3741,7 +3741,7 @@ fn paint_appearance_palette(
                 .map_or(current.as_str(), |palette| palette.label.as_str());
             dropdown_row(g, s, hits, x, y, w, label, value, DropdownId::SystemPalette(light));
         }
-        plain_hint(g, x, y, w, "팔레트를 직접 고르면 고정됩니다.");
+        plain_hint(g, x, y, w, "아래에서 팔레트를 직접 고르면 시스템 따라가기가 꺼져요.");
     }
     row_label(g, x, y, "팔레트");
     *y += appearance_preview::paint_palette_strip(g, s, hits, x, *y, w);
@@ -3801,7 +3801,7 @@ fn paint_appearance_details(
             x,
             *y,
             (w - 100.0).max(120.0),
-            "커스텀 팔레트 이름",
+            "내 팔레트 이름",
             edit_value,
             SettingsInput::CustomThemeLabel,
             s.settings_caret,
@@ -3812,7 +3812,7 @@ fn paint_appearance_details(
             s,
             hits,
             (x + w - 92.0, *y + 18.0, 92.0, CTL_H),
-            "팔레트 치우기",
+            "팔레트 삭제",
             Target::Setting(SettingsAction::DeleteCustomTheme(s.custom_active.clone())),
             false,
         );
@@ -3942,7 +3942,7 @@ fn paint_terminal_page(
         false,
     );
     *y += ROW_H;
-    plain_hint(g, x, y, w, "셸 경로는 실행 파일 하나만 적습니다. 명령 옵션은 각 칸에서 직접 붙여 주세요.");
+    plain_hint(g, x, y, w, "셸 경로에는 실행 파일 하나만 적어요. 옵션은 칸에서 직접 붙여 주세요.");
 }
 
 fn paint_window_panes(g: &mut gpu::GpuRenderer, s: &Snapshot, hits: &mut Vec<Hit>, x: f32, y: &mut f32, w: f32) {
@@ -3986,12 +3986,12 @@ fn paint_window_panes(g: &mut gpu::GpuRenderer, s: &Snapshot, hits: &mut Vec<Hit
     *y += 12.0;
     section_title(g, x, *y, "나누기와 초점", "");
     *y += 54.0;
-    toggle_row(g, s, hits, x, y, w, "분할 칸 자동 재배치", p.autobalance, change(Change::Autobalance(!p.autobalance)));
+    toggle_row(g, s, hits, x, y, w, "칸 자동 배치", p.autobalance, change(Change::Autobalance(!p.autobalance)));
     toggle_row(g, s, hits, x, y, w, "마우스를 따라 초점 이동", p.focus_follows_mouse,
         change(Change::FocusFollowsMouse(!p.focus_follows_mouse)));
     let last_tab = LastTab::CHOICES.map(|(item, _, label)| (label, item == p.last_tab, change(Change::LastTab(item))));
     choice_row(g, s, hits, x, y, w, "마지막 탭을 닫을 때", &last_tab);
-    ordered_stepper_row(g, s, hits, x, y, w, "닫기 취소 시간 제한", &format!("{}초", p.close_grace), p.close_grace,
+    ordered_stepper_row(g, s, hits, x, y, w, "닫은 칸 다시 열 수 있는 시간", &format!("{}초", p.close_grace), p.close_grace,
         [0, 1, 2, 5, 10, 15, 30, 60, 120, PaneOptions::MAX_GRACE].into_iter().map(|n| (n, change(Change::CloseGrace(n)))));
     *y += 12.0;
     section_title(g, x, *y, "탭", "");
@@ -4043,7 +4043,7 @@ fn paint_statusbar(
         g,
         x,
         *y,
-        "사용량에 넣을 정보",
+        "사용량에 보일 정보",
         "서비스 이름은 유지하고 필요한 수치만 각각 고릅니다",
     );
     *y += 54.0;
@@ -4073,7 +4073,7 @@ fn paint_statusbar(
         y,
         w,
         "묶음 사이 구분선",
-        "계정 · 작업 정보 · 기기 상태가 바뀌는 자리만 얇게 나눕니다",
+        "계정·작업 정보·기기 상태 묶음 사이에 얇은 선을 넣어요",
         s.statusbar_separators,
         SettingsAction::ToggleStatusbarSeparators,
     );
@@ -4441,7 +4441,7 @@ fn paint_color_picker(
         button(g, s, hits, layout.eyedropper, "화면에서 색 집기", Target::Setting(action), false);
     }
     let mut bottom = y + layout.height;
-    if disclosure(g, s, hits, x, &mut bottom, w, color_values_disclosure(field), "색상 값 직접 입력") {
+    if disclosure(g, s, hits, x, &mut bottom, w, color_values_disclosure(field), "색 값 직접 입력") {
         text_field(g, s, hits, caret, x, bottom, w.min(260.0), "HEX", value, field, s.settings_caret, false);
         bottom += 20.0 + CTL_H + 8.0;
         if s.input == Some(field) && theme::parse_hex(value).is_none() {
@@ -4486,7 +4486,7 @@ fn paint_device_icons(
         g.rect(x, *y - 1.0, w, 1.0, theme::with_alpha(theme::border(), 140));
     }
     if s.device_icons.is_empty() {
-        draw_text(g, x, *y, "연결된 기기가 있으면 여기에 표시됩니다", 10.5, theme::text_dim(), false);
+        draw_text(g, x, *y, "연결된 기기가 있으면 여기에 보여요", 10.5, theme::text_dim(), false);
         *y += ROW_H;
     }
 }
@@ -4540,7 +4540,7 @@ fn paint_cursor(
         w,
         &[
             (cursor::CursorShape::Block, "블록"),
-            (cursor::CursorShape::Bar, "빔"),
+            (cursor::CursorShape::Bar, "세로 막대"),
             (cursor::CursorShape::Underline, "밑줄"),
         ],
     );
@@ -4639,7 +4639,7 @@ fn paint_cursor(
     }
     for (key, label, on) in [
         ("cursor_rounded", "커서 모서리 둥글게", prefs.cursor_rounded),
-        ("cursor_force_style", "설정한 커서 모양 강제", prefs.cursor_force_style),
+        ("cursor_force_style", "고른 커서 모양 항상 쓰기", prefs.cursor_force_style),
         ("cursor_smooth_movement", "커서 부드럽게 이동", prefs.cursor_smooth),
     ] {
         toggle_row(g, s, hits, x, y, w, label, on, SettingsAction::TerminalToggle(key, !on));
@@ -4747,7 +4747,7 @@ pub(crate) fn paint_setup_section(
         0 => {
             toggle_row(g, s, hits, x, y, w, "캐릭터 외형", theme::character_appearance(), SettingsAction::ToggleCharacterAppearance);
             toggle_row(g, s, hits, x, y, w, "캐릭터 페르소나", s.claude_persona, SettingsAction::ToggleClaudePersona);
-            plain_hint(g, x, y, w, "외형은 그림과 장식에 즉시 적용됩니다. 페르소나는 새로 시작하는 에이전트의 말투에 적용됩니다.");
+            plain_hint(g, x, y, w, "외형은 바로 바뀌고, 페르소나(말투)는 새로 시작하는 에이전트부터 적용돼요.");
             if s.first_run {
                 paint_theme_picker(g, s, hits, x, y, w);
             } else {
@@ -4778,7 +4778,7 @@ pub(crate) fn paint_setup_section(
                 ("Codex", s.preferred_agent == "codex", SettingsAction::PreferredAgent("codex")),
             ]);
             toggle_row_hint(g, s, hits, x, y, w, "소환할 때 섞어 부르기",
-                "여유 있는 계정이 있으면 지금 덜 돌고 있는 쪽으로 부릅니다. 같으면 기본 에이전트입니다.",
+                "여유 있는 계정이 있으면 지금 덜 쓰는 에이전트를 불러요. 같으면 기본 에이전트를 불러요.",
                 s.summon_mix, SettingsAction::SummonMix(!s.summon_mix));
             row_label(g, x, y, "새 작업의 권한");
             for (i, (provider, label)) in [("claude", "Claude Code"), ("codex", "Codex")].iter().enumerate() {
@@ -4786,7 +4786,7 @@ pub(crate) fn paint_setup_section(
                     (*label, s.agent_permissions[i] == *mode, SettingsAction::AgentPermission(provider, mode))).collect();
                 choice_row_with_id(g, s, hits, x, y, w, label, DropdownId::Choice(provider), "기존 설정", &cells);
             }
-            plain_hint(g, x, y, w, "작업 폴더는 편집을 허용하고, 제한 없음은 승인 확인을 건너뜁니다.");
+            plain_hint(g, x, y, w, "「작업 폴더」는 폴더 안 편집을 허용하고, 「제한 없음」은 승인을 묻지 않아요.");
             section_title(g, x, *y, "에이전트 상태줄", "");
             *y += 54.0;
             toggle_row(g, s, hits, x, y, w, "상태줄 직접 설정", s.agent_statusline_customized, SettingsAction::AgentStatuslineCustom(!s.agent_statusline_customized));
@@ -4800,7 +4800,7 @@ pub(crate) fn paint_setup_section(
             for (i, (field, label)) in [("model", "모델 이름"), ("usage", "컨텍스트 사용량"), ("cwd", "작업 폴더")].iter().enumerate() {
                 toggle_row(g, s, hits, x, y, w, label, s.agent_statusline[i], SettingsAction::AgentStatusline(field, !s.agent_statusline[i]));
             }
-            plain_hint(g, x, y, w, "Claude는 다음 표시부터, Codex는 새 작업부터 적용됩니다.");
+            plain_hint(g, x, y, w, "Claude는 다음 표시부터, Codex는 새 작업부터 적용돼요.");
         }
         3 => {
             if cfg!(target_os = "windows") {
@@ -4811,7 +4811,7 @@ pub(crate) fn paint_setup_section(
             stepper_row(g, s, hits, x, y, w, "터미널 글자 크기", &format!("{:.0}px", s.font_size), SettingsAction::FontSizeDelta(-1), SettingsAction::FontSizeDelta(1));
             choice_row(g, s, hits, x, y, w, "커서 모양", &[
                 ("블록", s.cursor_shape == cursor::CursorShape::Block, SettingsAction::CursorShape(cursor::CursorShape::Block)),
-                ("빔", s.cursor_shape == cursor::CursorShape::Bar, SettingsAction::CursorShape(cursor::CursorShape::Bar)),
+                ("세로 막대", s.cursor_shape == cursor::CursorShape::Bar, SettingsAction::CursorShape(cursor::CursorShape::Bar)),
                 ("밑줄", s.cursor_shape == cursor::CursorShape::Underline, SettingsAction::CursorShape(cursor::CursorShape::Underline)),
             ]);
         }
@@ -4821,7 +4821,7 @@ pub(crate) fn paint_setup_section(
 
 /// 「색상 테마」 이름표와 대표 팔레트 넷.
 pub(crate) fn paint_featured_palettes(g: &mut gpu::GpuRenderer, s: &Snapshot, hits: &mut Vec<Hit>, x: f32, y: &mut f32, w: f32) {
-    row_label(g, x, y, "색상 테마");
+    row_label(g, x, y, "팔레트");
     *y += appearance_preview::paint_palette_strip(g, s, hits, x, *y, w);
 }
 
@@ -4909,7 +4909,7 @@ fn paint_program_resume(g: &mut gpu::GpuRenderer, s: &Snapshot, hits: &mut Vec<H
         x,
         y,
         w,
-        "켠 것만 앱을 다시 켠 뒤 같은 칸에서 실행합니다. 폴더 제한과 뺄 플래그는 settings.json 의 program_resume 에 적습니다.",
+        "켠 것만 앱을 다시 켠 뒤 같은 칸에서 다시 실행해요. 폴더 제한과 뺄 플래그는 settings.json의 program_resume에 적어요.",
     );
 }
 
@@ -4963,7 +4963,7 @@ fn autoswitch_rows(
     if switch_on {
         let fine = switch_home.is_none_or(|home| home.fine_threshold);
         range_row(g, s, hits, x, y, w, "전환 기준", RangeSetting::Autoswitch { fine }, switch_pct);
-        plain_hint(g, x, y, w, "기준에 닿으면 위에서부터 여유 있는 계정으로 전환합니다.");
+        plain_hint(g, x, y, w, "기준에 닿으면 위에서부터 여유 있는 계정으로 바꿔요.");
     }
 }
 
@@ -5111,7 +5111,7 @@ fn machines_view() -> Vec<MachineRow> {
         rows.push(MachineRow {
             machine_id: m.get("machine_id").and_then(|v| v.as_str()).map(str::to_string),
             label,
-            ssh: "그쪽이 터널로 열어 둔 길 — 이 기기 목록엔 안 적혀요".to_string(),
+            ssh: "상대 기기가 연 터널로 연결됨 — 이 기기 목록에는 없어요".to_string(),
             status: machine_status(online, build_match, build, ago),
             online,
             build_match,
@@ -5158,10 +5158,10 @@ fn paint_weather(g: &mut gpu::GpuRenderer, s: &Snapshot, hits: &mut Vec<Hit>, x:
     if os_off {
         *y += 8.0;
         plain_hint(g, x, y, w, match (s.weather_os.reduce_transparency, cfg!(windows)) {
-            (true, false) => "macOS 「투명도 줄이기」가 켜져 있어 날씨를 그리지 않습니다. 아래 「OS 설정 무시」로 바꿀 수 있습니다",
-            (true, true) => "Windows 「투명 효과」가 꺼져 있어 날씨를 그리지 않습니다. 아래 「OS 설정 무시」로 바꿀 수 있습니다",
-            (false, false) => "macOS 「동작 줄이기」에 따라 날씨를 정지 화면으로 표시합니다",
-            (false, true) => "Windows 「애니메이션 효과」 설정에 따라 날씨를 정지 화면으로 표시합니다",
+            (true, false) => "macOS 「투명도 줄이기」가 켜져 있어 날씨를 그리지 않아요. 아래 「OS 설정 무시」로 바꿀 수 있어요",
+            (true, true) => "Windows 「투명 효과」가 꺼져 있어 날씨를 그리지 않아요. 아래 「OS 설정 무시」로 바꿀 수 있어요",
+            (false, false) => "macOS 「동작 줄이기」가 켜져 있어 날씨가 움직이지 않아요",
+            (false, true) => "Windows 「애니메이션 효과」가 꺼져 있어 날씨가 움직이지 않아요",
         });
     }
 
@@ -5174,7 +5174,7 @@ fn paint_weather(g: &mut gpu::GpuRenderer, s: &Snapshot, hits: &mut Vec<Hit>, x:
         dropdown_row(g, s, hits, x, y, w, "날씨 효과", &crate::native_strings::text(label), DropdownId::WeatherCondition(phase));
         let cells: Vec<_> = [("위", 1), ("아래", 4), ("왼쪽", 8), ("오른쪽", 2)].into_iter()
             .map(|(label, side)| (label, rule.edges & side != 0, act(Change::StateEdge(phase, side)))).collect();
-        seg_row(g, s, hits, x, y, w, "프로세스바 위치", &cells);
+        seg_row(g, s, hits, x, y, w, "진행 막대 위치", &cells);
         toggle_row(g, s, hits, x, y, w, "표면에 물방울 맺힘", ws.beads, act(Change::Beads(!ws.beads)));
     }
     *y += 18.0;
@@ -5205,7 +5205,7 @@ fn paint_weather(g: &mut gpu::GpuRenderer, s: &Snapshot, hits: &mut Vec<Hit>, x:
             WeatherTarget::ALL.iter().map(|&t| (t.label(), ws.target == t, act(Change::Target(t)))).collect();
         seg_row(g, s, hits, x, y, w, "비가 오는 곳", &targets);
         *y += 4.0;
-        plain_hint(g, x, y, w, "창 우클릭 「이 창 날씨」로 창마다 따로 정할 수 있고, 그 값이 이 선택보다 먼저입니다. 「고른 창만」은 거기서 고른 창에만 비가 옵니다");
+        plain_hint(g, x, y, w, "창을 우클릭해 「이 창 날씨」로 창마다 따로 정할 수 있고, 그 값이 여기보다 우선이에요. 「고른 창만」이면 거기서 고른 창에만 비가 와요");
 
         *y += 8.0;
         section_title(g, x, *y, "효과", "");
@@ -5222,7 +5222,7 @@ fn paint_weather(g: &mut gpu::GpuRenderer, s: &Snapshot, hits: &mut Vec<Hit>, x:
         *y += 8.0;
         section_title(g, x, *y, "캐릭터 상태", "");
         *y += 54.0;
-        toggle_row_hint(g, s, hits, x, y, w, "캐릭터 상태 날씨", "캐릭터가 하는 일에 따라 그 창의 비 양을 바꿉니다",
+        toggle_row_hint(g, s, hits, x, y, w, "캐릭터 상태 날씨", "캐릭터가 하는 일에 따라 그 창의 비 양이 바뀌어요",
             ws.by_status, act(Change::ByStatus(!ws.by_status)));
         if ws.by_status {
             for m in Mood::ALL {
@@ -5234,7 +5234,7 @@ fn paint_weather(g: &mut gpu::GpuRenderer, s: &Snapshot, hits: &mut Vec<Hit>, x:
     }
 
     *y += 20.0;
-    toggle_row_hint(g, s, hits, x, y, w, "OS 설정 무시", "켜면 macOS 「동작 줄이기」「투명도 줄이기」를 따르지 않습니다",
+    toggle_row_hint(g, s, hits, x, y, w, "OS 설정 무시", "켜면 macOS 「동작 줄이기」「투명도 줄이기」를 따르지 않아요",
         ws.ignore_os, act(Change::IgnoreOs(!ws.ignore_os)));
 }
 
@@ -5262,7 +5262,7 @@ fn paint_lid_away(g: &mut gpu::GpuRenderer, s: &Snapshot, hits: &mut Vec<Hit>, x
     }
     *y += 11.0;
     toggle_row_hint(g, s, hits, x, y, w, "덮으면 폰 핫스팟 연결",
-        "마저 하고 잠자기가 켜져 있고 작업 중일 때 등록한 핫스팟으로 연결합니다",
+        "「마저 하고 잠자기」가 켜져 있고 작업 중이면 등록한 핫스팟에 연결해요",
         lid.hotspot_on, SettingsAction::LidHotspot(!lid.hotspot_on));
     let mut networks = vec![("등록 안 함", lid.hotspot_ssid.is_empty(), SettingsAction::LidHotspotSelect(String::new()))];
     for ssid in &lid.hotspot.networks {
@@ -5281,7 +5281,7 @@ fn paint_lid_away(g: &mut gpu::GpuRenderer, s: &Snapshot, hits: &mut Vec<Hit>, x
         ], crate::native_layout::Align::Start) + 8.0;
     }
     let hotspot_note = if lid.hotspot.status.is_empty() {
-        "먼저 macOS Wi-Fi 메뉴에서 폰에 한 번 연결한 뒤 등록해 주세요. iPhone의 자동 활성화는 macOS의 ‘핫스팟 자동 연결’을 사용합니다. 연결 실패가 잠자기 시간을 늘리지는 않습니다"
+        "먼저 macOS Wi-Fi 메뉴에서 폰에 한 번 연결한 뒤 등록해 주세요. iPhone 자동 활성화는 macOS의 「핫스팟 자동 연결」을 따라요. 연결에 실패해도 잠드는 시간은 늦어지지 않아요"
     } else { &lid.hotspot.status };
     for line in wrap_words(g, hotspot_note, w, 10.5) {
         draw_text(g, x, *y, &line, 10.5, theme::text_mute(), false);
@@ -5302,7 +5302,7 @@ fn paint_disk_guard(g: &mut gpu::GpuRenderer, s: &Snapshot, hits: &mut Vec<Hit>,
         WARN_CHOICES_GIB.into_iter().map(|gb| (gb, SettingsAction::DiskWarnGib(gb))));
     if cfg!(unix) {
         toggle_row_hint(g, s, hits, x, y, w, "빌드 산출물 자동 정리",
-            "cargo target·flutter build·Xcode DerivedData 중 30분 넘게 안 쓰고 아무도 열지 않은 것만 지웁니다",
+            "cargo target·flutter build·Xcode DerivedData 중 30분 넘게 안 쓰고 아무도 열지 않은 것만 지워요",
             disk.auto_prune, SettingsAction::DiskAutoPrune(!disk.auto_prune));
     }
     if cfg!(unix) && disk.auto_prune {
@@ -5332,7 +5332,7 @@ fn paint_themes(
         x,
         *y,
         "캐릭터 테마",
-        "명단과 그림, 성격을 한 벌로 갈아낍니다",
+        "캐릭터 명단과 그림, 성격을 테마째 바꿔요",
     );
     *y += 54.0;
     let gap = 12.0;
@@ -5477,7 +5477,7 @@ fn paint_themes(
             x,
             *y,
             &format!("{label} 명단"),
-            "다른 명단과 함께 사용할 캐릭터를 고릅니다",
+            "다른 명단과 함께 쓸 캐릭터를 골라요",
         );
         *y += 54.0;
         button(
@@ -5568,7 +5568,7 @@ fn paint_themes(
         x,
         y,
         w,
-        "ZIP 테마 파일은 이 설정 창 어디에든 놓아 가져올 수 있어요.",
+        "ZIP 테마 파일을 이 창 아무 곳에나 끌어다 놓으면 가져와요.",
     );
 }
 
@@ -5583,11 +5583,11 @@ fn paint_character_theme_row(
 ) {
     section_title(g, x, *y, "사용할 캐릭터", "앱 테마와 관계없이 여러 명단에서 함께 고릅니다");
     *y += 54.0;
-    info_slab(g, x, y, w, "새 대화에 사용할 명단이에요. 앱 테마와 따로 고르고, 같은 이름·그림은 새 선택으로 교체해요.");
+    info_slab(g, x, y, w, "새 대화에 쓸 캐릭터예요. 앱 테마와 따로 고르고, 이름·그림이 겹치면 새로 고른 쪽을 써요.");
     let fallback = !s.ordered_picks.iter().any(|(key, names)| s.theme_rosters.get(key)
         .is_some_and(|roster| roster.iter().any(|character| names.contains(&character.name))));
     if fallback {
-        info_slab(g, x, y, w, "선택한 캐릭터가 없으면 기본 명단을 사용해요.");
+        info_slab(g, x, y, w, "고른 캐릭터가 없으면 기본 명단을 써요.");
     }
     for row in s.themes.iter() {
         let key = if row.id.is_empty() { kasa_characters::character::BASE_THEME_KEY } else { &row.id };
@@ -5853,7 +5853,7 @@ fn paint_students(
             x,
             *y,
             "성격",
-            "다른 칸으로 나가거나 목록으로 돌아갈 때 저장합니다",
+            "다른 입력칸으로 옮기거나 목록으로 돌아가면 저장돼요",
         );
         *y += 50.0;
         text_field(
@@ -5876,12 +5876,12 @@ fn paint_students(
             x,
             *y,
             "그림 생성",
-            "참조 그림을 이 화면에 놓고 모든 기본 동작을 한 번에 굽습니다",
+            "참조 그림을 이 화면에 놓으면 기본 동작 그림을 한 번에 만들어요",
         );
         *y += 54.0;
         let status = match s.themegen_phase {
             Some(crate::themegen::GenPhase::Describing) => "그림 살펴보는 중",
-            Some(crate::themegen::GenPhase::Generating) => "굽는 중",
+            Some(crate::themegen::GenPhase::Generating) => "만드는 중",
             Some(crate::themegen::GenPhase::Installing) => "설치하는 중",
             Some(crate::themegen::GenPhase::Done) => "완성",
             Some(crate::themegen::GenPhase::Failed) => "실패",
@@ -5926,7 +5926,7 @@ fn paint_students(
                 s,
                 hits,
                 (x + w - 112.0, *y + 38.0, 112.0, 34.0),
-                "그림 굽기",
+                "그림 만들기",
                 Target::Setting(SettingsAction::ThemeGenStart),
                 true,
             );
@@ -5961,7 +5961,7 @@ fn paint_students(
             false,
         );
         *y += 50.0;
-        info_slab(g, x, y, w, "그림 파일을 이 화면에 놓으면 이 캐릭터의 참조로 저장합니다.");
+        info_slab(g, x, y, w, "그림 파일을 이 화면에 놓으면 이 캐릭터의 참조 그림으로 저장해요.");
         return;
     }
 }
@@ -5979,7 +5979,7 @@ fn paint_motion_sprites(
         x,
         *y,
         "모션 그림",
-        "프레임 칸을 고르고 그림 파일을 놓으면 그 한 장만 바뀝니다",
+        "프레임 칸을 고르고 그림 파일을 놓으면 그 한 장만 바뀌어요",
     );
     *y += 54.0;
     for (motion, title) in [
@@ -6131,7 +6131,7 @@ fn paint_feedback(
     y: &mut f32,
     w: f32,
 ) {
-    info_slab(g, x, y, w, "작성한 내용과 선택한 진단 정보를 개발자 Discord로 보냅니다. 로그인 없이 보낼 수 있습니다.");
+    info_slab(g, x, y, w, "쓴 내용과 고른 진단 정보만 개발자 Discord로 보내요. 로그인하지 않아도 돼요.");
     text_field(
         g,
         s,
@@ -6370,7 +6370,7 @@ fn account_group(
     }
     let has_shared = home.is_none() && s.shared_accounts.iter().any(|a| a.provider == provider);
     if rows.is_empty() && !has_shared && home.is_none_or(|h| h.error.is_none()) {
-        for line in wrap_words(g, "등록된 계정이 없어요. 위의 ‘계정 추가’로 시작하세요.", w - 4.0, 11.0) {
+        for line in wrap_words(g, "등록된 계정이 없어요. 위 「계정 추가」로 시작하세요.", w - 4.0, 11.0) {
             draw_text(g, x + 2.0, *y, &line, 11.0, theme::text_dim(), false);
             *y += 16.0;
         }
@@ -6632,7 +6632,7 @@ fn account_row(
         };
         for (icon, name, action) in [
             ("trash-2", "계정 제거", remove),
-            ("pencil", "계정 이름 바꾸기", SettingsAction::FocusAccountLabel(row.provider, row.id.clone())),
+            ("pencil", "별명 바꾸기", SettingsAction::FocusAccountLabel(row.provider, row.id.clone())),
         ] {
             right -= 28.0;
             mini_icon_button(g, s, hits, (right, actions_y, 26.0, 26.0), icon, name, Target::Setting(action));
@@ -6739,7 +6739,7 @@ fn account_usage_summary(row: &AccountChoice) -> (String, Option<f32>) {
 fn cursor_shape_label(shape: cursor::CursorShape) -> &'static str {
     match shape {
         cursor::CursorShape::Block => "블록",
-        cursor::CursorShape::Bar => "빔",
+        cursor::CursorShape::Bar => "세로 막대",
         cursor::CursorShape::Underline => "밑줄",
         cursor::CursorShape::Frame => "프레임",
         cursor::CursorShape::Brackets => "괄호",
@@ -7069,7 +7069,7 @@ fn version_row(g: &mut gpu::GpuRenderer, s: &Snapshot, hits: &mut Vec<Hit>, x: f
     let label = "업데이트 확인";
     let button_w = crate::native_controls::button_width(g, label, CTL_H, false).min(w);
     let current = format!("v{}{}", crate::version::CURRENT, if crate::version::is_local_build() { " · 개발 빌드" } else { "" });
-    flat_row(g, x, *y, w, "kasaterm 판", &current, (w - button_w - 12.0).max(0.0));
+    flat_row(g, x, *y, w, "kasaterm 버전", &current, (w - button_w - 12.0).max(0.0));
     button(g, s, hits, (x + w - button_w, *y + (ROW_H - CTL_H) / 2.0, button_w, CTL_H), label,
         Target::Setting(SettingsAction::CheckUpdates), false);
     *y += ROW_H;
@@ -7792,7 +7792,7 @@ fn field_placeholder(field: SettingsInput) -> &'static str {
         SettingsInput::StudentRaw => "JSON 또는 YAML…",
         SettingsInput::ThemeGenKey => "새 API 키…",
         SettingsInput::CustomThemeLabel => "팔레트 이름…",
-        SettingsInput::AccountLabel => "계정 표시 이름…",
+        SettingsInput::AccountLabel => "계정 별명…",
         SettingsInput::LoginCode => "브라우저의 인증 코드…",
         SettingsInput::ThemeLabel => "테마 이름…",
         SettingsInput::PaletteHex(_) | SettingsInput::AccentHex | SettingsInput::StatusbarHex(_) | SettingsInput::SelectionHex(_) => "#RRGGBB",

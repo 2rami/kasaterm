@@ -527,13 +527,13 @@ impl App {
         let name = if acct.label.is_empty() { acct.email.clone() } else { acct.label.clone() };
         if provider == AccountProvider::Claude && kasa_device::agent_chains::held(&acct.key) {
             if self.adopt_held_claude_chain(&acct.key).is_some() {
-                self.set_toast(format!("관문에서 「{name}」 로그인을 받아 와요 — 기존 계정 자리에서 확인해요"));
+                self.set_toast(format!("연결 서버에서 「{name}」 로그인을 받아 와요 — 기존 계정 자리에서 확인해요"));
             }
             return;
         }
         if provider == AccountProvider::Codex && kasa_device::agent_chains::codex::held(&acct.key) {
             if self.adopt_held_codex_chain(&acct.key, &acct.label).is_some() {
-                self.set_toast(format!("관문에서 「{name}」 Codex 로그인을 받아 와요"));
+                self.set_toast(format!("연결 서버에서 「{name}」 Codex 로그인을 받아 와요"));
             }
             return;
         }
@@ -1462,7 +1462,7 @@ impl App {
                 // 경우에도 격자가 다시 서도록 여기서 한 번 더 부른다.
                 self.reset_ui_zoom();
                 self.apply_effective_scale();
-                self.set_toast("배율 100% · 폰트 기본값".to_string());
+                self.set_toast("배율 100% · 글꼴 기본값".to_string());
             }
             SettingsAction::ToggleClaudePersona => {
                 self.set_claude_persona = !self.set_claude_persona;
@@ -1998,18 +1998,18 @@ impl App {
                 self.begin_theme_fx();
                 self.repaint_all();
                 if applied.restart_required {
-                    self.set_toast("재시작하면 폰트까지 적용돼요".to_string());
+                    self.set_toast("새 글꼴은 kasaterm을 다시 열면 적용돼요".to_string());
                 }
                 Ok(true)
             }
             "font-family" => {
                 crate::onboarding::apply_font_family(id)?;
-                self.set_toast("재시작하면 폰트가 적용돼요".to_string());
+                self.set_toast("새 글꼴은 kasaterm을 다시 열면 적용돼요".to_string());
                 Ok(true)
             }
             "font-path" => {
                 crate::onboarding::apply_font_path(&arg)?;
-                self.set_toast("재시작하면 폰트가 적용돼요".to_string());
+                self.set_toast("새 글꼴은 kasaterm을 다시 열면 적용돼요".to_string());
                 Ok(true)
             }
             "default-shell" => {
@@ -2448,7 +2448,7 @@ impl App {
                     .map_err(|error| reject(error.code(), error.message().into()))?;
                 // A delayed v1 request must not undo a newer ordered choice behind the relay's back.
                 if !self.peer_choice_applies(&expected) {
-                    return Err(reject("account_sync_ordered", "이 기기는 관문의 계정 선택 순서로 맞춰요".into()));
+                    return Err(reject("account_sync_ordered", "이 기기는 연결 서버의 계정 순서를 따라요".into()));
                 }
                 let same = slot == self.set_claude_account;
                 self.account_switch_from_peer = true;
@@ -2679,7 +2679,7 @@ impl App {
                         themegen::GenPhase::Done | themegen::GenPhase::Failed
                     )
                 }) {
-                    return Err(reject("themegen_busy", "이미 굽는 중이에요".to_string()));
+                    return Err(reject("themegen_busy", "이미 그림을 만드는 중이에요".to_string()));
                 }
                 let theme_id = socket::read_character_theme();
                 // 참조 그림이 있어야 굽는다. 없을 때 조용히 실패하면 화면은 눌리긴
@@ -3854,7 +3854,7 @@ pub(crate) fn reject_with_args(code: &'static str, args: serde_json::Value, msg:
 fn toast_code(msg: &str) -> Option<&'static str> {
     Some(match msg {
         "재시작하면 적용돼요" => "restart_to_apply",
-        "배율 100% · 폰트 기본값" => "scale_reset",
+        "배율 100% · 글꼴 기본값" => "scale_reset",
         "빈 브라우저 창에서 로그인하세요" => "login_in_browser",
         "쓰던 브라우저에서 승인하세요 — 지금 로그인된 계정으로 붙어요" => {
             "login_in_default_browser"

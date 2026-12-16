@@ -308,7 +308,7 @@ impl State {
             let settled = auth.status != AuthStatus::Checking && (!installing || installed);
             if installing && installed {
                 self.installing = None;
-                self.notice = Some((true, "설치를 확인했어요. 「켜기」를 누르세요".to_string()));
+                self.notice = Some((true, "설치됐어요. 「실행」을 누르세요".to_string()));
             }
             let mut data = (*self.data).clone();
             *data.auth_mut(provider) = auth;
@@ -580,7 +580,7 @@ impl App {
             Action::Font(family) => match onboarding::apply_font_family(&family) {
                 Ok(()) => {
                     self.settings_scene.onboarding_mut().set_font(family);
-                    self.set_toast("재시작하면 폰트가 적용돼요".to_string());
+                    self.set_toast("새 글꼴은 kasaterm을 다시 열면 적용돼요".to_string());
                 }
                 Err(error) => self
                     .settings_scene
@@ -601,7 +601,7 @@ impl App {
                     AccountProvider::Codex => "codex",
                 };
                 self.send_bytes(format!("{command}\r").as_bytes());
-                self.settings_scene.onboarding_mut().set_notice(true, "왼쪽 칸에서 켜고 있어요. 처음이면 거기서 로그인을 물어요");
+                self.settings_scene.onboarding_mut().set_notice(true, "왼쪽 칸에서 실행하고 있어요. 처음이면 그 칸에서 로그인을 안내해요");
             }
             Action::Shell(id) => match onboarding::apply_default_shell(&id) {
                 Ok(path) => {
@@ -672,19 +672,19 @@ pub(crate) const PANEL_W: f32 = 380.0;
 const SECTIONS: usize = 5;
 
 /// 패널 묶음 순서 — 에이전트를 켜는 것이 먼저고, 고를 것을 다 고른 뒤 쓸 키로 끝낸다.
-/// 값은 묶음 번호(0 캐릭터 · 1 모양 · 2 코딩 에이전트 · 3 터미널 · 4 알아 둘 키).
+/// 값은 묶음 번호(0 캐릭터 · 1 외형 · 2 코딩 에이전트 · 3 터미널 · 4 자주 쓰는 단축키).
 const ORDER: [u8; SECTIONS] = [2, 1, 0, 3, 4];
 
-const SECTION_LABELS: [&str; SECTIONS] = ["캐릭터", "모양", "에이전트 켜기", "터미널", "알아 둘 키"];
+const SECTION_LABELS: [&str; SECTIONS] = ["캐릭터", "외형", "에이전트 실행", "터미널", "자주 쓰는 단축키"];
 
-/// 「알아 둘 키」 — 이름은 칸 머리 단추 툴팁과 같고, 키는 `Shortcut::label` 이라 init.lua 로 바꾼 키도 그대로 보인다.
+/// 「자주 쓰는 단축키」 — 이름은 칸 머리 단추 툴팁과 같고, 키는 `Shortcut::label` 이라 init.lua 로 바꾼 키도 그대로 보인다.
 const KEYS: [(&str, Shortcut); 6] = [
     ("좌우로 나누기", Shortcut::SplitColumns),
     ("위아래로 나누기", Shortcut::SplitRows),
     ("새 방", Shortcut::NewRoom),
     ("닫은 칸 다시 열기", Shortcut::ReopenPane),
     ("탭 닫기", Shortcut::CloseTab),
-    ("설정 열고 닫기", Shortcut::Settings),
+    ("설정 열기", Shortcut::Settings),
 ];
 
 pub(crate) fn paint(
@@ -710,11 +710,11 @@ pub(crate) fn paint(
                 .state
                 .data
                 .restart_required
-                .then_some((true, "새 글꼴은 kasaterm을 다시 열면 적용돼요."))
+                .then_some((true, "새 글꼴은 kasaterm을 다시 열면 적용돼요"))
         });
     let footer_h = if feedback.is_some() { 96.0 } else { 58.0 };
     text(g, mx, ay + 18.0, TITLE, 15.0, theme::text(), true);
-    let hint = crate::native_settings::wrap_words(g, "왼쪽이 실제 첫 터미널이에요. 여기서 고르면 바로 반영되고, 칸을 눌러 그대로 써도 돼요.", mw, 11.0);
+    let hint = crate::native_settings::wrap_words(g, "왼쪽 칸이 진짜 터미널이에요. 여기서 고르면 바로 바뀌고, 칸을 눌러 바로 써도 돼요.", mw, 11.0);
     for (i, line) in hint.iter().take(2).enumerate() {
         text(g, mx, ay + 44.0 + i as f32 * 17.0, line, 11.0, theme::text_dim(), false);
     }
@@ -772,7 +772,7 @@ pub(crate) fn paint(
     text_button(g, snapshot, &mut hits, (mx - 8.0, row_y, 84.0, 30.0), "나중에", Target::Onboarding(Action::Skip));
     let finish = (mx + mw - 104.0, row_y, 104.0, 30.0);
     if snapshot.state.loaded {
-        button(g, snapshot, &mut hits, finish, "끝내기", Target::Onboarding(Action::Finish), true);
+        button(g, snapshot, &mut hits, finish, "완료", Target::Onboarding(Action::Finish), true);
     } else {
         stroke(g, finish, theme::border());
         text(g, finish.0 + 22.0, finish.1 + 8.0, "확인 중…", 11.5, theme::text_mute(), false);
@@ -822,7 +822,7 @@ fn paint_section(
             ns::paint_accent_swatches(g, settings, hits, x, y, w);
             ns::paint_theme_choices(g, settings, hits, x, y, w);
             if matches!(s.state.data.platform, "macos" | "windows") {
-                details_toggle(g, s, hits, x, y, w, section, "기존 터미널에서 가져오기");
+                details_toggle(g, s, hits, x, y, w, section, "쓰던 터미널 설정 가져오기");
                 if s.state.details[section as usize] {
                     paint_imports(g, s, hits, x, y, w);
                 }
@@ -886,7 +886,7 @@ fn paint_agents(
         text(g, rect.0 + 34.0, rect.1 + 9.0, provider.label(), 12.5, theme::text(), true);
         let running = s.running_agent == Some(provider);
         let status = if running {
-            "왼쪽 칸에서 켜져 있어요"
+            "왼쪽 칸에서 실행 중이에요"
         } else if s.state.installing == Some(provider) {
             "왼쪽 칸에서 설치하고 있어요"
         } else {
@@ -902,13 +902,13 @@ fn paint_agents(
         } else if auth.status == AuthStatus::NotInstalled {
             button(g, s, hits, slot, "설치", Target::Onboarding(Action::Install(provider)), true);
         } else if auth.status != AuthStatus::Checking {
-            button(g, s, hits, slot, "켜기", Target::Onboarding(Action::Launch(provider)), true);
+            button(g, s, hits, slot, "실행", Target::Onboarding(Action::Launch(provider)), true);
         }
         divider(g, x, rect.1 + 51.0, w);
         *y += 52.0;
     }
     *y += 8.0;
-    for line in crate::native_settings::wrap_words(g, "처음 켜면 에이전트가 직접 로그인을 물어요. 인증정보는 각 도구가 보관하고 kasaterm은 저장하지 않아요.", w, 10.5) {
+    for line in crate::native_settings::wrap_words(g, "처음 실행하면 에이전트가 로그인을 안내해요. 로그인 정보는 에이전트가 직접 보관하고 kasaterm은 저장하지 않아요.", w, 10.5) {
         text(g, x, *y, &line, 10.5, theme::text_dim(), false);
         *y += 16.0;
     }
@@ -921,7 +921,7 @@ fn quick_value(s: &Snapshot, settings: &crate::native_settings::Snapshot, sectio
             .iter()
             .find(|row| row.id == settings.character_theme)
             .map(|row| row.label.clone())
-            .unwrap_or_else(|| "기본 테마".into()),
+            .unwrap_or_else(|| "기본 캐릭터".into()),
         1 => {
             let label = s
                 .palettes
@@ -978,7 +978,7 @@ fn paint_keys(g: &mut gpu::GpuRenderer, x: f32, y: &mut f32, w: f32) {
         *y += 34.0;
     }
     *y += 6.0;
-    for line in crate::native_settings::wrap_words(g, "칸 머리 단추에 마우스를 올려도 키가 보여요.", w, 10.5) {
+    for line in crate::native_settings::wrap_words(g, "칸 머리의 단추에 마우스를 올려도 단축키가 보여요.", w, 10.5) {
         text(g, x, *y, &line, 10.5, theme::text_dim(), false);
         *y += 16.0;
     }
@@ -1000,8 +1000,8 @@ fn paint_imports(
         x,
         y,
         w,
-        if windows { "Windows Terminal에서 가져오기" } else { "다른 터미널에서 가져오기" },
-        "색상과 글꼴만 읽고 원본 프로필은 바꾸지 않습니다",
+        if windows { "Windows Terminal" } else { "찾은 터미널" },
+        "색과 글꼴만 읽어 와요. 쓰던 터미널 설정은 바꾸지 않아요",
     );
     // 깔려 있지 않은 터미널까지 「설정이 없어요」 줄로 늘어놓으면 Ghostty 가 들며 줄만 늘었다.
     let installed: Vec<_> = s.state.data.imports.iter().filter(|source| source.available).collect();
@@ -1128,8 +1128,8 @@ pub(crate) fn paint_fonts(
         x,
         y,
         w,
-        "터미널 글꼴",
-        "설치된 고정폭 글꼴을 고릅니다. 새 글꼴은 다시 열면 적용돼요",
+        "설치된 고정폭 글꼴",
+        "kasaterm을 다시 열면 고른 글꼴이 적용돼요",
     );
     if s.state.data.fonts.is_empty() {
         empty_slab(
@@ -1137,7 +1137,7 @@ pub(crate) fn paint_fonts(
             x,
             y,
             w,
-            "감지한 고정폭 글꼴이 없어 현재 시스템 글꼴을 유지합니다",
+            "고정폭 글꼴을 찾지 못해 시스템 글꼴을 그대로 써요",
         );
     } else {
         let fonts = s
@@ -1173,7 +1173,7 @@ pub(crate) fn paint_platform(
         y,
         w,
         "Windows 기본 셸",
-        "새 pane을 열 때 시작할 셸입니다",
+        "새 칸을 열 때 쓸 셸이에요",
     );
     for shell in s.state.data.shells.iter() {
         let rect = (x, *y, w, 48.0);
@@ -1246,7 +1246,7 @@ fn onboarding_shell_field(
 /// 처음 쓰는 PC 는 에이전트가 안 깔려 있다. 실제 첫 칸에 넣을 공식 설치 명령과 안내.
 /// Windows 는 첫 셸이 cmd·PowerShell·Git Bash 중 무엇이든 돌도록 PowerShell 을 불러 공식 스크립트를 탄다.
 fn install_command(provider: AccountProvider) -> (&'static str, &'static str) {
-    const RUNNING: &str = "왼쪽 칸에서 설치하고 있어요. 끝나면 「켜기」가 나타나요";
+    const RUNNING: &str = "왼쪽 칸에서 설치하고 있어요. 끝나면 「실행」 단추가 나와요";
     match provider {
         AccountProvider::Claude if cfg!(windows) => {
             ("powershell -NoProfile -Command \"irm https://claude.ai/install.ps1 | iex\"", RUNNING)
@@ -1254,7 +1254,7 @@ fn install_command(provider: AccountProvider) -> (&'static str, &'static str) {
         AccountProvider::Claude => ("curl -fsSL https://claude.ai/install.sh | bash", RUNNING),
         AccountProvider::Codex => (
             "npm install -g @openai/codex",
-            "왼쪽 칸에서 설치하고 있어요. Codex 는 Node.js 가 있어야 해요",
+            "왼쪽 칸에서 설치하고 있어요. Codex는 Node.js가 있어야 해요",
         ),
     }
 }
@@ -1262,9 +1262,9 @@ fn install_command(provider: AccountProvider) -> (&'static str, &'static str) {
 fn auth_label(status: AuthStatus) -> &'static str {
     match status {
         AuthStatus::LoggedIn => "로그인됨",
-        AuthStatus::LoggedOut => "로그인이 필요해요",
+        AuthStatus::LoggedOut => "로그인 필요",
         AuthStatus::Checking => "확인 중…",
-        AuthStatus::NotInstalled => "설치되지 않았어요",
+        AuthStatus::NotInstalled => "설치 안 됨",
     }
 }
 
@@ -1275,7 +1275,7 @@ fn loading_slab(g: &mut gpu::GpuRenderer, x: f32, y: &mut f32, w: f32) {
         g,
         x + 26.0,
         *y + 8.0,
-        "설치 환경을 확인하고 있어요",
+        "설정을 불러오고 있어요",
         12.5,
         theme::text(),
         true,
@@ -1284,7 +1284,7 @@ fn loading_slab(g: &mut gpu::GpuRenderer, x: f32, y: &mut f32, w: f32) {
         g,
         x + 26.0,
         *y + 28.0,
-        "테마, 터미널 설정, Agent 로그인을 한 번만 살펴봅니다.",
+        "테마와 터미널 설정, 에이전트 로그인을 확인해요",
         11.0,
         theme::text_dim(),
         false,

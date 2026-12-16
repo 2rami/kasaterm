@@ -198,13 +198,13 @@ pub(crate) fn status_line() -> Option<&'static str> {
 /// 설정 화면과 하단바 팝오버가 함께 쓰는 설명.
 pub(crate) fn note(on: bool, ready: Option<bool>, status: &str) -> &str {
     if !on {
-        return "꺼져 있어요. 덮으면 macOS의 기본 잠자기 동작을 따릅니다";
+        return "꺼져 있어요. 덮으면 macOS 기본대로 잠들어요";
     }
     match ready {
-        None => "잠자기를 막을 허락이 있는지 확인하는 중입니다",
-        Some(false) => "처음 한 번 터미널에서 kasaterm-cli lid-away install 을 실행해 주세요 — 잠자기를 막고 푸는 pmset 명령만 비밀번호 없이 허락합니다. 이 계정의 다른 프로그램도 그 명령을 쓸 수 있게 됩니다",
+        None => "잠자기를 막을 권한이 있는지 확인하고 있어요",
+        Some(false) => "처음 한 번 터미널에서 kasaterm-cli lid-away install 을 실행해 주세요. 잠자기를 막고 푸는 pmset 명령만 비밀번호 없이 쓰게 돼요. 이 계정의 다른 프로그램도 그 명령을 쓸 수 있어요",
         Some(true) if !status.is_empty() => status,
-        Some(true) => "캐릭터가 일하는 동안 잠자기를 막고, 덮으면 일이 끝나 1분 넘게 쉴 때 잠듭니다. 덮인 뒤 최대 시간이 차도 잠듭니다. 캐릭터는 다른 기기로 옮기지 않습니다",
+        Some(true) => "캐릭터가 일하는 동안 잠자기를 막아요. 덮으면 일이 끝나고 1분 넘게 쉬거나 「덮인 뒤 최대」 시간이 지나면 잠들어요. 캐릭터를 다른 기기로 옮기지는 않아요",
     }
 }
 

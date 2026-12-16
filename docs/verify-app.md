@@ -195,8 +195,8 @@ kasaterm-cli tell --raw "%N" "claude --resume <sid> --model '<model>' --effort '
 - `_SCROLL` 은 처음 잰 길이로 한 번만 잘린다 — `_DISCLOSE` 로 펼친 아래쪽까지는 못 간다. 투어는 칸마다 12쪽에서 멈춘다.
   긴 쪽 끝까지 봐야 하면 리그 `settings.json` 에 `{"ui_zoom": 0.6}` 을 미리 넣고 투어를 돌린다. 터미널 글자·커서는 `terminal`,
   창 투명도·칸은 `window` 쪽이다(2026-12-16).
-- 첫 실행 안내는 작업 창의 오른쪽 패널에 그린다. `KASATERM_FORCE_ONBOARDING=show` 에 `KASATERM_AUTOONBOARDING_STEP=<묶음 번호>`(0 캐릭터 · 1 모양 · 2 에이전트 · 3 터미널 ·
-  4 알아 둘 키)로 그 묶음을 펼치고, `KASATERM_AUTOONBOARDING_DETAILS=1` 이면 그 묶음의 접힌 줄(가져오기·터미널 글꼴)까지 연다.
+- 첫 실행 안내는 작업 창의 오른쪽 패널에 그린다. `KASATERM_FORCE_ONBOARDING=show` 에 `KASATERM_AUTOONBOARDING_STEP=<묶음 번호>`(0 캐릭터 · 1 외형 · 2 에이전트 · 3 터미널 ·
+  4 자주 쓰는 단축키)로 그 묶음을 펼치고, `KASATERM_AUTOONBOARDING_DETAILS=1` 이면 그 묶음의 접힌 줄(가져오기·터미널 글꼴)까지 연다.
 - 가져오기 줄은 사람의 실제 Terminal·iTerm2 설정을 읽기만 한다. Ghostty 는 `XDG_CONFIG_HOME=<리그>/xdg` 아래 `ghostty/config`
   픽스처로 보인다 — 사람의 Application Support 설정도 함께 읽히니 화면에 그 값이 섞일 수 있다.
 

@@ -102,10 +102,10 @@ fn readable(error: &str) -> String {
             error.split_once(": ").map_or("", |(_, detail)| detail)
         ),
         "result_unknown" => "보냈지만 결과를 못 받았어요. GitHub 에서 확인해 주세요".into(),
-        "setup_required" => "관문에 GitHub 연결이 아직 준비되지 않았어요".into(),
-        "update_required" => "관문이 이 기능을 아직 몰라요. 관문 업데이트가 필요해요".into(),
+        "setup_required" => "연결 서버에 GitHub 연결이 아직 준비되지 않았어요".into(),
+        "update_required" => "연결 서버가 아직 이 기능을 지원하지 않아요. 서버 업데이트가 필요해요".into(),
         "not_found" => "이미 처리됐거나 사라진 요청이에요".into(),
-        "gateway_unreachable" => "관문에 닿지 못했어요. 연결 상태를 확인해 주세요".into(),
+        "gateway_unreachable" => "연결 서버에 닿지 못했어요. 인터넷 연결을 확인해 주세요".into(),
         _ => "요청을 마치지 못했어요. 다시 시도해 주세요".into(),
     }
 }

@@ -111,7 +111,7 @@ impl Job {
     fn phase_label(&self) -> &'static str {
         match self.phase {
             GenPhase::Describing => "그림 살펴보는 중",
-            GenPhase::Generating => "굽는 중",
+            GenPhase::Generating => "만드는 중",
             GenPhase::Installing => "설치하는 중",
             GenPhase::Done => "완성",
             GenPhase::Failed => "실패",
@@ -872,7 +872,7 @@ fn bake(job: &Arc<Mutex<Job>>, gen_dir: PathBuf, ref_png: PathBuf) -> Result<Pat
 
     // 프로필은 따로 굽는다 — 스프라이트 첫 프레임을 자르면 얼굴이 너무 작다.
     // 실패해도 치명적이지 않으므로(설치가 idle 첫 프레임으로 폴백) 사유만 삼킨다.
-    job.lock().unwrap().detail = "프로필 굽는 중".to_string();
+    job.lock().unwrap().detail = "프로필 그림 만드는 중".to_string();
     let pout = gen_dir.join("out-profile");
     let pout_s = pout.to_string_lossy().to_string();
     let pdesc = format!(
@@ -1126,7 +1126,7 @@ impl App {
         provider_override: Option<&str>,
     ) {
         if slug.is_empty() || theme_id.is_empty() {
-            self.set_toast("테마와 이름이 있어야 굽는다".to_string());
+            self.set_toast("테마와 이름이 있어야 그림을 만들 수 있어요".to_string());
             return;
         }
         if JOBS

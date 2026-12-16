@@ -9,8 +9,8 @@ pub(super) fn paint_notifications(
     section_title(g, x, *y, "이 기기", "");
     *y += 54.0;
     for (channel, label, hint) in [
-        (Channel::Desktop, "시스템 알림", "이 기기의 알림 센터에 표시합니다"),
-        (Channel::Badge, if cfg!(windows) { "작업표시줄 배지" } else { "Dock 배지" }, "아직 읽지 않은 칸 수를 표시합니다"),
+        (Channel::Desktop, "시스템 알림", "이 기기의 알림 센터에 띄워요"),
+        (Channel::Badge, if cfg!(windows) { "작업표시줄 배지" } else { "Dock 배지" }, "아직 안 읽은 칸 수를 보여 줘요"),
         (Channel::Sound, "알림 소리", ""),
     ] {
         let on = prefs.master.get(channel);
@@ -20,9 +20,9 @@ pub(super) fn paint_notifications(
 
     section_title(g, x, *y, "터미널 프로그램", "");
     *y += 54.0;
-    toggle_row_hint(g, s, hits, x, y, w, "프로그램이 보내는 알림", "OSC 9 및 OSC 777 알림을 받습니다",
+    toggle_row_hint(g, s, hits, x, y, w, "프로그램이 보내는 알림", "OSC 9·777 알림을 받아요",
         prefs.program, SettingsAction::Notification(Change::Program(!prefs.program)));
-    toggle_row_hint(g, s, hits, x, y, w, "쉬는 중인 칸 포함", "셸이나 쉬는 에이전트가 직접 보낸 알림도 받습니다",
+    toggle_row_hint(g, s, hits, x, y, w, "쉬는 중인 칸 포함", "셸이나 쉬고 있는 에이전트가 보낸 알림도 받아요",
         prefs.include_idle, SettingsAction::Notification(Change::IncludeIdle(!prefs.include_idle)));
 
     section_title(g, x, *y, "에이전트 상태별", "");

@@ -42,11 +42,11 @@ pub(crate) fn settings_view() -> SettingsView {
     let cfg = CONFIG.with(|c| c.borrow_mut().get_or_insert_with(disk_guard::Config::load).clone());
     let gib = |bytes: u64| bytes >> 30;
     let mut note = format!(
-        "남은 공간이 {} 아래로 내려가면 맥 알림·폰 푸시로 알리고 사이드바에 경고를 띄웁니다. 캐시·다른 앱 데이터는 지우지 않고 크기만 보여 줍니다.",
+        "남은 공간이 {} 아래로 내려가면 맥 알림·폰 푸시로 알리고 사이드바에 경고를 띄워요. 캐시·다른 앱 데이터는 지우지 않고 크기만 보여 줘요.",
         disk_guard::size_label(cfg.warn_free)
     );
     if !cfg!(unix) {
-        note.push_str(" Windows 는 쓰는 중인 빌드를 가려낼 수 없어 빌드 산출물을 자동으로 지우지 않습니다.");
+        note.push_str(" Windows는 쓰는 중인 빌드를 가려낼 수 없어 빌드 산출물을 자동으로 지우지 않아요.");
     }
     if let Some(status) = disk_guard::status() {
         note.push_str(&format!(" 지금 남은 공간 {}.", disk_guard::size_label(status.free)));

@@ -21,14 +21,14 @@ pub(super) fn updates(g: &mut gpu::GpuRenderer, s: &Snapshot, hits: &mut Vec<Hit
             SettingsAction::AppGeneral(Change::AutomaticDownload(!settings.policy.automatic)),
         );
     } else {
-        flat_row(g, x, *y, w, "업데이트 자동 받기", "미리보기에서 설정할 수 있어요", w);
+        flat_row(g, x, *y, w, "업데이트 자동 받기", "미리보기 채널에서만 켤 수 있어요", w);
         *y += ROW_H;
     }
     close_card(g);
     plain_hint(g, x, y, w, if settings.launcher.is_some() {
-        "업데이트 채널은 카사런처에서 바꿔요. 자동 받기 설정은 다시 켜면 적용돼요."
+        "업데이트 채널은 카사런처에서 바꿔요. 자동 받기는 앱을 다시 열면 적용돼요."
     } else {
-        "업데이트 채널과 자동 받기 설정은 다시 켜면 적용돼요."
+        "업데이트 채널과 자동 받기는 앱을 다시 열면 적용돼요."
     });
 }
 
@@ -58,7 +58,7 @@ pub(super) fn startup(g: &mut gpu::GpuRenderer, s: &Snapshot, hits: &mut Vec<Hit
         );
     }
     toggle_row_hint(
-        g, s, hits, x, y, w, "켤 때 창 띄우기", "끄면 아이콘에서 작업 창을 열 수 있어요", s.show_window_on_launch,
+        g, s, hits, x, y, w, "켤 때 창 띄우기", "끄면 창 없이 시작해요. 앱 아이콘을 눌러 창을 열어요", s.show_window_on_launch,
         SettingsAction::AppGeneral(Change::ShowWindow(!s.show_window_on_launch)),
     );
 }
@@ -73,7 +73,7 @@ pub(super) fn app_icon(g: &mut gpu::GpuRenderer, s: &Snapshot, hits: &mut Vec<Hi
         let locations = IconLocation::ALL.map(|location| {
             (location.label(), location == s.app_icon_location, SettingsAction::AppGeneral(Change::IconLocation(location)))
         });
-        choice_row(g, s, hits, x, y, w, "아이콘 보이기", &locations);
+        choice_row(g, s, hits, x, y, w, "아이콘 표시 위치", &locations);
         *y += 8.0;
     }
     close_card(g);

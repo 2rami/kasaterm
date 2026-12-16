@@ -1093,8 +1093,8 @@ pub fn palette_slot_label(index: usize) -> String {
         0 => "창 바탕".into(), 1 => "터미널 글자".into(), 2 => "입력칸과 메뉴".into(),
         3 => "호버".into(), 4 => "선택".into(), 5 => "구분선".into(), 6 => "화면 글자".into(),
         7 => "보조 글자".into(), 8 => "흐린 글자".into(), 9 => "성공".into(), 10 => "오류".into(),
-        27 => "터미널 바탕".into(), 28 => "pane 머리".into(), 29 => "사이드바".into(),
-        30 => "상단바".into(), 31 => "오른쪽 패널".into(),
+        27 => "터미널 바탕".into(), 28 => "칸 머리".into(), 29 => "사이드바".into(),
+        30 => "제목줄".into(), 31 => "오른쪽 패널".into(),
         _ => format!("ANSI {}", index.saturating_sub(PALETTE_KEYS.len())),
     }
 }

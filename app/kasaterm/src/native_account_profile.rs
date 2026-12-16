@@ -85,10 +85,10 @@ fn readable(error: &str) -> String {
         "recovery_unavailable" => "이 서버는 비밀번호 찾기를 아직 켜지 않았어요".into(),
         "invalid_nickname" => "닉네임은 40자까지예요".into(),
         "not_an_image" | "too_large" | "unreadable_image" => "PNG·JPEG·WebP 사진을 골라 주세요".into(),
-        "update_required" => "관문이 이 기능을 아직 몰라요. 관문 업데이트가 필요해요".into(),
+        "update_required" => "연결 서버가 아직 이 기능을 지원하지 않아요. 서버 업데이트가 필요해요".into(),
         "isolated_run" => "검증 실행에서는 실제 계정을 바꾸지 않아요".into(),
         "picker_failed" => "사진 고르는 창을 열지 못했어요".into(),
-        "gateway_unreachable" | "invalid_response" => "관문에 닿지 못했어요. 연결 상태를 확인해 주세요".into(),
+        "gateway_unreachable" | "invalid_response" => "연결 서버에 닿지 못했어요. 인터넷 연결을 확인해 주세요".into(),
         _ => "요청을 마치지 못했어요. 다시 시도해 주세요".into(),
     }
 }

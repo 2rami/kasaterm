@@ -74,8 +74,8 @@ fn readable(error: &str) -> String {
         "bad_key" => "열쇠 모양이 맞지 않아요. 폰에서 열쇠를 다시 만들어 주세요".into(),
         "isolated_run" => ISOLATED.into(),
         "signed_out" => "KASA 계정에 로그인해야 해요".into(),
-        "gateway_unreachable" => "관문에 닿지 못했어요".into(),
-        "update_required" => "관문이 이 기능을 아직 몰라요. 관문 업데이트가 필요해요".into(),
+        "gateway_unreachable" => "연결 서버에 닿지 못했어요".into(),
+        "update_required" => "연결 서버가 아직 이 기능을 지원하지 않아요. 서버 업데이트가 필요해요".into(),
         _ => "요청을 마치지 못했어요. 다시 시도해 주세요".into(),
     }
 }
@@ -628,7 +628,7 @@ mod tests {
     #[test]
     fn errors_read_as_plain_words() {
         assert!(readable("bad_key").contains("열쇠"));
-        assert!(readable("gateway_unreachable").contains("관문"));
+        assert!(readable("gateway_unreachable").contains("연결 서버"));
     }
 }
 

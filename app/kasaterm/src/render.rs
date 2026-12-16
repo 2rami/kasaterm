@@ -35,7 +35,7 @@ fn pane_action_tip(action: ActionKind, alternate: bool) -> Option<Tip> {
         ActionKind::NewTab => Tip::name(if cfg!(windows) { "셸 선택 · 새 탭" } else { "새 탭" }),
         ActionKind::SplitH => Tip::shortcut("좌우로 나누기", Shortcut::SplitColumns),
         ActionKind::SplitV => Tip::shortcut("위아래로 나누기", Shortcut::SplitRows),
-        ActionKind::ToggleHeader => Tip::name(if alternate { "상단바 숨기기" } else { "상단바 보이기" }),
+        ActionKind::ToggleHeader => Tip::name(if alternate { "칸 머리 숨기기" } else { "칸 머리 보이기" }),
         ActionKind::ToggleZoom => Tip::name(if alternate { "크게 보기 해제" } else { "크게 보기" }),
         ActionKind::RefreshRenderer => Tip::shortcut("화면 새로고침", Shortcut::RefreshRenderer),
         ActionKind::Undock => Tip::name("별도 창으로"),

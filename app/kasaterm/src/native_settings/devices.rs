@@ -76,7 +76,7 @@ pub(super) fn paint(
     } else {
         let name = crate::info::cached_local_machine_name().unwrap_or("이 기기");
         g.queue_icon("settings-devices", x + 14.0, row_y + 13.0, 22.0, theme::accent());
-        flat_row(g, x + 34.0, row_y, w - 46.0, name, "현재 설정을 바꾸는 기기", w - 46.0);
+        flat_row(g, x + 34.0, row_y, w - 46.0, name, "지금 설정하고 있는 기기", w - 46.0);
     }
     *y += 86.0;
     plain_hint(
@@ -84,7 +84,7 @@ pub(super) fn paint(
         x,
         y,
         w,
-        "표시 이름은 같은 KASA 계정의 PC·폰에서 함께 사용합니다. 연결 주소는 바뀌지 않습니다.",
+        "기기 이름은 같은 KASA 계정의 PC·폰에 함께 보여요. 연결 주소는 그대로예요.",
     );
     *y += 8.0;
     section_title(g, x, *y, "다른 기기", "");
@@ -111,14 +111,14 @@ pub(super) fn paint(
             x,
             y,
             w,
-            "연결된 다른 기기가 없습니다. 다른 기기의 앱에 같은 KASA 계정으로 로그인해 주세요.",
+            "연결된 다른 기기가 없어요. 다른 기기의 앱에서 같은 KASA 계정으로 로그인해 주세요.",
         );
         plain_hint(
             g,
             x,
             y,
             w,
-            "직접 연결할 기기는 기기 추가에서 SSH 별칭이나 주소를 등록할 수 있습니다.",
+            "직접 연결하려면 「기기 추가」에서 SSH 별칭이나 주소를 등록하세요.",
         );
     }
     super::device_account::op::paint_phones(g, s, hits, x, y, w);
@@ -169,9 +169,9 @@ pub(super) fn paint(
         y,
         w,
         if s.chrome_machine.is_empty() {
-            "캐릭터가 보여 주려고 연 페이지를 이 기기의 브라우저로 엽니다."
+            "캐릭터가 보여 주려고 연 페이지를 이 기기의 브라우저로 열어요."
         } else {
-            "캐릭터가 보여 주려고 연 페이지를 선택한 기기의 브라우저로 엽니다. 연결되지 않으면 열지 못했다고 알립니다."
+            "캐릭터가 보여 주려고 연 페이지를 고른 기기의 브라우저로 열어요. 연결되지 않으면 못 열었다고 알려 줘요."
         },
     );
     plain_hint(
@@ -179,7 +179,7 @@ pub(super) fn paint(
         x,
         y,
         w,
-        "비밀번호·패스키, 북마크·탭 동기화, 팝업 허용, 업데이트는 카사브라우저 설정에서 바꿉니다.",
+        "비밀번호·패스키, 북마크·탭 동기화, 팝업 허용, 업데이트는 카사브라우저 설정에서 바꿔요.",
     );
 }
 
@@ -252,7 +252,7 @@ fn device_row(
                 hits,
                 (right, *y + 6.0, CTL_H, CTL_H),
                 "trash-2",
-                "기기 연결 삭제",
+                "기기 연결 제거",
                 Target::Setting(SettingsAction::RemoveMachine(index)),
             );
             right -= CTL_H + 8.0;
@@ -262,7 +262,7 @@ fn device_row(
                 hits,
                 (right, *y + 6.0, CTL_H, CTL_H),
                 "settings-2",
-                "기기 연결 편집",
+                "연결 정보 수정",
                 Target::Setting(SettingsAction::FocusMachineField(index, true)),
             );
         }
@@ -321,7 +321,7 @@ fn device_row(
             tx,
             *y,
             "rotate-cw",
-            "새 판 보내기",
+            "이 빌드 보내기",
             Target::Setting(SettingsAction::SyncMachine(
                 machine.label.clone(),
                 machine.sync_target.clone(),
@@ -399,7 +399,7 @@ fn paint_editor(
             x,
             y,
             w,
-            "목록에서 연결만 제거하며 기기의 앱·세션은 유지합니다",
+            "목록에서 연결만 지워요. 그 기기의 앱과 세션은 그대로예요",
         );
     } else {
         for (label, value, field) in [
@@ -447,7 +447,7 @@ fn paint_editor(
             x,
             y,
             w,
-            "저장하기 전에는 연결 목록이 바뀌지 않습니다. Tab으로 다음 입력칸으로 이동합니다.",
+            "저장하기 전에는 연결 목록이 바뀌지 않아요. Tab으로 다음 입력칸으로 가요.",
         );
     }
     if let Some(error) = editor.error.as_deref() {
@@ -554,13 +554,13 @@ impl Editor {
         if let Some((index, original)) = &self.original {
             if entries.get(*index) != Some(original) {
                 return Err(
-                    "기기 목록이 바뀌었습니다. 취소 후 해당 기기를 다시 선택해 주세요".into(),
+                    "기기 목록이 바뀌었어요. 취소한 뒤 그 기기를 다시 골라 주세요".into(),
                 );
             }
         }
         let mut result = entries.to_vec();
         if self.deleting {
-            let (index, _) = self.original.as_ref().ok_or("삭제할 기기가 없습니다")?;
+            let (index, _) = self.original.as_ref().ok_or("지울 기기가 없어요")?;
             result.remove(*index);
             return Ok(result);
         }
@@ -586,7 +586,7 @@ impl Editor {
                     .as_str()
                     .is_some_and(|s| normalized(s) == normalized(label))
         }) {
-            return Err("같은 연결 이름이 있습니다. 구분할 수 있는 이름을 입력해 주세요".into());
+            return Err("같은 연결 이름이 있어요. 다른 이름을 입력해 주세요".into());
         }
 
         let address = self.address.trim();
@@ -595,7 +595,7 @@ impl Editor {
         }
         if address.starts_with('-') || address.chars().any(|c| c.is_control() || c.is_whitespace())
         {
-            return Err("연결 주소에 공백·줄바꿈·명령 옵션을 넣을 수 없습니다".into());
+            return Err("연결 주소에는 공백·줄바꿈·명령 옵션을 넣을 수 없어요".into());
         }
         let http = address.to_ascii_lowercase().starts_with("http://")
             || address.to_ascii_lowercase().starts_with("https://");
@@ -609,7 +609,7 @@ impl Editor {
                 || parsed.fragment().is_some()
             {
                 return Err(
-                    "주소에는 기기 호스트·포트·경로만 입력해 주세요. 로그인 정보는 넣지 않습니다"
+                    "주소에는 호스트·포트·경로만 넣어 주세요. 로그인 정보는 빼 주세요"
                         .into(),
                 );
             }
@@ -628,7 +628,7 @@ impl Editor {
             .as_ref()
             .map(|(_, value)| value.clone())
             .unwrap_or_else(|| json!({}));
-        let object = entry.as_object_mut().ok_or("기기 항목을 읽지 못했습니다")?;
+        let object = entry.as_object_mut().ok_or("기기 항목을 읽지 못했어요")?;
         object.insert("label".into(), json!(label));
         object.insert(if http { "base" } else { "ssh" }.into(), json!(target));
         // An explicit HTTP route can retain SSH metadata for browser forwarding.

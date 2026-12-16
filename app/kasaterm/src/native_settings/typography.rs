@@ -15,7 +15,7 @@ pub(super) fn paint(
         return;
     }
 
-    toggle_row_hint(g, s, hits, x, y, w, "합자", "글꼴이 지원하는 ->, != 같은 글자 조합을 이어서 그립니다.",
+    toggle_row_hint(g, s, hits, x, y, w, "합자", "글꼴이 지원하면 ->, != 같은 글자 조합을 이어서 그려요.",
         prefs.ligatures, apply(Change::Ligatures(!prefs.ligatures)));
 
     if let Some(face) = prefs.selected_face(&s.terminal_faces) {
@@ -33,9 +33,9 @@ pub(super) fn paint(
     let choices = Styles::OPTIONS.map(|(label, style)| (label, style == prefs.styles, apply(Change::Styles(style))));
     seg_row(g, s, hits, x, y, w, "굵게·기울임 그리기", &choices);
 
-    toggle_row(g, s, hits, x, y, w, "굵게 ANSI 밝은 색", prefs.bold_bright, apply(Change::BrightAnsi(!prefs.bold_bright)));
-    toggle_row(g, s, hits, x, y, w, "가짜 굵게", prefs.fake_bold, apply(Change::SyntheticBold(!prefs.fake_bold)));
-    toggle_row(g, s, hits, x, y, w, "가짜 기울임", prefs.fake_italic, apply(Change::SyntheticItalic(!prefs.fake_italic)));
+    toggle_row(g, s, hits, x, y, w, "굵은 글자에 밝은 색 쓰기", prefs.bold_bright, apply(Change::BrightAnsi(!prefs.bold_bright)));
+    toggle_row(g, s, hits, x, y, w, "합성 굵게", prefs.fake_bold, apply(Change::SyntheticBold(!prefs.fake_bold)));
+    toggle_row(g, s, hits, x, y, w, "합성 기울임", prefs.fake_italic, apply(Change::SyntheticItalic(!prefs.fake_italic)));
 
     for (index, name) in prefs.fallbacks.iter().enumerate() {
         let mut actions = Vec::new();
@@ -57,8 +57,8 @@ pub(super) fn paint_colors(
 ) {
     let prefs = &s.terminal_text;
     let apply = SettingsAction::TerminalText;
-    toggle_row_hint(g, s, hits, x, y, w, "확장 테마 팔레트", "테마의 ANSI 16–255 색을 사용합니다.",
+    toggle_row_hint(g, s, hits, x, y, w, "확장 테마 팔레트", "테마의 ANSI 16–255 색을 써요.",
         prefs.extended_palette, apply(Change::ExtendedPalette(!prefs.extended_palette)));
-    toggle_row_hint(g, s, hits, x, y, w, "글자에 테마 색 적용", "RGB와 확장 글자색을 가까운 테마 색으로 바꿉니다.",
+    toggle_row_hint(g, s, hits, x, y, w, "글자에 테마 색 적용", "RGB·확장 글자색을 가장 가까운 테마 색으로 바꿔요.",
         prefs.force_palette, apply(Change::ForcePalette(!prefs.force_palette)));
 }
