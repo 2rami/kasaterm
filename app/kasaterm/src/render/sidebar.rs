@@ -434,6 +434,21 @@ pub(super) fn paint_rooms(g: &mut gpu::GpuRenderer, s: &Strip, r: &Rooms<'_>) {
     g.pop_clip();
 }
 
+/// 줄·칸 하나를 그리기 전 — 높이가 가라앉는 카드면 그 안에 가두고, 흐림을 잴 자리를 잡는다.
+fn begin_item(g: &mut gpu::GpuRenderer, info: &SidebarRowInfo) -> (usize, usize, usize) {
+    if let Some((x, y, w, h)) = info.clip {
+        g.push_clip(x, y, w, h);
+    }
+    g.chrome_mark()
+}
+
+fn end_item(g: &mut gpu::GpuRenderer, info: &SidebarRowInfo, mark: (usize, usize, usize)) {
+    g.fade_since(mark, info.fade);
+    if info.clip.is_some() {
+        g.pop_clip();
+    }
+}
+
 /// 팝업은 여기서 그리지 않고 `(별도창, 배치도)` 로 돌려준다 — 파일트리·git 칼럼이 뒤에
 /// 그려져 그 위를 덮으므로 칼럼들 뒤에 한 번 그린다.
 pub(super) fn paint_layouts(
@@ -462,6 +477,7 @@ pub(super) fn paint_layouts(
     // 삐져나온다(사이드바는 원래 클립을 안 세웠다).
     g.push_clip(0.0, sb_view.0, tab_strip_w, sb_view.1);
     for ((_, id, r), info) in sb_mini.iter().zip(sb_mini_info.iter()) {
+        let mark = begin_item(g, info);
         let (mx, my, mw, mh) = *r;
         let cur = sb_active_pane.as_deref() == Some(id.as_str());
         // 히트 판정은 **레이아웃이 준 칸 그대로** 본다 — 아래에서 덱만큼
@@ -683,12 +699,14 @@ pub(super) fn paint_layouts(
                 g.rect(x, y, w, h, theme::accent());
             }
         }
+        end_item(g, info, mark);
     }
     // 「별도창」 띠 — 별도 OS 창으로 뗀 pane 이 떠나온 방 아래에 점선 칸으로
     // 앉는다. 얼굴·진행 바는 배치도 칸과 같은 말을 하고, 점선과 모서리의
     // 나가기 아이콘이 「지금 다른 창에 있다」를 말한다.
     let mut undock_tip: Option<(f32, f32, String)> = None;
     for ((_, id, r), info) in sb_undock.iter().zip(sb_undock_info.iter()) {
+        let mark = begin_item(g, info);
         let (mx, my, mw, mh) = *r;
         let hov = sb_cursor.0 >= mx
             && sb_cursor.0 <= mx + mw
@@ -780,6 +798,7 @@ pub(super) fn paint_layouts(
         if mw >= 22.0 {
             g.queue_icon("external-link", mx + mw - 10.0, my + 2.0, 8.0, theme::text_mute());
         }
+        end_item(g, info, mark);
     }
     g.pop_clip();
     (undock_tip, deck_tip)
@@ -791,6 +810,7 @@ pub(super) fn paint_rows(g: &mut gpu::GpuRenderer, s: &Strip, p: &Panes<'_>) {
     let sb_cursor = s.cursor;
     let Panes { rows: sb_rows, row_info: sb_row_info, row_drop: sb_row_drop, .. } = *p;
     for (k, ((wi, _, r), info)) in sb_rows.iter().zip(sb_row_info.iter()).enumerate() {
+        let mark = begin_item(g, info);
         let (who, label, col, is_cur) =
             (&info.who, &info.label, &info.color, info.is_cur);
         let (rx, ry, rw, rh) = *r;
@@ -816,6 +836,7 @@ pub(super) fn paint_rows(g: &mut gpu::GpuRenderer, s: &Strip, p: &Panes<'_>) {
                 muted: false,
                 trouble: info.trouble.as_deref(),
             });
+            end_item(g, info, mark);
             continue;
         }
         // 줄 사이 실선 — 같은 방 안의 칸막이라 방과 방을 가르는
@@ -1003,6 +1024,7 @@ pub(super) fn paint_rows(g: &mut gpu::GpuRenderer, s: &Strip, p: &Panes<'_>) {
         } else {
             circle_rect(g, dot_x, dot_y, 6.0, *col);
         }
+        end_item(g, info, mark);
     }
     // 끌고 있는 줄이 떨어질 자리 — 대상 줄의 위/아래 모서리에 긋는다.
     // 끌리는 줄 자신은 옅게 낮춰 "지금 손에 들려 있다"를 남긴다.

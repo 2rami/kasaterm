@@ -28,18 +28,32 @@ impl NavigationState {
     }
 }
 
+/// 기기 묶음이 펴진 정도(0..1) — 접고 펼 때 묶음 몸통이 이만큼만 보인다. 몸통 높이 자체를 가라앉히지 않고
+/// 이 비율을 곱하는 것은, 안의 방 높이가 따로 가라앉는 중에도 묶음이 그 뒤를 늦게 쫓지 않게 하려는 것이다.
+pub(super) fn reveal(glide: &crate::motion::Glide, collapsed: &std::collections::HashSet<String>, key: &str) -> f32 {
+    glide.scalar(&format!("device-open:{key}"), if collapsed.contains(key) { 0.0 } else { 1.0 })
+}
+
+/// 이 기기 묶음을 접거나 펴는 중이면 방들을 가둘 사각과 보이는 정도. 같은 장면에서 기기 절을 그린 뒤에
+/// 부른다 — 앞 장면의 절 높이를 쓰면 빨리 줄어드는 첫 장면들에서 줄이 경계 밖으로 한 장 늦게 비친다.
+pub(crate) fn local_fold(nav: &NavigationState, width: f32) -> Option<(Rect, f32)> {
+    let open = reveal(&nav.glide, &nav.collapsed_devices, "");
+    if open <= 0.0 || open >= 1.0 {
+        return None;
+    }
+    let local = nav.device_sections.iter().find(|section| section.key.is_empty())?;
+    let top = local.top + HEADER_H;
+    Some(((0.0, top, width, (local.top + local.height - top).max(0.0)), crate::motion::smooth(open)))
+}
+
 pub(super) fn sections(info: &state::InfoState, width: f32, local_content_h: f32) -> Vec<Section> {
     let nav = &info.navigation;
-    let local_body = if nav.collapsed_devices.contains("") { 0.0 } else {
-        LOCAL_GAP + local_content_h + nav.room_cards.hidden_height("", nav.room_cards.local_hidden.len())
-            + web_block_h(&info.machines_col.local_web_shells, nav.web_open.contains(""), width)
-    };
+    let local_body = (LOCAL_GAP + local_content_h + nav.room_cards.hidden_height("", nav.room_cards.local_hidden.len())
+        + web_block_h(&info.machines_col.local_web_shells, nav.web_open.contains(""), width)) * reveal(&nav.glide, &nav.collapsed_devices, "");
     let mut sizes = vec![(String::new(), HEADER_H + local_body)];
     sizes.extend(info.machines_col.machines.iter().map(|machine| {
-        let body = if nav.collapsed_devices.contains(&machine.label) { 0.0 } else {
-            content_height(machine, &nav.collapsed_rooms, &nav.list_rooms, width, &nav.room_cards)
-                + web_block_h(&machine.web_shells, nav.web_open.contains(&machine.label), width)
-        };
+        let body = (content_height(machine, &nav.collapsed_rooms, &nav.list_rooms, width, &nav.room_cards, &nav.glide)
+            + web_block_h(&machine.web_shells, nav.web_open.contains(&machine.label), width)) * reveal(&nav.glide, &nav.collapsed_devices, &machine.label);
         (machine.label.clone(), SECTION_H + body)
     }));
     device_order::layout(&nav.device_order, &sizes).into_iter().map(|mut section| {
@@ -118,6 +132,12 @@ impl App {
     pub(crate) fn sidebar_local_device_collapsed(&self) -> bool {
         self.info.navigation.collapsed_devices.contains("")
     }
+
+    /// 이 기기 방들이 사이드바에 서 있나 — 접는 중에는 묶음 경계에 덮일 때까지 남는다.
+    pub(crate) fn sidebar_local_rooms_shown(&self) -> bool {
+        reveal(&self.info.navigation.glide, &self.info.navigation.collapsed_devices, "") > 0.0
+    }
+
 
     pub(crate) fn sidebar_device_header_at(&self, cursor: (f32, f32)) -> bool {
         !self.tabs_on_top && self.sidebar_visible && self.info.navigation.device_heads.iter().any(|(_, rect)| hit(cursor, *rect))

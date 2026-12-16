@@ -96,6 +96,7 @@ impl RoomCards {
     }
     pub(super) fn clear_grips(&mut self) { self.grips.clear(); }
     pub(super) fn cancel_resize(&mut self) -> bool { self.resize.take().is_some() }
+    pub(crate) fn resizing(&self) -> bool { self.resize.is_some() }
 }
 
 pub(super) fn remote_hidden(machine: &state::MachinesColMachine, cards: &RoomCards) -> Vec<HiddenRoom> {
@@ -191,7 +192,7 @@ impl App {
         if self.tabs_on_top || self.tab_strip_w() <= 0.0 { return; }
         for &(i, rect) in tabs {
             if !self.room_body_is_list(i) && self.expand_progress(i) > 0.99 && self.internal_room_kind_at(i).is_none() {
-                let height = self.sidebar_card_metrics(i).0;
+                let height = self.sidebar_card_metrics(i).body_h;
                 self.info.navigation.room_cards.push_grip(RoomId::Local(i), rect, height, view);
             }
         }

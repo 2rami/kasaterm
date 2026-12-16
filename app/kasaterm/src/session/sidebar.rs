@@ -2,7 +2,19 @@
 use super::*;
 use std::cell::{Cell, RefCell};
 
-type CardMetrics = (f32, f32, Vec<String>, Vec<String>);
+/// 방 카드 한 장의 치수. 카드 전체 높이는 `SIDEBAR_TAB_H + list_h` 이고, 접힌 방은 `list_h == 0` 이다.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct CardMetrics {
+    pub(crate) body_h: f32,
+    /// 지금 보이는 목록 높이 — 접고 펴거나 줄이 늘고 줄 때 새 높이로 가라앉는 중일 수 있다.
+    pub(crate) list_h: f32,
+    pub(crate) hidden: Vec<String>,
+    pub(crate) undocked: Vec<String>,
+    /// 카드 안 줄·배치도가 보이는 정도(0..1). 접을 때 흐려지고 펼 때 떠오른다.
+    pub(crate) fade: f32,
+    /// 높이가 아직 가라앉는 중 — 카드 안 것을 카드 경계로 잘라 그린다.
+    pub(crate) moving: bool,
+}
 
 /// 한 장을 그리는 사이 방 카드 치수·기기 절을 한 번만 잰다. 그 사이 본기기 카드 높이·스크롤 한계·절 위치·
 /// 배치가 저마다 모든 방의 카드(배치도 leaf·숨긴 칸·원격 보기 여부)와 모든 기기의 방 묶음을 처음부터 다시 재서,
@@ -142,8 +154,7 @@ impl App {
         crate::sidebar_navigation::room_activity(flags.into_iter().map(|(busy, background, _)| (busy, background)))
     }
 
-    /// 방 카드 한 장의 치수 — `(body_h, list_h, hidden, undocked)`. 카드 전체 높이는
-    /// `SIDEBAR_TAB_H + list_h` 이고, 접힌 방은 `list_h == 0` 이다.
+    /// 방 카드 한 장의 치수.
     ///
     /// 배치 루프와 스크롤 한계가 **같은 값**을 봐야 한다. 갈라지면 스크롤은 되는데
     /// 목록 끝이 영영 안 나오는 종류로 어긋난다 — 실제로 그랬다(아래 참조).
@@ -166,7 +177,7 @@ impl App {
         // 배지가 없어 손으로는 못 펴지만, 방을 닫거나 옮기며 인덱스가 당겨지면
         // 옆 방의 펼침 상태를 물려받아 저절로 펴졌다.
         if self.internal_room_kind_at(i).is_some() {
-            return (0.0, 0.0, Vec::new(), Vec::new());
+            return CardMetrics::default();
         }
         let leaves = self.window_leaves(i);
         // 별도 OS 창으로 뗀 pane 도 트리에 없다 — 배치도 밑 띠에 칸으로 둔다.
@@ -182,12 +193,7 @@ impl App {
         // 학생이 하나인 방도 편다. "점 하나가 이미 그 하나를 말한다"고 봤는데,
         // 그 한 줄이 **누가 있고 무슨 상태인지의 전부**라 접어 두면 학생 하나짜리
         // 방에선 그 학생을 볼 길이 통째로 사라졌다(2026-08 지적, 두 번).
-        // 펴는 중이면 0..1 사이 — 카드가 그만큼만 자란다.
-        let t = if leaves.is_empty() && undocked.is_empty() {
-            0.0
-        } else {
-            self.expand_progress(i)
-        };
+        let open = !(leaves.is_empty() && undocked.is_empty()) && !self.collapsed_windows.contains(&i);
         // 칸이 얼굴을 담아야 하므로 높이가 pane 수를 따라간다 — 여섯 칸을 46px
         // 안에 우겨넣으면 한 칸이 7px 이라 얼굴이 안 들어간다.
         // 목록 보기면 본문은 학생 줄이 pane 수만큼 — 배치도 대신이다(2026-09-08 지시).
@@ -197,7 +203,18 @@ impl App {
         let body_h = self.sidebar_room_height(i, body_h, self.room_body_is_list(i));
         let strip_h = metrics.undocked(undocked.len()).3;
         let full_h = body_h + strip_h + hidden.len() as f32 * metrics.retained_h() + SIDEBAR_ROW_PAD;
-        (body_h, (full_h * t).round(), hidden, undocked)
+        // 접고 펴기·줄이 늘고 주는 것 모두 높이 하나가 새 자리로 가라앉는다 — 아래 카드는 그만큼 따라온다.
+        let glide = &self.info.navigation.glide;
+        let target = if open { full_h } else { 0.0 };
+        let list_h = glide.scalar(&format!("room:{i}"), target).round();
+        CardMetrics {
+            body_h,
+            list_h,
+            hidden,
+            undocked,
+            fade: crate::motion::smooth(self.expand_progress(i)),
+            moving: (list_h - target).abs() > 0.5,
+        }
     }
 
     /// 방 카드 전체 높이 목록(갭 제외). 스크롤 한계·막대 위치·굴림 한 칸이
@@ -216,7 +233,7 @@ impl App {
                     || self.internal_room_kind_at(i) == Some(crate::internal_room::InternalRoomKind::SharedRooms) {
                     return 0.0;
                 }
-                SIDEBAR_TAB_H + self.sidebar_card_metrics(i).1
+                SIDEBAR_TAB_H + self.sidebar_card_metrics(i).list_h
             })
             .collect();
         if framed {
@@ -377,7 +394,7 @@ impl App {
         let mut y = top + self.sidebar_local_body_offset() - scroll;
         for i in 0..n {
             // 다른 기기 방의 보기 창은 그 기계 절의 방 카드가 탭이다 — 여기엔 안 세운다.
-            if self.sidebar_local_device_collapsed() || self.sidebar_room_hidden(i) || self.sidebar_room_is_view(i)
+            if !self.sidebar_local_rooms_shown() || self.sidebar_room_hidden(i) || self.sidebar_room_is_view(i)
                 || self.internal_room_kind_at(i) == Some(crate::internal_room::InternalRoomKind::SharedRooms) {
                 continue;
             }
@@ -386,7 +403,7 @@ impl App {
             // 사본이었다(2026-08-24 지시: "목록표시는 info에서 보면되고").
             // 치수는 `sidebar_card_metrics` 하나에서 나온다 — 스크롤 한계도 같은
             // 함수를 보므로 배치와 한계가 갈릴 수 없다.
-            let (body_h, list_h, hidden, undocked) = self.sidebar_card_metrics(i);
+            let CardMetrics { body_h, list_h, hidden, undocked, .. } = self.sidebar_card_metrics(i);
             let h = SIDEBAR_TAB_H + list_h;
             // 뷰포트에 조금도 안 걸치면 rect 를 아예 안 낸다. **시저는 픽셀만 자르지
             // 클릭은 안 자르므로**, 밖에 있는 카드를 등록하면 화면엔 없는 방이
@@ -407,10 +424,11 @@ impl App {
                 closes.push((i, (tab_x + tab_w - cs - 3.0, y + 11.0, cs, cs)));
             }
             if list_h > 0.0 {
-                // 카드 안에 온전히 들어온 줄만 낸다 — 사이드바는 클립을 안 세워서
-                // 반쪽 줄이 카드 밖으로 삐져나온다. 그래서 목록이 아래에서 한 줄씩
-                // 드러난다.
+                // 카드에 걸친 줄은 다 낸다 — 접고 펴는 동안 카드 경계가 줄을 덮고 드러낸다.
+                // 경계 밖으로 나간 부분은 그리기가 카드로 잘라 그리고, 클릭은 렌더가 카드와
+                // 교집합 내서 등록한다.
                 let bottom = y + h;
+                let glide = &self.info.navigation.glide;
                 // 배치도 — 카드 머리 바로 아래. `leaf_rects` 가 BSP 트리를 사각형으로
                 // 이미 풀어 주므로 여기서 재귀할 것이 없다.
                 let ma = (
@@ -422,14 +440,15 @@ impl App {
                 if self.room_body_is_list(i) {
                     // 목록 보기 — 배치도 자리에 학생 줄(내 차례 → 하는 중 → 쉬는 중). 숨긴 줄은 그 아래 이어진다.
                     let row_h = metrics.row_h();
+                    // 줄은 카드 안 자리를 기억한다 — 차례가 바뀌어 다시 서면 그 자리에서 새 자리로 미끄러진다.
                     for (k, id) in self.sidebar_list_panes(i).into_iter().enumerate() {
-                        let ry = y + SIDEBAR_TAB_H + crate::sidebar_pulse::LIST_TOP_GAP + k as f32 * row_h;
-                        if ry + row_h > bottom {
-                            break;
+                        let at = glide.scalar(&format!("row:{id}"), crate::sidebar_pulse::LIST_TOP_GAP + k as f32 * row_h);
+                        let ry = y + SIDEBAR_TAB_H + at;
+                        if ry < bottom {
+                            rows.push((i, id, (tab_x + 8.0, ry, tab_w - 16.0, row_h)));
                         }
-                        rows.push((i, id, (tab_x + 8.0, ry, tab_w - 16.0, row_h)));
                     }
-                } else if ma.1 + ma.3 <= bottom && ma.2 > 0.0 {
+                } else if ma.1 < bottom && ma.2 > 0.0 {
                     // 활성 방의 트리는 `windows[i]` 가 아니라 `pty_layout` 에 있다
                     // (그 슬롯은 None 이다) — `window_leaves` 와 같은 갈래를 쓴다.
                     let tree = if i == self.active_window {
@@ -442,16 +461,18 @@ impl App {
                     const G: f32 = 1000.0;
                     let cells = tree.map(|t| t.leaf_rects(1000, 1000)).unwrap_or_default();
                     for (id, cx, cy, cw, ch) in cells {
+                        // 칸은 배치도 안 자리를 기억한다 — 나누고 닫으면 남은 칸이 새 몫으로 늘고 준다.
+                        let [cx, cy, cw, ch] = glide.at(&format!("mini:{id}"), [cx as f32, cy as f32, cw as f32, ch as f32]);
                         // 1px 씩 깎아 칸 사이에 틈을 낸다 — 붙여 놓으면 분할선이 안 보여
                         // 한 덩어리로 읽힌다.
                         mini.push((
                             i,
                             id,
                             (
-                                ma.0 + cx as f32 / G * ma.2,
-                                ma.1 + cy as f32 / G * ma.3,
-                                (cw as f32 / G * ma.2 - 1.0).max(2.0),
-                                (ch as f32 / G * ma.3 - 1.0).max(2.0),
+                                ma.0 + cx / G * ma.2,
+                                ma.1 + cy / G * ma.3,
+                                (cw / G * ma.2 - 1.0).max(2.0),
+                                (ch / G * ma.3 - 1.0).max(2.0),
                             ),
                         ));
                     }
@@ -461,7 +482,7 @@ impl App {
                 let sy = y + SIDEBAR_TAB_H + body_h;
                 for (k, id) in undocked.iter().enumerate() {
                     let cy = sy + (k / columns) as f32 * row_h;
-                    if cy + row_h <= bottom {
+                    if cy < bottom {
                         undock.push((i, id.clone(), (tab_x + 10.0 + (k % columns) as f32 * (cell_w + 3.0), cy + 2.0, cell_w, row_h - 4.0)));
                     }
                 }
@@ -474,7 +495,7 @@ impl App {
                         + strip_h
                         + SIDEBAR_ROW_PAD / 2.0
                         + k as f32 * metrics.retained_h();
-                    if ry + metrics.retained_h() > bottom {
+                    if ry >= bottom {
                         break;
                     }
                     rows.push((

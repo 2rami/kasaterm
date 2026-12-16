@@ -142,6 +142,10 @@ struct SidebarRowInfo {
     /// 원격 pane 이면 그 기계 이름. 페인트 루프는 self 를 못 읽으므로(2887 주석)
     /// 여기서 프레임당 1회 떠 둔다.
     machine: Option<String>,
+    /// 보이는 정도(0..1) — 접고 펴는 방이거나 갓 생긴 줄·칸이면 흐림에서 떠오른다.
+    fade: f32,
+    /// 높이가 가라앉는 카드 — 이 사각으로 잘라 그린다.
+    clip: Option<(f32, f32, f32, f32)>,
 }
 
 /// 도는 시간을 칸에 얹을 짧은 말로. **1분 미만은 None** — 잠깐 도는 일에까지 숫자가
@@ -846,6 +850,10 @@ impl App {
             codex_status: Option<String>,
         }
         let tab_strip_w = self.tab_strip_w();
+        // 미끄러지는 동안 사이드바는 이 폭까지만 칠한다 — 내용은 열린 폭 그대로 제자리에서 덮이고 드러난다.
+        let sb_paint_w = self.sidebar_paint_w(tab_strip_w);
+        // 메뉴·툴팁은 칼럼 밖으로 나간다 — 미끄러지는 동안에만 칼럼 폭으로 가둔다.
+        let sb_sliding = sb_paint_w < tab_strip_w;
         let tree_col_x = self.file_tree_col_x();
         let tree_col_w = self.file_tree_col_w();
         let git_col_w = self.git_col_w();
@@ -982,7 +990,8 @@ impl App {
         ) = {
             let ws = self.ws.lock().unwrap();
             let active_id = ws.active_pane.clone();
-            let leaves = self.effective_leaf_rects(&ws);
+            let leaves: Vec<_> = self.effective_leaf_rects(&ws).into_iter()
+                .map(|(id, card)| (id, self.slid_card(card))).collect();
             let is_split = leaves.len() > 1;
             let mut slots = Vec::new();
             let mut headers = Vec::new();
@@ -1606,6 +1615,13 @@ impl App {
         self.refresh_local_room_grips(&sb_tabs, (0.0, sb_view.0, tab_strip_w, sb_view.1));
         // 기기 절까지 합친 높이 — 절 배치는 그 안에서 스스로 나눈다.
         let sb_full_h = self.sidebar_full_avail_h(sb_win_h);
+        // 카드마다 줄이 보이는 정도와 높이가 가라앉는 중인지 — 그리기와 클릭이 같은 카드를 본다.
+        let sb_card_motion: std::collections::HashMap<usize, (f32, Option<(f32, f32, f32, f32)>)> = sb_tabs.iter()
+            .map(|(i, card)| {
+                let m = self.sidebar_card_metrics(*i);
+                (*i, (m.fade, m.moving.then_some(*card)))
+            })
+            .collect();
         drop(sidebar_frame);
         // 지금 보는 창이 다른 기기 방의 보기 창이면 그 기계 절의 카드가 「보는 중」으로 선다.
         self.info.navigation.viewing = self.remote_view_of_window(self.active_window);
@@ -1643,11 +1659,22 @@ impl App {
         // 포커스가 가고 드래그·우클릭까지 그대로 따라온다. 한 pane 이 rect 둘(칸·행)을
         // 갖지만 히트는 `find`(첫 매치)라 무해하다. **행이 먼저** 와야 좁은 칸보다
         // 누르기 쉬운 쪽이 이긴다.
+        // 카드 안 것은 카드 경계로도 자른다 — 접히는 카드 밖으로 나간 줄이 다음 방 자리에서 눌리지 않게.
+        let card_y = |i: usize, r: (f32, f32, f32, f32)| -> Option<(f32, f32, f32, f32)> {
+            let r = clip_y(r)?;
+            let Some((_, card)) = sb_tabs.iter().find(|(w, _)| *w == i) else { return Some(r) };
+            if self.tabs_on_top {
+                return Some(r);
+            }
+            let y0 = r.1.max(card.1);
+            let y1 = (r.1 + r.3).min(card.1 + card.3);
+            (y1 > y0).then_some((r.0, y0, r.2, y1 - y0))
+        };
         self.sidebar_row_rects = if sidebar_shown {
             sb_rows
                 .iter()
                 .chain(sb_mini.iter())
-                .filter_map(|(i, id, r)| clip_y(*r).map(|c| (*i, id.clone(), c)))
+                .filter_map(|(i, id, r)| card_y(*i, *r).map(|c| (*i, id.clone(), c)))
                 .collect()
         } else {
             Vec::new()
@@ -1655,7 +1682,7 @@ impl App {
         self.sidebar_mini_rects = if sidebar_shown {
             sb_mini
                 .iter()
-                .filter_map(|(i, id, r)| clip_y(*r).map(|c| (*i, id.clone(), c)))
+                .filter_map(|(i, id, r)| card_y(*i, *r).map(|c| (*i, id.clone(), c)))
                 .collect()
         } else {
             Vec::new()
@@ -1664,7 +1691,7 @@ impl App {
         self.aux.undock_hits = if sidebar_shown {
             sb_undock
                 .iter()
-                .filter_map(|(i, id, r)| clip_y(*r).map(|c| (*i, id.clone(), c)))
+                .filter_map(|(i, id, r)| card_y(*i, *r).map(|c| (*i, id.clone(), c)))
                 .collect()
         } else {
             Vec::new()
@@ -1894,6 +1921,8 @@ impl App {
                     compact_pct: act.and_then(|a| a.compact_pct),
                     busy_secs,
                     machine,
+                    fade: 1.0,
+                    clip: None,
                 }
             }
         };
@@ -1904,6 +1933,18 @@ impl App {
         // 별도창 칸도 같은 정보로 — pane_info 는 트리를 안 보므로 트리 밖 pane 에도 된다.
         let sb_undock_info: Vec<SidebarRowInfo> =
             sb_undock.iter().map(|(_, id, _)| pane_info(id)).collect();
+        let settle = |infos: &mut [SidebarRowInfo], items: &[(usize, String, (f32, f32, f32, f32))], key: &str| {
+            let glide = &self.info.navigation.glide;
+            for (info, (wi, id, _)) in infos.iter_mut().zip(items) {
+                let (fade, clip) = sb_card_motion.get(wi).copied().unwrap_or((1.0, None));
+                info.fade = if key.is_empty() { fade } else { fade * glide.appear(&format!("{key}:{id}")) };
+                info.clip = clip;
+            }
+        };
+        let (mut sb_row_info, mut sb_mini_info, mut sb_undock_info) = (sb_row_info, sb_mini_info, sb_undock_info);
+        settle(&mut sb_row_info, &sb_rows, "row");
+        settle(&mut sb_mini_info, &sb_mini, "mini");
+        settle(&mut sb_undock_info, &sb_undock, "");
         // 펼친 방에서 그 방의 알림·대기를 **줄이 이미 말하고 있는가**. 말하고 있으면
         // 카드 머리는 조용히 둔다 — 같은 뜻을 두 겹으로 칠하면 결국 방 전체가 빛나
         // 고치기 전으로 돌아간다. 접힌 방은 줄이 없으니 여기에 안 들고, 머리가 계속
@@ -2458,14 +2499,15 @@ impl App {
             // 칼럼이 y=0 까지 올라와야 신호등이 사이드바 위에 앉는데, 아래쪽에서 칠하면
             // 스트립에 이미 그린 토글 아이콘을 덮어 버린다.
             g.rect(0.0, 0.0, win_px.0 / scale, TITLE_HEIGHT, theme::titlebar_bg());
-            if tab_strip_w > 0.0 {
-                g.rect(0.0, 0.0, tab_strip_w, sb_win_h, theme::panel_bg());
-                g.rect(tab_strip_w - 1.0, 0.0, 1.0, sb_win_h, theme::border());
+            if sb_paint_w > 0.0 {
+                g.rect(0.0, 0.0, sb_paint_w, sb_win_h, theme::panel_bg());
+                g.rect(sb_paint_w - 1.0, 0.0, 1.0, sb_win_h, theme::border());
             }
             if git_col_w > 0.0 {
                 g.rect(git_col_x, 0.0, git_col_w, sb_win_h, git_col_bg);
                 g.rect(git_col_x, 0.0, 1.0, sb_win_h, theme::border());
             }
+            if sb_sliding { g.push_clip(0.0, 0.0, sb_paint_w, sb_win_h); }
             if pulse_h > 0.0 {
                 crate::sidebar_pulse::draw_view_switch(g, &mut self.pulse, sb_cursor, tab_strip_w, self.sidebar_list_body);
             } else {
@@ -2474,6 +2516,7 @@ impl App {
             let new_room_key = self.tmux.is_none() && !shared_room_active;
             crate::sidebar_navigation::draw(g, &mut self.info, sb_cursor, tab_strip_w,
                 (0.0, sb_view.0, tab_strip_w, sb_full_h), new_room_key);
+            if sb_sliding { g.pop_clip(); }
             if !self.lite && !self.tabs_on_top {
                 crate::native_controls::toolbar_button(g, sidebar_toggle, sb_cursor, "panel-left", tab_strip_w > 0.0);
                 g.icon_tip(sidebar_toggle, Tip::name(if tab_strip_w > 0.0 { "사이드바 접기" } else { "사이드바 열기" }));
@@ -3129,6 +3172,11 @@ impl App {
             // Window-tab sidebar, Warp-style. Painted first so per-pane
             // headers / rings layer on top at the seam.
             if tab_strip_w > 0.0 {
+                if sb_sliding { g.push_clip(0.0, 0.0, sb_paint_w, sb_win_h); }
+                // 이 기기 묶음을 접고 펴는 동안 방들은 묶음 경계에 갇혀 흐려진다.
+                let sb_local_fold = crate::sidebar_navigation::local_fold(&self.info.navigation, tab_strip_w);
+                if let Some(((x, y, w, h), _)) = sb_local_fold { g.push_clip(x, y, w, h); }
+                let fold_mark = g.chrome_mark();
                 let strip = sidebar::Strip { w: tab_strip_w, view: sb_view, cursor: sb_cursor };
                 sidebar::paint_rooms(
                     g,
@@ -3169,6 +3217,10 @@ impl App {
                 // 「마우스오버 명단이 파일트리창에 가려져」).
                 sb_tips = (undock_tip.or(sb_tips.0.take()), deck_tip);
                 sidebar::paint_rows(g, &strip, &panes);
+                if let Some((_, open)) = sb_local_fold {
+                    g.fade_since(fold_mark, open);
+                    g.pop_clip();
+                }
                 sidebar::paint_edges(
                     g,
                     &strip,
@@ -3204,6 +3256,7 @@ impl App {
                         sidebar::paint_row_menu(g, &strip, sb_win_h - status_h, &menu, &mut self.sidebar_menu_rects)
                     });
                 }
+                if sb_sliding { g.pop_clip(); }
             }
             // 다른 기기 방 카드의 우클릭 메뉴 — 본기기 방 메뉴와 같은 자리(칼럼의 맨 끝).
             crate::layer::with(g, crate::layer::Layer::Popup, |g| {
@@ -4802,15 +4855,6 @@ impl App {
                     });
                 }
             }
-            // 방 펼침이 도는 동안은 다음 장을 스스로 부른다 — 사이드바는 입력이
-            // 없으면 다시 안 그려지므로, 손을 뗀 자리에서 목록이 멈춰 버린다.
-            if let Some((_, _, at)) = self.expand_anim {
-                if at.elapsed().as_secs_f32() >= EXPAND_ANIM_SECS {
-                    self.expand_anim = None;
-                } else {
-                    self.chrome_dirty = true;
-                }
-            }
             weather_spots = std::mem::take(&mut g.weather_spots);
             if self.image_preview.owns(preview_window_id) || self.media_preview.owns(preview_window_id) {
                 g.icon_tooltips.begin_frame();
@@ -5470,6 +5514,10 @@ impl App {
                 }
             });
         }
+        let now = std::time::Instant::now();
+        self.info.navigation.glide.frame(now, self.motion_still());
+        self.info.navigation.glide.hold(self.sidebar_resize.is_some() || self.info.navigation.room_cards.resizing());
+        self.settle_sidebar_slide(now);
         self.probe_pane_labels();
         if self.tmux.is_none() && self.sync_split_headers() {
             let (cols, rows) = self.window_cells();

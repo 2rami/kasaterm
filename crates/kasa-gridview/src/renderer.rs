@@ -1214,6 +1214,26 @@ impl GridRenderer {
         }
     }
 
+    /// 지금까지 쌓인 chrome·그림 수 — [`fade_since`](Self::fade_since) 의 시작점.
+    pub fn chrome_mark(&self) -> (usize, usize, usize) {
+        (self.chrome.len(), self.image_quads.len(), self.icon_quads.len())
+    }
+
+    /// `mark` 뒤로 쌓인 chrome·그림을 `alpha`(0–1)만큼 흐리게 한다. 셰이더가 fg.a 를 불투명도로
+    /// 쓰므로 글자·도형·아이콘·그림이 함께 흐려진다 — 나타나고 사라지는 줄을 한 번에 흐리는 길.
+    pub fn fade_since(&mut self, mark: (usize, usize, usize), alpha: f32) {
+        if alpha >= 1.0 {
+            return;
+        }
+        let a = alpha.clamp(0.0, 1.0);
+        for c in self.chrome.iter_mut().skip(mark.0) {
+            c.fg_rgba[3] *= a;
+        }
+        for (_, c, _, _) in self.image_quads.iter_mut().skip(mark.1).chain(self.icon_quads.iter_mut().skip(mark.2)) {
+            c.fg_rgba[3] *= a;
+        }
+    }
+
     /// 이 뒤로 그리는 chrome 을 `(x, y, w, h)`(LOGICAL px) 안으로 가둔다. 이미 클립이
     /// 서 있으면 **교집합**이 된다 — 안쪽 클립이 바깥을 넓힐 수는 없다.
     ///

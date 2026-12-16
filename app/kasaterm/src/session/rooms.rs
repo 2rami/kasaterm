@@ -327,12 +327,10 @@ impl App {
         let bodies = std::mem::take(&mut self.room_list_body);
         self.room_list_body = bodies.into_iter().map(|(i, v)| (remap(i), v)).collect();
         self.remap_sidebar_room_cards(|i| Some(remap(i)));
-        // 도는 중인 펼침 모션도 방을 인덱스로 가리킨다. 0.16초짜리라 그 안에 방을
-        // 끌어 옮기는 일은 드물지만, 인덱스를 키로 쓰는 필드가 **예외 없이** 여기를
-        // 지나야 다음 사람이 이 목록을 믿는다.
-        self.expand_anim = self
-            .expand_anim
-            .map(|(i, opening, at)| (remap(i), opening, at));
+        // 방 높이·펴짐이 가라앉는 값도 방을 인덱스로 가리킨다 — 안 옮기면 옮긴 방이 남의 높이에서 출발한다.
+        for prefix in ["room:", "room-open:"] {
+            self.info.navigation.glide.remap(prefix, |i| Some(remap(i)));
+        }
         // 되살리기 대기 중인 pane 도 자기 방을 인덱스로 가리킨다 — 안 옮기면 ⌘⇧T 가
         // 엉뚱한 방에서 pane 을 꺼낸다.
         for c in self.closed_panes.iter_mut() {
@@ -524,10 +522,9 @@ impl App {
             .filter(|(i, _)| *i != idx)
             .map(|(i, v)| (remap(i), v))
             .collect();
-        self.expand_anim = self
-            .expand_anim
-            .filter(|(i, _, _)| *i != idx)
-            .map(|(i, opening, at)| (remap(i), opening, at));
+        for prefix in ["room:", "room-open:"] {
+            self.info.navigation.glide.remap(prefix, |i| (i != idx).then(|| remap(i)));
+        }
         for closed in &mut self.closed_panes {
             closed.window = remap(closed.window);
         }

@@ -87,7 +87,7 @@ fn mood(state: &AgentState) -> PaneMood {
 }
 
 #[cfg(target_os = "macos")]
-fn os_motion() -> OsMotion {
+pub(crate) fn os_motion() -> OsMotion {
     use objc2::runtime::{AnyClass, AnyObject, Bool};
     use objc2::msg_send;
     let Some(cls) = AnyClass::get(c"NSWorkspace") else { return OsMotion::default() };
@@ -105,7 +105,7 @@ fn os_motion() -> OsMotion {
 /// Windows 의 「애니메이션 효과」·「투명 효과」(설정 › 접근성 › 시각 효과)가 맥의 동작 줄이기·
 /// 투명도 줄이기에 맞선다.
 #[cfg(windows)]
-fn os_motion() -> OsMotion {
+pub(crate) fn os_motion() -> OsMotion {
     use windows_sys::Win32::UI::WindowsAndMessaging::{SystemParametersInfoW, SPI_GETCLIENTAREAANIMATION};
     let mut animate: i32 = 1;
     let read = unsafe { SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, (&mut animate as *mut i32).cast(), 0) } != 0;
@@ -127,7 +127,7 @@ fn enable_transparency() -> Option<u32> {
 }
 
 #[cfg(not(any(target_os = "macos", windows)))]
-fn os_motion() -> OsMotion {
+pub(crate) fn os_motion() -> OsMotion {
     OsMotion::default()
 }
 

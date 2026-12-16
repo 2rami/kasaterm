@@ -48,6 +48,7 @@ mod layer;
 mod layout;
 mod pane_geometry;
 mod pane_options;
+mod motion;
 mod pane_program;
 mod pane_tabs;
 mod tab_list;
@@ -650,9 +651,6 @@ const SIDEBAR_ROW_H: f32 = 22.0;
 /// 방 카드 배치도 아래 「별도창」 띠 — 별도 OS 창으로 뗀 pane 이 한 칸씩 앉는다.
 const UNDOCK_STRIP_H: f32 = 30.0;
 const SIDEBAR_ROW_PAD: f32 = 8.0;
-/// 방을 펴고 접는 데 걸리는 시간. 사이드바는 하루에도 여러 번 여닫는 곳이라
-/// 테마 전환(0.34)보다 짧다 — 여기서 기다려야 하면 곧 안 쓰게 된다.
-const EXPAND_ANIM_SECS: f32 = 0.16;
 const SIDEBAR_TAB_INSET: f32 = 8.0;
 /// 고른 방을 두르는 테두리 두께. 1px 은 카드 사이 구분선(1px)과 굵기가 같아
 /// "골랐다"가 "칸막이"로 읽히고, 2px 은 좁은 칼럼에서 카드를 조여 보인다.
@@ -5764,13 +5762,10 @@ struct App {
     blink_quiet: std::collections::HashSet<String>,
     /// 방 인덱스는 재배치·삭제·저장 때 함께 환산해야 다른 방이 접힘을 물려받지 않는다.
     collapsed_windows: std::collections::HashSet<usize>,
-    /// 펼친 카드를 **목록**으로 보는 방. 기본(비어 있음)은 배치도다.
-    ///
-    /// 지금 펴지거나 접히는 중인 방 — `(방, 펴는 중인가, 시작 시각)`.
-    ///
-    /// 한 번에 하나만 담는다. 다른 방을 토글하면 앞엣것은 그 자리에서 끝난 것으로
-    /// 친다 — 목록이 동시에 두 군데서 밀리면 어느 쪽이 내가 누른 것인지 못 읽는다.
-    expand_anim: Option<(usize, bool, std::time::Instant)>,
+    /// 사이드바를 여닫는 중이면 그 미끄러짐. 닫는 동안은 `sidebar_visible` 이 끝까지 참이다.
+    sidebar_slide: Option<crate::motion::Slide>,
+    /// OS 동작 줄이기를 마지막으로 읽은 때와 그 값.
+    motion_still: std::cell::Cell<(Option<std::time::Instant>, bool)>,
     /// 사이드바 pane 줄을 끌고 있는 중이면 그 상태.
     sidebar_row_drag: Option<SidebarRowDrag>,
     /// 밖에 나간 방을 **되돌리는** 아이콘의 자리 — `(방 인덱스, 사각)`. 매 프레임
@@ -6460,7 +6455,8 @@ impl App {
             window_alert: std::collections::HashSet::new(),
             blink_quiet: std::collections::HashSet::new(),
             collapsed_windows: std::collections::HashSet::new(),
-            expand_anim: None,
+            sidebar_slide: None,
+            motion_still: std::cell::Cell::new((None, false)),
             sidebar_row_drag: None,
             pane_claude_seen: std::collections::HashSet::new(),
             unread_panes: std::collections::HashSet::new(),

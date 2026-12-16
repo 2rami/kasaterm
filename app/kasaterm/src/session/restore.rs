@@ -462,7 +462,10 @@ impl App {
         self.collapsed_windows = collapsed.into_iter()
             .filter_map(|old| restored_indices.get(old).copied().flatten()).collect();
         self.info.navigation.collapsed_rooms = remote_collapsed.into_iter().collect();
-        self.expand_anim = None;
+        // 복원된 방들은 처음부터 그 높이로 선다 — 옛 방 번호의 높이에서 가라앉지 않게.
+        for prefix in ["room:", "room-open:"] {
+            self.info.navigation.glide.remap(prefix, |_| None);
+        }
         // 별도창으로 뗀 pane — 트리에 안 꽂고 pane 만 살린 뒤(셸·`--resume` 큐잉은
         // leaf 와 같은 길) 창은 다음 틱의 `flush_aux_opens` 가 연다(여기엔 event
         // loop 가 없다). 방 번호는 방 복원이 끝나 인덱스가 굳은 지금 환산한다.

@@ -263,7 +263,7 @@ mod tests {
             "window_name_override",
             "window_alert",
             "collapsed_windows",
-            "expand_anim",
+            "room-open:",
             "closed_panes",
         ] {
             assert!(body.contains(field), "인덱스 키 필드가 remap 을 안 지난다: {field}");

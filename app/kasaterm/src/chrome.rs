@@ -1,5 +1,6 @@
 //! 사이드바·git col·파일트리 토글·패널·줌/폰트·toast 등 chrome UI 메서드.
 mod sidebar;
+mod slide;
 pub(crate) use sidebar::SidebarMetrics;
 use super::*;
 use crate::notification_settings::{self, Status as NoticeStatus};
@@ -1944,31 +1945,10 @@ impl App {
     /// the side sidebar strip and the top-tabs title strip — the top strip
     /// previously had no click gate at all, so its tabs painted but never
     /// switched/closed. Returns true when the click was handled.
-    /// 그 방의 목록이 얼마나 펴져 있나 — 0(접힘)..1(다 폄).
-    ///
-    /// 애니메이션이 없으면 0 이나 1 이고, 도는 중이면 그 사이다. 목록 높이·행
-    /// 투명도가 이 하나를 같이 보므로 밀림과 나타남이 어긋나지 않는다.
+    /// 그 방의 목록이 얼마나 펴져 있나 — 0(접힘)..1(다 폄). 줄의 흐림과 카드 머리가 이 하나를 같이 본다.
     pub(crate) fn expand_progress(&self, idx: usize) -> f32 {
-        let target = if !self.collapsed_windows.contains(&idx) {
-            1.0
-        } else {
-            0.0
-        };
-        let Some((ai, opening, at)) = self.expand_anim else {
-            return target;
-        };
-        if ai != idx {
-            return target;
-        }
-        let t = (at.elapsed().as_secs_f32() / EXPAND_ANIM_SECS).clamp(0.0, 1.0);
-        // ease-out — 손을 뗀 직후가 가장 빠르고 끝에서 가라앉는다. 선형은 멈추는
-        // 순간이 툭 끊겨 목록이 "튄" 것처럼 보인다.
-        let e = 1.0 - (1.0 - t).powi(3);
-        if opening {
-            e
-        } else {
-            1.0 - e
-        }
+        let open = !self.collapsed_windows.contains(&idx);
+        self.info.navigation.glide.scalar(&format!("room-open:{idx}"), if open { 1.0 } else { 0.0 })
     }
 
     /// 사이드바 pane 행 우클릭 → 메뉴 장전. 그 줄을 맞혔으면 true.
@@ -2138,7 +2118,6 @@ impl App {
         } else {
             self.collapsed_windows.insert(idx);
         }
-        self.expand_anim = Some((idx, opening, std::time::Instant::now()));
         self.session_touched = true;
         self.chrome_dirty = true;
     }
@@ -2368,7 +2347,7 @@ impl App {
         #[cfg(windows)]
         let home = 10.0;
         let panel_w = if self.tabs_on_top || !self.sidebar_visible { 0.0 } else { self.tab_strip_w() };
-        sidebar_button_rect(0.0, panel_w, home, false)
+        self.sidebar_toggle_slid(home, panel_w)
     }
     /// 두 단추가 패널 경계를 사이에 두면 서로 다른 조작 묶음처럼 보인다.
     pub(crate) fn file_tree_toggle_rect(&self) -> (f32, f32, f32, f32) {
@@ -2578,19 +2557,6 @@ impl App {
         true
     }
 
-    pub(crate) fn toggle_sidebar(&mut self) {
-        if self.lite {
-            return;
-        }
-        self.sidebar_visible = !self.sidebar_visible;
-        let (cols, rows) = self.window_cells();
-        self.resize_backend(cols, rows);
-        self.chrome_dirty = true;
-        if let Some(w) = self.window.as_ref() {
-            w.request_redraw();
-        }
-        self.save_ui_state();
-    }
     /// Show/hide the file-tree column. Same reflow path as `toggle_sidebar`.
     pub(crate) fn toggle_file_tree(&mut self) {
         if self.internal_room_active_any() {

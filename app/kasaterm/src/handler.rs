@@ -7555,8 +7555,8 @@ impl ApplicationHandler<UserEvent> for App {
             if self.theme_fx.is_some() {
                 why.push("theme_fx");
             }
-            if self.expand_anim.is_some() {
-                why.push("expand_anim");
+            if self.motion_running() {
+                why.push("sidebar_motion");
             }
             if self.sidebar_visible && !self.tabs_on_top && self.has_expanded_rooms() {
                 why.push("sidebar_gif");
@@ -7636,8 +7636,8 @@ impl ApplicationHandler<UserEvent> for App {
             || !self.md_scroll_anim.is_empty()
             // 테마 전환 디졸브가 걷히는 동안.
             || self.theme_fx.is_some()
-            // 사이드바 방이 펴지거나 접히는 동안.
-            || self.expand_anim.is_some()
+            // 사이드바가 미끄러지거나 줄·칸이 가라앉는 동안.
+            || self.motion_running()
             // 펼친 목록의 학생 얼굴은 idle gif 라 프레임을 계속 넘겨야 한다.
             // 접으면 멈춘다 — 안 보이는 그림에 프레임을 태우지 않는다.
             || (self.sidebar_visible && !self.tabs_on_top && self.has_expanded_rooms())
@@ -7663,7 +7663,7 @@ impl ApplicationHandler<UserEvent> for App {
             let video = false;
             let period = if !terminal_effect && self.md_scroll_anim.is_empty()
                 && self.theme_fx.is_none()
-                && self.expand_anim.is_none()
+                && !self.motion_running()
                 && self.account_flash_factor().is_none()
                 && !video
             {

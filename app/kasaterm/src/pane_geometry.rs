@@ -105,6 +105,10 @@ impl PaneArea {
         }
     }
 
+    pub fn bounds(self) -> PaneRect {
+        self.rect
+    }
+
     pub fn size(self) -> (f32, f32) {
         (self.rect.w, self.rect.h)
     }
