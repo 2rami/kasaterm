@@ -6,25 +6,43 @@ import 'package:flutter/services.dart';
 import 'package:video_player/video_player.dart';
 
 import '../inline_media.dart';
+import '../inline_save.dart';
 import '../look.dart';
 
 /// 대화 카드에서 연 소리·영상. 카드를 누르면 곧바로 서고, [open] 이 준 곳(루프백 창구·받아 둔 파일)을 앱 안에서
 /// 재생한다 — 바깥 앱·새 창으로 넘기지 않는다. 닫으면 플레이어(AVPlayer)와 창구를 함께 버려 받던 요청이 끊긴다.
 /// 앱이 뒤로 가면 video_player 가 멈추고 돌아오면 잇는다.
 class MediaPlayerScreen extends StatefulWidget {
-  const MediaPlayerScreen({super.key, required this.media, required this.open});
+  const MediaPlayerScreen({
+    super.key,
+    required this.media,
+    required this.open,
+    this.saveKey,
+    this.save,
+  });
   final InlineMedia media;
 
   /// 다시 시도마다 새로 부른다 — 카드를 누른 순간의 원본에 고정돼 있다.
   final Future<MediaLink> Function() open;
 
+  /// 카드와 같은 저장([InlineSaver]) — 앱바 오른쪽 단추가 카드와 같은 진행을 본다.
+  final String? saveKey;
+  final void Function(BuildContext, Rect)? save;
+
   static Route<void> route({
     required InlineMedia media,
     required Future<MediaLink> Function() open,
+    String? saveKey,
+    void Function(BuildContext, Rect)? save,
   }) => MaterialPageRoute<void>(
     fullscreenDialog: true,
     settings: const RouteSettings(name: 'inline-media'),
-    builder: (_) => MediaPlayerScreen(media: media, open: open),
+    builder: (_) => MediaPlayerScreen(
+      media: media,
+      open: open,
+      saveKey: saveKey,
+      save: save,
+    ),
   );
 
   @override
@@ -242,20 +260,30 @@ class _MediaPlayerScreenState extends State<MediaPlayerScreen>
                   ),
                   const SizedBox(width: Look.mediaPad),
                   // 소리는 가운데 그림 밑에 이름이 선다 — 앱바에 또 쓰지 않는다.
-                  if (video)
-                    Expanded(
-                      child: Text(
-                        widget.media.title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: Look.body,
-                          fontWeight: FontWeight.w600,
-                          color: ink,
-                        ),
-                      ),
+                  Expanded(
+                    child: video
+                        ? Text(
+                            widget.media.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: Look.body,
+                              fontWeight: FontWeight.w600,
+                              color: ink,
+                            ),
+                          )
+                        : const SizedBox(),
+                  ),
+                  if ((widget.saveKey, widget.save) case (
+                    final key?,
+                    final save?,
+                  )) ...[
+                    InlineSaveButton(saveKey: key, onSave: save, color: ink),
+                    const SizedBox(
+                      width: Look.pagePad - (Look.tap - Look.iconSize) / 2,
                     ),
-                  const SizedBox(width: Look.pagePad),
+                  ] else
+                    const SizedBox(width: Look.pagePad),
                 ],
               ),
             ),

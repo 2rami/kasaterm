@@ -6,6 +6,7 @@
 // 긴 영상은 id 6666666666666666 으로 선다 — 저장소에 넣기엔 커서 실행 때 ffmpeg 로 만든다(끝에 moov 를 둔 것).
 // `GET /__origin?down=1` 이면 조각 요청을 503 으로 답해 원본 끊김을 흉내 내고, `down=0` 으로 되살린다.
 // 조각 요청마다 `file <ms> <id> <offset> <len>` 한 줄을 찍는다 — 탐색·닫기 뒤 요청이 멎는지 이 줄로 잰다.
+// 그림 카드(`[[ki:0123456789abcdef:…]]`)는 `term/inline-result` 로 test/fixtures/inline-result.png 를 준다(저장 시험).
 import 'dart:io';
 
 import '../test/fixtures/inline_media_fixture.dart';
@@ -29,6 +30,7 @@ Future<void> main(List<String> args) async {
     );
     media[long.id] = long;
   }
+  final picture = File('test/fixtures/inline-result.png').readAsBytesSync();
   var down = false;
   final server = await HttpServer.bind(InternetAddress.loopbackIPv4, port);
   stdout.writeln('inline-media fixture on http://127.0.0.1:$port/');
@@ -38,6 +40,15 @@ Future<void> main(List<String> args) async {
       down = req.uri.queryParameters['down'] == '1';
       stdout.writeln('origin ${down ? 'down' : 'up'}');
       await (req.response..statusCode = 204).close();
+      return;
+    }
+    if (req.uri.path.endsWith('/term/inline-result')) {
+      final known = req.uri.queryParameters['id'] == '0123456789abcdef';
+      req.response
+        ..statusCode = known ? 200 : 404
+        ..headers.contentType = ContentType('image', 'png');
+      if (known) req.response.add(picture);
+      await req.response.close();
       return;
     }
     final file = req.uri.path.endsWith('/file');

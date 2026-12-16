@@ -71,6 +71,23 @@ import os
         self.filePreview.open(cached: URL(fileURLWithPath: path), result: result)
         return
       }
+      // 대화 카드의 저장 — 다트가 다 받아 대조한 파일을 공유 시트로 넘긴다(lib/inline_save.dart).
+      if call.method == "share",
+         let args = call.arguments as? [String: Any],
+         let path = args["path"] as? String {
+        var anchor: CGRect?
+        if let x = args["x"] as? Double, let y = args["y"] as? Double,
+           let w = args["w"] as? Double, let h = args["h"] as? Double {
+          anchor = CGRect(x: x, y: y, width: w, height: h)
+        }
+        ResultFileShare.present(
+          file: URL(fileURLWithPath: path),
+          owned: args["owned"] as? Bool ?? false,
+          anchor: anchor,
+          result: result
+        )
+        return
+      }
       guard call.method == "preview", let self,
             let args = call.arguments as? [String: Any],
             let name = args["name"] as? String,
@@ -836,5 +853,60 @@ final class AttachmentBridge: NSObject, UIDocumentPickerDelegate {
       files.append(["name": name, "path": url.path, "image": meta["image"] as? Bool ?? false])
     }
     return ["text": manifest["text"] as? String ?? "", "files": files]
+  }
+}
+
+/// 대화 카드 결과물을 iOS 공유 시트로 넘긴다. 시트의 「비디오 저장」「이미지 저장」이 사진 앱(Info.plist
+/// `NSPhotoLibraryAddUsageDescription`), 「파일에 저장」이 파일 앱이다. 결과는 시트가 끝날 때 한 번 —
+/// `completed`·`activity`·`error`. [owned] 면 그때 파일의 폴더(저장하려고 받은 사본)를 지운다.
+enum ResultFileShare {
+  static func present(file url: URL, owned: Bool, anchor: CGRect?, result: @escaping FlutterResult) {
+    let fm = FileManager.default
+    let caches = fm.urls(for: .cachesDirectory, in: .userDomainMask)[0].resolvingSymlinksInPath().standardizedFileURL
+    let file = url.resolvingSymlinksInPath().standardizedFileURL
+    guard file.path.hasPrefix(caches.path + "/"), fm.fileExists(atPath: file.path) else {
+      result(FlutterError(code: "file_path", message: "저장할 파일을 찾지 못했어요", details: nil))
+      return
+    }
+    let folder = file.deletingLastPathComponent()
+    // 사본 폴더만 지운다 — 재생 캐시의 완성본(owned=false)이나 캐시 뿌리를 지우지 않게 inline-save 아래인지 한 번 더 본다.
+    let removable = owned && folder.deletingLastPathComponent().lastPathComponent == "inline-save"
+    var finished = false
+    func finish(_ reply: [String: Any]) {
+      if finished { return }
+      finished = true
+      if removable { try? fm.removeItem(at: folder) }
+      result(reply)
+    }
+    guard var front = UIApplication.shared.connectedScenes
+      .compactMap({ ($0 as? UIWindowScene)?.windows.first(where: { $0.isKeyWindow }) }).first?.rootViewController else {
+      if removable { try? fm.removeItem(at: folder) }
+      result(FlutterError(code: "file_window", message: "저장할 곳을 고르는 창을 열지 못했어요", details: nil))
+      return
+    }
+    while let shown = front.presentedViewController, !shown.isBeingDismissed { front = shown }
+    let sheet = UIActivityViewController(activityItems: [file], applicationActivities: nil)
+    if let popover = sheet.popoverPresentationController {
+      popover.sourceView = front.view
+      popover.sourceRect = anchor.flatMap { $0.isEmpty ? nil : $0 }
+        ?? CGRect(x: front.view.bounds.midX, y: front.view.bounds.midY, width: 0, height: 0)
+    }
+    sheet.completionWithItemsHandler = { [weak sheet] activity, completed, _, error in
+      let reply: [String: Any] = [
+        "completed": completed,
+        "activity": activity?.rawValue ?? NSNull(),
+        "error": error?.localizedDescription ?? NSNull(),
+      ]
+      // iOS 13+ 는 고른 동작 안에서 취소하면 시트를 그대로 두고 다른 동작을 또 고르게 한다 — 그때 사본을 지우면
+      // 다음 동작이 빈 파일을 받는다. 시트가 정말 닫혔을 때만 끝낸다.
+      if activity != nil && !completed && error == nil {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+          if sheet?.view.window == nil { finish(reply) }
+        }
+        return
+      }
+      finish(reply)
+    }
+    front.present(sheet, animated: true)
   }
 }

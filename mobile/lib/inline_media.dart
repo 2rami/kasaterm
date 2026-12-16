@@ -9,6 +9,7 @@ import 'package:video_player/video_player.dart';
 
 import 'inline_card_visibility.dart';
 import 'inline_media_store.dart';
+import 'inline_save.dart';
 import 'look.dart';
 import 'screens/media_player.dart';
 import 'screens/pdf_pages.dart';
@@ -199,6 +200,15 @@ class InlineMedia {
         ].join(' · ');
 }
 
+/// 결과물 저장이 원본 기기 탓이 아닌 까닭으로 멈췄다 — 받은 내용이 등록과 다르거나 폰 자리가 모자라다.
+class SaveFailure implements Exception {
+  const SaveFailure(this.message);
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
 String clockLabel(Duration d) {
   final s = d.inSeconds;
   final mm = (s ~/ 60 % 60).toString().padLeft(2, '0');
@@ -385,6 +395,24 @@ class _InlineMediaCardState extends State<InlineMediaCard> {
     }
   }
 
+  String get _key => 'km:${widget.machine ?? ''}:${widget.id}';
+
+  /// 저장 — 누른 순간의 연결·기기·id 에 고정한다(플레이어의 [_open] 과 같다). 웹 카드는 저장할 파일이 없다.
+  void Function(BuildContext, Rect)? _saver(InlineMedia media) {
+    if (media.kind == InlineMediaKind.web) return null;
+    final server = widget.server, id = widget.id, machine = widget.machine;
+    final key = _key;
+    return (context, anchor) => InlineSaver.instance.saveMedia(
+      context,
+      key: key,
+      server: server,
+      id: id,
+      machine: machine,
+      media: media,
+      anchor: anchor,
+    );
+  }
+
   void _open(InlineMedia media) {
     if (media.url case final url? when media.kind == InlineMediaKind.web) {
       launchUrl(Uri.parse(url), mode: LaunchMode.inAppBrowserView);
@@ -420,6 +448,8 @@ class _InlineMediaCardState extends State<InlineMediaCard> {
         media: media,
         open: () =>
             hub.open(server: server, id: id, machine: machine, media: media),
+        saveKey: _key,
+        save: _saver(media),
       ),
     );
   }
@@ -441,7 +471,7 @@ class _InlineMediaCardState extends State<InlineMediaCard> {
       }
       final loaded = snap.data!;
       final media = loaded.media;
-      final key = 'km:${widget.machine ?? ''}:${widget.id}';
+      final key = _key;
       void flip() => InlineCardVisibility.toggle(key);
       return ValueListenableBuilder<Set<String>>(
         valueListenable: InlineCardVisibility.flipped,
@@ -463,61 +493,86 @@ class _InlineMediaCardState extends State<InlineMediaCard> {
     },
   );
 
-  Widget _card(_Loaded loaded, InlineMedia media) => switch (media.kind) {
-    InlineMediaKind.video => _VideoCard(
-      media: media,
-      poster: loaded.poster,
-      onTap: () => _open(media),
-    ),
-    InlineMediaKind.pdf => _VideoCard(
-      media: media,
-      poster: loaded.poster,
-      badge: Icons.menu_book_rounded,
-      onTap: () => _open(media),
-    ),
-    InlineMediaKind.web when loaded.poster != null => _VideoCard(
-      media: media,
-      poster: loaded.poster,
-      badge: Icons.open_in_new_rounded,
-      onTap: () => _open(media),
-    ),
-    InlineMediaKind.web => _AudioCard(media: media, onTap: () => _open(media)),
-    InlineMediaKind.audio => _AudioCard(
-      media: media,
-      onTap: () => _open(media),
-    ),
-    InlineMediaKind.file => _AudioCard(media: media, onTap: () => _open(media)),
-  };
+  Widget _card(_Loaded loaded, InlineMedia media) {
+    final save = _saver(media);
+    return switch (media.kind) {
+      InlineMediaKind.video => _VideoCard(
+        media: media,
+        poster: loaded.poster,
+        onTap: () => _open(media),
+        saveKey: _key,
+        onSave: save,
+      ),
+      InlineMediaKind.pdf => _VideoCard(
+        media: media,
+        poster: loaded.poster,
+        badge: Icons.menu_book_rounded,
+        onTap: () => _open(media),
+        saveKey: _key,
+        onSave: save,
+      ),
+      InlineMediaKind.web when loaded.poster != null => _VideoCard(
+        media: media,
+        poster: loaded.poster,
+        badge: Icons.open_in_new_rounded,
+        onTap: () => _open(media),
+        saveKey: _key,
+      ),
+      InlineMediaKind.web ||
+      InlineMediaKind.audio ||
+      InlineMediaKind.file => _AudioCard(
+        media: media,
+        onTap: () => _open(media),
+        saveKey: _key,
+        onSave: save,
+      ),
+    };
+  }
 }
 
-/// 카드의 둘째 줄 — 「3:21 · 4.2MB」.
+/// 카드의 둘째 줄 — 「3:21 · 4.2MB」, 저장하는 동안은 뒤에 「저장하는 중 42%」.
 class _Caption extends StatelessWidget {
-  const _Caption({required this.media});
+  const _Caption({required this.media, required this.saveKey});
   final InlineMedia media;
+  final String saveKey;
 
   @override
-  Widget build(BuildContext context) => Text(
-    media.caption,
-    style: TextStyle(
-      fontSize: Look.sub,
-      height: 1.3,
-      color: Theme.of(context).colorScheme.onSurfaceVariant,
-    ),
-    maxLines: 1,
-    overflow: TextOverflow.ellipsis,
-  );
+  Widget build(BuildContext context) =>
+      ValueListenableBuilder<Map<String, double?>>(
+        valueListenable: InlineSaver.instance.jobs,
+        builder: (context, jobs, _) => Text(
+          [
+            media.caption,
+            ?saveProgressLabel(jobs, saveKey),
+          ].join(' · '),
+          style: TextStyle(
+            fontSize: Look.sub,
+            height: 1.3,
+            color: Theme.of(context).colorScheme.onSurfaceVariant,
+          ),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
+      );
 }
 
 class _AudioCard extends StatelessWidget {
-  const _AudioCard({required this.media, required this.onTap});
+  const _AudioCard({
+    required this.media,
+    required this.onTap,
+    required this.saveKey,
+    this.onSave,
+  });
   final InlineMedia media;
   final VoidCallback onTap;
+  final String saveKey;
+  final void Function(BuildContext, Rect)? onSave;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    return Semantics(
+    final card = Semantics(
       button: true,
       label:
           '${switch (media.kind) {
@@ -572,11 +627,14 @@ class _AudioCard extends StatelessWidget {
                             ),
                           ),
                           const SizedBox(height: Look.rowGap),
-                          _Caption(media: media),
+                          _Caption(media: media, saveKey: saveKey),
                         ],
                       ),
                     ),
                   ),
+                  // 저장 단추와 그 오른쪽 눈(가리기) 자리 — 이름이 그 밑으로 들어가지 않게.
+                  if (onSave != null)
+                    const SizedBox(width: Look.tap * 2 + Look.mediaPad),
                 ],
               ),
             ),
@@ -584,7 +642,50 @@ class _AudioCard extends StatelessWidget {
         ),
       ),
     );
+    // 낮은 카드는 오른쪽 위에 눈(가리기, [CardEye])이 앉아 있다 — 저장은 그 왼쪽.
+    return _SaveLayer(
+      card: card,
+      saveKey: saveKey,
+      onSave: onSave,
+      right: Look.rowGap * 4 + Look.tap,
+    );
   }
+}
+
+/// 카드 위 층의 저장 단추. 카드 몸통은 누르면 열리는 단추 하나로 읽히게 묶여 있어(excludeSemantics) 단추를 그 안에 두면
+/// VoiceOver 가 못 찾는다 — 몸통 밖 층에 얹는다. [row] 는 단추를 세로 가운데 둘 아래 줄 높이, null 이면 카드 전체.
+class _SaveLayer extends StatelessWidget {
+  const _SaveLayer({
+    required this.card,
+    required this.saveKey,
+    required this.onSave,
+    this.row,
+    this.right = Look.rowGap * 2,
+  });
+  final Widget card;
+  final String saveKey;
+  final void Function(BuildContext, Rect)? onSave;
+  final double? row;
+  final double right;
+
+  @override
+  Widget build(BuildContext context) => switch (onSave) {
+    null => card,
+    final save => Stack(
+      children: [
+        card,
+        Positioned(
+          right: right,
+          bottom: 0,
+          top: row == null ? 0 : null,
+          height: row,
+          child: Center(
+            child: InlineSaveButton(saveKey: saveKey, onSave: save),
+          ),
+        ),
+      ],
+    ),
+  };
 }
 
 /// 소리 카드 왼쪽의 채운 재생 원.
@@ -616,11 +717,17 @@ class _VideoCard extends StatelessWidget {
     required this.media,
     required this.poster,
     required this.onTap,
+    required this.saveKey,
+    this.onSave,
     this.badge = Icons.play_arrow_rounded,
   });
   final InlineMedia media;
   final Uint8List? poster;
   final VoidCallback onTap;
+  final String saveKey;
+
+  /// 아래 줄 오른쪽 끝의 저장 단추 — PC 카드의 저장(`download`) 자리.
+  final void Function(BuildContext, Rect)? onSave;
 
   /// 포스터 가운데 원 — 영상은 재생, PDF 는 쪽 보기.
   final IconData badge;
@@ -640,7 +747,7 @@ class _VideoCard extends StatelessWidget {
         final room = box.maxWidth.isFinite ? box.maxWidth : Look.mediaMaxH;
         final width = min(room, Look.mediaMaxH * aspect);
         final dpr = MediaQuery.devicePixelRatioOf(context);
-        return Semantics(
+        final card = Semantics(
           button: true,
           label:
               '${switch (media.kind) {
@@ -727,12 +834,16 @@ class _VideoCard extends StatelessWidget {
                                       ),
                                     ),
                                     const SizedBox(height: Look.rowGap),
-                                    _Caption(media: media),
+                                    _Caption(media: media, saveKey: saveKey),
                                   ],
                                 ),
                               ),
                             ),
-                            const SizedBox(width: Look.fieldGap),
+                            SizedBox(
+                              width: onSave == null
+                                  ? Look.fieldGap
+                                  : Look.tap + Look.rowGap * 4,
+                            ),
                           ],
                         ),
                       ),
@@ -742,6 +853,12 @@ class _VideoCard extends StatelessWidget {
               ),
             ),
           ),
+        );
+        return _SaveLayer(
+          card: card,
+          saveKey: saveKey,
+          onSave: onSave,
+          row: Look.tap + Look.mediaPad,
         );
       },
     );

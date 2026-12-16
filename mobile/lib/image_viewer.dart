@@ -2,20 +2,31 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 
+import 'inline_save.dart';
+
 /// 대화 속 그림을 화면 가득 연다 — 두 손가락으로 키우고, 두 번 누르면 그 자리를 키우고, 키우지 않았을 때 위아래로 밀면
 /// 닫힌다. 영상은 이미 플레이어로 열리는데 그림은 누를 데가 없었다(2026-12-12 「사진오면 터치하면 크게보는거도」).
 class ImageViewerScreen extends StatefulWidget {
-  const ImageViewerScreen({super.key, required this.bytes, this.label = '그림'});
+  const ImageViewerScreen({super.key, required this.bytes, this.label = '그림', this.saveKey, this.save});
 
   final Uint8List bytes;
   final String label;
 
-  static Route<void> route(Uint8List bytes, {String label = '그림'}) => PageRouteBuilder<void>(
+  /// 결과 그림이면 카드와 같은 저장 — 닫기 왼쪽 단추가 카드와 같은 진행을 본다.
+  final String? saveKey;
+  final void Function(BuildContext, Rect)? save;
+
+  static Route<void> route(
+    Uint8List bytes, {
+    String label = '그림',
+    String? saveKey,
+    void Function(BuildContext, Rect)? save,
+  }) => PageRouteBuilder<void>(
     opaque: false,
     fullscreenDialog: true,
     transitionDuration: const Duration(milliseconds: 180),
     reverseTransitionDuration: const Duration(milliseconds: 150),
-    pageBuilder: (_, _, _) => ImageViewerScreen(bytes: bytes, label: label),
+    pageBuilder: (_, _, _) => ImageViewerScreen(bytes: bytes, label: label, saveKey: saveKey, save: save),
     transitionsBuilder: (_, animation, _, child) => FadeTransition(opacity: animation, child: child),
   );
 
@@ -31,11 +42,7 @@ class _ImageViewerScreenState extends State<ImageViewerScreen> with SingleTicker
   static const _dismissVelocity = 800.0;
 
   final _zoom = TransformationController();
-  late final AnimationController _settle = AnimationController(vsync: this, duration: const Duration(milliseconds: 200))
-    ..addListener(() {
-      final to = _to;
-      if (to != null) _zoom.value = to.value;
-    });
+  late final AnimationController _settle;
   Animation<Matrix4>? _to;
   Offset? _tapAt;
   bool _zoomed = false;
@@ -44,6 +51,12 @@ class _ImageViewerScreenState extends State<ImageViewerScreen> with SingleTicker
   @override
   void initState() {
     super.initState();
+    // initState 에서 만든다 — 늦게 만들면 두 번 누르지 않고 닫을 때 dispose 안에서 처음 만들어져 떨어진 문맥의 틱을 찾는다.
+    _settle = AnimationController(vsync: this, duration: const Duration(milliseconds: 200))
+      ..addListener(() {
+        final to = _to;
+        if (to != null) _zoom.value = to.value;
+      });
     _zoom.addListener(_onZoom);
   }
 
@@ -111,11 +124,20 @@ class _ImageViewerScreenState extends State<ImageViewerScreen> with SingleTicker
               alignment: Alignment.topRight,
               child: Padding(
                 padding: const EdgeInsets.all(4),
-                child: IconButton(
-                  tooltip: '닫기',
-                  onPressed: () => Navigator.of(context).pop(),
-                  style: IconButton.styleFrom(backgroundColor: Colors.black45),
-                  icon: const Icon(Icons.close, color: Colors.white),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if ((widget.saveKey, widget.save) case (final key?, final save?)) ...[
+                      InlineSaveButton(saveKey: key, onSave: save, color: Colors.white, backdrop: Colors.black45),
+                      const SizedBox(width: 8),
+                    ],
+                    IconButton(
+                      tooltip: '닫기',
+                      onPressed: () => Navigator.of(context).pop(),
+                      style: IconButton.styleFrom(backgroundColor: Colors.black45),
+                      icon: const Icon(Icons.close, color: Colors.white),
+                    ),
+                  ],
                 ),
               ),
             ),

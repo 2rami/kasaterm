@@ -7,6 +7,7 @@ import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'chat_markdown.dart';
 import 'inline_card_visibility.dart';
 import 'inline_media.dart';
+import 'inline_save.dart';
 import 'image_viewer.dart';
 import 'server.dart';
 
@@ -263,15 +264,42 @@ class _InlineResultImageState extends State<InlineResultImage> {
         );
       }
       final bytes = snapshot.data!;
-      final image = GestureDetector(
-        onTap: () => Navigator.of(context).push(ImageViewerScreen.route(bytes, label: '결과 이미지')),
-        child: Image.memory(
-          bytes,
-          fit: BoxFit.contain,
-          alignment: Alignment.centerLeft,
-          semanticLabel: '결과 이미지',
-          errorBuilder: (_, _, _) => _failed(),
-        ),
+      final key = 'ki:${widget.machine ?? ''}:${widget.id}';
+      final id = widget.id;
+      void save(BuildContext context, Rect anchor) => InlineSaver.instance.saveBytes(
+        context,
+        key: key,
+        name: inlineImageName(id, bytes),
+        bytes: bytes,
+        anchor: anchor,
+      );
+      final scheme = Theme.of(context).colorScheme;
+      // 저장은 그림 오른쪽 아래 — 영상 카드 아래 줄 오른쪽 끝과 같은 모서리, 위의 눈과 같은 원.
+      final image = Stack(
+        children: [
+          GestureDetector(
+            onTap: () => Navigator.of(context).push(
+              ImageViewerScreen.route(bytes, label: '결과 이미지', saveKey: key, save: save),
+            ),
+            child: Image.memory(
+              bytes,
+              fit: BoxFit.contain,
+              alignment: Alignment.centerLeft,
+              semanticLabel: '결과 이미지',
+              errorBuilder: (_, _, _) => _failed(),
+            ),
+          ),
+          Positioned(
+            right: 4,
+            bottom: 4,
+            child: InlineSaveButton(
+              saveKey: key,
+              onSave: save,
+              color: scheme.onSurface,
+              backdrop: scheme.surface.withValues(alpha: 0.85),
+            ),
+          ),
+        ],
       );
       return ConstrainedBox(
         constraints: const BoxConstraints(maxHeight: 360),
