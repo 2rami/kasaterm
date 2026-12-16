@@ -20,9 +20,9 @@ pub(super) fn paint(
     let status = crate::lid_away::status_line().unwrap_or_default();
     let note = crate::lid_away::note(on, crate::lid_away::sudo_ready(), status);
     let lines = crate::native_settings::wrap_words(g, note, w - 2.0 * PADX, 10.5);
-    let h = HEAD + 10.0 + lines.len() as f32 * LINE + 6.0 + FOOT;
+    let body = 10.0 + lines.len() as f32 * LINE + 6.0;
     let x = (anchor.0 + anchor.2 - w).clamp(8.0, (win_w - w - 8.0).max(8.0));
-    let y = crate::layer::top_above(anchor.1, h);
+    let (y, h) = crate::layer::fit_above(anchor.1, HEAD + body + FOOT);
     sb.popover_rect = Some((x, y, w, h));
     panel_rect_outlined(g, x, y, w, h, theme::radius_md(), theme::bg());
     let text = |g: &mut gpu::GpuRenderer, xx, yy, value: &str, size, color, bold| {
@@ -42,10 +42,20 @@ pub(super) fn paint(
     sb.popover_hits.push((state::StatusbarHit::ToggleLidAway, sw));
 
     g.rect(x + PADX, y + HEAD, w - 2.0 * PADX, 1.0, theme::border());
-    let mut ly = y + HEAD + 10.0;
+    // 창이 낮아 높이를 접으면 설명만 굴리고 머리 스위치와 아래 「기기 설정 열기」는 남긴다.
+    let inner = (h - HEAD - FOOT).max(0.0);
+    sb.popover_scroll = sb.popover_scroll.clamp(0.0, (body - inner).max(0.0));
+    g.push_clip(x, y + HEAD + 1.0, w, (inner - 1.0).max(0.0));
+    let mut ly = y + HEAD + 10.0 - sb.popover_scroll;
     for line in &lines {
         text(g, x + PADX, ly, line, 10.5, theme::text_dim(), false);
         ly += LINE;
+    }
+    g.pop_clip();
+    if body > inner && inner > 0.0 {
+        let thumb = (inner * inner / body).max(16.0).min(inner);
+        let top = y + HEAD + (inner - thumb) * sb.popover_scroll / (body - inner);
+        round_rect(g, x + w - 5.0, top, 3.0, thumb, 1.5, theme::text_mute());
     }
 
     let row = (x + 7.0, y + h - FOOT + 2.0, w - 14.0, FOOT - 8.0);

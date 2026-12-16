@@ -630,16 +630,16 @@ fn paint_tunnel_popover(
     anchor: (f32, f32, f32, f32),
     win_w: f32,
 ) {
+    // 머리(제목·켜기 스위치)는 늘 보이고, 창이 낮아 높이를 접으면 그 아래 본문만 굴린다.
+    const HEAD: f32 = 56.0;
     let on = sb.tunnel_on == Some(true);
     let host = on.then(|| sb.tunnel_host.clone()).flatten();
     let w = 344.0_f32.min((win_w - 16.0).max(200.0));
-    let narrow = w < 320.0;
-    let qr_box = 152.0;
-    let h = if host.is_some() {
+    let full = if host.is_some() {
         if sb.chrome_reach.is_some() { 404.0 } else { 378.0 }
     } else { 148.0 };
     let x = (anchor.0 + anchor.2 - w).clamp(8.0, (win_w - w - 8.0).max(8.0));
-    let y = crate::layer::top_above(anchor.1, h);
+    let (y, h) = crate::layer::fit_above(anchor.1, full);
     sb.popover_rect = Some((x, y, w, h));
     panel_rect_outlined(g, x, y, w, h, theme::radius_md(), theme::bg());
     g.queue_icon("smartphone", x + 16.0, y + 15.0, 18.0, theme::accent());
@@ -657,6 +657,39 @@ fn paint_tunnel_popover(
     crate::settings::toggle(g, sw, on, cursor);
     sb.popover_hits.push((state::StatusbarHit::ToggleTunnel, sw));
 
+    let inner = (h - HEAD).max(0.0);
+    let body = full - HEAD;
+    sb.popover_scroll = sb.popover_scroll.clamp(0.0, (body - inner).max(0.0));
+    let first_body_hit = sb.popover_hits.len();
+    g.push_clip(x + 1.0, y + HEAD, (w - 2.0).max(0.0), inner);
+    paint_tunnel_body(g, sb, cursor, (x, y - sb.popover_scroll, w), on, host.as_deref());
+    // 시저는 픽셀만 자른다 — 굴려서 가려진 단추가 눌리지 않게 보이는 몫만 남긴다.
+    let mut body_hits = sb.popover_hits.split_off(first_body_hit);
+    body_hits.retain_mut(|(_, r)| g.clip_hit(*r).map(|visible| *r = visible).is_some());
+    sb.popover_hits.extend(body_hits);
+    g.pop_clip();
+    if body > inner && inner > 0.0 {
+        let thumb = (inner * inner / body).max(16.0).min(inner);
+        let top = y + HEAD + (inner - thumb) * sb.popover_scroll / (body - inner);
+        round_rect(g, x + w - 5.0, top, 3.0, thumb, 1.5, theme::text_mute());
+    }
+}
+
+/// 터널 팝오버의 머리 아래 — `y` 는 굴린 만큼 올라간 팝오버 위 끝이다.
+fn paint_tunnel_body(
+    g: &mut gpu::GpuRenderer,
+    sb: &mut state::StatusbarState,
+    cursor: (f32, f32),
+    (x, y, w): (f32, f32, f32),
+    on: bool,
+    host: Option<&str>,
+) {
+    let narrow = w < 320.0;
+    let qr_box = 152.0;
+    let text = |g: &mut gpu::GpuRenderer, xx, yy, value: &str, size, color, bold| {
+        g.draw_text(xx, yy, value, gpu::DrawOpts { font_size: size, color, bold, italic: false });
+    };
+    let over = |g: &mut gpu::GpuRenderer, r: &(f32, f32, f32, f32)| g.clip_hit(*r).is_some_and(|r| hit(cursor, &r));
     round_rect(g, x + 12.0, y + 60.0, w - 24.0, 38.0, theme::radius_sm(), theme::surface());
     g.queue_icon("monitor-smartphone", x + 23.0, y + 71.0, 16.0, theme::text_dim());
     text(g, x + 48.0, y + 66.0, "현재 기기", 9.0, theme::text_mute(), false);
@@ -673,8 +706,8 @@ fn paint_tunnel_popover(
     let qx = if narrow { x + (w - qr_box) / 2.0 } else { x + 16.0 };
     let qy = y + 112.0;
     let qr_rect = (qx, qy, qr_box, qr_box);
-    paint_mobile_qr(g, &tunnel_url(&host, "/app"), qr_rect);
-    g.hover_pointer |= hit(cursor, &qr_rect);
+    paint_mobile_qr(g, &tunnel_url(host, "/app"), qr_rect);
+    g.hover_pointer |= over(g, &qr_rect);
     sb.popover_hits.push((state::StatusbarHit::OpenAppUrl, qr_rect));
     if !narrow {
         let tx = qx + qr_box + 16.0;
@@ -684,7 +717,7 @@ fn paint_tunnel_popover(
         text(g, tx, qy + 78.0, "처음이면 앱 설치도", 10.0, theme::text_mute(), false);
         text(g, tx, qy + 93.0, "여기서 할 수 있어.", 10.0, theme::text_mute(), false);
         let button = (tx - 4.0, qy + 118.0, w - (tx - x) - 12.0, 27.0);
-        let hovered = hit(cursor, &button);
+        let hovered = over(g, &button);
         round_rect(g, button.0, button.1, button.2, button.3, theme::radius_sm(),
             if hovered { theme::surface_hover() } else { theme::surface() });
         g.queue_icon("copy", tx + 4.0, button.1 + 7.0, 12.0, theme::text_dim());
@@ -704,15 +737,15 @@ fn paint_tunnel_popover(
         let top = below + index as f32 * 42.0;
         text(g, x + 16.0, top, label, 10.0, theme::text_mute(), false);
         let copy = (x + w - 40.0, top + 13.0, 26.0, 25.0);
-        let hovered = hit(cursor, &copy);
+        let hovered = over(g, &copy);
         if hovered { hover_rect(g, copy.0, copy.1, copy.2, copy.3, theme::radius_sm()); }
         g.queue_icon("copy", copy.0 + 7.0, copy.1 + 6.0, 12.0, theme::text_dim());
         g.icon_tip(copy, crate::icon_tooltip::Tip::name(if index == 0 { "웹 터미널 주소 복사" } else { "대화 보기 주소 복사" }));
         sb.popover_hits.push((copy_hit, copy));
         let address_rect = (x + 12.0, top + 13.0, w - 60.0, 25.0);
-        let address_hovered = hit(cursor, &address_rect);
+        let address_hovered = over(g, &address_rect);
         if address_hovered { hover_rect(g, address_rect.0, address_rect.1, address_rect.2, address_rect.3, theme::radius_sm()); }
-        let address = fit_addr(g, &host, path, w - 68.0);
+        let address = fit_addr(g, host, path, w - 68.0);
         text(g, x + 16.0, top + 20.0, &address, 11.0, theme::text(), false);
         g.hover_pointer |= hovered || address_hovered;
         sb.popover_hits.push((open_hit, address_rect));

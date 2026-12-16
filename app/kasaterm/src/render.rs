@@ -4575,6 +4575,7 @@ impl App {
                     open: self.account_menu,
                     anchor: self.account_menu_anchor.or(self.account_chip_rect),
                     viewport: (win_px.0 / scale, win_px.1 / scale),
+                    status_h,
                     cursor: self.cursor_px,
                     accounts: AccountSettings {
                         claude: &self.set_claude_account,
@@ -4616,20 +4617,33 @@ impl App {
             let mut restore_retry = None;
             let mut restore_toast = None;
             g.begin_layer(crate::layer::Layer::Card as u8);
-            if restore_toast_visible {
-                let win_w = win_px.0 / scale;
-                let win_h = win_px.1 / scale;
+            // 모서리 카드 — 아래에서 위로 복원 진행 · 올리기 · 새 판. 자리가 모자라면 `layer::stack_cards` 가 접거나 미룬다.
+            let card_win_w = win_px.0 / scale;
+            // 남은 것을 **하나씩** 세운다 — 전엔 첫 줄 하나뿐이라 무엇이 남았는지 몰랐다.
+            let restore_detail = restore_toast_visible.then(|| self.restore_progress.as_ref().map(|p| p.pending_lines())
+                .unwrap_or_else(|| vec!["저장된 pane과 탭을 불러오는 중…".to_string()]));
+            let restore_failed = self.restore_progress.as_ref().is_some_and(|p| p.failure.is_some());
+            let upload_view = self.uploads.card();
+            let update_content = self.update_card.stage.as_ref().map(|stage| crate::update_card::content(
+                stage, self.update_card.interrupts.as_deref(), crate::update_card::LATER_INSTALLS, crate::update_card::relaunches_on_its_own(),
+            ));
+            let card_fits = [
+                restore_detail.as_ref().map(|detail| crate::restore_progress::toast_fit(detail.len(), restore_failed)),
+                upload_view.as_ref().map(|_| crate::remote_drop::CARD_FIT),
+                update_content.as_ref().map(crate::update_card::fit),
+            ];
+            let present: Vec<crate::layer::CardFit> = card_fits.iter().flatten().copied().collect();
+            let mut slots = crate::layer::stack_cards(crate::layer::card_span(win_px.1 / scale, restore_bottom_reserved), &present).into_iter();
+            let [restore_slot, upload_slot, update_slot] = card_fits.map(|fit| fit.and_then(|_| slots.next().flatten()));
+            if let (Some(detail), Some(slot)) = (restore_detail, restore_slot) {
                 let progress = self.restore_progress.as_ref();
                 let total = progress.map(|p| p.expected).unwrap_or_else(|| {
                     self.restore_applying.as_ref().map_or(0, |(state, _)| crate::App::count_panes(state))
                 });
                 let ready = progress.map_or(0, |p| p.ready);
-                let failed = progress.is_some_and(|p| p.failure.is_some());
+                let failed = restore_failed;
                 let msg = "pane을 복원하는 중…";
-                // 남은 것을 **하나씩** 세운다 — 전엔 첫 줄 하나뿐이라 무엇이 남았는지 몰랐다.
-                let detail = progress.map(|p| p.pending_lines())
-                    .unwrap_or_else(|| vec!["저장된 pane과 탭을 불러오는 중…".to_string()]);
-                let layout = crate::restore_progress::toast_layout_for(win_w, win_h, restore_bottom_reserved, detail.len());
+                let layout = crate::restore_progress::toast_layout_at(card_win_w, slot);
                 let (x, y, card_w, card_h) = layout.card;
                 let pad = 16.0_f32.min(card_w / 8.0);
                 let width = (card_w - 2.0 * pad).max(1.0);
@@ -4679,20 +4693,14 @@ impl App {
             }
             self.restore_retry_rect = restore_retry;
             self.restore_toast_rect = restore_toast;
-            // 다른 기기 칸에 올리는 파일 — 복원 카드 위에 쌓는다.
-            let upload_card = self.uploads.card().map(|view| crate::remote_drop::paint_card(
-                g, &view, (win_px.0 / scale, win_px.1 / scale), restore_bottom_reserved, restore_toast.map_or(0.0, |r| r.3),
-            ));
-            // 새 판 카드 — 복원·올리기 카드가 서 있으면 그 위에 쌓는다.
+            // 다른 기기 칸에 올리는 파일.
+            if let (Some(view), Some(slot)) = (upload_view, upload_slot) {
+                crate::remote_drop::paint_card(g, &view, card_win_w, slot);
+            }
             self.update_card.card = None;
             self.update_card.hits.clear();
-            if let Some(stage) = self.update_card.stage.clone() {
-                let content = crate::update_card::content(&stage, self.update_card.interrupts.as_deref(), crate::update_card::LATER_INSTALLS, crate::update_card::relaunches_on_its_own());
-                let above = match (restore_toast, upload_card) {
-                    (Some(a), Some(b)) => a.3 + 10.0 + b.3,
-                    (a, b) => a.or(b).map_or(0.0, |r| r.3),
-                };
-                let card = crate::update_card::rect((win_px.0 / scale, win_px.1 / scale), restore_bottom_reserved, above, &content);
+            if let (Some(content), Some(slot)) = (update_content, update_slot) {
+                let card = crate::update_card::rect(card_win_w, slot);
                 self.update_card.hits = crate::update_card::paint(g, card, &content, self.cursor_px, std::time::Instant::now());
                 self.update_card.card = Some(card);
             }

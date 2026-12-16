@@ -46,10 +46,59 @@ pub(crate) fn room_above(anchor_top: f32) -> f32 {
     (anchor_top - 6.0 - ABOVE_TOP).max(1.0)
 }
 
-/// 높이 `h` 인 팝오버의 위 끝. 굴릴 수 있는 팝오버는 높이를 [`room_above`] 로 줄여 제목줄 아래에 들게 한다.
-/// 높이가 고정이라 그래도 넘치면 창 안(8)까지만 올린다 — 아래가 창 밖으로 잘리는 것보다 낫다.
+/// 높이 `h` 인 팝오버의 위 끝. 제목줄 아래에서 멈춘다 — 넘칠 높이는 [`room_above`]·[`fit_above`] 로 미리 접는다.
 pub(crate) fn top_above(anchor_top: f32, h: f32) -> f32 {
-    (anchor_top - h - 6.0).max(8.0)
+    (anchor_top - h - 6.0).max(ABOVE_TOP)
+}
+
+/// 칩 위로 여는 팝오버의 `(위 끝, 높이)`. 바라는 높이가 [`room_above`] 를 넘으면 높이를 접고 접힌 만큼은 안에서 굴린다.
+/// 높이가 고정이던 터널 팝오버가 450px 보다 낮은 창에서 제목줄(Windows 창 조작부)까지 올라갔다(2026-12-16).
+pub(crate) fn fit_above(anchor_top: f32, want: f32) -> (f32, f32) {
+    let h = want.min(room_above(anchor_top));
+    (top_above(anchor_top, h), h)
+}
+
+/// 모서리 카드 한 장이 바라는 높이와, 접어도 제목·진행·단추가 남는 가장 낮은 높이.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct CardFit {
+    pub want: f32,
+    pub min: f32,
+}
+
+const CARD_GAP: f32 = 10.0;
+
+/// 오른쪽 아래 모서리 카드가 쌓일 세로 자리 `(위, 아래)` — 제목줄 아래 8 부터 상태줄 위 12 까지.
+pub(crate) fn card_span(viewport_h: f32, status_h: f32) -> (f32, f32) {
+    let (top, bottom) = float_span(viewport_h, status_h);
+    (top + 8.0, (bottom - 12.0).max(top + 8.0))
+}
+
+/// 모서리 카드를 아래에서 위로 쌓은 `(위 끝, 높이)` — `cards` 는 아래 카드부터다.
+/// 다 안 들어가면 아래 카드부터 `min` 까지 접고(남는 높이는 위 카드부터 돌려준다), 접어도 자리가 없는 카드는
+/// 자리가 날 때까지 그리지 않는다(`None`). 카드마다 제목줄 아래에서 멈추기만 하던 때는 작은 창에서 위 카드가
+/// 아래 카드를 덮었다(2026-12-16).
+pub(crate) fn stack_cards(span: (f32, f32), cards: &[CardFit]) -> Vec<Option<(f32, f32)>> {
+    let room = (span.1 - span.0).max(0.0);
+    let mut used = 0.0;
+    let shown: Vec<bool> = cards.iter().map(|card| {
+        let need = card.min + if used > 0.0 { CARD_GAP } else { 0.0 };
+        let fits = used + need <= room;
+        if fits { used += need; }
+        fits
+    }).collect();
+    let mut spare = room - used;
+    let mut heights: Vec<f32> = cards.iter().map(|card| card.min).collect();
+    for i in (0..cards.len()).rev().filter(|&i| shown[i]) {
+        let grow = (cards[i].want - cards[i].min).max(0.0).min(spare);
+        heights[i] += grow;
+        spare -= grow;
+    }
+    let mut bottom = span.1;
+    heights.into_iter().zip(shown).map(|(h, shown)| shown.then(|| {
+        let top = bottom - h;
+        bottom = top - CARD_GAP;
+        (top, h)
+    })).collect()
 }
 
 pub(crate) fn with<R>(g: &mut GpuRenderer, layer: Layer, paint: impl FnOnce(&mut GpuRenderer) -> R) -> R {
@@ -98,6 +147,42 @@ mod tests {
         assert_eq!(anchor - 6.0 - room, crate::TITLE_HEIGHT + 4.0);
         assert_eq!(top_above(anchor, room), crate::TITLE_HEIGHT + 4.0);
         assert_eq!(top_above(anchor, 100.0), 290.0);
-        assert_eq!(top_above(anchor, 900.0), 8.0);
+        assert_eq!(top_above(anchor, 900.0), crate::TITLE_HEIGHT + 4.0);
+    }
+
+    #[test]
+    fn tall_popovers_fold_below_the_title_bar_in_short_windows() {
+        let anchor = 394.0;
+        assert_eq!(fit_above(anchor, 100.0), (288.0, 100.0));
+        let (top, h) = fit_above(anchor, 404.0);
+        assert_eq!(top, crate::TITLE_HEIGHT + 4.0);
+        assert_eq!(top + h, anchor - 6.0);
+    }
+
+    #[test]
+    fn corner_cards_stack_without_overlapping() {
+        let card = |want, min| CardFit { want, min };
+        let cards = [card(132.0, 52.0), card(84.0, 60.0), card(140.0, 108.0)];
+        let span = card_span(860.0, 26.0);
+        let roomy = stack_cards(span, &cards);
+        assert_eq!(roomy[0], Some((span.1 - 132.0, 132.0)));
+        assert_eq!(roomy[2].map(|(_, h)| h), Some(140.0));
+
+        for viewport_h in [420.0, 360.0, 300.0, 240.0, 120.0] {
+            let span = card_span(viewport_h, 26.0);
+            let placed: Vec<(f32, f32)> = stack_cards(span, &cards).into_iter().flatten().collect();
+            for (i, (top, h)) in placed.iter().enumerate() {
+                assert!(*top >= span.0 && top + h <= span.1, "{viewport_h}: card {i} leaves the span");
+                if let Some((next_top, next_h)) = placed.get(i + 1) {
+                    assert!(next_top + next_h + CARD_GAP <= *top, "{viewport_h}: cards {i} and {} overlap", i + 1);
+                }
+            }
+        }
+
+        let squeezed = stack_cards(card_span(420.0, 26.0), &cards);
+        assert_eq!(squeezed[2].map(|(_, h)| h), Some(140.0), "the top card unfolds first");
+        assert!(squeezed[0].is_some_and(|(_, h)| h < 132.0), "the bottom card folds first");
+        let tiny = stack_cards(card_span(240.0, 26.0), &cards);
+        assert!(tiny[0].is_some() && tiny[2].is_none(), "cards that cannot fold small enough wait for room");
     }
 }

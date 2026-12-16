@@ -11,6 +11,7 @@ pub(super) struct PopoverLayout {
 
 pub(super) fn layout(
     viewport: (f32, f32),
+    status_h: f32,
     anchor: Rect,
     width: f32,
     fixed_height: f32,
@@ -18,9 +19,11 @@ pub(super) fn layout(
 ) -> PopoverLayout {
     let (ax, ay, aw, ah) = anchor;
     let width = width.min((viewport.0 - 16.0).max(0.0));
-    // 위로 열 때도 제목줄은 덮지 않는다(`layer::top_above` 와 같은 한계).
-    let above_room = (ay - crate::TITLE_HEIGHT - 4.0).max(0.0);
-    let below_room = (viewport.1 - ay - ah - 8.0).max(0.0);
+    // 위로 열면 제목줄, 아래로 열면 상태줄 앞 4 에서 멈춘다(`layer::float_span`). 아래 여유를 창 바닥까지
+    // 재던 때는 아래로 연 목록이 상태줄을 덮었다(2026-12-16).
+    let (top, bottom) = crate::layer::float_span(viewport.1, status_h);
+    let above_room = (ay - top - 4.0).max(0.0);
+    let below_room = (bottom - 4.0 - ay - ah).max(0.0);
     let above = above_room >= below_room;
     let available = if above { above_room } else { below_room };
     let height = (fixed_height + content_height.min(MAX_ACCOUNT_HEIGHT)).min(available);
@@ -39,6 +42,7 @@ pub(super) struct Frame<'a> {
     pub open: bool,
     pub anchor: Option<Rect>,
     pub viewport: (f32, f32),
+    pub status_h: f32,
     pub cursor: (f32, f32),
     pub accounts: AccountSettings<'a>,
     pub provider: Option<AccountProvider>,
@@ -291,7 +295,7 @@ pub(super) fn paint(g: &mut gpu::GpuRenderer, st: MenuState<'_>, frame: &Frame<'
     let sync_height = if sync.is_none() { 0.0 } else if resend { 54.0 } else { 26.0 };
     let content = (rows.len() as f32 * ROW_HEIGHT).max(ROW_HEIGHT) + sync_height;
     let fixed_height = HEADER_HEIGHT + FOOTER_HEIGHT + if grant.is_some() { RESET_HEIGHT } else { 0.0 };
-    let panel = layout(frame.viewport, anchor, width, fixed_height, content);
+    let panel = layout(frame.viewport, frame.status_h, anchor, width, fixed_height, content);
     let rect @ (x, y, w, h) = panel.frame;
     *st.rect = Some(rect);
     *st.scroll_max = panel.scroll_max;
@@ -377,7 +381,7 @@ mod tests {
 
     #[test]
     fn menu_caps_height_on_large_displays() {
-        let p = layout((1200.0, 1000.0), (950.0, 970.0, 150.0, 30.0),
+        let p = layout((1200.0, 1000.0), 30.0, (950.0, 970.0, 150.0, 30.0),
             324.0, HEADER_HEIGHT + FOOTER_HEIGHT, 30.0 * ROW_HEIGHT);
         assert_eq!(p.body_height, MAX_ACCOUNT_HEIGHT);
         assert_eq!(p.scroll_max, 24.0 * ROW_HEIGHT);
@@ -388,6 +392,7 @@ mod tests {
     fn bottom_trigger_and_panel_share_an_edge() {
         let p = layout(
             (1200.0, 800.0),
+            28.0,
             (980.0, 772.0, 140.0, 28.0),
             380.0,
             127.0,
@@ -403,6 +408,7 @@ mod tests {
     fn narrow_window_keeps_the_full_panel_inside() {
         let p = layout(
             (300.0, 500.0),
+            28.0,
             (250.0, 472.0, 42.0, 28.0),
             380.0,
             127.0,
@@ -417,6 +423,7 @@ mod tests {
     fn long_accounts_scroll_without_moving_fixed_chrome() {
         let p = layout(
             (800.0, 400.0),
+            28.0,
             (620.0, 372.0, 100.0, 28.0),
             380.0,
             127.0,
@@ -431,6 +438,7 @@ mod tests {
     fn upper_trigger_opens_below_without_a_gap() {
         let p = layout(
             (800.0, 600.0),
+            28.0,
             (10.0, 50.0, 120.0, 28.0),
             380.0,
             127.0,
@@ -439,5 +447,14 @@ mod tests {
         assert!(!p.above);
         assert_eq!(p.frame.1, 78.0);
         assert_eq!(p.frame.0, 8.0);
+    }
+
+    #[test]
+    fn long_list_opened_below_stops_above_the_status_bar() {
+        let p = layout((600.0, 420.0), 26.0, (420.0, 42.0, 150.0, 26.0), 324.0, 127.0, 8.0 * ROW_HEIGHT);
+        assert!(!p.above);
+        assert_eq!(p.frame.1, 68.0);
+        assert_eq!(p.frame.1 + p.frame.3, 420.0 - 26.0 - 4.0);
+        assert!(p.scroll_max > 0.0);
     }
 }

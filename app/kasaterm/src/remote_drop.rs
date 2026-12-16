@@ -63,6 +63,22 @@ impl Uploads {
         let fraction = if total == 0 { 0.0 } else { (sent as f64 / total as f64) as f32 };
         Some(CardView { title, count: format!("{done}/{files}"), detail, fraction })
     }
+
+    /// 모서리 카드 리그(`KASATERM_AUTOCARDS_MS`) — 끝나지 않는 올리기 하나를 세운다.
+    pub(crate) fn fixture(&mut self) {
+        let Ok(mut active) = self.active.lock() else { return };
+        active.push(Progress {
+            id: self.next_id,
+            label: "리그 기기".to_string(),
+            files: 3,
+            done_files: 1,
+            current: "notes.md".to_string(),
+            sent: 3 << 20,
+            total: 12 << 20,
+            started: Instant::now().checked_sub(CARD_DELAY).unwrap_or_else(Instant::now),
+        });
+        self.next_id += 1;
+    }
 }
 
 const CARD_W: f32 = 360.0;
@@ -70,21 +86,25 @@ const CARD_H: f32 = 84.0;
 const PAD: f32 = 16.0;
 
 /// 오른쪽 아래, 복원·새 판 카드와 같은 층에 진행 카드를 그린다. 누를 것은 없다 — 다 올리면 저절로 걷힌다.
-pub(crate) fn paint_card(g: &mut gpu::GpuRenderer, view: &CardView, win: (f32, f32), bottom_reserved: f32, above: f32) -> (f32, f32, f32, f32) {
-    let w = CARD_W.min((win.0 - 24.0).max(200.0));
-    let gap = if above > 0.0 { above + 10.0 } else { 0.0 };
-    let (x, y) = ((win.0 - w - 16.0).max(8.0), (win.1 - bottom_reserved - CARD_H - 12.0 - gap).max(crate::TITLE_HEIGHT + 8.0));
-    crate::panel_rect_outlined(g, x, y, w, CARD_H, theme::radius_md() * 1.5, theme::surface_active());
+/// 올리기 카드가 바라는 높이와 접힌 높이 — 접히면 지금 파일 줄을 빼고 제목·진행 막대만 남긴다.
+pub(crate) const CARD_FIT: crate::layer::CardFit = crate::layer::CardFit { want: CARD_H, min: 60.0 };
+
+/// `layer::stack_cards` 가 내준 세로 자리 `(위, 높이)` 에 그린다.
+pub(crate) fn paint_card(g: &mut gpu::GpuRenderer, view: &CardView, win_w: f32, (y, h): (f32, f32)) {
+    let w = CARD_W.min((win_w - 24.0).max(200.0));
+    let x = (win_w - w - 16.0).max(8.0);
+    crate::panel_rect_outlined(g, x, y, w, h, theme::radius_md() * 1.5, theme::surface_active());
     let count_w = g.measure_chrome_text(&view.count, 12.0, false);
     let title = crate::info::fit_text(g, &view.title, (w - 2.0 * PAD - count_w - 12.0).max(1.0), 14.0, true);
     g.draw_text(x + PAD, y + PAD, &title, gpu::DrawOpts { font_size: 14.0, color: theme::text(), bold: true, italic: false });
     g.draw_text(x + w - PAD - count_w, y + PAD + 1.0, &view.count, gpu::DrawOpts { font_size: 12.0, color: theme::text_dim(), bold: false, italic: false });
-    let detail = crate::info::fit_text(g, &view.detail, w - 2.0 * PAD, 12.5, false);
-    g.draw_text(x + PAD, y + PAD + 24.0, &detail, gpu::DrawOpts { font_size: 12.5, color: theme::text_dim(), bold: false, italic: false });
-    let (bx, by, bw) = (x + PAD, y + CARD_H - PAD - 5.0, w - 2.0 * PAD);
+    if h >= CARD_H {
+        let detail = crate::info::fit_text(g, &view.detail, w - 2.0 * PAD, 12.5, false);
+        g.draw_text(x + PAD, y + PAD + 24.0, &detail, gpu::DrawOpts { font_size: 12.5, color: theme::text_dim(), bold: false, italic: false });
+    }
+    let (bx, by, bw) = (x + PAD, y + h - PAD - 5.0, w - 2.0 * PAD);
     g.round_rect_fill(bx, by, bw, 5.0, 2.5, theme::surface());
     g.round_rect_fill(bx, by, (bw * view.fraction.clamp(0.0, 1.0)).max(5.0), 5.0, 2.5, theme::accent());
-    (x, y, w, CARD_H)
 }
 
 pub(crate) fn size_label(bytes: u64) -> String {

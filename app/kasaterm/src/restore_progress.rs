@@ -14,29 +14,21 @@ pub(crate) struct ToastLayout {
     pub retry: (f32, f32, f32, f32),
 }
 
-/// Coordinates use the same units as the window. Reserve the actual bottom
-/// chrome height, so the toast never covers the device selector/status bar.
-/// `lines` 는 카드 본문에 세울 줄 수 — 남은 항목을 하나씩 보여주므로 카드가 그만큼 자란다.
-pub(crate) fn toast_layout_for(width: f32, height: f32, bottom_reserved: f32, lines: usize) -> ToastLayout {
+/// 진행 카드가 바라는 높이와 접힌 높이. `lines` 는 본문에 세울 줄 수다 — 남은 항목을 하나씩 보여 주므로 그만큼 자란다.
+/// 접혀도 제목·진행 막대(52)는 남고, 실패면 「다시 시도」(120)까지 남긴다.
+pub(crate) fn toast_fit(lines: usize, failed: bool) -> crate::layer::CardFit {
     let extra = 17.0 * (lines.clamp(1, PENDING_LINES_MAX + 1) as f32 - 1.0);
-    toast_layout_h(width, height, bottom_reserved, 132.0 + extra)
+    crate::layer::CardFit { want: 132.0 + extra, min: if failed { 120.0 } else { 52.0 } }
 }
 
-pub(crate) fn toast_layout(width: f32, height: f32, bottom_reserved: f32) -> ToastLayout {
-    toast_layout_h(width, height, bottom_reserved, 132.0)
-}
-
-fn toast_layout_h(width: f32, height: f32, bottom_reserved: f32, card_h: f32) -> ToastLayout {
+/// `layer::stack_cards` 가 내준 세로 자리 `(위, 높이)` 에 놓은 진행 카드. 단위는 창 좌표다.
+pub(crate) fn toast_layout_at(width: f32, (top, card_h): (f32, f32)) -> ToastLayout {
     let finite = |v: f32| if v.is_finite() { v.max(0.0) } else { 0.0 };
     let width = finite(width);
-    let height = finite(height);
-    let available = (height - finite(bottom_reserved)).max(0.0);
+    let (y, h) = (finite(top), finite(card_h));
     let margin_x = 12.0_f32.min(width / 4.0);
-    let margin_y = 12.0_f32.min(available / 4.0);
     let w = 360.0_f32.min((width - 2.0 * margin_x).max(0.0));
-    let h = card_h.min((available - 2.0 * margin_y).max(0.0));
     let x = width - margin_x - w;
-    let y = available - margin_y - h;
     let pad = 12.0_f32.min(w / 4.0).min(h / 4.0);
     let bw = 88.0_f32.min((w - 2.0 * pad).max(0.0));
     let bh = 28.0_f32.min((h - 2.0 * pad).max(0.0));
@@ -877,25 +869,29 @@ mod tests {
 
     #[test]
     fn toast_reserves_bottom_chrome_and_clamps_every_rectangle() {
+        let place = |width: f32, height: f32, bottom: f32| {
+            let span = crate::layer::card_span(height, bottom);
+            crate::layer::stack_cards(span, &[toast_fit(1, false)])[0].map(|slot| (span, toast_layout_at(width, slot)))
+        };
         for (width, height, bottom) in [
-            (1280.0, 720.0, 40.0), (240.0, 320.0, 48.0),
-            (320.0, 160.0, 44.0), (30.0, 30.0, 20.0),
-            (1.0, 1.0, 0.0), (0.0, 0.0, 0.0), (100.0, 20.0, 100.0),
+            (1280.0, 720.0, 40.0), (240.0, 320.0, 48.0), (320.0, 160.0, 44.0), (1280.0, 140.0, 24.0),
         ] {
-            let layout = toast_layout(width, height, bottom);
+            let (span, layout) = place(width, height, bottom).expect("card fits");
             let (x, y, w, h) = layout.card;
-            assert!(x >= 0.0 && y >= 0.0 && w >= 0.0 && h >= 0.0);
-            assert!(x + w <= width && y + h <= (height - bottom).max(0.0));
+            assert!(x >= 0.0 && y >= span.0 && w >= 0.0 && h >= 52.0);
+            assert!(x + w <= width && y + h <= span.1 && y + h <= height - bottom);
             assert!(w <= 360.0 && h <= 132.0);
             let (bx, by, bw, bh) = layout.retry;
             assert!(bw >= 0.0 && bh >= 0.0);
             assert!(bx >= x && by >= y && bx + bw <= x + w && by + bh <= y + h);
         }
-        let layout = toast_layout(1280.0, 720.0, 40.0);
+        for (width, height, bottom) in [(30.0, 30.0, 20.0), (0.0, 0.0, 0.0), (100.0, 20.0, 100.0)] {
+            assert!(place(width, height, bottom).is_none(), "{width}x{height}: no room, no card");
+        }
+        let (_, layout) = place(1280.0, 720.0, 40.0).unwrap();
         assert_eq!(layout.card, (908.0, 536.0, 360.0, 132.0));
         assert_eq!(layout.retry, (1168.0, 628.0, 88.0, 28.0));
-        for rect in [toast_layout(f32::NAN, f32::INFINITY, -10.0).card,
-            toast_layout(-1.0, -1.0, f32::NAN).retry] {
+        for rect in [toast_layout_at(f32::NAN, (f32::INFINITY, -10.0)).card, toast_layout_at(-1.0, (f32::NAN, 40.0)).retry] {
             assert!([rect.0, rect.1, rect.2, rect.3].iter().all(|n| n.is_finite() && *n >= 0.0));
         }
     }

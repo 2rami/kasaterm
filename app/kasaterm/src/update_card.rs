@@ -180,17 +180,22 @@ pub(crate) fn content(stage: &Stage, interrupts: Option<&str>, later_installs: b
 const CARD_W: f32 = 360.0;
 const PAD: f32 = 16.0;
 const BUTTON_H: f32 = 30.0;
+const BODY_LINE: f32 = 18.0;
 
 /// 카드 자리 — 오른쪽 아래, 바닥 막대 위. `above` 는 그 아래 이미 선 카드(복원 진행)의 높이.
-pub(crate) fn rect(win: (f32, f32), bottom_reserved: f32, above: f32, c: &Content) -> (f32, f32, f32, f32) {
-    let w = CARD_W.min((win.0 - 24.0).max(200.0));
-    let h = 58.0 + 18.0 * c.body.len() as f32
+/// 카드가 바라는 높이와 접힌 높이 — 접히면 본문 줄부터 빼고 제목·진행·단추는 남긴다.
+pub(crate) fn fit(c: &Content) -> crate::layer::CardFit {
+    let min = 58.0
         + if c.progress.is_some() { 16.0 } else { 0.0 }
         + if c.buttons.is_empty() { 0.0 } else { BUTTON_H + 14.0 }
         + 6.0;
-    let gap = if above > 0.0 { above + 10.0 } else { 0.0 };
-    // 쌓을 자리가 모자라도 제목줄(창 조작부)은 덮지 않는다.
-    ((win.0 - w - 16.0).max(8.0), (win.1 - bottom_reserved - h - 12.0 - gap).max(crate::TITLE_HEIGHT + 8.0), w, h)
+    crate::layer::CardFit { want: min + BODY_LINE * c.body.len() as f32, min }
+}
+
+/// `layer::stack_cards` 가 내준 세로 자리 `(위, 높이)` 에 놓은 카드.
+pub(crate) fn rect(win_w: f32, (y, h): (f32, f32)) -> (f32, f32, f32, f32) {
+    let w = CARD_W.min((win_w - 24.0).max(200.0));
+    ((win_w - w - 16.0).max(8.0), y, w, h)
 }
 
 /// 그린다 — 단추 자리를 돌려준다(누름 판정은 그리는 사각형과 같다).
@@ -215,11 +220,12 @@ pub(crate) fn paint(
     let sub = crate::info::fit_text(g, "KASATERM 업데이트", text_w, 11.0, false);
     g.draw_text(text_x, ty + 19.0, &sub, gpu::DrawOpts { font_size: 11.0, color: theme::text_dim(), bold: false, italic: false });
     let mut line_y = y + 58.0;
-    for (i, line) in c.body.iter().enumerate() {
+    let room = ((h - fit(c).min) / BODY_LINE + 0.01).floor().max(0.0) as usize;
+    for (i, line) in c.body.iter().enumerate().take(room) {
         let color = if i == 0 && c.warn { theme::enforce_contrast_at(theme::attention(), theme::surface_active(), 4.5) } else { theme::text_dim() };
         let shown = crate::info::fit_text(g, line, w - 2.0 * PAD, 12.5, false);
         g.draw_text(x + PAD, line_y, &shown, gpu::DrawOpts { font_size: 12.5, color, bold: false, italic: false });
-        line_y += 18.0;
+        line_y += BODY_LINE;
     }
     if let Some(p) = c.progress {
         let (bx, by, bw) = (x + PAD, line_y + 4.0, w - 2.0 * PAD);

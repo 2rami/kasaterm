@@ -1303,6 +1303,30 @@ impl App {
         eprintln!("[autotoast] {msg:?}");
     }
 
+    /// `KASATERM_AUTOCARDS_MS` 뒤에 복원 진행·올리기 모서리 카드를 세운다(새 판 카드는 `KASATERM_FAKE_UPDATE`).
+    /// 작은 창에서 카드끼리 쌓이는 자리를 보는 리그다. 복원 진행은 다 짓기 전(`built=false`)이라 저절로 걷히지 않는다.
+    pub(crate) fn run_pending_autocards(&mut self) {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use std::sync::OnceLock;
+        static DUE: OnceLock<Option<Instant>> = OnceLock::new();
+        static FIRED: AtomicBool = AtomicBool::new(false);
+        let due = DUE.get_or_init(|| {
+            let ms = std::env::var("KASATERM_AUTOCARDS_MS").ok()?.parse().ok()?;
+            crate::verification_run().then(|| Instant::now() + std::time::Duration::from_millis(ms))
+        });
+        let Some(due) = due else { return };
+        if FIRED.load(Ordering::Relaxed) || Instant::now() < *due {
+            return;
+        }
+        FIRED.store(true, Ordering::Relaxed);
+        self.restore_progress = Some(crate::restore_progress::RestoreProgress::new(
+            serde_json::json!({ "sessions": [{ "windows": [{ "leaf": { "pane_id": "%rig" } }] }] }),
+        ));
+        self.uploads.fixture();
+        self.chrome_dirty = true;
+        eprintln!("[autocards] 복원 진행·올리기 카드 세움");
+    }
+
     /// Headless 유령 pane repro: `KASATERM_AUTOGHOST_MS` 뒤에, 숨긴 pane 의 셸이
     /// 스스로 끝난 상황을 만들어 **낡은 되살리기 레코드가 산 pane 을 죽이는지**와
     /// **자원 없는 leaf 가 검은 사각형으로 남는지**를 잰다.
@@ -8987,6 +9011,14 @@ impl App {
                     label: "네이버".to_string(),
                 },
             ];
+            // `-top` 은 목록을 제목줄 아래 앵커에서 아래로 연다 — 지금 손잡이는 상태줄뿐이라 그 길은 리그로만 탄다.
+            // 슬롯을 늘려 목록이 창 바닥까지 닿게 한다.
+            if want.ends_with("-top") {
+                self.set_claude_accounts.extend((6..10).map(|i| crate::socket::ClaudeAccount {
+                    id: format!("acct-{i}"),
+                    label: format!("리그 계정 {i}"),
+                }));
+            }
             self.set_claude_account = "acct-1".to_string();
             let now = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
@@ -9037,7 +9069,12 @@ impl App {
         // 폴러는 `usage_menu_open` 원자값 하나로 박자를 바꾸므로, 목록을 열었을 때
         // 그게 서는지와 poke 가 나가는지가 곧 그 기능이다.
         if step == 1 && want.starts_with("statusbar-accounts") {
-            match self.status_account_rect {
+            let anchor = if want.ends_with("-top") {
+                self.status_account_rect.map(|r| (r.0, crate::TITLE_HEIGHT + 6.0, r.2, r.3))
+            } else {
+                self.status_account_rect
+            };
+            match anchor {
                 Some(r) => {
                     self.account_menu = true;
                     self.account_menu_anchor = Some(r);

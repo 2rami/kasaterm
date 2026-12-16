@@ -7442,6 +7442,7 @@ impl ApplicationHandler<UserEvent> for App {
         self.refresh_hover_pointer();
         self.run_pending_autoghost();
         self.run_pending_autotoast();
+        self.run_pending_autocards();
         self.run_pending_autonlcmd();
         self.run_pending_autoview();
         self.run_pending_autoinfo();
