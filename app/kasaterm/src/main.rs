@@ -44,6 +44,7 @@ mod image_preview;
 mod preview_frame;
 // claude 한도 초기화권 — 잔량 읽기와 쓰는 페이지 열기.
 mod limit_reset;
+mod layer;
 mod layout;
 mod pane_geometry;
 mod pane_options;

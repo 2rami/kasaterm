@@ -176,6 +176,8 @@ pub struct GridRenderer {
     /// PHYSICAL px `[x, y, w, h]`(`set_scissor_rect` 가 받는 그대로), `None` 은
     /// 클립 없음. `render` 가 이걸로 chrome 패스를 세그먼트로 잘라 그린다.
     pub clip_runs: Vec<(u32, Option<[u32; 4]>)>,
+    /// 떠 있는 것을 올려 둔 층. 장을 내기 직전 [`settle_layers`](Self::settle_layers)가 층 차례로 묶는다.
+    layers: crate::layers::Layers,
     /// 셀 색을 푸는 팔레트. 호스트가 테마를 바꾸면 여기를 갈아 끼운다.
     pub palette: Palette,
     /// 실제로 실린 주 글꼴 경로 — 호스트가 같은 글꼴로 보조 shaper 를 세울 때 쓴다.
@@ -581,6 +583,7 @@ impl GridRenderer {
             icon_quads: Vec::new(),
             clip_stack: Vec::new(),
             clip_runs: Vec::new(),
+            layers: Default::default(),
             palette: Palette::default(),
             font_path,
             belt: wgpu::util::StagingBelt::new(device_for_belt, 1 << 20),
@@ -611,6 +614,56 @@ impl GridRenderer {
         self.icon_quads.clear();
         self.clip_stack.clear();
         self.clip_runs.clear();
+        self.layers.clear();
+    }
+
+    /// 이 뒤로 넣는 그리기를 `z` 층에 둔다. 값이 클수록 위고, 층을 안 연 그리기는 0 이다.
+    /// 그리는 자리가 프레임 중간이어도 0 층의 모든 것(칸 머리·커서·칼럼) 위에 뜬다. 클립은 그대로 따른다.
+    pub fn begin_layer(&mut self, z: u8) {
+        let at = self.layer_mark();
+        self.layers.begin(z, at);
+    }
+
+    pub fn end_layer(&mut self) {
+        let at = self.layer_mark();
+        self.layers.end(at);
+    }
+
+    /// 지금 열린 층.
+    pub fn layer(&self) -> u8 {
+        self.layers.current()
+    }
+
+    fn layer_mark(&self) -> crate::layers::Mark {
+        crate::layers::Mark {
+            at: self.chrome.len() as u32,
+            images: self.image_quads.len() as u32,
+            icons: self.icon_quads.len() as u32,
+            z: 0,
+        }
+    }
+
+    /// 이번 장의 그리기를 층 차례로 묶는다. 묶은 뒤에는 표를 비워 같은 장을 다시 내도 한 번만 묶인다.
+    fn settle_layers(&mut self) {
+        let marks = self.layers.take();
+        if marks.is_empty() {
+            return;
+        }
+        let mut image_wm: Vec<u32> = self.image_quads.iter().map(|q| q.2).collect();
+        let mut icon_wm: Vec<u32> = self.icon_quads.iter().map(|q| q.2).collect();
+        let seam = CellInstance { uv_min: Atlas::SOLID_UV, uv_max: Atlas::SOLID_UV, ..Default::default() };
+        if crate::layers::settle(
+            self.backdrop_end as usize,
+            &marks,
+            &mut self.chrome,
+            seam,
+            &mut image_wm,
+            &mut icon_wm,
+            &mut self.clip_runs,
+        ) {
+            self.image_quads.iter_mut().zip(image_wm).for_each(|(q, wm)| q.2 = wm);
+            self.icon_quads.iter_mut().zip(icon_wm).for_each(|(q, wm)| q.2 = wm);
+        }
     }
 
     /// 장식 띠 하나(논리 px). `flag` 는 `CellInstance::FLAG_BAND_*` — 셰이더가 `u.time` 으로 움직여 CPU 는
@@ -1772,10 +1825,12 @@ impl GridRenderer {
         let saved_iconq = std::mem::take(&mut self.icon_quads);
         let saved_runs = std::mem::take(&mut self.clip_runs);
         let saved_stack = std::mem::take(&mut self.clip_stack);
+        let saved_layers = std::mem::take(&mut self.layers);
         // 넣은 순서대로 그리므로 글자 아래 그림(kitty z<0)은 칸보다 먼저.
         paint_below(self);
         self.draw_cells(panes);
         paint(self);
+        self.settle_layers();
         let dims = [w as f32, h as f32];
         let (gamma, contrast, sat) = text_render_knobs();
         self.pipeline
@@ -1917,6 +1972,7 @@ impl GridRenderer {
         self.icon_quads = saved_iconq;
         self.clip_runs = saved_runs;
         self.clip_stack = saved_stack;
+        self.layers = saved_layers;
         let sdims = [self.config.width as f32, self.config.height as f32];
         self.pipeline
             .write_uniforms_full(&self.queue, sdims, gamma, contrast, sat, self.p3_root_owned, 0.0);
@@ -2448,6 +2504,9 @@ impl GridRenderer {
                 label: Some("kasaterm gpu encoder"),
             });
         self.pipeline.write_time_with(&mut encoder, &mut self.belt, time_secs);
+        if chrome_changed {
+            self.settle_layers();
+        }
         let instance_count = self.chrome.len();
         let n_img = self.image_quads.len();
         if chrome_changed {

@@ -189,7 +189,8 @@ pub(crate) fn rect(win: (f32, f32), bottom_reserved: f32, above: f32, c: &Conten
         + if c.buttons.is_empty() { 0.0 } else { BUTTON_H + 14.0 }
         + 6.0;
     let gap = if above > 0.0 { above + 10.0 } else { 0.0 };
-    ((win.0 - w - 16.0).max(8.0), (win.1 - bottom_reserved - h - 12.0 - gap).max(8.0), w, h)
+    // 쌓을 자리가 모자라도 제목줄(창 조작부)은 덮지 않는다.
+    ((win.0 - w - 16.0).max(8.0), (win.1 - bottom_reserved - h - 12.0 - gap).max(crate::TITLE_HEIGHT + 8.0), w, h)
 }
 
 /// 그린다 — 단추 자리를 돌려준다(누름 판정은 그리는 사각형과 같다).

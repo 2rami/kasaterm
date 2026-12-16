@@ -781,6 +781,7 @@ pub(super) fn paint(g: &mut gpu::GpuRenderer, tree: &mut state::FileTreeState, f
     // `ctx_menu_rects`.
     tree.ctx_menu_rects.clear();
     if let Some((rawx, rawy)) = tree.ctx_menu {
+        g.begin_layer(crate::layer::Layer::Popup as u8);
         let sel_n = tree.selected_more.len()
             + tree.selected.is_some() as usize;
         let del_label = if sel_n > 1 {
@@ -871,8 +872,10 @@ pub(super) fn paint(g: &mut gpu::GpuRenderer, tree: &mut state::FileTreeState, f
         let nsep = items.iter().filter(|(_, _, _, s)| *s).count() as f32;
         let menu_h = pad * 2.0 + items.len() as f32 * mih + nsep * sep;
         let win_w = f.viewport.0;
-        let mx = rawx.min(win_w - menu_w - 6.0).max(tree_col_x + 2.0);
-        let my = rawy.min(win_h - menu_h - 6.0).max(TITLE_HEIGHT + 2.0);
+        // 창 안이 먼저다 — 칼럼 왼쪽 끝을 지키다 좁은 창에서 메뉴가 오른쪽 밖으로 나갔다.
+        let mx = rawx.max(tree_col_x + 2.0).min(win_w - menu_w - 6.0).max(2.0);
+        let span = crate::layer::float_span(win_h, f.status_h);
+        let my = crate::layer::clamp_into(rawy, menu_h + 6.0, (span.0 + 2.0, span.1));
         panel_rect_outlined(
             g,
             mx,
@@ -925,5 +928,6 @@ pub(super) fn paint(g: &mut gpu::GpuRenderer, tree: &mut state::FileTreeState, f
             tree.ctx_menu_rects.push((action, r));
             iy += mih;
         }
+        g.end_layer();
     }
 }

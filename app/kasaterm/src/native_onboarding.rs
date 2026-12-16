@@ -777,8 +777,12 @@ pub(crate) fn paint(
         stroke(g, finish, theme::border());
         text(g, finish.0 + 22.0, finish.1 + 8.0, "확인 중…", 11.5, theme::text_mute(), false);
     }
-    let content_h = (y + snapshot.scroll - body_top + 12.0).max(view_h);
-    crate::native_settings::paint_scroll_affordance(g, ax, body_top, aw - 4.0, view_h, content_h, snapshot.scroll);
+    const END_PAD: f32 = 12.0;
+    // 접힌 줄(56)은 부제(위에서 32, 11pt) 아래 10 이 비어 있다 — 흐림을 깔지 정할 때는 그것도 끝 여백이다.
+    const LAST_ROW_TAIL: f32 = 10.0;
+    let content_h = (y + snapshot.scroll - body_top + END_PAD).max(view_h);
+    crate::native_settings::paint_scroll_affordance(g, ax, body_top, aw - 4.0, view_h, content_h, snapshot.scroll,
+        END_PAD + LAST_ROW_TAIL, theme::panel_bg());
     PaintOutput {
         hits,
         dropdown_scroll_max: 0.0,

@@ -171,10 +171,10 @@ pub(super) fn paint(g: &mut gpu::GpuRenderer, sb: &mut state::StatusbarState, cu
         (e, lines)
     }).collect();
     let body = if rows.is_empty() { EMPTY_H } else { rows.iter().map(|(_, lines)| row_height(lines.len())).sum() };
-    let inner = body.min((anchor.1 - HEAD_H - 22.0).max(1.0)).min((viewport.1 * 0.65).max(1.0));
+    let inner = body.min((crate::layer::room_above(anchor.1) - HEAD_H - 6.0).max(1.0)).min((viewport.1 * 0.65).max(1.0));
     let h = HEAD_H + inner + 6.0;
     let x = (anchor.0 + anchor.2 - w).clamp(8.0, (viewport.0 - w - 8.0).max(8.0));
-    let y = (anchor.1 - h - 6.0).max(8.0);
+    let y = crate::layer::top_above(anchor.1, h);
     sb.popover_rect = Some((x, y, w, h));
     panel_rect_outlined(g, x, y, w, h, theme::radius_md(), theme::bg());
     text(g, x + 14.0, y + 13.0, "캐릭터 쪽지", 12.5, theme::text(), true);

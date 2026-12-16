@@ -18,7 +18,8 @@ pub(super) fn layout(
 ) -> PopoverLayout {
     let (ax, ay, aw, ah) = anchor;
     let width = width.min((viewport.0 - 16.0).max(0.0));
-    let above_room = (ay - 8.0).max(0.0);
+    // 위로 열 때도 제목줄은 덮지 않는다(`layer::top_above` 와 같은 한계).
+    let above_room = (ay - crate::TITLE_HEIGHT - 4.0).max(0.0);
     let below_room = (viewport.1 - ay - ah - 8.0).max(0.0);
     let above = above_room >= below_room;
     let available = if above { above_room } else { below_room };
@@ -337,7 +338,7 @@ pub(super) fn paint(g: &mut gpu::GpuRenderer, st: MenuState<'_>, frame: &Frame<'
     }
     g.pop_clip();
     let mut foot = body.1 + body.3;
-    crate::native_settings::paint_scroll_affordance(g, body.0, body.1, body.2, body.3, content, *st.scroll);
+    crate::native_settings::paint_scroll_affordance(g, body.0, body.1, body.2, body.3, content, *st.scroll, 0.0, theme::bg());
     if let Some(grant) = grant {
         g.rect(x + 12.0, foot, (w - 24.0).max(0.0), 1.0, theme::border());
         let width = if grant.usable_now { 100.0_f32.min((w - 24.0).max(0.0)) } else { 0.0 };
@@ -421,7 +422,7 @@ mod tests {
             127.0,
             2000.0,
         );
-        assert_eq!(p.frame.1, 8.0);
+        assert_eq!(p.frame.1, crate::TITLE_HEIGHT + 4.0);
         assert_eq!(p.frame.3 - p.body_height, 127.0);
         assert_eq!(p.scroll_max + p.body_height, 2000.0);
     }

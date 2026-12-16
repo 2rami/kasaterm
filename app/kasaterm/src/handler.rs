@@ -3446,11 +3446,7 @@ impl ApplicationHandler<UserEvent> for App {
             }
         }
         if main_window {
-            let allow_image = !self.main_pointer_modal() && !self.internal_room_active_any()
-                && self.handle_menu.is_none() && self.statusbar.popover.is_none() && !self.account_menu
-                && self.file_tree.ctx_menu.is_none() && self.sidebar_menu.is_none()
-                && self.info.pane_menu.is_none()
-                && self.info.machine_menu.is_none() && !self.shell_picker.is_open();
+            let allow_image = !self.main_pointer_modal() && !self.internal_room_active_any() && !self.popup_open();
             if allow_image
                 && !self.media_preview.owns(id)
                 && !self.image_preview.owns(id)
@@ -3462,50 +3458,57 @@ impl ApplicationHandler<UserEvent> for App {
                 }
                 return;
             }
-            let media_was_open = self.media_preview.owns(id);
-            match self.media_preview.event(id, self.cursor_px, self.modifiers, &event, &self.proxy, allow_image && !self.image_preview.owns(id)) {
-                crate::image_preview::Response::Consumed => {
-                    if !media_was_open && self.media_preview.owns(id) { self.focus_preview_surface(self.cursor_px); }
-                    if self.media_preview.owns(id) { self.discard_modal_ime(&winit::event::Ime::Disabled); }
-                    self.chrome_dirty = true;
-                    if let Some(window) = &self.window {
-                        window.set_cursor(self.media_preview.cursor(id, self.cursor_px));
-                        window.request_redraw();
+            // 모달·팝업은 미리보기 창 위에 그린다(`layer.rs`) — 그동안 창은 입력을 안 가져간다.
+            let covered = (self.main_pointer_modal() || self.popup_open()) && matches!(&event,
+                WindowEvent::MouseInput { .. } | WindowEvent::MouseWheel { .. } | WindowEvent::CursorMoved { .. }
+                | WindowEvent::KeyboardInput { .. } | WindowEvent::Ime(_) | WindowEvent::Touch(_)
+                | WindowEvent::PinchGesture { .. });
+            if !covered {
+                let media_was_open = self.media_preview.owns(id);
+                match self.media_preview.event(id, self.cursor_px, self.modifiers, &event, &self.proxy, allow_image && !self.image_preview.owns(id)) {
+                    crate::image_preview::Response::Consumed => {
+                        if !media_was_open && self.media_preview.owns(id) { self.focus_preview_surface(self.cursor_px); }
+                        if self.media_preview.owns(id) { self.discard_modal_ime(&winit::event::Ime::Disabled); }
+                        self.chrome_dirty = true;
+                        if let Some(window) = &self.window {
+                            window.set_cursor(self.media_preview.cursor(id, self.cursor_px));
+                            window.request_redraw();
+                        }
+                        return;
                     }
-                    return;
-                }
-                crate::image_preview::Response::Replay(press, origin) => {
-                    let cursor = self.cursor_px; self.cursor_px = origin;
-                    self.media_preview.replay = true; self.window_event(event_loop, id, press);
-                    self.media_preview.replay = false; self.cursor_px = cursor;
-                }
-                crate::image_preview::Response::Pass => {}
-            }
-            let image_was_open = self.image_preview.owns(id);
-            match self.image_preview.event(id, self.cursor_px, self.modifiers, &event, &self.proxy, allow_image) {
-                crate::image_preview::Response::Consumed => {
-                    if !image_was_open && self.image_preview.owns(id) {
-                        self.focus_preview_surface(self.cursor_px);
+                    crate::image_preview::Response::Replay(press, origin) => {
+                        let cursor = self.cursor_px; self.cursor_px = origin;
+                        self.media_preview.replay = true; self.window_event(event_loop, id, press);
+                        self.media_preview.replay = false; self.cursor_px = cursor;
                     }
-                    if self.image_preview.owns(id) {
-                        self.discard_modal_ime(&winit::event::Ime::Disabled);
-                    }
-                    self.chrome_dirty = true;
-                    if let Some(window) = &self.window {
-                        window.set_cursor(self.image_preview.cursor(id, self.cursor_px));
-                        window.request_redraw();
-                    }
-                    return;
+                    crate::image_preview::Response::Pass => {}
                 }
-                crate::image_preview::Response::Replay(press, origin) => {
-                    let cursor = self.cursor_px;
-                    self.cursor_px = origin;
-                    self.image_preview.replay = true;
-                    self.window_event(event_loop, id, press);
-                    self.image_preview.replay = false;
-                    self.cursor_px = cursor;
+                let image_was_open = self.image_preview.owns(id);
+                match self.image_preview.event(id, self.cursor_px, self.modifiers, &event, &self.proxy, allow_image) {
+                    crate::image_preview::Response::Consumed => {
+                        if !image_was_open && self.image_preview.owns(id) {
+                            self.focus_preview_surface(self.cursor_px);
+                        }
+                        if self.image_preview.owns(id) {
+                            self.discard_modal_ime(&winit::event::Ime::Disabled);
+                        }
+                        self.chrome_dirty = true;
+                        if let Some(window) = &self.window {
+                            window.set_cursor(self.image_preview.cursor(id, self.cursor_px));
+                            window.request_redraw();
+                        }
+                        return;
+                    }
+                    crate::image_preview::Response::Replay(press, origin) => {
+                        let cursor = self.cursor_px;
+                        self.cursor_px = origin;
+                        self.image_preview.replay = true;
+                        self.window_event(event_loop, id, press);
+                        self.image_preview.replay = false;
+                        self.cursor_px = cursor;
+                    }
+                    crate::image_preview::Response::Pass => {}
                 }
-                crate::image_preview::Response::Pass => {}
             }
         }
         if main_window && self.design_study_event(&event) { return; }
@@ -3513,7 +3516,7 @@ impl ApplicationHandler<UserEvent> for App {
             return;
         }
         // 새 판 카드는 그 위의 누름·굴림을 먹는다 — 뒤의 칸으로 새지 않게. 움직임은 단추 호버로 다시 그린다.
-        if main_window && self.update_card.card.is_some() {
+        if main_window && self.update_card.card.is_some() && !self.popup_open() {
             if matches!(&event, WindowEvent::CursorMoved { .. }) && self.update_card.covers(self.cursor_px) {
                 self.chrome_dirty = true;
             }
@@ -3527,7 +3530,7 @@ impl ApplicationHandler<UserEvent> for App {
                 return;
             }
         }
-        if main_window && (self.restore_applying.is_some() || self.restore_progress.is_some()) {
+        if main_window && (self.restore_applying.is_some() || self.restore_progress.is_some()) && !self.popup_open() {
             let scale = self.effective_scale();
             if restore_toast_captures_pointer(&event, self.cursor_px, scale, self.restore_toast_rect) {
                 if matches!(&event, WindowEvent::MouseInput { state: ElementState::Released, button: MouseButton::Left, .. }) {
@@ -5106,8 +5109,10 @@ impl ApplicationHandler<UserEvent> for App {
                                 cx >= r.0 && cx <= r.0 + r.2 && cy >= r.1 && cy <= r.1 + r.3
                             })
                             .map(|(s, _)| s.clone());
+                        let on_panel = self.shell_picker.panel
+                            .is_some_and(|r| cx >= r.0 && cx <= r.0 + r.2 && cy >= r.1 && cy <= r.1 + r.3);
                         if let Some(shell) = pick { self.select_shell(&shell); }
-                        else { self.shell_picker.close(); self.chrome_dirty = true; }
+                        else if !on_panel { self.shell_picker.close(); self.chrome_dirty = true; }
                         return;
                     }
                     // 사용량 pill = Claude 계정 스위처. 드롭다운은 타이틀바 아래 pane

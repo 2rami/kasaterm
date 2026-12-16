@@ -6,9 +6,9 @@ pub(super) fn paint(g: &mut gpu::GpuRenderer, sb: &mut state::StatusbarState, cu
     let rows = crate::process_usage::descendants(&sb.usage_processes, &identity);
     let w = 420.0_f32.min((viewport.0 - 16.0).max(1.0));
     let body = rows.len().max(1) as f32 * 44.0 + 8.0;
-    let h = (44.0 + body).min((anchor.1 - 14.0).min(viewport.1 - 16.0).max(1.0));
+    let h = (44.0 + body).min(crate::layer::room_above(anchor.1).min(viewport.1 - 16.0).max(1.0));
     let x = (anchor.0 + anchor.2 - w).clamp(8.0, (viewport.0 - w - 8.0).max(8.0));
-    let y = (anchor.1 - h - 6.0).max(8.0);
+    let y = crate::layer::top_above(anchor.1, h);
     sb.popover_rect = Some((x, y, w, h));
     panel_rect_outlined(g, x, y, w, h, theme::radius_md(), theme::bg());
     let back = (x + 8.0, y + 6.0, 32.0, 32.0);

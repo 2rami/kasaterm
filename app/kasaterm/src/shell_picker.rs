@@ -28,6 +28,41 @@ pub(crate) struct Picker {
     target: Option<Target>,
     pub(crate) choices: Vec<Choice>,
     pub(crate) selected: usize,
+    /// 지난 장에 그린 판. 줄이 아닌 제목·테두리를 눌러도 판 안이면 닫지 않는다.
+    pub(crate) panel: Option<(f32, f32, f32, f32)>,
+}
+
+pub(crate) const ITEM_H: f32 = 36.0;
+pub(crate) const HEADER_H: f32 = 32.0;
+/// 줄 바깥으로 판이 둘러싸는 두께.
+pub(crate) const EDGE: f32 = 4.0;
+
+pub(crate) struct Placement {
+    pub panel: (f32, f32, f32, f32),
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub first: usize,
+    pub visible: usize,
+}
+
+impl Placement {
+    pub(crate) fn row(&self, i: usize) -> (f32, f32, f32, f32) {
+        (self.x, self.y + HEADER_H + i as f32 * ITEM_H, self.w, ITEM_H)
+    }
+}
+
+/// 제목줄과 상태줄 사이 가운데에 둔다. 다 안 들어가면 고른 줄이 보이도록 보이는 줄만 놓는다.
+pub(crate) fn place(viewport: (f32, f32), status_h: f32, n: usize, selected: usize) -> Placement {
+    let span = crate::layer::float_span(viewport.1, status_h);
+    let w = 280.0_f32.min((viewport.0 - 24.0).max(0.0));
+    let x = ((viewport.0 - w) / 2.0).max(4.0);
+    let room = (span.1 - span.0 - 2.0 * EDGE - HEADER_H).max(0.0);
+    let visible = ((room / ITEM_H) as usize).min(n);
+    let first = selected.saturating_sub(visible.saturating_sub(1));
+    let h = HEADER_H + visible as f32 * ITEM_H;
+    let y = (span.0 + (span.1 - span.0 - h) / 2.0).max(span.0 + EDGE);
+    Placement { panel: (x - EDGE, y - EDGE, w + 2.0 * EDGE, h + 2.0 * EDGE), x, y, w, first, visible }
 }
 
 impl Picker {
@@ -40,7 +75,7 @@ impl Picker {
         self.target = Some(target);
         true
     }
-    pub(crate) fn close(&mut self) { self.target = None; self.choices.clear(); self.selected = 0; }
+    pub(crate) fn close(&mut self) { self.target = None; self.choices.clear(); self.selected = 0; self.panel = None; }
     pub(crate) fn step(&mut self, delta: isize) {
         if self.choices.is_empty() { return; }
         self.selected = (self.selected as isize + delta).rem_euclid(self.choices.len() as isize) as usize;
@@ -153,6 +188,19 @@ mod tests {
         assert!(p.is_open());
         p.close();
         assert!(p.take("pwsh.exe").is_none());
+    }
+
+    #[test]
+    fn picker_stays_between_the_title_bar_and_the_status_bar() {
+        for (h, status_h) in [(280.0, 40.0), (420.0, 24.0), (900.0, 24.0)] {
+            let at = place((640.0, h), status_h, 6, 5);
+            let (top, bottom) = crate::layer::float_span(h, status_h);
+            if at.visible == 0 { continue; }
+            assert!(at.panel.1 >= top, "{h}: 판 위 {} < 제목줄 {top}", at.panel.1);
+            assert!(at.panel.1 + at.panel.3 <= bottom + 0.01, "{h}: 판 아래 {} > 상태줄 {bottom}", at.panel.1 + at.panel.3);
+            assert!(at.first <= 5 && 5 < at.first + at.visible, "{h}: 고른 줄이 안 보인다");
+        }
+        assert_eq!(place((640.0, 900.0), 24.0, 6, 0).visible, 6);
     }
 
     #[test]

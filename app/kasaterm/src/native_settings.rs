@@ -3232,7 +3232,8 @@ pub(crate) fn paint(g: &mut gpu::GpuRenderer, snapshot: &Snapshot) -> PaintOutpu
     }
     g.pop_clip();
     paint_scroll_affordance(g, navigation.viewport.0, navigation.viewport.1,
-        navigation.viewport.2, navigation.viewport.3, navigation.content_height, navigation_scroll);
+        navigation.viewport.2, navigation.viewport.3, navigation.content_height, navigation_scroll,
+        (navigation.row_step - navigation.row_height).max(0.0), theme::bg());
 
     drop(nav_layer);
     let _body_layer = theme::settings_layer(body_fill);
@@ -3378,7 +3379,8 @@ pub(crate) fn paint(g: &mut gpu::GpuRenderer, snapshot: &Snapshot) -> PaintOutpu
     }
     end_cards(g);
     g.pop_clip();
-    let content_h = (y + snapshot.scroll - body_top + 18.0).max(view_h);
+    const BODY_END_PAD: f32 = 18.0;
+    let content_h = (y + snapshot.scroll - body_top + BODY_END_PAD).max(view_h);
     if input_footer {
         let by = ay + ah - ROW_H;
         g.rect(content_x, by - 4.0, content_w, 1.0, theme::border());
@@ -3405,6 +3407,8 @@ pub(crate) fn paint(g: &mut gpu::GpuRenderer, snapshot: &Snapshot) -> PaintOutpu
         view_h,
         content_h,
         snapshot.scroll,
+        BODY_END_PAD,
+        theme::bg(),
     );
 
     let mut feedback = take_paint_feedback();
@@ -3436,6 +3440,17 @@ fn paint_keyboard_focus(g: &mut gpu::GpuRenderer, snapshot: &Snapshot, hits: &[H
     }
 }
 
+/// 아래 흐림 띠의 높이.
+pub(crate) const SCROLL_FADE_H: f32 = 22.0;
+
+/// 아래로 `remaining` 만큼 더 굴릴 수 있을 때 흐림을 까나. 남은 것이 끝 여백뿐이면 안 깐다.
+fn fade_hides_content(remaining: f32, end_pad: f32) -> bool {
+    remaining > end_pad.max(1.0)
+}
+
+/// 스크롤 막대와 「아래에 더 있다」 흐림. `end_pad` 는 내용 끝에 덧붙인 빈 여백이다 — 남은 거리가 그 이하면
+/// 마지막 줄이 다 보이므로 흐림을 깔지 않는다. 여백까지 세던 때는 다 보이는 「알아 둘 키」 부제를 띠가
+/// 반쯤 덮었다(2026-12-16). `fill` 은 그 영역 바탕이다 — 창 바탕으로 칠하면 패널 위에 다른 색 띠가 뜬다.
 pub(crate) fn paint_scroll_affordance(
     g: &mut gpu::GpuRenderer,
     x: f32,
@@ -3444,6 +3459,8 @@ pub(crate) fn paint_scroll_affordance(
     view_h: f32,
     content_h: f32,
     scroll: f32,
+    end_pad: f32,
+    fill: [u8; 4],
 ) {
     let max_scroll = (content_h - view_h).max(0.0);
     if max_scroll <= 1.0 || view_h <= 1.0 {
@@ -3468,13 +3485,13 @@ pub(crate) fn paint_scroll_affordance(
         2.0,
         theme::text_dim(),
     );
-    if scroll < max_scroll - 1.0 {
+    if fade_hides_content(max_scroll - scroll, end_pad) {
         g.rect(
             x,
-            y + view_h - 22.0,
+            y + view_h - SCROLL_FADE_H,
             w,
-            22.0,
-            theme::with_alpha(theme::bg(), 210),
+            SCROLL_FADE_H,
+            theme::with_alpha(fill, 210),
         );
         g.queue_icon(
             "chevron-down",
@@ -8993,6 +9010,15 @@ mod tests {
     /// 스크롤바는 스크롤되는 영역의 오른쪽에 붙어야 한다. 글자가 앉는 칼럼
     /// (`content_x`/`content_w`)을 그대로 주면 그 좌우 여백만큼 안으로 들어와,
     /// 막대가 패널 가장자리에서 떨어진 허공에 뜬다(2026-09-05 지적 · 실측 58px).
+    #[test]
+    fn bottom_fade_only_covers_content_that_is_really_below() {
+        assert!(!fade_hides_content(0.0, 12.0));
+        assert!(!fade_hides_content(12.0, 12.0));
+        assert!(fade_hides_content(13.0, 12.0));
+        assert!(!fade_hides_content(0.5, 0.0));
+        assert!(fade_hides_content(2.0, 0.0));
+    }
+
     #[test]
     fn the_scrollbar_hugs_the_panel_edge_not_the_text_column() {
         for (label, source, marker) in [

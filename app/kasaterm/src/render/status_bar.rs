@@ -754,12 +754,7 @@ pub(super) fn paint(g: &mut gpu::GpuRenderer, chips: Chips<'_>, f: &Frame<'_>) {
     }
     // 팝오버는 상태줄 **뒤**다 — 같은 자리 위로 떠야 하고, 칩을 그린
     // 뒤라야 앵커 사각형이 이번 프레임 값으로 서 있다.
-    crate::statusbar::paint_popover(
-        g,
-        bar,
-        f.info_view,
-        f.cursor,
-        win_w,
-        win_h,
-    );
+    crate::layer::with(g, crate::layer::Layer::Popup, |g| {
+        crate::statusbar::paint_popover(g, bar, f.info_view, f.cursor, win_w, win_h)
+    });
 }

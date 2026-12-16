@@ -1176,7 +1176,7 @@ pub(super) fn paint_edges(g: &mut gpu::GpuRenderer, s: &Strip, e: &Edges<'_>) {
 pub(super) fn paint_row_menu(
     g: &mut gpu::GpuRenderer,
     s: &Strip,
-    sb_win_h: f32,
+    bottom: f32,
     m: &RowMenu<'_>,
     rects: &mut Vec<(SidebarMenuAction, Rect)>,
 ) {
@@ -1235,7 +1235,7 @@ pub(super) fn paint_row_menu(
     // 안 보이게 자르는 것보다 자리를 옮겨 다 보이는 편이 낫다.
     let mx = mx0.min((tab_strip_w - mw - 4.0).max(4.0)).max(4.0);
     let my = my0
-        .min((sb_win_h - mh - 6.0).max(TITLE_HEIGHT))
+        .min((bottom - mh - 6.0).max(TITLE_HEIGHT))
         .max(TITLE_HEIGHT);
     panel_rect_outlined(g, mx, my, mw, mh, theme::radius_md(), theme::surface());
     rects.clear();

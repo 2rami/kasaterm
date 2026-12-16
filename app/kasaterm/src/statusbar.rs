@@ -103,10 +103,11 @@ fn paint_clipboard_popover(
         crate::clipboard::wrap_text(&text, (w - 44.0).max(1.0), |line| g.measure_chrome_text(line, 12.0, false))
     }).unwrap_or_default();
     let body = ROW * items.len().max(1) as f32 + if detail.is_empty() { 0.0 } else { detail.len() as f32 * LINE + 12.0 };
-    let inner = body.min((anchor.1.min(win_h) - HEAD_H - 22.0).max(1.0)).min((win_h * 0.65).max(1.0));
+    let inner = body.min((anchor.1.min(win_h) - HEAD_H - 22.0).max(1.0)).min((win_h * 0.65).max(1.0))
+        .min((crate::layer::room_above(anchor.1) - HEAD_H - 8.0).max(1.0));
     let h = HEAD_H + inner + 8.0;
     let x = (anchor.0 + anchor.2 - w).clamp(8.0, (win_w - w - 8.0).max(8.0));
-    let y = (anchor.1 - h - 6.0).max(8.0);
+    let y = crate::layer::top_above(anchor.1, h);
     sb.popover_rect = Some((x, y, w, h));
     panel_rect_outlined(g, x, y, w, h, theme::radius_md(), theme::bg());
 
@@ -190,7 +191,7 @@ fn paint_clipboard_popover(
         if items.iter().any(|item| item.id == id) {
             let mw = 142.0_f32.min((win_w - 16.0).max(1.0));
             let mx = mx.clamp(8.0, (win_w - mw - 8.0).max(8.0));
-            let my = my.clamp(8.0, (win_h - 72.0).max(8.0));
+            let my = my.clamp(crate::TITLE_HEIGHT + 4.0, (win_h - 72.0).max(crate::TITLE_HEIGHT + 4.0));
             let fill = theme::surface();
             panel_rect_outlined(g, mx, my, mw, 64.0, theme::radius_sm(), fill);
             let _menu_layer = theme::settings_layer(fill);
@@ -292,9 +293,11 @@ fn paint_usage_popover(
     const OUT_HEAD: f32 = 15.0;
     let out_h =
         if outside.is_empty() { 0.0 } else { PAD + OUT_HEAD + outside.len() as f32 * UROW };
-    let h = HEAD_H + mem_h + out_h + inner + rest_h + PAD;
+    let fixed = HEAD_H + mem_h + out_h + rest_h + PAD;
+    let inner = inner.min((crate::layer::room_above(anchor.1) - fixed).max(UROW));
+    let h = fixed + inner;
     let x = (anchor.0 + anchor.2 - w).clamp(8.0, (win_w - w - 8.0).max(8.0));
-    let y = (anchor.1 - h - 6.0).max(8.0);
+    let y = crate::layer::top_above(anchor.1, h);
     sb.popover_rect = Some((x, y, w, h));
     panel_rect_outlined(g, x, y, w, h, theme::radius_md(), theme::bg());
     g.draw_text(
@@ -636,7 +639,7 @@ fn paint_tunnel_popover(
         if sb.chrome_reach.is_some() { 404.0 } else { 378.0 }
     } else { 148.0 };
     let x = (anchor.0 + anchor.2 - w).clamp(8.0, (win_w - w - 8.0).max(8.0));
-    let y = (anchor.1 - h - 6.0).max(8.0);
+    let y = crate::layer::top_above(anchor.1, h);
     sb.popover_rect = Some((x, y, w, h));
     panel_rect_outlined(g, x, y, w, h, theme::radius_md(), theme::bg());
     g.queue_icon("smartphone", x + 16.0, y + 15.0, 18.0, theme::accent());
@@ -744,9 +747,9 @@ fn paint_chrome_popover(
     let w = 292.0_f32.min((win_w - 16.0).max(180.0));
     // 「이 기기」 · 명부 기계들 · 「폰」 — 폰은 크롬이 아니라 `open` 의 도착지다.
     let total = (2 + sb.chrome_candidates.len()) as f32 * ROW;
-    let h = (HEAD + total + FOOT).min((win_h - 60.0).max(HEAD + ROW + FOOT));
+    let h = (HEAD + total + FOOT).min(crate::layer::room_above(anchor.1).max(HEAD + ROW + FOOT));
     let x = (anchor.0 + anchor.2 - w).clamp(8.0, (win_w - w - 8.0).max(8.0));
-    let y = (anchor.1 - h - 6.0).max(8.0);
+    let y = crate::layer::top_above(anchor.1, h);
     let top = y + HEAD;
     let inner = h - HEAD - FOOT;
     sb.popover_rect = Some((x, y, w, h));
@@ -970,13 +973,13 @@ fn paint_ports_popover(
         + if view.ports.is_empty() { ROW_H } else { 0.0 };
     // 화면 절반을 넘기지 않는다 — 넘치면 스크롤이 있고, 팝오버가 창을 덮으면
     // 뒤의 pane 을 못 보면서 판단하게 된다.
-    let max_h = (win_h * 0.5).max(200.0);
+    let max_h = (win_h * 0.5).max(200.0).min((crate::layer::room_above(anchor.1) - HEAD_H - PAD).max(ROW_H));
     let inner = body.min(max_h);
     let h = HEAD_H + inner + PAD;
     let w = POP_W.min(win_w - 16.0);
     // 앵커(칩)의 오른쪽 끝에 맞춰 위로. 창 왼쪽으로 넘치면 밀어 넣는다.
     let x = (anchor.0 + anchor.2 - w).clamp(8.0, (win_w - w - 8.0).max(8.0));
-    let y = (anchor.1 - h - 6.0).max(8.0);
+    let y = crate::layer::top_above(anchor.1, h);
     sb.popover_rect = Some((x, y, w, h));
     panel_rect_outlined(g, x, y, w, h, theme::radius_md(), theme::bg());
 
@@ -1168,12 +1171,12 @@ fn paint_schedules_popover(
 ) {
     let items = &view.schedules;
     let body = 2.0 + items.len().max(1) as f32 * ROW_H;
-    let max_h = (win_h * 0.5).max(200.0);
+    let max_h = (win_h * 0.5).max(200.0).min((crate::layer::room_above(anchor.1) - HEAD_H - PAD).max(ROW_H));
     let inner = body.min(max_h);
     let h = HEAD_H + inner + PAD;
     let w = POP_W.min(win_w - 16.0);
     let x = (anchor.0 + anchor.2 - w).clamp(8.0, (win_w - w - 8.0).max(8.0));
-    let y = (anchor.1 - h - 6.0).max(8.0);
+    let y = crate::layer::top_above(anchor.1, h);
     sb.popover_rect = Some((x, y, w, h));
     panel_rect_outlined(g, x, y, w, h, theme::radius_md(), theme::bg());
 

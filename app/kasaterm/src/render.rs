@@ -1684,17 +1684,11 @@ impl App {
         let shell_items: Vec<(&'static str, &'static str, String, Option<&'static str>)> =
             self.shell_picker.choices.iter().enumerate().map(|(i, (label, icon, command))|
                 (*label, *icon, command.clone(), (i == self.shell_picker.selected).then_some("Enter"))).collect();
-        const SHELL_ITEM_H: f32 = 36.0;
-        const SHELL_HEADER_H: f32 = 32.0;
-        let sb_win_w = win_px.0 / scale;
-        let menu_w_for_paint = 280.0_f32.min((sb_win_w - 24.0).max(0.0));
-        let shell_menu_x = ((sb_win_w - menu_w_for_paint) / 2.0).max(4.0);
-        let shell_visible = (((sb_win_h - TITLE_HEIGHT - SHELL_HEADER_H - 32.0).max(0.0) / SHELL_ITEM_H) as usize).min(shell_items.len());
-        let shell_first = self.shell_picker.selected.saturating_sub(shell_visible.saturating_sub(1));
-        let shell_menu_y = ((sb_win_h - SHELL_HEADER_H - shell_visible as f32 * SHELL_ITEM_H) / 2.0).max(TITLE_HEIGHT + 4.0);
-        let shell_menu_layout: Vec<_> = shell_items.iter().skip(shell_first).take(shell_visible).enumerate().map(|(i, (label, icon, command, chord))|
-            (command.clone(), *label, *icon, *chord,
-             (shell_menu_x, shell_menu_y + SHELL_HEADER_H + i as f32 * SHELL_ITEM_H, menu_w_for_paint, SHELL_ITEM_H))).collect();
+        let shell_place = crate::shell_picker::place((win_px.0 / scale, sb_win_h), status_h, shell_items.len(), self.shell_picker.selected);
+        let (shell_menu_x, shell_menu_y, menu_w_for_paint) = (shell_place.x, shell_place.y, shell_place.w);
+        let shell_menu_layout: Vec<_> = shell_items.iter().skip(shell_place.first).take(shell_place.visible).enumerate().map(|(i, (label, icon, command, chord))|
+            (command.clone(), *label, *icon, *chord, shell_place.row(i))).collect();
+        self.shell_picker.panel = (menu_open && !shell_menu_layout.is_empty()).then_some(shell_place.panel);
         self.shell_menu_hits = shell_menu_layout
             .iter()
             .map(|(cmd, _, _, _, r)| (cmd.clone(), *r))
@@ -2448,11 +2442,15 @@ impl App {
                 .as_ref()
                 .and_then(|h| h.text.as_ref().map(|t| (t.clone(), h.at.0, h.at.1)))
             {
-                Self::draw_hover_tip(g, &tip, hx, hy, win_px.0 / scale, win_px.1 / scale);
+                crate::layer::with(g, crate::layer::Layer::Tooltip, |g| {
+                    Self::draw_hover_tip(g, &tip, hx, hy, win_px.0 / scale, win_px.1 / scale)
+                });
             }
             // `[Image #N]` 썸네일 — 같은 이유로 pane 을 다 그린 뒤다. 텍스처를
             // 놓는 일이 있어 툴팁이 없는 프레임에도 부른다.
-            Self::paint_image_tip(g, image_tip, win_px.0 / scale, win_px.1 / scale);
+            crate::layer::with(g, crate::layer::Layer::Tooltip, |g| {
+                Self::paint_image_tip(g, image_tip, win_px.0 / scale, crate::layer::float_span(win_px.1 / scale, status_h))
+            });
             // 크롬 판 — 위 스트립과 사이드바 칼럼이 이어진 ㄴ 자다. 본문보다 한 톤
             // 들려 있어 터미널이 그 위에 얹힌 것처럼 읽힌다.
             //
@@ -2884,20 +2882,17 @@ impl App {
                     );
                 }
             }
-            // Shell picker popup painter — stacked under the "+" button
-            // (sb_plus) in either tab mode, so the side strip and the top-tab
-            // bar share one popup. Layout + hit rects were computed before the
-            // GPU borrow so clicks land on the same boxes we paint.
+            // 셸 선택판 — 제목줄과 상태줄 사이 가운데(`shell_picker::place`). 배치와 누름 자리는 GPU 를
+            // 빌리기 전에 같은 계산으로 정해 두어, 그린 상자와 눌리는 상자가 같다.
             let paint_shell_menu = |g: &mut gpu::GpuRenderer| {
                 if !menu_open || shell_menu_layout.is_empty() {
                     return;
                 }
-                round_rect(g, shell_menu_x - 4.0, shell_menu_y - 4.0,
-                    menu_w_for_paint + 8.0, SHELL_HEADER_H + shell_menu_layout.len() as f32 * SHELL_ITEM_H + 8.0,
-                    theme::radius_md(), theme::surface_active());
+                let (px, py, pw, ph) = shell_place.panel;
+                round_rect(g, px, py, pw, ph, theme::radius_md(), theme::surface_active());
                 g.draw_text(shell_menu_x + 12.0, shell_menu_y + 8.0, shell_title,
                     gpu::DrawOpts { font_size: 13.0, color: theme::text_dim(), bold: true, italic: false });
-                g.rect(shell_menu_x + 8.0, shell_menu_y + SHELL_HEADER_H - 1.0,
+                g.rect(shell_menu_x + 8.0, shell_menu_y + crate::shell_picker::HEADER_H - 1.0,
                     menu_w_for_paint - 16.0, 1.0, theme::border());
                 for (_, label, icon, chord, (ix, iy, iw, ih)) in &shell_menu_layout {
                     let hov = sb_cursor.0 >= *ix
@@ -3170,9 +3165,8 @@ impl App {
                     row_drop: sb_row_drop.as_ref(),
                 };
                 let (undock_tip, deck_tip) = sidebar::paint_layouts(g, &strip, &panes);
-                // 팝업은 여기서 안 그린다 — 파일트리·git 칼럼이 뒤에 그려져 그 위를
-                // 덮는다(2026-09-09 지적 「마우스오버 명단이 파일트리창에 가려져」).
-                // 칼럼들 뒤에 한 번 그린다(`paint_shell_menu` 앞).
+                // 팝업은 여기서 안 그리고 아래 툴팁 층에서 한 번 그린다(2026-09-09 지적
+                // 「마우스오버 명단이 파일트리창에 가려져」).
                 sb_tips = (undock_tip.or(sb_tips.0.take()), deck_tip);
                 sidebar::paint_rows(g, &strip, &panes);
                 sidebar::paint_edges(
@@ -3206,12 +3200,16 @@ impl App {
                         weather_on: self.weather.settings.enabled,
                         weather_now: self.weather.pane_override(&pane),
                     };
-                    sidebar::paint_row_menu(g, &strip, sb_win_h, &menu, &mut self.sidebar_menu_rects);
+                    crate::layer::with(g, crate::layer::Layer::Popup, |g| {
+                        sidebar::paint_row_menu(g, &strip, sb_win_h - status_h, &menu, &mut self.sidebar_menu_rects)
+                    });
                 }
             }
             // 다른 기기 방 카드의 우클릭 메뉴 — 본기기 방 메뉴와 같은 자리(칼럼의 맨 끝).
-            crate::sidebar_navigation::draw_menu(g, &mut self.info, sb_cursor, tab_strip_w, sb_win_h,
-                crate::sidebar_pulse::menu_label(self.pulse.hidden));
+            crate::layer::with(g, crate::layer::Layer::Popup, |g| {
+                crate::sidebar_navigation::draw_menu(g, &mut self.info, sb_cursor, tab_strip_w, sb_win_h - status_h,
+                    crate::sidebar_pulse::menu_label(self.pulse.hidden))
+            });
             // ── File-tree column ── independent of the tab strip, parked just
             // right of it (VSCode explorer). Root = active pane's cwd; folders
             // first — click a folder to expand, a file to preview. Rows laid
@@ -3251,10 +3249,9 @@ impl App {
                     },
                 );
             }
-            // "+" 피커 팝업 — 사이드바 Settings 행·파일트리 위로 뜨는 오버레이라 그 뒤에
-            // 한 번만 그린다(먼저 그리면 나중에 그린 chrome 텍스트가 팝업 위로 비친다).
-            // 배치도 hover 팝업 — 파일트리 칼럼까지 그린 뒤라 그 위에 뜬다.
+            // 배치도 hover 팝업 — 툴팁 층이라 뒤에 그리는 칸 머리·칼럼 위에 뜬다(`layer.rs`).
             if let Some((tx, ty, peeks)) = sb_tips.1 {
+                g.begin_layer(crate::layer::Layer::Tooltip as u8);
                 let fs = 11.0;
                 let (pad, line, dot) = (7.0, fs + 5.0, 5.0);
                 let name_w = peeks
@@ -3313,8 +3310,9 @@ impl App {
                         },
                     );
                 }
+                g.end_layer();
             }
-            paint_shell_menu(g);
+            crate::layer::with(g, crate::layer::Layer::Popup, paint_shell_menu);
             // 계정 칩 rect 는 Info 블록에서만 채워진다 — 여기서 매 프레임 비우지
             // 않으면 칼럼을 닫아도 옛 좌표가 남아, 그 자리에 무엇이 놓이든 클릭이
             // 계정 드롭다운에 먼저 먹힌다(2026-08-11 지적).
@@ -3409,9 +3407,109 @@ impl App {
                 // 안 그린다(2026-09-14 지시 「탭 안에 있을 때 기기 표시 없애고 단추는 ⋮ 로」).
                 let tab_strip = h.tabs.len() > 1
                     && !h.is_image && !h.is_web && !h.is_editor && !h.is_markdown;
-                let n_btn: f32 = if tab_strip { 1.0 } else { 4.0 };
-                let btn_zone = (theme::ICON_SIZE + 2.0) * n_btn + 8.0;
-                let mut chip_right = h.x + h.w - btn_zone;
+                let icon_size = theme::ICON_SIZE;
+                let action_set: Vec<(&str, Option<ImageBtn>, Option<ActionKind>)> = if h.is_image {
+                    vec![
+                        ("minus", Some(ImageBtn::ZoomOut), None),
+                        ("plus", Some(ImageBtn::ZoomIn), None),
+                        ("rotate-cw", Some(ImageBtn::Rotate), None),
+                        ("maximize", Some(ImageBtn::Reset), None),
+                    ]
+                } else if h.is_web {
+                    // 브라우저 컨트롤 — 뒤로/앞으로/새로고침/기본 브라우저로 열기.
+                    // split·상태바 버튼은 웹 pane 에 안 맞아 통째로 갈아 끼운다.
+                    // 로딩 중엔 리로드가 ×(정지)가 된다 — web_nav("reload") 가
+                    // loading 을 보고 window.stop() 으로 간다(브라우저 관례).
+                    let reload_icon = if h.web_loading { "x" } else { "rotate-cw" };
+                    vec![
+                        ("chevron-left", None, Some(ActionKind::WebBack)),
+                        ("chevron-right", None, Some(ActionKind::WebForward)),
+                        (reload_icon, None, Some(ActionKind::WebReload)),
+                        ("external-link", None, Some(ActionKind::WebOpenExternal)),
+                    ]
+                } else if h.is_editor {
+                    // Document panes use the controls drawn below.
+                    vec![]
+                } else if tab_strip {
+                    vec![("ellipsis-vertical", None, Some(ActionKind::HandleMenu))]
+                } else if self.lite {
+                    // lite 는 헤더에 버튼을 두지 않는다 — 분할은 단축키·⋮·CLI 로.
+                    vec![]
+                } else {
+                    let mut set = vec![("external-link", None, Some(ActionKind::Undock))];
+                    set.extend([
+                        ("rows-2", None, Some(ActionKind::SplitV)),
+                        ("columns-2", None, Some(ActionKind::SplitH)),
+                    ]);
+                    set
+                };
+                // 칩 자리는 실제로 그릴 단추 무리의 폭에서 잰다. 단추 수를 넷으로 어림하던 때는
+                // 셋뿐인 터미널 칸에서 기기 칩이 「새 창」 단추에 걸쳤다(2026-12-16).
+                let n_btn = action_set.len() as f32;
+                let abw = icon_size + 2.0;
+                let agap = 2.0;
+                // 터미널 묶음은 별도창(external-link)까지 넷.
+                // Markdown panes show explicit view/edit, save and separate-window
+                // controls instead of the terminal icon cluster.
+                let seg_font = 11.0_f32;
+                let seg_pad = 9.0_f32;
+                let (md_rendered_w, md_raw_w) = if h.is_markdown {
+                    (
+                        g.measure_chrome_text("보기", seg_font, false),
+                        g.measure_chrome_text("편집", seg_font, false),
+                    )
+                } else {
+                    (0.0, 0.0)
+                };
+                let seg_w = if h.is_markdown {
+                    md_rendered_w + md_raw_w + seg_pad * 4.0
+                } else {
+                    0.0
+                };
+                let md_compact = h.w < 520.0;
+                let md_save_w = if h.is_editor {
+                    g.measure_chrome_text("저장", seg_font, false) + seg_pad * 2.0
+                } else {
+                    0.0
+                };
+                let md_popout_w = if h.is_editor {
+                    if md_compact {
+                        icon_size + 6.0
+                    } else {
+                        g.measure_chrome_text("새 창", seg_font, false) + icon_size + seg_pad * 2.0
+                    }
+                } else {
+                    0.0
+                };
+                let md_state_w = if h.is_editor && !md_compact {
+                    g.measure_chrome_text(
+                        if h.md_modified { "저장 안 됨" } else { "저장됨" },
+                        seg_font,
+                        false,
+                    ) + 8.0
+                } else {
+                    0.0
+                };
+                let md_gap_count = if !h.is_editor {
+                    0.0
+                } else if h.is_markdown {
+                    if md_compact { 2.0 } else { 3.0 }
+                } else if md_compact {
+                    1.0
+                } else {
+                    2.0
+                };
+                let md_tools_w = seg_w
+                    + md_save_w
+                    + md_popout_w
+                    + md_state_w
+                    + md_gap_count * 4.0;
+                let btn_cluster = if h.is_editor {
+                    md_tools_w + 12.0
+                } else {
+                    abw * n_btn + agap * (n_btn - 1.0).max(0.0) + 12.0
+                };
+                let mut chip_right = h.x + h.w - btn_cluster;
                 // 칩이 실제로 먹은 폭 — 아래 탭 스트립이 오른쪽에 비워 둘 자리에
                 // 얹는다. 탭은 칩보다 **나중에** 그려져서, 예약이 없으면 긴 탭
                 // 이름이 칩 위를 덮는다(4분할 실측: 기계 배지 위에 탭 글자가 겹쳐
@@ -3507,7 +3605,6 @@ impl App {
                 // flows straight into the cell grid (browser-tab feel).
                 // Compact glyphs — a touch bigger than the label so icons
                 // read, but no longer the bulky +10 of the old design.
-                let icon_size = theme::ICON_SIZE;
                 let act_fg: [u8; 4] = if h.is_active {
                     theme::text_dim()
                 } else {
@@ -3518,69 +3615,6 @@ impl App {
                 // the +button already opens a new shell, and the web
                 // overlay added complexity for little payoff). Image panes
                 // keep the 4-button zoom/rotate set.
-                let abw = icon_size + 2.0;
-                let agap = 2.0;
-                // 터미널 묶음은 별도창(external-link)까지 넷.
-                // Markdown panes show explicit view/edit, save and separate-window
-                // controls instead of the terminal icon cluster.
-                let seg_font = 11.0_f32;
-                let seg_pad = 9.0_f32;
-                let (md_rendered_w, md_raw_w) = if h.is_markdown {
-                    (
-                        g.measure_chrome_text("보기", seg_font, false),
-                        g.measure_chrome_text("편집", seg_font, false),
-                    )
-                } else {
-                    (0.0, 0.0)
-                };
-                let seg_w = if h.is_markdown {
-                    md_rendered_w + md_raw_w + seg_pad * 4.0
-                } else {
-                    0.0
-                };
-                let md_compact = h.w < 520.0;
-                let md_save_w = if h.is_editor {
-                    g.measure_chrome_text("저장", seg_font, false) + seg_pad * 2.0
-                } else {
-                    0.0
-                };
-                let md_popout_w = if h.is_editor {
-                    if md_compact {
-                        icon_size + 6.0
-                    } else {
-                        g.measure_chrome_text("새 창", seg_font, false) + icon_size + seg_pad * 2.0
-                    }
-                } else {
-                    0.0
-                };
-                let md_state_w = if h.is_editor && !md_compact {
-                    g.measure_chrome_text(
-                        if h.md_modified { "저장 안 됨" } else { "저장됨" },
-                        seg_font,
-                        false,
-                    ) + 8.0
-                } else {
-                    0.0
-                };
-                let md_gap_count = if !h.is_editor {
-                    0.0
-                } else if h.is_markdown {
-                    if md_compact { 2.0 } else { 3.0 }
-                } else if md_compact {
-                    1.0
-                } else {
-                    2.0
-                };
-                let md_tools_w = seg_w
-                    + md_save_w
-                    + md_popout_w
-                    + md_state_w
-                    + md_gap_count * 4.0;
-                let btn_cluster = if h.is_editor {
-                    md_tools_w + 12.0
-                } else {
-                    abw * n_btn + agap * (n_btn - 1.0) + 12.0
-                };
                 // 위에서 그린 칩(재시작·기계·codex)만큼을 함께 비운다.
                 let btn_cluster = btn_cluster + (chip_zone_right - chip_right).max(0.0);
                 // ── 웹 pane 주소 pill 자리 예약 ── 탭 pill 과 우측 버튼 사이.
@@ -3674,42 +3708,7 @@ impl App {
                 // Per cluster we carry either an ImageBtn (image pane) or an
                 // ActionKind (terminal pane). Keeping both as Option in one
                 // tuple keeps the paint loop unified.
-                let action_set: Vec<(&str, Option<ImageBtn>, Option<ActionKind>)> = if h.is_image {
-                    vec![
-                        ("minus", Some(ImageBtn::ZoomOut), None),
-                        ("plus", Some(ImageBtn::ZoomIn), None),
-                        ("rotate-cw", Some(ImageBtn::Rotate), None),
-                        ("maximize", Some(ImageBtn::Reset), None),
-                    ]
-                } else if h.is_web {
-                    // 브라우저 컨트롤 — 뒤로/앞으로/새로고침/기본 브라우저로 열기.
-                    // split·상태바 버튼은 웹 pane 에 안 맞아 통째로 갈아 끼운다.
-                    // 로딩 중엔 리로드가 ×(정지)가 된다 — web_nav("reload") 가
-                    // loading 을 보고 window.stop() 으로 간다(브라우저 관례).
-                    let reload_icon = if h.web_loading { "x" } else { "rotate-cw" };
-                    vec![
-                        ("chevron-left", None, Some(ActionKind::WebBack)),
-                        ("chevron-right", None, Some(ActionKind::WebForward)),
-                        (reload_icon, None, Some(ActionKind::WebReload)),
-                        ("external-link", None, Some(ActionKind::WebOpenExternal)),
-                    ]
-                } else if h.is_editor {
-                    // Document panes use the controls drawn below.
-                    vec![]
-                } else if tab_strip {
-                    vec![("ellipsis-vertical", None, Some(ActionKind::HandleMenu))]
-                } else if self.lite {
-                    // lite 는 헤더에 버튼을 두지 않는다 — 분할은 단축키·⋮·CLI 로.
-                    vec![]
-                } else {
-                    let mut set = vec![("external-link", None, Some(ActionKind::Undock))];
-                    set.extend([
-                        ("rows-2", None, Some(ActionKind::SplitV)),
-                        ("columns-2", None, Some(ActionKind::SplitH)),
-                    ]);
-                    set
-                };
-                let mut bx = h.x + h.w - 8.0 - (abw * n_btn + agap * (n_btn - 1.0));
+                let mut bx = h.x + h.w - 8.0 - (abw * n_btn + agap * (n_btn - 1.0).max(0.0));
                 for (ic, kind, action) in action_set {
                     let chip_size = icon_size + 6.0;
                     let chip_y = h.y + (PANE_HEADER_HEIGHT - chip_size) / 2.0;
@@ -3745,7 +3744,7 @@ impl App {
                 if addr_vis {
                     let ah = icon_size + 6.0;
                     let ay = h.y + (PANE_HEADER_HEIGHT - ah) / 2.0;
-                    let ax = h.x + h.w - 8.0 - (abw * n_btn + agap * (n_btn - 1.0)) - 6.0 - addr_w;
+                    let ax = h.x + h.w - 8.0 - (abw * n_btn + agap * (n_btn - 1.0).max(0.0)) - 6.0 - addr_w;
                     let afont = 11.0_f32;
                     let tx = ax + 8.0;
                     let ty = ay + (ah - afont) / 2.0;
@@ -4303,7 +4302,10 @@ impl App {
                         } else {
                             hy + HANDLE + 3.0
                         };
+                        // 아주 낮은 아래 칸에서는 상태줄로 내려가지 않게 끌어올린다.
+                        let my = crate::layer::clamp_into(my, mh, crate::layer::float_span(sb_win_h, status_h));
                         g.icon_tooltips.cover((mx, my, mw, mh));
+                        g.begin_layer(crate::layer::Layer::Popup as u8);
                         round_rect(g, mx, my, mw, mh, theme::radius_sm(), theme::border());
                         round_rect(
                             g,
@@ -4350,6 +4352,7 @@ impl App {
                             menu_hits.push((act, rect));
                             bx2 += bw + gap;
                         }
+                        g.end_layer();
                     }
                 }
                 self.pane_handle_rects = handle_rects;
@@ -4366,9 +4369,11 @@ impl App {
                         items.labels.len(),
                         items.active,
                         tab_list_scroll,
-                        (win_px.0 / scale, win_px.1 / scale),
+                        (win_px.0 / scale, crate::layer::float_span(win_px.1 / scale, status_h).1),
                     );
-                    tab_list::paint(g, &at, items, chrome_font, self.cursor_px);
+                    crate::layer::with(g, crate::layer::Layer::Popup, |g| {
+                        tab_list::paint(g, &at, items, chrome_font, self.cursor_px)
+                    });
                     at
                 });
                 tab_list::note(&mut self.tab_list, drawn);
@@ -4458,14 +4463,20 @@ impl App {
             // reflow 되므로 오버레이가 없다 — 진짜 재배치가 곧 프리뷰다. 파란 drop-zone
             // 박스는 라이브가 아닌 tab 드래그(멀티탭 탭 추출)의 착지 지점 힌트로만 남긴다.
             if let Some((zx, zy, zw, zh)) = drop_zone_rect {
-                g.rect(zx, zy, zw, zh, theme::with_alpha(theme::accent(), 90));
+                crate::layer::with(g, crate::layer::Layer::Drag, |g| {
+                    g.rect(zx, zy, zw, zh, theme::with_alpha(theme::accent(), 90))
+                });
             }
             if !self.tabs_on_top && tab_strip_w > 0.0 && sidebar_tray.is_some() {
                 g.icon_tip(sb_plus, Tip::name("기기 추가"));
             }
-            crate::sidebar_navigation::draw_device_drag(g, &self.info, sb_cursor);
+            crate::layer::with(g, crate::layer::Layer::Drag, |g| {
+                crate::sidebar_navigation::draw_device_drag(g, &self.info, sb_cursor)
+            });
             if self.info.machine_menu.is_some() {
-                info::draw_machine_menu(g, sb_cursor, &mut self.info, 0.0, tab_strip_w.max(240.0), TITLE_HEIGHT, sb_win_h - status_h);
+                crate::layer::with(g, crate::layer::Layer::Popup, |g| {
+                    info::draw_machine_menu(g, sb_cursor, &mut self.info, 0.0, tab_strip_w.max(240.0), TITLE_HEIGHT, sb_win_h - status_h)
+                });
             }
             // 계정 드롭다운 — 앵커는 Info 탭 머리의 계정 행(`account_chip_rect`,
             // info::draw_info_actions 가 채운다). 패널 본문 위로 떠야 해서 그 안에서
@@ -4497,6 +4508,7 @@ impl App {
             // 앵커는 **연 손잡이**를 따라간다. 손잡이가 둘이라(Info 탭 계정 행 ·
             // 상태줄) 하나로 고정하면 다른 쪽에서 열었을 때 메뉴가 화면 반대편에
             // 뜬다. 기록이 없으면 옛 동작대로 계정 행에 붙인다.
+            g.begin_layer(crate::layer::Layer::Popup as u8);
             account_popover::paint(
                 g,
                 account_popover::MenuState {
@@ -4522,9 +4534,11 @@ impl App {
                     claude_notice: claude_notice.as_ref(),
                 },
             );
+            g.end_layer();
             if self.git.commit_modal_open {
                 g.icon_tooltips.begin_frame();
             }
+            g.begin_layer(crate::layer::Layer::Modal as u8);
             git_panel::paint::modal(
                 g, &mut self.git, &git_view, (win_px.0 / scale, win_px.1 / scale),
                 self.cursor_px, &self.preedit, commit_caret_on,
@@ -4534,19 +4548,21 @@ impl App {
                     g, dlg, (win_px.0 / scale, win_px.1 / scale), self.cursor_px,
                 );
             }
+            g.end_layer();
             if let Some(snapshot) = onboarding_snapshot.as_ref() {
                 g.icon_tooltips.begin_frame();
                 settings_paint = Some(crate::native_settings::paint(g, snapshot));
             }
             if self.restore_prompt.is_some() {
                 g.icon_tooltips.begin_frame();
-                restore_btn_hits = crate::restore_picker::paint(
-                    g, &mut self.restore_picker, (win_px.0 / scale, win_px.1 / scale), self.cursor_px,
-                );
+                restore_btn_hits = crate::layer::with(g, crate::layer::Layer::Modal, |g| {
+                    crate::restore_picker::paint(g, &mut self.restore_picker, (win_px.0 / scale, win_px.1 / scale), self.cursor_px)
+                });
             }
             // Restoration stays visible without a scrim or keyboard trap.
             let mut restore_retry = None;
             let mut restore_toast = None;
+            g.begin_layer(crate::layer::Layer::Card as u8);
             if restore_toast_visible {
                 let win_w = win_px.0 / scale;
                 let win_h = win_px.1 / scale;
@@ -4627,6 +4643,8 @@ impl App {
                 self.update_card.hits = crate::update_card::paint(g, card, &content, self.cursor_px, std::time::Instant::now());
                 self.update_card.card = Some(card);
             }
+            g.end_layer();
+            g.begin_layer(crate::layer::Layer::Modal as u8);
             // 계정 전환 확인 — 인라인 웹에서 누른 것은 웹이 그리므로 메인 몫만 본다.
             if let Some(p) = self.account_switch_confirm.as_ref() {
                 if p.surface == crate::session::ConfirmSurface::Main {
@@ -4664,6 +4682,8 @@ impl App {
                     MoveBtn::Cancel,
                 );
             }
+            g.end_layer();
+            g.begin_layer(crate::layer::Layer::Drag as u8);
             // File-tree drag ghost — a small pill trailing the cursor with the
             // dragged item's name, drawn last so it floats over everything.
             if let Some(drag) = self.file_tree.drag.as_ref() {
@@ -4769,14 +4789,17 @@ impl App {
                     },
                 );
             }
-            // 테마 전환 — 옛 배경색이 픽셀 블록으로 부서지며 걷힌다. 맨 마지막에
-            // 그려 화면 전체(터미널·크롬·모달)를 한 장으로 덮는다.
+            g.end_layer();
+            // 테마 전환 — 옛 배경색이 픽셀 블록으로 부서지며 걷힌다. 맨 위 층이라
+            // 화면 전체(터미널·크롬·모달)를 한 장으로 덮는다.
             if let Some((at, old_bg)) = self.theme_fx {
                 let t = at.elapsed().as_secs_f32() / THEME_FX_SECS;
                 if t >= 1.0 {
                     self.theme_fx = None;
                 } else {
-                    paint_theme_dissolve(g, t, old_bg, win_px.0 / scale, win_px.1 / scale);
+                    crate::layer::with(g, crate::layer::Layer::Transition, |g| {
+                        paint_theme_dissolve(g, t, old_bg, win_px.0 / scale, win_px.1 / scale)
+                    });
                 }
             }
             // 방 펼침이 도는 동안은 다음 장을 스스로 부른다 — 사이드바는 입력이
@@ -4792,8 +4815,10 @@ impl App {
             if self.image_preview.owns(preview_window_id) || self.media_preview.owns(preview_window_id) {
                 g.icon_tooltips.begin_frame();
             }
+            g.begin_layer(crate::layer::Layer::Window as u8);
             self.image_preview.paint(preview_window_id, g, (win_px.0 / scale, win_px.1 / scale), self.cursor_px);
             self.media_preview.paint(preview_window_id, g, (win_px.0 / scale, win_px.1 / scale), self.cursor_px);
+            g.end_layer();
             let cursor = self.cursor_px;
             let modal = self.confirm_close.is_some()
                 || self.character_swap_confirm.is_some() || self.move_confirm.is_some()
@@ -4811,6 +4836,7 @@ impl App {
             } else {
                 let win_w = win_px.0 / scale;
                 let win_h = win_px.1 / scale;
+                g.begin_layer(crate::layer::Layer::Tooltip as u8);
                 if !Self::paint_icon_tooltip(g, cursor, (win_w, win_h)) && self.statusbar.popover.is_none()
                     && self.restore_prompt.is_none() && onboarding_snapshot.is_none() && !self.git.commit_modal_open
                     && !self.image_preview.owns(preview_window_id) && !self.media_preview.owns(preview_window_id)
@@ -4828,6 +4854,7 @@ impl App {
                         Self::draw_hover_tip(g, &text, x, y, win_w, win_h);
                     }
                 }
+                g.end_layer();
             }
             let remote = std::mem::take(&mut g.remote_indicators);
             let weather_frame = self.weather_frame(
@@ -4929,7 +4956,7 @@ impl App {
         g: &mut gpu::GpuRenderer,
         tip: Option<((Arc<Vec<u8>>, u32, u32), (f32, f32, f32, f32))>,
         win_w: f32,
-        win_h: f32,
+        span: (f32, f32),
     ) {
         thread_local! {
             static LAST_KEY: std::cell::RefCell<Option<String>> =
@@ -4960,19 +4987,19 @@ impl App {
         // 액자. 확대는 하지 않는다 — 작은 그림을 늘리면 흐려지기만 한다.
         const MAX_W: f32 = 320.0;
         const PAD: f32 = 5.0;
-        let s = (MAX_W / iw as f32)
-            .min((win_h * 0.5).max(120.0) / ih as f32)
-            .min(1.0);
+        // 글자 바로 아래가 기본 — 그 위는 방금 읽은 프롬프트라 덮으면 안 된다.
+        // 아래가 모자라면 더 넓은 쪽으로 가서 그 자리에 맞게 줄인다(뒷판 5 포함). 양쪽 다
+        // 모자랄 때 위로 뒤집기만 하면 글자를 덮었다. 오른쪽으로 넘치면 왼쪽으로 민다.
+        let cap = ((span.1 - span.0) * 0.5).max(120.0);
+        let fit = |room: f32| (MAX_W / iw as f32).min(cap.min(room) / ih as f32).min(1.0);
+        let below = span.1 - (ay + ah + 6.0) - 5.0 - PAD * 2.0;
+        let above = ay - 6.0 - span.0 - PAD * 2.0;
+        let down = fit(f32::MAX) * ih as f32 <= below || below >= above;
+        let s = fit(if down { below } else { above }.max(1.0));
         let (dw, dh) = (iw as f32 * s, ih as f32 * s);
         let (w, h) = (dw + PAD * 2.0, dh + PAD * 2.0);
-        // 글자 바로 아래가 기본 — 그 위는 방금 읽은 프롬프트라 덮으면 안 된다.
-        // 아래가 모자라면 위로 뒤집고, 오른쪽으로 넘치면 왼쪽으로 민다.
         let x = ax.min(win_w - w - 4.0).max(4.0);
-        let y = if ay + ah + 6.0 + h < win_h {
-            ay + ah + 6.0
-        } else {
-            (ay - 6.0 - h).max(4.0)
-        };
+        let y = if down { ay + ah + 6.0 } else { ay - 6.0 - h };
         let r = theme::radius_sm();
         // 뒷판을 한 겹 넓게 깔아 터미널 글자 위에서 액자가 떠 보이게 한다 —
         // 이 렌더러엔 그림자가 없다.

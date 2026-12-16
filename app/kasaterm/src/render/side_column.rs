@@ -34,7 +34,9 @@ pub(super) fn paint(
         {
             return Some((r.0, r.1 + r.3, tip.clone()));
         }
-        crate::info_prompts::draw_card(g, f.x, (f.viewport.0, bottom));
+        crate::layer::with(g, crate::layer::Layer::Tooltip, |g| {
+            crate::info_prompts::draw_card(g, f.x, (f.viewport.0, bottom))
+        });
     }
     None
 }

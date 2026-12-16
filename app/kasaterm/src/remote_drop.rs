@@ -73,7 +73,7 @@ const PAD: f32 = 16.0;
 pub(crate) fn paint_card(g: &mut gpu::GpuRenderer, view: &CardView, win: (f32, f32), bottom_reserved: f32, above: f32) -> (f32, f32, f32, f32) {
     let w = CARD_W.min((win.0 - 24.0).max(200.0));
     let gap = if above > 0.0 { above + 10.0 } else { 0.0 };
-    let (x, y) = ((win.0 - w - 16.0).max(8.0), (win.1 - bottom_reserved - CARD_H - 12.0 - gap).max(8.0));
+    let (x, y) = ((win.0 - w - 16.0).max(8.0), (win.1 - bottom_reserved - CARD_H - 12.0 - gap).max(crate::TITLE_HEIGHT + 8.0));
     crate::panel_rect_outlined(g, x, y, w, CARD_H, theme::radius_md() * 1.5, theme::surface_active());
     let count_w = g.measure_chrome_text(&view.count, 12.0, false);
     let title = crate::info::fit_text(g, &view.title, (w - 2.0 * PAD - count_w - 12.0).max(1.0), 14.0, true);

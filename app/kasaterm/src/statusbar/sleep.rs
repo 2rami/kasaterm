@@ -22,7 +22,7 @@ pub(super) fn paint(
     let lines = crate::native_settings::wrap_words(g, note, w - 2.0 * PADX, 10.5);
     let h = HEAD + 10.0 + lines.len() as f32 * LINE + 6.0 + FOOT;
     let x = (anchor.0 + anchor.2 - w).clamp(8.0, (win_w - w - 8.0).max(8.0));
-    let y = (anchor.1 - h - 6.0).max(8.0);
+    let y = crate::layer::top_above(anchor.1, h);
     sb.popover_rect = Some((x, y, w, h));
     panel_rect_outlined(g, x, y, w, h, theme::radius_md(), theme::bg());
     let text = |g: &mut gpu::GpuRenderer, xx, yy, value: &str, size, color, bold| {

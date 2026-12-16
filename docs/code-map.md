@@ -32,6 +32,7 @@
 - `crates/kasa-socket/src/agent_choice.rs` — 새 학생이 사용할 Claude·Codex 계정 비교와 섞어 부르기 차례(`Running` 칸 수). `agent.plan` RPC를 CLI 소환과 디스패처가 공유하며, 원격 소환은 도착 기기의 `/agents/plan`이 고른다.
 
 - `render.rs` — GPU 렌더 패스(`render_frame`/`render_frame_gpu`/`paint_gpu_overlays`/`gpu_overlay_snapshot`). 자유함수는 2026-08-15 에 아래 두 모듈로 분리(13180→8360줄), 옛 `render::…` 경로는 glob 재수출로 유지.
+- `layer.rs` — 떠 있는 것의 층 표(`Layer`)와 메뉴·팝오버가 설 자리(`float_span`·`room_above`·`top_above`), 열린 팝업 판정(`popup_open`). 엔진 `kasa-gridview/src/layers.rs` 가 장을 내기 직전 층 차례로 다시 묶는다. 규칙은 [design.md](design.md) 「떠 있는 것의 층」.
 - `icon_tooltip.rs`·`shortcuts.rs` — 데스크톱 아이콘의 클릭 영역을 따라 툴팁 지연·위치를 정하고 `draw_hover_tip`으로 표시한다. 단축키 표기는 같은 키 바인딩에서 만든다.
 - `lua_config.rs` — init.lua 의 앱 쪽(`docs/lua.md`): `kasa_lua::Config` 스레드를 띄우고, 묶은 키를 키 처리 맨 앞(`handler.rs` `lua_key`)에서 가로채 이름 동작은 GUI 에서·함수는 Lua 스레드로 보낸다. `shortcuts.rs` 툴팁이 같은 표를 읽고, `kasa.set` 은 `settings_web_action` 으로 들어가 설정 화면 맨 위에 「init.lua에서 정함」으로 보인다. 소켓 `config.reload`·`lua.*`(`kasaterm-cli do`)도 여기서 받는다.
 - `terminal_scene/preedit.rs` — 터미널 입력칸의 조합 글자 삽입·줄 접기. 화면 사본과 원본 셀 대응표를 함께 바꿔 뒤 문장·팝업을 보존하고 조합 밑줄 범위를 반환한다.
