@@ -4523,6 +4523,7 @@ impl App {
             if !self.tabs_on_top && tab_strip_w > 0.0 && sidebar_tray.is_some() {
                 g.icon_tip(sb_plus, Tip::name("기기 추가"));
             }
+            crate::sidebar_navigation::draw_room_grips(g, &self.info, sb_cursor);
             crate::layer::with(g, crate::layer::Layer::Drag, |g| {
                 crate::sidebar_navigation::draw_device_drag(g, &self.info, sb_cursor)
             });

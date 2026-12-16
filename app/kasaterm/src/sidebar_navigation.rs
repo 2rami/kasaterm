@@ -1156,8 +1156,12 @@ fn draw_shared_section(g: &mut gpu::GpuRenderer, nav: &mut NavigationState, curs
     }
 }
 
-pub(crate) fn draw_device_drag(g: &mut gpu::GpuRenderer, info: &state::InfoState, cursor: (f32, f32)) {
+/// 방 카드 높이 손잡이 — 카드의 일부라 층을 열지 않는다. 끌기 층에 두면 그 위로 연 메뉴를 가로질렀다(2026-12-16).
+pub(crate) fn draw_room_grips(g: &mut gpu::GpuRenderer, info: &state::InfoState, cursor: (f32, f32)) {
     room_cards::draw_grips(g, info, cursor);
+}
+
+pub(crate) fn draw_device_drag(g: &mut gpu::GpuRenderer, info: &state::InfoState, cursor: (f32, f32)) {
     devices::draw_drag(g, info, cursor);
 }
 
