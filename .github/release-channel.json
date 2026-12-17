@@ -1,10 +1,10 @@
 {
   "channel": "preview",
   "platforms": [
-    "macos",
-    "windows"
+    "macos"
   ],
+  "promote": true,
   "schema": "kasaterm-release-channel/1",
-  "source_commit": "92b0e3dcb4593586b1f4205e287b7e6b5484e402",
-  "tag": "v0.2.335"
+  "source_commit": "bf39fab5b409cffb580d88247efc86d2eee15046",
+  "tag": "v0.2.336"
 }
