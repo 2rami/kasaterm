@@ -2,43 +2,58 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart' show Icons;
-import 'package:flutter/widgets.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
-/// 터미널 키 줄의 키 하나. [id] 는 저장 이름이라 바꾸지 않는다 — 바꾸면 고른 순서·숨김이 풀린다.
-enum TermKey {
-  palette('palette', '찾기 · ⌘', icon: Icons.keyboard_command_key),
-  esc('esc', 'Esc', label: 'esc'),
-  tab('tab', 'Tab', label: 'tab'),
-  ctrl('ctrl', 'Ctrl · 다음 글자와 함께', label: 'ctrl'),
-  interrupt('ctrl-c', '멈추기 · Ctrl-C', label: '^C'),
-  left('left', '왼쪽', icon: Icons.keyboard_arrow_left),
-  down('down', '아래', icon: Icons.keyboard_arrow_down),
-  up('up', '위', icon: Icons.keyboard_arrow_up),
-  right('right', '오른쪽', icon: Icons.keyboard_arrow_right),
-  backspace('backspace', '지우기', icon: Icons.backspace_outlined),
-  newline('newline', '줄바꿈 · Shift+Enter', label: '⇧↵'),
-  enter('enter', '엔터', icon: Icons.keyboard_return),
-  backTab('shift-tab', 'Shift+Tab · Claude 모드 바꾸기', label: '⇧tab'),
-  home('home', '줄 처음 · Home', label: 'home'),
-  end('end', '줄 끝 · End', label: 'end'),
-  pageUp('page-up', '앞 쪽 · PgUp', label: 'pgup'),
-  pageDown('page-down', '뒤 쪽 · PgDn', label: 'pgdn'),
-  delete('delete', '뒤 글자 지우기 · Delete', label: 'del');
+/// 키 줄의 뜻 묶음 — 키 줄에서 같은 묶음이 이어지면 알약 판 하나에 담는다.
+enum KeyGroup { find, control, move, edit }
 
-  const TermKey(this.id, this.title, {this.label, this.icon});
+/// 터미널 키 줄의 키 하나. [id] 는 저장 이름이자 그림 파일 이름(`assets/icons/keys/<id>.svg`)이라 바꾸지 않는다 —
+/// 바꾸면 고른 순서·숨김이 풀린다.
+enum TermKey {
+  palette('palette', '찾기 · ⌘', KeyGroup.find),
+  esc('esc', 'Esc', KeyGroup.control),
+  tab('tab', 'Tab', KeyGroup.control),
+  ctrl('ctrl', 'Ctrl · 다음 글자와 함께', KeyGroup.control),
+  interrupt('ctrl-c', '멈추기 · Ctrl-C', KeyGroup.control),
+  left('left', '왼쪽', KeyGroup.move),
+  down('down', '아래', KeyGroup.move),
+  up('up', '위', KeyGroup.move),
+  right('right', '오른쪽', KeyGroup.move),
+  backspace('backspace', '지우기', KeyGroup.edit),
+  newline('newline', '줄바꿈 · Shift+Enter', KeyGroup.edit),
+  enter('enter', '엔터', KeyGroup.edit),
+  backTab('shift-tab', 'Shift+Tab · Claude 모드 바꾸기', KeyGroup.control),
+  home('home', '줄 처음 · Home', KeyGroup.move),
+  end('end', '줄 끝 · End', KeyGroup.move),
+  pageUp('page-up', '앞 쪽 · PgUp', KeyGroup.move),
+  pageDown('page-down', '뒤 쪽 · PgDn', KeyGroup.move),
+  delete('delete', '뒤 글자 지우기 · Delete', KeyGroup.edit);
+
+  const TermKey(this.id, this.title, this.group);
 
   final String id;
 
   /// 읽어 주는 이름이자 설정에서 칩을 꾹 누르면 뜨는 말.
   final String title;
 
-  /// 키 줄에 그리는 글자나 아이콘 — 둘 중 하나.
-  final String? label;
-  final IconData? icon;
+  final KeyGroup group;
+
+  String get asset => 'assets/icons/keys/$id.svg';
 
   static TermKey? byId(String id) => values.where((k) => k.id == id).firstOrNull;
+}
+
+/// 키 줄을 알약 판으로 나눈다 — 차례는 사람이 고른 그대로, 뜻 묶음이 바뀌는 자리에서만 끊는다.
+List<List<TermKey>> keyPads(List<TermKey> keys) {
+  final pads = <List<TermKey>>[];
+  for (final key in keys) {
+    if (pads.isEmpty || pads.last.last.group != key.group) {
+      pads.add([key]);
+    } else {
+      pads.last.add(key);
+    }
+  }
+  return pads;
 }
 
 /// 키 줄에 보이는 키와 그 차례. 나머지 키는 「더 넣을 키」다.

@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -25,15 +26,16 @@ const _before = [
   TermKey.enter,
 ];
 
-/// 키 줄 칩 차례 — 화면 왼쪽부터.
+/// 키 줄 차례 — 화면 왼쪽부터 읽어 주는 이름으로.
 List<String> chipNames(WidgetTester tester) {
-  final chips = find.byType(KeyChip).evaluate().map((e) => e.widget as KeyChip).toList();
   final placed = [
-    for (final (i, e) in find.byType(KeyChip).evaluate().indexed)
-      (tester.getTopLeft(find.byWidget(e.widget)).dx, chips[i].semanticLabel ?? chips[i].label ?? ''),
+    for (final e in find.byType(KeyPadButton).evaluate())
+      (tester.getTopLeft(find.byWidget(e.widget)).dx, (e.widget as KeyPadButton).termKey.title),
   ]..sort((a, b) => a.$1.compareTo(b.$1));
   return [for (final p in placed) p.$2];
 }
+
+Finder keyButton(TermKey key) => find.byWidgetPredicate((w) => w is KeyPadButton && w.termKey == key);
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -66,6 +68,29 @@ void main() {
       final back = s.removed(TermKey.home).added(TermKey.esc);
       expect(back.shown.last, TermKey.esc);
       expect(back.isStandard, isFalse);
+    });
+
+    test('알약 판은 고른 차례대로, 뜻 묶음이 바뀌는 자리에서만 끊는다', () {
+      expect(keyPads(KeyBarLayout.standard.shown), [
+        [TermKey.palette],
+        [TermKey.esc, TermKey.tab, TermKey.ctrl, TermKey.interrupt],
+        [TermKey.left, TermKey.down, TermKey.up, TermKey.right],
+        [TermKey.backspace, TermKey.newline, TermKey.enter],
+      ]);
+      final edited = KeyBarLayout.standard.moved(TermKey.enter, 0).added(TermKey.home).added(TermKey.end);
+      final pads = keyPads(edited.shown);
+      expect(pads.first, [TermKey.enter], reason: '맨 앞으로 옮긴 엔터는 혼자 판');
+      expect(pads.sublist(pads.length - 2), [
+        [TermKey.backspace, TermKey.newline],
+        [TermKey.home, TermKey.end],
+      ], reason: '끝에 붙인 home·end 는 화살표 판과 떨어져 저희끼리 판');
+      expect(keyPads(const []), isEmpty);
+    });
+
+    test('키마다 그림이 있다', () {
+      for (final key in TermKey.values) {
+        expect(File(key.asset).existsSync(), isTrue, reason: key.asset);
+      }
     });
 
     test('저장본 왕복, 망가진 저장본은 기본', () {
@@ -129,7 +154,7 @@ void main() {
     await pumpTerminal(tester, const Size(874, 402), keyboard: 163);
     expect(tester.takeException(), isNull);
     final field = tester.getRect(find.byType(TextField));
-    final esc = tester.getRect(find.text('esc'));
+    final esc = tester.getRect(keyButton(TermKey.esc));
     expect(field.bottom, lessThanOrEqualTo(402 - 163));
     expect(esc.bottom, lessThanOrEqualTo(402 - 163));
     expect(esc.left, greaterThan(field.right), reason: '키 줄은 입력칸 오른쪽');
@@ -142,7 +167,7 @@ void main() {
   testWidgets('세로는 키 줄 아래 입력줄 그대로', (tester) async {
     await pumpTerminal(tester, const Size(402, 874), keyboard: 336);
     final field = tester.getRect(find.byType(TextField));
-    final esc = tester.getRect(find.text('esc'));
+    final esc = tester.getRect(keyButton(TermKey.esc));
     expect(field.top, greaterThanOrEqualTo(esc.bottom));
     expect(field.bottom, lessThanOrEqualTo(874 - 336));
   });
@@ -157,7 +182,8 @@ void main() {
     final names = chipNames(tester);
     expect(names.contains('Esc'), isFalse);
     expect(names.take(4), ['찾기 · ⌘', '엔터', '줄 처음 · Home', 'Tab']);
-    await tester.tap(find.text('home'));
+    await tester.ensureVisible(keyButton(TermKey.home));
+    await tester.tap(keyButton(TermKey.home));
     await tester.pump();
     expect(session.sent.last, '\x1b[H');
   });
@@ -186,18 +212,18 @@ void main() {
     expect(tester.widget<ButtonStyleButton>(reset).onPressed, isNull);
 
     final belowTop = tester.getRect(find.text('더 넣을 키')).top;
-    await tester.tap(find.text('esc'));
+    await tester.tap(keyButton(TermKey.esc));
     await tester.pump();
     expect(keyBarLayout.value.shown.contains(TermKey.esc), isFalse);
-    expect(tester.getRect(find.text('esc')).top, greaterThan(belowTop), reason: '아래로 빠진다');
+    expect(tester.getRect(keyButton(TermKey.esc)).top, greaterThan(belowTop), reason: '아래로 빠진다');
 
-    await tester.tap(find.text('home'));
+    await tester.tap(keyButton(TermKey.home));
     await tester.pump();
     expect(keyBarLayout.value.shown.last, TermKey.home);
 
     // tab 을 꾹 눌러 ⌘ 칩의 앞 반쪽으로 끈다.
-    final tab = tester.getCenter(find.text('tab'));
-    final palette = tester.getRect(find.byIcon(Icons.keyboard_command_key));
+    final tab = tester.getCenter(keyButton(TermKey.tab));
+    final palette = tester.getRect(keyButton(TermKey.palette));
     final gesture = await tester.startGesture(tab);
     await tester.pump(const Duration(milliseconds: 700));
     final to = Offset(palette.left + 4, palette.center.dy);

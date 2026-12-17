@@ -126,6 +126,12 @@ abstract final class Look {
   /// 쌍둥이 그림과 세 줄 안내(`TwinsNotice`)가 다 들어가는 높이 — 이보다 낮은 빈 화면은 그림을 빼고 글만 둔다.
   static const noticeArtMinH = 240.0;
 
+  /// 키 줄 알약 판의 양 끝 안쪽 — 끝 단추의 누름 원이 판 끝에 붙어 보이지 않게.
+  static const keyPadInset = 4.0;
+
+  /// 켜진 키(ctrl) 뒤에 까는 강조 원 — 누름 칸(44) 안에 들어간다.
+  static const keyOnDot = 36.0;
+
   /// 키 줄 설정에서 칩 모서리에 얹는 −·+ 표. 누름은 칩 전체라 표는 보이기만 한다.
   static const keyBadge = 18.0;
   static const keyBadgeIcon = 12.0;

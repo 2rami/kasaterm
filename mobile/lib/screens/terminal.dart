@@ -1455,13 +1455,12 @@ class _KeyBar extends StatelessWidget {
     valueListenable: keyBarLayout,
     builder: (context, layout, _) => KeyRow(
       keys: [
-        for (final key in layout.shown)
-          KeyChip(
-            label: key.label,
-            icon: key.icon,
-            semanticLabel: key.title,
-            selected: key == TermKey.ctrl && ctrl,
-            onTap: _action(key),
+        for (final pad in keyPads(layout.shown))
+          KeyPad(
+            children: [
+              for (final key in pad)
+                KeyPadButton(termKey: key, selected: key == TermKey.ctrl && ctrl, onTap: _action(key)),
+            ],
           ),
       ],
     ),

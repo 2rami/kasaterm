@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 
 import '../claude_style.dart' show claudeBrand;
 import '../contrast.dart';
+import '../key_bar_prefs.dart';
 import '../look.dart';
 import '../shell_blocks.dart' show tildePath;
 import 'settings_glyph.dart';
@@ -832,6 +834,82 @@ class KeyRow extends StatelessWidget {
       itemBuilder: (_, i) => keys[i],
     ),
   );
+}
+
+/// 터미널 키 그림 — `assets/icons/keys/` 의 선 그림(24 칸, 선 1.8)을 한 크기로. 설정 메뉴 그림과 같은 결이다.
+class KeyGlyph extends StatelessWidget {
+  const KeyGlyph(this.termKey, {super.key, this.color});
+
+  final TermKey termKey;
+  final Color? color;
+
+  @override
+  Widget build(BuildContext context) => ExcludeSemantics(
+    child: SvgPicture.asset(
+      termKey.asset,
+      width: Look.iconSize,
+      height: Look.iconSize,
+      colorFilter: ColorFilter.mode(color ?? Theme.of(context).colorScheme.onSurface, BlendMode.srcIn),
+    ),
+  );
+}
+
+/// 키 줄의 알약 판 하나 — 뜻이 같은 키를 테 없는 그림 단추로 담는다. 판 사이 틈이 묶음을 가른다. 키마다 네모 칩을
+/// 두르면 열두 개가 같은 무게로 늘어서 어디가 화살표인지 한눈에 안 들어왔다.
+class KeyPad extends StatelessWidget {
+  const KeyPad({super.key, required this.children});
+
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) => Material(
+    color: Theme.of(context).colorScheme.surfaceContainerHigh,
+    shape: const StadiumBorder(),
+    clipBehavior: Clip.antiAlias,
+    child: Padding(
+      padding: EdgeInsets.symmetric(horizontal: children.length > 1 ? Look.keyPadInset : 0),
+      child: Row(mainAxisSize: MainAxisSize.min, children: children),
+    ),
+  );
+}
+
+/// 알약 판 안의 키 하나 — 누름 44, 그림 20. 켜진 키(ctrl)는 강조 18% 원 위 강조 그림.
+class KeyPadButton extends StatelessWidget {
+  const KeyPadButton({super.key, required this.termKey, required this.onTap, this.selected = false});
+
+  final TermKey termKey;
+  final VoidCallback onTap;
+  final bool selected;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Semantics(
+      label: termKey.title,
+      button: true,
+      selected: selected,
+      onTap: onTap,
+      excludeSemantics: true,
+      child: InkResponse(
+        onTap: onTap,
+        radius: Look.tap / 2,
+        child: SizedBox.square(
+          dimension: Look.tap,
+          child: Center(
+            child: Container(
+              width: Look.keyOnDot,
+              height: Look.keyOnDot,
+              alignment: Alignment.center,
+              decoration: selected
+                  ? BoxDecoration(shape: BoxShape.circle, color: scheme.primary.withValues(alpha: 0.18))
+                  : null,
+              child: KeyGlyph(termKey, color: selected ? scheme.primary : null),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 /// 키 줄의 단추 하나.

@@ -8,10 +8,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:kasaterm_mobile/image_attachment.dart';
+import 'package:kasaterm_mobile/key_bar_prefs.dart';
 import 'package:kasaterm_mobile/photo_attachment_button.dart';
 import 'package:kasaterm_mobile/server.dart';
 import 'package:kasaterm_mobile/term_session.dart';
 import 'package:kasaterm_mobile/hub_model.dart';
+import 'package:kasaterm_mobile/screens/controls.dart' show KeyPadButton;
 import 'package:kasaterm_mobile/screens/conversation_view.dart';
 import 'package:kasaterm_mobile/screens/terminal.dart';
 
@@ -98,8 +100,9 @@ void main() {
     await tester.tap(find.byTooltip('사진 첨부'));
     await tester.pump();
     await tester.pump();
-    await tester.ensureVisible(find.byIcon(Icons.keyboard_return));
-    await tester.tap(find.byIcon(Icons.keyboard_return));
+    final enter = find.byWidgetPredicate((w) => w is KeyPadButton && w.termKey == TermKey.enter);
+    await tester.ensureVisible(enter);
+    await tester.tap(enter);
     await tester.pump();
     await tester.tap(find.byTooltip('보내기'));
     await tester.pump();

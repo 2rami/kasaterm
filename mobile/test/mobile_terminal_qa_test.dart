@@ -4,8 +4,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kasaterm_mobile/claude_style.dart';
 import 'package:kasaterm_mobile/grid_canvas.dart';
 import 'package:kasaterm_mobile/grid_select.dart';
+import 'package:kasaterm_mobile/key_bar_prefs.dart';
 import 'package:kasaterm_mobile/main.dart';
 import 'package:kasaterm_mobile/screens/connect.dart';
+import 'package:kasaterm_mobile/screens/controls.dart' show KeyGlyph, KeyPadButton;
 import 'package:kasaterm_mobile/screens/conversation_view.dart';
 import 'package:kasaterm_mobile/screens/terminal.dart';
 import 'package:kasaterm_mobile/server.dart';
@@ -150,11 +152,14 @@ void main() {
           final canvas = tester.getRect(find.byType(WrappedCanvas));
           expect(canvas.left, greaterThanOrEqualTo(0));
           expect(canvas.right, lessThanOrEqualTo(width));
-          final esc = tester.getRect(find.text('esc'));
+          final escKey = find.byWidgetPredicate(
+            (w) => w is KeyPadButton && w.termKey == TermKey.esc,
+          );
+          final esc = tester.getRect(
+            find.descendant(of: escKey, matching: find.byType(KeyGlyph)),
+          );
           final target = tester.getRect(
-            find
-                .ancestor(of: find.text('esc'), matching: find.byType(InkWell))
-                .first,
+            find.descendant(of: escKey, matching: find.byType(InkResponse)),
           );
           expect(target.height, greaterThanOrEqualTo(44));
           expect(target.width, greaterThanOrEqualTo(44));

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -146,8 +147,17 @@ class _ShownKeysState extends State<_ShownKeys> {
       runSpacing: Look.keyWrapGap,
       children: [
         for (final (i, key) in keys.indexed)
-          // 열쇠로 묶어야 차례가 바뀌어도 끌고 있는 칩의 상태가 그대로 따라간다.
-          Builder(key: ValueKey(key.id), builder: (slot) => _slot(slot, theme, key, i, keys.length)),
+          // 열쇠로 묶어야 차례가 바뀌어도 끌고 있는 칩의 상태가 그대로 따라간다. 뜻 묶음이 바뀌는 자리는 한 틈 더
+          // 벌려 키 줄의 알약 판 나눔을 비춘다.
+          KeyedSubtree(
+            key: ValueKey(key.id),
+            child: Padding(
+              padding: EdgeInsets.only(
+                right: i < keys.length - 1 && keys[i + 1].group != key.group ? Look.keyWrapGap : 0,
+              ),
+              child: Builder(builder: (slot) => _slot(slot, theme, key, i, keys.length)),
+            ),
+          ),
       ],
     );
   }
@@ -216,7 +226,8 @@ class _ShownKeysState extends State<_ShownKeys> {
   }
 }
 
-/// 키 칩 하나 — 모서리의 − 는 누르면 빠진다는 표, + 는 누르면 들어간다는 표. 누름은 칩 전체다.
+/// 키 하나 — 키 줄과 같은 그림 단추를 한 칸짜리 알약(원)에 담는다. 모서리의 − 는 누르면 빠진다는 표, + 는 누르면
+/// 들어간다는 표. 누름은 원 전체다.
 class _EditChip extends StatelessWidget {
   const _EditChip({required this.termKey, required this.adding, required this.onTap});
 
@@ -227,16 +238,17 @@ class _EditChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    // 표의 가운데를 원 둘레의 오른쪽 위(45°)에 얹는다.
+    final at = Look.tap / 2 * (1 - math.sqrt1_2) - Look.keyBadge / 2;
     return Stack(
       clipBehavior: Clip.none,
       children: [
-        // 키 줄 밖(줄바꿈 흐름·떠 있는 칩)에선 폭이 열려 있어 칩이 한 줄을 다 먹는다 — 제 폭으로.
-        IntrinsicWidth(
-          child: KeyChip(label: termKey.label, icon: termKey.icon, onTap: onTap),
+        KeyPad(
+          children: [KeyPadButton(termKey: termKey, onTap: onTap)],
         ),
         Positioned(
-          top: -Look.keyBadge / 3,
-          right: -Look.keyBadge / 3,
+          top: at,
+          right: at,
           child: IgnorePointer(
             child: Container(
               width: Look.keyBadge,
@@ -292,9 +304,9 @@ class _Lifted extends StatelessWidget {
               Material(
                 color: Colors.transparent,
                 elevation: 6,
-                borderRadius: Look.corners,
-                child: IntrinsicWidth(
-                  child: KeyChip(label: termKey.label, icon: termKey.icon, onTap: () {}),
+                shape: const StadiumBorder(),
+                child: KeyPad(
+                  children: [KeyPadButton(termKey: termKey, onTap: () {})],
                 ),
               ),
             ],
