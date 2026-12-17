@@ -1360,7 +1360,14 @@ PromptMenu? parsePromptMenu(List<String> screen, {Map<int, String> lit = const {
       side,
     ));
   }
-  if (opts.isEmpty || (opts.length < 2 && question < 0) || !opts.any((o) => o.$1.current)) return null;
+  final plain = opts.isEmpty || (opts.length < 2 && question < 0) || !opts.any((o) => o.$1.current);
+  if (plain) {
+    final found = question < 0 ? _unnumberedOptions(lines, start, last) : null;
+    if (found == null) return null;
+    opts
+      ..clear()
+      ..addAll(found);
+  }
   // 미리보기 질문 — 선택지 줄 오른쪽에 그림 상자가 섰다. 상자만 있는 줄(과 그 밑 메모 안내)은 메뉴의 일부가 아니고,
   // 선택지 설명은 왼쪽에 안 찍혀 이어지는 줄은 좁은 칸에 접힌 이름이다.
   final previewing = opts.any((o) => lines[o.$2] != screen[o.$2]);
@@ -1388,14 +1395,14 @@ PromptMenu? parsePromptMenu(List<String> screen, {Map<int, String> lit = const {
   }
   if (question >= 0 && numbers.indexed.any((e) => e.$2 != numbers.first + e.$1)) return null;
   final spread = opts.last.$2 - opts.first.$2;
-  if (question < 0 && spread > (ordered ? opts.length * 4 : opts.length + 2)) return null;
+  if (!plain && question < 0 && spread > (ordered ? opts.length * 4 : opts.length + 2)) return null;
   final width = lines.fold<int>(0, (w, l) => _cells(l.trimRight()) > w ? _cells(l.trimRight()) : w);
   final first = opts.first.$2;
   var title = '';
   var titleAt = first;
   for (var i = first - 1; i >= 0 && i >= first - 6 && question < 0; i--) {
     final t = _unframe(lines[i]);
-    if (t.isEmpty || _isRule(t) || RegExp(r'^[─—\-╭╰╮╯>❯›●]').hasMatch(t)) continue;
+    if (t.isEmpty || _isRule(t) || RegExp(r'^[─—\-╭╰╮╯>❯›●]').hasMatch(t) || _keyHint(t)) continue;
     title = t;
     titleAt = i;
     break;
@@ -1510,6 +1517,72 @@ PromptMenu? parsePromptMenu(List<String> screen, {Map<int, String> lit = const {
     hiddenAbove: hiddenAbove,
     hiddenBelow: hiddenBelow,
   );
+}
+
+const _hintKeys = {'esc', 'enter', 'return', 'tab', 'space', '↑/↓', '←/→', '⏎'};
+
+/// `esc to deny`·`Enter to select · ↑/↓ to navigate · Esc to cancel` 꼴 키 안내 줄. 첫 낱말이 키여야 한다 —
+/// 「Ready to submit your answers?」 같은 제목을 안내로 읽지 않게. 데스크톱 `key_hint` 와 같다.
+bool _keyHint(String t) => t.split('·').every((part) {
+      final words = part.trim().split(RegExp(r'\s+'));
+      final key = words.first.toLowerCase();
+      final isKey = key.runes.length == 1 ||
+          _hintKeys.contains(key) ||
+          const ['ctrl+', 'shift+', 'alt+', 'opt+', 'cmd+'].any(key.startsWith);
+      return words.length >= 3 && words.length <= 7 && words[1].toLowerCase() == 'to' && isKey;
+    });
+
+/// 고르기 창 바닥의 꼬리 — 번호 없는 선택지는 이것이 있어야 메뉴다.
+bool _pickingTail(String t) {
+  final lower = t.toLowerCase();
+  return _keyHint(t.trim()) && const ['enter to confirm', 'enter to select', 'esc to cancel'].any(lower.contains);
+}
+
+/// 번호 없는 선택지 창(Claude Code 화면 조작 허락의 `Deny`·`❯ Allow`). 고른 표식 줄과 같은 들여쓰기로 붙어 선
+/// 이웃 줄이 선택지, 더 들여 쓴 줄은 위 선택지의 설명(이름 옆 칸 자리에 싣는다)이다. 답글 속 목록과 가르려고 마지막
+/// 줄이 고르기 꼬리여야 하고 선택지와 꼬리 사이엔 빈 줄·키 안내만 선다. 번호가 없으니 ↑↓ 수는 줄 차례로 센다.
+/// 데스크톱 `unnumbered_options` 와 같다.
+List<(PromptOption, int, String, String)>? _unnumberedOptions(List<String> lines, int start, int last) {
+  if (!_pickingTail(lines[last])) return null;
+  int indent(String l) => l.length - l.trimLeft().length;
+  var end = last;
+  while (end > start && last - end < 4 && (lines[end - 1].trim().isEmpty || _keyHint(lines[end - 1].trim()))) {
+    end--;
+  }
+  var at = -1;
+  for (var i = end - 1; i >= start && lines[i].trim().isNotEmpty; i--) {
+    if (RegExp(r'^\s*[❯›]').hasMatch(lines[i])) {
+      at = i;
+      break;
+    }
+  }
+  if (at < 0) return null;
+  final m = RegExp(r'^(\s*[❯›]\s*)(.*)$').firstMatch(lines[at])!;
+  final label = m[2]!;
+  if (label.trim().isEmpty || _optionRe.hasMatch(lines[at])) return null;
+  final col = m[1]!.length;
+  var top = at;
+  while (top > start && lines[top - 1].trim().isNotEmpty && indent(lines[top - 1]) >= col) {
+    top--;
+  }
+  for (var i = at + 1; i < end; i++) {
+    if (lines[i].trim().isEmpty || indent(lines[i]) < col) return null;
+  }
+  final found = <(PromptOption, int, String, String)>[];
+  for (var i = top; i < end; i++) {
+    final current = i == at;
+    final text = (current ? label : lines[i]).trim();
+    if (!current && indent(lines[i]) > col) {
+      if (found.isEmpty) return null;
+      final (o, row, scroll, note) = found.removeLast();
+      found.add((o, row, scroll, note.isEmpty ? text : '$note $text'));
+      continue;
+    }
+    final gap = RegExp(r'\s{2,}').firstMatch(text);
+    final name = gap == null ? text : text.substring(0, gap.start);
+    found.add((PromptOption(0, name, current: current, row: found.length), i, '', ''));
+  }
+  return found.length >= 2 ? found : null;
 }
 
 List<PromptTab> _parseTabs(String line, String? lit) {

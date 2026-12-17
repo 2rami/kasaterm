@@ -908,7 +908,7 @@ fn codex_output(out: &Value) -> (String, bool) {
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct PromptOption {
-    /// 화면에 적힌 번호(1부터).
+    /// 화면에 적힌 번호(1부터). 번호 없는 선택지는 0.
     pub(crate) index: usize,
     pub(crate) label: String,
     pub(crate) current: bool,
@@ -953,7 +953,74 @@ fn option_line(line: &str) -> Option<(bool, usize, String)> {
     Some((current, t[..digits].parse().ok()?, label.to_string()))
 }
 
-/// 고른 표식(❯)이 있어야 살아 있는 선택지다 — 답글 속 번호 목록과 가른다.
+/// `esc to deny`·`Enter to select · ↑/↓ to navigate · Esc to cancel` 꼴 키 안내 줄. 첫 낱말이 키여야 한다 —
+/// 「Ready to submit your answers?」 같은 제목을 안내로 읽지 않게.
+fn key_hint(t: &str) -> bool {
+    t.split('·').all(|part| {
+        let words: Vec<&str> = part.split_whitespace().collect();
+        let key = words.first().map(|w| w.to_ascii_lowercase()).unwrap_or_default();
+        let is_key = key.chars().count() == 1
+            || ["esc", "enter", "return", "tab", "space", "↑/↓", "←/→", "⏎"].contains(&key.as_str())
+            || ["ctrl+", "shift+", "alt+", "opt+", "cmd+"].iter().any(|m| key.starts_with(m));
+        (3..=7).contains(&words.len()) && words[1].eq_ignore_ascii_case("to") && is_key
+    })
+}
+
+/// 고르기 창 바닥의 꼬리 — 번호 없는 선택지는 이것이 있어야 메뉴다.
+fn picking_tail(t: &str) -> bool {
+    let lower = t.to_lowercase();
+    key_hint(t) && ["enter to confirm", "enter to select", "esc to cancel"].iter().any(|k| lower.contains(k))
+}
+
+/// 번호 없는 선택지 창(Claude Code 화면 조작 허락의 `Deny`·`❯ Allow`). 고른 표식 줄과 같은 들여쓰기로 붙어 선
+/// 이웃 줄이 선택지, 더 들여 쓴 줄은 위 선택지의 설명이다. 답글 속 목록과 가르려고 마지막 줄이 고르기 꼬리여야
+/// 하고 선택지와 꼬리 사이엔 빈 줄·키 안내만 선다.
+fn unnumbered_options(lines: &[String], start: usize, last: usize) -> Option<Vec<(PromptOption, usize)>> {
+    if !picking_tail(&lines[last]) {
+        return None;
+    }
+    let indent = |l: &str| l.chars().take_while(|c| c.is_whitespace()).count();
+    let mut end = last;
+    while end > start && last - end < 4 && {
+        let t = lines[end - 1].trim();
+        t.is_empty() || key_hint(t)
+    } {
+        end -= 1;
+    }
+    let cursor = end.checked_sub(1)?;
+    let at = (start..=cursor).rev().take_while(|&i| !lines[i].trim().is_empty()).find(|&i| {
+        lines[i].trim_start().starts_with(['❯', '›'])
+    })?;
+    let marked = lines[at].trim_start();
+    let label = marked[marked.chars().next()?.len_utf8()..].trim_start();
+    if option_line(&lines[at]).is_some() || label.is_empty() {
+        return None;
+    }
+    let col = lines[at].chars().count() - label.chars().count();
+    let mut top = at;
+    while top > start && !lines[top - 1].trim().is_empty() && indent(&lines[top - 1]) >= col {
+        top -= 1;
+    }
+    if (at + 1..end).any(|i| lines[i].trim().is_empty() || indent(&lines[i]) < col) {
+        return None;
+    }
+    let mut opts: Vec<(PromptOption, usize)> = Vec::new();
+    for (i, line) in lines.iter().enumerate().take(end).skip(top) {
+        let current = i == at;
+        let text = if current { label } else { line.trim() };
+        if !current && indent(line) > col {
+            let (o, _) = opts.last_mut()?;
+            o.note = if o.note.is_empty() { text.to_string() } else { format!("{} {text}", o.note) };
+            continue;
+        }
+        let text = text.split("  ").next().unwrap_or(text).trim();
+        opts.push((PromptOption { index: 0, label: text.to_string(), current, note: String::new() }, i));
+    }
+    (opts.len() >= 2).then_some(opts)
+}
+
+/// 고른 표식(❯)이 있어야 살아 있는 선택지다 — 답글 속 번호 목록과 가른다. 번호 없는 선택지는 바닥의 고르기
+/// 꼬리까지 있어야 한다([`unnumbered_options`]).
 pub(crate) fn parse_prompt_menu(screen: &[String]) -> Option<PromptMenu> {
     let last = screen.iter().rposition(|l| !l.trim().is_empty())?;
     let mut lines: Vec<String> = screen.iter().map(|l| left_of_preview(l).to_string()).collect();
@@ -964,8 +1031,9 @@ pub(crate) fn parse_prompt_menu(screen: &[String]) -> Option<PromptMenu> {
             opts.push((PromptOption { index, label, current, note: String::new() }, i));
         }
     }
-    if opts.len() < 2 || !opts.iter().any(|(o, _)| o.current) {
-        return None;
+    let plain = opts.len() < 2 || !opts.iter().any(|(o, _)| o.current);
+    if plain {
+        opts = unnumbered_options(&lines, start, last)?;
     }
     // 미리보기 질문 — 선택지 줄 오른쪽에 그림 상자가 섰다. 상자만 있는 줄(과 그 밑 메모 안내)은 메뉴의 일부가 아니고,
     // 선택지 설명은 왼쪽에 안 찍혀 이어지는 줄은 좁은 칸에 접힌 이름이다.
@@ -990,7 +1058,7 @@ pub(crate) fn parse_prompt_menu(screen: &[String]) -> Option<PromptMenu> {
     // 벌어지므로, 번호가 1부터 빈틈없이 이어지면 선택지당 서너 줄까지 봐준다.
     let ordered = opts.iter().enumerate().all(|(i, (o, _))| o.index == i + 1);
     let spread = opts.last()?.1 - opts[0].1;
-    if spread > if ordered { opts.len() * 4 } else { opts.len() + 2 } {
+    if !plain && spread > if ordered { opts.len() * 4 } else { opts.len() + 2 } {
         return None;
     }
     let first = opts[0].1;
@@ -998,7 +1066,7 @@ pub(crate) fn parse_prompt_menu(screen: &[String]) -> Option<PromptMenu> {
     let mut title_at = first;
     for i in (first.saturating_sub(6)..first).rev() {
         let t = lines[i].trim_matches(|c: char| c.is_whitespace() || c == '│' || c == '|');
-        if t.is_empty() || t.starts_with(['─', '—', '-', '╭', '╰', '╮', '╯', '>', '❯', '›', '●']) {
+        if t.is_empty() || t.starts_with(['─', '—', '-', '╭', '╰', '╮', '╯', '>', '❯', '›', '●']) || key_hint(t) {
             continue;
         }
         title = t.to_string();
@@ -1006,7 +1074,8 @@ pub(crate) fn parse_prompt_menu(screen: &[String]) -> Option<PromptMenu> {
         break;
     }
     let width = lines.iter().map(|l| l.trim_end().chars().count()).max().unwrap_or(0);
-    for k in 0..opts.len() {
+    // 번호 없는 선택지의 설명은 [`unnumbered_options`] 가 이미 붙였다.
+    for k in 0..if plain { 0 } else { opts.len() } {
         let at = opts[k].1;
         let end = opts.get(k + 1).map_or((at + 5).min(lines.len()), |n| n.1);
         let number_col = lines[at].chars().position(|c| c.is_ascii_digit()).unwrap_or(0);
@@ -1344,6 +1413,60 @@ mod tests {
         assert_eq!(menu.options[1].label, "Yes, and don't ask again");
         assert!(menu.options[0].current);
         assert!(parse_prompt_menu(&screen(&["1. 첫째", "2. 둘째"])).is_none());
+    }
+
+    /// Claude Code 의 화면 조작 허락 창(2026-12-17 폰 실화면) — 번호 없이 `Deny`·`❯ Allow` 만 선다.
+    #[test]
+    fn unnumbered_choices_above_a_picking_tail_are_a_menu() {
+        let screen = |rows: &[&str]| rows.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let rule = "─".repeat(36);
+        let rows = [
+            "1. 앞 답글의 번호 목록",
+            "2. 둘째 줄",
+            "",
+            &rule,
+            " Take over the screen?",
+            "",
+            "  Claude works in the background by",
+            "  default, so it's checking before",
+            "  switching to full-screen control.",
+            "",
+            "  esc to deny",
+            "",
+            "    Deny",
+            "  ❯ Allow",
+            "",
+            " enter to confirm · esc to cancel",
+        ];
+        let menu = parse_prompt_menu(&screen(&rows)).expect("menu");
+        let picked: Vec<_> = menu.options.iter().map(|o| (o.index, o.label.as_str(), o.current)).collect();
+        assert_eq!(picked, [(0, "Deny", false), (0, "Allow", true)]);
+        assert_eq!(menu.first_row, 12);
+        assert_eq!(menu.title, "switching to full-screen control.", "키 안내 「esc to deny」는 제목이 아니다");
+        assert_eq!(menu.context.first().map(String::as_str), Some("Take over the screen?"));
+
+        // 꼬리가 없으면 답글 속 `❯` 줄일 뿐이다.
+        assert!(parse_prompt_menu(&screen(&rows[..14])).is_none());
+        // 빈 줄로 떨어진 줄은 이웃 선택지가 아니다.
+        let apart = ["    Deny", "", "  ❯ Allow", "", " Enter to select · Esc to cancel"];
+        assert!(parse_prompt_menu(&screen(&apart)).is_none());
+        // 입력칸·상태줄은 꼬리가 아니다.
+        let composer = ["⏺ 답", &rule, "❯ 안녕", &rule, "  ⏵⏵ bypass permissions on (shift+tab to cycle) · esc to interrupt"];
+        assert!(parse_prompt_menu(&screen(&composer)).is_none());
+
+        let noted = parse_prompt_menu(&screen(&[
+            " Allow screen control?",
+            "",
+            "  ❯ Allow",
+            "      Claude can click and type",
+            "    Deny",
+            "",
+            " Enter to confirm · Esc to cancel",
+        ]))
+        .expect("menu");
+        let picked: Vec<_> = noted.options.iter().map(|o| (o.label.as_str(), o.note.as_str())).collect();
+        assert_eq!(picked, [("Allow", "Claude can click and type"), ("Deny", "")]);
+        assert_eq!(noted.title, "Allow screen control?");
     }
 
     /// Claude Code 2.1.291·codex 0.160.1 의 실제 창(100칸)에서 뜬 줄.

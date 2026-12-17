@@ -837,3 +837,23 @@ const claudeSwitchModelBusy = [
   '',
   '  Enter to confirm · Esc to cancel',
 ];
+
+/// 38칸 claude — 화면 조작 허락(computer use). 선택지에 번호가 없고 고르기 꼬리가 소문자다. 사람 폰 화면에 뜬
+/// 창(2026-12-17)을 옮겨 적었고, 창 머리 가로줄과 위 대화 줄은 같은 꼴의 승인 창(위 [claudeBashApproval])을 따랐다.
+const claudeTakeOverScreen = [
+  '⏺ 화면을 보고 확인할게요.',
+  '',
+  '──────────────────────────────────────',
+  ' Take over the screen?',
+  '',
+  '  Claude works in the background by',
+  "  default, so it's checking before",
+  '  switching to full-screen control.',
+  '',
+  '  esc to deny',
+  '',
+  '    Deny',
+  '  ❯ Allow',
+  '',
+  ' enter to confirm · esc to cancel',
+];

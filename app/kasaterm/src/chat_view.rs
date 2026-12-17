@@ -1337,6 +1337,15 @@ mod tests {
         }
     }
 
+    /// 번호 없는 허락 창(Claude Code 화면 조작)도 입력칸 대신 선 바닥이다 — 못 찾던 때는 대화 보기가 터미널로 돌아갔다.
+    #[test]
+    fn an_unnumbered_permission_window_is_the_bottom() {
+        let rule = "─".repeat(40);
+        let s = screen(&["⏺ 답", "", &rule, " Take over the screen?", "", "  esc to deny", "", "    Deny", "  ❯ Allow", "",
+            " enter to confirm · esc to cancel"], 40);
+        assert_eq!(bottom_region(&s), Some(2));
+    }
+
     #[test]
     fn a_window_taller_than_the_screen_starts_at_the_top() {
         let s = screen(&[" │ mkdir -p", "╌".repeat(40).as_str(), " Do you want to proceed?", " ❯ 1. Yes", "   2. No", "", " Esc to cancel"], 40);

@@ -190,4 +190,38 @@ void main() {
       expect(menuStep(m, 1), (moves: 1, text: '', enter: true));
     });
   });
+
+  test('번호 없는 허락 창 — 화면 조작의 Deny·Allow 는 줄 차례로 ↑↓ 옮겨 고르고, 꼬리가 없으면 메뉴가 아니다', () {
+    final m = parsePromptMenu(claudeTakeOverScreen)!;
+    expect(m.title,
+        "Claude works in the background by default, so it's checking before switching to full-screen control.");
+    expect(m.context, ['Take over the screen?']);
+    expect([for (final o in m.options) (o.index, o.label, o.current)], [(0, 'Deny', false), (0, 'Allow', true)]);
+    expect(m.options.every((o) => !o.input && o.checked == null), isTrue);
+    expect(menuStep(m, 0), (moves: -1, text: '', enter: true));
+    expect(menuStep(m, 1), (moves: 0, text: '', enter: true));
+
+    final tail = claudeTakeOverScreen.indexWhere((l) => l.contains('enter to confirm'));
+    expect(parsePromptMenu(claudeTakeOverScreen.sublist(0, tail)), isNull, reason: '답글 속 ❯ 줄일 뿐이다');
+    expect(parsePromptMenu(['    Deny', '', '  ❯ Allow', '', ' Enter to select · Esc to cancel']), isNull,
+        reason: '빈 줄로 떨어진 줄은 이웃 선택지가 아니다');
+    expect(
+        parsePromptMenu(['⏺ 답', '─' * 30, '❯ 안녕', '─' * 30,
+            '  ⏵⏵ bypass permissions on (shift+tab to cycle) · esc to interrupt']),
+        isNull,
+        reason: '입력칸과 상태줄은 고르기 꼬리가 아니다');
+
+    final noted = parsePromptMenu([
+      ' Allow screen control?',
+      '',
+      '  ❯ Allow',
+      '      Claude can click and type',
+      '    Deny',
+      '',
+      ' Enter to confirm · Esc to cancel',
+    ])!;
+    expect([for (final o in noted.options) (o.label, o.note, o.row)],
+        [('Allow', 'Claude can click and type', 0), ('Deny', '', 1)]);
+    expect(menuStep(noted, 1), (moves: 1, text: '', enter: true));
+  });
 }
