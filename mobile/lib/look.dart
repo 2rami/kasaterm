@@ -123,6 +123,9 @@ abstract final class Look {
   /// 화면을 돌린 뒤 자판 높이를 다시 볼 때까지 — 엔진이 스스로 높이를 되찾을 틈(시뮬레이터 실측 약 0.7초)을 넉넉히 둔다.
   static const rotateSettle = Duration(milliseconds: 1500);
 
+  /// 쌍둥이 그림과 세 줄 안내(`TwinsNotice`)가 다 들어가는 높이 — 이보다 낮은 빈 화면은 그림을 빼고 글만 둔다.
+  static const noticeArtMinH = 240.0;
+
   /// 키 줄 설정의 줄마다 앞에 세우는 키 그림 칸 — 가장 넓은 키(⇧tab·pgdn)가 들어간다.
   static const keyPreviewW = 64.0;
 

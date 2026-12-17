@@ -12,6 +12,7 @@ import 'package:kasaterm_mobile/screens/shell_blocks_view.dart';
 import 'package:kasaterm_mobile/server.dart';
 import 'package:kasaterm_mobile/shell_blocks.dart';
 import 'package:kasaterm_mobile/term_session.dart';
+import 'package:kasaterm_mobile/twins_loading.dart';
 
 import 'package:kasaterm_mobile/screens/controls.dart';
 import 'package:kasaterm_mobile/screens/terminal.dart';
@@ -126,6 +127,20 @@ void main() {
     expect(drafted, ['claude']);
     expect(ran, isEmpty, reason: 'Enter 는 사람이 친다');
     await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('빈 셸 안내는 낮은 가로 화면에서 그림을 빼고 넘치지 않는다', (tester) async {
+    for (final (size, art) in [(const Size(874, 260), false), (const Size(874, 140), false), (const Size(402, 874), true)]) {
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await _pumpChips(tester, const []);
+      expect(tester.takeException(), isNull, reason: '$size');
+      expect(find.textContaining('아직 친 명령이 없어요'), findsOneWidget);
+      expect(find.byType(TwinsNotice), art ? findsOneWidget : findsNothing, reason: '$size');
+      await tester.pumpWidget(const SizedBox());
+    }
   });
 
   test('이어질 후보 — 앞부분이 같은 지난 명령 다음에 끝 낱말 자리의 이름', () {

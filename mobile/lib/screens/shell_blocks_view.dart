@@ -365,16 +365,16 @@ class _ShellBlocksViewState extends State<ShellBlocksView> {
         child: const Text('터미널로 보기'),
       );
       if (_old) {
-        return Center(
-          child: TwinsNotice(
+        return _Centered(
+          (_) => TwinsNotice(
             text: '이 데스크톱 판은 명령 묶음을 몰라요\n새 판에서 보여요',
             action: action,
           ),
         );
       }
       if (!_feed.loaded) {
-        return Center(
-          child: _error == null
+        return _Centered(
+          (_) => _error == null
               ? const TwinsLoading(label: '명령을 받는 중', size: Look.twinsSmall)
               : TwinsNotice(
                   text: _error!,
@@ -432,8 +432,19 @@ class _ShellBlocksViewState extends State<ShellBlocksView> {
   Widget _list(TerminalPalette palette) => Stack(
           children: [
             if (_feed.fresh)
-              const Center(
-                child: TwinsNotice(text: '아직 친 명령이 없어요\n아래 입력칸에 치거나 칩을 골라 채워요\n폴더 줄을 누르면 파일 트리가 열려요'),
+              _Centered(
+                (roomy) => roomy
+                    ? const TwinsNotice(text: _freshText)
+                    : Padding(
+                        padding: const EdgeInsets.all(Look.fieldGap),
+                        child: Text(
+                          _freshText,
+                          textAlign: TextAlign.center,
+                          style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                            color: Theme.of(context).colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ),
               )
             else
               ListView.builder(
@@ -512,6 +523,26 @@ class _ShellBlocksViewState extends State<ShellBlocksView> {
 }
 
 /// 명령 칩 — 고정폭 글자의 알약. 긴 명령은 줄인다.
+const _freshText = '아직 친 명령이 없어요\n아래 입력칸에 치거나 칩을 골라 채워요\n폴더 줄을 누르면 파일 트리가 열려요';
+
+/// 안내를 칸 가운데에. 눕힌 폰은 칸이 낮아(자판까지 뜨면 50 남짓) 그림과 세 줄이 넘쳐 잘렸다(2026-12-17) —
+/// 칸보다 크면 굴리고, [Look.noticeArtMinH] 보다 낮으면 [builder] 가 그림을 뺄 수 있게 알려 준다.
+class _Centered extends StatelessWidget {
+  const _Centered(this.builder);
+
+  final Widget Function(bool roomy) builder;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, box) => SingleChildScrollView(
+      child: ConstrainedBox(
+        constraints: BoxConstraints(minHeight: box.maxHeight),
+        child: Center(child: builder(box.maxHeight >= Look.noticeArtMinH)),
+      ),
+    ),
+  );
+}
+
 class _Chip extends StatelessWidget {
   const _Chip({required this.label, required this.palette, required this.onTap, this.onLongPress});
 
