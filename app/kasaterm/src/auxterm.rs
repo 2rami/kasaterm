@@ -57,7 +57,7 @@ pub(crate) struct AuxTerminal {
     pinned: bool,
     tab_bar_h: f32,
     padding: (f32, f32),
-    tabs_out: crate::render::TabStripOut,
+    pub(crate) tabs_out: crate::render::TabStripOut,
     header_hits: Vec<(TermHeaderBtn, (f32, f32, f32, f32))>,
     close_hits: crate::mirror_close::ConfirmationHits,
     /// 하네스(`KASATERM_AUTOUNDOCK_CAP`)가 건 캡처 예약 — 때가 되면 `gpu.capture_next`.
@@ -510,7 +510,7 @@ impl App {
     /// 을 지나고, 그 위에 커서·조합·테두리를 얹는다.
     fn aux_terminal_render(&mut self, idx: usize, blink: bool) {
         let confirmation = self.confirm_close.as_ref()
-            .filter(|_| self.close_confirmation_terminal() == Some(idx))
+            .filter(|_| !cfg!(target_os = "macos") && self.close_confirmation_terminal() == Some(idx))
             .cloned();
         self.aux_sync_tab_bar(idx);
         let (pane_id, home, scale, w, h, focused, cell_left, cell_top, cw, ch, cols, rows, cursor_px) = {
@@ -853,7 +853,8 @@ impl App {
                         Key::Named(NamedKey::Enter) => self.confirm_close.as_ref()
                             .map(crate::mirror_close::focused_button),
                         Key::Named(NamedKey::Escape) => Some(crate::ConfirmBtn::Cancel),
-                        Key::Named(key @ (NamedKey::ArrowLeft | NamedKey::ArrowRight | NamedKey::Tab)) => {
+                        // 맥의 판에는 포커스 테가 보이지 않는다 — 옮기지 않는다.
+                        Key::Named(key @ (NamedKey::ArrowLeft | NamedKey::ArrowRight | NamedKey::Tab)) if !cfg!(target_os = "macos") => {
                             let (step, wrap) = match key {
                                 NamedKey::ArrowLeft => (-1, false),
                                 NamedKey::ArrowRight => (1, false),

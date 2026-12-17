@@ -217,6 +217,57 @@ impl State {
     }
 }
 
+/// 맥 시트 내용 — 방 묶음마다 체크 줄, 그 아래 작업 줄(체크·얼굴·제목·탭과 작업 폴더). 얼굴 모음과 상세를 한 목록으로
+/// 합쳤다(docs/design.md B 「팝오버·확인」). 단추는 전체 선택·새로 시작·N개 이어가기, Esc 는 「복원 보류」(닫기)다.
+#[cfg(target_os = "macos")]
+impl State {
+    pub(crate) fn mac_content(&self, tag: &mut dyn FnMut(RestoreBtn) -> u64, max_h: u32) -> crate::macos_ui::popover::Content {
+        use crate::macos_ui::popover::{Button, Check, Content, Item, Line, Mark, Role, Row, Tone};
+        let mut items = vec![
+            Item::Title("이어서 해볼까요?".into()),
+            Item::Text { text: self.plan.saved_at.clone(), tone: Tone::Secondary, small: true },
+        ];
+        for (g, group) in self.plan.groups.iter().enumerate() {
+            let picked = self.selected[group.start..group.end].iter().filter(|s| **s).count();
+            let check = match picked {
+                0 => Check::Off,
+                n if n == group.end - group.start => Check::On,
+                _ => Check::Mixed,
+            };
+            items.push(Item::Row(Row { check: Some(check), name: group.title.clone(), current: true, tag: Some(tag(RestoreBtn::Group(g))), ..Row::default() }));
+            for i in group.start..group.end {
+                let row = &self.plan.rows[i];
+                let mark = (!row.character.is_empty() && crate::sprites::has_student_face(&row.character))
+                    .then(|| crate::theme::character_slug_any(&row.character)).flatten()
+                    .map(|slug| Mark::Face(slug.to_string()))
+                    .unwrap_or(Mark::Icon { name: row.icon, tint: None });
+                let folder = row.resume.as_deref().unwrap_or(if row.folder.is_empty() { "작업 폴더 기록 없음" } else { &row.folder });
+                items.push(Item::Row(Row {
+                    check: Some(if self.selected[i] { Check::On } else { Check::Off }),
+                    mark: Some(mark),
+                    name: row.title.clone(),
+                    detail: format!("{} · 탭 {}", row.identity, row.tab + 1),
+                    below: true,
+                    lines: vec![Line { text: folder.to_string(), tone: Tone::Secondary, max_lines: 1 }],
+                    tag: Some(tag(RestoreBtn::Toggle(i))),
+                    ..Row::default()
+                }));
+            }
+        }
+        let hidden = self.hidden_count();
+        let note = if hidden > 0 { format!("직접 숨김 {hidden}개 포함") } else { "고르지 않은 작업은 보관돼요".into() };
+        items.push(Item::Text { text: format!("{} / {}개 선택 · {note}", self.count(), self.selected.len()), tone: Tone::Secondary, small: true });
+        let all = self.count() == self.selected.len();
+        let toggle = if all { RestoreBtn::Clear } else { RestoreBtn::All };
+        items.push(Item::Buttons(vec![
+            Button::new(if all { "전체 해제" } else { "전체 선택" }, tag(toggle)),
+            Button::new("새로 시작", tag(RestoreBtn::Fresh)),
+            Button { label: format!("{}개 이어가기", self.count()), tag: tag(RestoreBtn::Restore), role: Role::Default, enabled: self.count() > 0 },
+        ]));
+        Content { items, min_w: 420, max_w: 560, max_h, transient: false }
+    }
+}
+
 impl App {
     pub(crate) fn restore_dialog_pick(&mut self, action: RestoreBtn) {
         if self.restore_prompt.is_none() {

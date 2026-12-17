@@ -6769,7 +6769,8 @@ impl ApplicationHandler<UserEvent> for App {
                             Key::Named(NamedKey::Escape) => {
                                 self.confirm_dialog_pick(ConfirmBtn::Cancel, event_loop);
                             }
-                            Key::Named(key @ (NamedKey::ArrowLeft | NamedKey::ArrowRight | NamedKey::Tab)) => {
+                            // 맥의 판에는 이 포커스 테가 보이지 않는다 — 안 보이는 포커스로 Return 이 닫기를 누르지 않게 옮기지 않는다.
+                            Key::Named(key @ (NamedKey::ArrowLeft | NamedKey::ArrowRight | NamedKey::Tab)) if !cfg!(target_os = "macos") => {
                                 let shift = self.modifiers.shift_key();
                                 let (step, wrap) = match key {
                                     NamedKey::ArrowLeft => (-1, false),
@@ -6789,7 +6790,11 @@ impl ApplicationHandler<UserEvent> for App {
                 }
                 if self.restore_prompt.is_some() {
                     if matches!(event.state, ElementState::Pressed) {
-                        if let Some(action) = self.restore_picker.key(&event.logical_key, self.modifiers.shift_key(), event.repeat) {
+                        // 맥은 시트가 키를 받는다 — 본창으로 새 온 키가 보이지 않는 포커스를 옮겨 Enter 가 「새로 시작」을 누르지 않게
+                        // Enter(이어가기)·Esc(보류)만 넘긴다.
+                        let shown_key = !cfg!(target_os = "macos")
+                            || matches!(event.logical_key, Key::Named(NamedKey::Enter | NamedKey::Escape));
+                        if let Some(action) = shown_key.then(|| self.restore_picker.key(&event.logical_key, self.modifiers.shift_key(), event.repeat)).flatten() {
                             if matches!(&event.logical_key, winit::keyboard::Key::Named(winit::keyboard::NamedKey::Space))
                                 || matches!(&event.logical_key, winit::keyboard::Key::Character(value) if value.as_str() == " ") {
                                 self.settings_scene.arm_activation_key(winit::keyboard::NamedKey::Space);
@@ -6961,6 +6966,12 @@ impl ApplicationHandler<UserEvent> for App {
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
         let _turn = crate::turn_probe::TurnEnd;
+        #[cfg(target_os = "macos")]
+        {
+            self.mac_confirm_sync();
+            self.mac_sheet_sync();
+            self.mac_popover_sync();
+        }
         self.poll_vault();
         self.poll_document_theme();
         self.advance_aux_tooltips(Instant::now());

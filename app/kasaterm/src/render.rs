@@ -2122,8 +2122,9 @@ impl App {
         // so a stale rect can't outlive its glyph after a layout change.
         let mut pane_action_hits: Vec<(String, ActionKind, (f32, f32, f32, f32))> = Vec::new();
         let mut confirm_btn_hits: Vec<(ConfirmBtn, (f32, f32, f32, f32))> = Vec::new();
+        // 맥은 확인을 AppKit 팝오버·시트로 띄운다(`macos_ui::popover_confirm`).
         let close_confirmation = self.confirm_close.as_ref()
-            .filter(|_| self.close_confirmation_terminal().is_none())
+            .filter(|_| !cfg!(target_os = "macos") && self.close_confirmation_terminal().is_none())
             .cloned();
         let close_anchor = close_confirmation.as_ref().and_then(|dlg| self.close_anchor(dlg));
         // `g` 대여가 끝난 뒤에 대기 상태로 되쓴다 — 그리는 동안은 `&self` 만 잡는다.
@@ -4491,6 +4492,10 @@ impl App {
                         tab_list_scroll,
                         (win_px.0 / scale, crate::layer::float_span(win_px.1 / scale, status_h).1),
                     );
+                    // 맥은 NSPopover 가 목록을 띄운다(`macos_ui::popovers`) — 배치는 열린 채로 두되 누를 줄은 비운다.
+                    if cfg!(target_os = "macos") {
+                        return tab_list::Layout { rows: Vec::new(), ..at };
+                    }
                     crate::layer::with(g, crate::layer::Layer::Popup, |g| {
                         tab_list::paint(g, &at, items, chrome_font, self.cursor_px)
                     });
@@ -4666,10 +4671,13 @@ impl App {
                 g.icon_tooltips.begin_frame();
             }
             g.begin_layer(crate::layer::Layer::Modal as u8);
-            git_panel::paint::modal(
-                g, &mut self.git, &git_view, (win_px.0 / scale, win_px.1 / scale),
-                self.cursor_px, &self.preedit, commit_caret_on,
-            );
+            // 맥은 커밋·복원을 시트로 띄운다(`macos_ui::popover_sheet`).
+            if !cfg!(target_os = "macos") {
+                git_panel::paint::modal(
+                    g, &mut self.git, &git_view, (win_px.0 / scale, win_px.1 / scale),
+                    self.cursor_px, &self.preedit, commit_caret_on,
+                );
+            }
             if let Some(dlg) = &close_confirmation {
                 confirm_btn_hits = crate::mirror_close::paint_confirmation(
                     g, dlg, (win_px.0 / scale, win_px.1 / scale), self.cursor_px, close_anchor,
@@ -4680,7 +4688,7 @@ impl App {
                 g.icon_tooltips.begin_frame();
                 settings_paint = Some(crate::native_settings::paint(g, snapshot));
             }
-            if self.restore_prompt.is_some() {
+            if self.restore_prompt.is_some() && !cfg!(target_os = "macos") {
                 g.icon_tooltips.begin_frame();
                 restore_btn_hits = crate::layer::with(g, crate::layer::Layer::Modal, |g| {
                     crate::restore_picker::paint(g, &mut self.restore_picker, (win_px.0 / scale, win_px.1 / scale), self.cursor_px)
@@ -4793,7 +4801,7 @@ impl App {
             g.end_layer();
             g.begin_layer(crate::layer::Layer::Modal as u8);
             // 계정 전환 확인 — 인라인 웹에서 누른 것은 웹이 그리므로 메인 몫만 본다.
-            if let Some(p) = self.account_switch_confirm.as_ref() {
+            if let Some(p) = self.account_switch_confirm.as_ref().filter(|_| !cfg!(target_os = "macos")) {
                 if p.surface == crate::session::ConfirmSurface::Main {
                     account_confirm_hits = paint_account_switch_confirm(
                         g,
@@ -4805,7 +4813,7 @@ impl App {
             }
             // 학생 교체 확인 — 계정 카드와 같은 층. 둘이 동시에 뜰 일은 없다(둘 다
             // 모든 클릭을 삼키는 모달이라 하나가 떠 있으면 다른 진입점이 안 열린다).
-            if let Some(p) = self.character_swap_confirm.as_ref() {
+            if let Some(p) = self.character_swap_confirm.as_ref().filter(|_| !cfg!(target_os = "macos")) {
                 swap_confirm_hits = paint_character_swap_confirm(
                     g,
                     (win_px.0 / scale, win_px.1 / scale),
@@ -4813,7 +4821,7 @@ impl App {
                     p,
                 );
             }
-            if let Some(p) = self.move_confirm.as_ref() {
+            if let Some(p) = self.move_confirm.as_ref().filter(|_| !cfg!(target_os = "macos")) {
                 use crate::drag_transfer::MoveBtn;
                 // Enter 는 취소다 — 포커스 테도 「취소」에 둔다.
                 move_confirm_hits = confirm_lines_card(

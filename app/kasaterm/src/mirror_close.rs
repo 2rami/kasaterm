@@ -91,7 +91,7 @@ pub(crate) fn aux_close_anchor(dialog: &ConfirmClose, tabs: &[(usize, (f32, f32,
 }
 
 /// 왼쪽부터 놓인 단추. 그릴 때는 오른쪽부터 놓으니 뒤집어 넘긴다.
-fn button_list(dialog: &ConfirmClose) -> Vec<(&'static str, ConfirmBtn)> {
+pub(crate) fn button_list(dialog: &ConfirmClose) -> Vec<(&'static str, ConfirmBtn)> {
     let cancel = ("취소", ConfirmBtn::Cancel);
     match &dialog.why {
         CloseWhy::Mirror { closing: true, .. } => Vec::new(),

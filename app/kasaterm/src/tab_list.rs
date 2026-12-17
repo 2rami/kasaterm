@@ -144,17 +144,23 @@ impl App {
         self.chrome_dirty = true;
         let pick = menu.drawn.as_ref().and_then(|at| at.rows.iter().find(|(_, r)| inside(r, self.cursor_px)).map(|(i, _)| *i));
         if let Some(index) = pick {
-            {
-                let mut ws = self.ws.lock().unwrap();
-                if let Some(pane) = ws.panes.get_mut(&menu.pane) {
-                    pane.active_tab = index.min(pane.tabs.len().saturating_sub(1));
-                    pane.dirty = true;
-                }
-            }
-            self.focus_pane(&menu.pane);
-            self.handoff_ime_to_active_surface();
+            self.tab_list_choose(&menu.pane, index);
         }
         true
+    }
+
+    /// 목록에서 고른 탭으로 가고 칸에 초점을 준다.
+    pub(crate) fn tab_list_choose(&mut self, pane_id: &str, index: usize) {
+        {
+            let mut ws = self.ws.lock().unwrap();
+            if let Some(pane) = ws.panes.get_mut(pane_id) {
+                pane.active_tab = index.min(pane.tabs.len().saturating_sub(1));
+                pane.dirty = true;
+            }
+        }
+        self.focus_pane(pane_id);
+        self.handoff_ime_to_active_surface();
+        self.chrome_dirty = true;
     }
 
     pub(crate) fn tab_list_wheel(&mut self, dy: f32, n: usize) -> bool {
