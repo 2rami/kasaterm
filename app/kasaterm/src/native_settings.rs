@@ -4711,39 +4711,7 @@ fn paint_cursor(
     // 고른 열 밑에만 미리보기를 두면 선택을 바꿀 때 카드가 좌우로 뛰고, 좁은
     // 화면에서는 다음 섹션과 한 묶음처럼 붙는다. 한 줄 전체를 고정해 결과와
     // 선택지를 시각적으로 갈라 둔다.
-    let preview = (x, *y, w, 68.0);
-    stroke_round(g, preview, theme::radius_md(), theme::border());
-    draw_text(
-        g,
-        preview.0 + 12.0,
-        preview.1 + 10.0,
-        "실제 깜빡임",
-        10.5,
-        theme::text_dim(),
-        false,
-    );
-    let selected = cursor_shape_label(s.cursor_shape);
-    draw_text(
-        g,
-        preview.0 + 12.0,
-        preview.1 + 35.0,
-        selected,
-        12.0,
-        theme::text(),
-        true,
-    );
-    if s.cursor_preview_on {
-        cursor_sample(
-            g,
-            s.cursor_shape,
-            preview.0 + preview.2 - 55.0,
-            preview.1 + 18.0,
-            s.cursor_thickness,
-            false,
-            s.terminal_prefs.cursor_rounded,
-            s.cursor_color,
-        );
-    }
+    paint_cursor_preview(g, s, (x, *y, w, CURSOR_PREVIEW_H));
     *y += 84.0;
     if s.cursor_shape == cursor::CursorShape::Block {
         draw_text(
@@ -4802,6 +4770,44 @@ fn paint_cursor(
         ],
     );
     *y += 8.0;
+}
+
+const CURSOR_PREVIEW_H: f32 = 68.0;
+
+/// 고른 커서가 실제 깜빡임 시계대로 켜졌다 꺼지는 견본 — wgpu 설정과 맥 폼의 wgpu 자리(`Canvas("cursor-preview")`)가 같이 쓴다.
+fn paint_cursor_preview(g: &mut gpu::GpuRenderer, s: &Snapshot, preview: Rect) {
+    stroke_round(g, preview, theme::radius_md(), theme::border());
+    draw_text(
+        g,
+        preview.0 + 12.0,
+        preview.1 + 10.0,
+        "실제 깜빡임",
+        10.5,
+        theme::text_dim(),
+        false,
+    );
+    let selected = cursor_shape_label(s.cursor_shape);
+    draw_text(
+        g,
+        preview.0 + 12.0,
+        preview.1 + 35.0,
+        selected,
+        12.0,
+        theme::text(),
+        true,
+    );
+    if s.cursor_preview_on {
+        cursor_sample(
+            g,
+            s.cursor_shape,
+            preview.0 + preview.2 - 55.0,
+            preview.1 + 18.0,
+            s.cursor_thickness,
+            false,
+            s.terminal_prefs.cursor_rounded,
+            s.cursor_color,
+        );
+    }
 }
 
 fn parse_cursor_blink_ms(value: &str) -> Option<u32> {
@@ -7008,6 +7014,7 @@ fn paint_canvas(g: &mut gpu::GpuRenderer, s: &Snapshot, _hits: &mut Vec<Hit>, id
             let mut y = y;
             terminal_font_specimen(g, x, &mut y, w, s.font_size);
         }
+        "cursor-preview" => paint_cursor_preview(g, s, (x, y, w, CURSOR_PREVIEW_H)),
         _ => {}
     }
 }

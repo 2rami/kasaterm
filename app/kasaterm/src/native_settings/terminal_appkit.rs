@@ -91,7 +91,9 @@ fn cursor_group(s: &Snapshot) -> Group {
         // 예전에 고른 모양 — wgpu 도 고르기 아래 따로 보인다. 다시 고를 수 있게 남긴다.
         shapes.push(Choice::new(cursor_shape_label(s.cursor_shape), true, SettingsAction::CursorShape(s.cursor_shape)));
     }
-    let mut group = Group::new(Some("커서")).row(Row::new("커서 모양", "", Some(Control::Segmented(shapes))));
+    let mut group = Group::new(Some("커서"))
+        .row(Row::new("커서 모양", "", Some(Control::Segmented(shapes))))
+        .row(Row::new("", "", Some(Control::Canvas { id: "cursor-preview", height: f64::from(CURSOR_PREVIEW_H) })));
     if s.cursor_shape == cursor::CursorShape::Block {
         group.push(Row::new("선 굵기", "블록은 셀 전체를 채워 굵기를 쓰지 않아요", None));
     } else {

@@ -329,7 +329,7 @@ pub(super) fn appkit_page(s: &Snapshot) -> crate::macos_ui::settings::Page {
 - `KASATERM_AUTOSETTINGS_PARTS=1` 이면 「앱 일반」 끝에 모든 부품을 한 묶음(「부품 시험」)으로 세운다 — 동작은 리그 설정에만 닿는다.
   걸음 `pick:여러 개 켜기=파일 트리` · `type:여러 줄 글=…` · `pick:동작 목록=…` · `color:선택 글자색=#ff8800` · `press:팔레트 기본` · `press:테마 관리`.
 - 「터미널」(`native_settings/terminal_appkit.rs`): wgpu 가 접어 두던 「고급 터미널 글꼴」은 늘 펼친 묶음이고, 글꼴 견본은 `Canvas("terminal-sample")` 다.
-  커서 깜빡임 미리보기는 맥 폼에 없다. 걸음 서른하나(차례 값 셋·스위치 열·나눔 넷·목록 넷·동작 목록 셋·막대·글 칸 둘·색 둘·단추)로 누르면
+  커서 깜빡임 미리보기는 「커서 모양」 아래 `Canvas("cursor-preview")` 로 wgpu 와 같은 그리기(`paint_cursor_preview`)·같은 깜빡임 시계를 쓴다. 걸음 서른하나(차례 값 셋·스위치 열·나눔 넷·목록 넷·동작 목록 셋·막대·글 칸 둘·색 둘·단추)로 누르면
   `font_size`·`line_height`·`letter_spacing`·`terminal_ligatures`·`font_render_styles`·`bold_bright_ansi`·`font_synthetic_*`·`font_fallbacks`(넣기·순서)·`cursor_*`·
   `selection_*`·`copy_*`·`option_as_alt`·`clipboard_read`·`external_links`·`trusted_link_schemes`·`default_shell` 이 wgpu 길과 같은 키·값으로 바뀐다.
   「터미널 글꼴」 목록은 리그에서 고를 이름을 몰라 누르지 못했다(같은 팝업 길). 터미널 글꼴이 저장돼 있지 않으면 목록 맨 위에 「시스템 기본」을 골라 둔 채로 보인다 — 되돌리는 동작이 없어 다시 골라도 아무것도 안 한다.
