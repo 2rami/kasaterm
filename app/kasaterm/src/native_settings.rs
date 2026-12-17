@@ -16,6 +16,8 @@ pub(crate) mod device_account;
 mod appearance_preview;
 pub(crate) mod devices;
 mod general;
+#[cfg(target_os = "macos")]
+mod window_panes_appkit;
 
 pub(crate) type Rect = (f32, f32, f32, f32);
 
@@ -6959,6 +6961,7 @@ pub(crate) fn appkit_frame(s: &Snapshot) -> crate::macos_ui::settings::Frame {
 pub(crate) fn appkit_page(s: &Snapshot) -> Option<crate::macos_ui::settings::Page> {
     let mut page = match s.cat {
         SettingsCat::General => general::appkit_page(s),
+        SettingsCat::WindowPanes => window_panes_appkit::appkit_page(s),
         _ => return None,
     };
     page.note = crate::lua_config::settings_note(s.cat);

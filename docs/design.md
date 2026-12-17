@@ -312,7 +312,10 @@ pub(super) fn appkit_page(s: &Snapshot) -> crate::macos_ui::settings::Page {
   `editor_autosave_ms`·`wheel_pixel_gain` 이 wgpu 길과 같은 키·값으로 바뀐다. 새 판 줄은 `KASATERM_FAKE_UPDATE=0.2.999`(자동 받기 끔)에서
   찾음 → 「받기」 → 받는 중(차는 원·「취소」) → 준비됨(돌림 화살표·「나중에·쉴 때 다시 켜기·다시 켜기」)으로 넘어가는 것을 찍었다. 폼의 팝업 메뉴를 연 채로도 다음 걸음이 돌아
   (메뉴 창 캡처로 열린 것 확인) AppKit 부품이 여는 메뉴는 이벤트 루프를 세우지 않는다. 닫기·다시 열기 네 번에 오류가 없었다.
-- AppKit 폼 쪽: 앱 일반. 껍데기 안 wgpu 쪽: 외형(날씨·앱 하단바)·터미널·창과 칸·코딩 에이전트·캐릭터(테마)·계정·연결 기기·알림·피드백.
+- 「창과 칸」(`native_settings/window_panes_appkit.rs`): 부품 스물(막대 셋·스위치 일곱·목록 다섯·차례 값 다섯)을 걸음으로 누르면 `window_glass`·`pane_padding_x/y`·
+  `pane_header`·`pane_focus_highlight`·`pane_focus_color`·`pane_focus_palette_index`·`pane_focus_opacity`·`pane_inactive_dim`·`pane_autobalance`·`pane_focus_follows_mouse`·
+  `last_tab_action`·`closed_pane_grace_secs`·`tab_position`·`tab_icons_color`·`tabs_fill` 이 wgpu 길과 같은 키·값으로 바뀐다. 지금 값이 차례 값의 차례에 없으면(손으로 고친 값) 그 자리에 끼워 보인다.
+- AppKit 폼 쪽: 앱 일반·창과 칸. 껍데기 안 wgpu 쪽: 외형(날씨·앱 하단바)·터미널·코딩 에이전트·캐릭터(테마)·계정·연결 기기·알림·피드백.
 
 ### 움직임 토큰 (`motion.rs`)
 
