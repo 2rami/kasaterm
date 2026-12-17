@@ -5742,6 +5742,8 @@ struct App {
     /// pointless (the user is looking right at it), so we skip the desktop
     /// alert when `window_focused && notify target == active pane`.
     window_focused: bool,
+    /// 창이 통째로 가려졌다(다른 창·다른 Space·내려감). 그동안 배경 애니를 드물게 그린다.
+    window_occluded: bool,
     window_glass: window_glass::WindowGlass,
     /// Pane id → instant a completion notification flashed its header, so the
     /// render pass can pulse it for a beat then let it settle.
@@ -6455,6 +6457,7 @@ impl App {
             theme_light_last: None,
             retheme_queue: HashMap::new(),
             window_focused: true,
+            window_occluded: false,
             window_glass: window_glass::WindowGlass::load(),
             notify_flash: HashMap::new(),
             held_trouble: HashMap::new(),

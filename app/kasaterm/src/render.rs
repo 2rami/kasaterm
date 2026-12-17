@@ -5525,12 +5525,30 @@ impl App {
             // 옛 그림이 안 비친다. 캡처가 걸린 그림도 그 순간의 화면이어야 한다.
             if g.surface_size() == (size.width, size.height)
                 && g.capture_next.is_none()
-                && crate::frame_pace::hold(w, &self.proxy)
+                && crate::frame_pace::hold(w, &self.proxy, self.presence(w))
             {
                 return;
             }
         }
         self.render_frame();
+    }
+
+    /// 사람이 카사텀 앞에 있나 — 손 뗀 배경 애니를 얼마나 촘촘히 그릴지(`frame_pace::Presence`).
+    fn presence(&self, w: &winit::window::Window) -> crate::frame_pace::Presence {
+        use crate::frame_pace::Presence;
+        if self.window_occluded || w.is_minimized() == Some(true) {
+            return Presence::Hidden;
+        }
+        // 맥은 앱 단위로 본다 — 붙은 웹 칸·별도창·설정 창 어느 것이 앞이어도 카사텀 앞이다.
+        #[cfg(target_os = "macos")]
+        let here = objc2::MainThreadMarker::new()
+            .is_none_or(|mtm| objc2_app_kit::NSApplication::sharedApplication(mtm).isActive());
+        #[cfg(not(target_os = "macos"))]
+        let here = w.has_focus()
+            || self.aux.terminals.iter().any(|t| t.window.has_focus())
+            || self.aux.windows.iter().any(|d| d.window.has_focus())
+            || self.settings_window_focused();
+        if here { Presence::Here } else { Presence::Away }
     }
 
     pub(crate) fn render_frame(&mut self) {

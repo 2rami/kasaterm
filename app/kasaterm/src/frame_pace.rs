@@ -18,6 +18,10 @@
 //! 한 장으로 그린다 — 144Hz 화면이면 72장. 바쁜 학생 칸이 여럿이면 그 장들이 손 뗀 동안 메인 스레드의 가장 큰
 //! 몫이었다(0.2.246 표본의 29%가 그리기). 예전 60장 상한은 144/60=2.4 라 한 장이 화면에 두 번·세 번 번갈아 머물러
 //! 끊겨 보였다 — 정확히 두 주기로, Windows 는 DWM 의 vblank 눈금에 붙여 늘 두 번씩 머물게 한다.
+//!
+//! 사람이 카사텀 밖(다른 앱)에 있으면 배경 애니를 30장 안팎으로, 창이 통째로 가려졌으면 4장으로 그린다 — 역시 주기의
+//! 정수배라 한 장이 고르게 머문다. 5K 창 한 장이 GPU fragment 1~5ms 라 손 뗀 60장이 기계 GPU 의 30% 남짓을 먹었고,
+//! 그 사이 옆 화면의 카사브라우저 프레임이 밀렸다(2026-12-17 실측).
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Condvar, Mutex, OnceLock};
 use std::time::{Duration, Instant};
@@ -36,6 +40,19 @@ struct Pace {
     touched: Option<Instant>,
     /// 최근 vblank 시각과 화면 주기. 창이 있는 화면의 주기와 맞을 때만.
     vblank: Option<(Instant, Duration)>,
+    /// 마지막으로 그림을 미룰지 물었을 때 사람이 어디 있었나.
+    presence: Presence,
+}
+
+/// 사람이 지금 카사텀을 보고 있나 — 손 뗀 배경 애니를 얼마나 촘촘히 그릴지가 갈린다.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Presence {
+    /// 카사텀의 어느 창이든 앞에 있다.
+    Here,
+    /// 다른 앱이 앞에 있다. 창은 보일 수 있다(다른 화면).
+    Away,
+    /// 창이 통째로 가려졌거나 내려가 있다.
+    Hidden,
 }
 
 static PACE: Mutex<Pace> = Mutex::new(Pace {
@@ -47,6 +64,7 @@ static PACE: Mutex<Pace> = Mutex::new(Pace {
     unwoken: None,
     touched: None,
     vblank: None,
+    presence: Presence::Here,
 });
 /// 사람이 키를 보낸 칸과 그 시각.
 static TYPED: Mutex<Option<(String, Instant)>> = Mutex::new(None);
@@ -66,6 +84,12 @@ const MAX_HZ: f64 = 240.0;
 
 /// 사람이 손을 뗀 지 이만큼이 지나면 배경 애니를 두 주기에 한 장으로 그린다.
 const CALM_AFTER: Duration = Duration::from_secs(1);
+
+/// 사람이 카사텀 밖에 있을 때 배경 애니 한 장의 간격(30장 안팎). 주기의 정수배로 맞춘다.
+const AWAY_FRAME: Duration = Duration::from_micros(33_333);
+
+/// 창이 가려졌을 때의 간격. 화면엔 안 나가도 격자 옮기기·캡처 대기가 이 장에 얹혀 돈다.
+const HIDDEN_FRAME: Duration = Duration::from_millis(250);
 
 /// 눈금 장은 vblank 바로 뒤에 시작한다 — 한 장(2~5ms)이 다음 vblank 전에 끝나 그 vblank 부터 두 번 머문다.
 const AFTER_VBLANK: Duration = Duration::from_micros(500);
@@ -116,25 +140,37 @@ fn vblank_grid(_interval: Duration) -> Option<(Instant, Duration)> {
     None
 }
 
+/// 손 뗀 배경 애니가 한 장에 머무는 주기 수.
+fn calm_periods(presence: Presence, interval: Duration) -> u32 {
+    let span = match presence {
+        Presence::Here => return 2,
+        Presence::Away => AWAY_FRAME,
+        Presence::Hidden => HIDDEN_FRAME,
+    };
+    ((span.as_secs_f64() / interval.as_secs_f64()).round() as u32).max(2)
+}
+
 /// 직전 장 다음에 그릴 수 있는 가장 이른 시각.
 fn next_due(p: &Pace, last: Instant, now: Instant) -> Instant {
     if p.touched.is_some_and(|at| now.duration_since(at) < CALM_AFTER) {
         return last + p.interval;
     }
+    let n = calm_periods(p.presence, p.interval);
     let Some((vblank, period)) = p.vblank else {
-        return last + p.interval * 2;
+        return last + p.interval * n;
     };
-    // 직전 장에서 한 주기 반 뒤의 첫 눈금 — 직전 장이 눈금 위였으면 정확히 두 주기 뒤다.
-    let earliest = (last + period * 3 / 2).max(vblank);
+    // 직전 장에서 (n - ½) 주기 뒤의 첫 눈금 — 직전 장이 눈금 위였으면 정확히 n 주기 뒤다.
+    let earliest = (last + period.mul_f64(f64::from(n) - 0.5)).max(vblank);
     let periods = ((earliest - vblank).as_secs_f64() / period.as_secs_f64()).ceil();
     vblank + period.mul_f64(periods) + AFTER_VBLANK
 }
 
 /// 이번 그림을 미룰까. `true` 면 부른 쪽은 아무것도 그리지 않고 돌아간다 — 미룬 그림은
 /// 주기 끝에 `UserEvent::Redraw` 로 다시 온다.
-pub(crate) fn hold(window: &Window, proxy: &EventLoopProxy<crate::UserEvent>) -> bool {
+pub(crate) fn hold(window: &Window, proxy: &EventLoopProxy<crate::UserEvent>, presence: Presence) -> bool {
     let now = Instant::now();
     let mut p = PACE.lock().unwrap();
+    p.presence = presence;
     if p.measured.is_none_or(|at| now.duration_since(at) >= REMEASURE) {
         p.interval = refresh_interval(window);
         p.vblank = vblank_grid(p.interval);
@@ -250,4 +286,26 @@ fn spawn_waker(proxy: EventLoopProxy<crate::UserEvent>) {
             }
         })
         .expect("frame-pace thread");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Presence, calm_periods};
+    use std::time::Duration;
+
+    fn hz(rate: f64) -> Duration {
+        Duration::from_secs_f64(1.0 / rate)
+    }
+
+    #[test]
+    fn calm_frames_stay_whole_periods_and_thin_out_when_nobody_looks() {
+        for rate in [60.0, 120.0, 144.0, 240.0] {
+            assert_eq!(calm_periods(Presence::Here, hz(rate)), 2, "{rate}Hz 앞에서는 두 주기 그대로");
+        }
+        assert_eq!(calm_periods(Presence::Away, hz(120.0)), 4, "120Hz 밖이면 30장");
+        assert_eq!(calm_periods(Presence::Away, hz(144.0)), 5);
+        assert_eq!(calm_periods(Presence::Away, hz(60.0)), 2, "60Hz 는 이미 30장");
+        assert_eq!(calm_periods(Presence::Hidden, hz(120.0)), 30, "가려지면 4장");
+        assert_eq!(calm_periods(Presence::Away, hz(30.0)), 2, "두 주기 아래로는 안 줄인다");
+    }
 }

@@ -3786,7 +3786,9 @@ impl ApplicationHandler<UserEvent> for App {
                 self.repaint_all();
                 window.request_redraw();
             }
+            WindowEvent::Occluded(true) => self.window_occluded = true,
             WindowEvent::Occluded(false) => {
+                self.window_occluded = false;
                 self.repaint_all();
                 window.request_redraw();
             }
