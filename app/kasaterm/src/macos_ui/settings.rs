@@ -263,6 +263,8 @@ pub(crate) struct Frame {
     pub query: String,
     pub results: Vec<SettingsCat>,
     pub page: Option<Page>,
+    /// 이 이름의 묶음이 보이게 폼을 내린다(날씨·앱 하단바 칸으로 들어올 때).
+    pub jump: Option<&'static str>,
 }
 
 pub(crate) struct Shell {
@@ -282,6 +284,7 @@ pub(crate) struct Shell {
     focus_field: Option<SettingsInput>,
     keys: Option<Retained<AnyObject>>,
     winit: Weak<Window>,
+    jumped: Option<&'static str>,
 }
 
 impl Shell {
@@ -402,6 +405,7 @@ impl Shell {
             focus_field: None,
             keys,
             winit: Arc::downgrade(window),
+            jumped: None,
         })
     }
 
@@ -549,6 +553,10 @@ impl Shell {
         if frame.query.is_empty() && !self.searching() && self.search.stringValue().length() > 0 {
             self.search.setStringValue(&NSString::from_str(""));
         }
+        let moved = self.history.current != Some(frame.category);
+        if moved {
+            self.form.forget_scroll();
+        }
         if self.history.current != Some(frame.category) {
             if let Some(previous) = self.history.current.filter(|_| !self.history.travelling) {
                 self.history.back.push(previous);
@@ -576,6 +584,10 @@ impl Shell {
                     self.form_on = true;
                 }
                 self.form.show(&page);
+                if let Some(title) = frame.jump.filter(|title| self.jumped != Some(*title)) {
+                    self.form.reveal(title);
+                }
+                self.jumped = frame.jump;
                 if let Some(field) = self.focus_field.take() {
                     if let Some(input) = self.form.field(field) {
                         self.window.makeFirstResponder(Some(&input));
@@ -732,6 +744,15 @@ impl App {
                         }
                     }
                     form::Edit::Text { field, value, commit } => app.native_settings_set_field(field, value.as_deref(), commit),
+                    form::Edit::Focus(field) => {
+                        if app.settings_input != Some(field) {
+                            app.native_settings_focus(field);
+                        }
+                    }
+                    form::Edit::Paint(field, rgb) => {
+                        app.set_palette_edit = crate::theme::hex_str(rgb);
+                        app.apply_color_edit(field);
+                    }
                 });
             }
             Msg::Select(cat) => self.with_settings_window_input(|app| app.native_settings_open_category(cat)).unwrap_or(()),

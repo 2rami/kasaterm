@@ -280,14 +280,18 @@ Windows 는 지금 그리는 띠·단추·색 그대로다.
    `range_row` → `Control::Slider { min, max, value, unit, action: Ramp(|v| …) }`, `text_field` → `Control::Field { field, value, placeholder }`,
    그림 칩 → `Control::Tiles(Vec<(Choice, Art)>)`(`Art` 는 열쇠와 그 열쇠로 PNG·SVG 바이트를 굽는 함수 — 열쇠가 같으면 다시 굽지 않는다),
    그림·제목·단추가 한 줄인 카드 → `Control::Notice`, 단추(하나 또는 여럿) → `Control::Buttons(vec![Button::new(이름, 동작)])`
-   (`.primary()` 시스템 강조색, `.destructive()` 위험 단추, `.enabled(false)` 끔, `.symbol("trash")` SF Symbol 그림 단추 — 이름은 툴팁.
+   (`.primary()` 창의 기본 단추 — 강조색에 Enter 로도 눌린다(macOS 26 은 bezelColor 를 칠하지 않는다), `.destructive()` 위험 단추, `.enabled(false)` 끔, `.symbol("trash")` SF Symbol 그림 단추 — 이름은 툴팁.
    설정 동작이 아닌 클릭 대상은 `Button::target(이름, Target::Category(…)·Paste(…)·AccountUsage(…))` — wgpu 클릭과 같은 처리.
    행 오른쪽에 8 간격, 이름·설명 없는 행이면 왼쪽부터. 리그는 `press:<단추 이름>`).
    여러 칸을 따로 켜는 나눔 → `Control::Toggles(Vec<Choice>)`(누른 칸의 동작 하나), 비밀번호 → `Control::Secret`(가림 글을 값으로 넘기면
    사람이 안 고친 칸은 버퍼에 다시 쓰지 않는다), 여러 줄 글 → `Control::Area { field, value, lines }`, 값을 고르지 않는 동작 목록 →
    `Control::Menu { title, items: Vec<Button> }`, 색 → `Control::Color { rgb, set: Paint(|rgb| …), reset: Option<Button> }`(NSColorWell),
    사용량 막대 → `Control::Meters(Vec<Meter>)`, 큰 그림 → `Control::Picture { art, height }`, wgpu 가 그릴 자리 → `Control::Canvas { id, height }`
-   (`native_settings::paint_canvas` 의 match 에 그 id 한 줄 — 지금 `terminal-sample`). 전폭 부품(Area·Meters·Picture·Canvas)은 행 이름 아래에 선다.
+   (`native_settings::paint_canvas` 의 match 에 그 id 한 줄 — 지금 `terminal-sample`·`appearance-preview`, 그리기는 제 자리 안으로 잘린다).
+   wgpu `dropdown_row(DropdownId)` → `Control::Dropdown(dropdown_items(s, &id))`(고를 것이 클릭 대상 — 날씨 상태처럼 화면만 바꾸는 것도),
+   한 행에 부품 여럿(보이기·색·순서) → `Control::Inline(vec![…])`, 색 입력에 바로 쓰는 색 → `Control::ColorField { rgb, field }`(팔레트 칸처럼
+   동작을 함수 하나로 못 적는 색), 강조색 동그라미 줄 → `Control::Swatches`, 목록 없는 ± 값(배율·글자 크기·바람) → `Control::Nudge { value, down, up }`.
+   전폭 부품(Area·Meters·Picture·Canvas, 칸이 다섯 넘는 Segmented·Toggles)은 행 이름 아래에 선다.
    행 앞 그림 `Row::icon(RowArt::new(그림, 크기).round().template())`, 빨간 설명 `Row::warn()`, 판 아래 글 `Group::footer(…)`·`footer_error(…)`
    (행이 없는 묶음도 제목·아래 글은 선다).
    `Choice::new(이름, 골랐나, 동작)` 은 wgpu 의 `(이름, 골랐나, 동작)` 셋과 같다.
@@ -352,7 +356,10 @@ pub(super) fn appkit_page(s: &Snapshot) -> crate::macos_ui::settings::Page {
   `claude_accounts`(차례·별명)가 wgpu 길과 같은 키·값으로 바뀐다(리그 `settings.json` 에 `claude_accounts` 둘을 미리 넣는다). 「캐릭터」는 `character_user_name`·`claude_persona`.
   「계정」은 `KASATERM_AUTOSETTINGS_ACTION=device-profile`·`device-choice` 와 로그인 전 화면에서 프로필 바꾸기·비밀번호 바꾸기·아이디로 로그인·기존 계정에 연결을 눌러 찍었다.
   `KASATERM_LOGIN_PASTE_PROBE=need_code` 에 `press:붙여넣기` 면 코드가 AppKit 글 칸에 들어가고 터미널에는 안 간다.
-- AppKit 폼 쪽: 앱 일반·창과 칸·터미널·연결 기기·알림·피드백·코딩 에이전트·계정·캐릭터(목록)·캐릭터 테마. 껍데기 안 wgpu 쪽: 외형(날씨·앱 하단바)·캐릭터 한 명 고치기.
+- 「외형」(`native_settings/appearance_appkit.rs`): 미리보기만 wgpu 자리, 강조색 동그라미·직접 고르기, 모서리, 팔레트(견본 타일·다른 팔레트·복제),
+  날씨, 앱 하단바(항목마다 보이기·색·순서), 세부 색 열여섯 칸, 기기 아이콘, 대비·화면 글꼴·배율. 날씨·앱 하단바 칸으로 들어오면 그 묶음 머리로 내린다.
+  다른 쪽으로 바뀌면 맨 위부터, 같은 쪽을 다시 세우면 보던 자리를 문서 안으로 잘라 지킨다.
+- AppKit 폼 쪽: 앱 일반·창과 칸·터미널·외형(날씨·앱 하단바)·연결 기기·알림·피드백·코딩 에이전트·계정·캐릭터(목록)·캐릭터 테마. 껍데기 안 wgpu 쪽: 캐릭터 한 명 고치기.
 
 ### 움직임 토큰 (`motion.rs`)
 

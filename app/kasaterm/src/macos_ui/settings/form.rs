@@ -7,7 +7,7 @@ use std::collections::HashMap;
 
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, NSObjectProtocol, ProtocolObject};
-use objc2::{define_class, msg_send, DefinedClass, MainThreadMarker, MainThreadOnly, Message};
+use objc2::{define_class, msg_send, AnyThread, DefinedClass, MainThreadMarker, MainThreadOnly, Message};
 use objc2_app_kit::{
     NSBox, NSBoxType, NSButton, NSControlSize, NSImageView, NSProgressIndicator, NSProgressIndicatorStyle, NSCellImagePosition, NSColor, NSControl, NSControlStateValueOff,
     NSControlStateValueOn, NSFont, NSImage, NSLayoutAttribute, NSLayoutConstraintOrientation,
@@ -49,6 +49,10 @@ pub(crate) enum Edit {
     /// 글 칸 — `value` 는 사람이 고친 글(안 고쳤으면 `None` — 비밀번호 가림 글을 버퍼에 다시 쓰지 않는다),
     /// `commit` 이면 wgpu 칸 놓기와 같은 마무리(이름·성격 flush, 로그인 코드 제출)까지.
     Text { field: SettingsInput, value: Option<String>, commit: bool },
+    /// 글 칸에 들어갔다 — wgpu 칸을 누를 때와 같이 그 입력을 연다(편집 상태·되돌릴 값).
+    Focus(SettingsInput),
+    /// 색 우물이 그 색 입력에 고른 색.
+    Paint(SettingsInput, [u8; 3]),
 }
 
 fn press(action: &SettingsAction) -> Edit {
@@ -105,7 +109,11 @@ enum Binding {
     Text(Typed, SettingsInput, Retained<TextWatch>),
     Button(Retained<NSButton>, Target),
     Menu(Retained<NSPopUpButton>, Vec<Target>),
+    Dropdown(Retained<NSPopUpButton>, Vec<Target>),
     Color(Retained<NSColorWell>, Paint),
+    ColorField(Retained<NSColorWell>, SettingsInput),
+    Nudge(Retained<NSStepper>, Retained<NSTextField>, Option<SettingsAction>, Option<SettingsAction>),
+    Swatch(Retained<NSButton>, SettingsAction),
     Meters(Vec<(Retained<NSProgressIndicator>, Retained<NSTextField>, Retained<NSTextField>)>),
     Picture(Retained<NSImageView>),
     Notice(NoticeView),
@@ -127,6 +135,10 @@ pub(crate) struct Form {
     images: HashMap<String, Retained<NSImage>>,
     /// wgpu 가 그릴 자리(`Control::Canvas`).
     canvases: Vec<(&'static str, Retained<NSView>)>,
+    /// 묶음 머리(이름, 뷰) — `reveal` 이 그 자리로 내린다.
+    headings: Vec<(String, Retained<NSView>)>,
+    /// 다음에 세울 때 보던 자리를 버린다(다른 쪽으로 바뀌었다).
+    fresh: bool,
 }
 
 define_class!(
@@ -175,6 +187,11 @@ define_class!(
             }
         }
 
+        #[unsafe(method(controlTextDidBeginEditing:))]
+        fn control_began(&self, _notification: &NSNotification) {
+            self.began();
+        }
+
         #[unsafe(method(controlTextDidEndEditing:))]
         fn control_ended(&self, _notification: &NSNotification) {
             self.ended();
@@ -189,6 +206,11 @@ define_class!(
             if let Some(view) = notification.object().and_then(|object| object.downcast::<NSTextView>().ok()) {
                 self.changed(view.string().to_string());
             }
+        }
+
+        #[unsafe(method(textDidBeginEditing:))]
+        fn text_began(&self, _notification: &NSNotification) {
+            self.began();
         }
 
         #[unsafe(method(textDidEndEditing:))]
@@ -214,6 +236,11 @@ impl TextWatch {
 
     fn ended(&self) {
         bus::post(bus::Event { owner: bus::Owner::Settings, tag: self.ivars().tag, kind: bus::Kind::Action });
+    }
+
+    /// 칸에 들어갔다 — 같은 tag 의 부품 번호 1 로 보낸다(`Form::edit` 가 `Edit::Focus` 로 바꾼다).
+    fn began(&self) {
+        bus::post(bus::Event { owner: bus::Owner::Settings, tag: self.ivars().tag | (1 << PART_BITS), kind: bus::Kind::Action });
     }
 }
 
@@ -384,6 +411,8 @@ impl Form {
             tiles: Vec::new(),
             images: HashMap::new(),
             canvases: Vec::new(),
+            headings: Vec::new(),
+            fresh: false,
         }
     }
 
@@ -463,11 +492,24 @@ impl Form {
             }
             Binding::Stepper(control, _, actions) => press(actions.get(usize::try_from(control.integerValue()).ok()?)?),
             Binding::Slider(control, _, ramp) => press(&(ramp.0)(control.doubleValue().round() as u32)),
+            Binding::Text(_, field, _) if part == 1 => Edit::Focus(*field),
             Binding::Text(typed, field, watch) => {
                 let value = watch.ivars().dirty.replace(false).then(|| typed.value());
                 Edit::Text { field: *field, value, commit: true }
             }
+            Binding::ColorField(well, field) => Edit::Paint(*field, srgb(&well.color())?),
+            Binding::Nudge(stepper, _, down, up) => {
+                let value = stepper.integerValue();
+                stepper.setIntegerValue(1);
+                match value {
+                    0 => press(down.as_ref()?),
+                    2 => press(up.as_ref()?),
+                    _ => return None,
+                }
+            }
+            Binding::Swatch(_, action) => press(action),
             Binding::Button(_, target) => Edit::Press(target.clone()),
+            Binding::Dropdown(control, targets) => Edit::Press(targets.get(usize::try_from(control.indexOfSelectedItem()).ok()?)?.clone()),
             Binding::Menu(control, targets) => {
                 // 끌어내림 목록의 0번은 단추 글이다.
                 let index = usize::try_from(control.indexOfSelectedItem()).ok()?.checked_sub(1)?;
@@ -481,13 +523,14 @@ impl Form {
 
     fn rebuild(&mut self) {
         let mtm = MainThreadMarker::from(&*self.scroll);
-        // 다시 세울 때만 보던 자리를 지킨다. 처음엔 시스템이 제목줄 아래로 띄운 자리(음수 원점)를 그대로 둔다.
-        let origin = self.scroll.documentView().map(|_| self.scroll.contentView().bounds().origin);
+        // 같은 쪽을 다시 세울 때만 보던 자리를 지킨다. 처음엔 시스템이 제목줄 아래로 띄운 자리(음수 원점)를 그대로 둔다.
+        let origin = self.scroll.documentView().filter(|_| !std::mem::take(&mut self.fresh)).map(|_| self.scroll.contentView().bounds().origin);
         self.bindings.clear();
         self.labels.clear();
         self.controls.clear();
         self.targets.clear();
         self.canvases.clear();
+        self.headings.clear();
         self.generation = (self.generation + 1) & ((1 << (64 - SLOT_BITS)) - 1);
         self.tiles.clear();
         let document = FlippedView::new(mtm);
@@ -500,7 +543,9 @@ impl Form {
         let groups = self.page.groups.clone();
         for group in &groups {
             if let Some(title) = &group.title {
-                column.add(&label(mtm, title, 13.0, true, false), gap, false);
+                let heading = label(mtm, title, 13.0, true, false);
+                column.add(&heading, gap, false);
+                self.headings.push((title.clone(), Retained::into_super(Retained::into_super(heading))));
                 gap = 8.0;
             }
             if group.rows.is_empty() {
@@ -544,10 +589,27 @@ impl Form {
         document.trailingAnchor().constraintEqualToAnchor(&clip.trailingAnchor()).setActive(true);
         document.topAnchor().constraintEqualToAnchor(&clip.topAnchor()).setActive(true);
         self.scroll.layoutSubtreeIfNeeded();
-        if let Some(origin) = origin {
-            clip.scrollToPoint(NSPoint::new(0.0, origin.y));
-            self.scroll.reflectScrolledClipView(&clip);
+        match origin {
+            Some(origin) => self.scroll_to(origin.y),
+            None => self.scroll_to(f64::NEG_INFINITY),
         }
+    }
+
+    /// 다음에 세울 때는 맨 위부터 — 다른 쪽으로 바뀌었다. 보던 자리를 남기면 짧은 쪽이 텅 비어 보였다.
+    pub(crate) fn forget_scroll(&mut self) {
+        self.fresh = true;
+        self.scroll_to(f64::NEG_INFINITY);
+    }
+
+    /// 문서 안으로 잘라 그 자리로 — 위끝은 제목줄 아래로 띄운 자리(음수), 아래끝은 문서 끝이 보이는 자리.
+    fn scroll_to(&self, y: f64) {
+        let clip = self.scroll.contentView();
+        let Some(document) = self.scroll.documentView() else { return };
+        self.scroll.layoutSubtreeIfNeeded();
+        let top = -self.scroll.contentInsets().top;
+        let bottom = (document.frame().size.height - clip.bounds().size.height).max(top);
+        clip.scrollToPoint(NSPoint::new(0.0, y.clamp(top, bottom)));
+        self.scroll.reflectScrolledClipView(&clip);
     }
 
     fn bind(&mut self, binding: Binding) -> usize {
@@ -576,11 +638,8 @@ impl Form {
     /// `press:<행>` · `pick:<행>=<고를 것>` · `type:<행>=<글>` · `slide:<행>=<값>` · `scroll:<px>`.
     pub(crate) fn rig(&self, verb: &str, rest: &str) -> bool {
         if verb == "scroll" {
-            let clip = self.scroll.contentView();
             let by: f64 = rest.parse().unwrap_or(0.0);
-            let y = clip.bounds().origin.y + by;
-            clip.scrollToPoint(NSPoint::new(0.0, y));
-            self.scroll.reflectScrolledClipView(&clip);
+            self.scroll_to(self.scroll.contentView().bounds().origin.y + by);
             return true;
         }
         let (row, value) = rest.split_once('=').unwrap_or((rest, ""));
@@ -654,6 +713,16 @@ impl Form {
             _ => return false,
         }
         true
+    }
+
+    /// 그 이름의 묶음 머리가 맨 위에 오게 내린다.
+    pub(crate) fn reveal(&self, title: &str) {
+        let Some(heading) = self.headings.iter().find(|(name, _)| name == title).map(|(_, view)| view.clone()) else { return };
+        let clip = self.scroll.contentView();
+        self.scroll.layoutSubtreeIfNeeded();
+        let inset = self.scroll.contentInsets().top;
+        let _ = clip;
+        self.scroll_to(heading.frame().origin.y - inset - 8.0);
     }
 
     /// 폼을 한 화면 아래로 — 투어가 긴 쪽을 찍는다. 더 내려갈 데가 없으면 `false`.
@@ -900,7 +969,11 @@ impl Form {
                 if let Some(cell) = input.cell() {
                     cell.setScrollable(true);
                 }
+                // 한 줄 글 칸은 240 으로 같은 폭 — 비밀 칸은 그대로 두면 이름 옆부터 끝까지 늘어나 아이디 칸과 폭이 달랐다.
                 input.widthAnchor().constraintGreaterThanOrEqualToConstant(240.0).setActive(true);
+                let width = input.widthAnchor().constraintEqualToConstant(240.0);
+                width.setPriority(750.0);
+                width.setActive(true);
                 let slot = self.bindings.len() + 1;
                 let watch = TextWatch::new(mtm, self.tag(slot));
                 unsafe { input.setDelegate(Some(ProtocolObject::from_ref(&*watch))) };
@@ -934,6 +1007,25 @@ impl Form {
                 }
                 Retained::into_super(line)
             }
+            Control::Dropdown(items) => {
+                let popup = NSPopUpButton::initWithFrame_pullsDown(NSPopUpButton::alloc(mtm), NSRect::ZERO, false);
+                for (label, _, _) in items {
+                    popup.addItemWithTitle(&text(label));
+                }
+                popup.selectItemAtIndex(items.iter().position(|(_, on, _)| *on).map_or(-1, |i| i as isize));
+                let tag = self.bind(Binding::Dropdown(popup.clone(), items.iter().map(|(_, _, target)| target.clone()).collect()));
+                self.wire(&popup, tag);
+                Retained::into_super(Retained::into_super(Retained::into_super(popup)))
+            }
+            Control::Inline(parts) => {
+                let line = stack(mtm, false, 8.0);
+                line.setAlignment(NSLayoutAttribute::CenterY);
+                for part in parts {
+                    let view = self.control_view(mtm, part);
+                    line.addArrangedSubview(&view);
+                }
+                Retained::into_super(line)
+            }
             Control::Menu { title, items } => {
                 let popup = NSPopUpButton::initWithFrame_pullsDown(NSPopUpButton::alloc(mtm), NSRect::ZERO, true);
                 popup.addItemWithTitle(&text(title));
@@ -953,6 +1045,8 @@ impl Form {
             Control::Color { rgb, set, reset } => {
                 let well = NSColorWell::new(mtm);
                 well.setColor(&color(*rgb));
+                // 색 패널을 끄는 동안 움직임마다 설정을 쓰지 않게 — 손을 뗄 때 한 번.
+                well.setContinuous(false);
                 well.widthAnchor().constraintEqualToConstant(44.0).setActive(true);
                 well.heightAnchor().constraintEqualToConstant(24.0).setActive(true);
                 let tag = self.bind(Binding::Color(well.clone(), *set));
@@ -964,6 +1058,53 @@ impl Form {
                     let view = self.button_view(mtm, reset);
                     pair.addArrangedSubview(&view);
                 }
+                Retained::into_super(pair)
+            }
+            Control::ColorField { rgb, field } => {
+                let well = NSColorWell::new(mtm);
+                well.setColor(&color(*rgb));
+                // 색 패널을 끄는 동안 움직임마다 설정을 쓰지 않게 — 손을 뗄 때 한 번.
+                well.setContinuous(false);
+                well.widthAnchor().constraintEqualToConstant(44.0).setActive(true);
+                well.heightAnchor().constraintEqualToConstant(24.0).setActive(true);
+                let tag = self.bind(Binding::ColorField(well.clone(), *field));
+                self.wire(&well, tag);
+                Retained::into_super(Retained::into_super(well))
+            }
+            Control::Swatches(swatches) => {
+                let line = stack(mtm, false, 6.0);
+                line.setAlignment(NSLayoutAttribute::CenterY);
+                for (choice, rgb) in swatches {
+                    let image = swatch_image(*rgb, choice.on);
+                    let view = match &image {
+                        Some(image) => unsafe { NSButton::buttonWithImage_target_action(image, None, None, mtm) },
+                        None => unsafe { NSButton::buttonWithTitle_target_action(&text(&choice.label), None, None, mtm) },
+                    };
+                    view.setBordered(false);
+                    view.setToolTip(Some(&text(&choice.label)));
+                    let row = std::mem::replace(&mut self.row, choice.label.clone());
+                    let tag = self.bind(Binding::Swatch(view.clone(), choice.action.clone()));
+                    self.wire(&view, tag);
+                    self.row = row;
+                    line.addArrangedSubview(&view);
+                }
+                Retained::into_super(line)
+            }
+            Control::Nudge { value, down, up } => {
+                let shown = label(mtm, value, 13.0, false, false);
+                shown.setAlignment(objc2_app_kit::NSTextAlignment::Right);
+                let stepper = NSStepper::new(mtm);
+                stepper.setMinValue(0.0);
+                stepper.setMaxValue(2.0);
+                stepper.setIncrement(1.0);
+                stepper.setValueWraps(false);
+                stepper.setIntegerValue(1);
+                let tag = self.bind(Binding::Nudge(stepper.clone(), shown.clone(), down.clone(), up.clone()));
+                self.wire(&stepper, tag);
+                let pair = stack(mtm, false, 6.0);
+                pair.setAlignment(NSLayoutAttribute::CenterY);
+                pair.addArrangedSubview(&shown);
+                pair.addArrangedSubview(&stepper);
                 Retained::into_super(pair)
             }
             Control::Meters(meters) => {
@@ -1202,101 +1343,8 @@ impl Form {
         let mut pictures = pictures.into_iter();
         let mut bindings = self.bindings.iter_mut();
         let mut tiles = self.tiles.iter();
-        let next_button = |bindings: &mut std::slice::IterMut<'_, Binding>, button: &Button| {
-            if let Some(Binding::Button(view, press)) = bindings.next() {
-                style_button(view, button);
-                *press = button.press.clone();
-            }
-        };
         for control in &controls {
-            match control {
-                Control::Canvas { .. } => continue,
-                Control::Buttons(buttons) => {
-                    for button in buttons {
-                        next_button(&mut bindings, button);
-                    }
-                    continue;
-                }
-                Control::Tiles(choices) => {
-                    for (choice, _) in choices {
-                        if let Some(Binding::Button(_, press)) = bindings.next() {
-                            *press = Target::Setting(choice.action.clone());
-                        }
-                        if let Some(frame) = tiles.next() {
-                            paint_tile(frame, choice.on);
-                        }
-                    }
-                    continue;
-                }
-                _ => {}
-            }
-            let Some(binding) = bindings.next() else { return };
-            match (control, binding) {
-                (Control::Switch { on, toggle }, Binding::Switch(switch, was, action)) => {
-                    switch.setState(if *on { NSControlStateValueOn } else { NSControlStateValueOff });
-                    *was = *on;
-                    *action = toggle.clone();
-                }
-                (Control::Popup(choices), Binding::Popup(popup, actions)) => {
-                    popup.selectItemAtIndex(choices.iter().position(|c| c.on).map_or(-1, |i| i as isize));
-                    *actions = choices.iter().map(|c| c.action.clone()).collect();
-                }
-                (Control::Segmented(choices), Binding::Segmented(segmented, actions)) => {
-                    segmented.setSelectedSegment(choices.iter().position(|c| c.on).map_or(-1, |i| i as isize));
-                    *actions = choices.iter().map(|c| c.action.clone()).collect();
-                }
-                (Control::Toggles(choices), Binding::Toggles(segmented, on, actions)) => {
-                    for (index, choice) in choices.iter().enumerate() {
-                        segmented.setSelected_forSegment(choice.on, index as isize);
-                    }
-                    *on = choices.iter().map(|c| c.on).collect();
-                    *actions = choices.iter().map(|c| c.action.clone()).collect();
-                }
-                (Control::Stepper(choices), Binding::Stepper(stepper, shown, actions)) => {
-                    let selected = choices.iter().position(|c| c.on).unwrap_or(0);
-                    stepper.setIntegerValue(selected as isize);
-                    shown.setStringValue(&text(choices.get(selected).map_or("", |c| c.label.as_str())));
-                    *actions = choices.iter().map(|c| c.action.clone()).collect();
-                }
-                (Control::Slider { value, unit, .. }, Binding::Slider(slider, shown, _)) => {
-                    slider.setDoubleValue(*value as f64);
-                    shown.setStringValue(&NSString::from_str(&format!("{value}{unit}")));
-                }
-                (Control::Field { value, .. } | Control::Secret { value, .. } | Control::Area { value, .. }, Binding::Text(typed, _, watch)) => {
-                    // 쓰는 중인 칸과 사람이 고친 칸은 건드리지 않는다 — 가림 글로 덮으면 친 비밀번호가 사라진다.
-                    if !typed.editing() && !watch.ivars().dirty.get() && typed.value() != *value {
-                        typed.set(value);
-                    }
-                }
-                (Control::Menu { items, .. }, Binding::Menu(popup, targets)) => {
-                    for (index, item) in items.iter().enumerate() {
-                        if let Some(entry) = popup.itemAtIndex(index as isize + 1) {
-                            entry.setEnabled(item.enabled);
-                        }
-                    }
-                    *targets = items.iter().map(|item| item.press.clone()).collect();
-                }
-                (Control::Color { rgb, set, reset }, Binding::Color(well, paint)) => {
-                    if srgb(&well.color()) != Some(*rgb) {
-                        well.setColor(&color(*rgb));
-                    }
-                    *paint = *set;
-                    if let Some(reset) = reset {
-                        next_button(&mut bindings, reset);
-                    }
-                }
-                (Control::Meters(meters), Binding::Meters(parts)) => {
-                    for (meter, (bar, name, detail)) in meters.iter().zip(parts.iter()) {
-                        paint_meter(bar, name, detail, meter);
-                    }
-                }
-                (Control::Picture { .. }, Binding::Picture(view)) => {
-                    if let Some(image) = pictures.next().flatten() {
-                        view.setImage(Some(&image));
-                    }
-                }
-                _ => {}
-            }
+            refresh_control(control, &mut bindings, &mut tiles, &mut pictures);
         }
     }
 
@@ -1392,6 +1440,139 @@ fn fade_in(view: &NSView, response: f32) {
     objc2_app_kit::NSAnimationContext::runAnimationGroup(&block);
 }
 
+/// 부품 하나의 새 값을 그 부품(들)에 옮긴다 — 세울 때와 같은 차례로 `bindings` 를 먹는다.
+/// 쓰는 중인 글 칸과 사람이 고친 글 칸은 건드리지 않는다 — 가림 글로 덮으면 친 비밀번호가 사라진다.
+fn refresh_control(
+    control: &Control,
+    bindings: &mut std::slice::IterMut<'_, Binding>,
+    tiles: &mut std::slice::Iter<'_, Retained<NSBox>>,
+    pictures: &mut std::vec::IntoIter<Option<Retained<NSImage>>>,
+) {
+    fn button(bindings: &mut std::slice::IterMut<'_, Binding>, button: &Button) {
+        if let Some(Binding::Button(view, press)) = bindings.next() {
+            style_button(view, button);
+            *press = button.press.clone();
+        }
+    }
+    match control {
+        Control::Canvas { .. } => return,
+        Control::Buttons(buttons) => {
+            buttons.iter().for_each(|b| button(bindings, b));
+            return;
+        }
+        Control::Inline(parts) => {
+            for part in parts {
+                refresh_control(part, bindings, tiles, pictures);
+            }
+            return;
+        }
+        Control::Swatches(swatches) => {
+            for (choice, rgb) in swatches {
+                if let Some(Binding::Swatch(view, action)) = bindings.next() {
+                    if let Some(image) = swatch_image(*rgb, choice.on) {
+                        view.setImage(Some(&image));
+                    }
+                    *action = choice.action.clone();
+                }
+            }
+            return;
+        }
+        Control::Tiles(choices) => {
+            for (choice, _) in choices {
+                if let Some(Binding::Button(_, press)) = bindings.next() {
+                    *press = Target::Setting(choice.action.clone());
+                }
+                if let Some(frame) = tiles.next() {
+                    paint_tile(frame, choice.on);
+                }
+            }
+            return;
+        }
+        _ => {}
+    }
+    let Some(binding) = bindings.next() else { return };
+    match (control, binding) {
+        (Control::Switch { on, toggle }, Binding::Switch(switch, was, action)) => {
+            switch.setState(if *on { NSControlStateValueOn } else { NSControlStateValueOff });
+            *was = *on;
+            *action = toggle.clone();
+        }
+        (Control::Popup(choices), Binding::Popup(popup, actions)) => {
+            popup.selectItemAtIndex(choices.iter().position(|c| c.on).map_or(-1, |i| i as isize));
+            *actions = choices.iter().map(|c| c.action.clone()).collect();
+        }
+        (Control::Dropdown(items), Binding::Dropdown(popup, targets)) => {
+            popup.selectItemAtIndex(items.iter().position(|(_, on, _)| *on).map_or(-1, |i| i as isize));
+            *targets = items.iter().map(|(_, _, target)| target.clone()).collect();
+        }
+        (Control::Segmented(choices), Binding::Segmented(segmented, actions)) => {
+            segmented.setSelectedSegment(choices.iter().position(|c| c.on).map_or(-1, |i| i as isize));
+            *actions = choices.iter().map(|c| c.action.clone()).collect();
+        }
+        (Control::Toggles(choices), Binding::Toggles(segmented, on, actions)) => {
+            for (index, choice) in choices.iter().enumerate() {
+                segmented.setSelected_forSegment(choice.on, index as isize);
+            }
+            *on = choices.iter().map(|c| c.on).collect();
+            *actions = choices.iter().map(|c| c.action.clone()).collect();
+        }
+        (Control::Stepper(choices), Binding::Stepper(stepper, shown, actions)) => {
+            let selected = choices.iter().position(|c| c.on).unwrap_or(0);
+            stepper.setIntegerValue(selected as isize);
+            shown.setStringValue(&text(choices.get(selected).map_or("", |c| c.label.as_str())));
+            *actions = choices.iter().map(|c| c.action.clone()).collect();
+        }
+        (Control::Slider { value, unit, .. }, Binding::Slider(slider, shown, _)) => {
+            slider.setDoubleValue(*value as f64);
+            shown.setStringValue(&NSString::from_str(&format!("{value}{unit}")));
+        }
+        (Control::Field { value, .. } | Control::Secret { value, .. } | Control::Area { value, .. }, Binding::Text(typed, _, watch)) => {
+            if !typed.editing() && !watch.ivars().dirty.get() && typed.value() != *value {
+                typed.set(value);
+            }
+        }
+        (Control::Menu { items, .. }, Binding::Menu(popup, targets)) => {
+            for (index, item) in items.iter().enumerate() {
+                if let Some(entry) = popup.itemAtIndex(index as isize + 1) {
+                    entry.setEnabled(item.enabled);
+                }
+            }
+            *targets = items.iter().map(|item| item.press.clone()).collect();
+        }
+        (Control::Color { rgb, set, reset }, Binding::Color(well, paint)) => {
+            if srgb(&well.color()) != Some(*rgb) {
+                well.setColor(&color(*rgb));
+            }
+            *paint = *set;
+            if let Some(reset) = reset {
+                button(bindings, reset);
+            }
+        }
+        (Control::ColorField { rgb, field }, Binding::ColorField(well, bound)) => {
+            if srgb(&well.color()) != Some(*rgb) {
+                well.setColor(&color(*rgb));
+            }
+            *bound = *field;
+        }
+        (Control::Nudge { value, down, up }, Binding::Nudge(_, shown, bound_down, bound_up)) => {
+            shown.setStringValue(&text(value));
+            *bound_down = down.clone();
+            *bound_up = up.clone();
+        }
+        (Control::Meters(meters), Binding::Meters(parts)) => {
+            for (meter, (bar, name, detail)) in meters.iter().zip(parts.iter()) {
+                paint_meter(bar, name, detail, meter);
+            }
+        }
+        (Control::Picture { .. }, Binding::Picture(view)) => {
+            if let Some(image) = pictures.next().flatten() {
+                view.setImage(Some(&image));
+            }
+        }
+        _ => {}
+    }
+}
+
 /// 비워 둔 자리가 한 번이라도 섰나 — 폼이 내려갈 때 wgpu 를 다시 그리게 할지 정한다(`Shell` 의 스크롤 알림).
 pub(crate) static CANVAS_ON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
@@ -1403,6 +1584,30 @@ fn srgb(value: &NSColor) -> Option<[u8; 3]> {
     let value = value.colorUsingColorSpace(&NSColorSpace::sRGBColorSpace())?;
     let byte = |c: f64| (c.clamp(0.0, 1.0) * 255.0).round() as u8;
     Some([byte(value.redComponent()), byte(value.greenComponent()), byte(value.blueComponent())])
+}
+
+/// 동그란 색 견본(22pt, 2배 그림). 고른 것은 바깥에 같은 색 테를, 안에 흰 점을 둔다 — 시스템 설정의 강조색 줄과 같은 꼴.
+fn swatch_image(rgb: [u8; 3], selected: bool) -> Option<Retained<NSImage>> {
+    const SIZE: u32 = 44;
+    let mut pixels = image::RgbaImage::new(SIZE, SIZE);
+    let center = SIZE as f32 / 2.0;
+    let cover = |distance: f32, radius: f32| (radius - distance + 0.5).clamp(0.0, 1.0);
+    for (x, y, pixel) in pixels.enumerate_pixels_mut() {
+        let d = ((x as f32 + 0.5 - center).powi(2) + (y as f32 + 0.5 - center).powi(2)).sqrt();
+        let (fill_radius, ring) = if selected { (15.0, Some((19.0, 21.0))) } else { (17.0, None) };
+        let mut alpha = cover(d, fill_radius);
+        if let Some((inner, outer)) = ring {
+            alpha = alpha.max(cover(d, outer) * (1.0 - cover(d, inner)));
+        }
+        let dot = if selected { cover(d, 4.0) } else { 0.0 };
+        let mix = |c: u8| ((c as f32) * (1.0 - dot) + 255.0 * dot).round() as u8;
+        *pixel = image::Rgba([mix(rgb[0]), mix(rgb[1]), mix(rgb[2]), (alpha * 255.0).round() as u8]);
+    }
+    let mut png = std::io::Cursor::new(Vec::new());
+    pixels.write_to(&mut png, image::ImageFormat::Png).ok()?;
+    let image = NSImage::initWithData(NSImage::alloc(), &objc2_foundation::NSData::with_bytes(png.get_ref()))?;
+    image.setSize(NSSize::new(22.0, 22.0));
+    Some(image)
 }
 
 fn meter_head(mtm: MainThreadMarker, meter: &Meter) -> (Retained<NSView>, Retained<NSTextField>, Retained<NSTextField>) {
@@ -1434,7 +1639,9 @@ fn paint_meter(bar: &NSProgressIndicator, name: &NSTextField, detail: &NSTextFie
 fn style_button(view: &NSButton, button: &Button) {
     view.setEnabled(button.enabled);
     view.setHasDestructiveAction(button.style == ButtonStyle::Destructive);
-    view.setBezelColor(if button.style == ButtonStyle::Primary { Some(NSColor::controlAccentColor()) } else { None }.as_deref());
+    // 주 단추는 창의 기본 단추(Enter)로 — macOS 26 은 bezelColor 를 안 칠해 회색으로 남았고, 기본 단추만 강조색으로 선다.
+    let enter = if button.style == ButtonStyle::Primary && button.symbol.is_none() { "\r" } else { "" };
+    view.setKeyEquivalent(&NSString::from_str(enter));
 }
 
 fn paint_tile(frame: &NSBox, selected: bool) {
@@ -1460,6 +1667,8 @@ fn same_shape(a: &Page, b: &Page) -> bool {
             None => String::new(),
             Some(Control::Switch { .. }) => "switch".into(),
             Some(Control::Popup(c)) => format!("popup{}", names(c)),
+            Some(Control::Dropdown(items)) => format!("dropdown{}", items.iter().map(|(l, _, _)| l.as_str()).collect::<Vec<_>>().join("\u{1f}")),
+            Some(Control::Inline(parts)) => format!("inline[{}]", parts.iter().map(|p| kind(Some(p))).collect::<Vec<_>>().join("|")),
             Some(Control::Segmented(c)) => format!("segmented{}", names(c)),
             Some(Control::Toggles(c)) => format!("toggles{}", names(c)),
             Some(Control::Stepper(c)) => format!("stepper{}", names(c)),
@@ -1470,6 +1679,9 @@ fn same_shape(a: &Page, b: &Page) -> bool {
             Some(Control::Buttons(b)) => format!("buttons{}", buttons(b)),
             Some(Control::Menu { title, items }) => format!("menu{title}{}", buttons(items)),
             Some(Control::Color { reset, .. }) => format!("color{}", reset.as_ref().map(|b| b.title.as_str()).unwrap_or_default()),
+            Some(Control::ColorField { field, .. }) => format!("colorfield{field:?}"),
+            Some(Control::Swatches(w)) => format!("swatches{}", w.iter().map(|(c, _)| c.label.as_str()).collect::<Vec<_>>().join("\u{1f}")),
+            Some(Control::Nudge { .. }) => "nudge".into(),
             Some(Control::Meters(m)) => format!("meters{}", m.len()),
             Some(Control::Picture { height, .. }) => format!("picture{height}"),
             Some(Control::Canvas { id, height }) => format!("canvas{id}{height}"),

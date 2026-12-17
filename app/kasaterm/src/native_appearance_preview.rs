@@ -176,6 +176,19 @@ fn paint_shell(
     CTL_H + 8.0 + height + 10.0 + buttons
 }
 
+/// 맥 AppKit 외형 폼이 비워 둔 자리(`appearance-preview`) — 머리(이름·셸 열기)와 셸 칸만. 터미널 바탕·글자 색은 폼의 「세부 색」이 맡는다.
+pub(super) fn paint_slot(g: &mut gpu::GpuRenderer, s: &Snapshot, hits: &mut Vec<Hit>, (x, y, w, h): Rect) {
+    let shell = &s.appearance_shell;
+    let label = if shell.running { "셸 닫기" } else { "셸 열기" };
+    let target = if shell.running { Target::ClosePreviewShell } else { Target::PreviewShell };
+    let width = crate::native_controls::button_width(g, &crate::native_strings::text(label), CTL_H, false);
+    button(g, s, hits, (x + (w - width).max(0.0), y, width.min(w), CTL_H), label, target, false);
+    let shown = fit(g, "미리보기", (w - width - 14.0).max(0.0), 12.0, true);
+    draw_text(g, x, y + 8.0, &shown, 12.0, theme::text(), true);
+    let top = y + CTL_H + 8.0;
+    paint_shell_panel(g, s, hits, (x, top, w, (h - CTL_H - 8.0).max(0.0)), "셸을 열고 입력을 테스트하세요");
+}
+
 /// 실제 셸 칸 — 고른 테마의 터미널 색 그대로 그린다. 누르면 셸에 초점이 간다. `idle` 은 셸이 아직 없을 때의 안내.
 pub(super) fn paint_shell_panel(g: &mut gpu::GpuRenderer, s: &Snapshot, hits: &mut Vec<Hit>, pane: Rect, idle: &str) {
     let shell = &s.appearance_shell;

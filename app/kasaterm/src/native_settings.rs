@@ -27,6 +27,8 @@ mod notifications_appkit;
 #[cfg(target_os = "macos")]
 mod terminal_appkit;
 #[cfg(target_os = "macos")]
+mod appearance_appkit;
+#[cfg(target_os = "macos")]
 mod window_panes_appkit;
 #[cfg(target_os = "macos")]
 mod agents_appkit;
@@ -1710,7 +1712,7 @@ impl App {
         self.settings_scene.invalidate_hits();
     }
 
-    fn native_settings_focus(&mut self, field: SettingsInput) {
+    pub(crate) fn native_settings_focus(&mut self, field: SettingsInput) {
         if self.settings_input != Some(field) {
             crate::lineedit::forget(&settings_field_id(field));
             self.native_settings_blur();
@@ -3246,7 +3248,15 @@ pub(crate) fn paint(g: &mut gpu::GpuRenderer, snapshot: &Snapshot) -> PaintOutpu
         if snapshot.appkit_body {
             let mut output = PaintOutput::blank(ah);
             for &(id, rect, clip) in &snapshot.appkit_canvases {
-                g.push_clip(clip.0, clip.1, clip.2, clip.3);
+                // 제 자리와 폼의 보이는 칸이 겹치는 곳에만 — 넘치면 이웃 행 위에 그려졌다.
+                let left = rect.0.max(clip.0);
+                let top = rect.1.max(clip.1);
+                let right = (rect.0 + rect.2).min(clip.0 + clip.2);
+                let bottom = (rect.1 + rect.3).min(clip.1 + clip.3);
+                if right <= left || bottom <= top {
+                    continue;
+                }
+                g.push_clip(left, top, right - left, bottom - top);
                 paint_canvas(g, snapshot, &mut output.hits, id, rect);
                 g.pop_clip();
             }
@@ -7008,13 +7018,16 @@ pub(crate) fn appkit_frame(s: &Snapshot) -> crate::macos_ui::settings::Frame {
         query: s.query.clone(),
         results,
         page: appkit_page(s),
+        jump: appearance_appkit::jump(s),
     }
 }
 
 /// AppKit 폼이 비워 둔 자리에 그 그림을 그린다(`Control::Canvas`). 쪽이 새 그림 자리를 쓰면 여기 한 줄을 더한다.
-fn paint_canvas(g: &mut gpu::GpuRenderer, s: &Snapshot, _hits: &mut Vec<Hit>, id: &str, (x, y, w, _h): Rect) {
+fn paint_canvas(g: &mut gpu::GpuRenderer, s: &Snapshot, hits: &mut Vec<Hit>, id: &str, (x, y, w, h): Rect) {
     let _layer = theme::settings_layer(theme::settings_card());
     match id {
+        // 외형 쪽 터미널 미리보기 — 누르면 미리보기 셸이 열리고 키도 받는다.
+        "appearance-preview" => appearance_preview::paint_slot(g, s, hits, (x, y, w, h)),
         // 글꼴 견본 — 터미널 바탕·글자색으로 헷갈리는 글자와 한글을 그 셀 치수로 그린다.
         "terminal-sample" => {
             let mut y = y;
@@ -7032,6 +7045,7 @@ pub(crate) fn appkit_page(s: &Snapshot) -> Option<crate::macos_ui::settings::Pag
     let mut page = match s.cat {
         SettingsCat::General => general::appkit_page(s),
         SettingsCat::Terminal | SettingsCat::Shell => terminal_appkit::appkit_page(s),
+        SettingsCat::Appearance | SettingsCat::Weather | SettingsCat::Statusbar => appearance_appkit::appkit_page(s),
         SettingsCat::WindowPanes => window_panes_appkit::appkit_page(s),
         SettingsCat::Notifications => notifications_appkit::appkit_page(s),
         SettingsCat::Feedback => feedback_appkit::appkit_page(s),

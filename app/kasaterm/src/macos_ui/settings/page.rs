@@ -61,6 +61,10 @@ pub(crate) enum Control {
     Switch { on: bool, toggle: SettingsAction },
     /// NSPopUpButton — 하나를 고르는 목록. 열 개가 넘어도 한 줄이다.
     Popup(Vec<Choice>),
+    /// 고를 것이 클릭 대상인 목록 — wgpu `dropdown_row(DropdownId)` 의 `dropdown_items(s, &id)` 를 그대로 넣는다(날씨 상태처럼 화면만 바꾸는 것도).
+    Dropdown(Vec<(String, bool, Target)>),
+    /// 한 행 오른쪽에 부품 여럿을 8 간격으로(보이기 스위치·색·순서 화살표 같은 것). 전폭 부품·타일·카드는 넣지 않는다.
+    Inline(Vec<Control>),
     /// NSSegmentedControl — 둘·셋처럼 한눈에 다 보이는 고르기.
     Segmented(Vec<Choice>),
     /// 여러 칸을 따로 켜고 끄는 NSSegmentedControl — 칸마다 켜짐은 `Choice.on`, 누른 칸의 동작 하나를 적용한다.
@@ -81,6 +85,13 @@ pub(crate) enum Control {
     Menu { title: String, items: Vec<Button> },
     /// NSColorWell — 고른 색을 `set` 으로 동작으로 바꾼다. `reset` 은 옆에 서는 단추(「팔레트 기본」 같은 것).
     Color { rgb: [u8; 3], set: Paint, reset: Option<Button> },
+    /// NSColorWell — 고른 색을 그 색 입력(`PaletteHex`·`StatusbarHex` 같은 것)에 wgpu 색 고르기와 같은 길로 넣는다.
+    /// 칸마다 동작을 함수 하나로 못 적는 색(팔레트 열여섯 칸)에 쓴다.
+    ColorField { rgb: [u8; 3], field: SettingsInput },
+    /// 동그란 색 견본 줄(강조색) — 고른 것에 테를 두른다. 이름은 툴팁.
+    Swatches(Vec<(Choice, [u8; 3])>),
+    /// 값 이름과 NSStepper — 목록 없이 한 칸씩 내리고 올리는 값(화면 배율·글자 크기). 끝이면 그쪽 동작을 `None` 으로.
+    Nudge { value: String, down: Option<SettingsAction>, up: Option<SettingsAction> },
     /// 사용량 막대들 — 행 이름 아래 전폭.
     Meters(Vec<Meter>),
     /// 큰 그림 한 장 — 행 이름 아래 전폭 가운데, 높이 `height`.
@@ -96,7 +107,12 @@ pub(crate) enum Control {
 impl Control {
     /// 행 이름 아래 전폭으로 서는 부품.
     pub(super) fn wide(&self) -> bool {
-        matches!(self, Self::Area { .. } | Self::Meters(_) | Self::Picture { .. } | Self::Canvas { .. })
+        match self {
+            Self::Area { .. } | Self::Meters(_) | Self::Picture { .. } | Self::Canvas { .. } => true,
+            // 칸이 많은 나눔은 이름 옆에서 글이 잘렸다 — 이름 아래 전폭으로.
+            Self::Segmented(choices) | Self::Toggles(choices) => choices.len() > 4,
+            _ => false,
+        }
     }
 }
 
