@@ -1168,13 +1168,16 @@ class NachoFixtureTests(unittest.TestCase):
 class RealRepoTests(unittest.TestCase):
     def test_capabilities_match_the_updaters_in_this_repo(self):
         caps = fp.capabilities(REPO)
-        self.assertEqual(caps["macos"]["channels"], ["stable", "preview"])
+        self.assertIn("stable", caps["macos"]["channels"])
         self.assertEqual(caps["macos"]["feed"], fp.MAC_FEED)
         ci = caps["macos"]["ci_identity"]
         self.assertEqual((ci["authority"], ci["team"], ci["notarized"]), ("kasaterm-ci", None, False))
         win = (REPO / "app/kasaterm/src/win_sparkle.rs").read_text()
         self.assertIn(caps["macos"]["ed_public_key"], win)
-        self.assertEqual(caps["windows"]["channels"], ["stable", "preview"])
+        # 앱은 채널 고르기를 걷고 안정판 피드만 읽는다(2026-12-17) — 자동 줄 판은 승격으로 거기에 실린다.
+        self.assertEqual(caps["windows"]["channels"], ["stable"])
+        self.assertEqual(caps["windows"]["updater"], "winsparkle")
+        self.assertIs(caps["stable_promotion"], True)
         self.assertFalse(caps["ios"]["hotpatch"])
 
     def test_tunnel_ports_match_machines_rs(self):
@@ -2023,6 +2026,17 @@ class PreviewReleaseTests(LocalFixture):
         self.assertEqual(plan["feed"]["stable"], str(self.feed))
         self.assertIs(self.preview_plan()["promote"], False)
         self.assertIs(self.plan(promote=True)["promote"], False)
+
+    def test_promoted_preview_carries_apps_that_read_only_the_stable_feeds(self):
+        (self.work / "app/kasaterm/src/macos_sparkle.rs").write_text(f'const STABLE: &str = "{fp.MAC_FEED}";\n')
+        (self.work / "app/kasaterm/src/win_sparkle.rs").write_text(f'const STABLE: &str = "{common.WIN_FEED}";\n')
+        self.head = self.commit("stable feeds only")
+        sh(self.work, "git", "push", "-q", "origin", "main")
+        self.assertTrue(any("채널 preview" in e for e in self.preview_plan(preview_windows=True)["errors"]))
+        self.stable_promotion_support()
+        plan = self.preview_plan(promote=True, preview_windows=True)
+        self.assertEqual((plan["errors"], plan["platforms"], plan["promote"]), ([], ["macos", "windows"], True))
+        self.assertEqual(self.preview_plan(promote=True)["platforms"], ["macos"], "정책이 허가하지 않으면 Windows 를 싣지 않는다")
 
     def test_promoted_preview_finishes_only_when_the_release_and_stable_feed_are_official(self):
         self.stable_promotion_support()

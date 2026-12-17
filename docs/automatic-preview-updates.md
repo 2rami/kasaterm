@@ -228,7 +228,8 @@ python3 -m tools.release.auto --state-dir /절대/상태폴더 install \
 `enable` 은 정책의 `platforms` 를 `["macos","windows"]` 로 봉인한다. 그 전에 봉인한 `["macos"]` 정책은 그대로 유효하고 mac 만
 낸다 — 코드가 주인이 허가한 범위를 넓히지 않는다. Windows 를 싣으려면 controller 에서 `enable` 을 다시 친다(같은 인자, 정책 revision 이
 오른다). 진행 중인 계획은 옛 정책 해시에 묶여 있으니 `status` 의 `queue.active` 가 비었을 때 친다. 계획은 정책이 허가하고 그 커밋의
-Windows 앱이 preview 피드를 알 때만(`win_sparkle.rs` 에 `appcast-win-preview.xml`) Windows 를 싣는다.
+Windows 앱이 preview 피드를 알 때(`win_sparkle.rs` 에 `appcast-win-preview.xml`), 또는 승격 판이고 그 앱에 안정판 피드를 읽는 업데이터가
+있을 때 Windows 를 싣는다. 앱이 채널 고르기를 걷고 안정판 피드만 읽게 된 v0.2.336 은 이 조건이 옛 것이라 Windows 없이 나갔다.
 
 ```sh
 python3 -m tools.release.auto --state-dir /절대/상태폴더 status

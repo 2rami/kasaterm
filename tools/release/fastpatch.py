@@ -306,12 +306,16 @@ def make_plan(repo, remote="origin", branch="main", channel="stable", feed=None,
     if not log:
         errors.append("지난 릴리스 뒤로 포함할 커밋이 없다")
     caps = capabilities(repo)
-    if channel not in caps["macos"]["channels"]:
+    # 승격 판은 같은 항목이 안정판 피드에도 실린다 — 그 커밋의 앱이 preview 피드를 몰라도 안정판 피드만 읽으면 받는다
+    # (2026-12-17 앱이 채널 고르기를 걷고 안정판 피드만 읽게 되자 Windows 가 v0.2.336 에서 빠졌다).
+    promoted = bool(promote and channel == "preview" and caps["stable_promotion"])
+    if channel not in caps["macos"]["channels"] and not promoted:
         errors.append(f"채널 {channel} 은 이 앱의 업데이터에 없다 — 있는 것: {', '.join(caps['macos']['channels'])}")
     platforms = (["macos", "windows"] if kinds["native"] else []) + (["ios"] if kinds["mobile"] else [])
     # preview 의 Windows 는 허가(정책)가 있고 그 커밋의 앱이 preview 피드를 알 때만 싣는다 — 모르는 앱을 preview 피드에
     # 올리면 설치한 기기가 안정판 피드로 돌아가 버린다.
-    preview_desktop = ["macos"] + (["windows"] if preview_windows and "preview" in caps["windows"]["channels"] else [])
+    windows_reads = "preview" in caps["windows"]["channels"] or (promoted and caps["windows"]["updater"])
+    preview_desktop = ["macos"] + (["windows"] if preview_windows and windows_reads else [])
     desktop = (preview_desktop if kinds["native"] else []) if channel == "preview" else [p for p in platforms if p != "ios"]
     if not desktop:
         blocks.append("데스크톱에 게시할 변경이 없다 — iOS 는 설치 링크(mobile/tool/adhoc.sh)로 따로 간다")
@@ -343,7 +347,6 @@ def make_plan(repo, remote="origin", branch="main", channel="stable", feed=None,
         scope_rows.append({**d, **seen, "state": state, "why": why, "how": how_to_apply(seen),
                            "checked_at_ms": now_ms() if seen["reachable"] else None})
     in_scope = [d for d in scope_rows if d["state"] in ("update", "current")]
-    promoted = bool(promote and channel == "preview" and caps["stable_promotion"])
     controller = controller if controller is not None else nacho.local_machine_id()
     if not controller:
         blocks.append("이 기기의 machine_id 가 없다 — 승인 소비 기기를 댈 수 없다")
