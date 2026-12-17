@@ -7221,7 +7221,9 @@ impl ApplicationHandler<UserEvent> for App {
                 self.paste_from_menu();
             } else if self.copy_menu_item.as_ref().map(|m| m.id()) == Some(&ev.id) {
                 if self.settings_window_focused() {
-                    self.with_settings_window_input(Self::native_settings_copy_selection);
+                    if !self.settings_native_edit(false) {
+                        self.with_settings_window_input(Self::native_settings_copy_selection);
+                    }
                     continue;
                 }
                 // Cmd+C: webview 우선 copy: 위임 → 안 먹으면 터미널 선택영역 복사.

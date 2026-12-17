@@ -36,6 +36,9 @@ impl Input {
 }
 
 pub(crate) struct SettingsWindow {
+    /// 맥 AppKit 껍데기. 창보다 먼저 놓아 위임자를 끊는다.
+    #[cfg(target_os = "macos")]
+    shell: Option<crate::macos_ui::settings::Shell>,
     pub(crate) gpu: gpu::GpuRenderer,
     window: Arc<Window>,
     input: Input,
@@ -129,6 +132,8 @@ impl App {
             };
             window.set_ime_allowed(cfg!(not(target_os = "macos")));
             self.settings_window = Some(SettingsWindow {
+                #[cfg(target_os = "macos")]
+                shell: crate::macos_ui::settings::Shell::install(&window),
                 gpu,
                 window,
                 input: Input::default(),
@@ -165,6 +170,29 @@ impl App {
         true
     }
 
+    #[cfg(target_os = "macos")]
+    pub(crate) fn mac_settings_shell(&mut self) -> Option<&mut crate::macos_ui::settings::Shell> {
+        self.settings_window.as_mut()?.shell.as_mut()
+    }
+
+    fn settings_shell_on(&self) -> bool {
+        #[cfg(target_os = "macos")]
+        return self.settings_window.as_ref().is_some_and(|view| view.shell.is_some());
+        #[cfg(not(target_os = "macos"))]
+        false
+    }
+
+    /// 맥 AppKit 글 칸이 글자를 받는 중이면 메뉴의 복사·붙여넣기를 그 칸에 넘긴다. 넘겼으면 `true`.
+    /// ⌘C·⌘V 는 앱 메뉴의 자체 항목이라 그냥 두면 wgpu 설정 입력이 가로챈다.
+    pub(crate) fn settings_native_edit(&mut self, paste: bool) -> bool {
+        #[cfg(target_os = "macos")]
+        if self.mac_settings_shell().is_some_and(|shell| shell.editing_text()) {
+            return if paste { crate::macos_open::send_paste_action() } else { crate::macos_open::send_copy_action() };
+        }
+        let _ = paste;
+        false
+    }
+
     pub(crate) fn settings_window_handle(&self) -> Option<&Window> {
         self.settings_window
             .as_ref()
@@ -182,6 +210,18 @@ impl App {
     }
 
     pub(crate) fn capture_settings_window(&mut self, path: String) {
+        // GPU 프레임에는 AppKit 부품이 안 찍힌다 — 껍데기가 있으면 창 서버로 이 창을 찍는다.
+        #[cfg(target_os = "macos")]
+        if let Some(number) = self.mac_settings_shell().map(|shell| shell.window_number()) {
+            match crate::proc::command("/usr/sbin/screencapture")
+                .args(["-x", "-o", "-l", &number.to_string(), &path])
+                .status()
+            {
+                Ok(status) if status.success() => eprintln!("[settings] captured window {number} → {path}"),
+                other => eprintln!("[settings] window capture failed: {other:?}"),
+            }
+            return;
+        }
         if let Some(view) = self.settings_window.as_mut() {
             view.gpu.capture_next = Some(path);
             view.window.request_redraw();
@@ -306,6 +346,22 @@ impl App {
         true
     }
 
+    /// AppKit 껍데기에서 ⌘F 는 사이드바 검색 칸으로 간다 — wgpu 검색 칸은 그리지 않는다.
+    fn settings_shell_find(&mut self, event: &winit::event::KeyEvent) -> bool {
+        #[cfg(target_os = "macos")]
+        if event.state == ElementState::Pressed
+            && self.modifiers.super_key()
+            && matches!(&event.logical_key, Key::Character(key) if key.eq_ignore_ascii_case("f"))
+        {
+            if let Some(shell) = self.mac_settings_shell() {
+                shell.focus_search();
+                return true;
+            }
+        }
+        let _ = event;
+        false
+    }
+
     pub(crate) fn settings_account_confirm(&self) -> bool {
         self.account_switch_confirm
             .as_ref()
@@ -377,6 +433,7 @@ impl App {
                 let (x, y) = view.cursor(scale);
                 view.weather.mouse_down = state == ElementState::Pressed;
                 if cfg!(target_os = "macos")
+                    && !self.settings_shell_on()
                     && state == ElementState::Pressed
                     && (0.0..32.0).contains(&(y * self.ui_zoom))
                 {
@@ -423,6 +480,7 @@ impl App {
                             || Shortcut::CloseTab.matches(event.physical_key, app.modifiers))
                     {
                         app.close_settings_window();
+                    } else if app.settings_shell_find(&event) {
                     } else if app.settings_account_confirm() {
                         if event.state == ElementState::Pressed && !event.repeat {
                             if let Key::Named(NamedKey::Escape | NamedKey::Enter) =
@@ -478,14 +536,32 @@ impl App {
         } else {
             0.0
         };
+        #[cfg(target_os = "macos")]
+        let body = view.shell.as_ref().map(|shell| {
+            let zoom = f64::from(self.ui_zoom);
+            let (x, y, bw, bh) = shell.body();
+            ((x / zoom) as f32, (y / zoom) as f32, (bw / zoom) as f32, (bh / zoom) as f32)
+        });
+        #[cfg(not(target_os = "macos"))]
+        let body: Option<crate::native_settings::Rect> = None;
         self.drain_home_account_toasts();
         let Some(snapshot) = self
             .with_settings_window_input(|app| {
-                app.native_settings_snapshot((0.0, 0.0, w, h), cursor, caret_on, titlebar)
+                app.native_settings_snapshot(body.unwrap_or((0.0, 0.0, w, h)), cursor, caret_on, if body.is_some() { 0.0 } else { titlebar })
             })
             .flatten()
         else {
             return;
+        };
+        #[cfg(target_os = "macos")]
+        let (snapshot, appkit) = {
+            let mut snapshot = snapshot;
+            let appkit = body.map(|_| crate::native_settings::appkit_frame(&snapshot));
+            if let Some(frame) = appkit.as_ref() {
+                snapshot.appkit_shell = true;
+                snapshot.appkit_body = frame.page.is_some();
+            }
+            (snapshot, appkit)
         };
 
         let view = self.settings_window.as_mut().unwrap();
@@ -527,6 +603,10 @@ impl App {
         crate::macos_ui::tooltip::sync(&view.window, g);
         if g.atlas_needs_another_frame() {
             view.window.request_redraw();
+        }
+        #[cfg(target_os = "macos")]
+        if let (Some(frame), Some(shell)) = (appkit, view.shell.as_mut()) {
+            shell.sync(frame);
         }
         self.finish_native_settings_paint(output);
     }

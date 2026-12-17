@@ -64,6 +64,7 @@
 - `macos_ui/` — 맥 본창에 AppKit 부품을 얹는 공통 바탕(`docs/design.md` B 「공통 바탕」): `host`(본창 NSWindow·winit 뷰·좌표), `bus`(타깃-액션 → `UserEvent::MacUi` → `App::mac_ui_event`), `focus`(초점 되돌리기), `look`(NSAppearance·tint), `capture`(창 서버 캡처 리그), `menu`·`menus`(메뉴 기술 → NSMenu, 항목별 할 일), `app_menus`(그리는 메뉴의 열림 상태 → NSMenu), `tooltip`(툴팁 자리 → 시스템 툴팁).
 - `macos_ui/toolbar.rs` — 맥 본창 통합 툴바: 단추 묶음·툴팁, 띠 높이 → `title_h()`, AppKit 이 놓은 단추 자리(`App::mac_toolbar_rect`), 탭 위 배치의 띠 돌려보내기(`docs/design.md` B 「창 크롬·사이드바 재질」).
 - `macos_ui/material.rs` — 맥 본창 뒤 시스템 재질(NSVisualEffectView)과 투명도 줄이기 판정. 칸 밖 팔레트 색의 불투명도는 `window_glass::MATERIAL_TINT`.
+- `macos_ui/settings.rs` — 맥 설정 창의 AppKit 껍데기: winit 뷰 위에 덮은 분할 뷰(사이드바 검색·쪽 목록 `settings/sidebar.rs`, 제목줄 뒤로·앞으로·쪽 이름), 본문 자리(`Shell::body`)를 wgpu 페인터에 넘기고 AppKit 폼 쪽은 `settings/form.rs` 의 쪽 선언 틀(`Page`·`Group`·`Row`·`Control`)로 세운다. 쪽 선언은 `native_settings/<쪽>.rs` 의 `appkit_page`, 이벤트는 `App::mac_settings_event`.
 - `win_notify.rs` — Windows 알림센터 토스트(HKCU AUMID 등록·COM 활성화기 → `UserEvent::NotifyFocus`)와 작업표시줄 배지(`set_taskbar_badge`). `chrome::notify_desktop` 이 OS 토스트로 보내고, OS가 막으면 자체 배너로 우회하지 않는다.
 - `account_brand.rs` — 실제 이메일 도메인으로 계정의 Gmail·NAVER·Sionic 표지를 고르는 공통 판정과 네이티브 그리기. 설정·계정 팝오버·상태줄이 같은 폭과 자산을 쓴다.
 - `render/status_bar/accounts.rs` — 제공된 사용량 창만 폭에 맞춰 표시하는 계정 칩. `statusbar/devices.rs`는 기기 연결·버전·업데이트 판과 기기마다 지금 Claude 계정·막힌 사유 줄(`device_accounts.rs`가 그 기기 `/settings/values` 계정 칸을 팝오버가 열린 동안만 읽는다), `statusbar/usage.rs`는 실행별 사용량 상세, `statusbar/notes.rs`는 폰 종과 같은 학생 쪽지 판(이 기기와 붙은 기기의 안 읽은 것 · 읽음·지움은 쪽지가 사는 기기에)을 그린다.

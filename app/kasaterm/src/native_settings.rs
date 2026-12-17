@@ -43,6 +43,13 @@ fn content_column_with_max(ax:f32,aw:f32,nav_w:f32,max:f32)->(f32,f32) {
     let width=available.min(max);
     (ax+nav_w+gap+gutter+((available-width)*0.5).floor(),width)
 }
+/// AppKit 껍데기의 본문 열 — 사이드바는 본문 자리 밖이라 좌우 24 만 둔다.
+fn shell_content_column(x: f32, width: f32, max: f32) -> (f32, f32) {
+    let available = (width - 48.0).max(0.0);
+    let column = available.min(max);
+    (x + 24.0 + ((available - column) * 0.5).floor(), column)
+}
+
 fn appearance_content_column(x: f32, width: f32, nav: f32) -> (f32, f32) {
     let max = if width >= 1440.0 { 1120.0 } else { CONTENT_MAX_W };
     content_column_with_max(x, width, nav, max)
@@ -849,6 +856,25 @@ pub(crate) struct PaintOutput {
     pub(crate) preview_shell_size: Option<(u16, u16)>,
 }
 
+impl PaintOutput {
+    /// AppKit 폼이 본문을 그리는 쪽 — 페인터는 바탕만 깔고 받을 자리도 없다.
+    fn blank(view_h: f32) -> Self {
+        let _ = take_paint_feedback();
+        Self {
+            hits: Vec::new(),
+            dropdown_scroll_max: 0.0,
+            content_h: view_h,
+            view_h,
+            caret_rect: None,
+            multiline_layouts: Vec::new(),
+            motion_preview_visible: false,
+            weather_preview: None,
+            appearance_scroll: None,
+            preview_shell_size: None,
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 pub(crate) struct VisualRow {
     pub(crate) start: usize,
@@ -914,6 +940,10 @@ fn take_paint_feedback() -> PaintFeedback {
 }
 
 pub(crate) struct Snapshot {
+    /// 맥 AppKit 껍데기가 사이드바·검색·제목을 쥐고 있다 — 페인터는 `area` 의 본문만 그린다.
+    pub(crate) appkit_shell: bool,
+    /// 이 쪽은 AppKit 폼이 본문을 그린다 — 페인터는 바탕만 깐다.
+    pub(crate) appkit_body: bool,
     pub(crate) titlebar: f32,
     general_update: crate::version::UpdatePolicy,
     login_item: crate::app_general::LoginItem,
@@ -1167,6 +1197,9 @@ impl App {
             self.pump_autosettings_scroll();
             self.pump_autosettings_tour();
         }
+        // 창을 닫고 다시 여는 걸음도 있어 창이 없을 때도 돈다.
+        #[cfg(target_os = "macos")]
+        self.pump_autosettings_appkit();
         if self.settings_scene_live() && self.settings_scene.dynamic_refresh_due() {
             self.refresh_native_settings_dynamic_cache();
             self.chrome_dirty = true;
@@ -1197,6 +1230,8 @@ impl App {
             })
             .unwrap_or_else(theme::cursor);
         let mut snapshot = Snapshot {
+            appkit_shell: false,
+            appkit_body: false,
             titlebar,
             general_update: cache.general_update,
             login_item: cache.login_item,
@@ -1465,12 +1500,7 @@ impl App {
             Some(Target::WeatherPhase(phase)) => self.settings_scene.weather_phase = phase,
             Some(Target::DropdownDismiss) => {}
             Some(Target::NavigationScroll(_)) => {}
-            Some(Target::Category(cat)) => {
-                self.native_settings_blur();
-                self.device_account.hide();
-                self.settings_scene.set_category(cat);
-                self.refresh_native_settings_media_cache();
-            }
+            Some(Target::Category(cat)) => self.native_settings_open_category(cat),
             Some(Target::Range(setting, initial)) => {
                 self.native_settings_blur();
                 if let Some(hit) = hit {
@@ -1532,6 +1562,27 @@ impl App {
         true
     }
 
+    pub(crate) fn native_settings_open_category(&mut self, cat: SettingsCat) {
+        self.native_settings_blur();
+        self.device_account.hide();
+        self.settings_scene.set_category(cat);
+        self.refresh_native_settings_media_cache();
+        self.chrome_dirty = true;
+    }
+
+    /// 시스템 IME 로 받은 글 칸 값을 그 입력의 버퍼에 통째로 쓴다(맥 AppKit 폼). 저장은 글자 넣기와 같은 길이다.
+    #[cfg(target_os = "macos")]
+    pub(crate) fn native_settings_set_field(&mut self, field: SettingsInput, value: &str) {
+        if let Some((buffer, caret)) = field_buffer(self, field) {
+            if buffer.as_str() == value {
+                return;
+            }
+            buffer.clear();
+            *caret = 0;
+        }
+        self.native_settings_insert_into(field, value);
+    }
+
     fn native_settings_open_accent(&mut self, preset: Option<&str>) {
         if self.settings_input != Some(SettingsInput::AccentHex) {
             self.native_settings_focus(SettingsInput::AccentHex);
@@ -1588,7 +1639,7 @@ impl App {
         ended || was_range
     }
 
-    fn native_settings_apply(&mut self, action: SettingsAction) {
+    pub(crate) fn native_settings_apply(&mut self, action: SettingsAction) {
         let refresh = action_refreshes_cache(&action);
         let accounts = matches!(
             action,
@@ -3033,7 +3084,7 @@ fn search_text(value: &str) -> String {
     value.nfc().filter(|ch| !ch.is_whitespace()).flat_map(char::to_lowercase).collect()
 }
 
-fn matching_categories(query: &str) -> Vec<SettingsCat> {
+pub(crate) fn matching_categories(query: &str) -> Vec<SettingsCat> {
     if query.trim().is_empty() { return SettingsCat::nav().to_vec(); }
     let children = if crate::lite_mode() { &[][..] } else { &SettingsCat::APPEARANCE_SECTIONS };
     let mut result: Vec<_> = SettingsCat::nav().iter().chain(children).copied()
@@ -3049,7 +3100,7 @@ fn matching_categories(query: &str) -> Vec<SettingsCat> {
     result
 }
 
-fn active_navigation_category(nav: &[SettingsCat], current: SettingsCat) -> SettingsCat {
+pub(crate) fn active_navigation_category(nav: &[SettingsCat], current: SettingsCat) -> SettingsCat {
     if nav.contains(&current) { current } else { current.navigation_parent() }
 }
 
@@ -3135,110 +3186,54 @@ pub(crate) fn paint(g: &mut gpu::GpuRenderer, snapshot: &Snapshot) -> PaintOutpu
     }
     let (outer_x, outer_y, outer_w, outer_h) = snapshot.area;
     let (ax, ay, aw, ah) = snapshot.area;
-    let nav_w = if aw < 600.0 { 0.0 } else if aw < 760.0 { 154.0 } else { 208.0 };
-    let compact = nav_w == 0.0;
+    let nav_w = if snapshot.appkit_shell || aw < 600.0 { 0.0 } else if aw < 760.0 { 154.0 } else { 208.0 };
+    let compact = !snapshot.appkit_shell && nav_w == 0.0;
     let mut hits = Vec::new();
     let mut caret_rect = None;
 
     let appearance = snapshot.cat.navigation_parent() == SettingsCat::Appearance;
     // 모든 칸이 같은 판이다. 외형·날씨만 파란 판을 쓰던 때는 옆 목록을 오갈 때마다 바탕색이 바뀌었다(2026-12-01).
     let [canvas, nav_fill, body_fill] = [theme::settings_canvas(), theme::settings_nav(), theme::settings_body()];
-    g.rect(outer_x, outer_y, outer_w, outer_h, canvas);
-    g.rect(ax, ay, aw, ah, body_fill);
-    if !compact {
+    if snapshot.appkit_shell {
+        // 본문 자리만 받아도 바탕은 창 전체에 깐다 — AppKit 사이드바 유리와 제목줄 뒤로 같은 바탕이 비친다.
+        g.rect(0.0, 0.0, ax + aw, ay + ah, body_fill);
+        if snapshot.appkit_body {
+            return PaintOutput::blank(ah);
+        }
+    } else {
+        g.rect(outer_x, outer_y, outer_w, outer_h, canvas);
+        g.rect(ax, ay, aw, ah, body_fill);
+    }
+    if !compact && !snapshot.appkit_shell {
         // 옆 목록은 본문 바탕 위에 뜬 판이다 — 경계선 한 줄로 가르던 때보다 묶음 카드와 같은 말로 읽힌다.
         let panel = (ax + 6.0, ay + 6.0, nav_w - 8.0, (ah - 12.0).max(0.0));
         let radius = theme::radius_md() * 1.2;
         round_rect(g, panel.0, panel.1, panel.2, panel.3, radius, nav_fill);
         g.round_rect_stroke(panel.0, panel.1, panel.2, panel.3, radius, 1.0, theme::with_alpha(theme::border(), 90));
     }
-    let nav_layer = theme::settings_layer(if compact { body_fill } else { nav_fill });
-    draw_text(g, ax + 20.0, ay + snapshot.titlebar + 18.0, "설정", 13.0, theme::text(), true);
-    let search = (ax + 12.0, ay + snapshot.titlebar + 44.0, if compact { aw - 24.0 } else { nav_w - 24.0 }, CTL_H);
-    let search_width = search.2 - if snapshot.query.is_empty() { 0.0 } else { CTL_H + 4.0 };
-    text_field(g, snapshot, &mut hits, &mut caret_rect, search.0, search.1, search_width, "",
-        &snapshot.query, SettingsInput::Search, snapshot.settings_caret, false);
-    if !snapshot.query.is_empty() {
-        mini_icon_button(g, snapshot, &mut hits, (search.0 + search.2 - CTL_H, search.1, CTL_H, CTL_H),
-            "x", "검색 지우기", Target::ClearSearch);
-    }
-    let nav = matching_categories(&snapshot.query);
-    let mut navigation = navigation_layout((ax, ay + snapshot.titlebar, aw, ah - snapshot.titlebar), nav_w, nav.len().max(1));
-    if !snapshot.query.trim().is_empty() {
-        navigation.groups = false;
-        navigation.content_height = nav.len().div_ceil(navigation.columns) as f32 * navigation.row_step;
-    }
-    let navigation_max = (navigation.content_height - navigation.viewport.3).max(0.0);
-    let navigation_scroll = snapshot.navigation_scroll.clamp(0.0, navigation_max);
-    register(&mut hits, Target::NavigationScroll(navigation_max.ceil() as u32), navigation.viewport, HitCursor::Arrow);
-    g.push_clip(navigation.viewport.0, navigation.viewport.1, navigation.viewport.2, navigation.viewport.3);
-    let active = active_navigation_category(&nav, snapshot.cat);
-    for (index, &cat) in nav.iter().enumerate() {
-        let rect = navigation_row(&navigation, index, navigation_scroll);
-        let (mut label, icon, _) = category_meta(cat);
-        if compact {
-            label = match cat {
-                SettingsCat::Statusbar => "하단바",
-                SettingsCat::Claude => "코딩",
-                SettingsCat::General => "일반",
-                SettingsCat::Machines => "기기",
-                _ => label,
-            };
-        }
-        let selected = cat == active;
-        let hover = contains(navigation.viewport, snapshot.cursor) && contains(rect, snapshot.cursor);
-        // 색은 아이콘 판이 말하고, 고른 줄은 무채색 판과 굵은 글자로만 가른다 — 강조색 테까지 두르면
-        // 색 판 옆에서 두 색이 다퉜다.
-        if selected || hover {
-            round_rect(g, rect.0, rect.1, rect.2, rect.3, theme::radius_md(),
-                if selected { theme::surface_active() } else { theme::surface_hover() });
-        }
-        let tile = (rect.3 - 10.0).clamp(16.0, 22.0);
-        let tile_x = rect.0 + 6.0;
-        let tile_y = rect.1 + (rect.3 - tile) / 2.0;
-        round_rect(g, tile_x, tile_y, tile, tile, nav_tile_radius(tile), theme::settings_tile(category_tile(cat)));
-        let glyph = (tile * 0.64).round();
-        g.queue_icon(icon, tile_x + (tile - glyph) / 2.0, tile_y + (tile - glyph) / 2.0, glyph, [255, 255, 255, 255]);
-        let label_x = tile_x + tile + 9.0;
-        let label = fit(g, label, (rect.0 + rect.2 - label_x - 8.0).max(0.0), 12.0, selected);
-        draw_text(
-            g,
-            label_x,
-            rect.1 + (rect.3 - 12.0) / 2.0 - 1.0,
-            &label,
-            12.0,
-            if selected {
-                theme::text()
-            } else {
-                theme::text_dim()
-            },
-            selected,
-        );
-        register_clipped(g, &mut hits, Target::Category(cat), rect, HitCursor::Pointer);
-        g.hover_pointer |= hover;
-    }
-    if nav.is_empty() {
-        let message = fit(g, "검색 결과 없음", (navigation.viewport.2 - 24.0).max(0.0), 11.0, false);
-        draw_text(g, ax + 20.0, navigation.viewport.1 + 8.0, &message, 11.0, theme::text_dim(), false);
-    }
-    g.pop_clip();
-    paint_scroll_affordance(g, navigation.viewport.0, navigation.viewport.1,
-        navigation.viewport.2, navigation.viewport.3, navigation.content_height, navigation_scroll,
-        (navigation.row_step - navigation.row_height).max(0.0), theme::bg());
-
-    drop(nav_layer);
+    let navigation = (!snapshot.appkit_shell).then(|| paint_navigation(g, snapshot, &mut hits, &mut caret_rect, nav_w,
+        theme::settings_layer(if compact { body_fill } else { nav_fill })));
     let _body_layer = theme::settings_layer(body_fill);
 
-    let (content_x, content_w) = if appearance {
+    let (content_x, content_w) = if snapshot.appkit_shell {
+        shell_content_column(ax, aw, if appearance && aw >= 1240.0 { 1120.0 } else { CONTENT_MAX_W })
+    } else if appearance {
         appearance_content_column(ax, aw, nav_w)
     } else {
         content_column(ax, aw, nav_w)
     };
-    let (title, _, _) = category_meta(if appearance { SettingsCat::Appearance } else { snapshot.cat });
-    let title_y = if compact { navigation.viewport.1 + navigation.viewport.3 + 12.0 } else { ay + 24.0 + snapshot.titlebar };
-    draw_text(g, content_x, title_y, title, 24.0, theme::text(), true);
-
-    let mut body_top = if compact { title_y + 32.0 } else { ay + HEADER_H + 14.0 + snapshot.titlebar };
+    let mut body_top = if let Some(navigation) = navigation.as_ref().filter(|_| compact) {
+        let title_y = navigation.viewport.1 + navigation.viewport.3 + 12.0;
+        draw_text(g, content_x, title_y, category_title(if appearance { SettingsCat::Appearance } else { snapshot.cat }), 24.0, theme::text(), true);
+        title_y + 32.0
+    } else if snapshot.appkit_shell {
+        // 쪽 이름은 AppKit 제목줄이 말한다.
+        ay + 8.0
+    } else {
+        let title_y = ay + 24.0 + snapshot.titlebar;
+        draw_text(g, content_x, title_y, category_title(if appearance { SettingsCat::Appearance } else { snapshot.cat }), 24.0, theme::text(), true);
+        ay + HEADER_H + 14.0 + snapshot.titlebar
+    };
     let input_footer = snapshot.input.is_some_and(|field| !matches!(field,
         SettingsInput::Search | SettingsInput::MachineLabel | SettingsInput::MachineAddress | SettingsInput::LoginCode | SettingsInput::AccentHex)
         && !device_account::owns(field));
@@ -3420,6 +3415,93 @@ pub(crate) fn paint(g: &mut gpu::GpuRenderer, snapshot: &Snapshot) -> PaintOutpu
         appearance_scroll,
         preview_shell_size: feedback.preview_shell_size,
     }
+}
+
+/// 옆 목록 — 「설정」 머리, 검색 칸, 묶음과 쪽 줄. 맥 AppKit 껍데기에서는 사이드바가 대신한다.
+fn paint_navigation(
+    g: &mut gpu::GpuRenderer,
+    snapshot: &Snapshot,
+    hits: &mut Vec<Hit>,
+    caret_rect: &mut Option<Rect>,
+    nav_w: f32,
+    _layer: theme::SettingsLayer,
+) -> NavigationLayout {
+    let (ax, ay, aw, ah) = snapshot.area;
+    let compact = nav_w == 0.0;
+    draw_text(g, ax + 20.0, ay + snapshot.titlebar + 18.0, "설정", 13.0, theme::text(), true);
+    let search = (ax + 12.0, ay + snapshot.titlebar + 44.0, if compact { aw - 24.0 } else { nav_w - 24.0 }, CTL_H);
+    let search_width = search.2 - if snapshot.query.is_empty() { 0.0 } else { CTL_H + 4.0 };
+    text_field(g, snapshot, hits, caret_rect, search.0, search.1, search_width, "",
+        &snapshot.query, SettingsInput::Search, snapshot.settings_caret, false);
+    if !snapshot.query.is_empty() {
+        mini_icon_button(g, snapshot, hits, (search.0 + search.2 - CTL_H, search.1, CTL_H, CTL_H),
+            "x", "검색 지우기", Target::ClearSearch);
+    }
+    let nav = matching_categories(&snapshot.query);
+    let mut navigation = navigation_layout((ax, ay + snapshot.titlebar, aw, ah - snapshot.titlebar), nav_w, nav.len().max(1));
+    if !snapshot.query.trim().is_empty() {
+        navigation.groups = false;
+        navigation.content_height = nav.len().div_ceil(navigation.columns) as f32 * navigation.row_step;
+    }
+    let navigation_max = (navigation.content_height - navigation.viewport.3).max(0.0);
+    let navigation_scroll = snapshot.navigation_scroll.clamp(0.0, navigation_max);
+    register(hits, Target::NavigationScroll(navigation_max.ceil() as u32), navigation.viewport, HitCursor::Arrow);
+    g.push_clip(navigation.viewport.0, navigation.viewport.1, navigation.viewport.2, navigation.viewport.3);
+    let active = active_navigation_category(&nav, snapshot.cat);
+    for (index, &cat) in nav.iter().enumerate() {
+        let rect = navigation_row(&navigation, index, navigation_scroll);
+        let (mut label, icon, _) = category_meta(cat);
+        if compact {
+            label = match cat {
+                SettingsCat::Statusbar => "하단바",
+                SettingsCat::Claude => "코딩",
+                SettingsCat::General => "일반",
+                SettingsCat::Machines => "기기",
+                _ => label,
+            };
+        }
+        let selected = cat == active;
+        let hover = contains(navigation.viewport, snapshot.cursor) && contains(rect, snapshot.cursor);
+        // 색은 아이콘 판이 말하고, 고른 줄은 무채색 판과 굵은 글자로만 가른다 — 강조색 테까지 두르면
+        // 색 판 옆에서 두 색이 다퉜다.
+        if selected || hover {
+            round_rect(g, rect.0, rect.1, rect.2, rect.3, theme::radius_md(),
+                if selected { theme::surface_active() } else { theme::surface_hover() });
+        }
+        let tile = (rect.3 - 10.0).clamp(16.0, 22.0);
+        let tile_x = rect.0 + 6.0;
+        let tile_y = rect.1 + (rect.3 - tile) / 2.0;
+        round_rect(g, tile_x, tile_y, tile, tile, nav_tile_radius(tile), theme::settings_tile(category_tile(cat)));
+        let glyph = (tile * 0.64).round();
+        g.queue_icon(icon, tile_x + (tile - glyph) / 2.0, tile_y + (tile - glyph) / 2.0, glyph, [255, 255, 255, 255]);
+        let label_x = tile_x + tile + 9.0;
+        let label = fit(g, label, (rect.0 + rect.2 - label_x - 8.0).max(0.0), 12.0, selected);
+        draw_text(
+            g,
+            label_x,
+            rect.1 + (rect.3 - 12.0) / 2.0 - 1.0,
+            &label,
+            12.0,
+            if selected {
+                theme::text()
+            } else {
+                theme::text_dim()
+            },
+            selected,
+        );
+        register_clipped(g, hits, Target::Category(cat), rect, HitCursor::Pointer);
+        g.hover_pointer |= hover;
+    }
+    if nav.is_empty() {
+        let message = fit(g, "검색 결과 없음", (navigation.viewport.2 - 24.0).max(0.0), 11.0, false);
+        draw_text(g, ax + 20.0, navigation.viewport.1 + 8.0, &message, 11.0, theme::text_dim(), false);
+    }
+    g.pop_clip();
+    paint_scroll_affordance(g, navigation.viewport.0, navigation.viewport.1,
+        navigation.viewport.2, navigation.viewport.3, navigation.content_height, navigation_scroll,
+        (navigation.row_step - navigation.row_height).max(0.0), theme::bg());
+
+    navigation
 }
 
 fn paint_keyboard_focus(g: &mut gpu::GpuRenderer, snapshot: &Snapshot, hits: &[Hit]) {
@@ -6854,6 +6936,37 @@ fn cursor_sample(
     let mut color = color;
     color[3] = if compact { 210 } else { 175 };
     kasa_gridview::overlay::paint_cursor(g, shape, (x, y, cw, ch), 2, thickness, rounded, color);
+}
+
+/// 맥 AppKit 껍데기가 이 프레임에 맞출 것 — 사이드바 줄·고른 쪽·제목·본문 폼.
+#[cfg(target_os = "macos")]
+pub(crate) fn appkit_frame(s: &Snapshot) -> crate::macos_ui::settings::Frame {
+    let results = matching_categories(&s.query);
+    let appearance = s.cat.navigation_parent() == SettingsCat::Appearance;
+    crate::macos_ui::settings::Frame {
+        category: s.cat,
+        active: active_navigation_category(&results, s.cat),
+        title: category_title(if appearance { SettingsCat::Appearance } else { s.cat }).to_owned(),
+        query: s.query.clone(),
+        results,
+        page: appkit_page(s),
+    }
+}
+
+/// AppKit 폼으로 옮긴 쪽. 아직 안 옮긴 쪽은 `None` 이고 껍데기 안에서 wgpu 가 그린다.
+/// 쪽을 옮길 때는 그 쪽 모듈에 `appkit_page` 를 두고 여기 한 줄을 더한다(design.md B 「설정 창」).
+#[cfg(target_os = "macos")]
+pub(crate) fn appkit_page(s: &Snapshot) -> Option<crate::macos_ui::settings::Page> {
+    let mut page = match s.cat {
+        SettingsCat::General => general::appkit_page(s),
+        _ => return None,
+    };
+    page.note = crate::lua_config::settings_note(s.cat);
+    Some(page)
+}
+
+pub(crate) fn category_title(cat: SettingsCat) -> &'static str {
+    category_meta(cat).0
 }
 
 fn category_meta(cat: SettingsCat) -> (&'static str, &'static str, &'static str) {

@@ -194,9 +194,90 @@ Windows 는 지금 그리는 띠·단추·색 그대로다.
   NSGlassEffectView 는 창 전체를 한 판 유리로 만들어 가장자리 굴절이 세서 바탕으로 쓰지 않았다.
 - **아직** — 작업 창(`auxterm`)·설정 창의 제목 띠는 예전 36 그대로다.
 
-### 설정 창
+### 설정 창 (`macos_ui/settings.rs` · `macos_ui/settings/`)
 
-(설정 담당이 채운다.)
+맥 설정 창은 시스템 설정·Rex 설정처럼 왼쪽 사이드바(검색 칸 + 색 아이콘 쪽 목록)와 오른쪽 둥근 묶음 폼이다. Windows 는 지금 wgpu 설정 그대로다.
+
+- **얹는 법.** winit 은 창의 contentView 를 늘 제 뷰로 바꿔 읽는다(winit 0.30 `view()` 의 강제 변환) — winit 뷰를 본문 자리로 옮기면 그 뒤 모든
+  창 호출이 엉뚱한 뷰를 winit 뷰로 읽는다. 그래서 winit 뷰는 그대로 두고 그 위에 통과 뷰 → `NSSplitViewController`(사이드바 항목 + 본문 항목)를 덮는다.
+  통과 뷰·분할 뷰·본문 칸은 빈 자리를 누르면 `hitTest:` 가 nil 이라 winit 뷰가 받는다. 분할 뷰 컨트롤러는 분할 뷰와 칸마다 감싸개를 한 겹씩 두므로
+  바로 아래 감싸개까지 흘린다 — 안 흘리면 wgpu 쪽 본문 클릭을 감싸개가 먹었다.
+- **사이드바.** 사이드바 항목은 폭 220pt 고정, 접지 않는다(macOS 26 에서 떠 있는 유리 판으로 선다). 위에 `NSSearchField`(safe area 위 +6, 좌우 10),
+  그 아래 source list `NSTableView`. 쪽 줄은 30pt — 20pt 색 판(모서리 5) 위 흰 SF Symbol(11pt semibold)과 13pt 이름. 묶음 사이에는 고를 수 없는 8pt 빈 줄.
+  차례·묶음·검색은 wgpu 옆 목록과 같은 `SettingsCat::NAV`·`NAV_GROUPS`·`matching_categories` 를 쓴다. 검색 중엔 틈 없이 맞는 쪽(외형 하위 쪽 포함)만,
+  없으면 「검색 결과 없음」. Enter 는 첫 결과를 연다. 고른 줄은 시스템 선택 모양이다(사용자 강조색으로 칠하지 않는다).
+- **색 판.** wgpu 옆 목록의 색 갈래를 시스템 색으로 옮겼다 — 앱 일반 gearshape.fill·회색, 연결 기기 laptopcomputer.and.iphone·보라, 창과 칸 rectangle.split.2x1.fill·청록,
+  외형 umbrella.fill·남색, 터미널 apple.terminal.fill·초록, 코딩 에이전트 chevron.left.forwardslash.chevron.right·주황, 캐릭터 face.smiling.inverse·분홍,
+  계정 person.text.rectangle.fill·파랑, 알림 bell.badge.fill·노랑, 피드백 exclamationmark.bubble.fill·빨강(날씨 cloud.rain.fill, 앱 하단바·테마는 검색에서만).
+- **제목줄.** `NSToolbar`(unified) — 사이드바 추적 나눔선 뒤에 뒤로·앞으로(navigational chevron)와 창 제목(= 쪽 이름). 뒤로·앞으로는 이 창이 연 쪽의 기록이고,
+  뒤로·앞으로로 옮긴 걸음은 다시 적지 않는다. 옛 32pt 끌기 자리는 쓰지 않는다(제목줄이 창을 끈다).
+- **본문.** AppKit 폼이 있는 쪽은 본문 칸 위 `NSScrollView` 폼이다 — 제목줄 아래에서 시작하고 내용은 유리 제목줄 밑으로 스크롤한다.
+  아직 없는 쪽은 wgpu 페인터가 본문 자리(사이드바 오른쪽·제목줄 아래, `Shell::body`)만 그린다. 그때 옆 목록·「설정」 머리·검색 칸·쪽 제목은 그리지 않고,
+  바탕(`settings_body`)은 창 전체에 깔아 유리 사이드바·제목줄 뒤로 비친다. 본문 열은 좌우 24, 위 8.
+- **폼 모양.** 묶음 머리 13 굵게, 묶음 판 `NSBox`(모서리 10, 글자색 5% 채움 — 밝기 테마를 따라 뒤집힌다), 행 최소 40pt·좌우 12·위아래 9, 행 사이 구분선은 좌우 12 들임.
+  묶음 사이 20, 머리와 판 8, 맨 위 12·맨 아래 24. 이름 13, 설명 11 `secondaryLabelColor` — 설명은 부품 앞 16 까지 다 써서 접는다.
+  쌓기 뷰(`NSStackView`)는 남는 폭을 이름 앞에 주고 행을 판보다 넓혀 부품이 판 밖으로 밀렸다 — 행·묶음은 제약을 직접 건다(`form::Column`).
+- **부품.** 켬·끔 `NSSwitch` · 목록 `NSPopUpButton`(테두리 없는 값+화살표) · 둘·셋 고르기 `NSSegmentedControl` · 차례 값 `NSStepper`+값 이름 ·
+  범위 `NSSlider`(놓을 때 한 번 적용, 오른쪽에 값) · 글 `NSTextField` · 그림 고르기 96pt 타일(고른 것은 시스템 강조색 2pt 테) ·
+  알림 카드 줄(40pt 그림 + 오른쪽 아래 20pt 동그라미, 굵은 제목·설명 줄, 오른쪽 `NSButton` 들 — 마지막이 주 단추).
+- **새 판 줄.** 「앱 일반」 맨 위는 wgpu 줄·오른쪽 아래 카드·하단바와 같은 `update_card::settings_content` 를 알림 카드 줄로 그린다.
+  동그라미 안은 `update_card::glyph_name` 의 그림(최신 체크·찾음 아래 화살표·준비됨 돌림 화살표·못 함 느낌표)을 템플릿으로 흰색에 칠하고,
+  판은 최신 초록·주의 주황·그 밖 시스템 강조색이다. 확인 중·설치 중 바퀴와 받는 중 차는 원은 시스템 `NSProgressIndicator` 라 저절로 돈다.
+  확인 중엔 단추가 꺼지고 그 왼쪽에 작은 바퀴가 선다. 제목·표시 종류·단추가 바뀌면 그 줄만 다시 세워 투명에서 나타난다 —
+  바쁜 쪽으로 갈 때 `motion::RESPONSE_ENTER`, 돌아올 때 `RESPONSE_SETTLE` 동안. 설명 글·차는 정도만 바뀌면 움직임 없이 바꾼다. 누름은 `SettingsAction::Update`.
+- **글 칸은 시스템 IME 다.** 글은 Enter·칸 떠나기에서 그 입력의 버퍼(`field_buffer`)에 통째로 쓰고 글자 넣기와 같은 길로 저장한다(`native_settings_set_field`).
+  글 칸이 키를 받는 동안 ⌘W·⌘, 닫기와 ⌘F 검색은 창의 로컬 키 감시가 받는다(그 키는 winit 뷰가 아니라 필드 편집기로 간다).
+  ⌘C·⌘V 는 앱 메뉴의 자체 항목이라 글 칸이 받는 중이면 `copy:`·`paste:` 로 그 칸에 넘긴다(`App::settings_native_edit`).
+- **이벤트.** 부품마다 `bus::target(Owner::Settings, tag)` — tag 는 `(세운 차례 << 24) | 자리`라 다시 세운 뒤 늦게 온 옛 부품의 누름을 새 부품으로 착각하지 않는다.
+  사이드바 고르기·검색·Enter·뒤로·앞으로·닫기는 맨 위 비트를 켠 tag 로 같은 bus 를 탄다. 처리는 `App::mac_settings_event`.
+- **끄기.** `KASATERM_SETTINGS_APPKIT=0` 이면 옛 wgpu 설정 창 그대로 뜬다(전후 비교·되돌리기).
+
+#### 쪽 선언 틀 (나머지 쪽을 옮길 때)
+
+쪽 하나는 값 묶음이다 — `Page { note, groups }`, `Group { title, rows }`, `Row { label, hint, control }`, `Control` 하나. 그리기·부품 잇기·값 되돌리기는 틀이 한다.
+
+1. 그 쪽의 wgpu 그리기 모듈(`native_settings/<쪽>.rs`)에 `#[cfg(target_os = "macos")] pub(super) fn appkit_page(s: &Snapshot) -> Page` 를 둔다.
+   값은 wgpu 쪽과 같은 `Snapshot` 에서 읽고, 동작은 wgpu 가 쓰던 같은 `SettingsAction` 을 넣는다 — 저장·적용은 둘 다 `native_settings_apply` 한 길이다.
+2. `native_settings::appkit_page` 의 match 에 그 쪽 한 줄을 더한다. 그 줄이 있으면 그 쪽은 AppKit 폼, 없으면 껍데기 안 wgpu 다.
+3. 부품 고르기: wgpu `toggle_row`·`toggle_row_hint` → `Control::Switch { on, toggle }`(toggle 은 지금 값을 뒤집는 동작),
+   `choice_row`(내림 목록) → `Control::Popup(Vec<Choice>)`, `seg_row` → `Control::Segmented`, `ordered_stepper_row` → `Control::Stepper`,
+   `range_row` → `Control::Slider { min, max, value, unit, action: Ramp(|v| …) }`, `text_field` → `Control::Field { field, value, placeholder }`,
+   그림 칩 → `Control::Tiles(Vec<(Choice, Art)>)`(`Art` 는 열쇠와 그 열쇠로 PNG·SVG 바이트를 굽는 함수 — 열쇠가 같으면 다시 굽지 않는다),
+   그림·제목·단추가 한 줄인 카드 → `Control::Notice`. 홀로 선 단추 부품은 아직 없다 — 처음 쓰는 쪽이 `Control` 에 더한다.
+   `Choice::new(이름, 골랐나, 동작)` 은 wgpu 의 `(이름, 골랐나, 동작)` 셋과 같다.
+4. 이름·설명은 한국어 원문을 넣는다 — 틀이 `native_strings::text` 로 옮긴다.
+
+```rust
+#[cfg(target_os = "macos")]
+pub(super) fn appkit_page(s: &Snapshot) -> crate::macos_ui::settings::Page {
+    use crate::macos_ui::settings::{Choice, Control, Group, Page, Row};
+    let group = Group::new(Some("편집과 스크롤"))
+        .row(Row::new("파일 트리 기본으로 열기", "", Some(Control::Switch { on: s.file_tree_default, toggle: SettingsAction::ToggleFileTree })))
+        .row(Row::new("언어", "", Some(Control::Popup(vec![
+            Choice::new("한국어", s.language == "ko", SettingsAction::UiLanguage("ko")),
+            Choice::new("English", s.language == "en", SettingsAction::UiLanguage("en")),
+        ]))));
+    Page { note: None, groups: vec![group] }
+}
+```
+
+- 프레임마다 쪽 값을 새로 만들어 틀에 준다. 이름·설명·부품 종류·고를 것 이름이 같으면(같은 모양) 부품의 값만 옮긴다 — 열린 목록·쓰던 글 칸이 안 날아간다.
+  행이 늘고 줄면 통째로 다시 세우고 보던 스크롤 자리를 지킨다. 「직접 지정」처럼 wgpu 글 칸에 초점을 주는 동작은 같은 입력의 AppKit 글 칸으로 초점을 옮긴다.
+- 미리보기·색 고르기·끌어 놓기 같은 그림 부품은 아직 틀에 없다. 그런 쪽은 그 부분을 AppKit 으로 옮길 부품을 먼저 `Control` 에 더하거나, 쪽을 wgpu 로 둔다.
+
+#### 검증
+
+- `KASATERM_AUTOSETTINGS_APPKIT="press:<행>;pick:<행>=<고를 것>;type:<행>=<글>;slide:<행>=<값>;select:<칸 키>;search:<글>;submit;back;forward;find;key:cmd+w|cmd+,|cmd+f|esc;hit:<x>,<y>;open:<행>;close:<행>;shot:<png>;close;reopen:<칸 키>"`
+  — 설정이 열린 뒤 1.2초마다 한 걸음을 사람이 누른 것과 같은 target/action 길로 움직이고 `[autosettings-appkit] <번호> <걸음> ok|miss · … 창 열림|닫힘` 을 남긴다.
+  `hit` 은 NSWindow 가 그 자리 마우스를 보낼 뷰의 사슬을 찍는다(wgpu 쪽 본문은 `WinitView`, 사이드바는 `NSTableView`, 폼은 그 부품이어야 한다).
+- `KASATERM_AUTOSETTINGS_TOUR` 와 AUTOCAPTURE 는 껍데기가 있으면 창 서버로 찍는다(GPU 프레임에는 AppKit 부품이 없다). 투어는 AppKit 폼도 한 화면씩 내린다.
+  `KASATERM_AUTOSETTINGS_ACTION=automatic-update-toggle` 은 AppKit 스위치를 누른다.
+- 2026-12-17 실측: 「앱 일반」 부품 열둘(스위치 셋·목록 셋·나눔 고르기·그림 타일·글 칸 둘·차례 값·막대)을 걸음으로 누르면 리그 `settings.json` 의
+  `automatic_update_on_quit`·`show_window_on_launch`·`app_icon_location`·`app_icon`·`language`·`default_cwd`·`file_open_mode`·`file_open_cmd`·`file_tree_default`·
+  `editor_autosave_ms`·`wheel_pixel_gain` 이 wgpu 길과 같은 키·값으로 바뀐다. 새 판 줄은 `KASATERM_FAKE_UPDATE=0.2.999`(자동 받기 끔)에서
+  찾음 → 「받기」 → 받는 중(차는 원·「취소」) → 준비됨(돌림 화살표·「나중에·쉴 때 다시 켜기·다시 켜기」)으로 넘어가는 것을 찍었다. 폼의 팝업 메뉴를 연 채로도 다음 걸음이 돌아
+  (메뉴 창 캡처로 열린 것 확인) AppKit 부품이 여는 메뉴는 이벤트 루프를 세우지 않는다. 닫기·다시 열기 네 번에 오류가 없었다.
+- AppKit 폼 쪽: 앱 일반. 껍데기 안 wgpu 쪽: 외형(날씨·앱 하단바)·터미널·창과 칸·코딩 에이전트·캐릭터(테마)·계정·연결 기기·알림·피드백.
 
 ### 움직임 토큰 (`motion.rs`)
 
@@ -322,9 +403,11 @@ Windows 는 지금 그리는 띠·단추·색 그대로다.
 - 설정은 작업 방의 배치를 유지한 채 별도 OS 창 하나에서 연다. 기본 880×640, 최소 600×420이며 마지막 크기와 위치를 기억한다.
   작업 창의 설정 진입점은 열려 있는 창을 앞으로 가져온다. 설정 창에서는 ⌘,·⌘W(Windows는 Ctrl+Shift+,·Ctrl+Shift+W)와 입력 중이 아닐 때의 Esc로 닫는다.
 - macOS는 투명 제목줄과 전체 크기 내용을 써서 신호등을 옆 목록 판 위에 놓는다. 제목줄에 32pt를 확보하고 아래에 「설정」 머리글과 높이 32px의 검색칸을 둔다.
+  > 바뀜(2026-12-17): 맥은 AppKit 사이드바(검색 칸·쪽 목록)와 제목줄(뒤로·앞으로·쪽 이름)이 대신하고, wgpu 는 본문만 그린다 → B 절 「설정 창」. 아래 wgpu 옆 목록·검색 규칙은 Windows 와 `KASATERM_SETTINGS_APPKIT=0` 의 것이다.
   Windows는 OS 제목줄을 사용한다. 옆 목록은 검색칸 아래에서 창 하단 여백 12px까지 쓴다.
 - 검색은 설정 페이지 이름·관련 낱말을 함께 찾는다. 검색 중 묶음 머리는 생략하고 결과 없음·지우기를 제공한다. Cmd/Ctrl+F로 진입하고 Enter로 첫 결과를 연다.
 - 일반 텍스트 편집 중에는 하단에 편집 상태와 내용 너비의 32px 완료·취소 버튼을 둔다. 버튼은 폭이 부족하면 줄바꿈한다. 로그인·기기 연결 폼은 각자의 명시적인 제출 버튼을 사용한다.
+  > 바뀜(2026-12-17): 맥 AppKit 폼 쪽의 글 칸은 시스템 IME 의 `NSTextField` 라 자체 한글 조합·완료·취소 줄 없이 Enter·칸 떠나기에서 저장한다 → B 절 「설정 창」. 아직 wgpu 인 쪽은 그대로다.
 - 연결 기기는 이 기기 → 다른 기기 → 브라우저·자동 전환의 순서다. 기기 행은 60px로 아이콘·이름·상태를 표시하고, 기기 이름과 연결 정보 편집을 구분한다.
 - 기기 추가·수정은 두 입력칸을 세로로 배치한 초안이며 저장 전에는 명부를 쓰지 않는다. 오류는 폼 안에 남기고 삭제는 대상 이름을 확인한 뒤 실행한다.
 - 화면 표시 이름(연필)과 명령·연결에서 쓰는 연결 이름(연결 정보)을 구분한다. 검색과 연결 초안은 계정 동기화를 막지 않으며, 연결 저장 시 편집 전 항목과 대조해 다른 기기 항목을 덮지 않는다.
@@ -788,6 +871,7 @@ kasapane 스킬의 설명(`skills/kasapane/SKILL.md`)으로 이 규칙을 받는
   - **설정 「앱 일반」 맨 위 줄**(`settings_content`·`paint_row`, 높이 64) — 늘 선다. 앱 아이콘 32 · 제목 13.5 굵게 · 설명 11.5 `text_dim`
     (주의면 첫 줄 `attention`) · 오른쪽 단추(`CTL_H`). 아무 일이 없으면 「최신 판이에요 · v0.2.x · 3분 전 확인」, 손수 구운 판은 동그라미 없이
     「손수 구운 판이에요」. 확인하는 동안 「지금 확인」은 흐려지고 그 왼쪽에 16pt 바퀴살이 돈다.
+    맥 AppKit 설정 창은 같은 `settings_content` 를 알림 카드 줄(아이콘 40·시스템 진행 표시·시스템 단추)로 그린다 → B 절 「설정 창」 「새 판 줄」.
   - **창 위쪽 가운데 알림**(`notice_content`) — 제목줄 아래 8, 폭 최대 540·높이 54 알약. 아이콘 26 · 제목 13 굵게 · 설명 한 줄 11.5 ·
     단추(작게) · ×. 사람이 눌러야 할 때만 선다: 자동 받기를 끈 기기의 찾음·준비됨, 전체 화면이라 저절로 못 켤 때, 창이 안 보였는데
     끊길 일 때문에 못 켰을 때(무엇이 끊기는지 이름을 싣는다), 다시 켜기가 안 끝남·실패, 바뀌었어요(6초). 계정 메뉴의 「업데이트 확인」과

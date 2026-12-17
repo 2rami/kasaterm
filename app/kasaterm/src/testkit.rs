@@ -4563,7 +4563,7 @@ impl App {
         } else if tour.page == 0 {
             tour.page = 1;
             tour.captured = false;
-        } else if tour.page < 12 && self.settings_scene.scroll_page(true) {
+        } else if tour.page < 12 && (self.mac_settings_scroll_page() || self.settings_scene.scroll_page(true)) {
             tour.page += 1;
             tour.captured = false;
         } else if tour.index + 1 < tour.cats.len() {
@@ -4583,6 +4583,60 @@ impl App {
         if let Some(window) = self.settings_window_handle() {
             window.request_redraw();
         }
+    }
+
+    /// AppKit 폼 쪽이면 그 폼을 한 화면 내린다(투어). 다른 쪽·다른 OS 는 `false`.
+    fn mac_settings_scroll_page(&mut self) -> bool {
+        #[cfg(target_os = "macos")]
+        return self.mac_settings_shell().is_some_and(|shell| shell.scroll_form_page());
+        #[cfg(not(target_os = "macos"))]
+        false
+    }
+
+    /// `KASATERM_AUTOSETTINGS_APPKIT="press:업데이트 자동 받기;pick:새 방의 시작 폴더=직접 지정;…"` — 설정이 열린 뒤
+    /// 맥 AppKit 설정의 부품을 사람이 누른 것과 같은 target/action 길로 1.2초마다 한 걸음씩 움직인다.
+    /// 걸음마다 `[autosettings-appkit] <번호> <걸음> ok|miss` 를 남긴다 — 밖에서 그 줄을 보고 창 서버로 찍는다.
+    #[cfg(target_os = "macos")]
+    pub(crate) fn pump_autosettings_appkit(&mut self) {
+        use std::collections::VecDeque;
+        static STEPS: std::sync::Mutex<Option<(VecDeque<String>, usize, Instant)>> = std::sync::Mutex::new(None);
+        static ARMED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+        if !crate::verification_run() {
+            return;
+        }
+        let mut guard = STEPS.lock().unwrap();
+        if guard.is_none() {
+            if !self.settings_window_open() || ARMED.swap(true, std::sync::atomic::Ordering::Relaxed) {
+                return;
+            }
+            let Some(script) = std::env::var("KASATERM_AUTOSETTINGS_APPKIT").ok().filter(|s| !s.is_empty()) else {
+                return;
+            };
+            let steps = script.split(';').map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned).collect();
+            *guard = Some((steps, 0, Instant::now() + std::time::Duration::from_millis(1500)));
+        }
+        let Some((steps, done, next_at)) = guard.as_mut() else { return };
+        if Instant::now() < *next_at {
+            return;
+        }
+        let Some(step) = steps.pop_front() else {
+            eprintln!("[autosettings-appkit] 끝");
+            *guard = None;
+            return;
+        };
+        *done += 1;
+        *next_at = Instant::now() + std::time::Duration::from_millis(1200);
+        let ok = match step.split_once(':').unwrap_or((&step, "")) {
+            ("close", _) => self.with_settings_window_input(Self::close_settings_window).unwrap_or(false),
+            ("reopen", key) => {
+                self.request_settings_window(SettingsCat::from_web_key(key));
+                true
+            }
+            _ => self.mac_settings_shell().is_some_and(|shell| shell.rig(&step)),
+        };
+        let state = if self.settings_window_open() { "열림" } else { "닫힘" };
+        eprintln!("[autosettings-appkit] {done} {step} {} · 앞 걸음 뒤 창 {state}", if ok { "ok" } else { "miss" });
+        self.settings_request_redraw();
     }
 
     /// `KASATERM_AUTOSETTINGS_MS`, on the category named in `KASATERM_AUTOSETTINGS`
@@ -4646,6 +4700,11 @@ impl App {
             }
             "automatic-update-toggle" if crate::verification_run() => {
                 self.render_settings_window();
+                // 맥 AppKit 폼이면 그 스위치를 사람처럼 누른다 — wgpu 클릭 자리가 없다.
+                #[cfg(target_os = "macos")]
+                if self.mac_settings_shell().is_some_and(|shell| shell.rig("press:업데이트 자동 받기")) {
+                    return;
+                }
                 let target = self.settings_scene.hits().iter()
                     .find(|hit| matches!(hit.target, crate::native_settings::Target::Setting(
                         SettingsAction::AppGeneral(crate::app_general::Change::AutomaticDownload(_)))))

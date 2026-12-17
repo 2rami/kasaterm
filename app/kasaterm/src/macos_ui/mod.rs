@@ -24,6 +24,7 @@ pub(crate) mod material;
 pub(crate) mod menu;
 pub(crate) mod menus;
 pub(crate) mod notice;
+pub(crate) mod settings;
 pub(crate) mod toolbar;
 pub(crate) mod tooltip;
 
@@ -55,7 +56,8 @@ impl App {
             bus::Owner::Menu => self.native_menu_event(event, event_loop),
             bus::Owner::Update => self.mac_update_event(event),
             bus::Owner::Chrome => self.mac_chrome_event(event, event_loop),
-            bus::Owner::Popover | bus::Owner::Confirm | bus::Owner::Settings => {}
+            bus::Owner::Settings => self.mac_settings_event(event),
+            bus::Owner::Popover | bus::Owner::Confirm => {}
         }
     }
 }
