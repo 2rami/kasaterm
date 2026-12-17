@@ -3360,9 +3360,18 @@ impl App {
             5 => {
                 let copied = crate::clipboard::history().first().is_some_and(|item| *crate::clipboard::probe_copied_text().lock().unwrap() == item.text);
                 eprintln!("[clipboard-probe] exact_copy={} popover_open={}", copied, self.statusbar.popover.is_some());
+                // 맥은 줄 메뉴가 NSMenu 라 그린 「목록에서 삭제」가 없다 — 열리는 메뉴에서 그 항목을 고르게 한다.
+                #[cfg(target_os = "macos")]
+                crate::macos_ui::menu::pick_next("목록에서 삭제");
                 button = MouseButton::Right;
                 self.statusbar.popover_hits.iter().find_map(|(a, r)| matches!(a, state::StatusbarHit::PickClip(_)).then_some(*r))
             }
+            #[cfg(target_os = "macos")]
+            6 => {
+                STEP.store(7, Ordering::Relaxed);
+                return;
+            }
+            #[cfg(not(target_os = "macos"))]
             6 => self.statusbar.popover_hits.iter().find_map(|(a, r)| matches!(a, state::StatusbarHit::RemoveClip(_)).then_some(*r)),
             7 => {
                 let removed = crate::clipboard::history().len() == 2;
@@ -3687,6 +3696,7 @@ impl App {
             }
             if let Some((x, y)) = point.strip_prefix("right:@").and_then(|p| p.split_once(','))
                 .and_then(|(x, y)| Some((x.trim().parse::<f32>().ok()?, y.trim().parse::<f32>().ok()?)))
+                .or_else(|| point.strip_prefix("right:").and_then(|spot| self.autoclick_spot(spot)))
             {
                 // 이동·누름·뗌을 winit 이벤트로 바로 준다. `mouseEventWithType:` 으로 만든 오른쪽 누름은 buttonNumber 가
                 // 0 이라 winit 이 왼쪽 클릭으로 읽고, AppKit 이동은 다음 틱에 와서 누름이 옛 커서 자리에 떨어진다 —
@@ -4043,6 +4053,10 @@ impl App {
         if let Some(label) = spot.strip_prefix("device:") {
             return self.navigation_head_rect(label).map(|r| center(&r));
         }
+        // `row:%N` — 사이드바 목록에서 그 칸의 줄.
+        if let Some(pane) = spot.strip_prefix("row:") {
+            return self.sidebar_row_rects.iter().find(|(_, id, _)| id == pane).map(|(_, _, r)| center(r));
+        }
         if let Some(button) = spot.strip_prefix("move:") {
             let want = if button == "move" { crate::drag_transfer::MoveBtn::Move } else { crate::drag_transfer::MoveBtn::Cancel };
             return self.move_confirm.as_ref()?.rects.iter().find(|(btn, _)| *btn == want).map(|(_, r)| center(r));
@@ -4058,6 +4072,17 @@ impl App {
                 ws.panes.get(*leaf).is_some_and(|p| p.tabs.iter().any(|tab| names(tab.pid.as_deref().unwrap_or(leaf), id)))
             }).map(str::to_string)
         };
+        // `git:path`·`git:branch`·`git:caret`·`git:info` — git 칼럼의 경로·가지 머리, 커밋 버튼 ⌄, 맨 위 칸 카드의 ⋯(메뉴를 여는 자리).
+        if let Some(part) = spot.strip_prefix("git:") {
+            let rect = match part {
+                "info" => self.info.focus_menu_rect,
+                "path" => self.git.path_hdr_rect,
+                "branch" => self.git.branch_hdr_rect,
+                "caret" => self.git.commit_caret_rect,
+                _ => None,
+            };
+            return rect.map(|r| center(&r));
+        }
         if let Some(pane) = spot.strip_prefix("handle:") {
             let leaf = leaf_named(pane).unwrap_or_else(|| pane.to_string());
             return self.pane_handle_rects.iter().find(|(id, _)| *id == leaf).map(|(_, r)| center(r));
@@ -6716,7 +6741,7 @@ impl App {
             MDSCRIPT_LEFT.store(false, Ordering::Relaxed);
             return;
         }
-        if mode != "first" {
+        if mode != "first" && mode != "more" {
             eprintln!("[auxe2e] FAIL mode={mode:?}");
             MDSCRIPT_LEFT.store(false, Ordering::Relaxed);
             return;
@@ -6795,6 +6820,26 @@ impl App {
                 }
                 true
             };
+
+        // `more` — 문서를 열고 머리의 「더 보기」를 사람처럼 눌러 그 메뉴만 연다(맥은 NSMenu, 캡처는 `KASATERM_MACUI_CAPTURE_MENU_MS`).
+        if mode == "more" {
+            match step {
+                0 => self.open_file(doc1.clone(), None, false),
+                1..=3 => {}
+                4 => {
+                    if !click_aux_header(self, 0, "more", event_loop) {
+                        return;
+                    }
+                    eprintln!("[auxe2e] MORE clicked");
+                }
+                _ => {
+                    MDSCRIPT_LEFT.store(false, Ordering::Relaxed);
+                    return;
+                }
+            }
+            STEP.store(step + 1, Ordering::Relaxed);
+            return;
+        }
 
         match step {
             0 => {

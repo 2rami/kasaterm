@@ -721,41 +721,7 @@ pub(crate) fn panel(
                 bottom - top,
                 theme::with_alpha([0, 0, 0, 255], 0xB0),
             );
-            // Push/Pull carry their ahead/behind counts so you can
-            // see what's pending before clicking.
-            let push_label = if git_view.ahead > 0 {
-                format!("Push  {}", git_view.ahead)
-            } else {
-                "Push".to_string()
-            };
-            let pull_label = if git_view.behind > 0 {
-                format!("Pull  {}", git_view.behind)
-            } else {
-                "Pull".to_string()
-            };
-            // 당길 것이 있으면 Pull 을 Push 위로 — 기본 버튼과 같은 우선
-            // 순위(당기기 전의 Push 는 원격이 거절한다).
-            let (sync_a, sync_b) = if git_view.behind > 0 {
-                (
-                    ("arrow-down", pull_label, GitCommitAction::Pull),
-                    ("arrow-up", push_label, GitCommitAction::Push),
-                )
-            } else {
-                (
-                    ("arrow-up", push_label, GitCommitAction::Push),
-                    ("arrow-down", pull_label, GitCommitAction::Pull),
-                )
-            };
-            let items: [(&str, String, GitCommitAction); 4] = [
-                (
-                    "git-commit-horizontal",
-                    "Commit".to_string(),
-                    GitCommitAction::Commit,
-                ),
-                sync_a,
-                sync_b,
-                ("github", "Create PR".to_string(), GitCommitAction::CreatePr),
-            ];
+            let items = commit_menu_items(git_view);
             let iw = 190.0_f32;
             let ih = 34.0_f32;
             let mh = ih * items.len() as f32 + 8.0;
@@ -811,13 +777,60 @@ pub(crate) fn panel(
 }
 
 /// 하위 레포 고르기 메뉴에 싣는 줄 수 — 그 아래는 덜 최근이라 고를 일이 드물다.
-const GIT_NESTED_MENU_ROWS: usize = 8;
+pub(crate) const GIT_NESTED_MENU_ROWS: usize = 8;
 
 /// Paint the git-column header dropdowns (repo path picker + branch switcher)
 /// and fill their click rects. A free fn, not a method, so it can run inside
 /// the `&mut self.gpu` block (which can't re-borrow `&self`): the caller hands
 /// it `g` plus the disjoint rect Vecs. Drawn last so it overlays the list.
 #[allow(clippy::too_many_arguments)]
+/// 커밋 버튼 ⌄ 메뉴의 (아이콘, 글, 동작). 그리는 메뉴와 맥 NSMenu 가 같이 쓴다.
+pub(crate) fn commit_menu_items(git_view: &GitColView) -> [(&'static str, String, GitCommitAction); 4] {
+    // Push/Pull carry their ahead/behind counts so you can
+    // see what's pending before clicking.
+    let push_label = if git_view.ahead > 0 {
+        format!("Push  {}", git_view.ahead)
+    } else {
+        "Push".to_string()
+    };
+    let pull_label = if git_view.behind > 0 {
+        format!("Pull  {}", git_view.behind)
+    } else {
+        "Pull".to_string()
+    };
+    // 당길 것이 있으면 Pull 을 Push 위로 — 기본 버튼과 같은 우선
+    // 순위(당기기 전의 Push 는 원격이 거절한다).
+    let (sync_a, sync_b) = if git_view.behind > 0 {
+        (
+            ("arrow-down", pull_label, GitCommitAction::Pull),
+            ("arrow-up", push_label, GitCommitAction::Push),
+        )
+    } else {
+        (
+            ("arrow-up", push_label, GitCommitAction::Push),
+            ("arrow-down", pull_label, GitCommitAction::Pull),
+        )
+    };
+    [
+        (
+            "git-commit-horizontal",
+            "Commit".to_string(),
+            GitCommitAction::Commit,
+        ),
+        sync_a,
+        sync_b,
+        ("github", "Create PR".to_string(), GitCommitAction::CreatePr),
+    ]
+}
+
+/// 경로 메뉴 하위 레포 줄의 글 — 맨 위(가장 최근)에 「최근」을 단다.
+pub(crate) fn nested_repo_label(index: usize, repo: &std::path::Path) -> String {
+    let name = repo.file_name().and_then(|s| s.to_str()).unwrap_or("?");
+    if index == 0 { format!("› {name}  ·  최근") } else { format!("› {name}") }
+}
+
+pub(crate) const GIT_PATH_AUTO_LABEL: &str = "자동 추적 (활성 pane)";
+
 fn git_paint_dropdowns(
     g: &mut gpu::GpuRenderer,
     col_x: f32,
@@ -887,13 +900,11 @@ fn git_paint_dropdowns(
             panel(g, my, menu_h);
             let mut iy = my + pad;
             // "자동 추적" — selected when nothing is pinned or chosen.
-            row(g, iy, "자동 추적 (활성 pane)", pinned.is_none() && chosen.is_none());
+            row(g, iy, GIT_PATH_AUTO_LABEL, pinned.is_none() && chosen.is_none());
             if let Some(rect) = g.clip_hit((px, iy, pw, item_h)) { path_rects.push((None, rect)); }
             iy += item_h;
             for (i, r) in nested.iter().enumerate() {
-                let name = r.file_name().and_then(|s| s.to_str()).unwrap_or("?");
-                let label = if i == 0 { format!("› {name}  ·  최근") } else { format!("› {name}") };
-                row(g, iy, &label, pinned.is_none() && chosen == Some(r.as_path()));
+                row(g, iy, &nested_repo_label(i, r), pinned.is_none() && chosen == Some(r.as_path()));
                 if let Some(rect) = g.clip_hit((px, iy, pw, item_h)) { nested_rects.push((r.clone(), rect)); }
                 iy += item_h;
             }

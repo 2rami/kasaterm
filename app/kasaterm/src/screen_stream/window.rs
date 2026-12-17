@@ -291,5 +291,7 @@ impl App {
         super::paint(&mut w.gpu, &mut self.screen_views, &[(w.view_id, body)], on, w.cursor_px);
         Self::paint_icon_tooltip(&mut w.gpu, w.cursor_px, (ww, wh));
         let _ = w.gpu.render(&[], scale, 0.0, true);
+        #[cfg(target_os = "macos")]
+        crate::macos_ui::tooltip::sync(&w.window, &w.gpu);
     }
 }

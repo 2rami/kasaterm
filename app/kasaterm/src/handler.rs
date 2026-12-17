@@ -5622,43 +5622,7 @@ impl ApplicationHandler<UserEvent> for App {
                             })
                             .map(|(a, _)| *a)
                         {
-                            self.focus_pane(&menu_pid);
-                            match action {
-                                ActionKind::SplitV => {
-                                    let _ = self
-                                        .request_shell_split(kasa_pty::SplitDir::Vertical);
-                                }
-                                ActionKind::SplitH => {
-                                    let _ = self
-                                        .request_shell_split(kasa_pty::SplitDir::Horizontal);
-                                }
-                                ActionKind::ToggleHeader => self.toggle_pane_header(&menu_pid),
-                                ActionKind::ToggleZoom => self.toggle_pane_zoom(&menu_pid),
-                                ActionKind::NewTab => {
-                                    let _ = self.request_shell_tab(&menu_pid);
-                                }
-                                ActionKind::Close => self.confirm_or_close_pane(&menu_pid),
-                                ActionKind::Undock => {
-                                    self.undock_active_tab_of(&menu_pid, event_loop)
-                                }
-                                ActionKind::RefreshRenderer => self.refresh_renderer(),
-                                ActionKind::ChatView => self.toggle_pane_view(&menu_pid),
-                                // md 토글·웹 컨트롤은 헤더 전용이라 ⋮ 메뉴엔 없다.
-                                // 와일드카드로 두지 않는 이유: ⋮ 항목을 늘렸는데
-                                // 여기 arm 을 빠뜨리면 클릭이 조용히 아무것도 안
-                                // 하고 끝난다(ToggleHeader·ToggleZoom 이 실제로
-                                // 그랬다) — 컴파일 에러로 잡히게 남김없이 적는다.
-                                ActionKind::MdRender
-                                | ActionKind::MdRaw
-                                | ActionKind::MdSave
-                                | ActionKind::MdPopout
-                                | ActionKind::WebBack
-                                | ActionKind::WebForward
-                                | ActionKind::WebReload
-                                | ActionKind::WebOpenExternal
-                                | ActionKind::WebAddress
-                                | ActionKind::HandleMenu => {}
-                            }
+                            self.run_handle_menu_action(&menu_pid, action, event_loop);
                             self.handle_menu = None;
                             self.chrome_dirty = true;
                             window.request_redraw();
@@ -6978,7 +6942,11 @@ impl ApplicationHandler<UserEvent> for App {
                 self.drop_file(path);
             }
             WindowEvent::RedrawRequested => {
+                #[cfg(target_os = "macos")]
+                self.mac_promote_menus();
                 self.render_frame_paced();
+                #[cfg(target_os = "macos")]
+                self.mac_sync_tooltips();
                 self.maybe_update_window_title();
             }
             _ => {}

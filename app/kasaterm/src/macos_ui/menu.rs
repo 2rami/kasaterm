@@ -16,7 +16,7 @@ use objc2_app_kit::{
     NSForegroundColorAttributeName, NSImage, NSMenu, NSMenuItem, NSView,
 };
 use objc2::runtime::NSObject;
-use objc2_foundation::{MainThreadMarker, NSAttributedString, NSDictionary, NSPoint, NSString};
+use objc2_foundation::{MainThreadMarker, NSAttributedString, NSDictionary, NSPoint, NSString, NSObjectProtocol};
 use winit::window::Window;
 
 use super::bus::{self, UiTarget};
@@ -31,6 +31,32 @@ pub(crate) struct Shortcut {
     pub(crate) shift: bool,
     pub(crate) alt: bool,
     pub(crate) ctrl: bool,
+}
+
+impl Shortcut {
+    /// 맥 표기(`⇧⌘D`)를 키와 수정키로. 글자 하나로 끝나지 않으면(init.lua 의 다른 표기 등) 없다.
+    pub(crate) fn from_label(label: &str) -> Option<Self> {
+        let mut shortcut = Self::default();
+        let mut rest = label.trim();
+        loop {
+            let mut chars = rest.chars();
+            match chars.next()? {
+                '⌘' => shortcut.cmd = true,
+                '⇧' => shortcut.shift = true,
+                '⌥' => shortcut.alt = true,
+                '⌃' => shortcut.ctrl = true,
+                _ => break,
+            }
+            rest = chars.as_str();
+        }
+        let mut chars = rest.chars();
+        let key = chars.next()?;
+        if chars.next().is_some() {
+            return None;
+        }
+        shortcut.key = key.to_lowercase().collect();
+        Some(shortcut)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -53,11 +79,18 @@ pub(crate) struct Item {
     /// 되돌리기 어려운 동작 — 붉은 글로 보인다.
     pub(crate) danger: bool,
     pub(crate) enabled: bool,
+    /// 글 아래 흐린 둘째 줄(macOS 14.4+, 그 앞 판에서는 툴팁).
+    pub(crate) detail: Option<String>,
 }
 
 impl Item {
     pub(crate) fn new(id: impl Into<String>, label: impl Into<String>) -> Self {
-        Self { id: id.into(), label: label.into(), symbol: None, shortcut: None, checked: false, danger: false, enabled: true }
+        Self { id: id.into(), label: label.into(), symbol: None, shortcut: None, checked: false, danger: false, enabled: true, detail: None }
+    }
+    pub(crate) fn detail(mut self, text: impl Into<String>) -> Self {
+        let text = text.into();
+        self.detail = (!text.trim().is_empty()).then_some(text);
+        self
     }
     pub(crate) fn symbol(mut self, name: &'static str) -> Self {
         self.symbol = Some(name);
@@ -73,10 +106,6 @@ impl Item {
     }
     pub(crate) fn enabled(mut self, on: bool) -> Self {
         self.enabled = on;
-        self
-    }
-    pub(crate) fn shortcut(mut self, shortcut: Shortcut) -> Self {
-        self.shortcut = Some(shortcut);
         self
     }
 }
@@ -112,6 +141,13 @@ define_class!(
         fn open_menu(&self, _arg: Option<&AnyObject>) {
             run_pending();
         }
+
+        #[unsafe(method(kasaPickMenu:))]
+        fn pick_menu(&self, path: Option<&NSString>) {
+            if let Some(path) = path {
+                pick(&path.to_string());
+            }
+        }
     }
 );
 
@@ -126,15 +162,6 @@ pub(crate) fn open(window: &Window, tag: u64, entries: &[Entry], at: (f64, f64))
         }
     });
     schedule_open();
-}
-
-/// 열린 메뉴를 닫는다(검증 실행의 자동 닫기 등). 고른 항목 없이 닫히므로 `Closed` 가 온다.
-pub(crate) fn cancel_open() {
-    CURRENT.with(|c| {
-        if let Some(menu) = c.borrow().as_ref() {
-            menu.cancelTracking();
-        }
-    });
 }
 
 thread_local! {
@@ -158,9 +185,69 @@ fn run_pending() {
     CURRENT.with(|c| *c.borrow_mut() = Some(pending.menu.clone()));
     pending.target.begin_menu();
     super::capture::menu_opened();
-    pending.menu.popUpMenuPositioningItem_atLocation_inView(None, pending.at, Some(&pending.view));
+    schedule_rig_pick();
+    let opened = std::time::Instant::now();
+    let chose = pending.menu.popUpMenuPositioningItem_atLocation_inView(None, pending.at, Some(&pending.view));
+    if crate::verification_run() {
+        eprintln!("macui menu: {:.0}ms 열림, 고름={chose}", opened.elapsed().as_secs_f64() * 1000.0);
+    }
     CURRENT.with(|c| *c.borrow_mut() = None);
     pending.target.finish_menu();
+}
+
+/// 검증 실행: `KASATERM_MACUI_MENU_PICK="1:좌우로 나누기;2:캐릭터 바꾸기>기본>…"` — 열린 차례(1부터)의 메뉴에서
+/// 그 글의 항목(`>` 로 하위 메뉴)을 `KASATERM_MACUI_MENU_PICK_MS`(기본 250) 뒤에 고른다. 고른 항목의 동작은 사람이
+/// 누른 것과 같은 bus 길을 탄다. 메뉴가 열린 추적 루프(공통 모드)에서 돌아야 해서 지연 호출을 그 모드로 건다.
+fn schedule_rig_pick() {
+    use std::sync::atomic::{AtomicU32, Ordering};
+    static COUNT: AtomicU32 = AtomicU32::new(0);
+    if !crate::verification_run() {
+        return;
+    }
+    let n = COUNT.fetch_add(1, Ordering::Relaxed) + 1;
+    let path = NEXT_PICK.with(|next| next.borrow_mut().take()).or_else(|| {
+        std::env::var("KASATERM_MACUI_MENU_PICK").ok()?
+            .split(';')
+            .filter_map(|step| step.split_once(':'))
+            .find(|(k, _)| k.trim().parse::<u32>().ok() == Some(n))
+            .map(|(_, path)| path.trim().to_string())
+    });
+    let Some(path) = path else { return };
+    let delay = std::env::var("KASATERM_MACUI_MENU_PICK_MS").ok().and_then(|v| v.parse::<f64>().ok()).unwrap_or(250.0);
+    let Some(opener) = OPENER.with(|o| o.borrow().clone()) else { return };
+    let modes = objc2_foundation::NSArray::from_retained_slice(&[NSString::from_str("kCFRunLoopCommonModes")]);
+    unsafe {
+        let _: () = msg_send![&*opener, performSelector: sel!(kasaPickMenu:), withObject: &*NSString::from_str(&path), afterDelay: delay / 1000.0, inModes: &*modes];
+    }
+}
+
+thread_local! {
+    static NEXT_PICK: RefCell<Option<String>> = const { RefCell::new(None) };
+}
+
+/// 검증 대본(probe)용: 다음에 열리는 메뉴에서 그 항목을 고른다(`KASATERM_MACUI_MENU_PICK` 보다 앞선다).
+pub(crate) fn pick_next(path: &str) {
+    NEXT_PICK.with(|next| *next.borrow_mut() = Some(path.to_string()));
+}
+
+fn pick(path: &str) {
+    let Some(top) = CURRENT.with(|c| c.borrow().clone()) else { return };
+    let mut menu = top.clone();
+    let mut steps = path.split('>').map(str::trim).peekable();
+    while let Some(title) = steps.next() {
+        let Some(item) = menu.itemWithTitle(&NSString::from_str(title)) else {
+            eprintln!("macui menu: 「{title}」 항목이 없다");
+            break;
+        };
+        if steps.peek().is_none() {
+            menu.performActionForItemAtIndex(menu.indexOfItem(&item));
+            eprintln!("macui menu: 「{path}」 고름");
+            break;
+        }
+        let Some(sub) = item.submenu() else { break };
+        menu = sub;
+    }
+    top.cancelTracking();
 }
 
 fn build(window: &Window, tag: u64, entries: &[Entry], at: (f64, f64)) -> Option<Pending> {
@@ -204,6 +291,14 @@ fn make_menu(mtm: MainThreadMarker, entries: &[Entry], target: &UiTarget, next: 
                 }
                 if item.danger && item.enabled {
                     ns.setAttributedTitle(Some(&danger_title(&item.label)));
+                }
+                if let Some(detail) = &item.detail {
+                    let detail = NSString::from_str(detail);
+                    if ns.respondsToSelector(sel!(setSubtitle:)) {
+                        ns.setSubtitle(Some(&detail));
+                    } else {
+                        ns.setToolTip(Some(&detail));
+                    }
                 }
                 menu.addItem(&ns);
             }
@@ -257,4 +352,18 @@ fn danger_title(label: &str) -> Retained<NSAttributedString> {
     let key = unsafe { NSForegroundColorAttributeName };
     let attrs = NSDictionary::<NSString, AnyObject>::from_slices(&[key], &[&*red as &AnyObject]);
     unsafe { NSAttributedString::initWithString_attributes(NSAttributedString::alloc(), &NSString::from_str(label), Some(&attrs)) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Shortcut;
+
+    #[test]
+    fn mac_labels_become_key_equivalents() {
+        let split = Shortcut::from_label("⇧⌘D").unwrap();
+        assert_eq!((split.key.as_str(), split.cmd, split.shift, split.alt), ("d", true, true, false));
+        assert_eq!(Shortcut::from_label("⌘,").unwrap().key, ",");
+        assert!(Shortcut::from_label("Ctrl+Shift+D").is_none());
+        assert!(Shortcut::from_label("").is_none());
+    }
 }

@@ -813,6 +813,8 @@ impl App {
             Self::paint_icon_tooltip(&mut t.gpu, t.cursor_px, (w, h));
         }
         let _ = t.gpu.render(&[], scale, 0.0, true);
+        #[cfg(target_os = "macos")]
+        crate::macos_ui::tooltip::sync(&t.window, &t.gpu);
         t.dirty = false;
         // 스윕바·애니 셀은 다음 프레임을 스스로 불러야 한다 — PTY 출력이 없으면
         // 아무도 이 창을 다시 그리지 않아 한 자리에 얼어붙는다.

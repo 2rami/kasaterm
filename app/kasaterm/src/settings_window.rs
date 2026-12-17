@@ -523,6 +523,8 @@ impl App {
         if let Err(error) = g.render(&[], scale, 0.0, true) {
             eprintln!("[settings] redraw failed: {error:#}");
         }
+        #[cfg(target_os = "macos")]
+        crate::macos_ui::tooltip::sync(&view.window, g);
         if g.atlas_needs_another_frame() {
             view.window.request_redraw();
         }

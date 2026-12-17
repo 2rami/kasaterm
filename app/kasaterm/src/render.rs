@@ -12,9 +12,9 @@ use pane_identity::{MachineIdentity, PaneIdentity};
 pub(crate) mod terminal_scene;
 #[path = "account_popover.rs"]
 mod account_popover;
-mod file_tree_column;
+pub(crate) mod file_tree_column;
 mod side_column;
-mod sidebar;
+pub(crate) mod sidebar;
 mod status_bar;
 
 #[derive(Clone, Copy)]
@@ -50,6 +50,48 @@ fn pane_action_tip(action: ActionKind, alternate: bool) -> Option<Tip> {
         ActionKind::WebOpenExternal => Tip::name("기본 브라우저에서 열기"),
         ActionKind::MdRender | ActionKind::MdRaw | ActionKind::MdSave | ActionKind::WebAddress => return None,
     })
+}
+
+/// ⋮ 메뉴의 단추(아이콘·동작). 그리는 막대와 맥 NSMenu 가 같이 쓴다.
+/// `chat` 은 대화로 볼 수 있는 학생 칸일 때 지금 대화로 보는 중인지.
+pub(crate) fn handle_menu_items(chat: Option<bool>, header_visible: bool, term_tab: bool, lite: bool) -> Vec<(&'static str, ActionKind)> {
+    let chat_icon = if chat == Some(true) { "fullscreen" } else { "paintbrush" };
+    let hdr_icon = if header_visible { "panel-top" } else { "panel-top-dashed" };
+    let items = [
+        (chat_icon, ActionKind::ChatView),
+        ("plus", ActionKind::NewTab),
+        // columns-2(세로선=좌우 2칸) → Horizontal(right),
+        // rows-2(가로선=상하 2칸) → Vertical(bottom). 아이콘이
+        // 곧 결과 배치다 — SplitDir 이름과는 반대 매핑.
+        ("columns-2", ActionKind::SplitH),
+        ("rows-2", ActionKind::SplitV),
+        (hdr_icon, ActionKind::ToggleHeader),
+        ("maximize", ActionKind::ToggleZoom),
+        ("rotate-cw", ActionKind::RefreshRenderer),
+        ("external-link", ActionKind::Undock),
+        ("x", ActionKind::Close),
+    ];
+    // lite 의 ⋮ 는 새 탭·쪼개기·최대화·닫기뿐 — 헤더 토글은
+    // 걷어낸 크롬이고, 별도창·렌더러 새로고침은 본판의 일이다.
+    items
+        .into_iter()
+        .filter(|(_, a)| term_tab || *a != ActionKind::Undock)
+        .filter(|(_, a)| (chat.is_some() && !lite) || *a != ActionKind::ChatView)
+        .filter(|(_, a)| {
+            !lite || !matches!(a, ActionKind::ToggleHeader | ActionKind::RefreshRenderer | ActionKind::Undock)
+        })
+        .collect()
+}
+
+/// ⋮ 메뉴 항목의 이름·단축키 — 그리는 막대의 툴팁과 맥 NSMenu 의 글이 같다.
+pub(crate) fn handle_menu_tip(action: ActionKind, chat: Option<bool>, header_visible: bool, zoomed: bool) -> Option<Tip> {
+    let alternate = match action {
+        ActionKind::ChatView => chat == Some(true),
+        ActionKind::ToggleHeader => header_visible,
+        ActionKind::ToggleZoom => zoomed,
+        _ => false,
+    };
+    pane_action_tip(action, alternate)
 }
 
 fn terminal_preedit_for_active<'a>(
@@ -886,15 +928,7 @@ impl App {
         };
         let git_repo_choice = self.git_active_pane().and_then(|id| self.git.col_repo_choice.get(&id).cloned());
         // Remote paths must never become local repository picker targets.
-        let git_repo_list: Vec<std::path::PathBuf> = if self.git.path_menu_open {
-            let mut set: std::collections::BTreeSet<std::path::PathBuf> = self.pane_cwd_cache.iter()
-                .filter(|(id, _)| !kasa_remote::remote::is_remote_pane(id))
-                .map(|(_, cwd)| cwd.clone()).collect();
-            if let Some(cur) = git_view.cwd.clone().filter(|_| git_view.remote.is_none()) {
-                set.insert(cur);
-            }
-            set.into_iter().collect()
-        } else { Vec::new() };
+        let git_repo_list: Vec<std::path::PathBuf> = if self.git.path_menu_open { self.git_path_menu_repos(&git_view) } else { Vec::new() };
         // Per-pane font multipliers (keyed by pty/leaf id), so each pane's
         // glyphs can be sized independently of the shared base cell.
         let mut pane_scales = self.pane_font_scales.clone();
@@ -4347,45 +4381,7 @@ impl App {
                             .as_ref()
                             .filter(|(pid, _)| pid == fid)
                             .and_then(|(_, view)| *view);
-                        let can_chat = view.is_some();
-                        let view = view.unwrap_or(false);
-                        let chat_icon = if view { "fullscreen" } else { "paintbrush" };
-                        let hdr_icon = if hdr_vis {
-                            "panel-top"
-                        } else {
-                            "panel-top-dashed"
-                        };
-                        let items = [
-                            (chat_icon, ActionKind::ChatView),
-                            ("plus", ActionKind::NewTab),
-                            // columns-2(세로선=좌우 2칸) → Horizontal(right),
-                            // rows-2(가로선=상하 2칸) → Vertical(bottom). 아이콘이
-                            // 곧 결과 배치다 — SplitDir 이름과는 반대 매핑.
-                            ("columns-2", ActionKind::SplitH),
-                            ("rows-2", ActionKind::SplitV),
-                            (hdr_icon, ActionKind::ToggleHeader),
-                            ("maximize", ActionKind::ToggleZoom),
-                            ("rotate-cw", ActionKind::RefreshRenderer),
-                            ("external-link", ActionKind::Undock),
-                            ("x", ActionKind::Close),
-                        ];
-                        // lite 의 ⋮ 는 새 탭·쪼개기·최대화·닫기뿐 — 헤더 토글은
-                        // 걷어낸 크롬이고, 별도창·렌더러 새로고침은 본판의 일이다.
-                        let lite = self.lite;
-                        let items: Vec<(&str, ActionKind)> = items
-                            .into_iter()
-                            .filter(|(_, a)| term_tab || *a != ActionKind::Undock)
-                            .filter(|(_, a)| (can_chat && !lite) || *a != ActionKind::ChatView)
-                            .filter(|(_, a)| {
-                                !lite
-                                    || !matches!(
-                                        a,
-                                        ActionKind::ToggleHeader
-                                            | ActionKind::RefreshRenderer
-                                            | ActionKind::Undock
-                                    )
-                            })
-                            .collect();
+                        let items = handle_menu_items(view, hdr_vis, term_tab, self.lite);
                         let bw = 30.0_f32;
                         let bh = 28.0_f32;
                         let gap = 2.0_f32;
@@ -4448,14 +4444,9 @@ impl App {
                                 bisz,
                                 if on { theme::text() } else { theme::text_dim() },
                             );
-                            let alternate = match act {
-                                ActionKind::ToggleHeader => hdr_vis,
-                                ActionKind::ToggleZoom => live_zoom_now.as_deref() == Some(fid.as_str()),
-                                ActionKind::ChatView => view,
-                                _ => false,
-                            };
+                            let zoomed = live_zoom_now.as_deref() == Some(fid.as_str());
                             let rect = (bx2, by2, bw, bh);
-                            if let Some(tip) = pane_action_tip(act, alternate) {
+                            if let Some(tip) = handle_menu_tip(act, view, hdr_vis, zoomed) {
                                 g.icon_tip(rect, tip);
                             }
                             menu_hits.push((act, rect));
@@ -4978,6 +4969,12 @@ impl App {
                             .map(|text| (sb_cursor.0, sb_cursor.1, text))
                     });
                     if let Some((x, y, text)) = tip {
+                        #[cfg(target_os = "macos")]
+                        {
+                            let _ = (x, y);
+                            g.icon_tooltips.offer_hover(cursor, text);
+                        }
+                        #[cfg(not(target_os = "macos"))]
                         Self::draw_hover_tip(g, &text, x, y, win_w, win_h);
                     }
                 }
@@ -5149,6 +5146,13 @@ impl App {
         g.queue_image_above(&key, x + PAD, y + PAD, dw, dh);
     }
 
+    /// 맥에서는 그리지 않는다 — 모은 자리를 창을 그린 뒤 시스템 툴팁으로 건다(`macos_ui::tooltip::sync`).
+    #[cfg(target_os = "macos")]
+    pub(crate) fn paint_icon_tooltip(g: &mut gpu::GpuRenderer, cursor: (f32, f32), _viewport: (f32, f32)) -> bool {
+        g.icon_tooltips.hit(cursor)
+    }
+
+    #[cfg(not(target_os = "macos"))]
     pub(crate) fn paint_icon_tooltip(g: &mut gpu::GpuRenderer, cursor: (f32, f32), viewport: (f32, f32)) -> bool {
         let now = Instant::now();
         g.icon_tooltips.pointer_changed(cursor, now);

@@ -684,6 +684,37 @@ pub(crate) fn header(
     y
 }
 
+/// 로컬 먼저, 그 안에서 현재 가지 먼저, 나머지는 이름 순. 그리는 목록과 맥 NSMenu 가 같이 쓴다.
+pub(crate) fn sorted_branches(view: &GitColView) -> Vec<&kasa_git::git::GitBranch> {
+    let mut rows = view.branch_list.iter().collect::<Vec<_>>();
+    rows.sort_by(|a, b| {
+        a.remote
+            .cmp(&b.remote)
+            .then_with(|| b.current.cmp(&a.current))
+            .then_with(|| a.name.cmp(&b.name))
+    });
+    rows
+}
+
+/// 가지 줄 아래 흐린 줄 — 따라가는 원격과 앞뒤 수, 없으면 끝 커밋.
+pub(crate) fn branch_detail(view: &GitColView, branch: &kasa_git::git::GitBranch) -> String {
+    if let Some(upstream) = &branch.upstream {
+        format!(
+            "{}  {}",
+            upstream_label(upstream),
+            tracking_counts(branch.ahead, branch.behind)
+        )
+    } else {
+        let subject = view
+            .commit_graph
+            .iter()
+            .find(|commit| commit.oid == branch.oid)
+            .map(|commit| commit.subject.as_str())
+            .unwrap_or("");
+        format!("{}  {subject}", short_oid(&branch.oid))
+    }
+}
+
 fn short_oid(oid: &str) -> String {
     oid.chars().take(8).collect()
 }
@@ -808,13 +839,7 @@ pub(crate) fn branches(
     let top = y + h + 6.0 + 18.0 + 8.0;
     let room = (bottom - top - 8.0).max(0.0);
     let (row_h, group_h) = branch_row_sizes(room);
-    let mut rows = view.branch_list.iter().collect::<Vec<_>>();
-    rows.sort_by(|a, b| {
-        a.remote
-            .cmp(&b.remote)
-            .then_with(|| b.current.cmp(&a.current))
-            .then_with(|| a.name.cmp(&b.name))
-    });
+    let rows = sorted_branches(view);
     let (page, pages, first, shown, height) = branch_page_layout(rows.len(), git.branch_page, room);
     git.branch_page = page;
     g.rect(x, top, width, height, theme::panel_bg());
@@ -890,21 +915,7 @@ pub(crate) fn branches(
                 false,
             );
         }
-        let detail = if let Some(upstream) = &branch.upstream {
-            format!(
-                "{}  {}",
-                upstream_label(upstream),
-                tracking_counts(branch.ahead, branch.behind)
-            )
-        } else {
-            let subject = view
-                .commit_graph
-                .iter()
-                .find(|commit| commit.oid == branch.oid)
-                .map(|commit| commit.subject.as_str())
-                .unwrap_or("");
-            format!("{}  {subject}", short_oid(&branch.oid))
-        };
+        let detail = branch_detail(view, branch);
         if row_h > native_controls::CONTROL_HEIGHT {
             label(
                 g,

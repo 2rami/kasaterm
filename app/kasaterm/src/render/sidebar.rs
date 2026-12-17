@@ -61,7 +61,7 @@ pub(super) struct Edges<'a> {
     pub disk: Option<&'a crate::disk_warning::Card>,
 }
 
-pub(super) struct RowMenu<'a> {
+pub(crate) struct RowMenu<'a> {
     pub anchor: (f32, f32),
     /// 빈 문자열이면 방 메뉴다.
     pub pane: &'a str,
@@ -1195,21 +1195,10 @@ pub(super) fn paint_edges(g: &mut gpu::GpuRenderer, s: &Strip, e: &Edges<'_>) {
     }
 }
 
-pub(super) fn paint_row_menu(
-    g: &mut gpu::GpuRenderer,
-    s: &Strip,
-    bottom: f32,
-    m: &RowMenu<'_>,
-    rects: &mut Vec<(SidebarMenuAction, Rect)>,
-) {
-    let Strip { w: tab_strip_w, cursor: sb_cursor, .. } = *s;
-    let ((mx0, my0), pane) = (m.anchor, m.pane);
-    let pulse_menu_label = m.pulse_label;
-    // 이미 숨긴 줄이면 되돌리기 한 갈래만 낸다 — 같은 자리에서 같은
-    // 동작을 토글로 부르는 편이 항목 두 개를 늘 보여주는 것보다 낫다.
-    let hidden = m.hidden;
+/// 사이드바 줄·방 메뉴의 항목. 그리는 메뉴와 맥 NSMenu 가 같이 쓴다.
+pub(crate) fn row_menu_items<'a>(m: &RowMenu<'a>) -> Vec<(SidebarMenuAction, &'a str)> {
     // pane 이 비면 방 메뉴 — 본문 보기 전환·이름·닫기(2026-09-08 지시).
-    let items: Vec<(SidebarMenuAction, &str)> = if pane.is_empty() {
+    if m.pane.is_empty() {
         vec![
             // 문구는 **그 방** 기준이다 — 옆 방이 목록이라고 이 방
             // 메뉴가 「배치도로 보기」로 뜨면 누를 때마다 어긋난다.
@@ -1222,9 +1211,9 @@ pub(super) fn paint_row_menu(
             (SidebarMenuAction::ResetRoomSize, "미니맵 크기 초기화"),
             (SidebarMenuAction::HideRoom, "방 숨기기"),
             (SidebarMenuAction::CloseRoom, "방 닫기"),
-            (SidebarMenuAction::TogglePulse, pulse_menu_label),
+            (SidebarMenuAction::TogglePulse, m.pulse_label),
         ]
-    } else if hidden {
+    } else if m.hidden {
         // 숨긴 것은 「무엇이었나」부터 궁금하다 — 배치를 안 건드리고 보는
         // 길을 먼저 둔다(2026-09-21 지시 「숨긴건 누르면 미리보기랑 보이기」).
         vec![(SidebarMenuAction::Unhide, "다시 보이기")]
@@ -1243,7 +1232,21 @@ pub(super) fn paint_row_menu(
             v.extend(crate::weather::model::PaneWeather::MENU.iter().map(|&w| (SidebarMenuAction::Weather(w), w.menu_label())));
         }
         v
-    };
+    }
+}
+
+pub(super) fn paint_row_menu(
+    g: &mut gpu::GpuRenderer,
+    s: &Strip,
+    bottom: f32,
+    m: &RowMenu<'_>,
+    rects: &mut Vec<(SidebarMenuAction, Rect)>,
+) {
+    let Strip { w: tab_strip_w, cursor: sb_cursor, .. } = *s;
+    let (mx0, my0) = m.anchor;
+    // 이미 숨긴 줄이면 되돌리기 한 갈래만 낸다 — 같은 자리에서 같은
+    // 동작을 토글로 부르는 편이 항목 두 개를 늘 보여주는 것보다 낫다.
+    let items = row_menu_items(m);
     let weather_now = m.weather_now;
     const MIH: f32 = 28.0;
     let widest = items

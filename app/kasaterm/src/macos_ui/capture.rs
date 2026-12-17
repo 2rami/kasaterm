@@ -155,11 +155,27 @@ fn compose(shots: &[(Win, PathBuf)], out: &Path) -> Result<(), String> {
         let image = image::open(path).map_err(|e| format!("{}: {e}", path.display()))?.to_rgba8();
         images.push((*win, image));
     }
-    let largest = images
+    let (base, base_size) = images
         .iter()
         .max_by(|a, b| (a.0.w * a.0.h).total_cmp(&(b.0.w * b.0.h)))
+        .map(|(win, image)| (*win, image.dimensions()))
         .ok_or("찍은 창이 없다")?;
-    let scale = f64::from(largest.1.width()) / largest.0.w;
+    let scale = f64::from(base_size.0) / base.w;
+    let fits = |win: &Win, size: (u32, u32)| size.0.abs_diff((win.w * scale).round() as u32) <= 2;
+    let parents: Vec<(Win, (u32, u32))> =
+        images.iter().map(|(win, image)| (*win, image.dimensions())).filter(|(win, size)| fits(win, *size)).collect();
+    for (win, image) in images.iter_mut() {
+        if fits(win, image.dimensions()) {
+            continue;
+        }
+        // 메뉴 창은 `screencapture -l` 이 제 크기 대신 메뉴를 띄운 창의 크기·자리로 찍을 때가 있다(macOS 26) —
+        // 그 창 그림에서 메뉴 몫만 잘라 낸다.
+        let Some((parent, _)) = parents.iter().find(|(_, size)| *size == image.dimensions()) else { continue };
+        let (w, h) = ((win.w * scale).round() as u32, (win.h * scale).round() as u32);
+        let x = ((win.x - parent.x) * scale).round().max(0.0) as u32;
+        let y = ((win.y - parent.y) * scale).round().max(0.0) as u32;
+        *image = image::imageops::crop_imm(image, x, y, w, h).to_image();
+    }
     let left = images.iter().map(|(w, _)| w.x).fold(f64::MAX, f64::min);
     let top = images.iter().map(|(w, _)| w.y).fold(f64::MAX, f64::min);
     let right = images.iter().map(|(w, _)| w.x + w.w).fold(f64::MIN, f64::max);

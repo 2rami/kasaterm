@@ -607,6 +607,8 @@ impl AuxWindow {
             App::paint_icon_tooltip(&mut self.gpu, self.cursor_px, (w, h));
         }
         let _ = self.gpu.render(&[], scale, 0.0, true);
+        #[cfg(target_os = "macos")]
+        crate::macos_ui::tooltip::sync(&self.window, &self.gpu);
         self.dirty = false;
         if let Some(scroll) = layout_reveal {
             if (self.editor.scroll - scroll).abs() > 0.5 {
@@ -3988,12 +3990,9 @@ impl App {
 
     #[cfg(target_os = "macos")]
     fn aux_native_document_menu(&self, index: usize) {
-        use muda::ContextMenu;
-        use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+        use crate::macos_ui::menu::Item;
         let aux = &self.aux.windows[index];
-        let Ok(handle) = aux.window.window_handle() else { return; };
-        let RawWindowHandle::AppKit(handle) = handle.as_raw() else { return; };
-        let menu = muda::Menu::new();
+        let mut native = crate::macos_ui::menus::NativeMenu::new();
         let prefix = format!("aux-document:{:?}", aux.window.id());
         let choices = [
             (if aux.editor.raw_mode { "view" } else { "edit" },
@@ -4003,19 +4002,15 @@ impl App {
             ("zoom-in", "글자 크게", aux.font_scale < AUX_FONT_SCALE_MAX - 0.01),
             ("open", "다른 문서 열기…", true),
         ];
-        for (action, label, enabled) in choices {
-            let item = muda::MenuItem::with_id(format!("{prefix}:{action}"), label, enabled, None);
-            let _ = menu.append(&item);
+        let memory = (!aux.viewer_style && !aux.memory_workspace).then_some(("memory", "메모리 열기", true));
+        for (action, label, enabled) in choices.into_iter().chain(memory) {
+            let id = format!("{prefix}:{action}");
+            native.item(Item::new("", label).enabled(enabled), move |app, event_loop| {
+                app.aux_document_menu_action(&id, event_loop);
+            });
         }
-        if !aux.viewer_style && !aux.memory_workspace {
-            let item = muda::MenuItem::with_id(format!("{prefix}:memory"), "메모리 열기", true, None);
-            let _ = menu.append(&item);
-        }
-        unsafe {
-            menu.show_context_menu_for_nsview(handle.ns_view.as_ptr(), Some(muda::dpi::LogicalPosition::new(
-                (aux.logical_size().0 - 224.0).max(8.0) as f64, DOCUMENT_BAR_H as f64,
-            ).into()));
-        }
+        let at = ((aux.logical_size().0 - 224.0).max(8.0) as f64, DOCUMENT_BAR_H as f64);
+        Self::open_native_menu_on(&aux.window, native, at);
     }
 
     pub(crate) fn aux_document_menu_action(&mut self, id: &str, event_loop: &ActiveEventLoop) -> bool {

@@ -1428,6 +1428,24 @@ fn port_row(
 }
 
 impl crate::App {
+    pub(crate) fn copy_clip(&mut self, id: u64) {
+        if let Some(item) = crate::clipboard::pick_id(id) {
+            crate::clipboard::share(&item.text, item.secret);
+            if self.statusbar.clip_expanded == Some(id) { self.statusbar.clip_expanded = Some(item.id); }
+            self.statusbar.popover_scroll = 0.0;
+            self.set_toast("클립보드에 복사했어요".to_string());
+        } else { self.set_toast("복사하지 못했어요. 다시 시도해 주세요".to_string()); }
+        self.statusbar.clip_menu = None;
+        self.chrome_dirty = true;
+    }
+
+    pub(crate) fn remove_clip(&mut self, id: u64) {
+        crate::clipboard::remove(id);
+        self.statusbar.clip_menu = None;
+        self.set_toast("복사 목록에서 삭제했어요".to_string());
+        self.chrome_dirty = true;
+    }
+
     pub(crate) fn clipboard_context_click(&mut self, cx: f32, cy: f32) -> bool {
         if !matches!(self.statusbar.popover, Some((state::StatusbarPopover::Clipboard, _))) { return false; }
         self.statusbar.clip_menu = self.statusbar.popover_hits.iter().find_map(|(action, rect)| {
@@ -1632,21 +1650,11 @@ impl crate::App {
                 return true;
             }
             Some(state::StatusbarHit::CopyClip(id)) => {
-                if let Some(item) = crate::clipboard::pick_id(id) {
-                    crate::clipboard::share(&item.text, item.secret);
-                    if self.statusbar.clip_expanded == Some(id) { self.statusbar.clip_expanded = Some(item.id); }
-                    self.statusbar.popover_scroll = 0.0;
-                    self.set_toast("클립보드에 복사했어요".to_string());
-                } else { self.set_toast("복사하지 못했어요. 다시 시도해 주세요".to_string()); }
-                self.statusbar.clip_menu = None;
-                self.chrome_dirty = true;
+                self.copy_clip(id);
                 return true;
             }
             Some(state::StatusbarHit::RemoveClip(id)) => {
-                crate::clipboard::remove(id);
-                self.statusbar.clip_menu = None;
-                self.set_toast("복사 목록에서 삭제했어요".to_string());
-                self.chrome_dirty = true;
+                self.remove_clip(id);
                 return true;
             }
             Some(state::StatusbarHit::OpenNote(machine, id, pane)) => {

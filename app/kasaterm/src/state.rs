@@ -588,12 +588,13 @@ pub(crate) enum PaneMenuPage {
     Theme(String),
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct PaneMenuScroll {
     pub(crate) first: usize,
     pub(crate) max: usize,
 }
 
+#[derive(Clone)]
 pub(crate) struct PaneMenu {
     pub(crate) anchor: (f32, f32),
     pub(crate) pane: String,

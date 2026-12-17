@@ -2034,6 +2034,43 @@ impl App {
         true
     }
 
+    /// ⋮ 메뉴 항목 실행. 쪼개기는 활성 칸에 하므로 그 칸에 먼저 초점을 둔다.
+    pub(crate) fn run_handle_menu_action(&mut self, pid: &str, action: ActionKind, event_loop: &ActiveEventLoop) {
+        self.focus_pane(pid);
+        match action {
+            ActionKind::SplitV => {
+                let _ = self.request_shell_split(kasa_pty::SplitDir::Vertical);
+            }
+            ActionKind::SplitH => {
+                let _ = self.request_shell_split(kasa_pty::SplitDir::Horizontal);
+            }
+            ActionKind::ToggleHeader => self.toggle_pane_header(pid),
+            ActionKind::ToggleZoom => self.toggle_pane_zoom(pid),
+            ActionKind::NewTab => {
+                let _ = self.request_shell_tab(pid);
+            }
+            ActionKind::Close => self.confirm_or_close_pane(pid),
+            ActionKind::Undock => self.undock_active_tab_of(pid, event_loop),
+            ActionKind::RefreshRenderer => self.refresh_renderer(),
+            ActionKind::ChatView => self.toggle_pane_view(pid),
+            // md 토글·웹 컨트롤은 헤더 전용이라 ⋮ 메뉴엔 없다.
+            // 와일드카드로 두지 않는 이유: ⋮ 항목을 늘렸는데
+            // 여기 arm 을 빠뜨리면 클릭이 조용히 아무것도 안
+            // 하고 끝난다(ToggleHeader·ToggleZoom 이 실제로
+            // 그랬다) — 컴파일 에러로 잡히게 남김없이 적는다.
+            ActionKind::MdRender
+            | ActionKind::MdRaw
+            | ActionKind::MdSave
+            | ActionKind::MdPopout
+            | ActionKind::WebBack
+            | ActionKind::WebForward
+            | ActionKind::WebReload
+            | ActionKind::WebOpenExternal
+            | ActionKind::WebAddress
+            | ActionKind::HandleMenu => {}
+        }
+    }
+
     /// 사이드바 pane 행 우클릭 메뉴 실행.
     pub(crate) fn run_sidebar_menu_action(
         &mut self,

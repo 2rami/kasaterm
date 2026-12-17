@@ -138,7 +138,8 @@ kasaterm-cli tell --raw "%N" "claude --resume <sid> --model '<model>' --effort '
    글 대신 `@x,y`(논리 좌표)를 쓰면 그 자리에서 잡거나 놓는다(사이드바 방 카드에 놓기). `native:@x,y` 도 같아서, 올려야 생기는
    단추(파일트리 폴더 줄의 「셸을 이 폴더로」)를 사람 손처럼 옮겨 누른다. `handle:%N` 은 그 칸의 ⋮ 손잡이라
    머리 없는 칸을 통째로 끈다(`drag:handle:%1>@700,600`). `room:<번호>`는 이 기기 방 카드의 이름 줄, `device:<라벨>`은
-   사이드바 기기 머리, `move:move`·`move:cancel`은 기기 간 이사 확인 카드 단추다.
+   사이드바 기기 머리, `move:move`·`move:cancel`은 기기 간 이사 확인 카드 단추다. `row:%N`은 사이드바 목록의 그 칸 줄,
+   `git:path`·`git:branch`·`git:caret`·`git:info`는 git 칼럼의 경로·가지 머리, 커밋 ⌄, 맨 위 칸 카드의 ⋯ 다.
    `tab:%N`·`before:%N`은 그 탭 알약의 가운데·앞쪽, `header:%N`은 탭 옆 빈 머리(칸 통째 끌기),
    `edge:%N:<left|right|up|down|center>`는 그 칸 본문의 그 방향 자리, `middle`은 방 본문 한가운데다(칸을 통째로 끄는 동안엔
    남은 칸이 벌어져 자리를 채우므로, 합치기 과녁은 끌기 전 배치의 `edge:…:center`가 아니라 이것이다). 거울 칸은 **원본 번호**로 고른다 — 이쪽 번호는
@@ -150,6 +151,10 @@ kasaterm-cli tell --raw "%N" "claude --resume <sid> --model '<model>' --effort '
    `focus:main`은 OS 키 창을 바꾸지 않고 리그의 본창에 포커스 이벤트를 주입한다. 마우스를 따라 칸 초점이 이동하는지 볼 때 먼저 건다.
    `right:@x,y`는 winit 커서 이동·오른쪽 누름·뗌을 바로 넣어 우클릭 메뉴를 연다 — `mouseEventWithType:`로 만든 오른쪽 누름은
    버튼 번호가 0이라 winit이 왼쪽 클릭으로 읽고, AppKit 이동은 다음 틱에 와 누름이 옛 커서 자리에 떨어졌다(2026-12-16 기기 머리가 메뉴 대신 접혔다). 방 이름 변경 등 메뉴 진입은 실제 창 캡처에서 잰 좌표로 검사한다.
+   `right:<이름>`(`right:row:%0`·`right:device:맥북`)은 위 이름 자리를 우클릭한다. 리그마다 배율(2.0·2.5)이 달라 캡처에서 잰 좌표가
+   다음 실행에 어긋날 수 있으니 이름 자리를 먼저 쓴다. 맥 메뉴는 NSMenu 라 열린 메뉴는 `KASATERM_MACUI_CAPTURE_MENU_MS`로 찍고,
+   항목은 `KASATERM_MACUI_MENU_PICK`으로 고른다(design.md B 「메뉴·툴팁」). 문서 창 「더 보기」는 `KASATERM_TEST_AUXE2E=more`
+   (`KASATERM_TEST_AUXCAP_DIR`·`KASATERM_TEST_AUXDOC1`·`_DOC2` 함께)가 문서를 열고 그 단추를 누른다.
    **키**는 `KASATERM_AUTOKEYS="9000:text:hello;9500:alt+left;10000:cmd+c"`(앱 시작 기준 ms, `shift`·`ctrl`·`alt`·`cmd` +
    `left`·`right`·`up`·`down`·`home`·`end`·`backspace`·`enter`·`esc`·글자) — 같은 AppKit 길로 `forward_key` 까지 탄다.
    `drop:<경로>|<경로>` 는 파일을 놓은 것과 같은 `drop_file` 길이다(Finder 끌기 세션은 아니다). `cmd+v` 는 검증 실행에서

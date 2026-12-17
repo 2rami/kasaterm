@@ -129,6 +129,7 @@ impl NavigationState {
 }
 
 /// 방 카드 우클릭 메뉴 — 어느 기기의 어느 방인가와 뜬 자리. `pane` 이 있으면 **칸 메뉴**다.
+#[derive(Clone)]
 pub(crate) struct RoomMenu {
     x: f32,
     y: f32,
@@ -699,14 +700,12 @@ fn draw_tucked_row(
 
 /// 방 카드 우클릭 메뉴 — 본기기 방 메뉴와 같은 골격·치수·자리 규칙(사이드바 안에 가둔다).
 /// 렌더가 칼럼의 맨 끝에 부른다 — 카드 위에 떠야 한다.
-pub(crate) fn draw_menu(g: &mut gpu::GpuRenderer, info: &mut state::InfoState, cursor: (f32, f32), width: f32, bottom: f32, pulse_label: &str) {
-    let nav = &mut info.navigation;
-    nav.room_menu_rects.clear();
-    let Some(menu) = nav.room_menu.as_ref() else { return };
+/// 방·칸 메뉴의 항목. 그리는 메뉴와 맥 NSMenu 가 같이 쓴다.
+fn room_menu_items<'a>(nav: &NavigationState, menu: &RoomMenu, pulse_label: &'a str) -> Vec<(RoomMenuAction, &'a str)> {
     let listed = nav.list_rooms.listed(&menu.key);
     // 칸에서 열었으면 칸 메뉴 — 본기기 pane 메뉴와 같은 자리에 같은 골격으로 뜬다.
     let hidden = menu.cell.as_deref().is_some_and(|key| nav.room_cards.cell_hidden(key));
-    let items: Vec<(RoomMenuAction, &str)> = if hidden {
+    if hidden {
         vec![(RoomMenuAction::ShowPane, "다시 보이기")]
     } else if menu.pane.is_some() {
         // 본기기 칸 메뉴와 **같은 항목**이어야 한다 — 자리가 같은데 줄이 다르면 누른
@@ -722,7 +721,14 @@ pub(crate) fn draw_menu(g: &mut gpu::GpuRenderer, info: &mut state::InfoState, c
             (RoomMenuAction::Close, "방 닫기"),
             (RoomMenuAction::TogglePulse, pulse_label),
         ]
-    };
+    }
+}
+
+pub(crate) fn draw_menu(g: &mut gpu::GpuRenderer, info: &mut state::InfoState, cursor: (f32, f32), width: f32, bottom: f32, pulse_label: &str) {
+    let nav = &mut info.navigation;
+    nav.room_menu_rects.clear();
+    let Some(menu) = nav.room_menu.as_ref() else { return };
+    let items = room_menu_items(nav, menu, pulse_label);
     const MIH: f32 = 28.0;
     let widest = items.iter().map(|(_, l)| g.measure_chrome_text(l, 13.0, false)).fold(0.0f32, f32::max);
     let mw = (widest + 32.0).min((width - 8.0).max(80.0));
@@ -1968,6 +1974,25 @@ impl App {
         let Some(menu) = self.info.navigation.room_menu.take() else { return };
         let action = self.info.navigation.room_menu_rects.iter().find(|(_, r)| hit(cursor, *r)).map(|(a, _)| *a);
         self.info.navigation.room_menu_rects.clear();
+        self.chrome_dirty = true;
+        self.run_room_menu_action(menu, action);
+    }
+
+    /// 맥: 그리는 방·칸 메뉴의 열림 상태를 거둬 같은 항목의 NSMenu 로 연다.
+    #[cfg(target_os = "macos")]
+    pub(crate) fn promote_room_menu(&mut self) {
+        let Some(menu) = self.info.navigation.room_menu.take() else { return };
+        self.info.navigation.room_menu_rects.clear();
+        let pulse_label = crate::sidebar_pulse::menu_label(self.pulse.hidden);
+        let mut native = crate::macos_ui::menus::NativeMenu::new();
+        for (action, label) in room_menu_items(&self.info.navigation, &menu, pulse_label) {
+            let menu = menu.clone();
+            native.item(crate::macos_ui::menu::Item::new("", label), move |app, _| app.run_room_menu_action(menu, Some(action)));
+        }
+        self.open_native_menu(native, (menu.x, menu.y));
+    }
+
+    fn run_room_menu_action(&mut self, menu: RoomMenu, action: Option<RoomMenuAction>) {
         self.chrome_dirty = true;
         match action {
             Some(RoomMenuAction::ListBody) => { self.info.navigation.list_rooms.chosen.insert(menu.key, true); }

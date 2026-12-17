@@ -1,6 +1,46 @@
 use super::*;
 
 impl App {
+    /// 경로 메뉴의 레포 후보 — 로컬 칸들의 cwd 와 지금 보는 레포. 원격 경로는 넣지 않는다.
+    pub(crate) fn git_path_menu_repos(&self, git_view: &GitColView) -> Vec<std::path::PathBuf> {
+        let mut set: std::collections::BTreeSet<std::path::PathBuf> = self.pane_cwd_cache.iter()
+            .filter(|(id, _)| !kasa_remote::remote::is_remote_pane(id))
+            .map(|(_, cwd)| cwd.clone()).collect();
+        if let Some(cur) = git_view.cwd.clone().filter(|_| git_view.remote.is_none()) {
+            set.insert(cur);
+        }
+        set.into_iter().collect()
+    }
+
+    /// 부모 폴더 칸의 하위 레포를 이 칸의 레포로 고른다.
+    pub(crate) fn git_choose_nested_repo(&mut self, repo: std::path::PathBuf) {
+        if let Some(id) = self.git_active_pane() {
+            self.git.col_repo_choice.insert(id, repo);
+        }
+        self.git.col_pinned_cwd = None;
+        self.publish_git_col_cwd();
+    }
+
+    /// None = "자동 추적" (unpin, 이 칸의 하위 레포 고르기도 풀기); Some = pin that repo.
+    pub(crate) fn git_pin_repo(&mut self, key: Option<std::path::PathBuf>) {
+        if key.is_none() {
+            if let Some(id) = self.git_active_pane() {
+                self.git.col_repo_choice.remove(&id);
+            }
+        }
+        self.git.col_pinned_cwd = key;
+        self.publish_git_col_cwd();
+    }
+
+    pub(crate) fn run_git_commit_action(&mut self, act: crate::GitCommitAction) {
+        match act {
+            crate::GitCommitAction::Commit => self.open_commit_modal(),
+            crate::GitCommitAction::Push => self.run_git_col_action(crate::GitColBtn::Push),
+            crate::GitCommitAction::Pull => self.run_git_col_action(crate::GitColBtn::Pull),
+            crate::GitCommitAction::CreatePr => self.create_git_pr(),
+        }
+    }
+
     pub(crate) fn git_panel_press(&mut self, point: (f32, f32)) -> bool {
         let inside = |rect: &(f32, f32, f32, f32)| info::hit(point, rect);
         self.chrome_dirty = true;
@@ -14,12 +54,8 @@ impl App {
                 .find(|(_, r)| inside(r))
                 .map(|(repo, _)| repo.clone())
             {
-                if let Some(id) = self.git_active_pane() {
-                    self.git.col_repo_choice.insert(id, repo);
-                }
-                self.git.col_pinned_cwd = None;
                 self.git.path_menu_open = false;
-                self.publish_git_col_cwd();
+                self.git_choose_nested_repo(repo);
                 return true;
             }
             if let Some(key) = self
@@ -29,15 +65,8 @@ impl App {
                 .find(|(_, r)| inside(r))
                 .map(|(k, _)| k.clone())
             {
-                // None = "자동 추적" (unpin, 이 칸의 하위 레포 고르기도 풀기); Some = pin that repo.
-                if key.is_none() {
-                    if let Some(id) = self.git_active_pane() {
-                        self.git.col_repo_choice.remove(&id);
-                    }
-                }
-                self.git.col_pinned_cwd = key;
                 self.git.path_menu_open = false;
-                self.publish_git_col_cwd();
+                self.git_pin_repo(key);
                 return true;
             }
         }
@@ -82,16 +111,7 @@ impl App {
                 .map(|(a, _)| *a)
             {
                 self.git.commit_menu_open = false;
-                match act {
-                    crate::GitCommitAction::Commit => self.open_commit_modal(),
-                    crate::GitCommitAction::Push => {
-                        self.run_git_col_action(crate::GitColBtn::Push)
-                    }
-                    crate::GitCommitAction::Pull => {
-                        self.run_git_col_action(crate::GitColBtn::Pull)
-                    }
-                    crate::GitCommitAction::CreatePr => self.create_git_pr(),
-                }
+                self.run_git_commit_action(act);
                 return true;
             }
             self.git.commit_menu_open = false;

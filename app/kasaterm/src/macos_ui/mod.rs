@@ -7,6 +7,7 @@
 //! - `look` 팔레트 밝기 → NSAppearance, 강조색 → tint.
 //! - `capture` 검증 실행의 창 서버 캡처(메뉴·팝오버 창 포함).
 //! - `menu` 메뉴 기술 → NSMenu. `menus` 항목별 할 일을 붙여 앱 메뉴를 여는 자리(`NativeMenu`·`open_native_menu`).
+//! - `app_menus` 그리는 메뉴의 열림 상태를 거둬 NSMenu 로 연다. `tooltip` 툴팁 자리 → 시스템 툴팁.
 
 // 바탕 API 중 팝오버·확인·창 크롬·설정 창 부품이 쓸 것은 그 부품이 오르기 전까지 호출처가 없다.
 #[allow(dead_code)]
@@ -18,11 +19,11 @@ pub(crate) mod focus;
 pub(crate) mod host;
 #[allow(dead_code)]
 pub(crate) mod look;
-#[allow(dead_code)]
+pub(crate) mod app_menus;
 pub(crate) mod menu;
-#[allow(dead_code)]
 pub(crate) mod menus;
 pub(crate) mod notice;
+pub(crate) mod tooltip;
 
 use std::sync::OnceLock;
 use std::time::Instant;

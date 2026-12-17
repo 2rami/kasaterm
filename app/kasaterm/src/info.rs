@@ -1306,6 +1306,50 @@ pub(crate) fn agent_needs_attention(row: &kasa_socket::backend::PaneActivity) ->
             .is_some_and(crate::agent_state::WaitKind::needs_you)
 }
 
+#[cfg(target_os = "macos")]
+fn native_row(row: &MenuRow) -> crate::macos_ui::menu::Item {
+    let mut item = crate::macos_ui::menu::Item::new("", row.label.trim_end_matches(" ›").trim_end());
+    item.symbol = row.icon.and_then(crate::macos_ui::app_menus::symbol);
+    item
+}
+
+/// 칸 메뉴 한 쪽을 NSMenu 에 싣는다. 쪽 넘김 줄(‹ 뒤로 등)은 빼고, 다음 쪽으로 가는 줄은 하위 메뉴로.
+#[cfg(target_os = "macos")]
+fn native_pane_page(
+    info: &state::InfoState,
+    menu: &state::PaneMenu,
+    page: &state::PaneMenuPage,
+    native: &mut crate::macos_ui::menus::NativeMenu,
+) {
+    use state::{PaneMenuItem as M, PaneMenuPage as P};
+    for (item, row) in pane_menu_items(info, menu, page) {
+        if row.sep_before {
+            native.separator();
+        }
+        match item {
+            M::Root | M::Back => {}
+            M::Themes => {
+                native.submenu(row.label.trim_end_matches(" ›").trim_end(), None, |sub| native_pane_page(info, menu, &P::Themes, sub));
+            }
+            M::Theme(id) => {
+                native.submenu(row.label.clone(), None, |sub| native_pane_page(info, menu, &P::Theme(id.clone()), sub));
+            }
+            item => {
+                let menu = menu.clone();
+                native.item(native_row(&row), move |app, _| {
+                    let current = app.ws.lock().ok().is_some_and(|ws| {
+                        ws.active_pane.as_deref() == Some(menu.pane.as_str())
+                            && menu.surface.as_ref().is_none_or(|surface| ws.active_tab_pid(&menu.pane) == *surface)
+                    });
+                    if current {
+                        app.run_pane_menu_item(menu, item);
+                    }
+                });
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1935,33 +1979,72 @@ impl App {
             Some(M::Themes | M::Back) => P::Themes,
             Some(M::Theme(id)) => P::Theme(id),
             Some(M::Root) => P::Root,
-            other => {
-                match other {
-                    Some(M::Character(name)) => {
-                        if let Some(surface) = menu.surface { self.ask_or_repersona(&surface, &name); }
-                    }
-                    Some(M::Send(label)) => {
-                        if let Some(pane) = menu.surface {
-                            self.machines_col_act(state::MachinesColBtn::Send { pane, label });
-                        }
-                    }
-                    Some(M::Bring) => {
-                        if let Some(pane) = menu.surface {
-                            self.machines_col_act(state::MachinesColBtn::Bring { pane });
-                        }
-                    }
-                    Some(M::Focus) => { self.focus_pane(&menu.pane); }
-                    Some(M::Zoom) => self.toggle_pane_zoom(&menu.pane),
-                    Some(M::ChatView) => self.toggle_pane_view(&menu.pane),
-                    Some(M::Close) => self.confirm_or_close_pane(&menu.pane),
-                    _ => {}
-                }
+            Some(item) => {
+                self.run_pane_menu_item(menu, item);
                 return true;
             }
+            None => return true,
         };
         menu.scroll = Default::default();
         self.info.pane_menu = Some(menu);
         true
+    }
+
+    /// 칸 메뉴의 동작 항목(쪽 넘김이 아닌 것) 실행.
+    fn run_pane_menu_item(&mut self, menu: state::PaneMenu, item: state::PaneMenuItem) {
+        use state::PaneMenuItem as M;
+        match item {
+            M::Character(name) => {
+                if let Some(surface) = menu.surface { self.ask_or_repersona(&surface, &name); }
+            }
+            M::Send(label) => {
+                if let Some(pane) = menu.surface {
+                    self.machines_col_act(state::MachinesColBtn::Send { pane, label });
+                }
+            }
+            M::Bring => {
+                if let Some(pane) = menu.surface {
+                    self.machines_col_act(state::MachinesColBtn::Bring { pane });
+                }
+            }
+            M::Focus => { self.focus_pane(&menu.pane); }
+            M::Zoom => self.toggle_pane_zoom(&menu.pane),
+            M::ChatView => self.toggle_pane_view(&menu.pane),
+            M::Close => self.confirm_or_close_pane(&menu.pane),
+            M::Themes | M::Back | M::Theme(_) | M::Root => {}
+        }
+    }
+
+    /// 맥: Info 칸 메뉴·기기 메뉴의 열림 상태를 거둬 같은 항목의 NSMenu 로 연다. 칸 메뉴의 쪽(테마·학생)은 하위 메뉴가 된다.
+    #[cfg(target_os = "macos")]
+    pub(crate) fn promote_info_menus(&mut self) {
+        use crate::macos_ui::menus::NativeMenu;
+        if let Some(menu) = self.info.pane_menu.take() {
+            self.info.pane_menu_rects.clear();
+            let mut native = NativeMenu::new();
+            native_pane_page(&self.info, &menu, &state::PaneMenuPage::Root, &mut native);
+            self.open_native_menu(native, menu.anchor);
+        }
+        if let Some((x, y, label)) = self.info.machine_menu.take() {
+            self.info.machines_col.btn_rects.clear();
+            let mut native = NativeMenu::new();
+            for (act, row) in machine_menu_items(&self.info, &label).unwrap_or_default() {
+                if row.sep_before {
+                    native.separator();
+                }
+                match act {
+                    Some(act) => {
+                        native.item(native_row(&row), move |app, _| {
+                            app.machines_col_act(act);
+                        });
+                    }
+                    None => {
+                        native.note(row.label);
+                    }
+                }
+            }
+            self.open_native_menu(native, (x, y));
+        }
     }
 
     /// 클립보드에 넣고 토스트를 띄운다. 클립보드를 못 열면 조용히 로그만 —
@@ -2562,7 +2645,30 @@ fn draw_pane_menu(
     bottom: f32,
 ) {
     info.pane_menu_rects.clear();
-    let Some(menu) = &mut info.pane_menu else { return };
+    let Some(menu) = info.pane_menu.as_ref() else { return };
+    let items = pane_menu_items(info, menu, &menu.page);
+    if items.is_empty() {
+        return;
+    }
+    let rows: Vec<MenuRow> = items.iter().map(|(_, r)| MenuRow {
+        label: r.label.clone(),
+        sep_before: r.sep_before,
+        bold: r.bold,
+        face: r.face.clone(),
+        icon: r.icon,
+        muted: r.muted,
+    }).collect();
+    let Some(menu) = info.pane_menu.as_mut() else { return };
+    let rects = draw_menu_rows(g, cursor, x, w, top, bottom, menu.anchor.0, menu.anchor.1, &rows, Some(&mut menu.scroll));
+    for ((item, _), r) in items.into_iter().zip(rects) {
+        if let Some(r) = r {
+            info.pane_menu_rects.push((item, r));
+        }
+    }
+}
+
+/// Info 칸 메뉴 한 쪽의 항목. 그리는 메뉴와 맥 NSMenu(쪽이 하위 메뉴가 된다)가 같이 쓴다.
+fn pane_menu_items(info: &state::InfoState, menu: &state::PaneMenu, page: &state::PaneMenuPage) -> Vec<(state::PaneMenuItem, MenuRow)> {
     use state::PaneMenuItem as M;
     use state::PaneMenuPage as P;
 
@@ -2575,7 +2681,7 @@ fn draw_pane_menu(
     let picked_of = |theme: &str| -> Vec<String> {
         picks.iter().find(|(k, _)| k == theme).map(|(_, v)| v.clone()).unwrap_or_default()
     };
-    match &menu.page {
+    match page {
         P::Root => {
             if menu.surface.is_some() {
                 items.push((M::Themes, MenuRow::new("캐릭터 바꾸기  ›").bold()));
@@ -2644,23 +2750,7 @@ fn draw_pane_menu(
             }
         }
     }
-    if items.is_empty() {
-        return;
-    }
-    let rows: Vec<MenuRow> = items.iter().map(|(_, r)| MenuRow {
-        label: r.label.clone(),
-        sep_before: r.sep_before,
-        bold: r.bold,
-        face: r.face.clone(),
-        icon: r.icon,
-        muted: r.muted,
-    }).collect();
-    let rects = draw_menu_rows(g, cursor, x, w, top, bottom, menu.anchor.0, menu.anchor.1, &rows, Some(&mut menu.scroll));
-    for ((item, _), r) in items.into_iter().zip(rects) {
-        if let Some(r) = r {
-            info.pane_menu_rects.push((item, r));
-        }
-    }
+    items
 }
 
 /// 「다른 기계」 줄을 누르면 뜨는 메뉴 — 방 펼치기·화면 보기·기기 숨기기, 그 기계 학생마다
@@ -2678,9 +2768,26 @@ pub(crate) fn draw_machine_menu(
 ) {
     info.machines_col.btn_rects.clear();
     let Some((rawx, rawy, ref label)) = info.machine_menu else { return };
-    let Some(m) = info.machines_col.machines.iter().find(|m| &m.label == label).cloned() else {
-        return;
-    };
+    let Some(items) = machine_menu_items(info, label) else { return };
+    let rows: Vec<MenuRow> = items.iter().map(|(_, r)| MenuRow {
+        label: r.label.clone(),
+        sep_before: r.sep_before,
+        bold: r.bold,
+        face: r.face.clone(),
+        icon: r.icon,
+        muted: r.muted,
+    }).collect();
+    let rects = draw_menu_rows(g, cursor, x, w, top, bottom, rawx, rawy, &rows, None);
+    for ((act, _), r) in items.into_iter().zip(rects) {
+        if let (Some(act), Some(r)) = (act, r) {
+            info.machines_col.btn_rects.push((act, r));
+        }
+    }
+}
+
+/// 기기 메뉴의 줄과 누르면 할 일(없으면 흐린 안내 줄). 그리는 메뉴와 맥 NSMenu 가 같이 쓴다.
+fn machine_menu_items(info: &state::InfoState, label: &str) -> Option<Vec<(Option<state::MachinesColBtn>, MenuRow)>> {
+    let m = info.machines_col.machines.iter().find(|m| m.label == label).cloned()?;
     use state::MachinesColBtn as B;
     let mut items: Vec<(Option<B>, MenuRow)> = Vec::new();
     items.push((None, MenuRow::new(crate::render::pane_identity::device_name(&m.label)).bold().icon("server").muted()));
@@ -2738,20 +2845,7 @@ pub(crate) fn draw_machine_menu(
     if m.online && m.remote.is_empty() && m.mirrored.is_empty() {
         items.push((None, MenuRow::new("캐릭터 없음").sep().muted()));
     }
-    let rows: Vec<MenuRow> = items.iter().map(|(_, r)| MenuRow {
-        label: r.label.clone(),
-        sep_before: r.sep_before,
-        bold: r.bold,
-        face: r.face.clone(),
-        icon: r.icon,
-        muted: r.muted,
-    }).collect();
-    let rects = draw_menu_rows(g, cursor, x, w, top, bottom, rawx, rawy, &rows, None);
-    for ((act, _), r) in items.into_iter().zip(rects) {
-        if let (Some(act), Some(r)) = (act, r) {
-            info.machines_col.btn_rects.push((act, r));
-        }
-    }
+    Some(items)
 }
 
 /// 주어진 폭에 들어가도록 꼬리를 자르고 말줄임을 붙인다. 폭이 아예 부족하면 빈

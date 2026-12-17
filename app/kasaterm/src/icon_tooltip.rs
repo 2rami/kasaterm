@@ -25,6 +25,16 @@ impl Tip {
         Self { shortcut, ..self }
     }
 
+    #[cfg(target_os = "macos")]
+    pub(crate) const fn label(self) -> &'static str {
+        self.name
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(crate) fn shortcut_label(self) -> Option<String> {
+        self.shortcut.map(Shortcut::label)
+    }
+
     pub(crate) fn text(self) -> Cow<'static, str> {
         match self.shortcut {
             Some(shortcut) => format!("{} {}", self.name, shortcut.label()).into(),
@@ -44,11 +54,33 @@ pub(crate) struct IconTooltips {
     targets: Vec<Target>,
     hovered: Option<Target>,
     deadline: Option<Instant>,
+    /// 맥: 자리 없이 글만 온 툴팁과 그때의 커서. 시스템 툴팁이 띄운다(`macos_ui::tooltip`).
+    #[cfg(target_os = "macos")]
+    hover: Option<((f32, f32), String)>,
 }
 
 impl IconTooltips {
     pub(crate) fn begin_frame(&mut self) {
         self.targets.clear();
+        #[cfg(target_os = "macos")]
+        {
+            self.hover = None;
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(crate) fn offer_hover(&mut self, cursor: (f32, f32), text: String) {
+        self.hover = Some((cursor, text));
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(crate) fn hover(&self) -> Option<((f32, f32), &str)> {
+        self.hover.as_ref().map(|(cursor, text)| (*cursor, text.as_str()))
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(crate) fn regions(&self) -> impl Iterator<Item = (Rect, Cow<'static, str>)> + '_ {
+        self.targets.iter().map(|target| (target.rect, target.tip.text()))
     }
 
     pub(crate) fn add(&mut self, rect: Rect, tip: Tip) {
@@ -104,6 +136,8 @@ impl IconTooltips {
         }
     }
 
+    // 맥은 시스템 툴팁이 띄워서 그리는 쪽이 묻지 않는다.
+    #[cfg(any(test, not(target_os = "macos")))]
     pub(crate) fn visible(&self) -> Option<(Rect, Tip)> {
         if self.deadline.is_some() { return None; }
         self.hovered.map(|target| (target.rect, target.tip))
