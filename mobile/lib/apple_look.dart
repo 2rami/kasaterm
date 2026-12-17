@@ -80,3 +80,44 @@ Future<T?> showActionPicker<T>(
     },
   );
 }
+
+/// 하나 고르기 분할 — iOS 는 미끄러지는 iOS 분할(글자만), 안드로이드는 알약 분할 단추.
+class ChoiceSegments<T extends Object> extends StatelessWidget {
+  const ChoiceSegments({
+    super.key,
+    required this.segments,
+    required this.selected,
+    required this.onChanged,
+    this.showSelectedIcon = true,
+  });
+
+  final List<ButtonSegment<T>> segments;
+  final T selected;
+  final ValueChanged<T> onChanged;
+  final bool showSelectedIcon;
+
+  @override
+  Widget build(BuildContext context) {
+    if (isApple(context)) {
+      return CupertinoSlidingSegmentedControl<T>(
+        groupValue: selected,
+        onValueChanged: (v) {
+          if (v != null) onChanged(v);
+        },
+        children: {
+          for (final s in segments)
+            s.value: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+              child: s.label ?? s.icon ?? const SizedBox.shrink(),
+            ),
+        },
+      );
+    }
+    return SegmentedButton<T>(
+      showSelectedIcon: showSelectedIcon,
+      segments: segments,
+      selected: {selected},
+      onSelectionChanged: (v) => onChanged(v.single),
+    );
+  }
+}

@@ -77,6 +77,15 @@ abstract final class Look {
   static const settingRow = 56.0;
   static const tile = 32.0;
 
+  /// 아이폰 설정 줄의 아이콘 네모 — iOS 설정 앱의 29pt·모서리 7.
+  static const appleTile = 29.0;
+  static const appleTileRadius = 7.0;
+  static const appleTileGlyph = 18.0;
+
+  /// 아이폰 앱바의 동그란 뒤로·닫기 단추와 iOS 탭 막대 높이.
+  static const appleBarButton = 36.0;
+  static const appleTabBarH = 56.0;
+
   /// 목록 줄 썸네일 — 파일 40, 폴더 48.
   static const thumb = 40.0;
   static const thumbLg = 48.0;

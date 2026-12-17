@@ -215,7 +215,7 @@ class _SavedConversationsScreenState extends State<SavedConversationsScreen>
                           horizontal: Look.pagePad,
                           vertical: Look.groupTitleGap,
                         ),
-                        child: SegmentedButton<bool>(
+                        child: ChoiceSegments<bool>(
                           segments: const [
                             ButtonSegment(
                               value: true,
@@ -223,9 +223,8 @@ class _SavedConversationsScreenState extends State<SavedConversationsScreen>
                             ),
                             ButtonSegment(value: false, label: Text('계정 기록')),
                           ],
-                          selected: {_savedOnly},
-                          onSelectionChanged: (values) =>
-                              setState(() => _savedOnly = values.single),
+                          selected: _savedOnly,
+                          onChanged: (v) => setState(() => _savedOnly = v),
                         ),
                       ),
                     if (!_savedOnly && r.hasAccount)

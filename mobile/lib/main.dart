@@ -1,7 +1,7 @@
 import 'conversation_cache.dart';
 import 'dart:async';
 
-import 'package:flutter/cupertino.dart' show CupertinoThemeData;
+import 'package:flutter/cupertino.dart' show CupertinoIcons, CupertinoThemeData;
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show SystemUiOverlayStyle;
@@ -144,6 +144,8 @@ ThemeData buildThemeFrom({
   );
   final line = BorderSide(color: outline);
   final corners = RoundedRectangleBorder(borderRadius: Look.corners);
+  // iOS 단추는 알약이다(Rex·iOS 26 단추와 같은 결).
+  final OutlinedBorder buttonShape = apple ? const StadiumBorder() : corners;
   const pill = StadiumBorder();
   final press = WidgetStatePropertyAll(onSurface.withValues(alpha: Look.pressTint));
   final tone = Color.alphaBlend(surfaceHigh, background);
@@ -158,7 +160,7 @@ ThemeData buildThemeFrom({
     ),
     side: const WidgetStatePropertyAll(BorderSide.none),
     overlayColor: press,
-    shape: WidgetStatePropertyAll(corners),
+    shape: WidgetStatePropertyAll(buttonShape),
     minimumSize: const WidgetStatePropertyAll(Size(Look.tap, Look.buttonH)),
     padding: const WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: Look.buttonPadX)),
     textStyle: WidgetStatePropertyAll(text.labelLarge),
@@ -249,7 +251,7 @@ ThemeData buildThemeFrom({
       style: ButtonStyle(
         foregroundColor: WidgetStatePropertyAll(primary),
         overlayColor: press,
-        shape: WidgetStatePropertyAll(corners),
+        shape: WidgetStatePropertyAll(buttonShape),
         minimumSize: const WidgetStatePropertyAll(Size(Look.tap, Look.buttonH)),
         textStyle: WidgetStatePropertyAll(text.labelLarge),
       ),
@@ -259,7 +261,7 @@ ThemeData buildThemeFrom({
         foregroundColor: onSurface,
         minimumSize: const Size(Look.tap, Look.tap),
         iconSize: Look.iconSize,
-        shape: corners,
+        shape: apple ? const CircleBorder() : corners,
       ),
     ),
     // 알약 분할 — 고른 칸만 강조 물을 깐다. 테는 바깥 한 줄.
@@ -337,8 +339,33 @@ ThemeData buildThemeFrom({
     progressIndicatorTheme: ProgressIndicatorThemeData(color: primary, linearTrackColor: Colors.transparent),
     snackBarTheme: SnackBarThemeData(
       behavior: SnackBarBehavior.floating,
-      shape: RoundedRectangleBorder(borderRadius: Look.corners),
+      shape: apple ? const StadiumBorder() : RoundedRectangleBorder(borderRadius: Look.corners),
     ),
+    // iOS 26 앱바의 뒤로·닫기는 옅은 동그라미 안의 꺾쇠·엑스다(Rex 와 같은 결).
+    actionIconTheme: apple
+        ? ActionIconThemeData(
+            backButtonIconBuilder: (_) => const _AppleBarGlyph(CupertinoIcons.chevron_back),
+            closeButtonIconBuilder: (_) => const _AppleBarGlyph(CupertinoIcons.xmark),
+          )
+        : null,
+    // iOS 탭 막대 — 고른 칸 알약 없이 아이콘·글자만 강조색이 된다.
+    navigationBarTheme: apple
+        ? NavigationBarThemeData(
+            indicatorColor: Colors.transparent,
+            height: Look.appleTabBarH,
+            labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
+            iconTheme: WidgetStateProperty.resolveWith(
+              (s) => IconThemeData(size: 26, color: s.contains(WidgetState.selected) ? primary : onSurfaceVariant),
+            ),
+            labelTextStyle: WidgetStateProperty.resolveWith(
+              (s) => text.labelSmall?.copyWith(
+                fontSize: 10,
+                fontWeight: FontWeight.w500,
+                color: s.contains(WidgetState.selected) ? primary : onSurfaceVariant,
+              ),
+            ),
+          )
+        : null,
     badgeTheme: const BadgeThemeData(largeSize: 18, padding: EdgeInsets.symmetric(horizontal: 5)),
   );
 }
@@ -894,5 +921,21 @@ class AccountWaitingScreen extends StatelessWidget {
         ),
       ),
     ),
+  );
+}
+
+/// 아이폰 앱바의 뒤로·닫기 그림 — 옅은 동그라미 안의 iOS 아이콘.
+class _AppleBarGlyph extends StatelessWidget {
+  const _AppleBarGlyph(this.icon);
+
+  final IconData icon;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: Look.appleBarButton,
+    height: Look.appleBarButton,
+    decoration: BoxDecoration(color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.1), shape: BoxShape.circle),
+    alignment: Alignment.center,
+    child: Icon(icon, size: 19),
   );
 }

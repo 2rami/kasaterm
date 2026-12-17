@@ -329,7 +329,9 @@ class SettingsGroup extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final inset = this.inset ?? (flat ? 0 : Look.cardPad + Look.tile + 12);
+    final apple = isApple(context);
+    final flat = this.flat && !apple;
+    final inset = this.inset ?? (flat ? 0 : Look.cardPad + (apple ? Look.appleTile : Look.tile) + 12);
     final rows = Material(
       type: MaterialType.transparency,
       child: Column(
@@ -418,8 +420,13 @@ class SettingsRow extends StatelessWidget {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final (wash, ink) = TwinTone.of(context).pick(tone);
-    final tileFill = danger ? scheme.errorContainer : wash;
-    final tileInk = danger ? scheme.error : ink;
+    // 아이폰은 iOS 설정 앱처럼 묶음 카드 안에서 색을 채운 둥근 네모에 흰 그림이다(Rex 설정과 같은 결). 맨 줄도 카드로 간다.
+    final apple = isApple(context);
+    final flat = this.flat && !apple;
+    final tileFill = danger ? (apple ? scheme.error : scheme.errorContainer) : (apple ? ink : wash);
+    final tileInk = apple ? Colors.white : (danger ? scheme.error : ink);
+    final tileSize = flat ? Look.iconSize : (apple ? Look.appleTile : Look.tile);
+    final glyph = apple && !flat ? Look.appleTileGlyph : Look.iconSize;
     final row = ConstrainedBox(
       constraints: const BoxConstraints(minHeight: Look.settingRow),
       child: Padding(
@@ -430,19 +437,21 @@ class SettingsRow extends StatelessWidget {
         child: Row(
           children: [
             Container(
-              width: flat ? Look.iconSize : Look.tile,
-              height: flat ? Look.iconSize : Look.tile,
+              width: tileSize,
+              height: tileSize,
               decoration: flat
                   ? null
+                  : apple
+                  ? BoxDecoration(color: tileFill, borderRadius: BorderRadius.circular(Look.appleTileRadius))
                   : BoxDecoration(color: tileFill, shape: BoxShape.circle),
               alignment: Alignment.center,
               child:
                   logo ??
                   (mark == null
-                      ? Icon(icon, size: Look.iconSize, color: tileInk)
+                      ? Icon(icon, size: glyph, color: tileInk)
                       : SettingsMark(
                           mark!,
-                          size: Look.iconSize,
+                          size: glyph,
                           color: tileInk,
                         )),
             ),

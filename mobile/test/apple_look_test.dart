@@ -102,4 +102,30 @@ void main() {
     expect(Glyphs.close, Icons.close);
     debugDefaultTargetPlatformOverride = null;
   });
+
+  testWidgets('아이폰의 하나 고르기 분할은 iOS 분할이다', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    try {
+      bool? got;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildTheme(Brightness.light),
+          home: Scaffold(
+            body: ChoiceSegments<bool>(
+              segments: const [ButtonSegment(value: true, label: Text('이 기기')), ButtonSegment(value: false, label: Text('계정'))],
+              selected: true,
+              onChanged: (v) => got = v,
+            ),
+          ),
+        ),
+      );
+      expect(find.byType(CupertinoSlidingSegmentedControl<bool>), findsOneWidget);
+      await tester.tap(find.text('계정'));
+      await tester.pumpAndSettle();
+      expect(got, isFalse);
+    } finally {
+      debugDefaultTargetPlatformOverride = null;
+    }
+  });
 }
+

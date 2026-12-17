@@ -14,6 +14,7 @@ import '../twins_loading.dart';
 import 'controls.dart';
 import 'conversation_view.dart' show ChatComposer;
 import '../glyphs.dart';
+import '../apple_look.dart';
 
 /// 기기 화면 거울의 손 — 보기는 확대·이동만, 터치는 누른 자리, 트랙패드는 옮긴 만큼 커서가 간다.
 enum MirrorInput { view, touch, trackpad }
@@ -462,7 +463,7 @@ class _ScreenMirrorScreenState extends State<ScreenMirrorScreen> {
             padding: const EdgeInsets.fromLTRB(Look.pagePad, 8, Look.pagePad, 0),
             child: SizedBox(
               width: double.infinity,
-              child: SegmentedButton<MirrorInput>(
+              child: ChoiceSegments<MirrorInput>(
                 showSelectedIcon: false,
                 segments: [
                   ButtonSegment(
@@ -481,8 +482,8 @@ class _ScreenMirrorScreenState extends State<ScreenMirrorScreen> {
                     icon: Icon(Glyphs.mouse_outlined),
                   ),
                 ],
-                selected: {_mode},
-                onSelectionChanged: (v) => _setMode(v.single),
+                selected: _mode,
+                onChanged: _setMode,
               ),
             ),
           ),
