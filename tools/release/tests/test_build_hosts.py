@@ -152,6 +152,21 @@ class PlaceTests(unittest.TestCase):
             self.place()
         self.assertEqual(len(self.hosts.launched), 2)
 
+    def test_a_setup_failure_without_a_log_reads_as_reached(self):
+        from tools.release import verify_hosts as vh
+        import subprocess
+
+        for status, root in ((bh.STATUS, bh.ROOT), (vh.STATUS, ".local/share/kasaterm-verify")):
+            home = Path(tempfile.mkdtemp())
+            self.addCleanup(shutil.rmtree, home)
+            run = home / root / "run"
+            run.mkdir(parents=True)
+            for name, text in (("plan", PLAN["plan_id"]), ("bump", BUMP), ("commit", COMMIT), ("exit", "setup"), ("why", "checkout 실패")):
+                (run / name).write_text(text + "\n")
+            got = subprocess.run(["sh", "-c", status], env={"HOME": str(home), "PATH": "/usr/bin:/bin"}, capture_output=True, text=True)
+            self.assertEqual(got.returncode, 0, got.stderr)
+            self.assertIn("exit=setup", got.stdout)
+
     def test_the_remote_scripts_build_exactly_what_build_app_bundles(self):
         script = (Path(__file__).resolve().parents[3] / "scripts/build-app.sh").read_text()
         packages = " ".join(f"-p {p}" for p in bh.PACKAGES)

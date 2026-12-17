@@ -122,6 +122,8 @@ elif [ -f "$run/pid" ] && kill -0 "$(cat "$run/pid")" 2>/dev/null; then
 else
   echo "state=dead"
 fi
+# 마지막 [ -f 로그 ] 가 거짓이면(준비 실패라 로그가 없을 때) 종료 코드 1 이 되어 controller 가 「닿지 않음」으로 읽는다.
+exit 0
 """
 
 CANCEL = r"""
