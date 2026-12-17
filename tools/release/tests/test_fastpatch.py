@@ -1903,7 +1903,9 @@ class LocalSigningRepoTests(unittest.TestCase):
             self.assertNotIn("character-src", text, rel)
             self.assertNotIn("mobile/", text, rel)
         for path in list((REPO / "app").rglob("*.rs")) + list((REPO / "crates").rglob("*.rs")):
-            for m in re.finditer(r'include_bytes!\(\s*(?:concat!\(\s*)?"([^"]+)"', path.read_text(errors="ignore")):
+            # 파일 끝의 시험 모듈은 Windows 굽기에 들어가지 않는다(시험이 폰 글꼴을 빌려 쓴다).
+            source = re.split(r"#\[cfg\(test\)\]\s*mod \w+\s*\{", path.read_text(errors="ignore"), maxsplit=1)[0]
+            for m in re.finditer(r'include_bytes!\(\s*(?:concat!\(\s*)?"([^"]+)"', source):
                 target = os.path.normpath(os.path.join(path.parent.relative_to(REPO), m.group(1)))
                 self.assertFalse(target.startswith(("mobile/", "web/workspace-ui/character-src/")), f"{path}: {target}")
 
