@@ -5791,8 +5791,6 @@ struct App {
     collapsed_windows: std::collections::HashSet<usize>,
     /// 사이드바를 여닫는 중이면 그 미끄러짐. 닫는 동안은 `sidebar_visible` 이 끝까지 참이다.
     sidebar_slide: Option<crate::motion::Slide>,
-    /// OS 동작 줄이기를 마지막으로 읽은 때와 그 값.
-    motion_still: std::cell::Cell<(Option<std::time::Instant>, bool)>,
     /// 사이드바 pane 줄을 끌고 있는 중이면 그 상태.
     sidebar_row_drag: Option<SidebarRowDrag>,
     /// 밖에 나간 방을 **되돌리는** 아이콘의 자리 — `(방 인덱스, 사각)`. 매 프레임
@@ -6485,7 +6483,6 @@ impl App {
             blink_quiet: std::collections::HashSet::new(),
             collapsed_windows: std::collections::HashSet::new(),
             sidebar_slide: None,
-            motion_still: std::cell::Cell::new((None, false)),
             sidebar_row_drag: None,
             pane_claude_seen: std::collections::HashSet::new(),
             unread_panes: std::collections::HashSet::new(),

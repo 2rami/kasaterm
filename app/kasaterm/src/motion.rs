@@ -1,11 +1,56 @@
-//! 사이드바와 배치도가 움직이는 결. 값과 까닭은 docs/design.md 「사이드바 움직임」.
+//! 앱 움직임의 길이·곡선 토큰 한곳. 값과 까닭은 docs/design.md B 「움직임 토큰」·「사이드바 움직임」.
 //!
 //! 칸 묶음은 미끄러지고, 줄·칸·카드는 새 자리로 가라앉고, 생기는 것은 흐림에서 떠오른다.
 //! 동작 줄이기가 켜져 있으면 모두 그 자리에 바로 선다.
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
+
+/// 상태가 새로 들어설 때(새 판 카드 글자 교차 등) — SwiftUI 기본 스프링을 실측한 값.
+pub(crate) const RESPONSE_ENTER: f32 = 0.37;
+/// 원래 상태로 돌아갈 때.
+pub(crate) const RESPONSE_SETTLE: f32 = 0.55;
+/// OS 동작 줄이기를 다시 읽는 간격.
+const REDUCED_REREAD: Duration = Duration::from_secs(2);
+
+/// 임계감쇠 스프링 — 0 에서 시작해 넘치지 않고 1 로 다가간다. `1-(1+ωt)e^(-ωt)`, `ω = 2π/response`.
+pub(crate) fn spring(elapsed_s: f32, response_s: f32) -> f32 {
+    if response_s <= 0.0 {
+        return 1.0;
+    }
+    let x = std::f32::consts::TAU / response_s * elapsed_s.max(0.0);
+    1.0 - (1.0 + x) * (-x).exp()
+}
+
+/// 99.5% 에 닿았나 — response 의 약 1.18배. 여기서 끝 값으로 내려 앉힌다.
+pub(crate) fn spring_done(elapsed_s: f32, response_s: f32) -> bool {
+    spring(elapsed_s, response_s) >= 0.995
+}
+
+/// `start` 부터 `now` 까지 간 스프링 정도. 다 왔으면 정확히 1 — 반 픽셀이 남아 떨지 않게.
+pub(crate) fn spring_since(start: Instant, now: Instant, response_s: f32) -> f32 {
+    let t = now.saturating_duration_since(start).as_secs_f32();
+    if spring_done(t, response_s) { 1.0 } else { spring(t, response_s) }
+}
+
+/// 동작 줄이기 — macOS 「동작 줄이기」·Windows 「애니메이션 효과」 끔·`KASATERM_REDUCE_MOTION=1`.
+/// 켜져 있으면 모든 움직임이 바로 서고 계속 도는 것도 멈춘 그림으로 선다. OS 값은 2초마다 다시 읽는다.
+pub(crate) fn reduced() -> bool {
+    static CACHE: Mutex<Option<(Instant, bool)>> = Mutex::new(None);
+    let mut cache = CACHE.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((at, still)) = *cache {
+        if at.elapsed() < REDUCED_REREAD {
+            return still;
+        }
+    }
+    // 환경 값은 격리 검증이 OS 설정을 안 건드리고 같은 길을 타게 한다.
+    let still = std::env::var_os("KASATERM_REDUCE_MOTION").is_some_and(|v| v == "1")
+        || crate::weather::os_motion().reduce_motion;
+    *cache = Some((Instant::now(), still));
+    still
+}
 
 /// 사이드바를 여닫을 때 칸 묶음이 미끄러지는 시간.
 pub(crate) const SLIDE: Duration = Duration::from_millis(280);
@@ -201,6 +246,22 @@ mod tests {
 
     fn ms(base: Instant, v: u64) -> Instant {
         base + Duration::from_millis(v)
+    }
+
+    #[test]
+    fn spring_is_critically_damped_and_lands_near_one_point_one_eight_response() {
+        assert_eq!(spring(0.0, 0.19), 0.0);
+        let mut last = 0.0;
+        for i in 1..=60 {
+            let v = spring(i as f32 / 120.0, 0.19);
+            assert!(v > last && v < 1.0, "넘치지 않고 늘 오른다: {v}");
+            last = v;
+        }
+        assert!(!spring_done(0.19 * 1.15, 0.19));
+        assert!(spring_done(0.19 * 1.19, 0.19));
+        assert_eq!(spring(0.1, 0.0), 1.0);
+        let t0 = Instant::now();
+        assert_eq!(spring_since(t0, t0 + Duration::from_millis(230), 0.19), 1.0);
     }
 
     #[test]

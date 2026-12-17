@@ -5,19 +5,6 @@ use crate::pane_geometry::PaneRect;
 use std::time::{Duration, Instant};
 
 impl App {
-    /// OS 동작 줄이기. 2초마다 다시 읽고, 켜져 있으면 사이드바 움직임이 모두 바로 선다.
-    /// `KASATERM_REDUCE_MOTION=1` 은 격리 검증이 OS 설정을 안 건드리고 같은 길을 타게 한다.
-    pub(crate) fn motion_still(&self) -> bool {
-        let (at, still) = self.motion_still.get();
-        if at.is_some_and(|t| t.elapsed() < Duration::from_secs(2)) {
-            return still;
-        }
-        let still = std::env::var_os("KASATERM_REDUCE_MOTION").is_some_and(|v| v == "1")
-            || crate::weather::os_motion().reduce_motion;
-        self.motion_still.set((Some(Instant::now()), still));
-        still
-    }
-
     /// 사이드바 움직임이 도는 중인가 — 도는 동안 펌프가 8ms 로 장면을 부른다.
     pub(crate) fn motion_running(&self) -> bool {
         self.sidebar_slide.is_some() || self.info.navigation.glide.moving()
@@ -51,7 +38,7 @@ impl App {
         let from = self.sidebar_slide.map_or(if self.sidebar_visible { 1.0 } else { 0.0 }, |s| s.open_at(now));
         let opening = !self.sidebar_slide.map_or(self.sidebar_visible, |s| s.opening);
         // 파일트리 칼럼은 미끄러지는 끝을 따라가지 않아 칸 묶음 밑에 덮여 버린다 — 그때는 바로 바꾼다.
-        let at_once = self.motion_still() || self.tabs_on_top || self.window.is_none() || self.file_tree_col_w() > 0.0;
+        let at_once = motion::reduced() || self.tabs_on_top || self.window.is_none() || self.file_tree_col_w() > 0.0;
         if at_once {
             self.sidebar_slide = None;
             self.sidebar_visible = opening;

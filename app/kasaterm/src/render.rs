@@ -5571,7 +5571,7 @@ impl App {
             });
         }
         let now = std::time::Instant::now();
-        self.info.navigation.glide.frame(now, self.motion_still());
+        self.info.navigation.glide.frame(now, crate::motion::reduced());
         self.info.navigation.glide.hold(self.sidebar_resize.is_some() || self.info.navigation.room_cards.resizing());
         self.settle_sidebar_slide(now);
         self.probe_pane_labels();
