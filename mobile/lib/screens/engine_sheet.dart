@@ -5,6 +5,7 @@ import '../look.dart';
 import '../server.dart';
 import 'controls.dart' show effortColor;
 import 'desktop_settings.dart' show claudeModelChoices;
+import '../glyphs.dart';
 
 /// Claude Code `/effort` 가 받는 단계. 데스크톱 상태줄 색표와 같은 다섯 칸이다.
 const effortLevels = <(String, String)>[
@@ -129,7 +130,7 @@ class _EngineSheet extends StatelessWidget {
                 leading: Image.asset('assets/icons/claude.png', width: 18, height: 18,
                     color: claudeBrand, colorBlendMode: BlendMode.srcIn),
                 title: Text(m.$2),
-                trailing: _isCurrentModel(m) ? Icon(Icons.check, color: theme.colorScheme.primary) : null,
+                trailing: _isCurrentModel(m) ? Icon(Glyphs.check, color: theme.colorScheme.primary) : null,
                 onTap: () => Navigator.of(context).pop((m.$1, null)),
               ),
             const Divider(),

@@ -8,6 +8,7 @@ import '../server.dart';
 import '../status_style.dart';
 import '../student_art.dart';
 import '../twins_loading.dart';
+import '../glyphs.dart';
 
 /// 허브의 활동 보기 — 지도 대신 「누가 내 답을 기다리나」 묶음 목록(design.md 「허브 활동 보기」).
 /// 묶음 하나 = 둥근 판 하나, 줄은 허브 학생 줄과 같은 얼굴·이름·시간 자리에 방·기기와 미리보기 칸을 더한다.
@@ -37,7 +38,7 @@ class ActivityBoard extends StatelessWidget {
         text: '답을 기다리거나 일하는 캐릭터가 없어요',
         action: FilledButton.tonalIcon(
           onPressed: onBack,
-          icon: const Icon(Icons.map_outlined, size: Look.iconSize),
+          icon: Icon(Glyphs.map_outlined, size: Look.iconSize),
           label: const Text('지도로 돌아가기'),
         ),
       );
@@ -124,9 +125,9 @@ class _ActivityTile extends StatelessWidget {
       ActivityState.unseen => ('끝냄', StatusStyle.successText(scheme)),
     };
     final icon = switch (row.state) {
-      ActivityState.waiting => pane.kind == 'permission' ? Icons.lock_open_outlined : Icons.help_outline,
-      ActivityState.working => Icons.autorenew,
-      ActivityState.unseen => row.blocked ? Icons.block : Icons.check_circle_outline,
+      ActivityState.waiting => pane.kind == 'permission' ? Glyphs.lock_open_outlined : Glyphs.help_outline,
+      ActivityState.working => Glyphs.autorenew,
+      ActivityState.unseen => row.blocked ? Glyphs.block : Glyphs.check_circle_outline,
     };
     final body = Container(
       constraints: const BoxConstraints(minHeight: Look.row2),

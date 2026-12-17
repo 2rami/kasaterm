@@ -10,6 +10,7 @@ import 'inline_media.dart';
 import 'inline_save.dart';
 import 'image_viewer.dart';
 import 'server.dart';
+import 'glyphs.dart';
 
 class InlineResultPart {
   const InlineResultPart.text(this.text) : id = null, media = false, rows = 0;
@@ -160,7 +161,7 @@ class InlineResultBody extends StatelessWidget {
                         onHide: flip,
                       )
                     : HiddenCardBar(
-                        icon: Icons.image_outlined,
+                        icon: Glyphs.image_outlined,
                         title: '그림',
                         caption: '가려짐',
                         onShow: flip,

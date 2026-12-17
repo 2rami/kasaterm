@@ -3,6 +3,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'copy_notice.dart';
 import 'grid.dart';
+import 'glyphs.dart';
 
 /// 격자 글자에서 URL 을 찾는다 — 데스크톱 `links.rs` 와 같은 규칙. 한 칸 == 한 글자라
 /// 열 번호가 곧 스캔 위치다(두 칸 글자 뒤에는 빈 칸을 하나 둔다). 폭을 꽉 채운 줄의
@@ -221,7 +222,7 @@ Future<void> showLinkSheet(
             ),
           ),
           ListTile(
-            leading: const Icon(Icons.open_in_new),
+            leading: Icon(Glyphs.open_in_new),
             title: Text(onOpenFile == null ? '브라우저로 열기' : '파일 열기'),
             enabled: openable || onOpenFile != null,
             onTap: () async {
@@ -234,7 +235,7 @@ Future<void> showLinkSheet(
             },
           ),
           ListTile(
-            leading: const Icon(Icons.copy),
+            leading: Icon(Glyphs.copy),
             title: const Text('주소 복사'),
             onTap: () {
               Navigator.of(sheet).pop();

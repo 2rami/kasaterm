@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../look.dart';
 import '../server.dart';
 import '../student_art.dart';
+import '../glyphs.dart';
 
 class HubDragData {
   HubDragData(Iterable<Pane> panes) : panes = List.unmodifiable(panes);
@@ -252,7 +253,7 @@ class HubActionDock extends StatelessWidget {
                 IconButton(
                   tooltip: '선택 끝내기',
                   onPressed: busy ? null : onCancel,
-                  icon: const Icon(Icons.close),
+                  icon: Icon(Glyphs.close),
                 ),
               ],
             ),
@@ -260,10 +261,10 @@ class HubActionDock extends StatelessWidget {
             Row(
               children: [
                 for (final (action, icon, label) in [
-                  (HubDropAction.select, Icons.check_circle_outline, '선택'),
-                  (HubDropAction.hide, Icons.visibility_off_outlined, '숨기기'),
-                  (HubDropAction.trash, Icons.delete_outline, '휴지통'),
-                  (HubDropAction.more, Icons.more_horiz, '더보기'),
+                  (HubDropAction.select, Glyphs.check_circle_outline, '선택'),
+                  (HubDropAction.hide, Glyphs.visibility_off_outlined, '숨기기'),
+                  (HubDropAction.trash, Glyphs.delete_outline, '휴지통'),
+                  (HubDropAction.more, Glyphs.more_horiz, '더보기'),
                 ])
                   Expanded(
                     child: DragTarget<HubDragData>(

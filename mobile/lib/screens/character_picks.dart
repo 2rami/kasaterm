@@ -11,6 +11,7 @@ import '../server.dart';
 import '../twins_loading.dart';
 import 'controls.dart';
 import '../apple_look.dart';
+import '../glyphs.dart';
 
 /// 학생 고르기의 값 — 명단·테마는 계정에서, 고를 후보(테마·이름·얼굴)는 붙은 데스크톱에서 받는다.
 /// 바꾸면 계정 동기화로 쓰고, 다른 기기는 다음 동기화에 같은 명단을 받는다.
@@ -400,7 +401,7 @@ class _CharacterPicksScreenState extends State<CharacterPicksScreen> {
             if (store.userName != null)
               SettingsRow(
                 key: const Key('character-user-name'),
-                icon: Icons.badge_outlined,
+                icon: Glyphs.badge_outlined,
                 title: '부를 이름',
                 subtitle: store.userName!.isEmpty ? '기본 호칭 · 연결된 PC에서 사용' : '${store.userName} · 연결된 PC에서 사용',
                 chevron: true,
@@ -408,14 +409,14 @@ class _CharacterPicksScreenState extends State<CharacterPicksScreen> {
               ),
             SettingsRow(
               key: const Key('pick-order'),
-              icon: Icons.format_list_numbered_rounded,
+              icon: Glyphs.format_list_numbered_rounded,
               title: '새 창에 나오는 차례',
               subtitle: _orderText(),
             ),
             SettingsRow(
               key: const Key('pick-theme'),
               tone: 1,
-              icon: Icons.style_outlined,
+              icon: Glyphs.style_outlined,
               title: '캐릭터 테마',
               subtitle: '${_themeLabel(store.activeTheme)} · 그림과 말투 한 벌',
               chevron: true,
@@ -429,7 +430,7 @@ class _CharacterPicksScreenState extends State<CharacterPicksScreen> {
             children: [
               for (final (key, names) in store.elsewhere)
                 SettingsRow(
-                  icon: Icons.cloud_outlined,
+                  icon: Glyphs.cloud_outlined,
                   title: key,
                   subtitle: '${names.join(' · ')}\n다른 기기에서 고른 캐릭터라 그대로 둬요',
                 ),
@@ -537,7 +538,7 @@ class _ThemeGroup extends StatelessWidget {
               AnimatedRotation(
                 turns: open ? 0.25 : 0,
                 duration: Look.still(context) ? Duration.zero : const Duration(milliseconds: 180),
-                child: Icon(Icons.chevron_right_rounded, color: scheme.onSurfaceVariant),
+                child: Icon(Glyphs.chevron_right_rounded, color: scheme.onSurfaceVariant),
               ),
             ],
           ),
@@ -755,7 +756,7 @@ class _Face extends StatelessWidget {
       width: size,
       height: size,
       color: scheme.surfaceContainerHighest,
-      child: Icon(Icons.person_outline, size: size * 0.55, color: scheme.onSurfaceVariant),
+      child: Icon(Glyphs.person_outline, size: size * 0.55, color: scheme.onSurfaceVariant),
     );
     final s = slug;
     return ClipOval(
@@ -865,7 +866,7 @@ class _ThemeSheet extends StatelessWidget {
                           ),
                         ),
                         if (t.id == store.activeTheme)
-                          Icon(Icons.check_circle_rounded, color: scheme.primary, size: Look.iconSize),
+                          Icon(Glyphs.check_circle_rounded, color: scheme.primary, size: Look.iconSize),
                       ],
                     ),
                   ),

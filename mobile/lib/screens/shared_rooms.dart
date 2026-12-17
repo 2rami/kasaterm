@@ -17,6 +17,7 @@ import 'conversation_view.dart';
 import 'saved_conversations.dart' show archiveSize, archiveTime;
 import 'terminal.dart';
 import '../apple_look.dart';
+import '../glyphs.dart';
 
 int _openRoutes = 0;
 
@@ -152,7 +153,7 @@ class SharedRoomRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) => SettingsRow(
     tone: tone,
-    icon: room.owner ? Icons.groups_outlined : Icons.group_outlined,
+    icon: room.owner ? Glyphs.groups_outlined : Glyphs.group_outlined,
     title: room.displayTitle,
     subtitle: [
       room.owner ? '내 방' : '${room.ownerName.isNotEmpty ? room.ownerName : room.ownerAccount}의 방',
@@ -189,7 +190,7 @@ class _SharedRoomsScreenState extends State<SharedRoomsScreen> with _CountedRout
             IconButton(
               tooltip: '새로고침',
               onPressed: _repo.locked || _repo.refreshing ? null : _repo.load,
-              icon: const Icon(Icons.refresh),
+              icon: Icon(Glyphs.refresh),
             ),
           ],
         ),
@@ -213,12 +214,12 @@ class _SharedRoomsScreenState extends State<SharedRoomsScreen> with _CountedRout
                         children: [
                           FilledButton.icon(
                             onPressed: () => joinSharedRoom(context, _repo),
-                            icon: const Icon(Icons.login, size: Look.iconSize),
+                            icon: Icon(Glyphs.login, size: Look.iconSize),
                             label: const Text('초대 코드로 참여'),
                           ),
                           OutlinedButton.icon(
                             onPressed: () => createSharedRoom(context, _repo),
-                            icon: const Icon(Icons.add, size: Look.iconSize),
+                            icon: Icon(Glyphs.add, size: Look.iconSize),
                             label: const Text('새 공유방'),
                           ),
                         ],
@@ -341,7 +342,7 @@ class _SharedRoomScreenState extends State<SharedRoomScreen> with _CountedRoute 
       return Scaffold(
         appBar: AppBar(
           title: Text(room?.displayTitle ?? '공유방', maxLines: 1, overflow: TextOverflow.ellipsis),
-          actions: [IconButton(tooltip: '새로고침', onPressed: _repo.locked ? null : _refresh, icon: const Icon(Icons.refresh))],
+          actions: [IconButton(tooltip: '새로고침', onPressed: _repo.locked ? null : _refresh, icon: Icon(Glyphs.refresh))],
         ),
         body: _repo.locked
             ? const Center(child: Text(_ended))
@@ -386,7 +387,7 @@ class _SharedRoomScreenState extends State<SharedRoomScreen> with _CountedRoute 
             children: [
               if (room.owner)
                 SettingsRow(
-                  icon: Icons.upload_outlined,
+                  icon: Glyphs.upload_outlined,
                   title: 'PC 대화 게시하기',
                   subtitle: '내 PC의 대화를 골라 이 방에 읽기 전용으로 올려요.',
                   chevron: true,
@@ -403,7 +404,7 @@ class _SharedRoomScreenState extends State<SharedRoomScreen> with _CountedRoute 
               for (final (i, s) in room.sessions.indexed)
                 SettingsRow(
                   tone: i,
-                  icon: Icons.forum_outlined,
+                  icon: Glyphs.forum_outlined,
                   title: s.displayTitle,
                   subtitle: [
                     _harness(s.harness),
@@ -428,14 +429,14 @@ class _SharedRoomScreenState extends State<SharedRoomScreen> with _CountedRoute 
               for (final (i, m) in room.members.indexed)
                 SettingsRow(
                   tone: i,
-                  icon: m.owner ? Icons.star_outline : Icons.person_outline,
+                  icon: m.owner ? Glyphs.star_outline : Glyphs.person_outline,
                   title: m.label,
                   subtitle: m.owner ? '방 주인' : m.account == _repo.account.account ? '나' : '참여',
                   trailing: room.owner && !m.owner
                       ? IconButton(
                           tooltip: '내보내기',
                           onPressed: _busy ? null : () => _remove(room, m),
-                          icon: const Icon(Icons.person_remove_outlined),
+                          icon: Icon(Glyphs.person_remove_outlined),
                         )
                       : null,
                 ),
@@ -446,7 +447,7 @@ class _SharedRoomScreenState extends State<SharedRoomScreen> with _CountedRoute 
               title: '초대',
               children: [
                 SettingsRow(
-                  icon: Icons.add_link,
+                  icon: Glyphs.add_link,
                   title: '초대 코드 만들기',
                   subtitle: '24시간 동안 한 번 쓸 수 있어요. 코드는 만들 때 한 번만 보여요.',
                   onTap: _busy ? null : () => _invite(room),
@@ -454,13 +455,13 @@ class _SharedRoomScreenState extends State<SharedRoomScreen> with _CountedRoute 
                 for (final (i, inv) in room.invites.indexed)
                   SettingsRow(
                     tone: i + 1,
-                    icon: Icons.vpn_key_outlined,
+                    icon: Glyphs.vpn_key_outlined,
                     title: inv.usable(now) ? '사용할 수 있는 초대' : '끝난 초대',
                     subtitle: '${inv.uses}/${inv.maxUses}번 사용 · 만료 ${archiveTime(inv.expiresAt)}',
                     trailing: IconButton(
                       tooltip: '초대 폐기',
                       onPressed: _busy ? null : () => _revoke(room, inv),
-                      icon: const Icon(Icons.link_off),
+                      icon: Icon(Glyphs.link_off),
                     ),
                   ),
               ],
@@ -469,10 +470,10 @@ class _SharedRoomScreenState extends State<SharedRoomScreen> with _CountedRoute 
             SettingsGroup(
               title: '방 설정',
               children: [
-                SettingsRow(icon: Icons.edit_outlined, title: '이름 바꾸기', subtitle: room.displayTitle, chevron: true, onTap: _busy ? null : () => _rename(room)),
+                SettingsRow(icon: Glyphs.edit_outlined, title: '이름 바꾸기', subtitle: room.displayTitle, chevron: true, onTap: _busy ? null : () => _rename(room)),
                 SettingsRow(
                   tone: 1,
-                  icon: Icons.call_split,
+                  icon: Glyphs.call_split,
                   title: '포크 허용',
                   subtitle: '참여자가 고정된 시점의 사본으로 자기 PC에 새 대화를 만들 수 있어요.',
                   trailing: Switch(
@@ -480,12 +481,12 @@ class _SharedRoomScreenState extends State<SharedRoomScreen> with _CountedRoute 
                     onChanged: _busy ? null : (v) => _do(() => _repo.setAllowFork(room, v)),
                   ),
                 ),
-                SettingsRow(icon: Icons.delete_outline, title: '공유 끝내기', danger: true, onTap: _busy ? null : () => _delete(room)),
+                SettingsRow(icon: Glyphs.delete_outline, title: '공유 끝내기', danger: true, onTap: _busy ? null : () => _delete(room)),
               ],
             )
           else
             SettingsGroup(
-              children: [SettingsRow(icon: Icons.logout, title: '이 방에서 나가기', danger: true, onTap: _busy ? null : () => _leave(room))],
+              children: [SettingsRow(icon: Glyphs.logout, title: '이 방에서 나가기', danger: true, onTap: _busy ? null : () => _leave(room))],
             ),
         ],
       ),
@@ -624,7 +625,7 @@ class _SharedSessionScreenState extends State<SharedSessionScreen> with _Counted
         padding: const EdgeInsets.fromLTRB(Look.pagePad, Look.groupTitleGap, Look.pagePad, Look.groupTitleGap),
         child: FilledButton.icon(
           onPressed: () => showSharedForkSheet(context, widget.repository, room.id, session.id, host: widget.forkHost),
-          icon: const Icon(Icons.call_split, size: Look.iconSize),
+          icon: Icon(Glyphs.call_split, size: Look.iconSize),
           label: const Text('내 계정으로 포크'),
         ),
       );
@@ -764,11 +765,11 @@ class _ForkSheetState extends State<_ForkSheet> {
                   for (final (i, d) in _flow.destinations.indexed)
                     SettingsRow(
                       tone: i,
-                      icon: Icons.computer_outlined,
+                      icon: Glyphs.computer_outlined,
                       title: d.label,
                       subtitle: d.ready ? '공유방 포크를 받을 수 있어요' : 'PC 카사텀에서 KASA 계정 로그인이 필요해요',
                       trailing: _pick?.status.machineId == d.status.machineId
-                          ? Icon(Icons.check_circle, color: scheme.primary)
+                          ? Icon(Glyphs.check_circle, color: scheme.primary)
                           : null,
                       onTap: busy || phase == ForkPhase.done || !d.ready ? null : () => _choose(d),
                     ),
@@ -815,7 +816,7 @@ class _ForkSheetState extends State<_ForkSheet> {
             if (phase == ForkPhase.done && _flow.result != null)
               FilledButton.icon(
                 onPressed: _opening ? null : () => _open(_flow.result!),
-                icon: const Icon(Icons.open_in_new, size: Look.iconSize),
+                icon: Icon(Glyphs.open_in_new, size: Look.iconSize),
                 label: Text(_opening ? '여는 중' : '내 새 대화 열기'),
               )
             else if (repo.desktop != null)
@@ -825,7 +826,7 @@ class _ForkSheetState extends State<_ForkSheet> {
                     : () => _flow.start(_pick!, cwd: _project ? _cwd.text.trim() : '', includeProject: _project),
                 icon: busy
                     ? const SizedBox.square(dimension: Look.iconSize, child: CircularProgressIndicator(strokeWidth: 2))
-                    : const Icon(Icons.call_split, size: Look.iconSize),
+                    : Icon(Glyphs.call_split, size: Look.iconSize),
                 label: Text(failed ? '다시 시도' : '포크 시작'),
               ),
           ],
@@ -995,7 +996,7 @@ class _PublishSheetState extends State<_PublishSheet> {
                         for (final (i, s) in sources.indexed)
                           SettingsRow(
                             tone: i,
-                            icon: Icons.forum_outlined,
+                            icon: Glyphs.forum_outlined,
                             title: s.displayTitle,
                             subtitle: [if (s.roomLabel.isNotEmpty) s.roomLabel, if (!s.ready) '아직 게시할 수 없어요'].join(' · '),
                             trailing: Checkbox(
@@ -1030,7 +1031,7 @@ class _PublishSheetState extends State<_PublishSheet> {
                     onPressed: _busy || _picked.isEmpty ? null : _publish,
                     icon: _busy
                         ? const SizedBox.square(dimension: Look.iconSize, child: CircularProgressIndicator(strokeWidth: 2))
-                        : const Icon(Icons.upload_outlined, size: Look.iconSize),
+                        : Icon(Glyphs.upload_outlined, size: Look.iconSize),
                     label: Text(_picked.isEmpty ? '게시할 대화를 골라 주세요' : '대화 ${_picked.length}개 게시'),
                   ),
               ],
@@ -1231,7 +1232,7 @@ class _InviteDialog extends StatelessWidget {
                   await Clipboard.setData(ClipboardData(text: invite.token));
                   if (context.mounted) _snack(context, '초대 코드를 복사했어요.');
                 },
-                icon: const Icon(Icons.copy, size: Look.iconSize),
+                icon: Icon(Glyphs.copy, size: Look.iconSize),
                 label: const Text('복사'),
               ),
           ],

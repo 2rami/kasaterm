@@ -9,6 +9,7 @@ import '../look.dart';
 import '../machine_look.dart';
 import '../status_style.dart';
 import 'hub_order.dart';
+import '../glyphs.dart';
 
 /// 아래 줄 판 하나의 높이 — 누름 44 단추 + 안 여백.
 const double hubBarHeight = Look.dockButton + Look.dockPad * 2;
@@ -98,7 +99,7 @@ class HubBar extends StatelessWidget {
         Builder(
           builder: (pill) => _Plate(
             children: [
-              _BarButton(key: const Key('hub-search'), tip: '찾기', icon: Icons.search, onPressed: onSearch),
+              _BarButton(key: const Key('hub-search'), tip: '찾기', icon: Glyphs.search, onPressed: onSearch),
               _FilterButton(model: model, plate: pill),
             ],
           ),
@@ -110,7 +111,7 @@ class HubBar extends StatelessWidget {
               _BarButton(
                 key: const Key('hub-activity'),
                 tip: activity ? '지도로 돌아가기' : (waiting ? '활동 보기 · 답을 기다리는 칸 있음' : '활동 보기'),
-                icon: Icons.pending_actions_outlined,
+                icon: Glyphs.pending_actions_outlined,
                 onPressed: onActivity,
                 on: activity,
                 dot: waiting ? (key: const Key('hub-activity-dot'), color: StatusStyle.attention) : null,
@@ -261,7 +262,7 @@ class _FilterButton extends StatelessWidget {
     return _BarButton(
       key: const Key('hub-filter'),
       tip: '보기 · $current',
-      icon: Icons.tune,
+      icon: Glyphs.tune,
       onPressed: () => _open(context, devices),
       dot: machine == null ? null : (key: const Key('hub-filter-dot'), color: Theme.of(context).colorScheme.primary),
     );

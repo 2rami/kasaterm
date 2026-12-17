@@ -8,6 +8,7 @@ import '../grid_canvas.dart';
 import '../look.dart';
 import '../server.dart';
 import '../shell_blocks.dart';
+import '../glyphs.dart';
 
 /// 셸 폴더 트리 — 셸 화면의 폴더 줄을 누르면 아래에서 올라온다. 명령을 친 뒤에도 언제든 연다(PC 는 왼쪽 파일트리 칼럼).
 /// 목록은 원본 기기 `/term/tree?git=1` 을 한 층씩 받는다. 폴더 줄은 그 셸을 `cd` 하고 시트는 남아 새 폴더를 편다,
@@ -154,7 +155,7 @@ class _ShellTreeState extends State<ShellTree> {
           ),
         ),
         if (up != null)
-          _TreeRow(depth: 0, name: '..', icon: Icons.arrow_upward, palette: palette, onTap: cd == null ? null : () => cd(up)),
+          _TreeRow(depth: 0, name: '..', icon: Glyphs.arrow_upward, palette: palette, onTap: cd == null ? null : () => cd(up)),
         for (final (depth, path, entry) in _rows(widget.root, 0))
           if (entry == null)
             _TreeRow(depth: depth, name: path, palette: palette, note: true)
@@ -163,8 +164,8 @@ class _ShellTreeState extends State<ShellTree> {
               depth: depth,
               name: entry.name,
               icon: entry.dir
-                  ? (entry.repo ? Icons.account_tree_outlined : Icons.folder_outlined)
-                  : Icons.insert_drive_file_outlined,
+                  ? (entry.repo ? Glyphs.account_tree_outlined : Glyphs.folder_outlined)
+                  : Glyphs.insert_drive_file_outlined,
               open: entry.dir ? _open.contains(path) : null,
               mark: entry.ignored ? null : entry.git,
               dim: entry.ignored,
@@ -237,7 +238,7 @@ class _TreeRow extends StatelessWidget {
                   : InkResponse(
                       onTap: onExpand,
                       radius: 18,
-                      child: Icon(open! ? Icons.expand_more : Icons.chevron_right, size: 18, color: mute),
+                      child: Icon(open! ? Glyphs.expand_more : Glyphs.chevron_right, size: 18, color: mute),
                     ),
             ),
             if (icon != null) ...[

@@ -17,12 +17,13 @@ import '../weather/store.dart';
 import 'controls.dart';
 import 'accent_picker.dart';
 import 'hub.dart' show parseHexColor;
+import '../glyphs.dart';
 
 /// 폰 밝기의 고르기 칸 — 짧은 이름은 칸 말풍선과 최상위 「외형」 줄이 같이 쓴다.
-const phoneModes = [
-  (ThemeMode.system, Icons.desktop_windows_outlined, '데스크톱 따라감'),
-  (ThemeMode.light, Icons.light_mode_outlined, '밝게'),
-  (ThemeMode.dark, Icons.dark_mode_outlined, '어둡게'),
+final phoneModes = [
+  (ThemeMode.system, Glyphs.desktop_windows_outlined, '데스크톱 따라감'),
+  (ThemeMode.light, Glyphs.light_mode_outlined, '밝게'),
+  (ThemeMode.dark, Glyphs.dark_mode_outlined, '어둡게'),
 ];
 
 String _modeLabel(ThemeMode mode) => switch (mode) {
@@ -400,7 +401,7 @@ class _LookSettingsScreenState extends State<LookSettingsScreen> {
                   onPressed: busy
                       ? null
                       : () => _chooseAccent(saved),
-                  icon: Icon(Icons.circle, color: selected, size: 16),
+                  icon: Icon(Glyphs.circle, color: selected, size: 16),
                   label: const Text('색 고르기'),
                 ),
             ],
@@ -446,7 +447,7 @@ class _LookSettingsScreenState extends State<LookSettingsScreen> {
             SettingsRow(
               key: const Key('phone-brightness'),
               flat: true,
-              icon: Icons.brightness_6_outlined,
+              icon: Glyphs.brightness_6_outlined,
               title: '밝기',
               subtitle: _modeLabel(phoneThemeMode.value),
               trailing: IconChoice<ThemeMode>(
@@ -473,7 +474,7 @@ class _LookSettingsScreenState extends State<LookSettingsScreen> {
         SettingsRow(
           flat: true,
           tone: tone,
-          icon: Icons.palette_outlined,
+          icon: Glyphs.palette_outlined,
           title: '외형',
           subtitle: '데스크톱 설정을 받는 중이에요',
         ),
@@ -484,7 +485,7 @@ class _LookSettingsScreenState extends State<LookSettingsScreen> {
         SettingsRow(
           flat: true,
           tone: tone,
-          icon: Icons.cloud_off_outlined,
+          icon: Glyphs.cloud_off_outlined,
           title: '외형',
           subtitle: '데스크톱 설정을 못 받았어요 · 옛 데스크톱이거나 연결이 끊겼어요',
           trailing: TextButton(onPressed: _reload, child: const Text('다시')),
@@ -495,7 +496,7 @@ class _LookSettingsScreenState extends State<LookSettingsScreen> {
       SettingsRow(
         flat: true,
         tone: tone,
-        icon: Icons.rounded_corner_rounded,
+        icon: Glyphs.rounded_corner_rounded,
         title: '모서리',
         subtitle: [
           for (final sh in _entries(a, 'shapes'))
@@ -517,10 +518,10 @@ class _LookSettingsScreenState extends State<LookSettingsScreen> {
 
   /// 데스크톱 모양 프리셋(`rounded`·`sharp`·`pixel`)의 그림. 모르는 새 프리셋은 일반 모양 그림으로.
   static IconData _shapeIcon(String key) => switch (key) {
-    'rounded' => Icons.rounded_corner_rounded,
-    'sharp' => Icons.crop_square_rounded,
-    'pixel' => Icons.grid_4x4_rounded,
-    _ => Icons.category_outlined,
+    'rounded' => Glyphs.rounded_corner_rounded,
+    'sharp' => Glyphs.crop_square_rounded,
+    'pixel' => Glyphs.grid_4x4_rounded,
+    _ => Glyphs.category_outlined,
   };
 
   static List<Map<String, Object?>> _entries(
@@ -595,7 +596,7 @@ class _AccentDot extends StatelessWidget {
                     ),
                     child: selected
                         ? Icon(
-                            Icons.check_rounded,
+                            Glyphs.check_rounded,
                             size: 17,
                             color: enforceContrast(
                               scheme.onSurface,

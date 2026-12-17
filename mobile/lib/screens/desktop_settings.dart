@@ -7,6 +7,7 @@ import '../server.dart';
 import '../twins_loading.dart';
 import 'controls.dart';
 import 'desktop_controls.dart';
+import '../glyphs.dart';
 
 class DesktopSettingsScreen extends StatefulWidget {
   const DesktopSettingsScreen({
@@ -92,7 +93,7 @@ class _DesktopSettingsScreenState extends State<DesktopSettingsScreen> {
     return SettingsRow(
       title: title,
       subtitle: label,
-      icon: Icons.tune,
+      icon: Glyphs.tune,
       onTap: _busy
           ? null
           : () async {
@@ -115,7 +116,7 @@ class _DesktopSettingsScreenState extends State<DesktopSettingsScreen> {
   }) => SettingsRow(
     title: title,
     subtitle: '${current ?? ''}',
-    icon: Icons.edit_outlined,
+    icon: Glyphs.edit_outlined,
     onTap: _busy
         ? null
         : () async {
@@ -190,12 +191,12 @@ class _DesktopSettingsScreenState extends State<DesktopSettingsScreen> {
         IconButton(
           tooltip: '$title 줄이기',
           onPressed: _busy ? null : () => _apply(action, id: '-1'),
-          icon: const Icon(Icons.remove),
+          icon: Icon(Glyphs.remove),
         ),
         IconButton(
           tooltip: '$title 늘리기',
           onPressed: _busy ? null : () => _apply(action, id: '1'),
-          icon: const Icon(Icons.add),
+          icon: Icon(Glyphs.add),
         ),
       ],
     ),
@@ -230,7 +231,7 @@ class _DesktopSettingsScreenState extends State<DesktopSettingsScreen> {
               'lid-away-hotspot', explicit: true),
           _text('등록할 핫스팟 이름', lid['hotspot_ssid'],
               'lid-away-hotspot-ssid', empty: true),
-          SettingsRow(title: '지금 연결 확인', icon: Icons.wifi,
+          SettingsRow(title: '지금 연결 확인', icon: Glyphs.wifi,
               subtitle: hotspot['busy'] == true ? '연결 확인 중' : '${hotspot['status'] ?? ''}',
               onTap: _busy || hotspot['busy'] == true || '${lid['hotspot_ssid'] ?? ''}'.isEmpty
                   ? null : () => _apply('lid-away-hotspot-test')),
@@ -258,7 +259,7 @@ class _DesktopSettingsScreenState extends State<DesktopSettingsScreen> {
                 'unrestricted' => '제한 없이 실행',
                 _ => '기본 확인',
               },
-              icon: Icons.shield_outlined,
+              icon: Glyphs.shield_outlined,
               onTap: _busy
                   ? null
                   : () async {
@@ -400,7 +401,7 @@ class _DesktopSettingsScreenState extends State<DesktopSettingsScreen> {
         if (a.containsKey('ui_zoom'))
           SettingsRow(
             title: '글자·배율 기본값',
-            icon: Icons.restart_alt,
+            icon: Glyphs.restart_alt,
             onTap: _busy ? null : () => _apply('reset-scale'),
           ),
       ],
@@ -526,9 +527,9 @@ class _DesktopSettingsScreenState extends State<DesktopSettingsScreen> {
               const TwinsLoading(label: 'PC 설정을 받는 중', size: Look.twinsSmall),
             if (v != null) ...[
               TextField(
-                decoration: const InputDecoration(
+                decoration: InputDecoration(
                   hintText: '설정 검색',
-                  prefixIcon: Icon(Icons.search),
+                  prefixIcon: Icon(Glyphs.search),
                 ),
                 onChanged: (value) => setState(() => _filter = value.trim()),
               ),

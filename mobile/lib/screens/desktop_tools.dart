@@ -8,6 +8,7 @@ import 'controls.dart';
 import 'desktop_controls.dart';
 import 'desktop_settings.dart';
 import 'screen_mirror.dart';
+import '../glyphs.dart';
 
 Future<void> chooseDesktopTools(BuildContext context, Server server) async {
   try {
@@ -90,7 +91,7 @@ class DesktopToolsScreen extends StatelessWidget {
             SettingsRow(
               title: 'PC 설정',
               subtitle: '에이전트·모델·외형·셸·파일·입력',
-              icon: Icons.tune,
+              icon: Glyphs.tune,
               chevron: true,
               onTap: () => Navigator.push(
                 context,
@@ -106,7 +107,7 @@ class DesktopToolsScreen extends StatelessWidget {
             SettingsRow(
               title: '대화 기록 이어하기',
               subtitle: 'Claude·Codex 기록을 새 방에서 계속',
-              icon: Icons.history,
+              icon: Glyphs.history,
               chevron: true,
               onTap: () => Navigator.push(
                 context,
@@ -122,7 +123,7 @@ class DesktopToolsScreen extends StatelessWidget {
             SettingsRow(
               title: 'PC 화면 조작',
               subtitle: '파일·Git·작업·캐릭터 편집 등 PC 화면의 모든 조작',
-              icon: Icons.touch_app_outlined,
+              icon: Glyphs.touch_app_outlined,
               chevron: true,
               onTap: () => Navigator.push(
                 context,
@@ -242,9 +243,9 @@ class _DesktopHistoryScreenState extends State<DesktopHistoryScreen> {
           padding: const EdgeInsets.all(Look.pagePad),
           children: [
             TextField(
-              decoration: const InputDecoration(
+              decoration: InputDecoration(
                 hintText: '대화·폴더·에이전트 검색',
-                prefixIcon: Icon(Icons.search),
+                prefixIcon: Icon(Glyphs.search),
               ),
               onChanged: (q) => setState(() => _query = q),
             ),
@@ -267,7 +268,7 @@ class _DesktopHistoryScreenState extends State<DesktopHistoryScreen> {
                         dimension: 20,
                         child: CircularProgressIndicator.adaptive(strokeWidth: 2),
                       )
-                    : const Icon(Icons.play_arrow_outlined),
+                    : Icon(Glyphs.play_arrow_outlined),
                 enabled: _pending == null,
                 onTap: () => _resume(row),
               ),

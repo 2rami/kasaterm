@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 
 import 'contrast.dart';
+import 'glyphs.dart';
 
 /// 기기의 얼굴(색·아이콘) — 데스크톱 설정 「기기 색」「기기 아이콘」과 같은 값을 쓴다. 폰이 이름으로
 /// 따로 고르면 맥미니가 데스크톱에선 파랑, 폰에선 보라가 된다(2026-10-01 지적).
@@ -133,11 +134,11 @@ class MachineLooks {
     return presets[h % presets.length];
   }
 
-  static const _iconOf = <String, IconData>{
-    'laptop': Icons.laptop_outlined,
-    'monitor': Icons.desktop_windows_outlined,
-    'server': Icons.dns_outlined,
-    'smartphone': Icons.smartphone_outlined,
+  static final _iconOf = <String, IconData>{
+    'laptop': Glyphs.laptop_outlined,
+    'monitor': Glyphs.desktop_windows_outlined,
+    'server': Glyphs.dns_outlined,
+    'smartphone': Glyphs.smartphone_outlined,
   };
 
   static String _automatic(String label) {

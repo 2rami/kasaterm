@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'original_assets.dart';
 import 'server.dart';
 import 'server_image.dart';
+import 'glyphs.dart';
 
 /// 학생 얼굴. 번들 프로필이 먼저 뜨고, 서버 프사(사용자가 바꾼 그림)가 오면 덮는다 —
 /// 터널 너머라 서버 것은 늦고, 끊기면 아예 없다.
@@ -30,7 +31,7 @@ class StudentFace extends StatelessWidget {
       height: size,
       color: scheme.surfaceContainerHighest,
       child: Icon(
-        shell ? Icons.terminal : Icons.person_outline,
+        shell ? Glyphs.terminal : Glyphs.person_outline,
         size: size * 0.55,
         color: scheme.onSurfaceVariant,
       ),

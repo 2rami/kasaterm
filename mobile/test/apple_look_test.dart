@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kasaterm_mobile/apple_look.dart';
+import 'package:kasaterm_mobile/glyphs.dart';
 import 'package:kasaterm_mobile/main.dart' show buildTheme;
 import 'package:kasaterm_mobile/screens/controls.dart';
 
@@ -87,5 +88,18 @@ void main() {
     } finally {
       debugDefaultTargetPlatformOverride = null;
     }
+  });
+
+  test('아이콘은 아이폰에서 iOS 아이콘, 안드로이드에서 Material 아이콘이다', () {
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    try {
+      expect(Glyphs.close, CupertinoIcons.xmark);
+      expect(Glyphs.settings_outlined, CupertinoIcons.gear);
+      expect(Glyphs.apple, Icons.apple);
+    } finally {
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    }
+    expect(Glyphs.close, Icons.close);
+    debugDefaultTargetPlatformOverride = null;
   });
 }

@@ -22,6 +22,7 @@ import 'settings_glyph.dart';
 import 'settings_look.dart';
 import 'settings_terminal.dart';
 import '../apple_look.dart';
+import '../glyphs.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({
@@ -225,7 +226,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ),
                 ),
                 ListTile(
-                  leading: const Icon(Icons.copy),
+                  leading: Icon(Glyphs.copy),
                   title: const Text('복사'),
                   onTap: () async {
                     await Clipboard.setData(ClipboardData(text: text));
@@ -233,7 +234,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   },
                 ),
                 ListTile(
-                  leading: const Icon(Icons.desktop_mac_outlined),
+                  leading: Icon(Glyphs.desktop_mac_outlined),
                   title: const Text('데스크톱 클립보드로 보내기'),
                   onTap: () async {
                     try {
@@ -360,7 +361,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 SettingsRow(
                   flat: true,
                   danger: true,
-                  icon: Icons.logout_rounded,
+                  icon: Glyphs.logout_rounded,
                   title: account == null ? '주소 바꾸기 · 지우기' : '로그아웃',
                   subtitle: '이 폰의 연결을 끝내고 로그인 화면으로 돌아가요',
                   onTap: () => _forget(context),
@@ -392,7 +393,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       _Page.terminal,
       key: 'settings-terminal',
       tone: 0,
-      icon: Icons.terminal_rounded,
+      icon: Glyphs.terminal_rounded,
       title: '터미널',
       subtitle: '키 줄 · 보이는 키 ${layout.shown.length}개',
     ),
@@ -477,7 +478,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       SettingsRow(
         key: const Key('release-trail'),
         tone: tone,
-        icon: Icons.receipt_long_outlined,
+        icon: Glyphs.receipt_long_outlined,
         title: '지난 설치 기록',
         subtitle: '${_trail.length}줄 · 눌러서 복사하거나 데스크톱으로 보내요',
         chevron: true,

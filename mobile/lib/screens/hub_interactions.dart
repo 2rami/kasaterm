@@ -483,7 +483,7 @@ mixin HubInteractions on State<HubScreen> {
                     subtitle: const Text('이 폰에서만 숨겨져 있어요. 작업은 계속 실행돼요.'),
                   ),
                   TextButton.icon(
-                    icon: const Icon(Icons.visibility_outlined),
+                    icon: Icon(Glyphs.visibility_outlined),
                     label: const Text('전부 다시 보이기'),
                     onPressed: () =>
                         hubModel.setView(hubModel.view.copyWith(hidden: {})),
@@ -493,7 +493,7 @@ mixin HubInteractions on State<HubScreen> {
                       key: ValueKey('hub-restore-${pane.viewKey}'),
                       title: Text(pane.rowTitle),
                       subtitle: Text(pane.displayName),
-                      trailing: const Icon(Icons.visibility_outlined),
+                      trailing: Icon(Glyphs.visibility_outlined),
                       onTap: () => hubModel.hide([pane], false),
                     ),
                 ],
@@ -536,7 +536,7 @@ mixin HubInteractions on State<HubScreen> {
                   for (final task in tasks)
                     ListTile(
                       leading: Icon(
-                        Icons.account_tree_outlined,
+                        Glyphs.account_tree_outlined,
                         color: StatusStyle.successText(
                           Theme.of(context).colorScheme,
                         ),

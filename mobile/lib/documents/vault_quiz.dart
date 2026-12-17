@@ -6,6 +6,7 @@ import '../twins_loading.dart';
 import 'vault_api.dart';
 import 'vault_study.dart';
 import 'vault_widgets.dart';
+import '../glyphs.dart';
 
 class VaultQuiz extends StatefulWidget {
   const VaultQuiz({
@@ -127,15 +128,15 @@ class _VaultQuizState extends State<VaultQuiz> {
     if (_loading) return const VaultLoading('복습 기록을 받는 중');
     if (_states.isEmpty && _error != null) {
       return VaultNotice(
-        icon: Icons.style_outlined,
+        icon: Glyphs.style_outlined,
         text: _error!,
         retry: _load,
       );
     }
     final theme = Theme.of(context);
     if (_states.isEmpty) {
-      return const VaultNotice(
-        icon: Icons.style_outlined,
+      return VaultNotice(
+        icon: Glyphs.style_outlined,
         text: '복습할 카드가 없어요.',
       );
     }
@@ -154,7 +155,7 @@ class _VaultQuizState extends State<VaultQuiz> {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(Icons.task_alt, color: theme.colorScheme.primary),
+                  Icon(Glyphs.task_alt, color: theme.colorScheme.primary),
                   const SizedBox(height: Look.cardGap),
                   Text(
                     _reviewed == 0 ? '지금 복습할 카드가 없어요' : '복습 완료 · $_reviewed장',
@@ -283,7 +284,7 @@ class _VaultQuizState extends State<VaultQuiz> {
                 )
               : FilledButton.icon(
                   onPressed: () => setState(() => _revealed = true),
-                  icon: const Icon(Icons.flip_outlined),
+                  icon: Icon(Glyphs.flip_outlined),
                   label: const Text('정답 보기'),
                 ),
         ),

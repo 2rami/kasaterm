@@ -10,6 +10,7 @@ import '../relay_account.dart';
 import '../twins_loading.dart';
 import 'controls.dart';
 import '../apple_look.dart';
+import '../glyphs.dart';
 
 /// 이 앱 실행 동안만 메모리에 있는 승인 열쇠. 키체인에도 디스크에도 두지 않는다 — 같은 계정의 다른 프로그램이
 /// 정해진 길로는 승인을 흉내 내지 못하게(docs/account-connections.md 「쓰기는 사람 확인을 거친다」).
@@ -160,7 +161,7 @@ class _WorkPermissionsScreenState extends State<WorkPermissionsScreen> {
                 SettingsGroup(
                   children: [
                     SettingsRow(
-                      icon: Icons.cloud_off_outlined,
+                      icon: Glyphs.cloud_off_outlined,
                       title: '목록을 못 받았어요',
                       subtitle: _error,
                       trailing: TextButton(
@@ -179,7 +180,7 @@ class _WorkPermissionsScreenState extends State<WorkPermissionsScreen> {
                         SettingsRow(
                           key: Key('pending-${p['id']}'),
                           tone: 1,
-                          icon: Icons.merge_type_rounded,
+                          icon: Glyphs.merge_type_rounded,
                           title: pendingSummary(p),
                           subtitle: '요청: ${p['device_label'] ?? ''}',
                           chevron: true,
@@ -194,7 +195,7 @@ class _WorkPermissionsScreenState extends State<WorkPermissionsScreen> {
                       for (final c in list.connections)
                         SettingsRow(
                           key: Key('connection-${c['id']}'),
-                          icon: Icons.code_rounded,
+                          icon: Glyphs.code_rounded,
                           title: 'GitHub · ${c['display'] ?? ''}',
                           subtitle: c['state'] == 'reconnect_required'
                               ? '다시 연결 필요'
@@ -211,7 +212,7 @@ class _WorkPermissionsScreenState extends State<WorkPermissionsScreen> {
                             (c) => c['provider'] == 'github',
                           ))
                         SettingsRow(
-                          icon: Icons.open_in_new_rounded,
+                          icon: Glyphs.open_in_new_rounded,
                           title: 'PR 올릴 레포 고르기',
                           subtitle: 'GitHub 앱을 둔 레포를 더하거나 빼요',
                           chevron: true,

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../look.dart';
+import '../glyphs.dart';
 
 class WeatherToggle extends StatelessWidget {
   const WeatherToggle({
@@ -179,7 +180,7 @@ class WeatherPick<T> extends StatelessWidget {
             menuMaxHeight: 360,
             dropdownColor: colors.surfaceContainerHigh,
             borderRadius: Look.corners,
-            icon: const Icon(Icons.expand_more_rounded, size: 21),
+            icon: Icon(Glyphs.expand_more_rounded, size: 21),
             items: items,
             onChanged: onChanged,
           ),

@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 
 import 'inline_save.dart';
+import 'glyphs.dart';
 
 /// 대화 속 그림을 화면 가득 연다 — 두 손가락으로 키우고, 두 번 누르면 그 자리를 키우고, 키우지 않았을 때 위아래로 밀면
 /// 닫힌다. 영상은 이미 플레이어로 열리는데 그림은 누를 데가 없었다(2026-12-12 「사진오면 터치하면 크게보는거도」).
@@ -135,7 +136,7 @@ class _ImageViewerScreenState extends State<ImageViewerScreen> with SingleTicker
                       tooltip: '닫기',
                       onPressed: () => Navigator.of(context).pop(),
                       style: IconButton.styleFrom(backgroundColor: Colors.black45),
-                      icon: const Icon(Icons.close, color: Colors.white),
+                      icon: Icon(Glyphs.close, color: Colors.white),
                     ),
                   ],
                 ),

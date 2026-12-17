@@ -9,6 +9,7 @@ import '../look.dart';
 import '../shell_blocks.dart' show tildePath;
 import 'settings_glyph.dart';
 import '../apple_look.dart';
+import '../glyphs.dart';
 
 /// 입력칸 오른쪽 보내기 44×44 — 글이 있으면 강조 채움·화살표, 없으면 톤 채움·흐린 화살표.
 /// 대화(`round`)는 A 이전 모습이라 늘 강조색으로 채운 원이다.
@@ -60,7 +61,7 @@ class SendButton extends StatelessWidget {
                   valueColor: round ? AlwaysStoppedAnimation(scheme.onPrimary) : null,
                 ),
               )
-            : Icon(icon ?? Icons.arrow_upward_rounded),
+            : Icon(icon ?? Glyphs.arrow_upward_rounded),
       ),
     );
   }
@@ -475,7 +476,7 @@ class SettingsRow extends StatelessWidget {
                 padding: const EdgeInsets.only(left: 4),
                 child: isApple(context)
                     ? Icon(CupertinoIcons.chevron_forward, size: 17, color: scheme.onSurfaceVariant.withValues(alpha: 0.6))
-                    : Icon(Icons.chevron_right_rounded, color: scheme.onSurfaceVariant),
+                    : Icon(Glyphs.chevron_right_rounded, color: scheme.onSurfaceVariant),
               ),
           ],
         ),
@@ -690,7 +691,7 @@ class PlaceLine extends StatelessWidget {
             Expanded(child: line),
             Padding(
               padding: const EdgeInsets.only(right: Look.pagePad),
-              child: Icon(Icons.keyboard_arrow_up, size: 16, color: style.color),
+              child: Icon(Glyphs.keyboard_arrow_up, size: 16, color: style.color),
             ),
           ],
         ),
@@ -707,7 +708,7 @@ class PlaceLine extends StatelessWidget {
     // 좁으면 폴더가 먼저 줄고, 모델 칸·브랜치는 제 몫 안에서 말줄임한다 — 320 폭에서 셋이 넘쳤다.
     Widget row(double w) => Row(
       children: [
-        Icon(Icons.folder_outlined, size: 14, color: dir),
+        Icon(Glyphs.folder_outlined, size: 14, color: dir),
         const SizedBox(width: 4),
         Flexible(
           child: Text(
@@ -719,7 +720,7 @@ class PlaceLine extends StatelessWidget {
         ),
         if (branch != null && branch!.isNotEmpty) ...[
           const SizedBox(width: 12),
-          Icon(Icons.call_split, size: 14, color: git),
+          Icon(Glyphs.call_split, size: 14, color: git),
           const SizedBox(width: 4),
           ConstrainedBox(
             constraints: BoxConstraints(maxWidth: hasEngine ? w * .24 : w * .45),
@@ -795,7 +796,7 @@ class PlaceLine extends StatelessWidget {
         ],
         if (onEngine != null) ...[
           const SizedBox(width: 2),
-          Icon(Icons.expand_more, size: 14, color: modelInk),
+          Icon(Glyphs.expand_more, size: 14, color: modelInk),
         ],
       ],
     );

@@ -8,6 +8,7 @@ import 'controls.dart';
 import 'model.dart';
 import 'scene.dart';
 import 'store.dart';
+import '../glyphs.dart';
 
 /// 카드 길게 누르기 「이 카드 날씨」 — 이 폰에만 남는다.
 Future<void> showCardWeatherSheet(BuildContext context, String id) {
@@ -24,8 +25,8 @@ Future<void> showCardWeatherSheet(BuildContext context, String id) {
             return Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                const ListTile(
-                  leading: Icon(Icons.umbrella_outlined),
+                ListTile(
+                  leading: Icon(Glyphs.umbrella_outlined),
                   title: Text('이 카드 날씨'),
                   subtitle: Text('이 폰에만 — 「어디에」 설정보다 이긴다'),
                 ),
@@ -33,7 +34,7 @@ Future<void> showCardWeatherSheet(BuildContext context, String id) {
                 for (final w in CardWeather.menu)
                   ListTile(
                     title: Text(w.label),
-                    trailing: w == now ? const Icon(Icons.check) : null,
+                    trailing: w == now ? Icon(Glyphs.check) : null,
                     onTap: () {
                       weather.setCard(id, w);
                       Navigator.pop(sheet);
@@ -64,7 +65,7 @@ class CardWeatherRow extends StatelessWidget {
         leading: const SettingsMark(SettingsGlyph.weather, size: 24),
         title: const Text('이 카드 날씨'),
         subtitle: Text(weather.cardOf(id).label),
-        trailing: const Icon(Icons.chevron_right),
+        trailing: Icon(Glyphs.chevron_right),
         onTap: () {
           final nav = Navigator.of(context);
           nav.pop();
@@ -182,7 +183,7 @@ class WeatherSettingsControls extends StatelessWidget {
                     : t == WeatherTarget.pickedOnly
                     ? const Text('카드를 길게 눌러 「이 카드도 비」로 고른 것')
                     : null,
-                trailing: t == s.target ? const Icon(Icons.check) : null,
+                trailing: t == s.target ? Icon(Glyphs.check) : null,
                 onTap: () => set(s.copyWith(target: t)),
               ),
             _Title('효과'),
@@ -334,14 +335,14 @@ class _Slider extends StatelessWidget {
 }
 
 IconData _weatherIcon(WeatherCondition? condition) => switch (condition?.material) {
-  null => Icons.horizontal_rule,
-  0 => Icons.umbrella_outlined,
-  1 when condition!.variant >= 5 && condition.variant <= 7 => Icons.nights_stay_outlined,
-  1 when condition!.variant >= 2 && condition.variant <= 4 => Icons.cloud_outlined,
-  1 || 6 => Icons.wb_sunny_outlined,
-  4 => Icons.ac_unit,
-  5 => Icons.flash_on_outlined,
-  _ => Icons.air,
+  null => Glyphs.horizontal_rule,
+  0 => Glyphs.umbrella_outlined,
+  1 when condition!.variant >= 5 && condition.variant <= 7 => Glyphs.nights_stay_outlined,
+  1 when condition!.variant >= 2 && condition.variant <= 4 => Glyphs.cloud_outlined,
+  1 || 6 => Glyphs.wb_sunny_outlined,
+  4 => Glyphs.ac_unit,
+  5 => Glyphs.flash_on_outlined,
+  _ => Glyphs.air,
 };
 
 Widget _conditionSymbol(WeatherCondition? condition, double size, Color color) =>
@@ -444,7 +445,7 @@ class WeatherPreview extends StatelessWidget {
                 child: Row(
                   children: [
                     Icon(
-                      Icons.terminal_outlined,
+                      Glyphs.terminal_outlined,
                       size: 15,
                       color: scheme.onSurfaceVariant,
                     ),

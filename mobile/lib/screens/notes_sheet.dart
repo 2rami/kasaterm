@@ -12,6 +12,7 @@ import '../status_style.dart';
 import '../student_art.dart';
 import '../term_session.dart';
 import 'conversation_view.dart';
+import '../glyphs.dart';
 
 /// 종 아이콘을 누르면 뜨는 학생 쪽지 목록 — 사람에게 간 알림 두 가지(고를 것·끝냄)의 기록이다. 데스크톱이 폰·맥
 /// 알림을 낼 때 같은 자리에서 한 줄 남긴다(2026-11-13). 안 읽은 것만 선다: 누르면 그 학생 화면으로 가며 읽음,
@@ -420,7 +421,7 @@ class _ReplyBoxState extends State<_ReplyBox> {
         padding: const EdgeInsets.fromLTRB(Look.pagePad, 0, Look.pagePad, 12),
         child: Row(
           children: [
-            Icon(Icons.block, size: 16, color: scheme.onSurfaceVariant),
+            Icon(Glyphs.block, size: 16, color: scheme.onSurfaceVariant),
             const SizedBox(width: 6),
             Expanded(
               child: Text(
@@ -498,7 +499,7 @@ class _ReplyBackground extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(Icons.reply_rounded, color: scheme.onPrimary),
+          Icon(Glyphs.reply_rounded, color: scheme.onPrimary),
           Text(
             '답',
             style: Theme.of(context).textTheme.labelSmall?.copyWith(color: scheme.onPrimary, fontWeight: FontWeight.w600),
@@ -523,7 +524,7 @@ class _DeleteBackground extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(Icons.delete_outline, color: scheme.onError),
+          Icon(Glyphs.delete_outline, color: scheme.onError),
           Text(
             '지우기',
             style: Theme.of(context).textTheme.labelSmall?.copyWith(
@@ -610,16 +611,16 @@ class _NoteRow extends StatelessWidget {
             IconButton(
               tooltip: '데스크톱에서 보기',
               onPressed: onDesk,
-              icon: const Icon(Icons.desktop_windows_outlined, size: Look.iconSize),
+              icon: Icon(Glyphs.desktop_windows_outlined, size: Look.iconSize),
               color: scheme.onSurfaceVariant,
             ),
           IconButton(
             tooltip: replying ? '답 칸 닫기' : '답',
             onPressed: onReply,
             isSelected: replying,
-            icon: const Icon(Icons.reply_rounded, size: Look.iconSize),
+            icon: Icon(Glyphs.reply_rounded, size: Look.iconSize),
             color: scheme.onSurfaceVariant,
-            selectedIcon: Icon(Icons.reply_rounded, size: Look.iconSize, color: scheme.primary),
+            selectedIcon: Icon(Glyphs.reply_rounded, size: Look.iconSize, color: scheme.primary),
           ),
         ],
       ),
@@ -715,7 +716,7 @@ class _ReplyQuote extends StatelessWidget {
           children: [
             Row(
               children: [
-                Icon(failed ? Icons.error_outline : (earlier ? Icons.reply_rounded : Icons.check_circle_outline), size: 16, color: ink),
+                Icon(failed ? Glyphs.error_outline : (earlier ? Glyphs.reply_rounded : Glyphs.check_circle_outline), size: 16, color: ink),
                 const SizedBox(width: 4),
                 Expanded(
                   child: Text(

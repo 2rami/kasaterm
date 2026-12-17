@@ -11,6 +11,7 @@ import '../look.dart';
 import 'controls.dart';
 import 'legal_links.dart';
 import 'oauth_sheet.dart';
+import '../glyphs.dart';
 
 class ConnectScreen extends StatefulWidget {
   const ConnectScreen({
@@ -205,7 +206,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
                             foregroundColor: Colors.white,
                           ),
                           onPressed: _busy ? null : () => _oauth(provider),
-                          icon: const Icon(Icons.apple),
+                          icon: Icon(Glyphs.apple),
                           label: const Text('Apple로 로그인'),
                         )
                       else

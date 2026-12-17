@@ -9,6 +9,7 @@ import '../key_bar_prefs.dart';
 import '../look.dart';
 import '../twins_loading.dart';
 import 'controls.dart';
+import '../glyphs.dart';
 
 /// 터미널 화면 밖에서(찾기 판 「키 줄 바꾸기」) 이 페이지를 연다 — 설정 안에서 열 때와 같은 단추 결로.
 Future<void> openTerminalSettings(BuildContext context) => Navigator.of(context).push(
@@ -258,7 +259,7 @@ class _EditChip extends StatelessWidget {
                 color: adding ? scheme.primary : scheme.onSurfaceVariant,
               ),
               child: Icon(
-                adding ? Icons.add_rounded : Icons.remove_rounded,
+                adding ? Glyphs.add_rounded : Glyphs.remove_rounded,
                 size: Look.keyBadgeIcon,
                 color: adding ? scheme.onPrimary : scheme.surface,
               ),

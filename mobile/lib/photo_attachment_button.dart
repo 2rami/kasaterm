@@ -6,6 +6,7 @@ import 'attachments.dart';
 import 'image_attachment.dart';
 import 'server.dart';
 import 'apple_look.dart';
+import 'glyphs.dart';
 
 class PhotoAttachmentButton extends StatefulWidget {
   const PhotoAttachmentButton({
@@ -96,9 +97,9 @@ class _PhotoAttachmentButtonState extends State<PhotoAttachmentButton> {
   Future<void> _choose() async {
     final pick = await showActionPicker<int>(
       context,
-      actions: const [
-        SheetAct('사진', value: 0, icon: Icons.photo_library_outlined),
-        SheetAct('파일', value: 1, icon: Icons.insert_drive_file_outlined),
+      actions: [
+        SheetAct('사진', value: 0, icon: Glyphs.photo_library_outlined),
+        SheetAct('파일', value: 1, icon: Glyphs.insert_drive_file_outlined),
       ],
     );
     if (!mounted) return;
@@ -168,7 +169,7 @@ class _PhotoAttachmentButtonState extends State<PhotoAttachmentButton> {
               height: 18,
               child: CircularProgressIndicator.adaptive(strokeWidth: 2),
             )
-          : Icon(both ? Icons.attach_file : Icons.add_photo_alternate_outlined, size: 22),
+          : Icon(both ? Glyphs.attach_file : Glyphs.add_photo_alternate_outlined, size: 22),
     );
   }
 }

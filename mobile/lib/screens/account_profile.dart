@@ -8,6 +8,7 @@ import 'package:image_picker/image_picker.dart';
 import '../look.dart';
 import '../relay_account.dart';
 import 'controls.dart';
+import '../glyphs.dart';
 
 /// 공급자 로고 — Google 은 원래 색, GitHub 은 글자색으로 칠한다.
 class ProviderLogo extends StatelessWidget {
@@ -19,7 +20,7 @@ class ProviderLogo extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (provider == OAuthProvider.apple) {
-      return Icon(Icons.apple, size: size, color: Theme.of(context).colorScheme.onSurface);
+      return Icon(Glyphs.apple, size: size, color: Theme.of(context).colorScheme.onSurface);
     }
     return Image.asset(
       provider == OAuthProvider.google

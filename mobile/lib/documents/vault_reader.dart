@@ -10,6 +10,7 @@ import 'vault_quiz.dart';
 import 'vault_study.dart';
 import 'vault_widgets.dart';
 import '../apple_look.dart';
+import '../glyphs.dart';
 
 class VaultReader extends StatefulWidget {
   const VaultReader({
@@ -139,7 +140,7 @@ class _VaultReaderState extends State<VaultReader> {
                 PopupMenuButton<VaultQuizKind>(
                   tooltip: '덱 만들기',
                   enabled: !_generating,
-                  icon: const Icon(Icons.auto_awesome_outlined),
+                  icon: Icon(Glyphs.auto_awesome_outlined),
                   onSelected: _generate,
                   itemBuilder: (_) => const [
                     PopupMenuItem(
@@ -163,7 +164,7 @@ class _VaultReaderState extends State<VaultReader> {
               : snapshot.connectionState == ConnectionState.done &&
                     snapshot.hasError
               ? VaultNotice(
-                  icon: Icons.description_outlined,
+                  icon: Glyphs.description_outlined,
                   text: vaultError(snapshot.error!),
                   retry: () => setState(() {
                     _loading = widget.api.file(widget.path);
@@ -259,13 +260,13 @@ class _VaultReaderState extends State<VaultReader> {
                 if (vaultWritable(file.path))
                   FilledButton.tonalIcon(
                     onPressed: _generating ? null : _edit,
-                    icon: const Icon(Icons.edit_outlined),
+                    icon: Icon(Glyphs.edit_outlined),
                     label: const Text('고치기'),
                   ),
                 if (cards.isNotEmpty)
                   FilledButton.icon(
                     onPressed: _generating ? null : _review,
-                    icon: const Icon(Icons.style_outlined),
+                    icon: Icon(Glyphs.style_outlined),
                     label: Text('퀴즈 · ${cards.length}장'),
                   ),
               ],

@@ -5,6 +5,7 @@ import '../machine_look.dart';
 import '../twins_loading.dart';
 
 import '../server.dart';
+import '../glyphs.dart';
 
 /// 하단바 「브라우저 기기」의 폰 판 — 학생이 사람에게 보여 주려 여는 페이지가 어디로
 /// 갈지. 「이 폰」이면 쪽지+알림으로 오고, 기계를 고르면 그 기계의 브라우저로 열린다.
@@ -140,7 +141,7 @@ class _BrowserDeviceSheetState extends State<_BrowserDeviceSheet> {
           children: [
             Row(
               children: [
-                Icon(Icons.public, color: theme.colorScheme.primary, size: 20),
+                Icon(Glyphs.public, color: theme.colorScheme.primary, size: 20),
                 const SizedBox(width: 10),
                 Text('브라우저 기기', style: theme.textTheme.titleMedium),
               ],
@@ -160,21 +161,21 @@ class _BrowserDeviceSheetState extends State<_BrowserDeviceSheet> {
               )
             else ...[
               _row(
-                icon: Icons.smartphone,
+                icon: Glyphs.smartphone,
                 label: '이 폰',
                 hint: '쪽지와 알림으로 받는다.',
                 selected: t?.phone ?? false,
                 onTap: _pickPhone,
               ),
               _row(
-                icon: Icons.computer,
+                icon: Glyphs.computer,
                 label: '$rootName · 연결된 기계',
                 selected: t != null && !t.phone && t.machine.isEmpty,
                 onTap: () => _pickMachine(''),
               ),
               for (final c in t?.candidates ?? const <String>[])
                 _row(
-                  icon: Icons.desktop_windows_outlined,
+                  icon: Glyphs.desktop_windows_outlined,
                   label: machineName(c),
                   selected: t != null && !t.phone && t.machine == c,
                   onTap: () => _pickMachine(c),
@@ -215,7 +216,7 @@ class _BrowserDeviceSheetState extends State<_BrowserDeviceSheet> {
         ),
       ),
       subtitle: hint == null ? null : Text(hint),
-      trailing: selected ? Icon(Icons.check, color: scheme.primary) : null,
+      trailing: selected ? Icon(Glyphs.check, color: scheme.primary) : null,
       onTap: onTap,
     );
   }

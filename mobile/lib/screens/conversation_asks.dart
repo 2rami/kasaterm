@@ -15,6 +15,7 @@ import '../status_style.dart';
 import 'approval_key.dart';
 import 'approval_screen.dart';
 import 'oauth_sheet.dart';
+import '../glyphs.dart';
 
 /// 대화 보기 입력줄 위에 그 칸 학생이 사람에게 낸 일을 카드로 세운다(docs/conversation-asks.md).
 /// - 승인 요청(키체인 비밀·도구 권한): 그 자리에서 허락·거절, 비밀은 Face ID. 다른 곳에서 닫히면 결과를 잠깐 말하고 걷힌다.
@@ -418,7 +419,7 @@ class _ApprovalCard extends StatelessWidget {
             Row(
               children: [
                 Icon(
-                  a.isSecret ? Icons.key_rounded : Icons.verified_user_outlined,
+                  a.isSecret ? Glyphs.key_rounded : Glyphs.verified_user_outlined,
                   size: 18,
                   color: open ? StatusStyle.attention : scheme.onSurfaceVariant,
                 ),
@@ -605,7 +606,7 @@ class _LoginCardState extends State<_LoginCard> {
           children: [
             Row(
               children: [
-                const Icon(Icons.login_rounded, size: 18, color: StatusStyle.attention),
+                Icon(Glyphs.login_rounded, size: 18, color: StatusStyle.attention),
                 const SizedBox(width: 6),
                 Expanded(
                   child: Text(
@@ -616,7 +617,7 @@ class _LoginCardState extends State<_LoginCard> {
                 IconButton(
                   key: const Key('login-dismiss'),
                   tooltip: '접기',
-                  icon: const Icon(Icons.close_rounded, size: Look.iconSize),
+                  icon: Icon(Glyphs.close_rounded, size: Look.iconSize),
                   onPressed: _phase == _LoginPhase.opening || _phase == _LoginPhase.sending ? null : widget.onDismiss,
                 ),
               ],

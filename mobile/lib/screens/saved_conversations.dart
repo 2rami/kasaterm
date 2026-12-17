@@ -17,6 +17,7 @@ import '../twins_loading.dart';
 import 'controls.dart';
 import 'conversation_view.dart';
 import '../apple_look.dart';
+import '../glyphs.dart';
 
 final Map<String, int> _openScopes = {};
 String _scopeKey(String scope) => sha256.convert(utf8.encode(scope)).toString();
@@ -199,7 +200,7 @@ class _SavedConversationsScreenState extends State<SavedConversationsScreen>
               onPressed: r.locked || r.refreshing
                   ? null
                   : () => r.load(updateSaved: true),
-              icon: const Icon(Icons.refresh),
+              icon: Icon(Glyphs.refresh),
             ),
           ],
         ),
@@ -293,8 +294,8 @@ class _SavedConversationsScreenState extends State<SavedConversationsScreen>
                                 return SettingsRow(
                                   tone: index,
                                   icon: cached != null
-                                      ? Icons.offline_pin_outlined
-                                      : Icons.forum_outlined,
+                                      ? Glyphs.offline_pin_outlined
+                                      : Glyphs.forum_outlined,
                                   title: entry.displayTitle,
                                   subtitle:
                                       '${entry.machineName} · ${archiveTime(entry.updatedAt)}\n$status · ${archiveSize(entry.bytes)}',

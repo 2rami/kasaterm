@@ -18,6 +18,7 @@ import '../theme_prefs.dart';
 import '../twins_loading.dart';
 import 'controls.dart';
 import 'shell_tree_sheet.dart';
+import '../glyphs.dart';
 
 /// 셸 칸을 「명령 + 결과」 카드로 — 데스크톱 원본이 모은 OSC 133 구간(`/term/blocks`)을
 /// 폰 폭으로 다시 접어 보인다. 원본 칸 크기는 안 건드린다(`docs/mirror-render.md`).
@@ -471,7 +472,7 @@ class _ShellBlocksViewState extends State<ShellBlocksView> {
                 child: IconButton.filledTonal(
                   tooltip: '맨 아래로',
                   onPressed: _toBottom,
-                  icon: const Icon(Icons.keyboard_arrow_down),
+                  icon: Icon(Glyphs.keyboard_arrow_down),
                 ),
               ),
           ],
@@ -659,7 +660,7 @@ class _Card extends StatelessWidget {
         child: Row(
           children: [
             Icon(
-              foldText == '접기' ? Icons.expand_less : Icons.expand_more,
+              foldText == '접기' ? Glyphs.expand_less : Glyphs.expand_more,
               size: 18,
               color: dim,
             ),
@@ -718,14 +719,14 @@ class _Card extends StatelessWidget {
                           onPressed: () => onRun!(b.cmd),
                           iconSize: 18,
                           color: dim,
-                          icon: const Icon(Icons.replay),
+                          icon: Icon(Glyphs.replay),
                         ),
                       IconButton(
                         tooltip: '명령과 결과 복사',
                         onPressed: () => onCopy(b),
                         iconSize: 18,
                         color: dim,
-                        icon: const Icon(Icons.content_copy_outlined),
+                        icon: Icon(Glyphs.content_copy_outlined),
                       ),
                     ],
                   ),

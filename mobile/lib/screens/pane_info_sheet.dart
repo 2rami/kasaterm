@@ -10,6 +10,7 @@ import '../pane_info.dart';
 import '../server.dart';
 import '../status_style.dart';
 import 'dev_server.dart' show openShownLink;
+import '../glyphs.dart';
 
 /// 대화 보기 앱바의 Info 단추 — 데스크톱 Info 열의 맨 위 둘(「지금 보는 칸」 카드와 「내 프롬프트」)과
 /// 터미널로 가는 길을 담은 아래 시트. 규칙 정본은 `docs/design.md` 「Info 탭」·「폰 Info 시트」.
@@ -204,10 +205,10 @@ class _TerminalRow extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 14),
             child: Row(
               children: [
-                Icon(Icons.terminal, size: Look.iconSize, color: scheme.onSurfaceVariant),
+                Icon(Glyphs.terminal, size: Look.iconSize, color: scheme.onSurfaceVariant),
                 const SizedBox(width: 12),
                 const Expanded(child: Text('터미널로 보기', style: TextStyle(fontSize: Look.body))),
-                Icon(Icons.chevron_right, size: Look.iconSize, color: scheme.onSurfaceVariant),
+                Icon(Glyphs.chevron_right, size: Look.iconSize, color: scheme.onSurfaceVariant),
               ],
             ),
           ),
@@ -365,7 +366,7 @@ class _PromptRow extends StatelessWidget {
                   width: Look.tap,
                   height: Look.tap,
                   child: Icon(
-                    checked ? Icons.check_box : Icons.check_box_outline_blank,
+                    checked ? Glyphs.check_box : Glyphs.check_box_outline_blank,
                     size: Look.iconSize,
                     color: checked ? StatusStyle.successText(scheme) : mute,
                   ),

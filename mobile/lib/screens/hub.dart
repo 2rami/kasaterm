@@ -42,6 +42,7 @@ import 'hub_bar.dart';
 import 'hub_device_drag.dart';
 import 'hub_drag.dart';
 import 'hub_order.dart';
+import '../glyphs.dart';
 
 export '../machine_look.dart' show parseHexColor;
 
@@ -360,7 +361,7 @@ class _HubScreenState extends State<HubScreen> with HubInteractions implements P
         title: '칸 메뉴',
         subtitle: '옆에 칸 추가 · 자리 바꾸기 · PC에서 보기 · 닫기',
         keywords: 'pane 분할 옮기기 이동 크기 비율 닫기 에이전트 시작 숨기기',
-        icon: Icons.more_horiz,
+        icon: Glyphs.more_horiz,
         run: () => showPaneSheet(
           context,
           server: widget.server,
@@ -388,17 +389,17 @@ class _HubScreenState extends State<HubScreen> with HubInteractions implements P
         );
     if (!widget.offline) {
       items.add(_activity
-          ? act('지도로 돌아가기', Icons.map_outlined, () {
+          ? act('지도로 돌아가기', Glyphs.map_outlined, () {
               _toHub();
               _setActivity(false);
             }, keywords: '활동 지도')
-          : act('활동 보기', Icons.pending_actions_outlined, () {
+          : act('활동 보기', Glyphs.pending_actions_outlined, () {
               _toHub();
               _setActivity(true);
             }, subtitle: '답을 기다리는 칸 · 일하는 칸 · 안 본 답', keywords: '기다림 승인 질문 하는 중'));
       items.add(act(
         '캐릭터 쪽지',
-        Icons.notifications_outlined,
+        Glyphs.notifications_outlined,
         () => NotesSheet.show(context, model: _model, server: widget.server, onOpen: (q) => _openFromPalette(q, online: true)),
         subtitle: _model.unread > 0 ? '안 읽은 쪽지 ${_model.unread}' : null,
         keywords: '알림 종 끝냄 막힘 답',
@@ -410,35 +411,35 @@ class _HubScreenState extends State<HubScreen> with HubInteractions implements P
       unawaited(_model.setView(next));
     }
     for (final (shape, label, icon) in [
-      (HubShape.both, '지도와 목록', Icons.view_quilt_outlined),
-      (HubShape.list, '목록만', Icons.view_list_outlined),
-      (HubShape.map, '지도만', Icons.map_outlined),
+      (HubShape.both, '지도와 목록', Glyphs.view_quilt_outlined),
+      (HubShape.list, '목록만', Glyphs.view_list_outlined),
+      (HubShape.map, '지도만', Glyphs.map_outlined),
     ]) {
       items.add(act('보기 · $label', icon, () => setView(view.copyWith(shape: shape)),
           keywords: '모양', checked: view.shape == shape));
     }
-    items.add(act('기기 보기 · 전체', Icons.devices_outlined, () => setView(view.copyWith(clearMachine: true)),
+    items.add(act('기기 보기 · 전체', Glyphs.devices_outlined, () => setView(view.copyWith(clearMachine: true)),
         keywords: '기기 따라가기', checked: view.machine == null));
     for (final s in _model.orderedSections) {
       final label = s.machine ?? '';
-      items.add(act('기기 보기 · ${_deviceName(s)}', Icons.devices_outlined, () => setView(view.copyWith(machine: label)),
+      items.add(act('기기 보기 · ${_deviceName(s)}', Glyphs.devices_outlined, () => setView(view.copyWith(machine: label)),
           keywords: '기기 따라가기', checked: view.machine == label));
     }
     if (_model.sections.length > 1 || _model.sections.any((s) => s.rooms.length > 1)) {
-      items.add(act('목록 순서', Icons.swap_vert, () => HubOrderSheet.show(context, _model), keywords: '정렬 차례 기기 방'));
+      items.add(act('목록 순서', Glyphs.swap_vert, () => HubOrderSheet.show(context, _model), keywords: '정렬 차례 기기 방'));
     }
     if (hidden.isNotEmpty) {
-      items.add(act('숨긴 칸 다시 보이기', Icons.visibility_outlined, () {
+      items.add(act('숨긴 칸 다시 보이기', Glyphs.visibility_outlined, () {
         _toHub();
         _showHidden();
       }, keywords: '숨김'));
     }
-    items.add(act('목록 새로 고침', Icons.refresh, _refresh, keywords: '다시 받기'));
+    items.add(act('목록 새로 고침', Glyphs.refresh, _refresh, keywords: '다시 받기'));
     if (widget.offline) {
-      items.add(act('계정·연결', Icons.manage_accounts_outlined, _openAccount, keywords: '로그인 기기 저장한 대화'));
+      items.add(act('계정·연결', Glyphs.manage_accounts_outlined, _openAccount, keywords: '로그인 기기 저장한 대화'));
     } else {
-      items.add(act('설정', Icons.settings_outlined, _openSettings, keywords: '계정 기기 앱'));
-      items.add(act('외형', Icons.palette_outlined, () {
+      items.add(act('설정', Glyphs.settings_outlined, _openSettings, keywords: '계정 기기 앱'));
+      items.add(act('외형', Glyphs.palette_outlined, () {
         unawaited(Navigator.of(context).push(MaterialPageRoute<void>(
           builder: (_) => LookSettingsScreen(server: widget.server),
         )));
@@ -446,8 +447,8 @@ class _HubScreenState extends State<HubScreen> with HubInteractions implements P
     }
     for (final s in _model.orderedSections.where((s) => s.online)) {
       final name = _deviceName(s);
-      items.add(act('$name에 새 방', Icons.add, () => _newRoom(s), keywords: '방 만들기 창'));
-      items.add(act('$name PC 기능', Icons.more_horiz, () {
+      items.add(act('$name에 새 방', Glyphs.add, () => _newRoom(s), keywords: '방 만들기 창'));
+      items.add(act('$name PC 기능', Glyphs.more_horiz, () {
         unawaited(openDesktopTools(context, server: widget.server, machine: s.route, title: name));
       }, keywords: '화면 거울 개발 서버 브라우저'));
     }
@@ -478,7 +479,7 @@ class _HubScreenState extends State<HubScreen> with HubInteractions implements P
           group: PaletteGroup.room,
           title: roomName(r.title),
           subtitle: [device, if (cut >= 0) r.title.substring(cut + 3)].join(' · '),
-          icon: Icons.meeting_room_outlined,
+          icon: Glyphs.meeting_room_outlined,
           run: () => _goToRoom(s, i),
         ));
       }
@@ -528,10 +529,10 @@ class _HubScreenState extends State<HubScreen> with HubInteractions implements P
                             count: _model.unread,
                             backgroundColor: StatusStyle.attention,
                             textColor: Colors.white,
-                            child: const Icon(Icons.notifications_rounded),
+                            child: Icon(Glyphs.notifications_rounded),
                           )
-                        : const Icon(
-                            Icons.notifications_outlined,
+                        : Icon(
+                            Glyphs.notifications_outlined,
                             key: ValueKey(0),
                           ),
                   ),
@@ -566,8 +567,8 @@ class _HubScreenState extends State<HubScreen> with HubInteractions implements P
                     child: HubBar(
                       model: _model,
                       lead: widget.offline
-                          ? (key: const Key('hub-account'), icon: Icons.manage_accounts_outlined, tip: '계정·연결', onPressed: _openAccount)
-                          : (key: const Key('hub-settings'), icon: Icons.settings_outlined, tip: '설정', onPressed: _openSettings),
+                          ? (key: const Key('hub-account'), icon: Glyphs.manage_accounts_outlined, tip: '계정·연결', onPressed: _openAccount)
+                          : (key: const Key('hub-settings'), icon: Glyphs.settings_outlined, tip: '설정', onPressed: _openSettings),
                       onSearch: () => unawaited(showPalette(context)),
                       // 끊긴 허브는 지금 일을 모른다 — 활동을 뺀다.
                       onActivity: widget.offline ? null : () => _setActivity(!_activity),
@@ -619,7 +620,7 @@ class _HubScreenState extends State<HubScreen> with HubInteractions implements P
     if (_model.view.hidden.isNotEmpty && !_activity) {
       children.add(TextButton.icon(
         key: const Key('hub-hidden'),
-        onPressed: _showHidden, icon: const Icon(Icons.visibility_off_outlined),
+        onPressed: _showHidden, icon: Icon(Glyphs.visibility_off_outlined),
         label: Text('숨긴 칸 ${_allHubPanes.where((p) => _model.view.hidden.contains(p.viewKey)).length}개 · 다시 보이기'),
       ));
     }
@@ -713,7 +714,7 @@ class _HubScreenState extends State<HubScreen> with HubInteractions implements P
           text: '아직 캐릭터가 없어요',
           action: FilledButton.icon(
             onPressed: making ? null : () => _newRoom(s),
-            icon: const Icon(Icons.add, size: Look.iconSize),
+            icon: Icon(Glyphs.add, size: Look.iconSize),
             label: const Text('새 방'),
           ),
         ),
@@ -849,7 +850,7 @@ class _DiskWarning extends StatelessWidget {
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Icon(Icons.warning_amber_rounded, size: Look.iconSize, color: ink),
+              Icon(Glyphs.warning_amber_rounded, size: Look.iconSize, color: ink),
               const SizedBox(width: Look.cardGap),
               Expanded(
                 child: Column(
@@ -1012,7 +1013,7 @@ class _SectionHeader extends StatelessWidget {
                     IconButton(
                       tooltip: 'PC 기능',
                       onPressed: onScreen,
-                      icon: Icon(Icons.more_horiz, color: dim),
+                      icon: Icon(Glyphs.more_horiz, color: dim),
                     ),
                   if (onAdd != null)
                     IconButton(
@@ -1024,13 +1025,13 @@ class _SectionHeader extends StatelessWidget {
                               dimension: Look.iconSize,
                               child: CircularProgressIndicator.adaptive(strokeWidth: 2),
                             )
-                          : Icon(Icons.add, color: adding ? null : dim),
+                          : Icon(Glyphs.add, color: adding ? null : dim),
                     ),
                   AnimatedRotation(
                     turns: folded ? -0.25 : 0,
                     duration: const Duration(milliseconds: 160),
                     child: Icon(
-                      Icons.expand_more,
+                      Glyphs.expand_more,
                       size: Look.iconSize,
                       color: dim,
                     ),
@@ -1090,7 +1091,7 @@ class _SharedSectionState extends State<_SharedSection> {
           children: [
             _SectionHeader(
               title: '공유방',
-              icon: Icons.groups_outlined,
+              icon: Glyphs.groups_outlined,
               color: scheme.primary,
               folded: _folded,
               detail: repo.loading && repo.rooms.isEmpty ? '받는 중' : '내 방 $mine · 참여 ${repo.rooms.length - mine}',
@@ -1114,7 +1115,7 @@ class _SharedSectionState extends State<_SharedSection> {
                         SharedRoomRow(tone: i, room: r, onTap: () => openSharedRoom(context, repo, r.id)),
                       SettingsRow(
                         tone: repo.rooms.length,
-                        icon: Icons.login,
+                        icon: Glyphs.login,
                         title: '초대 코드로 참여',
                         onTap: () => joinSharedRoom(context, repo),
                       ),
@@ -1210,7 +1211,7 @@ class _RoomHeader extends StatelessWidget {
               tooltip: folded ? '방 펼치기' : '방 접기',
               onPressed: onFold,
               icon: Icon(
-                folded ? Icons.chevron_right : Icons.expand_more,
+                folded ? Glyphs.chevron_right : Glyphs.expand_more,
                 color: theme.colorScheme.onSurfaceVariant,
               ),
             ),
@@ -1219,7 +1220,7 @@ class _RoomHeader extends StatelessWidget {
               tooltip: '방 메뉴',
               onPressed: onMenu,
               icon: Icon(
-                Icons.more_horiz,
+                Glyphs.more_horiz,
                 color: theme.colorScheme.onSurfaceVariant,
               ),
             ),
@@ -1282,7 +1283,7 @@ class _MiniMap extends StatelessWidget {
                 child: ListTile(
                   key: ValueKey('subagents-${pane.viewKey}'),
                   dense: true,
-                  leading: Icon(Icons.account_tree_outlined, color: StatusStyle.successText(scheme)),
+                  leading: Icon(Glyphs.account_tree_outlined, color: StatusStyle.successText(scheme)),
                   title: Text('${pane.rowTitle} · 하위 작업 ${pane.subagents.length}개'),
                   subtitle: Text(pane.subagents.take(2).join('\n'), maxLines: 3, overflow: TextOverflow.ellipsis),
                   onTap: () => onSubagents?.call(pane),
@@ -1321,7 +1322,7 @@ class _MiniMap extends StatelessWidget {
               padding: const EdgeInsets.fromLTRB(2, 6, 2, 0),
               child: Row(
                 children: [
-                  Icon(Icons.open_in_new, size: 11, color: scheme.onSurfaceVariant),
+                  Icon(Glyphs.open_in_new, size: 11, color: scheme.onSurfaceVariant),
                   const SizedBox(width: 3),
                   Text(
                     '별도창',
@@ -1495,7 +1496,7 @@ class _MiniCellState extends State<_MiniCell> {
                 // 학생이 안 앉은 칸(맨 셸)도 빈 상자로 두지 않는다 — 깨진 칸으로
                 // 읽힌다(2026-09-08 폰 실물 점검).
                 Icon(
-                  Icons.terminal,
+                  Glyphs.terminal,
                   size: face * 0.6,
                   color: scheme.outline.withValues(alpha: 0.7),
                 ),

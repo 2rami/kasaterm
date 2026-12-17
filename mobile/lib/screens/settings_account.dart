@@ -16,6 +16,7 @@ import 'oauth_sheet.dart';
 import 'recovery_email.dart';
 import 'settings_glyph.dart';
 import 'work_permissions.dart';
+import '../glyphs.dart';
 
 /// 설정 「계정·기기」 → 「계정」 — 데스크톱 설정 「계정」과 같이 KASA 계정의 로그인 방법만 두고, 일 권한을 그 아래에.
 /// 일 권한이 여기인 까닭: 그 권한은 이 화면의 GitHub 연결 한 번으로 붙고, 일 연결 끊기와 폰의 PR 승인이 이 길뿐이다.
@@ -166,7 +167,7 @@ class _AccountSettingsScreenState extends State<AccountSettingsScreen> {
                 children: [
                   SettingsRow(
                     key: const Key('recovery-email'),
-                    icon: Icons.email_outlined,
+                    icon: Glyphs.email_outlined,
                     title: '복구 이메일',
                     subtitle: profile.recoveryEmail ?? '비밀번호를 찾을 이메일을 등록해요',
                     chevron: true,
@@ -180,7 +181,7 @@ class _AccountSettingsScreenState extends State<AccountSettingsScreen> {
                 SettingsRow(
                   key: const Key('work-permissions'),
                   tone: 1,
-                  icon: Icons.merge_type_rounded,
+                  icon: Glyphs.merge_type_rounded,
                   title: 'PR 승인 · 연결 끊기',
                   subtitle: '연결된 GitHub · 캐릭터·나쵸가 낸 PR 을 보고 올려요',
                   chevron: true,
@@ -196,7 +197,7 @@ class _AccountSettingsScreenState extends State<AccountSettingsScreen> {
                   SettingsRow(
                     key: const Key('delete-account'),
                     title: '계정 삭제',
-                    icon: Icons.person_remove_outlined,
+                    icon: Glyphs.person_remove_outlined,
                     danger: true,
                     chevron: true,
                     onTap: () => unawaited(_deleteAccount()),
@@ -221,7 +222,7 @@ class _AccountSettingsScreenState extends State<AccountSettingsScreen> {
       if (profile?.login case final login?) ...[
         SettingsRow(
           key: const Key('change-login'),
-          icon: Icons.badge_outlined,
+          icon: Glyphs.badge_outlined,
           title: '아이디',
           subtitle: login,
           chevron: true,
@@ -229,7 +230,7 @@ class _AccountSettingsScreenState extends State<AccountSettingsScreen> {
         ),
         SettingsRow(
           key: const Key('change-password'),
-          icon: Icons.password_rounded,
+          icon: Glyphs.password_rounded,
           title: '비밀번호',
           subtitle: '지금 비밀번호를 확인하고 바꿔요',
           chevron: true,
@@ -237,7 +238,7 @@ class _AccountSettingsScreenState extends State<AccountSettingsScreen> {
         ),
       ] else
         SettingsRow(
-          icon: Icons.badge_outlined,
+          icon: Glyphs.badge_outlined,
           title: '아이디·비밀번호',
           subtitle: unknown ?? '없음 · 연결한 로그인으로 들어와요',
         ),
@@ -247,7 +248,7 @@ class _AccountSettingsScreenState extends State<AccountSettingsScreen> {
   /// 공급자 한 줄 — 이어졌으면 메일·아이디와 체크, 아니면 누르면 로그인을 붙인다(GitHub 은 PR 일 권한도 한 번에).
   Widget _loginRow(OAuthProvider p, LinkedLogin? linked, {required bool enabled, String? unknown}) => SettingsRow(
     key: Key('link-${p.id}'),
-    icon: Icons.login_rounded,
+    icon: Glyphs.login_rounded,
     logo: ProviderLogo(p),
     title: p.label,
     subtitle: switch (linked) {
@@ -258,7 +259,7 @@ class _AccountSettingsScreenState extends State<AccountSettingsScreen> {
       null => '연결하면 이 계정에 ${p.label} 로그인을 더해요',
     },
     trailing: linked != null
-        ? Icon(Icons.check_circle_rounded, key: Key('linked-${p.id}'), color: StatusStyle.success, size: Look.iconSize)
+        ? Icon(Glyphs.check_circle_rounded, key: Key('linked-${p.id}'), color: StatusStyle.success, size: Look.iconSize)
         : null,
     chevron: enabled,
     onTap: enabled && !_linking ? () => unawaited(_link(p)) : null,

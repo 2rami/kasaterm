@@ -12,6 +12,7 @@ import 'controls.dart';
 import 'settings_account.dart';
 import 'saved_conversations.dart';
 import 'shared_rooms.dart';
+import '../glyphs.dart';
 
 /// 끊긴 기기 머리의 시각 — 데스크톱 기기 절과 같은 꼴. 하루 안이면 `15:32`, 그 전이면 `2일 전 15:32`.
 String lastSeenLabel(DateTime? at, {DateTime? now}) {
@@ -106,7 +107,7 @@ class OfflineBand extends StatelessWidget {
               child: Row(
                 children: [
                   Icon(
-                    Icons.cloud_off_outlined,
+                    Glyphs.cloud_off_outlined,
                     size: Look.iconSize,
                     color: scheme.onSurfaceVariant,
                   ),
@@ -239,7 +240,7 @@ class AccountStatus extends StatelessWidget {
                 for (final (i, device) in devices.indexed)
                   SettingsRow(
                     tone: i,
-                    icon: Icons.computer_outlined,
+                    icon: Glyphs.computer_outlined,
                     title: '${device['label'] ?? device['device_id']}',
                     subtitle: device['online'] == true
                         ? '온라인 · 연결 준비 확인 중'
@@ -252,7 +253,7 @@ class AccountStatus extends StatelessWidget {
           if (shared case final shared?) ...[
             FilledButton.tonalIcon(
               onPressed: () => leaveSheet((c) => openSharedRooms(c, shared)),
-              icon: const Icon(Icons.groups_outlined),
+              icon: Icon(Glyphs.groups_outlined),
               label: const Text('공유방'),
             ),
             const SizedBox(height: 8),
@@ -261,7 +262,7 @@ class AccountStatus extends StatelessWidget {
             FilledButton.tonalIcon(
               onPressed: () =>
                   leaveSheet((c) => openSavedConversations(c, archiveServer)),
-              icon: const Icon(Icons.offline_pin_outlined),
+              icon: Icon(Glyphs.offline_pin_outlined),
               label: const Text('저장한 대화'),
             ),
             const SizedBox(height: 8),
@@ -287,7 +288,7 @@ class AccountStatus extends StatelessWidget {
                 },
               ))));
             }),
-            icon: const Icon(Icons.manage_accounts_outlined),
+            icon: Icon(Glyphs.manage_accounts_outlined),
             label: const Text('계정 설정'),
           ),
           const SizedBox(height: 8),

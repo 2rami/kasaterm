@@ -28,6 +28,7 @@ import '../twins_loading.dart';
 import 'controls.dart';
 import 'conversation_asks.dart';
 import 'engine_sheet.dart';
+import '../glyphs.dart';
 
 /// 학생 화면의 두 얼굴 — 격자 그대로(터미널)와 다시 그린 쪽(대화, 셸 칸은 명령 묶음). 웹이 「웹 터미널」과
 /// 「대화 보기」를 주소 둘로 가른 것(2026-08-25)을 한 화면 안의 전환으로 옮겼다.
@@ -129,7 +130,7 @@ class ChatComposer extends StatelessWidget {
         const SizedBox(width: 4),
         IconButton(
           onPressed: onStop,
-          icon: const Icon(Icons.stop_circle_outlined),
+          icon: Icon(Glyphs.stop_circle_outlined),
           tooltip: stopTip,
         ),
       ],
@@ -208,7 +209,7 @@ class _PendingPhotos extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(Icons.insert_drive_file_outlined, size: 18, color: scheme.onSurfaceVariant),
+          Icon(Glyphs.insert_drive_file_outlined, size: 18, color: scheme.onSurfaceVariant),
           const SizedBox(width: 6),
           Flexible(
             child: Text(
@@ -220,7 +221,7 @@ class _PendingPhotos extends StatelessWidget {
           ),
           if (onRemoveFile != null) ...[
             const SizedBox(width: 6),
-            Icon(Icons.close, size: 16, color: scheme.onSurfaceVariant),
+            Icon(Glyphs.close, size: 16, color: scheme.onSurfaceVariant),
           ],
         ],
       ),
@@ -264,7 +265,7 @@ class _PendingPhotos extends StatelessWidget {
                   width: 20,
                   height: 20,
                   decoration: const BoxDecoration(color: Color(0x99000000), shape: BoxShape.circle),
-                  child: const Icon(Icons.close, size: 14, color: Colors.white),
+                  child: Icon(Glyphs.close, size: 14, color: Colors.white),
                 ),
               ),
             ],
@@ -1285,7 +1286,7 @@ class _ConversationViewState extends State<ConversationView> {
       return _error == null
           ? const TwinsLoading(label: '대화를 받는 중', size: Look.twinsSmall)
           : _Empty(
-              icon: Icons.cloud_off_outlined,
+              icon: Glyphs.cloud_off_outlined,
               title: '대화를 못 받았어요',
               body: _error!,
               onTerminal: widget.onTerminal,
@@ -1299,7 +1300,7 @@ class _ConversationViewState extends State<ConversationView> {
     if (list.isEmpty && !typing) {
       if (widget.readOnly) return const Center(child: Text('이 저장본에는 표시할 대화가 없어요.'));
       return _Empty(
-        icon: Icons.forum_outlined,
+        icon: Glyphs.forum_outlined,
         title: '아직 대화가 없어요',
         body: !_missing
             ? '말을 걸면 여기에 떠요.'
@@ -1417,7 +1418,7 @@ class _ConversationViewState extends State<ConversationView> {
                   ),
                   onPressed: _toBottom,
                   tooltip: '맨 아래로',
-                  icon: const Icon(Icons.keyboard_arrow_down),
+                  icon: Icon(Glyphs.keyboard_arrow_down),
                 ),
               ),
           ],
@@ -1488,7 +1489,7 @@ class _ConversationViewState extends State<ConversationView> {
         }),
       ),
       ChatThinking t => _Fold(
-        icon: Icons.psychology_outlined,
+        icon: Glyphs.psychology_outlined,
         label: '생각',
         text: t.text,
         open: _open.contains(t),
@@ -1497,7 +1498,7 @@ class _ConversationViewState extends State<ConversationView> {
         }),
       ),
       ChatOutput o => _Fold(
-        icon: Icons.subject,
+        icon: Glyphs.subject,
         label: '출력',
         text: o.text,
         mono: true,
@@ -1509,12 +1510,12 @@ class _ConversationViewState extends State<ConversationView> {
       ChatCommand c => _CommandChip(command: c),
       ChatAnswered a => _AnsweredCard(pairs: a.pairs ?? const []),
       ChatLaunch l => _Note(
-        icon: Icons.call_split,
+        icon: Glyphs.call_split,
         text: '서브에이전트 · ${l.label}',
       ),
-      ChatSystem s => _Note(icon: Icons.info_outline, text: s.text),
-      ChatInterrupted() => const _Note(
-        icon: Icons.stop_circle_outlined,
+      ChatSystem s => _Note(icon: Glyphs.info_outline, text: s.text),
+      ChatInterrupted() => _Note(
+        icon: Glyphs.stop_circle_outlined,
         text: '작업을 멈췄어요',
       ),
       _ => const SizedBox.shrink(),
@@ -1601,7 +1602,7 @@ class _PinnedPrompt extends StatelessWidget {
                   padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                   child: Row(
                     children: [
-                      Icon(Icons.arrow_upward_rounded, size: 16, color: ink),
+                      Icon(Glyphs.arrow_upward_rounded, size: 16, color: ink),
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
@@ -1952,7 +1953,7 @@ class _ToolRunCard extends StatelessWidget {
                     child: Row(
                       children: [
                         Icon(
-                          expanded ? Icons.expand_less : Icons.expand_more,
+                          expanded ? Glyphs.expand_less : Glyphs.expand_more,
                           size: 18,
                           color: scheme.onSurfaceVariant,
                         ),
@@ -2001,17 +2002,17 @@ class _ToolRow extends StatelessWidget {
   final VoidCallback? onTap;
 
   static IconData _icon(String name) => switch (name) {
-    'Bash' || 'shell' || 'exec_command' || 'BashOutput' => Icons.terminal,
-    'Read' => Icons.description_outlined,
+    'Bash' || 'shell' || 'exec_command' || 'BashOutput' => Glyphs.terminal,
+    'Read' => Glyphs.description_outlined,
     'Edit' ||
     'MultiEdit' ||
     'Write' ||
     'NotebookEdit' ||
-    'apply_patch' => Icons.edit_outlined,
-    'Grep' || 'Glob' || 'ToolSearch' => Icons.search,
-    'WebFetch' || 'WebSearch' => Icons.public,
-    _ when name.startsWith('Task') || name == 'TodoWrite' => Icons.checklist,
-    _ => Icons.build_outlined,
+    'apply_patch' => Glyphs.edit_outlined,
+    'Grep' || 'Glob' || 'ToolSearch' => Glyphs.search,
+    'WebFetch' || 'WebSearch' => Glyphs.public,
+    _ when name.startsWith('Task') || name == 'TodoWrite' => Glyphs.checklist,
+    _ => Glyphs.build_outlined,
   };
 
   @override
@@ -2021,7 +2022,7 @@ class _ToolRow extends StatelessWidget {
     final dim = scheme.onSurfaceVariant;
     final Widget trail;
     if (tool.error) {
-      trail = Icon(Icons.error_outline, size: 16, color: scheme.error);
+      trail = Icon(Glyphs.error_outline, size: 16, color: scheme.error);
     } else if (!tool.done && live) {
       trail = const SizedBox(
         width: 14,
@@ -2330,7 +2331,7 @@ class _OlderRow extends StatelessWidget {
           TextButton.icon(
             style: TextButton.styleFrom(minimumSize: const Size(0, Look.tap)),
             onPressed: onLoad,
-            icon: const Icon(Icons.expand_less, size: Look.iconSize),
+            icon: Icon(Glyphs.expand_less, size: Look.iconSize),
             label: Text(error == null ? '앞 대화 보기' : '다시 받기'),
           ),
         ],
@@ -2444,7 +2445,7 @@ class _Empty extends StatelessWidget {
             const SizedBox(height: 16),
             OutlinedButton.icon(
               onPressed: onTerminal,
-              icon: const Icon(Icons.terminal, size: 18),
+              icon: Icon(Glyphs.terminal, size: 18),
               label: const Text('터미널로 보기'),
             ),
           ],
@@ -2522,7 +2523,7 @@ class _MenuCardState extends State<_MenuCard> {
   Widget _box(bool checked, Color accent, ColorScheme scheme) => Padding(
         padding: const EdgeInsets.only(right: 8),
         child: Icon(
-          checked ? Icons.check_box : Icons.check_box_outline_blank,
+          checked ? Glyphs.check_box : Glyphs.check_box_outline_blank,
           size: Look.iconSize,
           color: checked ? accent : scheme.onSurfaceVariant,
         ),
@@ -2695,7 +2696,7 @@ class _MenuCardState extends State<_MenuCard> {
                   builder: (context, value, _) => IconButton(
                     tooltip: '이 글로 답하기',
                     onPressed: value.text.trim().isEmpty ? null : () => _answer(i),
-                    icon: const Icon(Icons.arrow_upward, size: Look.iconSize),
+                    icon: Icon(Glyphs.arrow_upward, size: Look.iconSize),
                   ),
                 ),
               ),
@@ -2708,7 +2709,7 @@ class _MenuCardState extends State<_MenuCard> {
         alignment: Alignment.centerLeft,
         child: TextButton.icon(
           onPressed: () => widget.onReveal!(up),
-          icon: Icon(up ? Icons.keyboard_arrow_up : Icons.keyboard_arrow_down, size: Look.iconSize),
+          icon: Icon(up ? Glyphs.keyboard_arrow_up : Glyphs.keyboard_arrow_down, size: Look.iconSize),
           label: Text(up ? '위 선택지 더 보기' : '아래 선택지 더 보기'),
         ),
       );
@@ -2748,7 +2749,7 @@ class _TabChip extends StatelessWidget {
                   if (tab.done)
                     Padding(
                       padding: const EdgeInsets.only(right: 4),
-                      child: Icon(Icons.check, size: 14, color: accent),
+                      child: Icon(Glyphs.check, size: 14, color: accent),
                     ),
                   Text(
                     tab.label,

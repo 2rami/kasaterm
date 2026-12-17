@@ -12,6 +12,7 @@ import '../server.dart';
 import '../twins_loading.dart';
 import 'controls.dart';
 import 'settings_glyph.dart';
+import '../glyphs.dart';
 
 class _Device {
   const _Device(this.id, this.label, this.route, this.online);
@@ -814,7 +815,7 @@ class _ClaudeAccountsScreenState extends State<ClaudeAccountsScreen>
             onPressed: _loading || _busy || _locked || _disconnected
                 ? null
                 : _load,
-            icon: const Icon(Icons.refresh_rounded),
+            icon: Icon(Glyphs.refresh_rounded),
           ),
         ],
       ),
@@ -920,8 +921,8 @@ class _ClaudeAccountsScreenState extends State<ClaudeAccountsScreen>
                 SettingsRow(
                   key: Key('claude-account-${account.id}'),
                   icon: account.id == _summaries[device.id]?.activeId
-                      ? Icons.person_rounded
-                      : Icons.person_outline_rounded,
+                      ? Glyphs.person_rounded
+                      : Glyphs.person_outline_rounded,
                   title: account.title,
                   subtitle: [
                     if (account.id == _summaries[device.id]?.activeId)
@@ -964,7 +965,7 @@ class _ClaudeAccountsScreenState extends State<ClaudeAccountsScreen>
               for (final account in codex)
                 SettingsRow(
                   key: Key('codex-account-${account.id}'),
-                  icon: Icons.terminal_rounded,
+                  icon: Glyphs.terminal_rounded,
                   title: account.title.isEmpty ? '기본 로그인' : account.title,
                   subtitle: [
                     if (account.id == summary?.activeCodexId) '지금 쓰는 계정',
@@ -1002,7 +1003,7 @@ class _ClaudeAccountsScreenState extends State<ClaudeAccountsScreen>
       icon: machineIcon(device.label),
       title: _name(device),
       subtitle: _deviceLine(device),
-      trailing: selected ? const Icon(Icons.check_rounded) : null,
+      trailing: selected ? Icon(Glyphs.check_rounded) : null,
       onTap: free && !selected ? () => _select(device) : null,
       below: problem == null && target == null
           ? null
@@ -1060,7 +1061,7 @@ class _ClaudeAccountsScreenState extends State<ClaudeAccountsScreen>
       children: [
         SettingsRow(
           key: const Key('claude-login-flow'),
-          icon: Icons.person_outline_rounded,
+          icon: Glyphs.person_outline_rounded,
           title: _slot!.title,
           subtitle: _slot!.name.isNotEmpty && _slot!.name != _slot!.title
               ? _slot!.name
@@ -1090,7 +1091,7 @@ class _ClaudeAccountsScreenState extends State<ClaudeAccountsScreen>
                 FilledButton.icon(
                   key: const Key('claude-paste-submit'),
                   onPressed: ready ? _pasteAndSubmit : null,
-                  icon: const Icon(Icons.content_paste_go_rounded),
+                  icon: Icon(Glyphs.content_paste_go_rounded),
                   label: Text(_busy ? '확인하는 중' : '인증코드 붙여넣고 보내기'),
                 ),
               ],
@@ -1135,7 +1136,7 @@ class _ClaudeAccountsScreenState extends State<ClaudeAccountsScreen>
                   child: TextButton.icon(
                     key: const Key('claude-paste-code'),
                     onPressed: ready ? _pasteCode : null,
-                    icon: const Icon(Icons.content_paste_rounded),
+                    icon: Icon(Glyphs.content_paste_rounded),
                     label: const Text('인증코드 붙여넣기'),
                   ),
                 ),

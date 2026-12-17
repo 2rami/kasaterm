@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'look.dart';
+import 'glyphs.dart';
 
 /// 대화 속 결과 카드(그림·음성·영상·PDF·웹·파일)의 가림. 그림·영상·PDF·파일은 가린 채, 음성·웹은 보인 채 서고
 /// ([open]), 눈·띠로 이 실행 동안 뒤집는다 — PC `card_eye` 와 같은 규칙. 같은 카드는 어느 대화에서든 같이 바뀐다.
@@ -91,7 +92,7 @@ class HiddenCardBar extends StatelessWidget {
                     ),
                   ),
                   Icon(
-                    Icons.visibility_off_outlined,
+                    Glyphs.visibility_off_outlined,
                     size: 20,
                     color: scheme.onSurfaceVariant,
                   ),
@@ -132,7 +133,7 @@ class CardEye extends StatelessWidget {
                 child: SizedBox.square(
                   dimension: Look.tap,
                   child: Icon(
-                    Icons.visibility_outlined,
+                    Glyphs.visibility_outlined,
                     size: 20,
                     color: scheme.onSurface,
                   ),

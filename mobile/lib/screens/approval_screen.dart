@@ -8,6 +8,7 @@ import '../relay_account.dart';
 import '../status_style.dart';
 import '../twins_loading.dart';
 import 'approval_key.dart';
+import '../glyphs.dart';
 
 /// 원격 승인 한 건 — 어느 기기·어느 학생·도구, 입력 원문 전부, [거절]·[허락]. 요청마다 한 번이고
 /// 「항상 허락」은 없다(docs/remote-approval.md). 다른 곳에서 닫히면 이 화면이 그 사실을 말하고 단추를 거둔다.
@@ -93,7 +94,7 @@ class _ApprovalScreenState extends State<ApprovalScreen> {
           title: Text(a?.isSecret == true ? a!.secretTitle : '승인 요청'),
           leading: IconButton(
             tooltip: '닫기',
-            icon: const Icon(Icons.close_rounded),
+            icon: Icon(Glyphs.close_rounded),
             onPressed: () => Navigator.of(context).maybePop(),
           ),
         ),
@@ -472,7 +473,7 @@ class ApprovalBanner extends StatelessWidget {
                         ),
                         IconButton(
                           tooltip: '나중에',
-                          icon: const Icon(Icons.close_rounded, size: Look.iconSize),
+                          icon: Icon(Glyphs.close_rounded, size: Look.iconSize),
                           onPressed: onDismiss,
                         ),
                       ],

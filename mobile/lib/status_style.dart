@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'look.dart';
 import 'machine_look.dart';
 import 'server.dart';
+import 'glyphs.dart';
 
 /// 학생 상태의 갈래 — 색·아이콘·말이 여기 하나로 묶인다. 데스크톱의 셋(내 차례 · 하는 중 · 쉬는 중)에
 /// 닫힘 하나.
@@ -46,7 +47,7 @@ class StatusStyle {
       return StatusStyle(
         mood: PaneMood.closed,
         label: p.statusWord,
-        icon: Icons.inventory_2_rounded,
+        icon: Glyphs.inventory_2_rounded,
         color: scheme.outline,
       );
     }
@@ -54,7 +55,7 @@ class StatusStyle {
       return StatusStyle(
         mood: PaneMood.waiting,
         label: p.statusWord,
-        icon: p.kind == 'permission' ? Icons.pan_tool_alt_rounded : Icons.help_rounded,
+        icon: p.kind == 'permission' ? Glyphs.pan_tool_alt_rounded : Glyphs.help_rounded,
         color: attention,
       );
     }
@@ -64,7 +65,7 @@ class StatusStyle {
       return StatusStyle(
         mood: PaneMood.working,
         label: detail == null ? p.statusWord : '${p.statusWord} · $detail',
-        icon: p.isCompacting ? Icons.compress_rounded : Icons.bolt_rounded,
+        icon: p.isCompacting ? Glyphs.compress_rounded : Glyphs.bolt_rounded,
         color: scheme.primary,
       );
     }
@@ -73,14 +74,14 @@ class StatusStyle {
       return StatusStyle(
         mood: PaneMood.resting,
         label: '${p.statusWord} · ${p.error}',
-        icon: Icons.error_outline_rounded,
+        icon: Glyphs.error_outline_rounded,
         color: scheme.error,
       );
     }
     return StatusStyle(
       mood: PaneMood.resting,
       label: p.statusWord,
-      icon: Icons.bedtime_rounded,
+      icon: Glyphs.bedtime_rounded,
       color: scheme.onSurfaceVariant,
     );
   }

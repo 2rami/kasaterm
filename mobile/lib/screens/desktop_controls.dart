@@ -4,6 +4,7 @@ import '../look.dart';
 import '../server.dart';
 import 'controls.dart';
 import '../apple_look.dart';
+import '../glyphs.dart';
 
 Future<String?> desktopText(
   BuildContext context,
@@ -76,7 +77,7 @@ Future<T?> desktopChoice<T>(
             ListTile(
               title: Text(label),
               selected: value == selected,
-              trailing: value == selected ? const Icon(Icons.check) : null,
+              trailing: value == selected ? Icon(Glyphs.check) : null,
               onTap: () => Navigator.pop(ctx, value),
             ),
         ],

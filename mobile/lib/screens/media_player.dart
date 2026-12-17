@@ -8,6 +8,7 @@ import 'package:video_player/video_player.dart';
 import '../inline_media.dart';
 import '../inline_save.dart';
 import '../look.dart';
+import '../glyphs.dart';
 
 /// 대화 카드에서 연 소리·영상. 카드를 누르면 곧바로 서고, [open] 이 준 곳(루프백 창구·받아 둔 파일)을 앱 안에서
 /// 재생한다 — 바깥 앱·새 창으로 넘기지 않는다. 닫으면 플레이어(AVPlayer)와 창구를 함께 버려 받던 요청이 끊긴다.
@@ -256,7 +257,7 @@ class _MediaPlayerScreenState extends State<MediaPlayerScreen>
                       width: Look.tap,
                       height: Look.tap,
                     ),
-                    icon: const Icon(Icons.close),
+                    icon: Icon(Glyphs.close),
                   ),
                   const SizedBox(width: Look.mediaPad),
                   // 소리는 가운데 그림 밑에 이름이 선다 — 앱바에 또 쓰지 않는다.
@@ -368,7 +369,7 @@ class _MediaPlayerScreenState extends State<MediaPlayerScreen>
                     shape: BoxShape.circle,
                   ),
                   child: Icon(
-                    _ended(v) ? Icons.replay : Icons.play_arrow_rounded,
+                    _ended(v) ? Glyphs.replay : Glyphs.play_arrow_rounded,
                     size: Look.mediaPlayIcon,
                     color: Colors.white,
                   ),
@@ -427,8 +428,8 @@ class _MediaPlayerScreenState extends State<MediaPlayerScreen>
               ),
               icon: Icon(
                 v.isPlaying
-                    ? Icons.pause_rounded
-                    : (_ended(v) ? Icons.replay : Icons.play_arrow_rounded),
+                    ? Glyphs.pause_rounded
+                    : (_ended(v) ? Glyphs.replay : Glyphs.play_arrow_rounded),
               ),
             ),
           ),
@@ -490,8 +491,8 @@ class _MediaPlayerScreenState extends State<MediaPlayerScreen>
             color: ink,
             icon: Icon(
               _volume == 0
-                  ? Icons.volume_off_outlined
-                  : Icons.volume_up_outlined,
+                  ? Glyphs.volume_off_outlined
+                  : Glyphs.volume_up_outlined,
             ),
           ),
         ],
@@ -524,8 +525,8 @@ class _MediaPlayerScreenState extends State<MediaPlayerScreen>
                     },
                     icon: Icon(
                       _volume == 0
-                          ? Icons.volume_off_outlined
-                          : Icons.volume_up_outlined,
+                          ? Glyphs.volume_off_outlined
+                          : Glyphs.volume_up_outlined,
                     ),
                   ),
                   Expanded(
@@ -583,7 +584,7 @@ class _AudioArt extends StatelessWidget {
                         child: CircularProgressIndicator.adaptive(valueColor: AlwaysStoppedAnimation(scheme.primary)),
                       )
                     : Icon(
-                        Icons.graphic_eq,
+                        Glyphs.graphic_eq,
                         size: Look.twinsSmall / 2,
                         color: scheme.primary,
                       ),

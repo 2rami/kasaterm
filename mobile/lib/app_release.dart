@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'look.dart';
+import 'glyphs.dart';
 
 /// 이 판의 빌드 번호 — `tool/ios-archive.sh` 가 KASA_BUILD 로 굽는다. 개발 설치(phone.sh·flutter run)는 비어 있다.
 const kasaBuild = String.fromEnvironment('KASA_BUILD');
@@ -203,7 +204,7 @@ class _ReleaseBand extends StatelessWidget {
                 ),
                 alignment: Alignment.center,
                 child: Icon(
-                  Icons.system_update_outlined,
+                  Glyphs.system_update_outlined,
                   size: Look.iconSize,
                   color: twin.skyInk,
                 ),

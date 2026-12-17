@@ -8,6 +8,7 @@ import 'package:markdown/markdown.dart' as md;
 import 'copy_notice.dart';
 import 'links.dart';
 import 'look.dart';
+import 'glyphs.dart';
 
 /// 말풍선 속 마크다운의 글꼴 — 대화 본문과 인라인 이미지 앞뒤의 글이 같은 서체를 쓰도록 한다.
 ///
@@ -258,7 +259,7 @@ class ChatCodeBlock extends StatelessWidget {
                 onPressed: () => copyAndTell(context, code),
                 iconSize: 18,
                 color: dim,
-                icon: const Icon(Icons.content_copy_outlined),
+                icon: Icon(Glyphs.content_copy_outlined),
               ),
             ],
           ),

@@ -14,6 +14,7 @@ import 'look.dart';
 import 'screens/media_player.dart';
 import 'screens/pdf_pages.dart';
 import 'server.dart';
+import 'glyphs.dart';
 
 /// 재생 중 원본 기기에 한 번에 묻는 구간. 크면 첫 화면·탐색이 늦고, 작으면 관문 왕복이 늘어 끊긴다.
 const inlineMediaChunk = 512 * 1024;
@@ -479,11 +480,11 @@ class _InlineMediaCardState extends State<InlineMediaCard> {
             ? CardEye(onHide: flip, child: _card(loaded, media))
             : HiddenCardBar(
                 icon: switch (media.kind) {
-                  InlineMediaKind.audio => Icons.music_note_outlined,
-                  InlineMediaKind.video => Icons.movie_outlined,
-                  InlineMediaKind.pdf => Icons.description_outlined,
-                  InlineMediaKind.web => Icons.public,
-                  InlineMediaKind.file => Icons.insert_drive_file_outlined,
+                  InlineMediaKind.audio => Glyphs.music_note_outlined,
+                  InlineMediaKind.video => Glyphs.movie_outlined,
+                  InlineMediaKind.pdf => Glyphs.description_outlined,
+                  InlineMediaKind.web => Glyphs.public,
+                  InlineMediaKind.file => Glyphs.insert_drive_file_outlined,
                 },
                 title: media.title,
                 caption: '${media.caption} · 가려짐',
@@ -506,7 +507,7 @@ class _InlineMediaCardState extends State<InlineMediaCard> {
       InlineMediaKind.pdf => _VideoCard(
         media: media,
         poster: loaded.poster,
-        badge: Icons.menu_book_rounded,
+        badge: Glyphs.menu_book_rounded,
         onTap: () => _open(media),
         saveKey: _key,
         onSave: save,
@@ -514,7 +515,7 @@ class _InlineMediaCardState extends State<InlineMediaCard> {
       InlineMediaKind.web when loaded.poster != null => _VideoCard(
         media: media,
         poster: loaded.poster,
-        badge: Icons.open_in_new_rounded,
+        badge: Glyphs.open_in_new_rounded,
         onTap: () => _open(media),
         saveKey: _key,
       ),
@@ -599,8 +600,8 @@ class _AudioCard extends StatelessWidget {
                       case InlineMediaKind.file || InlineMediaKind.web)
                     Icon(
                       media.kind == InlineMediaKind.web
-                          ? Icons.public
-                          : Icons.insert_drive_file_outlined,
+                          ? Glyphs.public
+                          : Glyphs.insert_drive_file_outlined,
                       color: scheme.onSurfaceVariant,
                     )
                   else
@@ -703,7 +704,7 @@ class _PlayDot extends StatelessWidget {
           shape: BoxShape.circle,
         ),
         child: Icon(
-          Icons.play_arrow_rounded,
+          Glyphs.play_arrow_rounded,
           size: Look.mediaDotIcon,
           color: scheme.onPrimary,
         ),
@@ -719,7 +720,7 @@ class _VideoCard extends StatelessWidget {
     required this.onTap,
     required this.saveKey,
     this.onSave,
-    this.badge = Icons.play_arrow_rounded,
+    this.badge,
   });
   final InlineMedia media;
   final Uint8List? poster;
@@ -729,8 +730,8 @@ class _VideoCard extends StatelessWidget {
   /// 아래 줄 오른쪽 끝의 저장 단추 — PC 카드의 저장(`download`) 자리.
   final void Function(BuildContext, Rect)? onSave;
 
-  /// 포스터 가운데 원 — 영상은 재생, PDF 는 쪽 보기.
-  final IconData badge;
+  /// 포스터 가운데 원 — 영상은 재생(비우면), PDF 는 쪽 보기.
+  final IconData? badge;
 
   @override
   Widget build(BuildContext context) {
@@ -794,7 +795,7 @@ class _VideoCard extends StatelessWidget {
                                   shape: BoxShape.circle,
                                 ),
                                 child: Icon(
-                                  badge,
+                                  badge ?? Glyphs.play_arrow_rounded,
                                   size: Look.mediaPlayIcon,
                                   color: Colors.white,
                                 ),

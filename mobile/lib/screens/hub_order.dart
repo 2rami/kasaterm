@@ -6,6 +6,7 @@ import '../hub_model.dart';
 import '../look.dart';
 import '../machine_look.dart';
 import 'controls.dart';
+import '../glyphs.dart';
 
 typedef _OrderRow = ({String id, String label});
 typedef _OrderGroup = ({String? device, String label, List<_OrderRow> rows});
@@ -139,9 +140,9 @@ class _HubOrderSheetState extends State<HubOrderSheet> {
                         index: index,
                         child: Tooltip(
                           message: '${row.label} 순서 이동',
-                          child: const SizedBox.square(
+                          child: SizedBox.square(
                             dimension: Look.tap,
-                            child: Icon(Icons.drag_handle),
+                            child: Icon(Glyphs.drag_handle),
                           ),
                         ),
                       ),

@@ -12,6 +12,7 @@ import 'controls.dart';
 import 'desktop_controls.dart';
 import 'terminal.dart';
 import '../apple_look.dart';
+import '../glyphs.dart';
 
 /// 허브에서 pane·방을 다루는 판들 — 닫기·옆에 추가·자리 바꾸기·방 만들기/이름/닫기.
 /// 데스크톱 없이 폰에서 배치를 만질 수 있게(2026-09-07 지시). 명령은 전부 서버의
@@ -78,67 +79,67 @@ Future<void> showPaneSheet(
             const Divider(height: 1),
             if (onSelect != null)
               SettingsRow(
-                icon: Icons.check_circle_outline,
+                icon: Glyphs.check_circle_outline,
                 title: '선택하기',
                 onTap: () => Navigator.pop(ctx, _PaneAct.select),
               ),
             if (onHide != null)
               SettingsRow(
-                icon: Icons.visibility_off_outlined,
+                icon: Glyphs.visibility_off_outlined,
                 title: '이 폰에서 숨기기',
                 onTap: () => Navigator.pop(ctx, _PaneAct.hide),
               ),
             if (pane.hasRunningSubagents)
               SettingsRow(
-                icon: Icons.account_tree_outlined,
+                icon: Glyphs.account_tree_outlined,
                 title: '실행 중인 서브에이전트 ${pane.subagents.length}개',
                 onTap: () => Navigator.pop(ctx, _PaneAct.subagents),
               ),
             SettingsRow(
-              icon: Icons.open_in_new,
+              icon: Glyphs.open_in_new,
               title: '화면 보기',
               onTap: () => Navigator.pop(ctx, _PaneAct.open),
             ),
             SettingsRow(
-              icon: Icons.add_box_outlined,
+              icon: Glyphs.add_box_outlined,
               title: '옆에 pane 추가',
               subtitle: '방향을 골라 새 셸을 만들어요',
               onTap: () => Navigator.pop(ctx, _PaneAct.split),
             ),
             if (room.panes.length > 1)
               SettingsRow(
-                icon: Icons.swap_horiz,
+                icon: Glyphs.swap_horiz,
                 title: '자리 바꾸기',
                 subtitle: '같은 방의 다른 pane 과 자리를 맞바꾼다',
                 onTap: () => Navigator.pop(ctx, _PaneAct.swap),
               ),
             SettingsRow(
-              icon: Icons.drive_file_move_outline,
+              icon: Glyphs.drive_file_move_outline,
               title: '다른 자리로 이동',
               subtitle: '같은 기기의 다른 방으로도 옮겨요',
               onTap: () => Navigator.pop(ctx, _PaneAct.move),
             ),
             if (room.panes.length > 1)
               SettingsRow(
-                icon: Icons.aspect_ratio,
+                icon: Glyphs.aspect_ratio,
                 title: '분할 크기 조절',
                 onTap: () => Navigator.pop(ctx, _PaneAct.ratio),
               ),
             SettingsRow(
-              icon: Icons.desktop_windows_outlined,
+              icon: Glyphs.desktop_windows_outlined,
               title: 'PC에서 이 칸 보기',
               onTap: () => Navigator.pop(ctx, _PaneAct.focus),
             ),
             if (pane.isShell && !pane.isWebShell)
               SettingsRow(
-                icon: Icons.play_arrow_outlined,
+                icon: Glyphs.play_arrow_outlined,
                 title: '에이전트 시작',
                 subtitle: '이 셸에서 Claude 또는 Codex를 시작해요',
                 onTap: () => Navigator.pop(ctx, _PaneAct.launch),
               ),
             SettingsRow(
               danger: true,
-              icon: Icons.close,
+              icon: Glyphs.close,
               title: paneCloseScope(pane, rooms ?? [room]).label,
               subtitle: '닫은 뒤 잠깐 되돌릴 수 있어요',
               onTap: () => Navigator.pop(ctx, _PaneAct.close),
@@ -279,35 +280,35 @@ Future<void> showRoomSheet(
           shrinkWrap: true,
           children: [
             ListTile(
-              leading: const Icon(Icons.meeting_room_outlined),
+              leading: Icon(Glyphs.meeting_room_outlined),
               title: Text(room.title),
               subtitle: Text('pane ${room.panes.length}개'),
             ),
             const Divider(height: 1),
             if (onHide != null)
               SettingsRow(
-                icon: Icons.visibility_off_outlined,
+                icon: Glyphs.visibility_off_outlined,
                 title: '이 폰에서 방 숨기기',
                 subtitle: '현재 방의 칸을 숨겨요. 작업은 계속 실행돼요.',
                 onTap: () => Navigator.pop(ctx, _RoomAct.hide),
               ),
             if (first != null)
               SettingsRow(
-                icon: Icons.add_box_outlined,
+                icon: Glyphs.add_box_outlined,
                 title: 'pane 추가',
                 subtitle: '이 방에 셸 하나를 쪼갠다',
                 onTap: () => Navigator.pop(ctx, _RoomAct.add),
               ),
             if (first != null)
               SettingsRow(
-                icon: Icons.drive_file_rename_outline,
+                icon: Glyphs.drive_file_rename_outline,
                 title: '방 이름 바꾸기',
                 onTap: () => Navigator.pop(ctx, _RoomAct.rename),
               ),
             if (first != null)
               SettingsRow(
                 danger: true,
-                icon: Icons.close,
+                icon: Glyphs.close,
                 title: '방 닫기',
                 subtitle: '이 방의 칸을 모두 닫아요',
                 onTap: () => Navigator.pop(ctx, _RoomAct.close),
@@ -579,7 +580,7 @@ class _CloseRow extends StatelessWidget {
             ),
             if (pane != null)
               Icon(
-                Icons.chevron_right_rounded,
+                Glyphs.chevron_right_rounded,
                 size: Look.iconSize,
                 color: dim,
               ),
@@ -800,7 +801,7 @@ Future<void> showRunningSubagents(BuildContext context, Pane pane) =>
               for (final task in pane.subagents)
                 ListTile(
                   leading: Icon(
-                    Icons.account_tree_outlined,
+                    Glyphs.account_tree_outlined,
                     color: StatusStyle.successText(
                       Theme.of(context).colorScheme,
                     ),

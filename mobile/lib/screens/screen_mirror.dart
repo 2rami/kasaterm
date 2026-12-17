@@ -13,6 +13,7 @@ import '../server.dart';
 import '../twins_loading.dart';
 import 'controls.dart';
 import 'conversation_view.dart' show ChatComposer;
+import '../glyphs.dart';
 
 /// 기기 화면 거울의 손 — 보기는 확대·이동만, 터치는 누른 자리, 트랙패드는 옮긴 만큼 커서가 간다.
 enum MirrorInput { view, touch, trackpad }
@@ -393,7 +394,7 @@ class _ScreenMirrorScreenState extends State<ScreenMirrorScreen> {
             if (displays.length > 1)
               PopupMenuButton<int>(
                 tooltip: '화면 고르기',
-                icon: const Icon(Icons.monitor_outlined),
+                icon: Icon(Glyphs.monitor_outlined),
                 onSelected: (display) {
                   _release();
                   _modifiers = 0;
@@ -463,21 +464,21 @@ class _ScreenMirrorScreenState extends State<ScreenMirrorScreen> {
               width: double.infinity,
               child: SegmentedButton<MirrorInput>(
                 showSelectedIcon: false,
-                segments: const [
+                segments: [
                   ButtonSegment(
                     value: MirrorInput.view,
                     label: Text('보기'),
-                    icon: Icon(Icons.visibility_outlined),
+                    icon: Icon(Glyphs.visibility_outlined),
                   ),
                   ButtonSegment(
                     value: MirrorInput.touch,
                     label: Text('터치'),
-                    icon: Icon(Icons.touch_app_outlined),
+                    icon: Icon(Glyphs.touch_app_outlined),
                   ),
                   ButtonSegment(
                     value: MirrorInput.trackpad,
                     label: Text('트랙패드'),
-                    icon: Icon(Icons.mouse_outlined),
+                    icon: Icon(Glyphs.mouse_outlined),
                   ),
                 ],
                 selected: {_mode},
@@ -565,7 +566,7 @@ class _ScreenMirrorScreenState extends State<ScreenMirrorScreen> {
                 left: (r.left + _cursor.dx * r.width - 8).clamp(0.0, area.width - 16),
                 top: (r.top + _cursor.dy * r.height - 8).clamp(0.0, area.height - 16),
                 child: IgnorePointer(
-                  child: Icon(Icons.adjust, size: 16, color: scheme.tertiary),
+                  child: Icon(Glyphs.adjust, size: 16, color: scheme.tertiary),
                 ),
               ),
             if (_notice.isNotEmpty && _feedback && _mode != MirrorInput.view)

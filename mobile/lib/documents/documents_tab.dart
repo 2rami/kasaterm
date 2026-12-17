@@ -8,6 +8,7 @@ import '../screens/controls.dart';
 import 'vault_api.dart';
 import 'vault_reader.dart';
 import 'vault_widgets.dart';
+import '../glyphs.dart';
 
 class MobileTabs extends StatefulWidget {
   const MobileTabs({super.key, required this.students, required this.server});
@@ -46,15 +47,15 @@ class _MobileTabsState extends State<MobileTabs> {
           if (index == 1) _openedDocuments = true;
         });
       },
-      destinations: const [
+      destinations: [
         NavigationDestination(
-          icon: Icon(Icons.people_outline),
-          selectedIcon: Icon(Icons.people),
+          icon: Icon(Glyphs.people_outline),
+          selectedIcon: Icon(Glyphs.people),
           label: '캐릭터',
         ),
         NavigationDestination(
-          icon: Icon(Icons.folder_copy_outlined),
-          selectedIcon: Icon(Icons.folder_copy_rounded),
+          icon: Icon(Glyphs.folder_copy_outlined),
+          selectedIcon: Icon(Glyphs.folder_copy_rounded),
           label: '문서',
         ),
       ],
@@ -240,7 +241,7 @@ class _DocumentsTabState extends State<DocumentsTab> {
             if (_machines.isNotEmpty)
               PopupMenuButton<VaultMachine>(
                 tooltip: '볼트 기기 선택',
-                icon: const Icon(Icons.devices_outlined),
+                icon: Icon(Glyphs.devices_outlined),
                 onSelected: (machine) => setState(() => _setMachine(machine)),
                 itemBuilder: (_) => [
                   for (final machine in _machines)
@@ -254,7 +255,7 @@ class _DocumentsTabState extends State<DocumentsTab> {
             if (api != null)
               IconButton(
                 tooltip: '새 문서',
-                icon: const Icon(Icons.note_add_outlined),
+                icon: Icon(Glyphs.note_add_outlined),
                 onPressed:
                     _results == null &&
                         vaultWritable(_dir.isEmpty ? 'doc.md' : '$_dir/doc.md')
@@ -272,7 +273,7 @@ class _DocumentsTabState extends State<DocumentsTab> {
     if (_loadingDevices) return const VaultLoading('볼트 기기를 찾는 중');
     if (_deviceError case final error?) {
       return VaultNotice(
-        icon: Icons.devices_outlined,
+        icon: Glyphs.devices_outlined,
         text: error,
         retry: widget.server?.account == null ? null : _loadMachines,
       );
@@ -286,7 +287,7 @@ class _DocumentsTabState extends State<DocumentsTab> {
             children: [
               for (final machine in _machines)
                 SettingsRow(
-                  icon: Icons.computer_outlined,
+                  icon: Glyphs.computer_outlined,
                   title: machine.label,
                   chevron: true,
                   onTap: () => setState(() => _setMachine(machine)),
@@ -319,7 +320,7 @@ class _DocumentsTabState extends State<DocumentsTab> {
                 FocusScope.of(context).unfocus();
                 _find(_search.text);
               },
-              icon: const Icon(Icons.search),
+              icon: Icon(Glyphs.search),
             ),
             suffixIcon: ValueListenableBuilder(
               valueListenable: _search,
@@ -328,7 +329,7 @@ class _DocumentsTabState extends State<DocumentsTab> {
                   : IconButton(
                       tooltip: '검색 지우기',
                       onPressed: _clearSearch,
-                      icon: const Icon(Icons.close),
+                      icon: Icon(Glyphs.close),
                     ),
             ),
           ),
@@ -344,7 +345,7 @@ class _DocumentsTabState extends State<DocumentsTab> {
               }
               if (snapshot.hasError) {
                 return VaultNotice(
-                  icon: Icons.search_off,
+                  icon: Glyphs.search_off,
                   text: vaultError(snapshot.error!),
                   retry: () => _find(_query),
                 );
@@ -362,7 +363,7 @@ class _DocumentsTabState extends State<DocumentsTab> {
               }
               if (snapshot.hasError) {
                 return VaultNotice(
-                  icon: Icons.folder_off_outlined,
+                  icon: Glyphs.folder_off_outlined,
                   text: vaultError(snapshot.error!),
                   retry: () => _browse(_dir),
                 );
@@ -399,8 +400,8 @@ class _DocumentsTabState extends State<DocumentsTab> {
                 for (final (index, name) in data.dirs.indexed)
                   SettingsRow(
                     icon: name == '_study'
-                        ? Icons.style_outlined
-                        : Icons.folder_outlined,
+                        ? Glyphs.style_outlined
+                        : Glyphs.folder_outlined,
                     title: name == '_study' ? '공부 덱' : name,
                     tone: index,
                     chevron: true,
@@ -417,7 +418,7 @@ class _DocumentsTabState extends State<DocumentsTab> {
               children: [
                 for (final (index, file) in data.files.indexed)
                   SettingsRow(
-                    icon: Icons.description_outlined,
+                    icon: Glyphs.description_outlined,
                     title: file.title.isEmpty
                         ? vaultTitle(file.path)
                         : file.title,
@@ -431,7 +432,7 @@ class _DocumentsTabState extends State<DocumentsTab> {
           ),
         ],
         if (data.dirs.isEmpty && data.files.isEmpty)
-          const VaultNotice(icon: Icons.folder_open, text: '이 폴더에 문서가 없어요.'),
+          VaultNotice(icon: Glyphs.folder_open, text: '이 폴더에 문서가 없어요.'),
       ],
     ),
   );
@@ -444,11 +445,11 @@ class _DocumentsTabState extends State<DocumentsTab> {
         children: [
           TextButton.icon(
             onPressed: dirs.isEmpty ? null : () => _browse(''),
-            icon: const Icon(Icons.folder_open, size: Look.iconSize),
+            icon: Icon(Glyphs.folder_open, size: Look.iconSize),
             label: Text(_machine?.label ?? '메모리'),
           ),
           for (final (index, dir) in dirs.indexed) ...[
-            const Icon(Icons.chevron_right, size: Look.iconSize),
+            Icon(Glyphs.chevron_right, size: Look.iconSize),
             TextButton(
               onPressed: index == dirs.length - 1
                   ? null
@@ -463,7 +464,7 @@ class _DocumentsTabState extends State<DocumentsTab> {
 
   Widget _searchResults(List<VaultHit> hits) {
     if (hits.isEmpty) {
-      return const VaultNotice(icon: Icons.search_off, text: '관련 문서를 찾지 못했어요.');
+      return VaultNotice(icon: Glyphs.search_off, text: '관련 문서를 찾지 못했어요.');
     }
     final theme = Theme.of(context);
     return ListView.builder(
@@ -482,7 +483,7 @@ class _DocumentsTabState extends State<DocumentsTab> {
           padding: const EdgeInsets.only(bottom: Look.cardGap),
           child: VaultPanel(
             child: SettingsRow(
-              icon: Icons.description_outlined,
+              icon: Glyphs.description_outlined,
               title: vaultTitle(hit.path),
               subtitle: hit.path,
               tone: index - 1,

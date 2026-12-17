@@ -7,6 +7,7 @@ import 'inline_media.dart';
 import 'inline_save_files.dart';
 import 'look.dart';
 import 'server.dart';
+import 'glyphs.dart';
 
 /// 저장할 때 원본 기기에 한 번에 묻는 구간. 재생(512KiB)보다 크게 — 저장은 첫 화면이 아니라 다 받는 시간이 중요하다.
 /// 서버 상한은 8MiB.
@@ -324,7 +325,7 @@ class InlineSaveButton extends StatelessWidget {
                     semanticsLabel: '저장',
                   ),
                 )
-              : Icon(Icons.download_rounded, size: Look.iconSize, color: ink),
+              : Icon(Glyphs.download_rounded, size: Look.iconSize, color: ink),
         );
       },
     );

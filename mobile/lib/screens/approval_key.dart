@@ -11,6 +11,7 @@ import '../server.dart';
 import '../twins_loading.dart';
 import 'controls.dart';
 import '../apple_look.dart';
+import '../glyphs.dart';
 
 /// 비밀 승인 — 학생이 맥 키체인의 비밀을 쓸 때 이 폰이 Face ID 로 한 번씩 허락하게 한다(docs/secret-faceid-approval.md).
 /// 「Face ID 로 연결」 한 번이 Secure Enclave 열쇠를 만들고(없을 때만) Face ID 로 서명해 본 뒤 공개키를 관문에 맡기고,
@@ -221,7 +222,7 @@ class _ApprovalKeyScreenState extends State<ApprovalKeyScreen> {
                 key: const Key('op-link-refresh'),
                 tooltip: '다시 확인',
                 onPressed: _busy || !_loaded ? null : () => unawaited(_check()),
-                icon: const Icon(Icons.refresh_rounded),
+                icon: Icon(Glyphs.refresh_rounded),
               ),
           ],
         ),
@@ -241,7 +242,7 @@ class _ApprovalKeyScreenState extends State<ApprovalKeyScreen> {
                       Row(
                         children: [
                           Icon(
-                            ready ? Icons.verified_rounded : linked ? Icons.laptop_mac_rounded : Icons.fingerprint_rounded,
+                            ready ? Glyphs.verified_rounded : linked ? Glyphs.laptop_mac_rounded : Glyphs.fingerprint_rounded,
                             size: Look.iconSize,
                             color: ready ? scheme.primary : scheme.onSurfaceVariant,
                           ),
@@ -269,7 +270,7 @@ class _ApprovalKeyScreenState extends State<ApprovalKeyScreen> {
                           onPressed: _busy ? null : () => unawaited(_link()),
                           icon: _busy
                               ? const SizedBox.square(dimension: 18, child: CircularProgressIndicator.adaptive(strokeWidth: 2))
-                              : const Icon(Icons.fingerprint_rounded),
+                              : Icon(Glyphs.fingerprint_rounded),
                           label: const Text('Face ID 로 연결'),
                         ),
                       ],
@@ -282,15 +283,15 @@ class _ApprovalKeyScreenState extends State<ApprovalKeyScreen> {
                 title: '맥',
                 children: [
                   if (macs.isEmpty)
-                    const SettingsRow(icon: Icons.laptop_mac_rounded, title: '켜진 맥이 없어요', subtitle: '맥을 켜고 다시 확인해 주세요'),
+                    SettingsRow(icon: Glyphs.laptop_mac_rounded, title: '켜진 맥이 없어요', subtitle: '맥을 켜고 다시 확인해 주세요'),
                   for (final mac in macs)
                     SettingsRow(
                       key: Key('op-mac-${mac.machine.route}'),
-                      icon: Icons.laptop_mac_rounded,
+                      icon: Glyphs.laptop_mac_rounded,
                       title: mac.machine.label,
                       subtitle: _say(mac),
                       trailing: print != null && mac.link?.ready == true && (mac.link?.trusted.contains(print) ?? false)
-                          ? Icon(Icons.check_circle_rounded, color: scheme.primary, size: Look.iconSize)
+                          ? Icon(Glyphs.check_circle_rounded, color: scheme.primary, size: Look.iconSize)
                           : null,
                     ),
                 ],
@@ -300,14 +301,14 @@ class _ApprovalKeyScreenState extends State<ApprovalKeyScreen> {
                 children: [
                   SettingsRow(
                     key: const Key('approval-key-recreate'),
-                    icon: Icons.refresh_rounded,
+                    icon: Glyphs.refresh_rounded,
                     title: '다시 연결',
                     subtitle: 'Face ID 를 다시 등록했으면 새 열쇠로 이어요',
                     onTap: _busy ? null : () => unawaited(_link(fresh: true)),
                   ),
                   SettingsRow(
                     key: const Key('approval-key-delete'),
-                    icon: Icons.link_off_rounded,
+                    icon: Glyphs.link_off_rounded,
                     danger: true,
                     title: '연결 끊기',
                     onTap: _busy ? null : () => unawaited(_delete()),

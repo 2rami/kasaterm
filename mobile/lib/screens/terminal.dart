@@ -39,6 +39,7 @@ import 'pane_info_sheet.dart';
 import 'settings_terminal.dart';
 import 'shell_blocks_view.dart';
 import 'controls.dart';
+import '../glyphs.dart';
 
 /// 학생 하나의 화면. 위는 격자(또는 그림), 아래는 키 줄과 답장 입력창.
 class TerminalScreen extends StatefulWidget {
@@ -424,7 +425,7 @@ class _TerminalScreenState extends State<TerminalScreen> {
         PaletteItem(
           group: PaletteGroup.pane,
           title: chat ? '터미널로 보기' : blocks ? '명령으로 보기' : '대화로 보기',
-          icon: chat ? Icons.terminal : blocks ? Icons.view_agenda_outlined : Icons.forum_outlined,
+          icon: chat ? Glyphs.terminal : blocks ? Glyphs.view_agenda_outlined : Glyphs.forum_outlined,
           keywords: '보기 바꾸기 터미널 대화 명령',
           run: () => _choose(chat ? PaneView.terminal : PaneView.chat),
         ),
@@ -432,7 +433,7 @@ class _TerminalScreenState extends State<TerminalScreen> {
         PaletteItem(
           group: PaletteGroup.pane,
           title: '칸 정보',
-          icon: Icons.info_outline,
+          icon: Glyphs.info_outline,
           keywords: '지금 내 프롬프트',
           run: () => _showInfo(_pane),
         ),
@@ -440,14 +441,14 @@ class _TerminalScreenState extends State<TerminalScreen> {
         PaletteItem(
           group: PaletteGroup.pane,
           title: _live ? '적어 두고 한 번에 보내기' : '바로 치기',
-          icon: _live ? Icons.edit_note : Icons.keyboard_alt_outlined,
+          icon: _live ? Glyphs.edit_note : Glyphs.keyboard_alt_outlined,
           keywords: '입력 방식',
           run: _toggleLive,
         ),
       PaletteItem(
         group: PaletteGroup.pane,
         title: '키 줄 바꾸기',
-        icon: Icons.tune,
+        icon: Glyphs.tune,
         keywords: '키 단추 순서 숨기기 설정 터미널',
         run: () => openTerminalSettings(context),
       ),
@@ -911,7 +912,7 @@ class _TerminalScreenState extends State<TerminalScreen> {
                 IconButton(
                   tooltip: '칸 정보',
                   onPressed: () => _showInfo(pane),
-                  icon: const Icon(Icons.info_outline),
+                  icon: Icon(Glyphs.info_outline),
                 )
               // 닫기 바로 옆 — 아이콘은 누르면 갈 쪽이다. 앱바 밑 전환 줄 44 를 걷어 그만큼 글이 더 보인다.
               else if (second)
@@ -925,16 +926,16 @@ class _TerminalScreenState extends State<TerminalScreen> {
                       _choose(chat ? PaneView.terminal : PaneView.chat),
                   icon: Icon(
                     chat
-                        ? Icons.terminal
+                        ? Glyphs.terminal
                         : blocks
-                        ? Icons.view_agenda_outlined
-                        : Icons.forum_outlined,
+                        ? Glyphs.view_agenda_outlined
+                        : Glyphs.forum_outlined,
                   ),
                 ),
               IconButton(
                 tooltip: 'pane 닫기',
                 onPressed: () => _closePane(pane),
-                icon: const Icon(Icons.close),
+                icon: Icon(Glyphs.close),
               ),
             ],
           ),
@@ -1504,7 +1505,7 @@ class _ReplyBar extends StatelessWidget {
       children: [
         IconButton(
           onPressed: onLive,
-          icon: const Icon(Icons.keyboard_alt_outlined),
+          icon: Icon(Glyphs.keyboard_alt_outlined),
           tooltip: '바로 치기',
         ),
         Expanded(
@@ -1573,7 +1574,7 @@ class _LiveBar extends StatelessWidget {
         children: [
           IconButton(
             onPressed: onDraft,
-            icon: const Icon(Icons.edit_note),
+            icon: Icon(Glyphs.edit_note),
             tooltip: '적어 두고 한 번에 보내기',
           ),
           Expanded(

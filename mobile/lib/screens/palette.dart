@@ -8,6 +8,7 @@ import '../server.dart';
 import '../status_style.dart';
 import '../student_art.dart';
 import 'controls.dart';
+import '../glyphs.dart';
 
 /// 찾기 판의 묶음 — 빈 검색일 때 이 차례로 머리를 달고 선다.
 enum PaletteGroup {
@@ -266,9 +267,9 @@ class _PaletteSheetState extends State<_PaletteSheet> {
                                   final lit = _lit ?? (_shown.length == 1 ? 0 : null);
                                   if (lit != null && lit < _shown.length) _pick(_shown[lit]);
                                 },
-                                decoration: const InputDecoration(
+                                decoration: InputDecoration(
                                   hintText: '세션 · 방 · 경로 · 동작 찾기',
-                                  prefixIcon: Icon(Icons.search, size: Look.iconSize),
+                                  prefixIcon: Icon(Glyphs.search, size: Look.iconSize),
                                 ),
                               ),
                             ),
@@ -276,7 +277,7 @@ class _PaletteSheetState extends State<_PaletteSheet> {
                           IconButton(
                             tooltip: '닫기',
                             onPressed: () => Navigator.of(context).pop(),
-                            icon: const Icon(Icons.close, size: Look.iconSize),
+                            icon: Icon(Glyphs.close, size: Look.iconSize),
                           ),
                         ],
                       ),
@@ -322,7 +323,7 @@ class _PaletteRow extends StatelessWidget {
             size: Look.tile,
           );
     final trailing = item.checked
-        ? Icon(Icons.check, size: Look.iconSize, color: theme.colorScheme.primary)
+        ? Icon(Glyphs.check, size: Look.iconSize, color: theme.colorScheme.primary)
         : item.attention && pane != null
         ? Text(
             pane.statusWord,
@@ -330,7 +331,7 @@ class _PaletteRow extends StatelessWidget {
           )
         : null;
     return SettingsRow(
-      icon: item.icon ?? Icons.chevron_right,
+      icon: item.icon ?? Glyphs.chevron_right,
       logo: face == null ? null : ClipOval(child: face),
       title: item.title,
       subtitle: item.subtitle,

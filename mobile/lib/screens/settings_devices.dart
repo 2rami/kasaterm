@@ -11,6 +11,7 @@ import 'desktop_tools.dart';
 import 'dev_server.dart';
 import 'device_names.dart';
 import 'settings_glyph.dart';
+import '../glyphs.dart';
 
 /// 설정 「계정·기기」 → 「연결 기기」 — 데스크톱 설정 「연결 기기」의 차례(기기 → 폰 → 브라우저)를 따른다.
 /// 폰에만 있는 줄(기기별 PC 기능·개발 서버)도 가장 가까운 이 페이지에 둔다.
@@ -57,7 +58,7 @@ class DeviceSettingsScreen extends StatelessWidget {
       SettingsRow(
         key: const Key('device-names'),
         tone: tone,
-        icon: Icons.drive_file_rename_outline_rounded,
+        icon: Glyphs.drive_file_rename_outline_rounded,
         title: '기기 이름',
         subtitle: '여기서 바꾼 이름이 모든 PC·폰 화면에 같이',
         chevron: true,
@@ -66,7 +67,7 @@ class DeviceSettingsScreen extends StatelessWidget {
     SettingsRow(
       key: const Key('desktop-tools'),
       tone: tone,
-      icon: Icons.desktop_windows_outlined,
+      icon: Glyphs.desktop_windows_outlined,
       title: '기기별 PC 기능',
       subtitle: 'PC 설정·대화 기록·화면 조작',
       chevron: true,
@@ -78,7 +79,7 @@ class DeviceSettingsScreen extends StatelessWidget {
   Widget _approvalRow(BuildContext context, int tone, RelayAccountApi Function() api) => SettingsRow(
     key: const Key('approval-key'),
     tone: tone,
-    icon: Icons.fingerprint_rounded,
+    icon: Glyphs.fingerprint_rounded,
     title: '비밀 승인',
     subtitle: '캐릭터가 맥 키체인 비밀을 쓸 때 Face ID 로 허락',
     chevron: true,
@@ -89,7 +90,7 @@ class DeviceSettingsScreen extends StatelessWidget {
     SettingsRow(
       key: const Key('browser-device'),
       tone: tone,
-      icon: Icons.public_outlined,
+      icon: Glyphs.public_outlined,
       title: '브라우저 기기',
       subtitle: '캐릭터가 보여 주려 여는 페이지가 갈 곳',
       chevron: true,
@@ -98,7 +99,7 @@ class DeviceSettingsScreen extends StatelessWidget {
     SettingsRow(
       key: const Key('dev-server'),
       tone: tone,
-      icon: Icons.web_outlined,
+      icon: Glyphs.web_outlined,
       title: '개발 서버 열기',
       subtitle: '데스크톱 localhost 페이지를 이 앱 안에서',
       chevron: true,
