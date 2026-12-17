@@ -6,6 +6,8 @@
 //! 둘 다 본체와 떨어져 있으니 코드도 떼어 둔다.
 
 use crate::gpu;
+#[cfg(target_os = "macos")]
+pub(crate) mod appkit;
 mod devices;
 pub(crate) mod notes;
 #[cfg(target_os = "macos")]
@@ -54,6 +56,10 @@ pub(crate) fn paint_popover(
     let Some((kind, anchor)) = sb.popover else {
         return;
     };
+    // 맥은 같은 판을 NSPopover 로 띄운다(`appkit`). 여기 그리면 두 판이 겹친다.
+    if cfg!(target_os = "macos") {
+        return;
+    }
     g.icon_tooltips.begin_frame();
     let _layer = popover_layer();
     match kind {
@@ -81,6 +87,11 @@ pub(crate) fn paint_popover(
     }
 }
 
+/// 펼친 클립의 내용 — 비밀은 가린다.
+pub(super) fn clip_detail(item: &crate::clipboard::Item) -> String {
+    if item.secret { "비밀 값은 가려져 있어요. 복사해서 사용하세요.".to_string() } else { item.text.clone() }
+}
+
 // 내용을 확인하는 클릭이 현재 클립보드를 바꾸지 않도록 펼치기와 복사를 분리한다.
 fn paint_clipboard_popover(
     g: &mut gpu::GpuRenderer,
@@ -99,8 +110,7 @@ fn paint_clipboard_popover(
         sb.clip_expanded = None;
     }
     let detail = items.iter().find(|item| Some(item.id) == sb.clip_expanded).map(|item| {
-        let text = if item.secret { "비밀 값은 가려져 있어요. 복사해서 사용하세요.".to_string() } else { item.text.clone() };
-        crate::clipboard::wrap_text(&text, (w - 44.0).max(1.0), |line| g.measure_chrome_text(line, 12.0, false))
+        crate::clipboard::wrap_text(&clip_detail(item), (w - 44.0).max(1.0), |line| g.measure_chrome_text(line, 12.0, false))
     }).unwrap_or_default();
     let body = ROW * items.len().max(1) as f32 + if detail.is_empty() { 0.0 } else { detail.len() as f32 * LINE + 12.0 };
     let inner = body.min((anchor.1.min(win_h) - HEAD_H - 22.0).max(1.0)).min((win_h * 0.65).max(1.0))
@@ -206,23 +216,16 @@ fn paint_clipboard_popover(
     }
 }
 
-/// 자원 팝오버 — 무엇이 잡아먹는지(2026-08-15 지시 「사용량도 펼쳐져서 보이게 뭐가
-/// 잡아먹는지」). 합계만으로는 "많이 쓴다" 까지만 알고 손 쓸 데를 모른다.
-///
-/// 목록과 제목의 합계는 **같은 표본**이다(`sample_process_tree_usage` 가 둘 다
-/// 낸다). 두 소스를 쓰면 합계 74% 옆에 12% 짜리 목록이 서서 둘 다 못 믿게 된다.
-fn paint_usage_popover(
-    g: &mut gpu::GpuRenderer,
-    sb: &mut state::StatusbarState,
-    view: &crate::info::InfoSnap,
-    cursor: (f32, f32),
-    anchor: (f32, f32, f32, f32),
-    win_w: f32,
-    win_h: f32,
-) {
-    const UROW: f32 = 30.0;
-    let tab = sb.usage_tab;
-    let cpu_tab = tab == state::UsageTab::Cpu;
+/// 사용량 판의 표본 — 그리는 판과 맥 판이 같은 목록·나머지·바깥 앱을 같은 잣대로 본다.
+pub(super) struct UsageModel {
+    pub list: Vec<(u32, f32, u64, String)>,
+    pub rest: Option<(usize, f32, u64)>,
+    pub outside: Vec<crate::input::AppUsage>,
+    pub cpu_tab: bool,
+}
+
+pub(super) fn usage_model(sb: &state::StatusbarState) -> UsageModel {
+    let cpu_tab = sb.usage_tab == state::UsageTab::Cpu;
     // 수집한 만큼 전부 담는다 — 넘치는 몫은 스크롤이 맡는다. 예전엔 여기서 8개로
     // 자르고 나머지를 「그 외 N개」 한 줄로 접었는데, 그 여덟이 전체의 39% 뿐이라
     // (실측 2026-08-27: 231개 중 8개 = 3.3G / 8.4G) 무엇이 잡아먹는지 묻는 이
@@ -247,6 +250,111 @@ fn paint_usage_popover(
             Some((rest_n, (tc - lc).max(0.0), tr.saturating_sub(lr)))
         })
         .flatten();
+    // 바깥 앱 — **무엇을 닫아야 하는지**. 경고 구간에서만 편다. 평소엔 이 앱이
+    // 낳은 것이 이 팝오버의 주인공이고, 남의 앱 목록은 물었을 때만 답하면 된다.
+    // 재시작 구간에서도 적는다 — wired 가 임계를 넘었어도 무거운 앱은 무겁고,
+    // 재부팅 전에 당장 숨통을 틔우는 손이 여기 있다.
+    // 계속 코어를 태우는 앱이 있으면 메모리가 정상이어도 편다. 그게 없으면
+    // 「지금 왜 시끄럽냐」에 이 팝오버가 답을 못 한다(2026-08-27 실측: 팬이
+    // 도는데 wired 는 17% 로 멀쩡했고 범인은 CPU 쪽이었다).
+    let hog = sb.usage_outside.iter().any(|a| a.is_hog());
+    let warm = sb.mem.is_some_and(|m| m.advice() != crate::sysmem::Advice::Ok) || hog;
+    let outside: Vec<crate::input::AppUsage> = if warm {
+        let mut v = sb.usage_outside.clone();
+        if cpu_tab {
+            v.sort_by(|a, b| b.cpu.total_cmp(&a.cpu));
+        } else {
+            v.sort_by(|a, b| b.rss.cmp(&a.rss));
+        }
+        v.truncate(3);
+        v
+    } else {
+        Vec::new()
+    };
+    UsageModel { list, rest, outside, cpu_tab }
+}
+
+/// 머리의 두 합계(메모리·CPU) — 고르지 않은 쪽도 늘 적는다.
+pub(super) fn usage_totals(sb: &state::StatusbarState) -> Option<(String, String)> {
+    let (cpu, rss) = sb.res?;
+    let gb = rss as f32 / (1024.0 * 1024.0 * 1024.0);
+    let mem = if gb >= 1.0 { format!("{gb:.1}G") } else { format!("{:.0}M", gb * 1024.0) };
+    Some((mem, format!("{cpu:.0}%")))
+}
+
+/// 목록 한 줄의 값 — 고른 잣대의 숫자만.
+pub(super) fn usage_value(cpu_tab: bool, cpu: f32, rss_kb: u64) -> String {
+    if cpu_tab {
+        format!("{cpu:.1}%")
+    } else {
+        match rss_kb {
+            0..=1023 => format!("{rss_kb} KB"),
+            1024..=1_048_575 => format!("{} MB", rss_kb / 1024),
+            _ => format!("{:.1} GB", rss_kb as f32 / (1024.0 * 1024.0)),
+        }
+    }
+}
+
+/// 「그 외 N개」 줄의 값.
+pub(super) fn usage_rest_value(cpu_tab: bool, cpu: f32, rss: u64) -> String {
+    let gb = rss as f32 / (1024.0 * 1024.0 * 1024.0);
+    if cpu_tab {
+        format!("{cpu:.1}%")
+    } else if gb >= 1.0 {
+        format!("{gb:.1} GB")
+    } else {
+        format!("{:.0} MB", gb * 1024.0)
+    }
+}
+
+/// pid 로 pane 목록을 되짚어 **누구 것인지**를 붙인다. `ps` 의 comm 은 죄다
+/// `node`·`python3` 라 그것만으로는 여덟 줄이 서로 구별되지 않는다. 이 앱 자신은
+/// 이름을 밝혀 준다 — 목록 맨 위에 `kasaterm` 이 떠 있는데 그게 나인 줄 모르면
+/// "이게 뭐지" 로 남는다.
+pub(super) fn usage_owner(view: &crate::info::InfoSnap, pid: u32, comm: &str) -> (String, String) {
+    let found = view.panes.iter().find_map(|gp| {
+        gp.rows.iter().find(|r| r.pid == pid).map(|r| (r.name.as_str(), gp.label.as_str()))
+    });
+    match found {
+        Some((n, o)) if !n.is_empty() => (n.to_string(), o.to_string()),
+        Some((_, o)) => (comm.to_string(), o.to_string()),
+        None if pid == std::process::id() => (comm.to_string(), "이 앱".to_string()),
+        None => (comm.to_string(), String::new()),
+    }
+}
+
+/// 바깥 앱 묶음의 머리 — 아래 목록과 **다른 것을 잰다**(저긴 이 앱이 낳은 것, 여긴 남의 앱).
+pub(super) fn usage_outside_head(cpu_tab: bool, outside: &[crate::input::AppUsage]) -> &'static str {
+    if cpu_tab && outside.iter().any(|a| a.is_hog()) {
+        // 빨간 숫자가 무슨 뜻인지는 여기서만 말할 수 있다. 줄에는 `98%` 만
+        // 남는데, 그것만 보고 잠깐 바쁜 것인지 계속 태우는 것인지 못 가린다.
+        "이 앱 밖 — 빨간 쪽이 코어를 계속 태운다"
+    } else {
+        "이 앱 밖에서 쥔 것"
+    }
+}
+
+pub(super) fn usage_outside_value(cpu_tab: bool, a: &crate::input::AppUsage) -> String {
+    if cpu_tab { format!("{:.0}%", a.cpu) } else { format!("{:.0}M", a.rss as f64 / 1048576.0) }
+}
+
+/// 자원 팝오버 — 무엇이 잡아먹는지(2026-08-15 지시 「사용량도 펼쳐져서 보이게 뭐가
+/// 잡아먹는지」). 합계만으로는 "많이 쓴다" 까지만 알고 손 쓸 데를 모른다.
+///
+/// 목록과 제목의 합계는 **같은 표본**이다(`sample_process_tree_usage` 가 둘 다
+/// 낸다). 두 소스를 쓰면 합계 74% 옆에 12% 짜리 목록이 서서 둘 다 못 믿게 된다.
+fn paint_usage_popover(
+    g: &mut gpu::GpuRenderer,
+    sb: &mut state::StatusbarState,
+    view: &crate::info::InfoSnap,
+    cursor: (f32, f32),
+    anchor: (f32, f32, f32, f32),
+    win_w: f32,
+    win_h: f32,
+) {
+    const UROW: f32 = 30.0;
+    let UsageModel { list, rest, outside, cpu_tab } = usage_model(sb);
+    let tab = sb.usage_tab;
     let w = 420.0_f32.min((win_w - 16.0).max(1.0));
     let rows = list.len().max(1);
     let body = PAD + rows as f32 * UROW;
@@ -269,27 +377,7 @@ fn paint_usage_popover(
     // 된다 — 상위 몇 개를 늘려도 꼬리가 길면 같은 일이 되풀이되므로, 접힌
     // 몫을 늘 보이는 자리에 못박는 쪽이 답이다.
     let rest_h = if rest.is_some() { UROW + PAD } else { 0.0 };
-    // 바깥 앱 — **무엇을 닫아야 하는지**. 경고 구간에서만 편다. 평소엔 이 앱이
-    // 낳은 것이 이 팝오버의 주인공이고, 남의 앱 목록은 물었을 때만 답하면 된다.
-    // 재시작 구간에서도 적는다 — wired 가 임계를 넘었어도 무거운 앱은 무겁고,
-    // 재부팅 전에 당장 숨통을 틔우는 손이 여기 있다.
-    // 계속 코어를 태우는 앱이 있으면 메모리가 정상이어도 편다. 그게 없으면
-    // 「지금 왜 시끄럽냐」에 이 팝오버가 답을 못 한다(2026-08-27 실측: 팬이
-    // 도는데 wired 는 17% 로 멀쩡했고 범인은 CPU 쪽이었다).
     let hog = sb.usage_outside.iter().any(|a| a.is_hog());
-    let warm = sb.mem.is_some_and(|m| m.advice() != crate::sysmem::Advice::Ok) || hog;
-    let outside: Vec<crate::input::AppUsage> = if warm {
-        let mut v = sb.usage_outside.clone();
-        if cpu_tab {
-            v.sort_by(|a, b| b.cpu.total_cmp(&a.cpu));
-        } else {
-            v.sort_by(|a, b| b.rss.cmp(&a.rss));
-        }
-        v.truncate(3);
-        v
-    } else {
-        Vec::new()
-    };
     const OUT_HEAD: f32 = 15.0;
     let out_h =
         if outside.is_empty() { 0.0 } else { PAD + OUT_HEAD + outside.len() as f32 * UROW };
@@ -313,11 +401,7 @@ fn paint_usage_popover(
     // 고르지 않은 쪽도 늘 적는다. 그래야 지금 보고 있지 않은 잣대에 문제가
     // 생겼을 때(빨갛게 서면) 넘어가 볼 생각이 든다 — 탭을 나눈 대가로 반대편이
     // 안 보이게 되면 나눈 만큼 잃는다.
-    if let Some((cpu, rss)) = sb.res {
-        let gb = rss as f32 / (1024.0 * 1024.0 * 1024.0);
-        let mem_s =
-            if gb >= 1.0 { format!("{gb:.1}G") } else { format!("{:.0}M", gb * 1024.0) };
-        let cpu_s = format!("{cpu:.0}%");
+    if let Some((mem_s, cpu_s)) = usage_totals(sb) {
         // 우리 자신이 코어를 계속 태우는 중이면 이 숫자가 그 근거다. 아래 바깥
         // 앱 목록에는 우리가 안 들어가므로, 빨갛게 하지 않으면 하단바의 「카사텀
         // 130%」가 어디서 나온 말인지 확인할 자리가 없다.
@@ -422,17 +506,9 @@ fn paint_usage_popover(
         g.rect(x + 1.0, top, w - 2.0, 1.0, theme::with_alpha(theme::border(), 0x88));
     }
     if !outside.is_empty() {
-        // 아래 목록과 **다른 것을 잰다** — 저긴 이 앱이 낳은 것, 여긴 남의 앱이다.
-        // 제목으로 그 경계를 못 박지 않으면 두 목록이 한 표본으로 읽혀, 합계가
+        // 제목으로 두 목록의 경계를 못 박지 않으면 한 표본으로 읽혀, 합계가
         // 안 맞는다는 오해가 그대로 되풀이된다.
-        let head = if cpu_tab && outside.iter().any(|a| a.is_hog()) {
-            // 빨간 숫자가 무슨 뜻인지는 여기서만 말할 수 있다. 줄에는 `98%` 만
-            // 남는데, 그것만 보고 잠깐 바쁜 것인지 계속 태우는 것인지 못 가린다.
-            "이 앱 밖 — 빨간 쪽이 코어를 계속 태운다"
-        } else {
-            "이 앱 밖에서 쥔 것"
-        };
-        let head = crate::info::fit_text(g, head, w - 24.0, 9.5, false);
+        let head = crate::info::fit_text(g, usage_outside_head(cpu_tab, &outside), w - 24.0, 9.5, false);
         g.draw_text(
             x + 12.0,
             top + 3.0,
@@ -443,7 +519,7 @@ fn paint_usage_popover(
         for a in &outside {
             let r = (x + 6.0, oy, w - 12.0, UROW);
             if hit(cursor, &r) { round_rect(g, r.0, r.1, r.2, r.3, theme::radius_sm(), theme::surface_hover()); }
-            let val = if cpu_tab { format!("{:.0}%", a.cpu) } else { format!("{:.0}M", a.rss as f64 / 1048576.0) };
+            let val = usage_outside_value(cpu_tab, a);
             let vw = g.measure_chrome_text(&val, 12.0, true);
             let right = x + w - 34.0;
             g.draw_text(right - vw, oy + 8.0, &val, gpu::DrawOpts { font_size: 12.0, color: theme::text(), bold: true, italic: false });
@@ -468,16 +544,6 @@ fn paint_usage_popover(
         );
         return;
     }
-    // pid 로 pane 목록을 되짚어 **누구 것인지**를 붙인다. `ps` 의 comm 은 죄다
-    // `node`·`python3` 라 그것만으로는 여덟 줄이 서로 구별되지 않는다.
-    let owner_of = |pid: u32| -> Option<(&str, &str)> {
-        view.panes.iter().find_map(|gp| {
-            gp.rows.iter().find(|r| r.pid == pid).map(|r| {
-                (if r.name.is_empty() { "" } else { r.name.as_str() }, gp.label.as_str())
-            })
-        })
-    };
-    let me = std::process::id();
     // 목록만 굴린다 — 머리(합계)와 맥북 메모리 줄은 굴려도 늘 보여야 하는 값이라
     // 잘라내는 창 밖에 둔다. 클릭 대상이 없는 팝오버라 시저가 픽셀만 자르고
     // 클릭은 못 자르는 함정(렌더 카탈로그)에는 걸리지 않는다.
@@ -486,23 +552,8 @@ fn paint_usage_popover(
     g.push_clip(x, top, w, inner.max(0.0));
     let mut ry = top + PAD - sb.popover_scroll;
     for (pid, cpu, rss_kb, comm) in &list {
-        // 이 앱 자신은 이름을 밝혀 준다 — 목록 맨 위에 `kasaterm` 이 떠 있는데
-        // 그게 나인 줄 모르면 "이게 뭐지" 로 남는다.
-        let (name, owner) = match owner_of(*pid) {
-            Some((n, o)) if !n.is_empty() => (n.to_string(), o.to_string()),
-            Some((_, o)) => (comm.clone(), o.to_string()),
-            None if *pid == me => (comm.clone(), "이 앱".to_string()),
-            None => (comm.clone(), String::new()),
-        };
-        let val = if cpu_tab {
-            format!("{cpu:.1}%")
-        } else {
-            match rss_kb {
-                0..=1023 => format!("{rss_kb} KB"),
-                1024..=1_048_575 => format!("{} MB", rss_kb / 1024),
-                _ => format!("{:.1} GB", *rss_kb as f32 / (1024.0 * 1024.0)),
-            }
-        };
+        let (name, owner) = usage_owner(view, *pid, comm);
+        let val = usage_value(cpu_tab, *cpu, *rss_kb);
         let vw = g.measure_chrome_text(&val, 12.0, true);
         let right = x + w - 12.0;
         g.draw_text(
@@ -553,14 +604,7 @@ fn paint_usage_popover(
         // 줄인지 나머지 합계인지 구별되지 않는다.
         g.rect(x + 1.0, list_bottom, w - 2.0, 1.0, theme::with_alpha(theme::border(), 0x88));
         let ry = list_bottom + PAD;
-        let gb = r as f32 / (1024.0 * 1024.0 * 1024.0);
-        let val = if cpu_tab {
-            format!("{c:.1}%")
-        } else if gb >= 1.0 {
-            format!("{gb:.1} GB")
-        } else {
-            format!("{:.0} MB", gb * 1024.0)
-        };
+        let val = usage_rest_value(cpu_tab, c, r);
         let vw = g.measure_chrome_text(&val, 12.0, true);
         let right = x + w - 12.0;
         g.draw_text(
@@ -632,8 +676,7 @@ fn paint_tunnel_popover(
 ) {
     // 머리(제목·켜기 스위치)는 늘 보이고, 창이 낮아 높이를 접으면 그 아래 본문만 굴린다.
     const HEAD: f32 = 56.0;
-    let on = sb.tunnel_on == Some(true);
-    let host = on.then(|| sb.tunnel_host.clone()).flatten();
+    let TunnelState { on, host, ready, status } = tunnel_state(sb);
     let w = 344.0_f32.min((win_w - 16.0).max(200.0));
     let full = if host.is_some() {
         if sb.chrome_reach.is_some() { 404.0 } else { 378.0 }
@@ -647,9 +690,6 @@ fn paint_tunnel_popover(
         g.draw_text(xx, yy, value, gpu::DrawOpts { font_size: size, color, bold, italic: false });
     };
     text(g, x + 42.0, y + 15.0, "모바일에서 이어보기", 13.0, theme::text(), true);
-    let uplink = kasa_device::uplink::status();
-    let ready = on && host.is_some() && (uplink.gateway.is_none() || uplink.connected);
-    let status = if ready { "연결 준비됨" } else if on { "연결 준비 중…" } else { "연결 꺼짐" };
     let status_color = if ready { theme::success() } else { theme::text_mute() };
     round_rect(g, x + 43.0, y + 38.0, 5.0, 5.0, 2.5, status_color);
     text(g, x + 54.0, y + 35.0, status, 10.0, theme::enforce_contrast_at(status_color, theme::bg(), 4.5), false);
@@ -675,6 +715,41 @@ fn paint_tunnel_popover(
     }
 }
 
+pub(super) struct TunnelState {
+    pub on: bool,
+    pub host: Option<String>,
+    pub ready: bool,
+    pub status: &'static str,
+}
+
+pub(super) fn tunnel_state(sb: &state::StatusbarState) -> TunnelState {
+    let on = sb.tunnel_on == Some(true);
+    let host = on.then(|| sb.tunnel_host.clone()).flatten();
+    let uplink = kasa_device::uplink::status();
+    let ready = on && host.is_some() && (uplink.gateway.is_none() || uplink.connected);
+    let status = if ready { "연결 준비됨" } else if on { "연결 준비 중…" } else { "연결 꺼짐" };
+    TunnelState { on, host, ready, status }
+}
+
+pub(super) fn tunnel_waiting(on: bool) -> &'static str {
+    if on { "접속 주소를 준비하고 있어." } else { "연결을 켜면 QR과 접속 주소가 보여." }
+}
+
+/// 주소 두 줄 — 이름 · 보일 경로 · 여는 것 · 복사하는 것.
+pub(super) const TUNNEL_ROWS: [(&str, &str, state::StatusbarHit, state::StatusbarHit); 2] = [
+    ("웹 터미널", "/u/…/", state::StatusbarHit::OpenTunnelUrl, state::StatusbarHit::CopyTunnelHost),
+    ("대화 보기", "/u/…/workspace-ui/", state::StatusbarHit::OpenWorkspaceUrl, state::StatusbarHit::CopyWorkspaceUrl),
+];
+
+/// 터널 판 맨 아래 브라우저 다리 한 줄과 닿는지.
+pub(super) fn tunnel_browser(sb: &state::StatusbarState) -> Option<(String, bool)> {
+    let reachable = sb.chrome_reach?;
+    let named = crate::render::pane_identity::device_name(&sb.chrome_machine);
+    let device = if sb.chrome_phone { "폰" } else if sb.chrome_machine.is_empty() { "이 기기" } else { &named };
+    let label = if reachable || sb.chrome_phone { format!("브라우저 · {device}") } else { format!("브라우저 · {device} 연결 확인 필요") };
+    Some((label, reachable))
+}
+
 /// 터널 팝오버의 머리 아래 — `y` 는 굴린 만큼 올라간 팝오버 위 끝이다.
 fn paint_tunnel_body(
     g: &mut gpu::GpuRenderer,
@@ -698,8 +773,7 @@ fn paint_tunnel_body(
     text(g, x + 48.0, y + 79.0, &device, 11.0, theme::text(), true);
 
     let Some(host) = host else {
-        let message = if on { "접속 주소를 준비하고 있어." } else { "연결을 켜면 QR과 접속 주소가 보여." };
-        let message = crate::info::fit_text(g, message, w - 32.0, 11.0, false);
+        let message = crate::info::fit_text(g, tunnel_waiting(on), w - 32.0, 11.0, false);
         text(g, x + 16.0, y + 119.0, &message, 11.0, theme::text_dim(), false);
         return;
     };
@@ -729,11 +803,7 @@ fn paint_tunnel_body(
     }
 
     let below = y + 286.0;
-    let rows = [
-        ("웹 터미널", "/u/…/", state::StatusbarHit::OpenTunnelUrl, state::StatusbarHit::CopyTunnelHost),
-        ("대화 보기", "/u/…/workspace-ui/", state::StatusbarHit::OpenWorkspaceUrl, state::StatusbarHit::CopyWorkspaceUrl),
-    ];
-    for (index, (label, path, open_hit, copy_hit)) in rows.into_iter().enumerate() {
+    for (index, (label, path, open_hit, copy_hit)) in TUNNEL_ROWS.into_iter().enumerate() {
         let top = below + index as f32 * 42.0;
         text(g, x + 16.0, top, label, 10.0, theme::text_mute(), false);
         let copy = (x + w - 40.0, top + 13.0, 26.0, 25.0);
@@ -750,13 +820,10 @@ fn paint_tunnel_body(
         g.hover_pointer |= hovered || address_hovered;
         sb.popover_hits.push((open_hit, address_rect));
     }
-    if let Some(reachable) = sb.chrome_reach {
+    if let Some((label, reachable)) = tunnel_browser(sb) {
         let fy = y + 376.0;
         g.rect(x + 16.0, fy - 4.0, w - 32.0, 1.0, theme::border());
         g.queue_icon("globe", x + 16.0, fy + 6.0, 12.0, theme::text_mute());
-        let named = crate::render::pane_identity::device_name(&sb.chrome_machine);
-        let device = if sb.chrome_phone { "폰" } else if sb.chrome_machine.is_empty() { "이 기기" } else { &named };
-        let label = if reachable || sb.chrome_phone { format!("브라우저 · {device}") } else { format!("브라우저 · {device} 연결 확인 필요") };
         let label = crate::info::fit_text(g, &label, w - 64.0, 10.0, false);
         text(g, x + 35.0, fy + 6.0, &label, 10.0,
             if reachable { theme::text_mute() } else { theme::attention() }, false);
@@ -765,6 +832,33 @@ fn paint_tunnel_body(
 
 /// 팝오버의 「폰」 줄 — 명부 라벨과 안 겹치는 표식. 기계가 아니라 `open` 의 도착지다.
 const PHONE_ROW: &str = "\u{1}phone";
+
+/// 「이 기기」 · 명부 기계들 · 「폰」 — 폰은 크롬이 아니라 `open` 의 도착지다.
+pub(super) fn chrome_rows(candidates: &[String]) -> impl Iterator<Item = &str> {
+    std::iter::once("")
+        .chain(candidates.iter().map(String::as_str))
+        .chain(std::iter::once(PHONE_ROW))
+}
+
+pub(super) fn chrome_selected(sb: &state::StatusbarState, label: &str) -> bool {
+    if label == PHONE_ROW { sb.chrome_phone } else { !sb.chrome_phone && sb.chrome_machine == label }
+}
+
+pub(super) fn chrome_display(label: &str) -> String {
+    if label == PHONE_ROW {
+        "폰 · 쪽지로 받기".to_string()
+    } else if label.is_empty() {
+        crate::render::pane_identity::local_device_name().map(|name| format!("{name} · 이 기기")).unwrap_or_else(|| "이 기기".into())
+    } else {
+        crate::render::pane_identity::device_name(label)
+    }
+}
+
+pub(super) fn chrome_note(sb: &state::StatusbarState) -> &'static str {
+    if sb.chrome_phone { "보여 줄 페이지는 폰 쪽지로 보내." }
+    else if sb.chrome_reach == Some(false) { "선택한 기기의 브라우저 연결을 확인해줘." }
+    else { "선택한 기기의 브라우저로 열어." }
+}
 
 fn paint_chrome_popover(
     g: &mut gpu::GpuRenderer,
@@ -796,15 +890,12 @@ fn paint_chrome_popover(
         font_size: 10.0, color: theme::text_dim(), bold: false, italic: false,
     });
     g.push_clip(x, top, w, inner);
-    let rows = std::iter::once("")
-        .chain(sb.chrome_candidates.iter().map(String::as_str))
-        .chain(std::iter::once(PHONE_ROW));
-    for (index, label) in rows.enumerate() {
+    for (index, label) in chrome_rows(&sb.chrome_candidates).enumerate() {
         let ry = top + index as f32 * ROW - sb.popover_scroll;
         if ry + ROW <= top || ry >= top + inner { continue; }
         let row = (x + 7.0, ry + 2.0, w - 14.0, ROW - 4.0);
         let phone = label == PHONE_ROW;
-        let selected = if phone { sb.chrome_phone } else { !sb.chrome_phone && sb.chrome_machine == label };
+        let selected = chrome_selected(sb, label);
         let hovered = hit(cursor, &row) && cursor.1 >= top && cursor.1 < top + inner;
         if selected || hovered {
             round_rect(g, row.0, row.1, row.2, row.3, theme::radius_sm(),
@@ -812,12 +903,7 @@ fn paint_chrome_popover(
         }
         g.queue_icon(if phone { "smartphone" } else { "monitor-smartphone" }, x + 16.0, ry + 11.0, 15.0,
             if selected { theme::accent() } else { theme::text_dim() });
-        let display = if phone {
-            "폰 · 쪽지로 받기".to_string()
-        } else if label.is_empty() {
-            crate::render::pane_identity::local_device_name().map(|name| format!("{name} · 이 기기")).unwrap_or_else(|| "이 기기".into())
-        } else { crate::render::pane_identity::device_name(label) };
-        let display = crate::info::fit_text(g, &display, w - 87.0, 11.0, selected);
+        let display = crate::info::fit_text(g, &chrome_display(label), w - 87.0, 11.0, selected);
         g.draw_text(x + 41.0, ry + 12.0, &display, gpu::DrawOpts {
             font_size: 11.0, color: theme::text(), bold: selected, italic: false,
         });
@@ -833,10 +919,7 @@ fn paint_chrome_popover(
     g.pop_clip();
     let fy = y + h - FOOT;
     g.rect(x + 14.0, fy, w - 28.0, 1.0, theme::border());
-    let note = if sb.chrome_phone { "보여 줄 페이지는 폰 쪽지로 보내." }
-        else if sb.chrome_reach == Some(false) { "선택한 기기의 브라우저 연결을 확인해줘." }
-        else { "선택한 기기의 브라우저로 열어." };
-    let note = crate::info::fit_text(g, note, w - 28.0, 10.0, false);
+    let note = crate::info::fit_text(g, chrome_note(sb), w - 28.0, 10.0, false);
     g.draw_text(x + 14.0, fy + 13.0, &note, gpu::DrawOpts {
         font_size: 10.0, color: theme::text_mute(), bold: false, italic: false,
     });
@@ -876,6 +959,98 @@ fn paint_mobile_qr(g: &mut gpu::GpuRenderer, address: &str, rect: (f32, f32, f32
     g.round_rect_fill(tx, ty, k, k, k * 0.28, theme::accent());
     let logo = k * 0.72;
     g.queue_icon("umbrella", tx + (k - logo) * 0.5, ty + (k - logo) * 0.5, logo, [255, 255, 255, 255]);
+}
+
+/// `paint_mobile_qr` 과 같은 모양을 `px` 한 변의 RGBA 로 굽는다 — 맥 NSPopover 의 그림.
+#[cfg(target_os = "macos")]
+pub(super) fn mobile_qr_rgba(address: &str, px: u32) -> Option<Vec<u8>> {
+    const INK: [u8; 4] = [21, 41, 74, 255];
+    const WHITE: [u8; 4] = [255, 255, 255, 255];
+    let (n, modules) = qr_modules(address)?;
+    let side = px as f32;
+    let mut canvas = QrCanvas { px, rgba: vec![0; (px * px * 4) as usize] };
+    canvas.fill(0.0, 0.0, side, side, side * 10.0 / 152.0, WHITE);
+    let cell = side / (n + 8) as f32;
+    let quiet = 4.0 * cell;
+    let cover = kasa_device::web_look::qr_cover(n);
+    let lo = (n - cover) / 2;
+    let in_cover = |c: usize, r: usize| (lo..lo + cover).contains(&c) && (lo..lo + cover).contains(&r);
+    let finder = |c: usize, r: usize| (c < 7 && r < 7) || (c + 7 >= n && r < 7) || (c < 7 && r + 7 >= n);
+    let inset = cell * 0.08;
+    for row in 0..n {
+        for col in 0..n {
+            if modules[row * n + col] && !finder(col, row) && !in_cover(col, row) {
+                canvas.fill(quiet + col as f32 * cell + inset, quiet + row as f32 * cell + inset,
+                    cell - inset * 2.0, cell - inset * 2.0, cell * 0.3, INK);
+            }
+        }
+    }
+    for (fc, fr) in [(0, 0), (n - 7, 0), (0, n - 7)] {
+        let (fx, fy) = (quiet + fc as f32 * cell, quiet + fr as f32 * cell);
+        canvas.fill(fx, fy, cell * 7.0, cell * 7.0, 0.0, INK);
+        canvas.fill(fx + cell, fy + cell, cell * 5.0, cell * 5.0, 0.0, WHITE);
+        canvas.fill(fx + cell * 2.0, fy + cell * 2.0, cell * 3.0, cell * 3.0, 0.0, INK);
+    }
+    let k = cover as f32 * cell;
+    let (tx, ty) = (quiet + lo as f32 * cell, quiet + lo as f32 * cell);
+    canvas.fill(tx, ty, k, k, k * 0.28, theme::accent());
+    let logo = (k * 0.72).round() as u32;
+    if let Some(mask) = gpu::GpuRenderer::icon_svg("umbrella").and_then(|svg| gpu::GpuRenderer::rasterize_icon(svg, logo)) {
+        let (ox, oy) = ((tx + (k - logo as f32) * 0.5).round() as u32, (ty + (k - logo as f32) * 0.5).round() as u32);
+        for y in 0..logo {
+            for x in 0..logo {
+                let alpha = mask[((y * logo + x) * 4 + 3) as usize];
+                canvas.blend(ox + x, oy + y, WHITE, f32::from(alpha) / 255.0);
+            }
+        }
+    }
+    Some(canvas.rgba)
+}
+
+#[cfg(target_os = "macos")]
+struct QrCanvas {
+    px: u32,
+    rgba: Vec<u8>,
+}
+
+#[cfg(target_os = "macos")]
+impl QrCanvas {
+    /// 곧은 알파(PNG 와 같은 꼴)로 덮는다.
+    fn blend(&mut self, x: u32, y: u32, color: [u8; 4], cover: f32) {
+        if x >= self.px || y >= self.px || cover <= 0.0 {
+            return;
+        }
+        let i = ((y * self.px + x) * 4) as usize;
+        let src = f32::from(color[3]) / 255.0 * cover.min(1.0);
+        let dst = f32::from(self.rgba[i + 3]) / 255.0;
+        let out = src + dst * (1.0 - src);
+        if out <= 0.0 {
+            return;
+        }
+        for c in 0..3 {
+            let mixed = (f32::from(color[c]) * src + f32::from(self.rgba[i + c]) * dst * (1.0 - src)) / out;
+            self.rgba[i + c] = mixed.round() as u8;
+        }
+        self.rgba[i + 3] = (out * 255.0).round() as u8;
+    }
+
+    /// 둥근 사각형 — 가장자리 한 픽셀은 덮인 만큼만 칠한다.
+    fn fill(&mut self, x: f32, y: f32, w: f32, h: f32, radius: f32, color: [u8; 4]) {
+        let r = radius.min(w * 0.5).min(h * 0.5);
+        let (cx, cy, hw, hh) = (x + w * 0.5, y + h * 0.5, w * 0.5 - r, h * 0.5 - r);
+        let top = y.floor().max(0.0) as u32;
+        let left = x.floor().max(0.0) as u32;
+        let bottom = ((y + h).ceil() as u32).min(self.px);
+        let right = ((x + w).ceil() as u32).min(self.px);
+        for py in top..bottom {
+            for px in left..right {
+                let qx = (px as f32 + 0.5 - cx).abs() - hw;
+                let qy = (py as f32 + 0.5 - cy).abs() - hh;
+                let d = qx.max(0.0).hypot(qy.max(0.0)) + qx.max(qy).min(0.0) - r;
+                self.blend(px, py, color, (0.5 - d).clamp(0.0, 1.0));
+            }
+        }
+    }
 }
 
 /// 새 판 팝오버 — 굽기 · 다른 기계로 보내기 · 기계 설정. 판 번호를 누르면 뜬다.
@@ -971,6 +1146,25 @@ fn qr_modules(text: &str) -> Option<(usize, Vec<bool>)> {
     Some((n, m))
 }
 
+/// 레포별 묶음 — 이름 있는 것 먼저, 레포 밖은 맨 아래 이름 없는 묶음.
+pub(super) fn port_groups(view: &crate::info::InfoSnap) -> Vec<(String, Vec<&crate::info::PortRow>)> {
+    let mut groups: Vec<(String, Vec<&crate::info::PortRow>)> = Vec::new();
+    for p in &view.ports {
+        match groups.iter_mut().find(|(k, _)| *k == p.repo) {
+            Some((_, v)) => v.push(p),
+            None => groups.push((p.repo.clone(), vec![p])),
+        }
+    }
+    groups.sort_by_key(|(k, _)| (k.is_empty(), k.clone()));
+    groups
+}
+
+pub(super) fn ports_summary(view: &crate::info::InfoSnap) -> String {
+    format!("{} 워크스페이스 · {} 외부", view.ports.len(), view.outside)
+}
+
+pub(super) const PORTS_EMPTY: &str = "이 워크스페이스에서 listen 중인 포트 없음";
+
 #[allow(clippy::too_many_arguments)]
 fn paint_ports_popover(
     g: &mut gpu::GpuRenderer,
@@ -984,14 +1178,7 @@ fn paint_ports_popover(
     // 레포별로 묶는다. 목록이 열 몇 줄이 되면 포트 번호만으로는 어느 프로젝트
     // 것인지 못 가르는데, 그 판단이 곧 "꺼도 되나" 라서 묶음이 필요하다.
     // 레포를 모르는 것(pane 이 레포 밖)은 맨 아래 이름 없는 묶음으로 모인다.
-    let mut groups: Vec<(String, Vec<&crate::info::PortRow>)> = Vec::new();
-    for p in &view.ports {
-        match groups.iter_mut().find(|(k, _)| *k == p.repo) {
-            Some((_, v)) => v.push(p),
-            None => groups.push((p.repo.clone(), vec![p])),
-        }
-    }
-    groups.sort_by_key(|(k, _)| (k.is_empty(), k.clone()));
+    let groups = port_groups(view);
 
     // 웹터미널 행은 목록이 아니라 **이 앱 자신**이라 묶음 밖 맨 위에 둔다.
     // 예전 상태줄의 `:8765` 라벨이 하던 일을 이 행이 이어받는다 — 그게 사라지면
@@ -1024,7 +1211,7 @@ fn paint_ports_popover(
         "포트",
         gpu::DrawOpts { font_size: 13.0, color: theme::text(), bold: true, italic: false },
     );
-    let sub = format!("{} 워크스페이스 · {} 외부", view.ports.len(), view.outside);
+    let sub = ports_summary(view);
     let sw = g.measure_chrome_text(&sub, 11.0, false);
     g.draw_text(
         x + w - PADX - sw,
@@ -1055,7 +1242,7 @@ fn paint_ports_popover(
         g.draw_text(
             x + PADX,
             ry + 10.0,
-            "이 워크스페이스에서 listen 중인 포트 없음",
+            PORTS_EMPTY,
             gpu::DrawOpts { font_size: 11.0, color: theme::text_dim(), bold: false, italic: false },
         );
     }
@@ -1185,6 +1372,35 @@ fn paint_ports_popover(
     g.pop_clip();
 }
 
+pub(super) fn schedules_summary(items: &[kasa_students::ScheduleItem]) -> String {
+    let on = items.iter().filter(|s| s.enabled).count();
+    format!("{on} 켜짐 · {} 전체", items.len())
+}
+
+pub(super) fn schedule_head(it: &kasa_students::ScheduleItem) -> &str {
+    if it.label.is_empty() { it.text.as_str() } else { it.label.as_str() }
+}
+
+/// 종류 · 대상 · 다음 시각(멈췄으면 「멈춤」).
+pub(super) fn schedule_meta(it: &kasa_students::ScheduleItem, now: f64) -> String {
+    let when = if !it.enabled {
+        "멈춤".to_string()
+    } else if it.kind == "loop" {
+        format!("매 {}", crate::remaining_duration_label(it.interval_sec.max(60)))
+    } else {
+        let left = it.next_ts - now;
+        let duration = crate::remaining_duration_label(left.max(0.0) as u64);
+        if left < 60.0 { duration } else { format!("{duration} 뒤") }
+    };
+    format!("{} · {} · {when}", it.kind, it.surface)
+}
+
+pub(super) fn now_epoch() -> f64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0)
+}
+
+pub(super) const SCHEDULES_EMPTY: &str = "예약된 작업이 없어요";
+
 /// 포트 한 줄. 칼럼 셋이다 — 점+번호 / 정체+주소 / 주인+프로세스.
 ///
 /// 번호 칼럼을 **고정폭**으로 잡는 것이 이 그림의 핵심이다. 번호는 네 자리와 다섯
@@ -1220,8 +1436,7 @@ fn paint_schedules_popover(
         "예약",
         gpu::DrawOpts { font_size: 13.0, color: theme::text(), bold: true, italic: false },
     );
-    let on = items.iter().filter(|s| s.enabled).count();
-    let sub = format!("{on} 켜짐 · {} 전체", items.len());
+    let sub = schedules_summary(items);
     let sw = g.measure_chrome_text(&sub, 11.0, false);
     g.draw_text(
         x + w - PADX - sw,
@@ -1240,14 +1455,11 @@ fn paint_schedules_popover(
         g.draw_text(
             x + PADX,
             ry + 10.0,
-            "예약된 작업이 없어요",
+            SCHEDULES_EMPTY,
             gpu::DrawOpts { font_size: 11.0, color: theme::text_dim(), bold: false, italic: false },
         );
     }
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs_f64())
-        .unwrap_or(0.0);
+    let now = now_epoch();
     for it in items {
         let r = (x, ry, w, ROW_H);
         let hov = hit(cursor, &r);
@@ -1290,8 +1502,7 @@ fn paint_schedules_popover(
             if xhov { theme::danger() } else { theme::text_mute() },
         );
         let text_w = (tb.0 - 8.0 - (x + PADX + 14.0)).max(0.0);
-        let head = if it.label.is_empty() { it.text.as_str() } else { it.label.as_str() };
-        let head = crate::info::fit_text(g, head, text_w, 12.0, false);
+        let head = crate::info::fit_text(g, schedule_head(it), text_w, 12.0, false);
         g.draw_text(
             x + PADX + 14.0,
             ry + 6.0,
@@ -1303,17 +1514,7 @@ fn paint_schedules_popover(
                 italic: false,
             },
         );
-        let when = if !it.enabled {
-            "멈춤".to_string()
-        } else if it.kind == "loop" {
-            format!("매 {}", crate::remaining_duration_label(it.interval_sec.max(60)))
-        } else {
-            let left = it.next_ts - now;
-            let duration = crate::remaining_duration_label(left.max(0.0) as u64);
-            if left < 60.0 { duration } else { format!("{duration} 뒤") }
-        };
-        let meta = format!("{} · {} · {when}", it.kind, it.surface);
-        let meta = crate::info::fit_text(g, &meta, text_w, 10.5, false);
+        let meta = crate::info::fit_text(g, &schedule_meta(it, now), text_w, 10.5, false);
         g.draw_text(
             x + PADX + 14.0,
             ry + 24.0,
@@ -1464,6 +1665,13 @@ impl crate::App {
         if self.statusbar.popover.is_none() {
             return false;
         }
+        // 맥은 판을 NSPopover 가 띄우고 그 안 누름도 거기서 받는다 — 본창에 온 누름은 판 바깥이다.
+        if cfg!(target_os = "macos") {
+            self.statusbar.popover = None;
+            self.statusbar.clip_menu = None;
+            self.chrome_dirty = true;
+            return true;
+        }
         // 아직 한 번도 안 그려졌으면 **삼키고 기다린다.** 히트박스도 바깥 판정용
         // 사각형도 render 가 채우는데, 여는 클릭과 다음 프레임 사이에 클릭이 하나
         // 더 오면 「아무것도 안 맞음 = 밖」이 되어 열리자마자 닫힌다(계정 메뉴에서
@@ -1495,34 +1703,44 @@ impl crate::App {
             })
             .or_else(|| self.statusbar.popover_hits.iter().find(|(_, r)| inside(r)))
             .map(|(h, _)| h.clone());
+        if let Some(hit) = hit {
+            self.statusbar_popover_act(hit);
+            return true;
+        }
+        if self.statusbar.popover_rect.is_some_and(|r| inside(&r)) {
+            // 팝오버 여백 — 아무 일도 안 하지만 뒤로 새지도 않는다.
+            return true;
+        }
+        self.statusbar.popover = None;
+        self.chrome_dirty = true;
+        true
+    }
+
+    /// 판에서 누른 것 — 그리는 판의 누름과 맥 NSPopover 의 누름이 같은 길을 탄다.
+    pub(crate) fn statusbar_popover_act(&mut self, hit: state::StatusbarHit) {
         match hit {
-            Some(state::StatusbarHit::KillPort(pid)) => {
+            state::StatusbarHit::KillPort(pid) => {
                 self.kill_process(pid, false);
-                return true;
             }
-            Some(state::StatusbarHit::InspectProcess(identity)) => {
+            state::StatusbarHit::InspectProcess(identity) => {
                 self.statusbar.usage_inspected = Some(identity);
                 self.statusbar.usage_process_armed = None;
                 self.statusbar.popover_scroll = 0.0;
                 self.chrome_dirty = true;
-                return true;
             }
-            Some(state::StatusbarHit::UsageBack) => {
+            state::StatusbarHit::UsageBack => {
                 self.statusbar.usage_inspected = None;
                 self.statusbar.usage_process_armed = None;
                 self.statusbar.popover_scroll = 0.0;
                 self.chrome_dirty = true;
-                return true;
             }
-            Some(state::StatusbarHit::OpenUsageShell(identity)) => {
+            state::StatusbarHit::OpenUsageShell(identity) => {
                 self.open_usage_shell(&identity);
-                return true;
             }
-            Some(state::StatusbarHit::StopProcess(identity)) => {
+            state::StatusbarHit::StopProcess(identity) => {
                 self.stop_usage_process(&identity);
-                return true;
             }
-            Some(state::StatusbarHit::UsageTab(t)) => {
+            state::StatusbarHit::UsageTab(t) => {
                 // 잣대가 바뀌면 정렬도 바뀌므로 굴린 자리는 뜻을 잃는다 — 다른
                 // 순서의 목록 한복판에 서 있게 되어, 맨 위가 무엇인지 보려면
                 // 매번 되감아야 한다.
@@ -1532,33 +1750,28 @@ impl crate::App {
                 self.statusbar.usage_tab = t;
                 self.statusbar.usage_process_armed = None;
                 self.chrome_dirty = true;
-                return true;
             }
-            Some(state::StatusbarHit::OpenPort(port)) => {
+            state::StatusbarHit::OpenPort(port) => {
                 self.open_localhost(port);
-                return true;
             }
-            Some(state::StatusbarHit::ScheduleToggle(id)) => {
+            state::StatusbarHit::ScheduleToggle(id) => {
                 let _ = kasa_students::schedule_toggle(&id);
                 // 목록은 Info 수집이 다시 읽어 온다 — 바로 다시 돌게 문을 연다.
                 self.info.last_refresh = None;
                 self.chrome_dirty = true;
-                return true;
             }
-            Some(state::StatusbarHit::ScheduleDelete(id)) => {
+            state::StatusbarHit::ScheduleDelete(id) => {
                 let _ = kasa_students::schedule_delete(&id);
                 self.info.last_refresh = None;
                 self.chrome_dirty = true;
-                return true;
             }
-            Some(state::StatusbarHit::OpenWebTerm) => {
+            state::StatusbarHit::OpenWebTerm => {
                 if let Some(port) = self.statusbar.port.clone() {
                     // `/term` 은 kasaterm.js(앱과 같은 해석기) 보기다. 서버 격자는 `?renderer=grid`.
                     self.open_url(&format!("http://127.0.0.1:{port}/term"));
                 }
-                return true;
             }
-            Some(state::StatusbarHit::ChooseChrome(machine)) => {
+            state::StatusbarHit::ChooseChrome(machine) => {
                 self.statusbar.popover = None;
                 if machine == PHONE_ROW {
                     self.settings_apply(crate::SettingsAction::OpenOnPhone(true));
@@ -1566,9 +1779,8 @@ impl crate::App {
                     self.settings_apply(crate::SettingsAction::ChromeMachine(machine));
                 }
                 self.chrome_dirty = true;
-                return true;
             }
-            Some(state::StatusbarHit::ToggleTunnel) => {
+            state::StatusbarHit::ToggleTunnel => {
                 // 결과는 낙관 반영하고 5초 뒤 폴이 확정한다 — 끄기(TERM)는 소멸이
                 // 한 박자 늦어 즉시 되물으면 아직 살아 보인다.
                 let want = !self.statusbar.tunnel_on.unwrap_or(false);
@@ -1582,82 +1794,64 @@ impl crate::App {
                 self.statusbar.tunnel_checked = Some(std::time::Instant::now());
                 self.set_toast(msg);
                 self.chrome_dirty = true;
-                return true;
             }
-            Some(state::StatusbarHit::ToggleLidAway) => {
+            state::StatusbarHit::ToggleLidAway => {
                 #[cfg(target_os = "macos")]
                 self.settings_apply(crate::SettingsAction::LidAway(crate::lid_away::glance() == crate::lid_away::Glance::Off));
                 self.chrome_dirty = true;
-                return true;
             }
-            Some(state::StatusbarHit::OpenTunnelUrl) => {
+            state::StatusbarHit::OpenTunnelUrl => {
                 if let Some(h) = self.statusbar.tunnel_host.clone() {
                     self.open_url(&tunnel_url(&h, ""));
                 }
-                return true;
             }
-            Some(state::StatusbarHit::OpenWorkspaceUrl) => {
+            state::StatusbarHit::OpenWorkspaceUrl => {
                 if let Some(h) = self.statusbar.tunnel_host.clone() {
                     self.open_url(&tunnel_url(&h, "/workspace-ui/"));
                 }
-                return true;
             }
-            Some(state::StatusbarHit::CopyTunnelHost) => {
+            state::StatusbarHit::CopyTunnelHost => {
                 if let Some(h) = self.statusbar.tunnel_host.clone() {
                     // 표시와 같은 **완성 주소**(유저 slug 포함) — 호스트만 복사하면 붙는
                     // 순간 관문에 막힌다.
                     self.copy_to_clipboard(tunnel_url(&h, ""), "폰 주소 복사됨");
                 }
-                return true;
             }
-            Some(state::StatusbarHit::CopyWorkspaceUrl) => {
+            state::StatusbarHit::CopyWorkspaceUrl => {
                 if let Some(h) = self.statusbar.tunnel_host.clone() {
                     self.copy_to_clipboard(tunnel_url(&h, "/workspace-ui/"), "대화 주소 복사됨");
                 }
-                return true;
             }
-            Some(state::StatusbarHit::OpenAppUrl) => {
+            state::StatusbarHit::OpenAppUrl => {
                 if let Some(h) = self.statusbar.tunnel_host.clone() {
                     self.open_url(&tunnel_url(&h, "/app"));
                 }
-                return true;
             }
-            Some(state::StatusbarHit::CopyAppUrl) => {
+            state::StatusbarHit::CopyAppUrl => {
                 if let Some(h) = self.statusbar.tunnel_host.clone() {
                     self.copy_to_clipboard(tunnel_url(&h, "/app"), "안내 주소 복사됨");
                 }
-                return true;
             }
-            Some(state::StatusbarHit::Update(action)) => {
+            state::StatusbarHit::Update(action) => {
                 // 판을 닫지 않는다 — 누른 줄에서 동그라미가 돌고 결과가 그 자리에 선다.
                 self.update_card_act(action);
-                return true;
             }
-            Some(state::StatusbarHit::BuildSend(machine, target)) => {
+            state::StatusbarHit::BuildSend(machine, target) => {
                 self.statusbar.popover = None;
                 self.settings_apply(crate::SettingsAction::SyncMachine(machine, target));
-                return true;
             }
-            Some(state::StatusbarHit::OpenMachines) => {
+            state::StatusbarHit::OpenMachines => {
                 self.statusbar.popover = None;
                 self.request_settings_window(Some(crate::SettingsCat::Machines));
-                return true;
             }
-            Some(state::StatusbarHit::PickClip(id)) => {
+            state::StatusbarHit::PickClip(id) => {
                 self.statusbar.clip_expanded = if self.statusbar.clip_expanded == Some(id) { None } else { Some(id) };
                 self.statusbar.clip_menu = None;
                 self.chrome_dirty = true;
-                return true;
             }
-            Some(state::StatusbarHit::CopyClip(id)) => {
-                self.copy_clip(id);
-                return true;
-            }
-            Some(state::StatusbarHit::RemoveClip(id)) => {
-                self.remove_clip(id);
-                return true;
-            }
-            Some(state::StatusbarHit::OpenNote(machine, id, pane)) => {
+            state::StatusbarHit::CopyClip(id) => self.copy_clip(id),
+            state::StatusbarHit::RemoveClip(id) => self.remove_clip(id),
+            state::StatusbarHit::OpenNote(machine, id, pane) => {
                 self.statusbar.popover = None;
                 let found = match machine {
                     None => {
@@ -1674,9 +1868,8 @@ impl crate::App {
                     self.set_toast("그 칸은 이제 없어요".to_string());
                 }
                 self.chrome_dirty = true;
-                return true;
             }
-            Some(state::StatusbarHit::DeleteNote(machine, id)) => {
+            state::StatusbarHit::DeleteNote(machine, id) => {
                 match machine {
                     None => {
                         kasa_students::notes::remove(&[id], false);
@@ -1685,9 +1878,8 @@ impl crate::App {
                     Some(label) => notes::tell_origin(self.proxy.clone(), label, notes::Change::Delete, vec![id]),
                 }
                 self.chrome_dirty = true;
-                return true;
             }
-            Some(state::StatusbarHit::ReadAllNotes) => {
+            state::StatusbarHit::ReadAllNotes => {
                 // 보이던 것만 — 그사이 다른 기기에 새로 온 쪽지까지 읽음으로 덮지 않는다.
                 let mut remote: Vec<(String, Vec<u64>)> = Vec::new();
                 for entry in notes::unread() {
@@ -1704,17 +1896,8 @@ impl crate::App {
                 }
                 notes::forget();
                 self.chrome_dirty = true;
-                return true;
             }
-            None => {}
         }
-        if self.statusbar.popover_rect.is_some_and(|r| inside(&r)) {
-            // 팝오버 여백 — 아무 일도 안 하지만 뒤로 새지도 않는다.
-            return true;
-        }
-        self.statusbar.popover = None;
-        self.chrome_dirty = true;
-        true
     }
 
     /// 칩 토글. 같은 것을 다시 누르면 닫고, 다른 것을 누르면 갈아탄다 — 칩들이

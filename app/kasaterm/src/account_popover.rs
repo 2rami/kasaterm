@@ -196,6 +196,67 @@ fn quota_summary(windows: &[crate::UsageWindowBadge]) -> (String, Option<f32>) {
     }
 }
 
+fn row_reauth(row: &AccountRow) -> bool {
+    row.status == "logged_out" || row.login.as_ref().is_some_and(|login| login.relogin.is_some())
+}
+
+fn row_urgent(row: &AccountRow) -> bool {
+    row.status == "logged_out" || row.login.as_ref().is_some_and(|login| login.urgent)
+}
+
+fn reauth_label(row: &AccountRow) -> &'static str {
+    if row.email.as_ref().is_some_and(|email| !email.is_empty()) || !row.id.is_empty() { "다시 로그인" } else { "로그인" }
+}
+
+/// 둘째 줄 — 로그인 상태가 있으면 그것, 없으면 조회 상태나 이름과 다른 메일.
+fn row_subtitle(row: &AccountRow) -> &str {
+    let status = row_status(row);
+    row.login.as_ref().map(|login| login.label.as_str()).unwrap_or_else(|| {
+        if status.is_empty() { row.email.as_deref().filter(|email| *email != row.name).unwrap_or("") } else { status }
+    })
+}
+
+/// 오른쪽 사용률과 가장 소진된 창의 값. 다시 로그인할 줄은 비운다.
+fn row_quota(row: &AccountRow, reauth: bool) -> (String, Option<f32>) {
+    let (quota, pressure) = if reauth { (String::new(), None) } else { quota_summary(&row.windows) };
+    if row.stale && !quota.is_empty() { (format!("이전 {quota}"), pressure) } else { (quota, pressure) }
+}
+
+fn shown_provider(frame: &Frame<'_>) -> AccountProvider {
+    frame.provider.unwrap_or(if frame.accounts.claude_list.is_empty() { AccountProvider::Codex } else { AccountProvider::Claude })
+}
+
+/// 초기화권 줄 — Claude 는 usage 의 grant, Codex 는 rateLimits 의 쌓아 둔 장수. 둘 다 쓰는 곳은 웹 사용량 페이지다.
+fn reset_grant(frame: &Frame<'_>, provider: AccountProvider) -> Option<crate::limit_reset::ResetGrant> {
+    match provider {
+        AccountProvider::Claude => crate::limit_reset::current(frame.accounts.claude),
+        AccountProvider::Codex => crate::codexlimits::snapshot_for(frame.accounts.codex)
+            .filter(|limits| limits.reset_credits > 0)
+            .map(|limits| crate::limit_reset::ResetGrant { left: limits.reset_credits, ends_at: None, usable_now: true }),
+    }
+}
+
+fn sync_notice<'a>(frame: &Frame<'a>, provider: AccountProvider) -> Option<&'a crate::session::SyncNotice> {
+    (provider == AccountProvider::Claude)
+        .then_some(frame.claude_notice).flatten()
+        .filter(|notice| notice.failed || notice.pending)
+}
+
+/// 맨 아래 판 번호 단추의 글.
+fn version_note() -> String {
+    if crate::install_pending() {
+        return "업데이트 준비됨".to_string();
+    }
+    match crate::version::state() {
+        crate::version::Check::Newer(v) => format!("v{v} 받기"),
+        crate::version::Check::Busy => "확인 중…".to_string(),
+        crate::version::Check::Failed => "확인 다시 시도".to_string(),
+        _ if crate::version::is_local_build() && !crate::version::BUILT.is_empty() =>
+            format!("내 빌드 · {}", crate::version::BUILT),
+        _ => format!("카사텀 {}", crate::version::label()),
+    }
+}
+
 fn paint_row(
     g: &mut gpu::GpuRenderer,
     hits: &mut Vec<(AccountMenuItem, Rect)>,
@@ -206,7 +267,7 @@ fn paint_row(
 ) {
     let (x, y, w, h) = rect;
     let needs_login = row.status == "logged_out";
-    let reauth = needs_login || row.login.as_ref().is_some_and(|login| login.relogin.is_some());
+    let reauth = row_reauth(row);
     let selectable = !row.active && !needs_login;
     let hover = selectable && g.clip_hit(rect).is_some_and(|r| inside(r, cursor));
     let bg = if hover { theme::surface_hover() } else if row.active { theme::surface_active() } else { theme::bg() };
@@ -226,9 +287,7 @@ fn paint_row(
     let right = x + w - 13.0;
     let mut title_right = right;
     if reauth {
-        let label = if row.email.as_ref().is_some_and(|email| !email.is_empty()) || !row.id.is_empty() {
-            "다시 로그인"
-        } else { "로그인" };
+        let label = reauth_label(row);
         let width = crate::native_controls::button_width(g, label, 26.0, false);
         title_right -= width + 8.0;
         menu_button(g, hits, cursor, (right - width, y + 10.0, width, 26.0), label,
@@ -248,23 +307,17 @@ fn paint_row(
     let name = crate::info::fit_text(g, &row.name, (title_right - name_x).max(0.0), 13.0, true);
     text(g, name_x, y + 6.0, &name, 13.0, theme::text(), true);
 
-    let (mut quota, pressure) = if reauth { (String::new(), None) } else { quota_summary(&row.windows) };
-    if row.stale && !quota.is_empty() {
-        quota = format!("이전 {quota}");
-    }
+    let (quota, pressure) = row_quota(row, reauth);
     let quota_w = g.measure_chrome_text(&quota, 10.5, false).min((right - name_x).max(0.0) * 0.46);
     if quota_w > 0.0 {
         let color = pressure.filter(|_| !row.stale).map_or_else(theme::text_mute, usage_pct_color);
         let quota = crate::info::fit_text(g, &quota, quota_w, 10.5, false);
         text(g, right - quota_w, y + 26.0, &quota, 10.5, theme::enforce_contrast_at(color, bg, 4.5), false);
     }
-    let status = row_status(row);
-    let subtitle = row.login.as_ref().map(|login| login.label.as_str()).unwrap_or_else(|| {
-        if status.is_empty() { row.email.as_deref().filter(|email| *email != row.name).unwrap_or("") } else { status }
-    });
+    let subtitle = row_subtitle(row);
     let sub_right = if reauth { title_right } else if quota_w > 0.0 { right - quota_w - 10.0 } else { right };
     let sub = crate::info::fit_text(g, subtitle, (sub_right - name_x).max(0.0), 10.5, false);
-    let color = if needs_login || row.login.as_ref().is_some_and(|login| login.urgent) { theme::danger() } else { theme::text_dim() };
+    let color = if row_urgent(row) { theme::danger() } else { theme::text_dim() };
     text(g, name_x, y + 26.0, &sub, 10.5, theme::enforce_contrast_at(color, bg, 4.5), false);
 }
 
@@ -274,22 +327,10 @@ pub(super) fn paint(g: &mut gpu::GpuRenderer, st: MenuState<'_>, frame: &Frame<'
     *st.body_rect = None;
     *st.scroll_max = 0.0;
     let Some(anchor) = frame.anchor.filter(|_| frame.open) else { return };
-    let provider = frame.provider.unwrap_or(if frame.accounts.claude_list.is_empty() {
-        AccountProvider::Codex
-    } else {
-        AccountProvider::Claude
-    });
+    let provider = shown_provider(frame);
     let rows = account_rows(frame, provider);
-    // 초기화권 줄 — Claude 는 usage 의 grant, Codex 는 rateLimits 의 쌓아 둔 장수. 둘 다 쓰는 곳은 웹 사용량 페이지다.
-    let grant = match provider {
-        AccountProvider::Claude => crate::limit_reset::current(frame.accounts.claude),
-        AccountProvider::Codex => crate::codexlimits::snapshot_for(frame.accounts.codex)
-            .filter(|limits| limits.reset_credits > 0)
-            .map(|limits| crate::limit_reset::ResetGrant { left: limits.reset_credits, ends_at: None, usable_now: true }),
-    };
-    let sync = (provider == AccountProvider::Claude)
-        .then_some(frame.claude_notice).flatten()
-        .filter(|notice| notice.failed || notice.pending);
+    let grant = reset_grant(frame, provider);
+    let sync = sync_notice(frame, provider);
     let resend = sync.is_some() && rows.iter().any(|row| row.active && row.status != "logged_out");
     let width = 324.0_f32.min((frame.viewport.0 - 16.0).max(0.0));
     let sync_height = if sync.is_none() { 0.0 } else if resend { 54.0 } else { 26.0 };
@@ -357,22 +398,99 @@ pub(super) fn paint(g: &mut gpu::GpuRenderer, st: MenuState<'_>, frame: &Frame<'
     g.rect(x + 12.0, foot, (w - 24.0).max(0.0), 1.0, theme::border());
     menu_button(g, st.hits, cursor, (x + 8.0, foot + 4.0, tab_width, 26.0),
         "코딩 에이전트 설정", AccountMenuItem::ManageAccounts, false);
-    let version = format!("카사텀 {}", crate::version::label());
-    let version_note = if crate::install_pending() {
-        "업데이트 준비됨".to_string()
-    } else {
-        match crate::version::state() {
-            crate::version::Check::Newer(v) => format!("v{v} 받기"),
-            crate::version::Check::Busy => "확인 중…".to_string(),
-            crate::version::Check::Failed => "확인 다시 시도".to_string(),
-            _ if crate::version::is_local_build() && !crate::version::BUILT.is_empty() =>
-                format!("내 빌드 · {}", crate::version::BUILT),
-            _ => version,
-        }
-    };
     menu_button(g, st.hits, cursor, (x + w - tab_width - 8.0, foot + 4.0, tab_width, 26.0),
-        &version_note, AccountMenuItem::CheckUpdates, false);
+        &version_note(), AccountMenuItem::CheckUpdates, false);
     g.pop_clip();
+}
+
+/// 맥 계정 메뉴 — 그리는 판과 같은 줄·같은 누름(`account_menu_action`)을 NSPopover 내용으로.
+#[cfg(target_os = "macos")]
+impl App {
+    pub(crate) fn account_menu_content(&self, tags: &mut crate::macos_ui::popovers::Tagger, max_h: u32) -> crate::macos_ui::popover::Content {
+        use crate::macos_ui::popover::{Button, Content, Item, Row, Tone};
+        use crate::macos_ui::popovers::Act;
+        let observations: ClaudeObservations = self.set_claude_accounts.iter()
+            .map(|account| (account.id.clone(), (self.claude_account_usage(&account.id), self.claude_account_status(&account.id))))
+            .collect();
+        let notice = crate::session::account_sync_notice(&self.set_claude_account);
+        let frame = Frame {
+            open: true,
+            anchor: None,
+            viewport: (0.0, 0.0),
+            status_h: 0.0,
+            cursor: (0.0, 0.0),
+            accounts: AccountSettings {
+                claude: &self.set_claude_account,
+                claude_list: &self.set_claude_accounts,
+                codex: &self.set_codex_account,
+                codex_list: &self.set_codex_accounts,
+            },
+            provider: self.account_menu_provider,
+            claude_observations: &observations,
+            claude_notice: notice.as_ref(),
+        };
+        let mut act = |item| tags.tag(Act::Account(item));
+        let provider = shown_provider(&frame);
+        let rows = account_rows(&frame, provider);
+        let providers = [AccountProvider::Claude, AccountProvider::Codex];
+        let mut items = vec![
+            Item::Segments {
+                labels: providers.iter().map(|p| p.label().to_string()).collect(),
+                tags: providers.iter().map(|p| act(AccountMenuItem::Provider(*p))).collect(),
+                selected: providers.iter().position(|p| *p == provider).unwrap_or(0),
+            },
+            Item::Separator,
+        ];
+        if rows.is_empty() {
+            items.push(Item::Text { text: "등록한 계정이 없어요".into(), tone: Tone::Secondary, small: false });
+        }
+        for row in &rows {
+            let reauth = row_reauth(row);
+            let (quota, pressure) = row_quota(row, reauth);
+            let tone = match pressure.filter(|_| !row.stale) {
+                Some(pct) if pct >= 80.0 => Tone::Danger,
+                Some(pct) if pct >= 60.0 => Tone::Warning,
+                _ => Tone::Secondary,
+            };
+            let subtitle = row_subtitle(row);
+            let detail = match (row.active, subtitle.is_empty()) {
+                (true, true) => "사용 중".to_string(),
+                (true, false) => format!("사용 중 · {subtitle}"),
+                (false, _) => subtitle.to_string(),
+            };
+            items.push(Item::Row(Row {
+                name: row.name.clone(),
+                current: row.active,
+                detail,
+                detail_tone: if row_urgent(row) { Tone::Danger } else { Tone::Secondary },
+                below: true,
+                trailing: (!quota.is_empty()).then_some((quota, tone)),
+                tag: (!row.active && row.status != "logged_out").then(|| act(AccountMenuItem::Select(provider, row.id.clone()))),
+                buttons: if reauth { vec![Button::new(reauth_label(row), act(AccountMenuItem::Reauth(provider, row.id.clone())))] } else { Vec::new() },
+                ..Row::default()
+            }));
+        }
+        if let Some(notice) = sync_notice(&frame, provider) {
+            items.push(Item::Text { text: notice.summary.clone(), tone: if notice.failed { Tone::Danger } else { Tone::Secondary }, small: true });
+            if rows.iter().any(|row| row.active && row.status != "logged_out") {
+                items.push(Item::Buttons(vec![Button::new("다른 기기에 다시 보내기", act(AccountMenuItem::Select(provider, self.set_claude_account.clone())))]));
+            }
+        }
+        if let Some(grant) = reset_grant(&frame, provider) {
+            items.push(Item::Separator);
+            items.push(Item::Row(Row {
+                name: crate::limit_reset::label(&grant),
+                buttons: if grant.usable_now { vec![Button::new("웹에서 쓰기", act(AccountMenuItem::UseLimitReset(provider)))] } else { Vec::new() },
+                ..Row::default()
+            }));
+        }
+        items.push(Item::Separator);
+        items.push(Item::Buttons(vec![
+            Button::new("코딩 에이전트 설정", act(AccountMenuItem::ManageAccounts)),
+            Button::new(version_note(), act(AccountMenuItem::CheckUpdates)),
+        ]));
+        Content { items, min_w: 324, max_w: 324, max_h, transient: true }
+    }
 }
 
 #[cfg(test)]

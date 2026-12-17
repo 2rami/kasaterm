@@ -24,7 +24,6 @@ pub(crate) enum Tone {
     Danger,
     Success,
     Warning,
-    Accent,
 }
 
 /// 줄 앞 표. 앱 아이콘은 그림 그대로 두 배로 구워 시스템이 줄이고, 색이 없으면 글자색을 따른다(template).
@@ -655,10 +654,6 @@ unsafe fn color(tone: Tone) -> Retained<AnyObject> {
             Tone::Danger => msg_send![class(c"NSColor"), systemRedColor],
             Tone::Success => msg_send![class(c"NSColor"), systemGreenColor],
             Tone::Warning => msg_send![class(c"NSColor"), systemOrangeColor],
-            Tone::Accent => {
-                let accent = super::look::accent();
-                Retained::cast_unchecked::<AnyObject>(accent)
-            }
         }
     }
 }

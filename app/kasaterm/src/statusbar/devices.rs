@@ -49,14 +49,19 @@ fn account_lines(g: &mut gpu::GpuRenderer, x: f32, y: f32, width: f32, account: 
     }
 }
 
-pub(super) fn paint(g: &mut gpu::GpuRenderer, sb: &mut state::StatusbarState, cursor: (f32, f32), anchor: Rect, viewport: (f32, f32)) {
+/// 명부 기기 한 줄 — 이름 · 연결 상태 · 보낼 새 판 · 그 기기의 Claude 계정.
+pub(super) struct MachineRow {
+    pub label: String,
+    pub state: String,
+    pub install: Option<String>,
+    pub account: Option<crate::device_accounts::DeviceAccount>,
+}
+
+/// 붙은 기기들. 켜진 기기의 계정은 여기서 물어 둔다(다음 차례에 줄이 찬다).
+pub(super) fn machine_rows() -> Vec<MachineRow> {
     let machines = kasa_device::machines::snapshot_shared();
     let entries = kasa_device::machines::entries();
-    let w = 420.0_f32.min((viewport.0 - 16.0).max(1.0));
-    let stacked = w < 350.0;
-    let local_account = sb.local_account.clone();
-    let local_h = LOCAL_ROW_TOP + LOCAL_ROW_H + 4.0 + account_h(local_account.as_ref());
-    let rows: Vec<_> = machines.iter().map(|machine| {
+    machines.iter().map(|machine| {
         let label = machine["label"].as_str().unwrap_or_default();
         let online = machine["online"].as_bool() == Some(true);
         let differs = online && machine["build"].as_str().is_some_and(|b| !b.is_empty()) && machine["build_match"].as_bool() == Some(false);
@@ -65,13 +70,33 @@ pub(super) fn paint(g: &mut gpu::GpuRenderer, sb: &mut state::StatusbarState, cu
         if online && machine["guest"].as_bool() != Some(true) {
             crate::device_accounts::poll(base);
         }
-        let account = crate::device_accounts::get(base);
-        (machine, label, online, differs, install, account)
-    }).collect();
+        MachineRow { label: label.to_string(), state: machine_state(machine, online, differs), install, account: crate::device_accounts::get(base) }
+    }).collect()
+}
+
+fn machine_state(machine: &serde_json::Value, online: bool, differs: bool) -> String {
+    let link = crate::machinescol::machine_link(machine);
+    let mut state = if !online { "끊김".to_string() } else if machine["online_via"].as_str() == Some("direct") { "직통".into() } else { "중계".into() };
+    if online {
+        if let Some(ms) = machine["rtt_ms"].as_u64() { state.push_str(&format!(" · {ms}ms")); }
+        if !link.verdict.is_empty() { state.push_str(&format!(" · {}", link.verdict)); }
+        if differs { state.push_str(" · 버전 다름"); }
+    } else if !link.verdict.is_empty() {
+        state = link.verdict.clone();
+    } else if !link.reason.is_empty() { state.push_str(&format!(" · {}", link.reason)); }
+    state
+}
+
+pub(super) fn paint(g: &mut gpu::GpuRenderer, sb: &mut state::StatusbarState, cursor: (f32, f32), anchor: Rect, viewport: (f32, f32)) {
+    let w = 420.0_f32.min((viewport.0 - 16.0).max(1.0));
+    let stacked = w < 350.0;
+    let local_account = sb.local_account.clone();
+    let local_h = LOCAL_ROW_TOP + LOCAL_ROW_H + 4.0 + account_h(local_account.as_ref());
+    let rows = machine_rows();
     let row_h = |install: bool, account: Option<&crate::device_accounts::DeviceAccount>| {
         (if stacked && install { 94.0 } else { 62.0 }) + account_h(account)
     };
-    let body = local_h + rows.iter().map(|(_, _, _, _, install, account)| row_h(install.is_some(), account.as_ref())).sum::<f32>();
+    let body = local_h + rows.iter().map(|row| row_h(row.install.is_some(), row.account.as_ref())).sum::<f32>();
     let h = (44.0 + body + 48.0).min(crate::layer::room_above(anchor.1).min(viewport.1 - 16.0).max(1.0));
     let x = (anchor.0 + anchor.2 - w).clamp(8.0, (viewport.0 - w - 8.0).max(8.0));
     let y = crate::layer::top_above(anchor.1, h);
@@ -95,27 +120,18 @@ pub(super) fn paint(g: &mut gpu::GpuRenderer, sb: &mut state::StatusbarState, cu
     }
     account_lines(g, x + 14.0, ry + LOCAL_ROW_TOP + LOCAL_ROW_H + 4.0, w - 28.0, local_account.as_ref());
     ry += local_h;
-    for (machine, label, online, differs, install, account) in rows {
+    for MachineRow { label, state, install, account } in rows {
         g.rect(x + 14.0, ry, (w - 28.0).max(0.0), 1.0, theme::border());
         let button_w = if install.is_some() { crate::native_controls::button_width(g, "업데이트", 32.0, false) } else { 0.0 };
         let available = if stacked || install.is_none() { w - 28.0 } else { w - button_w - 40.0 };
-        text(g, x + 14.0, ry + 10.0, &crate::render::pane_identity::device_name(label), available, 12.0, theme::text(), true);
-        let link = crate::machinescol::machine_link(machine);
-        let mut state = if !online { "끊김".to_string() } else if machine["online_via"].as_str() == Some("direct") { "직통".into() } else { "중계".into() };
-        if online {
-            if let Some(ms) = machine["rtt_ms"].as_u64() { state.push_str(&format!(" · {ms}ms")); }
-            if !link.verdict.is_empty() { state.push_str(&format!(" · {}", link.verdict)); }
-            if differs { state.push_str(" · 버전 다름"); }
-        } else if !link.verdict.is_empty() {
-            state = link.verdict.clone();
-        } else if !link.reason.is_empty() { state.push_str(&format!(" · {}", link.reason)); }
+        text(g, x + 14.0, ry + 10.0, &crate::render::pane_identity::device_name(&label), available, 12.0, theme::text(), true);
         text(g, x + 14.0, ry + 32.0, &state, available, 10.5, theme::text_dim(), false);
         let height = row_h(install.is_some(), account.as_ref());
         let lines_y = if stacked && install.is_some() { ry + 92.0 } else { ry + 50.0 };
         account_lines(g, x + 14.0, lines_y, if stacked { w - 28.0 } else { available }, account.as_ref());
         if let Some(target) = install {
             let button = if stacked { (x + 14.0, ry + 55.0, w - 28.0, 32.0) } else { (x + w - button_w - 14.0, ry + 15.0, button_w, 32.0) };
-            action(g, sb, cursor, button, "업데이트", state::StatusbarHit::BuildSend(label.into(), target));
+            action(g, sb, cursor, button, "업데이트", state::StatusbarHit::BuildSend(label, target));
         }
         ry += height;
     }

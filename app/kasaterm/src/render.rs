@@ -4650,7 +4650,8 @@ impl App {
                     scroll_max: &mut self.account_menu_scroll_max,
                 },
                 &account_popover::Frame {
-                    open: self.account_menu,
+                    // 맥은 같은 메뉴를 NSPopover 로 띄운다(`account_menu_content`).
+                    open: self.account_menu && !cfg!(target_os = "macos"),
                     anchor: self.account_menu_anchor.or(self.account_chip_rect),
                     viewport: (win_px.0 / scale, win_px.1 / scale),
                     status_h,

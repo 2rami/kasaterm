@@ -115,18 +115,34 @@ pub(crate) fn tell_origin(proxy: winit::event_loop::EventLoopProxy<crate::UserEv
     });
 }
 
-/// 폰 쪽지 줄의 알약과 같은 말·색(`notes_sheet.dart noteKindStyle`).
-fn kind_style(kind: &str) -> (&'static str, [u8; 4]) {
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Mood {
+    Attention,
+    Done,
+    Plain,
+}
+
+/// 폰 쪽지 줄의 알약과 같은 말·뜻(`notes_sheet.dart noteKindStyle`).
+pub(super) fn kind_word(kind: &str) -> (&'static str, Mood) {
     match kind {
-        "permission" => ("승인", theme::attention()),
-        "question" => ("질문", theme::attention()),
-        "blocked" => ("막힘", theme::attention()),
-        "done" => ("끝냄", theme::success()),
-        _ => ("알림", theme::text_dim()),
+        "permission" => ("승인", Mood::Attention),
+        "question" => ("질문", Mood::Attention),
+        "blocked" => ("막힘", Mood::Attention),
+        "done" => ("끝냄", Mood::Done),
+        _ => ("알림", Mood::Plain),
     }
 }
 
-fn ago(when: u64, now: u64) -> String {
+fn kind_style(kind: &str) -> (&'static str, [u8; 4]) {
+    let (word, mood) = kind_word(kind);
+    (word, match mood {
+        Mood::Attention => theme::attention(),
+        Mood::Done => theme::success(),
+        Mood::Plain => theme::text_dim(),
+    })
+}
+
+pub(super) fn ago(when: u64, now: u64) -> String {
     let secs = now.saturating_sub(when);
     match secs {
         0..60 => "방금".into(),
@@ -136,7 +152,7 @@ fn ago(when: u64, now: u64) -> String {
     }
 }
 
-fn now_secs() -> u64 {
+pub(super) fn now_secs() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs())
 }
 
@@ -155,6 +171,13 @@ fn summary_lines(g: &mut gpu::GpuRenderer, summary: &str, width: f32) -> Vec<Str
     }
     lines
 }
+
+pub(super) fn note_who(note: &Note) -> &str {
+    if note.character.is_empty() { "캐릭터" } else { note.character.as_str() }
+}
+
+pub(super) const NOTES_TITLE: &str = "캐릭터 쪽지";
+pub(super) const NOTES_EMPTY: &str = "안 읽은 쪽지가 없어요";
 
 fn row_height(lines: usize) -> f32 {
     10.0 + 18.0 + lines.max(1) as f32 * LINE_H + 10.0
@@ -177,7 +200,7 @@ pub(super) fn paint(g: &mut gpu::GpuRenderer, sb: &mut state::StatusbarState, cu
     let y = crate::layer::top_above(anchor.1, h);
     sb.popover_rect = Some((x, y, w, h));
     panel_rect_outlined(g, x, y, w, h, theme::radius_md(), theme::bg());
-    text(g, x + 14.0, y + 13.0, "캐릭터 쪽지", 12.5, theme::text(), true);
+    text(g, x + 14.0, y + 13.0, NOTES_TITLE, 12.5, theme::text(), true);
     if !rows.is_empty() {
         let label = "모두 읽음";
         let bw = crate::native_controls::button_width(g, label, 28.0, false);
@@ -189,7 +212,7 @@ pub(super) fn paint(g: &mut gpu::GpuRenderer, sb: &mut state::StatusbarState, cu
     let viewport_rect = (x + 6.0, y + HEAD_H, (w - 12.0).max(0.0), inner);
     g.push_clip(viewport_rect.0, viewport_rect.1, viewport_rect.2, viewport_rect.3);
     if rows.is_empty() {
-        let empty = "안 읽은 쪽지가 없어요";
+        let empty = NOTES_EMPTY;
         let ew = g.measure_chrome_text(empty, 11.5, false);
         text(g, x + (w - ew) / 2.0, y + HEAD_H + (EMPTY_H - 14.0) / 2.0, empty, 11.5, theme::text_mute(), false);
     }
@@ -224,7 +247,7 @@ pub(super) fn paint(g: &mut gpu::GpuRenderer, sb: &mut state::StatusbarState, cu
             text(g, right - ww, oy + 12.0, &when, 10.0, theme::text_mute(), false);
             ww
         };
-        let who = if note.character.is_empty() { "캐릭터" } else { note.character.as_str() };
+        let who = note_who(note);
         let room = (right - side - 12.0 - kind_w - 6.0 - tx).max(0.0);
         let who = crate::info::fit_text(g, who, room, 12.0, true);
         text(g, tx, oy + 10.0, &who, 12.0, theme::text(), true);

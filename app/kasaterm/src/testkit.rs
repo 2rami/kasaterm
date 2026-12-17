@@ -9531,6 +9531,12 @@ impl App {
                 row(4000, 444, "", "(제목 없음)", "python3", "", true, false),
             ];
             self.info.view.outside = 22;
+            // 클립 칩은 기록이 있어야 선다 — 격리 리그에서만 앱 안 기록에 심는다(시스템 클립보드는 안 건드린다).
+            if want.starts_with("clip") && crate::verification_run() {
+                crate::clipboard::remember_as("sk-synthetic-secret-0123456789", Some(true));
+                crate::clipboard::remember_as("짧은 항목", Some(false));
+                crate::clipboard::remember_as(&format!("{}\n둘째 줄\n\n마지막 줄", "긴 한글 본문 줄바꿈 확인 ".repeat(12)), Some(false));
+            }
             if want.starts_with("usage") {
                 // 격리 리그의 프로세스 트리는 서넛뿐이라 목록이 한 화면에 다
                 // 들어가고, 그러면 정작 봐야 할 것(길 때 잘리는지·굴러가는지)이
@@ -9577,6 +9583,15 @@ impl App {
                 }
                 w if w.starts_with("build") || w.starts_with("devices") => {
                     (crate::state::StatusbarPopover::Link, self.statusbar.link_rect)
+                }
+                w if w.starts_with("schedules") => {
+                    (crate::state::StatusbarPopover::Schedules, self.statusbar.schedule_rect)
+                }
+                w if w.starts_with("notes") => {
+                    (crate::state::StatusbarPopover::Notes, self.statusbar.notes_rect)
+                }
+                w if w.starts_with("sleep") => {
+                    (crate::state::StatusbarPopover::Sleep, self.statusbar.sleep_rect)
                 }
                 _ => (crate::state::StatusbarPopover::Ports, self.statusbar.port_rect),
             };
@@ -9662,14 +9677,25 @@ impl App {
                 && std::env::var_os("KASATERM_SETTINGS_FILE").is_some()
             {
                 let remote = want.ends_with("remote");
-                let choice = self.statusbar.popover_hits.iter().find_map(|(h, r)| {
-                    let crate::state::StatusbarHit::ChooseChrome(label) = h else { return None };
-                    (label.is_empty() != remote).then(|| (label.clone(), *r))
-                }).expect("browser fixture must provide a matching target row");
-                assert!(self.statusbar_popover_click(choice.1.0 + choice.1.2 / 2.0,
-                    choice.1.1 + choice.1.3 / 2.0));
+                let label = if cfg!(target_os = "macos") {
+                    // The Mac popover is AppKit, so there are no drawn hit rects; run the same act.
+                    let label = crate::statusbar::chrome_rows(&self.statusbar.chrome_candidates)
+                        .find(|label| label.is_empty() != remote)
+                        .expect("browser fixture must provide a matching target row")
+                        .to_string();
+                    self.statusbar_popover_act(crate::state::StatusbarHit::ChooseChrome(label.clone()));
+                    label
+                } else {
+                    let choice = self.statusbar.popover_hits.iter().find_map(|(h, r)| {
+                        let crate::state::StatusbarHit::ChooseChrome(label) = h else { return None };
+                        (label.is_empty() != remote).then(|| (label.clone(), *r))
+                    }).expect("browser fixture must provide a matching target row");
+                    assert!(self.statusbar_popover_click(choice.1.0 + choice.1.2 / 2.0,
+                        choice.1.1 + choice.1.3 / 2.0));
+                    choice.0
+                };
                 assert!(self.statusbar.popover.is_none(), "selection closes its menu");
-                assert_eq!(kasa_device::machines::kasachrome_machine(), choice.0,
+                assert_eq!(kasa_device::machines::kasachrome_machine(), label,
                     "browser selection must persist through the settings action");
             }
             return;

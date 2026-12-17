@@ -348,7 +348,7 @@ impl App {
         self.chrome_dirty = true;
     }
 
-    fn close_account_menu(&mut self) {
+    pub(crate) fn close_account_menu(&mut self) {
         self.account_menu = false;
         self.account_menu_provider = None;
         self.account_menu_anchor = None;
@@ -363,7 +363,8 @@ impl App {
         if matches!(event, WindowEvent::Focused(false)) {
             self.account_menu_suppressed_buttons.clear();
             self.account_menu_escape_release = false;
-            if self.account_menu {
+            // 맥은 판(NSPopover)을 누르면 판이 키 창이 되어 본창 초점이 빠진다 — 닫기는 NSPopover 가 맡는다.
+            if self.account_menu && !cfg!(target_os = "macos") {
                 self.close_account_menu();
                 self.chrome_dirty = true;
             }
@@ -400,7 +401,12 @@ impl App {
                 return false;
             }
             if opening_anchor.is_none() && self.account_menu && *state == ElementState::Pressed {
-                let pick = account_menu_press(self.account_menu_rect, &self.account_menu_hits, self.cursor_px);
+                // 맥은 판이 NSPopover 라 본창에 온 누름은 모두 판 바깥이다.
+                let pick = if cfg!(target_os = "macos") {
+                    AccountMenuPress::Dismiss
+                } else {
+                    account_menu_press(self.account_menu_rect, &self.account_menu_hits, self.cursor_px)
+                };
                 if pick == AccountMenuPress::Dismiss
                     || account_menu_contains(self.account_menu_anchor, self.cursor_px)
                 {
@@ -482,7 +488,7 @@ impl App {
         }
     }
 
-    fn account_menu_action(&mut self, action: AccountMenuItem) {
+    pub(crate) fn account_menu_action(&mut self, action: AccountMenuItem) {
         match action {
             AccountMenuItem::Provider(provider) => {
                 self.account_menu_provider = Some(provider);
