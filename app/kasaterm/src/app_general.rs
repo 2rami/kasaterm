@@ -16,22 +16,46 @@ pub(crate) enum Change {
     IconLocation(IconLocation),
 }
 
+/// 원본 아이콘을 바탕으로 따로 그린 그림들 — 계절·날씨·옷을 바꾼 것과 어두운·단색·강조색.
+/// 그림은 `assets/AppIcon-variants/` 의 512px JPEG 이고, 모양(둥근 네모의 알파)은 원본 아이콘에서 가져온다.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum Icon {
     #[default]
     Original,
     Dark,
+    Night,
+    Rain,
+    RainNight,
+    Snow,
+    Sakura,
+    Sunset,
+    Raincoat,
+    Winter,
+    Summer,
+    Hoodie,
+    Pajama,
     Monochrome,
     Accent,
 }
 
 impl Icon {
-    pub(crate) const ALL: [Self; 4] = [Self::Original, Self::Dark, Self::Monochrome, Self::Accent];
+    pub(crate) const ALL: [Self; 15] = [Self::Original, Self::Dark, Self::Night, Self::Rain, Self::RainNight, Self::Snow, Self::Sakura, Self::Sunset, Self::Raincoat, Self::Winter, Self::Summer, Self::Hoodie, Self::Pajama, Self::Monochrome, Self::Accent];
 
     pub(crate) const fn label(self) -> &'static str {
         match self {
             Self::Original => "기본",
             Self::Dark => "어두운",
+            Self::Night => "밤",
+            Self::Rain => "비",
+            Self::RainNight => "비 오는 밤",
+            Self::Snow => "눈",
+            Self::Sakura => "벚꽃",
+            Self::Sunset => "노을",
+            Self::Raincoat => "우비",
+            Self::Winter => "겨울옷",
+            Self::Summer => "여름",
+            Self::Hoodie => "후드티",
+            Self::Pajama => "잠옷",
             Self::Monochrome => "단색",
             Self::Accent => "강조색",
         }
@@ -41,6 +65,17 @@ impl Icon {
         match self {
             Self::Original => "original",
             Self::Dark => "dark",
+            Self::Night => "night",
+            Self::Rain => "rain",
+            Self::RainNight => "rain_night",
+            Self::Snow => "snow",
+            Self::Sakura => "sakura",
+            Self::Sunset => "sunset",
+            Self::Raincoat => "raincoat",
+            Self::Winter => "winter",
+            Self::Summer => "summer",
+            Self::Hoodie => "hoodie",
+            Self::Pajama => "pajama",
             Self::Monochrome => "monochrome",
             Self::Accent => "accent",
         }
@@ -67,10 +102,31 @@ impl Icon {
             if self == Icon::Accent {
                 g.drop_images_with_prefix("app-icon-accent:");
             }
-            let pixels = self.pixels(accent);
+            // 512px 그림을 작은 타일에 그대로 올리면 GPU 축소가 선을 깨뜨린다 — 미리 면적 평균으로 줄인다.
+            let pixels = image::imageops::thumbnail(&self.pixels(accent), 128, 128);
             g.upload_image(&key, pixels.as_raw(), pixels.width(), pixels.height());
         }
         g.queue_image_above(&key, x, y, size, size);
+    }
+
+    fn painting(self) -> Option<&'static [u8]> {
+        Some(match self {
+            Self::Original => return None,
+            Self::Dark => include_bytes!("../../../assets/AppIcon-variants/dark.jpg"),
+            Self::Night => include_bytes!("../../../assets/AppIcon-variants/night.jpg"),
+            Self::Rain => include_bytes!("../../../assets/AppIcon-variants/rain.jpg"),
+            Self::RainNight => include_bytes!("../../../assets/AppIcon-variants/rain_night.jpg"),
+            Self::Snow => include_bytes!("../../../assets/AppIcon-variants/snow.jpg"),
+            Self::Sakura => include_bytes!("../../../assets/AppIcon-variants/sakura.jpg"),
+            Self::Sunset => include_bytes!("../../../assets/AppIcon-variants/sunset.jpg"),
+            Self::Raincoat => include_bytes!("../../../assets/AppIcon-variants/raincoat.jpg"),
+            Self::Winter => include_bytes!("../../../assets/AppIcon-variants/winter.jpg"),
+            Self::Summer => include_bytes!("../../../assets/AppIcon-variants/summer.jpg"),
+            Self::Hoodie => include_bytes!("../../../assets/AppIcon-variants/hoodie.jpg"),
+            Self::Pajama => include_bytes!("../../../assets/AppIcon-variants/pajama.jpg"),
+            Self::Monochrome => include_bytes!("../../../assets/AppIcon-variants/monochrome.jpg"),
+            Self::Accent => include_bytes!("../../../assets/AppIcon-variants/accent.jpg"),
+        })
     }
 
     pub(crate) fn pixels(self, accent: [u8; 4]) -> image::RgbaImage {
@@ -79,42 +135,40 @@ impl Icon {
 
         static ORIGINAL: LazyLock<RgbaImage> = LazyLock::new(|| {
             image::load_from_memory_with_format(
-                include_bytes!("../../../assets/AppIcon.iconset/icon_256x256.png"),
+                include_bytes!("../../../assets/AppIcon.iconset/icon_512x512.png"),
                 ImageFormat::Png,
             )
             .expect("valid bundled Kasaterm icon")
             .into_rgba8()
         });
 
-        let mut icon = ORIGINAL.clone();
-        if self == Self::Original {
-            return icon;
+        let Some(painting) = self.painting() else { return ORIGINAL.clone() };
+        let mut icon = image::load_from_memory_with_format(painting, ImageFormat::Jpeg)
+            .expect("valid bundled Kasaterm icon variant")
+            .into_rgba8();
+        // JPEG 에는 알파가 없어 모양은 원본에서 받는다. 그림은 원본과 같은 구도로 그렸다.
+        for (pixel, shape) in icon.pixels_mut().zip(ORIGINAL.pixels()) {
+            pixel.0[3] = shape.0[3];
         }
-        for pixel in icon.pixels_mut() {
-            let [r, g, b, a] = pixel.0;
-            let gray = ((u32::from(r) * 54 + u32::from(g) * 183 + u32::from(b) * 19) / 256) as u8;
-            let rgb = match self {
-                Self::Dark => {
-                    let shade = (u16::from(gray) * 3 / 4) as u8;
-                    [224 - shade, 232 - shade, 252 - shade]
-                }
-                Self::Monochrome => [gray; 3],
-                Self::Accent => {
-                    let tint = u16::from(gray);
-                    std::array::from_fn(|i| {
-                        let mid = u16::from(accent[i]);
-                        if tint < 128 {
-                            (mid * tint / 128) as u8
-                        } else {
-                            (mid + (255 - mid) * (tint - 128) / 127) as u8
-                        }
-                    })
-                }
-                Self::Original => unreachable!(),
-            };
-            pixel.0 = [rgb[0], rgb[1], rgb[2], a];
+        if self == Self::Accent {
+            tint_to(&mut icon, accent);
         }
         icon
+    }
+}
+
+/// 강조색 그림은 한 가지 파랑으로 진하고 옅은 칠을 나눠 그렸다. 회색을 물들이면 그 칠 구조가 뭉개지므로
+/// 색상만 강조색으로 돌리고 채도는 강조색이 그 파랑보다 옅은 만큼만 줄인다 — 밝기는 그대로 둔다.
+fn tint_to(icon: &mut image::RgbaImage, accent: [u8; 4]) {
+    const PAINTED: [u8; 3] = [0x4f, 0x7d, 0xf3];
+    let (_, painted_s, _) = crate::settings::rgb_to_hsv(PAINTED);
+    let (hue, accent_s, _) = crate::settings::rgb_to_hsv([accent[0], accent[1], accent[2]]);
+    let scale = (accent_s / painted_s).min(1.0);
+    for pixel in icon.pixels_mut() {
+        let [r, g, b, a] = pixel.0;
+        let (_, s, v) = crate::settings::rgb_to_hsv([r, g, b]);
+        let [r, g, b] = crate::settings::hsv_to_rgb(hue, s * scale, v);
+        pixel.0 = [r, g, b, a];
     }
 }
 
@@ -340,12 +394,25 @@ mod tests {
     #[test]
     fn icon_variants_keep_the_original_shape_and_use_the_accent() {
         let base = Icon::Original.pixels([0; 4]);
-        for icon in [Icon::Dark, Icon::Monochrome, Icon::Accent] {
+        for icon in Icon::ALL.into_iter().skip(1) {
             let variant = icon.pixels([144, 58, 201, 255]);
-            assert_eq!(variant.dimensions(), base.dimensions());
-            assert_ne!(variant, base);
-            assert!(variant.pixels().zip(base.pixels()).all(|(a, b)| a[3] == b[3]));
+            assert_eq!(variant.dimensions(), base.dimensions(), "{icon:?}");
+            assert_ne!(variant, base, "{icon:?}");
+            assert!(variant.pixels().zip(base.pixels()).all(|(a, b)| a[3] == b[3]), "{icon:?}");
         }
         assert_ne!(Icon::Accent.pixels([22, 80, 110, 255]), Icon::Accent.pixels([155, 40, 13, 255]));
+        let keys: std::collections::HashSet<_> = Icon::ALL.iter().map(|icon| icon.key()).collect();
+        assert_eq!(keys.len(), Icon::ALL.len());
+    }
+
+    #[test]
+    fn accent_icon_turns_to_the_accent_hue() {
+        let icon = Icon::Accent.pixels([200, 40, 60, 255]);
+        let (r, g, b) = icon.pixels().filter(|p| p[3] == 255).fold((0u64, 0u64, 0u64), |(r, g, b), p| {
+            (r + u64::from(p[0]), g + u64::from(p[1]), b + u64::from(p[2]))
+        });
+        assert!(r > b && r > g, "붉은 강조색이면 그림도 붉어야 한다: {r} {g} {b}");
+        let gray = Icon::Accent.pixels([128, 128, 128, 255]);
+        assert!(gray.pixels().all(|p| p[0].abs_diff(p[1]) <= 1 && p[1].abs_diff(p[2]) <= 1), "회색 강조색이면 회색 그림");
     }
 }
