@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../app_release.dart';
+import '../key_bar_prefs.dart';
 import '../look.dart';
 import '../relay_account.dart';
 import '../server.dart';
@@ -19,6 +20,7 @@ import 'settings_account.dart';
 import 'settings_devices.dart';
 import 'settings_glyph.dart';
 import 'settings_look.dart';
+import 'settings_terminal.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({
@@ -47,7 +49,7 @@ class SettingsScreen extends StatefulWidget {
 }
 
 /// 첫 화면의 페이지 줄 — 데스크톱 설정 옆 목록의 같은 이름 페이지.
-enum _Page { look, account, agents, characters, devices }
+enum _Page { look, terminal, account, agents, characters, devices }
 
 /// 설정 첫 화면 — 데스크톱 설정 옆 목록과 같은 묶음과 페이지 이름.
 /// 좁으면(폰) 줄을 눌러 그 페이지로 들어가고, 페이지가 화면 하나뿐이면(코딩 에이전트·캐릭터) 그 화면을 바로 연다.
@@ -83,6 +85,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     super.initState();
     unawaited(_loadProfile());
     unawaited(_loadTrail());
+    unawaited(keyBarLayout.ensureLoaded());
   }
 
   Future<void> _loadTrail() async {
@@ -136,6 +139,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     data: settingsControlsTheme(Theme.of(context)),
     child: switch (page) {
       _Page.look => LookSettingsScreen(server: server),
+      _Page.terminal => const TerminalSettingsScreen(),
       _Page.account => AccountSettingsScreen(
         api: _api!,
         providers: _providers,
@@ -166,13 +170,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _Page page, {
     required String key,
     required int tone,
-    required SettingsGlyph mark,
+    SettingsGlyph? mark,
+    IconData? icon,
     required String title,
     required String subtitle,
   }) => SettingsRow(
     key: Key(key),
     tone: tone,
     mark: mark,
+    icon: icon,
     title: title,
     subtitle: subtitle,
     chevron: !_split,
@@ -344,7 +350,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               api: _api,
               onTap: _api != null && _profile != null ? () => unawaited(_editProfile()) : null,
             ),
-            SettingsGroup(flat: true, key: const Key('group-screen'), title: '화면', children: [_lookRow()]),
+            SettingsGroup(flat: true, key: const Key('group-screen'), title: '화면', children: [_lookRow(), _terminalRow()]),
             SettingsGroup(flat: true, key: const Key('group-agent'), title: '에이전트', children: _agentRows(1)),
             SettingsGroup(flat: true, key: const Key('group-connection'), title: '계정·기기', children: _connectionRows(0)),
             SettingsGroup(flat: true, key: const Key('group-app'), title: '앱', children: _appRows(1)),
@@ -376,6 +382,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
       mark: SettingsGlyph.appearance,
       title: '외형',
       subtitle: '${phoneModes.firstWhere((m) => m.$1 == mode).$3} · 색 · 날씨',
+    ),
+  );
+
+  /// 데스크톱 「화면」 묶음의 「터미널」 — 폰에선 칸 아래 키 줄을 고른다.
+  Widget _terminalRow() => ValueListenableBuilder<KeyBarLayout>(
+    valueListenable: keyBarLayout,
+    builder: (context, layout, _) => _pageRow(
+      _Page.terminal,
+      key: 'settings-terminal',
+      tone: 0,
+      icon: Icons.terminal_rounded,
+      title: '터미널',
+      subtitle: '키 줄 · 보이는 키 ${layout.shown.length}개',
     ),
   );
 

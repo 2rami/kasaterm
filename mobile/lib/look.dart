@@ -116,6 +116,16 @@ abstract final class Look {
   /// 찾기 판의 최대 폭 — 아이패드에서 화면 끝까지 늘지 않게.
   static const paletteMaxW = 560.0;
 
+  /// 눕힌 폰 — 이보다 낮은 가로 화면은 터미널 입력칸과 키 줄을 한 줄에 둔다. 자판이 뜨면 글 볼 높이가
+  /// 서너 줄뿐이라 키 줄 한 줄(56)이 아깝다. 아이패드 가로는 이보다 높아 세로와 같은 두 줄이다.
+  static const flatComposerMaxH = 500.0;
+
+  /// 화면을 돌린 뒤 자판 높이를 다시 볼 때까지 — 엔진이 스스로 높이를 되찾을 틈(시뮬레이터 실측 약 0.7초)을 넉넉히 둔다.
+  static const rotateSettle = Duration(milliseconds: 1500);
+
+  /// 키 줄 설정의 줄마다 앞에 세우는 키 그림 칸 — 가장 넓은 키(⇧tab·pgdn)가 들어간다.
+  static const keyPreviewW = 64.0;
+
   static const fieldGap = 12.0;
 
   /// 대화 보기 입력줄 위, 붙여 두고 아직 안 보낸 사진.

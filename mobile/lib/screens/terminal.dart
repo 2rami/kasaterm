@@ -16,6 +16,7 @@ import '../grid_canvas.dart';
 import '../file_link.dart';
 import '../grid_select.dart';
 import '../hardware_keys.dart';
+import '../key_bar_prefs.dart';
 import '../live_input.dart';
 import '../resume_spot.dart';
 import '../push.dart';
@@ -32,7 +33,9 @@ import '../theme_prefs.dart';
 import '../weather/card.dart';
 import '../weather/scene.dart';
 import 'conversation_view.dart';
+import 'palette.dart';
 import 'pane_info_sheet.dart';
+import 'settings_terminal.dart';
 import 'shell_blocks_view.dart';
 import 'controls.dart';
 
@@ -267,6 +270,12 @@ class _TerminalScreenState extends State<TerminalScreen> {
   /// 뒤로 가는 순간 보던 자리를 적어 둔다 — 그 사이 iOS 가 앱을 거두면 다시 켤 때 여기로 돌아온다.
   late final AppLifecycleListener _lifecycle;
 
+  /// 찾기 판 「이 칸」 묶음에 내놓은 동작을 거두는 손잡이.
+  late final VoidCallback _withdrawCommands;
+
+  Orientation? _orientation;
+  Timer? _rotateCheck;
+
   void _keepSpot() {
     if (widget.server.isClosed) return;
     unawaited(const ResumeSpotStore().save(ResumeSpot(
@@ -296,6 +305,8 @@ class _TerminalScreenState extends State<TerminalScreen> {
     _chatFocus.addListener(_focusMoved);
     _session.connect();
     _startPaneRefresh();
+    unawaited(keyBarLayout.ensureLoaded());
+    _withdrawCommands = offerPaneCommands(widget.pane.viewKey, _paneCommands);
     if (widget.initialShare case final drop?) {
       WidgetsBinding.instance.addPostFrameCallback((_) => unawaited(_takeShare(drop)));
     }
@@ -372,7 +383,80 @@ class _TerminalScreenState extends State<TerminalScreen> {
       a.closed == b.closed;
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final now = MediaQuery.orientationOf(context);
+    final turned = _orientation != null && _orientation != now;
+    _orientation = now;
+    if (!turned) return;
+    _rotateCheck?.cancel();
+    _rotateCheck = Timer(Look.rotateSettle, _reshowKeyboard);
+  }
+
+  /// 자판을 띄운 채 폰을 돌리면 iOS 엔진이 자판 높이를 0 으로 내렸다가 다음 자판 알림에 되찾는데(시뮬레이터 약
+  /// 0.7초), 실기 가로에선 되찾지 못하고 0 에 남았다(flutter/engine#37719 가 남긴 틈) — 화면이 자판 뒤까지 깔려
+  /// 입력줄·키 줄이 가린다. 돌리고 [Look.rotateSettle] 뒤에도 0 이면 입력칸 초점을 놓았다 다시 잡아 새 높이를 받는다.
+  /// 쓰던 글은 칸에 남는다.
+  void _reshowKeyboard() {
+    if (!mounted) return;
+    final media = MediaQuery.of(context);
+    final field = _inputFocus.hasFocus ? _inputFocus : (_chatFocus.hasFocus ? _chatFocus : null);
+    if (field == null || !keyboardLostOnTurn(screen: media.size, focused: true, inset: media.viewInsets.bottom)) {
+      return;
+    }
+    // 입력 연결을 닫았다 다시 여는 정식 길로 — 채널에 hide·show 를 바로 보내면 iOS 자판이 다시 안 올라온다.
+    field.unfocus();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) field.requestFocus();
+    });
+  }
+
+  /// 찾기 판 맨 앞 「이 칸」 묶음 — 이 화면에만 있는 동작. 닫기·옆에 추가 같은 칸 메뉴 동작은 허브가 붙인다.
+  List<PaletteItem> _paneCommands() {
+    if (!mounted) return const [];
+    final pane = _pane;
+    final second = _hasSecond(pane);
+    final chat = second && _facing.value == PaneView.chat;
+    final blocks = _canBlocks(pane);
+    return [
+      if (second)
+        PaletteItem(
+          group: PaletteGroup.pane,
+          title: chat ? '터미널로 보기' : blocks ? '명령으로 보기' : '대화로 보기',
+          icon: chat ? Icons.terminal : blocks ? Icons.view_agenda_outlined : Icons.forum_outlined,
+          keywords: '보기 바꾸기 터미널 대화 명령',
+          run: () => _choose(chat ? PaneView.terminal : PaneView.chat),
+        ),
+      if (chat && _canChat(pane))
+        PaletteItem(
+          group: PaletteGroup.pane,
+          title: '칸 정보',
+          icon: Icons.info_outline,
+          keywords: '지금 내 프롬프트',
+          run: () => _showInfo(_pane),
+        ),
+      if (!chat)
+        PaletteItem(
+          group: PaletteGroup.pane,
+          title: _live ? '적어 두고 한 번에 보내기' : '바로 치기',
+          icon: _live ? Icons.edit_note : Icons.keyboard_alt_outlined,
+          keywords: '입력 방식',
+          run: _toggleLive,
+        ),
+      PaletteItem(
+        group: PaletteGroup.pane,
+        title: '키 줄 바꾸기',
+        icon: Icons.tune,
+        keywords: '키 단추 순서 숨기기 설정 터미널',
+        run: () => openTerminalSettings(context),
+      ),
+    ];
+  }
+
+  @override
   void dispose() {
+    _withdrawCommands();
+    _rotateCheck?.cancel();
     _lifecycle.dispose();
     // 닫고 나간 화면으로 다시 끌려오지 않게.
     unawaited(const ResumeSpotStore().clear());
@@ -1022,50 +1106,61 @@ class _TerminalScreenState extends State<TerminalScreen> {
     },
   );
 
+  /// 키 줄과 그 아래 입력줄. 눕힌 폰은 둘을 한 줄에 — 입력칸 왼쪽, 키 줄 오른쪽(design.md 「터미널」).
   Widget _terminalComposer(
     TermSession s,
     Pane pane, {
     required bool autofocus,
-  }) => Column(
-    mainAxisSize: MainAxisSize.min,
-    children: [
-      Row(
+  }) {
+    final flat = flatComposer(MediaQuery.sizeOf(context));
+    final keys = AbsorbPointer(
+      absorbing: _attaching,
+      child: _KeyBar(
+        session: s,
+        ctrl: _ctrl,
+        onCtrl: () => setState(() => _ctrl = !_ctrl),
+        onKey: _toBottom,
+        onSubmit: () => setState(_clearPending),
+        onPalette: () => unawaited(showPalette(context, paneId: widget.pane.viewKey)),
+      ),
+    );
+    final padding = flat ? const EdgeInsets.only(left: 8) : const EdgeInsets.fromLTRB(8, 0, 8, 8);
+    final field = _live
+        ? _LiveBar(
+            controller: _input,
+            focusNode: _inputFocus,
+            enabled: s.canSend && !_attaching,
+            autofocus: autofocus,
+            padding: padding,
+            onChanged: _onLiveChanged,
+            onSubmit: _liveSubmit,
+            onDraft: _toggleLive,
+          )
+        : _ReplyBar(
+            controller: _input,
+            focusNode: _inputFocus,
+            enabled: s.state != TermState.gone && !_sending && !_attaching,
+            padding: padding,
+            onSend: () => _send(_input, _inputFocus),
+            onLive: _toggleLive,
+          );
+    if (flat) {
+      return Row(
         children: [
           _photoButton(s, pane),
-          Expanded(
-            child: AbsorbPointer(
-              absorbing: _attaching,
-              child: _KeyBar(
-                session: s,
-                ctrl: _ctrl,
-                onCtrl: () => setState(() => _ctrl = !_ctrl),
-                onKey: _toBottom,
-                onSubmit: () => setState(_clearPending),
-              ),
-            ),
-          ),
+          Expanded(flex: 2, child: field),
+          Expanded(flex: 3, child: keys),
         ],
-      ),
-      if (_live)
-        _LiveBar(
-          controller: _input,
-          focusNode: _inputFocus,
-          enabled: s.canSend && !_attaching,
-          autofocus: autofocus,
-          onChanged: _onLiveChanged,
-          onSubmit: _liveSubmit,
-          onDraft: _toggleLive,
-        )
-      else
-        _ReplyBar(
-          controller: _input,
-          focusNode: _inputFocus,
-          enabled: s.state != TermState.gone && !_sending && !_attaching,
-          onSend: () => _send(_input, _inputFocus),
-          onLive: _toggleLive,
-        ),
-    ],
-  );
+      );
+    }
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Row(children: [_photoButton(s, pane), Expanded(child: keys)]),
+        field,
+      ],
+    );
+  }
 
   /// 붙인 것은 원본 입력상자에 `[Image #N]`·경로로 이미 들어가 있고 하나만 골라 지울 길이 없다 — 상자를 비우고(^E^U)
   /// 남은 것을 다시 넣는다. 대화 보기의 글은 폰 입력칸에 있으니 상자에는 붙인 것뿐이다.
@@ -1333,6 +1428,7 @@ class _NoteBar extends StatelessWidget {
   }
 }
 
+/// 터미널 키 줄 — 보이는 키와 차례는 설정 「터미널 → 키 줄」(`keyBarLayout`)을 따른다.
 class _KeyBar extends StatelessWidget {
   const _KeyBar({
     required this.session,
@@ -1340,6 +1436,7 @@ class _KeyBar extends StatelessWidget {
     required this.onCtrl,
     required this.onKey,
     required this.onSubmit,
+    required this.onPalette,
   });
 
   final TermSession session;
@@ -1349,41 +1446,59 @@ class _KeyBar extends StatelessWidget {
   /// 키를 보낸 뒤 — 화면을 맨 아래로.
   final VoidCallback onKey;
   final VoidCallback onSubmit;
+  final VoidCallback onPalette;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ValueListenableBuilder<KeyBarLayout>(
+    valueListenable: keyBarLayout,
+    builder: (context, layout, _) => KeyRow(
+      keys: [
+        for (final key in layout.shown)
+          KeyChip(
+            label: key.label,
+            icon: key.icon,
+            semanticLabel: key.title,
+            selected: key == TermKey.ctrl && ctrl,
+            onTap: _action(key),
+          ),
+      ],
+    ),
+  );
+
+  VoidCallback _action(TermKey key) {
     final s = session;
     VoidCallback tap(void Function() send) => () {
       if (!s.canSend) return;
       send();
       onKey();
     };
-    final keys = <Widget>[
-      KeyChip(label: 'esc', onTap: tap(() => s.sendText('\x1b'))),
-      KeyChip(label: 'tab', onTap: tap(() => s.sendText('\t'))),
-      KeyChip(label: 'ctrl', selected: ctrl, onTap: onCtrl),
-      KeyChip(label: '^C', onTap: tap(() => s.ctrl('c'))),
-      KeyChip(icon: Icons.keyboard_arrow_left, onTap: tap(() => s.arrow('D'))),
-      KeyChip(icon: Icons.keyboard_arrow_down, onTap: tap(() => s.arrow('B'))),
-      KeyChip(icon: Icons.keyboard_arrow_up, onTap: tap(() => s.arrow('A'))),
-      KeyChip(icon: Icons.keyboard_arrow_right, onTap: tap(() => s.arrow('C'))),
-      KeyChip(
-        icon: Icons.backspace_outlined,
-        onTap: tap(() => s.sendText('\x7f')),
-      ),
+    return switch (key) {
+      TermKey.palette => onPalette,
+      TermKey.esc => tap(() => s.sendText('\x1b')),
+      TermKey.tab => tap(() => s.sendText('\t')),
+      TermKey.ctrl => onCtrl,
+      TermKey.interrupt => tap(() => s.ctrl('c')),
+      TermKey.left => tap(() => s.arrow('D')),
+      TermKey.down => tap(() => s.arrow('B')),
+      TermKey.up => tap(() => s.arrow('A')),
+      TermKey.right => tap(() => s.arrow('C')),
+      TermKey.backspace => tap(() => s.sendText('\x7f')),
       // 줄바꿈 — 데스크톱의 Shift+Enter 와 같은 바이트(LF). claude·codex 둘 다
       // CR 은 제출, 맨 LF 는 줄바꿈으로 읽는다. 폰 자판엔 Shift+Enter 가 없어
       // 여러 줄 프롬프트를 칠 길이 없었다(2026-09-17 지적).
-      KeyChip(label: '⇧↵', onTap: tap(() => s.sendText('\n'))),
-      KeyChip(
-        icon: Icons.keyboard_return,
-        onTap: tap(() {
-          s.sendText('\r');
-          onSubmit();
-        }),
-      ),
-    ];
-    return KeyRow(keys: keys);
+      TermKey.newline => tap(() => s.sendText('\n')),
+      TermKey.enter => tap(() {
+        s.sendText('\r');
+        onSubmit();
+      }),
+      TermKey.backTab => tap(() => s.sendText('\x1b[Z')),
+      // 화살표처럼 응용 커서 모드면 SS3 — 하드웨어 Home/End 와 같은 줄을 앱이 다르게 읽지 않게.
+      TermKey.home => tap(() => s.arrow('H')),
+      TermKey.end => tap(() => s.arrow('F')),
+      TermKey.pageUp => tap(() => s.sendText('\x1b[5~')),
+      TermKey.pageDown => tap(() => s.sendText('\x1b[6~')),
+      TermKey.delete => tap(() => s.sendText('\x1b[3~')),
+    };
   }
 }
 
@@ -1392,6 +1507,7 @@ class _ReplyBar extends StatelessWidget {
     required this.controller,
     required this.focusNode,
     required this.enabled,
+    required this.padding,
     required this.onSend,
     required this.onLive,
   });
@@ -1399,6 +1515,7 @@ class _ReplyBar extends StatelessWidget {
   final TextEditingController controller;
   final FocusNode focusNode;
   final bool enabled;
+  final EdgeInsets padding;
   final VoidCallback onSend;
 
   /// 바로 치기로 돌아가기.
@@ -1406,7 +1523,7 @@ class _ReplyBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+    padding: padding,
     child: Row(
       children: [
         IconButton(
@@ -1452,6 +1569,7 @@ class _LiveBar extends StatelessWidget {
     required this.focusNode,
     required this.enabled,
     required this.autofocus,
+    required this.padding,
     required this.onChanged,
     required this.onSubmit,
     required this.onDraft,
@@ -1460,6 +1578,7 @@ class _LiveBar extends StatelessWidget {
   final TextEditingController controller;
   final FocusNode focusNode;
   final bool enabled;
+  final EdgeInsets padding;
 
   /// 열 때 대화 쪽이면 끈다 — 숨은 칸이 초점을 잡아 자판이 뜨면 안 된다.
   final bool autofocus;
@@ -1473,7 +1592,7 @@ class _LiveBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+      padding: padding,
       child: Row(
         children: [
           IconButton(
@@ -1544,3 +1663,12 @@ class _StudentFrame extends StatelessWidget {
     );
   }
 }
+
+/// 눕힌 폰인가 — 입력칸과 키 줄을 한 줄에 둔다. 아이패드 가로는 높아서 세로와 같은 두 줄이다.
+bool flatComposer(Size screen) =>
+    screen.width > screen.height && screen.height < Look.flatComposerMaxH;
+
+/// 돌린 뒤에도 자판 높이가 0 인데 입력칸이 초점을 쥐고 있나(폰만). 아이패드는 하드웨어 자판·자판 숨김 단추로
+/// 초점을 쥔 채 높이가 0 일 수 있어 건드리지 않는다.
+bool keyboardLostOnTurn({required Size screen, required bool focused, required double inset}) =>
+    focused && inset == 0 && screen.shortestSide < Look.flatComposerMaxH;

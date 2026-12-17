@@ -842,6 +842,7 @@ class KeyChip extends StatelessWidget {
     this.icon,
     required this.onTap,
     this.selected = false,
+    this.semanticLabel,
   });
 
   final String? label;
@@ -849,12 +850,15 @@ class KeyChip extends StatelessWidget {
   final VoidCallback onTap;
   final bool selected;
 
+  /// 읽어 주는 이름 — 아이콘 키(화살표·지우기)는 그림뿐이라 이게 없으면 이름 없는 단추가 된다.
+  final String? semanticLabel;
+
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     // 쌍둥이 결 — 테 없이 톤 채움, 켜진 ctrl 은 강조 물·글자.
     final ink = selected ? scheme.primary : scheme.onSurface;
-    return Material(
+    final chip = Material(
       color: selected ? scheme.primary.withValues(alpha: 0.18) : scheme.surfaceContainerHigh,
       shape: RoundedRectangleBorder(borderRadius: Look.corners),
       child: InkWell(
@@ -876,6 +880,16 @@ class KeyChip extends StatelessWidget {
                 ),
         ),
       ),
+    );
+    final name = semanticLabel;
+    if (name == null) return chip;
+    return Semantics(
+      label: name,
+      button: true,
+      selected: selected,
+      onTap: onTap,
+      excludeSemantics: true,
+      child: chip,
     );
   }
 }
