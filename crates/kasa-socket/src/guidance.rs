@@ -57,7 +57,7 @@ mod tests {
             assert!(description.contains(rule), "{rule}");
         }
         assert!(description.len() <= 1024, "{}", description.len());
-        for rule in ["상태 보고·확인·감사에는 답장하지 않고", "유동적으로 조절", "완료된 직접 소환 칸은 정리", "사용자에게 직접 질문"] {
+        for rule in ["상태 보고·확인·감사에는 답장하지 않고", "받은 일은 직접 한다", "다시 소환하지 않는다", "완료된 직접 소환 칸은 정리", "사용자에게 직접 질문"] {
             assert!(description.contains(rule), "{rule}");
         }
         let collab = super::topic("collab").unwrap().text;
