@@ -19,14 +19,15 @@ macro_rules! hook {
 }
 
 /// 묶는 훅. 보드 상태에 필요한 것(대화 기록 묶기·턴·승인 대기·도구 진행)과 협업 가드(남이 잡은
-/// 파일 덮어쓰기 막기)다.
-const HOOKS: [(&str, &[u8]); 6] = [
+/// 파일 덮어쓰기 막기, 옆 칸까지 끄는 pkill 막기)다.
+const HOOKS: [(&str, &[u8]); 7] = [
     hook!("kasaterm-bind-transcript.sh"),
     hook!("kasaterm-turn.sh"),
     hook!("kasaterm-notify-attention.sh"),
     hook!("kasaterm-agent-status.sh"),
     hook!("kasaterm-stop-drain.sh"),
     hook!("kasaterm-conflict-guard.py"),
+    hook!("kasaterm-kill-guard.py"),
 ];
 
 /// `dir/hooks/` 에 훅을 풀고 `dir/claude-hooks-settings.json` 을 쓴다. 설정 파일 경로를 돌려준다.
@@ -55,6 +56,7 @@ pub fn install(dir: &Path) -> Result<PathBuf> {
             "SessionStart": [{ "hooks": [cmd("kasaterm-bind-transcript.sh", 5000)] }],
             "PreToolUse": [
                 { "matcher": "Edit|Write|MultiEdit", "hooks": [cmd("kasaterm-conflict-guard.py", 5000)] },
+                { "matcher": "Bash", "hooks": [cmd("kasaterm-kill-guard.py", 5)] },
                 { "hooks": [cmd("kasaterm-agent-status.sh", 5)] }
             ],
             "PostToolUse": [{ "hooks": [cmd("kasaterm-agent-status.sh", 5)] }],
@@ -110,6 +112,7 @@ mod tests {
         let text = std::fs::read_to_string(&settings).unwrap();
         assert!(text.contains("kasaterm-turn.sh\\\" start"));
         assert!(dir.join("hooks/kasaterm-bind-transcript.sh").exists());
+        assert!(text.contains("kasaterm-kill-guard.py") && dir.join("hooks/kasaterm-kill-guard.py").exists());
         #[cfg(unix)]
         {
             super::write_claude_wrapper(&dir, &settings).unwrap();

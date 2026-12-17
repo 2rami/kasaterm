@@ -11,6 +11,7 @@ GUI 없는 호스트는 `crates/kasa-collab/src/hooks.rs`에서 별도로 구성
 | `kasaterm-bind-transcript.sh` | SessionStart: 대화·학생 신원 연동 |
 | `kasaterm-conflict-guard.py` | Edit/Write/MultiEdit 전: 동시 편집과 미커밋 파일 소유 보호 |
 | `kasaterm-closed-pane-guard.py` | 도구 호출·프롬프트 제출 전: 닫힌 칸 작업 거부 |
+| `kasaterm-kill-guard.py` | Bash 전(macOS): 패턴 뒤에 옵션을 단 `pkill`·`pgrep` 거부 — 옆 칸 claude 까지 끈다 |
 | `kasaterm-agent-status.sh` | 도구 전후·Stop: 진행 상태 기록 |
 | `kasaterm-turn.sh` | 프롬프트·Stop·PreCompact: 턴·압축 경계 기록 |
 | `kasaterm-notify-attention.sh` | Notification: 승인·질문·입력 대기 알림 |
