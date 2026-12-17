@@ -1473,6 +1473,10 @@ enum CloseWhy {
 struct ConfirmClose {
     why: CloseWhy,
     action: PendingClose,
+    /// 닫기를 시작한 칸 탭 — 칸에서 Cmd+W 를 눌러 방째 닫게 될 때 말풍선을 사이드바 방 머리가 아니라 누른 그 탭에 붙인다.
+    origin: Option<(String, usize)>,
+    /// 방향키로 옮긴 단추. 없으면 `default_button`.
+    focus: Option<ConfirmBtn>,
 }
 
 /// Buttons in the confirm-close modal. A busy dialog shows 취소/닫기; an

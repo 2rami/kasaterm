@@ -69,7 +69,8 @@ const GO_GAP: f32 = 4.0;
 const TAIL: f32 = 7.0;
 const BUBBLE_GAP: f32 = 2.0;
 const BUBBLE_MIN_W: f32 = 248.0;
-const BUBBLE_MAX_W: f32 = 340.0;
+/// 설명 줄(원본 기기 이름·파일 이름)이 들어오면 길어지니 가운데 카드의 최소 폭까지는 넓힌다.
+const BUBBLE_MAX_W: f32 = 420.0;
 /// 말풍선 뒤는 살짝만 어둡게 — 닫으려는 줄과 그 둘레가 그대로 보여야 무엇을 닫는지 안다.
 const BUBBLE_DIM: u8 = 0x1A;
 

@@ -4916,7 +4916,7 @@ impl ApplicationHandler<UserEvent> for App {
                         {
                             self.confirm_dialog_pick(btn, event_loop);
                             window.request_redraw();
-                        } else if self.confirm_close.as_ref().is_some_and(|dlg| self.close_anchor(&dlg.action).is_some()) {
+                        } else if self.confirm_close.as_ref().is_some_and(|dlg| self.close_anchor(dlg).is_some()) {
                             // 말풍선은 옅은 덮개라 뒤가 보인다 — 바깥을 누르면 접고, 그 누름은 뒤로 새지 않는다.
                             self.confirm_dialog_pick(ConfirmBtn::Cancel, event_loop);
                             window.request_redraw();
@@ -6765,13 +6765,25 @@ impl ApplicationHandler<UserEvent> for App {
                 if self.confirm_close.is_some() {
                     if self.close_confirmation_terminal().is_none() && matches!(event.state, ElementState::Pressed) {
                         use winit::keyboard::{Key, NamedKey};
-                        let go = crate::mirror_close::default_button(&self.confirm_close.as_ref().unwrap().why);
+                        let go = crate::mirror_close::focused_button(self.confirm_close.as_ref().unwrap());
                         match event.logical_key {
                             Key::Named(NamedKey::Enter) => {
                                 self.confirm_dialog_pick(go, event_loop);
                             }
                             Key::Named(NamedKey::Escape) => {
                                 self.confirm_dialog_pick(ConfirmBtn::Cancel, event_loop);
+                            }
+                            Key::Named(key @ (NamedKey::ArrowLeft | NamedKey::ArrowRight | NamedKey::Tab)) => {
+                                let shift = self.modifiers.shift_key();
+                                let (step, wrap) = match key {
+                                    NamedKey::ArrowLeft => (-1, false),
+                                    NamedKey::ArrowRight => (1, false),
+                                    _ => (if shift { -1 } else { 1 }, true),
+                                };
+                                if let Some(dialog) = self.confirm_close.as_mut() {
+                                    crate::mirror_close::step_focus(dialog, step, wrap);
+                                }
+                                self.chrome_dirty = true;
                             }
                             _ => {}
                         }

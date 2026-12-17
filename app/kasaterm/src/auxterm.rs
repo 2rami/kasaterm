@@ -804,7 +804,7 @@ impl App {
         self.image_preview.paint(t.window.id(), &mut t.gpu, (w, h), t.cursor_px);
         self.media_preview.paint(t.window.id(), &mut t.gpu, (w, h), t.cursor_px);
         t.close_hits = confirmation.as_ref().map_or_else(Vec::new, |dlg| {
-            crate::mirror_close::paint_confirmation(&mut t.gpu, dlg, (w, h), t.cursor_px, None)
+            crate::mirror_close::paint_confirmation(&mut t.gpu, dlg, (w, h), t.cursor_px, crate::mirror_close::aux_close_anchor(dlg, &t.tabs_out.tab_hits))
         });
         if confirmation.is_some() {
             t.gpu.icon_tooltips.begin_frame();
@@ -849,8 +849,22 @@ impl App {
                 WindowEvent::KeyboardInput { event, .. } if event.state.is_pressed() && !event.repeat => {
                     match event.logical_key {
                         Key::Named(NamedKey::Enter) => self.confirm_close.as_ref()
-                            .map(|dlg| crate::mirror_close::default_button(&dlg.why)),
+                            .map(crate::mirror_close::focused_button),
                         Key::Named(NamedKey::Escape) => Some(crate::ConfirmBtn::Cancel),
+                        Key::Named(key @ (NamedKey::ArrowLeft | NamedKey::ArrowRight | NamedKey::Tab)) => {
+                            let (step, wrap) = match key {
+                                NamedKey::ArrowLeft => (-1, false),
+                                NamedKey::ArrowRight => (1, false),
+                                _ => (if self.modifiers.shift_key() { -1 } else { 1 }, true),
+                            };
+                            if let Some(dialog) = self.confirm_close.as_mut() {
+                                crate::mirror_close::step_focus(dialog, step, wrap);
+                            }
+                            if let Some(terminal) = self.aux.terminals.get_mut(idx) {
+                                terminal.redraw();
+                            }
+                            None
+                        }
                         _ => None,
                     }
                 }

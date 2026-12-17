@@ -45,28 +45,74 @@ pub(crate) type ConfirmationHits = Vec<(ConfirmBtn, (f32, f32, f32, f32))>;
 const ROOM_HEAD: f32 = 54.0;
 
 impl App {
-    /// 닫기 확인 말풍선이 붙을 자리 — 방이면 사이드바 방 머리, 탭·칸이면 칸 머리의 그 탭(없으면 사이드바의
-    /// 그 칸 줄, 방이 접혔으면 방 머리). 앱 종료처럼 가리킬 것이 없거나 아무것도 안 보이면 가운데 카드다.
-    pub(crate) fn close_anchor(&self, action: &PendingClose) -> Option<(f32, f32, f32, f32)> {
+    /// 닫기 확인 말풍선이 붙을 자리 — 칸에서 시작한 닫기는 그 칸, 방이면 사이드바 방 머리, 탭·칸이면 그 칸
+    /// (없으면 사이드바의 그 칸 줄, 방이 접혔으면 방 머리). 앱 종료처럼 가리킬 것이 없거나 아무것도 안 보이면 가운데 카드다.
+    pub(crate) fn close_anchor(&self, dialog: &ConfirmClose) -> Option<(f32, f32, f32, f32)> {
         let room = |i: usize| {
             self.window_tab_rects.iter().find(|(w, _)| *w == i).map(|&(_, (x, y, w, h))| (x, y, w, h.min(ROOM_HEAD)))
         };
-        let (pane, tab) = match action {
+        if let Some(at) = dialog.origin.as_ref().and_then(|(pane, idx)| self.pane_anchor(pane, Some(*idx))) {
+            return Some(at);
+        }
+        let (pane, tab) = match &dialog.action {
             PendingClose::Session(i) => return room(*i),
             PendingClose::Tab { pane, idx } => (pane, Some(*idx)),
             PendingClose::Pane { pane } => (pane, None),
             _ => return None,
         };
-        let header = self.pane_tab_rects.iter().filter(|(id, _, _)| id == pane);
-        let header = match tab {
-            Some(idx) => header.clone().find(|(_, i, _)| *i == idx).or_else(|| header.clone().next()),
-            None => header.clone().next(),
-        };
-        header
-            .map(|(_, _, r)| *r)
+        self.pane_anchor(pane, tab)
             .or_else(|| self.sidebar_row_rects.iter().find(|(_, id, _)| id == pane).map(|(_, _, r)| *r))
             .or_else(|| self.window_of_pane(pane).and_then(room))
     }
+
+    /// 칸 머리의 그 탭. 탭이 하나라 칸 머리가 없으면 그 칸 윗변 — 말풍선이 칸 위쪽 가운데에서 내려온다.
+    fn pane_anchor(&self, pane: &str, tab: Option<usize>) -> Option<(f32, f32, f32, f32)> {
+        tab_at(&self.pane_tab_rects, pane, tab).or_else(|| {
+            let ws = self.ws.lock().unwrap();
+            self.effective_leaf_rects(&ws).into_iter().find(|(id, _)| id == pane).map(|(_, card)| (card.x, card.y, card.w, 0.0))
+        })
+    }
+}
+
+/// 칸 머리에서 그 탭(`tab` 이 없거나 안 보이면 그 칸의 첫 탭)의 자리.
+fn tab_at(tabs: &[(String, usize, (f32, f32, f32, f32))], pane: &str, tab: Option<usize>) -> Option<(f32, f32, f32, f32)> {
+    let mut of_pane = tabs.iter().filter(|(id, _, _)| id == pane);
+    let first = of_pane.clone().next();
+    tab.and_then(|idx| of_pane.find(|(_, i, _)| *i == idx)).or(first).map(|(_, _, r)| *r)
+}
+
+/// 별도 터미널 창의 말풍선 자리 — 그 창 탭 띠의 탭. 탭 띠가 없으면 가운데 카드다.
+pub(crate) fn aux_close_anchor(dialog: &ConfirmClose, tabs: &[(usize, (f32, f32, f32, f32))]) -> Option<(f32, f32, f32, f32)> {
+    let idx = match &dialog.action {
+        PendingClose::Tab { idx, .. } => Some(*idx),
+        _ => dialog.origin.as_ref().map(|(_, idx)| *idx),
+    };
+    idx.and_then(|idx| tabs.iter().find(|(i, _)| *i == idx)).or(tabs.first()).map(|(_, r)| *r)
+}
+
+/// 왼쪽부터 놓인 단추. 그릴 때는 오른쪽부터 놓으니 뒤집어 넘긴다.
+fn button_list(dialog: &ConfirmClose) -> Vec<(&'static str, ConfirmBtn)> {
+    let cancel = ("취소", ConfirmBtn::Cancel);
+    match &dialog.why {
+        CloseWhy::Mirror { closing: true, .. } => Vec::new(),
+        CloseWhy::Mirror { error: Some(_), .. } => vec![cancel, ("다시 시도", ConfirmBtn::Close)],
+        CloseWhy::Dirty(_) => vec![cancel, ("저장 안 함", ConfirmBtn::Close), ("저장", ConfirmBtn::Save)],
+        _ => vec![cancel, (close_label(&dialog.action), ConfirmBtn::Close)],
+    }
+}
+
+/// Enter 가 누를 단추 — 방향키로 옮겼으면 그것, 아니면 기본.
+pub(crate) fn focused_button(dialog: &ConfirmClose) -> ConfirmBtn {
+    dialog.focus.unwrap_or_else(|| default_button(&dialog.why))
+}
+
+/// 단추 포커스를 `step` 칸 옮긴다. ←→ 는 끝에서 멈추고 Tab 은 돈다.
+pub(crate) fn step_focus(dialog: &mut ConfirmClose, step: isize, wrap: bool) {
+    let order: Vec<ConfirmBtn> = button_list(dialog).into_iter().map(|(_, button)| button).collect();
+    let Some(at) = order.iter().position(|button| *button == focused_button(dialog)) else { return };
+    let n = order.len() as isize;
+    let next = if wrap { (at as isize + step).rem_euclid(n) } else { (at as isize + step).clamp(0, n - 1) };
+    dialog.focus = Some(order[next as usize]);
 }
 
 pub(crate) fn paint_confirmation(
@@ -78,23 +124,11 @@ pub(crate) fn paint_confirmation(
 ) -> ConfirmationHits {
     let dirty = matches!(dlg.why, crate::CloseWhy::Dirty(_));
     let mirror = matches!(dlg.why, crate::CloseWhy::Mirror { .. });
-    let retry = matches!(dlg.why, crate::CloseWhy::Mirror { error: Some(_), .. });
-    let mirror_closing = matches!(dlg.why, crate::CloseWhy::Mirror { closing: true, .. });
     let (title, subtitle) = confirmation_text(dlg);
-    let close = (if retry { "다시 시도" } else { close_label(&dlg.action) }, ConfirmBtn::Close);
-    let cancel = ("취소", ConfirmBtn::Cancel);
-    let dirty_buttons = [("저장", ConfirmBtn::Save), ("저장 안 함", ConfirmBtn::Close), cancel];
-    let close_buttons = [close, cancel];
-    let buttons: &[(&str, ConfirmBtn)] = if mirror_closing {
-        &[]
-    } else if dirty {
-        &dirty_buttons
-    } else {
-        &close_buttons
-    };
-    let buttons: Vec<(&str, ConfirmBtn, crate::native_controls::Style)> = buttons
-        .iter()
-        .map(|&(label, button)| {
+    let buttons: Vec<(&str, ConfirmBtn, crate::native_controls::Style)> = button_list(dlg)
+        .into_iter()
+        .rev()
+        .map(|(label, button)| {
             let style = crate::native_controls::Style {
                 primary: button == ConfirmBtn::Save,
                 danger: button == ConfirmBtn::Close,
@@ -126,7 +160,7 @@ pub(crate) fn paint_confirmation(
         rows: &rows,
         lines: &lines,
         buttons: &buttons,
-        focus: Some(default_button(&dlg.why)),
+        focus: Some(focused_button(dlg)),
         min_w: if dirty || mirror { 420.0 } else { 360.0 },
     };
     match anchor {
@@ -431,6 +465,8 @@ impl App {
             self.raise_confirm(ConfirmClose {
                 why: CloseWhy::Mirror { targets, mode: CloseMode::Confirmed, closing: false, error: None },
                 action: action.clone(),
+                origin: None,
+                focus: None,
             });
         }
         true
@@ -457,6 +493,8 @@ impl App {
         self.raise_confirm(ConfirmClose {
             why: CloseWhy::Mirror { targets: targets.clone(), mode, closing: true, error: None },
             action: action.clone(),
+            origin: None,
+            focus: None,
         });
         let proxy = self.proxy.clone();
         std::thread::spawn(move || {
@@ -473,6 +511,8 @@ impl App {
             if self.mirror_close_targets(&action) == targets && self.local_close_scope(&action, &targets) == scope {
                 self.raise_confirm(ConfirmClose {
                     why: CloseWhy::Mirror { targets, mode: CloseMode::Confirmed, closing: false, error: None }, action,
+                    origin: None,
+                    focus: None,
                 });
             } else {
                 self.confirm_close = None;
@@ -493,6 +533,8 @@ impl App {
                 self.raise_confirm(ConfirmClose {
                     why: CloseWhy::Mirror { targets, mode, closing: false, error: Some(error) },
                     action,
+                    origin: None,
+                    focus: None,
                 });
             }
             CloseEffect::Local => {
@@ -525,6 +567,50 @@ impl App {
 mod tests {
     use super::*;
     use std::io::{Read, Write};
+
+    #[test]
+    fn arrows_walk_the_buttons_and_stop_at_the_ends() {
+        let mut busy = ConfirmClose {
+            why: CloseWhy::Busy(vec![crate::close_reason::CloseReason::running("job")]),
+            action: PendingClose::Pane { pane: "%0".into() },
+            origin: None,
+            focus: None,
+        };
+        let walk = |dialog: &mut ConfirmClose, step, wrap| {
+            step_focus(dialog, step, wrap);
+            focused_button(dialog)
+        };
+        assert!(focused_button(&busy) == ConfirmBtn::Cancel);
+        assert!(walk(&mut busy, 1, false) == ConfirmBtn::Close);
+        assert!(walk(&mut busy, 1, false) == ConfirmBtn::Close, "arrows stop at the last button");
+        assert!(walk(&mut busy, 1, true) == ConfirmBtn::Cancel, "tab wraps around");
+        let mut dirty = ConfirmClose { why: CloseWhy::Dirty(vec![]), focus: None, ..busy.clone() };
+        assert!(focused_button(&dirty) == ConfirmBtn::Save);
+        assert!(walk(&mut dirty, -1, false) == ConfirmBtn::Close);
+        assert!(walk(&mut dirty, -1, false) == ConfirmBtn::Cancel);
+        assert!(walk(&mut dirty, -1, false) == ConfirmBtn::Cancel);
+    }
+
+    #[test]
+    fn a_close_points_at_its_own_tab_or_the_pane_s_first() {
+        let tabs = vec![
+            ("%1".to_string(), 0, (300.0, 40.0, 90.0, 26.0)),
+            ("%1".to_string(), 1, (392.0, 40.0, 90.0, 26.0)),
+            ("%2".to_string(), 0, (600.0, 40.0, 90.0, 26.0)),
+        ];
+        assert_eq!(tab_at(&tabs, "%1", Some(1)), Some((392.0, 40.0, 90.0, 26.0)));
+        assert_eq!(tab_at(&tabs, "%1", Some(7)), Some((300.0, 40.0, 90.0, 26.0)), "a scrolled-off tab falls back to the pane's first");
+        assert_eq!(tab_at(&tabs, "%3", None), None);
+        let last = ConfirmClose {
+            why: CloseWhy::LastPane,
+            action: PendingClose::Session(2),
+            origin: Some(("%9".into(), 1)),
+            focus: None,
+        };
+        let strip = [(0, (10.0, 30.0, 80.0, 26.0)), (1, (92.0, 30.0, 80.0, 26.0))];
+        assert_eq!(aux_close_anchor(&last, &strip), Some((92.0, 30.0, 80.0, 26.0)));
+        assert_eq!(aux_close_anchor(&last, &[]), None, "no tab strip keeps the centred card");
+    }
 
     #[test]
     fn tab_pane_and_complete_room_have_distinct_close_scopes() {

@@ -3098,20 +3098,23 @@ impl App {
                 // 이 방의 마지막 pane. 방이 여럿이면 **방을 닫는 것**으로 잇는다 —
                 // 전에는 여기서 그냥 return 이라 Cmd+W 가 죽은 키였다(사용자).
                 // 방이 하나뿐이면 그건 앱 종료라 OS 닫기 버튼에 맡기고 no-op.
+                let origin = (pane.to_string(), idx);
                 let Some(idx) = owner else { return };
                 if self.user_room_count() <= 1 {
                     return;
                 }
                 let action = PendingClose::Session(idx);
                 // 바쁨·미저장이 있으면 그쪽 대화가 무엇을 잃는지까지 말해 주므로 먼저다.
-                if self.guard_dirty(&action) {
-                    return;
+                if !self.guard_dirty(&action) {
+                    let reasons = self.window_busy(idx);
+                    if reasons.is_empty() {
+                        self.raise_confirm(ConfirmClose { why: CloseWhy::LastPane, action, origin: None, focus: None });
+                    } else {
+                        self.open_confirm_close(reasons, action);
+                    }
                 }
-                let reasons = self.window_busy(idx);
-                if reasons.is_empty() {
-                    self.raise_confirm(ConfirmClose { why: CloseWhy::LastPane, action });
-                } else {
-                    self.open_confirm_close(reasons, action);
+                if let Some(dialog) = self.confirm_close.as_mut() {
+                    dialog.origin = Some(origin);
                 }
                 return;
             }
@@ -3196,6 +3199,8 @@ impl App {
         self.raise_confirm(ConfirmClose {
             why: CloseWhy::Busy(reasons),
             action,
+            origin: None,
+            focus: None,
         });
     }
     pub(crate) fn close_confirmation_terminal(&self) -> Option<usize> {
@@ -3323,6 +3328,8 @@ impl App {
         self.raise_confirm(ConfirmClose {
             why: CloseWhy::Dirty(docs),
             action: action.clone(),
+            origin: None,
+            focus: None,
         });
         true
     }

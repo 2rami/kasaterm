@@ -1795,6 +1795,8 @@ impl App {
             }
             self.confirm_close = Some(ConfirmClose {
                 why: CloseWhy::Busy(vec![crate::close_reason::CloseReason::running("verification fixture")]), action: PendingClose::Pane { pane: source.clone() },
+                origin: None,
+                focus: None,
             });
             repaint(self);
             for button in [MouseButton::Right, MouseButton::Middle] {
@@ -1878,6 +1880,8 @@ impl App {
             let confirmation_before = self.confirm_close.take();
             self.confirm_close = Some(ConfirmClose {
                 why: CloseWhy::Busy(vec![crate::close_reason::CloseReason::running("verification fixture")]), action: PendingClose::Pane { pane: source.clone() },
+                origin: None,
+                focus: None,
             });
             repaint(self);
             self.window_event(event_loop, main_window_id, WindowEvent::Ime(winit::event::Ime::Preedit("blocked".into(), None)));

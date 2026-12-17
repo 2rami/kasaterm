@@ -2065,7 +2065,7 @@ impl App {
         let close_confirmation = self.confirm_close.as_ref()
             .filter(|_| self.close_confirmation_terminal().is_none())
             .cloned();
-        let close_anchor = close_confirmation.as_ref().and_then(|dlg| self.close_anchor(&dlg.action));
+        let close_anchor = close_confirmation.as_ref().and_then(|dlg| self.close_anchor(dlg));
         // `g` 대여가 끝난 뒤에 대기 상태로 되쓴다 — 그리는 동안은 `&self` 만 잡는다.
         let mut account_confirm_hits: Vec<(
             crate::session::AccountSwitchBtn,
