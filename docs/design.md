@@ -333,7 +333,17 @@ pub(super) fn appkit_page(s: &Snapshot) -> crate::macos_ui::settings::Page {
   `font_size`·`line_height`·`letter_spacing`·`terminal_ligatures`·`font_render_styles`·`bold_bright_ansi`·`font_synthetic_*`·`font_fallbacks`(넣기·순서)·`cursor_*`·
   `selection_*`·`copy_*`·`option_as_alt`·`clipboard_read`·`external_links`·`trusted_link_schemes`·`default_shell` 이 wgpu 길과 같은 키·값으로 바뀐다.
   「터미널 글꼴」 목록은 리그에서 고를 이름을 몰라 누르지 못했다(같은 팝업 길). 터미널 글꼴이 저장돼 있지 않으면 목록 맨 위에 「시스템 기본」을 골라 둔 채로 보인다 — 되돌리는 동작이 없어 다시 골라도 아무것도 안 한다.
-- AppKit 폼 쪽: 앱 일반·창과 칸·터미널. 껍데기 안 wgpu 쪽: 외형(날씨·앱 하단바)·코딩 에이전트·캐릭터(테마)·계정·연결 기기·알림·피드백.
+- 「알림」(`notifications_appkit.rs`): 에이전트 상태별 줄은 칸마다 따로 켜는 `Toggles`. 부품 열하나(스위치 다섯·막대·여러 개 켜기 넷)를 걸음으로 누르면
+  `notifications` 의 `desktop`·`badge`·`sound`·`volume`·`program`·`include_idle`·`working`·`waiting`·`error`·`done` 이 wgpu 길과 같은 값으로 바뀐다.
+- 「피드백」(`feedback_appkit.rs`): 본문은 `Area`, 보낸 결과는 묶음 아래 글(오류면 빨강). 「보내기」는 시험 막이가 없어 내용이 있으면 실제 서버로 가고
+  사본을 사람 홈에 쓴다 — 리그는 빈 본문으로만 눌러 「무엇이 불편했는지 적어 주세요」를 보고, 본문 걸음 뒤 `feedback_draft` 를 본다.
+- 「연결 기기」(`devices_appkit.rs`·폰 묶음은 `native_op_approval.rs` `appkit_phones`): 기기 줄은 기기 아이콘(템플릿)·이름·상태와 주소 두 줄·그림 단추(이름 바꾸기·
+  연결 정보 수정·제거). 「기기 추가」와 연결 편집 묶음은 「다른 기기」 끝과 바로 아래 — 누른 자리 곁에서 열린다. wgpu 의 「브라우저 기기」 접힘은 폼에 접힘이 없어
+  「캐릭터가 보여 주는 페이지」 묶음으로 늘 보인다. 리그(`KASATERM_TEST_SETTINGS_DEVICES=1`, 명부는 `KASATERM_MACHINES`+`KASATERM_MACHINES_FILE` 로 격리)에서
+  이름 바꾸기 → 글 → 다른 단추를 누르면 `device_names` 에 저장되고, 추가(이름·주소 글 → 「저장」)·「연결 제거」가 명부 파일에, 덮개·디스크 값이
+  `lid_away`·`lid_away_minutes`·`lid_away_hotspot`·`disk_warn_free_gib`·`disk_build_cap_gib`·`disk_auto_prune` 에 wgpu 길과 같게 적힌다.
+  「목록 새로고침」(Wi-Fi 검색)과 「지금 연결 확인」은 사람 화면에 위치 권한·연결을 일으킬 수 있어 리그에서 누르지 않는다.
+- AppKit 폼 쪽: 앱 일반·창과 칸·터미널·연결 기기·알림·피드백. 껍데기 안 wgpu 쪽: 외형(날씨·앱 하단바)·코딩 에이전트·캐릭터(테마)·계정.
 
 ### 움직임 토큰 (`motion.rs`)
 

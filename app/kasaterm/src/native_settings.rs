@@ -15,9 +15,15 @@ pub(crate) mod device_account;
 #[path = "native_appearance_preview.rs"]
 mod appearance_preview;
 pub(crate) mod devices;
+#[cfg(target_os = "macos")]
+mod devices_appkit;
+#[cfg(target_os = "macos")]
+mod feedback_appkit;
 mod general;
 #[cfg(target_os = "macos")]
 mod appkit_rows;
+#[cfg(target_os = "macos")]
+mod notifications_appkit;
 #[cfg(target_os = "macos")]
 mod terminal_appkit;
 #[cfg(target_os = "macos")]
@@ -7014,6 +7020,9 @@ pub(crate) fn appkit_page(s: &Snapshot) -> Option<crate::macos_ui::settings::Pag
         SettingsCat::General => general::appkit_page(s),
         SettingsCat::Terminal | SettingsCat::Shell => terminal_appkit::appkit_page(s),
         SettingsCat::WindowPanes => window_panes_appkit::appkit_page(s),
+        SettingsCat::Notifications => notifications_appkit::appkit_page(s),
+        SettingsCat::Feedback => feedback_appkit::appkit_page(s),
+        SettingsCat::Machines => devices_appkit::appkit_page(s),
         _ => return None,
     };
     page.note = crate::lua_config::settings_note(s.cat);

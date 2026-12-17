@@ -605,6 +605,47 @@ pub(crate) fn paint_phones(g: &mut gpu::GpuRenderer, s: &Snapshot, hits: &mut Ve
     }
 }
 
+/// 「폰」 묶음의 AppKit 폼 — 위 `paint_phones` 와 같은 줄·단추·안내다. 묻는 중에는 단추를 끈다.
+#[cfg(target_os = "macos")]
+pub(crate) fn appkit_phones(s: &Snapshot) -> crate::macos_ui::settings::Group {
+    use crate::macos_ui::settings::{Button, Control, Group, Row};
+    let v = &s.device_account.op;
+    let mut group = Group::new(Some("폰"));
+    if !v.signed_in {
+        return group.footer(format!("KASA 계정에 로그인하면 캐릭터가 {} {}의 비밀을 쓸 때 폰 Face ID 로 허락할 수 있어요.", STORE.0, STORE.1));
+    }
+    let press = |button: Button| Some(Control::Buttons(vec![button.enabled(!v.busy)]));
+    let trusted = v.status["trusted"].as_array().cloned().unwrap_or_default();
+    for (index, key) in trusted.iter().enumerate() {
+        let print = key["fingerprint"].as_str().unwrap_or("");
+        group.push(Row::new(
+            key["label"].as_str().unwrap_or("폰"),
+            format!("Face ID 로 허락 · 비밀 쓰기 · 지문 {print}"),
+            press(Button::new("빼기", SettingsAction::DeviceAccount(Action::Op(Act::Untrust(index))))),
+        ));
+    }
+    for (index, key) in v.untrusted.iter().enumerate() {
+        let print = key["fingerprint"].as_str().unwrap_or("");
+        group.push(Row::new(
+            format!("{} · 새 열쇠", key["label"].as_str().unwrap_or("폰")),
+            format!("폰 설정의 열쇠 지문과 맞춰 보고 넣어요 · 지문 {print}"),
+            press(Button::new("넣기…", SettingsAction::DeviceAccount(Action::Op(Act::Trust(index)))).primary()),
+        ));
+    }
+    let hint = if !group.rows.is_empty() {
+        format!("폰에서 Face ID로 이 기기의 비밀 요청을 허락할 수 있어요. {FIRST_READ}.")
+    } else if v.status.is_null() {
+        "확인하는 중…".to_owned()
+    } else {
+        TRUSTS_FIRST_PHONE.to_owned()
+    };
+    match &v.message {
+        Some((message, true)) => group.footer_error(format!("{}\n{}", crate::native_strings::text(&hint), crate::native_strings::text(message))),
+        Some((message, false)) => group.footer(format!("{}\n{}", crate::native_strings::text(&hint), crate::native_strings::text(message))),
+        None => group.footer(hint),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

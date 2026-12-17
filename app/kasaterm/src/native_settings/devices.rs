@@ -1,7 +1,7 @@
 use super::*;
 use serde_json::{json, Value};
 
-fn matches_name(row: &crate::render::pane_identity::DeviceNameRow, machine: &MachineRow) -> bool {
+pub(super) fn matches_name(row: &crate::render::pane_identity::DeviceNameRow, machine: &MachineRow) -> bool {
     if let Some(id) = machine.machine_id.as_deref() {
         id.trim_start_matches('~') == row.id.trim_start_matches('~')
     } else {
@@ -333,7 +333,7 @@ fn device_row(
     g.rect(x, *y - 1.0, w, 1.0, theme::with_alpha(theme::border(), 140));
 }
 
-fn display_address(value: &str) -> String {
+pub(super) fn display_address(value: &str) -> String {
     if let Some(word) = value.split_whitespace().next() {
         if let Ok(mut url) = url::Url::parse(word) {
             if matches!(url.scheme(), "http" | "https") {
