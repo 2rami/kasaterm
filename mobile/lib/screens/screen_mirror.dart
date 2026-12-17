@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../background_grace.dart';
+import '../key_bar_prefs.dart';
 import '../look.dart';
 import '../screen_session.dart';
 import '../server.dart';
@@ -623,57 +624,96 @@ class _ScreenMirrorScreenState extends State<ScreenMirrorScreen> {
     )..setTranslationRaw(-_tapAt.dx * (scale - 1), -_tapAt.dy * (scale - 1), 0);
   }
 
+  /// 터미널 키 줄과 같은 결 — 선 그림 단추를 뜻 묶음(도구 / 수정키 / 조작 / 화살표 / 글자 / 숫자 / 기호 / 쪽 / F 키)마다
+  /// 알약 판 하나에 담는다. 그림으로 뜻이 안 서는 글자·숫자·기호·F 키만 글자로 쓴다.
   Widget _keyRow() {
     final live = _canInput;
-    KeyChip key(String label, String code, {IconData? icon}) => KeyChip(
-      label: icon == null ? label : null,
-      icon: icon,
+    KeyPadButton key(String label, String code, {String? glyph, String? name}) => KeyPadButton(
+      name: name ?? label,
+      glyph: glyph,
+      text: glyph == null ? label : null,
       onTap: live ? () => _key(code, label) : () {},
+    );
+    KeyPadButton modifier(String name, String glyph, int bit) => KeyPadButton(
+      name: name,
+      glyph: glyph,
+      selected: _modifiers & bit != 0,
+      onTap: () => setState(() => _modifiers ^= bit),
     );
     return KeyRow(
       keys: [
-        KeyChip(icon: Icons.keyboard_alt_outlined, onTap: live ? _typeSheet : () {}),
-        KeyChip(
-          label: '드래그',
-          selected: _dragging,
-          onTap: () {
-            _release();
-            setState(() => _dragging = !_dragging);
-          },
+        KeyPad(
+          children: [
+            KeyPadButton(name: '글 넣기', glyph: keyGlyph('keyboard'), onTap: live ? _typeSheet : () {}),
+            KeyPadButton(
+              name: '드래그',
+              glyph: keyGlyph('drag'),
+              selected: _dragging,
+              onTap: () {
+                _release();
+                setState(() => _dragging = !_dragging);
+              },
+            ),
+          ],
         ),
-        for (final (label, bit) in [('ctrl', 2), ('alt', 4), ('shift', 1), ('⌘ / win', 8)])
-          KeyChip(
-            label: label,
-            selected: _modifiers & bit != 0,
-            onTap: () => setState(() => _modifiers ^= bit),
-          ),
-        key('esc', 'Escape'),
-        key('tab', 'Tab'),
-        key('enter', 'Enter', icon: Icons.keyboard_return),
-        key('⌫', 'Backspace', icon: Icons.backspace_outlined),
-        key('←', 'ArrowLeft', icon: Icons.keyboard_arrow_left),
-        key('↓', 'ArrowDown', icon: Icons.keyboard_arrow_down),
-        key('↑', 'ArrowUp', icon: Icons.keyboard_arrow_up),
-        key('→', 'ArrowRight', icon: Icons.keyboard_arrow_right),
-        for (final k in 'ACVXZSFWRTEQYUIOPDGHJKLBNM'.split('')) key(k.toLowerCase(), 'Key$k'),
-        for (final k in '1234567890'.split('')) key(k, 'Digit$k'),
-        for (final (code, label) in [
-          ('Space', 'space'),
-          ('Backquote', '`'),
-          ('Minus', '-'),
-          ('Equal', '='),
-          ('BracketLeft', '['),
-          ('BracketRight', ']'),
-          ('Backslash', '\\'),
-          ('Semicolon', ';'),
-          ('Quote', "'"),
-          ('Comma', ','),
-          ('Period', '.'),
-          ('Slash', '/'),
-        ])
-          key(label, code),
-        for (final k in ['Home', 'End', 'PageUp', 'PageDown', 'Delete']) key(k, k),
-        for (var i = 1; i <= 12; i++) key('F$i', 'F$i'),
+        KeyPad(
+          children: [
+            modifier('Ctrl', TermKey.ctrl.asset, 2),
+            modifier('Alt', keyGlyph('alt'), 4),
+            modifier('Shift', keyGlyph('shift'), 1),
+            modifier('⌘ / Win', TermKey.palette.asset, 8),
+          ],
+        ),
+        KeyPad(
+          children: [
+            key('esc', 'Escape', glyph: TermKey.esc.asset, name: 'Esc'),
+            key('tab', 'Tab', glyph: TermKey.tab.asset, name: 'Tab'),
+            key('enter', 'Enter', glyph: TermKey.enter.asset, name: '엔터'),
+            key('⌫', 'Backspace', glyph: TermKey.backspace.asset, name: '지우기'),
+          ],
+        ),
+        KeyPad(
+          children: [
+            key('←', 'ArrowLeft', glyph: TermKey.left.asset, name: '왼쪽'),
+            key('↓', 'ArrowDown', glyph: TermKey.down.asset, name: '아래'),
+            key('↑', 'ArrowUp', glyph: TermKey.up.asset, name: '위'),
+            key('→', 'ArrowRight', glyph: TermKey.right.asset, name: '오른쪽'),
+          ],
+        ),
+        KeyPad(children: [for (final k in 'ACVXZSFWRTEQYUIOPDGHJKLBNM'.split('')) key(k.toLowerCase(), 'Key$k')]),
+        KeyPad(children: [for (final k in '1234567890'.split('')) key(k, 'Digit$k')]),
+        KeyPad(
+          children: [
+            key('space', 'Space', glyph: keyGlyph('space'), name: 'Space'),
+            for (final (code, label) in [
+              ('Backquote', '`'),
+              ('Minus', '-'),
+              ('Equal', '='),
+              ('BracketLeft', '['),
+              ('BracketRight', ']'),
+              ('Backslash', '\\'),
+              ('Semicolon', ';'),
+              ('Quote', "'"),
+              ('Comma', ','),
+              ('Period', '.'),
+              ('Slash', '/'),
+            ])
+              key(label, code),
+          ],
+        ),
+        KeyPad(
+          children: [
+            for (final (code, term) in [
+              ('Home', TermKey.home),
+              ('End', TermKey.end),
+              ('PageUp', TermKey.pageUp),
+              ('PageDown', TermKey.pageDown),
+              ('Delete', TermKey.delete),
+            ])
+              key(code, code, glyph: term.asset),
+          ],
+        ),
+        KeyPad(children: [for (var i = 1; i <= 12; i++) key('F$i', 'F$i')]),
       ],
     );
   }

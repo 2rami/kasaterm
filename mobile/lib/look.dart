@@ -129,8 +129,11 @@ abstract final class Look {
   /// 키 줄 알약 판의 양 끝 안쪽 — 끝 단추의 누름 원이 판 끝에 붙어 보이지 않게.
   static const keyPadInset = 4.0;
 
-  /// 켜진 키(ctrl) 뒤에 까는 강조 원 — 누름 칸(44) 안에 들어간다.
+  /// 켜진 키(ctrl) 뒤에 까는 강조 원 — 누름 칸(44) 안에 들어간다. 글자 키는 이 높이의 알약.
   static const keyOnDot = 36.0;
+
+  /// 그림 대신 글자를 쓰는 키(화면 거울의 글자·숫자·F 키)의 양옆 — 「space」·「F12」 도 강조 알약 안에 든다.
+  static const keyTextPad = 8.0;
 
   /// 키 줄 설정에서 칩 모서리에 얹는 −·+ 표. 누름은 칩 전체라 표는 보이기만 한다.
   static const keyBadge = 18.0;

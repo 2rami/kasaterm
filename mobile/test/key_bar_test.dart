@@ -30,7 +30,7 @@ const _before = [
 List<String> chipNames(WidgetTester tester) {
   final placed = [
     for (final e in find.byType(KeyPadButton).evaluate())
-      (tester.getTopLeft(find.byWidget(e.widget)).dx, (e.widget as KeyPadButton).termKey.title),
+      (tester.getTopLeft(find.byWidget(e.widget)).dx, (e.widget as KeyPadButton).name),
   ]..sort((a, b) => a.$1.compareTo(b.$1));
   return [for (final p in placed) p.$2];
 }

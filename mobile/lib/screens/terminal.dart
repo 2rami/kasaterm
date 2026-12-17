@@ -1459,7 +1459,7 @@ class _KeyBar extends StatelessWidget {
           KeyPad(
             children: [
               for (final key in pad)
-                KeyPadButton(termKey: key, selected: key == TermKey.ctrl && ctrl, onTap: _action(key)),
+                KeyPadButton.term(key, selected: key == TermKey.ctrl && ctrl, onTap: _action(key)),
             ],
           ),
       ],

@@ -836,17 +836,17 @@ class KeyRow extends StatelessWidget {
   );
 }
 
-/// 터미널 키 그림 — `assets/icons/keys/` 의 선 그림(24 칸, 선 1.8)을 한 크기로. 설정 메뉴 그림과 같은 결이다.
+/// 키 그림 — `assets/icons/keys/` 의 선 그림(24 칸, 선 1.8)을 한 크기로. 설정 메뉴 그림과 같은 결이다.
 class KeyGlyph extends StatelessWidget {
-  const KeyGlyph(this.termKey, {super.key, this.color});
+  const KeyGlyph(this.asset, {super.key, this.color});
 
-  final TermKey termKey;
+  final String asset;
   final Color? color;
 
   @override
   Widget build(BuildContext context) => ExcludeSemantics(
     child: SvgPicture.asset(
-      termKey.asset,
+      asset,
       width: Look.iconSize,
       height: Look.iconSize,
       colorFilter: ColorFilter.mode(color ?? Theme.of(context).colorScheme.onSurface, BlendMode.srcIn),
@@ -873,19 +873,63 @@ class KeyPad extends StatelessWidget {
   );
 }
 
-/// 알약 판 안의 키 하나 — 누름 44, 그림 20. 켜진 키(ctrl)는 강조 18% 원 위 강조 그림.
+/// 알약 판 안의 키 하나 — 누름 44, 그림 20. 그림으로 뜻이 안 서는 키(글자·숫자·F 키)만 [text] 로 쓴다.
+/// 켜진 키(ctrl·수정키·드래그)는 강조 18% 바탕 위 강조색.
 class KeyPadButton extends StatelessWidget {
-  const KeyPadButton({super.key, required this.termKey, required this.onTap, this.selected = false});
+  const KeyPadButton({
+    super.key,
+    required this.name,
+    this.glyph,
+    this.text,
+    required this.onTap,
+    this.selected = false,
+  }) : termKey = null,
+       assert((glyph == null) != (text == null));
 
-  final TermKey termKey;
+  /// 터미널 키 줄의 키.
+  KeyPadButton.term(TermKey this.termKey, {super.key, required this.onTap, this.selected = false})
+    : name = termKey.title,
+      glyph = termKey.asset,
+      text = null;
+
+  final TermKey? termKey;
+
+  /// 읽어 주는 이름.
+  final String name;
+  final String? glyph;
+  final String? text;
   final VoidCallback onTap;
   final bool selected;
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final ink = selected ? scheme.primary : scheme.onSurface;
+    final glyph = this.glyph;
+    Widget face = ConstrainedBox(
+      constraints: const BoxConstraints(minWidth: Look.keyOnDot, minHeight: Look.keyOnDot),
+      child: Padding(
+        padding: EdgeInsets.symmetric(horizontal: glyph == null ? Look.keyTextPad : 0),
+        child: Center(
+          widthFactor: 1,
+          heightFactor: 1,
+          child: glyph != null
+              ? KeyGlyph(glyph, color: ink)
+              : Text(
+                  text!,
+                  style: TextStyle(fontFamily: 'TermMono', fontSize: Look.sub, color: ink),
+                ),
+        ),
+      ),
+    );
+    if (selected) {
+      face = DecoratedBox(
+        decoration: ShapeDecoration(shape: const StadiumBorder(), color: scheme.primary.withValues(alpha: 0.18)),
+        child: face,
+      );
+    }
     return Semantics(
-      label: termKey.title,
+      label: name,
       button: true,
       selected: selected,
       onTap: onTap,
@@ -893,19 +937,9 @@ class KeyPadButton extends StatelessWidget {
       child: InkResponse(
         onTap: onTap,
         radius: Look.tap / 2,
-        child: SizedBox.square(
-          dimension: Look.tap,
-          child: Center(
-            child: Container(
-              width: Look.keyOnDot,
-              height: Look.keyOnDot,
-              alignment: Alignment.center,
-              decoration: selected
-                  ? BoxDecoration(shape: BoxShape.circle, color: scheme.primary.withValues(alpha: 0.18))
-                  : null,
-              child: KeyGlyph(termKey, color: selected ? scheme.primary : null),
-            ),
-          ),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minWidth: Look.tap, minHeight: Look.tap),
+          child: Center(widthFactor: 1, heightFactor: 1, child: face),
         ),
       ),
     );

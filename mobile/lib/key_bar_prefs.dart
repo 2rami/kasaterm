@@ -4,6 +4,10 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
+/// 키 그림 — `assets/icons/keys/` 의 선 그림. 터미널 키는 [TermKey.asset], 화면 거울만 쓰는 그림(alt·shift·글 넣기·
+/// 드래그·space)도 같은 곳에 둔다.
+String keyGlyph(String name) => 'assets/icons/keys/$name.svg';
+
 /// 키 줄의 뜻 묶음 — 키 줄에서 같은 묶음이 이어지면 알약 판 하나에 담는다.
 enum KeyGroup { find, control, move, edit }
 
@@ -38,7 +42,7 @@ enum TermKey {
 
   final KeyGroup group;
 
-  String get asset => 'assets/icons/keys/$id.svg';
+  String get asset => keyGlyph(id);
 
   static TermKey? byId(String id) => values.where((k) => k.id == id).firstOrNull;
 }

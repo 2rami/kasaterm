@@ -244,7 +244,7 @@ class _EditChip extends StatelessWidget {
       clipBehavior: Clip.none,
       children: [
         KeyPad(
-          children: [KeyPadButton(termKey: termKey, onTap: onTap)],
+          children: [KeyPadButton.term(termKey, onTap: onTap)],
         ),
         Positioned(
           top: at,
@@ -306,7 +306,7 @@ class _Lifted extends StatelessWidget {
                 elevation: 6,
                 shape: const StadiumBorder(),
                 child: KeyPad(
-                  children: [KeyPadButton(termKey: termKey, onTap: () {})],
+                  children: [KeyPadButton.term(termKey, onTap: () {})],
                 ),
               ),
             ],

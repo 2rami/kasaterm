@@ -134,19 +134,19 @@ void main() {
     expect(pointers.reversed.take(2).map((m) => m['b']), [0, 1]);
     heard.clear();
 
-    await tester.tap(find.text('드래그'));
-    await tester.tap(find.text('shift'));
+    await tester.tap(find.bySemanticsLabel('드래그'));
+    await tester.tap(find.bySemanticsLabel('Shift'));
     final drag = await tester.startGesture(padBox.center);
     await drag.moveBy(const Offset(60, 10));
     await tester.pump();
     await drag.cancel();
     await tester.pump();
-    await tester.tap(find.text('shift'));
-    await tester.ensureVisible(find.text('ctrl'));
-    await tester.tap(find.text('ctrl'));
-    await tester.scrollUntilVisible(find.byIcon(Icons.keyboard_arrow_left), 120,
+    await tester.tap(find.bySemanticsLabel('Shift'));
+    await tester.ensureVisible(find.bySemanticsLabel('Ctrl'));
+    await tester.tap(find.bySemanticsLabel('Ctrl'));
+    await tester.scrollUntilVisible(find.bySemanticsLabel('왼쪽'), 120,
       scrollable: find.descendant(of: find.byType(KeyRow), matching: find.byType(Scrollable)));
-    await tester.tap(find.byIcon(Icons.keyboard_arrow_left));
+    await tester.tap(find.bySemanticsLabel('왼쪽'));
     await settle();
     final dragged = heard.where((m) => m['t'] == 'pointer').toList();
     expect(dragged.first['b'], 1);
@@ -158,9 +158,11 @@ void main() {
     heard.clear();
 
     // 글 넣기 — 폰 자판이 조합을 끝낸 글을 통째로.
-    await tester.scrollUntilVisible(find.byIcon(Icons.keyboard_alt_outlined), -120,
+    await tester.scrollUntilVisible(find.bySemanticsLabel('글 넣기'), -120,
       scrollable: find.descendant(of: find.byType(KeyRow), matching: find.byType(Scrollable)));
-    await tester.tap(find.byIcon(Icons.keyboard_alt_outlined));
+    await tester.ensureVisible(find.bySemanticsLabel('글 넣기'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.bySemanticsLabel('글 넣기'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField).last, '안녕 hello');
     await tester.pump();
