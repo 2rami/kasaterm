@@ -1513,7 +1513,7 @@ impl ApplicationHandler<UserEvent> for App {
                 return;
             }
             UserEvent::SocketCloseRoom(idx) => {
-                if let Err(e) = self.close_window(*idx) {
+                if let Err(e) = self.close_room_undoable(*idx) {
                     eprintln!("[room] close {idx} failed: {e}");
                 }
                 return;
@@ -1545,7 +1545,7 @@ impl ApplicationHandler<UserEvent> for App {
                 )) {
                     Err("방의 세션이 바뀌었어요. 닫을 방을 다시 확인해 주세요".to_string())
                 } else {
-                    self.close_window(*idx).map_err(|e| format!("{e:#}"))
+                    self.close_room_undoable(*idx).map_err(|e| format!("{e:#}"))
                 };
                 let _ = reply.send(r);
                 self.chrome_dirty = true;

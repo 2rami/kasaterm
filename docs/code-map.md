@@ -52,7 +52,7 @@
   `save.rs`(`session_state_json`·`save_session_state`) · `restore.rs`(`restore_session_state`·복원 명령·복원 전 수 세기) ·
   `local_restore.rs`(저장·옛 저장본 복원에서 다른 기기 미러 제외, 섞인 로컬 탭·방 번호 보존) ·
   `titles.rs`(대화 기록 꼬리 → 칸 제목·effort) · `rooms.rs`(방 만들기·고르기·순서·닫기·이름, 칸·탭 초점) ·
-  `closed_panes.rs`(닫은 칸 기록·되살리기·직접 숨김/자동 보관 사유) · `verify.rs`(격리 복원 표시·첫 탭 닫기 회귀 리그) · `file_tree.rs`(cwd·파일 트리·파일 열기) · `sidebar.rs`(방 카드 높이·스크롤) ·
+  `closed_panes.rs`(닫은 칸 기록·되살리기·직접 숨김/자동 보관 사유) · `closed_rooms.rs`(방째 닫기의 유예 기록과 방 다시 세우기) · `closed_tabs.rs`(탭 닫기의 유예 기록과 제자리 탭 되살리기) · `verify.rs`(격리 복원 표시·첫 탭 닫기 회귀 리그) · `file_tree.rs`(cwd·파일 트리·파일 열기) · `sidebar.rs`(방 카드 높이·스크롤) ·
   `remote_rooms.rs`(원격 셸·거울 칸·원격 방 보기 창) · `migrate.rs`(칸 이사·되돌리기)
 - `chrome.rs` — 치수 getter·git col·사이드바/파일트리 토글·패널·줌/폰트·toast/version. `chrome/sidebar.rs`의 `SidebarMetrics`가 폭별 목록·배치도·보관·별도창 높이를 로컬·원격·스크롤에 함께 제공한다.
 - `mirror_close.rs` — 원본과 같은 닫기 확인·원격 완료 응답. `mirror_close/source.rs`는 원본 GUI의 신원·구성 재검사와 닫기·복원, `scope.rs`는 응답을 기다리는 동안 바뀐 로컬 탭 보호, `reopen.rs`는 원본 닫힘 기록으로 미러 되살리기.

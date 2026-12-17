@@ -21,7 +21,7 @@ fn strip_slot(rects: &[TabRect], (x, y): (f32, f32)) -> Option<(&str, usize)> {
             .map(|(_, index, _)| (pane.as_str(), index + 1)))
 }
 
-fn insert_tab_at(dst: &mut PaneState, tab: PaneTab, slot: usize) {
+pub(crate) fn insert_tab_at(dst: &mut PaneState, tab: PaneTab, slot: usize) {
     let slot = slot.min(dst.tabs.len());
     dst.tabs.insert(slot, tab);
     dst.active_tab = slot;

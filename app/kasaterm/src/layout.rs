@@ -1912,6 +1912,8 @@ impl App {
                     retained_by: None,
                     undo_deadline: None,
                     preview: Some((outer.to_string(), path)),
+                    room: None,
+                    tab_home: None,
                 });
                 self.chrome_dirty = true;
             }
@@ -2459,7 +2461,7 @@ impl App {
     }
 
     /// 어느 칸도 어느 방 트리도 안 쓰는 번호인가.
-    fn leaf_id_free(&self, id: &str) -> bool {
+    pub(crate) fn leaf_id_free(&self, id: &str) -> bool {
         !self.ws.lock().unwrap().panes.contains_key(id)
             && (0..self.windows.len()).all(|i| !self.window_leaves(i).iter().any(|leaf| leaf == id))
     }
@@ -3221,7 +3223,7 @@ for p in glob.glob(os.path.join(d, '*.json')):
         // 셸을 문 유령 탭이 탭바에 계속 떠 있었다(dismiss 로 탭 학생을 걷을 때).
         let tab_slot = self.ws.lock().unwrap().secondary_tab_slot(pid);
         if let Some((outer, idx)) = tab_slot {
-            self.close_tab(&outer, idx);
+            self.close_tab_undoable(&outer, idx);
             self.chrome_dirty = true;
             if let Some(w) = &self.window {
                 w.request_redraw();

@@ -1681,6 +1681,21 @@ pub(crate) struct ClosedPane {
     /// Null 이다. pane 닫기와 같은 스택을 쓰므로 ⌘⇧T 의 「가장 최근에 닫은 것」
     /// 순서에 미리보기 탭도 함께 선다.
     pub(crate) preview: Option<(String, std::path::PathBuf)>,
+    /// 방째 닫힌 칸이면 그 방 — 하나를 되살리면 같은 방의 칸을 다 모아 방을 다시 세운다(`session/closed_rooms.rs`).
+    pub(crate) room: Option<Arc<ClosedRoom>>,
+    /// 탭으로 닫힌 것이면 돌아갈 칸과 자리 — 그 칸이 남아 있으면 칸 옆이 아니라 그 자리의 탭으로 되살린다(`session/closed_tabs.rs`).
+    pub(crate) tab_home: Option<(String, usize)>,
+}
+
+/// 방째 닫을 때 칸 기록들이 함께 쥐는 방 모양.
+#[derive(Debug)]
+pub(crate) struct ClosedRoom {
+    pub(crate) key: u64,
+    /// 닫을 때의 배치 — leaf 는 그때의 칸 번호다.
+    pub(crate) layout: kasa_pty::PtyLayout,
+    pub(crate) name: Option<String>,
+    /// 사이드바에서의 자리 — 되살린 방을 맨 뒤가 아니라 제자리에 세운다.
+    pub(crate) index: usize,
 }
 
 /// 닫은 pane 을 몇 개까지 들고 있을지. 레코드마다 스크롤백이 통째 붙어 있어

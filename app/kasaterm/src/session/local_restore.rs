@@ -337,6 +337,8 @@ pub(super) fn history_entry(entry: &Value) -> Option<crate::ClosedPane> {
         retained_by,
         undo_deadline: None,
         preview: None,
+        room: None,
+        tab_home: None,
     })
 }
 

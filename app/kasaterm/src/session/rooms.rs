@@ -70,7 +70,7 @@ impl App {
         }
     }
 
-    fn prepare_new_window(&mut self) {
+    pub(super) fn prepare_new_window(&mut self) {
         self.close_inline_web();
         self.session_touched = true;
         // Active window's slot is None — its layout lives in pty_layout. Park
@@ -423,6 +423,11 @@ impl App {
     /// teardown remove_pane uses. Closing the visible window swaps a neighbor
     /// in so the terminal keeps painting.
     pub(crate) fn close_window(&mut self, idx: usize) -> Result<()> {
+        self.remove_window(idx, &HashSet::new())
+    }
+
+    /// `kept` 의 칸은 닫힘 기록이 쥐고 있다 — 자원을 놓지 않고 유예 뒤 정리(`finish_close_grace`)에 맡긴다.
+    pub(super) fn remove_window(&mut self, idx: usize, kept: &HashSet<String>) -> Result<()> {
         if idx >= self.windows.len() {
             anyhow::bail!("no such window: {idx}");
         }
@@ -451,7 +456,7 @@ impl App {
                 self.notify_source_closed(pane_id);
                 self.cancel_restore_pane(pane_id);
             }
-            for pane_id in layout.leaves() {
+            for pane_id in layout.leaves().into_iter().filter(|pane_id| !kept.contains(*pane_id)) {
                 self.drop_pane_resources(pane_id);
             }
         }

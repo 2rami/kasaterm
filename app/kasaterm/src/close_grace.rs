@@ -128,7 +128,7 @@ mod tests {
         let grace = std::time::Duration::from_secs(10);
         let mut c = ClosedPane { ui_id: ClosedPane::next_ui_id(), rec: serde_json::json!({"session_id":"keep-me"}),
             pane_id:"%1".into(), character:String::new(), folder:String::new(), neighbor:None,
-            window:0, alive:true, stashed:false, retained_by:None, undo_deadline:Some(at + grace), preview:None };
+            window:0, alive:true, stashed:false, retained_by:None, undo_deadline:Some(at + grace), preview:None, room:None, tab_home:None };
         assert!(!expired(&c, at + std::time::Duration::from_millis(9999)));
         assert!(expired(&c, at + grace));
         c.stashed = true;

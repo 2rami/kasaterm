@@ -253,6 +253,9 @@ abstract final class Look {
   static const twinBarH = 2.0;
   static const twinBarSweep = Duration(milliseconds: 1400);
 
+  /// 「닫았어요 · 되돌리기」「새 방 · 열기」처럼 조작 뒤에 잠깐 서는 알림 — 단추가 있어도 이만큼 뒤 걷힌다.
+  static const actionToast = Duration(seconds: 6);
+
   static BorderRadius get corners => BorderRadius.circular(radius);
   static BorderRadius get cardCorners => BorderRadius.circular(radiusLg);
   static BorderRadius get smallCorners => BorderRadius.circular(radiusSm);

@@ -1,7 +1,7 @@
 //! 세션 — 칸 번호 매기기·새 칸 세우기·PTY 등록과 여러 기능이 함께 쓰는 칸 판정.
 //! 기능별 몸통은 자식 모듈이다: 백엔드 기동(`boot`)·화면 펌프(`screen_pump`)·에이전트
 //! 기동(`agent_launch`)·계정 전환(`accounts`)·저장(`save`)·복원(`restore`)·제목(`titles`)·
-//! 방과 초점(`rooms`)·닫은 칸(`closed_panes`)·파일 트리(`file_tree`)·사이드바(`sidebar`)·
+//! 방과 초점(`rooms`)·닫은 칸(`closed_panes`)·닫은 방(`closed_rooms`)·닫은 탭(`closed_tabs`)·파일 트리(`file_tree`)·사이드바(`sidebar`)·
 //! 다른 기기 칸(`remote_rooms`)·재시작 뒤 보기 방 다시 열기(`view_rooms`)·이사(`migrate`). 모두 `impl App` 확장이다.
 use super::*;
 
@@ -9,6 +9,8 @@ mod accounts;
 mod agent_launch;
 mod boot;
 mod closed_panes;
+mod closed_rooms;
+mod closed_tabs;
 mod file_tree;
 mod held_revive;
 pub(crate) mod local_restore;

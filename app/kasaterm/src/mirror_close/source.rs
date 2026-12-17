@@ -80,12 +80,16 @@ impl App {
             let processes = kasa_pty::fresh_process_table();
             let idle = expected.iter().all(|address| self.pty.get(address["surface_id"].as_str().unwrap())
                 .is_some_and(|session| idle_shell_ready(session, &processes)));
-            if !idle { return Ok(json!({"closed": false, "requires_confirmation": true, "records": []})); }
+            if !idle {
+                let ids: Vec<String> = expected.iter().filter_map(|a| a["surface_id"].as_str().map(str::to_owned)).collect();
+                let reasons: Vec<Value> = self.close_reasons(&ids).iter().map(|r| r.to_json()).collect();
+                return Ok(json!({"closed": false, "requires_confirmation": true, "records": [], "reasons": reasons}));
+            }
         }
         let before: std::collections::HashSet<_> = self.closed_panes.iter().map(|c| c.ui_id).collect();
         let execution: Result<()> = (|| {
         match action {
-            PendingClose::Session(index) => self.close_window(index)?,
+            PendingClose::Session(index) => self.close_room_undoable(index)?,
             PendingClose::Pane { pane } => self.close_pane(&pane),
             _ => {
                 for address in &expected {
@@ -93,7 +97,7 @@ impl App {
                     let (outer, index) = self.source_slot(id)?;
                     let count = self.ws.lock().unwrap().panes.get(&outer).map_or(1, |p| p.tabs.len());
                     if count <= 1 { self.close_pane(&outer); }
-                    else { self.close_tab(&outer, index); }
+                    else { self.close_tab_undoable(&outer, index); }
                 }
             }
         }

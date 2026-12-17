@@ -35,6 +35,17 @@ impl CloseReason {
             CloseState::Running => "실행 중",
         }
     }
+
+    /// 폰 확인 창도 같은 줄을 세운다 — 무엇이 멈추는지는 이 기기만 안다(안 본 답·셸 안에서 도는 프로그램).
+    pub(crate) fn to_json(&self) -> serde_json::Value {
+        let state = match self.state {
+            CloseState::Waiting => "waiting",
+            CloseState::Working => "working",
+            CloseState::Unseen => "unseen",
+            CloseState::Running => "running",
+        };
+        serde_json::json!({"surface_id": self.mark.tab, "name": self.name, "state": state, "status": self.status()})
+    }
 }
 
 /// 카드에 이름 줄을 이만큼까지 놓고, 넘치면 마지막 줄을 「외 N개」로 접는다.
@@ -108,6 +119,17 @@ mod tests {
         let six: Vec<_> = (0..6).map(|i| reason(&i.to_string())).collect();
         let (rows, more) = visible(&six);
         assert_eq!((rows.len(), more), (3, 3));
+    }
+
+    #[test]
+    fn the_phone_row_carries_the_same_words() {
+        let mut row = reason("vim");
+        row.mark.tab = "%7".into();
+        row.state = CloseState::Unseen;
+        let json = row.to_json();
+        assert_eq!((json["surface_id"].as_str(), json["state"].as_str()), (Some("%7"), Some("unseen")));
+        assert_eq!(json["status"], "아직 안 본 답이 있어요");
+        assert_eq!(json["name"], "vim");
     }
 
     #[test]

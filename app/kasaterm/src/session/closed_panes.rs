@@ -37,15 +37,19 @@ impl App {
     /// `alive` 는 이 pane 의 PTY 가 계속 도는지다 — 사용자가 닫은 것(`hide_pane`)은
     /// 참이라 되살리기가 재부착이 되고, 셸이 스스로 끝난 것(`reap_dead_panes`)은
     /// 거짓이라 레코드로 새로 띄운다.
+    /// 이 PTY 를 닫힘 기록으로 남길 수 있나. 거울은 원본이 되살리기를 쥔다 — 이쪽 화면 사본으로는 되살릴 수 없다.
+    pub(crate) fn can_record_close(&self, pane: &str) -> bool {
+        self.tmux.is_none() && self.pty.contains_key(pane) && !kasa_remote::remote::is_view_pane(pane)
+            && !self.confirm_close.as_ref().is_some_and(|dialog| {
+                matches!(&dialog.why, CloseWhy::Mirror { targets, closing: true, .. }
+                    if targets.iter().any(|target| target.local == pane))
+            })
+    }
+
     pub(crate) fn record_closed_pane(&mut self, pane: &str, alive: bool, stashed: bool, retained_by: Option<RetainedBy>) {
-        if self.tmux.is_some() || !self.pty.contains_key(pane) {
+        if !self.can_record_close(pane) {
             return;
         }
-        // The source owns undo for a mirrored close; a local VT snapshot cannot restore it.
-        if kasa_remote::remote::is_view_pane(pane) || self.confirm_close.as_ref().is_some_and(|dialog| {
-            matches!(&dialog.why, CloseWhy::Mirror { targets, closing: true, .. }
-                if targets.iter().any(|target| target.local == pane))
-        }) { return; }
         // 되돌릴 자리를 가리킬 닻 — 같은 트리의 이웃 leaf(뒤쪽 우선, 없으면 앞).
         let owner = self.window_of_pane(pane).unwrap_or(self.active_window);
         let layout = if owner == self.active_window { self.pty_layout.as_ref() }
@@ -131,6 +135,8 @@ impl App {
             retained_by: if stashed { retained_by } else { None },
             undo_deadline: None,
             preview: None,
+            room: None,
+            tab_home: None,
         });
         self.chrome_dirty = true;
     }
@@ -252,6 +258,10 @@ impl App {
             self.reopen_mirror_record(c);
             return;
         }
+        if let Some(room) = c.room.clone() {
+            self.reopen_room(room, c);
+            return;
+        }
         // 밖에 나가 있는 방으로는 보내지 않는다 — `switch_window` 가 그 창을 앞으로
         // 보낼 뿐 메인은 그대로라, 되살린 pane 이 보이지 않는 방에 들어가 버린다.
         if c.window < self.windows.len() && c.window != self.active_window {
@@ -263,6 +273,7 @@ impl App {
             self.closed_panes.push(c);
             return;
         }
+        let Some(c) = self.reopen_tab(c) else { return };
         // 미리보기 탭 레코드 — pane 이 아니라 보조 탭이었으니 `open_file` 로 다시
         // 연다. 원래 붙어 있던 pane 이 사라졌으면 open_file 이 활성 pane 으로 폴백.
         if let Some((outer, path)) = c.preview.clone() {
@@ -443,6 +454,8 @@ mod closed_pane_id_reuse_tests {
             retained_by: None,
             undo_deadline: None,
             preview: None,
+            room: None,
+            tab_home: None,
         }
     }
 

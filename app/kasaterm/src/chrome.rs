@@ -3498,14 +3498,14 @@ impl App {
     pub(crate) fn do_close_locally(&mut self, action: PendingClose) {
         match action {
             PendingClose::Tab { pane, idx } => {
-                self.close_tab(&pane, idx);
+                self.close_tab_undoable(&pane, idx);
                 if let Some(w) = &self.window {
                     w.request_redraw();
                 }
             }
             PendingClose::Pane { pane } => self.close_pane(&pane),
             PendingClose::Session(idx) => {
-                if let Err(e) = self.close_window(idx) {
+                if let Err(e) = self.close_room_undoable(idx) {
                     eprintln!("[window] close failed: {e:#}");
                 }
             }

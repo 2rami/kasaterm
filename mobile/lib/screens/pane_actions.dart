@@ -1,12 +1,17 @@
 import 'package:flutter/material.dart';
 
+import '../contrast.dart';
+import '../hub_actions.dart';
 import '../hub_model.dart';
+import '../look.dart';
+import '../machine_look.dart';
 import '../server.dart';
 import '../student_art.dart';
 import '../status_style.dart';
 import '../weather/sheet.dart';
 import 'controls.dart';
 import 'desktop_controls.dart';
+import 'terminal.dart';
 
 /// 허브에서 pane·방을 다루는 판들 — 닫기·옆에 추가·자리 바꾸기·방 만들기/이름/닫기.
 /// 데스크톱 없이 폰에서 배치를 만질 수 있게(2026-09-07 지시). 명령은 전부 서버의
@@ -134,8 +139,8 @@ Future<void> showPaneSheet(
             SettingsRow(
               danger: true,
               icon: Icons.close,
-              title: '닫기',
-              subtitle: '데스크톱의 × 와 같다 — 되살리기로 되돌릴 수 있다',
+              title: paneCloseScope(pane, rooms ?? [room]).label,
+              subtitle: '닫은 뒤 잠깐 되돌릴 수 있어요',
               onTap: () => Navigator.pop(ctx, _PaneAct.close),
             ),
             const CardWeatherRow(),
@@ -234,12 +239,13 @@ Future<void> showPaneSheet(
         }, machine: machine);
       });
     case _PaneAct.close:
-      final ok = await _confirm(context, '${pane.displayName} 을(를) 닫을까?');
-      if (!ok || !context.mounted) return;
-      await _run(
+      await closePaneFlow(
         context,
-        onChanged,
-        () => server.closePane(pane.id, machine: machine),
+        server: server,
+        pane: pane,
+        rooms: rooms ?? [room],
+        onOpen: onOpen,
+        onChanged: onChanged,
       );
   }
 }
@@ -303,7 +309,7 @@ Future<void> showRoomSheet(
                 danger: true,
                 icon: Icons.close,
                 title: '방 닫기',
-                subtitle: '이 방의 pane 을 전부 닫는다',
+                subtitle: '이 방의 칸을 모두 닫아요',
                 onTap: () => Navigator.pop(ctx, _RoomAct.close),
               ),
             const CardWeatherRow(),
@@ -332,25 +338,413 @@ Future<void> showRoomSheet(
         () => server.renameWindow(first.id, name, machine: machine),
       );
     case _RoomAct.close:
-      final ok = await _confirm(
+      await closePaneFlow(
         context,
-        '${room.title} 방을 닫을까? pane ${room.panes.length}개가 함께 닫힌다.',
-      );
-      if (!ok || !context.mounted) return;
-      await _run(
-        context,
-        onChanged,
-        () => server.closeWindow(first.window, machine: machine),
+        server: server,
+        room: room,
+        onChanged: onChanged,
       );
   }
 }
 
+/// 칸·탭·방 닫기 한 길 — 허브 판·방 판·터미널 화면이 같이 쓴다. 데스크톱 닫기 확인과 같은 규칙이다
+/// (docs/design.md 「창 닫기 확인」): 작업 없는 일반 셸뿐이면 묻지 않고 닫고, 실행 중인 명령·학생이 있으면
+/// 멈추는 탭을 줄로 보이며 묻는다. 줄을 누르면 닫지 않고 그 칸으로 간다([onOpen], 없으면 터미널 화면).
+/// 닫으면 「닫았어요 · 되돌리기」 — 원본의 닫힘 기록으로 되살린다.
+///
+/// [pane] 을 주면 그 칸이고 단추 이름은 [rooms](숨기기 전 그 기기의 방 전부)로 가린다. 없으면 [room] 전부를 닫는다.
+/// 닫았으면 true — 터미널 화면은 이걸 보고 허브로 돌아간다.
+Future<bool> closePaneFlow(
+  BuildContext context, {
+  required Server server,
+  Pane? pane,
+  HubRoom? room,
+  List<HubRoom> rooms = const [],
+  void Function(Pane)? onOpen,
+  Future<void> Function()? onChanged,
+}) async {
+  final targets = pane != null
+      ? [pane]
+      : [
+          for (final p in room?.panes ?? const <Pane>[])
+            if (!p.closed) p,
+        ];
+  if (targets.isEmpty) return false;
+  final scope = pane == null ? CloseScope.room : paneCloseScope(pane, rooms);
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  final navigator = Navigator.of(context);
+  Future<bool> ask(List<CloseReason> reasons) async {
+    if (!context.mounted) return false;
+    final answer = await _askClose(context, server, scope, reasons, targets);
+    if (answer is Pane) {
+      onOpen != null ? onOpen(answer) : _openPane(navigator, server, answer);
+    }
+    return answer == true;
+  }
+
+  try {
+    if (!targets.every(_checkable)) {
+      // 웹 셸·거울·구판 원본은 일 없는 셸인지 원본에 물을 길도, 되살릴 닫힘 열쇠도 없다 — 늘 묻고 예전 명령으로 닫는다.
+      if (!await ask(paneCloseReasons(targets))) return false;
+      if (pane != null) {
+        await server.closePane(pane.id, machine: pane.machine);
+      } else {
+        await server.closeWindow(
+          targets.first.window,
+          machine: targets.first.machine,
+        );
+      }
+      await onChanged?.call();
+      _closedNotice(messenger, server, const [], onChanged);
+      return true;
+    }
+    final actions = HubActions(server);
+    final prepared = await actions.prepare(targets);
+    final kind = pane == null ? 'room' : 'tab';
+    final window = pane == null ? targets.first.window : null;
+    var result = await actions.close(
+      prepared,
+      idleOnly: true,
+      kind: kind,
+      window: window,
+    );
+    if (result.needsConfirmation) {
+      final reasons = result.reasons.isNotEmpty
+          ? result.reasons
+          : paneCloseReasons(targets);
+      if (!await ask(reasons)) return false;
+      result = await actions.close(
+        prepared,
+        idleOnly: false,
+        kind: kind,
+        window: window,
+      );
+    }
+    await onChanged?.call();
+    _closedNotice(messenger, server, result.restores, onChanged);
+    return true;
+  } on HubCloseException catch (e) {
+    await onChanged?.call();
+    _closedNotice(messenger, server, e.restores, onChanged, text: e.message);
+    return false;
+  } on ServerException catch (e) {
+    if (messenger?.mounted ?? false) {
+      messenger!.showSnackBar(SnackBar(content: Text(e.message)));
+    }
+    return false;
+  }
+}
+
+bool _checkable(Pane p) =>
+    !p.isWebShell &&
+    (p.mirrorOf ?? '').isEmpty &&
+    (p.surfaceKey ?? '').isNotEmpty;
+
+void _openPane(NavigatorState navigator, Server server, Pane pane) {
+  if (!navigator.mounted) return;
+  navigator.push(
+    MaterialPageRoute<void>(
+      builder: (_) => TerminalScreen(server: server, pane: pane),
+    ),
+  );
+}
+
+/// 닫으면 멈추는 것을 사람 차례부터 보이고 묻는다. true = 닫기, [Pane] = 닫지 않고 그 칸으로, null = 취소.
+Future<Object?> _askClose(
+  BuildContext context,
+  Server server,
+  CloseScope scope,
+  List<CloseReason> reasons,
+  List<Pane> panes,
+) {
+  final (rows, more) = visibleCloseReasons(reasons);
+  return showDialog<Object>(
+    context: context,
+    builder: (ctx) {
+      final theme = Theme.of(ctx);
+      final scheme = theme.colorScheme;
+      return ModalLook(
+        child: AlertDialog(
+          title: Text(scope.question),
+          content: rows.isEmpty
+              ? null
+              : Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (final reason in rows)
+                      _CloseRow(
+                        server: server,
+                        reason: reason,
+                        pane: panes
+                            .where((p) => p.id == reason.surface)
+                            .firstOrNull,
+                        onTap: (pane) => Navigator.pop(ctx, pane),
+                      ),
+                    if (more > 0)
+                      Padding(
+                        padding: const EdgeInsets.only(
+                          left: Look.face + Look.fieldGap,
+                        ),
+                        child: SizedBox(
+                          height: Look.subLine,
+                          child: Text(
+                            '외 $more개',
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: scheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('취소'),
+            ),
+            FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: scheme.error,
+                foregroundColor: scheme.onError,
+              ),
+              onPressed: () => Navigator.pop(ctx, true),
+              child: Text(scope.label),
+            ),
+          ],
+        ),
+      );
+    },
+  );
+}
+
+/// 멈추는 탭 한 줄 — 얼굴 · 이름 · 상태 · ›. 누르면 닫지 않고 그 칸으로 간다.
+class _CloseRow extends StatelessWidget {
+  const _CloseRow({
+    required this.server,
+    required this.reason,
+    required this.pane,
+    required this.onTap,
+  });
+
+  final Server server;
+  final CloseReason reason;
+  final Pane? pane;
+  final void Function(Pane) onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final dim = theme.colorScheme.onSurfaceVariant;
+    final pane = this.pane;
+    final slug = pane?.slug;
+    return InkWell(
+      borderRadius: Look.corners,
+      onTap: pane == null ? null : () => onTap(pane),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: Look.row1),
+        child: Row(
+          children: [
+            StudentFace(
+              server: server,
+              slug: slug,
+              url: slug == null
+                  ? null
+                  : server.avatar(slug, machine: pane?.machine),
+              size: Look.face,
+              shell: pane?.isShell ?? slug == null,
+            ),
+            const SizedBox(width: Look.fieldGap),
+            Expanded(
+              child: Row(
+                children: [
+                  Flexible(
+                    child: Text(
+                      reason.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.titleSmall,
+                    ),
+                  ),
+                  const SizedBox(width: Look.groupTitleGap),
+                  Flexible(
+                    child: Text(
+                      reason.words,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodySmall?.copyWith(color: dim),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            if (pane != null)
+              Icon(
+                Icons.chevron_right_rounded,
+                size: Look.iconSize,
+                color: dim,
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// 조작 뒤 잠깐 서는 알림 — 되살릴 기록이 있으면 「되돌리기」를 단다. 단추가 있어도 [Look.actionToast] 뒤 걷힌다.
+void _closedNotice(
+  ScaffoldMessengerState? messenger,
+  Server server,
+  List<HubRestore> restores,
+  Future<void> Function()? onChanged, {
+  String text = '닫았어요',
+}) {
+  if (messenger == null || !messenger.mounted) return;
+  messenger
+    ..clearSnackBars()
+    ..showSnackBar(
+      SnackBar(
+        content: Text(text),
+        duration: Look.actionToast,
+        persist: false,
+        action: restores.isEmpty
+            ? null
+            : SnackBarAction(
+                label: '되돌리기',
+                textColor: _toastActionInk(messenger),
+                onPressed: () async {
+                  try {
+                    await HubActions(server).restore(restores);
+                  } on ServerException catch (e) {
+                    if (messenger.mounted) {
+                      messenger.showSnackBar(
+                        SnackBar(content: Text(e.message)),
+                      );
+                    }
+                  }
+                  await onChanged?.call();
+                },
+              ),
+      ),
+    );
+}
+
+/// 띠 위 단추 글자 — 테마 기본(`inversePrimary`)은 밝은 띠 위에서 거의 안 보였다. 띠 바탕과 4.5:1 을 맞춘다.
+Color _toastActionInk(ScaffoldMessengerState messenger) {
+  final theme = Theme.of(messenger.context);
+  final scheme = theme.colorScheme;
+  return enforceContrast(
+    scheme.primary,
+    theme.snackBarTheme.backgroundColor ?? scheme.inverseSurface,
+    4.5,
+  );
+}
+
+/// 새 방을 만드는 중인 기기(route, 기준 기기는 '') — 같은 기기에 두 번 눌러도 방은 하나다. 머리글 「+」가 이걸 보고
+/// 돌거나 쉴 수 있다.
+final newRoomBusy = ValueNotifier<Set<String>>(const {});
+
+/// 기기 머리 「+」 — 그 기기에 새 방을 만든다. 누르면 바로 「만드는 중」을 띄우고, 데스크톱이 만든 방을 돌려주지 않아
+/// 앞뒤 칸 목록을 견줘 새 칸을 찾은 뒤 「<기기>에 새 방 · 열기」로 알린다. [deviceName] 이 없으면 계정의 기기 이름을 쓴다.
 Future<void> newRoom(
   BuildContext context, {
   required Server server,
   required String? machine,
   required Future<void> Function() onChanged,
-}) => _run(context, onChanged, () => server.newWindow(machine: machine));
+  String? deviceName,
+  void Function(Pane)? onOpen,
+}) async {
+  final key = machine ?? '';
+  if (newRoomBusy.value.contains(key)) return;
+  newRoomBusy.value = {...newRoomBusy.value, key};
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  final navigator = Navigator.of(context);
+  final name = deviceName ?? _deviceName(machine);
+  final where = name == null ? '새 방' : '$name에 새 방';
+  void say(SnackBar bar) {
+    if (messenger == null || !messenger.mounted) return;
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(bar);
+  }
+
+  say(
+    SnackBar(
+      persist: true,
+      content: Row(
+        children: [
+          const SizedBox.square(
+            dimension: Look.iconSize,
+            child: CircularProgressIndicator(strokeWidth: 2),
+          ),
+          const SizedBox(width: Look.fieldGap),
+          Expanded(child: Text('$where을 만드는 중')),
+        ],
+      ),
+    ),
+  );
+  try {
+    final before = await server.panes(machine: machine);
+    await server.newWindow(machine: machine);
+    final made = await _newRoomPane(server, machine, before);
+    await onChanged();
+    say(
+      SnackBar(
+        content: Text(made == null ? '$where을 만들었어요' : where),
+        duration: Look.actionToast,
+        persist: false,
+        action: made == null
+            ? null
+            : SnackBarAction(
+                label: '열기',
+                textColor: messenger == null
+                    ? null
+                    : _toastActionInk(messenger),
+                onPressed: () => onOpen != null
+                    ? onOpen(made)
+                    : _openPane(navigator, server, made),
+              ),
+      ),
+    );
+  } on ServerException catch (e) {
+    say(SnackBar(content: Text(e.message)));
+  } finally {
+    newRoomBusy.value = {...newRoomBusy.value}..remove(key);
+  }
+}
+
+String? _deviceName(String? machine) {
+  final looks = machineLooks.value;
+  final id = looks.idOf('', route: machine, local: machine == null);
+  return id == null ? null : looks.names[id];
+}
+
+/// 새 방의 첫 칸 — 창 만들기는 GUI 스레드로 던지고 바로 돌아오므로 잠깐 기다리며 목록을 다시 본다.
+Future<Pane?> _newRoomPane(
+  Server server,
+  String? machine,
+  List<Pane> before,
+) async {
+  final ids = {for (final p in before) p.id};
+  final windows = {for (final p in before) p.window};
+  for (var i = 0; i < 8; i++) {
+    await Future<void>.delayed(const Duration(milliseconds: 250));
+    final List<Pane> now;
+    try {
+      now = await server.panes(machine: machine);
+    } on ServerException {
+      continue;
+    }
+    final fresh = [
+      for (final p in now)
+        if (!ids.contains(p.id) && !p.closed && !p.isWebShell) p,
+    ];
+    if (fresh.isEmpty) continue;
+    return fresh.where((p) => !windows.contains(p.window)).firstOrNull ??
+        fresh.first;
+  }
+  return null;
+}
 
 Future<Pane?> _pickPane(
   BuildContext context,
@@ -398,9 +792,6 @@ Future<Pane?> _pickPane(
     ),
   ),
 );
-
-Future<bool> _confirm(BuildContext context, String text) =>
-    desktopConfirm(context, text, action: '닫기');
 
 Future<String?> _askText(BuildContext context, String label, String initial) =>
     desktopText(context, label, initial, submit: '바꾸기');
