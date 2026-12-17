@@ -411,7 +411,9 @@ mod tests {
 
     #[test]
     fn late_local_edits_and_local_connection_fields_survive_remote_apply() {
-        let old_settings = json!({"font_size":12,"theme":"graphite","update_channel":"preview", "gemini_api_key":"private"});
+        // 자동 받기는 기본 켬이라 기기에 남는 것은 사람이 끈 값뿐이다 — 동기화가 그 값을 지우면 다시 켜진다.
+        let old_settings = json!({"font_size":12,"theme":"graphite","update_channel":"preview", "gemini_api_key":"private",
+            "automatic_update_on_quit":false});
         let old_machines = json!([{"label":"Mini","ssh":"user@mini.example", "key":"/private/key","roots":{"/local":"/remote"}}]);
         let original = snapshot_values(&old_settings, &old_machines).unwrap();
         let mut expected = original.clone();
@@ -425,6 +427,7 @@ mod tests {
         assert_eq!(settings["theme"], "ink");
         assert_eq!(settings["gemini_api_key"], "private");
         assert_eq!(settings["update_channel"], "preview");
+        assert_eq!(settings["automatic_update_on_quit"], false);
         assert_eq!(machines[0]["key"], "/private/key");
         assert_eq!(machines[0]["roots"], json!({"/local":"/remote"}));
     }

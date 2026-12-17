@@ -22,6 +22,7 @@ pub(crate) mod look;
 pub(crate) mod menu;
 #[allow(dead_code)]
 pub(crate) mod menus;
+pub(crate) mod notice;
 
 use std::sync::OnceLock;
 use std::time::Instant;
@@ -49,7 +50,8 @@ impl App {
     pub(crate) fn mac_ui_event(&mut self, event: bus::Event, event_loop: &ActiveEventLoop) {
         match event.owner {
             bus::Owner::Menu => self.native_menu_event(event, event_loop),
-            bus::Owner::Popover | bus::Owner::Confirm | bus::Owner::Chrome | bus::Owner::Settings | bus::Owner::Update => {}
+            bus::Owner::Update => self.mac_update_event(event),
+            bus::Owner::Popover | bus::Owner::Confirm | bus::Owner::Chrome | bus::Owner::Settings => {}
         }
     }
 }

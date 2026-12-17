@@ -322,7 +322,7 @@ export KASATERM_SOCKET_PATH=/tmp/<네이름>-lite/lite.sock     # CLI 도 같은
 
 ## 업데이트 리그(Sparkle 실제 흐름)
 
-새 판 카드·진행 막대·다시 켜기를 바꿨으면 실제 Sparkle 로 돌려 본다. `scripts/update-rig.py` 가 설치본을 뼈대로 격리 번들
+새 판 줄·위쪽 알림·다시 켜기를 바꿨으면 실제 Sparkle 로 돌려 본다. `scripts/update-rig.py` 가 설치본을 뼈대로 격리 번들
 두 판(0.0.1·0.0.2, 번들 id `com.kasa.kasaterm.updaterig`, 시험 EdDSA 키)과 그 키로 서명한 로컬 피드를 만든다. 앱은
 `KASATERM_UPDATE_RIG_FEED`(루프백만)가 있으면 설치 위치 검사 없이 Sparkle 을 켜고 그 피드를 본다.
 
@@ -335,15 +335,25 @@ app/kasaterm-rig.app/Contents/MacOS/kasaterm > run.out 2>&1 &
 APP=$!
 ```
 
-- **캡처** — 화면은 앱이 그리는 새 판 카드라 `KASATERM_UPDATE_RIG_SHOTS` 면 카드 단계가 넘어갈 때마다 앱 프레임을 `NNN-card.png` 로 남긴다
+- **캡처** — `KASATERM_UPDATE_RIG_SHOTS` 면 단계가 넘어갈 때마다 앱 프레임을 `NNN-card.png` 로 남긴다(맥 위쪽 알림은 AppKit 이라 안 찍힌다 — 아래)
   (진행 값만 바뀌면 같은 단계다).
 - **누르기** — `KASATERM_UPDATE_RIG_PRESS_MS` 면 단계가 그만큼 그대로일 때 카드의 주 단추를 누른다(받기 → 다시 켜기). `KASATERM_UPDATE_RIG_BUTTON=받기`
   처럼 이름을 주면 그 단추만 누르고 다른 단계는 기다린다 — 받기만 누르고 `AUTOQUIT` 종료로 끝내면 Sparkle 이 끌 때 설치해 다시 켜지 않고
   받기·확인·설치를 본다(2026-11-18: 0.0.1 → 0.0.2). `KASATERM_AUTOSEND="sleep 600"` 으로 일하는 창을 만들면 준비된 카드가 끊길 일을 보인다.
 - **판정** — `[update-rig] 카드 … 누름` 로그, `http.log` 의 appcast·dmg 요청, `app/kasaterm-rig.app` 의 `CFBundleVersion` 이 0.0.2 로 바뀌었는지,
   다시 켜졌다면 부모가 launchd(ppid 1)인 새 프로세스.
-- 업데이터 없이 카드 모양만 볼 때는 dev 빌드에 `KASATERM_FAKE_UPDATE=<판>` 을 준다 — 켠 뒤 한 번 찾음 카드가 서고, 단추마다 받는 중(2초) →
-  준비됨 → 설치 중 → 바뀌었어요로 넘어간다. 위 누르기·캡처 env 도 검증 실행(`KASATERM_WINDOW_SIZE`)이면 함께 돈다.
+- 업데이터 없이 흐름만 볼 때는 dev 빌드에 `KASATERM_FAKE_UPDATE=<판>` 을 준다 — 켠 뒤 한 번 찾음이 서고(`KASATERM_FAKE_UPDATE_QUIET=1` 이면
+  안 세운다, `latest` 면 최신으로 답한다), 단추마다 받는 중(2초) → 준비됨 → 설치 중 → 바뀌었어요로 넘어간다. 가짜 피드도 리그 설정의
+  자동 받기를 따른다(값이 없으면 켬이라 찾자마자 받는다 — 묻는 길을 보려면 리그 `settings.json` 에 `"automatic_update_on_quit": false`).
+  `KASATERM_UPDATE_RIG_PRESS_MS` 는 위쪽 알림의 주 단추를, `KASATERM_UPDATE_ROW_PRESS="1500:check,4000:download,9000:idle"` 은 설정
+  「앱 일반」 새 판 줄의 그 단추(check·download·later·skip·cancel·relaunch·idle·stop·close)를 그린 자리 가운데로 누른다.
+- **저절로 다시 켜기 판정** — 검증 실행에서만 듣는 손잡이로 사람 화면을 안 건드리고 조건마다 본다: `KASATERM_SIGHT_PROBE=hidden|shown`(창이
+  안 보임·보임), `KASATERM_LID_PROBE=<파일>`(내용 `closed` 덮개·`asleep` 화면 잠), `KASATERM_FULLSCREEN_PROBE=1`(전체 화면 창). 일하는 창은
+  `KASATERM_AUTOSEND="sleep 600"`, 학생은 이름이 `claude` 인 잠자는 바이너리를 `tell --raw` 로 띄우고 `KASATERM_PANE_ID` 로 `turn start`·
+  `attention --kind permission`(「학생·대화 픽스처」). 판정은 앱 로그의 `[update] 창이 안 보여서 다시 켜기`. 2026-12-17 결과: 안 보임 → 켬,
+  보임·덮개·화면 잠·전체 화면·도는 명령·일하는 학생·승인 기다리는 학생 → 기다림(일·전체 화면이면 알림이 묻는다), 덮개를 열거나 학생이 끝나면 곧 켬.
+- 맥 위쪽 알림은 AppKit 뷰라 `KASATERM_AUTOCAPTURE` 의 GPU 프레임에 안 찍힌다 — 창 서버 캡처(`KASATERM_MACUI_CAPTURE_MS`, 「공통 바탕」)나
+  ScreenCaptureKit 창 녹화로 본다.
 - ⚠️ **다시 켜는 길은 사람 화면에 OS 창을 띄울 수 있다.** 다시 켜진 리그는 LaunchServices 가 띄워 TCC 책임자가 리그
   자신이다. 셸이 `~/Desktop` 같은 보호 폴더에서 뜨면 「kasaterm-rig 의 데스크톱 접근」 창이 뜨고, 리그는 굽을 때마다
   ad-hoc 서명이 바뀌어 매번 다시 묻는다(2026-10-02 세 번 띄웠다). 리그 설정에 `default_cwd` 를 박아 두었지만, 같은 경로에

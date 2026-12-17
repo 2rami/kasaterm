@@ -4686,17 +4686,13 @@ impl App {
                 .unwrap_or_else(|| vec!["저장된 pane과 탭을 불러오는 중…".to_string()]));
             let restore_failed = self.restore_progress.as_ref().is_some_and(|p| p.failure.is_some());
             let upload_view = self.uploads.card();
-            let update_content = self.update_card.stage.as_ref().map(|stage| crate::update_card::content(
-                stage, self.update_card.interrupts.as_deref(), crate::update_card::LATER_INSTALLS, crate::update_card::relaunches_on_its_own(),
-            ));
             let card_fits = [
                 restore_detail.as_ref().map(|detail| crate::restore_progress::toast_fit(detail.len(), restore_failed)),
                 upload_view.as_ref().map(|_| crate::remote_drop::CARD_FIT),
-                update_content.as_ref().map(crate::update_card::fit),
             ];
             let present: Vec<crate::layer::CardFit> = card_fits.iter().flatten().copied().collect();
             let mut slots = crate::layer::stack_cards(crate::layer::card_span(win_px.1 / scale, restore_bottom_reserved), &present).into_iter();
-            let [restore_slot, upload_slot, update_slot] = card_fits.map(|fit| fit.and_then(|_| slots.next().flatten()));
+            let [restore_slot, upload_slot] = card_fits.map(|fit| fit.and_then(|_| slots.next().flatten()));
             if let (Some(detail), Some(slot)) = (restore_detail, restore_slot) {
                 let progress = self.restore_progress.as_ref();
                 let total = progress.map(|p| p.expected).unwrap_or_else(|| {
@@ -4759,12 +4755,29 @@ impl App {
             if let (Some(view), Some(slot)) = (upload_view, upload_slot) {
                 crate::remote_drop::paint_card(g, &view, card_win_w, slot);
             }
+            // 새 판 알림 — 창 위쪽 가운데. 사람이 눌러야 할 때만 선다(`update_card::notice_content`).
+            let notice = self.update_card.stage.as_ref().and_then(|stage| crate::update_card::notice_content(
+                stage, &self.update_card.facts(), crate::update_card::asked(), crate::update_card::dismissed(stage),
+            ));
             self.update_card.card = None;
             self.update_card.hits.clear();
-            if let (Some(content), Some(slot)) = (update_content, update_slot) {
-                let card = crate::update_card::rect(card_win_w, slot);
-                self.update_card.hits = crate::update_card::paint(g, card, &content, self.cursor_px, std::time::Instant::now());
-                self.update_card.card = Some(card);
+            // 맥은 AppKit 부품으로 얹는다(`macos_ui::notice`) — 누름도 그 부품이 받는다.
+            #[cfg(target_os = "macos")]
+            if let Some(window) = self.window.clone() {
+                let (x, y, w, h) = crate::macos_ui::notice::slot(card_win_w, crate::title_h());
+                let zoom = f64::from(self.ui_zoom);
+                let slot = crate::macos_ui::host::view_rect(f64::from(x) * zoom, f64::from(y) * zoom, f64::from(w) * zoom, f64::from(h) * zoom);
+                crate::macos_ui::notice::sync(&window, self.general.icon, notice.as_ref(), slot);
+            }
+            #[cfg(not(target_os = "macos"))]
+            let now = std::time::Instant::now();
+            #[cfg(not(target_os = "macos"))]
+            if crate::update_card::notice_update(notice, now) {
+                if let Some((rect, hits)) = crate::update_card::paint_notice(g, card_win_w, crate::title_h(), self.general.icon, self.cursor_px, now) {
+                    // 걷히는 중인 알림은 누름을 받지 않는다 — 그 아래 칸을 누른 것이다.
+                    self.update_card.card = (!hits.is_empty()).then_some(rect);
+                    self.update_card.hits = hits;
+                }
             }
             g.end_layer();
             g.begin_layer(crate::layer::Layer::Modal as u8);

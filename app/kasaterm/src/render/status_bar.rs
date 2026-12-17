@@ -136,7 +136,14 @@ pub(super) fn paint(g: &mut gpu::GpuRenderer, chips: Chips<'_>, f: &Frame<'_>) {
         let gap = if compact_tools { 0.0 } else { 3.0_f32 };
         if status_prefs.visible("devices") {
             // 한 칸에 요약만 — 이름은 팝오버가 말한다.
-            let waiting = crate::install_pending() || matches!(crate::version::state(), crate::version::Check::Newer(_));
+            // 새 판이 오가는 중이면 점 자리에 설정·카드와 같은 동그라미가 돌거나 찬다.
+            let stage = crate::update_card::current();
+            let busy_badge = stage.as_ref()
+                .map(|stage| crate::update_card::content(stage, &crate::update_card::Facts::default()).badge)
+                .filter(|badge| matches!(badge, crate::update_card::Badge::Spin | crate::update_card::Badge::Fill(_)));
+            let waiting = busy_badge.is_some() || crate::install_pending()
+                || matches!(crate::version::state(), crate::version::Check::Newer(_))
+                || matches!(stage, Some(crate::update_card::Stage::Found { .. } | crate::update_card::Stage::Ready { .. } | crate::update_card::Stage::RestartPending { .. }));
             let offline = links.iter().filter(|link| !link.online()).count();
             let mismatch = !crate::statusbar_config::mismatched_machines().is_empty();
             let text = if compact_tools { String::new() } else if waiting { "업데이트".into() }
@@ -147,14 +154,18 @@ pub(super) fn paint(g: &mut gpu::GpuRenderer, chips: Chips<'_>, f: &Frame<'_>) {
             let worst = links.iter().filter(|l| l.online()).map(|l| l.tone()).min().unwrap_or(0);
             let open = matches!(bar.popover, Some((state::StatusbarPopover::Link, _)));
             let col = chip_ink(&status_prefs, "devices", open);
-            let dot = if compact_tools { 0.0 } else { STATUS_DOT_GAP + STATUS_DOT };
+            let glyph = (icon * 0.9).round();
+            let dot = if compact_tools { 0.0 } else if busy_badge.is_some() { STATUS_DOT_GAP + glyph } else { STATUS_DOT_GAP + STATUS_DOT };
             let text = crate::info::fit_text(g, &text, (slot_w - 24.0 - dot).max(0.0), fs, false);
             let w = g.measure_chrome_text(&text, fs, false);
             rx -= w + icon + gap + dot + chip;
             g.queue_icon("monitor", rx, sy + (status_h - icon) / 2.0, icon, col);
             g.draw_text(rx + icon + gap, ty, &text,
                 gpu::DrawOpts { font_size: fs, color: col, bold: false, italic: false });
-            if !compact_tools {
+            if let Some(badge) = busy_badge.filter(|_| !compact_tools) {
+                let gx = rx + icon + gap + w + STATUS_DOT_GAP;
+                crate::update_card::paint_glyph(g, (gx, sy + (status_h - glyph) / 2.0), glyph, badge, col, std::time::Instant::now());
+            } else if !compact_tools {
                 status_dot(g, rx + icon + gap + w, sy, status_h, if waiting { ChipState::Todo } else if offline > 0 || mismatch { ChipState::Warn } else if links.is_empty() { ChipState::Off } else { link_state(worst) });
             }
             let r = (rx - chip / 2.0, sy, w + icon + gap + dot + chip, status_h);

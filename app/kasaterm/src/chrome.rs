@@ -1909,6 +1909,13 @@ impl App {
         let Some(win) = self.window.as_ref() else {
             return;
         };
+        // 전체 화면이면 그 사실만 적고 창 자리는 그 전 것을 둔다 — 다시 켜면 전체 화면으로 서고, 나오면 원래 크기로 간다.
+        let fullscreen = win.fullscreen().is_some();
+        crate::socket::write_window_fullscreen(fullscreen);
+        if fullscreen {
+            self.save_ui_state();
+            return;
+        }
         let scale = win.scale_factor().max(0.5);
         let sz = win.inner_size();
         let pos = win.outer_position().ok().map(|p| (p.x as f64, p.y as f64));

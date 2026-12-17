@@ -83,7 +83,7 @@ def main():
     feed = f"http://127.0.0.1:{port}/appcast.xml"
     env = rig_env(root, feed)
     (root / "cfg/settings.json").write_text(json.dumps(
-        {"update_channel": "preview", "automatic_update_on_quit": True, "default_cwd": str(root / "tmp")}))
+        {"default_cwd": str(root / "tmp")}))
 
     template = Path(args.template)
     make_bundle(template, Path(args.binary), root / "app" / f"{NAME}.app", "0.0.1", pub, env)

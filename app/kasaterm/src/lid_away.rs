@@ -184,6 +184,16 @@ pub(crate) fn glance() -> Glance {
     }
 }
 
+/// 덮개가 닫혔거나(외부 화면 없이) 화면이 잠들었나 — 새 판으로 저절로 다시 켜지 않는 때다. 그 사이 다시 켜진 앱은
+/// 그릴 화면이 없어 열었을 때 칸이 멈춰 보인다(다른 터미널 Rex 1.0 이 같은 까닭으로 막았다). 리그는
+/// `KASATERM_LID_PROBE` 파일의 `closed`·`asleep` 로 흉내 낸다.
+pub(crate) fn screen_away() -> bool {
+    if let Some(path) = std::env::var_os("KASATERM_LID_PROBE").filter(|v| !v.is_empty()) {
+        return std::fs::read_to_string(path).is_ok_and(|s| matches!(s.trim(), "closed" | "asleep"));
+    }
+    (probe::lid_closed() && !probe::external_display()) || probe::display_asleep()
+}
+
 /// 설정 화면의 한 줄 — 지금 무엇을 하고 있나.
 pub(crate) fn status_line() -> Option<&'static str> {
     STATE.with(|s| match s.borrow().phase {
@@ -482,6 +492,16 @@ mod probe {
             CFRelease(value);
             closed
         }
+    }
+
+    /// 주 화면이 잠들었나(화면 보호기 뒤 꺼짐·덮개).
+    pub(super) fn display_asleep() -> bool {
+        #[link(name = "CoreGraphics", kind = "framework")]
+        unsafe extern "C" {
+            fn CGMainDisplayID() -> u32;
+            fn CGDisplayIsAsleep(display: u32) -> u32;
+        }
+        unsafe { CGDisplayIsAsleep(CGMainDisplayID()) != 0 }
     }
 
     /// 외부 모니터를 꽂고 덮은 채 쓰는 자리 — 사람이 앞에 있다.

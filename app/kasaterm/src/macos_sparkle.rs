@@ -84,6 +84,8 @@ pub(crate) fn respond(action: Action) {
         Action::Later => choice(CHOICE_DISMISS),
         Action::Cancel => CANCEL.with(|slot| slot.borrow_mut().take()).map(|cancel| cancel.call(())).is_some(),
         Action::Close | Action::Releases => false,
+        // 앱이 먼저 받아 처리한다(`App::update_card_act`) — Sparkle 에 답할 것이 없고 카드도 그대로 둔다.
+        Action::RelaunchWhenIdle | Action::StopWaiting | Action::Check | Action::Dismiss => return,
     };
     if !answered || matches!(action, Action::Skip | Action::Later | Action::Cancel) {
         update_card::post(None);
@@ -332,6 +334,7 @@ define_class!(
         #[unsafe(method(updater:didFinishLoadingAppcast:))]
         fn loaded_appcast(&self, _updater: &AnyObject, _appcast: &AnyObject) {
             self.ivars().loaded_update();
+            update_card::mark_checked();
         }
 
         #[unsafe(method(updater:didFindValidUpdate:))]
@@ -853,8 +856,8 @@ mod tests {
         }
         let pending = update_card::current().unwrap();
         assert!(matches!(pending, Stage::RestartPending { .. }));
-        let content = update_card::content(&pending, None, true, true);
-        assert_eq!(content.progress, None);
+        let content = update_card::content(&pending, &update_card::Facts { later_installs: true, on_its_own: true, ..Default::default() });
+        assert_eq!(content.badge, update_card::Badge::Ready);
         assert_eq!(update_card::rig_choice(&content, None), Some(Action::Relaunch));
 
         update_card::post(None);

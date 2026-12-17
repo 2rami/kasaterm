@@ -1,8 +1,28 @@
 use super::*;
 use crate::app_general::{Change, Icon, LoginItem};
 
+/// 맨 위 새 판 줄 — 앱 아이콘과 그 동그라미, 지금 판·마지막 확인, 단추가 한 줄이다. 오른쪽 아래 카드·하단바와 같은 말을 한다.
+const UPDATE_ROW_H: f32 = 64.0;
+
 pub(super) fn updates(g: &mut gpu::GpuRenderer, s: &Snapshot, hits: &mut Vec<Hit>, x: f32, y: &mut f32, w: f32) {
-    version_row(g, s, hits, x, y, w);
+    use crate::update_card;
+    let now = std::time::Instant::now();
+    let content = update_card::settings_content(
+        update_card::current().as_ref(), &update_card::Facts::here(), update_card::last_checked(), std::time::SystemTime::now(),
+    );
+    let rect = (x, *y, w, UPDATE_ROW_H);
+    let pressed = update_card::with_morph("settings", |morph| {
+        morph.update(Some(content), now);
+        update_card::paint_row(g, rect, s.app_icon, morph, theme::settings_card(), s.cursor, CTL_H, now)
+    });
+    for (action, r) in pressed {
+        register_clipped(g, hits, Target::Setting(SettingsAction::Update(action)), r, HitCursor::Pointer);
+        g.hover_pointer |= contains(r, s.cursor);
+    }
+    if !card_row(rect) {
+        g.rect(x, *y + UPDATE_ROW_H - 1.0, w, 1.0, theme::with_alpha(theme::border(), 45));
+    }
+    *y += UPDATE_ROW_H;
     let automatic = s.general_update.automatic;
     toggle_row_hint(
         g, s, hits, x, y, w, "업데이트 자동 받기", AUTOMATIC_UPDATE_HINT, automatic,
@@ -13,9 +33,9 @@ pub(super) fn updates(g: &mut gpu::GpuRenderer, s: &Snapshot, hits: &mut Vec<Hit
 
 /// 맥만 쉴 때 스스로 다시 켠다 — Windows MSI 는 관리자 확인(UAC)을 사람이 눌러야 끝난다(`update_card::RELAUNCHES_ON_ITS_OWN`).
 const AUTOMATIC_UPDATE_HINT: &str = if crate::update_card::RELAUNCHES_ON_ITS_OWN {
-    "한 시간마다 확인해 스스로 받고, 아무도 안 쓸 때 다시 켜요. 앱을 다시 열면 적용돼요"
+    "한 시간마다 확인해 스스로 받고, 창이 안 보이고 끊길 일이 없을 때 다시 켜요"
 } else {
-    "한 시간마다 확인해 스스로 받아요. 앱을 다시 열면 적용돼요"
+    "한 시간마다 확인해 스스로 받아요. 다시 켜기와 관리자 확인은 직접 눌러요"
 };
 
 pub(super) fn startup(g: &mut gpu::GpuRenderer, s: &Snapshot, hits: &mut Vec<Hit>, x: f32, y: &mut f32, w: f32) {
@@ -89,19 +109,6 @@ pub(super) fn app_icon(g: &mut gpu::GpuRenderer, s: &Snapshot, hits: &mut Vec<Hi
 }
 
 fn paint_icon_sample(g: &mut gpu::GpuRenderer, icon: Icon, rect: Rect) {
-    let accent = theme::accent();
-    let key = if icon == Icon::Accent {
-        format!("app-icon-accent:{:02x}{:02x}{:02x}", accent[0], accent[1], accent[2])
-    } else {
-        format!("app-icon:{}", icon.key())
-    };
-    if !g.has_image(&key) {
-        if icon == Icon::Accent {
-            g.drop_images_with_prefix("app-icon-accent:");
-        }
-        let pixels = icon.pixels(accent);
-        g.upload_image(&key, pixels.as_raw(), pixels.width(), pixels.height());
-    }
     let size = 54.0_f32.min(rect.2 - 10.0);
-    g.queue_image_above(&key, rect.0 + (rect.2 - size) / 2.0, rect.1 + 10.0, size, size);
+    icon.queue_image(g, rect.0 + (rect.2 - size) / 2.0, rect.1 + 10.0, size);
 }

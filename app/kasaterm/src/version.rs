@@ -51,16 +51,23 @@ pub(crate) fn label() -> String {
 
 /// 새 판을 스스로 받는가. 켜면 한 시간마다 확인해 묻지 않고 받고, 맥은 쉴 때 다시 켠다. 끄면 하루마다 확인하고 받기는 사람이 고른다.
 /// 받는 판은 같다 — 자동 줄의 판은 preview 와 정식에 같은 파일로 나간다(2026-12-17).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct UpdatePolicy {
     pub(crate) automatic: bool,
 }
 
 impl UpdatePolicy {
-    /// 옛 판의 채널 고르기에서 명시한 「안정판」은 끈 것으로 둔다 — 그 기기는 자동 받기를 고른 적이 없다.
+    /// 기본은 켬이다. 사람이 토글로 끈 기기(`automatic_update_on_quit: false`)만 끈다.
+    /// 옛 `update_channel` 은 읽지 않는다 — 「안정판」은 어느 판을 받을지 고른 것이지 스스로 받기를 거절한 것이 아니고,
+    /// 이제 두 채널이 같은 파일이라 그 선택이 가를 것이 없다.
     pub(crate) fn resolve(settings: &serde_json::Value) -> Self {
-        let consent = settings["automatic_update_on_quit"].as_bool() == Some(true);
-        Self { automatic: consent && settings["update_channel"].as_str() != Some("stable") }
+        Self { automatic: settings["automatic_update_on_quit"].as_bool() != Some(false) }
+    }
+}
+
+impl Default for UpdatePolicy {
+    fn default() -> Self {
+        Self::resolve(&serde_json::Value::Null)
     }
 }
 
@@ -211,6 +218,10 @@ pub(crate) fn update_entry(sparkle: bool, win_updater: bool, windows: bool) -> U
 
 impl crate::App {
     pub(crate) fn check_for_updates_now(&mut self) {
+        if crate::update_card::fake_feed() {
+            crate::update_card::fake_respond(crate::update_card::Action::Check);
+            return;
+        }
         #[cfg(target_os = "macos")]
         let sparkle = self.sparkle_updater.is_some();
         #[cfg(not(target_os = "macos"))]
@@ -250,18 +261,18 @@ mod tests {
     }
 
     #[test]
-    fn automatic_updates_follow_the_toggle_unless_stable_was_chosen_explicitly() {
+    fn automatic_updates_are_on_unless_the_toggle_was_turned_off() {
         let on = UpdatePolicy { automatic: true };
         let off = UpdatePolicy { automatic: false };
         for (settings, expected) in [
+            (serde_json::json!({}), on),
             (serde_json::json!({"automatic_update_on_quit":true}), on),
-            // 옛 미리보기 참여 기기는 두 키를 다 남겼다 — 그대로 켜져 있다.
-            (serde_json::json!({"update_channel":"preview", "automatic_update_on_quit":true}), on),
-            (serde_json::json!({"update_channel":"stable", "automatic_update_on_quit":true}), off),
+            (serde_json::json!({"automatic_update_on_quit":false}), off),
+            // 옛 채널 키는 가르지 않는다 — 끈 것은 토글 값 하나다.
+            (serde_json::json!({"update_channel":"stable"}), on),
+            (serde_json::json!({"update_channel":"stable", "automatic_update_on_quit":true}), on),
             (serde_json::json!({"update_channel":"preview", "automatic_update_on_quit":false}), off),
-            (serde_json::json!({"automatic_update_on_quit":"true"}), off),
-            (serde_json::json!({"update_channel":"preview"}), off),
-            (serde_json::json!({}), off),
+            (serde_json::json!({"automatic_update_on_quit":"false"}), on),
         ] {
             assert_eq!(UpdatePolicy::resolve(&settings), expected, "{settings}");
         }

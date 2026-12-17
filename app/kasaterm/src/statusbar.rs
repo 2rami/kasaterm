@@ -1610,9 +1610,9 @@ impl crate::App {
                 }
                 return true;
             }
-            Some(state::StatusbarHit::CheckUpdates) => {
-                self.statusbar.popover = None;
-                self.check_for_updates_now();
+            Some(state::StatusbarHit::Update(action)) => {
+                // 판을 닫지 않는다 — 누른 줄에서 동그라미가 돌고 결과가 그 자리에 선다.
+                self.update_card_act(action);
                 return true;
             }
             Some(state::StatusbarHit::BuildSend(machine, target)) => {
@@ -1724,6 +1724,7 @@ impl crate::App {
         self.statusbar.clip_menu = None;
         if !same && matches!(kind, state::StatusbarPopover::Link | state::StatusbarPopover::Build) {
             self.statusbar.local_account = Some(self.local_device_account());
+            self.statusbar.app_icon = self.general.icon;
         }
         if !same && kind == state::StatusbarPopover::Chrome {
             self.statusbar.chrome_candidates = kasa_device::machines::kasachrome_candidates();

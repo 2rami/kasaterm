@@ -522,6 +522,8 @@ impl App {
             }
             AccountMenuItem::CheckUpdates => {
                 self.close_account_menu();
+                // 메뉴에서 누른 확인은 결과를 창 위쪽 알림이 바로 말한다.
+                crate::update_card::set_asked();
                 self.check_for_updates_now();
             }
 

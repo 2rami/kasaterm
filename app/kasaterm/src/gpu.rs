@@ -3748,7 +3748,7 @@ impl GpuRenderer {
         };
         if !self.grid.images.contains_key(&key) {
             let custom = crate::device_icons::custom_svg(name);
-            let Some(svg) = custom.as_deref().or(pixel).or_else(|| Self::icon_svg(name)).or_else(|| crate::claude_spark::frame_svg(name)).or_else(|| crate::codex_shine::frame_svg(name)) else { return };
+            let Some(svg) = custom.as_deref().or(pixel).or_else(|| Self::icon_svg(name)).or_else(|| crate::claude_spark::frame_svg(name)).or_else(|| crate::codex_shine::frame_svg(name)).or_else(|| crate::update_card::frame_svg(name)) else { return };
             let Some(rgba) = Self::rasterize_icon(svg, draw_px) else { return };
             self.upload_image(&key, &rgba, draw_px, draw_px);
         }

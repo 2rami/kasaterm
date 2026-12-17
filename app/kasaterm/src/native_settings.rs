@@ -7072,17 +7072,6 @@ fn choice_row_with_id<T: AsRef<str>>(
     });
 }
 
-/// 지금 판과 업데이트 확인 — 하단바 「기기 · 업데이트」 와 같은 동작이다. 설정에서 판을 찾는 사람이 하단바 칸까지 알 필요가 없게.
-fn version_row(g: &mut gpu::GpuRenderer, s: &Snapshot, hits: &mut Vec<Hit>, x: f32, y: &mut f32, w: f32) {
-    let label = "업데이트 확인";
-    let button_w = crate::native_controls::button_width(g, label, CTL_H, false).min(w);
-    let current = format!("v{}{}", crate::version::CURRENT, if crate::version::is_local_build() { " · 개발 빌드" } else { "" });
-    flat_row(g, x, *y, w, "kasaterm 버전", &current, (w - button_w - 12.0).max(0.0));
-    button(g, s, hits, (x + w - button_w, *y + (ROW_H - CTL_H) / 2.0, button_w, CTL_H), label,
-        Target::Setting(SettingsAction::CheckUpdates), false);
-    *y += ROW_H;
-}
-
 fn terminal_font_specimen(g: &mut gpu::GpuRenderer, x: f32, y: &mut f32, w: f32, font_size: f32) {
     let font_scale = font_size.clamp(11.0, 18.0) / font_size;
     let rows = ["kasaterm ~/repo $ git status", "0O 1lI {}[] => != ~ 가나다 한글 폭"].map(|line| {

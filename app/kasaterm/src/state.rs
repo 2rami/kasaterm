@@ -15,6 +15,8 @@ use std::collections::HashMap;
 pub(crate) struct StatusbarState {
     /// 기기 팝오버의 「이 기기」 계정 줄 — 열 때 한 번 채운다(그리는 쪽은 `App` 을 못 빌린다).
     pub(crate) local_account: Option<crate::device_accounts::DeviceAccount>,
+    /// 같은 팝오버의 새 판 줄에 그릴 앱 아이콘 — 같은 까닭으로 열 때 채운다.
+    pub(crate) app_icon: crate::app_general::Icon,
     /// 바깥주소(터널) 칩 — **창** 우하단 고정(2026-08-15 지시). pane 소속이
     /// 아니지만 발판 chips 와 같은 프레임에 그려지고 같은 손이 클릭을 가르므로
     /// 여기 얹는다. `tunnel_on` 은 마지막 폴 결과(None=아직 모름), `tunnel_checked`
@@ -200,7 +202,8 @@ pub(crate) enum StatusbarHit {
     /// 맥에서도 같은 페이지가 열린다(폰에 보내기 전에 눈으로 확인하는 손).
     OpenAppUrl,
     CopyAppUrl,
-    CheckUpdates,
+    /// 「이 기기」 새 판 줄의 단추.
+    Update(crate::update_card::Action),
     BuildSend(String, String),
     OpenMachines,
     /// 예약 한 줄의 멈춤/켜기.

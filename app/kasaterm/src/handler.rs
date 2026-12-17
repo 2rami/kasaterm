@@ -2523,6 +2523,9 @@ impl ApplicationHandler<UserEvent> for App {
         // 에 `KASATERM_START_MINIMIZED=1` 로 건다. 학생·소켓·서버는 그대로 돈다.
         if show_window && std::env::var_os("KASATERM_START_MINIMIZED").is_some_and(|v| v == "1") {
             window.set_minimized(true);
+        } else if show_window && crate::socket::read_window_fullscreen() {
+            // 전체 화면에서 끈 창(새 판 다시 켜기 포함)은 전체 화면으로 돌아온다 — 저장된 크기는 그 전 창 크기다.
+            window.set_fullscreen(Some(winit::window::Fullscreen::Borderless(None)));
         }
         // Start the launch banner clock when the window actually appears,
         // not at struct construction (which can precede the first frame).
@@ -3529,8 +3532,24 @@ impl ApplicationHandler<UserEvent> for App {
             }
             let scale = self.effective_scale();
             if restore_toast_captures_pointer(&event, self.cursor_px, scale, self.update_card.card) {
+                // 알림을 위로 밀면 숨긴다 — 손가락이 올라가면 굴림 값이 음수다.
+                if let WindowEvent::MouseWheel { delta, .. } = &event {
+                    let dy = match delta {
+                        MouseScrollDelta::PixelDelta(p) => p.y as f32 / scale,
+                        MouseScrollDelta::LineDelta(_, lines) => lines * 16.0,
+                    };
+                    self.update_card.swipe = (self.update_card.swipe + dy).min(0.0);
+                    if self.update_card.swipe <= -24.0 {
+                        self.update_card.swipe = 0.0;
+                        self.update_card_act(crate::update_card::Action::Dismiss);
+                    }
+                }
                 if matches!(&event, WindowEvent::MouseInput { state: ElementState::Pressed, button: MouseButton::Left, .. }) {
                     if let Some(action) = self.update_card.hit(self.cursor_px) {
+                        // 알림에서 누른 흐름은 끝까지 알림이 말한다.
+                        if action != crate::update_card::Action::Dismiss {
+                            crate::update_card::set_asked();
+                        }
                         self.update_card_act(action);
                     }
                 }
@@ -7682,6 +7701,8 @@ impl ApplicationHandler<UserEvent> for App {
             || self.settings_media_animating()
             || self.settings_weather_animating()
             || self.settings_shell_polling()
+            // 새 판 줄·카드가 교차하거나 동그라미가 도는 동안.
+            || crate::update_card::animating(Instant::now())
             || self.media_preview.active()
             // 비가 오는 동안(꺼져 있으면 여기서 끝난다 — 끈 사람은 깨우지 않는다).
             || (self.weather.settings.enabled && self.weather_animating())
@@ -7701,6 +7722,7 @@ impl ApplicationHandler<UserEvent> for App {
             let period = if !terminal_effect && self.md_scroll_anim.is_empty()
                 && self.theme_fx.is_none()
                 && !self.motion_running()
+                && !crate::update_card::animating(now)
                 && self.account_flash_factor().is_none()
                 && !video
             {
@@ -7785,8 +7807,12 @@ impl ApplicationHandler<UserEvent> for App {
                 self.aux_request_redraws();
                 return;
             }
-            if self.settings_media_animating() || self.settings_weather_animating() {
+            let update_moving = crate::update_card::animating(Instant::now());
+            if self.settings_media_animating() || self.settings_weather_animating() || update_moving {
                 self.settings_request_redraw();
+            }
+            if update_moving {
+                self.chrome_dirty = true;
             }
             if self.media_preview.active() || anim_due {
                 self.chrome_dirty = true;

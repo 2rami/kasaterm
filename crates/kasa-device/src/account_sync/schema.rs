@@ -380,7 +380,7 @@ mod tests {
         let local = json!({"theme":"graphite", "font_size":14, "character_appearance":false,
             "gemini_api_key":"secret", "password":"secret", "default_shell":"/bin/zsh",
             "ui_font":"/tmp/font.ttf", "default_cwd":"/private", "shim_inject":true,
-            "update_channel":"preview", "automatic_update_on_quit":true,
+            "update_channel":"preview", "automatic_update_on_quit":false,
             "feedback_draft":"private text", "device_icons":{"mini":"file:/secret.svg"}});
         let got = safe_local_settings(&local);
         assert_eq!(got.keys().map(String::as_str).collect::<Vec<_>>(), ["character_appearance", "font_size", "theme"]);

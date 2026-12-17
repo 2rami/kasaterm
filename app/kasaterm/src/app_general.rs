@@ -46,6 +46,33 @@ impl Icon {
         }
     }
 
+    /// AppKit 이 쓰는 그림 — Dock 아이콘과 맥 새 판 알림이 같은 그림을 쓴다.
+    #[cfg(target_os = "macos")]
+    pub(crate) fn ns_image(self, accent: [u8; 4]) -> Option<objc2::rc::Retained<objc2_app_kit::NSImage>> {
+        use objc2::AnyThread;
+        let mut png = std::io::Cursor::new(Vec::new());
+        self.pixels(accent).write_to(&mut png, image::ImageFormat::Png).ok()?;
+        objc2_app_kit::NSImage::initWithData(objc2_app_kit::NSImage::alloc(), &objc2_foundation::NSData::with_bytes(png.get_ref()))
+    }
+
+    /// 이 아이콘을 `(x, y)` 에 `size` 정사각으로 — 강조색 아이콘은 지금 강조색으로 다시 굽는다.
+    pub(crate) fn queue_image(self, g: &mut crate::gpu::GpuRenderer, x: f32, y: f32, size: f32) {
+        let accent = crate::theme::accent();
+        let key = if self == Icon::Accent {
+            format!("app-icon-accent:{:02x}{:02x}{:02x}", accent[0], accent[1], accent[2])
+        } else {
+            format!("app-icon:{}", self.key())
+        };
+        if !g.has_image(&key) {
+            if self == Icon::Accent {
+                g.drop_images_with_prefix("app-icon-accent:");
+            }
+            let pixels = self.pixels(accent);
+            g.upload_image(&key, pixels.as_raw(), pixels.width(), pixels.height());
+        }
+        g.queue_image_above(&key, x, y, size, size);
+    }
+
     pub(crate) fn pixels(self, accent: [u8; 4]) -> image::RgbaImage {
         use image::{ImageFormat, RgbaImage};
         use std::sync::LazyLock;
@@ -197,7 +224,7 @@ impl App {
                 self.general.show_window = show;
             }
             Change::AutomaticDownload(automatic) => {
-                // 옛 채널 고르기의 「안정판」이 남아 있으면 켠 토글이 꺼진 채로 읽힌다(`UpdatePolicy::resolve`).
+                // 옛 채널 키는 이제 아무도 읽지 않는다(`UpdatePolicy::resolve`) — 남겨 두면 헷갈리기만 해서 함께 걷는다.
                 edit(&[("automatic_update_on_quit", json!(automatic))], &["update_channel"])?;
                 // Revoking consent has to stop new automatic actions on the
                 // current feed too. Enabling them waits for the next session.
@@ -258,21 +285,14 @@ impl App {
 
         #[cfg(target_os = "macos")]
         {
-            use objc2::{AnyThread, MainThreadMarker};
-            use objc2_app_kit::{NSApplication, NSImage};
-            use objc2_foundation::NSData;
+            use objc2::MainThreadMarker;
+            use objc2_app_kit::NSApplication;
 
             let Some(mtm) = MainThreadMarker::new() else { return };
             let native_icon = if icon == Icon::Original {
                 None
             } else {
-                let mut png = std::io::Cursor::new(Vec::new());
-                if icon.pixels(accent).write_to(&mut png, image::ImageFormat::Png).is_err() {
-                    return;
-                }
-                let Some(native) = NSImage::initWithData(NSImage::alloc(), &NSData::with_bytes(png.get_ref())) else {
-                    return;
-                };
+                let Some(native) = icon.ns_image(accent) else { return };
                 Some(native)
             };
             // NSApplication owns the running Dock icon without altering signed resources.

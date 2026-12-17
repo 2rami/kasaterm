@@ -203,7 +203,7 @@ pub(crate) fn short_label(url: &str) -> String {
 /// winit 창의 NSWindow. ns_view 는 호출 동안 살아
 /// 있는 NSView* 다(창 Arc 를 우리가 쥐고 있다).
 #[cfg(target_os = "macos")]
-fn ns_window_of(
+pub(crate) fn ns_window_of(
     w: &winit::window::Window,
 ) -> Option<objc2::rc::Retained<objc2_app_kit::NSWindow>> {
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};

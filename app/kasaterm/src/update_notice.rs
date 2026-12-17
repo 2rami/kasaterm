@@ -25,10 +25,6 @@ fn interrupts(busy: &[String], dirty_docs: usize) -> Option<String> {
 /// 끊길 일을 다시 재는 주기 — 프로세스를 훑으니 프레임마다 하지 않는다.
 const INTERRUPTS_EVERY: std::time::Duration = std::time::Duration::from_secs(2);
 
-/// 「내 기기」가 받은 판으로 저절로 다시 켜기 전, 아무도 키보드·마우스를 안 만진 시간.
-#[cfg(any(target_os = "macos", test))]
-const IDLE_BEFORE_RELAUNCH: std::time::Duration = std::time::Duration::from_secs(10 * 60);
-
 /// 새 판으로 다시 켠다는 표식 — 다음 실행이 「복원할까요」에서 멈추지 않고 칸·세션을 바로 되살린다.
 /// 설정 파일 옆에 두어 격리 리그는 제 자리에만 쓴다.
 fn relaunch_marker() -> Option<std::path::PathBuf> {
@@ -56,26 +52,18 @@ pub(crate) fn relaunched_for_update() -> bool {
     fresh
 }
 
+/// 저절로 다시 켜도 되나 — 잰 적이 있고, 끊길 일도 막는 까닭(덮개·화면 잠·전체 화면)도 없고, 창이 하나도 안 보인 지
+/// `OUT_OF_SIGHT` 가 지났다(다른 터미널 Rex 의 「Relaunch when Idle」과 같은 때).
 #[cfg(any(target_os = "macos", test))]
-fn quiet_enough(measured: bool, interrupts: Option<&str>, untouched: std::time::Duration) -> bool {
-    measured && interrupts.is_none() && untouched >= IDLE_BEFORE_RELAUNCH
+fn quiet_enough(measured: bool, interrupts: Option<&str>, blocker: Option<&str>, hidden_for: Option<std::time::Duration>) -> bool {
+    measured && interrupts.is_none() && blocker.is_none() && hidden_for.is_some_and(|d| d >= crate::update_card::OUT_OF_SIGHT)
 }
 
-#[cfg(any(target_os = "macos", test))]
-fn idle_recheck_in(untouched: std::time::Duration) -> std::time::Duration {
-    IDLE_BEFORE_RELAUNCH.saturating_sub(untouched).max(INTERRUPTS_EVERY)
-}
-
-/// 이 기기를 아무도 만지지 않은 시간 — 키보드·마우스·트랙패드 어느 것이든.
+/// 창이 화면에 보이나 — 가려짐·내림·다른 데스크톱·앱 숨김이면 아니다(NSWindow `occlusionState`).
 #[cfg(target_os = "macos")]
-fn untouched_for() -> std::time::Duration {
-    #[link(name = "CoreGraphics", kind = "framework")]
-    unsafe extern "C" {
-        fn CGEventSourceSecondsSinceLastEventType(source: i32, event_type: u32) -> f64;
-    }
-    // kCGEventSourceStateCombinedSessionState · kCGAnyInputEventType
-    let seconds = unsafe { CGEventSourceSecondsSinceLastEventType(0, u32::MAX) };
-    std::time::Duration::try_from_secs_f64(seconds).unwrap_or_default()
+fn on_screen(window: &winit::window::Window) -> bool {
+    use objc2_app_kit::NSWindowOcclusionState;
+    crate::webpane::ns_window_of(window).is_some_and(|w| w.occlusionState().contains(NSWindowOcclusionState::Visible))
 }
 
 impl App {
@@ -107,63 +95,136 @@ impl App {
             && self.update_card.interrupts_at.is_none_or(|at| now.duration_since(at) >= INTERRUPTS_EVERY)
         {
             let what = self.update_interrupts_now();
-            if what != self.update_card.interrupts {
+            let blocker = self.update_relaunch_blocker().map(str::to_owned);
+            if what != self.update_card.interrupts || blocker != self.update_card.blocker {
                 self.chrome_dirty = true;
+                self.settings_request_redraw();
             }
+            crate::update_card::set_measured(what.clone(), blocker.clone());
             self.update_card.interrupts = what;
+            self.update_card.blocker = blocker;
             self.update_card.interrupts_at = Some(now);
         }
         if crate::update_card::automatic() {
             self.update_on_its_own(stage.as_ref());
         }
-        // 진행 막대는 업데이터 스레드가 값을 바꾸니 보이는 동안 계속 다시 그린다.
+        #[cfg(target_os = "macos")]
+        self.relaunch_out_of_sight(stage.as_ref(), now);
+        // 받은 양은 업데이터 스레드가 바꾸니 보이는 동안 계속 다시 그린다.
         if matches!(stage, Some(Stage::Checking | Stage::Downloading { .. } | Stage::Preparing { .. } | Stage::Installing { .. })) {
             self.chrome_dirty = true;
         }
         self.rig_update_press(now);
+        self.rig_update_row_press();
     }
 
     fn update_on_its_own(&mut self, stage: Option<&Stage>) {
-        match stage {
-            Some(Stage::Found { version, .. }) if self.update_card.fetched_on_its_own.as_deref() != Some(version.as_str()) => {
+        if let Some(Stage::Found { version, .. }) = stage {
+            if self.update_card.fetched_on_its_own.as_deref() != Some(version.as_str()) {
                 self.update_card.fetched_on_its_own = Some(version.clone());
                 self.update_card_act(Action::Download);
             }
-            #[cfg(target_os = "macos")]
-            Some(Stage::Ready { .. })
-                if quiet_enough(
-                    self.update_card.interrupts_at.is_some(),
-                    self.update_card.interrupts.as_deref(),
-                    untouched_for(),
-                ) =>
-            {
-                // The card may show a measurement from before a remote input or a shell command started.
-                self.collab.hub.refresh_from_gui();
-                if self.update_interrupts_now().is_none() {
-                    self.update_card_act(Action::Relaunch);
-                }
-            }
-            _ => {}
         }
+    }
+
+    /// 창이 하나도 안 보이나 — 본창·별도창·설정 창 모두. 검증 실행은 `KASATERM_SIGHT_PROBE=hidden|shown` 으로 정한다.
+    #[cfg(target_os = "macos")]
+    fn windows_out_of_sight(&self) -> bool {
+        if crate::verification_run() {
+            match std::env::var("KASATERM_SIGHT_PROBE").as_deref() {
+                Ok("hidden") => return true,
+                Ok("shown") => return false,
+                _ => {}
+            }
+        }
+        let Some(main) = self.window.as_ref() else { return true };
+        if !(self.window_occluded || main.is_minimized() == Some(true) || main.is_visible() == Some(false)) {
+            return false;
+        }
+        !self.aux.windows.iter().any(|a| on_screen(&a.window)) && !self.settings_paint_window().is_some_and(on_screen)
+    }
+
+    /// 받은 판으로 저절로 다시 켠다(맥) — 「내 기기」이거나 그 판에 「쉴 때 다시 켜기」를 고른 때, 창이 안 보이고 끊길 일·
+    /// 막는 까닭이 없으면. 끊길 일 때문에 못 켰으면 알림이 사람이 돌아왔을 때 무엇이 끊기는지 묻는다.
+    #[cfg(target_os = "macos")]
+    fn relaunch_out_of_sight(&mut self, stage: Option<&Stage>, now: std::time::Instant) {
+        let Some(Stage::Ready { version }) = stage else {
+            self.update_card.hidden_since = None;
+            return;
+        };
+        if !crate::update_card::automatic() && crate::update_card::relaunch_when_idle().as_ref() != Some(version) {
+            return;
+        }
+        if !self.windows_out_of_sight() {
+            self.update_card.hidden_since = None;
+            return;
+        }
+        let since = *self.update_card.hidden_since.get_or_insert(now);
+        let hidden_for = Some(now.saturating_duration_since(since));
+        if quiet_enough(self.update_card.interrupts_at.is_some(), self.update_card.interrupts.as_deref(), self.update_card.blocker.as_deref(), hidden_for) {
+            self.relaunch_if_still_quiet("창이 안 보여서");
+        } else if self.update_card.interrupts.is_some() && hidden_for.is_some_and(|d| d >= crate::update_card::OUT_OF_SIGHT) {
+            crate::update_card::set_missed(true);
+        }
+    }
+
+    /// 2초 전에 잰 값이 그사이 바뀌었을 수 있다 — 원격 입력이나 막 시작한 명령. 누르기 직전에 한 번 더 잰다.
+    #[cfg(target_os = "macos")]
+    fn relaunch_if_still_quiet(&mut self, why: &str) {
+        self.collab.hub.refresh_from_gui();
+        if self.update_interrupts_now().is_none() && self.update_relaunch_blocker().is_none() {
+            eprintln!("[update] {why} 다시 켜기");
+            self.update_card_act(Action::Relaunch);
+        }
+    }
+
+    /// 저절로 다시 켜지 않는 까닭. 사람이 누르는 「다시 켜기」는 막지 않는다 — 창·전체 화면은 다시 켠 뒤 그대로 돌아온다.
+    pub(crate) fn update_relaunch_blocker(&self) -> Option<&'static str> {
+        #[cfg(target_os = "macos")]
+        if crate::lid_away::screen_away() {
+            return Some("덮개가 닫혔거나 화면이 잠들어 있어요");
+        }
+        let probe = crate::verification_run() && std::env::var_os("KASATERM_FULLSCREEN_PROBE").is_some_and(|v| v == "1");
+        let main = self.window.as_ref().is_some_and(|w| w.fullscreen().is_some());
+        let aux = self.aux.windows.iter().any(|a| a.window.fullscreen().is_some());
+        (probe || main || aux).then_some("전체 화면 창이 있어요")
     }
 
     pub(crate) fn update_deadline(&self) -> Option<std::time::Instant> {
         #[cfg(target_os = "macos")]
-        if let Some(updater) = self.sparkle_updater.as_ref() {
-            let probe = updater.next_probe();
-            if updater.automatic() && matches!(crate::update_card::current(), Some(Stage::Ready { .. })) {
-                let retry = std::time::Instant::now() + idle_recheck_in(untouched_for());
+        {
+            let probe = self.sparkle_updater.as_ref().and_then(crate::macos_sparkle::Updater::next_probe);
+            // 준비된 판을 기다리는 동안은 가려진 창도 2초마다 깨어 창이 안 보이는지·끊길 일을 다시 잰다.
+            let waiting = match crate::update_card::current() {
+                Some(Stage::Ready { version }) => crate::update_card::automatic()
+                    || crate::update_card::relaunch_when_idle().as_ref() == Some(&version),
+                _ => false,
+            };
+            if waiting {
+                let retry = std::time::Instant::now() + INTERRUPTS_EVERY;
                 return Some(probe.map_or(retry, |probe| probe.min(retry)));
             }
-            return probe;
+            probe
         }
+        #[cfg(not(target_os = "macos"))]
         None
     }
 
     /// 카드의 단추.
     pub(crate) fn update_card_act(&mut self, action: Action) {
         self.chrome_dirty = true;
+        self.settings_request_redraw();
         match action {
+            Action::Dismiss => {
+                match crate::update_card::current() {
+                    // 찾은 판을 숨기면 「나중에」 — 업데이터가 다음 확인 때 다시 묻는다.
+                    Some(Stage::Found { .. }) => self.update_card_act(Action::Later),
+                    Some(Stage::Latest | Stage::Installed { .. } | Stage::Failed { .. }) | None => crate::update_card::post(None),
+                    // 준비된 판은 그대로 둔다 — 저절로 다시 켜기·설정 줄의 단추는 살아 있다.
+                    Some(stage) => crate::update_card::dismiss(&stage),
+                }
+                return;
+            }
             Action::Close => {
                 crate::update_card::post(None);
                 return;
@@ -171,6 +232,22 @@ impl App {
             Action::Releases => {
                 crate::update_card::post(None);
                 crate::chrome::open_url_in_browser(crate::version::RELEASES);
+                return;
+            }
+            Action::Check => {
+                self.check_for_updates_now();
+                return;
+            }
+            Action::RelaunchWhenIdle => {
+                if let Some(Stage::Ready { version }) = crate::update_card::current() {
+                    crate::update_card::set_relaunch_when_idle(Some(version));
+                    // 고른 그 자리에서 다시 잰다 — 2초 박자를 기다리면 카드가 옛 사정을 말한다.
+                    self.update_card.interrupts_at = None;
+                }
+                return;
+            }
+            Action::StopWaiting => {
+                crate::update_card::set_relaunch_when_idle(None);
                 return;
             }
             _ => {}
@@ -214,13 +291,46 @@ impl App {
         if self.update_card.pressed || now.duration_since(since) < after {
             return;
         }
-        let content = crate::update_card::content(&stage, self.update_card.interrupts.as_deref(), crate::update_card::LATER_INSTALLS, crate::update_card::relaunches_on_its_own());
+        let facts = self.update_card.facts();
+        let Some(content) = crate::update_card::notice_content(&stage, &facts, crate::update_card::asked(), crate::update_card::dismissed(&stage))
+            .or_else(|| crate::update_card::asked().then(|| crate::update_card::content(&stage, &facts))) else { return };
         let wanted = std::env::var("KASATERM_UPDATE_RIG_BUTTON").ok();
         if let Some(action) = crate::update_card::rig_choice(&content, wanted.as_deref()) {
             self.update_card.pressed = true;
             eprintln!("[update-rig] 카드 {:?} 누름", action);
+            crate::update_card::set_asked();
             self.update_card_act(action);
         }
+    }
+
+    /// 업데이트 리그 — `KASATERM_UPDATE_ROW_PRESS="1500:check,4000:download"` 면 켠 뒤 그 시각(ms)에 설정 「앱 일반」 새 판 줄의
+    /// 그 단추를 그린 자리 가운데로 누른다(사람 클릭과 같은 길). 단추가 아직 없으면 생길 때까지 기다린다.
+    fn rig_update_row_press(&mut self) {
+        thread_local! {
+            static STEPS: std::cell::RefCell<Option<(std::time::Instant, Vec<(u64, Action)>)>> = const { std::cell::RefCell::new(None) };
+        }
+        if !crate::verification_run() {
+            return;
+        }
+        let due = STEPS.with(|steps| {
+            let mut steps = steps.borrow_mut();
+            let (start, list) = steps.get_or_insert_with(|| {
+                let plan = std::env::var("KASATERM_UPDATE_ROW_PRESS").unwrap_or_default();
+                (std::time::Instant::now(), plan.split(',').filter_map(rig_row_step).collect())
+            });
+            let elapsed = start.elapsed().as_millis() as u64;
+            list.first().filter(|(at, _)| elapsed >= *at).map(|(_, action)| *action)
+        });
+        let Some(action) = due else { return };
+        let target = crate::native_settings::Target::Setting(crate::SettingsAction::Update(action));
+        let Some((x, y, w, h)) = self.settings_scene.hits().iter().find(|hit| hit.target == target).map(|hit| hit.rect) else { return };
+        eprintln!("[update-rig] 설정 줄 {action:?} 누름");
+        self.native_settings_click(x + w * 0.5, y + h * 0.5);
+        STEPS.with(|steps| {
+            if let Some((_, list)) = steps.borrow_mut().as_mut() {
+                list.remove(0);
+            }
+        });
     }
 
     /// 지금 다시 켜면 잃는 것. 준비된 카드가 같은 답을 쓴다.
@@ -250,25 +360,38 @@ impl App {
     }
 }
 
+fn rig_row_step(step: &str) -> Option<(u64, Action)> {
+    let (at, name) = step.trim().split_once(':')?;
+    let action = match name {
+        "check" => Action::Check,
+        "download" => Action::Download,
+        "later" => Action::Later,
+        "skip" => Action::Skip,
+        "cancel" => Action::Cancel,
+        "relaunch" => Action::Relaunch,
+        "idle" => Action::RelaunchWhenIdle,
+        "stop" => Action::StopWaiting,
+        "close" => Action::Close,
+        _ => return None,
+    };
+    Some((at.parse().ok()?, action))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn an_update_relaunches_on_its_own_only_when_nobody_is_there_and_nothing_breaks() {
-        let long = IDLE_BEFORE_RELAUNCH + std::time::Duration::from_secs(1);
-        assert!(quiet_enough(true, None, long));
-        assert!(!quiet_enough(false, None, long));
-        assert!(!quiet_enough(true, Some("일하는 창: 학생"), long));
-        assert!(!quiet_enough(true, None, std::time::Duration::from_secs(60)));
-    }
-
-    #[test]
-    fn idle_update_wakes_at_the_idle_threshold_and_rechecks_blockers_afterwards() {
+    fn an_update_relaunches_on_its_own_only_when_its_windows_are_out_of_sight_and_nothing_breaks() {
         use std::time::Duration;
-        assert_eq!(idle_recheck_in(Duration::from_secs(60)), Duration::from_secs(540));
-        assert_eq!(idle_recheck_in(IDLE_BEFORE_RELAUNCH), INTERRUPTS_EVERY);
-        assert_eq!(idle_recheck_in(IDLE_BEFORE_RELAUNCH + Duration::from_secs(30)), INTERRUPTS_EVERY);
+        let long = Some(crate::update_card::OUT_OF_SIGHT + Duration::from_secs(1));
+        assert!(quiet_enough(true, None, None, long));
+        assert!(!quiet_enough(false, None, None, long), "끊길 일을 아직 안 쟀다");
+        assert!(!quiet_enough(true, Some("일하는 창: 학생"), None, long));
+        assert!(!quiet_enough(true, None, Some("전체 화면 창이 있어요"), long));
+        assert!(!quiet_enough(true, None, Some("덮개가 닫혔거나 화면이 잠들어 있어요"), long));
+        assert!(!quiet_enough(true, None, None, None), "창이 보인다");
+        assert!(!quiet_enough(true, None, None, Some(Duration::from_secs(1))), "잠깐 다른 앱을 본 것");
     }
 
     #[test]

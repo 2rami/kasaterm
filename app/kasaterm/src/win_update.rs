@@ -133,6 +133,7 @@ mod imp {
     /// 주기 확인 — 건너뛴 판은 거르고, 서 있는 카드(받는 중·다른 결정)를 덮지 않는다.
     fn probe() {
         let Some(item) = fetch_item("15") else { return };
+        update_card::mark_checked();
         if !crate::win_sparkle::version_newer(&item.version, crate::version::CURRENT) {
             return;
         }

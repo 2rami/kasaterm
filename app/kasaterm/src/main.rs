@@ -4860,7 +4860,8 @@ impl SettingsInput {
 pub(crate) enum SettingsAction {
     Notification(notification_settings::Change),
     TerminalPermission(terminal_permissions::Change),
-    CheckUpdates,
+    /// 「앱 일반」 맨 위 새 판 줄의 단추 — 지금 확인·받기·다시 켜기.
+    Update(update_card::Action),
     AppGeneral(app_general::Change),
     DeviceAccount(native_settings::device_account::Action),
     PreferredAgent(&'static str),

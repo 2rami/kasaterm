@@ -12,6 +12,29 @@ fn action(g: &mut gpu::GpuRenderer, sb: &mut state::StatusbarState, cursor: (f32
     if let Some(rect) = g.clip_hit(rect) { sb.popover_hits.push((target, rect)); }
 }
 
+/// 「이 기기」 이름 아래 새 판 줄 — 설정 「앱 일반」 맨 위와 같은 아이콘·동그라미·말이다.
+const LOCAL_ROW_TOP: f32 = 24.0;
+const LOCAL_ROW_H: f32 = 48.0;
+
+/// 판이 좁아 단추는 주 단추 하나만 둔다 — 나머지 고르기는 모서리 카드와 설정에 있다.
+fn update_row(g: &mut gpu::GpuRenderer, icon: crate::app_general::Icon, row: Rect, cursor: (f32, f32)) -> Vec<(state::StatusbarHit, Rect)> {
+    let now = std::time::Instant::now();
+    let mut content = crate::update_card::settings_content(
+        crate::update_card::current().as_ref(), &crate::update_card::Facts::here(),
+        crate::update_card::last_checked(), std::time::SystemTime::now(),
+    );
+    if content.buttons.len() > 1 {
+        content.buttons.drain(..content.buttons.len() - 1);
+    }
+    crate::update_card::with_morph("popover", |morph| {
+        morph.update(Some(content), now);
+        crate::update_card::paint_row(g, row, icon, morph, theme::bg(), cursor, 32.0, now)
+    })
+    .into_iter()
+    .map(|(action, rect)| (state::StatusbarHit::Update(action), rect))
+    .collect()
+}
+
 /// 계정 줄 높이 — 계정 한 줄, 막힌 사유가 있으면 한 줄 더.
 fn account_h(account: Option<&crate::device_accounts::DeviceAccount>) -> f32 {
     account.map_or(0.0, |a| if a.warning.is_some() { 34.0 } else { 17.0 })
@@ -32,7 +55,7 @@ pub(super) fn paint(g: &mut gpu::GpuRenderer, sb: &mut state::StatusbarState, cu
     let w = 420.0_f32.min((viewport.0 - 16.0).max(1.0));
     let stacked = w < 350.0;
     let local_account = sb.local_account.clone();
-    let local_h = if stacked { 96.0 } else { 66.0 } + account_h(local_account.as_ref());
+    let local_h = LOCAL_ROW_TOP + LOCAL_ROW_H + 4.0 + account_h(local_account.as_ref());
     let rows: Vec<_> = machines.iter().map(|machine| {
         let label = machine["label"].as_str().unwrap_or_default();
         let online = machine["online"].as_bool() == Some(true);
@@ -65,15 +88,12 @@ pub(super) fn paint(g: &mut gpu::GpuRenderer, sb: &mut state::StatusbarState, cu
     sb.popover_scroll = sb.popover_scroll.clamp(0.0, (body - inner).max(0.0));
     g.push_clip(x + 6.0, y + 44.0, (w - 12.0).max(0.0), inner);
     let mut ry = y + 44.0 - sb.popover_scroll;
-    let button_w = crate::native_controls::button_width(g, "업데이트 확인", 32.0, false).min(w - 28.0);
-    let label_w = if stacked { w - 28.0 } else { w - button_w - 40.0 };
-    text(g, x + 14.0, ry + 6.0, "이 기기", label_w, 12.0, theme::text(), true);
-    let current = format!("v{}{}", crate::version::CURRENT, if crate::version::is_local_build() { " · 개발 빌드" } else { "" });
-    text(g, x + 14.0, ry + 27.0, &current, label_w, 11.0, theme::text_dim(), false);
-    let lines_y = if stacked { ry + 88.0 } else { ry + 47.0 };
-    account_lines(g, x + 14.0, lines_y, w - 28.0, local_account.as_ref());
-    let button = if stacked { (x + 14.0, ry + 51.0, w - 28.0, 32.0) } else { (x + w - button_w - 14.0, ry + 10.0, button_w, 32.0) };
-    action(g, sb, cursor, button, "업데이트 확인", state::StatusbarHit::CheckUpdates);
+    text(g, x + 14.0, ry + 6.0, "이 기기", w - 28.0, 12.0, theme::text(), true);
+    let row = (x + 14.0, ry + LOCAL_ROW_TOP, w - 28.0, LOCAL_ROW_H);
+    for (target, rect) in update_row(g, sb.app_icon, row, cursor) {
+        if let Some(rect) = g.clip_hit(rect) { sb.popover_hits.push((target, rect)); }
+    }
+    account_lines(g, x + 14.0, ry + LOCAL_ROW_TOP + LOCAL_ROW_H + 4.0, w - 28.0, local_account.as_ref());
     ry += local_h;
     for (machine, label, online, differs, install, account) in rows {
         g.rect(x + 14.0, ry, (w - 28.0).max(0.0), 1.0, theme::border());

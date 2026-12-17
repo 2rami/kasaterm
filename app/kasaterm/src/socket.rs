@@ -7639,6 +7639,21 @@ fn write_window_frame_at(path: &std::path::Path, w: f64, h: f64, pos: Option<(f6
     write_window_doc_at(path, &doc);
 }
 
+/// 마지막에 창이 전체 화면이었나 — 새 판으로 다시 켜도 전체 화면으로 돌아온다.
+pub(crate) fn write_window_fullscreen(on: bool) {
+    let Some(path) = window_size_path() else { return };
+    let mut doc = read_window_doc_at(&path);
+    if doc["fullscreen"].as_bool() == Some(on) {
+        return;
+    }
+    doc["fullscreen"] = serde_json::json!(on);
+    write_window_doc_at(&path, &doc);
+}
+
+pub(crate) fn read_window_fullscreen() -> bool {
+    window_size_path().is_some_and(|path| read_window_doc_at(&path)["fullscreen"].as_bool() == Some(true))
+}
+
 pub(crate) fn read_settings_window_frame() -> (Option<(f64, f64)>, Option<(i32, i32)>) {
     let Some(path) = settings_frame_path() else { return (None, None) };
     let doc = read_window_doc_at(&path);

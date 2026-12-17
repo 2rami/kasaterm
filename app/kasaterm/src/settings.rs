@@ -1453,7 +1453,7 @@ impl App {
             SettingsAction::UiZoomDelta(d) => {
                 self.change_ui_zoom(d as f32 * 0.1);
             }
-            SettingsAction::CheckUpdates => self.check_for_updates_now(),
+            SettingsAction::Update(action) => self.update_card_act(action),
             SettingsAction::AppGeneral(change) => self.apply_general_setting(change),
             SettingsAction::ResetScale => {
                 self.font_size = socket::DEFAULT_FONT_SIZE;
