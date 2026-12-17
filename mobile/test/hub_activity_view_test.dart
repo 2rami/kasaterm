@@ -6,6 +6,7 @@ import 'package:kasaterm_mobile/hub_prefs.dart';
 import 'package:kasaterm_mobile/look.dart';
 import 'package:kasaterm_mobile/main.dart' show buildTheme;
 import 'package:kasaterm_mobile/screens/hub.dart';
+import 'package:kasaterm_mobile/screens/hub_bar.dart';
 import 'package:kasaterm_mobile/screens/pane_actions.dart' show newRoomBusy;
 
 import 'fixtures/hub_interactions.dart';
@@ -49,11 +50,8 @@ void main() {
     FlutterSecureStorage.setMockInitialValues({});
   });
 
-  test('목록 아래 여백은 떠 있는 단추 판을 비켜 선다', () {
-    expect(
-      hubListBottom(actionDock: false),
-      Look.groupGap + Look.dockButton + Look.dockPad * 2 + Look.pagePad,
-    );
+  test('목록 아래 여백은 아래 줄을 비켜 선다', () {
+    expect(hubListBottom(actionDock: false), Look.groupGap + Look.tap + Look.dockPad * 2 + Look.dockGap);
     expect(hubListBottom(actionDock: true), Look.groupGap + 160);
   });
 

@@ -17,6 +17,7 @@ class HubSnapshot {
     this.remoteLayouts = const {},
     this.notes = const {},
     this.rootName,
+    this.rootId,
     this.seenAt = const {},
   });
 
@@ -30,6 +31,9 @@ class HubSnapshot {
   /// 쪽지는 살아 있는 기기에서만 보이므로 메모리에만 둔다.
   final Map<String, List<Note>> notes;
   final String? rootName;
+
+  /// [rootName] 을 받았을 때의 기준 기기 id — 계정 연결은 기준 기기가 바뀌니 이름만으로는 어느 기기 것인지 모른다.
+  final String? rootId;
 
   /// 기기마다 마지막으로 새 목록을 받은 때. 주소 기기는 빈 문자열, 나머지는 route.
   final Map<String, DateTime> seenAt;
@@ -60,6 +64,7 @@ class HubSnapshot {
       for (final e in remoteLayouts.entries) e.key: [for (final l in e.value) l.toJson()],
     },
     'root_name': ?rootName,
+    'root_id': ?rootId,
     'seen_at': {for (final e in seenAt.entries) e.key: e.value.toUtc().toIso8601String()},
   };
 
@@ -102,6 +107,7 @@ class HubSnapshot {
       remotePanes: byKey(json['remote_panes'], panes),
       remoteLayouts: byKey(json['remote_layouts'], layouts),
       rootName: json['root_name'] as String?,
+      rootId: json['root_id'] as String?,
       seenAt: {
         for (final e in byKey(json['seen_at'], (v) => v is String ? DateTime.tryParse(v) : null).entries)
           if (e.value case final at?) e.key: at.toLocal(),

@@ -188,6 +188,11 @@ class HubModel extends ChangeNotifier {
   /// 주소가 가리키는 기계의 이름(`mobile/me`). 못 받으면 「이 기계」.
   String? rootName;
 
+  /// [rootName] 을 받았을 때의 기준 기기 id. 계정 연결의 기준 기기는 관문이 고르고 쓰는 중에도 바뀐다 —
+  /// 이름을 id 와 묶어 두어야 바뀐 기준 칸에 옛 기기 이름이 붙지 않는다(같은 기기 이름이 둘 보였다).
+  String? _rootNameOf;
+  bool _rootNameLoading = false;
+
   /// 지금 보기로 거른 목록. 고른 기기가 목록에서 사라졌으면(이름이 바뀌거나 꺼짐)
   /// 빈 화면 대신 전부를 보인다.
   List<HubSection> get orderedSections =>
@@ -405,7 +410,11 @@ class HubModel extends ChangeNotifier {
     _remoteLayouts.addAll(c.remoteLayouts);
     _notesBy.addAll(c.notes);
     _seenAt.addAll(c.seenAt);
-    rootName = c.rootName;
+    // 주소 연결은 기준 기기가 주소로 정해져 이름이 안 바뀐다. 계정 연결은 id 없이 남은 옛 이름을 믿지 않는다.
+    if (c.rootId != null || server.account == null) {
+      rootName = c.rootName;
+      _rootNameOf = c.rootId;
+    }
     if (_rootPanes != null) _seeded.add(_rootKey);
     _seeded.addAll(_machines.map((m) => m.route));
     for (final list in _notesBy.values) {
@@ -465,17 +474,42 @@ class HubModel extends ChangeNotifier {
   }
 
   Future<void> _loadRootName() async {
+    if (_rootNameLoading) return;
+    _rootNameLoading = true;
     try {
-      final me = await server.me();
+      final (me, id) = await (
+        server.me(),
+        server.machineId().then<String?>((id) => id, onError: (Object _) => null),
+      ).wait;
       final m = me.machine;
-      if (m != null && m.isNotEmpty) {
+      if (m != null && m.isNotEmpty && !_disposed) {
         rootName = m;
+        _rootNameOf = id;
         _save();
-        if (!_disposed) notifyListeners();
+        notifyListeners();
       }
     } catch (_) {
       // 이름은 꾸밈이다 — 못 받으면 「이 기계」로 둔다.
+    } finally {
+      _rootNameLoading = false;
     }
+  }
+
+  /// 기준 칸이 다른 기기로 넘어갔다 — 옛 이름·기기 표(기준 id·기준 색)를 걷고 다시 받는다.
+  void _followRoot(List<Pane> panes) {
+    final id = rootIdOf(panes);
+    if (id == null || _rootNameOf == null || id == _rootNameOf || _rootNameLoading) return;
+    rootName = null;
+    _rootNameOf = null;
+    unawaited(_loadRootName());
+    unawaited(_loadLooks());
+  }
+
+  /// 기준 칸 줄이 실어 온 기기 id — 계정 연결은 줄마다 `~id` route 를 단다. 주소 연결·빈 목록이면 모른다.
+  @visibleForTesting
+  static String? rootIdOf(List<Pane> panes) {
+    final route = panes.firstOrNull?.machine;
+    return route != null && route.length > 1 && route.startsWith('~') ? route.substring(1) : null;
   }
 
   void stop() {
@@ -564,6 +598,7 @@ class HubModel extends ChangeNotifier {
       ]);
       if (_disposed) return;
       _rootPanes = results[0] as List<Pane>;
+      _followRoot(_rootPanes!);
       _rootLabels = results[1] as List<String>? ?? _rootLabels;
       _rootLayouts = results[2] as List<WindowLayout>? ?? _rootLayouts;
       _seeded.remove(_rootKey);
@@ -847,6 +882,7 @@ class HubModel extends ChangeNotifier {
         remoteLayouts: Map.of(_remoteLayouts),
         notes: Map.of(_notesBy),
         rootName: rootName,
+        rootId: _rootNameOf,
         seenAt: Map.of(_seenAt),
       ),
     );

@@ -38,6 +38,7 @@ import 'shared_rooms.dart';
 import 'terminal.dart';
 import 'desktop_tools.dart';
 import 'desktop_controls.dart';
+import 'hub_bar.dart';
 import 'hub_device_drag.dart';
 import 'hub_drag.dart';
 import 'hub_order.dart';
@@ -499,56 +500,42 @@ class _HubScreenState extends State<HubScreen> with HubInteractions implements P
             title: TwinsMark(
               hopping: _refreshing || _model.showingCached || widget.connection?.phase == ConnectionPhase.checking,
             ),
+            // 설정·보기는 아래 줄로 내렸다(design.md 「허브 아래 줄」). 끊긴 허브엔 데스크톱이 받아야 하는 쪽지를 달지 않는다.
             actions: [
-              // 끊긴 허브엔 데스크톱이 받아야 하는 쪽지를 달지 않는다. 설정 자리는 계정·기기 시트(저장한 대화 입구 포함)다.
-              if (widget.offline) ...[
-                _ViewMenu(model: _model),
-                IconButton(
-                  tooltip: '계정·연결',
-                  onPressed: _openAccount,
-                  icon: const Icon(Icons.manage_accounts_outlined),
-                ),
-              ] else ...[
               // 종 = 사람에게 간 알림(고를 것·끝냄)의 기록. 배지는 안 읽은 쪽지 수(2026-09-08 지시 —
               // 전엔 기다리는 학생 수만 세고 눌러도 아무것도 없었다).
-              IconButton(
-                tooltip: '캐릭터 쪽지',
-                onPressed: () => NotesSheet.show(
-                  context,
-                  model: _model,
-                  server: widget.server,
-                  onOpen: _open,
-                ),
-                icon: AnimatedSwitcher(
-                  duration: const Duration(milliseconds: 280),
-                  transitionBuilder: (child, anim) => ScaleTransition(
-                    scale: CurvedAnimation(
-                      parent: anim,
-                      curve: Curves.easeOutBack,
-                    ),
-                    child: child,
+              if (!widget.offline)
+                IconButton(
+                  tooltip: '캐릭터 쪽지',
+                  onPressed: () => NotesSheet.show(
+                    context,
+                    model: _model,
+                    server: widget.server,
+                    onOpen: _open,
                   ),
-                  child: _model.unread > 0
-                      ? Badge.count(
-                          key: ValueKey(_model.unread),
-                          count: _model.unread,
-                          backgroundColor: StatusStyle.attention,
-                          textColor: Colors.white,
-                          child: const Icon(Icons.notifications_rounded),
-                        )
-                      : const Icon(
-                          Icons.notifications_outlined,
-                          key: ValueKey(0),
-                        ),
+                  icon: AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 280),
+                    transitionBuilder: (child, anim) => ScaleTransition(
+                      scale: CurvedAnimation(
+                        parent: anim,
+                        curve: Curves.easeOutBack,
+                      ),
+                      child: child,
+                    ),
+                    child: _model.unread > 0
+                        ? Badge.count(
+                            key: ValueKey(_model.unread),
+                            count: _model.unread,
+                            backgroundColor: StatusStyle.attention,
+                            textColor: Colors.white,
+                            child: const Icon(Icons.notifications_rounded),
+                          )
+                        : const Icon(
+                            Icons.notifications_outlined,
+                            key: ValueKey(0),
+                          ),
+                  ),
                 ),
-              ),
-              _ViewMenu(model: _model),
-              IconButton(
-                onPressed: _openSettings,
-                icon: const Icon(Icons.settings_outlined),
-                tooltip: '설정',
-              ),
-              ],
             ],
           ),
           body: Stack(
@@ -570,12 +557,19 @@ class _HubScreenState extends State<HubScreen> with HubInteractions implements P
                 const Positioned(top: 0, left: 0, right: 0, child: LinearProgressIndicator()),
               if (!_actionDock)
                 Positioned(
-                  right: Look.pagePad,
-                  bottom: Look.pagePad,
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
                   child: SafeArea(
-                    child: _HubDock(
+                    top: false,
+                    minimum: const EdgeInsets.fromLTRB(Look.pagePad, 0, Look.pagePad, Look.dockGap),
+                    child: HubBar(
+                      model: _model,
+                      lead: widget.offline
+                          ? (key: const Key('hub-account'), icon: Icons.manage_accounts_outlined, tip: '계정·연결', onPressed: _openAccount)
+                          : (key: const Key('hub-settings'), icon: Icons.settings_outlined, tip: '설정', onPressed: _openSettings),
                       onSearch: () => unawaited(showPalette(context)),
-                      // 끊긴 허브는 지금 일을 모른다 — 찾기만 둔다.
+                      // 끊긴 허브는 지금 일을 모른다 — 활동을 뺀다.
                       onActivity: widget.offline ? null : () => _setActivity(!_activity),
                       activity: _activity,
                       waiting: !widget.offline && anyoneWaiting(_model.visible, _model.view.hidden),
@@ -597,7 +591,7 @@ class _HubScreenState extends State<HubScreen> with HubInteractions implements P
     },
   );
 
-  /// 칸을 끌거나 고르는 중 — 아래 동작 판이 떠 있을 자리라 찾기·활동 단추는 비킨다.
+  /// 칸을 끌거나 고르는 중 — 아래 동작 판이 떠 있을 자리라 아래 줄은 비킨다.
   bool get _actionDock => _dragData != null || _chosen.isNotEmpty;
 
   void _setActivity(bool on) {
@@ -823,175 +817,6 @@ class _HubScreenState extends State<HubScreen> with HubInteractions implements P
     }
     return parts;
   }
-}
-
-/// 허브 목록 맨 아래 여백 — 떠 있는 찾기·활동 단추 판(또는 끌기·고르기 동작 판)이 마지막 줄을 가리지 않게.
-double hubListBottom({required bool actionDock}) =>
-    Look.groupGap + (actionDock ? 160 : Look.dockButton + Look.dockPad * 2 + Look.pagePad);
-
-/// 허브 아래 오른편에 떠 있는 찾기·활동 단추(design.md 「허브 떠 있는 단추」).
-class _HubDock extends StatelessWidget {
-  const _HubDock({
-    required this.onSearch,
-    this.onActivity,
-    this.activity = false,
-    this.waiting = false,
-  });
-
-  final VoidCallback onSearch;
-  final VoidCallback? onActivity;
-  final bool activity;
-
-  /// 답을 기다리는 칸이 있다 — 활동 단추에 주의색 점.
-  final bool waiting;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final tone = TwinTone.of(context);
-    Widget button({
-      required Key key,
-      required String tip,
-      required IconData icon,
-      required VoidCallback onPressed,
-      bool on = false,
-      bool dot = false,
-    }) => SizedBox.square(
-      dimension: Look.dockButton,
-      child: IconButton(
-        key: key,
-        tooltip: tip,
-        isSelected: on,
-        onPressed: onPressed,
-        style: IconButton.styleFrom(
-          backgroundColor: on ? scheme.primary : Colors.transparent,
-          foregroundColor: on ? scheme.onPrimary : scheme.onSurface,
-        ),
-        icon: Stack(
-          clipBehavior: Clip.none,
-          children: [
-            Icon(icon, size: Look.iconSize),
-            if (dot)
-              Positioned(
-                top: -Look.dockDot / 2,
-                right: -Look.dockDot / 2,
-                child: Container(
-                  key: const Key('hub-activity-dot'),
-                  width: Look.dockDot + 4,
-                  height: Look.dockDot + 4,
-                  decoration: BoxDecoration(
-                    color: StatusStyle.attention,
-                    shape: BoxShape.circle,
-                    border: Border.all(color: on ? scheme.primary : tone.card, width: 2),
-                  ),
-                ),
-              ),
-          ],
-        ),
-      ),
-    );
-    return DecoratedBox(
-      decoration: tone.cardBox().copyWith(borderRadius: BorderRadius.circular(Look.dockButton)),
-      child: Padding(
-        padding: const EdgeInsets.all(Look.dockPad),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            button(key: const Key('hub-search'), tip: '찾기', icon: Icons.search, onPressed: onSearch),
-            if (onActivity != null)
-              button(
-                key: const Key('hub-activity'),
-                tip: activity ? '지도로 돌아가기' : (waiting ? '활동 보기 · 답을 기다리는 칸 있음' : '활동 보기'),
-                icon: Icons.pending_actions_outlined,
-                onPressed: onActivity!,
-                on: activity,
-                dot: waiting,
-              ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-/// 앱바의 「보기」 메뉴 — 어느 기기를 따라갈지, 지도·목록 중 무엇을 볼지.
-class _ViewMenu extends StatelessWidget {
-  const _ViewMenu({required this.model});
-
-  final HubModel model;
-
-  @override
-  Widget build(BuildContext context) {
-    final view = model.view;
-    // 고른 값은 기기 제 이름으로 적어 두고(보기 기억이 이름을 바꿔도 안 풀린다) 계정 이름으로 보인다.
-    final machines = [
-      for (final s in model.orderedSections)
-        if (s.machine != null) (s.machine!, machineName(s.machine!, route: s.route)),
-    ];
-    final rootName = machineName(model.rootName ?? '이 기계', local: true);
-    final current = view.machine == null
-        ? '전체'
-        : (view.machine!.isEmpty
-              ? rootName
-              : machines.where((m) => m.$1 == view.machine).firstOrNull?.$2 ?? view.machine!);
-    return PopupMenuButton<VoidCallback>(
-      tooltip: '보기',
-      onSelected: (fn) => fn(),
-      icon: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const Icon(Icons.devices_outlined),
-          const SizedBox(width: 4),
-          Text(
-            current,
-            style: Theme.of(context).textTheme.labelLarge,
-            overflow: TextOverflow.ellipsis,
-          ),
-        ],
-      ),
-      itemBuilder: (context) => [
-        const PopupMenuItem(enabled: false, height: 32, child: Text('기기')),
-        _pick('전체', view.machine == null, () {
-          model.setView(view.copyWith(clearMachine: true));
-        }),
-        _pick(rootName, view.machine == '', () {
-          model.setView(view.copyWith(machine: ''));
-        }),
-        for (final (label, name) in machines)
-          _pick(name, view.machine == label, () {
-            model.setView(view.copyWith(machine: label));
-          }),
-        const PopupMenuDivider(),
-        const PopupMenuItem(enabled: false, height: 32, child: Text('모양')),
-        _pick('지도와 목록', view.shape == HubShape.both, () {
-          model.setView(view.copyWith(shape: HubShape.both));
-        }),
-        _pick('목록만', view.shape == HubShape.list, () {
-          model.setView(view.copyWith(shape: HubShape.list));
-        }),
-        _pick('지도만', view.shape == HubShape.map, () {
-          model.setView(view.copyWith(shape: HubShape.map));
-        }),
-        if (model.sections.length > 1 || model.sections.any((s) => s.rooms.length > 1)) ...[
-          const PopupMenuDivider(),
-          PopupMenuItem<VoidCallback>(
-            value: () => HubOrderSheet.show(context, model),
-            child: const Text('목록 순서'),
-          ),
-        ],
-      ],
-    );
-  }
-
-  PopupMenuEntry<VoidCallback> _pick(
-    String label,
-    bool checked,
-    VoidCallback fn,
-  ) => CheckedPopupMenuItem<VoidCallback>(
-    value: fn,
-    checked: checked,
-    child: Text(label),
-  );
 }
 
 /// 기기 머리글 — 기기색 물 동그라미 안 아이콘 · 이름(16/600) · 「기준 기기 · N명」 두 줄과 그 아래 기기색 2px 알약 선.

@@ -325,6 +325,7 @@ void main() {
             ],
             rootLayouts: const [_layout],
             rootName: '맥북',
+            rootId: 'machine-a',
             seenAt: {'': seen},
           ),
         );

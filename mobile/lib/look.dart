@@ -103,11 +103,14 @@ abstract final class Look {
   static const mapMaxPhone = 140.0;
   static const mapMaxPad = 200.0;
 
-  /// 허브 아래 오른편에 떠 있는 찾기·활동 단추 — 단추 48 둘을 안 여백 4 의 알약 판에 싣는다.
-  static const dockButton = 48.0;
+  /// 허브 아래 줄(설정 · 찾기·거르기 알약 · 활동) — 누름 44 단추를 안 여백 4 의 판(동그라미·알약)에 싣는다.
+  static const dockButton = tap;
   static const dockPad = 4.0;
 
-  /// 활동 단추의 「답을 기다리는 칸 있음」 점 — 판 색 테 2 를 두른다.
+  /// 아래 줄 판 사이 틈이자 탭 띠 위 띄움.
+  static const dockGap = 8.0;
+
+  /// 활동 단추의 「답을 기다리는 칸 있음」·거르기 단추의 「걸려 있음」 점 — 판 색 테 2 를 두른다.
   static const dockDot = 8.0;
 
   /// 활동 줄의 물음·사정 미리보기 칸 그림.
