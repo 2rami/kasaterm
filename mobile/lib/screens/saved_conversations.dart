@@ -16,6 +16,7 @@ import '../term_session.dart';
 import '../twins_loading.dart';
 import 'controls.dart';
 import 'conversation_view.dart';
+import '../apple_look.dart';
 
 final Map<String, int> _openScopes = {};
 String _scopeKey(String scope) => sha256.convert(utf8.encode(scope)).toString();
@@ -136,8 +137,7 @@ class _SavedConversationsScreenState extends State<SavedConversationsScreen>
 
   Future<void> _remove(ArchiveEntry entry, bool account) async {
     if (account) {
-      final confirmed = await showDialog<bool>(
-        context: context,
+      final confirmed = await showAppAlert<bool>(context,
         builder: (context) => ModalLook(
           child: AlertDialog(
             title: const Text('계정 기록을 삭제할까요?'),

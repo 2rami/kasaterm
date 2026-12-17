@@ -666,7 +666,7 @@ class _LoginCardState extends State<_LoginCard> {
             else if (_phase == _LoginPhase.opening)
               Row(
                 children: [
-                  const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2)),
+                  const SizedBox.square(dimension: 18, child: CircularProgressIndicator.adaptive(strokeWidth: 2)),
                   const SizedBox(width: 10),
                   Expanded(child: Text('로그인 창에서 마쳐 주세요', style: theme.textTheme.bodyMedium)),
                 ],

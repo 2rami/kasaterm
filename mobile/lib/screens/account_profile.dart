@@ -322,7 +322,7 @@ class _ProfileSheetState extends State<_ProfileSheet> {
                 child: _busy
                     ? const SizedBox.square(
                         dimension: 18,
-                        child: CircularProgressIndicator(strokeWidth: 2),
+                        child: CircularProgressIndicator.adaptive(strokeWidth: 2),
                       )
                     : const Text('저장'),
               ),
@@ -536,7 +536,7 @@ class _SecretSheetState extends State<_SecretSheet> {
                   child: _busy
                       ? const SizedBox.square(
                           dimension: 18,
-                          child: CircularProgressIndicator(strokeWidth: 2),
+                          child: CircularProgressIndicator.adaptive(strokeWidth: 2),
                         )
                       : Text(widget.password ? '비밀번호 바꾸기' : '아이디 바꾸기'),
                 ),

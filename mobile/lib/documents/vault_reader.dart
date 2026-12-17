@@ -9,6 +9,7 @@ import 'vault_api.dart';
 import 'vault_quiz.dart';
 import 'vault_study.dart';
 import 'vault_widgets.dart';
+import '../apple_look.dart';
 
 class VaultReader extends StatefulWidget {
   const VaultReader({
@@ -361,8 +362,7 @@ class _VaultEditorState extends State<VaultEditor> {
   }
 
   Future<_ConflictAction?> _conflict({required bool removed}) =>
-      showDialog<_ConflictAction>(
-        context: context,
+      showAppAlert<_ConflictAction>(context,
         builder: (dialog) => ModalLook(
           child: AlertDialog(
             title: const Text('다른 곳에서 바뀜'),
@@ -393,8 +393,7 @@ class _VaultEditorState extends State<VaultEditor> {
       return;
     }
     _confirmingExit = true;
-    final leave = await showDialog<bool>(
-      context: context,
+    final leave = await showAppAlert<bool>(context,
       builder: (dialog) => ModalLook(
         child: AlertDialog(
           title: const Text('저장하지 않은 변경이 있어요'),

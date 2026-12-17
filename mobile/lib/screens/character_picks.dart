@@ -10,6 +10,7 @@ import '../relay_account.dart';
 import '../server.dart';
 import '../twins_loading.dart';
 import 'controls.dart';
+import '../apple_look.dart';
 
 /// 학생 고르기의 값 — 명단·테마는 계정에서, 고를 후보(테마·이름·얼굴)는 붙은 데스크톱에서 받는다.
 /// 바꾸면 계정 동기화로 쓰고, 다른 기기는 다음 동기화에 같은 명단을 받는다.
@@ -209,8 +210,14 @@ class CharacterPicksStore extends ChangeNotifier {
           return e.message;
         }
         try {
-          _take(await client.patchSync(snapshot.revision, {'character_picks': encodePicks(next)},
-              keys: _keys, failure: '계정에 저장하지 못했어요. 연결을 확인해 주세요.'));
+          _take(
+            await client.patchSync(
+              snapshot.revision,
+              {'character_picks': encodePicks(next)},
+              keys: _keys,
+              failure: '계정에 저장하지 못했어요. 연결을 확인해 주세요.',
+            ),
+          );
           return null;
         } on AccountSyncConflict catch (e) {
           snapshot = e.current;
@@ -239,8 +246,14 @@ class CharacterPicksStore extends ChangeNotifier {
         var snapshot = _snapshot ?? await client.readSyncWith(_keys);
         for (var attempt = 0; ; attempt++) {
           try {
-            _take(await client.patchSync(snapshot.revision, {'character_theme': id.isEmpty ? null : id},
-                keys: _keys, failure: '계정에 저장하지 못했어요. 연결을 확인해 주세요.'));
+            _take(
+              await client.patchSync(
+                snapshot.revision,
+                {'character_theme': id.isEmpty ? null : id},
+                keys: _keys,
+                failure: '계정에 저장하지 못했어요. 연결을 확인해 주세요.',
+              ),
+            );
             break;
           } on AccountSyncConflict catch (e) {
             snapshot = e.current;
@@ -263,9 +276,8 @@ class CharacterPicksStore extends ChangeNotifier {
     return done.future;
   }
 
-  String _saveError(AccountException e) => e.status == 400
-      ? '관문이 캐릭터 명단을 받지 않았어요. 관문을 새 판으로 올려야 해요.'
-      : '계정에 저장하지 못했어요. ${e.message}';
+  String _saveError(AccountException e) =>
+      e.status == 400 ? '관문이 캐릭터 명단을 받지 않았어요. 관문을 새 판으로 올려야 해요.' : '계정에 저장하지 못했어요. ${e.message}';
 
   Future<Uint8List> face(String slug, String themeId) =>
       _faces.putIfAbsent('$themeId/$slug', () => server.imageBytes(server.characterFace(slug, themeId)));
@@ -316,23 +328,25 @@ class _CharacterPicksScreenState extends State<CharacterPicksScreen> {
 
   Future<void> _editUserName() async {
     var draft = store.userName ?? '';
-    final value = await showDialog<String>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('부를 이름'),
-        content: TextFormField(
-          initialValue: draft,
-          autofocus: true,
-          maxLength: 40,
-          textInputAction: TextInputAction.done,
-          decoration: const InputDecoration(hintText: '비워 두면 기본 호칭'),
-          onChanged: (value) => draft = value,
-          onFieldSubmitted: (value) => Navigator.pop(context, value),
+    final value = await showAppAlert<String>(
+      context,
+      builder: (context) => ModalLook(
+        child: AlertDialog(
+          title: const Text('부를 이름'),
+          content: TextFormField(
+            initialValue: draft,
+            autofocus: true,
+            maxLength: 40,
+            textInputAction: TextInputAction.done,
+            decoration: const InputDecoration(hintText: '비워 두면 기본 호칭'),
+            onChanged: (value) => draft = value,
+            onFieldSubmitted: (value) => Navigator.pop(context, value),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(context), child: const Text('취소')),
+            FilledButton(onPressed: () => Navigator.pop(context, draft), child: const Text('저장')),
+          ],
         ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: const Text('취소')),
-          FilledButton(onPressed: () => Navigator.pop(context, draft), child: const Text('저장')),
-        ],
       ),
     );
     if (value != null && mounted) _say(await store.setUserName(value));
@@ -359,7 +373,9 @@ class _CharacterPicksScreenState extends State<CharacterPicksScreen> {
 
   Widget _body() {
     if (store.loading && store.themes.isEmpty) {
-      return const Center(child: TwinsLoading(label: '캐릭터 목록을 받는 중', size: Look.twinsSmall));
+      return const Center(
+        child: TwinsLoading(label: '캐릭터 목록을 받는 중', size: Look.twinsSmall),
+      );
     }
     if (store.error != null) {
       return Center(
@@ -420,12 +436,7 @@ class _CharacterPicksScreenState extends State<CharacterPicksScreen> {
             ],
           ),
         for (final t in store.themes)
-          _ThemeGroup(
-            store: store,
-            card: t,
-            say: _say,
-            onPreview: (member) => setState(() => _featured = (t, member)),
-          ),
+          _ThemeGroup(store: store, card: t, say: _say, onPreview: (member) => setState(() => _featured = (t, member))),
         Padding(
           padding: const EdgeInsets.fromLTRB(4, Look.groupGap, 4, 0),
           child: Text(
@@ -438,29 +449,33 @@ class _CharacterPicksScreenState extends State<CharacterPicksScreen> {
     );
     if (featured == null) return list;
     final (previewTheme, student) = featured;
-    return LayoutBuilder(builder: (context, constraints) {
-      final portrait = (constraints.maxHeight * .19).clamp(40.0, 108.0);
-      return Column(children: [
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: Look.pagePad),
-          child: SizedBox(
-            width: double.infinity,
-            child: SettingsOverview(
-              key: const Key('character-preview'),
-              centered: constraints.maxHeight >= 370,
-              art: _Face(store: store, themeId: previewTheme.id, slug: student.slug, size: portrait),
-              title: student.name,
-              detail: '${previewTheme.label} · ${store.isOn(previewTheme.key, student.name) ? '새 창에 사용 중' : '선택 해제됨'}',
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final portrait = (constraints.maxHeight * .19).clamp(40.0, 108.0);
+        return Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: Look.pagePad),
+              child: SizedBox(
+                width: double.infinity,
+                child: SettingsOverview(
+                  key: const Key('character-preview'),
+                  centered: constraints.maxHeight >= 370,
+                  art: _Face(store: store, themeId: previewTheme.id, slug: student.slug, size: portrait),
+                  title: student.name,
+                  detail:
+                      '${previewTheme.label} · ${store.isOn(previewTheme.key, student.name) ? '새 창에 사용 중' : '선택 해제됨'}',
+                ),
+              ),
             ),
-          ),
-        ),
-        Expanded(child: list),
-      ]);
-    });
+            Expanded(child: list),
+          ],
+        );
+      },
+    );
   }
 
-  String _themeLabel(String id) =>
-      store.themeOf(themeKeyOf(id))?.label ?? (id.isEmpty ? '기본' : '$id · 이 데스크톱에 없음');
+  String _themeLabel(String id) => store.themeOf(themeKeyOf(id))?.label ?? (id.isEmpty ? '기본' : '$id · 이 데스크톱에 없음');
 
   String _orderText() {
     final order = store.order;
@@ -487,7 +502,12 @@ class _ThemeGroup extends StatelessWidget {
     final key = card.key;
     final open = store.expanded.contains(key);
     final roster = store.rosterOf(key);
-    final on = roster == null ? null : [for (final m in roster.members) if (store.isOn(key, m.name)) m.name].length;
+    final on = roster == null
+        ? null
+        : [
+            for (final m in roster.members)
+              if (store.isOn(key, m.name)) m.name,
+          ].length;
     final count = roster?.members.length ?? card.count;
     final head = InkWell(
       key: Key('pick-group-$key'),
@@ -580,7 +600,12 @@ class _ThemeGroup extends StatelessWidget {
 
   Widget _rosterState(BuildContext context, String key) {
     if (!store.rosterMissing(key)) {
-      return const Center(child: Padding(padding: EdgeInsets.all(8), child: TwinsMark(hopping: true, face: Look.face)));
+      return const Center(
+        child: Padding(
+          padding: EdgeInsets.all(8),
+          child: TwinsMark(hopping: true, face: Look.face),
+        ),
+      );
     }
     final theme = Theme.of(context);
     return Text(
@@ -591,7 +616,13 @@ class _ThemeGroup extends StatelessWidget {
 }
 
 class _Grid extends StatelessWidget {
-  const _Grid({required this.store, required this.card, required this.roster, required this.say, required this.onPreview});
+  const _Grid({
+    required this.store,
+    required this.card,
+    required this.roster,
+    required this.say,
+    required this.onPreview,
+  });
 
   final CharacterPicksStore store;
   final ThemeCard card;
@@ -657,7 +688,11 @@ class _Cell extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    final note = !on ? '선택' : rank >= 0 ? '${rank + 1}번째' : '사용 중';
+    final note = !on
+        ? '선택'
+        : rank >= 0
+        ? '${rank + 1}번째'
+        : '사용 중';
     return Semantics(
       button: true,
       selected: on,
@@ -766,7 +801,10 @@ class _FaceStack extends StatelessWidget {
             Positioned(
               left: i * (Look.face - Look.faceOverlap),
               child: Container(
-                decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: card, width: 1.5)),
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  border: Border.all(color: card, width: 1.5),
+                ),
                 child: _Face(store: store, themeId: themeId, slug: s, size: Look.face - 3),
               ),
             ),

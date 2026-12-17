@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../look.dart';
 import '../server.dart';
 import 'controls.dart';
+import '../apple_look.dart';
 
 Future<String?> desktopText(
   BuildContext context,
@@ -14,8 +15,7 @@ Future<String?> desktopText(
 }) async {
   final controller = TextEditingController(text: initial);
   try {
-    return await showDialog<String>(
-      context: context,
+    return await showAppAlert<String>(context,
       builder: (ctx) => ModalLook(
         child: AlertDialog(
           title: Text(title),
@@ -90,8 +90,7 @@ Future<bool> desktopConfirm(
   String text, {
   String action = '계속',
 }) async =>
-    await showDialog<bool>(
-      context: context,
+    await showAppAlert<bool>(context,
       builder: (ctx) => ModalLook(
         child: AlertDialog(
           content: Text(text),

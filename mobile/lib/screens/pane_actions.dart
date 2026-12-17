@@ -11,6 +11,7 @@ import '../weather/sheet.dart';
 import 'controls.dart';
 import 'desktop_controls.dart';
 import 'terminal.dart';
+import '../apple_look.dart';
 
 /// 허브에서 pane·방을 다루는 판들 — 닫기·옆에 추가·자리 바꾸기·방 만들기/이름/닫기.
 /// 데스크톱 없이 폰에서 배치를 만질 수 있게(2026-09-07 지시). 명령은 전부 서버의
@@ -457,8 +458,7 @@ Future<Object?> _askClose(
   List<Pane> panes,
 ) {
   final (rows, more) = visibleCloseReasons(reasons);
-  return showDialog<Object>(
-    context: context,
+  return showAppAlert<Object>(context,
     builder: (ctx) {
       final theme = Theme.of(ctx);
       final scheme = theme.colorScheme;
@@ -662,7 +662,7 @@ Future<void> newRoom(
         children: [
           const SizedBox.square(
             dimension: Look.iconSize,
-            child: CircularProgressIndicator(strokeWidth: 2),
+            child: CircularProgressIndicator.adaptive(strokeWidth: 2),
           ),
           const SizedBox(width: Look.fieldGap),
           Expanded(child: Text('$where을 만드는 중')),

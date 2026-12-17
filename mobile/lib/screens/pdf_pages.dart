@@ -102,7 +102,7 @@ class _Page extends StatelessWidget {
         return const Center(
           child: SizedBox.square(
             dimension: 24,
-            child: CircularProgressIndicator(strokeWidth: 2),
+            child: CircularProgressIndicator.adaptive(strokeWidth: 2),
           ),
         );
       }

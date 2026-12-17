@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'attachments.dart';
 import 'image_attachment.dart';
 import 'server.dart';
+import 'apple_look.dart';
 
 class PhotoAttachmentButton extends StatefulWidget {
   const PhotoAttachmentButton({
@@ -93,26 +94,12 @@ class _PhotoAttachmentButtonState extends State<PhotoAttachmentButton> {
   }
 
   Future<void> _choose() async {
-    final pick = await showModalBottomSheet<int>(
-      context: context,
-      showDragHandle: true,
-      builder: (context) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              leading: const Icon(Icons.photo_library_outlined),
-              title: const Text('사진'),
-              onTap: () => Navigator.pop(context, 0),
-            ),
-            ListTile(
-              leading: const Icon(Icons.insert_drive_file_outlined),
-              title: const Text('파일'),
-              onTap: () => Navigator.pop(context, 1),
-            ),
-          ],
-        ),
-      ),
+    final pick = await showActionPicker<int>(
+      context,
+      actions: const [
+        SheetAct('사진', value: 0, icon: Icons.photo_library_outlined),
+        SheetAct('파일', value: 1, icon: Icons.insert_drive_file_outlined),
+      ],
     );
     if (!mounted) return;
     if (pick == 0) await _attach();
@@ -179,7 +166,7 @@ class _PhotoAttachmentButtonState extends State<PhotoAttachmentButton> {
           ? const SizedBox(
               width: 18,
               height: 18,
-              child: CircularProgressIndicator(strokeWidth: 2),
+              child: CircularProgressIndicator.adaptive(strokeWidth: 2),
             )
           : Icon(both ? Icons.attach_file : Icons.add_photo_alternate_outlined, size: 22),
     );

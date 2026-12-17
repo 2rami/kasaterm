@@ -98,7 +98,7 @@ class _ShareTargetScreenState extends State<ShareTargetScreen> {
             child: _error != null
                 ? Center(child: Text(_error!, textAlign: TextAlign.center))
                 : groups == null
-                ? const Center(child: CircularProgressIndicator())
+                ? const Center(child: CircularProgressIndicator.adaptive())
                 : groups.isEmpty
                 ? const Center(child: Text('받을 수 있는 학생이 없어요.'))
                 : ListView(

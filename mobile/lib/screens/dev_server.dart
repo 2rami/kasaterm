@@ -7,6 +7,7 @@ import '../server.dart';
 import '../look.dart';
 import '../twins_loading.dart';
 import 'controls.dart';
+import '../apple_look.dart';
 
 /// 데스크톱 개발 서버를 앱 안 Safari 화면(안드로이드는 크롬 커스텀 탭)으로 연다 — 데스크톱 `127.0.0.1:port` 를
 /// 이 폰 localhost 로 끌어와 그 주소를 연다. 임베디드 웹뷰가 아니라서 로그인이 앱별로 남고 비밀번호 자동 채우기·
@@ -236,8 +237,7 @@ Future<void> openDevServer(
 }) async {
   final port = TextEditingController();
   final path = TextEditingController(text: '/');
-  final ok = await showDialog<bool>(
-    context: context,
+  final ok = await showAppAlert<bool>(context,
     builder: (context) => ModalLook(
       child: AlertDialog(
         title: const Text('데스크톱 개발 서버'),

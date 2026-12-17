@@ -1,6 +1,8 @@
 import 'conversation_cache.dart';
 import 'dart:async';
 
+import 'package:flutter/cupertino.dart' show CupertinoThemeData;
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show SystemUiOverlayStyle;
 
@@ -95,6 +97,9 @@ ThemeData buildThemeFrom({
   required Color outline,
   required Color background,
 }) {
+  // 아이폰은 iOS 기본 글꼴(SF·Apple SD 산돌고딕 Neo)과 iOS 부품을 입는다(design.md 「iOS 부품」).
+  final apple = defaultTargetPlatform == TargetPlatform.iOS;
+  final font = apple ? null : 'Pretendard';
   // 모든 토큰을 채운다 — 비워 두면 Material 이 글자색·원색으로 떨어뜨려 방 상자 테가 글자색 60%,
   // 경고 띠가 원색 빨강으로 그려졌다(2026-09-29).
   final scheme = ColorScheme(
@@ -123,7 +128,7 @@ ThemeData buildThemeFrom({
     onInverseSurface: enforceContrast(surface, onSurface, 4.5),
     inversePrimary: enforceContrast(primary, onSurface, 4.5),
   );
-  final base = ThemeData(brightness: brightness, fontFamily: 'Pretendard', useMaterial3: true).textTheme;
+  final base = ThemeData(brightness: brightness, fontFamily: font, useMaterial3: true).textTheme;
   TextStyle? t(TextStyle? s, double size, FontWeight w, [double? height]) =>
       s?.copyWith(fontSize: size, fontWeight: w, height: height, color: onSurface, letterSpacing: 0);
   final text = base.copyWith(
@@ -160,8 +165,19 @@ ThemeData buildThemeFrom({
     elevation: const WidgetStatePropertyAll(0),
   );
   return ThemeData(
-    fontFamily: 'Pretendard',
+    fontFamily: font,
     useMaterial3: true,
+    // iOS 는 누를 때 물결이 퍼지지 않는다 — 눌린 동안 옅게 덮이기만 한다.
+    splashFactory: apple ? NoSplash.splashFactory : null,
+    cupertinoOverrideTheme: apple
+        ? CupertinoThemeData(
+            brightness: brightness,
+            primaryColor: primary,
+            primaryContrastingColor: onPrimary,
+            scaffoldBackgroundColor: background,
+            barBackgroundColor: background.withValues(alpha: 0.86),
+          )
+        : null,
     colorScheme: scheme,
     textTheme: text,
     extensions: [twin],
@@ -175,7 +191,7 @@ ThemeData buildThemeFrom({
       foregroundColor: onSurface,
       elevation: 0,
       scrolledUnderElevation: 0,
-      centerTitle: false,
+      centerTitle: apple,
       toolbarHeight: Look.appBarH,
       titleTextStyle: text.titleLarge,
     ),
@@ -305,6 +321,9 @@ ThemeData buildThemeFrom({
       contentTextStyle: text.bodyMedium,
     ),
     bottomSheetTheme: BottomSheetThemeData(
+      // iOS 시트의 손잡이는 짧고 옅은 회색 알약이다.
+      dragHandleColor: apple ? onSurfaceVariant.withValues(alpha: 0.35) : null,
+      dragHandleSize: apple ? const Size(36, 5) : null,
       backgroundColor: Color.alphaBlend(surface, background),
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(Look.sheetRadius)),

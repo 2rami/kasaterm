@@ -318,7 +318,7 @@ class _Slider extends StatelessWidget {
       children: [
         if (label.isNotEmpty) SizedBox(width: 40, child: Text(label)),
         Expanded(
-          child: Slider(
+          child: Slider.adaptive(
             value: value.clamp(min, max),
             min: min,
             max: max,

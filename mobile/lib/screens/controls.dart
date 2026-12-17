@@ -1,3 +1,4 @@
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
@@ -7,6 +8,7 @@ import '../key_bar_prefs.dart';
 import '../look.dart';
 import '../shell_blocks.dart' show tildePath;
 import 'settings_glyph.dart';
+import '../apple_look.dart';
 
 /// 입력칸 오른쪽 보내기 44×44 — 글이 있으면 강조 채움·화살표, 없으면 톤 채움·흐린 화살표.
 /// 대화(`round`)는 A 이전 모습이라 늘 강조색으로 채운 원이다.
@@ -53,9 +55,9 @@ class SendButton extends StatelessWidget {
             ? SizedBox(
                 width: 18,
                 height: 18,
-                child: CircularProgressIndicator(
+                child: CircularProgressIndicator.adaptive(
                   strokeWidth: 2,
-                  color: round ? scheme.onPrimary : null,
+                  valueColor: round ? AlwaysStoppedAnimation(scheme.onPrimary) : null,
                 ),
               )
             : Icon(icon ?? Icons.arrow_upward_rounded),
@@ -131,6 +133,8 @@ class ModalLook extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
+    final dialog = child;
+    if (dialog is AlertDialog && isApple(context)) return _appleAlert(dialog, scheme.error);
     return Theme(
       data: theme.copyWith(
         filledButtonTheme: FilledButtonThemeData(
@@ -150,6 +154,30 @@ class ModalLook extends StatelessWidget {
       child: child,
     );
   }
+}
+
+/// 아이폰의 확인 창은 iOS 경고 창이다. 화면마다 두 모양을 따로 짓지 않게, 이미 지은 AlertDialog 의 제목·내용·단추를
+/// 옮겨 담는다 — 채운 단추는 굵은 기본 동작, 위험색 단추는 빨간 글자가 된다.
+Widget _appleAlert(AlertDialog d, Color danger) {
+  bool risky(ButtonStyle? s) =>
+      s?.backgroundColor?.resolve(const {}) == danger || s?.foregroundColor?.resolve(const {}) == danger;
+  return CupertinoAlertDialog(
+    title: d.title,
+    // 내용 안의 입력칸·스위치 줄은 Material 부품이라 바탕 없는 Material 로 감싼다.
+    content: d.content == null ? null : Material(type: MaterialType.transparency, child: d.content),
+    actions: [
+      for (final a in d.actions ?? const <Widget>[])
+        if (a is ButtonStyleButton)
+          CupertinoDialogAction(
+            isDefaultAction: a is FilledButton,
+            isDestructiveAction: risky(a.style),
+            onPressed: a.onPressed,
+            child: a.child ?? const SizedBox.shrink(),
+          )
+        else
+          a,
+    ],
+  );
 }
 
 /// 입력칸 위에 이름표 — 떠 있는 이름표는 옆 칸 테에 걸린다(개발 서버 창에서 「경로」가 포트 칸에 걸렸다).
@@ -445,10 +473,9 @@ class SettingsRow extends StatelessWidget {
             if (chevron)
               Padding(
                 padding: const EdgeInsets.only(left: 4),
-                child: Icon(
-                  Icons.chevron_right_rounded,
-                  color: scheme.onSurfaceVariant,
-                ),
+                child: isApple(context)
+                    ? Icon(CupertinoIcons.chevron_forward, size: 17, color: scheme.onSurfaceVariant.withValues(alpha: 0.6))
+                    : Icon(Icons.chevron_right_rounded, color: scheme.onSurfaceVariant),
               ),
           ],
         ),

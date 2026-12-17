@@ -163,7 +163,7 @@ class _DesktopSettingsScreenState extends State<DesktopSettingsScreen> {
       trailing: Text('$current$unit'),
       subtitle: Semantics(
         label: title,
-        child: Slider(
+        child: Slider.adaptive(
           value: closest.toDouble(),
           max: (available.length - 1).toDouble(),
           divisions: available.length - 1,

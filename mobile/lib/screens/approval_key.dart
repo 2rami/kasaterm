@@ -10,6 +10,7 @@ import '../secure_key.dart';
 import '../server.dart';
 import '../twins_loading.dart';
 import 'controls.dart';
+import '../apple_look.dart';
 
 /// 비밀 승인 — 학생이 맥 키체인의 비밀을 쓸 때 이 폰이 Face ID 로 한 번씩 허락하게 한다(docs/secret-faceid-approval.md).
 /// 「Face ID 로 연결」 한 번이 Secure Enclave 열쇠를 만들고(없을 때만) Face ID 로 서명해 본 뒤 공개키를 관문에 맡기고,
@@ -149,8 +150,7 @@ class _ApprovalKeyScreenState extends State<ApprovalKeyScreen> {
   }
 
   Future<void> _delete() async {
-    final ok = await showDialog<bool>(
-      context: context,
+    final ok = await showAppAlert<bool>(context,
       builder: (context) => ModalLook(
         child: AlertDialog(
           title: const Text('연결 끊기'),
@@ -229,7 +229,7 @@ class _ApprovalKeyScreenState extends State<ApprovalKeyScreen> {
           padding: const EdgeInsets.fromLTRB(Look.pagePad, 8, Look.pagePad, Look.groupGap * 2),
           children: [
             if (!_loaded)
-              const Padding(padding: EdgeInsets.all(Look.groupGap), child: Center(child: CircularProgressIndicator()))
+              const Padding(padding: EdgeInsets.all(Look.groupGap), child: Center(child: CircularProgressIndicator.adaptive()))
             else
               DecoratedBox(
                 decoration: TwinTone.of(context).cardBox(),
@@ -268,7 +268,7 @@ class _ApprovalKeyScreenState extends State<ApprovalKeyScreen> {
                           style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(Look.buttonH)),
                           onPressed: _busy ? null : () => unawaited(_link()),
                           icon: _busy
-                              ? const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                              ? const SizedBox.square(dimension: 18, child: CircularProgressIndicator.adaptive(strokeWidth: 2))
                               : const Icon(Icons.fingerprint_rounded),
                           label: const Text('Face ID 로 연결'),
                         ),

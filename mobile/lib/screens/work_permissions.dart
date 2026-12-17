@@ -9,6 +9,7 @@ import '../look.dart';
 import '../relay_account.dart';
 import '../twins_loading.dart';
 import 'controls.dart';
+import '../apple_look.dart';
 
 /// 이 앱 실행 동안만 메모리에 있는 승인 열쇠. 키체인에도 디스크에도 두지 않는다 — 같은 계정의 다른 프로그램이
 /// 정해진 길로는 승인을 흉내 내지 못하게(docs/account-connections.md 「쓰기는 사람 확인을 거친다」).
@@ -70,8 +71,7 @@ class _WorkPermissionsScreenState extends State<WorkPermissionsScreen> {
 
   Future<void> _disconnect(Map<String, dynamic> connection) async {
     final name = 'GitHub · ${connection['display'] ?? ''}';
-    final ok = await showDialog<bool>(
-      context: context,
+    final ok = await showAppAlert<bool>(context,
       builder: (context) => ModalLook(
         child: AlertDialog(
           title: const Text('연결 끊기'),
@@ -154,7 +154,7 @@ class _WorkPermissionsScreenState extends State<WorkPermissionsScreen> {
               if (list == null && _error == null)
                 const Padding(
                   padding: EdgeInsets.all(Look.groupGap),
-                  child: Center(child: CircularProgressIndicator()),
+                  child: Center(child: CircularProgressIndicator.adaptive()),
                 )
               else if (list == null)
                 SettingsGroup(
@@ -357,7 +357,7 @@ class _PendingWriteSheetState extends State<PendingWriteSheet> {
               child: _busy
                   ? const SizedBox.square(
                       dimension: 18,
-                      child: CircularProgressIndicator(strokeWidth: 2),
+                      child: CircularProgressIndicator.adaptive(strokeWidth: 2),
                     )
                   : const Text('PR 만들기'),
             ),

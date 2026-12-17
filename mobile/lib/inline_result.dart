@@ -258,7 +258,7 @@ class _InlineResultImageState extends State<InlineResultImage> {
           child: Center(
             child: SizedBox.square(
               dimension: 24,
-              child: CircularProgressIndicator(strokeWidth: 2),
+              child: CircularProgressIndicator.adaptive(strokeWidth: 2),
             ),
           ),
         );

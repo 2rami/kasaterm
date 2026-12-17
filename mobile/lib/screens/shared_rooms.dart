@@ -16,6 +16,7 @@ import 'controls.dart';
 import 'conversation_view.dart';
 import 'saved_conversations.dart' show archiveSize, archiveTime;
 import 'terminal.dart';
+import '../apple_look.dart';
 
 int _openRoutes = 0;
 
@@ -59,8 +60,7 @@ void _snack(BuildContext context, Object message) {
 }
 
 Future<bool> _confirm(BuildContext context, {required String title, required String body, required String action}) async =>
-    await showDialog<bool>(
-      context: context,
+    await showAppAlert<bool>(context,
       builder: (context) => ModalLook(
         child: AlertDialog(
           title: Text(title),
@@ -83,7 +83,7 @@ Future<bool> _confirm(BuildContext context, {required String title, required Str
 
 /// 초대 코드로 지금 계정에 참여한다. 따로 로그인하지 않는다 — 앱의 KASA 로그인이 그 계정이다.
 Future<void> joinSharedRoom(BuildContext context, SharedRoomsRepository repository) async {
-  final joined = await showDialog<String>(context: context, builder: (_) => _JoinDialog(repository: repository));
+  final joined = await showAppAlert<String>(context, builder: (_) => _JoinDialog(repository: repository));
   if (joined == null || !context.mounted || repository.locked) return;
   if (joined.isEmpty) {
     _snack(context, '공유방에 참여했어요.');
@@ -93,7 +93,7 @@ Future<void> joinSharedRoom(BuildContext context, SharedRoomsRepository reposito
 }
 
 Future<void> createSharedRoom(BuildContext context, SharedRoomsRepository repository) async {
-  final id = await showDialog<String>(context: context, builder: (_) => _RoomDialog(repository: repository));
+  final id = await showAppAlert<String>(context, builder: (_) => _RoomDialog(repository: repository));
   if (id != null && context.mounted && !repository.locked) openSharedRoom(context, repository, id);
 }
 
@@ -295,7 +295,7 @@ class _SharedRoomScreenState extends State<SharedRoomScreen> with _CountedRoute 
   Future<void> _invite(SharedRoom room) => _do(() async {
     final invite = await _repo.issueInvite(room.id);
     if (!mounted || _repo.locked) return;
-    await showDialog<void>(context: context, builder: (_) => _InviteDialog(repository: _repo, invite: invite));
+    await showAppAlert<void>(context, builder: (_) => _InviteDialog(repository: _repo, invite: invite));
   });
 
   Future<void> _revoke(SharedRoom room, SharedInviteSummary invite) async {
@@ -329,7 +329,7 @@ class _SharedRoomScreenState extends State<SharedRoomScreen> with _CountedRoute 
   }
 
   Future<void> _rename(SharedRoom room) async {
-    await showDialog<String>(context: context, builder: (_) => _RoomDialog(repository: _repo, room: room));
+    await showAppAlert<String>(context, builder: (_) => _RoomDialog(repository: _repo, room: room));
   }
 
   @override

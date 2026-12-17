@@ -265,7 +265,7 @@ class _DesktopHistoryScreenState extends State<DesktopHistoryScreen> {
                 trailing: _pending == row['id']
                     ? const SizedBox.square(
                         dimension: 20,
-                        child: CircularProgressIndicator(strokeWidth: 2),
+                        child: CircularProgressIndicator.adaptive(strokeWidth: 2),
                       )
                     : const Icon(Icons.play_arrow_outlined),
                 enabled: _pending == null,

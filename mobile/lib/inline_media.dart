@@ -875,7 +875,7 @@ class _MediaPending extends StatelessWidget {
     child: const Center(
       child: SizedBox.square(
         dimension: 24,
-        child: CircularProgressIndicator(strokeWidth: 2),
+        child: CircularProgressIndicator.adaptive(strokeWidth: 2),
       ),
     ),
   );

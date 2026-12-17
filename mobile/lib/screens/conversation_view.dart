@@ -2026,7 +2026,7 @@ class _ToolRow extends StatelessWidget {
       trail = const SizedBox(
         width: 14,
         height: 14,
-        child: CircularProgressIndicator(strokeWidth: 2),
+        child: CircularProgressIndicator.adaptive(strokeWidth: 2),
       );
     } else {
       trail = const SizedBox.shrink();
@@ -2314,7 +2314,7 @@ class _OlderRow extends StatelessWidget {
         child: Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            SizedBox.square(dimension: 14, child: CircularProgressIndicator(strokeWidth: 2, color: dim)),
+            SizedBox.square(dimension: 14, child: CircularProgressIndicator.adaptive(strokeWidth: 2, valueColor: AlwaysStoppedAnimation(dim))),
             const SizedBox(width: 8),
             Text('앞 대화를 받는 중', style: style),
           ],

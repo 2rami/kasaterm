@@ -1022,7 +1022,7 @@ class _SectionHeader extends StatelessWidget {
                       icon: adding && !Look.still(context)
                           ? const SizedBox.square(
                               dimension: Look.iconSize,
-                              child: CircularProgressIndicator(strokeWidth: 2),
+                              child: CircularProgressIndicator.adaptive(strokeWidth: 2),
                             )
                           : Icon(Icons.add, color: adding ? null : dim),
                     ),

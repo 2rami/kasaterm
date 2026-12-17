@@ -144,7 +144,7 @@ class _AccentPickerState extends State<AccentPicker> {
                       overlayRadius: 13,
                     ),
                   ),
-                  child: Slider(
+                  child: Slider.adaptive(
                     key: const Key('appearance-accent-hue'),
                     value: widget.color.hue,
                     max: 359.99,

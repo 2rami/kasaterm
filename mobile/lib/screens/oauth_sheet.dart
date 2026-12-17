@@ -350,7 +350,7 @@ class _OAuthSheetState extends State<_OAuthSheet> with WidgetsBindingObserver {
           key: const Key('claim-submit'),
           onPressed: _busy ? null : () => unawaited(_answer(claim: true)),
           child: _busy
-              ? const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2))
+              ? const SizedBox.square(dimension: 18, child: CircularProgressIndicator.adaptive(strokeWidth: 2))
               : const Text('연결하고 로그인'),
         ),
         const SizedBox(height: 8),
@@ -407,7 +407,7 @@ class _OAuthSheetState extends State<_OAuthSheet> with WidgetsBindingObserver {
             ] else if (flow.userCode == null) ...[
               Row(
                 children: [
-                  const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2)),
+                  const SizedBox.square(dimension: 18, child: CircularProgressIndicator.adaptive(strokeWidth: 2)),
                   const SizedBox(width: Look.fieldGap),
                   Expanded(child: Text('$name 로그인 창에서 마쳐 주세요', style: theme.textTheme.bodyMedium)),
                 ],
@@ -430,7 +430,7 @@ class _OAuthSheetState extends State<_OAuthSheet> with WidgetsBindingObserver {
               const SizedBox(height: Look.groupGap),
               Row(
                 children: [
-                  const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2)),
+                  const SizedBox.square(dimension: 18, child: CircularProgressIndicator.adaptive(strokeWidth: 2)),
                   const SizedBox(width: Look.fieldGap),
                   Expanded(
                     child: Text('로그인을 기다리는 중', style: theme.textTheme.bodyMedium),

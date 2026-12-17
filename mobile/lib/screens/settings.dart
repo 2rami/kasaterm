@@ -21,6 +21,7 @@ import 'settings_devices.dart';
 import 'settings_glyph.dart';
 import 'settings_look.dart';
 import 'settings_terminal.dart';
+import '../apple_look.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({
@@ -252,8 +253,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Future<void> _forget(BuildContext context) async {
-    final ok = await showDialog<bool>(
-      context: context,
+    final ok = await showAppAlert<bool>(context,
       builder: (context) => ModalLook(
         child: AlertDialog(
           title: Text(server.account == null ? '폰 주소 지우기' : '로그아웃'),

@@ -8,6 +8,7 @@ import '../relay_account.dart';
 import '../server.dart';
 import '../twins_loading.dart';
 import 'controls.dart';
+import '../apple_look.dart';
 
 /// 이름을 붙일 수 있는 기기 — id 를 아는 기기만이다. 이름은 id 에 붙는다.
 class DeviceEntry {
@@ -23,9 +24,7 @@ class DeviceEntry {
 
 /// 기준 기기와 `~id` 로 닿는 계정 기기. 같은 id 는 한 줄.
 List<DeviceEntry> deviceEntries({String? rootId, String? rootName, required List<Machine> machines}) {
-  final out = <DeviceEntry>[
-    if (rootId != null) DeviceEntry(id: rootId, label: rootName ?? '이 기계', local: true),
-  ];
+  final out = <DeviceEntry>[if (rootId != null) DeviceEntry(id: rootId, label: rootName ?? '이 기계', local: true)];
   for (final m in machines) {
     if (m.route.length < 2 || !m.route.startsWith('~')) continue;
     final id = m.route.substring(1);
@@ -62,7 +61,11 @@ class DeviceNamesStore extends ChangeNotifier {
     final client = api();
     try {
       _take(await client.readSyncWith(_keys));
-      devices = deviceEntries(rootId: await rootId, rootName: (await me)?.machine, machines: await machines ?? const []);
+      devices = deviceEntries(
+        rootId: await rootId,
+        rootName: (await me)?.machine,
+        machines: await machines ?? const [],
+      );
       if (devices.isEmpty) error = '이름을 붙일 기기를 못 찾았어요. 데스크톱이 꺼졌거나 옛 판이에요.';
     } on AccountException catch (e) {
       error = e.message;
@@ -145,9 +148,9 @@ class _DeviceNamesScreenState extends State<DeviceNamesScreen> {
 
   Future<void> _edit(DeviceEntry d) async {
     final named = store.names.containsKey(d.id);
-    final name = await showDialog<String>(
-      context: context,
-      builder: (_) => ModalLook(child: _NameDialog(initial: store.shown(d), label: d.label, named: named)),
+    final name = await showAppAlert<String>(
+      context,
+      builder: (_) => _NameDialog(initial: store.shown(d), label: d.label, named: named),
     );
     if (name == null || (name.isEmpty ? !named : name == store.shown(d))) return;
     final problem = await store.rename(d, name);
@@ -169,7 +172,9 @@ class _DeviceNamesScreenState extends State<DeviceNamesScreen> {
 
   Widget _body() {
     if (store.loading && store.devices.isEmpty) {
-      return const Center(child: TwinsLoading(label: '기기 목록을 받는 중', size: Look.twinsSmall));
+      return const Center(
+        child: TwinsLoading(label: '기기 목록을 받는 중', size: Look.twinsSmall),
+      );
     }
     if (store.error != null) {
       return Center(
@@ -234,20 +239,22 @@ class _NameDialogState extends State<_NameDialog> {
   }
 
   @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: const Text('기기 이름'),
-    content: TextField(
-      key: const Key('device-name-field'),
-      controller: _ctl,
-      autofocus: true,
-      maxLength: 40,
-      decoration: InputDecoration(helperText: '원래 이름 ${widget.label}'),
-      onSubmitted: (v) => Navigator.pop(context, v.trim()),
+  Widget build(BuildContext context) => ModalLook(
+    child: AlertDialog(
+      title: const Text('기기 이름'),
+      content: TextField(
+        key: const Key('device-name-field'),
+        controller: _ctl,
+        autofocus: true,
+        maxLength: 40,
+        decoration: InputDecoration(helperText: '원래 이름 ${widget.label}'),
+        onSubmitted: (v) => Navigator.pop(context, v.trim()),
+      ),
+      actions: [
+        if (widget.named) TextButton(onPressed: () => Navigator.pop(context, ''), child: const Text('원래 이름으로')),
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('그만')),
+        FilledButton(onPressed: () => Navigator.pop(context, _ctl.text.trim()), child: const Text('바꾸기')),
+      ],
     ),
-    actions: [
-      if (widget.named) TextButton(onPressed: () => Navigator.pop(context, ''), child: const Text('원래 이름으로')),
-      TextButton(onPressed: () => Navigator.pop(context), child: const Text('그만')),
-      FilledButton(onPressed: () => Navigator.pop(context, _ctl.text.trim()), child: const Text('바꾸기')),
-    ],
   );
 }

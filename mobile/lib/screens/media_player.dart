@@ -294,8 +294,8 @@ class _MediaPlayerScreenState extends State<MediaPlayerScreen>
                   final c = _c;
                   // 창구를 여는 동안·첫 구간을 받는 동안 — 다 받기를 기다리지 않으니 이것이 첫 버퍼링이다.
                   final spinner = Center(
-                    child: CircularProgressIndicator(
-                      color: video ? Colors.white : null,
+                    child: CircularProgressIndicator.adaptive(
+                      valueColor: video ? const AlwaysStoppedAnimation(Colors.white) : null,
                     ),
                   );
                   if (c == null) {
@@ -357,7 +357,7 @@ class _MediaPlayerScreenState extends State<MediaPlayerScreen>
             child: AspectRatio(aspectRatio: aspect, child: VideoPlayer(c)),
           ),
           if ((v.isBuffering && v.isPlaying) || _seeking != null)
-            const CircularProgressIndicator(color: Colors.white)
+            const CircularProgressIndicator.adaptive(valueColor: AlwaysStoppedAnimation(Colors.white))
           else if (!v.isPlaying)
             IgnorePointer(
               child: SizedBox.square(
@@ -449,7 +449,7 @@ class _MediaPlayerScreenState extends State<MediaPlayerScreen>
                 ),
                 padding: const EdgeInsets.symmetric(horizontal: Look.fieldGap),
               ),
-              child: Slider(
+              child: Slider.adaptive(
                 value: total > 0 ? at : 0,
                 max: total > 0 ? total : 1,
                 semanticFormatterCallback: (s) =>
@@ -529,7 +529,7 @@ class _MediaPlayerScreenState extends State<MediaPlayerScreen>
                     ),
                   ),
                   Expanded(
-                    child: Slider(
+                    child: Slider.adaptive(
                       value: _volume,
                       semanticFormatterCallback: (v) => '${(v * 100).round()}%',
                       onChanged: (v) {
@@ -580,7 +580,7 @@ class _AudioArt extends StatelessWidget {
                 child: buffering
                     ? Padding(
                         padding: const EdgeInsets.all(Look.twinsSmall / 4),
-                        child: CircularProgressIndicator(color: scheme.primary),
+                        child: CircularProgressIndicator.adaptive(valueColor: AlwaysStoppedAnimation(scheme.primary)),
                       )
                     : Icon(
                         Icons.graphic_eq,

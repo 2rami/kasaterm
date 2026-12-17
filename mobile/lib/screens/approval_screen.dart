@@ -386,7 +386,7 @@ class ApprovalButton extends StatelessWidget {
           onTap: onPressed,
           child: Center(
             child: busy
-                ? SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2, color: ink))
+                ? SizedBox.square(dimension: 18, child: CircularProgressIndicator.adaptive(strokeWidth: 2, valueColor: AlwaysStoppedAnimation(ink)))
                 : Text(
                     label,
                     style: TextStyle(
