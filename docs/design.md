@@ -236,14 +236,17 @@ Windows 는 지금 그리는 띠·단추·색 그대로다.
 
 쪽 하나는 값 묶음이다 — `Page { note, groups }`, `Group { title, rows }`, `Row { label, hint, control }`, `Control` 하나. 그리기·부품 잇기·값 되돌리기는 틀이 한다.
 
-1. 그 쪽의 wgpu 그리기 모듈(`native_settings/<쪽>.rs`)에 `#[cfg(target_os = "macos")] pub(super) fn appkit_page(s: &Snapshot) -> Page` 를 둔다.
-   값은 wgpu 쪽과 같은 `Snapshot` 에서 읽고, 동작은 wgpu 가 쓰던 같은 `SettingsAction` 을 넣는다 — 저장·적용은 둘 다 `native_settings_apply` 한 길이다.
-2. `native_settings::appkit_page` 의 match 에 그 쪽 한 줄을 더한다. 그 줄이 있으면 그 쪽은 AppKit 폼, 없으면 껍데기 안 wgpu 다.
+1. 쪽마다 새 파일 `native_settings/<쪽>_appkit.rs` 에 `#[cfg(target_os = "macos")] pub(super) fn appkit_page(s: &Snapshot) -> Page` 를 둔다
+   (`use super::*;` 로 그 쪽 wgpu 그리기와 같은 `Snapshot`·도우미를 읽는다). 값은 wgpu 쪽과 같은 `Snapshot` 에서 읽고, 동작은 wgpu 가 쓰던
+   같은 `SettingsAction` 을 넣는다 — 저장·적용은 둘 다 `native_settings_apply` 한 길이다. 여럿이 나눠 옮겨도 파일이 겹치지 않는다.
+2. `native_settings.rs` 에는 `#[cfg(target_os = "macos")] mod <쪽>_appkit;` 한 줄과 `native_settings::appkit_page` 의 match 한 줄만 더한다.
+   그 줄이 있으면 그 쪽은 AppKit 폼, 없으면 껍데기 안 wgpu 다. 틀(`macos_ui/settings/form.rs`·`Control`)은 설정 창 담당만 고친다 — 부품이 더 필요하면 그쪽에 말한다.
 3. 부품 고르기: wgpu `toggle_row`·`toggle_row_hint` → `Control::Switch { on, toggle }`(toggle 은 지금 값을 뒤집는 동작),
    `choice_row`(내림 목록) → `Control::Popup(Vec<Choice>)`, `seg_row` → `Control::Segmented`, `ordered_stepper_row` → `Control::Stepper`,
    `range_row` → `Control::Slider { min, max, value, unit, action: Ramp(|v| …) }`, `text_field` → `Control::Field { field, value, placeholder }`,
    그림 칩 → `Control::Tiles(Vec<(Choice, Art)>)`(`Art` 는 열쇠와 그 열쇠로 PNG·SVG 바이트를 굽는 함수 — 열쇠가 같으면 다시 굽지 않는다),
-   그림·제목·단추가 한 줄인 카드 → `Control::Notice`. 홀로 선 단추 부품은 아직 없다 — 처음 쓰는 쪽이 `Control` 에 더한다.
+   그림·제목·단추가 한 줄인 카드 → `Control::Notice`, 단추(하나 또는 여럿) → `Control::Buttons(vec![Button::new(이름, 동작)])`
+   (`.primary()` 시스템 강조색, `.destructive()` 위험 단추, `.enabled(false)` 끔 — 행 오른쪽에 8 간격, 리그는 `press:<단추 이름>`).
    `Choice::new(이름, 골랐나, 동작)` 은 wgpu 의 `(이름, 골랐나, 동작)` 셋과 같다.
 4. 이름·설명은 한국어 원문을 넣는다 — 틀이 `native_strings::text` 로 옮긴다.
 

@@ -9,6 +9,9 @@ mod form;
 mod sidebar;
 
 pub(crate) use form::{Art, Choice, Control, Group, Mark, Notice, Page, Ramp, Row, Tone};
+// 연결 기기·계정 쪽이 처음 쓴다 — 그 커밋에서 이 허용을 걷는다.
+#[allow(unused_imports)]
+pub(crate) use form::Button;
 
 use std::cell::RefCell;
 use std::sync::{Arc, Weak};

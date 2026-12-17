@@ -71,10 +71,55 @@ pub(crate) enum Control {
     Slider { min: u32, max: u32, value: u32, unit: &'static str, action: Ramp },
     /// NSTextField — 시스템 IME 로 받고, Enter·칸 떠나기에서 그 입력의 버퍼에 쓴다.
     Field { field: SettingsInput, value: String, placeholder: String },
+    /// NSButton 하나 이상 — 행 오른쪽에 8 간격으로 선다(이름 없는 행이어도 오른쪽).
+    // 연결 기기·계정 쪽이 처음 쓴다 — 그 커밋에서 이 허용을 걷는다.
+    #[allow(dead_code)]
+    Buttons(Vec<Button>),
     /// 그림 타일 줄(앱 아이콘 같은 것). 행 이름 없이 묶음 폭을 다 쓴다.
     Tiles(Vec<(Choice, Art)>),
     /// 알림 카드 줄 — 그림과 그 오른쪽 아래 표시, 제목·설명, 오른쪽 단추들(새 판 줄). 행 이름 없이 묶음 폭을 다 쓴다.
     Notice(Notice),
+}
+
+/// 단추 하나. `Button::new(이름, 동작)` 에 `.primary()`·`.destructive()`·`.enabled(false)` 를 잇는다.
+#[derive(Clone, PartialEq)]
+pub(crate) struct Button {
+    pub title: String,
+    pub action: SettingsAction,
+    pub style: ButtonStyle,
+    pub enabled: bool,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+#[allow(dead_code)]
+pub(crate) enum ButtonStyle {
+    Plain,
+    /// 주 단추 — 시스템 강조색.
+    Primary,
+    /// 지우기·끊기 — 시스템이 위험 단추로 그린다.
+    Destructive,
+}
+
+#[allow(dead_code)]
+impl Button {
+    pub(crate) fn new(title: impl Into<String>, action: SettingsAction) -> Self {
+        Self { title: title.into(), action, style: ButtonStyle::Plain, enabled: true }
+    }
+
+    pub(crate) fn primary(mut self) -> Self {
+        self.style = ButtonStyle::Primary;
+        self
+    }
+
+    pub(crate) fn destructive(mut self) -> Self {
+        self.style = ButtonStyle::Destructive;
+        self
+    }
+
+    pub(crate) fn enabled(mut self, enabled: bool) -> Self {
+        self.enabled = enabled;
+        self
+    }
 }
 
 /// 알림 카드 그림의 오른쪽 아래 표시.
@@ -183,6 +228,7 @@ enum Binding {
     Stepper(Retained<NSStepper>, Retained<NSTextField>, Vec<SettingsAction>),
     Slider(Retained<NSSlider>, Retained<NSTextField>, Ramp),
     Field(Retained<NSTextField>, SettingsInput),
+    Button(Retained<NSButton>, SettingsAction),
     Press(SettingsAction),
     Notice(NoticeView),
 }
@@ -418,7 +464,7 @@ impl Form {
             }
             Binding::Slider(control, _, ramp) => Edit::Apply((ramp.0)(control.doubleValue().round() as u32)),
             Binding::Field(control, field) => Edit::SetField(*field, control.stringValue().to_string()),
-            Binding::Press(action) => Edit::Apply(action.clone()),
+            Binding::Press(action) | Binding::Button(_, action) => Edit::Apply(action.clone()),
             Binding::Notice(view) => Edit::Apply(view.built.buttons.get(part.checked_sub(1)?)?.1.clone()),
         })
     }
@@ -708,6 +754,20 @@ impl Form {
                 self.wire(&input, tag);
                 Retained::into_super(Retained::into_super(input))
             }
+            Control::Buttons(buttons) => {
+                let line = stack(mtm, false, 8.0);
+                line.setAlignment(NSLayoutAttribute::CenterY);
+                for button in buttons {
+                    let view = unsafe { NSButton::buttonWithTitle_target_action(&text(&button.title), None, None, mtm) };
+                    style_button(&view, button);
+                    let tag = self.bind(Binding::Button(view.clone(), button.action.clone()));
+                    // 리그는 단추 이름으로 누른다(`press:<단추 이름>`).
+                    self.row = button.title.clone();
+                    self.wire(&view, tag);
+                    line.addArrangedSubview(&view);
+                }
+                Retained::into_super(line)
+            }
             Control::Tiles(_) => NSView::new(mtm),
             Control::Notice(_) => NSView::new(mtm),
         }
@@ -881,6 +941,15 @@ impl Form {
         let mut bindings = self.bindings.iter_mut();
         let mut tiles = self.tiles.iter();
         for control in &controls {
+            if let Control::Buttons(buttons) = control {
+                for button in buttons {
+                    if let Some(Binding::Button(view, action)) = bindings.next() {
+                        style_button(view, button);
+                        *action = button.action.clone();
+                    }
+                }
+                continue;
+            }
             if let Control::Tiles(choices) = control {
                 for (choice, _) in choices {
                     let _ = bindings.next();
@@ -1017,6 +1086,12 @@ fn fade_in(view: &NSView, response: f32) {
     objc2_app_kit::NSAnimationContext::runAnimationGroup(&block);
 }
 
+fn style_button(view: &NSButton, button: &Button) {
+    view.setEnabled(button.enabled);
+    view.setHasDestructiveAction(button.style == ButtonStyle::Destructive);
+    view.setBezelColor(if button.style == ButtonStyle::Primary { Some(NSColor::controlAccentColor()) } else { None }.as_deref());
+}
+
 fn paint_tile(frame: &NSBox, selected: bool) {
     if selected {
         frame.setBorderWidth(2.0);
@@ -1039,6 +1114,7 @@ fn same_shape(a: &Page, b: &Page) -> bool {
             Some(Control::Slider { min, max, .. }) => format!("slider{min}-{max}"),
             Some(Control::Field { field, .. }) => format!("field{field:?}"),
             Some(Control::Tiles(t)) => t.iter().map(|(c, a)| format!("{}{}", c.label, a.key)).collect(),
+            Some(Control::Buttons(b)) => b.iter().map(|b| format!("button{}", b.title)).collect::<Vec<_>>().join("\u{1f}"),
             // 알림 카드는 안쪽을 제자리에서 다시 세운다(`refresh_notices`) — 폼 전체를 다시 세우지 않는다.
             Some(Control::Notice(_)) => "notice".into(),
         }
@@ -1078,5 +1154,16 @@ mod tests {
     fn values_keep_the_shape_but_rows_change_it() {
         assert!(same_shape(&page(true, false), &page(false, false)), "값만 바뀌면 부품을 그대로 두고 값만 옮긴다");
         assert!(!same_shape(&page(true, false), &page(true, true)), "행이 늘면 다시 세운다");
+    }
+
+    #[test]
+    fn buttons_keep_the_shape_when_only_enabled_changes() {
+        let row = |enabled| Page {
+            note: None,
+            groups: vec![Group::new(None).row(Row::new("", "", Some(Control::Buttons(vec![
+                Button::new("목록 지우기", SettingsAction::ToggleFileTree).destructive().enabled(enabled),
+            ]))))],
+        };
+        assert!(same_shape(&row(true), &row(false)), "켜고 끄기는 제자리에서 바꾼다");
     }
 }
