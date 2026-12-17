@@ -41,54 +41,52 @@ void main() {
   tearDown(() => keyBarLayout.value = KeyBarLayout.standard);
 
   group('KeyBarLayout', () {
-    test('기본은 ⌘ 뒤에 편집 전 키 줄 그대로, 더한 키는 숨김', () {
+    test('기본은 ⌘ 뒤에 편집 전 키 줄 그대로, 더한 키는 「더 넣을 키」', () {
       final s = KeyBarLayout.standard;
       expect(s.shown, [TermKey.palette, ..._before]);
-      expect(s.hidden, containsAll([TermKey.backTab, TermKey.home, TermKey.end, TermKey.pageUp, TermKey.pageDown, TermKey.delete]));
-      expect(s.order.toSet().length, TermKey.values.length);
+      expect(s.hidden, [TermKey.backTab, TermKey.home, TermKey.end, TermKey.pageUp, TermKey.pageDown, TermKey.delete]);
       expect(s.isStandard, isTrue);
     });
 
-    test('옮기기는 ReorderableListView 번호 그대로 — 아래로 옮기면 빼기 전 자리', () {
+    test('옮기기는 뺀 줄 기준 자리로', () {
       final s = KeyBarLayout.standard;
-      final down = s.moved(1, 4); // esc 를 ctrl 뒤로
-      expect(down.order.take(4), [TermKey.palette, TermKey.tab, TermKey.ctrl, TermKey.esc]);
-      final up = s.moved(3, 0); // ctrl 을 맨 앞으로
-      expect(up.order.take(3), [TermKey.ctrl, TermKey.palette, TermKey.esc]);
-      expect(s.moved(2, 3), s);
-      expect(s.moved(2, 2), s);
-      expect(down.isStandard, isFalse);
+      expect(s.moved(TermKey.esc, 3).shown.take(4), [TermKey.palette, TermKey.tab, TermKey.ctrl, TermKey.esc]);
+      expect(s.moved(TermKey.ctrl, 0).shown.take(3), [TermKey.ctrl, TermKey.palette, TermKey.esc]);
+      expect(s.moved(TermKey.esc, 1), s);
+      expect(s.moved(TermKey.home, 0), s, reason: '키 줄에 없는 키는 못 옮긴다');
+      expect(s.moved(TermKey.esc, 99).shown.last, TermKey.esc);
     });
 
-    test('숨기기·보이기', () {
-      final s = KeyBarLayout.standard.toggled(TermKey.esc).toggled(TermKey.home);
+    test('빼면 「더 넣을 키」로, 넣으면 키 줄 끝에', () {
+      final s = KeyBarLayout.standard.removed(TermKey.esc).added(TermKey.home);
       expect(s.shown.contains(TermKey.esc), isFalse);
+      expect(s.hidden.first, TermKey.esc, reason: '「더 넣을 키」는 기본 차례대로');
       expect(s.shown.last, TermKey.home);
-      expect(s.toggled(TermKey.esc).toggled(TermKey.home), KeyBarLayout.standard);
+      expect(s.added(TermKey.home), s);
+      final back = s.removed(TermKey.home).added(TermKey.esc);
+      expect(back.shown.last, TermKey.esc);
+      expect(back.isStandard, isFalse);
     });
 
     test('저장본 왕복, 망가진 저장본은 기본', () {
-      final s = KeyBarLayout.standard.moved(10, 1).toggled(TermKey.tab).toggled(TermKey.pageUp);
+      final s = KeyBarLayout.standard.moved(TermKey.enter, 1).removed(TermKey.tab).added(TermKey.pageUp);
       expect(KeyBarLayout.decode(s.encode()), s);
+      expect((jsonDecode(s.encode()) as Map)['order'], hasLength(TermKey.values.length), reason: '뺀 키도 적어 둔다');
       expect(KeyBarLayout.decode(null), KeyBarLayout.standard);
       expect(KeyBarLayout.decode('not json'), KeyBarLayout.standard);
       expect(KeyBarLayout.decode('[1,2]'), KeyBarLayout.standard);
     });
 
-    test('저장 뒤에 생긴 키는 기본 차례의 앞 키 뒤에, 모르는 이름은 버린다', () {
-      // ⌘·home 이 없던 판의 저장본 — 사람이 enter 를 맨 앞에 두고 tab 을 숨겼다.
+    test('저장 뒤에 생긴 키는 기본대로 끼우고, 모르는 이름은 버린다', () {
+      // ⌘·home 이 없던 판의 저장본 — 사람이 enter 를 맨 앞에 두고 tab 을 뺐다.
       final saved = jsonEncode({
         'order': ['enter', 'esc', 'tab', 'ctrl', 'ctrl-c', 'left', 'down', 'up', 'right', 'backspace', 'newline', 'shift-tab', 'gone-key', 'end', 'page-up', 'page-down', 'delete'],
         'hidden': ['tab', 'shift-tab', 'end', 'page-up', 'page-down', 'delete', 'gone-key'],
       });
       final s = KeyBarLayout.decode(saved);
-      expect(s.order.first, TermKey.palette);
-      expect(s.order[1], TermKey.enter);
-      expect(s.order.indexOf(TermKey.home), s.order.indexOf(TermKey.backTab) + 1);
+      expect(s.shown.take(3), [TermKey.palette, TermKey.enter, TermKey.esc]);
       expect(s.hidden, contains(TermKey.home));
       expect(s.hidden, contains(TermKey.tab));
-      expect(s.hidden.contains(TermKey.palette), isFalse);
-      expect(s.order.toSet().length, TermKey.values.length);
     });
   });
 
@@ -152,7 +150,9 @@ void main() {
   testWidgets('키 줄은 설정을 따르고, 더한 키도 보낸다', (tester) async {
     final session = await pumpTerminal(tester, const Size(402, 874));
     expect(chipNames(tester).take(3), ['찾기 · ⌘', 'Esc', 'Tab']);
-    keyBarLayout.set(KeyBarLayout.standard.toggled(TermKey.esc).toggled(TermKey.home).moved(11, 1).moved(13, 2));
+    keyBarLayout.set(
+      KeyBarLayout.standard.removed(TermKey.esc).added(TermKey.home).moved(TermKey.enter, 1).moved(TermKey.home, 2),
+    );
     await tester.pump();
     final names = chipNames(tester);
     expect(names.contains('Esc'), isFalse);
@@ -174,38 +174,42 @@ void main() {
     expect(find.byType(TerminalSettingsScreen), findsOneWidget);
   });
 
-  testWidgets('설정: 스위치로 숨기고 손잡이로 옮기고 기본값으로 되돌린다', (tester) async {
+  testWidgets('설정: 칩을 눌러 빼고 넣고, 꾹 끌어 옮기고, 기본값으로', (tester) async {
     tester.view.physicalSize = const Size(402, 874);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
     await tester.pumpWidget(MaterialApp(theme: buildTheme(Brightness.dark), home: const TerminalSettingsScreen()));
     await tester.pumpAndSettle();
+    expect(find.byType(Switch), findsNothing);
     final reset = find.byKey(const Key('key-bar-reset'));
-    expect(keyBarLayout.value.isStandard, isTrue);
+    expect(tester.widget<ButtonStyleButton>(reset).onPressed, isNull);
 
-    await tester.tap(find.descendant(
-      of: find.ancestor(of: find.text('Esc'), matching: find.byType(MergeSemantics)),
-      matching: find.byType(Switch),
-    ));
+    final belowTop = tester.getRect(find.text('더 넣을 키')).top;
+    await tester.tap(find.text('esc'));
     await tester.pump();
-    expect(keyBarLayout.value.hidden, contains(TermKey.esc));
+    expect(keyBarLayout.value.shown.contains(TermKey.esc), isFalse);
+    expect(tester.getRect(find.text('esc')).top, greaterThan(belowTop), reason: '아래로 빠진다');
 
-    final handle = find.byTooltip('Tab 옮기기');
-    final from = tester.getCenter(handle);
-    final gesture = await tester.startGesture(from);
+    await tester.tap(find.text('home'));
     await tester.pump();
-    for (var i = 0; i < 14; i++) {
-      await gesture.moveBy(const Offset(0, -10));
-      await tester.pump(const Duration(milliseconds: 50));
+    expect(keyBarLayout.value.shown.last, TermKey.home);
+
+    // tab 을 꾹 눌러 ⌘ 칩의 앞 반쪽으로 끈다.
+    final tab = tester.getCenter(find.text('tab'));
+    final palette = tester.getRect(find.byIcon(Icons.keyboard_command_key));
+    final gesture = await tester.startGesture(tab);
+    await tester.pump(const Duration(milliseconds: 700));
+    final to = Offset(palette.left + 4, palette.center.dy);
+    for (var i = 1; i <= 10; i++) {
+      await gesture.moveTo(Offset.lerp(tab, to, i / 10)!);
+      await tester.pump(const Duration(milliseconds: 30));
     }
+    expect(find.text('Tab'), findsOneWidget, reason: '끄는 동안 말풍선에 키 이름');
     await gesture.up();
     await tester.pumpAndSettle();
-    expect(keyBarLayout.value.order.first, TermKey.tab);
+    expect(keyBarLayout.value.shown.first, TermKey.tab);
 
-    await tester.dragUntilVisible(reset, find.byType(CustomScrollView), const Offset(0, -300));
-    await tester.pumpAndSettle();
-    expect(tester.widget<ButtonStyleButton>(reset).onPressed, isNotNull);
     await tester.tap(reset);
     await tester.pump();
     expect(keyBarLayout.value, KeyBarLayout.standard);

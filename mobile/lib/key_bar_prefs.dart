@@ -31,7 +31,7 @@ enum TermKey {
 
   final String id;
 
-  /// 설정 목록에 쓰는 이름.
+  /// 읽어 주는 이름이자 설정에서 칩을 꾹 누르면 뜨는 말.
   final String title;
 
   /// 키 줄에 그리는 글자나 아이콘 — 둘 중 하나.
@@ -41,18 +41,21 @@ enum TermKey {
   static TermKey? byId(String id) => values.where((k) => k.id == id).firstOrNull;
 }
 
-/// 키 줄의 차례와 숨긴 키. [order] 에는 모든 키가 한 번씩 있다.
+/// 키 줄에 보이는 키와 그 차례. 나머지 키는 「더 넣을 키」다.
 @immutable
 class KeyBarLayout {
-  KeyBarLayout._(List<TermKey> order, Set<TermKey> hidden)
-    : order = List.unmodifiable(order),
-      hidden = Set.unmodifiable(hidden);
+  KeyBarLayout._(Iterable<TermKey> shown) : shown = List.unmodifiable(shown.toSet());
 
-  final List<TermKey> order;
-  final Set<TermKey> hidden;
+  final List<TermKey> shown;
 
-  /// 기본은 맨 앞 ⌘ 뒤에 편집이 생기기 전 키 줄 그대로다. 그 뒤에 더한 키는 숨긴 채로 끝에 둔다.
-  static final standard = KeyBarLayout._(TermKey.values, _addedLater);
+  /// 키 줄에 없는 키 — 기본 차례대로.
+  List<TermKey> get hidden => [
+    for (final k in TermKey.values)
+      if (!shown.contains(k)) k,
+  ];
+
+  /// 기본은 맨 앞 ⌘ 뒤에 편집이 생기기 전 키 줄 그대로다. 그 뒤에 더한 키는 「더 넣을 키」에 둔다.
+  static final standard = KeyBarLayout._(TermKey.values.where((k) => !_addedLater.contains(k)));
   static const _addedLater = {
     TermKey.backTab,
     TermKey.home,
@@ -62,29 +65,27 @@ class KeyBarLayout {
     TermKey.delete,
   };
 
-  List<TermKey> get shown => [for (final k in order) if (!hidden.contains(k)) k];
+  bool get isStandard => this == standard;
 
-  bool get isStandard =>
-      listEquals(order, standard.order) && setEquals(hidden, standard.hidden);
+  KeyBarLayout removed(TermKey key) => KeyBarLayout._(shown.where((k) => k != key));
 
-  KeyBarLayout toggled(TermKey key) => KeyBarLayout._(
-    order,
-    hidden.contains(key) ? ({...hidden}..remove(key)) : {...hidden, key},
-  );
+  /// 키 줄 끝에 붙인다.
+  KeyBarLayout added(TermKey key) => KeyBarLayout._([...shown, key]);
 
-  /// `ReorderableListView.onReorder` 의 두 번호 그대로 — [to] 는 빼기 전 자리 기준이다.
-  KeyBarLayout moved(int from, int to) {
-    if (from < 0 || from >= order.length) return this;
-    final target = (from < to ? to - 1 : to).clamp(0, order.length - 1);
-    if (target == from) return this;
-    final next = [...order];
-    next.insert(target, next.removeAt(from));
-    return KeyBarLayout._(next, hidden);
+  /// [key] 를 키 줄의 [index] 자리로 — [key] 를 뺀 줄 기준이다.
+  KeyBarLayout moved(TermKey key, int index) {
+    if (!shown.contains(key)) return this;
+    final next = [...shown]..remove(key);
+    next.insert(index.clamp(0, next.length), key);
+    return KeyBarLayout._(next);
   }
 
+  /// 저장할 때 키 줄에 없는 키도 적어 둔다 — 그래야 다음 판에서 새로 생긴 키와 일부러 뺀 키를 가른다.
   String encode() => jsonEncode({
-    'order': [for (final k in order) k.id],
-    'hidden': [for (final k in order) if (hidden.contains(k)) k.id],
+    'order': [
+      for (final k in [...shown, ...hidden]) k.id,
+    ],
+    'hidden': [for (final k in hidden) k.id],
   });
 
   /// 저장본을 읽는다. 모르는 이름은 버리고, 저장 뒤에 생긴 키는 기본 차례에서 바로 앞 키 뒤에 기본 숨김대로 넣는다 —
@@ -108,21 +109,20 @@ class KeyBarLayout {
       if (!order.contains(k)) order.add(k);
     }
     final hidden = keys(data['hidden']).toSet();
-    for (final (i, k) in standard.order.indexed) {
+    for (final (i, k) in TermKey.values.indexed) {
       if (order.contains(k)) continue;
-      final before = standard.order.take(i).lastWhere(order.contains, orElse: () => k);
+      final before = TermKey.values.take(i).lastWhere(order.contains, orElse: () => k);
       order.insert(before == k ? 0 : order.indexOf(before) + 1, k);
-      if (standard.hidden.contains(k)) hidden.add(k);
+      if (_addedLater.contains(k)) hidden.add(k);
     }
-    return KeyBarLayout._(order, hidden);
+    return KeyBarLayout._(order.where((k) => !hidden.contains(k)));
   }
 
   @override
-  bool operator ==(Object other) =>
-      other is KeyBarLayout && listEquals(order, other.order) && setEquals(hidden, other.hidden);
+  bool operator ==(Object other) => other is KeyBarLayout && listEquals(shown, other.shown);
 
   @override
-  int get hashCode => Object.hash(Object.hashAll(order), Object.hashAllUnordered(hidden));
+  int get hashCode => Object.hashAll(shown);
 }
 
 /// 이 폰의 키 줄 — 계정·기기와 상관없이 폰 하나에 하나다. 열 때 한 번 읽고 바꿀 때마다 쓴다.

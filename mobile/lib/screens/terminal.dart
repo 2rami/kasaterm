@@ -1060,7 +1060,9 @@ class _TerminalScreenState extends State<TerminalScreen> {
                 // 두 입력줄을 다 살려 두고 지금 쪽 것만 보인다 — 쓰던 글·초점이 쪽을 바꿔도 남는다.
                 Offstage(
                   offstage: chat,
-                  child: _terminalComposer(s, pane, autofocus: !chat),
+                  // 자동 초점은 입력칸이 처음 뜰 때가 아니라 그 뒤 첫 의존 변화(자판 높이 등)에 걸린다 — 덮인 채로
+                  // 걸리면 찾기 판이 닫히며 위에 연 페이지 밑에서 자판을 끌어올렸다. 맨 위일 때만.
+                  child: _terminalComposer(s, pane, autofocus: !chat && ModalRoute.isCurrentOf(context) != false),
                 ),
                 if (blocks)
                   Offstage(
