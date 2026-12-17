@@ -95,6 +95,9 @@ fn english_duration(value: &str) -> Option<String> {
 fn english(value: &str) -> Option<&'static str> {
     Some(match value {
         "설정" => "Settings",
+        "다른 기기 크기 · 눌러서 맞추기" => "Other device's size · Click to fit",
+        "다른 기기 크기" => "Other device's size",
+        "크기 맞추는 중" => "Fitting size",
         "계정" => "Accounts",
         "코딩 에이전트" => "Coding agents",
         "연결 기기" => "Connected devices",

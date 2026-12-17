@@ -152,6 +152,7 @@ mod mirror_render;
 mod shell_cd;
 mod mirror_follow;
 mod mirror_focus_probe;
+mod mirror_reclaim_probe;
 mod character_assignment;
 mod agent_identity;
 mod app_restart;
@@ -5451,6 +5452,8 @@ struct App {
     /// 계정이 바뀐 pane 헤더의 「재시작」 칩 hit rect — (pane, rect).
     /// 실제로 그리는 조건은 `pane_account_stale` 에 그 pane 이 있을 때.
     pane_restart_chip_rects: Vec<(String, (f32, f32, f32, f32))>,
+    /// 거울 칸의 「다른 기기 크기」 표시 — (거울 탭, 누름 영역). 그린 사각형 그대로다.
+    mirror_badge_rects: Vec<(String, (f32, f32, f32, f32))>,
     /// "+" new-tab button hit rect per pane: (pane id, logical rect).
     pane_plus_rects: Vec<(String, (f32, f32, f32, f32))>,
     /// 넘친 탭 띠의 「+N」 단추 hit rect: (pane id, logical rect).
@@ -6365,6 +6368,7 @@ impl App {
             pane_tab_rects: Vec::new(),
             pane_tab_close_rects: Vec::new(),
             pane_restart_chip_rects: Vec::new(),
+            mirror_badge_rects: Vec::new(),
             pane_plus_rects: Vec::new(),
             pane_tab_more_rects: Vec::new(),
             tab_list: None,

@@ -140,8 +140,9 @@ class TermSession extends ChangeNotifier {
   /// 이 연결이 쥐겠다고 보낸 크기. 연결이 끊기면 서버가 놓아 준다.
   (int, int)? _held;
 
-  /// 원본의 사람이나 더 늦게 쓴 뷰어가 가져갔다(`lost`). 폰에서 다시 치거나 굴리거나 새로 붙을 때까지는
-  /// 도로 빼앗지 않는다 — 데스크톱에서 그 칸을 쓰는 동안 폰이 떠 있다는 것만으로 칸 크기가 오가지 않게.
+  /// 원본의 사람이나 더 늦게 쓴 뷰어가 가져갔다(`lost`). 폰에서 다시 치거나 굴리거나 누르거나, 터미널로 돌아오거나
+  /// 앱이 앞으로 올 때까지는 도로 빼앗지 않는다 — 데스크톱에서 그 칸을 쓰는 동안 폰이 떠 있다는 것만으로 칸 크기가
+  /// 오가지 않게. 망이 바뀌어 저절로 다시 붙는 것은 사람 손이 아니라 그대로 비켜 둔다.
   bool _yielded = false;
   Timer? _viewTimer;
   int _backoffSec = 1;
@@ -246,7 +247,6 @@ class TermSession extends ChangeNotifier {
           _clearImages();
           _canHold = caps['viewport_latest'] != null;
           _held = null;
-          _yielded = false;
           _syncView();
         }
       case 'viewport':
@@ -342,6 +342,9 @@ class TermSession extends ChangeNotifier {
     if (on) _yielded = false;
     _syncView();
   }
+
+  /// 사람이 폰에서 이 칸을 눌렀다.
+  void touch() => _touched();
 
   void _touched() {
     if (!_yielded) return;
@@ -451,6 +454,8 @@ class TermSession extends ChangeNotifier {
   void resume() {
     if (_disposed || server.isClosed || state == TermState.gone) return;
     _paused = false;
+    // 앱을 다시 앞으로 가져온 사람은 폰을 보고 있다 — 데스크톱에 내줬던 크기를 새 연결의 첫 악수에서 되찾는다.
+    _yielded = false;
     _backoffSec = 1;
     // The native route can still say "direct" after iOS suspended it. Recover through the same
     // machine's gateway first; a later route-change notification may move us back to direct.

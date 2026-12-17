@@ -9,12 +9,18 @@ receives. Its conversation record is bound, so the drawn view can open. Viewer a
 - `same`: two viewers of the same size. When the winner closes, the source returns to its own layout instead of
   the yielded viewer's size (that lease used to stay and pin the grid while nobody looked).
 - `wheel`: with the source in a mouse-reporting alternate screen, the viewer's wheel reaches the source app.
+- `reclaim`: two viewers trade the grid. The one that lost it shows the 「다른 기기 크기」 badge and takes it back on
+  window focus, pointer movement over the pane, a badge click and wake. Pointer movement waits while the other side
+  just touched, stands aside once a pointer reclaim was taken back at once (no ping-pong), and nothing flips while
+  nobody touches. Steps wait for the viewers' reports (`KASATERM_TEST_MIRROR_RECLAIM_DIR`), not for a clock.
+- `reclaim-shell`: the same against a plain zsh pane of a second source app (a shell mirror).
 """
 import argparse
 import json
 import os
 import pathlib
 import re
+import socket
 import subprocess
 import sys
 import tempfile
@@ -23,7 +29,7 @@ import urllib.request
 
 if sys.platform != 'darwin':
     raise SystemExit('This fixture drives the macOS app')
-CASES = ['default', 'pair', 'same', 'wheel']
+CASES = ['default', 'pair', 'same', 'wheel', 'reclaim', 'reclaim-shell']
 parser = argparse.ArgumentParser()
 parser.add_argument('--case', action='append', choices=CASES)
 args = parser.parse_args()
@@ -112,6 +118,10 @@ class App:
                'KASATERM_KASANET_KEY': str(self.folder / 'kasanet.key'), 'KASATERM_KASANET': 'off',
                'KASATERM_AUTORESTORE': 'fresh', 'KASATERM_SOCKET_PATH': str(self.sock),
                'KASATERM_TEST_COPY_PATH': str(self.folder / 'clipboard.txt'), 'KASATERM_NO_FOCUS': '1', **extra}
+        self.probe = pathlib.Path(env['KASATERM_TEST_MIRROR_RECLAIM_DIR']) if 'KASATERM_TEST_MIRROR_RECLAIM_DIR' in env else None
+        if self.probe:
+            self.probe.mkdir()
+            (self.probe / 'cmds').write_text('')
         self.log = (self.folder / 'launcher.log').open('w')
         self.proc = subprocess.Popen([str(binary)], cwd=self.folder, env=env, stdout=self.log, stderr=subprocess.STDOUT)
         (self.folder / 'pid').write_text(str(self.proc.pid))
@@ -136,6 +146,33 @@ class App:
         with opener.open(self.base + path, timeout=15) as response:
             return json.loads(response.read())
 
+    def rpc(self, method, params=None):
+        with socket.socket(socket.AF_UNIX) as connection:
+            connection.settimeout(25)
+            connection.connect(str(self.sock))
+            connection.sendall((json.dumps({'id': 'fixture', 'method': method, 'params': params or {}}) + '\n').encode())
+            response = json.loads(connection.makefile('rb').readline())
+        assert response.get('ok'), response
+        return response.get('result')
+
+    def capture(self, name):
+        path = root / f'{name}.png'
+        self.rpc('surface.capture', {'surface_id': '', 'path': str(path)})
+        print('capture:', path, flush=True)
+
+    def cmd(self, *lines):
+        with (self.probe / 'cmds').open('a') as f:
+            f.write(''.join(line + '\n' for line in lines))
+
+    def reports(self):
+        path = self.probe / 'report.jsonl'
+        return [json.loads(line) for line in path.read_text().splitlines() if line.strip()] if path.exists() else []
+
+    def mirror(self):
+        """The viewer's latest report of its mirror pane: size, target, held, badge."""
+        rows = [row['tabs'][0] for row in self.reports()[-3:] if row['tabs']]
+        return rows[-1] if rows else None
+
     def stop(self):
         if self.proc.poll() is None:
             self.proc.terminate()
@@ -146,7 +183,8 @@ class App:
 
 
 def size_log():
-    rows = sizes.read_text().split('\n') if sizes.exists() else []
+    path = shell_sizes if watching_shell else sizes
+    rows = path.read_text().split('\n') if path.exists() else []
     return [(float(t), (int(c), int(r))) for t, c, r in (row.split() for row in rows if row.strip())]
 
 
@@ -164,6 +202,113 @@ def changes_between(start, end):
     return out
 
 
+def holds(app):
+    s = app.mirror()
+    return s if s and s['held'] and s['held'] == s['target'] and s['size'] == s['target'] else None
+
+
+def shows_badge(app):
+    s = app.mirror()
+    return s if s and s['held'] is None and s['size'] != s['target'] and s['badge'] == 'Elsewhere' else None
+
+
+def source_is(size):
+    return size_at(time.time()) == tuple(size)
+
+
+def reclaim_flow(case, viewer):
+    """Two viewers trade one source grid; every step is a person's signal on one of them."""
+    flips = []
+    a = viewer(f'{case}-a', '1500,950', {'KASATERM_TEST_MIRROR_RECLAIM_DIR': str(root / f'{case}-a-probe')})
+    a_size = tuple(wait_for(lambda: holds(a), 20, 'A holds when it starts viewing')['target'])
+    wait_for(lambda: source_is(a_size), 15, 'source follows A')
+    a.cmd('focus')
+    b = viewer(f'{case}-b', '900,620', {'KASATERM_TEST_MIRROR_RECLAIM_DIR': str(root / f'{case}-b-probe')})
+    b.cmd('focus')
+    b_size = tuple(wait_for(lambda: holds(b), 20, 'B holds when it starts viewing')['target'])
+    if b_size == a_size:
+        return [f'{case}: viewers asked for the same size {a_size}']
+    wait_for(lambda: source_is(b_size), 15, 'source follows B')
+    wait_for(lambda: shows_badge(a), 15, 'A shows the other-device badge')
+    a.capture(f'{case}-1-a-lost')
+    start = time.time()
+
+    def step(what, app, size, needle, *commands):
+        """Commands go in order; a number between them is a pause (a pointer must stay a moment to count)."""
+        mark = len(app.app_log())
+        for command in commands:
+            if isinstance(command, float):
+                time.sleep(command)
+            else:
+                app.cmd(command)
+        wait_for(lambda: holds(app), 15, what)
+        wait_for(lambda: source_is(size), 15, f'source follows ({what})')
+        if needle not in app.app_log()[mark:]:
+            flips.append(f'{case}: {what} without {needle!r} in the log')
+        return time.monotonic()
+
+    lost_b = step('focus reclaims', a, a_size, '[mirror-reclaim] focus:', 'blur', 'focus')
+    wait_for(lambda: shows_badge(b), 15, 'B shows the badge')
+    a.capture(f'{case}-2-a-focus')
+    b.capture(f'{case}-2-b-lost')
+    # The other side just touched: pointer movement inside the wait does not take it back.
+    if time.monotonic() - lost_b < 1.0:
+        b.cmd('hover 0.30 0.40', 'hover 0.55 0.50', 'hover 0.70 0.60')
+        time.sleep(.6)
+        if holds(b) or not source_is(a_size):
+            flips.append(f'{case}: pointer took it back right after the other side touched')
+    time.sleep(1.8)
+    step('pointer reclaims', b, b_size, '[mirror-reclaim] pointer:', 'hover 0.32 0.42', .3, 'hover 0.62 0.52')
+    wait_for(lambda: shows_badge(a), 15, 'A shows the badge again')
+    quiet = len(size_log())
+    time.sleep(6)
+    if len(size_log()) != quiet:
+        flips.append(f'{case}: the grid moved while nobody touched')
+
+    # A takes it with the pointer, B's pointer takes it back at once: A's next pointer movement stands aside.
+    step('A pointer reclaims', a, a_size, '[mirror-reclaim] pointer:', 'hover 0.30 0.40', .3, 'hover 0.60 0.55')
+    time.sleep(1.8)
+    step('B pointer takes it back', b, b_size, '[mirror-reclaim] pointer:', 'hover 0.40 0.45', .3, 'hover 0.66 0.58')
+    contested = len(size_log())
+    time.sleep(1.8)
+    for fx in (0.35, 0.55, 0.75, 0.45):
+        a.cmd(f'hover {fx:.2f} 0.50')
+        time.sleep(.35)
+    time.sleep(1.5)
+    if len(size_log()) != contested or holds(a):
+        flips.append(f'{case}: a contested pointer took the grid again')
+    wait_for(lambda: shows_badge(a), 15, 'A badge while contested')
+    a.capture(f'{case}-3-a-contested')
+
+    step('badge click reclaims', a, a_size, '[mirror-reclaim] badge:', 'click-badge')
+    a.capture(f'{case}-4-a-badge-click')
+    time.sleep(1)
+    step('wake reclaims', b, b_size, '[mirror-reclaim] wake:', 'wake')
+    quiet = len(size_log())
+    time.sleep(5)
+    if len(size_log()) != quiet:
+        flips.append(f'{case}: the grid moved after the last touch')
+
+    seen = changes_between(start - .5, time.time())
+    want = [a_size, b_size, a_size, b_size, a_size, b_size]
+    if seen != want:
+        flips.append(f'{case}: source sizes {seen}, expected {want}')
+    # The badge never blinks: a run shorter than a few reports between two others is a flash.
+    for app in (a, b):
+        runs = []
+        for row in app.reports():
+            badge = row['tabs'][0]['badge'] if row['tabs'] else None
+            if runs and runs[-1][0] == badge:
+                runs[-1][2] = row['ms']
+            else:
+                runs.append([badge, row['ms'], row['ms']])
+        short = [run for run in runs[1:-1] if run[0] and run[2] - run[1] < 300]
+        if short:
+            flips.append(f'{case}: badge blinked on {app.folder.name}: {short}')
+    (root / f'{case}-report.json').write_text(json.dumps({'a': a_size, 'b': b_size, 'sizes': seen}, indent=2))
+    return flips
+
+
 def settle(seconds):
     """Waits until the source size has not changed for `seconds`; returns the size."""
     def quiet():
@@ -172,6 +317,17 @@ def settle(seconds):
     return wait_for(quiet, seconds + 30, 'source size settles')
 
 
+watching_shell = False
+shell_sizes = root / 'shell-sizes.log'
+shell_rc = root / 'shell-rc'
+shell_rc.mkdir()
+(shell_rc / '.zshrc').write_text(
+    "unset HISTFILE\nzmodload zsh/datetime\nPROMPT='fixture> '\n"
+    "size_note() { local s=(${(s: :)$(stty size </dev/tty)}); print -r -- \"$EPOCHREALTIME $s[2] $s[1]\" >> " + str(shell_sizes) + " }\n"
+    "TRAPWINCH() { size_note }\nsize_note\n")
+zsh_shell = root / 'zsh'
+zsh_shell.write_text(f'#!/bin/sh\nexport ZDOTDIR={shell_rc}\nexec /bin/zsh -d -i\n')
+zsh_shell.chmod(0o700)
 source = App('source', {'KASATERM_MACHINES': '[]', 'KASATERM_AUTOQUIT_MS': '900000', 'KASATERM_SHELL': str(shell),
                         'KASATERM_WINDOW_SIZE': '900,600'}).ready()
 failures = []
@@ -241,6 +397,30 @@ try:
                 stop(first)
                 if settle(2) != own:
                     failures.append(f'{case}: source not back to {own}')
+            elif case == 'reclaim':
+                failures.extend(reclaim_flow(case, viewer))
+                for app in list(viewers):
+                    stop(app)
+                settle(2)
+            elif case == 'reclaim-shell':
+                shell_source = App('shell-source', {'KASATERM_MACHINES': '[]', 'KASATERM_AUTOQUIT_MS': '300000',
+                                                    'KASATERM_SHELL': str(zsh_shell), 'KASATERM_WINDOW_SIZE': '900,600'}).ready()
+                viewers.append(shell_source)
+                watching_shell = True
+                settle(2)
+                shell_mirror = {**mirror, 'KASATERM_MACHINES': json.dumps([{'label': 'shell-src', 'base': shell_source.base}]),
+                                'KASATERM_TEST_MIRROR_LABEL': 'shell-src'}
+
+                def shell_viewer(name, size, extra=None):
+                    app = App(name, {**shell_mirror, 'KASATERM_WINDOW_SIZE': size, 'KASATERM_AUTOQUIT_MS': '120000',
+                                     **(extra or {})}).ready()
+                    viewers.append(app)
+                    wait_for(lambda: '[mirror-view-test] source=%0' in app.app_log(), 30, f'{name} mirror opened')
+                    return app
+                failures.extend(reclaim_flow(case, shell_viewer))
+                for app in list(viewers):
+                    stop(app)
+                watching_shell = False
             elif case == 'wheel':
                 alt_flag.write_text('1')
                 wait_for(lambda: size_at(time.time()) is not None, 5)

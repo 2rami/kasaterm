@@ -2260,6 +2260,14 @@ impl App {
         let custom_indicators = self.weather.refresh_custom_indicators();
         let mut weather_spots = Vec::new();
         let live_zoom_now = self.live_zoom().map(str::to_string);
+        let mirror_badges: Vec<(String, (f32, f32, f32, f32), crate::mirror_follow::SourceBadge)> = self
+            .mirror_badges(Instant::now())
+            .into_iter()
+            .filter_map(|(pane, tab, badge)| {
+                body_rects.iter().find(|(id, _)| *id == pane).map(|(_, rect)| (tab, *rect, badge))
+            })
+            .collect();
+        let mut mirror_badge_hits = Vec::new();
         crate::turn_probe::frame_mark(1);
         if let Some(g) = self.gpu.as_mut() {
             g.clear_chrome();
@@ -4495,6 +4503,11 @@ impl App {
                     }
                 }
             }
+            for (tab, body, badge) in &mirror_badges {
+                if let Some(hit) = crate::mirror_follow::paint_badge(g, *body, *badge) {
+                    mirror_badge_hits.push((tab.clone(), hit));
+                }
+            }
             // ── 하단 상태줄 ─────────────────────────────────────────────────
             // 창 맨 아래 한 줄. **계정 한도가 늘 보이는 자리**다 — 패널을 열어야
             // 보이면 「지금 얼마나 남았나」를 확인하려는 순간마다 손이 한 번 더 가고,
@@ -4968,6 +4981,7 @@ impl App {
         self.pane_tab_rects = tab_hits;
         self.pane_tab_close_rects = tab_close_hits;
         self.pane_restart_chip_rects = restart_chip_hits;
+        self.mirror_badge_rects = mirror_badge_hits;
         self.pane_plus_rects = plus_hits;
         self.pane_tab_more_rects = more_hits;
         // Tab-windowing write-back: clamped first + fit count for the wheel

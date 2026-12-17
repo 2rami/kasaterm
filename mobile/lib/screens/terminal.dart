@@ -207,6 +207,8 @@ class _TerminalScreenState extends State<TerminalScreen> {
     final tap = e.pointer == _tapPointer;
     _tapPointer = null;
     _tapHeld?.cancel();
+    // 누른 것도 폰을 쓰는 것이다 — 데스크톱에 내줬던 원본 크기를 되찾는다(터미널 보기가 쥐는 동안만 보낸다).
+    if (tap) _session.touch();
     if (tap && !_onSelection(e.position)) _dropSelection();
   }
 

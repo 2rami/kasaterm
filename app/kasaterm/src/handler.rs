@@ -31,7 +31,7 @@ fn lid_away_deadline() -> Option<Instant> {
 }
 
 fn interaction_probe_deadline() -> Option<Instant> {
-    (crate::verification_run() && ["KASATERM_AUTODEVICEORDER_DIR", "KASATERM_AUTOROOMCARDS_DIR", "KASATERM_AUTOHIDE_DIR", "KASATERM_AUTOVOLUME_DIR", "KASATERM_AUTOSHELLEDIT_DIR", "KASATERM_TEST_PREVIEW_FRAME_REPORT"]
+    (crate::verification_run() && ["KASATERM_TEST_MIRROR_RECLAIM_DIR", "KASATERM_AUTODEVICEORDER_DIR", "KASATERM_AUTOROOMCARDS_DIR", "KASATERM_AUTOHIDE_DIR", "KASATERM_AUTOVOLUME_DIR", "KASATERM_AUTOSHELLEDIT_DIR", "KASATERM_TEST_PREVIEW_FRAME_REPORT"]
         .iter().any(|key| std::env::var_os(key).is_some()))
         .then(|| Instant::now() + std::time::Duration::from_millis(100))
 }
@@ -3417,6 +3417,7 @@ impl ApplicationHandler<UserEvent> for App {
                 let dpi = self.window.as_ref().map(|window| window.scale_factor()).unwrap_or(1.0);
                 self.cursor_sample = PointerSample::new(*position, dpi);
                 self.reproject_main_cursor();
+                self.mirror_pointer_moved(self.cursor_px);
                 let changed = self.gpu.as_mut()
                     .is_some_and(|g| g.icon_tooltips.pointer_changed(self.cursor_px, Instant::now()));
                 if changed {
@@ -3424,6 +3425,7 @@ impl ApplicationHandler<UserEvent> for App {
                     self.window.as_ref().unwrap().request_redraw();
                 }
             } else if matches!(&event, WindowEvent::CursorLeft { .. }) && self.autohover.is_none() {
+                self.mirror_pointer_left();
                 if let Some(g) = self.gpu.as_mut() {
                     g.icon_tooltips.dismiss();
                 }
@@ -3776,6 +3778,10 @@ impl ApplicationHandler<UserEvent> for App {
                         // local projection without injecting a replacement frame.
                         if !kasa_remote::remote::is_view_pane(id) { pane.publish_full_snapshot(); }
                     }
+                    // 창으로 돌아온 사람은 이 기기 앞에 있다 — 다른 기기에 내줬던 거울 크기를 되찾는다.
+                    self.reclaim_visible_mirrors("focus");
+                } else {
+                    self.mirror_pointer_left();
                 }
                 self.repaint_all();
                 window.request_redraw();
@@ -5926,6 +5932,11 @@ impl ApplicationHandler<UserEvent> for App {
                         window.request_redraw();
                         return;
                     }
+                    // 「다른 기기 크기」 표시 — 칸 안에 떠 있어 셀 누름(선택·원본 앱 마우스)보다 먼저 받는다.
+                    if self.mirror_badge_click((cx, cy)) {
+                        window.request_redraw();
+                        return;
+                    }
                     // Split-seam drag wins over the tab/header hits below.
                     // The hover cursor already flips to a resize arrow through
                     // this same `divider_at_px`, so a press on the seam MUST
@@ -6975,6 +6986,7 @@ impl ApplicationHandler<UserEvent> for App {
         }
         self.flush_aux_opens(event_loop);
         self.apply_human_touch();
+        self.reclaim_after_wake();
         self.flush_remote_drops();
         let web_visual_deadline = self.publish_web_visual_scenes();
         self.warm_visible_drag_identities();
@@ -7327,6 +7339,7 @@ impl ApplicationHandler<UserEvent> for App {
         self.poll_shared_rooms();
         self.run_restore_probe();
         self.run_mirror_focus_probe(event_loop);
+        self.run_mirror_reclaim_probe(event_loop);
         self.run_character_assignment_probe();
         self.run_agent_identity_probe();
         self.run_student_picks_probe();
@@ -7712,6 +7725,7 @@ impl ApplicationHandler<UserEvent> for App {
                 // Completion can settle after the last PTY output has stopped waking the window.
                 .chain(self.collab.hub.notification_deadline())
                 .chain(self.remote_completion_deadline())
+                .chain(self.mirror_views.hold.badge_deadline(std::time::Instant::now()))
                 .chain(self.update_deadline())
                 .chain(web_visual_deadline)
                 // 칸 안 움직이는 그림의 다음 장 — 보이는 것이 없으면 만기도 없다.

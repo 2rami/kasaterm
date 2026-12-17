@@ -182,7 +182,7 @@ void main() {
   );
 
   test(
-    '끊겼다 다시 붙거나 앱으로 돌아오면 다시 쥔다 — 내줬던 것도 새 연결에선 잊는다',
+    '저절로 다시 붙은 것은 내준 크기를 도로 빼앗지 않고, 앱으로 돌아오거나 누르면 되찾는다',
     () => HttpOverrides.runWithHttpOverrides(() async {
       final host = await _Host.start(latest: true);
       final s = TermSession(serverFor(host), pane)
@@ -190,19 +190,33 @@ void main() {
         ..setViewport(42, 30)
         ..connect();
       await _until(() => host.control.isNotEmpty);
-      host.send({'t': 'viewport', 'granted': false, 'lost': true});
-      await _quiet();
 
+      // 쥐고 있던 채 끊기면 새 연결에서 다시 쥔다 — 서버가 옛 연결의 임대를 놓았다.
       final first = host.socket;
       await first!.close();
       await _until(() => host.socket != first && host.control.length > 1);
       expect(host.control.last['op'], 'acquire');
 
-      s.pause();
+      // 데스크톱이 가져간 뒤 망이 바뀌어 저절로 다시 붙은 것은 사람 손이 아니다.
+      host.send({'t': 'viewport', 'granted': false, 'lost': true});
+      await _quiet();
       final second = host.socket;
+      await second!.close();
+      await _until(() => host.socket != second && s.state == TermState.connected);
+      await _quiet();
+      expect(host.control, hasLength(2), reason: '다시 붙었다고 데스크톱에서 쓰는 칸을 도로 빼앗지 않는다');
+
+      s.pause();
+      final third = host.socket;
       s.resume();
-      await _until(() => host.socket != second && host.control.length > 2);
+      await _until(() => host.socket != third && host.control.length > 2);
       expect(host.control.last['op'], 'acquire', reason: '앱으로 돌아와 보는 것도 폰을 쓰는 것이다');
+
+      host.send({'t': 'viewport', 'granted': false, 'lost': true});
+      await _quiet();
+      s.touch();
+      await _until(() => host.control.length > 3);
+      expect(host.control.last, {'t': 'viewport', 'op': 'acquire', 'cols': 42, 'rows': 30}, reason: '누른 것도 폰을 쓰는 것이다');
 
       s.dispose();
       await host.http.close(force: true);

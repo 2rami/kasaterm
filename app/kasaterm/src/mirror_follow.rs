@@ -1,17 +1,98 @@
-//! 원본 격자는 쓰는 쪽을 따른다(tmux `window-size latest`). 폰까지 묶은 규칙은
-//! docs/webterm-handoff.md 「원본 크기는 쓰는 쪽이 쥔다」 한 곳에 있다.
+//! 원본 격자는 쓰는 쪽을 따른다(tmux `window-size latest`). 정본 규칙은 docs/mirror-render.md
+//! 「원본 크기를 잡는 칸」.
 //!
-//! PC 거울은 원본 TUI 격자로 시작한다. 보는 칸 크기로 원본 PTY 를 잡고, 원본 기기의 사람이
-//! 만지면 원본 크기로 되찾는다. 사람이 대화·명령 묶음을 선택한 동안에는 원본 크기를 잡지 않는다.
+//! PC 거울은 보는 칸 크기로 원본 PTY 를 잡고, 다른 쪽(원본 기기의 사람·다른 거울)이 만지면 비켜 선다. 비켜 선
+//! 거울은 이 기기 앞에 사람이 돌아온 신호 — 만지기·창 초점·칸 위 포인터·다시 보기·잠깨기 — 로 되찾고, 그동안은
+//! 「다른 기기 크기」 표시를 띄운다. 사람이 대화·명령 묶음을 선택한 동안에는 원본 크기를 잡지 않는다.
 //! 옛 호스트는 이 규칙을 몰라 `touch_source` 가 아무것도 안 보낸다.
 use super::*;
+use std::cell::RefCell;
 use std::collections::HashSet;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 use winit::event::{ElementState, MouseButton, WindowEvent};
 
 /// 잡을 일이 생기고 이만큼 그대로여야 잡는다 — 판정이 잠깐 스친 것으로 원본 화면을 흔들지 않게.
-const SETTLE: std::time::Duration = std::time::Duration::from_millis(1200);
+const SETTLE: Duration = Duration::from_millis(1200);
 /// 보기 시작한 뒤 이만큼은 「보기 시작」이다 — 셸 통합 여부처럼 늦게 오는 판정도 그 안이면 잡는다.
-const VIEW_START: std::time::Duration = std::time::Duration::from_secs(6);
+const VIEW_START: Duration = Duration::from_secs(6);
+/// 포인터가 실제로 이만큼 움직여야 사람 손이다 — 칸 배치가 바뀌어 커서 밑 칸이 바뀐 것은 손이 아니다.
+const POINTER_MOVE_PX: f32 = 8.0;
+/// 칸에 들어와 이만큼은 머물러야 한다 — 다른 칸으로 가는 길에 스친 칸의 원본을 흔들지 않게.
+const POINTER_DWELL: Duration = Duration::from_millis(150);
+/// 다른 쪽이 방금 가져갔으면 이만큼은 포인터로 도로 빼앗지 않는다.
+const LOST_COOLDOWN: Duration = Duration::from_millis(1500);
+/// 포인터로 되찾은 것을 이 안에 다시 빼앗기면 두 기기에서 사람이 함께 쓰는 중이다 — 그 칸은 여기서 다시 만지거나
+/// 다시 보기 시작할 때까지 포인터로는 안 되찾는다. 포인터가 칸 위에서 움직일 때마다 번갈아 뺏는 진동을 끊는다.
+const CONTEST: Duration = Duration::from_secs(5);
+/// 「다른 기기 크기」는 이만큼 그대로일 때 띄우고, 「크기 맞추는 중」은 맞추기가 이만큼 걸릴 때만 띄운다 —
+/// 금방 맞춰지는 크기와 탭을 오가는 동안 표시가 깜빡이지 않게.
+const BADGE_AFTER: Duration = Duration::from_millis(400);
+/// 시스템이 잠들었다 깼다고 볼 벽시계 건너뜀.
+const SLEEP_GAP: Duration = Duration::from_secs(10);
+const WAKE_TICK: Duration = Duration::from_secs(2);
+
+/// 거울 칸 위에 띄우는 원본 크기 표시.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum SourceBadge {
+    /// 다른 기기가 원본 격자를 쥐고 있어 이 칸과 크기가 다르다 — 누르면 되찾는다.
+    Elsewhere,
+    /// 되찾아 원본이 이 칸 크기로 다시 그리는 중.
+    Fitting,
+}
+
+impl SourceBadge {
+    /// 긴 말부터 — 칸이 좁으면 짧은 말로 줄인다.
+    fn labels(self) -> &'static [&'static str] {
+        match self {
+            Self::Elsewhere => &["다른 기기 크기 · 눌러서 맞추기", "다른 기기 크기"],
+            Self::Fitting => &["크기 맞추는 중"],
+        }
+    }
+}
+
+const BADGE_H: f32 = 24.0;
+const BADGE_FONT: f32 = 12.0;
+const BADGE_PAD: f32 = 10.0;
+const BADGE_INSET: f32 = 8.0;
+
+/// 거울 칸 본문 오른쪽 위에 표시를 그린다. 원본이 칸보다 작으면 비는 자리고, 크면 글이 왼쪽에 몰려 대개 빈 자리다 —
+/// 오른쪽 아래는 원본 TUI 의 입력 줄·상태줄과 겹쳤다. 누름 영역을 돌려준다. 자리가 모자라 안 그렸으면 `None`.
+pub(crate) fn paint_badge(g: &mut gpu::GpuRenderer, (x, y, w, h): (f32, f32, f32, f32), badge: SourceBadge) -> Option<(f32, f32, f32, f32)> {
+    let room = w - BADGE_INSET * 2.0;
+    let (label, text_w) = badge.labels().iter()
+        .map(|label| crate::native_strings::text(label).into_owned())
+        .map(|label| {
+            let width = g.measure_chrome_text(&label, BADGE_FONT, false);
+            (label, width)
+        })
+        .find(|(_, width)| width + BADGE_PAD * 2.0 <= room)?;
+    if h < BADGE_H + BADGE_INSET * 2.0 {
+        return None;
+    }
+    let bw = text_w + BADGE_PAD * 2.0;
+    let (bx, by) = ((x + w - BADGE_INSET - bw).round(), (y + BADGE_INSET).round());
+    crate::panel_rect_outlined(g, bx, by, bw, BADGE_H, theme::radius_sm(), theme::surface_active());
+    let color = match badge {
+        SourceBadge::Elsewhere => theme::text(),
+        SourceBadge::Fitting => theme::text_dim(),
+    };
+    g.draw_text(bx + BADGE_PAD, by + (BADGE_H - BADGE_FONT) / 2.0, &label,
+        gpu::DrawOpts { font_size: BADGE_FONT, color, bold: false, italic: false });
+    Some((bx, by, bw, BADGE_H))
+}
+
+/// 포인터가 올라 있는 거울 칸.
+struct PointerOver {
+    tab: String,
+    entered: Instant,
+    last: (f32, f32),
+    /// 이때부터의 움직임만 센다 — 들어온 때, 또는 다른 쪽이 가져가고 기다림이 끝난 때.
+    armed: Instant,
+    moved: f32,
+    /// 이 `armed` 로 이미 되찾았다 — 다시 빼앗기기 전에는 또 안 보낸다.
+    claimed: Option<Instant>,
+}
 
 /// 보는 동안 원본 격자를 쥐는 거울들(탭 pid).
 #[derive(Default)]
@@ -22,8 +103,19 @@ pub(crate) struct ViewHold {
     wanting: HashMap<String, Instant>,
     /// 보는 동안이라 쥔 거울 — 안 보이거나 다시 그릴 수 있게 되면 놓는다.
     holding: HashSet<String>,
-    /// 원본 사람이 되찾았거나 저쪽에서 띄운 앱이라 비켜 둔 거울 — 이 칸을 만지거나 다시 보기 시작할 때까지 안 잡는다.
-    yielded: HashSet<String>,
+    /// 원본 사람이 되찾았거나 저쪽에서 띄운 앱이라 비켜 둔 거울과 비킨 때 — 이 기기 앞에 사람이 돌아온 신호가
+    /// 올 때까지 안 잡는다.
+    yielded: HashMap<String, Instant>,
+    pointer: Option<PointerOver>,
+    /// 포인터로 되찾은 때.
+    pointer_took: HashMap<String, Instant>,
+    /// 포인터로 되찾다 곧 도로 빼앗긴 칸.
+    contested: HashSet<String>,
+    /// 사람 손(키·누름·초점)이 닿은 거울 — 입력 길은 `&self` 라 여기 모았다가 `step` 이 다툼 표시를 거둔다.
+    touched: RefCell<HashSet<String>>,
+    /// 떠 있는 표시와 크기 맞추기를 시작한 때.
+    shown: HashMap<String, SourceBadge>,
+    fitting: HashMap<String, Instant>,
 }
 
 impl ViewHold {
@@ -33,7 +125,16 @@ impl ViewHold {
         for tab in seen {
             self.seen.entry(tab.clone()).or_insert(now);
         }
-        self.yielded.retain(|tab| seen.contains(tab));
+        // 안 보게 됐다가 다시 보는 것은 다시 보기 시작한 것이다 — 비켜 섰던 것·다툼을 잊는다.
+        self.yielded.retain(|tab, _| seen.contains(tab));
+        self.contested.retain(|tab| seen.contains(tab));
+        self.pointer_took.retain(|tab, _| seen.contains(tab));
+        self.shown.retain(|tab, _| seen.contains(tab));
+        self.fitting.retain(|tab, _| seen.contains(tab));
+        for tab in self.touched.take() {
+            self.contested.remove(&tab);
+            self.pointer_took.remove(&tab);
+        }
         self.wanting.retain(|tab, _| want.contains(tab));
         for tab in self.holding.clone() {
             if !want.contains(&tab) {
@@ -41,7 +142,7 @@ impl ViewHold {
                 self.holding.remove(&tab);
             } else if kasa_remote::remote::held_source_size(&tab).is_none() {
                 self.holding.remove(&tab);
-                self.yielded.insert(tab);
+                self.yielded.insert(tab, now);
             }
         }
         for tab in want {
@@ -54,14 +155,14 @@ impl ViewHold {
                 self.holding.insert(tab.clone());
                 continue;
             }
-            if self.yielded.contains(tab) {
+            if self.yielded.contains_key(tab) {
                 continue;
             }
             if !self.wanting.contains_key(tab) {
                 // 한참 보던 칸에 이제야 잡을 일이 생긴 것은 저쪽 사람이 앱을 띄운 것이다 — 여기 초점이 아니면 비킨다.
                 let viewing_since = self.seen.get(tab).copied().unwrap_or(now);
                 if now.duration_since(viewing_since) > VIEW_START && focused != Some(tab.as_str()) {
-                    self.yielded.insert(tab.clone());
+                    self.yielded.insert(tab.clone(), now);
                     continue;
                 }
                 self.wanting.insert(tab.clone(), now);
@@ -71,6 +172,128 @@ impl ViewHold {
             }
         }
     }
+
+    /// 이 기기에서 사람 손이 닿았다 — 포인터 다툼으로 멈춰 둔 것을 푼다.
+    pub(crate) fn note_touch(&self, tab: &str) {
+        self.touched.borrow_mut().insert(tab.to_owned());
+    }
+
+    /// 포인터가 `tab` 거울 칸 위에서 `at` 으로 움직였다(거울 칸이 아니면 `None`).
+    fn pointer_moved(&mut self, tab: Option<&str>, at: (f32, f32), lost: Option<Instant>, now: Instant) {
+        let Some(tab) = tab else {
+            self.pointer = None;
+            return;
+        };
+        let pointer = match &mut self.pointer {
+            Some(p) if p.tab == tab => p,
+            _ => {
+                self.pointer = Some(PointerOver { tab: tab.to_owned(), entered: now, last: at, armed: now, moved: 0.0, claimed: None });
+                return;
+            }
+        };
+        let step = ((at.0 - pointer.last.0).powi(2) + (at.1 - pointer.last.1).powi(2)).sqrt();
+        pointer.last = at;
+        let armed = lost.map_or(pointer.entered, |lost| pointer.entered.max(lost + LOST_COOLDOWN));
+        if now < armed {
+            return;
+        }
+        if pointer.armed < armed {
+            pointer.armed = armed;
+            pointer.moved = 0.0;
+        }
+        pointer.moved += step;
+    }
+
+    /// 포인터가 되찾을 거울 칸. 창이 앞에 있고(`window_focused`) 칸 위에서 실제로 움직였을 때 한 번만 낸다.
+    fn pointer_claim(&mut self, window_focused: bool, lost: Option<Instant>, now: Instant) -> Option<String> {
+        let pointer = self.pointer.as_mut()?;
+        if !window_focused || pointer.claimed == Some(pointer.armed) || pointer.moved < POINTER_MOVE_PX
+            || now.duration_since(pointer.entered) < POINTER_DWELL
+        {
+            return None;
+        }
+        pointer.claimed = Some(pointer.armed);
+        let tab = pointer.tab.clone();
+        if let (Some(took), Some(lost)) = (self.pointer_took.get(&tab), lost) {
+            if lost > *took && lost.duration_since(*took) < CONTEST {
+                self.contested.insert(tab.clone());
+            }
+        }
+        if self.contested.contains(&tab) || kasa_remote::remote::held_source_size(&tab).is_some() {
+            return None;
+        }
+        Some(tab)
+    }
+
+    fn pointer_left(&mut self) {
+        self.pointer = None;
+    }
+
+    /// 이 거울 칸에 띄울 표시. `size` 는 지금 원본 격자, `target` 은 이 칸이 바라는 크기, `held` 는 쥔 크기.
+    pub(crate) fn badge(&mut self, tab: &str, size: (u16, u16), target: Option<(u16, u16)>, held: Option<(u16, u16)>, now: Instant) -> Option<SourceBadge> {
+        let fitting = held.is_some_and(|held| held != size);
+        let fit_since = if fitting { Some(*self.fitting.entry(tab.to_owned()).or_insert(now)) } else {
+            self.fitting.remove(tab);
+            None
+        };
+        let elsewhere = held.is_none()
+            && target.is_some_and(|target| target != size)
+            && self.yielded.get(tab).is_some_and(|since| now.duration_since(*since) >= BADGE_AFTER);
+        let was_shown = self.shown.contains_key(tab);
+        let badge = match fit_since {
+            Some(since) if was_shown || now.duration_since(since) >= BADGE_AFTER => Some(SourceBadge::Fitting),
+            _ if elsewhere => Some(SourceBadge::Elsewhere),
+            _ => None,
+        };
+        match badge {
+            Some(badge) => self.shown.insert(tab.to_owned(), badge),
+            None => self.shown.remove(tab),
+        };
+        badge
+    }
+
+    pub(crate) fn shown_badge(&self, tab: &str) -> Option<SourceBadge> {
+        self.shown.get(tab).copied()
+    }
+
+    /// 표시가 바뀔 다음 시각 — 한가한 창도 그때 한 번 더 그려야 빼앗긴 것을 적고 표시를 띄운다.
+    pub(crate) fn badge_deadline(&self, now: Instant) -> Option<Instant> {
+        let lost = self.holding.iter().any(|tab| kasa_remote::remote::held_source_size(tab).is_none())
+            .then(|| now + crate::mirror_render::CHECK_EVERY);
+        let unshown = |since: &HashMap<String, Instant>| -> Vec<Instant> {
+            since.iter().filter(|(tab, _)| !self.shown.contains_key(*tab)).map(|(_, at)| *at + BADGE_AFTER).collect()
+        };
+        lost.into_iter().chain(unshown(&self.yielded)).chain(unshown(&self.fitting)).filter(|at| *at > now).min()
+    }
+}
+
+/// 벽시계가 쉬는 동안 시스템이 잠들었다 깼다(`wake_watch`).
+static WOKE: AtomicBool = AtomicBool::new(false);
+
+/// 짧게 자는 스레드가 깰 때마다 벽시계를 본다 — 시스템이 잠들면 스레드도 멈춰서, 깨어난 뒤의 벽시계가 쉰 시간보다
+/// 크게 건너뛴다. 맥·Windows·리눅스 어디서나 같은 길이고, 잠든 동안 거울 연결이 끊겨 원본이 다른 쪽 크기로
+/// 돌아갔어도 깨어난 기기 앞의 사람이 그 크기를 보게 두지 않는다.
+fn wake_watch(proxy: EventLoopProxy<UserEvent>) {
+    let _ = std::thread::Builder::new().name("mirror-wake".into()).spawn(move || {
+        let mut last = std::time::SystemTime::now();
+        loop {
+            std::thread::sleep(WAKE_TICK);
+            let now = std::time::SystemTime::now();
+            if slept(last, now) {
+                note_wake();
+                let _ = proxy.send_event(UserEvent::Redraw);
+            }
+            last = now;
+        }
+    });
+}
+
+pub(crate) fn note_wake() {
+    WOKE.store(true, Ordering::Release);
+}
+
+fn slept(before: std::time::SystemTime, after: std::time::SystemTime) -> bool {
+    after.duration_since(before).is_ok_and(|gap| gap >= WAKE_TICK + SLEEP_GAP)
 }
 
 /// 사람 손이 닿은 이벤트 한 묶음 — 이벤트 처리가 끝난 뒤(`about_to_wait`) 초점이
@@ -92,6 +315,7 @@ impl App {
                 Err(_) => false,
             };
             if needs || self.mirror_kind(surface) == crate::mirror_render::MirrorKind::Grid {
+                self.mirror_views.hold.note_touch(surface);
                 kasa_remote::remote::touch_source(surface);
             }
         } else if let Some(session) = self.pty.get(surface) {
@@ -99,6 +323,106 @@ impl App {
                 let _ = session.reclaim_viewer_sizes();
             }
         }
+    }
+
+    /// 사람이 이 기기 앞에 돌아왔다(창 초점·잠깨기) — 보이는 거울이 다른 기기에 내줬던 원본 크기를 되찾는다.
+    pub(crate) fn reclaim_visible_mirrors(&mut self, why: &str) {
+        let (_, want) = self.mirror_view_sets();
+        let mut taken = Vec::new();
+        for tab in &want {
+            self.mirror_views.hold.note_touch(tab);
+            if kasa_remote::remote::touch_source(tab) {
+                taken.push(tab.as_str());
+            }
+        }
+        if !taken.is_empty() {
+            eprintln!("[mirror-reclaim] {why}: {}", taken.join(","));
+            if let Some(window) = &self.window {
+                window.request_redraw();
+            }
+        }
+    }
+
+    /// 창이 잠에서 깬 뒤 처음 돈다. 창이 앞에 있을 때만 — 뒤에 깔린 창은 사람이 초점을 줄 때 되찾는다.
+    pub(crate) fn reclaim_after_wake(&mut self) {
+        static WATCH: std::sync::OnceLock<()> = std::sync::OnceLock::new();
+        // 거울을 본 적 없는 앱에는 지켜볼 스레드를 안 띄운다.
+        if self.mirror_views.hold.seen.is_empty() {
+            return;
+        }
+        WATCH.get_or_init(|| wake_watch(self.proxy.clone()));
+        if WOKE.swap(false, Ordering::AcqRel) && self.window_focused {
+            self.reclaim_visible_mirrors("wake");
+        }
+    }
+
+    /// 포인터가 창 안에서 움직였다. 창이 앞에 있고 거울 칸 위에서 실제로 움직이면 그 칸을 되찾는다 — 다른 쪽이 방금
+    /// 가져갔으면 기다린다.
+    pub(crate) fn mirror_pointer_moved(&mut self, at: (f32, f32)) {
+        // 비켜 선 칸이 없으면 되찾을 것도 없다 — 마우스가 움직일 때마다 칸 배치를 다시 재지 않는다.
+        if self.mirror_views.hold.yielded.is_empty() {
+            self.mirror_views.hold.pointer = None;
+            return;
+        }
+        let tab = {
+            let ws = self.ws.lock().unwrap();
+            self.effective_leaf_rects(&ws).into_iter()
+                .find(|(_, card)| card.contains_rounded(at.0, at.1, theme::radius_md()))
+                .map(|(id, _)| ws.active_tab_pid(&id))
+                .filter(|tab| self.mirror_views.hold.yielded.contains_key(tab))
+        };
+        let now = Instant::now();
+        let lost = tab.as_deref().and_then(kasa_remote::remote::source_lost_at);
+        let hold = &mut self.mirror_views.hold;
+        hold.pointer_moved(tab.as_deref(), at, lost, now);
+        let Some(tab) = hold.pointer_claim(self.window_focused, lost, now) else { return };
+        if kasa_remote::remote::touch_source(&tab) {
+            hold.pointer_took.insert(tab.clone(), now);
+            eprintln!("[mirror-reclaim] pointer: {tab}");
+            if let Some(window) = &self.window {
+                window.request_redraw();
+            }
+        }
+    }
+
+    pub(crate) fn mirror_pointer_left(&mut self) {
+        self.mirror_views.hold.pointer_left();
+    }
+
+    /// 표시를 누르면 그 거울 칸이 원본 크기를 되찾는다. 누른 자리가 표시가 아니면 `false`.
+    pub(crate) fn mirror_badge_click(&mut self, at: (f32, f32)) -> bool {
+        let Some(tab) = self.mirror_badge_rects.iter()
+            .find(|(_, r)| at.0 >= r.0 && at.0 <= r.0 + r.2 && at.1 >= r.1 && at.1 <= r.1 + r.3)
+            .map(|(tab, _)| tab.clone())
+        else {
+            return false;
+        };
+        self.mirror_views.hold.note_touch(&tab);
+        if kasa_remote::remote::touch_source(&tab) {
+            eprintln!("[mirror-reclaim] badge: {tab}");
+        }
+        true
+    }
+
+    /// 보이는 거울 칸의 표시 — (칸 id, 거울 탭, 표시). 매 프레임 불리니 `step` 이 0.5초마다 적어 둔 보이는 거울만 본다.
+    pub(crate) fn mirror_badges(&mut self, now: Instant) -> Vec<(String, String, SourceBadge)> {
+        let tabs: Vec<String> = self.mirror_views.hold.seen.keys().cloned().collect();
+        let mut badges = Vec::new();
+        for tab in tabs {
+            let Some(size) = self.pty.get(&tab).map(|s| s.size()) else { continue };
+            let target = kasa_remote::remote::source_target_size(&tab);
+            let held = kasa_remote::remote::held_source_size(&tab);
+            if let Some(badge) = self.mirror_views.hold.badge(&tab, size, target, held, now) {
+                badges.push((tab, badge));
+            }
+        }
+        if badges.is_empty() {
+            return Vec::new();
+        }
+        let ws = self.ws.lock().unwrap();
+        badges.into_iter()
+            .filter_map(|(tab, badge)| ws.panes.keys().find(|id| ws.active_tab_pid(id) == tab).map(|pane| (pane.clone(), tab, badge)))
+            .collect()
     }
 
     /// 키·IME·왼클릭을 적어 둔다. 판정은 `apply_human_touch` 가 한다.
@@ -250,5 +574,111 @@ mod tests {
         hold.step(&seen, &seen, Some(&local), later);
         hold.step(&seen, &seen, Some(&local), later + SETTLE);
         wait("a focused viewer takes it", || source.size() == (150, 40));
+    }
+
+    /// 포인터는 창이 앞에 있고 거울 칸 위에서 실제로 움직였을 때 한 번만 되찾는다. 다른 쪽이 방금 가져갔으면
+    /// 기다리고, 가져간 뒤 기다림이 끝나고 다시 움직이면 또 되찾는다.
+    #[test]
+    fn the_pointer_reclaims_once_per_arrival_and_waits_after_the_other_side() {
+        use super::{ViewHold, LOST_COOLDOWN, POINTER_DWELL};
+        use std::time::{Duration, Instant};
+        let tab = "pointer-fixture";
+        let mut hold = ViewHold::default();
+        let t0 = Instant::now();
+        let ms = |n: u64| Duration::from_millis(n);
+
+        hold.pointer_moved(Some(tab), (10.0, 10.0), None, t0);
+        hold.pointer_moved(Some(tab), (30.0, 10.0), None, t0 + ms(50));
+        assert_eq!(hold.pointer_claim(true, None, t0 + ms(50)), None, "passing over is not arriving");
+        hold.pointer_moved(Some(tab), (31.0, 10.0), None, t0 + POINTER_DWELL);
+        assert_eq!(hold.pointer_claim(false, None, t0 + POINTER_DWELL), None, "a window in the back does not take the grid");
+        assert_eq!(hold.pointer_claim(true, None, t0 + POINTER_DWELL).as_deref(), Some(tab));
+        hold.pointer_moved(Some(tab), (60.0, 10.0), None, t0 + ms(400));
+        assert_eq!(hold.pointer_claim(true, None, t0 + ms(400)), None, "one reclaim per arrival");
+
+        // 다른 쪽이 가져갔다 — 기다리는 동안의 움직임은 세지 않는다.
+        let lost = t0 + ms(500);
+        hold.pointer_moved(Some(tab), (90.0, 10.0), Some(lost), lost + ms(100));
+        hold.pointer_moved(Some(tab), (120.0, 10.0), Some(lost), lost + ms(900));
+        assert_eq!(hold.pointer_claim(true, Some(lost), lost + ms(900)), None, "the other side just touched");
+        hold.pointer_moved(Some(tab), (121.0, 10.0), Some(lost), lost + LOST_COOLDOWN);
+        assert_eq!(hold.pointer_claim(true, Some(lost), lost + LOST_COOLDOWN), None, "movement before the wait ended does not count");
+        hold.pointer_moved(Some(tab), (140.0, 10.0), Some(lost), lost + LOST_COOLDOWN + ms(100));
+        assert_eq!(hold.pointer_claim(true, Some(lost), lost + LOST_COOLDOWN + ms(100)).as_deref(), Some(tab));
+
+        hold.pointer_moved(None, (900.0, 10.0), None, lost + ms(3000));
+        assert_eq!(hold.pointer_claim(true, None, lost + ms(3000)), None, "off the mirror pane");
+    }
+
+    /// 포인터로 되찾은 것을 곧 도로 빼앗기면 두 기기에 사람이 있다 — 그 칸은 여기서 만질 때까지 포인터로 안 뺏는다.
+    #[test]
+    fn a_contested_pointer_stands_aside_until_a_real_touch() {
+        use super::{ViewHold, CONTEST, LOST_COOLDOWN};
+        use std::collections::HashSet;
+        use std::time::{Duration, Instant};
+        let tab = "contest-fixture".to_string();
+        let mut hold = ViewHold::default();
+        let t0 = Instant::now();
+        let ms = |n: u64| Duration::from_millis(n);
+        hold.pointer_moved(Some(&tab), (10.0, 10.0), None, t0);
+        hold.pointer_moved(Some(&tab), (40.0, 10.0), None, t0 + ms(200));
+        assert!(hold.pointer_claim(true, None, t0 + ms(200)).is_some());
+        hold.pointer_took.insert(tab.clone(), t0 + ms(200));
+
+        let lost = t0 + ms(2000);
+        assert!(lost - (t0 + ms(200)) < CONTEST);
+        let after = lost + LOST_COOLDOWN + ms(100);
+        hold.pointer_moved(Some(&tab), (80.0, 10.0), Some(lost), after);
+        hold.pointer_moved(Some(&tab), (120.0, 10.0), Some(lost), after + ms(100));
+        assert_eq!(hold.pointer_claim(true, Some(lost), after + ms(100)), None, "taken back right away: stand aside");
+
+        let seen: HashSet<String> = [tab.clone()].into();
+        hold.note_touch(&tab);
+        hold.step(&seen, &HashSet::new(), None, after + ms(200));
+        let lost = after + ms(300);
+        let later = lost + LOST_COOLDOWN + ms(100);
+        hold.pointer_moved(Some(&tab), (160.0, 10.0), Some(lost), later);
+        hold.pointer_moved(Some(&tab), (200.0, 10.0), Some(lost), later + ms(100));
+        assert_eq!(hold.pointer_claim(true, Some(lost), later + ms(100)).as_deref(), Some(tab.as_str()), "a touch here ends the contest");
+    }
+
+    /// 표시는 비켜 선 뒤 조금 그대로일 때 뜨고, 크기가 같으면 안 뜨고, 되찾는 동안 「맞추는 중」으로 이어지다 맞으면 진다.
+    #[test]
+    fn the_badge_follows_the_yield_without_blinking() {
+        use super::{SourceBadge, ViewHold, BADGE_AFTER, VIEW_START};
+        use std::collections::HashSet;
+        use std::time::{Duration, Instant};
+        let tab = "badge-fixture".to_string();
+        let seen: HashSet<String> = [tab.clone()].into();
+        let mut hold = ViewHold::default();
+        let t0 = Instant::now();
+        hold.step(&seen, &HashSet::new(), None, t0);
+        // 한참 보던 칸이라 저쪽 것으로 보고 비켜 선다.
+        let yielded = t0 + VIEW_START + Duration::from_secs(1);
+        hold.step(&seen, &seen, None, yielded);
+        let (mine, theirs) = ((150, 40), (60, 20));
+        assert_eq!(hold.badge(&tab, theirs, Some(mine), None, yielded), None, "not yet — a brief yield does not flash");
+        assert_eq!(hold.badge_deadline(yielded), Some(yielded + BADGE_AFTER));
+        let shown = yielded + BADGE_AFTER;
+        assert_eq!(hold.badge(&tab, mine, Some(mine), None, shown), None, "same size: nothing to fix");
+        assert_eq!(hold.badge(&tab, theirs, Some(mine), None, shown), Some(SourceBadge::Elsewhere));
+        assert_eq!(hold.badge(&tab, theirs, Some(mine), Some(mine), shown), Some(SourceBadge::Fitting), "a shown badge turns into fitting");
+        assert_eq!(hold.badge(&tab, mine, Some(mine), Some(mine), shown), None, "fitted");
+
+        // 보이지 않던 칸의 빠른 맞추기는 아무것도 안 띄운다.
+        let quick = "quick-fixture";
+        let fit = shown + Duration::from_secs(1);
+        assert_eq!(hold.badge(quick, theirs, Some(mine), Some(mine), fit), None);
+        assert_eq!(hold.badge(quick, theirs, Some(mine), Some(mine), fit + BADGE_AFTER), Some(SourceBadge::Fitting), "a slow fit says so");
+    }
+
+    #[test]
+    fn a_wall_clock_jump_over_the_tick_is_a_wake() {
+        use std::time::{Duration, SystemTime};
+        let t = SystemTime::now();
+        assert!(!super::slept(t, t + Duration::from_secs(2)));
+        assert!(!super::slept(t, t + Duration::from_secs(9)), "a busy machine is not asleep");
+        assert!(super::slept(t, t + Duration::from_secs(60)));
+        assert!(!super::slept(t + Duration::from_secs(60), t), "the clock set back is not a wake");
     }
 }

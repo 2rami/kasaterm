@@ -1,6 +1,7 @@
-//! Opt-in, isolated native focus/scroll regression. Window focus alone is not a
-//! touch: it must keep the passive mirror's source grid. A touch then moves the
-//! source to this pane when the host follows the latest toucher (`mirror_follow`).
+//! Opt-in, isolated native focus/scroll regression. Window focus keeps the reading
+//! position and a grid this viewer already holds; it only takes back a grid another
+//! device took (`mirror_follow`, docs/mirror-render.md). A touch then moves the
+//! source to this pane when the host follows the latest toucher.
 use super::*;
 
 impl App {
@@ -30,7 +31,7 @@ impl App {
             self.render_frame();
             let after = self.pane_view_shift.get(&id).and_then(|s| s.projection.clone()).unwrap();
             assert!(after.rows.iter().flatten().any(|c| !matches!(c.ch,' '|'\0')));
-            assert_eq!(session.size(), dimensions, "window focus alone resized an untouched mirror");
+            assert_eq!(session.size(), dimensions, "window focus resized a mirror nobody else held");
             assert_eq!(before.top_abs, after.top_abs, "focus moved the reading position");
             assert!(self.restore_progress.is_none(), "completed restore became pending again");
             if phase == 2 {

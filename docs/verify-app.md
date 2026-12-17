@@ -268,7 +268,13 @@ KASATERM_AUTOFOREIGNSPLIT_MS=4000`을 더해 검사한다. `KASATERM_AUTOFOREIGN
 Claude·코덱스 거울의 기본 보기와 원본 크기 잡기는 `python3 app/kasaterm/src/mirror_render/tests/native.py`가 원본 하나(크기를
 적는 가짜 Codex)와 보기 앱으로 확인한다. `default`는 풀스크린으로 열려 원본을 잡고 그려서 보기로 놓았다 다시 잡는지, `pair`·`same`은
 보기 앱 둘이 번갈아 잡지 않고 이긴 쪽을 닫으면 원본이 제 크기로 돌아오는지, `wheel`은 대체 화면 앱에 휠이 닿는지 본다. 판정은 원본
-PTY 가 받은 크기 기록으로 한다.
+PTY 가 받은 크기 기록으로 한다. `reclaim`(풀스크린 Codex 거울)·`reclaim-shell`(따로 띄운 zsh 원본의 셸 거울)은 크기가 다른 보기 앱
+둘이 원본 크기를 주고받는다: 진 쪽의 「다른 기기 크기」 표시, 창 초점·칸 위 포인터·표시 누르기·잠깨기로 되찾기, 다른 쪽이 방금
+만졌을 때 포인터가 기다리는지, 포인터로 되찾은 것을 곧 빼앗기면 그 포인터가 다시 안 뺏는지, 아무도 안 만지는 동안 크기가
+안 움직이는지, 표시가 깜빡이지 않는지 본다. 보기 앱은 `KASATERM_TEST_MIRROR_RECLAIM_DIR`(검증 실행에서만)의 `cmds` 새 줄
+(`focus`·`blur`·`wake`·`hover <x비율> <y비율>`·`click-badge`)을 실행하고 거울의 크기·쥔 크기·표시를 `report.jsonl` 에 0.15초마다
+적는다 — 리그는 시계가 아니라 이 보고를 보고 다음 걸음을 넣는다. 포인터·누름은 AppKit NSEvent 로 winit 뷰에 넣어 사람 화면의
+초점을 안 뺏는다. 캡처는 `reclaim-1-a-lost`(진 쪽 표시)부터 `reclaim-4-a-badge-click`까지 남는다.
 
 거울 방 탭 끌기는 `python3 app/kasaterm/src/pane_tabs/tests/native.py`가 같은 두 앱 구성으로 확인한다. 탭 꺼내기·첫 탭·제 칸 옆·
 칸을 탭으로 합치기(탭 하나·여럿)·탭 순서·원본 멈춤을 보기 창에서 진짜 끌기로 하고, 판정은 보기 창이 아니라 원본의 `/term/panes`

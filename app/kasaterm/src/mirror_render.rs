@@ -15,12 +15,12 @@ pub(crate) enum MirrorKind {
 }
 
 /// 거울 칸들을 다시 살피는 간격 — 학생이 거울 칸에서 막 뜬 것을 이만큼 안에 잡는다.
-const CHECK_EVERY: std::time::Duration = std::time::Duration::from_millis(500);
+pub(crate) const CHECK_EVERY: std::time::Duration = std::time::Duration::from_millis(500);
 
 #[derive(Default)]
 pub(crate) struct MirrorViews {
     checked: Option<Instant>,
-    hold: crate::mirror_follow::ViewHold,
+    pub(crate) hold: crate::mirror_follow::ViewHold,
 }
 
 fn needs_source(kind: MirrorKind, chat: bool, known: bool) -> bool {
@@ -49,6 +49,25 @@ impl App {
         needs_source(self.mirror_kind(tab), drawn, kasa_remote::remote::cached_agent_running(tab).is_some())
     }
 
+    /// 보이는 거울 탭과 그중 원본 크기를 잡아야 하는 것.
+    pub(crate) fn mirror_view_sets(&self) -> (HashSet<String>, HashSet<String>) {
+        let visible = self.visible_pane_ids();
+        let ws = self.ws.lock().unwrap();
+        let mut seen = HashSet::new();
+        let mut want = HashSet::new();
+        for id in visible.iter().filter(|id| ws.panes.contains_key(*id)) {
+            let tab = ws.active_tab_pid(id);
+            if !kasa_remote::remote::is_view_pane(&tab) {
+                continue;
+            }
+            if self.mirror_needs_source(id, &tab) {
+                want.insert(tab.clone());
+            }
+            seen.insert(tab);
+        }
+        (seen, want)
+    }
+
     /// 원본 TUI를 보는 거울만 뷰어 크기를 빌려 원본 앱이 그 폭으로 다시 그리게 한다.
     pub(crate) fn pump_mirror_views(&mut self) {
         let now = Instant::now();
@@ -56,23 +75,7 @@ impl App {
             return;
         }
         self.mirror_views.checked = Some(now);
-        let visible = self.visible_pane_ids();
-        let (seen, want) = {
-            let ws = self.ws.lock().unwrap();
-            let mut seen = HashSet::new();
-            let mut want = HashSet::new();
-            for id in visible.iter().filter(|id| ws.panes.contains_key(*id)) {
-                let tab = ws.active_tab_pid(id);
-                if !kasa_remote::remote::is_view_pane(&tab) {
-                    continue;
-                }
-                if self.mirror_needs_source(id, &tab) {
-                    want.insert(tab.clone());
-                }
-                seen.insert(tab);
-            }
-            (seen, want)
-        };
+        let (seen, want) = self.mirror_view_sets();
         let focused = self.target_surface();
         self.mirror_views.hold.step(&seen, &want, focused.as_deref(), now);
     }

@@ -115,6 +115,9 @@ struct ViewportState {
     /// 다시 잡는다. 남(원본의 사람·더 늦게 만진 뷰어)이 가져가면 서버의 `lost` 로 비운다 —
     /// 안 비우면 재접속이 빼앗긴 격자를 도로 빼앗는다.
     held: Mutex<Option<(u16, u16)>>,
+    /// 마지막으로 `lost` 를 들은 때 — 다른 쪽 사람이 방금 만졌다는 뜻이라, 포인터가 스친 것만으로 바로 도로
+    /// 빼앗지 않게 GUI 가 기다리는 기준이다(`mirror_follow` 의 포인터 되찾기).
+    lost_at: Mutex<Option<std::time::Instant>>,
     /// 호스트가 「마지막으로 만진 쪽이 이긴다」를 안다(`viewport_latest`). 모르는 옛
     /// 호스트면 거울은 만져도 원본을 안 바꾸고 예전처럼 확대 때만 키운다 — 옛 호스트엔
     /// 원본 쪽 사람이 격자를 되찾는 길이 없다.
@@ -339,6 +342,21 @@ pub fn held_source_size(local_id: &str) -> Option<(u16, u16)> {
     let map = links().lock().unwrap();
     let held = *map.get(local_id)?.viewport.held.lock().unwrap();
     held
+}
+
+/// 이 거울 칸이 원본에 바라는 크기(`set_viewport`). 쥐지 않은 동안 원본 격자가 이것과 다르면 남의 크기로 보인다.
+pub fn source_target_size(local_id: &str) -> Option<(u16, u16)> {
+    let map = links().lock().unwrap();
+    let link = map.get(local_id).filter(|link| link.view)?;
+    let target = *link.viewport.target.lock().unwrap();
+    target
+}
+
+/// 다른 쪽이 이 거울의 원본 격자를 마지막으로 가져간 때.
+pub fn source_lost_at(local_id: &str) -> Option<std::time::Instant> {
+    let map = links().lock().unwrap();
+    let lost = *map.get(local_id)?.viewport.lost_at.lock().unwrap();
+    lost
 }
 
 /// 거울이 **확대되어 있는 동안만** 원본 격자를 키운다.
@@ -934,6 +952,7 @@ async fn manager(
                                     // 보내 거절당한다.
                                     Some("viewport") if v.get("lost").and_then(|x| x.as_bool()) == Some(true) => {
                                         viewport.held.lock().unwrap().take();
+                                        *viewport.lost_at.lock().unwrap() = Some(std::time::Instant::now());
                                     }
                                     // 호스트가 「이 페이지를 네 쪽에서 열어라」 —
                                     // 본진 학생이 연 브라우저를 보는 사람의 기계로
