@@ -103,6 +103,19 @@ abstract final class Look {
   static const mapMaxPhone = 140.0;
   static const mapMaxPad = 200.0;
 
+  /// 허브 아래 오른편에 떠 있는 찾기·활동 단추 — 단추 48 둘을 안 여백 4 의 알약 판에 싣는다.
+  static const dockButton = 48.0;
+  static const dockPad = 4.0;
+
+  /// 활동 단추의 「답을 기다리는 칸 있음」 점 — 판 색 테 2 를 두른다.
+  static const dockDot = 8.0;
+
+  /// 활동 줄의 물음·사정 미리보기 칸 그림.
+  static const previewIcon = 16.0;
+
+  /// 찾기 판의 최대 폭 — 아이패드에서 화면 끝까지 늘지 않게.
+  static const paletteMaxW = 560.0;
+
   static const fieldGap = 12.0;
 
   /// 대화 보기 입력줄 위, 붙여 두고 아직 안 보낸 사진.
