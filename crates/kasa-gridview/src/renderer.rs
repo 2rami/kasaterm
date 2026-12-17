@@ -124,6 +124,10 @@ pub struct GridRenderer {
     backdrop_pipeline: Option<wgpu::RenderPipeline>,
     opaque_mode: wgpu::CompositeAlphaMode,
     transparent_mode: Option<wgpu::CompositeAlphaMode>,
+    /// A system material sits behind the surface (macOS). The layer stays
+    /// non-opaque and the frame clears to nothing, so only what chrome paints
+    /// covers the material.
+    material: bool,
     /// Each pane's cell quads from the frame that last built them, by origin —
     /// see `draw_cells`.
     pane_cells: HashMap<(u32, u32), PaneCells>,
@@ -570,6 +574,7 @@ impl GridRenderer {
             backdrop_pipeline: None,
             opaque_mode,
             transparent_mode,
+            material: false,
             pane_cells: HashMap::new(),
             scale,
             zoom: 1.0,
@@ -896,12 +901,8 @@ impl GridRenderer {
 
     pub fn set_backdrop_tint(&mut self, transparency: u8, brightness_shift: i16) {
         let Some(transparent_mode) = self.transparent_mode else { return };
-        let mode = if transparency == 0 { self.opaque_mode } else { transparent_mode };
-        if self.config.alpha_mode != mode {
-            self.settle_present();
-            self.config.alpha_mode = mode;
-            self.surface.configure(&self.device, &self.config);
-        }
+        let mode = if transparency == 0 && !self.material { self.opaque_mode } else { transparent_mode };
+        self.set_alpha_mode(mode);
         self.backdrop = BackdropTint::new(transparency, brightness_shift);
         if transparency == 0 {
             self.backdrop_pipeline = None;
@@ -909,6 +910,28 @@ impl GridRenderer {
         } else if self.backdrop_pipeline.is_none() {
             self.backdrop_pipeline = Some(self.pipeline.backdrop_pipeline(&self.device, self.config.format));
         }
+    }
+
+    fn set_alpha_mode(&mut self, mode: wgpu::CompositeAlphaMode) {
+        if self.config.alpha_mode != mode {
+            self.settle_present();
+            self.config.alpha_mode = mode;
+            self.surface.configure(&self.device, &self.config);
+        }
+    }
+
+    /// Whether a system material is behind the surface. Returns false when the
+    /// surface can't carry alpha, so the caller keeps its opaque chrome.
+    pub fn set_window_material(&mut self, on: bool) -> bool {
+        let Some(transparent_mode) = self.transparent_mode else { return false };
+        self.material = on;
+        let mode = if on || self.backdrop_pipeline.is_some() { transparent_mode } else { self.opaque_mode };
+        self.set_alpha_mode(mode);
+        true
+    }
+
+    pub fn window_material(&self) -> bool {
+        self.material
     }
 
     pub fn color_picker(&mut self, rect: (f32, f32, f32, f32), hue: f32, hue_strip: bool, radius: f32) {
@@ -2578,6 +2601,8 @@ impl GridRenderer {
                             let [r, g, b, a] = if self.backdrop_pipeline.is_some() {
                                 let [r, g, b, a] = self.backdrop.color(b).map(|c| f64::from(c) / 255.0);
                                 [r * a, g * a, b * a, a]
+                            } else if self.material {
+                                [0.0; 4]
                             } else {
                                 [f64::from(b[0]) / 255.0, f64::from(b[1]) / 255.0, f64::from(b[2]) / 255.0, 1.0]
                             };
@@ -2773,7 +2798,7 @@ impl GridRenderer {
                 wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Bgra8UnormSrgb
             );
             let max_w = std::mem::take(&mut self.capture_max_w);
-            let transparent = self.backdrop_pipeline.is_some();
+            let transparent = self.backdrop_pipeline.is_some() || self.material;
             {
                 let data = buf.slice(..).get_mapped_range();
                 let mut rgba = Vec::with_capacity((w * h * 4) as usize);

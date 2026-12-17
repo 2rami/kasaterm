@@ -20,9 +20,11 @@ pub(crate) mod host;
 #[allow(dead_code)]
 pub(crate) mod look;
 pub(crate) mod app_menus;
+pub(crate) mod material;
 pub(crate) mod menu;
 pub(crate) mod menus;
 pub(crate) mod notice;
+pub(crate) mod toolbar;
 pub(crate) mod tooltip;
 
 use std::sync::OnceLock;
@@ -52,7 +54,8 @@ impl App {
         match event.owner {
             bus::Owner::Menu => self.native_menu_event(event, event_loop),
             bus::Owner::Update => self.mac_update_event(event),
-            bus::Owner::Popover | bus::Owner::Confirm | bus::Owner::Chrome | bus::Owner::Settings => {}
+            bus::Owner::Chrome => self.mac_chrome_event(event, event_loop),
+            bus::Owner::Popover | bus::Owner::Confirm | bus::Owner::Settings => {}
         }
     }
 }

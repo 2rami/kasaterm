@@ -1629,6 +1629,10 @@ impl App {
         if self.lite {
             return None;
         }
+        #[cfg(target_os = "macos")]
+        if let Some(rect) = self.mac_toolbar_rect(crate::macos_ui::toolbar::Item::Info) {
+            return Some(rect);
+        }
         let win_w = self.window.as_ref().map(|win| {
             let scale = self.effective_scale();
             win.inner_size().width as f32 / scale
@@ -1644,6 +1648,10 @@ impl App {
     }
 
     pub(crate) fn settings_title_rect(&self) -> Option<(f32, f32, f32, f32)> {
+        #[cfg(target_os = "macos")]
+        if let Some(rect) = self.mac_toolbar_rect(crate::macos_ui::toolbar::Item::Settings).filter(|_| !self.lite) {
+            return Some(rect);
+        }
         self.git_col_toggle_rect()
             .map(|(x, y, w, h)| (x - w - crate::native_controls::TOOLBAR_GAP, y, w, h))
     }
@@ -2376,6 +2384,10 @@ impl App {
     /// 판 위에 있어야 무엇을 닫는지가 자리로 설명된다. 사이드바를 좁게 끌면
     /// 신호등을 침범하니 거기서 멈춘다.
     pub(crate) fn sidebar_toggle_rect(&self) -> (f32, f32, f32, f32) {
+        #[cfg(target_os = "macos")]
+        if let Some(rect) = self.mac_toolbar_rect(crate::macos_ui::toolbar::Item::Sidebar) {
+            return rect;
+        }
         #[cfg(not(windows))]
         let home = TRAFFIC_LIGHT_WIDTH + 6.0;
         // Windows is frameless with no traffic-light cluster to clear — start
@@ -2387,6 +2399,10 @@ impl App {
     }
     /// 두 단추가 패널 경계를 사이에 두면 서로 다른 조작 묶음처럼 보인다.
     pub(crate) fn file_tree_toggle_rect(&self) -> (f32, f32, f32, f32) {
+        #[cfg(target_os = "macos")]
+        if let Some(rect) = self.mac_toolbar_rect(crate::macos_ui::toolbar::Item::FileTree) {
+            return rect;
+        }
         let (sx, sy, sw, sh) = self.sidebar_toggle_rect();
         if self.tabs_on_top {
             return (sx, sy, sw, sh);

@@ -608,7 +608,18 @@ fn file_icon(name: &str) -> Option<&'static str> {
 /// elongated next to Ghostty / iTerm2.
 /// Height of the window chrome above the pane cards, in app units.
 pub(crate) fn title_h() -> f32 {
-    36.0
+    f32::from_bits(TITLE_H_BITS.load(std::sync::atomic::Ordering::Relaxed))
+}
+
+/// f32 bits of `title_h`. Only macOS changes it: the AppKit toolbar band there
+/// is a fixed number of points, so its height in app units follows `ui_zoom`.
+static TITLE_H_BITS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0x4210_0000);
+
+/// Returns whether the height changed, so the caller can lay the panes out again.
+#[cfg(target_os = "macos")]
+pub(crate) fn set_title_h(height: f32) -> bool {
+    let bits = height.to_bits();
+    TITLE_H_BITS.swap(bits, std::sync::atomic::Ordering::Relaxed) != bits
 }
 /// Width of the macOS traffic-light cluster (close/min/zoom) measured
 /// from the window's left edge. Mouse events inside this rectangle are

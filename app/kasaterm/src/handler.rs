@@ -3241,6 +3241,12 @@ impl ApplicationHandler<UserEvent> for App {
         self.gpu = Some(gpu::GpuRenderer::new_work_window(window.clone(), self.font_size, self.window_glass)
             .expect("GpuRenderer init"));
         self.refresh_main_glass(window.has_focus());
+        #[cfg(target_os = "macos")]
+        {
+            self.install_mac_toolbar(&window);
+            crate::macos_ui::material::install(&window);
+            self.refresh_main_glass(window.has_focus());
+        }
         // 토스트 클릭을 받을 활성화기 — **알림이 배달되기 전에** 걸어야 하고, 눌렀을 때 올릴 창이 있어야 한다.
         #[cfg(windows)]
         crate::win_notify::install(self.proxy.clone(), &window);

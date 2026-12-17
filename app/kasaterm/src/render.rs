@@ -772,6 +772,8 @@ impl App {
     fn render_frame_gpu(&mut self, scale: f32, time_secs: f32) {
         if self.paint_design_study(scale, time_secs) { return; }
         crate::turn_probe::frame_begin();
+        #[cfg(target_os = "macos")]
+        self.sync_mac_toolbar();
         // 하단바 높이는 설정값이라 프레임 내내 여러 번 읽힌다. 여기서 한 번
         // 뽑아 두는 건 값이 도중에 바뀔 일이 없어서이기도 하지만, 아래쪽 대부분이
         // `self.gpu` 를 빌린 안쪽이라 거기서 `&self` 메서드를 다시 못 부르기 때문이다.
@@ -2145,6 +2147,7 @@ impl App {
         self.disk_warning.card = sidebar_tray.as_ref().and_then(|t| t.disk);
         let disk_card = self.disk_card();
         let file_tree_toggle = self.file_tree_toggle_rect();
+        #[cfg(not(target_os = "macos"))]
         let sidebar_toggle = self.sidebar_toggle_rect();
         // 타이틀바 제목을 가운데 세울 때 오른쪽 한계로 쓴다 — 같은 이유로 여기서
         // 미리 읽는다(`g` 가 self.gpu 를 잡은 뒤엔 &self 메서드를 못 부른다).
@@ -2351,7 +2354,14 @@ impl App {
                     g.upload_image("kasa:classroom", &rgba, w, h);
                 }
             }
-            g.backdrop_rect(0.0, 0.0, win_px.0 / scale, win_px.1 / scale, theme::titlebar_bg());
+            if g.window_material() {
+                // Side columns tint the material on their own; layering this under them would double the tint.
+                let right = if git_col_w > 0.0 { git_col_x } else { win_px.0 / scale };
+                g.rect(sb_paint_w, 0.0, (right - sb_paint_w).max(0.0), win_px.1 / scale,
+                    crate::window_glass::over_material(theme::titlebar_bg()));
+            } else {
+                g.backdrop_rect(0.0, 0.0, win_px.0 / scale, win_px.1 / scale, theme::titlebar_bg());
+            }
             let card_radius = theme::radius_md();
             for (_, x, y, w, h) in &footer_slots {
                 g.backdrop_round_rect((*x, *y, *w, *h), card_radius, theme::pane_bg());
@@ -2578,13 +2588,18 @@ impl App {
             // 사이드바 칼럼을 여기서(스트립과 같은 시점에) 칠하는 건 신호등 때문이다.
             // 칼럼이 y=0 까지 올라와야 신호등이 사이드바 위에 앉는데, 아래쪽에서 칠하면
             // 스트립에 이미 그린 토글 아이콘을 덮어 버린다.
-            g.rect(0.0, 0.0, win_px.0 / scale, title_h(), theme::titlebar_bg());
+            // 맥의 재질 위에서는 팔레트 색을 반투명으로 얹고, 띠는 바탕 칠이 이미 덮었다.
+            let material = g.window_material();
+            let tint = |color| if material { crate::window_glass::over_material(color) } else { color };
+            if !material {
+                g.rect(0.0, 0.0, win_px.0 / scale, title_h(), theme::titlebar_bg());
+            }
             if sb_paint_w > 0.0 {
-                g.rect(0.0, 0.0, sb_paint_w, sb_win_h, theme::panel_bg());
+                g.rect(0.0, 0.0, sb_paint_w, sb_win_h, tint(theme::panel_bg()));
                 g.rect(sb_paint_w - 1.0, 0.0, 1.0, sb_win_h, theme::border());
             }
             if git_col_w > 0.0 {
-                g.rect(git_col_x, 0.0, git_col_w, sb_win_h, git_col_bg);
+                g.rect(git_col_x, 0.0, git_col_w, sb_win_h, tint(git_col_bg));
                 g.rect(git_col_x, 0.0, 1.0, sb_win_h, theme::border());
             }
             if sb_sliding { g.push_clip(0.0, 0.0, sb_paint_w, sb_win_h); }
@@ -2597,19 +2612,24 @@ impl App {
             crate::sidebar_navigation::draw(g, &mut self.info, sb_cursor, tab_strip_w,
                 (0.0, sb_view.0, tab_strip_w, sb_full_h), new_room_key);
             if sb_sliding { g.pop_clip(); }
+            // 맥은 이 넷을 AppKit 툴바(`macos_ui/toolbar.rs`)가 그린다.
+            #[cfg(not(target_os = "macos"))]
             if !self.lite && !self.tabs_on_top {
                 crate::native_controls::toolbar_button(g, sidebar_toggle, sb_cursor, "panel-left", tab_strip_w > 0.0);
                 g.icon_tip(sidebar_toggle, Tip::name(if tab_strip_w > 0.0 { "사이드바 접기" } else { "사이드바 열기" }));
             }
+            #[cfg(not(target_os = "macos"))]
             if !self.lite {
                 crate::native_controls::toolbar_button(g, file_tree_toggle, sb_cursor, "folder-tree", tree_col_w > 0.0);
                 g.icon_tip(file_tree_toggle, Tip::name(if tree_col_w > 0.0 { "파일 트리 닫기" } else { "파일 트리 열기" }));
             }
+            #[cfg(not(target_os = "macos"))]
             if let Some(rect) = settings_title {
                 crate::native_controls::toolbar_button(g, rect, sb_cursor, "settings-2", settings_window_open);
                 g.icon_tip(rect, Tip::shortcut("설정 열기", Shortcut::Settings));
             }
 
+            #[cfg(not(target_os = "macos"))]
             if let Some(rect) = git_col_toggle {
                 crate::native_controls::toolbar_button(g, rect, sb_cursor, "panel-right", git_col_w > 0.0);
                 g.icon_tip(rect, Tip::name(if git_col_w > 0.0 { "정보 칼럼 닫기" } else { "정보 칼럼 열기" }));

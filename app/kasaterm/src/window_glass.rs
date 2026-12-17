@@ -3,6 +3,8 @@ use serde::{Deserialize, Serialize};
 use winit::window::{Window, WindowAttributes};
 
 const KEY: &str = "window_glass";
+/// 맥 재질 위에 얹는 칸 밖 팔레트 색의 불투명도(0..=255).
+pub(crate) const MATERIAL_TINT: u8 = 217;
 pub(crate) const MAX_BLUR: u8 = 100;
 pub(crate) const MAX_BRIGHTNESS: u8 = 200;
 
@@ -120,12 +122,30 @@ impl App {
 
     pub(crate) fn refresh_main_glass(&mut self, focused: bool) {
         if let Some(gpu) = &mut self.gpu {
-            if Effect::apply(gpu, self.window_glass, focused) {
+            let changed = Effect::apply(gpu, self.window_glass, focused);
+            // 맥 재질은 창 투명도와 배타다 — 투명도를 켠 사람은 칸 뒤로 바탕화면을 보려는 것이다.
+            #[cfg(target_os = "macos")]
+            let changed = {
+                let want = self.window_glass.transparency == 0 && !crate::macos_ui::material::reduce_transparency();
+                let was = gpu.window_material();
+                let on = want && crate::macos_ui::material::show(true) && gpu.set_window_material(true);
+                if !on {
+                    crate::macos_ui::material::show(false);
+                    gpu.set_window_material(false);
+                }
+                changed || was != on
+            };
+            if changed {
                 self.chrome_dirty = true;
                 gpu.window.request_redraw();
             }
         }
     }
+}
+
+/// 맥 재질 위에 칠할 팔레트 색 — 빛깔은 지키고 뒤만 살짝 비치게 불투명도를 낮춘다.
+pub(crate) fn over_material(color: [u8; 4]) -> [u8; 4] {
+    [color[0], color[1], color[2], (u16::from(color[3]) * u16::from(MATERIAL_TINT) / 255) as u8]
 }
 
 #[cfg(target_os = "macos")]
