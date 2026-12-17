@@ -623,7 +623,7 @@ impl App {
             "[autowinclose] handled={handled} confirm_raised={} why={:?}",
             self.confirm_close.is_some(),
             self.confirm_close.as_ref().map(|c| match &c.why {
-                CloseWhy::Busy(p) => format!("busy:{p}"),
+                CloseWhy::Busy(r) => format!("busy:{}", r.iter().map(|r| r.name.as_str()).collect::<Vec<_>>().join(",")),
                 CloseWhy::Dirty(d) =>
                     format!("dirty:{}", d.iter().map(|(_, n)| n.as_str()).collect::<Vec<_>>().join(",")),
                 CloseWhy::LastPane => "lastpane".to_string(),
@@ -751,7 +751,7 @@ impl App {
             self.windows.len(),
             self.confirm_close.is_some(),
             self.confirm_close.as_ref().map(|c| match &c.why {
-                CloseWhy::Busy(p) => format!("busy:{p}"),
+                CloseWhy::Busy(r) => format!("busy:{}", r.iter().map(|r| r.name.as_str()).collect::<Vec<_>>().join(",")),
                 CloseWhy::Dirty(_) => "dirty".to_string(),
                 CloseWhy::LastPane => "lastpane".to_string(),
                 CloseWhy::Mirror { .. } => "mirror".to_string(),
@@ -1794,7 +1794,7 @@ impl App {
                     "settings blocks background right and middle button actions");
             }
             self.confirm_close = Some(ConfirmClose {
-                why: CloseWhy::Busy("verification fixture".into()), action: PendingClose::Pane { pane: source.clone() },
+                why: CloseWhy::Busy(vec![crate::close_reason::CloseReason::running("verification fixture")]), action: PendingClose::Pane { pane: source.clone() },
             });
             repaint(self);
             for button in [MouseButton::Right, MouseButton::Middle] {
@@ -1877,7 +1877,7 @@ impl App {
             let settings_text = self.feedback_body.clone();
             let confirmation_before = self.confirm_close.take();
             self.confirm_close = Some(ConfirmClose {
-                why: CloseWhy::Busy("verification fixture".into()), action: PendingClose::Pane { pane: source.clone() },
+                why: CloseWhy::Busy(vec![crate::close_reason::CloseReason::running("verification fixture")]), action: PendingClose::Pane { pane: source.clone() },
             });
             repaint(self);
             self.window_event(event_loop, main_window_id, WindowEvent::Ime(winit::event::Ime::Preedit("blocked".into(), None)));
@@ -5503,7 +5503,7 @@ impl App {
                     .unwrap_or(0);
                 self.confirm_or_close_tab(&id, tab);
                 let why = self.confirm_close.as_ref().map(|c| match &c.why {
-                    CloseWhy::Busy(p) => format!("busy:{p}"),
+                    CloseWhy::Busy(r) => format!("busy:{}", r.iter().map(|r| r.name.as_str()).collect::<Vec<_>>().join(",")),
                     CloseWhy::Dirty(d) => format!(
                         "dirty:{}",
                         d.iter().map(|(_, n)| n.as_str()).collect::<Vec<_>>().join(",")

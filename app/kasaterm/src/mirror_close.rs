@@ -17,7 +17,10 @@ pub(crate) fn confirmation_text(dialog: &ConfirmClose) -> (String, String) {
         PendingClose::AuxEditor(_) => "이 문서 창을 닫을까요?",
     };
     match &dialog.why {
-        CloseWhy::Busy(process) => (what.into(), format!("{process} 이(가) 실행 중이에요. 닫으면 작업이 중단돼요.")),
+        CloseWhy::Busy(reasons) => {
+            let (_, more) = crate::close_reason::visible(reasons);
+            (what.into(), if more > 0 { format!("외 {more}개") } else { String::new() })
+        }
         CloseWhy::LastPane => (what.into(), "마지막 칸을 닫으면 이 방도 닫혀요.".into()),
         CloseWhy::Mirror { targets, closing, error, .. } => {
             let names = targets.iter().take(3).map(|target| {
@@ -38,18 +41,47 @@ pub(crate) fn confirmation_text(dialog: &ConfirmClose) -> (String, String) {
 
 pub(crate) type ConfirmationHits = Vec<(ConfirmBtn, (f32, f32, f32, f32))>;
 
+/// 접힌 방 카드의 높이 — 펼친 방도 머리는 이만큼이라 말풍선은 여기 밑에 붙는다.
+const ROOM_HEAD: f32 = 54.0;
+
+impl App {
+    /// 닫기 확인 말풍선이 붙을 자리 — 방이면 사이드바 방 머리, 탭·칸이면 칸 머리의 그 탭(없으면 사이드바의
+    /// 그 칸 줄, 방이 접혔으면 방 머리). 앱 종료처럼 가리킬 것이 없거나 아무것도 안 보이면 가운데 카드다.
+    pub(crate) fn close_anchor(&self, action: &PendingClose) -> Option<(f32, f32, f32, f32)> {
+        let room = |i: usize| {
+            self.window_tab_rects.iter().find(|(w, _)| *w == i).map(|&(_, (x, y, w, h))| (x, y, w, h.min(ROOM_HEAD)))
+        };
+        let (pane, tab) = match action {
+            PendingClose::Session(i) => return room(*i),
+            PendingClose::Tab { pane, idx } => (pane, Some(*idx)),
+            PendingClose::Pane { pane } => (pane, None),
+            _ => return None,
+        };
+        let header = self.pane_tab_rects.iter().filter(|(id, _, _)| id == pane);
+        let header = match tab {
+            Some(idx) => header.clone().find(|(_, i, _)| *i == idx).or_else(|| header.clone().next()),
+            None => header.clone().next(),
+        };
+        header
+            .map(|(_, _, r)| *r)
+            .or_else(|| self.sidebar_row_rects.iter().find(|(_, id, _)| id == pane).map(|(_, _, r)| *r))
+            .or_else(|| self.window_of_pane(pane).and_then(room))
+    }
+}
+
 pub(crate) fn paint_confirmation(
     g: &mut gpu::GpuRenderer,
     dlg: &ConfirmClose,
     win: (f32, f32),
     cursor: (f32, f32),
+    anchor: Option<(f32, f32, f32, f32)>,
 ) -> ConfirmationHits {
     let dirty = matches!(dlg.why, crate::CloseWhy::Dirty(_));
     let mirror = matches!(dlg.why, crate::CloseWhy::Mirror { .. });
     let retry = matches!(dlg.why, crate::CloseWhy::Mirror { error: Some(_), .. });
     let mirror_closing = matches!(dlg.why, crate::CloseWhy::Mirror { closing: true, .. });
     let (title, subtitle) = confirmation_text(dlg);
-    let close = (if retry { "다시 시도" } else { "닫기" }, ConfirmBtn::Close);
+    let close = (if retry { "다시 시도" } else { close_label(&dlg.action) }, ConfirmBtn::Close);
     let cancel = ("취소", ConfirmBtn::Cancel);
     let dirty_buttons = [("저장", ConfirmBtn::Save), ("저장 안 함", ConfirmBtn::Close), cancel];
     let close_buttons = [close, cancel];
@@ -71,15 +103,47 @@ pub(crate) fn paint_confirmation(
             (label, button, style)
         })
         .collect();
+    let shown = match &dlg.why {
+        crate::CloseWhy::Busy(reasons) => crate::close_reason::visible(reasons).0,
+        _ => &[],
+    };
+    let rows: Vec<crate::confirm_card::Row<ConfirmBtn>> = shown
+        .iter()
+        .enumerate()
+        .map(|(i, reason)| crate::confirm_card::Row {
+            mark: &reason.mark,
+            name: &reason.name,
+            status: reason.status(),
+            busy: reason.state == crate::close_reason::CloseState::Working,
+            action: Some(ConfirmBtn::Show(i)),
+        })
+        .collect();
+    let lines = if subtitle.is_empty() { Vec::new() } else { vec![(subtitle, theme::text_dim())] };
     // 부제에 파일 이름이 들어와 길이가 변하니 카드 폭은 글에 맞춰 잰다 — 고정 폭이던
     // 시절엔 이름 셋이 그대로 카드 밖으로 나갔다.
-    crate::confirm_card::paint(g, win, cursor, &crate::confirm_card::Card {
+    let card = crate::confirm_card::Card {
         title: &title,
-        lines: &[(subtitle, theme::text_dim())],
+        rows: &rows,
+        lines: &lines,
         buttons: &buttons,
         focus: Some(default_button(&dlg.why)),
         min_w: if dirty || mirror { 420.0 } else { 360.0 },
-    })
+    };
+    match anchor {
+        Some(anchor) => crate::confirm_card::paint_bubble(g, win, cursor, &card, anchor),
+        None => crate::confirm_card::paint(g, win, cursor, &card),
+    }
+}
+
+/// 닫기 단추는 무엇을 닫는지 말한다 — 「닫기」만으로는 칸인지 방인지 카드 제목을 다시 읽어야 했다.
+fn close_label(action: &PendingClose) -> &'static str {
+    match action {
+        PendingClose::Window => "앱 종료",
+        PendingClose::Session(_) | PendingClose::RemoteRoom { .. } => "방 닫기",
+        PendingClose::Tab { .. } => "탭 닫기",
+        PendingClose::Pane { .. } | PendingClose::RemotePane { .. } => "칸 닫기",
+        PendingClose::AuxEditor(_) => "닫기",
+    }
 }
 
 pub(crate) fn default_button(why: &CloseWhy) -> ConfirmBtn {
@@ -522,7 +586,7 @@ mod tests {
             assert!(default_button(&why) == ConfirmBtn::Cancel);
         }
         assert!(default_button(&CloseWhy::Dirty(vec![])) == ConfirmBtn::Save);
-        assert!(default_button(&CloseWhy::Busy("local task".into())) == ConfirmBtn::Cancel);
+        assert!(default_button(&CloseWhy::Busy(vec![crate::close_reason::CloseReason::running("local task")])) == ConfirmBtn::Cancel);
     }
 
     #[test]

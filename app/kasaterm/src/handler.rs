@@ -4910,6 +4910,10 @@ impl ApplicationHandler<UserEvent> for App {
                         {
                             self.confirm_dialog_pick(btn, event_loop);
                             window.request_redraw();
+                        } else if self.confirm_close.as_ref().is_some_and(|dlg| self.close_anchor(&dlg.action).is_some()) {
+                            // 말풍선은 옅은 덮개라 뒤가 보인다 — 바깥을 누르면 접고, 그 누름은 뒤로 새지 않는다.
+                            self.confirm_dialog_pick(ConfirmBtn::Cancel, event_loop);
+                            window.request_redraw();
                         }
                     }
                     return;
@@ -7846,7 +7850,13 @@ impl App {
             self.choose_mirror_close(dlg.action, targets, mode, btn);
             return;
         }
-        if btn == ConfirmBtn::Cancel {
+        if let (ConfirmBtn::Show(i), CloseWhy::Busy(reasons)) = (btn, &dlg.why) {
+            if let Some(reason) = reasons.get(i) {
+                self.focus_surface(&reason.mark.tab);
+            }
+            return;
+        }
+        if matches!(btn, ConfirmBtn::Cancel | ConfirmBtn::Show(_)) {
             if let PendingClose::AuxEditor(id) = dlg.action {
                 self.focus_aux_window(id);
             }

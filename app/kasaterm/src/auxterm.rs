@@ -804,7 +804,7 @@ impl App {
         self.image_preview.paint(t.window.id(), &mut t.gpu, (w, h), t.cursor_px);
         self.media_preview.paint(t.window.id(), &mut t.gpu, (w, h), t.cursor_px);
         t.close_hits = confirmation.as_ref().map_or_else(Vec::new, |dlg| {
-            crate::mirror_close::paint_confirmation(&mut t.gpu, dlg, (w, h), t.cursor_px)
+            crate::mirror_close::paint_confirmation(&mut t.gpu, dlg, (w, h), t.cursor_px, None)
         });
         if confirmation.is_some() {
             t.gpu.icon_tooltips.begin_frame();

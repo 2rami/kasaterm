@@ -2065,6 +2065,7 @@ impl App {
         let close_confirmation = self.confirm_close.as_ref()
             .filter(|_| self.close_confirmation_terminal().is_none())
             .cloned();
+        let close_anchor = close_confirmation.as_ref().and_then(|dlg| self.close_anchor(&dlg.action));
         // `g` 대여가 끝난 뒤에 대기 상태로 되쓴다 — 그리는 동안은 `&self` 만 잡는다.
         let mut account_confirm_hits: Vec<(
             crate::session::AccountSwitchBtn,
@@ -4614,7 +4615,7 @@ impl App {
             );
             if let Some(dlg) = &close_confirmation {
                 confirm_btn_hits = crate::mirror_close::paint_confirmation(
-                    g, dlg, (win_px.0 / scale, win_px.1 / scale), self.cursor_px,
+                    g, dlg, (win_px.0 / scale, win_px.1 / scale), self.cursor_px, close_anchor,
                 );
             }
             g.end_layer();
@@ -6204,6 +6205,7 @@ pub(crate) fn confirm_lines_card<B: Copy + PartialEq>(
     let lines: Vec<(String, [u8; 4])> = lines.iter().map(|line| (line.clone(), theme::text_dim())).collect();
     crate::confirm_card::paint(g, win, cursor, &crate::confirm_card::Card {
         title,
+        rows: &[],
         lines: &lines,
         buttons,
         focus: Some(focus),

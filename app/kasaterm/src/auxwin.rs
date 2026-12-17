@@ -1242,6 +1242,7 @@ impl AuxWindow {
         let save = crate::native_controls::Style { primary: true, ..Default::default() };
         self.viewer_prompt_hits = crate::confirm_card::paint(&mut self.gpu, (width, height), self.cursor_px, &crate::confirm_card::Card {
             title: &title,
+            rows: &[],
             lines: &[detail],
             buttons: &[
                 ("저장", ViewerPromptButton::Save, save),

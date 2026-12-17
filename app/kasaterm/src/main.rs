@@ -87,6 +87,7 @@ mod spawn_env;
 mod server_restore;
 mod program_resume;
 mod session_transfer;
+mod close_reason;
 mod confirm_card;
 mod drag_transfer;
 mod settings;
@@ -1450,8 +1451,8 @@ enum CloseWhy {
         closing: bool,
         error: Option<String>,
     },
-    /// A real foreground job is running — the process name, for the message.
-    Busy(String),
+    /// Real foreground jobs would stop — one row each on the card, the person's turn first.
+    Busy(Vec<close_reason::CloseReason>),
     /// Editors with unsaved changes: where each one is, and its file name.
     Dirty(Vec<(DirtyDoc, String)>),
     /// Cmd+W 를 눌렀는데 그 pane 이 이 방의 **마지막**이라, 닫으면 방(세션)째
@@ -1481,6 +1482,8 @@ enum ConfirmBtn {
     Cancel,
     Close,
     Save,
+    /// A busy row: keep everything open and go look at that tab instead.
+    Show(usize),
 }
 
 #[derive(Clone, Copy, PartialEq)]

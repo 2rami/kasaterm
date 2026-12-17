@@ -3009,7 +3009,7 @@ impl App {
     ///
     /// **leaf id 자체가 그 pane 의 primary pid** 라 탭 목록이 비어도 판정이 선다
     /// (`confirm_or_close_tab` 의 `None` 분기·layout.rs `leaf_cells` 와 같은 근거).
-    pub(crate) fn pane_busy(&self, pane: &str) -> Option<String> {
+    pub(crate) fn pane_busy(&self, pane: &str) -> Vec<crate::close_reason::CloseReason> {
         let mut pids: Vec<String> = vec![pane.to_string()];
         {
             let ws = self.ws.lock().unwrap();
@@ -3017,14 +3017,14 @@ impl App {
                 pids.extend(p.tabs.iter().filter_map(|t| t.pid.clone()));
             }
         }
-        pids.iter().find_map(|p| self.pid_busy(p))
+        self.close_reasons(&pids)
     }
 
     /// 앱을 끄면 함께 멈추는 **이 기계의 실제 작업** 수.
     ///
     /// First running job across every pane/tab — drives the window-close
     /// confirmation ("close the whole app while claude is mid-run?").
-    fn any_pane_busy(&self) -> Option<String> {
+    fn any_pane_busy(&self) -> Vec<crate::close_reason::CloseReason> {
         let pids: Vec<String> = {
             let ws = self.ws.lock().unwrap();
             ws.panes
@@ -3032,17 +3032,18 @@ impl App {
                 .flat_map(|p| p.tabs.iter().filter_map(|t| t.pid.clone()))
                 .collect()
         };
-        pids.iter().find_map(|p| self.pid_busy(p))
+        self.close_reasons(&pids)
     }
     /// First running job in sidebar session `idx` only — drives the per-session
     /// close confirm (sidebar tab ×). Mirrors `close_window`'s layout pick: the
     /// active window's tree lives in `pty_layout`, the rest in `windows[idx]`.
-    fn window_busy(&self, idx: usize) -> Option<String> {
+    fn window_busy(&self, idx: usize) -> Vec<crate::close_reason::CloseReason> {
         let layout = if idx == self.active_window {
             self.pty_layout.as_ref()
         } else {
             self.windows.get(idx).and_then(|w| w.as_ref())
-        }?;
+        };
+        let Some(layout) = layout else { return Vec::new() };
         let pids: Vec<String> = {
             let ws = self.ws.lock().unwrap();
             layout
@@ -3052,7 +3053,7 @@ impl App {
                 .flat_map(|p| p.tabs.iter().filter_map(|t| t.pid.clone()))
                 .collect()
         };
-        pids.iter().find_map(|p| self.pid_busy(p))
+        self.close_reasons(&pids)
     }
     /// Cmd+W / header ×: close tab `idx` of `pane`. A multi-tab pane drops just
     /// that tab; the last tab drops the pane (no-op on a single-pane window, so
@@ -3106,12 +3107,11 @@ impl App {
                 if self.guard_dirty(&action) {
                     return;
                 }
-                match self.window_busy(idx) {
-                    Some(proc) => self.open_confirm_close(proc, action),
-                    None => self.raise_confirm(ConfirmClose {
-                        why: CloseWhy::LastPane,
-                        action,
-                    }),
+                let reasons = self.window_busy(idx);
+                if reasons.is_empty() {
+                    self.raise_confirm(ConfirmClose { why: CloseWhy::LastPane, action });
+                } else {
+                    self.open_confirm_close(reasons, action);
                 }
                 return;
             }
@@ -3126,11 +3126,12 @@ impl App {
         // 전부 걸린다 — 그걸 탭 하나로 판정하면 옆 탭에서 도는 claude 를 놓친다.
         let busy = match &action {
             PendingClose::Pane { pane } => self.pane_busy(pane),
-            _ => pid.as_deref().and_then(|p| self.pid_busy(p)),
+            _ => self.close_reasons(pid.as_slice()),
         };
-        match busy {
-            Some(proc) => self.open_confirm_close(proc, action),
-            None => self.do_close(action),
+        if busy.is_empty() {
+            self.do_close(action);
+        } else {
+            self.open_confirm_close(busy, action);
         }
     }
 
@@ -3150,9 +3151,11 @@ impl App {
         if self.guard_dirty(&action) {
             return;
         }
-        match self.pane_busy(pane) {
-            Some(proc) => self.open_confirm_close(proc, action),
-            None => self.do_close(action),
+        let busy = self.pane_busy(pane);
+        if busy.is_empty() {
+            self.do_close(action);
+        } else {
+            self.open_confirm_close(busy, action);
         }
     }
     /// CloseRequested (red light / Cmd+Q): returns true when a job is running
@@ -3162,13 +3165,12 @@ impl App {
         if self.guard_dirty(&PendingClose::Window) {
             return true;
         }
-        match self.any_pane_busy() {
-            Some(proc) => {
-                self.open_confirm_close(proc, PendingClose::Window);
-                true
-            }
-            None => false,
+        let busy = self.any_pane_busy();
+        if busy.is_empty() {
+            return false;
         }
+        self.open_confirm_close(busy, PendingClose::Window);
+        true
     }
     /// Sidebar session (window `idx`) close: raise the confirm modal if any pane
     /// in that session is running a job, else close it now. The app stays open —
@@ -3183,14 +3185,16 @@ impl App {
         if self.guard_dirty(&PendingClose::Session(idx)) {
             return;
         }
-        match self.window_busy(idx) {
-            Some(proc) => self.open_confirm_close(proc, PendingClose::Session(idx)),
-            None => self.do_close(PendingClose::Session(idx)),
+        let busy = self.window_busy(idx);
+        if busy.is_empty() {
+            self.do_close(PendingClose::Session(idx));
+        } else {
+            self.open_confirm_close(busy, PendingClose::Session(idx));
         }
     }
-    pub(crate) fn open_confirm_close(&mut self, proc: String, action: PendingClose) {
+    pub(crate) fn open_confirm_close(&mut self, reasons: Vec<crate::close_reason::CloseReason>, action: PendingClose) {
         self.raise_confirm(ConfirmClose {
-            why: CloseWhy::Busy(proc),
+            why: CloseWhy::Busy(reasons),
             action,
         });
     }
