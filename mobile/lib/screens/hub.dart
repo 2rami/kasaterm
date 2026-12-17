@@ -98,7 +98,7 @@ class _HubScreenState extends State<HubScreen> with HubInteractions implements P
   HubModel get hubModel => _model;
 
   /// 목록과 기기 색표 — 색표는 관문 기준 기기 설정에서 따로 온다. 승인 요청은 활동 보기의 물음 미리보기 재료.
-  late final Listenable _shown = Listenable.merge([_model, machineLooks, ApprovalCenter.instance]);
+  late final Listenable _shown = Listenable.merge([_model, machineLooks, ApprovalCenter.instance, newRoomBusy]);
 
   /// 본문이 지도 대신 활동 묶음 목록이다(design.md 「허브 활동 보기」). 이 화면이 사는 동안만 기억한다.
   bool _activity = false;
@@ -237,6 +237,8 @@ class _HubScreenState extends State<HubScreen> with HubInteractions implements P
     server: widget.server,
     machine: s.route,
     onChanged: _model.refresh,
+    deviceName: _deviceName(s),
+    onOpen: _open,
   );
 
   void _openAccount() {
@@ -688,6 +690,7 @@ class _HubScreenState extends State<HubScreen> with HubInteractions implements P
     final icon = machineIcon(title);
     final folded = _model.view.isFolded(s.machine);
     final name = _deviceName(s);
+    final making = newRoomBusy.value.contains(s.route ?? '');
     _SectionHeader header({bool bare = false}) => _SectionHeader(
       title: name,
       icon: icon,
@@ -701,6 +704,7 @@ class _HubScreenState extends State<HubScreen> with HubInteractions implements P
       bare: bare,
       onTap: bare ? null : () => _model.toggleFold(s),
       onAdd: s.online && !bare ? () => _newRoom(s) : null,
+      adding: making,
       onScreen: s.online && !bare
           ? () => openDesktopTools(context, server: widget.server, machine: s.route, title: name)
           : null,
@@ -714,7 +718,7 @@ class _HubScreenState extends State<HubScreen> with HubInteractions implements P
         TwinsNotice(
           text: '아직 캐릭터가 없어요',
           action: FilledButton.icon(
-            onPressed: () => _newRoom(s),
+            onPressed: making ? null : () => _newRoom(s),
             icon: const Icon(Icons.add, size: Look.iconSize),
             label: const Text('새 방'),
           ),
@@ -1064,6 +1068,7 @@ class _SectionHeader extends StatelessWidget {
     this.count = 0,
     this.onTap,
     this.onAdd,
+    this.adding = false,
     this.onScreen,
     this.detail,
     this.seenAt,
@@ -1102,6 +1107,9 @@ class _SectionHeader extends StatelessWidget {
 
   /// 「새 방」 — 그 기계에 빈 창 하나. 안 닿는 기계엔 안 단다.
   final VoidCallback? onAdd;
+
+  /// 그 기기에 새 방을 만드는 중 — 데스크톱이 창을 돌려줄 때까지 몇 초 걸려, 「+」를 돌려 두 번 누르지 않게 한다.
+  final bool adding;
 
   /// 「화면 거울」 — 그 기기의 화면을 본다. 안 닿는 기계엔 안 단다.
   final VoidCallback? onScreen;
@@ -1183,9 +1191,15 @@ class _SectionHeader extends StatelessWidget {
                     ),
                   if (onAdd != null)
                     IconButton(
-                      tooltip: addTip,
-                      onPressed: onAdd,
-                      icon: Icon(Icons.add, color: dim),
+                      key: adding ? const ValueKey('hub-add-busy') : null,
+                      tooltip: adding ? '$addTip을 만드는 중' : addTip,
+                      onPressed: adding ? null : onAdd,
+                      icon: adding && !Look.still(context)
+                          ? const SizedBox.square(
+                              dimension: Look.iconSize,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : Icon(Icons.add, color: adding ? null : dim),
                     ),
                   AnimatedRotation(
                     turns: folded ? -0.25 : 0,

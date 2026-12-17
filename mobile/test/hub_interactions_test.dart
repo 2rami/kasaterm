@@ -21,6 +21,16 @@ Future<void> flush(WidgetTester tester) async {
 Finder tile(Pane pane) =>
     find.byKey(ValueKey('hub-drag-${pane.viewKey}')).first;
 
+/// 닫기 확인 창의 닫기 단추 — 단추 이름(탭·칸·방 닫기)은 닫는 범위를 따른다.
+final confirmClose = find.descendant(
+  of: find.byType(AlertDialog),
+  matching: find.byType(FilledButton),
+);
+
+/// 묻지 않고 닫는 길(`close_idle_checked`)이 아닌 진짜 닫기가 나갔나.
+bool closeSent(HubFixture fixture) =>
+    fixture.commands.any((c) => c['method'] == 'surface.close_checked');
+
 Future<void> dragTo(WidgetTester tester, Pane pane, Finder target) async {
   final gesture = await tester.startGesture(tester.getCenter(tile(pane)));
   await tester.pump(const Duration(milliseconds: 600));
@@ -333,6 +343,24 @@ void main() {
     },
   );
 
+  testWidgets('trashing every pane of a room asks to close the room', (
+    tester,
+  ) async {
+    final fixture = HubFixture()..requireConfirmation = true;
+    final a = fixture.pane(0), b = fixture.pane(1);
+    await pumpHub(tester, fixture);
+    await dragTo(tester, a, find.byKey(const ValueKey('hub-drop-select')));
+    await tester.tap(tile(b));
+    await flush(tester);
+    await tester.tap(find.byKey(const ValueKey('hub-drop-trash')));
+    await flush(tester);
+    expect(find.text('이 방을 닫을까요?'), findsOneWidget);
+    await tester.tap(confirmClose);
+    await flush(tester);
+    expect(closeSent(fixture), isTrue);
+    expect(fixture.rows, isEmpty);
+  });
+
   testWidgets('dragging to another pane moves beside the exact destination', (
     tester,
   ) async {
@@ -359,29 +387,26 @@ void main() {
   });
 
   testWidgets(
-    'trash asks before closing agents and supports receipt-based undo',
+    'trash on one pane asks through the shared close flow and supports receipt-based undo',
     (tester) async {
-      final fixture = HubFixture();
+      final fixture = HubFixture()..requireConfirmation = true;
       final pane = fixture.pane(0);
       await pumpHub(tester, fixture);
       await dragTo(tester, pane, find.byKey(const ValueKey('hub-drop-trash')));
-      expect(fixture.commands, isEmpty);
-      await tester.tap(find.widgetWithText(FilledButton, '닫기'));
+      expect(fixture.commands.single['method'], 'surface.close_idle_checked');
+      await tester.tap(confirmClose);
       await flush(tester);
-      expect(fixture.commands.single['method'], 'surface.close_checked');
-      expect(fixture.commands.single['params'], {
-        'kind': 'tabs',
-        'addresses': [
-          {
-            'machine_id': 'fixture',
-            'surface_id': '%1',
-            'surface_key': 'alpha-key',
-            'instance_id': 'fixture-instance',
-            'session_id': 'alpha-key-session',
-          },
-        ],
-      });
-      await tester.tap(find.text('되살리기'));
+      expect(fixture.commands.last['method'], 'surface.close_checked');
+      expect(fixture.commands.last['params']['addresses'], [
+        {
+          'machine_id': 'fixture',
+          'surface_id': '%1',
+          'surface_key': 'alpha-key',
+          'instance_id': 'fixture-instance',
+          'session_id': 'alpha-key-session',
+        },
+      ]);
+      await tester.tap(find.text('되돌리기'));
       await flush(tester);
       expect(fixture.commands.last['method'], 'surface.reopen_checked');
       expect(tile(pane), findsOneWidget);
@@ -492,13 +517,13 @@ void main() {
   testWidgets('cancelling a trash confirmation leaves every pane running', (
     tester,
   ) async {
-    final fixture = HubFixture();
+    final fixture = HubFixture()..requireConfirmation = true;
     final alpha = fixture.pane(0);
     await pumpHub(tester, fixture);
     await dragTo(tester, alpha, find.byKey(const ValueKey('hub-drop-trash')));
     await tester.tap(find.widgetWithText(TextButton, '취소'));
     await flush(tester);
-    expect(fixture.commands, isEmpty);
+    expect(closeSent(fixture), isFalse);
     expect(fixture.rows, hasLength(2));
     expect(tile(alpha), findsOneWidget);
   });
@@ -506,7 +531,7 @@ void main() {
   testWidgets('an undo snackbar cannot intercept the next drag action', (
     tester,
   ) async {
-    final fixture = HubFixture();
+    final fixture = HubFixture()..requireConfirmation = true;
     final alpha = fixture.pane(0);
     await pumpHub(tester, fixture);
     ScaffoldMessenger.of(tester.element(find.byType(HubScreen))).showSnackBar(
@@ -514,7 +539,7 @@ void main() {
     );
     await flush(tester);
     await dragTo(tester, alpha, find.byKey(const ValueKey('hub-drop-trash')));
-    expect(find.widgetWithText(FilledButton, '닫기'), findsOneWidget);
-    expect(fixture.commands, isEmpty);
+    expect(confirmClose, findsOneWidget);
+    expect(closeSent(fixture), isFalse);
   });
 }

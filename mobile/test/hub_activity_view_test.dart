@@ -6,6 +6,7 @@ import 'package:kasaterm_mobile/hub_prefs.dart';
 import 'package:kasaterm_mobile/look.dart';
 import 'package:kasaterm_mobile/main.dart' show buildTheme;
 import 'package:kasaterm_mobile/screens/hub.dart';
+import 'package:kasaterm_mobile/screens/pane_actions.dart' show newRoomBusy;
 
 import 'fixtures/hub_interactions.dart';
 
@@ -77,6 +78,22 @@ void main() {
     await flush(tester);
     expect(find.byKey(const Key('activity-board')), findsNothing);
     expect(find.text('화면 구현'), findsWidgets);
+  });
+
+  testWidgets('새 방을 만드는 동안 그 기기 머리의 「+」는 돌고 눌리지 않는다', (tester) async {
+    addTearDown(() => newRoomBusy.value = const {});
+    await pumpHub(tester);
+    expect(find.byKey(const ValueKey('hub-add-busy')), findsNothing);
+    newRoomBusy.value = {''};
+    await tester.pump();
+    final busy = find.byKey(const ValueKey('hub-add-busy'));
+    expect(busy, findsOneWidget);
+    expect(tester.widget<IconButton>(busy).onPressed, isNull);
+    expect(find.byTooltip('새 방을 만드는 중'), findsOneWidget);
+    newRoomBusy.value = const {};
+    await tester.pump();
+    expect(busy, findsNothing);
+    expect(find.byTooltip('새 방'), findsOneWidget);
   });
 
   testWidgets('찾기 단추는 찾기 판을 열고, 세션 이름으로 그 칸을 찾는다', (tester) async {

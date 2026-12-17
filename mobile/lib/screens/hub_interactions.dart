@@ -364,8 +364,37 @@ mixin HubInteractions on State<HubScreen> {
     }
   }
 
+  /// 칸 하나 또는 방 하나를 통째로 고른 것이면 그 기기·방 — 칸 메뉴와 같은 닫기 길로 보낼 수 있다.
+  (HubSection, HubRoom)? _closeHome(List<Pane> panes) {
+    final keys = {for (final p in panes) p.viewKey};
+    for (final section in hubModel.sections) {
+      for (final room in section.rooms) {
+        final open = {for (final p in room.panes) if (!p.closed) p.viewKey};
+        if (!open.containsAll(keys)) continue;
+        if (keys.length == 1 || keys.length == open.length) return (section, room);
+      }
+    }
+    return null;
+  }
+
   Future<void> _trashPanes(List<Pane> panes) async {
     if (_manipulating) return;
+    // 칸·방 하나는 칸 메뉴와 같은 닫기 확인(멈추는 것을 줄로 보이고 되돌리기를 준다)으로 — 여러 방에 걸친 것만 아래 길이다.
+    final home = _closeHome(panes);
+    if (home != null) {
+      final (section, room) = home;
+      final closed = await closePaneFlow(
+        context,
+        server: widget.server,
+        pane: panes.length == 1 ? panes.first : null,
+        room: room,
+        rooms: section.rooms,
+        onOpen: _open,
+        onChanged: hubModel.refresh,
+      );
+      if (closed && mounted) setState(_chosen.clear);
+      return;
+    }
     setState(() => _manipulating = true);
     try {
       final actions = HubActions(widget.server);
