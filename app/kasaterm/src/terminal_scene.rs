@@ -24,10 +24,11 @@ fn codex_session_label(local_pinned: Option<&str>, remote: Option<&serde_json::V
     })
 }
 
-const CLAWD_ENTRANCE_DURATION: Duration = Duration::from_millis(1350);
+const CLAWD_ENTRANCE_DURATION: Duration = crate::motion::STUDENT_ENTRANCE;
 
+/// 동작 줄이기면 걸어 들어오지 않고 처음부터 제자리에 선다.
 fn banner_entrance_elapsed(start: &std::sync::OnceLock<Instant>) -> Option<Duration> {
-    start.get().map(Instant::elapsed).filter(|&elapsed| elapsed < CLAWD_ENTRANCE_DURATION)
+    start.get().map(Instant::elapsed).filter(|&elapsed| elapsed < CLAWD_ENTRANCE_DURATION && !crate::motion::reduced())
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -681,11 +682,14 @@ impl SpinnerGlow {
         kasa_bridge::screen::Color::Rgb(mix(self.accent[0]), mix(self.accent[1]), mix(self.accent[2]))
     }
 
+    /// 동작 줄이기면 빛 띠가 지나가지 않고 학생 색으로 멈춰 선다.
     fn paint(&self, rows: &mut [Vec<GridCell>], t: f32) {
         let Some(row) = rows.get_mut(self.row) else { return };
+        let still = crate::motion::reduced();
+        let [r, g, b, _] = self.accent;
         for &idx in &self.cells {
             if let Some(cell) = row.get_mut(idx) {
-                cell.fg = self.color(idx, t);
+                cell.fg = if still { kasa_bridge::screen::Color::Rgb(r, g, b) } else { self.color(idx, t) };
             }
         }
     }

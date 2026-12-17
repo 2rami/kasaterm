@@ -676,11 +676,23 @@ impl App {
         }
         let leaf_cells: HashMap<String, (u16, u16)> = {
             let ws = self.ws.lock().unwrap();
-            self.effective_leaf_rects(&ws).into_iter().map(|(id, card)| {
+            let leaves = self.effective_leaf_rects(&ws);
+            self.observe_pane_shape(&leaves);
+            let now = std::time::Instant::now();
+            leaves.into_iter().map(|(id, card)| {
                 let header = ws.panes.get(&id).map_or(0.0, PaneState::header_px);
                 let zoom = self.pane_font_scales.get(&id).copied().unwrap_or(1.0).max(0.1);
-                let (pc, pr) = self.pane_body_rect(card, header)
-                    .grid((self.cell.w, self.cell.h), zoom);
+                let grid = |card| self.pane_body_rect(card, header).grid((self.cell.w, self.cell.h), zoom);
+                let (mut pc, mut pr) = grid(card);
+                // 칸이 늘어나는 움직임 중이면 격자는 끝에서 한 번 넓힌다(`settle_pane_motion`) —
+                // 프레임마다 다시 감지 않고, 넓어지는 카드 안에서 글자가 잘리지 않는다.
+                if let Some(was) = self.pane_motion.grid_cap(&id, now) {
+                    let (wc, wr) = grid(was);
+                    if wc < pc || wr < pr {
+                        self.pane_motion.mark_capped();
+                    }
+                    (pc, pr) = (pc.min(wc), pr.min(wr));
+                }
                 (id, (pc.max(1), pr.max(1)))
             }).collect()
         };

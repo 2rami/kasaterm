@@ -44,6 +44,7 @@
 - `claude_spark.rs` — 일하는 claude 로고 칸의 `writing` 스파크 여덟 장. `claude.svg` 빛살을 공식 장에서 잰 박자로 줄여 `claude-spark-N` 아이콘으로 내고, `sprites::draw_harness_logo` 가 크롬 시계로 장을 고른다
 - `codex_shine.rs` — 일하는 codex 로고 칸의 빛줄기. Codex CLI `shimmer.rs` 값으로 띠 자리마다 덧칠 한 장(`codex-shine-N`)을 짓고, `sprites::draw_harness_logo` 가 크롬 시계로 골라 흰색으로 얹는다
 - `handler.rs` — winit `ApplicationHandler`(`window_event`/`user_event`/`new_events`/`resumed`/`exiting`/`about_to_wait`). 소켓 백엔드 위임(`SocketBytes`/`SocketSplit`/`SocketFocus`) 처리·`window.json` 저장(`exiting`)/복원(`resumed`)·header/divider drag·tab-drag move·socket 명령 드레인
+- `motion.rs` — 움직임 길이·곡선 토큰 한곳(임계감쇠 `spring`·`reduced()` 동작 줄이기·사이드바 `Slide`·가라앉는 `Glide`·빠지는 줄 `Leaving`). `pane_motion.rs` — 칸 나누기·닫기·확대의 움직임: 칸 묶음 모양이 바뀐 것을 장면·PTY 크기 맞추기에서 알아채 지난 자리에서 스프링으로 옮기고, 늘어나는 칸의 격자는 끝에서 한 번 맞춘다
 - `layout.rs` — pane 조작(`split_active_pane`/`move_pane`/`close_active_pane`/`spawn_new_tab`/`swap_dir`/`focus_dir`/`drop_*`/`divider_at_px`/`toggle_pane_zoom`/`close_tab`) + `resize_backend`/`publish_pty_layout`/좌표·`target_*`
 - `requested_shells.rs` — 부탁받아 세운 맨 셸 표시(`mark`·저장 키)와 10분 방치 뒤 닫기(`sweep_idle_requested_shells`).
 - `session.rs` — 칸 번호(`used_pane_ids`·`alloc_pane_id`)·새 칸 세우기(`spawn_session_pane`·`bring_pane_home`)·PTY 등록(`insert_pty`)·칸 판정(`window_leaves`·`pane_bypass_on`·`pane_agent_working`). 기능별 몸통은 `session/` 자식(옛 `session::…` 경로는 재수출):

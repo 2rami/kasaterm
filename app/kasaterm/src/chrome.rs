@@ -136,21 +136,16 @@ impl Density {
     }
 }
 
-/// How long a completion notification pulses a pane header / sidebar done-dot.
-const NOTIFY_FLASH_MS: u128 = 1800;
+/// 반짝임이 남은 정도 `1.0 → 0.0`. 동작 줄이기면 반짝이지 않는다 — 완료·계정은 점과 칩이 그대로 말한다.
+fn flash_left(at: std::time::Instant, span: std::time::Duration) -> Option<f32> {
+    let age = at.elapsed();
+    (age < span && !crate::motion::reduced()).then(|| 1.0 - age.as_secs_f32() / span.as_secs_f32())
+}
 
-/// 계정이 바뀐 순간 계정 칩 둘레가 반짝이는 시간. 짧게 두는 이유는 이것이 「무슨
-/// 일이 있었다」를 알리는 것이지 읽을 정보가 아니어서다 — 눈이 그리로 한 번 가면
-/// 목적은 끝난다(사용자 2026-08-25 "바뀐지도 잘모르겠는데").
-const ACCOUNT_FLASH_MS: u128 = 900;
-
-/// 위 진행도의 자유함수판. 렌더가 `g`(=`self.gpu`)를 대여한 채로 불러야 해서
+/// 계정 전환 반짝임의 자유함수판. 렌더가 `g`(=`self.gpu`)를 대여한 채로 불러야 해서
 /// `&self` 메서드로는 안 된다 — 필드 하나만 받으면 disjoint borrow 로 통과한다.
 pub(crate) fn account_flash_k(at: Option<std::time::Instant>) -> Option<f32> {
-    at.and_then(|t| {
-        let age = t.elapsed().as_millis();
-        (age < ACCOUNT_FLASH_MS).then(|| 1.0 - age as f32 / ACCOUNT_FLASH_MS as f32)
-    })
+    at.and_then(|t| flash_left(t, crate::motion::ACCOUNT_FLASH))
 }
 
 /// 오토메모리 볼트 폴더. `KASATERM_MEMORY_DIR` 이 이기고, 없으면 알려진 자리를
@@ -1269,7 +1264,7 @@ impl App {
 
     /// Flash strength (1.0 → 0.0) for `id`'s completion pulse, or `None` when
     /// it isn't flashing. Drives the header pulse and the sidebar done-dot;
-    /// both fade over `NOTIFY_FLASH_MS`.
+    /// both fade over `motion::NOTIFY_FLASH`.
     /// pane 하나의 상태를 색 하나로. 사이드바가 방을 열지 않고도 "누가 나를
     /// 기다리는지"를 말하는 근거다 — 대기가 먼저다: 작업 중은 놔두면 끝나지만
     /// 대기는 내가 손대야 풀리므로, 둘이 겹치면 급한 쪽을 보여야 한다.
@@ -1333,10 +1328,7 @@ impl App {
     }
 
     pub(crate) fn notify_flash_factor(&self, id: &str) -> Option<f32> {
-        self.notify_flash.get(id).and_then(|t| {
-            let age = t.elapsed().as_millis();
-            (age < NOTIFY_FLASH_MS).then(|| 1.0 - age as f32 / NOTIFY_FLASH_MS as f32)
-        })
+        self.notify_flash.get(id).and_then(|t| flash_left(*t, crate::motion::NOTIFY_FLASH))
     }
 
     /// Whether any pane is mid-flash — `about_to_wait` pumps ~30fps frames
@@ -1345,7 +1337,7 @@ impl App {
     pub(crate) fn any_notify_flash(&self) -> bool {
         self.notify_flash
             .values()
-            .any(|t| t.elapsed().as_millis() < NOTIFY_FLASH_MS)
+            .any(|t| flash_left(*t, crate::motion::NOTIFY_FLASH).is_some())
     }
 
     /// Sidebar width that layout math should actually use: the full

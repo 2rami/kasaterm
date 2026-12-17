@@ -532,10 +532,6 @@ fn profile_rgba_in(dir: &std::path::Path, slug: &str) -> Option<(Vec<u8>, u32, u
     [true, false].into_iter().find_map(|f| user_asset_rgba_in(dir, &profile_rel(slug, f)))
 }
 
-/// 테마 전환이 걷히는 데 걸리는 시간. 눈이 "무엇이 바뀌었나"를 읽을 만큼은 길고,
-/// 다음 클릭을 기다리게 할 만큼 길지는 않은 자리.
-pub(crate) const THEME_FX_SECS: f32 = 0.34;
-
 /// 픽셀 블록 한 변(논리 px). 셀보다 크게 잡아야 "큰 픽셀"로 읽힌다 — 셀 크기에
 /// 맞추면 그냥 부드러운 페이드처럼 보이고, 블록 수도 네 배가 된다.
 pub(crate) const FX_BLOCK: f32 = 26.0;
@@ -721,7 +717,11 @@ pub(crate) fn blink_phase(period: f32) -> f32 {
 }
 
 /// 지금 그리는 깜빡임의 값. 다음에 값이 바뀌는 때를 크롬 장 시각으로 남긴다.
+/// 동작 줄이기면 켜진 채 멈춰 선다 — 「봐라」는 색과 자리가 그대로 말한다.
 pub(crate) fn blinking(period: f32) -> f32 {
+    if crate::motion::reduced() {
+        return 1.0;
+    }
     let t = anim_phase_secs();
     chrome_changes_in(blink_changes_in(t, period));
     blink(t, period)

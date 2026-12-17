@@ -12,6 +12,24 @@ use std::time::{Duration, Instant};
 pub(crate) const RESPONSE_ENTER: f32 = 0.37;
 /// 원래 상태로 돌아갈 때.
 pub(crate) const RESPONSE_SETTLE: f32 = 0.55;
+/// 칸 나누기 — 새 칸이 기준 칸 끝에서 밀려 들어온다.
+pub(crate) const RESPONSE_PANE_SPLIT: f32 = 0.19;
+/// 칸 닫기(남은 칸이 메움)·확대·되돌리기.
+pub(crate) const RESPONSE_PANE: f32 = 0.18;
+/// 사이드바 줄이 비키고 올라오는 자리 — 넣기 0.27·빼기 0.28 실측을 하나로 둔다.
+pub(crate) const RESPONSE_ROW: f32 = 0.27;
+/// 줄을 넣을 때 새 줄은 자리가 거의 난 뒤에 떠오른다.
+pub(crate) const ROW_FADE_DELAY: Duration = Duration::from_millis(130);
+/// 줄이 떠오르고 흐려지는 시간.
+pub(crate) const ROW_FADE: Duration = Duration::from_millis(60);
+/// 완료 알림이 칸 머리·완료 점을 한 번 밝혔다 걷히는 시간.
+pub(crate) const NOTIFY_FLASH: Duration = Duration::from_millis(1800);
+/// 계정이 바뀐 순간 계정 칩 둘레가 반짝이는 시간. 「무슨 일이 있었다」만 알리면 되어 짧다.
+pub(crate) const ACCOUNT_FLASH: Duration = Duration::from_millis(900);
+/// 테마 전환의 옛 배경이 픽셀 블록으로 걷히는 시간 — 무엇이 바뀌었는지 읽을 만큼만.
+pub(crate) const THEME_MELT: Duration = Duration::from_millis(340);
+/// 칸에 학생 배너가 걸어 들어오는 시간.
+pub(crate) const STUDENT_ENTRANCE: Duration = Duration::from_millis(1350);
 /// OS 동작 줄이기를 다시 읽는 간격.
 const REDUCED_REREAD: Duration = Duration::from_secs(2);
 
@@ -54,10 +72,6 @@ pub(crate) fn reduced() -> bool {
 
 /// 사이드바를 여닫을 때 칸 묶음이 미끄러지는 시간.
 pub(crate) const SLIDE: Duration = Duration::from_millis(280);
-/// 줄·배치도 칸·방 카드 높이가 새 자리로 가라앉는 시간.
-pub(crate) const SETTLE: Duration = Duration::from_millis(300);
-/// 나타나고 사라지는 흐림의 시간.
-pub(crate) const FADE: Duration = Duration::from_millis(150);
 /// 앱을 켠 직후 처음 보는 것은 원래 있던 것이다 — 이 사이에 처음 본 열쇠는 떠오르지 않는다.
 const PRIME: Duration = Duration::from_millis(600);
 /// 이만큼 안 보인 열쇠는 잊는다. 다시 보이면 새로 생긴 것으로 친다.
@@ -162,12 +176,16 @@ impl Glide {
     }
 
     fn value(g: &Glider, now: Instant) -> [f32; 4] {
-        let t = progress(now, g.start, SETTLE);
-        if t >= 1.0 {
+        let e = spring_since(g.start, now, RESPONSE_ROW);
+        if e >= 1.0 {
             return g.to;
         }
-        let e = ease_out(t, 3);
         std::array::from_fn(|i| g.from[i] + (g.to[i] - g.from[i]) * e)
+    }
+
+    /// 새로 생긴 열쇠가 떠오른 정도 — 자리가 거의 난 뒤(`ROW_FADE_DELAY`)부터 `ROW_FADE` 동안.
+    fn risen(g: &Glider, now: Instant) -> f32 {
+        smooth(progress(now, g.born + ROW_FADE_DELAY, ROW_FADE))
     }
 
     /// `key` 가 지금 서 있을 자리. 목표가 바뀌면 지금 자리에서 새 목표로 간다.
@@ -184,7 +202,9 @@ impl Glide {
                 if g.to != target {
                     g.from = if snap { target } else { Self::value(g, now) };
                     g.to = target;
-                    g.start = now;
+                    // 장면 밖(누름 판정)에서 먼저 물으면 장면 시각이 낡았을 수 있다 — 앱이 멈췄다 돌아오면 이미 끝난
+                    // 움직임이 된다. 시작은 지금보다 앞서지 않는다.
+                    g.start = Instant::now().max(now);
                 }
                 Self::value(g, now)
             }
@@ -193,13 +213,18 @@ impl Glide {
                     from: target,
                     to: target,
                     start: now,
-                    born: now,
+                    born: Instant::now().max(now),
                     fresh: primed && !still,
                     seen: now,
                 });
                 target
             }
         }
+    }
+
+    /// 사라진 것을 잊는다 — 닫힌 칸 번호는 곧 다시 쓰여, 기억해 두면 새 줄이 옛 자리에서 미끄러지고 떠오르지 않는다.
+    pub(crate) fn forget(&self, key: &str) {
+        self.items.borrow_mut().remove(key);
     }
 
     /// 한 값만 가라앉힌다 — 높이처럼 숫자 하나인 것.
@@ -226,7 +251,7 @@ impl Glide {
     /// 새로 생긴 열쇠는 흐림에서 떠오른다 — 0..1. 원래 있던 것은 1.
     pub(crate) fn appear(&self, key: &str) -> f32 {
         match self.items.borrow().get(key) {
-            Some(g) if g.fresh => smooth(progress(self.now(), g.born, FADE)),
+            Some(g) if g.fresh => Self::risen(g, self.now()),
             _ => 1.0,
         }
     }
@@ -235,8 +260,50 @@ impl Glide {
     pub(crate) fn moving(&self) -> bool {
         let now = self.now();
         self.items.borrow().values().any(|g| {
-            (g.from != g.to && progress(now, g.start, SETTLE) < 1.0) || (g.fresh && progress(now, g.born, FADE) < 1.0)
+            (g.from != g.to && spring_since(g.start, now, RESPONSE_ROW) < 1.0) || (g.fresh && Self::risen(g, now) < 1.0)
         })
+    }
+}
+
+type Rect = (f32, f32, f32, f32);
+
+/// 빠지는 줄 — 사라진 줄을 마지막 자리·모양 그대로 `ROW_FADE` 동안 흐리며 남긴다. 남은 줄은 그사이
+/// `Glide` 로 빈자리를 메운다. 줄의 내용(칸 이름·상태)은 칸이 닫히면 같이 사라지므로 지난 장면 것을 쥔다.
+pub(crate) struct Leaving<T> {
+    last: Vec<(usize, String, Rect, T)>,
+    gone: Vec<(Instant, usize, String, Rect, T)>,
+    rooms: usize,
+}
+
+impl<T> Default for Leaving<T> {
+    fn default() -> Self {
+        Leaving { last: Vec::new(), gone: Vec::new(), rooms: 0 }
+    }
+}
+
+impl<T: Clone> Leaving<T> {
+    /// 이 장면의 줄을 보고, 흐려지는 중인 빠진 줄을 보이는 정도와 함께 돌려준다. 방 수가 바뀌었거나(방 번호가
+    /// 밀린다) `open(방)` 이 거짓인 방(접힘·목록 아님·사이드바 닫힘)의 줄은 흐리지 않고 바로 뺀다.
+    pub(crate) fn pass(&mut self, now: Instant, still: bool, rooms: usize, rows: &[(usize, String, Rect)], infos: &[T],
+        open: impl Fn(usize) -> bool) -> Vec<(usize, String, Rect, T, f32)> {
+        let here = |id: &str| rows.iter().any(|(_, r, _)| r == id);
+        if !still && self.rooms == rooms {
+            for (wi, id, rect, info) in self.last.drain(..) {
+                if !here(&id) && open(wi) {
+                    self.gone.push((now, wi, id, rect, info));
+                }
+            }
+        }
+        self.rooms = rooms;
+        self.gone.retain(|(at, _, id, ..)| !here(id) && progress(now, *at, ROW_FADE) < 1.0 && !still);
+        self.last = rows.iter().zip(infos).map(|((wi, id, rect), info)| (*wi, id.clone(), *rect, info.clone())).collect();
+        self.gone.iter()
+            .map(|(at, wi, id, rect, info)| (*wi, id.clone(), *rect, info.clone(), 1.0 - smooth(progress(now, *at, ROW_FADE))))
+            .collect()
+    }
+
+    pub(crate) fn fading(&self) -> bool {
+        !self.gone.is_empty()
     }
 }
 
@@ -322,11 +389,44 @@ mod tests {
         g.frame(ms(t0, 2000), false);
         g.at("new", [0.0; 4]);
         assert_eq!(g.appear("new"), 0.0);
-        g.frame(ms(t0, 2075), false);
+        // Rex 실측: 자리가 나는 동안(약 130ms)은 비어 있다가 60ms 동안 떠오른다.
+        g.frame(ms(t0, 2120), false);
+        assert_eq!(g.appear("new"), 0.0);
+        g.frame(ms(t0, 2160), false);
         let half = g.appear("new");
         assert!(half > 0.3 && half < 0.7, "{half}");
-        g.frame(ms(t0, 2150), false);
+        assert!(g.moving());
+        g.frame(ms(t0, 2190), false);
         assert_eq!(g.appear("new"), 1.0);
+        // 잊은 열쇠가 같은 이름으로 다시 오면 새로 생긴 것이다.
+        g.forget("new");
+        g.frame(ms(t0, 2300), false);
+        g.at("new", [0.0; 4]);
+        assert_eq!(g.appear("new"), 0.0);
+    }
+
+    #[test]
+    fn a_removed_row_fades_where_it_stood_and_then_goes() {
+        let t0 = Instant::now();
+        let mut l: Leaving<&str> = Leaving::default();
+        let rect = (0.0, 30.0, 200.0, 30.0);
+        let rows = vec![(0, "%1".to_string(), (0.0, 0.0, 200.0, 30.0)), (0, "%2".to_string(), rect)];
+        assert!(l.pass(t0, false, 1, &rows, &["a", "b"], |_| true).is_empty());
+        let after = vec![rows[0].clone()];
+        let gone = l.pass(t0, false, 1, &after, &["a"], |_| true);
+        assert_eq!(gone.len(), 1);
+        assert_eq!((gone[0].1.as_str(), gone[0].2, gone[0].3, gone[0].4), ("%2", rect, "b", 1.0));
+        let mid = l.pass(ms(t0, 30), false, 1, &after, &["a"], |_| true);
+        assert!(mid[0].4 > 0.2 && mid[0].4 < 0.8, "{}", mid[0].4);
+        assert!(l.pass(ms(t0, 60), false, 1, &after, &["a"], |_| true).is_empty());
+        assert!(!l.fading());
+        // 접힌 방·방 수가 바뀐 장면·동작 줄이기에서는 바로 뺀다.
+        l.pass(ms(t0, 100), false, 1, &rows, &["a", "b"], |_| true);
+        assert!(l.pass(ms(t0, 110), false, 1, &after, &["a"], |_| false).is_empty());
+        l.pass(ms(t0, 120), false, 1, &rows, &["a", "b"], |_| true);
+        assert!(l.pass(ms(t0, 130), false, 2, &after, &["a"], |_| true).is_empty());
+        l.pass(ms(t0, 140), false, 2, &rows, &["a", "b"], |_| true);
+        assert!(l.pass(ms(t0, 150), true, 2, &after, &["a"], |_| true).is_empty());
     }
 
     #[test]

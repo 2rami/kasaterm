@@ -63,6 +63,16 @@ fn terminal_preedit_for_active<'a>(
     }
 }
 
+thread_local! {
+    /// 빠지는 사이드바 줄 — 칸이 닫히면 그 줄의 내용도 사라지므로 지난 장면의 줄을 쥔다.
+    static SIDEBAR_LEAVING: std::cell::RefCell<crate::motion::Leaving<SidebarRowInfo>> = Default::default();
+}
+
+/// 빠지는 사이드바 줄이 아직 흐려지는 중인가 — 그동안 장면을 부른다.
+pub(crate) fn sidebar_rows_fading() -> bool {
+    SIDEBAR_LEAVING.with(|l| l.borrow().fading())
+}
+
 /// 펼친 방의 pane 줄 하나를 그리는 데 필요한 것 전부 — 페인트 루프가 `g`
 /// (=&mut self.gpu) 를 잡고 있어 `self` 를 다시 읽을 수 없으므로 미리 뜬 스냅샷이다.
 /// 튜플로 두다 필드가 여섯이 되면서 `.3`/`.4` 가 무엇인지 호출부에서 안 읽혀 이름을 달았다.
@@ -79,6 +89,7 @@ struct TabPeek {
     active: bool,
 }
 
+#[derive(Clone)]
 struct SidebarRowInfo {
     /// 목록 줄(두 줄)의 글 — 세션 이름과 차례. 둘째 줄 띠·시간은 아래 칸들에서 온다.
     student: crate::sidebar_pulse::RowStudent,
@@ -990,7 +1001,7 @@ impl App {
         ) = {
             let ws = self.ws.lock().unwrap();
             let active_id = ws.active_pane.clone();
-            let leaves: Vec<_> = self.effective_leaf_rects(&ws).into_iter()
+            let leaves: Vec<_> = self.moving_leaf_rects(&ws).into_iter()
                 .map(|(id, card)| (id, self.slid_card(card))).collect();
             let is_split = leaves.len() > 1;
             let mut slots = Vec::new();
@@ -1432,7 +1443,12 @@ impl App {
                 effects.cursor_owner.clone_from(&active_surface);
                 effects.cursor_grid = grid;
             }
-            overlay.cursor_draw_col = effects.cursor.position(overlay.cursor_row, overlay.cursor_col, now);
+            overlay.cursor_draw_col = if crate::motion::reduced() {
+                effects.cursor.reset();
+                f32::from(overlay.cursor_col)
+            } else {
+                effects.cursor.position(overlay.cursor_row, overlay.cursor_col, now)
+            };
         } else {
             effects.cursor.reset();
         }
@@ -1956,6 +1972,14 @@ impl App {
         };
         let (mut sb_row_info, mut sb_mini_info, mut sb_undock_info) = (sb_row_info, sb_mini_info, sb_undock_info);
         settle(&mut sb_row_info, &sb_rows, "row");
+        // 빠진 줄은 제자리에서 잠깐 흐려지며 남는다 — 남은 줄은 그사이 빈자리를 메운다. 그림만 남고 눌리지 않는다.
+        let sb_row_leaving = SIDEBAR_LEAVING.with(|l| l.borrow_mut().pass(
+            self.info.navigation.glide.now(), crate::motion::reduced(), self.windows.len(), &sb_rows, &sb_row_info,
+            |wi| sidebar_shown && !self.tabs_on_top && !self.collapsed_windows.contains(&wi) && self.room_body_is_list(wi),
+        ));
+        for (_, id, ..) in &sb_row_leaving {
+            self.info.navigation.glide.forget(&format!("row:{id}"));
+        }
         settle(&mut sb_mini_info, &sb_mini, "mini");
         settle(&mut sb_undock_info, &sb_undock, "");
         // 펼친 방에서 그 방의 알림·대기를 **줄이 이미 말하고 있는가**. 말하고 있으면
@@ -3223,6 +3247,15 @@ impl App {
                         closes: &sb_closes,
                     },
                 );
+                let (sb_rows, sb_row_info) = {
+                    let (mut rows, mut infos) = (sb_rows.clone(), sb_row_info);
+                    for (wi, id, rect, mut info, alpha) in sb_row_leaving {
+                        info.fade *= alpha;
+                        rows.push((wi, id, rect));
+                        infos.push(info);
+                    }
+                    (rows, infos)
+                };
                 let panes = sidebar::Panes {
                     custom_indicators,
                     rows: &sb_rows,
@@ -4246,7 +4279,7 @@ impl App {
                     {
                         let mut col = theme::attention();
                         // 사람이 이 방을 보러 왔으면 테두리는 그대로 두고 깜빡임만 멈춘다.
-                        col[3] = if self.blink_quiet.contains(fid) {
+                        col[3] = if self.blink_quiet.contains(fid) || crate::motion::reduced() {
                             0xd0
                         } else {
                             (90.0 + 165.0 * breathe(anim_phase, 1.1)) as u8
@@ -4883,8 +4916,8 @@ impl App {
             // 테마 전환 — 옛 배경색이 픽셀 블록으로 부서지며 걷힌다. 맨 위 층이라
             // 화면 전체(터미널·크롬·모달)를 한 장으로 덮는다.
             if let Some((at, old_bg)) = self.theme_fx {
-                let t = at.elapsed().as_secs_f32() / THEME_FX_SECS;
-                if t >= 1.0 {
+                let t = at.elapsed().as_secs_f32() / crate::motion::THEME_MELT.as_secs_f32();
+                if t >= 1.0 || crate::motion::reduced() {
                     self.theme_fx = None;
                 } else {
                     crate::layer::with(g, crate::layer::Layer::Transition, |g| {
@@ -5574,6 +5607,7 @@ impl App {
         self.info.navigation.glide.frame(now, crate::motion::reduced());
         self.info.navigation.glide.hold(self.sidebar_resize.is_some() || self.info.navigation.room_cards.resizing());
         self.settle_sidebar_slide(now);
+        self.settle_pane_motion(now);
         self.probe_pane_labels();
         if self.tmux.is_none() && self.sync_split_headers() {
             let (cols, rows) = self.window_cells();
@@ -5680,6 +5714,8 @@ impl App {
             // 계정 전환 반짝임 — 펌프가 깨워도 여기 사유가 없으면 GPU 패스를 건너뛰어
             // 커서 blink(530ms)에나 얹혀 그려진다(혜성이 순간이동으로 보이던 그 함정).
             || self.account_flash_factor().is_some()
+            // 사이드바 줄·칸이 가라앉는 중 — `chrome_dirty` 를 안 세우는 움직임도 장면마다 넘어가야 곡선이 계단으로 안 보인다.
+            || self.motion_running()
             || banner_animating
             || walk_animating
             || crate::sprites::chrome_due()
