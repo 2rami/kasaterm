@@ -1,5 +1,5 @@
 //! 칸에서 도는 프로그램의 아이콘 — 사이드바 목록 줄·배치도 칸에서 터미널 아이콘이 서던 자리와 칸 머리 탭 띠의 탭마다
-//! (`docs/design.md` 「사이드바 현황 목록」·「칸 머리 탭 띠」).
+//! (`docs/design.md` 「사이드바 현황 목록」·「칸 머리 탭 띠」). 탭 띠는 그 앞에 캐릭터 얼굴·하네스 로고를 먼저 본다(`TabMark`).
 //!
 //! 낱말 판정과 스친 명령 거르기는 `kasa_pty::PtySession::foreground_program` 이 한다. 여기서는 `refresh_pane_activity`
 //! 틱(300ms)에 탭마다 한 번 물어 표에 둔다 — 그리기는 이 표만 읽어 칸이 늘어도 프레임마다 프로세스를 묻지 않는다.
@@ -49,30 +49,67 @@ impl App {
         program_icon(self.pane_programs.get(tab_pid).copied())
     }
 
-    /// 칸 머리 탭 띠의 탭마다 아이콘 — 사이드바 줄이 보이는 탭에 다는 것과 같은 표를 탭마다 쓴다.
-    pub(crate) fn pane_tab_icons(&self, outer: &str, pane: &PaneState) -> Vec<&'static str> {
+    /// 칸 머리 탭 띠·탭 목록의 탭마다 표 — 사이드바 줄이 보이는 탭에 다는 것과 같은 사슬을 탭마다 쓴다.
+    pub(crate) fn pane_tab_marks(&self, ws: &Workspace, outer: &str, pane: &PaneState) -> Vec<TabMark> {
         pane.tabs
             .iter()
-            .map(|tab| match &tab.content {
-                PaneContent::Web(_) => "globe",
-                PaneContent::Screen(_) => "monitor",
-                PaneContent::Image(_) => "image",
-                PaneContent::Markdown(_) => "file-text",
-                PaneContent::SharedRooms => "shared-rooms",
-                PaneContent::Terminal(_) => self.tab_program_icon(tab.pid.as_deref().unwrap_or(outer)),
+            .map(|tab| {
+                let kind = |icon| TabMark { icon, ..TabMark::default() };
+                match &tab.content {
+                    PaneContent::Web(_) => kind("globe"),
+                    PaneContent::Screen(_) => kind("monitor"),
+                    PaneContent::Image(_) => kind("image"),
+                    PaneContent::Markdown(_) => kind("file-text"),
+                    PaneContent::SharedRooms => kind("shared-rooms"),
+                    PaneContent::Terminal(_) => {
+                        let pid = tab.pid.as_deref().unwrap_or(outer);
+                        TabMark {
+                            icon: self.tab_program_icon(pid),
+                            who: self.display_tab_char(ws, pid),
+                            harness: self.tab_harness(pid),
+                            tab: pid.to_string(),
+                        }
+                    }
+                }
             })
             .collect()
     }
+
+    /// 탭에서 도는 하네스(claude·codex·agy…). 거울 칸은 원본이 `/term/panes` 에 실은 값 — 이쪽 PTY 는 원본에 붙은
+    /// 통로라 하네스가 안 보인다.
+    pub(crate) fn tab_harness(&self, tab: &str) -> String {
+        if let Some(kind) = self.pty.get(tab).and_then(|s| s.active_agent()) {
+            return kind.as_str().to_string();
+        }
+        kasa_remote::remote::remote_info(tab)
+            .and_then(|info| mirrored_row(info, |row| row.get("harness").and_then(serde_json::Value::as_str).map(str::to_string)))
+            .unwrap_or_default()
+    }
+}
+
+/// 탭 하나가 아이콘 자리에 다는 것. 그리는 쪽은 캐릭터 얼굴 → 하네스 로고 → 아이콘 차례로 고른다
+/// (`render::draw_tab_mark`, docs/design.md 「칸 머리 탭 띠」).
+#[derive(Clone, Default)]
+pub(crate) struct TabMark {
+    pub icon: &'static str,
+    pub who: Option<String>,
+    pub harness: String,
+    /// 탭 PTY 번호 — 같은 하네스 로고 칸끼리 순번색을 가르는 키. 사이드바 줄과 같은 키라 같은 탭은 같은 색이다.
+    pub tab: String,
 }
 
 /// 거울 칸의 프로세스는 원본 기기에 있다 — 원본이 `/term/panes` 에 실은 낱말을 쓴다.
 fn mirrored_program(info: kasa_remote::remote::RemoteInfo) -> Option<&'static str> {
+    mirrored_row(info, row_program)
+}
+
+fn mirrored_row<T>(info: kasa_remote::remote::RemoteInfo, read: impl Fn(&serde_json::Value) -> Option<T>) -> Option<T> {
     let label = if info.label.is_empty() {
         kasa_device::machines::label_for_base(&info.base)?
     } else {
         info.label
     };
-    kasa_device::machines::with_cached_pane_identity(&label, &info.remote_id, row_program).flatten()
+    kasa_device::machines::with_cached_pane_identity(&label, &info.remote_id, read).flatten()
 }
 
 /// 다른 기기 `/term/panes` 행의 프로그램 낱말. 이 판이 모르는 낱말은 버린다.

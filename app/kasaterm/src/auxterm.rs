@@ -536,7 +536,8 @@ impl App {
         // compose 는 슬롯을 본창 셀 크기(`self.cell`)로 놓는다 — 이 창의 셀 크기와의
         // 비율을 font_scale 로 넘겨야 얼굴·아이콘이 이 창의 글자 위에 앉는다.
         let font_scale = if cw > 0.0 && self.cell.w > 0.0 { cw / self.cell.w } else { 1.0 };
-        let (composition, student, (labels, icons), tab_state, tab_pid, cursor, cursor_color, alive) = {
+        let busy = self.pane_is_busy(&pane_id);
+        let (composition, student, (labels, marks), tab_state, tab_pid, cursor, cursor_color, alive) = {
             let ws = self.ws.lock().unwrap();
             let pane = ws.panes.get(&pane_id);
             let tab_pid = ws.active_tab_pid(&pane_id);
@@ -544,7 +545,7 @@ impl App {
             // OSC 날제목으로 돌아가거나 셸만 도는 pane 이 학생으로 보인다.
             let student = self.display_pane_char(&ws, &pane_id);
             let labels = pane
-                .map(|p| (self.pane_tab_labels(&ws, &pane_id, p), self.pane_tab_icons(&pane_id, p)))
+                .map(|p| (self.pane_tab_labels(&ws, &pane_id, p), self.pane_tab_marks(&ws, &pane_id, p)))
                 .unwrap_or_default();
             let tab_state = pane
                 .map(|p| (p.active_tab, p.tab_first, p.tab_last_active))
@@ -673,7 +674,8 @@ impl App {
                 .map(|(i, _)| *i);
             let ctx = crate::render::TabStrip {
                 tabs: &labels,
-                icons: &icons,
+                marks: &marks,
+                busy,
                 label: &pane_id,
                 x: 0.0,
                 y: AUX_HEADER_H,

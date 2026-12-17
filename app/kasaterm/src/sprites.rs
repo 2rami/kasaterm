@@ -573,6 +573,11 @@ pub(crate) fn paint_theme_dissolve(g: &mut gpu::GpuRenderer, t: f32, old_bg: [u8
     }
 }
 
+/// 이 이름의 얼굴을 그릴 수 있나 — 그리기 전에 자리를 재야 하는 쪽(칸 머리 탭 띠)이 쓴다. 아래 그리기와 같은 관문이다.
+pub(crate) fn has_student_face(name: &str) -> bool {
+    theme::character_appearance() && theme::character_slug_any(name).is_some()
+}
+
 /// 캐릭터 이름 자리에 그 학생의 얼굴을 그린다 — 없는 캐릭터면 아무것도 안 그리고
 /// `false` 를 돌려 부르는 쪽이 색 점으로 되돌아가게 한다.
 ///

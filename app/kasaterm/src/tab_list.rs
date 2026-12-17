@@ -19,8 +19,10 @@ pub(crate) struct TabList {
 /// 목록에 그릴 탭들. 그리기 전에 잠금 안에서 뽑아 둔다.
 pub(crate) struct Items {
     pub labels: Vec<String>,
-    pub icons: Vec<&'static str>,
+    pub marks: Vec<crate::pane_program::TabMark>,
     pub active: usize,
+    /// 지금 탭이 일하는 중 — 띠와 같이 그 탭의 얼굴이 걷는다.
+    pub busy: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -54,21 +56,30 @@ fn inside(r: &Rect, (x, y): (f32, f32)) -> bool {
 /// 이름 폭에 맞춘 목록 폭 — 200~320.
 pub(crate) fn width(g: &mut gpu::GpuRenderer, items: &Items, font: f32) -> f32 {
     let widest = items.labels.iter().map(|l| g.measure_chrome_text(l, font, true)).fold(0.0, f32::max);
-    (widest + 12.0 + theme::ICON_SIZE + 8.0 + 12.0 + 8.0).clamp(200.0, 320.0)
+    (widest + 12.0 + lead(items) + 8.0 + 12.0 + 8.0).clamp(200.0, 320.0)
+}
+
+/// 표 열의 폭 — 얼굴이 하나라도 서면 모든 줄이 얼굴 폭을 비워 이름 시작이 줄마다 같다.
+fn lead(items: &Items) -> f32 {
+    items.marks.iter().map(|m| crate::render::tab_mark_size(Some(m), theme::ICON_SIZE)).fold(theme::ICON_SIZE, f32::max)
 }
 
 pub(crate) fn paint(g: &mut gpu::GpuRenderer, at: &Layout, items: &Items, font: f32, cursor: (f32, f32)) {
     let (px, py, pw, ph) = at.panel;
     round_rect(g, px, py, pw, ph, theme::radius_md(), theme::surface_active());
+    let lead = lead(items);
     for (i, r) in &at.rows {
         let (rx, ry, rw, rh) = *r;
         let active = *i == items.active;
         if inside(r, cursor) {
             hover_rect(g, rx, ry, rw, rh, theme::radius_sm());
         }
-        let icon = items.icons.get(*i).copied().unwrap_or("terminal");
-        g.queue_icon(icon, rx + 12.0, ry + (rh - theme::ICON_SIZE) / 2.0, theme::ICON_SIZE, theme::text_dim());
-        let text_x = rx + 12.0 + theme::ICON_SIZE + 8.0;
+        let mark = items.marks.get(*i);
+        let icon = mark.map_or("terminal", |m| m.icon);
+        let size = crate::render::tab_mark_size(mark, theme::ICON_SIZE);
+        let busy = items.busy && active;
+        crate::render::draw_tab_mark(g, mark, icon, rx + 12.0 + (lead - size) / 2.0, ry + rh / 2.0, theme::ICON_SIZE, busy, theme::text_dim());
+        let text_x = rx + 12.0 + lead + 8.0;
         let label = items.labels.get(*i).map(String::as_str).unwrap_or("");
         let fitted = crate::info::fit_text(g, label, (rx + rw - 12.0 - text_x).max(0.0), font, active);
         g.draw_text(
@@ -119,7 +130,8 @@ impl App {
         let pane = ws.panes.get(pane_id)?;
         let mut labels = self.pane_tab_labels(&ws, pane_id, pane);
         labels.resize(pane.tabs.len(), String::new());
-        Some(Items { labels, icons: self.pane_tab_icons(pane_id, pane), active: pane.active_tab })
+        let marks = self.pane_tab_marks(&ws, pane_id, pane);
+        Some(Items { labels, marks, active: pane.active_tab, busy: self.pane_is_busy(pane_id) })
     }
 
     pub(crate) fn tab_list_scroll(&self) -> Option<usize> {
@@ -202,6 +214,15 @@ mod tests {
         assert!(at.rows.iter().any(|(i, _)| *i == 50), "active tab scrolled out");
         let end = layout((100.0, 40.0, 40.0, 26.0), 240.0, 60, 0, Some(999), VIEW);
         assert_eq!(end.rows.last().map(|(i, _)| *i), Some(59));
+    }
+
+    #[test]
+    fn the_mark_column_widens_only_for_a_drawable_face() {
+        let mark = |who: Option<&str>| crate::pane_program::TabMark { icon: "terminal", who: who.map(str::to_string), ..Default::default() };
+        let items = |marks| Items { labels: Vec::new(), marks, active: 0, busy: false };
+        assert_eq!(lead(&items(vec![mark(None), mark(None)])), theme::ICON_SIZE);
+        // 이름만 있고 그릴 얼굴이 없는 학생(테마에 없음)은 로고·아이콘으로 서니 열을 넓히지 않는다.
+        assert_eq!(lead(&items(vec![mark(Some("테마에 없는 학생"))])), theme::ICON_SIZE);
     }
 
     #[test]

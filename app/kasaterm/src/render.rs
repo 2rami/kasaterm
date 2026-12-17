@@ -820,8 +820,8 @@ impl App {
             web_loading: bool,
             /// In-pane tab labels (empty = single-tab; header shows `label`).
             tabs: Vec<String>,
-            /// 탭마다 아이콘(`pane.tabs` 순서). `tabs` 가 비어도 보이는 탭 하나의 것이 담긴다.
-            tab_icons: Vec<&'static str>,
+            /// 탭마다 얼굴·로고·아이콘(`pane.tabs` 순서). `tabs` 가 비어도 보이는 탭 하나의 것이 담긴다.
+            tab_marks: Vec<crate::pane_program::TabMark>,
             /// Active tab index into `tabs`.
             active_tab: usize,
             /// Overflow windowing: first tab drawn (pane.tab_first snapshot).
@@ -1371,7 +1371,7 @@ impl App {
                         web_url: pane.web().map(|w| w.url.clone()),
                         web_loading,
                         tabs: self.pane_tab_labels(&ws, &id, pane),
-                        tab_icons: self.pane_tab_icons(&id, pane),
+                        tab_marks: self.pane_tab_marks(&ws, &id, pane),
                         active_tab: pane.active_tab,
                         tab_first: pane.tab_first,
                         tab_last_active: pane.tab_last_active,
@@ -1899,7 +1899,7 @@ impl App {
                 SidebarRowInfo {
                     student,
                     who,
-                    agent: self.pty.get(&shown).and_then(|s| s.active_agent()).map(|k| k.as_str().to_string()).unwrap_or_default(),
+                    agent: self.tab_harness(&shown),
                     pane: shown,
                     label,
                     color: self.pane_state_color(id),
@@ -3700,7 +3700,8 @@ impl App {
                     g,
                     &TabStrip {
                         tabs: &h.tabs,
-                        icons: &h.tab_icons,
+                        marks: &h.tab_marks,
+                        busy: h.busy,
                         label: &h.label,
                         x: h.x,
                         y: h.y,
@@ -6334,8 +6335,10 @@ fn tab_glyph_color(icon: &str) -> [u8; 4] {
 
 pub(crate) struct TabStrip<'a> {
     pub tabs: &'a [String],
-    /// 탭마다 아이콘(`App::pane_tab_icons`). 모자라면 이름으로 고른다(`tab_icon_glyph`).
-    pub icons: &'a [&'static str],
+    /// 탭마다 얼굴·로고·아이콘(`App::pane_tab_marks`). 모자라면 이름으로 아이콘을 고른다(`tab_icon_glyph`).
+    pub marks: &'a [crate::pane_program::TabMark],
+    /// 이 칸의 보이는 탭이 일하는 중 — 그 탭의 얼굴은 걷고 로고는 움직인다. 뒤 탭은 상태를 모른다.
+    pub busy: bool,
     /// `tabs` 가 비었을 때 쓸 단일 탭 제목.
     pub label: &'a str,
     pub x: f32,
@@ -6378,6 +6381,40 @@ pub(crate) struct TabStripOut {
     pub more_rect: Option<(f32, f32, f32, f32)>,
     /// 활성 탭 accent 선 — 호출부가 pane 경계 위에 한 번 더 얹는다.
     pub accent: Option<(f32, f32, f32, [u8; 4])>,
+}
+
+/// 탭의 얼굴 상자. 아이콘 16 에 맞추면 얼굴이 안 읽혀 알약 26 안에 위아래 3 을 남기는 20 으로 둔다
+/// (docs/design.md 「칸 머리 탭 띠」). 사이드바 목록 줄 얼굴과 같은 크기다.
+pub(crate) const TAB_FACE: f32 = 20.0;
+
+/// 탭 표가 차지하는 폭 — 얼굴이 서면 얼굴 상자, 그 밖은 아이콘.
+pub(crate) fn tab_mark_size(mark: Option<&crate::pane_program::TabMark>, icon_size: f32) -> f32 {
+    if mark.and_then(|m| m.who.as_deref()).is_some_and(has_student_face) { TAB_FACE } else { icon_size }
+}
+
+/// 탭 표 하나를 `(x, 세로 가운데 cy)` 에 그린다. 사이드바 목록 줄과 같은 사슬이다 — 캐릭터 얼굴(일하면 걷는다) →
+/// 하네스 로고(일하면 움직인다) → 종류·프로그램 아이콘.
+pub(crate) fn draw_tab_mark(
+    g: &mut gpu::GpuRenderer,
+    mark: Option<&crate::pane_program::TabMark>,
+    icon: &'static str,
+    x: f32,
+    cy: f32,
+    icon_size: f32,
+    busy: bool,
+    icon_color: [u8; 4],
+) {
+    if let Some(who) = mark.and_then(|m| m.who.as_deref()).filter(|w| has_student_face(w)) {
+        let (y, phase) = (cy - TAB_FACE / 2.0, anim_phase_secs());
+        if (busy && draw_student_walk(g, who, x, y, TAB_FACE, phase)) || draw_student_face_anim(g, who, x, y, TAB_FACE, phase) {
+            return;
+        }
+    }
+    let y = cy - icon_size / 2.0;
+    if mark.is_some_and(|m| draw_harness_logo(g, &m.harness, &m.tab, LogoMotion::of(busy), x, y, icon_size)) {
+        return;
+    }
+    g.queue_icon(icon, x, y, icon_size, icon_color);
 }
 
 /// 넘친 탭 단추의 높이와 그 안 여백 — 탭 알약과 같은 줄에 앉는다(docs/design.md 「칸 머리 탭 띠」).
@@ -6482,7 +6519,8 @@ pub(crate) fn draw_pane_tabs(g: &mut gpu::GpuRenderer, c: &TabStrip) -> TabStrip
         // Reserve close-button space before measuring so hovering cannot shift the tab.
         let x_reserve = close_w + 8.0;
         let available = slot(vi).map_or(per_tab, |(_, width)| width);
-        let glyph_w = if available >= 64.0 { c.icon_size + 4.0 } else { 0.0 };
+        let mark = c.marks.get(i);
+        let glyph_w = if available >= 64.0 { tab_mark_size(mark, c.icon_size) + 4.0 } else { 0.0 };
         let budget = match slot(vi) {
             Some((_, sw)) => (sw - 12.0 - x_reserve - glyph_w).max(0.0),
             None => (per_tab - x_reserve - 14.0 - glyph_w).max(0.0),
@@ -6517,9 +6555,9 @@ pub(crate) fn draw_pane_tabs(g: &mut gpu::GpuRenderer, c: &TabStrip) -> TabStrip
             hover_rect(g, box_x, pill_y, tw, pill_h, theme::radius_sm());
         }
         if glyph_w > 0.0 {
-            let icon = c.icons.get(i).copied().unwrap_or_else(|| tab_icon_glyph(tab));
+            let icon = mark.map_or_else(|| tab_icon_glyph(tab), |m| m.icon);
             let col = if c.color_icons { theme::with_alpha(tab_glyph_color(icon), combine(0xFF)) } else { t_icon };
-            g.queue_icon(icon, tx, icon_y, c.icon_size, col);
+            draw_tab_mark(g, mark, icon, tx, c.y + PANE_HEADER_HEIGHT / 2.0, c.icon_size, c.busy && active, col);
         }
         let cx = g.draw_text(
             tx + glyph_w,
