@@ -34,6 +34,7 @@ import '../weather/card.dart';
 import '../weather/scene.dart';
 import 'conversation_view.dart';
 import 'palette.dart';
+import 'pane_actions.dart';
 import 'pane_info_sheet.dart';
 import 'settings_terminal.dart';
 import 'shell_blocks_view.dart';
@@ -654,37 +655,11 @@ class _TerminalScreenState extends State<TerminalScreen> {
     TermState.gone => '끝난 화면',
   };
 
-  /// 데스크톱의 × 와 같다 — 되살리기 대열에 남는다. 닫히면 허브로 돌아간다.
+  /// 데스크톱의 × 와 같다 — 허브 판과 같은 닫기 길(일 없는 셸은 묻지 않고, 닫은 뒤 되돌리기). 닫히면 허브로 돌아간다.
+  /// 확인창의 칸 줄을 눌러도 이 화면이 이미 그 칸이라 새로 띄우지 않는다.
   Future<void> _closePane(Pane pane) async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => ModalLook(
-        child: AlertDialog(
-          content: Text('${pane.displayName} 을(를) 닫을까?'),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('아니'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('닫기'),
-            ),
-          ],
-        ),
-      ),
-    );
-    if (ok != true || !mounted) return;
-    try {
-      await widget.server.closePane(pane.id, machine: pane.machine);
-    } on ServerException catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(e.message)));
-      return;
-    }
-    if (mounted) Navigator.of(context).pop();
+    final closed = await closePaneFlow(context, server: widget.server, pane: pane, onOpen: (_) {});
+    if (closed && mounted) Navigator.of(context).pop();
   }
 
   /// 대화 기록이 있는 창인가 — 셸·웹 셸엔 학생이 없어 격자만 있다.
