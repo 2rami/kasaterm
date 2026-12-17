@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 
-import '../contrast.dart';
 import '../hub_actions.dart';
 import '../hub_model.dart';
 import '../look.dart';
@@ -611,7 +610,6 @@ void _closedNotice(
             ? null
             : SnackBarAction(
                 label: '되돌리기',
-                textColor: _toastActionInk(messenger),
                 onPressed: () async {
                   try {
                     await HubActions(server).restore(restores);
@@ -627,17 +625,6 @@ void _closedNotice(
               ),
       ),
     );
-}
-
-/// 띠 위 단추 글자 — 테마 기본(`inversePrimary`)은 밝은 띠 위에서 거의 안 보였다. 띠 바탕과 4.5:1 을 맞춘다.
-Color _toastActionInk(ScaffoldMessengerState messenger) {
-  final theme = Theme.of(messenger.context);
-  final scheme = theme.colorScheme;
-  return enforceContrast(
-    scheme.primary,
-    theme.snackBarTheme.backgroundColor ?? scheme.inverseSurface,
-    4.5,
-  );
 }
 
 /// 새 방을 만드는 중인 기기(route, 기준 기기는 '') — 같은 기기에 두 번 눌러도 방은 하나다. 머리글 「+」가 이걸 보고
@@ -697,9 +684,6 @@ Future<void> newRoom(
             ? null
             : SnackBarAction(
                 label: '열기',
-                textColor: messenger == null
-                    ? null
-                    : _toastActionInk(messenger),
                 onPressed: () => onOpen != null
                     ? onOpen(made)
                     : _openPane(navigator, server, made),

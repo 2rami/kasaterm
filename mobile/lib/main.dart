@@ -6,6 +6,7 @@ import 'package:flutter/services.dart' show SystemUiOverlayStyle;
 
 import 'background_grace.dart';
 import 'connection.dart';
+import 'contrast.dart';
 import 'app_link.dart';
 import 'attachments.dart';
 import 'approvals.dart';
@@ -116,6 +117,11 @@ ThemeData buildThemeFrom({
     onSurfaceVariant: onSurfaceVariant,
     outline: outline,
     outlineVariant: outline,
+    // 스낵바 띠는 뒤집은 면이다. 비워 두면 단추 글자(inversePrimary)가 onPrimary 로 떨어져 다크의 밝은 띠 위 흰 글자가
+    // 묻혔다(2026-12-17). 띠 위 글자·단추는 띠와 4.5:1.
+    inverseSurface: onSurface,
+    onInverseSurface: enforceContrast(surface, onSurface, 4.5),
+    inversePrimary: enforceContrast(primary, onSurface, 4.5),
   );
   final base = ThemeData(brightness: brightness, fontFamily: 'Pretendard', useMaterial3: true).textTheme;
   TextStyle? t(TextStyle? s, double size, FontWeight w, [double? height]) =>
