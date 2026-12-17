@@ -194,6 +194,9 @@ mod macos_open;
 mod macos_notify;
 #[cfg(target_os = "macos")]
 mod macos_sparkle;
+// 맥 UI 의 AppKit 부품(메뉴·팝오버·확인·창 크롬·설정 창)과 그 공통 바탕.
+#[cfg(target_os = "macos")]
+mod macos_ui;
 // Windows 알림센터 토스트(클릭 → 그 pane)·작업표시줄 배지 — macos_notify·Dock 배지 자리.
 #[cfg(windows)]
 mod win_notify;
@@ -3792,6 +3795,9 @@ mod settings_action_privacy_tests {
 #[derive(Debug, Clone)]
 enum UserEvent {
     OpenSettings(Option<SettingsCat>, Option<SettingsAction>),
+    /// AppKit 부품의 동작·닫힘(`macos_ui::bus`).
+    #[cfg(target_os = "macos")]
+    MacUi(macos_ui::bus::Event),
     GitOpDone(Result<(), String>),
     SharedRooms(shared_rooms::Event),
     SharedLocal(shared_rooms::service::Event),
@@ -6872,6 +6878,8 @@ fn main() -> Result<(), Box<dyn Error>> {
     }
     let event_loop = builder.build()?;
     let proxy = event_loop.create_proxy();
+    #[cfg(target_os = "macos")]
+    macos_ui::boot(proxy.clone());
     terminal_permissions::install_clipboard(proxy.clone());
     let _ = notification_settings::prefs();
     #[cfg(target_os = "macos")]

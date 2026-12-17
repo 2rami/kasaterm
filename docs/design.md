@@ -95,7 +95,30 @@
 
 ### 공통 바탕 (`macos_ui/`)
 
-(바탕 담당이 채운다 — AppKit 뷰를 본창에 얹는 법, 이벤트를 winit 으로 넘기는 다리, 초점·IME 되돌리기, 색 연동, 창 서버 캡처 리그.)
+- **얹기** — `host::main_view(&Window)` 가 본창의 NSWindow 와 winit 이 그리는 NSView 를 준다. winit 뷰는 `isFlipped` 라 좌상단이 원점이고,
+  논리 px 가 그대로 뷰 좌표다. 앱 좌표(`cursor_px`·그리기 사각형, 논리 px ÷ ui_zoom)는 `App::mac_view_point`·`mac_view_rect` 로 바꾼다.
+  서브뷰는 `host::attach`·`detach`.
+- **이벤트 다리** — 타깃-액션·델리게이트는 AppKit 이 부르는 자리에 `&mut App` 이 없고 winit 처리기 안일 수도 있어 직접 처리하지 않는다.
+  `bus::target(Owner, tag)` 가 액션(`bus::action()` = `kasaFire:`)·`popoverDidClose:`·`windowWillClose:` 를 받아 `UserEvent::MacUi` 로
+  루프를 깨우고, `App::mac_ui_event` 가 `Owner` 로 갈라 각 부품 처리 함수로 넘긴다. 타깃이 아닌 자리(completion 블록)는 `bus::post`.
+  AppKit 은 타깃·델리게이트를 약하게 쥐므로 부품이 타깃을 들고 있어야 한다.
+- **실행 루프를 세우지 않는다** — 안쪽 실행 루프를 도는 AppKit 호출(`popUpMenu…`·`runModal`)을 winit 처리기 안에서 부르면 winit 이
+  처리기를 쥔 채라 끝날 때까지 출력·다시 그리기가 선다(2026-12-17 실측: 메뉴가 1.84초 열린 동안 0틱). 처리기 밖으로 넘긴다 —
+  메뉴는 `performSelector:afterDelay:0` 으로 실행 루프 꼭대기에서 열고(열린 동안 0.6~1.3초에 93~214틱, 출력이 계속 흐른다),
+  확인은 `runModal` 대신 시트(`beginSheetModalForWindow`)를 쓴다.
+- **초점** — 얹은 컨트롤(입력칸 등)을 누르면 first responder 가 그쪽으로 가고, 그 뷰를 거둬도 winit 뷰로 안 돌아와 창 자신이 남는다
+  (실측: 키가 터미널에 안 간다). 부품을 닫을 때 `focus::restore` 로 winit 뷰를 되돌린다 — 그러면 winit 의 NSTextInputContext 가
+  다시 잡혀 한글 입력기도 터미널로 돌아온다. 띄운 메뉴는 first responder 를 바꾸지 않는다. 조합 중에 부품으로 초점이 갔을 때
+  조합 글자가 어떻게 되는지는 실제 입력기로 확인하지 못했다(합성 키는 입력기를 거치지 않는다). 주 메뉴에는 새 단축키를 걸지 않는다 —
+  주 메뉴 키는 터미널 키보다 먼저 가로챈다(편집 메뉴 복사·붙여넣기 기록).
+- **색** — 밝기는 `theme::window_theme()` 하나를 따른다. 본창은 winit `set_theme` 이 aqua·darkAqua 를 걸고(팔레트 밝기가 바뀌면
+  `poll_claude_retheme` 이 다시 건다), 그 위 뷰·팝오버는 창 모습을 물려받는다. 따로 뜨는 창·메뉴는 `look::apply_window`·
+  `look::appearance()`, 강조색은 `look::accent()` 를 tint(`contentTintColor`·`bezelColor`)로만 준다. OS 밝기를 따로 묻지 않는다.
+- **검증 캡처** — GPU 캡처에는 AppKit 부품이 안 찍힌다. 검증 실행에서 `KASATERM_MACUI_CAPTURE_MS=<시작 기준 ms,…>`·
+  `KASATERM_MACUI_CAPTURE_DIR=<폴더>` 를 주면 이 프로세스의 화면 위 창 전부(메뉴·팝오버 창 포함)를 `screencapture -l` 로 창마다 찍고
+  창 서버 자리대로 한 장(`macui-<ms>.png`)에 겹친다. 따로 도는 스레드라 루프가 서도 찍힌다. `KASATERM_MACUI_CAPTURE_MENU_MS=250` 이면
+  메뉴가 열릴 때마다 그만큼 뒤에 `macui-menu-<번호>.png`. 리그 앱은 앞 앱이 아니어서 사람이 다른 앱을 만지면 띄운 메뉴가 곧 닫힌다
+  (0.6~1.9초) — 연 뒤 300ms 안에 찍는다.
 
 ### 메뉴·툴팁
 

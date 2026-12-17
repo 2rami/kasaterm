@@ -143,7 +143,20 @@ objc2-user-notifications = { version = "0.3", features = ["UNUserNotificationCen
 objc2-intents = { version = "0.3", default-features = false, features = ["std", "INPerson", "INPersonHandle", "INImage", "INIntent", "INIntentResponse", "INSendMessageIntent", "INOutgoingMessageType", "INInteraction", "INSpeakableString", "INSendMessageAttachment", "block2"] }
 # Dock tile badge (unread-notification count) via NSApplication.dockTile,
 # 그리고 창마다 NSWindow.tabbingMode 를 끄는 데 NSWindow/NSView 가 필요하다.
-objc2-app-kit = { workspace = true, features = ["NSApplication", "NSResponder", "NSDockTile", "NSWindow", "NSView", "NSGraphics", "NSImage", "NSImageRep", "NSBitmapImageRep", "NSColor", "NSColorSpace", "NSColorSampler", "NSEvent", "NSRunningApplication", "NSSound", "block2"] }
+objc2-app-kit = { workspace = true, features = [
+    "NSApplication", "NSResponder", "NSDockTile", "NSWindow", "NSView", "NSGraphics", "NSImage", "NSImageRep",
+    "NSBitmapImageRep", "NSColor", "NSColorSpace", "NSColorSampler", "NSEvent", "NSRunningApplication", "NSSound", "block2",
+    # 맥 UI 의 AppKit 부품(macos_ui/) — 메뉴·팝오버·확인·창 크롬·설정 창이 함께 쓴다.
+    "NSAccessibility", "NSAccessibilityProtocols", "NSActionCell", "NSAlert", "NSAnimationContext", "NSAppearance",
+    "NSAttributedString", "NSBox", "NSButton", "NSButtonCell", "NSCell", "NSClipView", "NSColorWell", "NSControl",
+    "NSFont", "NSFontDescriptor", "NSGlassEffectView", "NSImageView", "NSLayoutAnchor", "NSLayoutConstraint",
+    "NSMenu", "NSMenuItem", "NSOutlineView", "NSPanel", "NSPopUpButton", "NSPopUpButtonCell", "NSPopover",
+    "NSProgressIndicator", "NSScrollView", "NSSearchField", "NSSearchFieldCell", "NSSegmentedControl", "NSSlider",
+    "NSSplitView", "NSSplitViewController", "NSSplitViewItem", "NSStackView", "NSStepper", "NSStringDrawing",
+    "NSSwitch", "NSTableCellView", "NSTableColumn", "NSTableRowView", "NSTableView", "NSText", "NSTextField",
+    "NSTextFieldCell", "NSTextView", "NSToolbar", "NSToolbarItem", "NSTrackingArea", "NSTrackingSeparatorToolbarItem",
+    "NSUserInterfaceItemIdentification", "NSUserInterfaceLayout", "NSViewController", "NSVisualEffectView",
+] }
 # 웹 pane 스크린샷(web-shot) — WKWebView 자체 스냅샷이라 화면 녹화 권한이 필요 없다.
 # 버전은 wry 0.55 가 쓰는 것과 같아야 타입이 이어진다(WryWebView → WKWebView deref).
 objc2-web-kit = { version = "0.3", features = ["WKWebView", "WKSnapshotConfiguration", "block2", "objc2-app-kit"] }
@@ -155,7 +168,7 @@ objc2-core-media = { workspace = true, features = ["CMTime", "CMBase", "CMBlockB
 objc2-core-video = { workspace = true, features = ["CVBase", "CVBuffer", "CVImageBuffer", "CVPixelBuffer", "CVPixelBufferPool", "CVReturn"] }
 # 화면 도우미(KasatermScreen.app)를 로그인 항목으로 등록한다(screen_service.rs, macOS 13+).
 objc2-service-management = { workspace = true, features = ["SMAppService", "objc2", "objc2-foundation"] }
-objc2-core-graphics = { workspace = true, features = ["CGBitmapContext", "CGColorSpace", "CGContext", "CGImage"] }
+objc2-core-graphics = { workspace = true, features = ["CGBitmapContext", "CGColorSpace", "CGContext", "CGImage", "CGWindow"] }
 objc2-core-foundation = { workspace = true, features = ["CFCGTypes", "CFString", "CFArray", "CFDictionary", "CFNumber"] }
 # Sparkle.framework 를 런타임 dlopen 하기 위한 libc::dlopen/RTLD_NOW (macos_sparkle.rs).
 libc.workspace = true

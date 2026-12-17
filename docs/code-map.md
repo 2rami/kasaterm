@@ -60,6 +60,7 @@
 - `drag_transfer.rs` — 끌기 시작의 칸 신원·화면 열쇠 고정과 도착 방·기기 머리 경로, 방 카드째 옮기기, 즉시 진행 표시. `session_transfer.rs`는 기기·세션 재검사와 도착 방·대화 준비 확인을 맡는다.
 - `transfer_endpoints.rs` — 기기 간 스냅숏·방 선택·빈 셸 예약과 정체 검사. `transfer_endpoints/launch.rs`는 예약한 셸의 입력 세대·프롬프트를 대조해 한 번만 재개 명령을 보내고, 같은 대화의 실제 입력창을 기다린다. 입력창 판정은 `tell_delivery.rs`의 공통 판독을 사용한다.
 - `chrome.rs notify_desktop` — OS 알림 전송과 세션·동작 경로. 조작 안내도 이 경로를 사용하며 자체 토스트·배너 창은 없다. `CollabState.last_notice`는 소켓 작업의 오류 회신용이다.
+- `macos_ui/` — 맥 본창에 AppKit 부품을 얹는 공통 바탕(`docs/design.md` B 「공통 바탕」): `host`(본창 NSWindow·winit 뷰·좌표), `bus`(타깃-액션 → `UserEvent::MacUi` → `App::mac_ui_event`), `focus`(초점 되돌리기), `look`(NSAppearance·tint), `capture`(창 서버 캡처 리그), `menu`·`menus`(메뉴 기술 → NSMenu, 항목별 할 일).
 - `win_notify.rs` — Windows 알림센터 토스트(HKCU AUMID 등록·COM 활성화기 → `UserEvent::NotifyFocus`)와 작업표시줄 배지(`set_taskbar_badge`). `chrome::notify_desktop` 이 OS 토스트로 보내고, OS가 막으면 자체 배너로 우회하지 않는다.
 - `account_brand.rs` — 실제 이메일 도메인으로 계정의 Gmail·NAVER·Sionic 표지를 고르는 공통 판정과 네이티브 그리기. 설정·계정 팝오버·상태줄이 같은 폭과 자산을 쓴다.
 - `render/status_bar/accounts.rs` — 제공된 사용량 창만 폭에 맞춰 표시하는 계정 칩. `statusbar/devices.rs`는 기기 연결·버전·업데이트 판과 기기마다 지금 Claude 계정·막힌 사유 줄(`device_accounts.rs`가 그 기기 `/settings/values` 계정 칸을 팝오버가 열린 동안만 읽는다), `statusbar/usage.rs`는 실행별 사용량 상세, `statusbar/notes.rs`는 폰 종과 같은 학생 쪽지 판(이 기기와 붙은 기기의 안 읽은 것 · 읽음·지움은 쪽지가 사는 기기에)을 그린다.

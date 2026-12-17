@@ -1101,6 +1101,11 @@ impl ApplicationHandler<UserEvent> for App {
                 return;
             }
             #[cfg(target_os = "macos")]
+            UserEvent::MacUi(event) => {
+                self.mac_ui_event(event.clone(), event_loop);
+                return;
+            }
+            #[cfg(target_os = "macos")]
             UserEvent::ReopenMainWindow => {
                 if self.window.as_ref().is_some_and(|w| {
                     w.is_visible() != Some(true) || w.is_minimized() == Some(true)
