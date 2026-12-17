@@ -12,7 +12,7 @@ import subprocess
 import sys
 import time
 
-from tools.release import fastpatch, plan_sweep, policy, symbols
+from tools.release import fastpatch, plan_sweep, policy, symbols, target_sweep
 from tools.release.backend import RealBackend
 from tools.release.common import Refused, sha256_file, validate_channel_manifest
 from tools.release.proc import Http, Runner
@@ -576,6 +576,9 @@ def main(argv=None):
                 swept = plan_sweep.sweep_quietly(args.state_dir)
                 if swept:
                     result = {**result, "plans": swept}
+                trimmed = target_sweep.sweep_quietly(args.state_dir)
+                if trimmed:
+                    result = {**result, "target": trimmed}
         print(json.dumps(result, ensure_ascii=False))
         return 0
     except Locked:

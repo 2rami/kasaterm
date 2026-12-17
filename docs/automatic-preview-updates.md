@@ -116,6 +116,12 @@ controller 는 게시 job 만 실패하고 표식이 `KASATERM_APPCAST_CAS_EXHAU
 가리키는 계획은 두고 나머지의 `work/` 를 지운다 — 워크트리는 checkout 에서 `git worktree remove` 로 떼고 `prune` 한다.
 `plan.json`·`state.json` 은 남긴다. 실패해도 그 tick 의 결과는 그대로다(`symbols` 와 같은 꼴).
 
+tick 들이 같이 쓰는 `<상태폴더>/target` 도 판마다 워크스페이스 버전이 올라 우리 크레이트가 새 해시로 다시 구워지면서
+옛 해시가 하루 2GB 남짓씩 쌓였다(2026-12-17, 11GB). 그 볼륨은 읽어도 atime 이 안 바뀌어 「마지막으로 쓴 때」를 볼 수 없으므로,
+tick 끝에 `target_sweep.py` 가 워크스페이스 크레이트 가운데 target 의 가장 새 산출물보다 하루 넘게 먼저 만든 해시만
+`.fingerprint`·`deps`·`build`·`examples` 에서 지운다. 바깥 크레이트는 오래돼도 매 굽기에 쓰이므로 두고, 기준이 지금이 아니라서
+며칠 굽지 않아도 캐시가 비지 않는다. 멤버 이름은 `<상태폴더>/checkout/Cargo.toml` 에서 읽고, 못 읽으면 아무것도 안 지운다.
+
 ### 무엇을 굽나 — 등록된 커밋 그대로
 
 controller는 마지막 발행 뒤 main에 들어온 등록 커밋 가운데 가장 새 것을 **그 커밋 그대로** 굽는다. main 끝이 아니다.
@@ -271,6 +277,12 @@ controller 는 게시 job 만 실패하고 표식이 `KASATERM_APPCAST_CAS_EXHAU
 쌓였다(2026-11-13). tick 끝에 `plan_sweep.py` 가 최근 5개와 아직 안 끝난 요청(지금 굽는 것·`cancelled_plans` 포함)이
 가리키는 계획은 두고 나머지의 `work/` 를 지운다 — 워크트리는 checkout 에서 `git worktree remove` 로 떼고 `prune` 한다.
 `plan.json`·`state.json` 은 남긴다. 실패해도 그 tick 의 결과는 그대로다(`symbols` 와 같은 꼴).
+
+tick 들이 같이 쓰는 `<상태폴더>/target` 도 판마다 워크스페이스 버전이 올라 우리 크레이트가 새 해시로 다시 구워지면서
+옛 해시가 하루 2GB 남짓씩 쌓였다(2026-12-17, 11GB). 그 볼륨은 읽어도 atime 이 안 바뀌어 「마지막으로 쓴 때」를 볼 수 없으므로,
+tick 끝에 `target_sweep.py` 가 워크스페이스 크레이트 가운데 target 의 가장 새 산출물보다 하루 넘게 먼저 만든 해시만
+`.fingerprint`·`deps`·`build`·`examples` 에서 지운다. 바깥 크레이트는 오래돼도 매 굽기에 쓰이므로 두고, 기준이 지금이 아니라서
+며칠 굽지 않아도 캐시가 비지 않는다. 멤버 이름은 `<상태폴더>/checkout/Cargo.toml` 에서 읽고, 못 읽으면 아무것도 안 지운다.
 
 ### 무엇을 굽나 — 등록된 커밋 그대로
 
