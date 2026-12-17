@@ -4619,7 +4619,17 @@ impl App {
                     }
                 }
             }
-            "focus-custom-accent" if crate::verification_run() => self.settings_apply(SettingsAction::FocusColor(SettingsInput::AccentHex)),
+            "automatic-update-toggle" if crate::verification_run() => {
+                self.render_settings_window();
+                let target = self.settings_scene.hits().iter()
+                    .find(|hit| matches!(hit.target, crate::native_settings::Target::Setting(
+                        SettingsAction::AppGeneral(crate::app_general::Change::AutomaticDownload(_)))))
+                    .map(|hit| hit.rect);
+                if let Some((x, y, w, h)) = target {
+                    self.native_settings_click(x + w * 0.5, y + h * 0.5);
+                }
+            }
+            "focus-custom-accent" if crate::verification_run() =>self.settings_apply(SettingsAction::FocusColor(SettingsInput::AccentHex)),
             "focus-statusbar-color" if crate::verification_run() => self.settings_apply(SettingsAction::FocusColor(SettingsInput::StatusbarHex("claude"))),
             "settings-search" if crate::verification_run() => {
                 self.settings_scene.query = "계정".into();

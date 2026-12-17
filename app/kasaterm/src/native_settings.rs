@@ -159,7 +159,7 @@ pub(crate) struct HomeAccountsView {
 
 #[derive(Clone, Default)]
 pub(crate) struct SettingsCache {
-    general_update: crate::version::UpdateSettings,
+    general_update: crate::version::UpdatePolicy,
     login_item: crate::app_general::LoginItem,
     preferred_agent: String,
     summon_mix: bool,
@@ -221,7 +221,7 @@ impl SettingsCache {
         self.agent_statusline = ["model", "usage", "cwd"].map(crate::agent_preferences::statusline_enabled);
         self.agent_statusline_customized = crate::agent_preferences::statusline_customized();
         let saved = socket::read_settings();
-        self.general_update = crate::version::UpdateSettings::read(&saved);
+        self.general_update = crate::version::UpdatePolicy::resolve(&saved);
         self.login_item = crate::app_general::login_status();
         self.refresh_palette_from(&saved);
         let roster = kasa_characters::character::characters_json();
@@ -915,7 +915,7 @@ fn take_paint_feedback() -> PaintFeedback {
 
 pub(crate) struct Snapshot {
     pub(crate) titlebar: f32,
-    general_update: crate::version::UpdateSettings,
+    general_update: crate::version::UpdatePolicy,
     login_item: crate::app_general::LoginItem,
     show_window_on_launch: bool,
     app_icon: crate::app_general::Icon,
@@ -2796,8 +2796,7 @@ fn action_refreshes_cache(action: &SettingsAction) -> bool {
     matches!(
         action,
         SettingsAction::UiLanguage(_)
-            | SettingsAction::AppGeneral(crate::app_general::Change::LoginItem(_)
-                | crate::app_general::Change::Channel(_) | crate::app_general::Change::AutomaticDownload(_))
+            | SettingsAction::AppGeneral(crate::app_general::Change::LoginItem(_) | crate::app_general::Change::AutomaticDownload(_))
             | SettingsAction::PreferredAgent(_)
             | SettingsAction::SummonMix(_)
             | SettingsAction::AgentPermission(_, _)
@@ -3062,7 +3061,7 @@ fn active_navigation_category(nav: &[SettingsCat], current: SettingsCat) -> Sett
 fn category_matches(cat: SettingsCat, query: &str) -> bool {
     let (title, _, detail) = category_meta(cat);
     let aliases = match cat {
-        SettingsCat::General => "시작 로그인할 때 로그인 항목 시작 프로그램 켤 때 창 띄우기 폴더 경로 cwd 파일 열기 저장 편집 판 버전 업데이트 채널 안정판 미리보기 자동 받기 새 판 앱 아이콘 Dock 메뉴 막대 general directory editor autosave version update channel stable preview download icon menu bar login startup show window",
+        SettingsCat::General => "시작 로그인할 때 로그인 항목 시작 프로그램 켤 때 창 띄우기 폴더 경로 cwd 파일 열기 저장 편집 판 버전 업데이트 자동 받기 새 판 앱 아이콘 Dock 메뉴 막대 general directory editor autosave version update automatic download icon menu bar login startup show window",
         SettingsCat::Terminal | SettingsCat::Shell => concat!(
             "터미널 글꼴 폰트 font 글자 크기 견본 고급 가변 굵기 합성 가짜 글자 간격 자간 줄 높이 줄간격 기울임 굵게 대체 글꼴 확장 팔레트 ANSI 테마 색 ",
             "typography line height letter spacing font style weight italic bold fallback palette text 합자 리거처 ligatures ",

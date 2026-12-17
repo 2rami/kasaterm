@@ -31,7 +31,7 @@ KasaTerm runs Claude Code, Codex and plain shells in split panes and shows what 
 
 ## Install
 
-The easiest way is [KasaLauncher](https://kasa.page/#launcher). It installs KasaTerm, keeps it updated, and lets you pick the stable or preview channel. Every release ships to both channels; preview only checks more often and can download updates on its own.
+The easiest way is [KasaLauncher](https://kasa.page/#launcher). It installs KasaTerm, keeps it updated, and lets you pick the stable or preview channel. Every release ships to both channels. To have the app check every hour and download updates on its own, turn on Settings → General → Download updates automatically.
 
 To install by hand, download the latest release from [Releases](https://github.com/2rami/kasaterm/releases/latest):
 

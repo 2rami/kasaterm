@@ -190,6 +190,8 @@ kasaterm-cli tell --raw "%N" "claude --resume <sid> --model '<model>' --effort '
   `KASATERM_AUTOCAPTURE_MAIN=1`을 추가하거나 격리 소켓에서 `surface.capture`를 부른다. macOS 신호등은 OS 창 캡처에서 확인한다.
   설정 창의 위치와 크기는 격리한 `KASATERM_WINDOW_FILE`의 `settings_window`에 저장된다. 격리 HTTP 소켓의
   `POST /settings/action`에 `{"action":"open-settings","id":"appearance"}`를 보낼 수도 있다. `open-character-settings`는 캐릭터 페이지를 연다.
+- `KASATERM_AUTOSETTINGS_ACTION=automatic-update-toggle` 은 「앱 일반」의 「업데이트 자동 받기」 줄을 클릭 판정 자리 가운데에서 누른다.
+  리그 `settings.json` 에서 `automatic_update_on_quit` 가 바뀌고 `update_channel` 이 지워졌는지 본다.
 - 접힌 묶음은
   `KASATERM_AUTOSETTINGS_DISCLOSE=appearance,…`, 내림은 `KASATERM_AUTOSETTINGS_SCROLL=<px>`, 칸마다 쪽을 넘기며 다 찍는 것은
   `KASATERM_AUTOSETTINGS_TOUR=<폴더>` 다.

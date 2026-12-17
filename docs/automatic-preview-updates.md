@@ -1,7 +1,8 @@
 # 개인 기기의 빠른 업데이트
 
-자동 줄이 내는 판은 preview 와 정식(stable)에 함께 나간다(아래 「정식 승격」). 두 채널의 피드는 같은 판을 가리키고, 채널이 가르는 것은
-확인 주기와 자동 받기뿐이다. 새 판이 있으면 두 OS 모두 앱 안 오른쪽 아래에 새 판 카드(`update_card.rs`: 찾음 → 받기 → 진행 막대 → 다시 켜기)가 선다. 참여 기기는 사람의 「내 기기」라 묻지 않고 받는다. 맥은 받은 판을 아무도 안 쓰고 끊길 일도 없을 때 저절로 다시 켜고 칸·세션을 복원한다. Windows 는 받아만 두고 [다시 켜기]와 관리자 확인(UAC)을 사람이 누른다(2026-11-20 사람이 골랐다).
+자동 줄이 내는 판은 preview 와 정식(stable)에 함께 나간다(아래 「정식 승격」). 두 채널의 피드는 같은 판을 가리키고, 앱 안 업데이터는
+모두 정식 피드를 본다. 기기마다 고르는 것은 확인 주기와 자동 받기를 함께 정하는 「업데이트 자동 받기」 하나다(아래 「처음 한 번: 받는 기기」).
+새 판이 있으면 두 OS 모두 앱 안 오른쪽 아래에 새 판 카드(`update_card.rs`: 찾음 → 받기 → 진행 막대 → 다시 켜기)가 선다. 자동 받기를 켠 기기는 사람의 「내 기기」라 묻지 않고 받는다. 맥은 받은 판을 아무도 안 쓰고 끊길 일도 없을 때 저절로 다시 켜고 칸·세션을 복원한다. Windows 는 받아만 두고 [다시 켜기]와 관리자 확인(UAC)을 사람이 누른다(2026-11-20 사람이 골랐다).
 
 > 바뀜(2026-12-17): 그 전에는 일반 사용자가 안정판만 받고 빠른 업데이트에 참여한 기기만 preview 피드를 봤다. 안정판은 판마다
 > 주인 승인 단추를 누르는 나쵸 단발 승인([fast-patch-release.md](fast-patch-release.md))으로만 나가 v0.2.1(2026-09-27)에 멈춰 있었다.
@@ -241,18 +242,31 @@ python3 -m tools.release.auto --state-dir /절대/상태폴더 observe
 
 ## 처음 한 번: 받는 기기
 
-채널을 고르지 않아도 정식으로 같은 판을 받는다. 아래 preview 참여는 확인 주기(한 시간)와 자동 받기·유휴 재시작을 더할 뿐 받는 판은 같다.
+앱 안 업데이터는 모두 정식 피드를 본다 — 맥 `https://update.kasa.page/kasaterm/stable/macos.xml`(못 읽으면 `https://2rami.github.io/kasaterm/appcast.xml`),
+Windows `https://update.kasa.page/kasaterm/stable/windows.xml`(못 읽으면 `https://2rami.github.io/kasaterm/appcast-win.xml`).
+기기마다 고르는 것은 「업데이트 자동 받기」 하나이고, 받는 판은 어느 쪽이든 같다.
 
-기기별 `settings.json`(Mac `~/.config/kasaterm/settings.json`, Windows `%USERPROFILE%\.config\kasaterm\settings.json`)에서
-다음 두 항목을 명시한다. 계정 공통 설정 동기화에는 포함하지 않는다. 앱은 켤 때 한 번 읽는다 — 바꾼 뒤 한 번 껐다 켠다.
+값은 기기별 `settings.json`(Mac `~/.config/kasaterm/settings.json`, Windows `%USERPROFILE%\.config\kasaterm\settings.json`)의
+`automatic_update_on_quit` 다. 계정 공통 설정 동기화에는 포함하지 않는다. 앱은 켤 때 한 번 읽는다 — 바꾼 뒤 한 번 껐다 켠다.
 
 ```json
-{"update_channel":"preview","automatic_update_on_quit":true}
+{"automatic_update_on_quit":true}
 ```
 
-「앱 일반」에서도 두 값을 고를 수 있다. `automatic_update_on_quit`는 미리보기 자동 받기 동의 값이다. `false`로 저장해도 채널이 `preview`면 그 피드를 확인하고 직접 받을 수 있다. 카사런처가 채널을 정한 경우 앱은 런처의 채널을 사용한다.
+- 켬: 켠 지 10초 뒤와 한 시간마다 확인하고, 찾은 판을 묻지 않고 받는다. 맥은 아무도 안 쓰고 끊길 일이 없으면 저절로 다시 켠다(아래).
+- 끔(기본): 맥은 Info.plist 의 하루 주기, Windows 는 켠 지 10초 뒤와 하루마다 확인한다. 받기·다시 켜기는 사람이 카드에서 누른다.
+- 「앱 일반」의 「업데이트 자동 받기」 토글이 이 값을 쓰고 `update_channel` 을 지운다. 끄면 지금 실행의 자동 받기·다시 켜기도 바로 멈춘다.
+- 옛 판이 남긴 `update_channel` 은 `"stable"` 일 때만 본다 — 안정판을 명시한 기기는 `automatic_update_on_quit` 가 `true` 여도 끈 것으로 읽는다.
+  두 키를 다 남긴 옛 preview 참여 기기(`"preview"` · `true`)는 그대로 켜져 있다.
+- 카사런처의 채널 선택(`KasaLauncher/channels.json`)은 앱 안 업데이터가 읽지 않는다.
 
-이 동작을 지원하는 앱을 처음 한 번 전달해야 한다. 이후 정식 설치본은 켠 지 10초 뒤와 한 시간마다 `https://2rami.github.io/kasaterm/appcast-preview.xml`을 확인한다(`checkForUpdatesInBackground`). 이 프로세스에서만 Sparkle 자동 확인·자동 받기를 꺼 두므로(`NSArgumentDomain`) 확인은 판을 찾기만 하고 받지 않는다.
+> 바뀜(2026-12-17): 그 전에는 `{"update_channel":"preview","automatic_update_on_quit":true}` 두 키가 모두 있어야 preview 피드(`appcast-preview.xml`)를
+> 한 시간마다 보고 스스로 받았다. `update_channel` 이 `preview` 면 자동 받기를 꺼도 preview 피드를 봤고, 카사런처가 채널을 정하면 앱은 런처의 채널을 따랐다.
+> 판이 두 채널에 같은 파일로 나가면서 채널 고르기를 걷고 토글 하나만 남겼다.
+
+이 동작을 지원하는 앱을 처음 한 번 전달해야 한다. 이후 자동 받기를 켠 정식 설치본은 켠 지 10초 뒤와 한 시간마다 정식 피드를 확인한다(`checkForUpdatesInBackground`).
+이 프로세스에서만 Sparkle 자동 확인·자동 받기를 꺼 두므로(`NSArgumentDomain`) Sparkle 의 확인은 판을 찾기만 하고 받지 않는다 — 받기는 앱이 카드에서 누른다.
+설치본의 부모 폴더에 쓸 수 없으면 자동 받기를 켜도 끈 것과 같은 수동 길로 둔다(그 전에는 업데이터를 아예 켜지 않았다).
 
 - 화면은 앱이 그린다 — `SPUStandardUpdaterController` 대신 `SPUUpdater` 에 앱의 사용자 드라이버(`KasatermUserDriver`, `macos_sparkle.rs`)를 넘긴다.
   Sparkle 이 부르는 단계(찾음·받는 중·푸는 중·준비됨·설치 중·최신·오류)가 새 판 카드로 서고, 카드의 단추가 쥐고 있던 Sparkle 의 답을
@@ -264,19 +278,18 @@ python3 -m tools.release.auto --state-dir /절대/상태폴더 observe
   보이고, 그때 주 단추는 「그래도 다시 켜기」가 된다 — 누르는 것이 확인이라 따로 OS 시트를 띄우지 않는다. 종료는 winit `exiting`을 지나 세션이 저장된다.
 - [나중에]는 카드를 걷는다. 받은 판은 Sparkle 설치기가 쥐고 있다가 다음 정상 종료 때 설치한다(다시 켜지는 않는다). 「업데이트 확인」을 누르면 받은 판을
   다시 받지 않고 「준비됐어요」로 다시 묻는다.
-- 참여 기기는 찾음 카드에서 앱이 스스로 [받기]를 누른다(판마다 한 번 — 받다 실패하면 같은 판을 되풀이해 받지 않는다).
+- 자동 받기를 켠 기기는 찾음 카드에서 앱이 스스로 [받기]를 누른다(판마다 한 번 — 받다 실패하면 같은 판을 되풀이해 받지 않는다).
   준비된 뒤에는 끊길 일이 없고 이 맥을 아무도 10분 넘게 안 만졌으면(`CGEventSourceSecondsSinceLastEventType`) 앱이 [다시 켜기]를 누른다.
   다시 켜기 직전 설정 파일 옆에 `update-relaunch` 표식을 두고, 다음 실행은 그 표식(15분 안)을 보면 「복원할까요」를 묻지 않고
   복원한다. 사람이 [다시 켜기]를 눌러도 같다. 맥 앱이 백그라운드에서 대기 중이면 업데이트 확인 시각과 유휴 만기에 스스로 깨어난다.
   자동 재시작 직전에 백그라운드 작업, 미답 질문, 세션 복원, 실행 중인 명령과 미저장 문서를 다시 확인한다.
-- 안정판도 같은 드라이버를 단다. 피드·확인 주기는 Info.plist 그대로다.
+- 자동 받기를 끈 기기도 같은 드라이버와 정식 피드를 쓴다. 확인 주기는 Info.plist 그대로다.
 
 ### Windows
 
-preview 피드를 아는 MSI 설치본(`C:\Program Files\kasaterm`)이 처음 한 번 있어야 한다. 그 전 판은 안정판 피드(`appcast-win.xml`)만
-보고, 그 피드는 preview 가 바꾸지 않는다 — 첫 preview MSI 는 그 판의 prerelease 에서 받아 사람이 설치한다.
+MSI 로 설치한 판(`C:\Program Files\kasaterm`)만 스스로 받는다. 휴대용 판은 업데이터가 없어 릴리스 페이지로 안내한다.
 
-- 확인은 켠 지 10초 뒤, 그 뒤 참여 기기는 한 시간·안정판은 하루마다다(맥과 같은 간격). 앱이 피드를 직접 읽어 판을 견주고, 새 판이면
+- 확인은 켠 지 10초 뒤, 그 뒤 자동 받기를 켠 기기는 한 시간·끈 기기는 하루마다다(맥과 같은 간격). 앱이 피드를 직접 읽어 판을 견주고, 새 판이면
   맥과 같은 새 판 카드를 세운다(`win_update.rs`). WinSparkle 은 걷었다 — 그 창은 OS 모양으로 고정이라 카드와 맞출 수 없었다.
 - [받기]는 `curl.exe` 로 `%LOCALAPPDATA%\kasaterm\updates\self\` 에 `.part` 로 받고, 크기와 EdDSA 서명(맥 Sparkle 과 같은 공개키)을 확인한 것만
   `.msi` 로 옮긴다. [건너뛰기]는 그 판을 설정 `update_notice_dismissed` 에 적어 더 새 판까지 다시 묻지 않는다(사람이 누른 확인은 다시 보인다).
@@ -293,9 +306,9 @@ preview 피드를 아는 MSI 설치본(`C:\Program Files\kasaterm`)이 처음 �
 
 최초 전달은 `python3 -m tools.release.bootstrap stage --app <설치본> --source <검증한 새 번들> --expected-machine <기기 id> --expected-sha256 <실행파일 SHA-256> --expected-version <버전>`으로 준비한다. 이 단계는 실행 중인 설치본을 바꾸지 않는다. 반환된 id를 `arm --plan <id> --python <Desktop 밖의 절대 Python 경로>`에 주면 전용 LaunchAgent가 프로세스 종료를 기다린다.
 
-기기 id·bundle id·실행파일명·버전·서명 팀·해시를 다시 확인하고 macOS 원자 교환으로 두 번들을 바꾼다. 이전 번들은 전용 backup으로 보존하며 앱을 강제 종료하거나 재실행하지 않는다. `status --plan <id>`로 설치 여부를 확인한다. 등록 응답이 불확실하면 새 helper를 중복 등록하지 않고, `rollback_required`는 원본과 신규 번들을 보존한 채 운영자가 확인한다. Kasaterm의 정상 종료 후에만 위 두 설정을 기존 설정에 병합한다. Viewer만 갱신할 때는 공통 설정을 바꾸지 않는다.
+기기 id·bundle id·실행파일명·버전·서명 팀·해시를 다시 확인하고 macOS 원자 교환으로 두 번들을 바꾼다. 이전 번들은 전용 backup으로 보존하며 앱을 강제 종료하거나 재실행하지 않는다. `status --plan <id>`로 설치 여부를 확인한다. 등록 응답이 불확실하면 새 helper를 중복 등록하지 않고, `rollback_required`는 원본과 신규 번들을 보존한 채 운영자가 확인한다. Kasaterm의 정상 종료 후에만 자동 받기 설정(`update_channel: "preview"` · `automatic_update_on_quit: true`)을 기존 설정에 병합한다. Viewer만 갱신할 때는 공통 설정을 바꾸지 않는다.
 
-preview 업데이터를 시작한 프로세스에서는 Sparkle이 설치를 전담한다. 새 판 카드·진행 막대·다시 켜기 확인을 바꿨으면 `docs/verify-app.md` 「업데이트 리그」로 실제 Sparkle 흐름을 돌려 본다. 로컬 dist 자기설치와 기존 원격 app-update 도우미를 함께 실행하지 않는다. 개발 실행·격리 검증·Lite는 이 자동 설치를 켜지 않는다. 기본 stable 사용자는 기존 업데이트 선택을 유지한다.
+자동 받기 업데이터를 시작한 프로세스에서는 Sparkle이 설치를 전담한다. 새 판 카드·진행 막대·다시 켜기 확인을 바꿨으면 `docs/verify-app.md` 「업데이트 리그」로 실제 Sparkle 흐름을 돌려 본다. 로컬 dist 자기설치와 기존 원격 app-update 도우미를 함께 실행하지 않는다. 개발 실행·격리 검증·Lite는 이 자동 설치를 켜지 않는다. 자동 받기를 끈 기기는 기존 업데이트 선택을 유지한다.
 
 ## 안정판 보호
 

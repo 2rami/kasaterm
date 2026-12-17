@@ -51,7 +51,7 @@ pub(crate) const LATER_INSTALLS: bool = cfg!(target_os = "macos");
 /// 쉴 때 저절로 다시 켜는가 — 맥만. Windows MSI 는 관리자 확인(UAC)을 사람이 눌러야 끝난다.
 pub(crate) const RELAUNCHES_ON_ITS_OWN: bool = cfg!(target_os = "macos");
 
-/// 미리보기 참여 기기(사람의 「내 기기」) — 새 판을 묻지 않고 받고, 맥은 쉴 때 다시 켠다. 켤 때 한 번 정한다.
+/// 「업데이트 자동 받기」를 켠 기기(사람의 「내 기기」) — 새 판을 묻지 않고 받고, 맥은 쉴 때 다시 켠다. 켤 때 한 번 정한다.
 static AUTOMATIC: AtomicBool = AtomicBool::new(false);
 
 pub(crate) fn set_automatic(on: bool) {

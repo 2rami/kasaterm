@@ -10,7 +10,6 @@
 //! 바닥 줄(둘 다 `render.rs`)이고, 스레드가 끝난 뒤의 다시 그리기는 커서 깜빡임
 //! 타이머가 어차피 반 주기마다 루프를 깨우므로 따로 깨울 필요가 없다.
 
-use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -50,88 +49,25 @@ pub(crate) fn label() -> String {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) enum Channel {
-    #[default]
-    Stable,
-    Preview,
-}
-
-impl Channel {
-    pub(crate) const fn key(self) -> &'static str {
-        match self {
-            Self::Stable => "stable",
-            Self::Preview => "preview",
-        }
-    }
-
-    pub(crate) const fn label(self) -> &'static str {
-        match self {
-            Self::Stable => "안정판",
-            Self::Preview => "미리보기",
-        }
-    }
-}
-
+/// 새 판을 스스로 받는가. 켜면 한 시간마다 확인해 묻지 않고 받고, 맥은 쉴 때 다시 켠다. 끄면 하루마다 확인하고 받기는 사람이 고른다.
+/// 받는 판은 같다 — 자동 줄의 판은 preview 와 정식에 같은 파일로 나간다(2026-12-17).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct UpdatePolicy {
-    pub(crate) channel: Channel,
     pub(crate) automatic: bool,
 }
 
 impl UpdatePolicy {
-    pub(crate) fn resolve(settings: &serde_json::Value, launcher: Option<Channel>) -> Self {
-        let consent = settings["automatic_update_on_quit"].as_bool();
-        let channel = launcher.unwrap_or_else(|| {
-            if consent.is_some() && settings["update_channel"].as_str() == Some("preview") {
-                Channel::Preview
-            } else {
-                Channel::Stable
-            }
-        });
-        Self { channel, automatic: channel == Channel::Preview && consent == Some(true) }
+    /// 옛 판의 채널 고르기에서 명시한 「안정판」은 끈 것으로 둔다 — 그 기기는 자동 받기를 고른 적이 없다.
+    pub(crate) fn resolve(settings: &serde_json::Value) -> Self {
+        let consent = settings["automatic_update_on_quit"].as_bool() == Some(true);
+        Self { automatic: consent && settings["update_channel"].as_str() != Some("stable") }
     }
 }
 
-fn launcher_path() -> Option<PathBuf> {
-    #[cfg(target_os = "macos")]
-    let base = kasa_socket::home_dir()?.join("Library/Application Support");
-    #[cfg(windows)]
-    let base = PathBuf::from(std::env::var_os("LOCALAPPDATA")?);
-    #[cfg(not(any(target_os = "macos", windows)))]
-    return None;
-    #[cfg(any(target_os = "macos", windows))]
-    base.is_absolute().then(|| base.join("KasaLauncher/channels.json"))
-}
-
-fn launcher_channel(path: &Path) -> Option<Channel> {
-    let data: serde_json::Value = serde_json::from_slice(&std::fs::read(path).ok()?).ok()?;
-    match data["kasaterm"].as_str()? {
-        "stable" => Some(Channel::Stable),
-        "preview" => Some(Channel::Preview),
-        _ => None,
-    }
-}
-
-#[derive(Clone, Copy, Debug, Default)]
-pub(crate) struct UpdateSettings {
-    pub(crate) launcher: Option<Channel>,
-    pub(crate) policy: UpdatePolicy,
-}
-
-impl UpdateSettings {
-    pub(crate) fn read(settings: &serde_json::Value) -> Self {
-        let isolated = crate::verification_run() || isolated_environment(|key| std::env::var_os(key).is_some());
-        let launcher = if isolated { None } else { launcher_path().as_deref().and_then(launcher_channel) };
-        Self { launcher, policy: UpdatePolicy::resolve(settings, launcher) }
-    }
-}
-
-/// Snapshot once for every check and install in this process. The launcher can
-/// change its selection for the next launch without switching a staged update.
+/// 이 프로세스의 확인·설치가 모두 같은 값을 보게 켤 때 한 번 읽는다. 설정을 바꾸면 다음 실행부터 따른다.
 pub(crate) fn update_policy() -> UpdatePolicy {
     static POLICY: OnceLock<UpdatePolicy> = OnceLock::new();
-    *POLICY.get_or_init(|| UpdateSettings::read(&crate::socket::read_settings()).policy)
+    *POLICY.get_or_init(|| UpdatePolicy::resolve(&crate::socket::read_settings()))
 }
 
 #[derive(Clone, Copy)]
@@ -171,13 +107,9 @@ impl FeedUrls {
 
 fn latest_version() -> Option<String> {
     #[cfg(windows)]
-    return crate::win_sparkle::fetch_item(update_policy().channel, "8").map(|item| item.version);
-    #[cfg(target_os = "macos")]
-    let urls = crate::macos_sparkle::feeds(update_policy().channel);
-    #[cfg(not(any(target_os = "macos", windows)))]
-    let urls = MAC_STABLE_FEEDS;
+    return crate::win_sparkle::fetch_item("8").map(|item| item.version);
     #[cfg(not(windows))]
-    urls.fetch("8", crate::win_sparkle::parse_appcast_version)
+    MAC_STABLE_FEEDS.fetch("8", crate::win_sparkle::parse_appcast_version)
 }
 
 /// 성공한 확인을 다시 하기까지. 릴리스는 하루에 몇 번 나오는 것이 아니다.
@@ -318,60 +250,21 @@ mod tests {
     }
 
     #[test]
-    fn local_preview_requires_both_keys_and_accepts_manual_download() {
-        let both = serde_json::json!({"update_channel":"preview", "automatic_update_on_quit":true});
-        assert_eq!(UpdatePolicy::resolve(&both, None), UpdatePolicy { channel: Channel::Preview, automatic: true });
-        for settings in [serde_json::json!({}), serde_json::json!({"update_channel":"preview"}),
-            serde_json::json!({"update_channel":"stable", "automatic_update_on_quit":true}),
-            serde_json::json!({"update_channel":"preview", "automatic_update_on_quit":"true"})] {
-            assert_eq!(UpdatePolicy::resolve(&settings, None), UpdatePolicy { channel: Channel::Stable, automatic: false });
-        }
-    }
-
-    #[test]
-    fn manual_preview_keeps_the_preview_feed_with_automatic_download_off() {
-        let settings = serde_json::json!({"update_channel":"preview", "automatic_update_on_quit":false});
-        assert_eq!(UpdatePolicy::resolve(&settings, None), UpdatePolicy { channel: Channel::Preview, automatic: false });
-    }
-
-    #[test]
-    fn launcher_channel_and_automatic_consent_are_independent() {
-        for old_channel in ["stable", "preview"] {
-            for consent in [false, true] {
-                let settings = serde_json::json!({
-                    "update_channel": old_channel, "automatic_update_on_quit": consent
-                });
-                let stable = UpdatePolicy::resolve(&settings, Some(Channel::Stable));
-                assert_eq!(stable, UpdatePolicy { channel: Channel::Stable, automatic: false });
-                let preview = UpdatePolicy::resolve(&settings, Some(Channel::Preview));
-                assert_eq!(preview, UpdatePolicy { channel: Channel::Preview, automatic: consent });
-            }
-        }
-        let preview = UpdatePolicy::resolve(&serde_json::json!({}), Some(Channel::Preview));
-        assert_eq!(preview, UpdatePolicy { channel: Channel::Preview, automatic: false });
-    }
-
-    #[test]
-    fn launcher_channel_uses_only_the_explicit_kasaterm_entry() {
-        let dir = std::env::temp_dir().join(format!("kasaterm-channel-{}", uuid::Uuid::new_v4()));
-        std::fs::create_dir(&dir).unwrap();
-        let path = dir.join("channels.json");
-        assert_eq!(launcher_channel(&path), None);
-        for (json, expected) in [
-            (r#"{"kasaterm":"preview","kasadesk":"stable"}"#, Some(Channel::Preview)),
-            (r#"{"kasaterm":"stable"}"#, Some(Channel::Stable)),
-            (r#"{"kasadesk":"preview"}"#, None),
-            (r#"{"kasaterm":"beta"}"#, None),
-            (r#"{"kasaterm":true}"#, None),
-            (r#"{"kasaterm":"preview"#, None),
+    fn automatic_updates_follow_the_toggle_unless_stable_was_chosen_explicitly() {
+        let on = UpdatePolicy { automatic: true };
+        let off = UpdatePolicy { automatic: false };
+        for (settings, expected) in [
+            (serde_json::json!({"automatic_update_on_quit":true}), on),
+            // 옛 미리보기 참여 기기는 두 키를 다 남겼다 — 그대로 켜져 있다.
+            (serde_json::json!({"update_channel":"preview", "automatic_update_on_quit":true}), on),
+            (serde_json::json!({"update_channel":"stable", "automatic_update_on_quit":true}), off),
+            (serde_json::json!({"update_channel":"preview", "automatic_update_on_quit":false}), off),
+            (serde_json::json!({"automatic_update_on_quit":"true"}), off),
+            (serde_json::json!({"update_channel":"preview"}), off),
+            (serde_json::json!({}), off),
         ] {
-            let pending = dir.join("pending.json");
-            std::fs::write(&pending, json).unwrap();
-            std::fs::rename(&pending, &path).unwrap();
-            assert_eq!(launcher_channel(&path), expected, "{json}");
+            assert_eq!(UpdatePolicy::resolve(&settings), expected, "{settings}");
         }
-        std::fs::remove_file(&path).unwrap();
-        std::fs::remove_dir(dir).unwrap();
     }
 
     #[test]

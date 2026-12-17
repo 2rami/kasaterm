@@ -1,38 +1,25 @@
 use super::*;
 use crate::app_general::{Change, Icon, LoginItem};
-use crate::version::Channel;
 
 pub(super) fn updates(g: &mut gpu::GpuRenderer, s: &Snapshot, hits: &mut Vec<Hit>, x: f32, y: &mut f32, w: f32) {
     version_row(g, s, hits, x, y, w);
-    let settings = s.general_update;
-    let selected = settings.policy.channel;
-    if settings.launcher.is_some() {
-        flat_row(g, x, *y, w, "업데이트 채널", &crate::native_strings::text(selected.label()), w);
-        *y += ROW_H;
-    } else {
-        let channels = [Channel::Stable, Channel::Preview].map(|channel| {
-            (channel.label(), channel == selected, SettingsAction::AppGeneral(Change::Channel(channel)))
-        });
-        seg_row(g, s, hits, x, y, w, "업데이트 채널", &channels);
-    }
-    if selected == Channel::Preview {
-        toggle_row(
-            g, s, hits, x, y, w, "업데이트 자동 받기", settings.policy.automatic,
-            SettingsAction::AppGeneral(Change::AutomaticDownload(!settings.policy.automatic)),
-        );
-    } else {
-        flat_row(g, x, *y, w, "업데이트 자동 받기", "미리보기 채널에서만 켤 수 있어요", w);
-        *y += ROW_H;
-    }
+    let automatic = s.general_update.automatic;
+    toggle_row_hint(
+        g, s, hits, x, y, w, "업데이트 자동 받기", AUTOMATIC_UPDATE_HINT, automatic,
+        SettingsAction::AppGeneral(Change::AutomaticDownload(!automatic)),
+    );
     close_card(g);
-    plain_hint(g, x, y, w, if settings.launcher.is_some() {
-        "업데이트 채널은 카사런처에서 바꿔요. 자동 받기는 앱을 다시 열면 적용돼요."
-    } else {
-        "업데이트 채널과 자동 받기는 앱을 다시 열면 적용돼요."
-    });
 }
 
+/// 맥만 쉴 때 스스로 다시 켠다 — Windows MSI 는 관리자 확인(UAC)을 사람이 눌러야 끝난다(`update_card::RELAUNCHES_ON_ITS_OWN`).
+const AUTOMATIC_UPDATE_HINT: &str = if crate::update_card::RELAUNCHES_ON_ITS_OWN {
+    "한 시간마다 확인해 스스로 받고, 아무도 안 쓸 때 다시 켜요. 앱을 다시 열면 적용돼요"
+} else {
+    "한 시간마다 확인해 스스로 받아요. 앱을 다시 열면 적용돼요"
+};
+
 pub(super) fn startup(g: &mut gpu::GpuRenderer, s: &Snapshot, hits: &mut Vec<Hit>, x: f32, y: &mut f32, w: f32) {
+    *y += 8.0;
     section_title(g, x, *y, "앱 시작", "");
     *y += 54.0;
     let login = s.login_item;

@@ -4,13 +4,12 @@ pub(crate) use login_item::{LoginItem, status as login_status};
 
 use serde_json::{Value, json};
 
-use crate::{App, socket, theme, version};
+use crate::{App, socket, theme};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Change {
     LoginItem(bool),
     ShowWindow(bool),
-    Channel(version::Channel),
     AutomaticDownload(bool),
     Icon(Icon),
     #[cfg(target_os = "macos")]
@@ -168,7 +167,7 @@ impl App {
     }
 
     fn change_general_setting(&mut self, change: Change) -> Result<(), String> {
-        let save = |entries: &[(&str, Value)]| {
+        let edit = |entries: &[(&str, Value)], removed: &[&str]| {
             let failed = || crate::native_strings::text("앱 설정을 저장하지 못했어요").into_owned();
             let path = socket::settings_file_path().ok_or_else(failed)?;
             kasa_device::account_sync::local::edit_json(&path, json!({}), |settings| {
@@ -176,10 +175,14 @@ impl App {
                 for (key, value) in entries {
                     settings.insert((*key).into(), value.clone());
                 }
+                for key in removed {
+                    settings.remove(*key);
+                }
                 Ok(())
             })
             .map_err(|_| failed())
         };
+        let save = |entries: &[(&str, Value)]| edit(entries, &[]);
         match change {
             Change::LoginItem(enabled) => {
                 let before = login_item::status();
@@ -193,21 +196,9 @@ impl App {
                 save(&[("show_window_on_launch", json!(show))])?;
                 self.general.show_window = show;
             }
-            Change::Channel(_) | Change::AutomaticDownload(_) => {
-                let prefs = version::UpdateSettings::read(&socket::read_settings());
-                let (channel, automatic) = match change {
-                    Change::Channel(channel) if prefs.launcher.is_none() => {
-                        (channel, channel == version::Channel::Preview && prefs.policy.automatic)
-                    }
-                    Change::AutomaticDownload(automatic) if prefs.policy.channel == version::Channel::Preview => {
-                        (prefs.policy.channel, automatic)
-                    }
-                    _ => return Ok(()),
-                };
-                save(&[
-                    ("update_channel", json!(channel.key())),
-                    ("automatic_update_on_quit", json!(automatic)),
-                ])?;
+            Change::AutomaticDownload(automatic) => {
+                // 옛 채널 고르기의 「안정판」이 남아 있으면 켠 토글이 꺼진 채로 읽힌다(`UpdatePolicy::resolve`).
+                edit(&[("automatic_update_on_quit", json!(automatic))], &["update_channel"])?;
                 // Revoking consent has to stop new automatic actions on the
                 // current feed too. Enabling them waits for the next session.
                 if !automatic {

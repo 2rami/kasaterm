@@ -1,5 +1,5 @@
 //! Windows 새 판 — 피드를 보고, 사람이 카드에서 「받기」를 누르면 MSI 를 받아 EdDSA 서명을 확인하고, 「다시 켜기」면
-//! 도우미에 넘겨 앱이 정상 종료한 뒤 `msiexec /passive` 로 설치하고 다시 띄운다. 피드·채널은 `win_sparkle.rs`, 서명 확인과
+//! 도우미에 넘겨 앱이 정상 종료한 뒤 `msiexec /passive` 로 설치하고 다시 띄운다. 피드·확인 주기는 `win_sparkle.rs`, 서명 확인과
 //! 갈아 끼우기 도우미는 원격 업데이트 창구(`kasa_socket::app_update`)와 같은 것을 쓴다.
 //!
 //! WinSparkle 을 걷은 까닭: 그 창은 OS 모양으로 고정이라 새 판 카드(`update_card.rs`)와 겉모습을 맞출 수 없었다.
@@ -54,7 +54,7 @@ pub(crate) use imp::{available, check_now, init, respond, tick};
 mod imp {
     use super::*;
     use crate::update_card::{self, Stage};
-    use crate::version::{self, Channel};
+    use crate::version;
     use crate::win_sparkle::fetch_item;
     use kasa_socket::app_update::{self as update, FeedItem};
     use std::path::{Path, PathBuf};
@@ -102,8 +102,8 @@ mod imp {
             .spawn(move || {
                 std::thread::sleep(crate::win_sparkle::FIRST_PROBE);
                 loop {
-                    probe(policy.channel);
-                    std::thread::sleep(policy.channel.probe_every());
+                    probe();
+                    std::thread::sleep(policy.probe_every());
                 }
             })
             .ok();
@@ -131,8 +131,8 @@ mod imp {
     }
 
     /// 주기 확인 — 건너뛴 판은 거르고, 서 있는 카드(받는 중·다른 결정)를 덮지 않는다.
-    fn probe(channel: Channel) {
-        let Some(item) = fetch_item(channel, "15") else { return };
+    fn probe() {
+        let Some(item) = fetch_item("15") else { return };
         if !crate::win_sparkle::version_newer(&item.version, crate::version::CURRENT) {
             return;
         }
@@ -160,7 +160,7 @@ mod imp {
         update_card::post(Some(Stage::Checking));
         std::thread::Builder::new()
             .name("update-check".into())
-            .spawn(|| match fetch_item(version::update_policy().channel, "15") {
+            .spawn(|| match fetch_item("15") {
                 Some(item) if crate::win_sparkle::version_newer(&item.version, crate::version::CURRENT) => offer(item),
                 Some(_) => update_card::post(Some(Stage::Latest)),
                 None => update_card::post(Some(Stage::Failed { message: "새 판 목록을 받지 못했어요. 망을 확인해 주세요.".into() })),

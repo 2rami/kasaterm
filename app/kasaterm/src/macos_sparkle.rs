@@ -9,7 +9,7 @@
 //! 찾고·받고·풀고·설치하는 단계를 앱 안 새 판 카드(`update_card.rs`)로 보이고 카드의 단추로 답한다. 피드 확인·EdDSA
 //! 서명 확인·설치·다시 켜기는 그대로 Sparkle 몫이다.
 //!
-//! Sparkle 은 받은 판을 종료 때 설치할 수 있으므로, preview 자동 받기와 다시 켜기는 앱 설정의 동의를 따른다.
+//! Sparkle 은 받은 판을 종료 때 설치할 수 있으므로, 자동 받기와 다시 켜기는 앱 설정 「업데이트 자동 받기」의 동의를 따른다.
 //! 표준 창일 때는 일반 앱이면 「앱이 다시 활성화될 때」까지
 //! 창이 미뤄져 앱 안에 있는 사람에겐 끝내 안 뜨기도 했다(2026-10-02 리그 재현) — 카드는 늘 그 자리에 선다.
 
@@ -25,24 +25,13 @@ use objc2::{define_class, msg_send, AllocAnyThread, ClassType, DefinedClass};
 use objc2_foundation::{NSBundle, NSError, NSString, NSUserDefaults};
 
 use crate::update_card::{self, Action, Stage};
-use crate::version::{self, Channel, FeedUrls, UpdatePolicy};
+use crate::version::{self, UpdatePolicy};
 
-const PREVIEW_FEED: &str = "https://2rami.github.io/kasaterm/appcast-preview.xml";
 /// 켠 뒤 첫 확인까지. 창이 서고 세션이 돌아온 뒤에 카드가 서게 한다.
 const FIRST_PROBE: Duration = Duration::from_secs(10);
 const PROBE_EVERY: Duration = Duration::from_secs(3600);
 const PROBE_WHILE_BUSY: Duration = Duration::from_secs(30);
 const RETRY_WHILE_BUSY: Duration = Duration::from_millis(250);
-
-pub(crate) fn feeds(channel: Channel) -> FeedUrls {
-    match channel {
-        Channel::Stable => version::MAC_STABLE_FEEDS,
-        Channel::Preview => FeedUrls {
-            primary: "https://update.kasa.page/kasaterm/preview/macos.xml",
-            fallback: PREVIEW_FEED,
-        },
-    }
-}
 
 /// `SPUUserUpdateChoice`.
 const CHOICE_SKIP: isize = 0;
@@ -404,7 +393,7 @@ define_class!(
     impl UserDriver {
         #[unsafe(method(showUpdatePermissionRequest:reply:))]
         fn permission(&self, _request: &AnyObject, reply: &block2::DynBlock<dyn Fn(*mut AnyObject)>) {
-            // 안정판은 Info.plist 가 자동 확인을 이미 정했고, preview 는 이 프로세스에서만 끈다(`configure_session`).
+            // 수동은 Info.plist 가 자동 확인을 이미 정했고, 자동 받기는 이 프로세스에서만 끈다(`configure_session`).
             // 묻는 창을 띄우지 않고 확인만 켠 채 답한다 — 받기는 늘 사람이 카드에서 고른다.
             unsafe {
                 let Some(cls) = AnyClass::get(c"SUUpdatePermissionResponse") else { return };
@@ -553,12 +542,12 @@ pub(crate) struct Updater {
     // Sparkle only holds weak delegate references.
     _driver: Retained<UserDriver>,
     delegate: Retained<UpdateDelegate>,
-    preview: bool,
+    /// 한 시간마다 확인해 묻지 않고 받고 쉴 때 다시 켠다. 꺼져 있으면 Info.plist 의 하루 주기에 받기는 사람이 고른다.
     automatic: bool,
     next_probe: Cell<Instant>,
 }
 
-/// 이 프로세스에만 거는 값이다. 안정판으로 돌아가도 사용자 설정에 남지 않는다. 확인 예약은 `tick` 이
+/// 이 프로세스에만 거는 값이다. 자동 받기를 꺼도 사용자 설정에 남지 않는다. 확인 예약은 `tick` 이
 /// 하고, 자동 확인이 꺼져 있으면 Sparkle 은 자동 받기도 끈다(`allowsAutomaticUpdates`) — 표준 창의
 /// 「앞으로 자동으로 받기」 칸도 그래서 숨는다. 예전 판이 기기 설정에 남긴 자동 받기 값도 여기서 덮는다.
 unsafe fn configure_session(defaults: &NSUserDefaults) -> Option<()> {
@@ -585,15 +574,13 @@ pub(crate) fn init() -> Option<Updater> {
     let rig = rig_feed(std::env::var("KASATERM_UPDATE_RIG_FEED").ok().as_deref());
     if rig.is_none() && !installed_app(&exe, &home, isolated) { return None; }
     let (policy, appcast) = if let Some(rig) = rig {
-        let policy = UpdatePolicy::resolve(&crate::socket::read_settings(), None);
-        (policy, Appcast::new(&rig, None))
+        (UpdatePolicy::resolve(&crate::socket::read_settings()), Appcast::new(&rig, None))
     } else {
-        let policy = version::update_policy();
-        let urls = feeds(policy.channel);
-        (policy, Appcast::new(urls.primary, Some(urls.fallback)))
+        let urls = version::MAC_STABLE_FEEDS;
+        (version::update_policy(), Appcast::new(urls.primary, Some(urls.fallback)))
     };
-    let preview = policy.channel == Channel::Preview;
-    if preview && !writable_install_parent(&exe) { return None; }
+    // 스스로 갈아 끼우려면 설치 폴더에 쓸 수 있어야 한다. 못 쓰면 업데이터를 빼지 않고 사람이 받는 길로 둔다.
+    let automatic = policy.automatic && writable_install_parent(&exe);
     unsafe {
         // .app/Contents/Frameworks/Sparkle.framework/Versions/B/Sparkle 를 dlopen 해
         // Objective-C 클래스를 런타임에 등록한다. privateFrameworksPath = Contents/Frameworks.
@@ -610,7 +597,7 @@ pub(crate) fn init() -> Option<Updater> {
             let _ = class_addProtocol(UserDriver::class(), protocol);
         }
         let delegate = UpdateDelegate::new(appcast);
-        if preview { configure_session(&NSUserDefaults::standardUserDefaults())?; }
+        if automatic { configure_session(&NSUserDefaults::standardUserDefaults())?; }
         let bundle = NSBundle::mainBundle();
         let alloc: *mut AnyObject = msg_send![cls, alloc];
         if alloc.is_null() { return None; }
@@ -625,7 +612,7 @@ pub(crate) fn init() -> Option<Updater> {
         let mut error: *mut NSError = std::ptr::null_mut();
         let started: Bool = msg_send![&*updater, startUpdater: &mut error];
         if !started.as_bool() { return None; }
-        if preview {
+        if automatic {
             // Selecting a single writer before the first update cycle also
             // covers a local dist build that finishes after Sparkle stages.
             OWNER.store(true, Ordering::Release);
@@ -634,15 +621,13 @@ pub(crate) fn init() -> Option<Updater> {
             updater,
             _driver: driver,
             delegate,
-            preview,
-            automatic: policy.automatic,
+            automatic,
             next_probe: Cell::new(Instant::now() + FIRST_PROBE),
         })
     }
 }
 
 impl Updater {
-    /// preview의 자동 받기와 유휴 재시작은 기존 동의 설정을 함께 확인한다.
     pub(crate) fn automatic(&self) -> bool {
         self.automatic
     }
@@ -651,7 +636,7 @@ impl Updater {
         if matches!(self.delegate.ivars().attempt.get(), FeedAttempt::Retry { .. }) {
             return Some(Instant::now() + RETRY_WHILE_BUSY);
         }
-        self.preview.then(|| self.next_probe.get())
+        self.automatic.then(|| self.next_probe.get())
     }
 
     fn retry_feed(&self, user_initiated: bool) -> bool {
@@ -674,10 +659,10 @@ impl Updater {
     }
 }
 
-/// 주 스레드 루프 턴마다 — preview 의 시간마다 확인.
+/// 주 스레드 루프 턴마다 — 자동 받기의 시간마다 확인.
 pub(crate) fn tick(updater: &Updater) {
     rig_watch_windows();
-    if updater.retry_feed(false) || !updater.preview { return; }
+    if updater.retry_feed(false) || !updater.automatic { return; }
     let now = Instant::now();
     if now < updater.next_probe.get() { return; }
     unsafe {
@@ -687,7 +672,7 @@ pub(crate) fn tick(updater: &Updater) {
             return;
         }
         updater.next_probe.set(now + PROBE_EVERY);
-        // 자동 받기가 꺼져 있어 찾기만 하고, 찾으면 드라이버의 `found` 로 카드가 선다.
+        // Sparkle 의 자동 받기는 꺼 두어 찾기만 하고, 찾으면 드라이버의 `found` 로 카드가 서 앱이 받기를 누른다.
         let _: () = msg_send![&*updater.updater, checkForUpdatesInBackground];
     }
 }
@@ -731,16 +716,12 @@ mod tests {
     }
 
     #[test]
-    fn the_delegate_retries_once_on_the_same_channel_and_returns_to_central() {
+    fn the_delegate_retries_once_on_the_stable_fallback_and_returns_to_central() {
         let dummy = NSObject::new();
         let error = sparkle_error(2001);
-        for (channel, primary, fallback, check) in [
-            (Channel::Stable, "https://update.kasa.page/kasaterm/stable/macos.xml",
-                "https://2rami.github.io/kasaterm/appcast.xml", 0isize),
-            (Channel::Preview, "https://update.kasa.page/kasaterm/preview/macos.xml",
-                "https://2rami.github.io/kasaterm/appcast-preview.xml", 1isize),
-        ] {
-            let urls = feeds(channel);
+        let (primary, fallback) = ("https://update.kasa.page/kasaterm/stable/macos.xml", "https://2rami.github.io/kasaterm/appcast.xml");
+        for check in [0isize, 1] {
+            let urls = version::MAC_STABLE_FEEDS;
             let appcast = Appcast::new(urls.primary, Some(urls.fallback));
             let delegate = UpdateDelegate::new(appcast.clone());
             let feed = || {
@@ -768,7 +749,7 @@ mod tests {
 
     #[test]
     fn a_valid_appcast_archive_error_or_rig_never_uses_fallback() {
-        let urls = feeds(Channel::Stable);
+        let urls = version::MAC_STABLE_FEEDS;
         let appcast = Appcast::new(urls.primary, Some(urls.fallback));
         let delegate = UpdateDelegate::new(appcast.clone());
         let dummy = NSObject::new();
@@ -902,7 +883,7 @@ mod tests {
 
     #[test]
     fn session_options_never_persist_and_never_download_on_their_own() {
-        let suite = NSString::from_str(&format!("com.kasa.kasaterm.preview-test.{}", uuid::Uuid::new_v4()));
+        let suite = NSString::from_str(&format!("com.kasa.kasaterm.update-session-test.{}", uuid::Uuid::new_v4()));
         let defaults = NSUserDefaults::initWithSuiteName(NSUserDefaults::alloc(), Some(&suite)).unwrap();
         let before = defaults.persistentDomainForName(&suite);
         let checks = NSString::from_str("SUEnableAutomaticChecks");

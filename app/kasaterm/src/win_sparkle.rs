@@ -1,15 +1,15 @@
-//! Windows 업데이트 피드 — 채널(안정판·preview)과 Sparkle 형식 appcast 읽기·판 비교. 받기·확인·설치는 `win_update.rs`.
+//! Windows 업데이트 피드 — 정식 피드와 Sparkle 형식 appcast 읽기·판 비교. 받기·확인·설치는 `win_update.rs`.
 //!
 //! 예전엔 WinSparkle.dll 이 받기·설치를 맡았는데 그 창은 OS 모양으로 고정이라 앱 겉모습을 입힐 수 없었다. 서명 확인(EdDSA)과
 //! MSI 갈아 끼우기 도우미는 원격 업데이트 창구(`kasa_socket::app_update`)에 이미 있어 그것을 쓴다.
 //!
-//! 확인 주기는 맥과 같다 — 켠 지 10초 뒤, 그 뒤 안정판은 하루, preview는 한 시간마다.
+//! 확인 주기는 맥과 같다 — 켠 지 10초 뒤, 그 뒤 자동 받기를 켠 기기는 한 시간, 나머지는 하루마다.
 
 #[cfg(any(windows, test))]
 use std::time::Duration;
 
 #[cfg(any(windows, test))]
-use crate::version::{Channel, FeedUrls};
+use crate::version::{FeedUrls, UpdatePolicy};
 
 /// 켠 뒤 첫 확인까지 — 창이 서고 세션이 돌아온 뒤에 카드가 서게 한다(맥 `FIRST_PROBE`).
 #[cfg(windows)]
@@ -19,33 +19,24 @@ pub(crate) const FIRST_PROBE: Duration = Duration::from_secs(10);
 #[cfg(windows)]
 pub(crate) const ED_PUBLIC_KEY: &str = "E4tFAb2UND+0QhgTSv2pFYKIC3ReT/dLia20KHfZxKw=";
 
+/// preview 와 정식이 같은 파일을 가리키므로 모두 정식 피드를 본다(2026-12-17).
 #[cfg(any(windows, test))]
-impl Channel {
-    pub(crate) fn windows_feeds(self) -> FeedUrls {
-        match self {
-            Self::Stable => FeedUrls {
-                primary: "https://update.kasa.page/kasaterm/stable/windows.xml",
-                fallback: "https://2rami.github.io/kasaterm/appcast-win.xml",
-            },
-            Self::Preview => FeedUrls {
-                primary: "https://update.kasa.page/kasaterm/preview/windows.xml",
-                fallback: "https://2rami.github.io/kasaterm/appcast-win-preview.xml",
-            },
-        }
-    }
+pub(crate) const STABLE_FEEDS: FeedUrls = FeedUrls {
+    primary: "https://update.kasa.page/kasaterm/stable/windows.xml",
+    fallback: "https://2rami.github.io/kasaterm/appcast-win.xml",
+};
 
-    /// 다음 확인까지 — 맥 안정판(Info.plist `SUScheduledCheckInterval`)과 preview(`PROBE_EVERY`) 그대로.
+#[cfg(any(windows, test))]
+impl UpdatePolicy {
+    /// 다음 확인까지 — 맥 자동 받기(`PROBE_EVERY`)와 수동(Info.plist `SUScheduledCheckInterval`) 그대로.
     pub(crate) fn probe_every(self) -> Duration {
-        Duration::from_secs(match self {
-            Self::Stable => 86_400,
-            Self::Preview => 3600,
-        })
+        Duration::from_secs(if self.automatic { 3600 } else { 86_400 })
     }
 }
 
 #[cfg(windows)]
-pub(crate) fn fetch_item(channel: Channel, timeout: &str) -> Option<kasa_socket::app_update::FeedItem> {
-    channel.windows_feeds().fetch(timeout, kasa_socket::app_update::parse_feed)
+pub(crate) fn fetch_item(timeout: &str) -> Option<kasa_socket::app_update::FeedItem> {
+    STABLE_FEEDS.fetch(timeout, kasa_socket::app_update::parse_feed)
 }
 
 /// appcast XML 에서 최신 항목의 `sparkle:version` 을 뽑는다. CI 가 최신 1건만
@@ -116,14 +107,10 @@ mod tests {
     }
 
     #[test]
-    fn preview_devices_watch_their_own_feed_hourly_and_others_daily() {
-        let stable = Channel::Stable.windows_feeds();
-        assert_eq!(stable.primary, "https://update.kasa.page/kasaterm/stable/windows.xml");
-        assert_eq!(stable.fallback, "https://2rami.github.io/kasaterm/appcast-win.xml");
-        let preview = Channel::Preview.windows_feeds();
-        assert_eq!(preview.primary, "https://update.kasa.page/kasaterm/preview/windows.xml");
-        assert_eq!(preview.fallback, "https://2rami.github.io/kasaterm/appcast-win-preview.xml");
-        assert_eq!((Channel::Preview.probe_every(), Channel::Stable.probe_every()),
+    fn every_device_watches_the_stable_feed_and_automatic_ones_check_hourly() {
+        assert_eq!(STABLE_FEEDS.primary, "https://update.kasa.page/kasaterm/stable/windows.xml");
+        assert_eq!(STABLE_FEEDS.fallback, "https://2rami.github.io/kasaterm/appcast-win.xml");
+        assert_eq!((UpdatePolicy { automatic: true }.probe_every(), UpdatePolicy { automatic: false }.probe_every()),
                    (Duration::from_secs(3600), Duration::from_secs(86_400)));
     }
 
