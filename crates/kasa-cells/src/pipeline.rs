@@ -57,8 +57,13 @@ impl CellInstance {
     /// 뒤에서 도는 칸은 프레임을 펌프하지 않아 무늬가 자주 멈춰 서는데, 멈춘 점선도 실선(초점)과는 갈린다.
     /// 모양은 `edge_dash_flags`.
     pub const FLAG_EDGE_DASH: u32 = 8;
+    /// 한 색 채우기(비트 8, 아래 8비트가 0일 때만 뜻이 있다). 아틀라스·글자 감마를 안 거치고 `fg` 를 그대로 낸다 —
+    /// [`cut`](Self::cut) 이 나눈 둥근 판의 안쪽 조각이 쓴다.
+    pub const FLAG_PLAIN: u32 = 256;
+    /// `cut` 이 한 모양을 나누는 가장 많은 조각 수(모서리 넷 + 변 넷).
+    pub const CUT_MAX_PIECES: usize = 8;
 
-    /// 두 테두리 갈래 공통: 쿼드 하나가 둥근 사각 윤곽 전체다. uv 가 -1..1 이고 셰이더가 `fwidth` 로 쿼드의 장치
+    /// 두 테두리 갈래 공통: 인스턴스 하나가 둥근 사각 윤곽 전체다(그릴 때 [`cut`](Self::cut) 이 띠 조각으로 나눈다). uv 가 -1..1 이고 셰이더가 `fwidth` 로 쿼드의 장치
     /// px 크기를 되짚어 가장자리까지의 거리와 둘레 위 자리를 재므로 네 변·모서리가 한 번에 겹침 없이 서고, 움직임은
     /// `u.time` 으로 셰이더가 셈해 CPU 는 위상을 안 센다. 인스턴스 배치를 안 바꾸고 모양을 실을 자리가 플래그 상위
     /// 비트뿐이라 거기 싼다 — 굵기는 장치 px 1/4 단위(6비트, 최대 15.75), 모서리 반지름은 장치 px 1/2 단위(6비트,
@@ -74,6 +79,89 @@ impl CellInstance {
     /// 칸에서 선이 차지하는 만큼.
     pub fn edge_dash_flags(thick_px: f32, cycle_px: f32, radius_px: f32, step_s: f32, duty: f32) -> u32 {
         Self::FLAG_EDGE_DASH | Self::edge_shape_bits(thick_px * 4.0, cycle_px, radius_px, step_s, duty)
+    }
+
+    /// 큰 둥근 판·윤곽을 셰이더가 거리를 재야 하는 모서리·가장자리 조각과 한 색 안쪽 조각으로 나눠 `out` 에 넣는다.
+    /// 나눌 것이 없거나 작으면 그대로 하나를 넣는다. 넣은 조각 수를 돌려준다.
+    ///
+    /// 칸 크기 쿼드 하나로 그리면 판 안쪽 모든 화소가 거리를 셈하고, 윤곽은 안쪽에서 알파 0 을 낸다. 5K 창에서
+    /// 칸 배경·테두리가 화면 면적의 세 배를 덮어 한 장의 fragment 시간이 3ms 를 넘었다(2026-12-17 실측).
+    /// 조각은 셰이더가 쿼드 꼭짓점을 맞추는 장치 px 격자(`round`, 짝수 쪽 반올림)에 놓고 uv 를 원래 쿼드의
+    /// 같은 자리로 이어 받으므로 `fwidth(uv)`·거리가 한 쿼드일 때와 같다 — 이음매가 안 생긴다.
+    pub fn cut(self, out: &mut Vec<CellInstance>) -> usize {
+        const MIN_AREA: f32 = 128.0 * 128.0;
+        let Some((corner, band)) = self.cut_bands() else {
+            out.push(self);
+            return 1;
+        };
+        let [x, y, w, h] = self.cell_px;
+        let (x0, x1) = (x.round_ties_even(), (x + w).round_ties_even());
+        let (y0, y1) = (y.round_ties_even(), (y + h).round_ties_even());
+        let (qw, qh) = (x1 - x0, y1 - y0);
+        if qw * qh < MIN_AREA || 4.0 * corner > qw.min(qh) {
+            out.push(self);
+            return 1;
+        }
+        let start = out.len();
+        let uv = |px: f32, py: f32| [-1.0 + 2.0 * (px - x0) / qw, -1.0 + 2.0 * (py - y0) / qh];
+        let mut piece = |l: f32, t: f32, r: f32, b: f32, plain: bool| {
+            if r <= l || b <= t {
+                return;
+            }
+            out.push(if plain {
+                CellInstance {
+                    cell_px: [l, t, r - l, b - t],
+                    uv_min: crate::atlas::Atlas::SOLID_UV,
+                    uv_max: crate::atlas::Atlas::SOLID_UV,
+                    flags: Self::FLAG_PLAIN,
+                    ..self
+                }
+            } else {
+                CellInstance { cell_px: [l, t, r - l, b - t], uv_min: uv(l, t), uv_max: uv(r, b), ..self }
+            });
+        };
+        let c = corner;
+        for (l, r) in [(x0, x0 + c), (x1 - c, x1)] {
+            for (t, b) in [(y0, y0 + c), (y1 - c, y1)] {
+                piece(l, t, r, b, false);
+            }
+        }
+        match band {
+            Some(b) => {
+                piece(x0 + c, y0, x1 - c, y0 + b, false);
+                piece(x0 + c, y1 - b, x1 - c, y1, false);
+                piece(x0, y0 + c, x0 + b, y1 - c, false);
+                piece(x1 - b, y0 + c, x1, y1 - c, false);
+            }
+            None => {
+                piece(x0 + c, y0, x1 - c, y0 + c, true);
+                piece(x0, y0 + c, x1, y1 - c, true);
+                piece(x0 + c, y1 - c, x1 - c, y1, true);
+            }
+        }
+        out.len() - start
+    }
+
+    /// 나눌 수 있는 모양이면 (모서리 조각 한 변, 윤곽이면 가장자리 띠 폭) — 장치 px 정수. 셰이더가 플래그에서 푸는
+    /// 반지름·굵기와 같은 값으로 잰다. 안쪽이 한 색인 채우기는 띠가 없다.
+    fn cut_bands(&self) -> Option<(f32, Option<f32>)> {
+        let f = self.flags;
+        if f & 0xff == Self::FLAG_ROUNDED_RECT {
+            let radius = ((f >> 8) & 1023) as f32 * 0.5;
+            let stroke = ((f >> 18) & 255) as f32 * 0.25;
+            let band = (stroke > 0.0).then(|| stroke.ceil());
+            return Some((radius.ceil().max(band.unwrap_or(0.0)).max(1.0), band));
+        }
+        let shape = f & 0x3f;
+        if shape == Self::FLAG_EDGE_ORBIT || shape == Self::FLAG_EDGE_DASH {
+            let head = ((f >> 6) & 0x3f) as f32 * 0.25;
+            // 한 바퀴는 둘째 값도 굵기(꼬리 끝)지만 점선은 무늬 길이라 띠에 안 든다.
+            let tail = if shape == Self::FLAG_EDGE_ORBIT { ((f >> 12) & 0x3f) as f32 * 0.25 } else { 0.0 };
+            let radius = ((f >> 18) & 0x3f) as f32 * 0.5;
+            let band = head.max(tail).ceil().max(1.0);
+            return Some((radius.ceil().max(band), Some(band)));
+        }
+        None
     }
 
     fn edge_shape_bits(a: f32, b: f32, radius_px: f32, period_s: f32, frac: f32) -> u32 {
@@ -564,5 +652,101 @@ mod rounded_shape_tests {
         assert_eq!((flags >> 8) & 1023, 1023);
         assert_eq!((flags >> 18) & 255, 255);
         assert_eq!(CellInstance::rounded_rect_flags(-10.0, -1.0), CellInstance::FLAG_ROUNDED_RECT);
+    }
+
+    fn shape(rect: [f32; 4], flags: u32) -> CellInstance {
+        CellInstance { cell_px: rect, uv_min: [-1.0, -1.0], uv_max: [1.0, 1.0], fg_rgba: [0.1, 0.2, 0.3, 0.9], flags, ..Default::default() }
+    }
+
+    /// 조각이 서로 안 겹치고, 정수 px 위에 있고, 거리를 재는 조각의 uv 가 원래 쿼드의 같은 자리와 같은지 본다.
+    /// 돌려주는 값은 (덮은 넓이, 거리를 재는 조각 넓이).
+    fn check_pieces(whole: &CellInstance, pieces: &[CellInstance]) -> (f32, f32) {
+        let [x, y, w, h] = whole.cell_px;
+        let (x0, x1, y0, y1) = (x.round_ties_even(), (x + w).round_ties_even(), y.round_ties_even(), (y + h).round_ties_even());
+        let (mut covered, mut measured) = (0.0, 0.0);
+        for (i, p) in pieces.iter().enumerate() {
+            let [px, py, pw, ph] = p.cell_px;
+            assert!([px, py, pw, ph].iter().all(|v| v.fract() == 0.0), "조각 {i} 이 px 격자 밖: {:?}", p.cell_px);
+            assert!(px >= x0 && py >= y0 && px + pw <= x1 && py + ph <= y1, "조각 {i} 이 모양 밖");
+            assert_eq!(p.fg_rgba, whole.fg_rgba);
+            for q in &pieces[i + 1..] {
+                let [qx, qy, qw, qh] = q.cell_px;
+                assert!(px + pw <= qx || qx + qw <= px || py + ph <= qy || qy + qh <= py, "조각이 겹친다");
+            }
+            covered += pw * ph;
+            if p.flags == CellInstance::FLAG_PLAIN {
+                continue;
+            }
+            assert_eq!(p.flags, whole.flags);
+            let u = |v: f32| -1.0 + 2.0 * (v - x0) / (x1 - x0);
+            let v = |v: f32| -1.0 + 2.0 * (v - y0) / (y1 - y0);
+            assert_eq!(p.uv_min, [u(px), v(py)]);
+            assert_eq!(p.uv_max, [u(px + pw), v(py + ph)]);
+            measured += pw * ph;
+        }
+        (covered, measured)
+    }
+
+    #[test]
+    fn cut_fill_tiles_the_whole_shape_and_measures_only_the_corners() {
+        let whole = shape([12.3, 84.6, 1688.0, 1324.0], CellInstance::rounded_rect_flags(20.0, 0.0));
+        let mut out = Vec::new();
+        assert_eq!(whole.cut(&mut out), 7);
+        let (covered, measured) = check_pieces(&whole, &out);
+        assert_eq!(covered, (1700.0 - 12.0) * (1409.0 - 85.0), "안쪽까지 빈틈없이 덮는다");
+        assert_eq!(measured, 4.0 * 20.0 * 20.0);
+    }
+
+    #[test]
+    fn cut_stroke_keeps_only_the_outline_band() {
+        let whole = shape([0.0, 0.0, 1000.0, 600.0], CellInstance::rounded_rect_flags(20.0, 2.5));
+        let mut out = Vec::new();
+        assert_eq!(whole.cut(&mut out), 8);
+        let (covered, measured) = check_pieces(&whole, &out);
+        assert_eq!(covered, measured, "윤곽은 한 색 조각이 없다");
+        assert_eq!(covered, 4.0 * 20.0 * 20.0 + 2.0 * 960.0 * 3.0 + 2.0 * 560.0 * 3.0, "띠는 굵기를 올려 3px");
+    }
+
+    #[test]
+    fn cut_edge_band_follows_the_thickest_end() {
+        let orbit = shape([0.0, 0.0, 800.0, 500.0], CellInstance::edge_orbit_flags(5.0, 1.0, 4.0, 2.0, 0.3));
+        let mut out = Vec::new();
+        assert_eq!(orbit.cut(&mut out), 8);
+        let (covered, measured) = check_pieces(&orbit, &out);
+        assert_eq!(covered, measured);
+        assert_eq!(covered, 4.0 * 5.0 * 5.0 + 2.0 * 790.0 * 5.0 + 2.0 * 490.0 * 5.0, "머리 5px 가 띠와 모서리를 정한다");
+        // 점선의 둘째 값은 무늬 길이라 띠를 넓히지 않는다.
+        let dash = shape([0.0, 0.0, 800.0, 500.0], CellInstance::edge_dash_flags(2.0, 40.0, 8.0, 3.0, 0.5));
+        out.clear();
+        dash.cut(&mut out);
+        let (covered, _) = check_pieces(&dash, &out);
+        assert_eq!(covered, 4.0 * 8.0 * 8.0 + 2.0 * 784.0 * 2.0 + 2.0 * 484.0 * 2.0);
+    }
+
+    #[test]
+    fn small_and_unshaped_quads_stay_whole() {
+        let mut out = Vec::new();
+        let button = shape([10.0, 10.0, 120.0, 52.0], CellInstance::rounded_rect_flags(10.0, 0.0));
+        let glyph = shape([0.0, 0.0, 2000.0, 2000.0], 0);
+        let picker = shape([0.0, 0.0, 800.0, 800.0], CellInstance::FLAG_COLOR_PICKER | (CellInstance::rounded_rect_flags(8.0, 0.0) & !255));
+        let tight = shape([0.0, 0.0, 400.0, 150.0], CellInstance::rounded_rect_flags(60.0, 0.0));
+        for whole in [button, glyph, picker, tight] {
+            out.clear();
+            assert_eq!(whole.cut(&mut out), 1);
+            assert_eq!(out[0].cell_px, whole.cell_px);
+            assert_eq!(out[0].flags, whole.flags);
+        }
+    }
+}
+
+#[cfg(test)]
+mod shader_tests {
+    #[test]
+    fn cell_shader_validates() {
+        use wgpu::naga;
+        let module = naga::front::wgsl::parse_str(include_str!("shader.wgsl")).expect("셰이더 문법");
+        naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::empty())
+            .validate(&module)
+            .expect("셰이더 검증");
     }
 }

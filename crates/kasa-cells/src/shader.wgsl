@@ -115,6 +115,9 @@ struct VsOut {
     @location(0) uv: vec2<f32>,
     @location(1) fg: vec4<f32>,
     @location(2) @interpolate(flat) flags: u32,
+    // 인스턴스 한 색을 화면 색으로 옮긴 값(채도·P3). 쿼드 안 어디서나 같으므로 화소마다가 아니라 꼭짓점에서 한 번
+    // 셈한다 — 5K 창에서 판 화소마다 pow 여섯 번이 들었다.
+    @location(3) @interpolate(flat) color: vec4<f32>,
 };
 
 @vertex
@@ -150,6 +153,7 @@ fn vs_main(in: VsIn, @builtin(vertex_index) vi: u32) -> VsOut {
     out.uv = uv;
     out.fg = in.fg;
     out.flags = in.flags;
+    out.color = vec4<f32>(prepare_output(boost_saturation(in.fg.rgb, u.color_sat)), in.fg.a);
     return out;
 }
 
@@ -158,6 +162,10 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     let texel = textureSample(atlas_tex, atlas_sampler, in.uv);
     // 미분은 균일 흐름에서만 부를 수 있어 갈래 밖에서 미리 잰다(테두리 갈래가 쓴다).
     let duv = fwidth(in.uv);
+    // 한 색 조각(FLAG_PLAIN): 나눈 둥근 판의 안쪽.
+    if (in.flags == 256u) {
+        return in.color;
+    }
     // Continuous HSV avoids hundreds of CPU-generated swatches and keeps the
     // chosen color independent of terminal saturation and text coverage.
     if ((in.flags & 32u) != 0u) {
@@ -172,7 +180,7 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
                 let inner = clamp(0.5 - rounded_distance(point, half - vec2<f32>(thickness), max(radius - thickness, 0.0)), 0.0, 1.0);
                 alpha = max(outer - inner, 0.0);
             }
-            return vec4<f32>(prepare_output(boost_saturation(in.fg.rgb, u.color_sat)), in.fg.a * alpha);
+            return vec4<f32>(in.color.rgb, in.fg.a * alpha);
         }
         let hue_strip = (in.flags & 64u) != 0u;
         let hue = select(in.fg.r, in.uv.x, hue_strip);
@@ -260,8 +268,7 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         if (cover <= 0.0) {
             discard;
         }
-        let rgb = boost_saturation(in.fg.rgb, u.color_sat);
-        return vec4<f32>(prepare_output(rgb), in.fg.a * shade * cover);
+        return vec4<f32>(in.color.rgb, in.fg.a * shade * cover);
     }
     // 채우기 띠(flags & 16, FLAG_BAND_FILL): 왼쪽부터 2.4초에 걸쳐 차고 다시 시작한다 — 끝이 있는 일을
     // 「칸이 차는」 모양으로 보인다. 시간으로 채우므로 찬 칸이 실제 퍼센트는 아니다.
@@ -269,8 +276,7 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         let fill = fract(u.time / 2.4);
         let infill = step(in.uv.x, fill);
         let a = in.fg.a * mix(0.18, 1.0, infill);
-        let rgb = boost_saturation(in.fg.rgb, u.color_sat);
-        return vec4<f32>(prepare_output(rgb), a);
+        return vec4<f32>(in.color.rgb, a);
     }
     // Color glyphs (emoji) are baked as full RGBA — draw them verbatim,
     // letting fg.a act as a global opacity. Coverage masks are baked as
@@ -282,16 +288,14 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     // SVG icon mask: tint through coverage but keep the raster's own linear
     // anti-aliasing — the text gamma/contrast curve below jaggies thin strokes.
     if ((in.flags & 2u) != 0u) {
-        let icon_rgb = boost_saturation(in.fg.rgb, u.color_sat);
-        return vec4<f32>(prepare_output(icon_rgb), in.fg.a * clamp(texel.a, 0.0, 1.0));
+        return vec4<f32>(in.color.rgb, in.fg.a * clamp(texel.a, 0.0, 1.0));
     }
     let alpha_raw = clamp(texel.a, 0.0, 1.0);
     let alpha_gamma = pow(alpha_raw, 1.0 / max(u.text_gamma, 0.001));
     let alpha = clamp(alpha_gamma * u.text_contrast, 0.0, 1.0);
-    // `prepare_output` is the sRGB→Display P3 hop when KASATERM_P3_ROOT
-    // is on, identity otherwise. Same pattern sugarloaf uses — the
-    // byte we write is gamma-encoded P3, the CAMetalLayer is tagged
-    // DisplayP3, and macOS scans out the P3 chromaticity.
-    let fg_sat = boost_saturation(in.fg.rgb, u.color_sat);
-    return vec4<f32>(prepare_output(fg_sat), in.fg.a * alpha);
+    // `in.color` went through `prepare_output` (the sRGB→Display P3 hop when
+    // KASATERM_P3_ROOT is on). Same pattern sugarloaf uses — the byte we
+    // write is gamma-encoded P3, the CAMetalLayer is tagged DisplayP3, and
+    // macOS scans out the P3 chromaticity.
+    return vec4<f32>(in.color.rgb, in.fg.a * alpha);
 }

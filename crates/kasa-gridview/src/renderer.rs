@@ -681,7 +681,8 @@ impl GridRenderer {
     }
 
     /// 빛 조각 하나가 한 바퀴씩 도는 둥근 사각 윤곽(논리 px). 굵기·반지름은 논리 px 로 받아 장치 px 로 실어
-    /// 보낸다 — 셰이더가 장치 px 거리로 그린다. 쿼드 하나라 네 변이 모서리에서 겹쳐 진해지지 않는다.
+    /// 보낸다 — 셰이더가 장치 px 거리로 그린다. 윤곽 하나를 겹치지 않는 조각으로 나눠(`CellInstance::cut`) 네 변이
+    /// 모서리에서 겹쳐 진해지지 않는다.
     pub fn edge_orbit(
         &mut self,
         rect: (f32, f32, f32, f32),
@@ -712,14 +713,15 @@ impl GridRenderer {
 
     fn edge(&mut self, (x, y, w, h): (f32, f32, f32, f32), rgba_u8: [u8; 4], flags: u32) {
         let s = self.scale;
-        self.chrome.push(CellInstance {
+        CellInstance {
             cell_px: [x * s, y * s, w * s, h * s],
             uv_min: [-1.0, -1.0],
             uv_max: [1.0, 1.0],
             fg_rgba: srgb_rgba_to_linear(rgba_u8),
             flags,
             ..Default::default()
-        });
+        }
+        .cut(&mut self.chrome);
     }
 
     /// Logical-pixel solid rect (sugarloaf.rect drop-in). Caller
@@ -880,9 +882,11 @@ impl GridRenderer {
             if transparent {
                 debug_assert_eq!(self.backdrop_end as usize, self.chrome.len());
                 debug_assert!(self.clip_stack.is_empty() && self.image_quads.is_empty() && self.icon_quads.is_empty());
-                self.backdrop_end += 1;
             }
-            self.chrome.push(shape);
+            let pieces = shape.cut(&mut self.chrome);
+            if transparent {
+                self.backdrop_end += pieces as u32;
+            }
         }
     }
 
@@ -972,7 +976,7 @@ impl GridRenderer {
     }
 
     fn rounded_shape(&mut self, rect: (f32, f32, f32, f32), r: f32, t: f32, color: [u8; 4]) {
-        if let Some(shape) = self.rounded_instance(rect, r, t, color) { self.chrome.push(shape); }
+        if let Some(shape) = self.rounded_instance(rect, r, t, color) { shape.cut(&mut self.chrome); }
     }
 
     fn rounded_instance(&self, rect: (f32, f32, f32, f32), r: f32, t: f32, color: [u8; 4]) -> Option<CellInstance> {
@@ -992,14 +996,20 @@ impl GridRenderer {
     /// 뒤에 깔 판의 자리. 판 크기는 그 위에 올릴 것을 다 그린 뒤에야 알 수 있어 빈 인스턴스로 자리만
     /// 잡고 [`fill_reserved`](Self::fill_reserved) 로 채운다. 중간에 끼워 넣지 않고 덮어써서 클립 경계와
     /// 아이콘·그림 워터마크가 그대로 맞고, 클립은 자리를 잡을 때의 것을 따른다. 채우지 않으면 아무것도 안 그린다.
+    /// 판은 조각으로 나뉘어 들어가므로(`CellInstance::cut`) 가장 많은 조각 수만큼 잡는다 — 남는 칸은 크기 0 이다.
     pub fn reserve_chrome(&mut self) -> usize {
-        self.chrome.push(CellInstance::default());
-        self.chrome.len() - 1
+        let slot = self.chrome.len();
+        self.chrome.resize(slot + CellInstance::CUT_MAX_PIECES, CellInstance::default());
+        slot
     }
 
     pub fn fill_reserved(&mut self, slot: usize, rect: (f32, f32, f32, f32), r: f32, color: [u8; 4]) {
         let Some(shape) = self.rounded_instance(rect, r, 0.0, color) else { return };
-        if let Some(reserved) = self.chrome.get_mut(slot) { *reserved = shape; }
+        let mut pieces = Vec::with_capacity(CellInstance::CUT_MAX_PIECES);
+        shape.cut(&mut pieces);
+        if let Some(reserved) = self.chrome.get_mut(slot..slot + CellInstance::CUT_MAX_PIECES) {
+            reserved[..pieces.len()].copy_from_slice(&pieces);
+        }
     }
 
     /// Draw the IME preedit (composing Hangul) the SAME way the cell
@@ -2169,7 +2179,7 @@ impl GridRenderer {
                     (x, y, range.len() as f32 * cell_w_px / scale, cell_h_px / scale),
                     radius, 0.0, style.background,
                 ) {
-                    out.push(quad);
+                    quad.cut(out);
                 }
             }
         }
