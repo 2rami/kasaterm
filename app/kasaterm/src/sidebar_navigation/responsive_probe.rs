@@ -32,19 +32,19 @@ impl App {
             self.sidebar_visible = true;
             self.sidebar_list_body = listed;
             self.info.navigation.list_rooms.default_list = listed;
-            self.cursor_px = (self.tab_strip_w(), TITLE_HEIGHT + 100.0);
+            self.cursor_px = (self.tab_strip_w(), title_h() + 100.0);
             self.window_event(event_loop, window, WindowEvent::MouseInput {
                 device_id: winit::event::DeviceId::dummy(), state: ElementState::Pressed, button: MouseButton::Left,
             });
             self.window_event(event_loop, window, WindowEvent::CursorMoved {
                 device_id: winit::event::DeviceId::dummy(),
                 position: winit::dpi::PhysicalPosition::new((width * self.effective_scale()) as f64,
-                    ((TITLE_HEIGHT + 100.0) * self.effective_scale()) as f64),
+                    ((title_h() + 100.0) * self.effective_scale()) as f64),
             });
             self.window_event(event_loop, window, WindowEvent::MouseInput {
                 device_id: winit::event::DeviceId::dummy(), state: ElementState::Released, button: MouseButton::Left,
             });
-            self.cursor_px = (width + 100.0, TITLE_HEIGHT + 100.0);
+            self.cursor_px = (width + 100.0, title_h() + 100.0);
             self.chrome_dirty = true;
             if let Some(w) = &self.window { w.request_redraw(); }
         } else {
@@ -87,7 +87,7 @@ impl App {
                 "scroll_reached_end": scroll_reached_end, "scrolled_hits_within": scrolled_hits_within,
                 "content_h": self.sidebar_content_h(), "max_scroll": self.sidebar_max_scroll(height), "view": view});
             let _ = std::fs::write(root.join(format!("{stem}.json")), report.to_string());
-            self.cursor_px = (width + 100.0, TITLE_HEIGHT + 100.0);
+            self.cursor_px = (width + 100.0, title_h() + 100.0);
             self.chrome_dirty = true;
             if let Some(g) = self.gpu.as_mut() { g.capture_next = Some(root.join(format!("{stem}.png")).to_string_lossy().into_owned()); }
             self.render_frame();

@@ -20,7 +20,7 @@ mod general;
 pub(crate) type Rect = (f32, f32, f32, f32);
 
 pub(crate) fn content_area(window: (f32, f32), sidebar: f32, status: f32) -> Rect {
-    (sidebar, TITLE_HEIGHT, (window.0 - sidebar).max(1.0), (window.1 - TITLE_HEIGHT - status).max(1.0))
+    (sidebar, title_h(), (window.0 - sidebar).max(1.0), (window.1 - title_h() - status).max(1.0))
 }
 
 fn ime_window_rect(rect: Rect, ui_zoom: f32) -> Rect {

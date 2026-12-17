@@ -429,7 +429,7 @@ mod tests {
             127.0,
             2000.0,
         );
-        assert_eq!(p.frame.1, crate::TITLE_HEIGHT + 4.0);
+        assert_eq!(p.frame.1, crate::title_h() + 4.0);
         assert_eq!(p.frame.3 - p.body_height, 127.0);
         assert_eq!(p.scroll_max + p.body_height, 2000.0);
     }

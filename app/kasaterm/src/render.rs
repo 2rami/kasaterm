@@ -2520,7 +2520,7 @@ impl App {
             // 사이드바 칼럼을 여기서(스트립과 같은 시점에) 칠하는 건 신호등 때문이다.
             // 칼럼이 y=0 까지 올라와야 신호등이 사이드바 위에 앉는데, 아래쪽에서 칠하면
             // 스트립에 이미 그린 토글 아이콘을 덮어 버린다.
-            g.rect(0.0, 0.0, win_px.0 / scale, TITLE_HEIGHT, theme::titlebar_bg());
+            g.rect(0.0, 0.0, win_px.0 / scale, title_h(), theme::titlebar_bg());
             if sb_paint_w > 0.0 {
                 g.rect(0.0, 0.0, sb_paint_w, sb_win_h, theme::panel_bg());
                 g.rect(sb_paint_w - 1.0, 0.0, 1.0, sb_win_h, theme::border());
@@ -2595,7 +2595,7 @@ impl App {
             if !self.tabs_on_top {
                 let (tbx, _, tbw, _) = file_tree_toggle;
                 let px0 = tbx + tbw + 12.0;
-                let ty = (TITLE_HEIGHT - chrome_font) / 2.0;
+                let ty = (title_h() - chrome_font) / 2.0;
                 // 경로는 알약 뒤에 온다 — "무엇을 보고 있나" 다음이 "어디인가"다.
                 // 폭은 알약을 그린 뒤에야 정해지므로 자리만 잡아 두고 아래에서 그린다.
                 // Title-bar cwd chip follows the FOCUSED pane's shell cwd —
@@ -2751,7 +2751,7 @@ impl App {
                 let gl = 14.0_f32;
                 let pad = 10.0_f32;
                 let ph = 26.0_f32;
-                let py = (TITLE_HEIGHT - ph) / 2.0;
+                let py = (title_h() - ph) / 2.0;
                 let isz = theme::ICON_SIZE;
                 let (tw, bw, mw) = if title_text.is_empty() {
                     (0.0, 0.0, 0.0)
@@ -2930,7 +2930,7 @@ impl App {
                     g.queue_icon(
                         "folder",
                         cx0,
-                        (TITLE_HEIGHT - isz) / 2.0,
+                        (title_h() - isz) / 2.0,
                         isz,
                         theme::text_mute(),
                     );
@@ -4456,7 +4456,7 @@ impl App {
             }
             // A compact side panel covers pane headers and footers as well as terminal cells.
             let info_tip = if git_col_w > 0.0 && !onboarding_title {
-                g.icon_tooltips.cover((git_col_x, TITLE_HEIGHT, git_col_w, (sb_win_h - TITLE_HEIGHT - status_h).max(0.0)));
+                g.icon_tooltips.cover((git_col_x, title_h(), git_col_w, (sb_win_h - title_h() - status_h).max(0.0)));
                 side_column::paint(
                     g,
                     &mut self.git,
@@ -4557,7 +4557,7 @@ impl App {
             });
             if self.info.machine_menu.is_some() {
                 crate::layer::with(g, crate::layer::Layer::Popup, |g| {
-                    info::draw_machine_menu(g, sb_cursor, &mut self.info, 0.0, tab_strip_w.max(240.0), TITLE_HEIGHT, sb_win_h - status_h)
+                    info::draw_machine_menu(g, sb_cursor, &mut self.info, 0.0, tab_strip_w.max(240.0), title_h(), sb_win_h - status_h)
                 });
             }
             // 계정 드롭다운 — 앵커는 Info 탭 머리의 계정 행(`account_chip_rect`,

@@ -926,8 +926,8 @@ pub(crate) fn modal(
         );
         let bw = 560.0_f32.min((win_w - 32.0).max(0.0));
         let bx = (win_w - bw) / 2.0;
-        let bh = (win_h - TITLE_HEIGHT - 24.0).clamp(0.0, 470.0);
-        let bxy = TITLE_HEIGHT + (win_h - TITLE_HEIGHT - bh) / 2.0;
+        let bh = (win_h - title_h() - 24.0).clamp(0.0, 470.0);
+        let bxy = title_h() + (win_h - title_h() - bh) / 2.0;
         round_rect(
             g,
             bx - 1.0,

@@ -542,7 +542,7 @@ impl App {
         let size = window.inner_size();
         let (w, h) = (size.width as f32 / scale, size.height as f32 / scale);
         let panel_w = if self.side_column_covers_workspace() { w } else { self.git_col_w() };
-        Some((w - panel_w, crate::TITLE_HEIGHT, panel_w, (h - crate::TITLE_HEIGHT - self.status_h()).max(1.0)))
+        Some((w - panel_w, crate::title_h(), panel_w, (h - crate::title_h() - self.status_h()).max(1.0)))
     }
 
     /// 패널이 키를 받는가 — 패널의 입력칸·선택 상자를 쓰는 동안만. 그 밖의 키는 실제 칸으로 간다.

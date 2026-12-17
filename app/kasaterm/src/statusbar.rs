@@ -191,7 +191,7 @@ fn paint_clipboard_popover(
         if items.iter().any(|item| item.id == id) {
             let mw = 142.0_f32.min((win_w - 16.0).max(1.0));
             let mx = mx.clamp(8.0, (win_w - mw - 8.0).max(8.0));
-            let my = my.clamp(crate::TITLE_HEIGHT + 4.0, (win_h - 72.0).max(crate::TITLE_HEIGHT + 4.0));
+            let my = my.clamp(crate::title_h() + 4.0, (win_h - 72.0).max(crate::title_h() + 4.0));
             let fill = theme::surface();
             panel_rect_outlined(g, mx, my, mw, 64.0, theme::radius_sm(), fill);
             let _menu_layer = theme::settings_layer(fill);

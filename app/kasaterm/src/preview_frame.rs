@@ -43,7 +43,7 @@ impl Frame {
     pub(crate) fn layout(&mut self, size: Point, preferred: Option<Point>, minimum: Point) -> Rect {
         let (w, h) = (size.0.max(0.0), size.1.max(0.0));
         let left = 16.0f32.min(w * 0.5);
-        let top = (TITLE_HEIGHT + 8.0).min(h * 0.25);
+        let top = (title_h() + 8.0).min(h * 0.25);
         let bottom = 16.0f32.min(h * 0.5);
         let bounds = (left, top, (w - left * 2.0).max(0.0), (h - top - bottom).max(0.0));
         if bounds != self.bounds { self.drag = None; }

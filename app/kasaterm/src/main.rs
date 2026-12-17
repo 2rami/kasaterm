@@ -605,8 +605,10 @@ fn file_icon(name: &str) -> Option<&'static str> {
 /// `▀▄▌▐` characters) read as squares instead of tall rectangles. The
 /// earlier 1.3 stretched cells to 1:3 and made the sprite look
 /// elongated next to Ghostty / iTerm2.
-/// Logical height of the window chrome above the pane cards.
-const TITLE_HEIGHT: f32 = 36.0;
+/// Height of the window chrome above the pane cards, in app units.
+pub(crate) fn title_h() -> f32 {
+    36.0
+}
 /// Width of the macOS traffic-light cluster (close/min/zoom) measured
 /// from the window's left edge. Mouse events inside this rectangle are
 /// reserved for the native buttons; our drag handler ignores them so a

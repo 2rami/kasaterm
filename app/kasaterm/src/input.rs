@@ -2405,9 +2405,9 @@ impl App {
             let vis = self.win_tab_vis.max(1);
             let (cx, cy) = self.cursor_px;
             let over_strip = if self.tabs_on_top {
-                cy < TITLE_HEIGHT
+                cy < title_h()
             } else {
-                self.tab_strip_w() > 0.0 && cx < self.tab_strip_w() && cy > TITLE_HEIGHT
+                self.tab_strip_w() > 0.0 && cx < self.tab_strip_w() && cy > title_h()
             };
             // 세로 사이드바의 한계는 실제 카드 높이로 잰다 — `n - vis` 는 카드가
             // 다 같은 높이일 때만 맞는 근사라, 펼친 방이 섞이면 목록 끝에 못 닿는다.
@@ -2545,7 +2545,7 @@ impl App {
         // intercepts while the pointer is over the tree column; body_rect (the real
         // geometry the renderer fills each paint) drives max_scroll.
         if self.file_tree.visible
-            && self.cursor_px.1 > TITLE_HEIGHT
+            && self.cursor_px.1 > title_h()
             && self.cursor_px.0 >= self.file_tree_col_x()
             && self.cursor_px.0 < self.file_tree_col_x() + self.file_tree_col_w()
         {
@@ -2583,7 +2583,7 @@ impl App {
         // 사이드 열이 커서 아래 있으면 그쪽이 먼저 먹어야 하므로 비켜 준다(target 이
         // 활성 pane 으로 폴백하므로 커서가 pane 밖에 있어도 여기 걸린다).
         let (cx, cy) = self.cursor_px;
-        let over_side_col = self.git.col_visible && cy > TITLE_HEIGHT && cx >= self.git_col_x();
+        let over_side_col = self.git.col_visible && cy > title_h() && cx >= self.git_col_x();
         // Decide which pane handles this wheel: the pane the pointer is
         // hovering over. Falls back to the active pane if the pointer
         // is in a gutter. Multi-pane lets the user scroll inside any
@@ -2641,7 +2641,7 @@ impl App {
             if let Some(id) = target_pane_id.as_deref() {
                 let visible_h = self.window.as_ref().map_or(400.0, |w| {
                     w.inner_size().height as f32 / (w.scale_factor() as f32 * self.ui_zoom)
-                }) - TITLE_HEIGHT
+                }) - title_h()
                     - PANE_HEADER_HEIGHT
                     - 2.0 * f32::from(self.pane_options.padding_y);
                 let content_h = self.md_content_h.get(id).copied().unwrap_or(0.0);
@@ -2717,7 +2717,7 @@ impl App {
         // 렌더가 실제 행 수로 다시 하니(draw_info_col) 여기선 하한만 잡고 넘긴다 — 목록 길이가 워커
         // 스레드에서 바뀌므로 입력 시점의 최대치는 이미 낡았을 수 있다.
         if self.git.col_visible
-            && self.cursor_px.1 > TITLE_HEIGHT
+            && self.cursor_px.1 > title_h()
             && self.cursor_px.0 >= self.git_col_x()
         {
             if let Some(menu) = self.info.pane_menu.as_mut() {

@@ -728,7 +728,7 @@ pub(crate) fn draw_menu(g: &mut gpu::GpuRenderer, info: &mut state::InfoState, c
     let mw = (widest + 32.0).min((width - 8.0).max(80.0));
     let mh = 12.0 + items.len() as f32 * MIH;
     let mx = menu.x.min((width - mw - 4.0).max(4.0)).max(4.0);
-    let my = menu.y.min((bottom - mh - 6.0).max(TITLE_HEIGHT)).max(TITLE_HEIGHT);
+    let my = menu.y.min((bottom - mh - 6.0).max(title_h())).max(title_h());
     panel_rect_outlined(g, mx, my, mw, mh, theme::radius_md(), theme::surface());
     for (i, (action, label)) in items.iter().enumerate() {
         let r = (mx + 4.0, my + 6.0 + i as f32 * MIH, mw - 8.0, MIH);
@@ -1443,7 +1443,7 @@ impl App {
     pub(crate) fn sidebar_content_top(&self) -> f32 { self.sidebar_head_top() }
 
     /// 보기 전환 줄은 기기 묶음과 함께 스크롤되지 않아야 한다.
-    pub(crate) fn sidebar_head_top(&self) -> f32 { TITLE_HEIGHT + self.sidebar_pulse_h() }
+    pub(crate) fn sidebar_head_top(&self) -> f32 { title_h() + self.sidebar_pulse_h() }
 
     pub(crate) fn sidebar_navigation_click(&mut self, cursor: (f32, f32)) -> bool {
         if self.tabs_on_top || self.tab_strip_w() <= 0.0 { return false; }

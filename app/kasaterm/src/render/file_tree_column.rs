@@ -25,19 +25,19 @@ const CD_BTN: f32 = 20.0;
 pub(super) fn paint(g: &mut gpu::GpuRenderer, tree: &mut state::FileTreeState, f: &Frame<'_>) {
     let (tree_col_x, tree_col_w, tree_col_bg) = (f.x, f.w, f.bg);
 
-    let col_h = (f.viewport.1 - TITLE_HEIGHT).max(0.0);
+    let col_h = (f.viewport.1 - title_h()).max(0.0);
     // Own background + right hairline so the column reads as a
     // distinct pane between the tabs and the cell grid.
     g.rect(
         tree_col_x,
-        TITLE_HEIGHT,
+        title_h(),
         tree_col_w,
         col_h,
         tree_col_bg,
     );
     g.rect(
         tree_col_x + tree_col_w - 1.0,
-        TITLE_HEIGHT,
+        title_h(),
         1.0,
         col_h,
         theme::border(),
@@ -50,7 +50,7 @@ pub(super) fn paint(g: &mut gpu::GpuRenderer, tree: &mut state::FileTreeState, f
     let tree_dens =
         Density::of(tree_col_w, FILE_TREE_DENSE_FULL, FILE_TREE_DENSE_COMPACT);
     let search_box_h = 28.0_f32;
-    let sbx_y = TITLE_HEIGHT + 8.0;
+    let sbx_y = title_h() + 8.0;
     // Reserve room on the right for the new-folder / new-file
     // buttons; the search box takes what's left.
     let btn_sz = 24.0_f32;
@@ -715,7 +715,7 @@ pub(super) fn paint(g: &mut gpu::GpuRenderer, tree: &mut state::FileTreeState, f
     // box / inline new-row) to the column bottom, so the fade never
     // eats the chrome above it.
     let view_top = start_y;
-    let view_bottom = TITLE_HEIGHT + col_h;
+    let view_bottom = title_h() + col_h;
     let viewport_h = (view_bottom - view_top).max(0.0);
     let content_h = tree.nodes.len() as f32 * item_h;
     if content_h > viewport_h + 0.5 {

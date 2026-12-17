@@ -581,7 +581,7 @@ impl App {
         let cell = (self.cell.w.max(1.0), self.cell.h.max(1.0));
         let fallback = || {
             let gap = 2.0 * theme::PANE_CARD_GAP;
-            PaneArea::new((0.0, TITLE_HEIGHT, 80.0 * cell.0 + gap, TITLE_HEIGHT + 24.0 * cell.1 + gap), cell, 1.0)
+            PaneArea::new((0.0, title_h(), 80.0 * cell.0 + gap, title_h() + 24.0 * cell.1 + gap), cell, 1.0)
         };
         let Some(window) = self.window.as_ref() else { return fallback(); };
         let size = window.inner_size();
@@ -591,7 +591,7 @@ impl App {
         let scale = self.effective_scale();
         let area = PaneArea::new((
             self.effective_sidebar_w(),
-            TITLE_HEIGHT,
+            title_h(),
             size.width as f32 / scale - self.effective_right_chrome_w(),
             size.height as f32 / scale - self.bottom_reserve_h(),
         ), cell, scale);

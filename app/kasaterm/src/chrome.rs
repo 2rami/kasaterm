@@ -1508,7 +1508,7 @@ impl App {
         let (cx, cy) = self.cursor_px;
         let still_there = if self.close_freeze.sidebar_scroll.is_some() {
             let w = self.tab_strip_w();
-            w > 0.0 && cx < w && cy > TITLE_HEIGHT
+            w > 0.0 && cx < w && cy > title_h()
         } else if let Some((pane, _)) = self.close_freeze.tab_slots.as_ref() {
             // 탭 알약 사이 틈에서 녹지 않게 좌우로 조금 넓혀 본다. 그 pane 의 탭이
             // 하나도 안 남았으면 자연히 false 라 그때 녹는다.
@@ -2330,7 +2330,7 @@ impl App {
         // 사이드바는 pane 그리드를 안 지나므로 `window_cells` 의 예약이 여기까지
         // 오지 않는다 — 상태줄을 직접 빼야 트레이가 그 밑에 깔리지 않는다.
         let bottom_h = self.status_h();
-        let line_y = (win_h - bottom_h - SIDEBAR_TRAY_H).max(TITLE_HEIGHT);
+        let line_y = (win_h - bottom_h - SIDEBAR_TRAY_H).max(title_h());
         Some(sidebar_tray_layout(line_y, self.tab_strip_w(), self.disk_card_h()))
     }
     /// 사이드바 토글 버튼 rect(논리 px).
@@ -2369,7 +2369,7 @@ impl App {
         let h = 22.0;
         let gap = 2.0;
         let right_pad = 8.0;
-        let y = (TITLE_HEIGHT - h) / 2.0;
+        let y = (title_h() - h) / 2.0;
         let close_x = win_w_logical - right_pad - w;
         let max_x = close_x - gap - w;
         let min_x = max_x - gap - w;
@@ -4301,7 +4301,7 @@ pub(crate) fn sidebar_tray_layout(line_y: f32, strip: f32, disk_h: f32) -> Sideb
     let available = (strip - inset * 2.0).max(0.0);
     let h = 28.0_f32.min(available);
     let y = line_y + (SIDEBAR_TRAY_H - h) / 2.0;
-    let disk = (disk_h > 0.0 && line_y - disk_h >= TITLE_HEIGHT + SIDEBAR_TAB_H && available >= 64.0)
+    let disk = (disk_h > 0.0 && line_y - disk_h >= title_h() + SIDEBAR_TAB_H && available >= 64.0)
         .then_some((inset, line_y - disk_h + 6.0, available, disk_h - 12.0));
     SidebarTray { line_y, plus: (inset, y, available, h), disk }
 }
@@ -4327,7 +4327,7 @@ mod sidebar_tray_tests {
         let (x, y, w, h) = tray.disk.expect("card");
         assert!(y + h <= tray.line_y - 5.0 && y >= tray.line_y - crate::disk_warning::CARD_H);
         assert_eq!((x, w), (tray.plus.0, tray.plus.2));
-        assert!(sidebar_tray_layout(TITLE_HEIGHT + 20.0, SIDEBAR_W, crate::disk_warning::CARD_H).disk.is_none());
+        assert!(sidebar_tray_layout(title_h() + 20.0, SIDEBAR_W, crate::disk_warning::CARD_H).disk.is_none());
     }
 }
 
@@ -4559,7 +4559,7 @@ fn sidebar_button_rect(window_width: f32, panel_width: f32, reserved: f32, right
     } else {
         (panel_width - SIDEBAR_TAB_INSET - group).max(reserved)
     };
-    (x.max(0.0), (TITLE_HEIGHT - size) / 2.0, size, size)
+    (x.max(0.0), (title_h() - size) / 2.0, size, size)
 }
 
 fn side_column_overlay(window_width: f32, open: bool) -> bool {

@@ -352,7 +352,7 @@ impl App {
             return (!self.weather.showers.is_empty() || self.weather.indicators.values().any(|r| r.edges != 0)).then_some(frame);
         }
         let bg = model::background_amount(&s);
-        let title = crate::TITLE_HEIGHT;
+        let title = crate::title_h();
         let body_h = (win[1] - title - self.status_h()).max(0.0);
         let columns = [
             ("panel:sidebar", 0.0, self.tab_strip_w()),

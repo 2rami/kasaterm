@@ -141,7 +141,7 @@ fn switch_rects(width: f32) -> Option<(Rect, Rect)> {
         return None;
     }
     let height = crate::native_controls::CONTROL_HEIGHT;
-    let y = TITLE_HEIGHT + (PULSE_H - height) / 2.0;
+    let y = title_h() + (PULSE_H - height) / 2.0;
     Some(((SIDEBAR_TAB_INSET, y, side, height), (SIDEBAR_TAB_INSET + side + GAP, y, side, height)))
 }
 
@@ -610,11 +610,11 @@ mod tests {
         let size = crate::native_controls::CONTROL_HEIGHT;
         assert_eq!((list.0, list.2, list.3), (SIDEBAR_TAB_INSET, size, size));
         assert_eq!(map.0, list.0 + list.2 + 6.0, "사이 6");
-        assert!(list.1 >= TITLE_HEIGHT && list.1 + list.3 <= TITLE_HEIGHT + PULSE_H, "전환 줄 안");
+        assert!(list.1 >= title_h() && list.1 + list.3 <= title_h() + PULSE_H, "전환 줄 안");
         for width in [140.0, 240.0, 320.0, 480.0, 720.0] {
             let (left, right) = switch_rects(width).unwrap();
             for rect in [left, right] {
-                assert!(rect.1 >= TITLE_HEIGHT && rect.1 + rect.3 <= TITLE_HEIGHT + PULSE_H);
+                assert!(rect.1 >= title_h() && rect.1 + rect.3 <= title_h() + PULSE_H);
                 assert!(rect.0 >= 0.0 && rect.0 + rect.2 <= width);
             }
         }

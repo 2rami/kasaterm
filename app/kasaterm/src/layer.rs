@@ -28,7 +28,7 @@ pub(crate) enum Layer {
 /// 메뉴·선택판·카드가 설 수 있는 세로 자리 `(위, 아래)` — 제목줄 아래부터 상태줄 위까지.
 /// 창 전체 높이로 가두던 메뉴들이 상태줄을 덮었다(2026-12-16).
 pub(crate) fn float_span(viewport_h: f32, status_h: f32) -> (f32, f32) {
-    let top = crate::TITLE_HEIGHT;
+    let top = crate::title_h();
     (top, (viewport_h - status_h).max(top))
 }
 
@@ -39,16 +39,18 @@ pub(crate) fn clamp_into(want: f32, len: f32, span: (f32, f32)) -> f32 {
 
 /// 상태줄 칩 위로 여는 팝오버의 위 끝 한계 — 제목줄 바로 아래. 넘친 팝오버가 y=8 까지 올라가
 /// 제목줄(Windows 창 조작부)을 덮었다.
-const ABOVE_TOP: f32 = crate::TITLE_HEIGHT + 4.0;
+fn above_top() -> f32 {
+    crate::title_h() + 4.0
+}
 
 /// 칩 위 6 부터 제목줄 아래까지, 칩 위로 여는 팝오버가 쓸 수 있는 높이.
 pub(crate) fn room_above(anchor_top: f32) -> f32 {
-    (anchor_top - 6.0 - ABOVE_TOP).max(1.0)
+    (anchor_top - 6.0 - above_top()).max(1.0)
 }
 
 /// 높이 `h` 인 팝오버의 위 끝. 제목줄 아래에서 멈춘다 — 넘칠 높이는 [`room_above`]·[`fit_above`] 로 미리 접는다.
 pub(crate) fn top_above(anchor_top: f32, h: f32) -> f32 {
-    (anchor_top - h - 6.0).max(ABOVE_TOP)
+    (anchor_top - h - 6.0).max(above_top())
 }
 
 /// 칩 위로 여는 팝오버의 `(위 끝, 높이)`. 바라는 높이가 [`room_above`] 를 넘으면 높이를 접고 접힌 만큼은 안에서 굴린다.
@@ -133,21 +135,21 @@ mod tests {
     #[test]
     fn menus_stand_between_the_title_bar_and_the_status_bar() {
         let span = float_span(420.0, 24.0);
-        assert_eq!(span, (crate::TITLE_HEIGHT, 396.0));
+        assert_eq!(span, (crate::title_h(), 396.0));
         assert_eq!(clamp_into(380.0, 100.0, span), 296.0);
-        assert_eq!(clamp_into(0.0, 100.0, span), crate::TITLE_HEIGHT);
-        assert_eq!(clamp_into(200.0, 1000.0, span), crate::TITLE_HEIGHT);
-        assert_eq!(float_span(20.0, 24.0), (crate::TITLE_HEIGHT, crate::TITLE_HEIGHT));
+        assert_eq!(clamp_into(0.0, 100.0, span), crate::title_h());
+        assert_eq!(clamp_into(200.0, 1000.0, span), crate::title_h());
+        assert_eq!(float_span(20.0, 24.0), (crate::title_h(), crate::title_h()));
     }
 
     #[test]
     fn popovers_that_fit_stay_below_the_title_bar() {
         let anchor = 396.0;
         let room = room_above(anchor);
-        assert_eq!(anchor - 6.0 - room, crate::TITLE_HEIGHT + 4.0);
-        assert_eq!(top_above(anchor, room), crate::TITLE_HEIGHT + 4.0);
+        assert_eq!(anchor - 6.0 - room, crate::title_h() + 4.0);
+        assert_eq!(top_above(anchor, room), crate::title_h() + 4.0);
         assert_eq!(top_above(anchor, 100.0), 290.0);
-        assert_eq!(top_above(anchor, 900.0), crate::TITLE_HEIGHT + 4.0);
+        assert_eq!(top_above(anchor, 900.0), crate::title_h() + 4.0);
     }
 
     #[test]
@@ -155,7 +157,7 @@ mod tests {
         let anchor = 394.0;
         assert_eq!(fit_above(anchor, 100.0), (288.0, 100.0));
         let (top, h) = fit_above(anchor, 404.0);
-        assert_eq!(top, crate::TITLE_HEIGHT + 4.0);
+        assert_eq!(top, crate::title_h() + 4.0);
         assert_eq!(top + h, anchor - 6.0);
     }
 

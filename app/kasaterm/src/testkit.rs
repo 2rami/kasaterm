@@ -3127,7 +3127,7 @@ impl App {
         if let Some(notches) = wheel {
             use winit::event::MouseScrollDelta;
             let (gx, gw) = (self.git_col_x(), self.git_col_w());
-            self.cursor_px = (gx + gw * 0.5, TITLE_HEIGHT + 200.0);
+            self.cursor_px = (gx + gw * 0.5, title_h() + 200.0);
             let step = if notches >= 0 { -1.0 } else { 1.0 };
             for _ in 0..notches.abs() {
                 self.handle_wheel(MouseScrollDelta::LineDelta(0.0, step));
@@ -4135,7 +4135,7 @@ impl App {
         let hit = |x: f32, y: f32| self.px_to_pane_cell(x, y).is_some_and(|(p, c, r)| p == pane && c == col && r == row);
         let coarse = 6.0;
         let mut seed = None;
-        let mut y = TITLE_HEIGHT;
+        let mut y = title_h();
         'scan: while y < h {
             let mut x = 0.0;
             while x < w {
@@ -4150,7 +4150,7 @@ impl App {
         let (sx, sy) = seed?;
         let reach = 48.0;
         let (mut lo, mut hi) = ((f32::MAX, f32::MAX), (f32::MIN, f32::MIN));
-        let mut y = (sy - reach).max(TITLE_HEIGHT);
+        let mut y = (sy - reach).max(title_h());
         while y < (sy + reach).min(h) {
             let mut x = (sx - reach).max(0.0);
             while x < (sx + reach).min(w) {
@@ -4284,7 +4284,7 @@ impl App {
         let Some(window) = self.window.as_ref() else { return };
         let wid = window.id();
         let scale = f64::from(self.effective_scale());
-        let outside = (window.inner_size().width as f32 / scale as f32 - 8.0, TITLE_HEIGHT + 8.0);
+        let outside = (window.inner_size().width as f32 / scale as f32 - 8.0, title_h() + 8.0);
         let step = state.1;
         state.1 += 1;
         let mut check = |ok: bool, label: &str| {
@@ -4421,7 +4421,7 @@ impl App {
         let hit = self.settings_scene.hits().iter().find(|hit| matches!(&hit.target,
             crate::native_settings::Target::Setting(SettingsAction::CharacterPick(theme, name, true))
                 if theme == key && name == key)).map(|hit| hit.rect);
-        let visible = hit.filter(|r| r.1 >= TITLE_HEIGHT + 78.0 && r.1 + r.3 < height - 100.0);
+        let visible = hit.filter(|r| r.1 >= title_h() + 78.0 && r.1 + r.3 < height - 100.0);
         if let Some(r) = visible {
             let scale = self.settings_window_scale().unwrap_or(1.0) as f64;
             self.window_event(event_loop, wid, WindowEvent::CursorMoved {
@@ -4437,7 +4437,7 @@ impl App {
             state.2 += 1;
         } else {
 
-            let delta = if hit.is_some_and(|r| r.1 < TITLE_HEIGHT + 78.0) { 240.0 } else { -240.0 };
+            let delta = if hit.is_some_and(|r| r.1 < title_h() + 78.0) { 240.0 } else { -240.0 };
             self.window_event(event_loop, wid, WindowEvent::MouseWheel {
                 device_id: DeviceId::dummy(), delta: MouseScrollDelta::PixelDelta(winit::dpi::PhysicalPosition::new(0.0, delta)), phase: TouchPhase::Moved,
             });
@@ -8880,7 +8880,7 @@ impl App {
             std::env::var("KASATERM_AUTOWHEEL_AT").is_ok_and(|v| v.trim() == "sidebar");
         let active_body = self.target_pane().and_then(|id| self.visible_pane_body(&id));
         if at_sidebar {
-            self.cursor_px = (self.tab_strip_w() / 2.0, TITLE_HEIGHT + 80.0);
+            self.cursor_px = (self.tab_strip_w() / 2.0, title_h() + 80.0);
         } else if let Some(body) = active_body {
             self.cursor_px = (body.x + body.w / 2.0, body.y + body.h / 2.0);
         }
@@ -9096,7 +9096,7 @@ impl App {
         // 그게 서는지와 poke 가 나가는지가 곧 그 기능이다.
         if step == 1 && want.starts_with("statusbar-accounts") {
             let anchor = if want.ends_with("-top") {
-                self.status_account_rect.map(|r| (r.0, crate::TITLE_HEIGHT + 6.0, r.2, r.3))
+                self.status_account_rect.map(|r| (r.0, crate::title_h() + 6.0, r.2, r.3))
             } else {
                 self.status_account_rect
             };

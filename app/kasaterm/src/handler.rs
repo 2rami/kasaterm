@@ -3444,8 +3444,8 @@ impl ApplicationHandler<UserEvent> for App {
                     let size = self.window.as_ref().unwrap().inner_size();
                     let scale = self.effective_scale();
                     let left = self.effective_sidebar_w();
-                    (left, TITLE_HEIGHT, (size.width as f32 / scale - left).max(0.0),
-                        (size.height as f32 / scale - TITLE_HEIGHT - self.status_h()).max(0.0))
+                    (left, title_h(), (size.width as f32 / scale - left).max(0.0),
+                        (size.height as f32 / scale - title_h() - self.status_h()).max(0.0))
                 });
                 if blocks_obscured_button(*button, self.main_pointer_modal(), workspace, self.cursor_px) {
                     return;
@@ -4064,7 +4064,7 @@ impl ApplicationHandler<UserEvent> for App {
                 {
                     let (cx, cy) = self.cursor_px;
                     let w = self.tab_strip_w();
-                    if w > 0.0 && cy > TITLE_HEIGHT && cx < w {
+                    if w > 0.0 && cy > title_h() && cx < w {
                         self.chrome_dirty = true;
                         window.request_redraw();
                     }
@@ -4075,7 +4075,7 @@ impl ApplicationHandler<UserEvent> for App {
                 if self.file_tree.visible {
                     let (cx, cy) = self.cursor_px;
                     let tx = self.file_tree_col_x();
-                    if cy > TITLE_HEIGHT && cx >= tx && cx < tx + self.file_tree_col_w() {
+                    if cy > title_h() && cx >= tx && cx < tx + self.file_tree_col_w() {
                         self.chrome_dirty = true;
                         window.request_redraw();
                     }
@@ -4086,7 +4086,7 @@ impl ApplicationHandler<UserEvent> for App {
                 // nothing elsewhere.
                 if self.git.col_visible {
                     let (cx, cy) = self.cursor_px;
-                    if cy > TITLE_HEIGHT && cx >= self.git_col_x() {
+                    if cy > title_h() && cx >= self.git_col_x() {
                         self.chrome_dirty = true;
                         window.request_redraw();
                     }
@@ -4456,15 +4456,15 @@ impl ApplicationHandler<UserEvent> for App {
                     let bar_top = window.inner_size().height as f32 / self.effective_scale()
                         - self.status_h();
                     let on_sidebar_edge = self.sidebar_visible
-                        && cy > TITLE_HEIGHT
+                        && cy > title_h()
                         && cy < bar_top
                         && (cx - self.tab_strip_w()).abs() <= 3.0;
                     let on_tree_edge = self.file_tree.visible
-                        && cy > TITLE_HEIGHT
+                        && cy > title_h()
                         && cy < bar_top
                         && (cx - (self.file_tree_col_x() + self.file_tree_col_w())).abs() <= 3.0;
                     let on_git_edge = self.git.col_visible
-                        && cy > TITLE_HEIGHT
+                        && cy > title_h()
                         && cy < bar_top
                         && (cx - self.git_col_x()).abs() <= 3.0;
                     let icon = if self.on_info_split(cx, cy) || self.git.col_commits_resize.is_some()
@@ -4614,7 +4614,7 @@ impl ApplicationHandler<UserEvent> for App {
                     return;
                 }
                 if self.file_tree.visible
-                    && cy > TITLE_HEIGHT
+                    && cy > title_h()
                     && cx >= self.file_tree_col_x()
                     && cx < self.file_tree_col_x() + self.file_tree_col_w()
                 {
@@ -4640,7 +4640,7 @@ impl ApplicationHandler<UserEvent> for App {
                     }
                     return;
                 }
-                if self.git.col_visible && cy > TITLE_HEIGHT && cx >= self.git_col_x() {
+                if self.git.col_visible && cy > title_h() && cx >= self.git_col_x() {
                     if self.info.focus_card_rect.as_ref().is_some_and(|r| info::hit((cx, cy), r))
                         && self.open_info_pane_menu((cx, cy)) {
                         window.request_redraw();
@@ -4686,7 +4686,7 @@ impl ApplicationHandler<UserEvent> for App {
                     return;
                 }
                 let in_strip = (self.sidebar_visible && cx < self.tab_strip_w())
-                    || (self.tabs_on_top && cy < TITLE_HEIGHT);
+                    || (self.tabs_on_top && cy < title_h());
                 if in_strip {
                     if let Some(idx) = self
                         .window_tab_rects
@@ -4751,7 +4751,7 @@ impl ApplicationHandler<UserEvent> for App {
                             let tree_x = self.file_tree_col_x();
                             let tree_w = self.file_tree_col_w();
                             let in_tree = self.file_tree.visible
-                                && cy > TITLE_HEIGHT
+                                && cy > title_h()
                                 && cx >= tree_x
                                 && cx < tree_x + tree_w;
                             if in_tree {
@@ -5208,7 +5208,7 @@ impl ApplicationHandler<UserEvent> for App {
                     // sidebar's right edge below the title strip. Caught
                     // before the sidebar click path so dragging the edge
                     // resizes instead of clicking the last sidebar column.
-                    if self.sidebar_visible && cy > TITLE_HEIGHT && cy < bar_top {
+                    if self.sidebar_visible && cy > title_h() && cy < bar_top {
                         let edge = self.tab_strip_w();
                         if cx >= edge - 3.0 && cx <= edge + 3.0 {
                             self.sidebar_resize = Some((cx, self.sidebar_w_logical));
@@ -5218,7 +5218,7 @@ impl ApplicationHandler<UserEvent> for App {
                     // File-tree column resize grip — straddles the tree's right
                     // edge. Caught before the tree click path so dragging the
                     // seam resizes instead of selecting the last row.
-                    if self.file_tree.visible && cy > TITLE_HEIGHT && cy < bar_top {
+                    if self.file_tree.visible && cy > title_h() && cy < bar_top {
                         let edge = self.file_tree_col_x() + self.file_tree_col_w();
                         if cx >= edge - 3.0 && cx <= edge + 3.0 {
                             self.file_tree.resize = Some((cx, self.file_tree.w_logical));
@@ -5228,7 +5228,7 @@ impl ApplicationHandler<UserEvent> for App {
                     // Right column resize grip — its LEFT edge (the column is
                     // flush-right, so dragging the seam left widens it). Caught
                     // before the column click path.
-                    if self.git.col_visible && cy > TITLE_HEIGHT && cy < bar_top {
+                    if self.git.col_visible && cy > title_h() && cy < bar_top {
                         let edge = self.git_col_x();
                         if cx >= edge - 3.0 && cx <= edge + 3.0 {
                             self.git.col_resize = Some((cx, self.git.col_w_logical));
@@ -5287,7 +5287,7 @@ impl ApplicationHandler<UserEvent> for App {
                         }
                         // 빈 사이드바 자리는 삼킨다 — 단 맨 위 띠는 창 제목 띠라 더블클릭 최대화·
                         // 끌기로 넘긴다. 사이드바가 그 띠까지 칠해져 사람들이 거기를 누른다.
-                        if cy >= TITLE_HEIGHT {
+                        if cy >= title_h() {
                             return;
                         }
                     }
@@ -5296,7 +5296,7 @@ impl ApplicationHandler<UserEvent> for App {
                     // the click fell through to the title-bar drag below and
                     // the tabs were dead (switch/close/+ all no-ops). A miss is
                     // NOT swallowed: empty strip space still drags the window.
-                    if self.tabs_on_top && cy < TITLE_HEIGHT {
+                    if self.tabs_on_top && cy < title_h() {
                         let over = |rect: (f32, f32, f32, f32)| {
                             cx >= rect.0
                                 && cx <= rect.0 + rect.2
@@ -5323,7 +5323,7 @@ impl ApplicationHandler<UserEvent> for App {
                     // landing in the filter box.
                     if self.file_tree.search_active {
                         let in_col = self.file_tree.visible
-                            && cy > TITLE_HEIGHT
+                            && cy > title_h()
                             && cx >= self.file_tree_col_x()
                             && cx < self.file_tree_col_x() + self.file_tree_col_w();
                         if !in_col {
@@ -5335,7 +5335,7 @@ impl ApplicationHandler<UserEvent> for App {
                     // Caught before the cell grid so a row click never falls
                     // through to the terminal underneath.
                     if self.file_tree.visible
-                        && cy > TITLE_HEIGHT
+                        && cy > title_h()
                         && cy < bar_top
                         && cx >= self.file_tree_col_x()
                         && cx < self.file_tree_col_x() + self.file_tree_col_w()
@@ -5522,7 +5522,7 @@ impl ApplicationHandler<UserEvent> for App {
                     // Right column (Info). Caught before the cell
                     // grid so a click never falls through to the terminal.
                     if self.git.col_visible
-                        && cy > TITLE_HEIGHT
+                        && cy > title_h()
                         && cy < bar_top
                         && cx >= self.git_col_x()
                     {
@@ -6030,14 +6030,14 @@ impl ApplicationHandler<UserEvent> for App {
                 // its width.
                 #[cfg(not(windows))]
                 let titlebar_press = matches!(state, ElementState::Pressed)
-                    && self.cursor_px.1 < TITLE_HEIGHT
+                    && self.cursor_px.1 < title_h()
                     && self.cursor_px.0 > TRAFFIC_LIGHT_WIDTH;
                 // Windows has no traffic-light cluster to dodge; the whole strip
                 // is draggable. Toggle + window-control buttons already returned
                 // above, and the top resize border is handled before this.
                 #[cfg(windows)]
                 let titlebar_press =
-                    matches!(state, ElementState::Pressed) && self.cursor_px.1 < TITLE_HEIGHT;
+                    matches!(state, ElementState::Pressed) && self.cursor_px.1 < title_h();
                 if titlebar_press {
                     let (cx, cy) = self.cursor_px;
                     if take_chrome_double_click(&mut self.last_left_click, Instant::now(), (cx, cy)) {

@@ -12,10 +12,10 @@
 //! 모습이 되던 옛 사고(자리표시자 칩이 남던 것)가 구조적으로 안 난다.
 use super::*;
 
-/// 별도창 헤더 높이. macOS 는 본창 `TITLE_HEIGHT` 와 맞춰 두 창이 같은 앱으로
+/// 별도창 헤더 높이. macOS 는 본창 제목 띠의 기본 높이와 맞춰 두 창이 같은 앱으로
 /// 읽히게 하고, 그 외는 OS 타이틀바가 따로 있으니 더 얇게 둔다.
 #[cfg(target_os = "macos")]
-const AUX_HEADER_H: f32 = TITLE_HEIGHT;
+const AUX_HEADER_H: f32 = 36.0;
 #[cfg(not(target_os = "macos"))]
 const AUX_HEADER_H: f32 = 30.0;
 
