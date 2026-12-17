@@ -28,6 +28,12 @@ mod notifications_appkit;
 mod terminal_appkit;
 #[cfg(target_os = "macos")]
 mod window_panes_appkit;
+#[cfg(target_os = "macos")]
+mod agents_appkit;
+#[cfg(target_os = "macos")]
+mod appkit_art;
+#[cfg(target_os = "macos")]
+mod characters_appkit;
 
 pub(crate) type Rect = (f32, f32, f32, f32);
 
@@ -7030,6 +7036,10 @@ pub(crate) fn appkit_page(s: &Snapshot) -> Option<crate::macos_ui::settings::Pag
         SettingsCat::Notifications => notifications_appkit::appkit_page(s),
         SettingsCat::Feedback => feedback_appkit::appkit_page(s),
         SettingsCat::Machines => devices_appkit::appkit_page(s),
+        SettingsCat::Claude => agents_appkit::appkit_page(s),
+        SettingsCat::Accounts => device_account::appkit_page(s),
+        SettingsCat::Students => characters_appkit::students_page(s)?,
+        SettingsCat::Theme => characters_appkit::themes_page(s),
         _ => return None,
     };
     page.note = crate::lua_config::settings_note(s.cat);

@@ -343,7 +343,16 @@ pub(super) fn appkit_page(s: &Snapshot) -> crate::macos_ui::settings::Page {
   이름 바꾸기 → 글 → 다른 단추를 누르면 `device_names` 에 저장되고, 추가(이름·주소 글 → 「저장」)·「연결 제거」가 명부 파일에, 덮개·디스크 값이
   `lid_away`·`lid_away_minutes`·`lid_away_hotspot`·`disk_warn_free_gib`·`disk_build_cap_gib`·`disk_auto_prune` 에 wgpu 길과 같게 적힌다.
   「목록 새로고침」(Wi-Fi 검색)과 「지금 연결 확인」은 사람 화면에 위치 권한·연결을 일으킬 수 있어 리그에서 누르지 않는다.
-- AppKit 폼 쪽: 앱 일반·창과 칸·터미널·연결 기기·알림·피드백. 껍데기 안 wgpu 쪽: 외형(날씨·앱 하단바)·코딩 에이전트·캐릭터(테마)·계정.
+- 「코딩 에이전트」(`native_settings/agents_appkit.rs`)·「계정」(`device_account::appkit_page`·`profile::appkit_groups`)·「캐릭터」「캐릭터 테마」(`native_settings/characters_appkit.rs`):
+  wgpu 에서 줄·카드 전체를 눌러 고르던 것은 단추로 옮겼다 — 계정 줄은 「전환」, 테마 줄은 「사용」. 계정 줄의 위아래·별명·제거, 테마 줄의 보기·이름·폴더·삭제는 SF Symbol 그림 단추다.
+  한도는 줄 아래 막대(`Meters`), 「모델별 사용량」 펼치기·로그인 코드 「붙여넣기」·「테마 관리」는 wgpu 와 같은 `Target` 을 누른다. 사용할 캐릭터는 여러 명 켜는 얼굴 타일과
+  「편집할 캐릭터」 동작 목록이고, 얼굴은 wgpu 와 같은 차례(테마 그림 → 앱에 실린 그림)로 찾는다(`settings_media::face_bytes`). 캐릭터 한 명을 고치는 화면은 모션 그림 칸·움직이는 미리보기·끌어 놓기가 있어
+  wgpu 로 둔다(`students_page` 가 `None`). KASA 비밀번호 칸은 `Secret` 에 가림 글을 넘긴다 — 원문은 화면 값에 없다.
+  2026-12-18 실측: 「코딩 에이전트」 걸음 열셋으로 `preferred_agent`·`summon_mix`·`agent_permission_claude/codex`·`agent_statusline_model`·`program_resume`·`claude_account_autoswitch(_pct)`·
+  `claude_accounts`(차례·별명)가 wgpu 길과 같은 키·값으로 바뀐다(리그 `settings.json` 에 `claude_accounts` 둘을 미리 넣는다). 「캐릭터」는 `character_user_name`·`claude_persona`.
+  「계정」은 `KASATERM_AUTOSETTINGS_ACTION=device-profile`·`device-choice` 와 로그인 전 화면에서 프로필 바꾸기·비밀번호 바꾸기·아이디로 로그인·기존 계정에 연결을 눌러 찍었다.
+  `KASATERM_LOGIN_PASTE_PROBE=need_code` 에 `press:붙여넣기` 면 코드가 AppKit 글 칸에 들어가고 터미널에는 안 간다.
+- AppKit 폼 쪽: 앱 일반·창과 칸·터미널·연결 기기·알림·피드백·코딩 에이전트·계정·캐릭터(목록)·캐릭터 테마. 껍데기 안 wgpu 쪽: 외형(날씨·앱 하단바)·캐릭터 한 명 고치기.
 
 ### 움직임 토큰 (`motion.rs`)
 

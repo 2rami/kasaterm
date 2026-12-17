@@ -1161,6 +1161,167 @@ fn account_buttons(
     *y += ROW_H;
 }
 
+/// 「계정」의 AppKit 폼 — 위 wgpu `paint` 와 같은 갈래(진행 중·연결 고르기·삭제·로그아웃 확인·로그인됨·로그인 전)·문구·동작이다.
+#[cfg(target_os = "macos")]
+pub(super) fn appkit_page(s: &Snapshot) -> crate::macos_ui::settings::Page {
+    use crate::macos_ui::settings::{Button, Control, Group, Page, Row, RowArt};
+    let v = &s.device_account;
+    let act = |label: &str, action: Action| Button::new(label, SettingsAction::DeviceAccount(action));
+    let (status, error) = status_label(&v.status);
+    let signed_in = v.status["credential_saved"].as_bool() == Some(true);
+    let mut hint = crate::native_strings::text(status).into_owned();
+    if let Some(account) = v.status["display_name"].as_str().or(v.status["account"].as_str()).filter(|_| !signed_in) {
+        hint = format!("{hint}\n{account}");
+    }
+    let overview = Row::new("KASA 계정", hint, None)
+        .icon(RowArt::new(super::appkit_art::svg("settings-account"), 24.0).template());
+    let mut groups = vec![Group::new(None).row(if error { overview.warn() } else { overview })];
+
+    if v.busy {
+        let message = if v.oauth_waiting { "브라우저에서 로그인을 완료해 주세요" } else { "요청 처리 중…" };
+        let mut group = Group::new(None).row(Row::new(message, "", None));
+        if v.oauth_waiting {
+            if let Some(code) = &v.oauth_code {
+                group.push(Row::new(format!("{} {code}", crate::native_strings::text("확인 코드")), "", None));
+            }
+            group.push(Row::new("", "", Some(Control::Buttons(vec![act("로그인 취소", Action::CancelOAuth)]))));
+        }
+        groups.push(group);
+    } else if let Some(choice) = &v.choice {
+        let who = if choice.display.is_empty() {
+            provider_name(choice.provider).to_string()
+        } else {
+            format!("{} · {}", provider_name(choice.provider), choice.display)
+        };
+        let mut group = Group::new(None).row(Row::new(who, "아직 KASA 계정에 연결되지 않은 로그인이에요.", None));
+        if choice.claim {
+            password_rows(&mut group, v);
+            group.push(Row::new("", "", Some(Control::Buttons(vec![
+                act("취소", Action::CancelChoice),
+                act("연결하고 로그인", Action::Login).primary(),
+            ]))));
+            groups.push(group.footer(format!(
+                "기존 KASA 계정의 비밀번호를 이번 한 번만 확인해요. 다음부터는 {} 로그인만으로 들어와요.",
+                provider_name(choice.provider)
+            )));
+        } else {
+            let mut buttons = vec![act("기존 계정에 연결", Action::OpenClaim).primary()];
+            if choice.signup {
+                buttons.push(act("새 계정 만들기", Action::Signup));
+            }
+            buttons.push(act("취소", Action::CancelChoice));
+            group.push(Row::new("", "", Some(Control::Buttons(buttons))));
+            groups.push(group.footer(if choice.signup {
+                "이미 쓰던 KASA 계정이 있으면 연결하세요. 새 계정을 만들면 기존 계정의 기기·설정과 따로 움직여요."
+            } else {
+                "이 서버는 새 계정을 받지 않아요. 기존 KASA 계정에 연결해 주세요."
+            }));
+        }
+    } else if v.confirm_delete && signed_in {
+        let mut group = Group::new(Some("KASA 계정 삭제"))
+            .row(Row::new("", "모든 기기에서 로그아웃돼요. 프로필과 연결된 로그인, 서버에 동기화한 데이터를 영구 삭제해요.", None).warn());
+        if v.deletion_needs_password {
+            group.push(Row::new("지금 비밀번호", "", Some(secret_field(SettingsInput::DeviceAccountPassword, &v.password_mask))));
+        }
+        group.push(Row::new("", "", Some(Control::Buttons(vec![
+            act("취소", Action::Cancel),
+            act("계정 삭제", Action::DeleteAccount).destructive(),
+        ]))));
+        groups.push(group);
+    } else if v.confirm_logout {
+        groups.push(Group::new(None)
+            .row(Row::new("", "이 기기에서만 로그아웃해요. 다른 기기의 로그인과 기기 연결 설정은 그대로예요.", None))
+            .row(Row::new("", "", Some(Control::Buttons(vec![act("취소", Action::Cancel), act("로그아웃", Action::Logout).primary()])))));
+    } else if signed_in {
+        groups.extend(profile::appkit_groups(s));
+        let mut group = Group::new(None);
+        if v.form {
+            password_rows(&mut group, v);
+            group.push(Row::new("", "", Some(Control::Buttons(vec![act("취소", Action::Cancel), act("로그인", Action::Login).primary()]))));
+        } else if v.profile.form.is_none() {
+            group.push(Row::new("", "", Some(Control::Buttons(vec![act("PR 요청 확인", Action::ReviewPrRequests)]))));
+            group.push(Row::new("", "", Some(Control::Buttons(vec![
+                act("다시 로그인", Action::OpenLogin).primary(),
+                act("로그아웃", Action::AskLogout),
+            ]))));
+            if v.can_delete {
+                group.push(Row::new("", "", Some(Control::Buttons(vec![act("계정 삭제", Action::AskDelete)]))));
+            }
+        }
+        if provider_buttons_ready(v) {
+            group = group.footer(link_hint(v));
+        }
+        if !group.rows.is_empty() {
+            groups.push(group);
+        }
+    } else {
+        let mut providers = vec![Provider::Google, Provider::Github];
+        if provider_enabled(&v.providers, Provider::Apple) {
+            providers.push(Provider::Apple);
+        }
+        let buttons = providers.into_iter().map(|provider| {
+            let label = match provider {
+                Provider::Apple => "Apple로 로그인".to_string(),
+                _ => format!("{} 로그인", provider_name(provider)),
+            };
+            act(&label, Action::OAuth(provider)).primary().enabled(provider_enabled(&v.providers, provider))
+        }).collect();
+        let group = Group::new(None).row(Row::new("", "", Some(Control::Buttons(buttons))));
+        groups.push(if provider_buttons_ready(v) {
+            group.footer("처음 쓰는 로그인은 새 계정을 만들지, 이미 있는 KASA 계정에 연결할지 물어봐요.")
+        } else {
+            group.footer(match v.providers["state"].as_str() {
+                Some("setup_required") => "외부 로그인 준비 중 · 서버에 공급자를 등록해야 사용할 수 있어요.",
+                Some("isolated") => "검증 실행에서는 실제 계정 로그인을 사용하지 않아요.",
+                Some("unavailable") => "로그인 방법을 확인하지 못했어요. 연결 서버의 상태와 업데이트를 확인해 주세요.",
+                _ => "로그인 방법을 확인하고 있어요…",
+            })
+        });
+        let mut other = Group::new(Some("다른 방법"));
+        if v.form {
+            password_rows(&mut other, v);
+            let mut buttons = vec![act("취소", Action::Cancel), act("로그인", Action::Login).primary()];
+            if v.providers["password_recovery"] == true {
+                buttons.insert(0, act("비밀번호 찾기", Action::OpenRecovery));
+            }
+            other.push(Row::new("", "", Some(Control::Buttons(buttons))));
+        } else {
+            other.push(Row::new("", "", Some(Control::Buttons(vec![act("아이디로 로그인", Action::OpenLogin)]))));
+        }
+        groups.push(other);
+    }
+    if let Some((message, error)) = &v.message {
+        let row = Row::new("", message.clone(), None);
+        groups.push(Group::new(None).row(if *error { row.warn() } else { row }));
+    }
+    let mut about = Group::new(None)
+        .row(Row::new("", "로그인하면 이 기기가 등록되고, 외형·하단바 같은 설정과 기기 목록을 이 계정의 다른 기기와 맞춰요. 비밀 값·경로·업데이트 설정은 이 기기에만 남아요. 연결 상태는 「연결 기기」에서 보세요.", None));
+    if let Some(message) = v.status["sync"]["message"].as_str() {
+        about.push(Row::new("", message, None));
+    }
+    about.push(Row::new("", "", Some(Control::Buttons(vec![act("이용약관", Action::OpenTerms), act("개인정보처리방침", Action::OpenPrivacy)]))));
+    groups.push(about);
+    Page { note: None, groups }
+}
+
+/// 아이디·비밀번호 두 칸 — wgpu `password_form` 의 칸 부분.
+#[cfg(target_os = "macos")]
+fn password_rows(group: &mut crate::macos_ui::settings::Group, v: &View) {
+    use crate::macos_ui::settings::{Control, Row};
+    group.push(Row::new("아이디", "", Some(Control::Field {
+        field: SettingsInput::DeviceAccountName,
+        value: v.account.clone(),
+        placeholder: String::new(),
+    })));
+    group.push(Row::new("비밀번호", "", Some(secret_field(SettingsInput::DeviceAccountPassword, &v.password_mask))));
+}
+
+/// 비밀 칸 — 원문은 화면 값에 없고 같은 길이의 가림 글만 있다(`mask`).
+#[cfg(target_os = "macos")]
+fn secret_field(field: SettingsInput, mask: &str) -> crate::macos_ui::settings::Control {
+    crate::macos_ui::settings::Control::Secret { field, value: mask.to_owned(), placeholder: String::new() }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

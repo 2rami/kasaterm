@@ -570,6 +570,22 @@ fn first_existing(dir: &Path, rels: impl IntoIterator<Item = String>) -> Option<
         .find(|path| path.is_file())
 }
 
+/// 얼굴 그림 원본 바이트 — `load_face` 와 같은 차례(테마 그림 → 앱에 실린 그림)로 찾는다. 맥 설정 폼이 NSImage 로 읽는다.
+#[cfg(target_os = "macos")]
+pub(crate) fn face_bytes(theme: &str, slug: &str) -> Option<std::borrow::Cow<'static, [u8]>> {
+    if !safe_component(slug) || (!is_base_theme(theme) && !safe_component(theme)) {
+        return None;
+    }
+    let file = theme_sprite_dir(theme).and_then(|(dir, _)| first_existing(
+        &dir,
+        [crate::sprites::profile_rel(slug, true), crate::sprites::profile_rel(slug, false)],
+    ));
+    if let Some(path) = file {
+        return std::fs::read(path).ok().filter(|bytes| bytes.len() as u64 <= MAX_FILE_BYTES).map(std::borrow::Cow::Owned);
+    }
+    crate::sprites::student_profile_png(slug).map(std::borrow::Cow::Borrowed)
+}
+
 fn load_face(theme: &str, slug: &str) -> LoadResult {
     if !safe_component(slug) || (!is_base_theme(theme) && !safe_component(theme)) {
         return Err(MediaIssue::Invalid);

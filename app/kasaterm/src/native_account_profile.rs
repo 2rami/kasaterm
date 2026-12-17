@@ -765,6 +765,179 @@ pub(super) fn paint_methods(
     *y += 8.0;
 }
 
+#[cfg(target_os = "macos")]
+thread_local! {
+    /// 폼 그림 함수는 열쇠만 받는다 — 동그랗게 자른 프사 RGBA 를 열쇠로 찾게 둔다.
+    static FACES: std::cell::RefCell<Option<(String, Arc<Vec<u8>>)>> = const { std::cell::RefCell::new(None) };
+}
+
+#[cfg(target_os = "macos")]
+fn face_image(key: &str) -> Option<objc2::rc::Retained<objc2_app_kit::NSImage>> {
+    FACES.with(|faces| {
+        let faces = faces.borrow();
+        let (_, rgba) = faces.as_ref().filter(|(held, _)| held == key)?;
+        super::super::appkit_art::rgba_image(rgba, FACE_PX, FACE_PX)
+    })
+}
+
+/// 「계정」 AppKit 폼의 프로필·로그인 방법 — 위 `paint_profile`·`paint_methods` 와 같은 행·문구·동작이다.
+#[cfg(target_os = "macos")]
+pub(super) fn appkit_groups(s: &Snapshot) -> Vec<crate::macos_ui::settings::Group> {
+    use super::super::appkit_art::svg;
+    use crate::macos_ui::settings::{Art, Button, Control, Group, Row, RowArt};
+    let account = &s.device_account;
+    let v = &account.profile;
+    let press = |label: &str, a: Act| Button::new(label, SettingsAction::DeviceAccount(Action::Profile(a)));
+    let field = |label: &str, field: SettingsInput, value: &str| Row::new(label, "", Some(Control::Field {
+        field,
+        value: value.to_owned(),
+        placeholder: String::new(),
+    }));
+    let secret = |label: &str, field: SettingsInput, mask: &str| Row::new(label, "", Some(Control::Secret {
+        field,
+        value: mask.to_owned(),
+        placeholder: String::new(),
+    }));
+
+    let name = name_of(&v.data, &account.status);
+    let open = v.form == Some(Form::Profile);
+    let sub = match v.data["login"].as_str() {
+        Some(login) => format!("{} {login}", crate::native_strings::text("아이디")),
+        None if v.data.is_null() => String::new(),
+        None => "연결된 로그인으로 들어오는 계정".into(),
+    };
+    let face = match &v.face {
+        Some(face) => {
+            let key = format!("account-face:{}", face.key);
+            FACES.with(|faces| *faces.borrow_mut() = Some((key.clone(), face.rgba.clone())));
+            RowArt::new(Art { key, image: face_image }, 40.0).round()
+        }
+        None => RowArt::new(svg("settings-account"), 40.0).round().template(),
+    };
+    let change = (!open && !v.busy && !v.data.is_null())
+        .then(|| Control::Buttons(vec![press("프로필 바꾸기", Act::Open(Form::Profile))]));
+    let mut profile = Group::new(None).row(Row::new(name, sub, change).icon(face));
+    if open {
+        profile.push(field("닉네임", SettingsInput::DeviceAccountNickname, &v.nickname));
+        if v.busy {
+            profile.push(Row::new("처리 중…", "", None));
+        } else {
+            let mut photo = vec![press("사진 고르기", Act::PickPhoto)];
+            for identity in v.data["identities"].as_array().into_iter().flatten().filter(|identity| identity["picture"].is_string()) {
+                match identity["provider"].as_str() {
+                    Some("google") => photo.push(press("Google 사진", Act::UseProvider(Provider::Google))),
+                    Some("github") => photo.push(press("GitHub 사진", Act::UseProvider(Provider::Github))),
+                    _ => {}
+                }
+            }
+            if v.data["avatar"]["source"] == "upload" {
+                photo.push(press("올린 사진 지우기", Act::RemovePhoto));
+            }
+            profile.push(Row::new("", "", Some(Control::Buttons(photo))));
+            profile.push(Row::new("", "", Some(Control::Buttons(vec![
+                press("닫기", Act::Close),
+                press("닉네임 저장", Act::SaveNickname).primary(),
+            ]))));
+        }
+        profile = profile.footer("닉네임과 사진은 이 계정의 모든 기기·폰에 같이 보여요. 올린 사진이 없으면 이어진 Google·GitHub 사진을 써요.");
+    }
+
+    let mut methods = Group::new(Some("로그인 방법"));
+    let mut providers = vec![Provider::Google, Provider::Github];
+    if provider_enabled(&account.providers, Provider::Apple)
+        || v.data["identities"].as_array().is_some_and(|items| items.iter().any(|entry| entry["provider"] == "apple"))
+    {
+        providers.push(Provider::Apple);
+    }
+    for provider in providers {
+        let identity = v.data["identities"].as_array().into_iter().flatten().find(|identity| identity["provider"] == provider.name());
+        let (name, connect, art) = match provider {
+            Provider::Google => ("Google", "Google 연결", RowArt::new(svg("google"), 16.0)),
+            Provider::Github => ("GitHub", "GitHub 연결", RowArt::new(svg("github"), 16.0).template()),
+            Provider::Apple => ("Apple", "Apple 연결", RowArt::new(svg("shield"), 16.0).template()),
+        };
+        let sub = match identity {
+            Some(identity) => identity["display"].as_str().filter(|d| !d.is_empty()).unwrap_or("연결됨").to_string(),
+            None if v.data.is_null() && v.error.is_none() => "확인 중…".into(),
+            None if v.data.is_null() => "연결 상태를 확인하지 못했어요".into(),
+            None => "연결 안 됨".into(),
+        };
+        let button = if identity.is_some() {
+            Button::new("다시 연결", SettingsAction::DeviceAccount(Action::OAuth(provider)))
+        } else {
+            Button::new(connect, SettingsAction::DeviceAccount(Action::OAuth(provider))).primary()
+        };
+        let enabled = provider_enabled(&account.providers, provider) && !account.busy;
+        methods.push(Row::new(name, sub, Some(Control::Buttons(vec![button.enabled(enabled)]))).icon(art));
+    }
+    let login = v.data["login"].as_str();
+    let sub = match login {
+        Some(login) => format!("{} {login}", crate::native_strings::text("아이디")),
+        None if v.data.is_null() => String::new(),
+        None => "없음 · 연결한 로그인으로 들어와요".into(),
+    };
+    let change = (login.is_some() && v.form.is_none() && !v.busy).then(|| Control::Buttons(vec![
+        press("아이디 바꾸기", Act::Open(Form::Login)),
+        press("비밀번호 바꾸기", Act::Open(Form::Password)),
+    ]));
+    methods.push(Row::new("아이디·비밀번호", sub, change).icon(RowArt::new(svg("shield"), 16.0).template()));
+    if v.data["can_manage_recovery"] == true && v.form.is_none() && !v.busy {
+        let email = v.data["recovery_email"].as_str().unwrap_or_default();
+        methods.push(Row::new("", email, Some(Control::Buttons(vec![press("복구 이메일", Act::Open(Form::RecoveryEmail))]))));
+    }
+    let mut note = None;
+    match v.form {
+        Some(Form::RecoveryEmail) => {
+            methods.push(field("복구 이메일 주소", SettingsInput::DeviceAccountNewLogin, &v.new_login));
+            methods.push(secret("지금 비밀번호", SettingsInput::DeviceAccountPassword, &account.password_mask));
+            if !v.busy {
+                methods.push(Row::new("", "", Some(Control::Buttons(vec![
+                    press("취소", Act::Close),
+                    press("확인 링크 보내기", Act::SendRecoveryEmail).primary(),
+                ]))));
+            }
+        }
+        Some(Form::Login) => {
+            methods.push(field("새 아이디", SettingsInput::DeviceAccountNewLogin, &v.new_login));
+            methods.push(secret("지금 비밀번호", SettingsInput::DeviceAccountPassword, &account.password_mask));
+            if !v.busy {
+                methods.push(Row::new("", "", Some(Control::Buttons(vec![
+                    press("취소", Act::Close),
+                    press("아이디 바꾸기", Act::SaveLogin).primary(),
+                ]))));
+            }
+            note = Some("기기 로그인은 그대로예요. 옛 아이디는 로그인에 안 쓰이고, 다른 사람이 가져가지 못하게 묶어 둬요.");
+        }
+        Some(Form::Password) => {
+            methods.push(secret("지금 비밀번호", SettingsInput::DeviceAccountPassword, &account.password_mask));
+            methods.push(secret("새 비밀번호", SettingsInput::DeviceAccountNewPassword, &v.new_password));
+            methods.push(secret("한 번 더", SettingsInput::DeviceAccountNewPassword2, &v.new_password2));
+            if !v.busy {
+                methods.push(Row::new("", "", Some(Control::Buttons(vec![
+                    press("취소", Act::Close),
+                    press("비밀번호 바꾸기", Act::SavePassword).primary(),
+                ]))));
+            }
+            note = Some("이미 로그인한 다른 기기·폰은 그대로 쓸 수 있어요.");
+        }
+        _ => {}
+    }
+    if v.busy && v.form != Some(Form::Profile) {
+        methods.push(Row::new("처리 중…", "", None));
+    }
+    if let Some((message, error)) = &v.message {
+        let row = Row::new("", message.clone(), None);
+        methods.push(if *error { row.warn() } else { row });
+    }
+    if v.error.as_deref() == Some("update_required") {
+        methods.push(Row::new("", readable("update_required"), None));
+    }
+    if let Some(note) = note {
+        methods = methods.footer(note);
+    }
+    vec![profile, methods]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

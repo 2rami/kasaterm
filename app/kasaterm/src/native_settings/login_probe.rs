@@ -36,13 +36,17 @@ impl App {
         let menu = self.login_code_edit == CODE;
         self.login_code_edit.clear();
         self.settings_caret = 0;
+        // 맥 AppKit 폼에는 wgpu 클릭 자리가 없다 — 그 「붙여넣기」 단추가 부르는 같은 길로 누른다(단추 자체는 리그 press:붙여넣기).
+        let appkit = target.is_none() && cfg!(target_os = "macos");
         if let Some(r) = target { self.native_settings_click(r.0+r.2/2.0, r.1+r.3/2.0); }
+        #[cfg(target_os = "macos")]
+        if appkit { self.native_settings_press(Target::Paste(SettingsInput::LoginCode)); }
         let button = self.login_code_edit == CODE;
         let terminal_untouched = self.ws.lock().unwrap().panes.values().filter_map(|p| p.term()).all(|t| {
             !t.cells.iter().flatten().map(|c| c.ch).collect::<String>().contains(CODE)
         });
         if let Some(root) = std::env::var_os("TMPDIR").map(std::path::PathBuf::from) {
-            let report=serde_json::json!({"seeded":seeded,"field_visible":target.is_some(),"menu_paste":menu,"button_paste":button,"terminal_untouched":terminal_untouched});
+            let report=serde_json::json!({"seeded":seeded,"field_visible":target.is_some(),"appkit":appkit,"menu_paste":menu,"button_paste":button,"terminal_untouched":terminal_untouched});
             let _=std::fs::write(root.join("login-paste.json"),report.to_string());
             self.capture_settings_window(root.join("login-paste.png").to_string_lossy().into_owned());
         }

@@ -93,6 +93,9 @@
 - `native_settings/devices.rs` — 이 기기/다른 기기 목록과 연결 추가·수정·삭제 폼. 저장 전 초안, 입력 검증, 원래 항목 대조와 메타데이터 보존을 같은 모듈에서 검사한다.
 - `native_settings/window_panes_appkit.rs` — 맥 설정 「창과 칸」 쪽의 AppKit 폼 선언(창 투명도·칸 모양·나누기와 초점·탭). 그리기는 `native_settings.rs` 의 `paint_window_glass`·`paint_window_panes`.
 - `native_settings/terminal_appkit.rs` — 맥 설정 「터미널」 쪽의 AppKit 폼 선언(글자·고급 글꼴·커서·텍스트 선택·키보드·터미널 권한·셸). `appkit_rows.rs` 는 AppKit 폼 쪽들이 같이 쓰는 행 도우미(스위치·차례 값).
+- `native_settings/agents_appkit.rs` — 맥 설정 「코딩 에이전트」 쪽의 AppKit 폼 선언(Claude·Codex 계정 줄·로그인 코드·자동 전환·에이전트 기본값·재시작 프로그램). 그리기는 `paint_claude`.
+- `native_settings/characters_appkit.rs` — 맥 설정 「캐릭터」(목록)·「캐릭터 테마」 쪽의 AppKit 폼 선언. 캐릭터 한 명 고치기는 wgpu `paint_students`.
+- `native_settings/appkit_art.rs` — 설정 AppKit 폼에 넣는 그림(앱 SVG·계정 상표·캐릭터 얼굴·RGBA)을 `Art` 로 굽는다.
 - `settings/phone_login.rs` — 폰 Claude 재로그인의 요청별 상태·CLI 점유·확인·취소. 자격 반영은 `claude_auth/phone_credentials.rs`, 폰 화면은 `mobile/lib/screens/claude_accounts.dart`; 계약은 `docs/mobile-claude-login.md`.
 - `socket.rs` — agent-socket ↔ TmuxSession 브리지(`PtyBackend`)·`open_preview`·`pane_record`/`window.json` IO
 - Windows 전용 조각: `win_dialog.rs`(셸 IFileOpenDialog·IFileSaveDialog, 시험용 숨은 데스크톱 `hidden_desktop`) ·
