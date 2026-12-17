@@ -944,8 +944,10 @@ fn take_paint_feedback() -> PaintFeedback {
 pub(crate) struct Snapshot {
     /// 맥 AppKit 껍데기가 사이드바·검색·제목을 쥐고 있다 — 페인터는 `area` 의 본문만 그린다.
     pub(crate) appkit_shell: bool,
-    /// 이 쪽은 AppKit 폼이 본문을 그린다 — 페인터는 바탕만 깐다.
+    /// 이 쪽은 AppKit 폼이 본문을 그린다 — 페인터는 바탕과 비워 둔 자리만 그린다.
     pub(crate) appkit_body: bool,
+    /// AppKit 폼이 비워 둔 자리 — (id, 자리, 보이는 칸) 페인터 좌표(`Control::Canvas`).
+    pub(crate) appkit_canvases: Vec<(&'static str, Rect, Rect)>,
     pub(crate) titlebar: f32,
     general_update: crate::version::UpdatePolicy,
     login_item: crate::app_general::LoginItem,
@@ -1234,6 +1236,7 @@ impl App {
         let mut snapshot = Snapshot {
             appkit_shell: false,
             appkit_body: false,
+            appkit_canvases: Vec::new(),
             titlebar,
             general_update: cache.general_update,
             login_item: cache.login_item,
@@ -1457,8 +1460,21 @@ impl App {
             return false;
         }
         let hit = self.settings_scene.hit_at(x, y).cloned();
-        self.settings_scene.set_keyboard_focus(None);
         let target = hit.as_ref().map(|hit| hit.target.clone());
+        self.native_settings_target(target, hit, (x, y))
+    }
+
+    /// 맥 AppKit 설정의 단추 — wgpu 클릭과 같은 처리를 자리 없이 한다.
+    #[cfg(target_os = "macos")]
+    pub(crate) fn native_settings_press(&mut self, target: Target) {
+        if self.settings_scene_live() {
+            self.native_settings_target(Some(target), None, (0.0, 0.0));
+        }
+    }
+
+    /// 누른 대상 하나를 처리한다. `hit` 이 없으면(AppKit 단추) 자리가 필요한 끌기 대상은 그냥 넘어간다.
+    fn native_settings_target(&mut self, target: Option<Target>, hit: Option<Hit>, (x, y): (f32, f32)) -> bool {
+        self.settings_scene.set_keyboard_focus(None);
         // 어디를 눌러도 펼친 선택 상자는 닫힌다 — 머리를 다시 누른 것만 토글이다.
         if !matches!(target, Some(Target::Dropdown(_))) {
             self.settings_scene.close_dropdown();
@@ -1573,16 +1589,28 @@ impl App {
     }
 
     /// 시스템 IME 로 받은 글 칸 값을 그 입력의 버퍼에 통째로 쓴다(맥 AppKit 폼). 저장은 글자 넣기와 같은 길이다.
+    /// `commit` 이면 wgpu 칸을 놓을 때와 같은 마무리(이름·성격 flush, 로그인 코드 제출)까지 한다.
+    /// `value` 가 없으면 사람이 안 고친 칸이라 버퍼에 다시 쓰지 않는다(비밀번호 가림 글).
     #[cfg(target_os = "macos")]
-    pub(crate) fn native_settings_set_field(&mut self, field: SettingsInput, value: &str) {
-        if let Some((buffer, caret)) = field_buffer(self, field) {
-            if buffer.as_str() == value {
-                return;
+    pub(crate) fn native_settings_set_field(&mut self, field: SettingsInput, value: Option<&str>, commit: bool) {
+        if let Some(value) = value {
+            let same = field_buffer(self, field).is_some_and(|(buffer, caret)| {
+                let same = buffer.as_str() == value;
+                if !same {
+                    buffer.clear();
+                    *caret = 0;
+                }
+                same
+            });
+            if !same {
+                self.native_settings_insert_into(field, value);
             }
-            buffer.clear();
-            *caret = 0;
         }
-        self.native_settings_insert_into(field, value);
+        if commit {
+            self.settings_input = Some(field);
+            self.settings_scene.mark_field_dirty();
+            self.native_settings_blur();
+        }
     }
 
     fn native_settings_open_accent(&mut self, preset: Option<&str>) {
@@ -3200,7 +3228,13 @@ pub(crate) fn paint(g: &mut gpu::GpuRenderer, snapshot: &Snapshot) -> PaintOutpu
         // 본문 자리만 받아도 바탕은 창 전체에 깐다 — AppKit 사이드바 유리와 제목줄 뒤로 같은 바탕이 비친다.
         g.rect(0.0, 0.0, ax + aw, ay + ah, body_fill);
         if snapshot.appkit_body {
-            return PaintOutput::blank(ah);
+            let mut output = PaintOutput::blank(ah);
+            for &(id, rect, clip) in &snapshot.appkit_canvases {
+                g.push_clip(clip.0, clip.1, clip.2, clip.3);
+                paint_canvas(g, snapshot, &mut output.hits, id, rect);
+                g.pop_clip();
+            }
+            return output;
         }
     } else {
         g.rect(outer_x, outer_y, outer_w, outer_h, canvas);
@@ -6952,6 +6986,19 @@ pub(crate) fn appkit_frame(s: &Snapshot) -> crate::macos_ui::settings::Frame {
         query: s.query.clone(),
         results,
         page: appkit_page(s),
+    }
+}
+
+/// AppKit 폼이 비워 둔 자리에 그 그림을 그린다(`Control::Canvas`). 쪽이 새 그림 자리를 쓰면 여기 한 줄을 더한다.
+fn paint_canvas(g: &mut gpu::GpuRenderer, s: &Snapshot, _hits: &mut Vec<Hit>, id: &str, (x, y, w, _h): Rect) {
+    let _layer = theme::settings_layer(theme::settings_card());
+    match id {
+        // 글꼴 견본 — 터미널 바탕·글자색으로 헷갈리는 글자와 한글을 그 셀 치수로 그린다.
+        "terminal-sample" => {
+            let mut y = y;
+            terminal_font_specimen(g, x, &mut y, w, s.font_size);
+        }
+        _ => {}
     }
 }
 

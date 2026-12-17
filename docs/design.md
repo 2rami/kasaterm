@@ -257,7 +257,9 @@ Windows 는 지금 그리는 띠·단추·색 그대로다.
   판은 최신 초록·주의 주황·그 밖 시스템 강조색이다. 확인 중·설치 중 바퀴와 받는 중 차는 원은 시스템 `NSProgressIndicator` 라 저절로 돈다.
   확인 중엔 단추가 꺼지고 그 왼쪽에 작은 바퀴가 선다. 제목·표시 종류·단추가 바뀌면 그 줄만 다시 세워 투명에서 나타난다 —
   바쁜 쪽으로 갈 때 `motion::RESPONSE_ENTER`, 돌아올 때 `RESPONSE_SETTLE` 동안. 설명 글·차는 정도만 바뀌면 움직임 없이 바꾼다. 누름은 `SettingsAction::Update`.
-- **글 칸은 시스템 IME 다.** 글은 Enter·칸 떠나기에서 그 입력의 버퍼(`field_buffer`)에 통째로 쓰고 글자 넣기와 같은 길로 저장한다(`native_settings_set_field`).
+- **글 칸은 시스템 IME 다.** 글이 바뀔 때마다 그 입력의 버퍼(`field_buffer`)에 통째로 올리고(단추는 글 칸 초점을 안 가져가서, 떠날 때만 올리면
+  「저장」이 빈 글로 돌았다), Enter·칸 떠나기에서 wgpu 칸을 놓을 때와 같은 마무리(이름·성격 flush, 로그인 코드 제출)를 한다(`native_settings_set_field`).
+  글 칸을 여는 동작(「직접 지정」·「이름 바꾸기」) 뒤에는 그 자리에서 칸을 놓지 않는다 — 놓기의 마무리가 편집 상태를 거둬 AppKit 글 칸이 서기도 전에 사라졌다.
   글 칸이 키를 받는 동안 ⌘W·⌘, 닫기와 ⌘F 검색은 창의 로컬 키 감시가 받는다(그 키는 winit 뷰가 아니라 필드 편집기로 간다).
   ⌘C·⌘V 는 앱 메뉴의 자체 항목이라 글 칸이 받는 중이면 `copy:`·`paste:` 로 그 칸에 넘긴다(`App::settings_native_edit`).
 - **이벤트.** 부품마다 `bus::target(Owner::Settings, tag)` — tag 는 `(세운 차례 << 24) | 자리`라 다시 세운 뒤 늦게 온 옛 부품의 누름을 새 부품으로 착각하지 않는다.
@@ -273,12 +275,21 @@ Windows 는 지금 그리는 띠·단추·색 그대로다.
    같은 `SettingsAction` 을 넣는다 — 저장·적용은 둘 다 `native_settings_apply` 한 길이다. 여럿이 나눠 옮겨도 파일이 겹치지 않는다.
 2. `native_settings.rs` 에는 `#[cfg(target_os = "macos")] mod <쪽>_appkit;` 한 줄과 `native_settings::appkit_page` 의 match 한 줄만 더한다.
    그 줄이 있으면 그 쪽은 AppKit 폼, 없으면 껍데기 안 wgpu 다. 틀(`macos_ui/settings/form.rs`·`Control`)은 설정 창 담당만 고친다 — 부품이 더 필요하면 그쪽에 말한다.
-3. 부품 고르기: wgpu `toggle_row`·`toggle_row_hint` → `Control::Switch { on, toggle }`(toggle 은 지금 값을 뒤집는 동작),
+3. 부품 고르기(모델은 `macos_ui/settings/page.rs`): wgpu `toggle_row`·`toggle_row_hint` → `Control::Switch { on, toggle }`(toggle 은 지금 값을 뒤집는 동작),
    `choice_row`(내림 목록) → `Control::Popup(Vec<Choice>)`, `seg_row` → `Control::Segmented`, `ordered_stepper_row` → `Control::Stepper`,
    `range_row` → `Control::Slider { min, max, value, unit, action: Ramp(|v| …) }`, `text_field` → `Control::Field { field, value, placeholder }`,
    그림 칩 → `Control::Tiles(Vec<(Choice, Art)>)`(`Art` 는 열쇠와 그 열쇠로 PNG·SVG 바이트를 굽는 함수 — 열쇠가 같으면 다시 굽지 않는다),
    그림·제목·단추가 한 줄인 카드 → `Control::Notice`, 단추(하나 또는 여럿) → `Control::Buttons(vec![Button::new(이름, 동작)])`
-   (`.primary()` 시스템 강조색, `.destructive()` 위험 단추, `.enabled(false)` 끔 — 행 오른쪽에 8 간격, 리그는 `press:<단추 이름>`).
+   (`.primary()` 시스템 강조색, `.destructive()` 위험 단추, `.enabled(false)` 끔, `.symbol("trash")` SF Symbol 그림 단추 — 이름은 툴팁.
+   설정 동작이 아닌 클릭 대상은 `Button::target(이름, Target::Category(…)·Paste(…)·AccountUsage(…))` — wgpu 클릭과 같은 처리.
+   행 오른쪽에 8 간격, 이름·설명 없는 행이면 왼쪽부터. 리그는 `press:<단추 이름>`).
+   여러 칸을 따로 켜는 나눔 → `Control::Toggles(Vec<Choice>)`(누른 칸의 동작 하나), 비밀번호 → `Control::Secret`(가림 글을 값으로 넘기면
+   사람이 안 고친 칸은 버퍼에 다시 쓰지 않는다), 여러 줄 글 → `Control::Area { field, value, lines }`, 값을 고르지 않는 동작 목록 →
+   `Control::Menu { title, items: Vec<Button> }`, 색 → `Control::Color { rgb, set: Paint(|rgb| …), reset: Option<Button> }`(NSColorWell),
+   사용량 막대 → `Control::Meters(Vec<Meter>)`, 큰 그림 → `Control::Picture { art, height }`, wgpu 가 그릴 자리 → `Control::Canvas { id, height }`
+   (`native_settings::paint_canvas` 의 match 에 그 id 한 줄 — 지금 `terminal-sample`). 전폭 부품(Area·Meters·Picture·Canvas)은 행 이름 아래에 선다.
+   행 앞 그림 `Row::icon(RowArt::new(그림, 크기).round().template())`, 빨간 설명 `Row::warn()`, 판 아래 글 `Group::footer(…)`·`footer_error(…)`
+   (행이 없는 묶음도 제목·아래 글은 선다).
    `Choice::new(이름, 골랐나, 동작)` 은 wgpu 의 `(이름, 골랐나, 동작)` 셋과 같다.
 4. 이름·설명은 한국어 원문을 넣는다 — 틀이 `native_strings::text` 로 옮긴다.
 
@@ -315,6 +326,8 @@ pub(super) fn appkit_page(s: &Snapshot) -> crate::macos_ui::settings::Page {
 - 「창과 칸」(`native_settings/window_panes_appkit.rs`): 부품 스물(막대 셋·스위치 일곱·목록 다섯·차례 값 다섯)을 걸음으로 누르면 `window_glass`·`pane_padding_x/y`·
   `pane_header`·`pane_focus_highlight`·`pane_focus_color`·`pane_focus_palette_index`·`pane_focus_opacity`·`pane_inactive_dim`·`pane_autobalance`·`pane_focus_follows_mouse`·
   `last_tab_action`·`closed_pane_grace_secs`·`tab_position`·`tab_icons_color`·`tabs_fill` 이 wgpu 길과 같은 키·값으로 바뀐다. 지금 값이 차례 값의 차례에 없으면(손으로 고친 값) 그 자리에 끼워 보인다.
+- `KASATERM_AUTOSETTINGS_PARTS=1` 이면 「앱 일반」 끝에 모든 부품을 한 묶음(「부품 시험」)으로 세운다 — 동작은 리그 설정에만 닿는다.
+  걸음 `pick:여러 개 켜기=파일 트리` · `type:여러 줄 글=…` · `pick:동작 목록=…` · `color:선택 글자색=#ff8800` · `press:팔레트 기본` · `press:테마 관리`.
 - AppKit 폼 쪽: 앱 일반·창과 칸. 껍데기 안 wgpu 쪽: 외형(날씨·앱 하단바)·터미널·코딩 에이전트·캐릭터(테마)·계정·연결 기기·알림·피드백.
 
 ### 움직임 토큰 (`motion.rs`)

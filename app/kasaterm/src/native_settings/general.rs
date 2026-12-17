@@ -224,7 +224,46 @@ pub(super) fn appkit_page(s: &Snapshot) -> crate::macos_ui::settings::Page {
             action: Ramp(|value| RangeSetting::WheelSpeed.action(value)),
         })));
 
-    Page { note: None, groups: vec![updates, startup, icons, files, editing] }
+    let mut groups = vec![updates, startup, icons, files, editing];
+    if crate::verification_run() && std::env::var_os("KASATERM_AUTOSETTINGS_PARTS").is_some() {
+        groups.push(parts_probe(s));
+    }
+    Page { note: None, groups }
+}
+
+/// 검증 리그(`KASATERM_AUTOSETTINGS_PARTS=1`) — 아직 쪽이 안 쓰는 부품을 한 묶음에 모두 세워 본다. 동작은 리그 설정에만 닿는 것만 쓴다.
+#[cfg(target_os = "macos")]
+fn parts_probe(s: &Snapshot) -> crate::macos_ui::settings::Group {
+    use crate::macos_ui::settings::{Button, Choice, Control, Group, Meter, Paint, Row, RowArt};
+    use crate::terminal_preferences::SelectionColor;
+    let accent = theme::accent();
+    Group::new(Some("부품 시험"))
+        .row(Row::new("여러 개 켜기", "칸마다 따로", Some(Control::Toggles(vec![
+            Choice::new("파일 트리", s.file_tree_default, SettingsAction::ToggleFileTree),
+            Choice::new("3초 저장", s.autosave_ms == 3000, SettingsAction::AutosaveDelay(if s.autosave_ms == 3000 { 0 } else { 3000 })),
+        ]))))
+        .row(Row::new("비밀 글", "", Some(Control::Secret { field: SettingsInput::DeviceAccountPassword, value: "••••".into(), placeholder: "비밀번호".into() })))
+        .row(Row::new("여러 줄 글", "피드백 초안", Some(Control::Area { field: SettingsInput::FeedbackBody, value: s.feedback_body.clone(), lines: 4 })))
+        .row(Row::new("동작 목록", "", Some(Control::Menu { title: "고르기".into(), items: vec![
+            Button::new("파일 트리 뒤집기", SettingsAction::ToggleFileTree),
+            Button::new("끈 항목", SettingsAction::ToggleFileTree).enabled(false),
+        ] })))
+        .row(Row::new("선택 글자색", "", Some(Control::Color {
+            rgb: s.terminal_prefs.selection_color(SelectionColor::Foreground).unwrap_or([200, 200, 200]),
+            set: Paint(|rgb| SettingsAction::SelectionColor(SelectionColor::Foreground, Some(rgb))),
+            reset: Some(Button::new("팔레트 기본", SettingsAction::SelectionColor(SelectionColor::Foreground, None))),
+        })))
+        .row(Row::new("사용량", "", Some(Control::Meters(vec![
+            Meter { label: "5시간".into(), pct: 0.42, detail: "2시간 뒤 재설정".into(), stale: false },
+            Meter { label: "7일".into(), pct: 0.8, detail: "오래된 값".into(), stale: true },
+        ]))))
+        .row(Row::new("큰 그림", "", Some(Control::Picture { art: icon_art(Icon::Sakura, accent), height: 96.0 })))
+        .row(Row::new("글꼴 견본", "", Some(Control::Canvas { id: "terminal-sample", height: 96.0 })))
+        .row(Row::new("그림 단추", "주의 설명은 빨강", Some(Control::Buttons(vec![
+            Button::new("지우기", SettingsAction::ToggleFileTree).symbol("trash").destructive(),
+            Button::target("테마 관리", crate::native_settings::Target::Category(SettingsCat::Theme)).primary(),
+        ]))).warn().icon(RowArt::new(icon_art(Icon::Rain, accent), 24.0).round()))
+        .footer_error("묶음 아래 글 — 오류면 빨강")
 }
 
 /// 맨 위 새 판 줄 — wgpu 줄(`updates`)·오른쪽 아래 카드·하단바와 같은 `update_card::settings_content` 를 AppKit 카드로 옮긴다.

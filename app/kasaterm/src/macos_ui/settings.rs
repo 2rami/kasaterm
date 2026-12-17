@@ -6,12 +6,14 @@
 //! wgpu 페인터가 본문 자리에 그대로 그린다. AppKit 폼이 있는 쪽은 본문 칸 위에 폼을 얹는다.
 
 mod form;
+// 남은 쪽(터미널·창과 칸·코딩 에이전트·캐릭터·계정·연결 기기·알림·피드백)이 쓸 부품이 함께 들어 있다 —
+// 그 쪽들이 오르면 이 허용을 걷는다.
+#[allow(dead_code, unused_imports)]
+mod page;
 mod sidebar;
 
-pub(crate) use form::{Art, Choice, Control, Group, Mark, Notice, Page, Ramp, Row, Tone};
-// 연결 기기·계정 쪽이 처음 쓴다 — 그 커밋에서 이 허용을 걷는다.
 #[allow(unused_imports)]
-pub(crate) use form::Button;
+pub(crate) use page::{Art, Button, ButtonStyle, Choice, Control, Group, Mark, Meter, Notice, Page, Paint, Ramp, Row, RowArt, Tone};
 
 use std::cell::RefCell;
 use std::sync::{Arc, Weak};
@@ -46,9 +48,12 @@ const TAG_SEARCH: u64 = SHELL | 4;
 const TAG_SUBMIT: u64 = SHELL | 5;
 const TAG_CLOSE: u64 = SHELL | 6;
 const TAG_FIND: u64 = SHELL | 7;
+/// 폼이 내려갔다 — 비워 둔 자리(`Control::Canvas`)를 wgpu 가 다시 그린다.
+const TAG_REDRAW: u64 = SHELL | 8;
 
 enum Msg {
     Fire(u64),
+    Text(u64, String),
     Select(SettingsCat),
     Search(String),
     Submit,
@@ -82,6 +87,16 @@ define_class!(
     pub(crate) struct Hub;
 
     unsafe impl NSObjectProtocol for Hub {}
+
+    impl Hub {
+        /// 폼이 내려갔다 — 비워 둔 자리가 있으면 wgpu 가 그 자리를 따라 다시 그린다.
+        #[unsafe(method(clipChanged:))]
+        fn clip_changed(&self, _notification: &NSNotification) {
+            if form::CANVAS_ON.load(std::sync::atomic::Ordering::Relaxed) {
+                post(TAG_REDRAW, bus::Kind::Action);
+            }
+        }
+    }
 
     unsafe impl NSControlTextEditingDelegate for Hub {
         #[unsafe(method(controlTextDidChange:))]
@@ -358,6 +373,18 @@ impl Shell {
         ns_window.makeFirstResponder(Some(&host));
 
         let keys = key_monitor(&ns_window);
+        let form = form::Form::new(mtm);
+        let clip = form.scroll.contentView();
+        clip.setPostsBoundsChangedNotifications(true);
+        // SAFETY: Drop 에서 같은 관찰자를 거둔다.
+        unsafe {
+            objc2_foundation::NSNotificationCenter::defaultCenter().addObserver_selector_name_object(
+                &hub,
+                sel!(clipChanged:),
+                Some(objc2_app_kit::NSViewBoundsDidChangeNotification),
+                Some(&clip),
+            );
+        }
         Some(Self {
             window: ns_window,
             host,
@@ -368,7 +395,7 @@ impl Shell {
             search,
             toolbar,
             body,
-            form: form::Form::new(mtm),
+            form,
             form_on: false,
             history: History::default(),
             title: String::new(),
@@ -386,6 +413,15 @@ impl Shell {
         // 분할 뷰 항목은 본문 칸을 한 겹 더 싸서 놓는다 — 제 frame 이 아니라 winit 뷰 좌표로 바꿔 잰다.
         let left = self.body.convertRect_toView(self.body.bounds(), Some(&self.host)).origin.x.clamp(0.0, bounds.size.width);
         (left, top, bounds.size.width - left, bounds.size.height - top)
+    }
+
+    /// wgpu 가 그릴 자리 — (id, 자리, 보이는 칸) 포인트, 창 내용 왼쪽 위 기준.
+    pub(crate) fn canvases(&self) -> Vec<(&'static str, (f64, f64, f64, f64), (f64, f64, f64, f64))> {
+        let rect = |r: objc2_foundation::NSRect| (r.origin.x, r.origin.y, r.size.width, r.size.height);
+        if !self.form_on {
+            return Vec::new();
+        }
+        self.form.canvases(&self.host).into_iter().map(|(id, at, clip)| (id, rect(at), rect(clip))).collect()
     }
 
     pub(crate) fn focus_search(&self) {
@@ -505,7 +541,9 @@ impl Shell {
     }
 
     /// 그린 프레임에 맞춰 사이드바 줄·고른 쪽·제목·뒤로/앞으로·본문 폼을 맞춘다.
-    pub(crate) fn sync(&mut self, frame: Frame) {
+    /// 비워 둔 자리가 바뀌었으면 `true` — 그리기를 한 번 더 부른다.
+    pub(crate) fn sync(&mut self, frame: Frame) -> bool {
+        let before = self.canvases();
         let lines = sidebar_lines(&frame.query, &frame.results);
         self.source.show(&self.table, lines, frame.active);
         if frame.query.is_empty() && !self.searching() && self.search.stringValue().length() > 0 {
@@ -554,6 +592,10 @@ impl Shell {
             }
             None => {}
         }
+        if self.form_on {
+            self.form.scroll.layoutSubtreeIfNeeded();
+        }
+        before != self.canvases()
     }
 
     fn enable(&self, identifier: &str, enabled: bool) {
@@ -581,6 +623,7 @@ impl Shell {
 impl Drop for Shell {
     fn drop(&mut self) {
         *self.hub.ivars().split.borrow_mut() = None;
+        unsafe { objc2_foundation::NSNotificationCenter::defaultCenter().removeObserver(&self.hub) };
         if let Some(monitor) = self.keys.take() {
             unsafe { objc2_app_kit::NSEvent::removeMonitor(&monitor) };
         }
@@ -655,7 +698,12 @@ impl App {
                 Some(cat) => Msg::Select(cat),
                 None => return,
             },
+            (TAG_REDRAW, _) => {
+                self.settings_request_redraw();
+                return;
+            }
             (tag, bus::Kind::Action) if tag & SHELL == 0 => Msg::Fire(tag),
+            (tag, bus::Kind::Item(text)) if tag & SHELL == 0 => Msg::Text(tag, text),
             _ => return,
         };
         self.mac_settings_message(message);
@@ -665,21 +713,25 @@ impl App {
 
     fn mac_settings_message(&mut self, message: Msg) {
         match message {
-            Msg::Fire(tag) => {
-                let Some(edit) = self.mac_settings_shell().and_then(|shell| shell.form.edit(tag)) else { return };
+            Msg::Fire(tag) | Msg::Text(tag, _) => {
+                let edit = self.mac_settings_shell().and_then(|shell| match &message {
+                    Msg::Text(_, text) => shell.form.text(tag, text.clone()),
+                    _ => shell.form.edit(tag),
+                });
+                let Some(edit) = edit else { return };
                 self.with_settings_window_input(|app| match edit {
-                    form::Edit::Apply(action) => {
-                        app.native_settings_blur();
-                        app.native_settings_apply(action);
-                        // 「직접 지정」처럼 글 칸을 여는 동작은 wgpu 글 칸에 초점을 둔다 — 같은 칸의 AppKit 글 칸으로 옮긴다.
+                    form::Edit::Press(target) => {
+                        app.native_settings_press(target);
+                        // 「직접 지정」·「이름 바꾸기」처럼 글 칸을 여는 동작은 wgpu 글 칸에 초점을 둔다 — 같은 칸의 AppKit 글 칸으로 옮긴다.
+                        // 여기서 칸을 놓으면 그 마무리(flush)가 편집 상태를 거둬 AppKit 글 칸이 서기도 전에 사라진다 —
+                        // 놓기는 AppKit 글 칸을 떠날 때 한다.
                         if let Some(field) = app.settings_input {
-                            app.native_settings_blur();
                             if let Some(shell) = app.mac_settings_shell() {
                                 shell.focus_field = Some(field);
                             }
                         }
                     }
-                    form::Edit::SetField(field, value) => app.native_settings_set_field(field, &value),
+                    form::Edit::Text { field, value, commit } => app.native_settings_set_field(field, value.as_deref(), commit),
                 });
             }
             Msg::Select(cat) => self.with_settings_window_input(|app| app.native_settings_open_category(cat)).unwrap_or(()),

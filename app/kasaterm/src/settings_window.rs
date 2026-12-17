@@ -537,11 +537,17 @@ impl App {
             0.0
         };
         #[cfg(target_os = "macos")]
-        let body = view.shell.as_ref().map(|shell| {
-            let zoom = f64::from(self.ui_zoom);
-            let (x, y, bw, bh) = shell.body();
-            ((x / zoom) as f32, (y / zoom) as f32, (bw / zoom) as f32, (bh / zoom) as f32)
-        });
+        let zoom = f64::from(self.ui_zoom);
+        #[cfg(target_os = "macos")]
+        let logical = |(x, y, w, h): (f64, f64, f64, f64)| ((x / zoom) as f32, (y / zoom) as f32, (w / zoom) as f32, (h / zoom) as f32);
+        #[cfg(target_os = "macos")]
+        let body = view.shell.as_ref().map(|shell| logical(shell.body()));
+        #[cfg(target_os = "macos")]
+        let canvases: Vec<_> = view
+            .shell
+            .as_ref()
+            .map(|shell| shell.canvases().into_iter().map(|(id, at, clip)| (id, logical(at), logical(clip))).collect())
+            .unwrap_or_default();
         #[cfg(not(target_os = "macos"))]
         let body: Option<crate::native_settings::Rect> = None;
         self.drain_home_account_toasts();
@@ -560,6 +566,7 @@ impl App {
             if let Some(frame) = appkit.as_ref() {
                 snapshot.appkit_shell = true;
                 snapshot.appkit_body = frame.page.is_some();
+                snapshot.appkit_canvases = canvases;
             }
             (snapshot, appkit)
         };
@@ -606,7 +613,10 @@ impl App {
         }
         #[cfg(target_os = "macos")]
         if let (Some(frame), Some(shell)) = (appkit, view.shell.as_mut()) {
-            shell.sync(frame);
+            // 폼을 새로 세워 비워 둔 자리가 옮겨졌으면 한 번 더 그려 그 자리를 따라간다.
+            if shell.sync(frame) {
+                view.window.request_redraw();
+            }
         }
         self.finish_native_settings_paint(output);
     }
