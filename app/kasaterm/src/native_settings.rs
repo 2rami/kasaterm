@@ -2991,23 +2991,18 @@ struct NavigationLayout {
     content_height: f32,
 }
 
-/// 옆 목록의 묶음 머리 — (`SettingsCat::NAV` 에서 그 묶음이 시작하는 자리, 이름).
-pub(crate) const NAV_GROUPS: [(usize, &str); 4] = [
-    (0, "화면"), (3, "에이전트"), (5, "계정·기기"), (7, "앱"),
-];
-const NAV_GROUP_H: f32 = 24.0;
-/// 둘째 묶음부터 머리 위에 더 띄우는 틈. 머리가 위 항목과 4px, 제 항목과 13px 떨어져 있어
-/// 이름이 위 묶음의 끝처럼 읽혔다(2026-12-15). 위 20 · 아래 9 로 제 묶음 쪽에 붙인다.
-const NAV_GROUP_GAP: f32 = 12.0;
-/// 머리 글자 윗변에서 그 묶음 첫 행까지.
-const NAV_GROUP_LABEL_LIFT: f32 = 20.0;
+/// 옆 목록 묶음이 시작하는 자리(`SettingsCat::NAV` 안). Rex 설정처럼 이름 머리 없이 틈으로만 가른다(2026-12-17) —
+/// 「화면·에이전트·계정·기기·앱」 머리가 각 묶음의 쪽 이름과 겹쳐 읽혔다.
+pub(crate) const NAV_GROUPS: [usize; 4] = [0, 2, 4, 9];
+/// 묶음 사이 틈.
+const NAV_GROUP_GAP: f32 = 14.0;
 
 fn nav_groups_before(index: usize) -> usize {
-    NAV_GROUPS.iter().filter(|(start, _)| *start <= index).count()
+    NAV_GROUPS.iter().filter(|start| **start <= index).count()
 }
 
 fn nav_groups_height(groups: usize) -> f32 {
-    groups as f32 * NAV_GROUP_H + groups.saturating_sub(1) as f32 * NAV_GROUP_GAP
+    groups.saturating_sub(1) as f32 * NAV_GROUP_GAP
 }
 
 /// 옆 목록 아이콘 판 색. 메뉴마다 다른 색이라 이름을 읽기 전에 자리를 찾는다.
@@ -3102,7 +3097,7 @@ fn navigation_layout(area: Rect, nav_width: f32, count: usize) -> NavigationLayo
     let bottom = y + height - 12.0;
     let top = (y + 84.0).min(bottom);
     let viewport = (x, top, nav_width, (bottom - top).max(0.0));
-    let groups_height = nav_groups_height(NAV_GROUPS.iter().filter(|(start, _)| *start < count).count());
+    let groups_height = nav_groups_height(NAV_GROUPS.iter().filter(|start| **start < count).count());
     let groups = count as f32 * 36.0 + groups_height <= viewport.3;
     let compact_h=crate::native_controls::COMPACT_HEIGHT;
     let compact_step=if count as f32*(compact_h+4.0)>viewport.3 && count as f32*(compact_h+2.0)<=viewport.3 {compact_h+2.0}else{compact_h+4.0};
@@ -3180,9 +3175,6 @@ pub(crate) fn paint(g: &mut gpu::GpuRenderer, snapshot: &Snapshot) -> PaintOutpu
     let active = active_navigation_category(&nav, snapshot.cat);
     for (index, &cat) in nav.iter().enumerate() {
         let rect = navigation_row(&navigation, index, navigation_scroll);
-        if let Some((_, group)) = NAV_GROUPS.iter().find(|(start, _)| *start == index).filter(|_| navigation.groups) {
-            draw_text(g, ax + 20.0, rect.1 - NAV_GROUP_LABEL_LIFT, group, 10.5, theme::text_mute(), false);
-        }
         let (mut label, icon, _) = category_meta(cat);
         if compact {
             label = match cat {
@@ -8347,12 +8339,13 @@ mod navigation_layout_tests {
     }
 
     #[test]
-    fn tall_navigation_preserves_group_labels() {
+    fn tall_navigation_keeps_group_gaps() {
         let layout = navigation_layout((0.0, 36.0, 1000.0, 700.0), 200.0, 10);
         assert!(layout.groups);
         assert_eq!(layout.row_height, 32.0);
-        for (start, _) in super::NAV_GROUPS.iter().skip(1) {
-            assert_eq!(navigation_row(&layout, *start, 0.0).1 - navigation_row(&layout, start - 1, 0.0).1, 72.0);
+        assert_eq!(navigation_row(&layout, 0, 0.0).1, layout.viewport.1);
+        for start in super::NAV_GROUPS.iter().skip(1).filter(|start| **start + 1 < 10) {
+            assert_eq!(navigation_row(&layout, *start, 0.0).1 - navigation_row(&layout, start - 1, 0.0).1, 50.0);
             assert_eq!(navigation_row(&layout, start + 1, 0.0).1 - navigation_row(&layout, *start, 0.0).1, 36.0);
         }
     }
@@ -8361,10 +8354,11 @@ mod navigation_layout_tests {
     fn group_starts_match_the_navigation_order() {
         use crate::SettingsCat;
         let nav = SettingsCat::NAV;
-        let starts: Vec<SettingsCat> = super::NAV_GROUPS.iter().map(|(start, _)| nav[*start]).collect();
-        assert_eq!(starts, [SettingsCat::Appearance, SettingsCat::Claude, SettingsCat::Accounts, SettingsCat::General]);
+        let starts: Vec<SettingsCat> = super::NAV_GROUPS.iter().map(|start| nav[*start]).collect();
+        assert_eq!(starts, [SettingsCat::General, SettingsCat::WindowPanes, SettingsCat::Terminal, SettingsCat::Feedback]);
+        assert_eq!(nav[0], SettingsCat::General, "설정은 앱 일반부터 연다");
         let layout = navigation_layout((0.0, 36.0, 1000.0, 900.0), 200.0, nav.len());
-        assert_eq!(layout.content_height, nav.len() as f32 * 36.0 + 132.0);
+        assert_eq!(layout.content_height, nav.len() as f32 * 36.0 + 42.0);
     }
 }
 

@@ -4703,15 +4703,17 @@ impl SettingsCat {
     ];
 
     /// 하위 페이지의 기존 키는 검색과 바로가기가 계속 사용한다.
+    /// Rex 설정의 차례(2026-12-17) — 앱 일반·기기, 창과 칸·외형, 터미널·에이전트·캐릭터·계정·알림, 피드백.
+    /// 맨 앞 칸이 설정을 처음 열 때의 쪽이다(`settings_scene`).
     pub(crate) const NAV: [SettingsCat; 10] = [
+        Self::General,
+        Self::Machines,
+        Self::WindowPanes,
         Self::Appearance,
         Self::Terminal,
-        Self::WindowPanes,
         Self::Claude,
         Self::Students,
         Self::Accounts,
-        Self::Machines,
-        Self::General,
         Self::Notifications,
         Self::Feedback,
     ];
