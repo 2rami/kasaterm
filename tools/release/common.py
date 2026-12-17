@@ -100,11 +100,19 @@ def feed_fingerprint(http, mac, win=None):
     return digest, feed_item(sources["macos"])["version"], feed_item(sources.get("windows"))["version"]
 
 
-def channel_manifest(channel, tag, source_commit, platforms=None):
+def channel_manifest(channel, tag, source_commit, platforms=None, promote=False):
     manifest = {"schema": CHANNEL_SCHEMA, "channel": channel, "tag": tag,
                 "source_commit": source_commit, "platforms": ["macos", "windows"] if platforms is None else platforms}
+    if promote:
+        manifest["promote"] = True
     validate_channel_manifest(manifest, tag, source_commit)
     return manifest
+
+
+def promotes(manifest):
+    """자동 줄의 preview 태그가 검증·게시를 마친 같은 산출물을 정식(안정판 피드·Latest)으로도 내는가(2026-12-17 결정).
+    표식은 태그 커밋에 박혀 그 태그의 모든 실행(태그 push·Windows 덤·마무리)이 같은 답을 본다. 표식 없는 옛 태그는 preview 만이다."""
+    return isinstance(manifest, dict) and manifest.get("promote") is True
 
 
 def validate_channel_manifest(manifest, tag, source_commit):
@@ -112,10 +120,13 @@ def validate_channel_manifest(manifest, tag, source_commit):
         raise Refused("릴리스 태그는 vX.Y.Z 여야 한다")
     if manifest is None:
         return "stable", ["macos", "windows"]
-    if not isinstance(manifest, dict) or set(manifest) != {"schema", "channel", "tag", "source_commit", "platforms"}:
+    keys = {"schema", "channel", "tag", "source_commit", "platforms"}
+    if not isinstance(manifest, dict) or set(manifest) not in (keys, keys | {"promote"}):
         raise Refused("release channel manifest 형식이 다르다")
     if manifest["schema"] != CHANNEL_SCHEMA or manifest["channel"] not in ("stable", "preview"):
         raise Refused("release channel manifest 채널·schema가 다르다")
+    if "promote" in manifest and (manifest["promote"] is not True or manifest["channel"] != "preview"):
+        raise Refused("정식 승격 표식은 preview 태그에만 true 로 붙는다")
     if manifest["tag"] != tag or manifest["source_commit"] != source_commit or not re.fullmatch(r"[0-9a-f]{40}", source_commit or ""):
         raise Refused("release channel manifest가 태그·버전 커밋의 부모와 다르다")
     platforms = manifest["platforms"]
@@ -131,7 +142,7 @@ def ci_release_context(repo, tag, requested_platforms="both"):
     if requested_platforms not in ("both", "macos", "windows"):
         raise Refused("모르는 릴리스 플랫폼")
     commit = subprocess.check_output(["git", "-C", str(repo), "rev-parse", "HEAD"], text=True).strip()
-    channel, platforms = "stable", ["macos", "windows"]
+    channel, platforms, manifest = "stable", ["macos", "windows"], None
     if tag:
         cargo = re.search(r'^version = "([^"]+)"', (repo / "Cargo.toml").read_text(), re.M)
         if not cargo or "v" + cargo.group(1) != tag or not re.fullmatch(r"v\d+\.\d+\.\d+", tag):
@@ -155,6 +166,7 @@ def ci_release_context(repo, tag, requested_platforms="both"):
         effective = "macos" if platforms == ["macos"] or requested_platforms == "macos" else "both"
     return {"channel": channel, "platforms": effective, "commit": commit,
             "prerelease": "true" if channel == "preview" else "false",
+            "promote": "true" if promotes(manifest) else "false",
             "feed_path": FEED_PATHS[(channel, "macos")],
             "windows_followup": "true" if channel == "preview" and windows and requested_platforms != "windows" else "false"}
 

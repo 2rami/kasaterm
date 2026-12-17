@@ -32,17 +32,11 @@
 
 다른 카사 앱은 기존 창구를 계속 제공하면서 앱별로 같은 스키마를 도입한다. 브라우저의 `/v1/` 경로는 기존 클라이언트용으로 제공한다. 카사펫은 현행 로컬 설치 항목이다.
 
-## 정식 승격 후보
+## 정식 승격
 
-같은 Git 태그의 macOS·Windows preview 자산을 각각 7일 이상 관측한다. 각 플랫폼에서 실제로 사용한 서로 다른 기기 두 대의 기록과 관측 기간 내 크래시·설치 실패 0건이 필요하다. 관측은 해당 플랫폼의 revision과 SHA-256에 묶는다. 집계가 없다면 확인한 기간과 기기 기록을 입력한다.
+자동 줄의 판은 검증을 마친 뒤 같은 자산으로 stable 매니페스트와 두 종류의 Appcast 에도 실린다([빠른 자동 업데이트](automatic-preview-updates.md)
+「정식 승격」). 승격 실행은 `stable.json` 을 같은 키로 다시 서명하고, preview 와 stable 의 플랫폼 항목은 같은 판·같은 서명을 가리킨다.
+Windows 가 뒤따르는 동안에는 macOS 항목만 앞서 있다. 이미 나간 preview 판은 `promote.yml` 로 올린다.
 
-```sh
-python3 -m tools.release.promotion_candidate \
-  --preview docs/kasaterm/preview.json \
-  --stable docs/kasaterm/stable.json \
-  --evidence /path/to/observations.json
-```
-
-관측 JSON의 `platforms`에 플랫폼별 `revision`, `sha256`, `observed_from`, `observed_through`, `devices`를 기록한다. 각 기기에는 `id`, `last_used_at`, `launches`, `crashes`, `install_failures`를 기록한다. 시간은 모두 UTC다. 증거가 모자라거나 판이 엇갈리면 도구는 대기 사유를 출력한다.
-
-후보가 되면 `--prepare-dir <새 폴더>`로 같은 자산을 가리키는 서명된 stable 매니페스트와 두 종류의 Appcast를 검토용으로 만들 수 있다. 준비한 산출물은 사용자가 정식 공개를 승인한 후 게시한다.
+> 바뀜(2026-12-17): 그 전에는 같은 태그의 macOS·Windows preview 자산을 각각 7일 이상, 실제로 쓴 기기 두 대 이상에서 크래시·설치 실패
+> 없이 관측한 뒤 `tools.release.promotion_candidate` 로 후보를 판정하고 사람이 승인한 다음 게시하기로 했었다. 그 판정 도구는 걷었다.

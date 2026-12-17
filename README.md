@@ -7,7 +7,7 @@
 <p align="center">A GPU terminal for running AI coding agents side by side.</p>
 
 <p align="center">
-  <a href="https://github.com/2rami/kasaterm/releases"><img src="https://img.shields.io/github/v/release/2rami/kasaterm?include_prereleases&style=flat-square&label=preview&color=19B7F2&labelColor=141414" alt="preview release"></a>
+  <a href="https://github.com/2rami/kasaterm/releases/latest"><img src="https://img.shields.io/github/v/release/2rami/kasaterm?style=flat-square&label=release&color=19B7F2&labelColor=141414" alt="latest release"></a>
   <img src="https://img.shields.io/badge/macOS%20%C2%B7%20Windows%20%C2%B7%20iOS-DCF26A?style=flat-square&labelColor=141414" alt="macOS · Windows · iOS">
   <a href="LICENSE"><img src="https://img.shields.io/github/license/2rami/kasaterm?style=flat-square&color=FBFAF6&labelColor=141414" alt="MIT license"></a>
 </p>
@@ -31,9 +31,9 @@ KasaTerm runs Claude Code, Codex and plain shells in split panes and shows what 
 
 ## Install
 
-The easiest way is [KasaLauncher](https://kasa.page/#launcher). It installs KasaTerm, keeps it updated, and lets you pick the stable or preview channel.
+The easiest way is [KasaLauncher](https://kasa.page/#launcher). It installs KasaTerm, keeps it updated, and lets you pick the stable or preview channel. Every release ships to both channels; preview only checks more often and can download updates on its own.
 
-To install by hand, download from [Releases](https://github.com/2rami/kasaterm/releases):
+To install by hand, download the latest release from [Releases](https://github.com/2rami/kasaterm/releases/latest):
 
 | Platform | File |
 |---|---|

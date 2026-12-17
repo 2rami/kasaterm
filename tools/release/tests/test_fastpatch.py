@@ -1884,7 +1884,7 @@ class LocalSigningRepoTests(unittest.TestCase):
         mac_start = app.index('if [[ "$PLATFORMS" != "windows" ]]; then')
         self.assertIn("generate_appcast", app[mac_start:both_start])
         publish = app[app.index("- name: Publish verified appcasts"):]
-        self.assertIn('python3 -m tools.release.feed_publish "${FEED_ARGS[@]}" --attempts 5', publish)
+        self.assertIn('python3 -m tools.release.feed_publish "${FEED_ARGS[@]}" --sign-manifest --attempts 5', publish)
         self.assertIn('--commit "$RELEASE_COMMIT"', publish)
         self.assertIn('--dmg-sha256 "$DMG_SHA"', publish)
         self.assertIn('if [[ "$PLATFORMS" != "windows" ]]; then\n            FEED_ARGS+=(--mac', publish)
@@ -2007,6 +2007,48 @@ class PreviewReleaseTests(LocalFixture):
         self.assertEqual(self.nacho.consumes, 0)
         self.assertEqual(state["authorization"]["stage"], "feed")
 
+    def stable_promotion_support(self):
+        workflow = self.work / ".github/workflows/release.yml"
+        workflow.write_text(workflow.read_text() + "          RELEASE_PROMOTE: x\n")
+        (self.work / "tools/release").mkdir(parents=True, exist_ok=True)
+        (self.work / "tools/release/common.py").write_text("def promotes(manifest):\n    return True\n")
+        self.head = self.commit("stable promotion support")
+        sh(self.work, "git", "push", "-q", "origin", "main")
+
+    def test_promoted_preview_marks_only_tags_whose_ci_knows_the_mark(self):
+        self.assertIs(self.preview_plan(promote=True)["promote"], False)
+        self.stable_promotion_support()
+        plan = self.preview_plan(promote=True)
+        self.assertIs(plan["promote"], True)
+        self.assertEqual(plan["feed"]["stable"], str(self.feed))
+        self.assertIs(self.preview_plan()["promote"], False)
+        self.assertIs(self.plan(promote=True)["promote"], False)
+
+    def test_promoted_preview_finishes_only_when_the_release_and_stable_feed_are_official(self):
+        self.stable_promotion_support()
+        plan = self.preview_plan(promote=True)
+        self.go(plan, "local")
+        authorize = lambda current, state, backend, stage: {"plan_id": current["plan_id"], "stage": stage}
+        state = self.publish(plan, authorize)
+        self.assertEqual(state["stages"]["release"]["status"], "waiting")
+        self.assertIn("--prerelease", self.uploads[0])
+        tagged = sh(self.work, "git", "ls-remote", "origin", f"refs/tags/{plan['tag']}").split()[0]
+        sh(self.work, "git", "fetch", "-q", "origin", f"refs/tags/{plan['tag']}")
+        manifest = json.loads(sh(self.work, "git", "show", f"{tagged}:{common.CHANNEL_MANIFEST}"))
+        self.assertIs(common.promotes(manifest), True)
+        self.assertEqual(manifest["channel"], "preview")
+        self.ci_publish(plan, keep=[self.dmg_name(plan)])
+        with self.assertRaisesRegex(Refused, "정식이 아니다"):
+            self.publish(plan, authorize)
+        self.release_prerelease = False
+        state = self.publish(plan, authorize)
+        self.assertEqual(state["stages"]["feed"]["status"], "waiting")
+        self.assertIn("stable-macos", state["stages"]["feed"]["detail"])
+        self.feed.write_bytes(Path(plan["feed"]["source"]).read_bytes())
+        state = self.publish(plan, authorize)
+        self.assertEqual(set(state["stages"]["feed"]["detail"]["hashes"]), {"macos", "stable-macos"})
+        self.assertEqual(set(state["stages"]["feed"]["detail"]["signatures"]), {"macos"})
+
     def test_authorizer_is_not_an_optional_approval_bypass_and_can_stop_after_tag(self):
         plan = self.preview_plan()
         backend = self.backend(plan, "live")
@@ -2103,6 +2145,30 @@ class PreviewReleaseTests(LocalFixture):
         with self.assertRaisesRegex(Refused, "새 계획"):
             self.publish_any(plan)
         self.assertEqual(self.remote_tags(), ["v0.2.0"])
+
+    def test_promotion_mark_is_preview_only_and_reaches_the_ci_context(self):
+        source = "a" * 40
+        marked = common.channel_manifest("preview", "v0.2.1", source, promote=True)
+        self.assertEqual(common.validate_channel_manifest(marked, "v0.2.1", source), ("preview", ["macos", "windows"]))
+        self.assertIs(common.promotes(marked), True)
+        self.assertIs(common.promotes(common.channel_manifest("preview", "v0.2.1", source)), False)
+        for bad in ({**marked, "promote": False}, {**marked, "promote": "true"}, {**marked, "channel": "stable"},
+                    {**marked, "extra": 1}):
+            with self.subTest(bad=bad), self.assertRaises(Refused):
+                common.validate_channel_manifest(bad, "v0.2.1", source)
+        self.stable_promotion_support()
+        plan = self.preview_plan(promote=True)
+        backend = self.backend(plan, "local")
+        try:
+            wt = backend.worktree(plan)
+            backend.ensure_bump(wt, plan)
+            context = common.ci_release_context(wt, plan["tag"], "both")
+            self.assertEqual((context["platforms"], context["prerelease"], context["promote"]), ("macos", "true", "true"))
+            plan["promote"] = False
+            with self.assertRaisesRegex(Refused, "정식 승격"):
+                backend.ensure_bump(wt, plan)
+        finally:
+            fp.cleanup(backend, plan)
 
     def test_preview_ci_context_is_pinned_and_refuses_stale_or_cross_platform_manifest(self):
         plan = self.preview_plan()

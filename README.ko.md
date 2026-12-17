@@ -7,7 +7,7 @@
 <p align="center">AI 코딩 에이전트를 나란히 돌리는 GPU 터미널.</p>
 
 <p align="center">
-  <a href="https://github.com/2rami/kasaterm/releases"><img src="https://img.shields.io/github/v/release/2rami/kasaterm?include_prereleases&style=flat-square&label=preview&color=19B7F2&labelColor=141414" alt="미리보기 릴리스"></a>
+  <a href="https://github.com/2rami/kasaterm/releases/latest"><img src="https://img.shields.io/github/v/release/2rami/kasaterm?style=flat-square&label=release&color=19B7F2&labelColor=141414" alt="최신 릴리스"></a>
   <img src="https://img.shields.io/badge/macOS%20%C2%B7%20Windows%20%C2%B7%20iOS-DCF26A?style=flat-square&labelColor=141414" alt="macOS · Windows · iOS">
   <a href="LICENSE"><img src="https://img.shields.io/github/license/2rami/kasaterm?style=flat-square&color=FBFAF6&labelColor=141414" alt="MIT 라이선스"></a>
 </p>
@@ -31,9 +31,9 @@
 
 ## 설치
 
-[카사런처](https://kasa.page/#launcher)로 설치하는 게 가장 쉽다. 설치와 업데이트를 맡고, 정식과 미리보기 채널을 고를 수 있다.
+[카사런처](https://kasa.page/#launcher)로 설치하는 게 가장 쉽다. 설치와 업데이트를 맡고, 정식과 미리보기 채널을 고를 수 있다. 판은 두 채널에 함께 나가고, 미리보기는 더 자주 확인하고 스스로 받을 수 있을 뿐이다.
 
-직접 받으려면 [Releases](https://github.com/2rami/kasaterm/releases)에서 고른다.
+직접 받으려면 [최신 릴리스](https://github.com/2rami/kasaterm/releases/latest)에서 고른다.
 
 | 플랫폼 | 파일 |
 |---|---|

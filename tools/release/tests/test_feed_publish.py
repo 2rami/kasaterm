@@ -521,6 +521,137 @@ class FeedPublishTests(unittest.TestCase):
                     self.assertRaises(Refused):
                 self.publisher.pages_api("POST", "/builds")
 
+    def stable_signed(self, signer):
+        """안정판 피드·공개 경로·서명 매니페스트가 옛 정식판(mac 0.2.1·Windows 0.2.0)을 가리키는 main."""
+        mac_old, win_old = self.root / "old.dmg", self.root / "old.msi"
+        mac_old.write_bytes(b"old stable dmg")
+        win_old.write_bytes(b"old stable msi")
+        mac_xml = xml("0.2.1", self.sign(mac_old), mac_old.stat().st_size)
+        win_xml = xml("0.2.0", self.sign(win_old), win_old.stat().st_size, "windows")
+        for platform, raw in (("macos", mac_xml), ("windows", win_xml)):
+            for relative in (FEED_PATHS["stable", platform], update_manifest.appcast_path("stable", platform)):
+                (self.writer / relative).parent.mkdir(parents=True, exist_ok=True)
+                (self.writer / relative).write_bytes(raw)
+        old = {"darwin-arm64": update_manifest.artifact(mac_xml, "macos", self.source, sha256_file(mac_old)),
+               "windows-amd64": update_manifest.artifact(win_xml, "windows", self.source, sha256_file(win_old))}
+        (self.writer / update_manifest.channel_path("stable")).write_bytes(signer.sign("stable", old, self.root))
+        (self.writer / update_manifest.channel_path("preview")).write_bytes(signer.sign("preview", {}, self.root))
+        self.commit("stable fixture")
+        sh(self.writer, "git", "push", "-q", "origin", "main")
+        return old, win_xml
+
+    def test_promotion_publishes_preview_and_stable_in_one_commit(self):
+        signer = update_manifest.Signer(OPENSSL["path"], self.key.read_text(), self.public)
+        old, win_xml = self.stable_signed(signer)
+        self.publisher.promote, self.publisher.signer = True, signer
+        result = self.publisher.publish()
+        self.assertEqual(result["state"], "published")
+        for relative in ("docs/appcast-preview.xml", "docs/appcast.xml", "docs/kasaterm/preview/macos.xml",
+                         "docs/kasaterm/stable/macos.xml"):
+            self.assertEqual(self.remote_file(relative), self.candidate.raw, relative)
+        self.assertEqual(self.remote_file("docs/appcast-win.xml"), win_xml)
+        stable = signer.verify(self.remote_file("docs/kasaterm/stable.json"), "stable", self.root)
+        preview = signer.verify(self.remote_file("docs/kasaterm/preview.json"), "preview", self.root)
+        self.assertEqual(stable["darwin-arm64"], preview["darwin-arm64"])
+        self.assertEqual((stable["darwin-arm64"]["version"], stable["darwin-arm64"]["revision"]), ("0.2.2", self.tagged))
+        self.assertEqual(stable["windows-amd64"], old["windows-amd64"])
+        message = sh(self.root, "git", "--git-dir", str(self.remote), "log", "-1", "--format=%s", "main")
+        self.assertEqual(message, "chore(release): preview+stable appcast v0.2.2")
+        # CI 가 정식으로 바꾼 뒤 다시 돈 실행도 같은 게시로 본다.
+        self.release["isPrerelease"] = False
+        self.assertEqual(self.publisher.publish()["state"], "already_published")
+
+    def test_promotion_never_downgrades_a_newer_stable_feed(self):
+        self.advance("docs/appcast.xml", xml("0.2.3", "newer-stable", 7))
+        self.publisher.promote = True
+        with self.assertRaisesRegex(Refused, "더 새 판"):
+            self.publisher.publish()
+        self.assertEqual(self.remote_file("docs/appcast-preview.xml"), b"<rss><channel/></rss>")
+
+    def test_unpromoted_preview_still_needs_a_prerelease_and_promotion_needs_preview(self):
+        self.release["isPrerelease"] = False
+        with self.assertRaisesRegex(Refused, "공개 상태"):
+            self.publisher.publish()
+        with self.assertRaisesRegex(Refused, "preview 판에만"):
+            feed_publish.Publisher(self.repo, "v0.2.2", "stable", self.tagged, [self.candidate], openssl=OPENSSL["path"],
+                                   promote=True)
+
+    def test_release_becomes_latest_only_when_no_newer_release_is_latest(self):
+        for before, latest in (("v0.2.1", "true"), (None, "true"), ("v0.2.3", "false")):
+            with self.subTest(before=before), mock.patch.object(feed_publish, "Runner") as runner:
+                runner.return_value.run.return_value = Result(0)
+                after = before if latest == "false" else "v0.2.2"
+                with mock.patch.object(self.publisher, "latest_tag", side_effect=[before, after]), \
+                        mock.patch.object(self.publisher, "release_view",
+                                          side_effect=[dict(self.release), {**self.release, "isPrerelease": False}]):
+                    result = self.publisher.promote_release()
+                argv = runner.return_value.run.call_args.args[0]
+                self.assertEqual(argv[:3], ["gh", "release", "edit"])
+                self.assertIn("--prerelease=false", argv)
+                self.assertIn(f"--latest={latest}", argv)
+                self.assertEqual(result["latest"], latest == "true")
+        with mock.patch.object(feed_publish, "Runner") as runner, \
+                mock.patch.object(self.publisher, "latest_tag", return_value="v0.2.1"), \
+                mock.patch.object(self.publisher, "release_view", return_value=dict(self.release)):
+            runner.return_value.run.return_value = Result(0)
+            with self.assertRaisesRegex(feed_publish.PromoteUnfinished, "기대와 다르다"):
+                self.publisher.promote_release()
+        args = ["--tag", "v0.2.2", "--channel", "preview", "--commit", "a" * 40,
+                "--mac", "feed", "--dmg", "dmg", "--dmg-sha256", "b" * 64, "--promote"]
+        with mock.patch.object(feed_publish.Candidate, "read"), mock.patch.object(feed_publish, "Publisher") as publisher, \
+                mock.patch("sys.stderr", new_callable=io.StringIO) as err:
+            publisher.return_value.publish.return_value = {"state": "published", "commit": "c" * 40}
+            publisher.return_value.promote_release.side_effect = feed_publish.PromoteUnfinished("fixture edit failure")
+            with self.assertRaises(SystemExit):
+                feed_publish.main(args)
+        self.assertEqual(err.getvalue().splitlines()[0], "KASATERM_APPCAST_PROMOTE_UNFINISHED")
+
+    def test_published_preview_rebuilds_candidates_without_baking(self):
+        self.publisher.publish()
+        scratch = self.root / "promote"
+        scratch.mkdir()
+
+        def download(argv, **_):
+            (scratch / argv[argv.index("--pattern") + 1]).write_bytes(self.asset.read_bytes())
+            return Result(0)
+
+        with mock.patch.object(feed_publish, "Runner") as runner:
+            runner.return_value.run.side_effect = download
+            commit, candidates = feed_publish.published_preview(self.repo, "v0.2.2", scratch)
+        self.assertEqual(commit, self.tagged)
+        self.assertEqual([(c.platform, c.raw, c.sha256) for c in candidates], [("macos", self.candidate.raw, self.candidate.sha256)])
+        sh(self.root, "git", "--git-dir", str(self.remote), "update-ref", "refs/tags/v0.2.3", self.tagged)
+        with mock.patch.object(feed_publish, "Runner"), self.assertRaisesRegex(Refused, "가리키지 않는다"):
+            feed_publish.published_preview(self.repo, "v0.2.3", scratch)
+
+    def test_cli_from_preview_promotes_and_refuses_mixed_arguments(self):
+        with mock.patch.object(feed_publish, "published_preview", return_value=("c" * 40, ["macos"])), \
+                mock.patch.object(feed_publish, "Publisher") as publisher, mock.patch("builtins.print"):
+            publisher.return_value.publish.return_value = {"state": "published", "commit": "d" * 40}
+            publisher.return_value.promote_release.return_value = {"tag": "v0.2.2", "latest": True}
+            feed_publish.main(["--tag", "v0.2.2", "--from-preview", "--promote"])
+            self.assertEqual(publisher.call_args.args[2:5], ("preview", "c" * 40, ["macos"]))
+            self.assertIs(publisher.call_args.kwargs["promote"], True)
+            publisher.return_value.promote_release.assert_called_once()
+            for bad in (["--from-preview"], ["--from-preview", "--promote", "--channel", "stable"],
+                        ["--from-preview", "--promote", "--mac", "f", "--dmg", "d", "--dmg-sha256", "b" * 64]):
+                with self.subTest(bad=bad), mock.patch.object(feed_publish.Candidate, "read"), \
+                        self.assertRaises(SystemExit) as error:
+                    feed_publish.main(["--tag", "v0.2.2", *bad])
+                self.assertEqual(error.exception.code, 1)
+
+    def test_workflows_promote_only_marked_tags_and_existing_previews(self):
+        workflow = (REPO / ".github/workflows/release.yml").read_text()
+        publish = workflow.split("      - name: Publish verified appcasts\n", 1)[1]
+        self.assertIn('if [[ "$RELEASE_PROMOTE" == "true" ]]; then\n            FEED_ARGS+=(--promote)', publish)
+        self.assertIn("promote: ${{ steps.context.outputs.promote }}", workflow)
+        promote = (REPO / ".github/workflows/promote.yml").read_text()
+        self.assertIn("--from-preview --promote --sign-manifest --attempts 5 --deploy-pages", promote)
+        self.assertIn("workflow_dispatch", promote)
+        for forbidden in ("SPARKLE_ED_PRIVATE_KEY", "build-app.sh", "notarytool", "cargo"):
+            self.assertNotIn(forbidden, promote)
+
+
 
 class RetryClassificationTests(unittest.TestCase):
     def setUp(self):

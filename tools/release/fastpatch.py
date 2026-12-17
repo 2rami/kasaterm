@@ -140,6 +140,9 @@ def capabilities(repo):
             "hotpatch": False,
             "apply": "mobile/tool/adhoc.sh 로 설치 링크 새 판, 사람이 링크에서 설치 — 바이너리 핫패치 없음. 이 도구의 단계 밖",
         },
+        # 태그 커밋의 CI(release.yml·manifest 검사)가 정식 승격 표식을 알아야 그 표식을 단다 — 모르는 옛 커밋에 달면 그 태그의
+        # resolve 가 모르는 manifest 키로 멈춘다.
+        "stable_promotion": "RELEASE_PROMOTE" in ci and "def promotes(" in text("tools/release/common.py"),
     }
 
 
@@ -241,7 +244,7 @@ def feed_base_of(http, mac, win=None):
 
 def make_plan(repo, remote="origin", branch="main", channel="stable", feed=None, feed_win=WIN_FEED, devices=None,
               version=None, ios_build=None, http=None, runner=None, installed_app=INSTALLED_APP, controller=None,
-              tools=None, signing_env=None, stable_feed=MAC_FEED, preview_windows=False):
+              tools=None, signing_env=None, stable_feed=MAC_FEED, preview_windows=False, promote=False):
     repo = Path(repo)
     http, runner = http or Http(), runner or Runner("dry")
     errors, blocks = [], []
@@ -340,6 +343,7 @@ def make_plan(repo, remote="origin", branch="main", channel="stable", feed=None,
         scope_rows.append({**d, **seen, "state": state, "why": why, "how": how_to_apply(seen),
                            "checked_at_ms": now_ms() if seen["reachable"] else None})
     in_scope = [d for d in scope_rows if d["state"] in ("update", "current")]
+    promoted = bool(promote and channel == "preview" and caps["stable_promotion"])
     controller = controller if controller is not None else nacho.local_machine_id()
     if not controller:
         blocks.append("이 기기의 machine_id 가 없다 — 승인 소비 기기를 댈 수 없다")
@@ -358,7 +362,9 @@ def make_plan(repo, remote="origin", branch="main", channel="stable", feed=None,
         "live_blocks": blocks,
         "base": {"tag": base_tag, "commit": base_commit or None, "source": base_source},
         "remote_head": remote_head,
-        "feed": {"source": feed, "windows": feed_win, "version": fv, "windows_version": fv_win},
+        "feed": {"source": feed, "windows": feed_win, "version": fv, "windows_version": fv_win,
+                 "stable": stable_feed if promoted else None},
+        "promote": promoted,
         "changes": {"commits": [{"sha": s, "subject": t} for s, t in log], "files": kinds,
                     "needs": {"desktop_update": bool(kinds["native"]), "ios_build": bool(kinds["mobile"])}},
         "capabilities": caps, "signing": signing, "mac_artifact": mac_artifact, "baseline": scope_rows,

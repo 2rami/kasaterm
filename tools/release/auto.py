@@ -198,7 +198,7 @@ class Engine:
                        "KASATERM_NOTARY_PROFILE": config["notary_profile"]}
         plan = fastpatch.make_plan(self.repo, channel="preview", feed=policy.PREVIEW_FEED, feed_win=None,
                                    devices=[], controller=config["controller"], signing_env=signing_env,
-                                   preview_windows="windows" in config["platforms"])
+                                   preview_windows="windows" in config["platforms"], promote=True)
         fastpatch.save_plan(plan, self.plans)
         return plan
 

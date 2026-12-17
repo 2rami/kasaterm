@@ -9,7 +9,7 @@ import stat
 import tempfile
 import time
 
-from tools.release.common import Refused, version_tuple
+from tools.release.common import MAC_FEED, Refused, version_tuple
 
 REPOSITORY = "2rami/kasaterm"
 REMOTE_URL = "https://github.com/2rami/kasaterm.git"
@@ -218,7 +218,8 @@ class Authorizer:
                 or any(platform not in current["platforms"] for platform in plan["platforms"])
                 or plan.get("device_ids") or plan.get("devices") or plan.get("ios_build")
                 or plan.get("stages") != fastpatch.STAGES
-                or plan.get("feed", {}).get("source") != PREVIEW_FEED or plan.get("feed", {}).get("windows") is not None):
+                or plan.get("feed", {}).get("source") != PREVIEW_FEED or plan.get("feed", {}).get("windows") is not None
+                or plan.get("feed", {}).get("stable") not in (None, MAC_FEED)):
             raise Refused("publication is outside the preview-only policy scope")
         version = version_tuple(plan.get("version"))
         minor = tuple(int(part) for part in current["minor"].split("."))

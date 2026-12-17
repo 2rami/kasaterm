@@ -21,7 +21,8 @@ import shutil
 
 from tools.release import build_hosts, deps, macsign, verify_hosts
 from tools.release.common import (CHANNEL_MANIFEST, Pending, Refused, channel_manifest, feed_fingerprint,
-                                  feed_item, fetch_feed, sha256_bytes, sha256_file, validate_channel_manifest, version_tuple)
+                                  feed_item, fetch_feed, promotes, sha256_bytes, sha256_file, validate_channel_manifest,
+                                  version_tuple)
 
 REPO_SLUG = "2rami/kasaterm"
 # Cargo unifies dependency features per invocation; native macOS checks need the product's graph.
@@ -36,7 +37,8 @@ PUBLISH_STAGES = ("tag", "release", "feed")
 MAIN_RACE_ATTEMPTS = 5
 # 게시 job 이 남긴 표식 → 그 job 만 다시 돌리면 되는 까닭. feed_publish.main 이 찍는다.
 APPCAST_RETRY_MARKERS = {"KASATERM_APPCAST_CAS_EXHAUSTED": "main 경합 재시도 소진",
-                         "KASATERM_APPCAST_PAGES_UNFINISHED": "Pages 게시 확인 미완"}
+                         "KASATERM_APPCAST_PAGES_UNFINISHED": "Pages 게시 확인 미완",
+                         "KASATERM_APPCAST_PROMOTE_UNFINISHED": "릴리스 정식 전환 미완"}
 # 실행 시도 번호가 이 값 이하일 때만 controller 가 스스로 다시 돌린다 — 그 뒤는 사람이 본다.
 APPCAST_AUTO_RERUNS = 2
 # Ed25519 SubjectPublicKeyInfo 머리 — Sparkle 공개키(32바이트)를 openssl 이 읽는 PEM 으로 싼다.
@@ -51,6 +53,17 @@ def tag_run_platforms(plan):
     """태그 실행이 내는 플랫폼. preview 의 Windows 는 mac 피드가 나간 뒤 같은 태그의 `windows` 실행이 따로 굽고 게시하므로
     (common.ci_release_context) 여기서 기다리지 않는다 — Windows 굽기가 느리거나 실패해도 mac preview 가 늦거나 막히지 않는다."""
     return ["macos"] if plan.get("channel") == "preview" else plan["platforms"]
+
+
+def release_state_ok(plan, release, published=False):
+    """릴리스의 공개 상태가 계획과 맞는가. 승격하는 preview 판은 controller 가 prerelease 로 만들고, CI 가 피드를 정식까지 낸 뒤
+    정식으로 바꾼다 — 그 전엔 어느 쪽이든 받고, CI 가 성공했으면(published) 정식이어야 한다."""
+    if release.get("isDraft"):
+        return False
+    prerelease = bool(release.get("isPrerelease"))
+    if plan.get("promote"):
+        return not prerelease if published else True
+    return prerelease == (plan["channel"] == "preview")
 
 
 def parse_identity(text):
@@ -317,7 +330,8 @@ class RealBackend:
             cargo.write_text(bumped)
             manifest_path = wt / CHANNEL_MANIFEST
             manifest_path.parent.mkdir(parents=True, exist_ok=True)
-            manifest_path.write_text(json.dumps(channel_manifest(plan["channel"], plan["tag"], plan["commit"], plan["platforms"]),
+            manifest_path.write_text(json.dumps(channel_manifest(plan["channel"], plan["tag"], plan["commit"], plan["platforms"],
+                                                                 promote=bool(plan.get("promote"))),
                                                sort_keys=True, indent=2) + "\n")
             added = self.git("add", "--", "Cargo.toml", CHANNEL_MANIFEST, kind="local", cwd=wt)
             if not added.ok:
@@ -336,8 +350,8 @@ class RealBackend:
         except (OSError, ValueError) as error:
             raise Refused("버전 커밋의 release channel manifest를 읽지 못했다") from error
         channel, platforms = validate_channel_manifest(manifest, plan["tag"], plan["commit"])
-        if channel != plan["channel"] or platforms != plan["platforms"]:
-            raise Refused("버전 커밋의 채널·플랫폼이 계획과 다르다")
+        if channel != plan["channel"] or platforms != plan["platforms"] or promotes(manifest) != bool(plan.get("promote")):
+            raise Refused("버전 커밋의 채널·플랫폼·정식 승격이 계획과 다르다")
         return bump
 
     # ── 단계 ──────────────────────────────────────────────────────────────
@@ -598,7 +612,7 @@ class RealBackend:
             view = self.runner.run([self.gh, "release", "view", tag, "--repo", self.slug, "--json", "assets,isPrerelease,isDraft"], timeout=60)
             if view.ok:
                 release = json.loads(view.out or "{}")
-                if bool(release.get("isPrerelease")) != (plan["channel"] == "preview") or release.get("isDraft"):
+                if not release_state_ok(plan, release):
                     raise Refused("기존 GitHub Release의 채널·공개 상태가 계획과 다르다 — 변경하지 않는다")
                 have = {a["name"]: a for a in release.get("assets", [])}.get(name)
                 if have:
@@ -743,8 +757,8 @@ class RealBackend:
         except ValueError as error:
             raise Refused("원격 태그의 release channel manifest를 읽지 못했다") from error
         channel, platforms = validate_channel_manifest(manifest, plan["tag"], plan["commit"])
-        if channel != plan["channel"] or platforms != plan["platforms"]:
-            raise Refused("원격 태그의 채널·플랫폼이 계획과 다르다")
+        if channel != plan["channel"] or platforms != plan["platforms"] or promotes(manifest) != bool(plan.get("promote")):
+            raise Refused("원격 태그의 채널·플랫폼·정식 승격이 계획과 다르다")
         return {"tag": plan["tag"], "commit": tagged, "result": "이미 선 태그 — 다시 세우지 않음"}
 
     def release(self, plan, state):
@@ -776,8 +790,8 @@ class RealBackend:
         if not view.ok:
             raise Refused(f"릴리스를 읽지 못했다 — {view.tail(2)}")
         release = json.loads(view.out)
-        if release.get("isDraft") or bool(release.get("isPrerelease")) != (plan["channel"] == "preview"):
-            raise Refused("릴리스의 공개 상태·채널이 계획과 다르다")
+        if not release_state_ok(plan, release, published=True):
+            raise Refused("릴리스의 공개 상태·채널이 계획과 다르다" + (" — 승격 판인데 CI 성공 뒤에도 정식이 아니다" if plan.get("promote") else ""))
         assets = {a["name"]: a for a in release.get("assets", [])}
         want = {platform: name for platform, name in asset_names(tag).items() if platform in tag_run_platforms(plan)}
         missing = [p for p, name in want.items() if name not in assets]
@@ -843,30 +857,34 @@ class RealBackend:
         if not ok:
             raise Refused(f"계획에 고정한 openssl({openssl}, {version or '판 모름'})이 지금은 {why} — 서명을 확인하지 않고 멈춘다")
         seen, signatures = {}, {}
-        for platform, src in (("macos", plan["feed"]["source"]), ("windows", plan["feed"]["windows"])):
-            if platform not in tag_run_platforms(plan):
-                continue
+        checks = [(platform, platform, src) for platform, src in (("macos", plan["feed"]["source"]), ("windows", plan["feed"]["windows"]))
+                  if platform in tag_run_platforms(plan)]
+        if plan.get("promote"):
+            # 승격 판은 CI 가 같은 서명 항목을 안정판 피드에도 실었다 — 정식 사용자가 받는 그 피드도 같은 파일을 가리켜야 끝이다.
+            checks.append(("stable-macos", "macos", plan["feed"]["stable"]))
+        for label, platform, src in checks:
             raw = fetch_feed(self.http, src)
             if raw is None:
-                raise Pending(f"{platform} 피드를 읽지 못했다")
+                raise Pending(f"{label} 피드를 읽지 못했다")
             item = feed_item(raw)
             have, want = version_tuple(item["version"]), version_tuple(plan["version"])
             if have and have > want:
-                raise Refused(f"{platform} 피드가 이미 더 새 판({item['version']}) — 되돌리지 않는다")
+                raise Refused(f"{label} 피드가 이미 더 새 판({item['version']}) — 되돌리지 않는다")
             if have != want:
-                raise Pending(f"{platform} 피드가 아직 {item['version']} — CI 가 appcast 를 올리기를 기다린다")
+                raise Pending(f"{label} 피드가 아직 {item['version']} — CI 가 appcast 를 올리기를 기다린다")
             asset = assets.get(platform)
             if not asset:
                 raise Refused(f"검증된 {platform} 산출물 없이 피드를 확인하지 않는다")
             expected_url = f"https://github.com/{self.slug}/releases/download/{plan['tag']}/{asset['name']}"
             if item["url"] != expected_url or item["length"] != asset["size"]:
-                raise Refused(f"{platform} 피드가 가리키는 파일이 릴리스 산출물과 다르다")
+                raise Refused(f"{label} 피드가 가리키는 파일이 릴리스 산출물과 다르다")
             if not key or not item["signature"]:
-                raise Refused(f"{platform} 피드 EdDSA 서명이나 저장소 공개키가 없다")
+                raise Refused(f"{label} 피드 EdDSA 서명이나 저장소 공개키가 없다")
             if not ed25519_ok(self.runner, openssl, key, item["signature"], asset["path"], self.workdir / "sig"):
-                raise Refused(f"{platform} 피드 EdDSA 서명이 산출물과 맞지 않는다")
-            seen[platform] = sha256_bytes(raw)
-            signatures[platform] = item["signature"]
+                raise Refused(f"{label} 피드 EdDSA 서명이 산출물과 맞지 않는다")
+            seen[label] = sha256_bytes(raw)
+            if label == platform:
+                signatures[platform] = item["signature"]
         before = (state["stages"].get("feed", {}).get("detail") or {}).get("hashes")
         if before and before != seen:
             raise Refused("한 번 확인한 피드가 그 뒤 바뀌었다 — 누가 다시 게시했는지 먼저 본다")

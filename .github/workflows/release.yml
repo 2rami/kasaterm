@@ -15,6 +15,10 @@ name: Release
 #     preview 태그 실행은 mac 피드를 낸 뒤 이것을 스스로 부른다(windows-followup). Windows 굽기가 느리거나 실패해도 mac preview 와
 #     그 실행을 기다리는 controller 는 늦거나 막히지 않는다. 안정판 피드는 이 길로 못 바꾼다(tools/release/common.py).
 #
+# 정식 승격(2026-12-17~): 태그 manifest 에 promote 가 있으면(자동 줄의 preview 태그) 각 실행의 appcast job 이 검증한 같은 항목을
+# preview 와 안정판 피드에 한 커밋으로 싣고, 공개 피드까지 확인한 뒤 릴리스의 prerelease 를 떼고 Latest 로 올린다. 그 전까지
+# 릴리스는 prerelease 다 — 검사·공증 확인·CI 검증·해시가 하나라도 실패하면 정식도 안 나간다. 이미 나간 preview 판은 promote.yml.
+#
 # git LFS 정본은 미니다(.lfsconfig → tools/release/mini_lfs.py) — GitHub LFS 는 안 쓴다(예산 초과로 2026-09-27 CI 굽기,
 # 09-29 controller 가 섰다). 체크아웃은 모두 lfs: false 이고, 실물 그림이 필요한 굽기(Windows 굽기와 CI 가 mac 을 굽는 길)만
 # .github/actions/lfs-pull 로 미니에서 받는다. 받기는 토큰이 없다. 미니가 꺼져 있으면 그 job 이 분명히 실패한다.
@@ -67,6 +71,7 @@ jobs:
       platforms: ${{ steps.context.outputs.platforms }}
       commit: ${{ steps.context.outputs.commit }}
       prerelease: ${{ steps.context.outputs.prerelease }}
+      promote: ${{ steps.context.outputs.promote }}
       feed_path: ${{ steps.context.outputs.feed_path }}
       windows_followup: ${{ steps.context.outputs.windows_followup }}
     steps:
@@ -97,6 +102,7 @@ jobs:
           print('platforms=' + platforms)
           print('commit=' + subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip())
           print('prerelease=false')
+          print('promote=false')
           print('feed_path=docs/appcast.xml')
           PY
           fi
@@ -197,16 +203,18 @@ jobs:
 
       # preview Windows 덤 → mac 실행이 이미 만든 prerelease 에만 붙인다. 만들지도, 채널을 바꾸지도, 이미 있는 파일을 덮지도
       # 않는다 — 다시 돌린 실행이 새로 구운 MSI 로 갈아 끼우면 이미 게시한 피드의 서명이 그 파일과 어긋난다.
+      # 승격 판은 mac 실행이 피드를 낸 뒤 이미 정식으로 바꿨을 수 있다.
       - name: Attach Windows packages to preview release
         if: env.RELEASE_TAG != '' && needs.resolve.outputs.channel == 'preview'
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_PROMOTE: ${{ needs.resolve.outputs.promote }}
           PACKAGES: ${{ steps.windows_packages.outputs.msi }}|${{ steps.windows_packages.outputs.msi_hash }}|${{ steps.windows_packages.outputs.zip }}|${{ steps.windows_packages.outputs.zip_hash }}
         run: |
           $release = gh release view $env:RELEASE_TAG --json isPrerelease,isDraft,assets | ConvertFrom-Json
           if ($LASTEXITCODE -ne 0 -or -not $release) { throw "preview 릴리스 $env:RELEASE_TAG 를 읽지 못했다 — mac 실행이 먼저 만든다" }
-          if (-not $release.isPrerelease -or $release.isDraft) { throw "공개 prerelease 가 아니다 — 채널을 바꾸지 않는다" }
+          if ((-not $release.isPrerelease -and $env:RELEASE_PROMOTE -ne 'true') -or $release.isDraft) { throw "공개 prerelease 가 아니다 — 채널을 바꾸지 않는다" }
           $files = @($env:PACKAGES -split '\|')
           $names = @($release.assets | ForEach-Object { $_.name })
           $present = @($files | Where-Object { $names -contains (Split-Path $_ -Leaf) })
@@ -236,6 +244,7 @@ jobs:
     env:
       RELEASE_CHANNEL: ${{ needs.resolve.outputs.channel }}
       RELEASE_PRERELEASE: ${{ needs.resolve.outputs.prerelease }}
+      RELEASE_PROMOTE: ${{ needs.resolve.outputs.promote }}
       RELEASE_PLATFORMS: ${{ needs.resolve.outputs.platforms }}
     outputs:
       dmg_sha256: ${{ steps.verify_local.outputs.sha256 }}
@@ -339,7 +348,7 @@ jobs:
           done
           DMG="$DL/$DMG_NAME"
           ACTUAL_PRERELEASE="$(gh release view "$VERSION" --json isPrerelease -q .isPrerelease)"
-          [[ "$ACTUAL_PRERELEASE" == "$RELEASE_PRERELEASE" ]] || { echo "::error::릴리스 채널이 태그 manifest와 다르다"; exit 1; }
+          [[ "$ACTUAL_PRERELEASE" == "$RELEASE_PRERELEASE" || "$RELEASE_PROMOTE" == "true" ]] || { echo "::error::릴리스 채널이 태그 manifest와 다르다"; exit 1; }
           WANT="$(gh release view "$VERSION" --json assets -q ".assets[] | select(.name == \"$DMG_NAME\") | .digest")"
           GOT="sha256:$(shasum -a 256 "$DMG" | cut -d' ' -f1)"
           [[ "$WANT" == "$GOT" ]] || { echo "::error::받은 dmg 해시($GOT)가 릴리스 기록(${WANT:-없음})과 다르다"; exit 1; }
@@ -374,7 +383,9 @@ jobs:
             RELEASE_FLAGS+=(--prerelease --latest=false)
           fi
           if ACTUAL_PRERELEASE="$(gh release view "$VERSION" --json isPrerelease -q .isPrerelease 2>/dev/null)"; then
-            [[ "$ACTUAL_PRERELEASE" == "$RELEASE_PRERELEASE" ]] || { echo "::error::기존 릴리스 채널을 바꾸지 않는다"; exit 1; }
+            [[ "$ACTUAL_PRERELEASE" == "$RELEASE_PRERELEASE" || "$RELEASE_PROMOTE" == "true" ]] || { echo "::error::기존 릴리스 채널을 바꾸지 않는다"; exit 1; }
+            # 이미 정식으로 올린 승격 판을 다시 돌린 실행이 prerelease 로 되돌리지 않는다.
+            [[ "$ACTUAL_PRERELEASE" == "false" ]] && RELEASE_FLAGS=()
           fi
           # docs/release-notes/<태그>.md 가 있으면 그 판의 변경사항을 맨 앞에 싣는다.
           # 없으면 아래 설치 안내만 — 태그마다 워크플로를 고칠 필요가 없다.
@@ -470,6 +481,7 @@ jobs:
           RELEASE_CHANNEL: ${{ needs.resolve.outputs.channel }}
           RELEASE_COMMIT: ${{ needs.resolve.outputs.commit }}
           RELEASE_PRERELEASE: ${{ needs.resolve.outputs.prerelease }}
+          RELEASE_PROMOTE: ${{ needs.resolve.outputs.promote }}
           # 피드만 다루는 작업이 LFS 그림을 받지 않게 한다.
           GIT_LFS_SKIP_SMUDGE: '1'
         run: |
@@ -477,7 +489,8 @@ jobs:
           VER="${VERSION#v}"
           git fetch --no-tags origin "refs/tags/$VERSION"
           [[ "$(git rev-parse 'FETCH_HEAD^{commit}')" == "$RELEASE_COMMIT" ]] || { echo "::error::검증 뒤 태그 커밋이 바뀌었다"; exit 1; }
-          [[ "$(gh release view "$VERSION" --json isPrerelease -q .isPrerelease)" == "$RELEASE_PRERELEASE" ]] || { echo "::error::릴리스 채널이 다르다"; exit 1; }
+          ACTUAL_PRERELEASE="$(gh release view "$VERSION" --json isPrerelease -q .isPrerelease)"
+          [[ "$ACTUAL_PRERELEASE" == "$RELEASE_PRERELEASE" || "$RELEASE_PROMOTE" == "true" ]] || { echo "::error::릴리스 채널이 다르다"; exit 1; }
           # 안정판은 두 피드를 함께 낸다. preview 는 한 실행이 한 플랫폼만 — 어느 피드에 쓸지는 feed_publish 가 채널로 정한다.
           if [[ "$RELEASE_CHANNEL" == "stable" && "$PLATFORMS" == "windows" ]] || [[ "$RELEASE_CHANNEL" == "preview" && "$PLATFORMS" == "both" ]]; then
             echo "::error::채널($RELEASE_CHANNEL)과 플랫폼($PLATFORMS) 묶음이 다르다"; exit 1
@@ -542,6 +555,7 @@ jobs:
           PLATFORMS: ${{ needs.resolve.outputs.platforms }}
           RELEASE_CHANNEL: ${{ needs.resolve.outputs.channel }}
           RELEASE_COMMIT: ${{ needs.resolve.outputs.commit }}
+          RELEASE_PROMOTE: ${{ needs.resolve.outputs.promote }}
           ASSETS: ${{ steps.signed_appcasts.outputs.directory }}
           DMG_SHA: ${{ steps.signed_appcasts.outputs.dmg_sha256 }}
           MSI_SHA: ${{ steps.signed_appcasts.outputs.msi_sha256 }}
@@ -554,6 +568,10 @@ jobs:
           fi
           if [[ "$PLATFORMS" != "macos" ]]; then
             FEED_ARGS+=(--windows "$ASSETS/appcast-win.xml" --msi "$ASSETS/kasaterm-$VERSION-windows-x86_64.msi" --msi-sha256 "$MSI_SHA")
+          fi
+          # 승격 판은 같은 항목을 안정판 피드에도 싣고, 공개 피드 확인 뒤 릴리스를 정식·Latest 로 바꾼다.
+          if [[ "$RELEASE_PROMOTE" == "true" ]]; then
+            FEED_ARGS+=(--promote)
           fi
           python3 -m tools.release.feed_publish "${FEED_ARGS[@]}" --sign-manifest --attempts 5 --deploy-pages
 

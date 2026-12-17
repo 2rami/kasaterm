@@ -135,7 +135,8 @@ def preexisting(repo, channel, platform, raw):
                              capture_output=True, timeout=30, check=True)
     data = json.loads(release.stdout)
     matches = [asset for asset in data["assets"] if asset["browser_download_url"] == value["url"]]
-    if (data["draft"] or data["prerelease"] != (channel == "preview")
+    # 2026-12-17 부터 preview 판도 게시 뒤 정식이 되므로 preview 피드는 정식 릴리스를 가리킬 수 있다. 안정판 피드는 정식만.
+    if (data["draft"] or (channel == "stable" and data["prerelease"])
             or len(matches) != 1 or matches[0]["size"] != value["length"]):
         raise Refused(f"기존 {channel} {platform} 피드와 공개 릴리스가 다르다")
     return artifact(raw, platform, commits.get(ref + "^{}", commits.get(ref, "")), matches[0].get("digest") or "")

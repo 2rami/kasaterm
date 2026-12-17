@@ -1,0 +1,37 @@
+name: Promote
+
+# 이미 나간 preview 판을 다시 굽지 않고 정식으로 올린다 — main 의 preview 피드가 가리키는 그 태그의 공증 dmg·MSI 와 EdDSA 항목을
+# 그대로 안정판 피드(기존 appcast·공개 경로 XML·서명 매니페스트)에 싣고, 공개 피드를 확인한 뒤 릴리스를 정식·Latest 로 바꾼다.
+# 산출물 해시·크기·EdDSA·태그 커밋 검사는 태그 실행의 게시와 같은 tools/release/feed_publish 다. 승격 표식이 생기기 전(~v0.2.335)의
+# preview 판이나, 승격 실행이 중간에 멈춘 판에 쓴다. 쓰는 것은 정식 게시다 — 주인이 정한 범위에서만 부른다.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: '정식으로 올릴 preview 판 태그(vX.Y.Z)'
+        required: true
+run-name: promote ${{ inputs.tag }}
+
+permissions:
+  contents: write
+  pages: write
+
+jobs:
+  promote:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v4
+        env:
+          GIT_LFS_SKIP_SMUDGE: '1'
+        with:
+          ref: main
+          lfs: false
+
+      - name: Promote the published preview
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KASA_UPDATE_MANIFEST_ED25519: ${{ secrets.KASA_UPDATE_MANIFEST_ED25519 }}
+          TAG: ${{ inputs.tag }}
+          GIT_LFS_SKIP_SMUDGE: '1'
+        run: python3 -m tools.release.feed_publish --repo . --tag "$TAG" --from-preview --promote --sign-manifest --attempts 5 --deploy-pages

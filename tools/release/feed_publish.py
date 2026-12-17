@@ -30,6 +30,10 @@ class PagesUnfinished(Refused):
     """피드 커밋은 올라갔고 Pages 빌드·공개 피드 확인만 못 끝냈다 — 게시 job 만 다시 돌리면 된다."""
 
 
+class PromoteUnfinished(Refused):
+    """피드는 정식까지 나갔고 릴리스의 정식·Latest 전환만 못 끝냈다 — 게시 job 만 다시 돌리면 된다."""
+
+
 # legacy Pages 빌드는 가끔 까닭 없이 실패하거나 15분씩 「빌드 중」에 머문다(2026-10-02·10-05). 다음 빌드는 대개 된다.
 PAGES_REBUILDS = 2
 PAGES_STALL = 18
@@ -81,15 +85,20 @@ class Candidate:
 
 
 class Publisher:
-    def __init__(self, repo, tag, channel, commit, candidates, *, remote="origin", openssl=None, signer=None):
+    def __init__(self, repo, tag, channel, commit, candidates, *, remote="origin", openssl=None, signer=None, promote=False):
         self.repo, self.tag, self.channel, self.commit = Path(repo), tag, channel, commit
         self.candidates, self.remote = tuple(candidates), remote
         if (not re.fullmatch(r"v\d+\.\d+\.\d+", tag or "") or channel not in ("stable", "preview")
                 or not re.fullmatch(r"[0-9a-f]{40}", commit or "")):
             raise Refused("게시 태그·채널·검증 커밋이 올바르지 않다")
+        if promote and channel != "preview":
+            raise Refused("정식 승격은 preview 판에만 있다 — 안정판 태그는 그대로 안정판 피드를 낸다")
+        self.promote = promote
         platforms = [candidate.platform for candidate in self.candidates]
         # 안정판은 두 피드를 한 커밋으로 함께 바꾼다. preview 의 Windows 는 mac 게시 뒤 따로 도는 실행이 혼자 낸다.
-        allowed = (["macos"], ["windows"]) if channel == "preview" else (["macos"], ["macos", "windows"])
+        # 이미 나간 preview 판을 손으로 승격할 때만 두 플랫폼을 한 번에 싣는다.
+        allowed = (["macos"], ["macos", "windows"]) if channel == "stable" else (
+            (["macos"], ["windows"], ["macos", "windows"]) if promote else (["macos"], ["windows"]))
         if platforms not in allowed:
             raise Refused("게시할 피드 묶음이 올바르지 않다 — 안정판은 macos 또는 macos+windows, preview 는 macos 나 windows 하나씩")
         stable = {FEED_PATHS[("stable", platform)] for platform in ("macos", "windows")}
@@ -101,6 +110,11 @@ class Publisher:
             raise Refused(tool["why"])
         self.openssl = tool["path"]
         self.signer = signer
+
+    @property
+    def channels(self):
+        # 승격은 preview 와 같은 산출물·같은 서명 항목을 안정판 피드에도 같은 커밋으로 싣는다(2026-12-17 결정).
+        return ("preview", "stable") if self.promote else (self.channel,)
 
     def git(self, *args, data=None, extra=None, check=True):
         # CI의 피드 전용 push가 사용자/LFS hook을 실행하면 고정 산출물 밖의 작업까지 게시할 수 있다.
@@ -158,16 +172,13 @@ class Publisher:
         if not public:
             raise Refused("검증한 태그의 Sparkle 공개키가 없다")
         release = self.release_view()
+        # 승격하는 판은 CI 검증 동안 prerelease 였다가 게시 뒤 정식이 된다 — 다시 돌린 실행은 어느 쪽이든 본다.
+        prerelease = (False, True) if self.promote else (self.channel == "preview",)
         if (not isinstance(release, dict) or release.get("isDraft") is not False
-                or release.get("isPrerelease") is not (self.channel == "preview")
+                or release.get("isPrerelease") not in prerelease
                 or not isinstance(release.get("assets"), list) or any(not isinstance(asset, dict) for asset in release["assets"])):
             raise Refused("릴리스의 공개 상태·채널이 다르다")
-        replacements = []
-        manifest_assets = {}
-        manifest_path = update_manifest.channel_path(self.channel)
-        if self.signer:
-            manifest_assets = self.signer.verify(self.file_at(base, manifest_path), self.channel, scratch)
-        staged_platforms = set()
+        values = {}
         for candidate in self.candidates:
             suffix = ".dmg" if candidate.platform == "macos" else "-windows-x86_64.msi"
             name = f"kasaterm-{self.tag}{suffix}"
@@ -180,7 +191,23 @@ class Publisher:
                 raise Refused("릴리스 산출물이 검증한 해시·크기와 다르다")
             if not ed25519_ok(self.runner, self.openssl, public[1].strip(), value["signature"], candidate.asset, scratch):
                 raise Refused("appcast EdDSA 서명이 고정한 산출물과 다르다")
-            relative = candidate.destination(self.channel)
+            values[candidate.platform] = value
+        replacements = []
+        for channel in self.channels:
+            replacements.extend(self.stage(channel, base, scratch, values))
+        return replacements
+
+    def stage(self, channel, base, scratch, values):
+        """한 채널의 기존 피드·공개 경로 XML·서명 매니페스트에 검증한 후보를 싣는다. 바뀌는 파일만 돌려준다."""
+        replacements = []
+        manifest_assets = {}
+        manifest_path = update_manifest.channel_path(channel)
+        if self.signer:
+            manifest_assets = self.signer.verify(self.file_at(base, manifest_path), channel, scratch)
+        staged_platforms = set()
+        for candidate in self.candidates:
+            value = values[candidate.platform]
+            relative = FEED_PATHS[channel, candidate.platform]
             previous_raw = self.file_at(base, relative)
             previous = item(previous_raw, empty=True)
             published_raw = candidate.raw
@@ -195,24 +222,24 @@ class Publisher:
                 name = update_manifest.PLATFORMS[platform]
                 staged_platforms.add(name)
                 manifest_assets[name] = update_manifest.artifact(published_raw, platform, self.commit, candidate.sha256)
-                mirror = update_manifest.appcast_path(self.channel, platform)
+                mirror = update_manifest.appcast_path(channel, platform)
                 if self.file_at(base, mirror) != published_raw:
                     replacements.append((mirror, published_raw))
         if self.signer:
             for platform, name in update_manifest.PLATFORMS.items():
                 if name in staged_platforms:
                     continue
-                legacy = self.file_at(base, FEED_PATHS[self.channel, platform])
+                legacy = self.file_at(base, FEED_PATHS[channel, platform])
                 if not item(legacy, empty=True):
                     if name in manifest_assets:
                         raise Refused("매니페스트에만 남은 플랫폼이 있다")
                     continue
                 existing = manifest_assets.get(name)
-                mirror = self.file_at(base, update_manifest.appcast_path(self.channel, platform))
+                mirror = self.file_at(base, update_manifest.appcast_path(channel, platform))
                 if (not existing or mirror != legacy
                         or update_manifest.artifact(mirror, platform, existing["revision"], "sha256:" + existing["sha256"]) != existing):
                     raise Refused("다른 플랫폼의 매니페스트와 기존 피드가 다르다")
-            signed = self.signer.sign(self.channel, manifest_assets, scratch)
+            signed = self.signer.sign(channel, manifest_assets, scratch)
             if self.file_at(base, manifest_path) != signed:
                 replacements.append((manifest_path, signed))
         return replacements
@@ -228,7 +255,7 @@ class Publisher:
             blob = self.git("hash-object", "-w", "--stdin", data=raw).stdout.decode().strip()
             self.git("update-index", "--add", "--cacheinfo", f"100644,{blob},{relative}", extra=env)
         tree = self.git("write-tree", extra=env).stdout.decode().strip()
-        return self.git("commit-tree", tree, "-p", base, "-m", f"chore(release): {self.channel} appcast {self.tag}",
+        return self.git("commit-tree", tree, "-p", base, "-m", f"chore(release): {'+'.join(self.channels)} appcast {self.tag}",
                         extra=env).stdout.decode().strip()
 
     def push(self, commit):
@@ -278,19 +305,21 @@ class Publisher:
         if (publication.get("state") not in ("published", "already_published")
                 or not re.fullmatch(r"[0-9a-f]{40}", commit or "")):
             raise Refused("검증된 피드 게시 결과가 없어 Pages를 요청하지 않는다")
-        expected = {candidate.destination(self.channel): item(candidate.raw) for candidate in self.candidates}
+        expected = {FEED_PATHS[channel, candidate.platform]: item(candidate.raw)
+                    for channel in self.channels for candidate in self.candidates}
         if any(item(self.file_at(commit, path)) != value for path, value in expected.items()):
             raise Refused("게시 커밋의 피드가 검증한 후보와 다르다")
         central = {}
         if self.signer:
-            manifest = update_manifest.channel_path(self.channel)
-            central[manifest] = self.file_at(commit, manifest)
-            for candidate in self.candidates:
-                legacy = self.file_at(commit, candidate.destination(self.channel))
-                mirror = update_manifest.appcast_path(self.channel, candidate.platform)
-                if self.file_at(commit, mirror) != legacy:
-                    raise Refused("중앙 피드와 기존 피드가 다르다")
-                central[mirror] = legacy
+            for channel in self.channels:
+                manifest = update_manifest.channel_path(channel)
+                central[manifest] = self.file_at(commit, manifest)
+                for candidate in self.candidates:
+                    legacy = self.file_at(commit, FEED_PATHS[channel, candidate.platform])
+                    mirror = update_manifest.appcast_path(channel, candidate.platform)
+                    if self.file_at(commit, mirror) != legacy:
+                        raise Refused("중앙 피드와 기존 피드가 다르다")
+                    central[mirror] = legacy
         site = self.pages_api("GET")
         if (site.get("build_type") != "legacy" or site.get("source") != {"branch": "main", "path": "/docs"}
                 or site.get("html_url") != PAGES_URL):
@@ -352,13 +381,71 @@ class Publisher:
                 wait(delay)
         raise PagesUnfinished(f"Pages 배포·공개 피드 확인 {attempts}회 소진 — 피드 커밋은 유지되며 배포 완료가 아니다")
 
+    def latest_tag(self):
+        result = Runner("live").run(["gh", "api", f"repos/{SLUG}/releases/latest", "--jq", ".tag_name"], timeout=60)
+        if result.ok:
+            return result.out.strip() or None
+        if "404" in (result.err or ""):
+            return None
+        raise Refused("지금 Latest 릴리스를 읽지 못했다")
+
+    def promote_release(self):
+        """피드가 정식으로 나간 뒤 릴리스도 정식으로 — prerelease 를 떼고, 더 새 정식이 없을 때만 Latest 로 올린다.
+        늦게 끝난 Windows 덤·다시 돌린 실행이 더 새 판의 Latest 를 빼앗지 않는다."""
+        release = self.release_view()
+        if not isinstance(release, dict) or release.get("isDraft") is not False:
+            raise Refused("공개 릴리스가 아니라 정식으로 올리지 않는다")
+        before = self.latest_tag()
+        latest = before is None or version_tuple(before) <= version_tuple(self.tag)
+        edit = Runner("live").run(["gh", "release", "edit", self.tag, "--repo", SLUG, "--prerelease=false",
+                                   f"--latest={str(latest).lower()}"], timeout=60, kind="publish")
+        if not edit.ok:
+            raise PromoteUnfinished("피드는 정식으로 나갔지만 릴리스를 정식으로 바꾸지 못했다 — 이 job 만 다시 돌린다")
+        after = self.release_view()
+        if not isinstance(after, dict) or after.get("isPrerelease") is not False or (latest and self.latest_tag() != self.tag):
+            raise PromoteUnfinished("정식 전환 뒤 릴리스의 prerelease·Latest 가 기대와 다르다 — 이 job 만 다시 돌린다")
+        return {"tag": self.tag, "latest": latest, "previous_latest": before}
+
+
+def published_preview(repo, tag, scratch, remote="origin"):
+    """이미 나간 preview 판을 다시 굽지 않고 정식으로 — main 의 preview 피드가 이 태그를 가리키는 플랫폼마다 그 항목 원문과
+    릴리스 산출물을 후보로 삼는다. 검증은 Publisher 가 산출물 해시·크기·EdDSA 로 다시 한다."""
+    def git(*args):
+        result = subprocess.run(["git", "-c", "core.hooksPath=/dev/null", "-C", str(repo), *args], capture_output=True,
+                                timeout=120, env={**os.environ, "GIT_TERMINAL_PROMPT": "0", "GIT_LFS_SKIP_SMUDGE": "1"})
+        if result.returncode:
+            raise Refused("승격 후보를 읽는 git 단계 실패: " + args[0])
+        return result.stdout
+
+    git("fetch", "-q", "--no-tags", remote, "refs/heads/main")
+    main = git("rev-parse", "FETCH_HEAD^{commit}").decode().strip()
+    git("fetch", "-q", "--no-tags", remote, "refs/tags/" + tag)
+    commit = git("rev-parse", "FETCH_HEAD^{commit}").decode().strip()
+    candidates = []
+    for platform in ("macos", "windows"):
+        relative = FEED_PATHS["preview", platform]
+        raw = git("show", f"{main}:{relative}") if git("ls-tree", main, "--", relative).strip() else b""
+        value = item(raw, empty=True)
+        if not value or value["version"] != tag[1:]:
+            continue
+        name = value["url"].rsplit("/", 1)[-1]
+        download = Runner("live").run(["gh", "release", "download", tag, "--repo", SLUG, "--pattern", name,
+                                       "--dir", str(scratch), "--clobber"], timeout=900)
+        asset = Path(scratch) / name
+        if not download.ok or not asset.is_file():
+            raise Refused(f"{name} 를 받지 못했다")
+        candidates.append(Candidate(platform, raw, asset.resolve(), sha256_file(asset)))
+    if not candidates:
+        raise Refused(f"main 의 preview 피드가 {tag} 를 가리키지 않는다 — 나간 preview 판만 정식으로 올린다")
+    return commit, candidates
+
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description="서명된 appcast의 bounded CAS 게시")
     parser.add_argument("--repo", default=".")
     parser.add_argument("--tag", required=True)
-    parser.add_argument("--channel", required=True)
-    parser.add_argument("--commit", required=True)
+    parser.add_argument("--channel")
+    parser.add_argument("--commit")
     parser.add_argument("--mac")
     parser.add_argument("--dmg")
     parser.add_argument("--dmg-sha256")
@@ -368,7 +455,11 @@ def main(argv=None):
     parser.add_argument("--attempts", type=int, default=5)
     parser.add_argument("--deploy-pages", action="store_true")
     parser.add_argument("--sign-manifest", action="store_true")
+    parser.add_argument("--promote", action="store_true", help="같은 산출물을 안정판 피드에도 싣고 릴리스를 정식으로")
+    parser.add_argument("--from-preview", action="store_true",
+                        help="굽지 않고 main 의 preview 피드가 가리키는 이 태그의 산출물로 후보를 만든다(--promote 와 함께)")
     args = parser.parse_args(argv)
+    held = tempfile.TemporaryDirectory(prefix="kasaterm-promote-")
     try:
         candidates = []
         if any((args.mac, args.dmg, args.dmg_sha256)):
@@ -379,8 +470,13 @@ def main(argv=None):
             if not all((args.windows, args.msi, args.msi_sha256)):
                 raise Refused("Windows 피드·산출물·검증 해시가 모두 필요하다")
             candidates.append(Candidate.read("windows", args.windows, args.msi, args.msi_sha256))
+        if args.from_preview:
+            if candidates or not args.promote or args.channel not in (None, "preview") or args.commit:
+                raise Refused("--from-preview 는 --promote 와 함께, 후보·채널·커밋 인자 없이 쓴다")
+            args.channel = "preview"
+            args.commit, candidates = published_preview(args.repo, args.tag, held.name)
         private = os.environ.pop(update_manifest.KEY_ENV, None)
-        publisher = Publisher(args.repo, args.tag, args.channel, args.commit, candidates)
+        publisher = Publisher(args.repo, args.tag, args.channel, args.commit, candidates, promote=args.promote)
         if args.sign_manifest:
             if not private:
                 raise Refused(f"{update_manifest.KEY_ENV} 서명 키가 없다")
@@ -388,13 +484,19 @@ def main(argv=None):
         result = publisher.publish(args.attempts)
         if args.deploy_pages:
             result["pages"] = publisher.deploy_pages(result)
+        if args.promote:
+            result["release"] = publisher.promote_release()
         print(json.dumps(result))
     except CasExhausted as error:
         parser.exit(75, f"KASATERM_APPCAST_CAS_EXHAUSTED\n::error title=Appcast CAS retries exhausted::{error}\n")
     except PagesUnfinished as error:
         parser.exit(1, f"KASATERM_APPCAST_PAGES_UNFINISHED\n{error}\n")
+    except PromoteUnfinished as error:
+        parser.exit(1, f"KASATERM_APPCAST_PROMOTE_UNFINISHED\n{error}\n")
     except (Refused, OSError, ValueError, subprocess.TimeoutExpired) as error:
         parser.exit(1, f"{error}\n")
+    finally:
+        held.cleanup()
 
 
 if __name__ == "__main__":
