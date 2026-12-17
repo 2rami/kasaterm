@@ -17,6 +17,10 @@ mod appearance_preview;
 pub(crate) mod devices;
 mod general;
 #[cfg(target_os = "macos")]
+mod appkit_rows;
+#[cfg(target_os = "macos")]
+mod terminal_appkit;
+#[cfg(target_os = "macos")]
 mod window_panes_appkit;
 
 pub(crate) type Rect = (f32, f32, f32, f32);
@@ -7008,6 +7012,7 @@ fn paint_canvas(g: &mut gpu::GpuRenderer, s: &Snapshot, _hits: &mut Vec<Hit>, id
 pub(crate) fn appkit_page(s: &Snapshot) -> Option<crate::macos_ui::settings::Page> {
     let mut page = match s.cat {
         SettingsCat::General => general::appkit_page(s),
+        SettingsCat::Terminal | SettingsCat::Shell => terminal_appkit::appkit_page(s),
         SettingsCat::WindowPanes => window_panes_appkit::appkit_page(s),
         _ => return None,
     };

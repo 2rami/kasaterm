@@ -92,6 +92,7 @@
 - `settings.rs` — 설정 변경 적용·계정 로그인·연결 초안 저장. `native_settings.rs`가 검색·네이티브 폼·입력 상태를 그리고, `settings_scene.rs`가 검색어·스크롤·키보드 초점을 유지한다. `settings_window.rs`는 설정 창의 GPU·위치·입력 이벤트를 쥔다.
 - `native_settings/devices.rs` — 이 기기/다른 기기 목록과 연결 추가·수정·삭제 폼. 저장 전 초안, 입력 검증, 원래 항목 대조와 메타데이터 보존을 같은 모듈에서 검사한다.
 - `native_settings/window_panes_appkit.rs` — 맥 설정 「창과 칸」 쪽의 AppKit 폼 선언(창 투명도·칸 모양·나누기와 초점·탭). 그리기는 `native_settings.rs` 의 `paint_window_glass`·`paint_window_panes`.
+- `native_settings/terminal_appkit.rs` — 맥 설정 「터미널」 쪽의 AppKit 폼 선언(글자·고급 글꼴·커서·텍스트 선택·키보드·터미널 권한·셸). `appkit_rows.rs` 는 AppKit 폼 쪽들이 같이 쓰는 행 도우미(스위치·차례 값).
 - `settings/phone_login.rs` — 폰 Claude 재로그인의 요청별 상태·CLI 점유·확인·취소. 자격 반영은 `claude_auth/phone_credentials.rs`, 폰 화면은 `mobile/lib/screens/claude_accounts.dart`; 계약은 `docs/mobile-claude-login.md`.
 - `socket.rs` — agent-socket ↔ TmuxSession 브리지(`PtyBackend`)·`open_preview`·`pane_record`/`window.json` IO
 - Windows 전용 조각: `win_dialog.rs`(셸 IFileOpenDialog·IFileSaveDialog, 시험용 숨은 데스크톱 `hidden_desktop`) ·

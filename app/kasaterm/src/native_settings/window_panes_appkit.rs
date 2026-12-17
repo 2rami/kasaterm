@@ -1,6 +1,7 @@
 //! 「창과 칸」 쪽의 맥 AppKit 폼. wgpu 그리기(`paint_window_glass`·`paint_window_panes`)와 같은 값·같은 동작을 쓴다.
 
 use super::*;
+use super::appkit_rows::{stepper, switch};
 use crate::macos_ui::settings::{Choice, Control, Group, Page, Ramp, Row};
 use crate::pane_options::{Change, FocusColor, Header, LastTab, PaneOptions};
 
@@ -64,24 +65,7 @@ pub(super) fn appkit_page(s: &Snapshot) -> Page {
     Page { note: None, groups: vec![glass, shape, focus, tabs] }
 }
 
-fn switch(label: &str, on: bool, toggle: SettingsAction) -> Row {
-    Row::new(label, "", Some(Control::Switch { on, toggle }))
-}
-
 fn slider(label: &str, setting: RangeSetting, value: u8, action: Ramp) -> Row {
     let (min, max) = setting.bounds();
     Row::new(label, "", Some(Control::Slider { min, max, value: u32::from(value), unit: setting.unit(), action }))
-}
-
-/// 차례 값 — 지금 값이 차례에 없으면(옛 설정·손으로 고친 값) 그 자리에 끼워 지금 값이 보이게 한다.
-fn stepper<T: Copy + Ord>(
-    label: &str, current: T, values: impl IntoIterator<Item = T>, name: impl Fn(T) -> String, action: impl Fn(T) -> SettingsAction,
-) -> Row {
-    let mut values: Vec<T> = values.into_iter().collect();
-    if !values.contains(&current) {
-        values.push(current);
-        values.sort();
-    }
-    let choices = values.into_iter().map(|value| Choice::new(name(value), value == current, action(value))).collect();
-    Row::new(label, "", Some(Control::Stepper(choices)))
 }
