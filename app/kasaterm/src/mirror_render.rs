@@ -21,6 +21,8 @@ pub(crate) const CHECK_EVERY: std::time::Duration = std::time::Duration::from_mi
 pub(crate) struct MirrorViews {
     checked: Option<Instant>,
     pub(crate) hold: crate::mirror_follow::ViewHold,
+    /// 이 기기 칸 중 다른 기기 거울이 크기를 쥔 것 — 거울의 비켜 섬과 같은 계기로 되찾는다.
+    pub(crate) source: crate::mirror_follow::ViewHold,
 }
 
 fn needs_source(kind: MirrorKind, chat: bool, known: bool) -> bool {
@@ -78,6 +80,27 @@ impl App {
         let (seen, want) = self.mirror_view_sets();
         let focused = self.target_surface();
         self.mirror_views.hold.step(&seen, &want, focused.as_deref(), now);
+        let (local, taken) = self.source_view_sets();
+        self.mirror_views.source.step_source(&local, &taken, now);
+    }
+
+    /// 보이는 이 기기 칸과 그중 다른 기기 거울이 크기를 쥔 것.
+    pub(crate) fn source_view_sets(&self) -> (HashSet<String>, HashSet<String>) {
+        let visible = self.visible_pane_ids();
+        let ws = self.ws.lock().unwrap();
+        let mut seen = HashSet::new();
+        let mut taken = HashSet::new();
+        for id in visible.iter().filter(|id| ws.panes.contains_key(*id)) {
+            let tab = ws.active_tab_pid(id);
+            if kasa_remote::remote::is_view_pane(&tab) {
+                continue;
+            }
+            if self.pty.get(&tab).is_some_and(|s| s.has_viewer_size_control()) {
+                taken.insert(tab.clone());
+            }
+            seen.insert(tab);
+        }
+        (seen, taken)
     }
 }
 

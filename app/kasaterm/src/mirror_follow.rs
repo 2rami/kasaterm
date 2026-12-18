@@ -4,6 +4,7 @@
 //! PC 거울은 보는 칸 크기로 원본 PTY 를 잡고, 다른 쪽(원본 기기의 사람·다른 거울)이 만지면 비켜 선다. 비켜 선
 //! 거울은 이 기기 앞에 사람이 돌아온 신호 — 만지기·창 초점·칸 위 포인터·다시 보기·잠깨기 — 로 되찾고, 그동안은
 //! 「다른 기기 크기」 표시를 띄운다. 사람이 대화·명령 묶음을 선택한 동안에는 원본 크기를 잡지 않는다.
+//! 원본 기기의 칸도 같다 — 다른 기기 거울이 크기를 쥔 이 기기 칸은 같은 계기로 제 크기를 되찾는다(Rex 처럼 보자마자).
 //! 옛 호스트는 이 규칙을 몰라 `touch_source` 가 아무것도 안 보낸다.
 use super::*;
 use std::cell::RefCell;
@@ -173,6 +174,26 @@ impl ViewHold {
         }
     }
 
+    /// 원본 쪽: `seen` 은 보이는 이 기기 칸, `taken` 은 그중 다른 기기 거울이 크기를 쥔 것. 쥔 것을 처음 본 때를
+    /// 빼앗긴 때로 적는다 — 포인터의 기다림과 다툼 판정이 거울 쪽과 같은 시계를 쓴다.
+    pub(crate) fn step_source(&mut self, seen: &HashSet<String>, taken: &HashSet<String>, now: Instant) {
+        self.seen.retain(|tab, _| seen.contains(tab));
+        for tab in seen {
+            self.seen.entry(tab.clone()).or_insert(now);
+        }
+        self.yielded.retain(|tab, _| taken.contains(tab));
+        for tab in taken {
+            self.yielded.entry(tab.clone()).or_insert(now);
+        }
+        self.contested.retain(|tab| seen.contains(tab));
+        self.pointer_took.retain(|tab, _| seen.contains(tab));
+        self.shown.retain(|tab, _| taken.contains(tab));
+        for tab in self.touched.take() {
+            self.contested.remove(&tab);
+            self.pointer_took.remove(&tab);
+        }
+    }
+
     /// 이 기기에서 사람 손이 닿았다 — 포인터 다툼으로 멈춰 둔 것을 푼다.
     pub(crate) fn note_touch(&self, tab: &str) {
         self.touched.borrow_mut().insert(tab.to_owned());
@@ -319,19 +340,32 @@ impl App {
                 kasa_remote::remote::touch_source(surface);
             }
         } else if let Some(session) = self.pty.get(surface) {
+            self.mirror_views.source.note_touch(surface);
             if session.has_viewer_size_control() {
                 let _ = session.reclaim_viewer_sizes();
             }
         }
     }
 
+    /// 다른 기기 거울이 쥔 이 기기 칸을 제 크기로 되찾는다. 되찾았으면 `true`.
+    fn reclaim_source(&self, tab: &str) -> bool {
+        self.pty.get(tab).is_some_and(|s| s.has_viewer_size_control() && s.reclaim_viewer_sizes().unwrap_or(false))
+    }
+
     /// 사람이 이 기기 앞에 돌아왔다(창 초점·잠깨기) — 보이는 거울이 다른 기기에 내줬던 원본 크기를 되찾는다.
     pub(crate) fn reclaim_visible_mirrors(&mut self, why: &str) {
         let (_, want) = self.mirror_view_sets();
+        let (_, local) = self.source_view_sets();
         let mut taken = Vec::new();
         for tab in &want {
             self.mirror_views.hold.note_touch(tab);
             if kasa_remote::remote::touch_source(tab) {
+                taken.push(tab.as_str());
+            }
+        }
+        for tab in &local {
+            self.mirror_views.source.note_touch(tab);
+            if self.reclaim_source(tab) {
                 taken.push(tab.as_str());
             }
         }
@@ -347,7 +381,7 @@ impl App {
     pub(crate) fn reclaim_after_wake(&mut self) {
         static WATCH: std::sync::OnceLock<()> = std::sync::OnceLock::new();
         // 거울을 본 적 없는 앱에는 지켜볼 스레드를 안 띄운다.
-        if self.mirror_views.hold.seen.is_empty() {
+        if self.mirror_views.hold.seen.is_empty() && self.mirror_views.source.yielded.is_empty() {
             return;
         }
         WATCH.get_or_init(|| wake_watch(self.proxy.clone()));
@@ -360,18 +394,20 @@ impl App {
     /// 가져갔으면 기다린다.
     pub(crate) fn mirror_pointer_moved(&mut self, at: (f32, f32)) {
         // 비켜 선 칸이 없으면 되찾을 것도 없다 — 마우스가 움직일 때마다 칸 배치를 다시 재지 않는다.
-        if self.mirror_views.hold.yielded.is_empty() {
+        if self.mirror_views.hold.yielded.is_empty() && self.mirror_views.source.yielded.is_empty() {
             self.mirror_views.hold.pointer = None;
+            self.mirror_views.source.pointer = None;
             return;
         }
-        let tab = {
+        let under = {
             let ws = self.ws.lock().unwrap();
             self.effective_leaf_rects(&ws).into_iter()
                 .find(|(_, card)| card.contains_rounded(at.0, at.1, theme::radius_md()))
                 .map(|(id, _)| ws.active_tab_pid(&id))
-                .filter(|tab| self.mirror_views.hold.yielded.contains_key(tab))
         };
         let now = Instant::now();
+        self.source_pointer_moved(under.as_deref(), at, now);
+        let tab = under.filter(|tab| self.mirror_views.hold.yielded.contains_key(tab));
         let lost = tab.as_deref().and_then(kasa_remote::remote::source_lost_at);
         let hold = &mut self.mirror_views.hold;
         hold.pointer_moved(tab.as_deref(), at, lost, now);
@@ -385,8 +421,26 @@ impl App {
         }
     }
 
+    /// 원본 쪽 포인터 — 다른 기기 거울이 쥔 이 기기 칸 위에서 실제로 움직이면 제 크기로 되찾는다. 기다림·다툼은
+    /// 거울 쪽과 같다.
+    fn source_pointer_moved(&mut self, under: Option<&str>, at: (f32, f32), now: Instant) {
+        let source = &mut self.mirror_views.source;
+        let tab = under.filter(|tab| source.yielded.contains_key(*tab));
+        let lost = tab.and_then(|tab| source.yielded.get(tab).copied());
+        source.pointer_moved(tab, at, lost, now);
+        let Some(tab) = source.pointer_claim(self.window_focused, lost, now) else { return };
+        if self.reclaim_source(&tab) {
+            self.mirror_views.source.pointer_took.insert(tab.clone(), now);
+            eprintln!("[mirror-reclaim] pointer: {tab}");
+            if let Some(window) = &self.window {
+                window.request_redraw();
+            }
+        }
+    }
+
     pub(crate) fn mirror_pointer_left(&mut self) {
         self.mirror_views.hold.pointer_left();
+        self.mirror_views.source.pointer_left();
     }
 
     /// 표시를 누르면 그 거울 칸이 원본 크기를 되찾는다. 누른 자리가 표시가 아니면 `false`.
@@ -397,8 +451,14 @@ impl App {
         else {
             return false;
         };
-        self.mirror_views.hold.note_touch(&tab);
-        if kasa_remote::remote::touch_source(&tab) {
+        let took = if kasa_remote::remote::is_view_pane(&tab) {
+            self.mirror_views.hold.note_touch(&tab);
+            kasa_remote::remote::touch_source(&tab)
+        } else {
+            self.mirror_views.source.note_touch(&tab);
+            self.reclaim_source(&tab)
+        };
+        if took {
             eprintln!("[mirror-reclaim] badge: {tab}");
         }
         true
@@ -413,6 +473,14 @@ impl App {
             let target = kasa_remote::remote::source_target_size(&tab);
             let held = kasa_remote::remote::held_source_size(&tab);
             if let Some(badge) = self.mirror_views.hold.badge(&tab, size, target, held, now) {
+                badges.push((tab, badge));
+            }
+        }
+        // 원본 쪽은 제 칸 배치 크기가 바라는 크기다 — 되찾으면 바로 그 크기라 「크기 맞추는 중」은 없다.
+        let local: Vec<String> = self.mirror_views.source.yielded.keys().cloned().collect();
+        for tab in local {
+            let Some((size, gui)) = self.pty.get(&tab).map(|s| (s.size(), s.gui_size())) else { continue };
+            if let Some(badge) = self.mirror_views.source.badge(&tab, size, Some(gui), None, now) {
                 badges.push((tab, badge));
             }
         }
@@ -670,6 +738,43 @@ mod tests {
         let fit = shown + Duration::from_secs(1);
         assert_eq!(hold.badge(quick, theirs, Some(mine), Some(mine), fit), None);
         assert_eq!(hold.badge(quick, theirs, Some(mine), Some(mine), fit + BADGE_AFTER), Some(SourceBadge::Fitting), "a slow fit says so");
+    }
+
+    /// 원본 쪽: 다른 기기 거울이 쥔 이 기기 칸은 비켜 선 거울처럼 적힌다 — 쥔 때를 지키고, 크기가 다르면 표시를
+    /// 띄우고, 포인터는 쥔 직후를 기다렸다 되찾고, 놓이면 잊는다.
+    #[test]
+    fn a_source_pane_taken_by_a_mirror_is_reclaimed_like_a_yielded_mirror() {
+        use super::{SourceBadge, ViewHold, BADGE_AFTER, LOST_COOLDOWN, POINTER_DWELL};
+        use std::collections::HashSet;
+        use std::time::{Duration, Instant};
+        let tab = "source-fixture".to_string();
+        let seen: HashSet<String> = [tab.clone()].into();
+        let none = HashSet::new();
+        let mut hold = ViewHold::default();
+        let t0 = Instant::now();
+        let ms = |n: u64| Duration::from_millis(n);
+        hold.step_source(&seen, &none, t0);
+        assert!(hold.yielded.is_empty());
+
+        let taken = t0 + ms(1000);
+        hold.step_source(&seen, &seen, taken);
+        hold.step_source(&seen, &seen, taken + ms(500));
+        assert_eq!(hold.yielded.get(&tab), Some(&taken), "the time it was taken stays");
+        let (mine, theirs) = ((150, 40), (60, 20));
+        assert_eq!(hold.badge(&tab, theirs, Some(mine), None, taken + BADGE_AFTER), Some(SourceBadge::Elsewhere));
+
+        let lost = Some(taken);
+        hold.pointer_moved(Some(&tab), (10.0, 10.0), lost, taken + ms(100));
+        hold.pointer_moved(Some(&tab), (40.0, 10.0), lost, taken + ms(400));
+        assert_eq!(hold.pointer_claim(true, lost, taken + ms(400)), None, "the mirror just took it");
+        let after = taken + LOST_COOLDOWN + POINTER_DWELL;
+        hold.pointer_moved(Some(&tab), (80.0, 10.0), lost, after);
+        hold.pointer_moved(Some(&tab), (120.0, 10.0), lost, after + ms(50));
+        assert_eq!(hold.pointer_claim(true, lost, after + ms(50)).as_deref(), Some(tab.as_str()));
+
+        hold.step_source(&seen, &none, after + ms(600));
+        assert!(hold.yielded.is_empty(), "back to its own size: nothing to reclaim");
+        assert_eq!(hold.shown_badge(&tab), None);
     }
 
     #[test]

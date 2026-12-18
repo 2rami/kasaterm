@@ -7754,6 +7754,7 @@ impl ApplicationHandler<UserEvent> for App {
                 .chain(self.collab.hub.notification_deadline())
                 .chain(self.remote_completion_deadline())
                 .chain(self.mirror_views.hold.badge_deadline(std::time::Instant::now()))
+                .chain(self.mirror_views.source.badge_deadline(std::time::Instant::now()))
                 .chain(self.update_deadline())
                 .chain(web_visual_deadline)
                 // 칸 안 움직이는 그림의 다음 장 — 보이는 것이 없으면 만기도 없다.

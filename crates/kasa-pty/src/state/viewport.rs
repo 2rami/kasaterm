@@ -105,6 +105,11 @@ impl PtySession {
         self.resize_effective(&mut sizes)
     }
 
+    /// 이 기기 칸 배치가 바라는 크기 — 뷰어가 쥐었을 때 되찾으면 돌아갈 크기.
+    pub fn gui_size(&self) -> (u16, u16) {
+        self.viewport_sizes.lock().unwrap().gui
+    }
+
     pub fn has_viewer_size_control(&self) -> bool {
         self.viewport_sizes.lock().unwrap().owner().is_some()
     }
