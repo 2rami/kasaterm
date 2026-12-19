@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kasaterm_mobile/screens/settings.dart';
+import 'package:kasaterm_mobile/app_icon.dart';
 import 'package:kasaterm_mobile/screens/settings_look.dart';
 import 'package:kasaterm_mobile/server.dart';
 import 'package:kasaterm_mobile/wide_layout.dart';
@@ -34,7 +35,7 @@ void main() {
       ('group-screen', ['settings-look']),
       ('group-agent', ['claude-accounts', 'character-picks']),
       ('group-connection', ['settings-account', 'settings-devices']),
-      ('group-app', ['app-release']),
+      ('group-app', [if (appIconsSupported) 'app-icon', 'app-release']),
     ]) {
       final rowYs = [
         for (final key in rows) tester.getTopLeft(inGroup(group, find.byKey(Key(key)))).dy,
@@ -45,7 +46,7 @@ void main() {
     expect(inGroup('group-agent', find.text('코딩 에이전트')), findsOneWidget);
     expect(inGroup('group-agent', find.text('캐릭터')), findsOneWidget);
     expect(inGroup('group-connection', find.text('연결 기기')), findsOneWidget);
-    expect(inGroup('group-app', find.byType(Divider)), findsNothing, reason: '설치 기록이 없으면 끝에 빈 줄 선을 남기지 않는다');
+    expect(inGroup('group-app', find.byType(Divider)), findsNWidgets(appIconsSupported ? 1 : 0), reason: '설치 기록이 없으면 끝에 빈 줄 선을 남기지 않는다');
     expect(find.text('Google·아이디 로그인 · 일 권한'), findsOneWidget, reason: '계정 줄은 이어진 로그인 방법을 요약');
 
     // 페이지 안의 줄은 첫 화면에 없다.

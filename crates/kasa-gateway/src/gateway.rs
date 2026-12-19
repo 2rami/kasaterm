@@ -2210,10 +2210,20 @@ mod tests {
             "settings":{"font_size":14},"machines":{}})).await.0, 200);
         assert_eq!(get_json(addr, "/relay/account-sync", token).await.1["settings"],
             serde_json::json!({"theme":"graphite","font_size":14}));
+        let icon = reqwest::Client::new().patch(format!("http://{addr}/relay/account-sync"))
+            .header("x-kasa-sync-keys", "app_icon").bearer_auth(phone_token)
+            .json(&serde_json::json!({"expected_revision":2,"settings":{"app_icon":"night"},"machines":{}}))
+            .send().await.unwrap();
+        assert_eq!(icon.status(), 200);
+        assert_eq!(icon.json::<serde_json::Value>().await.unwrap()["settings"]["app_icon"], "night");
+        let desktop_sync = reqwest::Client::new().get(format!("http://{addr}/relay/account-sync"))
+            .header("x-kasa-sync-keys", "app_icon").bearer_auth(token).send().await.unwrap();
+        assert_eq!(desktop_sync.json::<serde_json::Value>().await.unwrap()["settings"]["app_icon"], "night");
+        assert!(get_json(addr, "/relay/account-sync", token).await.1["settings"].get("app_icon").is_none());
         assert_eq!(post(addr, "/relay/logout", Some(phone_token), serde_json::json!({})).await.0, 200);
         assert_eq!(get_json(addr, "/relay/account-sync", phone_token).await.0, 401);
-        assert_eq!(patch(phone_token.into(), serde_json::json!({"expected_revision":2,"settings":{},"machines":{}})).await.0, 401);
-        assert_eq!(get_json(addr, "/relay/account-sync", token).await.1["revision"], 2);
+        assert_eq!(patch(phone_token.into(), serde_json::json!({"expected_revision":3,"settings":{},"machines":{}})).await.0, 401);
+        assert_eq!(get_json(addr, "/relay/account-sync", token).await.1["revision"], 3);
     }
 
     #[tokio::test]

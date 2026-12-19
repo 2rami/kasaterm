@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../app_release.dart';
+import '../app_icon.dart';
 import '../key_bar_prefs.dart';
 import '../look.dart';
 import '../relay_account.dart';
@@ -17,6 +18,7 @@ import 'claude_accounts.dart';
 import 'controls.dart';
 import 'delete_account.dart';
 import 'settings_account.dart';
+import 'settings_app_icon.dart';
 import 'settings_devices.dart';
 import 'settings_glyph.dart';
 import 'settings_look.dart';
@@ -51,7 +53,7 @@ class SettingsScreen extends StatefulWidget {
 }
 
 /// 첫 화면의 페이지 줄 — 데스크톱 설정 옆 목록의 같은 이름 페이지.
-enum _Page { look, terminal, account, agents, characters, devices }
+enum _Page { look, terminal, account, agents, characters, devices, appIcon }
 
 /// 설정 첫 화면 — 데스크톱 설정 옆 목록과 같은 묶음과 페이지 이름.
 /// 좁으면(폰) 줄을 눌러 그 페이지로 들어가고, 페이지가 화면 하나뿐이면(코딩 에이전트·캐릭터) 그 화면을 바로 연다.
@@ -156,6 +158,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       _Page.agents => ClaudeAccountsScreen(server: server),
       _Page.characters => CharacterPicksScreen(server: server, api: _api!),
       _Page.devices => DeviceSettingsScreen(server: server, api: _api),
+      _Page.appIcon => AppIconSettingsScreen(sync: phoneAppIconSync),
     },
   );
 
@@ -455,6 +458,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
   ];
 
   List<Widget> _appRows(int tone) => [
+    if (appIconsSupported)
+      ValueListenableBuilder<AppIcon>(
+        valueListenable: phoneAppIconSync.selected,
+        builder: (context, icon, _) => _pageRow(
+          _Page.appIcon,
+          key: 'app-icon',
+          tone: tone,
+          icon: Glyphs.image_outlined,
+          title: '앱 아이콘',
+          subtitle: icon.label,
+        ),
+      ),
     FutureBuilder<AppRelease?>(
       future: _release,
       builder: (context, snap) {

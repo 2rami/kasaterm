@@ -62,6 +62,30 @@ import os
       screenVideo = ScreenVideoPlugin(registrar: registrar)
     }
     let messenger = engineBridge.applicationRegistrar.messenger()
+    let icons = FlutterMethodChannel(name: "kasaterm/app_icon", binaryMessenger: messenger)
+    icons.setMethodCallHandler { call, result in
+      guard call.method == "set", let key = call.arguments as? String else {
+        return result(FlutterMethodNotImplemented)
+      }
+      DispatchQueue.main.async {
+        let app = UIApplication.shared
+        let name = key == "original" ? nil : "AppIcon-\(key)"
+        if app.alternateIconName == name { return result(nil) }
+        guard app.applicationState == .active, app.supportsAlternateIcons else {
+          return result(FlutterError(code: "icon_unavailable", message: "앱 아이콘을 바꿀 수 없어요.", details: nil))
+        }
+        // UIKit presents its own confirmation notice when the alternate icon changes.
+        app.setAlternateIconName(name) { error in
+          DispatchQueue.main.async {
+            if let error {
+              result(FlutterError(code: "icon_failed", message: error.localizedDescription, details: nil))
+            } else {
+              result(nil)
+            }
+          }
+        }
+      }
+    }
     let files = FlutterMethodChannel(name: "kasaterm/file_preview", binaryMessenger: messenger)
     files.setMethodCallHandler { [weak self] call, result in
       // 대화 미디어 카드가 앱 안 플레이어로 못 튼 파일 — 이미 받아 둔 캐시 파일을 복사 없이 연다.

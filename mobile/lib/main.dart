@@ -37,6 +37,7 @@ import 'screens/shared_rooms.dart';
 import 'server.dart';
 import 'shared_rooms_repository.dart';
 import 'theme_prefs.dart';
+import 'app_icon.dart';
 import 'twins_loading.dart';
 import 'weather/store.dart';
 
@@ -521,6 +522,7 @@ class _RootScreenState extends State<RootScreen> with WidgetsBindingObserver {
     _connection.dispose();
     _shared?.close();
     phoneThemeSync.unbind();
+    phoneAppIconSync.unbind();
     weather.unbind();
     WidgetsBinding.instance.removeObserver(this);
     PushBridge.instance.unbind();
@@ -529,6 +531,7 @@ class _RootScreenState extends State<RootScreen> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    phoneAppIconSync.setForeground(state == AppLifecycleState.resumed);
     if (state == AppLifecycleState.paused || state == AppLifecycleState.hidden) {
       ApprovalCenter.instance.setForeground(false);
       // 뒤로 간 앱은 언제 거둬질지 모른다 — 묶어 둔 지난 허브 쓰기를 지금 끝낸다.
@@ -750,6 +753,13 @@ class _RootScreenState extends State<RootScreen> with WidgetsBindingObserver {
     ApprovalCenter.instance.bind(_connection.account);
     _bindShared();
     _bindSnapshot();
+    if (appIconsSupported && _connection.phase != ConnectionPhase.restoring) {
+      final account = _connection.account;
+      phoneAppIconSync.onUnauthorized = () {
+        if (_connection.account == account) unawaited(_connection.logout(revoke: false));
+      };
+      unawaited(phoneAppIconSync.bind(account));
+    }
     if (phoneThemeSync.account != _connection.account) {
       if (_connection.account case final account?) {
         unawaited(

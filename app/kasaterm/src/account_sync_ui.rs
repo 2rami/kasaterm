@@ -48,6 +48,8 @@ impl App {
         self.mouse_cursor = socket::read_mouse_cursor();
         self.font_size = socket::read_font_size();
         theme::apply_from_settings_read_only();
+        self.general.icon = crate::app_general::Icon::from_key(settings["app_icon"].as_str());
+        self.sync_application_icon();
         if persona != self.set_claude_persona { self.regen_pane_shims(); }
         // Before the settings cache reloads: it reads the roster and theme cards through these.
         if students { self.reload_student_choices(); }

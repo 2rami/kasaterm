@@ -9,7 +9,7 @@ const MAX_MACHINES: usize = 128;
 /// Keys a client must ask for by name (header `KEYS_HEADER`, comma separated). Every
 /// validator here rejects a whole snapshot that holds a key it does not know, so a key
 /// added later is hidden from clients that did not name it, and those keep syncing.
-pub const OPT_IN_KEYS: &[&str] = &["weather", "character_picks", "device_names", super::choice::KEY, super::order::KEY];
+pub const OPT_IN_KEYS: &[&str] = &["weather", "character_picks", "device_names", super::app_icon::KEY, super::choice::KEY, super::order::KEY];
 pub const KEYS_HEADER: &str = "x-kasa-sync-keys";
 
 pub fn opt_in_header() -> String {
@@ -164,6 +164,7 @@ fn palette(v: &Value) -> bool {
 pub fn valid_setting(key: &str, v: &Value) -> bool {
     match key {
         "language" => matches!(v.as_str(), Some("ko" | "en" | "ja" | "system" | "auto")),
+        super::app_icon::KEY => one_of(v, super::app_icon::VARIANTS),
         "mobile_theme_mode" => matches!(v.as_str(), Some("light" | "dark" | "system")),
         "theme" | "theme_system_light" | "theme_system_dark" | "accent" | "shape" | "character_theme"
         | "cursor_shape" | "mouse_cursor" | "tab_position" => token(v),
@@ -276,7 +277,7 @@ pub fn known_setting(key: &str) -> bool {
         | "file_tree_default" | "pane_footer_default" | "usage_compact" | "sidebar_pulse"
         | "statusbar_hidden" | "statusbar_order" | "statusbar_separators" | "statusbar_colors"
         | "machine_colors" | "device_icons" | "custom_themes" | "custom_theme" | "weather" | "character_picks"
-        | "device_names" | super::choice::KEY | super::order::KEY)
+        | "device_names" | super::app_icon::KEY | super::choice::KEY | super::order::KEY)
 }
 
 pub fn validate_snapshot(snapshot: &Snapshot) -> Result<(), String> {
@@ -299,6 +300,19 @@ pub fn validate_patch(patch: &Patch) -> Result<(), String> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn app_icon_is_an_opt_in_choice_of_bundled_variants() {
+        for key in super::super::app_icon::VARIANTS {
+            assert!(valid_setting("app_icon", &json!(key)));
+        }
+        for bad in [json!("../../file.png"), json!("unknown"), json!({"color":"blue"})] {
+            assert!(!valid_setting("app_icon", &bad));
+        }
+        let snapshot = Snapshot { settings: [("app_icon".into(), json!("rain"))].into(), ..Default::default() };
+        assert!(!visible(snapshot.clone(), &accepted_keys(None)).settings.contains_key("app_icon"));
+        assert_eq!(visible(snapshot, &accepted_keys(Some("app_icon"))).settings["app_icon"], "rain");
+    }
 
     #[test]
     fn weather_syncs_only_to_clients_that_ask_for_it() {

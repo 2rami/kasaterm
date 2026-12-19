@@ -56,6 +56,7 @@ flutter:
     - assets/original/tsuyu.png
     - assets/original/ame.png
     - assets/original/umbrella-pair.png
+    - assets/app_icons/
     - assets/icons/kasa.png
     - assets/icons/claude.png
     - assets/icons/codex.png

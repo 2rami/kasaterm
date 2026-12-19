@@ -2564,6 +2564,8 @@ PC 미러의 `[[ki:…]]` 이미지 표식은 원본 기기의 인증된 이미�
   `AppIcon.icns`(26 이전 맥, 라이트 렌디션)·`AppIcon.png`(스플래시·설치 그림)·`app.ico`(Windows)를 만든다. icns 의 16·32pt 칸은
   안전 여백을 잘라 타일을 채운다 — 목록 보기에서 점처럼 작아지지 않게. 원본을 고치면 이 스크립트와 `installer-art.py` 를 다시 돌린다.
 
+- 폰 설정 「앱 → 앱 아이콘」은 데스크톱의 15가지 그림과 같은 계정 값을 쓰고, 그림과 이름을 함께 보여 주는 타일에서 고른다. 선택 타일은 강조색 테와 체크 표시를 갖고, 강조색 변형은 폰에서 고정 파란색임을 표시한다. 계정·플랫폼 적용 계약은 [account-settings-sync.md](account-settings-sync.md)다.
+
 ### 설치 화면 — Windows MSI · 맥 DMG
 
 - 그림은 `scripts/installer-art.py` 가 앱 아이콘(`assets/AppIcon.png`)과 클린 블루로 그린다 — MSI `Banner.bmp`(493×58, 왼쪽은

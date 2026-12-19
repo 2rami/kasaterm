@@ -41,6 +41,10 @@ pub(crate) enum Icon {
 impl Icon {
     pub(crate) const ALL: [Self; 15] = [Self::Original, Self::Dark, Self::Night, Self::Rain, Self::RainNight, Self::Snow, Self::Sakura, Self::Sunset, Self::Raincoat, Self::Winter, Self::Summer, Self::Hoodie, Self::Pajama, Self::Monochrome, Self::Accent];
 
+    pub(crate) fn from_key(key: Option<&str>) -> Self {
+        Self::ALL.into_iter().find(|icon| Some(icon.key()) == key).unwrap_or_default()
+    }
+
     pub(crate) const fn label(self) -> &'static str {
         match self {
             Self::Original => "기본",
@@ -228,9 +232,7 @@ impl State {
     pub(crate) fn read(settings: &Value) -> Self {
         Self {
             show_window: settings["show_window_on_launch"].as_bool().unwrap_or(true),
-            icon: Icon::ALL.into_iter()
-                .find(|icon| Some(icon.key()) == settings["app_icon"].as_str())
-                .unwrap_or_default(),
+            icon: Icon::from_key(settings["app_icon"].as_str()),
             #[cfg(target_os = "macos")]
             icon_location: IconLocation::ALL.into_iter()
                 .find(|location| Some(location.key()) == settings["app_icon_location"].as_str())
@@ -287,7 +289,9 @@ impl App {
                 }
             }
             Change::Icon(icon) => {
-                save(&[("app_icon", json!(icon.key()))])?;
+                let failed = || crate::native_strings::text("앱 설정을 저장하지 못했어요").into_owned();
+                let path = socket::settings_file_path().ok_or_else(failed)?;
+                kasa_device::account_sync::app_icon::choose(&path, icon.key()).map_err(|_| failed())?;
                 self.general.icon = icon;
                 self.sync_application_icon();
             }
@@ -403,6 +407,7 @@ mod tests {
         assert_ne!(Icon::Accent.pixels([22, 80, 110, 255]), Icon::Accent.pixels([155, 40, 13, 255]));
         let keys: std::collections::HashSet<_> = Icon::ALL.iter().map(|icon| icon.key()).collect();
         assert_eq!(keys.len(), Icon::ALL.len());
+        assert_eq!(Icon::ALL.map(Icon::key).as_slice(), kasa_device::account_sync::app_icon::VARIANTS);
     }
 
     #[test]
