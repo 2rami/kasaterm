@@ -36,8 +36,8 @@ abstract final class Glyphs {
   static IconData get call_split => _apple ? CupertinoIcons.arrow_branch : Icons.call_split;
   static IconData get category_outlined => _apple ? CupertinoIcons.square_grid_2x2 : Icons.category_outlined;
   static IconData get check => _apple ? CupertinoIcons.checkmark : Icons.check;
-  static IconData get check_box => _apple ? CupertinoIcons.checkmark_square_fill : Icons.check_box;
-  static IconData get check_box_outline_blank => _apple ? CupertinoIcons.square : Icons.check_box_outline_blank;
+  static IconData get check_box => _apple ? CupertinoIcons.checkmark_circle_fill : Icons.check_box;
+  static IconData get check_box_outline_blank => _apple ? CupertinoIcons.circle : Icons.check_box_outline_blank;
   static IconData get check_circle => _apple ? CupertinoIcons.checkmark_circle_fill : Icons.check_circle;
   static IconData get check_circle_outline => _apple ? CupertinoIcons.checkmark_circle : Icons.check_circle_outline;
   static IconData get check_circle_rounded => _apple ? CupertinoIcons.checkmark_circle_fill : Icons.check_circle_rounded;

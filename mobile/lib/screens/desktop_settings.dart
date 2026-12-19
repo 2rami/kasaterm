@@ -516,7 +516,7 @@ class _DesktopSettingsScreenState extends State<DesktopSettingsScreen> {
     };
     return Scaffold(
       appBar: AppBar(title: Text('${widget.title} 설정')),
-      body: RefreshIndicator(
+      body: RefreshIndicator.adaptive(
         onRefresh: _load,
         child: ListView(
           padding: const EdgeInsets.all(Look.pagePad),

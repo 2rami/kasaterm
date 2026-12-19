@@ -6,6 +6,7 @@ import 'package:kasaterm_mobile/apple_look.dart';
 import 'package:kasaterm_mobile/glyphs.dart';
 import 'package:kasaterm_mobile/main.dart' show buildTheme;
 import 'package:kasaterm_mobile/screens/controls.dart';
+import 'package:kasaterm_mobile/screens/conversation_view.dart' show ChatComposer;
 
 Widget _confirm(BuildContext context) => ModalLook(
   child: AlertDialog(
@@ -123,6 +124,50 @@ void main() {
       await tester.tap(find.text('계정'));
       await tester.pumpAndSettle();
       expect(got, isFalse);
+    } finally {
+      debugDefaultTargetPlatformOverride = null;
+    }
+  });
+
+  Future<void> bar(WidgetTester tester, TargetPlatform platform) async {
+    debugDefaultTargetPlatformOverride = platform;
+    final field = TextEditingController();
+    addTearDown(field.dispose);
+    final focus = FocusNode();
+    addTearDown(focus.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildTheme(Brightness.dark),
+        home: Scaffold(
+          appBar: AppBar(actions: [BarButton(tooltip: '칸 정보', onPressed: () {}, icon: const Icon(Icons.info_outline))]),
+          bottomNavigationBar: ChatComposer(controller: field, focusNode: focus, enabled: true, onSend: () {}),
+        ),
+      ),
+    );
+  }
+
+  testWidgets('아이폰은 앱바 단추가 옅은 원이고 입력줄이 떠 있는 카드다(Rex)', (tester) async {
+    try {
+      await bar(tester, TargetPlatform.iOS);
+      final style = tester.widget<IconButton>(find.widgetWithIcon(IconButton, Icons.info_outline)).style;
+      expect(style?.shape?.resolve({}), isA<CircleBorder>());
+      expect(style?.backgroundColor?.resolve({}), isNot(Colors.transparent));
+      expect(tester.getSize(find.widgetWithIcon(IconButton, Icons.info_outline)).width, greaterThanOrEqualTo(44), reason: '원은 36 이어도 누름 영역은 44 넘게');
+      expect(find.byType(ComposerCard), findsOneWidget);
+      final card = tester.getRect(find.byType(ComposerCard));
+      final send = tester.getRect(find.byTooltip('보내기'));
+      expect(send.top, greaterThan(tester.getRect(find.byType(TextField)).bottom - 1), reason: '보내기는 글칸 아래 줄');
+      expect(send.right, lessThan(card.right));
+    } finally {
+      debugDefaultTargetPlatformOverride = null;
+    }
+  });
+
+  testWidgets('안드로이드는 앱바 단추·입력줄이 그대로다', (tester) async {
+    try {
+      await bar(tester, TargetPlatform.android);
+      expect(tester.widget<IconButton>(find.widgetWithIcon(IconButton, Icons.info_outline)).style, isNull);
+      expect(find.byType(ComposerCard), findsNothing);
     } finally {
       debugDefaultTargetPlatformOverride = null;
     }

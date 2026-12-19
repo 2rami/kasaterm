@@ -22,7 +22,7 @@ class WeatherToggle extends StatelessWidget {
     final colors = Theme.of(context).colorScheme;
     final idle = settingsButtonColors(colors);
     final active = settingsButtonColors(colors, selected: true);
-    return SwitchListTile(
+    return SwitchListTile.adaptive(
       title: title,
       subtitle: subtitle,
       value: value,

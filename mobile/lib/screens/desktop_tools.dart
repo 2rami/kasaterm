@@ -237,7 +237,7 @@ class _DesktopHistoryScreenState extends State<DesktopHistoryScreen> {
         .toList();
     return Scaffold(
       appBar: AppBar(title: Text('${widget.title} 대화 기록')),
-      body: RefreshIndicator(
+      body: RefreshIndicator.adaptive(
         onRefresh: _load,
         child: ListView(
           padding: const EdgeInsets.all(Look.pagePad),

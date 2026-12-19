@@ -187,7 +187,7 @@ class _SharedRoomsScreenState extends State<SharedRoomsScreen> with _CountedRout
         appBar: AppBar(
           title: const Text('공유방'),
           actions: [
-            IconButton(
+            BarButton(
               tooltip: '새로고침',
               onPressed: _repo.locked || _repo.refreshing ? null : _repo.load,
               icon: Icon(Glyphs.refresh),
@@ -342,7 +342,7 @@ class _SharedRoomScreenState extends State<SharedRoomScreen> with _CountedRoute 
       return Scaffold(
         appBar: AppBar(
           title: Text(room?.displayTitle ?? '공유방', maxLines: 1, overflow: TextOverflow.ellipsis),
-          actions: [IconButton(tooltip: '새로고침', onPressed: _repo.locked ? null : _refresh, icon: Icon(Glyphs.refresh))],
+          actions: [BarButton(tooltip: '새로고침', onPressed: _repo.locked ? null : _refresh, icon: Icon(Glyphs.refresh))],
         ),
         body: _repo.locked
             ? const Center(child: Text(_ended))
@@ -476,7 +476,7 @@ class _SharedRoomScreenState extends State<SharedRoomScreen> with _CountedRoute 
                   icon: Glyphs.call_split,
                   title: '포크 허용',
                   subtitle: '참여자가 고정된 시점의 사본으로 자기 PC에 새 대화를 만들 수 있어요.',
-                  trailing: Switch(
+                  trailing: Switch.adaptive(
                     value: room.allowFork,
                     onChanged: _busy ? null : (v) => _do(() => _repo.setAllowFork(room, v)),
                   ),
@@ -999,7 +999,7 @@ class _PublishSheetState extends State<_PublishSheet> {
                             icon: Glyphs.forum_outlined,
                             title: s.displayTitle,
                             subtitle: [if (s.roomLabel.isNotEmpty) s.roomLabel, if (!s.ready) '아직 게시할 수 없어요'].join(' · '),
-                            trailing: Checkbox(
+                            trailing: Checkbox.adaptive(
                               value: _route == route && _picked.contains(s.key),
                               onChanged: _busy || !s.ready ? null : (_) => _toggle(route, s),
                             ),

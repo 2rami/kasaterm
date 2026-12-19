@@ -218,7 +218,7 @@ class _ApprovalKeyScreenState extends State<ApprovalKeyScreen> {
           title: const Text('비밀 승인'),
           actions: [
             if (widget.server != null)
-              IconButton(
+              BarButton(
                 key: const Key('op-link-refresh'),
                 tooltip: '다시 확인',
                 onPressed: _busy || !_loaded ? null : () => unawaited(_check()),

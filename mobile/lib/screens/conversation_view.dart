@@ -28,6 +28,7 @@ import '../twins_loading.dart';
 import 'controls.dart';
 import 'conversation_asks.dart';
 import 'engine_sheet.dart';
+import '../apple_look.dart';
 import '../glyphs.dart';
 
 /// 학생 화면의 두 얼굴 — 격자 그대로(터미널)와 다시 그린 쪽(대화, 셸 칸은 명령 묶음). 웹이 「웹 터미널」과
@@ -85,7 +86,7 @@ class ChatComposer extends StatelessWidget {
   final VoidCallback? onStop;
 
   @override
-  Widget build(BuildContext context) => Padding(
+  Widget build(BuildContext context) => isApple(context) ? _card() : Padding(
     // 앞 단추(사진)는 제 누름 영역에 숨을 갖고 있다 — 없으면 화면 여백만큼 띄운다.
     padding: EdgeInsets.fromLTRB(leading == null ? Look.pagePad : 4, 8, Look.pagePad, 8),
     child: Column(
@@ -104,28 +105,66 @@ class ChatComposer extends StatelessWidget {
     ),
   );
 
+  /// iOS — Rex 처럼 떠 있는 카드에 글칸이 위, 사진·멈추기·보내기 줄이 아래.
+  Widget _card() => ComposerCard(
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (photos.isNotEmpty || files.isNotEmpty)
+          _PendingPhotos(
+            photos,
+            files: files,
+            onRemove: enabled ? onRemovePhoto : null,
+            onRemoveFile: enabled ? onRemoveFile : null,
+          ),
+        _field(composerField(hint)),
+        Row(
+          children: [
+            ?leading,
+            const Spacer(),
+            if (onStop != null)
+              IconButton(onPressed: onStop, icon: Icon(Glyphs.stop_circle_outlined), tooltip: stopTip),
+            _send(Look.appleSend),
+          ],
+        ),
+      ],
+    ),
+  );
+
+  Widget _field(InputDecoration decoration) => TextField(
+    controller: controller,
+    focusNode: focusNode,
+    enabled: enabled,
+    autofocus: autofocus,
+    minLines: 1,
+    maxLines: Look.inputMaxLines,
+    textInputAction: TextInputAction.newline,
+    autocorrect: !command,
+    enableSuggestions: !command,
+    smartDashesType: command ? SmartDashesType.disabled : null,
+    smartQuotesType: command ? SmartQuotesType.disabled : null,
+    // 16px 아래로 내리면 iOS 가 포커스 때 화면을 확대한다.
+    style: const TextStyle(fontSize: 16),
+    decoration: decoration,
+  );
+
+  Widget _send(double size) => ListenableBuilder(
+    listenable: controller,
+    builder: (context, _) => SendButton(
+      ready: controller.text.trim().isNotEmpty || photos.isNotEmpty || files.isNotEmpty,
+      busy: busy,
+      onPressed: enabled ? onSend : null,
+      round: true,
+      size: size,
+    ),
+  );
+
   Widget _row() => Row(
     crossAxisAlignment: CrossAxisAlignment.end,
     children: [
       ?leading,
-      Expanded(
-        child: TextField(
-          controller: controller,
-          focusNode: focusNode,
-          enabled: enabled,
-          autofocus: autofocus,
-          minLines: 1,
-          maxLines: Look.inputMaxLines,
-          textInputAction: TextInputAction.newline,
-          autocorrect: !command,
-          enableSuggestions: !command,
-          smartDashesType: command ? SmartDashesType.disabled : null,
-          smartQuotesType: command ? SmartQuotesType.disabled : null,
-          // 16px 아래로 내리면 iOS 가 포커스 때 화면을 확대한다.
-          style: const TextStyle(fontSize: 16),
-          decoration: InputDecoration(hintText: hint),
-        ),
-      ),
+      Expanded(child: _field(InputDecoration(hintText: hint))),
       if (onStop != null) ...[
         const SizedBox(width: 4),
         IconButton(
@@ -135,15 +174,7 @@ class ChatComposer extends StatelessWidget {
         ),
       ],
       const SizedBox(width: 8),
-      ListenableBuilder(
-        listenable: controller,
-        builder: (context, _) => SendButton(
-          ready: controller.text.trim().isNotEmpty || photos.isNotEmpty || files.isNotEmpty,
-          busy: busy,
-          onPressed: enabled ? onSend : null,
-          round: true,
-        ),
-      ),
+      _send(Look.tap),
     ],
   );
 }

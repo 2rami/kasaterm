@@ -20,6 +20,7 @@ import '../key_bar_prefs.dart';
 import '../live_input.dart';
 import '../resume_spot.dart';
 import '../push.dart';
+import '../apple_look.dart';
 import '../attachments.dart';
 import '../image_attachment.dart';
 import '../photo_attachment_button.dart';
@@ -909,14 +910,14 @@ class _TerminalScreenState extends State<TerminalScreen> {
             actions: [
               // 대화 쪽은 데스크톱 Info 처럼 그 칸의 지금·내 프롬프트를 여는 단추 — 터미널로 가는 길은 그 시트 안에 있다.
               if (chat && canChat)
-                IconButton(
+                BarButton(
                   tooltip: '칸 정보',
                   onPressed: () => _showInfo(pane),
                   icon: Icon(Glyphs.info_outline),
                 )
               // 닫기 바로 옆 — 아이콘은 누르면 갈 쪽이다. 앱바 밑 전환 줄 44 를 걷어 그만큼 글이 더 보인다.
               else if (second)
-                IconButton(
+                BarButton(
                   tooltip: chat
                       ? '터미널로 보기'
                       : blocks
@@ -932,7 +933,7 @@ class _TerminalScreenState extends State<TerminalScreen> {
                         : Glyphs.forum_outlined,
                   ),
                 ),
-              IconButton(
+              BarButton(
                 tooltip: 'pane 닫기',
                 onPressed: () => _closePane(pane),
                 icon: Icon(Glyphs.close),
@@ -1498,41 +1499,59 @@ class _ReplyBar extends StatelessWidget {
   /// 바로 치기로 돌아가기.
   final VoidCallback onLive;
 
+  static const _hint = '적어 두고 한 번에 보내기…';
+
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: padding,
-    child: Row(
-      children: [
-        IconButton(
-          onPressed: onLive,
-          icon: Icon(Glyphs.keyboard_alt_outlined),
-          tooltip: '바로 치기',
+  Widget build(BuildContext context) {
+    final live = IconButton(onPressed: onLive, icon: Icon(Glyphs.keyboard_alt_outlined), tooltip: '바로 치기');
+    // iOS 는 Rex 처럼 떠 있는 카드 — 글칸이 위, 바로 치기·보내기 줄이 아래.
+    if (isApple(context)) {
+      return ComposerCard(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _field(composerField(_hint)),
+            Row(children: [live, const Spacer(), _send(Look.appleSend)]),
+          ],
         ),
-        Expanded(
-          child: TextField(
-            controller: controller,
-            focusNode: focusNode,
-            enabled: enabled,
-            autocorrect: false,
-            enableSuggestions: false,
-            minLines: 1,
-            maxLines: Look.inputMaxLines,
-            textInputAction: TextInputAction.send,
-            onSubmitted: (_) => onSend(),
-            // 16px 아래로 내리면 iOS 가 포커스 때 화면을 확대한다.
-            style: const TextStyle(fontSize: 16),
-            decoration: const InputDecoration(hintText: '적어 두고 한 번에 보내기…'),
-          ),
-        ),
-        const SizedBox(width: 8),
-        ListenableBuilder(
-          listenable: controller,
-          builder: (context, _) => SendButton(
-            ready: controller.text.trim().isNotEmpty,
-            onPressed: enabled ? onSend : null,
-          ),
-        ),
-      ],
+      );
+    }
+    return Padding(
+      padding: padding,
+      child: Row(
+        children: [
+          live,
+          Expanded(child: _field(const InputDecoration(hintText: _hint))),
+          const SizedBox(width: 8),
+          _send(Look.tap),
+        ],
+      ),
+    );
+  }
+
+  Widget _field(InputDecoration decoration) => TextField(
+    controller: controller,
+    focusNode: focusNode,
+    enabled: enabled,
+    autocorrect: false,
+    enableSuggestions: false,
+    minLines: 1,
+    maxLines: Look.inputMaxLines,
+    textInputAction: TextInputAction.send,
+    onSubmitted: (_) => onSend(),
+    // 16px 아래로 내리면 iOS 가 포커스 때 화면을 확대한다.
+    style: const TextStyle(fontSize: 16),
+    decoration: decoration,
+  );
+
+  Widget _send(double size) => ListenableBuilder(
+    listenable: controller,
+    builder: (context, _) => SendButton(
+      ready: controller.text.trim().isNotEmpty,
+      onPressed: enabled ? onSend : null,
+      round: size < Look.tap,
+      size: size,
     ),
   );
 }
@@ -1568,9 +1587,8 @@ class _LiveBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    return Padding(
-      padding: padding,
-      child: Row(
+    final apple = isApple(context);
+    final row = Row(
         children: [
           IconButton(
             onPressed: onDraft,
@@ -1594,15 +1612,18 @@ class _LiveBar extends StatelessWidget {
               onSubmitted: (_) => onSubmit(),
               // 16px 아래로 내리면 iOS 가 포커스 때 화면을 확대한다.
               style: const TextStyle(fontSize: 16),
-              decoration: InputDecoration(
-                hintText: '치는 대로 화면에 붙는다',
-                hintStyle: TextStyle(color: scheme.onSurfaceVariant),
-              ),
+              decoration: apple
+                  ? composerField('치는 대로 화면에 붙는다')
+                  : InputDecoration(
+                      hintText: '치는 대로 화면에 붙는다',
+                      hintStyle: TextStyle(color: scheme.onSurfaceVariant),
+                    ),
             ),
           ),
         ],
-      ),
-    );
+      );
+    // iOS 는 적어 두기 칸과 같은 떠 있는 카드다(Rex) — 두 칸을 오가도 입력줄 모양이 그대로다.
+    return apple ? ComposerCard(child: row) : Padding(padding: padding, child: row);
   }
 }
 

@@ -394,6 +394,7 @@ class _ScreenMirrorScreenState extends State<ScreenMirrorScreen> {
           actions: [
             if (displays.length > 1)
               PopupMenuButton<int>(
+                style: barButtonStyle(context),
                 tooltip: '화면 고르기',
                 icon: Icon(Glyphs.monitor_outlined),
                 onSelected: (display) {
@@ -414,6 +415,7 @@ class _ScreenMirrorScreenState extends State<ScreenMirrorScreen> {
                 ],
               ),
             PopupMenuButton<String>(
+              style: barButtonStyle(context),
               tooltip: '더 보기',
               onSelected: (value) {
                 if (value == 'retry') {

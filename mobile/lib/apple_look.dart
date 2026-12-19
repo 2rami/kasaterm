@@ -1,6 +1,8 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
+import 'look.dart';
+
 /// 아이폰·아이패드는 iOS 기본 부품을 입고, 안드로이드는 Material 그대로다(design.md 「iOS 부품」).
 /// 테마의 platform 을 보므로 시험에서는 `debugDefaultTargetPlatformOverride` 로 고른다.
 bool isApple(BuildContext context) => Theme.of(context).platform == TargetPlatform.iOS;
@@ -121,3 +123,72 @@ class ChoiceSegments<T extends Object> extends StatelessWidget {
     );
   }
 }
+
+/// 앱바 오른쪽 단추의 모양 — iOS 는 Rex 처럼 옅은 원(36, 글자색 10%)이라 뒤로 단추와 한 줄로 맞는다. 안드로이드는 `null`
+/// (보통 아이콘 단추). 앱바의 펼침 메뉴 단추(`PopupMenuButton.style`)도 이것을 쓴다.
+ButtonStyle? barButtonStyle(BuildContext context) {
+  if (!isApple(context)) return null;
+  final scheme = Theme.of(context).colorScheme;
+  return IconButton.styleFrom(
+    shape: const CircleBorder(),
+    backgroundColor: scheme.onSurface.withValues(alpha: 0.1),
+    disabledBackgroundColor: scheme.onSurface.withValues(alpha: 0.05),
+    fixedSize: const Size.square(Look.appleBarButton),
+    minimumSize: const Size.square(Look.appleBarButton),
+    padding: EdgeInsets.zero,
+    iconSize: 19,
+  );
+}
+
+/// 앱바 `actions` 의 아이콘 단추 — 모양은 [barButtonStyle].
+class BarButton extends StatelessWidget {
+  const BarButton({super.key, required this.icon, required this.onPressed, this.tooltip, this.color});
+
+  final Widget icon;
+  final VoidCallback? onPressed;
+  final String? tooltip;
+  final Color? color;
+
+  @override
+  Widget build(BuildContext context) {
+    // 원(36)은 누름 영역(48) 가운데에 앉아 이웃 원과 12 씩 떨어진다 — 따로 띄우지 않는다.
+    return IconButton(tooltip: tooltip, onPressed: onPressed, color: color, style: barButtonStyle(context), icon: icon);
+  }
+}
+
+/// 입력줄을 감싸는 판 — iOS 는 Rex 처럼 화면 위에 떠 있는 둥근 카드(글칸이 위, 단추 줄이 아래), 안드로이드는 [child]
+/// 그대로. 카드 안의 글칸은 밑줄·채움 없이 쓴다([composerField]).
+class ComposerCard extends StatelessWidget {
+  const ComposerCard({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(10, 4, 10, 8),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: Color.alphaBlend(scheme.surfaceContainerHigh, scheme.surface),
+          borderRadius: BorderRadius.circular(22),
+          border: Border.all(color: scheme.outlineVariant.withValues(alpha: 0.6), width: 0.5),
+          boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.12), blurRadius: 18, offset: const Offset(0, 4))],
+        ),
+        child: Padding(padding: const EdgeInsets.fromLTRB(6, 2, 6, 6), child: child),
+      ),
+    );
+  }
+}
+
+/// [ComposerCard] 안 글칸의 꾸밈 — 판이 테두리라 칸은 비워 둔다.
+InputDecoration composerField(String hint) => InputDecoration(
+  hintText: hint,
+  filled: false,
+  border: InputBorder.none,
+  enabledBorder: InputBorder.none,
+  focusedBorder: InputBorder.none,
+  disabledBorder: InputBorder.none,
+  isDense: true,
+  contentPadding: const EdgeInsets.fromLTRB(10, 12, 10, 8),
+);

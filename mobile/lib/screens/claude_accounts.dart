@@ -13,6 +13,7 @@ import '../twins_loading.dart';
 import 'controls.dart';
 import 'settings_glyph.dart';
 import '../glyphs.dart';
+import '../apple_look.dart';
 
 class _Device {
   const _Device(this.id, this.label, this.route, this.online);
@@ -810,7 +811,7 @@ class _ClaudeAccountsScreenState extends State<ClaudeAccountsScreen>
         backgroundColor: Colors.transparent,
         title: const Text('코딩 에이전트'),
         actions: [
-          IconButton(
+          BarButton(
             tooltip: '새로고침',
             onPressed: _loading || _busy || _locked || _disconnected
                 ? null

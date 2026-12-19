@@ -84,6 +84,8 @@ abstract final class Look {
 
   /// 아이폰 앱바의 동그란 뒤로·닫기 단추와 iOS 탭 막대 높이.
   static const appleBarButton = 36.0;
+  static const appleSend = 32.0;
+  static const appleMenuRadius = 14.0;
   static const appleTabBarH = 56.0;
 
   /// 목록 줄 썸네일 — 파일 40, 폴더 48.

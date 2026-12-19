@@ -142,7 +142,7 @@ class _WorkPermissionsScreenState extends State<WorkPermissionsScreen> {
           backgroundColor: Colors.transparent,
           title: const Text('일 권한'),
         ),
-        body: RefreshIndicator(
+        body: RefreshIndicator.adaptive(
           onRefresh: _reload,
           child: ListView(
             padding: const EdgeInsets.fromLTRB(

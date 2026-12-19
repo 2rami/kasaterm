@@ -9,6 +9,7 @@ import 'vault_api.dart';
 import 'vault_reader.dart';
 import 'vault_widgets.dart';
 import '../glyphs.dart';
+import '../apple_look.dart';
 
 class MobileTabs extends StatefulWidget {
   const MobileTabs({super.key, required this.students, required this.server});
@@ -240,6 +241,7 @@ class _DocumentsTabState extends State<DocumentsTab> {
           actions: [
             if (_machines.isNotEmpty)
               PopupMenuButton<VaultMachine>(
+                style: barButtonStyle(context),
                 tooltip: '볼트 기기 선택',
                 icon: Icon(Glyphs.devices_outlined),
                 onSelected: (machine) => setState(() => _setMachine(machine)),
@@ -253,7 +255,7 @@ class _DocumentsTabState extends State<DocumentsTab> {
                 ],
               ),
             if (api != null)
-              IconButton(
+              BarButton(
                 tooltip: '새 문서',
                 icon: Icon(Glyphs.note_add_outlined),
                 onPressed:
@@ -376,7 +378,7 @@ class _DocumentsTabState extends State<DocumentsTab> {
     ],
   );
 
-  Widget _directory(VaultDirectory data) => RefreshIndicator(
+  Widget _directory(VaultDirectory data) => RefreshIndicator.adaptive(
     onRefresh: () async {
       _refreshListing();
       // FutureBuilder displays any refresh error.

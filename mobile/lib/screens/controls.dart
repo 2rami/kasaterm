@@ -21,8 +21,11 @@ class SendButton extends StatelessWidget {
     this.busy = false,
     this.icon,
     this.round = false,
+    this.size = Look.tap,
   });
 
+  /// 단추 지름 — iOS 입력 카드 안은 Rex 처럼 작은 원이다(`Look.appleSend`).
+  final double size;
   final bool ready;
   final bool busy;
   final VoidCallback? onPressed;
@@ -34,9 +37,11 @@ class SendButton extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     final on = ready && !busy && onPressed != null;
     return SizedBox.square(
-      dimension: Look.tap,
+      dimension: size,
       child: IconButton(
         tooltip: '보내기',
+        padding: size < Look.tap ? EdgeInsets.zero : null,
+        iconSize: size < Look.tap ? 18 : null,
         onPressed: busy ? null : onPressed,
         style: round
             ? IconButton.styleFrom(

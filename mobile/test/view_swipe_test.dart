@@ -470,7 +470,8 @@ void main() {
       await tester.longPressAt(tester.getTopLeft(said) + const Offset(12, 10));
       await tester.pumpAndSettle();
       expect(chatSelected(tester), isNotEmpty);
-      await _swipe(tester, const Offset(100, 400), const Offset(220, 0));
+      // 고른 글 위에 뜬 복사 막대는 피해서 민다 — 막대 위에서 시작한 끌기는 막대의 것이다.
+      await _swipe(tester, const Offset(100, 600), const Offset(220, 0));
       expect(_page(tester), 0);
       expect(chatSelected(tester), isEmpty);
       await _close(tester);

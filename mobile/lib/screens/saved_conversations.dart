@@ -195,7 +195,7 @@ class _SavedConversationsScreenState extends State<SavedConversationsScreen>
         appBar: AppBar(
           title: const Text('저장한 대화'),
           actions: [
-            IconButton(
+            BarButton(
               tooltip: '새로고침',
               onPressed: r.locked || r.refreshing
                   ? null
@@ -228,7 +228,7 @@ class _SavedConversationsScreenState extends State<SavedConversationsScreen>
                         ),
                       ),
                     if (!_savedOnly && r.hasAccount)
-                      SwitchListTile(
+                      SwitchListTile.adaptive(
                         title: const Text('기기 대화 동기화'),
                         subtitle: const Text('연결된 기기의 대화 텍스트를 계정에 보관해요.'),
                         value: r.enabled,

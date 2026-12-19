@@ -138,6 +138,7 @@ class _VaultReaderState extends State<VaultReader> {
             actions: [
               if (file != null && vaultWritable(file.path))
                 PopupMenuButton<VaultQuizKind>(
+                  style: barButtonStyle(context),
                   tooltip: '덱 만들기',
                   enabled: !_generating,
                   icon: Icon(Glyphs.auto_awesome_outlined),

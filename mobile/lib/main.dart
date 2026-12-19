@@ -331,11 +331,21 @@ ThemeData buildThemeFrom({
         borderRadius: BorderRadius.vertical(top: Radius.circular(Look.sheetRadius)),
       ),
     ),
-    popupMenuTheme: PopupMenuThemeData(
-      color: Color.alphaBlend(surfaceHigh, background),
-      shape: RoundedRectangleBorder(borderRadius: Look.corners, side: line),
-      textStyle: text.bodyMedium,
-    ),
+    // iOS 는 Rex·iOS 풀다운 메뉴처럼 테두리 없이 크게 둥글고 그림자로 뜬 판, 줄 글자는 본문 크기다.
+    popupMenuTheme: apple
+        ? PopupMenuThemeData(
+            color: Color.alphaBlend(surfaceHigh, background),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Look.appleMenuRadius)),
+            elevation: 12,
+            shadowColor: Colors.black.withValues(alpha: 0.35),
+            textStyle: text.bodyLarge,
+            menuPadding: const EdgeInsets.symmetric(vertical: 6),
+          )
+        : PopupMenuThemeData(
+            color: Color.alphaBlend(surfaceHigh, background),
+            shape: RoundedRectangleBorder(borderRadius: Look.corners, side: line),
+            textStyle: text.bodyMedium,
+          ),
     progressIndicatorTheme: ProgressIndicatorThemeData(color: primary, linearTrackColor: Colors.transparent),
     snackBarTheme: SnackBarThemeData(
       behavior: SnackBarBehavior.floating,
