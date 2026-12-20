@@ -43,6 +43,7 @@ pub(crate) fn content(sb: &state::StatusbarState, view: &crate::info::InfoSnap, 
         Kind::Notes => (notes_list(t), 380.0, most),
         Kind::Link | Kind::Build => (devices_list(sb, t), 420.0, f64::MAX),
         Kind::Sleep => (sleep(t), 300.0, f64::MAX),
+        Kind::Alerts => (alerts(sb, t), 340.0, f64::MAX),
     };
     let width = width.min(room.window.0 - 16.0).max(200.0) as u32;
     Some(Content { items, min_w: width, max_w: width, max_h: room.fit.min(cap).max(120.0) as u32, transient: true })
@@ -428,6 +429,34 @@ fn devices_list(sb: &state::StatusbarState, t: &mut Acts) -> Vec<Item> {
     }
     items.push(Item::Separator);
     items.push(Item::Buttons(vec![t.button("기기 설정", Hit::OpenMachines)]));
+    items
+}
+
+/// 사이드바 아래 줄의 경고 묶음 — 걸린 것마다 한 줄, 누르면 그 일을 다루는 판이나 자리로 간다.
+fn alerts(sb: &state::StatusbarState, t: &mut Acts) -> Vec<Item> {
+    use crate::statusbar::AlertKind;
+    let mut items = vec![Item::Title("주의".into())];
+    let Some(summary) = crate::statusbar::alert_summary(sb, sb.disk.as_ref()) else {
+        items.push(text("지금은 걸린 것이 없어요.", Tone::Secondary));
+        return items;
+    };
+    for line in summary.lines {
+        let (mark, hit) = match line.kind {
+            AlertKind::Memory => ("triangle-alert", Hit::OpenUsage),
+            AlertKind::Disk => ("database", Hit::OpenDiskBiggest),
+            AlertKind::Sleep => ("moon", Hit::OpenMachines),
+        };
+        let tint = if line.danger { crate::theme::danger() } else { crate::theme::attention() };
+        items.push(Item::Row(Row {
+            mark: Some(Mark::Icon { name: mark, tint: Some(tint) }),
+            name: line.title,
+            detail: line.detail,
+            below: true,
+            go: true,
+            tag: Some(t.tag(hit)),
+            ..Row::default()
+        }));
+    }
     items
 }
 

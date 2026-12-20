@@ -82,9 +82,117 @@ pub(crate) fn paint_popover(
         state::StatusbarPopover::Notes => notes::paint(g, sb, cursor, anchor, (win_w, win_h)),
         #[cfg(target_os = "macos")]
         state::StatusbarPopover::Sleep => sleep::paint(g, sb, cursor, anchor, win_w),
+        // 경고 묶음은 맥 사이드바 아래 줄에만 있다.
         #[cfg(not(target_os = "macos"))]
         state::StatusbarPopover::Sleep => {}
+        state::StatusbarPopover::Alerts => {}
     }
+}
+
+/// 사이드바 맨 아래 줄의 경고 묶음이 지금 말할 것 — 메모리·디스크·잠자기. 하나도 없으면 `None` 이라 아이콘도 안 선다.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct AlertSummary {
+    pub(crate) lines: Vec<AlertLine>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct AlertLine {
+    pub(crate) kind: AlertKind,
+    pub(crate) title: String,
+    pub(crate) detail: String,
+    pub(crate) danger: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum AlertKind {
+    Memory,
+    Disk,
+    Sleep,
+}
+
+impl AlertSummary {
+    /// 점·아이콘 색 — 위험이 하나라도 있으면 위험색, 아니면 주의색.
+    pub(crate) fn tone(&self) -> [u8; 4] {
+        if self.lines.iter().any(|line| line.danger) { theme::danger() } else { theme::attention() }
+    }
+
+    pub(crate) fn tip(&self) -> String {
+        self.lines.iter().map(|line| line.title.as_str()).collect::<Vec<_>>().join(" · ")
+    }
+}
+
+/// 하단바가 따로 세우던 메모리 경고·디스크 경고 카드·잠자기 상태를 한 묶음으로. 급한 것부터.
+pub(crate) fn alert_summary(sb: &state::StatusbarState, disk: Option<&crate::disk_warning::Card>) -> Option<AlertSummary> {
+    let mut lines = Vec::new();
+    let gb = |b: u64| b as f32 / (1024.0 * 1024.0 * 1024.0);
+    if let Some(m) = sb.mem.filter(|m| m.advice() != crate::sysmem::Advice::Ok) {
+        let advice = m.advice();
+        lines.push(AlertLine {
+            kind: AlertKind::Memory,
+            title: advice.headline().to_string(),
+            detail: format!("{} · {:.1}G / {:.0}G", m.extra_reason().unwrap_or_else(|| m.detail()), gb(m.wired), gb(m.total)),
+            danger: advice.is_danger(),
+        });
+    } else if let Some(a) = sb.usage_outside.iter().filter(|a| a.is_hog()).max_by(|a, b| a.cpu.total_cmp(&b.cpu)) {
+        lines.push(AlertLine {
+            kind: AlertKind::Memory,
+            title: format!("{} CPU {:.0}%", crate::input::short_app_name(&a.name), a.cpu),
+            detail: "계속 코어를 쓰고 있어요".into(),
+            danger: true,
+        });
+    }
+    if let Some(card) = disk {
+        lines.push(AlertLine { kind: AlertKind::Disk, title: card.title.clone(), detail: card.detail.clone(), danger: card.critical });
+    }
+    #[cfg(target_os = "macos")]
+    {
+        use crate::lid_away::Glance;
+        let glance = crate::lid_away::glance();
+        if matches!(glance, Glance::Awake | Glance::NeedsSetup) {
+            lines.push(AlertLine {
+                kind: AlertKind::Sleep,
+                title: glance.label().to_string(),
+                detail: crate::lid_away::status_line().unwrap_or_default().to_string(),
+                danger: false,
+            });
+        }
+    }
+    (!lines.is_empty()).then_some(AlertSummary { lines })
+}
+
+/// 사용량 고리 그림 이름 — 바깥 고리는 흐리게, 찬 몫은 12시부터 시계 방향 호. 5% 눈금.
+pub(crate) fn usage_ring_name(pct: f32) -> String {
+    format!("usage-ring-{}", ((pct.clamp(0.0, 100.0) / 5.0).round() as usize).min(RING_STEPS))
+}
+
+const RING_STEPS: usize = 20;
+
+static RINGS: std::sync::LazyLock<Vec<(String, String)>> = std::sync::LazyLock::new(|| {
+    (0..=RING_STEPS).map(|step| (format!("usage-ring-{step}"), ring_svg(step))).collect()
+});
+
+fn ring_svg(step: usize) -> String {
+    let p = step as f32 / RING_STEPS as f32;
+    let r = 8.5;
+    let arc = if step >= RING_STEPS {
+        format!(r##"<circle cx="12" cy="12" r="{r}" fill="none" stroke="#fff" stroke-width="3"/>"##)
+    } else if step == 0 {
+        String::new()
+    } else {
+        let a = std::f32::consts::TAU * p;
+        let (x, y) = (12.0 + r * a.sin(), 12.0 - r * a.cos());
+        let large = u8::from(p > 0.5);
+        format!(r##"<path d="M12 {:.2} A{r} {r} 0 {large} 1 {x:.2} {y:.2}" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round"/>"##, 12.0 - r)
+    };
+    format!(r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="{r}" fill="none" stroke="#fff" stroke-opacity="0.28" stroke-width="3"/>{arc}</svg>"##)
+}
+
+/// `GpuRenderer::queue_icon` 이 이름으로 찾는 고리 그림.
+pub(crate) fn ring_svg_named(name: &str) -> Option<&'static str> {
+    if !name.starts_with("usage-ring-") {
+        return None;
+    }
+    RINGS.iter().find(|(n, _)| n == name).map(|(_, svg)| svg.as_str())
 }
 
 /// 펼친 클립의 내용 — 비밀은 가린다.
@@ -1844,6 +1952,16 @@ impl crate::App {
                 self.statusbar.popover = None;
                 self.request_settings_window(Some(crate::SettingsCat::Machines));
             }
+            state::StatusbarHit::OpenDiskBiggest => {
+                self.statusbar.popover = None;
+                self.open_disk_biggest();
+            }
+            state::StatusbarHit::OpenUsage => {
+                if let Some((_, anchor)) = self.statusbar.popover {
+                    self.statusbar.popover = None;
+                    self.toggle_statusbar_popover(state::StatusbarPopover::Usage, anchor);
+                }
+            }
             state::StatusbarHit::PickClip(id) => {
                 self.statusbar.clip_expanded = if self.statusbar.clip_expanded == Some(id) { None } else { Some(id) };
                 self.statusbar.clip_menu = None;
@@ -1946,5 +2064,36 @@ impl crate::App {
             }
         }
         self.chrome_dirty = true;
+    }
+}
+
+#[cfg(test)]
+mod tray_tests {
+    use super::*;
+
+    #[test]
+    fn usage_rings_cover_every_step_and_rasterize() {
+        assert_eq!(usage_ring_name(-3.0), "usage-ring-0");
+        assert_eq!(usage_ring_name(42.0), "usage-ring-8");
+        assert_eq!(usage_ring_name(140.0), format!("usage-ring-{RING_STEPS}"));
+        for step in 0..=RING_STEPS {
+            let svg = ring_svg_named(&format!("usage-ring-{step}")).expect("frame");
+            let px = crate::gpu::GpuRenderer::rasterize_icon(svg, 32).expect("raster");
+            assert!(px.chunks_exact(4).any(|p| p[3] > 40), "step {step}");
+        }
+        assert!(ring_svg_named("update-fill-3").is_none());
+    }
+
+    #[test]
+    fn alerts_are_quiet_when_nothing_is_wrong() {
+        let sb = state::StatusbarState::default();
+        let none = alert_summary(&sb, None);
+        #[cfg(not(target_os = "macos"))]
+        assert!(none.is_none());
+        let disk = crate::disk_warning::Card { title: "디스크 5GB 남음".into(), detail: "큰 곳".into(), critical: true, clickable: true, tip: String::new() };
+        let some = alert_summary(&sb, Some(&disk)).expect("disk");
+        assert!(some.lines.iter().any(|line| line.kind == AlertKind::Disk && line.danger));
+        assert_eq!(some.tone(), theme::danger());
+        let _ = none;
     }
 }

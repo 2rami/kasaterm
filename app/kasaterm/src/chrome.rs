@@ -1629,9 +1629,9 @@ impl App {
         if self.lite {
             return None;
         }
-        #[cfg(target_os = "macos")]
-        if let Some(rect) = self.mac_toolbar_rect(crate::macos_ui::toolbar::Item::Info) {
-            return Some(rect);
+        // 맥의 칸 머리가 띠에 앉는 배치에서는 초점 칸 머리 단추 무리 끝에 있다(`InfoColumn`).
+        if crate::rex_band() {
+            return None;
         }
         let win_w = self.window.as_ref().map(|win| {
             let scale = self.effective_scale();
@@ -1647,11 +1647,8 @@ impl App {
         Some(sidebar_button_rect(win_w, panel_w, reserved, true))
     }
 
+    /// 띠 오른쪽 끝의 설정 톱니. 칸 머리가 띠에 앉는 맥 배치에서는 사이드바 맨 아래 줄로 갔다(`SidebarTray::gear`).
     pub(crate) fn settings_title_rect(&self) -> Option<(f32, f32, f32, f32)> {
-        #[cfg(target_os = "macos")]
-        if let Some(rect) = self.mac_toolbar_rect(crate::macos_ui::toolbar::Item::Settings).filter(|_| !self.lite) {
-            return Some(rect);
-        }
         self.git_col_toggle_rect()
             .map(|(x, y, w, h)| (x - w - crate::native_controls::TOOLBAR_GAP, y, w, h))
     }
@@ -1822,7 +1819,8 @@ impl App {
     /// 말아야 하는데 그리기로 한 이상, 높이는 어느 방에서나 같아야 한다.
     pub(crate) fn status_h(&self) -> f32 {
         // lite 는 창 하단 상태줄이 없다 — 그 줄이 있던 만큼 셀이 돌아온다.
-        if self.lite {
+        // 맥 본창의 세로 사이드바 배치는 그 안의 것을 사이드바 맨 아래 줄 아이콘으로 옮겼다(`tray_icons`).
+        if self.lite || self.tray_icons() {
             return 0.0;
         }
         self.set_status_h
@@ -2074,6 +2072,7 @@ impl App {
             | ActionKind::WebForward
             | ActionKind::WebReload
             | ActionKind::WebOpenExternal
+            | ActionKind::InfoColumn
             | ActionKind::WebAddress
             | ActionKind::HandleMenu => {}
         }
@@ -2362,7 +2361,7 @@ impl App {
         self.status_h()
     }
 
-    /// 사이드바 하단에 붙박인 트레이 — 기기 추가(`+`). 세로 사이드바가 없으면 `None`.
+    /// 사이드바 하단에 붙박인 트레이 — 설정·상태 아이콘·기기 추가. 세로 사이드바가 없으면 `None`.
     ///
     /// 원래는 세션 목록 *뒤에* 붙어 있었다. 그러면 세션이 늘 때마다 아래로 밀려서,
     /// 늘 같은 버튼을 누르는데 자리가 매번 달라진다. 트레이는 목록 길이와 무관하게
@@ -2375,7 +2374,37 @@ impl App {
         // 오지 않는다 — 상태줄을 직접 빼야 트레이가 그 밑에 깔리지 않는다.
         let bottom_h = self.status_h();
         let line_y = (win_h - bottom_h - SIDEBAR_TRAY_H).max(title_h());
-        Some(sidebar_tray_layout(line_y, self.tab_strip_w(), self.disk_card_h()))
+        Some(sidebar_tray_layout(line_y, self.tab_strip_w(), self.disk_card_h(), self.tray_icons()))
+    }
+
+    /// 사이드바 맨 아래 줄 아이콘 누름 — 상태줄 칩과 같은 팝오버를 연다. 사용량 고리·업데이트는 계정 메뉴·새 판 판이
+    /// 먼저 받으므로 여기 없다. 사이드바가 칸을 통째로 삼키기 전에 부른다.
+    pub(crate) fn tray_icon_click(&mut self, cx: f32, cy: f32) -> bool {
+        if !self.tray_icons() {
+            return false;
+        }
+        let bar = &self.statusbar;
+        let hit = [
+            (bar.alerts_rect, crate::state::StatusbarPopover::Alerts),
+            (bar.notes_rect, crate::state::StatusbarPopover::Notes),
+            (bar.port_rect, crate::state::StatusbarPopover::Ports),
+            (bar.schedule_rect, crate::state::StatusbarPopover::Schedules),
+            (bar.clip_rect, crate::state::StatusbarPopover::Clipboard),
+            (bar.link_rect, crate::state::StatusbarPopover::Link),
+            (bar.chrome_rect, crate::state::StatusbarPopover::Chrome),
+            (bar.tunnel_rect, crate::state::StatusbarPopover::Tunnel),
+        ]
+        .into_iter()
+        .find_map(|(rect, kind)| rect.filter(|r| cx >= r.0 && cx < r.0 + r.2 && cy >= r.1 && cy < r.1 + r.3).map(|r| (kind, r)));
+        let Some((kind, rect)) = hit else { return false };
+        self.toggle_statusbar_popover(kind, rect);
+        true
+    }
+
+    /// 하단 상태줄의 것을 사이드바 맨 아래 줄 아이콘으로 모으는 배치 — 맥 본창의 세로 사이드바.
+    /// Windows 와 lite, 위에 탭을 둔 배치는 상태줄이 그대로다.
+    pub(crate) fn tray_icons(&self) -> bool {
+        cfg!(target_os = "macos") && !self.lite && !self.tabs_on_top
     }
     /// 사이드바 토글 버튼 rect(논리 px).
     ///
@@ -2384,9 +2413,10 @@ impl App {
     /// 판 위에 있어야 무엇을 닫는지가 자리로 설명된다. 사이드바를 좁게 끌면
     /// 신호등을 침범하니 거기서 멈춘다.
     pub(crate) fn sidebar_toggle_rect(&self) -> (f32, f32, f32, f32) {
-        #[cfg(target_os = "macos")]
-        if let Some(rect) = self.mac_toolbar_rect(crate::macos_ui::toolbar::Item::Sidebar) {
-            return rect;
+        // 맥은 Rex 처럼 신호등 오른쪽에 붙박는다 — 사이드바를 접어도 같은 자리라, 여는 단추를 찾지 않아도 된다.
+        if cfg!(target_os = "macos") {
+            let size = crate::native_controls::TOOLBAR_SIZE;
+            return (TRAFFIC_LIGHT_WIDTH + 10.0, (title_h() - size) / 2.0, size, size);
         }
         #[cfg(not(windows))]
         let home = TRAFFIC_LIGHT_WIDTH + 6.0;
@@ -2399,10 +2429,6 @@ impl App {
     }
     /// 두 단추가 패널 경계를 사이에 두면 서로 다른 조작 묶음처럼 보인다.
     pub(crate) fn file_tree_toggle_rect(&self) -> (f32, f32, f32, f32) {
-        #[cfg(target_os = "macos")]
-        if let Some(rect) = self.mac_toolbar_rect(crate::macos_ui::toolbar::Item::FileTree) {
-            return rect;
-        }
         let (sx, sy, sw, sh) = self.sidebar_toggle_rect();
         if self.tabs_on_top {
             return (sx, sy, sw, sh);
@@ -4338,24 +4364,50 @@ fn set_dock_badge(_count: usize) {}
 pub(crate) fn ensure_notification_authorization() {}
 
 
-// 트레이에는 기기 추가 하나만 남았다 — 보드 단추와 그 판은 나쵸 독립 앱으로 갔다.
+/// 사이드바 맨 아래 줄. 맥 본창은 왼쪽 끝 설정 톱니, 오른쪽 끝 기기 추가 아이콘, 그 사이에 예전 하단 상태줄의
+/// 아이콘이 선다(`render::status_bar::paint_tray`). 그 밖은 줄을 다 쓰는 기기 추가 단추와 그 위 디스크 경고 카드다.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct SidebarTray {
     pub(crate) line_y: f32,
+    pub(crate) gear: Option<(f32, f32, f32, f32)>,
     pub(crate) plus: (f32, f32, f32, f32),
-    /// 디스크 경고 카드 — 트레이 선 바로 위. 경고가 없거나 창이 너무 낮으면 없다.
+    /// 디스크 경고 카드 — 트레이 선 바로 위. 경고가 없거나 창이 너무 낮으면, 그리고 아이콘 줄에서는 없다.
     pub(crate) disk: Option<(f32, f32, f32, f32)>,
 }
 
-pub(crate) fn sidebar_tray_layout(line_y: f32, strip: f32, disk_h: f32) -> SidebarTray {
+impl SidebarTray {
+    /// 톱니와 기기 추가 사이, 상태 아이콘이 늘어설 가로 구간 `(왼쪽, 오른쪽)`.
+    pub(crate) fn icons_span(&self) -> Option<(f32, f32)> {
+        let gear = self.gear?;
+        Some((gear.0 + gear.2 + TRAY_GROUP_GAP, self.plus.0 - TRAY_GROUP_GAP))
+    }
+}
+
+/// 사이드바 맨 아래 줄 아이콘 한 칸(누름 자리)과 그 사이.
+pub(crate) const TRAY_ICON: f32 = 24.0;
+pub(crate) const TRAY_GAP: f32 = 2.0;
+const TRAY_GROUP_GAP: f32 = 6.0;
+
+pub(crate) fn sidebar_tray_layout(line_y: f32, strip: f32, disk_h: f32, icons: bool) -> SidebarTray {
     let strip = strip.max(0.0);
+    if icons {
+        let inset = SIDEBAR_TAB_INSET.min(strip * 0.1);
+        let size = TRAY_ICON.min((strip - inset * 2.0).max(0.0) / 2.0);
+        let y = line_y + (SIDEBAR_TRAY_H - size) / 2.0;
+        return SidebarTray {
+            line_y,
+            gear: Some((inset, y, size, size)),
+            plus: ((strip - inset - size).max(inset), y, size, size),
+            disk: None,
+        };
+    }
     let inset = (SIDEBAR_TAB_INSET + 4.0).min(strip * 0.1);
     let available = (strip - inset * 2.0).max(0.0);
     let h = 28.0_f32.min(available);
     let y = line_y + (SIDEBAR_TRAY_H - h) / 2.0;
     let disk = (disk_h > 0.0 && line_y - disk_h >= title_h() + SIDEBAR_TAB_H && available >= 64.0)
         .then_some((inset, line_y - disk_h + 6.0, available, disk_h - 12.0));
-    SidebarTray { line_y, plus: (inset, y, available, h), disk }
+    SidebarTray { line_y, gear: None, plus: (inset, y, available, h), disk }
 }
 
 #[cfg(test)]
@@ -4365,21 +4417,38 @@ mod sidebar_tray_tests {
     #[test]
     fn device_button_fills_the_tray_even_in_a_narrow_sidebar() {
         for width in [0.0, 32.0, 64.0, SIDEBAR_W_AUTO_MIN, 160.0, SIDEBAR_W, 380.0] {
-            let tray = sidebar_tray_layout(500.0, width, 0.0);
+            let tray = sidebar_tray_layout(500.0, width, 0.0, false);
             let (x, _, w, h) = tray.plus;
             assert!(x >= 0.0 && w >= 0.0 && h <= 28.0);
             assert!(x + w <= width + 0.01);
-            assert!(tray.disk.is_none());
+            assert!(tray.disk.is_none() && tray.gear.is_none());
         }
     }
 
     #[test]
     fn disk_card_sits_above_the_tray_line_inside_the_strip() {
-        let tray = sidebar_tray_layout(500.0, SIDEBAR_W, crate::disk_warning::CARD_H);
+        let tray = sidebar_tray_layout(500.0, SIDEBAR_W, crate::disk_warning::CARD_H, false);
         let (x, y, w, h) = tray.disk.expect("card");
         assert!(y + h <= tray.line_y - 5.0 && y >= tray.line_y - crate::disk_warning::CARD_H);
         assert_eq!((x, w), (tray.plus.0, tray.plus.2));
-        assert!(sidebar_tray_layout(title_h() + 20.0, SIDEBAR_W, crate::disk_warning::CARD_H).disk.is_none());
+        assert!(sidebar_tray_layout(title_h() + 20.0, SIDEBAR_W, crate::disk_warning::CARD_H, false).disk.is_none());
+    }
+
+    /// 아이콘 줄: 톱니는 왼쪽 끝, 기기 추가는 오른쪽 끝, 디스크 경고는 카드 대신 경고 묶음 아이콘이 맡는다.
+    #[test]
+    fn icon_tray_puts_gear_left_and_device_button_right() {
+        for width in [0.0, 32.0, 64.0, SIDEBAR_W_AUTO_MIN, 160.0, SIDEBAR_W, 380.0] {
+            let tray = sidebar_tray_layout(500.0, width, crate::disk_warning::CARD_H, true);
+            let gear = tray.gear.expect("gear");
+            for (x, y, w, h) in [gear, tray.plus] {
+                assert!(x >= 0.0 && x + w <= width.max(TRAY_ICON) + 0.01);
+                assert!(y >= tray.line_y && y + h <= tray.line_y + SIDEBAR_TRAY_H);
+            }
+            assert!(gear.0 + gear.2 <= tray.plus.0 + 0.01);
+            assert!(tray.disk.is_none());
+        }
+        let (left, right) = sidebar_tray_layout(500.0, SIDEBAR_W, 0.0, true).icons_span().unwrap();
+        assert!(right - left >= 6.0 * TRAY_ICON, "기본 폭에서 상태 아이콘 여섯은 들어간다");
     }
 }
 

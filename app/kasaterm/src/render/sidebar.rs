@@ -1060,6 +1060,7 @@ pub(super) fn paint_edges(g: &mut gpu::GpuRenderer, s: &Strip, e: &Edges<'_>) {
     } = *e;
     // Device creation lives below the shared device list; each device header owns room creation.
     let (px, py, pw, ph) = sb_plus;
+    let icon_only = sidebar_tray.is_some_and(|tray| tray.gear.is_some());
     let plus_hover = sb_cursor.0 >= px
         && sb_cursor.0 <= px + pw
         && sb_cursor.1 >= py
@@ -1069,7 +1070,7 @@ pub(super) fn paint_edges(g: &mut gpu::GpuRenderer, s: &Strip, e: &Edges<'_>) {
     }
     let label = if Density::sidebar(tab_strip_w).is_wide() { "기기 추가 · 다른 컴퓨터 연결" } else { "기기 추가" };
     let label_w = g.measure_chrome_text(label, 11.5, false);
-    let show_label = pw >= label_w + theme::ICON_SIZE + 24.0;
+    let show_label = !icon_only && pw >= label_w + theme::ICON_SIZE + 24.0;
     let total_w = theme::ICON_SIZE + if show_label { 8.0 + label_w } else { 0.0 };
     let left = px + (pw - total_w) / 2.0;
     g.queue_icon("monitor", left, py + (ph - theme::ICON_SIZE) / 2.0,
@@ -1184,6 +1185,9 @@ pub(super) fn paint_edges(g: &mut gpu::GpuRenderer, s: &Strip, e: &Edges<'_>) {
                 crate::disk_warning::paint_card(g, rect, card, sb_cursor);
             }
             let line_y = tray.line_y;
+            if icon_only {
+                return;
+            }
             g.rect(
                 SIDEBAR_TAB_INSET,
                 line_y,

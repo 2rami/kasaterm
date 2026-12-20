@@ -137,13 +137,9 @@ pub(super) fn paint(g: &mut gpu::GpuRenderer, chips: Chips<'_>, f: &Frame<'_>) {
         if status_prefs.visible("devices") {
             // 한 칸에 요약만 — 이름은 팝오버가 말한다.
             // 새 판이 오가는 중이면 점 자리에 설정·카드와 같은 동그라미가 돌거나 찬다.
-            let stage = crate::update_card::current();
-            let busy_badge = stage.as_ref()
-                .map(|stage| crate::update_card::content(stage, &crate::update_card::Facts::default()).badge)
-                .filter(|badge| matches!(badge, crate::update_card::Badge::Spin | crate::update_card::Badge::Fill(_)));
-            let waiting = busy_badge.is_some() || crate::install_pending()
-                || matches!(crate::version::state(), crate::version::Check::Newer(_))
-                || matches!(stage, Some(crate::update_card::Stage::Found { .. } | crate::update_card::Stage::Ready { .. } | crate::update_card::Stage::RestartPending { .. }));
+            let update = update_waiting();
+            let busy_badge = update.flatten();
+            let waiting = update.is_some();
             let offline = links.iter().filter(|link| !link.online()).count();
             let mismatch = !crate::statusbar_config::mismatched_machines().is_empty();
             let text = if compact_tools { String::new() } else if waiting { "업데이트".into() }
@@ -768,4 +764,286 @@ pub(super) fn paint(g: &mut gpu::GpuRenderer, chips: Chips<'_>, f: &Frame<'_>) {
     crate::layer::with(g, crate::layer::Layer::Popup, |g| {
         crate::statusbar::paint_popover(g, bar, f.info_view, f.cursor, win_w, win_h)
     });
+}
+
+/// 새 판을 기다리거나 받는 중이면 `Some` — 안의 값은 받는 중일 때 도는·차는 배지. 상태줄 기기 칩과 사이드바 아래 줄이 같이 쓴다.
+fn update_waiting() -> Option<Option<crate::update_card::Badge>> {
+    use crate::update_card::{Badge, Stage};
+    let stage = crate::update_card::current();
+    let busy = stage.as_ref()
+        .map(|stage| crate::update_card::content(stage, &crate::update_card::Facts::default()).badge)
+        .filter(|badge| matches!(badge, Badge::Spin | Badge::Fill(_)));
+    let waiting = busy.is_some() || crate::install_pending()
+        || matches!(crate::version::state(), crate::version::Check::Newer(_))
+        || matches!(stage, Some(Stage::Found { .. } | Stage::Ready { .. } | Stage::RestartPending { .. }));
+    waiting.then_some(busy)
+}
+
+/// 사이드바 맨 아래 줄 한 칸. 순서가 곧 왼쪽부터의 자리다 — 앞 여섯은 톱니 쪽, 뒤 넷은 기기 추가 쪽에 붙는다.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum TrayCell {
+    Usage,
+    Alerts,
+    Notes,
+    Ports,
+    Schedules,
+    Clipboard,
+    Update,
+    Devices,
+    Browser,
+    Mobile,
+}
+
+impl TrayCell {
+    fn right(self) -> bool {
+        matches!(self, Self::Update | Self::Devices | Self::Browser | Self::Mobile)
+    }
+
+    /// 자리가 모자라면 낮은 것부터 뺀다. 한도와 경고는 늘 보이는 것이 이 줄의 까닭이다.
+    fn priority(self) -> u8 {
+        match self {
+            Self::Usage => 10,
+            Self::Alerts => 9,
+            Self::Update | Self::Devices => 8,
+            Self::Mobile => 7,
+            Self::Notes => 6,
+            Self::Ports => 4,
+            Self::Browser => 3,
+            Self::Schedules => 2,
+            Self::Clipboard => 1,
+        }
+    }
+}
+
+/// 사용량 고리 한 개의 지름과 두 고리 칸의 폭.
+const RING: f32 = 14.0;
+const USAGE_W: f32 = 2.0 * RING + 3.0 + 8.0;
+
+/// 보일 칸을 우선순위로 고르고 `(왼쪽, 오른쪽)` 구간에 놓는다. 왼쪽 무리는 왼쪽 끝부터, 오른쪽 무리는 오른쪽 끝부터.
+fn tray_cells(want: &[TrayCell], (left, right): (f32, f32), size: f32) -> Vec<(TrayCell, f32, f32)> {
+    let width = |cell: TrayCell| if cell == TrayCell::Usage { USAGE_W } else { size };
+    let mut by_priority = want.to_vec();
+    by_priority.sort_by_key(|cell| std::cmp::Reverse(cell.priority()));
+    let mut room = right - left + crate::chrome::TRAY_GAP;
+    let kept: Vec<TrayCell> = by_priority.into_iter().filter(|cell| {
+        let need = width(*cell) + crate::chrome::TRAY_GAP;
+        let fits = need <= room;
+        if fits { room -= need; }
+        fits
+    }).collect();
+    let mut out = Vec::new();
+    let mut x = left;
+    for cell in want.iter().copied().filter(|cell| !cell.right() && kept.contains(cell)) {
+        out.push((cell, x, width(cell)));
+        x += width(cell) + crate::chrome::TRAY_GAP;
+    }
+    let mut x = right;
+    for cell in want.iter().rev().copied().filter(|cell| cell.right() && kept.contains(cell)) {
+        x -= width(cell);
+        out.push((cell, x, width(cell)));
+        x -= crate::chrome::TRAY_GAP;
+    }
+    out
+}
+
+/// 맥 본창 사이드바 맨 아래 줄 — 하단 상태줄의 것을 작은 아이콘으로. 누름 자리는 상태줄 칩과 같은 칸에 적어 같은 팝오버가
+/// 열린다(사용량 고리는 계정 메뉴). 글로 된 툴팁은 돌려주어 렌더의 호버 글 자리에서 띄운다.
+pub(super) fn paint_tray(
+    g: &mut gpu::GpuRenderer,
+    chips: Chips<'_>,
+    f: &Frame<'_>,
+    tray: Option<&crate::chrome::SidebarTray>,
+    alert: Option<&crate::statusbar::AlertSummary>,
+    settings_open: bool,
+) -> Option<(f32, f32, String)> {
+    let Chips { bar, account_rect, version_rect } = chips;
+    for rect in [
+        &mut bar.tunnel_rect, &mut bar.link_rect, &mut bar.chrome_rect, &mut bar.res_rect, &mut bar.port_rect,
+        &mut bar.schedule_rect, &mut bar.clip_rect, &mut bar.notes_rect, &mut bar.sleep_rect, &mut bar.usage_rect,
+        &mut bar.alerts_rect, account_rect, version_rect,
+    ] {
+        *rect = None;
+    }
+    let tray = tray?;
+    let (gear, span) = (tray.gear?, tray.icons_span()?);
+    let cursor = f.cursor;
+    crate::native_controls::toolbar_button(g, gear, cursor, "settings-2", settings_open);
+    g.icon_tip(gear, Tip::shortcut("설정 열기", Shortcut::Settings));
+
+    let prefs = f.prefs;
+    let badges = accounts::badges(f);
+    let rings = accounts::rings(&badges);
+    let notes = crate::statusbar::notes::count();
+    let schedules = f.info_view.schedules.iter().filter(|s| s.enabled).count();
+    let clips = !crate::clipboard::history().is_empty();
+    let update = update_waiting();
+    let want: Vec<TrayCell> = [
+        (TrayCell::Usage, rings.is_some()),
+        (TrayCell::Alerts, alert.is_some()),
+        (TrayCell::Notes, prefs.visible("notes")),
+        (TrayCell::Ports, prefs.visible("ports")),
+        (TrayCell::Schedules, prefs.visible("schedules") && schedules > 0),
+        (TrayCell::Clipboard, prefs.visible("clipboard") && clips),
+        (TrayCell::Update, update.is_some()),
+        (TrayCell::Devices, prefs.visible("devices")),
+        (TrayCell::Browser, prefs.visible("tunnel")),
+        (TrayCell::Mobile, prefs.visible("tunnel")),
+    ]
+    .into_iter()
+    .filter_map(|(cell, on)| on.then_some(cell))
+    .collect();
+
+    // 상태 아이콘은 톱니·기기 추가보다 2px 좁게 — 기본 폭 240 에서 포트까지 들어간다.
+    let (y, size) = (gear.1 + 1.0, (gear.3 - 2.0).max(0.0));
+    let mut tip = None;
+    let popover_is = |kind| matches!(bar.popover, Some((k, _)) if k == kind);
+    for (cell, x, w) in tray_cells(&want, span, size) {
+        let r = (x, y, w, size);
+        let hover = cursor.0 >= r.0 && cursor.0 < r.0 + r.2 && cursor.1 >= r.1 && cursor.1 < r.1 + r.3;
+        let open = match cell {
+            TrayCell::Usage => false,
+            TrayCell::Alerts => popover_is(state::StatusbarPopover::Alerts),
+            TrayCell::Notes => popover_is(state::StatusbarPopover::Notes),
+            TrayCell::Ports => popover_is(state::StatusbarPopover::Ports),
+            TrayCell::Schedules => popover_is(state::StatusbarPopover::Schedules),
+            TrayCell::Clipboard => popover_is(state::StatusbarPopover::Clipboard),
+            TrayCell::Update => popover_is(state::StatusbarPopover::Build),
+            TrayCell::Devices => popover_is(state::StatusbarPopover::Link),
+            TrayCell::Browser => popover_is(state::StatusbarPopover::Chrome),
+            TrayCell::Mobile => popover_is(state::StatusbarPopover::Tunnel),
+        };
+        if hover || open {
+            g.round_rect_fill(r.0, r.1, r.2, r.3, theme::radius_sm(),
+                if hover { theme::surface_hover() } else { theme::surface_active() });
+        }
+        g.hover_pointer |= hover;
+        let ink = if hover || open { theme::text() } else { theme::text_dim() };
+        let isz = theme::ICON_SIZE;
+        let (ix, iy) = (r.0 + (r.2 - isz) / 2.0, r.1 + (r.3 - isz) / 2.0);
+        let dot = |g: &mut gpu::GpuRenderer, color| circle_rect(g, r.0 + r.2 - 8.0, r.1 + 3.0, 5.0, color);
+        let words: String = match cell {
+            TrayCell::Usage => {
+                let Some(rings) = rings.as_ref() else { continue };
+                for (i, pct) in rings.values.iter().enumerate() {
+                    let color = match pct {
+                        Some(p) if !rings.muted => usage_pct_color(*p),
+                        _ => theme::text_mute(),
+                    };
+                    let name = crate::statusbar::usage_ring_name(pct.unwrap_or(0.0));
+                    g.queue_icon(&name, r.0 + 4.0 + i as f32 * (RING + 3.0), r.1 + (r.3 - RING) / 2.0, RING, color);
+                }
+                if rings.alert {
+                    dot(g, theme::danger());
+                }
+                *account_rect = Some(r);
+                bar.usage_rect = Some(r);
+                rings.tip.clone()
+            }
+            TrayCell::Alerts => {
+                let Some(alert) = alert else { continue };
+                g.queue_icon("triangle-alert", ix, iy, isz, ink);
+                dot(g, alert.tone());
+                bar.alerts_rect = Some(r);
+                alert.tip()
+            }
+            TrayCell::Notes => {
+                g.queue_icon("bell", ix, iy, isz, ink);
+                if notes > 0 {
+                    dot(g, theme::attention());
+                }
+                bar.notes_rect = Some(r);
+                if notes > 0 { format!("알림 {notes}개") } else { "알림".into() }
+            }
+            TrayCell::Ports => {
+                g.queue_icon("plug", ix, iy, isz, ink);
+                bar.port_rect = Some(r);
+                format!("열린 포트 {}개", f.info_view.ports.len())
+            }
+            TrayCell::Schedules => {
+                g.queue_icon("rotate-cw", ix, iy, isz, ink);
+                bar.schedule_rect = Some(r);
+                format!("켜진 예약 {schedules}개")
+            }
+            TrayCell::Clipboard => {
+                g.queue_icon("clipboard", ix, iy, isz, ink);
+                bar.clip_rect = Some(r);
+                "최근 복사".into()
+            }
+            TrayCell::Update => {
+                match update.flatten() {
+                    Some(badge) => crate::update_card::paint_glyph(g, (ix, iy), isz, badge, ink, std::time::Instant::now()),
+                    None => g.queue_icon("arrow-down", ix, iy, isz, ink),
+                }
+                dot(g, theme::accent());
+                *version_rect = Some(r);
+                "업데이트".into()
+            }
+            TrayCell::Devices => {
+                let links = crate::machinescol::status_links();
+                let offline = links.iter().filter(|link| !link.online()).count();
+                let mismatch = !crate::statusbar_config::mismatched_machines().is_empty();
+                g.queue_icon("monitor", ix, iy, isz, ink);
+                if offline > 0 || mismatch {
+                    dot(g, theme::attention());
+                }
+                bar.link_rect = Some(r);
+                if offline > 0 { format!("기기 {}대 · {offline}대 끊김", links.len()) }
+                else if mismatch { "기기 · 판이 다른 기기 있음".into() }
+                else if links.is_empty() { "기기".into() } else { format!("기기 {}대", links.len()) }
+            }
+            TrayCell::Browser => {
+                g.queue_icon("globe", ix, iy, isz, ink);
+                if bar.chrome_reach == Some(false) {
+                    dot(g, theme::attention());
+                }
+                bar.chrome_rect = Some(r);
+                let machine = if bar.chrome_machine.is_empty() {
+                    pane_identity::local_device_name().unwrap_or_else(|| "이 기기".to_string())
+                } else { pane_identity::device_name(&bar.chrome_machine) };
+                format!("브라우저 기기 · {machine}")
+            }
+            TrayCell::Mobile => {
+                g.queue_icon("smartphone", ix, iy, isz, ink);
+                let on = bar.tunnel_on == Some(true);
+                if on {
+                    dot(g, theme::success());
+                }
+                bar.tunnel_rect = Some(r);
+                if on { "모바일 · 원격 접속 열림".into() } else { "모바일 · 원격 접속 닫힘".into() }
+            }
+        };
+        if hover {
+            tip = Some((r.0, r.1, words));
+        }
+    }
+    crate::layer::with(g, crate::layer::Layer::Popup, |g| {
+        crate::statusbar::paint_popover(g, bar, f.info_view, f.cursor, f.viewport.0, f.viewport.1)
+    });
+    tip
+}
+
+#[cfg(test)]
+mod tray_tests {
+    use super::*;
+
+    #[test]
+    fn tray_keeps_limits_and_alerts_first_and_pins_device_cells_right() {
+        let all = [
+            TrayCell::Usage, TrayCell::Alerts, TrayCell::Notes, TrayCell::Ports, TrayCell::Schedules,
+            TrayCell::Clipboard, TrayCell::Update, TrayCell::Devices, TrayCell::Browser, TrayCell::Mobile,
+        ];
+        let placed = tray_cells(&all, (38.0, 202.0), 24.0);
+        let kinds: Vec<_> = placed.iter().map(|(cell, ..)| *cell).collect();
+        assert!(kinds.contains(&TrayCell::Usage) && kinds.contains(&TrayCell::Alerts));
+        assert!(!kinds.contains(&TrayCell::Clipboard), "좁으면 우선순위 낮은 것부터 뺀다");
+        for (_, x, w) in &placed {
+            assert!(*x >= 38.0 - 0.01 && x + w <= 202.0 + 0.01);
+        }
+        let mut spans: Vec<_> = placed.iter().map(|(_, x, w)| (*x, x + w)).collect();
+        spans.sort_by(|a, b| a.0.total_cmp(&b.0));
+        assert!(spans.windows(2).all(|p| p[0].1 <= p[1].0 + 0.01), "겹치지 않는다");
+        let mobile = placed.iter().find(|(cell, ..)| *cell == TrayCell::Mobile).unwrap();
+        assert!((mobile.1 + mobile.2 - 202.0).abs() < 0.01, "모바일은 기기 추가 옆 끝");
+        assert!(tray_cells(&all, (38.0, 30.0), 24.0).is_empty());
+    }
 }

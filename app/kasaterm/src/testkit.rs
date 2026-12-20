@@ -9593,6 +9593,9 @@ impl App {
                 w if w.starts_with("sleep") => {
                     (crate::state::StatusbarPopover::Sleep, self.statusbar.sleep_rect)
                 }
+                w if w.starts_with("alerts") => {
+                    (crate::state::StatusbarPopover::Alerts, self.statusbar.alerts_rect)
+                }
                 _ => (crate::state::StatusbarPopover::Ports, self.statusbar.port_rect),
             };
             match anchor {

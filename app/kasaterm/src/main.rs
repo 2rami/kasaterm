@@ -621,6 +621,39 @@ pub(crate) fn set_title_h(height: f32) -> bool {
     let bits = height.to_bits();
     TITLE_H_BITS.swap(bits, std::sync::atomic::Ordering::Relaxed) != bits
 }
+
+/// 맥 본창에서 맨 윗줄 칸 머리가 제목 띠(신호등 줄)에 앉는 배치인가. 위에 탭을 둔 배치는 그 띠를
+/// 방 탭이 쓰고, lite 는 칸 머리가 없어서 끈다. `sync_mac_toolbar` 만 바꾼다.
+static REX_BAND: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub(crate) fn rex_band() -> bool {
+    REX_BAND.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+#[cfg(target_os = "macos")]
+pub(crate) fn set_rex_band(on: bool) -> bool {
+    REX_BAND.swap(on, std::sync::atomic::Ordering::Relaxed) != on
+}
+
+/// 창 띠로 받는 누름의 아래 끝. 띠에 앉는 배치에서는 맨 윗줄 칸 머리의 아랫변이다 — 띠 높이까지 받으면 그 밑에
+/// 들어온 첫 줄 글자를 누를 때 창이 끌린다.
+pub(crate) fn band_bottom() -> f32 {
+    if rex_band() {
+        pane_top() + theme::PANE_CARD_GAP + PANE_HEADER_HEIGHT
+    } else {
+        title_h()
+    }
+}
+
+/// 칸 영역의 위 끝. 띠에 앉는 배치에서는 맨 윗줄 칸 머리의 가운데가 신호등 가운데와 같은 높이가 되게
+/// 띠 안으로 올린다.
+pub(crate) fn pane_top() -> f32 {
+    if rex_band() {
+        ((title_h() - PANE_HEADER_HEIGHT) / 2.0 - theme::PANE_CARD_GAP).max(0.0)
+    } else {
+        title_h()
+    }
+}
 /// Width of the macOS traffic-light cluster (close/min/zoom) measured
 /// from the window's left edge. Mouse events inside this rectangle are
 /// reserved for the native buttons; our drag handler ignores them so a
@@ -1580,6 +1613,8 @@ enum ActionKind {
     /// 현재 주소를 OS 기본 브라우저로 연다 — 로그인·개발자도구가 필요해지면
     /// 내장 웹뷰에서 갈아탈 탈출구.
     WebOpenExternal,
+    /// 초점 칸 머리 단추 무리 끝의 정보 칼럼 여닫기 — 맥에서 칸 머리가 제목 띠에 앉으면 띠 오른쪽 끝 단추가 없다.
+    InfoColumn,
     /// 웹 pane 헤더의 주소 pill — 클릭하면 인라인 주소 편집(`App.web_addr`)로
     /// 들어간다. Enter 로 그 주소를 연다.
     WebAddress,
@@ -2358,6 +2393,9 @@ struct PaneState {
     /// 이 pane 이 둘 이상으로 나뉜 방의 칸인가 — 기본 헤더 방식(점 세 개)에서 분할한 방의
     /// 칸마다 머리를 세운다. `App::sync_split_headers` 만 쓴다.
     in_split: bool,
+    /// 맨 윗줄 칸이라 머리가 제목 띠에 앉는다(`rex_band`). 머리가 없으면 본문이 신호등 줄로 올라가므로
+    /// 머리 방식·칸별 숨김과 상관없이 늘 세운다. `App::sync_split_headers` 만 쓴다.
+    band_row: bool,
 }
 
 /// 칸마다 고른 머리 설정이 없을 때의 머리 유무. 탭 여럿·웹·문서·이미지의 조작은 어느 방식에서나 머리에 둔다.
@@ -2399,13 +2437,15 @@ impl Default for PaneState {
             dirty: false,
             header_override: None,
             in_split: false,
+            band_row: false,
         }
     }
 }
 
 impl PaneState {
     fn follows_hover_header(&self) -> bool {
-        self.header_override.is_none()
+        !self.band_row
+            && self.header_override.is_none()
             && pane_options::Header::current() == pane_options::Header::Hover
             && !self.needs_controls_header()
     }
@@ -2415,7 +2455,7 @@ impl PaneState {
     }
 
     fn has_header(&self) -> bool {
-        self.header_override.unwrap_or_else(|| {
+        self.band_row || self.header_override.unwrap_or_else(|| {
             header_by_mode(pane_options::Header::current(), self.needs_controls_header(), self.in_split)
         })
     }

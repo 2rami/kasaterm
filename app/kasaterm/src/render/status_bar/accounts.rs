@@ -62,6 +62,36 @@ pub(super) fn badges(f: &Frame<'_>) -> Vec<Badge> {
     }).collect()
 }
 
+/// 사이드바 아래 줄의 고리 둘 — 첫 계정의 5시간·7일 한도와, 모든 계정의 한 줄 요약(툴팁).
+pub(super) struct Rings {
+    pub(super) values: [Option<f32>; 2],
+    /// 로그인 필요·확인 중처럼 값이 아닌 말이 있다 — 고리를 흐리게.
+    pub(super) muted: bool,
+    pub(super) alert: bool,
+    pub(super) tip: String,
+}
+
+pub(super) fn rings(badges: &[Badge]) -> Option<Rings> {
+    let first = badges.first()?;
+    let pick = |want: fn(&str) -> bool| first.windows.iter().find(|(label, _)| want(label)).and_then(|(_, pct)| *pct);
+    let (five, week) = (pick(|label| label.starts_with("5h")), pick(|label| label == "7d"));
+    let values = if five.is_none() && week.is_none() {
+        [first.windows.first().and_then(|w| w.1), first.windows.get(1).and_then(|w| w.1)]
+    } else {
+        [five, week]
+    };
+    let tip = badges.iter().map(|badge| {
+        let mut parts = vec![if badge.provider == "codex" { "Codex".to_string() } else { "Claude".to_string() }];
+        parts.extend(badge.windows.iter().map(|(label, pct)| usage_text(label, *pct, badge.stale)));
+        let value = if badge.note.is_empty() { badge.name.as_str() } else { badge.note };
+        if !value.is_empty() {
+            parts.push(value.to_string());
+        }
+        parts.join(" · ")
+    }).collect::<Vec<_>>().join("\n");
+    Some(Rings { values, muted: !first.note.is_empty(), alert: first.note == "로그인 필요", tip })
+}
+
 pub(super) fn budget(width: f32, tools: usize, providers: usize) -> f32 {
     if providers == 0 { return 0.0; }
     let room = (width - 24.0 - tools as f32 * 22.0).max(0.0);

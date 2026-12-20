@@ -179,6 +179,15 @@ fn split_leaves<'a>(trees: impl Iterator<Item = &'a kasa_pty::PtyLayout>) -> Has
         .collect()
 }
 
+/// 방마다 맨 윗줄에 닿은 칸 — 머리가 제목 띠에 앉는다.
+fn band_leaves<'a>(trees: impl Iterator<Item = &'a kasa_pty::PtyLayout>, grid: (u16, u16)) -> HashSet<String> {
+    trees
+        .flat_map(|tree| tree.leaf_rects(grid.0, grid.1))
+        .filter(|(_, _, y, _, _)| *y == 0)
+        .map(|(id, ..)| id)
+        .collect()
+}
+
 #[cfg(test)]
 mod split_header_tests {
     use kasa_pty::{PtyLayout, SplitDir};
@@ -190,6 +199,16 @@ mod split_header_tests {
         assert!(split.split_leaf("%1", SplitDir::Vertical, "%2".into()));
         let marked = super::split_leaves([&lone, &split].into_iter());
         let mut ids: Vec<_> = marked.into_iter().collect();
+        ids.sort();
+        assert_eq!(ids, ["%1", "%2"]);
+    }
+
+    #[test]
+    fn only_panes_touching_the_top_sit_in_the_title_band() {
+        let mut tree = PtyLayout::single("%1");
+        assert!(tree.split_leaf("%1", SplitDir::Horizontal, "%2".into()));
+        assert!(tree.split_leaf("%2", SplitDir::Vertical, "%3".into()));
+        let mut ids: Vec<_> = super::band_leaves([&tree].into_iter(), (120, 40)).into_iter().collect();
         ids.sort();
         assert_eq!(ids, ["%1", "%2"]);
     }
@@ -591,7 +610,7 @@ impl App {
         let scale = self.effective_scale();
         let area = PaneArea::new((
             self.effective_sidebar_w(),
-            title_h(),
+            crate::pane_top(),
             size.width as f32 / scale - self.effective_right_chrome_w(),
             size.height as f32 / scale - self.bottom_reserve_h(),
         ), cell, scale);
@@ -639,13 +658,22 @@ impl App {
         let trees = self.windows.iter().enumerate().filter_map(|(i, layout)| {
             if i == self.active_window { self.pty_layout.as_ref() } else { layout.as_ref() }
         });
-        let split = split_leaves(trees.chain(self.pty_layout.as_ref()));
+        let trees: Vec<_> = trees.chain(self.pty_layout.as_ref()).collect();
+        let split = split_leaves(trees.iter().copied());
+        let band: HashSet<String> = if crate::rex_band() {
+            let (cols, rows) = self.window_cells();
+            band_leaves(trees.iter().copied(), (cols, rows)).into_iter().chain(self.live_zoom().map(str::to_string)).collect()
+        } else {
+            HashSet::new()
+        };
         let mut ws = self.ws.lock().unwrap();
         let mut changed = false;
         for (id, pane) in ws.panes.iter_mut() {
             let on = split.contains(id);
-            changed |= pane.in_split != on;
+            let top = band.contains(id);
+            changed |= pane.in_split != on || pane.band_row != top;
             pane.in_split = on;
+            pane.band_row = top;
         }
         changed
     }

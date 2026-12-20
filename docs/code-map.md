@@ -62,7 +62,7 @@
 - `transfer_endpoints.rs` — 기기 간 스냅숏·방 선택·빈 셸 예약과 정체 검사. `transfer_endpoints/launch.rs`는 예약한 셸의 입력 세대·프롬프트를 대조해 한 번만 재개 명령을 보내고, 같은 대화의 실제 입력창을 기다린다. 입력창 판정은 `tell_delivery.rs`의 공통 판독을 사용한다.
 - `chrome.rs notify_desktop` — OS 알림 전송과 세션·동작 경로. 조작 안내도 이 경로를 사용하며 자체 토스트·배너 창은 없다. `CollabState.last_notice`는 소켓 작업의 오류 회신용이다.
 - `macos_ui/` — 맥 본창에 AppKit 부품을 얹는 공통 바탕(`docs/design.md` B 「공통 바탕」): `host`(본창 NSWindow·winit 뷰·좌표), `bus`(타깃-액션 → `UserEvent::MacUi` → `App::mac_ui_event`), `focus`(초점 되돌리기), `look`(NSAppearance·tint), `capture`(창 서버 캡처 리그), `menu`·`menus`(메뉴 기술 → NSMenu, 항목별 할 일), `app_menus`(그리는 메뉴의 열림 상태 → NSMenu), `tooltip`(툴팁 자리 → 시스템 툴팁).
-- `macos_ui/toolbar.rs` — 맥 본창 통합 툴바: 단추 묶음·툴팁, 띠 높이 → `title_h()`, AppKit 이 놓은 단추 자리(`App::mac_toolbar_rect`), 탭 위 배치의 띠 돌려보내기(`docs/design.md` B 「창 크롬·사이드바 재질」).
+- `macos_ui/toolbar.rs` — 맥 본창 제목 띠: 항목 없는 통합 툴바로 띠 높이·신호등 자리만 AppKit 에 맡기고 → `title_h()`·`rex_band()`, 신호등 오른쪽 띠를 winit 뷰로 돌려보내기(`docs/design.md` B 「창 크롬·사이드바 재질」).
 - `macos_ui/material.rs` — 맥 본창 뒤 시스템 재질(NSVisualEffectView)과 투명도 줄이기 판정. 칸 밖 팔레트 색의 불투명도는 `window_glass::MATERIAL_TINT`.
 - `macos_ui/settings.rs` — 맥 설정 창의 AppKit 껍데기: winit 뷰 위에 덮은 분할 뷰(사이드바 검색·쪽 목록 `settings/sidebar.rs`, 제목줄 뒤로·앞으로·쪽 이름), 본문 자리(`Shell::body`)를 wgpu 페인터에 넘기고 AppKit 폼 쪽은 `settings/form.rs` 의 쪽 선언 틀(`Page`·`Group`·`Row`·`Control`)로 세운다. 쪽 선언은 `native_settings/<쪽>.rs` 의 `appkit_page`, 이벤트는 `App::mac_settings_event`.
 - `macos_ui/popover*.rs` — 맥의 떠 있는 판과 확인(`docs/design.md` B 「팝오버·확인」): `popover`(내용 낱말 `Content` → NSPopover·뷰), `popovers`(탭 목록·하단바 판을 모델과 맞춤), `popover_bar`(계정 메뉴·하단바 칸 내용), `popover_confirm`(닫기 확인 팝오버·NSAlert 시트, 계정 전환·학생 교체·옮기기), `popover_sheet`(복원 고르기·git 커밋 NSPanel 시트).

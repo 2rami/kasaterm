@@ -60,7 +60,6 @@ impl App {
         match event.owner {
             bus::Owner::Menu => self.native_menu_event(event, event_loop),
             bus::Owner::Update => self.mac_update_event(event),
-            bus::Owner::Chrome => self.mac_chrome_event(event, event_loop),
             bus::Owner::Settings => self.mac_settings_event(event),
             bus::Owner::Popover => self.mac_popover_event(event, event_loop),
             bus::Owner::Confirm => self.mac_confirm_event(event, event_loop),

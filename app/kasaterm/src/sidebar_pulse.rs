@@ -1,4 +1,4 @@
-//! 사이드바 현황 — 맨 위 「목록 | 배치도」 아이콘 전환과 목록 한 줄(세션 이름 / 진행 띠 · 경과 시간).
+//! 사이드바 현황 — 맨 윗줄 「목록 | 배치도」 아이콘 전환과 목록 한 줄(세션 이름 / 진행 띠 · 경과 시간).
 //!
 //! 옛 현황 줄(「사람 차례 N · 작업 N · 끝 N」)은 걷었다 — 차례 수를 따로 세우지 않고 줄이 말한다
 //! (2026-09-29 합의, `docs/boards.md` 「다음 구조」). 줄에서 학생 이름·마지막 보고도 뺐다 — 얼굴이
@@ -9,8 +9,6 @@
 use super::*;
 use kasa_socket::backend::Backend;
 
-// 공통 버튼이 커져도 제목줄·기기 머리줄과 클릭 영역이 겹치지 않게 한다.
-pub(crate) const PULSE_H: f32 = crate::native_controls::CONTROL_HEIGHT + 4.0;
 /// 두 줄 목록 행. 얼굴 20 · 첫 줄 세션 이름 12 · 둘째 줄 진행 띠와 경과 시간 10.5(줄높이 14).
 pub(crate) const LIST_ROW_H: f32 = 40.0;
 /// 방 이름 아래 첫 줄까지의 틈. 행 사이는 0.
@@ -69,7 +67,7 @@ pub(crate) struct Pulse {
     inflight: bool,
     last_poll: Option<Instant>,
     failed: bool,
-    /// 방 우클릭 메뉴 「목록·배치도 줄 숨기기」. settings.json `sidebar_pulse`.
+    /// 방 우클릭 메뉴 「목록·배치도 단추 숨기기」. settings.json `sidebar_pulse`.
     pub(crate) hidden: bool,
     /// 렌더가 적어 두는 전환 단추 `(목록, 배치도)`. 안 그린 프레임은 `None` 이라 유령 클릭이 없다.
     pub(crate) switch: Option<(Rect, Rect)>,
@@ -129,43 +127,37 @@ fn write_status_overlay(dir: &std::path::Path, digest: &PulseDigest) {
 
 /// 방 우클릭 메뉴의 한 줄 — 이 기기 방과 다른 기기 방 메뉴가 같은 말을 쓴다.
 pub(crate) fn menu_label(hidden: bool) -> &'static str {
-    if hidden { "목록·배치도 줄 보이기" } else { "목록·배치도 줄 숨기기" }
+    if hidden { "목록·배치도 단추 보이기" } else { "목록·배치도 단추 숨기기" }
 }
 
-/// 전환 아이콘 둘의 자리 `(목록, 배치도)`. 왼쪽 끝이 방 카드와 같은 선이라 그림이 기기 머리줄
-/// 아이콘 밑에 선다. 둘이 안 들어가는 폭이면 `None`.
-fn switch_rects(width: f32) -> Option<(Rect, Rect)> {
-    const GAP: f32 = 6.0;
-    let side = if Density::sidebar(width).is_wide() { 88.0 } else { crate::native_controls::CONTROL_HEIGHT };
-    if SIDEBAR_TAB_INSET + 2.0 * side + GAP > width {
-        return None;
-    }
-    let height = crate::native_controls::CONTROL_HEIGHT;
-    let y = title_h() + (PULSE_H - height) / 2.0;
-    Some(((SIDEBAR_TAB_INSET, y, side, height), (SIDEBAR_TAB_INSET + side + GAP, y, side, height)))
-}
-
-pub(crate) fn draw_view_switch(
-    g: &mut gpu::GpuRenderer,
-    pulse: &mut Pulse,
-    cursor: (f32, f32),
-    width: f32,
-    list: bool,
-) {
-    pulse.switch = None;
-    let Some((list_rect, map_rect)) = switch_rects(width) else { return };
-    let style = |active| crate::native_controls::Style { active, ..Default::default() };
-    let (left, right) = if Density::sidebar(width).is_wide() {
-        (crate::native_controls::text_button(g, list_rect, cursor, "목록", style(list)),
-         crate::native_controls::text_button(g, map_rect, cursor, "배치도", style(!list)))
+/// 전환 아이콘 둘의 자리 `(목록, 배치도)` — 사이드바 맨 윗줄(제목 띠)에 접기·파일 트리 단추와 같은 크기로 선다.
+/// 두 단추 오른쪽에 자리가 있으면 그 옆, 두 단추가 사이드바 오른쪽 끝으로 밀려 있으면(Windows) 왼쪽 끝
+/// `home` 에 선다. 사이드바 안에 다 안 들어가면 `None`.
+fn switch_rects(width: f32, home: f32, toggles: (f32, f32)) -> Option<(Rect, Rect)> {
+    let size = crate::native_controls::TOOLBAR_SIZE;
+    let pair = 2.0 * size + crate::native_controls::TOOLBAR_GAP;
+    let (left, right) = toggles;
+    let x = if right + GROUP_GAP + pair <= width - SIDEBAR_TAB_INSET {
+        right + GROUP_GAP
+    } else if home + pair + GROUP_GAP <= left {
+        home
     } else {
-        let left = crate::native_controls::icon_button(g, list_rect, cursor, "list", style(list));
-        let right = crate::native_controls::icon_button(g, map_rect, cursor, "layout-grid", style(!list));
-        g.icon_tip(left, crate::icon_tooltip::Tip::name("목록"));
-        g.icon_tip(right, crate::icon_tooltip::Tip::name("배치도"));
-        (left, right)
+        return None;
     };
-    pulse.switch = Some((left, right));
+    let y = (title_h() - size) / 2.0;
+    Some(((x, y, size, size), (x + size + crate::native_controls::TOOLBAR_GAP, y, size, size)))
+}
+
+/// 접기·파일 트리 단추 무리와 전환 단추 사이.
+const GROUP_GAP: f32 = 8.0;
+
+pub(crate) fn draw_view_switch(g: &mut gpu::GpuRenderer, pulse: &mut Pulse, cursor: (f32, f32), rects: Option<(Rect, Rect)>, list: bool) {
+    pulse.switch = rects;
+    let Some((left, right)) = rects else { return };
+    crate::native_controls::toolbar_button(g, left, cursor, "list", list);
+    crate::native_controls::toolbar_button(g, right, cursor, "layout-grid", !list);
+    g.icon_tip(left, crate::icon_tooltip::Tip::name("목록"));
+    g.icon_tip(right, crate::icon_tooltip::Tip::name("배치도"));
 }
 
 /// 방 안 순서 — 내 차례 → 하는 중 → 쉬는 중.
@@ -337,13 +329,15 @@ pub(crate) fn fixture_busy_secs(pane: &str) -> Option<u64> {
 }
 
 impl App {
-    /// 전환 줄이 먹는 높이. 세로 사이드바가 없거나 숨겼으면 0 — 기기 머리줄이 제자리로 올라간다.
-    pub(crate) fn sidebar_pulse_h(&self) -> f32 {
-        if self.lite || self.tabs_on_top || !self.sidebar_visible || self.pulse.hidden {
-            0.0
-        } else {
-            PULSE_H
+    /// 「목록 | 배치도」 전환 단추 자리. 세로 사이드바가 없거나 방 메뉴로 숨겼으면 `None`.
+    pub(crate) fn view_switch_rects(&self) -> Option<(Rect, Rect)> {
+        if self.lite || self.tabs_on_top || !self.sidebar_visible || self.pulse.hidden || self.sidebar_slide.is_some() {
+            return None;
         }
+        let (sx, _, sw, _) = self.sidebar_toggle_rect();
+        let (fx, _, fw, _) = self.file_tree_toggle_rect();
+        let home = if cfg!(windows) { 10.0 } else { TRAFFIC_LIGHT_WIDTH + 6.0 };
+        switch_rects(self.tab_strip_w(), home, (sx.min(fx), (sx + sw).max(fx + fw)))
     }
 
     /// 매 틱 — 펫 현황판이 떠 있으면 때마다 보드 요약 읽기를 백그라운드에 건다. 보드 스냅샷은
@@ -391,7 +385,7 @@ impl App {
 
     /// 「목록 | 배치도」를 눌렀나 — 누르면 전체 기본을 바꾸고 참을 돌려준다.
     pub(crate) fn sidebar_switch_click(&mut self, cursor: (f32, f32)) -> bool {
-        let Some((list, map)) = self.pulse.switch.filter(|_| self.sidebar_pulse_h() > 0.0) else {
+        let Some((list, map)) = self.pulse.switch.filter(|_| self.view_switch_rects().is_some()) else {
             return false;
         };
         let inside = |r: Rect| cursor.0 >= r.0 && cursor.0 < r.0 + r.2 && cursor.1 >= r.1 && cursor.1 < r.1 + r.3;
@@ -411,7 +405,7 @@ impl App {
         true
     }
 
-    /// 방 메뉴 「목록·배치도 줄 숨기기·보이기」. 방 목록의 윗변이 움직이므로 다음 프레임에 새로 잰다.
+    /// 방 메뉴 「목록·배치도 단추 숨기기·보이기」.
     pub(crate) fn toggle_sidebar_pulse(&mut self) {
         self.pulse.hidden = !self.pulse.hidden;
         self.pulse.switch = None;
@@ -505,7 +499,7 @@ impl App {
         let mut button = MouseButton::Left;
         let target = match step {
             0 => {
-                eprintln!("[pulse-probe] switch={:?} list={} line_h={}", self.pulse.switch, self.sidebar_list_body, self.sidebar_pulse_h());
+                eprintln!("[pulse-probe] switch={:?} list={}", self.pulse.switch, self.sidebar_list_body);
                 self.pulse.switch.map(|(_, map)| map)
             }
             1 => {
@@ -523,9 +517,9 @@ impl App {
             }
             4 => {
                 eprintln!(
-                    "[pulse-probe] hidden={} head_top={} saved={:?}",
+                    "[pulse-probe] hidden={} switch={:?} saved={:?}",
                     self.pulse.hidden,
-                    self.sidebar_head_top(),
+                    self.pulse.switch,
                     socket::read_settings().get("sidebar_pulse")
                 );
                 button = MouseButton::Right;
@@ -533,7 +527,7 @@ impl App {
             }
             5 => toggle_item(),
             6 => {
-                eprintln!("[pulse-probe] shown_again={} head_top={}", !self.pulse.hidden, self.sidebar_head_top());
+                eprintln!("[pulse-probe] shown_again={}", !self.pulse.hidden);
                 STEP.store(10, Ordering::Relaxed);
                 return;
             }
@@ -603,23 +597,19 @@ mod tests {
         assert_eq!(row_title("⠂ ", "터미널"), "터미널");
     }
 
-    /// 전환은 아이콘 둘 — 공통 아이콘 단추 크기로 전환 줄 안에 서고, 왼쪽 끝이 방 카드 선이다.
+    /// 전환은 맨 윗줄의 아이콘 둘 — 접기·파일 트리 단추 옆에 자리가 있으면 거기, 없으면 왼쪽 끝, 그마저 없으면 안 그린다.
     #[test]
-    fn switch_icons_sit_in_the_switch_row_on_the_card_line() {
-        let (list, map) = switch_rects(240.0).unwrap();
-        let size = crate::native_controls::CONTROL_HEIGHT;
-        assert_eq!((list.0, list.2, list.3), (SIDEBAR_TAB_INSET, size, size));
-        assert_eq!(map.0, list.0 + list.2 + 6.0, "사이 6");
-        assert!(list.1 >= title_h() && list.1 + list.3 <= title_h() + PULSE_H, "전환 줄 안");
-        for width in [140.0, 240.0, 320.0, 480.0, 720.0] {
-            let (left, right) = switch_rects(width).unwrap();
-            for rect in [left, right] {
-                assert!(rect.1 >= title_h() && rect.1 + rect.3 <= title_h() + PULSE_H);
-                assert!(rect.0 >= 0.0 && rect.0 + rect.2 <= width);
-            }
-        }
+    fn switch_icons_sit_in_the_top_row_beside_the_toggles() {
+        let size = crate::native_controls::TOOLBAR_SIZE;
+        let (list, map) = switch_rects(240.0, 84.0, (88.0, 144.0)).unwrap();
+        assert_eq!((list.0, list.2, list.3), (152.0, size, size));
+        assert_eq!(map.0, list.0 + size + crate::native_controls::TOOLBAR_GAP);
+        assert!(list.1 >= 0.0 && list.1 + list.3 <= title_h(), "제목 띠 안");
+        assert!(map.0 + map.2 <= 240.0 - SIDEBAR_TAB_INSET);
+        let (left, _) = switch_rects(240.0, 10.0, (176.0, 232.0)).unwrap();
+        assert_eq!(left.0, 10.0, "단추가 오른쪽 끝에 있으면 왼쪽 끝");
+        assert!(switch_rects(150.0, 84.0, (88.0, 144.0)).is_none(), "반쪽 단추를 누르게 두지 않는다");
         assert!(crate::gpu::GpuRenderer::icon_svg("list").is_some() && crate::gpu::GpuRenderer::icon_svg("layout-grid").is_some());
-        assert!(switch_rects(60.0).is_none(), "둘이 안 들어가면 안 그린다 — 반쪽 단추를 누르게 두지 않는다");
     }
 
     #[test]

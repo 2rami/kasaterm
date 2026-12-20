@@ -4861,6 +4861,9 @@ impl ApplicationHandler<UserEvent> for App {
                         self.statusbar.clip_rect,
                         self.statusbar.notes_rect,
                         self.statusbar.sleep_rect,
+                        self.statusbar.alerts_rect,
+                        self.statusbar.link_rect,
+                        self.statusbar.schedule_rect,
                     ]
                     .into_iter()
                     .flatten()
@@ -5277,6 +5280,10 @@ impl ApplicationHandler<UserEvent> for App {
                     // 앞이어야 한다** — 그 게이트가 왼쪽 띠의 클릭을 통째로 삼켜서,
                     // 뒤에 두면 메뉴가 영영 안 닫힌다.
                     if self.sidebar_menu_click(cx, cy) {
+                        window.request_redraw();
+                        return;
+                    }
+                    if self.tray_icon_click(cx, cy) {
                         window.request_redraw();
                         return;
                     }
@@ -5712,6 +5719,7 @@ impl ApplicationHandler<UserEvent> for App {
                                 }
                             }
                             ActionKind::Undock => self.undock_active_tab_of(&pid, event_loop),
+                            ActionKind::InfoColumn => self.toggle_git_col(),
                             ActionKind::Close => {
                                 self.confirm_or_close_pane(&pid);
                             }
@@ -5997,7 +6005,10 @@ impl ApplicationHandler<UserEvent> for App {
                     // and arm a drag-and-drop relocation. It only becomes
                     // a real drag once the cursor passes the threshold, so
                     // a plain header click just focuses.
-                    if let Some(pane) = self.header_at_px(self.cursor_px.0, self.cursor_px.1) {
+                    // 제목 띠에 앉은 머리의 빈 자리는 창 띠다 — 끌면 창이 옮겨지고 두 번 누르면 커진다.
+                    // 칸 옮기기는 탭 알약·⋮ 손잡이를 끈다.
+                    let band_header = crate::rex_band() && self.cursor_px.1 < crate::band_bottom();
+                    if let Some(pane) = self.header_at_px(self.cursor_px.0, self.cursor_px.1).filter(|_| !band_header) {
                         self.last_left_click = None;
                         self.focus_pane(&pane);
                         self.begin_drag_identity(self.drag_endpoint(&pane));
@@ -6019,7 +6030,7 @@ impl ApplicationHandler<UserEvent> for App {
                 // its width.
                 #[cfg(not(windows))]
                 let titlebar_press = matches!(state, ElementState::Pressed)
-                    && self.cursor_px.1 < title_h()
+                    && self.cursor_px.1 < crate::band_bottom()
                     && self.cursor_px.0 > TRAFFIC_LIGHT_WIDTH;
                 // Windows has no traffic-light cluster to dodge; the whole strip
                 // is draggable. Toggle + window-control buttons already returned

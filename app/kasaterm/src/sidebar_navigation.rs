@@ -1449,7 +1449,7 @@ impl App {
     pub(crate) fn sidebar_content_top(&self) -> f32 { self.sidebar_head_top() }
 
     /// 보기 전환 줄은 기기 묶음과 함께 스크롤되지 않아야 한다.
-    pub(crate) fn sidebar_head_top(&self) -> f32 { title_h() + self.sidebar_pulse_h() }
+    pub(crate) fn sidebar_head_top(&self) -> f32 { title_h() }
 
     pub(crate) fn sidebar_navigation_click(&mut self, cursor: (f32, f32)) -> bool {
         if self.tabs_on_top || self.tab_strip_w() <= 0.0 { return false; }

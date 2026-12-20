@@ -22,7 +22,6 @@ pub(crate) enum Owner {
     Menu,
     Popover,
     Confirm,
-    Chrome,
     Settings,
     Update,
 }

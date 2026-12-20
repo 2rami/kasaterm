@@ -79,6 +79,12 @@ pub(crate) struct StatusbarState {
     pub(crate) notes_rect: Option<(f32, f32, f32, f32)>,
     /// 덮어도 마저 하기 칩 — 누르면 켜고 끄는 팝오버.
     pub(crate) sleep_rect: Option<(f32, f32, f32, f32)>,
+    /// 사이드바 맨 아래 줄의 사용량 고리 — 누르면 계정 메뉴.
+    pub(crate) usage_rect: Option<(f32, f32, f32, f32)>,
+    /// 같은 줄의 경고 묶음 — 메모리·디스크·잠자기 중 걸린 것이 있을 때만 선다.
+    pub(crate) alerts_rect: Option<(f32, f32, f32, f32)>,
+    /// 경고 묶음이 이번 프레임에 읽은 디스크 경고(사이드바 칸은 `App` 을 못 빌린다).
+    pub(crate) disk: Option<crate::disk_warning::Card>,
     pub(crate) clip_expanded: Option<u64>,
     pub(crate) clip_menu: Option<(u64, f32, f32)>,
     /// 도구 칩이 직전 프레임에 실제로 쓴 폭. 오른쪽 칩은 왼쪽 칩들 몫을 남기고
@@ -156,6 +162,8 @@ pub(crate) enum StatusbarPopover {
     Link,
     /// 덮어도 마저 하기 — 켜고 끄기와 지금 무엇을 하고 있나.
     Sleep,
+    /// 사이드바 맨 아래 줄의 경고 묶음 — 메모리·디스크·잠자기 중 지금 걸린 것을 한 판에.
+    Alerts,
 }
 
 /// 팝오버 행을 눌렀을 때 할 일.
@@ -210,6 +218,10 @@ pub(crate) enum StatusbarHit {
     ScheduleToggle(String),
     /// 예약 한 줄의 ×.
     ScheduleDelete(String),
+    /// 경고 묶음의 디스크 줄 — 이 기기의 가장 큰 곳을 파인더에서 연다.
+    OpenDiskBiggest,
+    /// 경고 묶음의 메모리 줄 — 사용량 판으로 넘어간다.
+    OpenUsage,
 }
 
 /// 오른쪽 Info 열의 기하와 그 안의 Git 묶음 상태. 폭·표시 설정 키는 기존 판과 공유한다.

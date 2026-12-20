@@ -48,6 +48,8 @@ fn pane_action_tip(action: ActionKind, alternate: bool) -> Option<Tip> {
         ActionKind::WebReload => Tip::name("페이지 새로고침")
             .with_shortcut(cfg!(target_os = "macos").then_some(Shortcut::ReloadPage)),
         ActionKind::WebOpenExternal => Tip::name("기본 브라우저에서 열기"),
+        ActionKind::InfoColumn if alternate => Tip::name("정보 칼럼 닫기"),
+        ActionKind::InfoColumn => Tip::name("정보 칼럼 열기"),
         ActionKind::MdRender | ActionKind::MdRaw | ActionKind::MdSave | ActionKind::WebAddress => return None,
     })
 }
@@ -2148,8 +2150,13 @@ impl App {
         self.disk_warning.card = sidebar_tray.as_ref().and_then(|t| t.disk);
         let disk_card = self.disk_card();
         let file_tree_toggle = self.file_tree_toggle_rect();
-        #[cfg(not(target_os = "macos"))]
         let sidebar_toggle = self.sidebar_toggle_rect();
+        let view_switch = self.view_switch_rects();
+        // 제목 띠에 앉는 맨 윗줄 칸 머리가 비울 왼쪽 — 신호등·접기 단추와 접힌 사이드바의 주의 점 자리.
+        let band_reserve = if crate::rex_band() { file_tree_toggle.0 + file_tree_toggle.2 + BAND_DOT_ROOM } else { 0.0 };
+        let tray_alert = crate::statusbar::alert_summary(&self.statusbar, self.disk_card().as_ref());
+        self.statusbar.disk = self.disk_card();
+        let tray_icons = self.tray_icons();
         // 타이틀바 제목을 가운데 세울 때 오른쪽 한계로 쓴다 — 같은 이유로 여기서
         // 미리 읽는다(`g` 가 self.gpu 를 잡은 뒤엔 &self 메서드를 못 부른다).
         let git_col_toggle = self.git_col_toggle_rect();
@@ -2295,7 +2302,6 @@ impl App {
             (win_px.0 / scale, win_px.1 / scale), self.effective_sidebar_w(), status_h));
         let shared_preedit = if matches!(self.ime_focus, Some(ImeFocus::SharedRooms)) { self.preedit.clone() } else { String::new() };
         let shared_caret = matches!(self.ime_focus, Some(ImeFocus::SharedRooms)) && self.cursor_blink_on(Instant::now());
-        let pulse_h = self.sidebar_pulse_h();
         let onboarding_title = self.onboarding_modal();
         let onboarding_snapshot = self.onboarding_panel_rect().and_then(|panel| {
             self.with_onboarding_panel(|app| app.native_settings_snapshot(panel, app.cursor_px, app.last_blink_on, 0.0)).flatten()
@@ -2604,33 +2610,15 @@ impl App {
                 g.rect(git_col_x, 0.0, 1.0, sb_win_h, theme::border());
             }
             if sb_sliding { g.push_clip(0.0, 0.0, sb_paint_w, sb_win_h); }
-            if pulse_h > 0.0 {
-                crate::sidebar_pulse::draw_view_switch(g, &mut self.pulse, sb_cursor, tab_strip_w, self.sidebar_list_body);
-            } else {
-                self.pulse.switch = None;
-            }
             let new_room_key = self.tmux.is_none() && !shared_room_active;
             crate::sidebar_navigation::draw(g, &mut self.info, sb_cursor, tab_strip_w,
                 (0.0, sb_view.0, tab_strip_w, sb_full_h), new_room_key);
             if sb_sliding { g.pop_clip(); }
-            // 맥은 이 넷을 AppKit 툴바(`macos_ui/toolbar.rs`)가 그린다.
-            #[cfg(not(target_os = "macos"))]
-            if !self.lite && !self.tabs_on_top {
-                crate::native_controls::toolbar_button(g, sidebar_toggle, sb_cursor, "panel-left", tab_strip_w > 0.0);
-                g.icon_tip(sidebar_toggle, Tip::name(if tab_strip_w > 0.0 { "사이드바 접기" } else { "사이드바 열기" }));
-            }
-            #[cfg(not(target_os = "macos"))]
-            if !self.lite {
-                crate::native_controls::toolbar_button(g, file_tree_toggle, sb_cursor, "folder-tree", tree_col_w > 0.0);
-                g.icon_tip(file_tree_toggle, Tip::name(if tree_col_w > 0.0 { "파일 트리 닫기" } else { "파일 트리 열기" }));
-            }
-            #[cfg(not(target_os = "macos"))]
             if let Some(rect) = settings_title {
                 crate::native_controls::toolbar_button(g, rect, sb_cursor, "settings-2", settings_window_open);
                 g.icon_tip(rect, Tip::shortcut("설정 열기", Shortcut::Settings));
             }
 
-            #[cfg(not(target_os = "macos"))]
             if let Some(rect) = git_col_toggle {
                 crate::native_controls::toolbar_button(g, rect, sb_cursor, "panel-right", git_col_w > 0.0);
                 g.icon_tip(rect, Tip::name(if git_col_w > 0.0 { "정보 칼럼 닫기" } else { "정보 칼럼 열기" }));
@@ -2670,8 +2658,8 @@ impl App {
                 }
             }
             // 위 스트립: 활성 세션 알약 + 현재 경로. 세로 탭 배치 전용 —
-            // 탭이 위로 가면 탭들이 이 자리를 쓴다.
-            if !self.tabs_on_top {
+            // 탭이 위로 가면 탭들이 이 자리를 쓴다. 맥에서 칸 머리가 띠에 앉으면 그 머리가 제목이다.
+            if !self.tabs_on_top && !crate::rex_band() {
                 let (tbx, _, tbw, _) = file_tree_toggle;
                 let px0 = tbx + tbw + 12.0;
                 let ty = (title_h() - chrome_font) / 2.0;
@@ -3508,11 +3496,15 @@ impl App {
             let hover_info: Option<(String, usize)> = self.pane_tab_hover.clone();
             // Draw tab accents over the header content.
             let mut deferred_accents: Vec<(f32, f32, f32, [u8; 4])> = Vec::new();
+            let info_open = git_col_w > 0.0;
             for (hi, h) in headers.iter().enumerate() {
                 // Completion flash: a finished pane's header pulses SUCCESS for
                 // ~1.8s (notify_flash) and fades back to BG, so a Stop-hook
                 // notification has an in-window visual even when the desktop
                 // alert is suppressed (focused pane).
+                // 제목 띠에 앉은 머리는 신호등·접기 단추 자리를 비켜 탭을 세운다.
+                let inset = if h.y < title_h() { (band_reserve - h.x).clamp(0.0, (h.w - 120.0).max(0.0)) } else { 0.0 };
+                let (hx0, hw0) = (h.x + inset, h.w - inset);
                 let hdr_bg = match header_flash[hi] {
                     Some(k) => theme::lerp(theme::header_bg(), theme::success(), 0.7 * k),
                     None => theme::header_bg(),
@@ -3571,7 +3563,7 @@ impl App {
                 let tab_strip = h.tabs.len() > 1
                     && !h.is_image && !h.is_web && !h.is_editor && !h.is_markdown;
                 let icon_size = theme::ICON_SIZE;
-                let action_set: Vec<(&str, Option<ImageBtn>, Option<ActionKind>)> = if h.is_image {
+                let mut action_set: Vec<(&str, Option<ImageBtn>, Option<ActionKind>)> = if h.is_image {
                     vec![
                         ("minus", Some(ImageBtn::ZoomOut), None),
                         ("plus", Some(ImageBtn::ZoomIn), None),
@@ -3606,6 +3598,11 @@ impl App {
                     ]);
                     set
                 };
+                // 띠에 앉는 배치는 띠 오른쪽 끝의 정보 칼럼 단추를 초점 칸 머리 단추 무리 끝으로 옮겼다.
+                let info_button = crate::rex_band() && h.is_active && !self.lite;
+                if info_button {
+                    action_set.push(("panel-right", None, Some(ActionKind::InfoColumn)));
+                }
                 // 칩 자리는 실제로 그릴 단추 무리의 폭에서 잰다. 단추 수를 넷으로 어림하던 때는
                 // 셋뿐인 터미널 칸에서 기기 칩이 「새 창」 단추에 걸쳤다(2026-12-16).
                 let n_btn = action_set.len() as f32;
@@ -3667,8 +3664,10 @@ impl App {
                     + md_popout_w
                     + md_state_w
                     + md_gap_count * 4.0;
+                // 문서 칸은 저장·보기 묶음 오른쪽에 정보 칼럼 단추 하나가 더 선다.
+                let info_w = if info_button && h.is_editor { abw + agap } else { 0.0 };
                 let btn_cluster = if h.is_editor {
-                    md_tools_w + 12.0
+                    md_tools_w + 12.0 + info_w
                 } else {
                     abw * n_btn + agap * (n_btn - 1.0).max(0.0) + 12.0
                 };
@@ -3686,7 +3685,7 @@ impl App {
                     // 오른쪽 버튼 무리를 피해 그 왼쪽에 붙인다. 자리가 모자라면
                     // 아예 안 그린다 — 겹쳐 그리면 둘 다 못 읽는다.
                     let cx = chip_right - cw;
-                    if cx > h.x + 8.0 {
+                    if cx > hx0 + 8.0 {
                         let cy = h.y + 3.0;
                         g.round_rect_fill(cx, cy, cw, ch, 4.0, theme::attention());
                         g.draw_text(
@@ -3709,7 +3708,7 @@ impl App {
                     let font = chrome_font - 1.0;
                     let icon = 12.0;
                     let pad = 6.0;
-                    let room = (chip_right - h.x - 140.0 - pad * 2.0 - icon - 5.0)
+                    let room = (chip_right - hx0 - 140.0 - pad * 2.0 - icon - 5.0)
                         .max(0.0).min(156.0);
                     let label = crate::info::fit_text(g, &machine.name, room, font, false);
                     if !label.is_empty() {
@@ -3732,7 +3731,7 @@ impl App {
                 // Codex의 모델명은 상태줄이 맡고, 여기서는 노력도와 협업 모드만
                 // 작게 붙인다. 값이 없는 구버전 rollout에는 빈 장식을 만들지 않는다.
                 if let Some(status) = h.codex_status.as_deref() {
-                    let max_w = (chip_right - h.x - 16.0).min(160.0).max(0.0);
+                    let max_w = (chip_right - hx0 - 16.0).min(160.0).max(0.0);
                     let label = crate::info::fit_text(g, status, max_w, chrome_font - 1.0, false);
                     if !label.is_empty() {
                         let pad = 6.0;
@@ -3740,7 +3739,7 @@ impl App {
                             g.measure_chrome_text(&label, chrome_font - 1.0, false) + pad * 2.0;
                         let ch = PANE_HEADER_HEIGHT - 8.0;
                         let cx = chip_right - cw;
-                        if cx > h.x + 8.0 {
+                        if cx > hx0 + 8.0 {
                             let cy = h.y + 4.0;
                             g.round_rect_fill(
                                 cx,
@@ -3786,7 +3785,7 @@ impl App {
                 // 좁은 pane(주소폭 70px 미만)에선 아예 접는다(탭·버튼이 먼저다).
                 let plus_w_early = icon_size;
                 let addr_w = if h.is_web {
-                    (h.w - 8.0 - btn_cluster - plus_w_early - 16.0 - 140.0).clamp(0.0, 420.0)
+                    (hw0 - 8.0 - btn_cluster - plus_w_early - 16.0 - 140.0).clamp(0.0, 420.0)
                 } else {
                     0.0
                 };
@@ -3800,9 +3799,9 @@ impl App {
                         marks: &h.tab_marks,
                         busy: h.busy,
                         label: &h.label,
-                        x: h.x,
+                        x: hx0,
                         y: h.y,
-                        w: h.w,
+                        w: hw0,
                         active_tab: h.active_tab,
                         tab_first: h.tab_first,
                         tab_last_active: h.tab_last_active,
@@ -3895,7 +3894,8 @@ impl App {
                         image_btn_hits.push((h.id.clone(), k, rect));
                     }
                     if let Some(a) = action {
-                        if let Some(tip) = pane_action_tip(a, h.web_loading) {
+                        let alternate = if a == ActionKind::InfoColumn { info_open } else { h.web_loading };
+                        if let Some(tip) = pane_action_tip(a, alternate) {
                             g.icon_tip(rect, tip);
                         }
                         pane_action_hits.push((h.id.clone(), a, rect));
@@ -4064,7 +4064,7 @@ impl App {
                 if h.is_editor {
                     let seg_h = icon_size + 6.0;
                     let seg_y = h.y + (PANE_HEADER_HEIGHT - seg_h) / 2.0;
-                    let mut sx = h.x + h.w - 8.0 - md_tools_w;
+                    let mut sx = h.x + h.w - 8.0 - md_tools_w - info_w;
                     if !md_compact {
                         let state = if h.md_modified { "저장 안 됨" } else { "저장됨" };
                         g.draw_text(
@@ -4208,6 +4208,27 @@ impl App {
             }
             for (ax, ay, aw, ac) in &deferred_accents {
                 g.rect(*ax, *ay, *aw, ACTIVE_ACCENT_STROKE, *ac);
+            }
+            // 맨 윗줄 단추는 칸 머리 **뒤에** 그린다 — 사이드바를 접으면 첫 칸 머리가 신호등 밑까지 깔리는데,
+            // 먼저 그리면 그 머리 바탕이 단추를 덮는다.
+            crate::sidebar_pulse::draw_view_switch(g, &mut self.pulse, sb_cursor, view_switch, self.sidebar_list_body);
+            if !self.lite && !self.tabs_on_top {
+                crate::native_controls::toolbar_button(g, sidebar_toggle, sb_cursor, "panel-left", tab_strip_w > 0.0);
+                g.icon_tip(sidebar_toggle, Tip::name(if tab_strip_w > 0.0 { "사이드바 접기" } else { "사이드바 열기" }));
+            }
+            if !self.lite {
+                crate::native_controls::toolbar_button(g, file_tree_toggle, sb_cursor, "folder-tree", tree_col_w > 0.0);
+                g.icon_tip(file_tree_toggle, Tip::name(if tree_col_w > 0.0 { "파일 트리 닫기" } else { "파일 트리 열기" }));
+            }
+            // 사이드바를 접어 경고 묶음 아이콘이 안 보이면 신호등 줄 오른쪽에 주의 점 하나만 남긴다.
+            if crate::rex_band() && tab_strip_w <= 0.0 && !self.lite {
+                if let Some(alert) = tray_alert.as_ref() {
+                    let (fx, fy, fw, fh) = file_tree_toggle;
+                    let d = 6.0;
+                    let dot = (fx + fw + (BAND_DOT_ROOM - d) / 2.0, fy + (fh - d) / 2.0, d, d);
+                    circle_rect(g, dot.0, dot.1, d, alert.tone());
+                    g.icon_tip((dot.0 - 4.0, fy, d + 8.0, fh), Tip::name("주의할 것이 있어요 — 사이드바 아래 줄"));
+                }
             }
             let is_split = footer_slots.len() > 1;
             let zoomed_now = live_zoom_now.clone();
@@ -4564,7 +4585,37 @@ impl App {
             // 똑같이 하단바 그 형식으로」). 형식은 Orca 하단바에서 가져왔다:
             // 게이지 + 퍼센트 + 언제 풀리는지, 폭이 좁아지면 정해진 순서로 무너진다.
             // lite 는 이 줄 자체가 없다(status_h 도 0).
-            if !self.lite {
+            let tray_tip = if tray_icons {
+                status_bar::paint_tray(
+                    g,
+                    status_bar::Chips {
+                        bar: &mut self.statusbar,
+                        account_rect: &mut self.status_account_rect,
+                        version_rect: &mut self.status_version_rect,
+                    },
+                    &status_bar::Frame {
+                        viewport: (win_px.0 / scale, win_px.1 / scale),
+                        status_h,
+                        cursor: self.cursor_px,
+                        prefs: &self.set_statusbar,
+                        accounts: AccountSettings {
+                            claude: &self.set_claude_account,
+                            claude_list: &self.set_claude_accounts,
+                            codex: &self.set_codex_account,
+                            codex_list: &self.set_codex_accounts,
+                        },
+                        claude_observations: &claude_observations,
+                        account_flash: self.account_flash,
+                        info_view: &self.info.view,
+                    },
+                    sidebar_tray.as_ref().filter(|_| tab_strip_w > 0.0 && !menu_open),
+                    tray_alert.as_ref(),
+                    settings_window_open,
+                )
+            } else {
+                None
+            };
+            if !self.lite && !tray_icons {
                 status_bar::paint(
                     g,
                     status_bar::Chips {
@@ -4598,7 +4649,7 @@ impl App {
                 });
             }
             if !self.tabs_on_top && tab_strip_w > 0.0 && sidebar_tray.is_some() {
-                g.icon_tip(sb_plus, Tip::name("기기 추가"));
+                g.icon_tip(sb_plus, Tip::name(if tray_icons { "기기 추가 · 다른 컴퓨터 연결" } else { "기기 추가" }));
             }
             crate::sidebar_navigation::draw_room_grips(g, &self.info, sb_cursor);
             crate::layer::with(g, crate::layer::Layer::Drag, |g| {
@@ -4991,7 +5042,7 @@ impl App {
                     let disk_tip = self.disk_warning.card.zip(disk_card.as_ref())
                         .filter(|((x, y, w, h), _)| sb_cursor.0 >= *x && sb_cursor.0 < x + w && sb_cursor.1 >= *y && sb_cursor.1 < y + h)
                         .map(|((x, y, _, _), card)| (x, y, card.tip.clone()));
-                    let tip = disk_tip.or(sb_tips.0).or(info_tip).or_else(|| {
+                    let tip = disk_tip.or(tray_tip).or(sb_tips.0).or(info_tip).or_else(|| {
                         (!self.tabs_on_top && tab_strip_w > 0.0 && sb_cursor.0 < tab_strip_w)
                             .then(|| crate::sidebar_navigation::hover_history(&self.info, sb_cursor))
                             .flatten()
@@ -6009,6 +6060,9 @@ impl ChipState {
         }
     }
 }
+
+/// 사이드바를 접었을 때 파일 트리 단추 오른쪽에 남기는 주의 점 자리.
+const BAND_DOT_ROOM: f32 = 18.0;
 
 const STATUS_DOT: f32 = 4.0;
 const STATUS_DOT_GAP: f32 = 4.0;

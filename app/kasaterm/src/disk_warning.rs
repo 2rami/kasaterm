@@ -64,6 +64,7 @@ pub(crate) fn forget_config() {
 }
 
 /// 카드에 쓰는 글 — `&mut self.gpu` 를 빌리기 전에 떠 둔다.
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Card {
     pub(crate) title: String,
     pub(crate) detail: String,
