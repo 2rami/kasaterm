@@ -20,3 +20,13 @@ double screenCornerRadius(Size logical) {
     _ => 55,
   };
 }
+
+/// 데스크톱이 보낸 말 끝에 붙이는 출처(`from`) — 아이패드면 `tablet`(「⟦태블릿⟧」), 아니면 `phone`(「⟦폰⟧」).
+/// 창이 아니라 기기 화면으로 가른다 — 스플릿 뷰의 아이패드 창은 폰만큼 좁아진다. 판정 문턱은 [screenCornerRadius] 와 같다.
+String originFrom() {
+  final views = PlatformDispatcher.instance.views;
+  if (views.isEmpty) return 'phone';
+  final display = views.first.display;
+  final logical = display.size / display.devicePixelRatio;
+  return logical.shortestSide >= 600 || logical.longestSide >= 1000 ? 'tablet' : 'phone';
+}

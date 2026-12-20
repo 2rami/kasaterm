@@ -122,11 +122,16 @@ fn tag_label(raw: &str) -> Option<String> {
 }
 
 /// 사람이 다른 자리에서 보낸 말의 출처 꼬리표 — 세션(Claude·Codex 공통)이 글로 어디서 온 말인지 안다
-/// (2026-11-13 「꼬리표로 하자」, 훅은 Codex 가 훅마다 사람 승인을 받아야 해 걷었다). `phone` 은 폰, 그 밖은 미러로
-/// 친 기기 이름. 글 **끝**에 붙는다 — 미러는 키를 한 자씩 그대로 넘겨 이미 쓴 글 앞으로 갈 수 없다.
+/// (2026-11-13 「꼬리표로 하자」, 훅은 Codex 가 훅마다 사람 승인을 받아야 해 걷었다). `phone` 은 폰, `tablet`·`pad` 는
+/// 아이패드(같은 카사모바일 앱이 화면 크기로 가른다), 그 밖은 미러로 친 기기 이름. 글 **끝**에 붙는다 — 미러는 키를
+/// 한 자씩 그대로 넘겨 이미 쓴 글 앞으로 갈 수 없다.
 pub fn origin_tag(from: &str) -> Option<String> {
     let from = tag_label(from)?;
-    Some(if from == "phone" { "⟦폰⟧".to_string() } else { format!("⟦미러@{from}⟧") })
+    Some(match from.as_str() {
+        "phone" => "⟦폰⟧".to_string(),
+        "tablet" | "pad" => "⟦태블릿⟧".to_string(),
+        _ => format!("⟦미러@{from}⟧"),
+    })
 }
 
 /// 다른 기기로 나가는 tell 의 발신 표식에 보낸 기기를 더한다 — `⟦나기⟧ …` → `⟦나기@맥미니⟧ …`. 이름만으로는 두 기기에
@@ -524,6 +529,8 @@ mod tests {
     #[test]
     fn origin_tags_name_the_phone_or_the_mirroring_machine() {
         assert_eq!(super::origin_tag("phone").as_deref(), Some("⟦폰⟧"));
+        assert_eq!(super::origin_tag("tablet").as_deref(), Some("⟦태블릿⟧"));
+        assert_eq!(super::origin_tag("pad").as_deref(), Some("⟦태블릿⟧"));
         assert_eq!(super::origin_tag("맥미니").as_deref(), Some("⟦미러@맥미니⟧"));
         assert_eq!(super::origin_tag(" ⟦맥@북⟧\n").as_deref(), Some("⟦미러@맥북⟧"), "표식 글자는 걷는다");
         assert_eq!(super::origin_tag("  "), None);

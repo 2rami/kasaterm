@@ -53,7 +53,7 @@ mod tests {
     #[test]
     fn the_skill_description_carries_the_standing_rules() {
         let description = super::SKILL.lines().find_map(|l| l.strip_prefix("description: ")).unwrap();
-        for rule in ["kasaterm-cli done", "⟦폰⟧", "kasaterm-cli tell 이름@기기", "imgopen --block", "mediaopen --block", "PDF"] {
+        for rule in ["kasaterm-cli done", "⟦폰⟧", "⟦태블릿⟧", "kasaterm-cli tell 이름@기기", "imgopen --block", "mediaopen --block", "PDF"] {
             assert!(description.contains(rule), "{rule}");
         }
         assert!(description.len() <= 1024, "{}", description.len());

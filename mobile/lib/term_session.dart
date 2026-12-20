@@ -6,6 +6,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
+import 'device_shape.dart';
 import 'grid.dart';
 import 'network_watch.dart';
 import 'server.dart';
@@ -194,10 +195,10 @@ class TermSession extends ChangeNotifier {
     notifyListeners();
   }
 
-  // from=phone — 폰에서 친 Enter 에 데스크톱이 「⟦폰⟧」 꼬리표를 붙여 세션이 어디서 온 말인지 안다.
+  // from=phone|tablet — 폰·아이패드에서 친 Enter 에 데스크톱이 「⟦폰⟧」·「⟦태블릿⟧」 꼬리표를 붙여 세션이 어디서 온 말인지 안다.
   Uri _wsUri({bool gateway = false}) => server.wsUri(
     'term/ws',
-    query: {'pane': pane.id, 'grid': '1', 'from': 'phone', 'inline_images': '1'},
+    query: {'pane': pane.id, 'grid': '1', 'from': originFrom(), 'inline_images': '1'},
     machine: pane.machine,
     gateway: gateway,
   );

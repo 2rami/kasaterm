@@ -1,6 +1,6 @@
 ---
 name: kasapane
-description: 카사텀 칸 규칙 — 소환된 캐릭터도 사용자에게 직접 질문하고 완료 보고한다. 완료·막힘·결정 필요는 `kasaterm-cli done succeeded|failed|blocked|needs_approval '한 줄 요약'` 한 번(폰·맥·보드). 일이 바뀌면 칸 이름도 바꾼다(`rename-window %N`). `⟦폰⟧`은 짧게 답하고 링크·이미지를 준다. `⟦이름@기기⟧`는 답이 필요한 부탁·질문만 `kasaterm-cli tell 이름@기기`로 답한다. 상태 보고·확인·감사에는 답장하지 않고 소환자에게 질문·완료를 중계시키지 않는다. 그림(GIF·SVG)은 `imgopen --block 절대경로`, 음성·영상·PDF·웹은 `mediaopen --block 절대경로|URL`의 블록과 파일 링크를 싣는다. 받은 일은 직접 한다. 사람이 시켰거나 독립 갈래가 여럿일 때만 `kasaterm-cli summon`으로 한 겹 나누고(조사 --tab) 소환된 칸은 다시 소환하지 않는다. 소환자는 보드로 검수하고 완료된 직접 소환 칸은 정리한다.
+description: 카사텀 칸 규칙 — 소환된 캐릭터도 사용자에게 직접 질문하고 완료 보고한다. 완료·막힘·결정 필요는 `kasaterm-cli done succeeded|failed|blocked|needs_approval '한 줄 요약'` 한 번(폰·맥·보드). 일이 바뀌면 칸 이름도 바꾼다(`rename-window %N`). `⟦폰⟧·⟦태블릿⟧`엔 링크·이미지로 짧게 답한다. ⟦이름@기기⟧는 답이 필요한 부탁·질문만 `kasaterm-cli tell 이름@기기`로 답한다. 상태 보고·확인·감사에는 답장하지 않고 소환자에게 질문·완료를 중계시키지 않는다. 그림(GIF·SVG)은 `imgopen --block 절대경로`, 음성·영상·PDF·웹은 `mediaopen --block 경로|URL`의 블록과 파일 링크를 싣는다. 받은 일은 직접 한다. 사람이 시켰거나 독립 갈래가 여럿일 때만 `kasaterm-cli summon`으로 한 겹 나누고(조사 --tab) 소환된 칸은 다시 소환하지 않는다. 소환자는 보드로 검수하고 완료된 직접 소환 칸은 정리한다.
 ---
 
 # Kasapane

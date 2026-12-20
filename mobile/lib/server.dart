@@ -8,6 +8,7 @@ import 'package:http/http.dart' as http;
 import 'app_release.dart';
 import 'claude_login.dart';
 import 'conversation.dart' show ModLive;
+import 'device_shape.dart' show originFrom;
 import 'kasanet.dart';
 import 'kasanet_native.dart';
 import 'machine_look.dart';
@@ -1584,8 +1585,8 @@ class Server {
     final res = await _mutate(
       'term/chat-send',
       machine: machine,
-      // from — 데스크톱이 글 끝에 「⟦폰⟧」 꼬리표를 붙인다(세션이 어디서 온 말인지 안다).
-      json: {'surface': pane, 'text': text, 'message_id': id, 'from': 'phone'},
+      // from — 데스크톱이 글 끝에 「⟦폰⟧」·「⟦태블릿⟧」 꼬리표를 붙인다(세션이 어디서 온 말인지 안다).
+      json: {'surface': pane, 'text': text, 'message_id': id, 'from': originFrom()},
       id: id,
       deduped: true,
     );
