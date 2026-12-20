@@ -70,7 +70,7 @@ void main() {
     expect(find.text('계획 검토'), findsOneWidget);
     // 쉬는 칸(화면 구현)은 활동에 없다.
     expect(find.text('화면 구현'), findsNothing);
-    expect(find.byTooltip('지도로 돌아가기'), findsOneWidget);
+    expect(find.byTooltip('활동 닫기'), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('hub-activity')));
     await flush(tester);

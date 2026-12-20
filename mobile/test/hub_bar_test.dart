@@ -17,7 +17,7 @@ Future<void> flush(WidgetTester tester) async {
   }
 }
 
-/// 실제 앱처럼 캐릭터·문서 탭 띠 안에 허브를 띄운다.
+/// 실제 앱처럼 허브 껍데기 안에 허브를 띄운다.
 Future<HubFixture> pumpTabs(WidgetTester tester, {Size size = const Size(390, 844), HubFixture? fixture}) async {
   final f = fixture ?? HubFixture();
   tester.view.physicalSize = size;
@@ -98,23 +98,27 @@ void main() {
     });
   });
 
-  testWidgets('아래 줄은 탭 띠 바로 위 — 설정 · 찾기·거르기 알약 · 활동, 단추는 모두 누름 44', (tester) async {
+  testWidgets('아래 줄은 화면 맨 아래 — 설정 · 찾기·거르기·모양 알약 · 문서·활동, 탭 띠는 없고 단추는 모두 누름 44', (tester) async {
     await pumpTabs(tester);
     final bar = tester.getRect(find.byKey(const Key('hub-bar')));
-    final tabs = tester.getRect(find.byType(NavigationBar));
-    expect(bar.bottom, tabs.top - Look.dockGap);
+    expect(find.byType(NavigationBar), findsNothing);
+    expect(bar.bottom, 844 - Look.dockGap);
     expect(bar.left, Look.pagePad);
     expect(bar.right, 390 - Look.pagePad);
     final settings = tester.getRect(find.byKey(const Key('hub-settings')));
     final search = tester.getRect(find.byKey(const Key('hub-search')));
     final filter = tester.getRect(find.byKey(const Key('hub-filter')));
+    final shape = tester.getRect(find.byKey(const Key('hub-shape')));
+    final docs = tester.getRect(find.byKey(const Key('hub-docs')));
     final activity = tester.getRect(find.byKey(const Key('hub-activity')));
-    for (final r in [settings, search, filter, activity]) {
+    for (final r in [settings, search, filter, shape, docs, activity]) {
       expect(r.size, const Size.square(Look.tap));
     }
     expect(settings.left, lessThan(search.left));
     expect(search.right, lessThanOrEqualTo(filter.left));
-    expect(filter.right, lessThan(activity.left));
+    expect(filter.right, lessThanOrEqualTo(shape.left));
+    expect(shape.right, lessThan(docs.left));
+    expect(docs.right, lessThanOrEqualTo(activity.left));
     expect(
       find.descendant(of: find.byType(AppBar), matching: find.byType(IconButton)),
       findsOneWidget,
@@ -164,10 +168,10 @@ void main() {
     expect(last.bottom, lessThanOrEqualTo(tester.getRect(find.byKey(const Key('hub-bar'))).top));
   });
 
-  testWidgets('가로 화면에서도 줄은 탭 띠 위에 서고 거르기 판은 줄을 덮지 않는다', (tester) async {
+  testWidgets('가로 화면에서도 줄은 화면 안에 서고 거르기 판은 줄을 덮지 않는다', (tester) async {
     await pumpTabs(tester, size: const Size(844, 390));
     final bar = tester.getRect(find.byKey(const Key('hub-bar')));
-    expect(bar.bottom, lessThanOrEqualTo(tester.getRect(find.byType(NavigationBar)).top));
+    expect(bar.bottom, lessThanOrEqualTo(390));
     await tester.tap(find.byKey(const Key('hub-filter')));
     await flush(tester);
     final menu = tester.getRect(find.byKey(const Key('hub-filter-menu')));
@@ -194,5 +198,17 @@ void main() {
     await flush(tester);
     expect(find.byKey(const Key('hub-bar')), findsOneWidget);
     expect(f.commands, isEmpty);
+  });
+
+  testWidgets('목록과 배치도는 함께 서지 않고 아래 줄 단추로 오간다', (tester) async {
+    await pumpTabs(tester);
+    expect(find.byKey(const Key('hub-shape')), findsOneWidget);
+    expect(find.byTooltip('배치도로 보기'), findsOneWidget);
+    final listRows = find.byKey(ValueKey('tile-${HubFixture().pane(1).machine}-${HubFixture().pane(1).id}'));
+    expect(listRows, findsOneWidget, reason: '처음은 목록');
+    await tester.tap(find.byKey(const Key('hub-shape')));
+    await flush(tester);
+    expect(find.byTooltip('목록으로 보기'), findsOneWidget);
+    expect(listRows, findsNothing, reason: '배치도일 땐 목록 줄이 없다');
   });
 }

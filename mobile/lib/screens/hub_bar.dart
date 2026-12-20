@@ -61,14 +61,16 @@ Offset hubMenuOrigin({required Size screen, required EdgeInsets safe, required R
 double hubMenuMaxHeight({required EdgeInsets safe, required Rect anchor}) =>
     math.max(0, anchor.top - Look.dockGap - (safe.top + Look.dockGap));
 
-/// 허브 아래 줄(design.md 「허브 아래 줄」) — 탭 띠 바로 위에 왼쪽 설정 동그라미, 오른쪽에 찾기·거르기 알약과
-/// 활동 동그라미. 앱바에서 내린 설정·보기 메뉴가 엄지 닿는 자리로 온다.
+/// 허브 아래 줄(design.md 「허브 아래 줄」) — 화면 맨 아래에 왼쪽 설정 동그라미, 가운데 찾기·거르기·목록/배치도
+/// 알약, 오른쪽 문서·활동 알약(Rex). 탭 띠는 없다 — 문서는 이 줄에서 연다.
 class HubBar extends StatelessWidget {
   const HubBar({
     super.key,
     required this.model,
     required this.lead,
     required this.onSearch,
+    required this.onShape,
+    this.onDocs,
     this.onActivity,
     this.activity = false,
     this.waiting = false,
@@ -79,6 +81,10 @@ class HubBar extends StatelessWidget {
   /// 왼쪽 동그라미 — 산 허브는 설정, 끊긴 허브는 계정·연결(설정 자리가 그 시트다).
   final ({Key key, IconData icon, String tip, VoidCallback onPressed}) lead;
   final VoidCallback onSearch;
+
+  /// 목록 ↔ 배치도. 단추 그림은 지금 모양이 아니라 누르면 갈 모양이다.
+  final VoidCallback onShape;
+  final VoidCallback? onDocs;
 
   /// 없으면(끊긴 허브는 지금 일을 모른다) 활동 동그라미를 뺀다.
   final VoidCallback? onActivity;
@@ -101,16 +107,25 @@ class HubBar extends StatelessWidget {
             children: [
               _BarButton(key: const Key('hub-search'), tip: '찾기', icon: Glyphs.search, onPressed: onSearch),
               _FilterButton(model: model, plate: pill),
+              _BarButton(
+                key: const Key('hub-shape'),
+                tip: model.view.shape == HubShape.map ? '목록으로 보기' : '배치도로 보기',
+                icon: model.view.shape == HubShape.map ? Glyphs.view_list_outlined : Glyphs.grid_view_outlined,
+                onPressed: onShape,
+              ),
             ],
           ),
         ),
-        if (onActivity case final onActivity?) ...[
-          const SizedBox(width: Look.dockGap),
+        const Spacer(),
+        if (onDocs != null || onActivity != null)
           _Plate(
             children: [
+              if (onDocs case final onDocs?)
+                _BarButton(key: const Key('hub-docs'), tip: '문서', icon: Glyphs.folder_copy_outlined, onPressed: onDocs),
+              if (onActivity case final onActivity?)
               _BarButton(
                 key: const Key('hub-activity'),
-                tip: activity ? '지도로 돌아가기' : (waiting ? '활동 보기 · 답을 기다리는 칸 있음' : '활동 보기'),
+                tip: activity ? '활동 닫기' : (waiting ? '활동 보기 · 답을 기다리는 칸 있음' : '활동 보기'),
                 icon: Glyphs.pending_actions_outlined,
                 onPressed: onActivity,
                 on: activity,
@@ -118,7 +133,6 @@ class HubBar extends StatelessWidget {
               ),
             ],
           ),
-        ],
       ],
     );
   }
@@ -226,10 +240,6 @@ class _FilterButton extends StatelessWidget {
       const PopupMenuItem(enabled: false, height: 32, child: Text('기기')),
       pick('전체', view.machine == null, view.copyWith(clearMachine: true)),
       for (final d in devices) pick(d.label, view.machine == d.key, view.copyWith(machine: d.key)),
-      const PopupMenuDivider(),
-      const PopupMenuItem(enabled: false, height: 32, child: Text('모양')),
-      for (final (shape, label) in [(HubShape.both, '지도와 목록'), (HubShape.list, '목록만'), (HubShape.map, '지도만')])
-        pick(label, view.shape == shape, view.copyWith(shape: shape)),
       if (model.sections.length > 1 || model.sections.any((s) => s.rooms.length > 1)) ...[
         const PopupMenuDivider(),
         PopupMenuItem<VoidCallback>(value: () => HubOrderSheet.show(context, model), child: const Text('목록 순서')),

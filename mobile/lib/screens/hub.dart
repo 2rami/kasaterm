@@ -44,6 +44,7 @@ import 'hub_drag.dart';
 import 'hub_order.dart';
 import '../glyphs.dart';
 import 'pad_split.dart';
+import '../documents/documents_tab.dart';
 
 export '../machine_look.dart' show parseHexColor;
 
@@ -251,6 +252,14 @@ class _HubScreenState extends State<HubScreen> with HubInteractions implements P
 
   void _openFrozen(Pane pane) => unawaited(openFrozenPane(context, widget.server, pane));
 
+  /// 문서는 탭 띠 대신 아래 줄에서 연다 — 아이패드면 옆 판, 폰이면 위로 민다.
+  void _openDocs() {
+    final server = widget.offline ? null : widget.server;
+    Widget page(BuildContext _) => DocumentsTab(key: ObjectKey(server), server: server);
+    if (PadSplit.open('documents', page)) return;
+    Navigator.of(context).push(MaterialPageRoute<void>(builder: page));
+  }
+
   void _openSettings() {
     final navigator = Navigator.of(context);
     final connection = widget.connection;
@@ -411,9 +420,8 @@ class _HubScreenState extends State<HubScreen> with HubInteractions implements P
       unawaited(_model.setView(next));
     }
     for (final (shape, label, icon) in [
-      (HubShape.both, '지도와 목록', Glyphs.view_quilt_outlined),
-      (HubShape.list, '목록만', Glyphs.view_list_outlined),
-      (HubShape.map, '지도만', Glyphs.map_outlined),
+      (HubShape.list, '목록', Glyphs.view_list_outlined),
+      (HubShape.map, '배치도', Glyphs.grid_view_outlined),
     ]) {
       items.add(act('보기 · $label', icon, () => setView(view.copyWith(shape: shape)),
           keywords: '모양', checked: view.shape == shape));
@@ -570,6 +578,12 @@ class _HubScreenState extends State<HubScreen> with HubInteractions implements P
                           ? (key: const Key('hub-account'), icon: Glyphs.manage_accounts_outlined, tip: '계정·연결', onPressed: _openAccount)
                           : (key: const Key('hub-settings'), icon: Glyphs.settings_outlined, tip: '설정', onPressed: _openSettings),
                       onSearch: () => unawaited(showPalette(context)),
+                      onShape: () {
+                        _setActivity(false);
+                        final next = _model.view.shape == HubShape.map ? HubShape.list : HubShape.map;
+                        unawaited(_model.setView(_model.view.copyWith(shape: next)));
+                      },
+                      onDocs: _openDocs,
                       // 끊긴 허브는 지금 일을 모른다 — 활동을 뺀다.
                       onActivity: widget.offline ? null : () => _setActivity(!_activity),
                       activity: _activity,
@@ -737,7 +751,7 @@ class _HubScreenState extends State<HubScreen> with HubInteractions implements P
           onMenu: s.online ? () => _roomSheet(s, sourceRoom) : () => explainOffline(context, '방을 고칠'),
         ),
       ];
-      final hasMap = !roomFolded && room.rects.isNotEmpty && shape != HubShape.list;
+      final hasMap = !roomFolded && room.rects.isNotEmpty && shape == HubShape.map;
       if (hasMap) {
         inside.add(
           _MiniMap(

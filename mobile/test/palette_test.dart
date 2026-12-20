@@ -10,7 +10,7 @@ void main() {
     item('활동 보기', keywords: '기다림 승인'),
     item('캐릭터 쪽지'),
     item('카사텀 모바일', subtitle: '카사텀 · 맥미니', keywords: '~/Desktop/momewomo/kasaterm', group: PaletteGroup.session),
-    item('보기 · 목록만', keywords: '모양'),
+    item('보기 · 목록', keywords: '모양'),
     item('카사텀', subtitle: '맥미니', group: PaletteGroup.room),
   ];
 
@@ -20,7 +20,7 @@ void main() {
 
   test('제목이 검색어로 시작 → 제목에 든다 → 다른 말에 든다 차례', () {
     expect(paletteFilter(items, '카사텀').map((i) => i.title), ['카사텀 모바일', '카사텀']);
-    expect(paletteFilter(items, '목록').map((i) => i.title), ['보기 · 목록만']);
+    expect(paletteFilter(items, '목록').map((i) => i.title), ['보기 · 목록']);
     expect(paletteFilter(items, '승인').map((i) => i.title), ['활동 보기']);
   });
 

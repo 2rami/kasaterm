@@ -466,6 +466,8 @@ void main() {
     (tester) async {
       final fixture = HubFixture();
       final pane = fixture.pane(0);
+      // 하위 작업 표와 줄은 배치도 쪽 표시다 — 목록에선 줄 안의 「하위 작업 N개」 글로만 보인다.
+      await const HubPrefs(scope: 'fixture').save(const HubView(shape: HubShape.map));
       await pumpHub(tester, fixture);
       expect(
         find.byKey(ValueKey('subagent-badge-${pane.viewKey}')),

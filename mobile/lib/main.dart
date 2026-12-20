@@ -359,24 +359,6 @@ ThemeData buildThemeFrom({
             closeButtonIconBuilder: (_) => const _AppleBarGlyph(CupertinoIcons.xmark),
           )
         : null,
-    // iOS 탭 막대 — 고른 칸 알약 없이 아이콘·글자만 강조색이 된다.
-    navigationBarTheme: apple
-        ? NavigationBarThemeData(
-            indicatorColor: Colors.transparent,
-            height: Look.appleTabBarH,
-            labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
-            iconTheme: WidgetStateProperty.resolveWith(
-              (s) => IconThemeData(size: 26, color: s.contains(WidgetState.selected) ? primary : onSurfaceVariant),
-            ),
-            labelTextStyle: WidgetStateProperty.resolveWith(
-              (s) => text.labelSmall?.copyWith(
-                fontSize: 10,
-                fontWeight: FontWeight.w500,
-                color: s.contains(WidgetState.selected) ? primary : onSurfaceVariant,
-              ),
-            ),
-          )
-        : null,
     badgeTheme: const BadgeThemeData(largeSize: 18, padding: EdgeInsets.symmetric(horizontal: 5)),
   );
 }

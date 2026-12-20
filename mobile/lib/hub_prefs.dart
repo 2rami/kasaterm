@@ -3,14 +3,15 @@ import 'dart:convert';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 /// 허브를 어떤 모양으로 볼지 — 지도(미니맵)와 목록을 함께, 목록만, 지도만.
-enum HubShape { both, list, map }
+/// 허브는 목록과 배치도 중 하나만 보인다 — 둘을 겹쳐 보이면 같은 칸이 두 번 선다(2026-12-20 지시).
+enum HubShape { list, map }
 
 /// 허브 보기 설정. 기기는 null 이 전체, 빈 문자열이 주소가 가리키는 기계, 그 외는
 /// 다른 기계의 이름. 주소와 같은 저장소를 쓴다 — 의존성을 하나 더 들이지 않으려고.
 class HubView {
   const HubView({
     this.machine,
-    this.shape = HubShape.both,
+    this.shape = HubShape.list,
     this.folded = const {},
     this.hidden = const {},
     this.foldedRooms = const {},
@@ -100,7 +101,7 @@ class HubPrefs {
         machine: m == null || m == _all ? null : m,
         shape: HubShape.values.firstWhere(
           (v) => v.name == s,
-          orElse: () => HubShape.both,
+          orElse: () => HubShape.list,
         ),
         folded: decodeFolded(f),
         hidden: decodeHidden(h),

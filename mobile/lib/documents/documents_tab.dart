@@ -12,58 +12,15 @@ import '../glyphs.dart';
 import '../apple_look.dart';
 import '../screens/pad_split.dart';
 
-class MobileTabs extends StatefulWidget {
+/// 허브 껍데기 — 아이패드면 목록 옆에 칸 판을 두고, 폰이면 허브 하나다. 문서는 허브 아래 줄에서 연다(탭 띠 없음).
+class MobileTabs extends StatelessWidget {
   const MobileTabs({super.key, required this.students, required this.server});
 
   final Widget students;
   final Server? server;
 
   @override
-  State<MobileTabs> createState() => _MobileTabsState();
-}
-
-class _MobileTabsState extends State<MobileTabs> {
-  int _selected = 0;
-  bool _openedDocuments = false;
-
-  @override
-  // 아이패드에선 아래 탭 줄까지 왼쪽 목록 기둥에 들고, 연 칸은 그 오른쪽 판이다(Rex).
-  Widget build(BuildContext context) => PadSplit(list: Scaffold(
-    body: IndexedStack(
-      index: _selected,
-      children: [
-        widget.students,
-        if (_openedDocuments)
-          DocumentsTab(key: ObjectKey(widget.server), server: widget.server)
-        else
-          const SizedBox.shrink(),
-      ],
-    ),
-    bottomNavigationBar: NavigationBar(
-      height: Look.appBarH,
-      selectedIndex: _selected,
-      onDestinationSelected: (index) {
-        if (index == _selected) return;
-        FocusManager.instance.primaryFocus?.unfocus();
-        setState(() {
-          _selected = index;
-          if (index == 1) _openedDocuments = true;
-        });
-      },
-      destinations: [
-        NavigationDestination(
-          icon: Icon(Glyphs.people_outline),
-          selectedIcon: Icon(Glyphs.people),
-          label: '캐릭터',
-        ),
-        NavigationDestination(
-          icon: Icon(Glyphs.folder_copy_outlined),
-          selectedIcon: Icon(Glyphs.folder_copy_rounded),
-          label: '문서',
-        ),
-      ],
-    ),
-  ));
+  Widget build(BuildContext context) => PadSplit(list: students);
 }
 
 class DocumentsTab extends StatefulWidget {
