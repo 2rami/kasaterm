@@ -13,6 +13,7 @@ import 'desktop_controls.dart';
 import 'terminal.dart';
 import '../apple_look.dart';
 import '../glyphs.dart';
+import 'pad_split.dart';
 
 /// 허브에서 pane·방을 다루는 판들 — 닫기·옆에 추가·자리 바꾸기·방 만들기/이름/닫기.
 /// 데스크톱 없이 폰에서 배치를 만질 수 있게(2026-09-07 지시). 명령은 전부 서버의
@@ -443,6 +444,7 @@ bool _checkable(Pane p) =>
 
 void _openPane(NavigatorState navigator, Server server, Pane pane) {
   if (!navigator.mounted) return;
+  if (PadSplit.open(pane.viewKey, (_) => TerminalScreen(key: ValueKey(pane.viewKey), server: server, pane: pane))) return;
   navigator.push(
     MaterialPageRoute<void>(
       builder: (_) => TerminalScreen(server: server, pane: pane),

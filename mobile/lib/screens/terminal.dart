@@ -21,6 +21,7 @@ import '../live_input.dart';
 import '../resume_spot.dart';
 import '../push.dart';
 import '../apple_look.dart';
+import 'pad_split.dart';
 import '../attachments.dart';
 import '../image_attachment.dart';
 import '../photo_attachment_button.dart';
@@ -816,6 +817,8 @@ class _TerminalScreenState extends State<TerminalScreen> {
         accent: accent,
         child: Scaffold(
           appBar: AppBar(
+            // 아이패드 나뉜 화면에선 뒤로 자리가 목록 접기다 — 칸은 목록 옆에 계속 열려 있다(Rex).
+            leading: PadSplit.listToggle(context),
             titleSpacing: 0,
             toolbarHeight: typing ? Look.tap : Look.appBarH,
             title: Row(

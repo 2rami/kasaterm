@@ -10,6 +10,7 @@ import 'vault_reader.dart';
 import 'vault_widgets.dart';
 import '../glyphs.dart';
 import '../apple_look.dart';
+import '../screens/pad_split.dart';
 
 class MobileTabs extends StatefulWidget {
   const MobileTabs({super.key, required this.students, required this.server});
@@ -26,7 +27,8 @@ class _MobileTabsState extends State<MobileTabs> {
   bool _openedDocuments = false;
 
   @override
-  Widget build(BuildContext context) => Scaffold(
+  // 아이패드에선 아래 탭 줄까지 왼쪽 목록 기둥에 들고, 연 칸은 그 오른쪽 판이다(Rex).
+  Widget build(BuildContext context) => PadSplit(list: Scaffold(
     body: IndexedStack(
       index: _selected,
       children: [
@@ -61,7 +63,7 @@ class _MobileTabsState extends State<MobileTabs> {
         ),
       ],
     ),
-  );
+  ));
 }
 
 class DocumentsTab extends StatefulWidget {

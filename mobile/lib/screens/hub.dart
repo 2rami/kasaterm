@@ -43,6 +43,7 @@ import 'hub_device_drag.dart';
 import 'hub_drag.dart';
 import 'hub_order.dart';
 import '../glyphs.dart';
+import 'pad_split.dart';
 
 export '../machine_look.dart' show parseHexColor;
 
@@ -203,11 +204,10 @@ class _HubScreenState extends State<HubScreen> with HubInteractions implements P
 
   @override
   void _open(Pane pane) {
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => TerminalScreen(server: widget.server, pane: pane),
-      ),
-    );
+    final server = widget.server;
+    Widget page(BuildContext _) => TerminalScreen(key: ValueKey(pane.viewKey), server: server, pane: pane);
+    if (PadSplit.open(pane.viewKey, page)) return;
+    Navigator.of(context).push(MaterialPageRoute<void>(builder: page));
   }
 
   @override

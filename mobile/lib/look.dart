@@ -86,6 +86,10 @@ abstract final class Look {
   static const appleBarButton = 36.0;
   static const appleSend = 32.0;
   static const appleMenuRadius = 14.0;
+
+  /// 아이패드 나뉜 화면의 왼쪽 목록 폭과 오른쪽 칸 판의 모서리(Rex 아이패드).
+  static const padListW = 340.0;
+  static const padDetailRadius = 16.0;
   static const appleTabBarH = 56.0;
 
   /// 목록 줄 썸네일 — 파일 40, 폴더 48.

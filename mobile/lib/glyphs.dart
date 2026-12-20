@@ -183,6 +183,7 @@ abstract final class Glyphs {
   static IconData get verified_user_outlined => _apple ? CupertinoIcons.checkmark_shield : Icons.verified_user_outlined;
   static IconData get view_agenda_outlined => _apple ? CupertinoIcons.rectangle_grid_1x2 : Icons.view_agenda_outlined;
   static IconData get view_list_outlined => _apple ? CupertinoIcons.list_bullet : Icons.view_list_outlined;
+  static IconData get view_sidebar_outlined => _apple ? CupertinoIcons.sidebar_left : Icons.view_sidebar_outlined;
   static IconData get view_quilt_outlined => _apple ? CupertinoIcons.square_split_2x1 : Icons.view_quilt_outlined;
   static IconData get visibility_off_outlined => _apple ? CupertinoIcons.eye_slash : Icons.visibility_off_outlined;
   static IconData get visibility_outlined => _apple ? CupertinoIcons.eye : Icons.visibility_outlined;
