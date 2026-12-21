@@ -4101,10 +4101,10 @@ fn paint_terminal_page(
     *y += ROW_H;
     plain_hint(g, x, y, w, "셸 경로에는 실행 파일 하나만 적어요. 옵션은 칸에서 직접 붙여 주세요.");
     let (saved, running) = s.pty_holder;
-    toggle_row_hint(g, s, hits, x, y, w, "앱을 꺼도 셸 살리기", background_shell_hint(saved, running), saved, SettingsAction::TogglePtyHolder);
+    toggle_row_hint(g, s, hits, x, y, w, "백그라운드 실행", background_shell_hint(saved, running), saved, SettingsAction::TogglePtyHolder);
 }
 
-/// 「앱을 꺼도 셸 살리기」 설명. 적용은 다시 켠 뒤라, 스위치와 지금 실행이 다르면 그걸 먼저 말한다.
+/// 「백그라운드 실행」 설명. 적용은 다시 켠 뒤라, 스위치와 지금 실행이 다르면 그걸 먼저 말한다.
 pub(super) fn background_shell_hint(saved: bool, running: bool) -> &'static str {
     match (saved, running) {
         (true, false) => "앱을 다시 켜면 켜져요. 그 뒤 새로 여는 칸부터 앱을 끄거나 업데이트해도 셸과 에이전트가 계속 돌아요.",
