@@ -55,11 +55,13 @@ pub(crate) struct Button {
     pub(crate) enabled: bool,
     /// Return 이 누를 단추에 강조색 테. 판은 키 창을 가져가지 않아 시스템이 기본 단추를 회색으로 그린다.
     pub(crate) focus: bool,
+    /// 글 대신 세울 SF Symbol. 이름은 툴팁과 VoiceOver 로 남는다.
+    pub(crate) symbol: Option<&'static str>,
 }
 
 impl Button {
     pub(crate) fn new(label: impl Into<String>, tag: u64) -> Self {
-        Self { label: label.into(), tag, role: Role::Normal, enabled: true, focus: false }
+        Self { label: label.into(), tag, role: Role::Normal, enabled: true, focus: false, symbol: None }
     }
 }
 
@@ -860,12 +862,19 @@ unsafe fn low_hug(view: &AnyObject) {
 unsafe fn push_button(spec: &Button, owner: bus::Owner, targets: &mut Vec<Retained<AnyObject>>) -> Retained<AnyObject> {
     unsafe {
         let target = bus::target(owner, spec.tag);
-        let button: Retained<AnyObject> = msg_send![
-            class(c"NSButton"),
-            buttonWithTitle: &*ns(&spec.label),
-            target: &*target,
-            action: bus::action()
-        ];
+        let image: Option<Retained<AnyObject>> = spec.symbol.and_then(|name| msg_send![
+            class(c"NSImage"),
+            imageWithSystemSymbolName: &*ns(name),
+            accessibilityDescription: &*ns(&spec.label)
+        ]);
+        let button: Retained<AnyObject> = match &image {
+            Some(image) => {
+                let button: Retained<AnyObject> = msg_send![class(c"NSButton"), buttonWithImage: &**image, target: &*target, action: bus::action()];
+                let _: () = msg_send![&*button, setToolTip: &*ns(&spec.label)];
+                button
+            }
+            None => msg_send![class(c"NSButton"), buttonWithTitle: &*ns(&spec.label), target: &*target, action: bus::action()],
+        };
         targets.push(Retained::cast_unchecked(target));
         let key = match spec.role {
             Role::Default | Role::DefaultCancel => "\r",

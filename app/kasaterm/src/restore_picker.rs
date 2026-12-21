@@ -262,7 +262,7 @@ impl State {
         items.push(Item::Buttons(vec![
             Button::new(if all { "전체 해제" } else { "전체 선택" }, tag(toggle)),
             Button::new("새로 시작", tag(RestoreBtn::Fresh)),
-            Button { label: format!("{}개 이어가기", self.count()), tag: tag(RestoreBtn::Restore), role: Role::Default, enabled: self.count() > 0, focus: false },
+            Button { label: format!("{}개 이어가기", self.count()), tag: tag(RestoreBtn::Restore), role: Role::Default, enabled: self.count() > 0, focus: false, symbol: None },
         ]));
         Content { items, min_w: 420, max_w: 560, max_h, transient: false }
     }

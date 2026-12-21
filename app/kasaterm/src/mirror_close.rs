@@ -180,6 +180,18 @@ fn close_label(action: &PendingClose) -> &'static str {
     }
 }
 
+/// 단추에 글 대신 서는 SF Symbol. 이름(`button_list`)은 툴팁과 VoiceOver 에 남는다.
+pub(crate) fn button_symbol(dialog: &ConfirmClose, button: ConfirmBtn) -> &'static str {
+    match (button, &dialog.why) {
+        (ConfirmBtn::Cancel, _) => "arrow.uturn.backward",
+        (ConfirmBtn::Save, _) => "square.and.arrow.down",
+        (ConfirmBtn::Close, CloseWhy::Dirty(_)) => "trash",
+        (ConfirmBtn::Close, CloseWhy::Mirror { error: Some(_), .. }) => "arrow.clockwise",
+        (ConfirmBtn::Close, _) if matches!(dialog.action, PendingClose::Window) => "power",
+        _ => "xmark",
+    }
+}
+
 pub(crate) fn default_button(why: &CloseWhy) -> ConfirmBtn {
     match why {
         CloseWhy::Mirror { .. } => ConfirmBtn::Cancel,

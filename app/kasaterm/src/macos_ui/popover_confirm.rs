@@ -78,6 +78,8 @@ struct Want {
     info: String,
     rows: Vec<Row>,
     buttons: Vec<(String, Role, Pick)>,
+    /// 팝오버 단추마다 글 대신 세울 아이콘. 비면 글 단추다(시트는 늘 글).
+    symbols: Vec<&'static str>,
     dismiss: Pick,
     progress: bool,
 }
@@ -148,7 +150,7 @@ impl App {
     }
 
     fn sheet_want(&self, title: String, info: String, buttons: Vec<(String, Role, Pick)>, dismiss: Pick) -> Option<Want> {
-        Some(Want { window: self.window.clone()?, anchor: None, title, info, rows: Vec::new(), buttons, dismiss, progress: false })
+        Some(Want { window: self.window.clone()?, anchor: None, title, info, rows: Vec::new(), buttons, symbols: Vec::new(), dismiss, progress: false })
     }
 
     fn close_want(&self) -> Option<Want> {
@@ -189,7 +191,9 @@ impl App {
             (label.to_string(), role, Pick::Close(button))
         }).collect();
         let progress = matches!(dlg.why, CloseWhy::Mirror { closing: true, .. });
-        Some(Want { window, anchor, title, info, rows, buttons, dismiss: Pick::Close(ConfirmBtn::Cancel), progress })
+        let symbols = crate::mirror_close::button_list(dlg).into_iter()
+            .map(|(_, button)| crate::mirror_close::button_symbol(dlg, button)).collect();
+        Some(Want { window, anchor, title, info, rows, buttons, symbols, dismiss: Pick::Close(ConfirmBtn::Cancel), progress })
     }
 
     /// 확인 부품에서 온 답. 옛 부품의 늦은 답은 버린다.
@@ -369,9 +373,9 @@ fn content_of(want: &Want, which: Which, generation: u64) -> (Content, Vec<Pick>
         items.push(Item::Progress(None));
     }
     if !want.buttons.is_empty() {
-        let buttons = want.buttons.iter().map(|(label, role, pick)| {
+        let buttons = want.buttons.iter().enumerate().map(|(i, (label, role, pick))| {
             let button = Button { label: label.clone(), tag: tag(which, generation, picks.len()), role: *role, enabled: true,
-                focus: matches!(role, Role::Default | Role::DefaultCancel) };
+                focus: matches!(role, Role::Default | Role::DefaultCancel), symbol: want.symbols.get(i).copied() };
             picks.push(*pick);
             button
         }).collect();
