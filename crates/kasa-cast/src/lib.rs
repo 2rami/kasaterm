@@ -442,7 +442,7 @@ async fn send_frames(conn: Connection, mut rx: mpsc::UnboundedReceiver<Frame>, s
         }
         if rx.len() >= BACKLOG_MAX || unacked.stale(lag) {
             while rx.try_recv().is_ok() {}
-            unacked.abandon(now);
+            unacked.abandon();
             session.lock().unwrap_or_else(|e| e.into_inner()).keyframe();
             waiting_key = true;
             continue;
@@ -457,7 +457,7 @@ async fn send_frames(conn: Connection, mut rx: mpsc::UnboundedReceiver<Frame>, s
             return;
         }
         let _ = s.finish();
-        unacked.push(s, now);
+        unacked.push(s, now, frame.key);
     }
 }
 
@@ -466,10 +466,12 @@ async fn send_frames(conn: Connection, mut rx: mpsc::UnboundedReceiver<Frame>, s
 /// 새로 붙으면 34ms 였다(2026-12-21).
 #[derive(Default)]
 struct Unacked {
-    sent: VecDeque<(Instant, SendStream, Arc<AtomicU64>)>,
+    sent: VecDeque<(Instant, SendStream, Arc<AtomicU64>, bool)>,
     /// 최근에 답이 온 장의 왕복(µs) — 그 바닥이 길 자체의 왕복이고, 그보다 늦어진 만큼이 버퍼에 선 시간이다.
     recent: VecDeque<u64>,
-    abandoned: Option<Instant>,
+    /// 버린 뒤 다시 보낸 키프레임이 아직 안 닿았다 — 좁은 길에서는 큰 키프레임(4K 680KB)도 늦게 닿아, 그것까지 버리면
+    /// 키프레임만 계속 다시 보내며 화면이 멎는다.
+    recovering: bool,
 }
 
 impl Unacked {
@@ -478,41 +480,41 @@ impl Unacked {
     /// 이만큼 서 있으면 쥔 장을 버리고 키프레임부터 — 버퍼가 빠지기를 기다리면 그동안 화면이 그만큼 늦는다.
     const STALE: Duration = Duration::from_millis(400);
     const RECENT: usize = 120;
-    /// 버린 뒤 다시 버리기까지 — 좁은 길에서는 다시 보낸 키프레임도 늦게 닿는다. 그사이 압축률이 내려가 다음 키프레임이 작아진다.
-    const COOLDOWN: Duration = Duration::from_secs(2);
 
-    fn push(&mut self, stream: SendStream, at: Instant) {
+    fn push(&mut self, stream: SendStream, at: Instant, key: bool) {
         let acked = Arc::new(AtomicU64::new(0));
         let (stopped, flag) = (stream.stopped(), acked.clone());
         tokio::spawn(async move {
             let _ = stopped.await;
             flag.store((at.elapsed().as_micros() as u64).max(1), Ordering::Release);
         });
-        self.sent.push_back((at, stream, acked));
+        self.sent.push_back((at, stream, acked, key));
     }
 
     /// 가장 오래 답이 없는 장이 길 왕복보다 더 서 있은 시간.
     fn lag(&mut self, now: Instant) -> Duration {
-        while let Some(us) = self.sent.front().map(|(_, _, a)| a.load(Ordering::Acquire)).filter(|us| *us > 0) {
-            self.sent.pop_front();
+        while let Some(us) = self.sent.front().map(|(_, _, a, _)| a.load(Ordering::Acquire)).filter(|us| *us > 0) {
+            if self.sent.pop_front().is_some_and(|(_, _, _, key)| key) {
+                self.recovering = false;
+            }
             self.recent.push_back(us);
             if self.recent.len() > Self::RECENT {
                 self.recent.pop_front();
             }
         }
-        let Some((at, _, _)) = self.sent.front() else { return Duration::ZERO };
+        let Some((at, _, _, _)) = self.sent.front() else { return Duration::ZERO };
         let floor = Duration::from_micros(self.recent.iter().copied().min().unwrap_or(0));
         now.saturating_duration_since(*at).saturating_sub(floor)
     }
 
     fn stale(&self, lag: Duration) -> bool {
-        lag >= Self::STALE && self.abandoned.is_none_or(|at| at.elapsed() >= Self::COOLDOWN)
+        lag >= Self::STALE && !self.recovering
     }
 
     /// 쥔 장을 다 버린다 — 보는 쪽은 빠진 장을 보고 다음 키프레임부터 푼다.
-    fn abandon(&mut self, now: Instant) {
-        self.abandoned = Some(now);
-        for (_, mut stream, _) in self.sent.drain(..) {
+    fn abandon(&mut self) {
+        self.recovering = true;
+        for (_, mut stream, _, _) in self.sent.drain(..) {
             let _ = stream.reset(VarInt::from_u32(0));
         }
     }
