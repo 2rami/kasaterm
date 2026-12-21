@@ -53,11 +53,13 @@ pub(crate) struct Button {
     pub(crate) tag: u64,
     pub(crate) role: Role,
     pub(crate) enabled: bool,
+    /// Return 이 누를 단추에 강조색 테. 판은 키 창을 가져가지 않아 시스템이 기본 단추를 회색으로 그린다.
+    pub(crate) focus: bool,
 }
 
 impl Button {
     pub(crate) fn new(label: impl Into<String>, tag: u64) -> Self {
-        Self { label: label.into(), tag, role: Role::Normal, enabled: true }
+        Self { label: label.into(), tag, role: Role::Normal, enabled: true, focus: false }
     }
 }
 
@@ -871,6 +873,9 @@ unsafe fn push_button(spec: &Button, owner: bus::Owner, targets: &mut Vec<Retain
             _ => "",
         };
         let _: () = msg_send![&*button, setKeyEquivalent: &*ns(key)];
+        if spec.focus {
+            focus_ring(&button);
+        }
         if spec.role == Role::Destructive {
             let _: () = msg_send![&*button, setHasDestructiveAction: Bool::YES];
         }
@@ -878,6 +883,21 @@ unsafe fn push_button(spec: &Button, owner: bus::Owner, targets: &mut Vec<Retain
             let _: () = msg_send![&*button, setEnabled: Bool::NO];
         }
         button
+    }
+}
+
+unsafe fn focus_ring(button: &AnyObject) {
+    unsafe {
+        let _: () = msg_send![button, setWantsLayer: Bool::YES];
+        let layer: *mut AnyObject = msg_send![button, layer];
+        if layer.is_null() {
+            return;
+        }
+        let accent: Retained<AnyObject> = msg_send![class(c"NSColor"), controlAccentColor];
+        let cg: *mut std::ffi::c_void = msg_send![&*accent, CGColor];
+        let _: () = msg_send![layer, setBorderColor: cg];
+        let _: () = msg_send![layer, setBorderWidth: 2.0f64];
+        let _: () = msg_send![layer, setCornerRadius: 8.0f64];
     }
 }
 

@@ -233,9 +233,9 @@ impl App {
         items.push(Item::Text { text: "Commit message".into(), tone: Tone::Secondary, small: true });
         items.push(Item::Field { placeholder: "변경 사항 설명…".into(), text: self.git.commit_msg.clone() });
         items.push(Item::Buttons(vec![
-            Button { label: "Cancel".into(), tag: tag(Act::Commit(GitModalBtn::Cancel)), role: Role::Cancel, enabled: true },
+            Button { label: "Cancel".into(), tag: tag(Act::Commit(GitModalBtn::Cancel)), role: Role::Cancel, enabled: true, focus: false },
             Button::new("Commit and push", tag(Act::Commit(GitModalBtn::CommitAndPush))),
-            Button { label: "Commit".into(), tag: tag(Act::Commit(GitModalBtn::Commit)), role: Role::Default, enabled: true },
+            Button { label: "Commit".into(), tag: tag(Act::Commit(GitModalBtn::Commit)), role: Role::Default, enabled: true, focus: false },
         ]));
         Content { items, min_w: 480, max_w: 560, max_h, transient: false }
     }

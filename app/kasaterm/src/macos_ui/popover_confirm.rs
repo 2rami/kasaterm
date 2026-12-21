@@ -175,11 +175,12 @@ impl App {
             }).collect(),
             _ => Vec::new(),
         };
-        let default = crate::mirror_close::default_button(&dlg.why);
+        // 판에는 포커스 테가 없다 — ←→ 로 옮긴 포커스를 시스템 기본 단추(강조색·Return)로 보여 준다.
+        let focused = crate::mirror_close::focused_button(dlg);
         let buttons = crate::mirror_close::button_list(dlg).into_iter().map(|(label, button)| {
             let role = match button {
-                b if b == default && b == ConfirmBtn::Cancel => Role::DefaultCancel,
-                b if b == default => Role::Default,
+                b if b == focused && b == ConfirmBtn::Cancel => Role::DefaultCancel,
+                b if b == focused => Role::Default,
                 ConfirmBtn::Cancel => Role::Cancel,
                 ConfirmBtn::Close if matches!(dlg.why, CloseWhy::Mirror { error: Some(_), .. }) => Role::Normal,
                 ConfirmBtn::Close => Role::Destructive,
@@ -369,7 +370,8 @@ fn content_of(want: &Want, which: Which, generation: u64) -> (Content, Vec<Pick>
     }
     if !want.buttons.is_empty() {
         let buttons = want.buttons.iter().map(|(label, role, pick)| {
-            let button = Button { label: label.clone(), tag: tag(which, generation, picks.len()), role: *role, enabled: true };
+            let button = Button { label: label.clone(), tag: tag(which, generation, picks.len()), role: *role, enabled: true,
+                focus: matches!(role, Role::Default | Role::DefaultCancel) };
             picks.push(*pick);
             button
         }).collect();

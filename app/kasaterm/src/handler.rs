@@ -6713,8 +6713,7 @@ impl ApplicationHandler<UserEvent> for App {
                             Key::Named(NamedKey::Escape) => {
                                 self.confirm_dialog_pick(ConfirmBtn::Cancel, event_loop);
                             }
-                            // 맥의 판에는 이 포커스 테가 보이지 않는다 — 안 보이는 포커스로 Return 이 닫기를 누르지 않게 옮기지 않는다.
-                            Key::Named(key @ (NamedKey::ArrowLeft | NamedKey::ArrowRight | NamedKey::Tab)) if !cfg!(target_os = "macos") => {
+                            Key::Named(key @ (NamedKey::ArrowLeft | NamedKey::ArrowRight | NamedKey::Tab)) => {
                                 let shift = self.modifiers.shift_key();
                                 let (step, wrap) = match key {
                                     NamedKey::ArrowLeft => (-1, false),

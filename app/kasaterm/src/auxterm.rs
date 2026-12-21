@@ -853,8 +853,7 @@ impl App {
                         Key::Named(NamedKey::Enter) => self.confirm_close.as_ref()
                             .map(crate::mirror_close::focused_button),
                         Key::Named(NamedKey::Escape) => Some(crate::ConfirmBtn::Cancel),
-                        // 맥의 판에는 포커스 테가 보이지 않는다 — 옮기지 않는다.
-                        Key::Named(key @ (NamedKey::ArrowLeft | NamedKey::ArrowRight | NamedKey::Tab)) if !cfg!(target_os = "macos") => {
+                        Key::Named(key @ (NamedKey::ArrowLeft | NamedKey::ArrowRight | NamedKey::Tab)) => {
                             let (step, wrap) = match key {
                                 NamedKey::ArrowLeft => (-1, false),
                                 NamedKey::ArrowRight => (1, false),
