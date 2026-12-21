@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kasaterm_mobile/screens/settings.dart';
-import 'package:kasaterm_mobile/app_icon.dart';
+import 'package:kasaterm_mobile/push.dart';
+import 'package:kasaterm_mobile/screens/controls.dart';
+import 'package:kasaterm_mobile/screens/settings_general.dart';
 import 'package:kasaterm_mobile/screens/settings_look.dart';
+import 'package:kasaterm_mobile/screens/settings_notifications.dart';
 import 'package:kasaterm_mobile/server.dart';
 import 'package:kasaterm_mobile/wide_layout.dart';
 import 'package:kasaterm_mobile/weather/sheet.dart';
@@ -19,40 +22,127 @@ void main() {
 
   Finder inGroup(String group, Finder row) => find.descendant(of: find.byKey(Key(group)), matching: row);
 
-  testWidgets('첫 화면은 데스크톱과 같은 주제별 묶음과 페이지 이름', (tester) async {
+  testWidgets('첫 화면은 데스크톱 옆 목록과 같은 차례와 세 묶음', (tester) async {
     await phone(tester);
     final fx = SettingsFixture();
     addTearDown(fx.server.close);
     await tester.pumpWidget(fx.screen());
     await tester.pumpAndSettle();
 
-    final titles = ['화면', '에이전트', '계정·기기', '앱'];
-    final ys = [for (final t in titles) tester.getTopLeft(find.text(t)).dy];
-    expect(ys, orderedEquals([...ys]..sort()), reason: '묶음 차례는 화면 → 에이전트 → 계정·기기 → 앱');
-    expect(find.text('데스크톱'), findsNothing, reason: '옛 「데스크톱」 묶음은 걷었다');
-
+    const order = [
+      'settings-general',
+      'settings-devices',
+      'settings-look',
+      'settings-terminal',
+      'claude-accounts',
+      'character-picks',
+      'settings-account',
+      'settings-notifications',
+    ];
+    final ys = [for (final key in order) tester.getTopLeft(find.byKey(Key(key))).dy];
+    expect(ys, orderedEquals([...ys]..sort()), reason: '데스크톱 옆 목록 차례');
     for (final (group, rows) in [
-      ('group-screen', ['settings-look']),
-      ('group-agent', ['claude-accounts', 'character-picks']),
-      ('group-connection', ['settings-account', 'settings-devices']),
-      ('group-app', [if (appIconsSupported) 'app-icon', 'app-release']),
+      ('group-app', ['settings-general', 'settings-devices']),
+      ('group-look', ['settings-look']),
+      (
+        'group-work',
+        ['settings-terminal', 'claude-accounts', 'character-picks', 'settings-account', 'settings-notifications'],
+      ),
     ]) {
-      final rowYs = [
-        for (final key in rows) tester.getTopLeft(inGroup(group, find.byKey(Key(key)))).dy,
-      ];
-      expect(rowYs, orderedEquals([...rowYs]..sort()), reason: '$group 안의 차례');
+      for (final key in rows) {
+        expect(inGroup(group, find.byKey(Key(key))), findsOneWidget, reason: '$group 안의 $key');
+      }
     }
-    expect(inGroup('group-connection', find.text('계정')), findsOneWidget);
-    expect(inGroup('group-agent', find.text('코딩 에이전트')), findsOneWidget);
-    expect(inGroup('group-agent', find.text('캐릭터')), findsOneWidget);
-    expect(inGroup('group-connection', find.text('연결 기기')), findsOneWidget);
-    expect(inGroup('group-app', find.byType(Divider)), findsNWidgets(appIconsSupported ? 1 : 0), reason: '설치 기록이 없으면 끝에 빈 줄 선을 남기지 않는다');
     expect(find.text('Google·아이디 로그인 · 일 권한'), findsOneWidget, reason: '계정 줄은 이어진 로그인 방법을 요약');
+    expect(find.byKey(const Key('release-banner')), findsNothing, reason: '새 판이 없으면 판 카드는 「앱 일반」 안에만');
 
     // 페이지 안의 줄은 첫 화면에 없다.
-    for (final key in ['change-login', 'work-permissions', 'approval-key', 'device-names', 'phone-brightness']) {
+    for (final key in [
+      'change-login',
+      'work-permissions',
+      'approval-key',
+      'device-names',
+      'phone-brightness',
+      'app-release',
+      'app-icon',
+      'push-permission',
+    ]) {
       expect(find.byKey(Key(key)), findsNothing, reason: key);
     }
+  });
+
+  testWidgets('찾기는 페이지 안의 설정 이름까지 찾고 Enter 로 첫 결과를 연다', (tester) async {
+    await phone(tester);
+    final fx = SettingsFixture();
+    addTearDown(fx.server.close);
+    await tester.pumpWidget(fx.screen());
+    await tester.pumpAndSettle();
+
+    final search = find.byKey(const Key('settings-search'));
+    await tester.enterText(search, '강조색');
+    await tester.pump();
+    expect(inGroup('settings-results', find.byKey(const Key('settings-look'))), findsOneWidget);
+    expect(find.byKey(const Key('settings-account')), findsNothing);
+    expect(find.byKey(const Key('account-card')), findsNothing, reason: '찾는 동안은 결과만');
+
+    await tester.enterText(search, '없는 설정');
+    await tester.pump();
+    expect(find.byKey(const Key('settings-no-results')), findsOneWidget);
+
+    await tester.enterText(search, '앱 아이콘');
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(AppBar, '앱 일반'), findsOneWidget);
+    expect(find.byKey(const Key('app-release')), findsOneWidget, reason: '「앱 일반」 맨 위는 판 카드');
+  });
+
+  testWidgets('앱 일반은 판 카드가 맨 위, 설치 기록은 있을 때만', (tester) async {
+    final fx = SettingsFixture();
+    addTearDown(fx.server.close);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: GeneralSettingsScreen(server: fx.server, release: Future.value(null), trail: Future.value(['a', 'b'])),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('개발 설치 · 새 판을 알리지 않아요'), findsOneWidget);
+    expect(find.byKey(const Key('release-install')), findsNothing);
+    expect(find.text('2줄 · 눌러서 복사하거나 데스크톱으로 보내요'), findsOneWidget);
+    expect(
+      tester.getTopLeft(find.byKey(const Key('app-release'))).dy,
+      lessThan(tester.getTopLeft(find.byKey(const Key('release-trail'))).dy),
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: GeneralSettingsScreen(
+          key: UniqueKey(),
+          server: fx.server,
+          release: Future.value(null),
+          trail: Future.value(const []),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('release-trail')), findsNothing);
+  });
+
+  testWidgets('알림 페이지는 iOS 허용 상태를 보이고, 모르면 누를 수 없다', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(home: NotificationSettingsScreen(permission: () async => const PushPermission(PushState.off))),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('꺼짐 · iOS 설정에서 켜요'), findsOneWidget);
+    expect(tester.widget<SettingsRow>(find.byKey(const Key('push-permission'))).onTap, isNotNull);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: NotificationSettingsScreen(key: UniqueKey(), permission: () async => null),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('이 기기에서는 알림을 받지 않아요'), findsOneWidget);
+    expect(tester.widget<SettingsRow>(find.byKey(const Key('push-permission'))).onTap, isNull);
   });
 
   testWidgets('계정 페이지는 로그인 방법과 일 권한, 비밀 승인은 연결 기기 페이지', (tester) async {
@@ -175,7 +265,11 @@ void main() {
     await phone(tester);
     final server = Server(Uri.parse('http://127.0.0.1:9/'));
     addTearDown(server.close);
-    await tester.pumpWidget(MaterialApp(home: SettingsScreen(server: server, onChangeAddress: () async {})));
+    await tester.pumpWidget(
+      MaterialApp(
+        home: SettingsScreen(server: server, onChangeAddress: () async {}),
+      ),
+    );
     await tester.pumpAndSettle();
 
     expect(find.byKey(const Key('settings-account')), findsNothing);
@@ -208,15 +302,15 @@ void main() {
     await tester.pumpWidget(fx.screen());
     await tester.pumpAndSettle();
 
-    expect(tester.getRect(find.byKey(const Key('group-screen'))).right, lessThanOrEqualTo(settingsNavWidth));
-    final brightness = find.byKey(const Key('phone-brightness'));
-    expect(brightness, findsOneWidget, reason: '처음은 목록 맨 위 「외형」이 오른쪽에 열려 있다');
-    final page = tester.getRect(brightness);
+    expect(tester.getRect(find.byKey(const Key('group-look'))).right, lessThanOrEqualTo(settingsNavWidth));
+    final general = find.byKey(const Key('app-release'));
+    expect(general, findsOneWidget, reason: '처음은 목록 맨 위 「앱 일반」이 오른쪽에 열려 있다');
+    final page = tester.getRect(general);
     expect(page.left, greaterThan(settingsNavWidth));
     expect(page.width, settingsPageMaxWidth, reason: '내용 열은 데스크톱 CONTENT_MAX_W 상한까지');
     final pane = (settingsNavWidth + 1 + 1376) / 2;
     expect(page.center.dx, closeTo(pane, 1), reason: '상한 폭 열은 오른쪽 칸 가운데');
-    expect(chevronIn('settings-look'), findsNothing, reason: '두 칸이면 › 대신 연 페이지 강조');
+    expect(chevronIn('settings-general'), findsNothing, reason: '두 칸이면 › 대신 연 페이지 강조');
     bool selected(String key) => find
         .descendant(
           of: find.byKey(Key(key)),
@@ -224,21 +318,21 @@ void main() {
         )
         .evaluate()
         .isNotEmpty;
-    expect(selected('settings-look'), isTrue, reason: '연 페이지 줄은 선택 상태로 읽힌다');
+    expect(selected('settings-general'), isTrue, reason: '연 페이지 줄은 선택 상태로 읽힌다');
     expect(selected('settings-account'), isFalse);
 
     await tester.tap(find.byKey(const Key('settings-account')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('change-login')), findsOneWidget);
-    expect(brightness, findsNothing);
-    expect(find.byKey(const Key('group-screen')), findsOneWidget, reason: '목록은 그대로 남는다');
+    expect(general, findsNothing);
+    expect(find.byKey(const Key('group-look')), findsOneWidget, reason: '목록은 그대로 남는다');
 
     await tester.tap(find.byKey(const Key('work-permissions')));
     await tester.pumpAndSettle();
     final work = find.widgetWithText(AppBar, '일 권한');
     expect(work, findsOneWidget);
     expect(tester.getTopLeft(work).dx, greaterThan(settingsNavWidth), reason: '하위 화면도 오른쪽 칸 안');
-    expect(find.byKey(const Key('group-screen')), findsOneWidget);
+    expect(find.byKey(const Key('group-look')), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('settings-look')));
     await tester.pumpAndSettle();
@@ -267,6 +361,6 @@ void main() {
     await tester.tap(find.byKey(const Key('settings-account')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('change-login')), findsOneWidget);
-    expect(find.byKey(const Key('group-screen')), findsNothing, reason: '페이지가 첫 화면을 덮는다');
+    expect(find.byKey(const Key('group-look')), findsNothing, reason: '페이지가 첫 화면을 덮는다');
   });
 }

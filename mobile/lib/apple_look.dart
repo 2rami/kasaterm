@@ -1,6 +1,7 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
+import 'glass.dart';
 import 'look.dart';
 
 /// 아이폰·아이패드는 iOS 기본 부품을 입고, 안드로이드는 Material 그대로다(design.md 「iOS 부품」).
@@ -124,15 +125,15 @@ class ChoiceSegments<T extends Object> extends StatelessWidget {
   }
 }
 
-/// 앱바 오른쪽 단추의 모양 — iOS 는 Rex 처럼 옅은 원(36, 글자색 10%)이라 뒤로 단추와 한 줄로 맞는다. 안드로이드는 `null`
-/// (보통 아이콘 단추). 앱바의 펼침 메뉴 단추(`PopupMenuButton.style`)도 이것을 쓴다.
+/// 앱바 오른쪽 단추의 모양 — iOS 는 유리 동그라미(36, [barIcon])라 뒤로 단추와 한 줄로 맞는다. 단추 자체는 바탕 없이
+/// 원 크기만 잡는다. 안드로이드는 `null`(보통 아이콘 단추). 앱바의 펼침 메뉴 단추(`PopupMenuButton.style`)도 이것을 쓴다.
 ButtonStyle? barButtonStyle(BuildContext context) {
   if (!isApple(context)) return null;
-  final scheme = Theme.of(context).colorScheme;
   return IconButton.styleFrom(
     shape: const CircleBorder(),
-    backgroundColor: scheme.onSurface.withValues(alpha: 0.1),
-    disabledBackgroundColor: scheme.onSurface.withValues(alpha: 0.05),
+    backgroundColor: Colors.transparent,
+    disabledBackgroundColor: Colors.transparent,
+    highlightColor: Colors.transparent,
     fixedSize: const Size.square(Look.appleBarButton),
     minimumSize: const Size.square(Look.appleBarButton),
     padding: EdgeInsets.zero,
@@ -140,7 +141,10 @@ ButtonStyle? barButtonStyle(BuildContext context) {
   );
 }
 
-/// 앱바 `actions` 의 아이콘 단추 — 모양은 [barButtonStyle].
+/// 앱바 단추의 그림 — iOS 는 유리 동그라미에 담는다. `PopupMenuButton.icon` 에도 이것을 준다.
+Widget barIcon(BuildContext context, Widget icon) => isApple(context) ? GlassDisc(child: icon) : icon;
+
+/// 앱바 `actions` 의 아이콘 단추 — 모양은 [barButtonStyle]·[barIcon].
 class BarButton extends StatelessWidget {
   const BarButton({super.key, required this.icon, required this.onPressed, this.tooltip, this.color});
 
@@ -152,11 +156,17 @@ class BarButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     // 원(36)은 누름 영역(48) 가운데에 앉아 이웃 원과 12 씩 떨어진다 — 따로 띄우지 않는다.
-    return IconButton(tooltip: tooltip, onPressed: onPressed, color: color, style: barButtonStyle(context), icon: icon);
+    return IconButton(
+      tooltip: tooltip,
+      onPressed: onPressed,
+      color: color,
+      style: barButtonStyle(context),
+      icon: barIcon(context, icon),
+    );
   }
 }
 
-/// 입력줄을 감싸는 판 — iOS 는 Rex 처럼 화면 위에 떠 있는 둥근 카드(글칸이 위, 단추 줄이 아래), 안드로이드는 [child]
+/// 입력줄을 감싸는 판 — iOS 는 Rex 처럼 화면 위에 떠 있는 둥근 유리 카드(글칸이 위, 단추 줄이 아래), 안드로이드는 [child]
 /// 그대로. 카드 안의 글칸은 밑줄·채움 없이 쓴다([composerField]).
 class ComposerCard extends StatelessWidget {
   const ComposerCard({super.key, required this.child});
@@ -164,21 +174,13 @@ class ComposerCard extends StatelessWidget {
   final Widget child;
 
   @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(10, 4, 10, 8),
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: Color.alphaBlend(scheme.surfaceContainerHigh, scheme.surface),
-          borderRadius: BorderRadius.circular(22),
-          border: Border.all(color: scheme.outlineVariant.withValues(alpha: 0.6), width: 0.5),
-          boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.12), blurRadius: 18, offset: const Offset(0, 4))],
-        ),
-        child: Padding(padding: const EdgeInsets.fromLTRB(6, 2, 6, 6), child: child),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.fromLTRB(10, 4, 10, 8),
+    child: Glass(
+      radius: BorderRadius.circular(22),
+      child: Padding(padding: const EdgeInsets.fromLTRB(6, 2, 6, 6), child: child),
+    ),
+  );
 }
 
 /// [ComposerCard] 안 글칸의 꾸밈 — 판이 테두리라 칸은 비워 둔다.

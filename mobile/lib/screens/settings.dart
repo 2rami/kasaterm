@@ -1,11 +1,11 @@
 import 'dart:async';
 
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
 import '../app_release.dart';
-import '../app_icon.dart';
 import '../key_bar_prefs.dart';
+import '../push.dart';
 import '../look.dart';
 import '../relay_account.dart';
 import '../server.dart';
@@ -18,10 +18,11 @@ import 'claude_accounts.dart';
 import 'controls.dart';
 import 'delete_account.dart';
 import 'settings_account.dart';
-import 'settings_app_icon.dart';
+import 'settings_general.dart';
 import 'settings_devices.dart';
 import 'settings_glyph.dart';
 import 'settings_look.dart';
+import 'settings_notifications.dart';
 import 'settings_terminal.dart';
 import '../apple_look.dart';
 import '../glyphs.dart';
@@ -52,10 +53,41 @@ class SettingsScreen extends StatefulWidget {
   State<SettingsScreen> createState() => _SettingsScreenState();
 }
 
-/// 첫 화면의 페이지 줄 — 데스크톱 설정 옆 목록의 같은 이름 페이지.
-enum _Page { look, terminal, account, agents, characters, devices, appIcon }
+/// 첫 화면의 페이지 줄 — 데스크톱 설정 옆 목록의 같은 이름 페이지. 데스크톱의 「창과 칸」·「피드백」은 폰에 짝이 없다.
+enum _Page { general, devices, look, terminal, agents, characters, account, notifications }
 
-/// 설정 첫 화면 — 데스크톱 설정 옆 목록과 같은 묶음과 페이지 이름.
+/// 첫 화면 줄 하나. 아이폰은 데스크톱 옆 목록과 같은 시스템 색 판에 SF 결 그림, 안드로이드는 쌍둥이 물빛 그림이다.
+/// [words] 는 찾기에 걸리는 그 페이지 안의 설정 이름.
+class _Entry {
+  const _Entry(
+    this.page,
+    this.key,
+    this.title,
+    this.subtitle, {
+    required this.apple,
+    required this.tint,
+    this.mark,
+    this.icon,
+    this.words = const [],
+    this.trailing,
+  });
+
+  final _Page page;
+  final String key;
+  final String title;
+  final String subtitle;
+  final IconData apple;
+  final CupertinoDynamicColor tint;
+  final SettingsGlyph? mark;
+  final IconData? icon;
+  final List<String> words;
+  final Widget? trailing;
+
+  bool hits(String query) => '$title $subtitle ${words.join(' ')}'.toLowerCase().contains(query);
+}
+
+/// 설정 첫 화면 — 데스크톱 설정 옆 목록과 같은 차례·묶음·이름·색(design.md 「설정 창」). 맨 위 찾기 칸은 페이지 이름과 그 안의
+/// 설정 이름을 함께 찾는다. 새 판이 있으면 계정 판 아래에 판 카드가 선다.
 /// 좁으면(폰) 줄을 눌러 그 페이지로 들어가고, 페이지가 화면 하나뿐이면(코딩 에이전트·캐릭터) 그 화면을 바로 연다.
 /// 넓으면(아이패드·눕힌 폰, `settingsSplit`) 데스크톱처럼 왼쪽 목록 + 오른쪽 페이지 두 칸이다.
 class _SettingsScreenState extends State<SettingsScreen> {
@@ -65,13 +97,21 @@ class _SettingsScreenState extends State<SettingsScreen> {
   bool _split = false;
 
   /// 두 칸일 때 오른쪽에 연 페이지. 처음은 목록 맨 위(데스크톱 설정과 같다).
-  _Page _selected = _Page.look;
+  _Page _selected = _Page.general;
+
+  final _query = TextEditingController();
+
+  /// 마지막으로 그린 첫 화면 줄 — 찾기 Enter 가 쓴다.
+  List<List<_Entry>> _shown = const [];
+
+  /// 「알림」 줄의 요약 — 그 페이지에서 iOS 설정에 다녀오면 다시 읽는다.
+  late Future<PushPermission?> _push = PushBridge.permission();
 
   late final Future<AppRelease?> _release = server.latestRelease();
   late final Future<OAuthProviders> _providers = _loadProviders();
 
-  /// 새 판 설치 기록 — 비었으면 줄을 안 세운다(빈 자리에 줄 사이 선만 남지 않게).
-  List<String> _trail = const [];
+  /// 새 판 설치 기록 — 「앱 일반」이 받는다. 못 받으면 빈 기록(설정을 막을 일이 아니다).
+  late final Future<List<String>> _trail = releaseTrail().catchError((Object _) => const <String>[]);
 
   /// 이 계정의 얼굴과 로그인 방법. 계정으로 붙지 않았거나 못 받았으면 null.
   AccountProfile? _profile;
@@ -88,17 +128,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
   void initState() {
     super.initState();
     unawaited(_loadProfile());
-    unawaited(_loadTrail());
     unawaited(keyBarLayout.ensureLoaded());
   }
 
-  Future<void> _loadTrail() async {
-    try {
-      final lines = await releaseTrail();
-      if (mounted && lines.isNotEmpty) setState(() => _trail = lines);
-    } on Object {
-      // 기록을 못 받으면 줄 없이 둔다 — 설정을 막을 일이 아니다.
-    }
+  @override
+  void dispose() {
+    _query.dispose();
+    super.dispose();
   }
 
   Future<void> _loadProfile() async {
@@ -158,119 +194,49 @@ class _SettingsScreenState extends State<SettingsScreen> {
       _Page.agents => ClaudeAccountsScreen(server: server),
       _Page.characters => CharacterPicksScreen(server: server, api: _api!),
       _Page.devices => DeviceSettingsScreen(server: server, api: _api),
-      _Page.appIcon => AppIconSettingsScreen(sync: phoneAppIconSync),
+      _Page.general => GeneralSettingsScreen(server: server, release: _release, trail: _trail),
+      _Page.notifications => const NotificationSettingsScreen(),
     },
   );
 
-  void _go(_Page page) {
+  Future<void> _go(_Page page) async {
     if (_split) {
       setState(() => _selected = page);
     } else {
-      unawaited(Navigator.of(context).push(MaterialPageRoute<void>(builder: (context) => _pageOf(context, page))));
+      await Navigator.of(context).push(MaterialPageRoute<void>(builder: (context) => _pageOf(context, page)));
     }
+    if (page == _Page.notifications && mounted) setState(() => _push = PushBridge.permission());
   }
 
   /// 페이지로 가는 줄 — 두 칸이면 › 대신 연 페이지를 강조 물로.
-  Widget _pageRow(
-    _Page page, {
-    required String key,
-    required int tone,
-    SettingsGlyph? mark,
-    IconData? icon,
-    required String title,
-    required String subtitle,
-  }) => SettingsRow(
-    key: Key(key),
-    tone: tone,
-    mark: mark,
-    icon: icon,
-    title: title,
-    subtitle: subtitle,
-    chevron: !_split,
-    selected: _split && _selected == page,
-    flat: true,
-    onTap: () => _go(page),
-  );
-
-  /// 새 판 설치가 실기에서 어디까지 갔는지(`ReleaseTrail`) — 원인을 찾는 사람에게 넘길 수 있게 복사·데스크톱 보내기.
-  Future<void> _showTrail(List<String> lines) {
-    final text = lines.join('\n');
-    return showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      showDragHandle: true,
-      builder: (sheet) {
-        final theme = Theme.of(sheet);
-        void done(String msg) {
-          Navigator.of(sheet).pop();
-          ScaffoldMessenger.of(
-            context,
-          ).showSnackBar(SnackBar(content: Text(msg)));
-        }
-
-        return SafeArea(
-          child: ConstrainedBox(
-            constraints: BoxConstraints(
-              maxHeight: MediaQuery.sizeOf(sheet).height * 0.8,
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Flexible(
-                  child: SingleChildScrollView(
-                    reverse: true,
-                    padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
-                    child: SelectableText(
-                      text,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        fontFamily: 'TermMono',
-                      ),
-                    ),
-                  ),
-                ),
-                ListTile(
-                  leading: Icon(Glyphs.copy),
-                  title: const Text('복사'),
-                  onTap: () async {
-                    await Clipboard.setData(ClipboardData(text: text));
-                    done('설치 기록을 복사했어요');
-                  },
-                ),
-                ListTile(
-                  leading: Icon(Glyphs.desktop_mac_outlined),
-                  title: const Text('데스크톱 클립보드로 보내기'),
-                  onTap: () async {
-                    try {
-                      await server.clipboardPush(text);
-                      done('데스크톱 클립보드로 보냈어요');
-                    } on Object {
-                      done('데스크톱에 못 보냈어요 — 복사해서 붙여 주세요');
-                    }
-                  },
-                ),
-              ],
-            ),
-          ),
-        );
-      },
+  Widget _row(_Entry e, int tone) {
+    final apple = isApple(context);
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    return SettingsRow(
+      key: Key(e.key),
+      tone: tone,
+      mark: apple ? null : e.mark,
+      icon: apple ? e.apple : e.icon,
+      tint: dark ? e.tint.darkColor : e.tint.color,
+      title: e.title,
+      subtitle: e.subtitle,
+      trailing: e.trailing,
+      chevron: !_split,
+      selected: _split && _selected == e.page,
+      flat: true,
+      onTap: () => unawaited(_go(e.page)),
     );
   }
 
   Future<void> _forget(BuildContext context) async {
-    final ok = await showAppAlert<bool>(context,
+    final ok = await showAppAlert<bool>(
+      context,
       builder: (context) => ModalLook(
         child: AlertDialog(
           title: Text(server.account == null ? '폰 주소 지우기' : '로그아웃'),
-          content: Text(
-            server.account == null
-                ? '이 폰에 저장한 주소를 지웁니다.'
-                : '이 폰의 로그인과 연결을 종료합니다. 다른 기기의 로그인은 유지됩니다.',
-          ),
+          content: Text(server.account == null ? '이 폰에 저장한 주소를 지웁니다.' : '이 폰의 로그인과 연결을 종료합니다. 다른 기기의 로그인은 유지됩니다.'),
           actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: const Text('취소'),
-            ),
+            TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('취소')),
             FilledButton(
               onPressed: () => Navigator.pop(context, true),
               child: Text(server.account == null ? '지우기' : '로그아웃'),
@@ -302,9 +268,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               child: SizedBox(width: settingsNavWidth, child: _list()),
             ),
             const VerticalDivider(width: 1, thickness: 1),
-            Expanded(
-              child: SafeArea(top: false, bottom: false, left: false, child: _pagePane(bg)),
-            ),
+            Expanded(child: SafeArea(top: false, bottom: false, left: false, child: _pagePane(bg))),
           ],
         ),
       );
@@ -333,95 +297,219 @@ class _SettingsScreenState extends State<SettingsScreen> {
   );
 
   Widget _list() {
-    return Theme(
-      data: settingsControlsTheme(Theme.of(context)),
-      child: _settingsList(),
-    );
+    return Theme(data: settingsControlsTheme(Theme.of(context)), child: _settingsList());
   }
 
   Widget _settingsList() {
     final account = server.account;
+    final query = _query.text.trim().toLowerCase();
     return TwinBackdrop(
       child: Scaffold(
         backgroundColor: Colors.transparent,
         appBar: AppBar(backgroundColor: Colors.transparent, title: const Text('설정')),
-        body: ListView(
-          padding: const EdgeInsets.fromLTRB(Look.pagePad, 8, Look.pagePad, Look.groupGap * 2),
-          children: [
-            _AccountCard(
-              server: server,
-              profile: _profile,
-              api: _api,
-              onTap: _api != null && _profile != null ? () => unawaited(_editProfile()) : null,
+        body: FutureBuilder<AppRelease?>(
+          future: _release,
+          builder: (context, release) => FutureBuilder<PushPermission?>(
+            future: _push,
+            builder: (context, push) => ListenableBuilder(
+              listenable: Listenable.merge([phoneThemeMode, keyBarLayout]),
+              builder: (context, _) {
+                final groups = _shown = _groups(release.data, push);
+                final hits = [
+                  for (final g in groups)
+                    for (final e in g)
+                      if (e.hits(query)) e,
+                ];
+                return ListView(
+                  padding: const EdgeInsets.fromLTRB(Look.pagePad, 0, Look.pagePad, Look.groupGap * 2),
+                  children: [
+                    _searchField(),
+                    if (query.isNotEmpty)
+                      hits.isEmpty
+                          ? Padding(
+                              key: const Key('settings-no-results'),
+                              padding: const EdgeInsets.only(top: Look.groupGap * 2),
+                              child: Text(
+                                '검색 결과 없음',
+                                textAlign: TextAlign.center,
+                                style: Theme.of(
+                                  context,
+                                ).textTheme.bodyMedium?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
+                              ),
+                            )
+                          : SettingsGroup(
+                              flat: true,
+                              key: const Key('settings-results'),
+                              children: [for (final (i, e) in hits.indexed) _row(e, i)],
+                            )
+                    else ...[
+                      Padding(
+                        padding: const EdgeInsets.only(top: Look.groupGap),
+                        child: _AccountCard(
+                          server: server,
+                          profile: _profile,
+                          api: _api,
+                          onTap: _api != null && _profile != null ? () => unawaited(_editProfile()) : null,
+                        ),
+                      ),
+                      if (release.data case final r? when r.newer)
+                        ReleaseCard(key: const Key('release-banner'), release: _release, from: '설정 첫 화면'),
+                      for (final (g, (key, entries)) in [
+                        ('group-app', groups[0]),
+                        ('group-look', groups[1]),
+                        ('group-work', groups[2]),
+                      ].indexed)
+                        SettingsGroup(flat: true, key: Key(key), children: [for (final e in entries) _row(e, g)]),
+                      SettingsGroup(
+                        flat: true,
+                        children: [
+                          SettingsRow(
+                            flat: true,
+                            danger: true,
+                            icon: Glyphs.logout_rounded,
+                            title: account == null ? '주소 바꾸기 · 지우기' : '로그아웃',
+                            subtitle: '이 폰의 연결을 끝내고 로그인 화면으로 돌아가요',
+                            onTap: () => _forget(context),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ],
+                );
+              },
             ),
-            SettingsGroup(flat: true, key: const Key('group-screen'), title: '화면', children: [_lookRow(), _terminalRow()]),
-            SettingsGroup(flat: true, key: const Key('group-agent'), title: '에이전트', children: _agentRows(1)),
-            SettingsGroup(flat: true, key: const Key('group-connection'), title: '계정·기기', children: _connectionRows(0)),
-            SettingsGroup(flat: true, key: const Key('group-app'), title: '앱', children: _appRows(1)),
-            SettingsGroup(
-              flat: true,
-              children: [
-                SettingsRow(
-                  flat: true,
-                  danger: true,
-                  icon: Glyphs.logout_rounded,
-                  title: account == null ? '주소 바꾸기 · 지우기' : '로그아웃',
-                  subtitle: '이 폰의 연결을 끝내고 로그인 화면으로 돌아가요',
-                  onTap: () => _forget(context),
-                ),
-              ],
-            ),
-          ],
+          ),
         ),
       ),
     );
   }
 
-  Widget _lookRow() => ValueListenableBuilder<ThemeMode>(
-    valueListenable: phoneThemeMode,
-    builder: (context, mode, _) => _pageRow(
-      _Page.look,
-      key: 'settings-look',
-      tone: 0,
-      mark: SettingsGlyph.appearance,
-      title: '외형',
-      subtitle: '${phoneModes.firstWhere((m) => m.$1 == mode).$3} · 색 · 날씨',
-    ),
-  );
+  /// 찾기 칸 — Enter 는 첫 결과를 연다. 글을 바꾸자마자 Enter 가 오면 아직 다시 그리기 전이라 마지막 줄 목록에서 바로 찾는다.
+  Widget _searchField() {
+    void changed(String _) => setState(() {});
+    void submit(String _) {
+      final query = _query.text.trim().toLowerCase();
+      if (query.isEmpty) return;
+      final first = _shown.expand((g) => g).where((e) => e.hits(query)).firstOrNull;
+      if (first != null) unawaited(_go(first.page));
+    }
 
-  /// 데스크톱 「화면」 묶음의 「터미널」 — 폰에선 칸 아래 키 줄을 고른다.
-  Widget _terminalRow() => ValueListenableBuilder<KeyBarLayout>(
-    valueListenable: keyBarLayout,
-    builder: (context, layout, _) => _pageRow(
-      _Page.terminal,
-      key: 'settings-terminal',
-      tone: 0,
-      icon: Glyphs.terminal_rounded,
-      title: '터미널',
-      subtitle: '키 줄 · 보이는 키 ${layout.shown.length}개',
-    ),
-  );
+    return Padding(
+      padding: const EdgeInsets.only(top: 4),
+      child: isApple(context)
+          ? CupertinoSearchTextField(
+              key: const Key('settings-search'),
+              controller: _query,
+              placeholder: '설정 찾기',
+              onChanged: changed,
+              onSubmitted: submit,
+            )
+          : TextField(
+              key: const Key('settings-search'),
+              controller: _query,
+              textInputAction: TextInputAction.search,
+              decoration: InputDecoration(hintText: '설정 찾기', prefixIcon: Icon(Glyphs.search), isDense: true),
+              onChanged: changed,
+              onSubmitted: submit,
+            ),
+    );
+  }
 
-  List<Widget> _agentRows(int tone) {
+  /// 데스크톱 옆 목록의 세 묶음 — 앱 일반·연결 기기 / 외형 / 터미널·코딩 에이전트·캐릭터·계정·알림.
+  List<List<_Entry>> _groups(AppRelease? release, AsyncSnapshot<PushPermission?> push) {
     final api = _api;
+    final fresh = release != null && release.newer;
+    final mode = phoneModes.firstWhere((m) => m.$1 == phoneThemeMode.value).$3;
     return [
-      _pageRow(
-        _Page.agents,
-        key: 'claude-accounts',
-        tone: tone,
-        mark: SettingsGlyph.agents,
-        title: '코딩 에이전트',
-        subtitle: 'Claude 계정 · 폰에서 다시 로그인',
-      ),
-      if (api != null)
-        _pageRow(
-          _Page.characters,
-          key: 'character-picks',
-          tone: tone,
-          mark: SettingsGlyph.characters,
-          title: '캐릭터',
-          subtitle: '캐릭터 테마와 새 창에 나올 캐릭터 · 모든 기기 같이',
+      [
+        _Entry(
+          _Page.general,
+          'settings-general',
+          '앱 일반',
+          fresh ? '새 판 ${release.version} · 눌러서 설치' : (kasaBuild.isEmpty ? '개발 설치 · 앱 아이콘' : '빌드 $kasaBuild · 앱 아이콘'),
+          apple: CupertinoIcons.gear_solid,
+          tint: CupertinoColors.systemGrey,
+          icon: Glyphs.settings_outlined,
+          words: const ['판', '업데이트', '새 판', '버전', '빌드', '앱 아이콘', '설치 기록'],
+          trailing: fresh ? const _Pill('새 판') : null,
         ),
+        _Entry(
+          _Page.devices,
+          'settings-devices',
+          '연결 기기',
+          api != null ? '기기 이름 · PC 기능 · 비밀 승인 · 브라우저' : 'PC 기능 · 브라우저 · 개발 서버',
+          apple: CupertinoIcons.device_laptop,
+          tint: CupertinoColors.systemPurple,
+          mark: SettingsGlyph.devices,
+          words: const ['기기 이름', 'PC 기능', '비밀 승인', 'Face ID', '브라우저', '개발 서버', '덮개', '핫스팟', '잠자기'],
+        ),
+      ],
+      [
+        _Entry(
+          _Page.look,
+          'settings-look',
+          '외형',
+          '$mode · 색 · 날씨',
+          apple: CupertinoIcons.umbrella_fill,
+          tint: CupertinoColors.systemIndigo,
+          mark: SettingsGlyph.appearance,
+          words: const ['밝기', '다크', '어둡게', '밝게', '강조색', '모서리', '날씨', '비'],
+        ),
+      ],
+      [
+        _Entry(
+          _Page.terminal,
+          'settings-terminal',
+          '터미널',
+          '키 줄 · 보이는 키 ${keyBarLayout.value.shown.length}개',
+          apple: CupertinoIcons.chevron_right_square_fill,
+          tint: CupertinoColors.systemGreen,
+          icon: Glyphs.terminal_rounded,
+          words: const ['키 줄', '키', 'esc', 'tab', 'ctrl'],
+        ),
+        _Entry(
+          _Page.agents,
+          'claude-accounts',
+          '코딩 에이전트',
+          'Claude 계정 · 폰에서 다시 로그인',
+          apple: CupertinoIcons.chevron_left_slash_chevron_right,
+          tint: CupertinoColors.systemOrange,
+          mark: SettingsGlyph.agents,
+          words: const ['Claude', '클로드', '로그인', '한도'],
+        ),
+        if (api != null)
+          _Entry(
+            _Page.characters,
+            'character-picks',
+            '캐릭터',
+            '캐릭터 테마와 새 창에 나올 캐릭터 · 모든 기기 같이',
+            apple: CupertinoIcons.smiley_fill,
+            tint: CupertinoColors.systemPink,
+            mark: SettingsGlyph.characters,
+            words: const ['학생', '테마', '얼굴'],
+          ),
+        if (api != null)
+          _Entry(
+            _Page.account,
+            'settings-account',
+            '계정',
+            _accountLine(),
+            apple: CupertinoIcons.person_crop_rectangle_fill,
+            tint: CupertinoColors.systemBlue,
+            mark: SettingsGlyph.account,
+            words: const ['로그인', 'Google', '구글', 'GitHub', '깃허브', '아이디', '비밀번호', '일 권한', '프로필', '계정 지우기'],
+          ),
+        _Entry(
+          _Page.notifications,
+          'settings-notifications',
+          '알림',
+          push.connectionState != ConnectionState.done ? '확인하는 중' : push.data?.summary ?? '이 기기에서는 받지 않아요',
+          apple: CupertinoIcons.bell_fill,
+          tint: CupertinoColors.systemYellow,
+          icon: Glyphs.notifications_outlined,
+          words: const ['푸시', '소리', '배지', '알림 허용'],
+        ),
+      ],
     ];
   }
 
@@ -436,70 +524,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
     ];
     return ways.isEmpty ? '로그인 방법 · 일 권한' : '${ways.join('·')} 로그인 · 일 권한';
   }
-
-  List<Widget> _connectionRows(int tone) => [
-    if (_api != null)
-      _pageRow(
-        _Page.account,
-        key: 'settings-account',
-        tone: tone,
-        mark: SettingsGlyph.account,
-        title: '계정',
-        subtitle: _accountLine(),
-      ),
-    _pageRow(
-      _Page.devices,
-      key: 'settings-devices',
-      tone: tone,
-      mark: SettingsGlyph.devices,
-      title: '연결 기기',
-      subtitle: _api != null ? '기기 이름 · PC 기능 · 비밀 승인 · 브라우저' : 'PC 기능 · 브라우저 · 개발 서버',
-    ),
-  ];
-
-  List<Widget> _appRows(int tone) => [
-    if (appIconsSupported)
-      ValueListenableBuilder<AppIcon>(
-        valueListenable: phoneAppIconSync.selected,
-        builder: (context, icon, _) => _pageRow(
-          _Page.appIcon,
-          key: 'app-icon',
-          tone: tone,
-          icon: Glyphs.image_outlined,
-          title: '앱 아이콘',
-          subtitle: icon.label,
-        ),
-      ),
-    FutureBuilder<AppRelease?>(
-      future: _release,
-      builder: (context, snap) {
-        final r = snap.data;
-        final fresh = r != null && r.newer;
-        return SettingsRow(
-          key: const Key('app-release'),
-          tone: tone,
-          mark: SettingsGlyph.release,
-          title: '앱 판',
-          subtitle: fresh
-              ? '새 판 ${r.version} (${r.build}) · 눌러서 설치'
-              : (kasaBuild.isEmpty ? '개발 설치' : '빌드 $kasaBuild'),
-          trailing: fresh ? const _Pill('새 판') : null,
-          chevron: fresh,
-          onTap: fresh ? () => unawaited(installRelease(context, r, from: '설정 앱 판')) : null,
-        );
-      },
-    ),
-    if (_trail.isNotEmpty)
-      SettingsRow(
-        key: const Key('release-trail'),
-        tone: tone,
-        icon: Glyphs.receipt_long_outlined,
-        title: '지난 설치 기록',
-        subtitle: '${_trail.length}줄 · 눌러서 복사하거나 데스크톱으로 보내요',
-        chevron: true,
-        onTap: () => unawaited(_showTrail(_trail)),
-      ),
-  ];
 }
 
 /// 맨 위 계정 판 — 계정 사진(없으면 쌍둥이 그림) · 닉네임 · 데스크톱까지 가는 길 · 주소. 누르면 프로필을 바꾼다.
@@ -526,9 +550,7 @@ class _AccountCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final tone = TwinTone.of(context);
-    final dim = theme.textTheme.bodySmall?.copyWith(
-      color: theme.colorScheme.onSurfaceVariant,
-    );
+    final dim = theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant);
     final characterArt = Container(
       width: Look.accountArt,
       height: Look.accountArt,
@@ -568,11 +590,7 @@ class _AccountCard extends StatelessWidget {
               ),
               const SizedBox(height: Look.rowGap),
               Text(_path(), style: theme.textTheme.bodySmall),
-              Text(
-                server.describe(),
-                style: dim,
-                overflow: TextOverflow.ellipsis,
-              ),
+              Text(server.describe(), style: dim, overflow: TextOverflow.ellipsis),
             ],
           ),
         ),
@@ -582,23 +600,14 @@ class _AccountCard extends StatelessWidget {
     final card = Container(
       padding: const EdgeInsets.all(Look.cardPad),
       decoration: tone.cardBox(),
-      child: changes == null
-          ? body()
-          : ListenableBuilder(
-              listenable: changes,
-              builder: (context, _) => body(),
-            ),
+      child: changes == null ? body() : ListenableBuilder(listenable: changes, builder: (context, _) => body()),
     );
     return onTap == null
         ? card
         : Semantics(
             button: true,
             label: '프로필 바꾸기',
-            child: GestureDetector(
-              key: const Key('account-card'),
-              onTap: onTap,
-              child: card,
-            ),
+            child: GestureDetector(key: const Key('account-card'), onTap: onTap, child: card),
           );
   }
 }
@@ -617,14 +626,8 @@ class _Pill extends StatelessWidget {
       height: Look.chipH,
       padding: const EdgeInsets.symmetric(horizontal: Look.chipPadX),
       alignment: Alignment.center,
-      decoration: ShapeDecoration(
-        shape: const StadiumBorder(),
-        color: scheme.primary.withValues(alpha: 0.16),
-      ),
-      child: Text(
-        text,
-        style: theme.textTheme.labelSmall?.copyWith(color: scheme.primary),
-      ),
+      decoration: ShapeDecoration(shape: const StadiumBorder(), color: scheme.primary.withValues(alpha: 0.16)),
+      child: Text(text, style: theme.textTheme.labelSmall?.copyWith(color: scheme.primary)),
     );
   }
 }

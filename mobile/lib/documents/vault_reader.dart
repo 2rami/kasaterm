@@ -141,7 +141,7 @@ class _VaultReaderState extends State<VaultReader> {
                   style: barButtonStyle(context),
                   tooltip: '덱 만들기',
                   enabled: !_generating,
-                  icon: Icon(Glyphs.auto_awesome_outlined),
+                  icon: barIcon(context, Icon(Glyphs.auto_awesome_outlined)),
                   onSelected: _generate,
                   itemBuilder: (_) => const [
                     PopupMenuItem(

@@ -17,6 +17,7 @@ import 'hub_prefs.dart';
 import 'hub_snapshot.dart';
 import 'kasanet.dart';
 import 'launch_look.dart';
+import 'glass.dart';
 import 'look.dart';
 import 'network_watch.dart';
 import 'push.dart';
@@ -350,7 +351,7 @@ ThemeData buildThemeFrom({
       behavior: SnackBarBehavior.floating,
       shape: apple ? const StadiumBorder() : RoundedRectangleBorder(borderRadius: Look.corners),
     ),
-    // iOS 26 앱바의 뒤로·닫기는 옅은 동그라미 안의 꺾쇠·엑스다(Rex 와 같은 결).
+    // iOS 26 앱바의 뒤로·닫기는 유리 동그라미 안의 꺾쇠·엑스다(Rex 와 같은 결).
     actionIconTheme: apple
         ? ActionIconThemeData(
             backButtonIconBuilder: (_) => const _AppleBarGlyph(CupertinoIcons.chevron_back),
@@ -901,11 +902,5 @@ class _AppleBarGlyph extends StatelessWidget {
   final IconData icon;
 
   @override
-  Widget build(BuildContext context) => Container(
-    width: Look.appleBarButton,
-    height: Look.appleBarButton,
-    decoration: BoxDecoration(color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.1), shape: BoxShape.circle),
-    alignment: Alignment.center,
-    child: Icon(icon, size: 19),
-  );
+  Widget build(BuildContext context) => GlassDisc(child: Icon(icon, size: 19));
 }

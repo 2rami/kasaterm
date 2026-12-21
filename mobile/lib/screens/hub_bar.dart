@@ -9,6 +9,7 @@ import '../look.dart';
 import '../machine_look.dart';
 import '../status_style.dart';
 import 'hub_order.dart';
+import '../glass.dart';
 import '../glyphs.dart';
 
 /// 아래 줄 판 하나의 높이 — 누름 44 단추 + 안 여백.
@@ -95,45 +96,53 @@ class HubBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      key: const Key('hub-bar'),
-      children: [
-        _Plate(
-          children: [_BarButton(key: lead.key, tip: lead.tip, icon: lead.icon, onPressed: lead.onPressed)],
-        ),
-        const Spacer(),
-        Builder(
-          builder: (pill) => _Plate(
-            children: [
-              _BarButton(key: const Key('hub-search'), tip: '찾기', icon: Glyphs.search, onPressed: onSearch),
-              _FilterButton(model: model, plate: pill),
-              _BarButton(
-                key: const Key('hub-shape'),
-                tip: model.view.shape == HubShape.map ? '목록으로 보기' : '배치도로 보기',
-                icon: model.view.shape == HubShape.map ? Glyphs.view_list_outlined : Glyphs.grid_view_outlined,
-                onPressed: onShape,
-              ),
-            ],
-          ),
-        ),
-        const Spacer(),
-        if (onDocs != null || onActivity != null)
+    // 판 셋이 뒤 화면 한 장을 같이 흐린다 — 판마다 따로 뜨면 그만큼 다시 그린다.
+    return BackdropGroup(
+      child: Row(
+        key: const Key('hub-bar'),
+        children: [
           _Plate(
-            children: [
-              if (onDocs case final onDocs?)
-                _BarButton(key: const Key('hub-docs'), tip: '문서', icon: Glyphs.folder_copy_outlined, onPressed: onDocs),
-              if (onActivity case final onActivity?)
-              _BarButton(
-                key: const Key('hub-activity'),
-                tip: activity ? '활동 닫기' : (waiting ? '활동 보기 · 답을 기다리는 칸 있음' : '활동 보기'),
-                icon: Glyphs.pending_actions_outlined,
-                onPressed: onActivity,
-                on: activity,
-                dot: waiting ? (key: const Key('hub-activity-dot'), color: StatusStyle.attention) : null,
-              ),
-            ],
+            children: [_BarButton(key: lead.key, tip: lead.tip, icon: lead.icon, onPressed: lead.onPressed)],
           ),
-      ],
+          const Spacer(),
+          Builder(
+            builder: (pill) => _Plate(
+              children: [
+                _BarButton(key: const Key('hub-search'), tip: '찾기', icon: Glyphs.search, onPressed: onSearch),
+                _FilterButton(model: model, plate: pill),
+                _BarButton(
+                  key: const Key('hub-shape'),
+                  tip: model.view.shape == HubShape.map ? '목록으로 보기' : '배치도로 보기',
+                  icon: model.view.shape == HubShape.map ? Glyphs.view_list_outlined : Glyphs.grid_view_outlined,
+                  onPressed: onShape,
+                ),
+              ],
+            ),
+          ),
+          const Spacer(),
+          if (onDocs != null || onActivity != null)
+            _Plate(
+              children: [
+                if (onDocs case final onDocs?)
+                  _BarButton(
+                    key: const Key('hub-docs'),
+                    tip: '문서',
+                    icon: Glyphs.folder_copy_outlined,
+                    onPressed: onDocs,
+                  ),
+                if (onActivity case final onActivity?)
+                  _BarButton(
+                    key: const Key('hub-activity'),
+                    tip: activity ? '활동 닫기' : (waiting ? '활동 보기 · 답을 기다리는 칸 있음' : '활동 보기'),
+                    icon: Glyphs.pending_actions_outlined,
+                    onPressed: onActivity,
+                    on: activity,
+                    dot: waiting ? (key: const Key('hub-activity-dot'), color: StatusStyle.attention) : null,
+                  ),
+              ],
+            ),
+        ],
+      ),
     );
   }
 }
@@ -145,8 +154,8 @@ class _Plate extends StatelessWidget {
   final List<Widget> children;
 
   @override
-  Widget build(BuildContext context) => DecoratedBox(
-    decoration: TwinTone.of(context).cardBox().copyWith(borderRadius: BorderRadius.circular(hubBarHeight)),
+  Widget build(BuildContext context) => Glass(
+    radius: BorderRadius.circular(hubBarHeight),
     child: Padding(
       padding: const EdgeInsets.all(Look.dockPad),
       child: Row(mainAxisSize: MainAxisSize.min, children: children),

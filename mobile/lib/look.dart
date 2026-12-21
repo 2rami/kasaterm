@@ -97,6 +97,9 @@ abstract final class Look {
 
   /// 설정 맨 위 계정 판의 쌍둥이 그림, 강조색 고르기 동그라미.
   static const accountArt = 64.0;
+
+  /// 설정 판 카드의 앱 아이콘.
+  static const releaseArt = 44.0;
   static const swatch = 34.0;
 
   /// 학생 줄 상태 띠 — 판 안쪽 왼쪽의 알약.

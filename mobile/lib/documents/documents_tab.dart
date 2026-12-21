@@ -202,7 +202,7 @@ class _DocumentsTabState extends State<DocumentsTab> {
               PopupMenuButton<VaultMachine>(
                 style: barButtonStyle(context),
                 tooltip: '볼트 기기 선택',
-                icon: Icon(Glyphs.devices_outlined),
+                icon: barIcon(context, Icon(Glyphs.devices_outlined)),
                 onSelected: (machine) => setState(() => _setMachine(machine)),
                 itemBuilder: (_) => [
                   for (final machine in _machines)

@@ -400,10 +400,14 @@ class SettingsRow extends StatelessWidget {
     this.selected = false,
     this.logo,
     this.flat = false,
+    this.tint,
   });
 
   final IconData? icon;
   final SettingsGlyph? mark;
+
+  /// 아이폰 색 판의 바탕 — 데스크톱 설정 옆 목록의 같은 페이지 색(시스템 색). 없으면 [tone] 의 물빛.
+  final Color? tint;
 
   /// 타일 안에 아이콘 대신 그릴 그림(공급자 로고). 크기는 아이콘과 같다.
   final Widget? logo;
@@ -428,7 +432,7 @@ class SettingsRow extends StatelessWidget {
     // 아이폰은 iOS 설정 앱처럼 묶음 카드 안에서 색을 채운 둥근 네모에 흰 그림이다(Rex 설정과 같은 결). 맨 줄도 카드로 간다.
     final apple = isApple(context);
     final flat = this.flat && !apple;
-    final tileFill = danger ? (apple ? scheme.error : scheme.errorContainer) : (apple ? ink : wash);
+    final tileFill = danger ? (apple ? scheme.error : scheme.errorContainer) : (apple ? tint ?? ink : wash);
     final tileInk = apple ? Colors.white : (danger ? scheme.error : ink);
     final tileSize = flat ? Look.iconSize : (apple ? Look.appleTile : Look.tile);
     final glyph = apple && !flat ? Look.appleTileGlyph : Look.iconSize;

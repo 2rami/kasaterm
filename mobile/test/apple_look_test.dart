@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kasaterm_mobile/apple_look.dart';
+import 'package:kasaterm_mobile/glass.dart';
 import 'package:kasaterm_mobile/glyphs.dart';
 import 'package:kasaterm_mobile/main.dart' show buildTheme;
 import 'package:kasaterm_mobile/screens/controls.dart';
@@ -113,7 +114,10 @@ void main() {
           theme: buildTheme(Brightness.light),
           home: Scaffold(
             body: ChoiceSegments<bool>(
-              segments: const [ButtonSegment(value: true, label: Text('이 기기')), ButtonSegment(value: false, label: Text('계정'))],
+              segments: const [
+                ButtonSegment(value: true, label: Text('이 기기')),
+                ButtonSegment(value: false, label: Text('계정')),
+              ],
               selected: true,
               onChanged: (v) => got = v,
             ),
@@ -139,21 +143,31 @@ void main() {
       MaterialApp(
         theme: buildTheme(Brightness.dark),
         home: Scaffold(
-          appBar: AppBar(actions: [BarButton(tooltip: '칸 정보', onPressed: () {}, icon: const Icon(Icons.info_outline))]),
+          appBar: AppBar(
+            actions: [BarButton(tooltip: '칸 정보', onPressed: () {}, icon: const Icon(Icons.info_outline))],
+          ),
           bottomNavigationBar: ChatComposer(controller: field, focusNode: focus, enabled: true, onSend: () {}),
         ),
       ),
     );
   }
 
-  testWidgets('아이폰은 앱바 단추가 옅은 원이고 입력줄이 떠 있는 카드다(Rex)', (tester) async {
+  testWidgets('아이폰은 앱바 단추가 유리 원이고 입력줄이 떠 있는 유리 카드다(Rex)', (tester) async {
     try {
       await bar(tester, TargetPlatform.iOS);
-      final style = tester.widget<IconButton>(find.widgetWithIcon(IconButton, Icons.info_outline)).style;
-      expect(style?.shape?.resolve({}), isA<CircleBorder>());
-      expect(style?.backgroundColor?.resolve({}), isNot(Colors.transparent));
-      expect(tester.getSize(find.widgetWithIcon(IconButton, Icons.info_outline)).width, greaterThanOrEqualTo(44), reason: '원은 36 이어도 누름 영역은 44 넘게');
+      final button = find.widgetWithIcon(IconButton, Icons.info_outline);
+      expect(tester.widget<IconButton>(button).style?.shape?.resolve({}), isA<CircleBorder>());
+      final disc = find.descendant(of: button, matching: find.byType(GlassDisc));
+      expect(disc, findsOneWidget);
+      expect(tester.getSize(disc), const Size.square(36));
+      expect(
+        find.descendant(of: disc, matching: find.byType(BackdropFilter)),
+        findsOneWidget,
+        reason: '뒤를 흐리는 유리',
+      );
+      expect(tester.getSize(button).width, greaterThanOrEqualTo(44), reason: '원은 36 이어도 누름 영역은 44 넘게');
       expect(find.byType(ComposerCard), findsOneWidget);
+      expect(find.descendant(of: find.byType(ComposerCard), matching: find.byType(BackdropFilter)), findsOneWidget);
       final card = tester.getRect(find.byType(ComposerCard));
       final send = tester.getRect(find.byTooltip('보내기'));
       expect(send.top, greaterThan(tester.getRect(find.byType(TextField)).bottom - 1), reason: '보내기는 글칸 아래 줄');
@@ -173,4 +187,3 @@ void main() {
     }
   });
 }
-

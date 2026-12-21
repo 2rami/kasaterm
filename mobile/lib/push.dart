@@ -13,9 +13,7 @@ class PushBridge {
   PushBridge._({Server Function(Server)? cleanupFactory})
     : _cleanupFactory =
           cleanupFactory ??
-          ((server) => server.account == null
-              ? Server(server.root)
-              : Server.account(server.account!)) {
+          ((server) => server.account == null ? Server(server.root) : Server.account(server.account!)) {
     _ch.setMethodCallHandler(_fromNative);
   }
 
@@ -42,6 +40,38 @@ class PushBridge {
     if (ids.isEmpty) return;
     try {
       await _ch.invokeMethod<void>('withdraw', {'machine': machine, 'read_ids': ids});
+    } on MissingPluginException {
+      return;
+    } on PlatformException {
+      return;
+    }
+  }
+
+  /// 이 폰의 알림 허용 — iOS 가 아니면(채널 없음) null.
+  static Future<PushPermission?> permission() async {
+    try {
+      final m = await _ch.invokeMapMethod<String, Object?>('permission');
+      if (m == null) return null;
+      return PushPermission(
+        switch (m['state']) {
+          'on' => PushState.on,
+          'off' => PushState.off,
+          _ => PushState.unasked,
+        },
+        sound: m['sound'] == true,
+        badge: m['badge'] == true,
+      );
+    } on MissingPluginException {
+      return null;
+    } on PlatformException {
+      return null;
+    }
+  }
+
+  /// iOS 설정의 이 앱 알림 화면.
+  static Future<void> openSettings() async {
+    try {
+      await _ch.invokeMethod<void>('openSettings');
     } on MissingPluginException {
       return;
     } on PlatformException {
@@ -197,9 +227,7 @@ class PushBridge {
     if (previous == null || token == null) return;
     final cleanup = _cleanupFactory(previous);
     try {
-      await cleanup
-          .unregisterPushToken(token)
-          .timeout(const Duration(seconds: 3));
+      await cleanup.unregisterPushToken(token).timeout(const Duration(seconds: 3));
       _registeredServer = null;
       _registeredToken = null;
       cleanupPending = false;
@@ -231,9 +259,7 @@ class PushBridge {
       final previousToken = _registeredToken;
       // 한 서버만 폰에 발신한다. 옛 서버가 살아 있는데 등록 해제가 실패하면
       // 다음 재연결까지 이전 등록을 유지해 두 발신자를 동시에 만들지 않는다.
-      if (previousServer != null &&
-          previousToken != null &&
-          (previousServer != s || previousToken != t)) {
+      if (previousServer != null && previousToken != null && (previousServer != s || previousToken != t)) {
         await _removePrevious();
         if (cleanupPending || _server != s || s.isClosed) return;
       }
@@ -301,4 +327,22 @@ class PushBridge {
       ),
     );
   }
+}
+
+enum PushState { on, off, unasked }
+
+/// iOS 알림 허용과 그 안의 소리·배지.
+class PushPermission {
+  const PushPermission(this.state, {this.sound = false, this.badge = false});
+
+  final PushState state;
+  final bool sound;
+  final bool badge;
+
+  /// 설정 첫 화면 「알림」 줄과 페이지 첫 줄의 요약.
+  String get summary => switch (state) {
+    PushState.on => ['켜짐', if (sound) '소리', if (badge) '배지'].join(' · '),
+    PushState.off => '꺼짐 · iOS 설정에서 켜요',
+    PushState.unasked => '아직 허용을 묻지 않았어요',
+  };
 }

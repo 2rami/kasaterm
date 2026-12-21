@@ -308,6 +308,34 @@ import os
       case "withdraw":
         let args = call.arguments as? [AnyHashable: Any] ?? [:]
         self.withdraw(args) { _ in result(nil) }
+      // 설정 「알림」 — 이 폰이 알림을 받는지. 껐으면 iOS 설정의 이 앱 알림 화면으로 보낸다.
+      case "permission":
+        UNUserNotificationCenter.current().getNotificationSettings { settings in
+          let state: String
+          switch settings.authorizationStatus {
+          case .authorized, .provisional, .ephemeral: state = "on"
+          case .denied: state = "off"
+          default: state = "unasked"
+          }
+          DispatchQueue.main.async {
+            result([
+              "state": state,
+              "sound": settings.soundSetting == .enabled,
+              "badge": settings.badgeSetting == .enabled,
+            ])
+          }
+        }
+      case "openSettings":
+        let page: String
+        if #available(iOS 16.0, *) {
+          page = UIApplication.openNotificationSettingsURLString
+        } else {
+          page = UIApplication.openSettingsURLString
+        }
+        if let url = URL(string: page) {
+          UIApplication.shared.open(url)
+        }
+        result(nil)
       case "deliveredMachines":
         UNUserNotificationCenter.current().getDeliveredNotifications { delivered in
           let machines = Set(delivered.compactMap { notification -> String? in
