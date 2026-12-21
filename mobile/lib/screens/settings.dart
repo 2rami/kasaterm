@@ -461,11 +461,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
           _Page.terminal,
           'settings-terminal',
           '터미널',
-          '키 줄 · 보이는 키 ${keyBarLayout.value.shown.length}개',
+          '글자 · 키 줄 · 보이는 키 ${keyBarLayout.value.shown.length}개',
           apple: CupertinoIcons.chevron_right_square_fill,
           tint: CupertinoColors.systemGreen,
           icon: Glyphs.terminal_rounded,
-          words: const ['키 줄', '키', 'esc', 'tab', 'ctrl'],
+          words: const ['키 줄', '키', 'esc', 'tab', 'ctrl', '글자', '글자 크기', '줄 간격', '행 간격', '폰트'],
         ),
         _Entry(
           _Page.agents,

@@ -35,6 +35,7 @@ import 'screens/share_target.dart';
 import 'screens/terminal.dart';
 import 'screens/saved_conversations.dart';
 import 'server.dart';
+import 'term_type_prefs.dart';
 import 'theme_prefs.dart';
 import 'app_icon.dart';
 import 'twins_loading.dart';
@@ -52,6 +53,7 @@ Future<void> main() async {
   AppLinkObserver.instance.install();
   await launchLook.restore(phoneThemeMode, designTokens);
   launchLook.keep(phoneThemeMode, designTokens);
+  unawaited(termType.ensureLoaded());
   runApp(const KasatermApp());
 }
 

@@ -207,7 +207,7 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
     await tester.pumpWidget(MaterialApp(theme: buildTheme(Brightness.dark), home: const TerminalSettingsScreen()));
     await tester.pumpAndSettle();
-    expect(find.byType(Switch), findsNothing);
+    expect(find.byType(Switch), findsOneWidget, reason: '키마다 스위치를 달지 않는다 — 하나는 글자 크기 자동');
     final reset = find.byKey(const Key('key-bar-reset'));
     expect(tester.widget<ButtonStyleButton>(reset).onPressed, isNull);
 

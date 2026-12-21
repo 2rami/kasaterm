@@ -13,13 +13,29 @@ class PadSplit extends StatefulWidget {
 
   final Widget list;
 
-  /// 오른쪽에 열 수 있으면 열고 참. 나뉜 화면이 아니면 거짓 — 부른 쪽이 밀어 연다.
-  static bool open(Object key, WidgetBuilder page) {
+  /// 오른쪽에 열 수 있으면 열고 참. 나뉜 화면이 아니면 거짓 — 부른 쪽이 밀어 연다. [title] 을 주면 빈 판의
+  /// 「최근 연 칸」에 남는다.
+  static bool open(Object key, WidgetBuilder page, {String? title, String? subtitle}) {
     final live = _PadSplitState._live;
     if (live == null || !live.mounted || !live._split) return false;
+    if (title != null) _remember(_Recent(key, page, title, subtitle));
     live._show(key, page);
     return true;
   }
+
+  /// 이번 실행에서 오른쪽에 연 칸 — 앞이 최근. 빈 판에서 다시 여는 길이다.
+  static final _recent = <_Recent>[];
+  static const _recentMax = 4;
+
+  static void _remember(_Recent r) {
+    _recent
+      ..removeWhere((e) => e.key == r.key)
+      ..insert(0, r);
+    if (_recent.length > _recentMax) _recent.removeRange(_recentMax, _recent.length);
+  }
+
+  /// 나뉜 화면의 오른쪽 칸 안인가.
+  static bool inDetail(BuildContext context) => context.dependOnInheritedWidgetOfExactType<_DetailScope>() != null;
 
   /// 오른쪽 칸 안에서 부르면 목록 접기·펴기, 그 밖이면 `null` — 칸 머리의 뒤로 자리에 이 단추를 둔다.
   static Widget? listToggle(BuildContext context) {
@@ -119,10 +135,11 @@ class _PadSplitState extends State<PadSplit> {
           ),
           Expanded(
             child: Padding(
-              // Rex 처럼 연 칸은 바탕 위에 뜬 둥근 판이다 — 목록과 사이 6, 위·아래·오른쪽은 안전 영역까지.
-              padding: EdgeInsets.fromLTRB(listShown ? 0 : 6, media.padding.top, 6, 6),
+              // 연 칸은 상태 막대 아래에서 화면 오른쪽·아래 끝까지 붙는다(Rex). 둘레를 6 씩 띄워 뜬 판으로 두었더니
+              // 터미널이 액자 속 그림처럼 작아 보였다 — 둥근 건 위 두 모서리뿐이다.
+              padding: EdgeInsets.only(top: media.padding.top),
               child: ClipRRect(
-                borderRadius: BorderRadius.circular(Look.padDetailRadius),
+                borderRadius: const BorderRadius.vertical(top: Radius.circular(Look.padDetailRadius)),
                 child: LayoutBuilder(
                   builder: (context, box) => MediaQuery(
                     // 칸 화면은 제 판 크기를 화면으로 안다 — 위 안전 영역은 판 바깥에서 이미 비켰다.
@@ -138,7 +155,10 @@ class _PadSplitState extends State<PadSplit> {
                         child: Navigator(
                           key: _detail,
                           pages: [
-                            const MaterialPage<void>(key: ValueKey('pad-empty'), child: _Empty()),
+                            MaterialPage<void>(
+                              key: const ValueKey('pad-empty'),
+                              child: _Empty(onOpen: (r) => _show(r.key, r.page)),
+                            ),
                             if (page != null)
                               MaterialPage<void>(key: ValueKey(_openKey), child: Builder(builder: page)),
                           ],
@@ -169,25 +189,97 @@ class _DetailScope extends InheritedWidget {
   bool updateShouldNotify(_DetailScope old) => old.listShown != listShown;
 }
 
-/// 아무 칸도 안 열었을 때 오른쪽 판.
+class _Recent {
+  const _Recent(this.key, this.page, this.title, this.subtitle);
+
+  final Object key;
+  final WidgetBuilder page;
+  final String title;
+  final String? subtitle;
+}
+
+/// 아무 칸도 안 열었을 때 오른쪽 판 — 이번에 열었던 칸이 있으면 그 칸들로 바로 돌아가는 알약을 세운다.
 class _Empty extends StatelessWidget {
-  const _Empty();
+  const _Empty({required this.onOpen});
+
+  final ValueChanged<_Recent> onOpen;
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
     final muted = scheme.onSurfaceVariant;
+    final recent = PadSplit._recent;
     return Scaffold(
       backgroundColor: Color.alphaBlend(scheme.surfaceContainerLow, scheme.surface),
       body: Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(Glyphs.terminal_outlined, size: 32, color: muted.withValues(alpha: 0.6)),
-            const SizedBox(height: 12),
-            Text('왼쪽에서 칸을 고르면 여기 열려요', style: TextStyle(color: muted)),
-          ],
-        ),
+        child: recent.isEmpty
+            ? Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Glyphs.terminal_outlined, size: 32, color: muted.withValues(alpha: 0.6)),
+                  const SizedBox(height: 12),
+                  Text('왼쪽에서 칸을 고르면 여기 열려요', style: TextStyle(color: muted)),
+                ],
+              )
+            : ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 260),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.only(left: 12, bottom: 8),
+                      child: Text('최근 연 칸', style: theme.textTheme.labelMedium?.copyWith(color: muted)),
+                    ),
+                    for (final r in recent)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: Material(
+                          color: scheme.surfaceContainerHighest,
+                          shape: const StadiumBorder(),
+                          clipBehavior: Clip.antiAlias,
+                          child: InkWell(
+                            onTap: () => onOpen(r),
+                            child: ConstrainedBox(
+                              constraints: const BoxConstraints(minHeight: Look.tap),
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                                child: Row(
+                                  children: [
+                                    Icon(Glyphs.terminal_outlined, size: Look.iconSize, color: muted),
+                                    const SizedBox(width: 10),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          if ((r.subtitle ?? '').isNotEmpty)
+                                            Text(
+                                              r.subtitle!,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: theme.textTheme.labelSmall?.copyWith(color: muted),
+                                            ),
+                                          Text(
+                                            r.title,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: theme.textTheme.bodyMedium,
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
       ),
     );
   }

@@ -810,8 +810,9 @@ class _TerminalScreenState extends State<TerminalScreen> {
         _lastSecond = second;
         WidgetsBinding.instance.addPostFrameCallback((_) => _followView());
       }
-      // 자판이 뜨면 머리를 앱바 한 줄로 접는다 — 글 보이는 높이가 307pt(35%)까지 줄었다.
-      final typing = MediaQuery.viewInsetsOf(context).bottom > 0;
+      // 자판이 뜨면 머리를 앱바 한 줄로 접는다 — 글 보이는 높이가 307pt(35%)까지 줄었다. 아이패드 나뉜 화면도
+      // 늘 접는다 — 폰 머리 56 에 얼굴 40 은 터미널 위에 큰 띠로 얹혀 보였다(Rex 는 작은 알약 몇 개뿐이다).
+      final compact = MediaQuery.viewInsetsOf(context).bottom > 0 || PadSplit.inDetail(context);
       return _StudentFrame(
         accent: accent,
         child: Scaffold(
@@ -819,13 +820,13 @@ class _TerminalScreenState extends State<TerminalScreen> {
             // 아이패드 나뉜 화면에선 뒤로 자리가 목록 접기다 — 칸은 목록 옆에 계속 열려 있다(Rex).
             leading: PadSplit.listToggle(context),
             titleSpacing: 0,
-            toolbarHeight: typing ? Look.tap : Look.appBarH,
+            toolbarHeight: compact ? Look.tap : Look.appBarH,
             title: Row(
               children: [
                 Hero(
                   tag: 'face-${pane.machine}-${pane.id}',
                   // 화면의 주인공은 프사(사진) — 목록의 도트가 여기로 날아와 얼굴이 된다.
-                  child: StudentFace.of(pane, server: widget.server, size: typing ? 28 : 40),
+                  child: StudentFace.of(pane, server: widget.server, size: compact ? 28 : 40),
                 ),
                 const SizedBox(width: 8),
                 Expanded(

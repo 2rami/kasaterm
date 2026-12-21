@@ -437,7 +437,14 @@ bool _checkable(Pane p) =>
 
 void _openPane(NavigatorState navigator, Server server, Pane pane) {
   if (!navigator.mounted) return;
-  if (PadSplit.open(pane.viewKey, (_) => TerminalScreen(key: ValueKey(pane.viewKey), server: server, pane: pane))) return;
+  if (PadSplit.open(
+    pane.viewKey,
+    (_) => TerminalScreen(key: ValueKey(pane.viewKey), server: server, pane: pane),
+    title: pane.displayName,
+    subtitle: pane.session,
+  )) {
+    return;
+  }
   navigator.push(
     MaterialPageRoute<void>(
       builder: (_) => TerminalScreen(server: server, pane: pane),

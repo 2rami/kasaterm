@@ -17,6 +17,7 @@ import 'links.dart';
 import 'reflow.dart';
 import 'server.dart';
 import 'sprite_cache.dart';
+import 'term_type_prefs.dart';
 
 /// 테마의 기본 fg/bg 와 256 팔레트 판을 한데 묶는다.
 class TerminalPalette {
@@ -136,7 +137,6 @@ const _fontFamily = 'TermMono';
 // ⏺·⎿ 는 STIX Two Math(데스크톱과 같은 출처), 그래도 없는 점자·기호는 iOS 의 Menlo·
 // Apple Symbols 로 — 이모지 글꼴보다 먼저 잡혀야 동그라미가 이모지풍으로 안 커진다.
 const _fontFallback = ['TermHangul', 'TermSymbol', 'Menlo', 'Apple Symbols'];
-const _lineHeight = 1.2;
 
 /// 좁은 pane(42열)은 기본 글꼴이면 폰 폭의 2/3 만 쓰고 글자도 작다 — pane 열 수가 폰
 /// 열 수보다 적으면 글꼴을 키워 그 열 수가 폭을 채우게 한다(상한은 `_maxFont`). 넓은 pane 은
@@ -153,11 +153,31 @@ const _maxFont = 17.0;
 /// 42열을 맞출 때와 같은 글꼴로 접어 두 화면의 비율을 맞춘다.
 const _refCols = 42;
 
-/// 넓은 pane 의 접기 글꼴 — `_refCols` 열이 폰 폭을 채우는 크기(상한 `_maxFont`).
-double _wideFont(double maxWidth, _CellMetrics base) {
+/// 이보다 넓은 화면(아이패드의 연 칸)은 키우지 않는다.
+const _tabletWidth = 600.0;
+
+/// 자동 글꼴 — `_refCols` 열이 폰 폭을 채우는 크기(상한 `_maxFont`). 아이패드에서 키우면 13 인치 화면에 17pt 가 되어
+/// 폰 화면을 확대해 놓은 것처럼 보였다 — 넓은 화면은 기본 크기로 열을 더 담는다(Rex 도 기본 12pt 로 화면을 채운다).
+double _autoFont(double maxWidth, _CellMetrics base) {
+  if (maxWidth >= _tabletWidth) return base.fontSize;
   final ratio = base.width / base.fontSize;
   return (maxWidth / (_refCols * ratio)).clamp(base.fontSize, _maxFont);
 }
+
+/// 넓은 pane 의 접기 글꼴 — 사람이 고른 크기가 있으면 그것.
+double _wideFont(double maxWidth, _CellMetrics base) => termType.value.size ?? _autoFont(maxWidth, base);
+
+/// 터미널 격자와 같은 글꼴·줄 높이 — 설정 미리보기가 실제 화면과 같은 결로 보이게.
+TextStyle termTextStyle(double fontSize, {Color? color}) => TextStyle(
+  fontFamily: _fontFamily,
+  fontFamilyFallback: _fontFallback,
+  fontSize: fontSize,
+  height: termType.value.lineHeight,
+  color: color,
+);
+
+/// 설정에서 자동을 끌 때 출발할 크기 — 이 폭의 터미널이 지금 자동으로 쓰는 크기.
+double autoTermFont(double width) => _autoFont(width, _CellMetrics(13));
 
 _CellMetrics? _phoneBase;
 _CellMetrics? _phoneCell;
@@ -165,22 +185,22 @@ _CellMetrics? _phoneCell;
 /// 폰 화면이 접지 않고 담을 열·줄 — 원본이 이 크기면 넓은 pane 접기 글꼴로 꼭 맞는다. 터미널 보기와 명령 묶음의
 /// 전체 화면 보기가 같은 크기를 쥐도록 여기서만 잰다.
 (int, int) phoneViewport(double width, double height, {double fontSize = 13}) {
-  final base = _phoneBase?.fontSize == fontSize ? _phoneBase! : (_phoneBase = _CellMetrics(fontSize));
+  final base = _phoneBase != null && _phoneBase!.fits(fontSize) ? _phoneBase! : (_phoneBase = _CellMetrics(fontSize));
   final size = _wideFont(width, base);
-  final cell = _phoneCell != null && (_phoneCell!.fontSize - size).abs() < 0.01
-      ? _phoneCell!
-      : (_phoneCell = _CellMetrics(size));
+  final cell = _phoneCell != null && _phoneCell!.fits(size) ? _phoneCell! : (_phoneCell = _CellMetrics(size));
   return (math.max(2, (width / cell.width).floor()), math.max(1, (height / cell.height).floor()));
 }
 
 class _CellMetrics {
   factory _CellMetrics(double fontSize) {
-    final cell = _measure('M', fontSize);
+    final lineHeight = termType.value.lineHeight;
+    final cell = _measure('M', fontSize, lineHeight);
     final width = cell.width;
     final cjkScale = 2 * width / fontSize;
-    final cjk = _measure('가', fontSize * cjkScale);
+    final cjk = _measure('가', fontSize * cjkScale, lineHeight);
     return _CellMetrics._(
       fontSize,
+      lineHeight,
       width,
       cell.height,
       cjkScale,
@@ -191,6 +211,7 @@ class _CellMetrics {
 
   _CellMetrics._(
     this.fontSize,
+    this.lineHeight,
     this.width,
     this.height,
     this.cjkScale,
@@ -198,8 +219,13 @@ class _CellMetrics {
   );
 
   final double fontSize;
+
+  /// 글자 크기에 곱하는 줄 높이 — 설정의 줄 간격이 바뀌면 같은 크기도 새로 잰다.
+  final double lineHeight;
   final double width;
   final double height;
+
+  bool fits(double size) => (fontSize - size).abs() < 0.01 && lineHeight == termType.value.lineHeight;
 
   /// 한글·한자·가나를 그릴 글자 크기 배율 — 그 글꼴의 1em(글자 한 벌의 폭)이 두 칸이 되게.
   final double cjkScale;
@@ -207,14 +233,14 @@ class _CellMetrics {
   /// 키운 글자의 바탕선을 칸 글꼴 바탕선에 맞추는 세로 이동.
   final double cjkDy;
 
-  static TextPainter _measure(String text, double fontSize) => TextPainter(
+  static TextPainter _measure(String text, double fontSize, double lineHeight) => TextPainter(
     text: TextSpan(
       text: text,
       style: TextStyle(
         fontFamily: _fontFamily,
         fontFamilyFallback: _fontFallback,
         fontSize: fontSize,
-        height: _lineHeight,
+        height: lineHeight,
       ),
     ),
     textDirection: TextDirection.ltr,
@@ -353,7 +379,7 @@ class _RowCache {
         fontFamily: _fontFamily,
         fontFamilyFallback: _fontFallback,
         fontSize: m.fontSize,
-        height: _lineHeight,
+        height: m.lineHeight,
         color: fg,
         fontWeight: run.flags & flagBold != 0
             ? FontWeight.w700
@@ -693,6 +719,20 @@ class _GridCanvasState extends State<GridCanvas> {
   late _CellMetrics _metrics = _CellMetrics(widget.fontSize);
 
   @override
+  void initState() {
+    super.initState();
+    termType.addListener(_retype);
+  }
+
+  @override
+  void dispose() {
+    termType.removeListener(_retype);
+    super.dispose();
+  }
+
+  void _retype() => setState(() => _metrics = _CellMetrics(widget.fontSize));
+
+  @override
   void didUpdateWidget(GridCanvas old) {
     super.didUpdateWidget(old);
     if (old.fontSize != widget.fontSize) {
@@ -817,6 +857,7 @@ class _WrappedCanvasState extends State<WrappedCanvas> {
   void initState() {
     super.initState();
     spriteCache.addListener(_repaint);
+    termType.addListener(_retype);
     _scroll.addListener(_onScroll);
   }
 
@@ -824,9 +865,16 @@ class _WrappedCanvasState extends State<WrappedCanvas> {
   void dispose() {
     _anim?.cancel();
     spriteCache.removeListener(_repaint);
+    termType.removeListener(_retype);
     _scroll.dispose();
     super.dispose();
   }
+
+  void _retype() => setState(() {
+    _base = _CellMetrics(widget.fontSize);
+    _scaled = null;
+    _wide = null;
+  });
 
   void _onScroll() {
     final away = _scroll.hasClients && _scroll.offset > 4;
@@ -882,7 +930,8 @@ class _WrappedCanvasState extends State<WrappedCanvas> {
   /// 쪼갠 30열)은 null — 그때는 기본 글꼴로 폰 폭에 되잇고 늘여 그린다(reflow).
   double? _fitSize(double maxWidth) {
     final paneCols = widget.grid.cols;
-    if (paneCols <= 0 || paneCols >= (maxWidth / _base.width).floor()) {
+    // 사람이 고른 글자 크기는 좁은 칸에서도 그대로다 — 키우면 고른 크기가 칸마다 달라 보인다.
+    if (termType.value.size != null || paneCols <= 0 || paneCols >= (maxWidth / _base.width).floor()) {
       return null;
     }
     final ratio = _base.width / _base.fontSize;
@@ -896,7 +945,7 @@ class _WrappedCanvasState extends State<WrappedCanvas> {
   _CellMetrics _wideMetrics(double maxWidth) {
     final size = _wideFont(maxWidth, _base);
     final cached = _wide;
-    if (cached != null && (cached.fontSize - size).abs() < 0.01) return cached;
+    if (cached != null && cached.fits(size)) return cached;
     return _wide = _CellMetrics(size);
   }
 
@@ -906,7 +955,7 @@ class _WrappedCanvasState extends State<WrappedCanvas> {
     if (fit == null) return _wideMetrics(maxWidth);
     var size = fit;
     final cached = _scaled;
-    if (cached != null && (cached.fontSize - size).abs() < 0.01) return cached;
+    if (cached != null && cached.fits(size)) return cached;
     var m = _CellMetrics(size);
     // 잰 칸 폭은 계산값보다 살짝 넓을 수 있다 — 그러면 pane 열 수가 폭을 넘쳐 한 열이
     // 다음 줄로 밀린다(상태줄이 두 줄, 테두리 밑에 「─」 하나). 넘치지 않을 때까지 줄인다.

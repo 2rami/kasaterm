@@ -201,7 +201,7 @@ class _HubScreenState extends State<HubScreen> with HubInteractions implements P
   void _open(Pane pane) {
     final server = widget.server;
     Widget page(BuildContext _) => TerminalScreen(key: ValueKey(pane.viewKey), server: server, pane: pane);
-    if (PadSplit.open(pane.viewKey, page)) return;
+    if (PadSplit.open(pane.viewKey, page, title: pane.displayName, subtitle: pane.session)) return;
     Navigator.of(context).push(MaterialPageRoute<void>(builder: page));
   }
 

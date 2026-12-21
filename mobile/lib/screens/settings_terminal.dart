@@ -5,8 +5,10 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
 
+import '../grid_canvas.dart';
 import '../key_bar_prefs.dart';
 import '../look.dart';
+import '../term_type_prefs.dart';
 import '../twins_loading.dart';
 import 'controls.dart';
 import '../glyphs.dart';
@@ -18,7 +20,7 @@ Future<void> openTerminalSettings(BuildContext context) => Navigator.of(context)
   ),
 );
 
-/// 설정 「화면 → 터미널」 — 데스크톱 「터미널」 쪽의 폰 짝. 지금은 키 줄 하나다. 칩만으로 고친다: 위 키 줄은
+/// 설정 「화면 → 터미널」 — 데스크톱 「터미널」 쪽의 폰 짝. 글자(크기·줄 간격)와 키 줄이다. 키 줄은 칩만으로 고친다: 위 키 줄은
 /// 실제 키 줄과 같은 칩이라 그 자체가 미리보기고, 꾹 눌러 끌면 차례가, 누르면 아래로 빠진다. 아래 칩을 누르면
 /// 키 줄 끝에 붙는다. 키마다 줄을 깔고 스위치를 달았더니 스위치 열여덟 개가 늘어서 보기 싫었다.
 class TerminalSettingsScreen extends StatefulWidget {
@@ -33,6 +35,7 @@ class _TerminalSettingsScreenState extends State<TerminalSettingsScreen> {
   void initState() {
     super.initState();
     unawaited(keyBarLayout.ensureLoaded());
+    unawaited(termType.ensureLoaded());
   }
 
   @override
@@ -40,14 +43,14 @@ class _TerminalSettingsScreenState extends State<TerminalSettingsScreen> {
     child: Scaffold(
       backgroundColor: Colors.transparent,
       appBar: AppBar(backgroundColor: Colors.transparent, title: const Text('터미널')),
-      body: ValueListenableBuilder<KeyBarLayout>(
-        valueListenable: keyBarLayout,
-        builder: (context, layout, _) => _page(context, layout),
+      body: ListenableBuilder(
+        listenable: Listenable.merge([keyBarLayout, termType]),
+        builder: (context, _) => _page(context, keyBarLayout.value, termType.value),
       ),
     ),
   );
 
-  Widget _page(BuildContext context, KeyBarLayout layout) {
+  Widget _page(BuildContext context, KeyBarLayout layout, TermType type) {
     final theme = Theme.of(context);
     final dim = theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant);
     const inCard = EdgeInsets.all(Look.cardPad);
@@ -56,6 +59,7 @@ class _TerminalSettingsScreenState extends State<TerminalSettingsScreen> {
       child: ListView(
         padding: const EdgeInsets.fromLTRB(Look.pagePad, 0, Look.pagePad, Look.groupGap * 2),
         children: [
+          _TypeGroup(type: type),
           SettingsGroup(
             title: '키 줄',
             children: [
@@ -116,6 +120,161 @@ class _TerminalSettingsScreenState extends State<TerminalSettingsScreen> {
   }
 
   void _add(TermKey key) => keyBarLayout.set(keyBarLayout.value.added(key));
+}
+
+/// 글자 크기와 줄 간격. 맨 위 미리보기는 터미널과 같은 글꼴로 그려 고르는 대로 바뀐다.
+class _TypeGroup extends StatelessWidget {
+  const _TypeGroup({required this.type});
+
+  final TermType type;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final size = type.size;
+    final auto = autoTermFont(MediaQuery.sizeOf(context).width);
+    final spacing = type.spacing;
+    return SettingsGroup(
+      title: '글자',
+      inset: Look.cardPad,
+      children: [
+        Padding(
+          padding: const EdgeInsets.all(Look.cardPad),
+          // 글자만 둔다 — 한글은 격자가 두 칸에 맞춰 키워 그리는데 보통 글은 그 글꼴의 반 칸 폭으로 겹쳐 찍는다.
+          child: Text(
+            '~/work \$ git status\nOn branch main\nnothing to commit, working tree clean',
+            key: const Key('term-type-preview'),
+            softWrap: false,
+            overflow: TextOverflow.clip,
+            style: termTextStyle(size ?? auto, color: scheme.onSurface),
+          ),
+        ),
+        _TypeRow(
+          title: '화면 폭에 맞추기',
+          subtitle: '데스크톱 칸 하나가 폭을 채우는 크기로 골라요',
+          trailing: Switch.adaptive(
+            key: const Key('term-font-auto'),
+            value: size == null,
+            onChanged: (on) => termType.set(type.withSize(on ? null : auto)),
+          ),
+        ),
+        if (size != null)
+          _TypeRow(
+            title: '글자 크기',
+            trailing: _Stepper(
+              key: const Key('term-font-size'),
+              name: '글자 크기',
+              value: '${size.round()}pt',
+              onLess: size > TermType.minSize ? () => termType.set(type.withSize(size - 1)) : null,
+              onMore: size < TermType.maxSize ? () => termType.set(type.withSize(size + 1)) : null,
+            ),
+          ),
+        _TypeRow(
+          title: '줄 간격',
+          subtitle: '줄 사이를 넓히거나 좁혀요',
+          trailing: _Stepper(
+            key: const Key('term-line-spacing'),
+            name: '줄 간격',
+            value: spacing == 0 ? '기본' : '${spacing > 0 ? '+' : ''}$spacing%',
+            onLess: spacing > TermType.minSpacing
+                ? () => termType.set(type.withSpacing(spacing - TermType.spacingStep))
+                : null,
+            onMore: spacing < TermType.maxSpacing
+                ? () => termType.set(type.withSpacing(spacing + TermType.spacingStep))
+                : null,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _TypeRow extends StatelessWidget {
+  const _TypeRow({required this.title, this.subtitle, required this.trailing});
+
+  final String title;
+  final String? subtitle;
+  final Widget trailing;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: Look.settingRow),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: Look.cardPad, vertical: 6),
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(title, style: theme.textTheme.titleSmall),
+                  if (subtitle != null) ...[
+                    const SizedBox(height: Look.rowGap),
+                    Text(
+                      subtitle!,
+                      style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            trailing,
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// `−` 값 `+` — 범위 끝에서는 더 갈 수 없는 쪽을 끈다.
+class _Stepper extends StatelessWidget {
+  const _Stepper({super.key, required this.name, required this.value, this.onLess, this.onMore});
+
+  final String name;
+  final String value;
+  final VoidCallback? onLess;
+  final VoidCallback? onMore;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return DecoratedBox(
+      decoration: ShapeDecoration(
+        color: theme.colorScheme.surfaceContainerHighest,
+        shape: const StadiumBorder(),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          IconButton(
+            tooltip: '$name 줄이기',
+            visualDensity: VisualDensity.compact,
+            onPressed: onLess,
+            icon: Icon(Glyphs.remove, size: Look.iconSize),
+          ),
+          SizedBox(
+            width: 52,
+            child: Text(
+              value,
+              textAlign: TextAlign.center,
+              style: theme.textTheme.titleSmall?.copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
+            ),
+          ),
+          IconButton(
+            tooltip: '$name 늘리기',
+            visualDensity: VisualDensity.compact,
+            onPressed: onMore,
+            icon: Icon(Glyphs.add, size: Look.iconSize),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 /// 위 키 줄 — 칩을 꾹 눌러 끄는 동안 손가락이 칩의 앞·뒤 반쪽 어디에 있나로 자리를 미리 바꿔 보여 주고,

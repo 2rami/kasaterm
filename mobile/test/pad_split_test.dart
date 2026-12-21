@@ -60,6 +60,36 @@ void main() {
     expect(find.text('왼쪽에서 칸을 고르면 여기 열려요'), findsOneWidget);
   });
 
+  testWidgets('닫고 나면 빈 판에 최근 연 칸이 서고 누르면 다시 열린다', (tester) async {
+    tester.view.physicalSize = const Size(1376, 1032);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: PadSplit(
+          list: Scaffold(
+            body: Center(
+              child: TextButton(
+                onPressed: () => PadSplit.open('b', (_) => const _Detail(), title: '키리', subtitle: 'kasaterm'),
+                child: const Text('키리 열기'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('키리 열기'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('닫기'));
+    await tester.pumpAndSettle();
+    expect(find.text('최근 연 칸'), findsOneWidget);
+    expect(find.text('kasaterm'), findsOneWidget);
+
+    await tester.tap(find.text('키리'));
+    await tester.pumpAndSettle();
+    expect(find.text('칸'), findsOneWidget, reason: '알약을 누르면 그 칸이 다시 열린다');
+  });
+
   testWidgets('폰 폭이면 예전처럼 위로 밀어 열고 접기 단추가 없다', (tester) async {
     await _pump(tester, const Size(390, 844));
     await tester.tap(find.text('열기'));
