@@ -84,7 +84,7 @@ impl App {
             .or_else(|| kasa_pty::AgentKind::from_id(&harness).map(|kind| kind.label().to_string()))
             .unwrap_or(process);
         Some(CloseReason {
-            mark: TabMark { icon: self.tab_program_icon(pid), who, harness, tab: pid.to_string() },
+            mark: TabMark { icon: self.tab_program_icon(pid), who, harness, tab: pid.to_string(), busy: self.pane_is_busy(pid) },
             name,
             state,
         })

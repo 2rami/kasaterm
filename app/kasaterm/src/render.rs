@@ -6386,7 +6386,7 @@ pub(crate) struct TabStrip<'a> {
     pub tabs: &'a [String],
     /// 탭마다 얼굴·로고·아이콘(`App::pane_tab_marks`). 모자라면 이름으로 아이콘을 고른다(`tab_icon_glyph`).
     pub marks: &'a [crate::pane_program::TabMark],
-    /// 이 칸의 보이는 탭이 일하는 중 — 그 탭의 얼굴은 걷고 로고는 움직인다. 뒤 탭은 상태를 모른다.
+    /// 이 칸의 보이는 탭이 일하는 중(웹 칸 불러오기 포함). 터미널 탭은 저마다 `TabMark::busy` 로 걷는다.
     pub busy: bool,
     /// `tabs` 가 비었을 때 쓸 단일 탭 제목.
     pub label: &'a str,
@@ -6606,7 +6606,8 @@ pub(crate) fn draw_pane_tabs(g: &mut gpu::GpuRenderer, c: &TabStrip) -> TabStrip
         if glyph_w > 0.0 {
             let icon = mark.map_or_else(|| tab_icon_glyph(tab), |m| m.icon);
             let col = if c.color_icons { theme::with_alpha(tab_glyph_color(icon), combine(0xFF)) } else { t_icon };
-            draw_tab_mark(g, mark, icon, tx, c.y + PANE_HEADER_HEIGHT / 2.0, c.icon_size, c.busy && active, col);
+            let busy = mark.is_some_and(|m| m.busy) || (c.busy && active);
+            draw_tab_mark(g, mark, icon, tx, c.y + PANE_HEADER_HEIGHT / 2.0, c.icon_size, busy, col);
         }
         let cx = g.draw_text(
             tx + glyph_w,

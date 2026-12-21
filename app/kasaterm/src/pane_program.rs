@@ -67,6 +67,7 @@ impl App {
                             who: self.display_tab_char(ws, pid),
                             harness: self.tab_harness(pid),
                             tab: pid.to_string(),
+                            busy: self.pane_is_busy(pid),
                         }
                     }
                 }
@@ -95,6 +96,8 @@ pub(crate) struct TabMark {
     pub harness: String,
     /// 탭 PTY 번호 — 같은 하네스 로고 칸끼리 순번색을 가르는 키. 사이드바 줄과 같은 키라 같은 탭은 같은 색이다.
     pub tab: String,
+    /// 이 탭이 일하는 중 — 상태 판정은 뒤 탭도 PTY 번호로 따로 한다(`refresh_pane_activity`).
+    pub busy: bool,
 }
 
 /// 거울 칸의 프로세스는 원본 기기에 있다 — 원본이 `/term/panes` 에 실은 낱말을 쓴다.

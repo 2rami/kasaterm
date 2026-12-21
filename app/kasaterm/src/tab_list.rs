@@ -77,7 +77,7 @@ pub(crate) fn paint(g: &mut gpu::GpuRenderer, at: &Layout, items: &Items, font: 
         let mark = items.marks.get(*i);
         let icon = mark.map_or("terminal", |m| m.icon);
         let size = crate::render::tab_mark_size(mark, theme::ICON_SIZE);
-        let busy = items.busy && active;
+        let busy = mark.is_some_and(|m| m.busy) || (items.busy && active);
         crate::render::draw_tab_mark(g, mark, icon, rx + 12.0 + (lead - size) / 2.0, ry + rh / 2.0, theme::ICON_SIZE, busy, theme::text_dim());
         let text_x = rx + 12.0 + lead + 8.0;
         let label = items.labels.get(*i).map(String::as_str).unwrap_or("");
