@@ -5324,6 +5324,8 @@ struct App {
     /// Headless verification: clean-exit (runs `exiting` → save_session_state)
     /// at this instant when KASATERM_AUTOQUIT_MS is set. None disables it.
     autoquit_at: Option<std::time::Instant>,
+    /// 확인 시트의 단추로 앱을 끌 때 루프를 세울 때(`quit_after_confirm`).
+    quit_at: Option<std::time::Instant>,
     control_exit: Option<app_control::PendingExit>,
     /// Pending GPU self-captures `(deadline, png path)` from KASATERM_AUTOCAPTURE_MS
     /// (콤마로 여러 시각 지정 가능 — 애니메이션 프레임 비교 검증용).
@@ -6387,6 +6389,7 @@ impl App {
             transfer_launches: Vec::new(),
             control_exit: None,
             autoquit_at: None,
+            quit_at: None,
             pending_capture: Vec::new(),
             pending_capture_reply: Vec::new(),
             autosplit_plan: Vec::new(),

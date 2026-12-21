@@ -372,7 +372,7 @@ impl App {
             busy.push("세션 복원 중".into());
         }
         for id in ids {
-            if self.pty.get(id).is_some_and(|session| crate::pty_holder::saved_id(id, session).is_some()) {
+            if self.outlives_app(id) {
                 continue;
             }
             let resolved = self.collab.hub.resolved(id);

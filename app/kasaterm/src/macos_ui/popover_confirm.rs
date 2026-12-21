@@ -437,6 +437,10 @@ fn open_sheet(want: &Want, which: Which, generation: u64) -> Option<(Sheet, Vec<
             if *role == Role::Destructive {
                 let _: () = msg_send![&*button, setHasDestructiveAction: Bool::YES];
             }
+            if crate::verification_run() && std::env::var("KASATERM_TEST_SHEET_PRESS").is_ok_and(|want| want == *label) {
+                let none: *const AnyObject = std::ptr::null();
+                let _: () = msg_send![&*button, performSelector: objc2::sel!(performClick:), withObject: none, afterDelay: 1.5f64];
+            }
             picks.push(*pick);
         }
         let count = want.buttons.len();

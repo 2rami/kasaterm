@@ -180,11 +180,16 @@
   Return 은 기본 단추(`keyEquivalent`)가 받는다.
   NSAlert 에서 Return·Esc 가 같은 단추(처음 기본 단추 「취소」)여야 하면 시트가 떠 있는 동안만 그 창의 Esc 를 로컬 모니터로 받는다.
   닫힌 뒤 `focus::restore` 로 winit 뷰를 되돌린다.
+  시트의 단추로 앱을 끄면(「앱 종료」·「저장 안 함」) 400ms 뒤에 루프를 세운다(`quit_after_confirm`). 누른 그 턴에 세우면 시트 창
+  (`_NSGlassEffectWindow`)이 걷히는 도중에 `NSApp stop` 이 끼어 그 창이 한 번 더 놓여 끌 때마다 앱이 죽었다(0.2.340~0.2.361).
+  앱 종료 확인은 앱 밖 프로세스가 쥔 셸을 세지 않는다 — 앱을 꺼도 그 셸은 그대로 돈다.
 - **붙는 쪽** — 칸 머리·탭에 붙는 판은 아래(`Edge::Below`), 하단바 칩·사이드바 아래 줄 아이콘에 붙는 판은 위(`Edge::Above`). 자리가 없으면 시스템이 뒤집는다.
   판이 열린 동안 뿌리 뷰는 그대로 두고 안쪽 내용만 갈아 끼운다 — 뿌리를 갈면 NSPopover 가 크기를 잃고 5×4pt 로 쪼그라들었다.
 - **움직임** — 등장·사라짐은 시스템 것(NSPopover `animates` — 자리에서 커지며 약 120ms, 시트 내려옴)을 그대로 쓴다. `motion.rs` 토큰을 쓰지 않는다.
 - **줄 누름 접근성** — 누를 수 있는 줄은 VoiceOver·UI 스크립팅에 단추 하나(`AXButton`, 이름 = 줄 이름)로 보인다.
-- **검증** — `KASATERM_MAC_CONFIRM_REARM=tab|window`(확인이 걷히면 1.5초 뒤 지금 칸 닫기·앱 종료를 다시 묻는다, `[mac-confirm]` 줄)와
+- **검증** — `KASATERM_TEST_SHEET_PRESS=<단추 이름>`(NSAlert 시트가 뜬 1.5초 뒤 그 단추를 `performClick:` 으로 누른다 —
+  `KASATERM_TEST_CONFIRM_MS`·`AUTOSEND="sleep 600"`·`NSZombieEnabled=YES` 와 「앱 종료」면 끌 때 죽던 길을 본다),
+  `KASATERM_MAC_CONFIRM_REARM=tab|window`(확인이 걷히면 1.5초 뒤 지금 칸 닫기·앱 종료를 다시 묻는다, `[mac-confirm]` 줄)와
   `KASATERM_MAC_POPOVER_RIG=tablist`(「+N」 이 서면 탭 목록을 세 번까지 연다, `[mac-popover]` 줄), `KASATERM_MAC_SHEET_RIG=commit`
   (시작 8초 뒤 git 커밋 시트, `[mac-sheet]` 줄 — 고를 때 입력칸 글을 함께 찍는다). 복원 시트는 저장본을 둔 세션 파일과
   `KASATERM_AUTORESTORE` 를 `fresh`·`restore` 밖의 값으로 띄우면 선다(`KASATERM_SERVER_RESTORE_TEST=1 KASATERM_RESTORE_PICKER_FACES=1` 이면 얼굴). 리그 앱은 앞 앱이 아니라 합성 마우스가

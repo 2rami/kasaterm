@@ -145,6 +145,13 @@ fn held() -> &'static Mutex<std::collections::HashMap<String, HeldEntry>> {
     M.get_or_init(Default::default)
 }
 
+impl crate::App {
+    /// 이 칸의 셸이 앱을 꺼도 사는가 — 앱 밖 프로세스가 지금 그 셸을 쥐고 있다.
+    pub(crate) fn outlives_app(&self, pane: &str) -> bool {
+        self.pty.get(pane).is_some_and(|session| saved_id(pane, session).is_some())
+    }
+}
+
 /// 저장할 쥐는 쪽 세션 id — 그 칸이 지금도 같은 세션일 때만.
 pub(crate) fn saved_id(pane: &str, session: &Arc<kasa_pty::PtySession>) -> Option<String> {
     let map = held().lock().unwrap();

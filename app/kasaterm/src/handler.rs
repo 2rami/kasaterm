@@ -7248,7 +7248,7 @@ impl ApplicationHandler<UserEvent> for App {
         // without a click. KASATERM_AUTORESTORE=restore|fresh. No-op unless a
         // prompt is actually up, so it never fires on a normal (no saved state)
         // launch.
-        if self.tick_control_exit() { event_loop.exit(); return; }
+        if self.tick_control_exit() || self.quit_at.is_some_and(|at| Instant::now() >= at) { event_loop.exit(); return; }
         self.tick_control_restore();
         if self.restore_prompt.is_some() && std::mem::take(&mut self.restore_after_update) {
             self.restore_dialog_pick(RestoreBtn::Restore);
@@ -7703,6 +7703,7 @@ impl ApplicationHandler<UserEvent> for App {
                 .chain(self.gpu.as_ref().and_then(|g| g.icon_tooltips.deadline()))
                 .chain(self.aux_tooltip_deadline())
                 .chain(self.control_exit.as_ref().map(|exit| exit.at))
+                .chain(self.quit_at)
                 .chain(self.window_frame_save_due)
                 // 툴팁 지연도 "조용해진 직후"가 중요한 만기다 — 커서가 멎어 있는
                 // 동안은 이 만기 말고 루프를 깨울 것이 없다.
@@ -7887,7 +7888,7 @@ impl App {
             match dlg.action {
                 PendingClose::Window => {
                     if !self.confirm_or_close_window() {
-                        event_loop.exit();
+                        self.quit_after_confirm(event_loop);
                     }
                 }
                 PendingClose::Tab { pane, idx } => self.confirm_or_close_tab(&pane, idx),
@@ -7902,10 +7903,23 @@ impl App {
             return;
         }
         match dlg.action {
-            PendingClose::Window => event_loop.exit(),
+            PendingClose::Window => self.quit_after_confirm(event_loop),
             PendingClose::AuxEditor(id) => self.close_aux_by_id(id),
             other => self.do_close(other),
         }
+    }
+
+    /// 확인 시트의 「앱 종료」·「저장 안 함」으로 끈다. 맥은 시트가 다 걷힌 뒤에 루프를 세운다 — 단추를 누른 그 턴에
+    /// 세우면 NSAlert 시트 창(`_NSGlassEffectWindow`)이 걷히는 도중에 `NSApp stop` 이 끼어 그 창이 한 번 더 놓여
+    /// 끌 때마다 앱이 죽었다(SIGSEGV, 0.2.340~0.2.361).
+    fn quit_after_confirm(&mut self, event_loop: &ActiveEventLoop) {
+        #[cfg(target_os = "macos")]
+        {
+            let _ = event_loop;
+            self.quit_at.get_or_insert(Instant::now() + std::time::Duration::from_millis(400));
+        }
+        #[cfg(not(target_os = "macos"))]
+        event_loop.exit();
     }
 
 }

@@ -3063,12 +3063,14 @@ impl App {
     ///
     /// First running job across every pane/tab — drives the window-close
     /// confirmation ("close the whole app while claude is mid-run?").
+    /// 앱을 끄면 멈출 일. 앱 밖 프로세스가 쥔 셸은 앱이 꺼져도 그대로 돌아 묻지 않는다.
     fn any_pane_busy(&self) -> Vec<crate::close_reason::CloseReason> {
         let pids: Vec<String> = {
             let ws = self.ws.lock().unwrap();
             ws.panes
                 .values()
                 .flat_map(|p| p.tabs.iter().filter_map(|t| t.pid.clone()))
+                .filter(|pid| !self.outlives_app(pid))
                 .collect()
         };
         self.close_reasons(&pids)
