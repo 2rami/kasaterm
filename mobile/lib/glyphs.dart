@@ -15,7 +15,6 @@ abstract final class Glyphs {
   static IconData get account_tree_outlined => _apple ? CupertinoIcons.arrow_branch : Icons.account_tree_outlined;
   static IconData get add => _apple ? CupertinoIcons.plus : Icons.add;
   static IconData get add_box_outlined => _apple ? CupertinoIcons.plus_square : Icons.add_box_outlined;
-  static IconData get add_link => _apple ? CupertinoIcons.link : Icons.add_link;
   static IconData get add_photo_alternate_outlined => _apple ? CupertinoIcons.photo_on_rectangle : Icons.add_photo_alternate_outlined;
   static IconData get add_rounded => _apple ? CupertinoIcons.plus : Icons.add_rounded;
   static IconData get adjust => _apple ? CupertinoIcons.scope : Icons.adjust;
@@ -91,8 +90,6 @@ abstract final class Glyphs {
   static IconData get forum_outlined => _apple ? CupertinoIcons.chat_bubble_2 : Icons.forum_outlined;
   static IconData get graphic_eq => _apple ? CupertinoIcons.waveform : Icons.graphic_eq;
   static IconData get grid_4x4_rounded => _apple ? CupertinoIcons.square_grid_2x2 : Icons.grid_4x4_rounded;
-  static IconData get group_outlined => _apple ? CupertinoIcons.person_2 : Icons.group_outlined;
-  static IconData get groups_outlined => _apple ? CupertinoIcons.person_3 : Icons.groups_outlined;
   static IconData get help_outline => _apple ? CupertinoIcons.question_circle : Icons.help_outline;
   static IconData get help_rounded => _apple ? CupertinoIcons.question_circle_fill : Icons.help_rounded;
   static IconData get history => _apple ? CupertinoIcons.clock : Icons.history;
@@ -108,7 +105,6 @@ abstract final class Glyphs {
   static IconData get laptop_mac_rounded => _apple ? CupertinoIcons.device_laptop : Icons.laptop_mac_rounded;
   static IconData get laptop_outlined => _apple ? CupertinoIcons.device_laptop : Icons.laptop_outlined;
   static IconData get light_mode_outlined => _apple ? CupertinoIcons.sun_max : Icons.light_mode_outlined;
-  static IconData get link_off => _apple ? CupertinoIcons.link : Icons.link_off;
   static IconData get link_off_rounded => _apple ? CupertinoIcons.link : Icons.link_off_rounded;
   static IconData get lock_open_outlined => _apple ? CupertinoIcons.lock_open : Icons.lock_open_outlined;
   static IconData get login => _apple ? CupertinoIcons.arrow_right_square : Icons.login;
@@ -164,7 +160,6 @@ abstract final class Glyphs {
   static IconData get shield_outlined => _apple ? CupertinoIcons.shield : Icons.shield_outlined;
   static IconData get smartphone => _apple ? CupertinoIcons.device_phone_portrait : Icons.smartphone;
   static IconData get smartphone_outlined => _apple ? CupertinoIcons.device_phone_portrait : Icons.smartphone_outlined;
-  static IconData get star_outline => _apple ? CupertinoIcons.star : Icons.star_outline;
   static IconData get stop_circle_outlined => _apple ? CupertinoIcons.stop_circle : Icons.stop_circle_outlined;
   static IconData get style_outlined => _apple ? CupertinoIcons.paintbrush : Icons.style_outlined;
   static IconData get subject => _apple ? CupertinoIcons.text_alignleft : Icons.subject;
@@ -178,7 +173,6 @@ abstract final class Glyphs {
   static IconData get touch_app_outlined => _apple ? CupertinoIcons.hand_draw : Icons.touch_app_outlined;
   static IconData get tune => _apple ? CupertinoIcons.slider_horizontal_3 : Icons.tune;
   static IconData get umbrella_outlined => _apple ? CupertinoIcons.umbrella : Icons.umbrella_outlined;
-  static IconData get upload_outlined => _apple ? CupertinoIcons.square_arrow_up : Icons.upload_outlined;
   static IconData get verified_rounded => _apple ? CupertinoIcons.checkmark_seal_fill : Icons.verified_rounded;
   static IconData get verified_user_outlined => _apple ? CupertinoIcons.checkmark_shield : Icons.verified_user_outlined;
   static IconData get view_agenda_outlined => _apple ? CupertinoIcons.rectangle_grid_1x2 : Icons.view_agenda_outlined;
@@ -190,7 +184,6 @@ abstract final class Glyphs {
   static IconData get visibility_outlined => _apple ? CupertinoIcons.eye : Icons.visibility_outlined;
   static IconData get volume_off_outlined => _apple ? CupertinoIcons.speaker_slash : Icons.volume_off_outlined;
   static IconData get volume_up_outlined => _apple ? CupertinoIcons.speaker_2 : Icons.volume_up_outlined;
-  static IconData get vpn_key_outlined => _apple ? CupertinoIcons.lock : Icons.vpn_key_outlined;
   static IconData get warning_amber_rounded => _apple ? CupertinoIcons.exclamationmark_triangle : Icons.warning_amber_rounded;
   static IconData get wb_sunny_outlined => _apple ? CupertinoIcons.sun_max : Icons.wb_sunny_outlined;
   static IconData get web_outlined => _apple ? CupertinoIcons.globe : Icons.web_outlined;

@@ -7,11 +7,9 @@ import '../conversation_cache.dart';
 import '../look.dart';
 import '../relay_account.dart';
 import '../server.dart';
-import '../shared_rooms_repository.dart';
 import 'controls.dart';
 import 'settings_account.dart';
 import 'saved_conversations.dart';
-import 'shared_rooms.dart';
 import '../glyphs.dart';
 
 /// 끊긴 기기 머리의 시각 — 데스크톱 기기 절과 같은 꼴. 하루 안이면 `15:32`, 그 전이면 `2일 전 15:32`.
@@ -149,7 +147,6 @@ class OfflineBand extends StatelessWidget {
 Future<void> showAccountSheet(
   BuildContext context, {
   required ConnectionController connection,
-  SharedRoomsRepository? shared,
 }) => showModalBottomSheet<void>(
   context: context,
   showDragHandle: true,
@@ -166,7 +163,6 @@ Future<void> showAccountSheet(
           children: [
             AccountStatus(
               connection: connection,
-              shared: shared,
               inSheet: true,
             ),
           ],
@@ -181,12 +177,10 @@ class AccountStatus extends StatelessWidget {
   const AccountStatus({
     super.key,
     required this.connection,
-    this.shared,
     this.inSheet = false,
   });
 
   final ConnectionController connection;
-  final SharedRoomsRepository? shared;
   final bool inSheet;
 
   @override
@@ -249,15 +243,6 @@ class AccountStatus extends StatelessWidget {
               ],
             ),
           const SizedBox(height: 20),
-          // 공유방은 계정 기능이라 데스크톱 없이도 목록·참여·읽기가 된다.
-          if (shared case final shared?) ...[
-            FilledButton.tonalIcon(
-              onPressed: () => leaveSheet((c) => openSharedRooms(c, shared)),
-              icon: Icon(Glyphs.groups_outlined),
-              label: const Text('공유방'),
-            ),
-            const SizedBox(height: 8),
-          ],
           if (connection.archiveServer case final archiveServer?) ...[
             FilledButton.tonalIcon(
               onPressed: () =>

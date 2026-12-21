@@ -33,9 +33,7 @@ import 'screens/offline_hub.dart';
 import 'screens/share_target.dart';
 import 'screens/terminal.dart';
 import 'screens/saved_conversations.dart';
-import 'screens/shared_rooms.dart';
 import 'server.dart';
-import 'shared_rooms_repository.dart';
 import 'theme_prefs.dart';
 import 'app_icon.dart';
 import 'twins_loading.dart';
@@ -433,9 +431,6 @@ class _RootScreenState extends State<RootScreen> with WidgetsBindingObserver {
   static const _hubReadWait = Duration(seconds: 1);
   Timer? _hubWait;
 
-  /// 로그인한 계정의 공유방. 기기 연결과 별개라 데스크톱을 기다리는 동안에도 쓴다. 계정이 바뀌면 닫고 새로 만든다.
-  SharedRoomsRepository? _shared;
-
   /// 검증용: 빌드 때 `KASA_OPEN_PANE`(과 `KASA_OPEN_MACHINE`)을 주면 켜자마자 그 학생
   /// 화면을 연다 — 시뮬레이터는 탭을 못 보내니 링크와 같은 길로 화면을 꺼내 본다.
   static const _openPane = String.fromEnvironment('KASA_OPEN_PANE');
@@ -502,7 +497,6 @@ class _RootScreenState extends State<RootScreen> with WidgetsBindingObserver {
     _hubWait?.cancel();
     _connection.removeListener(_changed);
     _connection.dispose();
-    _shared?.close();
     phoneThemeSync.unbind();
     phoneAppIconSync.unbind();
     weather.unbind();
@@ -733,7 +727,6 @@ class _RootScreenState extends State<RootScreen> with WidgetsBindingObserver {
       }
     }
     ApprovalCenter.instance.bind(_connection.account);
-    _bindShared();
     _bindSnapshot();
     if (appIconsSupported && _connection.phase != ConnectionPhase.restoring) {
       final account = _connection.account;
@@ -770,8 +763,7 @@ class _RootScreenState extends State<RootScreen> with WidgetsBindingObserver {
       PushBridge.instance.unbind();
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted && _connection.server == server) {
-          final readingArchive = server != null &&
-              (archiveRouteOpenFor(server.resumeScope) || (sharedRoutesOpen && _shared?.account == server.account));
+          final readingArchive = server != null && archiveRouteOpenFor(server.resumeScope);
           if (!readingArchive) navigatorKey.currentState?.popUntil((route) => route.isFirst);
           final pending = server == null ? null : _pendingLink;
           if (server != null) _pendingLink = null;
@@ -810,27 +802,6 @@ class _RootScreenState extends State<RootScreen> with WidgetsBindingObserver {
     unawaited(_snapshots.load(scope).then((_) => loaded()));
   }
 
-  void _bindShared() {
-    final account = _connection.account;
-    if (_shared?.account != account) {
-      final previous = _shared;
-      _shared = account == null ? null : (SharedRoomsRepository(account)
-        ..onUnauthorized = () {
-          if (_connection.account == account) unawaited(_connection.logout(revoke: false));
-        });
-      if (previous != null) {
-        previous.close();
-        // 다른 계정의 방·초대 코드가 화면에 남지 않게 공유방 화면과 그 위 대화상자를 닫는다.
-        if (sharedRoutesOpen) {
-          WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (mounted) navigatorKey.currentState?.popUntil((route) => route.isFirst);
-          });
-        }
-      }
-    }
-    _shared?.desktop = _connection.server;
-  }
-
   HubPrefs _hubPrefs(AccountSession? account) =>
       HubPrefs(scope: account == null ? '' : account.scope);
 
@@ -864,7 +835,7 @@ class _RootScreenState extends State<RootScreen> with WidgetsBindingObserver {
         return MobileTabs(
           key: ValueKey(scope),
           server: null,
-          students: AccountWaitingScreen(connection: _connection, shared: _shared),
+          students: AccountWaitingScreen(connection: _connection),
         );
       }
       return MobileTabs(
@@ -876,7 +847,6 @@ class _RootScreenState extends State<RootScreen> with WidgetsBindingObserver {
           offline: true,
           connection: _connection,
           onChangeAddress: _connection.logout,
-          shared: _shared,
           prefs: _hubPrefs(archive.account),
         ),
       );
@@ -889,7 +859,6 @@ class _RootScreenState extends State<RootScreen> with WidgetsBindingObserver {
         server: server,
         connection: server.account == null ? null : _connection,
         onChangeAddress: _connection.logout,
-        shared: _shared,
         prefs: _hubPrefs(server.account),
       ),
     );
@@ -898,9 +867,8 @@ class _RootScreenState extends State<RootScreen> with WidgetsBindingObserver {
 
 /// 본 허브가 하나도 없을 때(처음 로그인)만 쓰는 대기 화면. 한 번이라도 본 뒤로는 허브 안 띠·계정 시트가 같은 일을 한다.
 class AccountWaitingScreen extends StatelessWidget {
-  const AccountWaitingScreen({super.key, required this.connection, this.shared});
+  const AccountWaitingScreen({super.key, required this.connection});
   final ConnectionController connection;
-  final SharedRoomsRepository? shared;
 
   @override
   Widget build(BuildContext context) => TwinBackdrop(
@@ -918,7 +886,7 @@ class AccountWaitingScreen extends StatelessWidget {
               ),
             ),
             const SizedBox(height: Look.fieldGap),
-            AccountStatus(connection: connection, shared: shared),
+            AccountStatus(connection: connection),
           ],
         ),
       ),
