@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use kasa_cast::{Config, Event, Frame, Keyframes, Watch};
 use serde_json::json;
@@ -520,8 +520,64 @@ fn set_status(shared: &Shared, wake: &Arc<dyn Fn() + Send + Sync>, text: &str) {
     wake();
 }
 
-/// 장은 앞 장을 참조해 순서대로만 풀린다. 단방향 스트림마다 도착 순서가 조금 엇갈려 seq 로 다시 줄 세우고, 키프레임
-/// 전의 장은 버린다. 풀기에 실패하면 키프레임을 청하고 다음 키프레임까지 기다린다.
+/// 키프레임을 기다리는데 일반 장만 올 때 다시 청하는 간격 — 폰 웹소켓 보기와 같은 규칙(`docs/screen-stream.md`).
+const ASK_AGAIN: Duration = Duration::from_millis(500);
+
+/// 풀기 차례 — 장은 앞 장을 참조해 순서대로만 풀린다. 받은 장을 seq 로 줄 세워 키프레임부터 끊김 없이 이어지는 장만
+/// 내준다.
+#[derive(Default)]
+struct Order {
+    pending: BTreeMap<u32, Incoming>,
+    /// 다음에 풀 seq — None 이면 키프레임을 기다린다.
+    next: Option<u32>,
+    /// 키프레임을 기다리며 마지막으로 청한 때.
+    asked: Option<Instant>,
+}
+
+impl Order {
+    fn push(&mut self, f: Incoming) {
+        if self.next.is_none_or(|n| f.frame.seq >= n) {
+            self.pending.insert(f.frame.seq, f);
+        }
+    }
+
+    /// 다음에 풀 장. 키프레임을 기다리는 동안 일반 장이 오면 버리고 `ASK_AGAIN` 마다 `ask` 로 다시 청한다 — 한 번만
+    /// 청하면 그 청이나 키프레임이 사라졌을 때 화면이 그대로 멈춘다.
+    fn pop(&mut self, now: Instant, ask: impl Fn()) -> Option<Incoming> {
+        // 장 스트림은 보내는 쪽이 연 차례대로 하나씩 읽혀 온다. 기다리던 장 없이 뒤 장이 와 있으면 그 장은 오지 않는다
+        // — 보내는 쪽이 밀린 장을 버리고(`BACKLOG_MAX`) 키프레임부터 다시 보냈거나 압축기가 장을 버렸다. 그 장을 계속
+        // 기다리면 연결은 살아 있어 다시 붙지도 않은 채 화면이 영영 멈춘다(다른 창에 갔다 오면 멈춘 화면).
+        if self.next.is_some_and(|n| !self.pending.is_empty() && !self.pending.contains_key(&n)) {
+            self.next = None;
+        }
+        if self.next.is_none() {
+            let Some(key) = self.pending.iter().find(|(_, f)| f.frame.key).map(|(s, _)| *s) else {
+                if !self.pending.is_empty() && self.asked.is_none_or(|at| now.duration_since(at) >= ASK_AGAIN) {
+                    self.asked = Some(now);
+                    ask();
+                }
+                self.pending.clear();
+                return None;
+            };
+            self.pending = self.pending.split_off(&key);
+            self.next = Some(key);
+            self.asked = None;
+        }
+        let seq = self.next?;
+        let f = self.pending.remove(&seq)?;
+        self.next = Some(seq.wrapping_add(1));
+        Some(f)
+    }
+
+    /// 풀기에 실패했다 — 그 뒤 장은 참조가 깨져 못 푸니 키프레임부터 다시.
+    fn failed(&mut self, now: Instant, ask: impl Fn()) {
+        self.next = None;
+        self.asked = Some(now);
+        ask();
+    }
+}
+
+/// 받은 장을 `Order` 차례로 풀고 마지막 장을 GUI 몫으로 둔다.
 fn decode_loop(
     rx: mpsc::Receiver<Incoming>,
     keyframes: Arc<Mutex<Option<Keyframes>>>,
@@ -529,10 +585,8 @@ fn decode_loop(
     wake: &Arc<dyn Fn() + Send + Sync>,
 ) {
     let mut dec = VideoDecoder::new();
-    let mut pending: BTreeMap<u32, Incoming> = BTreeMap::new();
-    let mut next: Option<u32> = None;
+    let mut order = Order::default();
     let mut last_cap: Option<u64> = None;
-    let mut asked_key = false;
     let ask_key = || {
         if let Some(k) = keyframes.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
             k.request();
@@ -541,34 +595,17 @@ fn decode_loop(
     loop {
         match rx.recv_timeout(Duration::from_millis(100)) {
             Ok(f) => {
-                pending.insert(f.frame.seq, f);
+                order.push(f);
                 while let Ok(f) = rx.try_recv() {
-                    pending.insert(f.frame.seq, f);
+                    order.push(f);
                 }
             }
             Err(mpsc::RecvTimeoutError::Timeout) => continue,
             Err(mpsc::RecvTimeoutError::Disconnected) => return,
         }
-        if next.is_none() {
-            match pending.iter().find(|(_, f)| f.frame.key).map(|(s, _)| *s) {
-                Some(s) => {
-                    next = Some(s);
-                    pending.retain(|k, _| *k >= s);
-                }
-                None => {
-                    if !asked_key {
-                        ask_key();
-                        asked_key = true;
-                    }
-                    pending.clear();
-                    continue;
-                }
-            }
-        }
+        let now = Instant::now();
         let mut decoded = false;
-        while let Some(seq) = next {
-            let Some(mut f) = pending.remove(&seq) else { break };
-            next = Some(seq.wrapping_add(1));
+        while let Some(mut f) = order.pop(now, ask_key) {
             match dec.decode(&mut f.frame) {
                 Ok(Some(picture)) => {
                     *shared.latest.lock().unwrap_or_else(|e| e.into_inner()) = Some(picture);
@@ -576,14 +613,11 @@ fn decode_loop(
                 }
                 Ok(None) => {}
                 Err(e) => {
-                    eprintln!("[screen-stream] 풀기 실패 seq={seq}: {e:#} — 키프레임을 청한다");
-                    next = None;
-                    asked_key = true;
-                    ask_key();
+                    eprintln!("[screen-stream] 풀기 실패 seq={}: {e:#} — 키프레임을 청한다", f.frame.seq);
+                    order.failed(now, ask_key);
                     break;
                 }
             }
-            asked_key = false;
             let t_done = kasa_cast::now();
             if last_cap != Some(f.frame.cap_id) {
                 last_cap = Some(f.frame.cap_id);
@@ -623,6 +657,73 @@ mod tests {
         assert_eq!(windows_mods(2 | 1), 2 | 1, "Ctrl·Shift 는 그대로");
         assert_eq!(windows_mods(8 | 1), 4 | 1, "⌘⇧ → Alt+Shift");
         assert_eq!(windows_mods(15), 15);
+    }
+
+    fn frame(seq: u32, key: bool) -> Incoming {
+        Incoming { frame: Frame { seq, key, ..Frame::default() }, offset: 0.0 }
+    }
+
+    fn drain(order: &mut Order, now: Instant, asks: &std::cell::Cell<u32>) -> Vec<u32> {
+        std::iter::from_fn(|| order.pop(now, || asks.set(asks.get() + 1))).map(|f| f.frame.seq).collect()
+    }
+
+    #[test]
+    fn frames_the_sender_dropped_resume_at_its_next_keyframe() {
+        let (mut order, asks, t) = (Order::default(), std::cell::Cell::new(0), Instant::now());
+        assert!(drain(&mut order, t, &asks).is_empty());
+        for f in [frame(1, true), frame(2, false), frame(3, false)] {
+            order.push(f);
+        }
+        assert_eq!(drain(&mut order, t, &asks), [1, 2, 3]);
+        order.push(frame(4, false));
+        assert_eq!(drain(&mut order, t, &asks), [4], "다음 묶음도 이어 푼다");
+        // 밀린 장 5–9 를 보내는 쪽이 버리고 키프레임 10 부터 다시 보냈다.
+        for f in [frame(10, true), frame(11, false)] {
+            order.push(f);
+        }
+        assert_eq!(drain(&mut order, t, &asks), [10, 11]);
+        assert_eq!(asks.get(), 0, "키프레임이 이미 와 있으면 청하지 않는다");
+    }
+
+    #[test]
+    fn a_gap_without_a_keyframe_keeps_asking_until_one_arrives() {
+        let (mut order, asks, t) = (Order::default(), std::cell::Cell::new(0), Instant::now());
+        order.push(frame(1, true));
+        assert_eq!(drain(&mut order, t, &asks), [1]);
+        // 압축기가 2 를 버렸다 — 3 부터는 2 를 참조해 못 푼다.
+        order.push(frame(3, false));
+        assert!(drain(&mut order, t, &asks).is_empty());
+        assert_eq!(asks.get(), 1);
+        order.push(frame(4, false));
+        assert!(drain(&mut order, t + Duration::from_millis(100), &asks).is_empty());
+        assert_eq!(asks.get(), 1, "방금 청했다");
+        order.push(frame(5, false));
+        assert!(drain(&mut order, t + ASK_AGAIN, &asks).is_empty());
+        assert_eq!(asks.get(), 2, "일반 장만 계속 오면 다시 청한다");
+        for f in [frame(6, true), frame(7, false)] {
+            order.push(f);
+        }
+        assert_eq!(drain(&mut order, t + ASK_AGAIN, &asks), [6, 7]);
+    }
+
+    #[test]
+    fn a_failed_decode_waits_for_a_keyframe_and_drops_late_frames() {
+        let (mut order, asks, t) = (Order::default(), std::cell::Cell::new(0), Instant::now());
+        for f in [frame(1, true), frame(2, false)] {
+            order.push(f);
+        }
+        assert_eq!(order.pop(t, || {}).map(|f| f.frame.seq), Some(1));
+        order.failed(t, || asks.set(asks.get() + 1));
+        assert_eq!(asks.get(), 1);
+        order.push(frame(3, false));
+        assert!(drain(&mut order, t, &asks).is_empty(), "참조가 깨진 장은 버린다");
+        for f in [frame(4, true), frame(5, false)] {
+            order.push(f);
+        }
+        assert_eq!(drain(&mut order, t, &asks), [4, 5]);
+        order.push(frame(2, false));
+        assert!(drain(&mut order, t, &asks).is_empty(), "이미 지난 장은 줄에 남기지 않는다");
+        assert!(order.pending.is_empty());
     }
 
     #[test]

@@ -506,7 +506,12 @@ impl VideoDecoder {
     }
 
     pub fn decode(&mut self, frame: &mut kasa_cast::Frame) -> Result<Option<Picture>> {
-        self.0.decode(&frame.param_sets, &mut frame.data, frame.t_enc)?;
+        if let Err(e) = self.0.decode(&frame.param_sets, &mut frame.data, frame.t_enc) {
+            // 보는 쪽은 실패하면 키프레임을 청한다. 그 키프레임의 파라미터 셋이 같아도 세션을 새로 만든다 — 망가진
+            // 세션(kVTInvalidSessionErr 등)에 넣으면 키프레임도 계속 실패해 화면이 멈춘 채 남는다.
+            self.0.param_sets.clear();
+            return Err(e);
+        }
         Ok(self.0.last().map(Picture))
     }
 }
