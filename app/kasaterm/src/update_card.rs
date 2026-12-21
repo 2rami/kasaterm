@@ -427,7 +427,7 @@ const SPOKES: usize = 8;
 const SPIN_PERIOD: f32 = 0.8;
 /// 한 바퀴를 몇 장으로 굽나 — 60fps 에서 끊김 없이 돌 만큼.
 const SPIN_FRAMES: usize = 48;
-/// 찬 원을 몇 단계로 굽나.
+/// 차는 물방울을 몇 단계로 굽나.
 const FILL_STEPS: usize = 60;
 /// 바쁜 쪽으로 넘어갈 때 배지만 먼저 바뀌는 시간(Rex 실측 약 100ms, 거의 선형).
 const BADGE_FADE: Duration = Duration::from_millis(100);
@@ -458,20 +458,9 @@ fn spin_svg(frame: usize) -> String {
     format!(r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><g stroke="#fff" stroke-width="2.4" stroke-linecap="round">{lines}</g></svg>"##)
 }
 
+/// 받는 중은 물방울에 물이 차오른다(`raindrop`) — 단계마다 수면 물결이 밀려 받는 동안 일렁인다.
 fn fill_svg(step: usize) -> String {
-    let p = step as f32 / FILL_STEPS as f32;
-    let r = 6.6;
-    let pie = if step >= FILL_STEPS {
-        format!(r##"<circle cx="12" cy="12" r="{r}" fill="#fff"/>"##)
-    } else if step == 0 {
-        String::new()
-    } else {
-        let a = std::f32::consts::TAU * p;
-        let (x, y) = (12.0 + r * a.sin(), 12.0 - r * a.cos());
-        let large = u8::from(p > 0.5);
-        format!(r##"<path d="M12 12 L12 {:.2} A{r} {r} 0 {large} 1 {x:.2} {y:.2} Z" fill="#fff"/>"##, 12.0 - r)
-    };
-    format!(r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.4" fill="none" stroke="#fff" stroke-opacity="0.45" stroke-width="1.8"/>{pie}</svg>"##)
+    crate::raindrop::fill_svg(step as f32 / FILL_STEPS as f32, step as f32 * 0.9, 0.45)
 }
 
 const CHECK_SVG: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M6.8 12.6 L10.4 16 L17.4 8.6" fill="none" stroke="#fff" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/></svg>"##;

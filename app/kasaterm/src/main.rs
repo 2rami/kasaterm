@@ -105,6 +105,7 @@ mod socket;
 mod sprites;
 mod codex_shine;
 mod claude_spark;
+mod raindrop;
 mod stream;
 mod testkit;
 mod theme;

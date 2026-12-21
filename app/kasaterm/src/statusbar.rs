@@ -160,7 +160,7 @@ pub(crate) fn alert_summary(sb: &state::StatusbarState, disk: Option<&crate::dis
     (!lines.is_empty()).then_some(AlertSummary { lines })
 }
 
-/// 사용량 고리 그림 이름 — 바깥 고리는 흐리게, 찬 몫은 12시부터 시계 방향 호. 5% 눈금.
+/// 사용량 그림 이름 — 쓴 몫만큼 물이 찬 물방울(윤곽은 흐리게). 5% 눈금.
 pub(crate) fn usage_ring_name(pct: f32) -> String {
     format!("usage-ring-{}", ((pct.clamp(0.0, 100.0) / 5.0).round() as usize).min(RING_STEPS))
 }
@@ -172,19 +172,7 @@ static RINGS: std::sync::LazyLock<Vec<(String, String)>> = std::sync::LazyLock::
 });
 
 fn ring_svg(step: usize) -> String {
-    let p = step as f32 / RING_STEPS as f32;
-    let r = 8.5;
-    let arc = if step >= RING_STEPS {
-        format!(r##"<circle cx="12" cy="12" r="{r}" fill="none" stroke="#fff" stroke-width="3"/>"##)
-    } else if step == 0 {
-        String::new()
-    } else {
-        let a = std::f32::consts::TAU * p;
-        let (x, y) = (12.0 + r * a.sin(), 12.0 - r * a.cos());
-        let large = u8::from(p > 0.5);
-        format!(r##"<path d="M12 {:.2} A{r} {r} 0 {large} 1 {x:.2} {y:.2}" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round"/>"##, 12.0 - r)
-    };
-    format!(r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="{r}" fill="none" stroke="#fff" stroke-opacity="0.28" stroke-width="3"/>{arc}</svg>"##)
+    crate::raindrop::fill_svg(step as f32 / RING_STEPS as f32, 0.0, 0.32)
 }
 
 /// `GpuRenderer::queue_icon` 이 이름으로 찾는 고리 그림.
