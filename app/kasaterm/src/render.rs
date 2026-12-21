@@ -297,58 +297,27 @@ fn signal_alpha(quiet: bool, period: f32) -> u8 {
     }
 }
 
-/// compact 진행 띠 한 줄 — 배치도 칸·별도창 칸·사이드바 목록 줄이 같은 모양을 쓴다. 끝이 있는 일이라
-/// 차오르는 눈금으로 말한다. 끝을 모르는 「도는 중」은 띠가 아니라 `activity_mark` 의 움직이는 테두리다.
-pub(crate) fn progress_bar(g: &mut gpu::GpuRenderer, x: f32, y: f32, w: f32, compact_pct: Option<u8>) {
-    if let Some(pct) = compact_pct {
-        g.rect(x, y, w, MINI_BAR_H, theme::with_alpha(theme::accent(), 0x3a));
-        let done = w * (pct as f32 / 100.0).clamp(0.0, 1.0);
-        if done > 0.5 {
-            g.rect(x, y, done, MINI_BAR_H, theme::accent());
-        }
+/// 배치도 칸·목록 줄 오른쪽 끝 작은 글 — 압축 중이면 그 몫(끝이 있는 일이라 숫자로 말한다), 아니면 도는 시간.
+/// 일하는 중 자체는 걷는 학생·움직이는 로고가 말하므로 띠를 따로 긋지 않는다(2026-12-21 「프로세스바는 다 빼고
+/// 스프라이트로만」).
+pub(crate) fn activity_text(busy_secs: Option<u64>, running: bool, compact_pct: Option<u8>) -> Option<(String, [u8; 4], bool)> {
+    match compact_pct {
+        Some(p) => Some((format!("{p}%"), theme::accent(), true)),
+        None => elapsed_mark(busy_secs, running),
     }
 }
 
-/// 배치도 칸·별도창 칸·사이드바 목록 줄의 「도는 중」 — 그 칸(줄) 윤곽을 pane 테두리와 같은 결로 빛 조각이
-/// 돌거나(일하는 중) 점선이 흐른다(뒤에서 도는 중). 고른 칸은 또렷하게, 나머지는 옅게. `inside` 는 칸 가장자리에
-/// 이미 그어 둔 멈춘 테두리(고른 칸 표시)의 굵기 — 움직이는 윤곽은 그 안쪽을 돈다. 같은 색 실선 위에 겹치면
-/// 꼬리가 묻혀 「여기」와 「도는 중」이 한 줄로 뭉친다.
-///
-/// `bg_active` 는 `refresh_pane_activity` 가 busy 일 때 false 로 넣으니(input.rs) busy 와 겹칠 일이 없다.
-/// 대기 중은 부르지 않는다 — 멈춘 것인데 움직이면 「일하는 줄」 알고 지나친다.
-pub(crate) fn activity_mark(
-    g: &mut gpu::GpuRenderer,
-    (x, y, w, h): (f32, f32, f32, f32),
-    radius: f32,
-    busy: bool,
-    bg_active: bool,
-    focused: bool,
-    inside: f32,
-) {
-    let kind = if busy {
-        theme::Activity::Working
-    } else if bg_active {
-        theme::Activity::Background
-    } else {
-        return;
-    };
-    let rect = (x + inside, y + inside, w - 2.0 * inside, h - 2.0 * inside);
-    let col = theme::beside_still_edge(theme::accent(), inside > 0.0);
-    g.activity_outline(rect, (radius - inside).max(0.0), col, theme::activity_edge(kind, focused, true));
-}
-
-/// 접힌 방 카드 둘레의 옅은 윤곽(`theme::collapsed_room_edge`). 카드 안 칸이 안 보이니 그 칸의 펌프도 안 서서, 일하는
-/// 중이면 크롬 박자로 다음 장을 청한다 — 펼친 방의 걷는 학생(70ms)과 같은 값이다. 뒤에서 도는 점선은 칸처럼 펌프하지 않는다.
-pub(crate) fn collapsed_room_glow(g: &mut gpu::GpuRenderer, (x, y, w, h): (f32, f32, f32, f32), radius: f32, kind: theme::Activity) {
-    if g.custom_indicators {
-        return;
-    }
-    const INSIDE: f32 = 1.0;
-    let rect = (x + INSIDE, y + INSIDE, w - 2.0 * INSIDE, h - 2.0 * INSIDE);
-    g.activity_outline(rect, (radius - INSIDE).max(0.0), theme::accent(), theme::collapsed_room_edge(kind));
-    if kind == theme::Activity::Working {
-        crate::sprites::chrome_changes_in(66.0);
-    }
+/// 「뒤에서 도는 중」 — 얼굴 오른쪽 아래 모서리의 작은 점. 걷기·로고 움직임은 학생이 직접 일할 때만이라, 셸·Monitor·
+/// 서브에이전트만 도는 칸은 스프라이트로 안 갈린다. 바탕색 테를 둘러 얼굴에서 오려 낸 듯 앉힌다. 움직이지 않는다 —
+/// 뒤에서 도는 칸은 프레임을 펌프하지 않는다.
+pub(crate) fn background_dot(g: &mut gpu::GpuRenderer, (fx, fy, face): (f32, f32, f32), ring: [u8; 4]) {
+    const RING: f32 = 1.5;
+    // 폰 `BehindDot` 과 같은 지름 6. 10px 까지 작아지는 배치도 얼굴에선 얼굴의 절반으로 줄여 얼굴을 덮지 않는다.
+    let d = 6.0_f32.min(face * 0.5);
+    let (cx, cy) = (fx + face - d * 0.5, fy + face - d * 0.5);
+    let o = d * 0.5 + RING;
+    g.round_rect_fill(cx - o, cy - o, o * 2.0, o * 2.0, o, ring);
+    g.round_rect_fill(cx - d * 0.5, cy - d * 0.5, d, d, d * 0.5, theme::accent());
 }
 
 impl App {
@@ -1818,9 +1787,6 @@ impl App {
             if self.collapsed_windows.contains(&i) || (Density::sidebar(tab_strip_w).is_wide() && self.internal_room_kind_at(i).is_none()) { self.collapsed_room_summary(i) }
             else { String::new() }
         }).collect();
-        let sb_glow: Vec<Option<theme::Activity>> = (0..sb_labels.len()).map(|i| {
-            self.collapsed_windows.contains(&i).then(|| self.collapsed_room_activity(i)).flatten()
-        }).collect();
         let sb_row_drop: Option<(String, crate::DropZone, String)> = self
             .sidebar_row_drag
             .as_ref()
@@ -3286,7 +3252,6 @@ impl App {
                         expand_t: &sb_expand_t,
                         dots: &sb_dots,
                         summary: &sb_summary,
-                        glow: &sb_glow,
                         closes: &sb_closes,
                     },
                 );
@@ -3300,7 +3265,6 @@ impl App {
                     (rows, infos)
                 };
                 let panes = sidebar::Panes {
-                    custom_indicators,
                     rows: &sb_rows,
                     row_info: &sb_row_info,
                     mini: &sb_mini,
@@ -3513,44 +3477,6 @@ impl App {
                     .min(h.w / 2.0).min(PANE_HEADER_HEIGHT / 2.0);
                 g.round_rect_fill(h.x, h.y, h.w, PANE_HEADER_HEIGHT, radius, hdr_bg);
                 g.rect(h.x, h.y + radius, h.w, PANE_HEADER_HEIGHT - radius, hdr_bg);
-                // 「일하는 중」은 머리 띠가 아니라 칸 테두리가 숨쉰다(아래 footer 루프,
-                // 2026-10-07 「프로세스바 걷어내고 숨쉬기 모션으로」). 머리에 남는 건 끝이
-                // 있는 compact 진행뿐이다.
-                if h.compacting {
-                    // compact 중 — 쓸림 대신 왼쪽부터 채워지는 바. compact 는 끝이 있는
-                    // 작업이라 이 모양이 상태를 옳게 읽히고, 화면에 뜨는 알림이 teammate
-                    // 메시지에 가려져도 헤더는 남는다(사용자 2026-08-13: "가끔 sm으로
-                    // 가려질때도 있어"). busy 보다 먼저 봐야 한다 — compact 중에도 스피너가
-                    // 돌아 busy 가 함께 참이고, 순서가 뒤면 늘 쓸림바가 이긴다.
-                    let bar_h = 3.0;
-                    let by = h.y + PANE_HEADER_HEIGHT - bar_h;
-                    if let Some(p) = h.compact_pct {
-                        // 화면의 `▰▰▱ N%` 에서 읽은 진짜 진행률(2026-08-13 지시)을
-                        // **칸이 차오르는 눈금 + 숫자**로(2026-08-15 지시 — 연속
-                        // 띠는 얼마나 남았는지 눈금이 없어 안 읽혔다). 숫자는
-                        // 오른쪽 버튼 무리를 피해 게이지 끝에 얹는다.
-                        let cf = 10.5;
-                        let label = format!("{p}%");
-                        let lw = g.measure_chrome_text(&label, cf, true);
-                        let btn_zone = (theme::ICON_SIZE + 2.0) * 4.0 + 8.0;
-                        let track_w = (h.w - btn_zone - lw - 12.0).max(30.0);
-                        let used =
-                            draw_compact_cells(g, h.x, by, track_w, bar_h, theme::accent(), p);
-                        g.draw_text(
-                            h.x + used + 5.0,
-                            h.y + (PANE_HEADER_HEIGHT - cf) / 2.0,
-                            &label,
-                            gpu::DrawOpts {
-                                font_size: cf,
-                                color: theme::accent(),
-                                bold: true,
-                                italic: false,
-                            },
-                        );
-                    } else {
-                        g.compact_bar(h.x, by, h.w, bar_h, theme::accent());
-                    }
-                }
                 // 계정이 바뀌었는데 이 pane 은 옛 계정으로 돈다 — 헤더에 「⟳ 재시작」
                 // 칩을 띄운다. 계정은 프로세스 env 라 뜰 때 박히고 도는 프로세스는 못
                 // 바꾸므로, 되띄우는 것 말고는 새 계정으로 옮길 길이 없다.
@@ -3703,7 +3629,33 @@ impl App {
                         chip_right = cx - 6.0;
                     }
                 }
-                if let Some(identity) = pane_identities.get(&h.id).filter(|_| !tab_strip) {
+                // 압축 중은 끝이 있는 일이라 칸 머리 칩이 몫을 글로 말한다(2026-12-21 「프로세스바는 다 빼고 스프라이트로만」
+                // — 걷기·로고가 일하는 중을 말하고, 압축의 몫만 글로 남긴다).
+                if h.compacting {
+                    let label = match h.compact_pct {
+                        Some(p) => format!("압축 {p}%"),
+                        None => "압축 중".to_string(),
+                    };
+                    let font = chrome_font - 1.0;
+                    let pad = 6.0;
+                    let cw = g.measure_chrome_text(&label, font, true) + pad * 2.0;
+                    let ch = PANE_HEADER_HEIGHT - 8.0;
+                    let cx = chip_right - cw;
+                    if cx > hx0 + 8.0 {
+                        let cy = h.y + 4.0;
+                        g.round_rect_fill(cx, cy, cw, ch, 4.0, theme::with_alpha(theme::accent(), 0x33));
+                        g.draw_text(
+                            cx + pad,
+                            h.y + (PANE_HEADER_HEIGHT - font) / 2.0,
+                            &label,
+                            gpu::DrawOpts { font_size: font, color: theme::accent(), bold: true, italic: false },
+                        );
+                        chip_right = cx - 6.0;
+                    }
+                }
+                // 기기 칩은 다른 기기 칸에만 — 이 기기 칸은 사이드바가 이미 기기별로 묶어 보여 주므로 모든 칸에 같은
+                // 이름이 붙을 뿐이다(2026-12-21 「탭안에 기기 보여주는것도 의미가 있나」).
+                if let Some(identity) = pane_identities.get(&h.id).filter(|i| !tab_strip && i.machine.remote) {
                     let machine = &identity.machine;
                     let font = chrome_font - 1.0;
                     let icon = 12.0;
@@ -4265,7 +4217,6 @@ impl App {
                                 theme::character_accent_n(n, theme::character_ordinal(&pane_chars, fid))
                             })
                     };
-                    let mut still_t = 0.0_f32;
                     if self.pane_options.highlight && self.pane_options.focus_opacity > 0
                         && (zoom_focus || (is_split && focused))
                     {
@@ -4276,66 +4227,23 @@ impl App {
                             let col = theme::with_alpha(col, alpha);
                             let t = if zoom_focus { 2.0_f32 } else { 1.5_f32 };
                             g.round_rect_stroke(card.0, card.1, card.2, card.3, card_radius, t, col);
-                            still_t = t;
                         }
                     }
-                    // 끝을 모르는 일은 테두리가 움직인다 — 일하는 중은 빛 조각이 한 바퀴씩 돌고, 뒤에서
-                    // 도는 중은 점선이 흐른다. 숨쉬던 테두리는 가장 진할 때 초점 테두리와 같아 고른
-                    // 칸이 어디인지 흐려졌다(2026-10-07 「숨쉬는 거 헷갈리는데 선택이랑. 한 바퀴 도는
-                    // 거로 하자 아웃라인을」). 멈춘 테두리가 있으면 그 안쪽을 돈다 — 같은 색 실선 위에
-                    // 겹치면 꼬리가 묻힌다. 셰이더가 `u.time` 으로 움직이므로 CPU 는 위상을 안 센다.
-                    // 손을 기다리는 칸(아래 깜빡임)과는 상태가 배타적이라 같이 서지 않는다.
-                    let activity = self.pane_activity.get(fid).and_then(|a| {
-                        if a.state.is_busy() {
-                            (!custom_indicators).then_some(theme::Activity::Working)
-                        } else if a.bg_active && !custom_indicators {
-                            Some(theme::Activity::Background)
-                        } else {
-                            None
-                        }
-                    });
-                    if let Some(kind) = activity {
-                        let look = theme::activity_edge(kind, focused || zoom_focus, false);
-                        let inset = still_t.max(theme::PANE_CARD_BORDER);
-                        let rect = (fx + inset, fy + inset, fw - 2.0 * inset, fbox_h - 2.0 * inset);
-                        let col = edge_col.unwrap_or(accent);
-                        g.activity_outline(rect, (card_radius - inset).max(0.0), theme::beside_still_edge(col, still_t > 0.0), look);
-                    }
-                    // compact 중이면 box 상단에 왼쪽부터 채워지는 바 — 끝이 있는 일이라 도는 빛이
-                    // 아니라 차오르는 모양으로 말한다(헤더 pane 과 같은 형태 언어).
+                    // 일하는 중·뒤에서 도는 중은 테두리로 말하지 않는다 — 걷는 학생·움직이는 로고·얼굴 모서리 점이
+                    // 말한다(2026-12-21 「프로세스바는 다 빼고 스프라이트로만」). 머리 없는 칸의 압축만 몫을 글로 얹는다.
                     if !headered.contains(fid.as_str()) {
-                        const BAR_H: f32 = 2.5;
-                        let inset = card_radius.max(theme::PANE_CARD_BORDER).min(*fw / 2.0);
-                        let (x, y, w) = (fx + inset, fy + theme::PANE_CARD_BORDER, fw - 2.0 * inset);
-                        let (st, pct) = self
-                            .pane_activity
-                            .get(fid)
-                            .map_or((crate::agent_state::AgentState::Unknown, None), |a| (a.state.clone(), a.compact_pct));
-                        if matches!(st, crate::agent_state::AgentState::Compacting) {
-                            if let Some(p) = pct {
-                                // 화면의 `▰▰▱ N%` 그대로 — 진짜 진행률(2026-08-13
-                                // 지시)을 칸 게이지 + 숫자로(2026-08-15 지시, 헤더
-                                // pane 과 같은 형태 언어). 숫자는 게이지 아래
-                                // 오른쪽 끝 — compact 중에만 잠깐 얹힌다.
-                                let cf = 10.0;
-                                let label = format!("{p}%");
-                                let lw = g.measure_chrome_text(&label, cf, true);
-                                draw_compact_cells(g, x, y, w, BAR_H, accent, p);
-                                g.draw_text(
-                                    fx + fw - lw - 4.0,
-                                    fy + BAR_H + 2.0,
-                                    &label,
-                                    gpu::DrawOpts {
-                                        font_size: cf,
-                                        color: accent,
-                                        bold: true,
-                                        italic: false,
-                                    },
-                                );
-                            } else {
-                                g.rect(x, y, w, BAR_H, theme::with_alpha(accent, 0x2e));
-                                g.compact_bar(x, y, w, BAR_H, accent);
-                            }
+                        if let Some(a) = self.pane_activity.get(fid)
+                            .filter(|a| matches!(a.state, crate::agent_state::AgentState::Compacting))
+                        {
+                            let label = match a.compact_pct {
+                                Some(p) => format!("압축 {p}%"),
+                                None => "압축 중".to_string(),
+                            };
+                            let cf = 10.0;
+                            let lw = g.measure_chrome_text(&label, cf, true);
+                            let (lx, ly) = (fx + fw - lw - 14.0, fy + theme::PANE_CARD_BORDER + 4.0);
+                            g.round_rect_fill(lx - 5.0, ly - 2.0, lw + 10.0, cf + 6.0, 4.0, theme::with_alpha(accent, 0x33));
+                            g.draw_text(lx, ly + 1.0, &label, gpu::DrawOpts { font_size: cf, color: accent, bold: true, italic: false });
                         }
                     }
                     // 손을 기다리는 pane — 네 변이 핑크로 깜빡인다(사용자: "내가
@@ -5896,35 +5804,6 @@ impl App {
             return;
         }
     }
-}
-
-/// compact 진행 게이지 — 칸이 차오르는 눈금(2026-08-15 지시: 연속 띠는 얼마나
-/// 남았는지 눈금이 없어 안 읽혔다). 찬 칸은 accent 원색, 빈 칸은 흐린 트랙.
-/// 헤더 하단과 머리 없는 pane 상단이 같은 형태 언어를 쓰도록 한 손으로 그린다.
-/// 반환: 게이지가 실제로 차지한 폭(숫자를 그 오른쪽에 얹을 때 쓴다).
-fn draw_compact_cells(
-    g: &mut gpu::GpuRenderer,
-    x: f32,
-    y: f32,
-    w: f32,
-    bar_h: f32,
-    accent: [u8; 4],
-    pct: u8,
-) -> f32 {
-    let seg_w = 7.0_f32;
-    let gap = 2.0_f32;
-    let n = (((w + gap) / (seg_w + gap)).floor() as usize).max(1);
-    let filled = ((pct.min(100) as f32 / 100.0) * n as f32).round() as usize;
-    for i in 0..n {
-        let sx = x + i as f32 * (seg_w + gap);
-        let col = if i < filled {
-            accent
-        } else {
-            theme::with_alpha(accent, 0x2e)
-        };
-        g.rect(sx, y, seg_w, bar_h, col);
-    }
-    n as f32 * (seg_w + gap) - gap
 }
 
 /// 하단바에 적을 계정 이름. 라벨을 안 지은 슬롯은 이름이 이메일로 폴백되는데

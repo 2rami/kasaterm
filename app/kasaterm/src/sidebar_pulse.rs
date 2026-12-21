@@ -14,8 +14,6 @@ pub(crate) const LIST_ROW_H: f32 = 40.0;
 /// 방 이름 아래 첫 줄까지의 틈. 행 사이는 0.
 pub(crate) const LIST_TOP_GAP: f32 = 4.0;
 const FACE: f32 = 20.0;
-/// 둘째 줄 높이 — 띠를 이 줄의 세로 가운데에 앉힌다.
-const LINE_H: f32 = 14.0;
 /// 요약이라 몇 초 늦어도 뜻이 안 바뀌고, 사이드바가 열려 있는 내내 돈다.
 const POLL: std::time::Duration = std::time::Duration::from_secs(3);
 
@@ -207,7 +205,6 @@ pub(crate) fn plain_title(title: &str) -> &str {
 
 /// 줄 하나를 그리는 데 필요한 것 — 이 기기 방과 다른 기기 방이 같은 그림을 쓴다.
 pub(crate) struct RowPaint<'a> {
-    pub(crate) custom_indicators: bool,
     pub(crate) student: &'a RowStudent,
     pub(crate) detail: Option<&'a str>,
     /// 얼굴이 없을 때 서는 아이콘.
@@ -266,7 +263,7 @@ pub(crate) fn paint_row(g: &mut gpu::GpuRenderer, rect: Rect, p: &RowPaint) {
     if !single {
         let line_y = ry + if density == Density::Spacious && rh >= 56.0 { 29.0 } else { 22.0 };
         let mut bar_w = (right - tx).max(0.0);
-        if let Some((txt, color, bold)) = crate::render::elapsed_mark(p.busy_secs, p.busy || p.bg_active) {
+        if let Some((txt, color, bold)) = crate::render::activity_text(p.busy_secs, p.busy || p.bg_active, p.compact_pct) {
             let lw = g.measure_chrome_text(&txt, 10.5, bold);
             if lw <= bar_w {
                 g.draw_text(right - lw, line_y, &txt, gpu::DrawOpts { font_size: 10.5, color, bold, italic: false });
@@ -284,13 +281,10 @@ pub(crate) fn paint_row(g: &mut gpu::GpuRenderer, rect: Rect, p: &RowPaint) {
             let color = if trouble.is_some() { theme::danger() } else { theme::text_dim() };
             g.draw_text(tx, line_y, &detail, gpu::DrawOpts { font_size: 10.5, color, bold: false, italic: false });
         }
-        if bar_w > 0.0 {
-            let bar_y = if density.is_wide() { ry + rh - 6.0 } else { line_y + (LINE_H - crate::render::MINI_BAR_H) / 2.0 };
-            crate::render::progress_bar(g, tx, bar_y, bar_w, p.compact_pct);
-        }
     }
-    if band.is_none() && !p.custom_indicators {
-        crate::render::activity_mark(g, rect, theme::radius_sm(), p.busy, p.bg_active, p.cur, 0.0);
+    if p.bg_active && !p.busy {
+        let ring = if p.cur { theme::surface_active() } else if p.hover { theme::surface_hover() } else { theme::panel_bg() };
+        crate::render::background_dot(g, (fx, fy, face), ring);
     }
 }
 

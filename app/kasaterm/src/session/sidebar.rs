@@ -149,11 +149,6 @@ impl App {
         })
     }
 
-    pub(crate) fn collapsed_room_activity(&self, room: usize) -> Option<crate::theme::Activity> {
-        let flags: Vec<_> = self.room_cells(room).into_iter().flatten().map(|pid| self.cell_flags(&pid)).collect();
-        crate::sidebar_navigation::room_activity(flags.into_iter().map(|(busy, background, _)| (busy, background)))
-    }
-
     /// 방 카드 한 장의 치수.
     ///
     /// 배치 루프와 스크롤 한계가 **같은 값**을 봐야 한다. 갈라지면 스크롤은 되는데

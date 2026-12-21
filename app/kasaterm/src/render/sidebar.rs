@@ -30,13 +30,11 @@ pub(super) struct Rooms<'a> {
     pub expand_t: &'a [f32],
     pub dots: &'a [Vec<[u8; 4]>],
     pub summary: &'a [String],
-    pub glow: &'a [Option<theme::Activity>],
     pub closes: &'a [(usize, Rect)],
 }
 
 #[derive(Clone, Copy)]
 pub(super) struct Panes<'a> {
-    pub custom_indicators: bool,
     pub rows: &'a [(usize, String, Rect)],
     pub row_info: &'a [SidebarRowInfo],
     pub mini: &'a [(usize, String, Rect)],
@@ -92,7 +90,6 @@ pub(super) fn paint_rooms(g: &mut gpu::GpuRenderer, s: &Strip, r: &Rooms<'_>) {
         expand_t: sb_expand_t,
         dots: sb_dots,
         summary: sb_summary,
-        glow: sb_glow,
         closes: sb_closes,
     } = *r;
     // 칼럼 바닥과 오른쪽 실선은 위 크롬 판에서 한 번에 칠했다.
@@ -160,9 +157,6 @@ pub(super) fn paint_rooms(g: &mut gpu::GpuRenderer, s: &Strip, r: &Rooms<'_>) {
             .cloned()
             .unwrap_or_else(|| (format!("win {}", i + 1), String::new()));
         let collapsed = sb_expand_t.get(*i).copied().unwrap_or(1.0) < 0.5;
-        if let Some(kind) = sb_glow.get(*i).copied().flatten().filter(|_| collapsed) {
-            crate::render::collapsed_room_glow(g, (*tx, *ty, *tw, *th), theme::radius_md(), kind);
-        }
         let subtitle = if collapsed {
             sb_summary.get(*i).filter(|text| !text.is_empty()).map_or(cwd.as_str(), String::as_str)
         } else { cwd.as_str() };
@@ -521,8 +515,6 @@ pub(super) fn paint_layouts(
             if let Some((c, _)) = signal {
                 c
             } else if cur {
-                // 「여기」는 도는 칸에서도 멈춘 테두리가 말한다 — 움직이는 윤곽
-                // (`activity_mark`)은 그 안쪽을 돌아 둘이 한 줄로 뭉치지 않는다.
                 theme::accent()
             } else if hov {
                 theme::surface_hover()
@@ -602,57 +594,24 @@ pub(super) fn paint_layouts(
                 }
             }
         }
-        // 도는 칸은 **걷기와 함께** 칸 윤곽이 숨쉰다(사용자 2026-08-24 「미니맵에서
-        // 진행중이면 걷기나 프로세스바가 아니라 둘다 나오게」 → 2026-10-07 바를 숨으로).
-        // 바닥 띠 자리는 compact 눈금과 경과 시간이 쓴다.
-        //
-        // 처음 넣을 때는(2026-08-20) 걷는 칸에서 바를 뺐다 — 같은 뜻을 두
-        // 겹으로 칠했다 되돌린 기록이 이 파일에 두 군데 있어서다(줄 vs 카드
-        // 머리 · 칸 vs 머리 점). 그 판단이 뒤집혔고, 되풀이가 아닌 이유는
-        // 둘이 닿는 거리가 다르기 때문이다: 걷기는 그 칸을 **들여다볼 때**
-        // 읽히고, 칸 폭을 다 쓰는 띠는 **곁눈으로도** 잡힌다. 얼굴이 10px
-        // 까지 작아지는 칸에서 걷는 다리는 사실상 안 보인다.
-        //
-        // 순서·대기 중 제외·모양은 `progress_bar` 가 한 곳에서 정한다 — 목록
-        // 줄도 같은 띠를 쓴다(2026-10-01 「프로세스바 미니맵처럼」).
+        // 일하는 중은 걷는 학생·움직이는 로고가 말하고, 바닥 줄에는 글만 얹는다 — 압축 몫 또는 도는 시간
+        // (2026-12-21 「미니맵도 아웃라인으로만 돼있어서 구분잘안가 … 스프라이트로만 구분하고」).
         if minimap_has_bar(mw, mh) {
-            let (bx, by, mut bw) = (mx + 2.0, my + mh - MINI_BAR_H - MINI_BAR_PAD, mw - 4.0);
-            // 경과 시간 — 바 오른쪽 끝을 내주고 바가 그만큼 짧아진다
-            // (사용자 2026-08-24: 도는 것끼리 오래된 순서가 안 보인다).
-            // 걷기·쓸림바는 「도는 중」만 말하지 「얼마나째」는 못 말하고,
-            // 그건 compact 바에 % 를 붙인 것과 같은 종류의 부족함이다.
-            //
-            // **바를 밀어내지 않고 얹을 자리가 있을 때만** 그린다. 두 가지
-            // 를 함께 본다 — ①바가 최소 10px 는 남아야 띠로 읽힌다(그 아래
-            // 로는 점 두 개가 되어 무슨 표시인지 알 수 없다) ②글자가 얼굴
-            // 오른쪽 밖에서 시작해야 한다. 칸은 5px 까지 작아지므로 좁은
-            // 칸에서는 조용히 생략된다 — 거기서는 걷기와 바가 이미 「돈다」를
-            // 말하고 있고, 시간까지 우겨넣으면 얼굴 위에 숫자가 겹친다.
-            if let Some((txt, col, bold)) = elapsed_mark(info.busy_secs, info.busy || info.bg_active) {
+            let (bx, by, bw) = (mx + 2.0, my + mh - MINI_BAR_H - MINI_BAR_PAD, mw - 4.0);
+            // 글자는 얼굴 오른쪽 밖에서 시작할 자리가 있을 때만 — 칸은 5px 까지 작아지고, 우겨넣으면 얼굴 위에 숫자가
+            // 겹친다(2026-08-24 「도는 것끼리 오래된 순서가 안 보인다」).
+            if let Some((txt, col, bold)) = crate::render::activity_text(info.busy_secs, info.busy || info.bg_active, info.compact_pct) {
                 let fs = 9.0;
                 let lw = g.measure_chrome_text(&txt, fs, bold);
                 let lx = bx + bw - lw;
-                if bw - lw - 3.0 >= 10.0 && lx >= fx + face + 2.0 {
-                    g.draw_text(
-                        lx,
-                        // 바 위에 앉힌다 — 바와 세로 중앙을 맞추면 글자
-                        // 아래가 칸 밖으로 나간다(바가 이미 바닥에서 2px).
-                        by - fs + 2.0,
-                        &txt,
-                        gpu::DrawOpts {
-                            font_size: fs,
-                            color: col,
-                            bold,
-                            italic: false,
-                        },
-                    );
-                    bw -= lw + 3.0;
+                if lx >= fx + face + 2.0 {
+                    // 바닥 줄 위에 앉힌다 — 줄과 세로 중앙을 맞추면 글자 아래가 칸 밖으로 나간다.
+                    g.draw_text(lx, by - fs + 2.0, &txt, gpu::DrawOpts { font_size: fs, color: col, bold, italic: false });
                 }
             }
-            progress_bar(g, bx, by, bw, info.compact_pct);
         }
-        if signal.is_none() && !p.custom_indicators {
-            activity_mark(g, (mx, my, mw, mh), 2.0, info.busy, info.bg_active, cur, if cur { 1.5 } else { 0.0 });
+        if info.bg_active && !info.busy && !info.error {
+            crate::render::background_dot(g, (fx, fy, face), theme::panel_bg());
         }
         // 탭이 여럿인 pane 은 칸 바닥 왼쪽에 **점 줄** — 몇째 탭이 앞에
         // 나와 있는지. 전엔 뒷장이 우상단으로 계단지는 카드 덱이었는데,
@@ -788,12 +747,8 @@ pub(super) fn paint_layouts(
                 }
             }
         }
-        if minimap_has_bar(mw, mh) {
-            let by = my + mh - MINI_BAR_H - MINI_BAR_PAD;
-            progress_bar(g, mx + 2.0, by, mw - 4.0, info.compact_pct);
-        }
-        if signal.is_none() && !p.custom_indicators {
-            activity_mark(g, (mx, my, mw, mh), 2.0, info.busy, info.bg_active, false, 0.0);
+        if info.bg_active && !info.busy && !info.error {
+            crate::render::background_dot(g, (fx, fy, face), theme::panel_bg());
         }
         if mw >= 22.0 {
             g.queue_icon("external-link", mx + mw - 10.0, my + 2.0, 8.0, theme::text_mute());
@@ -820,7 +775,6 @@ pub(super) fn paint_rows(g: &mut gpu::GpuRenderer, s: &Strip, p: &Panes<'_>) {
             let hover = sb_cursor.0 >= rx && sb_cursor.0 <= rx + rw
                 && sb_cursor.1 >= ry && sb_cursor.1 <= ry + rh;
             crate::sidebar_pulse::paint_row(g, *r, &crate::sidebar_pulse::RowPaint {
-                custom_indicators: p.custom_indicators,
                 student: &info.student,
                 detail: info.stashed.then_some(info.retention_label.unwrap_or("보관됨")),
                 icon: info.icon,

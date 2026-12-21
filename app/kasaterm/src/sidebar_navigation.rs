@@ -11,16 +11,6 @@ pub(crate) use devices::local_fold;
 
 type Rect = (f32, f32, f32, f32);
 
-/// 접힌 방 카드 둘레가 말할 것 — 하나라도 일하면 일하는 중, 아니면 뒤에서 도는 것이 있을 때만.
-pub(crate) fn room_activity(cells: impl IntoIterator<Item = (bool, bool)>) -> Option<theme::Activity> {
-    let (mut busy, mut background) = (false, false);
-    for (b, g) in cells {
-        busy |= b;
-        background |= g;
-    }
-    if busy { Some(theme::Activity::Working) } else if background { Some(theme::Activity::Background) } else { None }
-}
-
 pub(crate) fn collapsed_summary(busy: usize, attention: usize) -> String {
     format!("작업 {busy} · 확인 {attention}")
 }
@@ -565,8 +555,8 @@ fn draw_cell(
         g.queue_icon(icon, fx + (face - size) / 2.0, fy + (face - size) / 2.0, size, theme::text_dim());
     }
     let has_bar = crate::render::minimap_has_bar(mw, mh);
-    if signal.is_none() && !g.custom_indicators {
-        crate::render::activity_mark(g, (mx, my, mw, mh), 2.0, busy, false, cur, if cur { 1.5 } else { 0.0 });
+    if !busy && deck.iter().any(|r| r.background && !r.closed) {
+        crate::render::background_dot(g, (fx, fy, face), theme::panel_bg());
     }
     // 탭은 바닥의 점 줄 — 첫 점(바깥 자리)이 넓고, 나머지는 흐리게. 본기기와 같은 그림.
     if deck.len() > 1 && mw > 16.0 && mh > 16.0 {
@@ -635,7 +625,6 @@ fn draw_list_row(
     let hover = hit(cursor, visible);
     g.hover_pointer |= hover && !head.closed;
     crate::sidebar_pulse::paint_row(g, row, &crate::sidebar_pulse::RowPaint {
-        custom_indicators: g.custom_indicators,
         student,
         detail,
         icon: crate::pane_program::program_icon(deck[0].program),
@@ -825,11 +814,6 @@ fn draw_rows(
             // 접힌 방의 기다림·못 본 끝남은 머리의 점이 말한다 — 펴진 방은 칸이 말하므로 조용히.
             let waits = machine.online && list.iter().any(|r| r.needs_you());
             let done = machine.online.then(|| deck_done(ctx.done, &machine.label, list)).flatten();
-            if collapsed && machine.online {
-                let kind = room_activity(list.iter().filter(|r| !r.closed)
-                    .map(|r| (matches!(r.status.as_str(), "working" | "compacting"), r.background)));
-                if let Some(kind) = kind { crate::render::collapsed_room_glow(g, (tab_x, y, tab_w, h), theme::radius_md(), kind); }
-            }
             if collapsed && waits {
                 crate::sprites::blink_dot(g, tab_x + 12.0, y + 13.0, 9.0, theme::attention(), 0.9);
             } else if collapsed && done == Some(true) {
@@ -1683,14 +1667,6 @@ mod tests {
 
     fn content_height(machine: &state::MachinesColMachine, collapsed: &std::collections::HashSet<String>, listed: &RoomViews, width: f32) -> f32 {
         super::content_height(machine, collapsed, listed, width, &room_cards::RoomCards::default(), &crate::motion::Glide::default())
-    }
-
-    #[test]
-    fn a_collapsed_room_glows_for_work_before_background_and_stays_dark_when_idle() {
-        assert_eq!(room_activity([(false, true), (true, false)]), Some(theme::Activity::Working));
-        assert_eq!(room_activity([(false, false), (false, true)]), Some(theme::Activity::Background));
-        assert_eq!(room_activity([(false, false)]), None);
-        assert_eq!(room_activity([]), None);
     }
 
     #[test]
