@@ -5939,11 +5939,19 @@ impl ApplicationHandler<UserEvent> for App {
                     // and arm a drag-and-drop relocation. It only becomes
                     // a real drag once the cursor passes the threshold, so
                     // a plain header click just focuses.
-                    // 제목 띠에 앉은 머리의 빈 자리는 창 띠다 — 끌면 창이 옮겨지고 두 번 누르면 커진다.
-                    // 칸 옮기기는 탭 알약·⋮ 손잡이를 끈다.
+                    // 제목 띠에 앉은 머리도 끌면 칸이 옮겨진다 — 창은 사이드바 맨 위 띠로 옮긴다(머리를 끌어 칸을 옮기려다
+                    // 창이 통째로 움직였다, 2026-12-22). 사이드바가 없으면 창을 옮길 자리가 머리뿐이라 그때만 빈 자리가 창 띠다.
+                    // 띠 머리의 빈 자리를 두 번 누르면 창이 커진다.
                     let band_header = crate::rex_band() && self.cursor_px.1 < crate::band_bottom();
-                    if let Some(pane) = self.header_at_px(self.cursor_px.0, self.cursor_px.1).filter(|_| !band_header) {
-                        self.last_left_click = None;
+                    let band_is_window = band_header && !(self.sidebar_visible && !self.tabs_on_top);
+                    if let Some(pane) = self.header_at_px(self.cursor_px.0, self.cursor_px.1).filter(|_| !band_is_window) {
+                        if band_header && take_chrome_double_click(&mut self.last_left_click, Instant::now(), self.cursor_px) {
+                            gpu::toggle_maximize_no_anim(&window, &mut self.saved_window_frame);
+                            return;
+                        }
+                        if !band_header {
+                            self.last_left_click = None;
+                        }
                         self.focus_pane(&pane);
                         self.begin_drag_identity(self.drag_endpoint(&pane));
                         self.header_drag = Some(HeaderDrag {
