@@ -134,6 +134,10 @@ static ASKED: AtomicBool = AtomicBool::new(false);
 
 pub(crate) fn set_asked() {
     ASKED.store(true, Ordering::Relaxed);
+    // 다시 물었으면 전에 숨긴 같은 단계도 다시 보여야 한다.
+    if let Ok(mut d) = DISMISSED.lock() {
+        *d = None;
+    }
 }
 
 pub(crate) fn asked() -> bool {

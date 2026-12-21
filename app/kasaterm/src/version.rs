@@ -230,7 +230,10 @@ impl crate::App {
             UpdateEntry::Sparkle => {
                 #[cfg(target_os = "macos")]
                 if let Some(c) = self.sparkle_updater.as_ref() {
-                    crate::macos_sparkle::check_for_updates(c);
+                    // 단계가 서 있으면 알림이 그 단계를 말한다. 아무 단계도 없이 막혔을 때만 말이 없던 자리를 채운다.
+                    if !crate::macos_sparkle::check_for_updates(c) && crate::update_card::current().is_none() {
+                        self.set_toast("업데이트 확인이 이미 진행 중이에요. 끝나면 알려 드릴게요.".to_string());
+                    }
                 }
             }
             UpdateEntry::Windows => crate::win_update::check_now(),

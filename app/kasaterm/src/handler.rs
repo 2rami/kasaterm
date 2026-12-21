@@ -7258,6 +7258,9 @@ impl ApplicationHandler<UserEvent> for App {
                     self.copy_selection();
                 }
             } else if self.update_menu_item.as_ref().map(|m| m.id()) == Some(&ev.id) {
+                // 계정 메뉴와 같다 — 이게 없으면 자동 받기로 이미 준비된 판은 「쉴 때」를 기다리느라 알림이 안 서서
+                // 눌러도 아무것도 안 뜬다.
+                crate::update_card::set_asked();
                 self.check_for_updates_now();
             } else if self.quit_menu_item.as_ref().map(|m| m.id()) == Some(&ev.id) {
                 // ⌘Q 는 트레이 「종료」와 같은 길이다 — 도는 작업이 있으면 앱 안 모달로 묻고, 없으면 바로 끈다. 전에는

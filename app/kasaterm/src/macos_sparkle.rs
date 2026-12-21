@@ -681,13 +681,15 @@ pub(crate) fn tick(updater: &Updater) {
 }
 
 /// "업데이트 확인" — 찾는 중 카드부터 선다. 「나중에」로 미룬 받은 판이 있으면 Sparkle 이 다시 켤지를 다시 묻는다.
-pub(crate) fn check_for_updates(updater: &Updater) {
-    if updater.retry_feed(true) { return; }
+/// Sparkle 이 다른 흐름을 쥐고 있어 새 확인을 못 열면 false.
+pub(crate) fn check_for_updates(updater: &Updater) -> bool {
+    if updater.retry_feed(true) { return true; }
     unsafe {
         let can: Bool = msg_send![&*updater.updater, canCheckForUpdates];
         if can.as_bool() {
             let _: () = msg_send![&*updater.updater, checkForUpdates];
         }
+        can.as_bool()
     }
 }
 
