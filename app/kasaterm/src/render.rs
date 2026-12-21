@@ -428,15 +428,18 @@ impl App {
                     // 유령**이 뜨고, raw 편집기는 자기 문서 캐럿에 preedit 을
                     // 따로 그리므로 같은 글자가 두 군데 보인다(사용자: "입력이
                     // 동시에 되고"). 터미널 오버레이는 터미널일 때만 그린다.
+                    let ahead = active_surface.as_deref()
+                        .and_then(|surface| crate::echo_predict::shown(surface, (raw_row, raw_col)))
+                        .unwrap_or_default();
                     let (display, prow, pcol) = match &commit_overlay {
                         _ if pane.term().is_none() || cur_col >= fit_cols || cur_row >= fit_rows || position.is_none() => (String::new(), base_row, base_col),
                         Some((ctext, before, owner))
                             if active_surface.as_deref() == Some(owner.as_str())
                                 && *before == (raw_row, raw_col) =>
                         {
-                            (format!("{ctext}{preedit_text}"), base_row, base_col)
+                            (format!("{ahead}{ctext}{preedit_text}"), base_row, base_col)
                         }
-                        _ => (preedit_text.clone(), base_row, base_col),
+                        _ => (format!("{ahead}{preedit_text}"), base_row, base_col),
                     };
                     Some((
                         cur_row,
@@ -5626,6 +5629,16 @@ impl App {
             });
             if active_surface.as_deref() != Some(owner.as_str()) || cur != Some(before) {
                 self.commit_overlay = None;
+            }
+        }
+        // 먼저 그린 거울 글자를 이번 장의 원본 화면과 맞춘다 — 합성보다 먼저여야 메아리가 온 장에 두 번 안 보인다.
+        if let Some(surface) = self.target_surface().filter(|id| kasa_remote::remote::is_remote_pane(id)) {
+            if let Ok(ws) = self.ws.lock() {
+                if let Some(t) = ws.active_pane.as_ref().and_then(|id| ws.panes.get(id)).and_then(|p| p.term()) {
+                    crate::echo_predict::reconcile(&surface, (t.cursor_row, t.cursor_col), |r, c| {
+                        t.cells.get(r as usize)?.get(c as usize).map(|cell| cell.ch)
+                    });
+                }
             }
         }
         let t0 = Instant::now();

@@ -1402,6 +1402,10 @@ impl App {
                     && *before == (raw.cursor_row, raw.cursor_col) => format!("{text}{composing}"),
                 _ => composing.to_owned(),
             };
+            let ahead = pane.term()
+                .and_then(|raw| crate::echo_predict::shown(&tab_pid, (raw.cursor_row, raw.cursor_col)))
+                .unwrap_or_default();
+            let display = format!("{ahead}{display}");
             let accent = ws.pane_character.get(&tab_pid).and_then(|name|
                 theme::character_accent_n(name, theme::character_ordinal(&ws.pane_character, &tab_pid)))
                 .unwrap_or_else(theme::cursor);

@@ -12,6 +12,7 @@
 //! cursor blink, OSC titles, multi-pane render + focus routing.
 
 mod autosuggest;
+mod echo_predict;
 mod auxterm;
 mod window_glass;
 mod auxwin;

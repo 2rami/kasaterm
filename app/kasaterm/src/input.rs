@@ -786,6 +786,17 @@ fn take_ime_handoff(
 }
 
 impl App {
+    /// 거울 칸의 지금 커서와 열 수 — 그 칸이 보이는 활성 칸이고 커서가 보이며 지난 줄을 보고 있지 않을 때만.
+    /// 먼저 보여 주기(`echo_predict`)는 그때만 커서 자리를 믿는다.
+    pub(crate) fn mirror_cursor(&self, surface: &str) -> Option<((u16, u16), u16)> {
+        if self.target_surface().as_deref() != Some(surface) {
+            return None;
+        }
+        let ws = self.ws.lock().ok()?;
+        let term = ws.active_pane.as_ref().and_then(|id| ws.panes.get(id)).and_then(|p| p.term())?;
+        (term.cursor_visible && term.scroll_offset == 0).then_some(((term.cursor_row, term.cursor_col), term.cols))
+    }
+
     pub(crate) fn send_bytes(&self, bytes: &[u8]) {
         let surface = self.target_surface();
         self.send_bytes_to_surface(surface.as_deref(), bytes);
@@ -823,10 +834,14 @@ impl App {
         if let Some(pid) = surface {
             if let Some(pty) = self.pty.get(pid) {
                 let result = pty.send_bytes(bytes);
+                let mirror = kasa_remote::remote::is_remote_pane(pid);
                 if result.is_ok() {
                     crate::frame_pace::typed(pid);
+                    if mirror {
+                        crate::echo_predict::sent(pid, bytes, self.mirror_cursor(pid));
+                    }
                 }
-                let step = if kasa_remote::remote::is_remote_pane(pid) { "mirror" } else { "pty" };
+                let step = if mirror { "mirror" } else { "pty" };
                 note(step, pid, match &result {
                     Ok(()) => format!("{}B ok", bytes.len()),
                     Err(e) => format!("{}B 실패: {e}", bytes.len()),
@@ -4027,7 +4042,13 @@ impl App {
                                             before.map(|b| (commit.clone(), b, surface))
                                         });
                                     self.input_buf.push_str(&commit);
-                                    if !self.shell_edit_insert_text(None, &commit) { self.send_bytes(commit.as_bytes()); }
+                                    if !self.shell_edit_insert_text(None, &commit) {
+                                        self.send_bytes(commit.as_bytes());
+                                        // 거울은 먼저 보여 주기가 같은 글을 그린다 — 덮개까지 두면 두 번 보인다.
+                                        if self.target_surface().is_some_and(|id| kasa_remote::remote::is_remote_pane(&id) && crate::echo_predict::trust(&id)) {
+                                            self.commit_overlay = None;
+                                        }
+                                    }
                                 }
                                 self.preedit = self.hangul.preedit().unwrap_or_default();
                                 self.in_preedit = !self.preedit.is_empty();

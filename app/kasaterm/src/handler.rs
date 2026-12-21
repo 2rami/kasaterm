@@ -6680,6 +6680,11 @@ impl ApplicationHandler<UserEvent> for App {
                         self.preedit.clear();
                         if !self.shell_edit_insert_text(owner_surface.as_deref(), &text) {
                             self.send_bytes_to_surface(owner_surface.as_deref(), text.as_bytes());
+                            // 거울은 먼저 보여 주기가 같은 글을 그린다 — 덮개까지 두면 두 번 보인다.
+                            let surface = owner_surface.clone().or_else(|| self.target_surface());
+                            if surface.is_some_and(|id| kasa_remote::remote::is_remote_pane(&id) && crate::echo_predict::trust(&id)) {
+                                self.commit_overlay = None;
+                            }
                         }
                     }
                 }
