@@ -192,6 +192,14 @@ cp "$SRC/AGENTS.md" "$INSTRUCTIONS" 2>/dev/null || : > "$INSTRUCTIONS"
 [ -n "$KASATERM_PERSONA" ] && printf '\n%s\n' "$KASATERM_PERSONA" >> "$INSTRUCTIONS"
 mv "$INSTRUCTIONS" "$CH/AGENTS.md" || exit 1
 export CODEX_HOME="$CH"
+# codex 는 TERM_PROGRAM 이 모르는 이름(kasaterm)이면 그림 지원을 KITTY_WINDOW_ID 로만 알아본다 — 없으면 링크로
+# 연 그림 파일이 「Image preview unavailable in this terminal」로 뜬다. 칸이 kitty 그림을 그릴 때만 알린다.
+# KITTY_IMAGES_START
+if [ "${KASATERM_KITTY_IMAGES-}" = 1 ] && [ -z "${KITTY_WINDOW_ID-}" ]; then
+  KITTY_WINDOW_ID=$(printf '%s' "${KASATERM_PANE_ID-}" | tr -cd 0-9)
+  export KITTY_WINDOW_ID="${KITTY_WINDOW_ID:-1}"
+fi
+# KITTY_IMAGES_END
 # KASATERM_PERMISSION_DEFAULT
 # 계정 슬롯은 auth.json 하나로 갈린다. keyring/auto 저장이면 CODEX_HOME이 달라도
 # OS 키링 하나를 함께 보므로, 슬롯을 쓰는 pane만 공식 file 저장 모드로 고정한다.
@@ -461,6 +469,32 @@ mod tests {
             assert!(args.iter().any(|a| a == want), "{want} 이 빠졌다: {args:?}");
         }
         assert!(!args.iter().any(|a| a.contains("PERSONA") || a.contains("KASANET_KEY")), "{args:?}");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// codex 의 그림 미리보기는 모르는 터미널에선 KITTY_WINDOW_ID 로만 켜진다 — kitty 그림을 그리는 칸에서만 준다.
+    #[cfg(unix)]
+    #[test]
+    fn codex_wrapper_announces_kitty_images_only_where_panes_draw_them() {
+        let dir = std::env::temp_dir().join(format!("kt-shim-kitty-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        install_codex_shim(&dir);
+        let body = std::fs::read_to_string(dir.join("codex")).unwrap();
+        let start = body.find("# KITTY_IMAGES_START").unwrap();
+        let block = &body[start..body.find("# KITTY_IMAGES_END").unwrap()];
+        let run = |images: &str, preset: Option<&str>| {
+            let mut cmd = std::process::Command::new("/bin/sh");
+            cmd.args(["-c", &format!("{block}printf '%s' \"${{KITTY_WINDOW_ID-unset}}\"")])
+                .env_clear()
+                .env("PATH", "/usr/bin:/bin")
+                .env("KASATERM_PANE_ID", "%12")
+                .env("KASATERM_KITTY_IMAGES", images);
+            if let Some(v) = preset { cmd.env("KITTY_WINDOW_ID", v); }
+            String::from_utf8(cmd.output().unwrap().stdout).unwrap()
+        };
+        assert_eq!(run("1", None), "12");
+        assert_eq!(run("0", None), "unset", "그림이 못 오는 칸(시스템 ConPTY)엔 알리지 않는다");
+        assert_eq!(run("1", Some("7")), "7", "진짜 kitty 안에서 띄운 값은 그대로 둔다");
         std::fs::remove_dir_all(dir).unwrap();
     }
 
