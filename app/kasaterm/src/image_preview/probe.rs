@@ -357,5 +357,6 @@ fn label(a: Action) -> &'static str {
         Action::Copy => "copy",
         Action::Save => "save",
         Action::Close => "close",
+        Action::Fill => "fill",
     }
 }

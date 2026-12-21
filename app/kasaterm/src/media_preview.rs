@@ -202,7 +202,7 @@ struct Preview {
     focus: usize,
     /// 영상이 놓인 자리 — 누르면 재생·일시정지, 두 번 누르면 창 채우기.
     stage: Rect,
-    stage_click: Option<Instant>,
+    clicks: crate::preview_frame::sheet::Clicks,
     /// Tab 으로 옮겨 다닐 때만 초점 테를 그린다 — 마우스로 쓰는 동안 닫기 단추에 테가 박혀 있었다.
     focus_visible: bool,
     /// 바깥(어둡게 덮은 자리)을 누른 채 — 거기서 떼면 닫는다.
@@ -479,7 +479,7 @@ impl State {
             dragging: false,
             focus: 0,
             stage: (0.0, 0.0, 0.0, 0.0),
-            stage_click: None,
+            clicks: Default::default(),
             focus_visible: false,
             outside: false,
         });
@@ -501,7 +501,7 @@ impl State {
             dragging: false,
             focus: 0,
             stage: (0.0, 0.0, 0.0, 0.0),
-            stage_click: None,
+            clicks: Default::default(),
             focus_visible: false,
             outside: false,
         });
@@ -765,7 +765,7 @@ impl State {
                             p.seek_to(point);
                         }
                         p.dragging = false;
-                        if std::mem::take(&mut p.outside) && sheet::outside(&p.frame, point) {
+                        if std::mem::take(&mut p.outside) && p.frame.outside(point) {
                             action = Some(Action::Close);
                         }
                     }

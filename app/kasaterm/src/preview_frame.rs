@@ -1,5 +1,7 @@
 use super::*;
 
+pub(crate) mod sheet;
+
 type Rect = (f32, f32, f32, f32);
 type Point = (f32, f32);
 const LEFT: u8 = 1;
@@ -67,8 +69,6 @@ impl Frame {
 
     /// 지금 그린 자리 — 채운 동안은 앱 창 안쪽 전체.
     pub(crate) fn rect(&self) -> Option<Rect> { if self.fill { self.rect.map(|_| self.bounds) } else { self.rect } }
-
-    pub(crate) fn filled(&self) -> bool { self.fill }
 
     pub(crate) fn toggle_fill(&mut self) {
         self.drag = None;

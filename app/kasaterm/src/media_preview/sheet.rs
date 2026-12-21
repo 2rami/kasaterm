@@ -1,48 +1,35 @@
-//! 크게 보기 창 — 영상이 창 대부분을 쓰고 조작은 아래 한 줄에 모은다. 영상을 누르면 재생·일시정지, 두 번 누르면
-//! 앱 창 채우기, 바깥(어둡게 덮은 자리)을 누르면 닫는다.
+//! 음성·영상 크게 보기 — 틀은 그림 창과 같은 `preview_frame::sheet`, 여기는 무대와 재생 조작 줄. 영상을 누르면
+//! 재생·일시정지, 두 번 누르면 창 채우기.
 
 use super::*;
 use crate::inline_media::card::{badge, label, WHITE_INK};
-
-const TITLE: f32 = 44.0;
-const BAR: f32 = 56.0;
-const STAGE: [u8; 4] = [8, 8, 10, 255];
-const DOUBLE: std::time::Duration = std::time::Duration::from_millis(350);
-
-/// 미리보기 틀 밖 — 크기 조절 손잡이(테 둘레 6px)는 뺀다.
-pub(super) fn outside(frame: &crate::preview_frame::Frame, point: Point) -> bool {
-    frame.rect().is_some_and(|(x, y, w, h)| !contains((x - 8.0, y - 8.0, w + 16.0, h + 16.0), point))
-}
+use crate::preview_frame::sheet::{self as frame_sheet, BAR, TITLE};
 
 impl Preview {
     /// 조작 단추·탐색 막대 밖의 누름.
     pub(super) fn press(&mut self, point: Point) -> Option<Action> {
         if contains(self.stage, point) {
-            if self.stage_click.take().is_some_and(|at| at.elapsed() < DOUBLE) {
+            if self.clicks.double(point) {
                 // 첫 누름이 바꾼 재생·일시정지를 되돌리고 창을 채운다.
                 self.session.toggle();
                 return Some(Action::Fill);
             }
-            self.stage_click = Some(Instant::now());
             return Some(Action::Toggle);
         }
-        self.outside = outside(&self.frame, point);
+        self.outside = self.frame.outside(point);
         None
     }
 }
 
-/// 처음 열 크기와 최소 크기. 영상은 그 비율로 앱 창의 85% 안에 맞춘다.
+/// 처음 열 크기와 최소 크기. 영상은 포스터 비율, 음성은 짧은 재생기.
 fn sizes(size: Point, asset: Option<&cache::Asset>) -> (Point, Point) {
     if asset.is_some_and(|a| a.media.kind == "audio") {
         return ((560.0f32.min(size.0 * 0.9), TITLE + 120.0 + BAR), (380.0, TITLE + 96.0 + BAR));
     }
-    let (aw, ah) = asset
+    let aspect = asset
         .and_then(|a| a.poster.as_ref())
         .map_or((16.0, 9.0), |p| (p.width.max(1) as f32, p.height.max(1) as f32));
-    let (max_w, max_h) = (size.0 * 0.85, size.1 * 0.85 - TITLE - BAR);
-    let scale = (max_w / aw).min(max_h.max(1.0) / ah);
-    let stage = (aw * scale, ah * scale);
-    ((stage.0.max(480.0), stage.1 + TITLE + BAR), (420.0, TITLE + 180.0 + BAR))
+    frame_sheet::sizes(size, aspect, None)
 }
 
 /// 작은 소리 막대 — 0~1 을 놓을 자리를 돌려준다.
@@ -61,31 +48,17 @@ impl State {
         let volume = self.volume.value();
         let Some(p) = self.preview.as_mut() else { return };
         let audio = p.session.asset.as_ref().is_some_and(|a| a.media.kind == "audio");
-        let (preferred, minimum) = sizes(size, p.session.asset.as_deref());
-        let outer = p.frame.layout(size, Some(preferred), minimum);
-        g.rect(0.0, 0.0, size.0, size.1, theme::with_alpha(theme::bg(), 170));
-        let radius = if p.frame.filled() { 8.0 } else { 12.0 };
-        g.round_rect_fill(outer.0, outer.1, outer.2, outer.3, radius, theme::surface());
+        let name = p.session.asset.as_ref().map_or("미디어", |a| a.media.name.as_str()).to_string();
+        let chrome = p.frame.paint_sheet(g, size, sizes(size, p.session.asset.as_deref()), cursor, &name, !audio);
         p.actions.clear();
+        p.actions.push((Action::Close, chrome.close));
+        if let Some(fill) = chrome.fill {
+            p.actions.push((Action::Fill, fill));
+        }
+        let (outer, stage, mid) = (chrome.outer, chrome.stage, chrome.mid);
         let control = |g: &mut gpu::GpuRenderer, r: Rect, icon: &str| {
             crate::native_controls::icon_button(g, r, cursor, icon, Default::default())
         };
-        // 머리 줄: 이름 · 창 채우기 · 닫기.
-        let right = outer.0 + outer.2 - 8.0;
-        let close = control(g, (right - 32.0, outer.1 + 6.0, 32.0, 32.0), "x");
-        g.icon_tip(close, crate::icon_tooltip::Tip::shortcut("닫기", crate::shortcuts::Shortcut::Named(crate::shortcuts::Shortcut::ESCAPE)));
-        p.actions.push((Action::Close, close));
-        if !audio {
-            let filled = p.frame.filled();
-            let fill = control(g, (close.0 - 36.0, outer.1 + 6.0, 32.0, 32.0), if filled { "minimize" } else { "maximize" });
-            g.icon_tip(fill, crate::icon_tooltip::Tip::name(if filled { "원래 크기로 (F)" } else { "창 채우기 (F)" }));
-            p.actions.push((Action::Fill, fill));
-        }
-        let title_right = p.actions.iter().map(|(_, r)| r.0).fold(right, f32::min) - 8.0;
-        let name = p.session.asset.as_ref().map_or("미디어", |a| a.media.name.as_str()).to_string();
-        label(g, (outer.0 + 16.0, outer.1 + 13.0, (title_right - outer.0 - 16.0).max(0.0), 18.0), &name, 13.0, theme::text(), true);
-        // 무대: 영상은 비율 그대로 가운데, 음성은 큰 표지.
-        let stage = (outer.0, outer.1 + TITLE, outer.2, (outer.3 - TITLE - BAR).max(0.0));
         p.stage = stage;
         p.area = stage;
         let s = p.session.state();
@@ -98,7 +71,6 @@ impl State {
             g.round_rect_fill(cx - d / 2.0, cy - d / 2.0, d, d, d / 2.0, theme::with_alpha(theme::accent(), 46));
             g.queue_icon("audio-lines", cx - d * 0.22, cy - d * 0.22, d * 0.44, theme::accent());
         } else {
-            g.rect(stage.0, stage.1, stage.2, stage.3, STAGE);
             let key = p.session.key();
             p.session.upload_frame(g);
             if !g.has_image(&key) {
@@ -126,7 +98,6 @@ impl State {
             label(g, (cx - tw / 2.0 + 10.0, stage.1 + 16.0, tw, 16.0), &note, 12.0, WHITE_INK, false);
         }
         // 아래 줄: 재생 · 지금 시각 · 탐색 막대 · 길이 · 소리.
-        let mid = outer.1 + outer.3 - BAR / 2.0;
         let toggle = (outer.0 + 14.0, mid - 18.0, 36.0, 36.0);
         let enabled = p.session.player.is_some();
         let hover = enabled && contains(toggle, cursor);
@@ -153,10 +124,11 @@ impl State {
         let total = duration.map(inline_media::time).unwrap_or_else(|| "—".into());
         let left_x = toggle.0 + 36.0 + 12.0;
         let now_w = g.measure_chrome_text(&now, 12.0, false).max(28.0);
-        label(g, (left_x, mid - 8.0, now_w + 4.0, 16.0), &now, 12.0, theme::text_dim(), false);
+        let dim = gpu::DrawOpts { font_size: 12.0, color: theme::text_dim(), bold: false, italic: false };
+        g.centered_chrome_text((left_x, mid - 16.0, now_w, 32.0), &now, dim);
         let total_w = g.measure_chrome_text(&total, 12.0, false).max(28.0);
         let total_x = mute.0 - 10.0 - total_w;
-        label(g, (total_x, mid - 8.0, total_w + 4.0, 16.0), &total, 12.0, theme::text_dim(), false);
+        g.centered_chrome_text((total_x, mid - 16.0, total_w, 32.0), &total, dim);
         let track = (left_x + now_w + 12.0, mid - 2.0, (total_x - 12.0 - left_x - now_w - 12.0).max(0.0), 4.0);
         p.seek = (track.0, mid - 12.0, track.2, 24.0);
         g.round_rect_fill(track.0, track.1, track.2, 4.0, 2.0, theme::border());
@@ -175,13 +147,8 @@ impl State {
             g.round_rect_fill(x, mid - 34.0, tw, 20.0, 6.0, [0, 0, 0, 190]);
             label(g, (x + 6.0, mid - 31.0, tw, 16.0), &text, 11.0, WHITE_INK, true);
         }
-        g.round_rect_stroke(outer.0, outer.1, outer.2, outer.3, radius, 1.0, theme::with_alpha(theme::edge_on(theme::surface()), 70));
-        if p.focus_visible {
-            if let Some((_, r)) = p.actions.get(p.focus.min(p.actions.len().saturating_sub(1))) {
-                crate::native_controls::focus_ring(g, *r);
-            }
-        }
-        p.frame.paint_grip(g, cursor);
+        let focus = p.focus_visible.then(|| p.actions.get(p.focus.min(p.actions.len().saturating_sub(1))).map(|(_, r)| *r)).flatten();
+        p.frame.finish_sheet(g, &chrome, cursor, focus);
     }
 }
 
@@ -196,17 +163,6 @@ mod tests {
         }))
         .unwrap();
         cache::Asset { media, poster: poster.map(|(width, height)| cache::Poster { rgba: Vec::new(), width, height }) }
-    }
-
-    #[test]
-    fn a_video_opens_at_its_own_ratio_inside_most_of_the_window() {
-        let (open, _) = sizes((1100.0, 900.0), Some(&asset("video", Some((1280, 720)))));
-        assert_eq!(open.0, 1100.0 * 0.85);
-        let stage = open.1 - TITLE - BAR;
-        assert!((open.0 / stage - 16.0 / 9.0).abs() < 0.01, "{open:?}");
-        let (tall, _) = sizes((1100.0, 900.0), Some(&asset("video", Some((720, 1280)))));
-        assert_eq!(tall.1, 900.0 * 0.85, "a portrait clip fills the height");
-        assert_eq!(tall.0, 480.0, "but keeps room for the control row");
     }
 
     #[test]

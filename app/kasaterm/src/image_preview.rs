@@ -42,6 +42,7 @@ enum Action {
     Copy,
     Save,
     Close,
+    Fill,
 }
 /// 쪽 넘김으로 보는 PDF 카드. 쪽마다 그림 한 장을 새로 받는다(이 기기 카드는 여기서 그리고, 다른 기기 카드는 그
 /// 기기가 그린 PNG 를 받는다).
@@ -75,6 +76,14 @@ struct Preview {
     scale: f32,
     actions: Vec<(Action, Rect)>,
     focus: usize,
+    /// Tab 으로 옮겨 다닐 때만 초점 테를 그리고 Enter·Space 가 그 단추를 누른다 — 마우스로 쓰는 동안 닫기 단추에
+    /// 테가 박혀 있어 Enter 가 창을 닫았다.
+    focus_visible: bool,
+    /// 바깥(어둡게 덮은 자리)을 누른 채 — 거기서 떼면 닫는다.
+    outside: bool,
+    clicks: crate::preview_frame::sheet::Clicks,
+    /// 마지막으로 받은 그림의 비율 — 쪽을 넘기는 동안 창 크기가 기본값으로 튀지 않게.
+    aspect: Option<Point>,
 }
 #[derive(Default)]
 pub(crate) struct State {
@@ -262,6 +271,10 @@ impl State {
             scale: 1.0,
             actions: Vec::new(),
             focus: 0,
+            focus_visible: false,
+            outside: false,
+            clicks: Default::default(),
+            aspect: None,
         });
     }
     pub(crate) fn event(
@@ -343,10 +356,19 @@ impl State {
                             .find(|(_, r)| contains(*r, point))
                             .map(|(a, _)| *a);
                         if action.is_none() && contains(p.area, point) {
-                            p.drag = Some(point);
+                            if p.clicks.double(point) {
+                                action = Some(Action::Fill);
+                            } else {
+                                p.drag = Some(point);
+                            }
+                        } else if action.is_none() {
+                            p.outside = p.frame.outside(point);
                         }
                     } else {
                         p.drag = None;
+                        if std::mem::take(&mut p.outside) && p.frame.outside(point) {
+                            action = Some(Action::Close);
+                        }
                     }
                 }
                 WindowEvent::MouseWheel { delta, .. } if contains(p.area, point) => {
@@ -366,6 +388,9 @@ impl State {
                             Key::Named(crate::shortcuts::Shortcut::ESCAPE) => action = Some(Action::Close),
                             Key::Named(crate::shortcuts::Shortcut::PREVIOUS_PAGE | NamedKey::PageUp) if p.document.is_some() => action = Some(Action::Prev),
                             Key::Named(crate::shortcuts::Shortcut::NEXT_PAGE | NamedKey::PageDown) if p.document.is_some() => action = Some(Action::Next),
+                            Key::Named(NamedKey::ArrowLeft) if p.document.is_some() => action = Some(Action::Prev),
+                            Key::Named(NamedKey::ArrowRight) if p.document.is_some() => action = Some(Action::Next),
+                            Key::Named(NamedKey::Tab) if !p.focus_visible => p.focus_visible = true,
                             Key::Named(NamedKey::Tab) => {
                                 if !p.actions.is_empty() {
                                     p.focus = (p.focus
@@ -378,7 +403,7 @@ impl State {
                                         % p.actions.len();
                                 }
                             }
-                            Key::Named(NamedKey::Enter | NamedKey::Space) if !event.repeat => {
+                            Key::Named(NamedKey::Enter | NamedKey::Space) if !event.repeat && p.focus_visible => {
                                 action = p.actions.get(p.focus).map(|(a, _)| *a)
                             }
                             Key::Character(c) => {
@@ -387,6 +412,7 @@ impl State {
                                     k if k == crate::ImageBtn::ZoomOut.key() => Some(Action::Out),
                                     "0" => Some(Action::Fit),
                                     "1" => Some(Action::Actual),
+                                    "f" if !modifiers.super_key() && !modifiers.control_key() => Some(Action::Fill),
                                     "c" if modifiers.super_key() || modifiers.control_key() => {
                                         Some(Action::Copy)
                                     }
@@ -517,6 +543,7 @@ impl State {
                 p.zoom = 1.0;
                 p.pan = (0.0, 0.0);
             }
+            Action::Fill => p.frame.toggle_fill(),
             Action::In => p.zoom_by(1.25, center),
             Action::Out => p.zoom_by(0.8, center),
             Action::Fit => {
@@ -581,139 +608,29 @@ impl State {
             p.busy = false;
         }
         p.scale = g.scale();
-        let (w, h) = size;
-        let outer = p.frame.layout(size, None, (320.0, 240.0));
-        g.rect(0.0, 0.0, w, h, theme::with_alpha(theme::bg(), 120));
-        crate::native_controls::panel(g, outer, theme::surface());
-        let x = outer.0 + 16.0;
-        let right = (outer.0 + outer.2 - 16.0).max(x);
-        let mut y = outer.1 + 16.0;
-        p.actions.clear();
-        let close = crate::native_controls::icon_button(
-            g,
-            ((right - 32.0).max(x), y, 32.0, 32.0),
-            cursor,
-            "x",
-            Default::default(),
-        );
-        g.icon_tip(close, crate::icon_tooltip::Tip::shortcut("미리보기 닫기", crate::shortcuts::Shortcut::Named(crate::shortcuts::Shortcut::ESCAPE)));
-        p.actions.push((Action::Close, close));
-        g.draw_text_clipped(
-            x,
-            y + 8.0,
-            if p.document.is_some() { "PDF 미리보기" } else { "이미지 미리보기" },
-            gpu::DrawOpts {
-                font_size: 15.0,
-                color: theme::text(),
-                bold: true,
-                italic: false,
-            },
-            x,
-            (right - 40.0).max(x),
-        );
-        y += 40.0;
-        let mut bx = x;
-        let turns: &[(Action, &str)] = if p.document.is_some() { &[(Action::Prev, "이전"), (Action::Next, "다음")] } else { &[] };
-        for &(action, label) in turns.iter().chain([
-            (Action::Out, "−"),
-            (Action::In, "+"),
-            (Action::Fit, "맞춤"),
-            (Action::Actual, "100%"),
-            (Action::Copy, "복사"),
-            (Action::Save, "저장"),
-        ].iter()) {
-            let width = crate::native_controls::button_width(g, label, 32.0, false)
-                .min((right - x).max(0.0));
-            if bx > x && bx + width > right {
-                bx = x;
-                y += 40.0;
-            }
-            let enabled = match (action, &p.document) {
-                (Action::Prev, Some(doc)) => doc.page > 1,
-                (Action::Next, Some(doc)) => doc.page < doc.pages,
-                _ => action == Action::Close
-                    || p.pixels.is_some() && (!p.busy || !matches!(action, Action::Copy | Action::Save)),
-            };
-            let style = crate::native_controls::Style {
-                enabled,
-                ..Default::default()
-            };
-            let rect = if matches!(action, Action::Out | Action::In | Action::Prev | Action::Next) {
-                let icon = match action {
-                    Action::Out => "minus",
-                    Action::In => "plus",
-                    Action::Prev => "chevron-left",
-                    _ => "chevron-right",
-                };
-                crate::native_controls::icon_button(g, (bx, y, width, 32.0), cursor, icon, style)
-            } else {
-                crate::native_controls::text_button(g, (bx, y, width, 32.0), cursor, label, style)
-            };
-            if enabled {
-                use crate::{icon_tooltip::Tip, shortcuts::Shortcut};
-                let tip = match action {
-                    Action::Out => Some(Tip::shortcut("축소", Shortcut::Image(crate::ImageBtn::ZoomOut))),
-                    Action::In => Some(Tip::shortcut("확대", Shortcut::Image(crate::ImageBtn::ZoomIn))),
-                    Action::Prev => Some(Tip::shortcut("이전 페이지", Shortcut::Named(Shortcut::PREVIOUS_PAGE))),
-                    Action::Next => Some(Tip::shortcut("다음 페이지", Shortcut::Named(Shortcut::NEXT_PAGE))),
-                    _ => None,
-                };
-                if let Some(tip) = tip {
-                    g.icon_tip(rect, tip);
-                }
-                p.actions.push((action, rect));
-            }
-            bx += width + 8.0;
+        if let Some(i) = &p.pixels {
+            p.aspect = Some((i.width as f32, i.height as f32));
         }
-        y += 40.0;
-        let status = if let Some(i) = &p.pixels {
-            let dimensions = if i.received == (i.width, i.height) {
-                format!("{} × {} px", i.width, i.height)
-            } else {
-                format!(
-                    "축소 미리보기 {} × {} px · 원본 {} × {} px",
-                    i.width, i.height, i.received.0, i.received.1
-                )
-            };
-            let operation = if p.status.is_empty() {
-                String::new()
-            } else {
-                format!("{} · ", p.status)
-            };
-            let page = p.document.as_ref().map(|d| format!("{} / {}쪽 · ", d.page, d.pages)).unwrap_or_default();
-            format!(
-                "{page}{operation}{dimensions} · {:.0}%",
-                fit(p.area, (i.width, i.height), p.scale) * p.zoom * 100.0
-            )
-        } else {
-            p.status.clone()
+        // 작은 그림은 제 크기 창으로 — 화면에 올린 픽셀(레티나는 둘이 한 점)보다 키우지 않는다.
+        let natural = p.pixels.as_ref().map(|i| (i.width as f32 / p.scale, i.height as f32 / p.scale));
+        let sizes = crate::preview_frame::sheet::sizes(size, p.aspect.unwrap_or((4.0, 3.0)), natural);
+        let name = match &p.document {
+            Some(doc) => crate::inline_media::cache::get(&doc.reference)
+                .ok()
+                .flatten()
+                .map_or_else(|| "PDF".to_string(), |a| a.media.name.clone()),
+            // 결과 그림의 파일 이름은 내용 해시라 사람에게 뜻이 없다.
+            None if kasa_socket::inline_results::root().is_some_and(|root| Path::new(&p.path).parent() == Some(root.as_path())) => "결과 그림".to_string(),
+            None => Path::new(&p.path).file_name().map_or_else(|| "그림".to_string(), |n| n.to_string_lossy().into_owned()),
         };
-        g.draw_text_clipped(
-            x,
-            y,
-            &status,
-            gpu::DrawOpts {
-                font_size: 12.0,
-                color: theme::text_dim(),
-                bold: false,
-                italic: false,
-            },
-            x,
-            right,
-        );
-        y += 24.0;
-        p.area = (
-            x,
-            y,
-            (right - x).max(0.0),
-            (outer.1 + outer.3 - 16.0 - y).max(0.0),
-        );
-        if let Some((_, r)) = p
-            .actions
-            .get(p.focus.min(p.actions.len().saturating_sub(1)))
-        {
-            crate::native_controls::focus_ring(g, *r);
+        let chrome = p.frame.paint_sheet(g, size, sizes, cursor, &name, true);
+        p.actions.clear();
+        p.actions.push((Action::Close, chrome.close));
+        if let Some(fill) = chrome.fill {
+            p.actions.push((Action::Fill, fill));
         }
+        let (outer, stage, mid) = (chrome.outer, chrome.stage, chrome.mid);
+        p.area = stage;
         if let Some(image) = p.pixels.clone() {
             let key = format!("{key_prefix}{}", p.generation);
             if !g.has_image(&key) {
@@ -732,10 +649,8 @@ impl State {
                 }
             }
             p.clamp();
-            g.push_clip(p.area.0, p.area.1, p.area.2, p.area.3);
-            g.queue_image(
-                &key, p.area.0, p.area.1, p.area.2, p.area.3, p.zoom, p.pan.0, p.pan.1,
-            );
+            g.push_clip(stage.0, stage.1, stage.2, stage.3);
+            g.queue_image(&key, stage.0, stage.1, stage.2, stage.3, p.zoom, p.pan.0, p.pan.1);
             g.pop_clip();
             if crate::verification_run()
                 && std::env::var_os("KASATERM_TEST_IMAGE_PREVIEW_IDLE").is_some()
@@ -745,8 +660,77 @@ impl State {
                     let _ = std::fs::write(report, serde_json::to_vec(&serde_json::json!({"loaded":true,"drawn":g.drawn_image_clipped_rects(&key),"dimensions":image.received})).unwrap());
                 }
             }
+        } else if !p.status.is_empty() {
+            // 불러오는 중·못 연 까닭은 무대 가운데.
+            let tw = g.measure_chrome_text(&p.status, 13.0, false).min(stage.2 - 32.0).max(0.0);
+            let ink = theme::with_alpha(crate::inline_media::card::WHITE_INK, 200);
+            crate::inline_media::card::label(g, (stage.0 + (stage.2 - tw) / 2.0, stage.1 + stage.3 / 2.0 - 9.0, tw, 18.0), &p.status, 13.0, ink, false);
         }
-        p.frame.paint_grip(g, cursor);
+        // 아래 줄: (쪽 넘김) · 축소 · 배율 · 확대 · 맞춤 · 100% … 크기·알림 … 복사 · 저장.
+        use crate::{icon_tooltip::Tip, native_controls, shortcuts::Shortcut};
+        let ready = p.pixels.is_some();
+        let mut x = outer.0 + 12.0;
+        let push = |g: &mut gpu::GpuRenderer, p: &mut Preview, action: Action, rect: Rect, enabled: bool, tip: Option<Tip>| {
+            if enabled {
+                if let Some(tip) = tip {
+                    g.icon_tip(rect, tip);
+                }
+                p.actions.push((action, rect));
+            }
+        };
+        let icon = |g: &mut gpu::GpuRenderer, x: f32, name: &str, enabled: bool| {
+            let style = native_controls::Style { enabled, ..Default::default() };
+            native_controls::icon_button(g, (x, mid - 16.0, 32.0, 32.0), cursor, name, style)
+        };
+        let dim = gpu::DrawOpts { font_size: 12.0, color: theme::text_dim(), bold: false, italic: false };
+        let readout = |g: &mut gpu::GpuRenderer, x: f32, w: f32, text: &str| g.centered_chrome_text((x, mid - 16.0, w, 32.0), text, dim);
+        if let Some((page, pages)) = p.document.as_ref().map(|d| (d.page, d.pages)) {
+            let r = icon(g, x, "chevron-left", page > 1);
+            push(g, p, Action::Prev, r, page > 1, Some(Tip::shortcut("이전 페이지", Shortcut::Named(Shortcut::PREVIOUS_PAGE))));
+            let text = format!("{page} / {pages}쪽");
+            let w = g.measure_chrome_text(&text, 12.0, false) + 16.0;
+            readout(g, x + 32.0, w, &text);
+            let r = icon(g, x + 32.0 + w, "chevron-right", page < pages);
+            push(g, p, Action::Next, r, page < pages, Some(Tip::shortcut("다음 페이지", Shortcut::Named(Shortcut::NEXT_PAGE))));
+            x += 32.0 + w + 32.0 + 16.0;
+        }
+        let r = icon(g, x, "minus", ready);
+        push(g, p, Action::Out, r, ready, Some(Tip::shortcut("축소", Shortcut::Image(crate::ImageBtn::ZoomOut))));
+        let percent = p.pixels.as_ref().map_or_else(|| "—".to_string(), |i| format!("{:.0}%", fit(stage, (i.width, i.height), p.scale) * p.zoom * 100.0));
+        readout(g, x + 32.0, 48.0, &percent);
+        let r = icon(g, x + 80.0, "plus", ready);
+        push(g, p, Action::In, r, ready, Some(Tip::shortcut("확대", Shortcut::Image(crate::ImageBtn::ZoomIn))));
+        x += 112.0 + 8.0;
+        for (action, label, tip) in [(Action::Fit, "맞춤", "창에 맞추기 (0)"), (Action::Actual, "100%", "실제 크기 (1)")] {
+            let w = native_controls::button_width(g, label, 28.0, false);
+            let style = native_controls::Style { enabled: ready, ..Default::default() };
+            let r = native_controls::quiet_text_button(g, (x, mid - 14.0, w, 28.0), cursor, label, style);
+            push(g, p, action, r, ready, Some(Tip::name(tip)));
+            x += w + 4.0;
+        }
+        let right = outer.0 + outer.2 - 12.0;
+        let busy = p.busy;
+        let r = icon(g, right - 32.0, "download", ready && !busy);
+        push(g, p, Action::Save, r, ready && !busy, Some(Tip::name("저장")));
+        let r = icon(g, right - 68.0, "copy", ready && !busy);
+        push(g, p, Action::Copy, r, ready && !busy, Some(Tip::name("복사")));
+        // 가운데: 복사·저장 알림이 있으면 그것, 없으면 크기(줄여 띄운 그림은 원본 크기도).
+        let note = match &p.pixels {
+            Some(_) if !p.status.is_empty() => p.status.clone(),
+            Some(i) if i.received != (i.width, i.height) => {
+                format!("축소 미리보기 {} × {} · 원본 {} × {} px", i.width, i.height, i.received.0, i.received.1)
+            }
+            Some(i) => format!("{} × {} px", i.width, i.height),
+            None => String::new(),
+        };
+        let room = (right - 68.0 - 12.0 - (x + 8.0)).max(0.0);
+        // 잘린 「12…」는 읽을 거리가 못 된다 — 다 안 들어가면 비운다.
+        let tw = g.measure_chrome_text(&note, 12.0, false);
+        if tw <= room {
+            readout(g, right - 68.0 - 12.0 - tw, tw, &note);
+        }
+        let focus = p.focus_visible.then(|| p.actions.get(p.focus.min(p.actions.len().saturating_sub(1))).map(|(_, r)| *r)).flatten();
+        p.frame.finish_sheet(g, &chrome, cursor, focus);
     }
 
     pub(crate) fn frame_probe(&self) -> Option<serde_json::Value> {

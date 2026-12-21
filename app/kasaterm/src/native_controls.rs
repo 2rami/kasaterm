@@ -372,16 +372,7 @@ pub(crate) fn icon_button(
         ink
     };
     if hover || style.active {
-        g.round_rect_fill(rect.0, rect.1, rect.2, rect.3, control_radius(rect), fill);
-        g.round_rect_stroke(
-            rect.0,
-            rect.1,
-            rect.2,
-            rect.3,
-            control_radius(rect),
-            theme::border_w().max(1.0),
-            line,
-        );
+        hover_plate(g, rect, fill, line);
     }
     g.queue_icon(
         icon,
@@ -393,6 +384,32 @@ pub(crate) fn icon_button(
     g.hover_pointer |= hover;
     g.note_control(rect, hover, style.enabled);
     rect
+}
+
+/// 테 없이 글만 있는 단추 — 아이콘 단추 줄에 낄 때. 가리키면 아이콘 단추처럼 바탕이 선다.
+pub(crate) fn quiet_text_button(
+    g: &mut gpu::GpuRenderer,
+    rect: Rect,
+    cursor: (f32, f32),
+    label: &str,
+    style: Style,
+) -> Rect {
+    let rect = bounds(rect);
+    let hover = style.enabled && contains(rect, cursor);
+    let (fill, line, ink) = colors(style, hover);
+    if hover || style.active {
+        hover_plate(g, rect, fill, line);
+    }
+    let opts = gpu::DrawOpts { font_size: font_size(rect.3), color: ink, bold: false, italic: false };
+    g.centered_chrome_text(rect, label, opts);
+    g.hover_pointer |= hover;
+    g.note_control(rect, hover, style.enabled);
+    rect
+}
+
+fn hover_plate(g: &mut gpu::GpuRenderer, rect: Rect, fill: [u8; 4], line: [u8; 4]) {
+    g.round_rect_fill(rect.0, rect.1, rect.2, rect.3, control_radius(rect), fill);
+    g.round_rect_stroke(rect.0, rect.1, rect.2, rect.3, control_radius(rect), theme::border_w().max(1.0), line);
 }
 
 #[cfg(test)]
