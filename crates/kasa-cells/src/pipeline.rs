@@ -38,6 +38,14 @@ impl CellInstance {
             | ((radius_px.max(0.0) * 2.0).round().min(1023.0) as u32) << 8
             | ((stroke_px.max(0.0) * 4.0).round().min(255.0) as u32) << 18
     }
+    /// 젖빛 유리 — 그림 쿼드를 둥근 판 모양으로 오려 흐리게 편다. 반지름은 둥근 판과 같은 비트, 흐림 반경은 굵기 비트에 싣는다.
+    pub const FLAG_FROST: u32 = 4;
+
+    pub fn frost_flags(radius_px: f32, blur_px: f32) -> u32 {
+        Self::FLAG_FROST
+            | ((radius_px.max(0.0) * 2.0).round().min(1023.0) as u32) << 8
+            | ((blur_px.max(0.0) * 4.0).round().min(255.0) as u32) << 18
+    }
     /// Bit 1 set = tint an SVG coverage mask (fg.rgb × texel.a) but skip the
     /// WezTerm text gamma/contrast curve. That curve sharpens font stems but
     /// hard-edges thin SVG strokes, which read as jagged pixels on hover.

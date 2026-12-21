@@ -1671,6 +1671,32 @@ impl GridRenderer {
         ));
     }
 
+    /// [`queue_image_region`](Self::queue_image_region) 처럼 펴되 반지름 `radius` 의 둥근 판 모양으로 오리고 `blur` 만큼 흐린다 —
+    /// 그림 위에 뜬 유리 판의 뒤. 그림 밖(빈 띠)으로 번지지 않게 하려면 부르는 쪽이 그림 자리로 클립한다. LOGICAL px.
+    pub fn queue_image_frost(&mut self, id: &str, rect: (f32, f32, f32, f32), uv: (f32, f32, f32, f32), radius: f32, blur: f32) {
+        if !self.images.contains_key(id) {
+            return;
+        }
+        let s = self.scale;
+        let (x, y, w, h) = rect;
+        if w <= 0.0 || h <= 0.0 {
+            return;
+        }
+        self.image_quads.push((
+            id.to_string(),
+            CellInstance {
+                cell_px: [x * s, y * s, w * s, h * s],
+                uv_min: [uv.0, uv.1],
+                uv_max: [uv.2, uv.3],
+                fg_rgba: [1.0, 1.0, 1.0, 1.0],
+                flags: CellInstance::frost_flags(radius.min(w / 2.0).min(h / 2.0) * s, blur * s),
+                ..Default::default()
+            },
+            self.chrome.len() as u32,
+            self.cur_clip_phys(),
+        ));
+    }
+
     /// 상자에 비율을 지켜 꽉 맞춘다 — 작은 그림은 키우고 가운데 놓는다. kitty 그림
     /// 프로토콜의 놓기 규칙이다(`c`×`r` 칸 상자). `queue_image` 는 원본 크기를 넘겨
     /// 키우지 않아 레티나 칸 상자를 못 채운다. LOGICAL px.

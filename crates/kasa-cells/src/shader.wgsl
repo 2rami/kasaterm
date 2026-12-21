@@ -118,6 +118,8 @@ struct VsOut {
     // 인스턴스 한 색을 화면 색으로 옮긴 값(채도·P3). 쿼드 안 어디서나 같으므로 화소마다가 아니라 꼭짓점에서 한 번
     // 셈한다 — 5K 창에서 판 화소마다 pow 여섯 번이 들었다.
     @location(3) @interpolate(flat) color: vec4<f32>,
+    // 쿼드 안 자리(-1..1). uv 가 그림 좌표인 쿼드(젖빛 유리)도 판 모양을 잴 수 있게 따로 넘긴다.
+    @location(4) local: vec2<f32>,
 };
 
 @vertex
@@ -153,6 +155,7 @@ fn vs_main(in: VsIn, @builtin(vertex_index) vi: u32) -> VsOut {
     out.uv = uv;
     out.fg = in.fg;
     out.flags = in.flags;
+    out.local = c * 2.0 - 1.0;
     out.color = vec4<f32>(prepare_output(boost_saturation(in.fg.rgb, u.color_sat)), in.fg.a);
     return out;
 }
@@ -162,6 +165,7 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     let texel = textureSample(atlas_tex, atlas_sampler, in.uv);
     // 미분은 균일 흐름에서만 부를 수 있어 갈래 밖에서 미리 잰다(테두리 갈래가 쓴다).
     let duv = fwidth(in.uv);
+    let dlocal = fwidth(in.local);
     // 한 색 조각(FLAG_PLAIN): 나눈 둥근 판의 안쪽.
     if (in.flags == 256u) {
         return in.color;
@@ -193,6 +197,26 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         let point = (in.uv * 2.0 - 1.0) * half;
         let alpha = clamp(0.5 - rounded_distance(point, half, radius), 0.0, 1.0);
         return vec4<f32>(prepare_output(rgb), alpha);
+    }
+    // 젖빛 유리(FLAG_FROST): 뒤 그림을 둥근 판 모양으로 오려 흐린다. 화소마다 한 쿼드 안에서 여러 번 읽어 판 하나가
+    // draw call 하나다 — 겹쳐 찍는 흐림은 그림 쿼드마다 draw call 이 하나씩 들었다. 흐림 반경은 굵기 비트(장치 px)를 쓴다.
+    if ((in.flags & 4u) != 0u) {
+        let half = 1.0 / max(dlocal, vec2<f32>(0.00001));
+        let radius = min(f32((in.flags >> 8u) & 1023u) * 0.5, min(half.x, half.y));
+        let mask = clamp(0.5 - rounded_distance(in.local * half, half, radius), 0.0, 1.0);
+        let spread = max(f32((in.flags >> 18u) & 255u) * 0.25, 0.5);
+        var sum = vec3<f32>(0.0);
+        var total = 0.0;
+        for (var i = 0u; i < 32u; i = i + 1u) {
+            let f = f32(i) + 0.5;
+            let r = sqrt(f / 32.0);
+            let angle = f * 2.39996323;
+            let w = exp(-2.5 * r * r);
+            let offset = vec2<f32>(cos(angle), sin(angle)) * r * spread * duv;
+            sum += textureSampleLevel(atlas_tex, atlas_sampler, in.uv + offset, 0.0).rgb * w;
+            total += w;
+        }
+        return vec4<f32>(prepare_output(boost_saturation(sum / total, u.color_sat)), mask * in.fg.a);
     }
     // Color glyphs (emoji) are baked as full RGBA — draw them verbatim,
     // letting fg.a act as a global opacity. Coverage masks are baked as
