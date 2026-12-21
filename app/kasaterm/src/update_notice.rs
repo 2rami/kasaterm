@@ -52,11 +52,35 @@ pub(crate) fn relaunched_for_update() -> bool {
     fresh
 }
 
-/// 저절로 다시 켜도 되나 — 잰 적이 있고, 끊길 일도 막는 까닭(덮개·화면 잠·전체 화면)도 없고, 창이 하나도 안 보인 지
-/// `OUT_OF_SIGHT` 가 지났다(다른 터미널 Rex 의 「Relaunch when Idle」과 같은 때).
+/// 저절로 다시 켜도 되나 — 잰 적이 있고, 끊길 일도 막는 까닭(덮개·화면 잠)도 없고, 사람이 자리를 비웠다(`away`).
 #[cfg(any(target_os = "macos", test))]
-fn quiet_enough(measured: bool, interrupts: Option<&str>, blocker: Option<&str>, hidden_for: Option<std::time::Duration>) -> bool {
-    measured && interrupts.is_none() && blocker.is_none() && hidden_for.is_some_and(|d| d >= crate::update_card::OUT_OF_SIGHT)
+fn quiet_enough(measured: bool, interrupts: Option<&str>, blocker: Option<&str>, away: bool) -> bool {
+    measured && interrupts.is_none() && blocker.is_none() && away
+}
+
+/// 자리를 비웠나 — 창이 하나도 안 보인 지 `OUT_OF_SIGHT`(Rex 의 「Relaunch when Idle」과 같은 때)이거나, 이 맥을 `HANDS_OFF` 동안
+/// 아무도 안 만졌다.
+#[cfg(any(target_os = "macos", test))]
+fn away(hidden_for: Option<std::time::Duration>, hands_off: std::time::Duration) -> bool {
+    hidden_for.is_some_and(|d| d >= crate::update_card::OUT_OF_SIGHT) || hands_off >= crate::update_card::HANDS_OFF
+}
+
+/// 이 맥의 자판·마우스·트랙패드를 마지막으로 만진 뒤 지난 시간. 검증 실행은 사람의 손을 보지 않고
+/// `KASATERM_HANDS_OFF_PROBE=<초>` 로 정한다(없으면 0 — 리그가 사람이 쉬는 틈에 스스로 다시 켜지 않게).
+#[cfg(target_os = "macos")]
+fn hands_off() -> std::time::Duration {
+    if crate::verification_run() {
+        let secs = std::env::var("KASATERM_HANDS_OFF_PROBE").ok().and_then(|s| s.parse::<u64>().ok()).unwrap_or(0);
+        return std::time::Duration::from_secs(secs);
+    }
+    #[link(name = "CoreGraphics", kind = "framework")]
+    unsafe extern "C" {
+        fn CGEventSourceSecondsSinceLastEventType(state: i32, event_type: u32) -> f64;
+    }
+    const HID_SYSTEM_STATE: i32 = 1;
+    const ANY_INPUT: u32 = u32::MAX;
+    let secs = unsafe { CGEventSourceSecondsSinceLastEventType(HID_SYSTEM_STATE, ANY_INPUT) };
+    std::time::Duration::try_from_secs_f64(secs).unwrap_or_default()
 }
 
 /// 창이 화면에 보이나 — 가려짐·내림·다른 데스크톱·앱 숨김이면 아니다(NSWindow `occlusionState`).
@@ -109,7 +133,7 @@ impl App {
             self.update_on_its_own(stage.as_ref());
         }
         #[cfg(target_os = "macos")]
-        self.relaunch_out_of_sight(stage.as_ref(), now);
+        self.relaunch_when_away(stage.as_ref(), now);
         // 받은 양은 업데이터 스레드가 바꾸니 보이는 동안 계속 다시 그린다.
         if matches!(stage, Some(Stage::Checking | Stage::Downloading { .. } | Stage::Preparing { .. } | Stage::Installing { .. })) {
             self.chrome_dirty = true;
@@ -144,10 +168,10 @@ impl App {
         !self.aux.windows.iter().any(|a| on_screen(&a.window)) && !self.settings_paint_window().is_some_and(on_screen)
     }
 
-    /// 받은 판으로 저절로 다시 켠다(맥) — 「내 기기」이거나 그 판에 「쉴 때 다시 켜기」를 고른 때, 창이 안 보이고 끊길 일·
+    /// 받은 판으로 저절로 다시 켠다(맥) — 「내 기기」이거나 그 판에 「쉴 때 다시 켜기」를 고른 때, 사람이 자리를 비웠고 끊길 일·
     /// 막는 까닭이 없으면. 끊길 일 때문에 못 켰으면 알림이 사람이 돌아왔을 때 무엇이 끊기는지 묻는다.
     #[cfg(target_os = "macos")]
-    fn relaunch_out_of_sight(&mut self, stage: Option<&Stage>, now: std::time::Instant) {
+    fn relaunch_when_away(&mut self, stage: Option<&Stage>, now: std::time::Instant) {
         let Some(Stage::Ready { version }) = stage else {
             self.update_card.hidden_since = None;
             return;
@@ -155,15 +179,16 @@ impl App {
         if !crate::update_card::automatic() && crate::update_card::relaunch_when_idle().as_ref() != Some(version) {
             return;
         }
-        if !self.windows_out_of_sight() {
+        let hidden_for = if self.windows_out_of_sight() {
+            Some(now.saturating_duration_since(*self.update_card.hidden_since.get_or_insert(now)))
+        } else {
             self.update_card.hidden_since = None;
-            return;
-        }
-        let since = *self.update_card.hidden_since.get_or_insert(now);
-        let hidden_for = Some(now.saturating_duration_since(since));
-        if quiet_enough(self.update_card.interrupts_at.is_some(), self.update_card.interrupts.as_deref(), self.update_card.blocker.as_deref(), hidden_for) {
-            self.relaunch_if_still_quiet("창이 안 보여서");
-        } else if self.update_card.interrupts.is_some() && hidden_for.is_some_and(|d| d >= crate::update_card::OUT_OF_SIGHT) {
+            None
+        };
+        let away = away(hidden_for, hands_off());
+        if quiet_enough(self.update_card.interrupts_at.is_some(), self.update_card.interrupts.as_deref(), self.update_card.blocker.as_deref(), away) {
+            self.relaunch_if_still_quiet(if hidden_for.is_some() { "창이 안 보여서" } else { "손을 뗀 지 오래라" });
+        } else if self.update_card.interrupts.is_some() && away {
             crate::update_card::set_missed(true);
         }
     }
@@ -178,16 +203,14 @@ impl App {
         }
     }
 
-    /// 저절로 다시 켜지 않는 까닭. 사람이 누르는 「다시 켜기」는 막지 않는다 — 창·전체 화면은 다시 켠 뒤 그대로 돌아온다.
+    /// 저절로 다시 켜지 않는 까닭 — 덮개가 닫혔거나 화면이 잠들었다(그 사이 다시 켠 앱은 그릴 화면이 없어 열었을 때 칸이 멈춰 보인다).
+    /// 전체 화면은 막지 않는다 — 전체 화면이던 본창은 다시 켠 뒤 전체 화면으로 돌아온다(`window.json` 의 `fullscreen`).
     pub(crate) fn update_relaunch_blocker(&self) -> Option<&'static str> {
         #[cfg(target_os = "macos")]
         if crate::lid_away::screen_away() {
             return Some("덮개가 닫혔거나 화면이 잠들어 있어요");
         }
-        let probe = crate::verification_run() && std::env::var_os("KASATERM_FULLSCREEN_PROBE").is_some_and(|v| v == "1");
-        let main = self.window.as_ref().is_some_and(|w| w.fullscreen().is_some());
-        let aux = self.aux.windows.iter().any(|a| a.window.fullscreen().is_some());
-        (probe || main || aux).then_some("전체 화면 창이 있어요")
+        None
     }
 
     pub(crate) fn update_deadline(&self) -> Option<std::time::Instant> {
@@ -340,7 +363,7 @@ impl App {
 
     /// 다시 켜면 끊길 창. 학생은 상태(일함·사람 기다림)로, 학생이 아닌 창은 도는 명령으로 본다.
     /// `restart_facts` 는 상태가 잡힌 셸을 학생으로 쳐 그 안의 명령을 안 본다 — 빌드가 도는 셸을
-    /// 놓친 채 다시 켜면 그 빌드가 끊긴다.
+    /// 놓친 채 다시 켜면 그 빌드가 끊긴다. 앱 밖 프로세스가 쥔 셸(`pty_holder`)은 다시 켜도 그대로 돌아 세지 않는다.
     fn update_interrupted_panes(&self) -> Vec<String> {
         let mut ids: Vec<&String> = self.pty.keys().collect();
         ids.sort();
@@ -349,6 +372,9 @@ impl App {
             busy.push("세션 복원 중".into());
         }
         for id in ids {
+            if self.pty.get(id).is_some_and(|session| crate::pty_holder::saved_id(id, session).is_some()) {
+                continue;
+            }
             let resolved = self.collab.hub.resolved(id);
             if resolved.is_some_and(|r| r.state.is_busy() || r.state.needs_you() || r.bg_active || !r.questions.is_empty()) {
                 busy.push(self.pane_character_if_known(id).unwrap_or_else(|| id.to_string()));
@@ -382,16 +408,19 @@ mod tests {
     use super::*;
 
     #[test]
-    fn an_update_relaunches_on_its_own_only_when_its_windows_are_out_of_sight_and_nothing_breaks() {
+    fn an_update_relaunches_on_its_own_only_when_the_person_is_away_and_nothing_breaks() {
         use std::time::Duration;
-        let long = Some(crate::update_card::OUT_OF_SIGHT + Duration::from_secs(1));
-        assert!(quiet_enough(true, None, None, long));
-        assert!(!quiet_enough(false, None, None, long), "끊길 일을 아직 안 쟀다");
-        assert!(!quiet_enough(true, Some("일하는 창: 학생"), None, long));
-        assert!(!quiet_enough(true, None, Some("전체 화면 창이 있어요"), long));
-        assert!(!quiet_enough(true, None, Some("덮개가 닫혔거나 화면이 잠들어 있어요"), long));
-        assert!(!quiet_enough(true, None, None, None), "창이 보인다");
-        assert!(!quiet_enough(true, None, None, Some(Duration::from_secs(1))), "잠깐 다른 앱을 본 것");
+        assert!(quiet_enough(true, None, None, true));
+        assert!(!quiet_enough(false, None, None, true), "끊길 일을 아직 안 쟀다");
+        assert!(!quiet_enough(true, Some("일하는 창: 학생"), None, true));
+        assert!(!quiet_enough(true, None, Some("덮개가 닫혔거나 화면이 잠들어 있어요"), true));
+        assert!(!quiet_enough(true, None, None, false));
+        let busy_hands = Duration::from_secs(2);
+        assert!(away(Some(crate::update_card::OUT_OF_SIGHT + Duration::from_secs(1)), busy_hands), "창이 안 보인 지 오래다");
+        assert!(!away(Some(Duration::from_secs(1)), busy_hands), "잠깐 다른 앱을 본 것");
+        assert!(!away(None, busy_hands), "창이 보이고 손이 닿는다");
+        assert!(away(None, crate::update_card::HANDS_OFF), "창이 보여도 1분 동안 아무도 안 만졌다");
+        assert!(!away(None, crate::update_card::HANDS_OFF - Duration::from_secs(1)));
     }
 
     #[test]

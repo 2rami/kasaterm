@@ -33,7 +33,7 @@ pub(super) fn updates(g: &mut gpu::GpuRenderer, s: &Snapshot, hits: &mut Vec<Hit
 
 /// 맥만 쉴 때 스스로 다시 켠다 — Windows MSI 는 관리자 확인(UAC)을 사람이 눌러야 끝난다(`update_card::RELAUNCHES_ON_ITS_OWN`).
 const AUTOMATIC_UPDATE_HINT: &str = if crate::update_card::RELAUNCHES_ON_ITS_OWN {
-    "한 시간마다 확인해 스스로 받고, 창이 안 보이고 끊길 일이 없을 때 다시 켜요"
+    "한 시간마다 확인해 스스로 받고, 창이 안 보이거나 1분 동안 손을 안 대면 다시 켜요"
 } else {
     "한 시간마다 확인해 스스로 받아요. 다시 켜기와 관리자 확인은 직접 눌러요"
 };

@@ -347,7 +347,7 @@ APP=$!
   `KASATERM_UPDATE_RIG_PRESS_MS` 는 위쪽 알림의 주 단추를, `KASATERM_UPDATE_ROW_PRESS="1500:check,4000:download,9000:idle"` 은 설정
   「앱 일반」 새 판 줄의 그 단추(check·download·later·skip·cancel·relaunch·idle·stop·close)를 그린 자리 가운데로 누른다.
 - **저절로 다시 켜기 판정** — 검증 실행에서만 듣는 손잡이로 사람 화면을 안 건드리고 조건마다 본다: `KASATERM_SIGHT_PROBE=hidden|shown`(창이
-  안 보임·보임), `KASATERM_LID_PROBE=<파일>`(내용 `closed` 덮개·`asleep` 화면 잠), `KASATERM_FULLSCREEN_PROBE=1`(전체 화면 창). 일하는 창은
+  안 보임·보임), `KASATERM_LID_PROBE=<파일>`(내용 `closed` 덮개·`asleep` 화면 잠), `KASATERM_HANDS_OFF_PROBE=<초>`(이 맥을 안 만진 시간, 없으면 0). 일하는 창은
   `KASATERM_AUTOSEND="sleep 600"`, 학생은 이름이 `claude` 인 잠자는 바이너리를 `tell --raw` 로 띄우고 `KASATERM_PANE_ID` 로 `turn start`·
   `attention --kind permission`(「학생·대화 픽스처」). 판정은 앱 로그의 `[update] 창이 안 보여서 다시 켜기`. 2026-12-17 결과: 안 보임 → 켬,
   보임·덮개·화면 잠·전체 화면·도는 명령·일하는 학생·승인 기다리는 학생 → 기다림(일·전체 화면이면 알림이 묻는다), 덮개를 열거나 학생이 끝나면 곧 켬.
