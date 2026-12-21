@@ -779,24 +779,20 @@ fn update_waiting() -> Option<Option<crate::update_card::Badge>> {
     waiting.then_some(busy)
 }
 
-/// 사이드바 맨 아래 줄 한 칸. 순서가 곧 왼쪽부터의 자리다 — 앞 여섯은 톱니 쪽, 뒤 넷은 기기 추가 쪽에 붙는다.
+/// 사이드바 맨 아래 줄 한 칸. 순서가 곧 왼쪽부터의 자리다 — 앞 셋은 톱니 쪽, 뒤 둘은 기기 추가 쪽에 붙는다.
+/// 포트·예약·최근 복사·브라우저 기기·모바일은 뺐다(2026-12-21 「너무 많아」) — 포트·예약은 정보 칼럼, 나머지는 설정에 있다.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum TrayCell {
     Usage,
     Alerts,
     Notes,
-    Ports,
-    Schedules,
-    Clipboard,
     Update,
     Devices,
-    Browser,
-    Mobile,
 }
 
 impl TrayCell {
     fn right(self) -> bool {
-        matches!(self, Self::Update | Self::Devices | Self::Browser | Self::Mobile)
+        matches!(self, Self::Update | Self::Devices)
     }
 
     /// 자리가 모자라면 낮은 것부터 뺀다. 한도와 경고는 늘 보이는 것이 이 줄의 까닭이다.
@@ -805,12 +801,7 @@ impl TrayCell {
             Self::Usage => 10,
             Self::Alerts => 9,
             Self::Update | Self::Devices => 8,
-            Self::Mobile => 7,
             Self::Notes => 6,
-            Self::Ports => 4,
-            Self::Browser => 3,
-            Self::Schedules => 2,
-            Self::Clipboard => 1,
         }
     }
 }
@@ -874,20 +865,13 @@ pub(super) fn paint_tray(
     let badges = accounts::badges(f);
     let rings = accounts::rings(&badges);
     let notes = crate::statusbar::notes::count();
-    let schedules = f.info_view.schedules.iter().filter(|s| s.enabled).count();
-    let clips = !crate::clipboard::history().is_empty();
     let update = update_waiting();
     let want: Vec<TrayCell> = [
         (TrayCell::Usage, rings.is_some()),
         (TrayCell::Alerts, alert.is_some()),
         (TrayCell::Notes, prefs.visible("notes")),
-        (TrayCell::Ports, prefs.visible("ports")),
-        (TrayCell::Schedules, prefs.visible("schedules") && schedules > 0),
-        (TrayCell::Clipboard, prefs.visible("clipboard") && clips),
         (TrayCell::Update, update.is_some()),
         (TrayCell::Devices, prefs.visible("devices")),
-        (TrayCell::Browser, prefs.visible("tunnel")),
-        (TrayCell::Mobile, prefs.visible("tunnel")),
     ]
     .into_iter()
     .filter_map(|(cell, on)| on.then_some(cell))
@@ -904,13 +888,8 @@ pub(super) fn paint_tray(
             TrayCell::Usage => false,
             TrayCell::Alerts => popover_is(state::StatusbarPopover::Alerts),
             TrayCell::Notes => popover_is(state::StatusbarPopover::Notes),
-            TrayCell::Ports => popover_is(state::StatusbarPopover::Ports),
-            TrayCell::Schedules => popover_is(state::StatusbarPopover::Schedules),
-            TrayCell::Clipboard => popover_is(state::StatusbarPopover::Clipboard),
             TrayCell::Update => popover_is(state::StatusbarPopover::Build),
             TrayCell::Devices => popover_is(state::StatusbarPopover::Link),
-            TrayCell::Browser => popover_is(state::StatusbarPopover::Chrome),
-            TrayCell::Mobile => popover_is(state::StatusbarPopover::Tunnel),
         };
         if hover || open {
             g.round_rect_fill(r.0, r.1, r.2, r.3, theme::radius_sm(),
@@ -937,14 +916,14 @@ pub(super) fn paint_tray(
                 }
                 *account_rect = Some(r);
                 bar.usage_rect = Some(r);
-                rings.tip.clone()
+                format!("사용량 — {}", rings.tip)
             }
             TrayCell::Alerts => {
                 let Some(alert) = alert else { continue };
                 g.queue_icon("triangle-alert", ix, iy, isz, ink);
                 dot(g, alert.tone());
                 bar.alerts_rect = Some(r);
-                alert.tip()
+                format!("경고 — {}", alert.tip())
             }
             TrayCell::Notes => {
                 g.queue_icon("bell", ix, iy, isz, ink);
@@ -952,22 +931,7 @@ pub(super) fn paint_tray(
                     dot(g, theme::attention());
                 }
                 bar.notes_rect = Some(r);
-                if notes > 0 { format!("알림 {notes}개") } else { "알림".into() }
-            }
-            TrayCell::Ports => {
-                g.queue_icon("plug", ix, iy, isz, ink);
-                bar.port_rect = Some(r);
-                format!("열린 포트 {}개", f.info_view.ports.len())
-            }
-            TrayCell::Schedules => {
-                g.queue_icon("rotate-cw", ix, iy, isz, ink);
-                bar.schedule_rect = Some(r);
-                format!("켜진 예약 {schedules}개")
-            }
-            TrayCell::Clipboard => {
-                g.queue_icon("clipboard", ix, iy, isz, ink);
-                bar.clip_rect = Some(r);
-                "최근 복사".into()
+                if notes > 0 { format!("학생 쪽지 — 새 쪽지 {notes}개") } else { "학생 쪽지 — 새 쪽지 없음".into() }
             }
             TrayCell::Update => {
                 match update.flatten() {
@@ -976,7 +940,7 @@ pub(super) fn paint_tray(
                 }
                 dot(g, theme::accent());
                 *version_rect = Some(r);
-                "업데이트".into()
+                "업데이트 — 새 판이 있어요".into()
             }
             TrayCell::Devices => {
                 let links = crate::machinescol::status_links();
@@ -987,29 +951,9 @@ pub(super) fn paint_tray(
                     dot(g, theme::attention());
                 }
                 bar.link_rect = Some(r);
-                if offline > 0 { format!("기기 {}대 · {offline}대 끊김", links.len()) }
-                else if mismatch { "기기 · 판이 다른 기기 있음".into() }
-                else if links.is_empty() { "기기".into() } else { format!("기기 {}대", links.len()) }
-            }
-            TrayCell::Browser => {
-                g.queue_icon("globe", ix, iy, isz, ink);
-                if bar.chrome_reach == Some(false) {
-                    dot(g, theme::attention());
-                }
-                bar.chrome_rect = Some(r);
-                let machine = if bar.chrome_machine.is_empty() {
-                    pane_identity::local_device_name().unwrap_or_else(|| "이 기기".to_string())
-                } else { pane_identity::device_name(&bar.chrome_machine) };
-                format!("브라우저 기기 · {machine}")
-            }
-            TrayCell::Mobile => {
-                g.queue_icon("smartphone", ix, iy, isz, ink);
-                let on = bar.tunnel_on == Some(true);
-                if on {
-                    dot(g, theme::success());
-                }
-                bar.tunnel_rect = Some(r);
-                if on { "모바일 · 원격 접속 열림".into() } else { "모바일 · 원격 접속 닫힘".into() }
+                if offline > 0 { format!("기기 — {}대 중 {offline}대 끊김", links.len()) }
+                else if mismatch { "기기 — 판이 다른 기기 있음".into() }
+                else if links.is_empty() { "기기 — 연결된 기기 없음".into() } else { format!("기기 — {}대 연결", links.len()) }
             }
         };
         if hover {
@@ -1028,22 +972,21 @@ mod tray_tests {
 
     #[test]
     fn tray_keeps_limits_and_alerts_first_and_pins_device_cells_right() {
-        let all = [
-            TrayCell::Usage, TrayCell::Alerts, TrayCell::Notes, TrayCell::Ports, TrayCell::Schedules,
-            TrayCell::Clipboard, TrayCell::Update, TrayCell::Devices, TrayCell::Browser, TrayCell::Mobile,
-        ];
+        let all = [TrayCell::Usage, TrayCell::Alerts, TrayCell::Notes, TrayCell::Update, TrayCell::Devices];
         let placed = tray_cells(&all, (38.0, 202.0), 24.0);
         let kinds: Vec<_> = placed.iter().map(|(cell, ..)| *cell).collect();
-        assert!(kinds.contains(&TrayCell::Usage) && kinds.contains(&TrayCell::Alerts));
-        assert!(!kinds.contains(&TrayCell::Clipboard), "좁으면 우선순위 낮은 것부터 뺀다");
+        assert_eq!(kinds.len(), all.len(), "기본 폭에는 다섯이 다 든다");
+        let narrow: Vec<_> = tray_cells(&all, (38.0, 140.0), 24.0).into_iter().map(|(cell, ..)| cell).collect();
+        assert!(narrow.contains(&TrayCell::Usage) && narrow.contains(&TrayCell::Alerts));
+        assert!(!narrow.contains(&TrayCell::Notes), "좁으면 우선순위 낮은 것부터 뺀다");
         for (_, x, w) in &placed {
             assert!(*x >= 38.0 - 0.01 && x + w <= 202.0 + 0.01);
         }
         let mut spans: Vec<_> = placed.iter().map(|(_, x, w)| (*x, x + w)).collect();
         spans.sort_by(|a, b| a.0.total_cmp(&b.0));
         assert!(spans.windows(2).all(|p| p[0].1 <= p[1].0 + 0.01), "겹치지 않는다");
-        let mobile = placed.iter().find(|(cell, ..)| *cell == TrayCell::Mobile).unwrap();
-        assert!((mobile.1 + mobile.2 - 202.0).abs() < 0.01, "모바일은 기기 추가 옆 끝");
+        let devices = placed.iter().find(|(cell, ..)| *cell == TrayCell::Devices).unwrap();
+        assert!((devices.1 + devices.2 - 202.0).abs() < 0.01, "기기는 기기 추가 옆 끝");
         assert!(tray_cells(&all, (38.0, 30.0), 24.0).is_empty());
     }
 }
