@@ -485,7 +485,9 @@ impl App {
                 .get("frame")
                 .cloned()
                 .and_then(|f| serde_json::from_value(f).ok());
-            self.queue_aux_terminal(id, home, frame);
+            let floating = (u.get("floating").and_then(|v| v.as_bool()) == Some(true))
+                .then(|| u.get("minimized").and_then(|v| v.as_bool()) == Some(true));
+            self.queue_aux_terminal(id, home, frame, floating);
         }
         self.release_reserved_characters();
         // 재접속 자동 따라잡기 — 이 기계가 꺼져 있는 동안 원격(본진)에 쌓인

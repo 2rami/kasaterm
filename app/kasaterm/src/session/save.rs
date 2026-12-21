@@ -196,10 +196,13 @@ impl App {
                             .copied()
                             .flatten()
                             .unwrap_or(new_active);
+                        let floating = self.floating_state(&pane);
                         Some(serde_json::json!({
                             "leaf": rec,
                             "home_window": home,
                             "frame": frame,
+                            "floating": floating.is_some(),
+                            "minimized": floating == Some(true),
                         }))
                     })
                     .collect()

@@ -183,6 +183,8 @@ enum PendingAuxOpen {
         pane_id: String,
         home_window: usize,
         frame: Option<FrameRecord>,
+        /// 떠 있는 칸이었으면 접어 두었는지. 옛 별도 창이면 None.
+        floating: Option<bool>,
     },
 }
 
@@ -209,6 +211,8 @@ pub(crate) struct AuxWindows {
     pub(crate) terminals: Vec<crate::auxterm::AuxTerminal>,
     /// 사이드바 배치도의 「별도창」 칸 명중 영역(방, pane, rect) — 렌더가 채운다.
     pub(crate) undock_hits: Vec<(usize, String, (f32, f32, f32, f32))>,
+    /// 본창 오른쪽 아래 접힌 칸 알약의 명중 영역(pane, rect) — 렌더가 채운다(`auxterm/floating.rs`).
+    pub(crate) capsule_hits: Vec<(String, (f32, f32, f32, f32))>,
     pending: Vec<PendingAuxOpen>,
     unopened: Vec<RestoreRecord>,
     saved: std::cell::RefCell<Option<SavedState>>,
@@ -243,6 +247,7 @@ impl AuxWindows {
             windows: Vec::new(),
             terminals: Vec::new(),
             undock_hits: Vec::new(),
+            capsule_hits: Vec::new(),
             pending,
             unopened: Vec::new(),
             saved: Default::default(),
@@ -2249,11 +2254,13 @@ impl App {
         pane_id: String,
         home_window: usize,
         frame: Option<FrameRecord>,
+        floating: Option<bool>,
     ) {
         self.aux.pending.push(PendingAuxOpen::Terminal {
             pane_id,
             home_window,
             frame,
+            floating,
         });
     }
 
@@ -2355,7 +2362,8 @@ impl App {
                     pane_id,
                     home_window,
                     frame,
-                } => self.open_restored_aux_terminal(pane_id, home_window, frame, event_loop),
+                    floating,
+                } => self.open_restored_aux_terminal(pane_id, home_window, frame, floating, event_loop),
             }
             // Finder can open either a new file or a saved record after the
             // welcome window exists. Dismiss it only once a document survives,

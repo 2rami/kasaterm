@@ -29,6 +29,15 @@ pub enum SplitDir {
     Vertical,
 }
 
+/// 잎 하나가 빠지기 전 자리 — `PtyLayout::dock_spot` 이 재고 `dock_beside` 가 되꽂는다.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DockSpot {
+    pub anchor: Vec<String>,
+    pub dir: SplitDir,
+    pub before: bool,
+    pub ratio: f32,
+}
+
 impl SplitDir {
     pub fn opposite(self) -> Self {
         match self {
@@ -508,6 +517,60 @@ impl PtyLayout {
         }
     }
 
+    /// `target` 잎이 빠지기 전에 섰던 자리 — 짝 가지의 잎들, 가른 방향, 왼쪽·위였나, 그 분할의 비율.
+    /// 떠 있는 칸을 되돌릴 때 `dock_beside` 가 이것으로 원래 자리에 다시 꽂는다. 뿌리 잎이면 None.
+    pub fn dock_spot(&self, target: &str) -> Option<DockSpot> {
+        let PtyLayout::Split { dir, ratio, a, b } = self else { return None };
+        let here = |side: &PtyLayout| matches!(side, PtyLayout::Leaf { pane_id } if pane_id == target);
+        let spot = |sibling: &PtyLayout, before: bool| DockSpot {
+            anchor: sibling.leaves().into_iter().map(str::to_string).collect(),
+            dir: *dir,
+            before,
+            ratio: *ratio,
+        };
+        if here(a) {
+            return Some(spot(b, true));
+        }
+        if here(b) {
+            return Some(spot(a, false));
+        }
+        a.dock_spot(target).or_else(|| b.dock_spot(target))
+    }
+
+    /// `spot` 의 짝 가지를 통째로 감싸 `moving` 을 옛 자리에 되꽂는다. 그 가지가 모양이 바뀌어 잎 묶음으로
+    /// 남아 있지 않으면 남은 첫 잎 곁에 꽂는다. 꽂을 곳이 없으면 false.
+    pub fn dock_beside(&mut self, spot: &DockSpot, moving: String) -> bool {
+        if self.wrap_subtree(spot, &moving) {
+            return true;
+        }
+        let present = self.leaves().into_iter().map(str::to_string).collect::<Vec<_>>();
+        spot.anchor
+            .iter()
+            .find(|leaf| present.contains(leaf))
+            .is_some_and(|leaf| self.insert_beside(&leaf.clone(), spot.dir, spot.before, moving))
+    }
+
+    fn wrap_subtree(&mut self, spot: &DockSpot, moving: &str) -> bool {
+        let same = {
+            let mut mine = self.leaves();
+            mine.sort_unstable();
+            let mut want: Vec<&str> = spot.anchor.iter().map(String::as_str).collect();
+            want.sort_unstable();
+            mine == want
+        };
+        if same {
+            let kept = std::mem::replace(self, PtyLayout::single(""));
+            let moved = PtyLayout::single(moving);
+            let (a, b) = if spot.before { (moved, kept) } else { (kept, moved) };
+            *self = PtyLayout::Split { dir: spot.dir, ratio: spot.ratio, a: Box::new(a), b: Box::new(b) };
+            return true;
+        }
+        match self {
+            PtyLayout::Leaf { .. } => false,
+            PtyLayout::Split { a, b, .. } => a.wrap_subtree(spot, moving) || b.wrap_subtree(spot, moving),
+        }
+    }
+
     /// 화면에서 읽는 순서의 leaf — `stack` 이 `Vertical` 이면 위→아래·왼→오른, `Horizontal`
     /// 이면 왼→오른·위→아래. 트리 순서(`leaves`)는 모양에 따라 열 우선일 수도 있어서
     /// 그대로 벤토에 부으면 2×2 가 제자리에서 칸이 뒤섞인다.
@@ -964,6 +1027,34 @@ pub struct Divider {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn dock_beside_puts_a_pane_back_where_it_was() {
+        // split( A , split( B , C ) ) 에서 B 를 빼면 A|C, 되꽂으면 B 가 C 위 원래 비율로 돌아온다.
+        let mut t = PtyLayout::single("%a");
+        assert!(t.insert_beside("%a", SplitDir::Horizontal, false, "%b".into()));
+        assert!(t.insert_beside("%b", SplitDir::Vertical, false, "%c".into()));
+        assert!(t.set_ratio_between("%b", "%c", 0.3, None));
+        let spot = t.dock_spot("%b").unwrap();
+        assert_eq!((spot.anchor.clone(), spot.dir, spot.before), (vec!["%c".to_string()], SplitDir::Vertical, true));
+        let before = t.leaf_rects(1000, 1000);
+        assert!(t.remove_leaf("%b"));
+        assert!(t.dock_beside(&spot, "%b".into()));
+        assert_eq!(t.leaf_rects(1000, 1000), before);
+        // 바깥 가지를 통째로 감싼다 — A 를 빼고 되꽂으면 B·C 묶음의 왼쪽이다.
+        let spot = t.dock_spot("%a").unwrap();
+        assert_eq!(spot.anchor, vec!["%b".to_string(), "%c".to_string()]);
+        assert!(t.remove_leaf("%a"));
+        assert!(t.dock_beside(&spot, "%a".into()));
+        assert_eq!(t.leaf_rects(1000, 1000), before);
+        // 짝 가지가 바뀌었으면 남은 잎 곁으로.
+        assert!(t.remove_leaf("%a"));
+        assert!(t.remove_leaf("%b"));
+        assert!(t.dock_beside(&spot, "%a".into()));
+        assert_eq!(t.leaves(), vec!["%a", "%c"]);
+        assert!(!PtyLayout::single("%z").dock_beside(&spot, "%q".into()));
+        assert!(PtyLayout::single("%a").dock_spot("%a").is_none());
+    }
+
     #[test]
     fn ratio_between_picks_the_split_that_separates_the_two_panes() {
         // split( A , split( B , C ) ) — A|B 사이는 바깥 분할선, B|C 사이는 안쪽 분할선.

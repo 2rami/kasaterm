@@ -2205,9 +2205,13 @@ impl App {
             .map(|(_, p, _)| p.clone())
         {
             if let Some(ai) = self.aux_terminal_index(&pane) {
-                let w = &self.aux.terminals[ai].window;
-                w.set_minimized(false);
-                w.focus_window();
+                if self.aux.terminals[ai].floating {
+                    self.restore_floating(ai);
+                } else {
+                    let w = &self.aux.terminals[ai].window;
+                    w.set_minimized(false);
+                    w.focus_window();
+                }
             }
             return true;
         }

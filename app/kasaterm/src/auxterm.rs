@@ -12,6 +12,9 @@
 //! 모습이 되던 옛 사고(자리표시자 칩이 남던 것)가 구조적으로 안 난다.
 use super::*;
 
+mod floating;
+pub(crate) use floating::paint_capsules;
+
 /// 별도창 헤더 높이. macOS 는 본창 제목 띠의 기본 높이와 맞춰 두 창이 같은 앱으로
 /// 읽히게 하고, 그 외는 OS 타이틀바가 따로 있으니 더 얇게 둔다.
 #[cfg(target_os = "macos")]
@@ -62,6 +65,15 @@ pub(crate) struct AuxTerminal {
     close_hits: crate::mirror_close::ConfirmationHits,
     /// 하네스(`KASATERM_AUTOUNDOCK_CAP`)가 건 캡처 예약 — 때가 되면 `gpu.capture_next`.
     pub(crate) capture_at: Option<(Instant, String)>,
+    /// 본창 안에 떠 있는 칸 — 본창의 자식 창이라 본창과 함께 움직이고 늘 그 위에 있다(`floating.rs`).
+    /// 아니면 옛 별도 OS 창이다.
+    pub(crate) floating: bool,
+    /// 떠 있는 칸을 접어 두었나 — 창은 숨고 본창 오른쪽 아래에 알약으로 남는다. 셸은 그대로 돈다.
+    pub(crate) minimized: bool,
+    /// 지금 본창에 붙어 보이는가. 틱마다 원하는 상태와 견줘 바뀔 때만 AppKit 을 부른다.
+    shown: bool,
+    /// 떠오르기 전 트리 자리 — 되돌리기가 이 자리에 다시 꽂는다.
+    dock: Option<kasa_pty::DockSpot>,
     pub(crate) window: Arc<Window>,
 }
 
@@ -69,6 +81,8 @@ pub(crate) struct AuxTerminal {
 enum TermHeaderBtn {
     Pin,
     Dock,
+    Minimize,
+    Close,
 }
 
 impl AuxTerminal {
@@ -139,15 +153,23 @@ fn draw_term_header_btns(t: &mut AuxTerminal, w: f32) {
     const ICON: f32 = 14.0;
     // `corner-down-left` 은 아이콘 표에 없어 아무것도 안 그려졌던 전례가 있다 —
     // 뜻이 같고 실재하는 undo-2 를 쓴다.
-    let btns: [(TermHeaderBtn, &str); 2] =
-        [(TermHeaderBtn::Pin, "pin"), (TermHeaderBtn::Dock, "undo-2")];
+    let btns: &[(TermHeaderBtn, &str)] = if t.floating {
+        &[(TermHeaderBtn::Dock, "external-link"), (TermHeaderBtn::Minimize, "minus"), (TermHeaderBtn::Close, "x")]
+    } else {
+        &[(TermHeaderBtn::Pin, "pin"), (TermHeaderBtn::Dock, "undo-2")]
+    };
     let n = btns.len();
     t.header_hits.clear();
     let (mx, my) = t.cursor_px;
-    for (i, (kind, icon)) in btns.into_iter().enumerate() {
+    for (i, &(kind, icon)) in btns.iter().enumerate() {
         let bx = w - B * (n - i) as f32 - AUX_HEADER_PAD;
         let by = (AUX_HEADER_H - B) / 2.0;
         let hov = mx >= bx && mx <= bx + B && my >= by && my <= by + B;
+        // 떠 있는 칸의 띄우기 단추는 켜진 채로 그린다 — 본창 머리의 같은 단추를 눌러 띄웠고, 다시 누르면 내려앉는다.
+        let floated = t.floating && kind == TermHeaderBtn::Dock;
+        if floated {
+            crate::round_rect(&mut t.gpu, bx, by, B, B, theme::radius_sm(), theme::with_alpha(theme::accent(), 0x2e));
+        }
         if hov {
             crate::round_rect(
                 &mut t.gpu,
@@ -159,7 +181,7 @@ fn draw_term_header_btns(t: &mut AuxTerminal, w: f32) {
                 theme::surface_hover(),
             );
         }
-        let lit = kind == TermHeaderBtn::Pin && t.pinned;
+        let lit = (kind == TermHeaderBtn::Pin && t.pinned) || floated;
         t.gpu.queue_icon(
             icon,
             bx + (B - ICON) / 2.0,
@@ -176,7 +198,10 @@ fn draw_term_header_btns(t: &mut AuxTerminal, w: f32) {
         let label = match kind {
             TermHeaderBtn::Pin if t.pinned => "항상 위 해제",
             TermHeaderBtn::Pin => "항상 위에 두기",
+            TermHeaderBtn::Dock if t.floating => "칸으로 되돌리기",
             TermHeaderBtn::Dock => "방 안으로 되돌리기",
+            TermHeaderBtn::Minimize => "접어 두기",
+            TermHeaderBtn::Close => "칸 닫기",
         };
         let rect = (bx, by, B, B);
         t.gpu.icon_tip(rect, crate::icon_tooltip::Tip::name(label));
@@ -336,13 +361,24 @@ impl App {
         near: Option<winit::dpi::PhysicalPosition<i32>>,
         want_cells: Option<(u16, u16)>,
         frame: Option<crate::auxwin::FrameRecord>,
+        floating: bool,
     ) -> Option<usize> {
         let title = pane_id.clone();
         let wants_focus = !crate::background_launch();
+        // 떠 있는 칸은 맥에서만 — 자식 창 접착이 AppKit 의 것이다. 다른 OS 는 옛 별도 창으로 연다.
+        let floating = floating && cfg!(target_os = "macos") && self.window.is_some();
         let mut attrs = WindowAttributes::default()
             .with_title(title.clone())
             .with_theme(Some(theme::window_theme()))
             .with_active(wants_focus);
+        let frame = if floating {
+            frame.map(|f| self.floating_frame_inside(f)).or_else(|| self.floating_default_frame())
+        } else {
+            frame
+        };
+        if floating {
+            attrs = Self::floating_attributes(attrs);
+        }
         match &frame {
             Some(f) => {
                 attrs = attrs
@@ -383,7 +419,7 @@ impl App {
         // 그리드에서 쓰던 칸수를 그대로 담을 크기로 창을 다시 잰다. 고정 크기면
         // 넓게 쓰던 pane 이 꺼내는 순간 좁아져 오른쪽·아래가 잘린다. gpu 를 만든
         // 뒤라야 이 창의 셀 크기를 알고, 그래야 칸수→px 환산이 맞는다.
-        if frame.is_none() {
+        if frame.is_none() && !floating {
             if let Some((wc, hc)) = want_cells {
                 let (cw, ch) = (gpu.cell_w, gpu.cell_h);
                 if cw > 0.0 && ch > 0.0 {
@@ -427,9 +463,16 @@ impl App {
             header_hits: Vec::new(),
             close_hits: Vec::new(),
             capture_at: None,
+            floating,
+            minimized: false,
+            shown: false,
+            dock: None,
             window,
         });
         let idx = self.aux.terminals.len() - 1;
+        if floating {
+            self.show_floating(idx);
+        }
         eprintln!(
             "[auxterm] opened window #{idx} for {pane_id} 요청칸={want_cells:?} 창={:?}",
             self.aux.terminals[idx].logical_size()
@@ -606,7 +649,9 @@ impl App {
         let anim_ms = self.version_anim_start.elapsed().as_millis() as u64;
         let cursor_thickness = self.cursor_thickness;
         let rounded = self.terminal_prefs.cursor_rounded;
+        let floating = self.aux.terminals.get(idx).is_some_and(|t| t.floating);
         let label = match &student {
+            _ if floating => self.floating_label(&pane_id),
             Some(name) => format!("{name} · {pane_id} · {}번 방", home + 1),
             None => format!("{pane_id} · {}번 방", home + 1),
         };
@@ -967,6 +1012,10 @@ impl App {
                     t.apply_glass(self.window_glass, f);
                     t.redraw();
                 }
+                // 떠 있는 칸은 본창의 한 칸이다 — 그 칸을 눌러도 본창이 꺼진 창처럼 흐려지지 않는다.
+                if self.aux.terminals.get(idx).is_some_and(|t| t.floating) {
+                    self.refresh_main_glass(f || self.window_focused);
+                }
             }
             WindowEvent::CursorMoved { position, .. } => {
                 if let Some(t) = self.aux.terminals.get_mut(idx) {
@@ -995,8 +1044,8 @@ impl App {
                 button: MouseButton::Left,
                 ..
             } => {
-                if !self.aux_tab_click(idx) {
-                    self.aux_header_click(idx);
+                if !self.aux_tab_click(idx) && !self.aux_header_click(idx) {
+                    self.drag_floating_header(idx);
                 }
             }
             WindowEvent::MouseWheel { delta, .. } => self.aux_terminal_wheel(idx, delta),
@@ -1062,6 +1111,15 @@ impl App {
         match hit {
             Some(TermHeaderBtn::Dock) => {
                 self.dock_pane_terminal(idx);
+                true
+            }
+            Some(TermHeaderBtn::Minimize) => {
+                self.minimize_floating(idx);
+                true
+            }
+            Some(TermHeaderBtn::Close) => {
+                let pane = self.aux.terminals[idx].pane_id.clone();
+                self.confirm_or_close_pane(&pane);
                 true
             }
             Some(TermHeaderBtn::Pin) => {
@@ -1337,8 +1395,8 @@ impl App {
         };
         match route {
             Route::Markdown => self.popout_pane_tab(&outer, tab_idx, event_loop),
-            Route::TerminalTab => self.undock_pane_tab(&outer, tab_idx, event_loop, None),
-            Route::Pane => self.undock_pane_terminal(&outer, event_loop, None),
+            Route::TerminalTab => self.undock_pane_tab(&outer, tab_idx, event_loop, None, true),
+            Route::Pane => self.undock_pane_terminal(&outer, event_loop, None, true),
             Route::Screen => self.pop_out_screen(&outer, tab_idx, event_loop),
             Route::Skip => {}
         }
@@ -1358,6 +1416,7 @@ impl App {
         idx: usize,
         event_loop: &ActiveEventLoop,
         near: Option<winit::dpi::PhysicalPosition<i32>>,
+        floating: bool,
     ) {
         if self.tmux.is_some() {
             return;
@@ -1382,7 +1441,7 @@ impl App {
         };
         let Some(tab_pid) = promote else {
             // 단일탭·첫 탭·PTY 없는 탭 — pane undock 그대로.
-            self.undock_pane_terminal(pane_id, event_loop, near);
+            self.undock_pane_terminal(pane_id, event_loop, near, floating);
             return;
         };
         let home_window = self.window_of_pane(pane_id).unwrap_or(self.active_window);
@@ -1419,12 +1478,18 @@ impl App {
         if let Some(w) = &self.window {
             w.request_redraw();
         }
-        if self
-            .spawn_aux_terminal(tab_pid.clone(), home_window, event_loop, near, want_cells, None)
-            .is_none()
-        {
+        match self.spawn_aux_terminal(tab_pid.clone(), home_window, event_loop, near, want_cells, None, floating) {
+            // 탭에서 꺼낸 칸은 트리 자리가 없었다 — 되돌리면 떠나온 칸 오른쪽에 선다.
+            Some(idx) => {
+                self.aux.terminals[idx].dock = Some(kasa_pty::DockSpot {
+                    anchor: vec![pane_id.to_string()],
+                    dir: kasa_pty::SplitDir::Horizontal,
+                    before: false,
+                    ratio: 0.5,
+                });
+            }
             // 창을 못 만들었다 — 승격한 pane 을 잃지 않게 지금 방에 접붙인다.
-            self.graft_pane_into_room(&tab_pid, self.active_window);
+            None => self.graft_pane_into_room(&tab_pid, self.active_window),
         }
     }
 
@@ -1437,6 +1502,7 @@ impl App {
         pane_id: &str,
         event_loop: &ActiveEventLoop,
         near: Option<winit::dpi::PhysicalPosition<i32>>,
+        floating: bool,
     ) {
         // 이미 별도창이면 포커스만.
         if let Some(i) = self.aux_terminal_index(pane_id) {
@@ -1458,8 +1524,9 @@ impl App {
         if !leaves.iter().any(|l| l == pane_id) {
             return;
         }
-        // 지금 이 pane 이 차지한 칸수 — leaf 를 빼기 전에.
+        // 지금 이 pane 이 차지한 칸수와 트리 자리 — leaf 를 빼기 전에.
         let want_cells = self.pane_cells(pane_id);
+        let dock = self.pty_layout.as_ref().and_then(|tree| tree.dock_spot(pane_id));
         if self.zoomed_pane.as_deref() == Some(pane_id) {
             self.zoomed_pane = None;
         }
@@ -1502,12 +1569,10 @@ impl App {
         if let Some(w) = &self.window {
             w.request_redraw();
         }
-        if self
-            .spawn_aux_terminal(pane_id.to_string(), home_window, event_loop, near, want_cells, None)
-            .is_none()
-        {
+        match self.spawn_aux_terminal(pane_id.to_string(), home_window, event_loop, near, want_cells, None, floating) {
+            Some(idx) => self.aux.terminals[idx].dock = dock,
             // 창을 못 만들었다 — 방금 뺀 pane 을 되꽂아 잃지 않는다.
-            self.graft_pane_into_room(pane_id, self.active_window);
+            None => self.graft_pane_into_room(pane_id, self.active_window),
         }
     }
 
@@ -1558,12 +1623,13 @@ impl App {
 
     /// 세션 복원이 줄 세운 별도창 pane 을 연다(flush_aux_opens 에서). 창을 못 만들면
     /// 떠나온 방 트리에 접붙여 pane 을 잃지 않는다. 저장된 틀은 지금 붙은 모니터로
-    /// 검증하고, 밖이면 기본 자리로 연다.
+    /// 검증하고, 밖이면 기본 자리로 연다. `floating` 은 떠 있는 칸이었으면 접어 두었는지다.
     pub(crate) fn open_restored_aux_terminal(
         &mut self,
         pane_id: String,
         home_window: usize,
         frame: Option<crate::auxwin::FrameRecord>,
+        floating: Option<bool>,
         event_loop: &ActiveEventLoop,
     ) {
         if !self.pty.contains_key(&pane_id) || self.aux_terminal_index(&pane_id).is_some() {
@@ -1577,11 +1643,13 @@ impl App {
             }
             ok
         });
-        if self
-            .spawn_aux_terminal(pane_id.clone(), home, event_loop, None, None, frame)
-            .is_none()
-        {
-            self.graft_pane_into_room(&pane_id, home);
+        match self.spawn_aux_terminal(pane_id.clone(), home, event_loop, None, None, frame, floating.is_some()) {
+            Some(idx) => {
+                if floating == Some(true) {
+                    self.minimize_floating(idx);
+                }
+            }
+            None => self.graft_pane_into_room(&pane_id, home),
         }
     }
 
@@ -1592,6 +1660,8 @@ impl App {
         let Some(t) = self.aux.terminals.get(idx) else { return };
         let pane_id = t.pane_id.clone();
         let home = t.home_window;
+        let dock = t.dock.clone();
+        self.hide_floating(idx);
         self.media_preview.close_owner(self.aux.terminals[idx].window.id());
         self.aux.terminals.remove(idx);
         // 셸이 이미 종료돼 세션이 사라졌으면 되돌릴 게 없다.
@@ -1610,7 +1680,12 @@ impl App {
             .unwrap_or(false);
         if !in_tree {
             let active = self.ws.lock().unwrap().active_pane.clone();
-            let inserted = match (active, self.pty_layout.as_mut()) {
+            // 떠오르기 전 자리가 남아 있으면 그 자리로, 없으면 활성 칸 오른쪽에.
+            let back = match (dock.as_ref(), self.pty_layout.as_mut()) {
+                (Some(spot), Some(tree)) => tree.dock_beside(spot, pane_id.clone()),
+                _ => false,
+            };
+            let inserted = back || match (active, self.pty_layout.as_mut()) {
                 (Some(active), Some(tree)) => {
                     tree.split_leaf(&active, kasa_pty::SplitDir::Horizontal, pane_id.clone())
                 }
@@ -1644,15 +1719,21 @@ impl App {
         if self.aux.terminals.is_empty() {
             return;
         }
-        let ws = self.ws.lock().unwrap();
-        self.aux.terminals.retain(|t| {
-            let alive = self.pty.contains_key(&t.pane_id) || ws.panes.contains_key(&t.pane_id);
-            if !alive {
-                self.media_preview.close_owner(t.window.id());
-                eprintln!("[auxterm] {} 사라짐 — 별도창 닫음", t.pane_id);
-            }
-            alive
-        });
+        let dead: Vec<usize> = {
+            let ws = self.ws.lock().unwrap();
+            (0..self.aux.terminals.len())
+                .filter(|&i| {
+                    let id = &self.aux.terminals[i].pane_id;
+                    !self.pty.contains_key(id) && !ws.panes.contains_key(id)
+                })
+                .collect()
+        };
+        for idx in dead.into_iter().rev() {
+            self.hide_floating(idx);
+            let t = self.aux.terminals.remove(idx);
+            self.media_preview.close_owner(t.window.id());
+            eprintln!("[auxterm] {} 사라짐 — 별도창 닫음", t.pane_id);
+        }
     }
 }
 

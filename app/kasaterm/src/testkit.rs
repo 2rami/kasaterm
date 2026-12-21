@@ -9679,6 +9679,18 @@ fn auto_undock_dock_slot() -> &'static std::sync::Mutex<Option<(Instant, String)
     AUTO_UNDOCK_DOCK.get_or_init(|| std::sync::Mutex::new(None))
 }
 
+/// `_FOLD_MS` 예약 — (때, pane, 펼칠 차례인가).
+fn auto_undock_fold_slot() -> &'static std::sync::Mutex<Option<(Instant, String, bool)>> {
+    static SLOT: std::sync::OnceLock<std::sync::Mutex<Option<(Instant, String, bool)>>> = std::sync::OnceLock::new();
+    SLOT.get_or_init(|| std::sync::Mutex::new(None))
+}
+
+/// 띄우기 전 배치 — 되돌린 뒤 같은 자리로 왔는지 견준다.
+fn auto_undock_rects() -> &'static std::sync::Mutex<Option<Vec<(String, u16, u16, u16, u16)>>> {
+    static RECTS: std::sync::OnceLock<std::sync::Mutex<Option<Vec<(String, u16, u16, u16, u16)>>>> = std::sync::OnceLock::new();
+    RECTS.get_or_init(|| std::sync::Mutex::new(None))
+}
+
 /// 캡처가 걸린 창이 그 PNG 를 뽑을 때까지 펌프를 붙들어 두는 기한.
 static AUTO_UNDOCK_CAP_UNTIL: std::sync::Mutex<Option<Instant>> = std::sync::Mutex::new(None);
 
@@ -9720,6 +9732,9 @@ impl App {
             return;
         };
         let before = self.aux.terminals.len();
+        let rects_before = self.pty_layout.as_ref().map(|t| t.leaf_rects(1000, 1000));
+        *auto_undock_rects().lock().unwrap() = rects_before.clone();
+        eprintln!("[autoundock] 띄우기 전 배치={rects_before:?}");
         // `_TAB=<idx>` 면 그 탭만 꺼낸다 — 「셸+셸 두 탭짜리 pane 에서 둘째 탭만
         // 나가나」는 이 길로만 보인다. 없으면 진입점 그대로(활성 탭 종류로 분기).
         match std::env::var("KASATERM_AUTOUNDOCK_TAB")
@@ -9728,7 +9743,7 @@ impl App {
         {
             Some(tab) => {
                 eprintln!("[autoundock] undock tab {tab} of {pid}");
-                self.undock_pane_tab(&pid, tab, event_loop, None);
+                self.undock_pane_tab(&pid, tab, event_loop, None, true);
             }
             None => {
                 eprintln!("[autoundock] undock pane {pid}");
@@ -9759,6 +9774,13 @@ impl App {
         );
         // `_DOCK_MS=<ms>` 면 그만큼 뒤에 되돌린다 — 창 수만 세면 「돌아왔다」와
         // 「돌아왔는데 남이 됐다」가 똑같아 보이므로 되돌린 뒤 상태도 찍는다.
+        if let Some(ms) = std::env::var("KASATERM_AUTOUNDOCK_FOLD_MS")
+            .ok()
+            .and_then(|s| s.parse::<u64>().ok())
+        {
+            *auto_undock_fold_slot().lock().unwrap() =
+                Some((Instant::now() + std::time::Duration::from_millis(ms), undocked.clone(), false));
+        }
         if let Some(ms) = std::env::var("KASATERM_AUTOUNDOCK_DOCK_MS")
             .ok()
             .and_then(|s| s.parse::<u64>().ok())
@@ -9766,6 +9788,37 @@ impl App {
             *auto_undock_dock_slot().lock().unwrap() =
                 Some((Instant::now() + std::time::Duration::from_millis(ms), undocked));
         }
+    }
+
+    /// `_FOLD_MS` 뒤에 떠 있는 칸을 접고, 그만큼 더 뒤에 알약을 눌러 펼친다 — 접힌 알약 자리를 숫자로 남긴다.
+    pub(crate) fn run_pending_autoundock_fold(&mut self) {
+        let due = {
+            let mut slot = auto_undock_fold_slot().lock().unwrap();
+            match slot.as_ref() {
+                Some((at, pid, unfold)) if Instant::now() >= *at => {
+                    let step = (pid.clone(), *unfold);
+                    *slot = (!unfold).then(|| (Instant::now() + std::time::Duration::from_millis(3000), pid.clone(), true));
+                    Some(step)
+                }
+                _ => None,
+            }
+        };
+        let Some((pid, unfold)) = due else { return };
+        let Some(idx) = self.aux_terminal_index(&pid) else { return };
+        if !unfold {
+            self.minimize_floating(idx);
+            eprintln!("[autoundock] fold {pid} → 접힘={} 보임={}", self.aux.terminals[idx].minimized, self.aux.terminals[idx].window.is_visible().unwrap_or(true));
+            return;
+        }
+        let hits = self.aux.capsule_hits.clone();
+        eprintln!("[autoundock] 알약={hits:?}");
+        let Some((_, (x, y, w, h))) = hits.iter().find(|(p, _)| *p == pid).cloned() else {
+            eprintln!("[autoundock] FAIL — {pid} 알약이 안 그려졌다");
+            return;
+        };
+        let clicked = self.floating_capsule_click(x + w / 2.0, y + h / 2.0);
+        let t = &self.aux.terminals[idx];
+        eprintln!("[autoundock] unfold {pid} 누름={clicked} → 접힘={} 보임={}", t.minimized, t.window.is_visible().unwrap_or(false));
     }
 
     pub(crate) fn run_pending_autoundock_dock(&mut self) {
@@ -9802,6 +9855,8 @@ impl App {
             );
         }
         self.dock_pane_terminal(idx);
+        let back = self.pty_layout.as_ref().map(|t| t.leaf_rects(1000, 1000));
+        eprintln!("[autoundock] 되돌린 배치={back:?} 제자리={}", back == *auto_undock_rects().lock().unwrap());
         let in_tree = self
             .pty_layout
             .as_ref()

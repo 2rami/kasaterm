@@ -38,7 +38,7 @@ fn pane_action_tip(action: ActionKind, alternate: bool) -> Option<Tip> {
         ActionKind::ToggleHeader => Tip::name(if alternate { "칸 머리 숨기기" } else { "칸 머리 보이기" }),
         ActionKind::ToggleZoom => Tip::name(if alternate { "크게 보기 해제" } else { "크게 보기" }),
         ActionKind::RefreshRenderer => Tip::shortcut("화면 새로고침", Shortcut::RefreshRenderer),
-        ActionKind::Undock => Tip::name("별도 창으로"),
+        ActionKind::Undock => Tip::name(if cfg!(target_os = "macos") { "칸 띄우기" } else { "별도 창으로" }),
         ActionKind::Close => Tip::name("칸 닫기"),
         ActionKind::HandleMenu => Tip::name("칸 메뉴"),
         ActionKind::MdPopout => Tip::name("새 창"),
@@ -2296,6 +2296,9 @@ impl App {
             })
             .collect();
         let mut mirror_badge_hits = Vec::new();
+        let floating_capsules = self.floating_capsules();
+        let capsule_area = self.pane_area().bounds();
+        let mut capsule_hits = Vec::new();
         crate::turn_probe::frame_mark(1);
         if let Some(g) = self.gpu.as_mut() {
             g.clear_chrome();
@@ -4648,6 +4651,9 @@ impl App {
             let mut restore_retry = None;
             let mut restore_toast = None;
             g.begin_layer(crate::layer::Layer::Card as u8);
+            if !floating_capsules.is_empty() {
+                capsule_hits = crate::auxterm::paint_capsules(g, &floating_capsules, capsule_area, self.cursor_px);
+            }
             // 모서리 카드 — 아래에서 위로 복원 진행 · 올리기 · 새 판. 자리가 모자라면 `layer::stack_cards` 가 접거나 미룬다.
             let card_win_w = win_px.0 / scale;
             // 남은 것을 **하나씩** 세운다 — 전엔 첫 줄 하나뿐이라 무엇이 남았는지 몰랐다.
@@ -4980,6 +4986,7 @@ impl App {
             crate::turn_probe::frame_mark(3);
             crate::turn_probe::frame_end();
         }
+        self.aux.capsule_hits = capsule_hits;
         self.weather_take_spots(weather_spots);
         let settings_scrolled = settings_paint.and_then(|output| self.with_onboarding_panel(|app| app.finish_native_settings_paint(output))).unwrap_or(false);
         if let Some(p) = self.account_switch_confirm.as_mut() {

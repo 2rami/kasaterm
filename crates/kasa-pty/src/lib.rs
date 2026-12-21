@@ -25,7 +25,7 @@ pub use crossbeam_channel::Receiver as ScreenReceiver;
 pub use std::sync::mpsc::Receiver as TapReceiver;
 pub use host::{set_clipboard_read_policy, set_host_policy, ClipboardRead, ClipboardSink, HostPolicy};
 pub use kitty::{cell_pixels, set_cell_pixels};
-pub use layout::{bento, bento_shape, fleet, fleet_capacity, Bento, Divider, PtyLayout, SplitDir};
+pub use layout::{bento, bento_shape, fleet, fleet_capacity, Bento, Divider, DockSpot, PtyLayout, SplitDir};
 pub use procinfo::{
     bundled_conpty_loaded, pid_alive, proc_brief, process_argv, process_cmdline, process_env_var, process_env_vars,
     runs_on_tty, terminate_pid, wait_exit, ProcBrief,

@@ -25,8 +25,8 @@ impl App {
                 let ids = self.window_leaves(self.active_window);
                 if ids.len() >= 4 {
                     self.stash_pane(&ids[ids.len() - 1]);
-                    self.undock_pane_terminal(&ids[ids.len() - 2], event_loop, None);
-                    self.undock_pane_terminal(&ids[ids.len() - 3], event_loop, None);
+                    self.undock_pane_terminal(&ids[ids.len() - 2], event_loop, None, false);
+                    self.undock_pane_terminal(&ids[ids.len() - 3], event_loop, None, false);
                 }
             }
             self.sidebar_visible = true;

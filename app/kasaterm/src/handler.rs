@@ -5877,6 +5877,10 @@ impl ApplicationHandler<UserEvent> for App {
                         window.request_redraw();
                         return;
                     }
+                    // 접힌 칸 알약은 칸 자리 위에 떠 있다 — 그 아래 칸·가름선보다 먼저 받는다.
+                    if self.floating_capsule_click(cx, cy) {
+                        return;
+                    }
                     // Split-seam drag wins over the tab/header hits below.
                     // The hover cursor already flips to a resize arrow through
                     // this same `divider_at_px`, so a press on the seam MUST
@@ -7349,6 +7353,7 @@ impl ApplicationHandler<UserEvent> for App {
         self.reap_dead_panes(event_loop);
         // 셸이 끝난 별도창 pane 은 트리에 없어 위 청소가 못 본다 — 창을 따로 걷는다.
         self.reap_dead_aux_terminals();
+        self.sync_floating_terminals();
         // Refresh per-pane busy state (Claude's working spinner → header bar +
         // completion toast). Self-throttled, so this is cheap per loop turn.
         self.refresh_pane_activity();
@@ -7493,6 +7498,7 @@ impl ApplicationHandler<UserEvent> for App {
         self.run_pending_automdscript(event_loop);
         self.run_pending_autoauxdocs(event_loop);
         self.run_pending_autoundock(event_loop);
+        self.run_pending_autoundock_fold();
         self.run_pending_autoundock_dock();
         self.run_pending_autoremotecolor();
         self.run_pending_screen_view_test(event_loop);
