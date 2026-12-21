@@ -109,7 +109,7 @@
   `kasa-socket::cli`(`kasaterm-cli` 본체 — 바이너리와 `kasa tui` 멀티콜이 부른다)
 - `kasa-host` — 창 없는 카사텀(설계·소켓 계약 `docs/kasa-host.md`). `lib.rs`(세션 표·메서드) · `server.rs`(유닉스 소켓) ·
   `keys.rs`(키 이름 → 바이트)
-- `pty_holder.rs` — 실험(기본 꺼짐, 설정 `pty_holder`): 로컬 칸의 PTY 를 앱 밖 프로세스(같은 실행 파일 `--pty-holder`)가 쥔다.
+- `pty_holder.rs` — 기본 켜짐(검증 실행·시험은 꺼짐, `KASATERM_PTY_HOLDER`): 로컬 칸의 PTY 를 앱 밖 프로세스(같은 실행 파일 `--pty-holder`)가 쥔다.
   앱 쪽은 칸 띄우기(`start_local`)·재시작 복원(`reattach`)·저장(`saved_id`)·판 갈아타기(`current_holder`)·죽음 판정
   (`holder_lost`), `pty_holder/holder.rs` 는 쥐는 프로세스 본체(0600 제어 소켓·`kasa_http::spawn_term_ws_server`·`export`/
   `--take-over` fd 넘기기·`attach` 화면 스트림). 붙는 길은 제어 소켓 `attach` → `kasa_pty::PtySession::start_held_stream`

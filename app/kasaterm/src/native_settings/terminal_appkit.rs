@@ -202,9 +202,4 @@ fn shell(s: &Snapshot) -> Group {
             value: if known { String::new() } else { s.shell.clone() },
             placeholder: String::new(),
         })))
-        .row(Row::new(
-            "백그라운드 실행",
-            super::background_shell_hint(s.pty_holder.0, s.pty_holder.1),
-            Some(Control::Switch { on: s.pty_holder.0, toggle: SettingsAction::TogglePtyHolder }),
-        ))
 }

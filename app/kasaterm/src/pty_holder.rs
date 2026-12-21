@@ -21,27 +21,18 @@ pub(crate) fn build_id() -> String {
     format!("{}+{}", env!("CARGO_PKG_VERSION"), env!("KASATERM_GIT_REV"))
 }
 
-/// 설정 `pty_holder`(기본 false). 리그는 `KASATERM_PTY_HOLDER=1|0` 으로 덮는다.
-/// 켤 때 한 번만 읽는다 — 칸 shim 폴더를 부팅 때 이 값으로 고르므로(`pane_shims`), 도는 중에 바꾸면 쥐는 프로세스의
-/// 셸이 다시 켜면 지워질 pid 폴더를 쥐게 된다. 그래서 설정 스위치는 다시 켠 뒤부터 적용된다.
+/// 로컬 칸은 늘 쥐는 프로세스에 맡긴다. `KASATERM_PTY_HOLDER=1|0` 으로 덮는다.
+/// 검증 실행과 단위 시험은 기본으로 끈다 — 리그를 거둬도 쥐는 프로세스와 셸은 남으므로, 켜 두면 띄울 때마다 앱 밖
+/// 프로세스가 쌓인다. 쥐는 길을 보는 리그는 `=1` 로 켜고 그 PID 를 직접 거둔다(`docs/verify-app.md`).
 pub(crate) fn enabled() -> bool {
-    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| {
-        if !cfg!(any(unix, windows)) {
-            return false;
-        }
-        match std::env::var("KASATERM_PTY_HOLDER").ok().as_deref() {
-            Some("1") => return true,
-            Some("0") => return false,
-            _ => {}
-        }
-        saved()
-    })
-}
-
-/// 설정 파일에 적힌 값. 스위치는 이걸 보여 주고 바꾼다 — 지금 실행에 적용된 값은 `enabled`.
-pub(crate) fn saved() -> bool {
-    crate::socket::read_settings().get("pty_holder").and_then(serde_json::Value::as_bool) == Some(true)
+    if !cfg!(any(unix, windows)) || cfg!(test) {
+        return false;
+    }
+    match std::env::var("KASATERM_PTY_HOLDER").ok().as_deref() {
+        Some("1") => true,
+        Some("0") => false,
+        _ => !crate::verification_run(),
+    }
 }
 
 /// 이 실행이 쥐는 프로세스로 불렸으면 끝까지 돌고 true. 로그·설정·셰임을 건드리기 전에 부른다.

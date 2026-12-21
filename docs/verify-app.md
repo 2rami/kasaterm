@@ -94,7 +94,8 @@ APP=$!                     # 거둘 때는 이 PID 만: kill $APP
     「Windows 보안」 창을 한 번 띄울 수 있다. 로그의 포트가 8765 면 그 리그를 바로 거둔다.
 - **색을 검증한다면 `NO_COLOR` 를 먼저 걷어내라.** claude code 의 셸 도구는 이 변수를 켜 두는데, 거기서 앱을 띄우면 앱을 거쳐 **pane 의 셸까지** 물려간다. 그러면 셸이 스스로 색을 끄고(PowerShell 7 은 `$PSStyle.OutputRendering` 이 `PlainText` 로 내려간다) 화면이 죄다 흑백으로 나온다 — 렌더러는 멀쩡한데 없는 버그를 쫓게 된다(2026-08-31 실제로 한 번 속았다). 의심되면 pane 안에서 `$PSStyle.OutputRendering` 과 `$env:NO_COLOR` 를 찍어 봐라: `Host` 와 빈 값이면 정상이다. claude 마커(`CLAUDE_MARKER_ENV`)와 달리 앱이 지워 주지 않는다 — 사용자가 일부러 켰을 수도 있는 값이라 터미널이 함부로 뺏으면 안 된다.
 
-- **PTY 쥐는 프로세스 실험(`KASATERM_PTY_HOLDER=1`)은 앱 밖에 프로세스를 하나 더 띄운다**([pty-holder.md](pty-holder.md)).
+- **PTY 쥐는 프로세스는 사용자 앱에선 늘 켜져 있지만 검증 실행에선 기본이 꺼짐이다.** `KASATERM_PTY_HOLDER=1` 로 켠 리그는
+  앱 밖에 프로세스를 하나 더 띄운다([pty-holder.md](pty-holder.md)).
   앱을 거둬도 그 프로세스와 셸은 남는다. 리그 폴더의 `pty-holder.pid` 에 적힌 PID 가 명령줄에 `--pty-holder` 와 리그 폴더를
   함께 가진 것을 확인한 뒤 그 PID 하나만 끈다. 셸이 없으면 1분 뒤 스스로 끝난다. Windows 는 그 프로세스가 리그 폴더의
   `holder\<판>\kasaterm.exe` 복사본으로 돌고, 판 갈아타기 뒤엔 옛 판이 자기 셸이 끝날 때까지 남는다(`list` 의 `holder_pid`). 판 갈아타기는 리비전이 다른 두 실행 파일을
