@@ -88,10 +88,21 @@ impl Icon {
     /// AppKit 이 쓰는 그림 — Dock 아이콘과 맥 새 판 알림이 같은 그림을 쓴다.
     #[cfg(target_os = "macos")]
     pub(crate) fn ns_image(self, accent: [u8; 4]) -> Option<objc2::rc::Retained<objc2_app_kit::NSImage>> {
-        use objc2::AnyThread;
-        let mut png = std::io::Cursor::new(Vec::new());
-        self.pixels(accent).write_to(&mut png, image::ImageFormat::Png).ok()?;
-        objc2_app_kit::NSImage::initWithData(objc2_app_kit::NSImage::alloc(), &objc2_foundation::NSData::with_bytes(png.get_ref()))
+        ns_image_from(&self.pixels(accent))
+    }
+
+    /// Dock 은 실행 중에 받은 그림을 칸 끝까지 그린다. 번들 아이콘은 macOS 격자(1024 중 824)로 줄여 그려지므로
+    /// 같은 여백을 둬야 바꾼 아이콘이 다른 앱보다 커 보이지 않는다.
+    #[cfg(target_os = "macos")]
+    fn dock_pixels(self, accent: [u8; 4]) -> image::RgbaImage {
+        let art = self.pixels(accent);
+        let side = art.width();
+        let body = side * 824 / 1024;
+        let art = image::imageops::resize(&art, body, body, image::imageops::FilterType::Lanczos3);
+        let mut canvas = image::RgbaImage::new(side, side);
+        let inset = i64::from((side - body) / 2);
+        image::imageops::overlay(&mut canvas, &art, inset, inset);
+        canvas
     }
 
     /// 이 아이콘을 `(x, y)` 에 `size` 정사각으로 — 강조색 아이콘은 지금 강조색으로 다시 굽는다.
@@ -159,6 +170,14 @@ impl Icon {
         }
         icon
     }
+}
+
+#[cfg(target_os = "macos")]
+fn ns_image_from(pixels: &image::RgbaImage) -> Option<objc2::rc::Retained<objc2_app_kit::NSImage>> {
+    use objc2::AnyThread;
+    let mut png = std::io::Cursor::new(Vec::new());
+    pixels.write_to(&mut png, image::ImageFormat::Png).ok()?;
+    objc2_app_kit::NSImage::initWithData(objc2_app_kit::NSImage::alloc(), &objc2_foundation::NSData::with_bytes(png.get_ref()))
 }
 
 /// 강조색 그림은 한 가지 파랑으로 진하고 옅은 칠을 나눠 그렸다. 회색을 물들이면 그 칠 구조가 뭉개지므로
@@ -350,7 +369,7 @@ impl App {
             let native_icon = if icon == Icon::Original {
                 None
             } else {
-                let Some(native) = icon.ns_image(accent) else { return };
+                let Some(native) = ns_image_from(&icon.dock_pixels(accent)) else { return };
                 Some(native)
             };
             // NSApplication owns the running Dock icon without altering signed resources.
@@ -393,6 +412,19 @@ mod tests {
         let hidden = State::read(&json!({"show_window_on_launch": false, "app_icon": "monochrome"}));
         assert!(!hidden.show_window);
         assert_eq!(hidden.icon, Icon::Monochrome);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn dock_icon_keeps_the_macos_grid_margin() {
+        let dock = Icon::Snow.dock_pixels([0; 4]);
+        assert_eq!(dock.dimensions(), (512, 512));
+        let (x, y, w, h) = (0..dock.width())
+            .flat_map(|x| (0..dock.height()).map(move |y| (x, y)))
+            .filter(|&(x, y)| dock.get_pixel(x, y)[3] > 0)
+            .fold((u32::MAX, u32::MAX, 0, 0), |(x0, y0, x1, y1), (x, y)| (x0.min(x), y0.min(y), x1.max(x), y1.max(y)));
+        assert!((49..=51).contains(&x) && (49..=51).contains(&y), "inset {x},{y}");
+        assert!((460..=462).contains(&w) && (460..=462).contains(&h), "far edge {w},{h}");
     }
 
     #[test]
