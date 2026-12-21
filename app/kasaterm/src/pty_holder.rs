@@ -22,15 +22,25 @@ pub(crate) fn build_id() -> String {
 }
 
 /// 설정 `pty_holder`(기본 false). 리그는 `KASATERM_PTY_HOLDER=1|0` 으로 덮는다.
+/// 켤 때 한 번만 읽는다 — 칸 shim 폴더를 부팅 때 이 값으로 고르므로(`pane_shims`), 도는 중에 바꾸면 쥐는 프로세스의
+/// 셸이 다시 켜면 지워질 pid 폴더를 쥐게 된다. 그래서 설정 스위치는 다시 켠 뒤부터 적용된다.
 pub(crate) fn enabled() -> bool {
-    if !cfg!(any(unix, windows)) {
-        return false;
-    }
-    match std::env::var("KASATERM_PTY_HOLDER").ok().as_deref() {
-        Some("1") => return true,
-        Some("0") => return false,
-        _ => {}
-    }
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| {
+        if !cfg!(any(unix, windows)) {
+            return false;
+        }
+        match std::env::var("KASATERM_PTY_HOLDER").ok().as_deref() {
+            Some("1") => return true,
+            Some("0") => return false,
+            _ => {}
+        }
+        saved()
+    })
+}
+
+/// 설정 파일에 적힌 값. 스위치는 이걸 보여 주고 바꾼다 — 지금 실행에 적용된 값은 `enabled`.
+pub(crate) fn saved() -> bool {
     crate::socket::read_settings().get("pty_holder").and_then(serde_json::Value::as_bool) == Some(true)
 }
 

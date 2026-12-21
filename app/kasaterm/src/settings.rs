@@ -1464,6 +1464,15 @@ impl App {
                 self.apply_effective_scale();
                 self.set_toast("배율 100% · 글꼴 기본값".to_string());
             }
+            SettingsAction::TogglePtyHolder => {
+                self.set_pty_holder = !self.set_pty_holder;
+                socket::write_setting("pty_holder", serde_json::Value::Bool(self.set_pty_holder));
+                self.set_toast(if self.set_pty_holder == crate::pty_holder::enabled() {
+                    "지금 실행과 같은 설정으로 돌아왔어요".to_string()
+                } else {
+                    "앱을 다시 켜면 새로 여는 칸부터 적용돼요".to_string()
+                });
+            }
             SettingsAction::ToggleClaudePersona => {
                 self.set_claude_persona = !self.set_claude_persona;
                 self.settings_save();

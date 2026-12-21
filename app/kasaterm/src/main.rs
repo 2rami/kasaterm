@@ -5024,6 +5024,7 @@ pub(crate) enum SettingsAction {
     /// 계정 차례를 한 칸 옮긴다(음수가 위). 자동 전환과 새 작업이 이 차례로 계정을 고른다.
     MoveAccount(AccountProvider, String, i8),
     ToggleClaudePersona,
+    TogglePtyHolder,
     WindowTransparency(u8),
     WindowBlur(u8),
     WindowBrightness(u8),
@@ -6059,6 +6060,8 @@ struct App {
     set_status_h: f32,
     /// 새 claude 에 캐릭터 말투를 넣을지 — shim 이 읽는다.
     set_claude_persona: bool,
+    /// 설정 파일의 `pty_holder`. 적용은 다시 켠 뒤라 `pty_holder::enabled` 와 다를 수 있다.
+    set_pty_holder: bool,
     /// 팔레트 hex 편집 버퍼 — 포커스된 칸 하나가 쓴다. custom_theme 에는
     /// 완성된(파싱되는) 값만 나가므로, 타이핑 중의 반쪽 값은 여기서만 산다.
     set_palette_edit: String,
@@ -6639,6 +6642,7 @@ impl App {
             set_wheel_pixel_gain: socket::read_wheel_pixel_gain(),
             set_status_h: socket::read_status_h(),
             set_claude_persona: socket::read_claude_persona(),
+            set_pty_holder: pty_holder::saved(),
             set_palette_edit: String::new(),
             set_picker_hsv: (0.0, 0.0, 0.0),
             set_claude_accounts: socket::read_claude_accounts(),

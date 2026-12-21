@@ -524,7 +524,10 @@ impl Form {
     fn rebuild(&mut self) {
         let mtm = MainThreadMarker::from(&*self.scroll);
         // 같은 쪽을 다시 세울 때만 보던 자리를 지킨다. 처음엔 시스템이 제목줄 아래로 띄운 자리(음수 원점)를 그대로 둔다.
-        let origin = self.scroll.documentView().filter(|_| !std::mem::take(&mut self.fresh)).map(|_| self.scroll.contentView().bounds().origin);
+        // `fresh` 는 늘 여기서 거둔다 — 문서가 아직 없는 첫 세움에서 남기면, 그 쪽의 다음 다시 세움(설명이 바뀌는 스위치)이
+        // 보던 자리를 버리고 맨 위로 튄다.
+        let fresh = std::mem::take(&mut self.fresh);
+        let origin = self.scroll.documentView().filter(|_| !fresh).map(|_| self.scroll.contentView().bounds().origin);
         self.bindings.clear();
         self.labels.clear();
         self.controls.clear();

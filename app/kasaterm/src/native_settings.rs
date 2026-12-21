@@ -1059,6 +1059,8 @@ pub(crate) struct Snapshot {
     pub(crate) statusbar_usage_fields: std::collections::HashMap<String, Vec<String>>,
     pub(crate) statusbar_separators: bool,
     pub(crate) claude_persona: bool,
+    /// (설정 파일 값, 지금 실행에 적용된 값)
+    pub(crate) pty_holder: (bool, bool),
     pub(crate) account_autoswitch: bool,
     pub(crate) account_autoswitch_pct: f32,
     pub(crate) accounts: Arc<Vec<AccountChoice>>,
@@ -1355,6 +1357,7 @@ impl App {
             statusbar_usage_fields: self.set_statusbar.usage_fields.clone(),
             statusbar_separators: self.set_statusbar.separators,
             claude_persona: self.set_claude_persona,
+            pty_holder: (self.set_pty_holder, crate::pty_holder::enabled()),
             account_autoswitch: self.set_account_autoswitch,
             account_autoswitch_pct: self.set_account_autoswitch_pct,
             accounts: cache.accounts.clone(),
@@ -4097,6 +4100,17 @@ fn paint_terminal_page(
     );
     *y += ROW_H;
     plain_hint(g, x, y, w, "셸 경로에는 실행 파일 하나만 적어요. 옵션은 칸에서 직접 붙여 주세요.");
+    let (saved, running) = s.pty_holder;
+    toggle_row_hint(g, s, hits, x, y, w, "앱을 꺼도 셸 살리기", background_shell_hint(saved, running), saved, SettingsAction::TogglePtyHolder);
+}
+
+/// 「앱을 꺼도 셸 살리기」 설명. 적용은 다시 켠 뒤라, 스위치와 지금 실행이 다르면 그걸 먼저 말한다.
+pub(super) fn background_shell_hint(saved: bool, running: bool) -> &'static str {
+    match (saved, running) {
+        (true, false) => "앱을 다시 켜면 켜져요. 그 뒤 새로 여는 칸부터 앱을 끄거나 업데이트해도 셸과 에이전트가 계속 돌아요.",
+        (false, true) => "앱을 다시 켜면 꺼져요. 지금 돌고 있는 셸은 그대로 살아 있고, 새로 여는 칸부터 앱과 함께 끝나요.",
+        _ => "앱을 끄거나 업데이트해도 셸과 에이전트가 따로 계속 돌아요. 맥을 다시 켜면 예전처럼 복원돼요. 실험 기능이에요.",
+    }
 }
 
 fn paint_window_panes(g: &mut gpu::GpuRenderer, s: &Snapshot, hits: &mut Vec<Hit>, x: f32, y: &mut f32, w: f32) {
