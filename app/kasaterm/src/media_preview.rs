@@ -7,6 +7,7 @@ use kasa_remote::media_stream::Stream;
 use winit::keyboard::PhysicalKey;
 
 mod probe;
+mod sheet;
 mod volume;
 use volume::Volume;
 type Point = (f32, f32);
@@ -49,6 +50,7 @@ enum Action {
     Quieter,
     Louder,
     Retry,
+    Fill,
 }
 
 /// 재생 한 벌 — 카드 안이든 큰 미리보기든 같은 것을 쥔다. 크게 보기는 이것을 그대로 옮겨 이어 튼다.
@@ -198,6 +200,13 @@ struct Preview {
     volume_track: Rect,
     dragging: bool,
     focus: usize,
+    /// 영상이 놓인 자리 — 누르면 재생·일시정지, 두 번 누르면 창 채우기.
+    stage: Rect,
+    stage_click: Option<Instant>,
+    /// Tab 으로 옮겨 다닐 때만 초점 테를 그린다 — 마우스로 쓰는 동안 닫기 단추에 테가 박혀 있었다.
+    focus_visible: bool,
+    /// 바깥(어둡게 덮은 자리)을 누른 채 — 거기서 떼면 닫는다.
+    outside: bool,
 }
 /// 카드 안에서 도는 재생. 한 번에 하나다.
 struct Inline {
@@ -469,6 +478,10 @@ impl State {
             volume_track: (0.0, 0.0, 0.0, 0.0),
             dragging: false,
             focus: 0,
+            stage: (0.0, 0.0, 0.0, 0.0),
+            stage_click: None,
+            focus_visible: false,
+            outside: false,
         });
     }
     /// 카드에서 크게 보기 — 도는 재생을 그대로 옮긴다(받은 구간·위치·소리 그대로).
@@ -487,6 +500,10 @@ impl State {
             volume_track: (0.0, 0.0, 0.0, 0.0),
             dragging: false,
             focus: 0,
+            stage: (0.0, 0.0, 0.0, 0.0),
+            stage_click: None,
+            focus_visible: false,
+            outside: false,
         });
     }
     /// 카드를 누름 — 그 카드가 돌고 있으면 재생·일시정지, 아니면 그 카드에서 새로 튼다(돌던 다른 카드는 거둔다).
@@ -581,6 +598,7 @@ impl State {
             Action::Toggle => p.session.toggle(),
             Action::Back => p.session.step(-5.0),
             Action::Forward => p.session.step(5.0),
+            Action::Fill => p.frame.toggle_fill(),
             Action::Mute | Action::Quieter | Action::Louder => {},
             Action::Close => {}
         }
@@ -699,9 +717,11 @@ impl State {
                             Key::Named(NamedKey::ArrowRight) => Some(Action::Forward),
                             Key::Named(NamedKey::ArrowDown) => Some(Action::Quieter),
                             Key::Named(NamedKey::ArrowUp) => Some(Action::Louder),
-                            Key::Named(NamedKey::Enter) => p.actions.get(p.focus).map(|(a, _)| *a),
+                            Key::Named(NamedKey::Enter) if p.focus_visible => p.actions.get(p.focus).map(|(a, _)| *a),
                             Key::Named(NamedKey::Tab) => {
-                                if !p.actions.is_empty() {
+                                if !p.focus_visible {
+                                    p.focus_visible = true;
+                                } else if !p.actions.is_empty() {
                                     p.focus = (p.focus
                                         + if modifiers.shift_key() {
                                             p.actions.len() - 1
@@ -713,6 +733,7 @@ impl State {
                                 None
                             }
                             Key::Character(k) if k == "m" => Some(Action::Mute),
+                            Key::Character(k) if k == "f" => Some(Action::Fill),
                             _ => None,
                         };
                         if action == Some(Action::Close) {
@@ -736,11 +757,17 @@ impl State {
                         if p.dragging {
                             p.seek_to(point);
                         }
+                        if action.is_none() && !p.dragging {
+                            action = p.press(point);
+                        }
                     } else {
                         if p.dragging {
                             p.seek_to(point);
                         }
                         p.dragging = false;
+                        if std::mem::take(&mut p.outside) && sheet::outside(&p.frame, point) {
+                            action = Some(Action::Close);
+                        }
                     }
                 }
                 WindowEvent::CursorMoved { .. } => {
@@ -880,174 +907,9 @@ impl State {
         Response::Pass
     }
     pub fn paint(&mut self, owner: WindowId, g: &mut gpu::GpuRenderer, size: Point, cursor: Point) {
-        let Some(p) = self.preview.as_mut().filter(|p| p.owner == owner) else {
-            self.retain_live(g);
-            self.observe(owner, g);
-            return;
-        };
-        let (w, h) = size;
-        let audio = p.session.asset.as_ref().is_some_and(|a| a.media.kind == "audio");
-        let outer = p.frame.layout(size, audio.then_some((640.0, 280.0)),
-            (360.0, if audio { 280.0 } else { 300.0 }));
-        g.rect(0.0, 0.0, w, h, theme::with_alpha(theme::bg(), 120));
-        crate::native_controls::panel(g, outer, theme::surface());
-        let x = outer.0 + 16.0;
-        let right = (outer.0 + outer.2 - 16.0).max(x);
-        let mut y = outer.1 + 16.0;
-        p.actions.clear();
-        let close = crate::native_controls::icon_button(
-            g,
-            ((right - 32.0).max(x), y, 32.0, 32.0),
-            cursor,
-            "x",
-            Default::default(),
-        );
-        g.icon_tip(close, crate::icon_tooltip::Tip::shortcut("미리보기 닫기", crate::shortcuts::Shortcut::Named(crate::shortcuts::Shortcut::ESCAPE)));
-        p.actions.push((Action::Close, close));
-        inline_media::text(
-            g,
-            (x, y + 8.0, (right - x - 40.0).max(0.0), 24.0),
-            p.session.asset.as_ref().map_or("미디어", |a| a.media.name.as_str()),
-            false,
-        );
-        y += 40.0;
-        let mut bx = x;
-        let s = p.session.state();
-        // 스트림 오류는 일시 끊김이면 다음 조각에서 걷힌다 — 굳히지 않고, 재생기가 실패하면 그 까닭으로·
-        // 기다리는 중이면 덧붙여 보인다.
-        let (failure, stream_error) = p.session.failure();
-        for (action, label) in [
-            (
-                Action::Toggle,
-                if s.as_ref().is_some_and(|s| s.playing) {
-                    "일시정지"
-                } else {
-                    "재생"
-                },
-            ),
-            (Action::Back, "−5초"),
-            (Action::Forward, "+5초"),
-            (
-                Action::Mute,
-                if p.session.volume.muted {
-                    "소리 켜기"
-                } else {
-                    "음소거"
-                },
-            ),
-            (Action::Retry, "다시 시도"),
-        ] {
-            if action == Action::Retry && failure.is_none() && stream_error.is_none() {
-                continue;
-            }
-            let width = if action == Action::Toggle {
-                32.0
-            } else {
-                crate::native_controls::button_width(g, label, 32.0, false)
-            }
-            .min((right - x).max(0.0));
-            if bx > x && bx + width > right {
-                bx = x;
-                y += 40.0;
-            }
-            let enabled = p.session.player.is_some() || action == Action::Retry;
-            let style = crate::native_controls::Style {
-                enabled,
-                ..Default::default()
-            };
-            let r = if action == Action::Toggle {
-                crate::native_controls::icon_button(
-                    g,
-                    (bx, y, width, 32.0),
-                    cursor,
-                    if s.as_ref().is_some_and(|s| s.playing) {
-                        "pause"
-                    } else {
-                        "play"
-                    },
-                    style,
-                )
-            } else {
-                crate::native_controls::text_button(g, (bx, y, width, 32.0), cursor, label, style)
-            };
-            if enabled {
-                if action == Action::Toggle {
-                    use crate::{icon_tooltip::Tip, shortcuts::Shortcut};
-                    g.icon_tip(r, Tip::shortcut(label, Shortcut::Named(Shortcut::PLAY_PAUSE)));
-                }
-                p.actions.push((action, r));
-            }
-            bx += width + 8.0;
+        if self.owns(owner) {
+            self.paint_sheet(g, size, cursor);
         }
-        y += 40.0;
-        p.volume_track = inline_media::paint_volume(g, (x, y, right - x, 24.0), p.session.volume.value(), cursor);
-        y += 32.0;
-        let status = if let Some(error) = failure {
-            error
-        } else if let Some(s) = &s {
-            format!(
-                "{} / {}{}",
-                inline_media::time(s.position),
-                s.duration
-                    .map(inline_media::time)
-                    .unwrap_or_else(|| "—".into()),
-                match (&stream_error, s.buffering, s.ended) {
-                    (Some(e), true, _) => format!(" · {e}"),
-                    (None, true, _) => " · 준비 중…".into(),
-                    (_, false, true) => " · 재생 완료".into(),
-                    _ => String::new(),
-                }
-            )
-        } else {
-            "미디어를 불러오는 중…".into()
-        };
-        inline_media::text(g, (x, y, right - x, 24.0), &status, true);
-        y += 24.0;
-        p.seek = (x, y, (right - x).max(0.0), 24.0);
-        g.rect(x, y + 10.0, p.seek.2, 4.0, theme::border());
-        if let Some(s) = &s {
-            if let Some(d) = s.duration.filter(|d| *d > 0.0) {
-                g.rect(
-                    x,
-                    y + 10.0,
-                    p.seek.2 * (s.position / d).clamp(0.0, 1.0) as f32,
-                    4.0,
-                    theme::accent(),
-                );
-            }
-        }
-        y += 32.0;
-        let area = (
-            x,
-            y,
-            (right - x).max(0.0),
-            (outer.1 + outer.3 - 16.0 - y).max(0.0),
-        );
-        p.area = area;
-        if let Some((_, r)) = p
-            .actions
-            .get(p.focus.min(p.actions.len().saturating_sub(1)))
-        {
-            crate::native_controls::focus_ring(g, *r);
-        }
-        let key = p.session.key();
-        p.session.upload_frame(g);
-        if !g.has_image(&key) {
-            if let Some(poster) = p.session.asset.as_ref().and_then(|a| a.poster.as_ref()) {
-                g.upload_image(&key, &poster.rgba, poster.width, poster.height);
-            }
-        }
-        if g.has_image(&key) {
-            g.queue_image_contain(&key, area.0, area.1, area.2, area.3);
-        } else if audio {
-            inline_media::text(
-                g,
-                (x, y + 16.0, area.2, 24.0),
-                "Space 재생·일시정지  ·  ← → 5초 이동  ·  ↑ ↓ 볼륨  ·  Esc 닫기",
-                true,
-            );
-        }
-        p.frame.paint_grip(g, cursor);
         self.retain_live(g);
         self.observe(owner, g);
     }

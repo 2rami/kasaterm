@@ -24,8 +24,11 @@ for kind in ['image','video']:
  (case/'block.txt').write_text(block)
  show=case/'show.sh';show.write_text("printf '\\033[2J\\033[H'\ncat '"+str(case/'block.txt')+"'\n")
  env['KASATERM_AUTOSEND']='bash '+str(show);env['KASATERM_AUTOSEND_MS']='1000'
- opening='native:@400,140' if kind=='image' else 'native:@498,231'
- env['KASATERM_AUTOCLICKS']=opening+';drag:@300,199>@350,229;drag:@799,554>@899,624;native:@868,237'
+ # Cards start hidden; the fixture checks the preview, not the eye button.
+ env['KASATERM_TEST_CARDS_SHOWN']='1'
+ # Image: quarter frame, close button. Video: 2:1 clip fitted into 85% of the window, closed by a backdrop click.
+ if kind=='image':env['KASATERM_AUTOCLICKS']='native:@400,140;drag:@300,199>@350,229;drag:@799,554>@899,624;native:@868,237'
+ else:env['KASATERM_AUTOCLICKS']='native:@505,239;drag:@300,110>@350,140;drag:@974,641>@934,601;native:@40,400'
  env['KASATERM_AUTOCLICKS_MS']='5000';env['KASATERM_AUTOCLICKS_GAP_MS']='3000'
  # All interactions finish before capture; slow debug PNG writes cannot reorder a later drag.
  env['KASATERM_AUTOCAPTURE_MS']='12500'
@@ -51,11 +54,12 @@ for kind in ['image','video']:
  (case/'states.json').write_text(json.dumps(snapshots,indent=2))
  visible=[s for s in snapshots if s and s.get('kind')==kind and s.get('ready')]
  near=lambda a,b:all(abs(x-y)<2 for x,y in zip(a,b))
+ expect=[[250,175,500,350],[300,205,500,350],[300,205,600,420]] if kind=='image' else [[75,87.5,850,525],[125,117.5,850,525],[125,117.5,810,485]]
  checks={
   'loaded':bool(visible),
-  'quarter_default':any(near(s['frame'],[250,175,500,350]) for s in visible),
-  'title_drag_moves':any(near(s['frame'],[300,205,500,350]) for s in visible),
-  'corner_drag_resizes':any(near(s['frame'],[300,205,600,420]) for s in visible),
+  'default_size':any(near(s['frame'],expect[0]) for s in visible),
+  'title_drag_moves':any(near(s['frame'],expect[1]) for s in visible),
+  'corner_drag_resizes':any(near(s['frame'],expect[2]) for s in visible),
   'same_session':len({s['generation'] for s in visible})==1,
   'closed':bool(snapshots) and snapshots[-1] is None,
   'capture_exists':(case/'resized.png').exists(),

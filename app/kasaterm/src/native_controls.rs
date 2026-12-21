@@ -217,7 +217,7 @@ fn colors(style: Style, hover: bool) -> ([u8; 4], [u8; 4], [u8; 4]) {
     }
 }
 
-fn button_ink(color: [u8; 4], background: [u8; 4]) -> [u8; 4] {
+pub(crate) fn button_ink(color: [u8; 4], background: [u8; 4]) -> [u8; 4] {
     theme::enforce_contrast_at(color, background, 4.5)
 }
 

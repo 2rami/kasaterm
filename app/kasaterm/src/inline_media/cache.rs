@@ -85,6 +85,13 @@ pub(crate) fn request(reference: &Reference, proxy: &EventLoopProxy<UserEvent>, 
         let _ = proxy.send_event(UserEvent::Redraw);
     });
 }
+/// 지금 이 스레드에서 받아 둔다 — 링크로 연 파일은 등록하자마자 미리보기가 쪽 수·포스터를 봐야 한다.
+pub(crate) fn load_now(reference: &Reference) -> anyhow::Result<Arc<Asset>> {
+    let asset = Arc::new(load(reference)?);
+    entries().lock().unwrap().insert(reference.clone(), Entry { at: Instant::now(), result: Some(Ok(Arc::clone(&asset))) });
+    CHANGED.store(true, Ordering::Relaxed);
+    Ok(asset)
+}
 fn validate(m: &Media, id: &str) -> anyhow::Result<()> {
     anyhow::ensure!(
         m.version == 1 && m.id == id && kasa_socket::inline_media::valid_id(id),

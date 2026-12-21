@@ -1,7 +1,9 @@
 //! Codex 전체화면 대화(0.177)는 로컬 파일 링크 `[이름](/경로)` 를 이름만 링크색으로 그리고 OSC 8 을 내지 않는다
 //! — 그 대상은 Codex 안 문서 사이드바 몫이다(Codex `terminal_hyperlinks.rs` 의 `Document`). 다른 기기를 비추는
 //! 거울 칸에서는 그 클릭이 원본 기기의 Codex 로 가 이 기기엔 아무것도 안 열리므로, 누른 이름에 맞는 대상을
-//! 원본의 대화 기록에서 찾아 이 기기에서 연다(파일은 `open_terminal_link` 가 원본에서 받는다).
+//! 원본의 대화 기록에서 찾아 이 기기에서 연다(파일은 `open_terminal_link` 가 원본에서 받는다). 이 기기 칸도
+//! 수정키 클릭이면 묶인 기록에서 찾아 연다 — 결과물은 카드와 같은 앱 안 미리보기로 가야 칸마다 열리는 곳이 같다.
+//! 일반 클릭은 그대로 Codex 몫이다.
 
 use super::LinkSpan;
 use crate::chat_view::{parse, poll_feed, Feed, Source};
@@ -152,10 +154,24 @@ fn mirrored_codex(tab: &str) -> Option<(String, String)> {
     codex.then(|| kasa_remote::remote::remote_meta(tab)).flatten()
 }
 
+/// 이 기기 칸에 묶인 기록이 Codex 것인가 — Codex 기록 파일은 `rollout-<시각>-<id>.jsonl` 이다.
+fn codex_rollout(path: &std::path::Path) -> bool {
+    path.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with("rollout-") && n.ends_with(".jsonl"))
+}
+
 impl App {
-    /// 거울 Codex 칸의 기록에 있는 (이름, 대상). 낡았거나(`POLL`) `now` 면 뒤에서 다시 받는다.
+    /// Codex 칸의 대화 기록 — 거울이면 원본에서, 이 기기 칸이면 묶인 기록 파일에서.
+    fn codex_source(&self, tab: &str) -> Option<Source> {
+        if let Some((base, rid)) = mirrored_codex(tab) {
+            return Some(Source::Remote(base, rid));
+        }
+        let path = self.collab.hub.bound.lock().ok()?.get(tab).cloned()?;
+        codex_rollout(&path).then_some(Source::File(path))
+    }
+
+    /// Codex 칸의 기록에 있는 (이름, 대상). 낡았거나(`POLL`) `now` 면 뒤에서 다시 받는다.
     fn codex_link_names(&self, tab: &str, now: bool) -> Option<Names> {
-        let (base, rid) = mirrored_codex(tab)?;
+        let source = self.codex_source(tab)?;
         let mut watches = self.codex_links.watches.borrow_mut();
         let watch = watches.entry(tab.to_string()).or_insert_with(|| Watch {
             feed: Arc::default(),
@@ -165,7 +181,7 @@ impl App {
         });
         if now || watch.polled.is_none_or(|at| at.elapsed() >= POLL) {
             watch.polled = Some(Instant::now());
-            poll_feed(Arc::clone(&watch.feed), Some(Source::Remote(base, rid)), self.proxy.clone(), false);
+            poll_feed(Arc::clone(&watch.feed), Some(source), self.proxy.clone(), false);
         }
         let feed = watch.feed.try_lock().ok()?;
         if feed.version != watch.version {
@@ -175,7 +191,7 @@ impl App {
         Some(Names { links: Rc::clone(&watch.links), polls: feed.polls, failed: feed.error.is_some() })
     }
 
-    /// `link_hit` 의 마지막 길 — 글자에도 OSC 8 에도 대상이 없는 거울 Codex 링크 이름.
+    /// `link_hit` 의 마지막 길 — 글자에도 OSC 8 에도 대상이 없는 Codex 링크 이름.
     pub(super) fn codex_link_in(&self, tab: &str, row: &[GridCell], col: u16, at: u16) -> Option<(Vec<LinkSpan>, String)> {
         let (start, end, shown) = label_run(row, col as usize)?;
         let names = self.codex_link_names(tab, false)?;
@@ -183,8 +199,8 @@ impl App {
         Some((vec![LinkSpan { row: at, col_start: start, col_end: end }], target))
     }
 
-    /// 수정키 클릭이 링크를 못 찾았는데 거울 Codex 칸의 링크색 글이면 클릭을 잡아 두고 기록을 한 번 더 받아 찾는다.
-    /// 방금 온 답의 이름은 받아 둔 기록에 아직 없다. 원본 Codex 로 넘기면 저쪽 기기에서 열린다.
+    /// 수정키 클릭이 링크를 못 찾았는데 Codex 칸의 링크색 글이면 클릭을 잡아 두고 기록을 한 번 더 받아 찾는다.
+    /// 방금 온 답의 이름은 받아 둔 기록에 아직 없다. 거울에서 원본 Codex 로 넘기면 저쪽 기기에서 열린다.
     pub(crate) fn wait_codex_link(&mut self, x: f32, y: f32) -> bool {
         let Some((pane, col, row)) = self.px_to_pane_cell(x, y) else { return false };
         let (tab, shown) = {
@@ -199,7 +215,7 @@ impl App {
         };
         let polls = match self.codex_link_names(&tab, false) {
             Some(names) => names.polls,
-            None if mirrored_codex(&tab).is_some() => 0,
+            None if self.codex_source(&tab).is_some() => 0,
             None => return false,
         };
         self.codex_link_names(&tab, true);
@@ -213,9 +229,7 @@ impl App {
         {
             let mut watches = self.codex_links.watches.borrow_mut();
             if !watches.is_empty() {
-                watches.retain(|tab, watch| {
-                    watch.polled.is_some_and(|at| at.elapsed() < IDLE) && kasa_remote::remote::remote_info(tab).is_some()
-                });
+                watches.retain(|_, watch| watch.polled.is_some_and(|at| at.elapsed() < IDLE));
             }
         }
         let Some(wait) = self.codex_links.waiting.clone() else { return };
@@ -261,6 +275,14 @@ mod tests {
     }
 
     const LINK: Color = Color::Rgb(137, 180, 250);
+
+    #[test]
+    fn only_a_codex_rollout_feeds_name_lookup_in_a_local_pane() {
+        let at = |p: &str| codex_rollout(std::path::Path::new(p));
+        assert!(at("/Users/u/.codex/sessions/2026/12/21/rollout-2026-12-21T10-00-00-0199.jsonl"));
+        assert!(!at("/Users/u/.claude/projects/p/4e6b1301-7cbb.jsonl"));
+        assert!(!at("/Users/u/.codex/sessions/rollout-x.json"));
+    }
 
     #[test]
     fn the_run_is_the_colored_name_around_the_press() {

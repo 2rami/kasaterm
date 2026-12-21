@@ -148,6 +148,51 @@ fn resolve_path(
     }
 }
 
+/// 링크로 연 파일이 갈 곳. 그림·영상·음성·PDF 는 카드의 크게 보기와 같은 앱 안 미리보기 — 예전엔 Claude 칸의 경로는
+/// macOS 미리보기·QuickTime 으로, Codex 칸의 이름은 Codex 자체 보기로 갈려 같은 결과물이 칸마다 다른 곳에서 열렸다.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Opens {
+    Image,
+    /// SVG — 미리보기가 비트맵만 읽어 결과 그림으로 구워 연다.
+    Vector,
+    Media,
+    Default,
+}
+
+pub(crate) fn opens(path: &std::path::Path) -> Opens {
+    let ext = path.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase).unwrap_or_default();
+    match ext.as_str() {
+        "png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp" | "tif" | "tiff" => Opens::Image,
+        "svg" | "svgz" => Opens::Vector,
+        "mp4" | "mov" | "m4v" | "webm" | "mkv" | "mp3" | "m4a" | "wav" | "aac" | "flac" | "ogg" | "opus" | "pdf" => Opens::Media,
+        _ => Opens::Default,
+    }
+}
+
+/// 미리보기로 열 준비(굽기·등록)는 일꾼이 한다 — 영상 살피기·PDF 첫 쪽 그리기는 수백 ms 다. 못 열면 기본 앱으로.
+fn prepare_preview(owner: winit::window::WindowId, path: &std::path::Path, proxy: &winit::event_loop::EventLoopProxy<UserEvent>) {
+    let event = match opens(path) {
+        Opens::Image => Some(UserEvent::OpenImage(owner, path.to_string_lossy().into_owned())),
+        Opens::Vector => crate::inline_result::load::load(path)
+            .and_then(|l| crate::inline_result::register(&l.image, l.anim.as_deref()))
+            .ok()
+            .and_then(|id| crate::inline_result::local_png(&id))
+            .map(|png| UserEvent::OpenImage(owner, png.to_string_lossy().into_owned())),
+        Opens::Media => match crate::inline_media::register_local(path) {
+            Ok((reference, crate::inline_media::CardKind::Pdf)) => Some(UserEvent::OpenDocument(owner, reference)),
+            Ok((reference, kind)) if kind.playable() => Some(UserEvent::OpenMedia(owner, reference)),
+            _ => None,
+        },
+        Opens::Default => None,
+    };
+    match event {
+        Some(event) => {
+            let _ = proxy.send_event(event);
+        }
+        None => crate::proc::open_path_default(path),
+    }
+}
+
 fn download_link_file(base: &str, path: &std::path::Path) -> anyhow::Result<std::path::PathBuf> {
     let query = format!(
         "/term/file?path={}",
@@ -203,6 +248,7 @@ impl App {
             self.set_toast("파일 경로를 이 작업의 폴더에서 찾을 수 없어요".to_string());
             return;
         };
+        let owner = self.window.as_ref().map(|w| w.id());
         if let Some(remote) = remote {
             let proxy = self.proxy.clone();
             let probe = self.link_probe_log();
@@ -212,7 +258,10 @@ impl App {
                     "pane": pane, "target": target, "downloaded": local,
                     "bytes": std::fs::metadata(&local).map_or(0, |m| m.len()),
                 })),
-                (Ok(local), None) => crate::proc::open_path_default(&local),
+                (Ok(local), None) => match owner {
+                    Some(owner) if opens(&local) != Opens::Default => prepare_preview(owner, &local, &proxy),
+                    _ => crate::proc::open_path_default(&local),
+                },
                 (Err(error), probe) => {
                     if let Some(log) = probe {
                         probe::append_probe(&log, serde_json::json!({"pane": pane, "target": target, "error": error.to_string()}));
@@ -223,7 +272,13 @@ impl App {
                 }
             });
         } else if path.exists() {
-            crate::proc::open_path_default(&path);
+            match owner {
+                Some(owner) if opens(&path) != Opens::Default => {
+                    let proxy = self.proxy.clone();
+                    std::thread::spawn(move || prepare_preview(owner, &path, &proxy));
+                }
+                _ => crate::proc::open_path_default(&path),
+            }
         } else {
             self.set_toast(format!("파일을 찾을 수 없어요: {}", path.display()));
         }
@@ -323,6 +378,19 @@ fn hyperlink_in<'a>(view: &impl Fn(usize) -> Option<&'a Vec<GridCell>>, col: u16
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn result_files_open_in_the_app_preview_and_the_rest_in_their_default_app() {
+        let at = |p: &str| opens(std::path::Path::new(p));
+        assert_eq!(at("/tmp/a/board.PNG"), Opens::Image);
+        assert_eq!(at("/tmp/a/mark.svg"), Opens::Vector);
+        for p in ["/tmp/clip.mp4", "/tmp/clip.MOV", "/tmp/voice.m4a", "/tmp/report.pdf"] {
+            assert_eq!(at(p), Opens::Media, "{p}");
+        }
+        for p in ["/tmp/notes.md", "/tmp/app.rs", "/tmp/archive.zip", "/tmp/noext"] {
+            assert_eq!(at(p), Opens::Default, "{p}");
+        }
+    }
 
     fn row(s: &str) -> Vec<GridCell> {
         let mut cells = Vec::new();

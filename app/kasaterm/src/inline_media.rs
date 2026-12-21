@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use winit::event_loop::EventLoopProxy;
 pub(crate) mod cache;
+pub(crate) mod card;
 mod web;
 
 pub(crate) type Rect = (f32, f32, f32, f32);
@@ -55,6 +56,14 @@ pub(crate) fn run(args: &[std::ffi::OsString]) -> anyhow::Result<bool> {
         .lock()
         .write_all(display_block(&media.id, media.kind != "audio" && (media.kind != "web" || media.poster)).as_bytes())?;
     Ok(true)
+}
+
+/// 이 기기 파일을 카드처럼 등록하고 받아 둔다 — 칸의 링크로 연 음성·영상·PDF 를 카드의 미리보기로 열 때.
+pub(crate) fn register_local(path: &std::path::Path) -> anyhow::Result<(Reference, CardKind)> {
+    let media = register_file(path)?;
+    let reference = Reference { id: media.id.clone(), source: None };
+    cache::load_now(&reference)?;
+    Ok((reference, CardKind::of(&media.kind)))
 }
 
 fn register_file(path: &std::path::Path) -> anyhow::Result<kasa_socket::inline_media::Media> {
@@ -185,15 +194,15 @@ impl CardKind {
     }
 }
 
-/// 가린 카드 띠의 아이콘과 둘째 줄.
-fn summary(media: &kasa_socket::inline_media::Media) -> (&'static str, String) {
+/// 가린 카드 띠의 둘째 줄.
+fn summary(media: &kasa_socket::inline_media::Media) -> String {
     let duration = media.duration_ms.map(|ms| format!(" · {}", time(ms as f64 / 1000.0))).unwrap_or_default();
     match CardKind::of(&media.kind) {
-        CardKind::Audio => ("play", format!("음성{duration}")),
-        CardKind::Video => ("play", format!("영상{duration}")),
-        CardKind::Pdf => ("file-text", format!("PDF · {}쪽", media.pages.unwrap_or(0))),
-        CardKind::Web => ("globe", format!("웹 · {}", media.url.as_deref().map(web_host).unwrap_or_default())),
-        CardKind::File => ("file", format!("파일 · {}", size_text(media.size))),
+        CardKind::Audio => format!("음성{duration}"),
+        CardKind::Video => format!("영상{duration}"),
+        CardKind::Pdf => format!("PDF · {}쪽", media.pages.unwrap_or(0)),
+        CardKind::Web => format!("웹 · {}", media.url.as_deref().map(web_host).unwrap_or_default()),
+        CardKind::File => format!("파일 · {}", size_text(media.size)),
     }
 }
 
@@ -260,29 +269,6 @@ pub(crate) fn time(seconds: f64) -> String {
         format!("{}:{:02}", s / 60, s % 60)
     }
 }
-pub(crate) fn text(g: &mut gpu::GpuRenderer, r: Rect, text: &str, dim: bool) {
-    let safe: String = text
-        .chars()
-        .map(|c| if c.is_control() { ' ' } else { c })
-        .collect();
-    g.draw_text_clipped(
-        r.0,
-        r.1,
-        &safe,
-        gpu::DrawOpts {
-            font_size: 13.0,
-            color: if dim {
-                theme::text_dim()
-            } else {
-                theme::text()
-            },
-            bold: false,
-            italic: false,
-        },
-        r.0,
-        r.0 + r.2,
-    );
-}
 /// 카드 안에서 도는 재생 하나의 지금 모습 — 재생기는 `media_preview` 가 쥐고, 여기는 그리기만 한다.
 pub(crate) struct Live<'a> {
     pub reference: &'a Reference,
@@ -315,11 +301,6 @@ pub(crate) struct Card {
     pub volume_track: Rect,
 }
 
-pub(crate) fn paint_volume(g: &mut gpu::GpuRenderer, area: Rect, volume: f32, cursor: (f32, f32)) -> Rect {
-    text(g, (area.0, area.1 + 3.0, 34.0, 20.0), "볼륨", true);
-    paint_volume_track(g, (area.0 + 40.0, area.1, (area.2 - 40.0).max(0.0), area.3), volume, cursor)
-}
-
 fn paint_volume_track(g: &mut gpu::GpuRenderer, area: Rect, volume: f32, cursor: (f32, f32)) -> Rect {
     let value = volume.clamp(0.0, 1.0);
     let track = (area.0 + 4.0, area.1, (area.2 - 44.0).max(0.0), area.3);
@@ -327,7 +308,7 @@ fn paint_volume_track(g: &mut gpu::GpuRenderer, area: Rect, volume: f32, cursor:
     g.rect(track.0, y - 1.5, track.2, 3.0, theme::border());
     g.rect(track.0, y - 1.5, track.2 * value, 3.0, theme::accent());
     g.round_rect_fill(track.0 + track.2 * value - 4.0, y - 4.0, 8.0, 8.0, 4.0, theme::accent());
-    text(g, (area.0 + area.2 - 34.0, area.1 + 3.0, 34.0, 20.0), &format!("{:.0}%", value * 100.0), true);
+    card::label(g, (area.0 + area.2 - 34.0, area.1 + 4.0, 34.0, 16.0), &format!("{:.0}%", value * 100.0), 11.0, theme::text_dim(), false);
     g.hover_pointer |= cursor.0 >= track.0 && cursor.0 <= track.0 + track.2
         && cursor.1 >= track.1 && cursor.1 <= track.1 + track.3;
     track
@@ -338,8 +319,7 @@ const BUTTON: f32 = 32.0;
 const GAP: f32 = 8.0;
 const TEXT_MIN: f32 = 72.0;
 
-/// 카드 아래 줄: 재생 단추 · 이름과 시각 · (재생 중이면 소리) · 크게 보기 · 저장. 재생 중이면 그 위에 탐색 막대.
-/// 영상은 위 칸에 포스터, 재생이 시작되면 그 자리에 프레임을 그린다.
+/// 칸 안 카드를 그린다 — 가린 카드는 머리 띠, 보이는 카드는 포스터 무대와 이름 줄(`card`). 재생 중이면 프레임과 탐색 막대.
 pub(crate) fn paint(
     g: &mut gpu::GpuRenderer,
     slots: &[InlineSlot],
@@ -361,7 +341,6 @@ pub(crate) fn paint(
         let Some(reference) = Reference::from_slot(slot) else {
             continue;
         };
-        let (x, y, w, h) = slot.rect;
         let clip = intersection(slot.rect, slot.clip);
         if clip.2 <= 0.0 || clip.3 <= 0.0 {
             continue;
@@ -371,176 +350,37 @@ pub(crate) fn paint(
         if let Ok(Some(asset)) = &asset {
             crate::card_eye::note_kind(&slot.key, &asset.media.kind);
         }
+        g.push_clip(clip.0, clip.1, clip.2, clip.3);
         if !crate::card_eye::shown(&slot.key) {
             // 가린 카드는 머리 띠 하나 — 누르면 `card_eye` 가 받아 보이게 한다. 눈 단추도 거기서 그린다.
             let b = crate::card_eye::bar(slot);
-            g.push_clip(clip.0, clip.1, clip.2, clip.3);
-            crate::native_controls::panel(g, b, theme::surface());
             let (icon, name, detail) = match &asset {
-                Ok(Some(asset)) => {
-                    let (icon, detail) = summary(&asset.media);
-                    (icon, asset.media.name.clone(), detail)
-                }
+                Ok(Some(asset)) => (card::kind_icon(CardKind::of(&asset.media.kind)), asset.media.name.clone(), summary(&asset.media)),
                 Ok(None) => ("file", "미디어 불러오는 중…".into(), String::new()),
                 Err(_) => ("file", "미디어를 불러오지 못했어요".into(), String::new()),
             };
-            g.queue_icon(icon, b.0 + 14.0, b.1 + (b.3 - 16.0) / 2.0, 16.0, theme::text_dim());
-            let text_w = (b.2 - 40.0 - 44.0).max(0.0);
-            text(g, (b.0 + 40.0, b.1 + 3.0, text_w, 20.0), &name, false);
-            text(g, (b.0 + 40.0, b.1 + 22.0, text_w, 20.0), &format!("{detail} · 가려짐"), true);
+            card::bar(g, b, icon, &name, &detail);
             g.pop_clip();
             cards.push(Card { reference, rect: intersection(b, clip), controls: Vec::new(), track: (0.0, 0.0, 0.0, 0.0), volume_track: (0.0, 0.0, 0.0, 0.0) });
             continue;
         }
-        g.push_clip(clip.0, clip.1, clip.2, clip.3);
-        crate::native_controls::panel(g, (x, y, w, h), theme::surface());
-        let line_y = (y + h - 52.0).max(y + 8.0);
-        let button_y = line_y + 4.0;
-        if h > 100.0 {
-            let area = (x + 8.0, y + 8.0, (w - 16.0).max(0.0), (line_y - 14.0 - y - 8.0).max(0.0));
-            let frame = live.and_then(|l| l.frame).filter(|k| g.has_image(k));
-            match (frame, &asset) {
-                (Some(key), _) => g.queue_image_contain(key, area.0, area.1, area.2, area.3),
-                (None, Ok(Some(asset))) => {
-                    if let Some(p) = &asset.poster {
-                        if !g.has_image(&slot.key) {
-                            g.upload_image(&slot.key, &p.rgba, p.width, p.height);
-                        }
-                        g.queue_image_contain(&slot.key, area.0, area.1, area.2, area.3);
-                    }
-                }
-                _ => {}
-            }
-        }
-        let ready = matches!(asset, Ok(Some(_)));
-        let card = match &asset {
-            Ok(Some(asset)) => CardKind::of(&asset.media.kind),
-            _ => CardKind::Audio,
-        };
-        let mut controls = Vec::new();
-        if card.playable() || matches!(card, CardKind::Pdf | CardKind::Web) {
-            let icon = match card {
-                CardKind::Pdf => "file-text",
-                CardKind::Web => "globe",
-                _ if live.is_some_and(|l| l.playing) => "pause",
-                _ => "play",
-            };
-            let toggle = crate::native_controls::icon_button(g, (x + 12.0, button_y, BUTTON, BUTTON), cursor, icon, Default::default());
-            let name = match icon {
-                "file-text" => "PDF 열기",
-                "globe" => "웹 페이지 열기",
-                "pause" => "일시정지",
-                _ => "재생",
-            };
-            g.icon_tip(toggle, crate::icon_tooltip::Tip::name(name));
-            controls.push((Control::Toggle, toggle));
-        } else {
-            let style = crate::native_controls::Style { enabled: false, ..Default::default() };
-            crate::native_controls::icon_button(g, (x + 12.0, button_y, BUTTON, BUTTON), cursor, "file", style);
-        }
-        // 포스터 없는 낮은 카드는 눈 단추가 단추 줄 오른쪽 끝에 앉는다(`card_eye::eye`) — 그 자리를 비운다.
-        let eye_room = if h <= 100.0 { 36.0 } else { 0.0 };
-        let mut right = x + w - 12.0 - eye_room;
-        let capacity = ((w - 12.0 - eye_room - 52.0 - TEXT_MIN) / (BUTTON + GAP)).floor().clamp(0.0, 3.0) as usize;
-        let mut wanted = Vec::new();
-        if card != CardKind::Web && (capacity >= 2 || (!card.playable() && capacity >= 1)) {
-            wanted.push((Control::Save, "download", ready && !saving(&reference)));
-        }
-        if card == CardKind::Pdf && capacity >= 2 {
-            wanted.push((Control::Expand, "maximize", ready));
-        }
-        if card.playable() {
-            if capacity >= 3 { wanted.push((Control::Expand, "maximize", true)); }
-            wanted.push((Control::Mute, if volume == 0.0 { "volume-x" } else { "volume-2" }, true));
-        }
-        for (control, icon, enabled) in wanted {
-            if right - BUTTON - GAP < x + 52.0 + TEXT_MIN {
-                break;
-            }
-            let style = crate::native_controls::Style { enabled, ..Default::default() };
-            let r = crate::native_controls::icon_button(g, (right - BUTTON, button_y, BUTTON, BUTTON), cursor, icon, style);
-            if enabled {
-                let name = match control {
-                    Control::Save => "저장",
-                    Control::Expand => "미리보기",
-                    Control::Mute if volume == 0.0 => "소리 켜기",
-                    Control::Mute => "음소거",
-                    _ => unreachable!("only the right-side card buttons register here"),
-                };
-                g.icon_tip(r, crate::icon_tooltip::Tip::name(name));
-                controls.push((control, r));
-            }
-            right -= BUTTON + GAP;
-        }
-        let mut text_w = (right - x - 52.0).max(0.0);
-        let mut volume_track = (0.0, 0.0, 0.0, 0.0);
-        if let Some((_, mute)) = controls.iter().find(|(c, _)| *c == Control::Mute) {
-            let hovered = cursor.0 >= mute.0 && cursor.0 <= mute.0 + mute.2
-                && cursor.1 >= mute.1 && cursor.1 <= mute.1 + mute.3;
-            if hovered || volume_open == Some(&reference) {
-                let left = (mute.0 - 168.0).max(x + 52.0);
-                let area = (left, button_y + 4.0, (mute.0 - 8.0 - left).max(0.0), 24.0);
-                if area.2 >= 64.0 {
-                    g.round_rect_fill(area.0 - 4.0, button_y, area.2 + 8.0, BUTTON, 4.0, theme::surface_hover());
-                    volume_track = paint_volume_track(g, area, volume, cursor);
-                    text_w = (left - x - 60.0).max(0.0);
-                }
-            }
-        }
-        if volume_track.2 > 0.0 { controls.push((Control::Volume, volume_track)); }
-        let (name, detail) = match &asset {
-            Ok(Some(asset)) if !card.playable() => {
-                let busy = if saving(&reference) { " · 저장하는 중…" } else { "" };
-                let detail = match (card, asset.media.pages, asset.media.url.as_deref()) {
-                    (CardKind::Pdf, Some(pages), _) => format!("PDF · {pages}쪽 · {}{busy}", size_text(asset.media.size)),
-                    (CardKind::Web, _, Some(url)) => format!("웹 · {}", web_host(url)),
-                    _ => format!("파일 · {}{busy}", size_text(asset.media.size)),
-                };
-                (asset.media.name.clone(), detail)
-            }
-            Ok(Some(asset)) => {
-                let detail = match live {
-                    Some(l) => format!(
-                        "{} / {}{}",
-                        time(l.position),
-                        l.duration.map(time).unwrap_or_else(|| "—".into()),
-                        l.note.as_deref().map(|n| format!(" · {n}")).unwrap_or_default()
-                    ),
-                    None => format!(
-                        "{}{}{}",
-                        if asset.media.kind == "video" { "영상" } else { "음성" },
-                        asset
-                            .media
-                            .duration_ms
-                            .map(|ms| format!(" · {}", time(ms as f64 / 1000.0)))
-                            .unwrap_or_default(),
-                        if saving(&reference) { " · 저장하는 중…" } else { "" }
-                    ),
-                };
-                (asset.media.name.clone(), detail)
-            }
-            Ok(None) => ("미디어 불러오는 중…".into(), String::new()),
-            Err(_) => ("미디어를 불러오지 못했어요".into(), "눌러 다시 받기".into()),
-        };
-        text(g, (x + 52.0, line_y, text_w, 20.0), &name, false);
-        text(g, (x + 52.0, line_y + 22.0, text_w, 20.0), &detail, true);
-        let mut track = (0.0, 0.0, 0.0, 0.0);
-        if let Some(l) = live {
-            if let Some(d) = l.duration.filter(|d| *d > 0.0) {
-                let bar_y = (line_y - 6.0).max(y + 4.0);
-                track = (x + 12.0, bar_y, (w - 24.0).max(0.0), 3.0);
-                g.rect(track.0, track.1, track.2, track.3, theme::border());
-                g.rect(track.0, track.1, track.2 * (l.position / d).clamp(0.0, 1.0) as f32, track.3, theme::accent());
-                controls.push((Control::Seek, (track.0, bar_y - 6.0, track.2, (line_y - bar_y + 6.0).min(15.0))));
-            }
-        }
+        let painted = card::paint_shown(g, card::Input {
+            slot,
+            asset: asset.as_ref().ok().and_then(|a| a.as_deref()),
+            failed: asset.is_err(),
+            live,
+            volume,
+            volume_open: volume_open == Some(&reference),
+            saving: saving(&reference),
+            cursor,
+        });
         g.pop_clip();
         cards.push(Card {
             reference,
             rect: clip,
-            controls: controls.into_iter().map(|(c, r)| (c, intersection(r, clip))).filter(|(_, r)| r.2 > 0.0 && r.3 > 0.0).collect(),
-            track,
-            volume_track,
+            controls: painted.controls.into_iter().map(|(c, r)| (c, intersection(r, clip))).filter(|(_, r)| r.2 > 0.0 && r.3 > 0.0).collect(),
+            track: painted.track,
+            volume_track: painted.volume_track,
         });
     }
     cards

@@ -4,7 +4,7 @@
 //! 가려도 카드가 잡은 줄은 그대로다 — 그 줄의 주인은 칸의 프로그램(Claude Code·Codex)이라 앱이 줄 수를 못 바꾼다.
 //! 가린 카드는 보이는 부분 맨 위에 머리 띠 하나만 그린다. 띠 어디를 눌러도 보이고, 보이는 카드는 눈만 눌러 가린다.
 
-use crate::{gpu, theme};
+use crate::gpu;
 use kasa_gridview::images::InlineSlot;
 use std::collections::{HashMap, HashSet};
 use std::sync::{Mutex, OnceLock};
@@ -57,8 +57,14 @@ pub(crate) fn is_card(key: &str) -> bool {
     key.starts_with("result:") || key.starts_with("media:")
 }
 
+/// 검증 실행에서 카드 모양을 찍을 때 모두 보인 채로 세운다(`KASATERM_TEST_CARDS_SHOWN=1`).
+fn all_open() -> bool {
+    static ALL: OnceLock<bool> = OnceLock::new();
+    *ALL.get_or_init(|| crate::verification_run() && std::env::var_os("KASATERM_TEST_CARDS_SHOWN").is_some())
+}
+
 pub(crate) fn shown(key: &str) -> bool {
-    let open = open_set().lock().is_ok_and(|s| s.contains(key));
+    let open = all_open() || open_set().lock().is_ok_and(|s| s.contains(key));
     open != flipped_set().lock().is_ok_and(|s| s.contains(key))
 }
 
@@ -94,8 +100,8 @@ pub(crate) fn eye(slot: &InlineSlot, shown: bool) -> Rect {
     }
     let (x, y, w, h) = slot.rect;
     if slot.key.starts_with("media:") && h <= 100.0 {
-        let line_y = (y + h - 52.0).max(y + 8.0);
-        return (x + w - EYE - 8.0, line_y + 4.0 + (32.0 - EYE) / 2.0, EYE, EYE);
+        let line_y = (y + h - crate::inline_media::card::FOOTER).max(y + 8.0);
+        return (x + w - EYE - 8.0, line_y + 20.0 - EYE / 2.0, EYE, EYE);
     }
     let v = visible(slot);
     (x + w - EYE - 8.0, v.1 + 8.0, EYE, EYE)
@@ -113,14 +119,12 @@ pub(crate) fn paint(g: &mut gpu::GpuRenderer, owner: WindowId, slots: &[InlineSl
         let b = bar(slot);
         g.push_clip(v.0, v.1, b.2.max(v.2), v.3);
         if !shown && slot.key.starts_with("result:") {
-            crate::native_controls::panel(g, b, theme::surface());
-            g.queue_icon("image", b.0 + 14.0, b.1 + (b.3 - 16.0) / 2.0, 16.0, theme::text_dim());
-            crate::inline_media::text(g, (b.0 + 40.0, b.1 + (b.3 - 20.0) / 2.0 + 3.0, (b.2 - 40.0 - EYE - 16.0).max(0.0), 20.0), "그림 · 가려짐", true);
+            crate::inline_media::card::bar(g, b, "image", "그림", "가려 둠 · 눌러서 보기");
         }
         let e = eye(slot, shown);
-        // 그림 위에서도 보이게 바탕을 깐다.
-        g.round_rect_fill(e.0, e.1, e.2, e.3, 6.0, theme::with_alpha(theme::surface(), 230));
-        let rect = crate::native_controls::icon_button(g, e, cursor, if shown { "eye" } else { "eye-off" }, Default::default());
+        let icon = if shown { "eye" } else { "eye-off" };
+        let over_art = shown && (slot.key.starts_with("result:") || slot.rect.3 > 100.0);
+        let rect = crate::inline_media::card::eye(g, e, cursor, icon, over_art);
         g.icon_tip(rect, crate::icon_tooltip::Tip::name(if shown { "결과 숨기기" } else { "결과 보이기" }));
         g.pop_clip();
         let target = if shown { e } else { b };

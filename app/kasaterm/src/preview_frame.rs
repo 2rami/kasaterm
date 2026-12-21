@@ -23,6 +23,8 @@ pub(crate) struct Frame {
     preferred: Point,
     edited: bool,
     drag: Option<Drag>,
+    /// 앱 창을 채운 모습 — 풀면 채우기 전 자리(`rect`)로 돌아간다.
+    fill: bool,
 }
 
 fn contains((x, y, w, h): Rect, point: Point) -> bool {
@@ -60,17 +62,26 @@ impl Frame {
         let rect = (x.clamp(bounds.0, bounds.0 + bounds.2 - width),
             y.clamp(bounds.1, bounds.1 + bounds.3 - height), width, height);
         self.rect = Some(rect);
-        rect
+        if self.fill { bounds } else { rect }
     }
 
-    pub(crate) fn rect(&self) -> Option<Rect> { self.rect }
+    /// 지금 그린 자리 — 채운 동안은 앱 창 안쪽 전체.
+    pub(crate) fn rect(&self) -> Option<Rect> { if self.fill { self.rect.map(|_| self.bounds) } else { self.rect } }
+
+    pub(crate) fn filled(&self) -> bool { self.fill }
+
+    pub(crate) fn toggle_fill(&mut self) {
+        self.drag = None;
+        self.fill = !self.fill;
+    }
 
     pub(crate) fn title_contains(&self, point: Point) -> bool {
-        self.rect.is_some_and(|(x, y, w, _)| contains((x + 8.0, y + 8.0, (w - 16.0).max(0.0), 40.0), point))
+        !self.fill && self.rect().is_some_and(|(x, y, w, _)| contains((x + 8.0, y + 8.0, (w - 16.0).max(0.0), 40.0), point))
     }
 
     fn edges(&self, point: Point) -> u8 {
-        let Some((x, y, w, h)) = self.rect else { return 0 };
+        if self.fill { return 0; }
+        let Some((x, y, w, h)) = self.rect() else { return 0 };
         if w <= 0.0 || h <= 0.0 || !contains((x - 5.0, y - 5.0, w + 10.0, h + 10.0), point) { return 0; }
         let mut edges = 0;
         if (point.0 - x).abs() <= 6.0 { edges |= LEFT; }
@@ -145,6 +156,7 @@ impl Frame {
     }
 
     pub(crate) fn paint_grip(&self, g: &mut gpu::GpuRenderer, point: Point) {
+        if self.fill { return; }
         let Some((x, y, w, h)) = self.rect else { return };
         let color = if self.edges(point) != 0 { theme::accent() } else { theme::text_mute() };
         for n in 1..=3 {
@@ -195,6 +207,20 @@ mod tests {
         frame.drag = None;
         let rect = frame.layout((500.0, 320.0), None, (320.0, 240.0));
         assert!(rect.0 >= 0.0 && rect.1 >= 0.0 && rect.0 + rect.2 <= 500.0 && rect.1 + rect.3 <= 320.0);
+    }
+
+    #[test]
+    fn filling_covers_the_bounds_without_move_or_resize_and_toggling_back_restores_the_frame() {
+        let mut frame = Frame::default();
+        let original = frame.layout((1200.0, 800.0), None, (320.0, 240.0));
+        frame.toggle_fill();
+        let filled = frame.layout((1200.0, 800.0), None, (320.0, 240.0));
+        assert_eq!(filled, frame.bounds);
+        assert_eq!(frame.rect(), Some(filled));
+        assert!(!frame.title_contains((600.0, filled.1 + 20.0)));
+        assert!(!frame.press((filled.0, filled.1), false), "no resize edge while filled");
+        frame.toggle_fill();
+        assert_eq!(frame.layout((1200.0, 800.0), None, (320.0, 240.0)), original);
     }
 
     #[test]

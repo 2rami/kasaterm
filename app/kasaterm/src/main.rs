@@ -4366,6 +4366,9 @@ enum UserEvent {
     OpenDocument(winit::window::WindowId, inline_media::Reference),
     /// 웹 카드를 눌렀다 — 칸의 링크를 누른 것과 같은 길로 연다.
     OpenWeb(String),
+    /// 칸의 링크로 연 그림(그려 둔 PNG 경로)·음성·영상 — 카드의 크게 보기와 같은 미리보기로.
+    OpenImage(winit::window::WindowId, String),
+    OpenMedia(winit::window::WindowId, inline_media::Reference),
     AccountSyncResult(session::AccountSyncReport),
     PhoneLoginReady(settings::phone_login::Ready),
     /// A pane's claude is blocked on a permission / input prompt (its

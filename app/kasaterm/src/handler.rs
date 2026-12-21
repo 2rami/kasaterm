@@ -1262,6 +1262,22 @@ impl ApplicationHandler<UserEvent> for App {
                 self.open_url_for_pane(url, None);
                 return;
             }
+            UserEvent::OpenImage(owner, path) => {
+                self.image_preview.open_path(*owner, path.clone(), &self.proxy);
+                self.chrome_dirty = true;
+                if let Some(w) = &self.window {
+                    w.request_redraw();
+                }
+                return;
+            }
+            UserEvent::OpenMedia(owner, reference) => {
+                self.media_preview.open_reference(*owner, reference.clone(), &self.proxy);
+                self.chrome_dirty = true;
+                if let Some(w) = &self.window {
+                    w.request_redraw();
+                }
+                return;
+            }
             UserEvent::OpenDocument(owner, reference) => {
                 self.image_preview.open_document(*owner, reference.clone(), &self.proxy);
                 self.chrome_dirty = true;

@@ -3438,6 +3438,11 @@ impl GpuRenderer {
         Some(match name {
             "play" => include_str!("../assets/icons/play.svg"),
             "pause" => include_str!("../assets/icons/pause.svg"),
+            "play-fill" => include_str!("../assets/icons/play-fill.svg"),
+            "pause-fill" => include_str!("../assets/icons/pause-fill.svg"),
+            "film" => include_str!("../assets/icons/film.svg"),
+            "audio-lines" => include_str!("../assets/icons/audio-lines.svg"),
+            "minimize" => include_str!("../assets/icons/minimize.svg"),
             "umbrella" => include_str!("../../../mobile/assets/icons/settings/appearance.svg"),
             "settings-weather" => include_str!("../../../mobile/assets/icons/settings/weather.svg"),
             "settings-account" => include_str!("../../../mobile/assets/icons/settings/account.svg"),
