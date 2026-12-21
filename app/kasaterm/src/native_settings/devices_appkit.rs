@@ -11,6 +11,9 @@ pub(super) fn appkit_page(s: &Snapshot) -> Page {
     if let Some(editor) = s.machine_edit.as_ref() {
         groups.push(editor_group(editor));
     }
+    if let Some(phone) = s.phone_add.as_ref() {
+        groups.push(phone_group(phone));
+    }
     groups.push(super::device_account::op::appkit_phones(s));
     groups.extend(lid_away(s));
     groups.push(disk_guard(s));
@@ -44,14 +47,45 @@ fn other_devices(s: &Snapshot) -> Group {
         }
     }
     let empty = group.rows.is_empty();
-    group.push(Row::new("", "", Some(Control::Buttons(vec![Button::new("기기 추가", SettingsAction::AddMachine)]))));
+    group.push(Row::new("", "", Some(Control::Buttons(vec![
+        Button::new("컴퓨터 추가", SettingsAction::AddMachine),
+        Button::new("폰 추가", SettingsAction::AddPhone(s.phone_add.is_none())),
+    ]))));
     if empty {
         group = group.footer(lines(&[
             "연결된 다른 기기가 없어요. 다른 기기의 앱에서 같은 KASA 계정으로 로그인해 주세요.",
-            "직접 연결하려면 「기기 추가」에서 SSH 별칭이나 주소를 등록하세요.",
+            "직접 연결하려면 「컴퓨터 추가」에서 SSH 별칭이나 주소를 등록하세요. 폰은 「폰 추가」의 QR로 붙여요.",
         ]));
     }
     group
+}
+
+/// 「폰 추가」 — 컴퓨터의 「새 기기 연결」처럼 누른 묶음 바로 아래 펼친다. 폰 앱은 주소를 손으로 받지 않아
+/// SSH 칸 대신 바깥 연결 스위치와 QR 이 그 자리다(하단바 모바일 판을 걷으며 옮겼다).
+fn phone_group(phone: &devices::PhoneAdd) -> Group {
+    let mut group = Group::new(Some("새 폰 연결")).row(Row::new(
+        "바깥 연결",
+        phone.status,
+        Some(Control::Switch { on: phone.on, toggle: SettingsAction::PhoneTunnel(!phone.on) }),
+    ));
+    let mut buttons = vec![Button::new("닫기", SettingsAction::AddPhone(false))];
+    if let Some(link) = phone.link.as_ref() {
+        let key = format!("{link}\n{:?}", theme::accent());
+        group.push(Row::new("", "", Some(Control::Picture { art: Art { key, image: qr_image }, height: QR_SIDE })));
+        buttons.push(Button::new("링크 복사", SettingsAction::CopyPhoneLink).primary());
+    }
+    group.push(Row::new("", "", Some(Control::Buttons(buttons))));
+    group.footer(phone.note())
+}
+
+const QR_SIDE: f64 = 176.0;
+
+/// 열쇠 첫 줄이 주소, 둘째 줄은 강조색 — 색이 바뀌면 열쇠가 달라 다시 굽는다.
+fn qr_image(key: &str) -> Option<objc2::rc::Retained<objc2_app_kit::NSImage>> {
+    let address = key.split('\n').next()?;
+    let px = (QR_SIDE * 2.0) as u32;
+    let rgba = crate::statusbar::mobile_qr_rgba(address, px)?;
+    super::appkit_art::rgba_image(&rgba, px, px)
 }
 
 /// 기기 한 줄 — 아이콘, 이름, 상태·주소 설명, 오른쪽 그림 단추. 이름을 고치는 중이면 그 자리가 글 칸이 된다.

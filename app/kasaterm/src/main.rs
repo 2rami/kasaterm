@@ -5056,6 +5056,12 @@ pub(crate) enum SettingsAction {
     /// 한도가 차면 다음 계정으로 알아서 넘어가는 스위치.
     ToggleAccountAutoswitch,
     AddMachine,
+    /// 「폰 추가」 묶음을 펴거나 접는다 — 바깥 연결 스위치와 폰 카메라가 찍을 QR.
+    AddPhone(bool),
+    /// 폰 추가 묶음의 바깥 연결(터널) 스위치 — 하단바 모바일 판의 스위치와 같은 길.
+    PhoneTunnel(bool),
+    /// 폰이 여는 안내 주소(`/app`)를 복사한다.
+    CopyPhoneLink,
     RemoveMachine(usize),
     SaveMachine,
     CancelMachine,
@@ -6116,6 +6122,8 @@ struct App {
     /// `(제공자, 슬롯 id, 편집 버퍼)`.
     account_label_edit: Option<(AccountProvider, String, String)>,
     machine_edit: Option<native_settings::devices::Editor>,
+    /// 「연결 기기」에서 「폰 추가」 묶음이 펴져 있나.
+    phone_add: bool,
     /// 화면 이름을 고치는 기기 — (기기 id, 버퍼).
     device_name_edit: Option<(String, String)>,
     device_account: native_settings::device_account::State,
@@ -6667,6 +6675,7 @@ impl App {
             custom_theme_label_edit: None,
             account_label_edit: None,
             machine_edit: None,
+            phone_add: false,
             device_name_edit: None,
             device_account: native_settings::device_account::State::default(),
             summon_pending: summon_mix::Pending::default(),

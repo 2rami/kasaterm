@@ -2289,9 +2289,8 @@ impl App {
         {
             if !self.tabs_on_top {
                 self.shell_picker.close();
-                let _ = self.proxy.send_event(UserEvent::OpenSettings(
-                    Some(SettingsCat::Machines), Some(SettingsAction::AddMachine),
-                ));
+                // 컴퓨터인지 폰인지는 그 판에서 고른다 — 둘 다 「다른 기기」 묶음 끝 단추다.
+                let _ = self.proxy.send_event(UserEvent::OpenSettings(Some(SettingsCat::Machines), None));
                 self.chrome_dirty = true;
                 return true;
             }

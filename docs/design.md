@@ -349,8 +349,11 @@ pub(super) fn appkit_page(s: &Snapshot) -> crate::macos_ui::settings::Page {
   `notifications` 의 `desktop`·`badge`·`sound`·`volume`·`program`·`include_idle`·`working`·`waiting`·`error`·`done` 이 wgpu 길과 같은 값으로 바뀐다.
 - 「피드백」(`feedback_appkit.rs`): 본문은 `Area`, 보낸 결과는 묶음 아래 글(오류면 빨강). 「보내기」는 시험 막이가 없어 내용이 있으면 실제 서버로 가고
   사본을 사람 홈에 쓴다 — 리그는 빈 본문으로만 눌러 「무엇이 불편했는지 적어 주세요」를 보고, 본문 걸음 뒤 `feedback_draft` 를 본다.
-- 「연결 기기」(`devices_appkit.rs`·폰 묶음은 `native_op_approval.rs` `appkit_phones`): 기기 줄은 기기 아이콘(템플릿)·이름·상태와 주소 두 줄·그림 단추(이름 바꾸기·
-  연결 정보 수정·제거). 「기기 추가」와 연결 편집 묶음은 「다른 기기」 끝과 바로 아래 — 누른 자리 곁에서 열린다. wgpu 의 「브라우저 기기」 접힘은 폼에 접힘이 없어
+- 「연결 기기」(`devices_appkit.rs`·「폰으로 허락」 묶음은 `native_op_approval.rs` `appkit_phones`): 기기 줄은 기기 아이콘(템플릿)·이름·상태와 주소 두 줄·그림 단추(이름 바꾸기·
+  연결 정보 수정·제거). 「다른 기기」 끝에 「컴퓨터 추가」·「폰 추가」가 나란히 서고, 누른 쪽 묶음이 바로 아래 열린다 — 컴퓨터는 이름·주소 칸,
+  폰은 「새 폰 연결」(바깥 연결 스위치, 켜지면 `/app` 안내 주소 QR 176 · 「링크 복사」·「닫기」). 하단바 모바일 판을 걷으며 폰 QR 이 갈 곳이
+  없어져 기기 추가와 같은 자리로 옮겼다(2026-12-21 「폰도 기기에 추가하듯이」). 리그는 `KASATERM_AUTOSETTINGS_ACTION=add-phone`(켜진 모양만,
+  진짜 터널은 안 연다)·`add-phone-off`. wgpu 의 「브라우저 기기」 접힘은 폼에 접힘이 없어
   「캐릭터가 보여 주는 페이지」 묶음으로 늘 보인다. 리그(`KASATERM_TEST_SETTINGS_DEVICES=1`, 명부는 `KASATERM_MACHINES`+`KASATERM_MACHINES_FILE` 로 격리)에서
   이름 바꾸기 → 글 → 다른 단추를 누르면 `device_names` 에 저장되고, 추가(이름·주소 글 → 「저장」)·「연결 제거」가 명부 파일에, 덮개·디스크 값이
   `lid_away`·`lid_away_minutes`·`lid_away_hotspot`·`disk_warn_free_gib`·`disk_build_cap_gib`·`disk_auto_prune` 에 wgpu 길과 같게 적힌다.
@@ -1206,7 +1209,7 @@ kasapane 스킬의 설명(`skills/kasapane/SKILL.md`)으로 이 규칙을 받는
 - 트레이(높이 44), Windows·KasaLite: 「기기 추가」 하나가 트레이 폭을 다 쓴다(높이 28, 좁으면 폭만큼). 디스크 경고 카드는 그 위.
   보드·대화 단추와 그 판은 나쵸 독립 앱으로 가며 걷었다(2026-10-01).
 - 트레이, 맥 본창(세로 사이드바): 창 맨 아래 상태줄을 걷고 그 안의 것을 이 줄의 작은 아이콘으로 모았다(`render::status_bar::paint_tray`).
-  왼쪽 끝 설정 톱니, 오른쪽 끝 기기 추가(`monitor` 에 작은 `plus`, 툴팁 「기기 추가 · 다른 컴퓨터 연결」) — 둘 다 24 칸. 그 사이 6 띄워
+  왼쪽 끝 설정 톱니, 오른쪽 끝 기기 추가(`monitor` 에 작은 `plus`, 툴팁 「기기 추가 · 컴퓨터·폰 연결」, 누르면 설정 「연결 기기」 — 컴퓨터·폰은 거기서 고른다) — 둘 다 24 칸. 그 사이 6 띄워
   왼쪽부터 사용량 물방울 둘(첫 계정 5h·7d, 14 칸, 쓴 몫만큼 물이 차고 윤곽은 흐리게, 사용량 색 단계, 누르면 계정 메뉴, 툴팁에 계정마다 한 줄) · 경고 묶음 · 종(학생 쪽지,
   안 읽은 쪽지면 점), 오른쪽 끝에 기기 · 업데이트 한 칸이 22 칸으로 선다. 이 기기에 새 판이 있으면 강조색 점, 받는 중이면 모니터 자리에서 배지가 돌고,
   다른 기기가 끊겼거나 판이 다르면 주의색 점이다. 따로 있던 ↓ 칸은 같은 판을 열어 걷었다(2026-12-21 「둘이 같은 기능 아니야?」). 폭이 모자라면 종부터 뺀다.

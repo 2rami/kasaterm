@@ -4865,6 +4865,14 @@ impl App {
             "add-machine" => {
                 self.settings_apply(SettingsAction::AddMachine);
             }
+            // 문을 실제로 열지 않고 켜진 화면만 세운다. 확인 시각을 한 시간 뒤로 둬 5초 터널 폴이 진짜 상태로 덮지 않게 한다.
+            phone @ ("add-phone" | "add-phone-off") => {
+                self.settings_apply(SettingsAction::AddPhone(true));
+                let on = phone == "add-phone";
+                self.statusbar.tunnel_on = Some(on);
+                self.statusbar.tunnel_host = on.then(|| "kasaterm-probe.example.com".to_string());
+                self.statusbar.tunnel_checked = Some(Instant::now() + std::time::Duration::from_secs(3600));
+            }
             "student-raw" => {
                 eprintln!("[autosettings] 원본 뷰 열기");
                 self.settings_apply(SettingsAction::ToggleStudentRaw(true));

@@ -725,7 +725,7 @@ fn paint_usage_popover(
 /// 주소는 **주인의 유저 주소**(`https://<host>/u/<slug>/…`)다 — 주소 자체가 자격이라
 /// `?t=` 토큰이 필요 없고, 슬랙 링크·홈화면 앱에서 열어도 그대로 붙는다(2026-09-02,
 /// `kasa_device::mobile` 머리말). 주인 주소를 못 만드는 경우(홈 폴더 없음)에만 옛 꼴.
-fn tunnel_url(host: &str, path: &str) -> String {
+pub(crate) fn tunnel_url(host: &str, path: &str) -> String {
     kasa_device::mobile::owner_address(host, path).unwrap_or_else(|| match kasa_device::remote_token() {
         Some(t) => format!("https://{host}{path}?t={t}"),
         None => format!("https://{host}{path}"),
@@ -1024,7 +1024,7 @@ fn paint_chrome_popover(
 /// 웹 설치 페이지 QR(`kasa_device::web_look::qr_svg`)과 같은 모양 — 둥근 점 · 각진 남색 찾기 무늬 · 가운데
 /// 강조색 판의 흰 우산. 찾기 무늬를 둥글리거나 강조색으로 칠하면 판독기가 못 찾는다(그 함수 주석).
 /// 사방 4칸 여백은 흰 바탕이다 — 다크 테마에서도 카메라가 읽게.
-fn paint_mobile_qr(g: &mut gpu::GpuRenderer, address: &str, rect: (f32, f32, f32, f32)) {
+pub(crate) fn paint_mobile_qr(g: &mut gpu::GpuRenderer, address: &str, rect: (f32, f32, f32, f32)) {
     const INK: [u8; 4] = [21, 41, 74, 255];
     let (x, y, side, _) = rect;
     g.round_rect_fill(x, y, side, side, 10.0, [255, 255, 255, 255]);
@@ -1813,6 +1813,21 @@ impl crate::App {
     }
 
     /// 판에서 누른 것 — 그리는 판의 누름과 맥 NSPopover 의 누름이 같은 길을 탄다.
+    /// 바깥 연결(터널)을 켜고 끈다. 결과는 낙관 반영하고 5초 뒤 폴이 확정한다 — 끄기(TERM)는 소멸이
+    /// 한 박자 늦어 즉시 되물으면 아직 살아 보인다.
+    pub(crate) fn set_tunnel(&mut self, want: bool) {
+        let msg = match kasa_device::tunnel::set(want) {
+            Ok(on) => {
+                self.statusbar.tunnel_on = Some(on);
+                if on { "원격 접속 열림" } else { "원격 접속 닫힘" }.to_string()
+            }
+            Err(e) => e,
+        };
+        self.statusbar.tunnel_checked = Some(std::time::Instant::now());
+        self.set_toast(msg);
+        self.chrome_dirty = true;
+    }
+
     pub(crate) fn statusbar_popover_act(&mut self, hit: state::StatusbarHit) {
         match hit {
             state::StatusbarHit::KillPort(pid) => {
@@ -1877,19 +1892,8 @@ impl crate::App {
                 self.chrome_dirty = true;
             }
             state::StatusbarHit::ToggleTunnel => {
-                // 결과는 낙관 반영하고 5초 뒤 폴이 확정한다 — 끄기(TERM)는 소멸이
-                // 한 박자 늦어 즉시 되물으면 아직 살아 보인다.
                 let want = !self.statusbar.tunnel_on.unwrap_or(false);
-                let msg = match kasa_device::tunnel::set(want) {
-                    Ok(on) => {
-                        self.statusbar.tunnel_on = Some(on);
-                        if on { "원격 접속 열림" } else { "원격 접속 닫힘" }.to_string()
-                    }
-                    Err(e) => e,
-                };
-                self.statusbar.tunnel_checked = Some(std::time::Instant::now());
-                self.set_toast(msg);
-                self.chrome_dirty = true;
+                self.set_tunnel(want);
             }
             state::StatusbarHit::ToggleLidAway => {
                 #[cfg(target_os = "macos")]

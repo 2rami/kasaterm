@@ -4544,7 +4544,7 @@ impl App {
                 });
             }
             if !self.tabs_on_top && tab_strip_w > 0.0 && sidebar_tray.is_some() {
-                g.icon_tip(sb_plus, Tip::name(if tray_icons { "기기 추가 · 다른 컴퓨터 연결" } else { "기기 추가" }));
+                g.icon_tip(sb_plus, Tip::name(if tray_icons { "기기 추가 · 컴퓨터·폰 연결" } else { "기기 추가" }));
             }
             crate::sidebar_navigation::draw_room_grips(g, &self.info, sb_cursor);
             crate::layer::with(g, crate::layer::Layer::Drag, |g| {

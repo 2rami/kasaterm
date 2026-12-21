@@ -556,7 +556,7 @@ fn act(a: Act) -> Target {
 /// 「연결 기기」의 「폰」 묶음. 줄마다 폰 이름과 허락 범위, 오른쪽 단추.
 pub(crate) fn paint_phones(g: &mut gpu::GpuRenderer, s: &Snapshot, hits: &mut Vec<Hit>, x: f32, y: &mut f32, w: f32) {
     let v = &s.device_account.op;
-    section_title(g, x, *y, "폰", "");
+    section_title(g, x, *y, "폰으로 허락", "");
     *y += 54.0;
     if !v.signed_in {
         plain_hint(g, x, y, w, &format!("KASA 계정에 로그인하면 캐릭터가 {} {}의 비밀을 쓸 때 폰 Face ID 로 허락할 수 있어요.", STORE.0, STORE.1));
@@ -610,7 +610,7 @@ pub(crate) fn paint_phones(g: &mut gpu::GpuRenderer, s: &Snapshot, hits: &mut Ve
 pub(crate) fn appkit_phones(s: &Snapshot) -> crate::macos_ui::settings::Group {
     use crate::macos_ui::settings::{Button, Control, Group, Row};
     let v = &s.device_account.op;
-    let mut group = Group::new(Some("폰"));
+    let mut group = Group::new(Some("폰으로 허락"));
     if !v.signed_in {
         return group.footer(format!("KASA 계정에 로그인하면 캐릭터가 {} {}의 비밀을 쓸 때 폰 Face ID 로 허락할 수 있어요.", STORE.0, STORE.1));
     }

@@ -1648,6 +1648,18 @@ impl App {
                 self.settings_input = Some(SettingsInput::MachineLabel);
                 self.chrome_dirty = true;
             }
+            SettingsAction::AddPhone(open) => {
+                self.phone_add = open;
+                // 펼치자마자 지금 터널 상태를 다시 묻는다 — 5초 폴을 기다리면 꺼진 QR 자리가 남는다.
+                if open { self.statusbar.tunnel_checked = None; }
+                self.chrome_dirty = true;
+            }
+            SettingsAction::PhoneTunnel(on) => self.set_tunnel(on),
+            SettingsAction::CopyPhoneLink => {
+                if let Some(host) = self.statusbar.tunnel_host.clone() {
+                    self.copy_to_clipboard(crate::statusbar::tunnel_url(&host, "/app"), "폰 연결 링크 복사됨");
+                }
+            }
             SettingsAction::SaveMachine => self.save_machine_edit(),
             SettingsAction::CancelMachine => {
                 self.machine_edit = None;
