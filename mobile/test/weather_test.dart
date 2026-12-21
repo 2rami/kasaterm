@@ -160,7 +160,7 @@ void main() {
     expect(weather.reduceMotion.value, isFalse);
   });
 
-  testWidgets('work rain replaces the outline and stops ticking after it clears', (tester) async {
+  testWidgets('work rain stops ticking after it clears', (tester) async {
     weather.settings.value = on.copyWith(style: RainStyle.showers);
     final working = ValueNotifier(false);
     addTearDown(working.dispose);
@@ -173,23 +173,23 @@ void main() {
             id: 'pane',
             phase: active ? IndicatorPhase.working : IndicatorPhase.idle,
             radius: BorderRadius.zero,
-            builder: (replaces) => SizedBox(width: 120, height: 60, child: Text(replaces ? 'custom' : 'outline')),
+            child: const SizedBox(width: 120, height: 60, child: Text('칸')),
           ),
         ),
       ),
     ));
     await tester.pump();
-    expect(find.text('custom'), findsOneWidget);
+    expect(find.text('칸'), findsOneWidget);
     expect(tester.binding.transientCallbackCount, 0);
     working.value = true;
     await tester.pump();
     for (var i = 0; i < 10; i++) {
       await tester.pump(const Duration(milliseconds: 40));
     }
-    expect(find.text('custom'), findsOneWidget);
+    expect(find.text('칸'), findsOneWidget);
     working.value = false;
     await tester.pump();
-    expect(find.text('custom'), findsOneWidget);
+    expect(find.text('칸'), findsOneWidget);
     expect(tester.binding.transientCallbackCount, greaterThan(0));
     for (var i = 0; i < 43; i++) {
       await tester.pump(const Duration(milliseconds: 40));

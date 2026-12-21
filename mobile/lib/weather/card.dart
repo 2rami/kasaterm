@@ -42,14 +42,14 @@ class WorkWeather extends StatefulWidget {
     required this.phase,
     this.doneUntilMs,
     required this.radius,
-    required this.builder,
+    required this.child,
   });
 
   final String id;
   final IndicatorPhase? phase;
   final int? doneUntilMs;
   final BorderRadius radius;
-  final Widget Function(bool replacesOutline) builder;
+  final Widget child;
 
   @override
   State<WorkWeather> createState() => _WorkWeatherState();
@@ -132,14 +132,7 @@ class _WorkWeatherState extends State<WorkWeather> implements WorkWeatherPlace {
   }
 
   @override
-  Widget build(BuildContext context) => ListenableBuilder(
-    listenable: weather.changes,
-    builder: (context, _) {
-      final replaces = _scene != null && weather.settings.value.style == RainStyle.showers &&
-          weatherVerdictOf(context).active;
-      return KeyedSubtree(key: _boxKey, child: widget.builder(replaces));
-    },
-  );
+  Widget build(BuildContext context) => KeyedSubtree(key: _boxKey, child: widget.child);
 }
 
 /// 제 유리를 가진 카드(허브 방·작업 줄). 날씨가 꺼져 있으면 [child] 그대로다 — 틱·그림·셰이더 없음.

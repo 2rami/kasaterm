@@ -470,7 +470,7 @@ class WeatherPreview extends StatelessWidget {
             phase: phase,
             doneUntilMs: 0,
             radius: paneCorners,
-            builder: (_) => sample,
+            child: sample,
           )
         : settings.target == WeatherTarget.backgroundOnly
         ? (terminal ?? sample)

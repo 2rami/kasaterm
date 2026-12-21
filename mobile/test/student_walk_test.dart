@@ -4,9 +4,12 @@ import 'dart:io';
 import 'inline_result_fonts.dart';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:kasaterm_mobile/hub_model.dart';
+import 'package:kasaterm_mobile/hub_prefs.dart';
 import 'package:kasaterm_mobile/main.dart';
 import 'package:kasaterm_mobile/screens/conversation_view.dart';
 import 'package:kasaterm_mobile/screens/hub.dart';
@@ -108,7 +111,10 @@ void main() {
     expect(find.byType(RawImage), findsNothing);
   });
 
-  testWidgets('허브 미니맵 — 하는 중인 학생만 얼굴 상자에서 걷는다', (tester) async {
+  for (final shape in HubShape.values) {
+  testWidgets('허브 ${shape.name} — 하는 중인 학생만 얼굴 상자에서 걷는다', (tester) async {
+    HubModel.clearCache();
+    FlutterSecureStorage.setMockInitialValues({'hub.shape': shape.name});
     tester.view.physicalSize = const Size(390 * 3, 360 * 3);
     tester.view.devicePixelRatio = 3;
     addTearDown(tester.view.reset);
@@ -145,16 +151,19 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         theme: buildTheme(Brightness.light),
-        home: HubScreen(server: server, onChangeAddress: () async {}),
+        home: HubScreen(server: server, prefs: const HubPrefs(), onChangeAddress: () async {}),
       ),
     );
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 1200));
-    expect(find.text('걷는 칸'), findsOneWidget);
+    // 지도 칸 글은 창 이름, 목록 줄 글은 세션 이름(없으면 하네스 이름)이다.
+    if (shape == HubShape.map) expect(find.text('걷는 칸'), findsOneWidget);
     expect(find.byType(StudentWalk), findsOneWidget, reason: '쉬는 칸은 얼굴');
     expect(find.descendant(of: find.byType(StudentWalk), matching: find.byType(RawImage)), findsOneWidget);
-    await expectLater(find.byType(HubScreen), matchesGoldenFile('goldens/hub_walk.png'));
+    await expectLater(find.byType(HubScreen),
+        matchesGoldenFile(shape == HubShape.map ? 'goldens/hub_walk.png' : 'goldens/hub_walk_list.png'));
   });
+  }
 
   testWidgets('대화 보기 — 하는 중 줄의 학생이 걷는다', (tester) async {
     tester.view.physicalSize = const Size(390 * 3, 360 * 3);

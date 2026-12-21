@@ -954,7 +954,7 @@ class _TerminalScreenState extends State<TerminalScreen> {
                       phase: s.state == TermState.gone ? null : paneIndicatorPhase(pane),
                       doneUntilMs: pane.doneUntilMs,
                       radius: BorderRadius.zero,
-                      builder: (_) => NotificationListener<ScrollNotification>(
+                      child: NotificationListener<ScrollNotification>(
                         onNotification: _onPageScroll,
                         child: RawGestureDetector(
                           behavior: HitTestBehavior.translucent,

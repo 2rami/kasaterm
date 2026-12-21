@@ -1368,7 +1368,7 @@ class _MiniMap extends StatelessWidget {
   Widget _board(ColorScheme scheme) {
     return Container(
       decoration: BoxDecoration(
-        color: scheme.surfaceContainerHighest.withValues(alpha: 0.5),
+        color: _boardFill(scheme),
         borderRadius: Look.corners,
       ),
       clipBehavior: Clip.antiAlias,
@@ -1401,6 +1401,8 @@ class _MiniMap extends StatelessWidget {
     );
   }
 }
+
+Color _boardFill(ColorScheme scheme) => scheme.surfaceContainerHighest.withValues(alpha: 0.5);
 
 class _MiniCell extends StatefulWidget {
   const _MiniCell({
@@ -1470,11 +1472,14 @@ class _MiniCellState extends State<_MiniCell> {
     final busy = st?.live ?? false;
     final childrenRunning = p?.hasRunningSubagents ?? false;
     // 뒤에서 도는 중 — 이 학생의 백그라운드 일이거나, 같은 칸 뒤 탭의 학생이 일하는 중(데스크톱
-    // `bg_tab_busy`). 일하는 중·기다림·서브에이전트 표시가 먼저다.
-    final behind = !busy && !waiting && !childrenRunning &&
+    // `bg_tab_busy`). 얼굴 모서리 점으로 말하고, 일하는 중이면 걷는 그림이 이긴다.
+    final behind = !busy &&
         ((p?.bgActive ?? false) || tabs.any((t) => t != null && t.id != p?.id && t.isBusy));
     // 칸 바탕은 학생색, 테두리·점은 상태색 — 「누구」와 「어떤 상태」를 다른 채널로.
     final edge = childrenRunning ? StatusStyle.success : waiting ? StatusStyle.attention : accent;
+    final fill = accent.withValues(alpha: 0.12);
+    // 점 테는 얼굴이 앉은 칸 바탕 — 학생색 옅은 채움 아래 지도 판·방 판이 비친다.
+    final ground = Color.alphaBlend(fill, Color.alphaBlend(_boardFill(scheme), TwinTone.of(context).card));
     return LayoutBuilder(
       builder: (context, box) {
         final ch = box.maxHeight;
@@ -1492,15 +1497,8 @@ class _MiniCellState extends State<_MiniCell> {
             size: face,
           );
           // 하는 중인 학생은 데스크톱 배치도 칸처럼 얼굴과 같은 상자에서 걷는다.
-          return busy && q.slug != null && !q.isShell
-              ? StudentWalk(
-                  server: widget.server,
-                  slug: q.slug!,
-                  machine: q.machine,
-                  size: face,
-                  fallback: still,
-                )
-              : still;
+          return walkingFace(BehindDot(on: behind, ground: ground, child: still),
+              working: busy, server: widget.server, pane: q, size: face);
         }
         Widget student(Pane? q) => Center(
           child: Column(
@@ -1535,7 +1533,7 @@ class _MiniCellState extends State<_MiniCell> {
           duration: const Duration(milliseconds: 300),
           curve: Curves.easeOut,
           decoration: BoxDecoration(
-            color: accent.withValues(alpha: 0.12),
+            color: fill,
             borderRadius: Look.smallCorners,
             border: waiting || childrenRunning ? Border.all(color: edge, width: childrenRunning ? 2 : 1.5) : null,
           ),
@@ -1616,23 +1614,16 @@ class _MiniCellState extends State<_MiniCell> {
             ),
           ),
         );
-        Widget buildEdge(bool raining) => OrbitEdge(
-          live: !raining && (busy || childrenRunning || behind),
-          dashed: behind,
-          color: childrenRunning ? StatusStyle.success : accent,
-          radius: Look.smallCorners,
-          child: front,
-        );
         final cell = p != null && widget.wrapPane != null
             ? WorkWeather(
                 key: ValueKey(p.viewKey),
                 id: p.viewKey,
-                phase: behind ? IndicatorPhase.background : paneIndicatorPhase(p),
+                phase: behind && !waiting && !childrenRunning ? IndicatorPhase.background : paneIndicatorPhase(p),
                 doneUntilMs: p.doneUntilMs,
                 radius: Look.smallCorners,
-                builder: buildEdge,
+                child: front,
               )
-            : buildEdge(false);
+            : front;
         Widget wrap(Widget child) => p == null ? child : widget.wrapPane?.call(p, child) ?? child;
         if (!tabbed) return wrap(cell);
         // 좌우로 쓸면 다음·이전 탭. 겹친 뒷장은 두지 않는다 — 몇째인지는 밑의 점이
@@ -1811,112 +1802,110 @@ class _PaneTile extends StatelessWidget {
     final scheme = theme.colorScheme;
     final slug = pane.slug;
     final st = StatusStyle.of(pane, scheme);
-    // 왼쪽 알약 띠는 데스크톱 사이드바와 같은 뜻 — 내 차례만 주황. 하는 중은 띠가 아니라 줄 윤곽을 빛
-    // 조각이 돈다(지도 칸·데스크톱 목록 줄과 같은 결, 2026-10-07).
+    // 왼쪽 알약 띠는 데스크톱 사이드바와 같은 뜻 — 내 차례만 주황. 하는 중은 얼굴 자리에서 걷고(지도 칸·데스크톱
+    // 목록 줄과 같은 결), 뒤에서 도는 중은 얼굴 모서리 점이다.
     final stripe = st.needsYou ? StatusStyle.attention : null;
     // 글은 세션 이름과 도는 시간뿐 — 데스크톱 사이드바 목록 줄과 같다(2026-10-01). 학생 이름은
-    // 얼굴이, 상태는 띠와 도는 윤곽이 말한다.
+    // 얼굴이, 상태는 띠와 걷는 그림이 말한다.
     final time = st.live ? elapsedLabel(pane.busySecs) : null;
-    final behind = !st.live && !st.needsYou && !pane.hasRunningSubagents && pane.bgActive;
-    Widget edge(bool raining) => OrbitEdge(
-      live: !raining && (st.live || pane.hasRunningSubagents || behind),
-      dashed: behind,
-      color: pane.hasRunningSubagents ? StatusStyle.success : scheme.primary,
-      radius: Look.smallCorners,
-      child: InkWell(
-        onTap: onTap,
-        child: CustomPaint(
-          // 줄 사이 선은 글자 시작점부터 — 판 안의 안쪽 선(design.md 「행」).
-          painter: InsetLine(scheme.outline, Look.cardPad + Look.face + 12),
-          child: Stack(
-            children: [
-              if (stripe != null)
-                Positioned(
-                  left: Look.stripeX,
-                  top: 0,
-                  bottom: 0,
-                  child: Center(
-                    child: Container(
-                      width: Look.stripe,
-                      height: Look.stripeH,
-                      decoration: BoxDecoration(
-                        color: stripe,
-                        borderRadius: BorderRadius.circular(Look.stripe),
-                      ),
+    final face = StudentFace(
+      server: server,
+      slug: slug,
+      url: slug == null ? null : server.avatar(slug, machine: pane.machine),
+      shell: pane.isShell,
+      size: Look.face,
+    );
+    final row = InkWell(
+      onTap: onTap,
+      child: CustomPaint(
+        // 줄 사이 선은 글자 시작점부터 — 판 안의 안쪽 선(design.md 「행」).
+        painter: InsetLine(scheme.outline, Look.cardPad + Look.face + 12),
+        child: Stack(
+          children: [
+            if (stripe != null)
+              Positioned(
+                left: Look.stripeX,
+                top: 0,
+                bottom: 0,
+                child: Center(
+                  child: Container(
+                    width: Look.stripe,
+                    height: Look.stripeH,
+                    decoration: BoxDecoration(
+                      color: stripe,
+                      borderRadius: BorderRadius.circular(Look.stripe),
                     ),
                   ),
                 ),
-              Container(
-                constraints: const BoxConstraints(minHeight: Look.row2),
-                padding: const EdgeInsets.fromLTRB(
-                  Look.cardPad,
-                  8,
-                  Look.cardPad,
-                  8,
-                ),
-                child: Row(
-                  children: [
-                    Hero(
-                      tag: 'face-${pane.machine}-${pane.id}',
-                      child: StudentFace(
-                        server: server,
-                        slug: slug,
-                        url: slug == null
-                            ? null
-                            : server.avatar(slug, machine: pane.machine),
-                        shell: pane.isShell,
-                        size: Look.face,
-                      ),
+              ),
+            Container(
+              constraints: const BoxConstraints(minHeight: Look.row2),
+              padding: const EdgeInsets.fromLTRB(
+                Look.cardPad,
+                8,
+                Look.cardPad,
+                8,
+              ),
+              child: Row(
+                children: [
+                  Hero(
+                    tag: 'face-${pane.machine}-${pane.id}',
+                    child: walkingFace(
+                      BehindDot(on: !st.live && pane.bgActive, ground: TwinTone.of(context).card, child: face),
+                      working: st.live,
+                      server: server,
+                      pane: pane,
+                      size: Look.face,
                     ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Row(
-                            children: [
-                              Flexible(
-                                child: Text(
-                                  pane.rowTitle,
-                                  style: theme.textTheme.titleSmall,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Row(
+                          children: [
+                            Flexible(
+                              child: Text(
+                                pane.rowTitle,
+                                style: theme.textTheme.titleSmall,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
                               ),
-                              if ((pane.mirrorOf ?? '').isNotEmpty) ...[
+                            ),
+                            if ((pane.mirrorOf ?? '').isNotEmpty) ...[
+                              const SizedBox(width: 6),
+                              MirrorTag(pane.mirrorOf!),
+                            ],
+                          ],
+                        ),
+                        const SizedBox(height: Look.rowGap),
+                        // 둘째 줄 자리는 늘 잡아 둔다 — 일이 시작·끝날 때마다 이름이 위아래로 튀지 않게.
+                        SizedBox(
+                          height: Look.subLine,
+                          child: Row(
+                            children: [
+                              if (pane.hasRunningSubagents)
+                                Text('하위 작업 ${pane.subagents.length}개', style: theme.textTheme.labelSmall?.copyWith(color: StatusStyle.successText(scheme))),
+                              const Spacer(),
+                              if (time != null) ...[
                                 const SizedBox(width: 6),
-                                MirrorTag(pane.mirrorOf!),
+                                Text(
+                                  time,
+                                  style: elapsedStyle(pane.busySecs!, theme),
+                                ),
                               ],
                             ],
                           ),
-                          const SizedBox(height: Look.rowGap),
-                          // 둘째 줄 자리는 늘 잡아 둔다 — 일이 시작·끝날 때마다 이름이 위아래로 튀지 않게.
-                          SizedBox(
-                            height: Look.subLine,
-                            child: Row(
-                              children: [
-                                if (pane.hasRunningSubagents)
-                                  Text('하위 작업 ${pane.subagents.length}개', style: theme.textTheme.labelSmall?.copyWith(color: StatusStyle.successText(scheme))),
-                                const Spacer(),
-                                if (time != null) ...[
-                                  const SizedBox(width: 6),
-                                  Text(
-                                    time,
-                                    style: elapsedStyle(pane.busySecs!, theme),
-                                  ),
-                                ],
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
+                        ),
+                      ],
                     ),
-                  ],
-                ),
+                  ),
+                ],
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );
@@ -1925,7 +1914,7 @@ class _PaneTile extends StatelessWidget {
       phase: online ? paneIndicatorPhase(pane) : null,
       doneUntilMs: pane.doneUntilMs,
       radius: Look.smallCorners,
-      builder: edge,
+      child: row,
     );
   }
 }

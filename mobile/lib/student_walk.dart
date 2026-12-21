@@ -74,6 +74,14 @@ class _Got {
 
 final walkSheets = WalkSheets();
 
+/// 하는 중인 칸은 얼굴 자리에서 걷고, 아니면 [face] — 지도 칸·학생 줄·활동 목록이 같이 쓴다. 학생 그림이 없는 칸(셸·
+/// 캐릭터 없는 하네스)은 걷기가 없어 얼굴 그대로다.
+Widget walkingFace(Widget face, {required bool working, required Server server, required Pane pane, required double size}) {
+  final slug = pane.slug;
+  if (!working || slug == null || pane.isShell) return face;
+  return StudentWalk(server: server, slug: slug, machine: pane.machine, size: size, fallback: face);
+}
+
 /// 일하는 학생 — 데스크톱 사이드바처럼 얼굴 상자 안에서 제자리걸음한다. 걷기를 받기 전·못 받으면(옛 서버·외형을
 /// 끈 데스크톱·그림 없는 학생) [fallback](얼굴)이 그 자리에 선다.
 class StudentWalk extends StatefulWidget {
@@ -140,7 +148,7 @@ class _StudentWalkState extends State<StudentWalk> with SingleTickerProviderStat
     });
   }
 
-  /// 움직임 줄이기에서는 첫 프레임에 서 있다 — 걷는 자세가 「하는 중」을 말하고, 칸 윤곽 빛도 그때 멈춘다.
+  /// 움직임 줄이기에서는 첫 프레임에 서 있다 — 걷는 자세가 「하는 중」을 말한다.
   void _sync() {
     final s = _sheet;
     if (s == null || s.frames.length < 2 || Look.still(context)) {

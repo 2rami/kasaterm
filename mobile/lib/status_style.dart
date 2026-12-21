@@ -1,4 +1,3 @@
-import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
@@ -196,199 +195,44 @@ class Appear extends StatelessWidget {
   );
 }
 
-/// 「일하는 중」의 테두리 한 바퀴 — 학생색 빛 조각 하나가 칸 윤곽을 2초에 한 바퀴씩 돌고 꼬리가 옅어진다.
-/// 데스크톱 pane 테두리와 같은 결이다(2026-10-07 「숨쉬는 거 헷갈리는데 선택이랑. 한 바퀴 도는 거로 하자
-/// 아웃라인을」). 쉬면 아무것도 안 그린다. 동작 줄이기면 돌지 않고 윤곽 전체가 옅게 서 있는다.
-/// [dashed] 면 「뒤에서 도는 중」(백그라운드 셸·Monitor) — 같은 윤곽을 흐르는 점선으로 긋는다(데스크톱
-/// `Activity::Background`). 일하는 중이 이기므로 둘 다면 부르는 쪽이 한 바퀴를 고른다.
-class OrbitEdge extends StatefulWidget {
-  const OrbitEdge({
-    super.key,
-    required this.live,
-    required this.color,
-    required this.radius,
-    required this.child,
-    this.dashed = false,
-  });
+/// 「뒤에서 도는 중」(백그라운드 셸·감시·서브에이전트, 지도 칸이면 뒤 탭의 일하는 학생) — 얼굴 오른쪽 아래의
+/// 작은 점. 칸 테두리로 말하던 것을 걷고(2026-12-21 「프로세스바는 다뺄까? 스프라이트로만 구분하고」) 일하는 중은
+/// 걷는 그림이 말하는데, 뒤에서 도는 칸은 학생이 쉬고 있어 그림으로 안 갈린다. 움직이지 않는다 — 이 칸은
+/// 프레임을 펌프할 까닭이 없다. 테는 [ground](얼굴이 앉은 바탕) 색이라 얼굴에서 오려 낸 듯 보인다.
+class BehindDot extends StatelessWidget {
+  const BehindDot({super.key, required this.on, required this.ground, required this.child});
 
-  final bool live;
-  final bool dashed;
-  final Color color;
-  final BorderRadius radius;
+  final bool on;
+  final Color ground;
   final Widget child;
 
   @override
-  State<OrbitEdge> createState() => _OrbitEdgeState();
-}
-
-class _OrbitEdgeState extends State<OrbitEdge>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _ctl = AnimationController(
-    vsync: this,
-    duration: Look.orbitLap,
-  );
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    _sync();
-  }
-
-  @override
-  void didUpdateWidget(OrbitEdge old) {
-    super.didUpdateWidget(old);
-    _sync();
-  }
-
-  void _sync() {
-    final run = widget.live && !Look.still(context);
-    _ctl.duration = widget.dashed ? Look.dashStep : Look.orbitLap;
-    if (run && !_ctl.isAnimating) _ctl.repeat();
-    if (!run && _ctl.isAnimating) _ctl.stop();
-  }
-
-  @override
-  void dispose() {
-    _ctl.dispose();
-    super.dispose();
-  }
-
-  @override
   Widget build(BuildContext context) {
-    if (!widget.live) return widget.child;
-    final still = Look.still(context);
-    return CustomPaint(
-      foregroundPainter: widget.dashed
-          ? DashPainter(_ctl, color: widget.color, radius: widget.radius, still: still)
-          : OrbitPainter(_ctl, color: widget.color, radius: widget.radius, still: still),
-      child: widget.child,
+    if (!on) return child;
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        child,
+        Positioned(
+          right: 0,
+          bottom: 0,
+          child: Semantics(
+            label: '뒤에서 도는 중',
+            child: Container(
+              key: const Key('behind-dot'),
+              padding: const EdgeInsets.all(Look.behindRim),
+              decoration: BoxDecoration(color: ground, shape: BoxShape.circle),
+              child: Container(
+                width: Look.behindDot,
+                height: Look.behindDot,
+                decoration: BoxDecoration(color: Theme.of(context).colorScheme.primary, shape: BoxShape.circle),
+              ),
+            ),
+          ),
+        ),
+      ],
     );
   }
-}
-
-/// 꼬리를 잘게 나눈 토막을 머리에서부터 굵고 진하게 긋는다 — 토막마다 굵기·진하기가 머리에서 꼬리 끝으로
-/// 가늘고 옅어진다(데스크톱 셰이더와 같은 직선).
-class OrbitPainter extends CustomPainter {
-  OrbitPainter(
-    this.t, {
-    required this.color,
-    required this.radius,
-    required this.still,
-  }) : super(repaint: t);
-
-  final Animation<double> t;
-  final Color color;
-  final BorderRadius radius;
-  final bool still;
-
-  static const _pieces = 24;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    if (still) {
-      final rect = (Offset.zero & size).deflate(Look.orbitTailEnd / 2);
-      canvas.drawRRect(
-        radius.toRRect(rect),
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = Look.orbitTailEnd
-          ..color = color.withValues(alpha: color.a * 0.6),
-      );
-      return;
-    }
-    // 안쪽으로 그린다 — 칸 밖으로 번지면 옆 칸 경계와 겹친다. 가장 굵은 머리 기준으로 한 번 줄인 윤곽을
-    // 모든 토막이 같이 쓴다(토막마다 줄이면 굵기가 바뀌는 자리에서 선이 계단진다).
-    final rect = (Offset.zero & size).deflate(Look.orbitHead / 2);
-    final metric = _clockwise(radius.toRRect(rect)).computeMetrics().first;
-    final len = metric.length;
-    final head = t.value * len;
-    final piece = Look.orbitTail * len / _pieces;
-    for (var i = 0; i < _pieces; i++) {
-      final k = 1 - i / _pieces;
-      final paint = Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeCap = i == 0 ? StrokeCap.round : StrokeCap.butt
-        ..strokeWidth =
-            Look.orbitTailEnd + (Look.orbitHead - Look.orbitTailEnd) * k
-        ..color = color.withValues(alpha: color.a * k);
-      final end = head - i * piece;
-      final start = end - piece;
-      for (final (a, b) in _wrap(start, end, len)) {
-        canvas.drawPath(metric.extractPath(a, b), paint);
-      }
-    }
-  }
-
-  /// 왼쪽 위 직선 시작에서 시계 방향으로 — 데스크톱 셰이더와 같은 출발점·방향이라 두 화면이 같은 자리에서 돈다.
-  /// `addRRect` 는 출발점이 모서리 모양에 따라 달라(직각이면 왼쪽 아래) 직접 긋는다.
-  static Path _clockwise(RRect r) => Path()
-    ..moveTo(r.left + r.tlRadiusX, r.top)
-    ..lineTo(r.right - r.trRadiusX, r.top)
-    ..arcToPoint(Offset(r.right, r.top + r.trRadiusY), radius: r.trRadius)
-    ..lineTo(r.right, r.bottom - r.brRadiusY)
-    ..arcToPoint(Offset(r.right - r.brRadiusX, r.bottom), radius: r.brRadius)
-    ..lineTo(r.left + r.blRadiusX, r.bottom)
-    ..arcToPoint(Offset(r.left, r.bottom - r.blRadiusY), radius: r.blRadius)
-    ..lineTo(r.left, r.top + r.tlRadiusY)
-    ..arcToPoint(Offset(r.left + r.tlRadiusX, r.top), radius: r.tlRadius)
-    ..close();
-
-  /// 둘레를 넘는 토막은 둘로 — 시작점(0)을 지나는 꼬리가 끊기지 않게.
-  static List<(double, double)> _wrap(double a, double b, double len) {
-    if (a >= 0) return [(a, b)];
-    if (b <= 0) return [(a + len, b + len)];
-    return [(a + len, len), (0, b)];
-  }
-
-  @override
-  bool shouldRepaint(OrbitPainter o) =>
-      o.color != color || o.radius != radius || o.still != still;
-}
-
-/// 흐르는 점선 — 데스크톱 셰이더(`FLAG_EDGE_DASH`)와 같이 둘레를 한 칸 길이에 가장 가까운 정수 칸으로 나눠
-/// 출발점(왼쪽 위 직선 시작)에서 무늬가 끊기지 않고, 한 칸 시간마다 시계 방향으로 한 칸 간다. 동작 줄이기면
-/// 멈춘 점선으로 선다 — 멈춰도 실선과 갈린다.
-class DashPainter extends CustomPainter {
-  DashPainter(
-    this.t, {
-    required this.color,
-    required this.radius,
-    required this.still,
-  }) : super(repaint: t);
-
-  final Animation<double> t;
-  final Color color;
-  final BorderRadius radius;
-  final bool still;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final rect = (Offset.zero & size).deflate(Look.dashThick / 2);
-    final metric = OrbitPainter._clockwise(radius.toRRect(rect)).computeMetrics().first;
-    final len = metric.length;
-    final n = math.max((len / Look.dashCycle).round(), 1);
-    final cyc = len / n;
-    final on = Look.dashDuty * cyc;
-    final shift = still ? 0.0 : t.value * cyc;
-    final path = Path();
-    for (var k = 0; k < n; k++) {
-      final a = shift + k * cyc;
-      final b = a + on;
-      path.addPath(metric.extractPath(a, math.min(b, len)), Offset.zero);
-      if (b > len) path.addPath(metric.extractPath(0, b - len), Offset.zero);
-    }
-    canvas.drawPath(
-      path,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = Look.dashThick
-        ..color = color.withValues(alpha: color.a * Look.dashAlpha),
-    );
-  }
-
-  @override
-  bool shouldRepaint(DashPainter o) =>
-      o.color != color || o.radius != radius || o.still != still;
 }
 
 /// 도는 시간 — 데스크톱 배치도 칸·사이드바 목록 줄(`render::elapsed_mark`)과 같은 말·같은 단계.

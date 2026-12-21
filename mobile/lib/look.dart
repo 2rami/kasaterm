@@ -254,20 +254,9 @@ abstract final class Look {
   /// 바탕 머리 빛이 닿는 위쪽 높이(`TwinBackdrop`).
   static const glowH = 240.0;
 
-  /// 「일하는 중」 테두리 한 바퀴 — 데스크톱 `theme::activity_edge` 와 같은 박자·모양(design.md 「일하는 중 표시」).
-  /// 빛 조각이 한 바퀴 시간에 칸 윤곽을 돈다. 머리 굵기에서 꼬리 끝 굵기로 가늘어지고, 꼬리는 둘레의 몫.
-  static const orbitLap = Duration(seconds: 2);
-  static const orbitHead = 2.5;
-  static const orbitTailEnd = 1.0;
-  static const orbitTail = 0.2;
-
-  /// 「뒤에서 도는 중」 흐르는 점선 — 데스크톱 배치도 칸·목록 줄의 초점 쪽 `Dash` 와 같은 값(폰엔 초점이 없다).
-  /// 굵기, 선+틈 한 칸 길이(둘레를 가장 가까운 정수 칸으로 나눈다), 그중 선 몫, 한 칸 흐르는 시간, 진하기.
-  static const dashThick = 1.0;
-  static const dashCycle = 6.0;
-  static const dashDuty = 0.6;
-  static const dashStep = Duration(seconds: 2);
-  static const dashAlpha = 0xcc / 0xff;
+  /// 「뒤에서 도는 중」 얼굴 모서리 점의 지름과 그 둘레 바탕색 테 — 데스크톱 얼굴 점과 같은 값(design.md 「일하는 중 표시」).
+  static const behindDot = 6.0;
+  static const behindRim = 1.5;
 
   /// 확인 중 띠 — 두께, 빛이 한 번 흐르는 시간.
   static const twinBarH = 2.0;

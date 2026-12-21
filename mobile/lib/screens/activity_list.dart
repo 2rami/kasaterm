@@ -7,6 +7,7 @@ import '../machine_look.dart';
 import '../server.dart';
 import '../status_style.dart';
 import '../student_art.dart';
+import '../student_walk.dart';
 import '../twins_loading.dart';
 import '../glyphs.dart';
 
@@ -129,6 +130,13 @@ class _ActivityTile extends StatelessWidget {
       ActivityState.working => Glyphs.autorenew,
       ActivityState.unseen => row.blocked ? Glyphs.block : Glyphs.check_circle_outline,
     };
+    final face = StudentFace(
+      server: server,
+      slug: pane.slug,
+      url: pane.slug == null ? null : server.avatar(pane.slug!, machine: pane.machine),
+      shell: pane.isShell,
+      size: Look.face,
+    );
     final body = Container(
       constraints: const BoxConstraints(minHeight: Look.row2),
       padding: const EdgeInsets.fromLTRB(Look.cardPad, 10, Look.cardPad, 10),
@@ -137,13 +145,8 @@ class _ActivityTile extends StatelessWidget {
         children: [
           Padding(
             padding: const EdgeInsets.only(top: 2),
-            child: StudentFace(
-              server: server,
-              slug: pane.slug,
-              url: pane.slug == null ? null : server.avatar(pane.slug!, machine: pane.machine),
-              shell: pane.isShell,
-              size: Look.face,
-            ),
+            child: walkingFace(face,
+                working: row.state == ActivityState.working, server: server, pane: pane, size: Look.face),
           ),
           const SizedBox(width: 12),
           Expanded(
@@ -196,35 +199,30 @@ class _ActivityTile extends StatelessWidget {
         ],
       ),
     );
-    return OrbitEdge(
-      live: row.state == ActivityState.working,
-      color: scheme.primary,
-      radius: Look.smallCorners,
-      child: InkWell(
-        onTap: onTap,
-        child: CustomPaint(
-          painter: first ? null : InsetLine(scheme.outline, Look.cardPad + Look.face + 12),
-          child: Stack(
-            children: [
-              if (waiting)
-                Positioned(
-                  left: Look.stripeX,
-                  top: 0,
-                  bottom: 0,
-                  child: Center(
-                    child: Container(
-                      width: Look.stripe,
-                      height: Look.stripeH,
-                      decoration: BoxDecoration(
-                        color: StatusStyle.attention,
-                        borderRadius: BorderRadius.circular(Look.stripe),
-                      ),
+    return InkWell(
+      onTap: onTap,
+      child: CustomPaint(
+        painter: first ? null : InsetLine(scheme.outline, Look.cardPad + Look.face + 12),
+        child: Stack(
+          children: [
+            if (waiting)
+              Positioned(
+                left: Look.stripeX,
+                top: 0,
+                bottom: 0,
+                child: Center(
+                  child: Container(
+                    width: Look.stripe,
+                    height: Look.stripeH,
+                    decoration: BoxDecoration(
+                      color: StatusStyle.attention,
+                      borderRadius: BorderRadius.circular(Look.stripe),
                     ),
                   ),
                 ),
-              body,
-            ],
-          ),
+              ),
+            body,
+          ],
         ),
       ),
     );
