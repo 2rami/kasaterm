@@ -86,8 +86,12 @@ kasabrowser `docs/browser-sync.md`, 금고 열쇠와 관문 규칙은 [웹 로�
 
 ## 관문
 
-- 금고의 받기·만들기·쓰기 창구를 `store_routes(경로, 보관소)` 로 나눠 같은 꼴로 연다. 보관소는 `browser-sync/<계정>.json`,
+- 금고의 받기·만들기·쓰기 창구를 `store_routes(경로, 기기, 보관소)` 로 나눠 같은 꼴로 연다. 보관소는 `browser-sync/<계정>.json`,
   한도 `RELAY_LIMITS`(항목 2만·덩어리 96KB·파일 64MB). 등록 창구는 없다. 금고 보관소의 한도·동작은 그대로다.
+- 폰 카사브라우저(`kind: phone`)도 이 보관소를 받고 쓴다. 만들기(`init`)는 데스크톱만 한다. 열쇠는
+  `GET /relay/browser-sync/key` → `{key}` 로, 맡긴 금고 열쇠에서 관문이 가른 `browser-sync` 갈래만 준다(아직 아무도 맡기지 않았으면
+  404). 금고 열쇠 자체와 금고 보관소·`escrow` 는 여전히 데스크톱만이라, 폰을 잃어도 비밀번호 금고는 풀리지 않는다. 폰 쪽은
+  kasabrowser `mobile/lib/sync/`.
 
 ## 시험
 

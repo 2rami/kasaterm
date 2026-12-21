@@ -1,6 +1,7 @@
 //! `/relay/login-vault` — 웹 로그인 동기화의 잠긴 사본과 맡긴 금고 열쇠(docs/login-vault-sync.md).
 //! 열쇠를 가진 데스크톱이 금고 열쇠를 맡기고, 같은 계정으로 로그인한 데스크톱은 그것을 받아 간다 — 그래서 관문은
-//! 덩어리를 열 수 있다(사람이 고른 대가). 계정은 기기 토큰이 정하고, 데스크톱만 쓴다.
+//! 덩어리를 열 수 있다(사람이 고른 대가). 계정은 기기 토큰이 정하고, 데스크톱만 쓴다. 북마크·탭 동기화 보관소는 폰
+//! 카사브라우저도 쓰고, 폰은 금고 열쇠 대신 거기서 가른 `browser-sync` 갈래만 받는다 — 비밀번호 금고는 열 수 없다.
 //! 로그에 남기는 것은 없다(항목 이름조차 HMAC 이지만 남길 까닭이 없다).
 
 use super::*;
@@ -11,9 +12,21 @@ use serde_json::json;
 const MAX_BODY: usize = 1024 * 1024;
 
 pub(super) fn routes() -> Router<Gate> {
-    store_routes("/relay/login-vault", |gate| &gate.login_vault)
+    store_routes("/relay/login-vault", Members::Desktops, |gate| &gate.login_vault)
         .route("/relay/login-vault/escrow", get(escrow).put(put_escrow))
+        .merge(store_routes("/relay/browser-sync", Members::WithPhones, |gate| &gate.browser_sync))
+        .route("/relay/browser-sync/key", get(browser_key))
 }
+
+/// 보관소를 읽고 쓰는 기기. 만들기(`init`)는 늘 데스크톱이다 — 금고 열쇠를 가진 기기만 갈래 기록을 연다.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Members {
+    Desktops,
+    WithPhones,
+}
+
+/// 맡긴 금고 열쇠의 `browser-sync` 갈래 — 폰 카사브라우저가 북마크·탭을 풀고 쓰는 열쇠. 금고 열쇠 자체는 주지 않는다.
+const BROWSER_SYNC: &str = "browser-sync";
 
 fn now_ms() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
@@ -21,6 +34,11 @@ fn now_ms() -> u64 {
 
 /// 쓸 수 있는 데스크톱 — `(기기 id, 계정)`.
 fn desktop(gate: &Gate, headers: &axum::http::HeaderMap) -> Result<(String, String), axum::response::Response> {
+    member(gate, headers, Members::Desktops)
+}
+
+/// 쓸 수 있는 기기 — `(기기 id, 계정)`. `WithPhones` 면 폰도 든다.
+fn member(gate: &Gate, headers: &axum::http::HeaderMap, members: Members) -> Result<(String, String), axum::response::Response> {
     let Some((id, device)) = gate.device_of(headers) else {
         return Err(json_err(StatusCode::UNAUTHORIZED, "unauthorized"));
     };
@@ -28,7 +46,7 @@ fn desktop(gate: &Gate, headers: &axum::http::HeaderMap) -> Result<(String, Stri
     if !live || !gate.account_active(&device.account) {
         return Err(json_err(StatusCode::UNAUTHORIZED, "unauthorized"));
     }
-    if device.kind != "desktop" {
+    if device.kind != "desktop" && !(members == Members::WithPhones && device.kind == "phone") {
         return Err(json_err(StatusCode::FORBIDDEN, "desktop_only"));
     }
     Ok((id, device.account))
@@ -54,16 +72,17 @@ fn ok(value: serde_json::Value) -> axum::response::Response {
 async fn body<T: for<'de> Deserialize<'de>>(
     gate: &Gate,
     req: axum::extract::Request,
+    members: Members,
 ) -> Result<(String, String, T), axum::response::Response> {
     let headers = req.headers().clone();
-    desktop(gate, &headers)?;
+    member(gate, &headers, members)?;
     let bytes = match tokio::time::timeout(Duration::from_secs(10), axum::body::to_bytes(req.into_body(), MAX_BODY)).await {
         Ok(Ok(bytes)) => bytes,
         Ok(Err(_)) => return Err(json_err(StatusCode::PAYLOAD_TOO_LARGE, "body_too_large")),
         Err(_) => return Err(json_err(StatusCode::REQUEST_TIMEOUT, "request_timeout")),
     };
     let value = serde_json::from_slice(&bytes).map_err(|_| json_err(StatusCode::BAD_REQUEST, "bad_request"))?;
-    let (id, account) = desktop(gate, &headers)?;
+    let (id, account) = member(gate, &headers, members)?;
     Ok((id, account, value))
 }
 
@@ -75,12 +94,12 @@ struct Since {
 
 /// 잠긴 사본의 받기·만들기·쓰기 창구. 로그인 금고와 북마크·탭 동기화(`/relay/browser-sync`)가 저마다의 보관소로 쓴다 —
 /// 열쇠 표식·서명 공개키·한도가 보관소마다 따로라 한쪽의 서명이나 덩어리로 다른 쪽에 쓰지 못한다.
-pub(super) fn store_routes(base: &'static str, pick: fn(&Gate) -> &Store) -> Router<Gate> {
+fn store_routes(base: &'static str, members: Members, pick: fn(&Gate) -> &Store) -> Router<Gate> {
     Router::new()
         .route(
             base,
             get(move |State(gate): State<Gate>, headers: axum::http::HeaderMap, query: axum::extract::Query<Since>| async move {
-                fetch(pick(&gate), &gate, headers, query).await
+                fetch(pick(&gate), &gate, headers, query, members).await
             }),
         )
         .route(
@@ -89,12 +108,18 @@ pub(super) fn store_routes(base: &'static str, pick: fn(&Gate) -> &Store) -> Rou
         )
         .route(
             &format!("{base}/items"),
-            axum::routing::put(move |State(gate): State<Gate>, req: axum::extract::Request| async move { put(pick(&gate), &gate, req).await }),
+            axum::routing::put(move |State(gate): State<Gate>, req: axum::extract::Request| async move { put(pick(&gate), &gate, req, members).await }),
         )
 }
 
-async fn fetch(store: &Store, gate: &Gate, headers: axum::http::HeaderMap, query: axum::extract::Query<Since>) -> axum::response::Response {
-    let (_, account) = match desktop(gate, &headers) {
+async fn fetch(
+    store: &Store,
+    gate: &Gate,
+    headers: axum::http::HeaderMap,
+    query: axum::extract::Query<Since>,
+    members: Members,
+) -> axum::response::Response {
+    let (_, account) = match member(gate, &headers, members) {
         Ok(who) => who,
         Err(response) => return response,
     };
@@ -111,7 +136,7 @@ struct Init {
 }
 
 async fn init(store: &Store, gate: &Gate, req: axum::extract::Request) -> axum::response::Response {
-    let (device, account, init) = match body::<Init>(gate, req).await {
+    let (device, account, init) = match body::<Init>(gate, req, Members::Desktops).await {
         Ok(parts) => parts,
         Err(response) => return response,
     };
@@ -129,8 +154,8 @@ struct Items {
     sig: String,
 }
 
-async fn put(store: &Store, gate: &Gate, req: axum::extract::Request) -> axum::response::Response {
-    let (_, account, items) = match body::<Items>(gate, req).await {
+async fn put(store: &Store, gate: &Gate, req: axum::extract::Request, members: Members) -> axum::response::Response {
+    let (_, account, items) = match body::<Items>(gate, req, members).await {
         Ok(parts) => parts,
         Err(response) => return response,
     };
@@ -146,7 +171,7 @@ struct Escrow {
 }
 
 async fn put_escrow(State(gate): State<Gate>, req: axum::extract::Request) -> axum::response::Response {
-    let (_, account, escrow) = match body::<Escrow>(&gate, req).await {
+    let (_, account, escrow) = match body::<Escrow>(&gate, req, Members::Desktops).await {
         Ok(parts) => parts,
         Err(response) => return response,
     };
@@ -165,6 +190,22 @@ async fn escrow(State(gate): State<Gate>, headers: axum::http::HeaderMap) -> axu
         Ok(Some(key)) => ok(json!({"key": key})),
         Ok(None) => refuse(Error::NotFound),
         Err(error) => refuse(error),
+    }
+}
+
+async fn browser_key(State(gate): State<Gate>, headers: axum::http::HeaderMap) -> axum::response::Response {
+    let (_, account) = match member(&gate, &headers, Members::WithPhones) {
+        Ok(who) => who,
+        Err(response) => return response,
+    };
+    let key = match gate.login_vault.escrow(&account) {
+        Ok(Some(key)) => key,
+        Ok(None) => return refuse(Error::NotFound),
+        Err(error) => return refuse(error),
+    };
+    match kasa_device::login_vault::crypto::VaultKey::from_base64(&key) {
+        Ok(vault) => ok(json!({"key": vault.subkey(BROWSER_SYNC).to_base64().as_str()})),
+        Err(_) => refuse(Error::Storage),
     }
 }
 
@@ -267,7 +308,7 @@ mod tests {
         let (token, phone_token) = (mac["token"].as_str().unwrap(), phone["token"].as_str().unwrap());
         let vault = VaultKey::generate().unwrap();
         let sync = vault.subkey("browser-sync");
-        assert_eq!(get_json(addr, "/relay/browser-sync", phone_token).await.0, 403, "폰은 쓰지 않는다");
+        assert_eq!(get_json(addr, "/relay/login-vault", phone_token).await.0, 403, "폰은 금고를 쓰지 않는다");
         assert_eq!(post(addr, "/relay/login-vault/init", Some(token), json!({"key_id": vault.key_id(), "sign_pub": vault.sign_pub()})).await.0, 200);
         assert_eq!(get_json(addr, "/relay/browser-sync", token).await.1["key_id"], "", "금고를 만들어도 동기화 기록은 따로다");
         assert_eq!(post(addr, "/relay/browser-sync/init", Some(token), json!({"key_id": sync.key_id(), "sign_pub": sync.sign_pub()})).await.0, 200);
@@ -287,6 +328,53 @@ mod tests {
         let (status, _) = put(addr, token, signed(&vault, &[Put { id, expected_rev: 0, blob: Some(big) }])).await;
         assert_eq!(status, 400, "금고는 그대로 4KB 까지");
         assert!(dir.join("browser-sync").join("tester.json").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// 폰 카사브라우저는 북마크·탭 보관소를 읽고 쓰되 만들지는 못하고, 열쇠는 금고 열쇠가 아닌 `browser-sync` 갈래만 받는다 —
+    /// 그 갈래로는 비밀번호 금고를 풀지도 쓰지도 못한다.
+    #[tokio::test]
+    async fn a_phone_browser_takes_only_the_browser_sync_branch() {
+        let dir = std::env::temp_dir().join(format!("kasatest-browser-sync-phone-{}", uuid::Uuid::new_v4()));
+        let addr = spawn_relay(account_gate(&dir)).await;
+        let mac = post(addr, "/relay/login", None, json!({"account":"tester","password":"correct horse","machine_id":"kasatest-sync-mac","kind":"desktop"})).await.1;
+        let phone = post(addr, "/relay/login", None, json!({"account":"tester","password":"correct horse","kind":"phone"})).await.1;
+        let (token, phone_token) = (mac["token"].as_str().unwrap(), phone["token"].as_str().unwrap());
+        let vault = VaultKey::generate().unwrap();
+        let sync = vault.subkey("browser-sync");
+        assert_eq!(get_json(addr, "/relay/browser-sync/key", phone_token).await.0, 404, "아직 아무도 맡기지 않았다");
+        assert_eq!(post(addr, "/relay/login-vault/init", Some(token), json!({"key_id": vault.key_id(), "sign_pub": vault.sign_pub()})).await.0, 200);
+        assert_eq!(leave(addr, token, vault.to_base64().to_string()).await.0, 200);
+
+        let (status, taken) = get_json(addr, "/relay/browser-sync/key", phone_token).await;
+        assert_eq!(status, 200);
+        let branch = VaultKey::from_base64(taken["key"].as_str().unwrap()).unwrap();
+        assert_eq!(branch.key_id(), sync.key_id(), "갈래 열쇠다");
+        assert_ne!(branch.key_id(), vault.key_id(), "금고 열쇠가 아니다");
+        assert_eq!(get_json(addr, "/relay/browser-sync/key", "invalid").await.0, 401);
+
+        let (status, refused) = post(addr, "/relay/browser-sync/init", Some(phone_token), json!({"key_id": sync.key_id(), "sign_pub": sync.sign_pub()})).await;
+        assert_eq!((status, refused["error"].as_str()), (403, Some("desktop_only")), "갈래 기록은 데스크톱이 연다");
+        assert_eq!(post(addr, "/relay/browser-sync/init", Some(token), json!({"key_id": sync.key_id(), "sign_pub": sync.sign_pub()})).await.0, 200);
+        let (status, fetched) = get_json(addr, "/relay/browser-sync?since=0", phone_token).await;
+        assert_eq!((status, fetched["key_id"].as_str()), (200, Some(sync.key_id().as_str())));
+        let puts = [Put { id: "ef".repeat(32), expected_rev: 0, blob: Some("c2VhbGVk".into()) }];
+        let reply = reqwest::Client::new()
+            .put(format!("http://{addr}/relay/browser-sync/items"))
+            .bearer_auth(phone_token)
+            .json(&json!({"key_id": sync.key_id(), "puts": puts, "sig": branch.sign(&put_message("tester", &sync.key_id(), &puts))}))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(reply.status().as_u16(), 200);
+        assert_eq!(reply.json::<serde_json::Value>().await.unwrap()["outcomes"][0]["result"], "ok", "폰이 갈래 서명으로 쓴다");
+
+        let lock = [Put { id: "ab".repeat(32), expected_rev: 0, blob: Some("c2VhbGVk".into()) }];
+        let mut forged = signed(&branch, &lock);
+        forged["key_id"] = json!(vault.key_id());
+        assert_eq!(put(addr, token, forged).await.0, 403, "갈래 서명으로는 금고에 못 쓴다");
+        assert_eq!(get_json(addr, "/relay/login-vault", phone_token).await.0, 403);
+        assert_eq!(escrow(addr, phone_token).await.0, 403, "폰은 금고 열쇠를 받지 않는다");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

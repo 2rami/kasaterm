@@ -663,7 +663,6 @@ pub fn router(gate: Gate) -> Router {
         .merge(login_vault::routes())
         .merge(launcher::routes())
         .merge(kasanet::routes())
-        .merge(login_vault::store_routes("/relay/browser-sync", |gate| &gate.browser_sync))
         .route("/relay/uplink", get(uplink_ws))
         .route("/relay/login", axum::routing::post(login))
         .route("/relay/whoami", get(whoami))
