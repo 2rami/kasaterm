@@ -4,7 +4,7 @@
 //!
 //! 틀은 도우미 파이프와 같다(`wire`). 한 연결은 한 가지 일만 한다:
 //! - 장: `S`(설정 JSON) → `N`(압축 정보 JSON, `id` 포함)·`D`(까닭) → `F`(장)·`H`(1초 숨) …
-//! - 요청: `C` 뒤로 요청 하나에 답 하나 — `K`(세션 id, 키프레임)·`R`(id + bps)·`M`(id + 커서 숨김)·`I`(조작 JSON → `i` 까닭 또는 빈 본문)·
+//! - 요청: `C` 뒤로 요청 하나에 답 하나 — `K`(세션 id, 키프레임)·`R`(id + bps)·`M`(id + 커서 숨김)·`G`(id + 압축 문 열림)·`I`(조작 JSON → `i` 까닭 또는 빈 본문)·
 //!   `J`(JPEG 묻기 JSON → `j` 지문 u64·가로·세로 u32·JPEG / `n` 같은 화면 / `D` 까닭)·`L`(화면 목록 → JSON)·`P`·`Q`(권한 창)·`W`(깨우기). 답이
 //!   필요 없는 것은 빈 `k`.
 
@@ -66,6 +66,7 @@ fn answer(kind: u8, body: &[u8], capture: &Arc<dyn Capture>, source: &Arc<dyn So
         b'K' => with(&|s| s.keyframe()),
         b'R' if body.len() == 12 => with(&|s| s.set_bitrate(u32::from_le_bytes(body[8..12].try_into().unwrap_or([0; 4])))),
         b'M' if body.len() == 9 => with(&|s| s.set_cursor_hidden(body[8] != 0)),
+        b'G' if body.len() == 9 => with(&|s| s.set_gate(body[8] != 0)),
         b'I' => {
             let Some((display, input)) = serde_json::from_slice::<Value>(body).ok().as_ref().and_then(input_from) else { return (b'i', b"unavailable".to_vec()) };
             return match capture.input(display, &input) {
@@ -197,6 +198,12 @@ impl Session for Remote {
         let mut body = self.id.to_le_bytes().to_vec();
         body.extend_from_slice(&bps.to_le_bytes());
         let _ = self.hybrid.ask(b'R', &body);
+    }
+
+    fn set_gate(&self, open: bool) {
+        let mut body = self.id.to_le_bytes().to_vec();
+        body.push(u8::from(open));
+        let _ = self.hybrid.ask(b'G', &body);
     }
 }
 

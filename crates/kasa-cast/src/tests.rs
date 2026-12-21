@@ -354,33 +354,61 @@ async fn a_viewer_that_does_not_ask_for_sound_gets_none() {
     tokio::time::timeout(T, run).await.unwrap().unwrap();
 }
 
-#[test]
-fn rate_drops_when_frames_pile_up_and_climbs_back_when_calm() {
-    use std::time::{Duration, Instant};
-    let t0 = Instant::now();
-    let mut r = Rate::new(30_000_000);
-    assert_eq!(r.observe(0, t0), None, "처음엔 그대로");
-    assert_eq!(r.observe(4, t0 + Duration::from_secs(1)), Some(21_000_000), "쌓이면 30% 내린다");
-    assert_eq!(r.observe(5, t0 + Duration::from_millis(1200)), None, "내린 값이 닿을 때까지 한 번 더 내리지 않는다");
-    assert_eq!(r.observe(5, t0 + Duration::from_millis(1800)), Some(14_700_000));
-    assert_eq!(r.observe(0, t0 + Duration::from_secs(3)), None, "조용해도 3초는 기다린다");
-    assert_eq!(r.observe(0, t0 + Duration::from_secs(5)), Some(16_905_000), "조용하면 15%씩 올린다");
-    let mut low = Rate::new(30_000_000);
-    let mut at = t0;
-    for _ in 0..40 {
-        at += Duration::from_secs(1);
-        low.observe(8, at);
-    }
-    assert_eq!(low.observe(8, at + Duration::from_secs(1)), None, "바닥(2Mbps) 아래로는 안 내린다");
-    let mut back = Rate::new(4_000_000);
-    back.observe(9, t0 + Duration::from_secs(1));
-    let mut up = 0;
-    for i in 0..40 {
-        if let Some(b) = back.observe(0, t0 + Duration::from_secs(5 + i * 4)) {
-            up = b;
+/// `period` 마다 `closed` 동안 문이 닫히는 길을 `span` 동안 돌린다(모두 ms) — 바뀐 압축률을 (ms, bps) 로. 시각을 정수
+/// ms 로 셈한다: 실수를 더해 가면 시계 단위가 다른 OS(Windows 100ns)에서 판정 창 끝이 한 칸 어긋난다.
+fn run_rate(r: &mut Rate, t0: std::time::Instant, from: u64, span: u64, period: u64, closed: u64) -> Vec<(u64, u32)> {
+    let mut out = Vec::new();
+    for start in (from..from + span).step_by(period as usize) {
+        for (at, open) in [(start, false), (start + closed, true)] {
+            if let Some(b) = r.observe(open, t0 + Duration::from_millis(at)) {
+                out.push((at, b));
+            }
         }
     }
-    assert_eq!(up, 4_000_000, "처음 값까지만 올린다");
+    out
+}
+
+#[test]
+fn rate_drops_when_the_gate_stays_shut_and_ignores_short_stalls() {
+    let t0 = std::time::Instant::now();
+    let mut r = Rate::new(30_000_000);
+    assert!(run_rate(&mut r, t0, 0, 10_000, 500, 100).is_empty(), "0.5초마다 100ms 멎는 와이파이는 압축률 탓이 아니다");
+    // 판정 창은 1초마다 닫힌다 — 막힘을 두 창에 꼭 맞게 둔다.
+    let mut seen = run_rate(&mut r, t0, 10_000, 2_100, 100, 60);
+    seen.extend(run_rate(&mut r, t0, 12_100, 20_000, 500, 100));
+    let bps: Vec<u32> = seen.iter().map(|b| b.1).collect();
+    assert_eq!(bps[..2], [21_000_000, 14_700_000], "창마다 60% 닫히면 창마다 30% 내린다: {seen:?}");
+    assert!(seen.get(2).is_some_and(|(at, b)| *at >= 15_000 && *b == 16_905_000), "3초 조용하면 15% 올린다: {seen:?}");
+    assert_eq!(bps.last(), Some(&30_000_000), "처음 값까지만 올린다");
+    let mut low = Rate::new(30_000_000);
+    let floor = run_rate(&mut low, t0, 0, 30_000, 100, 90);
+    assert_eq!(floor.last().map(|c| c.1), Some(2_000_000), "바닥(2Mbps) 아래로는 안 내린다");
+}
+
+#[test]
+fn the_gate_lets_more_frames_ride_a_longer_round_trip() {
+    let interval = Duration::from_secs_f64(1.0 / 60.0);
+    let mut near = Unacked::default();
+    assert!(near.clear(1, Duration::ZERO, interval), "왕복을 모르면 한 장");
+    assert!(!near.clear(2, Duration::ZERO, interval));
+    near.recent.push_back(4_000);
+    assert!(!near.clear(2, Duration::ZERO, interval), "집 안 망(왕복 4ms)도 한 장");
+    let mut far = Unacked::default();
+    far.recent.push_back(40_000);
+    assert!(far.clear(3, Duration::ZERO, interval), "왕복 40ms 면 세 장까지 길 위에");
+    assert!(!far.clear(4, Duration::ZERO, interval));
+    assert!(!far.clear(1, interval, interval), "가장 오래된 장이 한 장 간격만큼 늦으면 닫는다");
+}
+
+#[test]
+fn frames_fit_the_viewer_monitor_keeping_ratio_and_even_sides() {
+    let fit = |w, h, max_w, max_h, scale| Config { max_w, max_h, scale, ..Config::default() }.frame_size(w, h);
+    assert_eq!(fit(3840, 1600, 3024, 1964, 1.0), (3024, 1260), "집 PC 게임 화면 → 맥북 모니터");
+    assert_eq!(fit(3840, 2160, 2560, 1440, 1.0), (2560, 1440));
+    assert_eq!(fit(1920, 1080, 3024, 1964, 1.0), (1920, 1080), "키우지 않는다");
+    assert_eq!(fit(1365, 767, 0, 0, 1.0), (1365, 767), "줄일 것이 없으면 원래 크기 그대로");
+    assert_eq!(fit(3840, 1600, 0, 0, 0.5), (1920, 800), "배율도 따른다");
+    assert_eq!(fit(1365, 767, 1000, 1000, 1.0), (1000, 560), "짝수로 내린다");
 }
 
 #[test]

@@ -10,8 +10,8 @@
 //!   프로세스의 경로를 못 읽고, 이름을 먼저 차지한 사용자 프로그램은 주인을 SYSTEM 으로 못 정한다).
 //!
 //! 틀: `[종류 u8][길이 u32 LE][본문]`. 장 연결은 앱이 `S`(설정 JSON)를 보내면 도우미가 `N`(정보 JSON, `id` 포함)·`D`(거절)
-//! 를 돌려주고 그 뒤로 `F`(장)·`H`(1초 숨) 만 보낸다. 조작 연결은 앱이 `C` 뒤로 `K`(세션 id u64 LE, 키프레임)·`I`(조작 JSON)
-//! 만 보낸다. 한 연결은 한 방향으로만 흐른다 — 동기 파이프 핸들은 읽기가 막혀 있으면 같은 핸들의 쓰기도 막힌다.
+//! 를 돌려주고 그 뒤로 `F`(장)·`H`(1초 숨) 만 보낸다. 조작 연결은 앱이 `C` 뒤로 `K`(세션 id u64 LE, 키프레임)·`R`(id + bps)·
+//! `G`(id + 압축 문 열림 u8)·`I`(조작 JSON) 만 보낸다. 한 연결은 한 방향으로만 흐른다 — 동기 파이프 핸들은 읽기가 막혀 있으면 같은 핸들의 쓰기도 막힌다.
 
 use std::collections::HashMap;
 use std::ffi::OsString;
@@ -231,6 +231,12 @@ impl Session for AgentSession {
         body.extend_from_slice(&bps.to_le_bytes());
         control(b'R', &body);
     }
+
+    fn set_gate(&self, open: bool) {
+        let mut body = self.id.to_le_bytes().to_vec();
+        body.push(u8::from(open));
+        control(b'G', &body);
+    }
 }
 
 impl Drop for AgentSession {
@@ -430,6 +436,12 @@ fn serve(mut pipe: File, sessions: &Sessions, input_tx: &mpsc::Sender<(u32, Inpu
                         let bps = u32::from_le_bytes(body[8..].try_into().unwrap_or([0; 4]));
                         if let Some(s) = sessions.lock().unwrap_or_else(|e| e.into_inner()).get(&id) {
                             s.set_bitrate(bps);
+                        }
+                    }
+                    b'G' if body.len() == 9 => {
+                        let id = u64::from_le_bytes(body[..8].try_into().unwrap_or([0; 8]));
+                        if let Some(s) = sessions.lock().unwrap_or_else(|e| e.into_inner()).get(&id) {
+                            s.set_gate(body[8] != 0);
                         }
                     }
                     _ => {}

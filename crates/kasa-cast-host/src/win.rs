@@ -23,11 +23,15 @@ use windows::Win32::Foundation::{E_ACCESSDENIED, HMODULE, LPARAM, RECT};
 use windows::Win32::Graphics::Gdi::{EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITORINFO};
 use windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_UNKNOWN;
 use windows::Win32::Graphics::Direct3D11::{
-    D3D11CreateDevice, ID3D11Device, ID3D11DeviceContext, ID3D11Multithread, ID3D11Texture2D, D3D11_BIND_RENDER_TARGET,
-    D3D11_BIND_SHADER_RESOURCE, D3D11_CREATE_DEVICE_BGRA_SUPPORT, D3D11_CREATE_DEVICE_VIDEO_SUPPORT, D3D11_SDK_VERSION,
-    D3D11_TEXTURE2D_DESC, D3D11_USAGE_DEFAULT,
+    D3D11CreateDevice, ID3D11Device, ID3D11DeviceContext, ID3D11Multithread, ID3D11Texture2D, ID3D11VideoContext, ID3D11VideoDevice,
+    ID3D11VideoProcessor, ID3D11VideoProcessorEnumerator, ID3D11VideoProcessorInputView, ID3D11VideoProcessorOutputView,
+    D3D11_BIND_RENDER_TARGET, D3D11_BIND_SHADER_RESOURCE, D3D11_CREATE_DEVICE_BGRA_SUPPORT, D3D11_CREATE_DEVICE_VIDEO_SUPPORT,
+    D3D11_SDK_VERSION, D3D11_TEX2D_VPIV, D3D11_TEX2D_VPOV, D3D11_TEXTURE2D_DESC, D3D11_USAGE_DEFAULT, D3D11_VIDEO_FRAME_FORMAT_PROGRESSIVE,
+    D3D11_VIDEO_PROCESSOR_COLOR_SPACE, D3D11_VIDEO_PROCESSOR_CONTENT_DESC, D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC,
+    D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC_0, D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC, D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC_0,
+    D3D11_VIDEO_PROCESSOR_STREAM, D3D11_VIDEO_USAGE_OPTIMAL_QUALITY, D3D11_VPIV_DIMENSION_TEXTURE2D, D3D11_VPOV_DIMENSION_TEXTURE2D,
 };
-use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_SAMPLE_DESC};
+use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_RATIONAL, DXGI_SAMPLE_DESC};
 use windows::Win32::Graphics::Dxgi::{
     CreateDXGIFactory1, IDXGIAdapter1, IDXGIFactory1, IDXGIOutput1, IDXGIResource,
     DXGI_ERROR_ACCESS_LOST, DXGI_ERROR_INVALID_CALL, DXGI_ERROR_WAIT_TIMEOUT, DXGI_OUTDUPL_FRAME_INFO,
@@ -277,7 +281,9 @@ impl Encoder {
             }
         };
         set(&CODECAPI_AVLowLatencyMode, VARIANT::from(true), "LowLatencyMode");
-        set(&CODECAPI_AVEncCommonRateControlMode, VARIANT::from(eAVEncCommonRateControlMode_LowDelayVBR.0 as u32), "LowDelayVBR");
+        // CBR — 흐르는 중에 바꾼 평균값(`set_bitrate`)을 다음 장부터 따른다. NVENC MFT 는 저지연 VBR·VBR 둘 다에서 그 값을
+        // 받고(SetValue 성공, GetValue 도 새 값) 장 크기는 그대로 두었다(2026-12-22 RTX 4070 Ti, 시험 `follows_a_bitrate_change`).
+        set(&CODECAPI_AVEncCommonRateControlMode, VARIANT::from(eAVEncCommonRateControlMode_CBR.0 as u32), "CBR");
         set(&CODECAPI_AVEncCommonMeanBitRate, VARIANT::from(bitrate), "MeanBitRate");
         set(&CODECAPI_AVEncMPVDefaultBPictureCount, VARIANT::from(0u32), "BPictureCount");
         // 키프레임은 받는 쪽이 청할 때만 — 주기 키프레임은 큰 장이 주기적으로 지연을 튀게 한다.
@@ -315,12 +321,12 @@ impl Encoder {
         }
     }
 
-    /// 다 된 장 하나(Annex-B 바이트와 시각).
-    /// 압축률을 바꾼다 — 저지연 VBR 은 흐르는 중에 바꾼 평균값을 따른다. 못 받는 인코더면 그대로 둔다.
+    /// 압축률을 바꾼다 — 못 받는 인코더면 그대로 둔다.
     fn set_bitrate(&self, bps: u32) {
         let _ = unsafe { self.codec.SetValue(&CODECAPI_AVEncCommonMeanBitRate, &VARIANT::from(bps)) };
     }
 
+    /// 다 된 장 하나(Annex-B 바이트와 시각).
     fn take(&self) -> Option<(Vec<u8>, i64)> {
         unsafe {
             let mut out = [MFT_OUTPUT_DATA_BUFFER {
@@ -355,6 +361,98 @@ impl Encoder {
     }
 }
 
+/// 뜬 장을 보낼 크기(`Config::frame_size`)로 줄인다 — 뜨기·압축과 같은 장치의 비디오 프로세서로, GPU 에서. 보는 쪽 모니터보다
+/// 큰 픽셀은 압축·전송만 늦춘다(집 PC 3840×1600 을 맥북 3024×1964 로 보면 픽셀 38% 가 그릴 자리 없이 갔다).
+struct Scaler {
+    vc: ID3D11VideoContext,
+    vd: ID3D11VideoDevice,
+    en: ID3D11VideoProcessorEnumerator,
+    vp: ID3D11VideoProcessor,
+    lock: Option<ID3D11Multithread>,
+    /// 압축기가 아직 읽는 장을 다음 장이 덮지 않게 뜨기처럼 고리로 돌린다.
+    ring: Vec<(ID3D11Texture2D, ID3D11VideoProcessorOutputView)>,
+    next: usize,
+    /// 뜨기 고리 텍스처(주소)마다 입력 보기 — 고리는 같은 텍스처를 돌려 쓴다.
+    inputs: Vec<(usize, ID3D11VideoProcessorInputView)>,
+}
+
+impl Scaler {
+    fn new(device: &ID3D11Device, from: (u32, u32), to: (u32, u32), fps: u32) -> windows::core::Result<Self> {
+        let vd: ID3D11VideoDevice = device.cast()?;
+        let vc: ID3D11VideoContext = unsafe { device.GetImmediateContext()? }.cast()?;
+        let rate = DXGI_RATIONAL { Numerator: fps, Denominator: 1 };
+        let desc = D3D11_VIDEO_PROCESSOR_CONTENT_DESC {
+            InputFrameFormat: D3D11_VIDEO_FRAME_FORMAT_PROGRESSIVE,
+            InputFrameRate: rate,
+            InputWidth: from.0,
+            InputHeight: from.1,
+            OutputFrameRate: rate,
+            OutputWidth: to.0,
+            OutputHeight: to.1,
+            Usage: D3D11_VIDEO_USAGE_OPTIMAL_QUALITY,
+        };
+        let en = unsafe { vd.CreateVideoProcessorEnumerator(&desc)? };
+        let vp = unsafe { vd.CreateVideoProcessor(&en, 0)? };
+        let src = RECT { left: 0, top: 0, right: from.0 as i32, bottom: from.1 as i32 };
+        let dst = RECT { left: 0, top: 0, right: to.0 as i32, bottom: to.1 as i32 };
+        unsafe {
+            // RGB 0–255 그대로(색 공간 비트 0). 드라이버의 자동 보정(잡음 줄이기·선명하게)은 화면 글자를 바꾸니 끈다.
+            vc.VideoProcessorSetStreamColorSpace(&vp, 0, &D3D11_VIDEO_PROCESSOR_COLOR_SPACE { _bitfield: 0 });
+            vc.VideoProcessorSetOutputColorSpace(&vp, &D3D11_VIDEO_PROCESSOR_COLOR_SPACE { _bitfield: 0 });
+            vc.VideoProcessorSetStreamFrameFormat(&vp, 0, D3D11_VIDEO_FRAME_FORMAT_PROGRESSIVE);
+            vc.VideoProcessorSetStreamAutoProcessingMode(&vp, 0, false);
+            vc.VideoProcessorSetStreamSourceRect(&vp, 0, true, Some(&src));
+            vc.VideoProcessorSetStreamDestRect(&vp, 0, true, Some(&dst));
+            vc.VideoProcessorSetOutputTargetRect(&vp, true, Some(&dst));
+        }
+        let out_desc = D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC {
+            ViewDimension: D3D11_VPOV_DIMENSION_TEXTURE2D,
+            Anonymous: D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC_0 { Texture2D: D3D11_TEX2D_VPOV { MipSlice: 0 } },
+        };
+        let mut ring = Vec::with_capacity(RING);
+        for _ in 0..RING {
+            let tex = texture(device, to.0, to.1)?;
+            let mut view = None;
+            unsafe { vd.CreateVideoProcessorOutputView(&tex, &en, &out_desc, Some(&mut view))? };
+            ring.push((tex, view.ok_or_else(|| windows::core::Error::from_hresult(windows::Win32::Foundation::E_FAIL))?));
+        }
+        Ok(Self { vc, vd, en, vp, lock: device.cast().ok(), ring, next: 0, inputs: Vec::new() })
+    }
+
+    fn run(&mut self, src: &ID3D11Texture2D) -> windows::core::Result<ID3D11Texture2D> {
+        let key = src.as_raw() as usize;
+        let input = match self.inputs.iter().find(|(k, _)| *k == key) {
+            Some((_, v)) => v.clone(),
+            None => {
+                let desc = D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC {
+                    FourCC: 0,
+                    ViewDimension: D3D11_VPIV_DIMENSION_TEXTURE2D,
+                    Anonymous: D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC_0 { Texture2D: D3D11_TEX2D_VPIV { MipSlice: 0, ArraySlice: 0 } },
+                };
+                let mut view = None;
+                unsafe { self.vd.CreateVideoProcessorInputView(src, &self.en, &desc, Some(&mut view))? };
+                let view = view.ok_or_else(|| windows::core::Error::from_hresult(windows::Win32::Foundation::E_FAIL))?;
+                self.inputs.push((key, view.clone()));
+                view
+            }
+        };
+        let (tex, output) = &self.ring[self.next % self.ring.len()];
+        self.next += 1;
+        let streams = [D3D11_VIDEO_PROCESSOR_STREAM { Enable: true.into(), pInputSurface: ManuallyDrop::new(Some(input)), ..Default::default() }];
+        // 뜨기 스레드도 같은 즉시 문맥에 복사를 건다 — 비디오 문맥 호출도 장치 잠금 안에서.
+        if let Some(l) = &self.lock {
+            unsafe { l.Enter() };
+        }
+        let blt = unsafe { self.vc.VideoProcessorBlt(&self.vp, output, 0, &streams) };
+        if let Some(l) = &self.lock {
+            unsafe { l.Leave() };
+        }
+        let [mut stream] = streams;
+        unsafe { ManuallyDrop::drop(&mut stream.pInputSurface) };
+        blt.map(|()| tex.clone())
+    }
+}
+
 enum Msg {
     NeedInput,
     HaveOutput,
@@ -362,6 +460,8 @@ enum Msg {
     Keyframe,
     /// 압축률(bps) — 길이 막혀 내리거나 풀려 올린다.
     Bitrate(u32),
+    /// 보내는 길이 비었나(`Session::set_gate`) — 닫힌 동안은 가장 새 장만 쥔다.
+    Gate(bool),
     Stop,
 }
 
@@ -611,6 +711,10 @@ impl Session for WinSession {
     fn set_bitrate(&self, bps: u32) {
         let _ = self.tx.lock().unwrap_or_else(|e| e.into_inner()).send(Msg::Bitrate(bps));
     }
+
+    fn set_gate(&self, open: bool) {
+        let _ = self.tx.lock().unwrap_or_else(|e| e.into_inner()).send(Msg::Gate(open));
+    }
 }
 
 impl Drop for WinSession {
@@ -662,9 +766,18 @@ pub(super) fn start_local(config: &Config, out: Box<dyn Fn(Frame) + Send + Sync>
         eprintln!("[screen-stream] 화면 복제를 못 연다: {e}");
         Denied::Unavailable
     })?;
-    let (device, w, h) = (&desktop.device, desktop.w, desktop.h);
+    let device = &desktop.device;
     let want = if config.codec == "h264" { Nal::H264 } else { Nal::Hevc };
     let fps = config.fps.max(1);
+    let (sw, sh) = config.frame_size(desktop.w, desktop.h);
+    let mut scaler = ((sw, sh) != (desktop.w, desktop.h))
+        .then(|| Scaler::new(device, (desktop.w, desktop.h), (sw, sh), fps))
+        .transpose()
+        .unwrap_or_else(|e| {
+            eprintln!("[screen-stream] 장을 줄이지 못해 원래 크기로 보낸다: {e}");
+            None
+        });
+    let (w, h) = if scaler.is_some() { (sw, sh) } else { (desktop.w, desktop.h) };
     let unavailable = |e: windows::core::Error| {
         eprintln!("[screen-stream] 하드웨어 인코더를 못 연다: {e}");
         Denied::Unavailable
@@ -708,21 +821,22 @@ pub(super) fn start_local(config: &Config, out: Box<dyn Fn(Frame) + Send + Sync>
     }
     // 압축 — 입력 줄 몫(need)과 가장 새 장 하나만 쥔다.
     {
-        let encoder = SendCom(encoder);
+        let (encoder, scaler) = (SendCom(encoder), SendCom(scaler.take()));
         threads.push(std::thread::spawn(move || {
-            let encoder = encoder;
-            let enc = &encoder.0;
+            let (encoder, mut scaler) = (encoder, scaler);
+            let (enc, scaler) = (&encoder.0, &mut scaler.0);
             com();
             let (mut need, mut pending, mut pts, mut seq) = (0u32, None, 0i64, 0u32);
             let mut meta: HashMap<i64, (f64, u64)> = HashMap::new();
             let duration = (HNS_PER_SEC / f64::from(fps)) as i64;
-            let mut force = true;
+            let (mut force, mut open, mut told) = (true, true, false);
             while let Ok(msg) = rx.recv() {
                 match msg {
                     Msg::NeedInput => need += 1,
                     Msg::Frame(tex, t, cap) => pending = Some((tex, t, cap)),
                     Msg::Keyframe => force = true,
                     Msg::Bitrate(bps) => enc.set_bitrate(bps),
+                    Msg::Gate(o) => open = o,
                     Msg::HaveOutput => {
                         if let Some((bytes, time)) = enc.take() {
                             let (t_cap, cap_id) = meta.remove(&time).unwrap_or((now(), 0));
@@ -733,15 +847,25 @@ pub(super) fn start_local(config: &Config, out: Box<dyn Fn(Frame) + Send + Sync>
                     }
                     Msg::Stop => break,
                 }
-                if need > 0 {
+                if need > 0 && open {
                     if let Some((tex, t, cap)) = pending.take() {
-                        if std::mem::take(&mut force) {
-                            enc.force_keyframe();
-                        }
-                        if enc.put(&tex.0, pts, duration).is_ok() {
-                            meta.insert(pts, (t, cap));
-                            pts += duration;
-                            need -= 1;
+                        let input = match scaler.as_mut().map(|s| s.run(&tex.0)) {
+                            None => Ok(tex.0),
+                            Some(scaled) => scaled,
+                        };
+                        match input {
+                            Ok(input) => {
+                                if std::mem::take(&mut force) {
+                                    enc.force_keyframe();
+                                }
+                                if enc.put(&input, pts, duration).is_ok() {
+                                    meta.insert(pts, (t, cap));
+                                    pts += duration;
+                                    need -= 1;
+                                }
+                            }
+                            Err(e) if !std::mem::replace(&mut told, true) => eprintln!("[screen-stream] 장을 줄이지 못한다: {e}"),
+                            Err(_) => {}
                         }
                     }
                 }
@@ -752,4 +876,119 @@ pub(super) fn start_local(config: &Config, out: Box<dyn Fn(Frame) + Send + Sync>
     // 인코더 스레드가 받을 채비를 한 뒤에 장을 받기 시작한다.
     let sub = desktop.subscribe(tx.clone(), fps, config.refine);
     Ok(Box::new(WinSession { tx: Mutex::new(tx), desktop: Some(desktop), sub, threads, info, display }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_HARDWARE;
+
+    fn device() -> ID3D11Device {
+        com();
+        startup().unwrap();
+        let mut device = None;
+        unsafe {
+            D3D11CreateDevice(
+                None,
+                D3D_DRIVER_TYPE_HARDWARE,
+                HMODULE::default(),
+                D3D11_CREATE_DEVICE_BGRA_SUPPORT | D3D11_CREATE_DEVICE_VIDEO_SUPPORT,
+                None,
+                D3D11_SDK_VERSION,
+                Some(&mut device),
+                None,
+                None,
+            )
+            .unwrap()
+        };
+        let device = device.unwrap();
+        if let Ok(m) = device.cast::<ID3D11Multithread>() {
+            let _ = unsafe { m.SetMultithreadProtected(true) };
+        }
+        device
+    }
+
+    /// 장마다 다른 잡음 — 어느 압축률에서도 율 제어가 장 크기를 정한다.
+    fn noise(device: &ID3D11Device, w: u32, h: u32, n: usize) -> Vec<ID3D11Texture2D> {
+        let ctx = unsafe { device.GetImmediateContext() }.unwrap();
+        let mut s: u64 = 0x9e37_79b9_7f4a_7c15;
+        (0..n)
+            .map(|_| {
+                let px: Vec<u32> = (0..w * h)
+                    .map(|_| {
+                        s ^= s << 13;
+                        s ^= s >> 7;
+                        s ^= s << 17;
+                        s as u32 | 0xff00_0000
+                    })
+                    .collect();
+                let t = texture(device, w, h).unwrap();
+                unsafe { ctx.UpdateSubresource(&t, 0, None, px.as_ptr().cast(), w * 4, 0) };
+                t
+            })
+            .collect()
+    }
+
+    /// 인코더가 청하는 대로 장을 넣어 `n` 장을 받는다 — 장을 넣기 전에 `before(i)`.
+    fn drive(enc: &Encoder, n: usize, mut before: impl FnMut(usize) -> ID3D11Texture2D) -> Vec<usize> {
+        let events: IMFMediaEventGenerator = enc.mft.cast().unwrap();
+        let duration = (HNS_PER_SEC / 60.0) as i64;
+        let (mut sizes, mut fed) = (Vec::new(), 0usize);
+        while sizes.len() < n {
+            let ev = unsafe { events.GetEvent(MF_EVENT_FLAG_NONE) }.unwrap();
+            let kind = unsafe { ev.GetType() }.unwrap() as i32;
+            if kind == METransformNeedInput.0 && fed < n + 8 {
+                let tex = before(fed);
+                enc.put(&tex, fed as i64 * duration, duration).unwrap();
+                fed += 1;
+            } else if kind == METransformHaveOutput.0 {
+                if let Some((bytes, _)) = enc.take() {
+                    sizes.push(bytes.len());
+                }
+            }
+        }
+        sizes
+    }
+
+    fn mean(v: &[usize]) -> usize {
+        v.iter().sum::<usize>() / v.len().max(1)
+    }
+
+    /// 흐르는 중에 압축률을 내리면 다음 장부터 작아지는지 — 자동 압축률(`Rate`)이 이것에 기댄다.
+    #[test]
+    #[ignore = "하드웨어 인코더가 있어야 한다"]
+    fn follows_a_bitrate_change() {
+        let (w, h) = (3840, 1600);
+        let device = device();
+        let frames = noise(&device, w, h, 8);
+        let enc = Encoder::new(&device, Nal::Hevc, w, h, 60, 30_000_000).unwrap();
+        let s = drive(&enc, 240, |i| {
+            if i == 120 {
+                enc.set_bitrate(10_000_000);
+            }
+            frames[i % frames.len()].clone()
+        });
+        let (before, after) = (mean(&s[60..120]), mean(&s[130..]));
+        eprintln!("[bitrate] 30Mbps {before} B/장 → 10Mbps {after} B/장, 거절 {:?}", enc.rejected);
+        enc.shutdown();
+        assert!(after * 2 < before, "내린 압축률을 따라야 한다: {before} → {after}");
+    }
+
+    /// 보는 쪽 모니터에 맞춰 줄여 압축한다 — 줄이기·압축이 장마다 얼마 드는지.
+    #[test]
+    #[ignore = "하드웨어 인코더가 있어야 한다"]
+    fn scales_before_encoding() {
+        let (from, to) = ((3840, 1600), Config { max_w: 3024, max_h: 1964, ..Config::default() }.frame_size(3840, 1600));
+        assert_eq!(to, (3024, 1260));
+        let device = device();
+        let frames = noise(&device, from.0, from.1, 8);
+        let mut scaler = Scaler::new(&device, from, to, 60).unwrap();
+        let enc = Encoder::new(&device, Nal::Hevc, to.0, to.1, 60, 30_000_000).unwrap();
+        let started = Instant::now();
+        let s = drive(&enc, 240, |i| scaler.run(&frames[i % frames.len()]).unwrap());
+        let per = started.elapsed().as_secs_f64() * 1000.0 / s.len() as f64;
+        eprintln!("[scale] {from:?} → {to:?}: 장당 {per:.2}ms(줄이기+압축, 쉬지 않고 넣음), 평균 {} B", mean(&s[30..]));
+        enc.shutdown();
+        assert_eq!(s.len(), 240);
+    }
 }

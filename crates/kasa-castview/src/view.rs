@@ -578,6 +578,9 @@ impl Order {
 }
 
 /// 받은 장을 `Order` 차례로 풀고 마지막 장을 GUI 몫으로 둔다.
+/// 장이 끊이지 않고 이어 올 때도 이만큼마다는 화면을 바꾼다 — 묶어 보이기가 화면을 멈춰 세우지 않게.
+const SHOW_EVERY: Duration = Duration::from_millis(33);
+
 fn decode_loop(
     rx: mpsc::Receiver<Incoming>,
     keyframes: Arc<Mutex<Option<Keyframes>>>,
@@ -592,25 +595,41 @@ fn decode_loop(
             k.request();
         }
     };
+    let show = |picture| {
+        *shared.latest.lock().unwrap_or_else(|e| e.into_inner()) = Some(picture);
+        shared.serial.fetch_add(1, Ordering::Release);
+        let now = kasa_cast::now();
+        let mut s = shared.stats.lock().unwrap_or_else(|e| e.into_inner());
+        while s.window.front().is_some_and(|w| now - w.0 > 1.0) {
+            s.window.pop_front();
+        }
+        drop(s);
+        wake();
+    };
     loop {
         match rx.recv_timeout(Duration::from_millis(100)) {
-            Ok(f) => {
-                order.push(f);
-                while let Ok(f) = rx.try_recv() {
-                    order.push(f);
-                }
-            }
+            Ok(f) => order.push(f),
             Err(mpsc::RecvTimeoutError::Timeout) => continue,
             Err(mpsc::RecvTimeoutError::Disconnected) => return,
         }
         let now = Instant::now();
-        let mut decoded = false;
-        while let Some(mut f) = order.pop(now, ask_key) {
+        // 한꺼번에 닿은 장은 다 풀되(앞 장을 참조한다) 가장 새 장만 보인다 — 막혔던 길이 풀려 몰려 온 장을 차례로 보이면
+        // 화면이 빨리 감기듯 따라잡는다. 푸는 동안 닿은 장도 같은 묶음으로 보되, 장이 끊이지 않고 이어 와도 화면이
+        // 멈춰 보이지 않게 `SHOW_EVERY` 마다는 보인다.
+        let mut newest = None;
+        let mut shown = now;
+        loop {
+            while let Ok(f) = rx.try_recv() {
+                order.push(f);
+            }
+            let Some(mut f) = order.pop(now, ask_key) else { break };
             match dec.decode(&mut f.frame) {
-                Ok(Some(picture)) => {
-                    *shared.latest.lock().unwrap_or_else(|e| e.into_inner()) = Some(picture);
-                    decoded = true;
+                Ok(Some(picture)) if shown.elapsed() >= SHOW_EVERY => {
+                    newest = None;
+                    show(picture);
+                    shown = Instant::now();
                 }
+                Ok(Some(picture)) => newest = Some(picture),
                 Ok(None) => {}
                 Err(e) => {
                     eprintln!("[screen-stream] 풀기 실패 seq={}: {e:#} — 키프레임을 청한다", f.frame.seq);
@@ -628,15 +647,8 @@ fn decode_loop(
                 s.latency_sum += latency;
             }
         }
-        if decoded {
-            shared.serial.fetch_add(1, Ordering::Release);
-            let now = kasa_cast::now();
-            let mut s = shared.stats.lock().unwrap_or_else(|e| e.into_inner());
-            while s.window.front().is_some_and(|w| now - w.0 > 1.0) {
-                s.window.pop_front();
-            }
-            drop(s);
-            wake();
+        if let Some(picture) = newest {
+            show(picture);
         }
     }
 }

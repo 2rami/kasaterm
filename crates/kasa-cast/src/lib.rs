@@ -65,9 +65,8 @@ pub struct Config {
     pub scale: f32,
     /// 화면이 멈춘 뒤 같은 장을 몇 번 더 압축해 보낼지 — 움직일 때 무른 마지막 장을 또렷하게 다듬는다.
     pub refine: u32,
-    /// 보는 쪽이 그릴 수 있는 가장 큰 픽셀 크기(0 = 모름) — 보는 기기의 가장 큰 모니터. macOS 보내는 쪽은 이 안에
-    /// 들도록 줄여 뜬다: 그릴 수 없는 픽셀은 압축만 늦춘다(3024×1964 H.264 압축 p90 35ms, 1814×1178 에서 11ms).
-    /// Windows 복제는 원래 크기 그대로 보낸다.
+    /// 보는 쪽이 그릴 수 있는 가장 큰 픽셀 크기(0 = 모름) — 보는 기기의 가장 큰 모니터. 보내는 쪽은 이 안에 들도록
+    /// 줄여 보낸다(`frame_size`): 그릴 수 없는 픽셀은 압축만 늦춘다(3024×1964 H.264 압축 p90 35ms, 1814×1178 에서 11ms).
     pub max_w: u32,
     pub max_h: u32,
     /// 볼 화면 — 그 기기가 압축 정보 `displays` 로 알린 번호(맥은 CG 화면 번호, Windows 는 모니터 차례). 없으면 주 화면.
@@ -109,6 +108,24 @@ impl Config {
             // 없으면 끈다 — 이 값을 안 싣는 옛 보는 쪽·폰 소켓은 소리 데이터그램을 읽지 않는다.
             audio: v.get("audio").and_then(Value::as_bool).unwrap_or(false),
         }
+    }
+
+    /// 원래 `w×h` 화면을 보낼 크기 — `scale` 과 보는 쪽 모니터(`max_w×max_h`) 중 더 작게, 비율을 지켜 짝수로 내린다
+    /// (4:2:0 압축은 짝수 크기만 받는다). 키우지 않는다 — 줄일 것이 없으면 원래 크기 그대로.
+    pub fn frame_size(&self, w: u32, h: u32) -> (u32, u32) {
+        let mut s = f64::from(self.scale).min(1.0);
+        if self.max_w > 0 {
+            s = s.min(f64::from(self.max_w) / f64::from(w.max(1)));
+        }
+        if self.max_h > 0 {
+            s = s.min(f64::from(self.max_h) / f64::from(h.max(1)));
+        }
+        if s >= 1.0 {
+            return (w, h);
+        }
+        // 나눗셈 끝자리 오차(1365 × 1000/1365 = 999.99…)로 한 칸 더 깎이지 않게.
+        let even = |v: u32| ((f64::from(v) * s / 2.0 + 1e-6).floor() as u32 * 2).max(2);
+        (even(w), even(h))
     }
 }
 
@@ -219,6 +236,10 @@ pub trait Session: Send {
     fn set_cursor_hidden(&self, _hidden: bool) {}
     /// 압축률을 바꾼다(bps) — 길이 막히면 내리고 풀리면 올린다(`Rate`). 못 바꾸는 판은 그대로 둔다.
     fn set_bitrate(&self, _bps: u32) {}
+    /// 보내는 길이 비었는지(`send_frames`). 닫힌 동안은 새로 뜬 장을 압축하지 않고 가장 새 장 하나만 쥐었다가, 열리면 그
+    /// 장을 압축한다 — 화면이 그 사이 멈췄어도 마지막 화면은 나간다. 압축한 장은 다 보내므로 참조 사슬이 이어져 키프레임이
+    /// 필요 없다. 못 하는 판은 다 압축해 보낸다.
+    fn set_gate(&self, _open: bool) {}
 }
 
 async fn write_msg(send: &mut SendStream, kind: u8, body: &[u8]) -> std::io::Result<()> {
@@ -317,7 +338,7 @@ async fn serve_with(
     set_audio(&mut listening, sound.as_ref(), conn, config.audio);
     let display = session.display();
     let session: Arc<Mutex<Box<dyn Session>>> = Arc::new(Mutex::new(session));
-    let sender = tokio::spawn(send_frames(conn.clone(), rx, session.clone(), config.bitrate));
+    let sender = tokio::spawn(send_frames(conn.clone(), rx, session.clone(), config.bitrate, config.fps));
     let mut input = Inputs::default();
     let result = loop {
         let (kind, body) = match read_msg(recv).await {
@@ -427,37 +448,62 @@ impl Inputs {
     }
 }
 
-/// 장마다 단방향 스트림. 보내지 못한 장이 쌓이면 다 버리고 키프레임부터 다시 — 압축은 앞 장을 참조해 장을 골라
-/// 버릴 수 없다. 밀림은 꺼내지 못한 장(`rx`)과 QUIC 이 쥔 채 답이 안 온 장(`Unacked`) 둘 다로 잰다.
-async fn send_frames(conn: Connection, mut rx: mpsc::UnboundedReceiver<Frame>, session: Arc<Mutex<Box<dyn Session>>>, bitrate: u32) {
+/// 장마다 단방향 스트림. 길이 비었을 때만 다음 장을 압축하게 문(`Session::set_gate`)을 연다 — 막힌 동안 뜬 장은 압축하지
+/// 않아, 보내지 못한 장이 쌓였다가 한꺼번에 닿아 화면이 빨리 감기듯 따라잡는 대신 늘 지금 화면으로 건너뛴다. 압축한 장은 다
+/// 보낸다(앞 장을 참조해 골라 버릴 수 없다). 그래도 장이 쌓이거나 답 없는 장이 오래 서 있으면 다 버리고 키프레임부터 —
+/// 마지막 수단이다.
+async fn send_frames(conn: Connection, mut rx: mpsc::UnboundedReceiver<Frame>, session: Arc<Mutex<Box<dyn Session>>>, bitrate: u32, fps: u32) {
+    let interval = Duration::from_secs_f64(1.0 / f64::from(fps.max(1)));
     let mut waiting_key = false;
     let mut rate = Rate::new(bitrate);
     let mut unacked = Unacked::default();
-    while let Some(frame) = rx.recv().await {
-        let now = Instant::now();
-        let lag = unacked.lag(now);
-        let queued = rx.len() + if lag >= Unacked::CROWDED { Rate::CROWDED } else { 0 };
-        if let Some(bps) = rate.observe(queued, now) {
-            session.lock().unwrap_or_else(|e| e.into_inner()).set_bitrate(bps);
+    let acked = unacked.acked.clone();
+    let mut open = true;
+    let gate = |open: &mut bool, clear: bool| {
+        if *open != clear {
+            *open = clear;
+            session.lock().unwrap_or_else(|e| e.into_inner()).set_gate(clear);
         }
+    };
+    loop {
+        // 열린 동안은 가장 오래 답 없는 장이 막힘으로 바뀔 때, 닫힌 동안은 답이 올 때와 버릴 때가 되면 다시 본다.
+        let wake = unacked.deadline(if open { interval } else { Unacked::STALE }).map(tokio::time::Instant::from_std);
+        let frame = tokio::select! {
+            f = rx.recv() => match f {
+                Some(f) => Some(f),
+                None => return,
+            },
+            () = acked.notified(), if !open => None,
+            () = tokio::time::sleep_until(wake.unwrap_or_else(tokio::time::Instant::now)), if wake.is_some() => None,
+        };
+        let now = Instant::now();
+        let mut lag = unacked.lag(now);
         if rx.len() >= BACKLOG_MAX || unacked.stale(lag) {
             while rx.try_recv().is_ok() {}
             unacked.abandon();
+            lag = Duration::ZERO;
             session.lock().unwrap_or_else(|e| e.into_inner()).keyframe();
             waiting_key = true;
+        } else if let Some(frame) = frame.filter(|f| f.key || !waiting_key) {
+            waiting_key = false;
+            let Ok(mut s) = conn.open_uni().await else { return };
+            let _ = s.set_priority(-(frame.seq as i32));
+            // 이 장이 길에 오른 뒤의 막힘을 미리 본다 — `write_all` 이 막혀 있는 동안에는 문을 못 닫는다.
+            gate(&mut open, rx.is_empty() && unacked.clear(1, lag, interval));
+            if s.write_all(&frame.encode()).await.is_err() {
+                return;
+            }
+            let _ = s.finish();
+            unacked.push(s, now, frame.key);
+            if let Some(bps) = rate.observe(open, Instant::now()) {
+                session.lock().unwrap_or_else(|e| e.into_inner()).set_bitrate(bps);
+            }
             continue;
         }
-        if waiting_key && !frame.key {
-            continue;
+        gate(&mut open, rx.is_empty() && unacked.clear(0, lag, interval));
+        if let Some(bps) = rate.observe(open, now) {
+            session.lock().unwrap_or_else(|e| e.into_inner()).set_bitrate(bps);
         }
-        waiting_key = false;
-        let Ok(mut s) = conn.open_uni().await else { return };
-        let _ = s.set_priority(-(frame.seq as i32));
-        if s.write_all(&frame.encode()).await.is_err() {
-            return;
-        }
-        let _ = s.finish();
-        unacked.push(s, now, frame.key);
     }
 }
 
@@ -472,23 +518,28 @@ struct Unacked {
     /// 버린 뒤 다시 보낸 키프레임이 아직 안 닿았다 — 좁은 길에서는 큰 키프레임(4K 680KB)도 늦게 닿아, 그것까지 버리면
     /// 키프레임만 계속 다시 보내며 화면이 멎는다.
     recovering: bool,
+    /// 답이 올 때마다 — 닫힌 문을 바로 다시 본다.
+    acked: Arc<tokio::sync::Notify>,
 }
 
 impl Unacked {
-    /// 이만큼 서 있으면 압축률을 내린다.
-    const CROWDED: Duration = Duration::from_millis(80);
-    /// 이만큼 서 있으면 쥔 장을 버리고 키프레임부터 — 버퍼가 빠지기를 기다리면 그동안 화면이 그만큼 늦는다.
+    /// 이만큼 서 있으면 쥔 장을 버리고 키프레임부터 — 문이 새 장을 막으니 길이 이만큼 멎을 때만 온다.
     const STALE: Duration = Duration::from_millis(400);
     const RECENT: usize = 120;
 
     fn push(&mut self, stream: SendStream, at: Instant, key: bool) {
         let acked = Arc::new(AtomicU64::new(0));
-        let (stopped, flag) = (stream.stopped(), acked.clone());
+        let (stopped, flag, notify) = (stream.stopped(), acked.clone(), self.acked.clone());
         tokio::spawn(async move {
             let _ = stopped.await;
             flag.store((at.elapsed().as_micros() as u64).max(1), Ordering::Release);
+            notify.notify_one();
         });
         self.sent.push_back((at, stream, acked, key));
+    }
+
+    fn floor(&self) -> Duration {
+        Duration::from_micros(self.recent.iter().copied().min().unwrap_or(0))
     }
 
     /// 가장 오래 답이 없는 장이 길 왕복보다 더 서 있은 시간.
@@ -503,8 +554,21 @@ impl Unacked {
             }
         }
         let Some((at, _, _, _)) = self.sent.front() else { return Duration::ZERO };
-        let floor = Duration::from_micros(self.recent.iter().copied().min().unwrap_or(0));
-        now.saturating_duration_since(*at).saturating_sub(floor)
+        now.saturating_duration_since(*at).saturating_sub(self.floor())
+    }
+
+    /// 가장 오래 답이 없는 장의 늦음이 `after` 가 될 때.
+    fn deadline(&self, after: Duration) -> Option<Instant> {
+        self.sent.front().map(|(at, ..)| *at + self.floor() + after)
+    }
+
+    /// 길이 비었나 — `more` 장을 더 올린 뒤에도 답 없는 장이 길 왕복에 드는 장 수를 넘지 않고, 가장 오래된 장이 한 장
+    /// 간격 넘게 늦지 않았다. 앞 장이 길 위에 있는 동안 다음 장을 압축하게 둔다: 받는 쪽은 장 끝 패킷의 답을 다음 패킷이 올
+    /// 때까지(최대 25ms) 미뤄, 앞 장의 답을 기다렸다 압축하면 그 미룸만큼 장이 비었다. 왕복이 한 장 간격보다 긴 길(집 밖)은
+    /// 그만큼 더 올린다 — 한 장씩이면 fps 가 왕복에 묶인다.
+    fn clear(&self, more: usize, lag: Duration, interval: Duration) -> bool {
+        let room = 1 + (self.floor().as_secs_f64() / interval.as_secs_f64().max(1e-3)) as usize;
+        self.sent.len() + more <= room && lag < interval
     }
 
     fn stale(&self, lag: Duration) -> bool {
@@ -520,43 +584,59 @@ impl Unacked {
     }
 }
 
-/// 자동 압축률 — 보내지 못한 장이 쌓이면(길이 압축률보다 좁다) 30% 내리고, 3초 조용하면 15%씩 처음 값까지 올린다.
-/// 망이 나빠도 장을 버리고 키프레임부터 다시 하는 일(`BACKLOG_MAX`)이 드물어진다 — Parsec 의 자동 비트레이트처럼.
+/// 자동 압축률 — 판정 창(1초)의 40% 넘게 문이 닫혀 있었으면(길이 압축률보다 좁아 장을 건너뛴다) 30% 내리고, 3초 동안 그런
+/// 창이 없으면 15%씩 처음 값까지 올린다. 문이 지연을 묶으니 압축률은 건너뛰는 장(fps)을 되찾는 몫이다. 와이파이처럼 길이
+/// 잠깐씩 멎기만 하는 때(0.5초마다 100ms)는 닫힌 몫이 20–35% 라 내리지 않는다 — 내려도 멎음은 그대로다.
 pub struct Rate {
     max: u32,
     now: u32,
     last_change: Instant,
+    /// 지금 판정 창이 시작한 때와 그 안에서 문이 닫혀 있던 시간.
+    window: Instant,
+    closed: Duration,
+    closed_at: Option<Instant>,
+    last_busy: Instant,
 }
 
 impl Rate {
-    /// 쌓였다고 볼 줄 길이 — 한두 장은 큰 키프레임 하나로도 잠깐 선다.
-    const CROWDED: usize = 3;
+    const WINDOW: Duration = Duration::from_secs(1);
+    const BUSY: f64 = 0.4;
     const FLOOR: u32 = 2_000_000;
     const DOWN: f64 = 0.7;
     const UP: f64 = 1.15;
-    /// 내린 뒤 다음 판정까지 — 내린 압축률이 실제 장에 닿을 시간.
-    const SETTLE: Duration = Duration::from_millis(700);
     const CALM: Duration = Duration::from_secs(3);
 
     pub fn new(max: u32) -> Self {
-        Self { max, now: max, last_change: Instant::now() }
+        let t = Instant::now();
+        Self { max, now: max, last_change: t, window: t, closed: Duration::ZERO, closed_at: None, last_busy: t }
     }
 
-    /// 장 하나를 꺼낼 때 — 줄에 남은 장 수를 보고 바꿀 압축률을 돌려준다.
-    pub fn observe(&mut self, queued: usize, at: Instant) -> Option<u32> {
-        let since = at.saturating_duration_since(self.last_change);
-        let next = if queued >= Self::CROWDED && since >= Self::SETTLE {
+    /// 문이 열리고 닫힐 때와 장이 오갈 때 — 판정 창이 끝났으면 바꿀 압축률을 돌려준다.
+    pub fn observe(&mut self, open: bool, at: Instant) -> Option<u32> {
+        if let Some(since) = self.closed_at.take() {
+            self.closed += at.saturating_duration_since(since.max(self.window));
+        }
+        if !open {
+            self.closed_at = Some(at);
+        }
+        let span = at.saturating_duration_since(self.window);
+        if span < Self::WINDOW {
+            return None;
+        }
+        let busy = self.closed.as_secs_f64() >= span.as_secs_f64() * Self::BUSY;
+        self.window = at;
+        self.closed = Duration::ZERO;
+        let next = if busy {
+            self.last_busy = at;
             ((f64::from(self.now) * Self::DOWN).round() as u32).max(Self::FLOOR.min(self.max))
-        } else if queued == 0 && since >= Self::CALM && self.now < self.max {
+        } else if self.now < self.max && at.saturating_duration_since(self.last_busy.max(self.last_change)) >= Self::CALM {
             ((f64::from(self.now) * Self::UP).round() as u32).min(self.max)
         } else {
             return None;
         };
-        if queued > 0 || next != self.now {
-            self.last_change = at;
-        }
         (next != self.now).then(|| {
             self.now = next;
+            self.last_change = at;
             next
         })
     }

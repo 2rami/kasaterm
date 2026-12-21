@@ -32,6 +32,9 @@ struct Shared {
     refine: u32,
     refine_left: AtomicU32,
     last_encode: Mutex<Instant>,
+    /// 보내는 길이 비었나(`Session::set_gate`) — 닫힌 동안 뜬 장은 `last` 로만 쥐고 `held` 를 세운다.
+    open: AtomicBool,
+    held: AtomicBool,
     stop: AtomicBool,
     /// 검증 리그의 움직이는 화면 — 켜져 있으면 SCK 장은 밑그림으로만 쓴다.
     scroll_mode: bool,
@@ -53,6 +56,25 @@ impl Shared {
         let last = self.last.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|(px, id, t)| (Pixels(px.0.clone()), *id, *t));
         if let Some((px, cap_id, t_cap)) = last {
             self.submit(&px.0, cap_id, t_cap);
+        }
+    }
+
+    /// 막 뜬 마지막 장 — 문이 열려 있으면 압축하고, 닫혀 있으면 열릴 때 압축하게 쥔다.
+    fn offer_last(&self) {
+        if !self.open.load(Ordering::Acquire) {
+            self.held.store(true, Ordering::Release);
+            // 그 사이 열렸으면 연 쪽은 이 장을 못 봤다 — 여기서 보낸다.
+            if !self.open.load(Ordering::Acquire) || !self.held.swap(false, Ordering::AcqRel) {
+                return;
+            }
+        }
+        self.resubmit_last();
+    }
+
+    fn set_gate(&self, open: bool) {
+        self.open.store(open, Ordering::Release);
+        if open && self.held.swap(false, Ordering::AcqRel) {
+            self.resubmit_last();
         }
     }
 }
@@ -90,6 +112,10 @@ impl Session for HostSession {
         if let Some(e) = self.shared.encoder.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
             e.set_bitrate(i64::from(bps));
         }
+    }
+
+    fn set_gate(&self, open: bool) {
+        self.shared.set_gate(open);
     }
 }
 
@@ -132,6 +158,8 @@ impl Capture for Host {
             // 첫 장은 화면이 멈춰 있어도 한 번은 보낸다.
             refine_left: AtomicU32::new(config.refine.max(1)),
             last_encode: Mutex::new(Instant::now()),
+            open: AtomicBool::new(true),
+            held: AtomicBool::new(false),
             stop: AtomicBool::new(false),
             scroll_mode: Scroller::wanted(),
             scroll: Mutex::new(None),
@@ -150,9 +178,9 @@ impl Capture for Host {
                     return;
                 }
                 let cap_id = sink.cap_id.fetch_add(1, Ordering::Relaxed) + 1;
-                sink.submit(&f.pixels, cap_id, f.t_cap);
                 *sink.last.lock().unwrap_or_else(|e| e.into_inner()) = Some((Pixels(f.pixels), cap_id, f.t_cap));
                 sink.refine_left.store(sink.refine, Ordering::Relaxed);
+                sink.offer_last();
             },
         )
         .map_err(|e| {
@@ -241,7 +269,7 @@ fn refine_loop(shared: &Shared, fps: u32) {
             }
             let base = shared.base.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|b| Pixels(b.0.clone()));
             let next = base.and_then(|b| shared.scroll.lock().unwrap_or_else(|e| e.into_inner()).as_mut()?.next(&b.0));
-            if let Some(px) = next {
+            if let Some(px) = next.filter(|_| shared.open.load(Ordering::Acquire)) {
                 let cap_id = shared.cap_id.fetch_add(1, Ordering::Relaxed) + 1;
                 shared.submit(&px, cap_id, crate::host_now());
             }
@@ -253,7 +281,7 @@ fn refine_loop(shared: &Shared, fps: u32) {
             awake_at = Instant::now();
         }
         let idle = shared.last_encode.lock().unwrap_or_else(|e| e.into_inner()).elapsed() >= period;
-        if idle && shared.refine_left.load(Ordering::Relaxed) > 0 {
+        if idle && shared.open.load(Ordering::Acquire) && shared.refine_left.load(Ordering::Relaxed) > 0 {
             shared.refine_left.fetch_sub(1, Ordering::Relaxed);
             shared.resubmit_last();
         }
