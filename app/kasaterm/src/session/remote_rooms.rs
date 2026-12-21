@@ -497,13 +497,7 @@ impl App {
         let Some((from, moving)) = self.view_mirror_leaf(&landed.base, &landed.source, Some(&landed.source_key)) else { return };
         let target = self.view_mirror_leaf(&landed.base, &landed.target, landed.target_key.as_deref())
             .filter(|(window, _)| *window != from);
-        let edge = match landed.zone {
-            DropZone::Left => Some((kasa_pty::SplitDir::Horizontal, true)),
-            DropZone::Right => Some((kasa_pty::SplitDir::Horizontal, false)),
-            DropZone::Up => Some((kasa_pty::SplitDir::Vertical, true)),
-            DropZone::Down => Some((kasa_pty::SplitDir::Vertical, false)),
-            DropZone::Center => None,
-        };
+        let edge = landed.zone.split();
         match (target, edge) {
             (Some((_, anchor)), None) => {
                 self.swap_panes(&moving, &anchor);

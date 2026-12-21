@@ -277,6 +277,7 @@ impl App {
         scale: f32,
         win: [f32; 2],
         panes: &[(String, f32, f32, f32, f32)],
+        tabs: &[(String, f32, f32, f32, f32)],
         sidebar: &[(String, f32, f32, f32, f32)],
         remote: &[indicator::RemoteIndicator],
         active: Option<&str>,
@@ -294,7 +295,9 @@ impl App {
         let showers = s.style == model::RainStyle::Showers;
         let mut places = Vec::new();
         let now_ms = kasa_socket::board::now_ms();
-        let surfaces = panes.iter().map(|p| (p, false)).chain(sidebar.iter().map(|p| (p, true)));
+        // 작업 날씨는 칸을 덮지 않고 그 칸의 지금 탭 알약 안에만 내린다. 머리 없는 칸은 걷는 학생이 일하는 중을 말한다.
+        let surfaces = if showers { tabs } else { panes };
+        let surfaces = surfaces.iter().map(|p| (p, false)).chain(sidebar.iter().map(|p| (p, true)));
         for ((id, x, y, w, h), small) in surfaces {
             if places.len() == gpu::MAX_PLACES { break; }
             let key = if small { key_of(&format!("row:{id}")) } else { key_of(id) };
@@ -315,8 +318,7 @@ impl App {
                 };
                 let rule = phase.map(|p| s.indicator(p)).unwrap_or_default();
                 let amount = model::work_rain_amount(&s, over, rule.weather.is_some());
-                if amount == RainAmount::None && rule.edges == 0 && !self.weather.showers.contains_key(&key)
-                    && !(focused && guard.is_some()) { continue; }
+                if amount == RainAmount::None && rule.edges == 0 && !self.weather.showers.contains_key(&key) { continue; }
                 self.weather.indicators.insert(key, rule);
                 amount
             } else {
@@ -325,11 +327,11 @@ impl App {
             };
             places.push(Place {
                 key,
-                kind: PlaceKind::Pane,
+                kind: if showers && !small { PlaceKind::Bar } else { PlaceKind::Pane },
                 rect: [*x, *y, *w, *h],
                 amount,
                 focused,
-                guard: if focused { guard } else { None },
+                guard: if focused && !showers { guard } else { None },
             });
         }
         if showers {
@@ -452,6 +454,7 @@ impl WeatherState {
                 regions.c[i] = place.guard.map_or([0.0; 4], physical);
                 let rule = st.indicators.get(&place.key).copied().unwrap_or_default();
                 regions.a[i][2] = rule.edges as f32;
+                regions.b[i][1] = if place.kind == PlaceKind::Bar { crate::theme::radius_sm() } else { 0.0 };
                 if place.amount != RainAmount::None {
                     st.showers.entry(place.key).or_insert(ShowerFade { condition: WeatherCondition::Rain, amount: place.amount, opacity: 0.0 });
                 }

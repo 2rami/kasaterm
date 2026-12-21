@@ -738,7 +738,9 @@ impl App {
                 hover_tab: hov,
                 // 창 안 탭 재배치·창 간 드래그는 없다 — 메인 그리드에서 한다.
                 drag_src: None,
-                drag_target: None,
+                lift: false,
+                gap: None,
+                join: false,
                 frozen_slots: None,
                 // 넘친 탭 목록은 본창에만 있다 — 이 창의 띠는 휠로 넘긴다.
                 list_open: false,

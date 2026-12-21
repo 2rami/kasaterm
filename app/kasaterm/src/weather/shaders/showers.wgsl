@@ -342,6 +342,52 @@ fn edge_light(p: vec2f, size: vec2f, mask: f32, time: f32, moving: f32) -> f32 {
     return light;
 }
 
+// 둥근 사각형 안쪽에서 가장 가까운 변까지의 거리(px). 밖은 음수다.
+fn rimDistance(p: vec2f, size: vec2f, radius: f32) -> f32 {
+    let r = min(radius, 0.5 * min(size.x, size.y));
+    let q = abs(p - 0.5 * size) - (0.5 * size - vec2f(r));
+    return -(length(max(q, vec2f(0.0))) + min(max(q.x, q.y), 0.0) - r);
+}
+
+// 탭 안의 비. 알약이 20px 안팎이라 칸 크기 빗줄기는 한 장 만에 지나가 깜빡임으로 보인다. 짧고 느린
+// 줄기가 알약 바닥에 닿아 작은 물방울로 튄다. 돌려주는 값은 빗물의 덮임.
+fn tabRain(p: vec2f, size: vec2f, t: f32, amount: f32, wind: f32, seed: f32) -> f32 {
+    let pitch = 4.0;
+    let slant = 0.35 * wind;
+    let floorY = size.y - 2.0;
+    let fall = size.y + 14.0;
+    let home = floor((p.x - slant * p.y) / pitch);
+    var light = 0.0;
+    for (var k = -2; k <= 2; k++) {
+        let id = home + f32(k);
+        let speed = mix(50.0, 78.0, grain(vec2f(id, seed + 3.0))) * (0.85 + 0.35 * amount);
+        let cyc = t * speed / fall + grain(vec2f(id, seed));
+        let n = floor(cyc);
+        if (grain(vec2f(id + n * 7.13, seed + 1.0)) > 0.38 + 0.5 * amount) { continue; }
+        let x0 = (id + 0.2 + 0.6 * grain(vec2f(id * 1.37 + n, seed + 2.0))) * pitch;
+        let head = -6.0 + fract(cyc) * fall;
+        if (head <= floorY) {
+            let along = head - p.y;
+            let len = mix(5.0, 8.5, grain(vec2f(id + n, seed + 4.0)));
+            let dx = p.x - (x0 + slant * p.y);
+            light += smoothstep(-0.6, 0.0, along) * pow(1.0 - smoothstep(0.0, len, along), 0.7)
+                * (1.0 - smoothstep(0.275, 1.05, abs(dx))) * 0.95;
+        } else {
+            let u = (head - floorY) / speed / 0.16;
+            if (u < 1.0) {
+                let land = x0 + slant * floorY;
+                for (var j = 0; j < 2; j++) {
+                    let side = f32(j) * 2.0 - 1.0;
+                    let c = vec2f(land + side * (1.0 + 3.5 * u), floorY - 9.0 * u * (1.0 - u));
+                    light += (1.0 - smoothstep(0.3, 0.75, length(p - c))) * (1.0 - u);
+                }
+                light += (1.0 - smoothstep(0.0, 1.0, length(vec2f((p.x - land) * 0.45, p.y - floorY)))) * (1.0 - u) * 0.5;
+            }
+        }
+    }
+    return min(light, 1.0);
+}
+
 @fragment
 fn fs_showers(in: VOut) -> @location(0) vec4f {
     let px = in.uv * g.res.xy;
@@ -359,7 +405,22 @@ fn fs_showers(in: VOut) -> @location(0) vec4f {
         let size = max(rg.rect[owner].zw / g.t.z, vec2f(1.0));
         let material = rg.a[owner].x;
         let variant = rg.a[owner].y;
-        if (opacity > 0.0) {
+        let pill = rg.b[owner].y;
+        if (pill > 0.0) {
+            let cover = clamp(rimDistance(local, size, pill) * g.t.z + 0.5, 0.0, 1.0) * opacity;
+            // 탭 글자 위에서는 옅게 — 비가 제목을 지우지 않게.
+            let keep = 1.0 - 0.75 * smoothstep(0.5, 0.8, luminance);
+            if (cover > 0.0 && material == 0.0) {
+                let veil = 0.22 * smoothstep(0.15, 0.85, haze(vec2f(local.x / 22.0 - g.t.x * 0.35, local.y / 9.0)))
+                    * (1.0 - 0.5 * local.y / size.y);
+                col = mix(col, vec3f(0.06, 0.10, 0.16), veil * cover * keep);
+                let rain = tabRain(local, size, g.t.x, rainRate(amount, variant), g.rain.y, rg.a[owner].w);
+                col = mix(col, ink, rain * 0.85 * cover * keep);
+            } else if (cover > 0.0) {
+                let sky = conditionLayer(local, size, g.t.x, material, variant, g.rain.y, amount, 1.0, ink, g.rain.w);
+                col = col * (1.0 - sky.a * cover * keep) + sky.rgb * cover * keep;
+            }
+        } else if (opacity > 0.0) {
             if (material == 0.0) {
                 let rate = rainRate(amount, variant);
                 var water = vec2f(0.0);
@@ -382,7 +443,7 @@ fn fs_showers(in: VOut) -> @location(0) vec4f {
             let dropAlpha = smoothstep(0.28, 1.0, rg.b[i].w);
             let r = rg.rect[i];
             let local = (px - r.xy) / g.t.z;
-            if (rg.a[i].x != 0.0 || dropAlpha <= 0.0 || local.y < -32.0 || local.y > 2.0 ||
+            if (rg.a[i].x != 0.0 || rg.b[i].y > 0.0 || dropAlpha <= 0.0 || local.y < -32.0 || local.y > 2.0 ||
                 local.x < 8.0 || local.x > r.z / g.t.z - 8.0) { continue; }
             let hit = impact(local, g.t.x, rainRate(rg.b[i].z, rg.a[i].y), g.rain.y, rg.a[i].w);
             col = mix(col, ink, hit * 0.85 * dropAlpha);

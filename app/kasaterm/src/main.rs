@@ -1398,6 +1398,19 @@ enum DropZone {
     Center,
 }
 
+impl DropZone {
+    /// 칸 옆에 세울 때 나눌 방향과 앞에 설지. 가운데는 나누지 않고 탭으로 넣는다.
+    fn split(self) -> Option<(kasa_pty::SplitDir, bool)> {
+        match self {
+            DropZone::Left => Some((kasa_pty::SplitDir::Horizontal, true)),
+            DropZone::Right => Some((kasa_pty::SplitDir::Horizontal, false)),
+            DropZone::Up => Some((kasa_pty::SplitDir::Vertical, true)),
+            DropZone::Down => Some((kasa_pty::SplitDir::Vertical, false)),
+            DropZone::Center => None,
+        }
+    }
+}
+
 /// State for an in-flight header drag-and-drop relocation.
 struct HeaderDrag {
     /// Pane being dragged (its tree leaf id).
@@ -1668,7 +1681,8 @@ struct TabDrag {
     start: (f32, f32),
     /// True once the cursor moved past the threshold.
     active: bool,
-
+    /// 누른 자리에서 탭 칸 왼쪽 위까지 — 손에 든 탭이 잡힌 자리 그대로 따라온다.
+    grab: (f32, f32),
 }
 
 /// 닫은 pane 하나 — ⌘⇧T 로 되살릴 대상.
@@ -5655,6 +5669,8 @@ struct App {
     /// on a tab; releasing either reorders (if it became a drag) or switches
     /// the active tab (if it stayed a click).
     tab_drag: Option<TabDrag>,
+    /// 끌고 있는 탭의 모양 — 칸이 그리드에서 빠진 장면(가운데 넣기)에도 같은 알약을 그린다.
+    drag_carry: Option<render::CarriedTab>,
     /// 라이브 드래그 이동의 원본 레이아웃 백업. active 드래그가 처음 layout을
     /// 실제로 건드릴 때 캡처되고, 드롭이 무효(빈 곳·Center·자기 자신)일 때 이걸로
     /// 복원한다. 드래그가 끝나면 None.
@@ -6498,6 +6514,7 @@ impl App {
             last_divider_pty_resize: None,
             header_drag: None,
             tab_drag: None,
+            drag_carry: None,
             drag_orig_layout: None,
             drag_live_applied: None,
             image_pan_drag: None,

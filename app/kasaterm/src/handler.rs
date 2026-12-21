@@ -5911,13 +5911,13 @@ impl ApplicationHandler<UserEvent> for App {
                         self.resize_drag = Some((path, dir));
                         return;
                     }
-                    if let Some((pid, idx)) = self
+                    if let Some((pid, idx, grab)) = self
                         .pane_tab_rects
                         .iter()
                         .find(|(_, _, r)| {
                             cx >= r.0 && cx <= r.0 + r.2 && cy >= r.1 && cy <= r.1 + r.3
                         })
-                        .map(|(id, i, _)| (id.clone(), *i))
+                        .map(|(id, i, r)| (id.clone(), *i, (cx - r.0, cy - r.1)))
                     {
                         // Visible tabs replace the floating handle, so keep their zoom gesture.
                         if take_chrome_double_click(&mut self.last_left_click, Instant::now(), self.cursor_px) {
@@ -5937,6 +5937,7 @@ impl ApplicationHandler<UserEvent> for App {
                             from: idx,
                             start: self.cursor_px,
                             active: false,
+                            grab,
                         });
                         window.request_redraw();
                         return;

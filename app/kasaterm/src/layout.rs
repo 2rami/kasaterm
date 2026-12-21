@@ -2295,15 +2295,9 @@ impl App {
     /// the old "drag pane header" semantics into the tab drag so there's
     /// one drop UX.
     pub(crate) fn drop_tab_into_body(&mut self, td: &TabDrag, target: &str, zone: DropZone) {
-        let (dir, before) = match zone {
-            DropZone::Left => (kasa_pty::SplitDir::Horizontal, true),
-            DropZone::Right => (kasa_pty::SplitDir::Horizontal, false),
-            DropZone::Up => (kasa_pty::SplitDir::Vertical, true),
-            DropZone::Down => (kasa_pty::SplitDir::Vertical, false),
-            // Caller routes Center to the cross-pane tab-merge path; if it
-            // slips through here, abort the split so we don't double-spawn.
-            DropZone::Center => return,
-        };
+        // Caller routes Center to the cross-pane tab-merge path; if it
+        // slips through here, abort the split so we don't double-spawn.
+        let Some((dir, before)) = zone.split() else { return };
         // 거울 방의 배치는 원본 기기가 정한다 — 이쪽 트리만 고치면 다음 배치 동기화가 탭을 원본대로 되붙인다.
         if self.remote_view_of_window(self.active_window).is_some() {
             self.lift_origin_tab(&td.pane, td.from, target, zone);
@@ -3528,15 +3522,9 @@ for p in glob.glob(os.path.join(d, '*.json')):
         if moving == target {
             return;
         }
-        let (dir, before) = match zone {
-            DropZone::Left => (kasa_pty::SplitDir::Horizontal, true),
-            DropZone::Right => (kasa_pty::SplitDir::Horizontal, false),
-            DropZone::Up => (kasa_pty::SplitDir::Vertical, true),
-            DropZone::Down => (kasa_pty::SplitDir::Vertical, false),
-            // Header drag onto a target's centre = ambiguous for a
-            // whole-pane move; ignore rather than picking a random edge.
-            DropZone::Center => return,
-        };
+        // Header drag onto a target's centre = ambiguous for a
+        // whole-pane move; ignore rather than picking a random edge.
+        let Some((dir, before)) = zone.split() else { return };
         let source_window = self.window_of_pane(moving);
         let target_window = self.window_of_pane(target);
         if let (Some(source), Some(destination)) = (source_window, target_window) {
@@ -3691,13 +3679,7 @@ for p in glob.glob(os.path.join(d, '*.json')):
                 (base.clone(), Some((target.clone(), DropZone::Center)))
             }
             Some((ref target, zone)) if zone != DropZone::Center && *target != moving => {
-                let (dir, before) = match zone {
-                    DropZone::Left => (kasa_pty::SplitDir::Horizontal, true),
-                    DropZone::Right => (kasa_pty::SplitDir::Horizontal, false),
-                    DropZone::Up => (kasa_pty::SplitDir::Vertical, true),
-                    DropZone::Down => (kasa_pty::SplitDir::Vertical, false),
-                    DropZone::Center => unreachable!(),
-                };
+                let Some((dir, before)) = zone.split() else { unreachable!() };
                 let mut live = base.clone();
                 if live.insert_beside(target, dir, before, moving.clone()) {
                     (live, Some((target.clone(), zone)))

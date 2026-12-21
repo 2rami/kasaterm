@@ -212,10 +212,29 @@ impl App {
     }
 
     /// 이 장면에 그릴 칸 자리 — 나누기·닫기·확대 중이면 움직이는 자리, 아니면 자리 잡힌 자리.
-    pub(crate) fn moving_leaf_rects(&self, ws: &Workspace) -> Vec<(String, PaneRect)> {
-        let leaves = self.effective_leaf_rects(ws);
+    /// `seat` 이 있으면 끄는 탭이 그 칸 옆에 설 모양으로 그린다 — 칸이 실제로 갈라져 비켜 선다.
+    pub(crate) fn moving_leaf_rects(&self, ws: &Workspace, seat: Option<(&str, DropZone)>) -> Vec<(String, PaneRect)> {
+        let leaves = seat.and_then(|(target, zone)| self.seat_leaf_rects(target, zone))
+            .unwrap_or_else(|| self.effective_leaf_rects(ws));
         self.observe_pane_shape(&leaves);
         self.pane_motion.frame(Instant::now(), leaves)
+    }
+
+    /// 탭을 `target` 옆에 놓으면 설 칸 자리. 트리는 고치지 않는다 — 놓기 전까지 PTY·세션·거울은 이 모양을 모른다.
+    fn seat_leaf_rects(&self, target: &str, zone: DropZone) -> Option<Vec<(String, PaneRect)>> {
+        if self.live_zoom().is_some() {
+            return None;
+        }
+        let (dir, before) = zone.split()?;
+        let mut tree = self.pty_layout.clone()?;
+        if !tree.insert_beside(target, dir, before, crate::render::DRAG_SEAT.to_string()) {
+            return None;
+        }
+        let grid = self.window_cells();
+        let area = self.pane_area();
+        Some(tree.leaf_rects(grid.0, grid.1).into_iter()
+            .map(|(id, x, y, w, h)| (id, area.card(grid, (x, y, w, h))))
+            .collect())
     }
 
     /// 칸 움직임이 끝났으면 늘어난 칸의 격자를 한 번 맞춘다. 장면마다 그리기 전에 부른다.

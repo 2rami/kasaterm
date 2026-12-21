@@ -1002,6 +1002,58 @@ impl App {
         let mut weather_focus: Option<String> = None;
         let mut weather_guard: Option<[f32; 4]> = None;
         let mut preedit_cursor = None;
+        // 끄는 탭·칸이 놓일 자리. 파란 막대·판을 띄우지 않고 그 자리를 실제 모양으로 비켜 보여 준다 —
+        // 띠는 끄는 탭 폭만큼 벌어지고, 칸은 탭이 설 자리만큼 갈라진다. 칸 통째·단일탭 끌기는 트리가 실제로
+        // 재배치되니(`update_live_drag`) 그것이 곧 미리보기고, 가운데 넣기만 여기서 띠를 벌린다.
+        let header_drag_active = self.header_drag.as_ref().is_some_and(|hd| hd.active);
+        let tab_drag_active = self.tab_drag.as_ref().is_some_and(|d| d.active);
+        if !tab_drag_active && !header_drag_active {
+            self.drag_carry = None;
+        }
+        let strip_drop = tab_drag_active.then(|| self.tab_strip_slot()).flatten();
+        let single_tab_drag = self.tab_drag.as_ref().is_some_and(|t| {
+            self.ws.lock().unwrap().panes.get(&t.pane).is_none_or(|p| p.tabs.len() <= 1)
+        });
+        let live_drag = header_drag_active
+            || (tab_drag_active && strip_drop.is_none() && single_tab_drag
+                && self.remote_view_of_window(self.active_window).is_none());
+        let landing: Option<Landing> = if let Some((pane, slot)) = strip_drop {
+            Some(Landing::Strip(pane, slot))
+        } else if let Some((target, DropZone::Center)) = self.drag_live_applied.clone() {
+            Some(Landing::Merge(target))
+        } else if tab_drag_active && !live_drag {
+            let src = self.tab_drag.as_ref().map(|t| t.pane.clone()).unwrap_or_default();
+            match self.drop_target_at(self.cursor_px.0, self.cursor_px.1) {
+                Some((target, DropZone::Center)) if target != src => Some(Landing::Merge(target)),
+                Some((target, zone)) if zone != DropZone::Center && !(target == src && single_tab_drag) => {
+                    Some(Landing::Split(target, zone))
+                }
+                _ => None,
+            }
+        } else {
+            None
+        };
+        // 놓으면 초점이 그 칸으로 가고 놓인 탭이 그 칸의 지금 탭이 된다(`apply_tab_slot`·`drop_tab_into_body`) —
+        // 미리보기도 그 칸을 초점 칸으로 그려, 초점 윤곽의 머리가 놓인 탭을 감싼다.
+        let focus_preview: Option<String> = match &landing {
+            Some(Landing::Strip(pane, _) | Landing::Merge(pane)) => Some(pane.clone()),
+            Some(Landing::Split(..)) => Some(DRAG_SEAT.to_string()),
+            None => None,
+        };
+        // 손에 든 탭 — 탭 끌기는 그 탭, 칸 끌기는 그 칸의 지금 탭이다.
+        let drag_source: Option<(String, usize)> = match (self.tab_drag.as_ref().filter(|d| d.active), self.header_drag.as_ref().filter(|d| d.active)) {
+            (Some(td), _) => Some((td.pane.clone(), td.from)),
+            (None, Some(hd)) => {
+                let active = self.ws.lock().unwrap().panes.get(&hd.pane).map_or(0, |p| p.active_tab);
+                Some((hd.pane.clone(), active))
+            }
+            _ => None,
+        };
+        let carry_w = self.drag_carry.as_ref().map(|c| c.w).or_else(|| {
+            let (pane, index) = drag_source.as_ref()?;
+            self.pane_tab_rects.iter().find(|(p, i, _)| p == pane && i == index).map(|(_, _, r)| r.2)
+        }).unwrap_or(120.0);
+        let mut seat_card: Option<crate::pane_geometry::PaneRect> = None;
         let (mut slots, headers, footer_slots, agents_view_panes, mirror_claude_panes): (
             Vec<PaneSlot>,
             Vec<HeaderInfo>,
@@ -1011,7 +1063,11 @@ impl App {
         ) = {
             let ws = self.ws.lock().unwrap();
             let active_id = ws.active_pane.clone();
-            let leaves: Vec<_> = self.moving_leaf_rects(&ws).into_iter()
+            let seat = match &landing {
+                Some(Landing::Split(target, zone)) => Some((target.as_str(), *zone)),
+                _ => None,
+            };
+            let leaves: Vec<_> = self.moving_leaf_rects(&ws, seat).into_iter()
                 .map(|(id, card)| (id, self.slid_card(card))).collect();
             let is_split = leaves.len() > 1;
             let mut slots = Vec::new();
@@ -1036,6 +1092,10 @@ impl App {
                 pane_scales.insert(id.clone(), self.pane_display_scale(&ws, id));
             }
             for (id, card) in leaves {
+                if id == DRAG_SEAT {
+                    seat_card = Some(card);
+                    continue;
+                }
                 let Some(pane) = ws.panes.get(&id) else {
                     continue;
                 };
@@ -1517,77 +1577,6 @@ impl App {
         // (drawn in the header loop), not a separate pill.
         // Session tabs live in a wry webview panel, not
         // the native title bar — drawing them here collided with the OSC title.
-        // Drop-zone overlay: while a header drag is active, highlight the
-        // half of the target pane the dragged pane would land in. Computed
-        // here (immutable self borrow) so the gpu block below only touches
-        // the cached rect.
-        // Drop zone shows for BOTH header drags (whole pane → quadrant)
-        // and tab drags whose cursor is over a pane BODY (split + place
-        // moved tab as new pane). Tab drag over a strip is handled by
-        // tab_drag_info's insertion bar instead.
-        let header_drag_active = self
-            .header_drag
-            .as_ref()
-            .map(|hd| hd.active)
-            .unwrap_or(false);
-        let tab_drag_active = self.tab_drag.as_ref().map(|d| d.active).unwrap_or(false);
-        // The strip-only insertion bar gets replaced by the zone overlay
-        // — without it the user sees no preview when hovering the header,
-        // which is exactly the spot most people aim for when intending
-        // "merge into this pane".
-        // 라이브 드래그(실제 레이아웃이 재배치되는 케이스): header/handle 드래그는
-        // 항상, tab 드래그는 단일탭 pane 일 때. 진짜 reflow 가 곧 피드백이므로 파란
-        // drop-zone 박스를 띄우지 않는다 — 박스는 라이브가 아닌 tab 드래그(멀티탭
-        // 탭 추출)에만 남긴다.
-        let strip_drop = tab_drag_active.then(|| self.tab_strip_slot()).flatten();
-        let live_drag = header_drag_active
-            || (strip_drop.is_none() && self.remote_view_of_window(self.active_window).is_none() && self
-                .tab_drag
-                .as_ref()
-                .map(|t| {
-                    t.active
-                        && self
-                            .ws
-                            .lock()
-                            .ok()
-                            .and_then(|w| w.panes.get(&t.pane).map(|p| p.tabs.len() <= 1))
-                            .unwrap_or(true)
-                })
-                .unwrap_or(false));
-        // 중앙("안에 넣기") 프리뷰는 라이브 드래그에서도 박스를 띄운다 — 소스가
-        // 그리드에서 빠지는 것만으론 *어느* pane 안으로 들어가는지 안 보인다.
-        let live_center = self
-            .drag_live_applied
-            .as_ref()
-            .is_some_and(|(_, z)| *z == DropZone::Center);
-        let show_drop_zone = (tab_drag_active && !live_drag) || live_center;
-        // Indicator policy:
-        //   - header band (cursor_on_header) → strip insertion bar only
-        //                                       (overlay 안 그림)
-        //   - body Center / split            → rectangle overlay
-        // 두 인디케이터가 동시에 뜨지 않게 mutually exclusive.
-        let current_zone = self.drop_target_at(self.cursor_px.0, self.cursor_px.1);
-        let cursor_on_header = strip_drop.is_some();
-        // Overlay shows when cursor is over a pane BODY (split zone or
-        // body-Center). Header-Center routes to the strip insertion bar.
-        let zone_overlay_active = tab_drag_active && current_zone.is_some() && !cursor_on_header;
-        let drop_zone_rect: Option<(f32, f32, f32, f32)> = show_drop_zone
-            .then_some(current_zone)
-            .flatten()
-            .filter(|_| live_center || !cursor_on_header)
-            .and_then(|(target, zone)| {
-                let (bx, body_top, bw, body_h) = body_rects.iter()
-                    .find(|(id, _)| id == &target)?.1;
-                Some(match zone {
-                    DropZone::Left => (bx, body_top, bw / 2.0, body_h),
-                    DropZone::Right => (bx + bw / 2.0, body_top, bw / 2.0, body_h),
-                    DropZone::Up => (bx, body_top, bw, body_h / 2.0),
-                    DropZone::Down => (bx, body_top + body_h / 2.0, bw, body_h / 2.0),
-                    // 반쪽이 아니라 body 통째 — "이 pane 안으로 들어간다"는 뜻이고,
-                    // 어느 쪽으로도 갈리지 않는다는 것도 같이 읽힌다.
-                    DropZone::Center => (bx, body_top, bw, body_h),
-                })
-            });
 
         // Left window-tab sidebar geometry. Cache the hit rects for the
         // mouse handler; the gpu block below paints from the same numbers so
@@ -2074,6 +2063,12 @@ impl App {
         // In-pane tab hit rects, collected during the header paint (needs the
         // measured tab widths) and published to self after the gpu borrow.
         let mut tab_hits: Vec<(String, usize, (f32, f32, f32, f32))> = Vec::new();
+        let mut active_pills: Vec<(String, f32, f32, f32, f32)> = Vec::new();
+        // 칸 몸과 이어 붙인 지금 탭 자리 — 작업 날씨가 이 안에만 내린다.
+        let mut tab_heads: Vec<(String, f32, f32, f32, f32)> = Vec::new();
+        // 끄는 탭이 놓일 틈 `(틈 x, 머리 y)` 와 이 장면에 본 손에 든 탭.
+        let mut strip_gap: Option<(f32, f32)> = None;
+        let mut carried: Option<CarriedTab> = None;
         let mut tab_close_hits: Vec<(String, usize, (f32, f32, f32, f32))> = Vec::new();
         // 계정이 바뀐 pane 의 「재시작」 칩 — gpu 대여가 끝난 뒤 self 로 옮긴다.
         let mut restart_chip_hits: Vec<(String, (f32, f32, f32, f32))> = Vec::new();
@@ -2159,22 +2154,6 @@ impl App {
         let image_tip = self
             .pump_image_tip(tip_hit.map(|(pane, n, _)| (pane, n)))
             .zip(tip_box);
-        // 헤더 드래그 pill 의 라벨 — `display_pane_char`(관문 有)를 gpu 를 빌리기
-        // **전에** 떠 둔다. 아래 블록은 `g(=&mut self.gpu)` 를 잡고 있어 `&self`
-        // 메서드를 못 부르는데, 그걸 인라인 사본으로 우회하던 동안 관문만 빠져
-        // 셸 pane 을 끌어도 pill 에 남의 학생 이름이 따라왔다(2026-08-22). 사본을
-        // 다시 만드는 대신 `footer_slots`·`claude_panes` 와 같은 스냅샷 방식으로.
-        let drag_label: Option<String> = {
-            let dragging = self
-                .header_drag
-                .as_ref()
-                .filter(|hd| hd.active)
-                .map(|hd| hd.pane.clone());
-            dragging.map(|pane_id| {
-                let ws = self.ws.lock().unwrap();
-                self.display_pane_char(&ws, &pane_id).unwrap_or(pane_id)
-            })
-        };
         // 번호·제목·기기를 같은 활성 탭에서 떠야 탭 전환 때 서로 다른 창을
         // 가리키지 않는다. 기기 이름은 준비된 캐시만 읽어 GUI에서 fork하지 않는다.
         let pane_identities: HashMap<String, PaneIdentity> = {
@@ -2335,6 +2314,9 @@ impl App {
             let card_radius = theme::radius_md();
             for (_, x, y, w, h) in &footer_slots {
                 g.backdrop_round_rect((*x, *y, *w, *h), card_radius, theme::pane_bg());
+            }
+            if let Some(seat) = seat_card {
+                g.backdrop_round_rect(seat.tuple(), card_radius, theme::pane_bg());
             }
             // 가린 결과 그림은 칠하지도 돌리지도 않고, 미리보기로도 안 연다 — 자리엔 `card_eye` 의 띠가 선다.
             let shown_images = crate::card_eye::visible_images(&inline_slots);
@@ -3434,21 +3416,8 @@ impl App {
             // from the cell grid. The active tab is marked by a raised pill +
             // a top accent strip — not a darker "cage" — and only the active
             // tab carries a × (so clicking any inactive tab just switches).
-            // (drop_pane, target) — drives the insertion bar; updated to
-            // the pane the cursor is currently over (cross-pane drag).
-            // Suppressed whenever the zone-overlay rectangle is showing
-            // for the same drag — two simultaneous indicators is what
-            // the "pane 이동이랑 같이 떠" report was about. Falls back
-            // to the bar only when the cursor is outside every pane box
-            // (gap / window edge).
-            let tab_drag_info: Option<(String, usize)> = self
-                .tab_drag
-                .as_ref()
-                .filter(|d| d.active && !zone_overlay_active)
-                .and(strip_drop);
-            // (source_pane, source_idx) — the tab being lifted. The source
-            // tab is drawn at reduced alpha so it reads as "in transit"
-            // while the user drags it into another strip.
+            // (source_pane, source_idx) — the tab being lifted. 놓일 자리가 있으면 제자리를 접고(손에 들렸다),
+            // 없으면 흐리게 남는다(놓으면 돌아올 자리).
             let tab_drag_src: Option<(String, usize)> = self
                 .tab_drag
                 .as_ref()
@@ -3754,7 +3723,7 @@ impl App {
                         active_tab: h.active_tab,
                         tab_first: h.tab_first,
                         tab_last_active: h.tab_last_active,
-                        is_active: h.is_active,
+                        is_active: focus_preview.as_ref().map_or(h.is_active, |f| *f == h.id),
                         color: h.color,
                         right_reserve: btn_cluster,
                         fill: self.pane_options.tabs_fill,
@@ -3771,10 +3740,13 @@ impl App {
                             .as_ref()
                             .filter(|(p, _)| *p == h.id)
                             .map(|(_, i)| *i),
-                        drag_target: tab_drag_info
-                            .as_ref()
-                            .filter(|(p, _)| *p == h.id)
-                            .map(|(_, i)| *i),
+                        lift: landing.is_some(),
+                        join: true,
+                        gap: match &landing {
+                            Some(Landing::Strip(p, slot)) if *p == h.id => Some((*slot, carry_w)),
+                            Some(Landing::Merge(p)) if *p == h.id => Some((usize::MAX, carry_w)),
+                            _ => None,
+                        },
                         frozen_slots: frozen_tabs
                             .as_ref()
                             .filter(|(p, _)| *p == h.id)
@@ -3784,6 +3756,23 @@ impl App {
                 );
                 pane_tab_windowing.push((h.id.clone(), strip.first, strip.n_vis, h.active_tab));
                 tab_hits.extend(strip.tab_hits.iter().map(|(i, r)| (h.id.clone(), *i, *r)));
+                if let Some((x, y, w, ph)) = strip.active_pill {
+                    active_pills.push((h.id.clone(), x, y, w, ph));
+                }
+                if let Some((x, y, w, hh)) = strip.head {
+                    tab_heads.push((h.id.clone(), x, y, w, hh));
+                }
+                if let Some(x) = strip.gap_x {
+                    strip_gap = Some((x, h.y));
+                }
+                // 지금 탭처럼 굵게 재서 폭을 정한다 — 뒤 탭 폭을 그대로 쓰면 굵은 이름이 잘렸다.
+                if let Some((_, index)) = drag_source.as_ref().filter(|(p, _)| *p == h.id) {
+                    let label = h.tabs.get(*index).cloned().unwrap_or_else(|| h.label.clone());
+                    let mark = h.tab_marks.get(*index).cloned();
+                    let glyph_w = tab_mark_size(mark.as_ref(), icon_size) + 4.0;
+                    let w = 12.0 + glyph_w + g.measure_chrome_text(&label, chrome_font, true) + icon_size + 8.0;
+                    carried = Some(CarriedTab { label, mark, w: w.min(320.0) });
+                }
                 for (index, rect) in strip.close_hits {
                     let tip = if index == h.active_tab && h.is_active {
                         Tip::shortcut("탭 닫기", Shortcut::CloseTab)
@@ -4201,7 +4190,13 @@ impl App {
                     // 자기 학생 고정색, 그 밖은 앱 강조색이다. 셸 pane 까지 무테두리이던 때는
                     // 분할한 방에서 어느 칸에 글자가 들어갈지 안 보였다(2026-12-16).
                     let zoom_focus = zoomed_now.as_deref() == Some(fid.as_str());
-                    let focused = active_pane.as_deref() == Some(fid.as_str());
+                    let focused = focus_preview.as_deref().map_or(active_pane.as_deref() == Some(fid.as_str()), |f| f == fid.as_str());
+                    // 초점·내 차례 테두리는 지금 탭이 머리처럼 솟은 한 윤곽이다. 일하는 날씨가 그 탭 안에 내리니
+                    // 상태가 한 덩어리로 읽힌다. 머리 없는 칸이나 지금 탭이 안 보이는 띠는 칸 전체를 두른다.
+                    let head = active_pills.iter()
+                        .find(|(id, ..)| id == fid && headered.contains(fid.as_str()))
+                        .map(|(_, x, _, w, _)| (*x, *w, card.1 + (theme::PANE_CARD_BORDER + PANE_HEADER_HEIGHT).min(*fbox_h)));
+                    let ring = |g: &mut gpu::GpuRenderer, t: f32, col: [u8; 4]| draw_head_ring(g, card, head, card_radius, t, col);
                     // 학생색은 claude 가 도는 pane 에만 — 순수 셸에 남의 학생색이 둘러지면
                     // 「저 pane 에 누가 있다」로 잘못 읽힌다. 목록 보기는 앱 강조색을 따른다.
                     let edge_col = if agents_view_panes.contains(fid.as_str()) {
@@ -4223,7 +4218,7 @@ impl App {
                             let alpha = (u16::from(col[3]) * u16::from(self.pane_options.focus_opacity) / 100) as u8;
                             let col = theme::with_alpha(col, alpha);
                             let t = if zoom_focus { 2.0_f32 } else { 1.5_f32 };
-                            g.round_rect_stroke(card.0, card.1, card.2, card.3, card_radius, t, col);
+                            ring(g, t, col);
                         }
                     }
                     // 일하는 중·뒤에서 도는 중은 테두리로 말하지 않는다 — 걷는 학생·움직이는 로고·얼굴 모서리 점이
@@ -4265,8 +4260,7 @@ impl App {
                         } else {
                             (90.0 + 165.0 * breathe(anim_phase, 1.1)) as u8
                         };
-                        let t = 2.0_f32;
-                        g.round_rect_stroke(card.0, card.1, card.2, card.3, card_radius, t, col);
+                        ring(g, 2.0, col);
                     }
                     // 헤더 있는 pane(image/md/탭 2개+)은 헤더에 컨트롤이 다 있으니
                     // ··· 핸들은 생략한다 — 중복 진입점 제거. 단 메뉴 자체는 그린다:
@@ -4541,13 +4535,12 @@ impl App {
                     },
                 );
             }
-            // 통째 이동(header/handle·단일탭 tab 드래그)은 실제 레이아웃이 라이브로
-            // reflow 되므로 오버레이가 없다 — 진짜 재배치가 곧 프리뷰다. 파란 drop-zone
-            // 박스는 라이브가 아닌 tab 드래그(멀티탭 탭 추출)의 착지 지점 힌트로만 남긴다.
-            if let Some((zx, zy, zw, zh)) = drop_zone_rect {
-                crate::layer::with(g, crate::layer::Layer::Drag, |g| {
-                    g.rect(zx, zy, zw, zh, theme::with_alpha(theme::accent(), 90))
+            if let Some(seat) = seat_card {
+                let ring = (self.pane_options.highlight && self.pane_options.focus_opacity > 0).then(|| {
+                    let col = self.pane_options.focus_color.color(self.pane_options.focus_palette_index).unwrap_or_else(theme::accent);
+                    theme::with_alpha(col, (u16::from(col[3]) * u16::from(self.pane_options.focus_opacity) / 100) as u8)
                 });
+                draw_drag_seat(g, seat, carried.as_ref().or(self.drag_carry.as_ref()), ring, card_radius, chrome_font, theme::ICON_SIZE);
             }
             if !self.tabs_on_top && tab_strip_w > 0.0 && sidebar_tray.is_some() {
                 g.icon_tip(sb_plus, Tip::name(if tray_icons { "기기 추가 · 컴퓨터·폰 연결" } else { "기기 추가" }));
@@ -4856,49 +4849,20 @@ impl App {
                     );
                 }
             }
-            // Pane header drag ghost — 잡은 pane 이 커서를 따라오는 pill(파일트리
-            // drag ghost 와 동일 방식). 사용자: pane 을 잡았을 때 "잡혔다"는 피드백이
-            // 없어 마우스가 안 따라오는 느낌. 라벨은 display_pane_char(캐릭터 표시명,
-            // 없으면 pane id). update_live_drag(라이브 재배치)와 별개의 최상단 층이라
-            // 미리보기 무손상 — 커서가 사이드바로 나가 자리 프리뷰가 원위치로 돌아가도
-            // 이 pill 은 계속 커서를 따라와 무엇을 어디로 옮기는지 보여준다.
-            if let Some(label) = drag_label.as_deref() {
+            // 손에 든 탭 — 칸을 잡아도 그 칸의 지금 탭이 들려 커서를 따라온다(잡혔다는 느낌, 2026-08 「마우스가 안
+            // 따라오는 느낌」). 놓일 자리가 있으면 거기 앉는다 — 띠에서는 벌어진 틈에, 칸 옆이면 갈라진 칸 머리에.
+            // 띠 위에서 커서를 따라가게 두면 틈은 끝에 벌어지고 알약은 옆 탭을 덮었다.
+            if let Some(carry) = carried.as_ref().or(self.drag_carry.as_ref()) {
                 let (cx, cy) = self.cursor_px;
-                let gf = 12.0_f32;
-                let tw = g.measure_chrome_text(label, gf, true);
-                let pill_w = 14.0 + tw + 14.0;
-                let pill_h = 22.0_f32;
-                let gx = cx + 12.0;
-                let gy = cy + 10.0;
-                round_rect(
-                    g,
-                    gx,
-                    gy,
-                    pill_w,
-                    pill_h,
-                    theme::radius_sm(),
-                    theme::accent(),
-                );
-                round_rect(
-                    g,
-                    gx + 1.0,
-                    gy + 1.0,
-                    pill_w - 2.0,
-                    pill_h - 2.0,
-                    theme::radius_sm() - 1.0,
-                    theme::with_alpha(theme::surface_active(), 0xF5),
-                );
-                g.draw_text(
-                    gx + 14.0,
-                    gy + (pill_h - gf) / 2.0,
-                    label,
-                    gpu::DrawOpts {
-                        font_size: gf,
-                        color: theme::accent(),
-                        bold: true,
-                        italic: false,
-                    },
-                );
+                let grab = self.tab_drag.as_ref().filter(|d| d.active).map_or((-12.0, -6.0), |d| d.grab);
+                let at = match (&landing, strip_gap) {
+                    (Some(Landing::Split(..)), _) => None,
+                    (Some(Landing::Strip(..) | Landing::Merge(_)), Some((gx, hy))) => Some((gx, hy + 4.0, false)),
+                    _ => Some((cx - grab.0, cy - grab.1 + 4.0, true)),
+                };
+                if let Some((x, y, lifted)) = at {
+                    draw_carried_tab(g, carry, x, y, lifted, chrome_font, theme::ICON_SIZE);
+                }
             }
             g.end_layer();
             // 테마 전환 — 옛 배경색이 픽셀 블록으로 부서지며 걷힌다. 맨 위 층이라
@@ -4931,7 +4895,7 @@ impl App {
                 || self.file_tree.ctx_menu.is_some() || self.git.panel_menu_open();
             if modal || menu || self.update_card.covers(cursor)
                 || self.restore_toast_rect.is_some_and(|(x, y, w, h)| cursor.0 >= x && cursor.0 < x + w && cursor.1 >= y && cursor.1 < y + h)
-                || self.file_tree.drag.as_ref().is_some_and(|drag| drag.active) || drag_label.is_some()
+                || self.file_tree.drag.as_ref().is_some_and(|drag| drag.active) || drag_source.is_some()
             {
                 g.icon_tooltips.begin_frame();
                 g.icon_tooltips.dismiss();
@@ -4969,6 +4933,7 @@ impl App {
                 scale,
                 [win_px.0 / scale, win_px.1 / scale],
                 &footer_slots,
+                &tab_heads,
                 &weather_rows,
                 &remote,
                 weather_focus.as_deref(),
@@ -5006,7 +4971,16 @@ impl App {
         }
         self.confirm_btn_rects = confirm_btn_hits;
         self.restore_btn_rects = restore_btn_hits;
-        self.pane_tab_rects = tab_hits;
+        // 칸을 갈라 보이는 동안은 띠 자리를 지난 장면 것으로 둔다 — 비켜 선 띠가 커서 밑으로 오면 놓일 자리가
+        // 띠로 바뀌고, 갈라짐이 걷혀 띠가 돌아가면 다시 칸 옆이 되어 깜빡인다.
+        if !matches!(landing, Some(Landing::Split(..))) {
+            self.pane_tab_rects = tab_hits;
+        }
+        if drag_source.is_some() {
+            if let Some(carry) = carried {
+                self.drag_carry = Some(carry);
+            }
+        }
         self.pane_tab_close_rects = tab_close_hits;
         self.pane_restart_chip_rects = restart_chip_hits;
         self.mirror_badge_rects = mirror_badge_hits;
@@ -6417,7 +6391,13 @@ pub(crate) struct TabStrip<'a> {
     /// 이 pane 위에서 hover 중인 탭 index(다른 pane 것이면 None).
     pub hover_tab: Option<usize>,
     pub drag_src: Option<usize>,
-    pub drag_target: Option<usize>,
+    /// 끄는 탭에 놓일 자리가 있다 — `drag_src` 를 제자리에서 접는다(손에 들렸다). 없으면 흐리게 남긴다.
+    pub lift: bool,
+    /// 끄는 탭이 놓일 틈 `(그 앞에 설 탭 번호, 폭)` — 띠가 실제로 그만큼 벌어진다. 번호가 탭 수 이상이면 끝.
+    pub gap: Option<(usize, f32)>,
+    /// 지금 탭을 칸 몸과 한 판으로 잇는다 — 알약 대신 칸 바탕으로 칠하고 그 밑 머리줄 선과 강조색 밑줄을 걷는다.
+    /// 초점은 칸 윤곽의 머리가 말한다. 본창 칸 머리만 쓰고 별도 창 띠는 알약 그대로다.
+    pub join: bool,
     /// 닫는 동안 얼려 둔 알약 자리 `[(x, w)]`. 남은 탭이 이 슬롯을 앞에서부터
     /// 채운다 — 그래야 × 가 방금 누른 자리에 온다. `None` = 평소(라벨 실측 폭).
     pub frozen_slots: Option<&'a [(f32, f32)]>,
@@ -6437,6 +6417,131 @@ pub(crate) struct TabStripOut {
     pub more_rect: Option<(f32, f32, f32, f32)>,
     /// 활성 탭 accent 선 — 호출부가 pane 경계 위에 한 번 더 얹는다.
     pub accent: Option<(f32, f32, f32, [u8; 4])>,
+    /// 지금 탭 알약 — 초점 윤곽의 머리가 이것을 감싼다.
+    pub active_pill: Option<(f32, f32, f32, f32)>,
+    /// 벌린 틈의 왼쪽 끝 — 손에 든 탭이 여기 앉는다.
+    pub gap_x: Option<f32>,
+    /// 칸 몸과 이어 붙인 지금 탭 자리 — 작업 날씨가 이 안에만 내린다.
+    pub head: Option<(f32, f32, f32, f32)>,
+}
+
+/// 끄는 탭이 칸 옆에 설 자리의 배치 나무 잎 이름. 그리기에만 쓰는 나무에 들어가고 칸 번호와 겹치지 않는다.
+pub(crate) const DRAG_SEAT: &str = "drag-seat";
+
+/// 끄는 탭·칸이 놓일 자리 — 파란 막대·판 대신 그 자리를 실제 모양으로 비켜 보여 준다.
+#[derive(Clone, PartialEq)]
+pub(crate) enum Landing {
+    /// 그 칸 탭 띠의 `slot` 번째 탭 앞 — 띠가 끄는 탭 폭만큼 벌어진다.
+    Strip(String, usize),
+    /// 그 칸 탭 띠 끝 — 칸·탭을 그 칸의 탭으로 넣는다.
+    Merge(String),
+    /// 그 칸 옆 — 탭이 제 칸으로 설 자리만큼 칸이 갈라진다.
+    Split(String, DropZone),
+}
+
+/// 손에 든 탭 — 띠의 지금 탭과 같은 알약으로 그린다.
+#[derive(Clone)]
+pub(crate) struct CarriedTab {
+    pub label: String,
+    pub mark: Option<crate::pane_program::TabMark>,
+    pub w: f32,
+}
+
+/// 손에 든 탭. `lifted` 면 들린 알약(판·옅은 그림자·테), 아니면 띠가 칸 몸과 이어 둔 자리에 글만 앉는다 — 놓인 뒤의 지금 탭과 같다.
+fn draw_carried_tab(g: &mut gpu::GpuRenderer, carry: &CarriedTab, x: f32, y: f32, lifted: bool, font: f32, icon_size: f32) {
+    let (w, h, r) = (carry.w, PANE_HEADER_HEIGHT - 8.0, theme::radius_sm());
+    if lifted {
+        round_rect(g, x, y + 2.0, w, h, r, [0, 0, 0, 0x38]);
+        round_rect(g, x, y, w, h, r, theme::raised_on(theme::header_bg(), true));
+        g.round_rect_stroke(x, y, w, h, r, 1.0, theme::border());
+    }
+    let tx = x + 6.0;
+    let mark = carry.mark.as_ref();
+    let glyph_w = if w >= 64.0 { tab_mark_size(mark, icon_size) + 4.0 } else { 0.0 };
+    if glyph_w > 0.0 {
+        let icon = mark.map_or_else(|| tab_icon_glyph(&carry.label), |m| m.icon);
+        draw_tab_mark(g, mark, icon, tx, y + h / 2.0, icon_size, mark.is_some_and(|m| m.busy), theme::text_dim());
+    }
+    let budget = (w - 12.0 - icon_size - 8.0 - glyph_w).max(0.0);
+    let label = crate::info::fit_text(g, &carry.label, budget, font, true);
+    let end = g.draw_text(tx + glyph_w, y + (h - font) / 2.0, &label,
+        gpu::DrawOpts { font_size: font, color: theme::text(), bold: true, italic: false });
+    g.queue_icon("x", end + 8.0, y + (h - icon_size) / 2.0, icon_size, theme::text_dim());
+}
+
+/// 탭을 칸 옆에 놓으면 설 칸 — 빈 몸과, 그 탭 하나를 지금 탭으로 든 머리줄. 놓으면 초점이 이 칸으로 오므로 초점 윤곽(`ring`)과
+/// 강조색 밑줄까지 그 모양으로 그린다. 바탕은 카드 바탕 차례에 먼저 깐다.
+fn draw_drag_seat(
+    g: &mut gpu::GpuRenderer, seat: crate::pane_geometry::PaneRect, carry: Option<&CarriedTab>, ring: Option<[u8; 4]>,
+    radius: f32, font: f32, icon_size: f32,
+) {
+    let head = seat.header(PANE_HEADER_HEIGHT);
+    let hr = (radius - theme::PANE_CARD_BORDER).max(0.0).min(head.w / 2.0).min(PANE_HEADER_HEIGHT / 2.0);
+    g.round_rect_fill(head.x, head.y, head.w, head.h, hr, theme::header_bg());
+    g.rect(head.x, head.y + hr, head.w, (head.h - hr).max(0.0), theme::header_bg());
+    let mut pill = None;
+    if head.h >= PANE_HEADER_HEIGHT {
+        let carry = carry.map(|c| CarriedTab { w: c.w.min(head.w - 4.0), ..c.clone() });
+        let span = carry.as_ref().map(|c| tab_head_span(head.x + 2.0, c.w, head.x, head.x + head.w));
+        draw_header_rule(g, head.x, head.w, head.y, span);
+        if let (Some(carry), Some(span)) = (carry, span) {
+            draw_tab_join(g, span, head.y);
+            draw_carried_tab(g, &carry, head.x + 2.0, head.y + 4.0, false, font, icon_size);
+            pill = Some((head.x + 2.0, carry.w, head.y + PANE_HEADER_HEIGHT));
+        }
+    }
+    let card = seat.tuple();
+    g.round_rect_stroke(card.0, card.1, card.2, card.3, radius, theme::PANE_CARD_BORDER, theme::border());
+    if let Some(col) = ring {
+        draw_head_ring(g, card, pill, radius, 1.5, col);
+    }
+}
+
+/// 지금 탭이 칸 몸과 이어지는 머리의 가로 자리 `(왼, 오른)`. 알약 둘레를 4 띄우고, 맨 앞 탭이면 `left` 에 붙인다.
+/// 이어 붙인 판(`draw_tab_join`)과 윤곽(`draw_head_ring`)이 같은 식을 써야 둘이 어긋나지 않는다.
+pub(crate) fn tab_head_span(x: f32, w: f32, left: f32, right: f32) -> (f32, f32) {
+    const GAP: f32 = 4.0;
+    let x0 = if x - left <= 4.0 * GAP { left } else { x - GAP };
+    (x0, (x + w + GAP).min(right))
+}
+
+/// 지금 탭을 칸 몸과 한 판으로 잇는다 — 머리 자리를 칸 바탕으로 칠하고 위 모서리만 칸 모서리처럼 둥글린다. 그 아래
+/// 머리줄 밑선은 띠가 이 자리만 비워 긋는다.
+fn draw_tab_join(g: &mut gpu::GpuRenderer, (x0, x1): (f32, f32), y: f32) {
+    let (w, h) = (x1 - x0, PANE_HEADER_HEIGHT);
+    let r = (theme::radius_md() - theme::PANE_CARD_BORDER).max(0.0).min(w / 2.0).min(h / 2.0);
+    g.round_rect_fill(x0, y, w, h, r, theme::pane_bg());
+    g.rect(x0, y + r, w, h - r, theme::pane_bg());
+}
+
+/// 머리줄과 몸 사이 머리카락 선 — 지금 탭이 몸과 이어진 자리(`gap`)는 비운다.
+fn draw_header_rule(g: &mut gpu::GpuRenderer, x: f32, w: f32, y: f32, gap: Option<(f32, f32)>) {
+    let by = y + PANE_HEADER_HEIGHT - 1.0;
+    match gap {
+        Some((x0, x1)) => {
+            g.rect(x, by, (x0 - x).max(0.0), 1.0, theme::border());
+            g.rect(x1, by, (x + w - x1).max(0.0), 1.0, theme::border());
+        }
+        None => g.rect(x, by, w, 1.0, theme::border()),
+    }
+}
+
+/// 초점·내 차례 윤곽. `head` 가 있으면 지금 탭 `(x, w)` 가 머리처럼 솟은 한 윤곽으로 칸 몸과 그 탭만 감싸고,
+/// 머리줄의 나머지(다른 탭·단추)는 밖에 둔다. 머리 윗변은 칸 윗변에 붙고, 맨 앞 탭이면 칸 왼변과 한 줄로 잇는다.
+fn draw_head_ring(g: &mut gpu::GpuRenderer, card: (f32, f32, f32, f32), head: Option<(f32, f32, f32)>, radius: f32, t: f32, col: [u8; 4]) {
+    let Some((tx, tw, neck)) = head else {
+        g.round_rect_stroke(card.0, card.1, card.2, card.3, radius, t, col);
+        return;
+    };
+    let (x0, x1) = tab_head_span(tx, tw, card.0, card.0 + card.2);
+    g.push_clip(card.0, neck - t, card.2, card.1 + card.3 - neck + t);
+    g.round_rect_stroke(card.0, card.1, card.2, card.3, radius, t, col);
+    g.pop_clip();
+    g.rect(card.0, neck - t, x0 - card.0, t, col);
+    g.rect(x1, neck - t, card.0 + card.2 - x1, t, col);
+    g.push_clip(x0, card.1, x1 - x0, neck - card.1);
+    g.round_rect_stroke(x0, card.1, x1 - x0, neck - card.1 + radius + t, radius, t, col);
+    g.pop_clip();
 }
 
 /// 탭의 얼굴 상자. 아이콘 16 에 맞추면 얼굴이 안 읽혀 알약 26 안에 위아래 3 을 남기는 20 으로 둔다
@@ -6532,19 +6637,38 @@ pub(crate) fn draw_pane_tabs(g: &mut gpu::GpuRenderer, c: &TabStrip) -> TabStrip
     // 방금 누른 자리에서 달아난다. 슬롯이 모자라면(닫기 전보다 탭이 늘었다) 그
     // 지점부터는 평소 계산으로 돌아간다.
     let slot = |i: usize| -> Option<(f32, f32)> { c.frozen_slots.and_then(|s| s.get(i).copied()) };
-    // Left edge of each visible tab's pill, for the drag insertion bar.
-    let mut tab_edges: Vec<f32> = Vec::with_capacity(n_vis);
     let mut active_tab_box: Option<(f32, f32)> = None;
+    // 놓으면 될 모양대로 지금 탭을 고른다 — 틈이 벌어진 띠는 놓일 탭이 지금 탭이 되고, 지금 탭이 들려 나간 띠는 그 뒤 탭
+    // (끝이면 앞 탭)이 이어받는다(`apply_tab_slot`).
+    let shown_active = if c.gap.is_some() {
+        None
+    } else if c.lift && c.drag_src == Some(c.active_tab) {
+        Some(c.active_tab + 1).filter(|i| *i < n_tabs).or(c.active_tab.checked_sub(1))
+    } else {
+        Some(c.active_tab)
+    };
     let mut tx = c.x + 8.0;
+    // 끄는 탭이 빠진 자리와 놓일 틈만큼 뒤 탭을 민다. 눌림 자리(`tab_hits`)는 밀지 않는다 — 놓일 자리를
+    // 밀린 띠로 다시 재면 틈이 커서를 피해 달아난다.
+    let mut shift = 0.0_f32;
+    let open_gap = |tx: f32, shift: &mut f32, out: &mut TabStripOut| {
+        if let (Some((_, w)), None) = (c.gap, out.gap_x) {
+            out.gap_x = Some(tx - 6.0 + *shift);
+            *shift += w;
+        }
+    };
     for (i, tab) in tab_list.iter().enumerate().skip(first).take(n_vis) {
         // 화면상 몇 번째 칸인가 — 얼려 둔 슬롯은 화면 순서로 담겨 있다.
         let vi = i - first;
         if let Some((sx, _)) = slot(vi) {
             tx = sx + 6.0;
         }
+        if c.gap.is_some_and(|(at, _)| at <= i) {
+            open_gap(tx, &mut shift, &mut out);
+        }
         let tab_x0 = tx;
         // This pane's active tab — gets the pill + focus strip + ×.
-        let active = tab_list.len() == 1 || i == c.active_tab;
+        let active = shown_active.is_some() && (tab_list.len() == 1 || shown_active == Some(i));
         let is_hover = c.hover_tab == Some(i);
         // × on the active tab always; on inactive only while
         // hovered. The width is reserved either way so hover
@@ -6596,7 +6720,14 @@ pub(crate) fn draw_pane_tabs(g: &mut gpu::GpuRenderer, c: &TabStrip) -> TabStrip
             None => (tab_x0 - 6.0, tab_x0 + content_w + 6.0),
         };
         let tw = (box_right - box_x).max(0.0);
-        tab_edges.push(box_x);
+        if c.lift && being_dragged {
+            shift -= tw;
+            out.tab_hits.push((i, (box_x, c.y, tw, PANE_HEADER_HEIGHT)));
+            tx = box_right + gap;
+            continue;
+        }
+        let hit_x = box_x;
+        let (box_x, box_right, tx_draw) = (box_x + shift, box_right + shift, tx + shift);
         if active {
             active_tab_box = Some((box_x, tw));
         }
@@ -6605,7 +6736,9 @@ pub(crate) fn draw_pane_tabs(g: &mut gpu::GpuRenderer, c: &TabStrip) -> TabStrip
         // 초점 칸이면 한 단계 더 올린다 — 비활성 칸의 지금 탭과 초점 칸의 지금 탭이 갈린다.
         let pill_y = c.y + 4.0;
         let pill_h = PANE_HEADER_HEIGHT - 8.0;
-        if active && !being_dragged {
+        if active && !being_dragged && c.join {
+            draw_tab_join(g, tab_head_span(box_x, tw, c.x, c.x + c.w), c.y);
+        } else if active && !being_dragged {
             round_rect(g, box_x, pill_y, tw, pill_h, theme::radius_sm(), theme::raised_on(theme::header_bg(), c.is_active));
         } else if is_hover {
             hover_rect(g, box_x, pill_y, tw, pill_h, theme::radius_sm());
@@ -6614,10 +6747,10 @@ pub(crate) fn draw_pane_tabs(g: &mut gpu::GpuRenderer, c: &TabStrip) -> TabStrip
             let icon = mark.map_or_else(|| tab_icon_glyph(tab), |m| m.icon);
             let col = if c.color_icons { theme::with_alpha(tab_glyph_color(icon), combine(0xFF)) } else { t_icon };
             let busy = mark.is_some_and(|m| m.busy) || (c.busy && active);
-            draw_tab_mark(g, mark, icon, tx, c.y + PANE_HEADER_HEIGHT / 2.0, c.icon_size, busy, col);
+            draw_tab_mark(g, mark, icon, tx_draw, c.y + PANE_HEADER_HEIGHT / 2.0, c.icon_size, busy, col);
         }
         let cx = g.draw_text(
-            tx + glyph_w,
+            tx_draw + glyph_w,
             text_y,
             &label,
             gpu::DrawOpts {
@@ -6665,33 +6798,27 @@ pub(crate) fn draw_pane_tabs(g: &mut gpu::GpuRenderer, c: &TabStrip) -> TabStrip
         // Whole-pill click/drag hit. Inactive tabs have no × inside,
         // so the entire pill switches; the active tab's × is checked
         // first by the handler.
-        out.tab_hits.push((i, (box_x, c.y, tw, PANE_HEADER_HEIGHT)));
-        tx = box_right + gap;
+        out.tab_hits.push((i, (hit_x, c.y, tw, PANE_HEADER_HEIGHT)));
+        tx = box_right - shift + gap;
     }
-    // 띠와 본문 사이 머리카락 선 하나. 초점 칸의 지금 탭만 그 선 위에 강조색 밑줄을 얹는다 —
-    // 창 안에 강조색 밑줄은 늘 하나라 글자가 어느 칸으로 갈지 한눈에 읽힌다.
-    let by = c.y + PANE_HEADER_HEIGHT - 1.0;
-    g.rect(c.x, by, c.w, 1.0, theme::border());
-    if let (Some((ax, aw)), true) = (active_tab_box, c.is_active) {
+    open_gap(tx, &mut shift, &mut out);
+    tx += shift;
+    if let (Some(x), Some((_, w))) = (out.gap_x, c.gap) {
+        active_tab_box = Some((x, w));
+        if c.join {
+            draw_tab_join(g, tab_head_span(x, w, c.x, c.x + c.w), c.y);
+        }
+    }
+    // 띠와 본문 사이 머리카락 선 하나. 이어 붙인 지금 탭 자리는 비운다 — 탭과 몸 사이에 경계가 없다(2026-12-22 「경계를
+    // 허물어」). 알약 띠(별도 창)는 초점 칸의 지금 탭에 강조색 밑줄을 얹는다.
+    let joined = active_tab_box.filter(|_| c.join).map(|(ax, aw)| tab_head_span(ax, aw, c.x, c.x + c.w));
+    draw_header_rule(g, c.x, c.w, c.y, joined);
+    out.active_pill = active_tab_box.map(|(ax, aw)| (ax, c.y + 4.0, aw, PANE_HEADER_HEIGHT - 8.0));
+    out.head = joined.map(|(x0, x1)| (x0, c.y, x1 - x0, PANE_HEADER_HEIGHT));
+    if let (Some((ax, aw)), true, None) = (active_tab_box, c.is_active, joined) {
         let ay = c.y + PANE_HEADER_HEIGHT - ACTIVE_ACCENT_STROKE;
         g.rect(ax, ay, aw, ACTIVE_ACCENT_STROKE, theme::accent());
         out.accent = Some((ax, ay, aw, theme::accent()));
-    }
-    // Drag insertion bar: 6px accent line spanning the strip.
-    // 옛 2px는 Retina+at-speed drag에서 사실상 안 보였음.
-    if let Some(target) = c.drag_target {
-        // tab_edges holds visible tabs only — offset by `first`.
-        let bar_x = tab_edges
-            .get(target.saturating_sub(first))
-            .copied()
-            .unwrap_or(tx - gap);
-        g.rect(
-            bar_x - 3.0,
-            c.y + 1.0,
-            6.0,
-            PANE_HEADER_HEIGHT - 2.0,
-            theme::accent(),
-        );
     }
     let (cur_x, cur_y) = c.cursor_px;
     let inside = |rx: f32, ry: f32, rw: f32, rh: f32| {
