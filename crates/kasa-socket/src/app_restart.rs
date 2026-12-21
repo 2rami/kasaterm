@@ -806,15 +806,14 @@ pub fn helper_powershell(spec: &HelperSpec) -> Result<String> {
     ensure!(valid_job_id(&spec.job_id), "invalid job id");
     ensure!(!spec.launch.is_empty(), "launch command is empty");
     let events = ps_quote(&events_path(&spec.dir, &spec.job_id).display().to_string());
-    let exe = ps_quote(&spec.app_exe);
     let running = ps_running_fn(&spec.app_exe);
-    let program = ps_quote(&spec.launch[0]);
-    let args = spec.launch[1..].iter().map(|a| ps_quote(a)).collect::<Vec<_>>().join(" ");
+    let launch = ps_launch_fn(&spec.app_exe, &spec.launch);
     let (pid, exit_ms, boot_ticks) = (spec.old_pid, u64::from(spec.exit_timeout_s) * 1000, spec.boot_timeout_s * 5);
     Ok(format!(
         r#"$ErrorActionPreference = 'Continue'
 function ev($state, $note) {{ [IO.File]::AppendAllText({events}, "$([DateTimeOffset]::UtcNow.ToUnixTimeSeconds()) $state $note`n") }}
 {running}
+{launch}
 function cancelled {{ [bool](Get-Content -LiteralPath {events} -ErrorAction SilentlyContinue | Select-String '^[0-9]+ (failed|cancelled) ') }}
 ev 'helper_started' "pid $PID"
 try {{ $old = [Diagnostics.Process]::GetProcessById({pid}) }} catch {{ $old = $null }}
@@ -825,21 +824,7 @@ $other = running {pid}
 if ($other) {{ ev 'failed' "another instance is already running (pid $other); not launching a second"; exit 1 }}
 if (cancelled) {{ exit 0 }}
 ev 'relaunching' ''
-$session = (Get-Process -Id $PID).SessionId
-$shell = Get-Process -Name explorer -ErrorAction SilentlyContinue | Where-Object {{ $_.SessionId -eq $session }}
-try {{
-  if ({program} -like '*\explorer.exe' -and -not $shell) {{
-    # explorer 가 없을 때 explorer.exe 를 부르면 그것이 사용자 셸(작업표시줄)로 서 버린다 — 대신 로그인 때와 같은
-    # 시스템·사용자 env 를 다시 세워 앱을 직접 띄운다(도우미의 좁힌 env 를 물려주지 않는다).
-    foreach ($scope in 'Machine', 'User') {{
-      $vars = [Environment]::GetEnvironmentVariables($scope)
-      foreach ($name in $vars.Keys) {{ if ($name -ne 'Path') {{ [Environment]::SetEnvironmentVariable($name, [Environment]::ExpandEnvironmentVariables($vars[$name]), 'Process') }} }}
-    }}
-    $env:Path = [Environment]::ExpandEnvironmentVariables([Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('Path', 'User'))
-    ev 'relaunching' 'no explorer in this session; starting the app with the login environment'
-    Start-Process -FilePath {exe}
-  }} else {{ & {program} {args} }}
-}} catch {{ ev 'failed' 'launch command failed'; exit 1 }}
+if (-not (launch)) {{ ev 'failed' 'launch command failed'; exit 1 }}
 $j = 0
 while ($true) {{
   $new = running {pid}
@@ -850,6 +835,57 @@ while ($true) {{
 ev 'launched' "pid $new"
 "#
     ))
+}
+
+/// 앱을 다시 띄우는 PowerShell `launch` 함수(성공하면 `$true`) — 재시작·업데이트 도우미가 같이 쓴다. 보통은 `launch`
+/// 명령(explorer.exe 앱)이라 새 앱이 explorer 의 env 를 물려받는다. explorer 가 없는 세션(셸을 바꾼 PC)에서 explorer.exe 를
+/// 부르면 그것이 사용자 셸(작업표시줄)로 서 버리므로 앱을 직접 띄우는데, 그때 도우미의 좁힌 env 를 물려주면 안 된다.
+/// 레지스트리의 시스템·사용자 env 만 다시 세우면 로그인 때 윈도우가 붙이는 값(`COMPUTERNAME`·`ProgramFiles(x86)`·
+/// `PUBLIC`·휘발 사용자 값)이 빠져, 앱이 다른 기기 판에 「이 기계」로 뜨고 칸 안 MSVC 빌드가 도구를 못 찾았다
+/// (2026-12-22 집 PC). 그래서 `CreateEnvironmentBlock`(물려받기 없음)으로 로그인 env 를 통째로 받고, 그 API 를 못 부르는
+/// PowerShell(제한 언어 모드)에서만 레지스트리 값에 컴퓨터 이름을 더한다.
+pub fn ps_launch_fn(app_exe: &str, launch: &[String]) -> String {
+    let (exe, program) = (ps_quote(app_exe), ps_quote(&launch[0]));
+    let args = launch[1..].iter().map(|a| ps_quote(a)).collect::<Vec<_>>().join(" ");
+    format!(
+        r#"function login_env {{
+  try {{
+    Add-Type -Namespace Kasa -Name LoginEnv -MemberDefinition '[DllImport("userenv.dll", SetLastError = true)] public static extern bool CreateEnvironmentBlock(out IntPtr block, IntPtr token, bool inherit); [DllImport("userenv.dll")] public static extern bool DestroyEnvironmentBlock(IntPtr block);'
+    $block = [IntPtr]::Zero
+    if (-not [Kasa.LoginEnv]::CreateEnvironmentBlock([ref]$block, [Security.Principal.WindowsIdentity]::GetCurrent().Token, $false)) {{ return $false }}
+    try {{
+      $at = $block
+      while ($true) {{
+        $line = [Runtime.InteropServices.Marshal]::PtrToStringUni($at)
+        if (-not $line) {{ break }}
+        $eq = $line.IndexOf('=', 1)
+        if ($eq -gt 0) {{ [Environment]::SetEnvironmentVariable($line.Substring(0, $eq), $line.Substring($eq + 1), 'Process') }}
+        $at = [IntPtr]($at.ToInt64() + 2 * ($line.Length + 1))
+      }}
+    }} finally {{ [void][Kasa.LoginEnv]::DestroyEnvironmentBlock($block) }}
+    $true
+  }} catch {{ $false }}
+}}
+function launch {{
+  try {{
+    $session = (Get-Process -Id $PID).SessionId
+    $shell = Get-Process -Name explorer -ErrorAction SilentlyContinue | Where-Object {{ $_.SessionId -eq $session }}
+    if ({program} -like '*\explorer.exe' -and -not $shell) {{
+      if (-not (login_env)) {{
+        foreach ($scope in 'Machine', 'User') {{
+          $vars = [Environment]::GetEnvironmentVariables($scope)
+          foreach ($name in $vars.Keys) {{ if ($name -ne 'Path') {{ [Environment]::SetEnvironmentVariable($name, [Environment]::ExpandEnvironmentVariables($vars[$name]), 'Process') }} }}
+        }}
+        $env:Path = [Environment]::ExpandEnvironmentVariables([Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('Path', 'User'))
+        $env:COMPUTERNAME = [Environment]::MachineName
+      }}
+      ev 'relaunching' 'no explorer in this session; starting the app with the login environment'
+      Start-Process -FilePath {exe}
+    }} else {{ & {program} {args} }}
+    $true
+  }} catch {{ $false }}
+}}"#
+    )
 }
 
 /// Windows 도우미 env — 허용목록뿐이다. PowerShell 이 서는 데 필요한 시스템 값과 사용자 폴더만 넘기고, claude 마커·토큰·
@@ -1167,9 +1203,12 @@ mod tests {
             script.contains("-Filter \"Name='kasaterm.exe'\"") && script.contains(r"-ieq 'C:\Program Files\kasaterm\bin\kasaterm.exe'"),
             "앱은 실행 파일 경로로만 센다 — 화면 서비스는 다른 실행 파일이다"
         );
-        assert!(script.contains("Get-Process -Name explorer") && script.contains("GetEnvironmentVariables($scope)")
-                && script.contains(r"Start-Process -FilePath 'C:\Program Files\kasaterm\bin\kasaterm.exe'"),
-            "explorer 가 없는 세션에서 explorer.exe 를 부르면 그것이 셸로 선다 — 로그인 env 로 앱을 직접 띄운다");
+        assert!(script.contains("Get-Process -Name explorer") && script.contains(r"Start-Process -FilePath 'C:\Program Files\kasaterm\bin\kasaterm.exe'"),
+            "explorer 가 없는 세션에서 explorer.exe 를 부르면 그것이 셸로 선다 — 앱을 직접 띄운다");
+        assert!(script.contains("CreateEnvironmentBlock([ref]$block, [Security.Principal.WindowsIdentity]::GetCurrent().Token, $false)")
+                && script.contains("$env:COMPUTERNAME = [Environment]::MachineName"),
+            "직접 띄울 땐 로그인 env 를 통째로 받는다 — 레지스트리 값만으로는 COMPUTERNAME·ProgramFiles(x86) 가 빠진다");
+        assert!(script.contains(r"& 'C:\Windows\explorer.exe' 'C:\it''s\kasaterm.exe'"), "explorer 가 있으면 explorer 에게 맡긴다");
         for forbidden in ["Stop-Process", "taskkill", ".Kill(", "Remove-Item"] {
             assert!(!script.contains(forbidden), "{forbidden}");
         }

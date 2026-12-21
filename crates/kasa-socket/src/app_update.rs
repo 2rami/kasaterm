@@ -896,16 +896,15 @@ pub fn swap_powershell(spec: &SwapSpec) -> Result<String> {
     let msi = installer.msi.display().to_string();
     let log = spec.dir.join(format!("{}.msi.log", spec.job_id)).display().to_string();
     let (msi_arg, log_arg) = (q(&format!("\"{msi}\"")), q(&format!("\"{log}\"")));
-    let args = spec.launch[1..].iter().map(|a| q(a)).collect::<Vec<_>>().join(" ");
     let (pid, exit_ms, install_ms) = (spec.old_pid, u64::from(spec.exit_timeout_s) * 1000, u64::from(installer.timeout_s) * 1000);
     let (boot_ticks, sha, msi, program) = (spec.boot_timeout_s * 5, &installer.sha256, q(&msi), q(&installer.program));
-    let relaunch_program = q(&spec.launch[0]);
+    let launch = app_restart::ps_launch_fn(&app_exe, &spec.launch);
     Ok(format!(
         r#"$ErrorActionPreference = 'Continue'
 function ev($state, $note) {{ [IO.File]::AppendAllText({events}, "$([DateTimeOffset]::UtcNow.ToUnixTimeSeconds()) $state $note`n") }}
 {running}
 function booted {{ Select-String -LiteralPath {events} -Pattern '^[0-9]+ booted ' -Quiet }}
-function relaunch {{ try {{ & {relaunch_program} {args}; $true }} catch {{ $false }} }}
+{launch}
 ev 'helper_started' "pid $PID"
 try {{ $old = [Diagnostics.Process]::GetProcessById({pid}) }} catch {{ $old = $null }}
 if ($old -and -not $old.WaitForExit({exit_ms})) {{ ev 'failed' 'app did not exit in time; not forcing'; exit 1 }}
@@ -914,7 +913,7 @@ $other = running {pid}
 if ($other) {{ ev 'failed' "another instance is already running (pid $other); not installing"; exit 1 }}
 $hash = if (Test-Path -LiteralPath {msi} -PathType Leaf) {{ (Get-FileHash -Algorithm SHA256 -LiteralPath {msi}).Hash.ToLower() }} else {{ '' }}
 if ($hash -ne '{sha}') {{
-  if (relaunch) {{ ev 'failed' 'staged installer is missing or changed; installed untouched and relaunched' }} else {{ ev 'failed' 'staged installer is missing or changed; installed untouched' }}
+  if (launch) {{ ev 'failed' 'staged installer is missing or changed; installed untouched and relaunched' }} else {{ ev 'failed' 'staged installer is missing or changed; installed untouched' }}
   exit 1
 }}
 $p = Start-Process -FilePath {program} -ArgumentList @('/i', {msi_arg}, '/passive', '/norestart', '/l*v', {log_arg}) -PassThru
@@ -922,11 +921,11 @@ $null = $p.Handle
 if (-not $p.WaitForExit({install_ms})) {{ ev 'failed' 'installer did not finish in time (administrator approval not answered?); msiexec left running, not forcing'; exit 1 }}
 $code = $p.ExitCode
 if ($code -ne 0 -and $code -ne 3010) {{
-  if (relaunch) {{ ev 'failed' "installer exit $code; Windows Installer kept the previous version and it was relaunched" }} else {{ ev 'failed' "installer exit $code; previous version kept but relaunch failed" }}
+  if (launch) {{ ev 'failed' "installer exit $code; Windows Installer kept the previous version and it was relaunched" }} else {{ ev 'failed' "installer exit $code; previous version kept but relaunch failed" }}
   exit 1
 }}
 ev 'swapped' "installer exit $code"
-if (-not (relaunch)) {{ ev 'failed' 'launch command failed after install'; exit 1 }}
+if (-not (launch)) {{ ev 'failed' 'launch command failed after install'; exit 1 }}
 $j = 0
 $new = $null
 while (-not $new) {{
