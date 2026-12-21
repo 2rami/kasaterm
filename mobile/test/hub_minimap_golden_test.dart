@@ -7,6 +7,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:kasaterm_mobile/harness_logo.dart';
 import 'package:kasaterm_mobile/hub_model.dart';
 import 'package:kasaterm_mobile/hub_prefs.dart';
 import 'package:kasaterm_mobile/main.dart';
@@ -35,6 +36,8 @@ http.Response _answer(http.Request req) {
       {
         'id': '%2',
         'name': '니지',
+        // 테마 캐릭터 없이 도는 하네스 칸 — 얼굴 자리에 그 로고가 선다.
+        'harness': 'claude',
         'title': '◐ 권한 묻는 칸',
         'status': 'waiting',
         'kind': 'permission',
@@ -67,6 +70,7 @@ http.Response _answer(http.Request req) {
       {
         'id': '%4',
         'name': '츠유',
+        'harness': 'codex',
         'title': '',
         'status': 'waiting',
         'kind': 'question',
@@ -78,6 +82,8 @@ http.Response _answer(http.Request req) {
       {
         'id': '%7',
         'name': '나기',
+        // 둘째 claude 로고 칸이라 순번 변형색이고, 일하는 중이라 스파크가 움츠러든다.
+        'harness': 'claude',
         'title': '',
         'status': 'working',
         'window': 0,
@@ -160,6 +166,8 @@ Future<void> _pumpHub(WidgetTester tester, HubShape shape, {double height = 520}
 void main() {
   setUpAll(loadInlineResultFonts);
   setUp(HubModel.clearCache);
+  setUp(() => logoClock = () => const Duration(milliseconds: 90 * 2));
+  tearDown(() => logoClock = () => Duration(microseconds: DateTime.now().microsecondsSinceEpoch));
   // 칸 테두리는 상태를 말하지 않는다 — 일하는 중은 걷는 그림, 뒤에서 도는 중은 얼굴 모서리 점(design.md
   // 「일하는 중 표시」). 걷기는 못 받아(404) 얼굴로 선다.
   testWidgets('허브 미니맵', (tester) async {
@@ -190,6 +198,9 @@ void main() {
     expect(find.text('shell'), findsWidgets);
     expect(find.byType(StudentWalk), findsOneWidget, reason: '일하는 스즈 줄');
     expect(find.byKey(const Key('behind-dot')), findsOneWidget, reason: '뒤에서 도는 요이 줄');
+    // 캐릭터 없는 하네스 줄은 로고 — 일하는 나기 줄은 스파크가 움직인다.
+    expect(find.byType(HarnessLogo), findsNWidgets(3));
+    expect(find.byKey(const ValueKey('claude-spark-2')), findsOneWidget);
     await expectLater(
       find.byType(HubScreen),
       matchesGoldenFile('goldens/hub_list.png'),

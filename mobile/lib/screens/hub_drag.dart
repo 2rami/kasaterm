@@ -111,17 +111,7 @@ class _HubDragItemState extends State<HubDragItem> {
                 padding: const EdgeInsets.all(12),
                 child: Row(
                   children: [
-                    StudentFace(
-                      server: widget.server,
-                      slug: widget.pane.slug,
-                      shell: widget.pane.isShell,
-                      url: widget.pane.slug == null
-                          ? null
-                          : widget.server.avatar(
-                              widget.pane.slug!,
-                              machine: widget.pane.machine,
-                            ),
-                    ),
+                    StudentFace.of(widget.pane, server: widget.server),
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(

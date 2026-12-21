@@ -114,12 +114,7 @@ class _ShareTargetScreenState extends State<ShareTargetScreen> {
                         for (final p in panes)
                           ListTile(
                             minTileHeight: Look.tap + 12,
-                            leading: StudentFace(
-                              server: widget.server,
-                              slug: p.slug,
-                              url: p.slug == null ? null : widget.server.avatar(p.slug!, machine: p.machine),
-                              size: 36,
-                            ),
+                            leading: StudentFace.of(p, server: widget.server, size: 36),
                             title: Text(p.displayName, maxLines: 1, overflow: TextOverflow.ellipsis),
                             subtitle: _folder(p).isEmpty
                                 ? null

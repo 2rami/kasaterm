@@ -1350,14 +1350,7 @@ class _ConversationViewState extends State<ConversationView> {
               ),
       );
     }
-    final Widget face = widget.readOnly ? _Initial(pane.displayName) : StudentFace(
-      server: widget.server,
-      slug: pane.slug,
-      url: pane.slug == null
-          ? null
-          : widget.server.avatar(pane.slug!, machine: pane.machine),
-      size: 30,
-    );
+    final Widget face = widget.readOnly ? _Initial(pane.displayName) : StudentFace.of(pane, server: widget.server, size: 30);
     final md = _markdownStyle(theme);
     final extra = typing ? 1 : 0;
     final older = !widget.readOnly && (_olderAvailable || _olderLoading || _olderError != null);
@@ -1383,18 +1376,9 @@ class _ConversationViewState extends State<ConversationView> {
                   );
                 }
                 if (i < extra) {
-                  final slug = pane.slug;
                   return _Typing(
                     // 하는 중 줄의 학생은 데스크톱 사이드바처럼 얼굴 상자에서 걷는다.
-                    face: widget.readOnly || slug == null || pane.isShell
-                        ? face
-                        : StudentWalk(
-                            server: widget.server,
-                            slug: slug,
-                            machine: pane.machine,
-                            size: 30,
-                            fallback: face,
-                          ),
+                    face: walkingFace(face, working: !widget.readOnly, server: widget.server, pane: pane, size: 30),
                     accent: widget.accent,
                     detail: live.doing ?? (_promptAfterTools(list) ? pane.busyContext : pane.busyDetail),
                   );

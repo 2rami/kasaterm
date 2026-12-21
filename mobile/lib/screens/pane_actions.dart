@@ -60,14 +60,7 @@ Future<void> showPaneSheet(
           shrinkWrap: true,
           children: [
             ListTile(
-              leading: StudentFace(
-                server: server,
-                slug: pane.slug,
-                url: pane.slug == null
-                    ? null
-                    : server.avatar(pane.slug!, machine: pane.machine),
-                shell: pane.isShell,
-              ),
+              leading: StudentFace.of(pane, server: server),
               title: Text(pane.displayName),
               subtitle: pane.subtitle.isEmpty
                   ? null
@@ -755,14 +748,7 @@ Future<Pane?> _pickPane(
           for (final p in room.panes)
             if (p.id != me.id)
               ListTile(
-                leading: StudentFace(
-                  server: server,
-                  slug: p.slug,
-                  url: p.slug == null
-                      ? null
-                      : server.avatar(p.slug!, machine: p.machine),
-                  shell: p.isShell,
-                ),
+                leading: StudentFace.of(p, server: server),
                 title: Text(p.displayName),
                 subtitle: p.subtitle.isEmpty
                     ? null

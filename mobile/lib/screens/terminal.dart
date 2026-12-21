@@ -796,7 +796,6 @@ class _TerminalScreenState extends State<TerminalScreen> {
       final s = _session;
       final pane = _pane;
       final accent = studentAccent(context, pane, s.tokens);
-      final slug = pane.slug;
       final canChat = _canChat(pane);
       final blocks = _canBlocks(pane);
       final second = canChat || blocks;
@@ -826,15 +825,7 @@ class _TerminalScreenState extends State<TerminalScreen> {
                 Hero(
                   tag: 'face-${pane.machine}-${pane.id}',
                   // 화면의 주인공은 프사(사진) — 목록의 도트가 여기로 날아와 얼굴이 된다.
-                  child: StudentFace(
-                    server: widget.server,
-                    slug: slug,
-                    url: slug == null
-                        ? null
-                        : widget.server.avatar(slug, machine: pane.machine),
-                    shell: pane.isShell,
-                    size: typing ? 28 : 40,
-                  ),
+                  child: StudentFace.of(pane, server: widget.server, size: typing ? 28 : 40),
                 ),
                 const SizedBox(width: 8),
                 Expanded(

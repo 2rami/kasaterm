@@ -130,13 +130,7 @@ class _ActivityTile extends StatelessWidget {
       ActivityState.working => Glyphs.autorenew,
       ActivityState.unseen => row.blocked ? Glyphs.block : Glyphs.check_circle_outline,
     };
-    final face = StudentFace(
-      server: server,
-      slug: pane.slug,
-      url: pane.slug == null ? null : server.avatar(pane.slug!, machine: pane.machine),
-      shell: pane.isShell,
-      size: Look.face,
-    );
+    final face = StudentFace.of(pane, server: server, size: Look.face);
     final body = Container(
       constraints: const BoxConstraints(minHeight: Look.row2),
       padding: const EdgeInsets.fromLTRB(Look.cardPad, 10, Look.cardPad, 10),

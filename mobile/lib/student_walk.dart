@@ -2,6 +2,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 
+import 'harness_logo.dart';
 import 'look.dart';
 import 'server.dart';
 
@@ -74,11 +75,13 @@ class _Got {
 
 final walkSheets = WalkSheets();
 
-/// 하는 중인 칸은 얼굴 자리에서 걷고, 아니면 [face] — 지도 칸·학생 줄·활동 목록이 같이 쓴다. 학생 그림이 없는 칸(셸·
-/// 캐릭터 없는 하네스)은 걷기가 없어 얼굴 그대로다.
+/// 하는 중인 칸은 얼굴 자리에서 걷고, 아니면 [face] — 지도 칸·학생 줄·활동 목록·대화 보기가 같이 쓴다. 테마 캐릭터
+/// 없이 도는 하네스 칸은 그 로고가 일하는 움직임을 하고, 셸은 얼굴 그대로다.
 Widget walkingFace(Widget face, {required bool working, required Server server, required Pane pane, required double size}) {
+  if (!working) return face;
+  if (showsHarnessLogo(pane)) return HarnessLogo(pane: pane, size: size, working: true);
   final slug = pane.slug;
-  if (!working || slug == null || pane.isShell) return face;
+  if (slug == null || pane.isShell) return face;
   return StudentWalk(server: server, slug: slug, machine: pane.machine, size: size, fallback: face);
 }
 

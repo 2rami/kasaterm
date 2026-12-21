@@ -1487,15 +1487,7 @@ class _MiniCellState extends State<_MiniCell> {
         final dots = tabbed && ch >= 36;
         final face = math.min((ch - (dots ? 8 : 0)) * 0.55, 30.0);
         Widget portrait(Pane q) {
-          final still = StudentFace(
-            server: widget.server,
-            slug: q.slug,
-            url: q.slug == null
-                ? null
-                : widget.server.avatar(q.slug!, machine: q.machine),
-            shell: q.isShell,
-            size: face,
-          );
+          final still = StudentFace.of(q, server: widget.server, size: face);
           // 하는 중인 학생은 데스크톱 배치도 칸처럼 얼굴과 같은 상자에서 걷는다.
           return walkingFace(BehindDot(on: behind, ground: ground, child: still),
               working: busy, server: widget.server, pane: q, size: face);
@@ -1724,18 +1716,7 @@ class _MiniTabRow extends StatelessWidget {
                           ),
                         ),
                       )
-                    : StudentFace(
-                        server: server,
-                        slug: tabs[i]!.slug,
-                        url: tabs[i]!.slug == null
-                            ? null
-                            : server.avatar(
-                                tabs[i]!.slug!,
-                                machine: tabs[i]!.machine,
-                              ),
-                        shell: tabs[i]!.isShell,
-                        size: size,
-                      ),
+                    : StudentFace.of(tabs[i]!, server: server, size: size),
               ))),
             )),
           ),
@@ -1800,7 +1781,6 @@ class _PaneTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    final slug = pane.slug;
     final st = StatusStyle.of(pane, scheme);
     // 왼쪽 알약 띠는 데스크톱 사이드바와 같은 뜻 — 내 차례만 주황. 하는 중은 얼굴 자리에서 걷고(지도 칸·데스크톱
     // 목록 줄과 같은 결), 뒤에서 도는 중은 얼굴 모서리 점이다.
@@ -1808,13 +1788,7 @@ class _PaneTile extends StatelessWidget {
     // 글은 세션 이름과 도는 시간뿐 — 데스크톱 사이드바 목록 줄과 같다(2026-10-01). 학생 이름은
     // 얼굴이, 상태는 띠와 걷는 그림이 말한다.
     final time = st.live ? elapsedLabel(pane.busySecs) : null;
-    final face = StudentFace(
-      server: server,
-      slug: slug,
-      url: slug == null ? null : server.avatar(slug, machine: pane.machine),
-      shell: pane.isShell,
-      size: Look.face,
-    );
+    final face = StudentFace.of(pane, server: server, size: Look.face);
     final row = InkWell(
       onTap: onTap,
       child: CustomPaint(

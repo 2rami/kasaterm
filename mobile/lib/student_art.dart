@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'harness_logo.dart';
 import 'original_assets.dart';
 import 'server.dart';
 import 'server_image.dart';
@@ -15,16 +16,26 @@ class StudentFace extends StatelessWidget {
     this.size = 40,
     this.shell = false,
     this.server,
-  });
+  }) : agent = null;
+
+  /// 칸의 얼굴 — 학생 그림, 테마 캐릭터 없이 도는 하네스면 그 로고, 셸이면 터미널.
+  StudentFace.of(Pane pane, {super.key, this.server, this.size = 40})
+    : slug = pane.slug,
+      url = pane.slug == null || server == null ? null : server.avatar(pane.slug!, machine: pane.machine),
+      shell = pane.isShell,
+      agent = pane;
 
   final String? slug;
   final Uri? url;
   final double size;
   final bool shell;
   final Server? server;
+  final Pane? agent;
 
   @override
   Widget build(BuildContext context) {
+    final a = agent;
+    if (a != null && showsHarnessLogo(a)) return HarnessLogo(pane: a, size: size);
     final scheme = Theme.of(context).colorScheme;
     final blank = Container(
       width: size,

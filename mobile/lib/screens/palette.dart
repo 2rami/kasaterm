@@ -315,13 +315,7 @@ class _PaletteRow extends StatelessWidget {
     final pane = item.pane;
     final face = pane == null
         ? null
-        : StudentFace(
-            server: item.server,
-            slug: pane.slug,
-            url: pane.slug == null || item.server == null ? null : item.server!.avatar(pane.slug!, machine: pane.machine),
-            shell: pane.isShell,
-            size: Look.tile,
-          );
+        : StudentFace.of(pane, server: item.server, size: Look.tile);
     final trailing = item.checked
         ? Icon(Glyphs.check, size: Look.iconSize, color: theme.colorScheme.primary)
         : item.attention && pane != null
