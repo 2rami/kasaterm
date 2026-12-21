@@ -382,3 +382,18 @@ fn rate_drops_when_frames_pile_up_and_climbs_back_when_calm() {
     }
     assert_eq!(up, 4_000_000, "처음 값까지만 올린다");
 }
+
+#[test]
+fn clock_follows_drift_instead_of_keeping_the_first_best_ping() {
+    let mut c = Clock::default();
+    // 붙을 때 왕복 2ms 핑으로 어긋남 10s.
+    c.sample(0.0, 10.001, 0.002);
+    assert!((c.offset - 10.0).abs() < 1e-9);
+    // 한 시간 뒤 보내는 쪽 시계가 0.2s 앞섰다 — 왕복은 조금 길어도 최근 30초 안의 가장 빠른 핑을 따른다.
+    for i in 0..40 {
+        let t0 = 3600.0 + f64::from(i);
+        c.sample(t0, t0 + 10.2 + 0.0015, t0 + 0.003 + f64::from(i % 3) * 0.001);
+    }
+    assert!((c.offset - 10.2).abs() < 0.002, "{}", c.offset);
+    assert!(c.recent.len() <= 32);
+}

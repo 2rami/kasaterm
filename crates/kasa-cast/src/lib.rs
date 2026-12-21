@@ -10,11 +10,12 @@
 //! 시각은 보내는 쪽 호스트 시계(`Capture::now`)로 싣는다. 보는 쪽은 설정을 보내기 전에 핑으로 시계 차이를 잡는다 —
 //! 장이 흐르는 중에 맞추면 그동안 쌓인 첫 장들의 전송 시간이 부풀려진다.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::collections::VecDeque;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-use kasa_net::iroh::endpoint::{Connection, RecvStream, SendStream};
+use kasa_net::iroh::endpoint::{Connection, RecvStream, SendStream, VarInt};
 use serde_json::{json, Value};
 use tokio::sync::mpsc;
 
@@ -427,17 +428,21 @@ impl Inputs {
 }
 
 /// 장마다 단방향 스트림. 보내지 못한 장이 쌓이면 다 버리고 키프레임부터 다시 — 압축은 앞 장을 참조해 장을 골라
-/// 버릴 수 없다.
+/// 버릴 수 없다. 밀림은 꺼내지 못한 장(`rx`)과 QUIC 이 쥔 채 답이 안 온 장(`Unacked`) 둘 다로 잰다.
 async fn send_frames(conn: Connection, mut rx: mpsc::UnboundedReceiver<Frame>, session: Arc<Mutex<Box<dyn Session>>>, bitrate: u32) {
     let mut waiting_key = false;
     let mut rate = Rate::new(bitrate);
+    let mut unacked = Unacked::default();
     while let Some(frame) = rx.recv().await {
-        let queued = rx.len();
-        if let Some(bps) = rate.observe(queued, Instant::now()) {
+        let now = Instant::now();
+        let lag = unacked.lag(now);
+        let queued = rx.len() + if lag >= Unacked::CROWDED { Rate::CROWDED } else { 0 };
+        if let Some(bps) = rate.observe(queued, now) {
             session.lock().unwrap_or_else(|e| e.into_inner()).set_bitrate(bps);
         }
-        if queued >= BACKLOG_MAX {
+        if rx.len() >= BACKLOG_MAX || unacked.stale(lag) {
             while rx.try_recv().is_ok() {}
+            unacked.abandon(now);
             session.lock().unwrap_or_else(|e| e.into_inner()).keyframe();
             waiting_key = true;
             continue;
@@ -452,6 +457,64 @@ async fn send_frames(conn: Connection, mut rx: mpsc::UnboundedReceiver<Frame>, s
             return;
         }
         let _ = s.finish();
+        unacked.push(s, now);
+    }
+}
+
+/// 보냈지만 받았다는 답(ack)이 아직 안 온 장. `write_all` 은 QUIC 보내기 버퍼에 담기면 돌아오므로, 길이 압축률보다
+/// 좁으면 장이 그 버퍼에 몇 초씩 서 있어도 `rx` 줄은 비어 보였다 — 집 PC 게임 화면을 오래 보면 화면→풀림이 526ms 였는데
+/// 새로 붙으면 34ms 였다(2026-12-21).
+#[derive(Default)]
+struct Unacked {
+    sent: VecDeque<(Instant, SendStream, Arc<AtomicU64>)>,
+    /// 최근에 답이 온 장의 왕복(µs) — 그 바닥이 길 자체의 왕복이고, 그보다 늦어진 만큼이 버퍼에 선 시간이다.
+    recent: VecDeque<u64>,
+    abandoned: Option<Instant>,
+}
+
+impl Unacked {
+    /// 이만큼 서 있으면 압축률을 내린다.
+    const CROWDED: Duration = Duration::from_millis(80);
+    /// 이만큼 서 있으면 쥔 장을 버리고 키프레임부터 — 버퍼가 빠지기를 기다리면 그동안 화면이 그만큼 늦는다.
+    const STALE: Duration = Duration::from_millis(400);
+    const RECENT: usize = 120;
+    /// 버린 뒤 다시 버리기까지 — 좁은 길에서는 다시 보낸 키프레임도 늦게 닿는다. 그사이 압축률이 내려가 다음 키프레임이 작아진다.
+    const COOLDOWN: Duration = Duration::from_secs(2);
+
+    fn push(&mut self, stream: SendStream, at: Instant) {
+        let acked = Arc::new(AtomicU64::new(0));
+        let (stopped, flag) = (stream.stopped(), acked.clone());
+        tokio::spawn(async move {
+            let _ = stopped.await;
+            flag.store((at.elapsed().as_micros() as u64).max(1), Ordering::Release);
+        });
+        self.sent.push_back((at, stream, acked));
+    }
+
+    /// 가장 오래 답이 없는 장이 길 왕복보다 더 서 있은 시간.
+    fn lag(&mut self, now: Instant) -> Duration {
+        while let Some(us) = self.sent.front().map(|(_, _, a)| a.load(Ordering::Acquire)).filter(|us| *us > 0) {
+            self.sent.pop_front();
+            self.recent.push_back(us);
+            if self.recent.len() > Self::RECENT {
+                self.recent.pop_front();
+            }
+        }
+        let Some((at, _, _)) = self.sent.front() else { return Duration::ZERO };
+        let floor = Duration::from_micros(self.recent.iter().copied().min().unwrap_or(0));
+        now.saturating_duration_since(*at).saturating_sub(floor)
+    }
+
+    fn stale(&self, lag: Duration) -> bool {
+        lag >= Self::STALE && self.abandoned.is_none_or(|at| at.elapsed() >= Self::COOLDOWN)
+    }
+
+    /// 쥔 장을 다 버린다 — 보는 쪽은 빠진 장을 보고 다음 키프레임부터 푼다.
+    fn abandon(&mut self, now: Instant) {
+        self.abandoned = Some(now);
+        for (_, mut stream, _) in self.sent.drain(..) {
+            let _ = stream.reset(VarInt::from_u32(0));
+        }
     }
 }
 
@@ -703,19 +766,29 @@ fn denied(on: &Arc<dyn Fn(Event) + Send + Sync>, body: &[u8]) -> String {
     format!("거절: {reason}")
 }
 
-/// 보내는 쪽 시계 = 이쪽 시계 + offset. 왕복이 가장 짧았던 핑으로 정한다(그 핑의 오차가 가장 작다).
+/// 보내는 쪽 시계 = 이쪽 시계 + offset. 최근 30초에서 왕복이 가장 짧았던 핑으로 정한다(그 핑의 오차가 가장 작다).
 #[derive(Default)]
 struct Clock {
     offset: f64,
-    best_rtt: f64,
+    /// 최근 핑 (받은 시각, 왕복, 그때의 어긋남). 가장 빠른 왕복의 어긋남을 쓴다 — 붙을 때 잰 값만 끝까지 쓰면 두 기기
+    /// 시계가 조금씩(수십 ppm) 벌어져, 몇 시간 붙어 있으면 지연 표시가 수백 ms 틀어진다.
+    recent: VecDeque<(f64, f64, f64)>,
 }
 
 impl Clock {
+    const WINDOW: f64 = 30.0;
+
     fn sample(&mut self, t0: f64, th: f64, t2: f64) {
         let rtt = t2 - t0;
-        if rtt >= 0.0 && (self.best_rtt == 0.0 || rtt < self.best_rtt) {
-            self.best_rtt = rtt;
-            self.offset = th - (t0 + t2) / 2.0;
+        if rtt < 0.0 {
+            return;
+        }
+        self.recent.push_back((t2, rtt, th - (t0 + t2) / 2.0));
+        while self.recent.len() > 1 && self.recent.front().is_some_and(|s| t2 - s.0 > Self::WINDOW) {
+            self.recent.pop_front();
+        }
+        if let Some(best) = self.recent.iter().min_by(|a, b| a.1.total_cmp(&b.1)) {
+            self.offset = best.2;
         }
     }
 }
