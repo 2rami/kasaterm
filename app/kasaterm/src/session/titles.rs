@@ -136,15 +136,18 @@ impl App {
     /// 스캔이 찾은 이름을 pane 제목으로 얹는다. 하네스마다 이름이 적히는 자리는
     /// 다르지만(claude 는 transcript, codex 는 상태 db) **얹는 규칙은 하나여야 한다**.
     /// 핀을 세워 claude 가 계속 쏘는 활동 제목(OSC)이 덮지 못하게 한다.
+    /// 이름은 그 PTY 의 탭에 얹는다 — 칸으로 접어 쓰면 `Deref` 가 보이는 탭을 주어, 첫 탭 학생의 이름이 지금 보는 뒤 탭
+    /// 학생에게 붙고 뒤 탭 학생은 제 이름을 영영 못 받았다(2026-12-22 탭 둘이 같은 제목).
     pub(super) fn adopt_scanned_title(&mut self, pane_id: &str, name: String) {
         {
             let mut ws = self.ws.lock().unwrap();
-            let Some(pane) = ws.panes.get_mut(pane_id) else { return };
-            if pane.title.as_deref() == Some(name.as_str()) {
+            let Some((pane, at)) = ws.find_tab_by_pty(pane_id) else { return };
+            let tab = &mut pane.tabs[at];
+            if tab.title.as_deref() == Some(name.as_str()) {
                 return;
             }
-            pane.title = Some(name);
-            pane.title_pinned = true;
+            tab.title = Some(name);
+            tab.title_pinned = true;
         }
         self.chrome_dirty = true;
     }

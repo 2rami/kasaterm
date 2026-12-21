@@ -4095,14 +4095,17 @@ impl Backend for PtyBackend {
             let ws = self.ws.lock().unwrap();
             let mut osc_titles = HashMap::new();
             let mut pinned = std::collections::HashSet::new();
+            // 줄마다 제 PTY 의 탭을 읽는다 — 칸의 `Deref` 는 보이는 탭이라 첫 탭 줄이 뒤 탭 제목을 받았다.
             for r in &board {
-                if let Some(p) = ws.panes.get(&r.surface_id) {
-                    if let Some(t) = p.title.clone().filter(|t| !t.is_empty()) {
-                        osc_titles.insert(r.surface_id.clone(), t);
-                    }
-                    if p.title_pinned {
-                        pinned.insert(r.surface_id.clone());
-                    }
+                let Some(t) = ws.outer_for_pty(&r.surface_id).and_then(|o| ws.panes.get(&o)).map(|p| p.tab_for_pid(&r.surface_id))
+                else {
+                    continue;
+                };
+                if let Some(title) = t.title.clone().filter(|t| !t.is_empty()) {
+                    osc_titles.insert(r.surface_id.clone(), title);
+                }
+                if t.title_pinned {
+                    pinned.insert(r.surface_id.clone());
                 }
             }
             (osc_titles, pinned)
