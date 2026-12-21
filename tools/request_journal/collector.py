@@ -266,6 +266,10 @@ class Collector:
         for source in self.store.list_sources():
             if source["project"] != self.project:
                 continue
+            # The HTTP endpoint is keyed by pane, so a session that has left its pane would read the pane's
+            # current conversation from its own stale offset — megabytes per poll that never advance.
+            if not source.get("path") and source["id"] not in board:
+                continue
             try:
                 collected = self._local(source) if source.get("path") else self._http(source)
                 result["events"] += collected["inserted"]

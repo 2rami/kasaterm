@@ -233,6 +233,16 @@ class CollectorTests(unittest.TestCase):
         self.collector.poll_once()
         self.assertEqual(self.store.stats()["total"], 1)
 
+    def test_http_source_is_not_read_after_its_session_leaves_the_board(self):
+        raw = encoded(user()).decode()
+        self.collector.full = {"ok": True, "raw": raw}
+        self.collector.poll_once()
+        self.assertEqual(self.store.stats()["total"], 1)
+        self.collector.board = []
+        self.collector.calls.clear()
+        self.collector.poll_once()
+        self.assertFalse(any(path in {"/transcript-raw", "/session-transcript-raw"} for path, _ in self.collector.calls))
+
     def test_idle_and_final_do_not_claim_done_or_applied_and_remote_does_not_alias_local(self):
         self.transcript.write_bytes(encoded(user(cwd=self.project), assistant(text="Done")))
         self.collector.board.append({"surface_id": "%7", "harness": "claude", "cwd": self.project, "machine": "another-machine"})
