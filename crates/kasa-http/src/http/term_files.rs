@@ -139,7 +139,12 @@ async fn term_cd_post(backend: Arc<dyn Backend>, req: axum::extract::Request) ->
     }
 }
 
-/// 파일 링크를 원본 기기에서 읽는다. 폰 미리보기와 PC가 같은 32MB 한도를 쓴다.
+/// `/term/file` 의 기본 상한 — 몸에 통째로 받는 폰 미리보기 몫이다. 파일로 흘려 받는 PC 는 `max` 로 더 큰 결과물
+/// (영상을 품은 HTML 따위, 2026-12-22 37MB 가 막혔다)을 `TERM_FILE_MAX` 까지 받는다.
+const TERM_FILE_DEFAULT: u64 = 32 << 20;
+const TERM_FILE_MAX: u64 = 1 << 30;
+
+/// 파일 링크를 원본 기기에서 읽는다. 큰 파일도 앱 메모리에 통째로 올리지 않게 조각으로 흘려 보낸다.
 async fn term_file_get(
     q: Query<std::collections::HashMap<String, String>>,
     req: axum::extract::Request,
@@ -151,15 +156,45 @@ async fn term_file_get(
     let Some(path) = q.get("path").filter(|p| std::path::Path::new(p).is_absolute()).cloned() else {
         return (axum::http::StatusCode::BAD_REQUEST, "`path`(절대경로) 가 필요해요").into_response();
     };
-    match std::fs::metadata(&path) {
-        Ok(m) if m.is_file() && m.len() <= 32 * 1024 * 1024 => {}
-        Ok(m) if m.is_file() => return (axum::http::StatusCode::PAYLOAD_TOO_LARGE, "32MB 를 넘어요").into_response(),
+    let max = q.get("max").and_then(|m| m.parse::<u64>().ok()).unwrap_or(TERM_FILE_DEFAULT).min(TERM_FILE_MAX);
+    let len = match std::fs::metadata(&path) {
+        Ok(m) if m.is_file() && m.len() <= max => m.len(),
+        Ok(m) if m.is_file() => {
+            return (axum::http::StatusCode::PAYLOAD_TOO_LARGE, format!("{}MB 를 넘어요", max >> 20)).into_response();
+        }
         _ => return (axum::http::StatusCode::NOT_FOUND, "그런 파일이 없어요").into_response(),
-    }
-    match std::fs::read(&path) {
-        Ok(bytes) => ([(header::CONTENT_TYPE, "application/octet-stream")], bytes).into_response(),
-        Err(e) => (axum::http::StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
-    }
+    };
+    let file = match std::fs::File::open(&path) {
+        Ok(file) => file,
+        Err(e) => return (axum::http::StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+    };
+    let (tx, rx) = tokio::sync::mpsc::channel::<std::io::Result<Vec<u8>>>(4);
+    tokio::task::spawn_blocking(move || {
+        use std::io::Read as _;
+        let mut file = file;
+        loop {
+            let mut buf = vec![0; 1 << 20];
+            match file.read(&mut buf) {
+                Ok(0) => break,
+                Ok(n) => {
+                    buf.truncate(n);
+                    if tx.blocking_send(Ok(buf)).is_err() {
+                        break;
+                    }
+                }
+                Err(e) => {
+                    let _ = tx.blocking_send(Err(e));
+                    break;
+                }
+            }
+        }
+    });
+    let body = futures_util::stream::unfold(rx, |mut rx| async move { rx.recv().await.map(|chunk| (chunk, rx)) });
+    (
+        [(header::CONTENT_TYPE, "application/octet-stream".to_string()), (header::CONTENT_LENGTH, len.to_string())],
+        axum::body::Body::from_stream(body),
+    )
+        .into_response()
 }
 
 async fn term_changes_handler(q: Query<std::collections::HashMap<String, String>>) -> impl IntoResponse {

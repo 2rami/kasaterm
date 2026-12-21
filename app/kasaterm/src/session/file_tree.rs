@@ -665,12 +665,10 @@ impl App {
 
     /// 다른 기기의 파일을 받아 임시 자리에 둔다 — 열기는 그 사본으로(읽기 전용).
     pub(crate) fn fetch_remote_file(label: &str, base: &str, path: &std::path::Path) -> Result<std::path::PathBuf> {
-        let query = format!("/term/file?path={}", kasa_remote::remote::urlencode(&path.to_string_lossy()));
-        let bytes = kasa_remote::remote::remote_get_bytes(base, &query)?;
         let rel = path.strip_prefix("/").unwrap_or(path);
         let local = std::env::temp_dir().join("kasaterm-remote").join(label).join(rel);
         if let Some(parent) = local.parent() { std::fs::create_dir_all(parent)?; }
-        std::fs::write(&local, bytes)?;
+        kasa_remote::remote::remote_download_file(base, &path.to_string_lossy(), &local)?;
         Ok(local)
     }
 

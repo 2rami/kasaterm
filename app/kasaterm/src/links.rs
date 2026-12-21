@@ -194,11 +194,6 @@ fn prepare_preview(owner: winit::window::WindowId, path: &std::path::Path, proxy
 }
 
 fn download_link_file(base: &str, path: &std::path::Path) -> anyhow::Result<std::path::PathBuf> {
-    let query = format!(
-        "/term/file?path={}",
-        kasa_remote::remote::urlencode(&path.to_string_lossy())
-    );
-    let bytes = kasa_remote::remote::remote_get_bytes(base, &query)?;
     let name = path
         .to_string_lossy()
         .rsplit(['/', '\\'])
@@ -210,7 +205,7 @@ fn download_link_file(base: &str, path: &std::path::Path) -> anyhow::Result<std:
     let root = std::env::temp_dir().join(format!("kasaterm-link-{}", uuid::Uuid::new_v4()));
     std::fs::create_dir(&root)?;
     let local = root.join(name);
-    std::fs::write(&local, bytes)?;
+    kasa_remote::remote::remote_download_file(base, &path.to_string_lossy(), &local)?;
     Ok(local)
 }
 

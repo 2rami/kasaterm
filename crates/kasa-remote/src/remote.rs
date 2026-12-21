@@ -1854,9 +1854,55 @@ pub fn remote_post_json(base: &str, path: &str, body: &serde_json::Value) -> Res
     })
 }
 
-/// 그 기계의 파일 하나를 통째로 받는다(4MB 상한은 저쪽이 건다).
-pub fn remote_get_bytes(base: &str, path_and_query: &str) -> Result<Vec<u8>> {
-    remote_get_bytes_bounded(base, path_and_query, 32 * 1024 * 1024)
+/// 다른 기기 파일(`/term/file`)을 받는 상한. 원본이 `max` 를 모르는 옛 판이면 그쪽 32MB 에 걸린다.
+pub const REMOTE_FILE_MAX: u64 = 1 << 30;
+
+/// 그 기계의 파일 하나를 `dest` 에 흘려 받는다. 영상을 품은 결과물은 수백 MB 라 몸에 통째로 들지 않고, 느린 길에서도
+/// 끊기지 않게 전체 시한 대신 조각 사이 시한을 건다. 실패하면 받던 조각을 지운다.
+pub fn remote_download_file(base: &str, path: &str, dest: &std::path::Path) -> Result<u64> {
+    let query = format!("/term/file?path={}&max={REMOTE_FILE_MAX}", urlencode(path));
+    let got = download_to(base, &query, dest, REMOTE_FILE_MAX);
+    if got.is_err() {
+        let _ = std::fs::remove_file(dest);
+    }
+    got
+}
+
+fn download_to(base: &str, path_and_query: &str, dest: &std::path::Path, max_bytes: u64) -> Result<u64> {
+    use std::io::Write as _;
+    let token = connection_auth_token(base);
+    let u = format!("{}{}", http_base(base), path_and_query);
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .context("get runtime")?;
+    rt.block_on(async {
+        let client = reqwest::Client::builder()
+            .connect_timeout(Duration::from_secs(10))
+            .read_timeout(Duration::from_secs(30))
+            .redirect(reqwest::redirect::Policy::none())
+            .build()
+            .context("http client")?;
+        let mut req = client.get(&u);
+        if let Some(t) = token.as_deref() {
+            req = req.header("x-kasa-token", t);
+        }
+        let mut r = req.send().await.context("원격 파일 요청")?;
+        let status = r.status();
+        if !status.is_success() {
+            anyhow::bail!("HTTP {status}: {}", r.text().await.unwrap_or_default());
+        }
+        anyhow::ensure!(r.content_length().is_none_or(|n| n <= max_bytes), "원격 파일 크기 초과");
+        let mut out = std::io::BufWriter::new(std::fs::File::create(dest).context("받을 파일 만들기")?);
+        let mut got = 0u64;
+        while let Some(chunk) = r.chunk().await.context("원격 파일 본문")? {
+            got += chunk.len() as u64;
+            anyhow::ensure!(got <= max_bytes, "원격 파일 크기 초과");
+            out.write_all(&chunk).context("받은 파일 쓰기")?;
+        }
+        out.flush().context("받은 파일 쓰기")?;
+        Ok(got)
+    })
 }
 
 pub fn remote_get_bytes_bounded(base: &str, path_and_query: &str, max_bytes: usize) -> Result<Vec<u8>> {

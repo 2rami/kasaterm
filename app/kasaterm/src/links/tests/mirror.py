@@ -6,7 +6,8 @@ transcript (link color only, no OSC 8), and logs every byte it receives. Its con
 links. A viewer app mirrors that pane and checks:
 
 - `probe`: Cmd+click on each of the four opens the source file through `/term/file` (the probe records the download
-  instead of opening it); plain text, the bullet and the header stay unarmed.
+  instead of opening it); plain text, the bullet and the header stay unarmed. The video is over the phone's 32MB
+  default, so it only arrives through the viewer's streamed download with a raised `max`.
 - `click`: a plain click on a name reaches the source as press and release only. A same-cell drag report in between
   made Codex read the click as a drag and drop it.
 - `fresh`: a name that reaches the record only after the viewer's last read still opens on Cmd+click, and a
@@ -40,9 +41,10 @@ base_env.pop('NO_COLOR', None)
 
 files = root / 'files'
 files.mkdir()
-for name, body in {'osc8.txt': 'osc8 file body\n', 'plain.txt': 'plain path body\n', 'Salgu-Live2D.mp4': 'FAKE-MP4\n',
+for name, body in {'osc8.txt': 'osc8 file body\n', 'plain.txt': 'plain path body\n',
                    'old.md': 'older answer\n', 'second.md': 'second label body\n', 'new.txt': 'new result body\n'}.items():
     (files / name).write_text(body)
+(files / 'Salgu-Live2D.mp4').write_bytes(b'FAKE-MP4' * (5 << 20))
 received = root / 'received.log'
 tui = root / 'tui.py'
 tui.write_text(f'''
