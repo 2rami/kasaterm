@@ -124,7 +124,10 @@ mod mac {
     /// 번들 안 도우미를 로그인 항목(백그라운드)으로 등록한다 — 등록하면 launchd 가 바로 띄우고 로그인마다 띄운다. 검증 실행·번들
     /// 밖(개발 실행)·macOS 13 이전은 건드리지 않는다(앱 안에서 보낸다).
     pub(super) fn register(enabled: bool) {
-        if crate::verification_run() {
+        // 도우미 등록은 기기에 하나뿐인 launchd 작업(`com.kasa.kasaterm.screen`)을 바꾼다. 다른 번들 id 의 사본(업데이트
+        // 리그 `com.kasa.kasaterm.updaterig`)이 등록하면 그 작업의 부모 번들이 /tmp 사본으로 바뀐다(2026-12-21).
+        let real_app = objc2_foundation::NSBundle::mainBundle().bundleIdentifier().is_some_and(|id| id.to_string() == "com.kasa.kasaterm");
+        if crate::verification_run() || !real_app {
             return;
         }
         let in_bundle = std::env::current_exe()

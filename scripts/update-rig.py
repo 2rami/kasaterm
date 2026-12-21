@@ -34,6 +34,14 @@ def rig_env(root: Path, feed: str):
         "KASATERM_KASANET": "off",
         "KASATERM_MACHINES": "[]",
         "KASATERM_COLLAB_ROOT": str(cfg / "collab"),
+        "KASATERM_DEVICE_FILE": str(cfg / "device.json"),
+        "KASATERM_PET_DIR": str(cfg / "pet"),
+        "KASATERM_BIND": "127.0.0.1",
+        "KASATERM_HTTP_PORT": "0",
+        # 리그는 검증 실행이 아니라(창 크기 env 없음) 둘 다 기본으로 켜진다 — 쥐는 프로세스는 리그를 거둬도 남고, 화면 도우미는
+        # 기기에 하나뿐인 로그인 항목을 이 사본으로 바꿔 등록한다.
+        "KASATERM_PTY_HOLDER": "0",
+        "KASATERM_SCREEN_SERVICE": "off",
         "KASATERM_SOCKET_PATH": str(root / "rig.sock"),
         "TMPDIR": str(root / "tmp") + "/",
         "KASATERM_UPDATE_RIG_FEED": feed,
