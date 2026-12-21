@@ -60,7 +60,6 @@ impl App {
                     PaneContent::Screen(_) => kind("monitor"),
                     PaneContent::Image(_) => kind("image"),
                     PaneContent::Markdown(_) => kind("file-text"),
-                    PaneContent::SharedRooms => kind("shared-rooms"),
                     PaneContent::Terminal(_) => {
                         let pid = tab.pid.as_deref().unwrap_or(outer);
                         TabMark {

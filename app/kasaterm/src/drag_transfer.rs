@@ -1146,7 +1146,7 @@ impl App {
             self.set_toast("그 기기에 연결되어 있지 않아요. 연결 상태를 확인해 주세요".into());
             return;
         };
-        if self.internal_room_kind_at(idx).is_some() || self.remote_view_of_window(idx).is_some() {
+        if self.remote_view_of_window(idx).is_some() {
             self.set_toast("이 기기에서 도는 방만 통째로 옮길 수 있어요. 다른 기기 방은 칸을 끌어 옮겨 주세요".into());
             return;
         }

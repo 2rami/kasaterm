@@ -52,7 +52,7 @@ impl App {
             "room" => {
                 let index = request["window"].as_u64().ok_or_else(|| anyhow::anyhow!("원본 방 번호가 필요해요"))? as usize;
                 anyhow::ensure!(same_room_addresses(&self.room_close_addresses(index), &expected), "방 구성이 바뀌었어요");
-                anyhow::ensure!(self.user_room_count() > 1, "마지막 방은 닫을 수 없어요");
+                anyhow::ensure!(self.windows.len() > 1, "마지막 방은 닫을 수 없어요");
                 PendingClose::Session(index)
             }
             "pane" => {
@@ -67,7 +67,7 @@ impl App {
                 let count = self.ws.lock().unwrap().panes.get(pane).map_or(1, |p| p.tabs.len());
                 if count <= 1 {
                     if let Some(window) = self.window_of_pane(pane).filter(|w| self.window_leaves(*w).len() <= 1) {
-                        if self.user_room_count() > 1 { PendingClose::Session(window) }
+                        if self.windows.len() > 1 { PendingClose::Session(window) }
                         else if idle_only { PendingClose::Pane { pane: pane.clone() } }
                         else { anyhow::bail!("마지막 방은 닫을 수 없어요"); }
                     } else { PendingClose::Pane { pane: pane.clone() } }
@@ -141,7 +141,7 @@ impl App {
             return 0;
         }
         let whole_room = idle.len() == leaves.len();
-        if whole_room && self.user_room_count() > 1 {
+        if whole_room && self.windows.len() > 1 {
             return if self.close_window(idx).is_ok() { idle.len() } else { 0 };
         }
         let keep = usize::from(whole_room);

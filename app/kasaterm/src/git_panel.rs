@@ -1484,7 +1484,7 @@ impl App {
         }
     }
     pub(crate) fn publish_git_col_cwd(&mut self) {
-        let target = (self.git.col_visible && !self.internal_room_active_any()).then(|| self.current_git_target()).flatten();
+        let target = (self.git.col_visible).then(|| self.current_git_target()).flatten();
         let changed = {
             let Ok(mut context) = self.git.col_context.lock() else { return };
             if !context.select(target.clone()) { return; }

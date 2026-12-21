@@ -1,17 +1,26 @@
 //! 방(창)과 초점 — 방 만들기·고르기·순서 바꾸기·닫기, 방 이름 짓기, 칸·탭 초점 옮기기.
 use super::*;
 
-fn room_number_plan<T>(views: &[Option<T>], excluded: Option<usize>, mut remote_number: impl FnMut(&T) -> Option<usize>) -> Vec<Option<usize>> {
-    let local_count = views.iter().enumerate().filter(|(i, view)| Some(*i) != excluded && view.is_none()).count();
+fn room_number_plan<T>(views: &[Option<T>], mut remote_number: impl FnMut(&T) -> Option<usize>) -> Vec<Option<usize>> {
+    let local_count = views.iter().filter(|view| view.is_none()).count();
     let mut next_local = 0;
-    views.iter().enumerate().map(|(i, view)| if Some(i) == excluded { None } else { match view {
+    views.iter().map(|view| match view {
         Some(view) => remote_number(view).map(|number| local_count + number),
         None => {
             let number = next_local;
             next_local += 1;
             Some(number)
         }
-    }}).collect()
+    }).collect()
+}
+
+/// 방 하나를 뺀 뒤 그 뒤 번호를 한 칸씩 당긴다. 뺀 방 자체는 `None`.
+fn remap_after_removal(index: usize, removed: usize) -> Option<usize> {
+    if index == removed {
+        None
+    } else {
+        Some(index.saturating_sub(usize::from(index > removed)))
+    }
 }
 
 pub(super) fn forward_backend_focus<T>(pane_id: String, send: impl FnOnce(String) -> T) -> T {
@@ -147,8 +156,7 @@ impl App {
     }
 
     pub(crate) fn local_room_navigation(&self) -> Vec<usize> {
-        let shared = self.internal_room_index(crate::internal_room::InternalRoomKind::SharedRooms);
-        (0..self.windows.len()).filter(|&i| Some(i) != shared && self.remote_view_of_window(i).is_none()).collect()
+        (0..self.windows.len()).filter(|&i| self.remote_view_of_window(i).is_none()).collect()
     }
 
     pub(crate) fn room_number_for_window(&self, window: usize) -> Option<usize> {
@@ -160,7 +168,7 @@ impl App {
         // every frame, multiplying roster work as mirror rooms accumulated.
         let views: Vec<_> = (0..self.windows.len()).map(|i| self.remote_view_of_window(i)).collect();
         let remote = self.remote_room_navigation();
-        room_number_plan(&views, self.internal_room_index(crate::internal_room::InternalRoomKind::SharedRooms), |(label, ids)| {
+        room_number_plan(&views, |(label, ids)| {
             let machine = self.info.machines_col.machines.iter().find(|m| &m.label == label)?;
             let source = machine.remote.iter().chain(&machine.mirrored).find(|row| ids.contains(&row.remote_id))?;
             remote.iter().position(|(l, w, name)| {
@@ -207,15 +215,8 @@ impl App {
         if idx >= self.windows.len() {
             return;
         }
-        match self.internal_room_kind_at(idx) {
-            Some(crate::internal_room::InternalRoomKind::SharedRooms) => {
-                self.open_shared_room_view(None);
-            }
-            None => {
-                self.commit_room_rename();
-                self.switch_window(idx);
-            }
-        }
+        self.commit_room_rename();
+        self.switch_window(idx);
     }
 
     pub(crate) fn switch_window(&mut self, idx: usize) {
@@ -431,16 +432,7 @@ impl App {
         if idx >= self.windows.len() {
             anyhow::bail!("no such window: {idx}");
         }
-        if let Some(kind) = self.internal_room_kind_at(idx) {
-            let closed = match kind {
-                crate::internal_room::InternalRoomKind::SharedRooms => self.close_shared_room_view(),
-            };
-            return closed
-                .then_some(())
-                .ok_or_else(|| anyhow::anyhow!("cannot close internal room"));
-        }
-        // 공유방은 작업 방 수에 포함하지 않는다.
-        if self.user_room_count() <= 1 {
+        if self.windows.len() <= 1 {
             anyhow::bail!("cannot close the last user window");
         }
         self.session_touched = true;
@@ -464,7 +456,7 @@ impl App {
             let target = (0..idx)
                 .rev()
                 .chain(idx + 1..self.windows.len())
-                .find(|candidate| self.internal_room_kind_at(*candidate).is_none())
+                .next()
                 .ok_or_else(|| anyhow::anyhow!("no user window remains"))?;
             self.pty_layout = self.windows[target].take();
             self.windows.remove(idx);
@@ -505,8 +497,8 @@ impl App {
     }
     /// 방이 사라지면 이름·펼침·복원 위치가 다음 방에 잘못 붙지 않게 함께 당긴다.
     pub(crate) fn remap_removed_window_metadata(&mut self, idx: usize) {
-        self.remap_sidebar_room_cards(|i| crate::internal_room::remap_after_removal(i, idx));
-        let remap = |i: usize| crate::internal_room::remap_after_removal(i, idx).unwrap_or(0);
+        self.remap_sidebar_room_cards(|i| remap_after_removal(i, idx));
+        let remap = |i: usize| remap_after_removal(i, idx).unwrap_or(0);
         self.window_name_override = std::mem::take(&mut self.window_name_override)
             .into_iter()
             .filter(|(i, _)| *i != idx)
@@ -536,7 +528,7 @@ impl App {
         // 별도창 터미널은 방이 닫혀도 살아남는다(leaf 가 아니라 안 죽는다) — 집이
         // 없어졌으면 활성 방을 새 집으로 삼는다.
         for t in self.aux.terminals.iter_mut() {
-            t.home_window = crate::internal_room::remap_after_removal(t.home_window, idx)
+            t.home_window = remap_after_removal(t.home_window, idx)
                 .unwrap_or(self.active_window);
         }
         self.window_labels_at = None;
@@ -556,10 +548,6 @@ impl App {
         let mut out = Vec::with_capacity(n);
         let ws = self.ws.lock().unwrap();
         for i in 0..n {
-            if let Some(kind) = self.internal_room_kind_at(i) {
-                out.push((kind.label().to_string(), String::new()));
-                continue;
-            }
             // Representative pane = first leaf of the window's layout. The
             // active window's tree lives in pty_layout; the rest in windows[i].
             let leaves: Vec<String> = {
@@ -1061,24 +1049,17 @@ mod tests {
     #[test]
     fn bulk_room_numbers_preserve_local_order_duplicate_views_and_unknown_sources() {
         let views = [None, Some(1), None, Some(1), Some(2), None];
-        assert_eq!(room_number_plan(&views, None, |id| (*id == 1).then_some(1)),
+        assert_eq!(room_number_plan(&views, |id| (*id == 1).then_some(1)),
             [Some(0), Some(4), Some(1), Some(4), None, Some(2)]);
-        assert_eq!(room_number_plan::<()>(&[], None, |_| None), Vec::<Option<usize>>::new());
+        assert_eq!(room_number_plan::<()>(&[], |_| None), Vec::<Option<usize>>::new());
     }
 
     #[test]
     fn a_frame_resolves_each_remote_number_only_once() {
         let views: Vec<_> = (0..1000).map(|i| (i % 2 == 1).then_some(i / 2)).collect();
         let mut reads = 0;
-        let numbers = room_number_plan(&views, None, |number| { reads += 1; Some(*number) });
+        let numbers = room_number_plan(&views, |number| { reads += 1; Some(*number) });
         assert_eq!(reads, 500);
         assert_eq!((numbers[998], numbers[999]), (Some(499), Some(999)));
-    }
-
-    #[test]
-    fn shared_view_does_not_shift_local_or_remote_shortcuts() {
-        let before = room_number_plan(&[None, Some(0), None], None, |id| Some(*id));
-        let opened = room_number_plan(&[None, None, Some(0), None], Some(1), |id| Some(*id));
-        assert_eq!(opened, [before[0], None, before[1], before[2]]);
     }
 }

@@ -267,12 +267,6 @@ impl App {
         if c.window < self.windows.len() && c.window != self.active_window {
             self.switch_window(c.window);
         }
-        if self.internal_room_active_any() && !self.return_from_active_internal_room() {
-            // 설정 sole-leaf를 되살리기 anchor로 쓰지 않는다. 돌아갈 사용자 방이
-            // 없다면 레코드를 잃지 않고 제자리에 돌려놓는다.
-            self.closed_panes.push(c);
-            return;
-        }
         let Some(c) = self.reopen_tab(c) else { return };
         // 미리보기 탭 레코드 — pane 이 아니라 보조 탭이었으니 `open_file` 로 다시
         // 연다. 원래 붙어 있던 pane 이 사라졌으면 open_file 이 활성 pane 으로 폴백.
@@ -332,16 +326,6 @@ impl App {
                         .is_some_and(|t| t.leaves().iter().any(|l| *l == n.as_str()))
             })
             .or_else(|| self.ws.lock().unwrap().active_pane.clone());
-        if anchor.as_deref().is_some_and(|pane| {
-            self.ensure_user_mutation_target(
-                pane,
-                crate::internal_room::InternalMutation::Split,
-            )
-            .is_err()
-        }) {
-            self.closed_panes.push(c);
-            return;
-        }
         let grafted = match (anchor, self.pty_layout.as_mut()) {
             (Some(a), Some(tree)) => {
                 tree.split_leaf(&a, kasa_pty::SplitDir::Horizontal, new_id.clone())

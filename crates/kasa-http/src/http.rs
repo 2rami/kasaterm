@@ -50,7 +50,6 @@ mod git_api;
 mod settings;
 mod workspace_ui;
 mod host;
-mod shared_rooms;
 mod replay;
 #[cfg(test)]
 use kasa_socket::test_support;

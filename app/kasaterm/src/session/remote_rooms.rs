@@ -91,10 +91,6 @@ impl App {
         base: &str,
         remote_cwd: Option<&str>,
     ) -> Result<String> {
-        self.ensure_user_mutation_target(
-            pid,
-            crate::internal_room::InternalMutation::RemotePane,
-        )?;
         if self.tmux.is_some() {
             anyhow::bail!("tmux 백엔드에선 원격 pane 을 쓰지 않는다");
         }
@@ -200,10 +196,6 @@ impl App {
             .unwrap()
             .outer_for_pty(&anchor)
             .unwrap_or(anchor);
-        self.ensure_user_mutation_target(
-            &anchor,
-            crate::internal_room::InternalMutation::RemotePane,
-        )?;
         // 연결 칸은 거울이 아니라 이쪽이 쥔 칸이다 — 보기 창에 섞이면 그 방이 이 기기 방이 된다.
         let anchor = self.own_spawn_host(&anchor);
         let owner = self.window_of_pane(&anchor);
@@ -315,10 +307,6 @@ impl App {
             .unwrap()
             .outer_for_pty(&anchor)
             .unwrap_or(anchor);
-        self.ensure_user_mutation_target(
-            &outer,
-            crate::internal_room::InternalMutation::RemoteMirror,
-        )?;
         let m = match kasa_device::machines::find(label) {
             Some(m) => m,
             // 이 기기의 창 밖 셸 — 명부엔 제 자신이 없으니 제 HTTP 창구로 붙는다. 보기 연결이라

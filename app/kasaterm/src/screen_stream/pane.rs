@@ -72,7 +72,7 @@ impl App {
             self.chrome_dirty = true;
             return true;
         }
-        let Ok(anchor) = self.resolve_user_mutation_anchor(None, crate::internal_room::InternalMutation::WebPane) else {
+        let Ok(anchor) = self.resolve_user_mutation_anchor(None) else {
             return false;
         };
         let proxy = self.proxy.clone();

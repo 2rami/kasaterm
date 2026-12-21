@@ -202,7 +202,6 @@ pub fn spawn_http_server_at(
                     .merge(host::routes(&backend))
                     .merge(app_control::routes(&backend))
                     .merge(agent_plan::routes(&backend))
-                    .merge(shared_rooms::routes(&backend))
                     .merge(migrate::routes(&backend))
                     .merge(pane_read::routes(&backend))
                     .merge(panes::routes(&backend))

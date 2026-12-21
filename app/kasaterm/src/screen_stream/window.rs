@@ -109,7 +109,7 @@ impl App {
     pub(crate) fn dock_screen_window(&mut self, idx: usize) {
         let Some(w) = self.screen_windows.get(idx) else { return };
         let (view_id, label) = (w.view_id, w.label.clone());
-        let Ok(anchor) = self.resolve_user_mutation_anchor(None, crate::internal_room::InternalMutation::WebPane) else {
+        let Ok(anchor) = self.resolve_user_mutation_anchor(None) else {
             return;
         };
         let mut tab = PaneTab::default();

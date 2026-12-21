@@ -36,11 +36,8 @@ fn interaction_probe_deadline() -> Option<Instant> {
         .then(|| Instant::now() + std::time::Duration::from_millis(100))
 }
 
-fn blocks_obscured_button(button: MouseButton, modal: bool, workspace: Option<(f32, f32, f32, f32)>, cursor: (f32, f32)) -> bool {
-    matches!(button, MouseButton::Right | MouseButton::Middle)
-        && (modal || workspace.is_some_and(|(x, y, w, h)| {
-            cursor.0 >= x && cursor.0 < x + w && cursor.1 >= y && cursor.1 < y + h
-        }))
+fn blocks_obscured_button(button: MouseButton, modal: bool) -> bool {
+    matches!(button, MouseButton::Right | MouseButton::Middle) && modal
 }
 
 fn take_chrome_double_click(
@@ -126,19 +123,12 @@ mod main_pointer_tests {
     }
 
     #[test]
-    fn secondary_buttons_cannot_reach_obscured_workspace() {
-        let workspace = Some((200.0, 40.0, 800.0, 720.0));
+    fn secondary_buttons_cannot_reach_under_a_modal() {
         for button in [MouseButton::Right, MouseButton::Middle] {
-            assert!(blocks_obscured_button(button, false, workspace, (400.0, 200.0)));
-            assert!(!blocks_obscured_button(button, false, workspace, (100.0, 200.0)));
-            assert!(!blocks_obscured_button(button, false, workspace, (400.0, 20.0)));
-            assert!(!blocks_obscured_button(button, false, workspace, (400.0, 760.0)));
-            assert!(!blocks_obscured_button(button, false, None, (400.0, 200.0)));
-            for point in [(100.0, 200.0), (400.0, 20.0), (400.0, 780.0)] {
-                assert!(blocks_obscured_button(button, true, workspace, point));
-            }
+            assert!(blocks_obscured_button(button, true));
+            assert!(!blocks_obscured_button(button, false));
         }
-        assert!(!blocks_obscured_button(MouseButton::Left, true, workspace, (400.0, 200.0)));
+        assert!(!blocks_obscured_button(MouseButton::Left, true));
     }
 }
 
@@ -343,20 +333,10 @@ impl ApplicationHandler<UserEvent> for App {
         }
         // window_event 와 같은 이유 — 소켓/백그라운드에서 온 변경도 자동 저장
         // 대상이다(pane 분할·세션 바인딩이 여기로 들어온다).
-        let internal_only = match &event {
-            UserEvent::SocketSwitchSession(idx) | UserEvent::SocketCloseRoom(idx) => {
-                self.internal_room_kind_at(*idx).is_some()
-            }
-            _ => false,
-        };
-        if !internal_only {
-            self.session_touched = true;
-        }
+        self.session_touched = true;
         // Local cmux socket backend delegated a pane write / split / focus to
         // this GUI thread (the socket server can't touch self.pty directly).
         match &event {
-            UserEvent::SharedRooms(event) => { self.shared_rooms_event(event.clone()); return; }
-            UserEvent::SharedLocal(event) => { self.shared_local_event(event.clone()); return; }
             UserEvent::VaultPicked { .. } | UserEvent::VaultListings { .. } | UserEvent::VaultSearch { .. } | UserEvent::VaultDocument { .. } | UserEvent::VaultGraph { .. } => return,
             UserEvent::RichDocument { .. } => return,
             UserEvent::CloseGraceExpired => {
@@ -1168,10 +1148,7 @@ impl ApplicationHandler<UserEvent> for App {
                 return;
             }
             UserEvent::SocketSwitchSession(idx) => {
-                match self.internal_room_kind_at(*idx) {
-                    Some(crate::internal_room::InternalRoomKind::SharedRooms) => { self.open_shared_room_view(None); }
-                    None => self.switch_window(*idx),
-                }
+                self.switch_window(*idx);
                 return;
             }
             UserEvent::SocketNewRoom(character) => {
@@ -3465,20 +3442,13 @@ impl ApplicationHandler<UserEvent> for App {
                 self.window.as_ref().unwrap().request_redraw();
             }
             if let WindowEvent::MouseInput { button, .. } = &event {
-                let workspace = self.internal_room_active_any().then(|| {
-                    let size = self.window.as_ref().unwrap().inner_size();
-                    let scale = self.effective_scale();
-                    let left = self.effective_sidebar_w();
-                    (left, title_h(), (size.width as f32 / scale - left).max(0.0),
-                        (size.height as f32 / scale - title_h() - self.status_h()).max(0.0))
-                });
-                if blocks_obscured_button(*button, self.main_pointer_modal(), workspace, self.cursor_px) {
+                if blocks_obscured_button(*button, self.main_pointer_modal()) {
                     return;
                 }
             }
         }
         if main_window {
-            let allow_image = !self.main_pointer_modal() && !self.internal_room_active_any() && !self.popup_open();
+            let allow_image = !self.main_pointer_modal() && !self.popup_open();
             if allow_image
                 && !self.media_preview.owns(id)
                 && !self.image_preview.owns(id)
@@ -3613,9 +3583,7 @@ impl ApplicationHandler<UserEvent> for App {
         // 자동 저장 타이머(new_events 의 ResumeTimeReached)로는 세우지 않는다 —
         // 그러면 idle 상태에서도 5초마다 wake→touched→wake 가 영구히 돈다.
         let session_touched_before_event = self.session_touched;
-        if !self.internal_room_active_any() {
-            self.session_touched = true;
-        }
+        self.session_touched = true;
         if self.web_host_window_event(id, &event) {
             return;
         }
@@ -3644,18 +3612,6 @@ impl ApplicationHandler<UserEvent> for App {
         // burst.
         if !matches!(event, WindowEvent::RedrawRequested) {
             self.chrome_dirty = true;
-        }
-        if self.shared_pointer_focus() {
-            let used = match &event {
-                WindowEvent::MouseInput { button, state, .. } => self.shared_mouse(self.cursor_px, *button, *state),
-                WindowEvent::CursorMoved { .. } => self.shared_pointer(self.cursor_px),
-                WindowEvent::MouseWheel { delta, .. } => self.shared_wheel(self.cursor_px, *delta),
-                WindowEvent::DroppedFile(_) => {
-                    self.set_toast("공유 보기에는 파일을 넣을 수 없어요. 내 작업방에서 열어 주세요.".into()); true
-                }
-                _ => false,
-            };
-            if used { window.request_redraw(); return; }
         }
         if matches!(event, WindowEvent::MouseInput { .. } | WindowEvent::CursorMoved { .. } | WindowEvent::MouseWheel { .. } | WindowEvent::PinchGesture { .. })
             && !self.main_pointer_modal()
@@ -4735,11 +4691,7 @@ impl ApplicationHandler<UserEvent> for App {
                         .find(|(_, r)| inside(r))
                         .map(|(i, _)| *i)
                     {
-                        let internal = self.internal_room_kind_at(idx).is_some();
                         self.confirm_or_close_session(idx);
-                        if internal {
-                            self.session_touched = session_touched_before_event;
-                        }
                     }
                 }
             }
@@ -5313,24 +5265,7 @@ impl ApplicationHandler<UserEvent> for App {
                         return;
                     }
                     if self.sidebar_visible && cx < self.tab_strip_w() {
-                        let over = |rect: (f32, f32, f32, f32)| {
-                            cx >= rect.0
-                                && cx <= rect.0 + rect.2
-                                && cy >= rect.1
-                                && cy <= rect.1 + rect.3
-                        };
-                        let internal_hit = (0..self.windows.len())
-                            .filter(|idx| self.internal_room_kind_at(*idx).is_some())
-                            .any(|internal| {
-                                self.window_tab_rects
-                                    .iter()
-                                    .chain(self.window_tab_close_rects.iter())
-                                    .any(|(idx, rect)| *idx == internal && over(*rect))
-                            });
                         if self.window_strip_click(cx, cy) {
-                            if internal_hit {
-                                self.session_touched = session_touched_before_event;
-                            }
                             return;
                         }
                         // 빈 사이드바 자리는 삼킨다 — 단 맨 위 띠는 창 제목 띠라 더블클릭 최대화·
@@ -5345,24 +5280,7 @@ impl ApplicationHandler<UserEvent> for App {
                     // the tabs were dead (switch/close/+ all no-ops). A miss is
                     // NOT swallowed: empty strip space still drags the window.
                     if self.tabs_on_top && cy < title_h() {
-                        let over = |rect: (f32, f32, f32, f32)| {
-                            cx >= rect.0
-                                && cx <= rect.0 + rect.2
-                                && cy >= rect.1
-                                && cy <= rect.1 + rect.3
-                        };
-                        let internal_hit = (0..self.windows.len())
-                            .filter(|idx| self.internal_room_kind_at(*idx).is_some())
-                            .any(|internal| {
-                                self.window_tab_rects
-                                    .iter()
-                                    .chain(self.window_tab_close_rects.iter())
-                                    .any(|(idx, rect)| *idx == internal && over(*rect))
-                            });
                         if self.window_strip_click(cx, cy) {
-                            if internal_hit {
-                                self.session_touched = session_touched_before_event;
-                            }
                             return;
                         }
                     }
@@ -6681,7 +6599,6 @@ impl ApplicationHandler<UserEvent> for App {
                     self.with_onboarding_panel(|app| app.native_settings_ime(ime));
                     return;
                 }
-                if self.shared_ime(&ime) { window.request_redraw(); return; }
                 if self.screen_ime(&ime) { window.request_redraw(); return; }
                 if self.side_column_covers_workspace() {
                     self.discard_modal_ime(&ime);
@@ -7390,8 +7307,6 @@ impl ApplicationHandler<UserEvent> for App {
         self.tick_restore_progress();
         self.tick_migrate_handoff();
         self.tick_transfer_launches();
-        self.tick_shared_local();
-        self.poll_shared_rooms();
         self.run_restore_probe();
         self.run_mirror_focus_probe(event_loop);
         self.run_mirror_reclaim_probe(event_loop);
@@ -7495,7 +7410,6 @@ impl ApplicationHandler<UserEvent> for App {
         self.run_pending_autolastclose();
         self.run_pending_autobusyclose();
         self.run_pending_autowinreorder();
-        self.run_pending_autointernalreorder();
         self.run_pending_autoroomrename();
         self.run_pending_autoftrename();
         self.run_pending_autoclosereopen();
@@ -7797,8 +7711,6 @@ impl ApplicationHandler<UserEvent> for App {
                 .chain(self.migrate_handoff.as_ref().map(|h| h.at))
                 .chain(self.migration_tick_deadline())
                 .chain(self.transfer_launch_tick())
-                .chain(self.shared_local_tick())
-                .chain(self.shared_ui_tick())
                 .chain(lid_away_deadline())
                 .chain(self.sidebar_device_drag_deadline())
                 .chain(interaction_probe_deadline())

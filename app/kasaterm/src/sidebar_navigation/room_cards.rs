@@ -228,8 +228,7 @@ impl App {
         let view = super::local_fold(&self.info.navigation, self.tab_strip_w())
             .map_or(Some(view), |(fold, _)| clipped(view, fold)).unwrap_or_default();
         for &(i, rect) in tabs {
-            if !self.collapsed_windows.contains(&i) && !self.room_body_is_list(i) && self.expand_progress(i) > 0.99
-                && self.internal_room_kind_at(i).is_none() {
+            if !self.collapsed_windows.contains(&i) && !self.room_body_is_list(i) && self.expand_progress(i) > 0.99 {
                 let height = self.sidebar_card_metrics(i).body_h;
                 self.info.navigation.room_cards.push_grip(RoomId::Local(i), rect, height, view);
             }

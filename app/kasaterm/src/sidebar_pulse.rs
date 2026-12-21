@@ -422,7 +422,6 @@ impl App {
                 Some(PaneContent::Screen(_)) => "화면",
                 Some(PaneContent::Image(_)) => "이미지",
                 Some(PaneContent::Markdown(_)) => "문서",
-                Some(PaneContent::SharedRooms) => "공유방",
                 _ => "터미널",
             };
             (self.display_pane_char(&ws, id).unwrap_or_default(), kind)
@@ -485,7 +484,7 @@ impl App {
         }
         let Some(wid) = self.window.as_ref().map(|w| w.id()) else { return };
         let room = || {
-            self.window_tab_rects.iter().find(|(i, _)| self.internal_room_kind_at(*i).is_none()).map(|(_, r)| *r)
+            self.window_tab_rects.first().map(|(_, r)| *r)
         };
         let toggle_item = || {
             self.sidebar_menu_rects.iter().find(|(a, _)| *a == SidebarMenuAction::TogglePulse).map(|(_, r)| *r)

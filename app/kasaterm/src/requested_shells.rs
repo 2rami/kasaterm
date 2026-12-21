@@ -90,7 +90,7 @@ impl crate::App {
         let Some(room) = self.window_of_pane(pane).filter(|_| !is_tab) else { return false };
         let layout = if room == self.active_window { self.pty_layout.as_ref() } else { self.windows.get(room).and_then(Option::as_ref) };
         let alone = layout.is_some_and(|tree| tree.leaves().len() == 1);
-        if alone && self.user_room_count() <= 1 {
+        if alone && self.windows.len() <= 1 {
             return false;
         }
         eprintln!("[idle-shell] {pane} 부탁받아 연 셸을 {}분 아무도 안 써 닫고 되살리기 목록에 남겼다", IDLE.as_secs() / 60);

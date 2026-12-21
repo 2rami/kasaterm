@@ -156,10 +156,6 @@ impl App {
     /// 스왑만 한다: 같은 pane id 로 로컬 셸을 앉히고 원격 web 세션은 폐기한다.
     /// 돌아갈 로컬 폴더는 `mini` 로 갈 때 심어 둔 origin(remote identity).
     pub(crate) fn bring_pane_home(&mut self, pid: &str) -> Result<()> {
-        self.ensure_user_mutation_target(
-            pid,
-            crate::internal_room::InternalMutation::RemotePane,
-        )?;
         if self.tmux.is_some() {
             return Ok(());
         }

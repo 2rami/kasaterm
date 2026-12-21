@@ -1,5 +1,4 @@
-//! Account-to-account rooms: read-only views of published conversations and immutable fork material.
-//! Joining a room never grants control of the publisher's machine.
+//! Account-to-account rooms: the gateway's store for published conversations and immutable fork material.
+//! The app and phone clients were removed on 2026-12-21; the gateway keeps serving until its stored data is settled.
 
 pub mod store;
-pub mod client;

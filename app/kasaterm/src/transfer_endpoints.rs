@@ -188,7 +188,7 @@ pub(crate) fn spawn(plan: SpawnPlan) -> Spawned {
 impl App {
     fn transfer_rooms(&self) -> Vec<(RoomInfo, usize, Option<String>)> {
         let ws = self.ws.lock().unwrap();
-        (0..self.windows.len()).filter(|idx| self.internal_room_kind_at(*idx).is_none()).map(|idx| {
+        (0..self.windows.len()).map(|idx| {
             let leaves = self.window_leaves(idx);
             let title = self.window_name_override.get(&idx).cloned()
                 .or_else(|| self.window_labels.get(idx).map(|value| value.0.clone()).filter(|v| !v.is_empty()))
@@ -255,7 +255,6 @@ impl App {
                 anyhow::bail!("선택한 대화가 바뀌었어요. 목록을 새로 읽어 주세요");
             }
         }
-        self.ensure_user_mutation_target(&identity.pane_id, crate::internal_room::InternalMutation::Split)?;
         Ok(())
     }
 

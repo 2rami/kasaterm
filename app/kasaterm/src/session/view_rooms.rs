@@ -154,7 +154,6 @@ impl App {
             || self.restore_prompt.is_some()
             || self.restoration_blocks_input()
             || self.close_freeze.live()
-            || self.internal_room_active_any()
             || self.pending_views.checked.is_some_and(|(at, seen)| {
                 seen == generation && at.elapsed() < Duration::from_secs(1)
             })

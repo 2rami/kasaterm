@@ -462,13 +462,6 @@ pub(crate) fn agents_error_sids_cached() -> HashSet<String> {
 }
 
 impl PtyBackend {
-    /// 이 surface 에 결속된 기록 파일 — GUI 의 턴 판정(`refresh_turn_states`)이 보드와
-    /// 같은 파일을 읽게 한다. `Ok(None)` 은 결속 없음(화면 폴백), `Err` 은 **지금 잠겨
-    /// 있음** — GUI 스레드는 기다리지 않는다. 소켓 쪽이 이 맵을 쥔 채 pane 마다
-    /// 512KB 기록을 읽는 동안 헤더가 초 단위로 멈췄다(2026-09-16 실측 3초 중 1.8초).
-    pub(crate) fn bound_transcript(&self, surface: &str) -> Result<Option<PathBuf>, ()> {
-        self.bound.try_lock().map(|b| b.get(surface).cloned()).map_err(|_| ())
-    }
     pub(crate) fn tell_binding_epoch(&self, surface: &str) -> u64 {
         self.tell_binding_epochs.lock().unwrap().get(surface).copied().unwrap_or(0)
     }
@@ -2273,9 +2266,6 @@ impl Backend for PtyBackend {
         let ws = self.ws.lock().unwrap();
         let mut by_win: std::collections::BTreeMap<usize, Vec<String>> = Default::default();
         for (pane, idx) in &ws.pane_window {
-            if crate::internal_room::InternalRoomKind::from_pane(pane).is_some() {
-                continue;
-            }
             by_win.entry(*idx).or_default().push(pane.clone());
         }
         // 활성 창 = 활성 leaf 집합의 아무 pane 이 속한 창.
@@ -3263,22 +3253,6 @@ impl Backend for PtyBackend {
             .cloned()
             .ok_or_else(|| anyhow::anyhow!("pane {surface_id} has no bound transcript"))?;
         crate::chat_view::history::page(&path, ask).map_err(|e| anyhow::anyhow!("read transcript {path:?}: {e}"))
-    }
-
-    /// 공유방 host 창구 — 앱 스레드의 공유방 작업표에 묻는다. 기기·로그인 사실은 앱 스레드를 붙잡지 않게 여기서 더한다.
-    fn shared_room_action(&self, action: &str, body: &serde_json::Value) -> Result<serde_json::Value> {
-        if matches!(action, "fork" | "publish") { self.prepare_action()?; }
-        let (tx, rx) = std::sync::mpsc::channel();
-        self.proxy.send_event(UserEvent::SharedLocal(crate::shared_rooms::service::Event::Host {
-            action: action.into(), body: body.clone(), guard: crate::shared_rooms::service::HostGuard::capture(), reply: tx,
-        })).map_err(|_| anyhow::anyhow!("앱의 응답을 받을 수 없어요"))?;
-        let mut value = rx.recv_timeout(std::time::Duration::from_secs(5))
-            .map_err(|_| anyhow::anyhow!("앱이 공유방 요청에 답하지 않았어요"))?
-            .map_err(anyhow::Error::msg)?;
-        if matches!(action, "status" | "sources") {
-            value["machine_id"] = serde_json::json!(kasa_collab::board_service::local_id().ok());
-        }
-        Ok(value)
     }
 
     fn transcript_archive(&self, surface_id: &str, offset: u64) -> Result<TranscriptChunk> {
@@ -9800,7 +9774,6 @@ fn where_kind(content: &crate::PaneContent) -> &'static str {
         crate::PaneContent::Screen(_) => "screen",
         crate::PaneContent::Markdown(_) => "doc",
         crate::PaneContent::Image(_) => "image",
-        crate::PaneContent::SharedRooms => "shared-rooms",
     }
 }
 
@@ -9835,7 +9808,7 @@ mod window_geometry_tests {
     use super::*;
 
     #[test]
-    fn internal_room_cannot_replace_real_pane_zero_geometry() {
+    fn real_pane_zero_keeps_its_own_geometry() {
         let source = kasa_pty::PtyLayout::Split {
             dir: kasa_pty::SplitDir::Vertical,
             ratio: 0.5,
@@ -9846,12 +9819,6 @@ mod window_geometry_tests {
             &["%8".into(), "%0".into()],
             rects_of(&source.to_tmux_layout(100, 100)),
         );
-        for kind in crate::internal_room::InternalRoomKind::ALL {
-            let marker = kind.pane_id();
-            let ghost = rects_of(&kasa_pty::PtyLayout::single(marker).to_tmux_layout(100, 100));
-            assert_eq!(ghost[0].surface_id, "%0");
-            assert!(window_member_rects(&[marker.into()], ghost).is_empty());
-        }
         assert_eq!(real.len(), 2);
         let bottom = real.iter().find(|r| r.surface_id == "%0").unwrap();
         assert_eq!((bottom.x, bottom.y, bottom.w, bottom.h), (0, 50, 100, 50));

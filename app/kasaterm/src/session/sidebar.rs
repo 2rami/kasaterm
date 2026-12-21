@@ -108,8 +108,7 @@ impl App {
     }
 
     pub(crate) fn has_expanded_rooms(&self) -> bool {
-        (0..self.windows.len()).any(|i| !self.collapsed_windows.contains(&i)
-            && self.internal_room_kind_at(i).is_none())
+        (0..self.windows.len()).any(|i| !self.collapsed_windows.contains(&i))
     }
 
     fn room_cells(&self, room: usize) -> Vec<Vec<String>> {
@@ -171,9 +170,6 @@ impl App {
         // 빈 지도가 남는다(2026-09-07 지적 「설정창 방미니맵 그건 필요없으니까」).
         // 배지가 없어 손으로는 못 펴지만, 방을 닫거나 옮기며 인덱스가 당겨지면
         // 옆 방의 펼침 상태를 물려받아 저절로 펴졌다.
-        if self.internal_room_kind_at(i).is_some() {
-            return CardMetrics::default();
-        }
         let leaves = self.window_leaves(i);
         // 별도 OS 창으로 뗀 pane 도 트리에 없다 — 배치도 밑 띠에 칸으로 둔다.
         let undocked = self.room_undocked(i);
@@ -224,8 +220,7 @@ impl App {
         let heights: Vec<f32> = (0..self.windows.len())
             .map(|i| {
                 // 다른 기기 방의 보기 창은 이 목록에 안 선다 — 높이 0.
-                if self.sidebar_room_hidden(i) || self.sidebar_room_is_view(i)
-                    || self.internal_room_kind_at(i) == Some(crate::internal_room::InternalRoomKind::SharedRooms) {
+                if self.sidebar_room_hidden(i) || self.sidebar_room_is_view(i) {
                     return 0.0;
                 }
                 SIDEBAR_TAB_H + self.sidebar_card_metrics(i).list_h
@@ -342,7 +337,7 @@ impl App {
                 let x = x0 + vi as f32 * (tab_w + gap);
                 tabs.push((i, (x, y, tab_w, tab_h)));
                 if n > 1
-                    && (self.internal_room_kind_at(i).is_some() || self.user_room_count() > 1)
+                    && (self.windows.len() > 1)
                 {
                     let cs = 14.0;
                     closes.push((i, (x + tab_w - cs - 5.0, y + (tab_h - cs) / 2.0, cs, cs)));
@@ -390,8 +385,7 @@ impl App {
         let mut y = top + self.sidebar_local_body_offset() - scroll;
         for i in 0..n {
             // 다른 기기 방의 보기 창은 그 기계 절의 방 카드가 탭이다 — 여기엔 안 세운다.
-            if !self.sidebar_local_rooms_shown() || self.sidebar_room_hidden(i) || self.sidebar_room_is_view(i)
-                || self.internal_room_kind_at(i) == Some(crate::internal_room::InternalRoomKind::SharedRooms) {
+            if !self.sidebar_local_rooms_shown() || self.sidebar_room_hidden(i) || self.sidebar_room_is_view(i) {
                 continue;
             }
             // 펼친 카드는 **배치도 하나**다. 예전엔 목록 뷰로 갈아 끼울 수 있었는데,
@@ -411,7 +405,7 @@ impl App {
             }
             tabs.push((i, (tab_x, y, tab_w, h)));
             if n > 1
-                && (self.internal_room_kind_at(i).is_some() || self.user_room_count() > 1)
+                && (self.windows.len() > 1)
             {
                 let cs = 14.0;
                 // Centered on the *name* row (drawn at y+11, 13.5px) rather than

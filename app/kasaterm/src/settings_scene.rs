@@ -578,10 +578,6 @@ impl App {
         self.reflow_for_onboarding_panel();
         true
     }
-
-    pub(crate) fn prime_hit_areas(&mut self) {
-        self.render_frame();
-    }
 }
 
 #[cfg(test)]

@@ -1608,7 +1608,7 @@ impl App {
         self.info.navigation.list_rooms.default_list = self.sidebar_list_body;
         let sidebar_frame = self.sidebar_frame();
         self.info.navigation.local_content_h = self.sidebar_local_content_h();
-        self.info.navigation.shared_scroll = self.sidebar_scroll_px.clamp(0.0, self.sidebar_max_scroll(sb_win_h));
+        self.info.navigation.scroll = self.sidebar_scroll_px.clamp(0.0, self.sidebar_max_scroll(sb_win_h));
         // 방마다 탭 글리프 — 내부 방(설정·보드)은 셸이 아니라 자기 아이콘을 단다.
         // 이름으로 고르는 `tab_icon_glyph` 는 「설정」에도 터미널 글리프를 줘서
         // 타이틀 알약이 `>_ Settings` 였다. 페인트 루프는 `&self` 를 못 빌리므로
@@ -1616,10 +1616,7 @@ impl App {
         let tab_list_items = self.tab_list_items();
         let tab_list_scroll = self.tab_list_scroll();
         let sb_icons: Vec<&'static str> = (0..sb_labels.len())
-            .map(|i| match self.internal_room_kind_at(i) {
-                Some(crate::internal_room::InternalRoomKind::SharedRooms) => "users",
-                None => tab_icon_glyph(&sb_labels[i].0),
-            })
+            .map(|i| tab_icon_glyph(&sb_labels[i].0))
             .collect();
         let (sb_tabs, sb_closes, sb_plus, sb_rows, sb_mini, sb_undock) =
             self.sidebar_layout(sb_win_h);
@@ -1784,7 +1781,7 @@ impl App {
             .map(|i| self.expand_progress(i))
             .collect();
         let sb_summary: Vec<String> = (0..sb_labels.len()).map(|i| {
-            if self.collapsed_windows.contains(&i) || (Density::sidebar(tab_strip_w).is_wide() && self.internal_room_kind_at(i).is_none()) { self.collapsed_room_summary(i) }
+            if self.collapsed_windows.contains(&i) || (Density::sidebar(tab_strip_w).is_wide()) { self.collapsed_room_summary(i) }
             else { String::new() }
         }).collect();
         let sb_row_drop: Option<(String, crate::DropZone, String)> = self
@@ -1855,7 +1852,6 @@ impl App {
                             PaneContent::Screen(_) => "monitor",
                             PaneContent::Image(_) => "image",
                             PaneContent::Markdown(_) => "file-text",
-                            PaneContent::SharedRooms => "shared-rooms",
                             _ => self.pane_program_icon(&ws, id),
                         })
                         .unwrap_or("terminal");
@@ -2263,11 +2259,6 @@ impl App {
             (ws.active_pane.clone(), chars, agents, overridden_handles)
         };
         let settings_window_open = self.settings_window_open();
-        let shared_room_active = self.shared_room_active();
-        let shared_area = shared_room_active.then(|| crate::native_settings::content_area(
-            (win_px.0 / scale, win_px.1 / scale), self.effective_sidebar_w(), status_h));
-        let shared_preedit = if matches!(self.ime_focus, Some(ImeFocus::SharedRooms)) { self.preedit.clone() } else { String::new() };
-        let shared_caret = matches!(self.ime_focus, Some(ImeFocus::SharedRooms)) && self.cursor_blink_on(Instant::now());
         let onboarding_title = self.onboarding_modal();
         let onboarding_snapshot = self.onboarding_panel_rect().and_then(|panel| {
             self.with_onboarding_panel(|app| app.native_settings_snapshot(panel, app.cursor_px, app.last_blink_on, 0.0)).flatten()
@@ -2576,7 +2567,7 @@ impl App {
                 g.rect(git_col_x, 0.0, 1.0, sb_win_h, theme::border());
             }
             if sb_sliding { g.push_clip(0.0, 0.0, sb_paint_w, sb_win_h); }
-            let new_room_key = self.tmux.is_none() && !shared_room_active;
+            let new_room_key = self.tmux.is_none();
             crate::sidebar_navigation::draw(g, &mut self.info, sb_cursor, tab_strip_w,
                 (0.0, sb_view.0, tab_strip_w, sb_full_h), new_room_key);
             if sb_sliding { g.pop_clip(); }
@@ -4457,11 +4448,7 @@ impl App {
             } else {
                 None
             };
-            if let Some(area) = shared_area {
-                g.icon_tooltips.cover(area);
-                crate::shared_rooms::scene::paint(g, &mut self.shared_rooms, area, sb_cursor, &shared_preedit, shared_caret);
-            }
-            if !side_column_covers_workspace && !shared_room_active {
+            if !side_column_covers_workspace {
                 kasa_gridview::overlay::paint(g, &overlay);
                 if let Some(placed) = &preedit_cursor {
                     let cw = overlay.cell_w * overlay.font_scale;

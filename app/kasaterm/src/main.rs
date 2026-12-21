@@ -132,7 +132,6 @@ mod info_outputs;
 mod info_prompts;
 mod info_split;
 mod internal_room;
-mod shared_rooms;
 mod links;
 mod terminal_permissions;
 mod inline_image;
@@ -2073,7 +2072,6 @@ enum PaneContent {
     Web(WebPane),
     /// 다른 기기 화면(`screen_stream`). 연결·풀린 장은 `App.screen_views` 가 쥔다 — `Workspace` 는 PTY 스레드와 공유라.
     Screen(ScreenPane),
-    SharedRooms,
 }
 
 /// 웹(브라우저) pane 의 그리드 쪽 상태 — 주소뿐이다. 실제 브라우저는 이 pane
@@ -3854,8 +3852,6 @@ enum UserEvent {
     #[cfg(target_os = "macos")]
     MacUi(macos_ui::bus::Event),
     GitOpDone(Result<(), String>),
-    SharedRooms(shared_rooms::Event),
-    SharedLocal(shared_rooms::service::Event),
     AccountSyncApply(kasa_device::account_sync::PendingApply, std::sync::mpsc::Sender<Result<(), String>>),
     VaultPicked { owner: WindowId, root: String },
     VaultGraph { owner: WindowId, generation: u64, request_generation: u64, request_id: String, graph: vault_graph::Graph },
@@ -4688,7 +4684,6 @@ pub(crate) enum ImeFocus {
     /// 설정 화면의 폼 입력. 필드를 함께 실어야 조합 중 다른 칸을 눌렀을 때
     /// 마지막 음절이 새 칸이 아니라 떠나는 칸에 확정된다.
     Settings(SettingsInput),
-    SharedRooms,
 }
 
 impl ImeFocus {
@@ -6037,7 +6032,6 @@ struct App {
     settings_scene: settings_scene::SettingsScene,
     settings_window: Option<settings_window::SettingsWindow>,
     onboarding_panel: Option<settings_scene::OnboardingPanel>,
-    shared_rooms: shared_rooms::State,
     /// In-memory mirror of settings.json, edited live and written on each
     /// change so the next launch (and `resolve_*`) pick it up.
     set_cwd_mode: String,
@@ -6626,7 +6620,6 @@ impl App {
             settings_scene: settings_scene::SettingsScene::default(),
             settings_window: None,
             onboarding_panel: None,
-            shared_rooms: shared_rooms::State::default(),
             set_cwd_mode: socket::read_default_cwd_mode(),
             set_file_open_mode: socket::read_file_open_mode(),
             set_file_open_app: socket::read_file_open_app(),

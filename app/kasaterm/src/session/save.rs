@@ -134,28 +134,6 @@ impl App {
                     None => continue,
                 }
             };
-            let persisted_active_window = if i == self.active_session {
-                if let Some(kind) = self.internal_room_kind_at(active_window) {
-                    self.internal_return_pane(kind)
-                        .and_then(|pane| self.window_of_pane(pane))
-                        .filter(|idx| *idx != active_window)
-                    .or_else(|| {
-                        (0..windows.len()).find(|idx| {
-                            let layout = if *idx == active_window {
-                                active_layout
-                            } else {
-                                windows.get(*idx).and_then(Option::as_ref)
-                            };
-                            layout.is_some_and(crate::internal_room::should_persist_layout)
-                        })
-                    })
-                    .unwrap_or(0)
-                } else {
-                    active_window
-                }
-            } else {
-                active_window
-            };
             // Lock this session's workspace once so each leaf can read its
             // pane scrollback while serializing the window trees.
             let ws_guard = ws_arc.lock().unwrap();
@@ -163,7 +141,7 @@ impl App {
             // active_layout; the rest sit in `windows[j]` (active slot None).
             let mut windows_json = Vec::new();
             let mut new_active = 0usize;
-            // 원래 방 인덱스 → 저장된 인덱스. 트리 없는 방·안쪽 방은 건너뛰어 번호가
+            // 원래 방 인덱스 → 저장된 인덱스. 트리 없는 방은 건너뛰어 번호가
             // 밀리므로, 별도창의 `home_window` 는 이 맵으로 환산해 싣는다.
             let mut persisted_idx: Vec<Option<usize>> = vec![None; windows.len()];
             for (j, slot) in windows.iter().enumerate() {
@@ -173,10 +151,7 @@ impl App {
                     slot.as_ref()
                 };
                 let Some(layout) = layout else { continue };
-                if !crate::internal_room::should_persist_layout(layout) {
-                    continue;
-                }
-                if j == persisted_active_window {
+                if j == active_window {
                     new_active = windows_json.len();
                 }
                 persisted_idx[j] = Some(windows_json.len());

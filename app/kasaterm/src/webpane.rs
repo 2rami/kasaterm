@@ -657,9 +657,7 @@ impl App {
             return;
         };
         let Ok(anchor) = self.resolve_user_mutation_anchor(
-            target,
-            crate::internal_room::InternalMutation::WebPane,
-        ) else {
+            target) else {
             return;
         };
         // 이미 열려 있으면 포커스만.

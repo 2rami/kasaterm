@@ -9,12 +9,12 @@ impl App {
     /// 사람이 닫는 방 닫기(사이드바·확인 카드·소켓·폰). 이사·빈 셸 정리처럼 칸이 다른 데로 갔거나 기록이 따로 있는 닫기는
     /// `close_window` 그대로다.
     pub(crate) fn close_room_undoable(&mut self, idx: usize) -> Result<()> {
-        if self.lite || self.tmux.is_some() || self.internal_room_kind_at(idx).is_some() {
+        if self.lite || self.tmux.is_some() {
             return self.close_window(idx);
         }
         // 거절될 닫기면 기록부터 남기지 않는다 — 방은 그대로인데 칸 입력만 막힌다.
         anyhow::ensure!(idx < self.windows.len(), "no such window: {idx}");
-        anyhow::ensure!(self.user_room_count() > 1, "cannot close the last user window");
+        anyhow::ensure!(self.windows.len() > 1, "cannot close the last user window");
         let layout = if idx == self.active_window { self.pty_layout.clone() } else { self.windows[idx].clone() };
         let Some(layout) = layout else { return self.close_window(idx) };
         let room = Arc::new(crate::ClosedRoom {
@@ -50,10 +50,6 @@ impl App {
             } else {
                 i += 1;
             }
-        }
-        if self.internal_room_active_any() && !self.return_from_active_internal_room() {
-            self.closed_panes.extend(records);
-            return;
         }
         let (tree, placed) = self.revive_room_leaves(&room.layout, records);
         let (Some(tree), Some(focus)) = (tree, placed.first().cloned()) else {

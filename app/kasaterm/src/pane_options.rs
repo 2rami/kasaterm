@@ -225,7 +225,7 @@ impl App {
             || self.win_tab_drag.is_some() || self.mouse_forward_pane.is_some() || self.drag_anchor.is_some()
             || self.in_preedit || !self.preedit.is_empty()
             || self.ime_focus.as_ref().is_some_and(|focus| !matches!(focus, ImeFocus::Pane(_)))
-            || self.main_pointer_modal() || self.internal_room_active_any()
+            || self.main_pointer_modal()
             || self.handle_menu.is_some() || self.statusbar.popover.is_some() || self.account_menu
             || self.file_tree.ctx_menu.is_some() || self.sidebar_menu.is_some()
             || self.info.pane_menu.is_some() || self.info.machine_menu.is_some()

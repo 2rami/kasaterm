@@ -1352,17 +1352,6 @@ impl App {
     /// 정한 값). 접혀 있으면 0. `chrome_widths` 만 이걸 쓴다 — 바깥에서 이 값을 그리기에 쓰면
     /// 창이 좁을 때 예산을 건너뛰고 겹쳐 그리게 된다.
     fn chrome_wants(&self) -> (f32, f32, f32) {
-        if self.internal_room_active_any() {
-            return (
-                if self.sidebar_visible && !self.tabs_on_top {
-                    self.sidebar_w_logical
-                } else {
-                    0.0
-                },
-                0.0,
-                0.0,
-            );
-        }
         (
             if self.sidebar_visible && !self.tabs_on_top {
                 self.sidebar_w_logical
@@ -1592,7 +1581,7 @@ impl App {
         }
     }
     pub(crate) fn side_column_covers_workspace(&self) -> bool {
-        !self.internal_room_active_any() && self.window.as_ref().is_some_and(|win|
+        self.window.as_ref().is_some_and(|win|
             side_column_overlay(win.inner_size().width as f32 / self.effective_scale(), self.git.col_visible))
     }
     /// 기기 목록은 우측 열과 독립적으로 갱신돼야 왼쪽에서 고른 기기가 굳지 않는다.
@@ -1655,7 +1644,7 @@ impl App {
     /// Show/hide the right column. Same reflow path as `toggle_sidebar`: flip the
     /// flag, resize the PTYs to the new usable cols, repaint.
     pub(crate) fn toggle_git_col(&mut self) {
-        if self.lite || self.internal_room_active_any() {
+        if self.lite {
             return;
         }
         self.git.col_visible = !self.git.col_visible;
@@ -1676,9 +1665,6 @@ impl App {
     /// clicks land a row off, which is the same class of bug as the zoom
     /// mapping. `chrome_dirty` alone would repaint but not re-measure.
     pub(crate) fn toggle_pane_header(&mut self, id: &str) {
-        if self.pane_is_internal(id) {
-            return;
-        }
         {
             let mut ws = self.ws.lock().unwrap();
             let Some(pane) = ws.panes.get_mut(id) else {
@@ -1984,7 +1970,6 @@ impl App {
                     .iter()
                     .find(|(_, r)| inside(r))
                     .map(|(i, _)| *i)
-                    .filter(|i| self.internal_room_kind_at(*i).is_none())
                     .map(|i| (i, String::new()))
             });
         let Some((wi, pane)) = hit else {
@@ -2152,9 +2137,6 @@ impl App {
 
     /// 방을 펴거나 접는다 — 상태와 애니메이션을 같이 세우는 유일한 입구.
     pub(crate) fn toggle_window_expand(&mut self, idx: usize) {
-        if self.internal_room_kind_at(idx).is_some() {
-            return;
-        }
         let opening = self.collapsed_windows.contains(&idx);
         if opening {
             self.collapsed_windows.remove(&idx);
@@ -2178,9 +2160,6 @@ impl App {
         idx: usize,
         tab: (f32, f32, f32, f32),
     ) -> Option<(f32, f32, f32, f32)> {
-        if self.internal_room_kind_at(idx).is_some() {
-            return None;
-        }
         let n = self.window_leaves(idx).len() + self.room_undocked(idx).len();
         // pane 이 하나뿐인 방도 편다. 예전엔 `n < 2` 로 막았는데 — 한 줄짜리 목록은
         // 펼 값어치가 없다는 판단이었다 — 그 한 줄이 **누가 거기 있고 무슨 상태인지**
@@ -2263,25 +2242,7 @@ impl App {
             .find(|(_, r)| inside(r))
             .map(|(i, _)| *i)
         {
-            // 공유방은 고정 이름의 내부 방이다. 이름 편집은 여전히 막는다 —
-            // 라벨이 방 종류 그 자체라 고칠 것이 없다. 다만 **자리 옮기기는 다른 방과
-            // 같게 장전한다**(2026-09-05 지시): 사이드바에서는 똑같이 생긴 탭이라,
-            // 잡히지도 않으면 사람 눈에는 고장으로 보인다. 문턱을 못 넘은 드래그는
-            // release 가 그냥 버리므로 평범한 클릭의 감각은 그대로다.
-            if let Some(kind) = self.internal_room_kind_at(idx) {
-                self.commit_room_rename();
-                match kind {
-                    crate::internal_room::InternalRoomKind::SharedRooms => { self.open_shared_room_view(None); }
-                }
-                self.win_tab_drag = Some(WinTabDrag {
-                    from: idx,
-                    start: (cx, cy),
-                    active: false,
-                    target: idx,
-                    machine: None,
-                });
-                return true;
-            }
+            // 문턱을 못 넘은 드래그는 release 가 그냥 버리므로 평범한 클릭의 감각은 그대로다.
             // 펼치기 버튼만 전환의 예외다 — 그 배지 크기.
             let tab = self
                 .window_tab_rects
@@ -2637,9 +2598,6 @@ impl App {
 
     /// Show/hide the file-tree column. Same reflow path as `toggle_sidebar`.
     pub(crate) fn toggle_file_tree(&mut self) {
-        if self.internal_room_active_any() {
-            return;
-        }
         self.file_tree.visible = !self.file_tree.visible;
         if self.file_tree.visible {
             self.refresh_file_tree();
@@ -3178,7 +3136,7 @@ impl App {
                 // 방이 하나뿐이면 그건 앱 종료라 OS 닫기 버튼에 맡기고 no-op.
                 let origin = (pane.to_string(), idx);
                 let Some(idx) = owner else { return };
-                if self.user_room_count() <= 1 {
+                if self.windows.len() <= 1 {
                     return;
                 }
                 let action = PendingClose::Session(idx);
@@ -3257,12 +3215,6 @@ impl App {
     /// in that session is running a job, else close it now. The app stays open —
     /// this is the per-session path, distinct from the whole-app quit above.
     pub(crate) fn confirm_or_close_session(&mut self, idx: usize) {
-        if let Some(kind) = self.internal_room_kind_at(idx) {
-            match kind {
-                crate::internal_room::InternalRoomKind::SharedRooms => { self.close_shared_room_view(); }
-            }
-            return;
-        }
         if self.guard_dirty(&PendingClose::Session(idx)) {
             return;
         }
@@ -3681,7 +3633,7 @@ impl App {
         // 돌아가며 말하는 한 줄과 별개로 **늘** 싣는다. 펫이 이걸로 보고 있는 학생의
         // 이름·일감·상태를 그 자리에서 말할 수 있다.
         static LAST_FOCUS: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
-        let focus = self.active_user_pane().map(|id| {
+        let focus = self.ws.lock().ok().and_then(|ws| ws.active_pane.clone()).map(|id| {
             let who = self.pane_character_if_known(&id).unwrap_or_default();
             let task = titles.get(&id).map(|t| task_name(t, &who)).unwrap_or_default();
             let (state, what, mins) = self

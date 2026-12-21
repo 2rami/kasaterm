@@ -827,16 +827,6 @@ impl App {
     /// 새 pane 의 surface id 를 돌려준다(빈 문자열 = 실패) — 디스패처가 스폰 직후
     /// 그 학생에게 브리프를 주입할 주소로 쓴다.
     pub(crate) fn spawn_student(&mut self, character: &str) -> String {
-        let active = self.ws.lock().unwrap().active_pane.clone();
-        if active.as_deref().is_some_and(|pane| {
-            self.ensure_user_mutation_target(
-                pane,
-                crate::internal_room::InternalMutation::Split,
-            )
-            .is_err()
-        }) {
-            return String::new();
-        }
         self.pending_character = Some(character.to_string());
         // 축을 고정하지 않는다(예전엔 `Horizontal` 이었다) — 디스패처가 학생을 여럿
         // 띄우면 매번 좌우로 갈라 얇은 세로 기둥이 된다. `None` 은 쪼갤 pane 의
@@ -863,16 +853,6 @@ impl App {
     /// 쪼개고 그 폴더에서 셸을 띄운다. 이 창의 사람에겐 「저 기계에서 누가 터미널을
     /// 열었다」로 보이고, 그 pane 의 입력·출력은 부른 기계의 pane 이 그대로 비춘다.
     pub(crate) fn spawn_shell_pane(&mut self, cwd: Option<&str>) -> String {
-        let active = self.ws.lock().unwrap().active_pane.clone();
-        if active.as_deref().is_some_and(|pane| {
-            self.ensure_user_mutation_target(
-                pane,
-                crate::internal_room::InternalMutation::Split,
-            )
-            .is_err()
-        }) {
-            return String::new();
-        }
         self.pending_character = None;
         // /spawn-shell은 이 기계에 만드는 요청이다. 활성 pane이 다른 기계의
         // 거울이어도 다시 넘기지 않도록 로컬 cwd를 명시한다.
@@ -1014,10 +994,6 @@ impl App {
         // 탭을 지목받았으면 그 탭이 든 pane — 탭은 BSP leaf 가 아니라 트리에서 못 찾는다.
         let host = self.ws.lock().unwrap().outer_for_pty(&host).unwrap_or(host);
         let host = if self.spawns_own_pane() { self.own_spawn_host(&host) } else { host };
-        self.ensure_user_mutation_target(
-            &host,
-            crate::internal_room::InternalMutation::Split,
-        )?;
         let Some(owner) = self.window_of_pane(&host) else {
             anyhow::bail!("배치할 pane {host} 이 어느 window 트리에도 없다");
         };
@@ -1182,10 +1158,6 @@ impl App {
         active: &str,
         placement: Option<(kasa_pty::SplitDir, bool)>,
     ) -> Result<String> {
-        self.ensure_user_mutation_target(
-            active,
-            crate::internal_room::InternalMutation::Split,
-        )?;
         let new_id = self.alloc_pane_id();
         if let Some(session) = self.spawn_inherited_remote_session(active, &new_id, false, placement)? {
             self.pump_pty_screens(
@@ -1467,10 +1439,6 @@ impl App {
         let Some(active) = self.ws.lock().unwrap().active_pane.clone() else {
             anyhow::bail!("활성 pane 이 없다");
         };
-        self.ensure_user_mutation_target(
-            &active,
-            crate::internal_room::InternalMutation::Split,
-        )?;
         // 탭을 지목받았으면 **그 탭이 든 pane** 을 쪼갠다. 탭은 BSP leaf 가 아니라
         // `split_leaf` 가 못 찾고, 그러면 셸만 새로 띄운 채 통째로 실패한다.
         let active = self
@@ -1642,19 +1610,9 @@ impl App {
     /// `activate`: 사람이 탭바 + 를 누른 경우만 true. 소켓 스폰(false)이 활성탭을
     /// 뺏으면 오케스트레이터 pane 을 보던 사람 화면이 서브에이전트 부팅으로 덮인다.
     pub(crate) fn spawn_new_tab(&mut self, outer: &str, activate: bool) -> Result<String> {
-        self.spawn_new_tab_at(outer, activate, None)
-    }
-
-    /// `cwd` 를 주면 그 폴더에서 새 로컬 셸 탭을 연다(공유방 포크). 원격 칸에 붙은 탭은 원격 기기에서
-    /// 열려 그 폴더가 이 기기의 것이 아니게 되므로, 그때는 원격으로 넘기지 않고 거부한다.
-    pub(crate) fn spawn_new_tab_at(&mut self, outer: &str, activate: bool, cwd_override: Option<std::path::PathBuf>) -> Result<String> {
         if self.tmux.is_some() {
             anyhow::bail!("in-pane tabs not supported on tmux backend");
         }
-        self.ensure_user_mutation_target(
-            outer,
-            crate::internal_room::InternalMutation::Tab,
-        )?;
         // 배경 탭의 학생이 `summon --tab` 하면 탭 번호가 온다. 탭을 실을 곳은 그 탭이 사는 바깥 칸이라
         // 접지 않으면 `panes` 에 없는 번호여서 셸만 뜨고 어느 방에도 안 붙는다(「Unplaced」).
         let host = if self.spawns_own_pane() {
@@ -1671,21 +1629,9 @@ impl App {
         let (cols, rows) = self
             .pane_cells(outer)
             .unwrap_or_else(|| self.window_cells());
-        if cwd_override.is_some() {
-            let anchor = self.ws.lock().unwrap().active_tab_pid(outer);
-            if kasa_remote::remote::is_remote_pane(outer) || kasa_remote::remote::remote_info(&anchor).is_some() {
-                anyhow::bail!("원격 칸에는 이 기기 폴더의 탭을 열 수 없어요");
-            }
-        }
-        let cwd = match &cwd_override {
-            Some(dir) => Some(dir.to_string_lossy().into_owned()),
-            None => self.spawn_cwd_from(Some(outer)),
-        };
+        let cwd = self.spawn_cwd_from(Some(outer));
         let new_pid = self.alloc_pane_id();
-        let inherited = match cwd_override {
-            Some(_) => None,
-            None => self.spawn_inherited_remote_session(outer, &new_pid, true, None)?,
-        };
+        let inherited = self.spawn_inherited_remote_session(outer, &new_pid, true, None)?;
         // 탭도 split 과 **같은 대접**이다: 방은 상속하고 학생은 새로 배정한다.
         // 이게 없던 동안 탭으로 띄운 학생은 캐릭터가 아예 없어서 보더색·프사·입력박스
         // 도색은 물론 페르소나 env 와 board 등재까지 통째로 빠졌다(사용자 2026-08-07:
@@ -2287,10 +2233,6 @@ impl App {
     /// from `drop_tab_into_body` (which lifts a tab into a new pane on the
     /// drop side) — this one keeps the source intact and adds a sibling.
     pub(crate) fn split_pane_opposite(&mut self, source: &str, zone: DropZone) -> Result<()> {
-        self.ensure_user_mutation_target(
-            source,
-            crate::internal_room::InternalMutation::Split,
-        )?;
         if self.tmux.is_some() {
             anyhow::bail!("split via drag unsupported on tmux backend");
         }
@@ -2353,21 +2295,6 @@ impl App {
     /// the old "drag pane header" semantics into the tab drag so there's
     /// one drop UX.
     pub(crate) fn drop_tab_into_body(&mut self, td: &TabDrag, target: &str, zone: DropZone) {
-        if self
-            .ensure_user_mutation_target(
-                &td.pane,
-                crate::internal_room::InternalMutation::Move,
-            )
-            .is_err()
-            || self
-                .ensure_user_mutation_target(
-                    target,
-                    crate::internal_room::InternalMutation::Move,
-                )
-                .is_err()
-        {
-            return;
-        }
         let (dir, before) = match zone {
             DropZone::Left => (kasa_pty::SplitDir::Horizontal, true),
             DropZone::Right => (kasa_pty::SplitDir::Horizontal, false),
@@ -2585,20 +2512,7 @@ impl App {
     ///
     /// 반환값 = 실제로 옮겼는지. 자기 자신·없는 pane·빈 소스면 false.
     pub(crate) fn merge_pane_into_tabs(&mut self, src: &str, dst: &str) -> bool {
-        if src == dst
-            || self
-                .ensure_user_mutation_target(
-                    src,
-                    crate::internal_room::InternalMutation::Merge,
-                )
-                .is_err()
-            || self
-                .ensure_user_mutation_target(
-                    dst,
-                    crate::internal_room::InternalMutation::Merge,
-                )
-                .is_err()
-        {
+        if src == dst {
             return false;
         }
         let moved: Vec<PaneTab> = {
@@ -3239,14 +3153,13 @@ for p in glob.glob(os.path.join(d, '*.json')):
 
     fn last_pane_room(&self, pid: &str) -> Option<usize> {
         self.window_of_pane(pid).filter(|&i| {
-            self.internal_room_kind_at(i).is_none()
-                && self.remote_view_of_window(i).is_none()
+            self.remote_view_of_window(i).is_none()
                 && self.window_leaves(i).len() == 1
         })
     }
 
     fn should_close_last_tab_room(&self) -> bool {
-        self.pane_options.last_tab == crate::pane_options::LastTab::CloseRoom && self.user_room_count() > 1
+        self.pane_options.last_tab == crate::pane_options::LastTab::CloseRoom && self.windows.len() > 1
     }
 
     /// Close `pid`'s pane: remove it from the BSP tree and drop its PTY.
@@ -3312,14 +3225,8 @@ for p in glob.glob(os.path.join(d, '*.json')):
     /// my claude pane" bug). Routes through `confirm_or_close_tab`, which both
     /// decides tab-vs-pane (last tab → pane, no-op on a single-pane window) and
     /// raises the "close while a job is running?" modal when needed.
-    /// ⌘W 와 Lua `tab.close`: 공유방이면 그 방을, 아니면 칸의 탭을 닫는다.
     pub(crate) fn close_focused_tab(&mut self) {
-        match self.internal_room_kind_at(self.active_window) {
-            Some(crate::internal_room::InternalRoomKind::SharedRooms) => {
-                self.close_shared_room_view();
-            }
-            None => self.close_active_tab(),
-        }
+        self.close_active_tab();
     }
 
     pub(crate) fn close_active_tab(&mut self) {
@@ -3494,7 +3401,6 @@ for p in glob.glob(os.path.join(d, '*.json')):
             (pane.clone(), if y < r.1 + r.3 / 2.0 { DropZone::Up } else { DropZone::Down })
         })).or_else(|| {
             let index = self.window_tab_rects.iter().find(|(_, r)| inside(r)).map(|(index, _)| *index)?;
-            if self.internal_room_kind_at(index).is_some() { return None; }
             self.window_leaves(index).into_iter().last().map(|pane| (pane, DropZone::Right))
         });
         cell.map(|(pane, zone)| (self.drag_endpoint(&pane), zone))
@@ -3619,20 +3525,7 @@ for p in glob.glob(os.path.join(d, '*.json')):
         if self.route_drag_move(self.drag_endpoint(moving), self.drag_endpoint(target), zone) {
             return;
         }
-        if moving == target
-            || self
-                .ensure_user_mutation_target(
-                    moving,
-                    crate::internal_room::InternalMutation::Move,
-                )
-                .is_err()
-            || self
-                .ensure_user_mutation_target(
-                    target,
-                    crate::internal_room::InternalMutation::Move,
-                )
-                .is_err()
-        {
+        if moving == target {
             return;
         }
         let (dir, before) = match zone {

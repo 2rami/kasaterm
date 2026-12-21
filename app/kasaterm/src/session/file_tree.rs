@@ -390,9 +390,7 @@ impl App {
         }
         let requested = if as_tab { target.as_deref() } else { None };
         let Ok(active) = self.resolve_user_mutation_anchor(
-            requested,
-            crate::internal_room::InternalMutation::FilePreview,
-        ) else {
+            requested) else {
             return;
         };
         // "파일 열기" 설정은 **사람이 연 것**에만 적용한다. `as_tab` 은 에이전트·

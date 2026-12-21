@@ -11,12 +11,7 @@
 `gateway_conversations.rs`는 계정 권한과 HTTP, 모바일 `archive_*`와 `screens/saved_conversations.dart`는 폰 저장·읽기 전용 화면을 맡는다.
 `conversation_cache.dart`는 계정당 하나의 자동 받기 워커이며, 허브 예열·최근 기록·앱 복귀를 묶고 대화 화면은 같은 저장본을 먼저 읽는다.
 
-계정 간 공유방과 독립 세션 포크는 [shared-rooms.md](shared-rooms.md)가 계약이다.
-`kasa-socket/shared_rooms.rs`는 DTO, `kasa-remote/shared_rooms/{store,client}`는 저장·관문 클라이언트,
-`kasa-gateway/gateway_shared_rooms`는 ACL과 HTTP, `kasa-agents/session_fork`는 native 기록 정제·검증·포크를 맡는다.
-프로젝트 자료는 `kasa-remote/shared_fork_project`, 목적지 PC API는 `kasa-http/http/shared_rooms`다.
-앱 `shared_rooms/{scene,input,lifecycle}`는 PTY 없는 보기, `{service,publisher,fork,sources}`는 게시·새 탭 실행을 맡고,
-모바일 `shared_rooms_*`와 `screens/shared_rooms.dart`는 같은 관문과 목적지 PC API를 쓴다.
+계정 간 공유방은 관문 쪽만 남아 있다(PC·모바일은 걷음). [shared-rooms.md](shared-rooms.md) 참고.
 
 터미널 글꼴 선택은 `crates/kasa-gridview/src/fonts.rs`, 번들 D2Coding 버전·출처는 `crates/kasa-gridview/assets/fonts/README.md`다.
 `kasa-cells/src/shaper.rs`가 글꼴별 사설영역 제외와 Regular/Bold 짝을 동일한 측정·그리기 경로에서 적용한다.

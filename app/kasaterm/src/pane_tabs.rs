@@ -165,8 +165,6 @@ impl App {
     }
 
     fn apply_tab_slot(&mut self, src: &str, from: usize, dst: &str, slot: Option<usize>, select: bool) -> Result<()> {
-        self.ensure_user_mutation_target(src, crate::internal_room::InternalMutation::Merge)?;
-        self.ensure_user_mutation_target(dst, crate::internal_room::InternalMutation::Merge)?;
         let room = self.window_of_pane(src).context("출발 칸이 사라졌어요")?;
         if self.window_of_pane(dst) != Some(room) {
             anyhow::bail!("도착 칸의 방이 바뀌었어요");
