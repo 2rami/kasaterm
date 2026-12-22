@@ -1,9 +1,9 @@
 //! 「창과 칸」 쪽의 맥 AppKit 폼. wgpu 그리기(`paint_window_glass`·`paint_window_panes`)와 같은 값·같은 동작을 쓴다.
 
 use super::*;
-use super::appkit_rows::{stepper, switch};
+use super::appkit_rows::{hint, stepper, switch};
 use crate::macos_ui::settings::{Choice, Control, Group, Page, Ramp, Row};
-use crate::pane_options::{Change, FocusColor, Header, LastTab, PaneOptions, QuickEdge, QuickScreen, Spot, Swipe};
+use crate::pane_options::{Change, FocusColor, Header, IconColor, LastTab, PaneOptions, QuickEdge, QuickScreen, Spot, Swipe};
 use crate::pane_fill::Fill;
 
 pub(super) fn appkit_page(s: &Snapshot) -> Page {
@@ -83,7 +83,11 @@ pub(super) fn appkit_page(s: &Snapshot) -> Page {
             [0, 1, 2, 5, 10, 15, 30, 60, 120, PaneOptions::MAX_GRACE], |n| format!("{n}초"), |n| change(Change::CloseGrace(n))));
 
     let tabs = Group::new(Some("탭"))
-        .row(switch("탭 아이콘에 색 사용", p.tab_icons_color, change(Change::TabIconsColor(!p.tab_icons_color))))
+        .row(hint(stepper("탭에 보일 아이콘", p.tab_icons, 0..=PaneOptions::MAX_TAB_ICONS, icon_count, |n| change(Change::TabIcons(n))),
+            "위에 선 방 탭은 방 안 칸을 이만큼까지 보여 줘요. 칸 안 탭은 하나예요"))
+        .row(Row::new("탭 아이콘에 색 사용", "", Some(Control::Popup(
+            IconColor::CHOICES.map(|(item, _, label)| Choice::new(label, item == p.tab_icon_color, change(Change::TabIconColor(item)))).to_vec(),
+        ))))
         .row(switch("탭 줄을 가득 채우기", p.tabs_fill, change(Change::TabsFill(!p.tabs_fill))));
 
     let quick_key = crate::app_actions::chord(crate::app_actions::QUICK).map(|chord| chord.label(true)).unwrap_or_default();

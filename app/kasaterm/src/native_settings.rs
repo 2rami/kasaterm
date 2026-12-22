@@ -4249,9 +4249,17 @@ fn paint_window_panes(g: &mut gpu::GpuRenderer, s: &Snapshot, hits: &mut Vec<Hit
     *y += 12.0;
     section_title(g, x, *y, "탭", "");
     *y += 54.0;
-    toggle_row(g, s, hits, x, y, w, "탭 아이콘에 색 사용", p.tab_icons_color, change(Change::TabIconsColor(!p.tab_icons_color)));
+    ordered_stepper_row(g, s, hits, x, y, w, "탭에 보일 아이콘", &icon_count(p.tab_icons), p.tab_icons,
+        (0..=PaneOptions::MAX_TAB_ICONS).map(|n| (n, change(Change::TabIcons(n)))));
+    let colors = crate::pane_options::IconColor::CHOICES
+        .map(|(item, _, label)| (label, item == p.tab_icon_color, change(Change::TabIconColor(item))));
+    choice_row(g, s, hits, x, y, w, "탭 아이콘에 색 사용", &colors);
     toggle_row(g, s, hits, x, y, w, "탭 줄을 가득 채우기", p.tabs_fill, change(Change::TabsFill(!p.tabs_fill)));
     close_card(g);
+}
+
+fn icon_count(n: u8) -> String {
+    if n == 0 { "없음".into() } else { format!("{n}개") }
 }
 
 fn paint_statusbar(

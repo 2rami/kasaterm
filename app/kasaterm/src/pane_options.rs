@@ -132,6 +132,34 @@ impl Swipe {
     ];
 }
 
+/// 탭의 프로그램 아이콘에 색을 쓸 자리. 얼굴·하네스 로고는 늘 제 색이다.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum IconColor { Always, FocusedPane, ActiveTab, Never }
+
+impl IconColor {
+    pub(crate) const CHOICES: [(Self, &'static str, &'static str); 4] = [
+        (Self::Always, "always", "항상"),
+        (Self::FocusedPane, "focused_pane", "초점 칸만"),
+        (Self::ActiveTab, "active_tab", "지금 탭만"),
+        (Self::Never, "never", "안 씀"),
+    ];
+
+    /// 예전 설정은 켬·끔이었다.
+    fn read(value: &Value) -> Self {
+        let id = value.as_str().unwrap_or(if value == true { "always" } else { "never" });
+        Self::CHOICES.iter().find(|(_, key, _)| *key == id).map_or(Self::Never, |(item, _, _)| *item)
+    }
+
+    pub(crate) fn shows(self, focused_pane: bool, active_tab: bool) -> bool {
+        match self {
+            Self::Always => true,
+            Self::FocusedPane => focused_pane && active_tab,
+            Self::ActiveTab => active_tab,
+            Self::Never => false,
+        }
+    }
+}
+
 /// 빠른 터미널이 붙을 가장자리.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum QuickEdge { None, Top, Left, Right, Bottom }
@@ -177,7 +205,9 @@ pub(crate) struct PaneOptions {
     pub focus_follows_mouse: bool,
     pub last_tab: LastTab,
     pub close_grace: u16,
-    pub tab_icons_color: bool,
+    pub tab_icon_color: IconColor,
+    /// 탭 하나에 보일 아이콘 수. 위에 선 방 탭은 방 안 칸을 이만큼까지, 칸 안 탭은 하나까지 보인다.
+    pub tab_icons: u8,
     pub tabs_fill: bool,
     pub motion: crate::motion::Style,
     /// 칸 밖 바탕에 맥 재질을 깐다. 끄면 테마 색으로 칠한다.
@@ -209,6 +239,7 @@ impl PaneOptions {
     pub(crate) const COMPACT: (u8, u8) = (2, 0);
     pub(crate) const MAX_PADDING: u8 = 32;
     pub(crate) const MAX_GRACE: u16 = 300;
+    pub(crate) const MAX_TAB_ICONS: u8 = 5;
 
     pub(crate) fn load(settings: &Value) -> Self {
         let number = |key: &str, default: u64, max: u64| {
@@ -231,7 +262,8 @@ impl PaneOptions {
             focus_follows_mouse: toggle("pane_focus_follows_mouse", false),
             last_tab: read_choice(settings, "last_tab_action", &LastTab::CHOICES),
             close_grace: number("closed_pane_grace_secs", 10, Self::MAX_GRACE.into()) as u16,
-            tab_icons_color: toggle("tab_icons_color", false),
+            tab_icon_color: IconColor::read(&settings["tab_icons_color"]),
+            tab_icons: number("tab_icons", 1, Self::MAX_TAB_ICONS.into()) as u8,
             tabs_fill: toggle("tabs_fill", false),
             window_material: toggle("window_material", true),
             material_tint: toggle("window_material_tint", true),
@@ -283,7 +315,8 @@ pub(crate) enum Change {
     FocusFollowsMouse(bool),
     LastTab(LastTab),
     CloseGrace(u16),
-    TabIconsColor(bool),
+    TabIconColor(IconColor),
+    TabIcons(u8),
     TabsFill(bool),
     Motion(crate::motion::Style),
     WindowMaterial(bool),
@@ -334,7 +367,8 @@ impl App {
             FocusFollowsMouse(on) => ("pane_focus_follows_mouse", json!(on)),
             LastTab(action) => ("last_tab_action", json!(choice_id(action, &self::LastTab::CHOICES))),
             CloseGrace(secs) => ("closed_pane_grace_secs", json!(secs)),
-            TabIconsColor(on) => ("tab_icons_color", json!(on)),
+            TabIconColor(color) => ("tab_icons_color", json!(choice_id(color, &IconColor::CHOICES))),
+            TabIcons(count) => ("tab_icons", json!(count)),
             TabsFill(on) => ("tabs_fill", json!(on)),
             WindowMaterial(on) => ("window_material", json!(on)),
             MaterialTint(on) => ("window_material_tint", json!(on)),
@@ -457,6 +491,10 @@ mod tests {
         assert_eq!(defaults.motion, crate::motion::Style::Snappy);
         assert!(defaults.pinch_zoom);
         assert_eq!((defaults.inactive_surface, defaults.padding_fill, defaults.sidebar_swipe), (0, Fill::Automatic, Swipe::Plain));
+        assert_eq!((defaults.tab_icon_color, defaults.tab_icons), (IconColor::Never, 1));
+        assert_eq!(PaneOptions::load(&json!({"tab_icons_color": true})).tab_icon_color, IconColor::Always, "켬·끔이던 때의 설정");
+        assert_eq!(PaneOptions::load(&json!({"tab_icons_color": "active_tab", "tab_icons": 9})).tab_icons, 5);
+        assert!(IconColor::FocusedPane.shows(true, true) && !IconColor::FocusedPane.shows(false, true) && IconColor::ActiveTab.shows(false, true));
         let picked = PaneOptions::load(&json!({"notice_position": "bottom_left", "floating_corner": "top_left", "animation_style": "off"}));
         assert_eq!(picked.notice_spot, Spot { side: Side::Left, bottom: true });
         assert_eq!(picked.float_corner, Spot { side: Side::Left, bottom: false });

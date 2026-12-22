@@ -21,3 +21,8 @@ pub(super) fn stepper<T: Copy + Ord>(
     let choices = values.into_iter().map(|value| Choice::new(name(value), value == current, action(value))).collect();
     Row::new(label, "", Some(Control::Stepper(choices)))
 }
+
+pub(super) fn hint(mut row: Row, text: &str) -> Row {
+    row.hint = text.into();
+    row
+}

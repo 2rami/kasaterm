@@ -75,6 +75,26 @@ impl App {
             .collect()
     }
 
+    /// 위에 선 방 탭마다 보일 표 — 그 방 칸들의 보이는 탭을 배치 차례대로 설정한 수까지. 둘째 값은 지금 초점이 있는 칸인가.
+    /// 설정·보드처럼 제 아이콘이 있는 방은 그것 하나다.
+    pub(crate) fn room_tab_marks(&self, icons: &[&'static str]) -> Vec<Vec<(TabMark, bool)>> {
+        let count = usize::from(self.pane_options.tab_icons);
+        if !self.tabs_on_top || count == 0 {
+            return Vec::new();
+        }
+        let ws = self.ws.lock().unwrap();
+        icons.iter().enumerate().map(|(room, icon)| {
+            if *icon != "terminal" {
+                return vec![(TabMark { icon, ..TabMark::default() }, room == self.active_window)];
+            }
+            self.window_leaves(room).into_iter().chain(self.room_undocked(room)).filter_map(|id| {
+                let pane = ws.panes.get(&id)?;
+                let mark = self.pane_tab_marks(&ws, &id, pane).into_iter().nth(pane.active_tab)?;
+                Some((mark, ws.active_pane.as_deref() == Some(id.as_str())))
+            }).take(count).collect()
+        }).collect()
+    }
+
     /// 탭에서 도는 하네스(claude·codex·agy…). 거울 칸은 원본이 `/term/panes` 에 실은 값 — 이쪽 PTY 는 원본에 붙은
     /// 통로라 하네스가 안 보인다.
     pub(crate) fn tab_harness(&self, tab: &str) -> String {

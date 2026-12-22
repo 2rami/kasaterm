@@ -783,7 +783,8 @@ impl App {
                 // 넘친 탭 목록은 본창에만 있다 — 이 창의 띠는 휠로 넘긴다.
                 list_open: false,
                 fill: self.pane_options.tabs_fill,
-                color_icons: self.pane_options.tab_icons_color,
+                icons: self.pane_options.tab_icons > 0,
+                icon_color: self.pane_options.tab_icon_color,
             };
             t.tabs_out = crate::render::draw_pane_tabs(&mut t.gpu, &ctx);
             for (_, rect) in &t.tabs_out.close_hits {

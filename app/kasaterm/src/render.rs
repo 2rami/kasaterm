@@ -1685,6 +1685,7 @@ impl App {
         let sb_icons: Vec<&'static str> = (0..sb_labels.len())
             .map(|i| tab_icon_glyph(&sb_labels[i].0))
             .collect();
+        let sb_marks = self.room_tab_marks(&sb_icons);
         let (sb_tabs, sb_closes, sb_plus, sb_rows, sb_mini, sb_undock) =
             self.sidebar_layout(sb_win_h);
         // Windowed strip: publish the effective first/visible-count for the
@@ -3173,43 +3174,45 @@ impl App {
                         .get(*i)
                         .cloned()
                         .unwrap_or_else(|| (format!("win {}", i + 1), String::new()));
-                    let isz = 14.0_f32;
                     let icon_x = *tx + 8.0;
-                    let icon_y = *ty + (*th - isz) / 2.0;
-                    let icon = sb_icons.get(*i).copied().unwrap_or_else(|| tab_icon_glyph(&name));
-                    g.queue_icon(
-                        icon,
-                        icon_x,
-                        icon_y,
-                        isz,
-                        if self.pane_options.tab_icons_color {
-                            tab_glyph_color(icon)
+                    let cy = *ty + *th / 2.0;
+                    let mut icons_right = icon_x;
+                    // 이름 몇 글자(56)는 남기고 들어가는 만큼만 세운다.
+                    let room = *tw - 8.0 - 24.0 - 56.0;
+                    for (mark, focused) in sb_marks.get(*i).into_iter().flatten() {
+                        let size = tab_mark_size(Some(mark), ROOM_TAB_ICON);
+                        if icons_right > icon_x && icons_right + size - icon_x > room {
+                            break;
+                        }
+                        let color = if self.pane_options.tab_icon_color.shows(*focused, is_active) {
+                            tab_glyph_color(mark.icon)
                         } else if is_active {
                             theme::text_dim()
                         } else {
                             theme::text_mute()
-                        },
-                    );
+                        };
+                        draw_tab_mark(g, Some(mark), mark.icon, icons_right, cy, ROOM_TAB_ICON, mark.busy, color);
+                        icons_right += size + 3.0;
+                    }
+                    let has_icon = icons_right > icon_x;
+                    // 점은 첫 아이콘의 오른쪽 위 모서리에 얹고, 아이콘이 없으면 그 자리에 혼자 선다.
+                    let (dot_x, dot_y) = if has_icon { (icon_x + ROOM_TAB_ICON - 3.0, cy - ROOM_TAB_ICON / 2.0 - 3.0) } else { (icon_x, cy - 3.0) };
+                    let mut dot = true;
                     // 세로 사이드바와 같은 규칙 — 자리 고정, 색이 말하고, 깜빡인다.
                     // 여기도 모서리 두 곳을 오가던 점 쌍을 하나로 합쳤다.
                     if sb_wait.get(*i).copied().unwrap_or(false) {
                         if sb_wait_loud.get(*i).copied().unwrap_or(false) {
-                            blink_dot(g, icon_x + isz - 3.0, icon_y - 3.0, 6.0, theme::attention(), 1.0);
+                            blink_dot(g, dot_x, dot_y, 6.0, theme::attention(), 1.0);
                         } else {
-                            circle_rect(g, icon_x + isz - 3.0, icon_y - 3.0, 6.0, theme::attention());
+                            circle_rect(g, dot_x, dot_y, 6.0, theme::attention());
                         }
                     } else if sb_alert.get(*i).copied().unwrap_or(false) {
-                        blink_dot(
-                            g,
-                            icon_x + isz - 3.0,
-                            icon_y - 3.0,
-                            6.0,
-                            theme::accent(),
-                            2.0,
-                        );
+                        blink_dot(g, dot_x, dot_y, 6.0, theme::accent(), 2.0);
+                    } else {
+                        dot = false;
                     }
                     let show_close = sb_tabs.len() > 1 && (is_active || is_hover);
-                    let text_x = icon_x + isz + 6.0;
+                    let text_x = if has_icon { icons_right + 3.0 } else if dot { icon_x + 11.0 } else { icon_x };
                     let avail = (*tx + *tw - text_x - if show_close { 24.0 } else { 8.0 }).max(0.0);
                     let budget = (avail / 7.8).floor().max(2.0) as usize;
                     if let Some(field) = room_rename_view.as_ref().filter(|_| room_rename_index == Some(*i)) {
@@ -3840,7 +3843,8 @@ impl App {
                         color: h.color,
                         right_reserve: btn_cluster,
                         fill: self.pane_options.tabs_fill,
-                        color_icons: self.pane_options.tab_icons_color,
+                        icons: self.pane_options.tab_icons > 0,
+                        icon_color: self.pane_options.tab_icon_color,
                         chrome_font,
                         icon_size,
                         act_fg,
@@ -3884,7 +3888,7 @@ impl App {
                     let mark = h.tab_marks.get(*index).cloned();
                     let glyph_w = tab_mark_size(mark.as_ref(), icon_size) + 4.0;
                     let w = 12.0 + glyph_w + g.measure_chrome_text(&label, chrome_font, true) + icon_size + 8.0;
-                    carried = Some(CarriedTab { label, mark, w: w.min(320.0) });
+                    carried = Some(CarriedTab { label, mark, icons: self.pane_options.tab_icons > 0, w: w.min(320.0) });
                 }
                 for (index, rect) in strip.close_hits {
                     let tip = if index == h.active_tab && h.is_active {
@@ -6448,6 +6452,9 @@ mod elapsed_tests {
     }
 }
 
+/// 위에 선 방 탭의 아이콘 한 변.
+const ROOM_TAB_ICON: f32 = 14.0;
+
 /// pane 안 탭 띠 한 벌.
 fn tab_glyph_color(icon: &str) -> [u8; 4] {
     match icon {
@@ -6485,7 +6492,8 @@ pub(crate) struct TabStrip<'a> {
     /// 오른쪽 버튼 무리가 이미 가져간 폭 — 탭이 그 밑으로 깔리지 않게.
     pub right_reserve: f32,
     pub fill: bool,
-    pub color_icons: bool,
+    pub icons: bool,
+    pub icon_color: crate::pane_options::IconColor,
     pub chrome_font: f32,
     pub icon_size: f32,
     pub act_fg: [u8; 4],
@@ -6546,6 +6554,7 @@ pub(crate) enum Landing {
 pub(crate) struct CarriedTab {
     pub label: String,
     pub mark: Option<crate::pane_program::TabMark>,
+    pub icons: bool,
     pub w: f32,
 }
 
@@ -6559,7 +6568,7 @@ fn draw_carried_tab(g: &mut gpu::GpuRenderer, carry: &CarriedTab, x: f32, y: f32
     }
     let tx = x + 6.0;
     let mark = carry.mark.as_ref();
-    let glyph_w = if w >= 64.0 { tab_mark_size(mark, icon_size) + 4.0 } else { 0.0 };
+    let glyph_w = if carry.icons && w >= 64.0 { tab_mark_size(mark, icon_size) + 4.0 } else { 0.0 };
     if glyph_w > 0.0 {
         let icon = mark.map_or_else(|| tab_icon_glyph(&carry.label), |m| m.icon);
         draw_tab_mark(g, mark, icon, tx, y + h / 2.0, icon_size, mark.is_some_and(|m| m.busy), theme::text_dim());
@@ -6802,7 +6811,7 @@ pub(crate) fn draw_pane_tabs(g: &mut gpu::GpuRenderer, c: &TabStrip) -> TabStrip
         let x_reserve = close_w + 8.0;
         let available = slot(vi).map_or(per_tab, |(_, width)| width);
         let mark = c.marks.get(i);
-        let glyph_w = if available >= 64.0 { tab_mark_size(mark, c.icon_size) + 4.0 } else { 0.0 };
+        let glyph_w = if c.icons && available >= 64.0 { tab_mark_size(mark, c.icon_size) + 4.0 } else { 0.0 };
         let budget = match slot(vi) {
             Some((_, sw)) => (sw - 12.0 - x_reserve - glyph_w).max(0.0),
             None => (per_tab - x_reserve - 14.0 - glyph_w).max(0.0),
@@ -6847,7 +6856,7 @@ pub(crate) fn draw_pane_tabs(g: &mut gpu::GpuRenderer, c: &TabStrip) -> TabStrip
         }
         if glyph_w > 0.0 {
             let icon = mark.map_or_else(|| tab_icon_glyph(tab), |m| m.icon);
-            let col = if c.color_icons { theme::with_alpha(tab_glyph_color(icon), combine(0xFF)) } else { t_icon };
+            let col = if c.icon_color.shows(c.is_active, active) { theme::with_alpha(tab_glyph_color(icon), combine(0xFF)) } else { t_icon };
             let busy = mark.is_some_and(|m| m.busy) || (c.busy && active);
             draw_tab_mark(g, mark, icon, tx_draw, c.y + PANE_HEADER_HEIGHT / 2.0, c.icon_size, busy, col);
         }
