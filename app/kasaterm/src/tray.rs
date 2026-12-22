@@ -3,10 +3,9 @@
 //! 맥은 숨기기가 ⌘H 와 같아(앱 숨김) Dock 아이콘·⌘Tab 으로도 돌아온다. ⌘Q 는 그대로 끈다. 맥 메뉴에는 바탕화면 펫을
 //! 다루는 카사펫 칸도 있다(`pet.rs`).
 //!
-//! 카사런처가 돌면 아이콘을 내리고 그 우산 하나에 맡긴다 — 런처 메뉴가 카사텀 열기·종료와 카사펫을 같이 들고, 알림 영역에
-//! 카사 우산이 둘 서지 않게(2026-12-01 「카사런처 트레이로 통합하자」). 닫기는 그대로 숨기기다. 런처가 끄라고 하면
-//! 트레이 「종료」와 같은 길로 끈다: 맥은 분산 알림 [`QUIT_NOTE`], Windows 는 등록 메시지 `kasaterm.quit`
-//! (`session_end` 의 숨은 창이 받는다). 런처가 꺼지면 아이콘이 돌아온다.
+//! 아이콘은 카사런처가 돌아도 따로 선다 — 백그라운드에서 셸이 돌고 있음을 알리는 자리다. 런처의 우산과 헷갈리지 않게
+//! 터미널 창 그림을 쓴다. 런처 메뉴의 「카사텀 종료」도 트레이 「종료」와 같은 길로 끈다: 맥은 분산 알림 [`QUIT_NOTE`],
+//! Windows 는 등록 메시지 `kasaterm.quit`(`session_end` 의 숨은 창이 받는다).
 
 #[cfg(target_os = "macos")]
 mod pet;
@@ -22,18 +21,20 @@ use crate::{App, UserEvent};
 #[cfg(target_os = "macos")]
 const QUIT_NOTE: &str = "com.kasa.kasaterm.quit";
 
-/// 런처가 떴는지·꺼졌는지 다시 보는 사이.
-const LAUNCHER_LOOK_EVERY: Duration = Duration::from_secs(3);
+/// 셸 수를 다시 읽는 사이 — 메뉴가 열릴 때를 알 길이 없어 이만큼마다 맞춰 둔다.
+const STATUS_EVERY: Duration = Duration::from_secs(2);
 
 pub(crate) struct Tray {
     icon: TrayIcon,
+    status: MenuItem,
+    shells: usize,
     pub open: MenuItem,
+    pub update: MenuItem,
+    pub settings: MenuItem,
     pub quit: MenuItem,
     #[cfg(target_os = "macos")]
     pub pet: Option<pet::PetMenu>,
-    launcher_present: bool,
     icon_visible: bool,
-    icon_enabled: bool,
     next_look: Instant,
     #[cfg(target_os = "macos")]
     _quit_watch: Option<objc2::rc::Retained<objc2::runtime::ProtocolObject<dyn objc2::runtime::NSObjectProtocol>>>,
@@ -44,10 +45,16 @@ pub(crate) fn create(proxy: &winit::event_loop::EventLoopProxy<UserEvent>) -> Op
     if crate::verification_run() && std::env::var_os("KASATERM_TEST_TRAY").is_none() {
         return None;
     }
+    let shells = crate::pty_holder::attached_count();
+    let status = MenuItem::new(status_line(shells), false, None);
+    let version = MenuItem::new(concat!("카사텀 ", env!("CARGO_PKG_VERSION")), false, None);
     let open = MenuItem::new("카사텀 열기", true, None);
+    let update = MenuItem::new("업데이트 확인…", true, None);
+    let settings = MenuItem::new("설정…", true, None);
     let quit = MenuItem::new("종료", true, None);
     let menu = Menu::new();
-    menu.append_items(&[&open, &PredefinedMenuItem::separator()]).ok()?;
+    let line = PredefinedMenuItem::separator;
+    menu.append_items(&[&status, &version, &line(), &open, &line(), &update, &settings, &line()]).ok()?;
     #[cfg(target_os = "macos")]
     let pet = pet::PetMenu::new();
     #[cfg(target_os = "macos")]
@@ -60,7 +67,7 @@ pub(crate) fn create(proxy: &winit::event_loop::EventLoopProxy<UserEvent>) -> Op
     let tray = TrayIconBuilder::new()
         .with_menu(Box::new(menu))
         .with_icon(icon)
-        .with_tooltip("kasaterm")
+        .with_tooltip(status_line(shells))
         // 맥 메뉴 막대 아이콘은 글자색을 따르는 본뜨기 그림이라야 밝은·어두운 막대에서 다 보인다.
         .with_icon_as_template(cfg!(target_os = "macos"))
         // Windows 는 왼쪽 누름이 창을 열고 오른쪽 누름이 메뉴다(알림 영역 관례). 맥은 누르면 메뉴.
@@ -76,78 +83,60 @@ pub(crate) fn create(proxy: &winit::event_loop::EventLoopProxy<UserEvent>) -> Op
             let _ = clicks.send_event(UserEvent::ShowMainWindow);
         }
     }));
-    let mut tray = Tray {
+    Some(Tray {
         icon: tray,
+        status,
+        shells,
         open,
+        update,
+        settings,
         quit,
         #[cfg(target_os = "macos")]
         pet,
-        launcher_present: false,
         icon_visible: true,
-        icon_enabled: true,
         next_look: Instant::now(),
         #[cfg(target_os = "macos")]
         _quit_watch: quit_watch,
-    };
-    // 런처가 이미 돌면 아이콘이 한 번 섰다 사라지지 않게 바로 본다.
-    tray.follow_launcher();
-    Some(tray)
+    })
+}
+
+/// 앱을 꺼도 도는 셸이 있으면 그 수까지, 없으면 앱이 떠 있음만 말한다.
+fn status_line(shells: usize) -> String {
+    match shells {
+        0 => "카사텀 실행 중".into(),
+        n => format!("백그라운드에서 셸 {n}개 실행 중"),
+    }
 }
 
 impl Tray {
-    /// 카사런처가 돌면 아이콘을 내리고, 꺼지면 다시 세운다. 때가 안 됐으면 아무것도 안 한다.
-    pub(crate) fn follow_launcher(&mut self) {
+    /// 셸 수가 바뀌었으면 메뉴 첫 줄과 아이콘 설명을 고친다. 때가 안 됐으면 아무것도 안 한다.
+    pub(crate) fn refresh_status(&mut self) {
         if Instant::now() < self.next_look {
             return;
         }
-        self.next_look = Instant::now() + LAUNCHER_LOOK_EVERY;
-        self.launcher_present = launcher_running();
-        if let Err(error) = self.sync_icon_visibility() {
-            eprintln!("[tray] 아이콘 표시를 바꾸지 못했다: {error}");
+        self.next_look = Instant::now() + STATUS_EVERY;
+        let shells = crate::pty_holder::attached_count();
+        if shells == self.shells {
+            return;
+        }
+        self.shells = shells;
+        let line = status_line(shells);
+        self.status.set_text(&line);
+        if let Err(error) = self.icon.set_tooltip(Some(&line)) {
+            eprintln!("[tray] 아이콘 설명을 바꾸지 못했다: {error}");
         }
     }
 
     #[cfg(target_os = "macos")]
     pub(crate) fn set_icon_enabled(&mut self, enabled: bool) -> bool {
-        let before = self.icon_enabled;
-        self.icon_enabled = enabled;
-        if self.sync_icon_visibility().is_err() {
-            self.icon_enabled = before;
-            return false;
+        if enabled != self.icon_visible {
+            if self.icon.set_visible(enabled).is_err() {
+                return false;
+            }
+            self.icon_visible = enabled;
         }
         true
     }
-
-    fn sync_icon_visibility(&mut self) -> Result<(), tray_icon::Error> {
-        let visible = self.icon_enabled && !self.launcher_present;
-        if visible != self.icon_visible {
-            self.icon.set_visible(visible)?;
-            self.icon_visible = visible;
-        }
-        Ok(())
-    }
-}
-
-#[cfg(target_os = "macos")]
-fn launcher_running() -> bool {
-    use objc2_app_kit::NSRunningApplication;
-    use objc2_foundation::NSString;
-    NSRunningApplication::runningApplicationsWithBundleIdentifier(&NSString::from_str("com.kasa.launcher"))
-        .iter()
-        .any(|app| !app.isTerminated())
-}
-
-/// 런처 판 창이 곧 런처다 — 알림 영역 아이콘의 주인 창이라 런처가 도는 동안 늘 있다.
-#[cfg(windows)]
-fn launcher_running() -> bool {
-    use windows::core::{w, PCWSTR};
-    use windows::Win32::UI::WindowsAndMessaging::FindWindowW;
-    unsafe { FindWindowW(w!("KasaLauncherPanel"), PCWSTR::null()) }.is_ok_and(|hwnd| !hwnd.is_invalid())
-}
-
-#[cfg(not(any(target_os = "macos", windows)))]
-fn launcher_running() -> bool {
-    false
 }
 
 /// 런처의 「카사텀 종료」를 듣는다. 보낸 쪽 스레드에서 불려도 되게 이벤트만 넘긴다.
@@ -165,22 +154,16 @@ fn watch_quit(
     Some(unsafe { center.addObserverForName_object_queue_usingBlock(Some(&NSString::from_str(QUIT_NOTE)), None, None, &block) })
 }
 
-/// 우산 표(하단바·설치 화면과 같은 Lucide 우산). 맥은 검정 본뜨기, Windows 는 강조색 판 위 흰 우산(앱 표와 같은 결).
+/// 터미널 창 표(설정 「터미널」과 같은 그림). 맥은 검정 본뜨기, Windows 는 강조색 판이 창을 대신해 흰 프롬프트만 얹는다.
 fn tray_icon_image() -> Option<Icon> {
-    const UMBRELLA: &str = include_str!("../../../mobile/assets/icons/settings/appearance.svg");
     let (svg, px) = if cfg!(target_os = "macos") {
-        (UMBRELLA.replace("currentColor", "#000000").replace("stroke-width=\"2\"", "stroke-width=\"2.2\""), 36)
+        let window = include_str!("../../../mobile/assets/icons/settings/terminal.svg");
+        (window.replace("currentColor", "#000000").replace("stroke-width=\"1.8\"", "stroke-width=\"2\""), 36)
     } else {
-        let inner = UMBRELLA
-            .lines()
-            .filter(|l| l.trim_start().starts_with("<path"))
-            .collect::<Vec<_>>()
-            .join("");
         (
-            format!(
-                "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\"><rect width=\"24\" height=\"24\" rx=\"6\" fill=\"#2F6FD4\"/>\
-                 <g transform=\"translate(3.6 3.6) scale(0.7)\" fill=\"none\" stroke=\"#ffffff\" stroke-width=\"2.4\" stroke-linecap=\"round\" stroke-linejoin=\"round\">{inner}</g></svg>"
-            ),
+            "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\"><rect width=\"24\" height=\"24\" rx=\"6\" fill=\"#2F6FD4\"/>\
+             <path d=\"M6.5 7.5l4.5 4.5-4.5 4.5M13 16.5h5\" fill=\"none\" stroke=\"#ffffff\" stroke-width=\"2.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>"
+                .to_string(),
             32,
         )
     };
@@ -310,5 +293,15 @@ impl App {
         if !self.confirm_or_close_window() {
             event_loop.exit();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_first_line_counts_shells_that_outlive_the_app() {
+        assert_eq!(super::status_line(0), "카사텀 실행 중");
+        assert_eq!(super::status_line(7), "백그라운드에서 셸 7개 실행 중");
+        assert!(super::tray_icon_image().is_some());
     }
 }

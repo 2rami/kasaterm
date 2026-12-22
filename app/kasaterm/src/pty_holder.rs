@@ -607,7 +607,7 @@ fn current_holder(launch: bool) -> anyhow::Result<HolderInfo> {
     let hello = |path: &std::path::Path| request(path, "hello", serde_json::json!({})).and_then(|v| HolderInfo::from_hello(&v));
     if let Ok(info) = hello(&path) {
         let first = !CHECKED.swap(true, std::sync::atomic::Ordering::AcqRel);
-        if first && info.build != build_id() && (info.handoff || info.generations) && attached_none() {
+        if first && info.build != build_id() && (info.handoff || info.generations) && attached_count() == 0 {
             match upgrade(&path, &info) {
                 Ok(next) => {
                     eprintln!("[pty-holder] 버전 전환 {} → {} (pid {} → {})", info.build, next.build, info.pid, next.pid);
@@ -633,8 +633,9 @@ fn current_holder(launch: bool) -> anyhow::Result<HolderInfo> {
     }
 }
 
-fn attached_none() -> bool {
-    held().lock().unwrap().values().all(|entry| entry.session.strong_count() == 0)
+/// 앱 밖 프로세스가 쥐어 앱을 꺼도 도는 셸 가운데 이 앱에 붙어 있는 수.
+pub(crate) fn attached_count() -> usize {
+    held().lock().unwrap().values().filter(|entry| entry.session.strong_count() > 0).count()
 }
 
 /// 이 실행 파일로 새 쥐는 프로세스를 띄워 옛 것의 셸을 fd 째 넘겨받게 한다. 새 것이 자리를 이으면 hello 의 pid 가

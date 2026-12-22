@@ -7104,7 +7104,7 @@ impl ApplicationHandler<UserEvent> for App {
         // Drain menu clicks from muda's global channel. The "오른쪽 패널" item
         // toggles the in-window right column (open/close).
         if let Some(tray) = self.tray.as_mut() {
-            tray.follow_launcher();
+            tray.refresh_status();
         }
         self.sync_application_icon();
         #[cfg(target_os = "macos")]
@@ -7124,6 +7124,16 @@ impl ApplicationHandler<UserEvent> for App {
                 }
                 if tray.open.id() == &ev.id {
                     self.show_main_window();
+                    continue;
+                }
+                if tray.update.id() == &ev.id {
+                    self.show_main_window();
+                    self.run_app_action(event_loop, "update.check");
+                    continue;
+                }
+                if tray.settings.id() == &ev.id {
+                    self.show_main_window();
+                    self.open_settings_window(event_loop, None, None);
                     continue;
                 }
                 if tray.quit.id() == &ev.id {
