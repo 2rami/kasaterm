@@ -258,6 +258,7 @@ pub(crate) fn paint_row(g: &mut gpu::GpuRenderer, rect: Rect, p: &RowPaint) {
     {
         g.queue_icon(p.icon, fx + 4.0, fy + 4.0, 12.0, theme::text_dim());
     }
+    crate::sprites::draw_pane_number(g, &s.pane, fx + 2.0, fy + 2.0, face - 4.0);
     let tx = fx + face + 8.0;
     let right = rx + rw - 8.0;
     let title = crate::info::fit_text(g, &s.title, (right - tx).max(0.0), 12.0, false);

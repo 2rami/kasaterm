@@ -100,6 +100,10 @@ fn detail_colors(s: &Snapshot) -> Group {
     }
     let prefs = &s.terminal_text;
     group
+        .row(Row::new("Display P3 색 공간", "색을 더 넓은 화면 색으로 읽어 진하게 보여요. 끄면 sRGB예요", Some(Control::Switch {
+            on: s.terminal_prefs.wide_color,
+            toggle: SettingsAction::TerminalToggle("display_p3", !s.terminal_prefs.wide_color),
+        })))
         .row(Row::new("확장 테마 팔레트", "테마의 ANSI 16–255 색을 써요.", Some(Control::Switch {
             on: prefs.extended_palette,
             toggle: SettingsAction::TerminalText(Text::ExtendedPalette(!prefs.extended_palette)),

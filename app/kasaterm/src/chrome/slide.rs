@@ -3,6 +3,40 @@ use super::super::*;
 use crate::motion::{self, Slide};
 use crate::pane_geometry::PaneRect;
 use std::time::{Duration, Instant};
+use winit::event::{MouseScrollDelta, TouchPhase};
+
+/// 옆으로 쓰는 손가락 하나의 여정.
+#[derive(Default)]
+pub(crate) struct SwipeTravel {
+    x: f32,
+    last: Option<Instant>,
+    spent: bool,
+}
+
+impl SwipeTravel {
+    /// 이만큼 쓸어야 여닫는다 — 세로로 굴리다 섞인 옆걸음에 사이드바가 튀지 않게.
+    const REACH: f32 = 70.0;
+    /// 이보다 쉬었으면 새로 쓰는 것이다. 손을 뗀 뒤 밀려오는 관성은 이 안에 이어진다.
+    const REST: Duration = Duration::from_millis(180);
+
+    /// 옆으로 쓰는 중이면 `Some(이번에 넘긴 쪽)` — 오른쪽 `Some(true)`, 왼쪽 `Some(false)`, 아직이면 `Some(None)`.
+    fn add(&mut self, (dx, dy): (f32, f32), started: bool, now: Instant) -> Option<Option<bool>> {
+        if started || self.last.is_none_or(|last| now.saturating_duration_since(last) > Self::REST) {
+            *self = Self::default();
+        }
+        if dx.abs() <= dy.abs() * 2.0 {
+            self.x = 0.0;
+            return None;
+        }
+        self.last = Some(now);
+        self.x += dx;
+        if self.spent || self.x.abs() < Self::REACH {
+            return Some(None);
+        }
+        self.spent = true;
+        Some(Some(self.x > 0.0))
+    }
+}
 
 impl App {
     /// 사이드바·칸 움직임이 도는 중인가 — 도는 동안 펌프가 8ms 로 장면을 부른다.
@@ -29,6 +63,35 @@ impl App {
             None if self.sidebar_visible => 1.0,
             None => 0.0,
         }
+    }
+
+    /// 두 손가락으로 옆으로 쓸면 그쪽으로 사이드바를 밀거나 당긴다. 옆으로 굴릴 것이 있는 칸(그림·문서) 위에서는 그 칸 몫이다.
+    pub(crate) fn sidebar_swipe(&mut self, delta: &MouseScrollDelta, phase: TouchPhase) -> bool {
+        use crate::pane_options::Swipe;
+        let MouseScrollDelta::PixelDelta(p) = delta else { return false };
+        let held = self.modifiers.alt_key();
+        if self.lite || self.tabs_on_top || match self.pane_options.sidebar_swipe {
+            Swipe::Off => true,
+            Swipe::Plain => held,
+            Swipe::Option => !held,
+        } {
+            return false;
+        }
+        let (x, y) = self.cursor_px;
+        let sideways = self.over_side_column(x) || self.px_to_pane_cell(x, y).is_some_and(|(pane, ..)| {
+            self.ws.lock().is_ok_and(|ws| ws.panes.get(&pane).is_some_and(|pane| pane.term().is_none()))
+        });
+        if sideways {
+            return false;
+        }
+        let Some(crossed) = self.swipe_travel.add((p.x as f32, p.y as f32), phase == TouchPhase::Started, Instant::now()) else { return false };
+        if let Some(right) = crossed {
+            let open = right != self.sidebar_on_right();
+            if open != self.sidebar_slide.map_or(self.sidebar_visible, |slide| slide.opening) {
+                self.toggle_sidebar();
+            }
+        }
+        true
     }
 
     pub(crate) fn toggle_sidebar(&mut self) {
@@ -113,5 +176,21 @@ impl App {
         let closed = super::sidebar_button_rect(0.0, 0.0, home, false);
         let k = self.sidebar_open_k();
         (closed.0 + (open.0 - closed.0) * k, open.1, open.2, open.3)
+    }
+}
+
+#[cfg(test)]
+mod swipe_tests {
+    use super::*;
+
+    #[test]
+    fn only_a_clear_sideways_swipe_crosses_and_only_once() {
+        let (mut travel, start) = (SwipeTravel::default(), Instant::now());
+        let at = |ms| start + Duration::from_millis(ms);
+        assert_eq!(travel.add((-30.0, -90.0), true, start), None, "세로로 굴리며 섞인 옆걸음");
+        assert_eq!(travel.add((-40.0, 2.0), false, at(10)), Some(None));
+        assert_eq!(travel.add((-40.0, 0.0), false, at(20)), Some(Some(false)));
+        assert_eq!(travel.add((-90.0, 0.0), false, at(150)), Some(None), "관성으로 이어지는 동안은 한 번뿐");
+        assert_eq!(travel.add((80.0, 0.0), false, at(600)), Some(Some(true)), "쉬었다 다시 쓸면 새로 센다");
     }
 }

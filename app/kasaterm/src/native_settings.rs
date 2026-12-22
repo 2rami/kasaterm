@@ -4204,6 +4204,11 @@ fn paint_window_panes(g: &mut gpu::GpuRenderer, s: &Snapshot, hits: &mut Vec<Hit
         ordered_stepper_row(g, s, hits, x, y, w, label, &format!("{value}px"), value,
             (0..=PaneOptions::MAX_PADDING).map(|n| (n, change(action(n)))));
     }
+    let fills = crate::pane_fill::Fill::CHOICES.map(|(item, _, label)| (label, item == p.padding_fill, change(Change::PaddingFill(item))));
+    choice_row(g, s, hits, x, y, w, "여백에 프로그램 색 잇기", &fills);
+    if p.padding_fill != crate::pane_fill::Fill::Off {
+        toggle_row(g, s, hits, x, y, w, "칸 머리까지 잇기", p.padding_fill_header, change(Change::PaddingFillHeader(!p.padding_fill_header)));
+    }
     let header = Header::current();
     let headers = Header::CHOICES.map(|(item, _, label)| (label, item == header, SettingsAction::PaneHeader(item)));
     choice_row(g, s, hits, x, y, w, "칸 머리", &headers);
@@ -4220,8 +4225,10 @@ fn paint_window_panes(g: &mut gpu::GpuRenderer, s: &Snapshot, hits: &mut Vec<Hit
         ordered_stepper_row(g, s, hits, x, y, w, "테두리 진하기", &format!("{}%", p.focus_opacity), p.focus_opacity,
             (0..=100).step_by(10).map(|n| (n, change(Change::FocusOpacity(n)))));
     }
-    ordered_stepper_row(g, s, hits, x, y, w, "초점 없는 칸 흐리기", &format!("{}%", p.inactive_dim), p.inactive_dim,
+    ordered_stepper_row(g, s, hits, x, y, w, "초점 없는 칸 글자 흐리기", &format!("{}%", p.inactive_dim), p.inactive_dim,
         (0..=100).step_by(10).map(|n| (n, change(Change::InactiveDim(n)))));
+    ordered_stepper_row(g, s, hits, x, y, w, "초점 없는 칸 바탕 흐리기", &format!("{}%", p.inactive_surface), p.inactive_surface,
+        (0..=100).step_by(10).map(|n| (n, change(Change::InactiveSurface(n)))));
     *y += 12.0;
     section_title(g, x, *y, "나누기와 초점", "");
     *y += 54.0;
@@ -4847,6 +4854,10 @@ fn paint_cursor(
     ] {
         toggle_row(g, s, hits, x, y, w, label, on, SettingsAction::TerminalToggle(key, !on));
     }
+    let effects = terminal_preferences::CURSOR_EFFECTS.map(|(effect, key, label)| {
+        (label, prefs.cursor_effect == effect, SettingsAction::CursorEffect(key))
+    });
+    choice_row(g, s, hits, x, y, w, "커서 효과", &effects);
     choice_row(
         g,
         s,

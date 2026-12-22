@@ -4,6 +4,7 @@ use std::time::{Duration, Instant};
 use serde_json::Value;
 use kasa_bridge::screen::CursorStyle;
 use kasa_gridview::overlay::Selection;
+use kasa_gridview::trail::Trail;
 
 pub(crate) const BLINK_SPEEDS: [(&str, &str, u32); 5] = [
     ("off", "끔", 0), ("slow", "느리게", 800), ("normal", "보통", 530),
@@ -54,6 +55,14 @@ impl OptionAsAlt {
     }
 }
 
+pub(crate) const CURSOR_EFFECTS: [(Trail, &str, &str); 5] = [
+    (Trail::Off, "off", "없음"),
+    (Trail::Afterimage, "afterimage", "잔상"),
+    (Trail::Comet, "comet", "혜성"),
+    (Trail::Embers, "embers", "불티"),
+    (Trail::Ripple, "ripple", "물결"),
+];
+
 #[derive(Clone, Copy)]
 pub(crate) struct Prefs {
     pub blink_speed: &'static str,
@@ -61,6 +70,9 @@ pub(crate) struct Prefs {
     pub cursor_rounded: bool,
     pub cursor_force_style: bool,
     pub cursor_smooth: bool,
+    pub cursor_effect: Trail,
+    /// 색을 Display P3 로 읽는다. 끄면 sRGB.
+    pub wide_color: bool,
     pub selection_fg: Option<[u8; 3]>,
     pub selection_bg: Option<[u8; 3]>,
     pub selection_rounded: bool,
@@ -83,6 +95,9 @@ impl Prefs {
             cursor_rounded: flag("cursor_rounded", false),
             cursor_force_style: flag("cursor_force_style", true),
             cursor_smooth: flag("cursor_smooth_movement", false),
+            cursor_effect: CURSOR_EFFECTS.iter().find(|(_, key, _)| settings["cursor_effect"].as_str() == Some(key))
+                .map_or(Trail::Off, |(effect, _, _)| *effect),
+            wide_color: flag("display_p3", true),
             selection_fg: color("selection_foreground"),
             selection_bg: color("selection_background"),
             selection_rounded: flag("selection_rounded", false),
@@ -185,6 +200,8 @@ pub(crate) struct Effects {
     pub blink_clock: BlinkClock,
     pub flash: Option<(String, Selection, Instant)>,
     pub cursor: kasa_gridview::cursor::CursorMotion,
+    pub trail: kasa_gridview::trail::TrailMotion,
+    pub trail_owner: (Option<String>, (f32, f32, f32)),
     pub cursor_owner: Option<String>,
     pub cursor_grid: (f32, f32, f32),
 }

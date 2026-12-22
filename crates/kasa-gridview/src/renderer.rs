@@ -2099,6 +2099,7 @@ impl GridRenderer {
             origin_px: (origin.0 * self.scale, origin.1 * self.scale),
             font_scale,
             text_opacity: 100,
+            recede: None,
             links: Vec::new(),
             default_fg: fg,
             source: None,
@@ -2113,6 +2114,7 @@ impl GridRenderer {
             origin_px: pane.origin_px,
             font_scale: pane.font_scale,
             text_opacity: pane.text_opacity,
+            recede: pane.recede,
             links: pane.links.clone(),
             ligature_overlays: self.ligature_cache.as_ref().and(pane.ligature_overlays).cloned(),
             default_fg: pane.default_fg,
@@ -2133,19 +2135,28 @@ impl GridRenderer {
     /// reverse/bg cells); claude's normal output rows have no bg below them,
     /// so they rendered fine. (Reverse-video spaces still fill here — claude's
     /// cursor is an inverse space, "띄어쓰기 커서".)
+    /// 이 칸에 칠해지는 바탕색 — 칸이 바탕을 칠하지 않으면 `None`.
+    pub fn cell_backdrop(&self, pane: &PaneSlot<'_>, row: usize, col: usize) -> Option<[u8; 4]> {
+        self.painted_bg(pane, pane.rows.get(row)?.get(col)?)
+    }
+
+    fn painted_bg(&self, pane: &PaneSlot<'_>, cell: &Cell) -> Option<[u8; 4]> {
+        let adapted = crate::palette::adapt_to_viewer(cell, pane.source.as_ref());
+        let cell = adapted.as_ref();
+        if matches!(cell.bg, kasa_screen::Color::Default) && !cell.inverse {
+            return None;
+        }
+        let bg = Some(self.palette.cell_bg_with(cell, pane.default_fg)).filter(|bg| bg[3] > 0)?;
+        Some(pane.recede.map_or(bg, |(to, percent)| crate::palette::toward(bg, to, percent)))
+    }
+
     fn pane_backgrounds(&self, pane: &PaneSlot<'_>, out: &mut Vec<CellInstance>) {
-        let pal = &self.palette;
         // Per-pane cell size: base metric × this pane's font multiplier.
         let cell_w_px = self.cell_w * self.scale * pane.font_scale;
         let cell_h_px = self.cell_h * self.scale * pane.font_scale;
         for (r, row) in pane.rows.iter().enumerate() {
             for (col, cell) in row.iter().enumerate() {
-                let adapted = crate::palette::adapt_to_viewer(cell, pane.source.as_ref());
-                let cell = adapted.as_ref();
-                let want_bg = !matches!(cell.bg, kasa_screen::Color::Default)
-                    || cell.inverse;
-                let bg = pal.cell_bg_with(cell, pane.default_fg);
-                if want_bg && bg[3] > 0 {
+                if let Some(bg) = self.painted_bg(pane, cell) {
                     let cx = pane.origin_px.0 + col as f32 * cell_w_px;
                     let cy = pane.origin_px.1 + r as f32 * cell_h_px;
                     out.push(CellInstance {
@@ -2927,6 +2938,7 @@ struct PaneLook {
     origin_px: (f32, f32),
     font_scale: f32,
     text_opacity: u8,
+    recede: Option<([u8; 4], u8)>,
     links: Vec<crate::CellSpan>,
     ligature_overlays: Option<LigatureOverlays>,
     default_fg: [u8; 4],
@@ -2951,6 +2963,8 @@ pub struct PaneSlot<'a> {
     pub font_scale: f32,
     /// Percentage of glyph opacity to retain, including hyperlink underlines.
     pub text_opacity: u8,
+    /// Pulls every painted background toward this colour, by percent.
+    pub recede: Option<([u8; 4], u8)>,
     /// Clickable URL ranges in this pane's visible rows. Drawn as accent
     /// underlines (always-on hyperlink affordance) after the glyph pass.
     pub links: Vec<crate::CellSpan>,

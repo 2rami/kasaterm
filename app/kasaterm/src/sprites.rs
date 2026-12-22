@@ -532,43 +532,6 @@ fn profile_rgba_in(dir: &std::path::Path, slug: &str) -> Option<(Vec<u8>, u32, u
     [true, false].into_iter().find_map(|f| user_asset_rgba_in(dir, &profile_rel(slug, f)))
 }
 
-/// 픽셀 블록 한 변(논리 px). 셀보다 크게 잡아야 "큰 픽셀"로 읽힌다 — 셀 크기에
-/// 맞추면 그냥 부드러운 페이드처럼 보이고, 블록 수도 네 배가 된다.
-pub(crate) const FX_BLOCK: f32 = 26.0;
-
-/// 테마 전환 디졸브 — 옛 배경색 블록이 가운데서 바깥으로 걷힌다.
-///
-/// 블록마다 사라질 시점을 「중심에서의 거리」와 「좌표 해시」로 섞어 정한다. 거리만
-/// 쓰면 매끈한 원이 퍼져 픽셀이라는 느낌이 안 나고, 해시만 쓰면 방향 없이 지글거리는
-/// TV 노이즈가 된다. 둘을 섞어야 퍼지는 물결의 **가장자리가 픽셀로 부서진다**.
-pub(crate) fn paint_theme_dissolve(g: &mut gpu::GpuRenderer, t: f32, old_bg: [u8; 4], w: f32, h: f32) {
-    let (cx, cy) = (w * 0.5, h * 0.5);
-    let max_d = (cx * cx + cy * cy).sqrt().max(1.0);
-    let cols = (w / FX_BLOCK).ceil() as i32;
-    let rows = (h / FX_BLOCK).ceil() as i32;
-    for j in 0..rows {
-        for i in 0..cols {
-            let (bx, by) = (i as f32 * FX_BLOCK, j as f32 * FX_BLOCK);
-            let d = ((bx + FX_BLOCK * 0.5 - cx).powi(2) + (by + FX_BLOCK * 0.5 - cy).powi(2))
-                .sqrt()
-                / max_d;
-            // 좌표를 섞어 0..1 로 흩는 값. 난수를 안 쓰는 건 프레임마다 같은 답이
-            // 나와야 블록이 한 번 사라진 뒤 다시 나타나지 않기 때문이다.
-            let hash = {
-                let n = (i.wrapping_mul(73_856_093) ^ j.wrapping_mul(19_349_663)) as u32;
-                (n >> 8 & 0xFFFF) as f32 / 65535.0
-            };
-            // 거리 70% + 흩뿌림 30%. 앞의 +0.2 는 **첫 프레임에 이미 중앙이 뚫려
-            // 있게** 한다 — 0 에서 시작하면 한 프레임 동안 화면 전체가 옛 배경
-            // 단색이라 "퍼진다"가 아니라 "깜빡 꺼졌다 켜진다"로 읽힌다.
-            if t * 1.1 + 0.2 > d * 0.7 + hash * 0.3 {
-                continue;
-            }
-            round_rect(g, bx, by, FX_BLOCK, FX_BLOCK, 0.0, old_bg);
-        }
-    }
-}
-
 /// 이 이름의 얼굴을 그릴 수 있나 — 그리기 전에 자리를 재야 하는 쪽(칸 머리 탭 띠)이 쓴다. 아래 그리기와 같은 관문이다.
 pub(crate) fn has_student_face(name: &str) -> bool {
     theme::character_appearance() && theme::character_slug_any(name).is_some()
@@ -651,6 +614,26 @@ pub(crate) fn draw_harness_logo(
         }
     }
     true
+}
+
+/// 캐릭터를 끈 사람에게 칸을 알려 주는 번호 — 얼굴 자리에 선 로고·아이콘 오른쪽 아래에 작게 얹는다.
+pub(crate) fn draw_pane_number(g: &mut gpu::GpuRenderer, pane: &str, x: f32, y: f32, size: f32) {
+    if theme::character_appearance() {
+        return;
+    }
+    let Some(number) = pane_number(pane) else { return };
+    let fs = 8.0;
+    let w = g.measure_chrome_text(number, fs, true) + 4.0;
+    let (bx, by) = (x + size - w * 0.55, y + size - 6.0);
+    g.round_rect_fill(bx, by, w, 10.0, 3.0, theme::panel_bg());
+    g.draw_text(bx + 2.0, by + 1.0, number, gpu::DrawOpts { font_size: fs, color: theme::text_dim(), bold: true, italic: false });
+}
+
+/// `%12`·`%12@기기` 의 번호. 번호가 없는 자리(파일·웹)면 `None`.
+fn pane_number(pane: &str) -> Option<&str> {
+    let digits = &pane[pane.find('%')? + 1..];
+    let end = digits.find(|c: char| !c.is_ascii_digit()).unwrap_or(digits.len());
+    (end > 0).then_some(&digits[..end])
 }
 
 fn harness_logo(harness: &str) -> Option<&'static str> {

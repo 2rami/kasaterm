@@ -19,6 +19,8 @@ mod auxwin;
 mod agent_state;
 mod agent_transitions;
 mod app_actions;
+mod reveal;
+mod pane_fill;
 mod palette;
 mod term_find;
 mod lua_config;
@@ -5045,6 +5047,7 @@ pub(crate) enum SettingsAction {
     CursorBlinkSpeed(&'static str),
     CursorBlinkInterval(u32),
     TerminalToggle(&'static str, bool),
+    CursorEffect(&'static str),
     SelectionColor(terminal_preferences::SelectionColor, Option<[u8; 3]>),
     #[cfg(target_os = "macos")]
     OptionAsAlt(terminal_preferences::OptionAsAlt),
@@ -6211,7 +6214,7 @@ struct App {
     /// 이전 화면을 통째로 캡처하지 않는 건 그럴 필요가 없어서다 — 눈이 읽는 건
     /// 바탕색이 갈리는 순간이지 그 위 글자가 아니다. 단색 블록만으로 충분하고,
     /// 그래야 전환 중에도 새 화면이 계속 갱신된다(캡처를 덮으면 그동안 화면이 언다).
-    theme_fx: Option<(std::time::Instant, [u8; 4])>,
+    theme_fx: Option<reveal::ThemeFx>,
     cursor_px: (f32, f32),
     cursor_sample: Option<handler::PointerSample>,
     /// Headless hover testing: KASATERM_AUTOHOVER="x,y" (logical px) pins
@@ -6373,6 +6376,7 @@ struct App {
     /// 터미널 칸에서 찾는 중 — 친 글은 `web_find` 가 쥔다.
     term_find: Option<term_find::TermFind>,
     palette: Option<palette::Palette>,
+    swipe_travel: chrome::slide::SwipeTravel,
     palette_pick: Option<palette::Go>,
     /// pane 마다 기억하는 대화 보기 — chat_view.rs.
     chat_view: crate::chat_view::ChatViews,
@@ -6825,6 +6829,7 @@ impl App {
             web_find: None,
             term_find: None,
             palette: None,
+            swipe_travel: Default::default(),
             palette_pick: None,
             chat_view: Default::default(),
             pending_web_hosts: Vec::new(),

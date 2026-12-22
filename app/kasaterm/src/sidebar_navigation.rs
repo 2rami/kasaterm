@@ -516,6 +516,7 @@ fn draw_cell(
         let size = face.min(16.0);
         let icon = crate::pane_program::program_icon(row.program);
         g.queue_icon(icon, fx + (face - size) / 2.0, fy + (face - size) / 2.0, size, theme::text_dim());
+        crate::sprites::draw_pane_number(g, &row.remote_id, fx + (face - size) / 2.0, fy + (face - size) / 2.0, size);
     }
     if let Some(signal) = signal {
         signal.paint_badge(g, cell);

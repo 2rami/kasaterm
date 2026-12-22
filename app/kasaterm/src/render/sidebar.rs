@@ -541,6 +541,7 @@ pub(super) fn paint_layouts(
                 if !crate::sprites::draw_harness_logo(g, &info.agent, &info.pane, crate::sprites::LogoMotion::of(info.busy), ix, iy, isz) {
                     g.queue_icon(info.icon, ix, iy, isz, theme::text_dim());
                 }
+                crate::sprites::draw_pane_number(g, &info.pane, ix, iy, isz);
             }
         }
         cell_badge(g, *r, info);
@@ -670,6 +671,7 @@ pub(super) fn paint_layouts(
                 if !crate::sprites::draw_harness_logo(g, &info.agent, &info.pane, crate::sprites::LogoMotion::of(info.busy), ix, iy, isz) {
                     g.queue_icon(info.icon, ix, iy, isz, theme::text_dim());
                 }
+                crate::sprites::draw_pane_number(g, &info.pane, ix, iy, isz);
             }
         }
         if info.error || info.signal == Some(PaneSignal::Yours) {

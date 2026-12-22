@@ -109,6 +109,9 @@ pub struct GpuRenderer {
     pub(crate) weather: Option<crate::weather::gpu::WeatherGpu>,
     /// 이번 장에 얹을 날씨 — 앱이 `render` 직전에 넣는다.
     pub(crate) weather_frame: Option<crate::weather::gpu::Frame>,
+    /// 테마 전환 — 떠 둔 옛 화면과, 이 장에 걷을 몫.
+    pub(crate) reveal: Option<crate::reveal::Reveal>,
+    pub(crate) reveal_cut: Option<crate::reveal::Cut>,
     /// 이번 장에 그린 조작 단추(`native_controls`) — 날씨의 단추 물방울 자리.
     pub(crate) custom_indicators: bool,
     pub(crate) remote_indicators: Vec<crate::weather::indicator::RemoteIndicator>,
@@ -409,6 +412,8 @@ impl GpuRenderer {
             icon_tooltips: Default::default(),
             weather: None,
             weather_frame: None,
+            reveal: None,
+            reveal_cut: None,
             custom_indicators: false,
             remote_indicators: Vec::new(),
             weather_spots: Vec::new(),
@@ -453,15 +458,34 @@ impl GpuRenderer {
         time_secs: f32,
         chrome_changed: bool,
     ) -> Result<usize> {
-        let Self { grid, weather, weather_frame, .. } = self;
-        let frame = weather_frame.take();
+        self.present(time_secs, chrome_changed, false)
+    }
+
+    /// 지금 화면을 그대로 한 장 더 내보내며 떠 둔다 — 테마를 바꾸기 직전에 부른다. 그린 것이 없으면 `false`.
+    pub(crate) fn keep_frame(&mut self, time_secs: f32) -> Result<bool> {
+        if self.grid.chrome.is_empty() {
+            return Ok(false);
+        }
+        self.present(time_secs, false, true).map(|_| true)
+    }
+
+    fn present(&mut self, time_secs: f32, chrome_changed: bool, keep: bool) -> Result<usize> {
+        let Self { grid, weather, weather_frame, reveal, reveal_cut, .. } = self;
+        let (frame, cut) = (weather_frame.take(), reveal_cut.take());
         grid.render(time_secs, chrome_changed, |device, queue, encoder, texture, view, format| {
-            let Some(f) = frame else { return };
-            if weather.as_ref().is_some_and(|wg| wg.format() != format) {
-                *weather = None;
+            if let Some(f) = frame {
+                if weather.as_ref().is_some_and(|wg| wg.format() != format) {
+                    *weather = None;
+                }
+                let wg = weather.get_or_insert_with(|| crate::weather::gpu::WeatherGpu::new(device, format));
+                wg.encode(device, queue, encoder, texture, view, &f, true);
             }
-            let wg = weather.get_or_insert_with(|| crate::weather::gpu::WeatherGpu::new(device, format));
-            wg.encode(device, queue, encoder, texture, view, &f, true);
+            if let Some((reveal, cut)) = reveal.as_ref().zip(cut) {
+                reveal.paint(queue, encoder, texture, view, cut);
+            }
+            if keep {
+                crate::reveal::Reveal::keep(reveal, device, encoder, texture);
+            }
         })
     }
 

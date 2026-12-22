@@ -307,6 +307,29 @@ pub unsafe fn promote_metal_layer_to_root(
     }
 }
 
+/// Whether the bytes we draw are read as Display P3 (the wider gamut) or as plain sRGB.
+static WIDE_COLOR: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+pub fn set_wide_color(on: bool) {
+    WIDE_COLOR.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// The CGColorSpace every drawable is tagged with. Both are created once: making one is not free.
+#[cfg(target_os = "macos")]
+fn layer_colorspace() -> usize {
+    static SPACES: std::sync::OnceLock<[usize; 2]> = std::sync::OnceLock::new();
+    let spaces = SPACES.get_or_init(|| unsafe {
+        #[link(name = "CoreGraphics", kind = "framework")]
+        unsafe extern "C" {
+            fn CGColorSpaceCreateWithName(name: *const std::ffi::c_void) -> *mut std::ffi::c_void;
+            static kCGColorSpaceDisplayP3: *const std::ffi::c_void;
+            static kCGColorSpaceSRGB: *const std::ffi::c_void;
+        }
+        [CGColorSpaceCreateWithName(kCGColorSpaceSRGB) as usize, CGColorSpaceCreateWithName(kCGColorSpaceDisplayP3) as usize]
+    });
+    spaces[usize::from(WIDE_COLOR.load(std::sync::atomic::Ordering::Relaxed))]
+}
+
 /// Apply P3 colorspace through wgpu-hal directly — the actual render
 /// layer wgpu owns, not whatever sublayer we walked the NSView tree
 /// looking for. Without this, the layer-walk approach silently fails
@@ -315,17 +338,7 @@ pub unsafe fn promote_metal_layer_to_root(
 pub fn apply_p3_via_hal(surface: &wgpu::Surface<'static>) {
     use objc2::msg_send;
     use objc2::runtime::AnyObject;
-    use std::sync::OnceLock;
-    static CS: OnceLock<usize> = OnceLock::new();
-    let cs = *CS.get_or_init(|| unsafe {
-        #[link(name = "CoreGraphics", kind = "framework")]
-        unsafe extern "C" {
-            fn CGColorSpaceCreateWithName(name: *const std::ffi::c_void) -> *mut std::ffi::c_void;
-            static kCGColorSpaceDisplayP3: *const std::ffi::c_void;
-        }
-        let p = CGColorSpaceCreateWithName(kCGColorSpaceDisplayP3);
-        p as usize
-    });
+    let cs = layer_colorspace();
     if cs == 0 { return; }
     unsafe {
         let hal_surface_opt = surface.as_hal::<wgpu_hal::api::Metal>();
@@ -356,22 +369,16 @@ pub unsafe fn reapply_p3(window: &winit::window::Window) {
     use objc2::runtime::AnyObject;
     use raw_window_handle::RawWindowHandle;
     use std::sync::OnceLock;
-    static CACHED: OnceLock<(usize, usize)> = OnceLock::new(); // (layer_ptr, cs_ptr)
-    let entry = CACHED.get_or_init(|| {
-        #[link(name = "CoreGraphics", kind = "framework")]
-        unsafe extern "C" {
-            fn CGColorSpaceCreateWithName(name: *const std::ffi::c_void) -> *mut std::ffi::c_void;
-            static kCGColorSpaceDisplayP3: *const std::ffi::c_void;
-        }
+    static LAYER: OnceLock<usize> = OnceLock::new();
+    let layer_ptr = *LAYER.get_or_init(|| {
         unsafe {
-            let cs = CGColorSpaceCreateWithName(kCGColorSpaceDisplayP3);
-            let Ok(handle) = window.window_handle() else { return (0, 0) };
-            let RawWindowHandle::AppKit(h) = handle.as_raw() else { return (0, 0) };
+            let Ok(handle) = window.window_handle() else { return 0 };
+            let RawWindowHandle::AppKit(h) = handle.as_raw() else { return 0 };
             let ns_view = h.ns_view.as_ptr() as *mut AnyObject;
             let root_layer: *mut AnyObject = msg_send![ns_view, layer];
             // Walk to find the first CAMetalLayer-subclass descendant.
             let Some(metal_cls) = objc2::runtime::AnyClass::get(c"CAMetalLayer") else {
-                return (0, 0);
+                return 0;
             };
             fn find(l: *mut AnyObject, cls: &objc2::runtime::AnyClass) -> *mut AnyObject {
                 unsafe {
@@ -392,10 +399,10 @@ pub unsafe fn reapply_p3(window: &winit::window::Window) {
                 }
             }
             let metal_layer = find(root_layer, metal_cls);
-            (metal_layer as usize, cs as usize)
+            metal_layer as usize
         }
     });
-    let (layer_ptr, cs_ptr) = *entry;
+    let cs_ptr = layer_colorspace();
     if layer_ptr == 0 || cs_ptr == 0 { return; }
     let layer = layer_ptr as *mut AnyObject;
     let cs = cs_ptr as *mut std::ffi::c_void;

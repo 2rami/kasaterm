@@ -26,8 +26,8 @@ pub(crate) const ROW_FADE: Duration = Duration::from_millis(60);
 pub(crate) const NOTIFY_FLASH: Duration = Duration::from_millis(1800);
 /// 계정이 바뀐 순간 계정 칩 둘레가 반짝이는 시간. 「무슨 일이 있었다」만 알리면 되어 짧다.
 pub(crate) const ACCOUNT_FLASH: Duration = Duration::from_millis(900);
-/// 테마 전환의 옛 배경이 픽셀 블록으로 걷히는 시간 — 무엇이 바뀌었는지 읽을 만큼만.
-pub(crate) const THEME_MELT: Duration = Duration::from_millis(340);
+/// 테마 전환 — 새 화면이 누른 자리에서 창 끝까지 번지는 시간.
+pub(crate) const THEME_REVEAL: Duration = Duration::from_millis(460);
 /// 칸에 학생 배너가 걸어 들어오는 시간.
 pub(crate) const STUDENT_ENTRANCE: Duration = Duration::from_millis(1350);
 /// OS 동작 줄이기를 다시 읽는 간격.

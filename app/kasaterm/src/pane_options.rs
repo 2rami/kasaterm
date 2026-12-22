@@ -3,6 +3,7 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 
+use crate::pane_fill::Fill;
 use crate::{App, ImeFocus, socket, theme};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -119,6 +120,18 @@ impl Spot {
     ];
 }
 
+/// 어떤 쓸어넘기기로 사이드바를 여닫나.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Swipe { Plain, Option, Off }
+
+impl Swipe {
+    pub(crate) const CHOICES: [(Self, &'static str, &'static str); 3] = [
+        (Self::Plain, "swipe", "두 손가락"),
+        (Self::Option, "option_swipe", "⌥ 누르고"),
+        (Self::Off, "off", "끔"),
+    ];
+}
+
 /// 빠른 터미널이 붙을 가장자리.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum QuickEdge { None, Top, Left, Right, Bottom }
@@ -142,6 +155,12 @@ pub(crate) struct PaneOptions {
     pub focus_palette_index: u8,
     pub focus_opacity: u8,
     pub inactive_dim: u8,
+    /// 초점 없는 칸 바탕을 창 바탕 쪽으로 물리는 몫(%).
+    pub inactive_surface: u8,
+    /// 화면을 통째로 칠하는 프로그램의 바탕을 여백까지 잇는다.
+    pub padding_fill: Fill,
+    pub padding_fill_header: bool,
+    pub sidebar_swipe: Swipe,
     pub autobalance: bool,
     pub focus_follows_mouse: bool,
     pub last_tab: LastTab,
@@ -185,6 +204,10 @@ impl PaneOptions {
             focus_palette_index: number("pane_focus_palette_index", 4, 15) as u8,
             focus_opacity: number("pane_focus_opacity", 100, 100) as u8,
             inactive_dim: number("pane_inactive_dim", 30, 100) as u8,
+            inactive_surface: number("pane_inactive_surface_dim", 0, 100) as u8,
+            padding_fill: read_choice(settings, "pane_padding_fill", &Fill::CHOICES),
+            padding_fill_header: toggle("pane_padding_fill_header", false),
+            sidebar_swipe: read_choice(settings, "sidebar_swipe", &Swipe::CHOICES),
             autobalance: toggle("pane_autobalance", true),
             focus_follows_mouse: toggle("pane_focus_follows_mouse", false),
             last_tab: read_choice(settings, "last_tab_action", &LastTab::CHOICES),
@@ -229,6 +252,10 @@ pub(crate) enum Change {
     FocusPaletteIndex(u8),
     FocusOpacity(u8),
     InactiveDim(u8),
+    InactiveSurface(u8),
+    PaddingFill(Fill),
+    PaddingFillHeader(bool),
+    SidebarSwipe(Swipe),
     Autobalance(bool),
     FocusFollowsMouse(bool),
     LastTab(LastTab),
@@ -272,6 +299,10 @@ impl App {
             FocusPaletteIndex(index) => ("pane_focus_palette_index", json!(index)),
             FocusOpacity(percent) => ("pane_focus_opacity", json!(percent)),
             InactiveDim(percent) => ("pane_inactive_dim", json!(percent)),
+            InactiveSurface(percent) => ("pane_inactive_surface_dim", json!(percent)),
+            PaddingFill(fill) => ("pane_padding_fill", json!(choice_id(fill, &Fill::CHOICES))),
+            PaddingFillHeader(on) => ("pane_padding_fill_header", json!(on)),
+            SidebarSwipe(swipe) => ("sidebar_swipe", json!(choice_id(swipe, &Swipe::CHOICES))),
             Autobalance(on) => ("pane_autobalance", json!(on)),
             FocusFollowsMouse(on) => ("pane_focus_follows_mouse", json!(on)),
             LastTab(action) => ("last_tab_action", json!(choice_id(action, &self::LastTab::CHOICES))),
@@ -390,6 +421,7 @@ mod tests {
         assert_eq!(defaults.float_corner, Spot { side: Side::Right, bottom: true });
         assert_eq!(defaults.motion, crate::motion::Style::Snappy);
         assert!(defaults.pinch_zoom);
+        assert_eq!((defaults.inactive_surface, defaults.padding_fill, defaults.sidebar_swipe), (0, Fill::Automatic, Swipe::Plain));
         let picked = PaneOptions::load(&json!({"notice_position": "bottom_left", "floating_corner": "top_left", "animation_style": "off"}));
         assert_eq!(picked.notice_spot, Spot { side: Side::Left, bottom: true });
         assert_eq!(picked.float_corner, Spot { side: Side::Left, bottom: false });

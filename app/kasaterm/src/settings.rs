@@ -883,12 +883,53 @@ impl App {
 
     /// Mark every pane + chrome dirty so a theme/accent change repaints the
     /// whole window (cell backgrounds pick up the new palette too).
-    /// 테마를 갈기 **직전에** 부른다 — 지금 배경색을 붙잡아 둬야 그게 흩어질 옛
-    /// 화면이 된다. 전환이 이미 돌고 있으면 시작 시각만 되감아, 빠르게 여러 번
-    /// 눌러도 화면이 옛 색 여러 겹으로 두꺼워지지 않는다.
+    /// 테마를 갈기 **직전에** 부른다 — 지금 화면을 떠 두고 새 화면이 그 밑에서 번져 나오게 한다. 전환이 도는 중에 또
+    /// 부르면 덮인 모습 그대로 떠서 이어진다.
     pub(crate) fn begin_theme_fx(&mut self) {
-        let keep = self.theme_fx.map(|(_, bg)| bg).unwrap_or_else(theme::bg);
-        self.theme_fx = Some((std::time::Instant::now(), keep));
+        let hidden = self.window_occluded || self.window.as_ref().is_none_or(|w| w.is_minimized() == Some(true) || w.is_visible() == Some(false));
+        if hidden || crate::motion::still() {
+            self.theme_fx = None;
+            return;
+        }
+        let scale = self.effective_scale();
+        let (weather, cut) = (self.weather_frame_cached(), self.theme_fx_cut(scale));
+        let time_secs = self.version_anim_start.elapsed().as_secs_f32();
+        let Some(g) = self.gpu.as_mut() else { return };
+        (g.weather_frame, g.reveal_cut) = (weather, cut);
+        if !g.keep_frame(time_secs).unwrap_or(false) {
+            return;
+        }
+        let (w, h) = (g.config.width as f32 / scale, g.config.height as f32 / scale);
+        let (x, y) = self.cursor_px;
+        // 설정 창에서 고르면 마지막 커서 자리는 상관없는 곳이다 — 가운데서 번진다.
+        let pressed = self.window_focused && (0.0..w).contains(&x) && (0.0..h).contains(&y);
+        self.theme_fx = Some(crate::reveal::ThemeFx { origin: if pressed { (x, y) } else { (w / 2.0, h / 2.0) }, start: None });
+    }
+
+    /// 전환의 지금 모습 — 다 걷혔으면 사진을 놓고 `None`.
+    pub(crate) fn theme_fx_cut(&mut self, scale: f32) -> Option<crate::reveal::Cut> {
+        let fx = self.theme_fx?;
+        let elapsed = fx.start.map_or(0.0, |at| at.elapsed().as_secs_f32() / crate::motion::THEME_REVEAL.as_secs_f32());
+        if elapsed >= 1.0 {
+            self.theme_fx = None;
+            if let Some(reveal) = self.gpu.as_mut().and_then(|g| g.reveal.as_mut()) {
+                reveal.drop_shot();
+            }
+            return None;
+        }
+        Some(((fx.origin.0 * scale, fx.origin.1 * scale), crate::reveal::progress(elapsed)))
+    }
+
+    /// 화면은 그대로이고 전환만 도는 장 — 그려 둔 것을 다시 내보내며 덮개만 바꾼다.
+    pub(crate) fn theme_fx_frame(&mut self) {
+        let scale = self.effective_scale();
+        let (weather, cut) = (self.weather_frame_cached(), self.theme_fx_cut(scale));
+        let time_secs = self.version_anim_start.elapsed().as_secs_f32();
+        let Some(g) = self.gpu.as_mut() else { return };
+        (g.weather_frame, g.reveal_cut) = (weather, cut);
+        if let Err(error) = g.render(&[], scale, time_secs, false) {
+            eprintln!("[gpu] theme reveal: {error:?}");
+        }
     }
 
     pub(crate) fn repaint_all(&mut self) {
@@ -1439,6 +1480,7 @@ impl App {
                 self.write_terminal_preference("cursor_blink_interval_ms", serde_json::json!(ms));
             }
             SettingsAction::TerminalToggle(key, on) => self.write_terminal_preference(key, serde_json::json!(on)),
+            SettingsAction::CursorEffect(key) => self.write_terminal_preference("cursor_effect", serde_json::json!(key)),
             SettingsAction::SelectionColor(field, rgb) => {
                 self.write_terminal_preference(field.key(), serde_json::json!(rgb.map(theme::hex_str)));
             }

@@ -1,6 +1,7 @@
 //! GPU 렌더 패스 — App 렌더 메서드(cell-renderer 파이프라인 + chrome 오버레이).
 //! main.rs 의 impl App 에서 분리. struct App·자유함수·타입은 crate root 그대로 참조.
 use super::*;
+use kasa_gridview::trail::Trail;
 use crate::{icon_tooltip::Tip, pane_signal::PaneSignal, shortcuts::Shortcut};
 pub(crate) use crate::screenread::*;
 pub(crate) use crate::sprites::*;
@@ -717,6 +718,7 @@ impl App {
             origin_px: (0.0, 0.0),
             font_scale: fs,
             text_opacity: 100,
+            recede: None,
             links: Vec::new(),
             default_fg,
             source,
@@ -805,6 +807,8 @@ impl App {
             active: bool,
             origin_px: (f32, f32),
             text_opacity: u8,
+            /// 바탕을 창 바탕 쪽으로 물리는 몫(%).
+            recede: u8,
             font_scale: f32,
             /// The single URL range under the mouse, if it's in this pane —
             /// drawn as a blue hover underline. Empty otherwise (links only
@@ -1066,6 +1070,7 @@ impl App {
             self.pane_tab_rects.iter().find(|(p, i, _)| p == pane && i == index).map(|(_, _, r)| r.2)
         }).unwrap_or(120.0);
         let mut seat_card: Option<crate::pane_geometry::PaneRect> = None;
+        let mut fill_frames = Vec::new();
         let (mut slots, headers, footer_slots, agents_view_panes, mirror_claude_panes): (
             Vec<PaneSlot>,
             Vec<HeaderInfo>,
@@ -1252,6 +1257,17 @@ impl App {
                     .filter(|(pid, _, _)| pid.as_str() == id.as_str())
                     .map(|(_, spans, _)| spans.clone())
                     .unwrap_or_default();
+                let head = card.header(pane.header_px());
+                fill_frames.push(crate::pane_fill::Frame {
+                    pane: id.clone(),
+                    card,
+                    neck: head.y + head.h,
+                    body: (body_left, body_top),
+                    cell: (self.cell.w * pane_font_scale, self.cell.h * pane_font_scale),
+                    grid: (composed.first().map_or(0, Vec::len), composed.len()),
+                    radius: theme::radius_md(),
+                    full_screen: pane.term().is_some_and(|t| t.alt_screen),
+                });
                 slots.push(PaneSlot {
                     rows: composed,
                     ligature_overlays,
@@ -1264,6 +1280,7 @@ impl App {
                     } else {
                         100
                     },
+                    recede: if is_split && active_id.as_deref() != Some(id.as_str()) { self.pane_options.inactive_surface } else { 0 },
                     font_scale: pane_font_scale,
                     links: hover_links,
                     default_fg: cells::default_fg(),
@@ -1535,6 +1552,23 @@ impl App {
         } else {
             effects.cursor.reset();
         }
+        let effect = self.terminal_prefs.cursor_effect;
+        let shown = effect != Trail::Off && self.window_focused && active_surface.is_some() && !crate::motion::reduced();
+        if !shown || effects.trail_owner != (active_surface.clone(), grid) {
+            effects.trail.reset();
+            effects.trail_owner = (active_surface.clone(), grid);
+        }
+        if shown && overlay.cursor_visible {
+            let (cw, ch) = (overlay.cell_w * overlay.font_scale, overlay.cell_h * overlay.font_scale);
+            effects.trail.follow(effect, kasa_gridview::trail::Spot {
+                x: overlay.pad_x + f32::from(overlay.cursor_col) * cw,
+                y: overlay.pad_y + f32::from(overlay.cursor_row) * ch,
+                w: cw * f32::from(overlay.cursor_w.max(1)),
+                h: ch,
+            }, now);
+        }
+        #[cfg(target_os = "macos")]
+        kasa_gridview::macos::set_wide_color(self.terminal_prefs.wide_color);
         if ligatures_active {
             if let Some(slot) = slots.iter_mut().find(|slot| slot.active) {
                 let breaks = &mut slot.ligature_overlays;
@@ -1567,6 +1601,7 @@ impl App {
                 ligature_overlays: Some(&s.ligature_overlays),
                 origin_px: s.origin_px,
                 text_opacity: s.text_opacity,
+                recede: (s.recede > 0).then(|| (theme::titlebar_bg(), s.recede)),
                 font_scale: s.font_scale,
                 links: s.links.clone(),
                 default_fg: s.default_fg,
@@ -2340,11 +2375,21 @@ impl App {
                 g.backdrop_rect(0.0, 0.0, win_px.0 / scale, win_px.1 / scale, theme::titlebar_bg());
             }
             let card_radius = theme::radius_md();
-            for (_, x, y, w, h) in &footer_slots {
-                g.backdrop_round_rect((*x, *y, *w, *h), card_radius, theme::pane_bg());
+            for ((_, x, y, w, h), slot) in footer_slots.iter().zip(&slots) {
+                g.backdrop_round_rect((*x, *y, *w, *h), card_radius,
+                    kasa_gridview::palette::toward(theme::pane_bg(), theme::titlebar_bg(), slot.recede));
             }
             if let Some(seat) = seat_card {
                 g.backdrop_round_rect(seat.tuple(), card_radius, theme::pane_bg());
+            }
+            let mut header_colors = std::collections::HashMap::new();
+            if self.pane_options.padding_fill != crate::pane_fill::Fill::Off {
+                for (view, frame) in slot_views.iter().zip(&fill_frames) {
+                    let main = crate::pane_fill::paint(g, frame, view, self.pane_options.padding_fill);
+                    if let Some(color) = main.filter(|color| self.pane_options.padding_fill_header && crate::pane_fill::header_reads_on(*color)) {
+                        header_colors.insert(frame.pane.clone(), color);
+                    }
+                }
             }
             // 가린 결과 그림은 칠하지도 돌리지도 않고, 미리보기로도 안 연다 — 자리엔 `card_eye` 의 띠가 선다.
             let shown_images = crate::card_eye::visible_images(&inline_slots);
@@ -3474,9 +3519,10 @@ impl App {
                 // 제목 띠에 앉은 머리는 신호등·접기 단추 자리를 비켜 탭을 세운다.
                 let inset = if h.y < title_h() { (band_reserve - h.x).clamp(0.0, (h.w - 120.0).max(0.0)) } else { 0.0 };
                 let (hx0, hw0) = (h.x + inset, h.w - inset);
+                let plain_bg = header_colors.get(&h.id).copied().unwrap_or_else(theme::header_bg);
                 let hdr_bg = match header_flash[hi] {
-                    Some(k) => theme::lerp(theme::header_bg(), theme::success(), 0.7 * k),
-                    None => theme::header_bg(),
+                    Some(k) => theme::lerp(plain_bg, theme::success(), 0.7 * k),
+                    None => plain_bg,
                 };
                 let radius = (card_radius - theme::PANE_CARD_BORDER).max(0.0)
                     .min(h.w / 2.0).min(PANE_HEADER_HEIGHT / 2.0);
@@ -3763,6 +3809,7 @@ impl App {
                         tab_first: h.tab_first,
                         tab_last_active: h.tab_last_active,
                         is_active: focus_preview.as_ref().map_or(h.is_active, |f| *f == h.id),
+                        body: header_colors.get(&h.id).copied().unwrap_or_else(theme::pane_bg),
                         color: h.color,
                         right_reserve: btn_cluster,
                         fill: self.pane_options.tabs_fill,
@@ -4461,6 +4508,11 @@ impl App {
                 None
             };
             if !side_column_covers_workspace {
+                if let Some((.., body)) = body_rects.iter().map(|(id, body)| (id, body)).find(|(id, _)| active_pane.as_deref() == Some(id.as_str())).filter(|_| self.terminal_effects.trail.animating()) {
+                    g.push_clip(body.0, body.1, body.2, body.3);
+                    self.terminal_effects.trail.paint(g, effect, overlay.cursor_color, now);
+                    g.pop_clip();
+                }
                 kasa_gridview::overlay::paint(g, &overlay);
                 if let Some(placed) = &preedit_cursor {
                     let cw = overlay.cell_w * overlay.font_scale;
@@ -4886,18 +4938,6 @@ impl App {
                 }
             }
             g.end_layer();
-            // 테마 전환 — 옛 배경색이 픽셀 블록으로 부서지며 걷힌다. 맨 위 층이라
-            // 화면 전체(터미널·크롬·모달)를 한 장으로 덮는다.
-            if let Some((at, old_bg)) = self.theme_fx {
-                let t = at.elapsed().as_secs_f32() / crate::motion::THEME_MELT.as_secs_f32();
-                if t >= 1.0 || crate::motion::still() {
-                    self.theme_fx = None;
-                } else {
-                    crate::layer::with(g, crate::layer::Layer::Transition, |g| {
-                        paint_theme_dissolve(g, t, old_bg, win_px.0 / scale, win_px.1 / scale)
-                    });
-                }
-            }
             weather_spots = std::mem::take(&mut g.weather_spots);
             if self.image_preview.owns(preview_window_id) || self.media_preview.owns(preview_window_id) {
                 g.icon_tooltips.begin_frame();
@@ -4960,7 +5000,9 @@ impl App {
                 weather_focus.as_deref(),
                 weather_guard,
             );
+            let cut = self.theme_fx_cut(scale);
             let g = self.gpu.as_mut().unwrap();
+            g.reveal_cut = cut;
             if weather_frame.is_none() {
                 g.weather = None;
             }
@@ -4968,6 +5010,9 @@ impl App {
             crate::turn_probe::frame_mark(2);
             if let Err(e) = g.render(&slot_views, scale, time_secs, true) {
                 eprintln!("[gpu] render error: {e:?}");
+            }
+            if let Some(fx) = self.theme_fx.as_mut().filter(|fx| fx.start.is_none()) {
+                fx.start = Some(Instant::now());
             }
             crate::turn_probe::frame_mark(3);
             crate::turn_probe::frame_end();
@@ -5716,6 +5761,7 @@ impl App {
             || self.chrome_dirty
             || blink_changed
             || self.terminal_effects.cursor.animating()
+            || self.terminal_effects.trail.animating()
             || self.terminal_effects.flash.is_some()
             // 계정 전환 반짝임 — 펌프가 깨워도 여기 사유가 없으면 GPU 패스를 건너뛰어
             // 커서 blink(530ms)에나 얹혀 그려진다(혜성이 순간이동으로 보이던 그 함정).
@@ -5729,7 +5775,11 @@ impl App {
             // — 전체 프레임을 다시 그려야 위상이 반영된다.
             || comet_animating;
         if !rebuild && !bar_animating {
-            self.weather_only_frame();
+            if self.theme_fx.is_some() {
+                self.theme_fx_frame();
+            } else {
+                self.weather_only_frame();
+            }
             return;
         }
         self.last_blink_on = blink_on;
@@ -6399,6 +6449,8 @@ pub(crate) struct TabStrip<'a> {
     pub tab_last_active: usize,
     /// 이 pane 이 활성인가 — 활성 탭 accent 선의 색만 가른다.
     pub is_active: bool,
+    /// 지금 탭이 이어지는 칸 몸의 색.
+    pub body: [u8; 4],
     pub color: Option<[u8; 4]>,
     /// 오른쪽 버튼 무리가 이미 가져간 폭 — 탭이 그 밑으로 깔리지 않게.
     pub right_reserve: f32,
@@ -6505,7 +6557,7 @@ fn draw_drag_seat(
         let span = carry.as_ref().map(|c| tab_head_span(head.x + 2.0, c.w, head.x, head.x + head.w));
         draw_header_rule(g, head.x, head.w, head.y, span);
         if let (Some(carry), Some(span)) = (carry, span) {
-            draw_tab_join(g, span, head.y);
+            draw_tab_join(g, span, head.y, theme::pane_bg());
             draw_carried_tab(g, &carry, head.x + 2.0, head.y + 4.0, false, font, icon_size);
             pill = Some((head.x + 2.0, carry.w, head.y + PANE_HEADER_HEIGHT));
         }
@@ -6527,11 +6579,11 @@ pub(crate) fn tab_head_span(x: f32, w: f32, left: f32, right: f32) -> (f32, f32)
 
 /// 지금 탭을 칸 몸과 한 판으로 잇는다 — 머리 자리를 칸 바탕으로 칠하고 위 모서리만 칸 모서리처럼 둥글린다. 그 아래
 /// 머리줄 밑선은 띠가 이 자리만 비워 긋는다.
-fn draw_tab_join(g: &mut gpu::GpuRenderer, (x0, x1): (f32, f32), y: f32) {
+fn draw_tab_join(g: &mut gpu::GpuRenderer, (x0, x1): (f32, f32), y: f32, body: [u8; 4]) {
     let (w, h) = (x1 - x0, PANE_HEADER_HEIGHT);
     let r = (theme::radius_md() - theme::PANE_CARD_BORDER).max(0.0).min(w / 2.0).min(h / 2.0);
-    g.round_rect_fill(x0, y, w, h, r, theme::pane_bg());
-    g.rect(x0, y + r, w, h - r, theme::pane_bg());
+    g.round_rect_fill(x0, y, w, h, r, body);
+    g.rect(x0, y + r, w, h - r, body);
 }
 
 /// 머리줄과 몸 사이 머리카락 선 — 지금 탭이 몸과 이어진 자리(`gap`)는 비운다.
@@ -6757,7 +6809,7 @@ pub(crate) fn draw_pane_tabs(g: &mut gpu::GpuRenderer, c: &TabStrip) -> TabStrip
         let pill_y = c.y + 4.0;
         let pill_h = PANE_HEADER_HEIGHT - 8.0;
         if active && !being_dragged && c.join {
-            draw_tab_join(g, tab_head_span(box_x, tw, c.x, c.x + c.w), c.y);
+            draw_tab_join(g, tab_head_span(box_x, tw, c.x, c.x + c.w), c.y, c.body);
         } else if active && !being_dragged {
             round_rect(g, box_x, pill_y, tw, pill_h, theme::radius_sm(), theme::raised_on(theme::header_bg(), c.is_active));
         } else if is_hover {
@@ -6826,7 +6878,7 @@ pub(crate) fn draw_pane_tabs(g: &mut gpu::GpuRenderer, c: &TabStrip) -> TabStrip
     if let (Some(x), Some((_, w))) = (out.gap_x, c.gap) {
         active_tab_box = Some((x, w));
         if c.join {
-            draw_tab_join(g, tab_head_span(x, w, c.x, c.x + c.w), c.y);
+            draw_tab_join(g, tab_head_span(x, w, c.x, c.x + c.w), c.y, c.body);
         }
     }
     // 띠와 본문 사이 머리카락 선 하나. 이어 붙인 지금 탭 자리는 비운다 — 탭과 몸 사이에 경계가 없다(2026-12-22 「경계를

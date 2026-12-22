@@ -161,6 +161,12 @@ pub fn luminance(c: [u8; 4]) -> f32 {
     0.2126 * l[c[0] as usize] + 0.7152 * l[c[1] as usize] + 0.0722 * l[c[2] as usize]
 }
 
+/// `color` 를 `to` 쪽으로 `percent` 만큼 물린다.
+pub fn toward(color: [u8; 4], to: [u8; 4], percent: u8) -> [u8; 4] {
+    let part = u32::from(percent.min(100));
+    std::array::from_fn(|i| ((u32::from(color[i]) * (100 - part) + u32::from(to[i]) * part + 50) / 100) as u8)
+}
+
 pub fn contrast_of(a: f32, b: f32) -> f32 {
     let (hi, lo) = if a > b { (a, b) } else { (b, a) };
     (hi + 0.05) / (lo + 0.05)

@@ -3752,12 +3752,15 @@ impl ApplicationHandler<UserEvent> for App {
                 }
                 window.request_redraw();
             }
-            WindowEvent::MouseWheel { delta, .. } => {
+            WindowEvent::MouseWheel { delta, phase, .. } => {
                 let dy = match &delta {
                     MouseScrollDelta::LineDelta(_, y) => y * 38.0,
                     MouseScrollDelta::PixelDelta(p) => p.y as f32,
                 };
                 if self.palette_wheel(dy) {
+                    return;
+                }
+                if !self.main_pointer_modal() && !self.popup_open() && self.sidebar_swipe(&delta, phase) {
                     return;
                 }
                 if self.tab_list.is_some() {
@@ -7549,7 +7552,8 @@ impl ApplicationHandler<UserEvent> for App {
         let caret_due = editing.then(|| terminal_preferences::blink_phase(BLINK_HALF_PERIOD_MS as u32, now, self.last_input_at).1).flatten();
         let settings_caret_due = self.settings_caret_deadline(now);
         self.terminal_effects.blink_clock.arm(terminal_due.into_iter().chain(caret_due).chain(settings_caret_due).min());
-        let terminal_effect = self.terminal_effects.cursor.animating() || self.terminal_effects.flash.is_some();
+        let terminal_effect = self.terminal_effects.cursor.animating() || self.terminal_effects.trail.animating()
+            || self.terminal_effects.flash.is_some();
         if terminal_effect || self.any_notify_flash()
             // 계정 전환 반짝임(0.9초). 끝나면 factor 가 None 이 되어 저절로 멎는다.
             || self.account_flash_factor().is_some()
@@ -7586,7 +7590,7 @@ impl ApplicationHandler<UserEvent> for App {
                 .any(|(id, a)| a.state.needs_you() && !self.blink_quiet.contains(id))
             // 노치 스크롤 관성이 목표에 붙을 때까지 프레임을 펌프한다.
             || !self.md_scroll_anim.is_empty()
-            // 테마 전환 디졸브가 걷히는 동안.
+            // 테마 전환이 번지는 동안.
             || self.theme_fx.is_some()
             // 사이드바가 미끄러지거나 줄·칸이 가라앉는 동안.
             || self.motion_running()
@@ -7604,11 +7608,11 @@ impl ApplicationHandler<UserEvent> for App {
             || (self.weather.settings.enabled && self.weather_animating())
         {
             // 관성은 33ms(≈30fps)로 굴리면 그 자체가 계단으로 보인다 — 도는 동안만
-            // 8ms 로 촘촘히. 테마 디졸브도 같은 이유로 촘촘한 쪽에 붙인다 —
-            // 0.4초짜리라 30fps 면 열두 장뿐이고, 그러면 블록이 퍼지는 게 아니라
+            // 8ms 로 촘촘히. 테마 전환도 같은 이유로 촘촘한 쪽에 붙인다 —
+            // 0.5초가 안 돼 30fps 면 열댓 장뿐이고, 그러면 번지는 가장자리가
             // 뚝뚝 끊겨 보인다. 다른 펌프 사유(블링크·펄스)엔 33ms 로 충분하다.
             // 0.9초짜리 반짝임은 33ms(30fps)면 27장뿐이라 별이 튀듯 끊긴다 —
-            // 테마 디졸브가 8ms 쪽에 있는 것과 같은 이유다.
+            // 테마 전환이 8ms 쪽에 있는 것과 같은 이유다.
             // Windows 의 대기 타이머는 15.6ms 눈금이라 33ms 가 47ms(21fps)로 늘어, 30fps 영상이 세 장에 한 장꼴로
             // 빠졌다(release 1080p 카드 실측 초당 16~22장, 재생기 자체는 30장). 영상이 도는 동안만 촘촘한 쪽에 붙인다.
             #[cfg(windows)]

@@ -3,7 +3,8 @@
 use super::*;
 use super::appkit_rows::{stepper, switch};
 use crate::macos_ui::settings::{Choice, Control, Group, Page, Ramp, Row};
-use crate::pane_options::{Change, FocusColor, Header, LastTab, PaneOptions, QuickEdge, Spot};
+use crate::pane_options::{Change, FocusColor, Header, LastTab, PaneOptions, QuickEdge, Spot, Swipe};
+use crate::pane_fill::Fill;
 
 pub(super) fn appkit_page(s: &Snapshot) -> Page {
     let sidebar = Group::new(Some("사이드바"))
@@ -36,6 +37,13 @@ pub(super) fn appkit_page(s: &Snapshot) -> Page {
         .row(Row::new("칸 밀도", "", Some(Control::Popup(density))))
         .row(stepper("칸 가로 여백", p.padding_x, 0..=PaneOptions::MAX_PADDING, |n| format!("{n}px"), |n| change(Change::PaddingX(n))))
         .row(stepper("칸 세로 여백", p.padding_y, 0..=PaneOptions::MAX_PADDING, |n| format!("{n}px"), |n| change(Change::PaddingY(n))))
+        .row(Row::new("여백에 프로그램 색 잇기", "vim처럼 화면을 통째로 칠하는 프로그램의 바탕을 여백까지 이어요", Some(Control::Segmented(
+            Fill::CHOICES.map(|(item, _, label)| Choice::new(label, item == p.padding_fill, change(Change::PaddingFill(item)))).to_vec(),
+        ))));
+    if p.padding_fill != Fill::Off {
+        shape.push(switch("칸 머리까지 잇기", p.padding_fill_header, change(Change::PaddingFillHeader(!p.padding_fill_header))));
+    }
+    let mut shape = shape
         .row(Row::new("칸 머리", "", Some(Control::Popup(
             Header::CHOICES.map(|(item, _, label)| Choice::new(label, item == header, SettingsAction::PaneHeader(item))).to_vec(),
         ))))
@@ -53,8 +61,10 @@ pub(super) fn appkit_page(s: &Snapshot) -> Page {
         shape.push(stepper("테두리 진하기", p.focus_opacity, (0..=100).step_by(10), |n| format!("{n}%"),
             |n| change(Change::FocusOpacity(n))));
     }
-    shape.push(stepper("초점 없는 칸 흐리기", p.inactive_dim, (0..=100).step_by(10), |n| format!("{n}%"),
+    shape.push(stepper("초점 없는 칸 글자 흐리기", p.inactive_dim, (0..=100).step_by(10), |n| format!("{n}%"),
         |n| change(Change::InactiveDim(n))));
+    shape.push(stepper("초점 없는 칸 바탕 흐리기", p.inactive_surface, (0..=100).step_by(10), |n| format!("{n}%"),
+        |n| change(Change::InactiveSurface(n))));
 
     let focus = Group::new(Some("나누기와 초점"))
         .row(switch("칸 자동 배치", p.autobalance, change(Change::Autobalance(!p.autobalance))))
@@ -84,7 +94,10 @@ pub(super) fn appkit_page(s: &Snapshot) -> Page {
         .row(Row::new("움직임", "칸과 사이드바가 자리를 옮기는 빠르기예요", Some(Control::Segmented(
             crate::motion::Style::CHOICES.map(|(item, _, label)| Choice::new(label, item == p.motion, change(Change::Motion(item)))).to_vec(),
         ))))
-        .row(switch("벌리고 오므려 글자 크기 바꾸기", p.pinch_zoom, change(Change::PinchZoom(!p.pinch_zoom))));
+        .row(switch("벌리고 오므려 글자 크기 바꾸기", p.pinch_zoom, change(Change::PinchZoom(!p.pinch_zoom))))
+        .row(Row::new("옆으로 쓸어 사이드바 여닫기", "", Some(Control::Segmented(
+            Swipe::CHOICES.map(|(item, _, label)| Choice::new(label, item == p.sidebar_swipe, change(Change::SidebarSwipe(item)))).to_vec(),
+        ))));
     let floating = Group::new(Some("떠 있는 창"))
         .row(Row::new("접은 창이 설 구석", "", popup(
             Spot::CORNERS.map(|(item, _, label)| Choice::new(label, item == p.float_corner, change(Change::FloatCorner(item)))).to_vec(),

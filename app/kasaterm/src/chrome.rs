@@ -1,6 +1,6 @@
 //! 사이드바·git col·파일트리 토글·패널·줌/폰트·toast 등 chrome UI 메서드.
 mod sidebar;
-mod slide;
+pub(crate) mod slide;
 pub(crate) use sidebar::SidebarMetrics;
 use super::*;
 use crate::notification_settings::{self, Status as NoticeStatus};

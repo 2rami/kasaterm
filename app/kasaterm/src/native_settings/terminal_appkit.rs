@@ -5,7 +5,7 @@ use super::*;
 use super::appkit_rows::{stepper, switch};
 use crate::macos_ui::settings::{Button, Choice, Control, Group, Page, Paint, Ramp, Row};
 use crate::terminal_permissions::{self, Mode};
-use crate::terminal_preferences::{OptionAsAlt, SelectionColor, BLINK_SPEEDS};
+use crate::terminal_preferences::{CURSOR_EFFECTS, OptionAsAlt, SelectionColor, BLINK_SPEEDS};
 use crate::terminal_text::{self, Change, Styles};
 
 pub(super) fn appkit_page(s: &Snapshot) -> Page {
@@ -124,6 +124,9 @@ fn cursor_group(s: &Snapshot) -> Group {
     ] {
         group.push(switch(label, on, SettingsAction::TerminalToggle(key, !on)));
     }
+    group.push(Row::new("커서 효과", "커서가 자리를 옮길 때 뒤에 남는 그림이에요", Some(Control::Popup(
+        CURSOR_EFFECTS.map(|(effect, key, label)| Choice::new(label, prefs.cursor_effect == effect, SettingsAction::CursorEffect(key))).to_vec(),
+    ))));
     group.push(Row::new("마우스 포인터", "", Some(Control::Popup(vec![
         Choice::new("화살표", s.mouse_cursor != "ibeam", SettingsAction::MouseCursor("arrow")),
         Choice::new("글자 입력", s.mouse_cursor == "ibeam", SettingsAction::MouseCursor("ibeam")),

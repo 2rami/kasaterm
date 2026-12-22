@@ -232,7 +232,7 @@ pub(super) fn paint_shell_panel(g: &mut gpu::GpuRenderer, s: &Snapshot, hits: &m
             g.draw_cells(&[gpu::PaneSlot {
                 ligature_overlays: Some(&ligature_overlays),
                 rows: lines, origin_px: (body.0 * scale, (body.1 + first as f32 * ch) * scale),
-                font_scale: 1.0, text_opacity: 100, links: Vec::new(), default_fg: ink, source: None, selection: None,
+                font_scale: 1.0, text_opacity: 100, recede: None, links: Vec::new(), default_fg: ink, source: None, selection: None,
             }]);
         }
         if shell.focused {

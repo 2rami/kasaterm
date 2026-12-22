@@ -259,6 +259,7 @@ fn paint_entry(g: &mut gpu::GpuRenderer, e: &Entry, (x, y, w, _): Rect, narrow: 
     {
         g.queue_icon(e.icon, fx + 5.0, fy + 5.0, 16.0, theme::text_dim());
     }
+    crate::sprites::draw_pane_number(g, &s.pane, fx + 3.0, fy + 3.0, FACE - 6.0);
     // 바탕색 테를 둘러 얼굴에서 오려 낸 듯 앉힌다 — 같은 색 머리카락 위에서도 상태가 읽히게.
     let ring = if e.cur { theme::surface_active() } else if hover { theme::surface_hover() } else { theme::panel_bg() };
     circle_rect(g, fx + FACE - 8.0, fy - 3.0, 11.0, ring);
