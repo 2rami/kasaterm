@@ -57,11 +57,19 @@ pub(crate) struct Button {
     pub(crate) focus: bool,
     /// 글 대신 세울 SF Symbol. 이름은 툴팁과 VoiceOver 로 남는다.
     pub(crate) symbol: Option<&'static str>,
+    pub(crate) fill: Option<Fill>,
+}
+
+/// 단추 전체를 칠하는 색 — 닫기 확인에서 닫기는 빨강, 취소는 파랑이다.
+#[derive(Clone, Copy, Debug, Hash, PartialEq, Eq)]
+pub(crate) enum Fill {
+    Red,
+    Blue,
 }
 
 impl Button {
     pub(crate) fn new(label: impl Into<String>, tag: u64) -> Self {
-        Self { label: label.into(), tag, role: Role::Normal, enabled: true, focus: false, symbol: None }
+        Self { label: label.into(), tag, role: Role::Normal, enabled: true, focus: false, symbol: None, fill: None }
     }
 }
 
@@ -882,8 +890,11 @@ unsafe fn push_button(spec: &Button, owner: bus::Owner, targets: &mut Vec<Retain
             _ => "",
         };
         let _: () = msg_send![&*button, setKeyEquivalent: &*ns(key)];
+        if let Some(fill) = spec.fill {
+            fill_button(&button, fill);
+        }
         if spec.focus {
-            focus_ring(&button);
+            focus_ring(&button, spec.fill.is_some());
         }
         if spec.role == Role::Destructive {
             let _: () = msg_send![&*button, setHasDestructiveAction: Bool::YES];
@@ -895,15 +906,34 @@ unsafe fn push_button(spec: &Button, owner: bus::Owner, targets: &mut Vec<Retain
     }
 }
 
-unsafe fn focus_ring(button: &AnyObject) {
+/// 시스템 단추 모양은 그대로 두고 바탕과 글자만 칠한다 — 누름·꺼짐 모습은 AppKit 이 그린다.
+pub(super) unsafe fn fill_button(button: &AnyObject, fill: Fill) {
+    unsafe {
+        let color: Retained<AnyObject> = match fill {
+            Fill::Red => msg_send![class(c"NSColor"), systemRedColor],
+            Fill::Blue => msg_send![class(c"NSColor"), systemBlueColor],
+        };
+        let white: Retained<AnyObject> = msg_send![class(c"NSColor"), whiteColor];
+        let _: () = msg_send![button, setBezelColor: &*color];
+        let _: () = msg_send![button, setContentTintColor: &*white];
+    }
+}
+
+/// 색을 채운 단추에서는 강조색 테가 바탕에 묻혀 글자색 테를 두른다.
+unsafe fn focus_ring(button: &AnyObject, filled: bool) {
     unsafe {
         let _: () = msg_send![button, setWantsLayer: Bool::YES];
         let layer: *mut AnyObject = msg_send![button, layer];
         if layer.is_null() {
             return;
         }
-        let accent: Retained<AnyObject> = msg_send![class(c"NSColor"), controlAccentColor];
-        let cg: *mut std::ffi::c_void = msg_send![&*accent, CGColor];
+        let ring: Retained<AnyObject> = if filled {
+            // `labelColor` 의 CGColor 는 판이 아니라 앱 모양으로 풀려 어두운 판에서 검게 나왔다.
+            if crate::theme::current_is_light() { msg_send![class(c"NSColor"), blackColor] } else { msg_send![class(c"NSColor"), whiteColor] }
+        } else {
+            msg_send![class(c"NSColor"), controlAccentColor]
+        };
+        let cg: *mut std::ffi::c_void = msg_send![&*ring, CGColor];
         let _: () = msg_send![layer, setBorderColor: cg];
         let _: () = msg_send![layer, setBorderWidth: 2.0f64];
         let _: () = msg_send![layer, setCornerRadius: 8.0f64];

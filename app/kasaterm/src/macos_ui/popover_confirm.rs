@@ -15,7 +15,7 @@ use objc2_foundation::NSString;
 use winit::event_loop::ActiveEventLoop;
 
 use super::bus::{self, Kind, Owner};
-use super::popover::{self, Button, Content, Item, Mark, Role, Row as PopRow, Tone};
+use super::popover::{self, Button, Content, Fill, Item, Mark, Role, Row as PopRow, Tone};
 use crate::{App, CloseWhy, ConfirmBtn};
 
 #[derive(Clone, Copy, Debug, Hash, PartialEq, Eq)]
@@ -80,6 +80,8 @@ struct Want {
     buttons: Vec<(String, Role, Pick)>,
     /// 팝오버 단추마다 글 대신 세울 아이콘. 비면 글 단추다(시트는 늘 글).
     symbols: Vec<&'static str>,
+    /// 단추마다 채울 색. 비면 시스템 색이다.
+    fills: Vec<Option<Fill>>,
     dismiss: Pick,
     progress: bool,
 }
@@ -150,7 +152,7 @@ impl App {
     }
 
     fn sheet_want(&self, title: String, info: String, buttons: Vec<(String, Role, Pick)>, dismiss: Pick) -> Option<Want> {
-        Some(Want { window: self.window.clone()?, anchor: None, title, info, rows: Vec::new(), buttons, symbols: Vec::new(), dismiss, progress: false })
+        Some(Want { window: self.window.clone()?, anchor: None, title, info, rows: Vec::new(), buttons, symbols: Vec::new(), fills: Vec::new(), dismiss, progress: false })
     }
 
     fn close_want(&self) -> Option<Want> {
@@ -193,7 +195,13 @@ impl App {
         let progress = matches!(dlg.why, CloseWhy::Mirror { closing: true, .. });
         let symbols = crate::mirror_close::button_list(dlg).into_iter()
             .map(|(_, button)| crate::mirror_close::button_symbol(dlg, button)).collect();
-        Some(Want { window, anchor, title, info, rows, buttons, symbols, dismiss: Pick::Close(ConfirmBtn::Cancel), progress })
+        let retry = matches!(dlg.why, CloseWhy::Mirror { error: Some(_), .. });
+        let fills = crate::mirror_close::button_list(dlg).into_iter().map(|(_, button)| match button {
+            ConfirmBtn::Cancel => Some(Fill::Blue),
+            ConfirmBtn::Close if !retry => Some(Fill::Red),
+            _ => None,
+        }).collect();
+        Some(Want { window, anchor, title, info, rows, buttons, symbols, fills, dismiss: Pick::Close(ConfirmBtn::Cancel), progress })
     }
 
     /// 확인 부품에서 온 답. 옛 부품의 늦은 답은 버린다.
@@ -375,7 +383,8 @@ fn content_of(want: &Want, which: Which, generation: u64) -> (Content, Vec<Pick>
     if !want.buttons.is_empty() {
         let buttons = want.buttons.iter().enumerate().map(|(i, (label, role, pick))| {
             let button = Button { label: label.clone(), tag: tag(which, generation, picks.len()), role: *role, enabled: true,
-                focus: matches!(role, Role::Default | Role::DefaultCancel), symbol: want.symbols.get(i).copied() };
+                focus: matches!(role, Role::Default | Role::DefaultCancel), symbol: want.symbols.get(i).copied(),
+                fill: want.fills.get(i).copied().flatten() };
             picks.push(*pick);
             button
         }).collect();
@@ -423,8 +432,11 @@ fn open_sheet(want: &Want, which: Which, generation: u64) -> Option<(Sheet, Vec<
         }
         let first = picks.len();
         let mut escape_button = None;
-        for (label, role, pick) in want.buttons.iter().rev() {
+        for (i, (label, role, pick)) in want.buttons.iter().enumerate().rev() {
             let button: Retained<AnyObject> = msg_send![&*alert, addButtonWithTitle: &*NSString::from_str(label)];
+            if let Some(fill) = want.fills.get(i).copied().flatten() {
+                popover::fill_button(&button, fill);
+            }
             if *role == Role::DefaultCancel {
                 escape_button = Some(button.clone());
             }

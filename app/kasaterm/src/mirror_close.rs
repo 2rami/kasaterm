@@ -130,7 +130,7 @@ pub(crate) fn paint_confirmation(
         .rev()
         .map(|(label, button)| {
             let style = crate::native_controls::Style {
-                primary: button == ConfirmBtn::Save,
+                primary: matches!(button, ConfirmBtn::Save | ConfirmBtn::Cancel),
                 danger: button == ConfirmBtn::Close,
                 ..Default::default()
             };

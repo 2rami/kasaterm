@@ -5,7 +5,8 @@
 use std::cell::RefCell;
 
 use objc2::rc::Retained;
-use objc2::{define_class, msg_send, MainThreadMarker, MainThreadOnly};
+use objc2::runtime::{AnyClass, AnyObject, Bool, Imp, Sel};
+use objc2::{define_class, msg_send, sel, MainThreadMarker, MainThreadOnly};
 use objc2_app_kit::{NSToolbar, NSToolbarDisplayMode, NSView, NSWindow, NSWindowToolbarStyle};
 use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
 use winit::window::Window;
@@ -29,6 +30,23 @@ define_class!(
         }
     }
 );
+
+/// AppKit drags a window by its titlebar on its own, alongside the events it delivers: dragging a tab in the band
+/// moved the tab and the whole window at once. It asks the view under the pointer, which is winit's, and a view that
+/// is not opaque answers yes by default. The app starts the window drags it wants with `drag_window`.
+fn keep_window_still(view: &NSView) {
+    extern "C-unwind" fn never(_: &AnyObject, _: Sel) -> Bool {
+        Bool::NO
+    }
+    let class: *const AnyClass = view.class();
+    // SAFETY: the method takes no arguments and returns BOOL; winit's view class does not define it, so this adds an
+    // override of NSView's and touches no other class.
+    unsafe {
+        let imp: Imp = std::mem::transmute::<extern "C-unwind" fn(&AnyObject, Sel) -> Bool, Imp>(never);
+        let types = objc2::ffi::method_getTypeEncoding(objc2::ffi::class_getInstanceMethod(class, sel!(mouseDownCanMoveWindow)));
+        objc2::ffi::class_addMethod(class.cast_mut(), sel!(mouseDownCanMoveWindow), imp, types);
+    }
+}
 
 fn passthrough_target(view: &Passthrough, point: NSPoint) -> Option<Retained<NSView>> {
     if view.isHidden() {
@@ -72,6 +90,7 @@ impl App {
         let Some(mtm) = MainThreadMarker::new() else { return };
         let Some((ns_window, view)) = host::main_view(window) else { return };
         let Some(frame_view) = (unsafe { view.superview() }) else { return };
+        keep_window_still(&view);
         // 항목이 없어도 통합 툴바는 띠를 52pt 로 세우고 신호등을 그 가운데(y=26)에 놓는다 — 칸 머리 가운데와 맞출 기준이다.
         let toolbar = NSToolbar::initWithIdentifier(NSToolbar::alloc(mtm), &NSString::from_str("kasaterm.main"));
         toolbar.setAllowsUserCustomization(false);
