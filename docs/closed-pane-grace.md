@@ -23,5 +23,13 @@ or discarded.
 actual expiry, stash survival, serialized records and new-session late undo.
 Always isolate session/settings/window/students/socket paths when running it.
 
+Closing the last pane of a room normally leaves the room with a fresh shell.
+A room opened on request (`window-new --on`, `/spawn-shell?window=new`, the phone)
+closes with its last pane instead, and one undo brings the room back. The mark
+moves to a remaining pane when others share the room and survives an app restart
+(`requested_room` in the session leaf). The only room and the "keep the room"
+last-tab setting are respected. `app/kasaterm/src/requested_shells/tests/native.py`
+covers this in an isolated app.
+
 App relaunch helpers must be one-shot and must not be installed as persistent
 restart jobs. Do not restart production apps as part of this verification.

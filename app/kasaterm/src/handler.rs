@@ -452,6 +452,7 @@ impl ApplicationHandler<UserEvent> for App {
                 self.new_window();
                 if let Some(pane) = self.ws.lock().unwrap().active_pane.clone() {
                     crate::requested_shells::mark(&pane);
+                    crate::requested_shells::mark_room(&pane);
                 }
             }
             UserEvent::AgentAccountsSnapshot(reply) => {
@@ -1169,6 +1170,9 @@ impl ApplicationHandler<UserEvent> for App {
             UserEvent::SocketSpawnShellAt(at, reply) => {
                 let mut out = self.spawn_shell_pane_at(&at);
                 crate::requested_shells::mark(&out.surface);
+                if matches!(at.window, Some(kasa_socket::backend::SpawnWindow::New)) {
+                    crate::requested_shells::mark_room(&out.surface);
+                }
                 out.room_number = out.window.and_then(|w| self.room_number_for_window(w)).map(|n| n + 1);
                 let _ = reply.send(out);
                 return;

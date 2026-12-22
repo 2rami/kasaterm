@@ -2856,6 +2856,7 @@ for p in glob.glob(os.path.join(d, '*.json')):
             self.agent_identity_replays.remove(target);
             self.pty.remove(target);
             kasa_collab::surface_keys::remove(target);
+            crate::requested_shells::forget(target);
         }
         Self::cleanup_collab_markers(target, closed_cwd.as_deref());
         // Free the GPU texture if this was an image pane (no-op otherwise).
@@ -3050,6 +3051,7 @@ for p in glob.glob(os.path.join(d, '*.json')):
     }
 
     pub(crate) fn remove_pane(&mut self, target: &str) {
+        self.hand_over_requested_room(target);
         self.close_owned_remote_surface(target);
         // 원격 pane 이면 원격 셸까지 죽인다 — 여기는 「진짜 끄기」 경로다.
         // detach(앱 종료·재시작)는 이 함수를 안 타고 Arc drop 만으로 끝난다.
@@ -3176,6 +3178,7 @@ for p in glob.glob(os.path.join(d, '*.json')):
     /// last pane we don't leave an empty window — we spawn a fresh shell in
     /// its place (사용자: web workspace 종료 버튼으로 마지막 claude pane 을 닫으면 빈 창이
     /// 되어 안 닫히던 것 → 새 tty 셸로 교체). Otherwise just remove it.
+    /// A room opened on request (another device, phone, agent) closes instead.
     pub(crate) fn close_pane(&mut self, pid: &str) {
         if self.tmux.is_some() {
             return;
@@ -3190,6 +3193,9 @@ for p in glob.glob(os.path.join(d, '*.json')):
             if let Some(w) = &self.window {
                 w.request_redraw();
             }
+            return;
+        }
+        if self.close_requested_room(pid) {
             return;
         }
         if let Some(room) = self.last_pane_room(pid).filter(|_| self.should_close_last_tab_room()) {

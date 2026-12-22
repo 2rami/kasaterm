@@ -605,6 +605,9 @@ impl App {
                     if crate::requested_shells::is_marked(record_of) {
                         obj.insert(crate::requested_shells::SAVE_KEY.into(), serde_json::json!(true));
                     }
+                    if crate::requested_shells::holds_room(record_of) {
+                        obj.insert(crate::requested_shells::ROOM_SAVE_KEY.into(), serde_json::json!(true));
+                    }
                     // Display-only titles must not become pinned titles when the pane resumes.
                     if let Some(title) = first.and_then(|t| t.title.as_deref()).filter(|t| !t.is_empty()) {
                         obj.insert("restore_title".into(), serde_json::json!(title));

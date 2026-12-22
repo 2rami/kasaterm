@@ -729,6 +729,9 @@ impl App {
         if rec.get(crate::requested_shells::SAVE_KEY).and_then(|v| v.as_bool()) == Some(true) {
             crate::requested_shells::mark(&id);
         }
+        if rec.get(crate::requested_shells::ROOM_SAVE_KEY).and_then(|v| v.as_bool()) == Some(true) {
+            crate::requested_shells::mark_room(&id);
+        }
         // ID allocation already excluded every living PTY/tab. Register the
         // identity on that resolved free ID, never overwrite a live source ID.
         let mut key_registration = RestoredSurfaceKey::register(&id, rec);
