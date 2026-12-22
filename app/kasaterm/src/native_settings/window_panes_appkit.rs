@@ -88,7 +88,9 @@ pub(super) fn appkit_page(s: &Snapshot) -> Page {
         .row(Row::new("탭 아이콘에 색 사용", "", Some(Control::Popup(
             IconColor::CHOICES.map(|(item, _, label)| Choice::new(label, item == p.tab_icon_color, change(Change::TabIconColor(item)))).to_vec(),
         ))))
-        .row(switch("탭 줄을 가득 채우기", p.tabs_fill, change(Change::TabsFill(!p.tabs_fill))));
+        .row(switch("탭 줄을 가득 채우기", p.tabs_fill, change(Change::TabsFill(!p.tabs_fill))))
+        .row(hint(switch("프로그램과 폴더로 이름 짓기", p.generated_titles, change(Change::GeneratedTitles(!p.generated_titles))),
+            "셸이 정한 제목 대신 도는 프로그램과 그 폴더를 보여요. 직접 붙인 이름과 AI 대화 제목은 그대로예요"));
 
     let quick_key = crate::app_actions::chord(crate::app_actions::QUICK).map(|chord| chord.label(true)).unwrap_or_default();
     let quick = Group::new(Some("빠른 터미널"))

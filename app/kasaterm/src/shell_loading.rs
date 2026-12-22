@@ -53,7 +53,7 @@ impl App {
         session.shell_pid()?;
         let term = tab.term()?;
         // 콘솔이 제목을 붙이기 전에도 이름이 나오게 띄운 셸 경로가 먼저다.
-        let name = session.shell_program().or(tab.title.as_deref());
+        let name = session.shell_program().or(tab.title.as_deref().filter(|_| tab.title_generated.is_none()));
         loading_title(term.started?, term.prompt_end.is_some(), name, Instant::now())
     }
 }

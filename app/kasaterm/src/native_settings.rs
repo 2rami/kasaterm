@@ -4255,6 +4255,7 @@ fn paint_window_panes(g: &mut gpu::GpuRenderer, s: &Snapshot, hits: &mut Vec<Hit
         .map(|(item, _, label)| (label, item == p.tab_icon_color, change(Change::TabIconColor(item))));
     choice_row(g, s, hits, x, y, w, "탭 아이콘에 색 사용", &colors);
     toggle_row(g, s, hits, x, y, w, "탭 줄을 가득 채우기", p.tabs_fill, change(Change::TabsFill(!p.tabs_fill)));
+    toggle_row(g, s, hits, x, y, w, "프로그램과 폴더로 이름 짓기", p.generated_titles, change(Change::GeneratedTitles(!p.generated_titles)));
     close_card(g);
 }
 

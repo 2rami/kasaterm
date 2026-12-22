@@ -426,6 +426,8 @@ fn english(value: &str) -> Option<&'static str> {
         "지금 탭만" => "For active tabs",
         "안 씀" => "Never",
         "탭 줄을 가득 채우기" => "Tabs fill available space",
+        "프로그램과 폴더로 이름 짓기" => "Prefer generated titles",
+        "셸이 정한 제목 대신 도는 프로그램과 그 폴더를 보여요. 직접 붙인 이름과 AI 대화 제목은 그대로예요" => "Shows the running program and its folder instead of titles set by the shell. Names you set and AI chat titles stay",
         "글자색" => "Text color",
         "ANSI 색" => "ANSI color",
         "구분선과 기본값" => "Separators and defaults",

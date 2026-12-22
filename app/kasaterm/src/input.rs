@@ -1462,6 +1462,7 @@ impl App {
         self.sync_device_colors();
         self.refresh_pane_ultracode();
         self.refresh_pane_programs();
+        self.refresh_generated_titles();
         self.refresh_tunnel_chip();
         self.run_pending_autotitlesync();
         self.run_pending_autoultrascan();

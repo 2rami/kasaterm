@@ -133,6 +133,45 @@ impl App {
         self.sync_codex_titles(&codex_panes);
     }
 
+    /// 「프로그램과 폴더로 이름 짓기」 — 셸이 정한 제목 자리에 도는 프로그램과 그 폴더를 넣는다. 제목을 읽는 곳(탭·칸 머리·
+    /// 사이드바·보드·폰)이 여럿이라 받는 자리 하나에서 갈아 끼운다. 직접 붙인 이름과 하네스 탭의 대화 제목, 원본 기기가
+    /// 정하는 거울 탭은 건드리지 않고, 끄면 셸이 마지막으로 정한 제목으로 돌아간다.
+    pub(crate) fn refresh_generated_titles(&mut self) {
+        let on = self.pane_options.generated_titles;
+        let now = std::time::Instant::now();
+        let mut ws = self.ws.lock().unwrap();
+        let mut changed = false;
+        for (outer, pane) in ws.panes.iter_mut() {
+            for tab in pane.tabs.iter_mut().filter(|tab| on || tab.title_generated.is_some()) {
+                let pid = tab.pid.as_deref().unwrap_or(outer);
+                let Some(session) = self.pty.get(pid).filter(|_| tab.term().is_some()) else { continue };
+                let ours = on && !tab.title_pinned && session.active_agent().is_none() && !kasa_remote::remote::is_remote_pane(pid);
+                let title = if ours {
+                    let folder = session.reported_cwd().or_else(|| session.shell_pid().and_then(crate::socket::pid_cwd));
+                    let name = generated_title(session.active_process_name(), folder.map(|path| Self::cwd_basename(&path)));
+                    if let Some(held) = tab.title_generated.as_mut() {
+                        if !held.settled(&name, now) {
+                            continue;
+                        }
+                    } else {
+                        tab.title_generated = Some(GeneratedTitle { name: name.clone(), since: now });
+                    }
+                    name
+                } else if tab.title_generated.take().is_some() && !tab.title_pinned {
+                    session.osc_title()
+                } else {
+                    continue;
+                };
+                if tab.title != title {
+                    tab.title = title;
+                    changed = true;
+                }
+            }
+        }
+        drop(ws);
+        self.chrome_dirty |= changed;
+    }
+
     /// 스캔이 찾은 이름을 pane 제목으로 얹는다. 하네스마다 이름이 적히는 자리는
     /// 다르지만(claude 는 transcript, codex 는 상태 db) **얹는 규칙은 하나여야 한다**.
     /// 핀을 세워 claude 가 계속 쏘는 활동 제목(OSC)이 덮지 못하게 한다.
@@ -294,6 +333,32 @@ pub(super) fn restored_ultracode() -> &'static std::sync::Mutex<std::collections
     C.get_or_init(Default::default)
 }
 
+/// 앱이 지은 이름과 그 이름이 나온 때. 프롬프트가 부르는 `git` 처럼 스치는 명령에 이름이 번쩍이지 않게 잠깐 버틴 것만 쓴다.
+pub(crate) struct GeneratedTitle {
+    name: Option<String>,
+    since: std::time::Instant,
+}
+
+impl GeneratedTitle {
+    const SETTLE: std::time::Duration = std::time::Duration::from_millis(700);
+
+    fn settled(&mut self, name: &Option<String>, now: std::time::Instant) -> bool {
+        if self.name != *name {
+            (self.name, self.since) = (name.clone(), now);
+        }
+        now.saturating_duration_since(self.since) >= Self::SETTLE
+    }
+}
+
+/// `vim · kasaterm`. 프롬프트에 선 셸은 폴더만 — 셸 이름은 어느 탭이나 같아 가르지 못한다.
+fn generated_title(process: Option<String>, folder: Option<String>) -> Option<String> {
+    let program = process.filter(|p| !p.is_empty() && (folder.is_none() || !super::rooms::is_shell(p)));
+    match (program, folder) {
+        (Some(program), Some(folder)) => Some(format!("{program} · {folder}")),
+        (program, folder) => program.or(folder),
+    }
+}
+
 /// 이 구간에서 **가장 뒤에 있는** effort 마커의 판정. 없으면 `None`.
 ///
 /// ⚠️ **니들 셋과 last-wins 규칙은 `collab-hooks/ultracode-mark.py` 의 `NEEDLES` 와
@@ -322,4 +387,32 @@ pub(super) fn ultra_verdict_in(text: &str) -> Option<bool> {
         take(Some(i), text[i + CMD.len()..].starts_with("ultracode"));
     }
     best.map(|(_, on)| on)
+}
+
+#[cfg(test)]
+mod generated_tests {
+    use super::*;
+
+    #[test]
+    fn a_made_up_title_says_the_program_and_its_folder() {
+        let s = |text: &str| Some(text.to_string());
+        assert_eq!(generated_title(s("vim"), s("kasaterm")), s("vim · kasaterm"));
+        assert_eq!(generated_title(s("-zsh"), s("kasaterm")), s("kasaterm"), "프롬프트에 선 셸은 폴더만");
+        assert_eq!(generated_title(s("zsh"), None), s("zsh"), "폴더를 모르면 셸 이름이라도");
+        assert_eq!(generated_title(None, None), None);
+    }
+
+    #[test]
+    fn a_command_that_flashes_by_does_not_change_the_title() {
+        let start = std::time::Instant::now();
+        let at = |ms: u64| start + std::time::Duration::from_millis(ms);
+        let (shell, git) = (Some("src".to_string()), Some("git · src".to_string()));
+        let mut held = GeneratedTitle { name: shell.clone(), since: start };
+        assert!(held.settled(&shell, at(900)));
+        assert!(!held.settled(&git, at(1200)));
+        assert!(!held.settled(&shell, at(1500)), "돌아온 이름도 다시 잠깐 기다린다 — 그사이 보이는 것은 그대로다");
+        assert!(held.settled(&shell, at(2200)));
+        assert!(!held.settled(&git, at(2500)));
+        assert!(held.settled(&git, at(3300)), "버티는 명령은 이름이 된다");
+    }
 }

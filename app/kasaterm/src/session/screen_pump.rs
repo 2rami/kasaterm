@@ -154,7 +154,7 @@ impl App {
         // (renamed via surface.rename / run_job) keep their agent-set
         // label; only unpinned panes track OSC.
         if let Some(t) = update.title.clone() {
-            if !tab.title_pinned {
+            if !tab.title_pinned && tab.title_generated.is_none() {
                 tab.title = Some(t);
             }
         }

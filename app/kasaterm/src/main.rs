@@ -2150,6 +2150,8 @@ struct PaneTab {
     /// Sticky-title flag (set by `surface.rename`): while pinned, OSC titles
     /// from the inner program are ignored.
     title_pinned: bool,
+    /// 이름을 앱이 짓는 중(`App::refresh_generated_titles`) — 그동안 셸의 OSC 제목은 받지 않는다.
+    title_generated: Option<session::GeneratedTitle>,
     /// Image-pane view state. `image_zoom < 1.0` clamps to fit; >= 1 zooms
     /// past native (image overflows the box, centered). `image_rot` is the
     /// number of 90° CW rotations applied (0..4). Ignored for non-image tabs.

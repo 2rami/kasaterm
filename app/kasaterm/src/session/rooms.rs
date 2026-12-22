@@ -689,14 +689,7 @@ impl App {
     /// 그 프로세스명. zsh 4개로 안 보이고 위치/작업이 드러나게.
     pub(crate) fn smart_pane_label(sess: &kasa_pty::PtySession) -> Option<String> {
         let proc = sess.active_process_name().filter(|t| !t.is_empty());
-        let is_shell = proc.as_deref().map_or(false, |p| {
-            let base = p.strip_prefix('-').unwrap_or(p);
-            matches!(
-                base,
-                "zsh" | "bash" | "fish" | "sh" | "dash" | "tcsh" | "ksh"
-            )
-        });
-        if is_shell {
+        if proc.as_deref().is_some_and(is_shell) {
             sess.shell_pid()
                 .and_then(socket::pid_cwd)
                 .map(|p| Self::cwd_basename(&p))
@@ -726,6 +719,10 @@ impl App {
             s
         }
     }
+}
+
+pub(super) fn is_shell(process: &str) -> bool {
+    matches!(process.strip_prefix('-').unwrap_or(process), "zsh" | "bash" | "fish" | "sh" | "dash" | "tcsh" | "ksh")
 }
 
 /// Resolve the cwd for a newly spawned shell, honoring the user's `default_cwd`

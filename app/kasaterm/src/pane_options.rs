@@ -209,6 +209,8 @@ pub(crate) struct PaneOptions {
     /// 탭 하나에 보일 아이콘 수. 위에 선 방 탭은 방 안 칸을 이만큼까지, 칸 안 탭은 하나까지 보인다.
     pub tab_icons: u8,
     pub tabs_fill: bool,
+    /// 셸이 정한 제목 대신 도는 프로그램과 폴더로 탭·칸 이름을 짓는다.
+    pub generated_titles: bool,
     pub motion: crate::motion::Style,
     /// 칸 밖 바탕에 맥 재질을 깐다. 끄면 테마 색으로 칠한다.
     pub window_material: bool,
@@ -267,6 +269,7 @@ impl PaneOptions {
             tabs_fill: toggle("tabs_fill", false),
             window_material: toggle("window_material", true),
             material_tint: toggle("window_material_tint", true),
+            generated_titles: toggle("prefer_generated_titles", false),
             motion: read_choice(settings, "animation_style", &crate::motion::Style::CHOICES),
             float_corner: read_choice(settings, "floating_corner", &Spot::CORNERS),
             notice_spot: read_choice(settings, "notice_position", &Spot::NOTICE),
@@ -318,6 +321,7 @@ pub(crate) enum Change {
     TabIconColor(IconColor),
     TabIcons(u8),
     TabsFill(bool),
+    GeneratedTitles(bool),
     Motion(crate::motion::Style),
     WindowMaterial(bool),
     MaterialTint(bool),
@@ -372,6 +376,7 @@ impl App {
             TabsFill(on) => ("tabs_fill", json!(on)),
             WindowMaterial(on) => ("window_material", json!(on)),
             MaterialTint(on) => ("window_material_tint", json!(on)),
+            GeneratedTitles(on) => ("prefer_generated_titles", json!(on)),
             Motion(style) => ("animation_style", json!(choice_id(style, &crate::motion::Style::CHOICES))),
             FloatCorner(spot) => ("floating_corner", json!(choice_id(spot, &Spot::CORNERS))),
             NoticeSpot(spot) => ("notice_position", json!(choice_id(spot, &Spot::NOTICE))),
