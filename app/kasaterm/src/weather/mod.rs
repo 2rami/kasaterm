@@ -189,6 +189,30 @@ impl WeatherState {
     }
 }
 
+/// 칸 하나를 두른 틈까지의 범위. 맨 윗줄 칸이면 위로는 창 끝까지다.
+fn backdrop_of([x, y, w, h]: [f32; 4]) -> [f32; 4] {
+    const GAP: f32 = crate::theme::PANE_CARD_GAP;
+    let top = if y <= 2.0 * GAP { 0.0 } else { y - GAP };
+    [x - GAP, top, w + 2.0 * GAP, y + h + GAP - top]
+}
+
+/// 빗방울이 튀는 자리들 — 칸 윤곽에서 위를 보는 변이다. 지금 탭 머리의 윗변과, 머리줄에서 그 탭 양옆의 밑선. 본문과
+/// 지금 탭 제목 위로는 아무것도 지나지 않는다. 머리 위로는 칸 사이 틈만큼만 떨어진다.
+fn rain_floors(card: [f32; 4], head: [f32; 4]) -> Vec<[f32; 4]> {
+    const SKY: f32 = 8.0;
+    const MIN_W: f32 = 24.0;
+    let ([cx, _, cw, _], [hx, hy, hw, hh]) = (card, head);
+    let (left, right) = (cx + 4.0, cx + cw - 4.0);
+    [
+        [hx + 8.0, hy - SKY, hw - 16.0, SKY],
+        [hx + hw + 2.0, hy + 1.0, right - hx - hw - 2.0, hh - 2.0],
+        [left, hy + 1.0, hx - 2.0 - left, hh - 2.0],
+    ]
+    .into_iter()
+    .filter(|r| r[2] >= MIN_W)
+    .collect()
+}
+
 impl App {
     pub(crate) fn weather_settings_changed(&mut self) {
         if !self.weather.settings.enabled || self.weather.settings.style == model::RainStyle::Showers {
@@ -295,7 +319,8 @@ impl App {
         let showers = s.style == model::RainStyle::Showers;
         let mut places = Vec::new();
         let now_ms = kasa_socket::board::now_ms();
-        // 작업 날씨는 칸을 덮지 않고 그 칸의 지금 탭 알약 안에만 내린다. 머리 없는 칸은 걷는 학생이 일하는 중을 말한다.
+        // 작업 날씨는 칸을 덮지 않는다 — 비는 칸 윤곽에 떨어져 튀고, 다른 날씨는 지금 탭 머리 안에만 선다. 머리 없는 칸은
+        // 걷는 학생이 일하는 중을 말한다.
         let surfaces = if showers { tabs } else { panes };
         let surfaces = surfaces.iter().map(|p| (p, false)).chain(sidebar.iter().map(|p| (p, true)));
         for ((id, x, y, w, h), small) in surfaces {
@@ -325,9 +350,37 @@ impl App {
                 let m = if s.by_status { mood(&self.agent_state(id)) } else { PaneMood::Unknown };
                 model::pane_amount(&s, over, focused, m)
             };
+            if showers && !small {
+                let rule = self.weather.indicators.get(&key).copied().unwrap_or_default();
+                let condition = rule.weather.or_else(|| self.weather.showers.get(&key).map(|s| s.condition));
+                let card = panes.iter().find(|p| p.0 == *id).map(|p| [p.1, p.2, p.3, p.4]);
+                let Some(card) = card else { continue };
+                let raining = condition.is_none_or(WeatherCondition::is_rainfall);
+                let spots = if raining { rain_floors(card, [*x, *y, *w, *h]) } else { vec![[*x, *y, *w, *h]] };
+                let kind = if raining { PlaceKind::Floor } else { PlaceKind::Bar };
+                for (n, rect) in spots.into_iter().enumerate() {
+                    let key = if n == 0 { key } else { key_of(&format!("floor{n}:{id}")) };
+                    self.weather.indicators.insert(key, Indicator { edges: 0, ..rule });
+                    places.push(Place { key, kind, rect, amount, focused, guard: None });
+                }
+                // 비가 오는 칸에 붙은 틈에만 바탕의 비가 지나간다 — 쉬는 칸 둘레까지 젖으면 어디가 일하는지 흐려진다.
+                if raining {
+                    let key = key_of(&format!("backdrop:{id}"));
+                    self.weather.indicators.insert(key, Indicator { edges: 0, ..rule });
+                    places.push(Place { key, kind: PlaceKind::Backdrop, rect: backdrop_of(card), amount, focused, guard: None });
+                }
+                // 진행 막대는 탭 머리가 아니라 칸 둘레를 돈다.
+                if rule.edges != 0 {
+                    let key = key_of(&format!("edge:{id}"));
+                    self.weather.indicators.insert(key, Indicator { weather: None, ..rule });
+                    places.push(Place { key, kind: PlaceKind::Pane, rect: card, amount: RainAmount::None, focused, guard: None });
+                }
+                places.truncate(gpu::MAX_PLACES);
+                continue;
+            }
             places.push(Place {
                 key,
-                kind: if showers && !small { PlaceKind::Bar } else { PlaceKind::Pane },
+                kind: PlaceKind::Pane,
                 rect: [*x, *y, *w, *h],
                 amount,
                 focused,
@@ -345,6 +398,16 @@ impl App {
                 if amount == RainAmount::None && rule.edges == 0 && !self.weather.showers.contains_key(&row.key) { continue; }
                 self.weather.indicators.insert(row.key, rule);
                 places.push(Place { key: row.key, kind: PlaceKind::Pane, rect: row.rect, amount, focused: false, guard: None });
+            }
+            // 바탕의 비를 가리는 칸들. 자리를 먼저 찾는 셰이더가 칸 안의 자리를 고르도록 맨 뒤에 싣는다.
+            let (behind, front): (Vec<Place>, Vec<Place>) = places.into_iter().partition(|p| p.kind == PlaceKind::Backdrop);
+            places = front;
+            if !behind.is_empty() && places.len() + behind.len() + panes.len() <= gpu::MAX_PLACES {
+                places.extend(behind);
+                places.extend(panes.iter().map(|(id, x, y, w, h)| Place {
+                    key: key_of(&format!("screen:{id}")), kind: PlaceKind::Screen, rect: [*x, *y, *w, *h],
+                    amount: RainAmount::None, focused: false, guard: None,
+                }));
             }
             self.weather.showers.retain(|key, _| places.iter().any(|p| p.key == *key));
             self.weather.places = places;
@@ -454,7 +517,16 @@ impl WeatherState {
                 regions.c[i] = place.guard.map_or([0.0; 4], physical);
                 let rule = st.indicators.get(&place.key).copied().unwrap_or_default();
                 regions.a[i][2] = rule.edges as f32;
-                regions.b[i][1] = if place.kind == PlaceKind::Bar { crate::theme::radius_sm() } else { 0.0 };
+                regions.b[i][1] = match place.kind {
+                    PlaceKind::Bar => crate::theme::radius_sm(),
+                    PlaceKind::Floor => -1.0,
+                    PlaceKind::Backdrop => -2.0,
+                    PlaceKind::Screen => -3.0,
+                    _ => 0.0,
+                };
+                if place.kind == PlaceKind::Screen {
+                    regions.b[i][2] = crate::theme::radius_md();
+                }
                 if place.amount != RainAmount::None {
                     st.showers.entry(place.key).or_insert(ShowerFade { condition: WeatherCondition::Rain, amount: place.amount, opacity: 0.0 });
                 }
@@ -519,7 +591,7 @@ impl WeatherState {
             let kind = match p.kind {
                 PlaceKind::Pane => 0.0,
                 PlaceKind::Panel => 1.0,
-                PlaceKind::Bar => 2.0,
+                PlaceKind::Bar | PlaceKind::Floor | PlaceKind::Backdrop | PlaceKind::Screen => 2.0,
             };
             let rewet = s.rewet_secs as f32;
             let mist = if s.effects.mist && p.kind == PlaceKind::Pane && p.amount != RainAmount::None { ps.mist_target(rewet) } else { 0.0 };
@@ -696,5 +768,34 @@ mod tests {
             .and_then(|line| line.split_whitespace().last())
             .and_then(|hex| u32::from_str_radix(hex.trim_start_matches("0x"), 16).ok());
         assert_eq!(super::enable_transparency(), listed, "{text}");
+    }
+}
+
+#[cfg(test)]
+mod floor_tests {
+    use super::{backdrop_of, rain_floors};
+
+    #[test]
+    fn the_backdrop_stays_around_its_own_pane() {
+        assert_eq!(backdrop_of([247.0, 10.0, 300.0, 400.0]), [241.0, 0.0, 312.0, 416.0]);
+        let [_, y, _, h] = backdrop_of([247.0, 420.0, 300.0, 400.0]);
+        assert_eq!((y, y + h), (414.0, 826.0), "아랫줄 칸은 윗줄로 넘어가지 않는다");
+    }
+
+    #[test]
+    fn drops_never_cross_the_body_or_the_active_title() {
+        let card = [100.0, 50.0, 600.0, 400.0];
+        for hx in [100.0, 260.0] {
+            let head = [hx, 51.0, 120.0, 36.0];
+            let floors = rain_floors(card, head);
+            assert_eq!(floors.len(), if hx == 100.0 { 2 } else { 3 });
+            for [x, y, w, h] in floors {
+                assert!(y + h <= head[1] + head[3], "본문으로 내려왔다");
+                assert!(x >= card[0] && x + w <= card[0] + card[2], "칸 밖으로 나갔다");
+                let over_title = x < head[0] + head[2] && x + w > head[0];
+                assert!(!over_title || y + h <= head[1], "지금 탭 제목 위로 지난다");
+            }
+        }
+        assert_eq!(rain_floors(card, [100.0, 51.0, 600.0, 36.0]).len(), 1, "탭이 줄을 다 채우면 머리 위만 남는다");
     }
 }

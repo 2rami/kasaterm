@@ -679,15 +679,7 @@ fn logo_ordinal(harness: &str, pane: &str) -> usize {
     panes.iter().position(|p| *p == pane).unwrap_or(0)
 }
 
-/// 0..1 을 오가는 부드러운 호흡 — `period` 초에 한 번 왕복한다.
-///
-/// 켰다 끄는 깜빡임과 갈리는 건 **가장자리 시야**에서다. 밝기가 뚝 끊기면 눈이
-/// 그쪽으로 끌려가 하던 일을 놓치는데, 이어지면 있다는 것만 알고 지나칠 수 있다.
-pub(crate) fn breathe(t: f32, period: f32) -> f32 {
-    0.5 - 0.5 * (std::f32::consts::TAU * t / period.max(0.001)).cos()
-}
-
-/// 켜짐/꺼짐이 또렷한 깜빡임. `breathe` 와 **역할이 갈린다** — 숨쉬기는 넓은 판을
+/// 켜짐/꺼짐이 또렷한 깜빡임. `pulse` 와 **역할이 갈린다** — 숨쉬기는 넓은 판을
 /// 은근히 밝혀 "있다"를 알리는 것이고, 이건 작은 동그라미 하나를 껐다 켜서 "지금
 /// 보라"를 말한다(2026-08-11 지시: "숨쉬기말고 동그라미깜빡이게").
 ///
@@ -725,6 +717,32 @@ pub(crate) fn blinking(period: f32) -> f32 {
     let t = anim_phase_secs();
     chrome_changes_in(blink_changes_in(t, period));
     blink(t, period)
+}
+
+/// 넓은 판과 긴 테두리의 숨쉬기 — `blinking` 보다 천천히 오르내린다. 꼭대기와 바닥에서 반을 쉬어 그동안은 그리지 않는다.
+///
+/// 켰다 끄는 깜빡임과 갈리는 건 **가장자리 시야**에서다. 밝기가 뚝 끊기면 눈이 그쪽으로 끌려가 하던 일을 놓치는데,
+/// 이어지면 있다는 것만 알고 지나칠 수 있다.
+pub(crate) fn pulse(period: f32) -> f32 {
+    if crate::motion::reduced() {
+        return 1.0;
+    }
+    let period = period.max(0.001);
+    let x = (anim_phase_secs() / period).rem_euclid(1.0);
+    let (value, flat_end) = pulse_at(x);
+    chrome_changes_in(flat_end.map_or(CHROME_BEAT_MS, |end| ((end - x) * period * 1000.0).max(1.0)));
+    value
+}
+
+/// 한 주기 안의 자리 `x` 에서 `(밝기, 평평한 구간이면 그 끝)`.
+fn pulse_at(x: f32) -> (f32, Option<f32>) {
+    let ease = |k: f32| k * k * (3.0 - 2.0 * k);
+    match x {
+        x if x < 0.25 => (ease(x * 4.0), None),
+        x if x < 0.5 => (1.0, Some(0.5)),
+        x if x < 0.75 => (1.0 - ease((x - 0.5) * 4.0), None),
+        _ => (0.0, Some(1.0)),
+    }
 }
 
 const BLINK_EDGE: f32 = 0.08;
@@ -1004,6 +1022,47 @@ pub(crate) fn draw_student_walk(
     }
     g.queue_image_above(&key, x, y, size, size);
     STUDENT_WALK_ANIMATING.store(true, std::sync::atomic::Ordering::Relaxed);
+    true
+}
+
+/// 제자리 몸짓(`wave`·`cheer`) 한 장. `still` 이면 손을 든 장에 멈춘다. 그 몸짓 그림이 없으면 `false`.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn draw_student_pose(
+    g: &mut gpu::GpuRenderer,
+    name: &str,
+    motion: &str,
+    frame_ms: f32,
+    still: bool,
+    x: f32,
+    y: f32,
+    size: f32,
+) -> bool {
+    if !theme::character_appearance() {
+        return false;
+    }
+    let Some(slug) = theme::character_slug_any(name) else {
+        return false;
+    };
+    let count = format!("student:{slug}:{motion}:0");
+    if !g.has_image(&count) {
+        let Some(frames) = student_sprite_frames(slug, motion) else {
+            return false;
+        };
+        for (i, (rgba, w, h)) in frames.iter().enumerate() {
+            g.upload_image(&format!("student:{slug}:{motion}:{i}"), rgba, *w, *h);
+        }
+    }
+    let now = anim_phase_secs() * 1000.0 / frame_ms;
+    let still = still || crate::motion::reduced();
+    if !still {
+        chrome_changes_in((1.0 - now.fract()) * frame_ms);
+    }
+    // 몸짓은 네 장이다. 적은 테마는 첫 장으로 물러선다.
+    let mut key = format!("student:{slug}:{motion}:{}", if still { 1 } else { now as usize % 4 });
+    if !g.has_image(&key) {
+        key = count;
+    }
+    g.queue_image_above(&key, x, y, size, size);
     true
 }
 

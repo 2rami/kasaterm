@@ -1,7 +1,7 @@
 //! GPU 렌더 패스 — App 렌더 메서드(cell-renderer 파이프라인 + chrome 오버레이).
 //! main.rs 의 impl App 에서 분리. struct App·자유함수·타입은 crate root 그대로 참조.
 use super::*;
-use crate::{icon_tooltip::Tip, shortcuts::Shortcut};
+use crate::{icon_tooltip::Tip, pane_signal::PaneSignal, shortcuts::Shortcut};
 pub(crate) use crate::screenread::*;
 pub(crate) use crate::sprites::*;
 
@@ -149,12 +149,15 @@ struct SidebarRowInfo {
     color: [u8; 4],
     /// 지금 보고 있는 pane.
     is_cur: bool,
-    /// 못 본 완료 — 줄 끝 점이 accent 로 깜빡인다.
+    /// 못 본 완료 — 강조색으로 느리게 숨쉰다.
     alert: bool,
     /// 승인·입력을 기다리는 중 — 줄 끝 점이 주황으로, 두 배 빠르게 깜빡인다.
     waiting: bool,
     /// 사람이 이 방을 보러 와서 깜빡임을 멈춘 pane — 위 두 표시가 깜빡이지 않고 멈춰 선다.
     quiet: bool,
+    /// 칸의 상태와, 오류가 난 순간의 흔들림(가로 px).
+    signal: Option<PaneSignal>,
+    shake: f32,
     /// 에이전트가 오류 복구를 기다리는 중 — 미니맵에만 빨간 삼각형으로 표시한다.
     error: bool,
     /// 멈춘 턴의 실제 문구 — 목록 줄 둘째 줄이 그대로 말한다.
@@ -287,13 +290,28 @@ pub(crate) fn elapsed_mark(busy_secs: Option<u64>, running: bool) -> Option<(Str
     Some((elapsed_label(secs)?, color, bold))
 }
 
-/// 배치도 칸 신호 채움의 진하기 — 깜빡이거나(`period` 초), 사람이 그 방을 보러 와 멈췄으면 깜빡임의
-/// 가운데쯤에 멈춰 선다. 상태(기다림·못 본 완료)는 남고 움직임만 멎는다.
-fn signal_alpha(quiet: bool, period: f32) -> u8 {
-    if quiet {
-        90
-    } else {
-        (30.0 + 120.0 * blinking(period)) as u8
+/// 배치도 칸의 바탕·테두리·상태 — 이 기기 칸과 다른 기기 칸이 같은 그림을 쓴다. `edge` 는 상태가 없을 때의 테두리
+/// 색이고, 부르는 상태가 그것을 가져간다 — 「내가 여기 있다」보다 「나를 기다린다」가 급한 소식이다.
+pub(crate) fn map_cell(
+    g: &mut gpu::GpuRenderer,
+    (x, y, w, h): (f32, f32, f32, f32),
+    edge: [u8; 4],
+    cur: bool,
+    signal: Option<PaneSignal>,
+    quiet: bool,
+) {
+    round_rect(g, x, y, w, h, 2.0, signal.and_then(PaneSignal::solid_edge).unwrap_or(edge));
+    if w <= 5.0 || h <= 5.0 {
+        return;
+    }
+    // 고른 칸도 테두리로만 말한다. 통으로 칠하면 칸이 하나인 방에서 카드 머리 아래가 통짜 색 덩어리가 된다(실측).
+    let inner = (x + 1.5, y + 1.5, w - 3.0, h - 3.0);
+    round_rect(g, inner.0, inner.1, inner.2, inner.3, 1.5, theme::panel_bg());
+    if let Some(s) = signal {
+        if let Some(col) = s.fill(quiet) {
+            round_rect(g, inner.0, inner.1, inner.2, inner.3, 1.5, col);
+        }
+        s.paint_edge(g, (x, y, w, h), cur);
     }
 }
 
@@ -305,19 +323,6 @@ pub(crate) fn activity_text(busy_secs: Option<u64>, running: bool, compact_pct: 
         Some(p) => Some((format!("{p}%"), theme::accent(), true)),
         None => elapsed_mark(busy_secs, running),
     }
-}
-
-/// 「뒤에서 도는 중」 — 얼굴 오른쪽 아래 모서리의 작은 점. 걷기·로고 움직임은 학생이 직접 일할 때만이라, 셸·Monitor·
-/// 서브에이전트만 도는 칸은 스프라이트로 안 갈린다. 바탕색 테를 둘러 얼굴에서 오려 낸 듯 앉힌다. 움직이지 않는다 —
-/// 뒤에서 도는 칸은 프레임을 펌프하지 않는다.
-pub(crate) fn background_dot(g: &mut gpu::GpuRenderer, (fx, fy, face): (f32, f32, f32), ring: [u8; 4]) {
-    const RING: f32 = 1.5;
-    // 폰 `BehindDot` 과 같은 지름 6. 10px 까지 작아지는 배치도 얼굴에선 얼굴의 절반으로 줄여 얼굴을 덮지 않는다.
-    let d = 6.0_f32.min(face * 0.5);
-    let (cx, cy) = (fx + face - d * 0.5, fy + face - d * 0.5);
-    let o = d * 0.5 + RING;
-    g.round_rect_fill(cx - o, cy - o, o * 2.0, o * 2.0, o, ring);
-    g.round_rect_fill(cx - d * 0.5, cy - d * 0.5, d, d, d * 0.5, theme::accent());
 }
 
 impl App {
@@ -746,6 +751,7 @@ impl App {
     fn render_frame_gpu(&mut self, scale: f32, time_secs: f32) {
         if self.paint_design_study(scale, time_secs) { return; }
         crate::turn_probe::frame_begin();
+        self.note_trouble();
         #[cfg(target_os = "macos")]
         self.sync_mac_toolbar();
         // 하단바 높이는 설정값이라 프레임 내내 여러 번 읽힌다. 여기서 한 번
@@ -1929,6 +1935,16 @@ impl App {
                     alert: !waiting && self.unread_panes.contains(id),
                     waiting,
                     quiet: self.blink_quiet.contains(id),
+                    signal: PaneSignal::of(crate::pane_signal::Facts {
+                        waiting,
+                        compacting: act.is_some_and(|a| matches!(a.state, crate::agent_state::AgentState::Compacting)),
+                        compact_pct: act.and_then(|a| a.compact_pct),
+                        busy,
+                        error: act.is_some_and(|a| matches!(a.state, crate::agent_state::AgentState::Error { .. })),
+                        done: self.unread_panes.contains(id),
+                        behind: act.is_some_and(|a| a.bg_active),
+                    }),
+                    shake: self.trouble_at.get(id).map_or(0.0, |at| crate::pane_signal::shake(at.elapsed().as_secs_f32())),
                     error: act.is_some_and(|a| a.has_error),
                     trouble: act.and_then(|a| a.stalled.clone()),
                     busy,
@@ -3103,7 +3119,7 @@ impl App {
                     // 여기도 모서리 두 곳을 오가던 점 쌍을 하나로 합쳤다.
                     if sb_wait.get(*i).copied().unwrap_or(false) {
                         if sb_wait_loud.get(*i).copied().unwrap_or(false) {
-                            blink_dot(g, icon_x + isz - 3.0, icon_y - 3.0, 6.0, theme::attention(), 0.9);
+                            blink_dot(g, icon_x + isz - 3.0, icon_y - 3.0, 6.0, theme::attention(), 1.0);
                         } else {
                             circle_rect(g, icon_x + isz - 3.0, icon_y - 3.0, 6.0, theme::attention());
                         }
@@ -3114,7 +3130,7 @@ impl App {
                             icon_y - 3.0,
                             6.0,
                             theme::accent(),
-                            1.6,
+                            2.0,
                         );
                     }
                     let show_close = sb_tabs.len() > 1 && (is_active || is_hover);
@@ -4195,7 +4211,6 @@ impl App {
             {
                 let (hmx, hmy) = self.cursor_px;
                 let accent = theme::accent();
-                let anim_phase = anim_phase_secs();
                 let mut handle_rects: Vec<(String, (f32, f32, f32, f32))> = Vec::new();
                 let mut zones: Vec<(String, (f32, f32, f32, f32))> = Vec::new();
                 let mut menu_hits: Vec<(ActionKind, (f32, f32, f32, f32))> = Vec::new();
@@ -4215,7 +4230,6 @@ impl App {
                     let head = active_pills.iter()
                         .find(|(id, ..)| id == fid && headered.contains(fid.as_str()))
                         .map(|(_, x, _, w, _)| (*x, *w, card.1 + (theme::PANE_CARD_BORDER + PANE_HEADER_HEIGHT).min(*fbox_h)));
-                    let ring = |g: &mut gpu::GpuRenderer, t: f32, col: [u8; 4]| draw_head_ring(g, card, head, card_radius, t, col);
                     // 학생색은 claude 가 도는 pane 에만 — 순수 셸에 남의 학생색이 둘러지면
                     // 「저 pane 에 누가 있다」로 잘못 읽힌다. 목록 보기는 앱 강조색을 따른다.
                     let edge_col = if agents_view_panes.contains(fid.as_str()) {
@@ -4237,11 +4251,10 @@ impl App {
                             let alpha = (u16::from(col[3]) * u16::from(self.pane_options.focus_opacity) / 100) as u8;
                             let col = theme::with_alpha(col, alpha);
                             let t = if zoom_focus { 2.0_f32 } else { 1.5_f32 };
-                            ring(g, t, col);
+                            draw_head_ring(g, card, head, card_radius, t, col);
                         }
                     }
-                    // 일하는 중·뒤에서 도는 중은 테두리로 말하지 않는다 — 걷는 학생·움직이는 로고·얼굴 모서리 점이
-                    // 말한다(2026-12-21 「프로세스바는 다 빼고 스프라이트로만」). 머리 없는 칸의 압축만 몫을 글로 얹는다.
+                    // 머리 없는 칸의 압축은 몫을 글로도 얹는다.
                     if !headered.contains(fid.as_str()) {
                         if let Some(a) = self.pane_activity.get(fid)
                             .filter(|a| matches!(a.state, crate::agent_state::AgentState::Compacting))
@@ -4256,30 +4269,6 @@ impl App {
                             g.round_rect_fill(lx - 5.0, ly - 2.0, lw + 10.0, cf + 6.0, 4.0, theme::with_alpha(accent, 0x33));
                             g.draw_text(lx, ly + 1.0, &label, gpu::DrawOpts { font_size: cf, color: accent, bold: true, italic: false });
                         }
-                    }
-                    // 손을 기다리는 pane — 네 변이 핑크로 깜빡인다(사용자: "내가
-                    // 엔터해야되거나 그런거는 핑크색으로 깜빡이게"). 일하는 중의 도는
-                    // 테두리와 **뜻이 정반대**라 색과 움직임으로 갈랐다: 학생색으로 도는 빛은 "놔둬도
-                    // 진행된다", 핑크 깜빡임은 "내가 손대야 풀린다". 상태가 배타적이라
-                    // (working ≠ waiting) 둘이 한 pane 에 같이 뜨지 않는다.
-                    //
-                    // 포커스 테두리(학생색) 위에 덧그린다 — 지금 보고 있는 pane 이
-                    // 물어보고 멈춘 경우, 급한 쪽이 이겨야 한다.
-                    // 메서드(`pane_needs_you`)를 쓰면 `&self` 를 통째로 빌려 렌더 루프의
-                    // 가변 대여와 부딪힌다 — 필드만 집어 자유함수로 판정한다.
-                    if self
-                        .pane_activity
-                        .get(fid)
-                        .is_some_and(|a| a.state.needs_you())
-                    {
-                        let mut col = theme::attention();
-                        // 사람이 이 방을 보러 왔으면 테두리는 그대로 두고 깜빡임만 멈춘다.
-                        col[3] = if self.blink_quiet.contains(fid) || crate::motion::reduced() {
-                            0xd0
-                        } else {
-                            (90.0 + 165.0 * breathe(anim_phase, 1.1)) as u8
-                        };
-                        ring(g, 2.0, col);
                     }
                     // 헤더 있는 pane(image/md/탭 2개+)은 헤더에 컨트롤이 다 있으니
                     // ··· 핸들은 생략한다 — 중복 진입점 제거. 단 메뉴 자체는 그린다:
@@ -5681,8 +5670,7 @@ impl App {
         // (사이드바에 뜨는 다른 방의 상태 표시는 정적이고, 깜빡이는 것들은
         // `window_alert`·`needs_you` 가 따로 펌프를 건다 — 여기서 좁혀도 안 멈춘다.)
         let bar_animating = self.pane_activity.iter().any(|(id, a)| {
-            (a.state.is_busy() || (a.state.needs_you() && !self.blink_quiet.contains(id)))
-                && visible_panes.contains(id)
+            a.state.is_busy() && visible_panes.contains(id)
         });
         // Split "needs a full chrome+grid rebuild" from "only the working-bar
         // sweep advances". A bar-only frame redraws cached chrome with a fresh
@@ -6548,7 +6536,7 @@ fn draw_header_rule(g: &mut gpu::GpuRenderer, x: f32, w: f32, y: f32, gap: Optio
     }
 }
 
-/// 초점·내 차례 윤곽. `head` 가 있으면 지금 탭 `(x, w)` 가 머리처럼 솟은 한 윤곽으로 칸 몸과 그 탭만 감싸고,
+/// 초점 윤곽. `head` 가 있으면 지금 탭 `(x, w)` 가 머리처럼 솟은 한 윤곽으로 칸 몸과 그 탭만 감싸고,
 /// 머리줄의 나머지(다른 탭·단추)는 밖에 둔다. 머리 윗변은 칸 윗변에 붙고, 맨 앞 탭이면 칸 왼변과 한 줄로 잇는다.
 fn draw_head_ring(g: &mut gpu::GpuRenderer, card: (f32, f32, f32, f32), head: Option<(f32, f32, f32)>, radius: f32, t: f32, col: [u8; 4]) {
     let Some((tx, tw, neck)) = head else {

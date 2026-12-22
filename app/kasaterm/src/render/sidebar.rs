@@ -474,7 +474,7 @@ pub(super) fn paint_layouts(
     g.push_clip(tab_strip_x, sb_view.0, tab_strip_w, sb_view.1);
     for ((_, id, r), info) in sb_mini.iter().zip(sb_mini_info.iter()) {
         let mark = begin_item(g, info);
-        let (mx, my, mw, mh) = *r;
+        let (mx, my, mw, mh) = (r.0 + info.shake, r.1, r.2, r.3);
         let cur = sb_active_pane.as_deref() == Some(id.as_str());
         // 히트 판정은 **레이아웃이 준 칸 그대로** 본다 — 아래에서 덱만큼
         // 줄이는 건 그림일 뿐이고, 클릭/드래그는 `sb_hits` 에 들어간 원래
@@ -494,59 +494,13 @@ pub(super) fn paint_layouts(
         if (hov || (force_tip && deck_tip.is_none())) && info.tab_peeks.len() > 1 {
             deck_tip = Some((mx + mw + 6.0, my, info.tab_peeks.clone()));
         }
-        // 손이 필요한 칸은 **칸째 숨쉰다**(2026-08-11 지시: "점 말고 칸이
-        // 빛나게"). 모서리 점으로도 말해 봤는데 6px 짜리가 얼굴 옆에 붙으니
-        // 칸이 작을수록 얼룩처럼 읽혔고, 좁은 칸에서는 아예 그려지지도
-        // 않았다(`mw > 16` 게이트). 칸 전체는 크기와 무관하게 보인다.
-        let signal = if info.waiting {
-            Some((theme::attention(), 0.9))
-        } else if info.alert {
-            Some((theme::accent(), 1.6))
+        crate::render::map_cell(g, (mx, my, mw, mh), if cur {
+            theme::accent()
+        } else if hov {
+            theme::surface_hover()
         } else {
-            None
-        };
-        round_rect(
-            g,
-            mx,
-            my,
-            mw,
-            mh,
-            2.0,
-            // 신호가 테두리를 가져간다 — 「내가 여기 있다」(cur)보다
-            // 「나를 기다린다」가 급한 소식이다.
-            if let Some((c, _)) = signal {
-                c
-            } else if cur {
-                theme::accent()
-            } else if hov {
-                theme::surface_hover()
-            } else {
-                theme::with_alpha(theme::border(), 0x66)
-            },
-        );
-        // 활성 칸은 **테두리로만** 표시한다. 통으로 칠하면 pane 이 하나인
-        // 방에서 카드 머리 아래가 통짜 accent 덩어리가 되어, 배치도가
-        // 아니라 잘못 칠해진 자리로 읽힌다(실측).
-        if mw > 5.0 && mh > 5.0 {
-            round_rect(
-                g,
-                mx + 1.5,
-                my + 1.5,
-                mw - 3.0,
-                mh - 3.0,
-                1.5,
-                theme::panel_bg(),
-            );
-        }
-        // 숨쉬는 건 안쪽 판이다. 테두리까지 같이 흐려지면 칸의 윤곽이
-        // 주기마다 사라져 배치도가 통째로 일렁인다.
-        if let Some((col, period)) = signal {
-            if mw > 5.0 && mh > 5.0 {
-                let mut c = col;
-                c[3] = signal_alpha(info.quiet, period);
-                round_rect(g, mx + 1.5, my + 1.5, mw - 3.0, mh - 3.0, 1.5, c);
-            }
-        }
+            theme::with_alpha(theme::border(), 0x66)
+        }, cur, info.signal, info.quiet);
         // 칸이 **누구 자리인지** 말한다. 목록을 걷어낸 이상 얼굴이 여기
         // 없으면 사이드바 어디에도 학생이 없다(사용자 2026-08-11: "미니맵은
         // 학생뭔지 보여야해"). 도는 중이면 줄에서 그랬듯 걷는다.
@@ -557,16 +511,9 @@ pub(super) fn paint_layouts(
         if metrics.map_label(mw, mh) {
             crate::sidebar_map::paint_title(g, *r, &info.student.title);
         }
-        if info.error {
-            let size = face.min(18.0);
-            g.queue_icon(
-                "triangle-alert",
-                fx + (face - size) / 2.0,
-                fy + (face - size) / 2.0,
-                size,
-                theme::danger(),
-            );
-        } else {
+        // 얼굴은 어느 상태에서나 남는다 — 누구인지는 얼굴이, 무엇인지는 테두리와 모서리 표식이 말한다.
+        let posed = info.signal.is_some_and(|s| s.paint_pose(g, &info.who, (fx, fy, face), info.quiet));
+        if !posed {
             let walked = info.busy
                 && draw_student_walk(
                     g,
@@ -596,24 +543,23 @@ pub(super) fn paint_layouts(
                 }
             }
         }
+        cell_badge(g, *r, info);
         // 일하는 중은 걷는 학생·움직이는 로고가 말하고, 바닥 줄에는 글만 얹는다 — 압축 몫 또는 도는 시간
         // (2026-12-21 「미니맵도 아웃라인으로만 돼있어서 구분잘안가 … 스프라이트로만 구분하고」).
         if minimap_has_bar(mw, mh) {
             let (bx, by, bw) = (mx + 2.0, my + mh - MINI_BAR_H - MINI_BAR_PAD, mw - 4.0);
-            // 글자는 얼굴 오른쪽 밖에서 시작할 자리가 있을 때만 — 칸은 5px 까지 작아지고, 우겨넣으면 얼굴 위에 숫자가
+            // 글자는 얼굴 오른쪽 밖이거나 얼굴보다 아래에 앉을 때만 — 칸은 5px 까지 작아지고, 우겨넣으면 얼굴 위에 숫자가
             // 겹친다(2026-08-24 「도는 것끼리 오래된 순서가 안 보인다」).
             if let Some((txt, col, bold)) = crate::render::activity_text(info.busy_secs, info.busy || info.bg_active, info.compact_pct) {
                 let fs = 9.0;
                 let lw = g.measure_chrome_text(&txt, fs, bold);
                 let lx = bx + bw - lw;
-                if lx >= fx + face + 2.0 {
+                let below = by - fs + 2.0 >= fy + face && lx >= bx;
+                if below || lx >= fx + face + 2.0 {
                     // 바닥 줄 위에 앉힌다 — 줄과 세로 중앙을 맞추면 글자 아래가 칸 밖으로 나간다.
                     g.draw_text(lx, by - fs + 2.0, &txt, gpu::DrawOpts { font_size: fs, color: col, bold, italic: false });
                 }
             }
-        }
-        if info.bg_active && !info.busy && !info.error {
-            crate::render::background_dot(g, (fx, fy, face), theme::panel_bg());
         }
         // 탭이 여럿인 pane 은 칸 바닥 왼쪽에 **점 줄** — 몇째 탭이 앞에
         // 나와 있는지. 전엔 뒷장이 우상단으로 계단지는 카드 덱이었는데,
@@ -678,13 +624,6 @@ pub(super) fn paint_layouts(
             let who = if info.who.is_empty() { id.as_str() } else { info.who.as_str() };
             undock_tip = Some((mx + mw + 6.0, my, format!("별도창 · {who}")));
         }
-        let signal = if info.waiting {
-            Some((theme::attention(), 0.9))
-        } else if info.alert {
-            Some((theme::accent(), 1.6))
-        } else {
-            None
-        };
         round_rect(
             g,
             mx,
@@ -698,38 +637,22 @@ pub(super) fn paint_layouts(
                 theme::with_alpha(theme::surface(), 0x80)
             },
         );
-        if let Some((col, period)) = signal {
-            if mw > 5.0 && mh > 5.0 {
-                let mut c = col;
-                c[3] = signal_alpha(info.quiet, period);
-                round_rect(g, mx + 1.5, my + 1.5, mw - 3.0, mh - 3.0, 1.5, c);
-            }
+        if let Some(col) = info.signal.and_then(|s| s.fill(info.quiet)).filter(|_| mw > 5.0 && mh > 5.0) {
+            round_rect(g, mx + 1.5, my + 1.5, mw - 3.0, mh - 3.0, 1.5, col);
         }
-        dashed_rect(
-            g,
-            mx,
-            my,
-            mw,
-            mh,
-            match signal {
-                Some((c, _)) => c,
-                None => theme::with_alpha(theme::border(), 0xaa),
-            },
-        );
+        // 떨어져 나온 칸은 본디 점선이라 상태는 그 점선의 색으로 말한다.
+        let called = info.signal.filter(|s| s.solid_edge().is_some() || *s == PaneSignal::Behind);
+        dashed_rect(g, mx, my, mw, mh, called.map_or(theme::with_alpha(theme::border(), 0xaa), PaneSignal::tone));
+        if let Some(signal) = info.signal.filter(|s| *s != PaneSignal::Behind) {
+            signal.paint_edge(g, *r, false);
+        }
         let (fx, fy, face) = metrics.face_box(*r);
         if metrics.map_label(mw, mh) {
             crate::sidebar_map::paint_title(g, *r, &info.student.title);
         }
-        if info.error {
-            let size = face.min(18.0);
-            g.queue_icon(
-                "triangle-alert",
-                fx + (face - size) / 2.0,
-                fy + (face - size) / 2.0,
-                size,
-                theme::danger(),
-            );
-        } else {
+        // 얼굴은 어느 상태에서나 남는다 — 누구인지는 얼굴이, 무엇인지는 테두리와 모서리 표식이 말한다.
+        let posed = info.signal.is_some_and(|s| s.paint_pose(g, &info.who, (fx, fy, face), info.quiet));
+        if !posed {
             let walked = info.busy
                 && draw_student_walk(
                     g,
@@ -749,16 +672,27 @@ pub(super) fn paint_layouts(
                 }
             }
         }
-        if info.bg_active && !info.busy && !info.error {
-            crate::render::background_dot(g, (fx, fy, face), theme::panel_bg());
-        }
-        if mw >= 22.0 {
+        if info.error || info.signal == Some(PaneSignal::Yours) {
+            cell_badge(g, *r, info);
+        } else if mw >= 22.0 {
             g.queue_icon("external-link", mx + mw - 10.0, my + 2.0, 8.0, theme::text_mute());
         }
         end_item(g, info, mark);
     }
     g.pop_clip();
     (undock_tip, deck_tip)
+}
+
+/// 칸 모서리의 표식 — 내 차례는 느낌표, 오류는 삼각형. 도는 중에 도구 하나가 실패한 것도 삼각형은 선다.
+fn cell_badge(g: &mut gpu::GpuRenderer, cell: (f32, f32, f32, f32), info: &SidebarRowInfo) {
+    if let Some(signal) = info.signal {
+        signal.paint_badge(g, cell);
+    }
+    if info.error && info.signal != Some(PaneSignal::Yours) {
+        if let Some((x, y)) = crate::sidebar_map::badge(cell) {
+            g.queue_icon("triangle-alert", x, y, crate::sidebar_map::BADGE, theme::danger());
+        }
+    }
 }
 
 /// 펼친 방의 pane 줄. 탭 카드가 그 자리를 이미 비워 뒀으므로(레이아웃이
@@ -783,8 +717,7 @@ pub(super) fn paint_rows(g: &mut gpu::GpuRenderer, s: &Strip, p: &Panes<'_>) {
                 cur: is_cur,
                 hover,
                 busy: info.busy,
-                waiting: info.waiting,
-                unread: info.alert,
+                signal: info.signal,
                 quiet: info.quiet,
                 compact_pct: info.compact_pct,
                 bg_active: info.bg_active,
@@ -972,11 +905,11 @@ pub(super) fn paint_rows(g: &mut gpu::GpuRenderer, s: &Strip, p: &Panes<'_>) {
         } else if info.waiting && info.quiet {
             circle_rect(g, dot_x, dot_y, 6.0, theme::attention());
         } else if info.waiting {
-            blink_dot(g, dot_x, dot_y, 6.0, theme::attention(), 0.9);
+            blink_dot(g, dot_x, dot_y, 6.0, theme::attention(), 1.0);
         } else if info.alert && info.quiet {
             circle_rect(g, dot_x, dot_y, 6.0, theme::accent());
         } else if info.alert {
-            blink_dot(g, dot_x, dot_y, 6.0, theme::accent(), 1.6);
+            blink_dot(g, dot_x, dot_y, 6.0, theme::accent(), 2.0);
         } else {
             circle_rect(g, dot_x, dot_y, 6.0, *col);
         }

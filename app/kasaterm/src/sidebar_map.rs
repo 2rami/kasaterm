@@ -46,6 +46,20 @@ pub(crate) fn layout((x, y, w, h): Rect) -> Layout {
     }
 }
 
+/// 칸 모서리 표식(느낌표·삼각형)의 지름.
+pub(crate) const BADGE: f32 = 12.0;
+
+/// 표식의 왼쪽 위. 이름이 얼굴 오른쪽에 서는 넓은 칸은 글을 피해 얼굴 어깨에, 그 밖은 칸 오른쪽 위에 앉는다. 너무 작은 칸은 없다.
+pub(crate) fn badge(cell: Rect) -> Option<(f32, f32)> {
+    let (x, y, w, _) = cell;
+    let l = layout(cell);
+    let (fx, fy, face) = l.face;
+    if face < 18.0 {
+        return None;
+    }
+    Some(if l.horizontal { (fx + face - 5.0, (fy - 5.0).max(y + 2.0)) } else { (x + w - BADGE - 3.0, y + 3.0) })
+}
+
 pub(crate) fn has_title(width: f32, height: f32) -> bool {
     layout((0.0, 0.0, width, height)).title.is_some()
 }

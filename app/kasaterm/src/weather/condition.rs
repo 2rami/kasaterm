@@ -71,4 +71,6 @@ impl Default for WeatherCondition {
 
 impl WeatherCondition {
     pub(crate) fn is_rain(&self) -> bool { *self == Self::Rain }
+    /// 빗줄기 갈래인가 — 창에서는 탭 머리가 아니라 윤곽에 떨어져 튄다.
+    pub(crate) fn is_rainfall(self) -> bool { self.material().0 == 0.0 }
 }

@@ -53,6 +53,7 @@ mod pane_options;
 mod motion;
 mod pane_motion;
 mod pane_program;
+mod pane_signal;
 mod pane_tabs;
 mod tab_list;
 mod lineedit;
@@ -5913,6 +5914,8 @@ struct App {
     /// haven't been opened since — drives the Dock badge count. Cleared when
     /// the pane becomes the focused active pane (`sync_dock_badge`).
     unread_panes: std::collections::HashSet<String>,
+    /// 오류로 멈춘 칸과 그 순간 — 테두리가 그때 한 번 흔들린다.
+    trouble_at: std::collections::HashMap<String, Instant>,
     unread_badge_states: HashMap<String, u8>,
     terminal_permission_open: bool,
     notification_view: Option<String>,
@@ -6589,6 +6592,7 @@ impl App {
             sidebar_row_drag: None,
             pane_claude_seen: std::collections::HashSet::new(),
             unread_panes: std::collections::HashSet::new(),
+            trouble_at: std::collections::HashMap::new(),
             unread_badge_states: HashMap::new(),
             terminal_permission_open: false,
             notification_view: None,

@@ -1,4 +1,5 @@
 use super::*;
+use crate::pane_signal::{Facts, PaneSignal};
 mod responsive_probe;
 pub(crate) mod activity;
 mod device_order;
@@ -494,36 +495,14 @@ fn draw_cell(
     let drop_here = drag.is_some_and(|d| d != row.remote_id.as_str()) && hover;
     g.hover_pointer |= hover && !row.closed;
     let busy = deck_busy(deck);
-    let waiting = machine.online && deck.iter().any(|r| r.needs_you());
-    // 본기기 배치도 칸과 같은 갈래 — 기다림이 이기고, 못 본 끝남은 느린 숨이다. 방을 보러 와 멈췄으면 서 있는다.
-    let quiet = !waiting && done == Some(true);
-    let signal = if waiting {
-        Some((theme::attention(), 0.9))
-    } else {
-        done.map(|_| (theme::accent(), 1.6))
-    };
-    round_rect(g, mx, my, mw, mh, 2.0, if drop_here {
-        theme::accent()
-    } else if let Some((c, _)) = signal {
-        c
-    } else if cur {
+    let signal = deck_signal(machine, deck, done).filter(|_| !drop_here);
+    crate::render::map_cell(g, cell, if drop_here || cur {
         theme::accent()
     } else if hover {
         theme::surface_hover()
     } else {
         theme::with_alpha(theme::border(), 0x66)
-    });
-    if mw > 5.0 && mh > 5.0 {
-        round_rect(g, mx + 1.5, my + 1.5, mw - 3.0, mh - 3.0, 1.5,
-            theme::panel_bg());
-    }
-    if let Some((col, period)) = signal {
-        if mw > 5.0 && mh > 5.0 {
-            let mut c = col;
-            c[3] = if quiet { 90 } else { (30.0 + 120.0 * crate::sprites::blinking(period)) as u8 };
-            round_rect(g, mx + 1.5, my + 1.5, mw - 3.0, mh - 3.0, 1.5, c);
-        }
-    }
+    }, cur, signal, done == Some(true));
     let metrics = crate::chrome::SidebarMetrics::new(view.2);
     let (fx, fy, face) = metrics.face_box(cell);
     if metrics.map_label(mw, mh) {
@@ -531,16 +510,22 @@ fn draw_cell(
     }
     let phase = crate::sprites::anim_phase_secs();
     let who = deck.iter().find(|r| !r.name.is_empty()).map_or("", |r| r.name.as_str());
-    let walked = busy && crate::sprites::draw_student_walk(g, who, fx, fy, face, phase);
-    if !walked && !crate::sprites::draw_student_face_anim(g, who, fx, fy, face, phase) {
+    let posed = signal.is_some_and(|s| s.paint_pose(g, who, (fx, fy, face), done == Some(true)));
+    let walked = !posed && busy && crate::sprites::draw_student_walk(g, who, fx, fy, face, phase);
+    if !posed && !walked && !crate::sprites::draw_student_face_anim(g, who, fx, fy, face, phase) {
         let size = face.min(16.0);
         let icon = crate::pane_program::program_icon(row.program);
         g.queue_icon(icon, fx + (face - size) / 2.0, fy + (face - size) / 2.0, size, theme::text_dim());
     }
-    let has_bar = crate::render::minimap_has_bar(mw, mh);
-    if !busy && deck.iter().any(|r| r.background && !r.closed) {
-        crate::render::background_dot(g, (fx, fy, face), theme::panel_bg());
+    if let Some(signal) = signal {
+        signal.paint_badge(g, cell);
+        if signal == PaneSignal::Trouble {
+            if let Some((x, y)) = crate::sidebar_map::badge(cell) {
+                g.queue_icon("triangle-alert", x, y, crate::sidebar_map::BADGE, theme::danger());
+            }
+        }
     }
+    let has_bar = crate::render::minimap_has_bar(mw, mh);
     // 탭은 바닥의 점 줄 — 첫 점(바깥 자리)이 넓고, 나머지는 흐리게. 본기기와 같은 그림.
     if deck.len() > 1 && mw > 16.0 && mh > 16.0 {
         let (dot, gap) = (2.5, 1.5);
@@ -582,6 +567,20 @@ fn remote_student(machine: &state::MachinesColMachine, deck: &[&state::MachinesC
     }
 }
 
+/// 그 칸의 상태 테두리 — 이 기기 칸과 같은 판정이다. 압축 몫은 저쪽이 안 넘긴다.
+fn deck_signal(machine: &state::MachinesColMachine, deck: &[&state::MachinesColRow], done: Option<bool>) -> Option<PaneSignal> {
+    let open = || deck.iter().filter(|r| !r.closed);
+    PaneSignal::of(Facts {
+        waiting: machine.online && open().any(|r| r.needs_you()),
+        compacting: open().any(|r| r.status == "compacting"),
+        compact_pct: None,
+        busy: deck_busy(deck),
+        error: machine.online && open().any(|r| r.error.is_some()),
+        done: done.is_some(),
+        behind: open().any(|r| r.background),
+    })
+}
+
 /// 칸(바깥 pane 과 그 탭들) 중 하나라도 도는가 — 배치도 칸과 목록 줄이 같은 답을 쓴다.
 fn deck_busy(deck: &[&state::MachinesColRow]) -> bool {
     deck.iter().any(|r| matches!(r.status.as_str(), "working" | "compacting"))
@@ -615,11 +614,10 @@ fn draw_list_row(
         hover,
         // 다른 기기 배치도 칸(`draw_cell`)과 같은 값 — 도는 중이면 쓸림 띠, compact %·시간은 저쪽이 안 넘긴다.
         busy: deck_busy(deck),
-        waiting: machine.online && deck.iter().any(|r| r.needs_you()),
-        unread: done.is_some(),
+        signal: deck_signal(machine, deck, done),
         quiet: done == Some(true),
         compact_pct: None,
-        bg_active: false,
+        bg_active: deck.iter().any(|r| r.background && !r.closed),
         busy_secs: None,
         muted: head.closed,
         trouble: deck.iter().find_map(|r| r.error.as_deref()).filter(|_| machine.online),
@@ -799,11 +797,11 @@ fn draw_rows(
             let waits = machine.online && list.iter().any(|r| r.needs_you());
             let done = machine.online.then(|| deck_done(ctx.done, &machine.label, list)).flatten();
             if collapsed && waits {
-                crate::sprites::blink_dot(g, tab_x + 12.0, y + 13.0, 9.0, theme::attention(), 0.9);
+                crate::sprites::blink_dot(g, tab_x + 12.0, y + 13.0, 9.0, theme::attention(), 1.0);
             } else if collapsed && done == Some(true) {
                 circle_rect(g, tab_x + 12.0, y + 13.0, 9.0, theme::accent());
             } else if collapsed && done.is_some() {
-                crate::sprites::blink_dot(g, tab_x + 12.0, y + 13.0, 9.0, theme::accent(), 1.6);
+                crate::sprites::blink_dot(g, tab_x + 12.0, y + 13.0, 9.0, theme::accent(), 2.0);
             }
             // 펼침 배지 — 본기기 `window_expand_rect` 와 같은 pill(칸 수 포함).
             let badge_w = if stacks.len() >= 10 { 44.0 } else { 37.0 };

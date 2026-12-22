@@ -349,43 +349,51 @@ fn rimDistance(p: vec2f, size: vec2f, radius: f32) -> f32 {
     return -(length(max(q, vec2f(0.0))) + min(max(q.x, q.y), 0.0) - r);
 }
 
-// 탭 안의 비. 알약이 20px 안팎이라 칸 크기 빗줄기는 한 장 만에 지나가 깜빡임으로 보인다. 짧고 느린
-// 줄기가 알약 바닥에 닿아 작은 물방울로 튄다. 돌려주는 값은 빗물의 덮임.
-fn tabRain(p: vec2f, size: vec2f, t: f32, amount: f32, wind: f32, seed: f32) -> f32 {
-    let pitch = 4.0;
-    let slant = 0.35 * wind;
-    let floorY = size.y - 2.0;
-    let fall = size.y + 14.0;
-    let home = floor((p.x - slant * p.y) / pitch);
+// 칸 윤곽에 튀는 빗방울 — 방울 하나가 떨어져 닿은 바로 그 자리에서 튄다. `p.y` 0 이 바닥이고 위가 음수, `sky` 는
+// 떨어지는 거리다. 돌려주는 값은 (떨어지는 방울, 튄 물).
+fn splash(p: vec2f, width: f32, sky: f32, t: f32, amount: f32, wind: f32, seed: f32) -> vec2f {
+    if (p.y < -sky || p.y > 2.0 || p.x < 0.0 || p.x > width) { return vec2f(0.0); }
+    let pitch = 13.0;
+    let speed = 210.0;
+    let chance = 0.68 + 0.32 * amount;
+    let lift = min(1.0, sky / 14.0);
+    let home = floor(p.x / pitch);
+    var drop = 0.0;
     var light = 0.0;
     for (var k = -2; k <= 2; k++) {
         let id = home + f32(k);
-        let speed = mix(50.0, 78.0, grain(vec2f(id, seed + 3.0))) * (0.85 + 0.35 * amount);
-        let cyc = t * speed / fall + grain(vec2f(id, seed));
-        let n = floor(cyc);
-        if (grain(vec2f(id + n * 7.13, seed + 1.0)) > 0.38 + 0.5 * amount) { continue; }
-        let x0 = (id + 0.2 + 0.6 * grain(vec2f(id * 1.37 + n, seed + 2.0))) * pitch;
-        let head = -6.0 + fract(cyc) * fall;
-        if (head <= floorY) {
-            let along = head - p.y;
-            let len = mix(5.0, 8.5, grain(vec2f(id + n, seed + 4.0)));
-            let dx = p.x - (x0 + slant * p.y);
-            light += smoothstep(-0.6, 0.0, along) * pow(1.0 - smoothstep(0.0, len, along), 0.7)
-                * (1.0 - smoothstep(0.275, 1.05, abs(dx))) * 0.95;
-        } else {
-            let u = (head - floorY) / speed / 0.16;
-            if (u < 1.0) {
-                let land = x0 + slant * floorY;
-                for (var j = 0; j < 2; j++) {
-                    let side = f32(j) * 2.0 - 1.0;
-                    let c = vec2f(land + side * (1.0 + 3.5 * u), floorY - 9.0 * u * (1.0 - u));
-                    light += (1.0 - smoothstep(0.3, 0.75, length(p - c))) * (1.0 - u);
-                }
-                light += (1.0 - smoothstep(0.0, 1.0, length(vec2f((p.x - land) * 0.45, p.y - floorY)))) * (1.0 - u) * 0.5;
-            }
+        let beat = mix(0.95, 1.75, grain(vec2f(id, seed + 5.0))) / (0.75 + 0.5 * amount);
+        let clock = t / beat + grain(vec2f(id, seed));
+        // 다음에 닿을 방울. 닿는 순간이 튀는 물의 시작과 맞물린다.
+        let next = vec2f(id + 0.37 * (floor(clock) + 1.0), seed + 1.0);
+        if (grain(next) <= chance) {
+            let along = -(1.0 - fract(clock)) * beat * speed - p.y;
+            let len = mix(8.0, 13.0, grain(next + 6.0));
+            let x = (id + 0.15 + 0.7 * grain(next + 2.0)) * pitch + wind * 0.35 * p.y;
+            drop += smoothstep(-0.8, 0.0, along) * (1.0 - smoothstep(0.0, len, along))
+                * (1.0 - smoothstep(0.35, 1.15, abs(p.x - x))) * smoothstep(-sky, -sky * 0.72, p.y);
+        }
+        let key = vec2f(id + 0.37 * floor(clock), seed + 1.0);
+        if (grain(key) > chance) { continue; }
+        let land = (id + 0.15 + 0.7 * grain(key + 2.0)) * pitch;
+        let age = fract(clock) * beat;
+        let power = 0.55 + 0.45 * grain(key + 4.0);
+        let ring = age / 0.30;
+        if (ring < 1.0) {
+            let d = length(vec2f((p.x - land) / (1.5 + 6.5 * ring * power), p.y / 1.15));
+            light += (1.0 - smoothstep(0.55, 1.0, d)) * (1.0 - ring) * 0.75;
+        }
+        for (var j = 0; j < 4; j++) {
+            let n = grain(key + f32(j) * 9.7 + 3.3);
+            let u = age / (0.26 + 0.20 * n);
+            if (u >= 1.0) { continue; }
+            let lean = (f32(j) - 1.5) / 1.5;
+            let center = vec2f(land + (lean * (3.5 + 4.5 * n) * power + wind * 5.0) * u,
+                -4.0 * u * (1.0 - u) * (5.5 + 8.0 * n) * power * lift * (1.15 - 0.45 * abs(lean)));
+            light += (1.0 - smoothstep(0.55, 1.25 + 0.55 * n * power, length(p - center))) * (1.0 - u * u);
         }
     }
-    return min(light, 1.0);
+    return min(vec2f(drop, light), vec2f(1.0));
 }
 
 @fragment
@@ -408,19 +416,13 @@ fn fs_showers(in: VOut) -> @location(0) vec4f {
         let pill = rg.b[owner].y;
         if (pill > 0.0) {
             let cover = clamp(rimDistance(local, size, pill) * g.t.z + 0.5, 0.0, 1.0) * opacity;
-            // 탭 글자 위에서는 옅게 — 비가 제목을 지우지 않게.
+            // 탭 글자 위에서는 옅게 — 날씨가 제목을 지우지 않게.
             let keep = 1.0 - 0.75 * smoothstep(0.5, 0.8, luminance);
-            if (cover > 0.0 && material == 0.0) {
-                let veil = 0.22 * smoothstep(0.15, 0.85, haze(vec2f(local.x / 22.0 - g.t.x * 0.35, local.y / 9.0)))
-                    * (1.0 - 0.5 * local.y / size.y);
-                col = mix(col, vec3f(0.06, 0.10, 0.16), veil * cover * keep);
-                let rain = tabRain(local, size, g.t.x, rainRate(amount, variant), g.rain.y, rg.a[owner].w);
-                col = mix(col, ink, rain * 0.85 * cover * keep);
-            } else if (cover > 0.0) {
+            if (cover > 0.0) {
                 let sky = conditionLayer(local, size, g.t.x, material, variant, g.rain.y, amount, 1.0, ink, g.rain.w);
                 col = col * (1.0 - sky.a * cover * keep) + sky.rgb * cover * keep;
             }
-        } else if (opacity > 0.0) {
+        } else if (opacity > 0.0 && pill == 0.0) {
             if (material == 0.0) {
                 let rate = rainRate(amount, variant);
                 var water = vec2f(0.0);
@@ -438,11 +440,42 @@ fn fs_showers(in: VOut) -> @location(0) vec4f {
             col = mix(col, rg.n.yzw, edge_light(local, size, rg.a[owner].z, g.t.x, g.rain.w));
         }
     }
+    // 칸 뒤로 보이는 바탕의 비. 칸이 앞에 있어 틈으로만 보인다. 물안개는 깔지 않는다 — 틈이 6px 라 얼룩으로 읽힌다.
     if (g.rain.w > 0.0) {
+        var open = 0.0;
+        var rate = 0.0;
+        for (var i = 0; i < i32(rg.n.x); i++) {
+            if (rg.b[i].y != -2.0 || !inside(px, rg.rect[i])) { continue; }
+            open = max(open, smoothstep(0.28, 1.0, rg.b[i].w));
+            rate = max(rate, rainRate(rg.b[i].z, rg.a[i].y));
+        }
+        if (open > 0.0) {
+            for (var i = 0; i < i32(rg.n.x); i++) {
+                if (rg.b[i].y != -3.0) { continue; }
+                let hidden = rimDistance((px - rg.rect[i].xy) / g.t.z, rg.rect[i].zw / g.t.z, rg.b[i].z) * g.t.z + 0.5;
+                open *= 1.0 - clamp(hidden, 0.0, 1.0);
+            }
+        }
+        if (open > 0.0) {
+            let p = px / g.t.z;
+            let rain = falling(p, g.t.x, g.rain.y, rate, 0.05) + falling(p + 5.0, g.t.x, g.rain.y, rate, 0.22)
+                + falling(p, g.t.x, g.rain.y, rate, 0.48) + falling(p + 9.0, g.t.x, g.rain.y, rate, 0.75);
+            col = mix(col, ink, min(rain * 1.7, 0.8) * open);
+        }
         for (var i = 0; i < i32(rg.n.x); i++) {
             let dropAlpha = smoothstep(0.28, 1.0, rg.b[i].w);
             let r = rg.rect[i];
             let local = (px - r.xy) / g.t.z;
+            if (rg.b[i].y < -1.5) { continue; }
+            if (rg.b[i].y < 0.0) {
+                let size = r.zw / g.t.z;
+                let hit = splash(local - vec2f(0.0, size.y), size.x, size.y, g.t.x, rainRate(rg.b[i].z, rg.a[i].y),
+                    g.rain.y, rg.a[i].w);
+                // 뒤쪽 탭 이름과 단추 위를 지나는 방울은 옅게.
+                let keep = 1.0 - 0.8 * smoothstep(0.42, 0.75, luminance);
+                col = mix(col, ink, max(hit.x * 0.80, hit.y * 0.95) * keep * dropAlpha);
+                continue;
+            }
             if (rg.a[i].x != 0.0 || rg.b[i].y > 0.0 || dropAlpha <= 0.0 || local.y < -32.0 || local.y > 2.0 ||
                 local.x < 8.0 || local.x > r.z / g.t.z - 8.0) { continue; }
             let hit = impact(local, g.t.x, rainRate(rg.b[i].z, rg.a[i].y), g.rain.y, rg.a[i].w);

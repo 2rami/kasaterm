@@ -179,8 +179,8 @@ impl WeatherSettings {
 
     pub(crate) fn indicator(&self, phase: Phase) -> Indicator {
         self.indicators.get(&phase).copied().unwrap_or_else(|| match phase {
-            Phase::Working | Phase::Compacting => Indicator { weather: Some(self.condition), edges: 0 },
-            Phase::Background => Indicator { weather: None, edges: 15 },
+            // 비는 일하는 중만 뜻한다. 압축은 배치도 칸의 차오르는 테두리와 몫이 말한다.
+            Phase::Working => Indicator { weather: Some(self.condition), edges: 0 },
             _ => Indicator::default(),
         })
     }

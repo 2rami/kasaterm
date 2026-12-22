@@ -7,6 +7,7 @@
 //! 「사이드바 현황 목록」.
 
 use super::*;
+use crate::pane_signal::PaneSignal;
 use kasa_socket::backend::Backend;
 
 /// 두 줄 목록 행. 얼굴 20 · 첫 줄 세션 이름 12 · 둘째 줄 진행 띠와 경과 시간 10.5(줄높이 14).
@@ -213,8 +214,7 @@ pub(crate) struct RowPaint<'a> {
     pub(crate) hover: bool,
     /// 도는 중 — 학생이 걷고 띠가 쓸린다.
     pub(crate) busy: bool,
-    pub(crate) waiting: bool,
-    pub(crate) unread: bool,
+    pub(crate) signal: Option<PaneSignal>,
     pub(crate) quiet: bool,
     /// 아래 셋은 배치도 칸 바닥 띠와 같은 값이다(`render::progress_bar`·`elapsed_mark`).
     pub(crate) compact_pct: Option<u8>,
@@ -237,13 +237,17 @@ pub(crate) fn paint_row(g: &mut gpu::GpuRenderer, rect: Rect, p: &RowPaint) {
     } else if p.hover {
         round_rect(g, rx, ry, rw, rh, theme::radius_sm(), theme::surface_hover());
     }
-    let band = if p.muted { None } else if p.waiting { Some((theme::attention(), 0.9)) }
-        else if p.unread { Some((theme::accent(), 1.6)) } else { None };
-    if let Some((mut color, period)) = band {
-        if !p.quiet {
-            color[3] = (90.0 + 165.0 * crate::sprites::blinking(period)) as u8;
+    // 왼쪽 띠가 배치도 칸 테두리와 같은 색·같은 박자로 말한다. 뒤에서 도는 중은 점선이고, 압축은 오른쪽 몫이 말한다.
+    match p.signal.filter(|_| !p.muted) {
+        None | Some(PaneSignal::Compacting(_)) => {}
+        Some(s @ PaneSignal::Behind) => {
+            let (mut y, end) = (ry + 4.0, ry + rh - 4.0);
+            while y < end {
+                g.rect(rx, y, 2.0, 4.0_f32.min(end - y), s.tone());
+                y += 7.0;
+            }
         }
-        g.rect(rx, ry + 3.0, 2.0, rh - 6.0, color);
+        Some(s) => g.rect(rx, ry + 3.0, 2.0, rh - 6.0, theme::with_alpha(s.tone(), (255.0 * s.level(p.quiet, 0.35)) as u8)),
     }
     let phase = crate::sprites::anim_phase_secs();
     let (fx, fy) = (rx + 8.0, if single { ry + (rh - face) / 2.0 } else { ry + 5.0 });
@@ -281,10 +285,6 @@ pub(crate) fn paint_row(g: &mut gpu::GpuRenderer, rect: Rect, p: &RowPaint) {
             let color = if trouble.is_some() { theme::danger() } else { theme::text_dim() };
             g.draw_text(tx, line_y, &detail, gpu::DrawOpts { font_size: 10.5, color, bold: false, italic: false });
         }
-    }
-    if p.bg_active && !p.busy {
-        let ring = if p.cur { theme::surface_active() } else if p.hover { theme::surface_hover() } else { theme::panel_bg() };
-        crate::render::background_dot(g, (fx, fy, face), ring);
     }
 }
 
