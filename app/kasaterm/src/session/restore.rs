@@ -477,6 +477,7 @@ impl App {
                 continue;
             };
             let Some(id) = self.restore_leaf(leaf, cols, rows, None) else {
+                self.keep_unrestored(leaf, self.active_window);
                 continue;
             };
             let home = (u.get("home_window").and_then(|v| v.as_u64()).unwrap_or(0) as usize)
@@ -584,6 +585,12 @@ impl App {
         }
     }
 
+    /// 복원하다 못 살린 이 기기의 칸을 보관된 칸으로 남긴다. 배치에서만 빼면 다음 저장이 셸 id 까지 지워,
+    /// 살아 있는 셸로 돌아갈 길이 없어진다.
+    fn keep_unrestored(&mut self, rec: &serde_json::Value, window: usize) {
+        self.closed_panes.extend(super::local_restore::unrestored(rec, window));
+    }
+
     /// Recursively rebuild one window's BSP tree from its saved JSON, spawning a
     /// pane per surviving leaf. A leaf whose record is null (cwd/pid unresolved
     /// at save) or whose PTY fails to spawn is dropped, and a split with one
@@ -608,7 +615,10 @@ impl App {
             if leaf.is_null() {
                 return None;
             }
-            let id = self.restore_leaf(leaf, cols, rows, None)?;
+            let Some(id) = self.restore_leaf(leaf, cols, rows, None) else {
+                self.keep_unrestored(leaf, self.windows.len());
+                return None;
+            };
             return Some(kasa_pty::PtyLayout::Leaf { pane_id: id });
         }
         if let Some(split) = node.get("split") {
@@ -685,6 +695,8 @@ impl App {
                     failed.character = t["character"].as_str().unwrap_or_default().to_owned();
                     failed.rec = t.clone();
                     self.closed_panes.push(failed);
+                } else {
+                    self.keep_unrestored(t, self.active_window);
                 }
                 // 조용히 빠지면 「탭이 왜 안 돌아왔나」를 사후에 짚을 수가 없다 —
                 // 2026-09-14 에 학생 넷을 잃고도 로그가 한 줄도 없어 저장·복원 중
@@ -1047,15 +1059,21 @@ impl App {
                 let _ = kasa_characters::character::bind_session_character(sid, &now);
             }
         }
-        // 앱 밖 프로세스가 쥔 셸이 살아 있으면 그대로 다시 붙는다. 못 붙으면 그 셸을 끝내고 예전처럼
-        // 되살린다 — 남겨 두면 같은 대화를 두 claude 가 연다.
-        let held = rec.get("held").and_then(|v| v.as_str());
-        let reattached = held.and_then(|h| crate::pty_holder::reattach(&id, h, cols, rows));
-        if let (Some(h), None) = (held, &reattached) {
-            crate::pty_holder::discard(h);
-        }
-        let is_reattached = reattached.is_some();
-        let session = match reattached.map(Ok).unwrap_or_else(|| crate::pty_holder::start_local(kasa_pty::PtyOptions {
+        // 앱 밖 프로세스가 쥔 셸이 살아 있으면 그대로 다시 붙는다. 그 셸이 없을 때만 예전처럼 되살린다 —
+        // 살아 있는데 못 붙은 셸을 두고 새로 띄우면 같은 대화를 두 claude 가 연다.
+        let reattached = match rec.get("held").and_then(|v| v.as_str()) {
+            None => None,
+            Some(h) => match crate::pty_holder::reattach(&id, h, cols, rows) {
+                crate::pty_holder::Reattach::Attached(session) => Some(Ok(session)),
+                crate::pty_holder::Reattach::Gone => {
+                    crate::pty_holder::discard(h);
+                    None
+                }
+                crate::pty_holder::Reattach::Unreachable(e) => Some(Err(e.context("살아 있는 셸에 못 붙었다"))),
+            },
+        };
+        let is_reattached = matches!(reattached, Some(Ok(_)));
+        let session = match reattached.unwrap_or_else(|| crate::pty_holder::start_local(kasa_pty::PtyOptions {
             shell: crate::spawn_env::resolve_restored_shell(rec.get("shell").and_then(|v| v.as_str())),
             cwd: cwd.clone(),
             cols,
@@ -1067,12 +1085,11 @@ impl App {
             Ok(s) => s,
             Err(e) => {
                 // 조용히 버리면 사용자는 「세션이 없어졌다」만 안다 — 어느 창이
-                // 왜 빠졌는지 화면에 말한다. 대화 파일은 그대로라 resume 으로
-                // 살릴 수 있다는 것까지.
+                // 왜 빠졌는지 화면에 말한다.
                 eprintln!("[restore] pane {id} spawn failed: {e:#}");
                 self.set_toast(
                     format!(
-                        "복원에서 {} 창을 잃었어요({e}) — 대화 파일은 남아 있어요",
+                        "{} 칸을 되살리지 못했어요({e}) — 메뉴 「닫은 것 다시 열기」로 다시 붙일 수 있어요",
                         rec.get("character").and_then(|c| c.as_str()).unwrap_or(&id)
                     ));
                 if hidden.is_some() {

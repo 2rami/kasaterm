@@ -313,6 +313,16 @@ pub(super) fn history(original: &Value) -> Vec<crate::ClosedPane> {
         .collect()
 }
 
+/// 못 살린 이 기기 칸의 보관 기록. 다른 기기의 거울은 되살릴 셸이 없어 남기지 않는다.
+pub(super) fn unrestored(rec: &Value, window: usize) -> Option<crate::ClosedPane> {
+    let rec = record(rec)?;
+    let folder = rec["cwd"].as_str().and_then(|cwd| cwd.rsplit(['/', '\\']).find(|part| !part.is_empty())).unwrap_or_default();
+    history_entry(&json!({
+        "pane_id": rec["pane_id"], "character": rec["character"], "folder": folder,
+        "window": window, "stashed": true, "retained_by": "deferred_restore", "rec": rec,
+    }))
+}
+
 pub(super) fn history_entry(entry: &Value) -> Option<crate::ClosedPane> {
     let rec = entry.get("rec")?.clone();
     if rec.is_null() {
@@ -356,6 +366,16 @@ fn carries_nothing(entry: &Value, rec: &Value) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_pane_that_failed_to_come_back_keeps_its_live_shell_on_the_shelf() {
+        let rec = json!({"pane_id": "%25", "character": "니지", "cwd": "/work/kasaterm/", "session_id": "s", "held": "held-1"});
+        let kept = unrestored(&rec, 1).unwrap();
+        assert_eq!((kept.pane_id.as_str(), kept.folder.as_str(), kept.window), ("%25", "kasaterm", 1));
+        assert!(kept.stashed && !kept.alive, "정리 상한에 밀려 사라지지 않고, 켜 있는 칸으로 치지 않는다");
+        assert_eq!(kept.rec["held"], "held-1", "이 id 가 있어야 다시 열 때 그 셸로 돌아간다");
+        assert!(unrestored(&json!({"remote_base": "http://127.0.0.1:1", "remote_pane": "%1"}), 0).is_none());
+    }
 
     #[test]
     fn retained_reasons_round_trip_without_inventing_legacy_user_intent() {

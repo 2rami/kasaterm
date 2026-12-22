@@ -6902,6 +6902,8 @@ impl ViewerLaunch {
 }
 
 fn main() -> Result<(), Box<dyn Error>> {
+    #[cfg(unix)]
+    bootstrap::raise_open_file_limit();
     // 무엇이든 띄우기 전에 — 끄는 중 띄운 자식의 오류 창은 여기서 물려준 모드가 막는다.
     #[cfg(windows)]
     kasa_socket::session_end::quiet_loader_error_boxes();

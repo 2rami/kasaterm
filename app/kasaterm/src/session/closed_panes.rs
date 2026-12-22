@@ -218,6 +218,8 @@ impl App {
         let c = self.closed_panes.remove(idx);
         if c.alive {
             self.kill_hidden_pane(&c.pane_id);
+        } else {
+            crate::pty_holder::discard_unattached(&c.rec);
         }
         // 마지막 하나를 지우면 하단바가 접힌다 — 그만큼 그리드가 다시 늘어야 한다.
         // 안 그러면 바가 있던 40px 이 빈 띠로 남는다(닫을 때는 `hide_pane` 이 이미

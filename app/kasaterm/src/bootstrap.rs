@@ -498,6 +498,23 @@ pub(crate) const TASK_KEEP_DAYS: u64 = 3;
 /// 옮겨 간 뒤에도 목록 맨 위를 차지하고 있었다 — 열린 것이 먼저 그려지기 때문.)
 pub(crate) const TASK_OPEN_KEEP_DAYS: u64 = 14;
 
+/// macOS 가 GUI 앱에 주는 열린 파일 한도는 256 이다. 기기 연결과 칸 복원이 겹치는 부팅 첫 몇 초에 그 한도를 넘어
+/// 살아 있는 셸에 못 붙은 일이 있었다. 10240 은 macOS 가 받아 주는 최대(`OPEN_MAX`)다.
+#[cfg(unix)]
+pub(crate) fn raise_open_file_limit() {
+    const WANT: libc::rlim_t = 10_240;
+    let mut limit = libc::rlimit { rlim_cur: 0, rlim_max: 0 };
+    unsafe {
+        if libc::getrlimit(libc::RLIMIT_NOFILE, &mut limit) != 0 || limit.rlim_cur >= WANT {
+            return;
+        }
+        limit.rlim_cur = WANT.min(limit.rlim_max);
+        if libc::setrlimit(libc::RLIMIT_NOFILE, &limit) != 0 {
+            eprintln!("[boot] 열린 파일 한도를 못 올렸다: {}", std::io::Error::last_os_error());
+        }
+    }
+}
+
 /// 다 끝난 태스크 파일을 치운다 — **태스크 저장소가 쌓이기만 하고 아무도 안 비웠다.**
 ///
 /// 저장소는 `~/.claude/tasks/<팀>/` 이고 팀 = 방(cwd) 이라, 한 방에서 2주를 일하면

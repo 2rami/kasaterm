@@ -178,27 +178,48 @@ pub(crate) fn start_local(opts: kasa_pty::PtyOptions) -> anyhow::Result<Arc<kasa
     Ok(Arc::new(kasa_pty::PtySession::start(opts)?))
 }
 
-/// 재시작 복원 — 저장된 쥐는 쪽 세션이 살아 있으면 다시 붙는다. 없으면 None 이고 복원은 예전 길로 간다.
-pub(crate) fn reattach(pane: &str, holder_id: &str, cols: u16, rows: u16) -> Option<Arc<kasa_pty::PtySession>> {
-    let info = current_holder(false).ok().filter(|info| info.proto == PROTO)?;
-    let listed = request(&control_path()?, "list", serde_json::json!({})).ok()?;
-    let row = listed.as_array()?.iter().find(|r| r["id"].as_str() == Some(holder_id))?;
-    if row["alive"].as_bool() != Some(true) {
-        return None;
-    }
+pub(crate) enum Reattach {
+    Attached(Arc<kasa_pty::PtySession>),
+    /// 그 셸은 이제 없거나 이 버전이 붙을 수 없다 — 대화 기록으로 새로 되살려도 된다.
+    Gone,
+    /// 셸이 살아 있을 수 있는데 지금 못 붙었다. 끝내거나 같은 대화를 또 열면 하던 일을 잃는다.
+    Unreachable(anyhow::Error),
+}
+
+/// 재시작 복원 — 저장된 쥐는 쪽 세션이 살아 있으면 다시 붙는다.
+pub(crate) fn reattach(pane: &str, holder_id: &str, cols: u16, rows: u16) -> Reattach {
+    let Some(path) = control_path() else { return Reattach::Gone };
+    let info = match current_holder(false) {
+        Ok(info) if info.proto == PROTO => info,
+        Ok(_) => return Reattach::Gone,
+        Err(e) if nobody_listens(&e) => return Reattach::Gone,
+        Err(e) => return Reattach::Unreachable(e),
+    };
+    let listed = match request(&path, "list", serde_json::json!({})) {
+        Ok(listed) => listed,
+        Err(e) => return Reattach::Unreachable(e),
+    };
+    let row = listed.as_array().into_iter().flatten().find(|r| r["id"].as_str() == Some(holder_id) && r["alive"].as_bool() == Some(true));
+    let Some(row) = row else { return Reattach::Gone };
     point_app_alias();
     let elder = row["via"].as_str().map(|via| (std::path::PathBuf::from(via), row["holder_pid"].as_u64().unwrap_or_default() as u32));
     match attach(&info, elder, pane, holder_id, cols, rows, held_process(row)) {
         Ok(session) => {
             // 앱이 꺼져 있던 동안 온 보고는 바이트로 다시 오지 않는다 — 쥐는 쪽이 받아 둔 것을 이어받는다.
             session.seed_resume_records(records_from_json(&row["resume"]));
-            Some(session)
+            Reattach::Attached(session)
         }
-        Err(e) => {
-            eprintln!("[pty-holder] {pane} 다시 붙기 실패: {e:#}");
-            None
-        }
+        Err(e) => Reattach::Unreachable(e),
     }
+}
+
+/// 제어 통로를 받는 프로세스가 아예 없다. 열린 파일 한도·응답 지연 같은 이쪽 사정은 여기 들지 않는다.
+fn nobody_listens(error: &anyhow::Error) -> bool {
+    use std::io::ErrorKind;
+    error
+        .chain()
+        .filter_map(|cause| cause.downcast_ref::<std::io::Error>())
+        .any(|io| matches!(io.kind(), ErrorKind::NotFound | ErrorKind::ConnectionRefused))
 }
 
 /// 칸의 출력이 끝났을 때, 셸이 스스로 끝난 것이 아니라 그 칸을 쥔 프로세스가 죽은 것인가. 그 프로세스가 빠진
@@ -234,6 +255,15 @@ pub(crate) fn note_record(pane: &str, record: &serde_json::Map<String, serde_jso
 /// 쥐는 프로세스가 죽어 그 칸을 다시 세울 때 쓸 마지막 기록을 꺼내고 칸을 명부에서 뺀다.
 pub(crate) fn take_lost(pane: &str) -> Option<serde_json::Value> {
     held().lock().unwrap().remove(pane).and_then(|entry| entry.record)
+}
+
+/// 못 붙은 채 남은 기록을 사용자가 지울 때 그 셸도 끝낸다. 다른 칸이 이미 그 셸에 붙어 있으면 그대로 둔다.
+pub(crate) fn discard_unattached(record: &serde_json::Value) {
+    let Some(id) = record.get("held").and_then(|v| v.as_str()) else { return };
+    let attached = held().lock().unwrap().values().any(|entry| entry.holder_id == id && entry.session.strong_count() > 0);
+    if !attached {
+        discard(id);
+    }
 }
 
 /// 다시 붙지 않을 세션을 끝낸다 — 복원이 다른 길을 고르면 쥐는 쪽 셸이 주인 없이 남는다.
@@ -588,7 +618,9 @@ fn current_holder(launch: bool) -> anyhow::Result<HolderInfo> {
         }
         return Ok(info);
     }
-    anyhow::ensure!(launch, "쥐는 프로세스가 없다");
+    if !launch {
+        return hello(&path);
+    }
     CHECKED.store(true, std::sync::atomic::Ordering::Release);
     launch_holder(&path, false)?;
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
@@ -872,6 +904,25 @@ fn request_within(
 
 #[cfg(test)]
 mod tests {
+    #[cfg(unix)]
+    #[test]
+    fn only_a_missing_holder_counts_as_nobody_listening() {
+        let dir = std::env::temp_dir().join(format!("kasa-hold-{}", uuid::Uuid::new_v4().simple()));
+        std::fs::create_dir(&dir).unwrap();
+        let path = dir.join("h.sock");
+        let hello = || super::request(&path, "hello", serde_json::json!({})).unwrap_err();
+        assert!(super::nobody_listens(&hello()), "소켓 파일이 없다");
+        let listener = std::os::unix::net::UnixListener::bind(&path).unwrap();
+        let server = std::thread::spawn(move || drop(listener.accept().unwrap()));
+        assert!(!super::nobody_listens(&hello()), "받는 쪽이 있는데 답을 못 들은 것은 셸이 없다는 뜻이 아니다");
+        server.join().unwrap();
+        assert!(super::nobody_listens(&hello()), "죽은 프로세스가 남긴 소켓");
+        let starved = anyhow::Error::from(std::io::Error::from_raw_os_error(libc::EMFILE)).context("붙기");
+        assert!(!super::nobody_listens(&starved), "열린 파일 한도는 이쪽 사정이다");
+        std::fs::remove_file(&path).unwrap();
+        std::fs::remove_dir(&dir).unwrap();
+    }
+
     #[test]
     fn held_panes_send_api_calls_to_the_holder_relay_and_keep_a_hand_set_base() {
         let mut env = vec![
