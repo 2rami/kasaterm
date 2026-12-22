@@ -228,18 +228,22 @@ pub(crate) fn paint_capsules(
     g: &mut gpu::GpuRenderer,
     capsules: &[(String, String)],
     area: crate::pane_geometry::PaneRect,
+    corner: crate::pane_options::Spot,
     cursor: (f32, f32),
 ) -> Vec<(String, (f32, f32, f32, f32))> {
     const ICON: f32 = 13.0;
     const PAD: f32 = 10.0;
     let mut hits = Vec::new();
-    let mut right = area.x + area.w - CAPSULE_INSET;
-    let y = area.y + area.h - CAPSULE_INSET - CAPSULE_H;
+    let from_left = corner.side == crate::pane_options::Side::Left;
+    // 구석에서 안쪽으로 하나씩 늘어선다.
+    let mut edge = if from_left { area.x + CAPSULE_INSET } else { area.x + area.w - CAPSULE_INSET };
+    // 위 구석은 칸 머리를 가리지 않게 그 아래에 선다.
+    let y = if corner.bottom { area.y + area.h - CAPSULE_INSET - CAPSULE_H } else { area.y + crate::PANE_HEADER_HEIGHT + CAPSULE_INSET };
     for (pane, label) in capsules {
         let text_w = g.measure_chrome_text(label, 12.0, false);
         let w = (PAD * 2.0 + ICON + 6.0 + text_w).min(CAPSULE_MAX_W);
-        let x = right - w;
-        if x < area.x {
+        let x = if from_left { edge } else { edge - w };
+        if x < area.x || x + w > area.x + area.w {
             break;
         }
         let hover = cursor.0 >= x && cursor.0 <= x + w && cursor.1 >= y && cursor.1 <= y + CAPSULE_H;
@@ -256,7 +260,7 @@ pub(crate) fn paint_capsules(
         );
         g.icon_tip((x, y, w, CAPSULE_H), crate::icon_tooltip::Tip::name("펼치기"));
         hits.push((pane.clone(), (x, y, w, CAPSULE_H)));
-        right = x - CAPSULE_GAP;
+        edge = if from_left { x + w + CAPSULE_GAP } else { x - CAPSULE_GAP };
     }
     hits
 }

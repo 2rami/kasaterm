@@ -39,7 +39,7 @@ impl App {
         let from = self.sidebar_slide.map_or(if self.sidebar_visible { 1.0 } else { 0.0 }, |s| s.open_at(now));
         let opening = !self.sidebar_slide.map_or(self.sidebar_visible, |s| s.opening);
         // 파일트리 칼럼은 미끄러지는 끝을 따라가지 않아 칸 묶음 밑에 덮여 버린다 — 그때는 바로 바꾼다.
-        let at_once = motion::reduced() || self.tabs_on_top || self.window.is_none() || self.file_tree_col_w() > 0.0;
+        let at_once = motion::still() || self.tabs_on_top || self.window.is_none() || self.file_tree_col_w() > 0.0;
         if at_once {
             self.sidebar_slide = None;
             self.sidebar_visible = opening;

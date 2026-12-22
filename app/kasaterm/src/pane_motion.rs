@@ -140,7 +140,7 @@ impl PaneMotion {
         } else {
             Vec::new()
         };
-        Some(Run { begun: now, start: None, response, from, grow_from, leaving, capped: Cell::new(false) })
+        Some(Run { begun: now, start: None, response: motion::paced(response), from, grow_from, leaving, capped: Cell::new(false) })
     }
 
     /// 이 장면에 그릴 칸 자리. 가려지며 밀려 나가는 칸이 앞에 온다(밑에 깔린다).
@@ -207,7 +207,7 @@ impl App {
             zoom: self.live_zoom().map(str::to_string),
             leaves: leaves.to_vec(),
         };
-        let still = self.window.is_none() || motion::reduced();
+        let still = self.window.is_none() || motion::still();
         self.pane_motion.observe(shape, still, Instant::now());
     }
 

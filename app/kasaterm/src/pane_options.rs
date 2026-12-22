@@ -90,6 +90,35 @@ impl LastTab {
     ];
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Side { Left, Center, Right }
+
+/// 창 가장자리의 한 자리 — 앱 안 알림과 접은 떠 있는 창이 설 곳.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Spot {
+    pub side: Side,
+    pub bottom: bool,
+}
+
+impl Spot {
+    const fn new(side: Side, bottom: bool) -> Self { Self { side, bottom } }
+
+    pub(crate) const CORNERS: [(Self, &'static str, &'static str); 4] = [
+        (Self::new(Side::Right, true), "bottom_right", "오른쪽 아래"),
+        (Self::new(Side::Left, true), "bottom_left", "왼쪽 아래"),
+        (Self::new(Side::Right, false), "top_right", "오른쪽 위"),
+        (Self::new(Side::Left, false), "top_left", "왼쪽 위"),
+    ];
+    pub(crate) const NOTICE: [(Self, &'static str, &'static str); 6] = [
+        (Self::new(Side::Center, false), "top", "가운데 위"),
+        (Self::new(Side::Left, false), "top_left", "왼쪽 위"),
+        (Self::new(Side::Right, false), "top_right", "오른쪽 위"),
+        (Self::new(Side::Left, true), "bottom_left", "왼쪽 아래"),
+        (Self::new(Side::Center, true), "bottom", "가운데 아래"),
+        (Self::new(Side::Right, true), "bottom_right", "오른쪽 아래"),
+    ];
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct PaneOptions {
     pub padding_x: u8,
@@ -105,6 +134,11 @@ pub(crate) struct PaneOptions {
     pub close_grace: u16,
     pub tab_icons_color: bool,
     pub tabs_fill: bool,
+    pub motion: crate::motion::Style,
+    pub float_corner: Spot,
+    pub notice_spot: Spot,
+    /// 트랙패드로 오므리고 벌려 칸 글자를 키우고 줄인다.
+    pub pinch_zoom: bool,
 }
 
 impl PaneOptions {
@@ -132,6 +166,10 @@ impl PaneOptions {
             close_grace: number("closed_pane_grace_secs", 10, Self::MAX_GRACE.into()) as u16,
             tab_icons_color: toggle("tab_icons_color", false),
             tabs_fill: toggle("tabs_fill", false),
+            motion: read_choice(settings, "animation_style", &crate::motion::Style::CHOICES),
+            float_corner: read_choice(settings, "floating_corner", &Spot::CORNERS),
+            notice_spot: read_choice(settings, "notice_position", &Spot::NOTICE),
+            pinch_zoom: toggle("pinch_zoom", true),
         }
     }
 
@@ -165,6 +203,10 @@ pub(crate) enum Change {
     CloseGrace(u16),
     TabIconsColor(bool),
     TabsFill(bool),
+    Motion(crate::motion::Style),
+    FloatCorner(Spot),
+    NoticeSpot(Spot),
+    PinchZoom(bool),
 }
 
 impl App {
@@ -197,6 +239,10 @@ impl App {
             CloseGrace(secs) => ("closed_pane_grace_secs", json!(secs)),
             TabIconsColor(on) => ("tab_icons_color", json!(on)),
             TabsFill(on) => ("tabs_fill", json!(on)),
+            Motion(style) => ("animation_style", json!(choice_id(style, &crate::motion::Style::CHOICES))),
+            FloatCorner(spot) => ("floating_corner", json!(choice_id(spot, &Spot::CORNERS))),
+            NoticeSpot(spot) => ("notice_position", json!(choice_id(spot, &Spot::NOTICE))),
+            PinchZoom(on) => ("pinch_zoom", json!(on)),
         };
         socket::write_setting(key, value);
         self.reload_pane_options(&socket::read_settings());
@@ -206,6 +252,7 @@ impl App {
         let next = PaneOptions::load(settings);
         let padding_changed = next.padding() != self.pane_options.padding();
         self.pane_options = next;
+        next.motion.set();
         let header = Header::from_id(settings["pane_header"].as_str().unwrap_or("")).unwrap_or(Header::Handle);
         let header_changed = header.set();
         if header_changed {
@@ -284,5 +331,19 @@ mod tests {
         assert_eq!(custom.inactive_dim, 30);
         assert_eq!(custom.last_tab, LastTab::KeepRoom);
         assert_eq!(custom.close_grace, 0);
+    }
+
+    /// 알림은 가운데 위, 접은 창은 오른쪽 아래, 움직임은 빠르게 — 설정이 없던 사람의 화면이 바뀌지 않는다.
+    #[test]
+    fn new_placement_options_default_to_what_the_app_already_did() {
+        let defaults = PaneOptions::load(&json!({}));
+        assert_eq!(defaults.notice_spot, Spot { side: Side::Center, bottom: false });
+        assert_eq!(defaults.float_corner, Spot { side: Side::Right, bottom: true });
+        assert_eq!(defaults.motion, crate::motion::Style::Snappy);
+        assert!(defaults.pinch_zoom);
+        let picked = PaneOptions::load(&json!({"notice_position": "bottom_left", "floating_corner": "top_left", "animation_style": "off"}));
+        assert_eq!(picked.notice_spot, Spot { side: Side::Left, bottom: true });
+        assert_eq!(picked.float_corner, Spot { side: Side::Left, bottom: false });
+        assert_eq!(picked.motion, crate::motion::Style::Off);
     }
 }

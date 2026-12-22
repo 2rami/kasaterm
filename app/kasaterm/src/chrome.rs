@@ -3023,15 +3023,18 @@ impl App {
     /// pane's glyphs + PTY grid change; the BSP layout and other panes stay
     /// put. Delta is additive on the multiplier; clamped to a sane range.
     pub(crate) fn change_pane_font(&mut self, delta: f32) {
-        let Some(active) = self.target_pane() else {
-            return;
-        };
-        let cur = self.pane_font_scales.get(&active).copied().unwrap_or(1.0);
+        if let Some(active) = self.target_pane() {
+            self.change_font_of(active, delta);
+        }
+    }
+
+    pub(crate) fn change_font_of(&mut self, pane: String, delta: f32) {
+        let cur = self.pane_font_scales.get(&pane).copied().unwrap_or(1.0);
         let new = (cur + delta).clamp(0.5, 3.0);
         if (new - cur).abs() < 0.01 {
             return;
         }
-        self.pane_font_scales.insert(active, new);
+        self.pane_font_scales.insert(pane, new);
         let (cols, rows) = self.window_cells();
         self.resize_backend(cols, rows);
         self.chrome_dirty = true;

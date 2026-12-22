@@ -3,7 +3,7 @@
 use super::*;
 use super::appkit_rows::{stepper, switch};
 use crate::macos_ui::settings::{Choice, Control, Group, Page, Ramp, Row};
-use crate::pane_options::{Change, FocusColor, Header, LastTab, PaneOptions};
+use crate::pane_options::{Change, FocusColor, Header, LastTab, PaneOptions, Spot};
 
 pub(super) fn appkit_page(s: &Snapshot) -> Page {
     let sidebar = Group::new(Some("사이드바"))
@@ -64,7 +64,18 @@ pub(super) fn appkit_page(s: &Snapshot) -> Page {
         .row(switch("탭 아이콘에 색 사용", p.tab_icons_color, change(Change::TabIconsColor(!p.tab_icons_color))))
         .row(switch("탭 줄을 가득 채우기", p.tabs_fill, change(Change::TabsFill(!p.tabs_fill))));
 
-    Page { note: None, groups: vec![sidebar, glass, shape, focus, tabs] }
+    let popup = |choices: Vec<Choice>| Some(Control::Popup(choices));
+    let motion = Group::new(Some("움직임과 트랙패드"))
+        .row(Row::new("움직임", "칸과 사이드바가 자리를 옮기는 빠르기예요", Some(Control::Segmented(
+            crate::motion::Style::CHOICES.map(|(item, _, label)| Choice::new(label, item == p.motion, change(Change::Motion(item)))).to_vec(),
+        ))))
+        .row(switch("벌리고 오므려 글자 크기 바꾸기", p.pinch_zoom, change(Change::PinchZoom(!p.pinch_zoom))));
+    let floating = Group::new(Some("떠 있는 창"))
+        .row(Row::new("접은 창이 설 구석", "", popup(
+            Spot::CORNERS.map(|(item, _, label)| Choice::new(label, item == p.float_corner, change(Change::FloatCorner(item)))).to_vec(),
+        )));
+
+    Page { note: None, groups: vec![sidebar, motion, glass, shape, focus, tabs, floating] }
 }
 
 fn slider(label: &str, setting: RangeSetting, value: u8, action: Ramp) -> Row {

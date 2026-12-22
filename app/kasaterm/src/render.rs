@@ -1970,7 +1970,7 @@ impl App {
         settle(&mut sb_row_info, &sb_rows, "row");
         // 빠진 줄은 제자리에서 잠깐 흐려지며 남는다 — 남은 줄은 그사이 빈자리를 메운다. 그림만 남고 눌리지 않는다.
         let sb_row_leaving = SIDEBAR_LEAVING.with(|l| l.borrow_mut().pass(
-            self.info.navigation.glide.now(), crate::motion::reduced(), self.windows.len(), &sb_rows, &sb_row_info,
+            self.info.navigation.glide.now(), crate::motion::still(), self.windows.len(), &sb_rows, &sb_row_info,
             |wi| sidebar_shown && !self.tabs_on_top && !self.collapsed_windows.contains(&wi) && self.room_body_is_list(wi),
         ));
         for (_, id, ..) in &sb_row_leaving {
@@ -4661,7 +4661,7 @@ impl App {
             let mut restore_toast = None;
             g.begin_layer(crate::layer::Layer::Card as u8);
             if !floating_capsules.is_empty() {
-                capsule_hits = crate::auxterm::paint_capsules(g, &floating_capsules, capsule_area, self.cursor_px);
+                capsule_hits = crate::auxterm::paint_capsules(g, &floating_capsules, capsule_area, self.pane_options.float_corner, self.cursor_px);
             }
             // 모서리 카드 — 아래에서 위로 복원 진행 · 올리기 · 새 판. 자리가 모자라면 `layer::stack_cards` 가 접거나 미룬다.
             let card_win_w = win_px.0 / scale;
@@ -4748,10 +4748,11 @@ impl App {
             // 맥은 AppKit 부품으로 얹는다(`macos_ui::notice`) — 누름도 그 부품이 받는다.
             #[cfg(target_os = "macos")]
             if let Some(window) = self.window.clone() {
-                let (x, y, w, h) = crate::macos_ui::notice::slot(card_win_w, crate::title_h());
+                let spot = self.pane_options.notice_spot;
+                let (x, y, w, h) = crate::macos_ui::notice::slot((card_win_w, win_px.1 / scale), crate::title_h(), spot);
                 let zoom = f64::from(self.ui_zoom);
                 let slot = crate::macos_ui::host::view_rect(f64::from(x) * zoom, f64::from(y) * zoom, f64::from(w) * zoom, f64::from(h) * zoom);
-                crate::macos_ui::notice::sync(&window, self.general.icon, notice.as_ref(), slot);
+                crate::macos_ui::notice::sync(&window, self.general.icon, notice.as_ref(), slot, spot.bottom);
             }
             #[cfg(not(target_os = "macos"))]
             let now = std::time::Instant::now();
@@ -4885,7 +4886,7 @@ impl App {
             // 화면 전체(터미널·크롬·모달)를 한 장으로 덮는다.
             if let Some((at, old_bg)) = self.theme_fx {
                 let t = at.elapsed().as_secs_f32() / crate::motion::THEME_MELT.as_secs_f32();
-                if t >= 1.0 || crate::motion::reduced() {
+                if t >= 1.0 || crate::motion::still() {
                     self.theme_fx = None;
                 } else {
                     crate::layer::with(g, crate::layer::Layer::Transition, |g| {
@@ -5596,7 +5597,7 @@ impl App {
             });
         }
         let now = std::time::Instant::now();
-        self.info.navigation.glide.frame(now, crate::motion::reduced());
+        self.info.navigation.glide.frame(now, crate::motion::still());
         self.info.navigation.glide.hold(self.sidebar_resize.is_some() || self.info.navigation.room_cards.resizing());
         self.settle_sidebar_slide(now);
         self.settle_pane_motion(now);

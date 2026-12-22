@@ -25,6 +25,13 @@ pub(super) fn appkit_page(s: &Snapshot) -> Page {
         action: Ramp(|value| RangeSetting::NotificationVolume.action(value)),
     })));
 
+    let spot = s.pane_options.notice_spot;
+    device.push(Row::new("앱 안 알림 자리", "승인·새 판처럼 창 안에 뜨는 알림이에요", Some(Control::Popup(
+        crate::pane_options::Spot::NOTICE
+            .map(|(item, _, label)| Choice::new(label, item == spot, SettingsAction::PaneOption(crate::pane_options::Change::NoticeSpot(item))))
+            .to_vec(),
+    ))));
+
     let program = Group::new(Some("터미널 프로그램"))
         .row(Row::new("프로그램이 보내는 알림", "OSC 9·777 알림을 받아요", switch(prefs.program, Change::Program(!prefs.program))))
         .row(Row::new(

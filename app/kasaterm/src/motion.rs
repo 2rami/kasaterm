@@ -70,6 +70,39 @@ pub(crate) fn reduced() -> bool {
     still
 }
 
+/// 설정 「움직임」. 칸·사이드바·줄이 자리를 옮기는 빠르기만 정한다 — 도는 표시·깜빡임은 `reduced()` 만 본다.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub(crate) enum Style { Snappy, Natural, Off }
+
+static STYLE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(Style::Snappy as u8);
+
+impl Style {
+    pub(crate) const CHOICES: [(Self, &'static str, &'static str); 3] =
+        [(Self::Snappy, "snappy", "빠르게"), (Self::Natural, "natural", "부드럽게"), (Self::Off, "off", "끔")];
+
+    pub(crate) fn set(self) { STYLE.store(self as u8, std::sync::atomic::Ordering::Relaxed); }
+
+    fn current() -> Self {
+        match STYLE.load(std::sync::atomic::Ordering::Relaxed) {
+            1 => Self::Natural,
+            2 => Self::Off,
+            _ => Self::Snappy,
+        }
+    }
+
+    /// 길이에 곱하는 값. 끔은 `still()` 이 먼저 막으므로 여기 오지 않는다.
+    fn pace(self) -> f32 { if self == Self::Natural { 1.7 } else { 1.0 } }
+}
+
+/// 자리를 옮기는 움직임을 하지 않는가 — OS 동작 줄이기이거나 설정에서 껐다.
+pub(crate) fn still() -> bool { Style::current() == Style::Off || reduced() }
+
+/// 설정한 빠르기로 늘인 스프링 길이.
+pub(crate) fn paced(response_s: f32) -> f32 { response_s * Style::current().pace() }
+
+fn slide_span() -> Duration { SLIDE.mul_f32(Style::current().pace()) }
+
 /// 사이드바를 여닫을 때 칸 묶음이 미끄러지는 시간.
 pub(crate) const SLIDE: Duration = Duration::from_millis(280);
 /// 앱을 켠 직후 처음 보는 것은 원래 있던 것이다 — 이 사이에 처음 본 열쇠는 떠오르지 않는다.
@@ -111,11 +144,11 @@ impl Slide {
     /// 펴진 정도 — 0 닫힘, 1 열림.
     pub(crate) fn open_at(&self, now: Instant) -> f32 {
         let to = if self.opening { 1.0 } else { 0.0 };
-        self.from + (to - self.from) * ease_out(progress(now, self.start, SLIDE), 5)
+        self.from + (to - self.from) * ease_out(progress(now, self.start, slide_span()), 5)
     }
 
     pub(crate) fn done(&self, now: Instant) -> bool {
-        progress(now, self.start, SLIDE) >= 1.0
+        progress(now, self.start, slide_span()) >= 1.0
     }
 }
 
@@ -176,7 +209,7 @@ impl Glide {
     }
 
     fn value(g: &Glider, now: Instant) -> [f32; 4] {
-        let e = spring_since(g.start, now, RESPONSE_ROW);
+        let e = spring_since(g.start, now, paced(RESPONSE_ROW));
         if e >= 1.0 {
             return g.to;
         }
@@ -260,7 +293,7 @@ impl Glide {
     pub(crate) fn moving(&self) -> bool {
         let now = self.now();
         self.items.borrow().values().any(|g| {
-            (g.from != g.to && spring_since(g.start, now, RESPONSE_ROW) < 1.0) || (g.fresh && Self::risen(g, now) < 1.0)
+            (g.from != g.to && spring_since(g.start, now, paced(RESPONSE_ROW)) < 1.0) || (g.fresh && Self::risen(g, now) < 1.0)
         })
     }
 }

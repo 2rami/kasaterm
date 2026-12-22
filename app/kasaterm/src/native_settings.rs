@@ -3179,11 +3179,11 @@ fn category_matches(cat: SettingsCat, query: &str) -> bool {
             "키보드 옵션 메타 option alt meta keyboard 권한 클립보드 읽기 다른 앱 외부 링크 항상 열기 clipboard osc 52 external links trusted ssh 셸 shell",
         ),
         SettingsCat::WindowPanes => concat!(
-            "창과 칸 창 칸 탭 탭 아이콘 여백 밀도 칸 머리 테두리 초점 흐림 흐리기 분할 재배치 마우스 마지막 탭 방 닫힌 칸 되살리기 탭 위치 사이드바 왼쪽 오른쪽 좌우 ",
+            "창과 칸 창 칸 탭 탭 아이콘 여백 밀도 칸 머리 테두리 초점 흐림 흐리기 분할 재배치 마우스 마지막 탭 방 닫힌 칸 되살리기 탭 위치 사이드바 왼쪽 오른쪽 좌우 움직임 애니메이션 트랙패드 확대 떠 있는 창 구석 animation trackpad pinch floating ",
             "pane padding tabs focus autobalance undo window ",
             "창 투명도 투명 불투명 블러 흐림 배경 밝기 transparency opacity blur acrylic backdrop brightness glass",
         ),
-        SettingsCat::Notifications => "시스템 알림 소리 음량 배지 독 Dock 작업표시줄 쉬는 중 휴식 OSC 9 OSC 777 일하는 중 기다림 막힘 오류 끝남 notification sound volume badge idle working blocked error done",
+        SettingsCat::Notifications => "알림 자리 위치 시스템 알림 소리 음량 배지 독 Dock 작업표시줄 쉬는 중 휴식 OSC 9 OSC 777 일하는 중 기다림 막힘 오류 끝남 notification sound volume badge idle working blocked error done",
         SettingsCat::Appearance => "색과 모양 테마 theme 색상 밝기 팔레트 강조색 모서리 다크 화면 글꼴 배율 크기 대비 기기 아이콘 appearance color accent scale contrast ui font",
         SettingsCat::Statusbar => "하단 상태줄 상태바 사용량 cpu 메모리 계정 표시 statusbar usage memory",
         SettingsCat::Weather => "날씨 비 물방울 프로세스바 애니메이션 움직임 투명도 weather rain motion",
@@ -3356,6 +3356,7 @@ pub(crate) fn paint(g: &mut gpu::GpuRenderer, snapshot: &Snapshot) -> PaintOutpu
         }
         SettingsCat::WindowPanes => {
             paint_sidebar_place(g, snapshot, &mut hits, content_x, &mut y, content_w);
+            paint_motion(g, snapshot, &mut hits, content_x, &mut y, content_w);
             if cfg!(any(target_os = "macos", windows)) {
                 paint_window_glass(g, snapshot, &mut hits, content_x, &mut y, content_w);
             }
@@ -3862,6 +3863,20 @@ fn paint_sidebar_place(g: &mut gpu::GpuRenderer, s: &Snapshot, hits: &mut Vec<Hi
         ("오른쪽", !s.tabs_on_top && s.sidebar_right, SettingsAction::TabPosition("right")),
         ("위에 탭으로", s.tabs_on_top, SettingsAction::TabPosition("top")),
     ]);
+    *y += 12.0;
+}
+
+fn paint_motion(g: &mut gpu::GpuRenderer, s: &Snapshot, hits: &mut Vec<Hit>, x: f32, y: &mut f32, w: f32) {
+    use crate::pane_options::{Change, Spot};
+    let p = s.pane_options;
+    let change = SettingsAction::PaneOption;
+    section_title(g, x, *y, "움직임과 트랙패드", "");
+    *y += 54.0;
+    choice_row(g, s, hits, x, y, w, "움직임",
+        &crate::motion::Style::CHOICES.map(|(item, _, label)| (label, item == p.motion, change(Change::Motion(item)))));
+    toggle_row(g, s, hits, x, y, w, "벌리고 오므려 글자 크기 바꾸기", p.pinch_zoom, change(Change::PinchZoom(!p.pinch_zoom)));
+    choice_row(g, s, hits, x, y, w, "접은 창이 설 구석",
+        &Spot::CORNERS.map(|(item, _, label)| (label, item == p.float_corner, change(Change::FloatCorner(item)))));
     *y += 12.0;
 }
 

@@ -6228,6 +6228,8 @@ struct App {
     /// the renderer + resize path use). Absent = 1.0. Keyed here rather than
     /// on PaneState because split leaves don't all get a ws.panes entry.
     pane_font_scales: std::collections::HashMap<String, f32>,
+    /// 핀치가 글자 크기 한 계단에 못 미쳐 남은 몫.
+    pinch_travel: f32,
     /// 렌더가 pane 마다 얹은 자리 옮김(BSP leaf id 로 키). 복사·선택이 화면과
     /// 같은 글자를 보게 하는 유일한 창구다 — 렌더 파이프라인 한복판에서 만들어지는
     /// 화면 행을 복사 시점에 되짚을 다른 길이 없다.
@@ -6743,6 +6745,7 @@ impl App {
             ui_zoom: socket::read_ui_zoom().unwrap_or(1.0),
             ui_zoom_unset: socket::read_ui_zoom().is_none(),
             pane_font_scales: std::collections::HashMap::new(),
+            pinch_travel: 0.0,
             pane_view_shift: std::collections::HashMap::new(),
             mirror_view_scroll: HashMap::new(),
             compose_memo: Default::default(),
@@ -6779,7 +6782,11 @@ impl App {
             // 그 외/키없음은 side 로 폴백한다.
             tabs_on_top: socket::read_tab_position() == "top",
             sidebar_right: socket::read_tab_position() == "right",
-            pane_options: pane_options::PaneOptions::load(&pane_settings),
+            pane_options: {
+                let options = pane_options::PaneOptions::load(&pane_settings);
+                options.motion.set();
+                options
+            },
             pressed_pointer_buttons: HashSet::new(),
             sidebar_list_body: socket::read_settings()
                 .get("sidebar_body")

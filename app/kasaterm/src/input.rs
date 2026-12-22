@@ -1095,8 +1095,19 @@ impl App {
             .px_to_pane_cell(self.cursor_px.0, self.cursor_px.1)
             .map(|(id, _, _)| id)
             .or_else(|| self.target_pane());
-        if let Some(pid) = pid {
+        let Some(pid) = pid else { return };
+        let is_image = self.ws.lock().is_ok_and(|ws| ws.panes.get(&pid).is_some_and(|p| p.image().is_some()));
+        if is_image {
             self.image_zoom_by(&pid, (1.0 + delta as f32).max(0.1), Some(self.cursor_px));
+        } else if self.pane_options.pinch_zoom {
+            // 글자 크기가 바뀔 때마다 격자를 다시 재고 셸에 알린다 — 손가락을 그대로 따라가지 않고 한 계단씩 옮긴다.
+            const STEP: f32 = 0.1;
+            self.pinch_travel += delta as f32;
+            let steps = (self.pinch_travel / STEP).trunc();
+            if steps != 0.0 {
+                self.pinch_travel -= steps * STEP;
+                self.change_font_of(pid, steps * STEP);
+            }
         }
     }
     /// Arm an image-pane pan drag from the current cursor, snapshotting the

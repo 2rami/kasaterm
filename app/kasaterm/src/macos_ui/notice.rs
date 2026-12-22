@@ -127,7 +127,7 @@ pub(crate) fn action_for(tag: u64) -> Option<Action> {
 }
 
 /// 이번 장면에 맞춘다. `rect` 는 알림이 설 자리(winit 뷰 좌표), `None` 이면 걷는다.
-pub(crate) fn sync(window: &Window, icon: crate::app_general::Icon, next: Option<&Content>, slot: NSRect) {
+pub(crate) fn sync(window: &Window, icon: crate::app_general::Icon, next: Option<&Content>, slot: NSRect, bottom: bool) {
     let now = Instant::now();
     NOTICE.with(|cell| {
         let mut cell = cell.borrow_mut();
@@ -153,7 +153,7 @@ pub(crate) fn sync(window: &Window, icon: crate::app_general::Icon, next: Option
                     let d = duration(crate::motion::RESPONSE_SETTLE);
                     animate(d, || {
                         set_alpha(&n.panel, 0.0, true);
-                        set_frame(&n.panel, above(slot), true);
+                        set_frame(&n.panel, outside(slot, bottom), true);
                     });
                     n.leaving = Some(now + Duration::from_secs_f64(d));
                 }
@@ -161,7 +161,7 @@ pub(crate) fn sync(window: &Window, icon: crate::app_general::Icon, next: Option
             (None, Some(content)) => {
                 let Some((_, view)) = host::main_view(window) else { return };
                 let n = build(content, slot, icon);
-                set_frame(&n.panel, above(slot), false);
+                set_frame(&n.panel, outside(slot, bottom), false);
                 set_alpha(&n.panel, 0.0, false);
                 host::attach(&view, &n.panel);
                 animate(duration(crate::motion::RESPONSE_ENTER), || {
@@ -189,15 +189,22 @@ pub(crate) fn sync(window: &Window, icon: crate::app_general::Icon, next: Option
     });
 }
 
-/// 위쪽 바깥 — 나타나기 전·걷힌 뒤 자리.
-fn above(slot: NSRect) -> NSRect {
-    NSRect::new(NSPoint::new(slot.origin.x, slot.origin.y - slot.size.height - 12.0), slot.size)
+/// 창 가장자리 바깥 — 나타나기 전·걷힌 뒤 자리.
+fn outside(slot: NSRect, bottom: bool) -> NSRect {
+    let away = slot.size.height + 12.0;
+    NSRect::new(NSPoint::new(slot.origin.x, if bottom { slot.origin.y + away } else { slot.origin.y - away }), slot.size)
 }
 
-/// 창 폭에 맞춘 자리 — 앱 좌표 `(창 폭, 제목줄 높이)` 에서 가운데.
-pub(crate) fn slot(win_w: f32, top: f32) -> (f32, f32, f32, f32) {
-    let w = (MAX_W as f32).min((win_w - 24.0).max(240.0));
-    (((win_w - w) / 2.0).round(), top + 8.0, w, H as f32)
+/// 설정한 자리 — 앱 좌표의 창 크기와 제목줄 높이에서 잰다.
+pub(crate) fn slot(win: (f32, f32), top: f32, spot: crate::pane_options::Spot) -> (f32, f32, f32, f32) {
+    use crate::pane_options::Side;
+    let w = (MAX_W as f32).min((win.0 - 24.0).max(240.0));
+    let x = match spot.side {
+        Side::Left => 12.0,
+        Side::Center => ((win.0 - w) / 2.0).round(),
+        Side::Right => win.0 - w - 12.0,
+    };
+    (x, if spot.bottom { win.1 - H as f32 - 12.0 } else { top + 8.0 }, w, H as f32)
 }
 
 fn animate(seconds: f64, change: impl FnOnce()) {
@@ -483,5 +490,22 @@ impl crate::App {
             crate::update_card::set_asked();
         }
         self.update_card_act(action);
+    }
+}
+
+#[cfg(test)]
+mod slot_tests {
+    use super::*;
+    use crate::pane_options::Spot;
+
+    #[test]
+    fn every_spot_stays_inside_the_window_and_off_the_title_strip() {
+        for win in [(1280.0, 760.0), (520.0, 400.0), (260.0, 300.0)] {
+            for (spot, id, _) in Spot::NOTICE {
+                let (x, y, w, h) = slot(win, 40.0, spot);
+                assert!(x >= 0.0 && x + w <= win.0, "{id} {win:?}");
+                assert!(y >= 40.0 && y + h <= win.1, "{id} {win:?}");
+            }
+        }
     }
 }
