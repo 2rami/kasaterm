@@ -4,15 +4,15 @@
 
 기기가 하는 일(여기서 보이는 여섯 단계):
 1 받기     공식 피드·공식 릴리스의 그 태그 dmg 하나만(https·넘겨주기도 https·크기 상한). 요청은 주소를 싣지 못한다.
-2 확인     sha256(릴리스 단계가 잰 값) · EdDSA(설치본의 Sparkle 공개키) · dmg 읽기 전용 · 서명 팀이 설치본과 같음 · 공증 · 판 번호.
+2 확인     sha256(릴리스 단계가 잰 값) · EdDSA(설치본의 Sparkle 공개키) · dmg 읽기 전용 · 서명 팀이 설치본과 같음 · 공증 · 버전 번호.
 3 준비     확인한 번들을 곁(`.kasaterm.app.next`)에 둔다. 설치본은 아직 안 건드린다.
-4 적용     바쁜 학생·미저장 편집기가 없을 때만 — 앱이 스스로 끄고 도우미가 갈아 끼운다(이전 판은 `.kasaterm.app.previous`).
-5 재기동   도우미가 다시 띄운다. 새 판이 부팅 표식을 못 남기고 꺼지면 이전 판을 되돌려 다시 띄운다(강제 종료 없음).
+4 적용     바쁜 학생·미저장 편집기가 없을 때만 — 앱이 스스로 끄고 도우미가 갈아 끼운다(이전 버전은 `.kasaterm.app.previous`).
+5 재기동   도우미가 다시 띄운다. 새 버전이 부팅 표식을 못 남기고 꺼지면 이전 버전을 되돌려 다시 띄운다(강제 종료 없음).
 6 검증     부팅 표식의 빌드가 태그 커밋이면 끝, 아니면 실패로 적는다.
 Windows 기기는 태그의 msi 를 Windows 피드와 대조해 받고 sha256·EdDSA 로만 확인한 뒤(코드 서명 없음), 도우미가 앱이 꺼진 뒤
-msiexec 로 설치하고 다시 띄운다(`steps`). 판 파일이 OS 마다 달라 rollout 도 OS 마다 따로다.
+msiexec 로 설치하고 다시 띄운다(`steps`). 버전 파일이 OS 마다 달라 rollout 도 OS 마다 따로다.
 
-창구는 이 판부터 기기 앱에 있다(`update_capability`). 그래도 설치 실행은 기기마다 기본 꺼짐(`update_enabled`,
+창구는 이 버전부터 기기 앱에 있다(`update_capability`). 그래도 설치 실행은 기기마다 기본 꺼짐(`update_enabled`,
 `KASATERM_APP_UPDATE=on`)이고, 작업은 나쵸 `kasaterm_update` 승인을 조종 기기가 한 번 소비해야 받아들여진다 — 그 승인
 동작이 나쵸에 아직 없어서 지금은 작업을 **지어 보이기만** 한다.
 """
@@ -86,7 +86,7 @@ def plan_devices(plan, state, targets, facts_problem=None):
         if not t or not facts:
             reasons.append(("unreachable", facts_problem or "앱 재시작 사실을 못 읽었다 — 명부에 없거나 닿지 않는다"))
         if facts and int(facts.get("update_capability") or 0) < UPDATE_CAPABILITY:
-            reasons.append(("update_endpoint_missing", "기기 앱에 받기·설치 창구가 없다 — 창구가 든 판을 한 번 사람이 설치해야 한다"))
+            reasons.append(("update_endpoint_missing", "기기 앱에 받기·설치 창구가 없다 — 창구가 든 버전을 한 번 사람이 설치해야 한다"))
         elif facts and osname in ("macos", "windows") and not facts.get("update_enabled"):
             reasons.append(("update_disabled", "기기의 설치 스위치가 꺼져 있다(KASATERM_APP_UPDATE) — 켜는 것은 그 기기 사람의 결정"))
         if osname == "macos" and mac_block:
@@ -96,7 +96,7 @@ def plan_devices(plan, state, targets, facts_problem=None):
             if code == "unsupported_os" and osname == "windows" and int(facts.get("update_capability") or 0) < UPDATE_CAPABILITY:
                 continue  # 창구가 없는 옛 Windows 앱 — 창구 없음 하나로 말한다
             if code == "capability_missing":
-                continue  # 재시작 창구 판 — 업데이트는 update_capability 로 따로 본다
+                continue  # 재시작 창구 버전 — 업데이트는 update_capability 로 따로 본다
             if code == "unreachable" and any(c == "unreachable" for c, _ in reasons):
                 reasons[:] = [(c, r.get("reason") or w) if c == "unreachable" else (c, w) for c, w in reasons]
                 continue
@@ -109,7 +109,7 @@ def plan_devices(plan, state, targets, facts_problem=None):
         rows.append({"machine_id": mid, "label": labels.get(mid, mid), "os": osname, "status": status,
                      "reasons": [{"code": c, "why": w} for c, w in reasons],
                      "steps": steps(plan, osname, art, team, facts),
-                     "fallback": f"그 기기에서 판 번호 줄을 누르거나 {art['url'] if art else 'https://github.com/2rami/kasaterm/releases/latest'} 에서 받기"})
+                     "fallback": f"그 기기에서 버전 번호 줄을 누르거나 {art['url'] if art else 'https://github.com/2rami/kasaterm/releases/latest'} 에서 받기"})
     return rows
 
 
@@ -124,13 +124,13 @@ def steps(plan, osname, art, team, facts):
                 f"확인: {digest} · EdDSA(설치본 Sparkle 공개키) — MSI 는 코드 서명이 없어 이 둘로만 믿는다",
                 "준비: 확인한 msi 를 받은 자리에 둔다(설치본 안 건드림)",
                 "적용: 바쁜 캐릭터·미저장 편집기가 없을 때 앱이 스스로 끄고 도우미가 해시를 다시 잰 뒤 msiexec /passive — 그 PC 에서 사람이 관리자 확인(UAC)을 누른다(10분 상한, 넘기면 msiexec 를 두고 실패)",
-                "재기동: 도우미가 다시 띄운다 — MSI 가 실패하면 이전 판이 그대로라 그 판을 다시 띄움(강제 종료 없음). 새 판이 안 뜨면 되돌리지 못한다",
+                "재기동: 도우미가 다시 띄운다 — MSI 가 실패하면 이전 버전이 그대로라 그 버전을 다시 띄움(강제 종료 없음). 새 버전이 안 뜨면 되돌리지 못한다",
                 f"검증: 부팅 표식의 빌드가 {target} — 아니면 실패로 적는다"]
     return [f"받기: {name} → ~/Library/Caches/kasaterm/updates/ — 공식 피드·공식 릴리스만, https, 크기 상한",
-            f"확인: {digest} · EdDSA(설치본 Sparkle 공개키) · dmg 읽기 전용 · codesign --verify --deep --strict · 팀 {team or '미확인'} 과 같음 · 공증 · 판 번호",
+            f"확인: {digest} · EdDSA(설치본 Sparkle 공개키) · dmg 읽기 전용 · codesign --verify --deep --strict · 팀 {team or '미확인'} 과 같음 · 공증 · 버전 번호",
             f"준비: 확인한 번들을 {Path(facts.get('app_path') or '~/Applications/kasaterm.app').with_name('.kasaterm.app.next')} 에(설치본 안 건드림)",
-            "적용: 바쁜 캐릭터·미저장 편집기가 없을 때 앱이 스스로 끄고 도우미가 갈아 끼운다 — 이전 판은 .kasaterm.app.previous",
-            "재기동: 도우미가 다시 띄운다 — 새 판이 부팅 표식 없이 꺼지면 이전 판을 되돌려 다시 띄움(강제 종료 없음)",
+            "적용: 바쁜 캐릭터·미저장 편집기가 없을 때 앱이 스스로 끄고 도우미가 갈아 끼운다 — 이전 버전은 .kasaterm.app.previous",
+            "재기동: 도우미가 다시 띄운다 — 새 버전이 부팅 표식 없이 꺼지면 이전 버전을 되돌려 다시 띄움(강제 종료 없음)",
             f"검증: 부팅 표식의 빌드가 {target} — 아니면 실패로 적는다"]
 
 
@@ -218,7 +218,7 @@ def update_rollout(plan, state, targets, rows, now_ms, osname="macos"):
     for r in order:
         if r["os"] != osname:
             excluded.append({"machine_id": r["machine_id"], "code": f"not_{osname}",
-                             "why": f"{osname} rollout 이 아니다 — 판 파일이 OS 마다 달라 그 OS 의 rollout 으로 따로 보낸다"})
+                             "why": f"{osname} rollout 이 아니다 — 버전 파일이 OS 마다 달라 그 OS 의 rollout 으로 따로 보낸다"})
         elif r["status"] == "blocked":
             hard = next((x for x in r["reasons"] if x["code"] not in WAITS), r["reasons"][0])
             excluded.append({"machine_id": r["machine_id"], "code": hard["code"], "why": hard["why"]})

@@ -8,7 +8,7 @@
 //!   단계에서 잰 값), EdDSA(설치본에 박힌 Sparkle 공개키), dmg 안 번들의 서명 팀이 설치본과 같은지, 공증.
 //! - 준비: 확인한 번들을 설치본 곁(`.kasaterm.app.next`)에 둔다. 설치본은 아직 안 건드린다.
 //! - 갈아 끼우기: 앱이 스스로 끈 뒤 도우미가 설치본을 `.kasaterm.app.previous` 로 옮기고 새 번들을 들인다. 새 앱이
-//!   부팅 표식(`mark_booted`)을 남기지 못하고 꺼지면 이전 판을 되돌려 다시 띄운다. 살아 있는데 표식이 없으면 끄지 않는다.
+//!   부팅 표식(`mark_booted`)을 남기지 못하고 꺼지면 이전 버전을 되돌려 다시 띄운다. 살아 있는데 표식이 없으면 끄지 않는다.
 //!
 //! 설치 실행은 기본 꺼짐이다(`install_enabled`, `KASATERM_APP_UPDATE=on`). 나쵸에 이 동작의 승인 계약이 아직 없어서다 —
 //! 켜지 않으면 받기조차 하지 않는다. 검사는 실제 효과(`Effects`)를 가짜로 바꿔 끼워 처음부터 끝까지 돈다.
@@ -24,7 +24,7 @@ use sha2::Digest as _;
 use crate::app_restart::{self, ApprovalView, Authority, Facts};
 
 pub const SCHEMA: &str = "kasaterm-update/1";
-/// 이 창구가 든 판이 `Facts::update_capability` 로 알린다.
+/// 이 창구가 든 버전이 `Facts::update_capability` 로 알린다.
 pub const CAPABILITY: u32 = 1;
 /// 나쵸 승인의 `action` — 나쵸에 아직 없다. 생기기 전까지 이 창구는 꺼진 채로 둔다.
 pub const ACTION: &str = "kasaterm_update";
@@ -69,7 +69,7 @@ pub struct UpdateJob {
     pub tag: String,
     pub version: String,
     pub commit: String,
-    /// 새 판이 부팅 때 댈 빌드 표식(태그 커밋 앞자리) — 이것으로 「새 판이 떴다」를 판정한다.
+    /// 새 버전이 부팅 때 댈 빌드 표식(태그 커밋 앞자리) — 이것으로 「새 버전이 떴다」를 판정한다.
     pub build: String,
     pub asset: Asset,
     /// 요구 서명 팀 — 설치본과 같아야 한다.
@@ -94,7 +94,7 @@ pub fn msi_name(tag: &str) -> String {
     format!("kasaterm-{tag}-windows-x86_64.msi")
 }
 
-/// 작업이 어느 OS 의 판인가 — 받을 파일 이름으로만 정해진다. 기기는 자기 OS 의 작업만 받으므로(`authorize`) 요청이 OS 를
+/// 작업이 어느 OS 의 버전인가 — 받을 파일 이름으로만 정해진다. 기기는 자기 OS 의 작업만 받으므로(`authorize`) 요청이 OS 를
 /// 바꿔 대서 그 OS 의 검사를 피할 수 없다.
 pub fn job_os(job: &UpdateJob) -> Option<&'static str> {
     if job.asset.name == asset_name(&job.tag) {
@@ -210,7 +210,7 @@ pub fn parse_feed(xml: &str) -> Option<FeedItem> {
 /// 피드가 작업과 같은 파일을 말하는가 — 주소·크기·서명·버전 전부.
 pub fn check_feed(job: &UpdateJob, item: &FeedItem) -> std::result::Result<(), String> {
     if item.version != job.version {
-        return Err(format!("공식 피드가 다른 판을 말한다({} ≠ {})", item.version, job.version));
+        return Err(format!("공식 피드가 다른 버전을 말한다({} ≠ {})", item.version, job.version));
     }
     if item.url != job.asset.url || item.length != job.asset.size || item.signature != job.asset.ed_signature {
         return Err("공식 피드가 가리키는 파일이 작업의 파일과 다르다".into());
@@ -218,7 +218,7 @@ pub fn check_feed(job: &UpdateJob, item: &FeedItem) -> std::result::Result<(), S
     Ok(())
 }
 
-/// 이 기기에 도는 판과 견준 판정·나쵸 승인. 요청이 말하는 것을 믿지 않는다.
+/// 이 기기에 도는 버전과 견준 판정·나쵸 승인. 요청이 말하는 것을 믿지 않는다.
 pub fn authorize(
     req: &UpdateRequest,
     facts: &Facts,
@@ -236,7 +236,7 @@ pub fn authorize(
     let job = &req.job;
     check_job(job)?;
     if job_os(job) != Some(facts.os.as_str()) {
-        return Err(format!("unsupported_os — 이 기기({})의 판 파일이 아니다({})", facts.os, job.asset.name));
+        return Err(format!("unsupported_os — 이 기기({})의 버전 파일이 아니다({})", facts.os, job.asset.name));
     }
     if let Some(refusal) = blocking(facts, &job.job_id, now_ms, false).first() {
         return Err(refusal.message());
@@ -246,7 +246,7 @@ pub fn authorize(
     }
     match (version_parts(&job.version), version_parts(current_version)) {
         (Some(want), Some(have)) if want > have => {}
-        _ => return Err(format!("downgrade — 지금 판({current_version})보다 새 판이 아니다({})", job.version)),
+        _ => return Err(format!("downgrade — 지금 버전({current_version})보다 새 버전이 아니다({})", job.version)),
     }
     if !app_restart::valid_approval_id(&req.approval_id) {
         return Err("approval id 모양이 아니다".into());
@@ -263,7 +263,7 @@ pub fn authorize(
     let mine = s["targets"].as_array().into_iter().flatten()
         .any(|t| t["machine_id"].as_str() == Some(&facts.machine_id) && t["hash"].as_str() == Some(&job.target_hash));
     if !same || !mine {
-        return Err("승인한 대상·판·파일에 이 작업이 없다".into());
+        return Err("승인한 대상·버전·파일에 이 작업이 없다".into());
     }
     Ok(view)
 }
@@ -303,7 +303,7 @@ pub fn blocking(facts: &Facts, job_id: &str, now_ms: u64, apply: bool) -> Vec<ap
 }
 
 /// 나쵸가 승인할 범위 — 대상 여럿을 한 번에(키 8개, 나쵸 `validate_update_scope` 와 같은 선). 조종 기기가 만들고 한 번 소비한다.
-/// 모든 작업은 같은 rollout·판·파일이어야 한다(`check_rollout`).
+/// 모든 작업은 같은 rollout·버전·파일이어야 한다(`check_rollout`).
 pub fn rollout_scope(jobs: &[UpdateJob], controller: &str) -> serde_json::Value {
     let first = jobs.first();
     serde_json::json!({
@@ -378,7 +378,7 @@ pub fn check_rollout(r: &Rollout) -> std::result::Result<(), String> {
         if job.plan_hash != r.id || job.tag != first.tag || job.version != first.version || job.commit != first.commit
             || job.asset != first.asset || job.team != first.team || job.build != first.build
         {
-            return Err("작업들이 한 rollout·판·파일이 아니다".into());
+            return Err("작업들이 한 rollout·버전·파일이 아니다".into());
         }
         if !seen.insert(job.machine_id.as_str()) {
             return Err(format!("같은 기기가 두 번 있다({})", job.machine_id));
@@ -607,7 +607,7 @@ pub fn ed25519_ok(public_b64: &str, signature_b64: &str, data: &[u8]) -> bool {
     key.len() == 32 && ring::signature::UnparsedPublicKey::new(&ring::signature::ED25519, &key).verify(data, &sig).is_ok()
 }
 
-/// 번들의 판 문자열(Info.plist `CFBundleShortVersionString`).
+/// 번들의 버전 문자열(Info.plist `CFBundleShortVersionString`).
 pub fn bundle_version(app: &Path) -> Option<String> {
     let text = std::fs::read_to_string(app.join("Contents/Info.plist")).ok()?;
     let key = "<key>CFBundleShortVersionString</key>";
@@ -633,7 +633,7 @@ pub fn work_dir(cache: &Path, job: &UpdateJob) -> PathBuf {
     cache.join(job.asset.sha256.trim_start_matches("sha256:").get(..16).unwrap_or("unknown"))
 }
 
-/// 준비한 판의 자리 — 맥은 설치본 곁의 번들, Windows 는 확인을 마친 받은 MSI 그 자체(설치는 msiexec 가 한다).
+/// 준비한 버전의 자리 — 맥은 설치본 곁의 번들, Windows 는 확인을 마친 받은 MSI 그 자체(설치는 msiexec 가 한다).
 pub fn staged_for(job: &UpdateJob, cache: &Path, installed: &Path) -> PathBuf {
     if job_os(job) == Some("windows") {
         work_dir(cache, job).join(&job.asset.name)
@@ -671,7 +671,7 @@ fn installed_team(effects: &dyn Effects, installed: &Path, job: &UpdateJob) -> s
 
 /// 받기 → 확인 → 준비. 단계마다 기록을 남긴다.
 /// - 닿지 못함(피드·받기가 끊김)은 끝이 아니다 — 반쯤 받은 것을 걷고 까닭만 적는다. 같은 작업을 다시 보내면 이어 한다.
-/// - 내용이 다름(피드가 다른 파일을 말함·해시·서명·팀·공증·판)은 끝이다 — 걷고 실패로 적는다.
+/// - 내용이 다름(피드가 다른 파일을 말함·해시·서명·팀·공증·버전)은 끝이다 — 걷고 실패로 적는다.
 /// - 이미 확인해 둔 파일은 다시 받지 않는다.
 pub fn prepare(
     dir: &Path,
@@ -767,7 +767,7 @@ pub fn prepare(
             return Err(why);
         }
         if bundle_version(&app).as_deref() != Some(job.version.as_str()) {
-            return Err("dmg 안 번들의 판이 작업의 판과 다르다".into());
+            return Err("dmg 안 번들의 버전이 작업의 버전과 다르다".into());
         }
         let _ = std::fs::remove_dir_all(&staged);
         effects.copy_bundle(&app, &staged)
@@ -882,8 +882,8 @@ pub struct Installer {
 
 /// Windows 설치 도우미 — 맥 도우미와 같은 단계·상태 줄·상한, 강제 종료 없음. 앱이 꺼진 뒤 MSI 해시를 다시 재고
 /// `msiexec /passive` 로 설치한다. 기기 전체 설치라 그 PC 에서 사람이 관리자 확인(UAC)을 눌러야 끝나고, 상한을 넘기면
-/// msiexec 를 그대로 두고 실패로 적는다. MSI 가 실패하면 Windows Installer 가 이전 판을 그대로 두므로 그 판을 다시 띄운다.
-/// 새 판이 부팅 표식 없이 꺼지면 맥처럼 되돌리지 못한다 — MSI 는 낮은 판으로 내려가는 설치를 막는다(사람이 이전 MSI 로).
+/// msiexec 를 그대로 두고 실패로 적는다. MSI 가 실패하면 Windows Installer 가 이전 버전을 그대로 두므로 그 버전을 다시 띄운다.
+/// 새 버전이 부팅 표식 없이 꺼지면 맥처럼 되돌리지 못한다 — MSI 는 낮은 버전으로 내려가는 설치를 막는다(사람이 이전 MSI 로).
 pub fn swap_powershell(spec: &SwapSpec) -> Result<String> {
     use app_restart::ps_quote as q;
     ensure!(app_restart::valid_job_id(&spec.job_id), "invalid job id");
@@ -956,7 +956,7 @@ fn sq(s: &str) -> String {
 }
 
 /// 도우미 셸. 강제 종료가 없고, 기다림엔 상한이 있고, 상태는 `<id>.events` 에 줄로만 남긴다.
-/// 새 앱이 부팅 표식을 남기지 못하고 꺼지면 이전 판을 되돌려 다시 띄운다. 살아 있는데 표식이 없으면 손대지 않는다.
+/// 새 앱이 부팅 표식을 남기지 못하고 꺼지면 이전 버전을 되돌려 다시 띄운다. 살아 있는데 표식이 없으면 손대지 않는다.
 pub fn swap_script(spec: &SwapSpec) -> Result<String> {
     ensure!(app_restart::valid_job_id(&spec.job_id), "invalid job id");
     ensure!(!spec.launch.is_empty(), "launch command is empty");
@@ -1040,7 +1040,7 @@ pub fn spawn_swap(spec: &SwapSpec) -> Result<u32> {
     app_restart::spawn_powershell(&spec.dir, &spec.job_id, &swap_powershell(spec)?)
 }
 
-/// 준비된 작업을 도우미에 넘긴다 — 켜져 있고, 준비됐고, 준비한 판(맥 곁의 번들·Windows MSI)이 있을 때만. 다음은 앱이 스스로
+/// 준비된 작업을 도우미에 넘긴다 — 켜져 있고, 준비됐고, 준비한 버전(맥 곁의 번들·Windows MSI)이 있을 때만. 다음은 앱이 스스로
 /// 끄는 일이다.
 #[cfg(any(unix, windows))]
 pub fn arm(dir: &Path, spec: &SwapSpec, enabled: bool) -> std::result::Result<u32, String> {
@@ -1103,7 +1103,7 @@ pub fn drive(
         let _ = advance(&dev.dir, &job.job_id, State::Failed, why);
         return Err(why.into());
     }
-    // 부팅 표식은 한 시간 안의 작업에만 붙는다(`active_job`) — 오래 기다린 작업을 지금 갈아 끼우면 새 판의 도착을 못 적는다.
+    // 부팅 표식은 한 시간 안의 작업에만 붙는다(`active_job`) — 오래 기다린 작업을 지금 갈아 끼우면 새 버전의 도착을 못 적는다.
     let accepted = status(&dev.dir, &job.job_id).map(|s| accepted_at_ms(&s)).unwrap_or(job.created_at_ms);
     if now_ms().saturating_sub(accepted) > MAX_WAIT_MS {
         let why = "받은 지 30분 넘게 기다렸다 — 새 계획·승인으로 다시 한다";
@@ -1190,7 +1190,7 @@ pub struct RunPolicy {
     pub resend_every_ms: u64,
     /// 도우미에 넘기기 전까지 기다리는 상한. 기기 쪽 `MAX_WAIT_MS` 와 같다.
     pub wait_cap_ms: u64,
-    /// 도우미에 넘긴 뒤 새 판 도착까지 — 종료 60초 + 부팅 90초 + 여유.
+    /// 도우미에 넘긴 뒤 새 버전 도착까지 — 종료 60초 + 부팅 90초 + 여유.
     pub boot_cap_ms: u64,
     /// 재기동 중 끊기는 것은 정상이다 — 연달아 이만큼 못 물으면 실패로 친다.
     pub max_status_errors: u32,
@@ -1207,7 +1207,7 @@ impl Default for RunPolicy {
 #[serde(tag = "outcome", rename_all = "snake_case")]
 pub enum Outcome {
     Updated { job_id: String, new_pid: u32, build: String },
-    /// 조종 기기 — 도우미에 넘기면 자기를 끈다. 새 판 확인은 다시 뜬 뒤 `status` 로 본다.
+    /// 조종 기기 — 도우미에 넘기면 자기를 끈다. 새 버전 확인은 다시 뜬 뒤 `status` 로 본다.
     HandedOff { job_id: String },
     Failed { job_id: Option<String>, reason: String },
     Skipped { reason: String },
@@ -1227,7 +1227,7 @@ fn last_note(s: &Status) -> &str {
     s.events.last().map(|e| e.note.as_str()).unwrap_or("")
 }
 
-/// 대상 하나가 지금 새 판을 받아도 되는가 — 소비 전 한 번씩. 기다리면 풀리는 것(바쁜 학생 등)은 막지 않는다.
+/// 대상 하나가 지금 새 버전을 받아도 되는가 — 소비 전 한 번씩. 기다리면 풀리는 것(바쁜 학생 등)은 막지 않는다.
 fn preflight(job: &UpdateJob, facts: &Facts, now_ms: u64) -> std::result::Result<(), String> {
     if facts.machine_id != job.machine_id {
         return Err("다른 기기가 답했다".into());
@@ -1247,7 +1247,7 @@ fn preflight(job: &UpdateJob, facts: &Facts, now_ms: u64) -> std::result::Result
     Ok(())
 }
 
-/// rollout 을 한 대씩 굴린다. 모두 준비가 됐을 때만 승인을 한 번 소비하고(기록이 있으면 읽기만), 앞 기기가 새 판으로 끝나야
+/// rollout 을 한 대씩 굴린다. 모두 준비가 됐을 때만 승인을 한 번 소비하고(기록이 있으면 읽기만), 앞 기기가 새 버전으로 끝나야
 /// 다음 기기로 간다. 한 대라도 끝나지 않으면 뒤는 건드리지 않는다. 조종 기기는 맨 뒤라 넘기고 끝난다.
 #[allow(clippy::too_many_arguments)]
 pub fn run(
@@ -1277,7 +1277,7 @@ pub fn run(
     if !app_restart::valid_approval_id(approval_id) {
         return stop_all(None, "approval id 모양이 아니다(ap_<32 hex>)".into());
     }
-    // 앞서 굴려 이미 새 판인 기기는 건너뛴다 — 그 기기의 지금 정체는 rollout 과 다르다(새 pid).
+    // 앞서 굴려 이미 새 버전인 기기는 건너뛴다 — 그 기기의 지금 정체는 rollout 과 다르다(새 pid).
     let done: Vec<bool> = rollout.jobs.iter()
         .map(|j| grant.is_some() && matches!(transport.status(&j.machine_id, &j.job_id), Ok(s) if s.state == State::Done))
         .collect();
@@ -1332,13 +1332,13 @@ pub fn run(
         let outcome = if done[n] {
             match transport.facts(&id) {
                 Ok(f) => Outcome::Updated { job_id: job.job_id.clone(), new_pid: f.pid, build: f.binary.build },
-                Err(e) => Outcome::Failed { job_id: Some(job.job_id.clone()), reason: format!("새 판 사실을 못 읽었다 · {e}") },
+                Err(e) => Outcome::Failed { job_id: Some(job.job_id.clone()), reason: format!("새 버전 사실을 못 읽었다 · {e}") },
             }
         } else {
             run_one(job, approval_id, rollout.controller(), controller, expires_at_ms, transport, policy, now_ms, sleep)
         };
         if !matches!(outcome, Outcome::Updated { .. } | Outcome::HandedOff { .. }) {
-            stop = Some(format!("앞 기기({id})가 새 판으로 끝나지 않아 멈췄다"));
+            stop = Some(format!("앞 기기({id})가 새 버전으로 끝나지 않아 멈췄다"));
         }
         out.push((id, outcome));
     }
@@ -1429,7 +1429,7 @@ fn run_one(
                 return fail("30분 안에 적용하지 못했다(바쁜 캐릭터·미저장 편집기) — 새 rollout 으로".into());
             }
             Some(at) if now_ms().saturating_sub(at) > policy.boot_cap_ms => {
-                return fail("제한 시간 안에 새 판이 도착하지 않았다 — 사람 확인 필요".into());
+                return fail("제한 시간 안에 새 버전이 도착하지 않았다 — 사람 확인 필요".into());
             }
             _ => {}
         }
@@ -1441,7 +1441,7 @@ fn run_one(
         }
         Ok(after) if after.pid == job.old_pid => fail("기기는 끝났다고 했지만 옛 pid 가 그대로다".into()),
         Ok(after) => fail(format!("다시 뜬 앱의 빌드가 태그 커밋이 아니다({})", after.binary.build)),
-        Err(e) => fail(format!("새 판 사실을 못 읽었다 · {e}")),
+        Err(e) => fail(format!("새 버전 사실을 못 읽었다 · {e}")),
     }
 }
 
@@ -1595,7 +1595,7 @@ mod tests {
         let job = job_for(&facts(Path::new("/x/kasaterm.app")), &key);
         let item = parse_feed(&feed_for(&job)).unwrap();
         assert_eq!(check_feed(&job, &item), Ok(()));
-        assert!(check_feed(&job, &FeedItem { version: "0.2.2".into(), ..item.clone() }).unwrap_err().contains("다른 판"));
+        assert!(check_feed(&job, &FeedItem { version: "0.2.2".into(), ..item.clone() }).unwrap_err().contains("다른 버전"));
         assert!(check_feed(&job, &FeedItem { length: 1, ..item.clone() }).unwrap_err().contains("다르다"));
         assert!(check_feed(&job, &FeedItem { signature: key.sign(b"other"), ..item }).unwrap_err().contains("다르다"));
         let real = parse_feed(include_str!("../../../docs/appcast.xml")).unwrap();
@@ -1802,7 +1802,7 @@ mod tests {
         }
     }
 
-    /// 맥 작업을 Windows 판(msi·서명 칸 비움)으로 바꾼다 — 파일 몸통·해시·서명은 그대로라 같은 키로 확인된다.
+    /// 맥 작업을 Windows 버전(msi·서명 칸 비움)으로 바꾼다 — 파일 몸통·해시·서명은 그대로라 같은 키로 확인된다.
     fn as_windows(job: &UpdateJob) -> UpdateJob {
         let name = msi_name(&job.tag);
         UpdateJob {
@@ -1991,7 +1991,7 @@ mod tests {
         rig.exit_app();
         assert_eq!(wait_for(&rig.w, &[State::Failed], 30), State::Failed);
         assert!(rig.last_note().contains("installer exit 1603; Windows Installer kept the previous version"), "{}", rig.last_note());
-        assert!(rig.relaunched(), "옛 판을 다시 띄운다");
+        assert!(rig.relaunched(), "이전 버전을 다시 띄운다");
     }
 
     #[cfg(windows)]
@@ -2004,7 +2004,7 @@ mod tests {
         assert_eq!(wait_for(&rig.w, &[State::Failed], 30), State::Failed);
         assert!(rig.last_note().starts_with("staged installer is missing or changed"), "{}", rig.last_note());
         assert!(!status(&rig.w.dir, &rig.w.job.job_id).unwrap().events.iter().any(|e| e.state == State::Swapped));
-        assert!(rig.relaunched(), "설치본은 그대로라 옛 판을 다시 띄운다");
+        assert!(rig.relaunched(), "설치본은 그대로라 이전 버전을 다시 띄운다");
     }
 
     #[cfg(windows)]
@@ -2059,14 +2059,14 @@ mod tests {
     fn every_verification_failure_leaves_nothing_staged() {
         type Breaker = fn(&World);
         let cases: Vec<(&str, Breaker, &str)> = vec![
-            ("feed-other", |w| *w.fx.feed.borrow_mut() = Some(feed_for(&UpdateJob { version: "0.2.2".into(), ..w.job.clone() })), "다른 판"),
+            ("feed-other", |w| *w.fx.feed.borrow_mut() = Some(feed_for(&UpdateJob { version: "0.2.2".into(), ..w.job.clone() })), "다른 버전"),
             ("sha", |w| *w.fx.body.borrow_mut() = b"kasaterm v0.2.1 dmg bodX".to_vec(), "sha256"),
             ("oversize", |w| *w.fx.body.borrow_mut() = vec![0; DMG.len() + 5], "상한을 넘었다"),
             ("short", |w| *w.fx.body.borrow_mut() = DMG[..DMG.len() - 3].to_vec(), "받은 크기가 다르다"),
             ("team", |w| *w.fx.inner_identity.borrow_mut() = Identity { verified: true, team: Some("OTHERTEAM1".into()), notarized: true }, "팀"),
             ("unsigned", |w| *w.fx.inner_identity.borrow_mut() = Identity::default(), "서명이 깨졌다"),
             ("notarize", |w| *w.fx.inner_identity.borrow_mut() = Identity { verified: true, team: Some(TEAM.into()), notarized: false }, "공증"),
-            ("version", |w| *w.fx.inner_version.borrow_mut() = "0.2.0".into(), "판이 작업의 판과 다르다"),
+            ("version", |w| *w.fx.inner_version.borrow_mut() = "0.2.0".into(), "버전이 작업의 버전과 다르다"),
             // 설치본이 다른 팀으로 서명돼 있으면 요청이 댄 팀(=dmg 팀)과 맞아도 받지 않는다 — 기준은 설치본이다.
             ("installed-team", |w| { w.fx.identities.borrow_mut().insert(w.installed.display().to_string(),
                 Identity { verified: true, team: Some("OTHERTEAM1".into()), notarized: true }); }, "설치본 팀"),
@@ -2102,7 +2102,7 @@ mod tests {
         vec!["/bin/bash".into(), "-c".into(), format!("({FAKE_BODY}) >/dev/null 2>&1 &"), exe.display().to_string()]
     }
 
-    /// 새 판으로 떴다가 곧 꺼지는 앱 — 부팅 표식 없이 죽는 판을 흉내 낸다.
+    /// 새 버전으로 떴다가 곧 꺼지는 앱 — 부팅 표식 없이 죽는 버전을 흉내 낸다.
     fn crashing_launch(exe: &Path) -> Vec<String> {
         vec!["/bin/bash".into(), "-c".into(), "(exec -a \"$0\" /bin/sleep 0.5) >/dev/null 2>&1 &".into(), exe.display().to_string()]
     }
@@ -2158,7 +2158,7 @@ mod tests {
         let _ = old.wait();
         assert_eq!(wait_for(&w, &[State::Launched], 8), State::Launched);
         assert_eq!(marker(&w.installed), "new");
-        assert_eq!(marker(&previous_path(&w.installed)), "old", "이전 판은 곁에 남는다");
+        assert_eq!(marker(&previous_path(&w.installed)), "old", "이전 버전은 곁에 남는다");
         // 새로 뜬 앱의 부팅 — 빌드 표식이 작업과 같으면 끝.
         let new_pid = status(&w.dir, &w.job.job_id).unwrap().events.iter().rev()
             .find(|e| e.state == State::Launched).unwrap().note.trim_start_matches("pid ").parse::<u32>().unwrap();
@@ -2177,8 +2177,8 @@ mod tests {
         old.kill().unwrap();
         let _ = old.wait();
         assert_eq!(wait_for(&w, &[State::RolledBack], 15), State::RolledBack);
-        assert_eq!(marker(&w.installed), "old", "이전 판이 제자리로 돌아왔다");
-        assert_eq!(marker(&failed_path(&w.installed)), "new", "실패한 판은 곁에 남긴다");
+        assert_eq!(marker(&w.installed), "old", "이전 버전이 제자리로 돌아왔다");
+        assert_eq!(marker(&failed_path(&w.installed)), "new", "실패한 버전은 곁에 남긴다");
         kill_all(&spec.installed.join("Contents/MacOS/kasaterm"));
     }
 
@@ -2261,7 +2261,7 @@ mod tests {
                  enabled: true, launch, exit_timeout_s: 5, boot_timeout_s: 6 }
     }
 
-    /// 받기부터 새 판 부팅까지 — 받는 사이 학생이 일을 시작하면 준비한 채 기다리고, 다시 보내면 이어서 갈아 끼운다.
+    /// 받기부터 새 버전 부팅까지 — 받는 사이 학생이 일을 시작하면 준비한 채 기다리고, 다시 보내면 이어서 갈아 끼운다.
     #[cfg(unix)]
     #[test]
     fn drive_waits_for_busy_students_then_swaps_and_finishes_on_boot() {
@@ -2546,7 +2546,7 @@ mod tests {
         let g = h.saved.borrow().clone().expect("소비 기록");
         assert_eq!((g.rollout.as_str(), g.approval_id.as_str(), g.scope_hash.as_str()), (RID, AP, r.approval_scope_hash.as_str()));
         assert!(matches!(&out[0].1, Outcome::Updated { new_pid: 1011, build, .. } if build == "5e4d138"));
-        assert!(fleet.sends("ctl")[0] > fleet.sends("mac-a")[0], "맥북이 새 판으로 끝난 뒤에 조종 기기");
+        assert!(fleet.sends("ctl")[0] > fleet.sends("mac-a")[0], "맥북이 새 버전으로 끝난 뒤에 조종 기기");
     }
 
     #[test]
@@ -2619,7 +2619,7 @@ mod tests {
         let nacho = nacho_for(&r);
         h.go(&r, &nacho, &fleet, None, &RunPolicy::default());
         let grant = h.saved.borrow().clone().unwrap();
-        // 조종 기기에서 새 러너가 다시 뜬 상황 — 맥북은 이미 새 판, 조종 기기는 다시 이어 간다.
+        // 조종 기기에서 새 러너가 다시 뜬 상황 — 맥북은 이미 새 버전, 조종 기기는 다시 이어 간다.
         fleet.devs.borrow_mut().get_mut("ctl").unwrap().job = None;
         let out = h.go(&r, &nacho, &fleet, Some(&grant), &RunPolicy::default());
         assert_eq!(outcome_words(&out), ["mac-a:updated", "ctl:handed_off"]);

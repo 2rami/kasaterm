@@ -94,7 +94,7 @@ pub struct InlineImageView {
     #[serde(default, skip_serializing_if = "is_zero_z")]
     pub z: i32,
     /// kitty 그림 내용의 해시. 같은 그림이 id 만 바꿔 다시 오면(학생 얼굴이 답마다 새 id) GUI 가 텍스처 하나를 나눠
-    /// 쓴다. 0 은 모름(OSC 1337·옛 판) — 그때는 id 로 가른다.
+    /// 쓴다. 0 은 모름(OSC 1337·이전 버전) — 그때는 id 로 가른다.
     #[serde(default, skip_serializing_if = "is_zero_digest")]
     pub digest: u64,
 }

@@ -321,7 +321,7 @@ async fn dial_loopback(base: &str, port: u16, host: Option<IpAddr>) -> Result<Di
     match dialed {
         Ok(Ok((ws, _))) => Ok(ws),
         Ok(Err(tokio_tungstenite::tungstenite::Error::Http(r))) => Err(match r.status().as_u16() {
-            404 => "상대 카사텀이 옛 판이라 포트 공유를 몰라요".to_string(),
+            404 => "상대 카사텀이 이전 버전이라 포트 공유를 몰라요".to_string(),
             502 => format!("상대 기기 {port} 포트에 듣는 게 없어요"),
             403 => "상대 기기가 거부했어요(원격 토큰)".to_string(),
             s => format!("상대 기기가 HTTP {s} 로 답했어요"),
@@ -458,7 +458,7 @@ async fn open(target: Target, local: Option<u16>, by: &'static str) -> Result<Op
             return Err(format!("끌어오기가 {MAX_FORWARDS}개예요 — net stop 으로 닫고 다시"));
         }
     }
-    // 묶기 전에 한 번 붙어 본다 — 옛 판·빈 포트·거부를 여기서 말하고, 실패한 끌어오기가 포트를 쥐고 남지 않게.
+    // 묶기 전에 한 번 붙어 본다 — 이전 버전·빈 포트·거부를 여기서 말하고, 실패한 끌어오기가 포트를 쥐고 남지 않게.
     let mut probe = dial(&target.base, target.port).await?;
     let _ = probe.close(None).await;
     let (v4, v6) = bind_local(local.unwrap_or(target.port), local.is_some())?;

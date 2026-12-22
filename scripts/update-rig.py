@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Sparkle 업데이트 리그 — 시험 키로 서명한 로컬 피드와 격리 번들 두 판(0.0.1·0.0.2)을 만든다.
+"""Sparkle 업데이트 리그 — 시험 키로 서명한 로컬 피드와 격리 번들 두 버전(0.0.1·0.0.2)을 만든다.
 
 절차와 함정은 docs/verify-app.md 「업데이트 리그」. 번들 뼈대는 설치본을 복사만 하고, 실행파일만
 갈아 끼운 뒤 번들 id·이름·공개키·LSEnvironment 를 리그 것으로 바꿔 ad-hoc 서명한다.
@@ -74,11 +74,11 @@ def make_bundle(template: Path, binary: Path, dest: Path, version: str, pub: str
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--root", required=True)
-    ap.add_argument("--binary", required=True, help="old 판 실행파일")
-    ap.add_argument("--new-binary", help="new 판 실행파일(없으면 --binary)")
+    ap.add_argument("--binary", required=True, help="old 버전 실행파일")
+    ap.add_argument("--new-binary", help="new 버전 실행파일(없으면 --binary)")
     ap.add_argument("--template", default=str(Path.home() / "Applications/kasaterm.app"))
     ap.add_argument("--port", type=int)
-    ap.add_argument("--extra-env", action="append", default=[], help="KEY=VALUE, 새 판 LSEnvironment 에만")
+    ap.add_argument("--extra-env", action="append", default=[], help="KEY=VALUE, 새 버전 LSEnvironment 에만")
     args = ap.parse_args()
     root = Path(args.root)
     root.mkdir(parents=True, exist_ok=True)

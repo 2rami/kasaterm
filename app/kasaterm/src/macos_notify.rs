@@ -124,7 +124,7 @@ pub(crate) fn with_character_avatar(
 
 /// 서명에 대화 알림 권한이 실렸는지. 실렸으면 시스템이 학생 얼굴을 큰 아이콘으로 그려서,
 /// 오른쪽 썸네일까지 달면 같은 얼굴이 두 번 보인다. 권한은 Developer ID 프로파일이 있는
-/// 릴리스 서명에만 실리므로(scripts/build-app.sh) 판마다 다르고, 실행 중엔 바뀌지 않는다.
+/// 릴리스 서명에만 실리므로(scripts/build-app.sh) 버전마다 다르고, 실행 중엔 바뀌지 않는다.
 pub(crate) fn communication_entitled() -> bool {
     use std::ffi::c_void;
     use std::sync::OnceLock;

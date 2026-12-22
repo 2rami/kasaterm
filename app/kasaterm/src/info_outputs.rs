@@ -159,7 +159,7 @@ pub(crate) fn fixture(pane: &str) -> Option<PathBuf> {
 }
 
 /// 줄 이름·종류·아이콘. 이 기기 카드면 등록 때 이름이고, 줄 수로만 가른 음성·영상도 등록 정보로 다시 본다 — 이
-/// 판이 모르는 종류는 「파일」이다. 다른 기기 카드는 종류와 차례.
+/// 버전이 모르는 종류는 「파일」이다. 다른 기기 카드는 종류와 차례.
 fn describe(item: &Output, nth: usize) -> (String, &'static str, &'static str) {
     if item.kind == Kind::Image {
         return (format!("그림 {nth}"), "그림", "image");
@@ -267,7 +267,7 @@ impl crate::App {
                 } else if crate::inline_media::playable(&reference) {
                     self.media_preview.open_reference(owner, reference, &self.proxy);
                 } else {
-                    self.set_toast("이 판에서 열 수 없는 종류예요 — 대화 속 카드의 저장으로 받아요".into());
+                    self.set_toast("이 버전에서 열 수 없는 종류예요 — 대화 속 카드의 저장으로 받아요".into());
                 }
             }
         }

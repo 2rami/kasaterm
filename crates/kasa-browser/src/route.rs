@@ -250,7 +250,7 @@ fn inherited_forward(line: &str) -> bool {
 }
 
 /// 쓸 ssh. Windows 는 내장 OpenSSH 를 콕 집는다 — PATH 앞에 Git 의 MSYS ssh 가 오면 그쪽이 잡히는데, 그건
-/// 명부의 Windows 경로 키(`-i C:\…`)와 `%USERPROFILE%\.ssh` 설정을 내장판과 다르게 읽는다.
+/// 명부의 Windows 경로 키(`-i C:\…`)와 `%USERPROFILE%\.ssh` 설정을 내장 버전과 다르게 읽는다.
 fn ssh_program() -> std::ffi::OsString {
     #[cfg(windows)]
     if let Some(root) = std::env::var_os("SystemRoot") {
@@ -375,7 +375,7 @@ pub async fn resolve_handler(Json(request): Json<ResolveRequest>) -> impl IntoRe
         }
         let machine = registered_machine(&request)?;
         // 원본 기기에 닿는 base 가 있으면 그 기기의 /net/tcp 로 끌어온다(카사넷 P3) — 이 기기에 원본으로 가는 ssh
-        // 설정이 없어도 되고(손님 -R 로만 닿는 기기), 직통이면 카사넷을 탄다. 옛 판 원본이면 아래 ssh -L 로.
+        // 설정이 없어도 되고(손님 -R 로만 닿는 기기), 직통이면 카사넷을 탄다. 이전 버전 원본이면 아래 ssh -L 로.
         let pulled = kasa_remote::netfwd::show_from_machine_blocking(&machine, &request.url);
         match pulled {
             Ok((url, local_port, source_port)) => {

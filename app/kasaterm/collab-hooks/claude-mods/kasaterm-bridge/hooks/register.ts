@@ -289,7 +289,7 @@ export const register: Register = on => {
           void reportTasks($)
         }
       }
-      // Task·KillShell 은 다른 판의 이름이다 — 이 판의 도구 표에 없어 글자로 견준다.
+      // Task·KillShell 은 다른 버전의 이름이다 — 이 버전의 도구 표에 없어 글자로 견준다.
       if (['Agent', 'Task', 'TaskStop', 'KillShell'].includes(String(e.tool))) void reportTasks($)
       return result
     } finally {

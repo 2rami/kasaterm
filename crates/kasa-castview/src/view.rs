@@ -14,8 +14,8 @@ use crate::{contains, Layout, Surface};
 
 /// 길이 아직 없을 때 칸에 띄우는 글 — 보는 쪽이 어느 노드로 붙든 같다.
 pub const WAITING_PATH: &str = "카사넷 직통을 기다리는 중 — 길이 서면 바로 붙어요";
-/// 그 기기가 화면 스트림을 모르는 판.
-pub const OLD_SENDER: &str = "그 기기 카사텀이 화면 스트림을 모르는 판이에요 — 그 기기를 업데이트하면 보여요";
+/// 그 기기가 화면 스트림을 모르는 버전.
+pub const OLD_SENDER: &str = "그 기기 카사텀이 화면 스트림을 모르는 버전이에요 — 그 기기를 업데이트하면 보여요";
 
 /// 사건 받기 — 연결 스레드에서 불린다.
 pub type OnEvent = Box<dyn Fn(Event) + Send + Sync>;
@@ -52,9 +52,9 @@ struct Shared {
     stats: Mutex<Stats>,
     /// 조작을 못 넣는 까닭 — 넣을 수 있으면 None.
     input_note: Mutex<Option<String>>,
-    /// 그 기기가 Windows 다 — 압축 정보의 `os`, 그것을 안 싣는 판은 Windows 도우미 표시(`agent`)로 안다.
+    /// 그 기기가 Windows 다 — 압축 정보의 `os`, 그것을 안 싣는 버전은 Windows 도우미 표시(`agent`)로 안다.
     windows: AtomicBool,
-    /// 그 기기 화면 번호들(압축 정보 `displays` 차례)과 지금 보는 번호 — 하나뿐이거나 모르는 판이면 빈다.
+    /// 그 기기 화면 번호들(압축 정보 `displays` 차례)과 지금 보는 번호 — 하나뿐이거나 모르는 버전이면 빈다.
     displays: Mutex<(Vec<u32>, Option<u32>)>,
 }
 

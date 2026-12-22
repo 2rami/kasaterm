@@ -6,7 +6,7 @@
 // 아니다. 그래서 기기마다 UA 와 client hints(Sec-CH-UA-*)까지 함께 둔다.
 
 // UA 템플릿. %v = 이 크롬의 버전, %m = 기기 모델명. DevTools 도 같은 자리표시자 방식을 쓴다 —
-// 버전을 문자열에 박아두면 크롬이 올라갈 때마다 조용히 옛 버전을 주장하게 된다.
+// 버전을 문자열에 박아두면 크롬이 올라갈 때마다 조용히 이전 버전을 주장하게 된다.
 const UA = {
   ios: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1',
   ipados: 'Mozilla/5.0 (iPad; CPU OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1',
@@ -154,7 +154,7 @@ export function deviceTable() {
   }))
 }
 
-// 이 크롬의 실제 버전. UA 에 버전을 박아두면 크롬이 올라갈 때마다 옛 버전을 주장하게 된다.
+// 이 크롬의 실제 버전. UA 에 버전을 박아두면 크롬이 올라갈 때마다 이전 버전을 주장하게 된다.
 function chromeVersion() {
   const m = /Chrome\/([\d.]+)/.exec(navigator.userAgent || '')
   return m ? m[1] : '131.0.0.0'

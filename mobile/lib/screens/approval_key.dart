@@ -15,7 +15,7 @@ import '../glyphs.dart';
 
 /// 비밀 승인 — 학생이 맥 키체인의 비밀을 쓸 때 이 폰이 Face ID 로 한 번씩 허락하게 한다(docs/secret-faceid-approval.md).
 /// 「Face ID 로 연결」 한 번이 Secure Enclave 열쇠를 만들고(없을 때만) Face ID 로 서명해 본 뒤 공개키를 관문에 맡기고,
-/// 계정의 맥마다 자동 믿기를 지금 돌리게 한다. 아직 1Password 판인 맥은 업데이트하라고 줄에 적는다.
+/// 계정의 맥마다 자동 믿기를 지금 돌리게 한다. 아직 1Password 버전인 맥은 업데이트하라고 줄에 적는다.
 class ApprovalKeyScreen extends StatefulWidget {
   const ApprovalKeyScreen({super.key, required this.api, this.server, this.signer = const SecureEnclaveSigner()});
 
@@ -34,7 +34,7 @@ class _Mac {
 
   final Machine machine;
 
-  /// null 이고 [error] 도 없으면 그 맥의 판이 이 동작을 모른다.
+  /// null 이고 [error] 도 없으면 그 맥의 버전이 이 동작을 모른다.
   final OpLink? link;
   final String? error;
 }
@@ -185,11 +185,11 @@ class _ApprovalKeyScreenState extends State<ApprovalKeyScreen> {
   String _say(_Mac mac) {
     if (mac.error case final e?) return e;
     final link = mac.link;
-    if (link == null) return '이 맥의 KASA 를 새 판으로 업데이트해 주세요';
+    if (link == null) return '이 맥의 KASA 를 새 버전으로 업데이트해 주세요';
     final print = _fingerprint;
     final mine = print != null && link.trusted.contains(print);
     if (!link.keychain) {
-      return mine && link.token ? '연결됨 · 옛 판(1Password) — 새 판으로 올리면 키체인을 써요' : '이 맥의 KASA 를 새 판으로 업데이트해 주세요 · 키체인 판부터 써요';
+      return mine && link.token ? '연결됨 · 이전 버전(1Password) — 새 버전으로 올리면 키체인을 써요' : '이 맥의 KASA 를 새 버전으로 업데이트해 주세요 · 키체인 버전부터 써요';
     }
     if (mine) return '연결됨 · 이 맥 키체인';
     if (print == null) return '이 폰은 아직이에요';
@@ -258,7 +258,7 @@ class _ApprovalKeyScreenState extends State<ApprovalKeyScreen> {
                         ready
                             ? '캐릭터가 맥 키체인의 비밀을 쓰려 하면 이 폰에 요청이 와요. 내용을 보고 Face ID 로 허락하면 그 한 번만 꺼내요.'
                             : linked
-                                ? '이 폰은 이어졌어요. 맥의 KASA 를 키체인 판으로 업데이트하면 끝나요.'
+                                ? '이 폰은 이어졌어요. 맥의 KASA 를 키체인 버전으로 업데이트하면 끝나요.'
                                 : '캐릭터가 맥 키체인의 비밀을 쓸 때 이 폰 Face ID 로 한 번씩 허락해요. 한 번 누르면 맥까지 이어져요.',
                         style: dim,
                       ),

@@ -161,7 +161,7 @@ void main() {
     await tester.enterText(find.byKey(const Key('device-name-field')), '거실');
     await tester.tap(find.text('바꾸기'));
     await tester.pumpAndSettle();
-    expect(find.text('관문이 아직 기기 이름을 몰라요. 관문 새 판이 올라간 뒤 다시 해 주세요.'), findsOneWidget);
+    expect(find.text('관문이 아직 기기 이름을 몰라요. 관문 새 버전이 올라간 뒤 다시 해 주세요.'), findsOneWidget);
     expect(find.text('nachoneko'), findsOneWidget);
   });
 }

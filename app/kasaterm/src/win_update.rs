@@ -1,8 +1,8 @@
-//! Windows 새 판 — 피드를 보고, 사람이 카드에서 「받기」를 누르면 MSI 를 받아 EdDSA 서명을 확인하고, 「다시 켜기」면
+//! Windows 새 버전 — 피드를 보고, 사람이 카드에서 「받기」를 누르면 MSI 를 받아 EdDSA 서명을 확인하고, 「다시 켜기」면
 //! 도우미에 넘겨 앱이 정상 종료한 뒤 `msiexec /passive` 로 설치하고 다시 띄운다. 피드·확인 주기는 `win_sparkle.rs`, 서명 확인과
 //! 갈아 끼우기 도우미는 원격 업데이트 창구(`kasa_socket::app_update`)와 같은 것을 쓴다.
 //!
-//! WinSparkle 을 걷은 까닭: 그 창은 OS 모양으로 고정이라 새 판 카드(`update_card.rs`)와 겉모습을 맞출 수 없었다.
+//! WinSparkle 을 걷은 까닭: 그 창은 OS 모양으로 고정이라 새 버전 카드(`update_card.rs`)와 겉모습을 맞출 수 없었다.
 //! 받은 MSI 는 확인을 마친 것만 `.msi` 이름을 갖는다 — 확인 전 파일(`.part`)은 다시 켜기에 쓰이지 않는다.
 
 use crate::update_card::Action;
@@ -15,14 +15,14 @@ pub(crate) fn available() -> bool {
 #[cfg(not(windows))]
 pub(crate) fn tick() {}
 
-/// 사람이 누른 「업데이트 확인」 — 업데이터가 없는 판은 부르는 쪽이 먼저 거른다.
+/// 사람이 누른 「업데이트 확인」 — 업데이터가 없는 버전은 부르는 쪽이 먼저 거른다.
 #[cfg(not(windows))]
 pub(crate) fn check_now() {}
 
 #[cfg(not(windows))]
 pub(crate) fn respond(_action: Action, _proxy: &winit::event_loop::EventLoopProxy<crate::UserEvent>) {}
 
-/// 「건너뛰기」한 판 — 그 판이거나 더 옛 판이면 다시 알리지 않는다.
+/// 「건너뛰기」한 버전 — 그 버전이거나 더 이전 버전이면 다시 알리지 않는다.
 #[cfg(windows)]
 const SKIPPED_KEY: &str = "update_notice_dismissed";
 
@@ -64,7 +64,7 @@ mod imp {
     static STARTED: AtomicBool = AtomicBool::new(false);
     /// 피드의 최신 항목 — 체커가 쓰고 카드의 「받기」가 읽는다.
     static LATEST: Mutex<Option<FeedItem>> = Mutex::new(None);
-    /// 확인을 마친 받은 판 — (판, MSI, sha256 hex).
+    /// 확인을 마친 받은 버전 — (버전, MSI, sha256 hex).
     static READY: Mutex<Option<(String, PathBuf, String)>> = Mutex::new(None);
     /// 받는 curl — 「취소」가 끈다.
     static DOWNLOAD: Mutex<Option<std::process::Child>> = Mutex::new(None);
@@ -80,7 +80,7 @@ mod imp {
         crate::app_update::cache_dir().ok().map(|d| d.join("self"))
     }
 
-    /// MSI 로 Program Files 에 설치한 판만 — 휴대용 zip 판이 MSI 를 돌리면 설치본이 하나 더 생긴다.
+    /// MSI 로 Program Files 에 설치한 버전만 — 휴대용 zip 버전이 MSI 를 돌리면 설치본이 하나 더 생긴다.
     pub(crate) fn available() -> bool {
         STARTED.load(Ordering::Acquire)
     }
@@ -109,7 +109,7 @@ mod imp {
             .ok();
     }
 
-    /// 지난 판이 띄운 도우미가 이 프로세스를 기다린다 — 떴다고 적어 주고, 갈아 끼운 판이면 「바뀌었어요」를 세운다.
+    /// 지난 버전이 띄운 도우미가 이 프로세스를 기다린다 — 떴다고 적어 주고, 갈아 끼운 버전이면 「바뀌었어요」를 세운다.
     fn mark_booted(dir: &Path) {
         let Ok(entries) = std::fs::read_dir(dir) else { return };
         for entry in entries.flatten() {
@@ -130,7 +130,7 @@ mod imp {
         }
     }
 
-    /// 주기 확인 — 건너뛴 판은 거르고, 서 있는 카드(받는 중·다른 결정)를 덮지 않는다.
+    /// 주기 확인 — 건너뛴 버전은 거르고, 서 있는 카드(받는 중·다른 결정)를 덮지 않는다.
     fn probe() {
         let Some(item) = fetch_item("15") else { return };
         update_card::mark_checked();
@@ -153,7 +153,7 @@ mod imp {
         update_card::post(Some(if ready { Stage::Ready { version } } else { Stage::Found { version, note: None } }));
     }
 
-    /// 사람이 누른 확인 — 건너뛴 판도 다시 보이고, 없으면 「최신」, 못 받으면 까닭을 남긴다.
+    /// 사람이 누른 확인 — 건너뛴 버전도 다시 보이고, 없으면 「최신」, 못 받으면 까닭을 남긴다.
     pub(crate) fn check_now() {
         if matches!(update_card::current(), Some(Stage::Downloading { .. } | Stage::Installing { .. })) {
             return;
@@ -164,7 +164,7 @@ mod imp {
             .spawn(|| match fetch_item("15") {
                 Some(item) if crate::win_sparkle::version_newer(&item.version, crate::version::CURRENT) => offer(item),
                 Some(_) => update_card::post(Some(Stage::Latest)),
-                None => update_card::post(Some(Stage::Failed { message: "새 판 목록을 받지 못했어요. 망을 확인해 주세요.".into() })),
+                None => update_card::post(Some(Stage::Failed { message: "새 버전 목록을 받지 못했어요. 망을 확인해 주세요.".into() })),
             })
             .ok();
     }
@@ -214,7 +214,7 @@ mod imp {
 
     fn download(version: String) {
         let Some(item) = LATEST.lock().ok().and_then(|l| l.clone()).filter(|i| i.version == version) else {
-            update_card::post(Some(Stage::Failed { message: "피드에서 그 판을 다시 찾지 못했어요.".into() }));
+            update_card::post(Some(Stage::Failed { message: "피드에서 그 버전을 다시 찾지 못했어요.".into() }));
             return;
         };
         let Some(dir) = cache() else {
@@ -289,7 +289,7 @@ mod imp {
     fn relaunch(version: &str, proxy: &winit::event_loop::EventLoopProxy<crate::UserEvent>) {
         let ready = READY.lock().ok().and_then(|r| r.clone()).filter(|(v, msi, _)| v == version && msi.is_file());
         let (Some((_, msi, sha)), Some(root), Some(dir)) = (ready, install_root(), cache()) else {
-            update_card::post(Some(Stage::Failed { message: "받은 판을 찾지 못했어요. 다시 받아 주세요.".into() }));
+            update_card::post(Some(Stage::Failed { message: "받은 버전을 찾지 못했어요. 다시 받아 주세요.".into() }));
             return;
         };
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);

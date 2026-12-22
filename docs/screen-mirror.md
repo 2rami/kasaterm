@@ -24,7 +24,7 @@
 - 화면을 뜨는 법은 OS 마다 달라 앱이 부팅 때 `kasa_remote::screen_mirror::install` 로 꽂는다. 관문·`kasa-device`·lite 처럼 꽂지
   않은 곳은 `unavailable` 로 답한다.
 - PC 는 Info 「다른 기계」 줄 메뉴의 **「화면 보기」**로 연다(연결된 기기만). 늘 하드웨어 영상 화면 칸(`docs/screen-stream.md`)으로
-  뜬다 — 이 소켓의 JPEG 를 그리던 웹 칸(`/screen` 보기 페이지)은 느려 2026-11-16 에 걷어냈다. 그 기기가 옛 판이거나 카사넷
+  뜬다 — 이 소켓의 JPEG 를 그리던 웹 칸(`/screen` 보기 페이지)은 느려 2026-11-16 에 걷어냈다. 그 기기가 이전 버전이거나 카사넷
   직통이 아니면 칸에 까닭을 띄우고 길이 서면 붙는다. 칸 밖으로 여는 문(macOS 화면공유·IP KVM 웹 「KVM 보기」)은 2026-11-18 에
   걷었다 — 「화면보기 링크는 없애라니까 웹사이트. pane만」. KVM 웹은 명부의 `kvm` 주소를 브라우저로 직접 연다.
 - 폰은 허브의 기기 머리글 **모니터 단추**로 연다(연결된 기기만).
@@ -33,9 +33,9 @@
 
 ### `GET /screen/ws?display=&w=&h=&q=&fps=`
 
-`codec=hevc|h264`(+ `scale`·`mbps`·`fps`)를 실으면 이 판이 화면을 압축할 수 있을 때 **영상 방식**으로 답한다 — `hello` 에 `codec`·`info`
+`codec=hevc|h264`(+ `scale`·`mbps`·`fps`)를 실으면 이 버전이 화면을 압축할 수 있을 때 **영상 방식**으로 답한다 — `hello` 에 `codec`·`info`
 (장 크기 등)가 실리고, 바이너리는 아래 JPEG 틀 대신 `'F'` 영상 장(`docs/screen-stream.md` S2), ack 는 없고 보는 쪽은 풀기에 실패하면
-`{"t":"keyframe"}` 을 보낸다. 조작·`denied`·`input` 은 같다. 압축 못 하는 판·옛 판은 `codec` 을 모른 척하고 JPEG 로 답한다.
+`{"t":"keyframe"}` 을 보낸다. 조작·`denied`·`input` 은 같다. 압축 못 하는 버전·이전 버전은 `codec` 을 모른 척하고 JPEG 로 답한다.
 
 - 주인만(`guest_denied` — 화면에는 메일·비밀번호 창까지 보인다). 남의 Origin 은 거절(`ws_origin_ok`).
 - 보는 사람이 있는 동안 그 기기 화면을 켜 둔다(`Source::keep_awake`, macOS 는 `IOPMAssertionDeclareUserActivity` — 사람이
@@ -134,7 +134,7 @@
 - `cargo test -p kasaterm --bin kasaterm screen_input` — 키 이름 표·누름 수. 실제 HID 길은
   `screen_input::tests::pointer_lands -- --ignored`(커서를 3포인트 옮겼다 되돌린다. 커서가 있는 화면 기준이어야 한다 — 주 화면
   기준으로 풀면 옆 모니터의 커서가 주 화면 끝으로 끌려온다).
-- Windows 쪽은 이 맥에서 `ring` 의 C 빌드 때문에 앱 통째 교차 검사가 안 된다. `kasa-cast-host/src/input.rs` 만 같은 `windows` 판으로 떼어
+- Windows 쪽은 이 맥에서 `ring` 의 C 빌드 때문에 앱 통째 교차 검사가 안 된다. `kasa-cast-host/src/input.rs` 만 같은 `windows` 버전으로 떼어
   `cargo check --target x86_64-pc-windows-msvc` 했다.
 - 격리 리그 둘(A 원본, B 가 `KASATERM_MACHINES` 로 A 를 가리킴): B 의 `/m/rigA/screen/ws` 로 실제 화면이 오고 ack 를 안 하면 2장에서
   멈춘다.

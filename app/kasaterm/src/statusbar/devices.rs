@@ -12,7 +12,7 @@ fn action(g: &mut gpu::GpuRenderer, sb: &mut state::StatusbarState, cursor: (f32
     if let Some(rect) = g.clip_hit(rect) { sb.popover_hits.push((target, rect)); }
 }
 
-/// 「이 기기」 이름 아래 새 판 줄 — 설정 「앱 일반」 맨 위와 같은 아이콘·동그라미·말이다.
+/// 「이 기기」 이름 아래 새 버전 줄 — 설정 「앱 일반」 맨 위와 같은 아이콘·동그라미·말이다.
 const LOCAL_ROW_TOP: f32 = 24.0;
 const LOCAL_ROW_H: f32 = 48.0;
 
@@ -49,7 +49,7 @@ fn account_lines(g: &mut gpu::GpuRenderer, x: f32, y: f32, width: f32, account: 
     }
 }
 
-/// 명부 기기 한 줄 — 이름 · 연결 상태 · 보낼 새 판 · 그 기기의 Claude 계정.
+/// 명부 기기 한 줄 — 이름 · 연결 상태 · 보낼 새 버전 · 그 기기의 Claude 계정.
 pub(super) struct MachineRow {
     pub label: String,
     pub state: String,

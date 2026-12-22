@@ -144,8 +144,8 @@ pub(crate) enum Official {
 /// 안 만진다.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Evidence {
-    /// 다른 기기의 거울 pane — 그쪽 판이 준 낱말(`working`·`idle`·`waiting`·`unknown`)과 사유.
-    /// (보드 낱말, 기다리는 이유, 그 기다림의 종류). 종류는 옛 판 기계에서 안 온다.
+    /// 다른 기기의 거울 pane — 그쪽 버전이 준 낱말(`working`·`idle`·`waiting`·`unknown`)과 사유.
+    /// (보드 낱말, 기다리는 이유, 그 기다림의 종류). 종류는 이전 버전 기계에서 안 온다.
     pub remote: Option<(String, Option<String>, Option<WaitKind>)>,
     /// None = 셸(에이전트가 안 돈다).
     pub harness: Option<kasa_pty::AgentKind>,
@@ -1609,7 +1609,7 @@ mod tests {
     fn a_mirror_reads_background_work_from_the_origin_row() {
         assert!(row_background(&serde_json::json!({"response_end": {"background": true, "idle": true}})));
         assert!(!row_background(&serde_json::json!({"response_end": {"background": false}})));
-        assert!(!row_background(&serde_json::json!({"status": "idle"})), "구판 원본은 증거가 없어 점선을 세우지 않는다");
+        assert!(!row_background(&serde_json::json!({"status": "idle"})), "이전 버전 원본은 증거가 없어 점선을 세우지 않는다");
     }
 
     #[test]

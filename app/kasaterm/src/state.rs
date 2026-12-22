@@ -15,7 +15,7 @@ use std::collections::HashMap;
 pub(crate) struct StatusbarState {
     /// 기기 팝오버의 「이 기기」 계정 줄 — 열 때 한 번 채운다(그리는 쪽은 `App` 을 못 빌린다).
     pub(crate) local_account: Option<crate::device_accounts::DeviceAccount>,
-    /// 같은 팝오버의 새 판 줄에 그릴 앱 아이콘 — 같은 까닭으로 열 때 채운다.
+    /// 같은 팝오버의 새 버전 줄에 그릴 앱 아이콘 — 같은 까닭으로 열 때 채운다.
     pub(crate) app_icon: crate::app_general::Icon,
     /// 바깥주소(터널) 칩 — **창** 우하단 고정(2026-08-15 지시). pane 소속이
     /// 아니지만 발판 chips 와 같은 프레임에 그려지고 같은 손이 클릭을 가르므로
@@ -92,7 +92,7 @@ pub(crate) struct StatusbarState {
     pub(crate) clip_menu: Option<(u64, f32, f32)>,
     /// 도구 칩이 직전 프레임에 실제로 쓴 폭. 오른쪽 칩은 왼쪽 칩들 몫을 남기고
     /// 나머지를 쓰는데, 그 몫을 칸 전체로 잡으면 숫자 하나짜리 칩 때문에 가운데가
-    /// 빈 채로 판 번호·기기 이름이 잘린다.
+    /// 빈 채로 버전 번호·기기 이름이 잘린다.
     pub(crate) tool_used: std::collections::HashMap<String, f32>,
     /// 물리 메모리 압박 — 위의 `res` 와 **다른 것을 잰다**. `res` 는 우리 트리가
     /// 쓰는 양이라 앱을 닫으면 돌아오고, 이쪽은 기계 전체에서 **안 돌아오는**
@@ -157,7 +157,7 @@ pub(crate) enum StatusbarPopover {
     Clipboard,
     /// 학생 쪽지 — 폰 허브의 종 목록과 같은 기록(`kasa_students::notes`).
     Notes,
-    /// 판 번호(「빌드 다름」) — 새 판 굽기 · 다른 기계로 보내기 · 기계 설정.
+    /// 버전 번호(「빌드 다름」) — 새 버전 굽기 · 다른 기계로 보내기 · 기계 설정.
     /// 미니는 굽지 못해 맥북이 구운 것을 부쳐야 하는데, 그때마다 학생에게 말로 시키던
     /// 것을 단추로(2026-09-08 지시 「빌드 다름 누르면 메뉴 열려서 빌드 버튼」).
     Build,
@@ -213,7 +213,7 @@ pub(crate) enum StatusbarHit {
     /// 맥에서도 같은 페이지가 열린다(폰에 보내기 전에 눈으로 확인하는 손).
     OpenAppUrl,
     CopyAppUrl,
-    /// 「이 기기」 새 판 줄의 단추.
+    /// 「이 기기」 새 버전 줄의 단추.
     Update(crate::update_card::Action),
     BuildSend(String, String),
     OpenMachines,
@@ -499,7 +499,7 @@ pub(crate) struct MachinesColRow {
     /// 아예 안 세우지만, 이쪽 거울은 pane 이 남아 있어 「닫힘」으로 표시한다.
     pub(crate) closed: bool,
     /// 원본 기기 방 안의 칸 `[x, y, w, h]`(0..1). 사이드바가 그 방을 본기기처럼
-    /// 배치도로 그리는 재료 — 옛 판 기기는 안 실어 주므로 그때는 칸을 고르게 나눈다.
+    /// 배치도로 그리는 재료 — 이전 버전 기기는 안 실어 주므로 그때는 칸을 고르게 나눈다.
     pub(crate) rect: Option<[f32; 4]>,
     /// 원본 기기의 방(창) 번호 — 방 묶기의 정본. 이름은 바뀌어도 번호는 그 방이다.
     pub(crate) window: Option<u64>,
@@ -507,13 +507,13 @@ pub(crate) struct MachinesColRow {
     pub(crate) tab_of: Option<String>,
     /// 기다림의 종류(`permission`·`question`·`idle`) — 보드의 같은 칸. `status` 는 셋을
     /// 모두 `waiting` 한 낱말로 뭉개므로, 주황으로 부를지는 이 칸이 가른다.
-    /// 안 보내는 옛 판 기계에서는 None.
+    /// 안 보내는 이전 버전 기계에서는 None.
     pub(crate) attention_kind: Option<String>,
     /// 오류로 멈춘 턴의 문구(그 기기 board 의 `error`). 사이드바 줄 둘째 줄이 「입력 대기」 대신 이것을 말한다.
     pub(crate) error: Option<String>,
-    /// 원본 기기 칸에서 도는 프로그램 낱말(`/term/panes` 의 `program`) — 얼굴 없는 칸의 아이콘. 옛 판 기기는 None.
+    /// 원본 기기 칸에서 도는 프로그램 낱말(`/term/panes` 의 `program`) — 얼굴 없는 칸의 아이콘. 이전 버전 기기는 None.
     pub(crate) program: Option<&'static str>,
-    /// 원본 칸의 `surface_key` — 칸 번호와 달리 그 기기가 다시 켜져도 남의 칸이 받지 않는다. 옛 판 기기는 None.
+    /// 원본 칸의 `surface_key` — 칸 번호와 달리 그 기기가 다시 켜져도 남의 칸이 받지 않는다. 이전 버전 기기는 None.
     pub(crate) surface_key: Option<String>,
 }
 
@@ -621,7 +621,7 @@ pub(crate) struct PaneMenu {
 }
 
 pub(crate) struct InfoState {
-    /// 맨 위 「지금 보는 칸」 카드 — 감시 스레드와 함께 쥐는 자리, 렌더가 읽는 사본, 그 판 번호, 누르는 줄.
+    /// 맨 위 「지금 보는 칸」 카드 — 감시 스레드와 함께 쥐는 자리, 렌더가 읽는 사본, 그 버전 번호, 누르는 줄.
     pub(crate) focus: std::sync::Arc<crate::info_focus::FocusShared>,
     pub(crate) focus_view: crate::info_focus::Seen,
     pub(crate) focus_rev: u64,

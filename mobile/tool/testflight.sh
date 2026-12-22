@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# App Store Connect 로 올리는 판 — TestFlight 용. 주소를 굽지 않는다(phone.sh 와 다르다):
+# App Store Connect 로 올리는 버전 — TestFlight 용. 주소를 굽지 않는다(phone.sh 와 다르다):
 # 설치한 폰은 하단바 「모바일」 QR → 안내 페이지의 「앱으로 열기」로 주소를 받는다.
 #
 #   tool/testflight.sh            아카이브 → 서명 → 업로드까지. 빌드 번호는 시각.

@@ -11,12 +11,12 @@ mod pipe;
 
 use std::sync::{Arc, Mutex, Weak};
 
-/// 제어 소켓 규약의 판. 다르면 새 칸은 이 프로세스에 맡기지 않고 앱이 직접 쥔다(넘겨받기로 판을 맞추지 못할 때).
+/// 제어 소켓 규약의 버전. 다르면 새 칸은 이 프로세스에 맡기지 않고 앱이 직접 쥔다(넘겨받기로 버전을 맞추지 못할 때).
 const PROTO: u64 = 1;
 const ARG: &str = "--pty-holder";
 const TAKE_OVER: &str = "--take-over";
 
-/// 이 실행 파일의 판. 쥐는 프로세스와 다르면 PTY·VT 고침이 붙은 칸에 들어가지 않으므로 넘겨받기로 갈아탄다.
+/// 이 실행 파일의 버전. 쥐는 프로세스와 다르면 PTY·VT 고침이 붙은 칸에 들어가지 않으므로 넘겨받기로 갈아탄다.
 pub(crate) fn build_id() -> String {
     format!("{}+{}", env!("CARGO_PKG_VERSION"), env!("KASATERM_GIT_REV"))
 }
@@ -104,11 +104,11 @@ struct HolderInfo {
     key: String,
     proto: u64,
     build: String,
-    /// 옛 판이 `export` 로 셸을 넘길 수 있는가(유닉스).
+    /// 이전 버전이 `export` 로 셸을 넘길 수 있는가(유닉스).
     handoff: bool,
-    /// 옛 판이 물러나 새 칸을 새 판에 맡길 수 있는가(Windows — 의사 콘솔은 다른 프로세스로 못 옮긴다).
+    /// 이전 버전이 물러나 새 칸을 새 버전에 맡길 수 있는가(Windows — 의사 콘솔은 다른 프로세스로 못 옮긴다).
     generations: bool,
-    /// 칸의 API 연결을 받는 중계 포트. 옛 판엔 없다 — 그러면 칸은 예전처럼 앱 프록시로 간다.
+    /// 칸의 API 연결을 받는 중계 포트. 이전 버전엔 없다 — 그러면 칸은 예전처럼 앱 프록시로 간다.
     api_port: Option<u16>,
 }
 
@@ -132,7 +132,7 @@ struct HeldEntry {
     /// 붙을 때의 쥐는 프로세스. 칸이 끝났을 때 이 프로세스가 아직 그 자리에 있는지로 「셸이 끝남」과
     /// 「쥐는 프로세스가 죽음」을 가른다.
     holder_pid: u32,
-    /// 물러난 옛 판에 남은 셸이면 그 판의 개인 파이프(Windows). 칸이 끝났을 때 그 판이 아직 있는지 거기서 묻는다.
+    /// 물러난 이전 버전에 남은 셸이면 그 버전의 개인 파이프(Windows). 칸이 끝났을 때 그 버전이 아직 있는지 거기서 묻는다.
     via: Option<std::path::PathBuf>,
     session: Weak<kasa_pty::PtySession>,
     /// 마지막 세션 저장이 이 칸에 실은 것 — 쥐는 프로세스가 죽은 뒤엔 셸·프로그램이 없어 다시 잴 수 없다.
@@ -245,7 +245,7 @@ pub(crate) fn discard(holder_id: &str) {
 
 fn spawn_held(opts: &kasa_pty::PtyOptions) -> anyhow::Result<Arc<kasa_pty::PtySession>> {
     let info = current_holder(true)?;
-    anyhow::ensure!(info.proto == PROTO, "쥐는 프로세스 판이 다르다({})", info.proto);
+    anyhow::ensure!(info.proto == PROTO, "쥐는 프로세스 버전이 다르다({})", info.proto);
     point_app_alias();
     let reply = request(
         &control_path().ok_or_else(|| anyhow::anyhow!("세션 폴더를 모른다"))?,
@@ -434,7 +434,7 @@ fn stream_buffers(stream: &conn::Stream) {
 #[cfg(windows)]
 fn stream_buffers(_stream: &conn::Stream) {}
 
-/// `elder` 는 물러난 옛 판에 남은 셸일 때 그 판의 개인 파이프와 pid 다(Windows) — 거기 바로 붙는다.
+/// `elder` 는 물러난 이전 버전에 남은 셸일 때 그 버전의 개인 파이프와 pid 다(Windows) — 거기 바로 붙는다.
 fn attach(
     info: &HolderInfo,
     elder: Option<(std::path::PathBuf, u32)>,
@@ -569,8 +569,8 @@ fn point_app_alias() {
     announce_app();
 }
 
-/// 지금 이 세션 폴더의 쥐는 프로세스. 판이 다르고 옛 판이 넘길 줄 알면, 이 앱이 아직 아무 칸도 붙이지 않은 첫
-/// 만남에 새 판으로 갈아탄다 — 붙은 칸이 있으면 그 연결이 끊겨 칸이 끝난 것으로 보인다. `launch` 면 없을 때 띄운다.
+/// 지금 이 세션 폴더의 쥐는 프로세스. 버전이 다르고 이전 버전이 넘길 줄 알면, 이 앱이 아직 아무 칸도 붙이지 않은 첫
+/// 만남에 새 버전으로 갈아탄다 — 붙은 칸이 있으면 그 연결이 끊겨 칸이 끝난 것으로 보인다. `launch` 면 없을 때 띄운다.
 fn current_holder(launch: bool) -> anyhow::Result<HolderInfo> {
     static CHECKED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
     let path = control_path().ok_or_else(|| anyhow::anyhow!("세션 폴더를 모른다"))?;
@@ -580,10 +580,10 @@ fn current_holder(launch: bool) -> anyhow::Result<HolderInfo> {
         if first && info.build != build_id() && (info.handoff || info.generations) && attached_none() {
             match upgrade(&path, &info) {
                 Ok(next) => {
-                    eprintln!("[pty-holder] 판 갈아타기 {} → {} (pid {} → {})", info.build, next.build, info.pid, next.pid);
+                    eprintln!("[pty-holder] 버전 전환 {} → {} (pid {} → {})", info.build, next.build, info.pid, next.pid);
                     return Ok(next);
                 }
-                Err(e) => eprintln!("[pty-holder] 판 갈아타기 실패 — 옛 판을 그대로 쓴다: {e:#}"),
+                Err(e) => eprintln!("[pty-holder] 버전 전환 실패 — 이전 버전을 그대로 쓴다: {e:#}"),
             }
         }
         return Ok(info);
@@ -656,7 +656,7 @@ fn launch_holder(control: &std::path::Path, take_over: bool) -> anyhow::Result<s
     Ok(rx)
 }
 
-/// Windows: 판별로 복사한 실행 파일(`<세션 폴더>\holder\<판>\`)로, 창 없이, 새 프로세스 그룹으로, 앱의 job 에서
+/// Windows: 판별로 복사한 실행 파일(`<세션 폴더>\holder\<버전>\`)로, 창 없이, 새 프로세스 그룹으로, 앱의 job 에서
 /// 빠져나와 띄운다. 설치본 `kasaterm.exe` 로 돌면 MSI·업데이트 도우미가 그 파일을 못 바꾸고 도는 앱으로 센다.
 #[cfg(windows)]
 fn launch_holder(control: &std::path::Path, take_over: bool) -> anyhow::Result<std::sync::mpsc::Receiver<()>> {
@@ -753,15 +753,15 @@ mod job {
 }
 
 /// 쥐는 프로세스가 돌 실행 파일. 설치본을 그대로 쓰면 그 파일이 잠겨 MSI 가 못 바꾸고, 업데이트 도우미는 같은 경로의
-/// 프로세스를 「아직 도는 앱」으로 세어 상한까지 기다린다. 그래서 판마다 세션 폴더 아래로 복사해 그것으로 띄운다 —
-/// 동봉 ConPTY(`conpty\`)도 함께. 옛 판 폴더는 그 판 쥐는 프로세스가 끝난 뒤(실행 파일이 안 잠긴 뒤) 지운다.
+/// 프로세스를 「아직 도는 앱」으로 세어 상한까지 기다린다. 그래서 버전마다 세션 폴더 아래로 복사해 그것으로 띄운다 —
+/// 동봉 ConPTY(`conpty\`)도 함께. 이전 버전 폴더는 그 버전 쥐는 프로세스가 끝난 뒤(실행 파일이 안 잠긴 뒤) 지운다.
 #[cfg(windows)]
 mod holder_bin {
     pub(super) fn base(session_dir: &std::path::Path) -> std::path::PathBuf {
         session_dir.join("holder")
     }
 
-    /// 폴더 이름에 쓸 판 — 경로에 못 쓰는 글자는 바꾼다.
+    /// 폴더 이름에 쓸 버전 — 경로에 못 쓰는 글자는 바꾼다.
     pub(super) fn folder(build: &str) -> String {
         build.chars().map(|c| if c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_' | '+') { c } else { '_' }).collect()
     }
@@ -771,7 +771,7 @@ mod holder_bin {
         a.len() == b.len() && a.modified().ok() == b.modified().ok()
     }
 
-    /// 판 폴더를 채우고 그 안의 실행 파일 경로를 돌려준다. 같은 판이 이미 돌면(잠김) 그대로 쓴다.
+    /// 버전 폴더를 채우고 그 안의 실행 파일 경로를 돌려준다. 같은 버전이 이미 돌면(잠김) 그대로 쓴다.
     pub(super) fn prepare(session_dir: &std::path::Path, src: &std::path::Path) -> anyhow::Result<std::path::PathBuf> {
         let src = src.to_path_buf();
         let src_dir = src.parent().ok_or_else(|| anyhow::anyhow!("실행 파일 폴더를 모른다"))?;
@@ -779,7 +779,7 @@ mod holder_bin {
         let base = base(session_dir);
         let mut dir = base.join(folder(&super::build_id()));
         if dir.join(name).is_file() && !same(&src, &dir.join(name)) && !remove_unlocked(&dir) {
-            // 같은 판 이름의 다른 빌드(개발판)가 돌고 있다 — 그 폴더는 두고 이 실행만의 폴더로.
+            // 같은 버전 이름의 다른 빌드(개발판)가 돌고 있다 — 그 폴더는 두고 이 실행만의 폴더로.
             dir = base.join(format!("{}-{}", folder(&super::build_id()), std::process::id()));
         }
         let exe = dir.join(name);
@@ -812,7 +812,7 @@ mod holder_bin {
         Ok(())
     }
 
-    /// 지금 판이 아닌 폴더를 지운다. 복사 중인 폴더(`.staging-…`)는 건드리지 않는다.
+    /// 지금 버전이 아닌 폴더를 지운다. 복사 중인 폴더(`.staging-…`)는 건드리지 않는다.
     fn prune(base: &std::path::Path, keep: &std::path::Path) {
         let Ok(entries) = std::fs::read_dir(base) else { return };
         for entry in entries.flatten() {
@@ -824,8 +824,8 @@ mod holder_bin {
         }
     }
 
-    /// 실행 파일(쥐는 프로세스·OpenConsole)부터 지워 보고, 하나라도 잠겨 있으면(그 판이 아직 셸을 쥐고 있다) 폴더를
-    /// 통째로 둔다 — 반쯤 지우면 그 판이 다음 셸을 띄울 OpenConsole 이 없어진다.
+    /// 실행 파일(쥐는 프로세스·OpenConsole)부터 지워 보고, 하나라도 잠겨 있으면(그 버전이 아직 셸을 쥐고 있다) 폴더를
+    /// 통째로 둔다 — 반쯤 지우면 그 버전이 다음 셸을 띄울 OpenConsole 이 없어진다.
     pub(super) fn remove_unlocked(dir: &std::path::Path) -> bool {
         let exes: Vec<_> = walk(dir).into_iter().filter(|p| p.extension().is_some_and(|x| x.eq_ignore_ascii_case("exe"))).collect();
         exes.iter().all(|exe| std::fs::remove_file(exe).is_ok()) && std::fs::remove_dir_all(dir).is_ok()

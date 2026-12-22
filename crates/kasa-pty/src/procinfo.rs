@@ -96,7 +96,7 @@ pub(crate) fn comm_name(comm: &str) -> String {
 }
 
 /// Claude Code 설치본의 실제 실행 파일(`…/claude/versions/2.1.346`). 사람이 치는 `claude` 는 이것을 가리키는
-/// 링크라 이름이 `claude` 로 남지만, Agent 도구의 팀원은 리더가 제 실행 파일 경로를 그대로 띄워 이름이 판 번호다 —
+/// 링크라 이름이 `claude` 로 남지만, Agent 도구의 팀원은 리더가 제 실행 파일 경로를 그대로 띄워 이름이 버전 번호다 —
 /// 그대로 두면 하네스 판정이 팀원 칸을 셸로 보고 보드·미니맵에서 claude 를 놓친다(2026-12-14 팀원 칸 셋).
 #[cfg(unix)]
 fn is_claude_release(path: &std::path::Path) -> bool {
@@ -465,7 +465,7 @@ pub fn terminate_pid(pid: u32) -> std::io::Result<()> {
 }
 
 /// 칸 ConPTY 가 동봉 OpenConsole 인가 — 호스트 앱이 칸을 열기 전에 그 `conpty.dll` 을 실어 둔다. 시스템 ConPTY 는
-/// kernel32 안이라 이 이름의 모듈이 없다. 동봉판만 kitty 그림(APC)을 칸 밖으로 그대로 넘긴다.
+/// kernel32 안이라 이 이름의 모듈이 없다. 동봉 버전만 kitty 그림(APC)을 칸 밖으로 그대로 넘긴다.
 pub fn bundled_conpty_loaded() -> bool {
     #[cfg(windows)]
     {
@@ -477,7 +477,7 @@ pub fn bundled_conpty_loaded() -> bool {
     false
 }
 
-/// `pids` 가 지금 열어 둔 디스크 파일들 — `lsof -p` 의 Windows 판. 시스템 핸들 표를 한 번 떠서 그 pid 들의
+/// `pids` 가 지금 열어 둔 디스크 파일들 — `lsof -p` 의 Windows 버전. 시스템 핸들 표를 한 번 떠서 그 pid 들의
 /// 핸들만 이쪽으로 복제해 경로를 묻는다. 파이프·콘솔 핸들은 이름을 묻다 멎을 수 있어 디스크 파일만 묻는다.
 /// 같은 사용자 프로세스만 열린다(PROCESS_DUP_HANDLE).
 #[cfg(windows)]

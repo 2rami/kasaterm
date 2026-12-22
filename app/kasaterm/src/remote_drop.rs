@@ -85,7 +85,7 @@ const CARD_W: f32 = 360.0;
 const CARD_H: f32 = 84.0;
 const PAD: f32 = 16.0;
 
-/// 오른쪽 아래, 복원·새 판 카드와 같은 층에 진행 카드를 그린다. 누를 것은 없다 — 다 올리면 저절로 걷힌다.
+/// 오른쪽 아래, 복원·새 버전 카드와 같은 층에 진행 카드를 그린다. 누를 것은 없다 — 다 올리면 저절로 걷힌다.
 /// 올리기 카드가 바라는 높이와 접힌 높이 — 접히면 지금 파일 줄을 빼고 제목·진행 막대만 남긴다.
 pub(crate) const CARD_FIT: crate::layer::CardFit = crate::layer::CardFit { want: CARD_H, min: 60.0 };
 

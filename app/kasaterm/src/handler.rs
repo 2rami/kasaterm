@@ -2331,7 +2331,7 @@ impl ApplicationHandler<UserEvent> for App {
         // 없는 동안 눌린 알림은 앱만 깨우고 어디로 갈지 없이 사라진다.
         #[cfg(target_os = "macos")]
         crate::macos_notify::install_notification_click_handler(self.proxy.clone());
-        // Windows 새 판 확인 시작 — MSI 설치본만(검증·격리·라이트 실행은 init 이 거른다).
+        // Windows 새 버전 확인 시작 — MSI 설치본만(검증·격리·라이트 실행은 init 이 거른다).
         // mac 메뉴 블록은 cfg(macos) 라, 여기(메뉴 밖)서 별도로 건다.
         #[cfg(windows)]
         crate::win_update::init();
@@ -2459,7 +2459,7 @@ impl ApplicationHandler<UserEvent> for App {
         if show_window && std::env::var_os("KASATERM_START_MINIMIZED").is_some_and(|v| v == "1") {
             window.set_minimized(true);
         } else if show_window && crate::socket::read_window_fullscreen() {
-            // 전체 화면에서 끈 창(새 판 다시 켜기 포함)은 전체 화면으로 돌아온다 — 저장된 크기는 그 전 창 크기다.
+            // 전체 화면에서 끈 창(새 버전 다시 켜기 포함)은 전체 화면으로 돌아온다 — 저장된 크기는 그 전 창 크기다.
             window.set_fullscreen(Some(winit::window::Fullscreen::Borderless(None)));
         }
         // Start the launch banner clock when the window actually appears,
@@ -3275,7 +3275,7 @@ impl ApplicationHandler<UserEvent> for App {
         if let Some(state) = saved {
             self.restore_picker = crate::restore_picker::State::new(&state);
             self.restore_prompt = Some(state);
-            // 새 판으로 다시 켠 것이면 묻지 않고 복원한다 — 아무도 없을 때 다시 켜고 「복원할까요」 앞에서 멈추지 않게.
+            // 새 버전으로 다시 켠 것이면 묻지 않고 복원한다 — 아무도 없을 때 다시 켜고 「복원할까요」 앞에서 멈추지 않게.
             self.restore_after_update = crate::update_notice::relaunched_for_update();
         }
         // cold-launch 로 디퍼됐던 `.md` 오픈을 연다 — 이제 window·pty_layout(%0)
@@ -3466,7 +3466,7 @@ impl ApplicationHandler<UserEvent> for App {
         if main_window && !self.lite && self.account_menu_event(event_loop, &event) {
             return;
         }
-        // 새 판 카드는 그 위의 누름·굴림을 먹는다 — 뒤의 칸으로 새지 않게. 움직임은 단추 호버로 다시 그린다.
+        // 새 버전 카드는 그 위의 누름·굴림을 먹는다 — 뒤의 칸으로 새지 않게. 움직임은 단추 호버로 다시 그린다.
         if main_window && self.update_card.card.is_some() && !self.popup_open() {
             if matches!(&event, WindowEvent::CursorMoved { .. }) && self.update_card.covers(self.cursor_px) {
                 self.chrome_dirty = true;
@@ -5091,7 +5091,7 @@ impl ApplicationHandler<UserEvent> for App {
                     let inside = |r: &(f32, f32, f32, f32)| {
                         cx >= r.0 && cx <= r.0 + r.2 && cy >= r.1 && cy <= r.1 + r.3
                     };
-                    // 판 번호는 계정 메뉴의 보조 손잡이가 아니다. 누르면 「새 판」
+                    // 버전 번호는 계정 메뉴의 보조 손잡이가 아니다. 누르면 「새 버전」
                     // 팝오버 — 굽기·다른 기계로 보내기·기계 설정(2026-09-08 지시
                     // 「빌드 다름 누르면 메뉴 열려서 빌드 버튼」). 전엔 곧장 기계 설정.
                     if let Some(r) = self.status_version_rect.filter(|r| inside(r)) {
@@ -7308,7 +7308,7 @@ impl ApplicationHandler<UserEvent> for App {
         // Refresh per-pane busy state (Claude's working spinner → header bar +
         // completion toast). Self-throttled, so this is cheap per loop turn.
         self.refresh_pane_activity();
-        // 상태 피드를 읽는 앱(따로 뗀 바탕화면 펫)에게 지금 판을 넘긴다. 읽는 쪽이 없으면 즉시 나간다.
+        // 상태 피드를 읽는 앱(따로 뗀 바탕화면 펫)에게 지금 버전을 넘긴다. 읽는 쪽이 없으면 즉시 나간다.
         self.publish_status_feed();
         self.poll_device_icon_import();
         self.poll_theme_import();
@@ -7605,7 +7605,7 @@ impl ApplicationHandler<UserEvent> for App {
             || self.settings_media_animating()
             || self.settings_weather_animating()
             || self.settings_shell_polling()
-            // 새 판 줄·카드가 교차하거나 동그라미가 도는 동안.
+            // 새 버전 줄·카드가 교차하거나 동그라미가 도는 동안.
             || crate::update_card::animating(Instant::now())
             || self.media_preview.active()
             // 비가 오는 동안(꺼져 있으면 여기서 끝난다 — 끈 사람은 깨우지 않는다).

@@ -1,7 +1,7 @@
 use super::*;
 use crate::app_general::{Change, Icon, LoginItem};
 
-/// 맨 위 새 판 줄 — 앱 아이콘과 그 동그라미, 지금 판·마지막 확인, 단추가 한 줄이다. 오른쪽 아래 카드·하단바와 같은 말을 한다.
+/// 맨 위 새 버전 줄 — 앱 아이콘과 그 동그라미, 지금 버전·마지막 확인, 단추가 한 줄이다. 오른쪽 아래 카드·하단바와 같은 말을 한다.
 const UPDATE_ROW_H: f32 = 64.0;
 
 pub(super) fn updates(g: &mut gpu::GpuRenderer, s: &Snapshot, hits: &mut Vec<Hit>, x: f32, y: &mut f32, w: f32) {
@@ -45,7 +45,7 @@ pub(super) fn startup(g: &mut gpu::GpuRenderer, s: &Snapshot, hits: &mut Vec<Hit
     let login = s.login_item;
     if matches!(login, LoginItem::Unavailable) {
         flat_row(g, x, *y, w, "로그인할 때 열기", if cfg!(windows) {
-            "Windows 설치판에서 시작 프로그램을 설정할 수 있어요"
+            "Windows 설치 버전에서 시작 프로그램을 설정할 수 있어요"
         } else {
             "macOS 13 이상에서 서명된 앱으로 설정할 수 있어요"
         }, w);
@@ -270,7 +270,7 @@ fn parts_probe(s: &Snapshot) -> crate::macos_ui::settings::Group {
         .footer_error("묶음 아래 글 — 오류면 빨강")
 }
 
-/// 맨 위 새 판 줄 — wgpu 줄(`updates`)·오른쪽 아래 카드·하단바와 같은 `update_card::settings_content` 를 AppKit 카드로 옮긴다.
+/// 맨 위 새 버전 줄 — wgpu 줄(`updates`)·오른쪽 아래 카드·하단바와 같은 `update_card::settings_content` 를 AppKit 카드로 옮긴다.
 /// 동그라미 안 그림은 `update_card::glyph_name`(그 이름의 SVG), 도는 것·차는 것은 시스템 진행 표시다.
 #[cfg(target_os = "macos")]
 fn update_notice(icon: Icon, accent: [u8; 4]) -> crate::macos_ui::settings::Notice {

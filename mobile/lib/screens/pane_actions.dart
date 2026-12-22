@@ -379,7 +379,7 @@ Future<bool> closePaneFlow(
 
   try {
     if (!targets.every(_checkable)) {
-      // 웹 셸·거울·구판 원본은 일 없는 셸인지 원본에 물을 길도, 되살릴 닫힘 열쇠도 없다 — 늘 묻고 예전 명령으로 닫는다.
+      // 웹 셸·거울·이전 버전 원본은 일 없는 셸인지 원본에 물을 길도, 되살릴 닫힘 열쇠도 없다 — 늘 묻고 예전 명령으로 닫는다.
       if (!await ask(paneCloseReasons(targets))) return false;
       if (pane != null) {
         await server.closePane(pane.id, machine: pane.machine);

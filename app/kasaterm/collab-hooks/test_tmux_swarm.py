@@ -7,7 +7,7 @@ import sys
 import tempfile
 import unittest
 
-# 가짜 CLI 를 shebang 으로 실행하고 sh·chmod 를 쓴다. Windows 판(launch·winpid)은 격리 앱 리그에서 잰다.
+# 가짜 CLI 를 shebang 으로 실행하고 sh·chmod 를 쓴다. Windows 버전(launch·winpid)은 격리 앱 리그에서 잰다.
 POSIX_ONLY = unittest.skipIf(os.name == "nt", "POSIX 가짜 CLI")
 
 SCRIPT = Path(__file__).with_name("kasaterm-tmux-swarm.py")

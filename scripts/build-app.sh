@@ -132,8 +132,8 @@ cp assets/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 # macOS 26 reads the adaptive icon (CFBundleIconName) from the asset catalog; older systems fall back to the icns.
 cp assets/AppIcon.car "$APP/Contents/Resources/Assets.car"
 # 화면 서비스 도우미(docs/screen-service-split.md 「macOS」) — 번들 안 LoginItems 의 작은 앱. 앱이 SMAppService 로 등록하면
-# launchd 가 띄워, 화면 기록·손쉬운 사용 권한이 앱이 아니라 이 번들(com.kasa.kasaterm.screen)에 붙는다. 판은 서비스 판이다 —
-# 번들을 갈아 끼워도 판이 같으면 돌던 도우미는 그대로 두고, 바뀌면 보는 사람이 없을 때 도우미가 스스로 갈아탄다.
+# launchd 가 띄워, 화면 기록·손쉬운 사용 권한이 앱이 아니라 이 번들(com.kasa.kasaterm.screen)에 붙는다. 버전은 서비스 버전이다 —
+# 번들을 갈아 끼워도 버전이 같으면 돌던 도우미는 그대로 두고, 바뀌면 보는 사람이 없을 때 도우미가 스스로 갈아탄다.
 SCREEN_VERSION="$(sed -n 's/^version = "\(.*\)"/\1/p' app/kasaterm-screen/Cargo.toml | head -1)"
 [[ -n "$SCREEN_VERSION" ]] || { echo "error: screen service version missing in app/kasaterm-screen/Cargo.toml" >&2; exit 1; }
 SCREEN_HELPER="$APP/Contents/Library/LoginItems/KasatermScreen.app"
@@ -200,7 +200,7 @@ cp crates/kasa-gridview/assets/fonts/OFL-D2Coding.txt "$APP/Contents/Resources/l
 # (locate_collab_hooks_dir 의 번들 경로). install-hooks.sh 배포 불필요.
 cp -R app/kasaterm/collab-hooks "$APP/Contents/Resources/collab-hooks"
 rm -rf "$APP/Contents/Resources/collab-hooks/__pycache__"
-# 시험 파일은 사람 기기에 갈 일이 없다(Windows 설치판 package.ps1 과 같은 기준).
+# 시험 파일은 사람 기기에 갈 일이 없다(Windows 설치 버전 package.ps1 과 같은 기준).
 rm -f "${APP:?}"/Contents/Resources/collab-hooks/test_*.py
 find "${APP:?}/Contents/Resources/collab-hooks/claude-mods" -mindepth 2 -maxdepth 2 -type d -name tests -exec rm -rf {} +
 # 자기설치가 볼 「새로 구운 번들」 자리 — 구운 워킹트리가 아니라 **본 레포**의 dist 다.

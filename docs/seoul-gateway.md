@@ -53,8 +53,8 @@ Nagle 이 프레임마다 상대의 지연 ACK(40ms)를 기다리게 해 요청 
   커넥터까지 0.5MB/s 라 안 쓴다(역터널 100MB/s, 폰 설치 파일 8MB/s). 역터널이 죽으면 Caddyfile 두 곳을 그 주소로 바꿔 넘긴다.
 - **미니 관문은 설치 전용**: plist 에 `--state ~/.config/kasaterm/install-only/relay-state.json` 을 더해 빈 계정 상태로 돈다.
   `install-only/relay-install` 은 `../relay-install` 로 이어 `adhoc.sh` 가 올리는 자리를 그대로 읽는다. 등록 프로파일 서명·
-  기기 등록·ipa 는 여기서, 폰 앱의 새 판 알림(`/relay/install/latest`)은 기기 토큰을 보므로 서울에서 — 그래서 `adhoc.sh` 가
-  올린 뒤 `gateway.sh sync-install` 로 서울에도 판을 놓는다. 관리 화면(서울)의 설치 칸은 그 동기화 때 기준이다.
+  기기 등록·ipa 는 여기서, 폰 앱의 새 버전 알림(`/relay/install/latest`)은 기기 토큰을 보므로 서울에서 — 그래서 `adhoc.sh` 가
+  올린 뒤 `gateway.sh sync-install` 로 서울에도 버전을 놓는다. 관리 화면(서울)의 설치 칸은 그 동기화 때 기준이다.
 - **서울 관문**: systemd `kasa-relay`(사용자 `kasa-relay`, `--bind 127.0.0.1 --port 8790 --state /var/lib/kasa-relay/relay-state.json`),
   환경 `/etc/kasa-relay/env`(미니 plist 에서 옮김, 서명기는 뺌, Jev 는 `/usr/bin/node` + `/opt/kasa-relay/jev/client.mjs`,
   피드백은 `/etc/kasa-relay/feedback.env`). Caddy 는 공식 2.11.6(우분투 2.6.2 는 PROXY 프로토콜 리스너가 없다), systemd `kasa-edge`.
@@ -63,7 +63,7 @@ Nagle 이 프레임마다 상대의 지연 ACK(40ms)를 기다리게 해 요청 
   관문이 새로 쓰는 파일은 상태 옆 `relay-push.json`(폰 푸시 토큰)·`relay-approvals-audit.jsonl`(승인 감사)·
   `relay-push-faces.json` + `relay-push-faces/<id>.png`(알림 아이콘 자리의 학생 얼굴, 계정마다 64장·2MB·30일).
   계정 폰의 끝냄·대기·막힘 알림도 같은 열쇠로 관문이 쏜다(`POST /relay/push/alert`) — 이 창구가 없는 옛 관문이면 데스크톱이
-  404 를 받고 조용히 넘어가니, 그 알림이 오려면 관문을 새 판으로 갈아 끼워야 한다(`gateway.sh build` → `upgrade`). 얼굴·막힘
+  404 를 받고 조용히 넘어가니, 그 알림이 오려면 관문을 새 버전으로 갈아 끼워야 한다(`gateway.sh build` → `upgrade`). 얼굴·막힘
   종류를 모르는 옛 관문에도 알림은 얼굴 없이·끝냄으로 간다([remote-approval.md](remote-approval.md)).
 - 운영 `tools/kasa-gateway-seoul/gateway.sh`(이 맥): `build`(도커 교차 컴파일) · `upgrade <바이너리>` · `install` · `env` ·
   `state` · `sync-install` · `edge`(Caddy·nginx 설정만, 재시작) · `allow <이름>`(on-demand 인증서 허가) · `status`.
@@ -72,7 +72,7 @@ Nagle 이 프레임마다 상대의 지연 ACK(40ms)를 기다리게 해 요청 
 ## 계정 저장소 SQLite 전환
 
 계정·OAuth 신원·프로필과 프사·기기 토큰 해시·slug·기기 에이전트 목록은 `relay.sqlite3`에 보관한다.
-진행 중인 OAuth 교환과 로그인 시도 제한은 관문을 재시작하면 초기화된다. 봉인함·동기화·설치판 등 다른 상태는
+진행 중인 OAuth 교환과 로그인 시도 제한은 관문을 재시작하면 초기화된다. 봉인함·동기화·설치 버전 등 다른 상태는
 `--state` 옆의 기존 저장소에 있으므로 서버 전체를 복구할 때는 그 상태도 보관한다.
 
 ### 서울 전환
@@ -274,12 +274,12 @@ ee19de7b 관문으로 교체(15:05:52, sha256 f82c1c78…, Claude 로그인 사�
 github 참·google 거짓, GitHub 연결 ok, 폰 `/u/<slug>/` 200, 맥미니·맥북 재접속(계정 2rami). 새 창구 `/relay/agent-chains` 는
 404 → 200(빈 목록), 무토큰 401. 서울 IP 에서 토큰 창구는 가짜 갱신 토큰에 400 `invalid_grant`(막힘 없음 — curl 기본
 UA 만 429, 관문은 `KASA-AgentChains/1`), 프로필 창구는 무토큰 401.
-첫 사슬은 새 앱 판(ee19de7b 이상)을 받은 기기가 맡기고, 첫 실제 갱신은 그 뒤 0~5시간 안이다 — 확인 방법은
+첫 사슬은 새 앱 버전(ee19de7b 이상)을 받은 기기가 맡기고, 첫 실제 갱신은 그 뒤 0~5시간 안이다 — 확인 방법은
 [agent-chains.md](agent-chains.md) 「첫 실제 갱신 확인」.
 
 ## 계정 차례 공유 키 교체 기록 (2026-11-16)
 
-운영 판(b71213c9 로 추정 — 그 커밋 2분 뒤 기동, sha256 0a1c2172…)에 계정 동기화 파일 넷(`account_sync/{order,schema,choice,mod}.rs`,
+운영 버전(b71213c9 로 추정 — 그 커밋 2분 뒤 기동, sha256 0a1c2172…)에 계정 동기화 파일 넷(`account_sync/{order,schema,choice,mod}.rs`,
 opt-in 키 `claude_account_order`)만 얹어 지은 관문으로 교체했다(15:37:18, sha256 4933d7dc…). 그 사이 main 의 다른 크레이트
 변경은 싣지 않았다. 도커 엔진이 응답하지 않아 `cargo zigbuild --release -p kasa-gateway --bin kasa-relay --target
 x86_64-unknown-linux-gnu.2.36`(도커 빌드와 같은 glibc 기준)으로 지었다. 교체 전 백업 `/usr/local/bin/kasa-relay.bak-20261116`
@@ -292,7 +292,7 @@ bd51029b 관문으로 교체(18:09:35, sha256 902a0ee6…, `/relay/login-vault` 
 도커 엔진이 여전히 응답하지 않아 위와 같은 `cargo zigbuild` 로 지었다(서버 glibc 2.39). 교체 전 백업
 `/usr/local/bin/kasa-relay.bak-20261116b`(=4933d7dc…, 옆에 `.info`). 되돌리기는 그 파일을 제자리로 놓고
 `sudo systemctl restart kasa-relay`. 확인: `/relay/login-vault` 무토큰 404 → 401, `/relay/health` 200, 무토큰 whoami·connections
-401(전후 같음), 데스크톱 넷 재접속, 교체 뒤 관문 기록 error·panic 0. 같은 때 폰 Ad Hoc 1.0.0(2611161806)을 올려 서울 `latest` 도 그 판이다.
+401(전후 같음), 데스크톱 넷 재접속, 교체 뒤 관문 기록 error·panic 0. 같은 때 폰 Ad Hoc 1.0.0(2611161806)을 올려 서울 `latest` 도 그 버전이다.
 ⚠️ `kasa-relay --help` 는 도움말이 아니라 기본값으로 켜지려 한다 — 서버에서 바이너리가 뜨는지만 보려다 「Address already in use」로 끝났다.
 
 ## 설치 페이지 겉모습 교체 기록 (2026-11-18)
@@ -300,7 +300,7 @@ bd51029b 관문으로 교체(18:09:35, sha256 902a0ee6…, `/relay/login-vault` 
 폰 설치 페이지(`/relay/install/<token>/`·등록 상태)를 앱 겉모습으로 바꾼 관문은 **미니 설치 전용 관문만** 갈아 끼웠다 — 서울 Caddy 가
 `/relay/install/*`(latest 제외)를 미니로 넘기니 서울 관문(bd51029b)은 그대로다. 운영 기준과 같게 bd51029b 에 9f2c91ef 만 얹어 이 맥에서
 `MACOSX_DEPLOYMENT_TARGET=13.0 cargo build --release -p kasa-gateway --bin kasa-relay` 로 지었다(sha256 989be5d1…, 옆에 `kasa-relay.info`).
-교체 전 미니 판은 10-02 빌드였고 `~/.local/bin/kasa-relay.bak-20261118` 로 남겼다. 되돌리기는 그 파일을 제자리로 놓고
+교체 전 미니 버전은 10-02 빌드였고 `~/.local/bin/kasa-relay.bak-20261118` 로 남겼다. 되돌리기는 그 파일을 제자리로 놓고
 `launchctl kickstart -k gui/$(id -u)/com.geono.kasa-relay`. 확인: 공개 주소의 설치 페이지 200(진행표·QR 카드), manifest 전후 바이트 같음,
 ipa 200, 서울 `latest` 무토큰 401(전후 같음), 관문 기록 error·panic 0.
 
@@ -308,16 +308,16 @@ ipa 200, 서울 `latest` 무토큰 401(전후 같음), 관문 기록 error·pani
 
 7c9330be 관문으로 교체(08:49:15, sha256 1814c2ff…, `/relay/login-vault/escrow` 생김·`/relay/login-vault/joins` 와 승인 종류
 `login-vault.join` 걷음). env 변경 없음. 도커 엔진이 응답하지 않아 `cargo zigbuild --release -p kasa-gateway --bin kasa-relay --target
-x86_64-unknown-linux-gnu.2.36` 으로 지었다. 교체 전 운영 판(11-18 17:53 교체분, 기록 없음, sha256 dda61107…)은
+x86_64-unknown-linux-gnu.2.36` 으로 지었다. 교체 전 운영 버전(11-18 17:53 교체분, 기록 없음, sha256 dda61107…)은
 `/usr/local/bin/kasa-relay.bak-20261120`(옆에 `.info`). 되돌리기는 그 파일을 제자리로 놓고 `sudo systemctl restart kasa-relay` —
-옛 관문에는 맡기기 창구가 없어 새 판 기기는 열쇠를 못 받고(「이 관문은 … 지원하지 않아요」) 열쇠를 가진 기기는 다음 바퀴에 다시 맡겨
+옛 관문에는 맡기기 창구가 없어 새 버전 기기는 열쇠를 못 받고(「이 관문은 … 지원하지 않아요」) 열쇠를 가진 기기는 다음 바퀴에 다시 맡겨
 본다. 확인: `/relay/health` 200, 무토큰 `/relay/login-vault/escrow` 404 → 401, `/relay/login-vault/joins` 401 → 404, 무토큰
 whoami·login-vault·browser-sync 401(전후 같음), 맥미니·2R4MI 재접속, 교체 뒤 관문 기록 error·panic 0.
 
 ## 카사런처 기기 묶음 교체 기록 (2026-11-28)
 
 012550d7 관문으로 교체(20:59:31, sha256 571517df…, `/relay/launcher/*` 와 기기 종류 `launcher`). `gateway.sh build`(도커)로 지었고 서비스
-파일·env 변경 없음. 교체 전 운영 판(11-27 11:07 기동, 기록 없음 — a27071d1 커밋 9분 뒤라 그 판으로 추정, sha256 4ccfb7ed…)은
+파일·env 변경 없음. 교체 전 운영 버전(11-27 11:07 기동, 기록 없음 — a27071d1 커밋 9분 뒤라 그 버전으로 추정, sha256 4ccfb7ed…)은
 `/usr/local/bin/kasa-relay.bak-20261128-205931`(옆에 `.info`). 되돌리기는 그 파일을 제자리로 놓고 `sudo systemctl restart kasa-relay` —
 옛 관문은 launcher 토큰을 다른 길에서 거르지 않으니 되돌린 뒤엔 `/relay/devices` 에서 kind `launcher` 기기를 폐기한다. 확인: `/relay/health`
 200, 무토큰 whoami·devices·account-sync 401(전후 같음), `/relay/launcher/sync` 404 → 401, 데스크톱 다섯 30초 안에 재접속, 관문 기록
@@ -327,24 +327,24 @@ error·panic 0. 실제 GitHub 되돌아오기 로그인으로 받은 런처 토�
 
 e275f7bb 관문으로 교체(21:15:08, sha256 1a0755f2…, `/relay/launcher/channels`). 같은 때 상태 폴더에 `relay-launcher-channels.json`
 (0600, kasa-relay 소유 — 카사브라우저 창구 주소·토큰·허락 계정 `2rami`)을 놓았다. 토큰은 미니 창구 폴더의 `token` 첫 줄을 ssh 로
-이어 옮겨 화면·기록에 안 나왔다. 허락을 고치려면 그 파일만 고친다(요청마다 읽는다). 교체 전 판(012550d7)은
+이어 옮겨 화면·기록에 안 나왔다. 허락을 고치려면 그 파일만 고친다(요청마다 읽는다). 교체 전 버전(012550d7)은
 `/usr/local/bin/kasa-relay.bak-20261128-211508`(옆에 `.info`). 확인: 무토큰 `/relay/launcher/channels` 401, 데스크톱 재접속,
-error·panic 0, 허락된 계정의 런처가 창구에서 카사브라우저 최신 판을 읽고 맥·Windows 격리 폴더에 깔았다.
+error·panic 0, 허락된 계정의 런처가 창구에서 카사브라우저 최신 버전을 읽고 맥·Windows 격리 폴더에 깔았다.
 
 ## 카사런처 모바일 교체 기록 (2026-11-29)
 
 3fb7c023 관문으로 교체(01:57:08, `/relay/launcher/ios-apps` 와 OAuth 되돌아오기 스킴 `kasalauncher:`). 서비스 파일·env 변경 없음.
-교체 전 판(e275f7bb, sha256 1a0755f2…)은 `/usr/local/bin/kasa-relay.bak-20261129-015708`(옆에 `.info`). 되돌리기는 그 파일을 제자리로
+교체 전 버전(e275f7bb, sha256 1a0755f2…)은 `/usr/local/bin/kasa-relay.bak-20261129-015708`(옆에 `.info`). 되돌리기는 그 파일을 제자리로
 놓고 `sudo systemctl restart kasa-relay` — 옛 관문에선 아이폰 런처 로그인이 `invalid_redirect_uri` 로 막힌다. 확인: `/relay/health` 200,
 무토큰 `/relay/launcher/ios-apps` 401, `kasalauncher://oauth` 로 oauth/start 가 authorization_url 을 줌, 데스크톱 넷 재접속, error·panic 0,
-관리자 계정 런처 토큰으로 ios-apps 가 latest·latest-<번들> 판 다섯을 줌. 같은 때 아이폰 런처(`com.debimarlene.kasalauncher`)
-App ID 를 등록하고 맥미니에서 Ad Hoc 판을 올린 뒤 `gateway.sh sync-install` 로 서울에도 놓았다(이번엔 3분 남짓 걸렸다).
+관리자 계정 런처 토큰으로 ios-apps 가 latest·latest-<번들> 버전 다섯을 줌. 같은 때 아이폰 런처(`com.debimarlene.kasalauncher`)
+App ID 를 등록하고 맥미니에서 Ad Hoc 버전을 올린 뒤 `gateway.sh sync-install` 로 서울에도 놓았다(이번엔 3분 남짓 걸렸다).
 
 ## Codex 로그인 사슬 교체 기록 (2026-12-02)
 
 2189d1d4 관문으로 교체(15:46:05, sha256 778e519c…, `/relay/agent-chains/codex/seal` 과 목록의 `codex` 칸, 봉인 저장소
-`agent-chains/codex/`). `gateway.sh build`(도커)로 지었고 서비스 파일·env 변경 없음. 운영 판(3fb7c023) 뒤 main 에 들어온 관문 쪽
-크레이트 변경은 기기 쪽 코드뿐이라 관문 동작의 차이는 Codex 사슬뿐이다. 교체 전 판(3fb7c023, sha256 a29fa32b…)은
+`agent-chains/codex/`). `gateway.sh build`(도커)로 지었고 서비스 파일·env 변경 없음. 운영 버전(3fb7c023) 뒤 main 에 들어온 관문 쪽
+크레이트 변경은 기기 쪽 코드뿐이라 관문 동작의 차이는 Codex 사슬뿐이다. 교체 전 버전(3fb7c023, sha256 a29fa32b…)은
 `/usr/local/bin/kasa-relay.bak-20261202-154551`(옆에 `.info`), 교체 직전 `agent-chains/` 사본은 `/var/lib/kasa-relay-chains-bak-20261202-154541`.
 되돌리기는 그 바이너리를 제자리로 놓고 `sudo systemctl restart kasa-relay` — 옛 관문은 Codex 창구에 404 를 주고 기기는 Codex 사슬을
 건너뛴다. 이미 관문 토큰을 받은 기기의 auth.json 은 갱신 토큰이 비어 있어 접근 토큰이 끝나면(길어야 열흘) 그 기기에서 다시 로그인해야
@@ -357,7 +357,7 @@ whoami·agent-chains·Claude seal·devices 401(전후 같음), Codex seal 404 �
 8d81f62f 에 7530fdaa 의 관문 쪽 변경(`kasa-device`·`kasa-gateway` 의 Codex 사슬)만 얹어 지은 관문으로 교체했다(15:17:20,
 sha256 8f1fbc02…, `/relay/agent-chains/codex/check` 와 「더 늦게 발급된 로그인이면 사슬 토큰이 살아 있는지 묻고 지키기」). 그 사이
 main 의 다른 크레이트 변경(kasa-collab·kasa-pty·kasa-socket)은 싣지 않았다. `gateway.sh build`(도커), 서비스 파일·env 변경 없음.
-교체 전 판(8d81f62f, 12-04 교체분)은 `/usr/local/bin/kasa-relay.bak-20261210-151720`(옆에 `.info`), 교체 직전 `agent-chains/` 사본은
+교체 전 버전(8d81f62f, 12-04 교체분)은 `/usr/local/bin/kasa-relay.bak-20261210-151720`(옆에 `.info`), 교체 직전 `agent-chains/` 사본은
 `/var/lib/kasa-relay-chains-bak-20261210-151717`. 되돌리기는 그 바이너리를 제자리로 놓고 `sudo systemctl restart kasa-relay` — 옛
 관문은 check 창구에 404 를 주고 기기는 건너뛴다. 확인: `/relay/health` 200, 무토큰 whoami·agent-chains·Codex seal·check 401, 사슬
 일곱의 상태·갱신 시각·세대·만료 전후 같음, 관문 기록 error·panic 0. 바로 뒤 폐기된 사이오닉팀 Codex 사슬에 check 를 불러
@@ -390,7 +390,7 @@ DNS 는 같은 Cloudflare 계정에 A `211.233.212.132`(DNS only)로 걸었고, 
 | `<이름>-<4자>.debimarlene.com` | `<이름>-<4자>.2rami.dev` | `https://` 사이트 + 문지기가 앞 이름으로 둘 다 찾는다 |
 | geono.debimarlene.com | geono.2rami.dev | `web.caddy` 같은 사이트 — Host 를 그대로 넘겨 허브가 접속한 이름으로 패스키 RP ID 를 고른다(옛 이름에 등록한 패스키는 옛 이름에서만) |
 
-SSH의 `HostKeyAlias`는 기존 이름을 유지한다. 앱 기본 주소(카사텀 관문 · LFS · 폰 앱 webcredentials · 카사브라우저 업데이트)는 각 저장소에서 새 판으로.
+SSH의 `HostKeyAlias`는 기존 이름을 유지한다. 앱 기본 주소(카사텀 관문 · LFS · 폰 앱 webcredentials · 카사브라우저 업데이트)는 각 저장소에서 새 버전으로.
 
 ### 계정 관문과 OAuth
 
@@ -400,4 +400,4 @@ SSH의 `HostKeyAlias`는 기존 이름을 유지한다. 앱 기본 주소(카사
 4. 두 주소에서 `/relay/health`, `/relay/oauth/providers`, Google·GitHub의 승인 URL과 실제 콜백·기기 토큰 교환을 확인한다. 옛 앱의 확인 코드 경로와 기존 기기의 `/relay/whoami`도 확인한 뒤 데스크톱·폰의 기본 주소를 새 주소로 바꿔 배포한다.
 5. 운영 교체를 되돌릴 때는 백업한 바이너리·env·systemd 유닛을 복구하고 `sudo systemctl daemon-reload`와 `sudo systemctl restart kasa-relay`를 실행한다. 공급자 콜백 등록은 다음 전환에서 다시 쓸 수 있다.
 
-2026-11-23 서울 관문 교체 후 두 주소에서 Google과 GitHub의 콜백 및 기기 토큰 교환을 확인했다. 옛 주소는 확인 코드 방식, 새 주소는 PKCE 리디렉션 방식으로 검증했다. 같은 기존 데스크톱 토큰의 `/relay/whoami`가 두 주소에서 통과했고 기존 데스크톱 네 대가 다시 연결됐다. 폰 기기 기록 네 건도 유지됐다. 이 판부터 새 설정의 기본 주소는 `https://kasaterm.kasa.page`다.
+2026-11-23 서울 관문 교체 후 두 주소에서 Google과 GitHub의 콜백 및 기기 토큰 교환을 확인했다. 옛 주소는 확인 코드 방식, 새 주소는 PKCE 리디렉션 방식으로 검증했다. 같은 기존 데스크톱 토큰의 `/relay/whoami`가 두 주소에서 통과했고 기존 데스크톱 네 대가 다시 연결됐다. 폰 기기 기록 네 건도 유지됐다. 이 버전부터 새 설정의 기본 주소는 `https://kasaterm.kasa.page`다.

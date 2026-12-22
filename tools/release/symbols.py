@@ -1,4 +1,4 @@
-"""Windows 판 기호(PDB) 보관.
+"""Windows 버전 기호(PDB) 보관.
 
 Windows MSI 는 GitHub 러너가 굽고, 러너는 `kasaterm.pdb` 를 릴리스 자산이 아니라 워크플로 산출물(`ARTIFACT`, 보존 90일)로만
 남긴다. controller 가 돌 때마다 끝난 release.yml 실행의 산출물을 `<state>/symbols/<태그>/` 로 받아 둔다 — 집 PC 덤프의
@@ -18,7 +18,7 @@ from tools.release.proc import Runner
 ARTIFACT = "kasaterm-windows-pdb"
 SLUG = "2rami/kasaterm"
 TAG = re.compile(r"v\d+\.\d+\.\d+")
-# 산출물이 없던 실행(mac 만 구운 실행, 이 길 이전 판)은 다시 묻지 않는다 — tick 은 1분마다 돈다.
+# 산출물이 없던 실행(mac 만 구운 실행, 이 길 이전 버전)은 다시 묻지 않는다 — tick 은 1분마다 돈다.
 CHECKED = ".no-artifact.json"
 
 

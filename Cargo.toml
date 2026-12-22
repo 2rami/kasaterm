@@ -96,7 +96,7 @@ ref_option = "warn"
 ptr_arg = "warn"
 borrowed_box = "warn"
 
-# 제품 크레이트 둘 이상이 함께 쓰는 판은 여기 한 곳에 둔다. 크레이트는
+# 제품 크레이트 둘 이상이 함께 쓰는 버전은 여기 한 곳에 둔다. 크레이트는
 # `workspace = true` 로 받고 자기 몫 features·optional 만 더한다.
 #
 # default-features: 여기서 끈 것은 받는 쪽이 `default-features = true` 로만 다시 켤 수
@@ -153,7 +153,7 @@ libc = "=0.2.189"
 miniz_oxide = "0.8"
 objc2 = "0.6"
 winresource = "0.1"
-# 맥 OS 바인딩 — 앱과 화면 스트림 OS 부분(kasa-cast-host)이 같은 판을 쓴다. 기능은 받는 쪽이 고른다.
+# 맥 OS 바인딩 — 앱과 화면 스트림 OS 부분(kasa-cast-host)이 같은 버전을 쓴다. 기능은 받는 쪽이 고른다.
 block2 = "0.6"
 dispatch2 = { version = "0.3", default-features = false, features = ["std", "objc2"] }
 objc2-core-foundation = { version = "0.3", default-features = false, features = ["std"] }
@@ -168,7 +168,7 @@ objc2-foundation = "0.3"
 pollster = "0.4"
 portable-pty = "0.9"
 raw-window-handle = "0.6"
-# 칸 이벤트 기다리기(`kasaterm-cli wait --text`)의 정규식. tree-sitter 가 이미 트리에 들인 판이다.
+# 칸 이벤트 기다리기(`kasaterm-cli wait --text`)의 정규식. tree-sitter 가 이미 트리에 들인 버전이다.
 regex = "1"
 # rustls 로 시스템 openssl 의존을 피한다. 기본 기능(native-tls)을 켜면 그게 돌아온다.
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "stream", "http2", "json"] }
@@ -185,11 +185,11 @@ uuid = { version = "1", features = ["v4"] }
 vt100 = "0.15"
 wgpu = "28"
 wgpu-hal = { version = "28", features = ["metal"] }
-# `windows::core::implement` 가 펼친 코드가 이 이름을 직접 찾는다 — `windows` 0.61.3 의 짝 판.
+# `windows::core::implement` 가 펼친 코드가 이 이름을 직접 찾는다 — `windows` 0.61.3 의 짝 버전.
 windows-core = "0.61.2"
 windows-sys = "0.59"
 # COM 이 든 셸 API(파일 창 등)는 windows-sys 로는 vtable 을 손으로 불러야 한다. WebView2(wry)가
-# 이미 이 판을 트리에 들였으므로 같은 판으로 맞춰 하나만 빌드되게 한다.
+# 이미 이 버전을 트리에 들였으므로 같은 버전으로 맞춰 하나만 빌드되게 한다.
 windows = "0.61.3"
 winit = "0.30"
 

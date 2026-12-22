@@ -119,7 +119,7 @@ pub fn control_args() -> Vec<String> {
     control_path().map(|p| vec!["-o".to_string(), format!("ControlPath={p}")]).unwrap_or_default()
 }
 
-/// 저쪽 OS·CPU → 올릴 실행 파일 이름의 꼬리. 첫 판은 macOS(arm64)·Linux(x86_64·aarch64)다.
+/// 저쪽 OS·CPU → 올릴 실행 파일 이름의 꼬리. 첫 버전은 macOS(arm64)·Linux(x86_64·aarch64)다.
 pub fn target_triple(os: &str, arch: &str) -> Option<&'static str> {
     match (os.trim(), arch.trim()) {
         ("Darwin", "arm64" | "aarch64") => Some("aarch64-apple-darwin"),
@@ -129,7 +129,7 @@ pub fn target_triple(os: &str, arch: &str) -> Option<&'static str> {
     }
 }
 
-/// 판마다의 서버 실행 파일이 붙는 곳 — 받는 쪽은 `v<판>/<이름>` 과 그 `.sha256` 을 받는다.
+/// 버전마다의 서버 실행 파일이 붙는 곳 — 받는 쪽은 `v<버전>/<이름>` 과 그 `.sha256` 을 받는다.
 pub const RELEASE_DOWNLOAD: &str = "https://github.com/2rami/kasaterm/releases/download/";
 
 /// 릴리스에 붙는 실행 파일 이름(`.github/workflows/kasa-serve-remote.yml`).

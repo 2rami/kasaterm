@@ -87,7 +87,7 @@ class _Entry {
 }
 
 /// 설정 첫 화면 — 데스크톱 설정 옆 목록과 같은 차례·묶음·이름·색(design.md 「설정 창」). 맨 위 찾기 칸은 페이지 이름과 그 안의
-/// 설정 이름을 함께 찾는다. 새 판이 있으면 계정 판 아래에 판 카드가 선다.
+/// 설정 이름을 함께 찾는다. 새 버전이 있으면 계정 판 아래에 버전 카드가 선다.
 /// 좁으면(폰) 줄을 눌러 그 페이지로 들어가고, 페이지가 화면 하나뿐이면(코딩 에이전트·캐릭터) 그 화면을 바로 연다.
 /// 넓으면(아이패드·눕힌 폰, `settingsSplit`) 데스크톱처럼 왼쪽 목록 + 오른쪽 페이지 두 칸이다.
 class _SettingsScreenState extends State<SettingsScreen> {
@@ -110,7 +110,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   late final Future<AppRelease?> _release = server.latestRelease();
   late final Future<OAuthProviders> _providers = _loadProviders();
 
-  /// 새 판 설치 기록 — 「앱 일반」이 받는다. 못 받으면 빈 기록(설정을 막을 일이 아니다).
+  /// 새 버전 설치 기록 — 「앱 일반」이 받는다. 못 받으면 빈 기록(설정을 막을 일이 아니다).
   late final Future<List<String>> _trail = releaseTrail().catchError((Object _) => const <String>[]);
 
   /// 이 계정의 얼굴과 로그인 방법. 계정으로 붙지 않았거나 못 받았으면 null.
@@ -426,12 +426,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
           _Page.general,
           'settings-general',
           '앱 일반',
-          fresh ? '새 판 ${release.version} · 눌러서 설치' : (kasaBuild.isEmpty ? '개발 설치 · 앱 아이콘' : '빌드 $kasaBuild · 앱 아이콘'),
+          fresh ? '새 버전 ${release.version} · 눌러서 설치' : (kasaBuild.isEmpty ? '개발 설치 · 앱 아이콘' : '빌드 $kasaBuild · 앱 아이콘'),
           apple: CupertinoIcons.gear_solid,
           tint: CupertinoColors.systemGrey,
           icon: Glyphs.settings_outlined,
-          words: const ['판', '업데이트', '새 판', '버전', '빌드', '앱 아이콘', '설치 기록'],
-          trailing: fresh ? const _Pill('새 판') : null,
+          words: const ['버전', '업데이트', '새 버전', '빌드', '앱 아이콘', '설치 기록'],
+          trailing: fresh ? const _Pill('새 버전') : null,
         ),
         _Entry(
           _Page.devices,
@@ -612,7 +612,7 @@ class _AccountCard extends StatelessWidget {
   }
 }
 
-/// 「새 판」 같은 짧은 알림 알약 — 강조 물 위 강조 글자.
+/// 「새 버전」 같은 짧은 알림 알약 — 강조 물 위 강조 글자.
 class _Pill extends StatelessWidget {
   const _Pill(this.text);
 

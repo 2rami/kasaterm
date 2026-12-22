@@ -6,10 +6,10 @@
 //! 기동), `.app` 빌드(Contents/Frameworks/Sparkle.framework)에서만 활성화된다.
 //!
 //! 화면은 앱이 그린다 — 표준 창(SPUStandardUserDriver) 대신 사용자 드라이버(`KasatermUserDriver`)를 넘겨, Sparkle 이
-//! 찾고·받고·풀고·설치하는 단계를 앱 안 새 판 카드(`update_card.rs`)로 보이고 카드의 단추로 답한다. 피드 확인·EdDSA
+//! 찾고·받고·풀고·설치하는 단계를 앱 안 새 버전 카드(`update_card.rs`)로 보이고 카드의 단추로 답한다. 피드 확인·EdDSA
 //! 서명 확인·설치·다시 켜기는 그대로 Sparkle 몫이다.
 //!
-//! Sparkle 은 받은 판을 종료 때 설치할 수 있으므로, 자동 받기와 다시 켜기는 앱 설정 「업데이트 자동 받기」의 동의를 따른다.
+//! Sparkle 은 받은 버전을 종료 때 설치할 수 있으므로, 자동 받기와 다시 켜기는 앱 설정 「업데이트 자동 받기」의 동의를 따른다.
 //! 표준 창일 때는 일반 앱이면 「앱이 다시 활성화될 때」까지
 //! 창이 미뤄져 앱 안에 있는 사람에겐 끝내 안 뜨기도 했다(2026-10-02 리그 재현) — 카드는 늘 그 자리에 선다.
 
@@ -37,7 +37,7 @@ const RETRY_WHILE_BUSY: Duration = Duration::from_millis(250);
 const CHOICE_SKIP: isize = 0;
 const CHOICE_INSTALL: isize = 1;
 const CHOICE_DISMISS: isize = 2;
-/// `SPUUserUpdateStage` — 이미 받은 판·설치 중인 판은 받기를 건너뛴다.
+/// `SPUUserUpdateStage` — 이미 받은 버전·설치 중인 버전은 받기를 건너뛴다.
 const STAGE_DOWNLOADED: isize = 1;
 const STAGE_INSTALLING: isize = 2;
 
@@ -54,7 +54,7 @@ thread_local! {
     static CHOICE: RefCell<Option<block2::RcBlock<dyn Fn(isize)>>> = const { RefCell::new(None) };
     static CANCEL: RefCell<Option<block2::RcBlock<dyn Fn()>>> = const { RefCell::new(None) };
     static RELAUNCH: RefCell<Option<RelaunchAttempt>> = const { RefCell::new(None) };
-    /// 받는 판 — 진행 단계마다 같은 번호를 쓴다.
+    /// 받는 버전 — 진행 단계마다 같은 번호를 쓴다.
     static VERSION: RefCell<String> = const { RefCell::new(String::new()) };
     static GOT: Cell<(u64, u64)> = const { Cell::new((0, 0)) };
 }
@@ -139,7 +139,7 @@ fn installed_app(exe: &Path, home: &Path, verification: bool) -> bool {
 }
 
 /// 검증 리그 전용 피드(`docs/verify-app.md` 「업데이트 리그」). 루프백만 받는다 — 리그 번들은 시험 키를
-/// 담아 그 키로 서명한 판만 믿고, 본판은 이 값이 있어도 운영 키로 서명된 판밖에 못 받는다.
+/// 담아 그 키로 서명한 버전만 믿고, 본판은 이 값이 있어도 운영 키로 서명된 버전밖에 못 받는다.
 fn rig_feed(value: Option<&str>) -> Option<String> {
     let feed = value?;
     let port = feed.strip_prefix("http://127.0.0.1:")?.split('/').next()?;
@@ -366,7 +366,7 @@ impl UpdateDelegate {
     }
 }
 
-/// 받은 판의 표시 번호(`SUAppcastItem.displayVersionString`). 모르는 물건이면 빈 값.
+/// 받은 버전의 표시 번호(`SUAppcastItem.displayVersionString`). 모르는 물건이면 빈 값.
 unsafe fn item_version(item: &AnyObject) -> String {
     let responds: Bool = msg_send![item, respondsToSelector: objc2::sel!(displayVersionString)];
     if !responds.as_bool() { return String::new(); }
@@ -552,7 +552,7 @@ pub(crate) struct Updater {
 
 /// 이 프로세스에만 거는 값이다. 자동 받기를 꺼도 사용자 설정에 남지 않는다. 확인 예약은 `tick` 이
 /// 하고, 자동 확인이 꺼져 있으면 Sparkle 은 자동 받기도 끈다(`allowsAutomaticUpdates`) — 표준 창의
-/// 「앞으로 자동으로 받기」 칸도 그래서 숨는다. 예전 판이 기기 설정에 남긴 자동 받기 값도 여기서 덮는다.
+/// 「앞으로 자동으로 받기」 칸도 그래서 숨는다. 예전 버전이 기기 설정에 남긴 자동 받기 값도 여기서 덮는다.
 unsafe fn configure_session(defaults: &NSUserDefaults) -> Option<()> {
     let domain = NSString::from_str("NSArgumentDomain");
     let existing: *mut AnyObject = msg_send![defaults, volatileDomainForName: &*domain];
@@ -680,7 +680,7 @@ pub(crate) fn tick(updater: &Updater) {
     }
 }
 
-/// "업데이트 확인" — 찾는 중 카드부터 선다. 「나중에」로 미룬 받은 판이 있으면 Sparkle 이 다시 켤지를 다시 묻는다.
+/// "업데이트 확인" — 찾는 중 카드부터 선다. 「나중에」로 미룬 받은 버전이 있으면 Sparkle 이 다시 켤지를 다시 묻는다.
 /// Sparkle 이 다른 흐름을 쥐고 있어 새 확인을 못 열면 false.
 pub(crate) fn check_for_updates(updater: &Updater) -> bool {
     if updater.retry_feed(true) { return true; }
@@ -897,7 +897,7 @@ mod tests {
         assert!(!defaults.boolForKey(&checks) && !defaults.boolForKey(&download));
         assert!(defaults.objectForKey(&checks).is_some(), "값이 없으면 Sparkle 이 자동 확인 허락 창을 띄운다");
         assert_eq!(defaults.persistentDomainForName(&suite), before);
-        // 예전 판의 표준 창에서 켠 「자동으로 받기」가 기기 설정에 남아 있어도 이 프로세스에선 꺼져 있다.
+        // 예전 버전의 표준 창에서 켠 「자동으로 받기」가 기기 설정에 남아 있어도 이 프로세스에선 꺼져 있다.
         defaults.setBool_forKey(true, &download);
         assert!(!defaults.boolForKey(&download));
         defaults.removePersistentDomainForName(&suite);

@@ -165,7 +165,7 @@ pub(crate) fn intersection(a: Rect, b: Rect) -> Rect {
         (a.1 + a.3 - y).min(b.1 + b.3 - y).max(0.0),
     )
 }
-/// 카드가 무엇으로 서는가. 등록부의 `kind` 는 열린 낱말이라 이 판이 모르는 종류(새 판이 들인 것)는 파일 카드다 —
+/// 카드가 무엇으로 서는가. 등록부의 `kind` 는 열린 낱말이라 이 버전이 모르는 종류(새 버전이 들인 것)는 파일 카드다 —
 /// 이름·크기·저장만 있고 누르면 아무것도 틀지 않는다. 종류를 들일 때는 여기에 더하고 그리기·누르기만 고친다.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum CardKind {

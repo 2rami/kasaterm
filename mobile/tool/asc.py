@@ -17,7 +17,7 @@ ASC_KEY_ID / ASC_ISSUER_ID / ASC_KEY_PATH. 키·토큰은 출력하지 않는다
   asc.py dist-cert <csr> <cer 경로>   Apple Distribution 인증서 발급 → DER 로 저장, id 출력
   asc.py store-profile <bundle id> <이름> <cert id> <저장 경로>  App Store 프로파일 발급 → 저장, UUID 출력
   asc.py devices                      등록된 기기(Ad Hoc 설치가 되는 기기)
-  asc.py device <udid> <이름>         기기 등록(이미 있으면 그대로) — Ad Hoc 판은 등록 뒤 새로 서명해야 깔린다
+  asc.py device <udid> <이름>         기기 등록(이미 있으면 그대로) — Ad Hoc 버전은 등록 뒤 새로 서명해야 깔린다
 """
 import json, os, sys, time, urllib.request, urllib.error
 from pathlib import Path
@@ -133,7 +133,7 @@ def cmd_internal_group(app, name, email):
 
 
 def cmd_beta_info(app, build, email, first, last, phone):
-    # 외부(공개 링크) 테스트는 베타 앱 심사를 거치고, 심사는 연락처·앱 설명·이 판의 변경점을 요구한다.
+    # 외부(공개 링크) 테스트는 베타 앱 심사를 거치고, 심사는 연락처·앱 설명·이 버전의 변경점을 요구한다.
     r = call("GET", "/betaAppReviewDetails", params={"filter[app]": app})
     d = r["data"][0]
     call("PATCH", f"/betaAppReviewDetails/{d['id']}", {"data": {"type": "betaAppReviewDetails", "id": d["id"], "attributes": {"contactEmail": email, "contactFirstName": first, "contactLastName": last, "contactPhone": phone, "demoAccountRequired": False, "notes": "터미널 원격 조종 앱. 사용자가 자기 맥의 주소를 QR 로 받아 붙는다 — 심사용 서버는 별도로 없어 첫 화면(주소 입력)까지가 검토 범위다."}}})
@@ -143,7 +143,7 @@ def cmd_beta_info(app, build, email, first, last, phone):
         call("POST", "/betaAppLocalizations", {"data": {"type": "betaAppLocalizations", "attributes": {"locale": "ko", "description": desc, "feedbackEmail": email}, "relationships": {"app": {"data": {"type": "apps", "id": app}}}}})
     r = call("GET", "/betaBuildLocalizations", params={"filter[build]": build})
     if not r.get("data"):
-        call("POST", "/betaBuildLocalizations", {"data": {"type": "betaBuildLocalizations", "attributes": {"locale": "ko", "whatsNew": "첫 TestFlight 판."}, "relationships": {"build": {"data": {"type": "builds", "id": build}}}}})
+        call("POST", "/betaBuildLocalizations", {"data": {"type": "betaBuildLocalizations", "attributes": {"locale": "ko", "whatsNew": "첫 TestFlight 버전."}, "relationships": {"build": {"data": {"type": "builds", "id": build}}}}})
     print("ok")
 
 

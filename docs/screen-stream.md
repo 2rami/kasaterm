@@ -122,7 +122,7 @@ screen-stream view <ADDR> --key PATH [--secs N] [--codec hevc|h264] [--mbps N] [
 
 ```
 보는 앱  Info 「화면 보기」 ─ machinescol.rs open_screen_mirror
-  └ screen_stream::can_view(base)?  (이 판 macOS · 그 기기 /version kasanet.screen · 카사넷 직통·믿는 중계)
+  └ screen_stream::can_view(base)?  (이 버전 macOS · 그 기기 /version kasanet.screen · 카사넷 직통·믿는 중계)
        ├ 아니면 → 지금 JPEG 웹 칸
        └ 맞으면 → open_screen_pane → ScreenView::open → kasa_remote::screen_stream::watch
                     kasanet::connect(base, "kasa/screen/1")  ── QUIC ──▶  그 기기 ScreenAccept → screen_stream::serve
@@ -160,8 +160,8 @@ screen-stream view <ADDR> --key PATH [--secs N] [--codec hevc|h264] [--mbps N] [
   패킷의 답을 미루는 만큼(최대 25ms) 장이 빈다. 보는 쪽도 한꺼번에 닿은 장은 다 풀고 가장 새 장만 보인다(장이 끊이지 않아도
   33ms 마다는 보인다).
   잰 것(2026-12-22 집 PC 시험 서비스, 3840×1600 잡음 화면, 탐침 앞에 36Mbps 상한 + 0.5초마다 100ms 멈춤 중계 — 맥 와이파이 AWDL
-  무늬, 두 번씩): 옛 판은 뜸→받음 p50 1,020–1,050ms·p90 1,190–1,290ms, 키프레임 31–35장(버리고 다시 하기), 몰려 닿은 장 58–66장.
-  새 판은 p50 13–14ms·p90 33–37ms·p99 124–128ms(멈춤 100ms 몫), 키프레임 2장, 몰려 닿은 장 0, fps 45 → 77–80.
+  무늬, 두 번씩): 이전 버전은 뜸→받음 p50 1,020–1,050ms·p90 1,190–1,290ms, 키프레임 31–35장(버리고 다시 하기), 몰려 닿은 장 58–66장.
+  새 버전은 p50 13–14ms·p90 33–37ms·p99 124–128ms(멈춤 100ms 몫), 키프레임 2장, 몰려 닿은 장 0, fps 45 → 77–80.
 - 시계 어긋남은 최근 30초 핑 가운데 왕복이 가장 짧은 것으로 계속 고친다 — 붙을 때 값만 쓰면 두 기기 시계가 벌어져 오래 붙을수록
   지연 표시가 틀어진다.
 - 보내는 쪽은 거절 까닭을 쓰고 연결이 닫힐 때까지(최대 3초) 기다린다 — 바로 돌아가면 연결이 먼저 닫혀 보는 쪽은 「끊김」만 봤다
@@ -227,7 +227,7 @@ screen-stream view <ADDR> --key PATH [--secs N] [--codec hevc|h264] [--mbps N] [
 ### 칸
 
 - 칸 오른쪽 위 「조작 중」 단추로 켜고 끈다. 열면 곧바로 조작이다(2026-11-18 「조작 안 눌러도 그냥 조작되게」 — 화면 칸은 그 기기를
-  쓰려고 연다). 처음엔 보기만 하던 판(보다가 잘못 누르면 그 기기에서 일이 일어난다)을 뒤집었다. 폰 보기는 그대로 보기가 먼저다.
+  쓰려고 연다). 처음엔 보기만 하던 버전(보다가 잘못 누르면 그 기기에서 일이 일어난다)을 뒤집었다. 폰 보기는 그대로 보기가 먼저다.
 - 조작 중이면: 장 위 누름·끌기·휠은 그 기기로(칸 밖으로 끌어 나가도 뗄 때까지 이어 보낸다 — 단추가 그 기기에 눌린 채 남지 않게),
   누르면 그 칸이 앞 칸이 된다. 좌표는 그린 장 사각형 안의 비율이라 받은 장 크기와 상관없다.
 - 키: ⌘·⌃·⌥ 를 쥔 키와 이름 붙은 키(Enter·Tab·화살표·F키…)는 키로(`KeyboardEvent.code` = winit `KeyCode` 이름), 그 밖의 글은 글자째.
@@ -253,7 +253,7 @@ screen-stream view <ADDR> --key PATH [--secs N] [--codec hevc|h264] [--mbps N] [
 - 풀린 장은 VT 가 내준 IOSurface 기반 BGRA `CVPixelBuffer` 다. GUI 는 `CVPixelBufferGetIOSurface` 로 그 IOSurface 를 꺼내
   `MTLDevice newTextureWithDescriptor:iosurface:plane:` 로 Metal 텍스처를 만들고, `wgpu_hal::metal::Device::texture_from_raw` →
   `Device::create_texture_from_hal` 로 wgpu 텍스처에 감싸 그린다(`GridRenderer::set_image_iosurface`). 픽셀은 한 번도 CPU 를 안 지난다.
-  `metal` 판은 wgpu-hal 28 이 쓰는 0.33 과 같아야 타입이 이어진다.
+  `metal` 버전은 wgpu-hal 28 이 쓰는 0.33 과 같아야 타입이 이어진다.
 - 디코더는 다 쓴 버퍼를 풀에서 다시 쓴다. GPU 가 그리는 중에 같은 버퍼에 다음 장을 풀면 그리던 장이 바뀌므로 보기는 GPU 에 넘긴
   최근 장 3개(60fps 에서 50ms)를 쥐고 있는다(`view.rs HELD`).
 - 텍스처를 못 만들면(다른 백엔드 등) 마지막 장을 CPU 로 한 번 올리는 S1 길로 물러난다.
@@ -268,7 +268,7 @@ screen-stream view <ADDR> --key PATH [--secs N] [--codec hevc|h264] [--mbps N] [
   `?codec=hevc&scale=0.667&mbps=15&fps=60` 을 실으면 데스크탑이 S1 과 같은 압축 세션(`screen_stream::Capture`)을 열고 장을 웹소켓
   바이너리 `'F'` 틀로 보낸다(`screen_stream::serve_ws`). 못 보낸 장이 쌓이면 버리고 키프레임부터 — 카사넷 장과 같은 규칙.
 - 폰은 **카사넷 직통일 때만** 청한다(관문으로는 30Mbps 를 못 싣는다). 실제 소켓 주소로 가른다 — 앱이 돌아오면 늘 관문부터 붙어서
-  「관문 깃발」로 가르면 직통이 서도 JPEG 에 머문다(시뮬레이터에서 걸렸다). 옛 판 데스크탑은 `codec` 을 모른 척 JPEG 를 보내고, 폰은
+  「관문 깃발」로 가르면 직통이 서도 JPEG 에 머문다(시뮬레이터에서 걸렸다). 이전 버전 데스크탑은 `codec` 을 모른 척 JPEG 를 보내고, 폰은
   `hello` 에 `codec` 이 없으니 JPEG 로 본다.
 - 폰 화면보다 넉넉하게 2/3 크기(3024 폭 → 2018)·15Mbps 로 받는다 — 8배까지 키워 봐도 글자가 무르지 않고 셀룰러 직통에도 싣는다.
 
@@ -286,12 +286,12 @@ screen-stream view <ADDR> --key PATH [--secs N] [--codec hevc|h264] [--mbps N] [
 ### 검증
 
 - 서버 시험(`kasa-remote screen_stream::tests::ws`) — 영상 소켓이 `hello`(codec·장 크기)를 먼저, 키프레임부터 순서대로 장을 보내고,
-  `keyframe` 청·조작(`t:"input"` 사정)·닫으면 뜨기 멈춤·떠날 때 단추 떼기 / 압축 못 하는 판·권한 없음은 `denied`.
+  `keyframe` 청·조작(`t:"input"` 사정)·닫으면 뜨기 멈춤·떠날 때 단추 떼기 / 압축 못 하는 버전·권한 없음은 `denied`.
 - 폰 시험(`test/screen_session_test.dart`) — 직통이면 `codec=hevc`·60fps 를 청하고, 장을 순서대로 넘기고 ack 를 안 보내며, 네이티브의
-  키프레임 청을 그 기기로 / 옛 판은 JPEG 로 물러난다 / 텍스처가 없거나 관문이면 영상을 청하지 않는다.
+  키프레임 청을 그 기기로 / 이전 버전은 JPEG 로 물러난다 / 텍스처가 없거나 관문이면 영상을 청하지 않는다.
 - 시뮬레이터(아이폰, 디버그) — 검증 스크롤을 켠 원본 리그를 `KASA_ROOT` 로 두고 「PC 화면 조작」을 열자 상태줄 **60–61fps** 로
   영상이 텍스처에 그려졌다. 리그 소켓을 직접 열어 보면 `hello codec=hevc 2018×1310`, 3초에 180장·키프레임 1장.
-- 남은 것: 실기(아이폰)의 셀룰러·Wi-Fi 직통 실측과 Ad Hoc 판. 안드로이드 풀기(MediaCodec)는 아직 없다 — 안드로이드는 JPEG 그대로.
+- 남은 것: 실기(아이폰)의 셀룰러·Wi-Fi 직통 실측과 Ad Hoc 버전. 안드로이드 풀기(MediaCodec)는 아직 없다 — 안드로이드는 JPEG 그대로.
 
 ## S3 — Windows 보내기·보기 (2026-11-16)
 
@@ -326,7 +326,7 @@ screen-stream view <ADDR> --key PATH [--secs N] [--codec hevc|h264] [--mbps N] [
 ### 검증
 
 - 같은 PC 격리 앱 둘(보내기·보기, 디버그 빌드, RTX 4070 Ti, 3840×1600 H.264): 공유 텍스처 길로 칸에서 **59–60fps·화면→풀림
-  6–7ms**, GUI 올리기 0.01ms(`zero_copy=true`). CPU 로 읽어 올리던 첫 판은 50–54fps·42–52ms·올리기 9ms 였다. 그 사이 맥에서 같은
+  6–7ms**, GUI 올리기 0.01ms(`zero_copy=true`). CPU 로 읽어 올리던 첫 버전은 50–54fps·42–52ms·올리기 9ms 였다. 그 사이 맥에서 같은
   보내기 앱의 웹소켓을 열어 HEVC·H.264 를 받아 보니(두 번째 보기) 둘 다 끊기지 않았다 — 받은 장 177·178장을 VideoToolbox 가
   모두 풀었고 색·글자도 원본대로였다.
 - 장 덤프 시험 `win_view::tests::decodes_a_frame_dump`(ignored, `KASATERM_TEST_SCREEN_FRAMES=<덤프>`) — 맥이 보낸 H.264
@@ -335,7 +335,7 @@ screen-stream view <ADDR> --key PATH [--secs N] [--codec hevc|h264] [--mbps N] [
   첫 장 뒤 장당 **2.3ms**(풀기·변환·GPU 끝 기다림, 공유 텍스처 길) — CPU 로 읽어 내는 길은 13.4ms.
   CPU 길로 적은 마지막 장을 맥의 ffmpeg 풀기와 견주면 PSNR 42dB 로 색·글자가 눈으로 같다(색 공간 BT.709·16–235 확인).
 - 맥 칸에서 Windows 화면 보기는 리그로 재지 못했다 — 두 기기 리그 사이 카사넷 직통을 세우려면 Windows 리그가 루프백 밖 UDP 를
-  열어야 하고, 새 exe 는 사람 화면에 방화벽 창을 띄운다. 비트스트림은 위 VideoToolbox 풀기로, 칸은 S1 그대로라 실기 판에서 본다.
+  열어야 하고, 새 exe 는 사람 화면에 방화벽 창을 띄운다. 비트스트림은 위 VideoToolbox 풀기로, 칸은 S1 그대로라 실기 버전에서 본다.
 
 ### 리그 (Windows, 같은 PC 둘)
 
@@ -357,7 +357,7 @@ screen-stream view <ADDR> --key PATH [--secs N] [--codec hevc|h264] [--mbps N] [
 
 ### 남은 것
 
-- 맥 칸에서 Windows 화면·Windows 칸에서 맥 화면을 실기 판으로 보고 지연을 잰다. 마우스 커서 그리기(복제에 없다), 여러 화면.
+- 맥 칸에서 Windows 화면·Windows 칸에서 맥 화면을 실기 버전으로 보고 지연을 잰다. 마우스 커서 그리기(복제에 없다), 여러 화면.
 
 ## S3b — Windows 보안 데스크톱까지 (2026-11-16)
 
@@ -376,7 +376,7 @@ UAC 확인 창·잠금 화면은 Windows 가 보안 데스크톱(Winlogon)에 �
   화면은 UAC 동안 한 장도 안 나왔다.
 - **새 복제의 첫 장은 버리지 않는다.** 멈춘 UAC 화면의 첫 장은 마우스 변화만 있는 장(`LastPresentTime` 0)으로 온다 — 바뀐 장만
   보내던 규칙으로 버리면 다음 변화가 없어 보는 쪽은 마우스를 움직일 때까지 그 화면을 못 봤다.
-- 앱은 세션 파이프 `\\.\pipe\kasaterm-screen-<세션>` 으로 붙는다. 도우미가 없으면(서비스 없는 설치·옛 판) 앱이 직접 뜬다.
+- 앱은 세션 파이프 `\\.\pipe\kasaterm-screen-<세션>` 으로 붙는다. 도우미가 없으면(서비스 없는 설치·이전 버전) 앱이 직접 뜬다.
   장 시각은 두 프로세스가 같이 읽는 QPC 로 찍는다(`Instant` 는 프로세스마다 기점이 다르다).
 - 연결 하나는 한 방향으로만 흐른다 — 장 연결(앱 `S` 설정 → 도우미 `N`·`F`·1초 `H`)과 조작 연결(앱 `C` → `K`·`I`). 동기 파이프
   핸들은 읽기가 막혀 있는 동안 같은 핸들의 쓰기도 막혀서다. 숨(`H`)으로 앱이 떠난 것을 도우미가 1초 안에 안다.
@@ -389,11 +389,11 @@ UAC 확인 창·잠금 화면은 Windows 가 보안 데스크톱(Winlogon)에 �
   스크립트처럼 기기에 따로 둔 것도 같다(집 PC `autostart-restore.vbs` 가 서비스를 앱으로 세어 로그인 때 앱을 안 띄웠다).
 
 - 파이프 DACL 은 SYSTEM 과 그 세션 사용자뿐, 원격 클라이언트는 거절. 도우미는 붙은 프로세스가, 앱은 파이프를 연 프로세스가
-  같은 kasaterm.exe(설치판은 관리자만 쓰는 Program Files)인지 본다. 이름을 먼저 차지한 프로그램이 있으면 도우미는 물러난다.
+  같은 kasaterm.exe(설치 버전은 관리자만 쓰는 Program Files)인지 본다. 이름을 먼저 차지한 프로그램이 있으면 도우미는 물러난다.
 - 남는 위험은 Parsec 과 같다 — 사용자 권한으로 도는 악성 코드가 그 kasaterm 프로세스를 조종하면 UAC 「예」를 누를 수 있다.
   원격 쪽은 기존 화면 거울과 같은 인증(카사넷 허용 기기)만 통과한다.
 
-### 검증 (집 PC, 디버그 판)
+### 검증 (집 PC, 디버그 버전)
 
 - 시험 서비스: 관리자 ssh 에서 `sc.exe create KasatermScreenTest binPath= "\"<리그 exe>\" --screen-service" obj= LocalSystem`
   → `sc.exe start`. 서비스 SYSTEM·세션 0 → 도우미 **SYSTEM·세션 1** → 파이프 `kasaterm-screen-1`(Parsec 과 같은 꼴). 사용자 쓰기
@@ -401,7 +401,7 @@ UAC 확인 창·잠금 화면은 Windows 가 보안 데스크톱(Winlogon)에 �
 - 리그 웹소켓으로 받는 중에 `Start-Process cmd -Verb RunAs` 로 UAC 창을 띄우자 장에 UAC 창이 그대로 실렸고(`info.agent=true`),
   웹소켓으로 보낸 `Escape` 가 그 창을 닫았다(consent.exe 1 → 0). 돌아온 뒤에도 끊기지 않고 60fps 로 이어졌다.
 - 잠금 화면은 사람 화면을 잠그게 되어 재지 않았다 — 같은 Winlogon 데스크톱이라 같은 길을 탄다.
-- **멈춘 화면에서는 데스크톱이 바뀐 것을 복제가 늦게 안다**(2026-11-18 집 PC 설치판). 보는 중에 UAC 창이 뜨면 복제는
+- **멈춘 화면에서는 데스크톱이 바뀐 것을 복제가 늦게 안다**(2026-11-18 집 PC 설치 버전). 보는 중에 UAC 창이 뜨면 복제는
   `ACCESS_LOST` 를 다음 화면 변화(마우스 움직임)에야 알려, 보는 쪽은 그 전 데스크톱을 계속 봤다 — 실측: UAC 가 뜬 뒤 8초 넘게
   옛 화면, 첫 조작이 들어간 순간(11.7초) 그제야 UAC 화면. 누름 자체는 그때도 들어갔다(「아니요」 누름으로 consent.exe 1 → 0)
   — 사람은 안 보이는 창을 누르던 셈이다. 그래서 뜨기 스레드가 250ms 마다 입력 데스크톱 이름을 자기 데스크톱과 견주고
@@ -412,9 +412,9 @@ UAC 확인 창·잠금 화면은 Windows 가 보안 데스크톱(Winlogon)에 �
 
 ## 화면 칸만 · 별도 창 (2026-11-16)
 
-- PC 의 「화면 보기」(옛 「화면 거울」)는 화면 칸으로만 연다. 그 기기가 옛 판이거나 직통이 아닐 때 JPEG 웹 칸으로 물러나던 길과 그 보기 페이지
+- PC 의 「화면 보기」(옛 「화면 거울」)는 화면 칸으로만 연다. 그 기기가 이전 버전이거나 직통이 아닐 때 JPEG 웹 칸으로 물러나던 길과 그 보기 페이지
   (`/screen`, `assets/screen/index.html`)는 느려 걷어냈다(`/screen/ws` 는 폰이 쓴다). 대신 칸이 까닭(「카사넷 직통을 기다리는 중」·
-  「그 기기 카사텀이 화면 스트림을 모르는 판」)을 띄우고, 보이는 동안 연결이 닫혀 있으면 3초마다 다시 붙는다(`pane.rs RETRY_AFTER`).
+  「그 기기 카사텀이 화면 스트림을 모르는 버전」)을 띄우고, 보이는 동안 연결이 닫혀 있으면 3초마다 다시 붙는다(`pane.rs RETRY_AFTER`).
 - **확대**(2026-11-18 「확대도 되게」): 핀치·⌘+휠로 커서 아래를 축으로 1–8배, 조작을 안 켠 보기는 휠로 민다. 그리기는 장의
   일부(`Layout.uv`)를 칸에 펴는 `queue_image_region` 이고, 누름 자리 셈(`view.rs at`)이 같은 범위를 쓴다(`mod.rs zoomed`).
   리그 `KASATERM_TEST_SCREEN_ZOOM=<배율>` 이 첫 장 뒤 확대해 그 범위를 로그에 적는다 — 같은 맥 리그 둘에서 2.5배로 칸을 채우고
@@ -433,7 +433,7 @@ UAC 확인 창·잠금 화면은 Windows 가 보안 데스크톱(Winlogon)에 �
   자동으로 올리지 않는다. 올리려면 해상도를 같이 낮추는 길이 먼저다.
 - **클립보드**: 따로 화면 칸 길을 만들지 않았다 — 카사텀끼리 이미 글 클립보드를 나눈다(`clipboard.rs share` →
   `clipboard_set_from_peer`). 화면 칸에서 그 기기에 Ctrl+C 하면 이 기기 클립보드에도 담기고 「<기기>에서 복사됨」 토스트가 뜬다.
-- **키 메뉴**(2026-11-18): 그 기기 OS 는 압축 정보 `os`(옛 판은 Windows 도우미 표시 `agent`)로 안다. 이 기기 키보드로 못
+- **키 메뉴**(2026-11-18): 그 기기 OS 는 압축 정보 `os`(이전 버전은 Windows 도우미 표시 `agent`)로 안다. 이 기기 키보드로 못
   보내는 키는 조작 중 「키」 메뉴로 보낸다(`special_keys`). Ctrl+Alt+Del 은 넣은 키로는 SAS 가 안 가서 Windows 쪽이 `SendSAS` 를
   부른다 — SYSTEM 도우미에서만 먹고 정책 `SoftwareSASGeneration=1` 이 있어야 해서 설치기가 그 값을 건다(`main.wxs`).
 - **맥에서 Windows 조작 — 키 자리로 보내기**(2026-11-19): 「키보드가 안 먹는다」의 까닭은 넣는 방식이었다. 글자는 유니코드
@@ -487,7 +487,7 @@ UAC 확인 창·잠금 화면은 Windows 가 보안 데스크톱(Winlogon)에 �
   스트림을 차례로 받는 일꾼과 따로 읽는다(장 일꾼은 스트림 하나를 다 읽어야 다음을 받아서, 큰 키프레임 뒤에 덩이가 줄 섰을 것이다).
   잃거나 늦은 덩이는 다시 보내지 않는다. 보내는 쪽 데이터그램 버퍼가 차면 가장 오래된 것부터 버린다.
 - 설정 `audio`(bool) — 보는 쪽은 늘 싣는다(기본 켬). **값이 없으면 끈다**: 이 값을 모르는 옛 보는 쪽·폰 소켓은 데이터그램을 안 읽는데
-  보내는 쪽이 소리를 뜨고 보내기만 하게 된다. 압축 정보 `I` 에 `audio`(이 판이 소리를 보낼 수 있나)를 더했다 — 옛 판이면 알약을 안 그린다.
+  보내는 쪽이 소리를 뜨고 보내기만 하게 된다. 압축 정보 `I` 에 `audio`(이 버전이 소리를 보낼 수 있나)를 더했다 — 이전 버전이면 알약을 안 그린다.
 - 제어 `A` — 본문 1바이트(1 = 보낸다). 보는 쪽 「소리」 알약이 보낸다.
 
 ### 보내는 쪽
@@ -498,12 +498,12 @@ UAC 확인 창·잠금 화면은 Windows 가 보안 데스크톱(Winlogon)에 �
 - 자르개는 뜨기가 주는 덩이(SCK 960장 = 20ms, WASAPI 장치 주기)를 5ms 로 자르고 덩이마다 시각을 이어 센다. 시각이 10ms 넘게
   어긋나면(소리가 멎었다 다시 남 — WASAPI 루프백은 소리가 없으면 꾸러미를 안 준다) 남은 조각을 버리고 새로 센다.
 - macOS: 주 화면 필터 SCK 를 소리용으로 하나 더 연다 — 화면은 2×2·초당 1장. 화면 출력도 붙여 두는 까닭은 소리 출력만 있으면 SCK 가
-  화면 장마다 「stream output NOT found」를 로그에 쏟아서다. 권한은 화면 기록 그대로다. 13 이전 판(`setCapturesAudio:` 없음)은 못 뜬다.
+  화면 장마다 「stream output NOT found」를 로그에 쏟아서다. 권한은 화면 기록 그대로다. 13 이전 버전(`setCapturesAudio:` 없음)은 못 뜬다.
   ⚠️ `CMSampleBufferGetAudioBufferListWithRetainedBlockBuffer` 에는 **먼저 물어 받은 목록 크기를 그대로** 준다 — 넉넉한 고정 크기
   (8판, 136바이트)를 주자 필요한 40바이트보다 큰데도 `-12737`(kCMSampleBufferError_ArrayTooSmall)로 한 덩이도 못 읽었다.
 - Windows: SYSTEM 화면 도우미(`win_agent.rs`)는 보안 데스크톱 때문에 있는 것이라 소리는 앱 프로세스가 뜬다. 섞기 형식(보통 f32 48kHz,
   2채널 이상)을 그대로 열고 앞 왼쪽·오른쪽만 48kHz 로 바꾼다(`Mix`·`Linear`) — 형식 바꾸기를 AUTOCONVERTPCM 에 맡기면 루프백에서
-  되는지가 판마다 달라, 맥에서 시험할 수 있는 한 길로 갔다. 덩이 시각은 꾸러미의 QPC 위치(100ns)로 화면 장과 같은 시계다.
+  되는지가 버전마다 달라, 맥에서 시험할 수 있는 한 길로 갔다. 덩이 시각은 꾸러미의 QPC 위치(100ns)로 화면 장과 같은 시계다.
   기본 장치가 사라지면(DEVICE_INVALIDATED) 1초 뒤 다시 연다.
 
 ### 원본 스피커 끄기 (2026-11-20)
@@ -531,14 +531,14 @@ UAC 확인 창·잠금 화면은 Windows 가 보안 데스크톱(Winlogon)에 �
 - 「소리」 알약을 끄면 이쪽 출력을 닫고 버퍼를 비우고 그 기기에 `A 0` 을 보낸다 — 그 기기의 마지막 구독이면 뜨기도 멈춘다. 끈 기기는 앱이
   떠 있는 동안 기억해 칸을 넘겼다 돌아와 다시 붙어도 꺼진 채다. 칸이 5초 넘게 안 보이면 연결이 닫히며 소리도 멈춘다(`HIDDEN_GRACE`).
 
-### 실측 — 격리 앱 둘, 같은 맥(M3 Max), 디버그 판
+### 실측 — 격리 앱 둘, 같은 맥(M3 Max), 디버그 버전
 
 원본 리그 B 가 시스템 소리를 보내고 보는 리그 A 가 칸으로 받는다(루프백 직통). A 는 `KASATERM_TEST_SCREEN_AUDIO_SILENT=1` 로 출력을
 소리 없음으로 낸다 — 같은 맥이라 A 가 튼 소리를 B 가 다시 떠 되먹임이 돈다(B 는 제 소리만 뺀다).
 
 | 항목 | 값 |
 |---|---|
-| SCK 소리 덩이 | 960장(20ms), f32 판 둘(flags 0x29), 48kHz |
+| SCK 소리 덩이 | 960장(20ms), f32 버전 둘(flags 0x29), 48kHz |
 | 받은 덩이 | 초당 약 200(5ms), 늦어 버림 0·잃음 0 |
 | 덩이 나이(소리 남 → 받음, 보내는 쪽 시계) | 평균 52–56ms — 대부분 SCK 쪽으로 본다(20ms 덩이가 그 끝에서 약 40ms 뒤에 온 셈, 루프백 전송은 1ms 아래) |
 | 지터 버퍼 | 22–48ms(대개 36–42ms) |
@@ -552,7 +552,7 @@ UAC 확인 창·잠금 화면은 Windows 가 보안 데스크톱(Winlogon)에 �
 
 ### 못 한 것·남은 것
 
-- Windows 는 컴파일(clippy)만 했다 — 루프백 뜨기·출력은 실기에서 아직 안 틀어 봤다. 맥 칸 ↔ Windows 소리도 실기 판에서 본다.
+- Windows 는 컴파일(clippy)만 했다 — 루프백 뜨기·출력은 실기에서 아직 안 틀어 봤다. 맥 칸 ↔ Windows 소리도 실기 버전에서 본다.
 - Windows 루프백은 이 앱이 튼 소리도 뜬다 — 두 기기가 서로를 소리 켜고 보면 메아리가 돈다. 빼려면 프로세스 루프백
   (`AUDIOCLIENT_ACTIVATION_TYPE_PROCESS_LOOPBACK`, 제외 모드)이 필요하다. macOS 는 `excludesCurrentProcessAudio` 로 뺀다.
 - 소리는 영상보다 약 80ms 늦다. SCK 소리 지연이 대부분이라 줄이려면 Core Audio 프로세스 탭(macOS 14.2+) 쪽을 재 봐야 한다.

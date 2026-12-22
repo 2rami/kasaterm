@@ -198,14 +198,14 @@ class FeedPublishTests(unittest.TestCase):
         newer = xml("0.2.3", "newer-signature", 12)
         push = self.publisher.push
         with mock.patch.object(self.publisher, "push", side_effect=lambda commit: (self.advance("docs/appcast-preview.xml", newer), push(commit))[1]) as calls:
-            with self.assertRaisesRegex(Refused, "더 새 판"):
+            with self.assertRaisesRegex(Refused, "더 새 버전"):
                 self.publisher.publish()
         self.assertEqual(calls.call_count, 1)
         self.assertEqual(self.remote_file("docs/appcast-preview.xml"), newer)
 
     def test_same_version_different_signature_is_never_overwritten(self):
         self.advance("docs/appcast-preview.xml", xml("0.2.2", "different", self.asset.stat().st_size))
-        with mock.patch.object(self.publisher, "push") as push, self.assertRaisesRegex(Refused, "같은 판"):
+        with mock.patch.object(self.publisher, "push") as push, self.assertRaisesRegex(Refused, "같은 버전"):
             self.publisher.publish()
         push.assert_not_called()
 
@@ -353,7 +353,7 @@ class FeedPublishTests(unittest.TestCase):
     def test_stable_pair_is_validated_before_either_feed_changes(self):
         self.stable_pair()
         self.advance("docs/appcast-win.xml", xml("0.2.3", "newer", 1, "windows"))
-        with self.assertRaisesRegex(Refused, "더 새 판"):
+        with self.assertRaisesRegex(Refused, "더 새 버전"):
             self.publisher.publish()
         self.assertEqual(self.remote_file("docs/appcast.xml"), b"<rss><channel/></rss>")
 
@@ -522,7 +522,7 @@ class FeedPublishTests(unittest.TestCase):
                 self.publisher.pages_api("POST", "/builds")
 
     def stable_signed(self, signer):
-        """안정판 피드·공개 경로·서명 매니페스트가 옛 정식판(mac 0.2.1·Windows 0.2.0)을 가리키는 main."""
+        """안정 버전 피드·공개 경로·서명 매니페스트가 옛 정식 버전(mac 0.2.1·Windows 0.2.0)을 가리키는 main."""
         mac_old, win_old = self.root / "old.dmg", self.root / "old.msi"
         mac_old.write_bytes(b"old stable dmg")
         win_old.write_bytes(b"old stable msi")
@@ -564,7 +564,7 @@ class FeedPublishTests(unittest.TestCase):
     def test_promotion_never_downgrades_a_newer_stable_feed(self):
         self.advance("docs/appcast.xml", xml("0.2.3", "newer-stable", 7))
         self.publisher.promote = True
-        with self.assertRaisesRegex(Refused, "더 새 판"):
+        with self.assertRaisesRegex(Refused, "더 새 버전"):
             self.publisher.publish()
         self.assertEqual(self.remote_file("docs/appcast-preview.xml"), b"<rss><channel/></rss>")
 
@@ -572,7 +572,7 @@ class FeedPublishTests(unittest.TestCase):
         self.release["isPrerelease"] = False
         with self.assertRaisesRegex(Refused, "공개 상태"):
             self.publisher.publish()
-        with self.assertRaisesRegex(Refused, "preview 판에만"):
+        with self.assertRaisesRegex(Refused, "preview 버전에만"):
             feed_publish.Publisher(self.repo, "v0.2.2", "stable", self.tagged, [self.candidate], openssl=OPENSSL["path"],
                                    promote=True)
 

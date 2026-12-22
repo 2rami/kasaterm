@@ -1,6 +1,6 @@
 //! Windows 소리 — 뜨기는 기본 출력 장치의 WASAPI 루프백(앱 프로세스·사용자 세션), 틀기는 같은 장치의 공유 모드 출력.
 //! 둘 다 장치 섞기 형식(보통 f32·48kHz·2채널 이상)을 그대로 열고 화면 스트림 형식과는 여기서 바꾼다(`Mix`·`Linear`) —
-//! 형식 바꾸기를 WASAPI(AUTOCONVERTPCM)에 맡기면 루프백에서 되는지가 판마다 달라 시험할 수 있는 한 길로 간다.
+//! 형식 바꾸기를 WASAPI(AUTOCONVERTPCM)에 맡기면 루프백에서 되는지가 버전마다 달라 시험할 수 있는 한 길로 간다.
 //! 화면 도우미(SYSTEM, `win_agent.rs`)는 보안 데스크톱 때문에 있는 것이라 소리는 뜨지 않는다.
 
 use std::sync::atomic::{AtomicBool, Ordering};

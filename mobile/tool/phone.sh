@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 이 맥의 폰 주소를 구워 넣은 릴리스판을 케이블로 붙은 아이폰에 설치하고 켠다.
+# 이 맥의 폰 주소를 구워 넣은 릴리스 버전을 케이블로 붙은 아이폰에 설치하고 켠다.
 # 앱이 주소를 처음부터 알고 있어 폰에서는 아무것도 입력하지 않는다.
 #
 #   tool/phone.sh [기기 UUID]      기본은 연결된 첫 아이폰(xcrun devicectl list devices)
@@ -33,7 +33,7 @@ trap 'rm -f "$defines"' EXIT
 # KASA_ROOT_REPLACE=1 이면 폰에 저장된 옛 주소 연결을 이 주소로 갈아 끼운다(계정 로그인은 그대로).
 python3 -c 'import json, sys; print(json.dumps({"KASA_ROOT": sys.argv[1], "KASA_ROOT_REPLACE": "true" if sys.argv[2] == "1" else "false"}))' "$root" "${KASA_ROOT_REPLACE:-0}" > "$defines"
 
-# 빌드 번호는 시각 — 폰에 어느 판이 깔렸는지 `xcrun devicectl device info apps` 로 가른다.
+# 빌드 번호는 시각 — 폰에 어느 버전이 깔렸는지 `xcrun devicectl device info apps` 로 가른다.
 build=$(date +%y%m%d%H%M)
 tool/kasanet.sh
 NO_PROXY='127.0.0.1,localhost' FLUTTER_XCODE_DEVELOPMENT_TEAM="$team" \
@@ -66,7 +66,7 @@ if [ -n "$resign" ]; then
 fi
 
 xcrun devicectl device install app --device "$device" "$app" >/dev/null
-# ⚠️돌고 있던 앱은 새 판을 깔아도 안 죽는다 — 그냥 launch 하면 옛 프로세스가 앞으로 나올 뿐이라
+# ⚠️돌고 있던 앱은 새 버전을 깔아도 안 죽는다 — 그냥 launch 하면 옛 프로세스가 앞으로 나올 뿐이라
 # 「고쳤는데 그대로」가 된다(2026-09-05 실측). 반드시 끄고 켠다.
 # 잠긴 폰은 켜 주지 못한다(FBSOpenApplicationErrorDomain 7) — 설치는 이미 끝났으니 오류가 아니다.
 if xcrun devicectl device process launch --terminate-existing --device "$device" com.debimarlene.kasaterm >/dev/null 2>&1; then

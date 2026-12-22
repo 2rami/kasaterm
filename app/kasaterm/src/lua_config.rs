@@ -343,7 +343,7 @@ impl App {
                         }
                     }
                     Ok(None) => report.problems.push(kasa_lua::Problem::warning(&setting.source, format!(
-                        "kasa.set: 모르는 설정 '{}'(이 판이 아는 것: {})", setting.key, setting_keys()
+                        "kasa.set: 모르는 설정 '{}'(이 버전이 아는 것: {})", setting.key, setting_keys()
                     ))),
                     Err(why) => report.problems.push(kasa_lua::Problem::error(&setting.source, why)),
                 }

@@ -4,7 +4,7 @@
 //! 기기는 이 칸에서 ssh 가 직접 비밀번호·호스트 확인을 묻는다(앱은 비밀번호를 받지 않는다). 그 연결은
 //! 마스터로 남겨 앱의 터널이 이어 쓴다(`ssh_host::control_path`).
 //!
-//! 걸음: 들어가 OS·CPU·홈·설치 판·도는 서버를 묻고 → 맞는 실행 파일을 `~/.local/bin` 에 올리고(없거나 판이
+//! 걸음: 들어가 OS·CPU·홈·설치 버전·도는 서버를 묻고 → 맞는 실행 파일을 `~/.local/bin` 에 올리고(없거나 버전이
 //! 다를 때) → 사용자 권한으로 띄우고(sudo 없음) → 명부에 올린 뒤 → 그 기기에 셸을 연다.
 
 use std::io::{IsTerminal, Write};
@@ -99,7 +99,7 @@ impl Probe {
         p
     }
 
-    /// `kasa-serve-web 0.2.315 abcd1234` 의 판.
+    /// `kasa-serve-web 0.2.315 abcd1234` 의 버전.
     fn installed_version(&self) -> Option<&str> {
         let mut words = self.installed.split_whitespace();
         (words.next() == Some("kasa-serve-web")).then(|| words.next()).flatten()
@@ -208,7 +208,7 @@ fn cache_dir() -> Option<PathBuf> {
 }
 
 /// 올릴 실행 파일. 손으로 구운 폴더(`KASATERM_REMOTE_SERVE_DIR`) → 같은 OS·CPU 면 이 CLI 옆의 것 → 받아 둔 것 →
-/// 이 판의 릴리스에서 받기(sha256 확인) 순이다.
+/// 이 버전의 릴리스에서 받기(sha256 확인) 순이다.
 fn local_binary(triple: &str, version: &str) -> Result<PathBuf> {
     let name = ssh_host::asset_name(triple);
     if let Some(dir) = std::env::var_os("KASATERM_REMOTE_SERVE_DIR").filter(|d| !d.is_empty()) {
@@ -246,7 +246,7 @@ fn download(version: &str, name: &str, dir: &Path) -> Result<()> {
     if !fetch(&url, &tmp) || !fetch(&format!("{url}.sha256"), &sums) {
         let _ = std::fs::remove_file(&tmp);
         bail!(
-            "이 판(v{version})의 {name} 을 받지 못했어요 — 아직 릴리스에 안 붙었을 수 있어요. 손으로 구운 것은 \
+            "이 버전(v{version})의 {name} 을 받지 못했어요 — 아직 릴리스에 안 붙었을 수 있어요. 손으로 구운 것은 \
              KASATERM_REMOTE_SERVE_DIR 로 줄 수 있어요(scripts/build-remote-serve.sh)"
         );
     }
@@ -327,19 +327,19 @@ pub(super) fn run(socket_path: &str, args: &[String]) -> Result<Response> {
         upload(&target, &file, &probe.home)?;
         let now = remote(&target, &format!("{} --version", ssh_host::quote(&bin)), None)
             .map_err(|why| anyhow!("올린 서버가 돌지 않아요: {why}"))?;
-        say(format!("깔았어요: {now}{}", installed.map(|v| format!(" (전 판 {v})")).unwrap_or_default()));
+        say(format!("깔았어요: {now}{}", installed.map(|v| format!(" (이전 버전 {v})")).unwrap_or_default()));
     }
     if let Some(running) = probe.running.as_ref() {
         let stale = running_version(running) != version || opts.reinstall;
         let sessions = running["sessions"].as_u64().unwrap_or(0);
         if stale && (sessions == 0 || opts.restart) {
-            say(format!("돌던 서버(판 {})를 새 판으로 갈아 끼워요{}", running_version(running),
+            say(format!("돌던 서버(버전 {})를 새 버전으로 갈아 끼워요{}", running_version(running),
                 if sessions > 0 { format!(" — 셸 {sessions}개가 닫혀요") } else { String::new() }));
             remote(&target, &format!("{} --stop {}", ssh_host::quote(&bin), ssh_host::quote(&sock)), None)
                 .map_err(|why| anyhow!("돌던 서버를 멈추지 못했어요: {why}"))?;
         } else if stale {
             say(format!(
-                "돌던 서버(판 {})가 셸 {sessions}개를 쥐고 있어 그대로 둡니다. 새 판은 깔아 두었고, 칸을 다 닫은 뒤나 --restart 로 갈아 끼워요",
+                "돌던 서버(버전 {})가 셸 {sessions}개를 쥐고 있어 그대로 둡니다. 새 버전은 깔아 두었고, 칸을 다 닫은 뒤나 --restart 로 갈아 끼워요",
                 running_version(running)
             ));
         }
@@ -348,7 +348,7 @@ pub(super) fn run(socket_path: &str, args: &[String]) -> Result<Response> {
         .map_err(|why| anyhow!("서버를 띄우지 못했어요: {why}"))?;
     let state: Value = serde_json::from_str(started.lines().last().unwrap_or_default()).unwrap_or(Value::Null);
     say(format!(
-        "서버 {}: 판 {} · 셸 {}개 · {}",
+        "서버 {}: 버전 {} · 셸 {}개 · {}",
         if state["started"] == true { "띄움" } else { "이미 도는 중" },
         state["version"].as_str().unwrap_or("?"),
         state["sessions"].as_u64().unwrap_or(0),

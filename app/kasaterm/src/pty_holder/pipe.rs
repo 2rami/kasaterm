@@ -109,7 +109,7 @@ impl Pipe {
     }
 
     /// 다른 사용자가 같은 이름을 먼저 만들어 칸 환경(토큰)을 가로채지 못하게, 파이프의 소유자가 이 사용자인지 본다.
-    /// 서버 pid(`GetNamedPipeServerProcessId`)로 보지 않는다 — 판 갈아타기로 두 프로세스가 같은 이름의 인스턴스를 열면
+    /// 서버 pid(`GetNamedPipeServerProcessId`)로 보지 않는다 — 버전 전환로 두 프로세스가 같은 이름의 인스턴스를 열면
     /// 실제로 받는 쪽이 아닌 pid 가 나왔다(러너 실측).
     pub(crate) fn connect(endpoint: &std::path::Path) -> io::Result<Self> {
         let name = wide(&super::conn::pipe_name(endpoint));
@@ -273,7 +273,7 @@ impl Drop for OwnerOnly {
 }
 
 /// 이름 하나의 받는 쪽. 받은 연결마다 다음 인스턴스를 미리 세워 둬, 받는 사이에 붙는 쪽이 「없는 파이프」를 만나지
-/// 않는다. `retire` 하면 이 이름에서 물러난다 — 판 갈아타기에서 새 판이 같은 이름을 이어받는다.
+/// 않는다. `retire` 하면 이 이름에서 물러난다 — 버전 전환에서 새 버전이 같은 이름을 이어받는다.
 pub(crate) struct PipeListener {
     name: Vec<u16>,
     security: OwnerOnly,

@@ -22,5 +22,5 @@ description: 카사텀 칸 규칙 — 소환된 캐릭터도 사용자에게 직
 | 카사텀 자체의 코드·화면 수정 | `kasaterm-cli guide develop` | [개발](references/develop.md) |
 | 사람 대신 init.lua 고치기·Lua 스크립트 | `kasaterm-cli guide lua` | [Lua](references/lua.md) |
 
-`guide`는 앱 연결 없이 현재 디렉터리와 무관하게 주제 하나를 출력한다. 구판 CLI에 명령이 없으면 위의 같은 원문을 읽는다. 앱을 임의로 재시작하지 않는다.
+`guide`는 앱 연결 없이 현재 디렉터리와 무관하게 주제 하나를 출력한다. 이전 버전 CLI에 명령이 없으면 위의 같은 원문을 읽는다. 앱을 임의로 재시작하지 않는다.
 명령의 옵션은 `kasaterm-cli --help`, 이동은 `kasaterm-cli machines move --help`에서 확인한다. 명령어 목록 전체를 미리 읽지 않는다.

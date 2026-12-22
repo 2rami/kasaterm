@@ -165,7 +165,7 @@ class _SecretAsk {
     try {
       final v = jsonDecode(text);
       if (v is! Map || v['v'] != 1) return null;
-      // 키체인(2026-10-19~)과, 아직 그 판으로 안 올린 맥이 보내는 1Password 둘 다. 참조 꼴은 종류와 짝이다.
+      // 키체인(2026-10-19~)과, 아직 그 버전으로 안 올린 맥이 보내는 1Password 둘 다. 참조 꼴은 종류와 짝이다.
       final prefix = switch (v['kind']) {
         'keychain.read' => 'keychain://',
         'op.read' => 'op://',
@@ -218,7 +218,7 @@ class ApprovalCenter extends ChangeNotifier {
       _items.values.where((a) => a.pending).toList()..sort((a, b) => a.created.compareTo(b.created));
   Approval? byId(String id) => _items[id];
 
-  /// [a] 가 그 기계([machine], `~<id>` 또는 옛 판의 표시 이름)의 칸 [pane] 에서 나온 요청인가.
+  /// [a] 가 그 기계([machine], `~<id>` 또는 이전 버전의 표시 이름)의 칸 [pane] 에서 나온 요청인가.
   bool fromPane(Approval a, {required String pane, required String? machine}) {
     if (machine == null || machine.isEmpty || a.pane != pane) return false;
     return _routes[a.device] == machine || a.machine == machine;
@@ -275,7 +275,7 @@ class ApprovalCenter extends ChangeNotifier {
           await _learnRoutes(api, json);
           if (gen != _gen) return;
           _apply(json, announce: true);
-          // 관문이 붙들지 않고 바로 답하면(다른 계정의 변화로 판이 넘어갔을 때) 잠깐 쉰다 — 헛도는 고리를 막는다.
+          // 관문이 붙들지 않고 바로 답하면(다른 계정의 변화로 버전이 넘어갔을 때) 잠깐 쉰다 — 헛도는 고리를 막는다.
           if (!first && DateTime.now().difference(asked) < _minRound) {
             await Future<void>.delayed(_minRound);
           }

@@ -2,7 +2,7 @@
 //!
 //! 절차와 명령은 `docs/app-restart.md` 가 정본이다. 여기서 지키는 것:
 //! - **대상은 명부의 안정 `machine_id`** 로만 고른다. 호스트·명령을 받지 않는다.
-//! - **재시작과 업그레이드를 가른다.** 종료 때 자기설치가 움직일 판(`install_pending`)이면 계획에
+//! - **재시작과 업그레이드를 가른다.** 종료 때 자기설치가 움직일 버전(`install_pending`)이면 계획에
 //!   드러내고 거부한다 — 재시작 한 번에 모르는 빌드가 깔리면 안 된다.
 //! - **확인 못 하면 거부한다.** 바쁜 학생·승인/질문 대기·미저장 편집기·굽는 중·진행 중인 작업이
 //!   있거나 사실이 오래됐으면 실행하지 않는다. 강제 종료는 어디에도 없다.
@@ -21,7 +21,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 
 pub const SCHEMA: &str = "kasaterm-restart/1";
-/// 이 판이 아는 재시작 계약. 대상 앱이 이보다 낮으면 그 앱엔 재시작 창구가 없다.
+/// 이 버전이 아는 재시작 계약. 대상 앱이 이보다 낮으면 그 앱엔 재시작 창구가 없다.
 pub const CAPABILITY: u32 = 1;
 /// 사실이 이보다 오래되면 계획에 쓰지 않는다 — 그 사이 학생이 일을 시작했을 수 있다.
 pub const FACTS_TTL_MS: u64 = 30_000;
@@ -78,7 +78,7 @@ pub struct Facts {
     pub pet_alive: Option<bool>,
     pub active_job: Option<String>,
     pub observed_at_ms: u64,
-    /// 앱 업데이트 창구 판(`app_update::CAPABILITY`). 0 이면 이 앱엔 받기·설치 창구가 없다.
+    /// 앱 업데이트 창구 버전(`app_update::CAPABILITY`). 0 이면 이 앱엔 받기·설치 창구가 없다.
     pub update_capability: u32,
     /// 이 기기의 설치 실행 스위치(`app_update::install_enabled`). 꺼져 있으면 받기조차 하지 않는다.
     pub update_enabled: bool,
@@ -119,7 +119,7 @@ impl Refusal {
             Self::Unreachable { reason } => format!("기기에 닿지 못했다 · {reason}"),
             Self::IdentityMismatch { asked, got } => format!("물은 기기({asked})가 아닌 기기({got})가 답했다"),
             Self::UnsupportedOs { os } => format!("지원하지 않는 OS({os}) — 지금은 macOS·Windows 만"),
-            Self::CapabilityMissing { have, need } => format!("이 기기 앱엔 재시작 창구가 없다(판 {have} < {need}) — 새 판 설치 뒤 한 번은 사람이 재시작"),
+            Self::CapabilityMissing { have, need } => format!("이 기기 앱엔 재시작 창구가 없다(버전 {have} < {need}) — 새 버전 설치 뒤 한 번은 사람이 재시작"),
             Self::NotInstalledApp { running } => format!("설치본으로 도는 앱이 아니다({running}) — 개발 실행은 재시작하지 않는다"),
             Self::BusyStudents { panes } => format!(
                 "일하는 중이거나 사람 답을 기다리는 캐릭터 {}명: {}",
@@ -841,7 +841,7 @@ ev 'launched' "pid $new"
 /// 명령(explorer.exe 앱)이라 새 앱이 explorer 의 env 를 물려받는다. explorer 가 없는 세션(셸을 바꾼 PC)에서 explorer.exe 를
 /// 부르면 그것이 사용자 셸(작업표시줄)로 서 버리므로 앱을 직접 띄우는데, 그때 도우미의 좁힌 env 를 물려주면 안 된다.
 /// 레지스트리의 시스템·사용자 env 만 다시 세우면 로그인 때 윈도우가 붙이는 값(`COMPUTERNAME`·`ProgramFiles(x86)`·
-/// `PUBLIC`·휘발 사용자 값)이 빠져, 앱이 다른 기기 판에 「이 기계」로 뜨고 칸 안 MSVC 빌드가 도구를 못 찾았다
+/// `PUBLIC`·휘발 사용자 값)이 빠져, 앱이 다른 기기 보드에 「이 기계」로 뜨고 칸 안 MSVC 빌드가 도구를 못 찾았다
 /// (2026-12-22 집 PC). 그래서 `CreateEnvironmentBlock`(물려받기 없음)으로 로그인 env 를 통째로 받고, 그 API 를 못 부르는
 /// PowerShell(제한 언어 모드)에서만 레지스트리 값에 컴퓨터 이름을 더한다.
 pub fn ps_launch_fn(app_exe: &str, launch: &[String]) -> String {

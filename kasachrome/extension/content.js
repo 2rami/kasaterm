@@ -233,7 +233,7 @@ if (!window.__ccInjected) {
     if (!document.documentElement) return null
     let host = document.getElementById('__cc_overlay')
     // 확장을 리로드·업데이트하면 isolated world 는 새로 뜨지만 페이지에 붙여둔 이 DOM 은 남는다.
-    // 마크업이 갈린 채 재사용하면 새 코드가 없는 요소를 찾다 죽으므로, 판이 다르면 통째로 새로 만든다.
+    // 마크업이 갈린 채 재사용하면 새 코드가 없는 요소를 찾다 죽으므로, 버전이 다르면 통째로 새로 만든다.
     if (host && (!host.shadowRoot || host.dataset.v !== OVERLAY_V)) {
       host.remove()
       host = null
@@ -443,7 +443,7 @@ if (!window.__ccInjected) {
       <div class="frame"></div>
       <div class="chip"><span class="avas"></span><span class="lines"><span class="label"></span><span class="doing"></span></span></div>
       <div class="cursor"><img alt=""></div>`
-    /* brand-skip — 러너 다섯 칸. 마크업이 아니라 여기서 만드는 이유는 배포판에서 이 블록만
+    /* brand-skip — 러너 다섯 칸. 마크업이 아니라 여기서 만드는 이유는 배포 버전에서 이 블록만
        들어내면 쓰이지 않는 빈 요소도 함께 사라지기 때문이다. */
     const fr = root.querySelector('.frame')
     for (let i = 0; i < 5; i++) fr.appendChild(document.createElement('i'))

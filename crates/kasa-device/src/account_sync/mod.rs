@@ -299,7 +299,7 @@ pub async fn synchronize(
         Some(value) => { expected.settings.insert(app_icon::KEY.into(), value.clone()); }
         None => { expected.settings.remove(app_icon::KEY); }
     }
-    // 옛 판이 받아 둔 자기 자신 항목도 여기서 빠져 `merge_files` 가 계정이 들여온 그 줄을 걷는다.
+    // 이전 버전이 받아 둔 자기 자신 항목도 여기서 빠져 `merge_files` 가 계정이 들여온 그 줄을 걷는다.
     expected.machines.retain(|id, entry| !local::is_own_machine(id, Some(entry), own));
     // An intent the relay has not answered stays local; anything else follows the relay, even when the relay went
     // A→B→A and left the previous value unchanged.
@@ -516,7 +516,7 @@ mod tests {
         let lists_own = |paths: &Paths| local::read_json(&paths.machines, json!([])).unwrap().as_array().unwrap().iter()
             .any(|entry| entry["machine_id"] == own);
         sync(writer.clone()).await.unwrap();
-        // 고치기 전 판: 자기 자신 항목을 받아 「끊김」으로 세운다.
+        // 고치기 전 버전: 자기 자신 항목을 받아 「끊김」으로 세운다.
         sync(subject.clone()).await.unwrap();
         assert!(lists_own(&subject));
         subject.own_machine = Some(own.into());

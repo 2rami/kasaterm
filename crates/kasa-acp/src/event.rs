@@ -2,7 +2,7 @@
 //!
 //! 어댑터마다 같은 사실을 다른 자리에 싣는다. 도구 출력은 codex 가 `_meta.terminal_output_delta`
 //! 에 조각으로, claude 가 `rawOutput` 에 통째로 보낸다. 그 차이는 여기서만 흡수하고, 모르는
-//! 갱신은 `Event::Other` 로 원문째 넘겨 새 판의 어댑터가 와도 연결이 끊기지 않게 한다.
+//! 갱신은 `Event::Other` 로 원문째 넘겨 새 버전의 어댑터가 와도 연결이 끊기지 않게 한다.
 
 use serde_json::Value;
 

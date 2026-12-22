@@ -485,7 +485,7 @@ impl App {
         Some((id, dir))
     }
 
-    /// 같은 codex 판. `login` 은 shim 이 **순정으로 통과**시키는 관리 서브커맨드라(우리
+    /// 같은 codex 버전. `login` 은 shim 이 **순정으로 통과**시키는 관리 서브커맨드라(우리
     /// 홈을 씌우면 엉뚱한 자리를 본다), 여기서 준 CODEX_HOME 이 그대로 진짜 codex 에 닿아
     /// 이 슬롯에 auth.json 을 쓴다.
     fn add_codex_account(&mut self) {
@@ -1813,13 +1813,13 @@ impl App {
                                 target = crate::shell_quote_path(&target),
                             );
                             self.send_bytes_to_surface(Some(&pane), command.as_bytes());
-                            self.set_toast(format!("{label} 새 판 작업을 옆 pane에서 시작했어요"));
+                            self.set_toast(format!("{label} 새 버전 작업을 옆 pane에서 시작했어요"));
                         }
                     }
                     (None, _) => self.set_toast(format!(
                         "{label}의 대상이나 빌드 상태가 바뀌었어요 — 목록을 다시 확인해 주세요"
                     )),
-                    (_, None) => self.set_toast("이 판의 빌드 폴더를 찾지 못했어요".to_string()),
+                    (_, None) => self.set_toast("이 버전의 빌드 폴더를 찾지 못했어요".to_string()),
                 }
             }
             SettingsAction::RemoveClaudeAccount(id) => {
@@ -1849,7 +1849,7 @@ impl App {
             SettingsAction::AdoptSharedAccount(provider, key) => self.adopt_shared_account(provider, &key),
             SettingsAction::RemoveCodexAccount(id) => {
                 self.set_codex_accounts.retain(|a| a.id != id);
-                // claude 판과 같은 이유 — 사라진 슬롯을 가리키면 codex 가 아무도
+                // claude 버전과 같은 이유 — 사라진 슬롯을 가리키면 codex 가 아무도
                 // 로그인 못 하는 자리를 본다. auth.json 은 남긴다(재로그인 말고는
                 // 복구가 없고, 남겨 둬도 해가 없다).
                 if self.set_codex_account == id {
@@ -2938,7 +2938,7 @@ impl App {
                         .map(|(i, a)| (a.id.clone(), a.label.clone(), Some(i))),
                 )
                 .map(|(id, label, idx)| {
-                    // claude 판과 달리 "확인 중" 이 없다 — 신원이 파일 하나에 들어 있어
+                    // claude 버전과 달리 "확인 중" 이 없다 — 신원이 파일 하나에 들어 있어
                     // 즉시 읽힌다. 값이 없으면 정말로 로그인 안 한 슬롯이다.
                     let ident = codex_identity(&id);
                     let logged_in = codex_logged_in(&id);
@@ -5435,7 +5435,7 @@ fn open_kasa_browser_secret(url: &str) -> bool {
 
 #[cfg(target_os = "macos")]
 /// 설치 스크립트가 까는 자리 하나만 본다. 이름으로 부르면 Launch Services 가 같은 번들 ID 의
-/// 다른 사본(업데이트가 남긴 `.previous` 같은 옛 판)을 고를 수 있고, 옛 판은 `--secret-open` 을
+/// 다른 사본(업데이트가 남긴 `.previous` 같은 이전 버전)을 고를 수 있고, 이전 버전은 `--secret-open` 을
 /// 몰라 켜지기만 한다.
 fn kasa_browser_app() -> Option<std::path::PathBuf> {
     let app = std::path::PathBuf::from(std::env::var_os("HOME")?).join("Applications/Kasa Browser OSR.app");
@@ -5682,7 +5682,7 @@ pub(crate) fn auth_probe(id: &str) -> Option<AuthProbe> {
     stale
 }
 
-/// 다른 기계에 새 판을 보낼 때 쓸 작업 루트. 설치 앱은 빌드 때 남긴 표가 정본이고,
+/// 다른 기계에 새 버전을 보낼 때 쓸 작업 루트. 설치 앱은 빌드 때 남긴 표가 정본이고,
 /// 개발 실행은 Cargo manifest의 모노레포 루트로 떨어진다.
 fn kasaterm_build_root() -> Option<std::path::PathBuf> {
     let installed = kasa_socket::home_dir()?
@@ -5883,7 +5883,7 @@ fn remember_account_sync_identity(id: &str, identity: Option<crate::session::Acc
 
 /// codex 슬롯이 실제로 어느 ChatGPT 계정인지. 빈 id = 기본 로그인(`~/.codex`).
 ///
-/// claude 판(`auth_probe`)이 HTTP 를 도는 것과 달리 **파일 하나면 끝난다** — `auth.json`
+/// claude 버전(`auth_probe`)이 HTTP 를 도는 것과 달리 **파일 하나면 끝난다** — `auth.json`
 /// 의 id_token 은 JWT 고 payload 에 이메일이 평문으로 들어 있다. 그래서 "확인 중" 같은
 /// 중간 상태가 없고, 값이 없으면 정말로 로그인이 안 된 슬롯이다.
 ///

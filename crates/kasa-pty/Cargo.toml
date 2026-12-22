@@ -30,10 +30,10 @@ unicode-normalization.workspace = true
 memchr = "2"
 # `wait --text` 가 칸 출력에서 찾는 정규식(events.rs).
 regex.workspace = true
-# 인라인 그림 머리말에서 픽셀 수만 읽는다(픽셀 합계 한도). 앱과 같은 판·같은
+# 인라인 그림 머리말에서 픽셀 수만 읽는다(픽셀 합계 한도). 앱과 같은 버전·같은
 # 형식 집합이라 GUI 가 디코드할 수 있는 그림만 셈에 든다.
 image.workspace = true
-# kitty 그림 프로토콜의 `o=z`(zlib) 본문 풀기. png 가 이미 끌어오는 판이다.
+# kitty 그림 프로토콜의 `o=z`(zlib) 본문 풀기. png 가 이미 끌어오는 버전이다.
 miniz_oxide.workspace = true
 # OSC 7577 재시작 보고 — 칸마다 새 토큰(uuid 의 OS 난수)과 보고의 mac(sha256), argv 의 base64.
 uuid.workspace = true

@@ -92,18 +92,18 @@ class Publisher:
                 or not re.fullmatch(r"[0-9a-f]{40}", commit or "")):
             raise Refused("게시 태그·채널·검증 커밋이 올바르지 않다")
         if promote and channel != "preview":
-            raise Refused("정식 승격은 preview 판에만 있다 — 안정판 태그는 그대로 안정판 피드를 낸다")
+            raise Refused("정식 승격은 preview 버전에만 있다 — 안정 버전 태그는 그대로 안정 버전 피드를 낸다")
         self.promote = promote
         platforms = [candidate.platform for candidate in self.candidates]
-        # 안정판은 두 피드를 한 커밋으로 함께 바꾼다. preview 의 Windows 는 mac 게시 뒤 따로 도는 실행이 혼자 낸다.
-        # 이미 나간 preview 판을 손으로 승격할 때만 두 플랫폼을 한 번에 싣는다.
+        # 안정 버전은 두 피드를 한 커밋으로 함께 바꾼다. preview 의 Windows 는 mac 게시 뒤 따로 도는 실행이 혼자 낸다.
+        # 이미 나간 preview 버전을 손으로 승격할 때만 두 플랫폼을 한 번에 싣는다.
         allowed = (["macos"], ["macos", "windows"]) if channel == "stable" else (
             (["macos"], ["windows"], ["macos", "windows"]) if promote else (["macos"], ["windows"]))
         if platforms not in allowed:
-            raise Refused("게시할 피드 묶음이 올바르지 않다 — 안정판은 macos 또는 macos+windows, preview 는 macos 나 windows 하나씩")
+            raise Refused("게시할 피드 묶음이 올바르지 않다 — 안정 버전은 macos 또는 macos+windows, preview 는 macos 나 windows 하나씩")
         stable = {FEED_PATHS[("stable", platform)] for platform in ("macos", "windows")}
         if channel == "preview" and any(candidate.destination(channel) in stable for candidate in self.candidates):
-            raise Refused("preview 가 안정판 피드를 바꿀 수 없다")
+            raise Refused("preview 가 안정 버전 피드를 바꿀 수 없다")
         self.runner = Runner("local")
         tool = {"path": openssl} if openssl else deps.find_openssl(self.runner)
         if not tool.get("path"):
@@ -113,7 +113,7 @@ class Publisher:
 
     @property
     def channels(self):
-        # 승격은 preview 와 같은 산출물·같은 서명 항목을 안정판 피드에도 같은 커밋으로 싣는다(2026-12-17 결정).
+        # 승격은 preview 와 같은 산출물·같은 서명 항목을 안정 버전 피드에도 같은 커밋으로 싣는다(2026-12-17 결정).
         return ("preview", "stable") if self.promote else (self.channel,)
 
     def git(self, *args, data=None, extra=None, check=True):
@@ -172,7 +172,7 @@ class Publisher:
         if not public:
             raise Refused("검증한 태그의 Sparkle 공개키가 없다")
         release = self.release_view()
-        # 승격하는 판은 CI 검증 동안 prerelease 였다가 게시 뒤 정식이 된다 — 다시 돌린 실행은 어느 쪽이든 본다.
+        # 승격하는 버전은 CI 검증 동안 prerelease 였다가 게시 뒤 정식이 된다 — 다시 돌린 실행은 어느 쪽이든 본다.
         prerelease = (False, True) if self.promote else (self.channel == "preview",)
         if (not isinstance(release, dict) or release.get("isDraft") is not False
                 or release.get("isPrerelease") not in prerelease
@@ -213,7 +213,7 @@ class Publisher:
             published_raw = candidate.raw
             if previous and version_tuple(previous["version"]) >= version_tuple(value["version"]):
                 if previous != value:
-                    raise Refused(f"{relative}의 더 새 판이나 같은 판의 다른 파일을 덮을 수 없다")
+                    raise Refused(f"{relative}의 더 새 버전이나 같은 버전의 다른 파일을 덮을 수 없다")
                 published_raw = previous_raw
             else:
                 replacements.append((relative, candidate.raw))
@@ -391,7 +391,7 @@ class Publisher:
 
     def promote_release(self):
         """피드가 정식으로 나간 뒤 릴리스도 정식으로 — prerelease 를 떼고, 더 새 정식이 없을 때만 Latest 로 올린다.
-        늦게 끝난 Windows 덤·다시 돌린 실행이 더 새 판의 Latest 를 빼앗지 않는다."""
+        늦게 끝난 Windows 덤·다시 돌린 실행이 더 새 버전의 Latest 를 빼앗지 않는다."""
         release = self.release_view()
         if not isinstance(release, dict) or release.get("isDraft") is not False:
             raise Refused("공개 릴리스가 아니라 정식으로 올리지 않는다")
@@ -408,7 +408,7 @@ class Publisher:
 
 
 def published_preview(repo, tag, scratch, remote="origin"):
-    """이미 나간 preview 판을 다시 굽지 않고 정식으로 — main 의 preview 피드가 이 태그를 가리키는 플랫폼마다 그 항목 원문과
+    """이미 나간 preview 버전을 다시 굽지 않고 정식으로 — main 의 preview 피드가 이 태그를 가리키는 플랫폼마다 그 항목 원문과
     릴리스 산출물을 후보로 삼는다. 검증은 Publisher 가 산출물 해시·크기·EdDSA 로 다시 한다."""
     def git(*args):
         result = subprocess.run(["git", "-c", "core.hooksPath=/dev/null", "-C", str(repo), *args], capture_output=True,
@@ -436,7 +436,7 @@ def published_preview(repo, tag, scratch, remote="origin"):
             raise Refused(f"{name} 를 받지 못했다")
         candidates.append(Candidate(platform, raw, asset.resolve(), sha256_file(asset)))
     if not candidates:
-        raise Refused(f"main 의 preview 피드가 {tag} 를 가리키지 않는다 — 나간 preview 판만 정식으로 올린다")
+        raise Refused(f"main 의 preview 피드가 {tag} 를 가리키지 않는다 — 나간 preview 버전만 정식으로 올린다")
     return commit, candidates
 
 
@@ -455,7 +455,7 @@ def main(argv=None):
     parser.add_argument("--attempts", type=int, default=5)
     parser.add_argument("--deploy-pages", action="store_true")
     parser.add_argument("--sign-manifest", action="store_true")
-    parser.add_argument("--promote", action="store_true", help="같은 산출물을 안정판 피드에도 싣고 릴리스를 정식으로")
+    parser.add_argument("--promote", action="store_true", help="같은 산출물을 안정 버전 피드에도 싣고 릴리스를 정식으로")
     parser.add_argument("--from-preview", action="store_true",
                         help="굽지 않고 main 의 preview 피드가 가리키는 이 태그의 산출물로 후보를 만든다(--promote 와 함께)")
     args = parser.parse_args(argv)

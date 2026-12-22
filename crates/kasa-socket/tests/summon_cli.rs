@@ -229,7 +229,7 @@ fn failed_room_naming_leaves_a_recoverable_blank_without_booting_an_agent() {
     assert_eq!(acts[1]["op"], "rename_room");
 }
 
-/// 받는 기기가 act `launch` 를 모르면(옛 맥 판) 예전 POSIX 줄을 그대로 친다.
+/// 받는 기기가 act `launch` 를 모르면(옛 맥 버전) 예전 POSIX 줄을 그대로 친다.
 #[test]
 fn an_old_receiver_gets_the_old_posix_boot_line() {
     let rig = Rig::with(true, false);

@@ -216,7 +216,7 @@ fn room_key(machine: &str, window: Option<u64>, room: &str) -> String {
 }
 
 /// 다른 기기 칸(바깥 칸과 그 탭) 숨김 열쇠. 원본이 싣는 surface_key 로 짓는다 — 칸 번호는 그 기기가 다시
-/// 켜지면 남의 칸이 받는다. 열쇠를 안 싣는 옛 판만 번호로 물러선다.
+/// 켜지면 남의 칸이 받는다. 열쇠를 안 싣는 이전 버전만 번호로 물러선다.
 fn cell_key(machine: &str, row: &state::MachinesColRow) -> String {
     match row.surface_key.as_deref() {
         Some(key) => format!("{}:{machine}surface:{key}", machine.len()),
@@ -253,8 +253,8 @@ fn rows(machine: &state::MachinesColMachine) -> Vec<&state::MachinesColRow> {
 }
 
 /// 기기의 줄을 방으로 묶는다 — 정본은 원본 기기의 방 번호(`window`)다. 이름으로 묶으면
-/// 옛 판 기기가 pane 마다 폴더 꼬리로 이름을 달아 한 방이 셋으로 갈라진다. 번호가 없는
-/// 줄(옛 판·닫힘)만 이름으로 묶는다. 방 이름은 그 방 첫 줄의 것.
+/// 이전 버전 기기가 pane 마다 폴더 꼬리로 이름을 달아 한 방이 셋으로 갈라진다. 번호가 없는
+/// 줄(이전 버전·닫힘)만 이름으로 묶는다. 방 이름은 그 방 첫 줄의 것.
 pub(crate) fn rooms(machine: &state::MachinesColMachine) -> Vec<(String, Vec<&state::MachinesColRow>)> {
     let mut out: Vec<(Option<u64>, String, Vec<&state::MachinesColRow>)> = Vec::new();
     for row in rows(machine) {
@@ -327,7 +327,7 @@ fn room_body(glide: &crate::motion::Glide, cards: &room_cards::RoomCards, key: &
     glide.scalar(&format!("nav:{key}"), if collapsed { 0.0 } else { map + tail }).round()
 }
 
-/// 배치도 칸 — 원본 기기가 준 칸(0..1)을 상자에 얹는다. 옛 판 기기라 칸이 없으면
+/// 배치도 칸 — 원본 기기가 준 칸(0..1)을 상자에 얹는다. 이전 버전 기기라 칸이 없으면
 /// 가로로 고르게 나눈다. 1px 씩 깎아 칸 사이 틈을 낸다(본기기 배치도와 같은 규칙).
 fn cell_rects(list: &[&state::MachinesColRow], ma: Rect) -> Vec<Rect> {
     let n = list.len().max(1) as f32;
@@ -1921,7 +1921,7 @@ impl App {
                     let name = room_title(&menu.room).0.to_string();
                     self.begin_remote_room_rename(&menu.label, window, &menu.key, &name);
                 }
-                None => self.set_toast("옛 판 기기의 방은 이름을 바꿀 수 없어요".to_string()),
+                None => self.set_toast("이전 버전 기기의 방은 이름을 바꿀 수 없어요".to_string()),
             },
             Some(RoomMenuAction::Close) => self.confirm_or_close_remote_room(&menu.label, menu.window, &menu.room),
             Some(RoomMenuAction::Hide) => self.hide_sidebar_room(RoomId::Remote(menu.key)),

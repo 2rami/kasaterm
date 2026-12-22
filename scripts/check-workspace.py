@@ -219,12 +219,12 @@ def check_manifests(meta):
             if spike:
                 continue
             if dep in ws_deps and not inherited:
-                errors.append(f"{where}: [workspace.dependencies] 에 있는 판을 따로 적었다 — `workspace = true` 로")
+                errors.append(f"{where}: [workspace.dependencies] 에 있는 버전을 따로 적었다 — `workspace = true` 로")
             if real not in packages and not inherited:
                 declared.setdefault(real, set()).add(name)
     for dep, owners in sorted(declared.items()):
         if len(owners) > 1:
-            errors.append(f"{dep}: 제품 크레이트 {', '.join(sorted(owners))} 가 판을 따로 적었다 — [workspace.dependencies] 로 모아라")
+            errors.append(f"{dep}: 제품 크레이트 {', '.join(sorted(owners))} 가 버전을 따로 적었다 — [workspace.dependencies] 로 모아라")
     for dep in sorted(set(ws_deps) - used):
         errors.append(f"[workspace.dependencies] {dep}: 아무 크레이트도 받지 않는다")
     return errors

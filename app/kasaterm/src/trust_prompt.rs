@@ -7,7 +7,7 @@
 //!
 //! claude 2.1.286 의 선택지는 「No, exit」가 먼저이고 처음 초점도 거기다 — Enter 만 치면 claude 가
 //! 꺼진다. 그래서 초점이 「Yes, I trust this folder」에 있을 때만 Enter 를 보내고, No 에 있으면
-//! 아래 화살표를 **한 번** 보내 다음 화면에서 초점이 옮겨졌는지 다시 확인한다. 옛 판의
+//! 아래 화살표를 **한 번** 보내 다음 화면에서 초점이 옮겨졌는지 다시 확인한다. 이전 버전의
 //! 「❯ 1. Yes, I trust this folder」(Yes 가 먼저)도 같은 판정으로 바로 Enter 다.
 //!
 //! 입력 보호는 tell 과 같다: claude 가 아닌 pane(셸)·닫힌 입력·한글 조합 중·사람이 방금 친
@@ -41,7 +41,7 @@ pub(crate) struct TrustScreen {
     pub(crate) focus: Focus,
 }
 
-/// 선택 표시(❯)와 옛 판의 번호(`1. `)를 뗀 선택지 글.
+/// 선택 표시(❯)와 이전 버전의 번호(`1. `)를 뗀 선택지 글.
 fn option_label(line: &str) -> (bool, &str) {
     let (marked, rest) = match line.strip_prefix(['❯', '>', '›']) {
         Some(rest) => (true, rest.trim_start()),

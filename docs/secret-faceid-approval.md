@@ -36,7 +36,7 @@
   계정을 안 주면 그 서비스의 첫 항목이다. `security add-generic-password -s 서비스 -a 계정 -w` 로 넣은 것이 그대로 읽힌다.
 - **처음 꺼내는 항목은 그 맥에 키체인 접근 허용 창이 뜬다**(항목을 만든 앱이 kasaterm 이 아니면). 사람이 맥 앞에서
   「항상 허용」을 눌러야 다음부터 창 없이 나온다. 폰 승인과 별개다 — 폰에서 허락해도 맥 창이 거절되면 `keychain_denied`.
-  「항상 허용」은 앱 서명에 묶이므로 같은 서명의 업데이트 판은 다시 묻지 않는다.
+  「항상 허용」은 앱 서명에 묶이므로 같은 서명의 업데이트 버전은 다시 묻지 않는다.
 - 값은 글자(UTF-8)만 넘긴다. 아니면 `not_text`.
 
 ### Windows — 자격 증명 관리자
@@ -77,7 +77,7 @@
 폰 열쇠 믿음은 키체인 서비스 `kasaterm.1password`(계정 `trusted-keys`·`refused-keys`)에 그대로 둔다 — 이름을 바꾸면 연결해 둔
 폰을 다시 믿어야 한다. 소켓 방법 `op.secret`·CLI 별칭 `op`·모듈 `op_approval` 도 옛 이름이다.
 
-관문과 폰은 한동안 옛 맥이 보내는 `kind:"op.read"`·`op://` 도전값도 받는다(종류와 참조 꼴이 짝이어야 한다). 모든 맥이 키체인 판으로
+관문과 폰은 한동안 옛 맥이 보내는 `kind:"op.read"`·`op://` 도전값도 받는다(종류와 참조 꼴이 짝이어야 한다). 모든 맥이 키체인 버전으로
 오르면 그 갈래를 걷는다.
 
 ## CLI
@@ -173,7 +173,7 @@ KASATERM_OP_AUTOTRUST_MS=5000 KASATERM_OP_AUTOTRUST_SHOT=/tmp/<리그>/trust.png
 를 준다. 설정 화면만 볼 때는 `KASATERM_AUTOSETTINGS=accounts KASATERM_AUTOSETTINGS_ACTION=device-op`(믿는 폰·새 열쇠) 또는
 `device-op-empty`(처음 연결 전) 로 띄운다. 학생 요청은 리그 칸 안에서 `kasaterm-cli secret read …` 로 낸다(칸 밖 프로세스는
 `not_in_pane`). 가상 아이폰은 Secure Enclave 가 없어 시뮬레이터 전용 시험 키(접근 제어 없음)를 만들고 서명 전에 Face ID 를 따로
-묻는다 — Features → Face ID → Matching Face 로 흉내 낸다. 이 갈래는 `#if targetEnvironment(simulator)` 라 실기 판에는 안 들어간다.
+묻는다 — Features → Face ID → Matching Face 로 흉내 낸다. 이 갈래는 `#if targetEnvironment(simulator)` 라 실기 버전에는 안 들어간다.
 
 ## 운영에 올릴 때
 

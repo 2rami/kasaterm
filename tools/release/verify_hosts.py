@@ -215,7 +215,7 @@ def choose(runner, hosts, fixed=None):
 
 
 def toolchain(runner, cargo):
-    """controller 의 rust 판 — 원격도 같은 판으로 시험해야 판정이 같다."""
+    """controller 의 rust 버전 — 원격도 같은 버전으로 시험해야 판정이 같다."""
     r = runner.run([str(Path(cargo).with_name("rustc")), "-V"], timeout=30)
     m = re.match(r"rustc (\d+\.\d+\.\d+)", r.out or "")
     return m.group(1) if r.ok and m else None
@@ -256,7 +256,7 @@ def place(runner, workdir, plan, cargo, packages, hosts=None, fixed=None, clock=
     if not host:
         return {"jobs": choice["jobs"], "choice": choice}
     if not version:
-        return _local(runner, fixed, "controller 의 rust 판을 못 읽었다")
+        return _local(runner, fixed, "controller 의 rust 버전을 못 읽었다")
     started = runner.run([*SSH, host, remote_command(START, plan["plan_id"], plan["commit"], str(choice["jobs"]), version,
                                                      *[a for p in packages for a in ("-p", p)])], timeout=60)
     if not started.ok or parse(started.out).get("state") not in ("started", "running"):

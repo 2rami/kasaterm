@@ -155,7 +155,7 @@ void main() {
       }
     });
 
-    test('이 판이 모르는 종류는 파일 카드로 받는다', () {
+    test('이 버전이 모르는 종류는 파일 카드로 받는다', () {
       final ok = _fixtures[_video]!.info;
       final pdf = InlineMedia.fromJson({
         ...ok,
@@ -259,7 +259,7 @@ void main() {
     });
     tearDown(() => dir.deleteSync(recursive: true));
 
-    test('전 판이 받아 둔 완성본은 크기가 맞을 때만 다시 쓴다', () async {
+    test('이전 버전이 받아 둔 완성본은 크기가 맞을 때만 다시 쓴다', () async {
       final media = _info(_video);
       final file = File('${dir.path}/${media.sha256}.mp4');
       expect(await store.finished(media), isNull);
@@ -928,7 +928,7 @@ void main() {
       expect(links.single.closed, isTrue, reason: '닫으면 받던 요청이 끊긴다');
       expect(find.text('0:03 · 51KB'), findsOneWidget);
 
-      // 전 판이 받아 둔 완성본이 있으면 창구 없이 그 파일로.
+      // 이전 버전이 받아 둔 완성본이 있으면 창구 없이 그 파일로.
       final sha = _info(_video).sha256;
       store.done[sha] = _fixtures[_video]!.bytes;
       platform.calls.clear();

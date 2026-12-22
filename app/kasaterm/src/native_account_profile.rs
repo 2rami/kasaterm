@@ -30,7 +30,7 @@ pub(crate) enum Act {
     SendRecoveryEmail,
 }
 
-/// 원으로 잘라 둔 프사 RGBA. `key` 는 관문이 준 사진의 판(올린 그림 판·공급자 주소)이다.
+/// 원으로 잘라 둔 프사 RGBA. `key` 는 관문이 준 사진의 버전(올린 그림 버전·공급자 주소)이다.
 #[derive(Clone)]
 pub(crate) struct Face {
     key: String,

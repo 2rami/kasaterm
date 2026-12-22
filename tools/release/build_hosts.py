@@ -1,11 +1,11 @@
-"""굽기 자리 — 공증에 낼 판의 Rust 바이너리를 ssh 로 닿는 맥(맥북)에서 굽고, 번들·서명·공증은 controller(미니)가 한다.
+"""굽기 자리 — 공증에 낼 버전의 Rust 바이너리를 ssh 로 닿는 맥(맥북)에서 굽고, 번들·서명·공증은 controller(미니)가 한다.
 
 미니는 계획마다 일꾼 하나로 release 를 구워 굽기만 40분을 넘겼다(2026-12-10 0.2.312, 「빌드 하루종일 걸려? 맥북이나 여기서 해」).
 원격은 그 기기 전용 사본(`~/.local/share/kasaterm-build`)과 이어 쓰는 target 에서 바뀐 크레이트만 다시 굽는다. 자리 고르기는
 검사(verify_hosts)와 같다 — controller 보다 일꾼을 더 낼 수 있는 원격만, 사람의 맥북은 전원에 꽂혀 있고 디스크가 넉넉할 때만.
 
 바이너리는 버전 커밋 그대로여야 한다. 버전 커밋은 controller 의 격리 워크트리에만 있으므로 git bundle 로 보내고, 레포가 무시하는
-Cargo.lock 도 controller 의 것을 보내 `--locked` 로 같은 의존성 판을 굽는다. 원격은 HEAD 가 그 버전 커밋이고 트리가 깨끗할 때만
+Cargo.lock 도 controller 의 것을 보내 `--locked` 로 같은 의존성 버전을 굽는다. 원격은 HEAD 가 그 버전 커밋이고 트리가 깨끗할 때만
 굽고 바이너리 sha256 을 적는다. controller 는 받아 온 바이너리를 그 목록과 맞춘 뒤 build-app.sh 에 `KASATERM_PREBUILT_BINDIR` 로
 넘긴다. 원격이 닿지 않거나 준비·굽기가 실패하면 예전처럼 controller 에서 굽는다 — 굽기 실패는 controller 에서 다시 드러난다.
 """
@@ -193,7 +193,7 @@ def place(runner, workdir, wt, plan, bump, git, cargo, hosts=None, fixed=None, c
         return _fallback(path, bump, "controller 만큼 일꾼을 낼 원격이 없다", choice)
     version = vh.toolchain(runner, cargo)
     if not version:
-        return _fallback(path, bump, "controller 의 rust 판을 못 읽었다", choice)
+        return _fallback(path, bump, "controller 의 rust 버전을 못 읽었다", choice)
     lock = Path(wt) / "Cargo.lock"
     if not lock.is_file():
         return _fallback(path, bump, "controller 의 Cargo.lock 이 없다", choice)

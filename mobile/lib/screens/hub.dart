@@ -77,10 +77,10 @@ class HubScreen extends StatefulWidget {
   /// 보기 설정 저장소. 없으면(테스트) 고른 것이 이 화면에서만 산다.
   final HubPrefs? prefs;
 
-  /// 새 판을 묻지 못했거나(끊김·관리자 아님) 붙들어 주지 않는 옛 관문이면 이만큼 쉬고 다시 묻는다.
+  /// 새 버전을 묻지 못했거나(끊김·관리자 아님) 붙들어 주지 않는 옛 관문이면 이만큼 쉬고 다시 묻는다.
   static const releaseRetry = Duration(seconds: 30);
 
-  /// 새 판 알림을 두는 시간 — 놓쳐도 설정의 판 카드가 같은 판을 늘 보인다.
+  /// 새 버전 알림을 두는 시간 — 놓쳐도 설정의 버전 카드가 같은 버전을 늘 보인다.
   static const releaseOffer = Duration(seconds: 12);
 
   @override
@@ -124,10 +124,10 @@ class _HubScreenState extends State<HubScreen> with HubInteractions implements P
     ]);
   }
 
-  /// 이 실행에서 이미 알린 빌드 — 앱으로 돌아올 때마다 같은 판을 또 알리지 않는다.
+  /// 이 실행에서 이미 알린 빌드 — 앱으로 돌아올 때마다 같은 버전을 또 알리지 않는다.
   String? _offered;
 
-  // 앞에 있는 동안 관문의 「판이 바뀌면 곧바로 답하는」 길에 늘 하나 매달려 있다 — 쓰는 중에 올라온 판도 그 순간 알린다.
+  // 앞에 있는 동안 관문의 「판이 바뀌면 곧바로 답하는」 길에 늘 하나 매달려 있다 — 쓰는 중에 올라온 버전도 그 순간 알린다.
   /// 지금 도는 지켜보기의 번호 — 뒤로 가면 올려 앞 것을 멈춘다.
   int _releaseRun = 0;
   Timer? _releaseNap;
@@ -170,7 +170,7 @@ class _HubScreenState extends State<HubScreen> with HubInteractions implements P
     if (overlay == null) return;
     final notice = ReleaseNotice.show(
       overlay,
-      title: '새 판이 있어요',
+      title: '새 버전이 있어요',
       body: '설치하는 동안 앱이 닫혀요',
       action: '설치',
       badge: ReleaseBadge.fresh,

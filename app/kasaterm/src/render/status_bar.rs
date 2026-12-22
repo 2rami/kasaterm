@@ -107,7 +107,7 @@ pub(super) fn paint(g: &mut gpu::GpuRenderer, chips: Chips<'_>, f: &Frame<'_>) {
             )
         })
         .sum();
-    // 오른쪽 끝에서 왼쪽으로 자라는 자들의 공통 기준선. 판 번호가
+    // 오른쪽 끝에서 왼쪽으로 자라는 자들의 공통 기준선. 버전 번호가
     // 이 끝을 먼저 먹고, 터널 스위치와 나머지 칩이 그 왼쪽으로 선다.
     let right_edge = win_w - 12.0;
     // 칩 사이 간격. 12 로는 아이콘·글자가 서로 붙어 어디까지가 한 칩인지
@@ -136,7 +136,7 @@ pub(super) fn paint(g: &mut gpu::GpuRenderer, chips: Chips<'_>, f: &Frame<'_>) {
         let gap = if compact_tools { 0.0 } else { 3.0_f32 };
         if status_prefs.visible("devices") {
             // 한 칸에 요약만 — 이름은 팝오버가 말한다.
-            // 새 판이 오가는 중이면 점 자리에 설정·카드와 같은 동그라미가 돌거나 찬다.
+            // 새 버전이 오가는 중이면 점 자리에 설정·카드와 같은 동그라미가 돌거나 찬다.
             let update = update_waiting();
             let busy_badge = update.flatten();
             let waiting = update.is_some();
@@ -189,7 +189,7 @@ pub(super) fn paint(g: &mut gpu::GpuRenderer, chips: Chips<'_>, f: &Frame<'_>) {
         // Browser connectivity now has its own chip and status dot.
         let tw = g.measure_chrome_text(&label, fs, false);
         let seg_w = icon + gap + tw + dot;
-        // 판 번호가 이미 오른쪽 끝을 먹었다 — 그 왼쪽에 선다
+        // 버전 번호가 이미 오른쪽 끝을 먹었다 — 그 왼쪽에 선다
         // (2026-09-06 지시: 버전 표시를 맨 오른쪽으로).
         let tunnel_visible = status_prefs.visible("tunnel");
         let tx = if tunnel_visible {
@@ -766,7 +766,7 @@ pub(super) fn paint(g: &mut gpu::GpuRenderer, chips: Chips<'_>, f: &Frame<'_>) {
     });
 }
 
-/// 새 판을 기다리거나 받는 중이면 `Some` — 안의 값은 받는 중일 때 도는·차는 배지. 상태줄 기기 칩과 사이드바 아래 줄이 같이 쓴다.
+/// 새 버전을 기다리거나 받는 중이면 `Some` — 안의 값은 받는 중일 때 도는·차는 배지. 상태줄 기기 칩과 사이드바 아래 줄이 같이 쓴다.
 fn update_waiting() -> Option<Option<crate::update_card::Badge>> {
     use crate::update_card::{Badge, Stage};
     let stage = crate::update_card::current();
@@ -944,7 +944,7 @@ pub(super) fn paint_tray(
                 let links = crate::machinescol::status_links();
                 let offline = links.iter().filter(|link| !link.online()).count();
                 let mismatch = !crate::statusbar_config::mismatched_machines().is_empty();
-                // 받는 중이면 모니터 자리에서 설정·카드와 같은 동그라미가 돈다. 이 기기의 새 판 점은 강조색, 다른 기기 일은 주의색.
+                // 받는 중이면 모니터 자리에서 설정·카드와 같은 동그라미가 돈다. 이 기기의 새 버전 점은 강조색, 다른 기기 일은 주의색.
                 match update.flatten() {
                     Some(badge) => crate::update_card::paint_glyph(g, (ix, iy), isz, badge, ink, std::time::Instant::now()),
                     None => g.queue_icon("monitor", ix, iy, isz, ink),
@@ -955,9 +955,9 @@ pub(super) fn paint_tray(
                     dot(g, theme::attention());
                 }
                 bar.link_rect = Some(r);
-                if update.is_some() { "기기 · 업데이트 — 이 기기에 새 판이 있어요".into() }
+                if update.is_some() { "기기 · 업데이트 — 이 기기에 새 버전이 있어요".into() }
                 else if offline > 0 { format!("기기 · 업데이트 — {}대 중 {offline}대 끊김", links.len()) }
-                else if mismatch { "기기 · 업데이트 — 판이 다른 기기 있음".into() }
+                else if mismatch { "기기 · 업데이트 — 버전이 다른 기기 있음".into() }
                 else if links.is_empty() { "기기 · 업데이트 — 연결된 기기 없음".into() } else { format!("기기 · 업데이트 — {}대 연결", links.len()) }
             }
         };

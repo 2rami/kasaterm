@@ -54,7 +54,7 @@ void main() {
       }
     }
     expect(find.text('Google·아이디 로그인 · 일 권한'), findsOneWidget, reason: '계정 줄은 이어진 로그인 방법을 요약');
-    expect(find.byKey(const Key('release-banner')), findsNothing, reason: '새 판이 없으면 판 카드는 「앱 일반」 안에만');
+    expect(find.byKey(const Key('release-banner')), findsNothing, reason: '새 버전이 없으면 버전 카드는 「앱 일반」 안에만');
 
     // 페이지 안의 줄은 첫 화면에 없다.
     for (final key in [
@@ -93,10 +93,10 @@ void main() {
     await tester.testTextInput.receiveAction(TextInputAction.search);
     await tester.pumpAndSettle();
     expect(find.widgetWithText(AppBar, '앱 일반'), findsOneWidget);
-    expect(find.byKey(const Key('app-release')), findsOneWidget, reason: '「앱 일반」 맨 위는 판 카드');
+    expect(find.byKey(const Key('app-release')), findsOneWidget, reason: '「앱 일반」 맨 위는 버전 카드');
   });
 
-  testWidgets('앱 일반은 판 카드가 맨 위, 설치 기록은 있을 때만', (tester) async {
+  testWidgets('앱 일반은 버전 카드가 맨 위, 설치 기록은 있을 때만', (tester) async {
     final fx = SettingsFixture();
     addTearDown(fx.server.close);
     await tester.pumpWidget(
@@ -105,7 +105,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('개발 설치 · 새 판을 알리지 않아요'), findsOneWidget);
+    expect(find.text('개발 설치 · 새 버전을 알리지 않아요'), findsOneWidget);
     expect(find.byKey(const Key('release-install')), findsNothing);
     expect(find.text('2줄 · 눌러서 복사하거나 데스크톱으로 보내요'), findsOneWidget);
     expect(

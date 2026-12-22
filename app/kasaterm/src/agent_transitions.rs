@@ -169,7 +169,7 @@ impl Observer {
     }
 }
 
-/// 원격 행의 `response_end` 를 판정 모양으로. 증거가 없으면(구판 원본·끊긴 캐시) 출처도 없어
+/// 원격 행의 `response_end` 를 판정 모양으로. 증거가 없으면(이전 버전 원본·끊긴 캐시) 출처도 없어
 /// 관찰자가 완료 자격을 주지 않는다 — 원격의 쉼만으로는 완료를 추측하지 않는다.
 pub(crate) fn remote_fact(row: &serde_json::Value, now: Instant) -> Resolved {
     let end = row.get("response_end").filter(|v| v.is_object())
@@ -546,7 +546,7 @@ mod tests {
         assert!(sample(&mut observer, &mut generation, &mut at, &remote(true, Some("0b"), "s1")).is_empty());
         // 세션이 바뀌면 그 세션의 첫 관측이다.
         assert!(sample(&mut observer, &mut generation, &mut at, &remote(true, Some("0c"), "s2")).is_empty());
-        // 증거를 안 싣는 구판·끊긴 캐시의 쉼은 완료가 아니고, 다시 실려도 첫 관측이다.
+        // 증거를 안 싣는 이전 버전·끊긴 캐시의 쉼은 완료가 아니고, 다시 실려도 첫 관측이다.
         let old = serde_json::json!({"id": "%3", "status": "idle"});
         assert!(sample(&mut observer, &mut generation, &mut at, &old).is_empty());
         assert!(sample(&mut observer, &mut generation, &mut at, &remote(true, Some("0d"), "s2")).is_empty());

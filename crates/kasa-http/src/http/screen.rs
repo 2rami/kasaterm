@@ -14,7 +14,7 @@ async fn ws(req: axum::extract::Request) -> axum::response::Response {
     let mut tune = kasa_remote::screen_mirror::Tune::default();
     let query = Query::<std::collections::HashMap<String, String>>::try_from_uri(req.uri()).map(|Query(q)| q).unwrap_or_default();
     tune.apply(|k| query.get(k)?.parse().ok());
-    // 영상 방식(`codec=hevc`) — 이 판이 화면을 압축할 수 있을 때만. 못 하면 JPEG 로 답하고 보는 쪽은 `hello` 에 `codec` 이 없는 것으로 안다.
+    // 영상 방식(`codec=hevc`) — 이 버전이 화면을 압축할 수 있을 때만. 못 하면 JPEG 로 답하고 보는 쪽은 `hello` 에 `codec` 이 없는 것으로 안다.
     let video = query
         .get("codec")
         .filter(|c| matches!(c.as_str(), "hevc" | "h264") && kasa_remote::screen_stream::installed())

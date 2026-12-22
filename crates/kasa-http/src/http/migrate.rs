@@ -522,7 +522,7 @@ async fn term_transcript_post(
 }
 
 /// `GET /term/codex-session?sid=<uuid>` — 이 기계 Codex home(`~/.codex`)의 그
-/// 대화(rollout)를 통짜 바이트로 준다. 대화 창구(`/term/transcript`)의 codex 판 —
+/// 대화(rollout)를 통짜 바이트로 준다. 대화 창구(`/term/transcript`)의 codex 버전 —
 /// pane 별 CODEX_HOME 은 sessions 를 실홈으로 심링크하므로 rollout 의 정본 자리는
 /// 언제나 실홈이다. 도착지가 같은 자리에 앉힐 수 있게 상대경로를
 /// `x-kasa-codex-rel` 헤더에 싣는다(경로 성분이 전부 ASCII 라 헤더에 안전).

@@ -1,14 +1,14 @@
 name: kasa-host linux
 
-# 리눅스 kasa-host 를 판 태그마다 굽어 그 릴리스에 바이너리와 sha256 을 붙인다. VM 가재(sionic-ai/gajae-launcher)가
-# 업데이트 묶음에 싣는 PTY 호스트이고, 그쪽은 판과 sha256 을 고정해서 받는다.
+# 리눅스 kasa-host 를 버전 태그마다 굽어 그 릴리스에 바이너리와 sha256 을 붙인다. VM 가재(sionic-ai/gajae-launcher)가
+# 업데이트 묶음에 싣는 PTY 호스트이고, 그쪽은 버전과 sha256 을 고정해서 받는다.
 #
-# - controller 의 판 흐름(Release 실행·피드)과 따로 돈다. 이 실행이 늦거나 실패해도 맥·Windows 게시는 막히지 않는다.
+# - controller 의 버전 흐름(Release 실행·피드)과 따로 돈다. 이 실행이 늦거나 실패해도 맥·Windows 게시는 막히지 않는다.
 # - 릴리스는 controller 가 만든다. 여기서는 만들지 않고, 생길 때까지 기다렸다가 붙인다.
 # - 이미 붙은 자산은 덮어쓰지 않는다. 같은 소스라도 다시 구우면 바이트가 달라질 수 있는데, 받는 쪽이 해시를 고정해 두었기 때문이다.
 # - glibc 2.36(Debian 12) 위에서 구워 Debian 12·13 VM 에서 돈다.
 #
-# 수동 실행(workflow_dispatch, tag=vX.Y.Z): 이 워크플로가 생기기 전의 판이나, 붙이기가 멈춘 판에 다시 붙인다.
+# 수동 실행(workflow_dispatch, tag=vX.Y.Z): 이 워크플로가 생기기 전의 버전이나, 붙이기가 멈춘 버전에 다시 붙인다.
 on:
   push:
     tags:
@@ -40,7 +40,7 @@ jobs:
       # Cargo.lock 은 git 에 없다(docs/workspace.md). 굽는 때 정해진 바이트를 받는 쪽이 sha256 으로 고정한다.
       - name: 굽기
         run: cargo build --release -p kasa-host
-      - name: 판 확인
+      - name: 버전 확인
         run: |
           set -eu
           got="$(target/release/kasa-host --version)"

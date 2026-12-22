@@ -1,5 +1,5 @@
 fn main() {
-    // Windows: 파일 판(FileVersion)을 서비스 판으로 박는다 — MSI 는 판이 같은 실행 파일을 갈아 끼우지 않아 앱만 바뀐
+    // Windows: 파일 버전(FileVersion)을 서비스 버전으로 박는다 — MSI 는 버전이 같은 실행 파일을 갈아 끼우지 않아 앱만 바뀐
     // 업데이트에서 서비스가 멈추지 않는다(`docs/screen-service-split.md` 「Windows — MSI」).
     #[cfg(windows)]
     {

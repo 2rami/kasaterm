@@ -62,7 +62,7 @@ pub fn valid_web_url(url: &str) -> bool {
 pub struct Media {
     pub version: u32,
     pub id: String,
-    /// `"audio"` | `"video"` — 열린 낱말이다. 새 판이 종류를 더해도 표식·창구는 그대로고, 그 종류를 모르는 옛 판은
+    /// `"audio"` | `"video"` — 열린 낱말이다. 새 버전이 종류를 더해도 표식·창구는 그대로고, 그 종류를 모르는 이전 버전은
     /// 이름·크기·저장만 있는 파일 카드로 보인다([`valid_kind`] 모양만 따진다).
     pub kind: String,
     pub name: String,
@@ -743,7 +743,7 @@ struct Identity {
 
 impl Identity {
     /// `meta` 는 `file` 의 것이어야 한다. Windows 의 장치·파일 번호·변경 시각은 표준 라이브러리 메타데이터에
-    /// 아직(안정판) 없어 열린 손잡이에 직접 묻는다.
+    /// 아직(안정 버전) 없어 열린 손잡이에 직접 묻는다.
     fn of(file: &File, meta: &std::fs::Metadata) -> Self {
         #[cfg(unix)]
         {

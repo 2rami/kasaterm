@@ -21,7 +21,7 @@ const mine = '0ED3-A6AB-957F';
 class Rig {
   Rig({this.keychain = true, this.token = false});
 
-  /// 키체인 판 맥이면 참, 아니면 1Password 로 읽던 옛 판(토큰 여부는 [token]).
+  /// 키체인 버전 맥이면 참, 아니면 1Password 로 읽던 이전 버전(토큰 여부는 [token]).
   final bool keychain;
   final bool token;
   final registered = <String>[];
@@ -85,12 +85,12 @@ void main() {
     expect(find.text('Face ID 로 연결'), findsNothing);
   });
 
-  testWidgets('Face ID 를 취소하면 아무것도 맡기지 않고, 토큰 없는 옛 판 맥은 업데이트하라고 적는다', (tester) async {
+  testWidgets('Face ID 를 취소하면 아무것도 맡기지 않고, 토큰 없는 이전 버전 맥은 업데이트하라고 적는다', (tester) async {
     final rig = Rig(keychain: false);
     final signer = FakeSigner(public: null, answer: null);
     await tester.pumpWidget(host(rig, signer));
     await tester.pumpAndSettle();
-    expect(find.textContaining('새 판으로 업데이트해 주세요'), findsOneWidget);
+    expect(find.textContaining('새 버전으로 업데이트해 주세요'), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('op-link')));
     await tester.pumpAndSettle();
@@ -104,17 +104,17 @@ void main() {
     expect(rig.registered, hasLength(1));
     expect(find.text('맥에서 한 번만 더'), findsOneWidget);
     expect(find.text('연결됐어요'), findsNothing);
-    expect(find.textContaining('새 판으로 업데이트해 주세요'), findsOneWidget);
+    expect(find.textContaining('새 버전으로 업데이트해 주세요'), findsOneWidget);
   });
 
-  testWidgets('토큰을 넣어 둔 옛 판 맥도 허락할 수 있는 맥으로 센다', (tester) async {
+  testWidgets('토큰을 넣어 둔 이전 버전 맥도 허락할 수 있는 맥으로 센다', (tester) async {
     final rig = Rig(keychain: false, token: true);
     await tester.pumpWidget(host(rig, FakeSigner(public: null)));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('op-link')));
     await tester.pumpAndSettle();
     expect(find.text('연결됐어요'), findsOneWidget);
-    expect(find.textContaining('옛 판(1Password)'), findsOneWidget);
+    expect(find.textContaining('이전 버전(1Password)'), findsOneWidget);
   });
 
   testWidgets('맥 목록 없이(승인 화면에서) 들어와도 맡기고 나면 연결로 보인다', (tester) async {
@@ -134,7 +134,7 @@ void main() {
     expect(find.byKey(const Key('op-link')), findsNothing);
   });
 
-  test('옛 판 맥의 답(op 없음)은 업데이트 안내가 된다', () {
+  test('이전 버전 맥의 답(op 없음)은 업데이트 안내가 된다', () {
     expect(OpLink.parse({'ok': false, 'error': 'unknown action'}), isNull);
     final link = OpLink.parse({'ok': true, 'op': {'token': true, 'vault': 'KASA 학생', 'trusted': [{'fingerprint': mine}]}})!;
     expect(link.trusted, [mine]);

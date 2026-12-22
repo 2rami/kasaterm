@@ -14,7 +14,7 @@ pub const MAX_BYTES: usize = 64 * 1024;
 pub const MAX_SIDE: u32 = 256;
 /// 데스크톱이 보내는 크기 — 알림 아이콘 자리(40pt, 3배 화면 120px)에 충분하다.
 const SIDE: u32 = 96;
-/// 옛 관문이 얼굴 필드를 거절한 뒤 다시 실어 보기까지. 관문을 새 판으로 갈면 앱을 재시작하지 않아도 돌아온다.
+/// 옛 관문이 얼굴 필드를 거절한 뒤 다시 실어 보기까지. 관문을 새 버전으로 갈면 앱을 재시작하지 않아도 돌아온다.
 const PAUSE: Duration = Duration::from_secs(60 * 60);
 
 pub struct Face {

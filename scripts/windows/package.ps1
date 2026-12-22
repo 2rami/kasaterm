@@ -235,8 +235,8 @@ Invoke-External -FilePath $heatExe -ArgumentList @(
     "-scom", "-nologo", "-out", $collabWxs
 )
 
-# 화면 서비스 판(app/kasaterm-screen/Cargo.toml)은 앱 판과 따로 센다. 판마다 설치 폴더와 구성요소 GUID 가 갈린다 —
-# 판이 같으면 같은 GUID 라 업데이트가 서비스를 건드리지 않는다(docs/screen-service-split.md 「Windows — MSI」).
+# 화면 서비스 버전(app/kasaterm-screen/Cargo.toml)은 앱 버전과 따로 센다. 버전마다 설치 폴더와 구성요소 GUID 가 갈린다 —
+# 버전이 같으면 같은 GUID 라 업데이트가 서비스를 건드리지 않는다(docs/screen-service-split.md 「Windows — MSI」).
 $screenManifest = Get-Content -LiteralPath (Join-Path $repoRoot "app\kasaterm-screen\Cargo.toml") -Raw
 if ($screenManifest -notmatch '(?m)^version\s*=\s*"([0-9]+\.[0-9]+\.[0-9]+)"') {
     throw "screen service version is missing in app\kasaterm-screen\Cargo.toml"

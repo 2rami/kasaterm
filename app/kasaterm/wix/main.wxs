@@ -125,8 +125,8 @@
                         </Component>
                         <!-- 화면 서비스(app/kasaterm-screen, docs/screen-service-split.md「Windows — MSI」) — 이 PC 화면을 앱 밖에서
                              보낸다. SYSTEM 서비스가 콘솔 세션에 도우미를 SYSTEM 으로 띄워 UAC·잠금·로그인 화면까지 보고 누른다.
-                             서비스 판마다 폴더·GUID 가 갈리고 Permanent 라 업데이트가 서비스를 멈추지 않는다 — 판이 바뀌면 등록
-                             경로만 새 폴더로 바뀌고, 서비스가 보는 사람이 없을 때 스스로 갈아타며 지난 판 폴더를 치운다. 지우기는
+                             서비스 버전마다 폴더·GUID 가 갈리고 Permanent 라 업데이트가 서비스를 멈추지 않는다 — 버전이 바뀌면 등록
+                             경로만 새 폴더로 바뀌고, 서비스가 보는 사람이 없을 때 스스로 갈아타며 지난 버전 폴더를 치운다. 지우기는
                              아래 ScreenServiceRemove 가 맡는다. 서비스가 못 떠도 설치는 이어 간다(앱이 직접 뜨는 길로 물러난다). -->
                         <Directory Id='ScreenDir' Name='screen'>
                             <Directory Id='ScreenVersionDir' Name='$(var.ScreenServiceVersion)'>

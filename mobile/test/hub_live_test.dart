@@ -83,7 +83,7 @@ class LiveServer extends Server {
     final key = machine ?? '';
     changeCalls.add(key);
     if (changesMissing) {
-      throw const ServerException('옛 판', status: 404);
+      throw const ServerException('이전 버전', status: 404);
     }
     if (changesBroken) throw const ServerException('끊김', status: 502);
     final now = epochs[key]!;
@@ -295,7 +295,7 @@ void main() {
     model.dispose();
   });
 
-  testWidgets('알림 길이 없는 옛 판에는 다시 묻지 않고 폴링만 한다', (tester) async {
+  testWidgets('알림 길이 없는 이전 버전에는 다시 묻지 않고 폴링만 한다', (tester) async {
     final server = LiveServer()..changesMissing = true;
     final model = HubModel(server)..start();
     await tester.pump();

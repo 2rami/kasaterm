@@ -191,7 +191,7 @@ mod turn_probe;
 mod stall_dump;
 mod shell_loading;
 mod frame_pace;
-// 배포 피드의 최신판 확인 — 상태줄 버전 조각과 계정 메뉴 바닥 줄이 읽는다.
+// 배포 피드의 최신 버전 확인 — 상태줄 버전 조각과 계정 메뉴 바닥 줄이 읽는다.
 mod version;
 // 물리 메모리 압박 판정 — 하단바 사용량 위젯의 「재시작 권장」 근거.
 mod sysmem;
@@ -4965,7 +4965,7 @@ pub(crate) enum SettingsAction {
     /// wgpu 설정 화면에서 다음에 누른 키를 이 동작에 받는다.
     RecordShortcut(&'static str),
     TerminalPermission(terminal_permissions::Change),
-    /// 「앱 일반」 맨 위 새 판 줄의 단추 — 지금 확인·받기·다시 켜기.
+    /// 「앱 일반」 맨 위 새 버전 줄의 단추 — 지금 확인·받기·다시 켜기.
     Update(update_card::Action),
     AppGeneral(app_general::Change),
     DeviceAccount(native_settings::device_account::Action),
@@ -5328,7 +5328,7 @@ struct RethemeState {
 
 struct App {
     viewer_only: bool,
-    /// KasaLite 고정판 — `ViewerLaunch::lite`. 부가 화면·서버·자기설치의 진입점이 이걸 본다.
+    /// KasaLite 고정 버전 — `ViewerLaunch::lite`. 부가 화면·서버·자기설치의 진입점이 이걸 본다.
     lite: bool,
     viewer_resumed: bool,
     web_visual: render::terminal_scene::VisualPump,
@@ -5538,7 +5538,7 @@ struct App {
     /// 하단 상태줄의 계정 세그먼트 rect. Info 탭을 안 열어도 **항상** 있는 손잡이라
     /// 실제로 계정을 여닫는 자리는 이쪽이 된다.
     status_account_rect: Option<(f32, f32, f32, f32)>,
-    /// 상태줄 오른쪽의 판 번호 칸. 계정 세그먼트와 **같은 드롭다운**을 여는 두 번째
+    /// 상태줄 오른쪽의 버전 번호 칸. 계정 세그먼트와 **같은 드롭다운**을 여는 두 번째
     /// 손잡이다 — 자리를 오른쪽으로 옮기면서도 「눌러서 캐묻기」를 잃지 않으려는 것.
     status_version_rect: Option<(f32, f32, f32, f32)>,
     /// 계정 칸이 지금 **어느 기계**를 다루나. `true` = 본진(홈 기계).
@@ -5750,7 +5750,7 @@ struct App {
     /// awaiting the user's 복원/새로 시작 decision. While `Some`, a modal is
     /// painted over the fresh session and swallows input.
     restore_prompt: Option<serde_json::Value>,
-    /// 이번 실행이 새 판 다시 켜기라 복원을 묻지 않고 한다(`update_notice::relaunched_for_update`).
+    /// 이번 실행이 새 버전 다시 켜기라 복원을 묻지 않고 한다(`update_notice::relaunched_for_update`).
     restore_after_update: bool,
     restore_picker: restore_picker::State,
     /// 복원을 누른 뒤 실제 재구성까지의 짧은 유예 — `(저장본, 시작할 시각)`.
@@ -6311,7 +6311,7 @@ struct App {
     /// Sparkle SPUStandardUpdaterController — 보관해야 판 확인이 유지된다(드롭=정지).
     #[cfg(target_os = "macos")]
     sparkle_updater: Option<macos_sparkle::Updater>,
-    /// 새 판 카드 — 화면에 선 자리·단추·끊길 일(`update_card.rs`).
+    /// 새 버전 카드 — 화면에 선 자리·단추·끊길 일(`update_card.rs`).
     update_card: update_card::Shown,
     /// History store for inline autosuggestion. See autosuggest.rs.
     autosuggest: autosuggest::History,
@@ -6875,7 +6875,7 @@ fn is_launch_markdown(path: &std::path::Path) -> bool {
 #[derive(Debug, PartialEq, Eq)]
 struct ViewerLaunch {
     viewer_only: bool,
-    /// 터미널만 남긴 고정판(KasaLite). 캐릭터·board·서버·자기설치가 뜨지 않고
+    /// 터미널만 남긴 고정 버전(KasaLite). 캐릭터·board·서버·자기설치가 뜨지 않고
     /// 설정·소켓은 `~/.config/kasaterm-lite` 로 갈린다 — 본판을 굽고 껐다 켜도
     /// 이 창은 그대로다. `viewer_only` 와 배타이며 뷰어 동작은 하나도 안 탄다.
     lite: bool,

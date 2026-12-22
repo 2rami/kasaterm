@@ -40,7 +40,7 @@ impl Record {
     }
 }
 
-/// 제 변경에 찍을 시각. 기기 시계가 관문 시계보다 5분 넘게 앞서면 깎고, 이 기기가 이미 본 판보다는 늘 뒤다
+/// 제 변경에 찍을 시각. 기기 시계가 관문 시계보다 5분 넘게 앞서면 깎고, 이 기기가 이미 본 버전보다는 늘 뒤다
 /// (본 것을 고친 변경이 그것에 지지 않게). 깎은 값을 봉인하므로 받는 기기는 봉인 안의 값만 견준다.
 pub fn stamp(local_ms: u64, relay_now_ms: u64, floor: u64) -> u64 {
     let capped = if relay_now_ms == 0 { local_ms } else { local_ms.min(relay_now_ms.saturating_add(MAX_SKEW_MS)) };
@@ -70,7 +70,7 @@ mod tests {
         assert_eq!(stamp(relay + 60_000, relay, 0), relay + 60_000, "5분 안은 그대로");
         assert_eq!(stamp(relay + 3_600_000, relay, 0), relay + MAX_SKEW_MS, "한 시간 앞선 시계는 깎는다");
         assert_eq!(stamp(relay - 10, relay, 0), relay - 10, "늦은 시계는 그대로");
-        assert_eq!(stamp(10, relay, 500), 500, "본 판보다는 늘 뒤");
+        assert_eq!(stamp(10, relay, 500), 500, "본 버전보다는 늘 뒤");
         assert_eq!(stamp(42, 0, 0), 42, "관문 시각이 없으면 그대로");
     }
 }

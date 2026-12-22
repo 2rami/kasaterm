@@ -96,7 +96,7 @@ fn start_driving(
     });
 }
 
-/// 부팅 때 한 번 — 이 기기의 업데이트가 갈아 끼운 뒤 새 판을 기다리고 있었으면 도착과 빌드 표식을 적는다.
+/// 부팅 때 한 번 — 이 기기의 업데이트가 갈아 끼운 뒤 새 버전을 기다리고 있었으면 도착과 빌드 표식을 적는다.
 pub(crate) fn mark_update_booted() {
     let (Ok(dir), Ok(machine)) = (update::jobs_dir(), kasa_collab::board_service::local_id()) else {
         return;

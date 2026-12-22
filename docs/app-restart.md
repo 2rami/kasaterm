@@ -10,13 +10,13 @@
 
 | 단계 | 상태 |
 |---|---|
-| 계획·거부 사유(`plan`) · 작업 상태(`status`) | 된다 — 새 판이 깔린 앱끼리 |
+| 계획·거부 사유(`plan`) · 작업 상태(`status`) | 된다 — 새 버전이 깔린 앱끼리 |
 | 실행(`run --approval ap_…`) | 카사텀 쪽은 된다. **나쵸 승인 창구가 켜져야** 실제로 돈다 — 지금 나쵸는 `approvals_disabled`(아래 「켜려면」) |
 | 앱 안 실행(수락 판정 → 도우미 → `exiting()`) | 된다 — 나쵸에서 읽은 승인과 자기 사실이 맞을 때만 |
 | 윈도우 기기 | 된다 — MSI 설치본(`<드라이브>:\Program Files\kasaterm`)만. 도우미는 PowerShell, 재기동은 explorer(아래 「Windows」) |
 
-**첫 배포는 사람이 한다.** 이 창구는 새 판이 깔린 앱에만 있다 — 두 기기에 굽고 설치한 뒤 처음 한 번은 사람이
-직접 앱을 껐다 켜야 한다(옛 판 앱은 `capability_missing` 이나 닿지 못함으로 거부된다).
+**첫 배포는 사람이 한다.** 이 창구는 새 버전이 깔린 앱에만 있다 — 두 기기에 굽고 설치한 뒤 처음 한 번은 사람이
+직접 앱을 껐다 켜야 한다(이전 버전 앱은 `capability_missing` 이나 닿지 못함으로 거부된다).
 
 ### 켜려면(권한 갈림길)
 
@@ -26,7 +26,7 @@
 3. 나쵸 키가 없는 기기(맥북): 그 기기의 명부 **파일**(`~/.config/kasaterm/machines.json`)에서 나쵸가 도는 기기 항목에
    `"machine_id": "<그 기기 id>"` 와 `"restart_approvals": true` 를 사람이 적는다. 이 표시가 없으면 그 기기는 어떤 승인도
    믿지 않는다(아래 「믿는 것과 안 믿는 것」).
-4. 두 기기에 이 판 설치 + 한 번 손으로 재시작.
+4. 두 기기에 이 버전 설치 + 한 번 손으로 재시작.
 
 ## 명령
 
@@ -53,7 +53,7 @@ kasaterm-cli app-restart run                           # 지금은 계획을 보
 | `unreachable` | 명부에 없거나 닿지 않는다(이유를 함께 싣는다) |
 | `identity_mismatch` | 물은 기기가 아닌 기기가 답했다 |
 | `unsupported_os` | macOS·Windows 가 아니다 |
-| `capability_missing` | 그 앱엔 재시작 창구가 없다(옛 판) |
+| `capability_missing` | 그 앱엔 재시작 창구가 없다(이전 버전) |
 | `not_installed_app` | `~/Applications`·`/Applications`(Windows 는 `Program Files\kasaterm\bin`)의 설치본이 아니다(개발 실행) |
 | `busy_students` | 일하는 중·압축 중·승인/질문을 기다리는 학생, 또는 학생이 아닌 창에서 명령이 도는 중(등록 서버 창은 뺀다) |
 | `unsaved_editors` | 저장 안 한 편집기 |
@@ -122,7 +122,7 @@ kasaterm-cli app-restart run                           # 지금은 계획을 보
 다음 중 하나라도 생기면 **그 자리에서 멈추고 다시 묻는다**:
 
 - 계획 뒤 대상이 바뀜(다른 pid·다른 바이너리·자기설치 예정이 새로 생김) — 해시 불일치
-- 자기설치가 끼어 재시작이 업그레이드가 되는 판(`self_install_pending`, 다시 뜬 바이너리가 다름)
+- 자기설치가 끼어 재시작이 업그레이드가 되는 버전(`self_install_pending`, 다시 뜬 바이너리가 다름)
 - 바쁜 학생·미저장 편집기·굽기가 새로 생김
 - 앞 기기 실패·재기동 뒤 다시 닿지 못함·제한 시간 초과
 - 권한·설치·launchd·관문 변경이 필요해 보이는 모든 경우(이 절차는 그런 것을 하지 않는다)

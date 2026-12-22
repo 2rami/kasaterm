@@ -66,7 +66,7 @@ class DeviceNamesStore extends ChangeNotifier {
         rootName: (await me)?.machine,
         machines: await machines ?? const [],
       );
-      if (devices.isEmpty) error = '이름을 붙일 기기를 못 찾았어요. 데스크톱이 꺼졌거나 옛 판이에요.';
+      if (devices.isEmpty) error = '이름을 붙일 기기를 못 찾았어요. 데스크톱이 꺼졌거나 이전 버전이에요.';
     } on AccountException catch (e) {
       error = e.message;
     } finally {
@@ -104,7 +104,7 @@ class DeviceNamesStore extends ChangeNotifier {
       return '다른 기기에서 이름이 바뀌었어요. 다시 해 주세요.';
     } on AccountException catch (e) {
       // 옛 관문은 모르는 설정 키를 400 으로 거부한다.
-      return e.status == 400 ? '관문이 아직 기기 이름을 몰라요. 관문 새 판이 올라간 뒤 다시 해 주세요.' : e.message;
+      return e.status == 400 ? '관문이 아직 기기 이름을 몰라요. 관문 새 버전이 올라간 뒤 다시 해 주세요.' : e.message;
     } finally {
       client.close();
     }

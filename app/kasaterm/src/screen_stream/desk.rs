@@ -176,7 +176,7 @@ fn install_from(fx: &SystemEffects, item: &FeedItem, dir: &std::path::Path) -> R
     }
 }
 
-/// 마운트한 dmg 의 앱이 공증된 우리 팀 판인지 보고 `~/Applications` 에 갈아 끼운다(관리자 권한 없이 쓰는 자리 — Sparkle 도 거기서 바꾼다).
+/// 마운트한 dmg 의 앱이 공증된 우리 팀 버전인지 보고 `~/Applications` 에 갈아 끼운다(관리자 권한 없이 쓰는 자리 — Sparkle 도 거기서 바꾼다).
 #[cfg(target_os = "macos")]
 fn copy_app(fx: &SystemEffects, app: &std::path::Path) -> Result<(), String> {
     let id = fx.identity(app)?;

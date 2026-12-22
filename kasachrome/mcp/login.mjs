@@ -7,7 +7,7 @@ import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-// 브리지 로그와 같은 폴더 — 배포판은 패키지 이름을 따라 갈린다.
+// 브리지 로그와 같은 폴더 — 배포 버전은 패키지 이름을 따라 갈린다.
 const PKG = JSON.parse(readFileSync(join(dirname(dirname(fileURLToPath(import.meta.url))), 'package.json'), 'utf8'))
 export const AUDIT_FILE = join(homedir(), `.${PKG.name}`, 'credential-access.jsonl')
 const AUDIT_MAX = 2 * 1024 * 1024

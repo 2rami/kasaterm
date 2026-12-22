@@ -30,7 +30,7 @@ UI는 Pretendard 400/600(OFL)을 사용하고 터미널은 TermMono/TermHangul/T
 iOS 빌드 전에 `tool/kasanet.sh` 가 카사넷 정적 라이브러리(`ios/KasaNet/KasaNet.xcframework`, 커밋하지 않음)를 굽는다 —
 `sim.sh`·`phone.sh`·`adhoc.sh` 는 먼저 부른다. 손으로 `flutter build ios` 할 때도 먼저 부른다.
 `netdev 0.46.3`·`netwatch 0.19.3`의 iOS API 참조가 libc 0.2.190과 맞지 않아 루트 매니페스트에서
-libc를 0.2.189로 고정한다. 이 판에는 PC의 `proc_bsdshortinfo`도 있으므로 폰을 구운 뒤 lock을
+libc를 0.2.189로 고정한다. 이 버전에는 PC의 `proc_bsdshortinfo`도 있으므로 폰을 구운 뒤 lock을
 다시 바꿀 필요가 없다. 상류 호환 수정 뒤 고정을 풀되 iOS 3타깃과 PC를 함께 검사한다.
 Cargo 실패는 예전 `.a` 파일이 있어도 즉시 빌드 실패다(`python3 tool/test_kasanet_build.py`).
 
@@ -69,7 +69,7 @@ vaultvec는 덱이 커밋된 뒤 `_study/` 상대 경로를 반환하고, 앱은
   때까지 위에 얇은 진행 막대가 선다.
 - 기계마다 `term/changes?since=N&wait=15` 에 매달려 있다가 번호가 오르면 그 기계만 다시 읽는다.
   답의 `status:true` 는 그 서버가 **학생 상태 전이**(작업 중·기다림·쉼)에도 번호를 올린다는 뜻이고,
-  그때 폴링은 도구 이름·컨텍스트 % 용으로 15초에 한 번만 한다. `status` 가 없는 옛 판은 5초 폴링,
+  그때 폴링은 도구 이름·컨텍스트 % 용으로 15초에 한 번만 한다. `status` 가 없는 이전 버전은 5초 폴링,
   길 자체가 없으면(404) 폴링만 한다. 끊기면 2→30초로 물러서며 다시 붙는다.
 - 읽는 중에 또 부르면 겹쳐 쏘지 않고 끝난 뒤 한 번만 더 읽는다. 앱이 쉬면 멈추고 돌아오면 바로 다시 읽는다.
 
@@ -189,7 +189,7 @@ tool/phone.sh
 ```
 
 이 맥의 카사텀이 받은 폰 주소(`GET /mobile/users` 의 주인 항목)를 앱 안에 구워 넣은
-릴리스판을 만들어 폰에 설치하고 켠다. 앱은 주소를 처음부터 알고 있어 **폰에서 아무것도
+릴리스 버전을 만들어 폰에 설치하고 켠다. 앱은 주소를 처음부터 알고 있어 **폰에서 아무것도
 입력하지 않는다** — 연결 화면은 남의 기계에 붙을 때만 나온다. 주소는 `--dart-define-from-file`
 로 넘긴다(argv 에 자격이 안 남는다). Xcode 화면은 열지 않는다: 팀 ID 를 Xcode 계정 설정에서
 읽어 환경변수로 주면 flutter 가 인증서 검사를 건너뛰고 xcodebuild 에 `-allowProvisioningUpdates`

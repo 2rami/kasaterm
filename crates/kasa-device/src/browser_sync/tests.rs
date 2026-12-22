@@ -854,7 +854,7 @@ fn every_round_sending_settings_or_rooms_sends_tabs_an_older_kasaterm_can_open()
         a.round(&relay);
         let fetched = relay.store.fetch(ACCOUNT, before, relay.now.get()).unwrap();
         let opened: Vec<bool> = fetched.items.iter().map(|item| serde_json::from_slice::<serde_json::Value>(&a.key.open_padded(ACCOUNT, &item.id, &item.blob, 256).unwrap()).unwrap()["kind"].is_null()).collect();
-        assert!(!opened.is_empty() && opened.iter().any(|old| *old), "옛 판이 푸는 항목이 같은 차례에 있다: {opened:?}");
+        assert!(!opened.is_empty() && opened.iter().any(|old| *old), "이전 버전이 푸는 항목이 같은 차례에 있다: {opened:?}");
     }
 }
 

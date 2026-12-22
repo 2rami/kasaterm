@@ -6,10 +6,10 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'release_notice.dart';
 
-/// 이 판의 빌드 번호 — `tool/ios-archive.sh` 가 KASA_BUILD 로 굽는다. 개발 설치(phone.sh·flutter run)는 비어 있다.
+/// 이 버전의 빌드 번호 — `tool/ios-archive.sh` 가 KASA_BUILD 로 굽는다. 개발 설치(phone.sh·flutter run)는 비어 있다.
 const kasaBuild = String.fromEnvironment('KASA_BUILD');
 
-/// 관문에 올라온 Ad Hoc 판(`/relay/install/latest`, `mobile/tool/adhoc.sh` 가 올린다).
+/// 관문에 올라온 Ad Hoc 버전(`/relay/install/latest`, `mobile/tool/adhoc.sh` 가 올린다).
 class AppRelease {
   const AppRelease(this.version, this.build, this.install);
 
@@ -19,7 +19,7 @@ class AppRelease {
   /// `itms-services://…` — 열면 iOS 가 바로 「설치」를 묻는다.
   final Uri install;
 
-  /// 빌드 번호는 시각(yyMMddHHmm)이라 수로 견준다. 개발 설치는 어느 판인지 몰라 알리지 않는다.
+  /// 빌드 번호는 시각(yyMMddHHmm)이라 수로 견준다. 개발 설치는 어느 버전인지 몰라 알리지 않는다.
   bool get newer {
     final mine = int.tryParse(kasaBuild);
     final theirs = int.tryParse(build);
@@ -29,7 +29,7 @@ class AppRelease {
   Future<bool> open() =>
       launchUrl(install, mode: LaunchMode.externalApplication);
 
-  /// 같은 판의 사파리 설치 화면(`…/relay/install/<token>/`) — manifest 주소의 디렉터리다.
+  /// 같은 버전의 사파리 설치 화면(`…/relay/install/<token>/`) — manifest 주소의 디렉터리다.
   Uri? get page {
     final manifest = Uri.tryParse(install.queryParameters['url'] ?? '');
     if (manifest == null || !manifest.isScheme('https')) return null;
@@ -37,16 +37,16 @@ class AppRelease {
   }
 }
 
-/// 관문이 판이 바뀌는 순간 답하는 길의 한 번 답. [waits] 가 없으면 옛 관문이라 붙들지 않고 곧바로 답했다.
+/// 관문이 버전이 바뀌는 순간 답하는 길의 한 번 답. [waits] 가 없으면 옛 관문이라 붙들지 않고 곧바로 답했다.
 class ReleaseWatch {
   const ReleaseWatch(this.release, {required this.waits});
 
-  /// 올라온 판이 없으면 null.
+  /// 올라온 버전이 없으면 null.
   final AppRelease? release;
   final bool waits;
 }
 
-/// 새 판 [설치]. iOS 는 앞에 떠 있는 앱을 갈아 끼우지 않아(홈으로 가야 설치가 시작된다) 설치 확인 창이 닫혀 앱으로
+/// 새 버전 [설치]. iOS 는 앞에 떠 있는 앱을 갈아 끼우지 않아(홈으로 가야 설치가 시작된다) 설치 확인 창이 닫혀 앱으로
 /// 돌아오면 곧바로 홈으로 비켜선다. 설치를 마친 앱을 스스로 다시 켤 길은 없어 「눌러서 열기」 알림을 남긴다.
 /// 확인 창의 「취소」와 「설치」는 앱이 못 가르지만, 거기까지 온 사람은 이미 [설치]를 두 번 고른 것이라 취소할 틈을
 /// 두지 않는다 — 3초 동안 물었더니 앱이 꺼지기까지 느렸다(2026-11-18).
@@ -108,7 +108,7 @@ Future<void> installRelease(
       manual?.close();
   }
   await _bridge('stepAside', {
-    'title': 'KASATERM 새 판 ${release.version} (${release.build})',
+    'title': 'KASATERM 새 버전 ${release.version} (${release.build})',
     'body': '설치가 끝나면 눌러서 열어요',
     'after': releaseOpenNoticeAfter.inSeconds,
     if (release.page case final page?) 'page': page.toString(),
@@ -121,7 +121,7 @@ const releaseLeaveGrace = Duration(seconds: 2);
 /// [앱 닫기] 알림을 두는 시간 — 확인 창을 읽고 누를 만큼.
 const releaseManualNotice = Duration(seconds: 60);
 
-/// 「눌러서 열기」 알림을 띄울 때 — 29MB 받기와 설치가 보통 이 안에 끝난다. 새 판이 먼저 켜지면 다리가 알림을 거둔다.
+/// 「눌러서 열기」 알림을 띄울 때 — 29MB 받기와 설치가 보통 이 안에 끝난다. 새 버전이 먼저 켜지면 다리가 알림을 거둔다.
 const releaseOpenNoticeAfter = Duration(seconds: 45);
 
 const _releaseChannel = MethodChannel('kasaterm/release');
@@ -129,7 +129,7 @@ const _releaseChannel = MethodChannel('kasaterm/release');
 /// 설치 기록 한 줄 — 다리가 시각·빌드를 붙여 폰에 남긴다(설정 「지난 설치 기록」).
 void releaseLog(String line) => unawaited(_bridge('log', {'line': line}));
 
-/// 남은 설치 기록(오래된 것부터). 다리가 없는 판은 빈 목록.
+/// 남은 설치 기록(오래된 것부터). 다리가 없는 버전은 빈 목록.
 Future<List<String>> releaseTrail() async {
   try {
     return (await _releaseChannel.invokeListMethod<String>('trail')) ??
@@ -143,7 +143,7 @@ Future<void> _bridge(String method, [Object? args]) async {
   try {
     await _releaseChannel.invokeMethod<void>(method, args);
   } on MissingPluginException {
-    // 다리가 없는 판(웹·시험)은 사람이 홈으로 간다.
+    // 다리가 없는 버전(웹·시험)은 사람이 홈으로 간다.
   } on PlatformException {
     // 기록·비켜서기가 실패해도 설치 자체는 iOS 가 이어 간다.
   }

@@ -7,12 +7,12 @@
 # 대조하고 인자를 셸에 넘기지 않는다 — 관문이 지키는 「임의 명령 실행 금지」를 여기서 열면 안 된다
 # (2026-09-17 「맥미니에서 작업하고 알아서 맥북 접근해서 굽게 하자」).
 #
-#   status   지금 판(HEAD·미커밋·dist/설치본 시각·펫·서비스)
+#   status   지금 버전(HEAD·미커밋·dist/설치본 시각·펫·서비스)
 #   pull     git pull --ff-only 만
 #   mini     구운 dist 를 미니에 파일만 부친다(갈아 끼우기·되띄우기는 미니에서)
 #   app      pull → build-app.sh (앱 전체; 반영은 사람이 앱을 껐다 켜야 한다)
 #   journal  pull → request-journal 서비스 재시작(펫의 뇌·나쵸 말투·집컴 전원)
-#   applog   앱 stderr 로그의 판·상태·패닉 줄(고정 패턴, 인자 없음)
+#   applog   앱 stderr 로그의 버전·상태·패닉 줄(고정 패턴, 인자 없음)
 #   log      최근 기록(이 스크립트·펫 띄우기·펫의 뇌) 꼬리 — 실패 원인을 터널 너머에서 본다
 #   --force  app 에서 다른 pane 이 Rust 를 만지는 중이어도 강행
 #
@@ -105,8 +105,8 @@ print(((json.load(sys.stdin).get("result") or {}).get("text")) or "")' 2>/dev/nu
   return 1
 }
 
-# 앱 자체의 stderr 로그(`$TMPDIR/kasaterm-app.log`)에서 판·상태·패닉 줄만 — 미니에서 맥북 앱이
-# 왜 그 기계 판을 못 내는지 볼 때(2026-09-18 「invalid surface_id」). 패턴은 고정이다: ssh 를
+# 앱 자체의 stderr 로그(`$TMPDIR/kasaterm-app.log`)에서 버전·상태·패닉 줄만 — 미니에서 맥북 앱이
+# 왜 그 기계 버전을 못 내는지 볼 때(2026-09-18 「invalid surface_id」). 패턴은 고정이다: ssh 를
 # 거치는 인자는 저쪽 셸이 다시 풀어 `[`·`|` 가 글롭·파이프가 되므로 받지 않는다.
 applog() {
   local tmp; tmp="$(getconf DARWIN_USER_TEMP_DIR 2>/dev/null || echo /tmp/)"

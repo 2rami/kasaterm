@@ -1,4 +1,4 @@
-//! 새 판 — 찾기·받기·준비·다시 켜기를 앱 안에서 보인다. 설정 「앱 일반」 맨 위 줄(`settings_content`·`paint_row`)이 늘
+//! 새 버전 — 찾기·받기·준비·다시 켜기를 앱 안에서 보인다. 설정 「앱 일반」 맨 위 줄(`settings_content`·`paint_row`)이 늘
 //! 지금 단계를 말하고, 창 위쪽 가운데 알림(`notice_content`·`paint_notice`)은 사람이 눌러야 할 때만 선다. 하단바는
 //! `paint_glyph`. 셋이 같은 단계와 같은 동그라미(앱 아이콘 오른쪽 아래 배지)를 쓴다.
 //!
@@ -10,7 +10,7 @@
 //! (`win_update.rs`). 서명 확인·설치는 여전히 그쪽 몫이다.
 //!
 //! 움직임은 다른 터미널(Rex 1.0.1)의 업데이트 카드를 55fps 로 재어 시간·곡선만 맞췄다(2026-12-17, docs/design.md
-//! 「새 판 카드」). 글자·단추는 제자리에서 교차해 바뀌고 바쁜 쪽으로 갈 때 `RESPONSE_ENTER`, 가라앉을 때
+//! 「새 버전 카드」). 글자·단추는 제자리에서 교차해 바뀌고 바쁜 쪽으로 갈 때 `RESPONSE_ENTER`, 가라앉을 때
 //! `RESPONSE_SETTLE` 스프링을 탄다. 배지는 바쁜 쪽으로 갈 때만 100ms 로 먼저 바뀐다. 그림·코드는 옮기지 않는다.
 //!
 //! 키보드로는 누를 수 없다 — 타자 중에 Return 이 「다시 켜기」를 누르는 일을 막는다.
@@ -36,7 +36,7 @@ pub(crate) enum Stage {
     Checking,
     Found { version: String, note: Option<String> },
     Downloading { version: String, got: u64, total: u64 },
-    /// 받은 판을 푸는 중 — 0.0..=1.0. Sparkle 만 알린다(Windows MSI 는 풀 것이 없다).
+    /// 받은 버전을 푸는 중 — 0.0..=1.0. Sparkle 만 알린다(Windows MSI 는 풀 것이 없다).
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     Preparing { version: String, progress: f64 },
     /// 받아서 확인을 마쳤다. 다시 켜면 바뀐다.
@@ -46,7 +46,7 @@ pub(crate) enum Stage {
     Installing { version: String },
     /// 사람이 누른 확인의 답.
     Latest,
-    /// 다시 켜져 새 판이 됐다.
+    /// 다시 켜져 새 버전이 됐다.
     Installed { version: String },
     Failed { message: String },
 }
@@ -70,7 +70,7 @@ pub(crate) enum Action {
     Releases,
 }
 
-/// 「나중에」가 끌 때 설치하는가 — 맥 Sparkle 은 받은 판을 종료 때 설치하고, Windows 는 다음 확인 때 다시 묻는다.
+/// 「나중에」가 끌 때 설치하는가 — 맥 Sparkle 은 받은 버전을 종료 때 설치하고, Windows 는 다음 확인 때 다시 묻는다.
 pub(crate) const LATER_INSTALLS: bool = cfg!(target_os = "macos");
 
 /// 쉴 때 저절로 다시 켜는가 — 맥만. Windows MSI 는 관리자 확인(UAC)을 사람이 눌러야 끝난다.
@@ -85,7 +85,7 @@ pub(crate) const OUT_OF_SIGHT: Duration = Duration::from_secs(3);
 #[cfg(any(target_os = "macos", test))]
 pub(crate) const HANDS_OFF: Duration = Duration::from_secs(60);
 
-/// 「업데이트 자동 받기」를 켠 기기(사람의 「내 기기」) — 새 판을 묻지 않고 받고, 맥은 쉴 때 다시 켠다. 켤 때 한 번 정한다.
+/// 「업데이트 자동 받기」를 켠 기기(사람의 「내 기기」) — 새 버전을 묻지 않고 받고, 맥은 쉴 때 다시 켠다. 켤 때 한 번 정한다.
 static AUTOMATIC: AtomicBool = AtomicBool::new(false);
 
 pub(crate) fn set_automatic(on: bool) {
@@ -172,7 +172,7 @@ pub(crate) fn dismissed(stage: &Stage) -> bool {
     DISMISSED.lock().ok().is_some_and(|d| d.as_deref() == Some(stage_key(stage).as_str()))
 }
 
-/// 「쉴 때 다시 켜기」는 고른 그 판이 준비된 동안만 산다 — 더 새 판이 오면 다시 고른다.
+/// 「쉴 때 다시 켜기」는 고른 그 버전이 준비된 동안만 산다 — 더 새 버전이 오면 다시 고른다.
 fn keeps_waiting(stage: Option<&Stage>, waiting: Option<&str>) -> bool {
     match stage {
         Some(Stage::Ready { version } | Stage::RestartPending { version }) => waiting == Some(version.as_str()),
@@ -222,13 +222,13 @@ pub(crate) enum Badge {
     Spin,
     /// 받는 중·푸는 중 — 원이 12시부터 시계 방향으로 찬다(0..=1).
     Fill(f32),
-    /// 새 판 있음 — 강조색 아래 화살표.
+    /// 새 버전 있음 — 강조색 아래 화살표.
     Found,
     /// 다시 켜면 바뀜 — 강조색 돌림 화살표.
     Ready,
     /// 못 함 — 주의색 느낌표.
     Alert,
-    /// 손수 구운 판 — 동그라미가 없다.
+    /// 손수 구운 버전 — 동그라미가 없다.
     Hidden,
 }
 
@@ -309,9 +309,9 @@ fn plain(title: impl Into<String>, body: Vec<String>, badge: Badge, buttons: Vec
 pub(crate) fn content(stage: &Stage, facts: &Facts) -> Content {
     let mb = |b: u64| format!("{:.1}MB", b as f64 / 1_048_576.0);
     match stage {
-        Stage::Checking => plain("새 판을 찾는 중", vec!["잠깐이면 끝나요.".into()], Badge::Spin, vec![("취소", Action::Cancel)]),
+        Stage::Checking => plain("새 버전을 찾는 중", vec!["잠깐이면 끝나요.".into()], Badge::Spin, vec![("취소", Action::Cancel)]),
         Stage::Found { version, note } => plain(
-            format!("새 판 v{version} 있어요"),
+            format!("새 버전 v{version} 있어요"),
             vec![
                 note.clone().unwrap_or_else(|| "받는 동안에도 하던 일은 그대로 할 수 있어요.".into()),
                 "받고 나면 언제 다시 켤지 물어요.".into(),
@@ -320,20 +320,20 @@ pub(crate) fn content(stage: &Stage, facts: &Facts) -> Content {
             vec![("건너뛰기", Action::Skip), ("나중에", Action::Later), ("받기", Action::Download)],
         ),
         Stage::Downloading { version, got, total } => plain(
-            format!("새 판 v{version} 받는 중"),
+            format!("새 버전 v{version} 받는 중"),
             vec![if *total > 0 { format!("{} / {}", mb(*got), mb(*total)) } else { mb(*got) }],
             if *total > 0 { Badge::Fill((*got as f32 / *total as f32).clamp(0.0, 1.0)) } else { Badge::Spin },
             vec![("취소", Action::Cancel)],
         ),
         Stage::Preparing { version, progress } => plain(
-            format!("새 판 v{version} 준비하는 중"),
-            vec!["받은 판의 서명을 확인하고 풀고 있어요.".into()],
+            format!("새 버전 v{version} 준비하는 중"),
+            vec!["받은 버전의 서명을 확인하고 풀고 있어요.".into()],
             Badge::Fill(*progress as f32),
             Vec::new(),
         ),
         Stage::Ready { version } => ready(version, facts),
         Stage::RestartPending { version } => Content {
-            title: format!("새 판 v{version} 다시 켜기 대기 중"),
+            title: format!("새 버전 v{version} 다시 켜기 대기 중"),
             body: vec![match &facts.interrupts {
                 Some(what) => format!("지금 다시 켜면 끊겨요 · {what}"),
                 None => "앱이 종료되면 업데이트를 마쳐요.".into(),
@@ -343,10 +343,10 @@ pub(crate) fn content(stage: &Stage, facts: &Facts) -> Content {
             warn: facts.interrupts.is_some(),
             disabled: false,
         },
-        Stage::Installing { version } => plain(format!("새 판 v{version} 설치하는 중"), vec!["곧 다시 켜져요.".into()], Badge::Spin, Vec::new()),
-        Stage::Latest => plain("최신 판이에요", vec![format!("지금 쓰는 판 {}", crate::version::label())], Badge::Done, vec![("닫기", Action::Close)]),
+        Stage::Installing { version } => plain(format!("새 버전 v{version} 설치하는 중"), vec!["곧 다시 켜져요.".into()], Badge::Spin, Vec::new()),
+        Stage::Latest => plain("최신 버전이에요", vec![format!("지금 쓰는 판 {}", crate::version::label())], Badge::Done, vec![("닫기", Action::Close)]),
         Stage::Installed { version } => plain(
-            format!("새 판 v{version} 으로 바뀌었어요"),
+            format!("새 버전 v{version} 으로 바뀌었어요"),
             vec!["창과 탭은 그대로 돌아왔어요.".into()],
             Badge::Done,
             vec![("닫기", Action::Close)],
@@ -360,7 +360,7 @@ pub(crate) fn content(stage: &Stage, facts: &Facts) -> Content {
     }
 }
 
-/// 준비된 판 — 언제 바뀌는지를 OS 마다 정확히 말한다. 맥은 쉴 때 저절로 켤 수 있고, Windows 는 사람이 누르고
+/// 준비된 버전 — 언제 바뀌는지를 OS 마다 정확히 말한다. 맥은 쉴 때 저절로 켤 수 있고, Windows 는 사람이 누르고
 /// 관리자 확인(UAC)까지 해야 끝난다.
 fn ready(version: &str, facts: &Facts) -> Content {
     if facts.when_idle.as_deref() == Some(version) {
@@ -396,7 +396,7 @@ fn ready(version: &str, facts: &Facts) -> Content {
     }
     buttons.push((if facts.interrupts.is_some() { "그래도 다시 켜기" } else { "다시 켜기" }, Action::Relaunch));
     Content {
-        title: format!("새 판 v{version} 준비됐어요"),
+        title: format!("새 버전 v{version} 준비됐어요"),
         body: match &facts.interrupts {
             Some(what) => vec![format!("지금 다시 켜면 끊겨요 · {what}"), later.into()],
             None => vec![calm.into(), later.into()],
@@ -414,13 +414,13 @@ pub(crate) fn settings_content(stage: Option<&Stage>, facts: &Facts, checked: Op
     let check = vec![("지금 확인", Action::Check)];
     match stage {
         None | Some(Stage::Latest) if crate::version::is_local_build() && !fake_feed() => {
-            plain("손수 구운 판이에요", vec![format!("{label} · 릴리스 판이 아니라 새 판을 스스로 받지 않아요")], Badge::Hidden, check)
+            plain("직접 빌드한 버전이에요", vec![format!("{label} · 릴리스 버전이 아니라서 새 버전을 자동으로 받지 않아요")], Badge::Hidden, check)
         }
         None | Some(Stage::Latest) => match checked {
-            Some(at) => plain("최신 판이에요", vec![format!("{label} · {} 확인", ago(at, now))], Badge::Done, check),
-            None => plain(format!("kasaterm {label}"), vec!["아직 새 판을 확인하지 않았어요".into()], Badge::Hidden, check),
+            Some(at) => plain("최신 버전이에요", vec![format!("{label} · {} 확인", ago(at, now))], Badge::Done, check),
+            None => plain(format!("kasaterm {label}"), vec!["아직 새 버전을 확인하지 않았어요".into()], Badge::Hidden, check),
         },
-        Some(Stage::Checking) => Content { disabled: true, ..plain("새 판을 찾는 중…", vec![label], Badge::Spin, check) },
+        Some(Stage::Checking) => Content { disabled: true, ..plain("새 버전을 찾는 중…", vec![label], Badge::Spin, check) },
         Some(stage) => content(stage, facts),
     }
 }
@@ -959,7 +959,7 @@ pub(crate) fn rig_choice(c: &Content, wanted: Option<&str>) -> Option<Action> {
     c.buttons.last().map(|(_, a)| *a)
 }
 
-/// 업데이터 없는 판(dev·검증 리그)에서 카드 흐름을 보는 길 — `KASATERM_FAKE_UPDATE=<판>` 이면 켠 뒤 한 번 「찾음」을
+/// 업데이터 없는 판(dev·검증 리그)에서 카드 흐름을 보는 길 — `KASATERM_FAKE_UPDATE=<버전>` 이면 켠 뒤 한 번 「찾음」을
 /// 세우고(`KASATERM_FAKE_UPDATE_QUIET` 면 안 세운다), 단추마다 다음 단계로 넘긴다. 「지금 확인」은 0.5초 찾다가 그 판을 찾는다(`latest` 면 「최신」).
 /// 받기는 2초에 걸쳐 차오르고, 다시 켜기는 1.5초 뒤 「바뀌었어요」로 끝난다.
 static FAKE: Mutex<Option<(String, Instant)>> = Mutex::new(None);
@@ -1095,7 +1095,7 @@ mod tests {
         assert!(blocked.body[0].contains("덮개"));
         assert!(content(&ready, &chosen()).body[0].contains("1분 손을 떼면"), "기다릴 것이 없으면 쉬기만 기다린다");
         assert!(keeps_waiting(Some(&ready), Some("0.2.300")), "같은 판의 준비됨을 다시 알려도 기다림은 남는다");
-        assert!(!keeps_waiting(Some(&Stage::Ready { version: "0.2.301".into() }), Some("0.2.300")), "더 새 판이 오면 다시 고른다");
+        assert!(!keeps_waiting(Some(&Stage::Ready { version: "0.2.301".into() }), Some("0.2.300")), "더 새 버전이 오면 다시 고른다");
         assert!(!keeps_waiting(Some(&Stage::Installing { version: "0.2.300".into() }), Some("0.2.300")));
     }
 
@@ -1142,7 +1142,7 @@ mod tests {
         let checked = now - Duration::from_secs(180);
         let row = settings_content(None, &facts(), Some(checked), now);
         if !crate::version::is_local_build() {
-            assert_eq!(row.title, "최신 판이에요");
+            assert_eq!(row.title, "최신 버전이에요");
             assert!(row.body[0].ends_with("3분 전 확인"));
             assert_eq!(row.badge, Badge::Done);
         }

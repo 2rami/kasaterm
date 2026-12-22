@@ -416,7 +416,7 @@ void main() {
       expect(shared, isEmpty);
     });
 
-    testWidgets('전 판이 받아 둔 완성본이 있으면 받지 않고 그 파일을 넘긴다(지우지 않는다)', (tester) async {
+    testWidgets('이전 버전이 받아 둔 완성본이 있으면 받지 않고 그 파일을 넘긴다(지우지 않는다)', (tester) async {
       store.done[_info(_video).sha256] = _fixtures[_video]!.bytes;
       await pumpChat(tester, mediaBlock(_video, 12));
       await tester.tap(find.byTooltip('저장'));

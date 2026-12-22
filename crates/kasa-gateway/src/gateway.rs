@@ -265,7 +265,7 @@ pub struct Gate {
     workspace: Option<Arc<workspace::Service>>,
     /// 계정에 붙인 메일·PR 일 권한(`connections.rs`). 상태 폴더가 없으면 `None`.
     connections: Option<Arc<kasa_identity::connections::Service>>,
-    /// Ad Hoc 설치 판(`gateway_install.rs`). 상태 폴더가 없으면 창구도 없다.
+    /// Ad Hoc 설치 버전(`gateway_install.rs`). 상태 폴더가 없으면 창구도 없다.
     install_dir: Option<PathBuf>,
     enroll: Arc<install::Enroll>,
     /// 원격 승인 요청(메모리)·승인 열쇠·폰 푸시 토큰(`gateway_approvals.rs`).
@@ -544,7 +544,7 @@ impl Gate {
         self.any_device_by_token(bearer(headers)?)
     }
 
-    /// 카사텀·폰의 기기 토큰. 런처 토큰은 여기서 거절한다 — 앱 판만 다루는 런처 토큰이 업링크·계정 프록시
+    /// 카사텀·폰의 기기 토큰. 런처 토큰은 여기서 거절한다 — 앱 버전만 다루는 런처 토큰이 업링크·계정 프록시
     /// (칸 조작)·설정 동기화에 닿지 않게, 새 길도 이것을 쓰면 저절로 막힌다.
     fn device_by_token(&self, token: &str) -> Option<(String, DeviceRec)> {
         self.any_device_by_token(token).filter(|(_, d)| d.kind != launcher::KIND)
@@ -1395,7 +1395,7 @@ fn account_uplinks(gate: &Gate, account: &str) -> Vec<Arc<Uplink>> {
 }
 
 /// 계정으로 지금 붙어 있는 기기들과 그중 폰의 기준 기기(`hub`, 기계 경로 없는 요청이 가는 곳).
-/// 기준 기기의 명부는 다른 계정 기기를 모르거나 옛 판이라 「연결 안 됨」으로 내보낼 수 있고, 기준 기기는
+/// 기준 기기의 명부는 다른 계정 기기를 모르거나 이전 버전이라 「연결 안 됨」으로 내보낼 수 있고, 기준 기기는
 /// 가장 최근에 붙은 기기라 재접속마다 바뀐다 — 폰은 이 목록으로 기기마다 `~id` 로 관문을 거쳐 직접 닿는다.
 async fn account_machines(State(gate): State<Gate>, headers: axum::http::HeaderMap) -> axum::response::Response {
     let Some(access) = account_access(&gate, &headers).filter(AccountAccess::valid) else {

@@ -68,7 +68,7 @@ pub(crate) fn execute_with_progress(
             let previous_destinations: HashSet<SessionIdentity> = dest_snapshot.sessions.iter()
                 .map(|row| row.identity.clone()).collect();
             if !origin_snapshot.room_transfer_supported || !dest_snapshot.room_transfer_supported {
-                anyhow::bail!("출발·도착 기계 모두 도착 방 선택을 지원하는 새 판이 필요해요");
+                anyhow::bail!("출발·도착 기계 모두 도착 방 선택을 지원하는 새 버전이 필요해요");
             }
             if let RoomTarget::Existing(id) = &room {
                 if !dest_snapshot.rooms.iter().any(|item| &item.id == id) { anyhow::bail!("도착 방이 바뀌었어요. 다시 골라 주세요"); }

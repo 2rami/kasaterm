@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # 맥북에서 구운 kasaterm 을 맥미니에 갈아입힌다.
 #
-# 미니는 스스로 못 따라온다. 이유가 둘이다: ①자기설치는 「새 판이 어디 있나」를
+# 미니는 스스로 못 따라온다. 이유가 둘이다: ①자기설치는 「새 버전이 어디 있나」를
 # 빌드 시각의 절대경로(`CARGO_MANIFEST_DIR`)로 기억하는데 미니엔 그 경로가 없다
 # (/Users/kasa/… vs /Users/miku/…) ②미니엔 cargo 도 node 도 없어 거기서 굽지도
 # 못한다. 그래서 구운 번들을 부쳐 주는 것 말고는 길이 없다.
@@ -15,7 +15,7 @@
 set -euo pipefail
 
 # 기본은 랙 미니(정본, 2026-09-06 이후) — 옛 미니(macmini-nacho)로 보내면 아무도 없는
-# 곳에 새 판만 쌓인다(2026-09-09 실측: 「학생: 없음」·bootstrap 실패).
+# 곳에 새 버전만 쌓인다(2026-09-09 실측: 「학생: 없음」·bootstrap 실패).
 HOST="${KASATERM_MINI_HOST:-nachoneko}"
 LABEL="com.geono.kasaterm"
 STAGE="kasaterm-dist"          # 미니 홈 아래. 레포 밖에 둔다 — 레포를 더럽히면
@@ -37,8 +37,8 @@ rmt() { ssh -o ConnectTimeout=10 "$HOST" "$1"; }
 [ -x "$SRC/Contents/MacOS/kasaterm" ] || { echo "먼저 구워야 해요: bash scripts/build-app.sh" >&2; exit 1; }
 rmt 'true' >/dev/null 2>&1 || { echo "$HOST 에 못 붙었어요" >&2; exit 1; }
 
-# 이미 같은 판이면 아무것도 안 한다. 판정은 굽힌 시각(mtime)이다 — 버전 문자열은
-# 태그를 올리기 전까지 수백 번 구워도 같은 값이라 판을 못 가른다.
+# 이미 같은 버전이면 아무것도 안 한다. 판정은 굽힌 시각(mtime)이다 — 버전 문자열은
+# 태그를 올리기 전까지 수백 번 구워도 같은 값이라 버전을 못 가른다.
 LOCAL_TS=$(stat -f %m "$SRC/Contents/MacOS/kasaterm")
 REMOTE_TS=$(rmt 'stat -f %m ~/Applications/kasaterm.app/Contents/MacOS/kasaterm 2>/dev/null || echo 0')
 say "맥북 $(date -r "$LOCAL_TS" '+%m-%d %H:%M')  ·  미니 $( [ "$REMOTE_TS" = 0 ] && echo 없음 || date -r "$REMOTE_TS" '+%m-%d %H:%M')"
@@ -78,7 +78,7 @@ SWAP=$(cat <<'REMOTE'
 set -e
 U=$(id -u); L=com.geono.kasaterm
 RUN=~/Applications/kasaterm.app/Contents/MacOS/kasaterm
-test -x ~/kasaterm-dist/kasaterm.app/Contents/MacOS/kasaterm || { echo "부쳐진 판이 없어요"; exit 1; }
+test -x ~/kasaterm-dist/kasaterm.app/Contents/MacOS/kasaterm || { echo "받은 버전이 없어요"; exit 1; }
 launchctl bootout "gui/$U/$L" 2>/dev/null || true
 # launchd 밖에서(open 으로) 뜬 앱은 bootout 이 아무것도 안 한다 — 그때는 TERM 으로
 # 곱게 끈다(앱의 exiting 이 세션을 저장한다). 2026-09-10 실측: 이 줄이 없어 20초를
@@ -92,7 +92,7 @@ fi
 rm -rf ~/Applications/kasaterm.app
 cp -R ~/kasaterm-dist/kasaterm.app ~/Applications/
 touch ~/Applications/kasaterm.app
-# ssh 에서는 bootstrap 이 「5: Input/output error」로 거절되곤 한다 — set -e 에 걸려 새 판이
+# ssh 에서는 bootstrap 이 「5: Input/output error」로 거절되곤 한다 — set -e 에 걸려 새 버전이
 # 깔린 채 앱이 안 뜨지 않게 open 으로 받친다(그 앱은 라벨 밖에서 돈다, FIND_PID 가 그래서 경로로 찾는다).
 launchctl bootstrap "gui/$U" ~/Library/LaunchAgents/$L.plist 2>/dev/null || open -a ~/Applications/kasaterm.app
 echo ok
@@ -104,7 +104,7 @@ if [ "$DRY" = 0 ]; then
   sleep 6
   NEW=$(rmt 'stat -f %m ~/Applications/kasaterm.app/Contents/MacOS/kasaterm')
   UP=$(rmt "pgrep -f 'Applications/kasaterm.app/Contents/MacOS/kasaterm' | head -1")
-  say "미니 판 $(date -r "$NEW" '+%m-%d %H:%M')  ·  pid ${UP:-안 뜸}"
+  say "미니 버전 $(date -r "$NEW" '+%m-%d %H:%M')  ·  pid ${UP:-안 뜸}"
   [ -n "$UP" ] || { echo "앱이 다시 안 떴어요 — 미니에서 launchctl 로그(/tmp/kasaterm-agent.log)를 보세요" >&2; exit 1; }
   rmt "sleep 4; S=\$($FIND_SOCK); [ -n \"\$S\" ] && KASATERM_SOCKET_PATH=\"\$S\" $CLI board 2>/dev/null | python3 -c 'import json,sys; d=json.load(sys.stdin); b=d[\"result\"][\"board\"]; print(\"[sync-mini] 돌아온 학생 %d명: %s\" % (len(b), \", \".join(p.get(\"character\") or \"?\" for p in b)))'" || say "학생 확인은 못 했어요(앱이 아직 뜨는 중일 수 있어요)"
 fi

@@ -43,7 +43,7 @@ pub fn parse_models(response: &Value) -> Vec<ClaudeModel> {
     out
 }
 
-/// 설명 앞머리(「Opus 5.5 · Best for …」)가 판 번호를 담는다. `displayName` 은 판이 없을 때가 있다(「Fable」).
+/// 설명 앞머리(「Opus 5.5 · Best for …」)가 버전 번호를 담는다. `displayName` 은 버전이 없을 때가 있다(「Fable」).
 fn label_of(m: &Value, value: &str) -> String {
     let head = m["description"].as_str().and_then(|d| d.split(" · ").next()).map(str::trim).unwrap_or_default();
     let mut label = if head.is_empty() || head.len() > 24 {
@@ -135,7 +135,7 @@ pub fn choices() -> Vec<ClaudeModel> {
 }
 
 /// 설정의 Claude 모델 줄 — 맨 앞 「기본」(`--model` 안 붙임), 다음 CLI 목록. 받은 적이 없으면 별칭 셋으로 메운다.
-/// 지금 고른 값이 목록에 없으면(옛 판·손으로 쓴 값) 끝에 붙여, 선택이 화면에서 사라지지 않게 한다.
+/// 지금 고른 값이 목록에 없으면(이전 버전·손으로 쓴 값) 끝에 붙여, 선택이 화면에서 사라지지 않게 한다.
 pub fn setting_choices(current: &str) -> Vec<ClaudeModel> {
     with_default_and_current(choices(), current)
 }

@@ -77,7 +77,7 @@ fn origin_of(url: &Url) -> Option<String> {
 }
 
 /// 폰 앱이 앱 안 Safari 화면으로 열 이 기계 localhost 주소면 그 주소(`0.0.0.0` 은 `localhost` 로) — 임시 터널 대신 폰이
-/// `/net/tcp` 로 이 기계 포트를 끌어간다(docs/kasanet.md P5). 새 판 폰 앱이 없거나 사설망 주소면 None(터널 그대로).
+/// `/net/tcp` 로 이 기계 포트를 끌어간다(docs/kasanet.md P5). 새 버전 폰 앱이 없거나 사설망 주소면 None(터널 그대로).
 pub fn in_app_url(raw: &str) -> Option<String> {
     let mut url = Url::parse(raw).ok()?;
     let host = url.host_str()?.trim_matches(['[', ']']).to_string();
@@ -263,7 +263,7 @@ mod tests {
 
     #[test]
     fn in_app_only_for_this_machine_once_a_new_phone_app_registered() {
-        assert!(in_app_url("http://localhost:3000/").is_none(), "새 판 폰 앱이 없으면 터널 그대로");
+        assert!(in_app_url("http://localhost:3000/").is_none(), "새 버전 폰 앱이 없으면 터널 그대로");
         crate::kasanet::note_phone_app(None);
         assert_eq!(in_app_url("http://localhost:3000/a?b=1#c").as_deref(), Some("http://localhost:3000/a?b=1#c"));
         assert_eq!(in_app_url("http://0.0.0.0:5173/x").as_deref(), Some("http://localhost:5173/x"));

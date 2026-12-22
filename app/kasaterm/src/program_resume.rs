@@ -340,7 +340,7 @@ fn owner_alive(rec: &kasa_pty::ResumeRecord) -> bool {
     same_name(&first, &want) || (interpreter && same_name(second.trim_end_matches(".js").trim_end_matches(".py"), &want))
 }
 
-/// 판 번호만 다른 같은 프로그램(`python3`·`python3.12`)은 같은 것으로 본다.
+/// 버전 번호만 다른 같은 프로그램(`python3`·`python3.12`)은 같은 것으로 본다.
 fn same_name(a: &str, b: &str) -> bool {
     let core = |s: &str| s.to_ascii_lowercase().trim_end_matches(|c: char| c.is_ascii_digit() || c == '.').to_string();
     !a.is_empty() && core(a) == core(b)

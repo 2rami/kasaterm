@@ -1,15 +1,15 @@
-//! `/relay/launcher/*` — 카사런처(앱 설치·업데이트 런처)가 같은 계정 기기들의 앱 판을 모으고,
+//! `/relay/launcher/*` — 카사런처(앱 설치·업데이트 런처)가 같은 계정 기기들의 앱 버전을 모으고,
 //! 다른 기기에 업데이트를 맡긴다.
 //!
 //! - 런처 토큰(`kind: "launcher"`)은 여기와 `whoami`·`logout` 에서만 통한다. 업링크·계정 프록시(칸 조작)·
-//!   설정 동기화는 `Gate::device_by_token` 이 거절한다 — 런처 기기는 앱 판만 다루는데, 같은 토큰이 학생 칸에
+//!   설정 동기화는 `Gate::device_by_token` 이 거절한다 — 런처 기기는 앱 버전만 다루는데, 같은 토큰이 학생 칸에
 //!   닿으면 런처가 새는 순간 카사텀 기기가 새는 것과 같아진다.
-//! - 맡길 수 있는 일은 「카탈로그의 그 앱을 최신 판으로」뿐이다. 주소·파일을 넘기지 않으니 받는 런처는 늘
-//!   제 카탈로그·GitHub 의 sha256·서명 확인을 거친다. 계정이 새도 공식 최신 판 설치까지만 시킬 수 있다.
-//! - 받는 쪽은 `GET /relay/launcher/sync` 를 25초까지 걸어 두고, 명령이 오거나 같은 계정 기기의 판이 바뀌면
+//! - 맡길 수 있는 일은 「카탈로그의 그 앱을 최신 버전으로」뿐이다. 주소·파일을 넘기지 않으니 받는 런처는 늘
+//!   제 카탈로그·GitHub 의 sha256·서명 확인을 거친다. 계정이 새도 공식 최신 버전 설치까지만 시킬 수 있다.
+//! - 받는 쪽은 `GET /relay/launcher/sync` 를 25초까지 걸어 두고, 명령이 오거나 같은 계정 기기의 버전이 바뀌면
 //!   바로 돌아온다 — 진행 막대가 다른 기기 화면에서도 따라 움직인다.
 //! - 상태는 메모리에만 둔다. 관문이 다시 뜨면 런처들이 1분 안에 다시 올린다.
-//! - `GET /relay/launcher/ios-apps` 는 모바일 런처가 띄울 아이폰 앱 판과 Ad Hoc 설치 링크(`gateway_install.rs`) — 관리자 계정에만.
+//! - `GET /relay/launcher/ios-apps` 는 모바일 런처가 띄울 아이폰 앱 버전과 Ad Hoc 설치 링크(`gateway_install.rs`) — 관리자 계정에만.
 //! - `GET /relay/launcher/channels` 는 공개 GitHub 릴리스가 아닌 앱(카사브라우저)의 업데이트 창구 주소·토큰을 허락된 계정의
 //!   런처에게만 준다. 허락은 상태 파일 옆 `relay-launcher-channels.json`(0600)을 사람이 고쳐 정한다 — 그 파일이 없으면 아무에게도 안 준다.
 
@@ -36,7 +36,7 @@ pub(super) struct Board {
 
 #[derive(Default)]
 struct Inner {
-    /// 계정 → 그 계정 기기 판이 바뀐 횟수. 받는 쪽이 「내가 본 뒤로 바뀌었나」를 이것으로 본다.
+    /// 계정 → 그 계정 기기 버전이 바뀐 횟수. 받는 쪽이 「내가 본 뒤로 바뀌었나」를 이것으로 본다.
     revs: HashMap<String, u64>,
     devices: HashMap<String, Entry>,
 }
@@ -151,7 +151,7 @@ impl Board {
         self.changed.notify_waiters();
     }
 
-    /// 명령이 있거나 `seen` 뒤로 판이 바뀌었으면 지금 줄 몸통, 아니면 None. 준 명령은 가져간 것으로 본다.
+    /// 명령이 있거나 `seen` 뒤로 버전이 바뀌었으면 지금 줄 몸통, 아니면 None. 준 명령은 가져간 것으로 본다.
     fn ready(&self, gate: &Gate, me: &str, account: &str, seen: Option<u64>, force: bool) -> Option<serde_json::Value> {
         let active = active_devices(gate, account);
         let mut inner = self.inner.lock().unwrap();
@@ -291,7 +291,7 @@ async fn read_body<T: serde::de::DeserializeOwned>(req: axum::extract::Request) 
     serde_json::from_slice(&bytes).map_err(|_| json_err(StatusCode::BAD_REQUEST, "bad_request"))
 }
 
-/// `PUT /relay/launcher/state` — 이 기기의 앱 판·진행 상태.
+/// `PUT /relay/launcher/state` — 이 기기의 앱 버전·진행 상태.
 async fn put_state(State(gate): State<Gate>, req: axum::extract::Request) -> axum::response::Response {
     let headers = req.headers().clone();
     if let Err(denied) = launcher(&gate, &headers) {
@@ -319,7 +319,7 @@ struct SyncQuery {
     wait: Option<u64>,
 }
 
-/// `GET /relay/launcher/sync?rev=<본 판>&wait=<초>` — 이 기기에 맡겨진 명령과 같은 계정 기기 판.
+/// `GET /relay/launcher/sync?rev=<본 버전>&wait=<초>` — 이 기기에 맡겨진 명령과 같은 계정 기기 버전.
 /// 명령이 없고 `rev` 뒤로 바뀐 것도 없으면 `wait`(최대 25초)까지 기다렸다 그대로 준다.
 async fn sync(
     State(gate): State<Gate>,

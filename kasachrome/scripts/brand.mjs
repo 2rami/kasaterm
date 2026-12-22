@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// 배포판을 만든다. 소스는 개인판 이름 그대로 두고 여기서만 갈아입힌다.
+// 배포 버전을 만든다. 소스는 개인 버전 이름 그대로 두고 여기서만 갈아입힌다.
 //   node scripts/brand.mjs                          → dist/<key>/
 //   node scripts/brand.mjs --out ../sionic/storm-browser
 //
@@ -28,18 +28,18 @@ const OUT = process.argv.includes('--out') && outArg
 // node_modules 는 받는 쪽에서 npm install 로 만든다.
 const COPY = ['extension', 'bridge', 'mcp', 'scripts', 'package.json', 'README.md']
 
-// --out 으로 실물 폴더에 쓸 때 그 안의 .git 은 남긴다 — 배포판이 자체 이력을 갖기 때문이다.
+// --out 으로 실물 폴더에 쓸 때 그 안의 .git 은 남긴다 — 배포 버전이 자체 이력을 갖기 때문이다.
 // 그 외 우리가 심는 파일은 매번 새로 짓는다(옛 빌드의 잔재가 섞이면 추적이 안 된다).
 for (const item of [...COPY, 'node_modules']) rmSync(join(OUT, item), { recursive: true, force: true })
 mkdirSync(OUT, { recursive: true })
 for (const item of COPY) cpSync(join(ROOT, item), join(OUT, item), { recursive: true })
 
-// 브랜드 아이콘으로 갈아끼운다. 개인판 아이콘은 도형 생성물이고 이쪽은 로고 합성물이라
+// 브랜드 아이콘으로 갈아끼운다. 개인 버전 아이콘은 도형 생성물이고 이쪽은 로고 합성물이라
 // 만드는 경로가 아예 다르다(scripts/icons.mjs vs scripts/icons-brand.mjs).
 const brandIcons = join(ROOT, 'brand', BRAND.key, 'icons')
 if (!existsSync(brandIcons)) throw new Error(`${brandIcons} 가 없습니다 — scripts/icons-brand.mjs 로 먼저 구우세요`)
 cpSync(brandIcons, join(OUT, 'extension', 'icons'), { recursive: true })
-// 배포판을 다시 브랜딩할 일은 없다. 아이콘 굽는 스크립트도 개인판 레포에서만 돌린다.
+// 배포 버전을 다시 브랜딩할 일은 없다. 아이콘 굽는 스크립트도 개인 버전 레포에서만 돌린다.
 rmSync(join(OUT, 'scripts', 'brand.mjs'), { force: true })
 rmSync(join(OUT, 'scripts', 'icons-brand.mjs'), { force: true })
 // 호스트 터미널 어댑터는 남의 맥에서 100% 죽은 코드다. identity.mjs 가 optional import 라 빠져도 돈다.
@@ -57,7 +57,7 @@ function swap(rel, pairs) {
   writeFileSync(p, t)
 }
 
-// 개인판에만 두는 장식. 회사 화면에 섞이면 튀므로 통째로 뺀다.
+// 개인 버전에만 두는 장식. 회사 화면에 섞이면 튀므로 통째로 뺀다.
 function dropBlock(rel, marker) {
   const p = join(OUT, rel)
   const t = readFileSync(p, 'utf8')

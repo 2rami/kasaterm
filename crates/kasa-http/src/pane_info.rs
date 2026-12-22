@@ -2,7 +2,7 @@
 //! 거울로 연 기기는 `GET /term/pane-info` 를 길게 쥐어 받는다. 신원 확인은 Git 열(`git_panel`)과 같다 — 기계 id·
 //! 칸·surface_key 가 지금 원본과 맞아야 답한다.
 //!
-//! 쥐는 동안 그 칸의 mod 사실 판(`claude_mod::seq`)이 바뀌면 바로, 프로세스·포트가 바뀌면 1초 안에 답한다.
+//! 쥐는 동안 그 칸의 mod 사실 버전(`claude_mod::seq`)이 바뀌면 바로, 프로세스·포트가 바뀌면 1초 안에 답한다.
 
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -15,7 +15,7 @@ pub const WAIT_CAP_MS: u64 = 8000;
 /// mod 신호가 없는 변화(프로세스가 뜨고 짐·포트)를 쥔 채로 다시 보는 간격.
 const RECHECK: Duration = Duration::from_secs(1);
 
-/// 칸 id → (카드, 판 지문). 지문은 나이(경과 시간)를 뺀 사실이 같으면 같다 — 같으면 쥐고 있는다.
+/// 칸 id → (카드, 버전 지문). 지문은 나이(경과 시간)를 뺀 사실이 같으면 같다 — 같으면 쥐고 있는다.
 type Provider = Arc<dyn Fn(&str) -> Option<(Value, u64)> + Send + Sync>;
 static PROVIDER: OnceLock<Provider> = OnceLock::new();
 

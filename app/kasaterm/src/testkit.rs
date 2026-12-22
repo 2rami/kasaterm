@@ -484,7 +484,7 @@ impl App {
         eprintln!("[autoconfirm] confirm_or_close_window -> raised={raised}");
     }
     /// Headless 학생 교체 확인 repro: `KASATERM_AUTOSWAPCONFIRM_MS` 뒤에 카드를
-    /// 띄운다. `_TO=<학생>`(기본 노을), `_FRESH=1` 이면 이어붙일 대화가 없는 판.
+    /// 띄운다. `_TO=<학생>`(기본 노을), `_FRESH=1` 이면 이어붙일 대화가 없는 버전.
     ///
     /// 실제 경로(`ask_or_repersona`)를 태울 수 없는 이유는 계정 카드와 같다 —
     /// 헤드리스에는 claude 가 도는 pane 이 없어 늘 「묻지 않고 바로」로 갈린다.
@@ -1216,7 +1216,7 @@ impl App {
         eprintln!("[autotoast] {msg:?}");
     }
 
-    /// `KASATERM_AUTOCARDS_MS` 뒤에 복원 진행·올리기 모서리 카드를 세운다(새 판 카드는 `KASATERM_FAKE_UPDATE`).
+    /// `KASATERM_AUTOCARDS_MS` 뒤에 복원 진행·올리기 모서리 카드를 세운다(새 버전 카드는 `KASATERM_FAKE_UPDATE`).
     /// 작은 창에서 카드끼리 쌓이는 자리를 보는 리그다. 복원 진행은 다 짓기 전(`built=false`)이라 저절로 걷히지 않는다.
     pub(crate) fn run_pending_autocards(&mut self) {
         use std::sync::atomic::{AtomicBool, Ordering};
@@ -2612,7 +2612,7 @@ impl App {
             ("④ 그 뒤 claude 가 또", "네번째이름", None),
         ] {
             if let Some(h) = by_hand {
-                // 옛 판의 쪽지 `--title` 이 꽂던 자리와 같은 두 칸.
+                // 이전 버전의 쪽지 `--title` 이 꽂던 자리와 같은 두 칸.
                 let mut ws = self.ws.lock().unwrap();
                 if let Some(p) = ws.panes.get_mut(&pid) {
                     p.title = Some(h.to_string());
@@ -4069,7 +4069,7 @@ impl App {
         let scale = self.effective_scale();
         let (w, h) = (size.width as f32 / scale, size.height as f32 / scale);
         // 칸 좌표는 pane 밖(제목줄 등)에서도 가장자리 칸으로 붙어 나오므로 그 칸으로 읽히는 px 들의 가운데를 쓴다.
-        // 칸보다 작은 걸음으로 한 점을 찾고 그 둘레만 2px 로 잰다 — 창 전체를 2px 로 훑으면 디버그 판에서 글 하나에 수 초였다.
+        // 칸보다 작은 걸음으로 한 점을 찾고 그 둘레만 2px 로 잰다 — 창 전체를 2px 로 훑으면 디버그 버전에서 글 하나에 수 초였다.
         let hit = |x: f32, y: f32| self.px_to_pane_cell(x, y).is_some_and(|(p, c, r)| p == pane && c == col && r == row);
         let coarse = 6.0;
         let mut seed = None;
@@ -5078,7 +5078,7 @@ impl App {
         // 그리고 **밀린 단계는 한 번에 다 소화한다.** 한 패스에 한 단계만 처리하면
         // 스크립트가 사실상 "프레임 수"로 페이싱된다 — 디버그 빌드의 raw 편집기는
         // 한 프레임이 swash 글리프 힌팅에 수 초를 쓰므로(샘플러로 확인), 같은
-        // 스크립트가 판마다 3~7단계에서 제멋대로 끊겼다. 코드 문제로 보였지만
+        // 스크립트가 버전마다 3~7단계에서 제멋대로 끊겼다. 코드 문제로 보였지만
         // 실은 하네스가 프레임을 못 따라간 것이다.
         let plan = PLAN.get_or_init(|| {
             let spec = std::env::var("KASATERM_TEST_MD_SCRIPT").ok()?;
@@ -8435,7 +8435,7 @@ impl App {
         }
     }
     /// `KASATERM_AUTOUNREAD="%2"` — 그 pane 을 "끝났는데 아직 안 본" 상태로 세운다.
-    /// 방 단위인 `KASATERM_AUTOALERT` 의 pane 판 — 완료 숨쉬기가 방 전체가 아니라
+    /// 방 단위인 `KASATERM_AUTOALERT` 의 pane 버전 — 완료 숨쉬기가 방 전체가 아니라
     /// **그 세션 줄** 에만 걸리는지 보려면 둘을 따로 세울 수 있어야 한다.
     ///
     /// autowait 과 같은 이유로 매 틱 다시 넣는다: `sync_dock_badge` 가 활성 pane 을

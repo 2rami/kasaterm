@@ -763,7 +763,7 @@ fn picked_names_uncached(picks: &[(String, Vec<String>)]) -> Vec<String> {
     })
 }
 
-/// 위의 캐시판. 배정은 pane 이 뜰 때마다 도는데 `read_character_picks` 는 매번 디스크를
+/// 위의 캐시 버전. 배정은 pane 이 뜰 때마다 도는데 `read_character_picks` 는 매번 디스크를
 /// 읽고 테마 파일까지 훑는다 — settings.json 의 mtime 이 그대로면 재사용한다.
 #[allow(clippy::type_complexity)]
 static PICKED: std::sync::OnceLock<

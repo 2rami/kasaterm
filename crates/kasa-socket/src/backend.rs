@@ -387,7 +387,7 @@ pub struct PaneActivity {
     #[serde(default)]
     pub window_idx: usize,
     /// 그 방의 사이드바 번호(⌘N, 1부터) — 사람이 「N번방」이라 부르는 번호. `window_idx`+1 과 다를 수
-    /// 있다(보기 방은 이 기기 방 뒤로 센다). 화면에 없는 칸·옛 판은 None.
+    /// 있다(보기 방은 이 기기 방 뒤로 센다). 화면에 없는 칸·이전 버전은 None.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub room_number: Option<usize>,
     /// 구독 한도 사용률(%) — **codex 전용**, claude pane 은 None.
@@ -613,7 +613,7 @@ pub struct SeatRoom {
 }
 
 impl SeatRoom {
-    /// 사람에게 말할 방 번호. 번호를 안 주는 옛 판은 인덱스+1 로 — 그쪽에 보기 방이 끼면 틀릴 수 있다.
+    /// 사람에게 말할 방 번호. 번호를 안 주는 이전 버전은 인덱스+1 로 — 그쪽에 보기 방이 끼면 틀릴 수 있다.
     pub fn shown(&self) -> Option<usize> {
         self.number.or(self.window.map(|w| w + 1))
     }
@@ -729,7 +729,7 @@ pub trait Backend: Send + Sync {
         anyhow::bail!("migrate back: 이 백엔드는 지원하지 않는다")
     }
     fn transfer_migrate(&self, _request: &crate::transfer::MigrateRequest) -> Result<String> {
-        anyhow::bail!("도착 방을 고르는 이사는 이 기계의 새 판이 필요해요")
+        anyhow::bail!("도착 방을 고르는 이사는 이 기계의 새 버전이 필요해요")
     }
     /// 기계 하나의 학생 pane 전부를 이 창의 거울로 **펼친다** — 원격 방(창)마다
     /// 이쪽에도 새 창을 만들어 같은 묶음으로 미러링한다. GUI 백엔드 전용.
@@ -1413,7 +1413,7 @@ pub trait Backend: Send + Sync {
     fn reveal_terminal(&self, _show: bool, _focus_pane: Option<&str>) -> Result<()> {
         anyhow::bail!("reveal_terminal not supported")
     }
-    /// 지금 화면에 쓰이는 디자인 토큰(색 팔레트·실루엣). 설정 화면의 웹뷰 판이
+    /// 지금 화면에 쓰이는 디자인 토큰(색 팔레트·실루엣). 설정 화면의 웹뷰 버전이
     /// 이걸 CSS 변수로 심어 네이티브와 같은 색으로 그린다.
     ///
     /// 트레이트를 거치는 이유는 의존 방향이다 — 토큰의 정본은 GUI crate 의

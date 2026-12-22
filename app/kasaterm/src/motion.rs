@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-/// 상태가 새로 들어설 때(새 판 카드 글자 교차 등) — SwiftUI 기본 스프링을 실측한 값.
+/// 상태가 새로 들어설 때(새 버전 카드 글자 교차 등) — SwiftUI 기본 스프링을 실측한 값.
 pub(crate) const RESPONSE_ENTER: f32 = 0.37;
 /// 원래 상태로 돌아갈 때.
 pub(crate) const RESPONSE_SETTLE: f32 = 0.55;

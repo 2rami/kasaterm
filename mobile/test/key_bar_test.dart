@@ -103,7 +103,7 @@ void main() {
     });
 
     test('저장 뒤에 생긴 키는 기본대로 끼우고, 모르는 이름은 버린다', () {
-      // ⌘·home 이 없던 판의 저장본 — 사람이 enter 를 맨 앞에 두고 tab 을 뺐다.
+      // ⌘·home 이 없던 버전의 저장본 — 사람이 enter 를 맨 앞에 두고 tab 을 뺐다.
       final saved = jsonEncode({
         'order': ['enter', 'esc', 'tab', 'ctrl', 'ctrl-c', 'left', 'down', 'up', 'right', 'backspace', 'newline', 'shift-tab', 'gone-key', 'end', 'page-up', 'page-down', 'delete'],
         'hidden': ['tab', 'shift-tab', 'end', 'page-up', 'page-down', 'delete', 'gone-key'],

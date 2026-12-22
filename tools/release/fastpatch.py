@@ -8,7 +8,7 @@
 - dry-run 모든 단계의 명령과 원격 사실(태그·CI·피드)을 읽기만으로 보인다.
 - run     검사·굽기(격리 워크트리)를 실제로 하고, 게시 단계는 명령만 보인다.
           `--live --approval ap_…` 일 때만 나쵸에서 승인을 한 번 소비하고 게시한다. 끝난 단계는 건너뛴다.
-- status  원격 사실과 기기마다 지금 판(버전+SHA)·목표·마지막 확인·오프라인.
+- status  원격 사실과 기기마다 지금 버전(버전+SHA)·목표·마지막 확인·오프라인.
 
 docs/fast-patch-release.md.
 """
@@ -76,13 +76,13 @@ def remote_versions(repo, remote="origin"):
     return sorted(set(found))
 
 
-# 굽기·서명 스크립트 — scripts/ 아래지만 기기에 가는 번들·MSI 를 바꾼다. 이것만 고친 판이 「플랫폼 없음」으로 정책 밖이 되어
+# 굽기·서명 스크립트 — scripts/ 아래지만 기기에 가는 번들·MSI 를 바꾼다. 이것만 고친 버전이 「플랫폼 없음」으로 정책 밖이 되어
 # v0.2.263 Windows MSI 굽기 고침이 못 나갔다(2026-11-22).
 PACKAGING = ("scripts/build-app.sh", "scripts/kasaterm.entitlements", "scripts/windows/package.ps1")
 
 
 def classify(paths):
-    """바뀐 파일 → 어느 배포가 필요한가. 네이티브는 앱 업데이트, 폰은 설치 링크 판, 문서·인프라는 기기에 안 간다."""
+    """바뀐 파일 → 어느 배포가 필요한가. 네이티브는 앱 업데이트, 폰은 설치 링크 버전, 문서·인프라는 기기에 안 간다."""
     kinds = {"native": [], "mobile": [], "feed": [], "docs": [], "infra": []}
     for p in paths:
         if p in PACKAGING:
@@ -132,13 +132,13 @@ def capabilities(repo):
             "updater": "winsparkle" if win_src else None,
             "feed": WIN_FEED,
             "channels": ["stable", "preview"] if WIN_PREVIEW_FEED in win_src else ["stable"],
-            "apply": "MSI 설치본만 — 토스트 [설치]·판 번호 줄을 눌렀을 때 MSI 실행",
+            "apply": "MSI 설치본만 — 토스트 [설치]·버전 번호 줄을 눌렀을 때 MSI 실행",
         },
         "ios": {
             "path": "adhoc" if text("mobile/tool/adhoc.sh") else None,
             "channels": ["adhoc-install-link"],
             "hotpatch": False,
-            "apply": "mobile/tool/adhoc.sh 로 설치 링크 새 판, 사람이 링크에서 설치 — 바이너리 핫패치 없음. 이 도구의 단계 밖",
+            "apply": "mobile/tool/adhoc.sh 로 설치 링크 새 버전, 사람이 링크에서 설치 — 바이너리 핫패치 없음. 이 도구의 단계 밖",
         },
         # 태그 커밋의 CI(release.yml·manifest 검사)가 정식 승격 표식을 알아야 그 표식을 단다 — 모르는 옛 커밋에 달면 그 태그의
         # resolve 가 모르는 manifest 키로 멈춘다.
@@ -159,40 +159,40 @@ def fetch_version(http, base):
 
 
 def compare(repo, device, target_version, targets):
-    """기기 판과 목표. 버전이 같아도 SHA 가 다르면 다른 판이다 — 「0.2.0」만으로는 못 가른다.
+    """기기 버전과 목표. 버전이 같아도 SHA 가 다르면 다른 버전이다 — 「0.2.0」만으로는 못 가른다.
 
     [targets] 는 목표로 인정하는 커밋들 — 계획 커밋과, 태그가 선 뒤엔 그 버전 커밋(CI 가 굽는 자리).
     """
     if not device.get("reachable"):
-        return "offline", "오프라인 — 마지막으로 본 판 기준"
+        return "offline", "오프라인 — 마지막으로 본 버전 기준"
     have = version_tuple(device.get("version"))
     want = version_tuple(target_version)
     build = (device.get("build") or "").strip()
     sha = build.rstrip("+")
     if have and want and have > want:
-        return "newer", "기기가 더 새 판 — 적용 안 함(다운그레이드 방지)"
+        return "newer", "기기가 더 새 버전 — 적용 안 함(다운그레이드 방지)"
     if have == want and sha and not build.endswith("+") and any(t.startswith(sha) for t in targets):
-        return "current", "목표 판"
+        return "current", "목표 버전"
     if sha and re.fullmatch(r"[0-9a-f]{7,40}", sha):
         known = git(repo, "cat-file", "-t", sha, check=False) == "commit"
         inside = known and subprocess.run(
             ["git", "-C", str(repo), "merge-base", "--is-ancestor", sha, targets[0]]).returncode == 0
         if not inside:
-            return "hold", "기기 판에 권위 main 에 없는 커밋이 있다 — 올리면 그 커밋이 빠진다(보류)"
+            return "hold", "기기 버전에 권위 main 에 없는 커밋이 있다 — 올리면 그 커밋이 빠진다(보류)"
     elif not sha or sha == "unknown":
         return "update", "업데이트 대상 · 기기가 SHA 를 안 알려 버전으로만 견줌"
-    dirty = " · 미커밋 포함 판" if build.endswith("+") else ""
+    dirty = " · 미커밋 포함 버전" if build.endswith("+") else ""
     return "update", f"업데이트 대상{dirty}"
 
 
 def how_to_apply(device):
-    """기기에서 새 판이 들어가는 길. 원격 설치 창구는 아직 없다 — 사람이 그 기기의 업데이터로 받는다."""
+    """기기에서 새 버전이 들어가는 길. 원격 설치 창구는 아직 없다 — 사람이 그 기기의 업데이터로 받는다."""
     osname = device.get("os")
     if osname == "macos":
-        return "Sparkle — 판 번호 줄·앱 메뉴 「업데이트 확인…」, 설치·재실행은 사람이"
+        return "Sparkle — 버전 번호 줄·앱 메뉴 「업데이트 확인…」, 설치·재실행은 사람이"
     if osname == "windows":
-        return "새 판 카드 [받기]·[다시 켜기]·판 번호 줄(MSI 설치본만, 자체 받기·EdDSA 확인·MSI 도우미)"
-    return f"원격 설치 창구 없음 — 그 기기에서 판 번호 줄을 누르거나 {RELEASES} 에서 받기"
+        return "새 버전 카드 [받기]·[다시 켜기]·버전 번호 줄(MSI 설치본만, 자체 받기·EdDSA 확인·MSI 도우미)"
+    return f"원격 설치 창구 없음 — 그 기기에서 버전 번호 줄을 누르거나 {RELEASES} 에서 받기"
 
 
 def targets_of(plan, state):
@@ -201,7 +201,7 @@ def targets_of(plan, state):
 
 
 def ready_builds(repo, commit):
-    """자동설치 dist 를 안 덮고 구워 둔 ready 판들 — 같은 커밋이면 빌드 단계가 새로 굽지 않아도 된다."""
+    """자동설치 dist 를 안 덮고 구워 둔 ready 버전들 — 같은 커밋이면 빌드 단계가 새로 굽지 않아도 된다."""
     out = []
     for m in sorted((Path(repo) / "dist").glob("kasaterm.build.ready-*.json")):
         try:
@@ -291,7 +291,7 @@ def make_plan(repo, remote="origin", branch="main", channel="stable", feed=None,
         elif want in tags:
             errors.append(f"태그 v{version_text(want)} 가 원격에 이미 있다")
         elif want <= floor:
-            errors.append(f"v{version_text(want)} 는 이미 나간 판(v{version_text(floor)}) 보다 낮거나 같다 — 다운그레이드")
+            errors.append(f"v{version_text(want)} 는 이미 나간 버전(v{version_text(floor)}) 보다 낮거나 같다 — 다운그레이드")
     else:
         want = (floor[0], floor[1], floor[2] + 1)
     base_tag = f"v{version_text(base_version)}" if base_version else None
@@ -306,14 +306,14 @@ def make_plan(repo, remote="origin", branch="main", channel="stable", feed=None,
     if not log:
         errors.append("지난 릴리스 뒤로 포함할 커밋이 없다")
     caps = capabilities(repo)
-    # 승격 판은 같은 항목이 안정판 피드에도 실린다 — 그 커밋의 앱이 preview 피드를 몰라도 안정판 피드만 읽으면 받는다
-    # (2026-12-17 앱이 채널 고르기를 걷고 안정판 피드만 읽게 되자 Windows 가 v0.2.336 에서 빠졌다).
+    # 승격 버전은 같은 항목이 안정 버전 피드에도 실린다 — 그 커밋의 앱이 preview 피드를 몰라도 안정 버전 피드만 읽으면 받는다
+    # (2026-12-17 앱이 채널 고르기를 걷고 안정 버전 피드만 읽게 되자 Windows 가 v0.2.336 에서 빠졌다).
     promoted = bool(promote and channel == "preview" and caps["stable_promotion"])
     if channel not in caps["macos"]["channels"] and not promoted:
         errors.append(f"채널 {channel} 은 이 앱의 업데이터에 없다 — 있는 것: {', '.join(caps['macos']['channels'])}")
     platforms = (["macos", "windows"] if kinds["native"] else []) + (["ios"] if kinds["mobile"] else [])
     # preview 의 Windows 는 허가(정책)가 있고 그 커밋의 앱이 preview 피드를 알 때만 싣는다 — 모르는 앱을 preview 피드에
-    # 올리면 설치한 기기가 안정판 피드로 돌아가 버린다.
+    # 올리면 설치한 기기가 안정 버전 피드로 돌아가 버린다.
     windows_reads = "preview" in caps["windows"]["channels"] or (promoted and caps["windows"]["updater"])
     preview_desktop = ["macos"] + (["windows"] if preview_windows and windows_reads else [])
     desktop = (preview_desktop if kinds["native"] else []) if channel == "preview" else [p for p in platforms if p != "ios"]
@@ -354,7 +354,7 @@ def make_plan(repo, remote="origin", branch="main", channel="stable", feed=None,
         "schema": SCHEMA, "commit": commit, "branch": branch, "remote": remote,
         "version": version_text(want), "tag": f"v{version_text(want)}", "channel": channel,
         "platforms": desktop,
-        # 앱은 빌드 번호로 새 판을 가린다 — adhoc.sh 와 같은 yymmddHHMM 이라 단조롭다.
+        # 앱은 빌드 번호로 새 버전을 가린다 — adhoc.sh 와 같은 yymmddHHMM 이라 단조롭다.
         "ios_build": (ios_build or time.strftime("%y%m%d%H%M")) if "ios" in platforms and channel == "stable" else None,
         "devices": sorted(d["label"] for d in in_scope),
         "device_ids": sorted(d["machine_id"] for d in in_scope),
@@ -491,7 +491,7 @@ def device_apply(plan_id, plan, state, rollout_id, approval_id, live, state_dir=
 
 
 def mac_preflight(repo, plan, state_dir=None, runner=None, http=None):
-    """로컬 mac 판을 열쇠 없이 미리 굽는다 — 계획 작업 폴더 안에서만(공유 dist·설치본 불변). 막힘이 있어도 돈다."""
+    """로컬 mac 버전을 열쇠 없이 미리 굽는다 — 계획 작업 폴더 안에서만(공유 dist·설치본 불변). 막힘이 있어도 돈다."""
     backend = backend_for(repo, plan, "local", state_dir, devices=[], http=http, runner=runner)
     try:
         out = backend.preflight(plan)
@@ -499,7 +499,7 @@ def mac_preflight(repo, plan, state_dir=None, runner=None, http=None):
         print(f"멈춤: {e}", file=sys.stderr)
         return 2
     (plan_dir(plan["plan_id"], state_dir) / "preflight.json").write_text(json.dumps(out, ensure_ascii=False, indent=2))
-    print(f"미리 굽기 {plan['tag']} · 버전 커밋 {out['commit'][:8]} · 판 {out['version']} · dmg {out['dmg']}")
+    print(f"미리 굽기 {plan['tag']} · 버전 커밋 {out['commit'][:8]} · 버전 {out['version']} · dmg {out['dmg']}")
     print(f"  dmg {out['dmg_sha256'][:19]} · Mach-O {len(out['machos'])}개 · hardened 서명 목록 밖 {len(out['uncovered'])}개")
     for rel in out["uncovered"]:
         print(f"      목록 밖: {rel}")
@@ -522,7 +522,7 @@ def save_state(plan_id, state, state_dir=None):
 
 
 def track_devices(repo, plan, state, devices, http):
-    """기기마다 지금 판·목표·마지막 확인. 적용은 각 기기 업데이터가 한다 — 여기서 설치·재시작하지 않는다."""
+    """기기마다 지금 버전·목표·마지막 확인. 적용은 각 기기 업데이터가 한다 — 여기서 설치·재시작하지 않는다."""
     rows = {}
     targets = targets_of(plan, state)
     mac_block = next((b for b in plan.get("live_blocks", []) if b.startswith("mac 서명")), None)
@@ -644,7 +644,7 @@ def describe(plan, state=None):
              f"  기준 {plan['base']['tag'] or '없음'} · 피드 mac {plan['feed']['version'] or '미확인'} / win {plan['feed']['windows_version'] or '미확인'}"
              f" · 기준 해시 {(plan['feed_base'] or '없음')[:19]} · 커밋 {len(plan['changes']['commits'])}개",
              "  게시: " + (", ".join(plan["platforms"]) or "데스크톱 변경 없음")
-             + (f" · iOS 는 설치 링크 판({plan['ios_build']}, mobile/tool/adhoc.sh)이 따로 필요" if plan["ios_build"] else "")]
+             + (f" · iOS 는 설치 링크 버전({plan['ios_build']}, mobile/tool/adhoc.sh)이 따로 필요" if plan["ios_build"] else "")]
     for e in plan["errors"]:
         lines.append(f"  막힘: {e}")
     for b in plan["live_blocks"]:
@@ -723,7 +723,7 @@ def main(argv=None):
         rows = devices.plan_devices(plan, state, targets, problem)
         now = int(time.time() * 1000)
         rollout, why_none = devices.update_rollout(plan, state, targets, rows, now)
-        # 판 파일이 OS 마다 달라 Windows 기기는 따로 짓는다 — 나쵸가 읽는 `rollout`(mac)은 그대로 둔다.
+        # 버전 파일이 OS 마다 달라 Windows 기기는 따로 짓는다 — 나쵸가 읽는 `rollout`(mac)은 그대로 둔다.
         windows, why_windows = devices.update_rollout(plan, state, targets, rows, now, osname="windows")
         for built in (rollout, windows):
             if built:

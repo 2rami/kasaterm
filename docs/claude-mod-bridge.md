@@ -4,7 +4,7 @@ claude 칸의 상태·상태줄·백그라운드·도구 활동·tell·대화·�
 판독·기록 jsonl 꼬리·settings 훅 스크립트)을 claude 안에 실린 mod 가 엔진 이벤트로 직접 알린다.
 mod 는 `app/kasaterm/collab-hooks/claude-mods/kasaterm-bridge/`, 앱 쪽 입구는 `kasa_students::claude_mod`.
 
-- mod 가 없는 claude(`claude attach`·옛 판·mod 가 못 뜬 칸)와 codex·agy 는 옛 길 그대로다. 앱은 칸마다
+- mod 가 없는 claude(`claude attach`·이전 버전·mod 가 못 뜬 칸)와 codex·agy 는 옛 길 그대로다. 앱은 칸마다
   「이 칸은 mod 가 말한다」(hello 를 받았고 그 claude 가 살아 있다)를 따로 쥐고, 그 칸에서만 새 길을 정본으로 쓴다.
 - 길은 이 기계의 loopback HTTP 하나: `http://127.0.0.1:$KASASPACE_MCP_PORT`. 아래 경로는 **loopback 에서 온 것만**
   받는다(프록시 헤더가 붙었거나 원격 peer 면 403). 다른 기기·폰은 이 경로에 직접 닿지 않는다.
@@ -20,7 +20,7 @@ mod 는 `app/kasaterm/collab-hooks/claude-mods/kasaterm-bridge/`, 앱 쪽 입구
 
 | kind | 필드 | 엔진 자리 | 앱이 하는 일 |
 |---|---|---|---|
-| `hello` | `mod`(판), `claude`(엔진 판), `pid`(claude 프로세스), `cwd` | `session.start`, `/clear`·`/resume` 뒤 | 이 칸을 mod 칸으로 표시. 세션·pid 가 바뀌면 그 칸의 이전 mod 재료를 지운다 |
+| `hello` | `mod`(버전), `claude`(엔진 버전), `pid`(claude 프로세스), `cwd` | `session.start`, `/clear`·`/resume` 뒤 | 이 칸을 mod 칸으로 표시. 세션·pid 가 바뀌면 그 칸의 이전 mod 재료를 지운다 |
 | `turn` | `phase`: `start`·`end`, `turn`, `text`?(시작의 프롬프트), `answer`?(끝의 답), `reason`?(`answer`·`aborted`·`refusal`·`error`) | Enter 순간의 `prompt.submit`(쉬던 칸, 훅이 버리면 `end`·`dropped`), `turn.start`, `turn.complete`(본 고리만) | 일하는 중·쉼, 활동의 prompt·say |
 | `compact` | `phase`: `start`·`end`, `trigger` | `session.compact` 앞뒤(본 고리만) | 압축 중 |
 | `permission` | `phase`: `ask`·`resolved`, `id`, `tool`, `outcome`?(`ran`·`denied`) | `classic.PermissionRequest`·그 도구의 `tool.call` 끝 | 승인 대기·풀림 |
@@ -78,12 +78,12 @@ mod 는 `app/kasaterm/collab-hooks/claude-mods/kasaterm-bridge/`, 앱 쪽 입구
 - **Info 카드**(오른쪽 Info 열 맨 위 「지금 보는 칸」, `app/kasaterm/src/info_focus.rs`): 새 이벤트 없이 `tool`·`turn`·
   `background`·`usage`·`permission` 으로 짓는다. 앱은 칸마다 도는 도구(시작 시각)·끝난 도구 최근 5개(걸린 시간·실패)·
   백그라운드를 처음 본 때를 쥐고 `claude_mod::focus_facts` 로 내준다(나이는 부른 순간 기준 ms — 거울로 건너가도 시계가
-  안 갈린다). 이벤트 묶음·승인 결정마다 그 칸의 판 번호(`claude_mod::seq`)가 오르고 `set_focus_listener` 가 GUI 감시를
+  안 갈린다). 이벤트 묶음·승인 결정마다 그 칸의 버전 번호(`claude_mod::seq`)가 오르고 `set_focus_listener` 가 GUI 감시를
   깨운다 — 상태·사용량·백그라운드 목록 변경을 알리는 `set_listener` 와 달리 도구 하나가 시작·끝나도 부른다. 다른 기기 칸은 원본의
-  `GET /term/pane-info?schema=kasa.pane-info.v1&machine_id&pane&surface_key&since&wait_ms`(최대 8초)가 판 번호로 풀리고,
+  `GET /term/pane-info?schema=kasa.pane-info.v1&machine_id&pane&surface_key&since&wait_ms`(최대 8초)가 버전 번호로 풀리고,
   프로세스·포트가 바뀌면 1초 안에 답한다. 신원은 원격 Git 창구(`/term/gitcol`)와 같이 기계 id·칸·surface_key 로 확인하고 거울 칸이면 거절한다.
   답 `{schema, ok, seq, card}` 의 `card` 는 칸 종류·셸·셸 위 프로그램·폴더·모델·추론 강도·위 mod 사실·그 칸 프로세스
-  트리의 listen 포트다. 옛 원본(404)·옛 판(`update_needed`)은 카드에 까닭을 적고 드물게 다시 묻는다.
+  트리의 listen 포트다. 옛 원본(404)·이전 버전(`update_needed`)은 카드에 까닭을 적고 드물게 다시 묻는다.
 
 ## 권한 요청 — 원격 승인 계약
 

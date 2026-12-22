@@ -4,7 +4,7 @@
 //! 값은 Windows Terminal 과 같은 차례로 겹쳐 읽는다: 그 프로필 → 사용자 `profiles.defaults` →
 //! 터미널이 그 프로필에 싣는 기본값(`defaults.json`) → 전역 기본(Campbell · Cascadia Mono 12pt).
 //! 사용자 settings.json 에는 사람이 바꾼 것만 들어 있어서, 내장 테마(Campbell 등)의 색은 설치된
-//! 꾸러미의 `defaults.json` — 터미널 자신이 읽는 원본 — 에서 찾는다. 그걸 못 읽는 판(압축판 등)은
+//! 꾸러미의 `defaults.json` — 터미널 자신이 읽는 원본 — 에서 찾는다. 그걸 못 읽는 버전(압축 버전 등)은
 //! 기본 테마 Campbell 만 안다. 원본 설정은 읽기만 한다.
 //!
 //! 읽는 규칙은 OS 와 무관한 순수 함수라 어디서나 시험이 돈다. 파일 자리 찾기만 Windows 전용이다.
@@ -27,7 +27,7 @@ const ANSI: [&str; 16] = [
     "brightBlack", "brightRed", "brightGreen", "brightYellow", "brightBlue", "brightPurple", "brightCyan", "brightWhite",
 ];
 
-/// 스토어판·미리 보기판·압축판 자리를 본다. 스토어판은 설정이 없어도 늘 한 줄을 내고(맥처럼 「없음」을
+/// 스토어 버전·미리 보기 버전·압축 버전 자리를 본다. 스토어 버전은 설정이 없어도 늘 한 줄을 내고(맥처럼 「없음」을
 /// 보여 준다), 미리 보기판은 설정이 있을 때만 낸다.
 #[cfg(windows)]
 pub(super) fn sources() -> Vec<ImportSource> {
@@ -81,7 +81,7 @@ fn package_root(family: &str) -> Option<std::path::PathBuf> {
     }
 }
 
-/// settings.json 한 벌(+ 그 판의 defaults.json) → 가져오기 한 줄.
+/// settings.json 한 벌(+ 그 버전의 defaults.json) → 가져오기 한 줄.
 pub(super) fn source(id: &str, label: &str, settings: &str, defaults: Option<&str>) -> ImportSource {
     let Some(settings) = parse_jsonc(settings) else {
         return ImportSource::unavailable(id, label, true, "Windows Terminal 설정을 읽지 못했어요");

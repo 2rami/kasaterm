@@ -62,7 +62,7 @@ const _videoAlways = String.fromEnvironment('KASA_SCREEN_VIDEO') == 'always';
 /// ack 가 서버의 보낼 몫을 채워 주므로 폰이 그릴 수 있는 만큼만 온다(`docs/screen-mirror.md`).
 ///
 /// 카사넷 직통이고 이 폰이 영상을 풀 수 있으면 하드웨어 영상 장(`codec=hevc`)을 청한다(`docs/screen-stream.md` S2). 그 기기가
-/// 영상 방식을 아는 판이면 `hello` 에 `codec` 이 실려 오고, 장은 [video] 가 풀어 [textureId] 텍스처로 낸다. 모르는 판이면 그대로
+/// 영상 방식을 아는 버전이면 `hello` 에 `codec` 이 실려 오고, 장은 [video] 가 풀어 [textureId] 텍스처로 낸다. 모르는 버전이면 그대로
 /// JPEG 가 온다.
 class ScreenSession extends ChangeNotifier {
   ScreenSession(
@@ -102,10 +102,10 @@ class ScreenSession extends ChangeNotifier {
 
   ScreenState state = ScreenState.connecting;
 
-  /// 서버가 못 뜬다고 한 까닭 — `permission`(맥 화면 기록 권한) · `unavailable`(화면 없는 기기·옛 판).
+  /// 서버가 못 뜬다고 한 까닭 — `permission`(맥 화면 기록 권한) · `unavailable`(화면 없는 기기·이전 버전).
   String? denied;
 
-  /// 조작을 못 넣은 까닭 — `permission`(맥 손쉬운 사용 권한) · `unavailable`(옛 판·지원 안 하는 OS). 넣히면 null.
+  /// 조작을 못 넣은 까닭 — `permission`(맥 손쉬운 사용 권한) · `unavailable`(이전 버전·지원 안 하는 OS). 넣히면 null.
   String? inputDenied;
 
   /// 관문이 거절한 까닭 같은, 다시 붙어도 안 풀리는 사정.

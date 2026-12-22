@@ -267,7 +267,7 @@ class PolicyFixture(unittest.TestCase):
         self.assertEqual(self.config["platforms"], ["macos", "windows"])
         both = rehash({**plan_for(self.config), "platforms": ["macos", "windows"]})
         self.assertEqual(self.auth(both)(both, {}, FakeBackend(self.engine), "tag")["stage"], "tag")
-        # 이 판 전에 봉인한 mac 전용 정책은 그대로 유효하다 — 코드가 허가 범위를 넓히지 않으니 그 정책으로는 Windows 를 못 싣는다.
+        # 이 버전 전에 봉인한 mac 전용 정책은 그대로 유효하다 — 코드가 허가 범위를 넓히지 않으니 그 정책으로는 Windows 를 못 싣는다.
         old = policy.seal({**self.config, "platforms": ["macos"], "revision": self.config["revision"] + 1})
         policy.atomic_json(self.root / "policy.json", old)
         self.assertEqual(policy.load(self.root)["platforms"], ["macos"])

@@ -360,7 +360,7 @@ fn collect_local(service: &Service, machine: &str, label: &str) -> bool {
     true
 }
 
-/// 로컬 판을 지금 다시 긁으라고 깨운다. 훅 핸들러(turn·attention·notify·done·bind)와 GUI 의
+/// 로컬 보드를 지금 다시 긁으라고 깨운다. 훅 핸들러(turn·attention·notify·done·bind)와 GUI 의
 /// 상태 투영이 부른다. 수집기가 없으면 아무 일도 없다 — 호출부가 신경 쓸 것 없다.
 pub fn poke() {
     let Ok(service) = service() else { return };

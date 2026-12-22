@@ -27,7 +27,7 @@ let lastActive = null
 
 const BUSY_COLOR = '#f08c00'
 const DONE_COLOR = '#2f9e44'
-// 제품명은 manifest 한 곳에만 둔다 — 배포판은 그 파일만 치환하면 화면 전체가 따라온다.
+// 제품명은 manifest 한 곳에만 둔다 — 배포 버전은 그 파일만 치환하면 화면 전체가 따라온다.
 const PRODUCT = chrome.runtime.getManifest().name
 // 사람이 "얘가 방금 뭘 했지" 를 되짚을 만큼만. 길게 쌓아 봐야 읽지 않고 저장소만 먹는다.
 const ACTIVITY_MAX = 30

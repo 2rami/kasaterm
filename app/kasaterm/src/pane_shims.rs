@@ -936,8 +936,8 @@ mod tests {
         std::fs::remove_dir_all(dir).unwrap();
     }
 
-    /// codex 칸 홈의 skills 는 원본 스킬을 하나씩 이은 폴더다 — 옛 판처럼 폴더째 이으면 kasapane 이 사용자의
-    /// 전역 스킬 폴더에 들어간다. 옛 판이 건 폴더 링크는 링크만 걷고 원본은 그대로 둔다.
+    /// codex 칸 홈의 skills 는 원본 스킬을 하나씩 이은 폴더다 — 이전 버전처럼 폴더째 이으면 kasapane 이 사용자의
+    /// 전역 스킬 폴더에 들어간다. 이전 버전이 건 폴더 링크는 링크만 걷고 원본은 그대로 둔다.
     #[cfg(unix)]
     #[test]
     fn codex_pane_skills_add_kasapane_without_touching_the_global_skills() {
@@ -1348,7 +1348,7 @@ mod tests {
                 .unwrap();
             (out.status.code(), String::from_utf8_lossy(&out.stdout).trim().to_string())
         };
-        // 번역기가 없는 판(예: 스크립트 없이 구운 번들)이면 팀원이 깨지는 대신 예전 길로 간다.
+        // 번역기가 없는 버전(예: 스크립트 없이 구운 번들)이면 팀원이 깨지는 대신 예전 길로 간다.
         assert_eq!(run(&["-L", "claude-swarm-42", "has-session"]).1, "real -L claude-swarm-42 has-session");
         std::fs::write(&script, "").unwrap();
         let (_, out) = run(&["-L", "claude-swarm-42", "has-session"]);

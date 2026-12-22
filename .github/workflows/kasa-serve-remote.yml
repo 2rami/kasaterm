@@ -1,15 +1,15 @@
 name: kasa-serve remote
 
-# ssh 주소로 붙는 기기(`kasaterm-cli machines connect ssh://…`)에 올릴 창 없는 서버를 판 태그마다 굽어 그 릴리스에 붙인다.
-# 앱(CLI)은 제 판의 `kasa-serve-web-<triple>` 과 `.sha256` 을 받아 sha256 을 맞춘 뒤 ssh 로 올린다(docs/ssh-connect.md).
+# ssh 주소로 붙는 기기(`kasaterm-cli machines connect ssh://…`)에 올릴 창 없는 서버를 버전 태그마다 굽어 그 릴리스에 붙인다.
+# 앱(CLI)은 제 버전의 `kasa-serve-web-<triple>` 과 `.sha256` 을 받아 sha256 을 맞춘 뒤 ssh 로 올린다(docs/ssh-connect.md).
 #
-# - controller 의 판 흐름(Release 실행·피드)과 따로 돈다. 늦거나 실패해도 맥·Windows 게시는 막히지 않는다 — 그 판에서는
-#   ssh 주소 접속이 「이 판의 서버를 받지 못했다」로 서고, KASATERM_REMOTE_SERVE_DIR 로 손으로 구운 것을 줄 수 있다.
+# - controller 의 버전 흐름(Release 실행·피드)과 따로 돈다. 늦거나 실패해도 맥·Windows 게시는 막히지 않는다 — 그 버전에서는
+#   ssh 주소 접속이 「이 버전의 서버를 받지 못했다」로 서고, KASATERM_REMOTE_SERVE_DIR 로 손으로 구운 것을 줄 수 있다.
 # - 릴리스는 controller 가 만든다. 여기서는 만들지 않고, 생길 때까지 기다렸다가 붙인다. 이미 붙은 자산은 덮어쓰지 않는다.
-# - Linux 는 musl 정적 실행 파일이다 — 배포판·glibc 판과 상관없이 돈다. 각 CPU 의 러너에서 alpine 컨테이너로 굽는다.
+# - Linux 는 musl 정적 실행 파일이다 — 배포 버전·glibc 버전과 상관없이 돈다. 각 CPU 의 러너에서 alpine 컨테이너로 굽는다.
 # - LFS 그림은 받지 않는다. 그림 창구(학생 얼굴)는 비지만, 이 서버의 일은 셸을 쥐고 거울로 내주는 것이다.
 #
-# 수동 실행(workflow_dispatch, tag=vX.Y.Z): 이 워크플로가 생기기 전의 판이나, 붙이기가 멈춘 판에 다시 붙인다.
+# 수동 실행(workflow_dispatch, tag=vX.Y.Z): 이 워크플로가 생기기 전의 버전이나, 붙이기가 멈춘 버전에 다시 붙인다.
 on:
   push:
     tags:
@@ -54,7 +54,7 @@ jobs:
         run: |
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
           cargo build --release -p kasa-serve --bin kasa-serve-web
-      - name: 판 확인
+      - name: 버전 확인
         run: |
           set -eu
           got="$(target/release/kasa-serve-web --version | cut -d' ' -f1-2)"
@@ -84,7 +84,7 @@ jobs:
         run: |
           rustup toolchain install 1.98.1 --profile minimal
           cargo +1.98.1 build --release -p kasa-serve --bin kasa-serve-web
-      - name: 판 확인
+      - name: 버전 확인
         run: |
           set -eu
           got="$(target/release/kasa-serve-web --version | cut -d' ' -f1-2)"

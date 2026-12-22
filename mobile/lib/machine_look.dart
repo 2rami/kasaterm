@@ -23,7 +23,7 @@ class MachineLooks {
     this.ids = const {},
   });
 
-  /// 데스크톱 `DEVICE_COLOR_PRESETS` — 옛 판이 `device_presets` 를 안 줄 때만 쓴다.
+  /// 데스크톱 `DEVICE_COLOR_PRESETS` — 이전 버전이 `device_presets` 를 안 줄 때만 쓴다.
   static const defaultPresets = <Color>[
     Color(0xff4c86e4),
     Color(0xff9e68e6),

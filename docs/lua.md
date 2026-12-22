@@ -45,7 +45,7 @@ kasaterm-cli config reload
   파일과 줄 번호를 달고 토스트·앱 로그·`config reload` 출력에 나온다.
 - 문법 오류처럼 파일 자체가 못 돌면 **앞에 불러온 설정을 그대로 둔다**(단축키·설정·손잡이 모두). 앱이 뜰 때 깨져 있었으면
   아무것도 묶지 않은 채로 뜬다. `config reload` 는 오류가 하나라도 있으면 1 로 끝난다.
-- 모르는 설정 키는 오류가 아니라 경고다. 같은 파일을 옛 판과 새 판이 같이 쓸 수 있다.
+- 모르는 설정 키는 오류가 아니라 경고다. 같은 파일을 이전 버전과 새 버전이 같이 쓸 수 있다.
 - 손잡이·묶은 함수·타이머 안의 오류는 그 한 번만 실패하고 앱 로그(`[init.lua] …`)에 남는다. 묶은 함수 오류는 토스트로도 뜬다.
 
 ## 시간·메모리 상한
@@ -155,7 +155,7 @@ end)
 ```
 
 이벤트는 앱의 칸 이벤트 원천(`pane.events`, `docs/pane-events.md`)을 그대로 받는다. `ev` 는 `{seq, at_ms, pane, instance, kind, …}`
-이고 이름은 `kind` 다. `"*"` 는 모든 이벤트. 첫 판 이름: `pane.command_finished{block, exit_code, duration_ms, tui}`
+이고 이름은 `kind` 다. `"*"` 는 모든 이벤트. 첫 버전 이름: `pane.command_finished{block, exit_code, duration_ms, tui}`
 (`exit_code` 는 모르면 nil — zsh 통합이 없는 셸), `pane.exited`, `pane.cwd_changed{cwd}`, `pane.notification{title, body}`.
 `%N` 은 다시 쓰이므로 같은 칸인지는 `instance` 로 가른다. 손잡이는 파일을 불러오는 동안(맨 위)에만 단다. 이벤트 원천이 없는
 옛 앱에서는 손잡이가 불리지 않고 로그에 한 번 알린다.

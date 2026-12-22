@@ -1,6 +1,6 @@
 //! 화면 서비스(`kasaterm-screen`)와 잇는 앱 쪽 — 명부 기기·주인 폰을 넘기고, 서비스 카사넷 노드 주소를 받아 `/version` 의
 //! `kasanet.screen_node` 로 싣는다(`docs/screen-service-split.md` 「앱 ↔ 서비스 제어 길」). 새 보는 쪽은 그 노드로 붙어 이 앱이 다시
-//! 떠도 화면이 이어진다. 서비스가 없거나 규약 판이 다르면 싣지 않고, 보는 쪽은 지금처럼 이 앱으로 붙는다.
+//! 떠도 화면이 이어진다. 서비스가 없거나 규약 버전이 다르면 싣지 않고, 보는 쪽은 지금처럼 이 앱으로 붙는다.
 //!
 //! 길: Windows 는 서비스의 이름 파이프, macOS 는 상태 폴더의 유닉스 소켓. macOS 는 앱이 번들 안 도우미를 `SMAppService` 로 등록한다.
 //! `KASATERM_SCREEN_SERVICE=off` 면 서비스를 안 쓴다. 서비스 설정은 설정 파일의 `screen_service`
@@ -61,9 +61,9 @@ fn session(io: &mut (impl Read + Write)) -> String {
         Err(e) => return format!("hello: {e}"),
     };
     if hello.get("proto").and_then(Value::as_u64) != Some(u64::from(PROTO)) {
-        // 판이 다른 서비스와는 말을 섞지 않는다 — 업데이트가 맞춰 줄 때까지 이 앱이 보낸다.
+        // 버전이 다른 서비스와는 말을 섞지 않는다 — 업데이트가 맞춰 줄 때까지 이 앱이 보낸다.
         std::thread::sleep(Duration::from_secs(60));
-        return format!("규약 판이 다르다: {}", hello.get("proto").cloned().unwrap_or(Value::Null));
+        return format!("규약 버전이 다르다: {}", hello.get("proto").cloned().unwrap_or(Value::Null));
     }
     eprintln!(
         "[screen-service] 화면 서비스 {} 붙음 — 노드 {}",

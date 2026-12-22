@@ -91,7 +91,7 @@ pub fn send_file(base: &str, file: &Path, place: Place, mut progress: impl FnMut
                         Err(e) => last = Some(anyhow!(e)),
                     },
                     Err(e) if e.status().is_some_and(|s| s.as_u16() == 404) => {
-                        bail!("그 기기 카사텀이 아직 파일 받기를 몰라요 — 그 기기를 새 판으로 올려 주세요");
+                        bail!("그 기기 카사텀이 아직 파일 받기를 몰라요 — 그 기기를 새 버전으로 올려 주세요");
                     }
                     Err(e) => last = Some(anyhow!(e)),
                 }

@@ -21,7 +21,7 @@ kasa-socket = { workspace = true, default-features = true }
 kasa-lua.workspace = true
 kasa-ime.workspace = true
 kasa-cells.workspace = true
-# 글꼴 파일 이름표(가족·굵기) 읽기 — kasa-cells 가 이미 끌어온 같은 판이라 빌드가 늘지 않는다.
+# 글꼴 파일 이름표(가족·굵기) 읽기 — kasa-cells 가 이미 끌어온 같은 버전이라 빌드가 늘지 않는다.
 swash.workspace = true
 kasa-gridview.workspace = true
 wgpu.workspace = true
@@ -78,7 +78,7 @@ kasa-http.workspace = true
 wry = { version = "0.55", features = ["devtools"] }
 uuid.workspace = true
 muda = "0.19.2"
-# 트레이(맥 메뉴 막대·Windows 알림 영역, tray.rs) — 닫기 단추는 숨기고 여기서만 끈다. muda 0.19 와 짝인 판.
+# 트레이(맥 메뉴 막대·Windows 알림 영역, tray.rs) — 닫기 단추는 숨기고 여기서만 끈다. muda 0.19 와 짝인 버전.
 tray-icon = "0.24.2"
 # Encode image bytes into a self-contained data: URI for the preview
 # window's <img> (the webview loads via with_html / null origin, so a
@@ -273,7 +273,7 @@ windows-core.workspace = true
 portable-pty.workspace = true
 # 프롬프트 줄·코덱스 「Worked for」의 현지 시각(info_prompts.rs localtime_s). 맥과 같은 libc::tm 을 돌려준다.
 libc.workspace = true
-# 웹 칸 스크린샷(webpane.rs web_shot)이 WebView2 의 CapturePreview 를 부른다. wry 가 쓰는 판과 같아야
+# 웹 칸 스크린샷(webpane.rs web_shot)이 WebView2 의 CapturePreview 를 부른다. wry 가 쓰는 버전과 같아야
 # `WebViewExtWindows::controller()` 의 타입이 이어진다.
 webview2-com = "0.38"
 

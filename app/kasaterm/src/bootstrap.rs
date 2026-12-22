@@ -35,7 +35,7 @@ pub(crate) fn install_pending_paths() -> Option<(std::path::PathBuf, std::path::
     }
     // 새로 구운 번들의 자리 — 구운 쪽이 남긴 표(`Resources/build-root`, build-app.sh)가
     // 먼저다. 컴파일 시점 경로(CARGO_MANIFEST_DIR)만 믿으면 임시 워크트리에서 구운
-    // 판이 그 워크트리를 영영 바라봐, 워크트리를 걷은 뒤엔 자기설치가 다시는
+    // 버전이 그 워크트리를 영영 바라봐, 워크트리를 걷은 뒤엔 자기설치가 다시는
     // 안 움직인다(2026-09-03 실측). 표가 없는 옛 번들은 컴파일 경로로 물러선다.
     let root = std::fs::read_to_string(installed.join("Contents/Resources/build-root"))
         .ok()
@@ -49,7 +49,7 @@ pub(crate) fn install_pending_paths() -> Option<(std::path::PathBuf, std::path::
     (mtime(&fresh)? > mtime(&running)?).then_some((installed, dist))
 }
 
-/// 위 판정의 캐시판 — 상태줄은 프레임마다 도는 자리라 stat 두 번도 매번은 아깝다.
+/// 위 판정의 캐시 버전 — 상태줄은 프레임마다 도는 자리라 stat 두 번도 매번은 아깝다.
 pub(crate) fn install_pending() -> bool {
     use std::sync::{Mutex, OnceLock};
     use std::time::{Duration, Instant};
@@ -73,8 +73,8 @@ pub(crate) fn install_pending() -> bool {
 /// (1) dist 가 지금도 더 새것인지, (2) 설치본을 도는 프로세스가 없는지 를 발화 시점에 다시 본다.
 ///
 /// 설치본은 지우지 않고 [backup] 으로 옮겨 둔다(같은 폴더라 이름만 바뀐다). 복사가 중간에
-/// 실패하면 반쯤 복사된 것을 걷고 옮겨 둔 판을 되돌린다 — 전에는 `rm -rf` 뒤 `cp` 라 복사가
-/// 실패하면 앱이 통째로 사라졌고, 다음 판을 받을 길(업데이터·자기설치)도 함께 사라졌다.
+/// 실패하면 반쯤 복사된 것을 걷고 옮겨 둔 버전을 되돌린다 — 전에는 `rm -rf` 뒤 `cp` 라 복사가
+/// 실패하면 앱이 통째로 사라졌고, 다음 버전을 받을 길(업데이터·자기설치)도 함께 사라졌다.
 /// 이름 끝이 `.app` 이 아니라 Launch Services 가 두 번째 카사텀으로 치지 않는다.
 pub(crate) fn self_install_script(
     pid: u32,
@@ -167,7 +167,7 @@ pub(crate) fn scrub_inherited_claude_markers() {
 /// 미확정으로 남겼다. 터미널에 붙어 있으면(`cargo run`) 그대로 둔다. 5MB 를 넘으면
 /// 부팅 때 한 번 비운다 — 최근 부팅 몇 번이 남는 쪽이 디스크보다 값이 있다.
 ///
-/// Windows 판도 GUI 서브시스템이라 탐색기·바로가기로 뜨면 stderr 핸들이 아예 없고, eprintln 은
+/// Windows 버전도 GUI 서브시스템이라 탐색기·바로가기로 뜨면 stderr 핸들이 아예 없고, eprintln 은
 /// 오류 없이 사라진다. 같은 자리(`%TEMP%`)·같은 이름으로 남긴다. 핸들이 있으면(콘솔, `2> 파일`,
 /// smoke 의 `-RedirectStandardError`) 받는 쪽이 있으니 그대로 둔다.
 #[cfg(any(target_os = "macos", windows))]
@@ -180,7 +180,7 @@ pub(crate) fn install_stderr_log(suffix: &str) {
         .map(|m| m.len() > 5 * 1024 * 1024)
         .unwrap_or(false)
     {
-        // 지우지 않고 한 판 물려 둔다 — 앱이 죽고 다시 뜨면 이 부팅이 죽기 직전 줄을 지워, 충돌 원인을 못 봤다
+        // 지우지 않고 한 번 물려 둔다 — 앱이 죽고 다시 뜨면 이 부팅이 죽기 직전 줄을 지워, 충돌 원인을 못 봤다
         // (2026-11-13 집 PC, 22:33 충돌 뒤 23:04 부팅이 5MB 넘은 로그를 비움).
         let _ = std::fs::rename(&log, log.with_extension("log.prev"));
     }
@@ -384,7 +384,7 @@ pub(crate) fn shut_down_before_children() {
 }
 
 /// 칸 ConPTY 를 동봉한 MS OpenConsole(`bin\conpty\conpty.dll`+`OpenConsole.exe`)로 연다. 시스템 ConPTY 는 kitty
-/// 그림(APC)을 걸러 내고 OSC 1337 도 글과 순서가 어긋나지만, 동봉판(1.24)은 모르는 VT 를 그대로 넘겨 칸 안 그림이
+/// 그림(APC)을 걸러 내고 OSC 1337 도 글과 순서가 어긋나지만, 동봉 버전(1.24)은 모르는 VT 를 그대로 넘겨 칸 안 그림이
 /// 제자리에 선다(2026-10-23 실측). portable-pty 는 `conpty.dll` 을 이름으로 싣는데, 같은 이름 모듈이 이미 실려 있으면
 /// Windows 가 그것을 돌려준다 — 그래서 칸을 열기 전에 하위 폴더의 것을 전체 경로로 미리 싣는다. exe 옆에 두지 않는 건
 /// 끄는 스위치(`KASATERM_CONPTY=system`) 때 portable-pty 가 저절로 줍지 않게 하려서다. 의사 콘솔을 한 번 만들어 보고
@@ -680,7 +680,7 @@ pub(crate) fn live_kasaterm_pids() -> std::collections::HashSet<u32> {
     live
 }
 
-/// Windows 판. 여기선 **지울 잔재가 없다** — 소켓 경로가 파일이 아니라 named pipe
+/// Windows 버전. 여기선 **지울 잔재가 없다** — 소켓 경로가 파일이 아니라 named pipe
 /// (`\\.\pipe\kasaterm-<pid>.sock`, `kasa_socket::transport`)로 매핑되고, 파이프는
 /// 마지막 핸들이 닫히는 순간 커널이 지운다. 그래서 "존재 == 살아있음"이고, 남는
 /// 일은 이름에서 pid 를 읽어내는 것뿐이다.
@@ -735,8 +735,8 @@ mod tests {
         assert_eq!(sink.0, data.len(), "실패한 조각을 버리고 다음 조각을 계속 읽는다");
     }
 
-    /// 자기설치 도우미를 실제 sh 로 돌린다 — 성공하면 이전 판이 곁에 남고, 복사가 실패하면
-    /// 설치본이 되돌아오고(앱이 사라지면 다음 판을 받을 길도 사라진다), 더 새것이 아니면 손대지 않는다.
+    /// 자기설치 도우미를 실제 sh 로 돌린다 — 성공하면 이전 버전이 곁에 남고, 복사가 실패하면
+    /// 설치본이 되돌아오고(앱이 사라지면 다음 버전을 받을 길도 사라진다), 더 새것이 아니면 손대지 않는다.
     /// 자기설치는 macOS `.app` 번들 계약이다 — 다른 OS 에서는 설치본 경로가 `current_exe` 와 안 맞아 움직이지 않는다.
     #[cfg(target_os = "macos")]
     #[test]
@@ -787,7 +787,7 @@ mod tests {
     fn an_unheard_stderr_is_kept_in_the_temp_log() {
         const CHILD: &str = "KT_STDERR_LOG_CHILD";
         if let Some(mode) = std::env::var_os(CHILD) {
-            // 탐색기로 뜬 GUI 판처럼 stderr 칸을 비운다. 맥은 파이프가 tty 가 아니라 그대로 해당된다.
+            // 탐색기로 뜬 GUI 버전처럼 stderr 칸을 비운다. 맥은 파이프가 tty 가 아니라 그대로 해당된다.
             #[cfg(windows)]
             if mode == "unheard" {
                 use windows_sys::Win32::System::Console::{SetStdHandle, STD_ERROR_HANDLE};

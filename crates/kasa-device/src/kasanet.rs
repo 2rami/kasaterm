@@ -43,7 +43,7 @@ struct Node {
     handle: tokio::runtime::Handle,
     links: Mutex<HashMap<EndpointId, Link>>,
     routes: Mutex<HashMap<String, Arc<Route>>>,
-    /// base → 상대 id 와 화면 스트림을 받는 판인지. `connect` 가 base 로 상대를 찾는다.
+    /// base → 상대 id 와 화면 스트림을 받는 버전인지. `connect` 가 base 로 상대를 찾는다.
     bases: Mutex<HashMap<String, (EndpointId, bool)>>,
     /// base → 그 기기 화면 서비스 노드와의 길(`/version` 의 `screen_node`). 앱이 다시 떠도 이 길의 화면은 이어진다.
     screens: Mutex<HashMap<String, Link>>,
@@ -70,7 +70,7 @@ pub type ScreenHandler =
     Arc<dyn Fn(Connection) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>> + Send + Sync>;
 static SCREEN: OnceLock<ScreenHandler> = OnceLock::new();
 
-/// 앱이 부팅 때 한 번. 꽂기 전·꽂지 않은 판(관문·lite)은 화면 연결을 바로 닫고 `/version` 에 알리지 않는다.
+/// 앱이 부팅 때 한 번. 꽂기 전·꽂지 않은 버전(관문·lite)은 화면 연결을 바로 닫고 `/version` 에 알리지 않는다.
 pub fn set_screen_handler(handler: ScreenHandler) {
     let _ = SCREEN.set(handler);
 }
@@ -319,7 +319,7 @@ fn local_view_id() -> Option<EndpointId> {
     })
 }
 
-/// `/version` 에 싣는 이 기기의 카사넷 주소. 엔드포인트가 없으면 None — 옛 판과 같은 모양이 된다.
+/// `/version` 에 싣는 이 기기의 카사넷 주소. 엔드포인트가 없으면 None — 이전 버전과 같은 모양이 된다.
 pub fn info() -> Option<Value> {
     let n = NODE.get()?;
     let addr = n.endpoint.addr();
@@ -618,8 +618,8 @@ pub fn allow_viewer(id: &str) -> Result<Duration, &'static str> {
     Ok(PHONE_TTL)
 }
 
-/// 앱 안에서(Safari 화면) 데스크톱 localhost 를 여는 폰 앱이 있다고 보는 기간. 그런 판만 카사넷 등록을 하므로 마지막 등록
-/// 시각으로 판을 가른다 — 등록 수명(15분)으로 가르면 폰 앱이 잠든 사이 보여 주기가 임시 터널로 떨어진다.
+/// 앱 안에서(Safari 화면) 데스크톱 localhost 를 여는 폰 앱이 있다고 보는 기간. 그런 버전만 카사넷 등록을 하므로 마지막 등록
+/// 시각으로 버전을 가른다 — 등록 수명(15분)으로 가르면 폰 앱이 잠든 사이 보여 주기가 임시 터널로 떨어진다.
 const PHONE_APP_FRESH: Duration = Duration::from_secs(30 * 24 * 3600);
 const PHONE_APP_FILE: &str = "kasanet-phone-app.json";
 static PHONE_APP_AT: Mutex<Option<u64>> = Mutex::new(None);
@@ -662,7 +662,7 @@ pub fn note_phone_app(id: Option<EndpointId>) {
     }
 }
 
-/// 폰 보여 주기에서 이 기기 localhost 주소를 임시 터널 없이 넘겨도 되나 — 새 판 폰 앱이 최근에 등록한 적이 있다.
+/// 폰 보여 주기에서 이 기기 localhost 주소를 임시 터널 없이 넘겨도 되나 — 새 버전 폰 앱이 최근에 등록한 적이 있다.
 /// 그 앱은 쪽지의 localhost 주소를 앱 안 Safari 화면으로 연다(직통이면 카사넷, 아니면 관문 `/net/tcp`).
 pub fn phone_app_opens_localhost() -> bool {
     let remembered = PHONE_APP_AT.lock().ok().and_then(|at| *at);
@@ -749,7 +749,7 @@ async fn log_changes(base: String, link: Link) {
     }
 }
 
-/// 그 기기가 화면 스트림을 받는 판인가(`/version` 의 `kasanet.screen`, 또는 화면 서비스 노드).
+/// 그 기기가 화면 스트림을 받는 버전인가(`/version` 의 `kasanet.screen`, 또는 화면 서비스 노드).
 pub fn screen_capable(base: &str) -> bool {
     NODE.get().is_some_and(|n| {
         n.bases.lock().ok().and_then(|b| b.get(&key(base)).map(|(_, screen)| *screen)).unwrap_or(false)
@@ -777,7 +777,7 @@ pub fn screen_path(base: &str) -> Option<(&'static str, Option<u64>)> {
 }
 
 /// 그 기기 화면에 `kasa/screen/1` 연결을 연다 — 화면 서비스 노드와 데이터를 실을 길이면 서비스로(앱이 다시 떠도 이어진다),
-/// 아니면 앱 노드로(옛 판·서비스 없는 기기).
+/// 아니면 앱 노드로(이전 버전·서비스 없는 기기).
 pub async fn connect_screen(base: &str) -> Result<(Connection, &'static str), String> {
     let n = NODE.get().ok_or("카사넷이 꺼져 있다")?;
     let service = n.screens.lock().ok().and_then(|s| s.get(&key(base)).cloned());

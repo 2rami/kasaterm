@@ -137,7 +137,7 @@ fn mirrored_row<T>(info: kasa_remote::remote::RemoteInfo, read: impl Fn(&serde_j
     kasa_device::machines::with_cached_pane_identity(&label, &info.remote_id, read).flatten()
 }
 
-/// 다른 기기 `/term/panes` 행의 프로그램 낱말. 이 판이 모르는 낱말은 버린다.
+/// 다른 기기 `/term/panes` 행의 프로그램 낱말. 이 버전이 모르는 낱말은 버린다.
 pub(crate) fn row_program(row: &serde_json::Value) -> Option<&'static str> {
     row.get("program").and_then(serde_json::Value::as_str).and_then(kasa_pty::known_program)
 }

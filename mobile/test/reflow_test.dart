@@ -242,7 +242,7 @@ void joinTests() {
 
   test('긴 낱말 앞에서 접혀 짧게 남은 줄도 되잇는다', () {
     final g = gridRows(60, [
-      '  127.0.0.1:8793」. 옛 판으로 떠 있는 요청',
+      '  127.0.0.1:8793」. 이전 버전으로 떠 있는 요청',
       '  창(np-46970bfc)은 옛 MCP 주소라 나쵸 손이 끊겨요. 덤: 앱',
     ]);
     expect(Reflow().apply(g, 120).lines.length, 1);

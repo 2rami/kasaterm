@@ -9,7 +9,7 @@ pub(crate) fn sh_case_pat(name: &str) -> String {
     format!("'{}'", name.replace('\'', "'\\''"))
 }
 
-/// agy(Google Antigravity CLI) 판. claude·codex 와 목적은 같은데 **수단이 셋 다
+/// agy(Google Antigravity CLI) 버전. claude·codex 와 목적은 같은데 **수단이 셋 다
 /// 다르다** — 전부 2026-08-11 실측 확정:
 ///
 /// 1. **주입 자리는 `--agent <이름>`.** `--append-system-prompt` 등가물이 없고

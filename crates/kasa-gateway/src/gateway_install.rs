@@ -1,12 +1,12 @@
 //! Ad Hoc 설치 창구 — TestFlight 없이 등록된 폰·아이패드에 앱을 링크로 넣는다(`/relay/install/…`).
 //!
-//! - 판은 상태 폴더의 `relay-install/<token>/{kasaterm.ipa, meta.json}` 이고 `relay-install/latest` 가 지금 판의
+//! - 버전은 상태 폴더의 `relay-install/<token>/{kasaterm.ipa, meta.json}` 이고 `relay-install/latest` 가 지금 버전의
 //!   token 이다. 올리는 쪽(`mobile/tool/adhoc.sh`)이 ssh 로 쓴다 — 관문은 읽기만 한다.
-//! - itms-services 는 인증 헤더도 쿠키도 못 싣는다. 그래서 판마다 새로 뽑는 token 이 곧 자격이다. 받아 가도
+//! - itms-services 는 인증 헤더도 쿠키도 못 싣는다. 그래서 버전마다 새로 뽑는 token 이 곧 자격이다. 받아 가도
 //!   서명에 등록된 기기에만 깔리고, 든 것은 공개 레포의 앱뿐이다.
-//! - `latest` 는 관리자 계정의 기기 토큰으로만 준다 — 폰 앱이 「새 판」을 알리는 데 쓴다. 등록되지 않은
-//!   기기의 사용자에게 못 까는 판을 알리지 않는다. `?have=<빌드>&wait=<초>` 면 그 빌드와 다른 판이 올라올
-//!   때까지 붙들고 있다가 올라오는 즉시 답한다 — 폰이 쓰는 중에도 새 판을 곧바로 알린다.
+//! - `latest` 는 관리자 계정의 기기 토큰으로만 준다 — 폰 앱이 「새 버전」을 알리는 데 쓴다. 등록되지 않은
+//!   기기의 사용자에게 못 까는 버전을 알리지 않는다. `?have=<빌드>&wait=<초>` 면 그 빌드와 다른 버전이 올라올
+//!   때까지 붙들고 있다가 올라오는 즉시 답한다 — 폰이 쓰는 중에도 새 버전을 곧바로 알린다.
 //! - 등록 안 된 기기는 같은 페이지에서 스스로 등록한다(`gateway_install/enroll.rs`). 서명기가 없는 관문은 그
 //!   단계를 감춘다.
 
@@ -79,7 +79,7 @@ impl Gate {
         (ok && dir.join(IPA).is_file()).then_some((dir, meta))
     }
 
-    /// 앱마다의 지금 판 — 카사텀은 `latest`, 다른 앱은 `latest-<번들 id>` 포인터.
+    /// 앱마다의 지금 버전 — 카사텀은 `latest`, 다른 앱은 `latest-<번들 id>` 포인터.
     fn releases(&self) -> Vec<(String, Meta)> {
         let Some(dir) = self.install_dir.as_ref() else { return Vec::new() };
         let Ok(entries) = std::fs::read_dir(dir) else { return Vec::new() };
@@ -136,7 +136,7 @@ use kasa_device::web_look::escape as esc;
 fn gone() -> axum::response::Response {
     html(
         StatusCode::NOT_FOUND,
-        "<h1>지난 설치 링크예요</h1><p class=dim>새 판이 올라오면 앞의 링크는 하나 뒤 판까지만 남아요. 새 링크를 받아 주세요.</p>",
+        "<h1>지난 설치 링크예요</h1><p class=dim>새 버전이 올라오면 앞의 링크는 하나 뒤 버전까지만 남아요. 새 링크를 받아 주세요.</p>",
     )
 }
 
@@ -321,8 +321,8 @@ async fn latest(
     axum::Json(serde_json::json!({ "ok": true, "release": release, "waits": true })).into_response()
 }
 
-/// `GET /relay/launcher/ios-apps` — 모바일 런처가 보여 줄 아이폰 앱들의 지금 판과 설치 링크. `latest` 와 같은 까닭으로
-/// 관리자 계정에만 준다 — 등록되지 않은 기기의 사람에게 못 까는 판을 내밀지 않는다.
+/// `GET /relay/launcher/ios-apps` — 모바일 런처가 보여 줄 아이폰 앱들의 지금 버전과 설치 링크. `latest` 와 같은 까닭으로
+/// 관리자 계정에만 준다 — 등록되지 않은 기기의 사람에게 못 까는 버전을 내밀지 않는다.
 pub(super) async fn launcher_ios_apps(State(gate): State<Gate>, headers: axum::http::HeaderMap) -> axum::response::Response {
     let Some((_, device)) = gate.any_device_of(&headers) else {
         return json_err(StatusCode::UNAUTHORIZED, "unauthorized");
@@ -355,7 +355,7 @@ pub(super) fn admin_section(gate: &Gate) -> String {
     let release = gate
         .current_release()
         .map(|(_, m)| format!("{} {} · 빌드 {} · {} 올림", esc(&m.title), esc(&m.version), esc(&m.build), admin::kst(m.uploaded)))
-        .unwrap_or_else(|| "올라온 판 없음".into());
+        .unwrap_or_else(|| "올라온 버전 없음".into());
     let auto = if gate.enroll.signer.is_some() {
         format!("자동 등록 켜짐 · 오늘 새로 {} / 하루 {}대", gate.registered_today(), gate.enroll.daily_cap())
     } else {

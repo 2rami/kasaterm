@@ -33,7 +33,7 @@ import os
   private var lastPath: String?
   /// 설치에 앞자리를 내주는 중 — 뒤로 간 앱이 시간을 더 받아 살아 있으면 설치가 그만큼 밀릴 수 있다.
   private var leavingForInstall = false
-  /// 새 판 설치 뒤 「눌러서 열기」 알림. 새 판이 켜지면 거둔다.
+  /// 새 버전 설치 뒤 「눌러서 열기」 알림. 새 버전이 켜지면 거둔다.
   private static let releaseNotice = "kasa.release.open"
 
   override func application(
@@ -187,8 +187,8 @@ import os
       }
     }
     pathMonitor.start(queue: DispatchQueue(label: "kasaterm.network"))
-    // 새 판 설치(다트 `installRelease`). 앞에 떠 있는 앱은 iOS 가 갈아 끼우지 않아 홈으로 비켜서야 설치가 시작되고,
-    // 설치된 앱을 스스로 켤 수는 없어 알림을 남긴다. 비켜서는 공개 API 가 없어 suspend 를 보낸다 — App Store 판이 아니다.
+    // 새 버전 설치(다트 `installRelease`). 앞에 떠 있는 앱은 iOS 가 갈아 끼우지 않아 홈으로 비켜서야 설치가 시작되고,
+    // 설치된 앱을 스스로 켤 수는 없어 알림을 남긴다. 비켜서는 공개 API 가 없어 suspend 를 보낸다 — App Store 버전이 아니다.
     // suspend 가 먹지 않는 iOS 면 사파리로 설치 화면을 연다(공개 API 로 앞자리를 내주는 길).
     let release = FlutterMethodChannel(name: "kasaterm/release", binaryMessenger: messenger)
     release.setMethodCallHandler { [weak self] call, result in
@@ -364,7 +364,7 @@ import os
   /// 샌드박스(dev)인지 본 서버(prod)인지 — 서버가 갈라 쏜다. 빌드 모드가 아니라
   /// 서명 프로필의 `aps-environment` 가 정한다: `phone.sh` 는 release 로 굽지만
   /// Apple Development 로 서명해 토큰이 샌드박스 것이 된다(2026-09-17, 「prod」라
-  /// 등록돼 본 서버가 BadDeviceToken 으로 지워 버렸다). 앱스토어 판은 프로필이 없다.
+  /// 등록돼 본 서버가 BadDeviceToken 으로 지워 버렸다). 앱스토어 버전은 프로필이 없다.
   private static var env: String {
     guard let url = Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision"),
       let data = try? Data(contentsOf: url),
@@ -579,8 +579,8 @@ extension AppDelegate {
   }
 }
 
-/// 새 판 설치가 실기에서 어디까지 갔는지 남기는 기록(10-07: 앱이 비켜서지 않았는데 가상 아이폰은 Ad Hoc 설치를 못
-/// 재현한다). [설치]를 누른 뒤 10분 동안만 앱 상태 바뀜까지 적고, 판이 바뀌어 켜지면 그 사실과 걸린 시간을 적는다.
+/// 새 버전 설치가 실기에서 어디까지 갔는지 남기는 기록(10-07: 앱이 비켜서지 않았는데 가상 아이폰은 Ad Hoc 설치를 못
+/// 재현한다). [설치]를 누른 뒤 10분 동안만 앱 상태 바뀜까지 적고, 버전이 바뀌어 켜지면 그 사실과 걸린 시간을 적는다.
 /// 설정 「지난 설치 기록」이 보여 주고, 같은 줄이 통합 로그(subsystem 번들 id, category release)에도 간다.
 enum ReleaseTrail {
   private static let key = "kasaReleaseTrail"
@@ -623,10 +623,10 @@ enum ReleaseTrail {
     UserDefaults.standard.set(build, forKey: buildKey)
     if let before, before != build {
       let since = armedAt.map { " · [설치] 누른 지 \(Int(Date().timeIntervalSince1970 - $0))초" } ?? " · 앱 안 [설치]를 거치지 않음"
-      add("새 판으로 켜짐 \(before) → \(build)\(since)")
+      add("새 버전으로 켜짐 \(before) → \(build)\(since)")
       UserDefaults.standard.removeObject(forKey: armedKey)
     } else if armedAt != nil {
-      add("같은 판으로 다시 켜짐")
+      add("같은 버전으로 다시 켜짐")
       watchScenes()
     }
   }
@@ -696,7 +696,7 @@ enum ApprovalKey {
     delete()
     var error: Unmanaged<CFError>?
     #if targetEnvironment(simulator)
-    // 가상 아이폰에는 Secure Enclave 가 없다 — 검증 리그용 시험 키. 이 갈래는 실기 판에 컴파일되지 않는다.
+    // 가상 아이폰에는 Secure Enclave 가 없다 — 검증 리그용 시험 키. 이 갈래는 실기 버전에 컴파일되지 않는다.
     let flags: SecAccessControlCreateFlags = []
     #else
     let flags: SecAccessControlCreateFlags = [.privateKeyUsage, .biometryCurrentSet]

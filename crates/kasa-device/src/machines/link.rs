@@ -106,7 +106,7 @@ pub(super) fn describe(failure: &Failure, route: &Route) -> (String, String) {
             Failure::Refused(_) if route.loopback && !route.tunneled => "연결 거부 · 터널이나 그 기기 앱이 꺼짐".to_string(),
             Failure::Refused(_) | Failure::Closed(_) => "그 기기 앱이 꺼짐·재시작 중".to_string(),
             Failure::Status(401 | 403) => "인증 거절".to_string(),
-            Failure::Status(404 | 405) => "옛 판이라 방 목록 길 없음".to_string(),
+            Failure::Status(404 | 405) => "이전 버전이라 방 목록 길 없음".to_string(),
             Failure::Status(code) => format!("오류 응답 HTTP {code}"),
             Failure::Body(_) => "답 모양이 다름".to_string(),
             Failure::Other(_) => "모름".to_string(),
@@ -677,7 +677,7 @@ mod tests {
         assert_eq!(describe(&refused, &Route { guest: true, loopback: true, ..Route::default() }).0,
             "그쪽이 열어 둔 되돌아오는 길(-R)이 끊김");
         assert_eq!(describe(&Failure::Status(403), &Route::default()).0, "인증 거절");
-        assert_eq!(describe(&Failure::Status(404), &Route::default()).0, "옛 판이라 방 목록 길 없음");
+        assert_eq!(describe(&Failure::Status(404), &Route::default()).0, "이전 버전이라 방 목록 길 없음");
         assert_eq!(describe(&Failure::Other("tls handshake eof".into()), &Route::default()),
             ("모름".into(), "tls handshake eof".into()));
     }

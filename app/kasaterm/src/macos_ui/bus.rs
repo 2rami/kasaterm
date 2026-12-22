@@ -98,7 +98,7 @@ define_class!(
             if self.ivars().tracking.get() {
                 self.ivars().chosen.set(Some(index));
             } else if let Some(id) = self.ivars().items.get(index) {
-                // 메뉴가 닫힌 뒤에 동작이 오는 판이면 그때 바로 보낸다.
+                // 메뉴가 닫힌 뒤에 동작이 오는 버전이면 그때 바로 보낸다.
                 self.send(Kind::Item(id.clone()));
             }
         }

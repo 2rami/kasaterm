@@ -85,9 +85,9 @@ pub fn serve(stop: &'static AtomicBool) {
     }
     while !stop.load(Ordering::Relaxed) {
         service.tick();
-        // MSI 는 새 판을 옆 폴더에 깔고 등록 경로만 바꾼다(돌던 서비스는 안 멈춘다). 보는 사람이 다 떠났을 때 갈아탄다.
+        // MSI 는 새 버전을 옆 폴더에 깔고 등록 경로만 바꾼다(돌던 서비스는 안 멈춘다). 보는 사람이 다 떠났을 때 갈아탄다.
         if service.node.viewers.count() == 0 && moved_on() {
-            eprintln!("[screen-service] 새 판이 깔렸다 — 보는 사람이 없어 갈아탄다");
+            eprintln!("[screen-service] 새 버전이 깔렸다 — 보는 사람이 없어 갈아탄다");
             kasa_cast_host::service::restart_service();
         }
         std::thread::sleep(Duration::from_secs(2));
@@ -97,7 +97,7 @@ pub fn serve(stop: &'static AtomicBool) {
     eprintln!("[screen-service] 화면 노드 닫음");
 }
 
-/// 서비스 관리자에 적힌 실행 파일이 이 프로세스와 다른가 — 새 판이 깔렸다.
+/// 서비스 관리자에 적힌 실행 파일이 이 프로세스와 다른가 — 새 버전이 깔렸다.
 fn moved_on() -> bool {
     let norm = |p: &Path| p.to_string_lossy().to_lowercase();
     match (kasa_cast_host::service::configured_exe(), std::env::current_exe()) {
@@ -106,7 +106,7 @@ fn moved_on() -> bool {
     }
 }
 
-/// 지난 판 폴더를 치운다 — 서비스 구성요소는 업데이트가 안 지우게(Permanent) 깔려 `bin\screen\<판>\` 이 쌓인다. 지금 판
+/// 지난 버전 폴더를 치운다 — 서비스 구성요소는 업데이트가 안 지우게(Permanent) 깔려 `bin\screen\<버전>\` 이 쌓인다. 지금 버전
 /// 폴더(이 실행 파일)와 등록 경로의 폴더는 둔다.
 fn drop_old_versions() {
     let Ok(me) = std::env::current_exe() else { return };
@@ -118,7 +118,7 @@ fn drop_old_versions() {
     for dir in entries.flatten().map(|e| e.path()).filter(|p| p.is_dir()) {
         let keep = norm(&dir) == norm(mine) || configured.as_deref().is_some_and(|c| norm(&dir) == norm(c));
         if !keep && std::fs::remove_dir_all(&dir).is_ok() {
-            eprintln!("[screen-service] 지난 판 폴더를 치웠다: {}", dir.display());
+            eprintln!("[screen-service] 지난 버전 폴더를 치웠다: {}", dir.display());
         }
     }
 }
@@ -190,7 +190,7 @@ fn image_of(pid: u32) -> Option<PathBuf> {
     Some(PathBuf::from(String::from_utf16_lossy(&buf[..len as usize])))
 }
 
-/// 같은 설치의 앱인가 — 서비스는 `bin\screen\<판>\kasaterm-screen.exe`, 앱은 `bin\kasaterm.exe`(관리자만 쓰는 Program Files).
+/// 같은 설치의 앱인가 — 서비스는 `bin\screen\<버전>\kasaterm-screen.exe`, 앱은 `bin\kasaterm.exe`(관리자만 쓰는 Program Files).
 fn trusted_app(pid: u32) -> bool {
     let norm = |p: &Path| p.to_string_lossy().to_lowercase();
     let (Some(peer), Ok(me)) = (image_of(pid), std::env::current_exe()) else { return false };

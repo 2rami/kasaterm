@@ -335,7 +335,7 @@ async fn a_followed_token_that_hits_401_recovers_on_the_chosen_account() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
-/// 판 갈아타기: 그만 받기로 한 중계는 흐르던 응답을 끝까지 보낸 뒤 끝난다.
+/// 버전 전환: 그만 받기로 한 중계는 흐르던 응답을 끝까지 보낸 뒤 끝난다.
 #[tokio::test(flavor = "multi_thread")]
 async fn drain_lets_a_running_stream_finish() {
     set_secret(SECRET_VALUE);

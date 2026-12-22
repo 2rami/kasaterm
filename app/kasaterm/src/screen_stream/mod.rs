@@ -47,7 +47,7 @@ pub(crate) fn install() {
     kasa_remote::screen_mirror::install(kasa_cast_host::jpeg_source());
 }
 
-/// 그 기기를 네이티브 칸으로 볼 수 있나 — 이 판이 보고, 그 기기가 보내는 판이고, 카사넷 직통·믿는 중계일 때.
+/// 그 기기를 네이티브 칸으로 볼 수 있나 — 이 버전이 보고, 그 기기가 보내는 버전이고, 카사넷 직통·믿는 중계일 때.
 pub(crate) fn can_view(base: &str) -> bool {
     cfg!(any(target_os = "macos", windows))
         && kasa_device::kasanet::screen_capable(base)
@@ -55,7 +55,7 @@ pub(crate) fn can_view(base: &str) -> bool {
 }
 
 /// 그 기기(base) 화면에 붙는 길 — 이 앱 카사넷 노드로, 그 기기 화면 서비스가 있으면 서비스로. 그 기기가 화면 스트림을 모르는
-/// 판이거나 카사넷 직통이 아니면 까닭만 들고 연다.
+/// 버전이거나 카사넷 직통이 아니면 까닭만 들고 연다.
 fn start(base: &str) -> kasa_castview::Start {
     if kasa_device::kasanet::screen_capable(base) {
         let base = base.to_string();

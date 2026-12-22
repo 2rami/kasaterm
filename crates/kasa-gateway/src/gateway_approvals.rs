@@ -170,7 +170,7 @@ pub(super) fn parse_challenge(text: &str, account: &str, device: &str, now: u64)
     let s = |k: &str| v[k].as_str().map(str::to_string);
     let nonce = s("nonce").unwrap_or_default();
     let refs: Vec<String> = v["refs"].as_array().into_iter().flatten().filter_map(|r| r.as_str().map(str::to_string)).collect();
-    // 키체인(2026-10-19~)과, 아직 그 판으로 안 올린 맥이 보내는 1Password 둘 다 받는다. 참조 꼴은 종류와 짝이다.
+    // 키체인(2026-10-19~)과, 아직 그 버전으로 안 올린 맥이 보내는 1Password 둘 다 받는다. 참조 꼴은 종류와 짝이다.
     let (source, prefix) = match v["kind"].as_str() {
         Some("keychain.read") => ("키체인", "keychain://"),
         Some("op.read") => ("1Password", "op://"),
@@ -895,7 +895,7 @@ pub(super) fn send_push(gate: &Gate, account: &str, payload: Value) -> usize {
             match kasa_device::push::send_to(&t.env, &t.token, &payload, &collapse).await {
                 Ok(()) => {}
                 Err((_, text)) if text.contains("BadDeviceToken") => {
-                    // 폰이 말한 환경이 틀렸을 수 있다(개발 서명판·시뮬레이터는 샌드박스 토큰) — 반대쪽에 한 번 더.
+                    // 폰이 말한 환경이 틀렸을 수 있다(개발 서명 버전·시뮬레이터는 샌드박스 토큰) — 반대쪽에 한 번 더.
                     let other = if t.env == "dev" { "prod" } else { "dev" };
                     match kasa_device::push::send_to(other, &t.token, &payload, &collapse).await {
                         Ok(()) => store.set_env(&t.token, other),
@@ -969,7 +969,7 @@ struct WaitQuery {
     since: Option<u64>,
 }
 
-/// 바뀔 때까지(또는 가장 이른 만료·`wait` 초까지) 붙든다. `since` 가 지금 판과 다르면 바로 답한다.
+/// 바뀔 때까지(또는 가장 이른 만료·`wait` 초까지) 붙든다. `since` 가 지금 버전과 다르면 바로 답한다.
 async fn hold(gate: &Gate, account: &str, query: &WaitQuery, done: impl Fn(&Gate) -> bool) -> u64 {
     let mut rx = gate.approvals.rev.subscribe();
     let wait = query.wait.unwrap_or(0).min(MAX_WAIT);
@@ -1286,7 +1286,7 @@ mod tests {
         .to_string()
     }
 
-    /// 아직 키체인 판으로 안 올린 맥이 보내는 1Password 도전값.
+    /// 아직 키체인 버전으로 안 올린 맥이 보내는 1Password 도전값.
     fn legacy_challenge(device: &str, now: u64, nonce: &str) -> String {
         json!({"v": 1, "kind": "op.read", "nonce": nonce, "account": "tester", "device": device,
             "student": "하스", "pane": "%3", "cwd": "/repo",

@@ -319,7 +319,7 @@ pub(super) fn history_entry(entry: &Value) -> Option<crate::ClosedPane> {
         return None;
     }
     let retained_by = serde_json::from_value(entry["retained_by"].clone()).ok();
-    // 앱이 스스로 치운 칸 중 되살릴 것이 하나도 없는 기록 — 예전 판이 거울까지 보관해 수백 개가 쌓였다.
+    // 앱이 스스로 치운 칸 중 되살릴 것이 하나도 없는 기록 — 예전 버전이 거울까지 보관해 수백 개가 쌓였다.
     if retained_by == Some(crate::session::RetainedBy::Recovery) && carries_nothing(entry, &rec) {
         return None;
     }

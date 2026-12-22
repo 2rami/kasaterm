@@ -439,7 +439,7 @@ class _ClaudeAccountsScreenState extends State<ClaudeAccountsScreen>
           _summaries.remove(device.id);
           if (_device?.id == device.id) _accounts = const [];
           final message = switch (e.status) {
-            400 || 404 => '이 기기의 KASA를 새 판으로 업데이트해 주세요.',
+            400 || 404 => '이 기기의 KASA를 새 버전으로 업데이트해 주세요.',
             401 || 403 => '접근할 수 없어요. KASA 계정과 기기 연결을 확인해 주세요.',
             502 || 503 || 504 => '이 기기에 연결하지 못했어요. KASA를 켠 뒤 새로고침해 주세요.',
             _ => e.message,

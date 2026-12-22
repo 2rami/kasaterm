@@ -363,12 +363,12 @@ class _ScreenMirrorScreenState extends State<ScreenMirrorScreen> {
   static String _deniedText(String? reason) => reason == 'permission'
       ? '그 기기의 카사텀에 화면 기록 권한이 없어요. 그 기기에서 시스템 설정 › 개인정보 보호 및 보안 › '
             '화면 및 시스템 오디오 녹음에서 kasaterm 을 켠 뒤 카사텀을 다시 열어 주세요.'
-      : '이 기기는 화면을 보낼 수 없어요. 화면 없는 기기이거나 화면 거울이 없는 옛 판이에요.';
+      : '이 기기는 화면을 보낼 수 없어요. 화면 없는 기기이거나 화면 거울이 없는 이전 버전이에요.';
 
   static String _inputDeniedText(String reason) => reason == 'permission'
       ? '그 기기의 카사텀에 손쉬운 사용 권한이 없어 조작이 안 들어가요. 그 기기에서 시스템 설정 › 개인정보 보호 및 보안 › '
             '손쉬운 사용에서 kasaterm 을 켜 주세요. 켜면 바로 먹어요.'
-      : '이 기기는 조작을 받을 수 없어요. 조작이 없는 옛 판이거나 지원하지 않는 OS 예요.';
+      : '이 기기는 조작을 받을 수 없어요. 조작이 없는 이전 버전이거나 지원하지 않는 OS 예요.';
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(

@@ -650,9 +650,9 @@ impl App {
                     e.get("is_dir")?.as_bool()?,
                     e.get("is_repo").and_then(|v| v.as_bool()).unwrap_or(false),
                 ))).collect()).unwrap_or_default(),
-                // 빈 트리는 「왜 비었나」를 못 말한다 — 옛 판(창구 없음)이면 한 줄로 알린다.
+                // 빈 트리는 「왜 비었나」를 못 말한다 — 이전 버전(창구 없음)이면 한 줄로 알린다.
                 Err(e) if e.to_string().contains("404") => vec![
-                    ("(그 기기가 옛 판이라 목록을 못 받아요 — 새 판으로 띄우면 보여요)".to_string(), false, false),
+                    ("(그 기기가 이전 버전이라 목록을 못 받아요 — 새 버전으로 띄우면 보여요)".to_string(), false, false),
                 ],
                 Err(_) => vec![("(목록을 못 받았어요 — 연결을 확인해 주세요)".to_string(), false, false)],
             };

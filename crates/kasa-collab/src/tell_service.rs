@@ -67,7 +67,7 @@ fn prepare(params: &Value, address: Address) -> Result<(Address, Value)> {
     tell::valid_id(id)?;
     let body = tell::normalize(params["body"].as_str().context("tell requires body")?)?;
     if let Some(flag) = tell::leaked_cli_flag(&body) {
-        bail!("본문이 CLI 옵션 {flag} 로 시작해요 — 보낸 기기의 kasaterm-cli 가 그 옵션을 모르는 옛 판이면 옵션이 본문이 되고 진짜 본문은 빠져요. 그 기기 앱을 업데이트하세요");
+        bail!("본문이 CLI 옵션 {flag} 로 시작해요 — 보낸 기기의 kasaterm-cli 가 그 옵션을 모르는 이전 버전이면 옵션이 본문이 되고 진짜 본문은 빠져요. 그 기기 앱을 업데이트하세요");
     }
     let mut normalized = params.clone(); normalized["address"] = serde_json::to_value(&address)?;
     normalized["body"] = json!(body);

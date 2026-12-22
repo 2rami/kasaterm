@@ -549,7 +549,7 @@ class _ConversationViewState extends State<ConversationView> {
           seq = next.seq;
           setState(() => _live = next);
         } on ServerException catch (e) {
-          // 닿았는데 거절한 것(옛 판·없는 칸)은 다시 묻지 않는다. 끊김만 잠깐 뒤 다시.
+          // 닿았는데 거절한 것(이전 버전·없는 칸)은 다시 묻지 않는다. 끊김만 잠깐 뒤 다시.
           final status = e.status ?? 0;
           if (status >= 400 && status < 500) {
             _liveGone = true;

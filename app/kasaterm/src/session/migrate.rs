@@ -126,7 +126,7 @@ fn release_migration_input(expected: &std::sync::Weak<kasa_pty::PtySession>, cur
 fn ensure_prepared_destination(snapshot: &kasa_socket::transfer::MachineSnapshot, expected: &str) -> Result<()> {
     anyhow::ensure!(snapshot.machine_id == expected, "도착 기기의 신원이 바뀌었어요. 출발 세션을 유지했어요");
     anyhow::ensure!(snapshot.room_transfer_supported && snapshot.launch_supported,
-        "도착 기기는 대화 재개 확인을 지원하는 새 판이어야 하고, 새 칸 셸이 맥은 zsh, Windows 는 cmd·PowerShell·Git bash 여야 해요. 출발 세션을 유지했어요");
+        "도착 기기는 대화 재개 확인을 지원하는 새 버전이어야 하고, 새 칸 셸이 맥은 zsh, Windows 는 cmd·PowerShell·Git bash 여야 해요. 출발 세션을 유지했어요");
     Ok(())
 }
 
@@ -1354,7 +1354,7 @@ pub(super) fn migrate_worker(p: MigratePlan, proxy: winit::event_loop::EventLoop
     };
     let mut outcome = (|| -> Result<MigrateReady> {
         // ① 저쪽 폴더 확인 — 같은 경로가 저쪽에 없으면 **홈에서** 대화만 잇는다.
-        // 레포를 만들어 맞추던 옛 단계는 걷었다(2026-09-14). 창구가 없는 옛 판은
+        // 레포를 만들어 맞추던 옛 단계는 걷었다(2026-09-14). 창구가 없는 이전 버전은
         // 있다고 치고 그대로 간다 — 그때 폴더가 없으면 저쪽 셸의 cd 가 실패하고,
         // resume 명령이 홈에서 뜬다(대화 파일은 그 경로 이름으로 올라가 있으니 안 잇긴다).
         let mut remote_cwd = p.remote_cwd.clone();
@@ -1377,7 +1377,7 @@ pub(super) fn migrate_worker(p: MigratePlan, proxy: winit::event_loop::EventLoop
                 p.remote_cwd
             ),
             Ok(None) if p.transfer.is_some() => anyhow::bail!("도착 작업 폴더를 확인할 수 없어요. 출발 세션은 유지했어요"),
-            Ok(None) => stage(0, S::Done, "옛 판 — 있다고 치고".to_string()),
+            Ok(None) => stage(0, S::Done, "이전 버전 — 있다고 치고".to_string()),
             Err(e) => anyhow::bail!("{} 쪽 폴더 확인: {e:#}", p.label),
         }
         if let Some(request) = &p.transfer {

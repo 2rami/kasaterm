@@ -56,7 +56,7 @@ fn state_path(account: &str) -> Option<PathBuf> {
     Some(vault_dir()?.join(format!("state-{account}.json")))
 }
 
-/// 옛 판에서 폰 등록으로 열쇠를 받고 지문 확인을 기다리던 표식. 이제 관문에 맡긴 열쇠를 믿으니 보이면 걷는다 —
+/// 이전 버전에서 폰 등록으로 열쇠를 받고 지문 확인을 기다리던 표식. 이제 관문에 맡긴 열쇠를 믿으니 보이면 걷는다 —
 /// 있는 동안은 북마크·탭 동기화도 멈춰 있다([`key_confirmed`]).
 fn unconfirmed_path(account: &str) -> Option<PathBuf> {
     Some(vault_dir()?.join(format!("unconfirmed-{account}")))
@@ -279,7 +279,7 @@ pub fn create_vault() -> Result<String, String> {
 
 
 
-/// 옛 판의 지문 확인 표식이 걷혔나 — 북마크·탭 동기화도 그 뒤에만 열쇠의 갈래로 일한다.
+/// 이전 버전의 지문 확인 표식이 걷혔나 — 북마크·탭 동기화도 그 뒤에만 열쇠의 갈래로 일한다.
 pub(crate) fn key_confirmed(account: &str) -> bool {
     unconfirmed_path(account).is_some_and(|flag| !flag.exists())
 }

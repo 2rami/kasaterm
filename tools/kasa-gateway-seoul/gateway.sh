@@ -6,8 +6,8 @@
 #   gateway.sh install <kasa-relay 리눅스 바이너리> <caddy 리눅스 바이너리>
 #                         nginx(443 SNI)·Caddy(TLS)·관문 systemd 를 올린다. 관문은 아직 안 켠다.
 #   gateway.sh env        미니 launchd plist 의 관문 환경을 /etc/kasa-relay/env 로 옮긴다(값은 화면·로그에 안 나온다).
-#   gateway.sh state      미니 관문 상태(계정·기기·봉인 저장소·설치 판)를 서울로 복사한다. 관문이 꺼진 채로 부른다.
-#   gateway.sh sync-install   미니 relay-install/ 만 서울로 — 폰 새 판을 올린 뒤(latest·관리 화면이 서울에서 그것을 본다).
+#   gateway.sh state      미니 관문 상태(계정·기기·봉인 저장소·설치 버전)를 서울로 복사한다. 관문이 꺼진 채로 부른다.
+#   gateway.sh sync-install   미니 relay-install/ 만 서울로 — 폰 새 버전을 올린 뒤(latest·관리 화면이 서울에서 그것을 본다).
 #   gateway.sh upgrade <kasa-relay 리눅스 바이너리>   관문만 갈아 끼우고 다시 켠다(업링크가 몇 초 끊겼다 다시 붙는다).
 #   gateway.sh edge       Caddyfile·sites·nginx 설정만 올리고 Caddy 를 다시 켠다(admin off 라 재시작 — 관문 연결이 몇 초 끊긴다).
 #   gateway.sh allow <이름>…   역터널 웹 주소의 인증서 발급을 허가한다(재시작 없음). DNS 를 이 서버로 돌리는 그때 부른다.
@@ -51,7 +51,7 @@ case "${1:-}" in
     relay_bin="${2:?kasa-relay 리눅스 바이너리 경로}"
     scp -q "$relay_bin" "$SEOUL:/tmp/kasa-relay.new"
     scp -q "$HERE/kasa-relay.service" "$SEOUL:/tmp/kasa-relay.service"
-    # 바이너리와 서비스 파일을 같이 올린다 — 서비스 파일의 env·쓰기 자리(계정 기기 중계 허용 파일)가 새 판과 짝이다.
+    # 바이너리와 서비스 파일을 같이 올린다 — 서비스 파일의 env·쓰기 자리(계정 기기 중계 허용 파일)가 새 버전과 짝이다.
     seoul 'set -e
       bak=/usr/local/bin/kasa-relay.bak-$(date +%Y%m%d-%H%M%S)
       sudo cp -a /usr/local/bin/kasa-relay "$bak" && echo "백업 $bak"
@@ -122,7 +122,7 @@ EOF' | seoul 'sudo tee /etc/kasa-relay/env >/dev/null && sudo chown root:kasa-re
   sync-install)
     mini "cd $MINI_CFG && tar -cf - relay-install" | seoul "sudo rm -rf $STATE/relay-install.new && sudo mkdir $STATE/relay-install.new && sudo tar -C $STATE/relay-install.new -xf - --no-same-owner && sudo rm -rf $STATE/relay-install && sudo mv $STATE/relay-install.new/relay-install $STATE/relay-install && sudo rmdir $STATE/relay-install.new"
     fix_owner
-    seoul "sudo python3 -c 'import json; t=open(\"$STATE/relay-install/latest\").read().strip(); m=json.load(open(\"$STATE/relay-install/\"+t+\"/meta.json\")); print(\"서울에 놓은 판:\", m[\"version\"], m[\"build\"])'"
+    seoul "sudo python3 -c 'import json; t=open(\"$STATE/relay-install/latest\").read().strip(); m=json.load(open(\"$STATE/relay-install/\"+t+\"/meta.json\")); print(\"서울에 놓은 버전:\", m[\"version\"], m[\"build\"])'"
     ;;
   edge)
     COPYFILE_DISABLE=1 tar -C "$HERE" -cf - nginx-sni.conf nginx-http.conf Caddyfile sites | seoul 'rm -rf /tmp/kasa-gw && mkdir /tmp/kasa-gw && tar -C /tmp/kasa-gw -xf -'

@@ -242,7 +242,7 @@ fn sync_notice<'a>(frame: &Frame<'a>, provider: AccountProvider) -> Option<&'a c
         .filter(|notice| notice.failed || notice.pending)
 }
 
-/// 맨 아래 판 번호 단추의 글.
+/// 맨 아래 버전 번호 단추의 글.
 fn version_note() -> String {
     if crate::install_pending() {
         return "업데이트 준비됨".to_string();

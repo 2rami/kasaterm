@@ -14,9 +14,9 @@ import { withLocalProfile } from './profile-fill.mjs'
 
 // 캐릭터 명부·프사를 읽는 어댑터. 배포 빌드는 이 파일을 통째로 빼므로 없으면 없는 대로 간다.
 let host = null
-try { host = await import('../mcp/kasaterm.mjs') } catch { /* 배포판엔 이 파일이 없다 */ }
+try { host = await import('../mcp/kasaterm.mjs') } catch { /* 배포 버전엔 이 파일이 없다 */ }
 
-// 배포판이 개인판과 같은 로그 폴더를 쓰지 않도록 패키지 이름을 따라간다
+// 배포 버전이 개인 버전과 같은 로그 폴더를 쓰지 않도록 패키지 이름을 따라간다
 const PKG = JSON.parse(readFileSync(join(dirname(dirname(fileURLToPath(import.meta.url))), 'package.json'), 'utf8'))
 const HOME = join(homedir(), `.${PKG.name}`)
 const LOG = join(HOME, 'bridge.log')

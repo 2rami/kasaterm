@@ -93,11 +93,11 @@ scripts\windows\build-run.ps1
   ARM64 Native Tools Command Prompt"에서 실행하거나 새 로그인으로 PATH 반영.
 - **호스트 크레이트 최적화에서 STATUS_ACCESS_VIOLATION** — 예전 MCP 크레이트의 rmcp·schemars 를
   최적화하던 Windows LLVM 이 죽어 호스트 크레이트 12개를 `opt-level=0` 으로 묶었었다. 쪼갠 뒤에는
-  그 의존이 없고, 묶음이 기기 목록·거울 연결·HTTP JSON 을 Windows 판에서만 최적화 없이 돌려 메인
+  그 의존이 없고, 묶음이 기기 목록·거울 연결·HTTP JSON 을 Windows 버전에서만 최적화 없이 돌려 메인
   스레드를 잡아먹었다. 2026-11-18 rustc 1.95(x64)로 12개 모두 기본 최적화에서 구워져 묶음을 걷었다.
   다시 죽으면 죽는 크레이트 하나만 `[profile.release.package.<이름>]` 으로 묶는다.
 - **자동 업데이트** — `C:\Program Files\kasaterm` 의 MSI 설치본에서만 켜진다(`win_update.rs`). 개발 빌드는
-  새 판 카드가 안 서고, 모양은 `KASATERM_FAKE_UPDATE=<판>` 으로 본다.
+  새 버전 카드가 안 서고, 모양은 `KASATERM_FAKE_UPDATE=<버전>` 으로 본다.
 - **칸 안 그림(kitty)이 안 보임** — 개발 빌드엔 동봉 ConPTY가 없어 시스템 ConPTY로 돈다.
   시스템 ConPTY는 kitty 그림을 걸러 낸다. 보려면 `package.ps1`이 받는 `conpty.dll`과
   `OpenConsole.exe`를 exe 옆 `conpty\`에 둔다. 동봉본을 끄려면 `KASATERM_CONPTY=system`.
@@ -152,7 +152,7 @@ push·PR마다 도는 Windows 전용 CI는 사용하지 않는다. 필요할 때
 scripts\windows\verify.ps1 -GenerateLockfile             # 경계·check·test·굽기·smoke·조립 전부
 scripts\windows\verify.ps1 -Stage boundaries,check       # 빠른 것만
 scripts\windows\smoke.ps1                                # 이미 구운 target\release 만 띄워 본다
-scripts\windows\smoke.ps1 -PortableZip dist\kasaterm-v<판>-windows-x86_64-portable.zip -Label portable -UserProfileOnly -NoRedirect
+scripts\windows\smoke.ps1 -PortableZip dist\kasaterm-v<버전>-windows-x86_64-portable.zip -Label portable -UserProfileOnly -NoRedirect
 scripts\windows\holder-restart.ps1                      # PTY 쥐는 프로세스: 앱 재시작 뒤 같은 셸·쥐는 프로세스 죽음 뒤 다시 서기
 ```
 

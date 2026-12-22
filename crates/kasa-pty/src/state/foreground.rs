@@ -1,7 +1,7 @@
 //! 칸의 전경 프로그램 — 사이드바 목록 줄·배치도 칸의 아이콘과 다른 기기 거울이 같은 낱말을 쓴다.
 //!
 //! 낱말은 아이콘 갈래다(`python3.12`·`ipython` → `python`). 다른 기기는 `/term/panes` 의 `program` 으로 이 낱말을 받고
-//! `known_program` 으로 같은 표에 맞춰 본다 — 표에 없는 낱말은 버려 옛 판·새 판이 섞여도 엉뚱한 아이콘이 서지 않는다.
+//! `known_program` 으로 같은 표에 맞춰 본다 — 표에 없는 낱말은 버려 이전 버전·새 버전이 섞여도 엉뚱한 아이콘이 서지 않는다.
 
 use std::time::{Duration, Instant};
 
@@ -39,7 +39,7 @@ pub fn program_kind(comm: &str) -> Option<&'static str> {
     PROGRAMS.iter().find(|(_, names)| names.contains(&name)).map(|(kind, _)| *kind)
 }
 
-/// 다른 기기가 보낸 낱말을 이 판의 표에 맞춘다.
+/// 다른 기기가 보낸 낱말을 이 버전의 표에 맞춘다.
 pub fn known_program(word: &str) -> Option<&'static str> {
     PROGRAMS.iter().map(|(kind, _)| *kind).find(|kind| *kind == word)
 }

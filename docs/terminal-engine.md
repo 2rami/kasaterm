@@ -3,9 +3,9 @@
 현재 crate 경계는 [workspace.md](workspace.md)가 정본이다. 아래의 통합 호스트 크기·위치·재수출 계획은 분리 전 설계 기록이며, 현행 코드 위치는 [code-map.md](code-map.md)에서 찾는다.
 
 상태: **설계**(2026-10-06). L 트랙 결과는 §8. 이 문서는 세 제품이 같은 코드를 쓰게 하려면
-무엇을 어디로 떼는지, 새 카사라이트와 TUI 판을 어떤 순서로 세우는지를 정한다.
+무엇을 어디로 떼는지, 새 카사라이트와 TUI 버전을 어떤 순서로 세우는지를 정한다.
 
-- **카사텀**: 지금 본판 GUI(`app/kasaterm`). 학생·보드·나쵸·계정·웹뷰까지 다 있는 판.
+- **카사텀**: 지금 본판 GUI(`app/kasaterm`). 학생·보드·나쵸·계정·웹뷰까지 다 있는 버전.
 - **새 카사라이트**: 바닐라 GUI 터미널. 칸 나누기·탭·한글·kitty 그림만 있고, 120Hz로 가볍게 돈다.
 - **`kasa tui`**: 앱을 깔지 않고 아무 터미널(Ghostty·iTerm2·Windows Terminal·SSH 너머 서버) 안에서
   tmux처럼 도는 다중 칸 터미널이다. 카사텀 협업(보드·tell·학생 상태·done·summon)이 함께 돈다.
@@ -14,12 +14,12 @@
 
 | 갈림길 | 결정 |
 |---|---|
-| 큰 방향 | 공통 엔진 하나 위에 새 카사라이트와 TUI 판을 함께 세운다 |
+| 큰 방향 | 공통 엔진 하나 위에 새 카사라이트와 TUI 버전을 함께 세운다 |
 | 레포 | 새 카사라이트와 TUI는 **kasalite 레포**(`github.com/2rami/kasalite`)에 함께 둔다 |
 | 엔진 원본 | **kasaterm `crates/`** 에 둔다. kasalite는 git 커밋을 고정해 가져간다 |
 | TUI 이름 | 명령은 `kasa`이고 TUI는 하위 명령 **`kasa tui`** 로 연다. 패키지 이름은 **`kasa-tui`**(npm의 `kasa`는 남의 것) |
-| 첫 단계 | **TUI 판 먼저**. 렌더러를 떼는 일은 그 뒤 라이트 단계에서 한다 |
-| TUI 첫 판 범위 | 처음부터 **협업까지**(보드·tell·학생 상태·done·summon) |
+| 첫 단계 | **TUI 버전 먼저**. 렌더러를 떼는 일은 그 뒤 라이트 단계에서 한다 |
+| TUI 첫 버전 범위 | 처음부터 **협업까지**(보드·tell·학생 상태·done·summon) |
 
 엔진을 본판에 둔 이유: `kasa-pty` 는 본판에서 가장 자주 고치는 곳이다. 엔진을 kasalite로 옮기면 본판에서
 PTY를 고칠 때마다 레포를 오가야 한다. kasalite는 엔진을 올릴 때만 바꿔 받는다. 그래서 「업데이트 안 하는
@@ -43,7 +43,7 @@ PTY를 고칠 때마다 레포를 오가야 한다. kasalite는 엔진을 올릴
   |---|---|
   | 상태줄(창 아래 줄·칸 아래 줄·드롭다운) | ≈2,040 |
   | 사이드바 | ≈1,850 |
-  | 계정 메뉴·판 알림 | ≈1,490 |
+  | 계정 메뉴·버전 알림 | ≈1,490 |
   | Git·Info·세션·MCP 열과 커밋 창 | ≈1,390 |
   | 파일 트리 | ≈930 |
 
@@ -99,7 +99,7 @@ PTY를 고칠 때마다 레포를 오가야 한다. kasalite는 엔진을 올릴
 ### 1.3 무게와 체감
 
 - **옛 카사라이트 v0.1.0**
-  - 2026-09-22 본판 `64c7e0eb` 를 통째로 복사한 판이다. 그 뒤 본판에서 `app/`·`crates/` 를 건드린 커밋 167개를 따라오지 못했다(+59,215 / −7,016줄).
+  - 2026-09-22 본판 `64c7e0eb` 를 통째로 복사한 버전이다. 그 뒤 본판에서 `app/`·`crates/` 를 건드린 커밋 167개를 따라오지 못했다(+59,215 / −7,016줄).
   - 바이너리 92MB의 내역:
 
     | 부분 | 크기 |
@@ -109,7 +109,7 @@ PTY를 고칠 때마다 레포를 오가야 한다. kasalite는 엔진을 올릴
     | 링크 정보 | 15.4MB |
 
     strip·LTO가 없다. 박힌 글꼴이 ≈21MB, 학생 스프라이트가 ≈11.5MB다. WebKit을 포함해 프레임워크 21개를 링크한다.
-  - kitty가 옛 임시판이라, 그림을 본판 8765 포트로 보낼 수 있다.
+  - kitty가 옛 임시 버전이라, 그림을 본판 8765 포트로 보낼 수 있다.
 - **본판 `.app`**: 161MB.
 - **본판 체감**(2026-10-06 실측, 계측 코드는 미커밋)
 
@@ -289,7 +289,7 @@ PTY를 고칠 때마다 레포를 오가야 한다. kasalite는 엔진을 올릴
   | Windows Terminal(1.24 기준) | 없음(sixel만) | 글자 자리표시 |
   | iTerm2 | 자리표시 지원 여부 미확인 | 실측 뒤 정한다 |
 
-### 3.5 협업 (첫 판에 넣는다)
+### 3.5 협업 (첫 버전에 넣는다)
 
 - 서버가 `kasa_socket::Server` 를 띄우고 칸마다 `KASATERM_SOCKET_PATH` 를 넣는다. 그러면 칸 안의 `kasaterm-cli board/tell/done/summon` 이 그대로 간다.
 - **`Backend` 구현 `TuiBackend`**
@@ -304,7 +304,7 @@ PTY를 고칠 때마다 레포를 오가야 한다. kasalite는 엔진을 올릴
   - 주소(`surface_key`)가 원천마다 달라 tell이 섞이지 않는다.
   - 본판 수집기는 이 기계의 TUI 서버 소켓이 있으면 그 행을 함께 싣는다. TUI 쪽도 마찬가지다.
 - **기기 사이**(`board --all`, `tell 이름@기계`)는 `kasa-collab` feature `net` 이 맡는다. 지금 통합 호스트의 원격 관측과 `/collab` 엔드포인트를 옮겨 온 것이다.
-  - 첫 판에 넣되 관문(T4)을 따로 둔다. 가장 무거운 의존(tokio·HTTP·kasanet)이 여기서 들어온다.
+  - 첫 버전에 넣되 관문(T4)을 따로 둔다. 가장 무거운 의존(tokio·HTTP·kasanet)이 여기서 들어온다.
 
 ### 3.6 배포
 
@@ -313,13 +313,13 @@ PTY를 고칠 때마다 레포를 오가야 한다. kasalite는 엔진을 올릴
 | 굽기 | **dist**(옛 cargo-dist, 0.32 2026-05) 설정 하나로 shell·powershell·npm·homebrew·msi 설치기를 함께 굽는다. 대상: macOS arm64·x86_64, Linux x86_64·aarch64(musl), Windows x86_64 | — |
 | Homebrew | 자체 탭 `2rami/homebrew-tap` → `brew install 2rami/tap/kasa-tui`. 홈브루 코어는 남이 구운 바이너리를 받지 않는다 | `HOMEBREW_TAP_TOKEN` |
 | npm | 패키지 `kasa-tui`, 명령 `kasa` → `npm i -g kasa-tui` | `NPM_TOKEN` |
-| winget | dist에는 없다. GitHub 릴리스를 게시한 뒤 winget-releaser(Komac) 액션이 `microsoft/winget-pkgs` 에 PR을 낸다. **첫 판은 `komac new` 로 손으로 한 번** 넣어야 액션이 이어 받는다. id 후보 `2rami.kasa-tui` | 클래식 PAT(`public_repo`) |
+| winget | dist에는 없다. GitHub 릴리스를 게시한 뒤 winget-releaser(Komac) 액션이 `microsoft/winget-pkgs` 에 PR을 낸다. **첫 버전은 `komac new` 로 손으로 한 번** 넣어야 액션이 이어 받는다. id 후보 `2rami.kasa-tui` | 클래식 PAT(`public_repo`) |
 | 셸 | `curl -fsSL …/kasa-tui-installer.sh \| sh`, `irm …/kasa-tui-installer.ps1 \| iex` | — |
 
 - **서명**
   - macOS: dist의 codesign(실험 기능)으로 Developer ID 서명을 한다. 공증은 dist에 없어서 `notarytool` 단계를 따로 더한다. 낱 바이너리는 staple이 안 되고 온라인 확인에 맡긴다.
   - 본판의 인증서·공증 비밀은 맥미니에만 있다. kasalite CI에 넣을지, 미니에서 서명할지는 따로 정한다(§6).
-  - Windows: 첫 판은 서명 없이 낸다. winget 검증은 통과하지만 SmartScreen 경고가 날 수 있다. 이후 dist가 지원하는 SSL.com eSigner나 Azure Trusted Signing을 쓴다.
+  - Windows: 첫 버전은 서명 없이 낸다. winget 검증은 통과하지만 SmartScreen 경고가 날 수 있다. 이후 dist가 지원하는 SSL.com eSigner나 Azure Trusted Signing을 쓴다.
 - **업데이트**는 brew·npm·winget이 맡는다. 앱 안 자동 업데이트는 넣지 않는다.
 - **엔진을 kasaterm에서 git으로 받는 조건**: kasaterm 레포가 공개여야 하고(지금 공개다), 엔진 크레이트에 LFS 파일이 없어야 한다(§2.1-3).
 
@@ -330,11 +330,11 @@ PTY를 고칠 때마다 레포를 오가야 한다. kasalite는 엔진을 올릴
 - **들어가는 것**
   - 창·방(탭)·칸 나누기, 한글 IME, kitty·OSC 1337 그림
   - 선택·복사·붙여넣기, 스크롤백, 글자 크기, 팔레트
-  - `kasaterm-cli` 최소판: 칸 나누기·보내기·이름·목록
+  - `kasaterm-cli` 최소 버전: 칸 나누기·보내기·이름·목록
 - **빠지는 것**: 학생·보드·나쵸·계정·웹뷰·마크다운·Git
 - **협업**: `kasa-collab` 을 feature로 켤 수 있게만 둔다. 기본은 끈다.
 - **kasalite 레포 구조**
-  - 옛 판(본판 통째 복사, v0.1.0)은 `legacy-v0.1` 가지·태그로 남긴다.
+  - 이전 버전(본판 통째 복사, v0.1.0)은 `legacy-v0.1` 가지·태그로 남긴다.
   - main은 새 구조로 바꾼다: `app/lite`(GUI), `app/kasa`(TUI·CLI 멀티콜), `assets/`(글꼴). Cargo 워크스페이스는 하나다.
 - **이어짐**
   - 번들 id `com.kasa.kasaterm.lite` 와 설정 폴더 `~/.config/kasaterm-lite` 는 그대로 둔다. 옛 사용자 설정이 이어진다.
@@ -427,7 +427,7 @@ PTY를 고칠 때마다 레포를 오가야 한다. kasalite는 엔진을 올릴
 - **L1**: `kasa-gridview` 가 섰다 — 팔레트·상자/블록 도형·커서·`GridRenderer`(표면·아틀라스·셀·클립·그림·캡처·P3)·
   칸 덧그림(`overlay`)·인라인 그림(`images`)·글꼴 찾기·macOS 레이어. `GpuRenderer` 는 엔진을 `grid` 로 품고
   `Deref` 로 내보인다(`gpu.rs` 7,327 → 4,380줄). 박힌 Nerd 글꼴은 앱 `assets/fonts` 로 옮겨 엔진 크레이트에 LFS 가
-  없다. 격리 리그 전후 화면 차는 기준판끼리의 잡음(≤92px) 안, release 그리기 p50 7.73 → 7.75ms(회귀 없음).
+  없다. 격리 리그 전후 화면 차는 기준 버전끼리의 잡음(≤92px) 안, release 그리기 p50 7.73 → 7.75ms(회귀 없음).
   커밋 8d285e2e·12f8bec8·cf9c73ea·1cdbb10b.
 - **L2**: kasalite `app/lite`(ce0cc6a·2bbefa4). §4.2 의 박자를 실측으로 골랐다(kasalite `spikes/frame-pacing`):
   링크 + Immediate + drawable 3장, 키 메아리는 바로, 출력은 박자에, 입력·출력 뒤 1초는 매 박자 내 ProMotion 을

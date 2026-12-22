@@ -1,11 +1,11 @@
-"""mac 판을 조종 기기(미니)에서 Developer ID 로 서명·공증하는 길 — 키를 CI 로 옮기지 않는다.
+"""mac 버전을 조종 기기(미니)에서 Developer ID 로 서명·공증하는 길 — 키를 CI 로 옮기지 않는다.
 
-설치본은 Developer ID(팀 서명)라, CI 가 굽는 자체 서명 판은 기기 업데이트 창구가 팀·공증 검사에서 거절한다(의도).
+설치본은 Developer ID(팀 서명)라, CI 가 굽는 자체 서명 버전은 기기 업데이트 창구가 팀·공증 검사에서 거절한다(의도).
 그렇다고 서명 키를 CI 비밀로 복사하면 신뢰 범위가 넓어진다. 그래서 release.yml 의 `MAC_ARTIFACT: local` 에서는:
 
   미니: 버전 커밋으로 굽기(hardened runtime·보안 타임스탬프·Developer ID) → dmg 서명 → [승인 뒤] 애플 공증·staple
         → 검증 → 태그 push → 그 dmg 를 릴리스에 올림
-  CI : dmg 를 굽지 않고 받아서 팀·공증·staple·판 번호를 검증 → 검증한 그 해시에만 EdDSA 를 달아 appcast
+  CI : dmg 를 굽지 않고 받아서 팀·공증·staple·버전 번호를 검증 → 검증한 그 해시에만 EdDSA 를 달아 appcast
 
 이 모듈은 읽기·판정만 한다. 공증 자격 증명도 읽지 않는다 — notarytool 이 열쇠고리 프로필 이름(`AC_NOTARY`)으로
 스스로 찾는다. 열쇠고리 풀기는 부르는 쪽이 `KASATERM_RELEASE_UNLOCK=1` 로 맡겼을 때만, 이미 있는 풀기 도우미
@@ -23,7 +23,7 @@ DEFAULT_KEYCHAIN = str(Path.home() / "Library/Keychains/codesign.keychain-db")
 DEFAULT_PROFILE = "AC_NOTARY"
 UNLOCK_HELPER = str(Path.home() / "bin/unlock-signing")
 DEVID = "Developer ID Application: "
-# release.yml 이 로컬 판을 실제로 검증하는지 — 이 표식이 빠지면 CI 가 검증 없이 appcast 를 낼 수 있어 계획이 막는다.
+# release.yml 이 로컬 버전을 실제로 검증하는지 — 이 표식이 빠지면 CI 가 검증 없이 appcast 를 낼 수 있어 계획이 막는다.
 WORKFLOW_MARKERS = ("Verify locally signed DMG", "source=Notarized Developer ID", "stapler validate", "VERIFIED_SHA")
 # build-app.sh 의 KASATERM_SIGN_HARDENED=1 이 하나씩 서명하는 자리(안쪽부터). 이 밖의 Mach-O 는 공증에서 거절된다.
 HARDENED_SIGNED = ("Contents/Frameworks/Sparkle.framework", "Contents/MacOS/kasaterm-cli", "Contents/MacOS/kasa-acp",
@@ -95,11 +95,11 @@ def local_signing(runner, tools, env=None, exists=os.path.exists):
 
 
 def plan_problems(local, workflow, installed):
-    """로컬 판으로 게시해도 되는 설정인가. 하나라도 있으면 태그 전에 막는다."""
+    """로컬 버전으로 게시해도 되는 설정인가. 하나라도 있으면 태그 전에 막는다."""
     out = list(local["problems"])
     ident = local.get("identity") or {}
     if not workflow["verifies"]:
-        out.append("release.yml 이 로컬 dmg 를 검증하지 않는다(공증·staple·팀·판 번호) — 검증 없는 appcast 를 막는다")
+        out.append("release.yml 이 로컬 dmg 를 검증하지 않는다(공증·staple·팀·버전 번호) — 검증 없는 appcast 를 막는다")
     if ident and workflow["team"] != ident.get("team"):
         out.append(f"release.yml 의 MAC_TEAM({workflow['team'] or '없음'})이 서명 신원 팀({ident.get('team')})과 다르다")
     if ident and installed and installed.get("team") and installed["team"] != ident.get("team"):
@@ -208,7 +208,7 @@ VOLUME_ICON_FLAG = "00" * 8 + "0400" + "00" * 22
 def dmg_commands(tools, stage, dmg, sign=None):
     """scripts/dmg-pack.sh 와 같은 dmg — 앱과 /Applications 바로가기, LZMA(ULMO, zlib 보다 약 18% 작다).
     `-srcfolder` 는 폴더 루트의 속성을 볼륨에 옮기지 않아서, 볼륨 아이콘은 쓰기 이미지를 열어 붙인 뒤 줄인다.
-    로컬 판은 dmg 자체도 서명한다."""
+    로컬 버전은 dmg 자체도 서명한다."""
     stage, dmg = Path(stage), Path(dmg)
     hdiutil = tools["hdiutil"]["path"]
     rw, mnt = dmg.with_name(dmg.stem + ".rw.dmg"), dmg.with_name(dmg.stem + ".rw-mnt")

@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Ad Hoc 판을 관문 기계(미니)에서 다시 서명하고 새 기기를 등록한다 — 서명 키는 이 기계 밖으로 안 나간다.
+"""Ad Hoc 버전을 관문 기계(미니)에서 다시 서명하고 새 기기를 등록한다 — 서명 키는 이 기계 밖으로 안 나간다.
 
   adhoc_sign.py setup                             배포 인증서·전용 키체인 만들기(기계마다 한 번)
-  adhoc_sign.py resign <판 폴더>                  등록된 기기 전부로 프로파일을 맞추고 ipa 를 다시 서명
-  adhoc_sign.py register <판 폴더> <UDID> <이름>  기기 등록(있으면 그대로) 뒤 resign
+  adhoc_sign.py resign <버전 폴더>                  등록된 기기 전부로 프로파일을 맞추고 ipa 를 다시 서명
+  adhoc_sign.py register <버전 폴더> <UDID> <이름>  기기 등록(있으면 그대로) 뒤 resign
   adhoc_sign.py counts <설치 폴더>                기기 수만 다시 적는다(devices.json)
   adhoc_sign.py sign-profile                      표준입력의 .mobileconfig 를 같은 인증서로 서명해 표준출력으로
 
@@ -127,12 +127,12 @@ def profile_for(bid, cert_id, device_ids, needs=()):
     return saved
 
 
-# 서명 없이 아카이브한 판(관문 기계에서 구울 때)은 권한을 프로파일에서 고른다. keychain-access-groups 는 빼야 한다 —
+# 서명 없이 아카이브한 버전(관문 기계에서 구울 때)은 권한을 프로파일에서 고른다. keychain-access-groups 는 빼야 한다 —
 # 넣으면 키체인 기본 그룹이 바뀌어 폰에 저장된 로그인을 못 읽는다.
 PROFILE_KEYS = ("application-identifier", "com.apple.developer.team-identifier", "get-task-allow",
                 "aps-environment", "com.apple.developer.usernotifications.communication",
                 "com.apple.security.application-groups")
-# 프로파일에는 「*」로만 있어 앱이 바라는 값(판과 함께 올라온 entitlements.plist)을 써야 하는 권한.
+# 프로파일에는 「*」로만 있어 앱이 바라는 값(버전과 함께 올라온 entitlements.plist)을 써야 하는 권한.
 WANTED_KEYS = ("com.apple.developer.associated-domains", "com.apple.developer.applesignin")
 
 

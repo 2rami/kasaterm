@@ -21,7 +21,7 @@ CARGO_CANDIDATES = (str(Path.home() / ".cargo/bin/cargo"), "/opt/homebrew/bin/ca
 GIT_LFS_CANDIDATES = (str(Path.home() / ".local/bin/git-lfs"), "/opt/homebrew/bin/git-lfs", "/usr/local/bin/git-lfs")
 # 시스템 도구는 자리가 정해져 있다 — 이름으로 부르면 PATH 앞의 다른 것이 끼어들 수 있다.
 SYSTEM = {"codesign": "/usr/bin/codesign", "spctl": "/usr/sbin/spctl", "hdiutil": "/usr/bin/hdiutil"}
-# 로컬 mac 판(release.yml MAC_ARTIFACT=local)에만 — 신원 보기·공증·staple·스테이징·볼륨 아이콘. 없으면 그 모드의 계획만 막는다.
+# 로컬 mac 버전(release.yml MAC_ARTIFACT=local)에만 — 신원 보기·공증·staple·스테이징·볼륨 아이콘. 없으면 그 모드의 계획만 막는다.
 LOCAL_SIGNING = {"security": "/usr/bin/security", "xcrun": "/usr/bin/xcrun", "ditto": "/usr/bin/ditto",
                  "xattr": "/usr/bin/xattr"}
 
@@ -34,7 +34,7 @@ _SPKI = bytes.fromhex("302a300506032b6570032100")
 
 
 def probe_openssl(runner, path):
-    """(쓸 수 있나, 판 문자열, 안 되는 까닭)."""
+    """(쓸 수 있나, 버전 문자열, 안 되는 까닭)."""
     ver = runner.run([path, "version"], timeout=15)
     version = (ver.out or ver.err or "").strip().splitlines()[0] if (ver.out or ver.err) else ""
     if not ver.ok:
@@ -73,7 +73,7 @@ def find_openssl(runner, env=None, which=shutil.which, candidates=OPENSSL_CANDID
         if ok:
             return {"path": path, "version": version, "rejected": rejected}
         rejected.append({"path": path, "version": version, "why": why})
-    tried = "; ".join(f"{r['path']} ({r['version'] or '판 모름'}: {r['why']})" for r in rejected) or "찾은 openssl 없음"
+    tried = "; ".join(f"{r['path']} ({r['version'] or '버전 모름'}: {r['why']})" for r in rejected) or "찾은 openssl 없음"
     hint = "KASATERM_OPENSSL 이 가리킨 것만 봤다" if chosen else "openssl@3 을 설치하거나 KASATERM_OPENSSL 로 가리켜라"
     return {"path": None, "rejected": rejected,
             "why": f"Ed25519 를 검증할 openssl 이 없다 — {tried}. {hint}(자동 설치하지 않는다)"}

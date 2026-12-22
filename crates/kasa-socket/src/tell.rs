@@ -45,7 +45,7 @@ impl Hold {
             Hold::Identity => "waiting:identity — identity proof went stale; retrying",
         }
     }
-    /// 영수증 사유 → 까닭. 옛 판이 쓴 뭉친 문장은 `None`.
+    /// 영수증 사유 → 까닭. 이전 버전이 쓴 뭉친 문장은 `None`.
     pub fn from_reason(reason: &str) -> Option<Self> {
         let word = reason.strip_prefix("waiting:")?.split(' ').next()?;
         Self::ALL.into_iter().find(|hold| hold.word() == word)
@@ -251,7 +251,7 @@ pub fn valid_id(id: &str) -> Result<()> {
 }
 
 /// `forgotten_through` — 자리를 내느라 24시간 전에 버린 영수증 가운데 가장 늦은 발급 시각(ms). 장부 옆
-/// `evicted-through` 에 남아 재시작 뒤에도 그 아래 ID 를 받지 않는다. 장부 꼴은 그대로라 옛 판이 읽는다.
+/// `evicted-through` 에 남아 재시작 뒤에도 그 아래 ID 를 받지 않는다. 장부 꼴은 그대로라 이전 버전이 읽는다.
 pub struct Ledger { path: PathBuf, records: BTreeMap<String, Record>, forgotten_through: u64, _lock: fs::File,
     #[cfg(windows)] _directory: crate::private_store::DirGuard }
 
@@ -415,7 +415,7 @@ impl Ledger {
         self.records.insert(id.into(), record.clone());
         // 전달은 칸마다 맨 앞 쪽지 하나만 본다. 뒤에 줄 선 쪽지는 차례가 올 때까지 받을 때 문장 그대로 남아,
         // 같은 칸에 보낸 두 쪽지가 앞은 `waiting:busy`, 뒤는 「stored」 로 갈려 다른 길을 탄 것처럼 보였고
-        // 보낸 쪽엔 「옛 판이라 까닭을 안 알려 줘요」가 갔다(2026-10-06). 맨 앞이 미뤄진 까닭을 뒤에도 싣는다.
+        // 보낸 쪽엔 「이전 버전이라 까닭을 안 알려 줘요」가 갔다(2026-10-06). 맨 앞이 미뤄진 까닭을 뒤에도 싣는다.
         let queued: Vec<Record> = if state == State::Accepted && Hold::from_reason(reason).is_some() {
             self.records.values().filter(|r| r.state == State::Accepted && r.message_id.as_str() > id
                 && r.address.surface_id == record.address.surface_id && r.reason != reason).cloned().collect()

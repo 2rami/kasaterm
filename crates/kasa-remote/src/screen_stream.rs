@@ -15,7 +15,7 @@ pub use kasa_cast::{
 
 static CAPTURE: OnceLock<Arc<dyn Capture>> = OnceLock::new();
 
-/// 이 판이 화면을 압축해 보낼 수 있나 — 화면 거울 소켓의 영상 방식을 받을지 가른다.
+/// 이 버전이 화면을 압축해 보낼 수 있나 — 화면 거울 소켓의 영상 방식을 받을지 가른다.
 pub fn installed() -> bool {
     CAPTURE.get().is_some()
 }

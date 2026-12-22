@@ -13,9 +13,9 @@ Future<String> downloadInlineMedia({
   required int chunk,
   required void Function(int got) progress,
   required Future<void> stop,
-}) => throw UnsupportedError('이 판은 파일을 저장하지 못해요');
+}) => throw UnsupportedError('이 버전은 파일을 저장하지 못해요');
 
 Future<String> writeSaveBytes(String name, Uint8List bytes) =>
-    throw UnsupportedError('이 판은 파일을 저장하지 못해요');
+    throw UnsupportedError('이 버전은 파일을 저장하지 못해요');
 
 Future<void> discardSaved(String path) async {}

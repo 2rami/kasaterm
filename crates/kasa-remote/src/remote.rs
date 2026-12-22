@@ -1275,7 +1275,7 @@ fn transfer_request(base: &str, action: &str, body: Option<serde_json::Value>, s
         };
         let response = request.send().await?;
         if response.status() == reqwest::StatusCode::NOT_FOUND {
-            anyhow::bail!("이 기계는 도착 방을 고르는 이사를 지원하지 않아요. 새 판이 필요해요");
+            anyhow::bail!("이 기계는 도착 방을 고르는 이사를 지원하지 않아요. 새 버전이 필요해요");
         }
         let value: serde_json::Value = response.error_for_status()?.json().await?;
         if value.get("ok").and_then(serde_json::Value::as_bool) != Some(true) {
@@ -1742,8 +1742,8 @@ pub fn close_remote_pane(base: &str, pane: &str, token: Option<&str>, kill: bool
 }
 
 /// 그 기계의 창 없는 웹 셸(`web-…`)을 놓는다(`DELETE /term/session`). `close-pane` 이 아니라
-/// 이 창구를 쓰는 이유: 옛 판의 `close-pane` 은 웹 셸에 ok 를 주고도 셸을 안 풀었다 — 이 창구는
-/// 옛 판에서도 실제로 놓는다(2026-09-28 맥미니 실측 `released:true`). 누가 화면을 열어 두었으면
+/// 이 창구를 쓰는 이유: 이전 버전의 `close-pane` 은 웹 셸에 ok 를 주고도 셸을 안 풀었다 — 이 창구는
+/// 이전 버전에서도 실제로 놓는다(2026-09-28 맥미니 실측 `released:true`). 누가 화면을 열어 두었으면
 /// 셸은 그 화면이 닫힐 때 끝난다.
 pub fn release_remote_web_shell(base: &str, id: &str) -> Result<bool> {
     anyhow::ensure!(id.starts_with("web-"), "{id} 은 웹 셸이 아니다");
@@ -1854,7 +1854,7 @@ pub fn remote_post_json(base: &str, path: &str, body: &serde_json::Value) -> Res
     })
 }
 
-/// 다른 기기 파일(`/term/file`)을 받는 상한. 원본이 `max` 를 모르는 옛 판이면 그쪽 32MB 에 걸린다.
+/// 다른 기기 파일(`/term/file`)을 받는 상한. 원본이 `max` 를 모르는 이전 버전이면 그쪽 32MB 에 걸린다.
 pub const REMOTE_FILE_MAX: u64 = 1 << 30;
 
 /// 그 기계의 파일 하나를 `dest` 에 흘려 받는다. 영상을 품은 결과물은 수백 MB 라 몸에 통째로 들지 않고, 느린 길에서도
@@ -2193,7 +2193,7 @@ pub fn download_transcript(
     Ok(raw.as_bytes().to_vec())
 }
 
-/// 원격 기계의 Codex 대화(rollout)를 내려받는다 — 역이사의 codex 판.
+/// 원격 기계의 Codex 대화(rollout)를 내려받는다 — 역이사의 codex 버전.
 ///
 /// `Ok(None)` = 그 기계에 그 대화가 없다(창구 자체가 없는 낡은 기계도 같은 404 라
 /// 여기로 온다 — 부르는 쪽이 claude 대화 실패와 합쳐 한 문장으로 말한다).
@@ -2301,7 +2301,7 @@ pub fn push_codex_session(
 /// (dirty 줄 수, 미push 커밋 수, origin, branch). 창구가 없는 옛 바이너리는
 /// None — 관문을 못 세우는 것이지 이사가 불가능한 게 아니라서, 호출부가
 /// force 요구로 갈음한다.
-/// 저쪽에 그 폴더가 있나 + 저쪽 홈. 창구가 없는 옛 판이면 `None` — 부르는 쪽이
+/// 저쪽에 그 폴더가 있나 + 저쪽 홈. 창구가 없는 이전 버전이면 `None` — 부르는 쪽이
 /// 「있다고 치고」 옛 동작으로 간다.
 pub fn remote_path_probe(
     base: &str,
@@ -2388,7 +2388,7 @@ pub fn drain_migrated_away() -> Vec<String> {
 /// 확인 없이 progressing 하면 반쯤 산 claude 와 로컬 resume 이 같은 대화를
 /// 다툰다(순방향 9-pane 사고의 원형).
 pub fn remote_agent_stop(base: &str, pane: &str, token: Option<&str>, force: bool) -> Result<Option<bool>> {
-    // 강행은 곱게 못 끈 하네스를 저쪽이 강제로 끝내게 한다(Windows 호스트). 옛 판은 이 값을 모르고 무시한다.
+    // 강행은 곱게 못 끈 하네스를 저쪽이 강제로 끝내게 한다(Windows 호스트). 이전 버전은 이 값을 모르고 무시한다.
     let url = format!(
         "{}/term/agent-stop?pane={}{}",
         http_base(base),
@@ -2603,7 +2603,7 @@ pub struct RemoteAccounts {
     /// 진행 중인 로그인 `(슬롯 id, 상태, 실패 이유)`. 상태는 `running` ·
     /// `need_code` · `ok` · `error`.
     pub login: Option<(String, String, Option<String>)>,
-    /// 공통 선택을 따라가다 멈춘 사유(`claude.sync`)와 관문 공통 선택(`claude.shared`). 옛 판은 None.
+    /// 공통 선택을 따라가다 멈춘 사유(`claude.sync`)와 관문 공통 선택(`claude.shared`). 이전 버전은 None.
     pub sync: Option<serde_json::Value>,
     pub shared: Option<serde_json::Value>,
 }

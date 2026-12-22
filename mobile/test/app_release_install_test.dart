@@ -67,7 +67,7 @@ void main() {
     await tester.pump();
     await tester.pump();
     expect(steps().single.arguments, {
-      'title': 'KASATERM 새 판 1.0.0 (2610061200)',
+      'title': 'KASATERM 새 버전 1.0.0 (2610061200)',
       'body': '설치가 끝나면 눌러서 열어요',
       'after': releaseOpenNoticeAfter.inSeconds,
       'page': 'https://k.example/relay/install/tok/',

@@ -3187,7 +3187,7 @@ pub(crate) fn active_navigation_category(nav: &[SettingsCat], current: SettingsC
 fn category_matches(cat: SettingsCat, query: &str) -> bool {
     let (title, _, detail) = category_meta(cat);
     let aliases = match cat {
-        SettingsCat::General => "시작 로그인할 때 로그인 항목 시작 프로그램 켤 때 창 띄우기 폴더 경로 cwd 파일 열기 저장 편집 판 버전 업데이트 자동 받기 새 판 앱 아이콘 Dock 메뉴 막대 general directory editor autosave version update automatic download icon menu bar login startup show window",
+        SettingsCat::General => "시작 로그인할 때 로그인 항목 시작 프로그램 켤 때 창 띄우기 폴더 경로 cwd 파일 열기 저장 편집 버전 업데이트 자동 받기 새 버전 앱 아이콘 Dock 메뉴 막대 general directory editor autosave version update automatic download icon menu bar login startup show window",
         SettingsCat::Terminal | SettingsCat::Shell => concat!(
             "터미널 글꼴 폰트 font 글자 크기 견본 고급 가변 굵기 합성 가짜 글자 간격 자간 줄 높이 줄간격 기울임 굵게 대체 글꼴 확장 팔레트 ANSI 테마 색 ",
             "typography line height letter spacing font style weight italic bold fallback palette text 합자 리거처 ligatures ",
@@ -5273,7 +5273,7 @@ impl Clone for MachineRow {
     }
 }
 
-/// 살아 있고 빌드가 같아야 「연결됨」 한 마디로 끝난다. 빌드가 다르면(또는 옛 판이라
+/// 살아 있고 빌드가 같아야 「연결됨」 한 마디로 끝난다. 빌드가 다르면(또는 이전 버전이라
 /// 표식이 없으면) 그 사실을 배지에 같이 쓴다 — 창구가 다른 판끼리는 `to` 가 창 없는
 /// 셸로 물러서거나 조용히 어긋나므로, 보이는 자리에 서야 한다.
 fn machine_status(

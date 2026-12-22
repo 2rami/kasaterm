@@ -79,7 +79,7 @@ impl Target {
         }
         let value = resp.result.unwrap_or(Value::Null);
         if !value["events"].is_array() || !value["last"].is_u64() {
-            return Err(anyhow!("이벤트를 모르는 앱이에요 — 그 기기 카사텀을 새 판으로 올려 주세요"));
+            return Err(anyhow!("이벤트를 모르는 앱이에요 — 그 기기 카사텀을 새 버전으로 올려 주세요"));
         }
         Ok(value)
     }

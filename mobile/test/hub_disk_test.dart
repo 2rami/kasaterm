@@ -18,7 +18,7 @@ class DiskServer extends Server {
   @override
   Future<List<Machine>> machines() async => const [
     Machine(label: '미니', route: '~mini', online: true, panes: []),
-    Machine(label: '옛판', route: '~old', online: true, panes: []),
+    Machine(label: '이전 버전', route: '~old', online: true, panes: []),
   ];
 
   @override
@@ -56,7 +56,7 @@ void main() {
     );
   });
 
-  test('경고는 문턱 아래인 기기에만 서고 옛 판 기기는 조용하다', () async {
+  test('경고는 문턱 아래인 기기에만 서고 이전 버전 기기는 조용하다', () async {
     final server = DiskServer()
       ..disks[null] = {'free': 80 * gib, 'level': 'ok', 'warn_free': 20 * gib}
       ..disks['~mini'] = {'free': 10 * gib, 'level': 'low', 'warn_free': 20 * gib}

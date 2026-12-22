@@ -96,7 +96,7 @@ void main() {
     expect(a.fields.last.text, contains('secret run'));
     final broken = Approval.fromJson(secretPending(text: '{"v":2}'))!;
     expect(broken.secretValid, isFalse);
-    // 아직 키체인 판으로 안 올린 맥의 1Password 요청도 읽는다. 종류와 참조 꼴이 엇갈리면 허락할 수 없다.
+    // 아직 키체인 버전으로 안 올린 맥의 1Password 요청도 읽는다. 종류와 참조 꼴이 엇갈리면 허락할 수 없다.
     final legacy = Approval.fromJson(secretPending(text: challenge(legacy: true)))!;
     expect(legacy.secretValid, isTrue);
     expect(legacy.refs, ['op://kasaterm-agents/db/password']);

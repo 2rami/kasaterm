@@ -1,5 +1,5 @@
 # testflight.sh·adhoc.sh 가 함께 쓰는 앞부분 — source 로 부른다(mobile/ 에서).
-# API 키를 읽고 서명 인자를 골라 아카이브까지 한다. 빌드 번호는 시각이고, 앱이 「새 판」을 가리도록
+# API 키를 읽고 서명 인자를 골라 아카이브까지 한다. 빌드 번호는 시각이고, 앱이 「새 버전」을 가리도록
 # KASA_BUILD 로도 굽는다. 끝나면 KEY_ID·ISSUER·P8·team·build·arch 와
 # 내보내기에 그대로 붙일 api_auth 배열이 남는다.
 #

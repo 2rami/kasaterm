@@ -85,7 +85,7 @@ impl Icon {
         }
     }
 
-    /// AppKit 이 쓰는 그림 — Dock 아이콘과 맥 새 판 알림이 같은 그림을 쓴다.
+    /// AppKit 이 쓰는 그림 — Dock 아이콘과 맥 새 버전 알림이 같은 그림을 쓴다.
     #[cfg(target_os = "macos")]
     pub(crate) fn ns_image(self, accent: [u8; 4]) -> Option<objc2::rc::Retained<objc2_app_kit::NSImage>> {
         ns_image_from(&self.pixels(accent))

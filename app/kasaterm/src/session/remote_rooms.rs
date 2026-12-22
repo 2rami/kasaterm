@@ -45,7 +45,7 @@ pub(super) fn self_view_machine() -> Result<kasa_device::machines::Machine> {
 }
 
 /// 원격 칸에 띄울 명령(POSIX 셸 꼴)을 그 기기에 맡긴다 — 그 칸이 cmd·PowerShell 이어도 그 기기가 제 셸 문법으로
-/// 짓는다(`surface.launch`). 그 창구를 모르는 옛 판이면 예전처럼 이 거울로 POSIX 줄을 친다. 셸이 뜰 시간을 두고
+/// 짓는다(`surface.launch`). 그 창구를 모르는 이전 버전이면 예전처럼 이 거울로 POSIX 줄을 친다. 셸이 뜰 시간을 두고
 /// 보내며, 네트워크라 GUI 스레드 밖에서 돈다.
 pub(crate) fn launch_in_remote_pane(
     proxy: winit::event_loop::EventLoopProxy<UserEvent>,
@@ -984,7 +984,7 @@ impl App {
 
     /// 다른 기기에 **새 방**을 만들고 그 첫 pane 을 여기 보기 창으로 연다 — 기기 절 머리의
     /// 「+」(2026-09-17 지시). 저쪽엔 그쪽 「+」 를 누른 것과 같은 방이 생기고, 이쪽 창은
-    /// 그 방의 보기 창이라 로컬 방 목록엔 안 선다. 옛 판 기기는 활성 방에 pane 만 세운다.
+    /// 그 방의 보기 창이라 로컬 방 목록엔 안 선다. 이전 버전 기기는 활성 방에 pane 만 세운다.
     /// 그 기기 `remote_id` 를 이미 비추는 보기 창의 거울. 이사는 도착 칸을 먼저 세우고 몇 초 뒤에 뒤처리하는데,
     /// 그사이 새 칸 따라 붙기(`mirror_sync`)가 그 칸을 보기 방으로 연다 — 뒤처리가 이걸 안 보고 또 열어
     /// 맥에 같은 학생 거울이 둘 섰다(2026-11-12 집 PC 이사).
@@ -1135,7 +1135,7 @@ impl App {
     /// 자동 동기) 저장본대로 되살아나서, 미니맵은 원본 좌표로 같아 보여도 안의 배치는 달랐다
     /// (2026-09-17 지적 「미니맵은 똑같은데 안에 배치가 달라」). 원본이 정본이다 — 2초마다
     /// 원본 칸 좌표(명부 캐시 `/term/panes` 의 `rect`)로 BSP 를 되살려 다르면 갈아 끼운다.
-    /// 좌표를 모르는 옛 판 기기·풍차 배치는 그대로 둔다.
+    /// 좌표를 모르는 이전 버전 기기·풍차 배치는 그대로 둔다.
     /// 거울 창에서 바꾼 배치를 **원본에** 보낸다. 안 보내면 2초 뒤 당겨오기가 되돌려
     /// 놓아, 크기를 조절해도 제자리로 튀어 오른다(2026-09-17 지시).
     pub(crate) fn push_remote_view_divider(&mut self, window: usize, path: &[u8]) {
@@ -1157,7 +1157,7 @@ impl App {
             .flat_map(|a| right.iter().map(move |b| serde_json::json!([a, b])))
             .collect();
         let Some(m) = kasa_device::machines::find(&label) else { return };
-        // `a`/`b` 는 `pairs` 를 모르는 옛 판(2026-09-17) 원본용.
+        // `a`/`b` 는 `pairs` 를 모르는 이전 버전(2026-09-17) 원본용.
         let params = serde_json::json!({
             "pairs": pairs, "ratio": ratio, "dir": crate::layout::seam_axis(dir).as_str(),
             "a": left[0], "b": right[0],
@@ -1203,7 +1203,7 @@ impl App {
         }
         // 구성원부터 — 새로 앉힌 leaf 의 칸은 바로 아래에서 원본대로 잡는다.
         self.sync_remote_view_members();
-        // 배치 채널이 산 기계는 원본 트리 그대로. 아래 좌표 되짓기는 채널 없는 옛 판 원본용.
+        // 배치 채널이 산 기계는 원본 트리 그대로. 아래 좌표 되짓기는 채널 없는 이전 버전 원본용.
         let live = self.apply_remote_view_trees();
         let mut changed_active = false;
         let mut changed_any = false;
@@ -1584,7 +1584,7 @@ fn view_tab_to_unfold(per_leaf: &[(String, Vec<Option<String>>)], panes: &[serde
         for (idx, rid) in rids.iter().enumerate().skip(1) {
             let Some(rid) = rid else { continue };
             let Some(row) = row_of(rid) else { continue };
-            // 탭이 아니면 원본이 `tab_of: null` 을 적는다 — 키가 없는 옛 판 원본은 탭인지 몰라 두지 않고 둔다.
+            // 탭이 아니면 원본이 `tab_of: null` 을 적는다 — 키가 없는 이전 버전 원본은 탭인지 몰라 두지 않고 둔다.
             let own_cell = row.get("tab_of").is_some_and(|v| v.as_str().is_none_or(str::is_empty));
             if own_cell && room(row) == Some(lead) && !crate::machinescol::remote_pane_closed(row) {
                 return Some((leaf.clone(), idx, rid.clone()));
@@ -1614,7 +1614,7 @@ mod unfold_tests {
         // 원본에서도 탭이면 그대로, 다른 방으로 간 pane 은 이 길이 아니다(걷기는 따로).
         assert_eq!(view_tab_to_unfold(&[leaf(&["%1", "%4"])], &panes), None);
         assert_eq!(view_tab_to_unfold(&[leaf(&["%1", "%9"])], &panes), None);
-        assert_eq!(view_tab_to_unfold(&[leaf(&["%1", "%5"])], &panes), None, "tab_of 를 안 적는 옛 판 원본");
+        assert_eq!(view_tab_to_unfold(&[leaf(&["%1", "%5"])], &panes), None, "tab_of 를 안 적는 이전 버전 원본");
         // 첫 탭(칸 자신)은 펴지 않는다. 원본을 모르는 탭도.
         assert_eq!(view_tab_to_unfold(&[leaf(&["%1"])], &panes), None);
         assert_eq!(view_tab_to_unfold(&[("%2".into(), vec![Some("%1".into()), None])], &panes), None);

@@ -1101,7 +1101,7 @@ fn surface_move(backend: &dyn Backend, id: Value, params: &Value) -> Response {
 }
 
 fn surface_set_ratio_between(backend: &dyn Backend, id: Value, params: &Value) -> Response {
-    // 쌍은 `pairs: [[a, b], …]` 로 여럿, 또는 옛 판처럼 `a`/`b` 하나.
+    // 쌍은 `pairs: [[a, b], …]` 로 여럿, 또는 이전 버전처럼 `a`/`b` 하나.
     let mut pairs: Vec<(String, String)> = Vec::new();
     if let Some(list) = params.get("pairs").and_then(Value::as_array) {
         for p in list {

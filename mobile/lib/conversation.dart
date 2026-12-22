@@ -4,7 +4,7 @@ import 'dart:typed_data';
 import 'package:flutter/foundation.dart' show compute;
 
 /// 대화 보기의 한 칸. 데스크톱 웹 작업공간(`TerminalPeekPanel` 의 `eventsToItems`)가 jsonl 을
-/// 말풍선으로 펴는 규칙의 폰판이다. 도구 결과·질문 답은 뒤 줄에서 와 앞 칸을 채우므로
+/// 말풍선으로 펴는 규칙의 폰 버전이다. 도구 결과·질문 답은 뒤 줄에서 와 앞 칸을 채우므로
 /// 칸은 가변이다 — 서버가 덧붙은 줄만 주니 전체를 다시 펴지 않고 이어 붙인다.
 sealed class ChatItem {}
 
@@ -568,7 +568,7 @@ class Conversation {
     final p = (ev['payload'] as Map).cast<String, Object?>();
     final at = _time(ev['timestamp']);
     switch ((ev['type'], p['type'])) {
-      // 옛 판은 event_msg 로, 새 판은 item_completed 로 말을 적는다 — 한 판이 둘 다
+      // 이전 버전은 event_msg 로, 새 버전은 item_completed 로 말을 적는다 — 한 판이 둘 다
       // 적기도 해서, 같은 쪽의 같은 글이 이어 오면 한 번만 세운다.
       case ('event_msg', 'user_message'):
         final images = p['images'] is List ? (p['images'] as List).length : 0;

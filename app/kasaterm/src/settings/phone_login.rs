@@ -1261,7 +1261,7 @@ fn isolate_command(
         use std::os::unix::process::CommandExt;
         command.env("BROWSER", "/usr/bin/true").process_group(0);
     }
-    // Windows 판 CLI 는 BROWSER 가 있으면 그것만 부르고 rundll32(기본 브라우저)로 넘어가지 않는다(2.1.309 실측).
+    // Windows 버전 CLI 는 BROWSER 가 있으면 그것만 부르고 rundll32(기본 브라우저)로 넘어가지 않는다(2.1.309 실측).
     // 단계 폴더에 없는 경로를 주면 원본 컴퓨터에서 아무 창도 안 뜨고 수동 승인 URL 만 찍는다.
     #[cfg(windows)]
     command.env("BROWSER", root.join("no-browser.exe"));
@@ -1341,7 +1341,7 @@ fn authorization_url(raw: &str) -> Option<String> {
     }
     let rest = url.strip_prefix("https://")?;
     let (host, path) = rest.split_once('/')?;
-    // 2.1.30x 판 CLI 는 claude.com/cai/oauth/authorize 로 보낸다(2026-10-23 Windows 실측) — 옛 주소만 받으면
+    // 2.1.30x 버전 CLI 는 claude.com/cai/oauth/authorize 로 보낸다(2026-10-23 Windows 실측) — 옛 주소만 받으면
     // 새 CLI 의 로그인이 전부 「승인 링크가 올바르지 않다」로 끝난다.
     let official = matches!(
         (host, path.split('?').next()?),

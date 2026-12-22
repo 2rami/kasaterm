@@ -391,7 +391,7 @@ impl ExchangeError {
         match self {
             Self::Changed => "계정이 바뀌어 이전 목록을 버렸어요",
             Self::Unauthorized => "관문 로그인이 풀렸어요 — 다시 로그인해 주세요",
-            Self::Unsupported => "관문이 계정 목록을 모르는 옛 판이에요",
+            Self::Unsupported => "관문이 계정 목록을 모르는 이전 버전이에요",
             Self::Failed => "관문 계정 목록을 받지 못했어요",
         }
     }

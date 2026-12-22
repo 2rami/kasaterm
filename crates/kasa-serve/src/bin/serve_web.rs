@@ -143,7 +143,7 @@ fn main() -> anyhow::Result<()> {
     }
 }
 
-/// 이 실행 파일의 빌드 표식 — git 이 없던 굽기(빈 컨테이너)는 크레이트 판으로 물러선다.
+/// 이 실행 파일의 빌드 표식 — git 이 없던 굽기(빈 컨테이너)는 크레이트 버전으로 물러선다.
 fn build() -> &'static str {
     match env!("KASA_SERVE_BUILD") {
         "" => env!("CARGO_PKG_VERSION"),

@@ -88,19 +88,19 @@ fn scrub_env() {
     }
 }
 
-/// 판 갈아타기 동안 제어 요청을 한 줄로 세운다 — 넘기는 사이에 새로 띄운 셸이 목록에서 빠지면 옛 프로세스와
+/// 버전 전환 동안 제어 요청을 한 줄로 세운다 — 넘기는 사이에 새로 띄운 셸이 목록에서 빠지면 옛 프로세스와
 /// 함께 죽는다.
 static CONTROL: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 /// 칸의 API 연결을 받는 중계(`kasa_students::proxy::held`). 붙은 칸의 `ANTHROPIC_BASE_URL` 이 이 포트다.
 static RELAY: std::sync::OnceLock<kasa_students::proxy::held::RelayHandle> = std::sync::OnceLock::new();
 
-/// 판을 넘긴 뒤 옛 중계가 흐르던 응답을 마저 흘리는 한도. 긴 생각을 거치는 응답도 몇 분이면 끝난다.
+/// 버전을 넘긴 뒤 옛 중계가 흐르던 응답을 마저 흘리는 한도. 긴 생각을 거치는 응답도 몇 분이면 끝난다.
 #[cfg(unix)]
 const DRAIN_LIMIT: std::time::Duration = std::time::Duration::from_secs(15 * 60);
 
 /// `take_over` 면 같은 자리의 옛 쥐는 프로세스에서 자리를 이어받는다 — 유닉스는 셸을 fd 째 넘겨받고, Windows 는
-/// 옛 판을 물려 새 칸만 맡는다.
+/// 이전 버전을 물려 새 칸만 맡는다.
 pub(super) fn run(control: std::path::PathBuf, take_over: bool) {
     scrub_env();
     // 판별로 복사해 둔 실행 파일 옆의 동봉 ConPTY 를 싣는다 — 앱이 직접 쥔 칸과 같은 OpenConsole 이어야 칸 안 그림이 같다.
@@ -190,7 +190,7 @@ pub(super) fn run(control: std::path::PathBuf, take_over: bool) {
     bound.serve(hello);
 }
 
-/// 제어 통로를 열고(판 갈아타기면 옛 판에서 자리를 이어받고) 요청을 받는다.
+/// 제어 통로를 열고(버전 전환면 이전 버전에서 자리를 이어받고) 요청을 받는다.
 #[cfg(unix)]
 struct Bound {
     control: std::path::PathBuf,
@@ -250,7 +250,7 @@ impl Bound {
         }
     }
 
-    /// 끝날 때 소켓 파일을 치운다. 그 사이 다음 판이 자리를 이었으면 그 소켓은 남의 것이다.
+    /// 끝날 때 소켓 파일을 치운다. 그 사이 다음 버전이 자리를 이었으면 그 소켓은 남의 것이다.
     fn ownership(&self) -> impl Fn() + Send + 'static {
         let (control, owned) = (self.control.clone(), socket_inode(&self.control));
         move || {
@@ -271,8 +271,8 @@ impl Bound {
     }
 }
 
-/// Windows: 공용 이름(세션 폴더에서 지은 파이프)과 이 프로세스만의 파이프 둘을 연다. 판 갈아타기 때 공용 이름은 새
-/// 판에 넘어가고, 옛 판은 자기 셸이 다 끝날 때까지 개인 파이프로 붙기·닫기를 받는다.
+/// Windows: 공용 이름(세션 폴더에서 지은 파이프)과 이 프로세스만의 파이프 둘을 연다. 버전 전환 때 공용 이름은 새
+/// 버전에 넘어가고, 이전 버전은 자기 셸이 다 끝날 때까지 개인 파이프로 붙기·닫기를 받는다.
 #[cfg(windows)]
 struct Bound {
     shared: Arc<super::pipe::PipeListener>,
@@ -293,7 +293,7 @@ impl Bound {
                 return None;
             }
         };
-        // 옛 판의 개인 파이프는 공용 이름에 이쪽 인스턴스를 더하기 전에 묻는다 — 더한 뒤엔 공용 이름으로 보낸 요청이 아직
+        // 이전 버전의 개인 파이프는 공용 이름에 이쪽 인스턴스를 더하기 전에 묻는다 — 더한 뒤엔 공용 이름으로 보낸 요청이 아직
         // 받지 않는 이쪽 인스턴스에 붙을 수 있다.
         let elder = if take_over {
             match super::request_within(control, "hello", serde_json::json!({}), std::time::Duration::from_secs(10)) {
@@ -306,7 +306,7 @@ impl Bound {
         } else {
             None
         };
-        // 새 판은 옛 판이 아직 받는 공용 이름에 인스턴스를 더한 뒤 옛 판을 물린다 — 그 사이에도 앱의 연결은 받는 쪽을 만난다.
+        // 새 버전은 이전 버전이 아직 받는 공용 이름에 인스턴스를 더한 뒤 이전 버전을 물린다 — 그 사이에도 앱의 연결은 받는 쪽을 만난다.
         let shared = match super::pipe::PipeListener::bind(&shared_name, elder.is_none()) {
             Ok(l) => Arc::new(l),
             Err(e) => {
@@ -338,7 +338,7 @@ impl Bound {
     fn serve(self, hello: serde_json::Value) {
         let shared = self.shared.clone();
         let shared_hello = hello.clone();
-        // 공용 이름은 판 갈아타기로 물러나면 그만 받는다. 개인 파이프는 끝날 때까지 받는다.
+        // 공용 이름은 버전 전환로 물러나면 그만 받는다. 개인 파이프는 끝날 때까지 받는다.
         let _ = std::thread::Builder::new().name("pty-holder-shared".into()).spawn(move || accept_loop(&shared, &shared_hello));
         accept_loop(&self.private, &hello);
     }
@@ -363,7 +363,7 @@ fn accept_loop(listener: &super::pipe::PipeListener, hello: &serde_json::Value) 
     }
 }
 
-/// `retire` 의 모양과 세대 쌓기의 판. 판이 바뀌어도 이 모양은 그대로 둔다 — 옛 판이 내놓은 것을 새 판이 읽어야 한다.
+/// `retire` 의 모양과 세대 쌓기의 버전. 버전이 바뀌어도 이 모양은 그대로 둔다 — 이전 버전이 내놓은 것을 새 버전이 읽어야 한다.
 #[cfg(windows)]
 const GENERATIONS: u64 = 1;
 
@@ -372,25 +372,25 @@ static SHARED: std::sync::OnceLock<Arc<super::pipe::PipeListener>> = std::sync::
 #[cfg(windows)]
 static PRIVATE_NAME: std::sync::OnceLock<String> = std::sync::OnceLock::new();
 
-/// 물러난 옛 판들(개인 파이프·pid). 그쪽 셸이 다 끝나면 스스로 끝나고, 답이 없으면 여기서 뺀다.
+/// 물러난 이전 버전들(개인 파이프·pid). 그쪽 셸이 다 끝나면 스스로 끝나고, 답이 없으면 여기서 뺀다.
 #[cfg(windows)]
 static ELDERS: std::sync::Mutex<Vec<(String, u32)>> = std::sync::Mutex::new(Vec::new());
 
-/// 공용 이름을 쥔 옛 판에 (그 판의 개인 파이프로) 물러나 달라고 한다. 옛 판은 공용 이름에서 새 연결을 그만 받고, 자기와
-/// 그 위 옛 판들의 개인 파이프를 알려 준다 — 그 셸들의 목록·닫기는 이 판이 이어 준다.
+/// 공용 이름을 쥔 이전 버전에 (그 버전의 개인 파이프로) 물러나 달라고 한다. 이전 버전은 공용 이름에서 새 연결을 그만 받고, 자기와
+/// 그 위 이전 버전들의 개인 파이프를 알려 준다 — 그 셸들의 목록·닫기는 이 버전이 이어 준다.
 #[cfg(windows)]
 fn retire_elder(pipe: &str) -> anyhow::Result<usize> {
     let reply =
         super::request_within(std::path::Path::new(pipe), "retire", serde_json::json!({}), std::time::Duration::from_secs(10))?;
     let elder = |v: &serde_json::Value| Some((v["pipe"].as_str()?.to_string(), v["pid"].as_u64()? as u32));
-    let mut elders = vec![elder(&reply).ok_or_else(|| anyhow::anyhow!("옛 판이 개인 파이프를 알려 주지 않았다"))?];
+    let mut elders = vec![elder(&reply).ok_or_else(|| anyhow::anyhow!("이전 버전이 개인 파이프를 알려 주지 않았다"))?];
     elders.extend(reply["elders"].as_array().into_iter().flatten().filter_map(elder));
     let shells = reply["sessions"].as_u64().unwrap_or_default() as usize;
     *ELDERS.lock().unwrap_or_else(|e| e.into_inner()) = elders;
     Ok(shells)
 }
 
-/// 옛 판들에 같은 요청을 보낸다. 답이 없는 판은 끝난 것이다(셸이 다 끝나 스스로 끝났다).
+/// 이전 버전들에 같은 요청을 보낸다. 답이 없는 버전은 끝난 것이다(셸이 다 끝나 스스로 끝났다).
 #[cfg(windows)]
 fn ask_elders(method: &str, params: serde_json::Value) -> Vec<((String, u32), serde_json::Value)> {
     let elders = ELDERS.lock().unwrap_or_else(|e| e.into_inner()).clone();
@@ -408,7 +408,7 @@ fn ask_elders(method: &str, params: serde_json::Value) -> Vec<((String, u32), se
     answered
 }
 
-/// `export` 의 모양. 판이 바뀌어도 이 모양은 그대로 둔다 — 옛 판이 내놓은 것을 새 판이 읽어야 한다.
+/// `export` 의 모양. 버전이 바뀌어도 이 모양은 그대로 둔다 — 이전 버전이 내놓은 것을 새 버전이 읽어야 한다.
 #[cfg(unix)]
 const HANDOFF: u64 = 1;
 
@@ -438,9 +438,9 @@ fn serve(stream: Stream, hello: &serde_json::Value) {
             Ok(req) if req["method"].as_str() == Some("export") => {
                 match export(&mut out, &mut reader, kept(), RELAY.get().map(|relay| relay.raw_fd())) {
                     // 셸은 넘겨받은 쪽이 쥔다. 소멸자를 돌리지 않고 끝내야 셸에 EOF 가 가지 않는다. API 소켓도 넘겼으니
-                    // 새 연결은 다음 판이 받고, 이쪽은 흐르던 응답만 마저 흘린다.
+                    // 새 연결은 다음 버전이 받고, 이쪽은 흐르던 응답만 마저 흘린다.
                     Ok(n) => {
-                        eprintln!("[pty-holder] 셸 {n}개를 다음 판에 넘겼다 — 흐르던 API 응답을 마저 흘리고 끝낸다");
+                        eprintln!("[pty-holder] 셸 {n}개를 다음 버전에 넘겼다 — 흐르던 API 응답을 마저 흘리고 끝낸다");
                         if let Some(relay) = RELAY.get() {
                             relay.drain(DRAIN_LIMIT);
                         }
@@ -466,7 +466,7 @@ fn serve(stream: Stream, hello: &serde_json::Value) {
 }
 
 #[cfg(unix)]
-/// 쥔 셸을 모두 다음 판에 넘긴다: 읽기를 세우고, 화면·정체를 한 줄로, master fd 를 하나씩 SCM_RIGHTS 로 보낸 뒤
+/// 쥔 셸을 모두 다음 버전에 넘긴다: 읽기를 세우고, 화면·정체를 한 줄로, master fd 를 하나씩 SCM_RIGHTS 로 보낸 뒤
 /// 받은 쪽이 자리를 이었다는 답(`exported`)을 기다린다. 답이 안 오면 같은 fd 로 셸을 도로 쥔다 — 읽기 스레드는
 /// 다시 세울 수 없어 입양 길로 새 세션을 만든다.
 fn kept() -> Vec<(String, Arc<kasa_pty::PtySession>)> {
@@ -503,7 +503,7 @@ fn export(
         let mut ack = String::new();
         reader.read_line(&mut ack)?;
         let ack: serde_json::Value = serde_json::from_str(&ack).unwrap_or_default();
-        anyhow::ensure!(ack["method"].as_str() == Some("exported"), "다음 판이 자리를 잇지 못했다");
+        anyhow::ensure!(ack["method"].as_str() == Some("exported"), "다음 버전이 자리를 잇지 못했다");
         Ok(())
     })();
     match sent {
@@ -554,7 +554,7 @@ fn readopt(id: &str, old: &Arc<kasa_pty::PtySession>, row: &serde_json::Value) -
 }
 
 #[cfg(unix)]
-/// 넘겨받은 한 줄과 fd 로 같은 id 의 세션을 세운다. 옛 판과 새 판 어느 쪽이 불러도 같은 길이다.
+/// 넘겨받은 한 줄과 fd 로 같은 id 의 세션을 세운다. 이전 버전과 새 버전 어느 쪽이 불러도 같은 길이다.
 fn adopt(row: &serde_json::Value, fd: std::os::fd::OwnedFd) -> anyhow::Result<Arc<kasa_pty::PtySession>> {
     use base64::Engine as _;
     let id = row["id"].as_str().ok_or_else(|| anyhow::anyhow!("id 가 없다"))?.to_string();
@@ -621,7 +621,7 @@ fn take_over_from(
 
 /// 줄 하나만 읽는다. 줄 뒤에 fd 를 실은 바이트가 따라오므로 그 너머를 일반 읽기로 삼키면 fd 를 잃는다 — 먼저 들여다보고
 /// (`MSG_PEEK`) 줄 끝까지만 가져온다. 한 바이트씩 읽으면 셸 화면을 실은 수 MB 줄에서 보내는 쪽이 늘 앞서가, 고치기 전
-/// 판의 [`send_fd`] 가 꽉 찬 소켓에 fd 를 못 싣고 넘기기를 접는다.
+/// 버전의 [`send_fd`] 가 꽉 찬 소켓에 fd 를 못 싣고 넘기기를 접는다.
 #[cfg(unix)]
 fn read_line_before_fd(mut sock: &std::os::unix::net::UnixStream) -> anyhow::Result<Vec<u8>> {
     use std::io::Read;
@@ -733,7 +733,7 @@ pub(super) fn recv_fd(sock: &std::os::unix::net::UnixStream) -> anyhow::Result<s
 /// 하나이고, 크기는 앱이 스스로 접은 뒤 알린다.
 fn attach(mut lines: BufReader<Stream>, out: Stream, params: &serde_json::Value) {
     let id = params["id"].as_str().unwrap_or_default().to_string();
-    // 붙이는 동안은 판 갈아타기와 줄을 세운다 — 넘기는 중인 셸에 붙으면 그 구독은 옛 프로세스와 함께 끊긴다.
+    // 붙이는 동안은 버전 전환와 줄을 세운다 — 넘기는 중인 셸에 붙으면 그 구독은 옛 프로세스와 함께 끊긴다.
     let guard = CONTROL.lock().unwrap_or_else(|e| e.into_inner());
     let found = kasa_pty::lookup_session(&id)
         .filter(|_| kasa_pty::kept_sessions().contains(&id))
@@ -869,7 +869,7 @@ fn handle(method: &str, params: &serde_json::Value, hello: &serde_json::Value) -
                     }))
                 })
                 .collect();
-            // 물러난 옛 판의 셸도 이 판의 목록으로 보인다. 앱은 `via` 의 개인 파이프로 그 셸에 바로 붙는다.
+            // 물러난 이전 버전의 셸도 이 버전의 목록으로 보인다. 앱은 `via` 의 개인 파이프로 그 셸에 바로 붙는다.
             #[cfg(windows)]
             if params["local"].as_bool() != Some(true) {
                 for ((pipe, pid), elder) in ask_elders("list", serde_json::json!({ "local": true })) {
@@ -897,7 +897,7 @@ fn handle(method: &str, params: &serde_json::Value, hello: &serde_json::Value) -
             }
             Ok(serde_json::json!({}))
         }
-        // 새 판이 공용 이름을 이어받는다. 이쪽은 새 연결을 그만 받고, 지금 쥔 셸은 끝날 때까지 개인 파이프로 둔다.
+        // 새 버전이 공용 이름을 이어받는다. 이쪽은 새 연결을 그만 받고, 지금 쥔 셸은 끝날 때까지 개인 파이프로 둔다.
         #[cfg(windows)]
         "retire" => {
             if let Some(shared) = SHARED.get() {
@@ -909,7 +909,7 @@ fn handle(method: &str, params: &serde_json::Value, hello: &serde_json::Value) -
                 .iter()
                 .map(|(pipe, pid)| serde_json::json!({ "pipe": pipe, "pid": pid }))
                 .collect();
-            eprintln!("[pty-holder] 다음 판에 공용 이름을 넘겼다 — 셸 {}개가 끝날 때까지 개인 파이프로 남는다", kasa_pty::kept_sessions().len());
+            eprintln!("[pty-holder] 다음 버전에 공용 이름을 넘겼다 — 셸 {}개가 끝날 때까지 개인 파이프로 남는다", kasa_pty::kept_sessions().len());
             Ok(serde_json::json!({
                 "pid": std::process::id(),
                 "pipe": PRIVATE_NAME.get(),
@@ -1039,7 +1039,7 @@ mod tests {
         })
     }
 
-    /// 판 갈아타기: 돌던 셸이 같은 pid·같은 변수로 새 판에 넘어가고, 화면도 다음 출력 전부터 그대로다.
+    /// 버전 전환: 돌던 셸이 같은 pid·같은 변수로 새 버전에 넘어가고, 화면도 다음 출력 전부터 그대로다.
     #[test]
     fn handoff_moves_a_live_shell_and_its_screen_to_the_next_holder() {
         let (id, before, pid) = spawned("handoff-7");
@@ -1059,12 +1059,12 @@ mod tests {
         writeln!(ack, "{}", serde_json::json!({ "method": "exported" })).unwrap();
         assert_eq!(old.join().unwrap().unwrap(), 1);
         let after = kasa_pty::lookup_session(&id).unwrap();
-        assert!(!Arc::ptr_eq(&after, &before), "새 판의 세션이 같은 id 를 이어야 한다");
+        assert!(!Arc::ptr_eq(&after, &before), "새 버전의 세션이 같은 id 를 이어야 한다");
         assert!(after.visible_text(10).contains("before-handoff-7"), "넘겨받은 화면이 다음 출력 전에도 있어야 한다");
         assert!(after.resume_token().is_some(), "7577 토큰도 넘어와야 한다");
         drop(before);
         after.send_bytes(b"echo after-$MARK-$$\r").unwrap();
-        wait_for("같은 셸이 새 판에서 답해야 한다", || after.visible_text(10).contains(&format!("after-handoff-7-{pid}")));
+        wait_for("같은 셸이 새 버전에서 답해야 한다", || after.visible_text(10).contains(&format!("after-handoff-7-{pid}")));
         handle("close", &serde_json::json!({ "id": id }), &serde_json::json!({})).unwrap();
         assert!(reaped(pid), "넘겨받은 셸도 close 로 끝나야 한다");
         let _ = std::fs::remove_dir_all(dir);

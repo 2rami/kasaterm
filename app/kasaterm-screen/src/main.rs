@@ -18,7 +18,7 @@ mod state;
 #[cfg(windows)]
 mod win;
 
-/// 서비스 판(`Cargo.toml` 의 판) — 앱 판과 따로 센다.
+/// 서비스 버전(`Cargo.toml` 의 버전) — 앱 버전과 따로 센다.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 fn main() {
@@ -44,8 +44,8 @@ fn main() {
 mod tests {
     use sha2::{Digest, Sha256};
 
-    /// 서비스 판이 그 코드를 따라가는지 — 서비스 코드가 바뀌었는데 판을 안 올리면 MSI 가 실행 파일을 안 갈아 끼워 새 코드가
-    /// 기기에 안 간다. 판을 올렸으면 `source-hash.txt` 를 이 시험이 알려 주는 값으로 고친다.
+    /// 서비스 버전이 그 코드를 따라가는지 — 서비스 코드가 바뀌었는데 버전을 안 올리면 MSI 가 실행 파일을 안 갈아 끼워 새 코드가
+    /// 기기에 안 간다. 버전을 올렸으면 `source-hash.txt` 를 이 시험이 알려 주는 값으로 고친다.
     #[test]
     fn service_version_follows_its_source() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
@@ -69,7 +69,7 @@ mod tests {
         assert_eq!(
             recorded.trim(),
             want,
-            "서비스 코드가 바뀌었다 — app/kasaterm-screen/Cargo.toml 의 판을 올리고 source-hash.txt 를 「<판> <해시>」로 고쳐라"
+            "서비스 코드가 바뀌었다 — app/kasaterm-screen/Cargo.toml 의 버전을 올리고 source-hash.txt 를 「<버전> <해시>」로 고쳐라"
         );
     }
 

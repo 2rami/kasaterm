@@ -13,14 +13,14 @@ import '../twins_loading.dart';
 import 'controls.dart';
 import 'settings_app_icon.dart';
 
-/// 설정 「앱 일반」 — 데스크톱 「앱 일반」의 짝. 맨 위 판 카드(새 판 설치), 그 아래 앱 아이콘·지난 설치 기록.
+/// 설정 「앱 일반」 — 데스크톱 「앱 일반」의 짝. 맨 위 버전 카드(새 버전 설치), 그 아래 앱 아이콘·지난 설치 기록.
 class GeneralSettingsScreen extends StatelessWidget {
   const GeneralSettingsScreen({super.key, required this.server, required this.release, required this.trail});
 
   final Server server;
   final Future<AppRelease?> release;
 
-  /// 새 판 설치 기록 — 비었으면 줄을 안 세운다(빈 자리에 줄 사이 선만 남지 않게).
+  /// 새 버전 설치 기록 — 비었으면 줄을 안 세운다(빈 자리에 줄 사이 선만 남지 않게).
   final Future<List<String>> trail;
 
   @override
@@ -71,7 +71,7 @@ class GeneralSettingsScreen extends StatelessWidget {
     );
   }
 
-  /// 새 판 설치가 실기에서 어디까지 갔는지(`ReleaseTrail`) — 원인을 찾는 사람에게 넘길 수 있게 복사·데스크톱 보내기.
+  /// 새 버전 설치가 실기에서 어디까지 갔는지(`ReleaseTrail`) — 원인을 찾는 사람에게 넘길 수 있게 복사·데스크톱 보내기.
   Future<void> _showTrail(BuildContext context, List<String> trail) {
     final text = trail.join('\n');
     return showModalBottomSheet<void>(
@@ -127,8 +127,8 @@ class GeneralSettingsScreen extends StatelessWidget {
   }
 }
 
-/// 판 카드 — 지금 앱 아이콘 · 「카사텀」 · 판 상태, 새 판이면 오른쪽 [설치]. 데스크톱 설정의 업데이트 카드처럼 상태 글은
-/// 제자리에서 바뀐다(밀리지 않는다). 설정 첫 화면은 새 판일 때만, 「앱 일반」은 늘 맨 위에 세운다.
+/// 버전 카드 — 지금 앱 아이콘 · 「카사텀」 · 버전 상태, 새 버전이면 오른쪽 [설치]. 데스크톱 설정의 업데이트 카드처럼 상태 글은
+/// 제자리에서 바뀐다(밀리지 않는다). 설정 첫 화면은 새 버전일 때만, 「앱 일반」은 늘 맨 위에 세운다.
 class ReleaseCard extends StatelessWidget {
   const ReleaseCard({super.key = const Key('app-release'), required this.release, required this.from});
 
@@ -145,12 +145,12 @@ class ReleaseCard extends StatelessWidget {
       final r = snap.data;
       final fresh = r != null && r.newer;
       final status = snap.connectionState != ConnectionState.done
-          ? '새 판을 확인하는 중'
+          ? '새 버전을 확인하는 중'
           : fresh
-          ? '새 판 ${r.version} (${r.build})'
+          ? '새 버전 ${r.version} (${r.build})'
           : kasaBuild.isEmpty
-          ? '개발 설치 · 새 판을 알리지 않아요'
-          : '최신 판 · 빌드 $kasaBuild';
+          ? '개발 설치 · 새 버전을 알리지 않아요'
+          : '최신 버전 · 빌드 $kasaBuild';
       return Container(
         margin: const EdgeInsets.only(top: Look.groupGap),
         padding: const EdgeInsets.all(Look.cardPad),

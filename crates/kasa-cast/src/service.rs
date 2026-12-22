@@ -6,7 +6,7 @@ use std::io::{Read, Write};
 
 use serde_json::Value;
 
-/// 제어 규약 판. 앱은 서비스 `hello` 의 값이 다르면 이 서비스를 안 쓰고 앱 안에서 보낸다.
+/// 제어 규약 버전. 앱은 서비스 `hello` 의 값이 다르면 이 서비스를 안 쓰고 앱 안에서 보낸다.
 pub const PROTO: u32 = 1;
 /// Windows 제어 파이프 이름(`\\.\pipe\…`). 시험 서비스 리그는 `KASATERM_SCREEN_CTL` 로 가른다.
 pub const CTL_PIPE: &str = "kasaterm-screen-ctl";

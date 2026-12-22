@@ -1,7 +1,7 @@
 name: PTY holder (Windows)
 
 # 쥐는 프로세스의 Windows 길(docs/pty-holder.md 「Windows」)은 맥에서 타입 검사까지만 된다. 이 워크플로가 Windows
-# 러너에서 시험을 돌리고, 구운 kasaterm.exe 로 앱 재시작·판 갈아타기·쥐는 프로세스 죽음·설치본 잠김을 끝까지 보고,
+# 러너에서 시험을 돌리고, 구운 kasaterm.exe 로 앱 재시작·버전 전환·쥐는 프로세스 죽음·설치본 잠김을 끝까지 보고,
 # 직접 쥔 칸과 붙은 칸을 같은 틀로 잰다. 수동 실행이나 `ci/pty-holder*` 가지에 올릴 때만 돈다.
 on:
   workflow_dispatch:

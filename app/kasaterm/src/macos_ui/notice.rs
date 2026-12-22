@@ -1,4 +1,4 @@
-//! 창 위쪽 가운데 새 판 알림(맥) — `update_card::notice_content` 를 AppKit 부품으로 보인다. Windows 는 같은 내용을
+//! 창 위쪽 가운데 새 버전 알림(맥) — `update_card::notice_content` 를 AppKit 부품으로 보인다. Windows 는 같은 내용을
 //! wgpu 로 그린다(`update_card::paint_notice`).
 //!
 //! 사람이 눌러야 할 때만 선다. 앱 아이콘 오른쪽 아래 동그라미는 시스템 진행 표시(도는 바퀴살·차는 원)와 SF Symbol 이다.

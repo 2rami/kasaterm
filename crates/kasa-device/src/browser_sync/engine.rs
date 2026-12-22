@@ -536,8 +536,8 @@ impl Engine<'_> {
             let previous = state.marks.get(&item_id);
             let remote_item = remote.get(sid).map(|(item, theirs)| (item.rev, theirs));
             let rev = remote_item.as_ref().map_or_else(|| previous.map_or(0, |k| k.rev), |(rev, _)| *rev);
-            // 관문 판과 다르면 올린다. 관문에서 온 것이 없으면, 아는 판을 아직 못 올렸거나(dirty) 관문에 없거나(rev 0 —
-            // 관문이 비거나 되돌아간 뒤) 판이 바뀌었을 때 올린다.
+            // 관문 버전과 다르면 올린다. 관문에서 온 것이 없으면, 아는 버전을 아직 못 올렸거나(dirty) 관문에 없거나(rev 0 —
+            // 관문이 비거나 되돌아간 뒤) 버전이 바뀌었을 때 올린다.
             let upload = match &remote_item {
                 Some((_, theirs)) => *theirs != r,
                 None => !previous.is_some_and(|k| {
@@ -571,7 +571,7 @@ impl Engine<'_> {
     }
 
     /// 처음 붙는 모음: (폴더 경로, 제목, 주소)가 같은 로컬 항목을 관문 항목에 짝짓는다 — 같은 북마크를 가져온 두 기기가
-    /// 모든 것을 두 벌로 갖지 않게. 짝지은 것은 관문 판을 그대로 받는다.
+    /// 모든 것을 두 벌로 갖지 않게. 짝지은 것은 관문 버전을 그대로 받는다.
     fn match_first(
         &self,
         locals: &[Local],
@@ -747,8 +747,8 @@ impl Engine<'_> {
         }
     }
 
-    /// 설정: 기기마다의 항목에서 칸마다 나중 것을 고르고, 이 기기에서 바뀐 칸은 지금 판을 준다. 처음 붙는 기기는 계정에 이미 있는
-    /// 값을 따른다 — 제 값의 판을 0 으로 둔다. 브라우저에 넣은 뒤에만 상태를 고친다.
+    /// 설정: 기기마다의 항목에서 칸마다 나중 것을 고르고, 이 기기에서 바뀐 칸은 지금 버전을 준다. 처음 붙는 기기는 계정에 이미 있는
+    /// 값을 따른다 — 제 값의 버전을 0 으로 둔다. 브라우저에 넣은 뒤에만 상태를 고친다.
     fn settings(
         &self,
         state: &mut State,

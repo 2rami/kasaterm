@@ -192,8 +192,8 @@ class _DevServerScreenState extends State<DevServerScreen> {
   }
 }
 
-/// 데스크톱이 보여 주기로 넘긴 그 기계의 localhost 주소면 (포트, 경로·쿼리) — 입구를 세워 앱 안 Safari 화면으로 연다. 새 판 폰 앱이
-/// 등록한 데스크톱만 이런 주소를 쪽지에 넣는다(옛 판에는 임시 터널 주소). 폰에는 제 localhost 서버가 없으니
+/// 데스크톱이 보여 주기로 넘긴 그 기계의 localhost 주소면 (포트, 경로·쿼리) — 입구를 세워 앱 안 Safari 화면으로 연다. 새 버전 폰 앱이
+/// 등록한 데스크톱만 이런 주소를 쪽지에 넣는다(이전 버전에는 임시 터널 주소). 폰에는 제 localhost 서버가 없으니
 /// 쪽지의 localhost 는 늘 그 쪽지를 낸 데스크톱이다.
 ({int port, String path})? desktopLocal(Uri u) {
   const hosts = {'localhost', '127.0.0.1', '::1', '[::1]', '0.0.0.0'};

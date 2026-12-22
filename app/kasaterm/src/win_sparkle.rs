@@ -1,4 +1,4 @@
-//! Windows 업데이트 피드 — 정식 피드와 Sparkle 형식 appcast 읽기·판 비교. 받기·확인·설치는 `win_update.rs`.
+//! Windows 업데이트 피드 — 정식 피드와 Sparkle 형식 appcast 읽기·버전 비교. 받기·확인·설치는 `win_update.rs`.
 //!
 //! 예전엔 WinSparkle.dll 이 받기·설치를 맡았는데 그 창은 OS 모양으로 고정이라 앱 겉모습을 입힐 수 없었다. 서명 확인(EdDSA)과
 //! MSI 갈아 끼우기 도우미는 원격 업데이트 창구(`kasa_socket::app_update`)에 이미 있어 그것을 쓴다.

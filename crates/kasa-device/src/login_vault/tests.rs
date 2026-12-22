@@ -175,7 +175,7 @@ fn a_replayed_old_blob_or_tombstone_is_refused_and_the_newer_one_restored() {
     assert_eq!(b.password("x.example", "u").as_deref(), Some("new"), "옛 덩어리가 새 차례로 와도 되돌리지 않는다");
     let mut c = Device::new("c", &key);
     c.sync(&relay, 3_100).unwrap();
-    assert_eq!(c.password("x.example", "u").as_deref(), Some("new"), "아는 판을 다시 올려 관문도 새 값으로 돌아왔다");
+    assert_eq!(c.password("x.example", "u").as_deref(), Some("new"), "아는 버전을 다시 올려 관문도 새 값으로 돌아왔다");
 
     // 옛 묘비로 지금 비밀번호를 지우지 못한다.
     a.store.delete("x.example", "u").unwrap();
@@ -350,7 +350,7 @@ fn a_relay_that_rolls_back_its_revision_and_clock_cannot_revive_old_values() {
     // 「차례 0 · 시계 1」 — 시계가 맞지 않아 바퀴를 멈추고 아무것도 적용하지 않는다.
     *relay.forged.borrow_mut() = Some((0, 1));
     assert_eq!(b.sync_at(&relay, real + 4_000, false), Err(SyncError::ClockSkew));
-    // 시계는 맞추고 차례만 되돌려도, 아는 판보다 낡은 것은 적용하지 않는다.
+    // 시계는 맞추고 차례만 되돌려도, 아는 버전보다 낡은 것은 적용하지 않는다.
     *relay.forged.borrow_mut() = Some((0, real + 5_000));
     b.sync_at(&relay, real + 5_000, false).unwrap();
     *relay.forged.borrow_mut() = None;

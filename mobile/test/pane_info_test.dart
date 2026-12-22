@@ -83,7 +83,7 @@ void main() {
       expect(PaneInfoAnswer.fromJson({'schema': 'kasa.pane-info.v1', 'ok': false, 'error': 'source_changed'}).error, 'source_changed');
       expect(PaneInfoAnswer.fromJson({'ok': true}).error, 'update_needed');
       final lines = focusLines(null, issue: paneInfoIssue('update_needed'));
-      expect(lines.last, isA<FocusText>().having((t) => t.warn, 'warn', isTrue).having((t) => t.text, 'text', contains('옛 판')));
+      expect(lines.last, isA<FocusText>().having((t) => t.warn, 'warn', isTrue).having((t) => t.text, 'text', contains('이전 버전')));
     });
   });
 

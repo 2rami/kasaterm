@@ -58,7 +58,7 @@ APP=$!                     # 거둘 때는 이 PID 만: kill $APP
   `[System.IO.Directory]::GetFiles("\\.\pipe\")` 로 내 리그가 그 이름을 잡았는지 확인한다.
 - Windows 리그의 설정 파일은 BOM 없이 써라 — Windows PowerShell 5.1 `Set-Content -Encoding utf8` 은 BOM 을 붙이고, 앱은
   그 파일을 못 읽어 기본값(셸·셰임)으로 뜬 뒤 덮어쓴다. `[IO.File]::WriteAllText` 를 쓴다.
-- **칸 안에서 띄운 리그는 칸의 `KASATERM_*` 를 물려받는다.** 앱은 부팅 때 물려받은 `KASATERM_TMUX_SHIM_DIR` 을 지운다 — 예전엔 `shim_inject:false` 리그가 그 값을 그대로 들고 있다가 설정 저장 때 사용자 앱의 shim(claude 래퍼·codex 계정 파일·학생 셰임)을 리그의 가짜 계정 경로로 덮어, 그사이 뜬 학생이 로그아웃 상태로 떴다(2026-11-16). 옛 판으로 리그를 띄울 때는 `env -u KASATERM_TMUX_SHIM_DIR` 를 붙인다.
+- **칸 안에서 띄운 리그는 칸의 `KASATERM_*` 를 물려받는다.** 앱은 부팅 때 물려받은 `KASATERM_TMUX_SHIM_DIR` 을 지운다 — 예전엔 `shim_inject:false` 리그가 그 값을 그대로 들고 있다가 설정 저장 때 사용자 앱의 shim(claude 래퍼·codex 계정 파일·학생 셰임)을 리그의 가짜 계정 경로로 덮어, 그사이 뜬 학생이 로그아웃 상태로 떴다(2026-11-16). 이전 버전으로 리그를 띄울 때는 `env -u KASATERM_TMUX_SHIM_DIR` 를 붙인다.
 - **칸 안에서 claude·codex 를 따로 띄워 화면을 재 볼 때(격리 tmux 등)는 `env -i` 로 칸 환경을 걷어라.** 물려받은
   `KASATERM_PANE_ID` 로 그 실행이 내 칸 이름으로 학생·대화를 묻는다. 앱은 칸 터미널 밖 실행에 자리를 주지 않고 앉은
   학생을 빌려 줄 뿐이지만(`agent_identity.rs`), 그 실행의 훅이 알리는 대화 번호는 여전히 내 칸으로 간다. 2026-10-14 에는
@@ -98,9 +98,9 @@ APP=$!                     # 거둘 때는 이 PID 만: kill $APP
   앱 밖에 프로세스를 하나 더 띄운다([pty-holder.md](pty-holder.md)).
   앱을 거둬도 그 프로세스와 셸은 남는다. 리그 폴더의 `pty-holder.pid` 에 적힌 PID 가 명령줄에 `--pty-holder` 와 리그 폴더를
   함께 가진 것을 확인한 뒤 그 PID 하나만 끈다. 셸이 없으면 1분 뒤 스스로 끝난다. Windows 는 그 프로세스가 리그 폴더의
-  `holder\<판>\kasaterm.exe` 복사본으로 돌고, 판 갈아타기 뒤엔 옛 판이 자기 셸이 끝날 때까지 남는다(`list` 의 `holder_pid`). 판 갈아타기는 리비전이 다른 두 실행 파일을
-  같은 리그 폴더로 번갈아 띄워 본다 — 같은 커밋을 두 번 구우면 판 표식(`<판>+<git 리비전>`)이 같아 갈아타지 않는다. 실행 파일을
-  다른 폴더로 옮겨 띄우면 그 옆에 `kasaterm-cli` 도 함께 둔다. 없으면 칸 shim 에 CLI 가 안 깔려 PATH 의 설치본(옛 판)이 잡힌다.
+  `holder\<버전>\kasaterm.exe` 복사본으로 돌고, 버전 전환 뒤엔 이전 버전이 자기 셸이 끝날 때까지 남는다(`list` 의 `holder_pid`). 버전 전환는 리비전이 다른 두 실행 파일을
+  같은 리그 폴더로 번갈아 띄워 본다 — 같은 커밋을 두 번 구우면 버전 표식(`<버전>+<git 리비전>`)이 같아 갈아타지 않는다. 실행 파일을
+  다른 폴더로 옮겨 띄우면 그 옆에 `kasaterm-cli` 도 함께 둔다. 없으면 칸 shim 에 CLI 가 안 깔려 PATH 의 설치본(이전 버전)이 잡힌다.
   claude 칸은 `shim_inject: false` 리그에서 본다 — 리그 칸의 협업 훅이 사람의 표식 파일을 건드리지 않는다. 붙은 칸의 API 연결은
   쥐는 프로세스의 중계로 간다([pty-holder.md](pty-holder.md) 「API 연결」). 앱 재시작 사이 스트림을 볼 때는 리그에
   `KASATERM_PROXY_UPSTREAM=http://127.0.0.1:<포트>`(루프백만 받는다)로 가짜 상류를 주고, claude 대신 같은 모양의 요청을 보내는
@@ -108,11 +108,11 @@ APP=$!                     # 거둘 때는 이 PID 만: kill $APP
   `KASATERM_SETTINGS_FILE` 곁에 쌓인다.
 - **쥐는 프로세스의 속도는 release 로, 직접 칸과 번갈아 잰다**(측정 틀은 [pty-holder.md](pty-holder.md) 「성능」). 두 가지에 속았다.
   ①키 에코를 4ms 간격으로 폴링하면 1ms 안쪽 차이가 통째로 4ms 로 보인다(0.6ms 와 1.0ms 가 0.6ms 와 5.8ms 로 찍혔다) — 0.2ms 로
-  폴링하거나 고정 셸이 되돌림에 시각을 찍게 한다. ②판이 다른 두 워크트리를 **같은 `CARGO_TARGET_DIR`** 로 번갈아 구우면 cargo 가
+  폴링하거나 고정 셸이 되돌림에 시각을 찍게 한다. ②버전이 다른 두 워크트리를 **같은 `CARGO_TARGET_DIR`** 로 번갈아 구우면 cargo 가
   다른 워크트리 소스로 만든 산출물을 신선하다고 보고 그대로 쓴다(지문이 워크트리 경로를 안 가른다 — 고친 함수가 없다는 컴파일
-  오류로 드러났다). 기준판은 따로 된 target 에 굽는다.
+  오류로 드러났다). 기준 버전은 따로 된 target 에 굽는다.
 - **`kasaterm` 실행 파일은 모르는 인자를 무시하고 앱으로 뜬다.** `--version` 같은 것을 격리 env 없이 쳐 보면 사람의 설정·세션으로
-  앱이 통째로 떠 저장본을 복원하고(2026-12-14: 11초 동안 칸 21개를 복원), 꺼질 때 `window.json` 을 덮는다. 판 확인은
+  앱이 통째로 떠 저장본을 복원하고(2026-12-14: 11초 동안 칸 21개를 복원), 꺼질 때 `window.json` 을 덮는다. 버전 확인은
   `strings <실행 파일> | grep <리비전>` 이나 리그의 `pty-holder.log`(`build …`)로 한다.
 
 **거둘 때 — `pkill`·`killall` 을 쓰지 마라. 이름으로 죽이는 명령 자체가 금지다.** 위에서 잡아 둔 `$APP` 만 `kill` 하거나, `KASATERM_AUTOQUIT_MS` 로 스스로 끝나게 둬라. `tmux -C` 와 `/tmp/tmux-501` 도 공유물이라 같은 규칙이다.
@@ -263,7 +263,7 @@ KASATERM_AUTOFOREIGNSPLIT_MS=4000`을 더해 검사한다. `KASATERM_AUTOFOREIGN
 `reopen:`은 되살리기 경로를 실행한다. 원본 첫 탭·다중 탭 칸·방 전체, 취소·원본 완료 응답·신원 변경 거절,
 혼합 로컬/미러 칸과 대기 중 새 탭 추가, 유예 시간 전후 되살리기를 모두 확인한다. 본판 세션으로 닫기·되살리기를 시험하지 않는다.
 일반 셸은 `surface.close_idle_checked`로 원본에서 재검사한 뒤 확인 없이 닫힌다. 빈 셸·마지막 탭, 실행 중인 명령·셸 내장 명령,
-바쁜 형제 탭이 섞인 칸·방, 오래된 주소·구판 원본을 대조한다. 자동 검사 오류 뒤의 「다시 시도」도 일반 셸 검사로 돌아가야 한다.
+바쁜 형제 탭이 섞인 칸·방, 오래된 주소·이전 버전 원본을 대조한다. 자동 검사 오류 뒤의 「다시 시도」도 일반 셸 검사로 돌아가야 한다.
 `python3 app/kasaterm/src/mirror_close/tests/native.py`는 격리한 두 앱에서 이 경로를 확인한다. `--case idle-pane`처럼 한 사례만 고를 수 있고, `CARGO_TARGET_DIR`로 검증 바이너리 위치를 지정한다.
 
 Claude·코덱스 거울의 기본 보기와 원본 크기 잡기는 `python3 app/kasaterm/src/mirror_render/tests/native.py`가 원본 하나(크기를
@@ -279,7 +279,7 @@ PTY 가 받은 크기 기록으로 한다. `reclaim`(풀스크린 Codex 거울)�
 
 거울 방 탭 끌기는 `python3 app/kasaterm/src/pane_tabs/tests/native.py`가 같은 두 앱 구성으로 확인한다. 탭 꺼내기·첫 탭·제 칸 옆·
 칸을 탭으로 합치기(탭 하나·여럿)·탭 순서·원본 멈춤을 보기 창에서 진짜 끌기로 하고, 판정은 보기 창이 아니라 원본의 `/term/panes`
-(`tab_of`·`rect`)로 한다. `--frames`는 끌기를 4초로 늘려 걸음마다 보기 창을 `frames/`에 찍는다 — 디버그 판은 한 장 찍을 때 메인 스레드를
+(`tab_of`·`rect`)로 한다. `--frames`는 끌기를 4초로 늘려 걸음마다 보기 창을 `frames/`에 찍는다 — 디버그 버전은 한 장 찍을 때 메인 스레드를
 1초쯤 잡아 촘촘히 찍으면 끄는 장면이 빠진다.
 
 ## 기기 간 드래그 이사 리그
@@ -300,7 +300,7 @@ Windows 끼리(같은 PC 두 리그)는 `KASATERM_MACHINE_ID` 를 리그마다 �
 
 대화 운반이 홈의 정본 경로를 요구하면 **이번 리그에서 만든 새 UUID 파일만** 만들고 정리한다. 사용자 세션을 복사해 이사시키거나 같은 UUID로 띄우지 않는다. 실제 Claude 측정은 `--safe-mode --restricted --strict-mcp-config --tools ""`로 훅·도구를 끈 새 대화로 하며, 별도 리그 소켓으로 바인딩한다. 원본 셸 훅·학생 이름 런처는 실행하지 않는다.
 
-## KasaLite(터미널 고정판) 리그
+## KasaLite(터미널 고정 버전) 리그
 
 `scripts/build-lite-app.sh` 가 굽는 `dist/KasaLite.app` 은 같은 바이너리를 `kasaterm-lite` 로 이름만 바꾼 것이다. 부팅에서
 `apply_lite_env`(main.rs)가 위 격리 env 를 **전부 스스로** 건다 — 뿌리는 `KASATERM_LITE_ROOT`, 없으면 `~/.config/kasaterm-lite`.
@@ -321,8 +321,8 @@ export KASATERM_SOCKET_PATH=/tmp/<네이름>-lite/lite.sock     # CLI 도 같은
 
 ## 업데이트 리그(Sparkle 실제 흐름)
 
-새 판 줄·위쪽 알림·다시 켜기를 바꿨으면 실제 Sparkle 로 돌려 본다. `scripts/update-rig.py` 가 설치본을 뼈대로 격리 번들
-두 판(0.0.1·0.0.2, 번들 id `com.kasa.kasaterm.updaterig`, 시험 EdDSA 키)과 그 키로 서명한 로컬 피드를 만든다. 앱은
+새 버전 줄·위쪽 알림·다시 켜기를 바꿨으면 실제 Sparkle 로 돌려 본다. `scripts/update-rig.py` 가 설치본을 뼈대로 격리 번들
+두 버전(0.0.1·0.0.2, 번들 id `com.kasa.kasaterm.updaterig`, 시험 EdDSA 키)과 그 키로 서명한 로컬 피드를 만든다. 앱은
 `KASATERM_UPDATE_RIG_FEED`(루프백만)가 있으면 설치 위치 검사 없이 Sparkle 을 켜고 그 피드를 본다.
 
 ```bash
@@ -341,11 +341,11 @@ APP=$!
   받기·확인·설치를 본다(2026-11-18: 0.0.1 → 0.0.2). `KASATERM_AUTOSEND="sleep 600"` 으로 일하는 창을 만들면 준비된 카드가 끊길 일을 보인다.
 - **판정** — `[update-rig] 카드 … 누름` 로그, `http.log` 의 appcast·dmg 요청, `app/kasaterm-rig.app` 의 `CFBundleVersion` 이 0.0.2 로 바뀌었는지,
   다시 켜졌다면 부모가 launchd(ppid 1)인 새 프로세스.
-- 업데이터 없이 흐름만 볼 때는 dev 빌드에 `KASATERM_FAKE_UPDATE=<판>` 을 준다 — 켠 뒤 한 번 찾음이 서고(`KASATERM_FAKE_UPDATE_QUIET=1` 이면
+- 업데이터 없이 흐름만 볼 때는 dev 빌드에 `KASATERM_FAKE_UPDATE=<버전>` 을 준다 — 켠 뒤 한 번 찾음이 서고(`KASATERM_FAKE_UPDATE_QUIET=1` 이면
   안 세운다, `latest` 면 최신으로 답한다), 단추마다 받는 중(2초) → 준비됨 → 설치 중 → 바뀌었어요로 넘어간다. 가짜 피드도 리그 설정의
   자동 받기를 따른다(값이 없으면 켬이라 찾자마자 받는다 — 묻는 길을 보려면 리그 `settings.json` 에 `"automatic_update_on_quit": false`).
   `KASATERM_UPDATE_RIG_PRESS_MS` 는 위쪽 알림의 주 단추를, `KASATERM_UPDATE_ROW_PRESS="1500:check,4000:download,9000:idle"` 은 설정
-  「앱 일반」 새 판 줄의 그 단추(check·download·later·skip·cancel·relaunch·idle·stop·close)를 그린 자리 가운데로 누른다.
+  「앱 일반」 새 버전 줄의 그 단추(check·download·later·skip·cancel·relaunch·idle·stop·close)를 그린 자리 가운데로 누른다.
 - **저절로 다시 켜기 판정** — 검증 실행에서만 듣는 손잡이로 사람 화면을 안 건드리고 조건마다 본다: `KASATERM_SIGHT_PROBE=hidden|shown`(창이
   안 보임·보임), `KASATERM_LID_PROBE=<파일>`(내용 `closed` 덮개·`asleep` 화면 잠), `KASATERM_HANDS_OFF_PROBE=<초>`(이 맥을 안 만진 시간, 없으면 0). 일하는 창은
   `KASATERM_AUTOSEND="sleep 600"`, 학생은 이름이 `claude` 인 잠자는 바이너리를 `tell --raw` 로 띄우고 `KASATERM_PANE_ID` 로 `turn start`·

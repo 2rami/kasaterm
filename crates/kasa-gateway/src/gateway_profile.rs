@@ -24,7 +24,7 @@ struct Book {
 struct Entry {
     #[serde(default, skip_serializing_if = "String::is_empty")]
     nickname: String,
-    /// 올린 그림의 종류(`png`·`jpeg`·`webp`)와 판. 없으면 공급자 사진.
+    /// 올린 그림의 종류(`png`·`jpeg`·`webp`)와 버전. 없으면 공급자 사진.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     upload: Option<(String, String)>,
     /// 사람이 고른 공급자 사진. 없으면 Google, 그다음 GitHub.

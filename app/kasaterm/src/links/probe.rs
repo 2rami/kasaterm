@@ -81,7 +81,7 @@ impl App {
                 _ => None,
             }
         };
-        // 글 찾기는 화면을 훑어 느리다(디버그 판 수 초) — 한 번만.
+        // 글 찾기는 화면을 훑어 느리다(디버그 버전 수 초) — 한 번만.
         let (points, misses) = SPOTS.get_or_init(|| {
             let points = points
                 .iter()

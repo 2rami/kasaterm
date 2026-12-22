@@ -1,14 +1,14 @@
 name: Promote
 
-# 이미 나간 preview 판을 다시 굽지 않고 정식으로 올린다 — main 의 preview 피드가 가리키는 그 태그의 공증 dmg·MSI 와 EdDSA 항목을
-# 그대로 안정판 피드(기존 appcast·공개 경로 XML·서명 매니페스트)에 싣고, 공개 피드를 확인한 뒤 릴리스를 정식·Latest 로 바꾼다.
+# 이미 나간 preview 버전을 다시 굽지 않고 정식으로 올린다 — main 의 preview 피드가 가리키는 그 태그의 공증 dmg·MSI 와 EdDSA 항목을
+# 그대로 안정 버전 피드(기존 appcast·공개 경로 XML·서명 매니페스트)에 싣고, 공개 피드를 확인한 뒤 릴리스를 정식·Latest 로 바꾼다.
 # 산출물 해시·크기·EdDSA·태그 커밋 검사는 태그 실행의 게시와 같은 tools/release/feed_publish 다. 승격 표식이 생기기 전(~v0.2.335)의
-# preview 판이나, 승격 실행이 중간에 멈춘 판에 쓴다. 쓰는 것은 정식 게시다 — 주인이 정한 범위에서만 부른다.
+# preview 버전이나, 승격 실행이 중간에 멈춘 버전에 쓴다. 쓰는 것은 정식 게시다 — 주인이 정한 범위에서만 부른다.
 on:
   workflow_dispatch:
     inputs:
       tag:
-        description: '정식으로 올릴 preview 판 태그(vX.Y.Z)'
+        description: '정식으로 올릴 preview 버전 태그(vX.Y.Z)'
         required: true
 run-name: promote ${{ inputs.tag }}
 

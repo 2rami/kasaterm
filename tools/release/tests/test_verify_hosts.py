@@ -214,7 +214,7 @@ class PlaceTests(unittest.TestCase):
         self.hosts.run = lambda argv, **kw: Result(1, "") if argv[0].endswith("rustc") else run(argv, **kw)
         placed = self.place()
         self.assertEqual((placed["jobs"], placed["choice"]["host"]), (1, None))
-        self.assertEqual(placed["choice"]["fallback"], "controller 의 rust 판을 못 읽었다")
+        self.assertEqual(placed["choice"]["fallback"], "controller 의 rust 버전을 못 읽었다")
         self.assertEqual(self.hosts.started, [])
 
 

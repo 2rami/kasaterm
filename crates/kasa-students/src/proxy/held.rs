@@ -240,7 +240,7 @@ struct Relay {
 /// 앱을 두드린 결과.
 enum Reached {
     Answer(reqwest::Response),
-    /// 앱은 있는데 곁 기록을 받지 않는다(옛 판·열쇠 다름) — 기다리지 않고 앱 없이 간다.
+    /// 앱은 있는데 곁 기록을 받지 않는다(이전 버전·열쇠 다름) — 기다리지 않고 앱 없이 간다.
     Declined,
     Absent,
 }
@@ -421,7 +421,7 @@ async fn relay_call(
     out.body(Body::from_stream(stream)).unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
 }
 
-/// 띄운 중계. 판 갈아타기가 받는 소켓을 다음 판에 넘기고(`raw_fd`) 이쪽은 흐르던 응답만 마저 흘린 뒤 끝난다(`drain`).
+/// 띄운 중계. 버전 전환가 받는 소켓을 다음 버전에 넘기고(`raw_fd`) 이쪽은 흐르던 응답만 마저 흘린 뒤 끝난다(`drain`).
 pub struct RelayHandle {
     port: u16,
     #[cfg(unix)]
@@ -435,7 +435,7 @@ impl RelayHandle {
         self.port
     }
 
-    /// 받는 소켓 — 다음 판에 넘길 때 dup 해서 보낸다. 같은 포트가 이어져 칸 환경의 주소가 그대로 맞는다.
+    /// 받는 소켓 — 다음 버전에 넘길 때 dup 해서 보낸다. 같은 포트가 이어져 칸 환경의 주소가 그대로 맞는다.
     #[cfg(unix)]
     pub fn raw_fd(&self) -> std::os::fd::RawFd {
         self.raw_fd
@@ -450,7 +450,7 @@ impl RelayHandle {
     }
 }
 
-/// 받는 소켓(루프백)에서 칸 요청을 받아 상류로 보낸다. 다음 판에서 넘겨받은 소켓이면 같은 포트다.
+/// 받는 소켓(루프백)에서 칸 요청을 받아 상류로 보낸다. 다음 버전에서 넘겨받은 소켓이면 같은 포트다.
 pub fn spawn_relay(listener: std::net::TcpListener, link: Link) -> std::io::Result<RelayHandle> {
     spawn_relay_with(listener, link, HOLD)
 }

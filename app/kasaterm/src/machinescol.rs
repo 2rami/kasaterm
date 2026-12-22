@@ -122,7 +122,7 @@ fn row_tab_of(p: &serde_json::Value) -> Option<String> {
 
 /// Room identity comes from the source device, including for an existing mirror.
 /// 이름은 원본 기기가 준 방 이름(`room_label`)이 먼저다 — pane 마다 폴더 꼬리로 지으면
-/// 한 방의 탭들이 폴더가 달라 방 셋으로 갈라진다(2026-09-16 지적). 옛 판 기기는 그 필드가
+/// 한 방의 탭들이 폴더가 달라 방 셋으로 갈라진다(2026-09-16 지적). 이전 버전 기기는 그 필드가
 /// 없어 폴더 꼬리로 남되, 묶는 것은 `window` 번호가 한다.
 pub(crate) fn remote_room(p: &serde_json::Value) -> String {
     let window = p.get("window").and_then(|v| v.as_u64());
@@ -480,7 +480,7 @@ impl App {
                 rect: facts.as_ref().and_then(|(_, p)| row_rect(p)),
                 window: facts.as_ref().and_then(|(_, p)| p.get("window").and_then(|v| v.as_u64())),
                 tab_of: facts.as_ref().and_then(|(_, p)| row_tab_of(p)),
-                // 칸이 없는 옛 판 기계는 판정 이유로 가른다 — 거울 판정과 같은 창구
+                // 칸이 없는 이전 버전 기계는 판정 이유로 가른다 — 거울 판정과 같은 창구
                 // (`wait_kind_of_row`)를 써야 목록과 헤더가 같은 답을 낸다.
                 error: remote_str("error").or_else(|| self
                     .pane_activity
@@ -811,7 +811,7 @@ impl App {
                     anyhow::anyhow!("기계 {label} 를 명부에서 못 찾았다 — machines.json 확인")
                 })?;
                 // cwd 는 명부 roots 로 매핑 — 규칙이 없으면 막고 이유를 말한다
-                // (HTTP 판 pane_migrate_handler 와 같은 정책).
+                // (HTTP 버전 pane_migrate_handler 와 같은 정책).
                 let local = self
                     .pty
                     .get(&pane)

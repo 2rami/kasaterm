@@ -68,7 +68,7 @@ class HubSnapshot {
     'seen_at': {for (final e in seenAt.entries) e.key: e.value.toUtc().toIso8601String()},
   };
 
-  /// 모르는 판·깨진 파일은 없는 것으로 — 지난 화면은 꾸밈이라 앱을 막지 않는다.
+  /// 모르는 버전·깨진 파일은 없는 것으로 — 지난 화면은 꾸밈이라 앱을 막지 않는다.
   static HubSnapshot? fromJson(Object? json) {
     if (json is! Map || json['version'] != version) return null;
     List<Pane> panes(Object? list) => [

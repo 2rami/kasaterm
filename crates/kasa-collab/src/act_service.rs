@@ -352,7 +352,7 @@ mod tests {
         server.abort();
     }
 
-    /// 그 base 에 다른 기기가 앉아 있으면 보내지 않는다. 옛 판(404)은 「옛 판」으로 말한다.
+    /// 그 base 에 다른 기기가 앉아 있으면 보내지 않는다. 이전 버전(404)은 「이전 버전」으로 말한다.
     #[tokio::test]
     async fn remote_act_refuses_wrong_machine_and_names_old_versions() {
         let (base, seen, server) = fake("someone-else", 200).await;

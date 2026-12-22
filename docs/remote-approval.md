@@ -22,7 +22,7 @@
 | 창구 | 누가 | 하는 일 |
 |---|---|---|
 | `POST /relay/approvals` | 데스크톱 기기만 | 요청 열기 `{student, pane, cwd, tool, input, truncated?, ttl?}`. 관문이 한 번 더 가려 칸으로 펴고, 기기 이름은 **자기 기록**에서 붙인다 |
-| `GET /relay/approvals?since=&wait=` | 계정 기기 | 열린 요청 + 닫힌 지 2분 안 된 것. `since` 가 지금 판과 같으면 바뀔 때까지 최대 25초 붙든다 |
+| `GET /relay/approvals?since=&wait=` | 계정 기기 | 열린 요청 + 닫힌 지 2분 안 된 것. `since` 가 지금 버전과 같으면 바뀔 때까지 최대 25초 붙든다 |
 | `GET /relay/approvals/{id}?wait=` | 계정 기기 | 한 건. 닫히거나 만료될 때까지 붙든다(요청한 기기의 다리가 쓴다) |
 | `POST /relay/approvals/{id}/decide` | 계정 기기 + `x-kasa-approver` | `{decision: allow\|deny, digest}`. 첫 결정 하나만 받는다 |
 | `POST /relay/approvals/{id}/cancel` | 요청한 기기만 | `{reason: local\|gone\|timeout}` — 자리에서 답했거나 칸이 사라졌을 때 |
@@ -63,7 +63,7 @@
 
 - **폰**: 관문이 계정 폰들에 APNs 로 직접 보낸다(열쇠는 관문 기계의 `~/.config/kasaterm/apns/key.json` 또는
   `KASATERM_APNS_KEY_ID`·`_TEAM_ID`·`_KEY_PATH`). 알림 `apns-collapse-id` 는 요청 id — 다른 곳에서 닫히면 같은 자리를 소리·배너
-  없이(`interruption-level: passive`) 「처리됨」으로 갈아 끼운다. 토큰 환경이 틀리면(개발 서명판·
+  없이(`interruption-level: passive`) 「처리됨」으로 갈아 끼운다. 토큰 환경이 틀리면(개발 서명 버전·
   시뮬레이터) 반대쪽에 한 번 더 보내고 맞는 쪽으로 고쳐 적는다. 앱이 앞에 있으면 시스템 배너 대신 앱의 위쪽 띠가 선다.
   알림을 누르면 승인 화면 — 기기·학생·도구, 폴더, 입력 칸 전부(고정폭, 고를 수 있음), 남은 시간, [거절]·[허락].
   그 학생의 대화 보기를 보고 있으면 띠 대신 대화 안 카드에서 바로 답한다([conversation-asks.md](conversation-asks.md)).

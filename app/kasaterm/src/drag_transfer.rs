@@ -106,12 +106,12 @@ struct Seen {
     harness: Option<String>,
     status: String,
     supported: bool,
-    /// 그 기기가 실어 준 칸 열쇠. 칸 번호가 다시 쓰여도 열쇠는 새로 난다. 옛 판은 없다.
+    /// 그 기기가 실어 준 칸 열쇠. 칸 번호가 다시 쓰여도 열쇠는 새로 난다. 이전 버전은 없다.
     surface_key: Option<String>,
     at: Instant,
 }
 
-/// 옛 판 구조체에도 컴파일되게 직렬화한 값에서 읽는다.
+/// 이전 버전 구조체에도 컴파일되게 직렬화한 값에서 읽는다.
 fn row_surface_key(row: &SessionRow) -> Option<String> {
     serde_json::to_value(row)
         .ok()?
@@ -263,7 +263,7 @@ fn request_from_pins(source: &Seen, arrival: &Arrival) -> anyhow::Result<Transfe
         anyhow::bail!("같은 기계 안에서는 방 이동을 이용해 주세요");
     }
     if !source.supported || !arrival.supported {
-        anyhow::bail!("두 기계 모두 도착 방 선택을 지원하는 새 판이 필요해요");
+        anyhow::bail!("두 기계 모두 도착 방 선택을 지원하는 새 버전이 필요해요");
     }
     movable(source)?;
     let destination_room = match &arrival.landing {
@@ -302,7 +302,7 @@ const SCREEN_UNKNOWN: &str =
     "끌기 시작한 칸을 목록에서 확인하지 못했어요. 목록을 새로 고친 뒤 다시 끌어 주세요";
 const SCREEN_CHANGED: &str =
     "끌기 시작한 뒤 그 자리에 다른 칸이 들어섰어요. 목록을 새로 고친 뒤 다시 끌어 주세요";
-const NEEDS_UPDATE: &str = "그 기기를 새 판으로 올려야 끌어서 이사할 수 있어요";
+const NEEDS_UPDATE: &str = "그 기기를 새 버전으로 올려야 끌어서 이사할 수 있어요";
 
 fn confirm_screen(seen: &Seen, screen: &str) -> Pin {
     match seen.surface_key.as_deref() {
@@ -1237,7 +1237,7 @@ impl App {
                 set_stage(ticket, "도착 기기 확인");
                 let _ = proxy.send_event(UserEvent::Redraw);
                 let arrival = destination.resolve(&backend)?;
-                anyhow::ensure!(snapshot.room_transfer_supported && arrival.supported, "두 기계 모두 도착 방 선택을 지원하는 새 판이 필요해요");
+                anyhow::ensure!(snapshot.room_transfer_supported && arrival.supported, "두 기계 모두 도착 방 선택을 지원하는 새 버전이 필요해요");
                 Ok(TransferRequest {
                     sessions,
                     destination_machine: arrival.machine_id,
@@ -1674,7 +1674,7 @@ mod tests {
         Pin::Awaiting { screen: screen.into() }
     }
 
-    /// 칸 열쇠를 실은 기기의 조회. 이 열쇠가 구조체에 생기기 전 판에서는 직렬화에서 빠진다.
+    /// 칸 열쇠를 실은 기기의 조회. 이 열쇠가 구조체에 생기기 전 버전에서는 직렬화에서 빠진다.
     fn keyed(machine: &str, key: &str) -> (MachineSnapshot, bool) {
         let mut value = serde_json::to_value(snapshot(machine, "room:source")).unwrap();
         value["sessions"][0]["surface_key"] = serde_json::json!(key);

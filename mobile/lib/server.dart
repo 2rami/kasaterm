@@ -22,7 +22,7 @@ class ServerException implements Exception {
   final String message;
   final String? code;
 
-  /// HTTP 응답 번호 — 닿기는 했을 때만. 404 는 「그 길이 없는 옛 판」이라 부르는 쪽이 가른다.
+  /// HTTP 응답 번호 — 닿기는 했을 때만. 404 는 「그 길이 없는 이전 버전」이라 부르는 쪽이 가른다.
   final int? status;
 
   @override
@@ -458,8 +458,8 @@ class WindowLayout {
   }
 }
 
-/// 맥 한 대의 비밀 승인 연결 — 믿는 폰 열쇠의 지문. 키체인 판 맥은 `source: keychain` 이고 맥에서 할 일이 없다.
-/// 옛 맥(1Password)은 토큰·금고를 준다 — 그 맥은 키체인 판으로 올려야 쓸 수 있다.
+/// 맥 한 대의 비밀 승인 연결 — 믿는 폰 열쇠의 지문. 키체인 버전 맥은 `source: keychain` 이고 맥에서 할 일이 없다.
+/// 옛 맥(1Password)은 토큰·금고를 준다 — 그 맥은 키체인 버전으로 올려야 쓸 수 있다.
 class OpLink {
   const OpLink({required this.token, required this.vault, required this.trusted, this.keychain = false});
 
@@ -468,7 +468,7 @@ class OpLink {
   final List<String> trusted;
   final bool keychain;
 
-  /// 학생 요청을 이 폰이 허락할 수 있는 맥인가 — 키체인 판이거나, 토큰을 넣은 옛 판.
+  /// 학생 요청을 이 폰이 허락할 수 있는 맥인가 — 키체인 버전이거나, 토큰을 넣은 이전 버전.
   bool get ready => keychain || token;
 
   static OpLink? parse(Object? body) {
@@ -1162,7 +1162,7 @@ class Server {
   }
 
   /// 그 맥의 비밀 승인 연결 — 부르면 맥이 폰 열쇠 자동 믿기 규칙을 지금 돌리고 상태를 준다
-  /// (docs/secret-faceid-approval.md). 옛 판은 이 동작을 몰라 null.
+  /// (docs/secret-faceid-approval.md). 이전 버전은 이 동작을 몰라 null.
   Future<OpLink?> opLink({String? machine}) async {
     final http.Response res;
     try {
@@ -1198,7 +1198,7 @@ class Server {
     try {
       return ClaudeDeviceAccounts.parse(raw);
     } on FormatException {
-      throw const ServerException('이 기기의 KASA를 새 판으로 업데이트해 주세요.', status: 404);
+      throw const ServerException('이 기기의 KASA를 새 버전으로 업데이트해 주세요.', status: 404);
     }
   }
 
@@ -1236,7 +1236,7 @@ class Server {
     if (isClosed) throw const ServerException('연결이 바뀌었어요. 계정 목록을 다시 열어 주세요.');
     if (response.statusCode != 200) {
       throw ServerException(switch (response.statusCode) {
-        400 || 404 || 405 => '이 기기의 KASA를 새 판으로 업데이트해 주세요.',
+        400 || 404 || 405 => '이 기기의 KASA를 새 버전으로 업데이트해 주세요.',
         401 || 403 => '접근할 수 없어요. KASA 계정과 기기 연결을 확인해 주세요.',
         _ => '기기에 닿지 못했어요. 연결을 확인하고 다시 시도해 주세요.',
       }, status: response.statusCode);
@@ -1274,7 +1274,7 @@ class Server {
           final v = await _getJson('settings/values', timeout: const Duration(seconds: 10));
           if (v is Map) appearance = v['appearance'];
         } on ServerException {
-          // 옛 판·끊김 — 이름 규칙으로 간다.
+          // 이전 버전·끊김 — 이름 규칙으로 간다.
         }
       }(),
       () async {
@@ -1297,7 +1297,7 @@ class Server {
     return MachineLooks.parse(appearance: appearance, deviceIcons: icons, deviceNames: names, rootId: rootId);
   }
 
-  /// 기준 기기의 id(`/version` 의 `machine_id`). 옛 판·끊김이면 null.
+  /// 기준 기기의 id(`/version` 의 `machine_id`). 이전 버전·끊김이면 null.
   Future<String?> machineId() async {
     try {
       final v = await _getJson('version', timeout: const Duration(seconds: 10));
@@ -1349,7 +1349,7 @@ class Server {
     ];
   }
 
-  /// 방마다의 pane 배치. 서버가 못 주면(옛 버전) 빈 목록 — 허브는 목록만 그린다.
+  /// 방마다의 pane 배치. 서버가 못 주면(이전 버전) 빈 목록 — 허브는 목록만 그린다.
   Future<List<WindowLayout>> windows({String? machine}) async {
     final j = await _getJson('windows', machine: machine);
     final list = j is Map ? j['windows'] : null;
@@ -1376,7 +1376,7 @@ class Server {
     );
     final epoch = j is Map ? j['epoch'] : null;
     if (epoch is! num) {
-      throw const ServerException('변경 알림을 모르는 판', status: 404);
+      throw const ServerException('변경 알림을 모르는 버전', status: 404);
     }
     return Changes(
       epoch: epoch.toInt(),
@@ -1862,7 +1862,7 @@ class Server {
       throw const ServerException('파일 전송을 확인하지 못했어요. 다시 시도해 주세요.');
     }
     if (res.statusCode == 404 || res.statusCode == 405) {
-      throw const ServerException('컴퓨터 카사텀을 업데이트해 주세요 — 지금 판은 파일을 받지 못해요.');
+      throw const ServerException('컴퓨터 카사텀을 업데이트해 주세요 — 지금 버전은 파일을 받지 못해요.');
     }
     Object? result;
     try {
@@ -1875,10 +1875,10 @@ class Server {
     return path;
   }
 
-  /// 관문에 올라온 Ad Hoc 판. 관문은 관리자 계정에게만 준다 — 옛 주소 연결·다른 계정·옛 관문·끊김이면 null.
+  /// 관문에 올라온 Ad Hoc 버전. 관문은 관리자 계정에게만 준다 — 옛 주소 연결·다른 계정·옛 관문·끊김이면 null.
   Future<AppRelease?> latestRelease() async => (await watchRelease())?.release;
 
-  /// [have] 를 주면 관문이 그 빌드와 다른 판이 올라올 때까지 최대 [hold] 붙들었다 올라오는 즉시 답한다.
+  /// [have] 를 주면 관문이 그 빌드와 다른 버전이 올라올 때까지 최대 [hold] 붙들었다 올라오는 즉시 답한다.
   /// 묻지 못했으면(옛 주소 연결·다른 계정·끊김) null.
   Future<ReleaseWatch?> watchRelease({String? have, Duration hold = const Duration(seconds: 40)}) async {
     final a = account;
@@ -2033,7 +2033,7 @@ class Server {
   Uri characterFace(String slug, String themeId) =>
       uri('character-face', query: {'slug': slug, if (themeId.isNotEmpty) 'theme': themeId});
 
-  /// 그 기기의 디스크 지키기 상태(`/term/disk`). 그 길이 없는 옛 판이면 null.
+  /// 그 기기의 디스크 지키기 상태(`/term/disk`). 그 길이 없는 이전 버전이면 null.
   Future<DiskStatus?> disk({String? machine}) async {
     try {
       final j = await _getJson('term/disk', machine: machine);

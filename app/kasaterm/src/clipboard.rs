@@ -26,7 +26,7 @@ use std::sync::{Mutex, OnceLock};
 /// 붙여넣기보다 오래 걸린다.
 pub(crate) const CAP: usize = 20;
 
-/// 한 칸이 삼킬 최대 글자. 화면 한 판을 복사하면 수천 자가 오는데, 그걸 통째로 여러 벌
+/// 한 칸이 삼킬 최대 글자. 화면 한 장을 복사하면 수천 자가 오는데, 그걸 통째로 여러 벌
 /// 들고 있을 이유가 없다 — 목록은 **고르는 자리**지 보관함이 아니다. 자른 것은 다시
 /// 복사할 때도 잘린 채 나가므로, 자르는 길이를 넉넉히 둔다.
 const MAX_CHARS: usize = 4000;
@@ -72,8 +72,8 @@ fn already_seen(text: &str) -> bool {
     *last_seen().lock().unwrap() == text
 }
 
-/// 다른 기계가 방금 담은 것을 또 밀어 준 것인가. 고치기 전 판(0.2.1 이하)은 긴 글·줄바꿈
-/// 끝 글을 틱마다 새 복사로 읽어 계속 되민다 — 그 판이 한 대라도 남아 있으면 받는 쪽은
+/// 다른 기계가 방금 담은 것을 또 밀어 준 것인가. 고치기 전 버전(0.2.1 이하)은 긴 글·줄바꿈
+/// 끝 글을 틱마다 새 복사로 읽어 계속 되민다 — 그 버전이 한 대라도 남아 있으면 받는 쪽은
 /// 초당 몇 번씩 「○○에서 복사됨」 토스트를 띄웠다(2026-09-28). 같은 글이면 조용히 받는다.
 pub(crate) fn is_repeat_push(text: &str) -> bool {
     already_seen(text)
@@ -289,7 +289,7 @@ pub(crate) fn current_is_secret(text: &str) -> bool {
 
 /// 한 줄로 눕힌 미리보기 — 하단바 칩과 팝오버 줄이 함께 쓴다. 줄바꿈·연속 공백을
 /// 한 칸으로 접는다: 목록은 내용을 **알아보는** 자리지 읽는 자리가 아니고, 접지 않으면
-/// 화면 한 판을 복사한 칸이 목록을 통째로 밀어낸다.
+/// 화면 한 장을 복사한 칸이 목록을 통째로 밀어낸다.
 pub(crate) fn preview(text: &str, max: usize) -> String {
     let flat: String = text.split_whitespace().collect::<Vec<_>>().join(" ");
     if flat.chars().count() <= max {
@@ -387,7 +387,7 @@ mod tests {
         assert_eq!(h[0], format!("항목{}", CAP + 4), "최근 것이 앞");
     }
 
-    /// 미리보기는 줄바꿈을 눕히고 길면 자른다 — 화면 한 판을 복사한 칸이 목록을
+    /// 미리보기는 줄바꿈을 눕히고 길면 자른다 — 화면 한 장을 복사한 칸이 목록을
     /// 밀어내지 않게.
     #[test]
     fn preview_flattens_and_truncates() {
@@ -424,7 +424,7 @@ mod tests {
         assert!(!already_seen("끝에 줄바꿈"));
     }
 
-    /// 옛 판 기계가 같은 긴 글을 틱마다 되밀어도 두 번째부터는 되풀이로 읽힌다 — 받는
+    /// 이전 버전 기계가 같은 긴 글을 틱마다 되밀어도 두 번째부터는 되풀이로 읽힌다 — 받는
     /// 쪽이 그때마다 토스트를 띄우면 화면이 「복사됨」으로 도배된다.
     #[test]
     fn a_peer_pushing_the_same_text_again_is_a_repeat() {

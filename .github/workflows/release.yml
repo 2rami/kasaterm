@@ -13,11 +13,11 @@ name: Release
 #     platforms=macos 는 Windows 를 건드리지 않는 **부분 게시**(mac 피드만 갱신, Windows 피드는 그대로 — 성공으로 치지 않는다).
 #     platforms=windows 는 Windows 를 싣는 preview 태그의 **Windows 덤**이다 — MSI 를 굽고 Windows preview 피드만 낸다.
 #     preview 태그 실행은 mac 피드를 낸 뒤 이것을 스스로 부른다(windows-followup). Windows 굽기가 느리거나 실패해도 mac preview 와
-#     그 실행을 기다리는 controller 는 늦거나 막히지 않는다. 안정판 피드는 이 길로 못 바꾼다(tools/release/common.py).
+#     그 실행을 기다리는 controller 는 늦거나 막히지 않는다. 안정 버전 피드는 이 길로 못 바꾼다(tools/release/common.py).
 #
 # 정식 승격(2026-12-17~): 태그 manifest 에 promote 가 있으면(자동 줄의 preview 태그) 각 실행의 appcast job 이 검증한 같은 항목을
-# preview 와 안정판 피드에 한 커밋으로 싣고, 공개 피드까지 확인한 뒤 릴리스의 prerelease 를 떼고 Latest 로 올린다. 그 전까지
-# 릴리스는 prerelease 다 — 검사·공증 확인·CI 검증·해시가 하나라도 실패하면 정식도 안 나간다. 이미 나간 preview 판은 promote.yml.
+# preview 와 안정 버전 피드에 한 커밋으로 싣고, 공개 피드까지 확인한 뒤 릴리스의 prerelease 를 떼고 Latest 로 올린다. 그 전까지
+# 릴리스는 prerelease 다 — 검사·공증 확인·CI 검증·해시가 하나라도 실패하면 정식도 안 나간다. 이미 나간 preview 버전은 promote.yml.
 #
 # git LFS 정본은 미니다(.lfsconfig → tools/release/mini_lfs.py) — GitHub LFS 는 안 쓴다(예산 초과로 2026-09-27 CI 굽기,
 # 09-29 controller 가 섰다). 체크아웃은 모두 lfs: false 이고, 실물 그림이 필요한 굽기(Windows 굽기와 CI 가 mac 을 굽는 길)만
@@ -29,7 +29,7 @@ name: Release
 #
 # mac dmg 를 어디서 만드나(MAC_ARTIFACT):
 #   local — 조종 기기(미니)가 Developer ID·hardened runtime 으로 서명하고 애플 공증·staple 까지 한 dmg 를 태그 뒤 릴리스에
-#           올린다(tools/release fastpatch). 이 job 은 굽지 않고 그 dmg 를 기다렸다가 팀·공증·판 번호를 검증만 한다.
+#           올린다(tools/release fastpatch). 이 job 은 굽지 않고 그 dmg 를 기다렸다가 팀·공증·버전 번호를 검증만 한다.
 #           Developer ID 키는 미니 밖으로 안 나간다. 검증을 못 넘으면 job 이 실패해 appcast 가 안 나간다.
 #   ci    — 예전 길: CI 가 kasaterm-ci 자체 서명으로 굽는다(공증 없음 — Developer ID 설치본에는 자동 배포하지 않는다).
 env:
@@ -125,7 +125,7 @@ jobs:
           # 자체 러너는 target 을 다음 굽기로 이어 쓴다 — 지우면 매번 처음부터 굽는다.
           clean: ${{ vars.WINDOWS_RUNNER == '' }}
 
-      # 자체 러너엔 지난 판 dist 가 남는다 — 아래 「Locate」가 옛 MSI 를 집지 않게 비운다.
+      # 자체 러너엔 지난 버전 dist 가 남는다 — 아래 「Locate」가 옛 MSI 를 집지 않게 비운다.
       - name: Clear previous packages
         if: vars.WINDOWS_RUNNER != ''
         shell: pwsh
@@ -203,7 +203,7 @@ jobs:
 
       # preview Windows 덤 → mac 실행이 이미 만든 prerelease 에만 붙인다. 만들지도, 채널을 바꾸지도, 이미 있는 파일을 덮지도
       # 않는다 — 다시 돌린 실행이 새로 구운 MSI 로 갈아 끼우면 이미 게시한 피드의 서명이 그 파일과 어긋난다.
-      # 승격 판은 mac 실행이 피드를 낸 뒤 이미 정식으로 바꿨을 수 있다.
+      # 승격 버전은 mac 실행이 피드를 낸 뒤 이미 정식으로 바꿨을 수 있다.
       - name: Attach Windows packages to preview release
         if: env.RELEASE_TAG != '' && needs.resolve.outputs.channel == 'preview'
         shell: pwsh
@@ -331,7 +331,7 @@ jobs:
           echo "DMG_NAME=$(basename "$DMG")" >> "$GITHUB_ENV"
 
       # 미니가 올린 dmg 를 기다렸다가 검증한다 — 해시는 릴리스 기록과 받은 파일로, 신원은 codesign·spctl·stapler 로.
-      # 팀이 다르거나 공증이 없거나 판 번호가 태그와 다르면 실패 → appcast job 이 안 돈다.
+      # 팀이 다르거나 공증이 없거나 버전 번호가 태그와 다르면 실패 → appcast job 이 안 돈다.
       - name: Verify locally signed DMG
         id: verify_local
         if: env.MAC_ARTIFACT == 'local' && env.RELEASE_TAG != ''
@@ -367,7 +367,7 @@ jobs:
           spctl -a -t execute -vv "$APP" 2>&1 | grep -q "source=Notarized Developer ID" || { echo "::error::앱이 공증되지 않았다"; exit 1; }
           PLIST_VER="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Contents/Info.plist")"
           hdiutil detach "$MNT" >/dev/null
-          [[ "v$PLIST_VER" == "$VERSION" ]] || { echo "::error::dmg 안 앱 판($PLIST_VER)이 태그($VERSION)와 다르다"; exit 1; }
+          [[ "v$PLIST_VER" == "$VERSION" ]] || { echo "::error::dmg 안 앱 버전($PLIST_VER)이 태그($VERSION)와 다르다"; exit 1; }
           echo "verified $DMG_NAME — $GOT · 팀 $MAC_TEAM · 공증·staple"
           echo "sha256=${GOT#sha256:}" >> "$GITHUB_OUTPUT"
 
@@ -384,10 +384,10 @@ jobs:
           fi
           if ACTUAL_PRERELEASE="$(gh release view "$VERSION" --json isPrerelease -q .isPrerelease 2>/dev/null)"; then
             [[ "$ACTUAL_PRERELEASE" == "$RELEASE_PRERELEASE" || "$RELEASE_PROMOTE" == "true" ]] || { echo "::error::기존 릴리스 채널을 바꾸지 않는다"; exit 1; }
-            # 이미 정식으로 올린 승격 판을 다시 돌린 실행이 prerelease 로 되돌리지 않는다.
+            # 이미 정식으로 올린 승격 버전을 다시 돌린 실행이 prerelease 로 되돌리지 않는다.
             [[ "$ACTUAL_PRERELEASE" == "false" ]] && RELEASE_FLAGS=()
           fi
-          # docs/release-notes/<태그>.md 가 있으면 그 판의 변경사항을 맨 앞에 싣는다.
+          # docs/release-notes/<태그>.md 가 있으면 그 버전의 변경사항을 맨 앞에 싣는다.
           # 없으면 아래 설치 안내만 — 태그마다 워크플로를 고칠 필요가 없다.
           HIGHLIGHTS=""
           if [[ -f "docs/release-notes/$VERSION.md" ]]; then
@@ -435,7 +435,7 @@ jobs:
           path: ${{ env.DMG }}
 
   # msi + dmg 가 모두 릴리스에 올라온 뒤 appcast 2종을 서명·생성해 docs/ 로 커밋.
-  # 설치된 앱들의 Sparkle(mac)·자체 업데이터(win)가 이 Pages 피드를 보고 새 판 카드를 세운다.
+  # 설치된 앱들의 Sparkle(mac)·자체 업데이터(win)가 이 Pages 피드를 보고 새 버전 카드를 세운다.
   # mac 만 마무리(platforms=macos)면 build-msi 가 건너뛰어지므로 always() 로 들어와 결과를 직접 본다 — dmg 검증이 성공했고,
   # Windows 는 성공했거나(both) 일부러 건너뛴 경우(macos)에만 돈다. 실패·취소된 job 위로는 절대 안 돈다.
   # preview Windows 덤(platforms=windows)은 거꾸로 dmg 를 건너뛰고 MSI 와 Windows preview 피드만 다룬다.
@@ -491,7 +491,7 @@ jobs:
           [[ "$(git rev-parse 'FETCH_HEAD^{commit}')" == "$RELEASE_COMMIT" ]] || { echo "::error::검증 뒤 태그 커밋이 바뀌었다"; exit 1; }
           ACTUAL_PRERELEASE="$(gh release view "$VERSION" --json isPrerelease -q .isPrerelease)"
           [[ "$ACTUAL_PRERELEASE" == "$RELEASE_PRERELEASE" || "$RELEASE_PROMOTE" == "true" ]] || { echo "::error::릴리스 채널이 다르다"; exit 1; }
-          # 안정판은 두 피드를 함께 낸다. preview 는 한 실행이 한 플랫폼만 — 어느 피드에 쓸지는 feed_publish 가 채널로 정한다.
+          # 안정 버전은 두 피드를 함께 낸다. preview 는 한 실행이 한 플랫폼만 — 어느 피드에 쓸지는 feed_publish 가 채널로 정한다.
           if [[ "$RELEASE_CHANNEL" == "stable" && "$PLATFORMS" == "windows" ]] || [[ "$RELEASE_CHANNEL" == "preview" && "$PLATFORMS" == "both" ]]; then
             echo "::error::채널($RELEASE_CHANNEL)과 플랫폼($PLATFORMS) 묶음이 다르다"; exit 1
           fi
@@ -569,7 +569,7 @@ jobs:
           if [[ "$PLATFORMS" != "macos" ]]; then
             FEED_ARGS+=(--windows "$ASSETS/appcast-win.xml" --msi "$ASSETS/kasaterm-$VERSION-windows-x86_64.msi" --msi-sha256 "$MSI_SHA")
           fi
-          # 승격 판은 같은 항목을 안정판 피드에도 싣고, 공개 피드 확인 뒤 릴리스를 정식·Latest 로 바꾼다.
+          # 승격 버전은 같은 항목을 안정 버전 피드에도 싣고, 공개 피드 확인 뒤 릴리스를 정식·Latest 로 바꾼다.
           if [[ "$RELEASE_PROMOTE" == "true" ]]; then
             FEED_ARGS+=(--promote)
           fi

@@ -61,7 +61,7 @@ pub struct AgentSpec {
     ///
     /// 이게 왜 필요한지는 실측이 말해 준다(2026-08-21, 이 컴퓨터에서 직접 띄움):
     /// gemini 는 셸의 자식도 손자도 comm 이 `node` 고, hermes 는 `Python` 이며,
-    /// cursor-agent 는 `…/cursor-agent/versions/<판>/node` 라 파일명만 떼면 역시
+    /// cursor-agent 는 `…/cursor-agent/versions/<버전>/node` 라 파일명만 떼면 역시
     /// `node` 다. 이름만 보는 판정으로는 **셋 다 영영 안 잡힌다** — 표를 옮겨
     /// 놓고도 학생이 안 서는 조용한 실패라 알아채기 어렵다.
     pub argv_hints: &'static [&'static str],
@@ -192,7 +192,7 @@ pub fn agent_for_shell(table: &[(u32, u32, String)], shell_pid: u32) -> Option<A
     agent_pid_for_shell(table, shell_pid).map(|(kind, _)| kind)
 }
 
-/// `agent_for_shell` 의 pid 동반판. 계정 실측(그 프로세스의 env 를 `ps` 로 읽어
+/// `agent_for_shell` 의 pid 동반 버전. 계정 실측(그 프로세스의 env 를 `ps` 로 읽어
 /// 어느 자격증명 저장소로 떠 있는지 보는 것)이 이 pid 를 집는다 — 종류만 알아서는
 /// "어느 계정인가"에 답할 수 없다.
 pub fn agent_pid_for_shell(
@@ -645,7 +645,7 @@ impl AgentsViewCache {
     }
 }
 
-/// 판정 본체의 종류-만 어댑터 — 이제 prod 는 pid 동반판을 쓰고, 트리 판정
+/// 판정 본체의 종류-만 어댑터 — 이제 prod 는 pid 동반 버전을 쓰고, 트리 판정
 /// 테스트들이 이 얇은 이름으로 남아 있다.
 #[cfg(test)]
 fn agent_in_table(table: &[(u32, u32, String)], shell_pid: u32) -> Option<AgentKind> {

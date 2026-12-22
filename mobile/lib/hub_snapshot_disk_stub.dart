@@ -5,5 +5,5 @@ abstract class HubSnapshotDisk {
   Future<void> delete(String key);
 }
 
-/// 파일이 없는 판(웹)은 앱이 사는 동안만 기억한다.
+/// 파일이 없는 버전(웹)은 앱이 사는 동안만 기억한다.
 HubSnapshotDisk? openHubSnapshotDisk() => null;

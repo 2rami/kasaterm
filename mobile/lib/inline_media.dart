@@ -20,7 +20,7 @@ import 'glyphs.dart';
 const inlineMediaChunk = 512 * 1024;
 const inlineMediaMaxSize = 1024 * 1024 * 1024;
 
-/// PC 등록부의 `kind` 는 열린 낱말이다 — 이 판이 모르는 종류(새 판이 들인 것)는 [file] 로 받아 이름·크기만 보인다.
+/// PC 등록부의 `kind` 는 열린 낱말이다 — 이 버전이 모르는 종류(새 버전이 들인 것)는 [file] 로 받아 이름·크기만 보인다.
 enum InlineMediaKind { audio, video, pdf, web, file }
 
 /// `GET term/inline-media?id=` 의 답 — PC 가 등록한 소리·영상 하나.
@@ -232,7 +232,7 @@ String inlineMediaKey(Server server, String? machine, String id) => sha256
     .substring(0, 32);
 
 /// 다 받아 대조까지 끝난 파일과 카드 정보를 두는 곳(`inline_media_store_io.dart`). 새 파일은 더 받아 두지 않고
-/// 전 판이 받아 둔 완성본만 다시 쓴다.
+/// 이전 버전이 받아 둔 완성본만 다시 쓴다.
 abstract interface class MediaStore {
   /// 다 받아 대조까지 끝난 파일 경로, 없으면 null.
   Future<String?> finished(InlineMedia m);
@@ -431,7 +431,7 @@ class _InlineMediaCardState extends State<InlineMediaCard> {
     }
     if (media.kind == InlineMediaKind.file) {
       ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-        const SnackBar(content: Text('이 앱 판에서는 열 수 없는 종류예요. 앱을 업데이트해 주세요')),
+        const SnackBar(content: Text('이 앱 버전에서는 열 수 없는 종류예요. 앱을 업데이트해 주세요')),
       );
       return;
     }

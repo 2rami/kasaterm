@@ -7,6 +7,7 @@
 - Rust 수정은 `docs/code-map.md`의 해당 모듈을 먼저 찾는다. `main.rs`에는 타입·자유 함수·진입점·시험을 두고 App 메서드는 기능별 모듈로 둔다. 의존성 변경은 `docs/workspace.md`의 경계를 따른다. 코드 규칙은 `docs/rust-style.md`다.
 - 화면 수정은 `docs/design.md`의 공통 배치 계약과 해당 화면 절을 읽는다. 공통 토큰·부품을 사용하고 그리기·레이아웃·클릭 영역을 함께 맞춘다. 새 기준은 문서와 코드에 함께 반영한다. 전면 개편 요청은 기존 값을 재검토할 수 있다.
 - 시안도 PC는 Rust/wgpu, 폰은 Flutter 실제 화면으로 만든다. HTML 대체 시안은 만들지 않는다. 레이아웃·가독성은 px로 확인한다.
+- 화면 문구·CLI 출력·주석·문서에서 버전을 「판」이라 쓰지 않는다(새 판 → 새 버전, 옛 판 → 이전 버전). `python3 scripts/check-wording.py`가 찾는다.
 - 남의 미완성 변경을 포함하지 않는다. 공유 트리의 브랜치 전환·강제 푸시·이력 재작성은 임의로 하지 않고, 필요하면 격리 worktree를 쓴다.
 - 격리 빌드의 target 은 `~/Library/Caches/kasaterm-builds/<일>/` 이나 `/private/tmp/kt-*` 에 둔다. 앱의 디스크 지키기가 이 자리와 `scripts/build-app.sh` 로 구운 레포의 cargo target·flutter 빌드 결과·Xcode DerivedData 를 정기(한 시간)·문턱 아래(10분)·빌드 직후에 정리한다 — 30분 넘게 안 바뀌고 어느 프로세스도 그 산출물·작업 공간을 쓰지 않는 것만. 규칙·설정·기록은 `docs/disk-guard.md`, 손으로는 `kasaterm-cli disk prune --dry-run` 으로 먼저 본다.
 
@@ -21,5 +22,5 @@
 
 - 커밋에 실제 작성 모델 공동저자를 유지하고 `Co-Authored-By: NachoNekoBot <322779791+NachoNekoBot@users.noreply.github.com>`를 추가한다. 공개 주석·문서·커밋에 개인 호칭·페르소나를 넣지 않는다.
 - 앱 동작 변경은 검사 → 정확한 커밋의 main 푸시 → `python3 -m tools.release.auto enqueue <40자리 SHA>` → 게시 확인까지다. 실행 전 `docs/automatic-preview-updates.md`의 발행 절을 읽는다. 등록·로컬 빌드·피드 게시·기기 설치를 구분한다. stable 공개는 별도 승인이다.
-- `mobile/` 변경은 main 푸시 뒤 깨끗한 worktree에서 `mobile/tool/adhoc.sh`로 올린다. `docs/ios-adhoc-install.md`의 배포 절을 읽고 판 번호·설치 링크를 보고한다. TestFlight는 쓰지 않는다.
+- `mobile/` 변경은 main 푸시 뒤 깨끗한 worktree에서 `mobile/tool/adhoc.sh`로 올린다. `docs/ios-adhoc-install.md`의 배포 절을 읽고 버전 번호·설치 링크를 보고한다. TestFlight는 쓰지 않는다.
 - 문서만 바뀌면 앱 배포를 등록하지 않는다. 빌드·검사·공증·CI·피드가 막히면 정확한 단계와 원인을 알린다. 사용자 앱을 임의로 종료·재시작하지 않는다.

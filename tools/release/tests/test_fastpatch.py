@@ -271,7 +271,7 @@ class Fixture(unittest.TestCase):
                 continue
             if name in drop:
                 continue
-            # keep: 조종 기기가 이미 올린 산출물(로컬 mac 판) — CI 는 그것을 굽지 않고 그대로 싣는다.
+            # keep: 조종 기기가 이미 올린 산출물(로컬 mac 버전) — CI 는 그것을 굽지 않고 그대로 싣는다.
             data = self.asset_bytes[name] if name in keep else f"{name} 몸통".encode()
             self.asset_bytes[name] = data
             self.assets[name] = {"name": name, "size": len(data), "digest": sha256_bytes(data)}
@@ -411,15 +411,15 @@ class PlanTests(Fixture):
 
     def test_devices_are_compared_by_version_and_sha(self):
         old = sh(self.work, "git", "rev-parse", "v0.2.0")[:8]
-        rows = [self.device("같은 번호 다른 판", "0.2.0", old), self.device("미커밋 판", "0.2.0", old + "+"),
-                self.device("원격에 없는 판", "0.2.0", "84190e33"), self.device("더 새 판", "0.3.0", "abcdef12"),
+        rows = [self.device("같은 번호 다른 버전", "0.2.0", old), self.device("미커밋 버전", "0.2.0", old + "+"),
+                self.device("원격에 없는 버전", "0.2.0", "84190e33"), self.device("더 새 버전", "0.3.0", "abcdef12"),
                 self.device("id 없음", "0.2.0", old, machine_id="")]
         rows[4]["fake"].answer["machine_id"] = None
         plan = self.plan(rows + [{"label": "꺼진 기기", "base": "http://127.0.0.1:9"}])
         states = {d["label"]: d["state"] for d in plan["baseline"]}
-        self.assertEqual(states, {"같은 번호 다른 판": "update", "미커밋 판": "update", "원격에 없는 판": "hold",
-                                  "더 새 판": "newer", "id 없음": "unscoped", "꺼진 기기": "offline"})
-        self.assertEqual(plan["devices"], ["같은 번호 다른 판", "미커밋 판"])
+        self.assertEqual(states, {"같은 번호 다른 버전": "update", "미커밋 버전": "update", "원격에 없는 버전": "hold",
+                                  "더 새 버전": "newer", "id 없음": "unscoped", "꺼진 기기": "offline"})
+        self.assertEqual(plan["devices"], ["같은 번호 다른 버전", "미커밋 버전"])
         self.assertEqual(len(plan["approval_scope"]["devices"]), 2)
 
     def test_plan_id_is_bound_to_the_fixed_scope(self):
@@ -723,7 +723,7 @@ class LiveRunTests(Fixture):
             self.go(plan, "live", aid)
         self.ci_publish(plan)
         self.ci_actual = dict(SELF)
-        with self.assertRaisesRegex(Refused, "mac 판 서명 확인 — CI mac 판에 팀 서명 신원이 없다"):
+        with self.assertRaisesRegex(Refused, "mac 버전 서명 확인 — CI mac 버전에 팀 서명 신원이 없다"):
             self.go(plan, "live", aid)
 
     def test_feed_signature_must_verify_with_the_repo_key(self):
@@ -735,7 +735,7 @@ class LiveRunTests(Fixture):
             self.go(plan, "live", aid)
         self.ci_publish(plan)
         self.write_feeds("0.3.0")
-        with self.assertRaisesRegex(Refused, "더 새 판"):
+        with self.assertRaisesRegex(Refused, "더 새 버전"):
             self.go(plan, "live", aid)
 
 
@@ -951,7 +951,7 @@ class DevicePlanTests(Fixture):
         wait = fp.devices.plan_devices(plan, state, {"mac-1": self.facts("mac-1", refusals=("unsaved_editors",), **on)})
         self.assertEqual(wait[0]["status"], "deferred")
         self.assertEqual(fp.devices.plan_devices(plan, state, {"mac-1": self.facts("mac-1", refusals=("capability_missing",), **on)})[0]["status"],
-                         "ready", "재시작 창구 판은 업데이트를 막지 않는다")
+                         "ready", "재시작 창구 버전은 업데이트를 막지 않는다")
         unverified = fp.devices.plan_devices(plan, {"stages": {}}, {"mac-1": self.facts("mac-1", **on)})
         self.assertEqual([x["code"] for x in unverified[0]["reasons"]], ["artifacts_unverified"])
         signed = {**plan, "live_blocks": ["mac 서명: 자체 서명"]}
@@ -1174,7 +1174,7 @@ class RealRepoTests(unittest.TestCase):
         self.assertEqual((ci["authority"], ci["team"], ci["notarized"]), ("kasaterm-ci", None, False))
         win = (REPO / "app/kasaterm/src/win_sparkle.rs").read_text()
         self.assertIn(caps["macos"]["ed_public_key"], win)
-        # 앱은 채널 고르기를 걷고 안정판 피드만 읽는다(2026-12-17) — 자동 줄 판은 승격으로 거기에 실린다.
+        # 앱은 채널 고르기를 걷고 안정 버전 피드만 읽는다(2026-12-17) — 자동 줄 버전은 승격으로 거기에 실린다.
         self.assertEqual(caps["windows"]["channels"], ["stable"])
         self.assertEqual(caps["windows"]["updater"], "winsparkle")
         self.assertIs(caps["stable_promotion"], True)
@@ -1201,7 +1201,7 @@ class RealRepoTests(unittest.TestCase):
         self.assertTrue(win["url"].endswith(".msi") and win["length"] and win["signature"])
 
 
-# ── 로컬 mac 판(release.yml MAC_ARTIFACT=local) ────────────────────────────────────────────────────────────────
+# ── 로컬 mac 버전(release.yml MAC_ARTIFACT=local) ────────────────────────────────────────────────────────────────
 LOCAL_WORKFLOW = ("env:\n  MAC_ARTIFACT: local\n  MAC_TEAM: ABCDE12345\n"
                   "# Verify locally signed DMG · source=Notarized Developer ID · xcrun stapler validate · VERIFIED_SHA\n"
                   "          KASATERM_SIGN_ID: kasaterm-ci\n")
@@ -1383,7 +1383,7 @@ class LocalSigningPlanTests(LocalFixture):
         sh(self.work, "git", "push", "-q", "origin", "main")
         plan = self.plan()
         self.assertIsNone(plan["mac_artifact"])
-        self.assertIn("CI mac 판에 팀 서명 신원이 없다", " ".join(plan["live_blocks"]))
+        self.assertIn("CI mac 버전에 팀 서명 신원이 없다", " ".join(plan["live_blocks"]))
 
 
 class LocalSigningUnlockTests(LocalFixture):
@@ -1540,7 +1540,7 @@ class LocalSigningBuildTests(LocalFixture):
     def test_an_unsigned_piece_a_dirty_bake_or_a_debuggable_bundle_stops_the_build(self):
         for name, setup, word in (
             ("adhoc piece", lambda: setattr(self, "build_adhoc", ("Contents/MacOS/kasaterm-cli",)), "kasaterm-cli: Developer ID 가 아님"),
-            ("dirty", lambda: setattr(self, "build_dirty", True), "깨끗한 판이 아니다"),
+            ("dirty", lambda: setattr(self, "build_dirty", True), "깨끗한 버전이 아니다"),
             ("debuggable", lambda: setattr(self, "debuggable", True), "get-task-allow"),
         ):
             with self.subTest(name):
@@ -1810,7 +1810,7 @@ elif tool == "unlock-viewer":
 
 
 class LocalSigningRepoTests(unittest.TestCase):
-    """이 저장소의 실제 release.yml·build-app.sh 가 로컬 판 계약을 지키는가 — 글자로 본다(yaml 모듈 없이)."""
+    """이 저장소의 실제 release.yml·build-app.sh 가 로컬 버전 계약을 지키는가 — 글자로 본다(yaml 모듈 없이)."""
 
     def setUp(self):
         self.wf = (REPO / ".github/workflows/release.yml").read_text()
@@ -1880,7 +1880,7 @@ class LocalSigningRepoTests(unittest.TestCase):
         self.assertIn("if: needs.resolve.outputs.platforms == 'both'", msi)
         self.assertIn("needs.build-dmg.result == 'success'", app)
         self.assertIn("(needs.resolve.outputs.platforms == 'macos' && needs.build-msi.result == 'skipped')", app)
-        # Windows 피드는 both(안정판)와 windows(preview Windows 덤)일 때만, mac 피드는 windows 덤이 아닐 때만 짓는다.
+        # Windows 피드는 both(안정 버전)와 windows(preview Windows 덤)일 때만, mac 피드는 windows 덤이 아닐 때만 짓는다.
         both_start = app.index('if [[ "$PLATFORMS" != "macos" ]]; then')
         both = app[both_start:app.index('echo "directory=', both_start)]
         self.assertIn("appcast-win.xml", both)
@@ -1936,7 +1936,7 @@ class PreviewReleaseTests(LocalFixture):
         self.head = self.commit("preview feed support")
         sh(self.work, "git", "push", "-q", "origin", "main")
         self.preview_feed = self.tmp / "appcast-preview.xml"
-        # 빈 채널에서 시작한다 — 저장소의 실제 피드는 판이 나갈수록 항목이 생겨 기준 태그가 이 fixture 에 없게 된다.
+        # 빈 채널에서 시작한다 — 저장소의 실제 피드는 버전이 나갈수록 항목이 생겨 기준 태그가 이 fixture 에 없게 된다.
         self.preview_feed.write_text('<?xml version="1.0" encoding="utf-8"?>\n<rss xmlns:sparkle="http://www.andymatuschak.org/'
                                      'xml-namespaces/sparkle" version="2.0"><channel><title>kasaterm Preview (macOS)</title>'
                                      '</channel></rss>\n')
@@ -2130,7 +2130,7 @@ class PreviewReleaseTests(LocalFixture):
             self.assertNotIn(f"student_{round}", self.show(bump, "app/kasaterm/src/main.rs"))
             sh(self.work, "git", "pull", "-q", "--ff-only", "origin", "main")
             (self.work / "app/kasaterm/src/next.rs").write_text(f"// {round}\n")
-            self.commit("다음 판의 변경")
+            self.commit("다음 버전의 변경")
             sh(self.work, "git", "push", "-q", "origin", "main")
         self.assertEqual(self.remote_tags(), ["v0.2.0", "v0.2.1", "v0.2.2"])
 
@@ -2221,7 +2221,7 @@ class PreviewReleaseTests(LocalFixture):
 
     def test_preview_carries_windows_only_with_permission_and_an_app_that_knows_the_feed(self):
         self.assertEqual(self.preview_plan(preview_windows=True)["platforms"], ["macos"],
-                         "Windows preview 피드를 모르는 앱을 올리면 설치한 기기가 안정판 피드로 돌아간다")
+                         "Windows preview 피드를 모르는 앱을 올리면 설치한 기기가 안정 버전 피드로 돌아간다")
         self.windows_preview_app()
         self.assertEqual(self.preview_plan()["platforms"], ["macos"], "정책이 허가하지 않으면 싣지 않는다")
         plan = self.preview_plan(preview_windows=True)
@@ -2256,7 +2256,7 @@ class PreviewReleaseTests(LocalFixture):
                          {"tag": "done", "release": "done", "feed": "done"})
         self.assertEqual(set(state["stages"]["release"]["detail"]["assets"]), {"macos"})
         self.assertEqual(set(state["stages"]["feed"]["detail"]["hashes"]), {"macos"})
-        self.assertEqual((self.feed.read_bytes(), self.feed_win.read_bytes()), before, "안정판 피드는 그대로")
+        self.assertEqual((self.feed.read_bytes(), self.feed_win.read_bytes()), before, "안정 버전 피드는 그대로")
         manifest = json.loads(self.show(f"refs/tags/{plan['tag']}", common.CHANNEL_MANIFEST))
         self.assertEqual((manifest["channel"], manifest["platforms"]), ("preview", ["macos", "windows"]))
 
@@ -2328,9 +2328,9 @@ class ChannelFeedTests(unittest.TestCase):
                 with self.assertRaises(Refused):
                     common.stage_appcasts(repo, "v0.2.2", "preview", candidate)
             candidate.write_text(feed_xml("0.2.1", {**item, "url": item["url"].replace("0.2.2", "0.2.1")}))
-            with self.assertRaisesRegex(Refused, "이전 판"):
+            with self.assertRaisesRegex(Refused, "이전 버전"):
                 common.stage_appcasts(repo, "v0.2.1", "preview", candidate)
-            # preview 의 Windows 는 자기 피드에만 — 안정판 Windows 피드는 그대로다.
+            # preview 의 Windows 는 자기 피드에만 — 안정 버전 Windows 피드는 그대로다.
             candidate.write_text(feed_xml("0.2.2", item))
             msi = repo / "candidate-win.xml"
             msi.write_text(feed_xml("0.2.2", {**item, "url": item["url"].replace(".dmg", "-windows-x86_64.msi")}))

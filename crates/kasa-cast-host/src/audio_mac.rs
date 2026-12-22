@@ -228,7 +228,7 @@ impl kasa_cast::audio::Source for Source {
         let config = unsafe { SCStreamConfiguration::new() };
         let has_audio: bool = unsafe { msg_send![&*config, respondsToSelector: sel!(setCapturesAudio:)] };
         if !has_audio {
-            return Err("이 macOS 판(13 이전)은 화면 뜨기로 소리를 못 받는다".into());
+            return Err("이 macOS 버전(13 이전)은 화면 뜨기로 소리를 못 받는다".into());
         }
         unsafe {
             config.setWidth(2);

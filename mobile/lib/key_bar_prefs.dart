@@ -108,7 +108,7 @@ class KeyBarLayout {
   });
 
   /// 저장본을 읽는다. 모르는 이름은 버리고, 저장 뒤에 생긴 키는 기본 차례에서 바로 앞 키 뒤에 기본 숨김대로 넣는다 —
-  /// 새 판이 키를 더해도 사람이 고른 차례가 흐트러지지 않는다.
+  /// 새 버전이 키를 더해도 사람이 고른 차례가 흐트러지지 않는다.
   static KeyBarLayout decode(String? raw) {
     if (raw == null || raw.isEmpty) return standard;
     final Object? data;

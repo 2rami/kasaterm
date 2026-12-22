@@ -133,7 +133,7 @@ pub fn unregister(token: &str) {
     save_tokens(&list);
 }
 
-/// 폰이 말한 환경이 틀렸을 때(개발 서명 판이 「prod」라 한 것) 실제로 받아 준 쪽으로 고쳐 적는다.
+/// 폰이 말한 환경이 틀렸을 때(개발 서명 버전이 「prod」라 한 것) 실제로 받아 준 쪽으로 고쳐 적는다.
 fn set_env(token: &str, env: &str) {
     let mut list = tokens();
     if let Some(t) = list.iter_mut().find(|t| t.token == token) {
@@ -439,7 +439,7 @@ pub async fn relay_alert(base: &str, token: &str, alert: &Alert, face: Option<&f
             (400, _) if value["error"] == "bad_kind" && alert.kind == "waiting:blocked" && !plain_kind => plain_kind = true,
             (400 | 409, Some(_)) => {
                 if value["error"] == "bad_request" {
-                    eprintln!("[push] 관문이 옛 판이라 얼굴 없이 보냄(face 를 모름)");
+                    eprintln!("[push] 관문이 이전 버전이라 얼굴 없이 보냄(face 를 모름)");
                     face::pause();
                 }
                 face = None;
@@ -451,7 +451,7 @@ pub async fn relay_alert(base: &str, token: &str, alert: &Alert, face: Option<&f
             // 창구가 없는 옛 관문 — 알림마다 같은 말을 쌓지 않는다.
             (404, _) => {
                 if !OLD_GATEWAY.swap(true, std::sync::atomic::Ordering::Relaxed) {
-                    eprintln!("[push] 관문이 옛 판이라 계정 폰 알림을 못 올림(/relay/push/alert 없음)");
+                    eprintln!("[push] 관문이 이전 버전이라 계정 폰 알림을 못 올림(/relay/push/alert 없음)");
                 }
                 return 0;
             }
@@ -531,7 +531,7 @@ async fn send_local(alert: &Alert) -> usize {
             Ok(()) => sent += 1,
             Err((status, text)) if text.contains("BadDeviceToken") => {
                 // 토큰은 환경마다 다르다 — 폰이 말한 환경이 틀린 것일 수 있다(개발 서명
-                // 판은 release 로 구워도 샌드박스 토큰이다). 반대쪽에 한 번 더 쏴 보고,
+                // 버전은 release 로 구워도 샌드박스 토큰이다). 반대쪽에 한 번 더 쏴 보고,
                 // 받아 주면 그쪽으로 고쳐 적는다. 양쪽 다 거절해야 진짜 죽은 토큰이다.
                 let other = if t.env == "dev" { "prod" } else { "dev" };
                 match post_once(other, &t.token, &bearer, &payload, collapse).await {

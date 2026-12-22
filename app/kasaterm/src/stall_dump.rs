@@ -3,7 +3,7 @@
 //! 2026-11-13 Windows 에서 미러 칸 클릭 한 번에 앱이 10분 멈췄는데(`[stall] 605897ms (click)`),
 //! `[stall]` 줄은 멈춘 길이만 말하고 어디서 멈췄는지는 말하지 않아 코드만 읽어서는 못 가렸다.
 //! 덤프는 멈춘 **중에** 떠야 쓸모가 있어서 바퀴가 끝난 뒤에 재는 `turn_probe` 로는 못 한다.
-//! 풀이는 그 판의 PDB 로 한다(미니 `~/.local/state/kasaterm-preview/symbols/<태그>/`).
+//! 풀이는 그 버전의 PDB 로 한다(미니 `~/.local/state/kasaterm-preview/symbols/<태그>/`).
 
 pub(crate) fn turn_opened() {
     #[cfg(windows)]
@@ -24,7 +24,7 @@ mod imp {
 
     /// 창 끌기·크기 조절 같은 모달 루프도 바퀴를 늘리지만 사람이 10초씩 쥐는 일은 드물다.
     const STALL_DUMP: Duration = Duration::from_secs(10);
-    /// 덤프 하나가 수 MB 라 오래 멈추는 판이 디스크를 채우지 않게 최근 것만 남긴다.
+    /// 덤프 하나가 수 MB 라 오래 멈추는 버전이 디스크를 채우지 않게 최근 것만 남긴다.
     const KEPT: usize = 5;
 
     static EPOCH: OnceLock<Instant> = OnceLock::new();
@@ -109,7 +109,7 @@ mod imp {
         let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs();
         let path = dir.join(format!("stall-{secs}-pid{}-{}s.dmp", std::process::id(), held.as_secs()));
         let file = std::fs::File::create(&path)?;
-        // 기본 덤프에 스레드 스택이 든다. 스레드 정보·내린 모듈은 풀이 쪽이 스레드와 판을 가리는 데 쓴다.
+        // 기본 덤프에 스레드 스택이 든다. 스레드 정보·내린 모듈은 풀이 쪽이 스레드와 버전을 가리는 데 쓴다.
         let kind = MiniDumpWithThreadInfo | MiniDumpWithUnloadedModules;
         let ok = unsafe {
             MiniDumpWriteDump(

@@ -294,7 +294,7 @@ fn reg_set(key: &str, name: &str, value: &str) -> bool {
 }
 
 /// 알림센터가 그릴 이름·아이콘과 클릭을 받을 활성화기를 HKCU 에 적는다. 부팅마다 다시 적어 exe 를 옮긴
-/// 포터블 판도 제자리를 가리킨다.
+/// 포터블 버전도 제자리를 가리킨다.
 fn register_identity(id: &Identity) {
     let clsid = format!("{{{:?}}}", id.clsid);
     let key = format!(r"Software\Classes\AppUserModelId\{}", id.aumid);

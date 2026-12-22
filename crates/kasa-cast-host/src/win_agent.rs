@@ -139,7 +139,7 @@ fn image_of(pid: u32) -> Option<PathBuf> {
 }
 
 /// 파이프 건너편이 믿는 실행 파일인가 — 이 도우미와 같은 실행 파일(화면 서비스)이거나 같은 설치의 앱
-/// (`bin\screen\<판>\kasaterm-screen.exe` 옆 `bin\kasaterm.exe`). 설치판은 관리자만 쓰는 Program Files 에 있다.
+/// (`bin\screen\<버전>\kasaterm-screen.exe` 옆 `bin\kasaterm.exe`). 설치 버전은 관리자만 쓰는 Program Files 에 있다.
 fn trusted_peer(pid: u32) -> bool {
     let norm = |p: &Path| p.to_string_lossy().to_lowercase();
     let (Some(peer), Ok(me)) = (image_of(pid), std::env::current_exe()) else { return false };
@@ -597,7 +597,7 @@ fn log(line: &str) {
 
 static STOP: AtomicBool = AtomicBool::new(false);
 static STATUS: AtomicUsize = AtomicUsize::new(0);
-/// 끝날 때 「실패」로 알려 서비스 관리자가 다시 띄우게 — 판이 바뀐 실행 파일로 갈아탈 때.
+/// 끝날 때 「실패」로 알려 서비스 관리자가 다시 띄우게 — 버전이 바뀐 실행 파일로 갈아탈 때.
 static RESTART: AtomicBool = AtomicBool::new(false);
 /// 서비스 고유 실패 — 복구 동작(다시 시작)이 이것을 보고 다시 띄운다.
 const ERROR_SERVICE_SPECIFIC_ERROR: u32 = 1066;
@@ -620,7 +620,7 @@ fn set_state_exit(state: SERVICE_STATUS_CURRENT_STATE, accept: u32, specific: u3
     let _ = unsafe { SetServiceStatus(handle, &status) };
 }
 
-/// 서비스를 끝내고 서비스 관리자가 다시 띄우게 한다 — MSI 가 새 판 실행 파일을 깔고 등록 경로만 바꿔 두면(돌던 서비스는
+/// 서비스를 끝내고 서비스 관리자가 다시 띄우게 한다 — MSI 가 새 버전 실행 파일을 깔고 등록 경로만 바꿔 두면(돌던 서비스는
 /// 안 멈춘다), 보는 사람이 없을 때 이것으로 갈아탄다(`docs/screen-service-split.md` 「Windows — MSI」).
 pub fn restart_service() {
     RESTART.store(true, Ordering::Relaxed);
@@ -706,7 +706,7 @@ unsafe extern "system" fn service_main(_argc: u32, _argv: *mut PWSTR) {
     }
     supervise();
     if RESTART.load(Ordering::Relaxed) {
-        log("서비스 멈춤 — 새 판으로 다시 뜬다");
+        log("서비스 멈춤 — 새 버전으로 다시 뜬다");
         set_state_exit(SERVICE_STOPPED, 0, 1);
     } else {
         log("서비스 멈춤");

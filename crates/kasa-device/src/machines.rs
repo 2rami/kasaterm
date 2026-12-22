@@ -106,7 +106,7 @@ pub fn self_label() -> String {
     L.get_or_init(kasa_collab::env::machine_label).clone()
 }
 
-/// 지금 도는 판의 빌드 표식. 앱이 부팅 때 git 리비전(`KASATERM_GIT_REV`)을 넣어 준다 —
+/// 지금 도는 버전의 빌드 표식. 앱이 부팅 때 git 리비전(`KASATERM_GIT_REV`)을 넣어 준다 —
 /// kasa-http 는 자기 build.rs 가 없고, 앱과 같은 워크스페이스 커밋에서 구워지므로 앱의
 /// 것이 곧 이 크레이트의 것이다. 안 넣었으면 크레이트 버전으로 물러선다.
 pub fn set_build_id(id: &str) {
@@ -465,7 +465,7 @@ fn parse(v: &Value) -> Vec<Machine> {
 
 /// 명부 파일 경로. env `KASATERM_MACHINES_FILE` 이 있으면 그 파일(검증용 인스턴스가
 /// 설정 화면의 쓰기까지 격리하려고 준다). env `KASATERM_MACHINES`(JSON 본문)만 걸린
-/// 인스턴스는 None — 그런 판은 사용자 명부를 읽지도 쓰지도 않는다.
+/// 인스턴스는 None — 그런 버전은 사용자 명부를 읽지도 쓰지도 않는다.
 pub fn machines_path() -> Option<std::path::PathBuf> {
     if let Ok(p) = std::env::var("KASATERM_MACHINES_FILE") {
         if !p.is_empty() {
@@ -1409,16 +1409,16 @@ pub fn map_remote_to_local(m: &Machine, remote: &str) -> Option<String> {
 /// 캐시: 라벨 → 마지막으로 닿은 시각, /term/panes 행들, 싱크 창구 유무, 그쪽 빌드.
 /// `sync` 가 false 면 그 기계의 프로그램이 낡아(repo-sync 창구 없음) 변경 실은
 /// 이사가 선다 — 이사 탭이 「프로그램 낡음」 경고를 그리는 근거다. `build` 는
-/// `/version` 응답(없는 옛 판이면 None) — 이쪽과 다르면 기계 탭·`to` 가 경고한다.
+/// `/version` 응답(없는 이전 버전이면 None) — 이쪽과 다르면 기계 탭·`to` 가 경고한다.
 #[derive(Clone)]
 struct Seen {
     /// `/term/panes` 한 번 왕복에 걸린 밀리초 — 하단바가 「얼마나 가까운가」로 쓴다.
     rtt_ms: Option<u64>,
-    /// 그 기계의 기기색 표(`/term/device-colors`). 옛 판은 None.
+    /// 그 기계의 기기색 표(`/term/device-colors`). 이전 버전은 None.
     device_colors: Option<Value>,
-    /// 그 기계의 디스크 지키기 상태(`/term/disk`). 옛 판은 None.
+    /// 그 기계의 디스크 지키기 상태(`/term/disk`). 이전 버전은 None.
     disk: Option<Value>,
-    /// 그 기계의 안 읽은 학생 쪽지(`/term/notes?unread=1`). 하단바 「학생 쪽지」가 기기 것을 모아 보인다. 옛 판은 None.
+    /// 그 기계의 안 읽은 학생 쪽지(`/term/notes?unread=1`). 하단바 「학생 쪽지」가 기기 것을 모아 보인다. 이전 버전은 None.
     notes: Option<Value>,
     at: Instant,
     requested_at: Instant,
@@ -1498,8 +1498,8 @@ pub fn refresh_panes_now(base: &str) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// 그 기계 프로그램에 repo-sync 창구가 있나 — 낡은 판은 라우트 자체가 없어
-/// 404 를 돌려준다(새 판은 인자 오류라도 200 JSON). 판정 불능(타임아웃 등)은
+/// 그 기계 프로그램에 repo-sync 창구가 있나 — 낡은 버전은 라우트 자체가 없어
+/// 404 를 돌려준다(새 버전은 인자 오류라도 200 JSON). 판정 불능(타임아웃 등)은
 /// 낡음으로 몰지 않는다 — 경고는 확신할 때만.
 async fn probe_sync(client: &reqwest::Client, base: &str) -> bool {
     match client
@@ -1513,13 +1513,13 @@ async fn probe_sync(client: &reqwest::Client, base: &str) -> bool {
     }
 }
 
-/// 그 기계 프로그램의 빌드 표식. 옛 판은 라우트가 없어 None — 「모름」도 경고 대상이다
+/// 그 기계 프로그램의 빌드 표식. 이전 버전은 라우트가 없어 None — 「모름」도 경고 대상이다
 /// (같다고 확인된 것만 조용하다).
 #[derive(Default)]
 struct VersionInfo {
     build: Option<String>,
     machine_id: Option<String>,
-    /// 새 판만 싣는다(`kasanet::info`). 옛 판 상대는 None 이라 ssh 길 그대로다.
+    /// 새 버전만 싣는다(`kasanet::info`). 이전 버전 상대는 None 이라 ssh 길 그대로다.
     kasanet: Option<Value>,
 }
 
@@ -1938,7 +1938,7 @@ async fn watch_changes(client: reqwest::Client, base: String) {
                         poke();
                     }
                     Some(e) => since = e,
-                    // 답은 왔는데 모양이 다르면 옛 판이다 — 5초 폴링으로 충분하다.
+                    // 답은 왔는데 모양이 다르면 이전 버전이다 — 5초 폴링으로 충분하다.
                     None => tokio::time::sleep(Duration::from_secs(60)).await,
                 }
             }
@@ -2141,7 +2141,7 @@ fn snapshot_machine(
         format!("{:016x}", hash.finish())
     });
     let (online, via) = availability(age, uplink.is_some());
-    // 업링크 생존은 그 기계에 닿는다는 증거지만 판 번호까지 말해 주진 않는다.
+    // 업링크 생존은 그 기계에 닿는다는 증거지만 버전 번호까지 말해 주진 않는다.
     // 직통이 stale이면 예전에 읽은 build를 현재 값처럼 되살리지 않는다.
     let build = direct_online
         .then(|| hit.and_then(|seen| seen.build.clone()))
@@ -2173,7 +2173,7 @@ fn snapshot_machine(
         "ago_secs": age.map(|value| value.as_secs()),
         "sample_id": sample_id,
         "sync_capable": hit.map(|seen| seen.sync).unwrap_or(true),
-        // 빌드 대조 — 같다고 확인된 것만 true. 모르는 것(옛 판·아직 못 물음)은
+        // 빌드 대조 — 같다고 확인된 것만 true. 모르는 것(이전 버전·아직 못 물음)은
         // false 로 두어 경고가 서게 한다. 오프라인이면 물을 게 없어 true.
         "build": build,
         "build_match": !online || build.as_deref().is_some_and(|b| same_build(b, local_build)),
@@ -2287,7 +2287,7 @@ mod tests {
         assert!(same_build("3a8c445", "3a8c4451"), "Windows 7자리와 맥 8자리");
         assert!(same_build("3A8C4451", "3a8c445"));
         assert!(!same_build("3a8c445", "3a8c4461"));
-        assert!(!same_build("3a8c4451+", "3a8c4451"), "고친 작업 트리는 다른 판이다");
+        assert!(!same_build("3a8c4451+", "3a8c4451"), "고친 작업 트리는 다른 버전이다");
         assert!(same_build("3a8c445+", "3a8c4451+"));
         assert!(same_build("0.2.241", "0.2.241") && !same_build("0.2.24", "0.2.241"), "해시가 아니면 그대로 견준다");
     }

@@ -32,7 +32,7 @@ class LongSource extends Server {
     int? before,
     String source = '',
   }) async {
-    if (archiveFails) throw const ServerException('기기 앱이 옛 판이에요');
+    if (archiveFails) throw const ServerException('기기 앱이 이전 버전이에요');
     if (!paged) return null;
     asked.add(before);
     final third = end ~/ 3;
@@ -56,7 +56,7 @@ class LongSource extends Server {
   @override
   Future<Map<String, dynamic>> conversationArchive(Pane pane, int offset, String held) async {
     wholeReads++;
-    if (archiveFails) throw const ServerException('기기 앱이 옛 판이에요');
+    if (archiveFails) throw const ServerException('기기 앱이 이전 버전이에요');
     // 두 조각으로 나눠 준다 — 화면은 지금 자리까지 이어 받아야 한다.
     final first = offset == 0;
     return {
@@ -139,7 +139,7 @@ void main() {
     server.archiveFails = true;
     await tester.tap(find.text('앞 대화 보기'));
     for (var i = 0; i < 5; i++) { await tester.pump(const Duration(milliseconds: 10)); }
-    expect(find.text('기기 앱이 옛 판이에요'), findsOneWidget);
+    expect(find.text('기기 앱이 이전 버전이에요'), findsOneWidget);
 
     server.archiveFails = false;
     await tester.tap(find.text('다시 받기'));

@@ -1,8 +1,8 @@
 #!/usr/bin/env node
-// 배포판 아이콘을 다시 굽는다 (로고나 배경색을 바꿀 때만 — 결과 PNG 는 레포에 커밋된다).
+// 배포 버전 아이콘을 다시 굽는다 (로고나 배경색을 바꿀 때만 — 결과 PNG 는 레포에 커밋된다).
 //   TAB=<탭id> node scripts/icons-brand.mjs brand/storm-browser/logo.png brand/storm-browser/icons '#0EA5E9'
 //
-// 개인판 아이콘(scripts/icons.mjs)과 달리 **브라우저가 필요하다** — 로고 원본이 래스터라
+// 개인 버전 아이콘(scripts/icons.mjs)과 달리 **브라우저가 필요하다** — 로고 원본이 래스터라
 // 합성하려면 PNG 디코더가 있어야 하는데, 확장이 이미 쓰는 canvas 경로를 빌리는 편이
 // 디코더를 직접 구현하는 것보다 훨씬 싸다.
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs'

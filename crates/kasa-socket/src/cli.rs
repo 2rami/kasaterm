@@ -428,7 +428,7 @@ fn run() -> Result<Option<Response>> {
     }
     // `machines` — 명부 기계 목록을 사람 눈에 맞춰 찍는다(`to` 셰임의 `ls`). 이 pane
     // 이 어느 기계의 거울이면 그 줄에 `*`, 아니면 「이 기계」 줄에 `*`.
-    // `identify --machine <기계>` — 그 기기에 지금 닿는 길(직통·관문 중계·끊김). 판에 그 기기 칸이 없어도 된다.
+    // `identify --machine <기계>` — 그 기기에 지금 닿는 길(직통·관문 중계·끊김). 보드에 그 기기 칸이 없어도 된다.
     // 종료 코드 0 닿음 · 1 끊김 — 「맥북이 켜져 있나」를 이 한 줄로 묻는다.
     if cmd == "identify" && args.first().is_some_and(|a| a == "--machine") {
         let query = args.get(1).ok_or_else(|| anyhow!("identify --machine <기계 이름|id>"))?;
@@ -439,7 +439,7 @@ fn run() -> Result<Option<Response>> {
             || spaced(row_text(r, "label")).starts_with(&wanted) || spaced(row_text(r, "roster_label")) == wanted).collect();
         let row = match found.as_slice() {
             [one] => *one,
-            [] => return Err(anyhow!("「{query}」 기계가 판에 없어요 — `kasaterm-cli machines --json` 으로 확인하세요")),
+            [] => return Err(anyhow!("「{query}」 기계가 보드에 없어요 — `kasaterm-cli machines --json` 으로 확인하세요")),
             _ => return Err(anyhow!("「{query}」 기계가 여럿이에요 — 기계 id 로 주세요")),
         };
         println!("{row}");
@@ -806,7 +806,7 @@ fn tell_state_line(receipt: &Value) -> String {
 fn run_collab_watch(socket_path: &str, args: &[String]) -> Result<()> {
     let mut scope = "all";
     let mut since: Option<String> = None;
-    // 변경분 조회(`collab.changes`)는 캐시 한 번이라 1초 폴링이 싸다 — 3초는 판이 신호로
+    // 변경분 조회(`collab.changes`)는 캐시 한 번이라 1초 폴링이 싸다 — 3초는 보드이 신호로
     // 바로 갱신되는 지금 병목이었다.
     let mut interval = 1;
     let mut args = args.iter();
@@ -1204,7 +1204,7 @@ fn run_summon_placed(socket_path: &str, spot: SummonSpot, name: Option<String>, 
     let first_prompt = boots_fresh_codex(boot);
     send_boot(socket_path, &BootTo::Placed(&placed, &surface), spot.cwd.as_deref(), boot, first_prompt.then_some(body.as_str()))?;
 
-    // 다른 기기 줄은 그 기기 판을 2초마다 당겨 와서 선다 — 칸은 번호가 아니라 열쇠로 찾는다.
+    // 다른 기기 줄은 그 기기 보드을 2초마다 당겨 와서 선다 — 칸은 번호가 아니라 열쇠로 찾는다.
     let booted = || snapshot_rows(socket_path, false).ok().and_then(|rows| rows.into_iter().find(|p|
         row_address(p, "machine_id") == machine && row_address(p, "surface_key") == key && !row_address(p, "session_id").is_empty()));
     let started = std::time::Instant::now();
@@ -1302,7 +1302,7 @@ enum BootTo<'a> {
 }
 
 /// 새 칸에 학생 부팅 줄을 넣는다. 줄은 받는 기기가 그 칸 셸 문법으로 짓는다(`surface.launch`·act `launch`) —
-/// 부르는 쪽은 받는 칸이 cmd 인지 zsh 인지 모른다(맥 → Windows 칸). 그 길을 모르는 옛 카사텀(맥 판)에는
+/// 부르는 쪽은 받는 칸이 cmd 인지 zsh 인지 모른다(맥 → Windows 칸). 그 길을 모르는 옛 카사텀(맥 버전)에는
 /// 예전 POSIX 줄을 친다. 갓 만든 pane 은 번호 재사용 때문에 「pane 없음」 가드가 한두 번 헛걸린다(실측) —
 /// 잠깐 두고 다시 보낸다.
 fn send_boot(socket_path: &str, to: &BootTo, cwd: Option<&str>, boot: &str, prompt: Option<&str>) -> Result<()> {
@@ -1899,7 +1899,7 @@ fn render_activity(resp: &Response) -> String {
     out
 }
 
-/// 「방 N」의 N — 사이드바 ⌘N 과 같은 `room_number`. 그 칸이 없는 옛 판은 인덱스+1, 번호 없는 보기 방은 「?」.
+/// 「방 N」의 N — 사이드바 ⌘N 과 같은 `room_number`. 그 칸이 없는 이전 버전은 인덱스+1, 번호 없는 보기 방은 「?」.
 fn room_number_text(room: &Value) -> String {
     match room.get("room_number") {
         Some(Value::Number(n)) => n.to_string(),
@@ -2111,7 +2111,7 @@ const HELP_GROUPS: &[(&str, &[&str])] = &[
     ]),
     ("기기·네트워크", &[
         "machines [--names|--json|--history]       명부 기계 목록과 닿는 길, 끊긴 이유와 붙음·끊김 기록",
-        "identify --machine 기계                   그 기계에 닿나(0 닿음 · 1 끊김) — 판에 칸이 없어도",
+        "identify --machine 기계                   그 기계에 닿나(0 닿음 · 1 끊김) — 보드에 칸이 없어도",
         "machines connect <기기|http://호스트:포트> [--here] [--cwd 경로] [--run 명령]   그 기기에 새 방(보기 창은 뒤에) · --here 면 이 칸 자리를 그 기기 셸로",
         "machines connect ssh://[user@]host[:port] [--name 이름] [--here] [--reinstall] [--restart]   카사텀이 없는 기기에 서버를 놓고 명부에 올린 뒤 셸",
         "machines move [%N] <기기|local>            claude·codex 세션을 다른 기기로 옮기기. 생략하면 내 칸, local 은 이쪽 거울을 데려오기",
@@ -2221,7 +2221,7 @@ fn reach_rows(resp: &Response) -> Result<Vec<Value>> {
     Ok(resp.result.as_ref().and_then(|r| r.get("machines")).and_then(Value::as_array).cloned().unwrap_or_default())
 }
 
-/// 닿는 기기 — 이 기기이거나, 판이 살아 있고 길(직통·중계)이 있는 기기.
+/// 닿는 기기 — 이 기기이거나, 보드이 살아 있고 길(직통·중계)이 있는 기기.
 fn reach_up(row: &Value) -> bool {
     row_text(row, "state") == "online" && row_text(row, "route") != "none"
 }
@@ -2303,10 +2303,10 @@ fn server_params(args: &[String]) -> Result<Value> {
     Ok(params)
 }
 
-/// 판(`surface.done`)이 실패로 받는 보고 종류와 요약 앞에 붙는 사연 — `done_mark` 가 이걸로 되읽는다.
+/// 보드(`surface.done`)이 실패로 받는 보고 종류와 요약 앞에 붙는 사연 — `done_mark` 가 이걸로 되읽는다.
 const DONE_NOTES: [(&str, &str); 3] = [("blocked", "막힘: "), ("needs_restart", "재시작 필요: "), ("needs_approval", "승인 필요: ")];
 
-/// 판 보고 한 줄의 머리표와 사연을 뗀 요약. 판은 성공·실패 둘뿐이라 승인을 구하는 보고도 실패로 오는데,
+/// 보드 보고 한 줄의 머리표와 사연을 뗀 요약. 보드은 성공·실패 둘뿐이라 승인을 구하는 보고도 실패로 오는데,
 /// 그대로 `[실패]` 로 찍으면 사람 차례인 일을 망친 일로 읽었다(2026-10-14).
 pub fn done_mark<'a>(outcome: &str, summary: &'a str) -> (&'static str, &'a str) {
     if outcome == "succeeded" {
@@ -2317,7 +2317,7 @@ pub fn done_mark<'a>(outcome: &str, summary: &'a str) -> (&'static str, &'a str)
         .unwrap_or(("실패", summary))
 }
 
-/// `done` 인자를 판 완료(`surface.done`) 인자로 바꾼다. 판은 성공·실패 둘만 받으므로 막힘·재시작·승인은
+/// `done` 인자를 보드 완료(`surface.done`) 인자로 바꾼다. 보드은 성공·실패 둘만 받으므로 막힘·재시작·승인은
 /// 실패로 적되 요약 앞에 사연을 붙인다.
 fn done_board_args(args: &[String]) -> Result<Vec<String>> {
     let (mut board, mut words, mut ignored) = (Vec::new(), Vec::new(), Vec::new());
@@ -2330,8 +2330,8 @@ fn done_board_args(args: &[String]) -> Result<Vec<String>> {
                 board.extend([flag.to_string(), value]);
                 i += 2;
             }
-            // 나쵸 보고함에만 가던 칸이라 판에는 실을 데가 없다. 그 시절 브리프가 아직 이 플래그를 박고
-            // 있어 실패시키면 판 보고까지 못 하니, 값을 버리고 알리기만 한다.
+            // 나쵸 보고함에만 가던 칸이라 보드에는 실을 데가 없다. 그 시절 브리프가 아직 이 플래그를 박고
+            // 있어 실패시키면 보드 보고까지 못 하니, 값을 버리고 알리기만 한다.
             "--changed" | "--tests" | "--next" | "--task" | "--conv" | "--machine" | "--run" => {
                 args.get(i + 1).ok_or_else(|| anyhow!("{flag} needs a value"))?;
                 ignored.push(flag);
@@ -2344,7 +2344,7 @@ fn done_board_args(args: &[String]) -> Result<Vec<String>> {
         }
     }
     if !ignored.is_empty() {
-        eprintln!("kasaterm: done {} 은 이제 안 써요 — 무시하고 판 보고만 해요. 남길 말은 요약에 넣어 주세요.", ignored.join(" "));
+        eprintln!("kasaterm: done {} 은 이제 안 써요 — 무시하고 보드에만 보고해요. 남길 말은 요약에 넣어 주세요.", ignored.join(" "));
     }
     let status = words.first().map(String::as_str).unwrap_or("");
     let (outcome, note) = match status {
@@ -2772,7 +2772,7 @@ fn build_request(cmd: &str, args: &[String]) -> Result<Request> {
                         .ok()
                         .filter(|s| !s.is_empty())
                 });
-            // 붙기 전에 빌드를 견준다 — 저쪽 프로그램이 다른 판이면 새 창구가 없어
+            // 붙기 전에 빌드를 견준다 — 저쪽 프로그램이 다른 버전이면 새 창구가 없어
             // 창 없는 셸로 물러서거나 조용히 어긋난다. 막지는 않고 한 줄만 알린다.
             if let Ok(sp) = resolve_socket_path() {
                 if let Ok(resp) = roundtrip(
@@ -2795,8 +2795,8 @@ fn build_request(cmd: &str, args: &[String]) -> Result<Request> {
                         let same = m.get("build_match").and_then(|v| v.as_bool()).unwrap_or(true);
                         if online && !same {
                             eprintln!(
-                                "⚠ {base} 의 카사텀 빌드가 이쪽과 달라요({}) — 새 판을 부치세요(scripts/sync-mini.sh)",
-                                m.get("build").and_then(|v| v.as_str()).unwrap_or("옛 판, 표식 없음")
+                                "⚠ {base} 의 카사텀 빌드가 이쪽과 달라요({}) — 새 버전을 보내세요(scripts/sync-mini.sh)",
+                                m.get("build").and_then(|v| v.as_str()).unwrap_or("이전 버전, 표식 없음")
                             );
                         }
                     }
@@ -2940,7 +2940,7 @@ fn build_request(cmd: &str, args: &[String]) -> Result<Request> {
                         params["surface_id"] = json!(arg); index += 1;
                     }
                     // 모르는 옵션을 본문으로 넘기면 받는 쪽에는 옵션 줄이 가고 진짜 본문은 빠진다(2026-10-01
-                    // `--title` 을 모르던 판이 그랬다). `--` 로 시작하는 본문은 `--` 뒤에 쓴다.
+                    // `--title` 을 모르던 버전이 그랬다). `--` 로 시작하는 본문은 `--` 뒤에 쓴다.
                     _ if arg.starts_with("--") => return Err(anyhow!(
                         "tell: 모르는 옵션 {arg} (옵션: --title --stdin --id --address). --로 시작하는 본문이면 `--` 뒤에 쓰세요")),
                     _ => break,
@@ -3449,7 +3449,7 @@ fn run_app_restart(args: &[String]) -> Result<Option<Response>> {
     };
     match sub {
         "plan" | "run" => {
-            // 조종 기기는 이 앱이 스스로 대는 id 다 — 파일을 따로 읽으면 격리 리그·옛 판에서 어긋난다.
+            // 조종 기기는 이 앱이 스스로 대는 id 다 — 파일을 따로 읽으면 격리 리그·이전 버전에서 어긋난다.
             let local = facts("").map_err(anyhow::Error::msg)?.machine_id;
             anyhow::ensure!(!local.is_empty(), "이 앱이 자기 machine id 를 대지 못했다");
             if machines.is_empty() { machines.push(local.clone()); }
@@ -4793,7 +4793,7 @@ mod tests {
         let login = super::build_request("phone:browser", &["login".into(), r#"{"url":"https://example.com/"}"#.into(), "--timeout".into(), "600".into()]).unwrap();
         assert_eq!((login.params["op"].as_str(), login.params["arg"].as_str()), (Some("login"), Some(r#"{"url":"https://example.com/"}"#)));
         assert_eq!(login.params["timeout_ms"], 600_000);
-        // 카사텀 폰 앱의 실험 웹뷰 명령은 없앴다 — 남아 있으면 그 앱 판이 다시 웹뷰 명령을 받는다.
+        // 카사텀 폰 앱의 실험 웹뷰 명령은 없앴다 — 남아 있으면 그 앱 버전이 다시 웹뷰 명령을 받는다.
         assert!(super::build_request("phone:web", &["url".into()]).is_err());
     }
 
@@ -4936,9 +4936,9 @@ mod tests {
         let resp: super::Response = serde_json::from_value(serde_json::json!({"id":"t","ok":true,"result":{"rooms":[
             room(0, json!(1), Value::Null, "나쵸"), room(1, json!(5), json!("개인맥북"), "개인맥북"),
             room(2, json!(2), Value::Null, "카사텀"), room(3, Value::Null, json!("데스크탑"), "데스크탑"),
-            {"window":4,"label":"옛 판","active":false,"cells":[]}]}})).unwrap();
+            {"window":4,"label":"이전 버전","active":false,"cells":[]}]}})).unwrap();
         let all = super::render_where(&resp, "", None);
-        for head in ["방 1 「나쵸」", "방 5 · 개인맥북 보기 「개인맥북」", "방 2 「카사텀」", "방 ? · 데스크탑 보기 「데스크탑」", "방 5 「옛 판」"] {
+        for head in ["방 1 「나쵸」", "방 5 · 개인맥북 보기 「개인맥북」", "방 2 「카사텀」", "방 ? · 데스크탑 보기 「데스크탑」", "방 5 「이전 버전」"] {
             assert!(all.lines().any(|l| l == head), "{head} 없음: {all}");
         }
     }
@@ -4981,7 +4981,7 @@ mod tests {
         assert_eq!(
             super::done_board_args(&v(&["--surface", "%7", "needs_restart", "훅 고침", "--next", "재시작", "--task", "t-1", "--tests", "12 ok"])).unwrap(),
             v(&["--surface", "%7", "failed", "재시작 필요: 훅 고침"]),
-            "옛 브리프의 보고 플래그는 값째 버리고 판 보고는 그대로",
+            "옛 브리프의 보고 플래그는 값째 버리고 보드 보고는 그대로",
         );
         assert!(super::done_board_args(&v(&["maybe"])).is_err());
         assert!(super::done_board_args(&v(&["--next"])).is_err());
@@ -5017,7 +5017,7 @@ mod tests {
     fn tell_refuses_unknown_options_instead_of_sending_them_as_the_body() {
         let v = |xs: &[&str]| xs.iter().map(|s| s.to_string()).collect::<Vec<_>>();
         let address = r#"{"machine_id":"m","surface_key":"k","surface_id":"%1","session_id":"s","instance_id":"i"}"#;
-        // 2026-10-01: `--title` 을 모르던 판이 `--title 제목 --stdin` 을 본문으로 보냈다 — 지금은 모르는 옵션이면 멈춘다.
+        // 2026-10-01: `--title` 을 모르던 버전이 `--title 제목 --stdin` 을 본문으로 보냈다 — 지금은 모르는 옵션이면 멈춘다.
         let err = super::build_request("tell", &v(&["--address", address, "--titel", "보드 걷기", "--stdin"])).unwrap_err();
         assert!(err.to_string().contains("모르는 옵션 --titel"), "{err}");
         let err = super::build_request("tell", &v(&["%1", "본문", "--title", "늦은 제목"])).unwrap_err();

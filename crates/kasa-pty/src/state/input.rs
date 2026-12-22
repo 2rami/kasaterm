@@ -207,7 +207,7 @@ impl PtySession {
         self.heartbeat_within(2200)
     }
 
-    /// `output_heartbeat` 의 빡빡한 판 — 최신 박동 1.2초 안. 도트 **위치**의
+    /// `output_heartbeat` 의 빡빡한 버전 — 최신 박동 1.2초 안. 도트 **위치**의
     /// 관대한 스캔(글리프 모르는 행 잡기)을 여는 열쇠로 쓴다: 턴이 끝난 직후
     /// 박동 여열로 본문 마지막 줄에 도트가 서는 창을 1.2초로 줄인다.
     pub fn output_heartbeat_fresh(&self) -> bool {

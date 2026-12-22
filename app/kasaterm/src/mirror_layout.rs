@@ -1,6 +1,6 @@
 //! 방 배치 채널의 GUI 쪽 — 원본이면 이 기계의 트리를 싣고, 거울이면 받은 트리를 보기 창에
 //! 그대로 앉힌다(`kasa_wire::layout_feed`·`layout_watch`). 좌표에서 트리를 되짓는
-//! `sync_remote_view_layouts` 는 채널이 없는 옛 판 원본용으로만 남는다.
+//! `sync_remote_view_layouts` 는 채널이 없는 이전 버전 원본용으로만 남는다.
 use super::*;
 use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};

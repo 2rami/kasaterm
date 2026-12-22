@@ -144,7 +144,7 @@ pub(crate) struct ChatPane {
     prompt_bg: RefCell<Option<kasa_bridge::screen::Color>>,
     /// 진짜 화면에서 본 배너 줄 — 첫 말 전 새 세션엔 기록이 없고, 말이 쌓이면 화면 밖으로 밀린다.
     banner: RefCell<Option<Vec<Vec<GridCell>>>>,
-    /// 지난 판과 그 열쇠, 그 판이 앞 쪽을 청했는지. 원본 화면·기록·보던 자리가 같으면 판을 다시 쓴다.
+    /// 지난 버전과 그 열쇠, 그 판이 앞 쪽을 청했는지. 원본 화면·기록·보던 자리가 같으면 판을 다시 쓴다.
     frame: RefCell<Option<(u64, Rc<ChatFrame>, bool)>>,
     /// 트랙패드 휠의 한 줄이 안 된 나머지 px.
     wheel_px: f32,
@@ -734,7 +734,7 @@ impl App {
     /// 대화로 보는 칸의 이번 프레임 화면 — 위는 기록에서 편 대화, 아래는 진짜 화면의 바닥. 판이 떠
     /// 바닥을 못 찾으면 None(진짜 터미널을 그린다).
     ///
-    /// 입력이 같으면 지난 판을 그대로 준다 — 장마다 대화 칸마다 바닥 찾기·다시 접기·줄 복사를 새로 해, 일하는
+    /// 입력이 같으면 지난 버전을 그대로 준다 — 장마다 대화 칸마다 바닥 찾기·다시 접기·줄 복사를 새로 해, 일하는
     /// 칸이 하나라도 있으면 쉬는 대화 칸까지 매 장 다시 지었다(거울 26칸 리그에서 메인 스레드 일의 13%).
     pub(crate) fn chat_frame(&self, ws: &Workspace, pane: &PaneState, id: &str, cols: usize, rows: usize) -> Option<Rc<ChatFrame>> {
         let chat = self.chat_view.panes.get(id)?;
@@ -1225,7 +1225,7 @@ mod tests {
         assert_eq!(cells[4][start - 1].ch, ' ', "반만 덮인 넓은 글자는 비운다");
     }
 
-    /// 원본 화면·보던 자리가 같은 동안만 지난 판을 다시 쓰고, 짓는 동안 소비되는 옮기기가 걸리면 새로 짓는다.
+    /// 원본 화면·보던 자리가 같은 동안만 지난 버전을 다시 쓰고, 짓는 동안 소비되는 옮기기가 걸리면 새로 짓는다.
     #[test]
     fn a_chat_frame_is_reused_only_while_its_inputs_stay() {
         let chat = ChatPane::new();

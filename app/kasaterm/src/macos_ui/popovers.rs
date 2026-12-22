@@ -158,7 +158,7 @@ impl App {
         eprintln!("[mac-popover] opened tab list on {pane}");
     }
 
-    /// 팝오버에서 온 누름·닫힘. 옛 판의 늦은 답은 버린다.
+    /// 팝오버에서 온 누름·닫힘. 이전 버전의 늦은 답은 버린다.
     pub(crate) fn mac_popover_event(&mut self, event: bus::Event, _event_loop: &winit::event_loop::ActiveEventLoop) {
         let Some((which, generation, index)) = untag(event.tag) else { return };
         let act = STATE.with(|state| {

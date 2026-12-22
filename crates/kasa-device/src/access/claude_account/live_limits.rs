@@ -29,7 +29,7 @@ const PEER_EVERY: Duration = Duration::from_secs(15);
 const PUSH_GATHER: Duration = Duration::from_millis(250);
 /// 한 기기에 묻는 한계. 꺼진 기기가 다른 기기 관측까지 늦추지 않게 짧게 둔다.
 const PEER_TIMEOUT: Duration = Duration::from_secs(4);
-/// 응답이 없거나 이 창구를 모르는 구판 기기는 이만큼 쉰다.
+/// 응답이 없거나 이 창구를 모르는 이전 버전 기기는 이만큼 쉰다.
 const PEER_BACKOFF: Duration = Duration::from_secs(60);
 pub(crate) const PEER_BODY_LIMIT: usize = 64 * 1024;
 const PEER_ACCOUNTS_CAP: usize = 32;
@@ -422,7 +422,7 @@ pub async fn peer_loop() {
         return;
     };
     let mut online: Vec<String> = Vec::new();
-    // (기기, 밀기인가) → 이 시각까지 쉰다. 밀기를 모르는 구판 기기도 당기기는 계속 된다.
+    // (기기, 밀기인가) → 이 시각까지 쉰다. 밀기를 모르는 이전 버전 기기도 당기기는 계속 된다.
     let mut resting: HashMap<(String, bool), Instant> = HashMap::new();
     let mut next_pull = tokio::time::Instant::now();
     loop {

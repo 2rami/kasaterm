@@ -35,7 +35,7 @@ class ProviderLogo extends StatelessWidget {
   }
 }
 
-/// 올린 계정 사진은 기기 자격증명으로만 받는다 — 판(`rev`)마다 한 번.
+/// 올린 계정 사진은 기기 자격증명으로만 받는다 — 버전(`rev`)마다 한 번.
 final _uploads = <String, Future<Uint8List>>{};
 
 /// 계정 사진 동그라미. 사진이 없으면 [fallback].

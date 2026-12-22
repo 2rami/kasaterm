@@ -135,7 +135,7 @@ def preexisting(repo, channel, platform, raw):
                              capture_output=True, timeout=30, check=True)
     data = json.loads(release.stdout)
     matches = [asset for asset in data["assets"] if asset["browser_download_url"] == value["url"]]
-    # 2026-12-17 부터 preview 판도 게시 뒤 정식이 되므로 preview 피드는 정식 릴리스를 가리킬 수 있다. 안정판 피드는 정식만.
+    # 2026-12-17 부터 preview 버전도 게시 뒤 정식이 되므로 preview 피드는 정식 릴리스를 가리킬 수 있다. 안정 버전 피드는 정식만.
     if (data["draft"] or (channel == "stable" and data["prerelease"])
             or len(matches) != 1 or matches[0]["size"] != value["length"]):
         raise Refused(f"기존 {channel} {platform} 피드와 공개 릴리스가 다르다")
@@ -189,7 +189,7 @@ def sync_preview(repo, signer, scratch):
             if legacy == mirrored:
                 continue
             if version_tuple(current["version"]) <= version_tuple(previous["version"]):
-                raise Refused(f"{platform} 기존 preview 피드가 역행하거나 같은 판을 교체했다")
+                raise Refused(f"{platform} 기존 preview 피드가 역행하거나 같은 버전을 교체했다")
         artifacts[name] = preexisting(repo, channel, platform, legacy)
         pending[mirror] = legacy
     if pending:

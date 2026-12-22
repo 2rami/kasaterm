@@ -1377,7 +1377,7 @@ impl Form {
     }
 
     /// 알림 카드가 바뀌었으면 안쪽을 다시 세운다. 제목·표시 종류·단추가 바뀌면 흐렸다 나타난다 —
-    /// 바쁜 쪽으로 갈 때는 `RESPONSE_ENTER`, 돌아올 때는 `RESPONSE_SETTLE`(새 판 카드와 같은 길이).
+    /// 바쁜 쪽으로 갈 때는 `RESPONSE_ENTER`, 돌아올 때는 `RESPONSE_SETTLE`(새 버전 카드와 같은 길이).
     fn refresh_notices(&mut self, controls: &[Control]) {
         let Some(mtm) = MainThreadMarker::new() else { return };
         let notices: Vec<&Notice> = controls.iter().filter_map(|control| match control {

@@ -232,13 +232,13 @@ pub trait Session: Send {
     fn display(&self) -> u32;
     /// 보는 쪽에 알리는 압축 정보(크기·코덱·하드웨어 여부 등).
     fn info(&self) -> Value;
-    /// 커서를 장에서 뺀다(보는 쪽이 조작 중). 커서를 따로 안 뜨는 판(Windows 복제)은 할 일이 없다.
+    /// 커서를 장에서 뺀다(보는 쪽이 조작 중). 커서를 따로 안 뜨는 버전(Windows 복제)은 할 일이 없다.
     fn set_cursor_hidden(&self, _hidden: bool) {}
-    /// 압축률을 바꾼다(bps) — 길이 막히면 내리고 풀리면 올린다(`Rate`). 못 바꾸는 판은 그대로 둔다.
+    /// 압축률을 바꾼다(bps) — 길이 막히면 내리고 풀리면 올린다(`Rate`). 못 바꾸는 버전은 그대로 둔다.
     fn set_bitrate(&self, _bps: u32) {}
     /// 보내는 길이 비었는지(`send_frames`). 닫힌 동안은 새로 뜬 장을 압축하지 않고 가장 새 장 하나만 쥐었다가, 열리면 그
     /// 장을 압축한다 — 화면이 그 사이 멈췄어도 마지막 화면은 나간다. 압축한 장은 다 보내므로 참조 사슬이 이어져 키프레임이
-    /// 필요 없다. 못 하는 판은 다 압축해 보낸다.
+    /// 필요 없다. 못 하는 버전은 다 압축해 보낸다.
     fn set_gate(&self, _open: bool) {}
 }
 
@@ -660,7 +660,7 @@ pub enum Event {
     Frame { frame: Frame, t_recv: f64, offset: f64 },
     /// 받은 소리 덩이 — 시각은 `Frame` 과 같다.
     Audio { chunk: audio::Chunk, t_recv: f64, offset: f64 },
-    /// 그쪽이 못 보낸다 — `permission`(화면 기록 권한)·`unavailable`(꽂지 않은 판).
+    /// 그쪽이 못 보낸다 — `permission`(화면 기록 권한)·`unavailable`(꽂지 않은 버전).
     Denied(String),
     /// 조작을 넣을 수 있는지가 바뀌었다 — 안 되면 `permission`(손쉬운 사용 권한)·`unavailable`.
     Input { ok: bool, reason: Option<String> },

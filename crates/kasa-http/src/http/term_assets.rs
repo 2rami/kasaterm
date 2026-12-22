@@ -168,7 +168,7 @@ pub(super) fn avatar_slug(agent_name: &str) -> Option<String> {
 /// 폰에서 「누구 화면인가」가 이름 한 줄로만 남으면 눈에 안 들어와서, 같은 그림을
 /// 웹에도 준다. 자산은 GUI 가 쓰는 것 그대로다(따로 복제하지 않는다).
 async fn term_avatar(axum::extract::Path(slug): axum::extract::Path<String>) -> impl IntoResponse {
-    // 번들 그림은 판이 바뀌기 전엔 안 변하니 영구 캐시. 디스크 그림은 사람이
+    // 번들 그림은 버전이 바뀌기 전엔 안 변하니 영구 캐시. 디스크 그림은 사람이
     // 갈아 끼울 수 있고 **같은 슬러그가 다른 테마를 가리키게 되기도 한다** — 그걸
     // immutable 로 굳히면 브라우저가 옛 얼굴을 계속 쥔다.
     match avatar_lookup(&slug) {
@@ -222,7 +222,7 @@ async fn term_walk(
 }
 
 /// `GET /term/pose/<몸짓>/<slug>.png` — 손 흔들기(`wave`)·만세(`cheer`). 답의 모양은 걷기와 같다. 걷기 길에 질의로
-/// 얹지 않는 까닭: 질의를 모르는 옛 판이 걷는 그림을 주면 폰이 승인을 기다리는 학생을 걷게 한다.
+/// 얹지 않는 까닭: 질의를 모르는 이전 버전이 걷는 그림을 주면 폰이 승인을 기다리는 학생을 걷게 한다.
 async fn term_pose(
     backend: Arc<dyn Backend>,
     axum::extract::Path((motion, slug)): axum::extract::Path<(String, String)>,

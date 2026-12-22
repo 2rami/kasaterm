@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # 맥미니(또는 어느 기계든)에서 맥북에 「구워라」 — 나쵸 역터널의 관문을 통과하는 유일한 모양으로.
 #
-#   scripts/macbook-bake.sh status          # 맥북 판 보기
+#   scripts/macbook-bake.sh status          # 맥북 버전 보기
 #   scripts/macbook-bake.sh app [--force]   # pull → 앱 전체 굽기(반영은 사용자가 앱을 껐다 켜야)
 #   scripts/macbook-bake.sh journal         # pull → 펫의 뇌 재시작
 #

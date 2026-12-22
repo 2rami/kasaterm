@@ -1,6 +1,6 @@
 //! 동기화 한 바퀴: 관문의 새 항목을 받고, 로컬에서 바뀐 것을 올리고, 둘이 부딪히면 나중에 바뀐 쪽을 남긴다.
 //! 관문의 차례(`rev`)는 「무엇이 새로 왔나」와 덮어쓰기 검사에만 쓰고, 이기는 쪽은 봉인 안의 (시각, 기기)로 가른다.
-//! 받은 항목이 이 기기가 아는 판보다 낡았으면 적용하지 않고 아는 판을 다시 올린다 — 관문이 옛 덩어리를 새 차례로
+//! 받은 항목이 이 기기가 아는 버전보다 낡았으면 적용하지 않고 아는 버전을 다시 올린다 — 관문이 옛 덩어리를 새 차례로
 //! 내밀어 비밀번호를 되돌리거나 지우지 못하게.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -41,7 +41,7 @@ pub enum SyncError {
     /// 관문 항목이 하나도 안 풀린다 — 가짜 열쇠일 수 있어 아무것도 올리지 않는다.
     Undecryptable,
     /// 관문 시계가 이 기기 시계보다 너무 뒤진다(또는 이 기기 시계가 너무 앞선다). 어느 쪽이 맞는지 몰라 그 바퀴를 멈춘다 —
-    /// 관문 시계로 제 시각을 깎으면 관문이 시계를 속여 옛 판을 이기게 할 수 있다.
+    /// 관문 시계로 제 시각을 깎으면 관문이 시계를 속여 이전 버전을 이기게 할 수 있다.
     ClockSkew,
     Remote(RemoteError),
     Store,
@@ -88,7 +88,7 @@ fn deletion_limit(live: usize) -> usize {
     5.max(live.div_ceil(10))
 }
 
-/// 아이디는 항목 이름처럼 소문자로 넣는다 — 관문 판과 로컬 항목의 철자가 대소문자만 달라도 같은 값으로 본다.
+/// 아이디는 항목 이름처럼 소문자로 넣는다 — 관문 버전과 로컬 항목의 철자가 대소문자만 달라도 같은 값으로 본다.
 fn value_mac(key: &VaultKey, username: &str, password: &str) -> String {
     let text = Zeroizing::new(format!("{}\0{password}", username.to_lowercase()));
     key.value_mac(text.as_bytes())
@@ -247,7 +247,7 @@ impl Engine<'_> {
         Ok(out)
     }
 
-    /// 받은 항목이 아는 판보다 낡았을 때 — 아는 판을 그 시각·기기 그대로 다시 올린다.
+    /// 받은 항목이 아는 버전보다 낡았을 때 — 아는 버전을 그 시각·기기 그대로 다시 올린다.
     fn restore(&self, item: &RemoteItem, theirs: &Record, known: &Known) -> Option<Outgoing> {
         let record = if known.deleted {
             Record::tombstone(&theirs.host, &theirs.username, known.changed_at_ms, &known.device)
@@ -283,8 +283,8 @@ impl Engine<'_> {
             *state = State { device: self.device.into(), key_id: key_id.clone(), ..State::default() };
             fetched = self.remote.fetch(0)?;
         } else if state.revision > fetched.revision {
-            // 관문 차례가 되돌아갔다 — 차례만 처음부터 다시 받고, 아는 판(시각·기기·값 지문)은 바닥으로 남긴다.
-            // 판까지 버리면 관문이 차례를 되돌려 옛 덩어리를 다시 이기게 할 수 있다.
+            // 관문 차례가 되돌아갔다 — 차례만 처음부터 다시 받고, 아는 버전(시각·기기·값 지문)은 바닥으로 남긴다.
+            // 버전까지 버리면 관문이 차례를 되돌려 옛 덩어리를 다시 이기게 할 수 있다.
             state.revision = 0;
             for known in state.items.values_mut() {
                 known.rev = 0;
@@ -328,7 +328,7 @@ impl Engine<'_> {
                 outgoing.remove(&item.id);
             } else if let Some(k) = known.as_ref().filter(|k| !wins(record.version(), k.version())) {
                 if record.version() == k.version() {
-                    // 같은 판이 새 차례로 다시 놓였다 — 내용은 봉인이 같다고 말한다.
+                    // 같은 버전이 새 차례로 다시 놓였다 — 내용은 봉인이 같다고 말한다.
                     if let Some(entry) = state.items.get_mut(&item.id) {
                         entry.rev = item.rev;
                     }

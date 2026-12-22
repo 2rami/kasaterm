@@ -21,13 +21,13 @@ kasaterm-cli machines connect 빌드            # 다음부터
    마스터 자리는 `/tmp/kasaterm-ssh-<uid>/%C` 다(macOS 소켓 경로 104바이트 한도와 ssh 의 임시 꼬리 때문에 짧은 자리).
 2. **묻기.** 한 번의 `sh -s` 로 `uname -s`·`uname -m`·`$HOME`·`uname -n`, 깔린 서버의 `--version`, 도는 서버의 `--ping`,
    `loginctl show-user -p Linger` 를 받는다.
-3. **실행 파일 고르기.** 첫 판은 macOS(arm64)와 Linux(x86_64·aarch64)다. 이름은 `kasa-serve-web-<triple>`
+3. **실행 파일 고르기.** 첫 버전은 macOS(arm64)와 Linux(x86_64·aarch64)다. 이름은 `kasa-serve-web-<triple>`
    (`aarch64-apple-darwin`·`x86_64-unknown-linux-musl`·`aarch64-unknown-linux-musl`). 찾는 순서:
    `KASATERM_REMOTE_SERVE_DIR`(손으로 구운 폴더) → 같은 OS·CPU 면 CLI 옆의 `kasa-serve-web` → 받아 둔 것
-   (`~/Library/Caches/kasaterm/remote-serve/v<판>/`) → 그 판의 GitHub 릴리스에서 받기(`.sha256` 이 맞아야 쓴다).
-4. **올리기.** 깔린 판이 이 CLI 판과 다르거나 없으면(`--reinstall` 이면 늘) ssh 표준입력으로 `~/.local/bin/.kasa-serve-web.new`
+   (`~/Library/Caches/kasaterm/remote-serve/v<버전>/`) → 그 버전의 GitHub 릴리스에서 받기(`.sha256` 이 맞아야 쓴다).
+4. **올리기.** 깔린 버전이 이 CLI 버전과 다르거나 없으면(`--reinstall` 이면 늘) ssh 표준입력으로 `~/.local/bin/.kasa-serve-web.new`
    에 쓰고 `mv` 로 바꿔 끼운다. sudo 는 쓰지 않는다.
-5. **갈아 끼우기.** 도는 서버의 판이 다르면, 쥔 셸이 없을 때만 멈추고 새 판으로 띄운다. 셸이 있으면 그대로 두고 알린다 —
+5. **갈아 끼우기.** 도는 서버의 버전이 다르면, 쥔 셸이 없을 때만 멈추고 새 버전으로 띄운다. 셸이 있으면 그대로 두고 알린다 —
    서버를 멈추면 그 셸이 다 닫힌다. `--restart` 면 셸이 있어도 갈아 끼운다.
 6. **띄우기.** `kasa-serve-web --socket ~/.local/state/kasaterm/serve.sock --detach`. 떠 있으면 그대로 둔다(멱등).
    서버는 새 세션 머리(`setsid`)라 ssh 가 끊겨도 남는다. 로그는 같은 폴더의 `serve.log`.
@@ -67,9 +67,9 @@ kasaterm-cli machines connect 빌드            # 다음부터
 
 ## 굽기
 
-- 판 태그마다 `.github/workflows/kasa-serve-remote.yml` 이 세 실행 파일과 `.sha256` 을 그 릴리스에 붙인다. controller 흐름과 따로
+- 버전 태그마다 `.github/workflows/kasa-serve-remote.yml` 이 세 실행 파일과 `.sha256` 을 그 릴리스에 붙인다. controller 흐름과 따로
   돌고 이미 붙은 자산은 덮지 않는다. Linux 는 각 CPU 러너의 `rust:1.98.1-alpine` 컨테이너에서 musl 정적으로 굽는다.
-- 아직 릴리스에 없는 판은 `scripts/build-remote-serve.sh [--arch aarch64|x86_64]` 로 docker 에서 굽고
+- 아직 릴리스에 없는 버전은 `scripts/build-remote-serve.sh [--arch aarch64|x86_64]` 로 docker 에서 굽고
   `KASATERM_REMOTE_SERVE_DIR=<저장소>/target/remote-serve` 로 준다.
 
 ## 시험

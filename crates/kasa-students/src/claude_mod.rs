@@ -446,7 +446,7 @@ pub fn retain(live: &[String]) {
     PANES.lock().unwrap().retain(|id, _| live.contains(id));
 }
 
-/// 최근 활동(프롬프트·답·도구·결과), 오래된 것부터. `collab.activity` 의 mod 판 — 칸이 mod 칸일 때만.
+/// 최근 활동(프롬프트·답·도구·결과), 오래된 것부터. `collab.activity` 의 mod 버전 — 칸이 mod 칸일 때만.
 pub fn activity(surface: &str, limit: usize) -> Option<Vec<Value>> {
     live(surface)?;
     let panes = PANES.lock().unwrap();
@@ -665,12 +665,12 @@ fn bump(surface: &str) {
     }
 }
 
-/// 그 칸의 mod 사실 판 번호. 바뀐 적 없으면 0.
+/// 그 칸의 mod 사실 버전 번호. 바뀐 적 없으면 0.
 pub fn seq(surface: &str) -> u64 {
     SEQS.lock().unwrap().get(surface).copied().unwrap_or(0)
 }
 
-/// 그 칸의 판 번호가 `seen` 과 달라지거나 `wait` 가 지날 때까지 기다린다.
+/// 그 칸의 버전 번호가 `seen` 과 달라지거나 `wait` 가 지날 때까지 기다린다.
 pub async fn wait_seq(surface: &str, seen: u64, wait: Duration) {
     let deadline = tokio::time::Instant::now() + wait;
     loop {
@@ -958,7 +958,7 @@ fn cap_input(input: Value) -> (Value, bool) {
 
 // ── 보낸 칸 알림 ───────────────────────────────────────────────────────────
 
-/// 보낸 칸에 띄울 한 줄이 mod 를 기다리는 한도. 그동안 안 가져가면(mod 가 죽음·옛 판) 버린다 — 정본은 영수증이다.
+/// 보낸 칸에 띄울 한 줄이 mod 를 기다리는 한도. 그동안 안 가져가면(mod 가 죽음·이전 버전) 버린다 — 정본은 영수증이다.
 const NOTICE_TTL: Duration = Duration::from_secs(600);
 const NOTICE_CAP: usize = 20;
 
@@ -1304,7 +1304,7 @@ mod tests {
         apply("%f1", "s", &ev(json!({"kind": "tool", "phase": "start", "id": "b", "tool": "Read", "label": "main.rs", "agent": "sub1"})));
         apply("%f1", "s", &ev(json!({"kind": "tool", "phase": "end", "id": "b", "tool": "Read", "error": true})));
         apply("%f1", "s", &ev(json!({"kind": "background", "tasks": [{"id": "bg1", "type": "shell", "status": "running", "label": "npm run dev"}]})));
-        assert!(seq("%f1") >= before + 5, "도구 하나가 시작·끝나도 판이 오른다");
+        assert!(seq("%f1") >= before + 5, "도구 하나가 시작·끝나도 버전이 오른다");
         let state = PANES.lock().unwrap()["%f1"].state.clone();
         let facts = facts_of("%f1", &state).unwrap();
         assert_eq!(facts.state, "working");

@@ -11,7 +11,7 @@
 //!
 //! 설정 화면을 못 여는 기기(화면 없는 기기·ssh 로만 닿는 기기)용이다 — 앱 CLI 의 login 은
 //! 2026-09-29 정리로 빠졌다. 앱과 같은 파일·같은 함수(`device_auth`·`agent_accounts`)를 쓰므로
-//! 여기서 한 로그인을 새 판 앱이 그대로 이어 쓴다.
+//! 여기서 한 로그인을 새 버전 앱이 그대로 이어 쓴다.
 
 use kasa_device::{agent_accounts, device_auth};
 use kasa_identity::{relay_auth};

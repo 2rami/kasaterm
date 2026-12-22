@@ -1,4 +1,4 @@
-//! 이 기기가 마지막으로 맞춘 모습. 북마크는 동기화 id ↔ 로컬 id 짝과 묶음마다의 판, 내용은 지문만 남긴다.
+//! 이 기기가 마지막으로 맞춘 모습. 북마크는 동기화 id ↔ 로컬 id 짝과 묶음마다의 버전, 내용은 지문만 남긴다.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -24,7 +24,7 @@ pub struct KnownMark {
     pub place: Stamp,
     #[serde(default)]
     pub deleted: Option<Stamp>,
-    /// 이 판을 아직 관문에 못 올렸다(올리다 끊김·부딪힘·너무 큼). 올리기가 `Ok` 를 받을 때만 내린다 — 내리기 전에는
+    /// 이 버전을 아직 관문에 못 올렸다(올리다 끊김·부딪힘·너무 큼). 올리기가 `Ok` 를 받을 때만 내린다 — 내리기 전에는
     /// 바퀴마다 다시 올린다.
     #[serde(default)]
     pub dirty: bool,
@@ -35,7 +35,7 @@ impl KnownMark {
         self.deleted.as_ref().is_none_or(|d| std::cmp::max(&self.content, &self.place) > d)
     }
 
-    /// 내용 없이 판만 든 기록 — 합칠 때 내용은 로컬이나 관문의 것으로 채운다.
+    /// 내용 없이 버전만 든 기록 — 합칠 때 내용은 로컬이나 관문의 것으로 채운다.
     pub fn record(&self, title: String, url: String) -> MarkRecord {
         MarkRecord {
             collection: self.collection.clone(),
@@ -105,7 +105,7 @@ pub struct State {
     /// 사람 확인을 기다리는 지우기(동기화 id). 「지우기 확인」은 이 목록만 지운다.
     #[serde(default)]
     pub pending_deletions: BTreeSet<String>,
-    /// 설정 칸 → 마지막으로 맞춘 값의 지문과 판.
+    /// 설정 칸 → 마지막으로 맞춘 값의 지문과 버전.
     #[serde(default)]
     pub settings: BTreeMap<String, KnownSetting>,
     /// 관문 항목 이름 → 기기마다의 설정(내 것도 든다). 관문은 바뀐 것만 주니 여기 모아 둔다.

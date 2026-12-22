@@ -32,7 +32,7 @@
   앱 링크의 길(직통·믿는 중계)로 `can_view` 를 가른다.
 - [확인] Windows 서비스·도우미도 `kasaterm.exe` 다. 그래서 이름·경로로 앱을 세는 곳(`app_restart::ps_running_fn`, 기기에 둔 로그인
   자동 실행 스크립트)이 `--screen-service`·`--screen-agent` 를 따로 빼야 했다. 도우미 파이프는 같은 exe(`same_exe`)만 받는다.
-- [확인] MSI 는 `MajorUpgrade Schedule='afterInstallInitialize'`(옛 판을 먼저 다 지우고 새 판을 깐다) + 서비스 구성요소의
+- [확인] MSI 는 `MajorUpgrade Schedule='afterInstallInitialize'`(이전 버전을 먼저 다 지우고 새 버전을 깐다) + 서비스 구성요소의
   `ServiceControl Stop='both' Remove='uninstall'` 이다. **지금은 MSI 업데이트마다 서비스가 멈추고 지워졌다가 다시 깔린다.**
 - [확인] 맥에서 칸 셸·학생의 책임 프로세스는 `kasaterm.app` 이다. TCC 는 허락할 때의 서명 요구조건(csreq)을 함께 적어 두고, 서명
   신원이 바뀌면 설정 스위치가 켜진 채로 거부한다(자체 서명 → Developer ID `L366799VND` 로 바뀐 때 실측). 권한을 켠 뒤에는 그
@@ -54,7 +54,7 @@
 ### 새 실행 파일 `kasaterm-screen`(가칭)
 
 앱과 다른 이름의 작은 실행 파일 하나다. `kasa-device`(계정·명부·관문)에 기대지 않고 `kasa-net` 과 아래 두 크레이트만 쓴다 —
-의존이 작아야 판이 덜 바뀌고, 판이 덜 바뀌어야 업데이트로 스트림이 끊기는 일이 드물다.
+의존이 작아야 버전이 덜 바뀌고, 버전이 덜 바뀌어야 업데이트로 스트림이 끊기는 일이 드물다.
 
 | 크레이트(가칭) | 층 | 담는 것 | 옮겨 오는 곳 |
 |---|---|---|---|
@@ -71,7 +71,7 @@
 
 | 프로세스 | 계정·세션 | 맡는 것 |
 |---|---|---|
-| 서비스 `kasaterm-screen.exe --screen-service`(이름 `KasatermScreen` 그대로) | LocalSystem, 세션 0 | 도우미 감독(세션 바뀜·죽음·물러서기, 잡 오브젝트 그대로), **카사넷 화면 엔드포인트**, 제어 파이프, 허용 목록·설정 저장, 새 판으로 갈아타기 |
+| 서비스 `kasaterm-screen.exe --screen-service`(이름 `KasatermScreen` 그대로) | LocalSystem, 세션 0 | 도우미 감독(세션 바뀜·죽음·물러서기, 잡 오브젝트 그대로), **카사넷 화면 엔드포인트**, 제어 파이프, 허용 목록·설정 저장, 새 버전으로 갈아타기 |
 | 도우미 `kasaterm-screen.exe --screen-agent` | SYSTEM, 콘솔 세션 | 뜨기·압축·조작(보안 데스크톱까지)·**시스템 소리·스피커 끄기** — 지금 `win_agent.rs` 에 소리를 더한다. 장·소리를 세션 파이프로 서비스에 |
 | 앱 `kasaterm.exe` | 사용자 | 설정·명부를 제어 파이프로 넘김, 폰 `/screen/ws`·옛 보는 쪽 중계 |
 
@@ -137,7 +137,7 @@
 ```
 
 - `screen` 은 지금 뜻(이 기기 **앱 엔드포인트**가 `kasa/screen/1` 을 받는다) 그대로 둔다 — 옛 보는 쪽이 이것만 본다. 앱이 서비스를
-  대신 중계하는 동안 참이다(아래 「옛 판 호환」).
+  대신 중계하는 동안 참이다(아래 「이전 버전 호환」).
 - `screen_node` 는 서비스가 살아 있고 제어 길로 「준비됨」을 알렸을 때만 싣는다. 주소는 서비스가 제어 길로 알린 엔드포인트 주소다.
 - 앱이 없으면 `/version` 도 없다. 그때는 보는 쪽이 지난번에 배운 `screen_node` 를 쓴다(아래 「앱이 없을 때」).
 
@@ -159,17 +159,17 @@
   등록할 곳이 없으니 15분 뒤 폰은 못 붙는다.
 - 목록이 빈 서비스(앱이 한 번도 안 넘긴)는 아무도 받지 않는다.
 
-### 옛 판 호환
+### 이전 버전 호환
 
-| 보는 쪽 \ 보내는 쪽 | 옛 판(앱이 보냄) | 새 판(서비스) |
+| 보는 쪽 \ 보내는 쪽 | 이전 버전(앱이 보냄) | 새 버전(서비스) |
 |---|---|---|
-| 옛 판 | 지금 그대로 | 앱 엔드포인트로 붙는다 → **앱이 서비스에서 장을 받아 중계**(`screen: true` 유지). 앱이 재시작하면 끊기는 것은 지금과 같다 |
-| 새 판 | `screen_node` 가 없으니 앱 엔드포인트로 | 서비스로 직접. 앱이 재시작해도 이어진다 |
+| 이전 버전 | 지금 그대로 | 앱 엔드포인트로 붙는다 → **앱이 서비스에서 장을 받아 중계**(`screen: true` 유지). 앱이 재시작하면 끊기는 것은 지금과 같다 |
+| 새 버전 | `screen_node` 가 없으니 앱 엔드포인트로 | 서비스로 직접. 앱이 재시작해도 이어진다 |
 
 - 중계는 새 코드가 거의 없다: 앱이 꽂는 `Capture` 를 「서비스에 붙는 클라이언트」로 바꾸면 된다 — 지금 Windows 앱이 도우미 파이프로 장을 받는
   `AgentSession` 과 같은 꼴이다. 그러면 옛 보는 쪽(QUIC)과 폰 `/screen/ws` 영상 방식이 지금 코드(`serve_conn`·`serve_ws_with`) 그대로 돈다.
-- 중계로 보는 옛 보는 쪽은 소리를 못 받게 둘 수 있다(앱 소리 `Hub` 를 서비스 덩이로 채우는 일은 덤). preview 기기는 한 시간 안에 새 판이
-  되므로 중계는 한두 판만 둔다(결정 4).
+- 중계로 보는 옛 보는 쪽은 소리를 못 받게 둘 수 있다(앱 소리 `Hub` 를 서비스 덩이로 채우는 일은 덤). preview 기기는 한 시간 안에 새 버전이
+  되므로 중계는 한두 버전만 둔다(결정 4).
 
 ### 앱이 없을 때 — 찾기
 
@@ -203,7 +203,7 @@
 | `status` | 앱 → | 구독. 바뀔 때마다 `{viewers: [{id, label, since, audio, input}], node, capture, input}` — 앱이 「보는 중」 표시를 세운다 |
 | `ask_permission` | 앱 → | `screen`·`accessibility` — 맥 권한 창을 **서비스 프로세스가** 띄운다(TCC 는 띄운 프로세스에 붙는다) |
 | `kick` | 앱 → | 그 보는 쪽 연결을 닫는다 |
-| `restart_when_idle` | 앱 → | (macOS, P4) 보는 사람이 없을 때 스스로 끝낸다 — launchd 가 새 판으로 다시 띄운다. Windows 는 서비스가 등록 경로를 보고 스스로 한다 |
+| `restart_when_idle` | 앱 → | (macOS, P4) 보는 사람이 없을 때 스스로 끝낸다 — launchd 가 새 버전으로 다시 띄운다. Windows 는 서비스가 등록 경로를 보고 스스로 한다 |
 | `watch` | 앱 → (장 연결) | `Config` → 지금 Windows 장 연결의 `S`/`N`·`D`/`F`·`H` 그대로 — 앱의 중계(옛 보는 쪽·폰)용 |
 | `input`·`keyframe` | 앱 → | 지금 조작 연결의 `C`/`I`·`K` 그대로 |
 
@@ -234,11 +234,11 @@
 
 ## 4. 업데이트
 
-### 판 둘
+### 버전 둘
 
-- **서비스 판**(`kasaterm-screen` 의 판): 서비스 코드가 바뀔 때만 오른다. 앱 판과 따로 센다.
-- **제어 규약 판**(`proto`, 정수): 앱 ↔ 서비스 메시지가 바뀔 때만. 서비스는 받는 범위 `[min, max]` 를 `hello` 에 싣고, 앱은 둘 다 아는 가장 큰
-  값을 쓴다. 보는 쪽과의 계약(`kasa/screen/1`)은 이 판과 상관없다.
+- **서비스 버전**(`kasaterm-screen` 의 버전): 서비스 코드가 바뀔 때만 오른다. 앱 버전과 따로 센다.
+- **제어 규약 버전**(`proto`, 정수): 앱 ↔ 서비스 메시지가 바뀔 때만. 서비스는 받는 범위 `[min, max]` 를 `hello` 에 싣고, 앱은 둘 다 아는 가장 큰
+  값을 쓴다. 보는 쪽과의 계약(`kasa/screen/1`)은 이 버전과 상관없다.
 
 ### Windows — MSI
 
@@ -246,35 +246,35 @@
 
 | 구성요소 | GUID | 담는 것 |
 |---|---|---|
-| 서비스 실행 파일 | **서비스 판마다** 고정(판으로 지은 값), 폴더 `bin\screen\<서비스 판>\`, **`Permanent='yes'`** | `kasaterm-screen.exe` + `ServiceInstall`(`KasatermScreen`, `--screen-service`) + `ServiceControl Start='install'` — 멈춤·지움은 걸지 않는다 |
+| 서비스 실행 파일 | **서비스 버전마다** 고정(버전으로 지은 값), 폴더 `bin\screen\<서비스 버전>\`, **`Permanent='yes'`** | `kasaterm-screen.exe` + `ServiceInstall`(`KasatermScreen`, `--screen-service`) + `ServiceControl Start='install'` — 멈춤·지움은 걸지 않는다 |
 | 서비스 정책 | 늘 같다 | `SoftwareSASGeneration`(키 경로) + 방화벽 예외(서비스 실행 파일, 들어오는 UDP) |
 | 지우기 | 사용자 지정 동작 `ScreenServiceRemove`(WixQuietExec, `REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE`) | 서비스 멈추고 지우기, `bin\screen`·`%ProgramData%\kasaterm\screen` 걷기 |
 
-- `MajorUpgrade` 예약은 **지금 그대로 `afterInstallInitialize`**(옛 판을 다 지우고 새 판을 깐다).
-- 서비스는 **스스로 갈아탄다**: MSI 는 새 판을 옆 폴더에 깔고 등록 경로(`ImagePath`)만 바꾼다. 서비스가 2초마다 등록 경로와 제 실행 파일을
-  견줘 다르고 보는 사람이 없으면 「실패」로 끝나고, 서비스 관리자가 복구 동작(1·5·30초 뒤 다시 시작, 「실패로 끝남」에도)으로 새 판을 띄운다.
-  새 판은 지난 판 폴더를 치운다. 그래서 **결정 9(보는 사람이 떠날 때까지 미룸)를 서비스가 지킨다** — 업데이트 도우미는 할 일이 없다.
+- `MajorUpgrade` 예약은 **지금 그대로 `afterInstallInitialize`**(이전 버전을 다 지우고 새 버전을 깐다).
+- 서비스는 **스스로 갈아탄다**: MSI 는 새 버전을 옆 폴더에 깔고 등록 경로(`ImagePath`)만 바꾼다. 서비스가 2초마다 등록 경로와 제 실행 파일을
+  견줘 다르고 보는 사람이 없으면 「실패」로 끝나고, 서비스 관리자가 복구 동작(1·5·30초 뒤 다시 시작, 「실패로 끝남」에도)으로 새 버전을 띄운다.
+  새 버전은 지난 버전 폴더를 치운다. 그래서 **결정 9(보는 사람이 떠날 때까지 미룸)를 서비스가 지킨다** — 업데이트 도우미는 할 일이 없다.
 - 잰 것(서비스 PID·`ImagePath`·파일, 시험 MSI):
 
 | 업데이트 | 결과 |
 |---|---|
-| 지금 설치판 꼴(`kasaterm.exe` 구성요소에 서비스, `Stop='both'`)에서 넘어감 | 옛 제품이 서비스를 멈추고 지운 뒤 새 판이 깔고 띄운다 — **한 번 다시 켜짐**(넘어갈 때 한 번) |
-| 앱만 바뀜(서비스 판 같음) | **서비스 PID 그대로** |
-| 서비스 판이 바뀜 | **서비스 PID 그대로**(옛 판이 계속 돈다), `ImagePath` 는 새 폴더, 두 판 폴더가 다 있다 → 다시 켜면 새 판 |
+| 지금 설치 버전 꼴(`kasaterm.exe` 구성요소에 서비스, `Stop='both'`)에서 넘어감 | 옛 제품이 서비스를 멈추고 지운 뒤 새 버전이 깔고 띄운다 — **한 번 다시 켜짐**(넘어갈 때 한 번) |
+| 앱만 바뀜(서비스 버전 같음) | **서비스 PID 그대로** |
+| 서비스 버전이 바뀜 | **서비스 PID 그대로**(이전 버전이 계속 돈다), `ImagePath` 는 새 폴더, 두 버전 폴더가 다 있다 → 다시 켜면 새 버전 |
 | 지우기 | 서비스·`bin\screen` 사라짐, 재부팅 대기 없음 |
 
-- 처음 세운 꼴(`afterInstallExecute` + 판 붙은 구성요소)은 쓰지 않는다 — 잰 것과 까닭:
-  - `ServiceControl Stop·Remove` 까지 걸면 서비스 판이 바뀔 때 옛 제품 제거가 **같은 이름의 서비스를 지워 버렸다**.
-  - `Stop='install'` 을 걸면 서비스 판이 같아도 업데이트마다 다시 켜졌다.
-  - 멈춤을 빼면 서비스 판이 바뀔 때 재시작 관리자가 옛 파일을 쥔 서비스를 다시 켰다(`MSIRESTARTMANAGERCONTROL=Disable` 이어도 다시 켜지고
+- 처음 세운 꼴(`afterInstallExecute` + 버전 붙은 구성요소)은 쓰지 않는다 — 잰 것과 까닭:
+  - `ServiceControl Stop·Remove` 까지 걸면 서비스 버전이 바뀔 때 옛 제품 제거가 **같은 이름의 서비스를 지워 버렸다**.
+  - `Stop='install'` 을 걸면 서비스 버전이 같아도 업데이트마다 다시 켜졌다.
+  - 멈춤을 빼면 서비스 버전이 바뀔 때 재시작 관리자가 옛 파일을 쥔 서비스를 다시 켰다(`MSIRESTARTMANAGERCONTROL=Disable` 이어도 다시 켜지고
     `Config.Msi\*.rbf` 재부팅 대기가 남았다).
-  - 무엇보다 **굽기 스크립트의 `heat -gg` 가 웹 UI·협업 훅 파일의 구성요소 GUID 를 빌드마다 새로 짓는다.** `afterInstallExecute` 면 새 판을 깐
+  - 무엇보다 **굽기 스크립트의 `heat -gg` 가 웹 UI·협업 훅 파일의 구성요소 GUID 를 빌드마다 새로 짓는다.** `afterInstallExecute` 면 새 버전을 깐
     뒤 옛 제품 제거가 같은 경로의 새 파일을 지운다(구성요소 규칙 위반). 예약을 그대로 두면 이 위험이 없다.
 - 서비스 전용 MSI(결정 2 의 물러설 길)는 쓰지 않는다 — 한 MSI 로 위를 다 맞췄다.
 - 앱 [다시 켜기] 흐름(`swap_powershell` → 앱 종료 기다림 → `msiexec /passive` → 앱 다시 띄움)은 그대로다. 앱이 꺼져 있는 동안 보는 쪽은
   서비스에 붙어 있다.
-- 서비스 판은 `app/kasaterm-screen/Cargo.toml` 의 판이고 실행 파일 판(FileVersion)으로도 박힌다. 서비스 코드(그 크레이트·`kasa-cast`·
-  `kasa-cast-host`·`kasa-net`)를 바꾸면 판을 올리고 `source-hash.txt` 를 고친다 — 시험 `service_version_follows_its_source` 가 지킨다. 판이 같으면
+- 서비스 버전은 `app/kasaterm-screen/Cargo.toml` 의 버전이고 실행 파일 버전(FileVersion)으로도 박힌다. 서비스 코드(그 크레이트·`kasa-cast`·
+  `kasa-cast-host`·`kasa-net`)를 바꾸면 버전을 올리고 `source-hash.txt` 를 고친다 — 시험 `service_version_follows_its_source` 가 지킨다. 버전이 같으면
   설치된 서비스는 그대로라 새 코드가 안 간다.
 - 집 PC 관리자 ssh 에서 빌드할 때: `%USERPROFILE%\.cargo\bin` 의 rustup 대리 실행 파일은 심볼릭 링크라 관리자(높은 무결성) 프로세스가 못 따라간다
   (`os error 448`, 신뢰하지 않는 탑재 지점). 툴체인의 `cargo.exe` 를 바로 부르고 `RUSTC`·`RUSTDOC` 을 같은 폴더의 것으로 준다.
@@ -282,24 +282,24 @@
 ### macOS — Sparkle
 
 - 도우미는 `kasaterm.app` 안에 들어 있어 Sparkle 이 번들째 바꾼다. 갈아 끼우기는 이름 바꾸기라 [추측] 돌던 도우미는 옛 파일(지워진 아이노드)로
-  계속 돈다 — 스트림은 이어진다. 다음에 launchd 가 띄울 때 새 판이 뜬다.
-- 도우미가 2초마다 제 번들의 `Info.plist` 판(`CFBundleShortVersionString` = 서비스 판)을 읽어 제 판과 다르고 보는 사람이 없으면 끝 코드 75 로 끝나고,
-  launchd(`KeepAlive`)가 새 판을 띄운다. 보는 중에는 갈아 끼우지 않는다(결정 9). 서비스 판이 같으면 번들이 바뀌어도 돌던 도우미를 그대로 둔다.
+  계속 돈다 — 스트림은 이어진다. 다음에 launchd 가 띄울 때 새 버전이 뜬다.
+- 도우미가 2초마다 제 번들의 `Info.plist` 버전(`CFBundleShortVersionString` = 서비스 버전)을 읽어 제 버전과 다르고 보는 사람이 없으면 끝 코드 75 로 끝나고,
+  launchd(`KeepAlive`)가 새 버전을 띄운다. 보는 중에는 갈아 끼우지 않는다(결정 9). 서비스 버전이 같으면 번들이 바뀌어도 돌던 도우미를 그대로 둔다.
   앱 쪽 `restart_when_idle` 은 두지 않았다 — Windows 와 같이 서비스가 스스로 본다.
 - [확인] 2026-12-10: 도우미가 Sparkle 설치 임시 사본(`~/Library/Caches/com.kasa.kasaterm/org.sparkle-project.Sparkle/Installation/…`)에서
   떠, 그 사본이 지워진 뒤 사흘을 지워진 파일로 돌았다. 등록은 옛 번들 사본(0.2.267, 사람이 `.old` 로 옮겨 둔 것)을 가리켰다. 그 도우미는
-  화면 기록 권한이 안 먹어 폰 JPEG 길에 남의 창이 빠진 바탕화면만 보냈고(「변화 없음」), 판을 못 읽어 위 갈아타기도 안 걸렸으며,
+  화면 기록 권한이 안 먹어 폰 JPEG 길에 남의 창이 빠진 바탕화면만 보냈고(「변화 없음」), 버전을 못 읽어 위 갈아타기도 안 걸렸으며,
   지금 앱을 남의 실행 파일로 보고 제어·중계 소켓을 끊었다. 두 겹으로 막는다:
   - 도우미 — 제 번들 `Info.plist` 가 30초 이어서 없으면 보는 사람이 있어도 끝 코드 75 로 끝난다(갈아 끼우는 순간의 빈틈은 넘긴다).
   - 앱 — 부팅 때 등록이 켜져 있어도 제어 소켓 상대(`LOCAL_PEERPID` → `proc_pidpath`)가 제 번들의 `Library/LoginItems` 밖이면 등록을 풀고
     다시 등록한다 — launchd 가 이 번들 도우미를 띄운다.
-- [잴 것] (1) Sparkle 갈아 끼우기 동안·뒤에 도우미 프로세스가 살아 있는가(백그라운드 작업 관리 BTM 이 등록을 지우거나 죽이지 않는가), (2) 새 판
-  도우미가 같은 TCC 허락을 쓰는가(지정 요구조건이 번들 id·팀이라 같아야 한다), (3) Sparkle 설치기가 도우미를 끄지 않는가. 서명된 preview 판 두 개로
+- [잴 것] (1) Sparkle 갈아 끼우기 동안·뒤에 도우미 프로세스가 살아 있는가(백그라운드 작업 관리 BTM 이 등록을 지우거나 죽이지 않는가), (2) 새 버전
+  도우미가 같은 TCC 허락을 쓰는가(지정 요구조건이 번들 id·팀이라 같아야 한다), (3) Sparkle 설치기가 도우미를 끄지 않는가. 서명된 preview 버전 두 개로
   잰다 — 사람의 로그인 항목을 건드리므로 맥미니 같은 별도 기기·별도 사용자에서, 승인 뒤에.
 
 ### macOS 구현 (P4)
 
-- 번들: `kasaterm.app/Contents/Library/LoginItems/KasatermScreen.app`(번들 id `com.kasa.kasaterm.screen`, `LSUIElement`, 최소 13.0, 판 = 서비스 판)과
+- 번들: `kasaterm.app/Contents/Library/LoginItems/KasatermScreen.app`(번들 id `com.kasa.kasaterm.screen`, `LSUIElement`, 최소 13.0, 버전 = 서비스 버전)과
   `Contents/Library/LaunchAgents/com.kasa.kasaterm.screen.plist`(`BundleProgram`, `--launch-agent`, `RunAtLoad`·`KeepAlive`, `Aqua`,
   `AssociatedBundleIdentifiers = com.kasa.kasaterm`). `scripts/build-app.sh` 가 넣고 안쪽부터 서명한다.
 - 앱이 부팅 때 `SMAppService.agentServiceWithPlistName` 으로 등록한다(이미 켜졌으면 그대로, 「허용 필요」면 기록만). 검증 실행·번들 밖·13 이전은 등록하지
@@ -308,16 +308,16 @@
   같은 번들의 `Contents/MacOS/kasaterm`(`LOCAL_PEERPID` → `proc_pidpath`)인지 본다. 검증 실행은 uid 만 본다.
 - 도우미 안에서 뜨기·압축(SCK·VT)·소리(SCK 소리·스피커 끄기)·조작(CGEvent)·카사넷 노드가 한 프로세스다.
 - 번들에 Mach-O 를 더하면 릴리스 도구의 공증 사전 검사 목록(`tools/release/macsign.py` `HARDENED_SIGNED`)에도 넣는다 — 빠지면 preview 굽기가
-  「hardened 서명 목록 밖」으로 막힌다(2026-11-21 P2–P5 판이 그렇게 한 번 막혔다).
+  「hardened 서명 목록 밖」으로 막힌다(2026-11-21 P2–P5 버전이 그렇게 한 번 막혔다).
 
-### 판이 어긋날 때
+### 버전이 어긋날 때
 
 | 경우 | 동작 |
 |---|---|
-| 앱 새 판, 서비스 옛 판(같은 `proto` 범위) | 그대로 쓴다. 서비스 판이 다르면 보는 사람이 없을 때 갈아 끼운다 |
-| 앱이 아는 `proto` 와 서비스 범위가 안 겹침 | 앱은 서비스를 안 쓰고 앱 안 보내기로 물러난다(이행 동안), `screen_node` 를 안 싣고, 설정 칸에 「화면 서비스 판이 맞지 않아요」 |
-| 앱을 옛 판으로 되돌림 | 서비스는 옛 `proto` 를 받는 범위로 계속 받는다. 아주 옛 판(서비스를 모름)은 앱 안에서 보내고, 서비스도 따로 보낸다 — 아래 「둘이 같이 보낼 때」 |
-| 서비스만 깨진 판 | 서비스가 죽으면 SCM 복구·launchd 가 다시 띄우고, 거듭 죽으면 앱이 「화면 서비스가 멈췄어요」와 앱 안 보내기로 물러난다(이행 동안) |
+| 앱 새 버전, 서비스 이전 버전(같은 `proto` 범위) | 그대로 쓴다. 서비스 버전이 다르면 보는 사람이 없을 때 갈아 끼운다 |
+| 앱이 아는 `proto` 와 서비스 범위가 안 겹침 | 앱은 서비스를 안 쓰고 앱 안 보내기로 물러난다(이행 동안), `screen_node` 를 안 싣고, 설정 칸에 「화면 서비스 버전이 맞지 않아요」 |
+| 앱을 이전 버전으로 되돌림 | 서비스는 옛 `proto` 를 받는 범위로 계속 받는다. 아주 이전 버전(서비스를 모름)은 앱 안에서 보내고, 서비스도 따로 보낸다 — 아래 「둘이 같이 보낼 때」 |
+| 서비스만 깨진 버전 | 서비스가 죽으면 SCM 복구·launchd 가 다시 띄우고, 거듭 죽으면 앱이 「화면 서비스가 멈췄어요」와 앱 안 보내기로 물러난다(이행 동안) |
 
 ## 5. 권한
 
@@ -325,15 +325,15 @@
 
 - 화면 기록·손쉬운 사용은 **도우미 번들**(`com.kasa.kasaterm.screen`)에 붙인다. 지정 요구조건은
   `identifier "com.kasa.kasaterm.screen" and anchor apple generic and certificate leaf[subject.OU] = "L366799VND"` 꼴(Developer ID) —
-  번들 id·팀이 같으면 판이 바뀌어도 허락이 이어진다([확인] 앱 번들도 같은 규칙으로 재빌드 뒤 유지됐다).
+  번들 id·팀이 같으면 버전이 바뀌어도 허락이 이어진다([확인] 앱 번들도 같은 규칙으로 재빌드 뒤 유지됐다).
 - 권한 창은 도우미가 띄운다(`CGRequestScreenCaptureAccess`·`AXIsProcessTrustedWithOptions`). 설정에 「KasatermScreen」 이 따로 선다. 켠 뒤
   다시 켜야 할 것은 도우미뿐이다 — 도우미가 스스로 끝나면 launchd 가 바로 다시 띄운다. 칸·학생은 안 끊긴다.
 - 서명: `build-app.sh` 가 안쪽부터(도우미 → 앱) Developer ID·hardened runtime 으로 서명하고 공증에 함께 싣는다. 도우미 entitlements 는 따로 둔다.
-  애드혹·`kasaterm-dev` 서명 판은 지정 요구조건이 달라 허락이 따로 쌓인다 — 검증은 아래 리그처럼 칸 안에서 띄워 앱 권한을 빌린다.
+  애드혹·`kasaterm-dev` 서명 버전은 지정 요구조건이 달라 허락이 따로 쌓인다 — 검증은 아래 리그처럼 칸 안에서 띄워 앱 권한을 빌린다.
 - 맥미니가 권한 거부로 안 보이던 까닭은 [추측]이다. 후보: 서명 신원이 바뀐 뒤의 옛 csreq, macOS 의 주기적 화면 기록 재확인(지켜보는 사람이
   없는 기계라 창을 아무도 안 누른다). [잴 것] 맥미니에서 TCC.db 의 `kTCCServiceScreenCapture` csreq 를 지금 번들에 `codesign -v -R` 로 맞춰 보고,
   `log show --predicate 'subsystem == "com.apple.TCC"'` 로 거부 까닭을 본다. 주기적 재확인이 까닭이면 **분리로는 안 풀린다** — 도우미도 같은
-  재확인을 받는다. 그때 분리가 주는 것은 「다시 켜기가 싸다」와 「앱 서명·판 바뀜에 안 휘둘린다」뿐이다.
+  재확인을 받는다. 그때 분리가 주는 것은 「다시 켜기가 싸다」와 「앱 서명·버전 바뀜에 안 휘둘린다」뿐이다.
 
 ### 등록 방법
 
@@ -374,11 +374,11 @@
 
 ### 되돌리기
 
-- 보는 쪽과의 계약이 그대로라 **보내는 쪽 판을 되돌리면 `screen_node` 만 사라지고 새 보는 쪽은 앱 엔드포인트로 물러난다.** 그래서 보는 쪽의 「앱
+- 보는 쪽과의 계약이 그대로라 **보내는 쪽 버전을 되돌리면 `screen_node` 만 사라지고 새 보는 쪽은 앱 엔드포인트로 물러난다.** 그래서 보는 쪽의 「앱
   엔드포인트로 물러나기」는 이행이 끝나도 지우지 않는다(작다).
 - 끄는 스위치: 앱 `KASATERM_SCREEN_SERVICE=off`(설정 값도 같은 이름) — 앱이 서비스를 안 쓰고 앱 안에서 보낸다. 앱 안 보내기를 지우는 단계(P3·P5)
   전까지 산다.
-- Windows 는 MSI 실패 때 Windows Installer 가 옛 판을 그대로 두고(구성요소째), 서비스 판 폴더가 갈려 있어 옛 서비스가 남는다.
+- Windows 는 MSI 실패 때 Windows Installer 가 이전 버전을 그대로 두고(구성요소째), 서비스 버전 폴더가 갈려 있어 옛 서비스가 남는다.
 
 ## W1 실측 (2026-11-21 집 PC, 시험 서비스)
 
@@ -396,9 +396,9 @@
   요청 하나에 답 하나). 앱은 `Hybrid` 로 꽂는다 — 도우미가 있으면 도우미에서, 없으면(13 이전·개발 실행) 앱 안에서. 도우미가 `permission` 으로
   거절하면 도우미 권한 창을 한 번 띄우고 그동안 앱 안에서 뜬다(앱이 권한을 쥔 기기가 넘어가는 동안 끊기지 않게). 앱의 소리 허브는 도우미가
   있으면 뜨지 않는다 — 서비스로 붙는 보는 쪽은 도우미가 소리를 보내고, 앱으로 중계되는 옛 보는 쪽은 소리 없이 본다.
-- 실측(같은 맥, 디버그 판, 도우미 직접 실행 + 격리 앱): 앱이 도우미 제어 소켓에 붙고, 폰 영상 소켓(`/screen/ws?codec=hevc`)이 도우미 화면
+- 실측(같은 맥, 디버그 버전, 도우미 직접 실행 + 격리 앱): 앱이 도우미 제어 소켓에 붙고, 폰 영상 소켓(`/screen/ws?codec=hevc`)이 도우미 화면
   3024×1964 HEVC 를 4초에 106장(청한 30fps), JPEG 소켓이 3초에 22장(8fps, ack)을 받았다. 앱 프로세스는 `local.sock` 연결 둘을 쥐었다.
-- 넘어가기 실측(집 PC, 실제 실행 파일, 시험 제품 `kasaterm-wtest`·서비스 `KasatermScreenT`): 옛 꼴(설치판 `kasaterm.exe --screen-service`)에서
+- 넘어가기 실측(집 PC, 실제 실행 파일, 시험 제품 `kasaterm-wtest`·서비스 `KasatermScreenT`): 옛 꼴(설치 버전 `kasaterm.exe --screen-service`)에서
   P2·P3 꼴 MSI 로 올리자 옛 서비스가 걷히고 `kasaterm-screen` 서비스(세션 0)·도우미(세션 1)가 섰다. 탐침 16초 900장·소리 3139덩이·지연 p50 6.5ms,
   조작(Esc) 접수. 사람 세션의 일반 권한 작업으로 띄운 UAC 창(consent.exe)에 장이 그 초 59→44 로 줄었다 이어졌다(보안 데스크톱을 따라감).
   창이 2초 안에 닫혔고 그 PC 를 사람이 쓰는 중(콘솔 유휴 없음)이라 원격 Esc 로 닫기는 다시 재지 않았다 — S3b 실측이 그 길이다.
@@ -415,12 +415,12 @@
   `app/kasaterm/src/screen_service.rs`(2초마다 `allow`(바뀔 때만)·`settings`(바뀔 때만)·`status` → `kasanet::set_screen_node`).
 - 함정(1.3.0 → 1.3.1): 앱은 붙은 파이프의 소유자가 SYSTEM 인지 본다. LocalSystem 이 만든 개체의 기본 소유자는 Administrators 라
   보안 설명자에 `O:SY` 를 안 적으면 앱이 제어 파이프를 거절하고 「화면 서비스가 없다」로 남는다(허락 목록을 못 넘겨 서비스의 보는 쪽 0).
-  도우미 파이프는 처음부터 `O:SY` 였다. 시험 서비스·탐침은 카사넷으로만 붙어 이 길을 안 지났다 — 설치판에서 처음 드러났다.
+  도우미 파이프는 처음부터 `O:SY` 였다. 시험 서비스·탐침은 카사넷으로만 붙어 이 길을 안 지났다 — 설치 버전에서 처음 드러났다.
 - 함정(앱이 켜진 채 MSI): 서비스의 상대 확인(`trusted_app`)은 `QueryFullProcessImageNameW` 로 상대 실행 파일을 본다. 이 값은 이름 바꾸기를
   따라가서, 쓰는 중인 `bin\kasaterm.exe` 를 MSI 가 `C:\Windows\Installer\Config.Msi\*.rbf` 로 옮기면 도는 옛 앱이 그 경로로 보인다 — 서비스가
   파이프를 끊고 앱은 5초마다 「hello: failed to fill whole buffer」, `screen_node` 없이 앱 길로 보낸다. 앱을 다시 띄우면 붙는다. 앱 안 업데이트는
   앱이 꺼진 뒤 설치해(`win_update.rs`) 이 꼴이 안 나고, 켜 둔 채 `msiexec /qn` 으로 손수 깔 때만 난다.
-- 설치판(2026-11-22, 집 PC, v0.2.265 — 위 까닭으로 앱을 다시 띄운 뒤): 「화면 서비스 1.3.1 붙음」, `/version` 에 `screen_node`(국내 중계),
+- 설치 버전(2026-11-22, 집 PC, v0.2.265 — 위 까닭으로 앱을 다시 띄운 뒤): 「화면 서비스 1.3.1 붙음」, `/version` 에 `screen_node`(국내 중계),
   서비스 허락 목록에 명부 기기 3(폰 0), 국내 중계가 서비스 노드를 허용. 사람이 여는 화면 칸 연결은 이 기록에 없다.
 - 보는 쪽 길: `kasanet::learn` 이 `/version` 의 `screen_node` 를 보면 그 노드와 길을 따로 쥔다(`Link::start_alpn` + `kasa/screen-link/1` —
   서비스 노드는 `fwd` 를 안 받는다). `kasanet::connect_screen` 은 그 길이 직통·믿는 중계면 서비스로, 아니면 앱으로 붙는다. `can_view` 는
@@ -440,8 +440,8 @@
 |---|---|---|---|
 | P0 실측 | 아래 「재야 할 것」 1–7. 시험 MSI·시험 서비스·서명된 시험 도우미로 잰다. 제품 코드 변경 없음 | 시험 스크립트 수백 줄, 1–2일 | 이 문서에 수치·결론 |
 | P1 떼어 옮기기 | `kasa-cast`·`kasa-cast-host` 로 옮긴다. 동작 그대로 | 옮김 약 4,500줄, 새 약 200줄 | 앱 시험·`kasa-remote screen_stream` 시험·`check-workspace` 통과, 리그 S1 수치 그대로 |
-| P2 Windows 서비스가 보냄 | `kasaterm-screen.exe`(서비스·도우미, 소리는 도우미), 서비스 키·엔드포인트, 제어 파이프, 허용 목록 넘기기·저장, `/version screen_node`, 보는 쪽 서비스 링크·물러나기, 앱 중계(`Capture` = 서비스 클라이언트), MSI(판마다 Permanent 서비스 구성요소·정책·방화벽·지우기 동작)·서비스가 스스로 갈아타기·복구 동작 | 새 약 2,000–2,500줄, MSI 약 60줄 | 아래 리그 W1–W3 |
-| P3 Windows 정리 | `kasaterm.exe --screen-service`·`--screen-agent`(앱 실행 파일의 서비스·도우미 모드)와 업데이트·재시작 도우미의 이름 세기 예외를 지웠다. 앱 안 보내기(도우미가 없을 때 앱이 직접 뜨기)는 휴대판(zip)·개발 실행이 쓰므로 둔다 | 지움 약 30줄 | 앱 시험, 집 PC 설치판 |
+| P2 Windows 서비스가 보냄 | `kasaterm-screen.exe`(서비스·도우미, 소리는 도우미), 서비스 키·엔드포인트, 제어 파이프, 허용 목록 넘기기·저장, `/version screen_node`, 보는 쪽 서비스 링크·물러나기, 앱 중계(`Capture` = 서비스 클라이언트), MSI(버전마다 Permanent 서비스 구성요소·정책·방화벽·지우기 동작)·서비스가 스스로 갈아타기·복구 동작 | 새 약 2,000–2,500줄, MSI 약 60줄 | 아래 리그 W1–W3 |
+| P3 Windows 정리 | `kasaterm.exe --screen-service`·`--screen-agent`(앱 실행 파일의 서비스·도우미 모드)와 업데이트·재시작 도우미의 이름 세기 예외를 지웠다. 앱 안 보내기(도우미가 없을 때 앱이 직접 뜨기)는 휴대 버전(zip)·개발 실행이 쓰므로 둔다 | 지움 약 30줄 | 앱 시험, 집 PC 설치 버전 |
 | P4 macOS 도우미 | `KasatermScreen.app`, `SMAppService`, 유닉스 소켓 제어·서명 확인, 권한 창·상태 표시, `build-app.sh` 안쪽 서명·공증, 보는 사람 없을 때 갈아 끼우기 | 새 약 1,500–2,000줄, 굽기 약 80줄 | 아래 리그 M1–M3 |
 | P5 앱 없이 | 보는 쪽이 배운 서비스 노드를 키 옆 `kasanet-screens.json` 에 남겨 다음 실행이 그 노드로 붙는다, `relay.sh ids` 가 서비스 id 도 보인다, 맥 앱은 폰 웹소켓(영상·JPEG)·옛 보는 쪽을 도우미 화면으로 중계한다(`kasa_cast_host::local`, 도우미가 권한이 아직 없으면 도우미 권한 창 한 번 + 그동안 앱 안에서). Windows JPEG 는 권한 문제가 없어 앱이 그대로 뜬다 | 새 약 500줄 | 앱이 꺼진 기계를 칸으로 본다 |
 
@@ -455,8 +455,8 @@
   카사텀이라 화면 권한을 빌린다 — 사람 로그인 항목에 등록하지 않는다). `KASATERM_SCREEN_KEY`·`KASATERM_SCREEN_STATE=<리그 폴더>`·
   `KASATERM_KASANET_BIND=127.0.0.1:0`. A 가 보는 중에 B 앱 PID 만 끝냈다 다시 띄운다 — `[screen-view-test]` 의 fps 가 그 사이 떨어지지 않고
   끊김이 0 인지, B 가 다시 떠 `allow`·`settings` 를 다시 넘기는지.
-- **M2 맥 — 옛 보는 쪽**: A 를 P1 판(서비스 모름)으로 띄워 B 앱 중계로 보이는지.
-- **M3 맥 — 등록·업데이트·TCC**: 서명된 preview 판 둘로 `SMAppService` 등록 → 권한 → Sparkle 갈아 끼우기 → 보는 사람 없을 때 갈아 끼우기. 사람의
+- **M2 맥 — 옛 보는 쪽**: A 를 P1 버전(서비스 모름)으로 띄워 B 앱 중계로 보이는지.
+- **M3 맥 — 등록·업데이트·TCC**: 서명된 preview 버전 둘로 `SMAppService` 등록 → 권한 → Sparkle 갈아 끼우기 → 보는 사람 없을 때 갈아 끼우기. 사람의
   로그인 항목을 바꾸므로 별도 기기·별도 사용자에서, 사람 승인 뒤.
 - **W1 Windows — 앱 없이 보내기**: S3b 처럼 관리자 ssh 에서 시험 서비스(`sc.exe create KasatermScreenTest binPath= "\"<리그>\bin\screen\0\kasaterm-screen.exe\" --screen-service"`,
   서비스 환경 `KASATERM_SCREEN_SERVICE_NAME=KasatermScreenTest`·`KASATERM_SCREEN_PIPE`·`KASATERM_SCREEN_CTL`·`KASATERM_SCREEN_STATE`·`KASATERM_KASANET_BIND` 로 사람
@@ -464,7 +464,7 @@
   리그 폴더 exe, 시험 뒤 바로 `sc.exe delete`. 보는 쪽은 같은 실행 파일의 탐침(`kasaterm-screen --probe-watch <키> <screen-status.json> <초>`)이다 —
   탐침 id(`--probe-id`)를 리그 상태 폴더 `allow.json` 에 미리 넣고, 루프백 밖 UDP 를 안 열게 둘 다 `KASATERM_KASANET_BIND=127.0.0.2:0`. 앱 없이 장·소리가
   오는지, 지연(뜸→받음)이 앱 직결과 견줘 늘지 않는지 잰다.
-- **W2 Windows — MSI 업데이트**: P0 의 시험 MSI 셋을 실제로 깔아 본다(사람 설치판과 다른 ProductCode·UpgradeCode·서비스 이름으로).
+- **W2 Windows — MSI 업데이트**: P0 의 시험 MSI 셋을 실제로 깔아 본다(사람 설치 버전과 다른 ProductCode·UpgradeCode·서비스 이름으로).
 - **W3 Windows — 소리·보안 데스크톱**: UAC 창이 장에 실리고 원격 Esc 로 닫히는 S3b 시험을 서비스 길로 다시. 소리는 세션 0 이 튼 소리를 뜨던 S4 실측을
   서비스 길로 다시.
 - 시험: `kasa-cast` 제어 규약(허용 목록 통째 바꿈·저장·다시 읽기, 폰 만료, 빈 목록이면 거절, `proto` 고르기), 보는 쪽이 `screen_node` 를 먼저 쓰고
@@ -474,12 +474,12 @@
 
 | # | 모르는 것 | 결과 |
 |---|---|---|
-| 1 | MSI 가 앱만 바뀐 업데이트에서 서비스를 안 멈추는가 | **[확인] 된다** — 위 「Windows — MSI」 꼴(Permanent 서비스 구성요소, 예약 그대로)로. 서비스 판이 바뀌어도 안 멈추고 서비스가 스스로 갈아탄다 |
+| 1 | MSI 가 앱만 바뀐 업데이트에서 서비스를 안 멈추는가 | **[확인] 된다** — 위 「Windows — MSI」 꼴(Permanent 서비스 구성요소, 예약 그대로)로. 서비스 버전이 바뀌어도 안 멈추고 서비스가 스스로 갈아탄다 |
 | 2 | SYSTEM 도우미가 사용자 세션 소리를 뜨고 장치를 음소거하나 | **[확인] 된다** — 꾸러미 300개/3초·봉우리 −16.4dBFS, 음소거 켜기·되돌리기 |
-| 3 | Sparkle 갈아 끼우기 뒤 도우미가 살고 등록·TCC 가 이어지나 | P4 에서 잰다 — 서명된 preview 판 둘과 사람의 로그인 항목 승인이 필요하다 |
+| 3 | Sparkle 갈아 끼우기 뒤 도우미가 살고 등록·TCC 가 이어지나 | P4 에서 잰다 — 서명된 preview 버전 둘과 사람의 로그인 항목 승인이 필요하다 |
 | 4 | 맥미니 거부의 까닭 | 못 쟀다 — 2026-11-21 맥미니 ssh 길(직접·Cloudflare·경유)이 다 닫혀 있었다. P4 에서 다시 본다 |
 | 5 | 도우미 → 서비스 파이프가 지연을 더하나 | **[확인] 거의 안 더한다** — W1(2026-11-21 집 PC): 뜸→받음 p50 6.5·p90 8.5ms(앱 직결 화면→풀림 6–7ms), 압축 끝→받음 p50 0.28ms |
-| 6 | 세션 0 서비스의 방화벽·UPnP | 루프백 리그만 쟀다(방화벽 무관). MSI 가 서비스 실행 파일에 들어오는 UDP 예외를 건다. 실기 설치판에서 같은 망 직통을 본다 |
+| 6 | 세션 0 서비스의 방화벽·UPnP | 루프백 리그만 쟀다(방화벽 무관). MSI 가 서비스 실행 파일에 들어오는 UDP 예외를 건다. 실기 설치 버전에서 같은 망 직통을 본다 |
 | 7 | 두 프로세스가 같은 출력을 DXGI 복제할 수 있나 | **[확인] 된다** — SYSTEM 프로세스 둘이 같은 출력을 함께 복제해 4초에 476장씩 받았다(그 PC 주사율) |
 
 ## 결정 (2026-11-21)
@@ -487,14 +487,14 @@
 모두 권장안으로 정했다. 단계 사이에 사람 확인을 기다리지 않고 P0 부터 P5 까지 잇는다.
 
 1. 서비스 키 — **서비스 자기 키.** 국내 중계 허용 목록에 기기마다 서비스 id 를 한 줄 더 넣는다.
-2. Windows 설치 — **한 MSI 안 판 붙은 구성요소.** P0 의 재야 할 것 1 이 실패하면 서비스 전용 MSI 로 바꾸고 그 까닭을 이 문서에 적는다.
+2. Windows 설치 — **한 MSI 안 버전 붙은 구성요소.** P0 의 재야 할 것 1 이 실패하면 서비스 전용 MSI 로 바꾸고 그 까닭을 이 문서에 적는다.
 3. 맥 등록 — **`SMAppService.agent`**(13+). 13 이전은 앱 안에서 보낸다.
-4. 옛 보는 쪽 — **앱이 한두 판 중계**한다.
+4. 옛 보는 쪽 — **앱이 한두 버전 중계**한다.
 5. Windows 로그인 전 화면 — **기본 켬.** 붙는 쪽은 그대로 명부 기기·주인 폰뿐이다.
 6. 누가 볼 수 있나 — **지금처럼 명부 기기 전부·주인 폰.** 기기별 칸은 두지 않는다.
 7. 첫 짝짓기 — **앱을 한 번 띄우는 것으로 한다.** 앱 없이 짝짓는 CLI 는 두지 않는다.
 8. 폰 JPEG — **P5 에서 서비스로 옮긴다.**
-9. 서비스 판이 바뀌었는데 누가 보고 있으면 — **보는 사람이 다 떠날 때까지 미룬다.**
+9. 서비스 버전이 바뀌었는데 누가 보고 있으면 — **보는 사람이 다 떠날 때까지 미룬다.**
 
 ## 보기 앱 KasaDesk
 
@@ -532,7 +532,7 @@ Windows 는 책상 위 모니터와 책상 밑 타워, 맥미니는 왼벽 선�
 - 명부는 이 기기 본 앱에 묻는다(`/machines`, 기기마다 루프백 base 의 `/version`) — 5초마다. 본 앱이 없거나 그 기기 길이 끊기면 상태 폴더의 지난
   명부(`roster.json`, 기기 종류·공개키·주소)로 보인다. 주소가 바뀌었어도 같은 중계를 홈으로 쓰면 중계 신호로 찾는다.
 - 기기마다 화면 서비스 노드(`screen_node`, `SCREEN_LINK_ALPN`)와 앱 노드(fwd ALPN 으로 길만 — 돌리기가 비어 스트림은 못 연다)로 길을 쥐고,
-  서비스 길이 데이터를 실을 길(직통·국내 중계)이면 서비스로, 아니면 화면을 받는 판의 앱으로 붙는다 — 본 앱 `kasanet::connect_screen` 과 같은 판정.
+  서비스 길이 데이터를 실을 길(직통·국내 중계)이면 서비스로, 아니면 화면을 받는 버전의 앱으로 붙는다 — 본 앱 `kasanet::connect_screen` 과 같은 판정.
 - 보기는 본 앱 화면 탭과 같은 `kasa-castview` 다 — 풀기·소리·조작 판정(맥→Windows 키 자리·⌘→Alt·⌥→Windows 키·⌥만 → 시작 메뉴·Caps Lock →
   한/영)·HUD·키 메뉴·화면 고르기가 둘에서 같다. HUD 에 「기기」(고르기로)·「전체 화면」을 더 얹는다. 창 닫기·붙여넣기는 본 앱 꺼낸 화면 창과
   같은 손가락(맥 ⌘W·⌘V, Windows Ctrl+Shift+W·Ctrl+V), 맥은 ⌃⌘F 도 전체 화면이다.
@@ -541,13 +541,13 @@ Windows 는 책상 위 모니터와 책상 밑 타워, 맥미니는 왼벽 선�
 
 ### 계정 로그인 — 카사텀 없는 컴퓨터에서
 
-- 고르기 화면 오른쪽 위 「로그인」 → 로그인 판: 관문이 켠 Google·GitHub(시스템 브라우저 + PKCE 루프백 되돌아오기, `docs/account-oauth.md`)와
+- 고르기 화면 오른쪽 위 「로그인」 → 로그인 창: 관문이 켠 Google·GitHub(시스템 브라우저 + PKCE 루프백 되돌아오기, `docs/account-oauth.md`)와
   아이디·비밀번호(`/relay/login`). 관문에는 폰과 같은 `kind: phone` 기기로 남는다(이름 「KasaDesk · <컴퓨터>」, 설치마다 고정 id).
   연결 안 된 Google·GitHub 계정이면 새 계정을 만들지 않고(`choose: true`) 카사텀에서 먼저 잇게 안내한다. 자격은 상태 폴더 `account.json`(0600).
 - 기기 목록: `/relay/account-machines` 와 기기마다 `/relay/account/m/~<id>/version`(30초마다). 이 기기 본 앱 명부와 같은 카사넷 id 면 한
   줄로 합치고, 내 보기 앱 id 를 알리는 기기(이 컴퓨터의 본 앱)는 뺀다. 관문이 401 이면 로그아웃한다.
 - Y60 조명은 Windows 카사텀의 `/version.kasadesk_rgb`를 확인한 뒤 계정 소유 기기의
-  `POST /relay/account/m/~<id>/kasadesk/rgb`로 연결한다. 관문과 호스트 양쪽에 RGB 지원 판이 필요하다.
+  `POST /relay/account/m/~<id>/kasadesk/rgb`로 연결한다. 관문과 호스트 양쪽에 RGB 지원 버전이 필요하다.
   관문은 현재 계정에 등록된 데스크톱의 직접 업링크에만 소유 권한을 싣는다. 호스트는 RGB Control의 루프백 대시보드에
   여섯 팬의 배치 확인(`capability`), 색·냉각·LCD 조회(`snapshot`), 자리별 고정 색 지정·해제(`color`)만 전달한다. Razer Chroma Addressable RGB Controller가 감지되면
   같은 요청의 `spot: "gpu"`로 그래픽카드의 고정 색을 지정·해제할 수 있다. `gpu_light`의 `sample`은 팬 효과의 대표색이고
@@ -571,10 +571,10 @@ Windows 는 책상 위 모니터와 책상 밑 타워, 맥미니는 왼벽 선�
 
 ### 싣기
 
-- 카사텀 번들·MSI 에는 싣지 않는다 — 판도 피드도 따로다(2026-11-23 저장소를 뗐다. 그전 판은 `Contents/Applications/KasaDesk.app`·
+- 카사텀 번들·MSI 에는 싣지 않는다 — 버전도 피드도 따로다(2026-11-23 저장소를 뗐다. 그전 버전은 `Contents/Applications/KasaDesk.app`·
   `bin\kasadesk.exe` 로 같이 실었다).
-- 맥: 공증된 `KasaDesk-<판>-macos-arm64.dmg`(번들 id `com.kasa.kasadesk`), 번들 안 Sparkle 이 `https://2rami.github.io/kasadesk/appcast.xml`
-  을 본다. Windows: `KasaDesk-<판>-windows-x86_64.msi`(Program Files, 시작 메뉴, 들어오는 UDP 방화벽 예외 — 사람 권한 프로세스라 묻기
+- 맥: 공증된 `KasaDesk-<버전>-macos-arm64.dmg`(번들 id `com.kasa.kasadesk`), 번들 안 Sparkle 이 `https://2rami.github.io/kasadesk/appcast.xml`
+  을 본다. Windows: `KasaDesk-<버전>-windows-x86_64.msi`(Program Files, 시작 메뉴, 들어오는 UDP 방화벽 예외 — 사람 권한 프로세스라 묻기
   창이 사람 앞에 뜨고 답하기 전엔 같은 망 직통이 막힌다), 앱이 `appcast-win.xml` 을 보고 서명을 확인한 MSI 를 칩으로 알린다.
 - 피드는 보기 앱 전용 EdDSA 키로 서명한다(카사텀 키와 다르다). 개인키·서명 열쇠고리·공증 프로필은 릴리스 기계에만 있고, 릴리스는 그
   저장소의 `scripts/release.py` 하나다.

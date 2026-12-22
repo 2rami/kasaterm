@@ -4795,7 +4795,7 @@ impl App {
             if !floating_capsules.is_empty() {
                 capsule_hits = crate::auxterm::paint_capsules(g, &floating_capsules, capsule_area, self.pane_options.float_corner, self.cursor_px);
             }
-            // 모서리 카드 — 아래에서 위로 복원 진행 · 올리기 · 새 판. 자리가 모자라면 `layer::stack_cards` 가 접거나 미룬다.
+            // 모서리 카드 — 아래에서 위로 복원 진행 · 올리기 · 새 버전. 자리가 모자라면 `layer::stack_cards` 가 접거나 미룬다.
             let card_win_w = win_px.0 / scale;
             // 남은 것을 **하나씩** 세운다 — 전엔 첫 줄 하나뿐이라 무엇이 남았는지 몰랐다.
             let restore_detail = restore_toast_visible.then(|| self.restore_progress.as_ref().map(|p| p.pending_lines())
@@ -4871,7 +4871,7 @@ impl App {
             if let (Some(view), Some(slot)) = (upload_view, upload_slot) {
                 crate::remote_drop::paint_card(g, &view, card_win_w, slot);
             }
-            // 새 판 알림 — 창 위쪽 가운데. 사람이 눌러야 할 때만 선다(`update_card::notice_content`).
+            // 새 버전 알림 — 창 위쪽 가운데. 사람이 눌러야 할 때만 선다(`update_card::notice_content`).
             let notice = self.update_card.stage.as_ref().and_then(|stage| crate::update_card::notice_content(
                 stage, &self.update_card.facts(), crate::update_card::asked(), crate::update_card::dismissed(stage),
             ));
@@ -6110,7 +6110,7 @@ fn statusbar_tool_reserve(last_used: Option<f32>, share: f32) -> f32 {
 
 /// 이번 칩이 쓸 수 있는 폭. 아직 안 그린 칩들 몫(`later_reserve`)만 남기고 나머지는
 /// 이번 칩 차지다 — 숫자 하나짜리 칩에 칸을 통째로 남겨 두면 가운데가 빈 채로 기기
-/// 이름·판 번호가 「…」로 잘린다. 제 몫(`share`)보다 적게 받는 칩은 없다.
+/// 이름·버전 번호가 「…」로 잘린다. 제 몫(`share`)보다 적게 받는 칩은 없다.
 fn statusbar_slot_cap(room: f32, share: f32, later_reserve: f32) -> f32 {
     (room - later_reserve).max(share)
 }
@@ -6218,7 +6218,7 @@ mod tests {
         // 처음 보는 칩은 제 몫 통째 — 그때는 칸이 고르게 나뉠 때와 같다.
         assert_eq!(statusbar_tool_reserve(None, 100.0), 100.0);
         assert_eq!(statusbar_slot_cap(900.0, 100.0, 800.0), 100.0);
-        // 숫자 칩이 30 만 썼으면 30 만 남겨 두고, 나머지는 판 번호가 쓴다.
+        // 숫자 칩이 30 만 썼으면 30 만 남겨 두고, 나머지는 버전 번호가 쓴다.
         assert_eq!(statusbar_tool_reserve(Some(30.0), 100.0), 30.0);
         assert_eq!(statusbar_slot_cap(900.0, 100.0, 4.0 * 30.0), 780.0);
         // 제 몫보다 많이 썼어도(두 칸짜리 등) 예약은 제 몫까지만.

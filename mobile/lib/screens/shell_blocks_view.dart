@@ -368,7 +368,7 @@ class _ShellBlocksViewState extends State<ShellBlocksView> {
       if (_old) {
         return _Centered(
           (_) => TwinsNotice(
-            text: '이 데스크톱 판은 명령 묶음을 몰라요\n새 판에서 보여요',
+            text: '이 데스크톱 버전은 명령 묶음을 몰라요\n새 버전에서 보여요',
             action: action,
           ),
         );

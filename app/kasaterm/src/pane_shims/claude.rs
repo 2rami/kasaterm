@@ -886,7 +886,7 @@ mod tests {
     fn rename_command_removed_only_when_it_is_ours() {
         // 트리플을 걷어내 내장 /rename 이 다시 도니, 우리가 심었던 대체 커맨드는 지운다.
         assert!(rename_cmd_is_ours(Some(&format!(
-            "---\ndescription: 옛 버전\n---\n{RENAME_CMD_MARK}\n"
+            "---\ndescription: 이전 버전\n---\n{RENAME_CMD_MARK}\n"
         ))));
         // 표식 없는 파일은 사용자 것 — 자동 정리가 남의 편집을 지우면 더 나쁘다.
         assert!(!rename_cmd_is_ours(Some(

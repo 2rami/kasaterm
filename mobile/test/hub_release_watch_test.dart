@@ -42,7 +42,7 @@ void main() {
   });
   tearDown(() => messenger.setMockMethodCallHandler(channel, null));
 
-  testWidgets('관문에 늘 하나 매달려 판이 바뀌면 곧바로 다시 묻고, 뒤로 가면 멈춘다', (tester) async {
+  testWidgets('관문에 늘 하나 매달려 버전이 바뀌면 곧바로 다시 묻고, 뒤로 가면 멈춘다', (tester) async {
     final server = _WatchServer();
     await tester.pumpWidget(MaterialApp(
       theme: buildTheme(Brightness.light),
@@ -55,7 +55,7 @@ void main() {
     await tester.pump();
     expect(server.asked, [null, '2610011500']);
 
-    // 관문이 붙들다 새 판으로 답하면 그 판을 들고 곧바로 다시 매달린다.
+    // 관문이 붙들다 새 버전으로 답하면 그 버전을 들고 곧바로 다시 매달린다.
     server.answers.last.complete(_build('2610011600'));
     await tester.pump();
     expect(server.asked.last, '2610011600');

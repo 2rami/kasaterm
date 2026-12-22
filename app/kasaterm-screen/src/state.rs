@@ -116,7 +116,7 @@ impl State {
         write_json(&self.dir.join(SETTINGS_FILE), &s.to_json());
     }
 
-    /// 업데이트 도우미(관리자 아닐 수 있다)가 읽는 공개 상태 — 서비스 판과 지금 보는 수만. 상태 폴더 옆에 둔다(폴더는 잠겨 있다).
+    /// 업데이트 도우미(관리자 아닐 수 있다)가 읽는 공개 상태 — 서비스 버전과 지금 보는 수만. 상태 폴더 옆에 둔다(폴더는 잠겨 있다).
     pub fn public_status_path(&self) -> PathBuf {
         self.dir.with_file_name("screen-status.json")
     }

@@ -26,7 +26,7 @@ pub(super) fn appkit_page(s: &Snapshot) -> Page {
     })));
 
     let spot = s.pane_options.notice_spot;
-    device.push(Row::new("앱 안 알림 자리", "승인·새 판처럼 창 안에 뜨는 알림이에요", Some(Control::Popup(
+    device.push(Row::new("앱 안 알림 자리", "승인·새 버전처럼 창 안에 뜨는 알림이에요", Some(Control::Popup(
         crate::pane_options::Spot::NOTICE
             .map(|(item, _, label)| Choice::new(label, item == spot, SettingsAction::PaneOption(crate::pane_options::Change::NoticeSpot(item))))
             .to_vec(),

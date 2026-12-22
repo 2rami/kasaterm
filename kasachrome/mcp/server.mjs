@@ -19,7 +19,7 @@ import { resolveBrowserArgs } from './localhost-route.mjs'
 import { humanOnPhone, withHumanNote, showHuman, PHONE_NOTE } from './human-route.mjs'
 import { login } from './login.mjs'
 
-// 서버 이름은 한 곳에만. 배포판은 이 한 줄만 치환하면 로그·MCP 핸드셰이크가 함께 따라온다.
+// 서버 이름은 한 곳에만. 배포 버전은 이 한 줄만 치환하면 로그·MCP 핸드셰이크가 함께 따라온다.
 const NAME = 'kasachrome'
 const HERE = dirname(fileURLToPath(import.meta.url))
 const BRIDGE = join(HERE, '..', 'bridge', 'server.mjs')

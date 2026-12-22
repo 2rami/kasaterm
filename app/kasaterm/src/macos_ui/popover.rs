@@ -1307,7 +1307,7 @@ unsafe fn make_image(mark: &Mark) -> Option<Retained<AnyObject>> {
                 let svg = crate::gpu::GpuRenderer::icon_svg(name)?;
                 let px = (MARK_PT * 2.0) as u32;
                 let mut rgba = crate::gpu::GpuRenderer::rasterize_icon(svg, px)?;
-                // 구운 판은 흰색 premultiplied — 알파만 쓰고 색은 tint 나 시스템 글자색(template)이 준다.
+                // 구운 버전은 흰색 premultiplied — 알파만 쓰고 색은 tint 나 시스템 글자색(template)이 준다.
                 let [r, g, b, _] = tint.unwrap_or([0, 0, 0, 255]);
                 for p in rgba.chunks_exact_mut(4) {
                     p[0] = r;

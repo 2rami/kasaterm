@@ -78,7 +78,7 @@ class ReleaseIcon extends StatelessWidget {
   }
 }
 
-/// 새 판의 주 단추 — 강조색을 또렷하게 끌어올린 알약에 흰 글자. 다크의 강조색은 옅은 하늘색이라 그대로 채우면 흐리멍덩했다.
+/// 새 버전의 주 단추 — 강조색을 또렷하게 끌어올린 알약에 흰 글자. 다크의 강조색은 옅은 하늘색이라 그대로 채우면 흐리멍덩했다.
 /// 보이는 알약은 낮고 누르는 자리는 44 이상이다.
 class ReleaseButton extends StatelessWidget {
   const ReleaseButton({super.key, required this.label, required this.onPressed});
@@ -132,7 +132,7 @@ class ReleaseButton extends StatelessWidget {
   }
 }
 
-/// 화면 위쪽 가운데의 새 판 알림 — 데스크톱 창 위쪽 알림(`macos_ui/notice.rs`)의 짝이다. 앱 아이콘 · 제목 · 설명 · 단추 · ×
+/// 화면 위쪽 가운데의 새 버전 알림 — 데스크톱 창 위쪽 알림(`macos_ui/notice.rs`)의 짝이다. 앱 아이콘 · 제목 · 설명 · 단추 · ×
 /// 한 줄이 위에서 내려오고, × 나 위로 밀기나 [show] 의 시간이 걷는다. 어느 화면에 있든 선다.
 class ReleaseNotice {
   ReleaseNotice._(this._entry, this._panel);

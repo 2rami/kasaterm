@@ -161,7 +161,7 @@ class LinkedLogin {
   final Uri? picture;
 }
 
-/// 계정 사진 — 올린 그림(`rev` 가 판)이거나 공급자 사진 주소.
+/// 계정 사진 — 올린 그림(`rev` 가 버전)이거나 공급자 사진 주소.
 class ProfileAvatar {
   const ProfileAvatar({required this.source, this.rev, this.url});
 
@@ -989,7 +989,7 @@ class RelayAccountApi {
 
   static final _registered = <String>{};
 
-  /// 계정의 원격 승인 요청 목록. [since] 가 지금 판과 같으면 바뀔 때까지 [wait] 초 붙든다(긴 폴링).
+  /// 계정의 원격 승인 요청 목록. [since] 가 지금 버전과 같으면 바뀔 때까지 [wait] 초 붙든다(긴 폴링).
   Future<Map<String, dynamic>> approvals({int? since, int wait = 0}) => _request(
     'approvals?wait=$wait${since == null ? '' : '&since=$since'}',
     error: approvalError,

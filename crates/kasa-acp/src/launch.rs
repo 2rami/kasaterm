@@ -20,7 +20,7 @@ impl Harness {
     }
 
     /// (설치됐을 때의 실행 파일 이름, npx 로 받을 패키지).
-    /// 판은 실측한 것에 고정한다 — 어댑터는 판마다 `_meta` 확장과 도구 출력 자리를 바꾼다.
+    /// 버전은 실측한 것에 고정한다 — 어댑터는 버전마다 `_meta` 확장과 도구 출력 자리를 바꾼다.
     fn adapter(self) -> (&'static str, &'static str) {
         match self {
             Self::Claude => ("claude-agent-acp", "@agentclientprotocol/claude-agent-acp@0.101.0"),
@@ -64,7 +64,7 @@ impl LaunchSpec {
         self
     }
 
-    /// claude 어댑터가 띄울 Claude Code. 비우면 어댑터에 딸린 판이 돌아 사용자의 판·설정과 어긋난다.
+    /// claude 어댑터가 띄울 Claude Code. 비우면 어댑터에 딸린 버전이 돌아 사용자의 버전·설정과 어긋난다.
     pub fn claude_executable(self, claude: &Path) -> Self {
         self.env("CLAUDE_CODE_EXECUTABLE", claude)
     }

@@ -592,7 +592,7 @@ impl App {
         let proxy = self.proxy.clone();
         let url_owned = url.to_string();
         std::thread::spawn(move || {
-            // 새 판 폰 앱은 이 기기 localhost 를 앱 안 웹뷰로 연다 — 임시 터널을 세우지 않는다.
+            // 새 버전 폰 앱은 이 기기 localhost 를 앱 안 웹뷰로 연다 — 임시 터널을 세우지 않는다.
             let in_app = kasa_device::quicktunnel::in_app_url(&url_owned);
             let (public, why) = if let Some(local) = in_app.clone() {
                 (local, None)

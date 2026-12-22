@@ -22,7 +22,7 @@ class HubCloseResult {
   final bool needsConfirmation;
   final List<HubRestore> restores;
 
-  /// 원본이 본 「닫으면 멈추는 것」 — 사람 차례부터. 구판 원본은 싣지 않는다.
+  /// 원본이 본 「닫으면 멈추는 것」 — 사람 차례부터. 이전 버전 원본은 싣지 않는다.
   final List<CloseReason> reasons;
 }
 

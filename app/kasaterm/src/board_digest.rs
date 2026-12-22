@@ -185,7 +185,7 @@ mod tests {
         assert_eq!(status_rank(&row(Some("idle"), Some("idle prompt"))), 4);
         assert_eq!(status_rank(&row(Some("permission"), None)), 0);
         assert_eq!(status_rank(&row(Some("question"), None)), 0);
-        assert_eq!(status_rank(&row(None, Some("idle prompt"))), 4, "종류 칸이 없는 옛 판 기계는 판정 이유로 가른다");
+        assert_eq!(status_rank(&row(None, Some("idle prompt"))), 4, "종류 칸이 없는 이전 버전 기계는 판정 이유로 가른다");
         assert_eq!(status_rank(&row(None, Some("hook attention"))), 2, "모르는 이유에서 승인 대기를 추측하지 않는다");
         let mut stale = row(Some("permission"), None);
         stale.freshness = "stale".into();

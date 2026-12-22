@@ -93,7 +93,7 @@ fn a_pipe_attached_pane_types_into_the_conpty_and_survives_a_detach() {
     wait_for("셸이 끝나면 붙은 칸도 끝을 받는다", || again.output_closed());
 }
 
-/// 물러난 옛 판(개인 파이프)의 셸은 새 판의 목록에 `via` 로 보이고, 새 판에 보낸 닫기가 그 판에 닿는다.
+/// 물러난 이전 버전(개인 파이프)의 셸은 새 버전의 목록에 `via` 로 보이고, 새 버전에 보낸 닫기가 그 버전에 닿는다.
 #[test]
 fn a_retired_holders_shells_are_listed_and_closed_through_the_new_one() {
     let elder = pipe("elder");
@@ -112,7 +112,7 @@ fn a_retired_holders_shells_are_listed_and_closed_through_the_new_one() {
                         line.clear();
                         let result = match req["method"].as_str() {
                             Some("list") => {
-                                assert_eq!(req["params"]["local"].as_bool(), Some(true), "옛 판에는 자기 셸만 묻는다");
+                                assert_eq!(req["params"]["local"].as_bool(), Some(true), "이전 버전에는 자기 셸만 묻는다");
                                 serde_json::json!([{ "id": "held-old", "alive": true, "shell_pid": 7 }])
                             }
                             Some("close") => {
@@ -129,15 +129,15 @@ fn a_retired_holders_shells_are_listed_and_closed_through_the_new_one() {
     }
     ELDERS.lock().unwrap().push((elder.clone(), 4242));
     let rows = handle("list", &serde_json::json!({}), &serde_json::json!({})).unwrap();
-    let old = rows.as_array().unwrap().iter().find(|r| r["id"] == "held-old").expect("옛 판의 셸이 보여야 한다").clone();
+    let old = rows.as_array().unwrap().iter().find(|r| r["id"] == "held-old").expect("이전 버전의 셸이 보여야 한다").clone();
     assert_eq!(old["via"].as_str(), Some(elder.as_str()));
     assert_eq!(old["holder_pid"].as_u64(), Some(4242));
     let mine = handle("list", &serde_json::json!({ "local": true }), &serde_json::json!({})).unwrap();
-    assert!(mine.as_array().unwrap().iter().all(|r| r["id"] != "held-old"), "local 이면 옛 판을 묻지 않는다");
+    assert!(mine.as_array().unwrap().iter().all(|r| r["id"] != "held-old"), "local 이면 이전 버전을 묻지 않는다");
     handle("close", &serde_json::json!({ "id": "held-old" }), &serde_json::json!({})).unwrap();
     assert_eq!(*closed.lock().unwrap(), vec!["held-old".to_string()]);
     listener.retire();
-    wait_for("답 없는 옛 판은 명부에서 빠진다", || {
+    wait_for("답 없는 이전 버전은 명부에서 빠진다", || {
         let _ = handle("list", &serde_json::json!({}), &serde_json::json!({}));
         !ELDERS.lock().unwrap().iter().any(|(pipe, _)| pipe == &elder)
     });
@@ -247,31 +247,31 @@ fn the_holder_process_outlives_its_app_and_leaves_the_installed_exe_free() {
     let listed = super::super::request(&control, "list", serde_json::json!({})).unwrap();
     assert!(listed.as_array().unwrap().iter().any(|r| r["shell_pid"].as_u64() == Some(shell_pid)));
 
-    // 판 갈아타기: 새 판이 공용 이름을 잇고, 옛 셸은 옛 판에 남아 개인 파이프로 붙는다.
+    // 버전 전환: 새 버전이 공용 이름을 잇고, 옛 셸은 이전 버전에 남아 개인 파이프로 붙는다.
     reap.0.push(super::super::spawn_holder(&exe, &control, true).unwrap());
     let second_pid = reap.0[1].id();
     wait_hello(&control, second_pid);
     let listed = super::super::request(&control, "list", serde_json::json!({})).unwrap();
-    let old = listed.as_array().unwrap().iter().find(|r| r["id"] == row["id"]).expect("옛 판의 셸이 새 판 목록에 보인다").clone();
+    let old = listed.as_array().unwrap().iter().find(|r| r["id"] == row["id"]).expect("이전 버전의 셸이 새 버전 목록에 보인다").clone();
     assert_eq!(old["holder_pid"].as_u64(), Some(u64::from(first_pid)));
-    let via = PathBuf::from(old["via"].as_str().expect("옛 판의 개인 파이프"));
+    let via = PathBuf::from(old["via"].as_str().expect("이전 버전의 개인 파이프"));
     let elder_pane = attach_over(&via, "%71", &old);
     elder_pane.send_bytes(b"echo elder-%MARK%\r").unwrap();
-    wait_for("옛 판의 셸에 개인 파이프로 붙는다", || elder_pane.visible_text(12).contains("elder-e2e-71"));
+    wait_for("이전 버전의 셸에 개인 파이프로 붙는다", || elder_pane.visible_text(12).contains("elder-e2e-71"));
     let fresh = spawn_over(&control, "%72");
     let mine = super::super::request_within(&control, "list", serde_json::json!({ "local": true }), std::time::Duration::from_secs(5)).unwrap();
-    assert!(mine.as_array().unwrap().iter().any(|r| r["id"] == fresh["id"]), "새 칸은 새 판이 맡는다");
+    assert!(mine.as_array().unwrap().iter().any(|r| r["id"] == fresh["id"]), "새 칸은 새 버전이 맡는다");
     super::super::request(&control, "close", serde_json::json!({ "id": row["id"] })).unwrap();
-    wait_for("새 판에 보낸 닫기가 옛 판의 셸을 끝낸다", || elder_pane.output_closed());
+    wait_for("새 버전에 보낸 닫기가 이전 버전의 셸을 끝낸다", || elder_pane.output_closed());
 
     // 쥐는 프로세스가 죽으면 붙은 칸이 끝을 받는다(앱은 이것으로 그 칸을 다시 세운다).
     let fresh_pane = attach_over(&control, "%72", &fresh);
     fresh_pane.send_bytes(b"echo alive\r").unwrap();
-    wait_for("새 판의 칸이 산다", || fresh_pane.visible_text(12).contains("alive"));
+    wait_for("새 버전의 칸이 산다", || fresh_pane.visible_text(12).contains("alive"));
     reap.0[1].kill().unwrap();
     let _ = reap.0[1].wait();
     wait_for("쥐는 프로세스가 죽으면 붙은 칸이 끝난다", || fresh_pane.output_closed());
-    assert!(hello(&control).is_none_or(|h| h["pid"].as_u64() != Some(u64::from(second_pid))), "죽은 판은 답하지 않는다");
+    assert!(hello(&control).is_none_or(|h| h["pid"].as_u64() != Some(u64::from(second_pid))), "죽은 버전은 답하지 않는다");
     drop(reap);
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -280,7 +280,7 @@ fn the_holder_process_outlives_its_app_and_leaves_the_installed_exe_free() {
 #[test]
 #[ignore = "빌드한 kasaterm.exe(KASATERM_HOLDER_EXE)가 있어야 한다 — Windows 워크플로가 돌린다"]
 fn held_and_direct_panes_measured_with_the_same_rig() {
-    // 직접 쥔 칸도 쥐는 프로세스와 같은 ConPTY 여야 견줄 수 있다 — 이 시험 실행 파일 옆 `conpty\` 가 있으면 동봉판을 싣는다
+    // 직접 쥔 칸도 쥐는 프로세스와 같은 ConPTY 여야 견줄 수 있다 — 이 시험 실행 파일 옆 `conpty\` 가 있으면 동봉 버전을 싣는다
     // (쥐는 프로세스는 `KASATERM_HOLDER_EXE` 옆의 것을 복사해 싣는다).
     crate::bootstrap::preload_bundled_conpty();
     let src = holder_exe();

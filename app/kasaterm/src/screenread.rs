@@ -2967,7 +2967,7 @@ pub(crate) fn find_clawd_banners(rows: &[Vec<GridCell>]) -> Vec<(isize, usize)> 
     // 눈 요철이 생긴 새 아트로 갈렸는데 옛 글리프만 알던 동안 **새 배너가
     // 통째로 안 잡혀** 부팅 화면에 학생 테마가 안 붙었다(2026-08-20 사용자
     // 스샷 + 격리 리그 실측: 컴팩트·박스형 웰컴 둘 다 같은 3행 아트).
-    // 옛 버전으로 도는 pane 도 있을 수 있어 두 세대를 다 훑는다.
+    // 이전 버전으로 도는 pane 도 있을 수 있어 두 세대를 다 훑는다.
     // 발 행은 (글리프, 배너 좌단에서 들여쓴 칸수) — 한 세대 안에서도 판마다 다르다.
     type Feet = &'static [(&'static [char], usize)];
     const GENS: [(&[char], &[char], Feet); 2] = [

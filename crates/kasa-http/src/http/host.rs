@@ -1,4 +1,4 @@
-//! 이 호스트에 대한 창구 — 기계 명부·판 번호·기계 알림·claude 로그인 코드, 재시작·업데이트 승인 중계.
+//! 이 호스트에 대한 창구 — 기계 명부·버전 번호·기계 알림·claude 로그인 코드, 재시작·업데이트 승인 중계.
 
 use super::*;
 
@@ -14,8 +14,8 @@ async fn machines_handler(headers: HeaderMap) -> impl IntoResponse {
     )
 }
 
-/// `GET /version` — 이 프로그램의 판과 빌드 표식. 다른 기계의 폴링이 이걸 물어
-/// 자기 것과 견준다(기계 탭 「빌드 다름」·`to` 경고). 옛 판은 이 라우트가 없어
+/// `GET /version` — 이 프로그램의 버전과 빌드 표식. 다른 기계의 폴링이 이걸 물어
+/// 자기 것과 견준다(기계 탭 「빌드 다름」·`to` 경고). 이전 버전은 이 라우트가 없어
 /// 404 — 묻는 쪽은 그것도 「다름」으로 친다.
 async fn version_handler() -> impl IntoResponse {
     (
@@ -27,10 +27,10 @@ async fn version_handler() -> impl IntoResponse {
             "machine_id": kasa_device::mobile::machine_identity(),
             // 카사넷 주소(id·주소·포트). 이것을 루프백 길로 받은 쪽만 이 기기를 허용 목록에 넣는다.
             "kasanet": kasa_device::kasanet::info(),
-            // 폰은 이것을 보고서야 답 없는 요청을 같은 표식으로 다시 보낸다(`http/replay.rs`) — 옛 판은 두 번 넣는다.
+            // 폰은 이것을 보고서야 답 없는 요청을 같은 표식으로 다시 보낸다(`http/replay.rs`) — 이전 버전은 두 번 넣는다.
             "replay": true,
             "kasadesk_rgb": cfg!(windows),
-            // 판을 갈아 끼우려는 쪽이 쥔 셸이 있는지 보고 멈출지 정한다(`kasa-serve-web --ping`).
+            // 버전을 갈아 끼우려는 쪽이 쥔 셸이 있는지 보고 멈출지 정한다(`kasa-serve-web --ping`).
             "pid": std::process::id(),
             "sessions": kasa_pty::live_sessions().len(),
         })),

@@ -27,7 +27,7 @@ abstract interface class KasanetNative {
 abstract interface class KasanetGateway {
   Future<Map<String, Object?>?> version(String? machine);
 
-  /// 등록 수명. 데스크톱이 거절하면(옛 판·주인 아님·카사넷 꺼짐) null.
+  /// 등록 수명. 데스크톱이 거절하면(이전 버전·주인 아님·카사넷 꺼짐) null.
   Future<Duration?> register(String? machine, String phoneId);
 }
 
@@ -147,7 +147,7 @@ class KasanetRouter extends ChangeNotifier {
       final v = await _gateway.version(machine);
       final kasanet = v?['kasanet'];
       if (_disposed) return;
-      // 옛 판·카사넷을 끈 데스크톱, 거절(주인 아님) — 한동안 묻지 않는다.
+      // 이전 버전·카사넷을 끈 데스크톱, 거절(주인 아님) — 한동안 묻지 않는다.
       final ttl = kasanet is Map ? await _gateway.register(machine, id) : null;
       if (_disposed) return;
       if (ttl == null) {

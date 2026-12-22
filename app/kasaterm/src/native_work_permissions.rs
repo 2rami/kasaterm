@@ -318,7 +318,7 @@ impl State {
             "pending":[
                 {"id":"pw_a","digest":"d","provider":"github","display":"octo","device_label":"내 MacBook Pro · 이토",
                  "write":{"kind":"pr","repo":"2rami/kasaterm","base":"main","head":"feat/login-first","title":"로그인 첫 화면 정리",
-                 "body":format!("이번 판에서 한 일\n\n{body}\n폰 화면은 다음 판에 붙입니다."),"draft":false}},
+                 "body":format!("이번 버전에서 한 일\n\n{body}\n폰 화면은 다음 버전에 붙입니다."),"draft":false}},
                 {"id":"pw_b","digest":"d","provider":"github","display":"octo","device_label":"맥미니 · 나쵸",
                  "write":{"kind":"pr","repo":"2rami/kasaterm","base":"main","head":"feat/work","title":"일 권한 화면","body":"","draft":true}}]});
         self.listed(&data);

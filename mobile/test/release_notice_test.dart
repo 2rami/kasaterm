@@ -50,7 +50,7 @@ void main() {
 
   ReleaseNotice offer(OverlayState overlay) => ReleaseNotice.show(
     overlay,
-    title: '새 판이 있어요',
+    title: '새 버전이 있어요',
     body: '설치하는 동안 앱이 닫혀요',
     action: '설치',
     badge: ReleaseBadge.fresh,
@@ -62,7 +62,7 @@ void main() {
     ('light', Brightness.light, const Size(390, 360)),
     ('pad', Brightness.dark, const Size(820, 360)),
   ]) {
-    testWidgets('새 판 알림은 위쪽 한 줄이다 · $name', (tester) async {
+    testWidgets('새 버전 알림은 위쪽 한 줄이다 · $name', (tester) async {
       debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
       debugDisableShadows = false;
       final overlay = await host(tester, brightness: brightness, size: size);
@@ -91,14 +91,14 @@ void main() {
     for (final (act, pressed) in [
       (() => tester.tap(action), true),
       (() => tester.tap(close), false),
-      (() => tester.drag(find.text('새 판이 있어요'), const Offset(0, -60)), false),
+      (() => tester.drag(find.text('새 버전이 있어요'), const Offset(0, -60)), false),
     ]) {
       final notice = offer(overlay);
       await tester.pumpAndSettle();
       await act();
       await tester.pumpAndSettle();
       expect(await notice.closed, pressed);
-      expect(find.text('새 판이 있어요'), findsNothing);
+      expect(find.text('새 버전이 있어요'), findsNothing);
     }
   });
 
@@ -107,7 +107,7 @@ void main() {
     offer(overlay);
     await tester.pumpAndSettle();
     final at = tester.getTopLeft(action);
-    final hand = await tester.startGesture(tester.getCenter(find.text('새 판이 있어요')));
+    final hand = await tester.startGesture(tester.getCenter(find.text('새 버전이 있어요')));
     for (final (at, dy) in [(100, -10.0), (300, -6.0), (600, -4.0)]) {
       await hand.moveBy(Offset(0, dy), timeStamp: Duration(milliseconds: at));
     }

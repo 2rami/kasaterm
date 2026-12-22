@@ -12,7 +12,7 @@ MAC_FEED = "https://2rami.github.io/kasaterm/appcast.xml"
 PREVIEW_FEED = "https://2rami.github.io/kasaterm/appcast-preview.xml"
 WIN_FEED = "https://2rami.github.io/kasaterm/appcast-win.xml"
 WIN_PREVIEW_FEED = "https://2rami.github.io/kasaterm/appcast-win-preview.xml"
-# 채널마다 플랫폼 피드가 따로다. preview 게시는 앞의 둘(안정판 피드)을 어떤 길로도 바꾸지 않는다.
+# 채널마다 플랫폼 피드가 따로다. preview 게시는 앞의 둘(안정 버전 피드)을 어떤 길로도 바꾸지 않는다.
 FEED_PATHS = {("stable", "macos"): "docs/appcast.xml", ("stable", "windows"): "docs/appcast-win.xml",
               ("preview", "macos"): "docs/appcast-preview.xml", ("preview", "windows"): "docs/appcast-win-preview.xml"}
 
@@ -110,7 +110,7 @@ def channel_manifest(channel, tag, source_commit, platforms=None, promote=False)
 
 
 def promotes(manifest):
-    """자동 줄의 preview 태그가 검증·게시를 마친 같은 산출물을 정식(안정판 피드·Latest)으로도 내는가(2026-12-17 결정).
+    """자동 줄의 preview 태그가 검증·게시를 마친 같은 산출물을 정식(안정 버전 피드·Latest)으로도 내는가(2026-12-17 결정).
     표식은 태그 커밋에 박혀 그 태그의 모든 실행(태그 push·Windows 덤·마무리)이 같은 답을 본다. 표식 없는 옛 태그는 preview 만이다."""
     return isinstance(manifest, dict) and manifest.get("promote") is True
 
@@ -158,7 +158,7 @@ def ci_release_context(repo, tag, requested_platforms="both"):
     windows = "windows" in platforms
     if requested_platforms == "windows":
         if channel != "preview" or not windows or not tag:
-            raise Refused("Windows 만 따로 도는 실행은 Windows 를 싣는 preview 태그뿐이다 — 안정판은 두 피드를 함께 낸다")
+            raise Refused("Windows 만 따로 도는 실행은 Windows 를 싣는 preview 태그뿐이다 — 안정 버전은 두 피드를 함께 낸다")
         effective = "windows"
     elif channel == "preview":
         effective = "macos"
@@ -194,7 +194,7 @@ def stage_appcasts(repo, tag, channel, mac_source, windows_source=None, slug="2r
         if previous and previous >= next_version:
             if existing == candidate:
                 continue
-            raise Refused(f"{relative}를 같은 판의 다른 파일이나 이전 판으로 덮을 수 없다")
+            raise Refused(f"{relative}를 같은 버전의 다른 파일이나 이전 버전으로 덮을 수 없다")
         replacements.append((destination, raw))
     for destination, raw in replacements:
         destination.parent.mkdir(parents=True, exist_ok=True)

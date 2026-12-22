@@ -34,7 +34,7 @@ App Store Connect API 키로는 못 만든다, `/v1/appGroups` 가 없다)을 �
 
 확장에서 앱을 여는 공식 길은 없어 응답 사슬의 `UIApplication` 을 찾아 `openURL:options:completionHandler:` 를 셀렉터로
 부른다 — 플러터 빌드가 확장에 `APPLICATION_EXTENSION_API_ONLY=YES` 를 강제해 직접 부를 수 없고, 옛 `openURL:` 은
-iOS 18 에서 없어졌다. Ad Hoc 판에는 문제가 없지만 앱스토어 심사에서는 걸릴 수 있다 — 그때는 공유창 안에서 학생을 고르고
+iOS 18 에서 없어졌다. Ad Hoc 버전에는 문제가 없지만 앱스토어 심사에서는 걸릴 수 있다 — 그때는 공유창 안에서 학생을 고르고
 보내기까지 끝내야 한다(앱 그룹은 이미 있으니 연결 정보를 그룹으로 나누면 된다).
 
 본 앱은 그 묶음을 앱 임시 폴더로 옮겨 가고(`AppDelegate` `kasaterm/attach` `takeShared`, 하루 넘은 다른 묶음은 지운다)
@@ -47,7 +47,7 @@ iOS 18 에서 없어졌다. Ad Hoc 판에는 문제가 없지만 앱스토어 �
 (`ios-archive.sh` 의 `KASA_PROFILE_*`)는 확장용 개발 프로파일 이름이 아직 없다 — 그 길로 구우려면 하나 더 만든다. 2026-12-12 두 앱 ID 에 앱 그룹을 켜면서 그 앱 ID 를 담은 수동 서명용(개발·앱스토어)
 프로파일도 애플 쪽에서 무효가 됐다 — 그 길로 구울 땐 앱 그룹을 담아 다시 받는다.
 
-판 번호: 확장 타깃도 구성마다 `baseConfigurationReference` 로 `Flutter/Generated.xcconfig` 를 물어야 한다. 빠지면
+버전 번호: 확장 타깃도 구성마다 `baseConfigurationReference` 로 `Flutter/Generated.xcconfig` 를 물어야 한다. 빠지면
 `FLUTTER_BUILD_NUMBER` 가 비어 확장 Info.plist 에서 `CFBundleVersion`·`CFBundleShortVersionString` 이 사라지고, iOS 는
-설치를 말없이 거절해 폰이 같은 판을 계속 「설치하세요」라 띄운다(2612121534·2612121742 가 그랬다). `adhoc.sh` 가 올리기 전에
+설치를 말없이 거절해 폰이 같은 버전을 계속 「설치하세요」라 띄운다(2612121534·2612121742 가 그랬다). `adhoc.sh` 가 올리기 전에
 확장마다 두 값이 앱과 같은지 본다.

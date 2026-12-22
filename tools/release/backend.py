@@ -56,7 +56,7 @@ def tag_run_platforms(plan):
 
 
 def release_state_ok(plan, release, published=False):
-    """릴리스의 공개 상태가 계획과 맞는가. 승격하는 preview 판은 controller 가 prerelease 로 만들고, CI 가 피드를 정식까지 낸 뒤
+    """릴리스의 공개 상태가 계획과 맞는가. 승격하는 preview 버전은 controller 가 prerelease 로 만들고, CI 가 피드를 정식까지 낸 뒤
     정식으로 바꾼다 — 그 전엔 어느 쪽이든 받고, CI 가 성공했으면(published) 정식이어야 한다."""
     if release.get("isDraft"):
         return False
@@ -91,7 +91,7 @@ def identity_of(runner, app, tools):
 
 def identity_block(release, installed):
     """자동 배포해도 되는 같은 신원인가 — 아니면 정확한 까닭. 보안 설정을 끄는 길은 없다."""
-    who = "로컬 mac 판" if (release or {}).get("source") == "local" else "CI mac 판"
+    who = "로컬 mac 버전" if (release or {}).get("source") == "local" else "CI mac 버전"
     if not release or not release.get("team"):
         return f"{who}에 팀 서명 신원이 없다(자체 서명) — Developer ID 설치본에 자동 배포하지 않는다"
     if not release.get("notarized"):
@@ -188,7 +188,7 @@ class RealBackend:
     def release_versions(self):
         r = self.git("ls-remote", "--tags", self.remote, "refs/tags/v*", timeout=60)
         if not r.ok:
-            raise Refused(f"원격 판 태그를 읽지 못했다 — {r.tail(2) or '시간 초과'}")
+            raise Refused(f"원격 버전 태그를 읽지 못했다 — {r.tail(2) or '시간 초과'}")
         names = (line.split("\t")[-1].removeprefix("refs/tags/").removesuffix("^{}") for line in r.out.splitlines())
         return {v for v in map(version_tuple, names) if v}
 
@@ -246,7 +246,7 @@ class RealBackend:
             jobs = {job["name"]: job for job in rows}
             expected = {"resolve": "success", "build-dmg": "success", "appcast": "failure",
                         "build-msi": "success" if "windows" in tag_run_platforms(plan) else "skipped"}
-            # Windows 덤 실행을 부르는 job 은 게시가 끝나야 돈다. 그 job 이 없던 판의 실행도 같은 길로 다시 돌린다.
+            # Windows 덤 실행을 부르는 job 은 게시가 끝나야 돈다. 그 job 이 없던 버전의 실행도 같은 길로 다시 돌린다.
             if "windows-followup" in jobs:
                 expected["windows-followup"] = "skipped"
             if len(rows) != len(expected) or set(jobs) != set(expected):
@@ -384,7 +384,7 @@ class RealBackend:
         return {"worktree": str(wt), "ran": ran, "dry": self.dry, **({"place": placed["choice"]} if placed else {})}
 
     def build(self, plan, state):
-        """태그 전 굽기 확인. 같은 커밋의 ready 판이 있으면 그 판의 서명·바이너리 해시를 다시 재고 갈음한다."""
+        """태그 전 굽기 확인. 같은 커밋의 ready 버전이 있으면 그 버전의 서명·바이너리 해시를 다시 재고 갈음한다."""
         local = mac_local(plan)
         if local:
             return self.build_signed(plan, local)
@@ -411,9 +411,9 @@ class RealBackend:
                 "identity": identity_of(self.runner, wt / "dist/kasaterm.app", self.tools)}
 
     def build_signed(self, plan, local):
-        """공증에 낼 판 — 버전 커밋으로, Developer ID·hardened runtime·보안 타임스탬프로 굽고 dmg 까지 서명한다.
+        """공증에 낼 버전 — 버전 커밋으로, Developer ID·hardened runtime·보안 타임스탬프로 굽고 dmg 까지 서명한다.
 
-        ready 판은 계획 커밋(버전을 안 올린 판)을 평소 서명으로 구운 것이라 쓰지 않는다. 열쇠고리는 풀지 않는다 —
+        ready 버전은 계획 커밋(버전을 안 올린 버전)을 평소 서명으로 구운 것이라 쓰지 않는다. 열쇠고리는 풀지 않는다 —
         잠겨 있으면 build-app.sh 의 서명이 실패하고, 그 까닭을 그대로 보인다.
         """
         wt = self.worktree(plan)
@@ -489,22 +489,22 @@ class RealBackend:
                           f" {local.get('unlock_helper') or '열쇠고리 풀기'} 를 먼저 하거나, 나쵸 도구가 KASATERM_RELEASE_UNLOCK=1 로 맡긴다")
 
     def bundle_facts(self, wt, app, plan, bump):
-        """굽힌 번들이 이 계획의 판인가 — 판 번호와, 굽기 증명서의 원본 커밋(깨끗한 버전 커밋)."""
+        """굽힌 번들이 이 계획의 버전인가 — 버전 번호와, 굽기 증명서의 원본 커밋(깨끗한 버전 커밋)."""
         binary = app / "Contents/MacOS/kasaterm"
         if not binary.exists():
             raise Refused("굽기는 끝났는데 번들이 없다")
         version = macsign.bundle_version(app)
         if version != plan["version"]:
-            raise Refused(f"번들 판 번호({version or '없음'})가 계획({plan['version']})과 다르다")
+            raise Refused(f"번들 버전 번호({version or '없음'})가 계획({plan['version']})과 다르다")
         try:
             raw = (wt / "dist/kasaterm.build.json").read_text()
             # 워크트리는 끝나면 치운다 — 판정 근거인 증명서는 작업 폴더에 남긴다.
             (self.workdir / "last-build.json").write_text(raw)
             source = json.loads(raw).get("source") or {}
         except (OSError, ValueError):
-            raise Refused("굽기 증명서(dist/kasaterm.build.json)가 없다 — 어느 커밋을 구웠는지 모르는 판은 내지 않는다")
+            raise Refused("굽기 증명서(dist/kasaterm.build.json)가 없다 — 어느 커밋을 구웠는지 모르는 버전은 내지 않는다")
         if source.get("source_commit") != bump or source.get("dirty") is not False:
-            raise Refused(f"굽기 증명서의 커밋({(source.get('source_commit') or '불확실')[:8]})이 버전 커밋({bump[:8]})의 깨끗한 판이 아니다")
+            raise Refused(f"굽기 증명서의 커밋({(source.get('source_commit') or '불확실')[:8]})이 버전 커밋({bump[:8]})의 깨끗한 버전이 아니다")
         return {"version": version, "sha256": sha256_file(binary)}
 
     def make_dmg(self, app, plan, local=None, out=None):
@@ -517,7 +517,7 @@ class RealBackend:
         if not c.ok:
             raise Refused(f"dmg 스테이징 실패 — {c.tail(2)}")
         os.symlink("/Applications", stage / "Applications")
-        # app 은 계획 체크아웃의 dist/kasaterm.app — 그 체크아웃의 assets/dmg 를 쓴다(구운 커밋과 같은 판의 그림).
+        # app 은 계획 체크아웃의 dist/kasaterm.app — 그 체크아웃의 assets/dmg 를 쓴다(구운 커밋과 같은 버전의 그림).
         macsign.stage_dmg_layout(stage, Path(app).parents[1])
         dmg = out / asset_names(plan["tag"])["macos"]
         (out / "notary.json").unlink(missing_ok=True)
@@ -532,7 +532,7 @@ class RealBackend:
         return dmg
 
     def notarize(self, plan, local, built):
-        """애플 공증 → staple → 공증 표·서명·판 번호 재확인. 이미 staple 한 같은 판이면 다시 내지 않는다(재개)."""
+        """애플 공증 → staple → 공증 표·서명·버전 번호 재확인. 이미 staple 한 같은 버전이면 다시 내지 않는다(재개)."""
         dmg = Path(built.get("dmg") or "")
         if not built.get("dmg_sha256") or not dmg.is_file():
             raise Refused("구운 dmg 가 없다 — run 으로 다시 굽는다")
@@ -581,7 +581,7 @@ class RealBackend:
             None if ident and ident.get("verified") else "앱 서명이 깨졌다",
             None if (ident or {}).get("team") == local["identity"]["team"] else f"앱 팀이 {(ident or {}).get('team') or '없음'}",
             None if (ident or {}).get("notarized") else "앱이 공증되지 않았다",
-            None if version == plan["version"] else f"앱 판 번호가 {version or '없음'}",
+            None if version == plan["version"] else f"앱 버전 번호가 {version or '없음'}",
         ) if w] + problems
         if why:
             raise Refused("공증한 dmg 확인 실패 — " + "; ".join(why[:6]))
@@ -648,21 +648,21 @@ class RealBackend:
         if stage == "tag":
             first = [" ".join(macsign.notarize_command("xcrun", dmg, local)) + " (애플 공증 — 굽은 dmg 그대로)",
                      f"xcrun stapler staple {dmg}",
-                     "spctl·stapler validate·codesign 으로 공증·팀·hardened runtime·판 번호 재확인 — 어긋나면 push 안 함"] if local else []
+                     "spctl·stapler validate·codesign 으로 공증·팀·hardened runtime·버전 번호 재확인 — 어긋나면 push 안 함"] if local else []
             return {"would": first + [" ".join(c) for c in self.tag_commands(plan)], "remote": seen}
         if stage == "release":
             if local:
                 return {"would": [f"gh release create {plan['tag']} {dmg} --verify-tag (있으면 upload, 다른 dmg 가 있으면 덮지 않고 멈춤)",
-                                  f"release.yml 이 그 dmg 를 검증(팀 {local['identity']['team']}·공증·staple·판 번호)하고 그 해시에만 EdDSA",
+                                  f"release.yml 이 그 dmg 를 검증(팀 {local['identity']['team']}·공증·staple·버전 번호)하고 그 해시에만 EdDSA",
                                   "완료 확인 → 산출물 받기 · 크기·해시 · dmg 가 공증한 그 파일인지"], "remote": seen}
             return {"would": f"release.yml(태그 push 로 돈다) 완료 확인 → {', '.join(asset_names(plan['tag']).values())} 받기 · 크기·해시 · dmg 서명 신원",
                     "remote": seen}
-        return {"would": f"{plan['channel']} 피드가 목표 판·산출물 이름·크기를 가리키는지, EdDSA 서명이 산출물과 맞는지(저장소 공개키)",
+        return {"would": f"{plan['channel']} 피드가 목표 버전·산출물 이름·크기를 가리키는지, EdDSA 서명이 산출물과 맞는지(저장소 공개키)",
                 "remote": seen}
 
     def tag(self, plan, state):
         """버전 커밋 + 태그를 격리 워크트리에서 만들고 한 번에 올린다. 로컬 태그는 만들지 않는다(공유 저장소 refs 불변).
-        로컬 mac 판이면 push 전에 공증·staple·재검증을 끝낸다 — 공증이 안 되면 태그도 안 선다."""
+        로컬 mac 버전이면 push 전에 공증·staple·재검증을 끝낸다 — 공증이 안 되면 태그도 안 선다."""
         tag, main = plan["tag"], "refs/heads/" + plan["branch"]
         local = mac_local(plan)
         built = (state["stages"].get("build", {}).get("detail") or {}) if local else {}
@@ -671,7 +671,7 @@ class RealBackend:
             done = self.reconcile_tag(plan, tagged)
             if local:
                 if tagged != built.get("commit"):
-                    raise Refused(f"원격 태그({tagged[:8]})가 이 기기에서 구운 판의 커밋({(built.get('commit') or '?')[:8]})이 아니다 — 올릴 dmg 가 태그와 안 맞는다")
+                    raise Refused(f"원격 태그({tagged[:8]})가 이 기기에서 구운 버전의 커밋({(built.get('commit') or '?')[:8]})이 아니다 — 올릴 dmg 가 태그와 안 맞는다")
                 done["notarized"] = self.notarize(plan, local, built)
             return done
         head = self.remote_ref(main)
@@ -682,7 +682,7 @@ class RealBackend:
         extra = {}
         if local:
             if bump != built.get("commit"):
-                raise Refused(f"구운 판의 커밋({(built.get('commit') or '?')[:8]})과 지금 버전 커밋({bump[:8]})이 다르다 — run 으로 다시 굽는다")
+                raise Refused(f"구운 버전의 커밋({(built.get('commit') or '?')[:8]})과 지금 버전 커밋({bump[:8]})이 다르다 — run 으로 다시 굽는다")
             extra["notarized"] = self.notarize(plan, local, built)
         for _ in range(MAIN_RACE_ATTEMPTS):
             target = bump if head == plan["commit"] else self.merge_into_main(wt, plan, bump, head)
@@ -712,9 +712,9 @@ class RealBackend:
         return plan["channel"] == "preview" and self.contains(plan["commit"], head)
 
     def merge_into_main(self, wt, plan, bump, head):
-        """main 끝과 버전 커밋을 합친 커밋. 트리는 main 끝 그대로에 판 번호 줄과 채널 기록만 버전 커밋 것으로 바꾼다 —
+        """main 끝과 버전 커밋을 합친 커밋. 트리는 main 끝 그대로에 버전 번호 줄과 채널 기록만 버전 커밋 것으로 바꾼다 —
         버전 커밋은 계획 커밋에서 그 둘만 바꾼 것이고 main 끝은 계획 커밋을 품으니 이것이 곧 두 갈래를 합친 결과다.
-        일반 merge 에 맡기지 않는 까닭: 지난 합침이 바꾼 같은 판 번호 줄에서 매번 충돌한다."""
+        일반 merge 에 맡기지 않는 까닭: 지난 합침이 바꾼 같은 버전 번호 줄에서 매번 충돌한다."""
         if not self.git("cat-file", "-e", f"{head}^{{commit}}", cwd=wt).ok:
             self.git("fetch", "-q", self.remote, "refs/heads/" + plan["branch"], timeout=120, cwd=wt)
         cargo = self.git("show", f"{head}:Cargo.toml", cwd=wt)
@@ -728,7 +728,7 @@ class RealBackend:
         blob = self.git("hash-object", "-w", str(scratch / "Cargo.toml"), kind="local", cwd=wt)
         manifest = self.git("rev-parse", f"{bump}:{CHANNEL_MANIFEST}", cwd=wt)
         if not blob.ok or not manifest.ok:
-            raise Refused("main 합침에 넣을 판 번호·채널 기록을 만들지 못했다")
+            raise Refused("main 합침에 넣을 버전 번호·채널 기록을 만들지 못했다")
         env = {"GIT_INDEX_FILE": str(index)}
         for args in (("read-tree", head),
                      ("update-index", "--add", "--cacheinfo", f"100644,{blob.out.strip()},Cargo.toml"),
@@ -771,7 +771,7 @@ class RealBackend:
         uploaded = None
         if local:
             if not notarized:
-                raise Refused("이 계획의 공증 기록이 없다 — 로컬 mac 판은 태그 단계가 공증한 dmg 만 올린다")
+                raise Refused("이 계획의 공증 기록이 없다 — 로컬 mac 버전은 태그 단계가 공증한 dmg 만 올린다")
             uploaded = self.upload_dmg(plan, notarized)
         run = self.ci_run(tag)
         if not run:
@@ -791,7 +791,7 @@ class RealBackend:
             raise Refused(f"릴리스를 읽지 못했다 — {view.tail(2)}")
         release = json.loads(view.out)
         if not release_state_ok(plan, release, published=True):
-            raise Refused("릴리스의 공개 상태·채널이 계획과 다르다" + (" — 승격 판인데 CI 성공 뒤에도 정식이 아니다" if plan.get("promote") else ""))
+            raise Refused("릴리스의 공개 상태·채널이 계획과 다르다" + (" — 승격 버전인데 CI 성공 뒤에도 정식이 아니다" if plan.get("promote") else ""))
         assets = {a["name"]: a for a in release.get("assets", [])}
         want = {platform: name for platform, name in asset_names(tag).items() if platform in tag_run_platforms(plan)}
         missing = [p for p, name in want.items() if name not in assets]
@@ -823,14 +823,14 @@ class RealBackend:
             detail["mac_identity"] = {**self.dmg_identity(Path(got["macos"]["path"])), **({"source": "local"} if local else {})}
             why = identity_block(detail["mac_identity"], plan["signing"].get("installed"))
             if why:
-                raise Refused(f"mac 판 서명 확인 — {why}")
+                raise Refused(f"mac 버전 서명 확인 — {why}")
         return detail
 
     def dmg_identity(self, dmg):
         return self.mounted(dmg, lambda app: identity_of(self.runner, app, self.tools))
 
     def preflight(self, plan):
-        """열쇠 없이 해 보는 로컬 판 굽기 — 같은 버전 커밋·같은 dmg 모양, 서명만 ad-hoc. 공유 dist·설치본·열쇠고리를 안 건드린다.
+        """열쇠 없이 해 보는 로컬 버전 굽기 — 같은 버전 커밋·같은 dmg 모양, 서명만 ad-hoc. 공유 dist·설치본·열쇠고리를 안 건드린다.
         공증 전에 서명이 바꿔야 할 조각과, hardened 서명 목록 밖의 Mach-O 를 미리 센다."""
         wt = self.worktree(plan, "wt-preflight")
         try:
@@ -855,12 +855,12 @@ class RealBackend:
         openssl = self.tool("openssl")
         ok, version, why = deps.probe_openssl(self.runner, openssl)
         if not ok:
-            raise Refused(f"계획에 고정한 openssl({openssl}, {version or '판 모름'})이 지금은 {why} — 서명을 확인하지 않고 멈춘다")
+            raise Refused(f"계획에 고정한 openssl({openssl}, {version or '버전 모름'})이 지금은 {why} — 서명을 확인하지 않고 멈춘다")
         seen, signatures = {}, {}
         checks = [(platform, platform, src) for platform, src in (("macos", plan["feed"]["source"]), ("windows", plan["feed"]["windows"]))
                   if platform in tag_run_platforms(plan)]
         if plan.get("promote"):
-            # 승격 판은 CI 가 같은 서명 항목을 안정판 피드에도 실었다 — 정식 사용자가 받는 그 피드도 같은 파일을 가리켜야 끝이다.
+            # 승격 버전은 CI 가 같은 서명 항목을 안정 버전 피드에도 실었다 — 정식 사용자가 받는 그 피드도 같은 파일을 가리켜야 끝이다.
             checks.append(("stable-macos", "macos", plan["feed"]["stable"]))
         for label, platform, src in checks:
             raw = fetch_feed(self.http, src)
@@ -869,7 +869,7 @@ class RealBackend:
             item = feed_item(raw)
             have, want = version_tuple(item["version"]), version_tuple(plan["version"])
             if have and have > want:
-                raise Refused(f"{label} 피드가 이미 더 새 판({item['version']}) — 되돌리지 않는다")
+                raise Refused(f"{label} 피드가 이미 더 새 버전({item['version']}) — 되돌리지 않는다")
             if have != want:
                 raise Pending(f"{label} 피드가 아직 {item['version']} — CI 가 appcast 를 올리기를 기다린다")
             asset = assets.get(platform)

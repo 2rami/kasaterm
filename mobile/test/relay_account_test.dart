@@ -199,7 +199,7 @@ void main() {
     );
   });
 
-  test('관문의 Ad Hoc 판은 기기 토큰으로만 묻고 설치 주소는 itms-services 만 받는다', () async {
+  test('관문의 Ad Hoc 버전은 기기 토큰으로만 묻고 설치 주소는 itms-services 만 받는다', () async {
     final seen = <Uri>[];
     final s = Server.account(
       session(),
@@ -226,7 +226,7 @@ void main() {
       'https://gateway.invalid/relay/install/latest',
     );
     expect(r?.build, '2610011039');
-    // 시험 판은 KASA_BUILD 가 없다 — 개발 설치처럼 새 판을 알리지 않는다.
+    // 시험 버전은 KASA_BUILD 가 없다 — 개발 설치처럼 새 버전을 알리지 않는다.
     expect(r?.newer, isFalse);
     s.close();
 
@@ -253,7 +253,7 @@ void main() {
     );
   });
 
-  test('새 판 지켜보기는 가진 빌드를 들고 관문에 붙들어 달라고 하고, 붙들어 주는 관문인지 읽는다', () async {
+  test('새 버전 지켜보기는 가진 빌드를 들고 관문에 붙들어 달라고 하고, 붙들어 주는 관문인지 읽는다', () async {
     final seen = <Uri>[];
     final s = Server.account(
       session(),

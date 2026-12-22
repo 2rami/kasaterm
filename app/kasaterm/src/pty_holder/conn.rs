@@ -9,7 +9,7 @@ pub(crate) type Stream = super::pipe::Pipe;
 #[cfg(windows)]
 const PIPE_PREFIX: &str = r"\\.\pipe\";
 
-/// 제어 「경로」(`<세션 폴더>\pty-holder.sock`)를 파이프 이름으로. 이미 파이프 이름이면(옛 판의 개인 파이프 `via`)
+/// 제어 「경로」(`<세션 폴더>\pty-holder.sock`)를 파이프 이름으로. 이미 파이프 이름이면(이전 버전의 개인 파이프 `via`)
 /// 그대로다. 파이프 이름엔 폴더가 없으므로 세션 폴더를 해시해 넣는다 — 격리 리그와 사람 앱이 섞이지 않는다.
 #[cfg(windows)]
 pub(crate) fn pipe_name(endpoint: &std::path::Path) -> String {
@@ -32,7 +32,7 @@ pub(crate) fn dir_key(dir: &std::path::Path) -> String {
     format!("{hash:016x}")
 }
 
-/// 이 쥐는 프로세스만의 파이프. 판 갈아타기로 공용 이름을 새 판에 넘긴 뒤에도 자기 셸에 붙는 길이다.
+/// 이 쥐는 프로세스만의 파이프. 버전 전환로 공용 이름을 새 버전에 넘긴 뒤에도 자기 셸에 붙는 길이다.
 #[cfg(windows)]
 pub(crate) fn private_pipe(control: &std::path::Path, pid: u32) -> String {
     format!("{}-{pid}", pipe_name(control))

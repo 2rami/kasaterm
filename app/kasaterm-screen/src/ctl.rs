@@ -1,4 +1,4 @@
-//! 앱 ↔ 서비스 제어의 서비스 쪽 — 틀과 판은 `kasa_cast::service`, 길은 OS 마다(Windows 이름 파이프 `win.rs`).
+//! 앱 ↔ 서비스 제어의 서비스 쪽 — 틀과 버전은 `kasa_cast::service`, 길은 OS 마다(Windows 이름 파이프 `win.rs`).
 //!
 //! - `hello` → `{t:"hello", proto, version, node, viewers, settings}`
 //! - `allow {machines, phones}` — 앱이 명부 기기·주인 폰을 통째 넘긴다. 서비스는 디스크에 두고 앱이 없을 때도 그대로 받는다.

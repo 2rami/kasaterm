@@ -46,10 +46,10 @@ impl MarkRecord {
         self.deleted.as_ref().is_none_or(|d| std::cmp::max(&self.content, &self.place) > d)
     }
 
-    /// 묶음마다 나중 것을 고른다. 같은 항목의 두 판이어야 한다.
+    /// 묶음마다 나중 것을 고른다. 같은 항목의 두 버전이어야 한다.
     pub fn merge(&self, other: &MarkRecord) -> MarkRecord {
         let mut out = self.clone();
-        // 묘비는 내용 없이 같은 내용 판을 든다 — 판이 같으면 내용이 있는 쪽을 남긴다.
+        // 묘비는 내용 없이 같은 내용 버전을 든다 — 버전이 같으면 내용이 있는 쪽을 남긴다.
         let fills = other.content == self.content && self.title.is_empty() && self.url.is_empty();
         if other.content > self.content || fills {
             out.folder = other.folder;

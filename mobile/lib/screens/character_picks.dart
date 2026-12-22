@@ -82,7 +82,7 @@ class CharacterPicksStore extends ChangeNotifier {
     try {
       final (choices, snapshot) = await (_settle(server.characterChoices()), _settle(client.readSyncWith(_keys))).wait;
       if (choices.$2 != null) {
-        error = '데스크톱에서 캐릭터 목록을 못 받았어요. 데스크톱이 꺼졌거나 옛 판이에요.';
+        error = '데스크톱에서 캐릭터 목록을 못 받았어요. 데스크톱이 꺼졌거나 이전 버전이에요.';
       } else if (snapshot.$2 != null) {
         error = snapshot.$2 is AccountException ? (snapshot.$2 as AccountException).message : '계정 설정을 받지 못했어요.';
       } else {
@@ -278,7 +278,7 @@ class CharacterPicksStore extends ChangeNotifier {
   }
 
   String _saveError(AccountException e) =>
-      e.status == 400 ? '관문이 캐릭터 명단을 받지 않았어요. 관문을 새 판으로 올려야 해요.' : '계정에 저장하지 못했어요. ${e.message}';
+      e.status == 400 ? '관문이 캐릭터 명단을 받지 않았어요. 관문을 새 버전으로 올려야 해요.' : '계정에 저장하지 못했어요. ${e.message}';
 
   Future<Uint8List> face(String slug, String themeId) =>
       _faces.putIfAbsent('$themeId/$slug', () => server.imageBytes(server.characterFace(slug, themeId)));

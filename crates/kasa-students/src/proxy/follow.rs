@@ -27,7 +27,7 @@ pub enum Store {
 }
 
 pub trait Follow: Send + Sync {
-    /// 표식이 없는 칸(이 판 전에 뜬 claude)이 읽는 자리. 모르면 `Unknown` — 바꾸지 않는다.
+    /// 표식이 없는 칸(이 버전 전에 뜬 claude)이 읽는 자리. 모르면 `Unknown` — 바꾸지 않는다.
     fn pane_store(&self, pane: &str) -> BoxFuture<'static, Store>;
     /// 칸이 보낸 `incoming` 대신 보낼 지금 작업대의 살아 있는 접근 토큰. `incoming` 이 처음 보는 값이면 claude 가 막
     /// 갱신했거나 작업대가 바뀐 것이라 캐시를 믿지 않고 다시 읽는다 — 안 그러면 갓 갱신한 토큰을 캐시의 옛 토큰으로 되돌린다.

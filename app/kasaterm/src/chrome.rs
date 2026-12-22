@@ -2401,7 +2401,7 @@ impl App {
         Some(sidebar_tray_layout(line_y, self.tab_strip_w(), self.disk_card_h(), self.tray_icons()).shifted(self.tab_strip_x()))
     }
 
-    /// 사이드바 맨 아래 줄 아이콘 누름 — 상태줄 칩과 같은 팝오버를 연다. 사용량 고리·업데이트는 계정 메뉴·새 판 판이
+    /// 사이드바 맨 아래 줄 아이콘 누름 — 상태줄 칩과 같은 팝오버를 연다. 사용량 고리·업데이트는 계정 메뉴·새 버전 판이
     /// 먼저 받으므로 여기 없다. 사이드바가 칸을 통째로 삼키기 전에 부른다.
     pub(crate) fn tray_icon_click(&mut self, cx: f32, cy: f32) -> bool {
         if !self.tray_icons() {
@@ -3621,7 +3621,7 @@ impl App {
         }
     }
 
-    /// 상태 피드 — 밖의 앱(따로 뗀 바탕화면 펫)이 읽을 「지금 판」을 적는다. 상태 한 낱말과
+    /// 상태 피드 — 밖의 앱(따로 뗀 바탕화면 펫)이 읽을 「지금 버전」을 적는다. 상태 한 낱말과
     /// 말풍선 한 줄.
     ///
     /// 읽는 쪽은 별개 프로세스(앱을 꺼도 살아 있다)라 App 을 못 본다.

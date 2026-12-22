@@ -1,7 +1,7 @@
 //! 배치 채널 — 거울 쪽. 보기 창이 있는 기계마다 `/term/layout/ws` 에 붙어 원본 방의 트리를
 //! 받는다(원본 쪽은 `layout_feed`). 분할선 명령도 이 소켓으로 보내고, 원본이 그 순번까지
 //! 적용했다고 확인하기 전에 온 배치는 옛 모습이라 내놓지 않는다 — 끄는 도중에 옛 비율로
-//! 튀지 않는다. 채널이 없는 옛 판 원본이면 `is_live` 가 거짓이고 부른 쪽이 좌표 폴링으로
+//! 튀지 않는다. 채널이 없는 이전 버전 원본이면 `is_live` 가 거짓이고 부른 쪽이 좌표 폴링으로
 //! 버틴다.
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -90,7 +90,7 @@ pub fn is_live(base: &str) -> bool {
     watches().lock().unwrap().get(base).is_some_and(|w| w.state.lock().unwrap().live)
 }
 
-/// 보낸 명령이 다 적용된 뒤의 배치 `(원본 판 번호, 방들)`. 아직이면 None.
+/// 보낸 명령이 다 적용된 뒤의 배치 `(원본 버전 번호, 방들)`. 아직이면 None.
 pub fn settled(base: &str) -> Option<(u64, Arc<Vec<Room>>)> {
     let all = watches().lock().unwrap();
     let state = all.get(base)?.state.lock().unwrap();
@@ -201,7 +201,7 @@ async fn run(base: String, state: Arc<Mutex<State>>, mut ops: mpsc::UnboundedRec
         let connected = tokio::time::timeout(Duration::from_secs(10), tokio_tungstenite::connect_async(url(&base))).await;
         let ws = match connected {
             Ok(Ok((ws, _))) => ws,
-            // 옛 판 원본 — 라우트가 없다. 갱신될 수도 있으니 가끔 다시 본다.
+            // 이전 버전 원본 — 라우트가 없다. 갱신될 수도 있으니 가끔 다시 본다.
             Ok(Err(tokio_tungstenite::tungstenite::Error::Http(resp))) if resp.status().as_u16() == 404 => {
                 if !idle(&mut ops, Duration::from_secs(60)).await { return; }
                 continue;

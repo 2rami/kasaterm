@@ -19,7 +19,7 @@ import 'server.dart';
 import 'sprite_cache.dart';
 import 'term_type_prefs.dart';
 
-/// 테마의 기본 fg/bg 와 256 팔레트 판을 한데 묶는다.
+/// 테마의 기본 fg/bg 와 256 팔레트 버전을 한데 묶는다.
 class TerminalPalette {
   const TerminalPalette({
     required this.dark,
@@ -250,7 +250,7 @@ class _CellMetrics {
 /// 두 칸을 한 벌로 채우는 글자 — 한글·한자·가나·전각. 데스크톱은 D2Coding 이 바탕
 /// 글꼴이라 1em 이 곧 두 칸인데, 폰은 칸이 JetBrains(0.6em)라 같은 크기의 한글이 두 칸
 /// 상자의 72% 만 차고 「유 우 카」로 벌어졌다(2026-10-05 실기). 게다가 번들 D2Coding 은
-/// Nerd Font **Mono** 판이라 진행 폭이 반(0.5em)이어서 진행 폭으로 가운데 맞추면 글자가
+/// Nerd Font **Mono** 버전이라 진행 폭이 반(0.5em)이어서 진행 폭으로 가운데 맞추면 글자가
 /// 오른쪽으로 밀린다. 그래서 1em 을 두 칸에 맞춰 키우고 칸 왼쪽에서 그린다. 이모지·기호는
 /// 제 글꼴의 폭이 맞으니 그대로 둔다.
 bool _fillsTwoCells(int r) =>

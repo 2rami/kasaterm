@@ -2203,7 +2203,7 @@ impl Backend for PtyBackend {
         Ok(crate::render::pane_identity::device_color_sync_table())
     }
 
-    /// 이 앱에는 Git 열이 없지만, 옛 판 기기의 Git 열은 아직 이 창구로 이 기기 레포를 읽는다.
+    /// 이 앱에는 Git 열이 없지만, 이전 버전 기기의 Git 열은 아직 이 창구로 이 기기 레포를 읽는다.
     fn git_col_view(&self, path: &str, commits: usize) -> Result<serde_json::Value> {
         let commits = if commits == 0 { 5 } else { commits };
         kasa_git::git_panel::panel_view(std::path::Path::new(path), None, &[], commits, kasa_git::git::PANEL_READ_TIMEOUT, None)
@@ -7637,7 +7637,7 @@ fn write_window_frame_at(path: &std::path::Path, w: f64, h: f64, pos: Option<(f6
     write_window_doc_at(path, &doc);
 }
 
-/// 마지막에 창이 전체 화면이었나 — 새 판으로 다시 켜도 전체 화면으로 돌아온다.
+/// 마지막에 창이 전체 화면이었나 — 새 버전으로 다시 켜도 전체 화면으로 돌아온다.
 pub(crate) fn write_window_fullscreen(on: bool) {
     let Some(path) = window_size_path() else { return };
     let mut doc = read_window_doc_at(&path);
@@ -7715,7 +7715,7 @@ pub(crate) struct WindowUi {
     pub(crate) git_col_w: Option<f32>,
 }
 
-/// 칸 너비로 말이 되는 범위. 사람이 파일을 손으로 고쳤거나 옛 판이 이상한 값을 남겼을 때
+/// 칸 너비로 말이 되는 범위. 사람이 파일을 손으로 고쳤거나 이전 버전이 이상한 값을 남겼을 때
 /// 칸이 화면을 다 먹거나 0 으로 접히지 않게.
 fn sane_width(v: f32) -> Option<f32> {
     (v.is_finite() && (100.0..=1600.0).contains(&v)).then_some(v)
@@ -8258,7 +8258,7 @@ pub(crate) fn codex_sid_from_rollout(path: &std::path::Path) -> Option<String> {
     ok.then_some(sid)
 }
 
-/// 세션 id → codex rollout jsonl. `transcript_path_for_session` 의 codex 판.
+/// 세션 id → codex rollout jsonl. `transcript_path_for_session` 의 codex 버전.
 ///
 /// sqlite(`state_5.sqlite` 의 `threads`)에도 같은 정보가 있지만, 이미 UUID를 아는
 /// 복원·이사 경로는 파일명 탐색으로 간다. DB의 rollout_path는 옛 pane 홈 경로로

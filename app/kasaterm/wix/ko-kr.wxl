@@ -16,7 +16,7 @@
   <String Id="KasatermLaunchCheckbox">[ProductName] 바로 열기</String>
   <String Id="ProgressDlgTitleInstalling" Overridable="yes">{\WixUI_Font_Title}[ProductName] 설치하는 중</String>
   <String Id="ProgressDlgTextInstalling" Overridable="yes">잠깐이면 끝나요. 다 되면 바로 열 수 있어요.</String>
-  <String Id="ProgressDlgTitleUpdating" Overridable="yes">{\WixUI_Font_Title}[ProductName] 새 판으로 바꾸는 중</String>
+  <String Id="ProgressDlgTitleUpdating" Overridable="yes">{\WixUI_Font_Title}[ProductName] 새 버전으로 바꾸는 중</String>
   <String Id="ProgressDlgTextUpdating" Overridable="yes">잠깐이면 끝나요. 하던 일과 설정은 그대로 남아요.</String>
   <String Id="ProgressDlgTitleChanging" Overridable="yes">{\WixUI_Font_Title}[ProductName] 바꾸는 중</String>
   <String Id="ProgressDlgTextChanging" Overridable="yes">잠깐이면 끝나요.</String>

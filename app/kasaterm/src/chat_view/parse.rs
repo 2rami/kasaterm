@@ -390,7 +390,7 @@ impl Conversation {
         let p = &ev["payload"];
         let kind = (ev["type"].as_str().unwrap_or(""), p["type"].as_str().unwrap_or(""));
         match kind {
-            // 옛 판은 event_msg 로, 새 판은 item_completed 로 말을 적는다 — 한 판이 둘 다
+            // 이전 버전은 event_msg 로, 새 버전은 item_completed 로 말을 적는다 — 한 판이 둘 다
             // 적기도 해서, 같은 쪽의 같은 글이 이어 오면 한 번만 세운다.
             ("event_msg", "user_message") => self.codex_say(true, p["message"].as_str().unwrap_or("")),
             ("event_msg", "agent_message") => self.codex_say(false, p["message"].as_str().unwrap_or("")),

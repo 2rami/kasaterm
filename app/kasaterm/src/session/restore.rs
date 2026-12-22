@@ -1331,7 +1331,7 @@ pub(super) fn restored_scrollback(rec: &serde_json::Value, restarting_agent: boo
 /// 저장된 leaf 가 어떤 하네스로 돌던 pane 인지 — 없으면 순수 셸.
 ///
 /// 정본 키는 `was_agent`(`AgentKind::as_str` 이 쓴 id). 그 전 포맷은 `was_claude: true`
-/// 뿐이라 **옛 저장본은 claude 로 읽는다** — 안 그러면 이번 판올림 한 번에 사용자가 쓰던
+/// 뿐이라 **옛 저장본은 claude 로 읽는다** — 안 그러면 이번 버전 올림 한 번에 사용자가 쓰던
 /// 학생 pane 이 전부 셸로 되살아난다. 새 코드는 `was_agent` 만 쓴다(두 키를 같이 쓰면
 /// 언젠가 갈린다).
 ///
@@ -1637,7 +1637,7 @@ mod agy_restore_tests {
         assert!(!clean.contains("model_reasoning_effort"), "모델을 버리면 effort 도 함께");
     }
 
-    /// 하네스 갈래만 보는 판 — 모델·effort 는 아래 전용 테스트가 건다.
+    /// 하네스 갈래만 보는 버전 — 모델·effort 는 아래 전용 테스트가 건다.
     fn cmd(agent: Option<&str>, sid: Option<&str>, resumable: bool) -> String {
         restore_agent_command(agent, sid, resumable, None, None)
     }
@@ -1676,7 +1676,7 @@ mod agy_restore_tests {
         assert_eq!(cmd(Some("codex"), Some("s2"), false), "codex -c check_for_update_on_startup=false\r");
     }
 
-    /// 모델·effort 문법이 하네스마다 다르다. 한 판에서 복붙하다 갈리기 쉬운 자리라
+    /// 모델·effort 문법이 하네스마다 다르다. 한 버전에서 복붙하다 갈리기 쉬운 자리라
     /// 셋을 다 못박는다.
     #[test]
     fn each_harness_gets_its_own_model_and_effort_syntax() {
@@ -1750,7 +1750,7 @@ mod agy_restore_tests {
         let j = |s: &str| serde_json::from_str::<serde_json::Value>(s).unwrap();
         assert_eq!(saved_agent(&j(r#"{"was_agent":"agy"}"#)), Some("agy"));
         assert_eq!(saved_agent(&j(r#"{"was_agent":"codex"}"#)), Some("codex"));
-        // 옛 저장본 — 이게 깨지면 판올림 한 번에 학생 pane 이 전부 셸이 된다.
+        // 옛 저장본 — 이게 깨지면 버전 올림 한 번에 학생 pane 이 전부 셸이 된다.
         assert_eq!(saved_agent(&j(r#"{"was_claude":true}"#)), Some("claude"));
         assert_eq!(saved_agent(&j(r#"{}"#)), None);
     }
@@ -1878,7 +1878,7 @@ mod room_body_tests {
 
     #[test]
     fn saved_room_bodies_is_empty_without_the_field() {
-        // 옛 저장본(이 필드가 없던 판)은 빈 목록이어야 한다 — 그래야 모든 방이
+        // 옛 저장본(이 필드가 없던 버전)은 빈 목록이어야 한다 — 그래야 모든 방이
         // 전역 기본을 따르는 예전 동작 그대로 뜬다.
         let state = serde_json::json!({ "sessions": [{}] });
         assert!(crate::App::saved_room_bodies(&state).is_empty());

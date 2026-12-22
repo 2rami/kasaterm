@@ -126,7 +126,7 @@ def vid(v):
     return ((v or {}).get("kasanet") or {}).get("view_id")
 
 def show(name, v):
-    print(f"{name}: {kid(v) or '꺼짐·옛 판·안 닿음'}")
+    print(f"{name}: {kid(v) or '꺼짐·이전 버전·안 닿음'}")
     if sid(v):
         print(f"{name} 화면 서비스: {sid(v)}")
     if vid(v):

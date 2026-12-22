@@ -1,7 +1,7 @@
 //! codex 래퍼 — 칸 env 를 고정하는 `codex` shim, 계정 파일, GUI 에서 안 보이는 npm 설치 찾기.
 use super::*;
 
-/// codex 판 pane shim. pane 안에서만 계정·페르소나를 얹고 사용자 개인 설정은 안
+/// codex 버전 pane shim. pane 안에서만 계정·페르소나를 얹고 사용자 개인 설정은 안
 /// 건드린다 — 수단이 셋 다르다. 전부 2026-08-05 실측 확정:
 ///
 /// 1. **`--settings` 등가물이 없다.** 세션 스코프 주입 자리가 `CODEX_HOME` 자체다.
@@ -138,7 +138,7 @@ if [ -n "$ACCT" ]; then
   fi
 fi
 # 스킬 — 원본 스킬은 하나씩 이어 걸고 카사텀 스킬(kasapane)을 곁에 둔다. 폴더째 이으면 kasapane 을 넣을 자리가
-# 사용자의 전역 스킬 폴더가 된다. 옛 판이 폴더째 건 링크는 링크만 걷고, 걷지 못했으면 그 안을 건드리지 않고 멈춘다.
+# 사용자의 전역 스킬 폴더가 된다. 이전 버전이 폴더째 건 링크는 링크만 걷고, 걷지 못했으면 그 안을 건드리지 않고 멈춘다.
 KS="$CH/skills"
 [ -L "$KS" ] && rm -f "$KS" 2>/dev/null
 if [ -e "$SRC/skills" ] && [ "$KS" -ef "$SRC/skills" ]; then
@@ -360,7 +360,7 @@ pub(crate) fn npm_codex_binary(package_root: &std::path::Path) -> Option<std::pa
 mod tests {
     use super::*;
 
-    /// codex shim 의 불변식. claude 판에서 값을 복붙하다 깨지기 쉬운 것들만 못박는다.
+    /// codex shim 의 불변식. claude 버전에서 값을 복붙하다 깨지기 쉬운 것들만 못박는다.
     #[test]
     fn codex_shim_wrapper_holds_its_invariants() {
         let dir = std::env::temp_dir().join(format!("kt-shim-codex-{}", std::process::id()));
@@ -515,7 +515,7 @@ mod tests {
     /// ~/.codex 에. 쓰기는 codex 의 FileAuthStorage::save 와 같은 열기(truncate·create·write, 제자리)인
     /// sh `>` 로 흉내 낸다. 모든 파일은 이 시험이 만든 fixture 다.
     ///
-    /// `msys` 판은 권한 없는 Git Bash 다: 기본 `ln -s` 는 복사(MSYS2 winsymlinks:deepcopy)이고 native
+    /// `msys` 버전은 권한 없는 Git Bash 다: 기본 `ln -s` 는 복사(MSYS2 winsymlinks:deepcopy)이고 native
     /// 심볼릭은 거부된다. Windows 에선 진짜 Git Bash 위에 가짜 `ln` 하나로 권한만 빼고, 다른 OS 에선
     /// `uname`·`cmd`(정션)·`cygpath` 까지 흉내 낸다.
     #[test]

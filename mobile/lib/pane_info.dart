@@ -1,4 +1,4 @@
-/// Info 「지금 보는 칸」 카드 — 데스크톱 `info_focus.rs` 의 `FocusCard`·`card_lines` 폰판. 사실은 원본 앱이
+/// Info 「지금 보는 칸」 카드 — 데스크톱 `info_focus.rs` 의 `FocusCard`·`card_lines` 폰 버전. 사실은 원본 앱이
 /// `/term/pane-info` 로 짓고(거울 기기가 받는 것과 같은 답), 여기서는 줄만 같은 규칙으로 세운다.
 library;
 
@@ -160,7 +160,7 @@ class PaneInfoAnswer {
 
 /// 못 읽은 까닭을 사람 말로 — 데스크톱 거울 카드(`info_focus.rs remote_answer`)와 같은 말. 폰에겐 원본이 데스크톱이다.
 String paneInfoIssue(String code) => switch (code) {
-      'update_needed' => '데스크톱 앱이 옛 판이라 이 칸의 정보를 못 받아요',
+      'update_needed' => '데스크톱 앱이 이전 버전이라 이 칸의 정보를 못 받아요',
       'source_changed' || 'pane_gone' => '칸이 바뀌었어요 — 다시 읽는 중이에요',
       'unreachable' => '데스크톱에 닿지 않아요 — 다시 잇는 중이에요',
       _ => '데스크톱이 이 칸의 정보를 못 내줬어요',

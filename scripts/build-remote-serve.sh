@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ssh 주소 접속(`kasaterm-cli machines connect ssh://…`)이 Linux 기기에 올릴 서버(kasa-serve-web, musl 정적)를 docker 로 굽는다.
-# 릴리스에는 판 태그마다 .github/workflows/kasa-serve-remote.yml 이 붙인다 — 이것은 아직 릴리스에 없는 판(개발 중인 트리)을
+# 릴리스에는 버전 태그마다 .github/workflows/kasa-serve-remote.yml 이 붙인다 — 이것은 아직 릴리스에 없는 버전(개발 중인 트리)을
 # 시험할 때 쓴다. 굽는 자리는 이 저장소의 target/ 아래 하나라 target 을 지우면 같이 사라진다.
 #
 #   scripts/build-remote-serve.sh [--arch aarch64|x86_64] [--release]

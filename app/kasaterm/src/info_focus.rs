@@ -266,7 +266,7 @@ fn watch(shared: Arc<FocusShared>, rx: mpsc::Receiver<Msg>, backend: Arc<socket:
                     continue;
                 }
                 let Some(key) = surface_key.clone() else {
-                    let seen = Seen { issue: Some("원본 기기 앱이 옛 판이라 이 칸의 정보를 못 받아요".into()), ..Seen::blank(Some(&target)) };
+                    let seen = Seen { issue: Some("원본 기기 앱이 이전 버전이라 이 칸의 정보를 못 받아요".into()), ..Seen::blank(Some(&target)) };
                     rest_until = Instant::now() + Duration::from_secs(30);
                     if shared.store(generation, seen) && !redraw() {
                         return;
@@ -311,7 +311,7 @@ fn remote_answer(result: &Result<serde_json::Value, String>, target: Option<&Tar
         Ok(answer) => {
             *since = None;
             match answer.get("error").and_then(serde_json::Value::as_str).unwrap_or("") {
-                "update_needed" => failed("원본 기기 앱이 옛 판이라 이 칸의 정보를 못 받아요", 60),
+                "update_needed" => failed("원본 기기 앱이 이전 버전이라 이 칸의 정보를 못 받아요", 60),
                 "source_changed" | "pane_gone" => failed("원본 칸이 바뀌었어요 — 다시 읽는 중이에요", 3),
                 _ => failed("원본 기기가 이 칸의 정보를 못 내줬어요", 10),
             }
@@ -319,7 +319,7 @@ fn remote_answer(result: &Result<serde_json::Value, String>, target: Option<&Tar
         // 이 길이 없는 옛 원본은 404 — 자주 두드리지 않는다.
         Err(error) if error.contains("404") => {
             *since = None;
-            failed("원본 기기 앱이 옛 판이라 이 칸의 정보를 못 받아요", 120)
+            failed("원본 기기 앱이 이전 버전이라 이 칸의 정보를 못 받아요", 120)
         }
         Err(_) => {
             *since = None;
@@ -779,7 +779,7 @@ mod tests {
         assert!(lines.iter().any(|l| matches!(l, info::ExecutionLine::Link { hit: Some(FocusHit::Port { port: 3000, host: Some(host) }), .. } if host == "100.64.0.7")));
         let (seen, back) = remote_answer(&Err("HTTP 404".into()), target.as_ref(), &mut since);
         assert!(since.is_none() && back >= Duration::from_secs(60));
-        assert!(matches!(&card_lines(&seen, false)[1], info::ExecutionLine::Text(text, true) if text.contains("옛 판")));
+        assert!(matches!(&card_lines(&seen, false)[1], info::ExecutionLine::Text(text, true) if text.contains("이전 버전")));
     }
 
     #[test]

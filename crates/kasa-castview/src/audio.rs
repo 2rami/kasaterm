@@ -33,7 +33,7 @@ pub struct Player {
     /// 떠 되먹임이 돈다(보내는 쪽은 제 소리만 뺀다). 사람 귀에도 두 번 들리지 않는다.
     silent: bool,
     enabled: AtomicBool,
-    /// 그 기기가 소리를 보낼 수 있다 — 압축 정보의 `audio`. 옛 판이면 알약을 안 그린다.
+    /// 그 기기가 소리를 보낼 수 있다 — 압축 정보의 `audio`. 이전 버전이면 알약을 안 그린다.
     remote: AtomicBool,
     opening: AtomicBool,
     /// 출력을 못 열었다 — 다시 켤 때까지 덩이마다 다시 열지 않는다.
@@ -124,7 +124,7 @@ impl ViewAudio {
         self.player.clone()
     }
 
-    /// 알약을 그릴지 — 그 기기가 소리를 보낼 수 있는 판일 때만.
+    /// 알약을 그릴지 — 그 기기가 소리를 보낼 수 있는 버전일 때만.
     pub fn shown(&self) -> bool {
         self.player.remote.load(Ordering::Relaxed)
     }

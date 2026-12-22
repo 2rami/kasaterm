@@ -380,7 +380,7 @@ fn account_lines(account: Option<&crate::device_accounts::DeviceAccount>) -> Vec
     lines
 }
 
-/// 「이 기기」 — 설정 「앱 일반」 맨 위 새 판 줄과 같은 말(제목·설명)과 주 단추 하나, 그 아래 계정 줄.
+/// 「이 기기」 — 설정 「앱 일반」 맨 위 새 버전 줄과 같은 말(제목·설명)과 주 단추 하나, 그 아래 계정 줄.
 fn local_row(sb: &state::StatusbarState, t: &mut Acts) -> Item {
     let content = crate::update_card::settings_content(
         crate::update_card::current().as_ref(), &crate::update_card::Facts::here(),

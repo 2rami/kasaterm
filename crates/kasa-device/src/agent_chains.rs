@@ -1735,7 +1735,7 @@ pub fn spawn() {
                         recovery::ledger().clear();
                         if !unsupported_said {
                             unsupported_said = true;
-                            eprintln!("[agent-chains] 관문이 사슬 맡기기를 모르는 옛 판이에요 — 기기마다 로그인을 그대로 써요");
+                            eprintln!("[agent-chains] 관문이 사슬 맡기기를 모르는 이전 버전이에요 — 기기마다 로그인을 그대로 써요");
                         }
                     }
                     Err(SyncError::Failed) => missed = true,

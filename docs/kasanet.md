@@ -34,7 +34,7 @@ STUN 판정으로는 두 기기 모두 목적지 무관 매핑 NAT 라 구멍 �
   연결마다 **직통이나 국내 중계면 카사넷, 아니면 원래 base(ssh 터널)** 로 잇는다. 공용 중계(n0)로는 데이터를 싣지 않는다.
   경로 종류(카사넷·ssh)와 왕복 시간을 기기 상태에 싣는다. (처음 계약은 「base 를 로컬 포트로 바꿔 끼운다」였으나
   거울이 붙을 때의 base 를 평생 들고 다니고 세션 복원·여러 판정이 base 로 기기를 찾아서 바꿀 수 없었다 — P2 참고)
-- **양쪽 새 판**: EndpointId 를 모르는 옛 판 상대는 ssh 길 그대로다. 옛 판과의 동작을 깨지 않는다.
+- **양쪽 새 버전**: EndpointId 를 모르는 이전 버전 상대는 ssh 길 그대로다. 이전 버전과의 동작을 깨지 않는다.
 
 ## 단계
 
@@ -106,7 +106,7 @@ iroh 1.3.0 release 빌드, n0 공용 중계(두 쪽 홈 중계 모두 `aps1`). �
 - **띄우기**: 앱 HTTP 서버가 뜰 때 기기 키로 엔드포인트 하나(`presets::Minimal` + n0 중계). 주소 찾기(pkarr)는 안 쓴다 —
   상대 주소는 `/version` 으로 받고 기기 IP 를 공용 DNS 에 올리지 않는다. 받는 포트는 이 앱의 HTTP 포트와 8777 뿐.
   `KASATERM_KASANET=off` 로 끈다.
-- **알리기**: `/version` 과 손님 announce 에 `kasanet: {id, relay, addrs, port}`. 옛 판은 이 칸이 없어 ssh 그대로다.
+- **알리기**: `/version` 과 손님 announce 에 `kasanet: {id, relay, addrs, port}`. 이전 버전은 이 칸이 없어 ssh 그대로다.
 - **배우기(허용 목록)**: 폴링이 **루프백 base**(앱이 든 ssh 터널·손으로 든 터널·손님 -R)로 받은 `/version` 의 id 만
   허용 목록에 넣는다. LAN 주소를 적은 항목의 평문 HTTP 나, 토큰만 있으면 부를 수 있는 announce 본문은 믿지 않는다
   (announce 는 한 바퀴 앞당기는 신호로만 쓴다). 카사넷으로 들어온 연결은 받는 쪽에서 `127.0.0.1` 로 이어져 ssh -L 과
@@ -137,7 +137,7 @@ iroh 1.3.0 release 빌드, n0 공용 중계(두 쪽 홈 중계 모두 `aps1`). �
   연결의 여는 쪽이 모두 B 자신의 FwdServer, A 에서 곧장 간 연결 0). B pane 의 `echo` 가 A 거울에 그대로 떴다.
 - B 가 카사넷을 닫자(`STOP_MS`) A 가 0.2초 안에 끊김을 보고 카사넷 연결을 끊었다. 5초 뒤 `path=ssh`, 연결 7개가 모두
   원래 길이었고, B pane 의 새 출력이 A 거울에 떴다.
-- 남은 것: 두 기기 **양쪽이 새 판**이어야 효과다. 이 맥북↔미니 실사용 측정은 두 기기에 새 판이 깔린 뒤.
+- 남은 것: 두 기기 **양쪽이 새 버전**이어야 효과다. 이 맥북↔미니 실사용 측정은 두 기기에 새 버전이 깔린 뒤.
 
 ## P3 포트 공유 (`crates/kasa-remote/src/netfwd.rs`)
 
@@ -154,14 +154,14 @@ iroh 1.3.0 release 빌드, n0 공용 중계(두 쪽 홈 중계 모두 `aps1`). �
   그대로), 쓰이면 빈 번호. 「비었나」는 묶기 성공이 아니라 **붙어 보기**로 본다 — macOS 는 `0.0.0.0:P` 로 뜬 서버가 있어도
   `127.0.0.1:P` 를 묶게 해 줘서 묶기만 보면 그 서버를 가로챈다. `--local` 로 못박은 번호가 쓰이면 오류.
   연결마다 `route_base(기기 base)` 로 상대 `/net/tcp` 를 연다 — P2 입구가 직통이면 카사넷, 아니면 원래 base(ssh). 명부
-  이름으로 연 것은 연결마다 base 를 다시 찾는다. 열기 전에 한 번 붙어 봐서 옛 판(404)·빈 포트(502)·거부(403)를 그 자리에서
+  이름으로 연 것은 연결마다 base 를 다시 찾는다. 열기 전에 한 번 붙어 봐서 이전 버전(404)·빈 포트(502)·거부(403)를 그 자리에서
   말하고, 같은 기기·포트는 다시 쓴다(상한 32개). 끌어오기는 앱 메모리에만 — 앱을 끄면 닫힌다.
 - **CLI** `kasaterm-cli net forward <기기> <port> [--local L]` → `http://localhost:L ← 기기:port (카사넷 직통 Nms|ssh 길)`,
   `net list`(길·지금/누적 연결 수, `by` = cli·show·oauth), `net stop <L>`(듣던 소켓이 닫힌 뒤 답한다). 소켓 메서드 `net.forward`.
 - **보여 주기**: 다른 데스크톱이 이 기기의 localhost 주소를 열 때 그 기기가 포트를 끌어와 호스트 모양은 그대로 두고 포트만
   바꿔 연다. ①거울 되돌림 — 원본 학생의 `open` 이 거울로 밀린 `open-url` 을 보는 쪽 `remote.rs` 가 끌어온 뒤 연다(전에는
   보는 기기 자기 localhost 를 열었다). ②브라우저 기기 — `/browser/resolve-localhost` 가 원본 base 로 먼저 끌어오고, 원본이
-  옛 판이면 기존 ssh -L 로 떨어진다(ssh 설정이 없는 기기, 손님 -R 로만 닿는 기기도 이제 된다). 폰은 P5 전까지 임시 터널.
+  이전 버전이면 기존 ssh -L 로 떨어진다(ssh 설정이 없는 기기, 손님 -R 로만 닿는 기기도 이제 된다). 폰은 P5 전까지 임시 터널.
 - **OAuth 콜백**: 외부 로그인 주소의 루프백 콜백은 링크 안의 포트와 URL 원문을 유지한다. 콜백이 도착할 때 원본에
   연결하며 한 번 응답한 뒤 또는 3분 뒤 닫는다. 번호가 이미 쓰이면 링크를 열면서 실패 이유를 알린다.
   [원격 CLI 로그인과 폰 동작](browser-integration.md#원격-cli-로그인)을 참고한다.
@@ -215,7 +215,7 @@ iroh 1.3.0 release 빌드, n0 공용 중계(두 쪽 홈 중계 모두 `aps1`). �
   한 번 더 간다. 데스크톱을 바꾸는 요청(답장·사진·칸 조작·승인·쪽지·클립보드·설정)은 `Server._mutate` 하나로 가고, 첫 시도가
   8초(사진은 올리는 시간만큼 더) 안에 답이 없으면 같은 `x-kasa-request-id` 로 관문에 두 번까지 다시 보낸다 — 셀룰러에서 직통이
   죽어도 입구는 알아챌 때까지 「직통」이라 답하며 요청을 삼킨다(10-31). 다시 보내기는 `/version` 에 `replay` 를 알린 데스크톱에만
-  (`http/replay.rs` 가 같은 표식을 한 번만 처리하고 처음 답을 되준다). 옛 판에는 한 번만 길게 — 키 입력이 두 번 간다. 1초마다
+  (`http/replay.rs` 가 같은 표식을 한 번만 처리하고 처음 답을 되준다). 이전 버전에는 한 번만 길게 — 키 입력이 두 번 간다. 1초마다
   입구 상태를 읽어 직통↔관문이 바뀌면 알리고, 학생 화면 소켓은 관문에 붙어 있다가 직통이 서면 다시 붙어 옮긴다. 앱이 깨어나거나
   켠 채 망이 바뀌면(iOS `NWPathMonitor` → `network_watch.dart`) `network_changed` 와 재등록, 묶어 둔 HTTP 연결은 버리고 학생
   화면·화면 보기 소켓은 관문으로 곧바로 다시 붙는다 — 옛 망의 소켓은 살아 있는 척하다 핑에야 끊긴다. 데스크톱이 다시
@@ -238,9 +238,9 @@ iroh 1.3.0 release 빌드, n0 공용 중계(두 쪽 홈 중계 모두 `aps1`). �
 - 검사 `cargo test -p kasa-net`(돌리기: 원래 포트 안 닿음·표 밖 포트 막힘·잊으면 연결 끊김 / `direct_only` 가 못 실을 때
   닫음) · `cargo test -p kasa-net-ffi`(C ABI 를 앱 순서로: 루프백 데스크톱에 직통으로 싣고, 직통을 잃으면 닫음) ·
   `cargo test -p kasa-device --lib phone_ingress`(폰 입구 = 관문 자격·쿠키 걷기 / 카사넷·로컬로 온 등록 403 / 관문 주인 등록 통과)
-  · `flutter test test/kasanet_test.dart test/net_tcp_test.dart`(길 고르기·토큰 안 싣기·GET 한 번 더·옛 판·거절·
+  · `flutter test test/kasanet_test.dart test/net_tcp_test.dart`(길 고르기·토큰 안 싣기·GET 한 번 더·이전 버전·거절·
   다른 기계·깨어남·새 포트 따라가기 / 다리 반쯤 닫기·빈 포트) · `flutter test test/foreground_reconnect_test.dart`(삼킨 직통 뒤
-  같은 표식으로 관문 다시 보내기·옛 판은 안 다시·망 바뀜에 소켓 옮기기) · `cargo test -p kasa-http --lib replay`(같은 표식 한 번·
+  같은 표식으로 관문 다시 보내기·이전 버전은 안 다시·망 바뀜에 소켓 옮기기) · `cargo test -p kasa-http --lib replay`(같은 표식 한 번·
   처리 중이면 기다려 같은 답·끊긴 첫 요청도 끝까지).
 
 ### P5 검증 (2026-09-29, 로컬 관문 + 격리 데스크톱 + 시뮬레이터, 같은 맥)
@@ -257,7 +257,7 @@ iroh 1.3.0 release 빌드, n0 공용 중계(두 쪽 홈 중계 모두 `aps1`). �
 - 웹뷰: 격리 데스크톱 쪽 `127.0.0.1:4719`(더미 개발 서버, 200KB JSON fetch) → 「데스크톱 직통 · 1ms」로 열림. 데스크톱을
   카사넷 끈 채로 다시 띄우자 같은 화면이 「관문 경유」로 열림. 시뮬레이터는 맥과 망을 같이 써 4719 가 이미 맥 쪽에 잡혀
   폰 쪽 번호는 빈 번호였다 — 실기에서는 같은 번호가 된다.
-- 남은 것: 실기 아이폰(셀룰러·다른 망)에서 직통 성립·왕복 실측은 TestFlight 판으로.
+- 남은 것: 실기 아이폰(셀룰러·다른 망)에서 직통 성립·왕복 실측은 TestFlight 버전으로.
 
 ### 집 밖(셀룰러) 직통이 왜 안 서나 — 맥북 집 망 실측 (2026-10-02)
 
@@ -284,7 +284,7 @@ iroh 1.3.0 release 빌드, n0 공용 중계(두 쪽 홈 중계 모두 `aps1`). �
   세우지 않고 주소를 그대로 쪽지(link)에 넣는다 — `quicktunnel::in_app_url`. HTTP `/open-url`(카사크롬 `browser_show_human`·
   `open` 셰임, 답에 `in_app: true`)과 앱의 `open_url_to_phone`(CLI `open`) 둘 다 이것을 먼저 본다. 사설망 주소·다른 호스트는
   예전처럼 임시 터널이다(P3 도 이 기기 localhost 만 끌어온다).
-- **옛 판 폰 가르기**: 새 판 폰 앱만 카사넷 등록을 하므로, 등록이 오면 그 시각을 키 옆 `kasanet-phone-app.json` 에 남기고
+- **이전 버전 폰 가르기**: 새 버전 폰 앱만 카사넷 등록을 하므로, 등록이 오면 그 시각을 키 옆 `kasanet-phone-app.json` 에 남기고
   30일 안에 등록한 적이 있을 때만 터널을 건너뛴다(`kasanet::phone_app_opens_localhost`). 등록 수명(15분)으로 가르면 폰 앱이
   잠든 사이의 보여 주기가 터널로 떨어진다. 격리 인스턴스가 이번 실행 전용 키로 떴으면 파일 없이 메모리에만.
 - **폰**: 쪽지·알림 링크가 localhost 면(`desktopLocal`) 입구를 세운 받침 화면(`DevServerScreen`)에서 앱 안 Safari 화면으로 그
@@ -314,12 +314,12 @@ iroh 1.3.0 release 빌드, n0 공용 중계(두 쪽 홈 중계 모두 `aps1`). �
 - ⚠️ 시뮬레이터 착시: **빈 포트**를 열면 폰 입구가 그 번호를 잡고(맥에 비어 있으니), 데스크톱 `/net/tcp` 가 그 번호로 붙어 폰
   입구로 되돌아가는 고리가 돈다(Safari 가 계속 로딩). 폰과 데스크톱이 루프백을 같이 쓰는 시뮬레이터에서만 생긴다. 받침
   화면을 닫으면 입구가 닫혀 고리가 끝나고, 돌아온 화면에 「첫 화면을 못 받았어요」가 뜬다.
-- 남은 것: 실기 아이폰에서 같은 번호·iCloud 비밀번호 자동 채우기·구글 로그인 확인(TestFlight 판).
+- 남은 것: 실기 아이폰에서 같은 번호·iCloud 비밀번호 자동 채우기·구글 로그인 확인(TestFlight 버전).
 
 ## 화면 스트림 입구 (2026-11-16, `docs/screen-stream.md`)
 
 - 같은 엔드포인트가 ALPN `kasa/screen/1` 도 받는다(`kasanet::SCREEN_ALPN`, 라우터에 `fwd` 와 나란히). 받는 일은 이 층이 모르고
-  `kasa_remote::screen_stream::install` 이 꽂는다. 꽂지 않은 판(관문·lite)은 연결을 바로 닫는다. macOS·Windows 앱이 꽂는다.
+  `kasa_remote::screen_stream::install` 이 꽂는다. 꽂지 않은 버전(관문·lite)은 연결을 바로 닫는다. macOS·Windows 앱이 꽂는다.
 - 허용 목록 훅을 지난 뒤에도 **명부로 배운 기기와 등록된 주인 폰만** 받는다 — 지금 카사넷으로 `/screen/ws` 에 닿는 범위와 같다.
 - `/version` 의 `kasanet` 에 `screen: true`(꽂았을 때만). `learn` 이 base 마다 상대 id 와 이 값을 적어 둔다(`screen_capable`).
 - `kasanet::connect(base, alpn)` 은 그 base 의 링크 주소로 **ALPN 이 다른 QUIC 연결을 따로** 연다. 링크 연결은 `fwd` 전용이라
@@ -343,7 +343,7 @@ iroh 1.3.0 release 빌드, n0 공용 중계(두 쪽 홈 중계 모두 `aps1`). �
 - SSH: 서버 생성 때 Init Script `kasanet-relay-ssh` 가 사용자 `kasanet` 에 이 맥북 공개 키(`~/.ssh/kasanet_relay.pub`)만 넣고
   비밀번호·root 로그인을 끈다. 이 맥 `~/.ssh/config` 별칭 `kasanet-relay`. 서버 생성에 필수인 네이버 인증키(관리자 비밀번호
   해독용)는 `~/.ssh/kasanet-relay.pem`(0600) — 쓰지 않지만 콘솔 접속 복구용으로 둔다.
-- 중계: `iroh-relay` 1.3.0(앱의 iroh 와 같은 판, 공식 릴리스 바이너리 — sha256 을 GitHub 자산 digest 와 맞춰 받는다),
+- 중계: `iroh-relay` 1.3.0(앱의 iroh 와 같은 버전, 공식 릴리스 바이너리 — sha256 을 GitHub 자산 digest 와 맞춰 받는다),
   systemd `kasanet-relay`(사용자 `kasanet-relay`, `CAP_NET_BIND_SERVICE` 만), 설정 `/etc/kasanet-relay/relay.toml`, 인증서는
   `[tls].hostname`에 두 이름을 배열로 넣는다. 중계가 TLS-ALPN-01로 두 이름이 들어간 Let's Encrypt 인증서를 발급받아
   `/var/lib/kasanet-relay/certs`에 두고 자동 갱신한다. HTTPS와 UDP 7842의 QUIC 주소 탐색에 같은 인증서를 쓴다.
@@ -374,10 +374,10 @@ id 가 안 남고 고칠 때마다 중계를 다시 켜야 해서, 같은 날 `a
 - 손으로 넣는 법(계정 없는 기기): `relay.sh ids` 로 id 를 보고 `relay.sh allow <id> <이름>`. 다른 기기 id 는 이 맥의 루프백 base(`/machines`)로 받은
   `/version` 에서 — 앱이 허용 목록을 배우는 길과 같다.
 - **폰**: 데스크톱이 관문 계정 채널로 확인한 폰 등록(`POST /kasanet/phone`)마다 그 id 를 `kasanet-phone-app.json` 의
-  `phones` 에 남긴다(새 판 데스크톱). 옛 판 데스크톱이면 앱 로그의 `[kasanet] 폰 3e6bdd4f52 허용`(앞 10자리)과 중계 거절 기록을
+  `phones` 에 남긴다(새 버전 데스크톱). 이전 버전 데스크톱이면 앱 로그의 `[kasanet] 폰 3e6bdd4f52 허용`(앞 10자리)과 중계 거절 기록을
   맞춘다 — `relay.sh denied` 로 보고 `relay.sh allow 3e6bdd4f52 폰` 처럼 앞자리로 넣으면 거절 기록에서 전체 id 를 찾는다.
-- 폰이 국내 중계로 **데이터를 싣는** 것은 상대 데스크톱도 새 판(홈 중계가 국내 중계)일 때다 — 폰은 데스크톱이 알린 중계 주소로
-  가므로, 옛 판 데스크톱(홈 aps1)과는 직통이 아니면 관문이다.
+- 폰이 국내 중계로 **데이터를 싣는** 것은 상대 데스크톱도 새 버전(홈 중계가 국내 중계)일 때다 — 폰은 데스크톱이 알린 중계 주소로
+  가므로, 이전 버전 데스크톱(홈 aps1)과는 직통이 아니면 관문이다.
 - 목록에 없는 기기(`kasa_net::relay::fall_back_when_denied`): 거절을 보면 국내 중계를 지도에서 빼 n0 를 홈으로 쓰고 30분 뒤 다시
   넣어 본다 — 목록 밖 기기는 이 중계를 넣기 전과 똑같이 동작하고, 목록에 막 든 기기는 앱을 다시 켜지 않아도 옮겨 온다.
   거절된 채로 같은 중계를 계속 두드리면 구멍 뚫기 신호까지 잃는다.

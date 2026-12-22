@@ -93,7 +93,7 @@ class HubRoom {
   }
 
   /// 배치도 어느 칸에도 안 앉은 학생 — 탭 안에 숨어 있는데 서버가 탭 목록을 안 주는
-  /// 경우(옛 판)다. 지도가 그를 빠뜨리면 「답 기다림」도 같이 사라지므로 따로 줄 세운다.
+  /// 경우(이전 버전)다. 지도가 그를 빠뜨리면 「답 기다림」도 같이 사라지므로 따로 줄 세운다.
   /// 서버가 탭을 실어 주면 자연히 빈다.
   List<Pane> get unplaced {
     if (rects.isEmpty) return const [];
@@ -147,7 +147,7 @@ class HubSection {
 
 /// 허브 한 화면의 상태. 기계마다 따로 받아 받은 것부터 그리고, 서버가 알려 주는
 /// 변경 번호(`term/changes` 롱폴)에 매달려 바뀐 기계만 곧바로 다시 읽는다. 폴링은
-/// 그 알림이 못 덮는 것(작업 중 도구 이름·옛 판 서버)을 위한 바닥이다.
+/// 그 알림이 못 덮는 것(작업 중 도구 이름·이전 버전 서버)을 위한 바닥이다.
 class HubModel extends ChangeNotifier {
   HubModel(this.server, {HubPrefs? prefs, HubSnapshots? snapshots, this.offline = false})
     : _prefs = prefs,
@@ -433,7 +433,7 @@ class HubModel extends ChangeNotifier {
       return;
     }
     _running = true;
-    // 앱이 쉬는 사이 서버가 새 판으로 바뀌었을 수 있다 — 알림 길을 다시 물어본다.
+    // 앱이 쉬는 사이 서버가 새 버전으로 바뀌었을 수 있다 — 알림 길을 다시 물어본다.
     _noChanges.clear();
     unawaited(refresh());
     _timer ??= Timer.periodic(pollEvery, (_) => _tick());
@@ -793,7 +793,7 @@ class HubModel extends ChangeNotifier {
         if (!alive()) return;
         _watchOk.remove(key);
         if (e.status == 404) {
-          // 알림 길이 없는 옛 판 — 폴링만으로 간다. 앱이 돌아오면(start) 다시 물어본다.
+          // 알림 길이 없는 이전 버전 — 폴링만으로 간다. 앱이 돌아오면(start) 다시 물어본다.
           _noChanges.add(key);
           _watch.remove(key);
           return;

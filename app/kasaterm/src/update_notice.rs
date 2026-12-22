@@ -1,4 +1,4 @@
-//! 새 판 카드의 앱 쪽 — 업데이터가 알린 단계를 카드로 세우고(`update_card.rs`), 카드의 단추를 그 업데이터에 돌려준다.
+//! 새 버전 카드의 앱 쪽 — 업데이터가 알린 단계를 카드로 세우고(`update_card.rs`), 카드의 단추를 그 업데이터에 돌려준다.
 //! 다시 켜면 끊길 일(일하는 창·저장 안 한 문서)은 준비된 카드가 늘 보여 준다 — 「다시 켜기」를 누르는 것이 그 확인이다.
 
 use super::*;
@@ -25,13 +25,13 @@ fn interrupts(busy: &[String], dirty_docs: usize) -> Option<String> {
 /// 끊길 일을 다시 재는 주기 — 프로세스를 훑으니 프레임마다 하지 않는다.
 const INTERRUPTS_EVERY: std::time::Duration = std::time::Duration::from_secs(2);
 
-/// 새 판으로 다시 켠다는 표식 — 다음 실행이 「복원할까요」에서 멈추지 않고 칸·세션을 바로 되살린다.
+/// 새 버전으로 다시 켠다는 표식 — 다음 실행이 「복원할까요」에서 멈추지 않고 칸·세션을 바로 되살린다.
 /// 설정 파일 옆에 두어 격리 리그는 제 자리에만 쓴다.
 fn relaunch_marker() -> Option<std::path::PathBuf> {
     Some(crate::socket::settings_file_path()?.with_file_name("update-relaunch"))
 }
 
-/// 표식이 이만큼 지났으면 새 판 다시 켜기가 아니라 나중에 사람이 켠 것이다.
+/// 표식이 이만큼 지났으면 새 버전 다시 켜기가 아니라 나중에 사람이 켠 것이다.
 const RELAUNCH_MARKER_FRESH: std::time::Duration = std::time::Duration::from_secs(15 * 60);
 
 pub(crate) fn mark_relaunch() -> Option<std::path::PathBuf> {
@@ -40,7 +40,7 @@ pub(crate) fn mark_relaunch() -> Option<std::path::PathBuf> {
     Some(path)
 }
 
-/// 이번 실행이 새 판 다시 켜기인가. 표식은 한 번 보면 걷는다.
+/// 이번 실행이 새 버전 다시 켜기인가. 표식은 한 번 보면 걷는다.
 pub(crate) fn relaunched_for_update() -> bool {
     let Some(path) = relaunch_marker() else { return false };
     let fresh = std::fs::metadata(&path)
@@ -168,7 +168,7 @@ impl App {
         !self.aux.windows.iter().any(|a| on_screen(&a.window)) && !self.settings_paint_window().is_some_and(on_screen)
     }
 
-    /// 받은 판으로 저절로 다시 켠다(맥) — 「내 기기」이거나 그 판에 「쉴 때 다시 켜기」를 고른 때, 사람이 자리를 비웠고 끊길 일·
+    /// 받은 버전으로 저절로 다시 켠다(맥) — 「내 기기」이거나 그 버전에 「쉴 때 다시 켜기」를 고른 때, 사람이 자리를 비웠고 끊길 일·
     /// 막는 까닭이 없으면. 끊길 일 때문에 못 켰으면 알림이 사람이 돌아왔을 때 무엇이 끊기는지 묻는다.
     #[cfg(target_os = "macos")]
     fn relaunch_when_away(&mut self, stage: Option<&Stage>, now: std::time::Instant) {
@@ -217,7 +217,7 @@ impl App {
         #[cfg(target_os = "macos")]
         {
             let probe = self.sparkle_updater.as_ref().and_then(crate::macos_sparkle::Updater::next_probe);
-            // 준비된 판을 기다리는 동안은 가려진 창도 2초마다 깨어 창이 안 보이는지·끊길 일을 다시 잰다.
+            // 준비된 버전을 기다리는 동안은 가려진 창도 2초마다 깨어 창이 안 보이는지·끊길 일을 다시 잰다.
             let waiting = match crate::update_card::current() {
                 Some(Stage::Ready { version }) => crate::update_card::automatic()
                     || crate::update_card::relaunch_when_idle().as_ref() == Some(&version),
@@ -240,10 +240,10 @@ impl App {
         match action {
             Action::Dismiss => {
                 match crate::update_card::current() {
-                    // 찾은 판을 숨기면 「나중에」 — 업데이터가 다음 확인 때 다시 묻는다.
+                    // 찾은 버전을 숨기면 「나중에」 — 업데이터가 다음 확인 때 다시 묻는다.
                     Some(Stage::Found { .. }) => self.update_card_act(Action::Later),
                     Some(Stage::Latest | Stage::Installed { .. } | Stage::Failed { .. }) | None => crate::update_card::post(None),
-                    // 준비된 판은 그대로 둔다 — 저절로 다시 켜기·설정 줄의 단추는 살아 있다.
+                    // 준비된 버전은 그대로 둔다 — 저절로 다시 켜기·설정 줄의 단추는 살아 있다.
                     Some(stage) => crate::update_card::dismiss(&stage),
                 }
                 return;
@@ -326,7 +326,7 @@ impl App {
         }
     }
 
-    /// 업데이트 리그 — `KASATERM_UPDATE_ROW_PRESS="1500:check,4000:download"` 면 켠 뒤 그 시각(ms)에 설정 「앱 일반」 새 판 줄의
+    /// 업데이트 리그 — `KASATERM_UPDATE_ROW_PRESS="1500:check,4000:download"` 면 켠 뒤 그 시각(ms)에 설정 「앱 일반」 새 버전 줄의
     /// 그 단추를 그린 자리 가운데로 누른다(사람 클릭과 같은 길). 단추가 아직 없으면 생길 때까지 기다린다.
     fn rig_update_row_press(&mut self) {
         thread_local! {

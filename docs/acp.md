@@ -24,11 +24,11 @@ ACP(Agent Client Protocol)는 클라이언트와 코딩 에이전트가 stdio �
 ## 어댑터
 
 claude·codex 는 ACP 를 직접 말하지 않아 어댑터를 띄운다. 설치된 어댑터가 PATH 에 있으면 그것을, 없으면
-`npx -y` 로 실측한 판을 받는다(`launch.rs`).
+`npx -y` 로 실측한 버전을 받는다(`launch.rs`).
 
 | 하네스 | 어댑터 | 안에서 |
 |---|---|---|
-| Claude Code | `@agentclientprotocol/claude-agent-acp@0.101.0` | Claude Agent SDK 로 `claude` 를 화면 없이 돌린다. `CLAUDE_CODE_EXECUTABLE` 로 사용자의 판을 지정한다 |
+| Claude Code | `@agentclientprotocol/claude-agent-acp@0.101.0` | Claude Agent SDK 로 `claude` 를 화면 없이 돌린다. `CLAUDE_CODE_EXECUTABLE` 로 사용자의 버전을 지정한다 |
 | Codex | `@agentclientprotocol/codex-acp@2.5.0` | Codex App Server 를 띄워 번역한다 |
 
 `gemini --acp`·`opencode acp`·`cursor-agent acp` 처럼 직접 말하는 에이전트는 `LaunchSpec::new` 로 바로 띄운다.
@@ -85,7 +85,7 @@ claude·codex 는 ACP 를 직접 말하지 않아 어댑터를 띄운다. 설치
 ## 제약 — Claude 구독 로그인
 
 Agent SDK 문서는 사전 승인 없이 서드파티 제품이 claude.ai 로그인이나 구독 한도를 제공하는 것을 허용하지 않는다
-(Agent SDK 로 만든 에이전트 포함). claude 어댑터 길을 공개 배포판의 기본 기능으로 켜기 전에 이 조항을 확인한다.
+(Agent SDK 로 만든 에이전트 포함). claude 어댑터 길을 공개 배포 버전의 기본 기능으로 켜기 전에 이 조항을 확인한다.
 codex 어댑터는 ChatGPT 로그인을 지원한다고 명시한다.
 
 ## Windows

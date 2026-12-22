@@ -510,7 +510,7 @@ async fn claude_usage_live_push_handler(req: axum::extract::Request) -> axum::re
 /// 에서 온 요청」인지 가르고, 아니면 초기화권(`cedar_ember`)을 `ineligible_reason:
 /// "surface"` 로 비워 보낸다(2026-09-23 실측: 같은 토큰이 UA 하나로 0장↔1장).
 /// 지어낸 값(`claude-cli/0.0.0 (external, kasaterm)`)도 같은 이유로 거절됐다 — 설치된
-/// 판 번호를 그대로 쓴다.
+/// 버전 번호를 그대로 쓴다.
 fn claude_cli_user_agent() -> &'static str {
     static UA: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     UA.get_or_init(|| {
@@ -519,7 +519,7 @@ fn claude_cli_user_agent() -> &'static str {
             let parts: Vec<&str> = s.split('.').collect();
             parts.len() == 3 && parts.iter().all(|p| p.parse::<u32>().is_ok())
         };
-        // 네이티브 설치는 `versions/<판>` 으로 가는 링크라 프로세스를 안 띄우고 읽힌다.
+        // 네이티브 설치는 `versions/<버전>` 으로 가는 링크라 프로세스를 안 띄우고 읽힌다.
         let version = std::fs::canonicalize(&bin)
             .ok()
             .and_then(|p| p.file_name()?.to_str().map(str::to_string))

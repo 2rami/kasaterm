@@ -85,7 +85,7 @@ function Read-Shared {
     }
 }
 
-# 앱이 stderr 를 스스로 파일로 돌리는 판이면(아무도 안 듣는 GUI 실행 대비) 줄이 격리 TEMP 의
+# 앱이 stderr 를 스스로 파일로 돌리는 버전이면(아무도 안 듣는 GUI 실행 대비) 줄이 격리 TEMP 의
 # kasaterm-app.log 에 쌓인다 — 리다이렉트로 받은 것과 둘 다 읽는다.
 $script:appLog = $null
 

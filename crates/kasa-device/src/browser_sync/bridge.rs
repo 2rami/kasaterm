@@ -16,7 +16,7 @@ const HANDSHAKE: Duration = Duration::from_secs(10);
 /// 응답 한도 — 북마크 수만 개와 탭 목록이 들어가는 크기.
 const MAX_RESPONSE: u64 = 64 << 20;
 
-/// 매일 브라우저(MyGo 판)의 데이터 폴더. 시험·격리 실행만 다른 폴더를 줄 수 있다.
+/// 매일 브라우저(MyGo 버전)의 데이터 폴더. 시험·격리 실행만 다른 폴더를 줄 수 있다.
 pub fn data_dir() -> Option<PathBuf> {
     if cfg!(any(test, feature = "test-isolation")) {
         return std::env::var_os("KASATERM_BROWSER_DATA_DIR").map(PathBuf::from);

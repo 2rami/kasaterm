@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 등록된 기기에만 깔리는 Ad Hoc 판 — TestFlight 없이 폰·아이패드에 설치 링크로 넣는다.
+# 등록된 기기에만 깔리는 Ad Hoc 버전 — TestFlight 없이 폰·아이패드에 설치 링크로 넣는다.
 # 주소를 굽지 않는다(testflight.sh 와 같다). 서명은 testflight.sh 와 같은 API 키 자동 서명이다.
 #
 #   tool/adhoc.sh               아카이브 → Ad Hoc ipa → 관문에 올리고 설치 링크를 빌드 출력에 남긴다
@@ -11,8 +11,8 @@
 # 전부로 프로파일을 새로 받으므로, 기기를 더했으면 다시 구워야 그 기기에 깔린다.
 #
 # 올리기: 관문 기계(KASA_INSTALL_HOST, 기본 nachoneko)의 ~/.config/kasaterm/relay-install/<token>/ 에 ssh 로
-# 쓰고, 관문(gateway_install.rs)이 /relay/install/<token>/ 으로 내준다. token 은 판마다 새로 뽑는 추측 불가
-# 문자열이고 그 자체가 링크의 자격이다 — itms-services 는 인증 헤더를 못 싣는다. 지금 판과 바로 앞 판만 남긴다.
+# 쓰고, 관문(gateway_install.rs)이 /relay/install/<token>/ 으로 내준다. token 은 버전마다 새로 뽑는 추측 불가
+# 문자열이고 그 자체가 링크의 자격이다 — itms-services 는 인증 헤더를 못 싣는다. 지금 버전과 바로 앞 버전만 남긴다.
 #
 # 관문 기계에 서명기(adhoc_sign.py, 올릴 때마다 asc.py 와 함께 부친다)가 준비돼 있으면 공개 전에 거기서 다시
 # 서명한다 — 링크로 새로 등록된 기기까지 든 프로파일로, 그 기계의 키로. 준비는 그 기계에서 한 번:
@@ -67,7 +67,7 @@ if [ "$mode" != publish ]; then
   python3 - "$info" "$out/meta.json" <<'PY'
 import json, pathlib, plistlib, sys, time
 p = plistlib.load(open(sys.argv[1], "rb"))
-# 확장의 판 번호가 비면 iOS 가 설치를 말없이 거절하고, 폰은 같은 판을 계속 「설치하세요」라 띄운다(2026-12-12 공유 확장).
+# 확장의 버전 번호가 비면 iOS 가 설치를 말없이 거절하고, 폰은 같은 버전을 계속 「설치하세요」라 띄운다(2026-12-12 공유 확장).
 for ext in sorted(pathlib.Path(sys.argv[1]).parent.glob("PlugIns/*.appex")):
     e = plistlib.load(open(ext / "Info.plist", "rb"))
     for key in ("CFBundleVersion", "CFBundleShortVersionString"):
@@ -77,7 +77,7 @@ json.dump({"bundle_id": p["CFBundleIdentifier"], "version": p["CFBundleShortVers
            "build": p["CFBundleVersion"], "title": p.get("CFBundleDisplayName") or p["CFBundleName"],
            "uploaded": int(time.time())}, open(sys.argv[2], "w"))
 PY
-  # 서명 없이 아카이브하면 앱이 바라는 권한이 판에 안 남는다 — 관문 기계의 재서명이 프로파일과 함께 읽는다.
+  # 서명 없이 아카이브하면 앱이 바라는 권한이 버전에 안 남는다 — 관문 기계의 재서명이 프로파일과 함께 읽는다.
   cp ios/Runner/Runner.entitlements "$out/entitlements.plist"
   echo "ipa — $out/kasaterm.ipa ($(du -h "$out/kasaterm.ipa" | cut -f1))"
 fi
@@ -95,7 +95,7 @@ mkdir -p "$1" "$2" && chmod 700 "$3"
 SH
 put "$remote/$up" "$out/kasaterm.ipa" "$out/meta.json" $( [ -f "$out/entitlements.plist" ] && echo "$out/entitlements.plist" )
 put "$tooldir" tool/asc.py tool/adhoc_sign.py
-# 판 바꾸기는 디렉터리 이름 바꾸기 → latest 갈아 끼우기 순이라, 관문은 반쯤 올라간 판을 보지 않는다.
+# 버전 바꾸기는 디렉터리 이름 바꾸기 → latest 갈아 끼우기 순이라, 관문은 반쯤 올라간 버전을 보지 않는다.
 on_host "$remote" "$up" "$token" "$tooldir" <<'SH'
 set -euo pipefail
 shopt -s nullglob dotglob
@@ -110,7 +110,7 @@ fi
 mv "$2" "$3"
 prev=$(cat latest 2>/dev/null || true)
 printf %s "$3" > latest.tmp && mv latest.tmp latest
-# 같은 창구에 다른 앱 판(나쵸 앱 — 포인터 latest-<번들>)도 있다. 이 앱 번들의 옛 판만 지운다.
+# 같은 창구에 다른 앱 버전(나쵸 앱 — 포인터 latest-<번들>)도 있다. 이 앱 번들의 이전 버전만 지운다.
 bundle_of() { sed -n 's/.*"bundle_id": *"\([^"]*\)".*/\1/p' "$1/meta.json" 2>/dev/null; }
 mine=$(bundle_of "$3")
 for d in */; do
@@ -119,21 +119,21 @@ for d in */; do
 done
 SH
 
-# 관문은 서울(네이버)에 있고 설치 창구만 미니에 남았다 — 폰 앱의 새 판 알림(latest)·관리 화면은 서울이 기기 토큰과
-# 함께 보므로 판을 서울에도 놓는다(docs/seoul-gateway.md).
+# 관문은 서울(네이버)에 있고 설치 창구만 미니에 남았다 — 폰 앱의 새 버전 알림(latest)·관리 화면은 서울이 기기 토큰과
+# 함께 보므로 버전을 서울에도 놓는다(docs/seoul-gateway.md).
 # 맨 위에서 이미 mobile/ 로 들어왔다 — `$0` 이 상대 경로면 여기서 다시 따라가면 어긋난다.
 seoul_sync="$(cd .. && pwd)/tools/kasa-gateway-seoul/gateway.sh"
 if [ "$host" = local ]; then
-  # 관문 기계(미니)엔 서울 관리 ssh 가 없다 — 설치 링크는 되지만 폰의 새 판 알림은 서울이 판을 받아야 뜬다.
-  echo "주의: 서울 관문에는 아직 이 판이 없다 — 서울 관리 별칭(kasanet-relay)이 있는 기계에서 tools/kasa-gateway-seoul/gateway.sh sync-install" >&2
+  # 관문 기계(미니)엔 서울 관리 ssh 가 없다 — 설치 링크는 되지만 폰의 새 버전 알림은 서울이 버전을 받아야 뜬다.
+  echo "주의: 서울 관문에는 아직 이 버전이 없다 — 서울 관리 별칭(kasanet-relay)이 있는 기계에서 tools/kasa-gateway-seoul/gateway.sh sync-install" >&2
 elif [ -x "$seoul_sync" ]; then
   KASA_MINI_SSH="$host" "$seoul_sync" sync-install >/dev/null \
-    || echo "주의: 서울 관문에 판을 못 놓았다 — tools/kasa-gateway-seoul/gateway.sh sync-install" >&2
+    || echo "주의: 서울 관문에 버전을 못 놓았다 — tools/kasa-gateway-seoul/gateway.sh sync-install" >&2
 fi
 
 url=$origin/relay/install/$token/
 code=$(curl -s -o /dev/null -w '%{http_code}' "${url}manifest.plist")
-[ "$code" = 200 ] || echo "주의: 관문이 manifest 를 $code 로 답했다 — 관문이 설치 창구를 아는 판인지 봐 달라" >&2
+[ "$code" = 200 ] || echo "주의: 관문이 manifest 를 $code 로 답했다 — 관문이 설치 창구를 아는 버전인지 봐 달라" >&2
 build=$(python3 -c 'import json,sys; m=json.load(open(sys.argv[1])); print(m["version"], m["build"])' "$out/meta.json")
 echo "$url" > "$out/link"
 echo "올렸다 — $build"

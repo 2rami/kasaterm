@@ -181,7 +181,7 @@ class ClaudeDeviceAccounts {
   final String activeCodexId;
   final ClaudeSyncNotice? sync;
 
-  /// 관문 공통 선택의 이름(조직명 또는 이메일). 공통 선택이 없거나 옛 판이면 null.
+  /// 관문 공통 선택의 이름(조직명 또는 이메일). 공통 선택이 없거나 이전 버전이면 null.
   final String? sharedName;
 
   /// 지금 계정이 공통 선택과 같은가. 신원 확인 전이면 null.
@@ -433,7 +433,7 @@ String claudeLoginError(String? code) => switch (code) {
   'unsupported' ||
   'action_unknown' ||
   'unknown_action' ||
-  'update_required' => '이 기기의 KASA를 새 판으로 업데이트해 주세요.',
+  'update_required' => '이 기기의 KASA를 새 버전으로 업데이트해 주세요.',
   'phone_login_target_changed' ||
   'slot_not_found' ||
   'invalid_slot' => '이 기기의 계정 슬롯이 바뀌었어요. 목록을 새로 받아 주세요.',

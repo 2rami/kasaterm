@@ -49,7 +49,7 @@ impl kasa_castview::Canvas for gpu::GpuRenderer {
 }
 
 impl App {
-    /// 그 기기 화면을 이 창의 칸 탭으로 연다. 이미 열려 있으면 그 탭으로 간다. 지금 못 붙으면(옛 판·직통 아님) 칸에
+    /// 그 기기 화면을 이 창의 칸 탭으로 연다. 이미 열려 있으면 그 탭으로 간다. 지금 못 붙으면(이전 버전·직통 아님) 칸에
     /// 까닭을 띄우고 길이 서면 붙는다. 칸을 둘 자리가 없을 때만 false.
     pub(crate) fn open_screen_pane(&mut self, label: &str, base: &str) -> bool {
         let existing = {

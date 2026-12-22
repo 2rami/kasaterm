@@ -445,7 +445,7 @@ impl PtySession {
         // kitty 프로토콜을 아는 다른 앱은 `a=q` 질의에 정직하게 답해 알린다.
         // Windows 시스템 ConPTY 는 APC 를 걸러 내 그림이 못 온다 — 앱이 동봉 OpenConsole 을 실었을 때만 켠다.
         // `KASATERM_KITTY_IMAGES` 는 칸 안 imgopen 이 같은 판정을 읽는 값이다. 0 도 늘 적는다 — 안 적으면
-        // 동봉판 칸에서 띄운 다른 카사텀(리그)의 시스템 ConPTY 칸이 바깥 칸의 1 을 물려받는다.
+        // 동봉 버전 칸에서 띄운 다른 카사텀(리그)의 시스템 ConPTY 칸이 바깥 칸의 1 을 물려받는다.
         let kitty = cfg!(unix) || crate::bundled_conpty_loaded();
         cmd.env("KASATERM_KITTY_IMAGES", if kitty { "1" } else { "0" });
         if kitty {
@@ -710,7 +710,7 @@ impl PtySession {
         Self::adopt_live(opts, fd, Adoption { child_pid, ..Default::default() })
     }
 
-    /// `adopt` 에 넘겨준 쪽의 화면(VT 바이트)·tty·OSC 7577 토큰까지 받는다 — 쥐는 프로세스 판 갈아타기.
+    /// `adopt` 에 넘겨준 쪽의 화면(VT 바이트)·tty·OSC 7577 토큰까지 받는다 — 쥐는 프로세스 버전 전환.
     /// 텍스트 스크롤백만 이으면 색·커서·프롬프트 표식이 빠져, 다음 출력까지 칸이 「셸 준비 중」으로 남는다.
     #[cfg(unix)]
     pub fn adopt_live(opts: PtyOptions, fd: std::os::fd::OwnedFd, from: Adoption) -> Result<Self> {
@@ -1335,7 +1335,7 @@ mod handoff_tests {
         assert!(reaped, "입양자를 버렸는데 셸이 안 죽었다");
     }
 
-    /// 판 갈아타기: 넘겨받은 쪽은 화면(VT)·프롬프트 표식·OSC 7577 토큰까지 이어받아, 셸이 다음 출력을 내기 전에도
+    /// 버전 전환: 넘겨받은 쪽은 화면(VT)·프롬프트 표식·OSC 7577 토큰까지 이어받아, 셸이 다음 출력을 내기 전에도
     /// 화면이 그대로고 셸이 준비된 것으로 보이며 같은 토큰의 보고를 받는다. 닫기는 넘겨받은 셸을 끝낸다.
     #[test]
     fn adopt_live_keeps_the_screen_prompt_and_resume_token() {

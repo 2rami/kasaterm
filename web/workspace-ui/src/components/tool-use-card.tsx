@@ -13,7 +13,7 @@ import type { ToolStat } from "./tool-renderers/index";
 
 // web view 학생 대화에 인터리브되는 per-tool 카드. ccsv 원본에서 detail-pane 점프
 // (Maximize2/onShowDetail)·서브에이전트 drill-in(SubAgentLink, /api/session)을
-// 떼어낸 경량판 — jsonl 소스라 input/result/diff/stats/hook 은 전부 그대로 그린다.
+// 떼어낸 경량 버전 — jsonl 소스라 input/result/diff/stats/hook 은 전부 그대로 그린다.
 export function ToolUseCard({
   toolUse,
   pair,

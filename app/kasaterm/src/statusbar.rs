@@ -1149,7 +1149,7 @@ impl QrCanvas {
     }
 }
 
-/// 새 판 팝오버 — 굽기 · 다른 기계로 보내기 · 기계 설정. 판 번호를 누르면 뜬다.
+/// 새 버전 팝오버 — 굽기 · 다른 기계로 보내기 · 기계 설정. 버전 번호를 누르면 뜬다.
 fn build_send_target(label: &str, entries: &[serde_json::Value]) -> Option<String> {
     let mut matching = entries.iter()
         .filter(|entry| entry.get("label").and_then(|v| v.as_str()) == Some(label));

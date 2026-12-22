@@ -41,7 +41,7 @@ const TRACKED: &[&str] = &[
     "detached",
     "place_state",
     // 이 칸을 부른(summon·split) 칸의 surface_key — 그 칸이 사는 기기의 `spawned-by.json` 기준. 모르면 null.
-    // 나쵸가 「누가 누구를 불렀나」를 ssh 로 각 기기 파일을 읽지 않고 판 하나로 안다.
+    // 나쵸가 「누가 누구를 불렀나」를 ssh 로 각 기기 파일을 읽지 않고 보드 하나로 안다.
     "spawned_by",
     // 칸의 작업 폴더(셸 cwd, claude 칸은 claude 가 알린 폴더). 방 경로는 방 첫 칸 것이라 칸마다 다를 수 있다 —
     // 나쵸가 다른 기기 칸 폴더를 ssh 없이 안다. 비밀처럼 보이거나 너무 긴 경로는 싣지 않는다(자르면 틀린 경로가 된다).
@@ -247,7 +247,7 @@ pub fn guard_observation(
 }
 
 /// 토큰·비밀처럼 보이는 조각. 정규식 없이 손으로 훑는다(이 크레이트는 의존성이 셋뿐이다).
-/// 판은 다른 기기까지 가므로 잡히면 그 칸을 싣지 않는다.
+/// 보드은 다른 기기까지 가므로 잡히면 그 칸을 싣지 않는다.
 fn secret_like(text: &str) -> Option<&'static str> {
     let lower = text.to_ascii_lowercase();
     if lower.contains("-----begin") && lower.contains("private key") {
@@ -337,7 +337,7 @@ pub fn normalize_panes(machine: &str, label: &str, rows: &[Value], at: u64) -> R
                 return Some(Err(anyhow::anyhow!("source machine mismatch")));
             }
             // 한 줄의 신원이 깨졌으면(제어문자·256자 초과) **그 줄만** 버린다. 전에는 여기서
-            // 관측 전체가 실패해 그 기계 판이 「관측 불가」로 30분 넘게 굳었다(2026-09-18
+            // 관측 전체가 실패해 그 기계 보드이 「관측 불가」로 30분 넘게 굳었다(2026-09-18
             // 맥북). 어느 id 였는지는 생산자 쪽(`collab_board_source`)이 로그로 말한다.
             let (Ok(key), Ok(surface)) = (identity(address, "surface_key"), identity(address, "surface_id")) else {
                 return None;
@@ -371,7 +371,7 @@ pub fn normalize_panes(machine: &str, label: &str, rows: &[Value], at: u64) -> R
                 } else if let Some(number) = row[name].as_u64() {
                     clean[name] = json!(number);
                 } else if let Some(items) = row[name].as_array() {
-                    // 라벨이 설명이 없으면 명령 앞부분이라 비밀이 섞일 수 있다 — 판은 다른 기기와
+                    // 라벨이 설명이 없으면 명령 앞부분이라 비밀이 섞일 수 있다 — 보드은 다른 기기와
                     // 나쵸 프롬프트까지 간다.
                     let list: Vec<String> = items
                         .iter()
@@ -412,7 +412,7 @@ pub fn normalize_panes(machine: &str, label: &str, rows: &[Value], at: u64) -> R
 mod normalize_panes_tests {
     use super::*;
 
-    /// 깨진 id 한 줄이 그 기계 판 전체를 버리지 않는다 — 멀쩡한 줄은 남는다.
+    /// 깨진 id 한 줄이 그 기계 보드 전체를 버리지 않는다 — 멀쩡한 줄은 남는다.
     #[test]
     fn a_row_with_a_control_character_id_is_dropped_alone() {
         let rows = vec![
@@ -447,7 +447,7 @@ mod normalize_panes_tests {
         }
     }
 
-    /// 감시 중인 학생은 턴이 닫혀도 판에서 감시 중으로 보인다. 목록은 짧게 잘리고, 비밀처럼
+    /// 감시 중인 학생은 턴이 닫혀도 보드에서 감시 중으로 보인다. 목록은 짧게 잘리고, 비밀처럼
     /// 보이는 라벨은 가려지며, 바인딩이 바뀌면 앞 학생의 목록이 남지 않는다.
     #[test]
     fn background_and_subagents_ride_the_board_bounded_and_redacted() {
@@ -466,7 +466,7 @@ mod normalize_panes_tests {
         assert!(row["background"].is_null() && row["subagents"].is_null());
     }
 
-    /// 칸 폴더는 판에 그대로 실린다 — 다만 비밀처럼 보이는 경로는 빠진다.
+    /// 칸 폴더는 보드에 그대로 실린다 — 다만 비밀처럼 보이는 경로는 빠진다.
     #[test]
     fn pane_cwd_rides_the_board_unless_it_looks_secret() {
         let rows = vec![
@@ -478,8 +478,8 @@ mod normalize_panes_tests {
         assert!(out[1].get("cwd").is_none());
     }
 
-    /// 부른 칸은 판을 건너 다른 기기로도 간다. 모르는 칸은 빠지지 않고 null 로 선다 — 읽는 쪽이 칸이 없는
-    /// 옛 판과 「부른 칸 없음」을 같은 모양으로 받는다.
+    /// 부른 칸은 보드을 건너 다른 기기로도 간다. 모르는 칸은 빠지지 않고 null 로 선다 — 읽는 쪽이 칸이 없는
+    /// 이전 버전과 「부른 칸 없음」을 같은 모양으로 받는다.
     #[test]
     fn spawned_by_rides_the_board_and_defaults_to_null() {
         let rows = vec![
