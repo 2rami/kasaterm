@@ -3203,7 +3203,7 @@ fn category_matches(cat: SettingsCat, query: &str) -> bool {
         SettingsCat::Shortcuts => "단축키 키 바꾸기 핫키 나누기 확대 탭 방 초점 메뉴 막대 shortcut hotkey keybinding keymap menu",
         SettingsCat::Appearance => "색과 모양 테마 theme 색상 밝기 팔레트 강조색 모서리 다크 화면 글꼴 배율 크기 대비 기기 아이콘 appearance color accent scale contrast ui font",
         SettingsCat::Statusbar => "하단 상태줄 상태바 사용량 cpu 메모리 계정 표시 statusbar usage memory",
-        SettingsCat::Weather => "날씨 비 물방울 프로세스바 애니메이션 움직임 투명도 weather rain motion",
+        SettingsCat::Weather => "날씨 작업 중 표시 비 물방울 프로세스바 애니메이션 움직임 투명도 weather rain motion",
         SettingsCat::Accounts => "계정 로그인 로그아웃 비밀번호 패스워드 oauth kasa 구글 github 프로필 account login password profile",
         SettingsCat::Claude => "클로드 claude 코덱스 codex 계정 로그인 재인증 자동 전환 한도 사용량 차례 순서 기본 에이전트 소환 섞기 섞어 부르기 권한 상태줄 account login order permission summon mix",
         SettingsCat::Students | SettingsCat::Theme => "학생 캐릭터 이름 호칭 부를 이름 말투 페르소나 스프라이트 테마 character persona sprite theme",
@@ -5424,6 +5424,11 @@ fn paint_weather(g: &mut gpu::GpuRenderer, s: &Snapshot, hits: &mut Vec<Hit>, x:
         ("리퀴드 비", !work, act(Change::Style(RainStyle::Liquid))),
         ("작업 날씨", work, act(Change::Style(RainStyle::Showers))),
     ];
+    let mark = ws.work_mark();
+    seg_row(g, s, hits, x, y, w, "작업 중 표시", &[
+        ("비", mark == Some(wm::WorkMark::Rain), act(Change::WorkMark(wm::WorkMark::Rain))),
+        ("프로세스바", mark == Some(wm::WorkMark::Bar), act(Change::WorkMark(wm::WorkMark::Bar))),
+    ]);
     toggle_row(g, s, hits, x, y, w, "날씨 켜기", ws.enabled, act(Change::Enabled(!ws.enabled)));
     seg_row(g, s, hits, x, y, w, "날씨 표현", &modes);
     let os_off = !ws.ignore_os && ws.enabled && (s.weather_os.reduce_transparency || s.weather_os.reduce_motion);
@@ -5446,7 +5451,7 @@ fn paint_weather(g: &mut gpu::GpuRenderer, s: &Snapshot, hits: &mut Vec<Hit>, x:
         dropdown_row(g, s, hits, x, y, w, "날씨 효과", &crate::native_strings::text(label), DropdownId::WeatherCondition(phase));
         let cells: Vec<_> = [("위", 1), ("아래", 4), ("왼쪽", 8), ("오른쪽", 2)].into_iter()
             .map(|(label, side)| (label, rule.edges & side != 0, act(Change::StateEdge(phase, side)))).collect();
-        seg_row(g, s, hits, x, y, w, "진행 막대 위치", &cells);
+        seg_row(g, s, hits, x, y, w, "프로세스바 위치", &cells);
         toggle_row(g, s, hits, x, y, w, "표면에 물방울 맺힘", ws.beads, act(Change::Beads(!ws.beads)));
     }
     *y += 18.0;

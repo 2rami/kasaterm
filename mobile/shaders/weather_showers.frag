@@ -416,7 +416,9 @@ void main() {
     return;
   }
   if (uPass > 2.5) {
-    fragColor = wash(uBarColor, edgeLight(p, size, uEdges, uTime, uMoving));
+    // 테두리도 강조색일 수 있어, 밝은 앞머리는 잉크 쪽으로 밝힌다(데스크톱 `barOver` 와 같다).
+    float light = edgeLight(p, size, uEdges, uTime, uMoving);
+    fragColor = wash(mix(uBarColor, ink, 0.55 * light), light);
     return;
   }
   if (uMaterial != 0.0) {

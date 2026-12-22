@@ -170,7 +170,12 @@ fn weather(s: &Snapshot) -> Vec<Group> {
         RainAmount::ALL.into_iter().map(|amount| Choice::new(label(amount), amount == current, act(make(amount)))).collect::<Vec<_>>()
     };
     let work = ws.style == RainStyle::Showers;
+    let mark = ws.work_mark();
     let mut main = Group::new(Some("날씨"))
+        .row(Row::new("작업 중 표시", "", Some(Control::Segmented(vec![
+            Choice::new("비", mark == Some(wm::WorkMark::Rain), act(Change::WorkMark(wm::WorkMark::Rain))),
+            Choice::new("프로세스바", mark == Some(wm::WorkMark::Bar), act(Change::WorkMark(wm::WorkMark::Bar))),
+        ]))))
         .row(Row::new("날씨 켜기", "", Some(Control::Switch { on: ws.enabled, toggle: act(Change::Enabled(!ws.enabled)) })))
         .row(Row::new("날씨 표현", "", Some(Control::Segmented(vec![
             Choice::new("리퀴드 비", !work, act(Change::Style(RainStyle::Liquid))),
@@ -186,7 +191,7 @@ fn weather(s: &Snapshot) -> Vec<Group> {
             .collect();
         main.push(Row::new("상태", "", Some(Control::Dropdown(dropdown_items(s, &DropdownId::WeatherPhase)))));
         main.push(Row::new("날씨 효과", "", Some(Control::Dropdown(dropdown_items(s, &DropdownId::WeatherCondition(phase))))));
-        main.push(Row::new("진행 막대 위치", "", Some(Control::Toggles(edges))));
+        main.push(Row::new("프로세스바 위치", "", Some(Control::Toggles(edges))));
         main.push(Row::new("표면에 물방울 맺힘", "", Some(Control::Switch { on: ws.beads, toggle: act(Change::Beads(!ws.beads)) })));
     }
     if os_off {

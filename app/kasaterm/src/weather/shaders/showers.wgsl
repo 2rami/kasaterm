@@ -349,6 +349,52 @@ fn rimDistance(p: vec2f, size: vec2f, radius: f32) -> f32 {
     return -(length(max(q, vec2f(0.0))) + min(max(q.x, q.y), 0.0) - r);
 }
 
+// 프로세스바의 색. 테두리도 강조색일 수 있어, 밝은 앞머리는 잉크 쪽으로 밝혀야 선 위에서 보인다.
+fn barOver(under: vec3f, ink: vec3f, light: f32) -> vec3f {
+    return mix(under, mix(rg.n.yzw, ink, 0.55 * light), light);
+}
+
+// 칸 윤곽을 도는 빛 — 지금 탭이 머리처럼 솟은 한 윤곽을 2초에 한 바퀴 돈다. `head` 는 (탭 왼쪽 x, 탭 폭, 머리줄 밑선 높이)이고
+// 칸 왼쪽 위에서 잰다.
+fn outlineLight(p: vec2f, size: vec2f, head: vec3f, radius: f32, time: f32, moving: f32) -> f32 {
+    let left = head.x;
+    let right = head.x + head.y;
+    let neck = head.z;
+    // 탭은 몸 속까지 내려와 있고, 몸은 위 모서리가 각지다.
+    let tab = rimDistance(p - vec2f(left, 0.0), vec2f(head.y, neck + 2.0 * radius), radius);
+    let slab = rimDistance(p - vec2f(0.0, neck - 2.0 * radius), size - vec2f(0.0, neck - 2.0 * radius), radius);
+    let depth = max(tab, min(slab, p.y - neck + 1.5));
+    if (depth < -1.0 || depth > 6.0) { return 0.0; }
+    let trunk = size.y - neck;
+    let corner = vec3f(head.y, head.y + neck, head.y + neck + size.x - right);
+    let bottom = corner.z + trunk;
+    let total = bottom + size.x + trunk + left + neck;
+    var along = 0.0;
+    // 목 바로 아래의 탭 안쪽은 아직 탭 옆선에 가깝다.
+    if (p.y < neck - 1.5 || (p.y < neck + 6.0 && p.x > left && p.x < right)) {
+        let west = p.x - left;
+        let east = right - p.x;
+        if (p.y <= min(west, east)) { along = west; }
+        else if (east < west) { along = corner.x + p.y; }
+        else { along = total - p.y; }
+    } else {
+        let west = p.x;
+        let east = size.x - p.x;
+        let south = size.y - p.y;
+        let lintel = select(p.y - neck, 1e4, p.x > left - 1.0 && p.x < right + 1.0);
+        let nearest = min(min(west, east), min(south, lintel));
+        if (nearest == lintel) { along = select(total - neck - (left - p.x), corner.y + p.x - right, p.x > left); }
+        else if (nearest == east) { along = corner.z + p.y - neck; }
+        else if (nearest == south) { along = bottom + size.x - p.x; }
+        else { along = bottom + size.x + size.y - p.y; }
+    }
+    var tail = 1.0 - smoothstep(0.0, 0.24, fract(time * 0.5 - along / total + 1.0));
+    if (moving < 0.5) { tail = 0.68; }
+    let line = 1.0 - smoothstep(0.6 + 1.2 * tail, 1.4 + 1.2 * tail, abs(depth - 0.4));
+    let glow = 0.22 * tail * (1.0 - smoothstep(0.0, 6.0, max(depth, 0.0)));
+    return max(tail * line, glow);
+}
+
 // 칸 윤곽에 튀는 빗방울 — 방울 하나가 떨어져 닿은 바로 그 자리에서 튄다. `p.y` 0 이 바닥이고 위가 음수, `sky` 는
 // 떨어지는 거리다. 돌려주는 값은 (떨어지는 방울, 튄 물).
 fn splash(p: vec2f, width: f32, sky: f32, t: f32, amount: f32, wind: f32, seed: f32) -> vec2f {
@@ -436,11 +482,25 @@ fn fs_showers(in: VOut) -> @location(0) vec4f {
                 col = base * (1.0 - sky.a) + sky.rgb;
             }
         }
-        if (rg.a[owner].z > 0.0) {
-            col = mix(col, rg.n.yzw, edge_light(local, size, rg.a[owner].z, g.t.x, g.rain.w));
+        if (rg.a[owner].z > 0.0 && pill == 0.0) {
+            col = barOver(col, ink, edge_light(local, size, rg.a[owner].z, g.t.x, g.rain.w));
         }
     }
-    // 맨 윗줄 칸 위로 보이는 바탕의 비. 물안개는 깔지 않는다 — 틈이 몇 px 라 얼룩으로 읽힌다.
+    for (var i = 0; i < i32(rg.n.x); i++) {
+        if (rg.b[i].y != -3.0 || !inside(px, rg.rect[i])) { continue; }
+        let local = (px - rg.rect[i].xy) / g.t.z;
+        let size = rg.rect[i].zw / g.t.z;
+        let mask = rg.a[i].z;
+        var lit = 0.0;
+        if (mask == 15.0) {
+            let head = vec3f(rg.c[i].x - rg.rect[i].x, -rg.c[i].z, rg.c[i].y - rg.rect[i].y) / g.t.z;
+            lit = outlineLight(local, size, head, g.t.w, g.t.x, g.rain.w);
+        } else {
+            lit = edge_light(local, size, mask, g.t.x, g.rain.w);
+        }
+        col = barOver(col, ink, lit);
+    }
+    // 칸 양옆 틈과 맨 윗줄 칸 위로 보이는 바탕의 비. 물안개는 깔지 않는다 — 틈이 몇 px 라 얼룩으로 읽힌다.
     if (g.rain.w > 0.0) {
         var open = 0.0;
         var rate = 0.0;

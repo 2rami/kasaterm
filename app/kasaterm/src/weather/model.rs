@@ -101,6 +101,16 @@ impl RainStyle {
     fn is_liquid(&self) -> bool { *self == Self::Liquid }
 }
 
+/// 일하는 칸을 무엇으로 보이나 — 설정의 「작업 중 표시」. 상태별 설정의 자주 쓰는 두 조합을 한 번에 고른다.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum WorkMark {
+    Rain,
+    Bar,
+}
+
+/// 네 변을 다 켜면 빛이 둘레를 한 바퀴 돈다.
+const ALL_EDGES: u8 = 15;
+
 /// 학생 상태 날씨의 세 갈래. 하네스 상태를 여기로 접는 것은 부르는 쪽 일이다.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum PaneMood {
@@ -183,6 +193,16 @@ impl WeatherSettings {
             Phase::Working => Indicator { weather: Some(self.condition), edges: 0 },
             _ => Indicator::default(),
         })
+    }
+
+    /// 지금 고른 「작업 중 표시」. 날씨를 껐거나 손수 다르게 맞췄으면 없다.
+    pub(crate) fn work_mark(&self) -> Option<WorkMark> {
+        if !self.enabled || self.style != RainStyle::Showers { return None; }
+        match self.indicator(Phase::Working) {
+            Indicator { weather: Some(c), edges: 0 } if c.is_rainfall() => Some(WorkMark::Rain),
+            Indicator { weather: None, edges: ALL_EDGES } => Some(WorkMark::Bar),
+            _ => None,
+        }
     }
 
     /// 바람 한 값(−1~1): 방향 × 세기.
@@ -280,6 +300,7 @@ pub(crate) fn rewet_label(secs: u32) -> String {
 pub(crate) enum Change {
     Enabled(bool),
     Style(RainStyle),
+    WorkMark(WorkMark),
     StateWeather(Phase, Option<WeatherCondition>),
     StateEdge(Phase, u8),
     Beads(bool),
@@ -298,6 +319,16 @@ pub(crate) fn apply(mut s: WeatherSettings, c: Change) -> WeatherSettings {
     match c {
         Change::Enabled(on) => s.enabled = on,
         Change::Style(v) => s.style = v,
+        Change::WorkMark(mark) => {
+            (s.enabled, s.style) = (true, RainStyle::Showers);
+            // 프로세스바로 갔다 돌아와도 고르던 비 그대로 온다.
+            if let Some(c) = s.indicator(Phase::Working).weather.filter(|c| c.is_rainfall()) { s.condition = c; }
+            let rain = if s.condition.is_rainfall() { s.condition } else { WeatherCondition::Rain };
+            s.indicators.insert(Phase::Working, match mark {
+                WorkMark::Rain => Indicator { weather: Some(rain), edges: 0 },
+                WorkMark::Bar => Indicator { weather: None, edges: ALL_EDGES },
+            });
+        }
         Change::StateWeather(phase, condition) => {
             let mut rule = s.indicator(phase);
             rule.weather = condition;
@@ -533,6 +564,22 @@ mod tests {
         assert!(verdict(&s, OsMotion::default()).moving);
         assert!(!verdict(&s, OsMotion { reduce_motion: true, reduce_transparency: false }).moving);
         assert!(!verdict(&apply(s, Change::Style(RainStyle::Liquid)), OsMotion::default()).active);
+    }
+
+    #[test]
+    fn the_work_mark_switches_between_rain_and_the_bar_and_back() {
+        let off = WeatherSettings::default();
+        assert_eq!(off.work_mark(), None);
+        let bar = apply(off, Change::WorkMark(WorkMark::Bar));
+        assert!(bar.enabled && bar.style == RainStyle::Showers);
+        assert_eq!((bar.work_mark(), bar.indicator(Phase::Working)), (Some(WorkMark::Bar), Indicator { weather: None, edges: 15 }));
+
+        let picked = apply(bar, Change::StateWeather(Phase::Working, Some(WeatherCondition::Drizzle)));
+        assert_eq!(picked.work_mark(), None, "둘을 섞어 맞췄으면 어느 쪽도 아니다");
+        let rain = apply(picked, Change::WorkMark(WorkMark::Rain));
+        assert_eq!(rain.work_mark(), Some(WorkMark::Rain));
+        let back = apply(apply(rain.clone(), Change::WorkMark(WorkMark::Bar)), Change::WorkMark(WorkMark::Rain));
+        assert_eq!(back.indicator(Phase::Working), rain.indicator(Phase::Working), "고르던 비로 돌아온다");
     }
 
     #[test]

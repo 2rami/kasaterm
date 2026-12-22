@@ -68,6 +68,17 @@ void main() {
     expect(older.beads, true);
   });
 
+  test('작업 중 표시는 비와 프로세스바를 오가고, 고르던 비로 돌아온다', () {
+    expect(const WeatherSettings().workMark, isNull);
+    final bar = const WeatherSettings().withWorkMark(WorkMark.bar);
+    expect((bar.enabled, bar.style, bar.workMark), (true, RainStyle.showers, WorkMark.bar));
+    expect(bar.indicator(IndicatorPhase.working).toJson(), {'weather': null, 'edges': 15});
+    final drizzle = bar.copyWith(indicators: {IndicatorPhase.working: const StateIndicator(weather: WeatherCondition.drizzle)});
+    expect(drizzle.workMark, WorkMark.rain);
+    final back = WeatherSettings.fromJson(drizzle.withWorkMark(WorkMark.bar).toJson()).withWorkMark(WorkMark.rain);
+    expect(back.indicator(IndicatorPhase.working).weather, WeatherCondition.drizzle);
+  });
+
   test('work weather restores every condition and defaults older settings to rain', () {
     expect(WeatherSettings.fromJson({'style': 'showers'}).condition, WeatherCondition.rain);
     expect(WeatherSettings.fromJson({'condition': 'future'}).condition, WeatherCondition.rain);

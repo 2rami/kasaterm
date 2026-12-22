@@ -115,6 +115,12 @@ class WeatherSettingsControls extends StatelessWidget {
               ],
             ),
           ),
+          const _Title('작업 중 표시'),
+          _Pad(WeatherChoices(
+            options: [for (final mark in WorkMark.values) (mark, mark.label)],
+            selected: {?s.workMark},
+            onPressed: (mark) => set(s.withWorkMark(mark)),
+          )),
           WeatherToggle(
             title: const Text('날씨 켜기'),
             value: s.enabled,

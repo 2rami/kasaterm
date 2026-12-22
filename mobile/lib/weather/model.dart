@@ -73,6 +73,17 @@ class StateIndicator {
 
 enum RainStyle { liquid, showers }
 
+/// 일하는 칸을 무엇으로 보이나 — 설정의 「작업 중 표시」. 데스크톱 `WorkMark` 와 같다.
+enum WorkMark {
+  rain('비'), bar('프로세스바');
+
+  const WorkMark(this.label);
+  final String label;
+
+  /// 네 변을 다 켜면 빛이 둘레를 한 바퀴 돈다.
+  static const allEdges = 15;
+}
+
 enum RainAmount {
   none('없음'),
   drizzle('이슬비'),
@@ -169,12 +180,33 @@ class WeatherSettings {
 
   bool has(Effect e) => effects.contains(e);
 
-  /// 바람 한 값(−1~1): 방향 × 세기.
+  /// 지금 고른 「작업 중 표시」. 날씨를 껐거나 손수 다르게 맞췄으면 없다.
+  WorkMark? get workMark {
+    if (!enabled || style != RainStyle.showers) return null;
+    final rule = indicator(IndicatorPhase.working);
+    if (rule.weather?.material == 0 && rule.edges == 0) return WorkMark.rain;
+    return rule.weather == null && rule.edges == WorkMark.allEdges ? WorkMark.bar : null;
+  }
+
+  /// 상태별 설정의 자주 쓰는 두 조합을 한 번에 고른다. 프로세스바로 갔다 돌아와도 고르던 비 그대로 온다.
+  WeatherSettings withWorkMark(WorkMark mark) {
+    final now = indicator(IndicatorPhase.working).weather;
+    final kept = now?.material == 0 ? now! : condition;
+    return copyWith(enabled: true, style: RainStyle.showers, condition: kept, indicators: {
+      ...indicators,
+      IndicatorPhase.working: switch (mark) {
+        WorkMark.rain => StateIndicator(weather: kept.material == 0 ? kept : WeatherCondition.rain),
+        WorkMark.bar => const StateIndicator(edges: WorkMark.allEdges),
+      },
+    });
+  }
+
   StateIndicator indicator(IndicatorPhase phase) => indicators[phase] ?? switch (phase) {
     IndicatorPhase.working => StateIndicator(weather: condition),
     _ => const StateIndicator(),
   };
 
+  /// 바람 한 값(−1~1): 방향 × 세기.
   double get wind => windDir.clamp(-1.0, 1.0) * windStrength.clamp(0.0, 1.0);
 
   RainAmount moodAmount(Mood m) => switch (m) {
