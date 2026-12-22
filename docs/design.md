@@ -776,11 +776,13 @@ pub(super) fn appkit_page(s: &Snapshot) -> crate::macos_ui::settings::Page {
   물러난다 — 그대로 두면 같은 세션을 쓰는 앱이 둘이 된다. 문서를 들고 온 실행은 예전처럼 문서를 넘긴다(`doc_forward`).
 - 격리 검증 실행·lite 는 트레이를 세우지 않는다(`KASATERM_TEST_TRAY=1` 이면 세운다).
 - **카사런처가 돌면 아이콘을 런처에 맡긴다**(카사 아이콘이 둘 서지 않게). 2초마다 런처를 보고(맥 번들 `com.kasa.launcher`,
-  Windows 런처 판 창 클래스 `KasaLauncherPanel`) 돌면 아이콘을 내리고, 꺼지면 다시 세운다. 런처 판의 카사텀 줄 아래 띠가
-  「백그라운드에서 셸 N개 실행 중」을 보이고 … 메뉴로 열기·설정·끝내기를 든다. 앱이 꺼졌어도 셸이 돌면 띠는 남아 「앱은 꺼졌고 셸 N개는
-  계속 실행 중」이라 한다 — 런처가 셸을 쥐는 프로세스에 직접 물어서다. 그래서 **`pty_holder` 의 제어 통로 이름과 `list` 응답의
-  `alive`, `/settings/action` 의 `open-settings` 는 런처(레포 `kasalauncher` 의 `src/kasaterm.zig`)와의 약속이다.** 바꾸면 런처도
-  같이 고친다. 카사펫 칸은 런처 판의 … 메뉴에 있다(맥).
+  Windows 런처 판 창 클래스 `KasaLauncherPanel`) 돌면 아이콘을 내리고, 꺼지면 다시 세운다. 맥은 런처 메뉴의 첫 줄이
+  「● 실행 중 · 셸 N개」를 보이고 펼치면 도는 세션이 이름으로 서서 누르면 그 칸으로 가며, 열기·설정·끝내기도 거기 있다. Windows 는 런처 판의
+  카사텀 줄 아래 띠와 … 메뉴다. 앱이 꺼졌어도 셸이 돌면 「앱은 꺼졌고 셸 N개는 계속 실행 중」이라 한다 — 런처가 셸을 쥐는 프로세스에 직접
+  물어서다. 그래서 **다음은 런처(레포 `kasalauncher` 의 `src/kasaterm.zig`·`macos/Sources/Sessions.swift`)와의 약속이다**: `pty_holder` 의
+  제어 통로 이름과 `list` 응답의 `id`·`alive`, `GET /board` 의 `surface_id`·`title`·`character`·`cwd`·`status`·`attention_kind`·`machine`,
+  `POST /focus?surface=`, `/settings/action` 의 `open-settings`, `session.json` 칸의 `held`·`pane_id`·`title`·`character`·`was_agent`. 바꾸면
+  런처도 같이 고친다. 카사펫 칸은 런처 메뉴에 있다(맥).
   「카사텀 끝내기」는 트레이 「종료」와 같은 길(`QuitFromLauncher` → `quit_app`)로 간다 — 맥은 분산 알림
   `com.kasa.kasaterm.quit`, Windows 는 숨은 창 `kasaterm-session-end` 에 등록 메시지 `kasaterm.quit`. 트레이로 숨는 본 앱만
   듣는다(검증 실행·lite 는 무시). 소켓 `app` 동작에 끄기가 없는 것(에이전트가 사람 앱을 끄지 못하게)은 그대로다.
