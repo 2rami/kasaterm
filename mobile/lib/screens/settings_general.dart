@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 
 import '../app_icon.dart';
 import '../app_release.dart';
+import '../release_notice.dart';
 import '../glyphs.dart';
 import '../look.dart';
 import '../server.dart';
@@ -156,12 +157,13 @@ class ReleaseCard extends StatelessWidget {
         decoration: TwinTone.of(context).cardBox(),
         child: Row(
           children: [
-            ValueListenableBuilder<AppIcon>(
-              valueListenable: phoneAppIconSync.selected,
-              builder: (context, icon, _) => ClipRRect(
-                borderRadius: BorderRadius.circular(Look.releaseArt * 0.225),
-                child: Image.asset(icon.asset, width: Look.releaseArt, height: Look.releaseArt),
-              ),
+            ReleaseIcon(
+              size: Look.releaseArt,
+              badge: fresh
+                  ? ReleaseBadge.fresh
+                  : r != null && kasaBuild.isNotEmpty
+                  ? ReleaseBadge.latest
+                  : null,
             ),
             const SizedBox(width: Look.cardPad),
             Expanded(

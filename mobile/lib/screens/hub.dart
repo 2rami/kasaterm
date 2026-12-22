@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../app_release.dart';
+import '../release_notice.dart';
 import '../approvals.dart';
 import '../connection.dart';
 import '../background_grace.dart';
@@ -79,7 +80,7 @@ class HubScreen extends StatefulWidget {
   /// 새 판을 묻지 못했거나(끊김·관리자 아님) 붙들어 주지 않는 옛 관문이면 이만큼 쉬고 다시 묻는다.
   static const releaseRetry = Duration(seconds: 30);
 
-  /// 새 판 띠를 두는 시간 — 놓쳐도 설정 「앱 판」 줄이 같은 판을 늘 보인다.
+  /// 새 판 알림을 두는 시간 — 놓쳐도 설정의 판 카드가 같은 판을 늘 보인다.
   static const releaseOffer = Duration(seconds: 12);
 
   @override
@@ -165,16 +166,19 @@ class _HubScreenState extends State<HubScreen> with HubInteractions implements P
   void _offerRelease(AppRelease r) {
     if (!r.newer || r.build == _offered) return;
     _offered = r.build;
-    ScaffoldMessenger.of(context).showSnackBar(releaseBand(
-      title: '새 판 ${r.version} 있어요',
-      body: '빌드 ${r.build} · 설치하는 동안 앱이 잠깐 비켜서요',
-      plain: '나중에',
-      primary: '설치',
+    final overlay = Navigator.of(context, rootNavigator: true).overlay;
+    if (overlay == null) return;
+    final notice = ReleaseNotice.show(
+      overlay,
+      title: '새 판이 있어요',
+      body: '설치하는 동안 앱이 닫혀요',
+      action: '설치',
+      badge: ReleaseBadge.fresh,
       duration: HubScreen.releaseOffer,
-      onPressed: (label) {
-        if (label == '설치' && mounted) unawaited(installRelease(context, r, from: '허브 띠'));
-      },
-    ));
+    );
+    unawaited(notice.closed.then((pressed) {
+      if (pressed && mounted) unawaited(installRelease(context, r, from: '위쪽 알림'));
+    }));
   }
 
   @override

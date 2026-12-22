@@ -85,7 +85,7 @@ void main() {
     );
   });
 
-  testWidgets('확인 창이 앱을 비활성으로 만들지 않으면 [앱 닫기] 띠로 비켜선다', (tester) async {
+  testWidgets('확인 창이 앱을 비활성으로 만들지 않으면 [앱 닫기] 알림으로 비켜선다', (tester) async {
     await start(tester);
     await tester.pump(releaseLeaveGrace);
     await tester.pump();
@@ -107,7 +107,7 @@ void main() {
     expect(logs(), contains('설치 창 열기 → false'));
   });
 
-  testWidgets('[앱 닫기] 띠가 떠 있어도 확인 창이 늦게 떴다 돌아오면 띠를 걷고 비켜선다', (tester) async {
+  testWidgets('[앱 닫기] 알림이 떠 있어도 확인 창이 늦게 떴다 돌아오면 알림을 걷고 비켜선다', (tester) async {
     await start(tester);
     await tester.pump(releaseLeaveGrace);
     await tester.pumpAndSettle();

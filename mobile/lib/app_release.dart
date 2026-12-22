@@ -4,8 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-import 'look.dart';
-import 'glyphs.dart';
+import 'release_notice.dart';
 
 /// 이 판의 빌드 번호 — `tool/ios-archive.sh` 가 KASA_BUILD 로 굽는다. 개발 설치(phone.sh·flutter run)는 비어 있다.
 const kasaBuild = String.fromEnvironment('KASA_BUILD');
@@ -50,9 +49,9 @@ class ReleaseWatch {
 /// 새 판 [설치]. iOS 는 앞에 떠 있는 앱을 갈아 끼우지 않아(홈으로 가야 설치가 시작된다) 설치 확인 창이 닫혀 앱으로
 /// 돌아오면 곧바로 홈으로 비켜선다. 설치를 마친 앱을 스스로 다시 켤 길은 없어 「눌러서 열기」 알림을 남긴다.
 /// 확인 창의 「취소」와 「설치」는 앱이 못 가르지만, 거기까지 온 사람은 이미 [설치]를 두 번 고른 것이라 취소할 틈을
-/// 두지 않는다 — 3초 띠로 물었더니 앱이 꺼지기까지 느렸다(2026-11-18).
+/// 두지 않는다 — 3초 동안 물었더니 앱이 꺼지기까지 느렸다(2026-11-18).
 ///
-/// 확인 창이 앱을 비활성으로 만들지 않거나 열기가 실패로 답하면 돌아온 순간을 못 잡는다 — 그때는 [앱 닫기] 단추 띠를
+/// 확인 창이 앱을 비활성으로 만들지 않거나 열기가 실패로 답하면 돌아온 순간을 못 잡는다 — 그때는 [앱 닫기] 알림을
 /// 남겨 사람이 한 번에 비켜서게 한다(10-07 실기에서 앱이 비켜서지 않았다). 단계마다 [releaseLog] 로 남긴다.
 Future<void> installRelease(
   BuildContext context,
@@ -61,7 +60,7 @@ Future<void> installRelease(
   Future<bool> Function()? open,
   Duration wait = const Duration(minutes: 2),
 }) async {
-  final messenger = ScaffoldMessenger.maybeOf(context);
+  final overlay = Navigator.maybeOf(context, rootNavigator: true)?.overlay;
   unawaited(_bridge('arm'));
   releaseLog('[설치] 누름 → ${release.version} (${release.build}) · $from');
   final watch = _InstallWatch(wait);
@@ -72,28 +71,28 @@ Future<void> installRelease(
     releaseLog('설치 창 열기 오류 $e');
   }
   releaseLog('설치 창 열기 → $opened');
-  if (messenger == null) {
+  if (overlay == null) {
     watch.finish(_Return.timeout);
     return;
   }
-  ScaffoldFeatureController<SnackBar, SnackBarClosedReason>? manual;
+  ReleaseNotice? manual;
   final graceUp = Completer<_Return?>();
   final grace = Timer(releaseLeaveGrace, () => graceUp.complete(null));
   final first = await Future.any<_Return?>([watch.done, graceUp.future]);
   grace.cancel();
   if (first == null && !watch.left) {
-    releaseLog('${releaseLeaveGrace.inSeconds}초 안에 비활성이 안 됨 — [앱 닫기] 띠');
-    manual = messenger.showSnackBar(
-      releaseBand(
-        title: '앱이 비켜서야 설치가 시작돼요',
-        body: '확인 창에서 설치를 눌렀다면 앱을 닫아 주세요',
-        primary: '앱 닫기',
-        duration: releaseManualBand,
-      ),
+    releaseLog('${releaseLeaveGrace.inSeconds}초 안에 비활성이 안 됨 — [앱 닫기] 알림');
+    manual = ReleaseNotice.show(
+      overlay,
+      title: '앱을 닫아야 설치돼요',
+      body: '설치를 눌렀다면 닫아 주세요',
+      action: '앱 닫기',
+      badge: ReleaseBadge.attention,
+      duration: releaseManualNotice,
     );
     unawaited(
-      manual.closed.then((r) {
-        if (r == SnackBarClosedReason.action) watch.finish(_Return.pressed);
+      manual.closed.then((pressed) {
+        if (pressed) watch.finish(_Return.pressed);
       }),
     );
   }
@@ -116,141 +115,11 @@ Future<void> installRelease(
   });
 }
 
-/// 새 판·설치 단계의 띠 — 머티리얼 기본 띠(검은 줄) 대신 앱의 판으로 선다: 쌍둥이 물 아이콘 타일 · 제목 15/600 ·
-/// 설명 13 · 단추 줄(일반 [plain] 톤 채움, 주 동작 [primary] 강조 채움). 어느 단추든 누르면 띠가
-/// `SnackBarClosedReason.action` 으로 닫히고 [onPressed] 가 그 이름을 받는다 — 부르는 쪽은 예전처럼 `closed` 로 안다.
-/// 단추가 있어도 [duration] 뒤 걷힌다. 머티리얼이 붙잡아 두는 것은 `SnackBarAction` 띠뿐이고, 비켜서기 띠가 안 걷히면
-/// 앱이 영영 비켜서지 않는다.
-SnackBar releaseBand({
-  required String title,
-  required String body,
-  String? plain,
-  String? primary,
-  required Duration duration,
-  void Function(String label)? onPressed,
-}) => SnackBar(
-  content: _ReleaseBand(
-    title: title,
-    body: body,
-    plain: plain,
-    primary: primary,
-    onPressed: onPressed,
-  ),
-  duration: duration,
-  behavior: SnackBarBehavior.floating,
-  backgroundColor: Colors.transparent,
-  elevation: 0,
-  padding: EdgeInsets.zero,
-  // 판 그림자가 띠 밖으로 번진다 — 잘리면 판이 바탕에 붙어 보인다.
-  clipBehavior: Clip.none,
-  margin: const EdgeInsets.fromLTRB(Look.pagePad, 0, Look.pagePad, Look.pagePad),
-);
-
-class _ReleaseBand extends StatelessWidget {
-  const _ReleaseBand({
-    required this.title,
-    required this.body,
-    this.plain,
-    this.primary,
-    this.onPressed,
-  });
-
-  final String title;
-  final String body;
-  final String? plain;
-  final String? primary;
-  final void Function(String label)? onPressed;
-
-  void _press(BuildContext context, String label) {
-    ScaffoldMessenger.of(
-      context,
-    ).hideCurrentSnackBar(reason: SnackBarClosedReason.action);
-    onPressed?.call(label);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
-    final twin = TwinTone.of(context);
-    final buttons = [
-      if (plain case final label?)
-        OutlinedButton(
-          onPressed: () => _press(context, label),
-          child: Text(label),
-        ),
-      if (primary case final label?)
-        FilledButton(
-          onPressed: () => _press(context, label),
-          child: Text(label),
-        ),
-    ];
-    return Container(
-      decoration: twin.cardBox(),
-      padding: const EdgeInsets.all(Look.cardPad),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Container(
-                width: Look.tile,
-                height: Look.tile,
-                decoration: BoxDecoration(
-                  color: twin.skyWash,
-                  borderRadius: Look.smallCorners,
-                ),
-                alignment: Alignment.center,
-                child: Icon(
-                  Glyphs.system_update_outlined,
-                  size: Look.iconSize,
-                  color: twin.skyInk,
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(title, style: theme.textTheme.titleSmall),
-                    const SizedBox(height: Look.rowGap),
-                    Text(
-                      body,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: scheme.onSurfaceVariant,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          if (buttons.isNotEmpty) ...[
-            const SizedBox(height: Look.fieldGap),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.end,
-              children: [
-                for (final (i, b) in buttons.indexed) ...[
-                  if (i > 0) const SizedBox(width: 8),
-                  b,
-                ],
-              ],
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-}
-
 /// 설치 창을 연 뒤 이만큼 안에 앱이 비활성이 안 되면 돌아온 순간을 못 잡는 것으로 본다.
 const releaseLeaveGrace = Duration(seconds: 2);
 
-/// [앱 닫기] 띠를 두는 시간 — 확인 창을 읽고 누를 만큼.
-const releaseManualBand = Duration(seconds: 60);
+/// [앱 닫기] 알림을 두는 시간 — 확인 창을 읽고 누를 만큼.
+const releaseManualNotice = Duration(seconds: 60);
 
 /// 「눌러서 열기」 알림을 띄울 때 — 29MB 받기와 설치가 보통 이 안에 끝난다. 새 판이 먼저 켜지면 다리가 알림을 거둔다.
 const releaseOpenNoticeAfter = Duration(seconds: 45);
