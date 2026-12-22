@@ -105,6 +105,16 @@ fn parse(text: &str) -> Config {
     config
 }
 
+/// 테마 파일 하나의 색. 바탕·글자·기본 16색이 다 있어야 한다.
+pub(super) fn theme_colors(text: &str) -> Option<crate::theme_import::Colors> {
+    let Config { background, foreground, palette, .. } = parse(text);
+    let mut palette = palette.into_iter();
+    let ansi: Vec<String> = palette.by_ref().take(16).collect::<Option<_>>()?;
+    let mut extended: Vec<Option<String>> = palette.collect();
+    extended.truncate(extended.iter().rposition(Option::is_some).map_or(0, |index| index + 1));
+    Some(crate::theme_import::Colors { background: background?, foreground: foreground?, ansi: ansi.try_into().ok()?, extended })
+}
+
 /// `light:이름,dark:이름` 짝이면 지금 OS 모드에 맞는 쪽을 고른다.
 fn theme_name(value: &str, light: bool) -> String {
     let want = if light { "light:" } else { "dark:" };

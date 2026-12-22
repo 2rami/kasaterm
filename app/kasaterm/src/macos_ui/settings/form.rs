@@ -592,9 +592,25 @@ impl Form {
         document.trailingAnchor().constraintEqualToAnchor(&clip.trailingAnchor()).setActive(true);
         document.topAnchor().constraintEqualToAnchor(&clip.topAnchor()).setActive(true);
         self.scroll.layoutSubtreeIfNeeded();
+        self.show_picked_tiles();
         match origin {
             Some(origin) => self.scroll_to(origin.y),
             None => self.scroll_to(f64::NEG_INFINITY),
+        }
+    }
+
+    /// 고른 카드가 줄 밖에 있으면 무엇을 쓰는지 안 보인다 — 그 앞의 한 장까지 보이게 줄을 밀어 둔다.
+    fn show_picked_tiles(&self) {
+        for frame in self.tiles.iter().filter(|frame| frame.borderWidth() > 1.0) {
+            let Some(strip) = frame.enclosingScrollView() else { continue };
+            let Some(line) = strip.documentView() else { continue };
+            let clip = strip.contentView();
+            let end = (line.frame().size.width - clip.bounds().size.width).max(0.0);
+            let card = frame.frame();
+            if card.origin.x + card.size.width > clip.bounds().size.width {
+                clip.scrollToPoint(NSPoint::new((card.origin.x - TILE_STEP).clamp(0.0, end), 0.0));
+                strip.reflectScrolledClipView(&clip);
+            }
         }
     }
 
@@ -1210,12 +1226,12 @@ impl Form {
                 pin(&button, &content, NSEdgeInsets { top: 8.0, left: 6.0, bottom: 6.0, right: 6.0 });
             }
             line.addSubview(&frame);
-            frame.widthAnchor().constraintEqualToConstant(96.0).setActive(true);
+            frame.widthAnchor().constraintEqualToConstant(TILE_STEP - TILE_GAP).setActive(true);
             frame.heightAnchor().constraintEqualToConstant(96.0).setActive(true);
             frame.topAnchor().constraintEqualToAnchor_constant(&line.topAnchor(), 12.0).setActive(true);
             line.bottomAnchor().constraintEqualToAnchor_constant(&frame.bottomAnchor(), 12.0).setActive(true);
             match &previous {
-                Some(before) => frame.leadingAnchor().constraintEqualToAnchor_constant(&before.trailingAnchor(), 10.0),
+                Some(before) => frame.leadingAnchor().constraintEqualToAnchor_constant(&before.trailingAnchor(), TILE_GAP),
                 None => frame.leadingAnchor().constraintEqualToAnchor_constant(&line.leadingAnchor(), 12.0),
             }
             .setActive(true);
@@ -1646,6 +1662,10 @@ fn style_button(view: &NSButton, button: &Button) {
     let enter = if button.style == ButtonStyle::Primary && button.symbol.is_none() { "\r" } else { "" };
     view.setKeyEquivalent(&NSString::from_str(enter));
 }
+
+/// 카드 줄 — 카드 폭과 사이를 더한 한 칸.
+const TILE_STEP: f64 = 106.0;
+const TILE_GAP: f64 = 10.0;
 
 fn paint_tile(frame: &NSBox, selected: bool) {
     if selected {

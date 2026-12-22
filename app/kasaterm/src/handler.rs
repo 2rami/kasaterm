@@ -7338,6 +7338,7 @@ impl ApplicationHandler<UserEvent> for App {
         // 상태 피드를 읽는 앱(따로 뗀 바탕화면 펫)에게 지금 판을 넘긴다. 읽는 쪽이 없으면 즉시 나간다.
         self.publish_status_feed();
         self.poll_device_icon_import();
+        self.poll_theme_import();
         // 이사 예약 — 턴 중이라 미뤄 둔 이사를, 스피너가 꺼진 것을 보고 실행한다.
         // 큐가 비어 있으면 즉시 나가므로 매 턴 불러도 공짜다.
         self.run_pending_migrations();

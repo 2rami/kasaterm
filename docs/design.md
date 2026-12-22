@@ -379,7 +379,11 @@ pub(super) fn appkit_page(s: &Snapshot) -> crate::macos_ui::settings::Page {
   `claude_accounts`(차례·별명)가 wgpu 길과 같은 키·값으로 바뀐다(리그 `settings.json` 에 `claude_accounts` 둘을 미리 넣는다). 「캐릭터」는 `character_user_name`·`claude_persona`.
   「계정」은 `KASATERM_AUTOSETTINGS_ACTION=device-profile`·`device-choice` 와 로그인 전 화면에서 프로필 바꾸기·비밀번호 바꾸기·아이디로 로그인·기존 계정에 연결을 눌러 찍었다.
   `KASATERM_LOGIN_PASTE_PROBE=need_code` 에 `press:붙여넣기` 면 코드가 AppKit 글 칸에 들어가고 터미널에는 안 간다.
-- 「외형」(`native_settings/appearance_appkit.rs`): 미리보기만 wgpu 자리, 강조색 동그라미·직접 고르기, 모서리, 팔레트(견본 타일·다른 팔레트·복제),
+- 「외형」(`native_settings/appearance_appkit.rs`): 미리보기만 wgpu 자리, 강조색 동그라미·직접 고르기, 모서리, 테마(화면 밝기 하나와 밝은·어두운 카드 두 줄),
+  - **테마 줄** — 프리셋과 내 테마를 밝기로 나눠(`Palette::is_light`) 카드 두 줄로 다 늘어놓는다. 카드를 누르면 그 밝기 자리(`theme_system_light`·
+    `theme_system_dark`)에 두고, 시스템을 따르는 중이 아니면 바로 입는다(`SettingsAction::PickTheme`). 시스템 따라가기는 꺼지지 않는다.
+    줄을 세울 때 고른 카드가 보이게 밀어 둔다. 「테마 파일 가져오기」(`theme_import.rs`)는 Ghostty 테마 파일과 iTerm `.itermcolors` 를 읽어
+    새 내 테마로 더하고 그 밝기 자리에 고른다. 바탕·글자·기본 16색이 다 있어야 받는다. 공개 배합(Nord·Dracula 등, MIT)은 `theme::scheme` 한 줄로 더한다.
   날씨, 앱 하단바(항목마다 보이기·색·순서), 세부 색 열여섯 칸, 기기 아이콘, 대비·화면 글꼴·배율. 날씨·앱 하단바 칸으로 들어오면 그 묶음 머리로 내린다.
   다른 쪽으로 바뀌면 맨 위부터, 같은 쪽을 다시 세우면 보던 자리를 문서 안으로 잘라 지킨다.
 - AppKit 폼 쪽: 앱 일반·창과 칸·터미널·외형(날씨·앱 하단바)·연결 기기·알림·피드백·코딩 에이전트·계정·캐릭터(목록)·캐릭터 테마. 껍데기 안 wgpu 쪽: 캐릭터 한 명 고치기.

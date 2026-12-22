@@ -82,6 +82,10 @@ const THEMEGEN_DROP_MAX_BYTES: u64 = 32 << 20;
 pub(crate) struct PaletteChoice {
     pub(crate) key: String,
     pub(crate) label: String,
+    /// 밝은·어두운 테마 줄 가운데 어디에 서나.
+    pub(crate) light: bool,
+    /// 카드 그림의 색이 바뀐 것을 가리는 값 — 내 테마는 같은 키로 색이 바뀐다.
+    pub(crate) tint: u64,
 }
 
 #[derive(Clone)]
@@ -346,15 +350,16 @@ impl SettingsCache {
             .iter()
             .find(|(key, _, _)| *key == system_key)
         {
-            palettes.push(palette_choice("system", &format!("시스템 따라가기 · {label}")));
+            palettes.push(palette_choice(saved, "system", &format!("시스템 따라가기 · {label}")));
         }
         palettes.extend(
             theme::THEME_PRESETS
                 .iter()
-                .map(|(key, label, _)| palette_choice(key, label)),
+                .map(|(key, label, _)| palette_choice(saved, key, label)),
         );
         palettes.extend(theme::custom_themes(&saved).iter().map(|entry| {
             palette_choice(
+                saved,
                 &format!("custom:{}", theme::custom_slug(entry)),
                 &theme::custom_label(entry),
             )
@@ -406,8 +411,14 @@ impl SettingsCache {
     }
 }
 
-fn palette_choice(key: &str, label: &str) -> PaletteChoice {
-    PaletteChoice { key: key.into(), label: label.into() }
+fn palette_choice(saved: &serde_json::Value, key: &str, label: &str) -> PaletteChoice {
+    use std::hash::{Hash, Hasher};
+    let palette = theme::palette_of(saved, key);
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    if let Some(p) = &palette {
+        (p.surface_colors().pane, p.surface_colors().sidebar, p.fg, p.text_dim, p.ansi).hash(&mut hasher);
+    }
+    PaletteChoice { key: key.into(), label: label.into(), light: palette.is_some_and(|p| p.is_light()), tint: hasher.finish() }
 }
 
 fn account_usage_key(provider: AccountProvider, id: &str) -> String {
@@ -2907,6 +2918,7 @@ fn action_refreshes_cache(action: &SettingsAction) -> bool {
             | SettingsAction::AgentStatuslineCustom(_)
             | SettingsAction::ThemeMode(_)
             | SettingsAction::ThemeSystemSlot(_, _)
+            | SettingsAction::PickTheme(_, _)
             | SettingsAction::StartCustomTheme
             | SettingsAction::ResetCustomTheme
             | SettingsAction::DeleteCustomTheme(_)
@@ -3927,6 +3939,7 @@ fn paint_appearance_palette(
         chips_owned(g, s, hits, x, y, w, choices);
     }
     let mut actions=vec![("현재 색으로 복제",Target::Setting(SettingsAction::StartCustomTheme),false)];
+    actions.push(("테마 파일 가져오기",Target::Setting(SettingsAction::ImportTheme),false));
     if !s.custom_active.is_empty(){actions.push(("색 초기화",Target::Setting(SettingsAction::ResetCustomTheme),false));}
     *y+=button_row(g,s,hits,(x,*y,w,0.0),&actions,crate::native_layout::Align::Start)+12.0;
     if disclosure(g, s, hits, x, y, w, "palette-advanced", "세부 색 · 기본색과 ANSI") {

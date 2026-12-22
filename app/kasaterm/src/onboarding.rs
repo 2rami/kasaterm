@@ -838,6 +838,31 @@ fn is_light_hex(s: &str) -> bool {
     parse_hex(s).is_some_and(|c| 0.299 * f32::from(c[0]) + 0.587 * f32::from(c[1]) + 0.114 * f32::from(c[2]) > 128.0)
 }
 
+/// 바탕·글자·ANSI 로 앱 색 자리를 채운 테마 항목. 판과 흐린 글자는 바탕과 글자 사이를 섞어 만든다.
+fn theme_entry(slug: &str, label: &str, bg: &str, fg: &str, ansi: Vec<serde_json::Value>) -> serde_json::Value {
+    let mut entry = crate::theme::custom_theme_seed(if is_light_hex(bg) { "light" } else { "dark" }, slug, label);
+    entry["bg"] = serde_json::json!(bg);
+    entry["fg"] = serde_json::json!(fg);
+    entry["text"] = serde_json::json!(fg);
+    for (key, amount) in [("surface", 0.06), ("surface_hover", 0.11), ("surface_active", 0.16), ("border", 0.23), ("text_dim", 0.72), ("text_mute", 0.52)] {
+        if let Some(value) = mix_hex(bg, fg, amount) {
+            entry[key] = serde_json::json!(value);
+        }
+    }
+    entry["ansi"] = serde_json::Value::Array(ansi);
+    entry
+}
+
+/// 사람이 고른 테마 파일(`theme_import`)을 항목으로.
+pub(crate) fn file_theme_entry(slug: &str, label: &str, colors: &crate::theme_import::Colors) -> serde_json::Value {
+    let ansi = colors.ansi.iter().map(|c| serde_json::json!(c)).chain(colors.extended.iter().map(|c| serde_json::json!(c))).collect();
+    theme_entry(slug, label, &colors.background, &colors.foreground, ansi)
+}
+
+pub(crate) fn ghostty_theme(text: &str) -> Option<crate::theme_import::Colors> {
+    ghostty::theme_colors(text)
+}
+
 fn merge_profile_settings(current: &serde_json::Value, source: &ImportSource) -> Result<serde_json::Value, String> {
     if !source.detected {
         return Err(source.reason.clone().unwrap_or_else(|| "가져올 설정이 없어요".to_string()));
@@ -847,21 +872,10 @@ fn merge_profile_settings(current: &serde_json::Value, source: &ImportSource) ->
     if has_colors {
         let bg = source.background.as_deref().unwrap_or("#252c35");
         let fg = source.foreground.as_deref().unwrap_or("#ffffff");
-        let base = if is_light_hex(bg) { "light" } else { "dark" };
-        let mut entry = crate::theme::custom_theme_seed(base, "terminal-import", source.theme_label.as_deref().unwrap_or(source.label.as_str()));
-        let obj = entry.as_object_mut().ok_or_else(|| "팔레트를 만들지 못했어요".to_string())?;
-        obj.insert("bg".to_string(), serde_json::json!(bg));
-        obj.insert("fg".to_string(), serde_json::json!(fg));
-        obj.insert("text".to_string(), serde_json::json!(fg));
-        for (key, amount) in [("surface", 0.06), ("surface_hover", 0.11), ("surface_active", 0.16), ("border", 0.23), ("text_dim", 0.72), ("text_mute", 0.52)] {
-            if let Some(value) = if key.starts_with("text_") { mix_hex(bg, fg, amount) } else { mix_hex(bg, fg, amount) } {
-                obj.insert(key.to_string(), serde_json::json!(value));
-            }
-        }
         let colors = source.ansi16.iter().cloned().map(serde_json::Value::String)
             .chain(source.ansi_extended.iter().cloned().map(|color| serde_json::json!(color)))
             .collect();
-        obj.insert("ansi".to_string(), serde_json::Value::Array(colors));
+        let entry = theme_entry("terminal-import", source.theme_label.as_deref().unwrap_or(source.label.as_str()), bg, fg, colors);
         let mut customs = crate::theme::custom_themes(current);
         if let Some(old) = customs.iter_mut().find(|e| crate::theme::custom_slug(e) == "terminal-import") {
             *old = entry;

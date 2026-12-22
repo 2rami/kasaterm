@@ -9,7 +9,9 @@ use crate::weather::model::{self as wm, Change, Effect, Mood, RainAmount, RainSt
 const PREVIEW_H: f64 = 200.0;
 
 pub(super) fn appkit_page(s: &Snapshot) -> Page {
-    let mut groups = vec![look(s), palette(s)];
+    let mut groups = vec![Group::new(None).row(Row::new("", "", Some(Control::Canvas { id: "appearance-preview", height: PREVIEW_H })))];
+    groups.extend(themes(s));
+    groups.push(look(s));
     if !crate::lite_mode() {
         groups.extend(weather(s));
         groups.extend(statusbar(s));
@@ -34,8 +36,7 @@ fn look(s: &Snapshot) -> Group {
         .map(|(name, color)| (Choice::new(preset_label(name), s.accent == *name, SettingsAction::Accent((*name).to_owned())), [color[0], color[1], color[2]]))
         .collect();
     let [r, g, b, _] = theme::accent();
-    let mut group = Group::new(None)
-        .row(Row::new("", "", Some(Control::Canvas { id: "appearance-preview", height: PREVIEW_H })))
+    let mut group = Group::new(Some("강조색과 모서리"))
         .row(Row::new("강조색", "", Some(Control::Swatches(accents))))
         .row(Row::new("직접 고르기", "", Some(Control::Color {
             rgb: [r, g, b],
@@ -49,40 +50,45 @@ fn look(s: &Snapshot) -> Group {
     group
 }
 
-fn palette(s: &Snapshot) -> Group {
+/// 화면 밝기 하나와, 밝기마다 고른 테마 카드 한 줄. 카드를 누르면 그 밝기의 테마가 되고 시스템 따라가기는 그대로 둔다.
+fn themes(s: &Snapshot) -> Vec<Group> {
     let follow = s.theme == "system";
-    let fixed = if theme::system_theme_key() == "light" { &s.system_light } else { &s.system_dark };
-    let mut group = Group::new(Some("팔레트")).row(Row::new(
-        "시스템 따라가기",
-        "시스템이 밝은 화면·어두운 화면으로 바뀌면 팔레트도 따라 바뀌어요",
-        Some(Control::Switch { on: follow, toggle: SettingsAction::ThemeMode(if follow { fixed.clone() } else { "system".to_string() }) }),
-    ));
-    if follow {
-        group.push(Row::new("밝은 화면", "", Some(Control::Dropdown(dropdown_items(s, &DropdownId::SystemPalette(true))))));
-        group.push(Row::new("어두운 화면", "", Some(Control::Dropdown(dropdown_items(s, &DropdownId::SystemPalette(false))))));
-    }
-    let featured = appearance_preview::FEATURED_PALETTES
-        .iter()
-        .filter_map(|key| theme::THEME_PRESETS.iter().find(|(id, _, _)| id == key))
-        .map(|(key, label, _)| (Choice::new(*label, s.theme == *key, SettingsAction::ThemeMode((*key).to_owned())), Art { key: format!("palette:{key}"), image: palette_image }))
-        .collect();
-    group.push(Row::new("", "", Some(Control::Tiles(featured))));
-    let others: Vec<_> = s.palettes
-        .iter()
-        .filter(|palette| palette.key != "system" && !appearance_preview::FEATURED_PALETTES.contains(&palette.key.as_str()))
-        .map(|palette| Button::new(palette.label.clone(), SettingsAction::ThemeMode(palette.key.clone())))
-        .collect();
-    let current = (!follow && !appearance_preview::FEATURED_PALETTES.contains(&s.theme.as_str()))
-        .then(|| s.palettes.iter().find(|palette| palette.key == s.theme).map(|palette| format!("현재 · {}", palette.label)))
-        .flatten()
-        .unwrap_or_default();
-    group.push(Row::new("다른 팔레트", current, Some(Control::Menu { title: "고르기".into(), items: others })));
-    let mut actions = vec![Button::new("현재 색으로 복제", SettingsAction::StartCustomTheme)];
+    let light_now = if follow {
+        theme::system_theme_key() == "light"
+    } else {
+        s.palettes.iter().find(|p| p.key == s.theme).is_some_and(|p| p.light)
+    };
+    let mode = Group::new(Some("테마")).row(Row::new("화면 밝기", "", Some(Control::Segmented(vec![
+        Choice::new("시스템", follow, SettingsAction::ThemeMode("system".into())),
+        Choice::new("밝게", !follow && light_now, SettingsAction::ThemeMode(s.system_light.clone())),
+        Choice::new("어둡게", !follow && !light_now, SettingsAction::ThemeMode(s.system_dark.clone())),
+    ]))));
+    let row = |light: bool| {
+        let using = light == light_now;
+        let picked = if using && !follow { &s.theme } else if light { &s.system_light } else { &s.system_dark };
+        let cards = s.palettes.iter().filter(|p| p.key != "system" && p.light == light)
+            .map(|p| (
+                Choice::new(p.label.clone(), &p.key == picked, SettingsAction::PickTheme(light, p.key.clone())),
+                Art { key: format!("palette:{:x}:{}", p.tint, p.key), image: palette_image },
+            ))
+            .collect();
+        let title = match (light, using) {
+            (true, true) => "밝은 테마 · 쓰는 중",
+            (true, false) => "밝은 테마",
+            (false, true) => "어두운 테마 · 쓰는 중",
+            (false, false) => "어두운 테마",
+        };
+        Group::new(Some(title)).row(Row::new("", "", Some(Control::Tiles(cards))))
+    };
+    let mut actions = vec![
+        Button::new("현재 색으로 복제", SettingsAction::StartCustomTheme),
+        Button::new("테마 파일 가져오기", SettingsAction::ImportTheme),
+    ];
     if !s.custom_active.is_empty() {
         actions.push(Button::new("색 초기화", SettingsAction::ResetCustomTheme));
     }
-    group.push(Row::new("", "", Some(Control::Buttons(actions))));
-    if follow { group.footer("아래에서 팔레트를 직접 고르면 시스템 따라가기가 꺼져요.") } else { group }
+    let make = Group::new(None).row(Row::new("새 테마", "Ghostty 테마 파일과 iTerm 색 파일을 읽어요", Some(Control::Buttons(actions))));
+    vec![mode, row(true), row(false), make]
 }
 
 fn detail_colors(s: &Snapshot) -> Group {
@@ -297,8 +303,8 @@ fn statusbar(s: &Snapshot) -> Vec<Group> {
 
 /// 팔레트 견본 — 그 팔레트의 옆 목록 색 판에 글자 줄 셋(wgpu 팔레트 줄과 같은 꼴).
 fn palette_image(key: &str) -> Option<objc2::rc::Retained<objc2_app_kit::NSImage>> {
-    let key = key.strip_prefix("palette:")?;
-    let (_, _, palette) = theme::THEME_PRESETS.iter().find(|(id, _, _)| *id == key)?;
+    let (_, key) = key.strip_prefix("palette:")?.split_once(':')?;
+    let palette = theme::palette_of(&crate::socket::read_settings(), key)?;
     let colors = palette.surface_colors();
     const SIZE: u32 = 108;
     let mut pixels = image::RgbaImage::new(SIZE, SIZE);
@@ -310,13 +316,20 @@ fn palette_image(key: &str) -> Option<objc2::rc::Retained<objc2_app_kit::NSImage
     let lines = [(1.0, palette.fg), (0.63, palette.text_dim), (0.82, palette.text_dim)];
     for (x, y, pixel) in pixels.enumerate_pixels_mut() {
         let (fx, fy) = (x as f32 + 0.5, y as f32 + 0.5);
-        let mut color = colors.sidebar;
+        let mut color = colors.pane;
         let mut alpha = inside(fx, fy, (4.0, 4.0, 100.0, 100.0), 20.0);
         for (index, (portion, ink)) in lines.iter().enumerate() {
-            let line = (24.0, 34.0 + index as f32 * 16.0, 60.0 * portion, 6.0);
+            let line = (24.0, 24.0 + index as f32 * 16.0, 60.0 * portion, 6.0);
             let cover = inside(fx, fy, line, 3.0);
             if cover > 0.0 {
                 color = theme::lerp(color, *ink, cover);
+            }
+        }
+        for (index, slot) in [1, 3, 2, 6, 4, 5].into_iter().enumerate() {
+            let cover = inside(fx, fy, (24.0 + index as f32 * 10.4, 82.0, 8.0, 8.0), 4.0);
+            if cover > 0.0 {
+                let [r, g, b] = palette.ansi[slot];
+                color = theme::lerp(color, [r, g, b, 255], cover);
             }
         }
         alpha *= 255.0;

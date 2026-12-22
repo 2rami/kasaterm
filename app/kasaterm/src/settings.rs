@@ -1187,6 +1187,18 @@ impl App {
                     self.repaint_all();
                 }
             }
+            SettingsAction::PickTheme(light, key) => {
+                let follow = theme::theme_name() == "system";
+                self.settings_apply(SettingsAction::ThemeSystemSlot(light, key.clone()));
+                if !follow {
+                    self.settings_apply(SettingsAction::ThemeMode(key));
+                }
+            }
+            SettingsAction::ImportTheme => {
+                if let Err(error) = crate::theme_import::begin() {
+                    self.set_toast(error);
+                }
+            }
             SettingsAction::StartCustomTheme => {
                 // 언제나 **새** 팔레트를 더한다 — 하던 편집은 목록에 그대로 남고,
                 // 이어서 고치려면 그 카드를 고르면 된다(2026-08-15 지시: 커스텀을
@@ -4085,6 +4097,15 @@ pub(crate) fn rgb_to_hsv(c: [u8; 3]) -> (f32, f32, f32) {
     };
     let s = if max <= f32::EPSILON { 0.0 } else { d / max };
     (h, s, max)
+}
+
+/// 가져온 색을 새 테마로 더하고 그 키(`custom:<slug>`)를 돌려준다. 같은 파일을 또 가져와도 앞의 것을 덮지 않는다.
+pub(crate) fn add_imported_theme(label: &str, colors: &crate::theme_import::Colors) -> String {
+    let mut list = theme::custom_themes(&socket::read_settings());
+    let slug = (1u32..).map(|n| format!("import-{n}")).find(|slug| !list.iter().any(|e| &theme::custom_slug(e) == slug)).unwrap_or_default();
+    list.push(crate::onboarding::file_theme_entry(&slug, label, colors));
+    write_custom_themes(list);
+    format!("custom:{slug}")
 }
 
 fn write_custom_themes(list: Vec<serde_json::Value>) {

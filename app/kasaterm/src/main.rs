@@ -110,6 +110,7 @@ mod raindrop;
 mod stream;
 mod testkit;
 mod theme;
+mod theme_import;
 mod terminal_text;
 mod tray;
 mod update_card;
@@ -4978,6 +4979,10 @@ pub(crate) enum SettingsAction {
     ThemeMode(String),
     /// System 테마가 OS 밝기별로 입을 실제 팔레트.
     ThemeSystemSlot(bool, String),
+    /// 밝은(true)·어두운 테마 줄에서 카드를 골랐다. 그 밝기 자리에 두고, 시스템을 따르는 중이 아니면 바로 입는다.
+    PickTheme(bool, String),
+    /// Ghostty·iTerm 색 파일을 골라 새 테마로 더한다.
+    ImportTheme,
     /// 지금 팔레트를 복제해 **새** 커스텀을 목록에 더하고 그것으로 전환 —
     /// 팔레트 편집의 입구. 하던 편집은 목록에 그대로 남는다.
     StartCustomTheme,

@@ -509,6 +509,80 @@ const FROST_DARK: Palette = Palette {
     ..DARK
 };
 
+/// 공개된 터미널 색 배합(모두 MIT)을 앱 색 자리에 옮긴 것. 글자색 넷은 `(본문, 화면 글자, 흐린 글자, 더 흐린 글자)`,
+/// 판 넷은 `(바탕, 판, 올림, 눌림)` 이다. 화면 글자는 배합의 본문색이 판 위에서 흐리면 한 단계 진한 색을 쓴다.
+const fn scheme(plates: [u32; 4], inks: [u32; 4], border: u32, ansi: [u32; 16]) -> Palette {
+    const fn rgb(v: u32) -> [u8; 3] { [(v >> 16) as u8, (v >> 8) as u8, v as u8] }
+    const fn rgba(v: u32, a: u8) -> [u8; 4] { let [r, g, b] = rgb(v); [r, g, b, a] }
+    let mut slots = [[0; 3]; 16];
+    let mut i = 0;
+    while i < 16 { slots[i] = rgb(ansi[i]); i += 1; }
+    Palette {
+        surfaces: None,
+        bg: rgba(plates[0], 255), surface: rgba(plates[1], 255),
+        surface_hover: rgba(plates[2], 255), surface_active: rgba(plates[3], 255),
+        fg: rgba(inks[0], 255), text: rgba(inks[1], 255), text_dim: rgba(inks[2], 255), text_mute: rgba(inks[3], 255),
+        border: rgba(border, 140),
+        success: rgba(ansi[2], 255), danger: rgba(ansi[1], 255),
+        syn_keyword: rgba(ansi[5], 255), syn_string: rgba(ansi[2], 255), syn_number: rgba(ansi[3], 255),
+        syn_comment: rgba(inks[3], 255), syn_function: rgba(ansi[4], 255), syn_type: rgba(ansi[6], 255),
+        ansi: slots, ansi_extended: None,
+    }
+}
+
+const NORD: Palette = scheme(
+    [0x2E3440, 0x272C36, 0x3B4252, 0x434C5E], [0xD8DEE9, 0xECEFF4, 0xB6C0D2, 0x8F9BB0], 0x4C566A,
+    [0x3B4252, 0xBF616A, 0xA3BE8C, 0xEBCB8B, 0x81A1C1, 0xB48EAD, 0x88C0D0, 0xE5E9F0,
+     0x4C566A, 0xBF616A, 0xA3BE8C, 0xEBCB8B, 0x81A1C1, 0xB48EAD, 0x8FBCBB, 0xECEFF4]);
+const DRACULA: Palette = scheme(
+    [0x282A36, 0x21222C, 0x343746, 0x44475A], [0xF8F8F2, 0xF8F8F2, 0xB9BDD6, 0x8E96BC], 0x6272A4,
+    [0x21222C, 0xFF5555, 0x50FA7B, 0xF1FA8C, 0xBD93F9, 0xFF79C6, 0x8BE9FD, 0xF8F8F2,
+     0x6272A4, 0xFF6E6E, 0x69FF94, 0xFFFFA5, 0xD6ACFF, 0xFF92DF, 0xA4FFFF, 0xFFFFFF]);
+const ROSE_PINE: Palette = scheme(
+    [0x191724, 0x13111C, 0x26233A, 0x403D52], [0xE0DEF4, 0xE0DEF4, 0xB0ADC8, 0x908CAA], 0x524F67,
+    [0x26233A, 0xEB6F92, 0x31748F, 0xF6C177, 0x9CCFD8, 0xC4A7E7, 0xEBBCBA, 0xE0DEF4,
+     0x6E6A86, 0xEB6F92, 0x31748F, 0xF6C177, 0x9CCFD8, 0xC4A7E7, 0xEBBCBA, 0xE0DEF4]);
+const EVERFOREST_DARK: Palette = scheme(
+    [0x2D353B, 0x232A2E, 0x3D484D, 0x475258], [0xD3C6AA, 0xDDD2B8, 0xB3B8A8, 0x9DA9A0], 0x56635F,
+    [0x475258, 0xE67E80, 0xA7C080, 0xDBBC7F, 0x7FBBB3, 0xD699B6, 0x83C092, 0xD3C6AA,
+     0x859289, 0xE67E80, 0xA7C080, 0xDBBC7F, 0x7FBBB3, 0xD699B6, 0x83C092, 0xDDD2B8]);
+const KANAGAWA: Palette = scheme(
+    [0x1F1F28, 0x16161D, 0x2A2A37, 0x363646], [0xDCD7BA, 0xDCD7BA, 0xB4B09C, 0x938F84], 0x54546D,
+    [0x16161D, 0xC34043, 0x76946A, 0xC0A36E, 0x7E9CD8, 0x957FB8, 0x6A9589, 0xC8C093,
+     0x727169, 0xE82424, 0x98BB6C, 0xE6C384, 0x7FB4CA, 0x938AA9, 0x7AA89F, 0xDCD7BA]);
+const ONE_DARK: Palette = scheme(
+    [0x282C34, 0x21252B, 0x323842, 0x3E4451], [0xABB2BF, 0xD7DAE0, 0xA9B1C0, 0x858E9E], 0x5C6370,
+    [0x3F4451, 0xE06C75, 0x98C379, 0xE5C07B, 0x61AFEF, 0xC678DD, 0x56B6C2, 0xD7DAE0,
+     0x5C6370, 0xE06C75, 0x98C379, 0xE5C07B, 0x61AFEF, 0xC678DD, 0x56B6C2, 0xE6E6E6]);
+const SOLARIZED_DARK: Palette = scheme(
+    [0x002B36, 0x00212B, 0x073642, 0x0F4858], [0x93A1A1, 0xDDE4DC, 0xA3B1B1, 0x839496], 0x586E75,
+    [0x073642, 0xDC322F, 0x859900, 0xB58900, 0x268BD2, 0xD33682, 0x2AA198, 0xEEE8D5,
+     0x586E75, 0xCB4B16, 0x859900, 0xB58900, 0x839496, 0x6C71C4, 0x93A1A1, 0xFDF6E3]);
+const ROSE_PINE_DAWN: Palette = scheme(
+    [0xFAF4ED, 0xF2E9E1, 0xEBE2DB, 0xDFDAD9], [0x575279, 0x4B466B, 0x66627F, 0x7A758F], 0xCECACD,
+    [0x575279, 0xB4637A, 0x286983, 0xB5721B, 0x56949F, 0x907AA9, 0xB9625F, 0x797593,
+     0x9893A5, 0xB4637A, 0x286983, 0xEA9D34, 0x56949F, 0x907AA9, 0xD7827E, 0x575279]);
+const EVERFOREST_LIGHT: Palette = scheme(
+    [0xFDF6E3, 0xF4F0D9, 0xEFEBD4, 0xE0DCC7], [0x5C6A72, 0x434F55, 0x5F6B63, 0x717E72], 0xBDC3AF,
+    [0x5C6A72, 0xD5423F, 0x6F8300, 0xA97800, 0x2F7FA8, 0xC0508F, 0x2A8A65, 0x708089,
+     0x939F91, 0xF85552, 0x8DA101, 0xDFA000, 0x3A94C5, 0xDF69BA, 0x35A77C, 0x5C6A72]);
+const GRUVBOX_LIGHT: Palette = scheme(
+    [0xFBF1C7, 0xF2E5BC, 0xEBDBB2, 0xD5C4A1], [0x3C3836, 0x3C3836, 0x5C5048, 0x73675C], 0xBDAE93,
+    [0x3C3836, 0xCC241D, 0x7C7A12, 0xB57614, 0x458588, 0xB16286, 0x5B8A60, 0x7C6F64,
+     0x928374, 0x9D0006, 0x79740E, 0xB57614, 0x076678, 0x8F3F71, 0x427B58, 0x3C3836]);
+const SOLARIZED_LIGHT: Palette = scheme(
+    [0xFDF6E3, 0xEEE8D5, 0xE6DFCB, 0xD8D1BC], [0x586E75, 0x073642, 0x4C6067, 0x627579], 0xBFB99F,
+    [0x073642, 0xDC322F, 0x728300, 0xA57C00, 0x268BD2, 0xD33682, 0x22867F, 0x657B83,
+     0x93A1A1, 0xCB4B16, 0x859900, 0xB58900, 0x657B83, 0x6C71C4, 0x2AA198, 0x586E75]);
+const ONE_LIGHT: Palette = scheme(
+    [0xFAFAFA, 0xF0F0F1, 0xE8E8EA, 0xD9DADD], [0x383A42, 0x383A42, 0x5B5E69, 0x72757F], 0xC8C9CD,
+    [0x383A42, 0xE45649, 0x40893F, 0xA87200, 0x4078F2, 0xA626A4, 0x0177A8, 0x696C77,
+     0xA0A1A7, 0xCA1243, 0x50A14F, 0xC18401, 0x4078F2, 0xA626A4, 0x0184BC, 0x383A42]);
+const TOKYO_NIGHT_DAY: Palette = scheme(
+    [0xE1E2E7, 0xD0D5E3, 0xD6D9E2, 0xC1C8DC], [0x3760BF, 0x2E3C64, 0x4C5A88, 0x626C95], 0xA8AECB,
+    [0x2E3C64, 0xC64343, 0x587539, 0x8C6C3E, 0x2E7DE9, 0x7847BD, 0x007197, 0x6172B0,
+     0xA1A6C5, 0xF52A65, 0x587539, 0x8C6C3E, 0x2E7DE9, 0x9854F1, 0x007197, 0x3760BF]);
+
 pub const THEME_PRESETS: &[(&str, &str, &Palette)] = &[
     ("frost-light", "Frost Light", &FROST_LIGHT),
     ("frost-dark", "Frost Dark", &FROST_DARK),
@@ -526,7 +600,34 @@ pub const THEME_PRESETS: &[(&str, &str, &Palette)] = &[
     ("kasa-dark", "KASA Dark", &KASA_DARK),
     ("amber-crt", "Amber CRT", &AMBER_CRT),
     ("nacho", "Nachoneko", &NACHO),
+    ("nord", "Nord", &NORD),
+    ("dracula", "Dracula", &DRACULA),
+    ("rose-pine", "Rosé Pine", &ROSE_PINE),
+    ("everforest-dark", "Everforest Dark", &EVERFOREST_DARK),
+    ("kanagawa", "Kanagawa", &KANAGAWA),
+    ("one-dark", "One Dark", &ONE_DARK),
+    ("solarized-dark", "Solarized Dark", &SOLARIZED_DARK),
+    ("rose-pine-dawn", "Rosé Pine Dawn", &ROSE_PINE_DAWN),
+    ("everforest-light", "Everforest Light", &EVERFOREST_LIGHT),
+    ("gruvbox-light", "Gruvbox Light", &GRUVBOX_LIGHT),
+    ("solarized-light", "Solarized Light", &SOLARIZED_LIGHT),
+    ("one-light", "One Light", &ONE_LIGHT),
+    ("tokyo-night-day", "Tokyo Night Day", &TOKYO_NIGHT_DAY),
 ];
+
+/// 테마 키(프리셋 키 또는 `custom:<slug>`)의 팔레트. 모르는 키는 `None`.
+pub(crate) fn palette_of(settings: &serde_json::Value, key: &str) -> Option<Palette> {
+    if let Some((_, _, palette)) = THEME_PRESETS.iter().find(|(k, _, _)| *k == key) {
+        return Some(**palette);
+    }
+    let list = custom_themes(settings);
+    find_custom(&list, custom_key(key)?).map(custom_palette)
+}
+
+impl Palette {
+    /// 밝은 화면에 둘 팔레트인가 — 설정의 밝은·어두운 줄과 시스템 자리가 같은 답을 쓴다.
+    pub(crate) fn is_light(&self) -> bool { is_light(self.surface_colors().pane) }
+}
 
 /// 지금 store_palette 가 화면 밖 쓰기를 하지 않는 호출에서 불렸나. OS 색 패널의
 /// 미리보기와 독립 Viewer 시작은 원자 색 슬롯만 필요하고, Claude 설정 파일은
@@ -2601,6 +2702,31 @@ mod settings_surface_tests {
                     assert_ne!(fill, plate, "{key}");
                 }
             }
+        }
+    }
+
+    /// 배합마다 글자가 앱 판 위에서 읽혀야 한다. 흐린 글자는 앱이 따로 끌어올리므로 바탕 위 3:1 만 본다.
+    #[test]
+    fn published_schemes_keep_app_text_readable() {
+        for palette in [&NORD, &DRACULA, &ROSE_PINE, &EVERFOREST_DARK, &KANAGAWA, &ONE_DARK, &SOLARIZED_DARK,
+            &ROSE_PINE_DAWN, &EVERFOREST_LIGHT, &GRUVBOX_LIGHT, &SOLARIZED_LIGHT, &ONE_LIGHT, &TOKYO_NIGHT_DAY] {
+            let key = THEME_PRESETS.iter().find(|(_, _, p)| std::ptr::eq(*p, palette)).map_or("?", |(key, _, _)| *key);
+            assert!(ratio(palette.fg, palette.bg) >= 4.4, "{key} fg {}", ratio(palette.fg, palette.bg));
+            for fill in [palette.bg, palette.surface, palette.surface_colors().sidebar] {
+                assert!(ratio(palette.text, fill) >= 4.5, "{key} text {}", ratio(palette.text, fill));
+                assert!(ratio(palette.text_dim, fill) >= 4.5, "{key} dim {}", ratio(palette.text_dim, fill));
+                assert!(ratio(palette.text_mute, fill) >= 3.0, "{key} mute {}", ratio(palette.text_mute, fill));
+            }
+        }
+    }
+
+    #[test]
+    fn every_theme_belongs_to_exactly_one_brightness_row() {
+        let light = THEME_PRESETS.iter().filter(|(_, _, p)| p.is_light()).count();
+        assert!(light >= 8 && THEME_PRESETS.len() - light >= 8, "{light} / {}", THEME_PRESETS.len());
+        for (key, _, palette) in THEME_PRESETS {
+            if key.contains("light") || key.ends_with("-day") || key.ends_with("-dawn") { assert!(palette.is_light(), "{key}"); }
+            if key.contains("dark") { assert!(!palette.is_light(), "{key}"); }
         }
     }
 
