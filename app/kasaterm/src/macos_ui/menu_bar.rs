@@ -74,7 +74,7 @@ enum Entry {
 }
 
 /// 메뉴가 먼저 받아도 되는 동작 — 어느 창이 앞이든 뜻이 같다. 나머지는 창마다 뜻이 달라 키를 보여 주기만 한다.
-const TAKEN: [&str; 4] = ["update.check", "settings.toggle", "memory.open", app_actions::QUICK];
+const TAKEN: [&str; 5] = ["update.check", "settings.toggle", "memory.open", app_actions::QUICK, app_actions::SUMMON];
 
 /// 표에서 온 항목들과, 지금 메뉴에 실어 둔 키·체크.
 pub(crate) struct MenuBar {
@@ -215,7 +215,7 @@ impl MenuBar {
             };
             let (file, view, pane, go, help) = (add("파일", FILE), add("보기", VIEW), add("칸", PANE), add("이동", GO), add("도움말", HELP));
             let window = Submenu::new("창", true);
-            fill(&window, &[Check(app_actions::QUICK), Act("memory.open"), Sep], &mut entries);
+            fill(&window, &[Check(app_actions::QUICK), Act(app_actions::SUMMON), Act("memory.open"), Sep], &mut entries);
             let _ = window.append_items(&[
                 &PredefinedMenuItem::minimize(Some("최소화")),
                 &PredefinedMenuItem::maximize(Some("확대/축소")),

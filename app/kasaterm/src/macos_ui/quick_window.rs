@@ -11,7 +11,7 @@ use objc2_foundation::{MainThreadMarker, NSPoint, NSRect, NSSize};
 use winit::window::Window;
 
 use super::host;
-use crate::pane_options::QuickEdge;
+use crate::pane_options::{QuickEdge, QuickScreen};
 
 thread_local! {
     /// 열기 전에 앞에 있던 앱.
@@ -22,8 +22,13 @@ thread_local! {
 /// 앱이 앞으로 나오는 동안 초점이 한 번 오간다 — 이만큼은 초점을 잃어도 다른 창을 누른 것이 아니다.
 const SETTLE: Duration = Duration::from_millis(500);
 
-/// 마우스가 있는 화면 — 지금 사람이 보는 화면이다.
-fn screen(mtm: MainThreadMarker) -> Option<objc2::rc::Retained<NSScreen>> {
+fn screen(mtm: MainThreadMarker, on: QuickScreen) -> Option<objc2::rc::Retained<NSScreen>> {
+    match on {
+        // `mainScreen` 은 키 창이 있는 화면, 목록의 첫 화면은 메뉴 막대가 있는 화면이다.
+        QuickScreen::Window => return NSScreen::mainScreen(mtm),
+        QuickScreen::MenuBar => return NSScreen::screens(mtm).firstObject(),
+        QuickScreen::Pointer => {}
+    }
     let at = NSEvent::mouseLocation();
     NSScreen::screens(mtm).into_iter().find(|screen| {
         let f = screen.frame();
@@ -31,14 +36,14 @@ fn screen(mtm: MainThreadMarker) -> Option<objc2::rc::Retained<NSScreen>> {
     }).or_else(|| NSScreen::mainScreen(mtm))
 }
 
-pub(crate) fn show(window: &Window, edge: QuickEdge, size: (u8, u8), private: bool) {
+pub(crate) fn show(window: &Window, on: QuickScreen, edge: QuickEdge, size: (u8, u8), private: bool) {
     let Some(mtm) = MainThreadMarker::new() else { return };
     let Some((ns_window, _)) = host::main_view(window) else { return };
     let me = std::process::id() as i32;
     let front = NSWorkspace::sharedWorkspace().frontmostApplication().map(|app| app.processIdentifier());
     BEFORE.set(front.filter(|pid| *pid != me));
     dress(&ns_window, private);
-    if let Some(screen) = screen(mtm) {
+    if let Some(screen) = screen(mtm, on) {
         let v = screen.visibleFrame();
         // 셈은 위에서 아래로, AppKit 화면은 아래에서 위로 잰다.
         let (x, y, w, h) = crate::auxterm::quick_frame((v.origin.x, 0.0, v.size.width, v.size.height), edge, size);

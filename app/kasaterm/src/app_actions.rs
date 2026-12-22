@@ -101,6 +101,7 @@ pub(crate) const ACTIONS: &[Action] = &[
     native("pane.actual", "칸 글자 원래 크기", Group::View, "alt+cmd+0", ""),
     native("renderer.refresh", "화면 새로고침", Group::View, "shift+cmd+r", "ctrl+shift+r"),
     act(QUICK, "빠른 터미널", Group::App, ""),
+    act(SUMMON, "앱 보이기·숨기기", Group::App, ""),
     native("settings.toggle", "설정", Group::App, "cmd+,", "ctrl+shift+,"),
     act("settings.themes", "테마 고르기", Group::App, ""),
     act("settings.shortcuts", "단축키", Group::App, ""),
@@ -112,6 +113,8 @@ pub(crate) const ACTIONS: &[Action] = &[
 
 /// 이 동작의 키는 다른 앱을 쓰는 동안에도 듣는다(맥, `macos_ui::hotkey`).
 pub(crate) const QUICK: &str = "quick.toggle";
+/// 뒤에 있으면 앞으로 부르고, 앞에 있으면 숨긴다. 이것도 어디서나 듣는다.
+pub(crate) const SUMMON: &str = "app.toggle";
 
 /// `None` 이면 사람이 키를 뗐다.
 static CUSTOM: RwLock<BTreeMap<String, Option<Chord>>> = RwLock::new(BTreeMap::new());
@@ -236,8 +239,13 @@ impl App {
 
     pub(crate) fn hold_global_key(&mut self) {
         #[cfg(target_os = "macos")]
-        if !self.lite && !self.viewer_only && !crate::macos_ui::hotkey::hold(chord(QUICK)) {
-            self.set_toast("그 키는 다른 앱이 쓰고 있어 카사텀 안에서만 들어요".into());
+        if !self.lite && !self.viewer_only {
+            // 하나가 막혀도 나머지는 건다.
+            let held = crate::macos_ui::hotkey::ACTIONS.iter().enumerate()
+                .filter(|(slot, id)| !crate::macos_ui::hotkey::hold(*slot, chord(id))).count();
+            if held > 0 {
+                self.set_toast("그 키는 다른 앱이 쓰고 있어 카사텀 안에서만 들어요".into());
+            }
         }
     }
 
@@ -354,6 +362,8 @@ impl App {
             "settings.shortcuts" => { self.open_settings_window(event_loop, Some(SettingsCat::Shortcuts), None); }
             "memory.open" => self.open_memory_workspace(event_loop),
             QUICK => self.toggle_quick_terminal(event_loop),
+            SUMMON if self.in_front() => self.hide_main_window(),
+            SUMMON => self.show_main_window(),
             "update.check" => {
                 crate::update_card::set_asked();
                 self.check_for_updates_now();

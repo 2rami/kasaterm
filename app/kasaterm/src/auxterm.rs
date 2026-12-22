@@ -14,6 +14,7 @@ use super::*;
 
 mod floating;
 mod quick;
+mod select;
 pub(crate) use quick::frame_in as quick_frame;
 pub(crate) use floating::paint_capsules;
 
@@ -55,6 +56,8 @@ pub(crate) struct AuxTerminal {
     cursor_px: (f32, f32),
     focused: bool,
     preedit: String,
+    /// 고른 글자(`select.rs`).
+    picking: select::Picking,
     view_shift: Option<crate::PaneViewShift>,
     last_title: String,
     /// 이 창의 글꼴 크기(논리 px). Cmd+=/- 로 창마다 따로 움직인다.
@@ -483,6 +486,7 @@ impl App {
             cursor_px: (0.0, 0.0),
             focused: wants_focus,
             preedit: String::new(),
+            picking: Default::default(),
             view_shift: None,
             last_title: title,
             font_size: FONT_SIZE,
@@ -680,6 +684,7 @@ impl App {
         let anim_ms = self.version_anim_start.elapsed().as_millis() as u64;
         let cursor_thickness = self.cursor_thickness;
         let rounded = self.terminal_prefs.cursor_rounded;
+        let selection_style = self.terminal_prefs.selection_style();
         let floating = self.aux.terminals.get(idx).is_some_and(|t| t.floating);
         let label = match &student {
             _ if floating => self.floating_label(&pane_id),
@@ -816,8 +821,9 @@ impl App {
                     links: Vec::new(),
                     default_fg: crate::cells::default_fg(),
                     source: None,
-                    selection: None,
+                    selection: t.picking.shown.map(|shown| (shown, selection_style)),
                 };
+                t.picking.rows = c.rows.clone();
                 let shown_images = crate::card_eye::visible_images(&c.inline_slots);
                 let images_only: Vec<_> = shown_images.iter().filter(|s| !s.key.starts_with("media:")).cloned().collect();
                 t.inline_images.prepare(&mut t.gpu, &images_only);
@@ -1044,9 +1050,10 @@ impl App {
                 self.aux_terminal_resize_pty(idx);
             }
             WindowEvent::Focused(f) => {
+                let glass = self.terminal_glass(self.aux.terminals.get(idx).is_some_and(|t| t.quick));
                 if let Some(t) = self.aux.terminals.get_mut(idx) {
                     t.focused = f;
-                    t.apply_glass(self.window_glass, f);
+                    t.apply_glass(glass, f);
                     t.redraw();
                 }
                 // 떠 있는 칸은 본창의 한 칸이다 — 그 칸을 눌러도 본창이 꺼진 창처럼 흐려지지 않는다.
@@ -1071,6 +1078,7 @@ impl App {
                         t.redraw();
                     }
                 }
+                self.aux_pick_move(idx);
             }
             WindowEvent::CursorLeft { .. } => {
                 if let Some(t) = self.aux.terminals.get_mut(idx) {
@@ -1084,11 +1092,15 @@ impl App {
                 button: MouseButton::Left,
                 ..
             } => {
-                if !self.aux_tab_click(idx) && !self.aux_header_click(idx) {
+                if !self.aux_tab_click(idx) && !self.aux_header_click(idx) && !self.aux_pick_start(idx) {
                     self.drag_floating_header(idx);
                 }
             }
-            WindowEvent::MouseWheel { delta, .. } => self.aux_terminal_wheel(idx, delta),
+            WindowEvent::MouseInput { state: ElementState::Released, button: MouseButton::Left, .. } => self.aux_pick_end(idx),
+            WindowEvent::MouseWheel { delta, .. } => {
+                self.aux_unpick(idx);
+                self.aux_terminal_wheel(idx, delta);
+            }
             WindowEvent::KeyboardInput { event, .. } => self.aux_terminal_key(idx, &event),
             WindowEvent::Ime(ime) => self.aux_terminal_ime(idx, ime),
             WindowEvent::RedrawRequested => {
@@ -1283,6 +1295,24 @@ impl App {
         }
         // 셸이 아닌 탭은 키를 받지 않는다 — 화면에 없는 첫 탭 셸로 새지 않게.
         let Some(tab_pid) = self.aux_active_term_pid(&pane_id) else { return };
+        if self.host_mod() {
+            match event.physical_key {
+                PhysicalKey::Code(KeyCode::KeyC) => {
+                    self.aux_copy(idx);
+                    return;
+                }
+                PhysicalKey::Code(KeyCode::KeyV) => {
+                    self.aux_term_flush_hangul(idx, &tab_pid);
+                    self.aux_unpick(idx);
+                    self.paste_clipboard_into(Some(tab_pid));
+                    return;
+                }
+                // 단축키로 친 글자가 셸에 박히지 않게.
+                _ if matches!(event.logical_key, Key::Character(_)) => return,
+                _ => {}
+            }
+        }
+        self.aux_unpick(idx);
         self.mirror_view_scroll.remove(&tab_pid);
         // **탭 pid** 로 겨눈다. outer 를 넣으면 조합 중 글자가 첫 탭으로 샌다.
         self.ime_retarget(crate::ImeFocus::Pane(tab_pid.clone()));

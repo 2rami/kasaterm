@@ -3907,7 +3907,7 @@ fn paint_motion(g: &mut gpu::GpuRenderer, s: &Snapshot, hits: &mut Vec<Hit>, x: 
 
 /// 어디서나 듣는 키는 맥에만 있어 여기서는 자리와 크기만 고른다(여닫기는 「단축키」의 「빠른 터미널」).
 fn paint_quick_terminal(g: &mut gpu::GpuRenderer, s: &Snapshot, hits: &mut Vec<Hit>, x: f32, y: &mut f32, w: f32) {
-    use crate::pane_options::{Change, QuickEdge};
+    use crate::pane_options::{Change, QuickEdge, QuickScreen};
     let p = s.pane_options;
     let change = SettingsAction::PaneOption;
     let sizes = [30, 45, 60, 80, 100].map(|n| (format!("{n}%"), n));
@@ -3915,10 +3915,15 @@ fn paint_quick_terminal(g: &mut gpu::GpuRenderer, s: &Snapshot, hits: &mut Vec<H
     *y += 54.0;
     choice_row(g, s, hits, x, y, w, "붙일 곳",
         &QuickEdge::CHOICES.map(|(item, _, label)| (label, item == p.quick_edge, change(Change::QuickEdge(item)))));
+    choice_row(g, s, hits, x, y, w, "띄울 화면",
+        &QuickScreen::CHOICES.map(|(item, _, label)| (label, item == p.quick_screen, change(Change::QuickScreen(item)))));
     choice_row(g, s, hits, x, y, w, "너비",
         &sizes.clone().map(|(label, n)| (label, n == p.quick_width, change(Change::QuickWidth(n)))));
     choice_row(g, s, hits, x, y, w, "높이",
         &sizes.map(|(label, n)| (label, n == p.quick_height, change(Change::QuickHeight(n)))));
+    let clear = if p.quick_transparency == 0 { "창 설정대로".to_string() } else { format!("{}%", p.quick_transparency) };
+    ordered_stepper_row(g, s, hits, x, y, w, "이 창만의 투명도", &clear, p.quick_transparency,
+        (0..=100).step_by(10).map(|n| (n, change(Change::QuickTransparency(n)))));
     toggle_row(g, s, hits, x, y, w, "다른 창을 누르면 숨기기", p.quick_hide_on_blur, change(Change::QuickHideOnBlur(!p.quick_hide_on_blur)));
     *y += 12.0;
 }

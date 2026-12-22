@@ -118,6 +118,7 @@ impl App {
         for terminal in &mut self.aux.terminals {
             terminal.apply_glass(glass, terminal.window.has_focus());
         }
+        self.refresh_quick_glass();
     }
 
     pub(crate) fn refresh_main_glass(&mut self, focused: bool) {

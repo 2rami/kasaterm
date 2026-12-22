@@ -146,6 +146,18 @@ impl QuickEdge {
     ];
 }
 
+/// 빠른 터미널을 띄울 화면.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum QuickScreen { Pointer, Window, MenuBar }
+
+impl QuickScreen {
+    pub(crate) const CHOICES: [(Self, &'static str, &'static str); 3] = [
+        (Self::Pointer, "pointer", "마우스가 있는 화면"),
+        (Self::Window, "window", "쓰던 창이 있는 화면"),
+        (Self::MenuBar, "menu_bar", "메뉴 막대가 있는 화면"),
+    ];
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct PaneOptions {
     pub padding_x: u8,
@@ -177,6 +189,9 @@ pub(crate) struct PaneOptions {
     /// 활동 보기에 쉬는 에이전트 칸도 넣는다.
     pub activity_idle: bool,
     pub quick_edge: QuickEdge,
+    pub quick_screen: QuickScreen,
+    /// 빠른 터미널만의 바탕 투명도(%). 0 이면 창 투명도를 따른다.
+    pub quick_transparency: u8,
     /// 화면에서 차지하는 몫(%).
     pub quick_width: u8,
     pub quick_height: u8,
@@ -221,6 +236,8 @@ impl PaneOptions {
             activity_by_room: settings["activity_group"] == "room",
             activity_idle: toggle("activity_idle", false),
             quick_edge: read_choice(settings, "quick_terminal_edge", &QuickEdge::CHOICES),
+            quick_screen: read_choice(settings, "quick_terminal_screen", &QuickScreen::CHOICES),
+            quick_transparency: number("quick_terminal_transparency", 0, 100) as u8,
             quick_width: number("quick_terminal_width", 100, 100).max(20) as u8,
             quick_height: number("quick_terminal_height", 45, 100).max(20) as u8,
             quick_hide_on_blur: toggle("quick_terminal_hide_on_blur", true),
@@ -269,6 +286,8 @@ pub(crate) enum Change {
     ActivityByRoom(bool),
     ActivityIdle(bool),
     QuickEdge(QuickEdge),
+    QuickScreen(QuickScreen),
+    QuickTransparency(u8),
     QuickWidth(u8),
     QuickHeight(u8),
     QuickHideOnBlur(bool),
@@ -315,6 +334,8 @@ impl App {
             PinchZoom(on) => ("pinch_zoom", json!(on)),
             ActivityByRoom(on) => ("activity_group", json!(if on { "room" } else { "priority" })),
             ActivityIdle(on) => ("activity_idle", json!(on)),
+            QuickScreen(screen) => ("quick_terminal_screen", json!(choice_id(screen, &self::QuickScreen::CHOICES))),
+            QuickTransparency(percent) => ("quick_terminal_transparency", json!(percent)),
             QuickEdge(edge) => ("quick_terminal_edge", json!(choice_id(edge, &self::QuickEdge::CHOICES))),
             QuickWidth(percent) => ("quick_terminal_width", json!(percent)),
             QuickHeight(percent) => ("quick_terminal_height", json!(percent)),
@@ -343,6 +364,7 @@ impl App {
             self.resize_backend(cols, rows);
             self.update_aux_terminal_padding();
         }
+        self.refresh_quick_glass();
         self.repaint_all();
     }
 

@@ -2299,7 +2299,11 @@ impl App {
         if self.onboarding_takes_keys() && self.with_onboarding_panel(Self::native_settings_paste_clipboard) == Some(true) { return; }
         if self.side_column_covers_workspace() { return; }
         if self.screen_paste() { return; }
-        let surface = self.target_surface();
+        self.paste_clipboard_into(self.target_surface());
+    }
+
+    /// 클립보드를 이 터미널에 붙인다 — 떠 있는 칸처럼 본창의 초점과 다른 칸에도.
+    pub(crate) fn paste_clipboard_into(&mut self, surface: Option<String>) {
         if self.paste_remote_files(surface.as_deref()) { return; }
         if let Some(clipboard) = crate::shell_edit::verification_clipboard() {
             self.paste_terminal_text(surface.as_deref(), &clipboard.load());

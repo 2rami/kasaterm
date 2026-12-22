@@ -3,7 +3,7 @@
 use super::*;
 use super::appkit_rows::{stepper, switch};
 use crate::macos_ui::settings::{Choice, Control, Group, Page, Ramp, Row};
-use crate::pane_options::{Change, FocusColor, Header, LastTab, PaneOptions, QuickEdge, Spot, Swipe};
+use crate::pane_options::{Change, FocusColor, Header, LastTab, PaneOptions, QuickEdge, QuickScreen, Spot, Swipe};
 use crate::pane_fill::Fill;
 
 pub(super) fn appkit_page(s: &Snapshot) -> Page {
@@ -85,10 +85,18 @@ pub(super) fn appkit_page(s: &Snapshot) -> Page {
         .row(Row::new("붙일 곳", "", Some(Control::Popup(
             QuickEdge::CHOICES.map(|(item, _, label)| Choice::new(label, item == p.quick_edge, change(Change::QuickEdge(item)))).to_vec(),
         ))))
+        .row(Row::new("띄울 화면", "", Some(Control::Popup(
+            QuickScreen::CHOICES.map(|(item, _, label)| Choice::new(label, item == p.quick_screen, change(Change::QuickScreen(item)))).to_vec(),
+        ))))
         .row(stepper("너비", p.quick_width, (20..=100).step_by(10), |n| format!("{n}%"), |n| change(Change::QuickWidth(n))))
         .row(stepper("높이", p.quick_height, (20..=100).step_by(5), |n| format!("{n}%"), |n| change(Change::QuickHeight(n))))
+        .row(stepper("이 창만의 투명도", p.quick_transparency, (0..=100).step_by(10), |n| if n == 0 { "창 설정대로".into() } else { format!("{n}%") },
+            |n| change(Change::QuickTransparency(n))))
         .row(switch("다른 창을 누르면 숨기기", p.quick_hide_on_blur, change(Change::QuickHideOnBlur(!p.quick_hide_on_blur))))
         .row(switch("화면 공유에서 숨기기", p.quick_private, change(Change::QuickPrivate(!p.quick_private))));
+    let summon_key = crate::app_actions::chord(crate::app_actions::SUMMON).map(|chord| chord.label(true)).unwrap_or_default();
+    let quick = quick.row(Row::new("카사텀을 부르는 키", "어디서나 앱을 앞으로 부르고, 앞에 있으면 숨겨요",
+        Some(Control::Key { id: crate::app_actions::SUMMON, shown: summon_key })));
     let popup = |choices: Vec<Choice>| Some(Control::Popup(choices));
     let motion = Group::new(Some("움직임과 트랙패드"))
         .row(Row::new("움직임", "칸과 사이드바가 자리를 옮기는 빠르기예요", Some(Control::Segmented(

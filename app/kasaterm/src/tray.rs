@@ -258,6 +258,10 @@ impl App {
             self.quit_app(event_loop);
             return;
         }
+        self.hide_main_window();
+    }
+
+    pub(crate) fn hide_main_window(&mut self) {
         #[cfg(target_os = "macos")]
         if let Some(mtm) = objc2::MainThreadMarker::new() {
             objc2_app_kit::NSApplication::sharedApplication(mtm).hide(None);
@@ -266,6 +270,15 @@ impl App {
         if let Some(w) = self.window.as_ref() {
             w.set_visible(false);
         }
+    }
+
+    /// 이 앱이 앞에 있나 — 설정·떠 있는 창이 초점을 쥐었어도 앞이다.
+    pub(crate) fn in_front(&self) -> bool {
+        #[cfg(target_os = "macos")]
+        if let Some(mtm) = objc2::MainThreadMarker::new() {
+            return objc2_app_kit::NSApplication::sharedApplication(mtm).isActive();
+        }
+        self.window_focused
     }
 
     /// 트레이 「카사텀 열기」·트레이 누름·알림 누름 — 숨긴 창을 다시 앞으로.

@@ -58,17 +58,34 @@ impl App {
         let options = self.pane_options;
         let Some(t) = self.aux.terminals.get_mut(idx) else { return };
         #[cfg(target_os = "macos")]
-        crate::macos_ui::quick_window::show(&t.window, options.quick_edge, (options.quick_width, options.quick_height), options.quick_private);
+        crate::macos_ui::quick_window::show(&t.window, options.quick_screen, options.quick_edge, (options.quick_width, options.quick_height), options.quick_private);
         #[cfg(not(target_os = "macos"))]
         {
-            place(&t.window, options.quick_edge, (options.quick_width, options.quick_height));
+            place(&t.window, screen_for(&t.window, self.window.as_deref(), options.quick_screen), options.quick_edge, (options.quick_width, options.quick_height));
             t.window.set_window_level(winit::window::WindowLevel::AlwaysOnTop);
             t.window.set_visible(true);
             t.window.focus_window();
         }
         t.shown = true;
         t.redraw();
+        self.refresh_quick_glass();
         self.aux_terminal_resize_pty(idx);
+    }
+
+    /// 이 창이 쓸 유리 — 빠른 터미널에 제 투명도를 정했으면 그것이 창 투명도를 이긴다.
+    pub(crate) fn terminal_glass(&self, quick: bool) -> crate::window_glass::WindowGlass {
+        let own = self.pane_options.quick_transparency;
+        if !quick || own == 0 {
+            return self.window_glass;
+        }
+        crate::window_glass::WindowGlass { transparency: own, opaque_inactive: false, ..self.window_glass }
+    }
+
+    pub(crate) fn refresh_quick_glass(&mut self) {
+        let glass = self.terminal_glass(true);
+        if let Some(t) = self.quick_index().and_then(|idx| self.aux.terminals.get_mut(idx)) {
+            t.apply_glass(glass, t.focused);
+        }
     }
 
     /// `back` 면 열기 전에 쓰던 앱으로 돌아간다. 다른 창을 눌러 초점을 잃은 때는 그 창이 이미 앞이다.
@@ -120,9 +137,20 @@ pub(crate) fn frame_in(area: (f64, f64, f64, f64), edge: QuickEdge, (width, heig
     (x.round(), y.round(), w.round(), h.round())
 }
 
+/// winit 은 마우스가 어느 화면에 있는지 모른다 — 여기서 「마우스가 있는 화면」은 지난번 연 화면이다.
 #[cfg(not(target_os = "macos"))]
-fn place(window: &Window, edge: QuickEdge, size: (u8, u8)) {
-    let Some(monitor) = window.current_monitor().or_else(|| window.primary_monitor()) else { return };
+fn screen_for(quick: &Window, main: Option<&Window>, on: crate::pane_options::QuickScreen) -> Option<winit::monitor::MonitorHandle> {
+    use crate::pane_options::QuickScreen;
+    match on {
+        QuickScreen::Pointer => quick.current_monitor(),
+        QuickScreen::Window => main.and_then(Window::current_monitor),
+        QuickScreen::MenuBar => None,
+    }.or_else(|| quick.primary_monitor())
+}
+
+#[cfg(not(target_os = "macos"))]
+fn place(window: &Window, monitor: Option<winit::monitor::MonitorHandle>, edge: QuickEdge, size: (u8, u8)) {
+    let Some(monitor) = monitor else { return };
     let (at, area) = (monitor.position(), monitor.size());
     let (x, y, w, h) = frame_in((f64::from(at.x), f64::from(at.y), f64::from(area.width), f64::from(area.height)), edge, size);
     let _ = window.request_inner_size(winit::dpi::PhysicalSize::new(w as u32, h as u32));

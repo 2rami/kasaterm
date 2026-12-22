@@ -65,7 +65,11 @@ impl App {
             bus::Owner::Menu => self.native_menu_event(event, event_loop),
             bus::Owner::Update => self.mac_update_event(event),
             bus::Owner::Hover => self.mac_hover_event(event),
-            bus::Owner::HotKey => self.toggle_quick_terminal(event_loop),
+            bus::Owner::HotKey => {
+                if let Some(id) = hotkey::ACTIONS.get(event.tag as usize) {
+                    self.run_app_action(event_loop, id);
+                }
+            }
             bus::Owner::Settings => self.mac_settings_event(event),
             bus::Owner::Popover => self.mac_popover_event(event, event_loop),
             bus::Owner::Confirm => self.mac_confirm_event(event, event_loop),
