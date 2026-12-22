@@ -7463,8 +7463,15 @@ fn toggle_row_hint(
     let text_h=labels.len() as f32*20.0+hints.len() as f32*18.0;
     let height=(text_h+20.0).max(ROW_H);
     let rect=(x,*y,w,height);let ty=*y+(height-text_h)/2.0;
-    for(i,(line,_))in labels.iter().enumerate(){draw_text(g,x+inset,ty+i as f32*20.0,line,13.0,theme::text(),false);}
-    for(i,(line,_))in hints.iter().enumerate(){draw_text(g,x+inset,ty+labels.len() as f32*20.0+i as f32*18.0,line,11.0,theme::text_dim(),false);}
+    // 줄 칸(20·18)이 글자보다 높다 — 윗변에 붙이면 같은 줄의 스위치보다 글자가 위로 뜬다.
+    let mut line_y = ty;
+    for (lines, size, step, color) in [(&labels, 13.0, 20.0, theme::text()), (&hints, 11.0, 18.0, theme::text_dim())] {
+        for (line, _) in lines {
+            let (_, top) = g.chrome_text_metrics(line, size, false).centered_origin((x, line_y, text_w, step), g.scale());
+            draw_text(g, x + inset, top, line, size, color, false);
+            line_y += step;
+        }
+    }
     if !card_row(rect) {
         g.rect(x+inset,*y+height-1.0,(w-inset*2.0).max(0.0),1.0,theme::with_alpha(theme::border(),45));
     }

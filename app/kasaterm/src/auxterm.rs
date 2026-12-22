@@ -410,7 +410,8 @@ impl App {
             attrs = Self::floating_attributes(attrs);
         }
         if quick {
-            attrs = attrs.with_visible(false);
+            // 맥은 `floating_attributes` 가 제목 띠를 걷는다. 다른 OS 는 틀이 남으면 그만큼 화면 밖으로 넘친다.
+            attrs = attrs.with_visible(false).with_decorations(cfg!(target_os = "macos"));
         }
         match &frame {
             Some(f) => {

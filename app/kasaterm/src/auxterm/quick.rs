@@ -142,10 +142,33 @@ pub(crate) fn frame_in(area: (f64, f64, f64, f64), edge: QuickEdge, (width, heig
 fn screen_for(quick: &Window, main: Option<&Window>, on: crate::pane_options::QuickScreen) -> Option<winit::monitor::MonitorHandle> {
     use crate::pane_options::QuickScreen;
     match on {
-        QuickScreen::Pointer => quick.current_monitor(),
+        QuickScreen::Pointer => pointer_monitor(quick),
         QuickScreen::Window => main.and_then(Window::current_monitor),
         QuickScreen::MenuBar => None,
     }.or_else(|| quick.primary_monitor())
+}
+
+/// 숨은 창의 `current_monitor` 는 지난번에 닫은 화면이라 마우스를 따라오지 않는다.
+#[cfg(windows)]
+fn pointer_monitor(quick: &Window) -> Option<winit::monitor::MonitorHandle> {
+    use windows_sys::Win32::{Foundation::POINT, UI::WindowsAndMessaging::GetCursorPos};
+    let mut at = POINT { x: 0, y: 0 };
+    if unsafe { GetCursorPos(&mut at) } == 0 { return quick.current_monitor(); }
+    quick.available_monitors()
+        .find(|m| holds((m.position().x, m.position().y), (m.size().width, m.size().height), (at.x, at.y)))
+        .or_else(|| quick.current_monitor())
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
+fn pointer_monitor(quick: &Window) -> Option<winit::monitor::MonitorHandle> {
+    quick.current_monitor()
+}
+
+/// 화면의 오른쪽·아래 끝은 옆 화면의 첫 칸이다.
+#[cfg(any(windows, test))]
+fn holds(at: (i32, i32), size: (u32, u32), point: (i32, i32)) -> bool {
+    let within = |start: i32, len: u32, p: i32| p >= start && i64::from(p) < i64::from(start) + i64::from(len);
+    within(at.0, size.0, point.0) && within(at.1, size.1, point.1)
 }
 
 #[cfg(not(target_os = "macos"))]
@@ -160,6 +183,14 @@ fn place(window: &Window, monitor: Option<winit::monitor::MonitorHandle>, edge: 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_point_belongs_to_one_screen_even_left_of_the_main_one() {
+        let (left, main) = (((-1920, 200), (1920, 1080)), ((0, 0), (3840, 1600)));
+        for (point, on_left, on_main) in [((-1, 300), true, false), ((0, 300), false, true), ((-1920, 200), true, false), ((3840, 10), false, false), ((-5, 100), false, false)] {
+            assert_eq!((holds(left.0, left.1, point), holds(main.0, main.1, point)), (on_left, on_main), "{point:?}");
+        }
+    }
 
     #[test]
     fn the_window_hugs_its_edge_and_never_leaves_the_screen() {
