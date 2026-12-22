@@ -189,6 +189,9 @@ impl WeatherState {
     }
 }
 
+/// 바닥에서 튄 물이 칸 아랫변을 넘어 올라오는 높이(논리 px).
+const FOOT: f32 = 8.0;
+
 /// 칸 하나를 두른 틈까지의 범위. 맨 윗줄 칸이면 위로는 창 끝까지다.
 fn backdrop_of([x, y, w, h]: [f32; 4]) -> [f32; 4] {
     const GAP: f32 = crate::theme::PANE_CARD_GAP;
@@ -196,17 +199,29 @@ fn backdrop_of([x, y, w, h]: [f32; 4]) -> [f32; 4] {
     [x - GAP, top, w + 2.0 * GAP, y + h + GAP - top]
 }
 
-/// 빗방울이 튀는 자리들 — 칸 윤곽에서 위를 보는 변이다. 지금 탭 머리의 윗변과, 머리줄에서 그 탭 양옆의 밑선. 본문과
-/// 지금 탭 제목 위로는 아무것도 지나지 않는다. 머리 위로는 칸 사이 틈만큼만 떨어진다.
+/// 옆 테두리를 타고 흐르는 물의 시작 — `[칸 윗변, 왼쪽 선의 시작, −오른쪽 선의 시작, 0]`. 머리줄에서 테두리는 지금 탭만 감싸므로,
+/// 탭이 칸 끝에 붙은 쪽은 윗모서리부터, 아닌 쪽은 머리줄 밑선부터다. 셋째 값이 음수라 글 보호 자리(폭이 양수)로 읽히지 않는다.
+fn outline_starts([cx, cy, cw, _]: [f32; 4], [hx, hy, hw, hh]: [f32; 4]) -> [f32; 4] {
+    let neck = hy + hh - cy;
+    let left = if hx - cx < 1.5 { 0.0 } else { neck };
+    let right = if cx + cw - (hx + hw) < 1.5 { 0.0 } else { neck };
+    [cy, left, -right.max(0.001), 0.0]
+}
+
+/// 빗방울이 튀는 자리들 — 칸 윤곽에서 위를 보는 변(지금 탭 머리의 윗변, 머리줄에서 그 탭 양옆의 밑선)과 칸 아래 틈의 바닥.
+/// 지금 탭 제목 위로는 아무것도 지나지 않는다. 머리 위로는 칸 사이 틈만큼만 떨어지고, 바닥에서 튄 물은 칸 아랫변
+/// [`FOOT`] 안에서 그친다 — 본문 마지막 줄을 덮지 않는다.
 fn rain_floors(card: [f32; 4], head: [f32; 4]) -> Vec<[f32; 4]> {
     const SKY: f32 = 8.0;
     const MIN_W: f32 = 24.0;
-    let ([cx, _, cw, _], [hx, hy, hw, hh]) = (card, head);
+    const GAP: f32 = crate::theme::PANE_CARD_GAP;
+    let ([cx, cy, cw, ch], [hx, hy, hw, hh]) = (card, head);
     let (left, right) = (cx + 4.0, cx + cw - 4.0);
     [
         [hx + 8.0, hy - SKY, hw - 16.0, SKY],
         [hx + hw + 2.0, hy + 1.0, right - hx - hw - 2.0, hh - 2.0],
         [left, hy + 1.0, hx - 2.0 - left, hh - 2.0],
+        [cx - GAP, cy + ch - FOOT, cw + 2.0 * GAP, FOOT + GAP],
     ]
     .into_iter()
     .filter(|r| r[2] >= MIN_W)
@@ -367,7 +382,8 @@ impl App {
                 if raining {
                     let key = key_of(&format!("backdrop:{id}"));
                     self.weather.indicators.insert(key, Indicator { edges: 0, ..rule });
-                    places.push(Place { key, kind: PlaceKind::Backdrop, rect: backdrop_of(card), amount, focused, guard: None });
+                    places.push(Place { key, kind: PlaceKind::Backdrop, rect: backdrop_of(card), amount, focused,
+                        guard: Some(outline_starts(card, [*x, *y, *w, *h])) });
                 }
                 // 진행 막대는 탭 머리가 아니라 칸 둘레를 돈다.
                 if rule.edges != 0 {
@@ -524,6 +540,9 @@ impl WeatherState {
                     PlaceKind::Screen => -3.0,
                     _ => 0.0,
                 };
+                if place.kind == PlaceKind::Backdrop {
+                    regions.b[i][0] = crate::theme::radius_md();
+                }
                 if place.kind == PlaceKind::Screen {
                     regions.b[i][2] = crate::theme::radius_md();
                 }
@@ -773,7 +792,7 @@ mod tests {
 
 #[cfg(test)]
 mod floor_tests {
-    use super::{backdrop_of, rain_floors};
+    use super::{FOOT, backdrop_of, outline_starts, rain_floors};
 
     #[test]
     fn the_backdrop_stays_around_its_own_pane() {
@@ -783,19 +802,31 @@ mod floor_tests {
     }
 
     #[test]
+    fn water_starts_where_the_outline_does() {
+        let card = [100.0, 50.0, 600.0, 400.0];
+        assert_eq!(outline_starts(card, [101.0, 51.0, 120.0, 36.0])[..3], [50.0, 0.0, -37.0], "맨 앞 탭은 왼쪽 윗모서리부터");
+        assert_eq!(outline_starts(card, [260.0, 51.0, 120.0, 36.0])[..3], [50.0, 37.0, -37.0], "가운데 탭은 양옆 다 머리줄 밑부터");
+        let full = outline_starts(card, [101.0, 51.0, 598.0, 36.0]);
+        assert!(full[1] == 0.0 && full[2] < 0.0 && full[2] > -0.01, "{full:?}");
+    }
+
+    #[test]
     fn drops_never_cross_the_body_or_the_active_title() {
         let card = [100.0, 50.0, 600.0, 400.0];
         for hx in [100.0, 260.0] {
             let head = [hx, 51.0, 120.0, 36.0];
             let floors = rain_floors(card, head);
-            assert_eq!(floors.len(), if hx == 100.0 { 2 } else { 3 });
-            for [x, y, w, h] in floors {
+            assert_eq!(floors.len(), if hx == 100.0 { 3 } else { 4 });
+            let (ground, eaves) = floors.split_last().unwrap();
+            assert_eq!(ground[1], card[1] + card[3] - FOOT, "바닥에서 튄 물이 본문까지 올라왔다");
+            assert_eq!(ground[1] + ground[3], card[1] + card[3] + crate::theme::PANE_CARD_GAP);
+            for &[x, y, w, h] in eaves {
                 assert!(y + h <= head[1] + head[3], "본문으로 내려왔다");
                 assert!(x >= card[0] && x + w <= card[0] + card[2], "칸 밖으로 나갔다");
                 let over_title = x < head[0] + head[2] && x + w > head[0];
                 assert!(!over_title || y + h <= head[1], "지금 탭 제목 위로 지난다");
             }
         }
-        assert_eq!(rain_floors(card, [100.0, 51.0, 600.0, 36.0]).len(), 1, "탭이 줄을 다 채우면 머리 위만 남는다");
+        assert_eq!(rain_floors(card, [100.0, 51.0, 600.0, 36.0]).len(), 2, "탭이 줄을 다 채우면 머리 위와 바닥만 남는다");
     }
 }

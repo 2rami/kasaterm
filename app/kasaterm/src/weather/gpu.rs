@@ -109,13 +109,17 @@ fn make_tex(device: &wgpu::Device, w: u32, h: u32, format: wgpu::TextureFormat, 
     Tex { tex, view }
 }
 
-fn shader(device: &wgpu::Device, src: &str, label: &str, regions: bool) -> wgpu::ShaderModule {
-    let full = format!(
+fn full_source(src: &str, regions: bool) -> String {
+    format!(
         "{}\n{}\n{}",
         include_str!("shaders/common.wgsl"),
         if regions { include_str!("shaders/regions.wgsl") } else { "" },
         src
-    );
+    )
+}
+
+fn shader(device: &wgpu::Device, src: &str, label: &str, regions: bool) -> wgpu::ShaderModule {
+    let full = full_source(src, regions);
     device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some(label), source: wgpu::ShaderSource::Wgsl(full.into()) })
 }
 
@@ -595,5 +599,20 @@ impl WeatherGpu {
                 all[(all.len() * 95 / 100).min(all.len() - 1)]
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod shader_tests {
+    use wgpu::naga;
+
+    /// 셰이더는 앱이 날씨를 켜는 순간에야 읽힌다 — 틀리면 그때 앱이 죽는다.
+    #[test]
+    fn the_shower_shader_is_valid() {
+        let source = super::full_source(include_str!("shaders/showers.wgsl"), true);
+        let module = naga::front::wgsl::parse_str(&source).unwrap_or_else(|e| panic!("{}", e.emit_to_string(&source)));
+        naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::all())
+            .validate(&module)
+            .unwrap_or_else(|e| panic!("{e:?}"));
     }
 }
