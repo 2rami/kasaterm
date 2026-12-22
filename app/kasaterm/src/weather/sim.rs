@@ -29,16 +29,16 @@ pub(crate) fn inside(p: V2, r: [f32; 4]) -> bool {
     p[0] >= r[0] && p[1] >= r[1] && p[0] < r[0] + r[2] && p[1] < r[1] + r[3]
 }
 
-struct Rng(u64);
+pub(super) struct Rng(pub(super) u64);
 
 impl Rng {
-    fn f(&mut self) -> f32 {
+    pub(super) fn f(&mut self) -> f32 {
         self.0 ^= self.0 << 13;
         self.0 ^= self.0 >> 7;
         self.0 ^= self.0 << 17;
         (self.0 >> 40) as f32 / (1u64 << 24) as f32
     }
-    fn range(&mut self, lo: f32, hi: f32) -> f32 {
+    pub(super) fn range(&mut self, lo: f32, hi: f32) -> f32 {
         lo + (hi - lo) * self.f()
     }
 }
@@ -61,10 +61,8 @@ pub(crate) enum PlaceKind {
     Bar,
     /// 빗방울이 떨어져 튀는 자리. 아랫변이 바닥이고 높이가 떨어지는 거리다.
     Floor,
-    /// 칸 뒤로 보이는 방 바탕. 칸이 가리지 않는 틈에만 비가 지나간다.
+    /// 맨 윗줄 칸 위로 보이는 방 바탕. 비가 칸 윗변에 닿기까지 지나간다.
     Backdrop,
-    /// 바탕의 비를 가리는 칸. 그리는 것은 없다.
-    Screen,
 }
 
 /// 이번 프레임에 앱이 알려 주는 한 자리.

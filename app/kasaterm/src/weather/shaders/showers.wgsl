@@ -396,68 +396,6 @@ fn splash(p: vec2f, width: f32, sky: f32, t: f32, amount: f32, wind: f32, seed: 
     return min(vec2f(drop, light), vec2f(1.0));
 }
 
-// 칸 사이 틈(논리 px) — `theme::PANE_CARD_GAP`.
-const GAP: f32 = 6.0;
-
-// 테두리를 타는 물이 빨라지는 정도(px/s²)와, 떨어지기 전에 맺혀 있는 초.
-const GRAVITY: f32 = 760.0;
-const SWELL: f32 = 0.4;
-
-// 칸 테두리의 양옆을 타고 흘러내리는 물줄기. `p` 는 칸 왼쪽 위에서 잰 자리, `starts` 는 왼·오른 선이 시작하는 높이다 — 머리줄 쪽은
-// 테두리가 지금 탭만 감싸므로 그 아래부터 흐른다. 둥근 모서리에서는 선을 따라 굽어 바닥으로 빠진다.
-fn trickle(p: vec2f, size: vec2f, radius: f32, starts: vec2f, t: f32, amount: f32, seed: f32) -> f32 {
-    let right = p.x > 0.5 * size.x;
-    let side = select(p.x, size.x - p.x, right);
-    let start = select(starts.x, starts.y, right);
-    if (side > radius || p.y < start || p.y > size.y) { return 0.0; }
-    let off = abs(rimDistance(p, size, radius) - 0.75);
-    if (off > 2.6) { return 0.0; }
-    // 바닥 변에 누운 선은 바닥에서 튀는 물의 몫이다.
-    let upright = smoothstep(0.0, radius * 0.35, size.y - p.y);
-    let run = size.y - start;
-    var light = 0.0;
-    for (var k = 0; k < 8; k++) {
-        let id = seed + f32(k) * 13.7 + select(0.0, 101.0, right);
-        let period = SWELL + 2.0 * sqrt(run / GRAVITY) + 0.22 + 0.7 * grain(vec2f(id, 9.0)) / (0.6 + amount);
-        let clock = t / period + grain(vec2f(id, 17.0));
-        let turn = floor(clock);
-        if (grain(vec2f(id, turn)) > 0.45 + 0.55 * amount) { continue; }
-        let birth = 0.55 * run * pow(grain(vec2f(id + 3.0, turn + 3.0)), 1.5);
-        let y = p.y - start - birth;
-        let r = mix(1.0, 1.45, grain(vec2f(id + 11.0, turn + 11.0)));
-        let age = fract(clock) * period - SWELL;
-        if (age < 0.0) {
-            // 떨어지기 전에 그 자리에서 맺혀 부푼다.
-            let grown = r * (1.0 + age / SWELL);
-            light += 1.0 - smoothstep(grown * 0.55, grown + 0.15, length(vec2f(off, y)));
-            continue;
-        }
-        // 중력으로 빨라지다가 한 번 걸려 멈칫하고, 다시 처음부터 빨라진다. 같은 빠르기로 내려가면 물이 아니라 꿀로 보인다.
-        let snag = (run - birth) * mix(0.18, 0.6, grain(vec2f(id + 5.0, turn + 5.0)));
-        let caught = sqrt(2.0 * snag / GRAVITY);
-        let freed = caught + 0.05 + 0.17 * grain(vec2f(id + 7.0, turn + 7.0));
-        let since = select(max(age - freed, 0.0), age, age < caught);
-        let speed = GRAVITY * since;
-        let head = select(snag, 0.0, age < caught) + 0.5 * GRAVITY * since * since;
-        let behind = y - head;
-        light += 1.0 - smoothstep(0.6, 1.15, length(vec2f(off / r, behind / (r * (1.1 + speed * 0.0016)))));
-        if (behind > 0.0 || y < 0.0) { continue; }
-        // 꼬리는 빠를수록 길고 가늘다.
-        light += 0.8 * smoothstep(-clamp(speed * 0.04, 2.0, 26.0), 0.0, behind) * (1.0 - smoothstep(0.35, 0.95, off));
-        // 지나간 자리에 잔방울이 띄엄띄엄 남았다 마른다.
-        let slot = floor(y / 15.0);
-        if (grain(vec2f(id + slot, turn + 31.0)) > 0.62) { continue; }
-        let left = (slot + 0.25 + 0.5 * grain(vec2f(id, turn + 21.0 + slot))) * 15.0;
-        let passed = select(freed + sqrt(2.0 * max(left - snag, 0.0) / GRAVITY), sqrt(2.0 * left / GRAVITY), left < snag);
-        if (age > passed) {
-            let spot = mix(0.6, 1.05, grain(vec2f(id + slot, turn + 41.0)));
-            light += 0.95 * clamp(1.0 - (age - passed) / 0.6, 0.0, 1.0)
-                * (1.0 - smoothstep(spot * 0.5, spot + 0.2, length(vec2f(off, y - left))));
-        }
-    }
-    return min(light, 1.0) * upright;
-}
-
 @fragment
 fn fs_showers(in: VOut) -> @location(0) vec4f {
     let px = in.uv * g.res.xy;
@@ -502,41 +440,20 @@ fn fs_showers(in: VOut) -> @location(0) vec4f {
             col = mix(col, rg.n.yzw, edge_light(local, size, rg.a[owner].z, g.t.x, g.rain.w));
         }
     }
-    // 칸 뒤로 보이는 바탕의 비. 칸이 앞에 있어 틈으로만 보인다. 물안개는 깔지 않는다 — 틈이 6px 라 얼룩으로 읽힌다.
+    // 맨 윗줄 칸 위로 보이는 바탕의 비. 물안개는 깔지 않는다 — 틈이 몇 px 라 얼룩으로 읽힌다.
     if (g.rain.w > 0.0) {
         var open = 0.0;
         var rate = 0.0;
-        var beside = false;
         for (var i = 0; i < i32(rg.n.x); i++) {
             if (rg.b[i].y != -2.0 || !inside(px, rg.rect[i])) { continue; }
             open = max(open, smoothstep(0.28, 1.0, rg.b[i].w));
             rate = max(rate, rainRate(rg.b[i].z, rg.a[i].y));
-            let inner = (px.x - rg.rect[i].x) / g.t.z;
-            // 옆 틈은 비워 둔다. 옆으로는 테두리를 타고 흐른다.
-            beside = beside || inner < GAP || inner > rg.rect[i].z / g.t.z - GAP;
-        }
-        if (beside) { open = 0.0; }
-        if (open > 0.0) {
-            for (var i = 0; i < i32(rg.n.x); i++) {
-                if (rg.b[i].y != -3.0) { continue; }
-                let hidden = rimDistance((px - rg.rect[i].xy) / g.t.z, rg.rect[i].zw / g.t.z, rg.b[i].z) * g.t.z + 0.5;
-                open *= 1.0 - clamp(hidden, 0.0, 1.0);
-            }
         }
         if (open > 0.0) {
             let p = px / g.t.z;
             let rain = falling(p, g.t.x, g.rain.y, rate, 0.05) + falling(p + 5.0, g.t.x, g.rain.y, rate, 0.22)
                 + falling(p, g.t.x, g.rain.y, rate, 0.48) + falling(p + 9.0, g.t.x, g.rain.y, rate, 0.75);
             col = mix(col, ink, min(rain * 1.7, 0.8) * open);
-        }
-        for (var i = 0; i < i32(rg.n.x); i++) {
-            if (rg.b[i].y != -2.0 || !inside(px, rg.rect[i])) { continue; }
-            // 이 자리는 칸을 두른 틈까지라 칸은 그 안쪽이다. `c` 에 칸 윗변과 양옆 선의 시작 높이가 실려 온다.
-            let size = vec2f(rg.rect[i].z / g.t.z - 2.0 * GAP, (rg.rect[i].y + rg.rect[i].w) / g.t.z - GAP - rg.c[i].x / g.t.z);
-            let local = (px - vec2f(rg.rect[i].x, rg.c[i].x)) / g.t.z - vec2f(GAP, 0.0);
-            let starts = vec2f(rg.c[i].y, -rg.c[i].z) / g.t.z;
-            let flow = trickle(local, size, rg.b[i].x, starts, g.t.x, rainRate(rg.b[i].z, rg.a[i].y), rg.a[i].w);
-            col = mix(col, vec3f(0.86, 0.93, 1.0), flow * 0.95 * smoothstep(0.28, 1.0, rg.b[i].w));
         }
         for (var i = 0; i < i32(rg.n.x); i++) {
             let dropAlpha = smoothstep(0.28, 1.0, rg.b[i].w);

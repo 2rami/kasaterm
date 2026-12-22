@@ -228,6 +228,7 @@ fn draw(rp: &mut wgpu::RenderPass, inst: &wgpu::Buffer, pipe: &wgpu::RenderPipel
 
 struct Pipes {
     showers: wgpu::RenderPipeline,
+    rim: wgpu::RenderPipeline,
     rain: wgpu::RenderPipeline,
     scene: wgpu::RenderPipeline,
     copy: wgpu::RenderPipeline,
@@ -271,6 +272,7 @@ struct Sized {
     quarter: Tex,
     eighth: [Tex; 2],
     showers_bg: wgpu::BindGroup,
+    rim_bg: wgpu::BindGroup,
     rain_bg: wgpu::BindGroup,
     scene_bg: wgpu::BindGroup,
     copy_bg: wgpu::BindGroup,
@@ -305,6 +307,7 @@ impl WeatherGpu {
     pub(crate) fn new(device: &wgpu::Device, format: wgpu::TextureFormat) -> Self {
         let m_rain = shader(device, include_str!("shaders/rain.wgsl"), "weather rain", true);
         let showers = shader(device, include_str!("shaders/showers.wgsl"), "weather showers", true);
+        let rim = shader(device, include_str!("shaders/rim.wgsl"), "weather rim", false);
         let m_panel = shader(device, include_str!("shaders/panel.wgsl"), "weather panel", true);
         let m_ripple = shader(device, include_str!("shaders/ripple.wgsl"), "weather ripple", true);
         let m_gmap = shader(device, include_str!("shaders/glass_map.wgsl"), "weather glass map", false);
@@ -317,6 +320,7 @@ impl WeatherGpu {
         let p = |m, vs, fs, fmt, bl, inst| pipeline(device, m, vs, fs, fmt, bl, inst);
         let pipes = Pipes {
             showers: p(&showers, "vs_full", "fs_showers", format, None, false),
+            rim: p(&rim, "vs_rim", "fs_rim", format, over, true),
             rain: p(&m_rain, "vs_full", "fs_rain", MAP_FMT, None, false),
             scene: p(&m_rain, "vs_full", "fs_scene", SCENE_FMT, None, false),
             copy: p(&m_rain, "vs_full", "fs_copy", SCENE_FMT, None, false),
@@ -404,6 +408,7 @@ impl WeatherGpu {
         let g = || Buf(&buf.globals);
         let rg = || Buf(&buf.places);
         let showers_bg = bind(device, &p.showers, &[(0, g()), (1, Samp(samp)), (2, View(&frame.view)), (9, rg())]);
+        let rim_bg = bind(device, &p.rim, &[(0, g()), (1, Samp(samp)), (2, View(&frame.view))]);
         let rain_bg = bind(device, &p.rain, &[(0, g()), (9, rg())]);
         let scene_bg = bind(device, &p.scene, &[(0, g()), (1, Samp(samp)), (2, View(&frame.view)), (3, View(&rain.view))]);
         let copy_bg = bind(device, &p.copy, &[(1, Samp(samp)), (2, View(&frame.view))]);
@@ -457,6 +462,7 @@ impl WeatherGpu {
             quarter,
             eighth,
             showers_bg,
+            rim_bg,
             rain_bg,
             scene_bg,
             copy_bg,
@@ -509,6 +515,12 @@ impl WeatherGpu {
         queue.write_buffer(&self.buf.places, 0, bytemuck::bytes_of(&f.places));
         if f.showers {
             full(enc, out, &self.pipes.showers, &s.showers_bg);
+            let beads = f.inst.len().min(MAX_INST);
+            if beads > 0 {
+                queue.write_buffer(&self.buf.inst, 0, bytemuck::cast_slice(&f.inst[..beads]));
+                let mut rp = pass(enc, out, false);
+                draw(&mut rp, &self.buf.inst, &self.pipes.rim, &s.rim_bg, 0, beads as u32);
+            }
             return;
         }
         queue.write_buffer(&self.buf.buttons, 0, bytemuck::bytes_of(&f.buttons));
@@ -608,11 +620,17 @@ mod shader_tests {
 
     /// 셰이더는 앱이 날씨를 켜는 순간에야 읽힌다 — 틀리면 그때 앱이 죽는다.
     #[test]
-    fn the_shower_shader_is_valid() {
-        let source = super::full_source(include_str!("shaders/showers.wgsl"), true);
-        let module = naga::front::wgsl::parse_str(&source).unwrap_or_else(|e| panic!("{}", e.emit_to_string(&source)));
-        naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::all())
-            .validate(&module)
-            .unwrap_or_else(|e| panic!("{e:?}"));
+    fn the_work_weather_shaders_are_valid() {
+        for (source, regions) in [(include_str!("shaders/showers.wgsl"), true), (include_str!("shaders/rim.wgsl"), false)] {
+            // naga 는 받아들이지만 Metal 이 못 읽는 이름 — 이 시험을 지나고도 앱이 죽었다.
+            for word in source.split(|c: char| !c.is_alphanumeric() && c != '_') {
+                assert!(!["half", "half2", "half3", "half4", "uchar", "ushort", "uint", "device", "thread", "constant"].contains(&word), "{word}");
+            }
+            let source = super::full_source(source, regions);
+            let module = naga::front::wgsl::parse_str(&source).unwrap_or_else(|e| panic!("{}", e.emit_to_string(&source)));
+            naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::all())
+                .validate(&module)
+                .unwrap_or_else(|e| panic!("{e:?}"));
+        }
     }
 }
