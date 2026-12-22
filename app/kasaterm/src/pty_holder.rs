@@ -529,11 +529,16 @@ pub(crate) fn announce_app() {
         kasa_students::proxy::held::set_secret(&secret);
         secret
     });
-    for (name, value) in [
-        (kasa_students::proxy::held::SECRET_FILE, secret.as_str()),
-        (kasa_students::proxy::held::APP_PORT_FILE, port.as_str()),
-    ] {
-        let path = dir.join(name);
+    let mut files = vec![
+        (dir.join(kasa_students::proxy::held::SECRET_FILE), secret.as_str()),
+        (dir.join(kasa_students::proxy::held::APP_PORT_FILE), port.as_str()),
+    ];
+    // 붙은 셸의 훅·실행 도우미는 앱 소켓 옆 `.mcp_port` 로 포트를 찾는다. 그 셸의 소켓은 별칭이라 별칭 옆에도 적는다 —
+    // 없으면 셸이 뜰 때 받은 옛 포트로 물러나, 다른 포트로 다시 켜진 앱에 못 닿는다.
+    if let Some(alias) = app_alias_path() {
+        files.push((crate::spawn_env::mcp_port_file_for(&alias.to_string_lossy()), port.as_str()));
+    }
+    for (path, value) in files {
         if std::fs::read_to_string(&path).is_ok_and(|now| now == value) {
             continue;
         }

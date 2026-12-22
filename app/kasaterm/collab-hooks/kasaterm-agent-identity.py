@@ -126,7 +126,10 @@ def main():
     identity = ask_app(query)
     if not all(isinstance(identity.get(key), str) for key in ("character", "persona", "slug")) or not identity["character"]:
         raise ValueError("incomplete launch identity")
+    # 다시 켠 앱에 붙은 셸은 옛 번호를 쥐고 있을 수 있다 — 앱이 알려 준 지금 칸으로 뜬다.
+    seat = identity.get("pane") or pane
     destination = Path(tempfile.mkdtemp(prefix="agent-identity-", dir=shim))
+    (destination / "pane").write_text(seat, encoding="utf-8")
     for key in ("character", "persona", "slug", "model", "backend"):
         (destination / key).write_text(identity.get(key, ""), encoding="utf-8")
     # Only fresh Claude runs get an injected UUID. A picker/continue must keep
@@ -141,7 +144,7 @@ def main():
         + (identity["persona"] or "이 실행은 캐릭터 추가 지침을 사용하지 않아요."),
         encoding="utf-8",
     )
-    safe_pane = "".join(c if c.isascii() and c.isalnum() else "_" for c in pane)
+    safe_pane = "".join(c if c.isascii() and c.isalnum() else "_" for c in seat)
     marker = shim / ("instruction-" + safe_pane + ".json")
     temporary = destination / "instruction.json"
     temporary.write_text(json.dumps({"launch_token": identity.get("launch_token", ""),

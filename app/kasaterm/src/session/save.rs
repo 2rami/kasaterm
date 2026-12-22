@@ -581,13 +581,15 @@ impl App {
                     // 의 surface_id 를 대화 기록째 기억하고 있다 → `tell %5` 가 없는
                     // pane 이거나 그 사이 다른 pane 이 물려받은 번호로 배달된다
                     // (사용자: "재시작하면 학생들이 tell 을 이상한 pane 에 쓴다").
-                    obj.insert("pane_id".to_string(), serde_json::json!(pane_id));
                     let pane = ws.panes.get(pane_id);
                     // leaf 의 몫은 **첫 탭**이다 — 바깥 pane id 가 곧 첫 탭의 pid 다.
                     let first = pane.and_then(|p| p.tabs.first());
                     // 탭을 빼내 번호가 갈린 pane 은 PTY·원격 명세가 첫 탭 pid 에 있다 — 그걸로
-                    // 채워야 거울이 「빈 자리」로 저장되지 않는다(2026-09-18).
+                    // 채워야 거울이 「빈 자리」로 저장되지 않는다(2026-09-18). 번호도 첫 탭 것이다: 앱 밖에
+                    // 살아남은 셸은 띄울 때 받은 번호를 쥐고 있어, 바깥 번호로 되살리면 그 셸이 부르는
+                    // 앱이 자기 칸을 못 찾는다(「pane is no longer open」, 2026-12-22).
                     let record_of = first.and_then(|t| t.pid.as_deref()).unwrap_or(pane_id);
+                    obj.insert("pane_id".to_string(), serde_json::json!(record_of));
                     Self::fill_surface_record(
                         obj,
                         record_of,
@@ -715,6 +717,19 @@ mod tests {
         assert_eq!(record["character"], "니지");
         assert_eq!(record["title"], "거울 탭");
         drop(remote);
+    }
+
+    /// 탭을 뗐다 붙인 칸은 바깥 번호와 첫 탭 셸의 번호가 갈린다. 바깥 번호로 적으면 그 번호를 쥔 다른 탭과 겹쳐,
+    /// 다시 켤 때 살아 있는 두 셸이 모두 남의 번호를 받는다.
+    #[test]
+    fn a_leaf_is_saved_under_the_number_its_own_shell_holds() {
+        let mut ws = crate::Workspace::default();
+        let tab = |pid: &str| crate::PaneTab { pid: Some(pid.into()), ..Default::default() };
+        ws.pane_mut("%1").tabs = vec![tab("%29"), tab("%1")];
+        let saved = super::App::layout_to_json(&kasa_pty::PtyLayout::single("%1"),
+            &Default::default(), &ws, &Default::default(), &Default::default());
+        assert_eq!(saved["leaf"]["pane_id"], "%29");
+        assert_eq!(saved["leaf"]["tabs"][0]["pane_id"], "%1");
     }
 
     #[test]

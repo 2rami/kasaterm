@@ -13,6 +13,12 @@ fn choose<'a>(requested: Option<&'a str>, resumed: Option<&'a str>, seated: Opti
     [requested, resumed, seated, next].into_iter().flatten().find(|name| !name.is_empty())
 }
 
+/// 그 실행을 품은 칸. 어느 칸도 품지 않았으면 부른 번호 그대로.
+fn actual_pane<'a>(claimed: &'a str, mut panes: impl Iterator<Item = &'a str>, hosts: impl Fn(&str) -> bool) -> &'a str {
+    if hosts(claimed) { return claimed; }
+    panes.find(|id| hosts(id)).unwrap_or(claimed)
+}
+
 /// `pid` 가 `ancestor` 아래에서 뜬 프로세스인가.
 pub(crate) fn descends_from(table: &[(u32, u32, String)], pid: u32, ancestor: u32) -> bool {
     let mut cur = pid;
@@ -45,6 +51,30 @@ pub(crate) struct IdentityReplay {
 
 impl App {
     pub(crate) fn prepare_agent_identity_request(
+        &mut self, pane: &str, sid: &str, requested: &str, pid: u32, launch_id: &str,
+    ) -> anyhow::Result<serde_json::Value> {
+        let pane = &self.launch_pane(pane, pid);
+        let mut reply = self.replayed_agent_identity(pane, sid, requested, pid, launch_id)?;
+        // 실행 도우미가 이 번호로 칸 환경을 바로잡는다 — 훅·CLI 가 어긋난 번호로 계속 부르지 않게.
+        reply["pane"] = serde_json::json!(pane);
+        Ok(reply)
+    }
+
+    /// 실행이 **실제로 도는** 칸. 셸이 쥔 번호는 띄울 때 굳는데 앱 밖에 살아남은 셸은 다시 붙으며 다른 번호를
+    /// 받을 수 있다 — 옛 번호를 믿으면 「없는 칸」으로 막히거나, 그 번호를 물려받은 남의 칸에 학생이 앉는다.
+    /// 어느 칸에도 없는 실행(tmux 표본)은 부른 번호를 그대로 둔다.
+    fn launch_pane(&self, claimed: &str, pid: u32) -> String {
+        let table = std::cell::OnceCell::new();
+        let hosts = |id: &str| {
+            self.pty.get(id).filter(|_| !kasa_remote::remote::is_remote_pane(id)).is_some_and(|session| {
+                session.hosts_process(pid) == Some(true)
+                    || session.shell_pid().is_some_and(|shell| descends_from(table.get_or_init(kasa_pty::fresh_process_table), pid, shell))
+            })
+        };
+        actual_pane(claimed, self.pty.keys().map(String::as_str), hosts).to_string()
+    }
+
+    fn replayed_agent_identity(
         &mut self, pane: &str, sid: &str, requested: &str, pid: u32, launch_id: &str,
     ) -> anyhow::Result<serde_json::Value> {
         if launch_id.is_empty() {
@@ -300,6 +330,10 @@ impl App {
             self.release_finished_agent_identities();
             assert_eq!(self.ws.lock().unwrap().pane_character[&pane], seated, "the seat survives the detached run");
         }
+        // 옛 번호를 쥔 셸에서 떠도 그 셸이 도는 칸으로 답한다.
+        let shell = self.pty[&pane].shell_pid().expect("a local pane knows its shell");
+        let stale = self.prepare_agent_identity_request("%stale", &kasa_characters::character::new_session_id(), "", shell, "fixture-stale").unwrap();
+        assert_eq!(stale["pane"], pane.as_str(), "an outdated number resolves to the live pane");
         eprintln!("[agent-identity] PASS: resumed name/persona agree; late mapping cannot relabel; explicit selection updates both; same-seat restart keeps the student; nested and detached runs keep the seat");
     }
 }
@@ -312,6 +346,16 @@ mod tests {
         assert_eq!(choose(None, Some("코사메"), None, Some("니지")), Some("코사메"));
         assert_eq!(choose(Some("쿠모"), Some("코사메"), None, Some("니지")), Some("쿠모"));
         assert_eq!(choose(None, None, None, Some("니지")), Some("니지"));
+    }
+
+    #[test]
+    fn a_launch_seats_the_pane_it_runs_in_not_the_number_its_shell_remembers() {
+        let panes = || ["%0", "%1", "%7"].into_iter();
+        let in_1 = |id: &str| id == "%1";
+        assert_eq!(actual_pane("%29", panes(), in_1), "%1", "사라진 번호");
+        assert_eq!(actual_pane("%0", panes(), in_1), "%1", "남이 물려받은 번호");
+        assert_eq!(actual_pane("%1", panes(), in_1), "%1");
+        assert_eq!(actual_pane("%0", panes(), |_| false), "%0", "칸 밖 실행은 부른 칸에 남는다");
     }
 
     #[test]

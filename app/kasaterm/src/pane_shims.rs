@@ -632,6 +632,14 @@ else
   }
 fi
 export KASATERM_IDENTITY_DIR="$IDENTITY"
+SEAT=$(cat "$IDENTITY/pane" 2>/dev/null)
+if [ -n "$SEAT" ] && [ "$SEAT" != "$KASATERM_PANE_ID" ]; then
+  # 칸 번호는 API 중계 주소(`/p/<번호>`)에도 박혀 있다 — 함께 옮기지 않으면 사용량이 남의 칸에 쌓인다.
+  case "$ANTHROPIC_BASE_URL" in
+    http://127.0.0.1:*/p/"${KASATERM_PANE_ID#%}") export ANTHROPIC_BASE_URL="${ANTHROPIC_BASE_URL%/p/*}/p/${SEAT#%}" ;;
+  esac
+  export KASATERM_PANE_ID="$SEAT"
+fi
 export KASATERM_CHARACTER="$(cat "$IDENTITY/character")"
 export KASATERM_PERSONA="$(cat "$IDENTITY/persona")"
 export KASATERM_AGENT_SLUG="$(cat "$IDENTITY/slug")"
@@ -1049,6 +1057,39 @@ mod tests {
         let args: Vec<&str> = args.lines().collect();
         assert_eq!(args[..2], ["-X", "utf8"], "{args:?}");
         assert!(args[2].ends_with("agent-identity.py") && args[3] == "claude", "{args:?}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// 다시 켠 앱에 붙은 셸이 옛 번호를 쥐고 있으면 앱이 알려 준 칸으로 환경을 옮겨 뜬다. 번호가 맞으면 손대지 않는다.
+    #[test]
+    fn identity_bootstrap_moves_a_stale_shell_to_its_live_pane() {
+        let sh = test_posix_shell().expect("Windows 칸의 셰임은 Git for Windows 의 sh.exe 로 돈다");
+        let dir = std::env::temp_dir().join(format!("kt-identity-seat-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let id = dir.join("id");
+        std::fs::create_dir_all(&id).unwrap();
+        install_agent_identity_helper(&dir);
+        for key in ["character", "persona", "slug", "model", "backend", "session_id"] {
+            std::fs::write(id.join(key), key).unwrap();
+        }
+        std::fs::write(id.join("pane"), "%1").unwrap();
+        write_shim(&dir.join("python3"), "#!/bin/sh\nprintf '%s' \"$OUT/id\"\n").unwrap();
+        let out = dir.to_string_lossy().replace('\\', "/");
+        let script = format!(
+            "SELF_DIR=$(cd \"{out}\" && pwd)\nCLEAN_PATH=$PATH\n{}printf '%s %s' \"$KASATERM_PANE_ID\" \"$ANTHROPIC_BASE_URL\"\n",
+            identity_bootstrap_sh("claude", "")
+        );
+        let run = |pane: &str, base: &str| {
+            let out = std::process::Command::new(&sh).arg("-c").arg(&script).env("OUT", &out)
+                .env("KASATERM_PANE_ID", pane).env("ANTHROPIC_BASE_URL", base)
+                .env_remove("KASATERM_VIA_BACKEND").env_remove("KASATERM_IDENTITY_DIR").env_remove("KASATERM_LAUNCH_OWNER")
+                .output().unwrap();
+            assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+            String::from_utf8_lossy(&out.stdout).into_owned()
+        };
+        assert_eq!(run("%29", "http://127.0.0.1:8765/p/29"), "%1 http://127.0.0.1:8765/p/1");
+        assert_eq!(run("%29", "https://proxy.example/v1"), "%1 https://proxy.example/v1", "사람이 준 주소는 그대로");
+        assert_eq!(run("%1", "http://127.0.0.1:8765/p/1"), "%1 http://127.0.0.1:8765/p/1");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

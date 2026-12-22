@@ -81,6 +81,32 @@ class IdentityTests(unittest.TestCase):
             worker.join()
             server.server_close()
 
+    def test_shell_with_an_outdated_number_launches_as_the_pane_the_app_names(self):
+        class Handler(BaseHTTPRequestHandler):
+            def do_POST(self):
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(json.dumps({"character": "코사메", "persona": "", "slug": "kasa_kosame", "pane": "%1"}).encode())
+            def log_message(self, *args):
+                pass
+        server = HTTPServer(("127.0.0.1", 0), Handler)
+        worker = threading.Thread(target=server.serve_forever, daemon=True)
+        worker.start()
+        try:
+            with tempfile.TemporaryDirectory(prefix="kasaterm-identity-seat-") as tmp:
+                root = Path(tmp)
+                (root / "socket.mcp_port").write_text(str(server.server_port))
+                env = dict(os.environ, KASATERM_PANE_ID="%29", KASATERM_SOCKET_PATH=str(root / "socket.sock"))
+                result = subprocess.run(["python3", str(SCRIPT), "claude", str(root), "", "--resume", SID],
+                                        env=env, capture_output=True, text=True, check=True)
+                self.assertEqual((Path(result.stdout.strip()) / "pane").read_text(), "%1")
+                self.assertTrue((root / "instruction-_1.json").is_file(), "the viewer looks under the live number")
+                self.assertFalse((root / "instruction-_29.json").exists())
+        finally:
+            server.shutdown()
+            worker.join()
+            server.server_close()
+
     def test_unreachable_identity_does_not_launch_with_stale_persona(self):
         with tempfile.TemporaryDirectory(prefix="kasaterm-identity-fail-") as tmp:
             env = dict(os.environ, KASATERM_PANE_ID="%test", KASATERM_SOCKET_PATH=str(Path(tmp) / "missing.sock"),
