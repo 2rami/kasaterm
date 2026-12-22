@@ -905,7 +905,7 @@ pub(super) fn send_push(gate: &Gate, account: &str, payload: Value) -> usize {
                         }
                     }
                 }
-                Err((status, text)) if status == 410 || text.contains("Unregistered") => {
+                Err((status, text)) if kasa_device::push::dead_token(status, &text) => {
                     eprintln!("[gateway] approval push token dropped ({status})");
                     store.drop_token(&t.token);
                 }

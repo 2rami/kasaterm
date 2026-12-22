@@ -236,21 +236,26 @@ fn signing_key(p8: &str) -> Result<ring::signature::EcdsaKeyPair, String> {
     .map_err(|e| format!("열쇠 형식(PKCS#8 EC 여야 함): {e}"))
 }
 
-fn jwt_cache() -> &'static Mutex<Option<(Instant, String)>> {
-    static C: OnceLock<Mutex<Option<(Instant, String)>>> = OnceLock::new();
+/// 만든 토큰과 그 `iat`(epoch 초).
+fn jwt_cache() -> &'static Mutex<Option<(u64, String)>> {
+    static C: OnceLock<Mutex<Option<(u64, String)>>> = OnceLock::new();
     C.get_or_init(|| Mutex::new(None))
 }
 
+/// 나이는 벽시계로 잰다. `Instant` 는 맥이 자는 동안 멈춰, 덮어 뒀다 연 맥이 한 시간 넘은 토큰을 새것으로 알고 보내
+/// 애플이 `ExpiredProviderToken` 으로 거절했다(2026-12-22). 시계가 뒤로 갔으면 새로 만든다.
+fn jwt_fresh(iat: u64, now: u64) -> bool {
+    now.checked_sub(iat).is_some_and(|age| age < JWT_TTL.as_secs())
+}
+
 fn jwt(key: &ApnsKey) -> Result<String, String> {
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
     if let Ok(c) = jwt_cache().lock() {
-        if let Some((at, tok)) = c.as_ref() {
-            if at.elapsed() < JWT_TTL {
-                return Ok(tok.clone());
-            }
+        if let Some((_, tok)) = c.as_ref().filter(|(iat, _)| jwt_fresh(*iat, now)) {
+            return Ok(tok.clone());
         }
     }
     let pair = signing_key(&key.p8)?;
-    let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
     let header = b64url(serde_json::json!({ "alg": "ES256", "kid": key.key_id }).to_string().as_bytes());
     let claims = b64url(serde_json::json!({ "iss": key.team_id, "iat": now }).to_string().as_bytes());
     let signing_input = format!("{header}.{claims}");
@@ -260,9 +265,15 @@ fn jwt(key: &ApnsKey) -> Result<String, String> {
         .map_err(|e| format!("서명: {e}"))?;
     let tok = format!("{signing_input}.{}", b64url(sig.as_ref()));
     if let Ok(mut c) = jwt_cache().lock() {
-        *c = Some((Instant::now(), tok.clone()));
+        *c = Some((now, tok.clone()));
     }
     Ok(tok)
+}
+
+/// 다시는 안 닿을 토큰 — 지운 앱(410·Unregistered)이거나 다른 번들의 앱이 받은 토큰(DeviceTokenNotForTopic).
+/// 뒤의 것은 예전 개발판이 맡긴 것으로, 안 걷으면 알림마다 거절만 쌓인다.
+pub fn dead_token(status: u16, reason: &str) -> bool {
+    status == 410 || reason.contains("Unregistered") || reason.contains("DeviceTokenNotForTopic")
 }
 
 fn client() -> &'static reqwest::Client {
@@ -537,8 +548,7 @@ async fn send_local(alert: &Alert) -> usize {
             }
             Err((status, text)) => {
                 eprintln!("[push] {status} {text} (env={})", t.env);
-                // 지운 앱·옛 토큰은 다시 안 쏘게 걷는다(애플이 410 으로 말해 준다).
-                if status.as_u16() == 410 || text.contains("Unregistered") {
+                if dead_token(status.as_u16(), &text) {
                     unregister(&t.token);
                 }
             }
@@ -699,6 +709,17 @@ pub async fn push_loop() {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_push_token_ages_by_the_wall_clock_and_other_apps_tokens_are_dropped() {
+        assert!(super::jwt_fresh(1_000, 1_000 + 49 * 60));
+        assert!(!super::jwt_fresh(1_000, 1_000 + 50 * 60), "맥이 자는 동안 지난 시간도 나이다");
+        assert!(!super::jwt_fresh(1_000, 900), "시계가 뒤로 갔다");
+        assert!(super::dead_token(400, r#"{"reason":"DeviceTokenNotForTopic"}"#));
+        assert!(super::dead_token(410, ""));
+        assert!(!super::dead_token(403, r#"{"reason":"ExpiredProviderToken"}"#), "우리 토큰 문제로 폰을 걷지 않는다");
+        assert!(!super::dead_token(400, r#"{"reason":"BadDeviceToken"}"#), "환경이 틀렸을 수 있어 반대쪽을 먼저 본다");
+    }
+
     #[test]
     fn same_pane_on_different_machines_has_separate_notifications() {
         let mut alert = super::Alert {
