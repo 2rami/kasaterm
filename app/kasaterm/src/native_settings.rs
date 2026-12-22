@@ -3881,6 +3881,12 @@ fn paint_sidebar_place(g: &mut gpu::GpuRenderer, s: &Snapshot, hits: &mut Vec<Hi
         ("오른쪽", !s.tabs_on_top && s.sidebar_right, SettingsAction::TabPosition("right")),
         ("위에 탭으로", s.tabs_on_top, SettingsAction::TabPosition("top")),
     ]);
+    let (by_room, idle) = (s.pane_options.activity_by_room, s.pane_options.activity_idle);
+    choice_row(g, s, hits, x, y, w, "활동 보기 묶기", &[
+        ("급한 순", !by_room, SettingsAction::PaneOption(crate::pane_options::Change::ActivityByRoom(false))),
+        ("방별", by_room, SettingsAction::PaneOption(crate::pane_options::Change::ActivityByRoom(true))),
+    ]);
+    toggle_row(g, s, hits, x, y, w, "활동에 쉬는 칸도 넣기", idle, SettingsAction::PaneOption(crate::pane_options::Change::ActivityIdle(!idle)));
     *y += 12.0;
 }
 

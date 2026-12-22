@@ -3179,6 +3179,7 @@ impl ApplicationHandler<UserEvent> for App {
         #[cfg(target_os = "macos")]
         {
             self.install_mac_toolbar(&window);
+            self.install_mac_hover(&window);
             crate::macos_ui::material::install(&window);
             self.refresh_main_glass(window.has_focus());
         }
@@ -5183,6 +5184,10 @@ impl ApplicationHandler<UserEvent> for App {
                         return;
                     }
                     if self.tray_icon_click(cx, cy) {
+                        window.request_redraw();
+                        return;
+                    }
+                    if self.activity_press((cx, cy)) {
                         window.request_redraw();
                         return;
                     }

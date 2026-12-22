@@ -139,6 +139,10 @@ pub(crate) struct PaneOptions {
     pub notice_spot: Spot,
     /// 트랙패드로 오므리고 벌려 칸 글자를 키우고 줄인다.
     pub pinch_zoom: bool,
+    /// 활동 보기를 방별로 묶는다(끄면 급한 순).
+    pub activity_by_room: bool,
+    /// 활동 보기에 쉬는 에이전트 칸도 넣는다.
+    pub activity_idle: bool,
 }
 
 impl PaneOptions {
@@ -170,6 +174,8 @@ impl PaneOptions {
             float_corner: read_choice(settings, "floating_corner", &Spot::CORNERS),
             notice_spot: read_choice(settings, "notice_position", &Spot::NOTICE),
             pinch_zoom: toggle("pinch_zoom", true),
+            activity_by_room: settings["activity_group"] == "room",
+            activity_idle: toggle("activity_idle", false),
         }
     }
 
@@ -207,6 +213,8 @@ pub(crate) enum Change {
     FloatCorner(Spot),
     NoticeSpot(Spot),
     PinchZoom(bool),
+    ActivityByRoom(bool),
+    ActivityIdle(bool),
 }
 
 impl App {
@@ -243,6 +251,8 @@ impl App {
             FloatCorner(spot) => ("floating_corner", json!(choice_id(spot, &Spot::CORNERS))),
             NoticeSpot(spot) => ("notice_position", json!(choice_id(spot, &Spot::NOTICE))),
             PinchZoom(on) => ("pinch_zoom", json!(on)),
+            ActivityByRoom(on) => ("activity_group", json!(if on { "room" } else { "priority" })),
+            ActivityIdle(on) => ("activity_idle", json!(on)),
         };
         socket::write_setting(key, value);
         self.reload_pane_options(&socket::read_settings());

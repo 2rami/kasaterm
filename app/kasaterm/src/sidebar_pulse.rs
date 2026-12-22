@@ -149,11 +149,11 @@ fn switch_rects(width: f32, home: f32, toggles: (f32, f32)) -> Option<(Rect, Rec
 /// 접기·파일 트리 단추 무리와 전환 단추 사이.
 const GROUP_GAP: f32 = 8.0;
 
-pub(crate) fn draw_view_switch(g: &mut gpu::GpuRenderer, pulse: &mut Pulse, cursor: (f32, f32), rects: Option<(Rect, Rect)>, list: bool) {
+pub(crate) fn draw_view_switch(g: &mut gpu::GpuRenderer, pulse: &mut Pulse, cursor: (f32, f32), rects: Option<(Rect, Rect)>, list: Option<bool>) {
     pulse.switch = rects;
     let Some((left, right)) = rects else { return };
-    crate::native_controls::toolbar_button(g, left, cursor, "list", list);
-    crate::native_controls::toolbar_button(g, right, cursor, "layout-grid", !list);
+    crate::native_controls::toolbar_button(g, left, cursor, "list", list == Some(true));
+    crate::native_controls::toolbar_button(g, right, cursor, "layout-grid", list == Some(false));
     g.icon_tip(left, crate::icon_tooltip::Tip::name("목록"));
     g.icon_tip(right, crate::icon_tooltip::Tip::name("배치도"));
 }
@@ -405,6 +405,9 @@ impl App {
         } else {
             return false;
         };
+        if self.activity.on {
+            self.toggle_activity();
+        }
         if self.sidebar_list_body != want {
             self.sidebar_list_body = want;
             socket::write_setting("sidebar_body", serde_json::json!(if want { "list" } else { "map" }));

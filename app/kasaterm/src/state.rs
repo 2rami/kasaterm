@@ -77,6 +77,9 @@ pub(crate) struct StatusbarState {
     pub(crate) clip_rect: Option<(f32, f32, f32, f32)>,
     /// 학생 쪽지 칩 — 폰 허브의 종과 같은 목록이 펼쳐진다.
     pub(crate) notes_rect: Option<(f32, f32, f32, f32)>,
+    /// 사이드바 맨 아래 줄의 눈 — 활동 보기를 켜고 끈다.
+    pub(crate) activity_rect: Option<(f32, f32, f32, f32)>,
+    pub(crate) activity_on: bool,
     /// 덮어도 마저 하기 칩 — 누르면 켜고 끄는 팝오버.
     pub(crate) sleep_rect: Option<(f32, f32, f32, f32)>,
     /// 사이드바 맨 아래 줄의 사용량 고리 — 누르면 계정 메뉴.

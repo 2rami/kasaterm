@@ -25,6 +25,13 @@ pub(crate) struct MirrorViews {
     pub(crate) source: crate::mirror_follow::ViewHold,
 }
 
+impl MirrorViews {
+    /// 다른 기기에 크기를 내준 칸이 하나라도 보이나 — 없으면 포인터를 볼 까닭이 없다.
+    pub(crate) fn anything_yielded(&self) -> bool {
+        self.hold.any_yielded() || self.source.any_yielded()
+    }
+}
+
 fn needs_source(kind: MirrorKind, chat: bool, known: bool) -> bool {
     match kind {
         MirrorKind::Chat => !chat,
@@ -82,6 +89,8 @@ impl App {
         self.mirror_views.hold.step(&seen, &want, focused.as_deref(), now);
         let (local, taken) = self.source_view_sets();
         self.mirror_views.source.step_source(&local, &taken, now);
+        #[cfg(target_os = "macos")]
+        crate::macos_ui::hover::set_wanted(self.mirror_views.anything_yielded());
     }
 
     /// 보이는 이 기기 칸과 그중 다른 기기 거울이 크기를 쥔 것.

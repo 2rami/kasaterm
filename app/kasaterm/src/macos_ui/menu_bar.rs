@@ -34,7 +34,7 @@ const FILE: &[Line] = &[
     Act("tab.close"), Act("pane.close"), Act("room.close"),
 ];
 const VIEW: &[Line] = &[
-    Check("view.sidebar"), Check("view.info"), Check("view.files"), Sep,
+    Check("view.sidebar"), Check("view.activity"), Check("view.info"), Check("view.files"), Sep,
     Sub("사이드바 위치", &[Named("view.place.left", "왼쪽", true), Named("view.place.right", "오른쪽", true), Named("view.place.top", "위에 탭으로", true)]),
     Sub("화면 밝기", &[Named("view.look.system", "시스템", true), Named("view.look.light", "밝게", true), Named("view.look.dark", "어둡게", true)]),
     Sub("칸 머리", &[

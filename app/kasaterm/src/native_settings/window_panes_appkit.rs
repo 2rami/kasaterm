@@ -11,7 +11,12 @@ pub(super) fn appkit_page(s: &Snapshot) -> Page {
             Choice::new("왼쪽", !s.tabs_on_top && !s.sidebar_right, SettingsAction::TabPosition("side")),
             Choice::new("오른쪽", !s.tabs_on_top && s.sidebar_right, SettingsAction::TabPosition("right")),
             Choice::new("위에 탭으로", s.tabs_on_top, SettingsAction::TabPosition("top")),
-        ]))));
+        ]))))
+        .row(Row::new("활동 보기 묶기", "사이드바 아래 눈 단추로 켜요", Some(Control::Segmented(vec![
+            Choice::new("급한 순", !s.pane_options.activity_by_room, SettingsAction::PaneOption(Change::ActivityByRoom(false))),
+            Choice::new("방별", s.pane_options.activity_by_room, SettingsAction::PaneOption(Change::ActivityByRoom(true))),
+        ]))))
+        .row(switch("활동에 쉬는 칸도 넣기", s.pane_options.activity_idle, SettingsAction::PaneOption(Change::ActivityIdle(!s.pane_options.activity_idle))));
     let glass = Group::new(Some("창 투명도"))
         .row(slider("바탕 투명도", RangeSetting::WindowTransparency, s.window_glass.transparency,
             Ramp(|value| RangeSetting::WindowTransparency.action(value))))

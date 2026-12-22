@@ -6187,6 +6187,8 @@ struct App {
     feedback_btn_rect: (f32, f32, f32, f32),
     /// 사이드바 맨 위 현황 줄(`sidebar_pulse.rs`).
     pulse: sidebar_pulse::Pulse,
+    /// 활동 보기(눈 단추).
+    activity: sidebar_navigation::activity::Activity,
     /// Cursor-blink phase captured at the last successful render.
     /// Used by `render_frame`'s early-return: a blink toggle counts
     /// as "something changed" and forces the GPU pass even when
@@ -6720,6 +6722,7 @@ impl App {
             settings_btn_rect: (0.0, 0.0, 0.0, 0.0),
             feedback_btn_rect: (0.0, 0.0, 0.0, 0.0),
             pulse: sidebar_pulse::Pulse::from_settings(),
+            activity: Default::default(),
             last_blink_on: false,
             last_terminal_blink_on: false,
             chrome_dirty: true,

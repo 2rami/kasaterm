@@ -17,6 +17,7 @@ pub(crate) mod capture;
 pub(crate) mod focus;
 #[allow(dead_code)]
 pub(crate) mod host;
+pub(crate) mod hover;
 #[allow(dead_code)]
 pub(crate) mod look;
 pub(crate) mod app_menus;
@@ -61,6 +62,7 @@ impl App {
         match event.owner {
             bus::Owner::Menu => self.native_menu_event(event, event_loop),
             bus::Owner::Update => self.mac_update_event(event),
+            bus::Owner::Hover => self.mac_hover_event(event),
             bus::Owner::Settings => self.mac_settings_event(event),
             bus::Owner::Popover => self.mac_popover_event(event, event_loop),
             bus::Owner::Confirm => self.mac_confirm_event(event, event_loop),

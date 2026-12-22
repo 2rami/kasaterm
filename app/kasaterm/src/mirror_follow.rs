@@ -21,11 +21,14 @@ const VIEW_START: Duration = Duration::from_secs(6);
 const POINTER_MOVE_PX: f32 = 8.0;
 /// 칸에 들어와 이만큼은 머물러야 한다 — 다른 칸으로 가는 길에 스친 칸의 원본을 흔들지 않게.
 const POINTER_DWELL: Duration = Duration::from_millis(150);
+/// 앞에 있지 않은 창은 더 머물러야 한다 — 다른 창으로 가는 길에 지나는 일이 잦다.
+const POINTER_DWELL_BEHIND: Duration = Duration::from_millis(300);
 /// 다른 쪽이 방금 가져갔으면 이만큼은 포인터로 도로 빼앗지 않는다.
-const LOST_COOLDOWN: Duration = Duration::from_millis(1500);
-/// 포인터로 되찾은 것을 이 안에 다시 빼앗기면 두 기기에서 사람이 함께 쓰는 중이다 — 그 칸은 여기서 다시 만지거나
-/// 다시 보기 시작할 때까지 포인터로는 안 되찾는다. 포인터가 칸 위에서 움직일 때마다 번갈아 뺏는 진동을 끊는다.
+const LOST_COOLDOWN: Duration = Duration::from_millis(600);
+/// 포인터로 되찾은 것을 이 안에 다시 빼앗기면 두 기기를 오가는 중이다 — 다음 되찾기를 `CONTEST_REST` 만큼 늦춘다.
+/// 아주 막지는 않는다: 한 사람이 기기 둘을 오가도 똑같이 보여, 막아 두면 누를 때까지 크기가 안 돌아왔다(2026-12-22).
 const CONTEST: Duration = Duration::from_secs(5);
+const CONTEST_REST: Duration = Duration::from_millis(2500);
 /// 「다른 기기 크기」는 이만큼 그대로일 때 띄우고, 「크기 맞추는 중」은 맞추기가 이만큼 걸릴 때만 띄운다 —
 /// 금방 맞춰지는 크기와 탭을 오가는 동안 표시가 깜빡이지 않게.
 const BADGE_AFTER: Duration = Duration::from_millis(400);
@@ -110,8 +113,6 @@ pub(crate) struct ViewHold {
     pointer: Option<PointerOver>,
     /// 포인터로 되찾은 때.
     pointer_took: HashMap<String, Instant>,
-    /// 포인터로 되찾다 곧 도로 빼앗긴 칸.
-    contested: HashSet<String>,
     /// 사람 손(키·누름·초점)이 닿은 거울 — 입력 길은 `&self` 라 여기 모았다가 `step` 이 다툼 표시를 거둔다.
     touched: RefCell<HashSet<String>>,
     /// 떠 있는 표시와 크기 맞추기를 시작한 때.
@@ -128,12 +129,10 @@ impl ViewHold {
         }
         // 안 보게 됐다가 다시 보는 것은 다시 보기 시작한 것이다 — 비켜 섰던 것·다툼을 잊는다.
         self.yielded.retain(|tab, _| seen.contains(tab));
-        self.contested.retain(|tab| seen.contains(tab));
         self.pointer_took.retain(|tab, _| seen.contains(tab));
         self.shown.retain(|tab, _| seen.contains(tab));
         self.fitting.retain(|tab, _| seen.contains(tab));
         for tab in self.touched.take() {
-            self.contested.remove(&tab);
             self.pointer_took.remove(&tab);
         }
         self.wanting.retain(|tab, _| want.contains(tab));
@@ -185,16 +184,18 @@ impl ViewHold {
         for tab in taken {
             self.yielded.entry(tab.clone()).or_insert(now);
         }
-        self.contested.retain(|tab| seen.contains(tab));
         self.pointer_took.retain(|tab, _| seen.contains(tab));
         self.shown.retain(|tab, _| taken.contains(tab));
         for tab in self.touched.take() {
-            self.contested.remove(&tab);
             self.pointer_took.remove(&tab);
         }
     }
 
-    /// 이 기기에서 사람 손이 닿았다 — 포인터 다툼으로 멈춰 둔 것을 푼다.
+    pub(crate) fn any_yielded(&self) -> bool {
+        !self.yielded.is_empty()
+    }
+
+    /// 이 기기에서 사람 손이 닿았다 — 포인터 다툼으로 늦춰 둔 것을 푼다.
     pub(crate) fn note_touch(&self, tab: &str) {
         self.touched.borrow_mut().insert(tab.to_owned());
     }
@@ -214,7 +215,10 @@ impl ViewHold {
         };
         let step = ((at.0 - pointer.last.0).powi(2) + (at.1 - pointer.last.1).powi(2)).sqrt();
         pointer.last = at;
-        let armed = lost.map_or(pointer.entered, |lost| pointer.entered.max(lost + LOST_COOLDOWN));
+        let armed = lost.map_or(pointer.entered, |lost| {
+            let snatched = self.pointer_took.get(tab).is_some_and(|took| lost > *took && lost.duration_since(*took) < CONTEST);
+            pointer.entered.max(lost + if snatched { CONTEST_REST } else { LOST_COOLDOWN })
+        });
         if now < armed {
             return;
         }
@@ -225,25 +229,18 @@ impl ViewHold {
         pointer.moved += step;
     }
 
-    /// 포인터가 되찾을 거울 칸. 창이 앞에 있고(`window_focused`) 칸 위에서 실제로 움직였을 때 한 번만 낸다.
-    fn pointer_claim(&mut self, window_focused: bool, lost: Option<Instant>, now: Instant) -> Option<String> {
+    /// 포인터가 되찾을 거울 칸. 칸 위에서 실제로 움직였을 때 한 번만 낸다. 앞에 있지 않은 창은 조금 더 머물러야 한다.
+    fn pointer_claim(&mut self, window_focused: bool, now: Instant) -> Option<String> {
         let pointer = self.pointer.as_mut()?;
-        if !window_focused || pointer.claimed == Some(pointer.armed) || pointer.moved < POINTER_MOVE_PX
-            || now.duration_since(pointer.entered) < POINTER_DWELL
+        let dwell = if window_focused { POINTER_DWELL } else { POINTER_DWELL_BEHIND };
+        if pointer.claimed == Some(pointer.armed) || pointer.moved < POINTER_MOVE_PX
+            || now.duration_since(pointer.entered) < dwell
         {
             return None;
         }
         pointer.claimed = Some(pointer.armed);
         let tab = pointer.tab.clone();
-        if let (Some(took), Some(lost)) = (self.pointer_took.get(&tab), lost) {
-            if lost > *took && lost.duration_since(*took) < CONTEST {
-                self.contested.insert(tab.clone());
-            }
-        }
-        if self.contested.contains(&tab) || kasa_remote::remote::held_source_size(&tab).is_some() {
-            return None;
-        }
-        Some(tab)
+        kasa_remote::remote::held_source_size(&tab).is_none().then_some(tab)
     }
 
     fn pointer_left(&mut self) {
@@ -390,11 +387,11 @@ impl App {
         }
     }
 
-    /// 포인터가 창 안에서 움직였다. 창이 앞에 있고 거울 칸 위에서 실제로 움직이면 그 칸을 되찾는다 — 다른 쪽이 방금
-    /// 가져갔으면 기다린다.
+    /// 포인터가 창 안에서 움직였다. 거울 칸 위에서 실제로 움직이면 그 칸을 되찾는다 — 다른 쪽이 방금 가져갔으면
+    /// 기다린다. 맥은 앞에 있지 않은 창의 움직임을 `macos_ui::hover` 가 넘긴다.
     pub(crate) fn mirror_pointer_moved(&mut self, at: (f32, f32)) {
         // 비켜 선 칸이 없으면 되찾을 것도 없다 — 마우스가 움직일 때마다 칸 배치를 다시 재지 않는다.
-        if self.mirror_views.hold.yielded.is_empty() && self.mirror_views.source.yielded.is_empty() {
+        if !self.mirror_views.anything_yielded() {
             self.mirror_views.hold.pointer = None;
             self.mirror_views.source.pointer = None;
             return;
@@ -411,7 +408,7 @@ impl App {
         let lost = tab.as_deref().and_then(kasa_remote::remote::source_lost_at);
         let hold = &mut self.mirror_views.hold;
         hold.pointer_moved(tab.as_deref(), at, lost, now);
-        let Some(tab) = hold.pointer_claim(self.window_focused, lost, now) else { return };
+        let Some(tab) = hold.pointer_claim(self.window_focused, now) else { return };
         if kasa_remote::remote::touch_source(&tab) {
             hold.pointer_took.insert(tab.clone(), now);
             eprintln!("[mirror-reclaim] pointer: {tab}");
@@ -428,7 +425,7 @@ impl App {
         let tab = under.filter(|tab| source.yielded.contains_key(*tab));
         let lost = tab.and_then(|tab| source.yielded.get(tab).copied());
         source.pointer_moved(tab, at, lost, now);
-        let Some(tab) = source.pointer_claim(self.window_focused, lost, now) else { return };
+        let Some(tab) = source.pointer_claim(self.window_focused, now) else { return };
         if self.reclaim_source(&tab) {
             self.mirror_views.source.pointer_took.insert(tab.clone(), now);
             eprintln!("[mirror-reclaim] pointer: {tab}");
@@ -644,8 +641,8 @@ mod tests {
         wait("a focused viewer takes it", || source.size() == (150, 40));
     }
 
-    /// 포인터는 창이 앞에 있고 거울 칸 위에서 실제로 움직였을 때 한 번만 되찾는다. 다른 쪽이 방금 가져갔으면
-    /// 기다리고, 가져간 뒤 기다림이 끝나고 다시 움직이면 또 되찾는다.
+    /// 포인터는 거울 칸 위에서 실제로 움직였을 때 한 번만 되찾는다. 다른 쪽이 방금 가져갔으면 기다리고, 가져간 뒤
+    /// 기다림이 끝나고 다시 움직이면 또 되찾는다.
     #[test]
     fn the_pointer_reclaims_once_per_arrival_and_waits_after_the_other_side() {
         use super::{ViewHold, LOST_COOLDOWN, POINTER_DWELL};
@@ -657,57 +654,63 @@ mod tests {
 
         hold.pointer_moved(Some(tab), (10.0, 10.0), None, t0);
         hold.pointer_moved(Some(tab), (30.0, 10.0), None, t0 + ms(50));
-        assert_eq!(hold.pointer_claim(true, None, t0 + ms(50)), None, "passing over is not arriving");
+        assert_eq!(hold.pointer_claim(true, t0 + ms(50)), None, "passing over is not arriving");
         hold.pointer_moved(Some(tab), (31.0, 10.0), None, t0 + POINTER_DWELL);
-        assert_eq!(hold.pointer_claim(false, None, t0 + POINTER_DWELL), None, "a window in the back does not take the grid");
-        assert_eq!(hold.pointer_claim(true, None, t0 + POINTER_DWELL).as_deref(), Some(tab));
+        assert_eq!(hold.pointer_claim(true, t0 + POINTER_DWELL).as_deref(), Some(tab));
         hold.pointer_moved(Some(tab), (60.0, 10.0), None, t0 + ms(400));
-        assert_eq!(hold.pointer_claim(true, None, t0 + ms(400)), None, "one reclaim per arrival");
+        assert_eq!(hold.pointer_claim(true, t0 + ms(400)), None, "one reclaim per arrival");
 
         // 다른 쪽이 가져갔다 — 기다리는 동안의 움직임은 세지 않는다.
         let lost = t0 + ms(500);
         hold.pointer_moved(Some(tab), (90.0, 10.0), Some(lost), lost + ms(100));
-        hold.pointer_moved(Some(tab), (120.0, 10.0), Some(lost), lost + ms(900));
-        assert_eq!(hold.pointer_claim(true, Some(lost), lost + ms(900)), None, "the other side just touched");
+        hold.pointer_moved(Some(tab), (120.0, 10.0), Some(lost), lost + LOST_COOLDOWN - ms(50));
+        assert_eq!(hold.pointer_claim(true, lost + LOST_COOLDOWN - ms(50)), None, "the other side just touched");
         hold.pointer_moved(Some(tab), (121.0, 10.0), Some(lost), lost + LOST_COOLDOWN);
-        assert_eq!(hold.pointer_claim(true, Some(lost), lost + LOST_COOLDOWN), None, "movement before the wait ended does not count");
+        assert_eq!(hold.pointer_claim(true, lost + LOST_COOLDOWN), None, "movement before the wait ended does not count");
         hold.pointer_moved(Some(tab), (140.0, 10.0), Some(lost), lost + LOST_COOLDOWN + ms(100));
-        assert_eq!(hold.pointer_claim(true, Some(lost), lost + LOST_COOLDOWN + ms(100)).as_deref(), Some(tab));
+        assert_eq!(hold.pointer_claim(true, lost + LOST_COOLDOWN + ms(100)).as_deref(), Some(tab));
 
         hold.pointer_moved(None, (900.0, 10.0), None, lost + ms(3000));
-        assert_eq!(hold.pointer_claim(true, None, lost + ms(3000)), None, "off the mirror pane");
+        assert_eq!(hold.pointer_claim(true, lost + ms(3000)), None, "off the mirror pane");
     }
 
-    /// 포인터로 되찾은 것을 곧 도로 빼앗기면 두 기기에 사람이 있다 — 그 칸은 여기서 만질 때까지 포인터로 안 뺏는다.
+    /// 앞에 있지 않은 창도 마우스를 올리면 되찾는다 — 스치는 것보다 조금 더 머물 때.
     #[test]
-    fn a_contested_pointer_stands_aside_until_a_real_touch() {
-        use super::{ViewHold, CONTEST, LOST_COOLDOWN};
-        use std::collections::HashSet;
+    fn a_window_in_the_back_answers_the_pointer_after_a_longer_stay() {
+        use super::{ViewHold, POINTER_DWELL, POINTER_DWELL_BEHIND};
+        use std::time::Instant;
+        let mut hold = ViewHold::default();
+        let t0 = Instant::now();
+        hold.pointer_moved(Some("behind"), (10.0, 10.0), None, t0);
+        hold.pointer_moved(Some("behind"), (40.0, 10.0), None, t0 + POINTER_DWELL);
+        assert_eq!(hold.pointer_claim(false, t0 + POINTER_DWELL), None);
+        assert_eq!(hold.pointer_claim(false, t0 + POINTER_DWELL_BEHIND).as_deref(), Some("behind"));
+    }
+
+    /// 되찾은 것을 곧 도로 빼앗기면 조금 더 쉬었다 되찾는다 — 두 기기를 오가는 한 사람이 누르지 않아도 되게.
+    #[test]
+    fn going_back_and_forth_between_devices_only_slows_the_pointer_down() {
+        use super::{ViewHold, CONTEST, CONTEST_REST, LOST_COOLDOWN};
         use std::time::{Duration, Instant};
-        let tab = "contest-fixture".to_string();
+        let tab = "contest-fixture";
         let mut hold = ViewHold::default();
         let t0 = Instant::now();
         let ms = |n: u64| Duration::from_millis(n);
-        hold.pointer_moved(Some(&tab), (10.0, 10.0), None, t0);
-        hold.pointer_moved(Some(&tab), (40.0, 10.0), None, t0 + ms(200));
-        assert!(hold.pointer_claim(true, None, t0 + ms(200)).is_some());
-        hold.pointer_took.insert(tab.clone(), t0 + ms(200));
+        hold.pointer_moved(Some(tab), (10.0, 10.0), None, t0);
+        hold.pointer_moved(Some(tab), (40.0, 10.0), None, t0 + ms(200));
+        assert!(hold.pointer_claim(true, t0 + ms(200)).is_some());
+        hold.pointer_took.insert(tab.into(), t0 + ms(200));
 
         let lost = t0 + ms(2000);
         assert!(lost - (t0 + ms(200)) < CONTEST);
-        let after = lost + LOST_COOLDOWN + ms(100);
-        hold.pointer_moved(Some(&tab), (80.0, 10.0), Some(lost), after);
-        hold.pointer_moved(Some(&tab), (120.0, 10.0), Some(lost), after + ms(100));
-        assert_eq!(hold.pointer_claim(true, Some(lost), after + ms(100)), None, "taken back right away: stand aside");
-
-        let seen: HashSet<String> = [tab.clone()].into();
-        hold.note_touch(&tab);
-        hold.step(&seen, &HashSet::new(), None, after + ms(200));
-        let lost = after + ms(300);
-        let later = lost + LOST_COOLDOWN + ms(100);
-        hold.pointer_moved(Some(&tab), (160.0, 10.0), Some(lost), later);
-        hold.pointer_moved(Some(&tab), (200.0, 10.0), Some(lost), later + ms(100));
-        assert_eq!(hold.pointer_claim(true, Some(lost), later + ms(100)).as_deref(), Some(tab.as_str()), "a touch here ends the contest");
+        let early = lost + LOST_COOLDOWN + ms(100);
+        hold.pointer_moved(Some(tab), (80.0, 10.0), Some(lost), early);
+        hold.pointer_moved(Some(tab), (120.0, 10.0), Some(lost), early + ms(100));
+        assert_eq!(hold.pointer_claim(true, early + ms(100)), None, "taken back right away: rest first");
+        let rested = lost + CONTEST_REST + ms(50);
+        hold.pointer_moved(Some(tab), (121.0, 10.0), Some(lost), rested);
+        hold.pointer_moved(Some(tab), (150.0, 10.0), Some(lost), rested + ms(50));
+        assert_eq!(hold.pointer_claim(true, rested + ms(50)).as_deref(), Some(tab), "then the pointer works again without a click");
     }
 
     /// 표시는 비켜 선 뒤 조금 그대로일 때 뜨고, 크기가 같으면 안 뜨고, 되찾는 동안 「맞추는 중」으로 이어지다 맞으면 진다.
@@ -766,11 +769,11 @@ mod tests {
         let lost = Some(taken);
         hold.pointer_moved(Some(&tab), (10.0, 10.0), lost, taken + ms(100));
         hold.pointer_moved(Some(&tab), (40.0, 10.0), lost, taken + ms(400));
-        assert_eq!(hold.pointer_claim(true, lost, taken + ms(400)), None, "the mirror just took it");
+        assert_eq!(hold.pointer_claim(true, taken + ms(400)), None, "the mirror just took it");
         let after = taken + LOST_COOLDOWN + POINTER_DWELL;
         hold.pointer_moved(Some(&tab), (80.0, 10.0), lost, after);
         hold.pointer_moved(Some(&tab), (120.0, 10.0), lost, after + ms(50));
-        assert_eq!(hold.pointer_claim(true, lost, after + ms(50)).as_deref(), Some(tab.as_str()));
+        assert_eq!(hold.pointer_claim(true, after + ms(50)).as_deref(), Some(tab.as_str()));
 
         hold.step_source(&seen, &none, after + ms(600));
         assert!(hold.yielded.is_empty(), "back to its own size: nothing to reclaim");

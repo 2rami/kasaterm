@@ -75,6 +75,7 @@ pub(crate) const ACTIONS: &[Action] = &[
     act("float.restore_all", "접은 창 모두 펴기", Group::Window, ""),
     act("window.fullscreen", "전체 화면", Group::Window, "ctrl+cmd+f"),
     act("view.sidebar", "사이드바", Group::View, "cmd+/"),
+    act("view.activity", "활동 보기", Group::View, "cmd+."),
     act("view.info", "정보 칼럼", Group::View, ""),
     act("view.files", "파일 트리", Group::View, ""),
     act("view.place.left", "사이드바 왼쪽", Group::View, ""),
@@ -308,6 +309,7 @@ impl App {
                 }
             }
             "view.sidebar" => self.toggle_sidebar(),
+            "view.activity" => self.toggle_activity(),
             "view.info" => self.toggle_git_col(),
             "view.files" => self.toggle_file_tree(),
             "view.place.left" => self.settings_apply(SettingsAction::TabPosition("side")),
@@ -357,6 +359,7 @@ impl App {
         let place = if self.tabs_on_top { "top" } else if self.sidebar_right { "right" } else { "left" };
         match id {
             "view.sidebar" => self.sidebar_visible,
+            "view.activity" => self.activity.on && self.sidebar_visible,
             "view.info" => self.git.col_visible,
             "view.files" => self.file_tree.visible,
             "pane.zoom" => self.live_zoom().is_some(),

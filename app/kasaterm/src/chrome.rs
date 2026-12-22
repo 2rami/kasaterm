@@ -2395,6 +2395,10 @@ impl App {
         if !self.tray_icons() {
             return false;
         }
+        if self.statusbar.activity_rect.is_some_and(|r| cx >= r.0 && cx < r.0 + r.2 && cy >= r.1 && cy < r.1 + r.3) {
+            self.toggle_activity();
+            return true;
+        }
         let bar = &self.statusbar;
         let hit = [
             (bar.alerts_rect, crate::state::StatusbarPopover::Alerts),

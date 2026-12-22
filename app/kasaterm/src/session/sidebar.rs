@@ -244,7 +244,7 @@ impl App {
     }
 
     pub(crate) fn sidebar_content_h(&self) -> f32 {
-        self.sidebar_devices_content_h()
+        self.activity_height().unwrap_or_else(|| self.sidebar_devices_content_h())
     }
 
     /// 아래 절까지 포함한 세로 구간 — 절 배치는 이 값으로 잰다.
@@ -346,6 +346,11 @@ impl App {
             let plus = (x0 + tabs.len() as f32 * (tab_w + gap), y, plus_w, tab_h);
             // 가로 탭엔 아래로 펼 자리가 없다 — pane 목록도 배치도도 세로 전용.
             return (tabs, closes, plus, Vec::new(), Vec::new(), Vec::new());
+        }
+        // 활동 보기가 방 카드 자리를 다 쓴다 — 카드 자리를 남기면 안 보이는 카드가 눌린다.
+        if self.activity.on {
+            let plus = self.sidebar_tray_rects(win_h).map_or((0.0, 0.0, 0.0, 0.0), |tray| tray.plus);
+            return (Vec::new(), Vec::new(), plus, Vec::new(), Vec::new(), Vec::new());
         }
         let metrics = crate::chrome::SidebarMetrics::new(self.tab_strip_w());
         let tab_x = self.tab_strip_x() + SIDEBAR_TAB_INSET;

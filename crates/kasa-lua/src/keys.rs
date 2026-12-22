@@ -121,6 +121,7 @@ pub const ACTIONS: &[&str] = &[
     "float.restore_all",
     "window.fullscreen",
     "view.sidebar",
+    "view.activity",
     "view.info",
     "view.files",
     "memory.open",

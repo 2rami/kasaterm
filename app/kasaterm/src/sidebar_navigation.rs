@@ -1,5 +1,6 @@
 use super::*;
 mod responsive_probe;
+pub(crate) mod activity;
 mod device_order;
 mod devices;
 mod device_probe;

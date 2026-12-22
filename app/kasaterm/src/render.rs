@@ -1604,6 +1604,7 @@ impl App {
         self.info.navigation.list_rooms.default_list = self.sidebar_list_body;
         let sidebar_frame = self.sidebar_frame();
         self.info.navigation.local_content_h = self.sidebar_local_content_h();
+        self.refresh_activity();
         self.info.navigation.scroll = self.sidebar_scroll_px.clamp(0.0, self.sidebar_max_scroll(sb_win_h));
         // 방마다 탭 글리프 — 내부 방(설정·보드)은 셸이 아니라 자기 아이콘을 단다.
         // 이름으로 고르는 `tab_icon_glyph` 는 「설정」에도 터미널 글리프를 줘서
@@ -2566,8 +2567,12 @@ impl App {
             }
             if sb_sliding { g.push_clip(sb_paint_x, 0.0, sb_paint_w, sb_win_h); }
             let new_room_key = self.tmux.is_none();
-            crate::sidebar_navigation::draw(g, &mut self.info, sb_cursor, tab_strip_w,
-                (tab_strip_x, sb_view.0, tab_strip_w, sb_full_h), new_room_key);
+            let nav_w = if self.activity.on { 0.0 } else { tab_strip_w };
+            crate::sidebar_navigation::draw(g, &mut self.info, sb_cursor, nav_w,
+                (tab_strip_x, sb_view.0, nav_w, sb_full_h), new_room_key);
+            crate::sidebar_navigation::activity::draw(g, &mut self.activity, sb_cursor,
+                (tab_strip_x, sb_view.0, tab_strip_w, sb_full_h), self.sidebar_scroll_px);
+            self.statusbar.activity_on = self.activity.on;
             if sb_sliding { g.pop_clip(); }
             if let Some(rect) = settings_title {
                 crate::native_controls::toolbar_button(g, rect, sb_cursor, "settings-2", settings_window_open);
@@ -4163,7 +4168,7 @@ impl App {
             }
             // 맨 윗줄 단추는 칸 머리 **뒤에** 그린다 — 사이드바를 접으면 첫 칸 머리가 신호등 밑까지 깔리는데,
             // 먼저 그리면 그 머리 바탕이 단추를 덮는다.
-            crate::sidebar_pulse::draw_view_switch(g, &mut self.pulse, sb_cursor, view_switch, self.sidebar_list_body);
+            crate::sidebar_pulse::draw_view_switch(g, &mut self.pulse, sb_cursor, view_switch, (!self.activity.on).then_some(self.sidebar_list_body));
             if !self.lite && !self.tabs_on_top {
                 crate::native_controls::toolbar_button(g, sidebar_toggle, sb_cursor, if sidebar_on_right { "panel-right" } else { "panel-left" }, tab_strip_w > 0.0);
                 g.icon_tip(sidebar_toggle, Tip::name(if tab_strip_w > 0.0 { "사이드바 접기" } else { "사이드바 열기" }));

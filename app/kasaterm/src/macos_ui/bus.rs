@@ -24,6 +24,8 @@ pub(crate) enum Owner {
     Confirm,
     Settings,
     Update,
+    /// 앞에 있지 않은 본창 위의 포인터(`hover.rs`). `tag` 가 자리다.
+    Hover,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

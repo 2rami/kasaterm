@@ -10,10 +10,12 @@ receives. Its conversation record is bound, so the drawn view can open. Viewer a
   the yielded viewer's size (that lease used to stay and pin the grid while nobody looked).
 - `wheel`: with the source in a mouse-reporting alternate screen, the viewer's wheel reaches the source app.
 - `reclaim`: two viewers trade the grid. The one that lost it shows the 「다른 기기 크기」 badge and takes it back on
-  window focus, pointer movement over the pane, a badge click and wake. Pointer movement waits while the other side
-  just touched, stands aside once a pointer reclaim was taken back at once (no ping-pong), and nothing flips while
-  nobody touches. Steps wait for the viewers' reports (`KASATERM_TEST_MIRROR_RECLAIM_DIR`), not for a clock.
+  window focus, pointer movement over the pane, a badge click and wake. A pointer reclaim that was taken back at once
+  only rests longer: the next movement works again without a click. Nothing flips while nobody touches. Steps wait for
+  the viewers' reports (`KASATERM_TEST_MIRROR_RECLAIM_DIR`), not for a clock.
 - `reclaim-shell`: the same against a plain zsh pane of a second source app (a shell mirror).
+- `behind`: the real mouse moves over two viewers while another app is in front. Neither window is focused or clicked,
+  and the one under the pointer still takes the grid. Moves the machine's pointer, so nobody should be using it.
 """
 import argparse
 import json
@@ -29,10 +31,11 @@ import urllib.request
 
 if sys.platform != 'darwin':
     raise SystemExit('This fixture drives the macOS app')
-CASES = ['default', 'pair', 'same', 'wheel', 'reclaim', 'reclaim-shell']
+CASES = ['default', 'pair', 'same', 'wheel', 'reclaim', 'reclaim-shell', 'behind']
 parser = argparse.ArgumentParser()
 parser.add_argument('--case', action='append', choices=CASES)
 args = parser.parse_args()
+# `behind` takes the pointer away from whoever is at the machine, so it only runs when named.
 repo = pathlib.Path(__file__).resolve().parents[5]
 target = pathlib.Path(os.environ.get('CARGO_TARGET_DIR', str(repo / 'target'))) / 'debug'
 binary = target / 'kasaterm'
@@ -247,16 +250,10 @@ def reclaim_flow(case, viewer):
             flips.append(f'{case}: {what} without {needle!r} in the log')
         return time.monotonic()
 
-    lost_b = step('focus reclaims', a, a_size, '[mirror-reclaim] focus:', 'blur', 'focus')
+    step('focus reclaims', a, a_size, '[mirror-reclaim] focus:', 'blur', 'focus')
     wait_for(lambda: shows_badge(b), 15, 'B shows the badge')
     a.capture(f'{case}-2-a-focus')
     b.capture(f'{case}-2-b-lost')
-    # The other side just touched: pointer movement inside the wait does not take it back.
-    if time.monotonic() - lost_b < 1.0:
-        b.cmd('hover 0.30 0.40', 'hover 0.55 0.50', 'hover 0.70 0.60')
-        time.sleep(.6)
-        if holds(b) or not source_is(a_size):
-            flips.append(f'{case}: pointer took it back right after the other side touched')
     time.sleep(1.8)
     step('pointer reclaims', b, b_size, '[mirror-reclaim] pointer:', 'hover 0.32 0.42', .3, 'hover 0.62 0.52')
     wait_for(lambda: shows_badge(a), 15, 'A shows the badge again')
@@ -265,32 +262,27 @@ def reclaim_flow(case, viewer):
     if len(size_log()) != quiet:
         flips.append(f'{case}: the grid moved while nobody touched')
 
-    # A takes it with the pointer, B's pointer takes it back at once: A's next pointer movement stands aside.
+    # One person going back and forth: A takes it, B takes it back at once, and A's pointer works again after a rest.
     step('A pointer reclaims', a, a_size, '[mirror-reclaim] pointer:', 'hover 0.30 0.40', .3, 'hover 0.60 0.55')
-    time.sleep(1.8)
+    time.sleep(1.0)
     step('B pointer takes it back', b, b_size, '[mirror-reclaim] pointer:', 'hover 0.40 0.45', .3, 'hover 0.66 0.58')
-    contested = len(size_log())
-    time.sleep(1.8)
-    for fx in (0.35, 0.55, 0.75, 0.45):
-        a.cmd(f'hover {fx:.2f} 0.50')
-        time.sleep(.35)
-    time.sleep(1.5)
-    if len(size_log()) != contested or holds(a):
-        flips.append(f'{case}: a contested pointer took the grid again')
-    wait_for(lambda: shows_badge(a), 15, 'A badge while contested')
-    a.capture(f'{case}-3-a-contested')
+    wait_for(lambda: shows_badge(a), 15, 'A badge while it rests')
+    time.sleep(2.7)
+    step('A pointer works again without a click', a, a_size, '[mirror-reclaim] pointer:', 'hover 0.35 0.50', .1, 'hover 0.55 0.50')
+    a.capture(f'{case}-3-a-back')
 
-    step('badge click reclaims', a, a_size, '[mirror-reclaim] badge:', 'click-badge')
-    a.capture(f'{case}-4-a-badge-click')
+    wait_for(lambda: shows_badge(b), 15, 'B badge')
+    step('badge click reclaims', b, b_size, '[mirror-reclaim] badge:', 'click-badge')
+    b.capture(f'{case}-4-b-badge-click')
     time.sleep(1)
-    step('wake reclaims', b, b_size, '[mirror-reclaim] wake:', 'wake')
+    step('wake reclaims', a, a_size, '[mirror-reclaim] wake:', 'wake')
     quiet = len(size_log())
     time.sleep(5)
     if len(size_log()) != quiet:
         flips.append(f'{case}: the grid moved after the last touch')
 
     seen = changes_between(start - .5, time.time())
-    want = [a_size, b_size, a_size, b_size, a_size, b_size]
+    want = [a_size, b_size] + [a_size, b_size] * 2 + [a_size]
     if seen != want:
         flips.append(f'{case}: source sizes {seen}, expected {want}')
     # The badge never blinks: a run shorter than a few reports between two others is a flash.
@@ -307,6 +299,51 @@ def reclaim_flow(case, viewer):
             flips.append(f'{case}: badge blinked on {app.folder.name}: {short}')
     (root / f'{case}-report.json').write_text(json.dumps({'a': a_size, 'b': b_size, 'sizes': seen}, indent=2))
     return flips
+
+
+def move_mouse(x, y):
+    import ctypes
+    class Point(ctypes.Structure):
+        _fields_ = [('x', ctypes.c_double), ('y', ctypes.c_double)]
+    cg = ctypes.CDLL('/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices')
+    cg.CGEventCreateMouseEvent.restype = ctypes.c_void_p
+    cg.CGEventCreateMouseEvent.argtypes = [ctypes.c_void_p, ctypes.c_uint32, Point, ctypes.c_uint32]
+    cg.CGEventPost.argtypes = [ctypes.c_uint32, ctypes.c_void_p]
+    cg.CGEventPost(0, cg.CGEventCreateMouseEvent(None, 5, Point(x, y), 0))
+
+
+def behind_flow(case, viewer):
+    """The real pointer goes back and forth over two windows in the back; no click, no focus."""
+    # Points on the screen. The pointer stays in the bottom fifth, below whatever window the front app shows.
+    places = {'a': (10, 40, 760, 880), 'b': (790, 40, 560, 880)}
+    apps, sizes = {}, {}
+    for name, (x, y, w, h) in places.items():
+        apps[name] = viewer(f'{case}-{name}', f'{w},{h}', {
+            'KASATERM_WINDOW_POS': f'{x * 2},{y * 2}', 'KASATERM_TEST_MIRROR_RECLAIM_DIR': str(root / f'{case}-{name}-probe')})
+        sizes[name] = tuple(wait_for(lambda: holds(apps[name]), 20, f'{name} holds when it starts viewing')['target'])
+    if sizes['a'] == sizes['b']:
+        return [f'{case}: viewers asked for the same size {sizes}']
+    # A window that never had the focus believes it does until it is told otherwise.
+    for app in apps.values():
+        app.cmd('blur')
+    subprocess.run(['open', '-a', 'Finder'], check=True)
+    wait_for(lambda: shows_badge(apps['a']), 15, 'a shows the badge')
+    failures = []
+    for turn in ('a', 'b', 'a', 'b'):
+        app, (x, y, w, h) = apps[turn], places[turn]
+        started = time.monotonic()
+        while time.monotonic() - started < 8 and not (holds(app) and source_is(sizes[turn])):
+            k = (time.monotonic() - started) % 1.0
+            move_mouse(x + w * (.4 + .3 * k), y + h * (.82 + .08 * k))
+            time.sleep(.03)
+        if not holds(app):
+            failures.append(f'{case}: the pointer over {turn} did not take the grid')
+            continue
+        print(f'{case}: {turn} followed the pointer in {time.monotonic() - started:.2f}s', flush=True)
+        if any(row['focused'] for row in app.reports()[-3:]):
+            failures.append(f'{case}: {turn} was focused, so this did not test a window in the back')
+        time.sleep(1.2)
+    return failures
 
 
 def settle(seconds):
@@ -355,7 +392,7 @@ try:
 
     own = settle(2)
     print('source own size', own, flush=True)
-    for case in args.case or CASES:
+    for case in args.case or [case for case in CASES if case != 'behind']:
         try:
             if case == 'default':
                 start = time.time()
@@ -399,6 +436,11 @@ try:
                     failures.append(f'{case}: source not back to {own}')
             elif case == 'reclaim':
                 failures.extend(reclaim_flow(case, viewer))
+                for app in list(viewers):
+                    stop(app)
+                settle(2)
+            elif case == 'behind':
+                failures.extend(behind_flow(case, viewer))
                 for app in list(viewers):
                     stop(app)
                 settle(2)
