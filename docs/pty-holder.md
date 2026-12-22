@@ -107,7 +107,10 @@
 2. 새 것은 제어 소켓을 `pty-holder.sock.<pid>` 에 먼저 열고, 옛 것에 `export` 를 청한다.
 3. 옛 것은 제어 요청을 막고, 셸마다 읽기를 세운 뒤(≤250ms) 화면을 떠 한 줄로 보낸다 —
    `{handoff: 1, sessions: [{id, shell, shell_pid, tty, cols, rows, resume_token, resume[], screen(VT, base64)}]}`. 이어서 master fd
-   를 하나씩 SCM_RIGHTS 로 보낸다(fd 하나에 1바이트, 줄 뒤에 따라오므로 받는 쪽은 줄을 버퍼 없이 읽는다).
+   를 하나씩 SCM_RIGHTS 로 보낸다(fd 하나에 1바이트, 줄 뒤에 따라오므로 받는 쪽은 줄 끝까지만 가져온다 — `read_line_before_fd`).
+   맥은 상대가 안 읽은 만큼 보내는 쪽 한도를 줄이고 fd 를 실을 자리가 없으면 `EMSGSIZE`(Message too long)를 준다. 그래서 `send_fd` 는
+   상대가 앞 줄을 다 읽을 때까지 다시 하고, 받는 쪽은 줄을 크게 읽는다. 한 바이트씩 읽던 때는 셸 화면이 길면 넘기기가 매번 접혀,
+   업데이트를 받아도 쥐는 코드는 옛 판(0.2.348)에 머물렀다(2026-12-22, 한 기기에서 열 번 연속).
 4. 새 것은 같은 id 로 `PtySession::adopt_live` 한다 — 화면 VT 바이트를 먼저 먹이고, tty·OSC 7577 토큰·기록을 이어받는다.
    그다음 소켓 이름을 `rename` 으로 바꿔 끼우고, 옛 것에 `{"method":"exported"}` 를 보낸다. 앱의 연결은 어느 순간에도 받는
    쪽을 만난다.

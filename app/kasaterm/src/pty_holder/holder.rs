@@ -592,17 +592,10 @@ fn adopt(row: &serde_json::Value, fd: std::os::fd::OwnedFd) -> anyhow::Result<Ar
 fn take_over_from(
     control: &std::path::Path,
 ) -> anyhow::Result<(usize, std::os::unix::net::UnixStream, Option<std::net::TcpListener>)> {
-    use std::io::Read;
     let mut stream = std::os::unix::net::UnixStream::connect(control)?;
     stream.set_read_timeout(Some(std::time::Duration::from_secs(20)))?;
     writeln!(stream, "{}", serde_json::json!({ "method": "export", "params": {} }))?;
-    // 줄 뒤에 fd 를 실은 바이트가 따라온다. 버퍼로 읽으면 그 바이트를 일반 읽기로 삼켜 fd 를 잃는다.
-    let mut line = Vec::new();
-    let mut byte = [0u8; 1];
-    while byte[0] != b'\n' {
-        anyhow::ensure!(stream.read(&mut byte)? == 1, "옛 쥐는 프로세스가 답 없이 닫았다");
-        line.push(byte[0]);
-    }
+    let line = read_line_before_fd(&stream)?;
     let reply: serde_json::Value = serde_json::from_slice(&line)?;
     anyhow::ensure!(reply["ok"].as_bool() == Some(true), "{}", reply["error"].as_str().unwrap_or("export 실패"));
     let rows = reply["result"]["sessions"].as_array().cloned().unwrap_or_default();
@@ -626,8 +619,57 @@ fn take_over_from(
     Ok((adopted.len(), stream, api))
 }
 
+/// 줄 하나만 읽는다. 줄 뒤에 fd 를 실은 바이트가 따라오므로 그 너머를 일반 읽기로 삼키면 fd 를 잃는다 — 먼저 들여다보고
+/// (`MSG_PEEK`) 줄 끝까지만 가져온다. 한 바이트씩 읽으면 셸 화면을 실은 수 MB 줄에서 보내는 쪽이 늘 앞서가, 고치기 전
+/// 판의 [`send_fd`] 가 꽉 찬 소켓에 fd 를 못 싣고 넘기기를 접는다.
+#[cfg(unix)]
+fn read_line_before_fd(mut sock: &std::os::unix::net::UnixStream) -> anyhow::Result<Vec<u8>> {
+    use std::io::Read;
+    use std::os::fd::AsRawFd;
+    let mut line = Vec::new();
+    let mut chunk = vec![0u8; 64 * 1024];
+    loop {
+        let seen = unsafe { libc::recv(sock.as_raw_fd(), chunk.as_mut_ptr().cast(), chunk.len(), libc::MSG_PEEK) };
+        if seen < 0 {
+            let e = std::io::Error::last_os_error();
+            if e.kind() == std::io::ErrorKind::Interrupted {
+                continue;
+            }
+            return Err(e.into());
+        }
+        anyhow::ensure!(seen > 0, "옛 쥐는 프로세스가 답 없이 닫았다");
+        let seen = &chunk[..seen as usize];
+        let end = seen.iter().position(|b| *b == b'\n').map(|i| i + 1);
+        let take = end.unwrap_or(seen.len());
+        sock.read_exact(&mut chunk[..take])?;
+        line.extend_from_slice(&chunk[..take]);
+        if end.is_some() {
+            return Ok(line);
+        }
+    }
+}
+
+/// fd 하나를 1바이트에 실어 보낸다. 맥은 받는 쪽이 아직 안 읽은 만큼 보내는 쪽 한도를 줄이고, fd 를 실을 자리가 없으면
+/// 기다리지 않고 `EMSGSIZE` 로 돌려준다. 앞서 보낸 긴 줄을 상대가 다 읽을 때까지 다시 한다.
 #[cfg(unix)]
 pub(super) fn send_fd(sock: &std::os::unix::net::UnixStream, fd: std::os::fd::RawFd) -> std::io::Result<()> {
+    const PATIENCE: std::time::Duration = std::time::Duration::from_secs(20);
+    let started = std::time::Instant::now();
+    loop {
+        match try_send_fd(sock, fd) {
+            Err(e)
+                if matches!(e.raw_os_error(), Some(libc::EMSGSIZE | libc::ENOBUFS | libc::EINTR))
+                    && started.elapsed() < PATIENCE =>
+            {
+                std::thread::sleep(std::time::Duration::from_millis(2));
+            }
+            done => return done,
+        }
+    }
+}
+
+#[cfg(unix)]
+fn try_send_fd(sock: &std::os::unix::net::UnixStream, fd: std::os::fd::RawFd) -> std::io::Result<()> {
     use std::os::fd::AsRawFd;
     let mut byte = [0u8; 1];
     let mut iov = libc::iovec { iov_base: byte.as_mut_ptr().cast(), iov_len: 1 };
@@ -1026,6 +1068,41 @@ mod tests {
         handle("close", &serde_json::json!({ "id": id }), &serde_json::json!({})).unwrap();
         assert!(reaped(pid), "넘겨받은 셸도 close 로 끝나야 한다");
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// 셸 화면을 실은 줄은 수 MB 까지 간다. 상대가 그 줄을 아직 읽는 동안에도 뒤따르는 fd 가 넘어가야 한다.
+    #[test]
+    fn descriptors_follow_a_line_longer_than_the_socket_buffer() {
+        use std::io::Read;
+        let long = format!("{}\n", "x".repeat(300_000));
+        for slow in [true, false] {
+            for _ in 0..12 {
+                let (old, new) = std::os::unix::net::UnixStream::pair().unwrap();
+                let sent = long.clone();
+                let sender = std::thread::spawn(move || {
+                    (&old).write_all(sent.as_bytes())?;
+                    for _ in 0..3 {
+                        send_fd(&old, 0)?;
+                    }
+                    std::io::Result::Ok(())
+                });
+                let line = if slow {
+                    let (mut line, mut byte) = (Vec::new(), [0u8; 1]);
+                    while byte[0] != b'\n' {
+                        assert_eq!((&new).read(&mut byte).unwrap(), 1);
+                        line.push(byte[0]);
+                    }
+                    line
+                } else {
+                    read_line_before_fd(&new).unwrap()
+                };
+                assert_eq!(line.len(), long.len(), "줄 너머를 삼키지 않는다");
+                for _ in 0..3 {
+                    recv_fd(&new).unwrap();
+                }
+                sender.join().unwrap().unwrap();
+            }
+        }
     }
 
     /// 받는 쪽이 자리를 잇지 못하면(답 없이 끊김) 옛 쪽이 같은 fd 로 셸을 도로 쥔다 — 셸도 화면도 잃지 않는다.
