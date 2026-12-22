@@ -2642,7 +2642,8 @@ impl App {
             // 맥의 재질 위에서는 팔레트 색을 반투명으로 얹고, 띠는 바탕 칠이 이미 덮었다.
             let material = g.window_material();
             let tint = |color| if material { crate::window_glass::over_material(color) } else { color };
-            if !material {
+            // 칸 머리가 띠에 앉는 배치에서는 그 밑에 첫 줄 글자가 이미 서 있다 — 바탕 칠이 띠까지 덮었으니 다시 칠하지 않는다.
+            if !material && !crate::rex_band() {
                 g.rect(0.0, 0.0, win_px.0 / scale, title_h(), theme::titlebar_bg());
             }
             if sb_paint_w > 0.0 {

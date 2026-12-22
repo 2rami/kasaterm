@@ -180,6 +180,10 @@ pub(crate) struct PaneOptions {
     pub tab_icons_color: bool,
     pub tabs_fill: bool,
     pub motion: crate::motion::Style,
+    /// 칸 밖 바탕에 맥 재질을 깐다. 끄면 테마 색으로 칠한다.
+    pub window_material: bool,
+    /// 재질 위에 테마 색을 진하게 얹는다.
+    pub material_tint: bool,
     pub float_corner: Spot,
     pub notice_spot: Spot,
     /// 트랙패드로 오므리고 벌려 칸 글자를 키우고 줄인다.
@@ -229,6 +233,8 @@ impl PaneOptions {
             close_grace: number("closed_pane_grace_secs", 10, Self::MAX_GRACE.into()) as u16,
             tab_icons_color: toggle("tab_icons_color", false),
             tabs_fill: toggle("tabs_fill", false),
+            window_material: toggle("window_material", true),
+            material_tint: toggle("window_material_tint", true),
             motion: read_choice(settings, "animation_style", &crate::motion::Style::CHOICES),
             float_corner: read_choice(settings, "floating_corner", &Spot::CORNERS),
             notice_spot: read_choice(settings, "notice_position", &Spot::NOTICE),
@@ -280,6 +286,8 @@ pub(crate) enum Change {
     TabIconsColor(bool),
     TabsFill(bool),
     Motion(crate::motion::Style),
+    WindowMaterial(bool),
+    MaterialTint(bool),
     FloatCorner(Spot),
     NoticeSpot(Spot),
     PinchZoom(bool),
@@ -328,6 +336,8 @@ impl App {
             CloseGrace(secs) => ("closed_pane_grace_secs", json!(secs)),
             TabIconsColor(on) => ("tab_icons_color", json!(on)),
             TabsFill(on) => ("tabs_fill", json!(on)),
+            WindowMaterial(on) => ("window_material", json!(on)),
+            MaterialTint(on) => ("window_material_tint", json!(on)),
             Motion(style) => ("animation_style", json!(choice_id(style, &crate::motion::Style::CHOICES))),
             FloatCorner(spot) => ("floating_corner", json!(choice_id(spot, &Spot::CORNERS))),
             NoticeSpot(spot) => ("notice_position", json!(choice_id(spot, &Spot::NOTICE))),
@@ -354,6 +364,9 @@ impl App {
         let padding_changed = next.padding() != self.pane_options.padding();
         self.pane_options = next;
         next.motion.set();
+        crate::window_glass::set_tinted(next.material_tint);
+        let focused = self.window.as_ref().is_some_and(|w| w.has_focus());
+        self.refresh_main_glass(focused);
         let header = Header::from_id(settings["pane_header"].as_str().unwrap_or("")).unwrap_or(Header::Handle);
         let header_changed = header.set();
         if header_changed {

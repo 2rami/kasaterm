@@ -29,6 +29,13 @@ pub(super) fn appkit_page(s: &Snapshot) -> Page {
 
     let p = s.pane_options;
     let change = SettingsAction::PaneOption;
+    let mut material = Group::new(Some("창 재질")).row(Row::new("칸 밖 바탕", "투명도를 켜면 투명도가 이겨요", Some(Control::Segmented(vec![
+        Choice::new("유리", p.window_material, change(Change::WindowMaterial(true))),
+        Choice::new("불투명", !p.window_material, change(Change::WindowMaterial(false))),
+    ]))));
+    if p.window_material {
+        material.push(switch("테마 색으로 물들이기", p.material_tint, change(Change::MaterialTint(!p.material_tint))));
+    }
     let density = [("편안", PaneOptions::COMFORTABLE), ("촘촘", PaneOptions::COMPACT)]
         .map(|(label, (px, py))| Choice::new(label, (p.padding_x, p.padding_y) == (px, py), change(Change::Density(px, py))))
         .to_vec();
@@ -111,7 +118,7 @@ pub(super) fn appkit_page(s: &Snapshot) -> Page {
             Spot::CORNERS.map(|(item, _, label)| Choice::new(label, item == p.float_corner, change(Change::FloatCorner(item)))).to_vec(),
         )));
 
-    Page { note: None, groups: vec![sidebar, motion, glass, shape, focus, tabs, floating, quick] }
+    Page { note: None, groups: vec![sidebar, motion, material, glass, shape, focus, tabs, floating, quick] }
 }
 
 fn slider(label: &str, setting: RangeSetting, value: u8, action: Ramp) -> Row {

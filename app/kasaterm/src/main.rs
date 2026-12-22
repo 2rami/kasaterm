@@ -6796,6 +6796,7 @@ impl App {
             pane_options: {
                 let options = pane_options::PaneOptions::load(&pane_settings);
                 options.motion.set();
+                window_glass::set_tinted(options.material_tint);
                 app_actions::load(&pane_settings);
                 options
             },
