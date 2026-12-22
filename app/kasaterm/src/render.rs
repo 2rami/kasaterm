@@ -3147,15 +3147,33 @@ impl App {
             // style). Same rects + per-window state as the side strip — only
             // the paint differs: compact one-line pills, active cue = box +
             // top accent stroke, status dots on the leading glyph.
+            // 위에 선 지금 방 탭을 그 밑 칸과 한 판으로 잇는다 — 칸 안 탭(`draw_tab_join`)과 같은 결이다. 탭이 칸 사이 틈에
+            // 걸치거나 띠가 떠 있으면 이을 칸이 없어 알약으로 둔다.
+            let room_join: Option<RoomJoin> = sb_tabs.iter().find(|(i, _)| *i == sb_active)
+                .filter(|_| self.tabs_on_top && crate::band::now() == crate::band::Band::Shown)
+                .and_then(|(_, tab)| {
+                    let (x0, x1) = (tab.0 - 4.0, tab.0 + tab.2 + 4.0);
+                    let top = footer_slots.iter().map(|slot| slot.2).fold(f32::MAX, f32::min);
+                    let (id, _, y, ..) = footer_slots.iter()
+                        .find(|(_, x, y, w, _)| *y <= top && x + card_radius <= x0 && x1 <= x + w - card_radius)?;
+                    let headed = headers.iter().any(|h| h.id == *id);
+                    let color = if headed { header_colors.get(id).copied().unwrap_or_else(theme::header_bg) } else { theme::pane_bg() };
+                    Some(RoomJoin { pane: id.clone(), x0, x1, top: tab.1 - 4.0, neck: *y, color })
+                });
             if self.tabs_on_top {
                 over(g, true);
+                if let Some(join) = &room_join {
+                    join.fill(g);
+                }
                 for (i, (tx, ty, tw, th)) in &sb_tabs {
                     let is_active = *i == sb_active;
                     let is_hover = sb_hover == Some(*i);
                     // 이미 활성인 탭도 누를 수 있는 자리다 — 배경이 안 바뀌어도
                     // 커서는 손가락이어야 한다.
                     g.hover_pointer |= is_hover;
-                    if is_active {
+                    if is_active && room_join.is_some() {
+                        // 칸과 이은 판을 먼저 깔았다.
+                    } else if is_active {
                         round_rect(
                             g,
                             *tx,
@@ -4315,6 +4333,9 @@ impl App {
                     let card = (*fx, *fy, *fw, *fbox_h);
                     g.round_rect_stroke(card.0, card.1, card.2, card.3, card_radius,
                         theme::PANE_CARD_BORDER, theme::border());
+                    if let Some(join) = room_join.as_ref().filter(|join| join.pane == *fid) {
+                        join.open_neck(g);
+                    }
                     // pane 테두리 — 분할한 방의 포커스된 pane 하나만 두른다. claude pane 은
                     // 자기 학생 고정색, 그 밖은 앱 강조색이다. 셸 pane 까지 무테두리이던 때는
                     // 분할한 방에서 어느 칸에 글자가 들어갈지 안 보였다(2026-12-16).
@@ -6636,6 +6657,32 @@ fn draw_tab_join(g: &mut gpu::GpuRenderer, (x0, x1): (f32, f32), y: f32, body: [
     let r = (theme::radius_md() - theme::PANE_CARD_BORDER).max(0.0).min(w / 2.0).min(h / 2.0);
     g.round_rect_fill(x0, y, w, h, r, body);
     g.rect(x0, y + r, w, h - r, body);
+}
+
+/// 위에 선 방 탭과 그 밑 칸을 잇는 판 — 탭 위에서 칸 윗변(`neck`)까지 칸 색으로 내려오고, 칸 테두리가 탭을 돌아 나간다.
+struct RoomJoin {
+    pane: String,
+    x0: f32,
+    x1: f32,
+    top: f32,
+    neck: f32,
+    color: [u8; 4],
+}
+
+impl RoomJoin {
+    fn fill(&self, g: &mut gpu::GpuRenderer) {
+        let (w, h, r) = (self.x1 - self.x0, self.neck - self.top, theme::radius_md());
+        g.push_clip(self.x0, self.top, w, h);
+        g.round_rect_fill(self.x0, self.top, w, h + r, r, self.color);
+        g.round_rect_stroke(self.x0, self.top, w, h + r, r, theme::PANE_CARD_BORDER, theme::border());
+        g.pop_clip();
+    }
+
+    /// 칸 윗변의 테두리를 탭 폭만큼 튼다. 초점 윤곽은 이 뒤에 그려 끊기지 않는다.
+    fn open_neck(&self, g: &mut gpu::GpuRenderer) {
+        let b = theme::PANE_CARD_BORDER;
+        g.rect(self.x0 + b, self.neck, self.x1 - self.x0 - 2.0 * b, b, self.color);
+    }
 }
 
 /// 머리줄과 몸 사이 머리카락 선 — 지금 탭이 몸과 이어진 자리(`gap`)는 비운다.
