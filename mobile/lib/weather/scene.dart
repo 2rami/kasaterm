@@ -20,6 +20,9 @@ abstract interface class WeatherPlace {
 abstract interface class WorkWeatherPlace implements WeatherPlace {
   BorderRadius get corners;
   StateIndicator get indicator;
+
+  /// 비가 자리를 채우지 않고 아랫변에 떨어져 튄다 — 연 칸 머리.
+  bool get floor;
 }
 
 class _ShowerFade {
@@ -482,11 +485,12 @@ class _ShowersPainter extends CustomPainter {
         ..setFloat(11, fade.condition.variant.toDouble())
         ..setFloat(12, rect.width)..setFloat(13, rect.height)
         ..setFloat(15, place.indicator.edges.toDouble());
-      if (fade.opacity > 0) draw(rect, rect.topLeft, fade, seed, 1);
+      final raining = fade.condition.material == 0;
+      if (fade.opacity > 0) draw(rect, rect.topLeft, fade, seed, raining && place.floor ? 4 : 1);
       if (place.indicator.edges != 0) draw(rect, rect.topLeft, fade, seed, 3);
       canvas.restore();
       // The splash clears the clip on the top edge without crossing the scene's input guards.
-      if (fade.condition.material == 0 && moving && fade.opacity > 0.28 && rect.width > 16) {
+      if (raining && !place.floor && moving && fade.opacity > 0.28 && rect.width > 16) {
         draw(Rect.fromLTRB(rect.left + 8, rect.top - 32, rect.right - 8, rect.top + 2),
             rect.topLeft, fade, seed, 2);
       }

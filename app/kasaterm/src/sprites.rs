@@ -1031,7 +1031,6 @@ pub(crate) fn draw_student_pose(
     g: &mut gpu::GpuRenderer,
     name: &str,
     motion: &str,
-    frame_ms: f32,
     still: bool,
     x: f32,
     y: f32,
@@ -1052,6 +1051,7 @@ pub(crate) fn draw_student_pose(
             g.upload_image(&format!("student:{slug}:{motion}:{i}"), rgba, *w, *h);
         }
     }
+    let Some(frame_ms) = motion_frame_ms(motion) else { return false };
     let now = anim_phase_secs() * 1000.0 / frame_ms;
     let still = still || crate::motion::reduced();
     if !still {
@@ -1071,12 +1071,23 @@ pub(crate) fn draw_student_pose(
 /// 같은 `student_sprite_frames` 를 거쳐야 고른 테마·덮어쓴 그림·번들의 순서와 합집합 크롭이
 /// PC 와 갈리지 않는다. 프레임별 원본(`/character-sprite`)을 폰이 따로 자르면 둘이 어긋나도
 /// 오류 없이 다른 학생·다른 크기로 걷는다.
-pub(crate) fn student_walk_sheet(slug: &str) -> Option<(Vec<u8>, usize, u32)> {
+pub(crate) fn student_motion_sheet(slug: &str, motion: &str) -> Option<(Vec<u8>, usize, u32)> {
     if !theme::character_appearance() {
         return None;
     }
-    let frames = student_sprite_frames(slug, "walk")?;
-    Some((walk_sheet_png(&frames)?, frames.len(), STUDENT_WALK_FRAME_MS as u32))
+    let frame_ms = motion_frame_ms(motion)?;
+    let frames = student_sprite_frames(slug, motion)?;
+    Some((walk_sheet_png(&frames)?, frames.len(), frame_ms as u32))
+}
+
+/// 상태를 말하는 몸짓 한 장의 길이(ms). 폰도 이 값을 헤더로 받아 같은 박자로 움직인다.
+pub(crate) fn motion_frame_ms(motion: &str) -> Option<f32> {
+    match motion {
+        "walk" => Some(STUDENT_WALK_FRAME_MS),
+        "wave" => Some(250.0),
+        "cheer" => Some(333.0),
+        _ => None,
+    }
 }
 
 fn walk_sheet_png(frames: &[(Vec<u8>, u32, u32)]) -> Option<Vec<u8>> {

@@ -2764,7 +2764,11 @@ impl Backend for PtyBackend {
     }
 
     fn student_walk_sheet(&self, slug: &str) -> Option<(Vec<u8>, usize, u32)> {
-        safe_path_component(slug).then(|| crate::sprites::student_walk_sheet(slug)).flatten()
+        self.student_pose_sheet(slug, "walk")
+    }
+
+    fn student_pose_sheet(&self, slug: &str, motion: &str) -> Option<(Vec<u8>, usize, u32)> {
+        safe_path_component(slug).then(|| crate::sprites::student_motion_sheet(slug, motion)).flatten()
     }
 
     fn claude_mod_face(&self, name: &str) -> Option<serde_json::Value> {

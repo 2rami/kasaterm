@@ -218,7 +218,21 @@ async fn term_walk(
     backend: Arc<dyn Backend>,
     axum::extract::Path(slug): axum::extract::Path<String>,
 ) -> axum::response::Response {
-    let Some((png, frames, frame_ms)) = backend.student_walk_sheet(slug.trim_end_matches(".png")) else {
+    sprite_sheet(backend.student_walk_sheet(slug.trim_end_matches(".png")))
+}
+
+/// `GET /term/pose/<몸짓>/<slug>.png` — 손 흔들기(`wave`)·만세(`cheer`). 답의 모양은 걷기와 같다. 걷기 길에 질의로
+/// 얹지 않는 까닭: 질의를 모르는 옛 판이 걷는 그림을 주면 폰이 승인을 기다리는 학생을 걷게 한다.
+async fn term_pose(
+    backend: Arc<dyn Backend>,
+    axum::extract::Path((motion, slug)): axum::extract::Path<(String, String)>,
+) -> axum::response::Response {
+    let known = matches!(motion.as_str(), "wave" | "cheer");
+    sprite_sheet(known.then(|| backend.student_pose_sheet(slug.trim_end_matches(".png"), &motion)).flatten())
+}
+
+fn sprite_sheet(sheet: Option<(Vec<u8>, usize, u32)>) -> axum::response::Response {
+    let Some((png, frames, frame_ms)) = sheet else {
         return (
             axum::http::StatusCode::NOT_FOUND,
             [(header::CACHE_CONTROL, "no-store")],
@@ -243,7 +257,7 @@ async fn term_walk(
 
 /// 이 모듈 창구의 라우트. `router` 가 한 표로 합친 뒤 공통 레이어(Origin·토큰 가드)를 두른다.
 pub(super) fn routes(backend: &Arc<dyn Backend>) -> axum::Router {
-    let walk_backend = backend.clone();
+    let (walk_backend, pose_backend) = (backend.clone(), backend.clone());
     axum::Router::new()
         // 웹 터미널 — 브라우저에서 독립으로 여는 셸.
         .route("/term", get(term_page_handler))
@@ -263,6 +277,10 @@ pub(super) fn routes(backend: &Arc<dyn Backend>) -> axum::Router {
         .route(
             "/term/walk/{slug}",
             get(move |slug: axum::extract::Path<String>| term_walk(walk_backend.clone(), slug)),
+        )
+        .route(
+            "/term/pose/{motion}/{slug}",
+            get(move |path: axum::extract::Path<(String, String)>| term_pose(pose_backend.clone(), path)),
         )
 }
 
@@ -284,6 +302,9 @@ mod tests {
         fn student_walk_sheet(&self, slug: &str) -> Option<(Vec<u8>, usize, u32)> {
             (slug == "kasa_suzu").then(|| (b"\x89PNG-sheet".to_vec(), 6, 140))
         }
+        fn student_pose_sheet(&self, slug: &str, motion: &str) -> Option<(Vec<u8>, usize, u32)> {
+            (slug == "kasa_suzu").then(|| (motion.as_bytes().to_vec(), 4, 250))
+        }
     }
 
     async fn get(path: &str) -> axum::response::Response {
@@ -304,5 +325,16 @@ mod tests {
         let body = axum::body::to_bytes(response.into_body(), 1024).await.unwrap();
         assert_eq!(&body[..], b"\x89PNG-sheet");
         assert_eq!(get("/term/walk/nobody.png").await.status(), axum::http::StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn pose_sheets_serve_only_the_known_motions() {
+        let response = get("/term/pose/wave/kasa_suzu.png").await;
+        assert_eq!(response.headers()["x-kasa-walk-frames"], "4");
+        let body = axum::body::to_bytes(response.into_body(), 64).await.unwrap();
+        assert_eq!(&body[..], b"wave");
+        for path in ["/term/pose/cheer/nobody.png", "/term/pose/idle/kasa_suzu.png"] {
+            assert_eq!(get(path).await.status(), axum::http::StatusCode::NOT_FOUND, "{path}");
+        }
     }
 }

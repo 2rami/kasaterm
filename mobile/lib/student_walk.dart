@@ -24,27 +24,27 @@ class WalkSheets {
   final DateTime Function() _now;
   final _got = <String, _Got>{};
 
-  _Got? _fresh(Server server, String slug, String? machine) {
-    final hit = _got[server.walk(slug, machine: machine).toString()];
+  _Got? _fresh(Server server, String slug, String? machine, String motion) {
+    final hit = _got[server.walk(slug, machine: machine, motion: motion).toString()];
     return hit != null && _now().difference(hit.at) < keep ? hit : null;
   }
 
   /// 이미 받아 둔 것 — 첫 그림부터 걷게 한다(비동기로만 받으면 칸이 다시 설 때마다 한 장은 얼굴이다).
-  WalkSheet? ready(Server server, String slug, String? machine) =>
-      _fresh(server, slug, machine)?.sheet;
+  WalkSheet? ready(Server server, String slug, String? machine, {String motion = 'walk'}) =>
+      _fresh(server, slug, machine, motion)?.sheet;
 
-  Future<WalkSheet?> load(Server server, String slug, String? machine) {
-    final hit = _fresh(server, slug, machine);
+  Future<WalkSheet?> load(Server server, String slug, String? machine, {String motion = 'walk'}) {
+    final hit = _fresh(server, slug, machine, motion);
     if (hit != null) return hit.done;
-    final got = _Got(_now(), _fetch(server, slug, machine));
+    final got = _Got(_now(), _fetch(server, slug, machine, motion));
     got.done.then((s) => got.sheet = s);
-    _got[server.walk(slug, machine: machine).toString()] = got;
+    _got[server.walk(slug, machine: machine, motion: motion).toString()] = got;
     return got.done;
   }
 
-  static Future<WalkSheet?> _fetch(Server server, String slug, String? machine) async {
+  static Future<WalkSheet?> _fetch(Server server, String slug, String? machine, String motion) async {
     try {
-      final got = await server.walkSheet(slug, machine: machine);
+      final got = await server.walkSheet(slug, machine: machine, motion: motion);
       if (got == null) return null;
       final sheet = await decodeImageFromList(got.png);
       if (sheet.width % got.frames != 0) return null;
@@ -85,6 +85,13 @@ Widget walkingFace(Widget face, {required bool working, required Server server, 
   return StudentWalk(server: server, slug: slug, machine: pane.machine, size: size, fallback: face);
 }
 
+/// 상태를 말하는 몸짓(`wave`·`cheer`)으로 서는 학생. 캐릭터가 없는 칸은 얼굴 그대로다.
+Widget posingFace(Widget face, {required String? motion, required Server server, required Pane pane, required double size}) {
+  final slug = pane.slug;
+  if (motion == null || slug == null || pane.isShell || showsHarnessLogo(pane)) return face;
+  return StudentWalk(server: server, slug: slug, machine: pane.machine, size: size, motion: motion, fallback: face);
+}
+
 /// 일하는 학생 — 데스크톱 사이드바처럼 얼굴 상자 안에서 제자리걸음한다. 걷기를 받기 전·못 받으면(옛 서버·외형을
 /// 끈 데스크톱·그림 없는 학생) [fallback](얼굴)이 그 자리에 선다.
 class StudentWalk extends StatefulWidget {
@@ -94,6 +101,7 @@ class StudentWalk extends StatefulWidget {
     required this.slug,
     this.machine,
     required this.size,
+    this.motion = 'walk',
     required this.fallback,
     this.sheets,
   });
@@ -102,6 +110,7 @@ class StudentWalk extends StatefulWidget {
   final String slug;
   final String? machine;
   final double size;
+  final String motion;
   final Widget fallback;
 
   /// 시험이 캐시를 따로 쓴다 — 없으면 앱 전체가 함께 쓰는 [walkSheets].
@@ -133,19 +142,19 @@ class _StudentWalkState extends State<StudentWalk> with SingleTickerProviderStat
   @override
   void didUpdateWidget(StudentWalk old) {
     super.didUpdateWidget(old);
-    if (old.server != widget.server || old.slug != widget.slug || old.machine != widget.machine) {
+    if (old.server != widget.server || old.slug != widget.slug || old.machine != widget.machine || old.motion != widget.motion) {
       _load();
       _sync();
     }
   }
 
   void _load() {
-    final (server, slug, machine) = (widget.server, widget.slug, widget.machine);
-    _sheet = _sheets.ready(server, slug, machine);
+    final (server, slug, machine, motion) = (widget.server, widget.slug, widget.machine, widget.motion);
+    _sheet = _sheets.ready(server, slug, machine, motion: motion);
     if (_sheet != null) return;
-    _sheets.load(server, slug, machine).then((s) {
+    _sheets.load(server, slug, machine, motion: motion).then((s) {
       if (!mounted || s == null) return;
-      if (server != widget.server || slug != widget.slug || machine != widget.machine) return;
+      if (server != widget.server || slug != widget.slug || machine != widget.machine || motion != widget.motion) return;
       setState(() => _sheet = s);
       _sync();
     });

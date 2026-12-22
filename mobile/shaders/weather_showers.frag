@@ -357,11 +357,64 @@ float edgeLight(vec2 p, vec2 size, float mask, float time, float moving) {
     return light;
 }
 
+// 연 칸 머리의 비 — 데스크톱 `showers.wgsl` 의 `splash` 와 같은 식. 방울 하나가 떨어져 닿은 그 자리에서 튄다. `p.y` 0 이
+// 바닥이고 위가 음수, `sky` 는 떨어지는 거리다. 돌려주는 값은 (떨어지는 방울, 튄 물).
+vec2 splash(vec2 p, float width, float sky, float t, float amount, float wind, float seed) {
+    if (p.y < -sky || p.y > 2.0 || p.x < 0.0 || p.x > width) { return vec2(0.0); }
+    float pitch = 13.0;
+    float speed = 210.0;
+    float chance = 0.68 + 0.32 * amount;
+    float lift = min(1.0, sky / 14.0);
+    float home = floor(p.x / pitch);
+    float drop = 0.0;
+    float light = 0.0;
+    for (int k = -2; k <= 2; k++) {
+        float id = home + float(k);
+        float beat = mix(0.95, 1.75, grain(vec2(id, seed + 5.0))) / (0.75 + 0.5 * amount);
+        float clock = t / beat + grain(vec2(id, seed));
+        // 다음에 닿을 방울. 닿는 순간이 튀는 물의 시작과 맞물린다.
+        vec2 next = vec2(id + 0.37 * (floor(clock) + 1.0), seed + 1.0);
+        if (grain(next) <= chance) {
+            float along = -(1.0 - fract(clock)) * beat * speed - p.y;
+            float len = mix(8.0, 13.0, grain(next + 6.0));
+            float x = (id + 0.15 + 0.7 * grain(next + 2.0)) * pitch + wind * 0.35 * p.y;
+            drop += smoothstep(-0.8, 0.0, along) * (1.0 - smoothstep(0.0, len, along))
+                * (1.0 - smoothstep(0.35, 1.15, abs(p.x - x))) * smoothstep(-sky, -sky * 0.72, p.y);
+        }
+        vec2 key = vec2(id + 0.37 * floor(clock), seed + 1.0);
+        if (grain(key) > chance) { continue; }
+        float land = (id + 0.15 + 0.7 * grain(key + 2.0)) * pitch;
+        float age = fract(clock) * beat;
+        float power = 0.55 + 0.45 * grain(key + 4.0);
+        float ring = age / 0.30;
+        if (ring < 1.0) {
+            float d = length(vec2((p.x - land) / (1.5 + 6.5 * ring * power), p.y / 1.15));
+            light += (1.0 - smoothstep(0.55, 1.0, d)) * (1.0 - ring) * 0.75;
+        }
+        for (int j = 0; j < 4; j++) {
+            float n = grain(key + float(j) * 9.7 + 3.3);
+            float u = age / (0.26 + 0.20 * n);
+            if (u >= 1.0) { continue; }
+            float lean = (float(j) - 1.5) / 1.5;
+            vec2 center = vec2(land + (lean * (3.5 + 4.5 * n) * power + wind * 5.0) * u,
+                -4.0 * u * (1.0 - u) * (5.5 + 8.0 * n) * power * lift * (1.15 - 0.45 * abs(lean)));
+            light += (1.0 - smoothstep(0.55, 1.25 + 0.55 * n * power, length(p - center))) * (1.0 - u * u);
+        }
+    }
+    return min(vec2(drop, light), vec2(1.0));
+}
+
 void main() {
   vec2 screen = FlutterFragCoord().xy;
   vec2 p = screen - uOrigin;
   vec3 ink = mix(vec3(0.35, 0.48, 0.60), vec3(0.77, 0.87, 0.96), uDark);
   vec2 size = max(uSize, vec2(1.0));
+  if (uPass > 3.5) {
+    vec2 hit = splash(p - vec2(0.0, size.y - 1.0), size.x, size.y, uTime, rainRate(uAmount, uVariant), uWind, uSeed);
+    float a = max(hit.x * 0.80, hit.y * 0.95) * uMoving * smoothstep(0.28, 1.0, uOpacity);
+    fragColor = vec4(ink * a, a);
+    return;
+  }
   if (uPass > 2.5) {
     fragColor = wash(uBarColor, edgeLight(p, size, uEdges, uTime, uMoving));
     return;

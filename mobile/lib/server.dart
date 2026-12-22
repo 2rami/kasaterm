@@ -883,10 +883,10 @@ class Server {
   /// 일하는 학생의 걷는 그림 — 데스크톱 사이드바가 그리는 프레임을 가로로 이은 PNG 와 그 프레임 수·간격.
   /// 수·간격을 헤더로 받는 것은 PC 상수를 폰이 따로 들지 않으려는 것이다. 길이 없는 옛 서버(404)·외형을 끈
   /// 데스크톱·헤더가 깨진 답은 null — 부르는 쪽은 얼굴로 선다.
-  Future<({Uint8List png, int frames, int frameMs})?> walkSheet(String slug, {String? machine}) async {
+  Future<({Uint8List png, int frames, int frameMs})?> walkSheet(String slug, {String? machine, String motion = 'walk'}) async {
     final http.Response res;
     try {
-      res = await _image(walk(slug, machine: machine));
+      res = await _image(walk(slug, machine: machine, motion: motion));
     } on ServerException {
       return null;
     }
@@ -2008,8 +2008,11 @@ class Server {
       uri('term/avatar/${Uri.encodeComponent(slug)}.png', machine: machine);
 
   /// 걷는 그림 시트 주소 — 받는 것은 [walkSheet].
-  Uri walk(String slug, {String? machine}) =>
-      uri('term/walk/${Uri.encodeComponent(slug)}.png', machine: machine);
+  /// [motion] 이 `wave`(내 차례)·`cheer`(끝남)면 그 몸짓 — 모르는 옛 서버는 404 라 얼굴로 선다.
+  Uri walk(String slug, {String? machine, String motion = 'walk'}) => uri(
+    '${motion == 'walk' ? 'term/walk' : 'term/pose/$motion'}/${Uri.encodeComponent(slug)}.png',
+    machine: machine,
+  );
 
   /// 학생이 서 있는 움직임 — 그 데스크톱이 지금 입힌 테마의 idle 그림(GIF). 없으면 404.
   Uri standing(String slug, {String? machine}) =>
