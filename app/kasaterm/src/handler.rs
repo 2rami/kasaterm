@@ -6880,6 +6880,7 @@ impl ApplicationHandler<UserEvent> for App {
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
         let _turn = crate::turn_probe::TurnEnd;
+        self.poll_mirror_close_notice();
         #[cfg(target_os = "macos")]
         {
             self.mac_confirm_sync();
@@ -7823,14 +7824,12 @@ impl App {
             self.confirm_close = Some(dlg);
             return;
         }
-        if let CloseWhy::Mirror { targets, mode, .. } = dlg.why {
-            self.choose_mirror_close(dlg.action, targets, mode, btn);
+        if let ConfirmBtn::Show(i) = btn {
+            self.show_close_reason(&dlg, i);
             return;
         }
-        if let (ConfirmBtn::Show(i), CloseWhy::Busy(reasons)) = (btn, &dlg.why) {
-            if let Some(reason) = reasons.get(i) {
-                self.focus_surface(&reason.mark.tab);
-            }
+        if let CloseWhy::Mirror { targets, mode, .. } = dlg.why {
+            self.choose_mirror_close(dlg.action, targets, mode, btn);
             return;
         }
         if matches!(btn, ConfirmBtn::Cancel | ConfirmBtn::Show(_)) {

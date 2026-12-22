@@ -14,17 +14,39 @@ pub(crate) enum CloseState {
     Running,
 }
 
+impl CloseState {
+    const ALL: [Self; 4] = [Self::Waiting, Self::Working, Self::Unseen, Self::Running];
+
+    fn key(self) -> &'static str {
+        match self {
+            Self::Waiting => "waiting",
+            Self::Working => "working",
+            Self::Unseen => "unseen",
+            Self::Running => "running",
+        }
+    }
+}
+
 #[derive(Clone)]
 pub(crate) struct CloseReason {
     pub mark: TabMark,
     pub name: String,
     pub state: CloseState,
+    /// 이쪽에 거울이 없는 다른 기기 칸이면 그 (기기, 칸) — 줄을 누르면 이쪽 탭 대신 그 방을 연다.
+    pub far: Option<(String, String)>,
 }
 
 impl CloseReason {
     /// 표 없이 이름만 있는 줄 — 검사 리그가 카드를 세울 때.
     pub(crate) fn running(name: &str) -> Self {
-        Self { mark: TabMark::default(), name: name.into(), state: CloseState::Running }
+        Self { mark: TabMark::default(), name: name.into(), state: CloseState::Running, far: None }
+    }
+
+    /// 원본 기기가 보낸 줄([`to_json`](Self::to_json)). 거울을 닫을 때도 제 칸을 닫을 때와 같은 줄이 선다.
+    pub(crate) fn from_json(row: &serde_json::Value, mark: TabMark) -> Option<Self> {
+        let state = CloseState::ALL.into_iter().find(|state| row["state"] == state.key())?;
+        let name = row["name"].as_str().filter(|name| !name.is_empty())?.to_string();
+        Some(Self { mark, name, state, far: None })
     }
 
     pub(crate) fn status(&self) -> &'static str {
@@ -38,13 +60,7 @@ impl CloseReason {
 
     /// 폰 확인 창도 같은 줄을 세운다 — 무엇이 멈추는지는 이 기기만 안다(안 본 답·셸 안에서 도는 프로그램).
     pub(crate) fn to_json(&self) -> serde_json::Value {
-        let state = match self.state {
-            CloseState::Waiting => "waiting",
-            CloseState::Working => "working",
-            CloseState::Unseen => "unseen",
-            CloseState::Running => "running",
-        };
-        serde_json::json!({"surface_id": self.mark.tab, "name": self.name, "state": state, "status": self.status()})
+        serde_json::json!({"surface_id": self.mark.tab, "name": self.name, "state": self.state.key(), "status": self.status()})
     }
 }
 
@@ -87,6 +103,7 @@ impl App {
             mark: TabMark { icon: self.tab_program_icon(pid), who, harness, tab: pid.to_string(), busy: self.pane_is_busy(pid), loading: false },
             name,
             state,
+            far: None,
         })
     }
 
@@ -130,6 +147,12 @@ mod tests {
         assert_eq!((json["surface_id"].as_str(), json["state"].as_str()), (Some("%7"), Some("unseen")));
         assert_eq!(json["status"], "아직 안 본 답이 있어요");
         assert_eq!(json["name"], "vim");
+        for state in CloseState::ALL {
+            row.state = state;
+            let back = CloseReason::from_json(&row.to_json(), TabMark::default()).unwrap();
+            assert_eq!((back.name.as_str(), back.state), ("vim", state), "원본이 보낸 줄이 거울 쪽에서 같은 줄로 선다");
+        }
+        assert!(CloseReason::from_json(&serde_json::json!({"name": "vim", "state": "later"}), TabMark::default()).is_none());
     }
 
     #[test]

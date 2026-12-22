@@ -2171,7 +2171,7 @@ impl App {
         let mut pane_action_hits: Vec<(String, ActionKind, (f32, f32, f32, f32))> = Vec::new();
         let mut confirm_btn_hits: Vec<(ConfirmBtn, (f32, f32, f32, f32))> = Vec::new();
         // 맥은 확인을 AppKit 팝오버·시트로 띄운다(`macos_ui::popover_confirm`).
-        let close_confirmation = self.confirm_close.as_ref()
+        let close_confirmation = self.shown_confirm()
             .filter(|_| !cfg!(target_os = "macos") && self.close_confirmation_terminal().is_none())
             .cloned();
         let close_anchor = close_confirmation.as_ref().and_then(|dlg| self.close_anchor(dlg));

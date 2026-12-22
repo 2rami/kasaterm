@@ -1,6 +1,7 @@
 //! A mirror must remain visible until its source accepts the same close action.
 use super::*;
 use crate::confirm_card::{Face, Fill};
+use std::time::Duration;
 mod source;
 mod reopen;
 mod scope;
@@ -23,15 +24,17 @@ pub(crate) fn confirmation_text(dialog: &ConfirmClose) -> (String, String) {
             (what.into(), if more > 0 { format!("외 {more}개") } else { String::new() })
         }
         CloseWhy::LastPane => (what.into(), "마지막 칸을 닫으면 이 방도 닫혀요.".into()),
-        CloseWhy::Mirror { targets, closing, error, .. } => {
-            let names = targets.iter().take(3).map(|target| {
-                let name = kasa_device::machines::cached_pane(&target.label, &target.source)
-                    .and_then(|row| row["name"].as_str().map(str::to_owned)).unwrap_or_else(|| target.source.clone());
-                format!("{} · {name}", target.label)
-            }).collect::<Vec<_>>().join(", ");
-            if *closing { ("닫는 중이에요".into(), names) }
+        CloseWhy::Mirror { targets, closing, error, reasons, .. } => {
+            let mut machines: Vec<String> = targets.iter().map(|target| crate::render::pane_identity::device_name(&target.label)).collect();
+            machines.dedup();
+            let machines = machines.join(", ");
+            if *closing { ("닫는 중이에요".into(), machines) }
             else if let Some(error) = error { ("닫지 못했어요".into(), error.clone()) }
-            else { (what.into(), format!("원본 기기에서도 닫혀요 — {names}")) }
+            else {
+                let (_, more) = crate::close_reason::visible(reasons);
+                let folded = if more > 0 { format!("외 {more}개 · ") } else { String::new() };
+                (what.into(), format!("{folded}{machines}에서도 닫혀요"))
+            }
         }
         CloseWhy::Dirty(docs) => {
             let names = docs.iter().take(3).map(|(_, name)| name.as_str()).collect::<Vec<_>>().join(", ");
@@ -59,11 +62,81 @@ impl App {
             PendingClose::Session(i) => return room(*i),
             PendingClose::Tab { pane, idx } => (pane, Some(*idx)),
             PendingClose::Pane { pane } => (pane, None),
+            PendingClose::RemotePane { label, pane } => return self.remote_cell_rect(label, pane),
+            PendingClose::RemoteRoom { label, window, room } => return self.remote_room_rect(label, *window, room),
             _ => return None,
         };
         self.pane_anchor(pane, tab)
             .or_else(|| self.sidebar_row_rects.iter().find(|(_, id, _)| id == pane).map(|(_, _, r)| *r))
             .or_else(|| self.window_of_pane(pane).and_then(room))
+    }
+
+    /// 화면에 세울 닫기 확인. 원본의 답은 대개 눈 깜짝할 새 와서, 그동안 「닫는 중」을 띄우면 물음이 두 번 뜨는 것처럼 번쩍였다.
+    pub(crate) fn shown_confirm(&self) -> Option<&ConfirmClose> {
+        self.confirm_close.as_ref().filter(|dialog| {
+            self.mirror_close_quiet.is_none() || !matches!(dialog.why, CloseWhy::Mirror { closing: true, .. })
+        })
+    }
+
+    /// 답이 늦으면 그제야 「닫는 중」을 세운다.
+    pub(crate) fn poll_mirror_close_notice(&mut self) {
+        if self.mirror_close_quiet.is_none_or(|until| Instant::now() < until) { return; }
+        self.mirror_close_quiet = None;
+        self.chrome_dirty = true;
+        if let Some(index) = self.close_confirmation_terminal() { self.show_aux_close_confirmation(index); }
+        if let Some(w) = &self.window { w.request_redraw(); }
+    }
+
+    /// 확인 창의 줄 하나를 눌렀다 — 닫지 않고 그 탭으로 간다. 거울이 없는 원본 칸이면 그 방을 연다.
+    pub(crate) fn show_close_reason(&mut self, dialog: &ConfirmClose, index: usize) {
+        let Some(reason) = dialog_reasons(&dialog.why).get(index) else { return };
+        match &reason.far {
+            Some((label, pane)) => self.open_remote_cell(label, pane),
+            None => { self.focus_surface(&reason.mark.tab); }
+        }
+    }
+
+    /// 원본이 멈춘다고 한 줄들을 거울 쪽 얼굴·탭으로 옮긴다. 옛 버전 원본이나 여러 기기에 걸친 방은 줄이 안 오니 거울이 아는
+    /// 상태로 세운다.
+    fn mirror_close_reasons(&self, targets: &[MirrorTarget], rows: &serde_json::Value) -> Vec<crate::close_reason::CloseReason> {
+        let told: Vec<_> = rows.as_array().into_iter().flatten().filter_map(|row| {
+            let target = targets.iter().find(|target| row["surface_id"] == target.source.as_str())?;
+            let reason = crate::close_reason::CloseReason::from_json(row, self.mirror_mark(target))?;
+            Some(crate::close_reason::CloseReason { far: target.far(), ..reason })
+        }).collect();
+        if !told.is_empty() { return told; }
+        let mut known: Vec<_> = targets.iter().filter_map(|target| {
+            let row = kasa_device::machines::cached_pane(&target.label, &target.source)?;
+            if row["harness"].is_null() && row["program"].is_null() { return None; }
+            let name = ["name", "harness", "program"].iter().find_map(|key| row[*key].as_str().filter(|v| !v.is_empty()))?;
+            let agent = if target.local.is_empty() { None } else { Some(self.agent_state(&target.local)) };
+            let state = match agent {
+                Some(agent) if agent.needs_you() => crate::close_reason::CloseState::Waiting,
+                Some(agent) if agent.is_busy() => crate::close_reason::CloseState::Working,
+                _ => crate::close_reason::CloseState::Running,
+            };
+            Some(crate::close_reason::CloseReason { mark: self.mirror_mark(target), name: name.to_string(), state, far: target.far() })
+        }).collect();
+        known.sort_by_key(|reason| reason.state);
+        known
+    }
+
+    /// 원본 칸의 표. 거울이 있으면 그 탭의 표라 누르면 그리로 가고, 없으면 원본이 알린 얼굴·하네스·프로그램이다.
+    fn mirror_mark(&self, target: &MirrorTarget) -> crate::pane_program::TabMark {
+        if !target.local.is_empty() {
+            let who = { let ws = self.ws.lock().unwrap(); self.display_tab_char(&ws, &target.local) };
+            return crate::pane_program::TabMark {
+                icon: self.tab_program_icon(&target.local), who, harness: self.tab_harness(&target.local),
+                tab: target.local.clone(), busy: self.pane_is_busy(&target.local), loading: false,
+            };
+        }
+        let row = kasa_device::machines::cached_pane(&target.label, &target.source).unwrap_or_default();
+        let word = |key: &str| row[key].as_str().filter(|v| !v.is_empty()).map(str::to_string);
+        crate::pane_program::TabMark {
+            icon: crate::pane_program::program_icon(crate::pane_program::row_program(&row)),
+            who: word("harness").and_then(|_| word("name")), harness: word("harness").unwrap_or_default(),
+            ..Default::default()
+        }
     }
 
     /// 칸 머리의 그 탭. 탭이 하나라 칸 머리가 없으면 그 칸 윗변 — 말풍선이 칸 위쪽 가운데에서 내려온다.
@@ -89,6 +162,14 @@ pub(crate) fn aux_close_anchor(dialog: &ConfirmClose, tabs: &[(usize, (f32, f32,
         _ => dialog.origin.as_ref().map(|(_, idx)| *idx),
     };
     idx.and_then(|idx| tabs.iter().find(|(i, _)| *i == idx)).or(tabs.first()).map(|(_, r)| *r)
+}
+
+/// 확인 창에 한 줄씩 서는 멈추는 것.
+pub(crate) fn dialog_reasons(why: &CloseWhy) -> &[crate::close_reason::CloseReason] {
+    match why {
+        CloseWhy::Busy(reasons) | CloseWhy::Mirror { reasons, closing: false, error: None, .. } => reasons,
+        _ => &[],
+    }
 }
 
 /// 왼쪽부터 놓인 단추. 그릴 때는 오른쪽부터 놓으니 뒤집어 넘긴다.
@@ -124,17 +205,13 @@ pub(crate) fn paint_confirmation(
     anchor: Option<(f32, f32, f32, f32)>,
 ) -> ConfirmationHits {
     let dirty = matches!(dlg.why, crate::CloseWhy::Dirty(_));
-    let mirror = matches!(dlg.why, crate::CloseWhy::Mirror { .. });
     let (title, subtitle) = confirmation_text(dlg);
     let buttons: Vec<crate::confirm_card::Button<ConfirmBtn>> = button_list(dlg)
         .into_iter()
         .rev()
         .map(|(label, action)| crate::confirm_card::Button { label, action, face: button_face(dlg, action) })
         .collect();
-    let shown = match &dlg.why {
-        crate::CloseWhy::Busy(reasons) => crate::close_reason::visible(reasons).0,
-        _ => &[],
-    };
+    let shown = crate::close_reason::visible(dialog_reasons(&dlg.why)).0;
     let rows: Vec<crate::confirm_card::Row<ConfirmBtn>> = shown
         .iter()
         .enumerate()
@@ -155,7 +232,7 @@ pub(crate) fn paint_confirmation(
         lines: &lines,
         buttons: &buttons,
         focus: Some(focused_button(dlg)),
-        min_w: if dirty || mirror { 420.0 } else { 360.0 },
+        min_w: if dirty { 420.0 } else { 360.0 },
     };
     match anchor {
         Some(anchor) => crate::confirm_card::paint_bubble(g, win, cursor, &card, anchor),
@@ -209,6 +286,13 @@ pub(crate) struct MirrorTarget {
     pane_members: Vec<String>,
     room_members: Vec<String>,
     room_scope: bool,
+}
+
+impl MirrorTarget {
+    /// 이쪽에 거울이 없는 원본 칸.
+    fn far(&self) -> Option<(String, String)> {
+        self.local.is_empty().then(|| (self.label.clone(), self.source.clone()))
+    }
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -300,7 +384,8 @@ fn request_source_close(action: &PendingClose, targets: &[MirrorTarget], mode: C
         match kasa_remote::remote::remote_cmd(base, method, request) {
             Ok(reply) => {
                 if mode == CloseMode::IdleShells && reply["result"]["requires_confirmation"] == true {
-                    return Ok(serde_json::json!({"records": records, "requires_confirmation": true}));
+                    return Ok(serde_json::json!({"records": records, "requires_confirmation": true,
+                        "reasons": reply["result"]["reasons"]}));
                 }
                 if let Some(rows) = reply["result"]["records"].as_array() {
                     for row in rows {
@@ -468,8 +553,9 @@ impl App {
         if targets.iter().all(|target| target.base == targets[0].base) {
             self.start_mirror_close(action.clone(), targets, scope, CloseMode::IdleShells);
         } else {
+            let reasons = self.mirror_close_reasons(&targets, &serde_json::Value::Null);
             self.raise_confirm(ConfirmClose {
-                why: CloseWhy::Mirror { targets, mode: CloseMode::Confirmed, closing: false, error: None },
+                why: CloseWhy::Mirror { targets, mode: CloseMode::Confirmed, closing: false, error: None, reasons },
                 action: action.clone(),
                 origin: None,
                 focus: None,
@@ -496,8 +582,15 @@ impl App {
     }
 
     fn start_mirror_close(&mut self, action: PendingClose, targets: Vec<MirrorTarget>, scope: LocalScope, mode: CloseMode) {
+        const QUIET: Duration = Duration::from_millis(400);
+        self.mirror_close_quiet = Some(Instant::now() + QUIET);
+        let wake = self.proxy.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(QUIET + Duration::from_millis(5));
+            let _ = wake.send_event(UserEvent::Redraw);
+        });
         self.raise_confirm(ConfirmClose {
-            why: CloseWhy::Mirror { targets: targets.clone(), mode, closing: true, error: None },
+            why: CloseWhy::Mirror { targets: targets.clone(), mode, closing: true, error: None, reasons: Vec::new() },
             action: action.clone(),
             origin: None,
             focus: None,
@@ -513,10 +606,12 @@ impl App {
         &mut self, action: PendingClose, targets: Vec<MirrorTarget>, scope: LocalScope, mode: CloseMode, result: Result<serde_json::Value, String>,
     ) {
         let confirming_terminal = self.close_confirmation_terminal();
+        self.mirror_close_quiet = None;
         if mode == CloseMode::IdleShells && result.as_ref().is_ok_and(|reply| reply["requires_confirmation"] == true) {
             if self.mirror_close_targets(&action) == targets && self.local_close_scope(&action, &targets) == scope {
+                let reasons = self.mirror_close_reasons(&targets, &result.as_ref().map_or(serde_json::Value::Null, |reply| reply["reasons"].clone()));
                 self.raise_confirm(ConfirmClose {
-                    why: CloseWhy::Mirror { targets, mode: CloseMode::Confirmed, closing: false, error: None }, action,
+                    why: CloseWhy::Mirror { targets, mode: CloseMode::Confirmed, closing: false, error: None, reasons }, action,
                     origin: None,
                     focus: None,
                 });
@@ -537,7 +632,7 @@ impl App {
         match effect {
             CloseEffect::Error(error) => {
                 self.raise_confirm(ConfirmClose {
-                    why: CloseWhy::Mirror { targets, mode, closing: false, error: Some(error) },
+                    why: CloseWhy::Mirror { targets, mode, closing: false, error: Some(error), reasons: Vec::new() },
                     action,
                     origin: None,
                     focus: None,
@@ -674,11 +769,26 @@ mod tests {
     #[test]
     fn return_cannot_confirm_a_remote_close_or_retry() {
         for (closing, error) in [(false, None), (true, None), (false, Some("offline".into()))] {
-            let why = CloseWhy::Mirror { targets: vec![], mode: CloseMode::Confirmed, closing, error };
+            let why = CloseWhy::Mirror { targets: vec![], mode: CloseMode::Confirmed, closing, error, reasons: vec![] };
             assert!(default_button(&why) == ConfirmBtn::Cancel);
         }
         assert!(default_button(&CloseWhy::Dirty(vec![])) == ConfirmBtn::Save);
         assert!(default_button(&CloseWhy::Busy(vec![crate::close_reason::CloseReason::running("local task")])) == ConfirmBtn::Cancel);
+    }
+
+    #[test]
+    fn a_mirror_asks_with_the_same_rows_and_buttons_as_its_own_pane() {
+        let rows = || vec![crate::close_reason::CloseReason::running("job")];
+        let target = MirrorTarget { label: "studio".into(), ..Default::default() };
+        let ask = |why| ConfirmClose { why, action: PendingClose::Pane { pane: "%0".into() }, origin: None, focus: None };
+        let own = ask(CloseWhy::Busy(rows()));
+        let mirror = |closing, error| ask(CloseWhy::Mirror { targets: vec![target.clone(), target.clone()], mode: CloseMode::Confirmed, closing, error, reasons: rows() });
+        let asked = mirror(false, None);
+        assert_eq!(dialog_reasons(&asked.why).len(), dialog_reasons(&own.why).len());
+        assert!(button_list(&asked) == button_list(&own));
+        assert_eq!(confirmation_text(&asked).0, confirmation_text(&own).0);
+        assert_eq!(confirmation_text(&asked).1, "studio에서도 닫혀요", "기기는 한 번만 적는다");
+        assert!(dialog_reasons(&mirror(true, None).why).is_empty() && dialog_reasons(&mirror(false, Some("offline".into())).why).is_empty());
     }
 
     #[test]
@@ -739,7 +849,7 @@ mod tests {
     fn idle_close_uses_a_distinct_method_and_preserves_confirmation_and_error_replies() {
         for (body, confirm, error) in [
             (r#"{"ok":true,"result":{"closed":true,"records":[]}}"#, false, false),
-            (r#"{"ok":true,"result":{"closed":false,"requires_confirmation":true}}"#, true, false),
+            (r#"{"ok":true,"result":{"closed":false,"requires_confirmation":true,"reasons":[{"surface_id":"%4","name":"vim","state":"running"}]}}"#, true, false),
             (r#"{"ok":false,"error":"unknown method: surface.close_idle_checked"}"#, true, false),
             (r#"{"ok":false,"error":"cmd: `surface.close_idle_checked` 는 이 창구로 못 부른다"}"#, true, false),
             (r#"{"ok":false,"error":"source unavailable"}"#, false, true),
@@ -760,6 +870,7 @@ mod tests {
                 address: Some(serde_json::json!({"surface_id":"%4","surface_key":"key"})), ..Default::default() };
             let reply = request_source_close(&PendingClose::Pane { pane: "%view".into() }, &[target], CloseMode::IdleShells).unwrap();
             assert_eq!(reply["requires_confirmation"] == true, confirm);
+            assert_eq!(reply["reasons"][0]["name"] == "vim", body.contains("vim"), "원본이 보낸 줄을 버리지 않는다");
             assert_eq!(reply["error"].is_string(), error);
             server.join().unwrap();
         }

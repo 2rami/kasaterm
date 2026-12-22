@@ -153,7 +153,7 @@ impl App {
     }
 
     fn close_want(&self) -> Option<Want> {
-        let dlg = self.confirm_close.as_ref()?;
+        let dlg = self.shown_confirm()?;
         let (window, anchor) = match self.close_confirmation_terminal() {
             Some(index) => {
                 let t = self.aux.terminals.get(index)?;
@@ -167,15 +167,12 @@ impl App {
             }
         };
         let (title, info) = crate::mirror_close::confirmation_text(dlg);
-        let rows = match &dlg.why {
-            CloseWhy::Busy(reasons) => crate::close_reason::visible(reasons).0.iter().enumerate().map(|(i, reason)| Row {
-                mark: popover::tab_mark(&reason.mark),
-                name: reason.name.clone(),
-                status: reason.status().to_string(),
-                pick: Pick::Close(ConfirmBtn::Show(i)),
-            }).collect(),
-            _ => Vec::new(),
-        };
+        let rows = crate::close_reason::visible(crate::mirror_close::dialog_reasons(&dlg.why)).0.iter().enumerate().map(|(i, reason)| Row {
+            mark: popover::tab_mark(&reason.mark),
+            name: reason.name.clone(),
+            status: reason.status().to_string(),
+            pick: Pick::Close(ConfirmBtn::Show(i)),
+        }).collect();
         // 판에는 포커스 테가 없다 — ←→ 로 옮긴 포커스를 시스템 기본 단추(강조색·Return)로 보여 준다.
         let focused = crate::mirror_close::focused_button(dlg);
         let buttons = crate::mirror_close::button_list(dlg).into_iter().map(|(label, button)| {

@@ -588,7 +588,7 @@ impl App {
     /// 터미널 별도창 한 프레임. 셀·학생·상태줄은 본창과 같은 `compose_terminal_pane`
     /// 을 지나고, 그 위에 커서·조합·테두리를 얹는다.
     fn aux_terminal_render(&mut self, idx: usize, blink: bool) {
-        let confirmation = self.confirm_close.as_ref()
+        let confirmation = self.shown_confirm()
             .filter(|_| !cfg!(target_os = "macos") && self.close_confirmation_terminal() == Some(idx))
             .cloned();
         self.aux_sync_tab_bar(idx);

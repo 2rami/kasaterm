@@ -1545,6 +1545,8 @@ enum CloseWhy {
         mode: mirror_close::CloseMode,
         closing: bool,
         error: Option<String>,
+        /// 원본에서 멈추는 것 — 원본이 보낸 줄이고, 못 받았으면 거울이 아는 상태로 채운다.
+        reasons: Vec<close_reason::CloseReason>,
     },
     /// Real foreground jobs would stop — one row each on the card, the person's turn first.
     Busy(Vec<close_reason::CloseReason>),
@@ -5744,6 +5746,8 @@ struct App {
     /// picks 취소/닫기.
     confirm_close: Option<ConfirmClose>,
     mirror_close_scope: Option<mirror_close::LocalScope>,
+    /// 원본의 답을 기다리는 동안 이때까지는 「닫는 중」을 띄우지 않는다.
+    mirror_close_quiet: Option<Instant>,
     /// Confirm-modal button hit rects, refreshed each frame: `(btn, rect)`.
     confirm_btn_rects: Vec<(ConfirmBtn, (f32, f32, f32, f32))>,
     /// Chrome-style restore prompt shown at launch: the saved session state
@@ -6567,6 +6571,7 @@ impl App {
             text_cursor_shown: false,
             confirm_close: None,
             mirror_close_scope: None,
+            mirror_close_quiet: None,
             confirm_btn_rects: Vec::new(),
             restore_prompt: None,
             restore_after_update: false,

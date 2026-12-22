@@ -1953,6 +1953,35 @@ impl App {
         }
     }
 
+    /// 사이드바에 보이는 다른 기기 칸의 자리.
+    pub(crate) fn remote_cell_rect(&self, label: &str, pane: &str) -> Option<Rect> {
+        self.info.navigation.hits.iter().find_map(|(action, rect)| match action {
+            Action::Open { label: l, focus: Some(p), .. } if l == label && p == pane => Some(*rect),
+            _ => None,
+        })
+    }
+
+    /// 다른 기기 방 카드의 머리 자리.
+    pub(crate) fn remote_room_rect(&self, label: &str, window: Option<u64>, room: &str) -> Option<Rect> {
+        self.info.navigation.hits.iter().find_map(|(action, rect)| match action {
+            Action::Open { label: l, window: w, room: r, focus: None } if l == label && *w == window && r == room => Some(*rect),
+            _ => None,
+        })
+    }
+
+    /// 사이드바에 보이는 다른 기기 칸을 누른 것처럼 연다.
+    pub(crate) fn open_remote_cell(&mut self, label: &str, pane: &str) {
+        let place = self.info.navigation.hits.iter().find_map(|(action, _)| match action {
+            Action::Open { label: l, window, room, focus: Some(p) } if l == label && p == pane => Some((*window, room.clone())),
+            _ => None,
+        });
+        let Some((window, room)) = place else { return };
+        match self.open_remote_room(label, window, &room, Some(pane)) {
+            Ok(_) => self.visit_remote_room(label, window, &room),
+            Err(e) => self.set_toast(format!("방 열기 실패 — {e:#}")),
+        }
+    }
+
     pub(crate) fn confirm_or_close_remote_cell(&mut self, label: &str, pane: &str) {
         let action = PendingClose::RemotePane { label: label.to_string(), pane: pane.to_string() };
         if !self.guard_mirror_close(&action) {
