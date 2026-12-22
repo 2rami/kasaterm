@@ -472,7 +472,7 @@ impl GpuRenderer {
     fn present(&mut self, time_secs: f32, chrome_changed: bool, keep: bool) -> Result<usize> {
         let Self { grid, weather, weather_frame, reveal, reveal_cut, .. } = self;
         let (frame, cut) = (weather_frame.take(), reveal_cut.take());
-        grid.render(time_secs, chrome_changed, |device, queue, encoder, texture, view, format| {
+        grid.render_between(time_secs, chrome_changed, |device, queue, encoder, texture, view, format| {
             if let Some(f) = frame {
                 if weather.as_ref().is_some_and(|wg| wg.format() != format) {
                     *weather = None;
@@ -480,6 +480,7 @@ impl GpuRenderer {
                 let wg = weather.get_or_insert_with(|| crate::weather::gpu::WeatherGpu::new(device, format));
                 wg.encode(device, queue, encoder, texture, view, &f, true);
             }
+        }, |device, queue, encoder, texture, view, _| {
             if let Some((reveal, cut)) = reveal.as_ref().zip(cut) {
                 reveal.paint(queue, encoder, texture, view, cut);
             }
@@ -3347,7 +3348,8 @@ impl GpuRenderer {
 
     /// 조작 단추 하나를 그렸다 — 날씨가 켜져 있으면 다음 장의 단추 물방울 자리가 된다.
     pub(crate) fn note_control(&mut self, rect: (f32, f32, f32, f32), hover: bool, enabled: bool) {
-        if self.weather_frame.is_some() || self.weather.is_some() {
+        let floating = self.grid.layer() != 0; // 비는 떠 있는 것 밑에 내린다
+        if !floating && (self.weather_frame.is_some() || self.weather.is_some()) {
             self.weather_spots.push(crate::weather::sim::ButtonSpot { rect: [rect.0, rect.1, rect.2, rect.3], hover, enabled });
         }
     }
@@ -3368,6 +3370,8 @@ impl GpuRenderer {
         if let Some(wg) = self.weather.as_mut() {
             wg.encode(&self.grid.device, &self.grid.queue, &mut encoder, &frame.texture, &view, &f, false);
         }
+        // 날씨가 들고 있는 바탕 사진에는 떠 있는 것이 없다.
+        self.grid.draw_raised(&mut encoder, &view);
         let submitted = std::time::Instant::now();
         self.grid.queue.submit(Some(encoder.finish()));
         if crate::weather::gpu::timing_requested() {

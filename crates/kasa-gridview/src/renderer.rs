@@ -21,9 +21,16 @@ use crate::fonts::{attach_fallback_chain, default_font_path, primary_bold_font_p
 use crate::macos::{apply_p3_via_hal, install_root_p3_layer, patch_metal_layer_gravity, promote_metal_layer_to_root, reapply_p3};
 use crate::palette::Palette;
 
-enum PassLayer {
-    UnderChrome,
-    OverChrome,
+type Scene<'a> = Box<
+    dyn FnOnce(&wgpu::Device, &wgpu::Queue, &mut wgpu::CommandEncoder, &wgpu::Texture, &wgpu::TextureView, wgpu::TextureFormat) + 'a,
+>;
+
+/// 한 장에 호스트가 끼우는 패스. `under` 는 크롬 밑(그 장의 표면을 초기화한다), `between` 은 바탕과 떠 있는 층 사이, `over` 는 맨 위.
+#[derive(Default)]
+struct Scenes<'a> {
+    under: Option<Scene<'a>>,
+    between: Option<Scene<'a>>,
+    over: Option<Scene<'a>>,
 }
 
 /// 호스트가 넘기는 글꼴. 엔진은 글꼴 파일을 싣지 않는다 — cargo git 의존이 LFS 를 안 풀기 때문이다.
@@ -182,6 +189,8 @@ pub struct GridRenderer {
     pub clip_runs: Vec<(u32, Option<[u32; 4]>)>,
     /// 떠 있는 것을 올려 둔 층. 장을 내기 직전 [`settle_layers`](Self::settle_layers)가 층 차례로 묶는다.
     layers: crate::layers::Layers,
+    /// 마지막으로 묶은 장에서 떠 있는 층이 시작하는 chrome 자리. 떠 있는 것이 없으면 `None`.
+    raised: Option<u32>,
     /// 셀 색을 푸는 팔레트. 호스트가 테마를 바꾸면 여기를 갈아 끼운다.
     pub palette: Palette,
     /// 실제로 실린 주 글꼴 경로 — 호스트가 같은 글꼴로 보조 shaper 를 세울 때 쓴다.
@@ -589,6 +598,7 @@ impl GridRenderer {
             clip_stack: Vec::new(),
             clip_runs: Vec::new(),
             layers: Default::default(),
+            raised: None,
             palette: Palette::default(),
             font_path,
             belt: wgpu::util::StagingBelt::new(device_for_belt, 1 << 20),
@@ -650,6 +660,7 @@ impl GridRenderer {
 
     /// 이번 장의 그리기를 층 차례로 묶는다. 묶은 뒤에는 표를 비워 같은 장을 다시 내도 한 번만 묶인다.
     fn settle_layers(&mut self) {
+        self.raised = None;
         let marks = self.layers.take();
         if marks.is_empty() {
             return;
@@ -657,7 +668,7 @@ impl GridRenderer {
         let mut image_wm: Vec<u32> = self.image_quads.iter().map(|q| q.2).collect();
         let mut icon_wm: Vec<u32> = self.icon_quads.iter().map(|q| q.2).collect();
         let seam = CellInstance { uv_min: Atlas::SOLID_UV, uv_max: Atlas::SOLID_UV, ..Default::default() };
-        if crate::layers::settle(
+        self.raised = crate::layers::settle(
             self.backdrop_end as usize,
             &marks,
             &mut self.chrome,
@@ -665,7 +676,8 @@ impl GridRenderer {
             &mut image_wm,
             &mut icon_wm,
             &mut self.clip_runs,
-        ) {
+        );
+        if self.raised.is_some() {
             self.image_quads.iter_mut().zip(image_wm).for_each(|(q, wm)| q.2 = wm);
             self.icon_quads.iter_mut().zip(icon_wm).for_each(|(q, wm)| q.2 = wm);
         }
@@ -2450,56 +2462,187 @@ impl GridRenderer {
         }
     }
 
-    /// 이번 장을 그려 낸다. `overlay` 는 같은 장에 호스트가 얹을 패스다(본판은 날씨) — 셀·크롬을 다
-    /// 그린 뒤, 자기 캡처와 present 앞에 불린다.
-    pub fn render(
+    /// 이번 장을 그려 낸다. `overlay` 는 같은 장에 호스트가 얹을 패스다 — 셀·크롬을 다 그린 뒤, 자기 캡처와
+    /// present 앞에 불린다.
+    pub fn render<'a>(
         &mut self,
         time_secs: f32,
         chrome_changed: bool,
-        overlay: impl FnOnce(
-            &wgpu::Device,
-            &wgpu::Queue,
-            &mut wgpu::CommandEncoder,
-            &wgpu::Texture,
-            &wgpu::TextureView,
-            wgpu::TextureFormat,
-        ),
+        overlay: impl FnOnce(&wgpu::Device, &wgpu::Queue, &mut wgpu::CommandEncoder, &wgpu::Texture, &wgpu::TextureView, wgpu::TextureFormat) + 'a,
     ) -> Result<usize> {
-        self.render_layered(time_secs, chrome_changed, PassLayer::OverChrome, overlay)
+        self.render_scenes(time_secs, chrome_changed, Scenes { over: Some(Box::new(overlay)), ..Default::default() })
+    }
+
+    /// [`render`](Self::render) 에 더해, 바탕을 그린 뒤 떠 있는 층(`begin_layer`)을 그리기 전에 `between` 을 부른다.
+    /// 본판의 비가 여기다 — 맨 위에 얹으면 연 그림 카드와 메뉴 위로도 비가 내린다. `between` 이 받는 표면에는 떠 있는 것이 아직 없다.
+    pub fn render_between<'a>(
+        &mut self,
+        time_secs: f32,
+        chrome_changed: bool,
+        between: impl FnOnce(&wgpu::Device, &wgpu::Queue, &mut wgpu::CommandEncoder, &wgpu::Texture, &wgpu::TextureView, wgpu::TextureFormat) + 'a,
+        overlay: impl FnOnce(&wgpu::Device, &wgpu::Queue, &mut wgpu::CommandEncoder, &wgpu::Texture, &wgpu::TextureView, wgpu::TextureFormat) + 'a,
+    ) -> Result<usize> {
+        let scenes = Scenes { between: Some(Box::new(between)), over: Some(Box::new(overlay)), ..Default::default() };
+        self.render_scenes(time_secs, chrome_changed, scenes)
     }
 
     /// 호스트가 그린 배경 위에도 기존 크롬·글자와 자기 캡처를 쓸 수 있게 한다.
     /// 배경 패스가 그 장의 표면을 초기화한다.
-    pub fn render_with_underlay(
+    pub fn render_with_underlay<'a>(
         &mut self,
         time_secs: f32,
         chrome_changed: bool,
-        underlay: impl FnOnce(
-            &wgpu::Device,
-            &wgpu::Queue,
-            &mut wgpu::CommandEncoder,
-            &wgpu::Texture,
-            &wgpu::TextureView,
-            wgpu::TextureFormat,
-        ),
+        underlay: impl FnOnce(&wgpu::Device, &wgpu::Queue, &mut wgpu::CommandEncoder, &wgpu::Texture, &wgpu::TextureView, wgpu::TextureFormat) + 'a,
     ) -> Result<usize> {
-        self.render_layered(time_secs, chrome_changed, PassLayer::UnderChrome, underlay)
+        self.render_scenes(time_secs, chrome_changed, Scenes { under: Some(Box::new(underlay)), ..Default::default() })
     }
 
-    fn render_layered(
-        &mut self,
-        time_secs: f32,
-        chrome_changed: bool,
-        layer: PassLayer,
-        scene: impl FnOnce(
-            &wgpu::Device,
-            &wgpu::Queue,
-            &mut wgpu::CommandEncoder,
-            &wgpu::Texture,
-            &wgpu::TextureView,
-            wgpu::TextureFormat,
-        ),
-    ) -> Result<usize> {
+    /// 마지막 장의 떠 있는 층만 `view` 위에 다시 그린다 — 호스트가 바탕 사진 위에 자기 패스만 새로 그린 장을 마무리할 때.
+    pub fn draw_raised(&self, encoder: &mut wgpu::CommandEncoder, view: &wgpu::TextureView) {
+        let count = self.chrome.len() as u32;
+        if let Some(raised) = self.raised.filter(|at| *at < count) {
+            self.draw_span(&mut Self::pass(encoder, view, wgpu::LoadOp::Load), raised, count);
+        }
+    }
+
+    fn pass<'e>(encoder: &'e mut wgpu::CommandEncoder, view: &wgpu::TextureView, load: wgpu::LoadOp<wgpu::Color>) -> wgpu::RenderPass<'e> {
+        encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("kasaterm gpu pass"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations { load, store: wgpu::StoreOp::Store },
+            })],
+            depth_stencil_attachment: None,
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        })
+    }
+
+    /// chrome `from..to` 와 그 사이에 걸린 그림·아이콘을 그린다.
+    fn draw_span<'a>(&'a self, pass: &mut wgpu::RenderPass<'a>, from: u32, to: u32) {
+        let n_img = self.image_quads.len();
+        // Chrome is one big instance buffer, but images and icons each
+        // need their own texture bound, so they can't ride in it. Instead
+        // of giving them fixed layers under/over the whole chrome pass, we
+        // cut the chrome at each quad's watermark and drop the quad in
+        // there — an icon queued before a panel ends up under that panel,
+        // and one queued after ends up on top, which is what every caller
+        // already assumes when it draws a cover over something.
+        let mut ordered: Vec<(u32, u32, &String, Option<[u32; 4]>)> = self
+            .image_quads
+            .iter()
+            .enumerate()
+            .map(|(i, (id, _, wm, clip))| (*wm, i as u32, id, *clip))
+            .chain(
+                self.icon_quads
+                    .iter()
+                    .enumerate()
+                    .map(|(j, (id, _, wm, clip))| (*wm, (n_img + j) as u32, id, *clip)),
+            )
+            .collect();
+        // Stable so quads with the same watermark keep queue order — that
+        // is the case for an icon drawn right on top of an image.
+        ordered.retain(|(wm, ..)| (from == 0 || *wm > from) && (to >= self.chrome.len() as u32 || *wm <= to));
+        ordered.sort_by_key(|(wm, ..)| *wm);
+        // 클립 세그먼트. `clip_runs` 는 `(chrome 인덱스, 그 뒤로 유효한 클립)` 이
+        // 오름차순으로 들어 있고, 여기서 그 경계마다 chrome 패스를 끊어
+        // `set_scissor_rect` 를 갈아 끼운다.
+        //
+        // ⚠️ fail-open: 스택이 안 닫힌 채로 프레임이 끝났으면 run 을 통째로
+        // 버린다. 최악이 「오늘과 똑같은 그림」이어야지 「화면 절반 실종」이면
+        // 안 된다 — 클립 하나 안 닫은 실수가 앱을 못 쓰게 만들면 안 된다.
+        let runs: &[(u32, Option<[u32; 4]>)] = if self.clip_stack.is_empty() {
+            &self.clip_runs
+        } else {
+            eprintln!(
+                "[clip] 프레임이 끝났는데 클립 {}개가 안 닫혔다 — 이 프레임은 클립 없이 그린다",
+                self.clip_stack.len()
+            );
+            &[]
+        };
+        let (full_w, full_h) = (self.config.width, self.config.height);
+        let mut drawn = from;
+        if let Some(backdrop) = self.backdrop_pipeline.as_ref().filter(|_| from == 0 && self.backdrop_end > 0) {
+            self.pipeline.bind(pass, &self.bind_group);
+            pass.set_pipeline(backdrop);
+            self.pipeline.draw_instances(pass, 0, self.backdrop_end);
+            drawn = self.backdrop_end;
+        }
+        let mut run_i = 0usize;
+        let mut cur: Option<[u32; 4]> = None;
+        // 한 세그먼트를 그리기 직전마다 그 세그먼트의 시저를 정한다. 「클립이 바뀔 때만
+        // 세운다」로 하면 한 번 세운 사각형이 되돌려지지 않아 그 뒤 전부가 거기 갇히는
+        // 사고가 났다 — 그래서 견주는 것은 클립이 아니라 패스에 실제로 세워 둔 사각형이다.
+        // 셀 파이프라인도 이미지가 갈아 끼우기 전까지는 다시 세우지 않는다.
+        let mut scissor_set: Option<[u32; 4]> = None;
+        let mut chrome_bound = false;
+        macro_rules! scissor {
+            ($c:expr) => {{
+                let want = match $c {
+                    Some(rect) => rect,
+                    None => [0, 0, full_w, full_h],
+                };
+                if scissor_set != Some(want) {
+                    pass.set_scissor_rect(want[0], want[1], want[2], want[3]);
+                    scissor_set = Some(want);
+                }
+            }};
+        }
+        macro_rules! flush_chrome {
+            ($upto:expr) => {{
+                let upto: u32 = $upto;
+                while drawn < upto {
+                    while run_i < runs.len() && runs[run_i].0 <= drawn {
+                        cur = runs[run_i].1;
+                        run_i += 1;
+                    }
+                    // 다음 경계까지가 이번 세그먼트. 위에서 `<= drawn` 을 다
+                    // 소비했으므로 남은 run 의 인덱스는 반드시 `drawn` 보다 커
+                    // 세그먼트가 비지 않는다(무한루프 방지).
+                    let seg_end =
+                        runs.get(run_i).map(|(i, _)| (*i).min(upto)).unwrap_or(upto);
+                    // 빈 클립은 그리기 자체를 건너뛴다 — 0 크기 시저를 세우느니
+                    // draw call 을 안 내는 편이 싸고 검증도 명확하다.
+                    if !matches!(cur, Some([_, _, 0, _]) | Some([_, _, _, 0])) && seg_end > drawn {
+                        scissor!(cur);
+                        if !chrome_bound {
+                            self.pipeline.bind(pass, &self.bind_group);
+                            chrome_bound = true;
+                        }
+                        self.pipeline.draw_instances(pass, drawn, seg_end);
+                    }
+                    drawn = seg_end;
+                }
+            }};
+        }
+        for (wm, buf_idx, id, qclip) in ordered {
+            flush_chrome!(wm.min(to));
+            if let Some(entry) = self.images.get(id) {
+                // 이미지·아이콘은 자기가 큐잉될 때의 클립을 들고 다닌다.
+                // chrome 인덱스로 되짚으면 같은 워터마크에 여러 run 이 붙었을 때
+                // 어느 쪽인지 못 가른다.
+                if !matches!(qclip, Some([_, _, 0, _]) | Some([_, _, _, 0])) {
+                    scissor!(qclip);
+                    self.image_pipeline
+                        .draw_at(pass, &entry.bind_group, buf_idx);
+                    chrome_bound = false;
+                }
+            }
+        }
+        flush_chrome!(to);
+        if std::env::var_os("KASATERM_CLIP_DEBUG").is_some() {
+            eprintln!(
+                "[clip] 인스턴스 {from}..{to} · 세그먼트 {} · runs {:?}",
+                runs.len() + 1,
+                runs
+            );
+        }
+    }
+
+    fn render_scenes(&mut self, time_secs: f32, chrome_changed: bool, scenes: Scenes<'_>) -> Result<usize> {
         // Re-apply P3 colorspace before every drawable. wgpu's Metal HAL
         // doesn't touch this, but in practice the byte we read off the
         // panel ended up matching plain sRGB (255,0,0 measured as
@@ -2547,7 +2690,6 @@ impl GridRenderer {
             self.settle_layers();
         }
         let instance_count = self.chrome.len();
-        let n_img = self.image_quads.len();
         if chrome_changed {
             self.pipeline
                 .write_instances_with(&self.device, &mut encoder, &mut self.belt, &self.chrome);
@@ -2563,162 +2705,36 @@ impl GridRenderer {
             }
         }
 
-        let scene = match layer {
-            PassLayer::UnderChrome => {
+        let Scenes { under, between, over } = scenes;
+        let load = match under {
+            Some(scene) => {
                 scene(&self.device, &self.queue, &mut encoder, &frame.texture, &view, self.config.format);
-                None
+                wgpu::LoadOp::Load
             }
-            PassLayer::OverChrome => Some(scene),
+            None => {
+                // Raw sRGB bytes → non-sRGB target = shown verbatim, matching cells::default_bg().
+                let b = self.palette.bg;
+                let [r, g, b, a] = if self.backdrop_pipeline.is_some() {
+                    let [r, g, b, a] = self.backdrop.color(b).map(|c| f64::from(c) / 255.0);
+                    [r * a, g * a, b * a, a]
+                } else if self.material {
+                    [0.0; 4]
+                } else {
+                    [f64::from(b[0]) / 255.0, f64::from(b[1]) / 255.0, f64::from(b[2]) / 255.0, 1.0]
+                };
+                wgpu::LoadOp::Clear(wgpu::Color { r, g, b, a })
+            }
         };
-        {
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("kasaterm gpu pass"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &view,
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: if matches!(layer, PassLayer::UnderChrome) {
-                            wgpu::LoadOp::Load
-                        } else {
-                            // Raw sRGB bytes → non-sRGB target = shown
-                            // verbatim, matching cells::default_bg().
-                            let b = self.palette.bg;
-                            let [r, g, b, a] = if self.backdrop_pipeline.is_some() {
-                                let [r, g, b, a] = self.backdrop.color(b).map(|c| f64::from(c) / 255.0);
-                                [r * a, g * a, b * a, a]
-                            } else if self.material {
-                                [0.0; 4]
-                            } else {
-                                [f64::from(b[0]) / 255.0, f64::from(b[1]) / 255.0, f64::from(b[2]) / 255.0, 1.0]
-                            };
-                            wgpu::LoadOp::Clear(wgpu::Color { r, g, b, a })
-                        },
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
-                depth_stencil_attachment: None,
-                timestamp_writes: None,
-                occlusion_query_set: None,
-                multiview_mask: None,
-            });
-            // Chrome is one big instance buffer, but images and icons each
-            // need their own texture bound, so they can't ride in it. Instead
-            // of giving them fixed layers under/over the whole chrome pass, we
-            // cut the chrome at each quad's watermark and drop the quad in
-            // there — an icon queued before a panel ends up under that panel,
-            // and one queued after ends up on top, which is what every caller
-            // already assumes when it draws a cover over something.
-            let mut ordered: Vec<(u32, u32, &String, Option<[u32; 4]>)> = self
-                .image_quads
-                .iter()
-                .enumerate()
-                .map(|(i, (id, _, wm, clip))| (*wm, i as u32, id, *clip))
-                .chain(
-                    self.icon_quads
-                        .iter()
-                        .enumerate()
-                        .map(|(j, (id, _, wm, clip))| (*wm, (n_img + j) as u32, id, *clip)),
-                )
-                .collect();
-            // Stable so quads with the same watermark keep queue order — that
-            // is the case for an icon drawn right on top of an image.
-            ordered.sort_by_key(|(wm, ..)| *wm);
-            // 클립 세그먼트. `clip_runs` 는 `(chrome 인덱스, 그 뒤로 유효한 클립)` 이
-            // 오름차순으로 들어 있고, 여기서 그 경계마다 chrome 패스를 끊어
-            // `set_scissor_rect` 를 갈아 끼운다.
-            //
-            // ⚠️ fail-open: 스택이 안 닫힌 채로 프레임이 끝났으면 run 을 통째로
-            // 버린다. 최악이 「오늘과 똑같은 그림」이어야지 「화면 절반 실종」이면
-            // 안 된다 — 클립 하나 안 닫은 실수가 앱을 못 쓰게 만들면 안 된다.
-            let runs: &[(u32, Option<[u32; 4]>)] = if self.clip_stack.is_empty() {
-                &self.clip_runs
-            } else {
-                eprintln!(
-                    "[clip] 프레임이 끝났는데 클립 {}개가 안 닫혔다 — 이 프레임은 클립 없이 그린다",
-                    self.clip_stack.len()
-                );
-                &[]
-            };
-            let (full_w, full_h) = (self.config.width, self.config.height);
-            let mut drawn = 0u32;
-            if let Some(backdrop) = self.backdrop_pipeline.as_ref().filter(|_| self.backdrop_end > 0) {
-                self.pipeline.bind(&mut pass, &self.bind_group);
-                pass.set_pipeline(backdrop);
-                self.pipeline.draw_instances(&mut pass, 0, self.backdrop_end);
-                drawn = self.backdrop_end;
-            }
-            let mut run_i = 0usize;
-            let mut cur: Option<[u32; 4]> = None;
-            // 한 세그먼트를 그리기 직전마다 그 세그먼트의 시저를 정한다. 「클립이 바뀔 때만
-            // 세운다」로 하면 한 번 세운 사각형이 되돌려지지 않아 그 뒤 전부가 거기 갇히는
-            // 사고가 났다 — 그래서 견주는 것은 클립이 아니라 패스에 실제로 세워 둔 사각형이다.
-            // 셀 파이프라인도 이미지가 갈아 끼우기 전까지는 다시 세우지 않는다.
-            let mut scissor_set: Option<[u32; 4]> = None;
-            let mut chrome_bound = false;
-            macro_rules! scissor {
-                ($c:expr) => {{
-                    let want = match $c {
-                        Some(rect) => rect,
-                        None => [0, 0, full_w, full_h],
-                    };
-                    if scissor_set != Some(want) {
-                        pass.set_scissor_rect(want[0], want[1], want[2], want[3]);
-                        scissor_set = Some(want);
-                    }
-                }};
-            }
-            macro_rules! flush_chrome {
-                ($upto:expr) => {{
-                    let upto: u32 = $upto;
-                    while drawn < upto {
-                        while run_i < runs.len() && runs[run_i].0 <= drawn {
-                            cur = runs[run_i].1;
-                            run_i += 1;
-                        }
-                        // 다음 경계까지가 이번 세그먼트. 위에서 `<= drawn` 을 다
-                        // 소비했으므로 남은 run 의 인덱스는 반드시 `drawn` 보다 커
-                        // 세그먼트가 비지 않는다(무한루프 방지).
-                        let seg_end =
-                            runs.get(run_i).map(|(i, _)| (*i).min(upto)).unwrap_or(upto);
-                        // 빈 클립은 그리기 자체를 건너뛴다 — 0 크기 시저를 세우느니
-                        // draw call 을 안 내는 편이 싸고 검증도 명확하다.
-                        if !matches!(cur, Some([_, _, 0, _]) | Some([_, _, _, 0])) && seg_end > drawn {
-                            scissor!(cur);
-                            if !chrome_bound {
-                                self.pipeline.bind(&mut pass, &self.bind_group);
-                                chrome_bound = true;
-                            }
-                            self.pipeline.draw_instances(&mut pass, drawn, seg_end);
-                        }
-                        drawn = seg_end;
-                    }
-                }};
-            }
-            for (wm, buf_idx, id, qclip) in ordered {
-                flush_chrome!(wm.min(instance_count as u32));
-                if let Some(entry) = self.images.get(id) {
-                    // 이미지·아이콘은 자기가 큐잉될 때의 클립을 들고 다닌다.
-                    // chrome 인덱스로 되짚으면 같은 워터마크에 여러 run 이 붙었을 때
-                    // 어느 쪽인지 못 가른다.
-                    if !matches!(qclip, Some([_, _, 0, _]) | Some([_, _, _, 0])) {
-                        scissor!(qclip);
-                        self.image_pipeline
-                            .draw_at(&mut pass, &entry.bind_group, buf_idx);
-                        chrome_bound = false;
-                    }
-                }
-            }
-            flush_chrome!(instance_count as u32);
-            if std::env::var_os("KASATERM_CLIP_DEBUG").is_some() {
-                eprintln!(
-                    "[clip] 인스턴스 {instance_count} · 세그먼트 {} · runs {:?}",
-                    runs.len() + 1,
-                    runs
-                );
-            }
+        let count = instance_count as u32;
+        let split = self.raised.filter(|_| between.is_some()).map_or(count, |at| at.min(count));
+        self.draw_span(&mut Self::pass(&mut encoder, &view, load), 0, split);
+        if let Some(scene) = between {
+            scene(&self.device, &self.queue, &mut encoder, &frame.texture, &view, self.config.format);
         }
-        if let Some(scene) = scene {
+        if split < count {
+            self.draw_raised(&mut encoder, &view);
+        }
+        if let Some(scene) = over {
             scene(&self.device, &self.queue, &mut encoder, &frame.texture, &view, self.config.format);
         }
         // Self-capture: copy the just-rendered frame into a buffer before

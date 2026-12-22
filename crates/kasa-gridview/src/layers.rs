@@ -74,6 +74,8 @@ impl Layers {
 /// 옮긴 묶음마다 앞에 `seam`(아무것도 안 그리는 인스턴스)을 하나 끼운다. 그래야 앞 묶음 끝에
 /// 걸린 그림과 뒤 묶음 첫머리에 걸린 그림의 워터마크가 같아지지 않아, 그 둘의 차례가 묶음 차례를
 /// 따른다.
+///
+/// 묶었으면 떠 있는 층(z > 0)이 시작하는 자리를 돌려준다. 바탕의 그림 워터마크는 이 자리까지, 떠 있는 것은 이 자리보다 크다.
 pub(crate) fn settle<T: Copy>(
     base: usize,
     marks: &[Mark],
@@ -82,9 +84,9 @@ pub(crate) fn settle<T: Copy>(
     image_wm: &mut [u32],
     icon_wm: &mut [u32],
     clip_runs: &mut Vec<(u32, Option<[u32; 4]>)>,
-) -> bool {
+) -> Option<u32> {
     if !marks.iter().any(|m| m.z != 0) {
-        return false;
+        return None;
     }
     struct Seg {
         from: usize,
@@ -127,7 +129,11 @@ pub(crate) fn settle<T: Copy>(
             runs.push((at, clip));
         }
     };
+    let mut raised = None;
     for s in &segs {
+        if s.z != 0 {
+            raised.get_or_insert(out.len() as u32);
+        }
         push_run(out.len(), clip_at(s.from));
         out.push(seam);
         let start = out.len();
@@ -141,7 +147,7 @@ pub(crate) fn settle<T: Copy>(
     }
     *chrome = out;
     *clip_runs = runs;
-    true
+    Some(raised.unwrap_or(chrome.len() as u32))
 }
 
 #[cfg(test)]
@@ -158,7 +164,8 @@ mod tests {
         let mut chrome = vec![0, 1, 2, 3, 4, 5];
         let marks = [mark(2, 0, 0, 3), mark(4, 0, 0, 0)];
         let mut runs = Vec::new();
-        assert!(settle(0, &marks, &mut chrome, -1, &mut [], &mut [], &mut runs));
+        let raised = settle(0, &marks, &mut chrome, -1, &mut [], &mut [], &mut runs).unwrap() as usize;
+        assert!(chrome[..raised].iter().all(|v| ![2, 3].contains(v)) && chrome[raised..] == [-1, 2, 3], "떠 있는 것은 돌려준 자리부터다");
         let drawn: Vec<i32> = chrome.into_iter().filter(|v| *v >= 0).collect();
         assert_eq!(drawn, vec![0, 1, 4, 5, 2, 3]);
     }
@@ -182,7 +189,8 @@ mod tests {
         let mut images = [4u32];
         let mut icons = [2u32];
         let mut runs = Vec::new();
-        settle(0, &marks, &mut chrome, -1, &mut images, &mut icons, &mut runs);
+        let raised = settle(0, &marks, &mut chrome, -1, &mut images, &mut icons, &mut runs).unwrap();
+        assert!(images[0] <= raised && raised < icons[0]);
         let pos = |v: i32| chrome.iter().position(|c| *c == v).unwrap() as u32;
         // 아이콘은 메뉴 층 안 제자리(판 2 바로 앞), 그림은 바탕 끝(3) 뒤 — 메뉴 층보다 먼저 그린다.
         assert_eq!(icons[0], pos(2));
@@ -212,7 +220,7 @@ mod tests {
     fn nothing_moves_without_a_raised_layer() {
         let mut chrome = vec![0, 1, 2];
         let mut runs = vec![(1, Some([0, 0, 1, 1]))];
-        assert!(!settle(0, &[], &mut chrome, -1, &mut [], &mut [], &mut runs));
+        assert_eq!(settle(0, &[], &mut chrome, -1, &mut [], &mut [], &mut runs), None);
         assert_eq!(chrome, vec![0, 1, 2]);
         assert_eq!(runs, vec![(1, Some([0, 0, 1, 1]))]);
     }
