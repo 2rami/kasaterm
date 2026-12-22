@@ -315,6 +315,8 @@ impl App {
             "palette.places" => self.toggle_palette(crate::palette::Mode::Places),
             "palette.commands" => self.toggle_palette(crate::palette::Mode::Commands),
             "find.open" => self.open_find(),
+            // 팔레트는 찾기의 글 칸을 함께 쓴다 — 거기서 「다음」은 고른 줄을 돌리는 Enter 라 넘기지 않는다.
+            "find.next" | "find.previous" if self.palette.is_some() => {}
             "find.next" => self.web_find_step(false),
             "find.previous" => self.web_find_step(true),
             "pane.float" => {

@@ -58,6 +58,12 @@ impl TrailMotion {
             self.start = Some((now, kind.lasts()));
         }
         self.at = Some(spot);
+        self.settle(now);
+    }
+
+    /// 다 지난 효과를 멎게 한다. 커서가 숨은 동안에는 `follow` 가 안 불리므로 이것이 대신 끝낸다 — 안 끝내면 멈춘 화면을
+    /// 끝없이 다시 그린다.
+    pub fn settle(&mut self, now: Instant) {
         if self.progress(now).is_none() { self.start = None; }
     }
 
@@ -142,5 +148,11 @@ mod tests {
         assert!(trail.from.0 > 0.0 && trail.from.0 < 80.0, "도는 중에 또 옮기면 남은 꼬리에서 잇는다");
         trail.follow(Trail::Comet, spot(160.0), half + Trail::Comet.lasts());
         assert!(!trail.animating());
+        let hidden = half + Duration::from_secs(1);
+        trail.follow(Trail::Comet, spot(0.0), hidden);
+        trail.settle(hidden + Duration::from_millis(100));
+        assert!(trail.animating());
+        trail.settle(hidden + Trail::Comet.lasts());
+        assert!(!trail.animating(), "옮긴 직후 커서가 숨어도 제시간에 끝난다");
     }
 }

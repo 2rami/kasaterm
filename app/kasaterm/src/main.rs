@@ -6208,12 +6208,7 @@ struct App {
     /// shifts, resize, mouse hover, etc.). PTY changes set the
     /// per-pane `PaneState::dirty` instead.
     chrome_dirty: bool,
-    /// 테마가 방금 바뀌었으면 (시작 시각, 이전 배경색). 새 팔레트는 즉시 적용되고
-    /// 이 값은 그 위에 덮을 **옛 배경**을 들고 있다가 픽셀 블록으로 흩어진다.
-    ///
-    /// 이전 화면을 통째로 캡처하지 않는 건 그럴 필요가 없어서다 — 눈이 읽는 건
-    /// 바탕색이 갈리는 순간이지 그 위 글자가 아니다. 단색 블록만으로 충분하고,
-    /// 그래야 전환 중에도 새 화면이 계속 갱신된다(캡처를 덮으면 그동안 화면이 언다).
+    /// 테마 전환이 도는 중이면 그 시작 자리와 시각. 옛 화면 사진은 렌더러가 쥔다(`reveal.rs`).
     theme_fx: Option<reveal::ThemeFx>,
     cursor_px: (f32, f32),
     cursor_sample: Option<handler::PointerSample>,

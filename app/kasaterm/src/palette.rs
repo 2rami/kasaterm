@@ -40,6 +40,8 @@ pub(crate) struct Palette {
     mode: Mode,
     commands: Vec<Item>,
     places: Vec<Item>,
+    /// 지금 줄을 거른 말 — 같은 말이면 고른 줄을 지킨다.
+    asked: Option<String>,
     /// 걸러진 줄 — (동작 목록인가, 그 안 번호).
     shown: Vec<(bool, usize)>,
     at: usize,
@@ -49,10 +51,10 @@ pub(crate) struct Palette {
     wheel: f32,
 }
 
-/// 한글 조합형·띄어쓰기·대소문자를 가리지 않는다.
+/// 띄어쓰기·대소문자를 가리지 않고 한글은 자모로 푼다 — 조합하는 중의 「ㅋ」·「카」가 「칸」의 앞부분으로 맞는다.
 fn fold(text: &str) -> String {
     use unicode_normalization::UnicodeNormalization;
-    text.nfc().filter(|c| !c.is_whitespace()).flat_map(char::to_lowercase).collect()
+    text.nfkd().filter(|c| !c.is_whitespace()).flat_map(char::to_lowercase).collect()
 }
 
 fn in_order(needle: &str, hay: &str) -> bool {
@@ -122,7 +124,7 @@ impl App {
             places.push(item(name, device, "방 room", "folder", Go::RemoteRoom { label, window, room }));
         }
         self.web_find = Some(WebAddrEdit { pane: String::new(), text: String::new(), cursor: 0 });
-        self.palette = Some(Palette { mode, commands, places, shown: Vec::new(), at: 0, first: 0, panel: None, rows: Vec::new(), wheel: 0.0 });
+        self.palette = Some(Palette { mode, commands, places, asked: None, shown: Vec::new(), at: 0, first: 0, panel: None, rows: Vec::new(), wheel: 0.0 });
         self.palette_filter();
         self.ime_retarget(ImeFocus::WebFind);
         self.sync_web_hosts();
@@ -136,18 +138,30 @@ impl App {
         }
     }
 
+    /// 조합하는 중인 글자까지 넣어 거른다. 확정만 됐을 뿐 같은 말이면 그대로 둔다 — Enter 가 조합을 확정하며 고른 줄을 맨 위로
+    /// 되돌리면 고른 것과 다른 동작이 돈다.
     pub(crate) fn palette_filter(&mut self) {
         let (Some(palette), Some(edit)) = (self.palette.as_mut(), self.web_find.as_ref()) else { return };
-        let query = edit.text.trim_start();
+        let (mut typed, tail) = crate::lineedit::split(&edit.text, edit.cursor);
+        if self.in_preedit {
+            typed.push_str(&self.preedit);
+        }
+        typed.push_str(&tail);
+        if palette.asked.as_ref() == Some(&typed) {
+            return;
+        }
+        let query = typed.trim_start();
         let (commands, query) = match query.strip_prefix('>') {
             Some(rest) => (true, rest),
             None => (palette.mode == Mode::Commands, query),
         };
         palette.shown = pick(if commands { &palette.commands } else { &palette.places }, query).into_iter().map(|i| (commands, i)).collect();
         (palette.at, palette.first) = (0, 0);
+        palette.asked = Some(typed);
     }
 
     pub(crate) fn palette_step(&mut self, by: isize) {
+        self.palette_filter();
         let Some(palette) = self.palette.as_mut().filter(|palette| !palette.shown.is_empty()) else { return };
         palette.at = (palette.at as isize + by).rem_euclid(palette.shown.len() as isize) as usize;
         palette.first = palette.first.min(palette.at).max((palette.at + 1).saturating_sub(ROWS));
@@ -156,6 +170,7 @@ impl App {
 
     /// 고른 것을 적어 두고 닫는다 — 동작은 이벤트 루프가 있어야 해서 다음 차례(`palette_tick`)에 돈다.
     pub(crate) fn palette_choose(&mut self) {
+        self.palette_filter();
         let Some(palette) = self.palette.as_ref() else { return };
         let go = palette.shown.get(palette.at).map(|(commands, i)| if *commands { &palette.commands[*i] } else { &palette.places[*i] }.go.clone());
         if go.is_some() {
@@ -203,6 +218,8 @@ impl App {
         if steps != 0.0 {
             palette.wheel -= steps * ROW_H;
             palette.first = (palette.first as f32 - steps).clamp(0.0, palette.shown.len().saturating_sub(ROWS) as f32) as usize;
+            // 안 보이는 줄이 Enter 로 돌지 않게, 고른 줄을 보이는 데로 데려온다.
+            palette.at = palette.at.clamp(palette.first, palette.first + ROWS - 1).min(palette.shown.len().saturating_sub(1));
             self.redraw_palette();
         }
         true
@@ -301,5 +318,8 @@ mod tests {
         assert_eq!(pick(&items, "close tab"), [2], "영어 이름으로도 찾고 낱말 차례를 안 따진다");
         assert_eq!(pick(&items, "sdbr"), [3]);
         assert!(pick(&items, "없는말").is_empty());
+        for composing in ["ㅋ", "카", "칸"] {
+            assert_eq!(pick(&items, composing)[0], 0, "조합하는 중에도 같은 줄이 남는다: {composing}");
+        }
     }
 }

@@ -888,7 +888,7 @@ impl App {
     pub(crate) fn begin_theme_fx(&mut self) {
         let hidden = self.window_occluded || self.window.as_ref().is_none_or(|w| w.is_minimized() == Some(true) || w.is_visible() == Some(false));
         if hidden || crate::motion::still() {
-            self.theme_fx = None;
+            self.end_theme_fx();
             return;
         }
         let scale = self.effective_scale();
@@ -906,15 +906,19 @@ impl App {
         self.theme_fx = Some(crate::reveal::ThemeFx { origin: if pressed { (x, y) } else { (w / 2.0, h / 2.0) }, start: None });
     }
 
+    fn end_theme_fx(&mut self) {
+        self.theme_fx = None;
+        if let Some(reveal) = self.gpu.as_mut().and_then(|g| g.reveal.as_mut()) {
+            reveal.drop_shot();
+        }
+    }
+
     /// 전환의 지금 모습 — 다 걷혔으면 사진을 놓고 `None`.
     pub(crate) fn theme_fx_cut(&mut self, scale: f32) -> Option<crate::reveal::Cut> {
         let fx = self.theme_fx?;
         let elapsed = fx.start.map_or(0.0, |at| at.elapsed().as_secs_f32() / crate::motion::THEME_REVEAL.as_secs_f32());
         if elapsed >= 1.0 {
-            self.theme_fx = None;
-            if let Some(reveal) = self.gpu.as_mut().and_then(|g| g.reveal.as_mut()) {
-                reveal.drop_shot();
-            }
+            self.end_theme_fx();
             return None;
         }
         Some(((fx.origin.0 * scale, fx.origin.1 * scale), crate::reveal::progress(elapsed)))

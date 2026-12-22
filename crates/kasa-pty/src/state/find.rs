@@ -3,6 +3,7 @@
 use super::*;
 use alacritty_terminal::index::{Column, Line};
 use alacritty_terminal::term::cell::Flags;
+use unicode_normalization::UnicodeNormalization;
 
 /// 찾은 자리 하나 — 감긴 줄에 걸치면 조각이 여럿이다.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -21,6 +22,9 @@ impl FindHit {
 pub const FIND_MAX: usize = 9_999;
 /// 격자를 한 번에 쥐는 줄 수. 다 쥐고 훑으면 그동안 출력도 그리기도 선다.
 const STRIDE: usize = 2_000;
+/// 덩이 사이에 쉬는 시간. 놓자마자 다시 잡으면 기다리던 쪽이 끼어들 틈이 없다 — 6만 줄에서 최악 대기가 19~31ms 였고,
+/// 쉬면 1~2ms 다.
+const BREATH: std::time::Duration = std::time::Duration::from_micros(200);
 /// 이보다 길게 이어진 줄은 여기서 끊는다(줄바꿈 없는 거대한 출력).
 const JOIN_MAX: usize = 20_000;
 
@@ -86,7 +90,8 @@ impl PtySession {
     /// `viewer_revision` 이 바뀌면 다시 찾는다.
     pub fn find_text(&self, needle: &str, stop: impl Fn() -> bool) -> Option<Vec<FindHit>> {
         let exact = needle.chars().any(char::is_uppercase);
-        let needle: Vec<char> = needle.chars().map(|c| fold(c, exact)).collect();
+        // 화면의 글은 읽을 때 모아 쓴 꼴로 바뀐다. 파인더에서 베낀 파일 이름처럼 자모가 풀린 말도 같은 꼴로 맞춘다.
+        let needle: Vec<char> = needle.nfc().map(|c| fold(c, exact)).collect();
         let mut hits = Vec::new();
         if needle.is_empty() {
             return Some(hits);
@@ -106,6 +111,7 @@ impl PtySession {
             if from >= total || hits.len() >= FIND_MAX {
                 break;
             }
+            std::thread::sleep(BREATH);
         }
         joined.search(&needle, &mut hits);
         Some(hits)
@@ -142,6 +148,8 @@ mod tests {
     fn a_wrapped_line_matches_across_the_fold_and_wide_letters_take_two_cells() {
         assert_eq!(found(10, 4, "0123456 needle x", "needle"), [vec![(0, 8, 2), (1, 0, 4)]]);
         assert_eq!(found(20, 3, "ab 찾기 끝", "찾기"), [vec![(0, 3, 4)]]);
+        let apart: String = "찾기".nfd().collect();
+        assert_eq!(found(20, 3, "ab 찾기 끝", &apart), [vec![(0, 3, 4)]], "자모가 풀린 말로도 찾는다");
     }
 
     #[test]

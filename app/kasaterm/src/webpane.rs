@@ -1697,8 +1697,8 @@ impl App {
     /// `window.find` 는 WebKit 이 아직 받쳐 주는 legacy API 로, 일치를
     /// 선택(하이라이트)하고 화면에 보이게 스크롤까지 해 준다.
     fn web_find_live(&mut self) {
+        // 팔레트는 그릴 때와 고를 때 거른다. 여기는 확정한 글과 아직 안 지운 조합 글자가 겹쳐 있는 순간에도 불린다.
         if self.palette.is_some() {
-            self.palette_filter();
             return;
         }
         if self.term_find.is_some() {

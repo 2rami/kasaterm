@@ -1524,6 +1524,7 @@ impl App {
             overlay.preedit_col = col as u16;
         }
         overlay.marks = self.find_marks();
+        self.palette_filter();
         self.sync_ime_cursor_area(&overlay);
         if preedit_cursor.is_some() {
             // The display grid already inserted the composition and its suffix.
@@ -1566,6 +1567,8 @@ impl App {
                 w: cw * f32::from(overlay.cursor_w.max(1)),
                 h: ch,
             }, now);
+        } else {
+            effects.trail.settle(now);
         }
         #[cfg(target_os = "macos")]
         kasa_gridview::macos::set_wide_color(self.terminal_prefs.wide_color);
