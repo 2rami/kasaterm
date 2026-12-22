@@ -841,10 +841,12 @@ fn draw_rows(
             }
             let folder_budget = (tab_right - 8.0 - (badge_w + 14.0) - text_x).max(0.0);
             let name_y = if folder.is_empty() && !compact { y + ((SIDEBAR_TAB_H - 17.0) / 2.0).round() } else { y + 11.0 };
+            let name_size = crate::pane_options::sidebar_title(13.5);
+            let name_y = name_y + (13.5 - name_size) / 2.0;
             if let Some((_, field)) = ctx.rename.filter(|(k, _)| *k == key) {
-                field.paint(g, (text_x - 4.0, name_y - 4.0, name_budget + 4.0, 23.5), 13.5, active, Some(view));
+                field.paint(g, (text_x - 4.0, name_y - 4.0, name_budget + 4.0, 23.5), name_size, active, Some(view));
             } else {
-                text(g, name, text_x, name_y, name_budget, 13.5,
+                text(g, name, text_x, name_y, name_budget, name_size,
                     if active { theme::text() } else { theme::text_dim() }, active);
             }
             if !compact {

@@ -261,10 +261,11 @@ pub(crate) fn paint_row(g: &mut gpu::GpuRenderer, rect: Rect, p: &RowPaint) {
     crate::sprites::draw_pane_number(g, &s.pane, fx + 2.0, fy + 2.0, face - 4.0);
     let tx = fx + face + 8.0;
     let right = rx + rw - 8.0;
-    let title = crate::info::fit_text(g, &s.title, (right - tx).max(0.0), 12.0, false);
+    let size = crate::pane_options::sidebar_title(12.0);
+    let title = crate::info::fit_text(g, &s.title, (right - tx).max(0.0), size, false);
     let ink = if p.muted { theme::text_mute() } else { theme::text() };
-    g.draw_text(tx, if single { ry + (rh - 12.0) / 2.0 } else { ry + 5.0 }, &title,
-        gpu::DrawOpts { font_size: 12.0, color: ink, bold: false, italic: false });
+    g.draw_text(tx, if single { ry + (rh - size) / 2.0 } else { ry + 5.0 + (12.0 - size) / 2.0 }, &title,
+        gpu::DrawOpts { font_size: size, color: ink, bold: false, italic: false });
     if !single {
         let line_y = ry + if density == Density::Spacious && rh >= 56.0 { 29.0 } else { 22.0 };
         let mut bar_w = (right - tx).max(0.0);

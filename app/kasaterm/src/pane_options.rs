@@ -132,6 +132,53 @@ impl Swipe {
     ];
 }
 
+/// 사이드바의 방·칸 이름 크기.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub(crate) enum SidebarText { Normal, Small, Large, System }
+
+static SIDEBAR_TEXT: AtomicU8 = AtomicU8::new(SidebarText::Normal as u8);
+
+impl SidebarText {
+    /// 「시스템 따름」은 시스템 설정의 사이드바 아이콘 크기를 읽는다 — 그 값이 있는 맥에만 둔다.
+    pub(crate) const CHOICES: &'static [(Self, &'static str, &'static str)] = &[
+        (Self::Normal, "normal", "보통"),
+        (Self::Small, "small", "작게"),
+        (Self::Large, "large", "크게"),
+        #[cfg(target_os = "macos")]
+        (Self::System, "system", "시스템 따름"),
+    ];
+
+    fn set(self) {
+        let shown = if self == Self::System { system_sidebar_text() } else { self };
+        SIDEBAR_TEXT.store(shown as u8, Ordering::Relaxed);
+    }
+}
+
+/// 보통일 때 `base` 인 사이드바 이름의 지금 크기. 글자가 흐려지지 않게 반 포인트 단위로 맞춘다.
+pub(crate) fn sidebar_title(base: f32) -> f32 {
+    let scale = match SIDEBAR_TEXT.load(Ordering::Relaxed) {
+        1 => 0.9,
+        2 => 1.14,
+        _ => return base,
+    };
+    (base * scale * 2.0).round() / 2.0
+}
+
+fn system_sidebar_text() -> SidebarText {
+    #[cfg(target_os = "macos")]
+    {
+        // 1 작게 · 2 중간 · 3 크게. 고른 적이 없으면 0 이다.
+        let key = objc2_foundation::NSString::from_str("NSTableViewDefaultSizeMode");
+        match objc2_foundation::NSUserDefaults::standardUserDefaults().integerForKey(&key) {
+            1 => return SidebarText::Small,
+            3 => return SidebarText::Large,
+            _ => {}
+        }
+    }
+    SidebarText::Normal
+}
+
 /// 탭의 프로그램 아이콘에 색을 쓸 자리. 얼굴·하네스 로고는 늘 제 색이다.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum IconColor { Always, FocusedPane, ActiveTab, Never }
@@ -201,6 +248,7 @@ pub(crate) struct PaneOptions {
     pub padding_fill: Fill,
     pub padding_fill_header: bool,
     pub sidebar_swipe: Swipe,
+    pub sidebar_text: SidebarText,
     pub autobalance: bool,
     pub focus_follows_mouse: bool,
     pub last_tab: LastTab,
@@ -260,6 +308,7 @@ impl PaneOptions {
             padding_fill: read_choice(settings, "pane_padding_fill", &Fill::CHOICES),
             padding_fill_header: toggle("pane_padding_fill_header", false),
             sidebar_swipe: read_choice(settings, "sidebar_swipe", &Swipe::CHOICES),
+            sidebar_text: read_choice(settings, "sidebar_text_size", SidebarText::CHOICES),
             autobalance: toggle("pane_autobalance", true),
             focus_follows_mouse: toggle("pane_focus_follows_mouse", false),
             last_tab: read_choice(settings, "last_tab_action", &LastTab::CHOICES),
@@ -284,6 +333,13 @@ impl PaneOptions {
             quick_hide_on_blur: toggle("quick_terminal_hide_on_blur", true),
             quick_private: toggle("quick_terminal_private", false),
         }
+    }
+
+    /// 그리는 곳이 `App` 없이 읽는 값을 세운다.
+    pub(crate) fn publish(self) {
+        self.motion.set();
+        self.sidebar_text.set();
+        crate::window_glass::set_tinted(self.material_tint);
     }
 
     pub(crate) fn padding(self) -> (f32, f32) {
@@ -314,6 +370,7 @@ pub(crate) enum Change {
     PaddingFill(Fill),
     PaddingFillHeader(bool),
     SidebarSwipe(Swipe),
+    SidebarText(SidebarText),
     Autobalance(bool),
     FocusFollowsMouse(bool),
     LastTab(LastTab),
@@ -367,6 +424,7 @@ impl App {
             PaddingFill(fill) => ("pane_padding_fill", json!(choice_id(fill, &Fill::CHOICES))),
             PaddingFillHeader(on) => ("pane_padding_fill_header", json!(on)),
             SidebarSwipe(swipe) => ("sidebar_swipe", json!(choice_id(swipe, &Swipe::CHOICES))),
+            SidebarText(size) => ("sidebar_text_size", json!(choice_id(size, self::SidebarText::CHOICES))),
             Autobalance(on) => ("pane_autobalance", json!(on)),
             FocusFollowsMouse(on) => ("pane_focus_follows_mouse", json!(on)),
             LastTab(action) => ("last_tab_action", json!(choice_id(action, &self::LastTab::CHOICES))),
@@ -402,8 +460,7 @@ impl App {
         let next = PaneOptions::load(settings);
         let padding_changed = next.padding() != self.pane_options.padding();
         self.pane_options = next;
-        next.motion.set();
-        crate::window_glass::set_tinted(next.material_tint);
+        next.publish();
         let focused = self.window.as_ref().is_some_and(|w| w.has_focus());
         self.refresh_main_glass(focused);
         let header = Header::from_id(settings["pane_header"].as_str().unwrap_or("")).unwrap_or(Header::Handle);
@@ -500,6 +557,7 @@ mod tests {
         assert_eq!(PaneOptions::load(&json!({"tab_icons_color": true})).tab_icon_color, IconColor::Always, "켬·끔이던 때의 설정");
         assert_eq!(PaneOptions::load(&json!({"tab_icons_color": "active_tab", "tab_icons": 9})).tab_icons, 5);
         assert!(IconColor::FocusedPane.shows(true, true) && !IconColor::FocusedPane.shows(false, true) && IconColor::ActiveTab.shows(false, true));
+        assert_eq!(defaults.sidebar_text, SidebarText::Normal);
         let picked = PaneOptions::load(&json!({"notice_position": "bottom_left", "floating_corner": "top_left", "animation_style": "off"}));
         assert_eq!(picked.notice_spot, Spot { side: Side::Left, bottom: true });
         assert_eq!(picked.float_corner, Spot { side: Side::Left, bottom: false });

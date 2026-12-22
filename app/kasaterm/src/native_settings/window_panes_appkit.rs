@@ -3,7 +3,7 @@
 use super::*;
 use super::appkit_rows::{hint, stepper, switch};
 use crate::macos_ui::settings::{Choice, Control, Group, Page, Ramp, Row};
-use crate::pane_options::{Change, FocusColor, Header, IconColor, LastTab, PaneOptions, QuickEdge, QuickScreen, Spot, Swipe};
+use crate::pane_options::{Change, FocusColor, Header, IconColor, LastTab, PaneOptions, QuickEdge, QuickScreen, SidebarText, Spot, Swipe};
 use crate::pane_fill::Fill;
 
 pub(super) fn appkit_page(s: &Snapshot) -> Page {
@@ -13,6 +13,10 @@ pub(super) fn appkit_page(s: &Snapshot) -> Page {
             Choice::new("오른쪽", !s.tabs_on_top && s.sidebar_right, SettingsAction::TabPosition("right")),
             Choice::new("위에 탭으로", s.tabs_on_top, SettingsAction::TabPosition("top")),
         ]))))
+        .row(Row::new("사이드바 글자 크기", "방과 칸 이름의 크기예요", Some(Control::Popup(
+            SidebarText::CHOICES.iter().map(|(item, _, label)| Choice::new(*label, *item == s.pane_options.sidebar_text,
+                SettingsAction::PaneOption(Change::SidebarText(*item)))).collect(),
+        ))))
         .row(Row::new("활동 보기 묶기", "사이드바 아래 눈 단추로 켜요", Some(Control::Segmented(vec![
             Choice::new("급한 순", !s.pane_options.activity_by_room, SettingsAction::PaneOption(Change::ActivityByRoom(false))),
             Choice::new("방별", s.pane_options.activity_by_room, SettingsAction::PaneOption(Change::ActivityByRoom(true))),

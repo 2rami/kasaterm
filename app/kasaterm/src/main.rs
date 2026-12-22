@@ -6797,8 +6797,7 @@ impl App {
             sidebar_right: socket::read_tab_position() == "right",
             pane_options: {
                 let options = pane_options::PaneOptions::load(&pane_settings);
-                options.motion.set();
-                window_glass::set_tinted(options.material_tint);
+                options.publish();
                 app_actions::load(&pane_settings);
                 options
             },

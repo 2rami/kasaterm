@@ -267,8 +267,9 @@ fn paint_entry(g: &mut gpu::GpuRenderer, e: &Entry, (x, y, w, _): Rect, narrow: 
 
     let tx = fx + FACE + 8.0;
     let right = x + w - 8.0;
-    let title = crate::info::fit_text(g, &s.title, (right - tx).max(0.0), 12.0, false);
-    g.draw_text(tx, y + 7.0, &title, gpu::DrawOpts { font_size: 12.0, color: theme::text(), bold: false, italic: false });
+    let size = crate::pane_options::sidebar_title(12.0);
+    let title = crate::info::fit_text(g, &s.title, (right - tx).max(0.0), size, false);
+    g.draw_text(tx, y + 7.0 + (12.0 - size) / 2.0, &title, gpu::DrawOpts { font_size: size, color: theme::text(), bold: false, italic: false });
     let mut end = right;
     if let Some((words, color, bold)) = crate::render::elapsed_mark(e.secs, busy) {
         let lw = g.measure_chrome_text(&words, 10.5, bold);

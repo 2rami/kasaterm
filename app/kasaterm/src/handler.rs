@@ -3727,6 +3727,8 @@ impl ApplicationHandler<UserEvent> for App {
                         // local projection without injecting a replacement frame.
                         if !kasa_remote::remote::is_view_pane(id) { pane.publish_full_snapshot(); }
                     }
+                    // 시스템 설정에서 사이드바 크기를 바꾸고 돌아왔을 수 있다.
+                    self.pane_options.publish();
                     // 창으로 돌아온 사람은 이 기기 앞에 있다 — 다른 기기에 내줬던 거울 크기를 되찾는다.
                     self.reclaim_visible_mirrors("focus");
                 } else {

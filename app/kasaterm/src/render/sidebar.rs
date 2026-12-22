@@ -295,18 +295,21 @@ pub(super) fn paint_rooms(g: &mut gpu::GpuRenderer, s: &Strip, r: &Rooms<'_>) {
         } else {
             *ty + ((SIDEBAR_TAB_H - 17.0) / 2.0).round()
         };
+        let name_size = crate::pane_options::sidebar_title(13.5);
+        // 크기가 달라도 이름 줄의 가운데는 그대로 둔다.
+        let name_y = name_y + (13.5 - name_size) / 2.0;
         if let Some((_, field)) = rename.filter(|(index, _)| *index == *i) {
-            field.paint(g, (text_x - 4.0, name_y - 4.0, name_budget + 4.0, 23.5), 13.5, is_active,
+            field.paint(g, (text_x - 4.0, name_y - 4.0, name_budget + 4.0, 23.5), name_size, is_active,
                 Some((tab_strip_x, sb_view.0, tab_strip_w, sb_view.1)));
         } else {
             // Clip before drawing — `draw_text` also borrows `g`.
-            let name_txt = clip_px(g, &name, 13.5, is_active, name_budget);
+            let name_txt = clip_px(g, &name, name_size, is_active, name_budget);
             g.draw_text(
                 text_x,
                 name_y,
                 &name_txt,
                 gpu::DrawOpts {
-                    font_size: 13.5,
+                    font_size: name_size,
                     color: name_fg,
                     bold: is_active,
                     italic: false,
