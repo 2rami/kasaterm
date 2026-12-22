@@ -576,7 +576,10 @@ impl WeatherState {
             }
             let inst: Vec<gpu::Inst> = st.rim.shown(&st.rim_lines).into_iter().filter_map(|bead| {
                 let opacity = ((st.showers.get(&bead.key)?.opacity - 0.28) / 0.72).clamp(0.0, 1.0);
-                Some(gpu::Inst { pos: bead.at, size: bead.half, extra: [bead.taper, opacity, 0.0, 0.0], clip: [0.0; 4] })
+                Some(gpu::Inst {
+                    pos: bead.ends[0], size: bead.ends[1],
+                    extra: [bead.inner[0], bead.inner[1], bead.outer[0], bead.outer[1]], clip: [bead.hand, opacity, bead.steep[0], bead.steep[1]],
+                })
             }).collect();
             st.showers.retain(|_, shower| shower.opacity > 0.0);
             return gpu::Frame {
