@@ -257,9 +257,9 @@ abstract final class Look {
   /// 바탕 머리 빛이 닿는 위쪽 높이(`TwinBackdrop`).
   static const glowH = 240.0;
 
-  /// 상태 테두리의 굵기와 모서리 표식(느낌표·삼각형)의 지름 — 데스크톱 배치도 칸과 같은 값(design.md 「상태 테두리」).
-  static const signalEdge = 1.5;
-  static const signalBadge = 12.0;
+  /// 「뒤에서 도는 중」 얼굴 모서리 점의 지름과 그 둘레 바탕색 테 — 데스크톱 얼굴 점과 같은 값(design.md 「일하는 중 표시」).
+  static const behindDot = 6.0;
+  static const behindRim = 1.5;
 
   /// 확인 중 띠 — 두께, 빛이 한 번 흐르는 시간.
   static const twinBarH = 2.0;

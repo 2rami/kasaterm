@@ -17,6 +17,7 @@ pub(crate) mod capture;
 pub(crate) mod focus;
 #[allow(dead_code)]
 pub(crate) mod host;
+pub(crate) mod hotkey;
 pub(crate) mod hover;
 #[allow(dead_code)]
 pub(crate) mod look;
@@ -31,6 +32,7 @@ pub(crate) mod popover_bar;
 pub(crate) mod popover_confirm;
 pub(crate) mod popover_sheet;
 pub(crate) mod popovers;
+pub(crate) mod quick_window;
 pub(crate) mod settings;
 pub(crate) mod toolbar;
 pub(crate) mod tooltip;
@@ -63,6 +65,7 @@ impl App {
             bus::Owner::Menu => self.native_menu_event(event, event_loop),
             bus::Owner::Update => self.mac_update_event(event),
             bus::Owner::Hover => self.mac_hover_event(event),
+            bus::Owner::HotKey => self.toggle_quick_terminal(event_loop),
             bus::Owner::Settings => self.mac_settings_event(event),
             bus::Owner::Popover => self.mac_popover_event(event, event_loop),
             bus::Owner::Confirm => self.mac_confirm_event(event, event_loop),

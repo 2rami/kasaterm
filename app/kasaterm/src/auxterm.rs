@@ -13,6 +13,8 @@
 use super::*;
 
 mod floating;
+mod quick;
+pub(crate) use quick::frame_in as quick_frame;
 pub(crate) use floating::paint_capsules;
 
 /// 별도창 헤더 높이. macOS 는 본창 제목 띠의 기본 높이와 맞춰 두 창이 같은 앱으로
@@ -72,9 +74,27 @@ pub(crate) struct AuxTerminal {
     pub(crate) minimized: bool,
     /// 지금 본창에 붙어 보이는가. 틱마다 원하는 상태와 견줘 바뀔 때만 AppKit 을 부른다.
     shown: bool,
+    /// 빠른 터미널(`quick.rs`) — 방에 속하지 않고 단축키로 여닫는다.
+    pub(crate) quick: bool,
     /// 떠오르기 전 트리 자리 — 되돌리기가 이 자리에 다시 꽂는다.
     dock: Option<kasa_pty::DockSpot>,
     pub(crate) window: Arc<Window>,
+}
+
+/// 별도 터미널 창의 갈래.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Kind {
+    /// 옛 별도 OS 창.
+    Window,
+    /// 본창 안에 떠 있는 칸.
+    Floating,
+    Quick,
+}
+
+impl Kind {
+    fn floating(on: bool) -> Self {
+        if on { Self::Floating } else { Self::Window }
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -155,6 +175,8 @@ fn draw_term_header_btns(t: &mut AuxTerminal, w: f32) {
     // 뜻이 같고 실재하는 undo-2 를 쓴다.
     let btns: &[(TermHeaderBtn, &str)] = if t.floating {
         &[(TermHeaderBtn::Dock, "external-link"), (TermHeaderBtn::Minimize, "minus"), (TermHeaderBtn::Close, "x")]
+    } else if t.quick {
+        &[(TermHeaderBtn::Dock, "undo-2"), (TermHeaderBtn::Minimize, "minus"), (TermHeaderBtn::Close, "x")]
     } else {
         &[(TermHeaderBtn::Pin, "pin"), (TermHeaderBtn::Dock, "undo-2")]
     };
@@ -199,7 +221,9 @@ fn draw_term_header_btns(t: &mut AuxTerminal, w: f32) {
             TermHeaderBtn::Pin if t.pinned => "항상 위 해제",
             TermHeaderBtn::Pin => "항상 위에 두기",
             TermHeaderBtn::Dock if t.floating => "칸으로 되돌리기",
+            TermHeaderBtn::Dock if t.quick => "지금 방의 칸으로 넣기",
             TermHeaderBtn::Dock => "방 안으로 되돌리기",
+            TermHeaderBtn::Minimize if t.quick => "숨기기",
             TermHeaderBtn::Minimize => "접어 두기",
             TermHeaderBtn::Close => "칸 닫기",
         };
@@ -281,6 +305,7 @@ impl App {
         self.aux
             .terminals
             .iter()
+            .filter(|t| !t.quick)
             .map(|t| (t.pane_id.clone(), t.home_window))
             .collect()
     }
@@ -301,6 +326,7 @@ impl App {
         self.aux
             .terminals
             .iter()
+            .filter(|t| !t.quick)
             .map(|t| {
                 let size = t.window.inner_size();
                 #[cfg(target_os = "macos")]
@@ -361,12 +387,13 @@ impl App {
         near: Option<winit::dpi::PhysicalPosition<i32>>,
         want_cells: Option<(u16, u16)>,
         frame: Option<crate::auxwin::FrameRecord>,
-        floating: bool,
+        kind: Kind,
     ) -> Option<usize> {
         let title = pane_id.clone();
         let wants_focus = !crate::background_launch();
+        let quick = kind == Kind::Quick;
         // 떠 있는 칸은 맥에서만 — 자식 창 접착이 AppKit 의 것이다. 다른 OS 는 옛 별도 창으로 연다.
-        let floating = floating && cfg!(target_os = "macos") && self.window.is_some();
+        let floating = kind == Kind::Floating && cfg!(target_os = "macos") && self.window.is_some();
         let mut attrs = WindowAttributes::default()
             .with_title(title.clone())
             .with_theme(Some(theme::window_theme()))
@@ -376,8 +403,11 @@ impl App {
         } else {
             frame
         };
-        if floating {
+        if floating || quick {
             attrs = Self::floating_attributes(attrs);
+        }
+        if quick {
+            attrs = attrs.with_visible(false);
         }
         match &frame {
             Some(f) => {
@@ -464,6 +494,7 @@ impl App {
             close_hits: Vec::new(),
             capture_at: None,
             floating,
+            quick,
             minimized: false,
             shown: false,
             dock: None,
@@ -652,6 +683,7 @@ impl App {
         let floating = self.aux.terminals.get(idx).is_some_and(|t| t.floating);
         let label = match &student {
             _ if floating => self.floating_label(&pane_id),
+            _ if self.aux.terminals.get(idx).is_some_and(|t| t.quick) => crate::native_strings::text("빠른 터미널").into_owned(),
             Some(name) => format!("{name} · {pane_id} · {}번 방", home + 1),
             None => format!("{pane_id} · {}번 방", home + 1),
         };
@@ -988,6 +1020,7 @@ impl App {
             }
         }
         match event {
+            WindowEvent::CloseRequested if self.aux.terminals[idx].quick => self.hide_quick_terminal(true),
             WindowEvent::CloseRequested => self.dock_pane_terminal(idx),
             WindowEvent::Resized(size) => {
                 if let Some(t) = self.aux.terminals.get_mut(idx) {
@@ -1017,6 +1050,9 @@ impl App {
                 // 떠 있는 칸은 본창의 한 칸이다 — 그 칸을 눌러도 본창이 꺼진 창처럼 흐려지지 않는다.
                 if self.aux.terminals.get(idx).is_some_and(|t| t.floating) {
                     self.refresh_main_glass(f || self.window_focused);
+                }
+                if !f {
+                    self.quick_blurred(idx);
                 }
             }
             WindowEvent::CursorMoved { position, .. } => {
@@ -1115,6 +1151,10 @@ impl App {
                 self.dock_pane_terminal(idx);
                 true
             }
+            Some(TermHeaderBtn::Minimize) if t.quick => {
+                self.hide_quick_terminal(true);
+                true
+            }
             Some(TermHeaderBtn::Minimize) => {
                 self.minimize_floating(idx);
                 true
@@ -1199,7 +1239,11 @@ impl App {
         }
         // Cmd/Ctrl+W: 이 창 닫기 → dock 복귀. 활성 탭이 셸이 아니어도 돼야 갇히지 않는다.
         if self.host_mod() && matches!(event.physical_key, PhysicalKey::Code(KeyCode::KeyW)) {
-            self.dock_pane_terminal(idx);
+            if self.aux.terminals[idx].quick {
+                self.confirm_or_close_pane(&pane_id);
+            } else {
+                self.dock_pane_terminal(idx);
+            }
             return;
         }
         // 폰트 줌(Cmd+= / Cmd+- / Cmd+0). **한글 조합 분기보다 먼저** — 조합 중엔
@@ -1480,7 +1524,7 @@ impl App {
         if let Some(w) = &self.window {
             w.request_redraw();
         }
-        match self.spawn_aux_terminal(tab_pid.clone(), home_window, event_loop, near, want_cells, None, floating) {
+        match self.spawn_aux_terminal(tab_pid.clone(), home_window, event_loop, near, want_cells, None, Kind::floating(floating)) {
             // 탭에서 꺼낸 칸은 트리 자리가 없었다 — 되돌리면 떠나온 칸 오른쪽에 선다.
             Some(idx) => {
                 self.aux.terminals[idx].dock = Some(kasa_pty::DockSpot {
@@ -1571,7 +1615,7 @@ impl App {
         if let Some(w) = &self.window {
             w.request_redraw();
         }
-        match self.spawn_aux_terminal(pane_id.to_string(), home_window, event_loop, near, want_cells, None, floating) {
+        match self.spawn_aux_terminal(pane_id.to_string(), home_window, event_loop, near, want_cells, None, Kind::floating(floating)) {
             Some(idx) => self.aux.terminals[idx].dock = dock,
             // 창을 못 만들었다 — 방금 뺀 pane 을 되꽂아 잃지 않는다.
             None => self.graft_pane_into_room(pane_id, self.active_window),
@@ -1645,7 +1689,7 @@ impl App {
             }
             ok
         });
-        match self.spawn_aux_terminal(pane_id.clone(), home, event_loop, None, None, frame, floating.is_some()) {
+        match self.spawn_aux_terminal(pane_id.clone(), home, event_loop, None, None, frame, Kind::floating(floating.is_some())) {
             Some(idx) => {
                 if floating == Some(true) {
                     self.minimize_floating(idx);

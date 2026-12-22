@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use kasa_agents::ring::{self, Finish, Report, Ring};
 
-use crate::agent_state::{AgentState, Resolved, WaitKind};
+use crate::agent_state::{AgentState, ENTER_BRIDGE, Resolved, WaitKind};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Transition {
@@ -84,6 +84,8 @@ struct Seen {
     state: AgentState,
     /// 하네스(claude·codex)가 칸에서 돌고 있었다 — 셸만 남은 칸은 `resolve` 가 「shell」로 판정한다.
     alive: bool,
+    /// 「하는 중」의 근거가 방금 친 Enter 뿐이다 — 일이 시작됐는지 아직 모른다.
+    guessed: bool,
     finish: Finish,
     questions: HashSet<String>,
 }
@@ -134,12 +136,14 @@ impl Observer {
             let same = old.as_ref().filter(|old| old.source == next.source);
             let previous = same.map(|old| &old.state);
             let mut out = transitions(previous, &next.state);
-            if working_notices && matches!(next.state, AgentState::Working) && previous.is_some_and(|old| !old.is_busy()) {
+            let guessed = next.reason == ENTER_BRIDGE;
+            let began = same.is_some_and(|old| !old.state.is_busy() || old.guessed);
+            if working_notices && matches!(next.state, AgentState::Working) && !guessed && began {
                 out.push(Transition::Working);
             }
             // 일하거나 사람을 기다리던 하네스가 사라졌다 — 세션이 팅겼다. 세션이 스스로 알릴 수 없으니 앱이 알린다.
             // 쉬던 칸을 사람이 끝낸 것(/exit·Ctrl-C 두 번)은 쉬는 중을 거치므로 여기 안 걸린다.
-            if next.reason == SHELL && old.as_ref().is_some_and(|old| old.alive && (old.state.is_busy() || old.state.needs_you())) {
+            if next.reason == SHELL && old.as_ref().is_some_and(|old| old.alive && !old.guessed && (old.state.is_busy() || old.state.needs_you())) {
                 out.push(Transition::Error { label: CRASHED.to_string() });
             }
             if !next.questions.is_empty() {
@@ -158,7 +162,7 @@ impl Observer {
                 None => {}
             }
             self.panes.insert(id.clone(), Seen { source: next.source.clone(), state: next.state.clone(),
-                alive: next.reason != SHELL, finish, questions: next.questions.iter().map(|q| q.id.clone()).collect() });
+                alive: next.reason != SHELL, guessed, finish, questions: next.questions.iter().map(|q| q.id.clone()).collect() });
             if !out.is_empty() { events.push((id.clone(), out)); }
         }
         events
@@ -336,6 +340,26 @@ mod tests {
         observer.update_at(&panes, now).into_iter()
             .chain(observer.update_at(&panes, now + ring::SETTLE))
             .flat_map(|(_, e)| e).collect()
+    }
+
+    /// `/quit`·`/model` 을 치면 Enter 다리가 잠깐 「하는 중」으로 만든다. 거기서 꺼지거나 쉬어도 부를 일이 아니고, 진짜 턴이
+    /// 이어지면 그때 한 번 「일하기 시작」이다.
+    #[test]
+    fn a_guess_from_enter_rings_nothing_until_a_turn_really_opens() {
+        let guess = || Resolved { reason: ENTER_BRIDGE, ..fact(AgentState::Working, None) };
+        let mut quit = Observer::default();
+        step(&mut quit, fact(AgentState::Idle, None));
+        assert!(step(&mut quit, guess()).is_empty());
+        assert!(step(&mut quit, Resolved { reason: SHELL, ..fact(AgentState::Idle, None) }).is_empty());
+
+        let mut turn = Observer::default();
+        let now = Instant::now();
+        let mut see = |value| turn.update_selected_at(&HashMap::from([("%a".into(), value)]), now, true, |_| true)
+            .into_iter().flat_map(|(_, e)| e).collect::<Vec<_>>();
+        see(fact(AgentState::Idle, None));
+        assert!(see(guess()).is_empty());
+        assert_eq!(see(fact(AgentState::Working, None)), vec![Transition::Working]);
+        assert!(see(fact(AgentState::Working, None)).is_empty());
     }
 
     #[test]

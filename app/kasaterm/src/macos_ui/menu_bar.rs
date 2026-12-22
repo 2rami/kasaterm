@@ -1,15 +1,15 @@
 //! 화면 위 메뉴 막대. 항목·이름·키는 `app_actions` 표에서 온다.
 //!
-//! 우리 동작이 든 메뉴는 키를 **보여 주기만** 한다. NSMenu 가 키를 먼저 채 가면 확인 창·이름 칸·다른 창(설정·문서)이
+//! 파일·보기·칸·이동·도움말 메뉴는 키를 **보여 주기만** 한다. NSMenu 가 키를 먼저 채 가면 확인 창·이름 칸·다른 창(설정·문서)이
 //! 받을 ⌘W·⌘D 가 본창의 칸을 닫고 나눈다 — 키는 예전처럼 창마다 제 처리로 간다. 앱·편집·창 메뉴는 OS 표준대로 채 간다.
 
-use std::ffi::c_void;
+use std::cell::RefCell;
+use std::collections::HashSet;
 
 use muda::accelerator::Accelerator;
 use muda::{CheckMenuItem, IsMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
-use objc2::rc::Retained;
-use objc2::runtime::NSObject;
-use objc2::{MainThreadOnly, define_class, msg_send};
+use objc2::runtime::{AnyObject, NSObject};
+use objc2::{ClassType, MainThreadOnly, define_class, msg_send};
 use objc2_app_kit::{NSApplication, NSEvent, NSMenu};
 use objc2_foundation::MainThreadMarker;
 
@@ -71,27 +71,37 @@ enum Entry {
     Check(CheckMenuItem),
 }
 
+/// 메뉴가 먼저 받아도 되는 동작 — 어느 창이 앞이든 뜻이 같다. 나머지는 창마다 뜻이 달라 키를 보여 주기만 한다.
+const TAKEN: [&str; 4] = ["update.check", "settings.toggle", "memory.open", app_actions::QUICK];
+
 /// 표에서 온 항목들과, 지금 메뉴에 실어 둔 키·체크.
 pub(crate) struct MenuBar {
     entries: Vec<(&'static str, Entry)>,
     shown: Vec<(Option<String>, bool)>,
-    _quiet: Retained<Quiet>,
     _menu: Menu,
     pub(crate) copy: MenuItem,
     pub(crate) paste: MenuItem,
 }
 
-define_class!(
-    // SAFETY: NSObject 는 서브클래싱 제약이 없고, Quiet 은 Drop 을 구현하지 않는다.
-    #[unsafe(super(NSObject))]
-    #[thread_kind = MainThreadOnly]
-    #[name = "KasatermQuietMenuKeys"]
-    struct Quiet;
+thread_local! {
+    /// 보여 주기만 하는 키들(`shift+cmd+d`).
+    static SHOWN_ONLY: RefCell<HashSet<String>> = RefCell::new(HashSet::new());
+}
 
-    impl Quiet {
-        #[unsafe(method(menuHasKeyEquivalent:forEvent:target:action:))]
-        fn has_key(&self, _menu: &NSMenu, _event: &NSEvent, _target: *mut c_void, _action: *mut c_void) -> bool {
-            false
+define_class!(
+    // SAFETY: NSMenu 는 서브클래싱을 허용하고, 이 클래스는 새 ivar 도 Drop 도 두지 않는다 — 이미 선 메뉴의 클래스만 바꾼다.
+    #[unsafe(super(NSMenu, NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "KasatermMainMenu"]
+    struct MainMenu;
+
+    impl MainMenu {
+        // delegate 의 `menuHasKeyEquivalent:` 에 NO 로 답해도 AppKit 은 항목을 찾아 실행한다(macOS 27 실측) — 막대가 키를
+        // 받는 여기서 거른다.
+        #[unsafe(method(performKeyEquivalent:))]
+        fn key_equivalent(&self, event: &NSEvent) -> bool {
+            let ours = super::settings::event_chord(event).is_some_and(|chord| SHOWN_ONLY.with(|keys| keys.borrow().contains(&chord)));
+            !ours && unsafe { msg_send![super(self), performKeyEquivalent: event] }
         }
     }
 );
@@ -146,17 +156,6 @@ fn label(id: &str) -> &'static str {
     app_actions::find(id).map_or("", |action| action.label)
 }
 
-fn quiet_keys(menu: &NSMenu, quiet: &Quiet) {
-    unsafe {
-        let _: () = msg_send![menu, setDelegate: quiet];
-    }
-    for item in menu.itemArray() {
-        if let Some(sub) = item.submenu() {
-            quiet_keys(&sub, quiet);
-        }
-    }
-}
-
 impl MenuBar {
     /// lite 는 앱·편집 메뉴뿐이다.
     pub(crate) fn build(lite: bool) -> Option<Self> {
@@ -203,17 +202,15 @@ impl MenuBar {
         ]);
 
         let mut tops: Vec<Submenu> = vec![app];
-        let mut ours = Vec::new();
         if !lite {
             let mut add = |title: &str, lines: &[Line]| {
                 let sub = Submenu::new(title, true);
                 fill(&sub, lines, &mut entries);
-                ours.push(title.to_string());
                 sub
             };
             let (file, view, pane, go, help) = (add("파일", FILE), add("보기", VIEW), add("칸", PANE), add("이동", GO), add("도움말", HELP));
             let window = Submenu::new("창", true);
-            fill(&window, &[Act("memory.open"), Sep], &mut entries);
+            fill(&window, &[Check(app_actions::QUICK), Act("memory.open"), Sep], &mut entries);
             let _ = window.append_items(&[
                 &PredefinedMenuItem::minimize(Some("최소화")),
                 &PredefinedMenuItem::maximize(Some("확대/축소")),
@@ -230,15 +227,12 @@ impl MenuBar {
         let _ = menu.append_items(&tops);
         menu.init_for_nsapp();
 
-        let quiet: Retained<Quiet> = unsafe { msg_send![Quiet::alloc(mtm), init] };
         if let Some(bar) = NSApplication::sharedApplication(mtm).mainMenu() {
-            for item in bar.itemArray() {
-                if let Some(sub) = item.submenu().filter(|_| ours.contains(&item.title().to_string())) {
-                    quiet_keys(&sub, &quiet);
-                }
-            }
+            let bar: *const NSMenu = &*bar;
+            // SAFETY: `MainMenu` 는 ivar 없는 NSMenu 서브클래스라 크기와 배치가 같고, 막대는 방금 만든 순정 NSMenu 다.
+            unsafe { objc2::ffi::object_setClass(bar.cast::<AnyObject>().cast_mut(), MainMenu::class()) };
         }
-        Some(Self { shown: vec![(None, false); entries.len()], entries, _quiet: quiet, _menu: menu, copy, paste })
+        Some(Self { shown: vec![(None, false); entries.len()], entries, _menu: menu, copy, paste })
     }
 }
 
@@ -255,6 +249,7 @@ impl App {
     /// 바뀐 키와 체크만 메뉴에 옮긴다.
     pub(crate) fn sync_menu_bar(&mut self) {
         let Some(mut bar) = self.menu_bar.take() else { return };
+        let mut moved = false;
         for ((id, entry), shown) in bar.entries.iter().zip(&mut bar.shown) {
             let on = matches!(entry, Entry::Check(_)) && self.action_on(id);
             if on != shown.1 {
@@ -270,7 +265,12 @@ impl App {
                     Entry::Check(item) => item.set_accelerator(accelerator(id)),
                 };
                 shown.0 = chord;
+                moved = true;
             }
+        }
+        if moved {
+            let keys = bar.entries.iter().zip(&bar.shown).filter(|((id, _), _)| !TAKEN.contains(id)).filter_map(|(_, shown)| shown.0.clone()).collect();
+            SHOWN_ONLY.with(|held| *held.borrow_mut() = keys);
         }
         self.menu_bar = Some(bar);
     }

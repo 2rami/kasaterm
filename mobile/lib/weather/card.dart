@@ -42,7 +42,6 @@ class WorkWeather extends StatefulWidget {
     required this.phase,
     this.doneUntilMs,
     required this.radius,
-    this.floor = false,
     required this.child,
   });
 
@@ -50,9 +49,6 @@ class WorkWeather extends StatefulWidget {
   final IndicatorPhase? phase;
   final int? doneUntilMs;
   final BorderRadius radius;
-
-  /// 비가 자리를 채우지 않고 아랫변에 떨어져 튄다.
-  final bool floor;
   final Widget child;
 
   @override
@@ -68,9 +64,6 @@ class _WorkWeatherState extends State<WorkWeather> implements WorkWeatherPlace {
 
   @override
   BorderRadius get corners => widget.radius;
-
-  @override
-  bool get floor => widget.floor;
 
   @override
   StateIndicator get indicator {

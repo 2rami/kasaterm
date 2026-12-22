@@ -119,6 +119,20 @@ impl Spot {
     ];
 }
 
+/// 빠른 터미널이 붙을 가장자리.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum QuickEdge { None, Top, Left, Right, Bottom }
+
+impl QuickEdge {
+    pub(crate) const CHOICES: [(Self, &'static str, &'static str); 5] = [
+        (Self::Top, "top", "위"),
+        (Self::Left, "left", "왼쪽"),
+        (Self::Right, "right", "오른쪽"),
+        (Self::Bottom, "bottom", "아래"),
+        (Self::None, "none", "가운데에 띄우기"),
+    ];
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct PaneOptions {
     pub padding_x: u8,
@@ -143,6 +157,13 @@ pub(crate) struct PaneOptions {
     pub activity_by_room: bool,
     /// 활동 보기에 쉬는 에이전트 칸도 넣는다.
     pub activity_idle: bool,
+    pub quick_edge: QuickEdge,
+    /// 화면에서 차지하는 몫(%).
+    pub quick_width: u8,
+    pub quick_height: u8,
+    pub quick_hide_on_blur: bool,
+    /// 화면 공유·녹화·캡처에서 뺀다.
+    pub quick_private: bool,
 }
 
 impl PaneOptions {
@@ -176,6 +197,11 @@ impl PaneOptions {
             pinch_zoom: toggle("pinch_zoom", true),
             activity_by_room: settings["activity_group"] == "room",
             activity_idle: toggle("activity_idle", false),
+            quick_edge: read_choice(settings, "quick_terminal_edge", &QuickEdge::CHOICES),
+            quick_width: number("quick_terminal_width", 100, 100).max(20) as u8,
+            quick_height: number("quick_terminal_height", 45, 100).max(20) as u8,
+            quick_hide_on_blur: toggle("quick_terminal_hide_on_blur", true),
+            quick_private: toggle("quick_terminal_private", false),
         }
     }
 
@@ -215,6 +241,11 @@ pub(crate) enum Change {
     PinchZoom(bool),
     ActivityByRoom(bool),
     ActivityIdle(bool),
+    QuickEdge(QuickEdge),
+    QuickWidth(u8),
+    QuickHeight(u8),
+    QuickHideOnBlur(bool),
+    QuickPrivate(bool),
 }
 
 impl App {
@@ -253,9 +284,17 @@ impl App {
             PinchZoom(on) => ("pinch_zoom", json!(on)),
             ActivityByRoom(on) => ("activity_group", json!(if on { "room" } else { "priority" })),
             ActivityIdle(on) => ("activity_idle", json!(on)),
+            QuickEdge(edge) => ("quick_terminal_edge", json!(choice_id(edge, &self::QuickEdge::CHOICES))),
+            QuickWidth(percent) => ("quick_terminal_width", json!(percent)),
+            QuickHeight(percent) => ("quick_terminal_height", json!(percent)),
+            QuickHideOnBlur(on) => ("quick_terminal_hide_on_blur", json!(on)),
+            QuickPrivate(on) => ("quick_terminal_private", json!(on)),
         };
         socket::write_setting(key, value);
         self.reload_pane_options(&socket::read_settings());
+        if key.starts_with("quick_terminal") {
+            self.replace_quick_terminal();
+        }
     }
 
     pub(crate) fn reload_pane_options(&mut self, settings: &Value) {

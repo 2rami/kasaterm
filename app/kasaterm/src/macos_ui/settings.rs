@@ -7,6 +7,7 @@
 
 mod form;
 mod key_field;
+pub(super) use key_field::{event_chord, key_code};
 // 남은 쪽(터미널·창과 칸·코딩 에이전트·캐릭터·계정·연결 기기·알림·피드백)이 쓸 부품이 함께 들어 있다 —
 // 그 쪽들이 오르면 이 허용을 걷는다.
 #[allow(dead_code, unused_imports)]

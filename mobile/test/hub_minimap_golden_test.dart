@@ -12,7 +12,6 @@ import 'package:kasaterm_mobile/hub_model.dart';
 import 'package:kasaterm_mobile/hub_prefs.dart';
 import 'package:kasaterm_mobile/main.dart';
 import 'package:kasaterm_mobile/screens/hub.dart';
-import 'package:kasaterm_mobile/pane_signal.dart';
 import 'package:kasaterm_mobile/server.dart';
 import 'package:kasaterm_mobile/student_walk.dart';
 
@@ -164,15 +163,13 @@ Future<void> _pumpHub(WidgetTester tester, HubShape shape, {double height = 520}
   expect(find.text('개발팀'), findsOneWidget);
 }
 
-List<PaneSignal?> _signals(WidgetTester tester) =>
-    [for (final f in tester.widgetList<SignalFrame>(find.byType(SignalFrame))) f.signal];
-
 void main() {
   setUpAll(loadInlineResultFonts);
   setUp(HubModel.clearCache);
   setUp(() => logoClock = () => const Duration(milliseconds: 90 * 2));
   tearDown(() => logoClock = () => Duration(microseconds: DateTime.now().microsecondsSinceEpoch));
-  // 칸 테두리가 상태를 말하고 일하는 중만 걷는 그림이다(design.md 「상태 테두리」). 걷기는 못 받아(404) 얼굴로 선다.
+  // 칸 테두리는 상태를 말하지 않는다 — 일하는 중은 걷는 그림, 뒤에서 도는 중은 얼굴 모서리 점(design.md
+  // 「일하는 중 표시」). 걷기는 못 받아(404) 얼굴로 선다.
   testWidgets('허브 미니맵', (tester) async {
     await _pumpHub(tester, HubShape.map);
     // 지도 칸은 앞 탭(요이)을 보이고, 칸 글은 데스크톱 배치도 칸처럼 도는 표시를 뗀 창 이름이다.
@@ -180,8 +177,8 @@ void main() {
     expect(find.text('탭 넘김 확인'), findsOneWidget);
     expect(find.text('권한 묻는 칸'), findsOneWidget);
     expect(find.text('요이'), findsNothing);
-    // 요이 칸은 제 백그라운드에 더해 뒤 탭의 스즈가 일하는 중이다 — 점선 테두리 하나.
-    expect(_signals(tester).nonNulls, unorderedEquals([PaneSignal.behind, PaneSignal.yours]));
+    // 요이 칸은 제 백그라운드에 더해 뒤 탭의 스즈가 일하는 중이다 — 얼굴 모서리 점 하나.
+    expect(find.byKey(const Key('behind-dot')), findsOneWidget);
     // 숨은 탭 학생은 지도 밑 「탭 안」 줄에, 별도창 학생은 「별도창」 줄에 선다.
     expect(find.text('탭 안'), findsOneWidget);
     expect(find.text('별도창'), findsOneWidget);
@@ -200,7 +197,7 @@ void main() {
     expect(find.text('14분'), findsOneWidget);
     expect(find.text('shell'), findsWidgets);
     expect(find.byType(StudentWalk), findsOneWidget, reason: '일하는 스즈 줄');
-    expect(_signals(tester).where((s) => s == PaneSignal.behind), hasLength(1), reason: '뒤에서 도는 요이 줄');
+    expect(find.byKey(const Key('behind-dot')), findsOneWidget, reason: '뒤에서 도는 요이 줄');
     // 캐릭터 없는 하네스 줄은 로고 — 일하는 나기 줄은 스파크가 움직인다.
     expect(find.byType(HarnessLogo), findsNWidgets(3));
     expect(find.byKey(const ValueKey('claude-spark-2')), findsOneWidget);

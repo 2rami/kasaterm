@@ -3,7 +3,7 @@
 use super::*;
 use super::appkit_rows::{stepper, switch};
 use crate::macos_ui::settings::{Choice, Control, Group, Page, Ramp, Row};
-use crate::pane_options::{Change, FocusColor, Header, LastTab, PaneOptions, Spot};
+use crate::pane_options::{Change, FocusColor, Header, LastTab, PaneOptions, QuickEdge, Spot};
 
 pub(super) fn appkit_page(s: &Snapshot) -> Page {
     let sidebar = Group::new(Some("사이드바"))
@@ -69,6 +69,16 @@ pub(super) fn appkit_page(s: &Snapshot) -> Page {
         .row(switch("탭 아이콘에 색 사용", p.tab_icons_color, change(Change::TabIconsColor(!p.tab_icons_color))))
         .row(switch("탭 줄을 가득 채우기", p.tabs_fill, change(Change::TabsFill(!p.tabs_fill))));
 
+    let quick_key = crate::app_actions::chord(crate::app_actions::QUICK).map(|chord| chord.label(true)).unwrap_or_default();
+    let quick = Group::new(Some("빠른 터미널"))
+        .row(Row::new("어디서나 여닫는 키", "다른 앱을 쓰다가도 이 키로 터미널을 불러요", Some(Control::Key { id: crate::app_actions::QUICK, shown: quick_key })))
+        .row(Row::new("붙일 곳", "", Some(Control::Popup(
+            QuickEdge::CHOICES.map(|(item, _, label)| Choice::new(label, item == p.quick_edge, change(Change::QuickEdge(item)))).to_vec(),
+        ))))
+        .row(stepper("너비", p.quick_width, (20..=100).step_by(10), |n| format!("{n}%"), |n| change(Change::QuickWidth(n))))
+        .row(stepper("높이", p.quick_height, (20..=100).step_by(5), |n| format!("{n}%"), |n| change(Change::QuickHeight(n))))
+        .row(switch("다른 창을 누르면 숨기기", p.quick_hide_on_blur, change(Change::QuickHideOnBlur(!p.quick_hide_on_blur))))
+        .row(switch("화면 공유에서 숨기기", p.quick_private, change(Change::QuickPrivate(!p.quick_private))));
     let popup = |choices: Vec<Choice>| Some(Control::Popup(choices));
     let motion = Group::new(Some("움직임과 트랙패드"))
         .row(Row::new("움직임", "칸과 사이드바가 자리를 옮기는 빠르기예요", Some(Control::Segmented(
@@ -80,7 +90,7 @@ pub(super) fn appkit_page(s: &Snapshot) -> Page {
             Spot::CORNERS.map(|(item, _, label)| Choice::new(label, item == p.float_corner, change(Change::FloatCorner(item)))).to_vec(),
         )));
 
-    Page { note: None, groups: vec![sidebar, motion, glass, shape, focus, tabs, floating] }
+    Page { note: None, groups: vec![sidebar, motion, glass, shape, focus, tabs, floating, quick] }
 }
 
 fn slider(label: &str, setting: RangeSetting, value: u8, action: Ramp) -> Row {

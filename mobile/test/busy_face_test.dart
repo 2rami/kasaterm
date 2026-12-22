@@ -4,9 +4,9 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:kasaterm_mobile/hub_activity.dart';
 import 'package:kasaterm_mobile/hub_model.dart';
+import 'package:kasaterm_mobile/look.dart';
 import 'package:kasaterm_mobile/main.dart' show buildTheme;
 import 'package:kasaterm_mobile/screens/activity_list.dart';
-import 'package:kasaterm_mobile/pane_signal.dart';
 import 'package:kasaterm_mobile/server.dart';
 import 'package:kasaterm_mobile/status_style.dart';
 import 'package:kasaterm_mobile/student_walk.dart';
@@ -23,40 +23,35 @@ Pane _pane(String id, String status, {String? kind}) => Pane(
 );
 
 void main() {
-  test('상태 테두리는 급한 쪽이 이기고, 하는 중은 테두리가 없다', () {
-    Pane p({String status = 'idle', String? kind, String? error, List<String> background = const []}) => Pane(
-      id: '%1', name: '스즈', title: '', status: status, window: 0, cwd: '/w', kind: kind, error: error,
-      background: background,
-    );
-    expect(paneSignalOf(p(status: 'waiting', kind: 'permission'), unseen: true), PaneSignal.yours);
-    expect(paneSignalOf(p(status: 'compacting'), unseen: true), PaneSignal.compacting);
-    expect(paneSignalOf(p(status: 'working'), unseen: true, behindTab: true), isNull);
-    expect(paneSignalOf(p(error: 'API Error'), unseen: true), PaneSignal.trouble);
-    expect(paneSignalOf(p(background: ['감시']), unseen: true), PaneSignal.done);
-    expect(paneSignalOf(p(background: ['감시'])), PaneSignal.behind);
-    expect(paneSignalOf(p(), behindTab: true), PaneSignal.behind);
-    expect(paneSignalOf(p()), isNull);
-  });
-
-  testWidgets('끝남은 강조색, 내 차례는 주황 — 숨은 움직임 줄이기에서 멈춘다', (tester) async {
-    Widget frame(PaneSignal signal, {bool still = false}) => MaterialApp(
+  testWidgets('뒤에서 도는 점은 얼굴 오른쪽 아래 — 지름 6 강조색, 둘레 1.5 바탕색 테', (tester) async {
+    const ground = Color(0xff123456);
+    Widget face(bool on) => MaterialApp(
       theme: buildTheme(Brightness.light),
-      home: MediaQuery(
-        data: MediaQueryData(disableAnimations: still),
-        child: Center(child: SignalFrame(signal: signal, radius: 8, child: const SizedBox(width: 60, height: 60))),
+      home: Center(
+        child: BehindDot(
+          on: on,
+          ground: ground,
+          child: const SizedBox(key: Key('face'), width: 32, height: 32),
+        ),
       ),
     );
-    await tester.pumpWidget(frame(PaneSignal.done));
-    final scheme = Theme.of(tester.element(find.byType(SignalFrame))).colorScheme;
-    expect(PaneSignal.done.tone(scheme), scheme.primary);
-    expect(PaneSignal.yours.tone(scheme), StatusStyle.attention);
-    expect(PaneSignal.yours.period! < PaneSignal.done.period!, isTrue);
-    expect(tester.hasRunningAnimations, isTrue);
-    await tester.pumpWidget(frame(PaneSignal.done, still: true));
-    // 테마가 갈리는 움직임이 끝난 뒤를 본다.
-    await tester.pump(const Duration(seconds: 1));
-    await tester.pump();
-    expect(tester.hasRunningAnimations, isFalse);
+    await tester.pumpWidget(face(false));
+    expect(find.byKey(const Key('behind-dot')), findsNothing);
+
+    await tester.pumpWidget(face(true));
+    final dot = find.byKey(const Key('behind-dot'));
+    final box = tester.getRect(dot);
+    final faceBox = tester.getRect(find.byKey(const Key('face')));
+    expect(box.size, const Size.square(Look.behindDot + Look.behindRim * 2));
+    expect(box.bottomRight, faceBox.bottomRight);
+    final rim = tester.widget<Container>(dot).decoration! as BoxDecoration;
+    expect(rim.color, ground);
+    final inner = tester.widget<Container>(
+      find.descendant(of: dot, matching: find.byType(Container)).last,
+    );
+    expect(inner.constraints?.maxWidth, Look.behindDot);
+    final theme = Theme.of(tester.element(dot));
+    expect((inner.decoration! as BoxDecoration).color, theme.colorScheme.primary);
   });
 
   testWidgets('활동 목록의 일하는 줄은 테두리 없이 걷는 그림으로 선다', (tester) async {

@@ -1525,11 +1525,6 @@ pub trait Backend: Send + Sync {
         None
     }
 
-    /// 상태를 말하는 제자리 몸짓(`wave` 내 차례·`cheer` 끝남) — 모양은 `student_walk_sheet` 와 같다.
-    fn student_pose_sheet(&self, _slug: &str, _motion: &str) -> Option<(Vec<u8>, usize, u32)> {
-        None
-    }
-
     /// 모션별 상태 — 프레임 수와 지금 쓰는 그림의 출처(`user`/`bundled`/`none`).
     ///
     /// 프레임 수를 화면이 아니라 여기서 주는 이유는 그 수가 로더의 규약이기

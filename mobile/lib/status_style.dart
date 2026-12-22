@@ -195,6 +195,46 @@ class Appear extends StatelessWidget {
   );
 }
 
+/// 「뒤에서 도는 중」(백그라운드 셸·감시·서브에이전트, 지도 칸이면 뒤 탭의 일하는 학생) — 얼굴 오른쪽 아래의
+/// 작은 점. 칸 테두리로 말하던 것을 걷고(2026-12-21 「프로세스바는 다뺄까? 스프라이트로만 구분하고」) 일하는 중은
+/// 걷는 그림이 말하는데, 뒤에서 도는 칸은 학생이 쉬고 있어 그림으로 안 갈린다. 움직이지 않는다 — 이 칸은
+/// 프레임을 펌프할 까닭이 없다. 테는 [ground](얼굴이 앉은 바탕) 색이라 얼굴에서 오려 낸 듯 보인다.
+class BehindDot extends StatelessWidget {
+  const BehindDot({super.key, required this.on, required this.ground, required this.child});
+
+  final bool on;
+  final Color ground;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!on) return child;
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        child,
+        Positioned(
+          right: 0,
+          bottom: 0,
+          child: Semantics(
+            label: '뒤에서 도는 중',
+            child: Container(
+              key: const Key('behind-dot'),
+              padding: const EdgeInsets.all(Look.behindRim),
+              decoration: BoxDecoration(color: ground, shape: BoxShape.circle),
+              child: Container(
+                width: Look.behindDot,
+                height: Look.behindDot,
+                decoration: BoxDecoration(color: Theme.of(context).colorScheme.primary, shape: BoxShape.circle),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
 /// 도는 시간 — 데스크톱 배치도 칸·사이드바 목록 줄(`render::elapsed_mark`)과 같은 말·같은 단계.
 /// 1분 미만은 없다(잠깐 도는 일에 숫자가 붙으면 정작 오래 도는 것이 묻힌다). 두 시간까지 분으로
 /// 버틴다 — 한 시간에서 단위를 갈면 「99분」 다음이 「1시간」이 되어 숫자가 거꾸로 간다.

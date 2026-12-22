@@ -125,6 +125,7 @@ pub const ACTIONS: &[&str] = &[
     "view.info",
     "view.files",
     "memory.open",
+    "quick.toggle",
 ];
 
 pub fn check_action(name: &str, args: &Value) -> Result<(), String> {

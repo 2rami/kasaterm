@@ -41,7 +41,6 @@ import 'hub_device_drag.dart';
 import 'hub_drag.dart';
 import 'hub_order.dart';
 import '../glyphs.dart';
-import '../pane_signal.dart';
 import 'pad_split.dart';
 import '../documents/documents_tab.dart';
 
@@ -495,7 +494,7 @@ class _HubScreenState extends State<HubScreen> with HubInteractions implements P
     listenable: _shown,
     builder: (context, _) {
       final theme = Theme.of(context);
-      final screen = TwinBackdrop(
+      return TwinBackdrop(
         child: Scaffold(
           backgroundColor: Colors.transparent,
           appBar: AppBar(
@@ -597,10 +596,6 @@ class _HubScreenState extends State<HubScreen> with HubInteractions implements P
             ],
           ),
         ),
-      );
-      return UnseenDone(
-        panes: widget.offline ? const {} : unseenDone(_model.sections, _model.notes),
-        child: screen,
       );
     },
   );
@@ -1390,16 +1385,19 @@ class _MiniCellState extends State<_MiniCell> {
     final accent = p == null
         ? scheme.outline
         : (parseHexColor(p.color) ?? scheme.primary);
-    final busy = p?.isBusy ?? false;
+    final st = p == null ? null : StatusStyle.of(p, scheme);
+    final waiting = st?.needsYou ?? false;
+    final busy = st?.live ?? false;
     final childrenRunning = p?.hasRunningSubagents ?? false;
-    // 뒤에서 도는 중은 이 학생의 백그라운드 일이거나, 같은 칸 뒤 탭의 학생이 일하는 중이다(데스크톱 `bg_tab_busy`).
-    final signal = p == null ? null : paneSignalOf(
-      p,
-      unseen: UnseenDone.of(context, p),
-      behindTab: tabs.any((t) => t != null && t.id != p.id && t.isBusy),
-    );
-    // 칸 바탕은 학생색, 테두리는 상태 — 「누구」와 「어떤 상태」를 다른 채널로.
+    // 뒤에서 도는 중 — 이 학생의 백그라운드 일이거나, 같은 칸 뒤 탭의 학생이 일하는 중(데스크톱
+    // `bg_tab_busy`). 얼굴 모서리 점으로 말하고, 일하는 중이면 걷는 그림이 이긴다.
+    final behind = !busy &&
+        ((p?.bgActive ?? false) || tabs.any((t) => t != null && t.id != p?.id && t.isBusy));
+    // 칸 바탕은 학생색, 테두리·점은 상태색 — 「누구」와 「어떤 상태」를 다른 채널로.
+    final edge = childrenRunning ? StatusStyle.success : waiting ? StatusStyle.attention : accent;
     final fill = accent.withValues(alpha: 0.12);
+    // 점 테는 얼굴이 앉은 칸 바탕 — 학생색 옅은 채움 아래 지도 판·방 판이 비친다.
+    final ground = Color.alphaBlend(fill, Color.alphaBlend(_boardFill(scheme), TwinTone.of(context).card));
     return LayoutBuilder(
       builder: (context, box) {
         final ch = box.maxHeight;
@@ -1408,12 +1406,9 @@ class _MiniCellState extends State<_MiniCell> {
         final face = math.min((ch - (dots ? 8 : 0)) * 0.55, 30.0);
         Widget portrait(Pane q) {
           final still = StudentFace.of(q, server: widget.server, size: face);
-          // 하는 중인 학생은 데스크톱 배치도 칸처럼 얼굴과 같은 상자에서 걷고, 내 차례·끝남은 몸짓으로 선다. 몸짓은
-          // 전신이라 얼굴 상자보다 조금 크게 그리되 자리는 얼굴 그대로 쥔다.
-          if (busy) return walkingFace(still, working: true, server: widget.server, pane: q, size: face);
-          final motion = signal?.pose;
-          if (motion == null) return still;
-          return posingFace(still, motion: motion, server: widget.server, pane: q, size: math.min(face * 1.25, ch * 0.62));
+          // 하는 중인 학생은 데스크톱 배치도 칸처럼 얼굴과 같은 상자에서 걷는다.
+          return walkingFace(BehindDot(on: behind, ground: ground, child: still),
+              working: busy, server: widget.server, pane: q, size: face);
         }
         Widget student(Pane? q) => Center(
           child: Column(
@@ -1450,6 +1445,7 @@ class _MiniCellState extends State<_MiniCell> {
           decoration: BoxDecoration(
             color: fill,
             borderRadius: Look.smallCorners,
+            border: waiting || childrenRunning ? Border.all(color: edge, width: childrenRunning ? 2 : 1.5) : null,
           ),
           clipBehavior: Clip.antiAlias,
           child: Material(
@@ -1506,16 +1502,12 @@ class _MiniCellState extends State<_MiniCell> {
                         ],
                       ),
                     ),
-                  if (SignalBadge.shows(signal) && ch >= 32)
-                    Positioned(top: 4, right: 4, child: IgnorePointer(child: SignalBadge(signal!)))
-                  else if (roomy && _corner(p) != null)
-                    Positioned(top: 3, right: 5, child: IgnorePointer(child: Text(
-                      _corner(p)!,
-                      style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                        color: p!.isCompacting ? scheme.primary : scheme.onSurfaceVariant,
-                        fontWeight: p.isCompacting ? FontWeight.w600 : null,
-                      ),
-                    ))),
+                  if (waiting)
+                    Positioned(
+                      top: 3,
+                      right: 3,
+                      child: Icon(st!.icon, size: 12, color: st.color),
+                    ),
                   if (childrenRunning && ch >= 32)
                     Positioned(top: 3, left: 3, child: IgnorePointer(child: Semantics(
                       label: '서브에이전트 ${p!.subagents.length}개 실행 중',
@@ -1524,7 +1516,7 @@ class _MiniCellState extends State<_MiniCell> {
                         padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
                         decoration: BoxDecoration(color: scheme.surface, borderRadius: BorderRadius.circular(6)),
                         child: Text('${p.subagents.length}', style: TextStyle(
-                          fontSize: 12, fontWeight: FontWeight.w600, color: scheme.primary)),
+                          fontSize: 12, fontWeight: FontWeight.w600, color: StatusStyle.successText(scheme))),
                       ),
                     ))),
                 ],
@@ -1536,15 +1528,14 @@ class _MiniCellState extends State<_MiniCell> {
             ? WorkWeather(
                 key: ValueKey(p.viewKey),
                 id: p.viewKey,
-                phase: signal == PaneSignal.behind ? IndicatorPhase.background : paneIndicatorPhase(p),
+                phase: behind && !waiting && !childrenRunning ? IndicatorPhase.background : paneIndicatorPhase(p),
                 doneUntilMs: p.doneUntilMs,
                 radius: Look.smallCorners,
                 child: front,
               )
             : front;
-        final framed = SignalFrame(signal: signal, radius: Look.radiusSm, percent: p?.compactPct, child: cell);
         Widget wrap(Widget child) => p == null ? child : widget.wrapPane?.call(p, child) ?? child;
-        if (!tabbed) return wrap(framed);
+        if (!tabbed) return wrap(cell);
         // 좌우로 쓸면 다음·이전 탭. 겹친 뒷장은 두지 않는다 — 몇째인지는 밑의 점이
         // 말하고, 칸이 작아 덱까지 들어가면 얼굴이 밀린다(2026-09-08 지시).
         return wrap(GestureDetector(
@@ -1554,21 +1545,12 @@ class _MiniCellState extends State<_MiniCell> {
             if (v.abs() < 120) return;
             _flip(v < 0 ? 1 : -1);
           },
-          child: framed,
+          child: cell,
         ));
       },
     );
   }
 }
-
-/// 칸 오른쪽 위의 작은 글 — 압축이면 몫, 하는 중이면 도는 시간.
-String? _corner(Pane? p) => p == null
-    ? null
-    : p.isCompacting
-    ? (p.compactPct == null ? null : '${p.compactPct}%')
-    : p.isBusy
-    ? elapsedLabel(p.busySecs)
-    : null;
 
 /// 칸 위쪽의 탭 줄 — 탭마다 작은 얼굴, 앞에 나온 탭은 테. 누르면 그 탭이 열린다.
 /// 데스크톱 pane 머리의 탭 줄을 지도 크기로 줄인 것.
@@ -1718,86 +1700,104 @@ class _PaneTile extends StatelessWidget {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final st = StatusStyle.of(pane, scheme);
-    // 상태는 지도 칸과 같은 테두리가 줄을 두른다. 하는 중은 얼굴 자리에서 걷는다.
-    final signal = online ? paneSignalOf(pane, unseen: UnseenDone.of(context, pane)) : null;
+    // 왼쪽 알약 띠는 데스크톱 사이드바와 같은 뜻 — 내 차례만 주황. 하는 중은 얼굴 자리에서 걷고(지도 칸·데스크톱
+    // 목록 줄과 같은 결), 뒤에서 도는 중은 얼굴 모서리 점이다.
+    final stripe = st.needsYou ? StatusStyle.attention : null;
     // 글은 세션 이름과 도는 시간뿐 — 데스크톱 사이드바 목록 줄과 같다(2026-10-01). 학생 이름은
-    // 얼굴이, 상태는 테두리와 걷는 그림이 말한다.
-    final time = st.live && !pane.isCompacting ? elapsedLabel(pane.busySecs) : null;
+    // 얼굴이, 상태는 띠와 걷는 그림이 말한다.
+    final time = st.live ? elapsedLabel(pane.busySecs) : null;
     final face = StudentFace.of(pane, server: server, size: Look.face);
     final row = InkWell(
       onTap: onTap,
       child: CustomPaint(
         // 줄 사이 선은 글자 시작점부터 — 판 안의 안쪽 선(design.md 「행」).
         painter: InsetLine(scheme.outline, Look.cardPad + Look.face + 12),
-        child: Container(
-          constraints: const BoxConstraints(minHeight: Look.row2),
-          padding: const EdgeInsets.fromLTRB(
-            Look.cardPad,
-            8,
-            Look.cardPad,
-            8,
-          ),
-          child: Row(
-            children: [
-              Hero(
-                tag: 'face-${pane.machine}-${pane.id}',
-                child: st.live
-                    ? walkingFace(face, working: true, server: server, pane: pane, size: Look.face)
-                    : posingFace(face, motion: signal?.pose, server: server, pane: pane, size: Look.face),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Row(
-                      children: [
-                        Flexible(
-                          child: Text(
-                            pane.rowTitle,
-                            style: theme.textTheme.titleSmall,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                        if ((pane.mirrorOf ?? '').isNotEmpty) ...[
-                          const SizedBox(width: 6),
-                          MirrorTag(pane.mirrorOf!),
-                        ],
-                      ],
+        child: Stack(
+          children: [
+            if (stripe != null)
+              Positioned(
+                left: Look.stripeX,
+                top: 0,
+                bottom: 0,
+                child: Center(
+                  child: Container(
+                    width: Look.stripe,
+                    height: Look.stripeH,
+                    decoration: BoxDecoration(
+                      color: stripe,
+                      borderRadius: BorderRadius.circular(Look.stripe),
                     ),
-                    const SizedBox(height: Look.rowGap),
-                    // 둘째 줄 자리는 늘 잡아 둔다 — 일이 시작·끝날 때마다 이름이 위아래로 튀지 않게.
-                    SizedBox(
-                      height: Look.subLine,
-                      child: Row(
-                        children: [
-                          if (pane.hasRunningSubagents)
-                            Text('하위 작업 ${pane.subagents.length}개', style: theme.textTheme.labelSmall?.copyWith(color: scheme.primary)),
-                          if (signal == PaneSignal.trouble)
-                            Expanded(child: Text(pane.error!, maxLines: 1, overflow: TextOverflow.ellipsis,
-                              style: theme.textTheme.labelSmall?.copyWith(color: scheme.error)))
-                          else
-                            const Spacer(),
-                          if (pane.isCompacting && pane.compactPct != null)
-                            Text('${pane.compactPct}%', style: theme.textTheme.bodySmall?.copyWith(
-                              color: scheme.primary, fontWeight: FontWeight.w600)),
-                          if (time != null) ...[
-                            const SizedBox(width: 6),
-                            Text(
-                              time,
-                              style: elapsedStyle(pane.busySecs!, theme),
-                            ),
-                          ],
-                        ],
-                      ),
-                    ),
-                  ],
+                  ),
                 ),
               ),
-            ],
-          ),
+            Container(
+              constraints: const BoxConstraints(minHeight: Look.row2),
+              padding: const EdgeInsets.fromLTRB(
+                Look.cardPad,
+                8,
+                Look.cardPad,
+                8,
+              ),
+              child: Row(
+                children: [
+                  Hero(
+                    tag: 'face-${pane.machine}-${pane.id}',
+                    child: walkingFace(
+                      BehindDot(on: !st.live && pane.bgActive, ground: TwinTone.of(context).card, child: face),
+                      working: st.live,
+                      server: server,
+                      pane: pane,
+                      size: Look.face,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Row(
+                          children: [
+                            Flexible(
+                              child: Text(
+                                pane.rowTitle,
+                                style: theme.textTheme.titleSmall,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                            if ((pane.mirrorOf ?? '').isNotEmpty) ...[
+                              const SizedBox(width: 6),
+                              MirrorTag(pane.mirrorOf!),
+                            ],
+                          ],
+                        ),
+                        const SizedBox(height: Look.rowGap),
+                        // 둘째 줄 자리는 늘 잡아 둔다 — 일이 시작·끝날 때마다 이름이 위아래로 튀지 않게.
+                        SizedBox(
+                          height: Look.subLine,
+                          child: Row(
+                            children: [
+                              if (pane.hasRunningSubagents)
+                                Text('하위 작업 ${pane.subagents.length}개', style: theme.textTheme.labelSmall?.copyWith(color: StatusStyle.successText(scheme))),
+                              const Spacer(),
+                              if (time != null) ...[
+                                const SizedBox(width: 6),
+                                Text(
+                                  time,
+                                  style: elapsedStyle(pane.busySecs!, theme),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -1806,14 +1806,7 @@ class _PaneTile extends StatelessWidget {
       phase: online ? paneIndicatorPhase(pane) : null,
       doneUntilMs: pane.doneUntilMs,
       radius: Look.smallCorners,
-      child: SignalFrame(
-        signal: signal,
-        radius: Look.radius,
-        percent: pane.compactPct,
-        fill: false,
-        inset: const EdgeInsets.symmetric(horizontal: 5, vertical: 3),
-        child: row,
-      ),
+      child: row,
     );
   }
 }

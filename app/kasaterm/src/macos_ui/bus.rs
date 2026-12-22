@@ -26,6 +26,8 @@ pub(crate) enum Owner {
     Update,
     /// 앞에 있지 않은 본창 위의 포인터(`hover.rs`). `tag` 가 자리다.
     Hover,
+    /// 어느 앱에서든 듣는 키(`hotkey.rs`).
+    HotKey,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

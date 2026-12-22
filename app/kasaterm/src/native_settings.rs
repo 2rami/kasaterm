@@ -3195,7 +3195,7 @@ fn category_matches(cat: SettingsCat, query: &str) -> bool {
             "키보드 옵션 메타 option alt meta keyboard 권한 클립보드 읽기 다른 앱 외부 링크 항상 열기 clipboard osc 52 external links trusted ssh 셸 shell",
         ),
         SettingsCat::WindowPanes => concat!(
-            "창과 칸 창 칸 탭 탭 아이콘 여백 밀도 칸 머리 테두리 초점 흐림 흐리기 분할 재배치 마우스 마지막 탭 방 닫힌 칸 되살리기 탭 위치 사이드바 왼쪽 오른쪽 좌우 움직임 애니메이션 트랙패드 확대 떠 있는 창 구석 animation trackpad pinch floating ",
+            "창과 칸 창 칸 탭 탭 아이콘 여백 밀도 칸 머리 테두리 초점 흐림 흐리기 분할 재배치 마우스 마지막 탭 방 닫힌 칸 되살리기 탭 위치 사이드바 왼쪽 오른쪽 좌우 움직임 애니메이션 트랙패드 확대 떠 있는 창 구석 빠른 터미널 animation trackpad pinch floating quick terminal hotkey ",
             "pane padding tabs focus autobalance undo window ",
             "창 투명도 투명 불투명 블러 흐림 배경 밝기 transparency opacity blur acrylic backdrop brightness glass",
         ),
@@ -3378,6 +3378,7 @@ pub(crate) fn paint(g: &mut gpu::GpuRenderer, snapshot: &Snapshot) -> PaintOutpu
                 paint_window_glass(g, snapshot, &mut hits, content_x, &mut y, content_w);
             }
             paint_window_panes(g, snapshot, &mut hits, content_x, &mut y, content_w);
+            paint_quick_terminal(g, snapshot, &mut hits, content_x, &mut y, content_w);
         }
         SettingsCat::Notifications => notifications::paint_notifications(g, snapshot, &mut hits, content_x, &mut y, content_w),
         SettingsCat::Shortcuts => shortcuts::paint(g, snapshot, &mut hits, content_x, &mut y, content_w),
@@ -3901,6 +3902,24 @@ fn paint_motion(g: &mut gpu::GpuRenderer, s: &Snapshot, hits: &mut Vec<Hit>, x: 
     toggle_row(g, s, hits, x, y, w, "벌리고 오므려 글자 크기 바꾸기", p.pinch_zoom, change(Change::PinchZoom(!p.pinch_zoom)));
     choice_row(g, s, hits, x, y, w, "접은 창이 설 구석",
         &Spot::CORNERS.map(|(item, _, label)| (label, item == p.float_corner, change(Change::FloatCorner(item)))));
+    *y += 12.0;
+}
+
+/// 어디서나 듣는 키는 맥에만 있어 여기서는 자리와 크기만 고른다(여닫기는 「단축키」의 「빠른 터미널」).
+fn paint_quick_terminal(g: &mut gpu::GpuRenderer, s: &Snapshot, hits: &mut Vec<Hit>, x: f32, y: &mut f32, w: f32) {
+    use crate::pane_options::{Change, QuickEdge};
+    let p = s.pane_options;
+    let change = SettingsAction::PaneOption;
+    let sizes = [30, 45, 60, 80, 100].map(|n| (format!("{n}%"), n));
+    section_title(g, x, *y, "빠른 터미널", "");
+    *y += 54.0;
+    choice_row(g, s, hits, x, y, w, "붙일 곳",
+        &QuickEdge::CHOICES.map(|(item, _, label)| (label, item == p.quick_edge, change(Change::QuickEdge(item)))));
+    choice_row(g, s, hits, x, y, w, "너비",
+        &sizes.clone().map(|(label, n)| (label, n == p.quick_width, change(Change::QuickWidth(n)))));
+    choice_row(g, s, hits, x, y, w, "높이",
+        &sizes.map(|(label, n)| (label, n == p.quick_height, change(Change::QuickHeight(n)))));
+    toggle_row(g, s, hits, x, y, w, "다른 창을 누르면 숨기기", p.quick_hide_on_blur, change(Change::QuickHideOnBlur(!p.quick_hide_on_blur)));
     *y += 12.0;
 }
 

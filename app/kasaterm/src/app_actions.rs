@@ -95,6 +95,7 @@ pub(crate) const ACTIONS: &[Action] = &[
     native("pane.smaller", "칸 글자 작게", Group::View, "alt+cmd+-", ""),
     native("pane.actual", "칸 글자 원래 크기", Group::View, "alt+cmd+0", ""),
     native("renderer.refresh", "화면 새로고침", Group::View, "shift+cmd+r", "ctrl+shift+r"),
+    act(QUICK, "빠른 터미널", Group::App, ""),
     native("settings.toggle", "설정", Group::App, "cmd+,", "ctrl+shift+,"),
     act("settings.themes", "테마 고르기", Group::App, ""),
     act("settings.shortcuts", "단축키", Group::App, ""),
@@ -103,6 +104,9 @@ pub(crate) const ACTIONS: &[Action] = &[
     act("version.copy", "버전 정보 복사", Group::App, ""),
     act("config.reload", "init.lua 다시 불러오기", Group::App, ""),
 ];
+
+/// 이 동작의 키는 다른 앱을 쓰는 동안에도 듣는다(맥, `macos_ui::hotkey`).
+pub(crate) const QUICK: &str = "quick.toggle";
 
 /// `None` 이면 사람이 키를 뗐다.
 static CUSTOM: RwLock<BTreeMap<String, Option<Chord>>> = RwLock::new(BTreeMap::new());
@@ -221,7 +225,15 @@ impl App {
 
     pub(crate) fn reload_shortcuts(&mut self, settings: &Value) {
         load(settings);
+        self.hold_global_key();
         self.chrome_dirty = true;
+    }
+
+    pub(crate) fn hold_global_key(&mut self) {
+        #[cfg(target_os = "macos")]
+        if !self.lite && !self.viewer_only && !crate::macos_ui::hotkey::hold(chord(QUICK)) {
+            self.set_toast("그 키는 다른 앱이 쓰고 있어 카사텀 안에서만 들어요".into());
+        }
     }
 
     /// 표에만 있는 키와 사람이 옮긴 키. 원래 자리에 있는 기본 키는 넘긴다.
@@ -329,6 +341,7 @@ impl App {
             "settings.themes" => { self.open_settings_window(event_loop, Some(SettingsCat::Appearance), None); }
             "settings.shortcuts" => { self.open_settings_window(event_loop, Some(SettingsCat::Shortcuts), None); }
             "memory.open" => self.open_memory_workspace(event_loop),
+            QUICK => self.toggle_quick_terminal(event_loop),
             "update.check" => {
                 crate::update_card::set_asked();
                 self.check_for_updates_now();
@@ -358,6 +371,7 @@ impl App {
         let theme = crate::theme::theme_name();
         let place = if self.tabs_on_top { "top" } else if self.sidebar_right { "right" } else { "left" };
         match id {
+            QUICK => self.quick_visible(),
             "view.sidebar" => self.sidebar_visible,
             "view.activity" => self.activity.on && self.sidebar_visible,
             "view.info" => self.git.col_visible,

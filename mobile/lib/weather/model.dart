@@ -171,7 +171,8 @@ class WeatherSettings {
 
   /// 바람 한 값(−1~1): 방향 × 세기.
   StateIndicator indicator(IndicatorPhase phase) => indicators[phase] ?? switch (phase) {
-    IndicatorPhase.working => StateIndicator(weather: condition),
+    IndicatorPhase.working || IndicatorPhase.compacting => StateIndicator(weather: condition),
+    IndicatorPhase.background => const StateIndicator(edges: 15),
     _ => const StateIndicator(),
   };
 

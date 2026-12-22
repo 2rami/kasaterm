@@ -3180,6 +3180,7 @@ impl ApplicationHandler<UserEvent> for App {
         {
             self.install_mac_toolbar(&window);
             self.install_mac_hover(&window);
+            self.hold_global_key();
             crate::macos_ui::material::install(&window);
             self.refresh_main_glass(window.has_focus());
         }

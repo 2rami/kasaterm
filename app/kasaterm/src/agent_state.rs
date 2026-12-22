@@ -255,6 +255,9 @@ pub(crate) struct DoneReport {
 /// Enter 직후 이만큼은 훅·기록이 아직 안 왔어도 열린 턴으로 본다 — UserPromptSubmit 이
 /// 몇 ms, 기록의 첫 줄이 한 틱 뒤에 오는 사이를 잇는다. PTY 입력이라 화면 판독이 아니다.
 pub(crate) const SUBMIT_BRIDGE: Duration = Duration::from_secs(4);
+/// 그 다리만 근거인 「하는 중」의 판정 이유. Enter 는 `/model`·`/quit` 처럼 턴을 안 여는 명령에도 오니, 이것만으로는 일이
+/// 시작됐다거나 끝났다고 말하지 않는다(2026-12-22 「모델 바꾸거나 그런거도 알림 오던데」).
+pub(crate) const ENTER_BRIDGE: &str = "enter bridge";
 /// PreCompact 뒤 이만큼 지나면 압축은 끝난 것으로 본다(SessionStart(compact) 를 놓쳐도).
 const COMPACT_MAX: Duration = Duration::from_secs(600);
 /// 열린 턴인데 화면에 스피너가 없고 출력 박동도 없는 채 이만큼 지나면 닫힌 것으로 본다 —
@@ -314,7 +317,7 @@ fn turn_open(e: &Evidence) -> Option<&'static str> {
     if matches!(e.harness, Some(kasa_pty::AgentKind::Codex)) && e.transcript_present {
         match e.transcript_turn {
             Some(TurnState::Working) if !e.transcript_error.as_ref().is_some_and(|err| err.hard) => return Some("codex turn open"),
-            Some(_) => return bridge.then_some("enter bridge"),
+            Some(_) => return bridge.then_some(ENTER_BRIDGE),
             None => {}
         }
     }
@@ -346,7 +349,7 @@ fn turn_open(e: &Evidence) -> Option<&'static str> {
                 && !e.heartbeat
                 && freshest.is_some_and(|age| age >= QUIET_CLOSE);
             if stale {
-                bridge.then_some("enter bridge")
+                bridge.then_some(ENTER_BRIDGE)
             } else if quiet {
                 None
             } else {
@@ -355,7 +358,7 @@ fn turn_open(e: &Evidence) -> Option<&'static str> {
         }
         Some((false, _, _)) => {
             if bridge {
-                Some("enter bridge")
+                Some(ENTER_BRIDGE)
             } else if e.screen.as_ref().is_some_and(|s| s.spinner) && e.heartbeat {
                 // 훅·기록은 닫혔다는데 화면은 살아 돈다 — 훅이 죽었거나(설정 오류) 기록이
                 // 밀린 것이다. 둘 다 확인하기로 했으니 도는 쪽을 믿는다.
@@ -364,7 +367,7 @@ fn turn_open(e: &Evidence) -> Option<&'static str> {
                 None
             }
         }
-        None if bridge => Some("enter bridge"),
+        None if bridge => Some(ENTER_BRIDGE),
         None => match e.harness {
             Some(kasa_pty::AgentKind::Agy) => {
                 let fresh = e.transcript_age.is_some_and(|age| age < AGY_ACTIVE);
@@ -894,8 +897,7 @@ impl StateHub {
                 None
             } else if evidence.remote.is_some() {
                 remote_done_until
-            } else if prior.is_some_and(|p| p.state.is_busy() || (report.is_some() && p.report != report)
-                || (completion.is_some() && p.completion != completion)) && !report.as_ref().is_some_and(|r| r.blocked()) {
+            } else if prior.is_some_and(|p| just_finished(p, completion, report.as_ref())) && !report.as_ref().is_some_and(|r| r.blocked()) {
                 Some(kasa_socket::board::now_ms() + 6000)
             } else {
                 prior.and_then(|p| p.done_until_ms)
@@ -1024,6 +1026,13 @@ fn current_report(reports: &mut HashMap<String, DoneReport>, id: &str, state: &A
     let report = reports.get_mut(id)?;
     report.idle_seen |= idle;
     Some(kasa_agents::ring::Report { key: report.at_ms, outcome: report.outcome.clone(), summary: report.summary.clone() })
+}
+
+/// 쉬게 된 칸이 방금 무언가를 끝냈나 — 턴이 돌고 있었거나, 새 완료 보고·새 끝 열쇠가 섰다.
+fn just_finished(prior: &Resolved, completion: Option<u64>, report: Option<&kasa_agents::ring::Report>) -> bool {
+    (prior.state.is_busy() && prior.reason != ENTER_BRIDGE)
+        || (report.is_some() && prior.report.as_ref() != report)
+        || (completion.is_some() && prior.completion != completion)
 }
 
 /// 거울 칸은 여기서 종료 증거를 만들지 않는다. 원본이 실어 보낸 `response_end` 는 원격 관찰자
@@ -1280,6 +1289,16 @@ mod tests {
     }
 
     #[test]
+    fn an_enter_that_opened_no_turn_finishes_nothing() {
+        let was = |state, reason| Resolved { done_until_ms: None, state, source: Some("s".into()), completion: Some(7), questions: Vec::new(),
+            reason, bg_active: false, has_error: false, intent: String::new(), since: Instant::now(), continues: false, report: None };
+        assert!(!just_finished(&was(AgentState::Working, ENTER_BRIDGE), Some(7), None), "/model 을 고르고 돌아왔다");
+        assert!(just_finished(&was(AgentState::Working, "hook turn open"), Some(7), None));
+        assert!(just_finished(&was(AgentState::Working, ENTER_BRIDGE), Some(8), None), "다리 안에서 끝난 짧은 턴은 새 끝 열쇠가 말한다");
+        assert!(!just_finished(&was(AgentState::Idle, "turn closed"), Some(7), None));
+    }
+
+    #[test]
     fn a_shell_or_a_mirror_is_decided_before_anything_else() {
         assert_eq!(resolve(&Evidence::default()).0, AgentState::Idle);
         let mut e = claude();
@@ -1418,7 +1437,7 @@ mod tests {
         e.hook_turn = Some((HookTurn::Closed, Duration::from_millis(100)));
         assert_eq!(resolve(&e), (AgentState::Idle, "turn closed"));
         e.hook_turn = Some((HookTurn::Closed, Duration::from_secs(9)));
-        assert_eq!(resolve(&e), (AgentState::Working, "enter bridge"));
+        assert_eq!(resolve(&e), (AgentState::Working, ENTER_BRIDGE));
         e.hook_turn = Some((HookTurn::Open, Duration::from_millis(100)));
         assert_eq!(resolve(&e), (AgentState::Working, "hook turn open"));
     }
@@ -1429,7 +1448,7 @@ mod tests {
         e.transcript_turn = Some(TurnState::Idle);
         e.transcript_age = Some(secs(50));
         e.last_submit_age = Some(Duration::from_millis(800));
-        assert_eq!(resolve(&e), (AgentState::Working, "enter bridge"));
+        assert_eq!(resolve(&e), (AgentState::Working, ENTER_BRIDGE));
         let mut e = claude();
         e.transcript_present = false;
         e.official = Some(Official::Busy);

@@ -134,18 +134,6 @@ List<ActivityGroup> activityGroups(
   ];
 }
 
-/// 안 읽은 끝냄 보고가 있는 칸 — 지도 칸·학생 줄이 「끝남」으로 선다. 막힘 보고는 끝남이 아니다.
-Set<String> unseenDone(List<HubSection> sections, List<Note> notes) {
-  final fresh = [for (final n in notes) if (!n.read && n.kind == 'done') n];
-  if (fresh.isEmpty) return const {};
-  return {
-    for (final s in sections)
-      if (s.online)
-        for (final p in [for (final r in s.rooms) ...r.panes, ...s.webShells])
-          if (fresh.any((n) => n.machine == s.route && n.matchesPane(p))) p.viewKey,
-  };
-}
-
 /// 활동 단추의 점 — 답을 기다리는 칸이 하나라도 있나.
 bool anyoneWaiting(List<HubSection> sections, Set<String> hidden) => sections.any(
   (s) => s.online && [

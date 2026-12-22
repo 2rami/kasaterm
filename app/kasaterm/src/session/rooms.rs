@@ -338,7 +338,7 @@ impl App {
             c.window = remap(c.window);
         }
         // 별도창 터미널도 떠나온 방을 인덱스로 든다 — dock 이 돌아갈 곳.
-        for t in self.aux.terminals.iter_mut() {
+        for t in self.aux.terminals.iter_mut().filter(|t| !t.quick) {
             t.home_window = remap(t.home_window);
         }
         self.pty_layout = self.windows[self.active_window].take();
@@ -527,7 +527,7 @@ impl App {
         }
         // 별도창 터미널은 방이 닫혀도 살아남는다(leaf 가 아니라 안 죽는다) — 집이
         // 없어졌으면 활성 방을 새 집으로 삼는다.
-        for t in self.aux.terminals.iter_mut() {
+        for t in self.aux.terminals.iter_mut().filter(|t| !t.quick) {
             t.home_window = remap_after_removal(t.home_window, idx)
                 .unwrap_or(self.active_window);
         }

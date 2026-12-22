@@ -97,14 +97,14 @@ impl PaneSignal {
 
     /// 얼굴 대신 서는 몸짓 — 내 차례는 손을 흔들고 끝나면 만세한다. 그림이 없는 테마는 `false` 로 얼굴에 맡긴다.
     pub(crate) fn paint_pose(self, g: &mut gpu::GpuRenderer, who: &str, (fx, fy, face): (f32, f32, f32), quiet: bool) -> bool {
-        let motion = match self {
-            Self::Yours => "wave",
-            Self::Done => "cheer",
+        let (motion, frame_ms) = match self {
+            Self::Yours => ("wave", 250.0),
+            Self::Done => ("cheer", 333.0),
             _ => return false,
         };
         // 전신이라 얼굴 상자 그대로면 얼굴보다 훨씬 작아 보인다. 커진 몫은 위아래로 나눠 머리가 칸 윗변에 붙지 않게 한다.
         let size = (face * 1.25).round();
-        sprites::draw_student_pose(g, who, motion, quiet, fx + (face - size) * 0.5, fy + (face - size) * 0.5, size)
+        sprites::draw_student_pose(g, who, motion, frame_ms, quiet, fx + (face - size) * 0.5, fy + (face - size) * 0.5, size)
     }
 
     /// 칸 모서리의 표식 — 내 차례의 느낌표.
