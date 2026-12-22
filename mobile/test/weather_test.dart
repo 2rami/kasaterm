@@ -197,6 +197,15 @@ void main() {
     expect(tester.binding.transientCallbackCount, 0);
   });
 
+  test('비의 기본은 일하는 중뿐이다 — 압축·백그라운드는 상태 테두리가 말한다', () {
+    final s = on.copyWith(style: RainStyle.showers);
+    for (final phase in IndicatorPhase.values) {
+      final rule = s.indicator(phase);
+      expect(rule.weather != null, phase == IndicatorPhase.working, reason: phase.name);
+      expect(rule.edges, 0, reason: phase.name);
+    }
+  });
+
   testWidgets('날씨가 꺼져 있으면 카드와 화면 층은 아무것도 더 그리지 않는다', (tester) async {
     weather.settings.value = const WeatherSettings();
     await tester.pumpWidget(
