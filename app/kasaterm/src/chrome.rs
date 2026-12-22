@@ -1614,6 +1614,18 @@ impl App {
         self.sidebar_scroll_px = px.clamp(0.0, self.sidebar_max_scroll(win_h));
     }
     /// File-tree column width (0 when hidden). Independent of the tab strip.
+    /// 파일트리 칼럼의 위 끝. 칸 머리가 제목 띠에 앉는 배치에서는 칼럼도 띠까지 올라가 검색 줄이 띠에 선다 — 띠 밑에서
+    /// 시작하면 그 위만 빈 자리로 남는다. 사이드바를 접으면 띠의 그 자리에 신호등과 단추가 있어 예전처럼 밑에서 시작한다.
+    pub(crate) fn file_tree_top(&self) -> f32 {
+        if crate::rex_band() && self.tab_strip_w() > 0.0 { 0.0 } else { title_h() }
+    }
+    /// 이 자리를 파일트리가 받나. 띠 안에서는 검색 칸과 단추만 받고 빈 자리는 창을 끄는 자리로 남긴다.
+    pub(crate) fn file_tree_takes(&self, x: f32, y: f32) -> bool {
+        let tree = &self.file_tree;
+        self.over_file_tree(x) && (y > title_h() || (self.file_tree_top() < title_h()
+            && [tree.search_rect, tree.new_folder_rect, tree.new_file_rect].iter()
+                .any(|r| r.2 > 0.0 && x >= r.0 && x <= r.0 + r.2 && y >= r.1 && y <= r.1 + r.3)))
+    }
     pub(crate) fn file_tree_col_w(&self) -> f32 {
         self.chrome_widths().1
     }

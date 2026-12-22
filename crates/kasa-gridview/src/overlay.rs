@@ -69,6 +69,8 @@ pub struct PaneOverlay {
     /// drift the composing Hangul off the prompt cell.
     pub font_scale: f32,
     pub copy_flash: Option<(Selection, f32)>,
+    /// 글 뒤에 까는 표시(찾은 자리) — (줄, 첫 칸, 칸 수, 색).
+    pub marks: Vec<(u16, u16, u16, [u8; 4])>,
     /// Inline autosuggestion ghost text (empty = none). Drawn dim,
     /// starting at the cursor cell, clipped to the row's right edge.
     pub suggestion: String,
@@ -83,6 +85,9 @@ pub fn paint(g: &mut GridRenderer, ov: &PaneOverlay) {
     // as the pane is shrunk.
     let cw = ov.cell_w * ov.font_scale;
     let ch = ov.cell_h * ov.font_scale;
+    for &(row, col, cells, color) in &ov.marks {
+        g.round_rect_fill(ov.pad_x + f32::from(col) * cw, ov.pad_y + f32::from(row) * ch, f32::from(cells) * cw, ch, 3.0, color);
+    }
     if ov.cursor_visible && ov.blink_on && ov.preedit.is_empty() {
         let cx = ov.pad_x + ov.cursor_draw_col * cw;
         let cy = ov.pad_y + ov.cursor_row as f32 * ch;

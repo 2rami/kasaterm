@@ -33,6 +33,7 @@ const FILE: &[Line] = &[
     Act("pane.reopen"), Sep,
     Act("tab.close"), Act("pane.close"), Act("room.close"),
 ];
+const EDIT: &[Line] = &[Sep, Act("find.open"), Act("find.next"), Act("find.previous")];
 const VIEW: &[Line] = &[
     Check("view.sidebar"), Check("view.activity"), Check("view.info"), Check("view.files"), Sep,
     Sub("사이드바 위치", &[Named("view.place.left", "왼쪽", true), Named("view.place.right", "오른쪽", true), Named("view.place.top", "위에 탭으로", true)]),
@@ -61,6 +62,7 @@ const PANE: &[Line] = &[
     ]),
 ];
 const GO: &[Line] = &[
+    Act("palette.places"), Act("palette.commands"), Sep,
     Act("room.next"), Act("room.previous"), Act("room.rename"), Sep,
     Act("tab.next"), Act("tab.previous"),
 ];
@@ -201,6 +203,9 @@ impl MenuBar {
             &PredefinedMenuItem::select_all(Some("전체 선택")),
         ]);
 
+        if !lite {
+            fill(&edit, EDIT, &mut entries);
+        }
         let mut tops: Vec<Submenu> = vec![app];
         if !lite {
             let mut add = |title: &str, lines: &[Line]| {
@@ -293,7 +298,7 @@ mod tests {
     #[test]
     fn every_menu_line_names_an_action_and_its_key_parses() {
         let mut ids = Vec::new();
-        for lines in [FILE, VIEW, PANE, GO, HELP] {
+        for lines in [FILE, EDIT, VIEW, PANE, GO, HELP] {
             walk(lines, &mut ids);
         }
         for (i, id) in ids.iter().enumerate() {

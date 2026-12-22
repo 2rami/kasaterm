@@ -37,7 +37,7 @@ pub use state::{
     release_session, ExtEvent, ExternalIo, HeldProcess,
     process_table, process_table_shared, fresh_process_table, known_program, program_kind,
     register_session, set_host_colors, AgentKind, AgentSpec, BlockedKind, CommandBlock, ProgramReport, ProgramState, PromptAnchor, PtyOptions,
-    AGENT_TABLE,
+    AGENT_TABLE, FIND_MAX, FindHit,
     PtySession, ResumeRecord, RESUME_TOKEN_ENV, ViewerRevision, ViewerSnapshot,
 };
 #[cfg(unix)]

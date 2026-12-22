@@ -5,6 +5,8 @@ use super::*;
 pub(super) struct Frame<'a> {
     pub x: f32,
     pub w: f32,
+    /// 칼럼이 시작하는 높이(`App::file_tree_top`). 0 이면 검색 줄이 제목 띠 안에 선다.
+    pub top: f32,
     /// 칸 묶음이 이 칼럼 왼쪽에 있는가 — 실선이 그쪽에 선다.
     pub seam_left: bool,
     pub bg: [u8; 4],
@@ -27,19 +29,19 @@ const CD_BTN: f32 = 20.0;
 pub(super) fn paint(g: &mut gpu::GpuRenderer, tree: &mut state::FileTreeState, f: &Frame<'_>) {
     let (tree_col_x, tree_col_w, tree_col_bg) = (f.x, f.w, f.bg);
 
-    let col_h = (f.viewport.1 - title_h()).max(0.0);
+    let col_h = (f.viewport.1 - f.top).max(0.0);
     // Own background + right hairline so the column reads as a
     // distinct pane between the tabs and the cell grid.
     g.rect(
         tree_col_x,
-        title_h(),
+        f.top,
         tree_col_w,
         col_h,
         tree_col_bg,
     );
     g.rect(
         if f.seam_left { tree_col_x } else { tree_col_x + tree_col_w - 1.0 },
-        title_h(),
+        f.top,
         1.0,
         col_h,
         theme::border(),
@@ -52,7 +54,8 @@ pub(super) fn paint(g: &mut gpu::GpuRenderer, tree: &mut state::FileTreeState, f
     let tree_dens =
         Density::of(tree_col_w, FILE_TREE_DENSE_FULL, FILE_TREE_DENSE_COMPACT);
     let search_box_h = 28.0_f32;
-    let sbx_y = title_h() + 8.0;
+    let in_band = f.top < title_h();
+    let sbx_y = if in_band { ((title_h() - search_box_h) / 2.0).round() } else { title_h() + 8.0 };
     // Reserve room on the right for the new-folder / new-file
     // buttons; the search box takes what's left.
     let btn_sz = 24.0_f32;
@@ -187,7 +190,7 @@ pub(super) fn paint(g: &mut gpu::GpuRenderer, tree: &mut state::FileTreeState, f
         }
     }
     // Inline "new file/folder" naming row, pinned above the tree.
-    let mut tree_top = sbx_y + search_box_h + 8.0;
+    let mut tree_top = if in_band { title_h() } else { sbx_y + search_box_h + 8.0 };
     if let Some((is_dir, buf)) = tree.new.clone() {
         let iy = tree_top;
         round_rect(
@@ -717,7 +720,7 @@ pub(super) fn paint(g: &mut gpu::GpuRenderer, tree: &mut state::FileTreeState, f
     // box / inline new-row) to the column bottom, so the fade never
     // eats the chrome above it.
     let view_top = start_y;
-    let view_bottom = title_h() + col_h;
+    let view_bottom = f.top + col_h;
     let viewport_h = (view_bottom - view_top).max(0.0);
     let content_h = tree.nodes.len() as f32 * item_h;
     if content_h > viewport_h + 0.5 {

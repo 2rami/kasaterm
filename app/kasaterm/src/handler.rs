@@ -3369,6 +3369,9 @@ impl ApplicationHandler<UserEvent> for App {
                 self.cursor_sample = PointerSample::new(*position, dpi);
                 self.reproject_main_cursor();
                 self.mirror_pointer_moved(self.cursor_px);
+                if self.palette_hover(self.cursor_px) {
+                    return;
+                }
                 let changed = self.gpu.as_mut()
                     .is_some_and(|g| g.icon_tooltips.pointer_changed(self.cursor_px, Instant::now()));
                 if changed {
@@ -3750,6 +3753,13 @@ impl ApplicationHandler<UserEvent> for App {
                 window.request_redraw();
             }
             WindowEvent::MouseWheel { delta, .. } => {
+                let dy = match &delta {
+                    MouseScrollDelta::LineDelta(_, y) => y * 38.0,
+                    MouseScrollDelta::PixelDelta(p) => p.y as f32,
+                };
+                if self.palette_wheel(dy) {
+                    return;
+                }
                 if self.tab_list.is_some() {
                     let dy = match delta {
                         winit::event::MouseScrollDelta::LineDelta(_, y) => y * 32.0,
@@ -4014,7 +4024,7 @@ impl ApplicationHandler<UserEvent> for App {
                 // on the way out). The render reads cursor_px live.
                 if self.file_tree.visible {
                     let (cx, cy) = self.cursor_px;
-                    if cy > title_h() && self.over_file_tree(cx) {
+                    if cy > self.file_tree_top() && self.over_file_tree(cx) {
                         self.chrome_dirty = true;
                         window.request_redraw();
                     }
@@ -4954,7 +4964,14 @@ impl ApplicationHandler<UserEvent> for App {
                     // 나간 클릭이 blur 를 건너뛰어 보이지 않는 편집이 키보드를
                     // 계속 삼킨다(리뷰 지적). pill 자기 클릭은 pane_action_hits
                     // 매칭이 편집 유지로 처리한다.
-                    if self.web_addr.is_some() || self.web_find.is_some() {
+                    if self.palette_press((cx, cy)) {
+                        return;
+                    }
+                    if self.term_find.is_some() {
+                        if self.term_find_press((cx, cy)) {
+                            return;
+                        }
+                    } else if self.web_addr.is_some() || self.web_find.is_some() {
                         let on_addr = self
                             .pane_action_hits
                             .iter()
@@ -5147,7 +5164,7 @@ impl ApplicationHandler<UserEvent> for App {
                     // File-tree column resize grip — straddles the tree's right
                     // edge. Caught before the tree click path so dragging the
                     // seam resizes instead of selecting the last row.
-                    if self.file_tree.visible && cy > title_h() && cy < bar_top {
+                    if self.file_tree.visible && cy > self.file_tree_top() && cy < bar_top {
                         let edge = self.column_seams().1;
                         if cx >= edge - 3.0 && cx <= edge + 3.0 {
                             self.file_tree.resize = Some((cx, self.file_tree.w_logical));
@@ -5225,7 +5242,7 @@ impl ApplicationHandler<UserEvent> for App {
                     // keystrokes meant for the clicked terminal pane keep
                     // landing in the filter box.
                     if self.file_tree.search_active {
-                        let in_col = cy > title_h() && self.over_file_tree(cx);
+                        let in_col = self.file_tree_takes(cx, cy);
                         if !in_col {
                             self.file_tree.search_active = false;
                             self.chrome_dirty = true;
@@ -5234,7 +5251,7 @@ impl ApplicationHandler<UserEvent> for App {
                     // File-tree column — its own band, right of the tab strip.
                     // Caught before the cell grid so a row click never falls
                     // through to the terminal underneath.
-                    if cy > title_h() && cy < bar_top && self.over_file_tree(cx) {
+                    if cy < bar_top && self.file_tree_takes(cx, cy) {
                         let inside = |r: &(f32, f32, f32, f32)| {
                             cx >= r.0 && cx <= r.0 + r.2 && cy >= r.1 && cy <= r.1 + r.3
                         };
@@ -6954,6 +6971,8 @@ impl ApplicationHandler<UserEvent> for App {
         self.safe_tell_tick();
         self.trust_prompt_tick();
         self.sidebar_pulse_tick();
+        self.term_find_tick();
+        self.palette_tick(event_loop);
         self.tick_settings_window();
         self.with_onboarding_panel(Self::pump_native_onboarding);
         if self.settings_window_open() { self.pump_native_onboarding(); }

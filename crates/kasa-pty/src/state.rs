@@ -56,6 +56,7 @@ mod registry;
 mod input;
 mod viewport;
 mod screen;
+mod find;
 mod grid;
 mod vt;
 mod reader;
@@ -80,6 +81,7 @@ pub use process::{fresh_process_table, process_table, process_table_shared};
 pub use registry::{
     keep_session, kept_sessions, live_sessions, lookup_session, register_session, release_session,
 };
+pub use find::{FIND_MAX, FindHit};
 pub use screen::{PromptAnchor, ViewerRevision, ViewerSnapshot};
 pub use vt::set_host_colors;
 pub use program_status::{BlockedKind, ProgramReport, ProgramState};

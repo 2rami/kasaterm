@@ -511,6 +511,7 @@ impl App {
             preedit_col,
             font_scale: pane_font_scale,
             copy_flash: None,
+            marks: Vec::new(),
             suggestion: if active_surface.as_deref().is_some_and(|id| self.chat_view_showing(id))
                 || self.target_pane().is_some_and(|id| self.chat_view_showing(&id))
             {
@@ -894,6 +895,7 @@ impl App {
         // 오른쪽 사이드바는 창 끝에서 밀려 들어온다 — 칠하는 띠의 왼쪽 끝이 움직인다.
         let sb_paint_x = if sidebar_on_right { tab_strip_x + tab_strip_w - sb_paint_w } else { 0.0 };
         let tree_col_x = self.file_tree_col_x();
+        let tree_col_top = self.file_tree_top();
         let tree_col_w = self.file_tree_col_w();
         let git_col_w = self.git_col_w();
         let side_column_covers_workspace = self.side_column_covers_workspace();
@@ -1504,6 +1506,7 @@ impl App {
             overlay.preedit_row = row as u16;
             overlay.preedit_col = col as u16;
         }
+        overlay.marks = self.find_marks();
         self.sync_ime_cursor_area(&overlay);
         if preedit_cursor.is_some() {
             // The display grid already inserted the composition and its suffix.
@@ -3360,6 +3363,7 @@ impl App {
                     &file_tree_column::Frame {
                         x: tree_col_x,
                         w: tree_col_w,
+                        top: tree_col_top,
                         seam_left: sidebar_on_right,
                         bg: tree_col_bg,
                         viewport: (win_px.0 / scale, sb_win_h),
@@ -4469,6 +4473,12 @@ impl App {
                 }
             }
             // 오른쪽 위 알림. 승인 알림은 답할 때까지 서 있고, 나머지는 잠깐 섰다가 흐려진다.
+            crate::layer::with(g, crate::layer::Layer::Popup, |g| {
+                crate::palette::paint(g, self.palette.as_mut(), self.web_find.as_ref(), if self.in_preedit { &self.preedit } else { "" },
+                    (win_px.0 / scale, sb_win_h), commit_caret_on);
+            });
+            crate::term_find::paint(g, self.term_find.as_mut(), self.web_find.as_ref(), if self.in_preedit { &self.preedit } else { "" },
+                &body_rects, sb_cursor, commit_caret_on);
             if self.show_pane_numbers {
                 for (id, rect) in &body_rects {
                     if let Some(identity) = pane_identities.get(id) {

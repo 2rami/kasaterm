@@ -759,8 +759,8 @@ impl App {
         let main_origin = (0.0, 0.0);
         // Body coordinates are before UI zoom; child view bounds use OS points.
         let zoom = (self.ui_zoom as f64).max(0.1);
-        // A child web view sits above the GPU and would cover the confirmation card.
-        let inline_open = self.inline_web.is_some()
+        // A child web view sits above the GPU and would cover the confirmation card or the palette.
+        let inline_open = self.inline_web.is_some() || self.palette.is_some()
             || (self.confirm_close.is_some() && self.close_confirmation_terminal().is_none());
         let (visible, alive) = {
             let ws = self.ws.lock().unwrap();
@@ -1643,6 +1643,14 @@ impl App {
         self.web_find_live();
     }
 
+    /// 글자를 터미널로 돌려보낸다 — 조합하던 글자는 찾기 칸에 확정한다.
+    pub(crate) fn end_find_typing(&mut self) {
+        if let Some(done) = self.hangul.flush() {
+            self.web_find_insert(&done);
+        }
+        self.end_web_find_ime();
+    }
+
     fn end_web_find_ime(&mut self) {
         if matches!(self.ime_focus, Some(crate::ImeFocus::WebFind)) {
             self.ime_focus = None;
@@ -1653,11 +1661,16 @@ impl App {
 
     /// 찾기를 접는다(Esc·다른 곳 클릭). 페이지의 선택(하이라이트)도 걷는다.
     pub(crate) fn cancel_web_find(&mut self) {
+        self.term_find = None;
+        let palette = self.palette.take().is_some();
         let Some(e) = self.web_find.take() else { return };
         let _ = self.hangul.flush();
         self.end_web_find_ime();
         if let Some(host) = self.find_host_of_pane(&e.pane) {
             let _ = host.webview.evaluate_script("getSelection().removeAllRanges()");
+        }
+        if palette {
+            self.sync_web_hosts();
         }
         self.chrome_dirty = true;
         if let Some(w) = &self.window {
@@ -1684,6 +1697,14 @@ impl App {
     /// `window.find` 는 WebKit 이 아직 받쳐 주는 legacy API 로, 일치를
     /// 선택(하이라이트)하고 화면에 보이게 스크롤까지 해 준다.
     fn web_find_live(&mut self) {
+        if self.palette.is_some() {
+            self.palette_filter();
+            return;
+        }
+        if self.term_find.is_some() {
+            self.term_find_run(true);
+            return;
+        }
         let Some(e) = self.web_find.as_ref() else { return };
         let Ok(q) = serde_json::to_string(&e.text) else { return };
         let Some(host) = self.find_host_of_pane(&e.pane.clone()) else { return };
@@ -1694,7 +1715,15 @@ impl App {
     }
 
     /// Enter = 다음 일치, Shift+Enter = 이전 일치(현재 선택에서 이어 간다).
-    fn web_find_step(&mut self, backwards: bool) {
+    pub(crate) fn web_find_step(&mut self, backwards: bool) {
+        if self.palette.is_some() {
+            self.palette_choose();
+            return;
+        }
+        if self.term_find.is_some() {
+            self.term_find_step(!backwards);
+            return;
+        }
         let Some(e) = self.web_find.as_ref() else { return };
         if e.text.is_empty() {
             return;
@@ -1708,19 +1737,34 @@ impl App {
     /// 찾기 칸의 키 입력 — 주소창(web_addr_key)과 같은 얼개.
     pub(crate) fn web_find_key(&mut self, event: &winit::event::KeyEvent) -> bool {
         use winit::keyboard::{Key, NamedKey};
-        if self.web_find.is_none() {
+        if self.web_find.is_none() || self.term_find.as_ref().is_some_and(|find| !find.typing) {
             return false;
         }
         let alive = self
             .web_find
             .as_ref()
-            .is_some_and(|e| self.window_of_pane(&e.pane).is_some());
+            .is_some_and(|e| self.palette.is_some() || self.window_of_pane(&e.pane).is_some());
         if !alive {
             self.cancel_web_find();
             return false;
         }
         if crate::input::is_modifier_key(event) {
             return true;
+        }
+        if self.palette.is_some() {
+            use winit::keyboard::{KeyCode, PhysicalKey};
+            let ctrl = self.modifiers.control_key();
+            let by = match (&event.logical_key, event.physical_key) {
+                (Key::Named(NamedKey::ArrowDown), _) => 1,
+                (Key::Named(NamedKey::ArrowUp), _) => -1,
+                (_, PhysicalKey::Code(KeyCode::KeyJ | KeyCode::KeyN)) if ctrl => 1,
+                (_, PhysicalKey::Code(KeyCode::KeyK | KeyCode::KeyP)) if ctrl => -1,
+                _ => 0,
+            };
+            if by != 0 {
+                self.palette_step(by);
+                return true;
+            }
         }
         let mods = crate::lineedit::Mods::of(self.modifiers);
         // Enter 는 lineedit 의 Submit(칸 닫기)이 아니라 「다음 일치」다 — 여기서

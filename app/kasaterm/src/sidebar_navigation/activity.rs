@@ -50,9 +50,42 @@ pub(crate) fn stage(yours: bool, busy: bool, trouble: bool, done: bool) -> Stage
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-enum Goto {
+pub(crate) enum Goto {
     Local(String),
     Remote { label: String, pane: String },
+}
+
+/// 어떤 칸까지 모을까 — 손이 갈 것만, 쉬는 에이전트까지, 셸까지 전부.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Keep { Active, Agents, All }
+
+impl Keep {
+    fn takes(self, stage: Stage, agent: bool) -> bool {
+        stage != Stage::Resting || self == Self::All || (self == Self::Agents && agent)
+    }
+}
+
+/// 갈 수 있는 칸 하나 — 명령 팔레트의 줄.
+pub(crate) struct Place {
+    pub(crate) student: crate::sidebar_pulse::RowStudent,
+    pub(crate) icon: &'static str,
+    room: String,
+    device: String,
+    busy: bool,
+    pub(crate) goto: Goto,
+}
+
+impl Place {
+    pub(crate) fn place(&self) -> String {
+        if self.device.is_empty() { self.room.clone() } else { format!("{} · {}", self.room, self.device) }
+    }
+
+    /// 얼굴이나 하네스 로고. 둘 다 없으면 `false`.
+    pub(crate) fn paint_face(&self, g: &mut gpu::GpuRenderer, x: f32, y: f32, size: f32, phase: f32) -> bool {
+        let s = &self.student;
+        crate::sprites::draw_student_face_anim(g, &s.who, x, y, size, phase)
+            || crate::sprites::draw_harness_logo(g, &s.agent, &s.pane, crate::sprites::LogoMotion::of(self.busy), x + 2.0, y + 2.0, size - 4.0)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -140,7 +173,7 @@ fn arrange(entries: &mut [Entry], by_room: bool) {
     entries.sort_by_key(|e| (rooms.iter().position(|r| r.0 == e.device && r.1 == e.room), e.stage));
 }
 
-fn remote_entries(info: &state::InfoState, resting: bool) -> Vec<Entry> {
+fn remote_entries(info: &state::InfoState, keep: Keep) -> Vec<Entry> {
     let mut out = Vec::new();
     for machine in info.machines_col.machines.iter().filter(|m| m.online) {
         for (room, list) in rooms(machine) {
@@ -151,7 +184,7 @@ fn remote_entries(info: &state::InfoState, resting: bool) -> Vec<Entry> {
                 let trouble = deck.iter().find_map(|r| r.error.clone());
                 let stage = stage(ask.is_some(), deck_busy(&deck), trouble.is_some(),
                     deck_done(&info.machines_col.done_marks, &machine.label, &deck).is_some());
-                if stage == Stage::Resting && !(resting && !head.name.is_empty()) { continue; }
+                if !keep.takes(stage, !head.name.is_empty()) { continue; }
                 let asked = ask.and_then(|r| r.attention_kind.as_deref()).and_then(crate::agent_state::WaitKind::parse);
                 out.push(Entry {
                     stage,
@@ -287,16 +320,36 @@ impl App {
     /// 그리기 직전에 이 장의 목록을 짠다.
     pub(crate) fn refresh_activity(&mut self) {
         if !self.activity.on { return; }
-        let (by_room, resting) = (self.pane_options.activity_by_room, self.pane_options.activity_idle);
-        let mut entries = self.local_entries(resting);
-        entries.extend(remote_entries(&self.info, resting));
+        let by_room = self.pane_options.activity_by_room;
+        let keep = if self.pane_options.activity_idle { Keep::Agents } else { Keep::Active };
+        let mut entries = self.local_entries(keep);
+        entries.extend(remote_entries(&self.info, keep));
         arrange(&mut entries, by_room);
         let notes = !is_narrow(self.tab_strip_w());
         (self.activity.lines, self.activity.height) = lay_out(&entries, by_room, notes);
         self.activity.entries = entries;
     }
 
-    fn local_entries(&self, resting: bool) -> Vec<Entry> {
+    /// 모든 기기의 칸 — 손이 급한 것부터.
+    pub(crate) fn places(&self) -> Vec<Place> {
+        let mut entries = self.local_entries(Keep::All);
+        entries.extend(remote_entries(&self.info, Keep::All));
+        entries.sort_by_key(|e| e.stage);
+        entries.into_iter().map(|e| Place { busy: e.stage == Stage::Working, student: e.student, icon: e.icon, room: e.room, device: e.device, goto: e.goto }).collect()
+    }
+
+    pub(crate) fn go_to(&mut self, goto: &Goto) {
+        let found = match goto {
+            Goto::Local(pane) => self.focus_pane(pane),
+            Goto::Remote { label, pane } => self.open_remote_note_pane(label, pane),
+        };
+        if !found {
+            self.set_toast("그 칸은 이제 없어요".into());
+        }
+        self.chrome_dirty = true;
+    }
+
+    fn local_entries(&self, keep: Keep) -> Vec<Entry> {
         let here = self.target_pane();
         let mut out = Vec::new();
         for i in 0..self.windows.len() {
@@ -315,7 +368,7 @@ impl App {
                 };
                 let stage = stage(asked, busy, trouble.is_some(), self.unread_panes.contains(&id));
                 let agent = !student.who.is_empty() || !student.agent.is_empty();
-                if stage == Stage::Resting && !(resting && agent) { continue; }
+                if !keep.takes(stage, agent) { continue; }
                 let note = match state {
                     crate::agent_state::AgentState::Waiting { kind, reason } if stage == Stage::Yours => {
                         Some(if reason.trim().is_empty() { kind.default_reason().to_string() } else { reason })
@@ -352,14 +405,7 @@ impl App {
     pub(crate) fn activity_press(&mut self, cursor: (f32, f32)) -> bool {
         if !self.activity.on || cursor.1 < title_h() || !self.over_tab_strip(cursor.0) { return false; }
         let Some(goto) = self.activity.hits.iter().find(|(_, r)| hit(cursor, *r)).map(|(goto, _)| goto.clone()) else { return false };
-        let found = match &goto {
-            Goto::Local(pane) => self.focus_pane(pane),
-            Goto::Remote { label, pane } => self.open_remote_note_pane(label, pane),
-        };
-        if !found {
-            self.set_toast("그 칸은 이제 없어요".into());
-        }
-        self.chrome_dirty = true;
+        self.go_to(&goto);
         true
     }
 }

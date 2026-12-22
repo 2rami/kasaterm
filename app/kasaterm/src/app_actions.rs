@@ -44,6 +44,8 @@ const fn act(id: &'static str, label: &'static str, group: Group, mac: &'static 
 }
 
 pub(crate) const ACTIONS: &[Action] = &[
+    Action { id: "palette.places", label: "방과 칸으로 가기", group: Group::App, mac: "cmd+p", other: "", native: false },
+    Action { id: "palette.commands", label: "명령 찾기", group: Group::App, mac: "shift+cmd+p", other: "ctrl+shift+p", native: false },
     native("room.new", "새 방", Group::Room, "cmd+t", "ctrl+shift+t"),
     act("room.next", "다음 방", Group::Room, ""),
     act("room.previous", "앞 방", Group::Room, ""),
@@ -70,6 +72,9 @@ pub(crate) const ACTIONS: &[Action] = &[
     native("pane.swap.right", "오른쪽 칸과 바꾸기", Group::Pane, "alt+shift+cmd+right", "ctrl+alt+shift+right"),
     native("pane.swap.up", "위 칸과 바꾸기", Group::Pane, "alt+shift+cmd+up", "ctrl+alt+shift+up"),
     native("pane.swap.down", "아래 칸과 바꾸기", Group::Pane, "alt+shift+cmd+down", "ctrl+alt+shift+down"),
+    native("find.open", "찾기", Group::Pane, "cmd+f", "ctrl+shift+f"),
+    act("find.next", "다음 찾기", Group::Pane, "cmd+g"),
+    act("find.previous", "이전 찾기", Group::Pane, "shift+cmd+g"),
     act("pane.float", "떠 있는 창으로 떼기", Group::Window, "alt+cmd+enter"),
     act("float.minimize_all", "떠 있는 창 모두 접기", Group::Window, "alt+shift+cmd+enter"),
     act("float.restore_all", "접은 창 모두 펴기", Group::Window, ""),
@@ -251,7 +256,7 @@ impl App {
             Pressed::Pass => return false,
             Pressed::Dead => {}
             Pressed::Run(id) => {
-                let steps = ["pane.focus.", "pane.next", "pane.previous", "tab.next", "tab.previous", "room.next", "room.previous", "view.bigger", "view.smaller", "pane.bigger", "pane.smaller"];
+                let steps = ["pane.focus.", "pane.next", "pane.previous", "tab.next", "tab.previous", "room.next", "room.previous", "view.bigger", "view.smaller", "pane.bigger", "pane.smaller", "find.next", "find.previous"];
                 if !event.repeat || steps.iter().any(|step| id.starts_with(step)) {
                     self.run_app_action(event_loop, id);
                 }
@@ -307,6 +312,11 @@ impl App {
             }
             "pane.next" => self.cycle_focus(1),
             "pane.previous" => self.cycle_focus(-1),
+            "palette.places" => self.toggle_palette(crate::palette::Mode::Places),
+            "palette.commands" => self.toggle_palette(crate::palette::Mode::Commands),
+            "find.open" => self.open_find(),
+            "find.next" => self.web_find_step(false),
+            "find.previous" => self.web_find_step(true),
             "pane.float" => {
                 if let Some(pane) = self.target_pane() {
                     self.undock_active_tab_of(&pane, event_loop);

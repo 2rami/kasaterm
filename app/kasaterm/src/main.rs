@@ -19,6 +19,8 @@ mod auxwin;
 mod agent_state;
 mod agent_transitions;
 mod app_actions;
+mod palette;
+mod term_find;
 mod lua_config;
 mod bridge;
 mod cells;
@@ -6368,6 +6370,10 @@ struct App {
     /// 쓰고 헤더의 같은 pill 자리에 그린다 — 서로 배타(한쪽 begin 이 다른쪽
     /// cancel).
     web_find: Option<WebAddrEdit>,
+    /// 터미널 칸에서 찾는 중 — 친 글은 `web_find` 가 쥔다.
+    term_find: Option<term_find::TermFind>,
+    palette: Option<palette::Palette>,
+    palette_pick: Option<palette::Go>,
     /// pane 마다 기억하는 대화 보기 — chat_view.rs.
     chat_view: crate::chat_view::ChatViews,
     /// 세션 복원이 앉힌 웹 pane 의 자식 창 대기열 `(host_id, url)` — 복원
@@ -6817,6 +6823,9 @@ impl App {
             web_host_seq: 0,
             web_addr: None,
             web_find: None,
+            term_find: None,
+            palette: None,
+            palette_pick: None,
             chat_view: Default::default(),
             pending_web_hosts: Vec::new(),
             themegen: Default::default(),

@@ -3616,12 +3616,10 @@ impl App {
                             return;
                         }
                     }
-                    // Cmd+F → 활성 웹 pane 의 페이지 내 찾기. 같은 게이트.
-                    if code == KeyCode::KeyF && !self.modifiers.shift_key() {
-                        if let Some(pid) = self.active_web_pane() {
-                            self.begin_web_find(&pid);
-                            return;
-                        }
+                    // Cmd+F → 웹 칸은 페이지 안에서, 터미널은 스크롤백에서 찾기.
+                    if code == KeyCode::KeyF && (!self.modifiers.shift_key() || cfg!(not(target_os = "macos"))) {
+                        self.open_find();
+                        return;
                     }
                     // Cmd+T → new window in the current session (PTY backend
                     // only; tmux owns its own windows). Cmd+1..9 switch to
