@@ -11,7 +11,12 @@ use std::time::Duration;
 const SHOW_AFTER: Duration = Duration::from_millis(400);
 /// 표식을 안 내는 셸(사용자 설정이 프롬프트를 통째로 덮은 경우)에서 영영 남지 않게.
 const GIVE_UP: Duration = Duration::from_secs(15);
-const SPINNER: [char; 4] = ['◐', '◓', '◑', '◒'];
+
+/// 빛이 글자를 한 번 훑고 가는 데 걸리는 초.
+const SWEEP: f32 = 1.5;
+/// 빛줄기의 폭과, 글자 밖에서 들어오고 나가는 여유(논리 px).
+const GLOW: f32 = 16.0;
+const RUN_UP: f32 = 40.0;
 
 fn loading_title(started: Instant, prompted: bool, title: Option<&str>, now: Instant) -> Option<String> {
     if prompted {
@@ -21,8 +26,33 @@ fn loading_title(started: Instant, prompted: bool, title: Option<&str>, now: Ins
     if waited < SHOW_AFTER || waited >= GIVE_UP {
         return None;
     }
-    let frame = SPINNER[(waited.as_millis() / 250) as usize % SPINNER.len()];
-    Some(format!("{frame} {} 준비 중", shell_name(title)))
+    Some(format!("{} 준비 중", shell_name(title)))
+}
+
+/// 글자의 가운데가 `at` 일 때 지금 받는 빛, 0..1.
+fn glow(at: f32, width: f32, secs: f32) -> f32 {
+    let light = -RUN_UP + (secs / SWEEP).fract() * (width + 2.0 * RUN_UP);
+    (-((at - light) / GLOW).powi(2)).exp()
+}
+
+/// 기다리는 글 — 흐린 글자 위로 빛이 왼쪽에서 오른쪽으로 지나간다. 글자 끝 x 를 돌려준다.
+pub(crate) fn draw_waiting_text(g: &mut gpu::GpuRenderer, x: f32, y: f32, text: &str, opts: gpu::DrawOpts) -> f32 {
+    if crate::motion::reduced() {
+        return g.draw_text(x, y, text, opts);
+    }
+    crate::sprites::chrome_changes_in(crate::sprites::CHROME_BEAT_MS);
+    let dim = theme::with_alpha(theme::lerp(theme::header_bg(), opts.color, 0.45), opts.color[3]);
+    let width = g.measure_chrome_text(text, opts.font_size, opts.bold);
+    let secs = crate::sprites::anim_phase_secs();
+    let mut left = 0.0;
+    for (at, c) in text.char_indices() {
+        let right = g.measure_chrome_text(&text[..at + c.len_utf8()], opts.font_size, opts.bold);
+        let mut color = theme::lerp(dim, opts.color, glow((left + right) / 2.0, width, secs));
+        color[3] = opts.color[3];
+        g.draw_text(x + left, y, c.encode_utf8(&mut [0; 4]), gpu::DrawOpts { color, ..opts });
+        left = right;
+    }
+    x + width
 }
 
 /// 콘솔이 붙인 제목(`C:\Program Files\PowerShell\7\pwsh.exe`)이면 실행 파일 이름만.
@@ -63,12 +93,22 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_light_crosses_the_words_once_a_sweep_and_rests_outside_them() {
+        let width = 70.0;
+        assert!((0..8).all(|i| glow(i as f32 * 10.0, width, 0.0) < 0.01), "들어오기 전에는 모두 흐리다");
+        let brightest = |secs: f32| (0..=70).max_by(|a, b| glow(*a as f32, width, secs).total_cmp(&glow(*b as f32, width, secs))).unwrap();
+        assert!(brightest(0.6) < brightest(0.75) && brightest(0.75) < brightest(0.9), "왼쪽에서 오른쪽으로");
+        assert!((glow(35.0, width, 0.75) - 1.0).abs() < 0.01, "가운데를 지날 때 가장 밝다");
+        assert!((glow(20.0, width, 0.3) - glow(20.0, width, 0.3 + SWEEP)).abs() < 1e-3);
+    }
+
+    #[test]
     fn shows_only_between_a_moment_and_the_give_up_and_never_after_the_prompt() {
         let t0 = Instant::now();
         let pwsh = Some(r"C:\Program Files\PowerShell\7\pwsh.exe");
         assert_eq!(loading_title(t0, false, pwsh, t0 + Duration::from_millis(100)), None, "fast shells never flash");
         let shown = loading_title(t0, false, pwsh, t0 + Duration::from_secs(2)).unwrap();
-        assert!(shown.ends_with("pwsh 준비 중"), "{shown}");
+        assert_eq!(shown, "pwsh 준비 중");
         assert_eq!(loading_title(t0, true, pwsh, t0 + Duration::from_secs(2)), None, "prompt is up");
         assert_eq!(loading_title(t0, false, pwsh, t0 + Duration::from_secs(15)), None, "gives up");
     }

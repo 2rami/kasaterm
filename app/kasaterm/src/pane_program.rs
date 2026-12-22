@@ -68,6 +68,7 @@ impl App {
                             harness: self.tab_harness(pid),
                             tab: pid.to_string(),
                             busy: self.pane_is_busy(pid),
+                            loading: self.tab_loading_title(tab, outer).is_some(),
                         }
                     }
                 }
@@ -118,6 +119,8 @@ pub(crate) struct TabMark {
     pub tab: String,
     /// 이 탭이 일하는 중 — 상태 판정은 뒤 탭도 PTY 번호로 따로 한다(`refresh_pane_activity`).
     pub busy: bool,
+    /// 셸이 아직 첫 프롬프트를 못 냈다 — 이름 자리의 「준비 중」 위로 빛이 지나간다.
+    pub loading: bool,
 }
 
 /// 거울 칸의 프로세스는 원본 기기에 있다 — 원본이 `/term/panes` 에 실은 낱말을 쓴다.

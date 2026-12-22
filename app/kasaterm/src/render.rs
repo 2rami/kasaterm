@@ -3017,17 +3017,12 @@ impl App {
                         theme::text_dim(),
                     );
                     let tx = start + pad + gl + 7.0;
-                    g.draw_text(
-                        tx,
-                        ty,
-                        &title_text,
-                        gpu::DrawOpts {
-                            font_size: chrome_font,
-                            color: title_color,
-                            bold: true,
-                            italic: false,
-                        },
-                    );
+                    let ink = gpu::DrawOpts { font_size: chrome_font, color: title_color, bold: true, italic: false };
+                    if titlebar_loading.as_deref() == Some(title_text.as_str()) {
+                        crate::shell_loading::draw_waiting_text(g, tx, ty, &title_text, ink);
+                    } else {
+                        g.draw_text(tx, ty, &title_text, ink);
+                    }
                     if title_is_bg {
                         g.draw_text(
                             tx + tw,
@@ -6878,17 +6873,12 @@ pub(crate) fn draw_pane_tabs(g: &mut gpu::GpuRenderer, c: &TabStrip) -> TabStrip
             let busy = mark.is_some_and(|m| m.busy) || (c.busy && active);
             draw_tab_mark(g, mark, icon, tx_draw, c.y + PANE_HEADER_HEIGHT / 2.0, c.icon_size, busy, col);
         }
-        let cx = g.draw_text(
-            tx_draw + glyph_w,
-            text_y,
-            &label,
-            gpu::DrawOpts {
-                font_size: c.chrome_font,
-                color: t_fg,
-                bold: active,
-                italic: false,
-            },
-        );
+        let ink = gpu::DrawOpts { font_size: c.chrome_font, color: t_fg, bold: active, italic: false };
+        let cx = if mark.is_some_and(|m| m.loading) && !c.tabs.is_empty() {
+            crate::shell_loading::draw_waiting_text(g, tx_draw + glyph_w, text_y, &label, ink)
+        } else {
+            g.draw_text(tx_draw + glyph_w, text_y, &label, ink)
+        };
         // Pop-out icon (external-link): file tabs only, shown on the
         // active or hovered tab. Sits left of the ×; clicking it
         // moves the tab's editor into its own OS window.
