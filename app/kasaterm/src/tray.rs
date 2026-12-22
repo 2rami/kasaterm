@@ -3,9 +3,10 @@
 //! 맥은 숨기기가 ⌘H 와 같아(앱 숨김) Dock 아이콘·⌘Tab 으로도 돌아온다. ⌘Q 는 그대로 끈다. 맥 메뉴에는 바탕화면 펫을
 //! 다루는 카사펫 칸도 있다(`pet.rs`).
 //!
-//! 아이콘은 카사런처가 돌아도 따로 선다 — 백그라운드에서 셸이 돌고 있음을 알리는 자리다. 런처의 우산과 헷갈리지 않게
-//! 터미널 창 그림을 쓴다. 런처 메뉴의 「카사텀 종료」도 트레이 「종료」와 같은 길로 끈다: 맥은 분산 알림 [`QUIT_NOTE`],
-//! Windows 는 등록 메시지 `kasaterm.quit`(`session_end` 의 숨은 창이 받는다).
+//! 카사런처가 돌면 아이콘을 내리고 런처의 우산 하나에 맡긴다 — 런처 판의 카사텀 줄이 백그라운드에서 도는 셸 수를
+//! 보이고(`pty_holder` 에 직접 묻는다, 앱이 꺼져 있어도) 열기·설정·종료를 든다. 런처가 꺼지면 아이콘이 돌아온다.
+//! 런처의 「카사텀 끝내기」는 트레이 「종료」와 같은 길로 끈다: 맥은 분산 알림 [`QUIT_NOTE`], Windows 는 등록 메시지
+//! `kasaterm.quit`(`session_end` 의 숨은 창이 받는다).
 
 #[cfg(target_os = "macos")]
 mod pet;
@@ -21,7 +22,7 @@ use crate::{App, UserEvent};
 #[cfg(target_os = "macos")]
 const QUIT_NOTE: &str = "com.kasa.kasaterm.quit";
 
-/// 셸 수를 다시 읽는 사이 — 메뉴가 열릴 때를 알 길이 없어 이만큼마다 맞춰 둔다.
+/// 런처가 떴는지와 셸 수를 다시 보는 사이 — 메뉴가 열릴 때를 알 길이 없어 이만큼마다 맞춰 둔다.
 const STATUS_EVERY: Duration = Duration::from_secs(2);
 
 pub(crate) struct Tray {
@@ -34,7 +35,9 @@ pub(crate) struct Tray {
     pub quit: MenuItem,
     #[cfg(target_os = "macos")]
     pub pet: Option<pet::PetMenu>,
+    launcher_present: bool,
     icon_visible: bool,
+    icon_enabled: bool,
     next_look: Instant,
     #[cfg(target_os = "macos")]
     _quit_watch: Option<objc2::rc::Retained<objc2::runtime::ProtocolObject<dyn objc2::runtime::NSObjectProtocol>>>,
@@ -83,7 +86,7 @@ pub(crate) fn create(proxy: &winit::event_loop::EventLoopProxy<UserEvent>) -> Op
             let _ = clicks.send_event(UserEvent::ShowMainWindow);
         }
     }));
-    Some(Tray {
+    let mut tray = Tray {
         icon: tray,
         status,
         shells,
@@ -93,11 +96,16 @@ pub(crate) fn create(proxy: &winit::event_loop::EventLoopProxy<UserEvent>) -> Op
         quit,
         #[cfg(target_os = "macos")]
         pet,
+        launcher_present: false,
         icon_visible: true,
+        icon_enabled: true,
         next_look: Instant::now(),
         #[cfg(target_os = "macos")]
         _quit_watch: quit_watch,
-    })
+    };
+    // 런처가 이미 돌면 아이콘이 한 번 섰다 사라지지 않게 바로 본다.
+    tray.refresh_status();
+    Some(tray)
 }
 
 /// 앱을 꺼도 도는 셸이 있으면 그 수까지, 없으면 앱이 떠 있음만 말한다.
@@ -109,12 +117,17 @@ fn status_line(shells: usize) -> String {
 }
 
 impl Tray {
-    /// 셸 수가 바뀌었으면 메뉴 첫 줄과 아이콘 설명을 고친다. 때가 안 됐으면 아무것도 안 한다.
+    /// 카사런처가 돌면 아이콘을 내리고, 꺼지면 다시 세운다. 셸 수가 바뀌었으면 메뉴 첫 줄과 아이콘 설명을 고친다.
+    /// 때가 안 됐으면 아무것도 안 한다.
     pub(crate) fn refresh_status(&mut self) {
         if Instant::now() < self.next_look {
             return;
         }
         self.next_look = Instant::now() + STATUS_EVERY;
+        self.launcher_present = launcher_running();
+        if let Err(error) = self.sync_icon_visibility() {
+            eprintln!("[tray] 아이콘 표시를 바꾸지 못했다: {error}");
+        }
         let shells = crate::pty_holder::attached_count();
         if shells == self.shells {
             return;
@@ -129,14 +142,45 @@ impl Tray {
 
     #[cfg(target_os = "macos")]
     pub(crate) fn set_icon_enabled(&mut self, enabled: bool) -> bool {
-        if enabled != self.icon_visible {
-            if self.icon.set_visible(enabled).is_err() {
-                return false;
-            }
-            self.icon_visible = enabled;
+        let before = self.icon_enabled;
+        self.icon_enabled = enabled;
+        if self.sync_icon_visibility().is_err() {
+            self.icon_enabled = before;
+            return false;
         }
         true
     }
+
+    fn sync_icon_visibility(&mut self) -> Result<(), tray_icon::Error> {
+        let visible = self.icon_enabled && !self.launcher_present;
+        if visible != self.icon_visible {
+            self.icon.set_visible(visible)?;
+            self.icon_visible = visible;
+        }
+        Ok(())
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn launcher_running() -> bool {
+    use objc2_app_kit::NSRunningApplication;
+    use objc2_foundation::NSString;
+    NSRunningApplication::runningApplicationsWithBundleIdentifier(&NSString::from_str("com.kasa.launcher"))
+        .iter()
+        .any(|app| !app.isTerminated())
+}
+
+/// 런처 판 창이 곧 런처다 — 알림 영역 아이콘의 주인 창이라 런처가 도는 동안 늘 있다.
+#[cfg(windows)]
+fn launcher_running() -> bool {
+    use windows::core::{w, PCWSTR};
+    use windows::Win32::UI::WindowsAndMessaging::FindWindowW;
+    unsafe { FindWindowW(w!("KasaLauncherPanel"), PCWSTR::null()) }.is_ok_and(|hwnd| !hwnd.is_invalid())
+}
+
+#[cfg(not(any(target_os = "macos", windows)))]
+fn launcher_running() -> bool {
+    false
 }
 
 /// 런처의 「카사텀 종료」를 듣는다. 보낸 쪽 스레드에서 불려도 되게 이벤트만 넘긴다.

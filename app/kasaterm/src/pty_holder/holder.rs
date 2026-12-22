@@ -851,6 +851,7 @@ fn handle(method: &str, params: &serde_json::Value, hello: &serde_json::Value) -
                 "resume_token": session.resume_token(),
             }))
         }
+        // 카사런처도 이 목록을 묻는다(`alive` 수) — `docs/design.md` 「창 닫기와 트레이」.
         "list" => {
             #[allow(unused_mut)]
             let mut rows: Vec<serde_json::Value> = kasa_pty::kept_sessions()
