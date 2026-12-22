@@ -139,17 +139,18 @@ pub(super) fn draw_hidden(g: &mut gpu::GpuRenderer, hits: &mut Vec<(Action, Rect
 #[allow(clippy::too_many_arguments)]
 pub(super) fn draw_hidden_list(g: &mut gpu::GpuRenderer, hits: &mut Vec<(Action, Rect)>, title: &str, open: bool,
     toggle: Action, entries: &[HiddenEntry], cursor: (f32, f32), width: f32, y: f32, view: Rect) {
-    let head = (8.0, y, (width - 16.0).max(0.0), HIDDEN_ROW);
-    g.queue_icon("folder", 14.0, y + 9.0, 14.0, theme::text_mute());
-    text(g, title, 36.0, y + 9.0, width - 66.0, 11.0, theme::text_dim(), false);
-    g.queue_icon(if open { "chevron-down" } else { "chevron-right" }, width - 26.0, y + 10.0, 12.0, theme::text_mute());
+    let left = view.0;
+    let head = (left + 8.0, y, (width - 16.0).max(0.0), HIDDEN_ROW);
+    g.queue_icon("folder", left + 14.0, y + 9.0, 14.0, theme::text_mute());
+    text(g, title, left + 36.0, y + 9.0, width - 66.0, 11.0, theme::text_dim(), false);
+    g.queue_icon(if open { "chevron-down" } else { "chevron-right" }, left + width - 26.0, y + 10.0, 12.0, theme::text_mute());
     if let Some(rect) = clipped(head, view) {
         g.hover_pointer |= hit(cursor, rect);
         hits.push((toggle, rect));
     }
     if !open { return; }
     for (n, entry) in entries.iter().enumerate() {
-        let rect = (16.0, y + HIDDEN_ROW * (n + 1) as f32, (width - 32.0).max(0.0), HIDDEN_ROW);
+        let rect = (left + 16.0, y + HIDDEN_ROW * (n + 1) as f32, (width - 32.0).max(0.0), HIDDEN_ROW);
         let Some(visible) = clipped(rect, view) else { continue };
         if hit(cursor, visible) { g.rect(rect.0, rect.1, rect.2, rect.3, theme::surface_hover()); }
         g.hover_pointer |= hit(cursor, visible);

@@ -5892,14 +5892,31 @@ pub fn sync_claude_theme(light: bool) {
     }
 }
 
-/// Where window tabs live: "side" (Warp-style vertical sidebar list, the
-/// default) or "top" (Windows Terminal-style horizontal tabs in the title
-/// strip). Only an explicit "top" opts into the title-strip tabs; anything
-/// else — including a missing key — falls back to the side strip.
-pub fn read_tab_position() -> String {
-    match read_settings().get("tab_position").and_then(|x| x.as_str()) {
-        Some("top") => "top".to_string(),
-        _ => "side".to_string(),
+/// Where window tabs live: "side" (vertical sidebar on the left, the default),
+/// "right" (the same sidebar on the right) or "top" (horizontal tabs in the
+/// title strip). Anything else — including a missing key — is the left sidebar.
+pub fn read_tab_position() -> &'static str {
+    tab_position(&read_settings())
+}
+
+fn tab_position(settings: &serde_json::Value) -> &'static str {
+    match settings.get("tab_position").and_then(|x| x.as_str()) {
+        Some("top") => "top",
+        Some("right") => "right",
+        _ => "side",
+    }
+}
+
+#[cfg(test)]
+mod tab_position_tests {
+    #[test]
+    fn unknown_and_missing_values_fall_back_to_the_left_sidebar() {
+        let read = |v: serde_json::Value| super::tab_position(&v);
+        assert_eq!(read(serde_json::json!({"tab_position": "right"})), "right");
+        assert_eq!(read(serde_json::json!({"tab_position": "top"})), "top");
+        assert_eq!(read(serde_json::json!({"tab_position": "side"})), "side");
+        assert_eq!(read(serde_json::json!({"tab_position": "bottom"})), "side");
+        assert_eq!(read(serde_json::json!({})), "side");
     }
 }
 

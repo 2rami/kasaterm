@@ -883,11 +883,15 @@ impl App {
         let sb_paint_w = self.sidebar_paint_w(tab_strip_w);
         // 메뉴·툴팁은 칼럼 밖으로 나간다 — 미끄러지는 동안에만 칼럼 폭으로 가둔다.
         let sb_sliding = sb_paint_w < tab_strip_w;
+        let sidebar_on_right = self.sidebar_on_right();
+        let tab_strip_x = self.tab_strip_x();
+        // 오른쪽 사이드바는 창 끝에서 밀려 들어온다 — 칠하는 띠의 왼쪽 끝이 움직인다.
+        let sb_paint_x = if sidebar_on_right { tab_strip_x + tab_strip_w - sb_paint_w } else { 0.0 };
         let tree_col_x = self.file_tree_col_x();
         let tree_col_w = self.file_tree_col_w();
         let git_col_w = self.git_col_w();
         let side_column_covers_workspace = self.side_column_covers_workspace();
-        let git_col_x = (win_px.0 / scale - git_col_w).max(0.0);
+        let git_col_x = self.git_col_x();
         let git_col_bg = theme::side_panel_bg();
         let tree_col_bg = theme::panel_bg();
         // 폴러가 내용을 바꿨을 때만 사본을 뜬다 — 커밋 그래프 200개와 파일 목록을 장마다 복사·해제했다(2026-11-18 표본).
@@ -1624,7 +1628,7 @@ impl App {
         // 방 목록이 실제로 보이는 세로 구간 `(top, height)`. 그리기의 시저와 아래
         // 히트렉트 자르기가 **같은 값**을 봐야 한다 — 갈리면 화면엔 없는 방이 눌린다.
         let sb_view = (self.sidebar_content_top(), self.sidebar_avail_h(sb_win_h));
-        self.refresh_local_room_grips(&sb_tabs, (0.0, sb_view.0, tab_strip_w, sb_view.1));
+        self.refresh_local_room_grips(&sb_tabs, (tab_strip_x, sb_view.0, tab_strip_w, sb_view.1));
         // 기기 절까지 합친 높이 — 절 배치는 그 안에서 스스로 나눈다.
         let sb_full_h = self.sidebar_full_avail_h(sb_win_h);
         // 카드마다 줄이 보이는 정도와 높이가 가라앉는 중인지 — 그리기와 클릭이 같은 카드를 본다.
@@ -2305,8 +2309,12 @@ impl App {
             }
             if g.window_material() {
                 // Side columns tint the material on their own; layering this under them would double the tint.
-                let right = if git_col_w > 0.0 { git_col_x } else { win_px.0 / scale };
-                g.rect(sb_paint_w, 0.0, (right - sb_paint_w).max(0.0), win_px.1 / scale,
+                let (left, right) = if sidebar_on_right {
+                    (git_col_w, if sb_paint_w > 0.0 { sb_paint_x } else { win_px.0 / scale })
+                } else {
+                    (sb_paint_w, if git_col_w > 0.0 { git_col_x } else { win_px.0 / scale })
+                };
+                g.rect(left, 0.0, (right - left).max(0.0), win_px.1 / scale,
                     crate::window_glass::over_material(theme::titlebar_bg()));
             } else {
                 g.backdrop_rect(0.0, 0.0, win_px.0 / scale, win_px.1 / scale, theme::titlebar_bg());
@@ -2547,17 +2555,19 @@ impl App {
                 g.rect(0.0, 0.0, win_px.0 / scale, title_h(), theme::titlebar_bg());
             }
             if sb_paint_w > 0.0 {
-                g.rect(0.0, 0.0, sb_paint_w, sb_win_h, tint(theme::panel_bg()));
-                g.rect(sb_paint_w - 1.0, 0.0, 1.0, sb_win_h, theme::border());
+                g.rect(sb_paint_x, 0.0, sb_paint_w, sb_win_h, tint(theme::panel_bg()));
+                let seam = if sidebar_on_right { sb_paint_x } else { sb_paint_w - 1.0 };
+                g.rect(seam, 0.0, 1.0, sb_win_h, theme::border());
             }
             if git_col_w > 0.0 {
                 g.rect(git_col_x, 0.0, git_col_w, sb_win_h, tint(git_col_bg));
-                g.rect(git_col_x, 0.0, 1.0, sb_win_h, theme::border());
+                let seam = if sidebar_on_right { git_col_x + git_col_w - 1.0 } else { git_col_x };
+                g.rect(seam, 0.0, 1.0, sb_win_h, theme::border());
             }
-            if sb_sliding { g.push_clip(0.0, 0.0, sb_paint_w, sb_win_h); }
+            if sb_sliding { g.push_clip(sb_paint_x, 0.0, sb_paint_w, sb_win_h); }
             let new_room_key = self.tmux.is_none();
             crate::sidebar_navigation::draw(g, &mut self.info, sb_cursor, tab_strip_w,
-                (0.0, sb_view.0, tab_strip_w, sb_full_h), new_room_key);
+                (tab_strip_x, sb_view.0, tab_strip_w, sb_full_h), new_room_key);
             if sb_sliding { g.pop_clip(); }
             if let Some(rect) = settings_title {
                 crate::native_controls::toolbar_button(g, rect, sb_cursor, "settings-2", settings_window_open);
@@ -2565,7 +2575,7 @@ impl App {
             }
 
             if let Some(rect) = git_col_toggle {
-                crate::native_controls::toolbar_button(g, rect, sb_cursor, "panel-right", git_col_w > 0.0);
+                crate::native_controls::toolbar_button(g, rect, sb_cursor, if sidebar_on_right { "panel-left" } else { "panel-right" }, git_col_w > 0.0);
                 g.icon_tip(rect, Tip::name(if git_col_w > 0.0 { "정보 칼럼 닫기" } else { "정보 칼럼 열기" }));
             }
             // Windows frameless window controls (min / max / close) at the
@@ -3206,12 +3216,12 @@ impl App {
             // Window-tab sidebar, Warp-style. Painted first so per-pane
             // headers / rings layer on top at the seam.
             if tab_strip_w > 0.0 {
-                if sb_sliding { g.push_clip(0.0, 0.0, sb_paint_w, sb_win_h); }
+                if sb_sliding { g.push_clip(sb_paint_x, 0.0, sb_paint_w, sb_win_h); }
                 // 이 기기 묶음을 접고 펴는 동안 방들은 묶음 경계에 갇혀 흐려진다.
                 let sb_local_fold = crate::sidebar_navigation::local_fold(&self.info.navigation, tab_strip_w);
                 if let Some(((x, y, w, h), _)) = sb_local_fold { g.push_clip(x, y, w, h); }
                 let fold_mark = g.chrome_mark();
-                let strip = sidebar::Strip { w: tab_strip_w, view: sb_view, cursor: sb_cursor };
+                let strip = sidebar::Strip { x: tab_strip_x, w: tab_strip_w, view: sb_view, cursor: sb_cursor };
                 sidebar::paint_rooms(
                     g,
                     &strip,
@@ -3301,7 +3311,7 @@ impl App {
             }
             // 다른 기기 방 카드의 우클릭 메뉴 — 본기기 방 메뉴와 같은 자리(칼럼의 맨 끝).
             crate::layer::with(g, crate::layer::Layer::Popup, |g| {
-                crate::sidebar_navigation::draw_menu(g, &mut self.info, sb_cursor, tab_strip_w, sb_win_h - status_h,
+                crate::sidebar_navigation::draw_menu(g, &mut self.info, sb_cursor, (tab_strip_x, tab_strip_w), sb_win_h - status_h,
                     crate::sidebar_pulse::menu_label(self.pulse.hidden))
             });
             // ── File-tree column ── independent of the tab strip, parked just
@@ -3329,6 +3339,7 @@ impl App {
                     &file_tree_column::Frame {
                         x: tree_col_x,
                         w: tree_col_w,
+                        seam_left: sidebar_on_right,
                         bg: tree_col_bg,
                         viewport: (win_px.0 / scale, sb_win_h),
                         status_h,
@@ -3358,10 +3369,13 @@ impl App {
                     .fold(0.0_f32, f32::max);
                 let bw = pad * 2.0 + dot + 5.0 + name_w + 8.0 + label_w;
                 let bh = pad * 2.0 + line * peeks.len() as f32;
-                // 사이드바가 왼쪽이라 칸 오른쪽이 기본 자리지만, 창이 좁으면 팝업이
+                // 사이드바가 왼쪽이면 칸 오른쪽이 기본 자리지만, 창이 좁으면 팝업이
                 // 화면 밖으로 나간다. 그땐 칸 왼쪽으로 접고, 아래로 넘치면 끌어올린다.
+                // 오른쪽 사이드바에서는 사이드바 왼편에 편다.
                 let (vw, vh) = (win_px.0 / scale, win_px.1 / scale);
-                let bx = if tx + bw + 4.0 > vw {
+                let bx = if sidebar_on_right {
+                    (tab_strip_x - bw - 4.0).max(4.0)
+                } else if tx + bw + 4.0 > vw {
                     (tx - bw - 12.0).max(4.0)
                 } else {
                     tx
@@ -3493,7 +3507,7 @@ impl App {
                 // 띠에 앉는 배치는 띠 오른쪽 끝의 정보 칼럼 단추를 초점 칸 머리 단추 무리 끝으로 옮겼다.
                 let info_button = crate::rex_band() && h.is_active && !self.lite;
                 if info_button {
-                    action_set.push(("panel-right", None, Some(ActionKind::InfoColumn)));
+                    action_set.push((if sidebar_on_right { "panel-left" } else { "panel-right" }, None, Some(ActionKind::InfoColumn)));
                 }
                 // 칩 자리는 실제로 그릴 단추 무리의 폭에서 잰다. 단추 수를 넷으로 어림하던 때는
                 // 셋뿐인 터미널 칸에서 기기 칩이 「새 창」 단추에 걸쳤다(2026-12-16).
@@ -4151,7 +4165,7 @@ impl App {
             // 먼저 그리면 그 머리 바탕이 단추를 덮는다.
             crate::sidebar_pulse::draw_view_switch(g, &mut self.pulse, sb_cursor, view_switch, self.sidebar_list_body);
             if !self.lite && !self.tabs_on_top {
-                crate::native_controls::toolbar_button(g, sidebar_toggle, sb_cursor, "panel-left", tab_strip_w > 0.0);
+                crate::native_controls::toolbar_button(g, sidebar_toggle, sb_cursor, if sidebar_on_right { "panel-right" } else { "panel-left" }, tab_strip_w > 0.0);
                 g.icon_tip(sidebar_toggle, Tip::name(if tab_strip_w > 0.0 { "사이드바 접기" } else { "사이드바 열기" }));
             }
             if !self.lite {
@@ -4551,7 +4565,9 @@ impl App {
             });
             if self.info.machine_menu.is_some() {
                 crate::layer::with(g, crate::layer::Layer::Popup, |g| {
-                    info::draw_machine_menu(g, sb_cursor, &mut self.info, 0.0, tab_strip_w.max(240.0), title_h(), sb_win_h - status_h)
+                    let w = tab_strip_w.max(240.0);
+                    let x = if sidebar_on_right { (win_px.0 / scale - w).max(0.0) } else { 0.0 };
+                    info::draw_machine_menu(g, sb_cursor, &mut self.info, x, w, title_h(), sb_win_h - status_h)
                 });
             }
             // 계정 드롭다운 — 앵커는 Info 탭 머리의 계정 행(`account_chip_rect`,
@@ -4911,7 +4927,7 @@ impl App {
                         .filter(|((x, y, w, h), _)| sb_cursor.0 >= *x && sb_cursor.0 < x + w && sb_cursor.1 >= *y && sb_cursor.1 < y + h)
                         .map(|((x, y, _, _), card)| (x, y, card.tip.clone()));
                     let tip = disk_tip.or(tray_tip).or(sb_tips.0).or(info_tip).or_else(|| {
-                        (!self.tabs_on_top && tab_strip_w > 0.0 && sb_cursor.0 < tab_strip_w)
+                        (!self.tabs_on_top && tab_strip_w > 0.0 && sb_cursor.0 >= tab_strip_x && sb_cursor.0 < tab_strip_x + tab_strip_w)
                             .then(|| crate::sidebar_navigation::hover_history(&self.info, sb_cursor))
                             .flatten()
                             .map(|text| (sb_cursor.0, sb_cursor.1, text))

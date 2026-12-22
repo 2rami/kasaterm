@@ -95,6 +95,11 @@ impl App {
         let left = area.x;
         let right = area.x + area.w;
         let slid_left = left - self.tab_strip_w() * (1.0 - self.sidebar_open_k());
+        // 오른쪽 사이드바는 칸 묶음의 오른쪽 끝을 따라간다 — 좌우를 뒤집어 같은 식으로 늘린다.
+        if self.sidebar_on_right() {
+            let (x, w) = motion::stretch_x(left + right - card.x - card.w, card.w, left, right, slid_left);
+            return PaneRect { x: left + right - x - w, w, ..card };
+        }
         let (x, w) = motion::stretch_x(card.x, card.w, left, right, slid_left);
         PaneRect { x, w, ..card }
     }

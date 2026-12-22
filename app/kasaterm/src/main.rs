@@ -6302,6 +6302,8 @@ struct App {
     /// and `tab_strip_w()` pins the side strip to 0, so render + click routing
     /// follow automatically. Persisted as settings.json `tab_position`.
     tabs_on_top: bool,
+    /// `tab_position` 이 "right" — 자리 계산은 `sidebar_on_right()` 로만 읽는다.
+    sidebar_right: bool,
     pane_options: pane_options::PaneOptions,
     pressed_pointer_buttons: HashSet<MouseButton>,
     /// 사이드바 방 카드 본문의 **기본** 보기 — 참이면 배치도 대신 학생 줄 목록.
@@ -6771,6 +6773,7 @@ impl App {
             // 기본은 side(사이드바 탭) — read_tab_position 이 "top" 만 top 으로,
             // 그 외/키없음은 side 로 폴백한다.
             tabs_on_top: socket::read_tab_position() == "top",
+            sidebar_right: socket::read_tab_position() == "right",
             pane_options: pane_options::PaneOptions::load(&pane_settings),
             pressed_pointer_buttons: HashSet::new(),
             sidebar_list_body: socket::read_settings()

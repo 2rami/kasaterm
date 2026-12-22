@@ -240,7 +240,7 @@ const SETTINGS: &[(&str, &str, Arg, Option<&str>, Page, &str)] = &[
     ("cursor.shape", "cursor-shape", Arg::Id, Some("cursor_shape"), Page::Appearance, "커서 모양"),
     ("cursor.thickness", "cursor-thickness", Arg::Id, Some("cursor_thickness"), Page::Appearance, "커서 두께"),
     ("mouse.cursor", "mouse-cursor", Arg::Id, Some("mouse_cursor"), Page::Appearance, "마우스 포인터"),
-    ("tabs.position", "tab-position", Arg::Id, Some("tab_position"), Page::Appearance, "탭 위치"),
+    ("tabs.position", "tab-position", Arg::Id, Some("tab_position"), Page::Appearance, "사이드바 위치"),
     ("pane.header", "pane-header", Arg::Id, Some("pane_header"), Page::Appearance, "칸 머리"),
     ("cwd", "cwd-mode", Arg::Id, Some("default_cwd"), Page::General, "시작 폴더"),
     ("shell", "shell-preset", Arg::Id, Some("default_shell"), Page::General, "셸"),

@@ -4062,8 +4062,7 @@ impl ApplicationHandler<UserEvent> for App {
                 // 오므로, 조용한 화면에서만 어긋나 원인이 더 안 보였다.
                 {
                     let (cx, cy) = self.cursor_px;
-                    let w = self.tab_strip_w();
-                    if w > 0.0 && cy > title_h() && cx < w {
+                    if cy > title_h() && self.over_tab_strip(cx) {
                         self.chrome_dirty = true;
                         window.request_redraw();
                     }
@@ -4073,8 +4072,7 @@ impl ApplicationHandler<UserEvent> for App {
                 // on the way out). The render reads cursor_px live.
                 if self.file_tree.visible {
                     let (cx, cy) = self.cursor_px;
-                    let tx = self.file_tree_col_x();
-                    if cy > title_h() && cx >= tx && cx < tx + self.file_tree_col_w() {
+                    if cy > title_h() && self.over_file_tree(cx) {
                         self.chrome_dirty = true;
                         window.request_redraw();
                     }
@@ -4085,14 +4083,14 @@ impl ApplicationHandler<UserEvent> for App {
                 // nothing elsewhere.
                 if self.git.col_visible {
                     let (cx, cy) = self.cursor_px;
-                    if cy > title_h() && cx >= self.git_col_x() {
+                    if cy > title_h() && self.over_side_column(cx) {
                         self.chrome_dirty = true;
                         window.request_redraw();
                     }
                 }
                 // Sidebar resize drag in progress: update width and reflow.
                 if let Some((start_x, start_w)) = self.sidebar_resize {
-                    let new_w = (start_w + (self.cursor_px.0 - start_x)).clamp(140.0, 520.0);
+                    let new_w = (start_w + self.sidebar_widens_by(self.cursor_px.0 - start_x)).clamp(140.0, 520.0);
                     if (new_w - self.sidebar_w_logical).abs() > 0.5 {
                         self.sidebar_w_logical = new_w;
                         let (cols, rows) = self.window_cells();
@@ -4105,7 +4103,7 @@ impl ApplicationHandler<UserEvent> for App {
                 }
                 // File-tree column resize drag in progress.
                 if let Some((start_x, start_w)) = self.file_tree.resize {
-                    let new_w = (start_w + (self.cursor_px.0 - start_x))
+                    let new_w = (start_w + self.sidebar_widens_by(self.cursor_px.0 - start_x))
                         .clamp(FILE_TREE_W_MIN, FILE_TREE_W_MAX);
                     if (new_w - self.file_tree.w_logical).abs() > 0.5 {
                         self.file_tree.w_logical = new_w;
@@ -4117,11 +4115,10 @@ impl ApplicationHandler<UserEvent> for App {
                     }
                     return;
                 }
-                // Right column resize drag in progress. Its grip is the LEFT edge
-                // (flush-right column), so dragging left widens it — hence the
-                // negated delta versus the left-hand columns.
+                // Info column resize drag in progress. It sits opposite the sidebar,
+                // so the same drag widens one and narrows the other.
                 if let Some((start_x, start_w)) = self.git.col_resize {
-                    let new_w = (start_w - (self.cursor_px.0 - start_x))
+                    let new_w = (start_w - self.sidebar_widens_by(self.cursor_px.0 - start_x))
                         .clamp(GIT_COL_W_MIN, GIT_COL_W_MAX);
                     if (new_w - self.git.col_w_logical).abs() > 0.5 {
                         self.git.col_w_logical = new_w;
@@ -4454,18 +4451,19 @@ impl ApplicationHandler<UserEvent> for App {
                     // 커서도 보이면 안 된다.
                     let bar_top = window.inner_size().height as f32 / self.effective_scale()
                         - self.status_h();
+                    let (sidebar_seam, tree_seam, side_seam) = self.column_seams();
                     let on_sidebar_edge = self.sidebar_visible
                         && cy > title_h()
                         && cy < bar_top
-                        && (cx - self.tab_strip_w()).abs() <= 3.0;
+                        && (cx - sidebar_seam).abs() <= 3.0;
                     let on_tree_edge = self.file_tree.visible
                         && cy > title_h()
                         && cy < bar_top
-                        && (cx - (self.file_tree_col_x() + self.file_tree_col_w())).abs() <= 3.0;
+                        && (cx - tree_seam).abs() <= 3.0;
                     let on_git_edge = self.git.col_visible
                         && cy > title_h()
                         && cy < bar_top
-                        && (cx - self.git_col_x()).abs() <= 3.0;
+                        && (cx - side_seam).abs() <= 3.0;
                     let icon = if self.on_info_split(cx, cy) || self.git.col_commits_resize.is_some()
                         || (!self.git.panel_menu_open() && self.git.col_commits_grip.as_ref().is_some_and(|r| info::hit((cx, cy), r))) {
                         CursorIcon::RowResize
@@ -4606,17 +4604,13 @@ impl ApplicationHandler<UserEvent> for App {
                 }
                 // 사이드바 pane 행 → 숨기기 메뉴. 이 띠는 좌클릭을 통째로 삼키므로
                 // (아래 `window_strip_click` 게이트) 우클릭도 여기서 끝낸다.
-                if self.sidebar_visible && !self.tabs_on_top && cx < self.tab_strip_w() {
+                if self.over_tab_strip(cx) {
                     if self.sidebar_navigation_right_click((cx, cy)) || self.sidebar_row_right_click(cx, cy) {
                         window.request_redraw();
                     }
                     return;
                 }
-                if self.file_tree.visible
-                    && cy > title_h()
-                    && cx >= self.file_tree_col_x()
-                    && cx < self.file_tree_col_x() + self.file_tree_col_w()
-                {
+                if cy > title_h() && self.over_file_tree(cx) {
                     let inside = |r: &(f32, f32, f32, f32)| {
                         cx >= r.0 && cx <= r.0 + r.2 && cy >= r.1 && cy <= r.1 + r.3
                     };
@@ -4639,7 +4633,7 @@ impl ApplicationHandler<UserEvent> for App {
                     }
                     return;
                 }
-                if self.git.col_visible && cy > title_h() && cx >= self.git_col_x() {
+                if cy > title_h() && self.over_side_column(cx) {
                     if self.info.focus_card_rect.as_ref().is_some_and(|r| info::hit((cx, cy), r))
                         && self.open_info_pane_menu((cx, cy)) {
                         window.request_redraw();
@@ -4684,7 +4678,7 @@ impl ApplicationHandler<UserEvent> for App {
                     self.confirm_or_close_tab(&id, idx);
                     return;
                 }
-                let in_strip = (self.sidebar_visible && cx < self.tab_strip_w())
+                let in_strip = self.over_tab_strip(cx)
                     || (self.tabs_on_top && cy < title_h());
                 if in_strip {
                     if let Some(idx) = self
@@ -4743,12 +4737,7 @@ impl ApplicationHandler<UserEvent> for App {
                             // Drop inside the file-tree column → move the entry
                             // into the folder under the cursor (or a file's
                             // parent, or the root if the drop missed a row).
-                            let tree_x = self.file_tree_col_x();
-                            let tree_w = self.file_tree_col_w();
-                            let in_tree = self.file_tree.visible
-                                && cy > title_h()
-                                && cx >= tree_x
-                                && cx < tree_x + tree_w;
+                            let in_tree = cy > title_h() && self.over_file_tree(cx);
                             if in_tree {
                                 let hit = self
                                     .file_tree
@@ -5207,7 +5196,7 @@ impl ApplicationHandler<UserEvent> for App {
                     // before the sidebar click path so dragging the edge
                     // resizes instead of clicking the last sidebar column.
                     if self.sidebar_visible && cy > title_h() && cy < bar_top {
-                        let edge = self.tab_strip_w();
+                        let edge = self.column_seams().0;
                         if cx >= edge - 3.0 && cx <= edge + 3.0 {
                             self.sidebar_resize = Some((cx, self.sidebar_w_logical));
                             return;
@@ -5217,7 +5206,7 @@ impl ApplicationHandler<UserEvent> for App {
                     // edge. Caught before the tree click path so dragging the
                     // seam resizes instead of selecting the last row.
                     if self.file_tree.visible && cy > title_h() && cy < bar_top {
-                        let edge = self.file_tree_col_x() + self.file_tree_col_w();
+                        let edge = self.column_seams().1;
                         if cx >= edge - 3.0 && cx <= edge + 3.0 {
                             self.file_tree.resize = Some((cx, self.file_tree.w_logical));
                             return;
@@ -5227,7 +5216,7 @@ impl ApplicationHandler<UserEvent> for App {
                     // flush-right, so dragging the seam left widens it). Caught
                     // before the column click path.
                     if self.git.col_visible && cy > title_h() && cy < bar_top {
-                        let edge = self.git_col_x();
+                        let edge = self.column_seams().2;
                         if cx >= edge - 3.0 && cx <= edge + 3.0 {
                             self.git.col_resize = Some((cx, self.git.col_w_logical));
                             return;
@@ -5266,7 +5255,7 @@ impl ApplicationHandler<UserEvent> for App {
                         window.request_redraw();
                         return;
                     }
-                    if self.sidebar_visible && cx < self.tab_strip_w() {
+                    if self.over_tab_strip(cx) {
                         if self.window_strip_click(cx, cy) {
                             return;
                         }
@@ -5290,10 +5279,7 @@ impl ApplicationHandler<UserEvent> for App {
                     // keystrokes meant for the clicked terminal pane keep
                     // landing in the filter box.
                     if self.file_tree.search_active {
-                        let in_col = self.file_tree.visible
-                            && cy > title_h()
-                            && cx >= self.file_tree_col_x()
-                            && cx < self.file_tree_col_x() + self.file_tree_col_w();
+                        let in_col = cy > title_h() && self.over_file_tree(cx);
                         if !in_col {
                             self.file_tree.search_active = false;
                             self.chrome_dirty = true;
@@ -5302,12 +5288,7 @@ impl ApplicationHandler<UserEvent> for App {
                     // File-tree column — its own band, right of the tab strip.
                     // Caught before the cell grid so a row click never falls
                     // through to the terminal underneath.
-                    if self.file_tree.visible
-                        && cy > title_h()
-                        && cy < bar_top
-                        && cx >= self.file_tree_col_x()
-                        && cx < self.file_tree_col_x() + self.file_tree_col_w()
-                    {
+                    if cy > title_h() && cy < bar_top && self.over_file_tree(cx) {
                         let inside = |r: &(f32, f32, f32, f32)| {
                             cx >= r.0 && cx <= r.0 + r.2 && cy >= r.1 && cy <= r.1 + r.3
                         };
@@ -5489,11 +5470,7 @@ impl ApplicationHandler<UserEvent> for App {
                     }
                     // Right column (Info). Caught before the cell
                     // grid so a click never falls through to the terminal.
-                    if self.git.col_visible
-                        && cy > title_h()
-                        && cy < bar_top
-                        && cx >= self.git_col_x()
-                    {
+                    if cy > title_h() && cy < bar_top && self.over_side_column(cx) {
                         let inside = |r: &(f32, f32, f32, f32)| {
                             cx >= r.0 && cx <= r.0 + r.2 && cy >= r.1 && cy <= r.1 + r.3
                         };

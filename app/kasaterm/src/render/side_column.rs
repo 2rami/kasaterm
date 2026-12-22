@@ -23,7 +23,9 @@ pub(super) fn paint(
     let top = title_h();
     let bottom = (f.viewport.1 - f.status_h).max(top);
     g.rect(f.x, top, f.w, bottom - top, f.bg);
-    g.rect(f.x, top, 1.0, bottom - top, theme::border());
+    // 실선은 칸 쪽 가장자리에 선다 — 칼럼이 창 왼쪽에 붙어 있으면 오른쪽 끝이다.
+    let seam = if f.x > 0.0 { f.x } else { f.x + f.w - 1.0 };
+    g.rect(seam, top, 1.0, bottom - top, theme::border());
     let body_top = info::draw_side_head(g, f.git.cursor, info, git, f.x, f.w, top);
     info::draw_info_col(g, info, git, &f.git, f.x, f.w, body_top, bottom);
     // 「—」 의 까닭·잘린 값의 전문 — 표를 다 그린 뒤 커서 아래 것 하나만.
@@ -35,7 +37,7 @@ pub(super) fn paint(
             return Some((r.0, r.1 + r.3, tip.clone()));
         }
         crate::layer::with(g, crate::layer::Layer::Tooltip, |g| {
-            crate::info_prompts::draw_card(g, f.x, (f.viewport.0, bottom))
+            crate::info_prompts::draw_card(g, (f.x, f.w), (f.viewport.0, bottom))
         });
     }
     None

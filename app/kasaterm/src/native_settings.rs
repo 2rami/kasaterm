@@ -1047,6 +1047,7 @@ pub(crate) struct Snapshot {
     pub(crate) wheel_gain: f32,
     pub(crate) status_h: f32,
     pub(crate) tabs_on_top: bool,
+    pub(crate) sidebar_right: bool,
     pub(crate) pane_options: crate::pane_options::PaneOptions,
     pub(crate) cursor_shape: cursor::CursorShape,
     pub(crate) cursor_thickness: f32,
@@ -1342,6 +1343,7 @@ impl App {
             wheel_gain: self.set_wheel_pixel_gain,
             status_h: self.set_status_h,
             tabs_on_top: self.tabs_on_top,
+            sidebar_right: self.sidebar_right,
             pane_options: self.pane_options,
             cursor_shape: self.cursor_shape,
             terminal_prefs: self.terminal_prefs,
@@ -3165,7 +3167,7 @@ fn category_matches(cat: SettingsCat, query: &str) -> bool {
             "키보드 옵션 메타 option alt meta keyboard 권한 클립보드 읽기 다른 앱 외부 링크 항상 열기 clipboard osc 52 external links trusted ssh 셸 shell",
         ),
         SettingsCat::WindowPanes => concat!(
-            "창과 칸 창 칸 탭 탭 아이콘 여백 밀도 칸 머리 테두리 초점 흐림 흐리기 분할 재배치 마우스 마지막 탭 방 닫힌 칸 되살리기 탭 위치 ",
+            "창과 칸 창 칸 탭 탭 아이콘 여백 밀도 칸 머리 테두리 초점 흐림 흐리기 분할 재배치 마우스 마지막 탭 방 닫힌 칸 되살리기 탭 위치 사이드바 왼쪽 오른쪽 좌우 ",
             "pane padding tabs focus autobalance undo window ",
             "창 투명도 투명 불투명 블러 흐림 배경 밝기 transparency opacity blur acrylic backdrop brightness glass",
         ),
@@ -3341,6 +3343,7 @@ pub(crate) fn paint(g: &mut gpu::GpuRenderer, snapshot: &Snapshot) -> PaintOutpu
             paint_terminal_page(g, snapshot, &mut hits, &mut caret_rect, content_x, &mut y, content_w);
         }
         SettingsCat::WindowPanes => {
+            paint_sidebar_place(g, snapshot, &mut hits, content_x, &mut y, content_w);
             if cfg!(any(target_os = "macos", windows)) {
                 paint_window_glass(g, snapshot, &mut hits, content_x, &mut y, content_w);
             }
@@ -3839,6 +3842,17 @@ fn paint_appearance(
     }
 }
 
+fn paint_sidebar_place(g: &mut gpu::GpuRenderer, s: &Snapshot, hits: &mut Vec<Hit>, x: f32, y: &mut f32, w: f32) {
+    section_title(g, x, *y, "사이드바", "");
+    *y += 54.0;
+    choice_row(g, s, hits, x, y, w, "사이드바 위치", &[
+        ("왼쪽", !s.tabs_on_top && !s.sidebar_right, SettingsAction::TabPosition("side")),
+        ("오른쪽", !s.tabs_on_top && s.sidebar_right, SettingsAction::TabPosition("right")),
+        ("위에 탭으로", s.tabs_on_top, SettingsAction::TabPosition("top")),
+    ]);
+    *y += 12.0;
+}
+
 fn paint_window_glass(
     g: &mut gpu::GpuRenderer, s: &Snapshot, hits: &mut Vec<Hit>, x: f32, y: &mut f32, w: f32,
 ) {
@@ -4150,10 +4164,6 @@ fn paint_window_panes(g: &mut gpu::GpuRenderer, s: &Snapshot, hits: &mut Vec<Hit
     *y += 12.0;
     section_title(g, x, *y, "탭", "");
     *y += 54.0;
-    choice_row(g, s, hits, x, y, w, "탭 위치", &[
-        ("위", s.tabs_on_top, SettingsAction::TabPosition("top")),
-        ("옆", !s.tabs_on_top, SettingsAction::TabPosition("side")),
-    ]);
     toggle_row(g, s, hits, x, y, w, "탭 아이콘에 색 사용", p.tab_icons_color, change(Change::TabIconsColor(!p.tab_icons_color)));
     toggle_row(g, s, hits, x, y, w, "탭 줄을 가득 채우기", p.tabs_fill, change(Change::TabsFill(!p.tabs_fill)));
     close_card(g);
@@ -7087,7 +7097,7 @@ fn category_meta(cat: SettingsCat) -> (&'static str, &'static str, &'static str)
         SettingsCat::WindowPanes => (
             "창과 칸",
             "settings-window",
-            "창 투명도와 칸 여백·머리·초점, 나누기, 탭을 정합니다",
+            "사이드바 자리, 창 투명도, 칸 여백·머리·초점, 나누기, 탭을 정합니다",
         ),
         SettingsCat::Statusbar => (
             "앱 하단바",

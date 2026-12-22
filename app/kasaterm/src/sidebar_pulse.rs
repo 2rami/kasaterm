@@ -328,6 +328,21 @@ impl App {
         if self.lite || self.tabs_on_top || !self.sidebar_visible || self.pulse.hidden || self.sidebar_slide.is_some() {
             return None;
         }
+        if self.sidebar_on_right() {
+            // 여닫는 단추들은 창 왼쪽 위에 남으니 이 띠에는 전환 단추만 선다. Windows 는 창 단추 자리를 비운다.
+            #[cfg(windows)]
+            let taken = self.window.as_ref().map_or(0.0, |win| {
+                let w = win.inner_size().width as f32 / self.effective_scale();
+                w - Self::win_control_rects(w)[0].0
+            });
+            #[cfg(not(windows))]
+            let taken = 0.0;
+            let x0 = self.tab_strip_x();
+            let (mut list, mut map) = switch_rects(self.tab_strip_w() - taken, SIDEBAR_TAB_INSET, (0.0, SIDEBAR_TAB_INSET - GROUP_GAP))?;
+            list.0 += x0;
+            map.0 += x0;
+            return Some((list, map));
+        }
         let (sx, _, sw, _) = self.sidebar_toggle_rect();
         let (fx, _, fw, _) = self.file_tree_toggle_rect();
         let home = if cfg!(windows) { 10.0 } else { TRAFFIC_LIGHT_WIDTH + 6.0 };

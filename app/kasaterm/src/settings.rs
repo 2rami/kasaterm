@@ -1364,9 +1364,7 @@ impl App {
                 self.repaint_all();
             }
             SettingsAction::TabPosition(pos) => {
-                let want_top = pos == "top";
-                if self.tabs_on_top != want_top {
-                    self.tabs_on_top = want_top;
+                if self.place_tabs(pos) {
                     socket::write_setting(
                         "tab_position",
                         serde_json::Value::String(pos.to_string()),
@@ -2107,9 +2105,9 @@ impl App {
                 Ok(self.set_autosave.map_or(0, |d| d.as_millis() as u64) == ms)
             }
             "tab-position" => {
-                let p = pick(&["top", "side"], id).ok_or_else(|| unknown(id))?;
+                let p = pick(&["top", "side", "right"], id).ok_or_else(|| unknown(id))?;
                 self.settings_apply(SettingsAction::TabPosition(p));
-                Ok(self.tabs_on_top == (p == "top"))
+                Ok((self.tabs_on_top, self.sidebar_right) == (p == "top", p == "right"))
             }
             "pane-header" => {
                 let header = pane_options::Header::from_id(id).ok_or_else(|| unknown(id))?;
@@ -3027,6 +3025,7 @@ impl App {
                 "file_tree_default": self.set_file_tree_default,
                 "autosave_ms": self.set_autosave.map_or(0, |d| d.as_millis() as u64),
                 "tabs_on_top": self.tabs_on_top,
+                "sidebar_right": self.sidebar_right,
                 "pane_header": pane_options::Header::current().id(),
                 "cursor_shape": self.cursor_shape.as_str(),
                 "cursor_thickness": self.cursor_thickness,

@@ -357,7 +357,7 @@ impl App {
         let title = crate::title_h();
         let body_h = (win[1] - title - self.status_h()).max(0.0);
         let columns = [
-            ("panel:sidebar", 0.0, self.tab_strip_w()),
+            ("panel:sidebar", self.tab_strip_x(), self.tab_strip_w()),
             ("panel:files", self.file_tree_col_x(), self.file_tree_col_w()),
             ("panel:right", self.git_col_x(), self.git_col_w()),
         ];

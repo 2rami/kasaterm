@@ -125,7 +125,7 @@ init.lua 를 다시 불러오면 init.lua 값으로 돌아간다. 줄을 지우�
 | `cursor.shape` | `block`·`bar`·`underline`·`frame`·`brackets`·`twin-rails`·`topline`·`corner-marks` |
 | `cursor.thickness` | 커서 두께 px |
 | `mouse.cursor` | `arrow`·`ibeam` |
-| `tabs.position` | `top`·`side` |
+| `tabs.position` | `side`(왼쪽 사이드바)·`right`(오른쪽 사이드바)·`top` |
 | `pane.header` | `bar`·`handle` |
 | `cwd` | `last`·`home`·폴더 경로 |
 | `shell` | `""`(시스템 기본)·`/bin/zsh`·`/bin/bash`·셸 경로 |

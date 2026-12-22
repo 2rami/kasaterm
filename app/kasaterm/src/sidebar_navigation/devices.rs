@@ -44,7 +44,8 @@ pub(crate) fn local_fold(nav: &NavigationState, width: f32) -> Option<(Rect, f32
     }
     let local = nav.device_sections.iter().find(|section| section.key.is_empty())?;
     let top = local.top + HEADER_H;
-    Some(((0.0, top, width, (local.top + local.height - top).max(0.0)), crate::motion::smooth(open)))
+    let left = nav.device_viewport.map_or(0.0, |view| view.0);
+    Some(((left, top, width, (local.top + local.height - top).max(0.0)), crate::motion::smooth(open)))
 }
 
 pub(super) fn sections(info: &state::InfoState, width: f32, local_content_h: f32) -> Vec<Section> {
@@ -76,14 +77,14 @@ pub(super) fn draw_drag(g: &mut gpu::GpuRenderer, info: &state::InfoState, curso
     let Some(view) = nav.device_viewport else { return };
     g.push_clip(view.0, view.1, view.2, view.3);
     if let Some(section) = nav.device_sections.iter().find(|section| section.key == drag.label) {
-        g.round_rect_stroke(4.0, section.top + 2.0, (view.2 - 8.0).max(0.0), (section.height - 4.0).max(0.0),
+        g.round_rect_stroke(view.0 + 4.0, section.top + 2.0, (view.2 - 8.0).max(0.0), (section.height - 4.0).max(0.0),
             12.0, 2.0, theme::accent());
     }
     if let Some((_, y)) = drop_at(nav, cursor) {
-        g.rect(8.0, y - 1.5, (view.2 - 16.0).max(0.0), 3.0, theme::accent());
+        g.rect(view.0 + 8.0, y - 1.5, (view.2 - 16.0).max(0.0), 3.0, theme::accent());
     }
     let w = (view.2 - 24.0).clamp(40.0, 220.0);
-    let x = (cursor.0 + 10.0).clamp(8.0, (view.2 - w - 8.0).max(8.0));
+    let x = (cursor.0 + 10.0).clamp(view.0 + 8.0, view.0 + (view.2 - w - 8.0).max(8.0));
     let y = (cursor.1 + 12.0).clamp(view.1 + 4.0, (view.1 + view.3 - 36.0).max(view.1 + 4.0));
     g.round_rect_fill(x, y, w, 32.0, 6.0, theme::surface_active());
     g.round_rect_stroke(x, y, w, 32.0, 6.0, 1.0, theme::accent());

@@ -6,6 +6,12 @@ use crate::macos_ui::settings::{Choice, Control, Group, Page, Ramp, Row};
 use crate::pane_options::{Change, FocusColor, Header, LastTab, PaneOptions};
 
 pub(super) fn appkit_page(s: &Snapshot) -> Page {
+    let sidebar = Group::new(Some("사이드바"))
+        .row(Row::new("사이드바 위치", "오른쪽으로 옮기면 정보 칼럼이 왼쪽으로 가요", Some(Control::Popup(vec![
+            Choice::new("왼쪽", !s.tabs_on_top && !s.sidebar_right, SettingsAction::TabPosition("side")),
+            Choice::new("오른쪽", !s.tabs_on_top && s.sidebar_right, SettingsAction::TabPosition("right")),
+            Choice::new("위에 탭으로", s.tabs_on_top, SettingsAction::TabPosition("top")),
+        ]))));
     let glass = Group::new(Some("창 투명도"))
         .row(slider("바탕 투명도", RangeSetting::WindowTransparency, s.window_glass.transparency,
             Ramp(|value| RangeSetting::WindowTransparency.action(value))))
@@ -55,14 +61,10 @@ pub(super) fn appkit_page(s: &Snapshot) -> Page {
             [0, 1, 2, 5, 10, 15, 30, 60, 120, PaneOptions::MAX_GRACE], |n| format!("{n}초"), |n| change(Change::CloseGrace(n))));
 
     let tabs = Group::new(Some("탭"))
-        .row(Row::new("탭 위치", "", Some(Control::Popup(vec![
-            Choice::new("위", s.tabs_on_top, SettingsAction::TabPosition("top")),
-            Choice::new("옆", !s.tabs_on_top, SettingsAction::TabPosition("side")),
-        ]))))
         .row(switch("탭 아이콘에 색 사용", p.tab_icons_color, change(Change::TabIconsColor(!p.tab_icons_color))))
         .row(switch("탭 줄을 가득 채우기", p.tabs_fill, change(Change::TabsFill(!p.tabs_fill))));
 
-    Page { note: None, groups: vec![glass, shape, focus, tabs] }
+    Page { note: None, groups: vec![sidebar, glass, shape, focus, tabs] }
 }
 
 fn slider(label: &str, setting: RangeSetting, value: u8, action: Ramp) -> Row {

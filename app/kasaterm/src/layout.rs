@@ -608,10 +608,11 @@ impl App {
             return self.pane_area_seen.get().unwrap_or_else(fallback);
         }
         let scale = self.effective_scale();
+        let (left, right) = self.pane_margins();
         let area = PaneArea::new((
-            self.effective_sidebar_w(),
+            left,
             crate::pane_top(),
-            size.width as f32 / scale - self.effective_right_chrome_w(),
+            size.width as f32 / scale - right,
             size.height as f32 / scale - self.bottom_reserve_h(),
         ), cell, scale);
         self.pane_area_seen.set(Some(area));

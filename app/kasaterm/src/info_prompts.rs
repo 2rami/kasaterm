@@ -1122,7 +1122,7 @@ pub(crate) fn draw(
 /// 올린 줄의 카드 — 본문만 싣는다. 목록 위에 띄우면 이웃 줄을 가리고 전문이 목록 글과 섞여 읽혀서, 칼럼 왼쪽
 /// (칸 본문 위)에 그 줄 높이로 띄운다. 왼쪽 자리가 모자라면 줄 아래(거기도 모자라면 위)로. 옮길 수 없는 줄만
 /// 가는 선 아래 흐린 한 줄로 까닭을 단다 — 누르면 옮긴다는 것은 줄의 올림 바탕·손가락이 말한다.
-pub(crate) fn draw_card(g: &mut gpu::GpuRenderer, col_x: f32, win: (f32, f32)) -> bool {
+pub(crate) fn draw_card(g: &mut gpu::GpuRenderer, (col_x, col_w): (f32, f32), win: (f32, f32)) -> bool {
     const PAD: f32 = 10.0;
     const SIZE: f32 = 12.0;
     const LH: f32 = 18.0;
@@ -1171,6 +1171,8 @@ pub(crate) fn draw_card(g: &mut gpu::GpuRenderer, col_x: f32, win: (f32, f32)) -
     let ch = PAD * 2.0 + rows as f32 * LH + gaps + if note.is_some() { 22.0 } else { 0.0 };
     let (cx, cy) = if col_x - 8.0 - cw >= 4.0 {
         (col_x - 8.0 - cw, row.1.min(win.1 - ch - 4.0).max(4.0))
+    } else if col_x + col_w + 8.0 + cw <= win.0 - 4.0 {
+        (col_x + col_w + 8.0, row.1.min(win.1 - ch - 4.0).max(4.0))
     } else {
         let x = (row.0 + 8.0).min(win.0 - cw - 4.0).max(4.0);
         let below = row.1 + row.3 + 4.0;

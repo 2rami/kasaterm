@@ -40,7 +40,7 @@ impl App {
         self.set_statusbar = statusbar_config::Prefs::from_settings(&settings);
         self.weather.settings = crate::weather::WeatherState::load(settings.get("weather"));
         self.weather_settings_changed();
-        self.tabs_on_top = socket::read_tab_position() == "top";
+        self.place_tabs(socket::read_tab_position());
         self.reload_pane_options(&settings);
         self.cursor_shape = socket::read_cursor_shape();
         self.cursor_thickness = socket::read_cursor_thickness();

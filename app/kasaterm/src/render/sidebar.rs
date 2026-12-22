@@ -6,6 +6,8 @@ type Rect = (f32, f32, f32, f32);
 
 #[derive(Clone, Copy)]
 pub(super) struct Strip {
+    /// 창에서 사이드바가 시작하는 자리 — 오른쪽 배치면 0 이 아니다.
+    pub x: f32,
     pub w: f32,
     pub view: (f32, f32),
     pub cursor: (f32, f32),
@@ -73,7 +75,7 @@ pub(crate) struct RowMenu<'a> {
 
 
 pub(super) fn paint_rooms(g: &mut gpu::GpuRenderer, s: &Strip, r: &Rooms<'_>) {
-    let Strip { w: tab_strip_w, view: sb_view, cursor: sb_cursor } = *s;
+    let Strip { x: tab_strip_x, w: tab_strip_w, view: sb_view, cursor: sb_cursor } = *s;
     let Rooms {
         rename,
         tabs: sb_tabs,
@@ -97,7 +99,7 @@ pub(super) fn paint_rooms(g: &mut gpu::GpuRenderer, s: &Strip, r: &Rooms<'_>) {
     // 잘라 그린다 — 픽셀로 흐르니 카드가 칸 경계에 반쯤 걸친 상태가
     // 정상이다. 시저가 없으면 그 반쪽이 타이틀바와 트레이 위로 그대로
     // 삐져나온다(사이드바는 원래 클립을 안 세웠다).
-    g.push_clip(0.0, sb_view.0, tab_strip_w, sb_view.1);
+    g.push_clip(tab_strip_x, sb_view.0, tab_strip_w, sb_view.1);
     for (i, (tx, ty, tw, th)) in sb_tabs {
         let is_active = *i == sb_active;
         let is_hover = sb_hover == Some(*i);
@@ -295,7 +297,7 @@ pub(super) fn paint_rooms(g: &mut gpu::GpuRenderer, s: &Strip, r: &Rooms<'_>) {
         };
         if let Some((_, field)) = rename.filter(|(index, _)| *index == *i) {
             field.paint(g, (text_x - 4.0, name_y - 4.0, name_budget + 4.0, 23.5), 13.5, is_active,
-                Some((0.0, sb_view.0, tab_strip_w, sb_view.1)));
+                Some((tab_strip_x, sb_view.0, tab_strip_w, sb_view.1)));
         } else {
             // Clip before drawing — `draw_text` also borrows `g`.
             let name_txt = clip_px(g, &name, 13.5, is_active, name_budget);
@@ -450,7 +452,7 @@ pub(super) fn paint_layouts(
     s: &Strip,
     p: &Panes<'_>,
 ) -> (Option<(f32, f32, String)>, Option<(f32, f32, Vec<TabPeek>)>) {
-    let Strip { w: tab_strip_w, view: sb_view, cursor: sb_cursor } = *s;
+    let Strip { x: tab_strip_x, w: tab_strip_w, view: sb_view, cursor: sb_cursor } = *s;
     let Panes {
         mini: sb_mini,
         mini_info: sb_mini_info,
@@ -469,7 +471,7 @@ pub(super) fn paint_layouts(
     // 잘라 그린다 — 픽셀로 흐르니 카드가 칸 경계에 반쯤 걸친 상태가
     // 정상이다. 시저가 없으면 그 반쪽이 타이틀바와 트레이 위로 그대로
     // 삐져나온다(사이드바는 원래 클립을 안 세웠다).
-    g.push_clip(0.0, sb_view.0, tab_strip_w, sb_view.1);
+    g.push_clip(tab_strip_x, sb_view.0, tab_strip_w, sb_view.1);
     for ((_, id, r), info) in sb_mini.iter().zip(sb_mini_info.iter()) {
         let mark = begin_item(g, info);
         let (mx, my, mw, mh) = *r;
@@ -1000,7 +1002,7 @@ pub(super) fn paint_rows(g: &mut gpu::GpuRenderer, s: &Strip, p: &Panes<'_>) {
 }
 
 pub(super) fn paint_edges(g: &mut gpu::GpuRenderer, s: &Strip, e: &Edges<'_>) {
-    let Strip { w: tab_strip_w, view: sb_view, cursor: sb_cursor } = *s;
+    let Strip { x: tab_strip_x, w: tab_strip_w, view: sb_view, cursor: sb_cursor } = *s;
     let Edges {
         tabs: sb_tabs,
         plus: sb_plus,
@@ -1063,6 +1065,8 @@ pub(super) fn paint_edges(g: &mut gpu::GpuRenderer, s: &Strip, e: &Edges<'_>) {
         let fade_h = 28.0_f32;
         let strips = 16;
         let strip_h = fade_h / strips as f32 + 0.5;
+        // 칸 쪽 가장자리의 실선 한 픽셀은 흐림으로 덮지 않는다.
+        let fade_x = if tab_strip_x > 0.0 { tab_strip_x + 1.0 } else { 0.0 };
         // 위쪽 흐림은 첫 픽셀에 탁 켜지지 않게 `fade_h` 만큼 스크롤하는
         // 동안 서서히 들어온다.
         if scrolled > 0.5 {
@@ -1071,7 +1075,7 @@ pub(super) fn paint_edges(g: &mut gpu::GpuRenderer, s: &Strip, e: &Edges<'_>) {
                 let t = i as f32 / (strips - 1) as f32;
                 let a = ((1.0 - t) * 0.92 * k * 255.0) as u8;
                 g.rect(
-                    0.0,
+                    fade_x,
                     view_top + t * fade_h,
                     tab_strip_w - 1.0,
                     strip_h,
@@ -1085,7 +1089,7 @@ pub(super) fn paint_edges(g: &mut gpu::GpuRenderer, s: &Strip, e: &Edges<'_>) {
                 let t = i as f32 / (strips - 1) as f32;
                 let a = (t * 0.92 * k * 255.0) as u8;
                 g.rect(
-                    0.0,
+                    fade_x,
                     view_bottom - fade_h + t * fade_h,
                     tab_strip_w - 1.0,
                     strip_h,
@@ -1093,8 +1097,8 @@ pub(super) fn paint_edges(g: &mut gpu::GpuRenderer, s: &Strip, e: &Edges<'_>) {
                 );
             }
         }
-        let over_col = sb_cursor.0 >= 0.0
-            && sb_cursor.0 < tab_strip_w
+        let over_col = sb_cursor.0 >= tab_strip_x
+            && sb_cursor.0 < tab_strip_x + tab_strip_w
             && sb_cursor.1 >= view_top
             && sb_cursor.1 < view_bottom;
         if over_col {
@@ -1103,7 +1107,7 @@ pub(super) fn paint_edges(g: &mut gpu::GpuRenderer, s: &Strip, e: &Edges<'_>) {
                 + (viewport_h - thumb_h) * (scrolled / overflow).clamp(0.0, 1.0);
             pill_rect(
                 g,
-                tab_strip_w - 6.0,
+                tab_strip_x + tab_strip_w - 6.0,
                 thumb_y,
                 3.5,
                 thumb_h,
@@ -1143,7 +1147,7 @@ pub(super) fn paint_edges(g: &mut gpu::GpuRenderer, s: &Strip, e: &Edges<'_>) {
                 return;
             }
             g.rect(
-                SIDEBAR_TAB_INSET,
+                tab_strip_x + SIDEBAR_TAB_INSET,
                 line_y,
                 (tab_strip_w - SIDEBAR_TAB_INSET * 2.0).max(0.0),
                 1.0,
@@ -1200,7 +1204,7 @@ pub(super) fn paint_row_menu(
     m: &RowMenu<'_>,
     rects: &mut Vec<(SidebarMenuAction, Rect)>,
 ) {
-    let Strip { w: tab_strip_w, cursor: sb_cursor, .. } = *s;
+    let Strip { x: tab_strip_x, w: tab_strip_w, cursor: sb_cursor, .. } = *s;
     let (mx0, my0) = m.anchor;
     // 이미 숨긴 줄이면 되돌리기 한 갈래만 낸다 — 같은 자리에서 같은
     // 동작을 토글로 부르는 편이 항목 두 개를 늘 보여주는 것보다 낫다.
@@ -1216,7 +1220,7 @@ pub(super) fn paint_row_menu(
     // 사이드바 안에 가둔다 — 넘치면 오른쪽 파일트리 위로 삐져나간다.
     // 시저로 자를 수도 있지만, 반쯤 잘린 메뉴는 읽을 수가 없다.
     // 안 보이게 자르는 것보다 자리를 옮겨 다 보이는 편이 낫다.
-    let mx = mx0.min((tab_strip_w - mw - 4.0).max(4.0)).max(4.0);
+    let mx = mx0.min(tab_strip_x + (tab_strip_w - mw - 4.0).max(4.0)).max(tab_strip_x + 4.0);
     let my = my0
         .min((bottom - mh - 6.0).max(title_h()))
         .max(title_h());

@@ -374,7 +374,7 @@ fn draw_web_shells(
     view: Rect,
 ) -> f32 {
     if shells.is_empty() { return 0.0; }
-    let x = SIDEBAR_TAB_INSET;
+    let x = view.0 + SIDEBAR_TAB_INSET;
     let w = (width - 2.0 * SIDEBAR_TAB_INSET).max(0.0);
     let idle = shells.iter().filter(|s| s.job.is_none()).count();
     let busy = shells.len() - idle;
@@ -695,7 +695,8 @@ fn room_menu_items<'a>(nav: &NavigationState, menu: &RoomMenu, pulse_label: &'a 
     }
 }
 
-pub(crate) fn draw_menu(g: &mut gpu::GpuRenderer, info: &mut state::InfoState, cursor: (f32, f32), width: f32, bottom: f32, pulse_label: &str) {
+/// `strip` 은 사이드바의 `(왼쪽 끝, 폭)`.
+pub(crate) fn draw_menu(g: &mut gpu::GpuRenderer, info: &mut state::InfoState, cursor: (f32, f32), (left, width): (f32, f32), bottom: f32, pulse_label: &str) {
     let nav = &mut info.navigation;
     nav.room_menu_rects.clear();
     let Some(menu) = nav.room_menu.as_ref() else { return };
@@ -704,7 +705,7 @@ pub(crate) fn draw_menu(g: &mut gpu::GpuRenderer, info: &mut state::InfoState, c
     let widest = items.iter().map(|(_, l)| g.measure_chrome_text(l, 13.0, false)).fold(0.0f32, f32::max);
     let mw = (widest + 32.0).min((width - 8.0).max(80.0));
     let mh = 12.0 + items.len() as f32 * MIH;
-    let mx = menu.x.min((width - mw - 4.0).max(4.0)).max(4.0);
+    let mx = menu.x.min(left + (width - mw - 4.0).max(4.0)).max(left + 4.0);
     let my = menu.y.min((bottom - mh - 6.0).max(title_h())).max(title_h());
     panel_rect_outlined(g, mx, my, mw, mh, theme::radius_md(), theme::surface());
     for (i, (action, label)) in items.iter().enumerate() {
@@ -745,7 +746,7 @@ fn draw_rows(
     scroll: f32,
 ) {
     g.push_clip(view.0, view.1, view.2, view.3);
-    let tab_x = SIDEBAR_TAB_INSET;
+    let tab_x = view.0 + SIDEBAR_TAB_INSET;
     let tab_w = (width - 2.0 * SIDEBAR_TAB_INSET).max(0.0);
     let mut y = view.1 - scroll;
     let all_groups = rooms(machine);
@@ -754,15 +755,15 @@ fn draw_rows(
     let groups: Vec<_> = all_groups.into_iter().filter(|(room, list)|
         !cards.hidden(&RoomId::Remote(room_key(&machine.label, list[0].window, room)))).collect();
     if empty && machine.online {
-        text(g, "열린 pane 없음", 16.0, y + 12.0, width - 32.0, 11.0, theme::text_dim(), false);
+        text(g, "열린 pane 없음", view.0 + 16.0, y + 12.0, width - 32.0, 11.0, theme::text_dim(), false);
         y += PANE_H;
     } else if empty {
         // 끊긴 기기는 지우지 않고 이유를 둔다 — 머리 줄은 잘리니 여기서 이유를 온전히, 그 아래
         // 마지막으로 닿은 때. 방은 다시 붙으면 폴링이 저절로 되돌린다.
         let reason = if !machine.link.verdict_note.is_empty() { machine.link.verdict_note.as_str() }
             else if machine.link.reason.is_empty() { "이유 확인 중" } else { machine.link.reason.as_str() };
-        text(g, reason, 16.0, y + 8.0, width - 32.0, 11.0, theme::text_dim(), false);
-        text(g, &crate::machinescol::offline_note(&machine.link), 16.0, y + 25.0, width - 32.0, 10.0,
+        text(g, reason, view.0 + 16.0, y + 8.0, width - 32.0, 11.0, theme::text_dim(), false);
+        text(g, &crate::machinescol::offline_note(&machine.link), view.0 + 16.0, y + 25.0, width - 32.0, 10.0,
             theme::text_mute(), false);
         y += PANE_H;
     }
@@ -937,7 +938,7 @@ fn draw_rows(
     }
     y += room_cards::draw_hidden(g, hits, cards, &machine.label, &hidden, cursor, width, y, view);
     if machine.closed > 0 {
-        text(g, &format!("닫힌 pane {} · 원본에서 되살리기", machine.closed), 16.0, y + 12.0, width - 32.0, 10.0, theme::text_dim(), false);
+        text(g, &format!("닫힌 pane {} · 원본에서 되살리기", machine.closed), view.0 + 16.0, y + 12.0, width - 32.0, 10.0, theme::text_dim(), false);
         y += PANE_H;
     }
     draw_web_shells(g, hits, &machine.label, &machine.web_shells, ctx.web_open.contains(&machine.label),
@@ -977,15 +978,16 @@ pub(crate) fn draw(g: &mut gpu::GpuRenderer, info: &mut state::InfoState, cursor
     let label = if label.is_empty() { "이 기기" } else { label };
     let compact = width < 180.0;
     g.push_clip(viewport.0, viewport.1, viewport.2, viewport.3);
-    draw_device_section(g, label, (0.0, local_top, width, local_height));
-    let head = (8.0, local_top + 4.0, width - 16.0, HEADER_H - 8.0);
+    let left = viewport.0;
+    draw_device_section(g, label, (left, local_top, width, local_height));
+    let head = (left + 8.0, local_top + 4.0, width - 16.0, HEADER_H - 8.0);
     nav.home = clipped(head, viewport);
     let wide = Density::sidebar(width).is_wide();
     let plus_w = if wide { 76.0 } else { 28.0 };
-    let plus = (width - 8.0 - plus_w, head.1, plus_w, head.3);
-    let text_x = if compact { 28.0 } else { 48.0 };
-    g.queue_icon(if local_closed { "chevron-right" } else { "chevron-down" }, 12.0, head.1 + 15.0, 10.0, theme::text_dim());
-    if !compact { g.queue_icon(&crate::device_icons::icon(label), 27.0, head.1 + 12.0, 16.0, theme::text_dim()); }
+    let plus = (left + width - 8.0 - plus_w, head.1, plus_w, head.3);
+    let text_x = left + if compact { 28.0 } else { 48.0 };
+    g.queue_icon(if local_closed { "chevron-right" } else { "chevron-down" }, left + 12.0, head.1 + 15.0, 10.0, theme::text_dim());
+    if !compact { g.queue_icon(&crate::device_icons::icon(label), left + 27.0, head.1 + 12.0, 16.0, theme::text_dim()); }
     let name = crate::render::pane_identity::local_device_name().filter(|n| !n.is_empty()).unwrap_or_else(|| label.to_string());
     text(g, &name, text_x, head.1 + 4.0, plus.0 - text_x - 4.0, 12.0, theme::text(), true);
     let (sub, sub_color) = crate::drag_transfer::arriving("")
@@ -1005,7 +1007,7 @@ pub(crate) fn draw(g: &mut gpu::GpuRenderer, info: &mut state::InfoState, cursor
     if let Some(r) = clipped((head.0, head.1, (plus.0 - head.0).max(0.0), head.3), viewport) {
         nav.device_heads.push((String::new(), r));
     }
-    if !local_closed { g.rect(12.0, local_top + HEADER_H, (width - 24.0).max(0.0), 1.0, theme::border()); }
+    if !local_closed { g.rect(left + 12.0, local_top + HEADER_H, (width - 24.0).max(0.0), 1.0, theme::border()); }
 
     let NavigationState { collapsed_rooms, hits, viewing, viewing_cur, list_rooms, rename, cell_drag,
         local_content_h, room_numbers, device_views, heads, web_open, device_heads, device_sections, collapsed_devices, room_cards,
@@ -1025,7 +1027,7 @@ pub(crate) fn draw(g: &mut gpu::GpuRenderer, info: &mut state::InfoState, cursor
     let local_open = devices::reveal(glide, collapsed_devices, "");
     if local_open > 0.0 {
         // 접고 펴는 동안은 묶음 경계에 가둔다 — 경계가 덮고 드러내며, 펴진 정도만큼 흐리다.
-        let fold = clipped((0.0, local_top + HEADER_H, width, local_height - HEADER_H), viewport).filter(|_| local_open < 1.0);
+        let fold = clipped((left, local_top + HEADER_H, width, local_height - HEADER_H), viewport).filter(|_| local_open < 1.0);
         if let Some(r) = fold { g.push_clip(r.0, r.1, r.2, r.3); }
         let mark = g.chrome_mark();
         let view = fold.unwrap_or(viewport);
@@ -1042,16 +1044,16 @@ pub(crate) fn draw(g: &mut gpu::GpuRenderer, info: &mut state::InfoState, cursor
         let Some(machine) = info.machines_col.machines.iter().find(|machine| machine.label == section.key) else { continue };
         let y = section.top;
         let body_h = section.height - SECTION_H;
-        draw_device_section(g, &machine.label, (0.0, y, width, section.height));
-        let head = (8.0, y + 2.0, width - 16.0, SECTION_H - 4.0);
-        let menu = (width - 30.0, y + 7.0, 22.0, 22.0);
-        let plus = (width - 54.0, y + 7.0, 22.0, 22.0);
-        let text_x = if compact { 28.0 } else { 46.0 };
+        draw_device_section(g, &machine.label, (left, y, width, section.height));
+        let head = (left + 8.0, y + 2.0, width - 16.0, SECTION_H - 4.0);
+        let menu = (left + width - 30.0, y + 7.0, 22.0, 22.0);
+        let plus = (left + width - 54.0, y + 7.0, 22.0, 22.0);
+        let text_x = left + if compact { 28.0 } else { 46.0 };
         let text_right = plus.0 - 4.0;
-        g.queue_icon(if collapsed_devices.contains(&machine.label) { "chevron-right" } else { "chevron-down" }, 12.0, y + 13.0, 10.0, theme::text_dim());
-        if !compact { g.queue_icon(&crate::device_icons::icon(&machine.label), 27.0, y + 11.0, 14.0, theme::text_dim()); }
+        g.queue_icon(if collapsed_devices.contains(&machine.label) { "chevron-right" } else { "chevron-down" }, left + 12.0, y + 13.0, 10.0, theme::text_dim());
+        if !compact { g.queue_icon(&crate::device_icons::icon(&machine.label), left + 27.0, y + 11.0, 14.0, theme::text_dim()); }
         // 켜짐 점 — 아이콘 오른쪽 아래(좁으면 펼침 화살표 오른쪽). 글을 안 읽어도 기기가 살아 있는지 보인다.
-        let dot = if compact { (19.0, y + 5.0) } else { (35.5, y + 20.0) };
+        let dot = if compact { (left + 19.0, y + 5.0) } else { (left + 35.5, y + 20.0) };
         round_rect(g, dot.0 - 1.5, dot.1 - 1.5, 9.0, 9.0, 4.5, theme::panel_bg());
         round_rect(g, dot.0, dot.1, 6.0, 6.0, 3.0, crate::machinescol::presence_color(machine.online, &machine.link));
         text(g, &crate::render::pane_identity::device_name(&machine.label), text_x, y + 4.0, text_right - text_x, 11.5, theme::text(), true);

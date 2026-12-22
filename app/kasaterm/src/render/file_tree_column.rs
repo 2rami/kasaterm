@@ -5,6 +5,8 @@ use super::*;
 pub(super) struct Frame<'a> {
     pub x: f32,
     pub w: f32,
+    /// 칸 묶음이 이 칼럼 왼쪽에 있는가 — 실선이 그쪽에 선다.
+    pub seam_left: bool,
     pub bg: [u8; 4],
     pub viewport: (f32, f32),
     pub status_h: f32,
@@ -36,7 +38,7 @@ pub(super) fn paint(g: &mut gpu::GpuRenderer, tree: &mut state::FileTreeState, f
         tree_col_bg,
     );
     g.rect(
-        tree_col_x + tree_col_w - 1.0,
+        if f.seam_left { tree_col_x } else { tree_col_x + tree_col_w - 1.0 },
         title_h(),
         1.0,
         col_h,

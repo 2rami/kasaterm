@@ -1439,6 +1439,58 @@ impl App {
         self.chrome_widths().0
     }
 
+    /// 설정값(`read_tab_position`)대로 놓는다. 바뀌었으면 true.
+    pub(crate) fn place_tabs(&mut self, position: &str) -> bool {
+        let want = (position == "top", position == "right");
+        let changed = (self.tabs_on_top, self.sidebar_right) != want;
+        (self.tabs_on_top, self.sidebar_right) = want;
+        changed
+    }
+
+    /// 사이드바를 창 오른쪽에 세우는 배치. 파일트리는 사이드바 안쪽에 붙어 따라가고, 정보 칼럼은 왼쪽으로 가
+    /// 서로 자리를 바꾼다. 세 기둥의 자리는 여기 아래 함수들만 안다 — 그리기·누름·끌기가 다른 답을 보면
+    /// 화면엔 없는 것이 눌린다. 첫 실행 안내는 오른쪽 기둥 자리를 쓰므로 그동안은 왼쪽에 둔다.
+    pub(crate) fn sidebar_on_right(&self) -> bool {
+        self.sidebar_right && !self.tabs_on_top && !self.onboarding_modal()
+    }
+    fn window_w(&self) -> f32 {
+        self.window.as_ref().map_or(0.0, |win| win.inner_size().width as f32 / self.effective_scale())
+    }
+    /// 사이드바의 왼쪽 끝.
+    pub(crate) fn tab_strip_x(&self) -> f32 {
+        if self.sidebar_on_right() { (self.window_w() - self.tab_strip_w()).max(0.0) } else { 0.0 }
+    }
+    pub(crate) fn over_tab_strip(&self, x: f32) -> bool {
+        let (left, w) = (self.tab_strip_x(), self.tab_strip_w());
+        w > 0.0 && x >= left && x < left + w
+    }
+    pub(crate) fn over_file_tree(&self, x: f32) -> bool {
+        let left = self.file_tree_col_x();
+        self.file_tree.visible && x >= left && x < left + self.file_tree_col_w()
+    }
+    pub(crate) fn over_side_column(&self, x: f32) -> bool {
+        let left = self.git_col_x();
+        self.git.col_visible && x >= left && x <= left + self.git_col_w()
+    }
+    /// 폭을 끄는 안쪽 모서리 `(사이드바, 파일트리, 정보 칼럼)`.
+    pub(crate) fn column_seams(&self) -> (f32, f32, f32) {
+        let (strip, tree, side) = (self.tab_strip_x(), self.file_tree_col_x(), self.git_col_x());
+        if self.sidebar_on_right() {
+            (strip, tree, side + self.git_col_w())
+        } else {
+            (strip + self.tab_strip_w(), tree + self.file_tree_col_w(), side)
+        }
+    }
+    /// 커서가 오른쪽으로 `dx` 갈 때 사이드바·파일트리가 넓어지는 만큼. 정보 칼럼은 반대다.
+    pub(crate) fn sidebar_widens_by(&self, dx: f32) -> f32 {
+        if self.sidebar_on_right() { -dx } else { dx }
+    }
+    /// 칸 묶음 양옆에서 기둥이 가져가는 폭 `(왼쪽, 오른쪽)`.
+    pub(crate) fn pane_margins(&self) -> (f32, f32) {
+        let (sidebar, side) = (self.effective_sidebar_w(), self.side_column_reserve_w());
+        if self.sidebar_on_right() { (side, sidebar) } else { (sidebar, side) }
+    }
+
     /// pane 헤더 탭의 × 클릭. 맞혔으면 true.
     ///
     /// 메서드로 둔 건 하네스가 **같은 좌표 판정을 지나게** 하기 위함이다
@@ -1565,15 +1617,15 @@ impl App {
     pub(crate) fn file_tree_col_w(&self) -> f32 {
         self.chrome_widths().1
     }
-    /// Left edge (logical x) of the file-tree column — right after the tab
-    /// strip. The column sits between it and the cell grid.
+    /// Left edge (logical x) of the file-tree column. The column sits between
+    /// the tab strip and the cell grid, on whichever side the strip is.
     pub(crate) fn file_tree_col_x(&self) -> f32 {
-        self.tab_strip_w()
+        if self.sidebar_on_right() { (self.window_w() - self.effective_sidebar_w()).max(0.0) } else { self.tab_strip_w() }
     }
-    /// Right-hand chrome width (the right column), mirroring `effective_sidebar_w`
-    /// on the left. Folded into `window_cells` so the cell grid reflows and no
+    /// Width the info column takes from the panes, mirroring `effective_sidebar_w`
+    /// on the other side. Folded into `window_cells` so the cell grid reflows and no
     /// pane ever overlaps the column.
-    pub(crate) fn effective_right_chrome_w(&self) -> f32 {
+    fn side_column_reserve_w(&self) -> f32 {
         if self.side_column_covers_workspace() {
             0.0
         } else {
@@ -1594,14 +1646,10 @@ impl App {
     pub(crate) fn git_col_w(&self) -> f32 {
         self.chrome_widths().2
     }
-    /// Left edge (logical x) of the right column — flush against the window's
-    /// right edge. 0 before the window exists (no paint yet).
+    /// Left edge (logical x) of the info column — flush against the window edge
+    /// opposite the sidebar. 0 before the window exists (no paint yet).
     pub(crate) fn git_col_x(&self) -> f32 {
-        let w = self.git_col_w();
-        self.window.as_ref().map_or(0.0, |win| {
-            let scale = self.effective_scale();
-            win.inner_size().width as f32 / scale - w
-        })
+        if self.sidebar_on_right() { 0.0 } else { (self.window_w() - self.git_col_w()).max(0.0) }
     }
     /// 헤더 띠 높이(logical px) — image/md pane만 30, 그 외 0. resize_backend
     /// 처럼 ws 미잠금 지점에서 id로 조회한다(PaneState::header_px 위임).
@@ -2338,7 +2386,7 @@ impl App {
         // 오지 않는다 — 상태줄을 직접 빼야 트레이가 그 밑에 깔리지 않는다.
         let bottom_h = self.status_h();
         let line_y = (win_h - bottom_h - SIDEBAR_TRAY_H).max(title_h());
-        Some(sidebar_tray_layout(line_y, self.tab_strip_w(), self.disk_card_h(), self.tray_icons()))
+        Some(sidebar_tray_layout(line_y, self.tab_strip_w(), self.disk_card_h(), self.tray_icons()).shifted(self.tab_strip_x()))
     }
 
     /// 사이드바 맨 아래 줄 아이콘 누름 — 상태줄 칩과 같은 팝오버를 연다. 사용량 고리·업데이트는 계정 메뉴·새 판 판이
@@ -2388,7 +2436,8 @@ impl App {
         // the toggles at the left edge instead of reserving the macOS width.
         #[cfg(windows)]
         let home = 10.0;
-        let panel_w = if self.tabs_on_top || !self.sidebar_visible { 0.0 } else { self.tab_strip_w() };
+        // 오른쪽 사이드바에서는 접힌 자리에 붙박는다 — 단추는 늘 창 왼쪽 위에 있다.
+        let panel_w = if self.tabs_on_top || !self.sidebar_visible || self.sidebar_on_right() { 0.0 } else { self.tab_strip_w() };
         self.sidebar_toggle_slid(home, panel_w)
     }
     /// 두 단추가 패널 경계를 사이에 두면 서로 다른 조작 묶음처럼 보인다.
@@ -4333,6 +4382,13 @@ pub(crate) struct SidebarTray {
 }
 
 impl SidebarTray {
+    /// 배치는 사이드바 안 좌표로 하고, 여기서 창 좌표로 옮긴다.
+    fn shifted(mut self, dx: f32) -> Self {
+        for rect in [self.gear.as_mut(), Some(&mut self.plus), self.disk.as_mut()].into_iter().flatten() {
+            rect.0 += dx;
+        }
+        self
+    }
     /// 톱니와 기기 추가 사이, 상태 아이콘이 늘어설 가로 구간 `(왼쪽, 오른쪽)`.
     pub(crate) fn icons_span(&self) -> Option<(f32, f32)> {
         let gear = self.gear?;
@@ -4379,6 +4435,19 @@ mod sidebar_tray_tests {
             assert!(x >= 0.0 && w >= 0.0 && h <= 28.0);
             assert!(x + w <= width + 0.01);
             assert!(tray.disk.is_none() && tray.gear.is_none());
+        }
+    }
+
+    #[test]
+    fn a_right_hand_tray_keeps_its_layout_and_moves_as_a_whole() {
+        for icons in [true, false] {
+            let home = sidebar_tray_layout(500.0, SIDEBAR_W, crate::disk_warning::CARD_H, icons);
+            let moved = sidebar_tray_layout(500.0, SIDEBAR_W, crate::disk_warning::CARD_H, icons).shifted(1000.0);
+            let by = |a: (f32, f32, f32, f32), b: (f32, f32, f32, f32)| assert_eq!((a.0 + 1000.0, a.1, a.2, a.3), b);
+            by(home.plus, moved.plus);
+            if let (Some(a), Some(b)) = (home.gear, moved.gear) { by(a, b); }
+            if let (Some(a), Some(b)) = (home.disk, moved.disk) { by(a, b); }
+            assert_eq!((home.gear.is_some(), home.disk.is_some()), (moved.gear.is_some(), moved.disk.is_some()));
         }
     }
 
