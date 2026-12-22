@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kasaterm_mobile/contrast.dart';
 import 'package:kasaterm_mobile/main.dart';
 import 'package:kasaterm_mobile/release_notice.dart';
 
@@ -63,6 +64,7 @@ void main() {
   ]) {
     testWidgets('새 판 알림은 위쪽 한 줄이다 · $name', (tester) async {
       debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      debugDisableShadows = false;
       final overlay = await host(tester, brightness: brightness, size: size);
       await tester.runAsync(() => precacheImage(const AssetImage('assets/app_icons/original.png'), overlay.context));
       offer(overlay);
@@ -72,8 +74,17 @@ void main() {
       await tester.tap(close);
       await tester.pumpAndSettle();
       debugDefaultTargetPlatformOverride = null;
+      debugDisableShadows = true;
     });
   }
+
+  test('단추 바탕은 어느 강조색에서도 흰 글자가 읽힌다', () {
+    for (final accent in [0xff7bb5ff, 0xff2f6fb5, 0xfff5c95a, 0xff3fb950, 0xffe57ab0, 0xff9a9a9a]) {
+      final base = ReleaseButton.vivid(Color(accent));
+      expect(contrastOf(luminance(base), 1), greaterThanOrEqualTo(4.5), reason: accent.toRadixString(16));
+    }
+    expect(HSLColor.fromColor(ReleaseButton.vivid(const Color(0xff7bb5ff))).saturation, greaterThan(0.8), reason: '옅은 하늘색도 또렷해진다');
+  });
 
   testWidgets('단추는 눌렀다고 답하고, × 와 위로 밀기는 그냥 걷는다', (tester) async {
     final overlay = await host(tester);

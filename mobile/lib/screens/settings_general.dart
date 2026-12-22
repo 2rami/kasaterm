@@ -187,10 +187,10 @@ class ReleaseCard extends StatelessWidget {
               ),
             ),
             if (fresh)
-              FilledButton(
+              ReleaseButton(
                 key: const Key('release-install'),
+                label: '설치',
                 onPressed: () => unawaited(installRelease(context, r, from: from)),
-                child: const Text('설치'),
               ),
           ],
         ),

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import 'app_icon.dart';
+import 'contrast.dart';
 import 'glass.dart';
 import 'glyphs.dart';
 import 'look.dart';
@@ -29,9 +30,16 @@ class ReleaseIcon extends StatelessWidget {
         children: [
           ValueListenableBuilder<AppIcon>(
             valueListenable: phoneAppIconSync.selected,
-            builder: (context, icon, _) => ClipRRect(
-              borderRadius: BorderRadius.circular(size * 0.225),
-              child: Image.asset(icon.asset, width: size, height: size),
+            // 흰 바탕 아이콘이 밝은 판에 녹지 않게 옅은 테를 두른다.
+            builder: (context, icon, _) => Container(
+              foregroundDecoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(size * 0.225),
+                border: Border.all(color: scheme.onSurface.withValues(alpha: 0.12)),
+              ),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(size * 0.225),
+                child: Image.asset(icon.asset, width: size, height: size),
+              ),
             ),
           ),
           if (badge case final badge?)
@@ -47,7 +55,7 @@ class ReleaseIcon extends StatelessWidget {
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
                     color: switch (badge) {
-                      ReleaseBadge.fresh => scheme.primary,
+                      ReleaseBadge.fresh => ReleaseButton.vivid(scheme.primary),
                       ReleaseBadge.latest => StatusStyle.success,
                       ReleaseBadge.attention => StatusStyle.attention,
                     },
@@ -59,13 +67,67 @@ class ReleaseIcon extends StatelessWidget {
                       ReleaseBadge.attention => Icons.priority_high_rounded,
                     },
                     size: mark * 0.72,
-                    color: badge == ReleaseBadge.fresh ? scheme.onPrimary : Colors.white,
+                    color: Colors.white,
                   ),
                 ),
               ),
             ),
         ],
       ),
+    );
+  }
+}
+
+/// 새 판의 주 단추 — 강조색을 또렷하게 끌어올린 알약에 흰 글자. 다크의 강조색은 옅은 하늘색이라 그대로 채우면 흐리멍덩했다.
+/// 보이는 알약은 낮고 누르는 자리는 44 이상이다.
+class ReleaseButton extends StatelessWidget {
+  const ReleaseButton({super.key, required this.label, required this.onPressed});
+
+  final String label;
+  final VoidCallback onPressed;
+
+  /// 강조색과 같은 색상에서 흰 글자가 4.5:1 로 읽히는 가장 밝은 자리. 무채색 테마는 무채색으로 남는다.
+  static Color vivid(Color accent) {
+    final hsl = HSLColor.fromColor(accent);
+    var out = hsl.withSaturation(hsl.saturation < 0.15 ? hsl.saturation : hsl.saturation.clamp(0.84, 1.0)).withLightness(0.60);
+    while (out.lightness > 0.1 && contrastOf(luminance(out.toColor()), 1) < 4.5) {
+      out = out.withLightness(out.lightness - 0.01);
+    }
+    return out.toColor();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final base = vivid(theme.colorScheme.primary);
+    final hsl = HSLColor.fromColor(base);
+    Color at(double by) => hsl.withLightness((hsl.lightness + by).clamp(0.0, 1.0)).toColor();
+    return FilledButton(
+      style: ButtonStyle(
+        backgroundColor: const WidgetStatePropertyAll(Colors.transparent),
+        foregroundColor: const WidgetStatePropertyAll(Colors.white),
+        overlayColor: WidgetStatePropertyAll(Colors.white.withValues(alpha: 0.14)),
+        elevation: const WidgetStatePropertyAll(0),
+        shape: const WidgetStatePropertyAll(StadiumBorder()),
+        minimumSize: const WidgetStatePropertyAll(Size(0, 34)),
+        padding: const WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 18)),
+        tapTargetSize: MaterialTapTargetSize.padded,
+        textStyle: WidgetStatePropertyAll(theme.textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w700)),
+        backgroundBuilder: (context, states, child) => DecoratedBox(
+          decoration: ShapeDecoration(
+            shape: StadiumBorder(side: BorderSide(color: Colors.white.withValues(alpha: 0.24))),
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: states.contains(WidgetState.pressed) ? [at(-0.05), at(-0.09)] : [at(0.06), at(-0.05)],
+            ),
+            shadows: [BoxShadow(color: base.withValues(alpha: 0.42), blurRadius: 10, offset: const Offset(0, 3))],
+          ),
+          child: child,
+        ),
+      ),
+      onPressed: onPressed,
+      child: Text(label),
     );
   }
 }
@@ -279,16 +341,7 @@ class _PanelState extends State<_Panel> with SingleTickerProviderStateMixin {
           ),
         ),
         const SizedBox(width: 8),
-        FilledButton(
-          key: const Key('release-notice-action'),
-          style: const ButtonStyle(
-            minimumSize: WidgetStatePropertyAll(Size(0, _buttonH)),
-            padding: WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 14)),
-            tapTargetSize: MaterialTapTargetSize.padded,
-          ),
-          onPressed: () => _leave(true),
-          child: Text(widget.action),
-        ),
+        ReleaseButton(key: const Key('release-notice-action'), label: widget.action, onPressed: () => _leave(true)),
         IconButton(
           key: const Key('release-notice-close'),
           tooltip: '닫기',
@@ -298,7 +351,4 @@ class _PanelState extends State<_Panel> with SingleTickerProviderStateMixin {
       ],
     ),
   );
-
-  /// 보이는 단추는 낮고 누르는 자리는 44 이상이다.
-  static const _buttonH = 34.0;
 }
