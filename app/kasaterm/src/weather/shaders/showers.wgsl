@@ -399,6 +399,10 @@ fn splash(p: vec2f, width: f32, sky: f32, t: f32, amount: f32, wind: f32, seed: 
 // 칸 사이 틈(논리 px) — `theme::PANE_CARD_GAP`.
 const GAP: f32 = 6.0;
 
+// 테두리를 타는 물이 빨라지는 정도(px/s²)와, 떨어지기 전에 맺혀 있는 초.
+const GRAVITY: f32 = 760.0;
+const SWELL: f32 = 0.4;
+
 // 칸 테두리의 양옆을 타고 흘러내리는 물줄기. `p` 는 칸 왼쪽 위에서 잰 자리, `starts` 는 왼·오른 선이 시작하는 높이다 — 머리줄 쪽은
 // 테두리가 지금 탭만 감싸므로 그 아래부터 흐른다. 둥근 모서리에서는 선을 따라 굽어 바닥으로 빠진다.
 fn trickle(p: vec2f, size: vec2f, radius: f32, starts: vec2f, t: f32, amount: f32, seed: f32) -> f32 {
@@ -410,22 +414,46 @@ fn trickle(p: vec2f, size: vec2f, radius: f32, starts: vec2f, t: f32, amount: f3
     if (off > 2.6) { return 0.0; }
     // 바닥 변에 누운 선은 바닥에서 튀는 물의 몫이다.
     let upright = smoothstep(0.0, radius * 0.35, size.y - p.y);
+    let run = size.y - start;
     var light = 0.0;
-    for (var k = 0; k < 3; k++) {
+    for (var k = 0; k < 8; k++) {
         let id = seed + f32(k) * 13.7 + select(0.0, 101.0, right);
-        let gap = mix(80.0, 150.0, grain(vec2f(id, 3.0)));
-        let speed = mix(120.0, 230.0, grain(vec2f(id, 9.0)));
-        // 물은 붙었다 미끄러졌다 하며 내려간다.
-        let run = t * speed + 5.0 * sin(t * (1.6 + f32(k) * 0.7) + id);
-        let fall = (p.y - run) / gap + grain(vec2f(id, 17.0));
-        let key = vec2f(id, floor(fall));
-        if (grain(key) > 0.55 + 0.40 * amount) { continue; }
-        let along = (fract(fall) - 0.93) * gap;
-        let len = mix(16.0, 34.0, grain(key + 5.0));
-        let tail = smoothstep(-len, 0.0, along) * (1.0 - smoothstep(0.0, 1.6, along));
-        // 앞머리는 맺힌 방울이라 꼬리보다 굵다.
-        let bulge = mix(0.75, 1.75, smoothstep(-5.0, -0.5, along));
-        light += tail * (1.0 - smoothstep(bulge * 0.55, bulge, off));
+        let period = SWELL + 2.0 * sqrt(run / GRAVITY) + 0.22 + 0.7 * grain(vec2f(id, 9.0)) / (0.6 + amount);
+        let clock = t / period + grain(vec2f(id, 17.0));
+        let turn = floor(clock);
+        if (grain(vec2f(id, turn)) > 0.45 + 0.55 * amount) { continue; }
+        let birth = 0.55 * run * pow(grain(vec2f(id + 3.0, turn + 3.0)), 1.5);
+        let y = p.y - start - birth;
+        let r = mix(1.0, 1.45, grain(vec2f(id + 11.0, turn + 11.0)));
+        let age = fract(clock) * period - SWELL;
+        if (age < 0.0) {
+            // 떨어지기 전에 그 자리에서 맺혀 부푼다.
+            let grown = r * (1.0 + age / SWELL);
+            light += 1.0 - smoothstep(grown * 0.55, grown + 0.15, length(vec2f(off, y)));
+            continue;
+        }
+        // 중력으로 빨라지다가 한 번 걸려 멈칫하고, 다시 처음부터 빨라진다. 같은 빠르기로 내려가면 물이 아니라 꿀로 보인다.
+        let snag = (run - birth) * mix(0.18, 0.6, grain(vec2f(id + 5.0, turn + 5.0)));
+        let caught = sqrt(2.0 * snag / GRAVITY);
+        let freed = caught + 0.05 + 0.17 * grain(vec2f(id + 7.0, turn + 7.0));
+        let since = select(max(age - freed, 0.0), age, age < caught);
+        let speed = GRAVITY * since;
+        let head = select(snag, 0.0, age < caught) + 0.5 * GRAVITY * since * since;
+        let behind = y - head;
+        light += 1.0 - smoothstep(0.6, 1.15, length(vec2f(off / r, behind / (r * (1.1 + speed * 0.0016)))));
+        if (behind > 0.0 || y < 0.0) { continue; }
+        // 꼬리는 빠를수록 길고 가늘다.
+        light += 0.8 * smoothstep(-clamp(speed * 0.04, 2.0, 26.0), 0.0, behind) * (1.0 - smoothstep(0.35, 0.95, off));
+        // 지나간 자리에 잔방울이 띄엄띄엄 남았다 마른다.
+        let slot = floor(y / 15.0);
+        if (grain(vec2f(id + slot, turn + 31.0)) > 0.62) { continue; }
+        let left = (slot + 0.25 + 0.5 * grain(vec2f(id, turn + 21.0 + slot))) * 15.0;
+        let passed = select(freed + sqrt(2.0 * max(left - snag, 0.0) / GRAVITY), sqrt(2.0 * left / GRAVITY), left < snag);
+        if (age > passed) {
+            let spot = mix(0.6, 1.05, grain(vec2f(id + slot, turn + 41.0)));
+            light += 0.95 * clamp(1.0 - (age - passed) / 0.6, 0.0, 1.0)
+                * (1.0 - smoothstep(spot * 0.5, spot + 0.2, length(vec2f(off, y - left))));
+        }
     }
     return min(light, 1.0) * upright;
 }

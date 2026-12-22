@@ -189,8 +189,10 @@ impl WeatherState {
     }
 }
 
-/// 바닥에서 튄 물이 칸 아랫변을 넘어 올라오는 높이(논리 px).
-const FOOT: f32 = 8.0;
+/// 칸 안쪽 바닥에서 물이 튀어 오르는 높이(논리 px). 글자에 걸친 물은 셰이더가 옅게 한다.
+const FOOT: f32 = 14.0;
+/// 칸 둘레 선 — 물은 그 안쪽에 닿는다.
+const RIM: f32 = 1.5;
 
 /// 칸 하나를 두른 틈까지의 범위. 맨 윗줄 칸이면 위로는 창 끝까지다.
 fn backdrop_of([x, y, w, h]: [f32; 4]) -> [f32; 4] {
@@ -208,20 +210,21 @@ fn outline_starts([cx, cy, cw, _]: [f32; 4], [hx, hy, hw, hh]: [f32; 4]) -> [f32
     [cy, left, -right.max(0.001), 0.0]
 }
 
-/// 빗방울이 튀는 자리들 — 칸 윤곽에서 위를 보는 변(지금 탭 머리의 윗변, 머리줄에서 그 탭 양옆의 밑선)과 칸 아래 틈의 바닥.
-/// 지금 탭 제목 위로는 아무것도 지나지 않는다. 머리 위로는 칸 사이 틈만큼만 떨어지고, 바닥에서 튄 물은 칸 아랫변
-/// [`FOOT`] 안에서 그친다 — 본문 마지막 줄을 덮지 않는다.
+/// 빗방울이 튀는 자리들 — 칸 윤곽에서 위를 보는 변(지금 탭 머리의 윗변, 머리줄에서 그 탭 양옆의 밑선)과 칸 안쪽 바닥.
+/// 지금 탭 제목 위로는 아무것도 지나지 않는다. 머리 위로는 칸 사이 틈만큼만 떨어지고, 바닥에서 튄 물은 칸 맨 아래
+/// [`FOOT`] 안에서 그친다.
 fn rain_floors(card: [f32; 4], head: [f32; 4]) -> Vec<[f32; 4]> {
     const SKY: f32 = 8.0;
     const MIN_W: f32 = 24.0;
-    const GAP: f32 = crate::theme::PANE_CARD_GAP;
+    // 둥근 모서리에서는 바닥이 휘어 올라가 물이 허공에서 튄다.
+    const CORNER: f32 = 6.0;
     let ([cx, cy, cw, ch], [hx, hy, hw, hh]) = (card, head);
     let (left, right) = (cx + 4.0, cx + cw - 4.0);
     [
         [hx + 8.0, hy - SKY, hw - 16.0, SKY],
         [hx + hw + 2.0, hy + 1.0, right - hx - hw - 2.0, hh - 2.0],
         [left, hy + 1.0, hx - 2.0 - left, hh - 2.0],
-        [cx - GAP, cy + ch - FOOT, cw + 2.0 * GAP, FOOT + GAP],
+        [cx + CORNER, cy + ch - RIM - FOOT, cw - 2.0 * CORNER, FOOT],
     ]
     .into_iter()
     .filter(|r| r[2] >= MIN_W)
@@ -792,7 +795,7 @@ mod tests {
 
 #[cfg(test)]
 mod floor_tests {
-    use super::{FOOT, backdrop_of, outline_starts, rain_floors};
+    use super::{FOOT, RIM, backdrop_of, outline_starts, rain_floors};
 
     #[test]
     fn the_backdrop_stays_around_its_own_pane() {
@@ -818,8 +821,9 @@ mod floor_tests {
             let floors = rain_floors(card, head);
             assert_eq!(floors.len(), if hx == 100.0 { 3 } else { 4 });
             let (ground, eaves) = floors.split_last().unwrap();
-            assert_eq!(ground[1], card[1] + card[3] - FOOT, "바닥에서 튄 물이 본문까지 올라왔다");
-            assert_eq!(ground[1] + ground[3], card[1] + card[3] + crate::theme::PANE_CARD_GAP);
+            assert_eq!(ground[3], FOOT, "바닥에서 튄 물이 본문까지 올라왔다");
+            assert_eq!(ground[1] + ground[3], card[1] + card[3] - RIM, "칸 안쪽 바닥에 닿는다");
+            assert!(ground[0] > card[0] && ground[0] + ground[2] < card[0] + card[2]);
             for &[x, y, w, h] in eaves {
                 assert!(y + h <= head[1] + head[3], "본문으로 내려왔다");
                 assert!(x >= card[0] && x + w <= card[0] + card[2], "칸 밖으로 나갔다");
