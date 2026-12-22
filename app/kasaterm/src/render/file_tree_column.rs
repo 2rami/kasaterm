@@ -741,7 +741,7 @@ pub(super) fn paint(g: &mut gpu::GpuRenderer, tree: &mut state::FileTreeState, f
                     view_top + t * fade_h,
                     tree_col_w - 1.0,
                     strip_h,
-                    theme::with_alpha(theme::bg(), a),
+                    theme::with_alpha(theme::panel_bg(), a),
                 );
             }
         }
@@ -756,7 +756,7 @@ pub(super) fn paint(g: &mut gpu::GpuRenderer, tree: &mut state::FileTreeState, f
                     view_bottom - fade_h + t * fade_h,
                     tree_col_w - 1.0,
                     strip_h,
-                    theme::with_alpha(theme::bg(), a),
+                    theme::with_alpha(theme::panel_bg(), a),
                 );
             }
         }

@@ -2397,8 +2397,18 @@ impl App {
                 } else {
                     (sb_paint_w, if git_col_w > 0.0 { git_col_x } else { win_px.0 / scale })
                 };
-                g.rect(left, 0.0, (right - left).max(0.0), win_px.1 / scale,
-                    crate::window_glass::over_material(theme::titlebar_bg()));
+                let base = crate::window_glass::over_material(theme::titlebar_bg());
+                let win_h = win_px.1 / scale;
+                if tree_col_w > 0.0 {
+                    let (tree_l, tree_r) = (tree_col_x.clamp(left, right), (tree_col_x + tree_col_w).clamp(left, right));
+                    g.rect(left, 0.0, (tree_l - left).max(0.0), win_h, base);
+                    g.rect(tree_l, 0.0, tree_r - tree_l, tree_col_top, base);
+                    g.rect(tree_l, tree_col_top, tree_r - tree_l, (win_h - tree_col_top).max(0.0),
+                        crate::window_glass::over_material(tree_col_bg));
+                    g.rect(tree_r, 0.0, (right - tree_r).max(0.0), win_h, base);
+                } else {
+                    g.rect(left, 0.0, (right - left).max(0.0), win_h, base);
+                }
             } else {
                 g.backdrop_rect(0.0, 0.0, win_px.0 / scale, win_px.1 / scale, theme::titlebar_bg());
             }
@@ -3469,7 +3479,7 @@ impl App {
                         w: tree_col_w,
                         top: tree_col_top,
                         seam_left: sidebar_on_right,
-                        bg: tree_col_bg,
+                        bg: if g.window_material() { [0; 4] } else { tree_col_bg },
                         viewport: (win_px.0 / scale, sb_win_h),
                         status_h,
                         cursor: self.cursor_px,
@@ -4557,7 +4567,8 @@ impl App {
                     &side_column::Frame {
                         x: git_col_x,
                         w: git_col_w,
-                        bg: git_col_bg,
+                        // 재질 위에서는 앞에서 이미 비치게 칠했다. 칸을 덮는 좁은 창에서만 불투명하게 다시 깐다.
+                        bg: if g.window_material() && !side_column_covers_workspace { [0; 4] } else { git_col_bg },
                         viewport: (win_px.0 / scale, win_px.1 / scale),
                         status_h,
                         git: git_panel::paint::Frame {
