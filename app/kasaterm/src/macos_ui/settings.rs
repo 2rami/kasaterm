@@ -6,6 +6,7 @@
 //! wgpu 페인터가 본문 자리에 그대로 그린다. AppKit 폼이 있는 쪽은 본문 칸 위에 폼을 얹는다.
 
 mod form;
+mod key_field;
 // 남은 쪽(터미널·창과 칸·코딩 에이전트·캐릭터·계정·연결 기기·알림·피드백)이 쓸 부품이 함께 들어 있다 —
 // 그 쪽들이 오르면 이 허용을 걷는다.
 #[allow(dead_code, unused_imports)]
@@ -795,7 +796,7 @@ mod tests {
         let gaps: Vec<usize> = lines.iter().enumerate().filter(|(_, line)| **line == Line::Gap).map(|(index, _)| index).collect();
         assert_eq!(lines.len(), all.len() + crate::native_settings::NAV_GROUPS.len() - 1);
         assert_eq!(lines[0], Line::Page(SettingsCat::General));
-        assert_eq!(gaps, [2, 5, 11]);
+        assert_eq!(gaps, [2, 5, 12]);
         let found = super::sidebar_lines("계정", &[SettingsCat::Accounts, SettingsCat::Claude]);
         assert_eq!(found, [Line::Page(SettingsCat::Accounts), Line::Page(SettingsCat::Claude)]);
         assert_eq!(super::sidebar_lines("없는말", &[]), [Line::Empty]);

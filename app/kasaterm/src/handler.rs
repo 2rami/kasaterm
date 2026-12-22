@@ -2337,69 +2337,9 @@ impl ApplicationHandler<UserEvent> for App {
         crate::win_update::init();
         #[cfg(windows)]
         crate::session_end::watch(self.proxy.clone());
-        // macOS menu bar: app submenu (About/Quit) + a "보기" submenu with
-        // the right-column toggle. Built once (NSApp exists by resumed). Clicks
-        // arrive on muda's global channel, drained in about_to_wait. Stored
-        // on self so the menu outlives this function.
         #[cfg(target_os = "macos")]
-        if self.menu.is_none() {
-            use muda::accelerator::Accelerator;
-            use muda::{Menu, MenuItem, PredefinedMenuItem, Submenu};
-            let menu = Menu::new();
-            // lite 의 앱 메뉴는 정보·종료와 편집뿐이다 — 업데이트·보기(패널) 항목이 없다.
-            let app_name = if self.lite { "KasaLite" } else { "kasaterm" };
-            let app_m = Submenu::new(app_name, true);
-            let update_item = MenuItem::new("업데이트 확인…", true, None);
-            // ⌘Q 를 가로채 종료 확인(ghostty 식)을 띄우려면 PredefinedMenuItem::quit(OS 가
-            // 직접 terminate 라 가로채기 불가) 대신 커스텀 항목으로 — MenuEvent 로 받아 앱 안 확인 카드.
-            let quit_item = MenuItem::new(
-                format!("{app_name} 종료"),
-                true,
-                "CmdOrCtrl+Q".parse::<Accelerator>().ok(),
-            );
-            let _ = app_m.append(&PredefinedMenuItem::about(None, None));
-            let _ = app_m.append(&MenuItem::with_id("open-settings", "설정…", true, None));
-            if !self.lite {
-                let _ = app_m.append(&update_item);
-            }
-            let _ = app_m.append_items(&[&PredefinedMenuItem::separator(), &quit_item]);
-            let view_m = Submenu::new("보기", true);
-            let side_item = MenuItem::new("오른쪽 패널 켜기/끄기", true, None);
-            let _ = view_m.append(&side_item);
-            let memory_item = MenuItem::with_id("open-memory-workspace", "메모리 열기", true,
-                "CmdOrCtrl+Shift+M".parse::<Accelerator>().ok());
-            let _ = view_m.append(&memory_item);
-            // 편집 메뉴 — macOS 는 이 메뉴(Cmd+V/Cmd+C 단축키)가 있어야 쿠모
-            // webview 입력창 붙여넣기가 먹는다. 다만 PredefinedMenuItem::paste/copy 는
-            // 그 단축키 keyDown 을 NSMenu 가 가로채 winit 까지 안 내려보내 터미널
-            // paste/copy 가 먹통이었다(사용자). 그래서 Copy/Paste 만 *커스텀* 항목으로
-            // 만들어 MenuEvent 로 받고, webview 우선 위임(send_*_action) 후 안 먹으면
-            // 직접 클립보드를 처리한다. Cut/SelectAll(Cmd+X/A)은 터미널이 안 쓰니 predefined 유지.
-            let copy_item = MenuItem::new("복사", true, "CmdOrCtrl+C".parse::<Accelerator>().ok());
-            let paste_item =
-                MenuItem::new("붙여넣기", true, "CmdOrCtrl+V".parse::<Accelerator>().ok());
-            let edit_m = Submenu::new("편집", true);
-            let _ = edit_m.append_items(&[
-                &PredefinedMenuItem::undo(None),
-                &PredefinedMenuItem::redo(None),
-                &PredefinedMenuItem::separator(),
-                &PredefinedMenuItem::cut(None),
-                &copy_item,
-                &paste_item,
-                &PredefinedMenuItem::select_all(None),
-            ]);
-            let _ = menu.append(&app_m);
-            let _ = menu.append(&edit_m);
-            if !self.lite {
-                let _ = menu.append(&view_m);
-            }
-            menu.init_for_nsapp();
-            self.side_menu_item = Some(side_item);
-            self.copy_menu_item = Some(copy_item);
-            self.paste_menu_item = Some(paste_item);
-            self.update_menu_item = Some(update_item);
-            self.quit_menu_item = Some(quit_item);
-            self.menu = Some(menu);
+        if self.menu_bar.is_none() {
+            self.menu_bar = crate::macos_ui::menu_bar::MenuBar::build(self.lite);
             // Sparkle 자동 업데이트 시작(.app 빌드에서만 — dev 는 framework 없어 no-op).
             if !self.lite {
                 self.sparkle_updater = crate::macos_sparkle::init();
@@ -6836,7 +6776,7 @@ impl ApplicationHandler<UserEvent> for App {
                     return;
                 }
                 // init.lua 가 묶은 키는 앱 단축키보다 먼저다(docs/lua.md).
-                if self.lua_key(&event, event_loop) {
+                if self.lua_key(&event, event_loop) || self.action_key(&event, event_loop) {
                     return;
                 }
                 // Cmd+Q (macOS) / Ctrl+Shift+Q (Win/Linux): quit, but raise the
@@ -7136,8 +7076,9 @@ impl ApplicationHandler<UserEvent> for App {
             pet.refresh();
         }
         while let Ok(ev) = muda::MenuEvent::receiver().try_recv() {
-            if ev.id.as_ref() == "open-settings" {
-                self.open_settings_window(event_loop, None, None);
+            #[cfg(target_os = "macos")]
+            if let Some(id) = crate::macos_ui::menu_bar::action_of(&ev.id).filter(|id| id.starts_with("settings.")) {
+                self.run_app_action(event_loop, id);
                 continue;
             }
             if let Some(tray) = self.tray.as_mut() {
@@ -7156,7 +7097,8 @@ impl ApplicationHandler<UserEvent> for App {
             }
             if self.media_preview.focused() { continue; }
             if self.image_preview.focused() {
-                if self.copy_menu_item.as_ref().map(|m| m.id()) == Some(&ev.id) {
+                #[cfg(target_os = "macos")]
+                if self.menu_bar.as_ref().is_some_and(|bar| bar.copy.id() == &ev.id) {
                     self.image_preview.copy(&self.proxy);
                     self.chrome_dirty = true;
                     if let Some(window) = &self.window { window.request_redraw(); }
@@ -7166,39 +7108,38 @@ impl ApplicationHandler<UserEvent> for App {
             if self.aux_document_menu_action(ev.id.as_ref(), event_loop) {
                 continue;
             }
-            if self.side_menu_item.as_ref().map(|m| m.id()) == Some(&ev.id) {
-                self.toggle_git_col();
-            } else if self.paste_menu_item.as_ref().map(|m| m.id()) == Some(&ev.id) {
-                self.paste_from_menu();
-            } else if self.copy_menu_item.as_ref().map(|m| m.id()) == Some(&ev.id) {
-                if self.settings_window_focused() {
-                    if !self.settings_native_edit(false) {
-                        self.with_settings_window_input(Self::native_settings_copy_selection);
+            #[cfg(target_os = "macos")]
+            {
+                use crate::macos_ui::menu_bar;
+                let ours = |pick: fn(&menu_bar::MenuBar) -> &muda::MenuItem| self.menu_bar.as_ref().is_some_and(|bar| pick(bar).id() == &ev.id);
+                if let Some(id) = menu_bar::action_of(&ev.id) {
+                    self.run_app_action(event_loop, id);
+                } else if ours(|bar| &bar.paste) {
+                    self.paste_from_menu();
+                } else if ours(|bar| &bar.copy) {
+                    if self.settings_window_focused() {
+                        if !self.settings_native_edit(false) {
+                            self.with_settings_window_input(Self::native_settings_copy_selection);
+                        }
+                        continue;
                     }
-                    continue;
+                    // Cmd+C: webview 우선 copy: 위임 → 안 먹으면 터미널 선택영역 복사.
+                    let to_webview = !(crate::verification_run() && std::env::var_os("KASATERM_TEST_IMAGE_PREVIEW").is_some())
+                        && crate::macos_open::send_copy_action();
+                    if !to_webview && self.selection.is_some() {
+                        self.copy_selection();
+                    }
+                } else if menu_bar::is_quit(&ev.id) {
+                    // ⌘Q 는 트레이 「종료」와 같은 길이다 — 도는 작업이 있으면 앱 안 모달로 묻고, 없으면 바로 끈다. 전에는
+                    // NSAlert `runModal` 을 띄웠는데 그 동안 winit 루프가 통째로 서서 화면·출력 펌프가 멈췄다
+                    // (「경고창 있으면 왜 멈춰」). 시스템 대화상자를 다시 쓰지 마라.
+                    self.quit_app(event_loop);
+                    return;
                 }
-                // Cmd+C: webview 우선 copy: 위임 → 안 먹으면 터미널 선택영역 복사.
-                #[cfg(target_os = "macos")]
-                let to_webview = !(crate::verification_run() && std::env::var_os("KASATERM_TEST_IMAGE_PREVIEW").is_some())
-                    && crate::macos_open::send_copy_action();
-                #[cfg(not(target_os = "macos"))]
-                let to_webview = false;
-                if !to_webview && self.selection.is_some() {
-                    self.copy_selection();
-                }
-            } else if self.update_menu_item.as_ref().map(|m| m.id()) == Some(&ev.id) {
-                // 계정 메뉴와 같다 — 이게 없으면 자동 받기로 이미 준비된 판은 「쉴 때」를 기다리느라 알림이 안 서서
-                // 눌러도 아무것도 안 뜬다.
-                crate::update_card::set_asked();
-                self.check_for_updates_now();
-            } else if self.quit_menu_item.as_ref().map(|m| m.id()) == Some(&ev.id) {
-                // ⌘Q 는 트레이 「종료」와 같은 길이다 — 도는 작업이 있으면 앱 안 모달로 묻고, 없으면 바로 끈다. 전에는
-                // NSAlert `runModal` 을 띄웠는데 그 동안 winit 루프가 통째로 서서 화면·출력 펌프가 멈췄다
-                // (「경고창 있으면 왜 멈춰」). 시스템 대화상자를 다시 쓰지 마라.
-                self.quit_app(event_loop);
-                return;
             }
         }
+        #[cfg(target_os = "macos")]
+        self.sync_menu_bar();
         // Headless verification: arm a GPU frame-readback capture once its
         // deadline passes (before autoquit, so the capture lands first).
         // capture_next 는 프레임당 하나만 받으므로 due 인 것 중 첫 건만 —

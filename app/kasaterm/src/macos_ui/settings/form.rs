@@ -117,6 +117,7 @@ enum Binding {
     Meters(Vec<(Retained<NSProgressIndicator>, Retained<NSTextField>, Retained<NSTextField>)>),
     Picture(Retained<NSImageView>),
     Notice(NoticeView),
+    Key(Retained<super::key_field::KeyField>, &'static str),
 }
 
 /// 세운 폼. 같은 모양이면 값만 고치고, 모양이 바뀌면(행이 늘고 줄면) 통째로 다시 세운다.
@@ -460,6 +461,7 @@ impl Form {
     pub(crate) fn text(&self, tag: u64, value: String) -> Option<Edit> {
         match self.binding(tag)?.0 {
             Binding::Text(_, field, _) => Some(Edit::Text { field: *field, value: Some(value), commit: false }),
+            Binding::Key(_, id) => Some(press(&SettingsAction::Shortcut(id, Some(value)))),
             _ => None,
         }
     }
@@ -516,7 +518,7 @@ impl Form {
                 Edit::Press(targets.get(index)?.clone())
             }
             Binding::Color(well, paint) => press(&(paint.0)(srgb(&well.color())?)),
-            Binding::Meters(_) | Binding::Picture(_) => return None,
+            Binding::Meters(_) | Binding::Picture(_) | Binding::Key(..) => return None,
             Binding::Notice(view) => press(&view.built.buttons.get(part.checked_sub(1)?)?.1),
         })
     }
@@ -1016,6 +1018,13 @@ impl Form {
                 area.setDelegate(Some(ProtocolObject::from_ref(&*watch)));
                 self.bind(Binding::Text(Typed::Area(area), *field, watch));
                 Retained::into_super(scroll)
+            }
+            Control::Key { id, shown } => {
+                let tag = self.tag(self.bindings.len() + 1);
+                let field = super::key_field::KeyField::new(mtm, tag, shown);
+                self.bind(Binding::Key(field.clone(), id));
+                self.controls.push((self.row.clone(), self.bindings.len() - 1, Retained::into_super(Retained::into_super(field.clone()))));
+                Retained::into_super(Retained::into_super(Retained::into_super(field)))
             }
             Control::Buttons(buttons) => {
                 let line = stack(mtm, false, 8.0);
@@ -1583,6 +1592,7 @@ fn refresh_control(
                 paint_meter(bar, name, detail, meter);
             }
         }
+        (Control::Key { shown, .. }, Binding::Key(field, _)) => field.show(shown),
         (Control::Picture { .. }, Binding::Picture(view)) => {
             if let Some(image) = pictures.next().flatten() {
                 view.setImage(Some(&image));
@@ -1705,6 +1715,7 @@ fn same_shape(a: &Page, b: &Page) -> bool {
             Some(Control::ColorField { field, .. }) => format!("colorfield{field:?}"),
             Some(Control::Swatches(w)) => format!("swatches{}", w.iter().map(|(c, _)| c.label.as_str()).collect::<Vec<_>>().join("\u{1f}")),
             Some(Control::Nudge { .. }) => "nudge".into(),
+            Some(Control::Key { id, .. }) => format!("key{id}"),
             Some(Control::Meters(m)) => format!("meters{}", m.len()),
             Some(Control::Picture { height, .. }) => format!("picture{height}"),
             Some(Control::Canvas { id, height }) => format!("canvas{id}{height}"),

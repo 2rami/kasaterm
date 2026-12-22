@@ -42,6 +42,7 @@ impl App {
         self.weather_settings_changed();
         self.place_tabs(socket::read_tab_position());
         self.reload_pane_options(&settings);
+        self.reload_shortcuts(&settings);
         self.cursor_shape = socket::read_cursor_shape();
         self.cursor_thickness = socket::read_cursor_thickness();
         self.terminal_prefs = terminal_preferences::Prefs::from_settings(&settings);

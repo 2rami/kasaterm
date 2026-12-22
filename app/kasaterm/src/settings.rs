@@ -1393,6 +1393,12 @@ impl App {
                 }
             }
             SettingsAction::PaneOption(change) => self.apply_pane_option(change),
+            SettingsAction::Shortcut(id, text) => self.set_shortcut(id, text.as_deref()),
+            SettingsAction::RecordShortcut(id) => {
+                let same = self.settings_scene.recording_shortcut == Some(id);
+                self.settings_scene.recording_shortcut = (!same).then_some(id);
+                self.chrome_dirty = true;
+            }
             SettingsAction::CursorShape(shape) => {
                 if self.cursor_shape != shape {
                     self.cursor_shape = shape;

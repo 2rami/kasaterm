@@ -22,6 +22,7 @@ pub(crate) mod look;
 pub(crate) mod app_menus;
 pub(crate) mod material;
 pub(crate) mod menu;
+pub(crate) mod menu_bar;
 pub(crate) mod menus;
 pub(crate) mod notice;
 pub(crate) mod popover;

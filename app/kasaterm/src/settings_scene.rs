@@ -12,6 +12,8 @@ pub(crate) struct SettingsScene {
     scroll_max: f32,
     navigation_scroll: f32,
     pub(crate) query: String,
+    /// 다음에 누른 키를 받을 동작(「단축키」, wgpu 화면만).
+    pub(crate) recording_shortcut: Option<&'static str>,
     hits: Vec<crate::native_settings::Hit>,
     keyboard_focus: Option<crate::native_settings::Target>,
     keyboard_anchor: Option<crate::native_settings::Rect>,
@@ -53,6 +55,7 @@ impl Default for SettingsScene {
             scroll: 0.0,
             scroll_max: 0.0,
             navigation_scroll: 0.0,
+            recording_shortcut: None,
             query: String::new(),
             hits: Vec::new(),
             keyboard_focus: None,

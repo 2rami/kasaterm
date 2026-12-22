@@ -95,6 +95,8 @@ kasa.bind("cmd+k", function(ctx) kasa.toast("지금 칸 " .. ctx.pane) end, { de
 
 ### 이름 붙은 동작
 
+같은 동작이 메뉴 막대와 설정 「단축키」에도 있다. 설정에서 고친 키보다 init.lua 가 묶은 키가 먼저다.
+
 | 동작 | 옵션 | 하는 일(기본 키) |
 |---|---|---|
 | `pane.split` | `direction` = `right`(기본)·`down` | 지금 칸 나누기(⌘D · ⇧⌘D) |
@@ -108,6 +110,12 @@ kasa.bind("cmd+k", function(ctx) kasa.toast("지금 칸 " .. ctx.pane) end, { de
 | `settings.toggle` | | 설정 열기·닫기(⌘,) |
 | `renderer.refresh` | | 화면 새로고침(⇧⌘R) |
 | `config.reload` | | init.lua 다시 불러오기 |
+| `room.next` · `room.previous` · `room.rename` · `room.close` | | 다음·앞 방, 이름 바꾸기, 닫기 |
+| `tab.new` · `tab.next` · `tab.previous` | | 새 탭(⌥⌘T), 다음·앞 탭(⌃⇥ · ⌃⇧⇥) |
+| `pane.split.auto` · `pane.zoom` · `pane.balance` · `pane.close` | | 알맞은 쪽으로 나누기(⌘↩), 확대(⇧⌘↩), 크기 고르게, 닫기(⌥⌘W) |
+| `pane.float` · `float.minimize_all` · `float.restore_all` | | 떠 있는 창으로 떼기(⌥⌘↩), 모두 접기(⌥⇧⌘↩), 모두 펴기 |
+| `view.sidebar` · `view.info` · `view.files` | | 사이드바(⌘/)·정보 칼럼·파일 트리 여닫기 |
+| `window.fullscreen` · `memory.open` | | 전체 화면(⌃⌘F), 메모리(⇧⌘M) |
 
 ## 설정 — `kasa.set(키, 값)`
 

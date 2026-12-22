@@ -1572,7 +1572,21 @@ impl App {
     /// 끼운다 — 그 칸이 먼저 연 칸들이 뒤에 잇대어 있으면 그 끝에. 그래서 한 칸이 부른
     /// 학생들이 부른 순서대로 그 옆에 붙는다.
     pub(crate) fn rebento_window(&mut self, window: usize, added: &[String], opener: Option<&str>) {
-        if !self.pane_options.autobalance || !self.bento_owns(window) {
+        if self.pane_options.autobalance {
+            self.lay_out_evenly(window, added, opener);
+        }
+    }
+
+    /// 메뉴 「칸 크기 고르게」 — 자동 배치를 꺼 두었어도 사람이 시키면 한 번 짠다.
+    pub(crate) fn balance_room(&mut self, window: usize) {
+        self.lay_out_evenly(window, &[], None);
+        let (cols, rows) = self.window_cells();
+        self.resize_backend(cols, rows);
+        self.chrome_dirty = true;
+    }
+
+    fn lay_out_evenly(&mut self, window: usize, added: &[String], opener: Option<&str>) {
+        if !self.bento_owns(window) {
             return;
         }
         let shape = self.bento_shape_for(window, 0);

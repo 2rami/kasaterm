@@ -4022,10 +4022,6 @@ impl App {
     }
 
     pub(crate) fn aux_document_menu_action(&mut self, id: &str, event_loop: &ActiveEventLoop) -> bool {
-        if id == "open-memory-workspace" {
-            self.open_memory_workspace(event_loop);
-            return true;
-        }
         if !id.starts_with("aux-document:") { return false; }
         let Some((prefix, action)) = id.rsplit_once(':') else { return true; };
         let Some(index) = self.aux.windows.iter().position(|aux| {

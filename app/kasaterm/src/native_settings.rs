@@ -5,6 +5,7 @@
 
 use super::*;
 mod notifications;
+mod shortcuts;
 mod login_probe;
 mod typography;
 pub(crate) mod appearance_shell;
@@ -971,6 +972,7 @@ fn take_paint_feedback() -> PaintFeedback {
 }
 
 pub(crate) struct Snapshot {
+    recording_shortcut: Option<&'static str>,
     /// 맥 AppKit 껍데기가 사이드바·검색·제목을 쥐고 있다 — 페인터는 `area` 의 본문만 그린다.
     pub(crate) appkit_shell: bool,
     /// 이 쪽은 AppKit 폼이 본문을 그린다 — 페인터는 바탕과 비워 둔 자리만 그린다.
@@ -1356,6 +1358,7 @@ impl App {
             tabs_on_top: self.tabs_on_top,
             sidebar_right: self.sidebar_right,
             pane_options: self.pane_options,
+            recording_shortcut: self.settings_scene.recording_shortcut,
             cursor_shape: self.cursor_shape,
             terminal_prefs: self.terminal_prefs,
             cursor_thickness: scene.range_drag.filter(|drag| drag.setting == RangeSetting::CursorWidth)
@@ -2357,6 +2360,18 @@ impl App {
         if event.state != ElementState::Pressed {
             return true;
         }
+        if let Some(id) = self.settings_scene.recording_shortcut {
+            let PhysicalKey::Code(code) = event.physical_key else { return true };
+            let Some(chord) = crate::lua_config::chord_of(code, self.modifiers) else { return true };
+            self.settings_scene.recording_shortcut = None;
+            self.chrome_dirty = true;
+            match crate::app_actions::chord_text(&chord).as_str() {
+                "escape" => {}
+                "backspace" => self.set_shortcut(id, Some("")),
+                text => self.set_shortcut(id, Some(text)),
+            }
+            return true;
+        }
         let editor_mod = if cfg!(target_os = "macos") { self.modifiers.super_key() } else { self.modifiers.control_key() };
         if editor_mod && !self.settings_scene.first_run()
             && matches!(&event.logical_key, Key::Character(key) if key.eq_ignore_ascii_case("f")) {
@@ -3108,7 +3123,7 @@ struct NavigationLayout {
 
 /// 옆 목록 묶음이 시작하는 자리(`SettingsCat::NAV` 안). Rex 설정처럼 이름 머리 없이 틈으로만 가른다(2026-12-17) —
 /// 「화면·에이전트·계정·기기·앱」 머리가 각 묶음의 쪽 이름과 겹쳐 읽혔다.
-pub(crate) const NAV_GROUPS: [usize; 4] = [0, 2, 4, 9];
+pub(crate) const NAV_GROUPS: [usize; 4] = [0, 2, 4, 10];
 /// 묶음 사이 틈.
 const NAV_GROUP_GAP: f32 = 14.0;
 
@@ -3135,6 +3150,7 @@ fn category_tile(cat: SettingsCat) -> theme::TileHue {
         SettingsCat::Machines => Ansi(5),
         SettingsCat::Feedback => Ansi(1),
         SettingsCat::Notifications => Ansi(3),
+        SettingsCat::Shortcuts => Mix(2, 6),
         SettingsCat::General => Gray,
     }
 }
@@ -3184,6 +3200,7 @@ fn category_matches(cat: SettingsCat, query: &str) -> bool {
             "창 투명도 투명 불투명 블러 흐림 배경 밝기 transparency opacity blur acrylic backdrop brightness glass",
         ),
         SettingsCat::Notifications => "알림 자리 위치 시스템 알림 소리 음량 배지 독 Dock 작업표시줄 쉬는 중 휴식 OSC 9 OSC 777 일하는 중 기다림 막힘 오류 끝남 notification sound volume badge idle working blocked error done",
+        SettingsCat::Shortcuts => "단축키 키 바꾸기 핫키 나누기 확대 탭 방 초점 메뉴 막대 shortcut hotkey keybinding keymap menu",
         SettingsCat::Appearance => "색과 모양 테마 theme 색상 밝기 팔레트 강조색 모서리 다크 화면 글꼴 배율 크기 대비 기기 아이콘 appearance color accent scale contrast ui font",
         SettingsCat::Statusbar => "하단 상태줄 상태바 사용량 cpu 메모리 계정 표시 statusbar usage memory",
         SettingsCat::Weather => "날씨 비 물방울 프로세스바 애니메이션 움직임 투명도 weather rain motion",
@@ -3363,6 +3380,7 @@ pub(crate) fn paint(g: &mut gpu::GpuRenderer, snapshot: &Snapshot) -> PaintOutpu
             paint_window_panes(g, snapshot, &mut hits, content_x, &mut y, content_w);
         }
         SettingsCat::Notifications => notifications::paint_notifications(g, snapshot, &mut hits, content_x, &mut y, content_w),
+        SettingsCat::Shortcuts => shortcuts::paint(g, snapshot, &mut hits, content_x, &mut y, content_w),
         SettingsCat::Appearance | SettingsCat::Statusbar | SettingsCat::Weather => {
             let (x, w) = (content_x, content_w);
             let controls_top = y + snapshot.scroll - body_top;
@@ -7088,6 +7106,7 @@ pub(crate) fn appkit_page(s: &Snapshot) -> Option<crate::macos_ui::settings::Pag
         SettingsCat::Appearance | SettingsCat::Weather | SettingsCat::Statusbar => appearance_appkit::appkit_page(s),
         SettingsCat::WindowPanes => window_panes_appkit::appkit_page(s),
         SettingsCat::Notifications => notifications_appkit::appkit_page(s),
+        SettingsCat::Shortcuts => shortcuts::appkit_page(s),
         SettingsCat::Feedback => feedback_appkit::appkit_page(s),
         SettingsCat::Machines => devices_appkit::appkit_page(s),
         SettingsCat::Claude => agents_appkit::appkit_page(s),
@@ -7096,7 +7115,7 @@ pub(crate) fn appkit_page(s: &Snapshot) -> Option<crate::macos_ui::settings::Pag
         SettingsCat::Theme => characters_appkit::themes_page(s),
         _ => return None,
     };
-    page.note = crate::lua_config::settings_note(s.cat);
+    page.note = crate::lua_config::settings_note(s.cat).or(page.note);
     Some(page)
 }
 
@@ -7112,6 +7131,7 @@ fn category_meta(cat: SettingsCat) -> (&'static str, &'static str, &'static str)
             "시작 위치와 파일, 스크롤의 기본값을 정합니다",
         ),
         SettingsCat::Notifications => ("알림", "settings-notifications", "이 기기의 알림과 배지, 소리를 정합니다"),
+        SettingsCat::Shortcuts => ("단축키", "settings-shortcuts", "앱 동작마다 키를 보고 바꿉니다"),
         SettingsCat::Appearance => (
             "외형",
             "umbrella",
@@ -8581,7 +8601,7 @@ mod navigation_layout_tests {
         assert!(layout.groups);
         assert_eq!(layout.row_height, 32.0);
         assert_eq!(navigation_row(&layout, 0, 0.0).1, layout.viewport.1);
-        for start in super::NAV_GROUPS.iter().skip(1).filter(|start| **start + 1 < 10) {
+        for start in super::NAV_GROUPS.iter().skip(1).filter(|start| **start + 1 < crate::SettingsCat::NAV.len()) {
             assert_eq!(navigation_row(&layout, *start, 0.0).1 - navigation_row(&layout, start - 1, 0.0).1, 50.0);
             assert_eq!(navigation_row(&layout, start + 1, 0.0).1 - navigation_row(&layout, *start, 0.0).1, 36.0);
         }

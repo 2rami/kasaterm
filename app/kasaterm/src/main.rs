@@ -18,6 +18,7 @@ mod window_glass;
 mod auxwin;
 mod agent_state;
 mod agent_transitions;
+mod app_actions;
 mod lua_config;
 mod bridge;
 mod cells;
@@ -4717,6 +4718,8 @@ impl ImeFocus {
 pub(crate) enum SettingsCat {
     General,
     Notifications,
+    /// 단축키 — 앱 동작마다 키를 보고 바꾼다(`app_actions`).
+    Shortcuts,
     Appearance,
     /// 터미널 글꼴·글자·커서·선택·키·권한·셸. 「외형」 한 쪽에 모두 쌓여 찾기 어려워 Rex 처럼
     /// 외형·터미널·창과 칸 세 쪽으로 나눴다(2026-12-16).
@@ -4772,7 +4775,7 @@ impl SettingsCat {
     /// 하위 페이지의 기존 키는 검색과 바로가기가 계속 사용한다.
     /// Rex 설정의 차례(2026-12-17) — 앱 일반·기기, 창과 칸·외형, 터미널·에이전트·캐릭터·계정·알림, 피드백.
     /// 맨 앞 칸이 설정을 처음 열 때의 쪽이다(`settings_scene`).
-    pub(crate) const NAV: [SettingsCat; 10] = [
+    pub(crate) const NAV: [SettingsCat; 11] = [
         Self::General,
         Self::Machines,
         Self::WindowPanes,
@@ -4782,6 +4785,7 @@ impl SettingsCat {
         Self::Students,
         Self::Accounts,
         Self::Notifications,
+        Self::Shortcuts,
         Self::Feedback,
     ];
 
@@ -4822,6 +4826,7 @@ impl SettingsCat {
         match self {
             Self::General => "general",
             Self::Notifications => "notifications",
+            Self::Shortcuts => "shortcuts",
             Self::Appearance => "appearance",
             Self::Terminal => "terminal",
             Self::WindowPanes => "window",
@@ -4925,6 +4930,10 @@ impl SettingsInput {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum SettingsAction {
     Notification(notification_settings::Change),
+    /// 앱 동작의 키 — `None` 은 기본 키로, 빈 글자는 키 떼기.
+    Shortcut(&'static str, Option<String>),
+    /// wgpu 설정 화면에서 다음에 누른 키를 이 동작에 받는다.
+    RecordShortcut(&'static str),
     TerminalPermission(terminal_permissions::Change),
     /// 「앱 일반」 맨 위 새 판 줄의 단추 — 지금 확인·받기·다시 켜기.
     Update(update_card::Action),
@@ -6259,22 +6268,12 @@ struct App {
     pane_action_hits: Vec<(String, ActionKind, (f32, f32, f32, f32))>,
     /// 모든 창의 학생 동작·상태 효과가 같은 시간축을 쓰게 한다.
     version_anim_start: Instant,
-    /// macOS menu bar (muda). Held here because the menu must outlive the
-    /// app; `side_menu_item` is matched against incoming MenuEvent ids to
-    /// toggle the right column from the menu. 짓고 읽는 곳이 전부 cfg(macos) 라
-    /// 다른 플랫폼에선 자리만 차지한다 — 필드째 접으면 생성자까지 갈라져야 해서
-    /// 경고만 끈다.
+    /// 문서 뷰어의 메뉴 막대. 앱의 것은 `menu_bar` 다 — 둘 다 놓으면 메뉴가 사라져 여기 쥐고 있는다.
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     menu: Option<muda::Menu>,
-    side_menu_item: Option<muda::MenuItem>,
-    /// 편집 메뉴 복사/붙여넣기 — 네이티브 PredefinedMenuItem 은 Cmd+C/Cmd+V
-    /// keyDown 을 가로채 터미널까지 안 내려보낸다(먹통). 커스텀 항목으로 만들어
-    /// MenuEvent id 로 매칭, webview 우선 위임 후 폴백으로 직접 클립보드 처리.
-    copy_menu_item: Option<muda::MenuItem>,
-    paste_menu_item: Option<muda::MenuItem>,
-    /// "업데이트 확인" 메뉴 — MenuEvent id 로 매칭해 Sparkle checkForUpdates 를 부른다.
-    update_menu_item: Option<muda::MenuItem>,
-    /// "kasaterm 종료"(⌘Q) 메뉴 — MenuEvent id 로 매칭해 종료 확인 카드를 띄운다.
+    #[cfg(target_os = "macos")]
+    menu_bar: Option<macos_ui::menu_bar::MenuBar>,
+    /// 뷰어의 「종료」(⌘Q) — MenuEvent id 로 매칭해 저장 안 한 글을 먼저 묻는다.
     quit_menu_item: Option<muda::MenuItem>,
     /// 트레이 — 있으면 창 닫기는 숨기기다(`tray.rs`). 검증 실행·lite 는 없다.
     tray: Option<tray::Tray>,
@@ -6757,10 +6756,8 @@ impl App {
             pane_action_hits: Vec::new(),
             version_anim_start: Instant::now(),
             menu: None,
-            side_menu_item: None,
-            copy_menu_item: None,
-            paste_menu_item: None,
-            update_menu_item: None,
+            #[cfg(target_os = "macos")]
+            menu_bar: None,
             quit_menu_item: None,
             tray: None,
             general,
@@ -6785,6 +6782,7 @@ impl App {
             pane_options: {
                 let options = pane_options::PaneOptions::load(&pane_settings);
                 options.motion.set();
+                app_actions::load(&pane_settings);
                 options
             },
             pressed_pointer_buttons: HashSet::new(),

@@ -143,6 +143,7 @@ fn symbol(cat: SettingsCat) -> (&'static str, Retained<NSColor>) {
     match cat {
         SettingsCat::Appearance => ("umbrella.fill", NSColor::systemIndigoColor()),
         SettingsCat::Terminal | SettingsCat::Shell => ("apple.terminal.fill", NSColor::systemGreenColor()),
+        SettingsCat::Shortcuts => ("keyboard.fill", NSColor::systemGrayColor()),
         SettingsCat::WindowPanes => ("rectangle.split.2x1.fill", NSColor::systemTealColor()),
         SettingsCat::Weather => ("cloud.rain.fill", NSColor::systemBlueColor()),
         SettingsCat::Statusbar => ("rectangle.bottomthird.inset.filled", NSColor::systemCyanColor()),

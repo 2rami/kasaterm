@@ -198,22 +198,38 @@ fn lookup(key: PhysicalKey, mods: Mods) -> Option<Binding> {
 
 /// 단축키 표의 툴팁 글자. 사람이 그 동작을 다른 키에 묶었으면 그 키, 기본 키를 다른 데 썼으면 빈 글자,
 /// 아니면 None(기본 표대로).
-pub(crate) fn shortcut_label(action: (&str, Option<&str>), default: Option<Chord>, mac: bool) -> Option<String> {
+pub(crate) fn shortcut_label(action: &str, default: Option<Chord>, mac: bool) -> Option<String> {
     label_from(&KEYMAP.read().ok()?, action, default, mac)
 }
 
-fn label_from(map: &[Binding], action: (&str, Option<&str>), default: Option<Chord>, mac: bool) -> Option<String> {
+fn label_from(map: &[Binding], action: &str, default: Option<Chord>, mac: bool) -> Option<String> {
     let mine = map.iter().find(|b| match &b.target {
-        Target::Action { name, args } => {
-            let dir = args.get("direction").and_then(Value::as_str);
-            name == action.0 && action.1.is_none_or(|want| dir.unwrap_or("right") == want)
-        }
+        Target::Action { name, args } => action_id(name, args) == action,
         Target::Function { .. } => false,
     });
     if let Some(b) = mine {
         return Some(b.chord.label(mac));
     }
     default.filter(|d| map.iter().any(|b| &b.chord == d)).map(|_| String::new())
+}
+
+/// init.lua 의 동작 이름과 방향 → 앱 동작 표(`app_actions`)의 이름.
+fn action_id(name: &str, args: &Value) -> String {
+    match name {
+        "pane.split" | "pane.focus" | "pane.swap" => {
+            format!("{name}.{}", args.get("direction").and_then(Value::as_str).unwrap_or("right"))
+        }
+        _ => name.into(),
+    }
+}
+
+/// 다시 불러오기는 GUI 에 결과를 붙이러 돌아온다 — GUI 에서 기다리면 서로 기다린다.
+pub(crate) fn reload_later() {
+    let _ = std::thread::Builder::new().name("kasa-lua-reload".into()).spawn(|| {
+        if let Some(config) = CONFIG.get() {
+            let _ = config.reload(Duration::from_secs(20));
+        }
+    });
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -379,53 +395,13 @@ impl App {
     }
 
     fn run_lua_action(&mut self, event_loop: &ActiveEventLoop, name: &str, args: &Value) {
-        let dir = args.get("direction").and_then(Value::as_str);
-        let focus = || match dir {
-            Some("left") => Some(crate::FocusDir::Left),
-            Some("right") => Some(crate::FocusDir::Right),
-            Some("up") => Some(crate::FocusDir::Up),
-            Some("down") => Some(crate::FocusDir::Down),
-            _ => None,
-        };
-        match name {
-            "pane.split" => {
-                let split = if dir == Some("down") { kasa_pty::SplitDir::Vertical } else { kasa_pty::SplitDir::Horizontal };
-                if let Err(e) = self.request_shell_split(split) {
-                    self.set_toast(format!("나누지 못했다: {e}"));
-                }
+        if name == "room.goto" {
+            if let Some(n) = args.get("index").and_then(Value::as_u64) {
+                self.goto_room_number(n.saturating_sub(1) as usize);
             }
-            "pane.reopen" if self.tmux.is_none() => self.reopen_closed_pane(),
-            "pane.next" => self.cycle_focus(1),
-            "pane.previous" => self.cycle_focus(-1),
-            "pane.focus" => {
-                if let Some(d) = focus() {
-                    self.focus_dir(d);
-                }
-            }
-            "pane.swap" => {
-                if let Some(d) = focus() {
-                    self.swap_dir(d);
-                }
-            }
-            "tab.close" => self.close_focused_tab(),
-            "room.new" if self.tmux.is_none() => self.request_new_window(),
-            "room.goto" => {
-                if let Some(n) = args.get("index").and_then(Value::as_u64) {
-                    self.goto_room_number(n.saturating_sub(1) as usize);
-                }
-            }
-            "settings.toggle" => { self.open_settings_window(event_loop, None, None); },
-            "renderer.refresh" => self.refresh_renderer(),
-            // 다시 불러오기는 GUI 에 결과를 붙이러 돌아온다 — 여기서 기다리면 서로 기다린다.
-            "config.reload" => {
-                let _ = std::thread::Builder::new().name("kasa-lua-reload".into()).spawn(|| {
-                    if let Some(config) = CONFIG.get() {
-                        let _ = config.reload(Duration::from_secs(20));
-                    }
-                });
-            }
-            _ => {}
+            return;
         }
+        self.run_app_action(event_loop, &action_id(name, args));
     }
 }
 
@@ -459,11 +435,11 @@ mod tests {
         };
         let cmd_d = chord_of(KeyCode::KeyD, Mods::SUPER);
         let map = vec![bind("cmd+shift+\\", split(Some("down"))), bind("cmd+j", split(None))];
-        assert_eq!(label_from(&map, ("pane.split", Some("down")), None, true).as_deref(), Some("⇧⌘\\"));
-        assert_eq!(label_from(&map, ("pane.split", Some("right")), cmd_d.clone(), true).as_deref(), Some("⌘J"));
+        assert_eq!(label_from(&map, "pane.split.down", None, true).as_deref(), Some("⇧⌘\\"));
+        assert_eq!(label_from(&map, "pane.split.right", cmd_d.clone(), true).as_deref(), Some("⌘J"));
         let taken = vec![bind("cmd+d", Target::Function { id: 1 })];
-        assert_eq!(label_from(&taken, ("pane.split", Some("right")), cmd_d.clone(), true).as_deref(), Some(""));
-        assert_eq!(label_from(&[], ("pane.split", Some("right")), cmd_d, true), None);
+        assert_eq!(label_from(&taken, "pane.split.right", cmd_d.clone(), true).as_deref(), Some(""));
+        assert_eq!(label_from(&[], "pane.split.right", cmd_d, true), None);
     }
 
     #[test]

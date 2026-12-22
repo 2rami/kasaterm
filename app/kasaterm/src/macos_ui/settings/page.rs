@@ -79,6 +79,8 @@ pub(crate) enum Control {
     Secret { field: SettingsInput, value: String, placeholder: String },
     /// 여러 줄 글 칸(NSTextView) — 행 이름 아래 전폭, `lines` 줄 높이. 버퍼·마무리는 `Field` 와 같다.
     Area { field: SettingsInput, value: String, lines: u16 },
+    /// 단축키 칸 — 누르고 새 키를 누르면 `SettingsAction::Shortcut(id, 키)`. `shown` 은 지금 키 글자(없으면 빈 글자).
+    Key { id: &'static str, shown: String },
     /// NSButton 하나 이상 — 행 오른쪽에 8 간격(이름·설명 없는 행이면 왼쪽부터).
     Buttons(Vec<Button>),
     /// 값을 고르지 않는 동작 목록(pull-down NSPopUpButton) — `title` 이 단추 글, 고른 항목의 동작 하나.
