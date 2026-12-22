@@ -15,6 +15,7 @@ use objc2_app_kit::{NSResponder, NSView};
 use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
 
 use super::bus;
+use crate::confirm_card::Fill;
 
 #[derive(Clone, Copy, Debug, Default, Hash, PartialEq, Eq)]
 pub(crate) enum Tone {
@@ -58,13 +59,6 @@ pub(crate) struct Button {
     /// 글 대신 세울 SF Symbol. 이름은 툴팁과 VoiceOver 로 남는다.
     pub(crate) symbol: Option<&'static str>,
     pub(crate) fill: Option<Fill>,
-}
-
-/// 단추 전체를 칠하는 색 — 닫기 확인에서 닫기는 빨강, 취소는 파랑이다.
-#[derive(Clone, Copy, Debug, Hash, PartialEq, Eq)]
-pub(crate) enum Fill {
-    Red,
-    Blue,
 }
 
 impl Button {
@@ -907,7 +901,7 @@ unsafe fn push_button(spec: &Button, owner: bus::Owner, targets: &mut Vec<Retain
 }
 
 /// 시스템 단추 모양은 그대로 두고 바탕과 글자만 칠한다 — 누름·꺼짐 모습은 AppKit 이 그린다.
-pub(super) unsafe fn fill_button(button: &AnyObject, fill: Fill) {
+unsafe fn fill_button(button: &AnyObject, fill: Fill) {
     unsafe {
         let color: Retained<AnyObject> = match fill {
             Fill::Red => msg_send![class(c"NSColor"), systemRedColor],

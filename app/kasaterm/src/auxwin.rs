@@ -605,7 +605,7 @@ impl AuxWindow {
         } else {
             self.viewer_prompt_hits.clear();
         }
-        if self.viewer_prompt.is_some() || self.toolbar_menu_open {
+        if self.toolbar_menu_open && self.viewer_prompt.is_none() {
             self.gpu.icon_tooltips.begin_frame();
             self.gpu.icon_tooltips.dismiss();
         } else {
@@ -1246,15 +1246,15 @@ impl AuxWindow {
             Some(message) => (message.to_string(), crate::theme::danger()),
             None => ("저장할까요? 저장 실패 시 창과 내용은 그대로 남습니다.".to_string(), crate::theme::text_dim()),
         };
-        let save = crate::native_controls::Style { primary: true, ..Default::default() };
+        use crate::confirm_card::{Button, Face};
         self.viewer_prompt_hits = crate::confirm_card::paint(&mut self.gpu, (width, height), self.cursor_px, &crate::confirm_card::Card {
             title: &title,
             rows: &[],
             lines: &[detail],
             buttons: &[
-                ("저장", ViewerPromptButton::Save, save),
-                ("저장 안 함", ViewerPromptButton::Discard, Default::default()),
-                ("취소", ViewerPromptButton::Cancel, Default::default()),
+                Button { label: "저장", action: ViewerPromptButton::Save, face: Face::SAVE },
+                Button { label: "저장 안 함", action: ViewerPromptButton::Discard, face: Face::DISCARD },
+                Button { label: "취소", action: ViewerPromptButton::Cancel, face: Face::CANCEL },
             ],
             focus: None,
             min_w: 420.0,

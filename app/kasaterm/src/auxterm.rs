@@ -893,7 +893,7 @@ impl App {
         t.close_hits = confirmation.as_ref().map_or_else(Vec::new, |dlg| {
             crate::mirror_close::paint_confirmation(&mut t.gpu, dlg, (w, h), t.cursor_px, crate::mirror_close::aux_close_anchor(dlg, &t.tabs_out.tab_hits))
         });
-        if confirmation.is_some() {
+        if confirmation.is_some() && cfg!(target_os = "macos") {
             t.gpu.icon_tooltips.begin_frame();
             t.gpu.icon_tooltips.dismiss();
         } else {

@@ -2,7 +2,7 @@
 //! main.rs 의 impl App 에서 분리. struct App·자유함수·타입은 crate root 그대로 참조.
 use super::*;
 use kasa_gridview::trail::Trail;
-use crate::{icon_tooltip::Tip, pane_signal::PaneSignal, shortcuts::Shortcut};
+use crate::{confirm_card::Button, icon_tooltip::Tip, pane_signal::PaneSignal, shortcuts::Shortcut};
 pub(crate) use crate::screenread::*;
 pub(crate) use crate::sprites::*;
 
@@ -4856,8 +4856,8 @@ impl App {
                     &p.title,
                     &p.lines,
                     &[
-                        ("옮기기", MoveBtn::Move, crate::native_controls::Style { primary: true, ..Default::default() }),
-                        ("취소", MoveBtn::Cancel, Default::default()),
+                        Button { label: "옮기기", action: MoveBtn::Move, face: MoveBtn::Move.face() },
+                        Button { label: "취소", action: MoveBtn::Cancel, face: MoveBtn::Cancel.face() },
                     ],
                     MoveBtn::Cancel,
                 );
@@ -4957,7 +4957,11 @@ impl App {
                 || self.info.machine_menu.is_some() || self.info.pane_menu.is_some()
                 || self.sidebar_menu.is_some() || self.info.navigation.room_menu.is_some()
                 || self.file_tree.ctx_menu.is_some() || self.git.panel_menu_open();
-            if modal || menu || self.update_card.covers(cursor)
+            if modal && !cfg!(target_os = "macos") {
+                g.begin_layer(crate::layer::Layer::Tooltip as u8);
+                Self::paint_icon_tooltip(g, cursor, (win_px.0 / scale, win_px.1 / scale));
+                g.end_layer();
+            } else if modal || menu || self.update_card.covers(cursor)
                 || self.restore_toast_rect.is_some_and(|(x, y, w, h)| cursor.0 >= x && cursor.0 < x + w && cursor.1 >= y && cursor.1 < y + h)
                 || self.file_tree.drag.as_ref().is_some_and(|drag| drag.active) || drag_source.is_some()
             {
@@ -6285,11 +6289,10 @@ pub(crate) fn paint_account_switch_confirm(
     use crate::session::AccountSwitchBtn;
     let (title, lines) = crate::session::account_switch_confirm_text(&p.to_label, &p.impact);
     // 이어붙일 대화가 없는 pane 이 섞여 있으면 그 전환은 되돌릴 수 없으므로 위험 단추.
-    let fresh = p.impact.fresh > 0;
-    let switch = crate::native_controls::Style { primary: !fresh, danger: fresh, ..Default::default() };
+    let risky = p.impact.fresh > 0;
     confirm_lines_card(g, win, cursor, &title, &lines, &[
-        ("전환", AccountSwitchBtn::Switch, switch),
-        ("취소", AccountSwitchBtn::Cancel, Default::default()),
+        Button { label: "전환", action: AccountSwitchBtn::Switch, face: AccountSwitchBtn::Switch.face(risky) },
+        Button { label: "취소", action: AccountSwitchBtn::Cancel, face: AccountSwitchBtn::Cancel.face(risky) },
     ], AccountSwitchBtn::Switch)
 }
 
@@ -6300,7 +6303,7 @@ pub(crate) fn confirm_lines_card<B: Copy + PartialEq>(
     cursor: (f32, f32),
     title: &str,
     lines: &[String],
-    buttons: &[(&str, B, crate::native_controls::Style)],
+    buttons: &[Button<B>],
     focus: B,
 ) -> Vec<(B, (f32, f32, f32, f32))> {
     let lines: Vec<(String, [u8; 4])> = lines.iter().map(|line| (line.clone(), theme::text_dim())).collect();
@@ -6324,10 +6327,10 @@ pub(crate) fn paint_character_swap_confirm(
     use crate::session::CharacterSwapBtn;
     let (title, lines) = crate::session::character_swap_confirm_text(&p.to, p.resumable);
     // 이어붙일 대화가 없으면 다시 띄우기가 지금 내용을 버린다 — 계정 카드의 `fresh` 와 같은 규칙.
-    let relaunch = crate::native_controls::Style { primary: p.resumable, danger: !p.resumable, ..Default::default() };
+    let risky = !p.resumable;
     confirm_lines_card(g, win, cursor, &title, &lines, &[
-        ("다시 띄우기", CharacterSwapBtn::Relaunch, relaunch),
-        ("취소", CharacterSwapBtn::Cancel, Default::default()),
+        Button { label: "다시 띄우기", action: CharacterSwapBtn::Relaunch, face: CharacterSwapBtn::Relaunch.face(risky) },
+        Button { label: "취소", action: CharacterSwapBtn::Cancel, face: CharacterSwapBtn::Cancel.face(risky) },
     ], CharacterSwapBtn::Relaunch)
 }
 

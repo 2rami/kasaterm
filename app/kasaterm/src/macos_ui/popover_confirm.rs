@@ -1,4 +1,5 @@
-//! 맥의 확인 — 닫으려는 탭·칸·방 머리에 붙는 NSPopover, 가리킬 자리가 없는 확인은 본창의 NSAlert 시트.
+//! 맥의 확인 — 닫으려는 탭·칸·방 머리에 붙는 NSPopover, 가리킬 자리가 없는 확인은 같은 내용의 본창 시트.
+//! 시트를 NSAlert 로 띄우던 때는 macOS 26 이 단추의 그림을 글 위에 겹쳐 그리고 색도 칠하지 않았다(2026-12-22).
 //!
 //! 상태 모델(`confirm_close`·`account_switch_confirm`·`character_swap_confirm`·`move_confirm`)은 그대로 두고,
 //! 매 차례(`about_to_wait`) 그 모델과 떠 있는 AppKit 부품을 맞춘다. 누른 단추는 `bus` 로 돌아와
@@ -6,16 +7,13 @@
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
-use std::rc::Rc;
 
-use objc2::rc::Retained;
-use objc2::runtime::{AnyClass, AnyObject, Bool};
-use objc2::msg_send;
-use objc2_foundation::NSString;
 use winit::event_loop::ActiveEventLoop;
 
 use super::bus::{self, Kind, Owner};
-use super::popover::{self, Button, Content, Fill, Item, Mark, Role, Row as PopRow, Tone};
+use super::popover_sheet::Sheet;
+use super::popover::{self, Button, Content, Item, Mark, Role, Row as PopRow, Tone};
+use crate::confirm_card::Face;
 use crate::{App, CloseWhy, ConfirmBtn};
 
 #[derive(Clone, Copy, Debug, Hash, PartialEq, Eq)]
@@ -44,19 +42,12 @@ struct Live {
     picks: Vec<Pick>,
     /// 결정 없이 닫혔을 때(바깥 누름·Esc) 고를 것.
     dismiss: Pick,
-    sheet_key: u64,
     window: winit::window::WindowId,
 }
 
 enum View {
     Popover(popover::Shown),
     Sheet(Sheet),
-}
-
-/// 시트 하나. 단추를 눌러 끝난 시트는 AppKit 이 이미 걷었으니 다시 거두지 않는다.
-struct Sheet {
-    alert: Retained<AnyObject>,
-    ended: Rc<Cell<bool>>,
 }
 
 #[derive(Default)]
@@ -77,13 +68,21 @@ struct Want {
     title: String,
     info: String,
     rows: Vec<Row>,
-    buttons: Vec<(String, Role, Pick)>,
-    /// 팝오버 단추마다 글 대신 세울 아이콘. 비면 글 단추다(시트는 늘 글).
-    symbols: Vec<&'static str>,
-    /// 단추마다 채울 색. 비면 시스템 색이다.
-    fills: Vec<Option<Fill>>,
+    buttons: Vec<WantButton>,
     dismiss: Pick,
     progress: bool,
+}
+
+/// 글 대신 아이콘이 서는 단추. 이름은 툴팁과 VoiceOver 로 남는다.
+struct WantButton {
+    label: &'static str,
+    role: Role,
+    pick: Pick,
+    face: Face,
+}
+
+impl WantButton {
+    fn symbol(&self) -> Option<&'static str> { super::app_menus::symbol(self.face.icon) }
 }
 
 struct Row {
@@ -123,36 +122,34 @@ impl App {
                 let p = self.account_switch_confirm.as_ref().filter(|p| p.surface == crate::session::ConfirmSurface::Main)?;
                 let (title, lines) = crate::session::account_switch_confirm_text(&p.to_label, &p.impact);
                 // 이어붙일 대화가 없는 칸이 섞이면 되돌릴 수 없는 전환이다 — 위험 단추.
-                let switch = if p.impact.fresh > 0 { Role::Destructive } else { Role::Default };
-                self.sheet_want(title, lines.join("\n"), vec![
-                    ("전환".into(), switch, Pick::Account(B::Switch)),
-                    ("취소".into(), Role::Cancel, Pick::Account(B::Cancel)),
-                ], Pick::Account(B::Cancel))
+                let risky = p.impact.fresh > 0;
+                let switch = if risky { Role::Destructive } else { Role::Default };
+                let button = |label, role, b: B| WantButton { label, role, pick: Pick::Account(b), face: b.face(risky) };
+                self.sheet_want(title, lines.join("\n"),
+                    vec![button("전환", switch, B::Switch), button("취소", Role::Cancel, B::Cancel)], Pick::Account(B::Cancel))
             }
             Which::Swap => {
                 use crate::session::CharacterSwapBtn as B;
                 let p = self.character_swap_confirm.as_ref()?;
                 let (title, lines) = crate::session::character_swap_confirm_text(&p.to, p.resumable);
                 let relaunch = if p.resumable { Role::Default } else { Role::Destructive };
-                self.sheet_want(title, lines.join("\n"), vec![
-                    ("다시 띄우기".into(), relaunch, Pick::Swap(B::Relaunch)),
-                    ("취소".into(), Role::Cancel, Pick::Swap(B::Cancel)),
-                ], Pick::Swap(B::Cancel))
+                let button = |label, role, b: B| WantButton { label, role, pick: Pick::Swap(b), face: b.face(!p.resumable) };
+                self.sheet_want(title, lines.join("\n"),
+                    vec![button("다시 띄우기", relaunch, B::Relaunch), button("취소", Role::Cancel, B::Cancel)], Pick::Swap(B::Cancel))
             }
             Which::Move => {
                 use crate::drag_transfer::MoveBtn as B;
                 let p = self.move_confirm.as_ref()?;
                 // Return 은 취소다 — 칸에 치던 Return 이 대화를 다른 기기로 보내면 안 된다.
-                self.sheet_want(p.title.clone(), p.lines.join("\n"), vec![
-                    ("취소".into(), Role::DefaultCancel, Pick::Move(B::Cancel)),
-                    ("옮기기".into(), Role::Normal, Pick::Move(B::Move)),
-                ], Pick::Move(B::Cancel))
+                let button = |label, role, b: B| WantButton { label, role, pick: Pick::Move(b), face: b.face() };
+                self.sheet_want(p.title.clone(), p.lines.join("\n"),
+                    vec![button("취소", Role::DefaultCancel, B::Cancel), button("옮기기", Role::Normal, B::Move)], Pick::Move(B::Cancel))
             }
         }
     }
 
-    fn sheet_want(&self, title: String, info: String, buttons: Vec<(String, Role, Pick)>, dismiss: Pick) -> Option<Want> {
-        Some(Want { window: self.window.clone()?, anchor: None, title, info, rows: Vec::new(), buttons, symbols: Vec::new(), fills: Vec::new(), dismiss, progress: false })
+    fn sheet_want(&self, title: String, info: String, buttons: Vec<WantButton>, dismiss: Pick) -> Option<Want> {
+        Some(Want { window: self.window.clone()?, anchor: None, title, info, rows: Vec::new(), buttons, dismiss, progress: false })
     }
 
     fn close_want(&self) -> Option<Want> {
@@ -190,18 +187,10 @@ impl App {
                 ConfirmBtn::Close => Role::Destructive,
                 _ => Role::Normal,
             };
-            (label.to_string(), role, Pick::Close(button))
+            WantButton { label, role, pick: Pick::Close(button), face: crate::mirror_close::button_face(dlg, button) }
         }).collect();
         let progress = matches!(dlg.why, CloseWhy::Mirror { closing: true, .. });
-        let symbols = crate::mirror_close::button_list(dlg).into_iter()
-            .map(|(_, button)| crate::mirror_close::button_symbol(dlg, button)).collect();
-        let retry = matches!(dlg.why, CloseWhy::Mirror { error: Some(_), .. });
-        let fills = crate::mirror_close::button_list(dlg).into_iter().map(|(_, button)| match button {
-            ConfirmBtn::Cancel => Some(Fill::Blue),
-            ConfirmBtn::Close if !retry => Some(Fill::Red),
-            _ => None,
-        }).collect();
-        Some(Want { window, anchor, title, info, rows, buttons, symbols, fills, dismiss: Pick::Close(ConfirmBtn::Cancel), progress })
+        Some(Want { window, anchor, title, info, rows, buttons, dismiss: Pick::Close(ConfirmBtn::Cancel), progress })
     }
 
     /// 확인 부품에서 온 답. 옛 부품의 늦은 답은 버린다.
@@ -302,7 +291,6 @@ fn sync_one(state: &mut State, which: Which, want: Option<Want>) {
         return;
     };
     let as_sheet = want.anchor.is_none();
-    let key = sheet_key(&want);
     if let Some(live) = state.live.get_mut(&which) {
         let same_window = live.window == want.window.id();
         match &mut live.view {
@@ -314,7 +302,13 @@ fn sync_one(state: &mut State, which: Which, want: Option<Want>) {
                 live.dismiss = want.dismiss;
                 return;
             }
-            View::Sheet(_) if as_sheet && same_window && live.sheet_key == key => return,
+            View::Sheet(sheet) if as_sheet && same_window => {
+                let (content, picks) = content_of(&want, which, live.generation);
+                sheet.sync(&content);
+                live.picks = picks;
+                live.dismiss = want.dismiss;
+                return;
+            }
             _ => {}
         }
         if let Some(live) = state.live.remove(&which) {
@@ -323,50 +317,27 @@ fn sync_one(state: &mut State, which: Which, want: Option<Want>) {
     }
     state.generation += 1;
     let generation = state.generation;
-    let (view, picks) = if let Some(anchor) = want.anchor {
-        let (content, picks) = content_of(&want, which, generation);
-        let Some(shown) = popover::Shown::open(&want.window, Owner::Confirm, tag(which, generation, CLOSED), anchor, popover::Edge::Below, &content) else { return };
-        (View::Popover(shown), picks)
-    } else {
-        let Some((sheet, picks)) = open_sheet(&want, which, generation) else { return };
-        (View::Sheet(sheet), picks)
+    let (content, picks) = content_of(&want, which, generation);
+    let closed = tag(which, generation, CLOSED);
+    let view = match want.anchor {
+        Some(anchor) => popover::Shown::open(&want.window, Owner::Confirm, closed, anchor, popover::Edge::Below, &content).map(View::Popover),
+        None => Sheet::open(&want.window, Owner::Confirm, closed, &content).map(View::Sheet),
     };
-    state.live.insert(which, Live { generation, view, picks, dismiss: want.dismiss, sheet_key: key, window: want.window.id() });
+    let Some(view) = view else { return };
+    if want.anchor.is_none() {
+        press_for_test(&want, which, generation);
+    }
+    state.live.insert(which, Live { generation, view, picks, dismiss: want.dismiss, window: want.window.id() });
 }
 
 fn close_view(view: View) {
     match view {
         View::Popover(shown) => shown.close(),
-        View::Sheet(sheet) if !sheet.ended.get() => unsafe {
-            let window: Option<Retained<AnyObject>> = msg_send![&*sheet.alert, window];
-            let Some(window) = window else { return };
-            let parent: Option<Retained<AnyObject>> = msg_send![&*window, sheetParent];
-            if let Some(parent) = parent {
-                // 결정 없이 거둔다 — 완료 처리기는 0 을 받아 답하지 않는다.
-                let _: () = msg_send![&*parent, endSheet: &*window, returnCode: 0isize];
-            }
-        },
-        View::Sheet(_) => {}
+        View::Sheet(sheet) => sheet.close(),
     }
 }
 
-fn sheet_key(want: &Want) -> u64 {
-    use std::hash::{Hash, Hasher};
-    let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    want.title.hash(&mut hasher);
-    want.info.hash(&mut hasher);
-    for row in &want.rows {
-        row.name.hash(&mut hasher);
-        row.status.hash(&mut hasher);
-    }
-    for (label, role, _) in &want.buttons {
-        label.hash(&mut hasher);
-        role.hash(&mut hasher);
-    }
-    hasher.finish()
-}
-
-/// 말풍선 내용 — 제목, 멈추는 탭 줄, 설명, 단추(판 폭을 똑같이 나눈다).
+/// 말풍선과 시트의 내용 — 제목, 멈추는 탭 줄, 설명, 단추(판 폭을 똑같이 나눈다).
 fn content_of(want: &Want, which: Which, generation: u64) -> (Content, Vec<Pick>) {
     let mut picks = Vec::new();
     let mut items = vec![Item::Title(want.title.clone())];
@@ -381,17 +352,16 @@ fn content_of(want: &Want, which: Which, generation: u64) -> (Content, Vec<Pick>
         items.push(Item::Progress(None));
     }
     if !want.buttons.is_empty() {
-        let buttons = want.buttons.iter().enumerate().map(|(i, (label, role, pick))| {
-            let button = Button { label: label.clone(), tag: tag(which, generation, picks.len()), role: *role, enabled: true,
-                focus: matches!(role, Role::Default | Role::DefaultCancel), symbol: want.symbols.get(i).copied(),
-                fill: want.fills.get(i).copied().flatten() };
-            picks.push(*pick);
+        let buttons = want.buttons.iter().map(|want| {
+            let button = Button { label: want.label.into(), tag: tag(which, generation, picks.len()), role: want.role, enabled: true,
+                focus: matches!(want.role, Role::Default | Role::DefaultCancel), symbol: want.symbol(), fill: want.face.fill };
+            picks.push(want.pick);
             button
         }).collect();
         items.push(Item::Buttons(buttons));
     }
     // 닫는 중에는 결정을 기다린다 — 바깥을 눌러도 접히지 않는다.
-    (Content { items, min_w: 248, max_w: 420, max_h: 480, transient: !want.progress }, picks)
+    (Content { items, min_w: if want.anchor.is_some() { 248 } else { 300 }, max_w: 420, max_h: 480, transient: !want.progress }, picks)
 }
 
 /// 멈추는 탭 한 줄 — 표 + 이름 + 흐린 상태 + 「›」. 누르면 닫지 않고 그 탭으로 간다.
@@ -399,101 +369,16 @@ fn tab_row(row: &Row, tag: u64) -> PopRow {
     PopRow { mark: row.mark.clone(), name: row.name.clone(), detail: row.status.clone(), tag: Some(tag), go: true, ..PopRow::default() }
 }
 
-/// 가운데 확인 — 본창의 NSAlert 시트. 멈추는 탭 줄은 덧붙임 뷰로 단다.
-/// NSAlert 는 먼저 단 단추를 오른쪽 끝에 두니 왼쪽부터 적은 단추를 뒤집어 단다.
-fn open_sheet(want: &Want, which: Which, generation: u64) -> Option<(Sheet, Vec<Pick>)> {
-    let (_, view) = super::host::main_view(&want.window)?;
-    let mut picks = Vec::new();
-    unsafe {
-        let ns_window: Option<Retained<AnyObject>> = msg_send![&*view, window];
-        let ns_window = ns_window?;
-        let alert: Retained<AnyObject> = msg_send![AnyClass::get(c"NSAlert")?, new];
-        let _: () = msg_send![&*alert, setMessageText: &*NSString::from_str(&want.title)];
-        let _: () = msg_send![&*alert, setInformativeText: &*NSString::from_str(&want.info)];
-        let mut built = None;
-        if !want.rows.is_empty() {
-            let rows: Vec<Item> = want.rows.iter().map(|row| {
-                let item = Item::Row(tab_row(row, tag(which, generation, picks.len())));
-                picks.push(row.pick);
-                item
-            }).collect();
-            let content = Content { items: rows, min_w: 300, max_w: 300, max_h: 400, transient: true };
-            let made = popover::build(&content, Owner::Confirm);
-            let accessory = made.root.clone();
-            built = Some(made);
-            let size = {
-                let _: () = msg_send![&*accessory, layoutSubtreeIfNeeded];
-                let size: objc2_foundation::NSSize = msg_send![&*accessory, fittingSize];
-                size
-            };
-            let _: () = msg_send![&*accessory, setTranslatesAutoresizingMaskIntoConstraints: Bool::YES];
-            let _: () = msg_send![&*accessory, setFrameSize: size];
-            let _: () = msg_send![&*alert, setAccessoryView: &*accessory];
-        }
-        let first = picks.len();
-        let mut escape_button = None;
-        for (i, (label, role, pick)) in want.buttons.iter().enumerate().rev() {
-            let button: Retained<AnyObject> = msg_send![&*alert, addButtonWithTitle: &*NSString::from_str(label)];
-            if let Some(fill) = want.fills.get(i).copied().flatten() {
-                popover::fill_button(&button, fill);
-            }
-            if *role == Role::DefaultCancel {
-                escape_button = Some(button.clone());
-            }
-            let key = match role {
-                Role::Default | Role::DefaultCancel => "\r",
-                Role::Cancel => "\u{1b}",
-                _ => "",
-            };
-            let _: () = msg_send![&*button, setKeyEquivalent: &*NSString::from_str(key)];
-            if *role == Role::Destructive {
-                let _: () = msg_send![&*button, setHasDestructiveAction: Bool::YES];
-            }
-            if crate::verification_run() && std::env::var("KASATERM_TEST_SHEET_PRESS").is_ok_and(|want| want == *label) {
-                let none: *const AnyObject = std::ptr::null();
-                let _: () = msg_send![&*button, performSelector: objc2::sel!(performClick:), withObject: none, afterDelay: 1.5f64];
-            }
-            picks.push(*pick);
-        }
-        let count = want.buttons.len();
-        let keep = RefCell::new(built);
-        let ended = Rc::new(Cell::new(false));
-        let mark = ended.clone();
-        let monitor = escape_button.and_then(|button| escape_monitor(&alert, button));
-        let handler = block2::RcBlock::new(move |response: isize| {
-            mark.set(true);
-            if let Some(monitor) = monitor.as_ref() {
-                let _: () = msg_send![AnyClass::get(c"NSEvent").expect("NSEvent"), removeMonitor: &**monitor];
-            }
-            // 줄 타깃은 시트가 걷힐 때까지 살아 있어야 한다.
-            keep.borrow_mut().take();
-            // NSAlertFirstButtonReturn = 1000. `close_sheet` 로 거두면 0 이라 답하지 않는다.
-            if let Some(index) = usize::try_from(response - 1000).ok().filter(|i| *i < count) {
-                bus::post(bus::Event { owner: Owner::Confirm, tag: tag(which, generation, first + index), kind: Kind::Action });
-            }
-        });
-        let _: () = msg_send![&*alert, beginSheetModalForWindow: &*ns_window, completionHandler: &*handler];
-        Some((Sheet { alert, ended }, picks))
+/// 검증 리그 — `KASATERM_TEST_SHEET_PRESS=<단추 이름>`: 시트가 뜬 1.5초 뒤 그 단추를 누른 것으로 친다.
+fn press_for_test(want: &Want, which: Which, generation: u64) {
+    if !crate::verification_run() {
+        return;
     }
-}
-
-/// Return 과 Esc 가 같은 단추(처음 기본 단추 「취소」)를 누르게 한다. 단추 하나에는 키를 하나만 걸 수 있어,
-/// 시트가 떠 있는 동안만 그 시트 창의 Esc 를 받아 그 단추를 누른다.
-unsafe fn escape_monitor(alert: &AnyObject, button: Retained<AnyObject>) -> Option<Retained<AnyObject>> {
-    unsafe {
-        let window: Retained<AnyObject> = msg_send![alert, window];
-        let handler = block2::RcBlock::new(move |event: std::ptr::NonNull<AnyObject>| -> *mut AnyObject {
-            let event = event.as_ptr();
-            let code: u16 = msg_send![event, keyCode];
-            let target: *mut AnyObject = msg_send![event, window];
-            if code == 53 && target == Retained::as_ptr(&window) as *mut AnyObject {
-                let none: *const AnyObject = std::ptr::null();
-                let _: () = msg_send![&*button, performClick: none];
-                return std::ptr::null_mut();
-            }
-            event
-        });
-        // NSEventMaskKeyDown
-        msg_send![AnyClass::get(c"NSEvent")?, addLocalMonitorForEventsMatchingMask: 1u64 << 10, handler: &*handler]
-    }
+    let Ok(name) = std::env::var("KASATERM_TEST_SHEET_PRESS") else { return };
+    let Some(index) = want.buttons.iter().position(|button| button.label == name) else { return };
+    let tag = tag(which, generation, want.rows.len() + index);
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(1500));
+        bus::post(bus::Event { owner: Owner::Confirm, tag, kind: Kind::Action });
+    });
 }

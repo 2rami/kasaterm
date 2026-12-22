@@ -7859,8 +7859,8 @@ impl App {
     }
 
     /// 확인 시트의 「앱 종료」·「저장 안 함」으로 끈다. 맥은 시트가 다 걷힌 뒤에 루프를 세운다 — 단추를 누른 그 턴에
-    /// 세우면 NSAlert 시트 창(`_NSGlassEffectWindow`)이 걷히는 도중에 `NSApp stop` 이 끼어 그 창이 한 번 더 놓여
-    /// 끌 때마다 앱이 죽었다(SIGSEGV, 0.2.340~0.2.361).
+    /// 세우면 시트 창이 걷히는 도중에 `NSApp stop` 이 끼어 그 창이 한 번 더 놓인다 — NSAlert 시트에서 끌 때마다 앱이
+    /// 죽었다(SIGSEGV, 0.2.340~0.2.361).
     fn quit_after_confirm(&mut self, event_loop: &ActiveEventLoop) {
         #[cfg(target_os = "macos")]
         {

@@ -370,6 +370,16 @@ pub(crate) enum MoveBtn {
     Cancel,
 }
 
+impl MoveBtn {
+    pub(crate) const fn face(self) -> crate::confirm_card::Face {
+        use crate::confirm_card::Face;
+        match self {
+            Self::Cancel => Face::CANCEL,
+            Self::Move => Face::plain("arrow-right"),
+        }
+    }
+}
+
 struct HeldPreview {
     window: usize,
     original: kasa_pty::PtyLayout,

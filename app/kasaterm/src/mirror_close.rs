@@ -1,5 +1,6 @@
 //! A mirror must remain visible until its source accepts the same close action.
 use super::*;
+use crate::confirm_card::{Face, Fill};
 mod source;
 mod reopen;
 mod scope;
@@ -125,17 +126,10 @@ pub(crate) fn paint_confirmation(
     let dirty = matches!(dlg.why, crate::CloseWhy::Dirty(_));
     let mirror = matches!(dlg.why, crate::CloseWhy::Mirror { .. });
     let (title, subtitle) = confirmation_text(dlg);
-    let buttons: Vec<(&str, ConfirmBtn, crate::native_controls::Style)> = button_list(dlg)
+    let buttons: Vec<crate::confirm_card::Button<ConfirmBtn>> = button_list(dlg)
         .into_iter()
         .rev()
-        .map(|(label, button)| {
-            let style = crate::native_controls::Style {
-                primary: matches!(button, ConfirmBtn::Save | ConfirmBtn::Cancel),
-                danger: button == ConfirmBtn::Close,
-                ..Default::default()
-            };
-            (label, button, style)
-        })
+        .map(|(label, action)| crate::confirm_card::Button { label, action, face: button_face(dlg, action) })
         .collect();
     let shown = match &dlg.why {
         crate::CloseWhy::Busy(reasons) => crate::close_reason::visible(reasons).0,
@@ -180,15 +174,15 @@ fn close_label(action: &PendingClose) -> &'static str {
     }
 }
 
-/// 단추에 글 대신 서는 SF Symbol. 이름(`button_list`)은 툴팁과 VoiceOver 에 남는다.
-pub(crate) fn button_symbol(dialog: &ConfirmClose, button: ConfirmBtn) -> &'static str {
+/// 단추에 글 대신 서는 아이콘과 바탕. 이름(`button_list`)은 툴팁과 VoiceOver 에 남는다.
+pub(crate) fn button_face(dialog: &ConfirmClose, button: ConfirmBtn) -> Face {
     match (button, &dialog.why) {
-        (ConfirmBtn::Cancel, _) => "arrow.uturn.backward",
-        (ConfirmBtn::Save, _) => "square.and.arrow.down",
-        (ConfirmBtn::Close, CloseWhy::Dirty(_)) => "trash",
-        (ConfirmBtn::Close, CloseWhy::Mirror { error: Some(_), .. }) => "arrow.clockwise",
-        (ConfirmBtn::Close, _) if matches!(dialog.action, PendingClose::Window) => "power",
-        _ => "xmark",
+        (ConfirmBtn::Cancel, _) => Face::CANCEL,
+        (ConfirmBtn::Save, _) => Face::SAVE,
+        (ConfirmBtn::Close, CloseWhy::Dirty(_)) => Face::DISCARD,
+        (ConfirmBtn::Close, CloseWhy::Mirror { error: Some(_), .. }) => Face::plain("rotate-cw"),
+        (ConfirmBtn::Close, _) if matches!(dialog.action, PendingClose::Window) => Face::filled("power", Fill::Red),
+        _ => Face::filled("x", Fill::Red),
     }
 }
 

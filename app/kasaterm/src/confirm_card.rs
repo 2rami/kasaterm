@@ -1,12 +1,54 @@
 //! 앱 안 확인 카드 한 모양 — 기기 간 이사·학생 교체·계정 전환·칸 닫기·문서 저장 확인이 함께 쓴다.
 //!
-//! 단추는 공용 `native_controls::text_button` 을 카드 판을 바탕으로 둔 설정 층(`theme::settings_layer`)
-//! 에서 그린다. 카드마다 단추를 따로 칠하던 동안 설정 창의 단추 규칙(모양·물들임·주 동작 표시)이
-//! 바뀌어도 카드는 옛 모양으로 남았다(2026-11-24 지시: 설정 개편을 정본으로 카드도 맞추기).
+//! 단추는 글 대신 아이콘이고 이름은 툴팁으로 남는다. 아이콘과 바탕(`Face`)은 맥의 말풍선·시트와 한 벌이다.
+//! 모양은 공용 `native_controls` 를 카드 판을 바탕으로 둔 설정 층(`theme::settings_layer`)에서 그린다. 카드마다 단추를
+//! 따로 칠하던 동안 설정 창의 단추 규칙이 바뀌어도 카드는 옛 모양으로 남았다(2026-11-24).
 
-use crate::{gpu, native_controls as controls, theme};
+use crate::{gpu, icon_tooltip::Tip, native_controls as controls, theme};
 
 type Rect = (f32, f32, f32, f32);
+
+/// 단추 전체를 칠하는 색 — 닫기·버리기는 빨강, 취소는 파랑이다.
+#[derive(Clone, Copy, Debug, Hash, PartialEq, Eq)]
+pub(crate) enum Fill { Red, Blue }
+
+impl Fill {
+    fn color(self) -> [u8; 4] {
+        match self {
+            Self::Red => theme::danger(),
+            Self::Blue => {
+                let [r, g, b] = theme::ansi16(4);
+                [r, g, b, 255]
+            }
+        }
+    }
+}
+
+/// 단추의 얼굴 — 아이콘(lucide 이름, 맥은 `app_menus::symbol` 이 SF Symbol 로 바꾼다)과 바탕. 바탕이 없으면 주 동작 단추다.
+#[derive(Clone, Copy, Debug, Hash, PartialEq, Eq)]
+pub(crate) struct Face {
+    pub(crate) icon: &'static str,
+    pub(crate) fill: Option<Fill>,
+}
+
+impl Face {
+    pub(crate) const CANCEL: Self = Self::filled("undo-2", Fill::Blue);
+    pub(crate) const DISCARD: Self = Self::filled("trash-2", Fill::Red);
+    pub(crate) const SAVE: Self = Self::plain("save");
+
+    pub(crate) const fn plain(icon: &'static str) -> Self { Self { icon, fill: None } }
+    pub(crate) const fn filled(icon: &'static str, fill: Fill) -> Self { Self { icon, fill: Some(fill) } }
+    /// 되돌릴 수 없으면 빨강을 채운다.
+    pub(crate) const fn risky(icon: &'static str, risky: bool) -> Self {
+        if risky { Self::filled(icon, Fill::Red) } else { Self::plain(icon) }
+    }
+}
+
+pub(crate) struct Button<B> {
+    pub(crate) label: &'static str,
+    pub(crate) action: B,
+    pub(crate) face: Face,
+}
 
 pub(crate) struct Card<'a, B> {
     pub(crate) title: &'a str,
@@ -15,7 +57,7 @@ pub(crate) struct Card<'a, B> {
     /// 설명 줄과 그 글자색. 줄 다음에 놓인다.
     pub(crate) lines: &'a [(String, [u8; 4])],
     /// 오른쪽부터 놓을 단추.
-    pub(crate) buttons: &'a [(&'a str, B, controls::Style)],
+    pub(crate) buttons: &'a [Button<B>],
     /// Enter 가 누르는 단추 — 포커스 테로 보인다.
     pub(crate) focus: Option<B>,
     pub(crate) min_w: f32,
@@ -45,16 +87,17 @@ struct Metrics {
     /// 마지막 설명 줄과 단추 사이.
     body_gap: f32,
     bottom: f32,
+    button_w: f32,
     button_h: f32,
 }
 
 const CARD: Metrics = Metrics {
     pad: 24.0, title: 15.0, title_y: 28.0, body: 13.0, body_y: 56.0, line_h: 20.0, row_h: 26.0,
-    body_gap: 14.0, bottom: 20.0, button_h: controls::CONTROL_HEIGHT,
+    body_gap: 14.0, bottom: 20.0, button_w: 72.0, button_h: controls::CONTROL_HEIGHT,
 };
 const BUBBLE: Metrics = Metrics {
     pad: 14.0, title: 13.0, title_y: 14.0, body: 12.0, body_y: 38.0, line_h: 18.0, row_h: 24.0,
-    body_gap: 10.0, bottom: 14.0, button_h: 26.0,
+    body_gap: 10.0, bottom: 14.0, button_w: 56.0, button_h: 26.0,
 };
 
 const BUTTON_GAP: f32 = 8.0;
@@ -147,8 +190,7 @@ fn tail(g: &mut gpu::GpuRenderer, tip_x: f32, edge_y: f32, below: bool, fill: [u
 }
 
 fn card_width<B>(g: &mut gpu::GpuRenderer, card: &Card<'_, B>, m: &Metrics, min_w: f32, max_w: f32) -> f32 {
-    let even = button_width(g, card, m);
-    let buttons_w = even * card.buttons.len() as f32 + BUTTON_GAP * card.buttons.len().saturating_sub(1) as f32;
+    let buttons_w = m.button_w * card.buttons.len() as f32 + BUTTON_GAP * card.buttons.len().saturating_sub(1) as f32;
     let mut text_w = g.measure_chrome_text(card.title, m.title, true);
     for (line, _) in card.lines {
         text_w = text_w.max(g.measure_chrome_text(line, m.body, false));
@@ -163,14 +205,6 @@ fn card_width<B>(g: &mut gpu::GpuRenderer, card: &Card<'_, B>, m: &Metrics, min_
     (text_w.max(buttons_w) + m.pad * 2.0 + 2.0).ceil().max(min_w.min(max_w)).min(max_w.max(1.0))
 }
 
-/// 단추는 한 폭으로 — 어느 쪽이 큰 단추인지가 아니라 글로 고르게 한다.
-fn button_width<B>(g: &mut gpu::GpuRenderer, card: &Card<'_, B>, m: &Metrics) -> f32 {
-    card.buttons
-        .iter()
-        .map(|(label, _, style)| controls::button_width(g, label, m.button_h, style.primary || style.active))
-        .fold(0.0, f32::max)
-}
-
 /// 판 안 — 제목, 표 줄, 설명 줄, 단추. 말풍선(`fill`)은 단추가 판 폭을 나눠 채운다.
 fn paint_body<B: Copy + PartialEq>(
     g: &mut gpu::GpuRenderer,
@@ -180,6 +214,8 @@ fn paint_body<B: Copy + PartialEq>(
     (x0, y0, card_w, card_h): Rect,
     fill: bool,
 ) -> Vec<(B, Rect)> {
+    // 카드 밑에 깔린 단추의 툴팁이 카드 위로 뜨지 않게 걷고 카드의 것만 남긴다.
+    g.icon_tooltips.begin_frame();
     let inner = (card_w - m.pad * 2.0).max(0.0);
     let title = crate::info::fit_text(g, card.title, inner, m.title, true);
     g.draw_text(x0 + m.pad, y0 + m.title_y, &title, gpu::DrawOpts { font_size: m.title, color: theme::text(), bold: true, italic: false });
@@ -223,17 +259,19 @@ fn paint_body<B: Copy + PartialEq>(
     let w = if fill && n > 0 {
         (inner - BUTTON_GAP * (n - 1) as f32) / n as f32
     } else {
-        button_width(g, card, m)
+        m.button_w
     };
     let mut right = x0 + card_w - m.pad;
-    hits.extend(card.buttons.iter().map(|&(label, button, style)| {
+    hits.extend(card.buttons.iter().map(|button| {
         let x = right - w;
         right = x - BUTTON_GAP;
-        let rect = controls::text_button(g, (x, y, w, m.button_h), cursor, label, style);
-        if card.focus == Some(button) {
-            controls::focus_ring(g, rect);
+        let color = button.face.fill.map(Fill::color);
+        let rect = controls::face_button(g, (x, y, w, m.button_h), cursor, button.face.icon, color);
+        g.icon_tip(rect, Tip::name(button.label));
+        if card.focus == Some(button.action) {
+            controls::focus_ring_on(g, rect, color);
         }
-        (button, rect)
+        (button.action, rect)
     }));
     hits
 }

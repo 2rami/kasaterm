@@ -144,6 +144,42 @@ pub(crate) fn focus_ring(g: &mut gpu::GpuRenderer, rect: Rect) {
     }
 }
 
+/// 색을 채운 단추(`fill`)에서는 강조색 테가 바탕에 묻혀 글자색 테를 두른다.
+pub(crate) fn focus_ring_on(g: &mut gpu::GpuRenderer, rect: Rect, fill: Option<[u8; 4]>) {
+    if fill.is_none() {
+        return focus_ring(g, rect);
+    }
+    g.round_rect_stroke(rect.0, rect.1, rect.2, rect.3, control_radius(rect), theme::border_w().max(2.0), theme::text());
+}
+
+/// 글 대신 아이콘이 서는 단추. `fill` 이 있으면 그 색으로 통째로 칠하고, 없으면 주 동작 단추다.
+pub(crate) fn face_button(g: &mut gpu::GpuRenderer, rect: Rect, cursor: (f32, f32), icon: &str, fill: Option<[u8; 4]>) -> Rect {
+    let rect = bounds(rect);
+    let hover = contains(rect, cursor);
+    let (fill, line, ink) = match fill {
+        Some(color) => {
+            const WHITE: [u8; 4] = [255; 4];
+            // 테마마다 빨강·파랑의 밝기가 달라, 흰 그림이 읽히는 밝기(3:1)까지 진하게 한다.
+            let fill = theme::enforce_contrast_at(color, WHITE, 3.0);
+            let fill = if hover { theme::lerp(fill, [0, 0, 0, 255], 0.12) } else { fill };
+            (fill, theme::with_alpha(WHITE, 45), WHITE)
+        }
+        None => colors(Style { primary: true, ..Default::default() }, hover),
+    };
+    paint_face(g, rect, fill, line);
+    let size = theme::ICON_SIZE;
+    g.queue_icon(icon, rect.0 + (rect.2 - size) / 2.0, rect.1 + (rect.3 - size) / 2.0, size, ink);
+    g.hover_pointer |= hover;
+    g.note_control(rect, hover, true);
+    rect
+}
+
+fn paint_face(g: &mut gpu::GpuRenderer, rect: Rect, fill: [u8; 4], line: [u8; 4]) {
+    let radius = control_radius(rect);
+    g.round_rect_fill(rect.0, rect.1, rect.2, rect.3, radius, fill);
+    g.round_rect_stroke(rect.0, rect.1, rect.2, rect.3, radius, theme::border_w().max(1.0), line);
+}
+
 pub(crate) fn settings_button_colors(style: Style, hover: bool) -> ([u8; 4], [u8; 4], [u8; 4]) {
     let base = theme::bg();
     let accent = theme::accent();
@@ -322,16 +358,7 @@ pub(crate) fn text_button(
     let rect = bounds(rect);
     let hover = style.enabled && contains(rect, cursor);
     let (fill, line, ink) = colors(style, hover);
-    g.round_rect_fill(rect.0, rect.1, rect.2, rect.3, control_radius(rect), fill);
-    g.round_rect_stroke(
-        rect.0,
-        rect.1,
-        rect.2,
-        rect.3,
-        control_radius(rect),
-        theme::border_w().max(1.0),
-        line,
-    );
+    paint_face(g, rect, fill, line);
     let bold = style.primary || style.active;
     let font = font_size(rect.3);
     let shown = crate::info::fit_text(

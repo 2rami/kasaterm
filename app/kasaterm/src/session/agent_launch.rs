@@ -711,6 +711,16 @@ pub(crate) enum CharacterSwapBtn {
     Relaunch,
 }
 
+impl CharacterSwapBtn {
+    pub(crate) const fn face(self, risky: bool) -> crate::confirm_card::Face {
+        use crate::confirm_card::Face;
+        match self {
+            Self::Cancel => Face::CANCEL,
+            Self::Relaunch => Face::risky("rotate-cw", risky),
+        }
+    }
+}
+
 /// 받침에 맞춘 「으로/로」. 학생 이름은 사람이 읽는 문장 안에 그대로 들어가므로
 /// 조사가 어긋나면 바로 눈에 띈다(2026-08-25 실측 캡처: 「노을 로 바꿀까요?」).
 ///

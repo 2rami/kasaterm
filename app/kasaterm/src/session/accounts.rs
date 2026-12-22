@@ -873,6 +873,16 @@ pub(crate) enum AccountSwitchBtn {
     Switch,
 }
 
+impl AccountSwitchBtn {
+    pub(crate) const fn face(self, risky: bool) -> crate::confirm_card::Face {
+        use crate::confirm_card::Face;
+        match self {
+            Self::Cancel => Face::CANCEL,
+            Self::Switch => Face::risky("arrow-left-right", risky),
+        }
+    }
+}
+
 /// 확인 카드를 누른 뒤 어느 설정을 실제로 바꿀지. 문자열로 두면 Claude 확인을
 /// Codex 전환으로 잘못 이어도 컴파일러가 못 막으므로 닫힌 enum으로 둔다.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
