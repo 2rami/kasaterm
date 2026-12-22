@@ -249,6 +249,7 @@ pub(crate) struct PaneOptions {
     pub padding_fill_header: bool,
     pub sidebar_swipe: Swipe,
     pub sidebar_text: SidebarText,
+    pub toolbar: crate::band::Mode,
     pub autobalance: bool,
     pub focus_follows_mouse: bool,
     pub last_tab: LastTab,
@@ -309,6 +310,7 @@ impl PaneOptions {
             padding_fill_header: toggle("pane_padding_fill_header", false),
             sidebar_swipe: read_choice(settings, "sidebar_swipe", &Swipe::CHOICES),
             sidebar_text: read_choice(settings, "sidebar_text_size", SidebarText::CHOICES),
+            toolbar: read_choice(settings, "toolbar_mode", &crate::band::Mode::CHOICES),
             autobalance: toggle("pane_autobalance", true),
             focus_follows_mouse: toggle("pane_focus_follows_mouse", false),
             last_tab: read_choice(settings, "last_tab_action", &LastTab::CHOICES),
@@ -371,6 +373,7 @@ pub(crate) enum Change {
     PaddingFillHeader(bool),
     SidebarSwipe(Swipe),
     SidebarText(SidebarText),
+    Toolbar(crate::band::Mode),
     Autobalance(bool),
     FocusFollowsMouse(bool),
     LastTab(LastTab),
@@ -424,6 +427,7 @@ impl App {
             PaddingFill(fill) => ("pane_padding_fill", json!(choice_id(fill, &Fill::CHOICES))),
             PaddingFillHeader(on) => ("pane_padding_fill_header", json!(on)),
             SidebarSwipe(swipe) => ("sidebar_swipe", json!(choice_id(swipe, &Swipe::CHOICES))),
+            Toolbar(mode) => ("toolbar_mode", json!(choice_id(mode, &crate::band::Mode::CHOICES))),
             SidebarText(size) => ("sidebar_text_size", json!(choice_id(size, self::SidebarText::CHOICES))),
             Autobalance(on) => ("pane_autobalance", json!(on)),
             FocusFollowsMouse(on) => ("pane_focus_follows_mouse", json!(on)),
@@ -449,6 +453,9 @@ impl App {
             QuickHideOnBlur(on) => ("quick_terminal_hide_on_blur", json!(on)),
             QuickPrivate(on) => ("quick_terminal_private", json!(on)),
         };
+        if matches!(option, Toolbar(_)) {
+            self.band_flipped = false;
+        }
         socket::write_setting(key, value);
         self.reload_pane_options(&socket::read_settings());
         if key.starts_with("quick_terminal") {

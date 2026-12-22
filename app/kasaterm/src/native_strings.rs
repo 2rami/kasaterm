@@ -402,6 +402,8 @@ fn english(value: &str) -> Option<&'static str> {
         "여백에 프로그램 색 잇기" => "Fill padding with program colors",
         "vim처럼 화면을 통째로 칠하는 프로그램의 바탕을 여백까지 이어요" => "Extends the background of full-screen programs such as vim into the padding",
         "칸 머리까지 잇기" => "Include pane header",
+        "도구 막대" => "Toolbar",
+        "신호등과 사이드바 단추가 있는 맨 윗줄이에요. 숨기면 보기 메뉴의 「도구 막대」로 불러요" => "The top row with the traffic lights and sidebar buttons. When hidden, bring it back with Toolbar in the View menu",
         "사이드바 글자 크기" => "Sidebar text size",
         "방과 칸 이름의 크기예요" => "Size of room and pane names",
         "작게" => "Small",

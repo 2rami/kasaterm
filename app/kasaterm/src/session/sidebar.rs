@@ -330,7 +330,7 @@ impl App {
             let share = (avail - gap * n_vis.saturating_sub(1) as f32) / n_vis.max(1) as f32;
             let tab_w = if self.pane_options.tabs_fill { share } else { share.clamp(72.0, 170.0) };
             let tab_h = 26.0;
-            let y = (title_h() - tab_h) / 2.0;
+            let y = crate::band_y(tab_h);
             let mut tabs = Vec::with_capacity(n_vis);
             let mut closes = Vec::new();
             for (vi, i) in (first..n.min(first + n_vis)).enumerate() {

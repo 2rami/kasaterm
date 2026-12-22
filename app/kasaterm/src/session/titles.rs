@@ -150,7 +150,7 @@ impl App {
                     let folder = session.reported_cwd().or_else(|| session.shell_pid().and_then(crate::socket::pid_cwd));
                     let name = generated_title(session.active_process_name(), folder.map(|path| Self::cwd_basename(&path)));
                     if let Some(held) = tab.title_generated.as_mut() {
-                        if !held.settled(&name, now) {
+                        if !held.settled(name.as_deref(), now) {
                             continue;
                         }
                     } else {
@@ -342,9 +342,9 @@ pub(crate) struct GeneratedTitle {
 impl GeneratedTitle {
     const SETTLE: std::time::Duration = std::time::Duration::from_millis(700);
 
-    fn settled(&mut self, name: &Option<String>, now: std::time::Instant) -> bool {
-        if self.name != *name {
-            (self.name, self.since) = (name.clone(), now);
+    fn settled(&mut self, name: Option<&str>, now: std::time::Instant) -> bool {
+        if self.name.as_deref() != name {
+            (self.name, self.since) = (name.map(str::to_string), now);
         }
         now.saturating_duration_since(self.since) >= Self::SETTLE
     }
@@ -406,13 +406,13 @@ mod generated_tests {
     fn a_command_that_flashes_by_does_not_change_the_title() {
         let start = std::time::Instant::now();
         let at = |ms: u64| start + std::time::Duration::from_millis(ms);
-        let (shell, git) = (Some("src".to_string()), Some("git · src".to_string()));
-        let mut held = GeneratedTitle { name: shell.clone(), since: start };
-        assert!(held.settled(&shell, at(900)));
-        assert!(!held.settled(&git, at(1200)));
-        assert!(!held.settled(&shell, at(1500)), "돌아온 이름도 다시 잠깐 기다린다 — 그사이 보이는 것은 그대로다");
-        assert!(held.settled(&shell, at(2200)));
-        assert!(!held.settled(&git, at(2500)));
-        assert!(held.settled(&git, at(3300)), "버티는 명령은 이름이 된다");
+        let (shell, git) = (Some("src"), Some("git · src"));
+        let mut held = GeneratedTitle { name: shell.map(str::to_string), since: start };
+        assert!(held.settled(shell, at(900)));
+        assert!(!held.settled(git, at(1200)));
+        assert!(!held.settled(shell, at(1500)), "돌아온 이름도 다시 잠깐 기다린다 — 그사이 보이는 것은 그대로다");
+        assert!(held.settled(shell, at(2200)));
+        assert!(!held.settled(git, at(2500)));
+        assert!(held.settled(git, at(3300)), "버티는 명령은 이름이 된다");
     }
 }

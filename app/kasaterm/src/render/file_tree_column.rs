@@ -54,8 +54,8 @@ pub(super) fn paint(g: &mut gpu::GpuRenderer, tree: &mut state::FileTreeState, f
     let tree_dens =
         Density::of(tree_col_w, FILE_TREE_DENSE_FULL, FILE_TREE_DENSE_COMPACT);
     let search_box_h = 28.0_f32;
-    let in_band = f.top < title_h();
-    let sbx_y = if in_band { ((title_h() - search_box_h) / 2.0).round() } else { title_h() + 8.0 };
+    let in_band = f.top < crate::layout_top();
+    let sbx_y = if in_band { ((title_h() - search_box_h) / 2.0).round() } else { crate::layout_top() + 8.0 };
     // Reserve room on the right for the new-folder / new-file
     // buttons; the search box takes what's left.
     let btn_sz = 24.0_f32;

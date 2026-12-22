@@ -21,6 +21,7 @@ mod agent_transitions;
 mod app_actions;
 mod scroll_glide;
 mod reveal;
+mod band;
 mod pane_fill;
 mod palette;
 mod term_find;
@@ -616,8 +617,24 @@ fn file_icon(name: &str) -> Option<&'static str> {
 /// earlier 1.3 stretched cells to 1:3 and made the sprite look
 /// elongated next to Ghostty / iTerm2.
 /// Height of the window chrome above the pane cards, in app units.
+/// 띠를 숨긴 동안은 0 이다 — 띠를 그리는 곳과 누름을 가르는 곳이 읽는다. 내용이 설 자리는 [`layout_top`].
 pub(crate) fn title_h() -> f32 {
+    if band::now() == band::Band::Hidden { 0.0 } else { band_h() }
+}
+
+/// 숨겼든 폈든 띠 자체의 높이.
+pub(crate) fn band_h() -> f32 {
     f32::from_bits(TITLE_H_BITS.load(std::sync::atomic::Ordering::Relaxed))
+}
+
+/// 사이드바 목록·칸·칼럼이 시작하는 높이. 숨긴 띠가 잠깐 펴져 내용 위에 떠 있는 동안에도 내용은 움직이지 않는다.
+pub(crate) fn layout_top() -> f32 {
+    if band::now() == band::Band::Shown { band_h() } else { 0.0 }
+}
+
+/// 띠 가운데에 놓는 높이 `h` 짜리의 위 끝. 띠를 숨긴 동안은 창 밖이라 보이지도 눌리지도 않는다.
+pub(crate) fn band_y(h: f32) -> f32 {
+    if band::now() == band::Band::Hidden { -4.0 * band_h() } else { (band_h() - h) / 2.0 }
 }
 
 /// f32 bits of `title_h`. Only macOS changes it: the AppKit toolbar band there
@@ -636,6 +653,11 @@ pub(crate) fn set_title_h(height: f32) -> bool {
 static REX_BAND: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 pub(crate) fn rex_band() -> bool {
+    band_layout() && band::now() == band::Band::Shown
+}
+
+/// 띠를 숨기지 않았다면 칸 머리가 띠에 앉을 배치인가 — 가운데 제목과 띠 오른쪽 단추가 없는 배치다.
+pub(crate) fn band_layout() -> bool {
     REX_BAND.load(std::sync::atomic::Ordering::Relaxed)
 }
 
@@ -660,7 +682,7 @@ pub(crate) fn pane_top() -> f32 {
     if rex_band() {
         ((title_h() - PANE_HEADER_HEIGHT) / 2.0 - theme::PANE_CARD_GAP).max(0.0)
     } else {
-        title_h()
+        layout_top()
     }
 }
 /// Width of the macOS traffic-light cluster (close/min/zoom) measured
@@ -6376,6 +6398,8 @@ struct App {
     palette: Option<palette::Palette>,
     scroll_glides: scroll_glide::Glides,
     swipe_travel: chrome::slide::SwipeTravel,
+    /// 「도구 막대 보이기」로 설정과 반대로 뒤집어 둔 중.
+    band_flipped: bool,
     palette_pick: Option<palette::Go>,
     /// pane 마다 기억하는 대화 보기 — chat_view.rs.
     chat_view: crate::chat_view::ChatViews,
@@ -6830,6 +6854,7 @@ impl App {
             palette: None,
             scroll_glides: Default::default(),
             swipe_travel: Default::default(),
+            band_flipped: false,
             palette_pick: None,
             chat_view: Default::default(),
             pending_web_hosts: Vec::new(),

@@ -9,8 +9,10 @@ use crate::gpu::GpuRenderer;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
 pub(crate) enum Layer {
+    /// 숨긴 도구 막대가 잠깐 떠 있을 때(`band`).
+    Band = 1,
     /// 앱 안에서 끌어 옮기는 창: 그림·영상 미리보기.
-    Window = 1,
+    Window,
     /// 모서리 카드: 복원 진행·파일 올리기·새 판.
     Card,
     /// 사람이 방금 연 것: 메뉴·드롭다운·셸 선택판·탭 목록·상태줄 펼침.

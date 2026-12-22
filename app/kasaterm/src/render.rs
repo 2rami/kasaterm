@@ -2197,6 +2197,7 @@ impl App {
         let disk_card = self.disk_card();
         let file_tree_toggle = self.file_tree_toggle_rect();
         let sidebar_toggle = self.sidebar_toggle_rect();
+        let band_rects = self.band_rects();
         let view_switch = self.view_switch_rects();
         // 제목 띠에 앉는 맨 윗줄 칸 머리가 비울 왼쪽 — 신호등·접기 단추와 접힌 사이드바의 주의 점 자리.
         let band_reserve = if crate::rex_band() { file_tree_toggle.0 + file_tree_toggle.2 + BAND_DOT_ROOM } else { 0.0 };
@@ -2644,8 +2645,8 @@ impl App {
             let material = g.window_material();
             let tint = |color| if material { crate::window_glass::over_material(color) } else { color };
             // 칸 머리가 띠에 앉는 배치에서는 그 밑에 첫 줄 글자가 이미 서 있다 — 바탕 칠이 띠까지 덮었으니 다시 칠하지 않는다.
-            if !material && !crate::rex_band() {
-                g.rect(0.0, 0.0, win_px.0 / scale, title_h(), theme::titlebar_bg());
+            if !material && !crate::band_layout() {
+                g.rect(0.0, 0.0, win_px.0 / scale, crate::layout_top(), theme::titlebar_bg());
             }
             if sb_paint_w > 0.0 {
                 g.rect(sb_paint_x, 0.0, sb_paint_w, sb_win_h, tint(theme::panel_bg()));
@@ -2666,6 +2667,18 @@ impl App {
                 (tab_strip_x, sb_view.0, tab_strip_w, sb_full_h), self.sidebar_scroll_px);
             self.statusbar.activity_on = self.activity.on;
             if sb_sliding { g.pop_clip(); }
+            let band_over = crate::band::now() == crate::band::Band::Over;
+            if band_over {
+                g.begin_layer(crate::layer::Layer::Band as u8);
+                crate::band::paint(g, &band_rects, if self.tabs_on_top { theme::titlebar_bg() } else { theme::panel_bg() });
+                g.end_layer();
+            }
+            let over = |g: &mut gpu::GpuRenderer, on: bool| match (band_over, on) {
+                (true, true) => g.begin_layer(crate::layer::Layer::Band as u8),
+                (true, false) => g.end_layer(),
+                _ => {}
+            };
+            over(g, true);
             if let Some(rect) = settings_title {
                 crate::native_controls::toolbar_button(g, rect, sb_cursor, "settings-2", settings_window_open);
                 g.icon_tip(rect, Tip::shortcut("설정 열기", Shortcut::Settings));
@@ -2675,6 +2688,7 @@ impl App {
                 crate::native_controls::toolbar_button(g, rect, sb_cursor, if sidebar_on_right { "panel-left" } else { "panel-right" }, git_col_w > 0.0);
                 g.icon_tip(rect, Tip::name(if git_col_w > 0.0 { "정보 칼럼 닫기" } else { "정보 칼럼 열기" }));
             }
+            over(g, false);
             // Windows frameless window controls (min / max / close) at the
             // strip's right edge. Native decorations are off on Windows, so we
             // paint and route these ourselves — same chip family as the toggles.
@@ -2711,7 +2725,7 @@ impl App {
             }
             // 위 스트립: 활성 세션 알약 + 현재 경로. 세로 탭 배치 전용 —
             // 탭이 위로 가면 탭들이 이 자리를 쓴다. 맥에서 칸 머리가 띠에 앉으면 그 머리가 제목이다.
-            if !self.tabs_on_top && !crate::rex_band() {
+            if !self.tabs_on_top && !crate::band_layout() {
                 let (tbx, _, tbw, _) = file_tree_toggle;
                 let px0 = tbx + tbw + 12.0;
                 let ty = (title_h() - chrome_font) / 2.0;
@@ -3139,6 +3153,7 @@ impl App {
             // the paint differs: compact one-line pills, active cue = box +
             // top accent stroke, status dots on the leading glyph.
             if self.tabs_on_top {
+                over(g, true);
                 for (i, (tx, ty, tw, th)) in &sb_tabs {
                     let is_active = *i == sb_active;
                     let is_hover = sb_hover == Some(*i);
@@ -3307,6 +3322,7 @@ impl App {
                         g.rect(bx - 1.5, fr.1, 3.0, fr.3, theme::accent());
                     }
                 }
+                over(g, false);
             }
             // 배치도 칸의 hover 팝업(별도창 띠·탭 명단). 사이드바 안에서 정하고 칼럼들
             // 뒤에 그린다 — 안에서 그리면 파일트리가 위에 얹혀 가린다.
@@ -3606,7 +3622,7 @@ impl App {
                     set
                 };
                 // 띠에 앉는 배치는 띠 오른쪽 끝의 정보 칼럼 단추를 초점 칸 머리 단추 무리 끝으로 옮겼다.
-                let info_button = crate::rex_band() && h.is_active && !self.lite;
+                let info_button = crate::band_layout() && h.is_active && !self.lite;
                 if info_button {
                     action_set.push((if sidebar_on_right { "panel-left" } else { "panel-right" }, None, Some(ActionKind::InfoColumn)));
                 }
@@ -4264,6 +4280,7 @@ impl App {
             for (ax, ay, aw, ac) in &deferred_accents {
                 g.rect(*ax, *ay, *aw, ACTIVE_ACCENT_STROKE, *ac);
             }
+            over(g, true);
             // 맨 윗줄 단추는 칸 머리 **뒤에** 그린다 — 사이드바를 접으면 첫 칸 머리가 신호등 밑까지 깔리는데,
             // 먼저 그리면 그 머리 바탕이 단추를 덮는다.
             crate::sidebar_pulse::draw_view_switch(g, &mut self.pulse, sb_cursor, view_switch, (!self.activity.on).then_some(self.sidebar_list_body));
@@ -4276,7 +4293,7 @@ impl App {
                 g.icon_tip(file_tree_toggle, Tip::name(if tree_col_w > 0.0 { "파일 트리 닫기" } else { "파일 트리 열기" }));
             }
             // 사이드바를 접어 경고 묶음 아이콘이 안 보이면 신호등 줄 오른쪽에 주의 점 하나만 남긴다.
-            if crate::rex_band() && tab_strip_w <= 0.0 && !self.lite {
+            if crate::band_layout() && tab_strip_w <= 0.0 && !self.lite {
                 if let Some(alert) = tray_alert.as_ref() {
                     let (fx, fy, fw, fh) = file_tree_toggle;
                     let d = 6.0;
@@ -4285,6 +4302,7 @@ impl App {
                     g.icon_tip((dot.0 - 4.0, fy, d + 8.0, fh), Tip::name("주의할 것이 있어요 — 사이드바 아래 줄"));
                 }
             }
+            over(g, false);
             let is_split = footer_slots.len() > 1;
             let zoomed_now = live_zoom_now.clone();
             // The compact progress indicator moves to the card edge when the header is hidden.
@@ -4515,7 +4533,7 @@ impl App {
             }
             // A compact side panel covers pane headers and footers as well as terminal cells.
             let info_tip = if git_col_w > 0.0 && !onboarding_title {
-                g.icon_tooltips.cover((git_col_x, title_h(), git_col_w, (sb_win_h - title_h() - status_h).max(0.0)));
+                g.icon_tooltips.cover((git_col_x, crate::layout_top(), git_col_w, (sb_win_h - crate::layout_top() - status_h).max(0.0)));
                 side_column::paint(
                     g,
                     &mut self.git,
@@ -4836,7 +4854,7 @@ impl App {
             #[cfg(target_os = "macos")]
             if let Some(window) = self.window.clone() {
                 let spot = self.pane_options.notice_spot;
-                let (x, y, w, h) = crate::macos_ui::notice::slot((card_win_w, win_px.1 / scale), crate::title_h(), spot);
+                let (x, y, w, h) = crate::macos_ui::notice::slot((card_win_w, win_px.1 / scale), crate::layout_top(), spot);
                 let zoom = f64::from(self.ui_zoom);
                 let slot = crate::macos_ui::host::view_rect(f64::from(x) * zoom, f64::from(y) * zoom, f64::from(w) * zoom, f64::from(h) * zoom);
                 crate::macos_ui::notice::sync(&window, self.general.icon, notice.as_ref(), slot, spot.bottom);
@@ -4845,7 +4863,7 @@ impl App {
             let now = std::time::Instant::now();
             #[cfg(not(target_os = "macos"))]
             if crate::update_card::notice_update(notice, now) {
-                if let Some((rect, hits)) = crate::update_card::paint_notice(g, card_win_w, crate::title_h(), self.general.icon, self.cursor_px, now) {
+                if let Some((rect, hits)) = crate::update_card::paint_notice(g, card_win_w, crate::layout_top(), self.general.icon, self.cursor_px, now) {
                     // 걷히는 중인 알림은 누름을 받지 않는다 — 그 아래 칸을 누른 것이다.
                     self.update_card.card = (!hits.is_empty()).then_some(rect);
                     self.update_card.hits = hits;

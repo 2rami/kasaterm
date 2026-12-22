@@ -13,6 +13,10 @@ pub(super) fn appkit_page(s: &Snapshot) -> Page {
             Choice::new("오른쪽", !s.tabs_on_top && s.sidebar_right, SettingsAction::TabPosition("right")),
             Choice::new("위에 탭으로", s.tabs_on_top, SettingsAction::TabPosition("top")),
         ]))))
+        .row(Row::new("도구 막대", "신호등과 사이드바 단추가 있는 맨 윗줄이에요. 숨기면 보기 메뉴의 「도구 막대」로 불러요", Some(Control::Popup(
+            crate::band::Mode::CHOICES.map(|(item, _, label)| Choice::new(label, item == s.pane_options.toolbar,
+                SettingsAction::PaneOption(Change::Toolbar(item)))).to_vec(),
+        ))))
         .row(Row::new("사이드바 글자 크기", "방과 칸 이름의 크기예요", Some(Control::Popup(
             SidebarText::CHOICES.iter().map(|(item, _, label)| Choice::new(*label, *item == s.pane_options.sidebar_text,
                 SettingsAction::PaneOption(Change::SidebarText(*item)))).collect(),

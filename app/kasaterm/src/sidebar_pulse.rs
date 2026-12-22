@@ -143,7 +143,7 @@ fn switch_rects(width: f32, home: f32, toggles: (f32, f32)) -> Option<(Rect, Rec
     } else {
         return None;
     };
-    let y = (title_h() - size) / 2.0;
+    let y = crate::band_y(size);
     Some(((x, y, size, size), (x + size + crate::native_controls::TOOLBAR_GAP, y, size, size)))
 }
 

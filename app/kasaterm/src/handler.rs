@@ -3369,6 +3369,7 @@ impl ApplicationHandler<UserEvent> for App {
                 self.cursor_sample = PointerSample::new(*position, dpi);
                 self.reproject_main_cursor();
                 self.mirror_pointer_moved(self.cursor_px);
+                self.sync_band();
                 if self.palette_hover(self.cursor_px) {
                     return;
                 }
@@ -3385,6 +3386,7 @@ impl ApplicationHandler<UserEvent> for App {
                 }
                 self.cursor_sample = None;
                 self.cursor_px = (-1.0, -1.0);
+                self.sync_band();
                 self.chrome_dirty = true;
                 self.window.as_ref().unwrap().request_redraw();
             }
@@ -5224,7 +5226,7 @@ impl ApplicationHandler<UserEvent> for App {
                         return;
                     }
                     if self.over_tab_strip(cx) {
-                        if self.window_strip_click(cx, cy) {
+                        if !self.band_covers((cx, cy)) && self.window_strip_click(cx, cy) {
                             return;
                         }
                         // 빈 사이드바 자리는 삼킨다 — 단 맨 위 띠는 창 제목 띠라 더블클릭 최대화·
@@ -5896,7 +5898,7 @@ impl ApplicationHandler<UserEvent> for App {
                     // 띠 머리의 빈 자리를 두 번 누르면 창이 커진다.
                     let band_header = crate::rex_band() && self.cursor_px.1 < crate::band_bottom();
                     let band_is_window = band_header && !(self.sidebar_visible && !self.tabs_on_top);
-                    if let Some(pane) = self.header_at_px(self.cursor_px.0, self.cursor_px.1).filter(|_| !band_is_window) {
+                    if let Some(pane) = self.header_at_px(self.cursor_px.0, self.cursor_px.1).filter(|_| !band_is_window && !self.band_covers(self.cursor_px)) {
                         if band_header && take_chrome_double_click(&mut self.last_left_click, Instant::now(), self.cursor_px) {
                             gpu::toggle_maximize_no_anim(&window, &mut self.saved_window_frame);
                             return;

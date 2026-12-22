@@ -7,7 +7,7 @@ use std::cell::RefCell;
 use objc2::rc::Retained;
 use objc2::runtime::{AnyClass, AnyObject, Bool, Imp, Sel};
 use objc2::{define_class, msg_send, sel, MainThreadMarker, MainThreadOnly};
-use objc2_app_kit::{NSToolbar, NSToolbarDisplayMode, NSView, NSWindow, NSWindowToolbarStyle};
+use objc2_app_kit::{NSToolbar, NSToolbarDisplayMode, NSView, NSWindow, NSWindowButton, NSWindowToolbarStyle};
 use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
 use winit::window::Window;
 
@@ -122,6 +122,12 @@ impl App {
             place_passthrough(state);
             crate::set_title_h((state.band / zoom) as f32) | crate::set_rex_band(band_row)
         });
+        let relayout = self.sync_band() || relayout;
+        STATE.with(|state| {
+            if let Some(state) = state.borrow().as_ref() {
+                show_traffic_lights(state);
+            }
+        });
         if relayout && self.window.is_some() {
             let (cols, rows) = self.window_cells();
             self.resize_backend(cols, rows);
@@ -130,13 +136,24 @@ impl App {
     }
 }
 
-/// The whole band right of the traffic lights goes back to the winit view.
+/// 띠를 숨긴 동안 신호등도 숨긴다 — 남겨 두면 그 자리로 올라온 내용을 덮는다.
+fn show_traffic_lights(state: &State) {
+    let hidden = crate::band::now() == crate::band::Band::Hidden;
+    for kind in [NSWindowButton::CloseButton, NSWindowButton::MiniaturizeButton, NSWindowButton::ZoomButton] {
+        if let Some(button) = state.window.standardWindowButton(kind).filter(|button| button.isHidden() != hidden) {
+            button.setHidden(hidden);
+        }
+    }
+}
+
+/// The whole band right of the traffic lights goes back to the winit view, all of it while the band is hidden.
 fn place_passthrough(state: &State) {
     let Some(frame_view) = (unsafe { state.view.superview() }) else { return };
     let width = state.view.frame().size.width;
+    let lights = if crate::band::now() == crate::band::Band::Hidden { 0.0 } else { TRAFFIC_LIGHTS_PT };
     let strip = NSRect::new(
-        NSPoint::new(TRAFFIC_LIGHTS_PT, 0.0),
-        NSSize::new((width - TRAFFIC_LIGHTS_PT).max(0.0), state.band),
+        NSPoint::new(lights, 0.0),
+        NSSize::new((width - lights).max(0.0), state.band),
     );
     let frame = frame_view.convertRect_fromView(strip, Some(&state.view));
     if state.passthrough.frame() != frame {

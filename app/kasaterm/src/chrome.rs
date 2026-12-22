@@ -1617,12 +1617,12 @@ impl App {
     /// 파일트리 칼럼의 위 끝. 칸 머리가 제목 띠에 앉는 배치에서는 칼럼도 띠까지 올라가 검색 줄이 띠에 선다 — 띠 밑에서
     /// 시작하면 그 위만 빈 자리로 남는다. 사이드바를 접으면 띠의 그 자리에 신호등과 단추가 있어 예전처럼 밑에서 시작한다.
     pub(crate) fn file_tree_top(&self) -> f32 {
-        if crate::rex_band() && self.tab_strip_w() > 0.0 { 0.0 } else { title_h() }
+        if crate::rex_band() && self.tab_strip_w() > 0.0 { 0.0 } else { crate::layout_top() }
     }
     /// 이 자리를 파일트리가 받나. 띠 안에서는 검색 칸과 단추만 받고 빈 자리는 창을 끄는 자리로 남긴다.
     pub(crate) fn file_tree_takes(&self, x: f32, y: f32) -> bool {
         let tree = &self.file_tree;
-        self.over_file_tree(x) && (y > title_h() || (self.file_tree_top() < title_h()
+        self.over_file_tree(x) && (y > title_h() || (self.file_tree_top() < crate::layout_top()
             && [tree.search_rect, tree.new_folder_rect, tree.new_file_rect].iter()
                 .any(|r| r.2 > 0.0 && x >= r.0 && x <= r.0 + r.2 && y >= r.1 && y <= r.1 + r.3)))
     }
@@ -1679,7 +1679,7 @@ impl App {
             return None;
         }
         // 맥의 칸 머리가 띠에 앉는 배치에서는 초점 칸 머리 단추 무리 끝에 있다(`InfoColumn`).
-        if crate::rex_band() {
+        if crate::band_layout() {
             return None;
         }
         let win_w = self.window.as_ref().map(|win| {
@@ -2397,7 +2397,7 @@ impl App {
         // 사이드바는 pane 그리드를 안 지나므로 `window_cells` 의 예약이 여기까지
         // 오지 않는다 — 상태줄을 직접 빼야 트레이가 그 밑에 깔리지 않는다.
         let bottom_h = self.status_h();
-        let line_y = (win_h - bottom_h - SIDEBAR_TRAY_H).max(title_h());
+        let line_y = (win_h - bottom_h - SIDEBAR_TRAY_H).max(crate::layout_top());
         Some(sidebar_tray_layout(line_y, self.tab_strip_w(), self.disk_card_h(), self.tray_icons()).shifted(self.tab_strip_x()))
     }
 
@@ -2444,7 +2444,7 @@ impl App {
         // 맥은 Rex 처럼 신호등 오른쪽에 붙박는다 — 사이드바를 접어도 같은 자리라, 여는 단추를 찾지 않아도 된다.
         if cfg!(target_os = "macos") {
             let size = crate::native_controls::TOOLBAR_SIZE;
-            return (TRAFFIC_LIGHT_WIDTH + 10.0, (title_h() - size) / 2.0, size, size);
+            return (TRAFFIC_LIGHT_WIDTH + 10.0, crate::band_y(size), size, size);
         }
         #[cfg(not(windows))]
         let home = TRAFFIC_LIGHT_WIDTH + 6.0;
@@ -2476,7 +2476,7 @@ impl App {
         let h = 22.0;
         let gap = 2.0;
         let right_pad = 8.0;
-        let y = (title_h() - h) / 2.0;
+        let y = crate::band_y(h);
         let close_x = win_w_logical - right_pad - w;
         let max_x = close_x - gap - w;
         let min_x = max_x - gap - w;
@@ -4725,7 +4725,7 @@ fn sidebar_button_rect(window_width: f32, panel_width: f32, reserved: f32, right
     } else {
         (panel_width - SIDEBAR_TAB_INSET - group).max(reserved)
     };
-    (x.max(0.0), (title_h() - size) / 2.0, size, size)
+    (x.max(0.0), crate::band_y(size), size, size)
 }
 
 fn side_column_overlay(window_width: f32, open: bool) -> bool {

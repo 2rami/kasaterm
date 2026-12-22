@@ -2679,7 +2679,7 @@ impl App {
             if let Some(id) = target_pane_id.as_deref() {
                 let visible_h = self.window.as_ref().map_or(400.0, |w| {
                     w.inner_size().height as f32 / (w.scale_factor() as f32 * self.ui_zoom)
-                }) - title_h()
+                }) - crate::layout_top()
                     - PANE_HEADER_HEIGHT
                     - 2.0 * f32::from(self.pane_options.padding_y);
                 let content_h = self.md_content_h.get(id).copied().unwrap_or(0.0);
