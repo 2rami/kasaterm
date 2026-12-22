@@ -200,7 +200,7 @@ fn shell(s: &Snapshot) -> Group {
     }
     Group::new(Some("셸"))
         .row(Row::new("기본 셸", "", Some(Control::Popup(presets))))
-        .row(Row::new("직접 경로", "셸 경로에는 실행 파일 하나만 적어요. 옵션은 칸에서 직접 붙여 주세요.", Some(Control::Field {
+        .row(Row::new("직접 경로", "옵션도 같이 적을 수 있어요. 예: /bin/zsh -f", Some(Control::Field {
             field: SettingsInput::Shell,
             value: if known { String::new() } else { s.shell.clone() },
             placeholder: String::new(),

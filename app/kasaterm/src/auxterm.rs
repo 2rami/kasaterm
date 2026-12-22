@@ -818,6 +818,7 @@ impl App {
                     font_scale: 1.0,
                     text_opacity: 100,
                     recede: None,
+                    clip: None,
                     links: Vec::new(),
                     default_fg: crate::cells::default_fg(),
                     source: None,

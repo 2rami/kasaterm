@@ -79,6 +79,34 @@ struct ExtReader {
     deferred: Option<ExtEvent>,
 }
 
+/// 셸 설정을 실행 파일과 옵션으로 가른다. 빈칸이 든 경로(`C:\Program Files\…`)가 실제로 있으면 통째로 경로다. 따옴표로
+/// 묶을 수 있고, 역슬래시는 Windows 경로라 풀지 않는다.
+pub fn split_shell(shell: &str) -> (String, Vec<String>) {
+    let shell = shell.trim();
+    if !shell.contains(char::is_whitespace) || std::path::Path::new(shell).is_file() {
+        return (shell.to_string(), Vec::new());
+    }
+    let (mut words, mut word, mut quote, mut open) = (Vec::new(), String::new(), None, false);
+    for c in shell.chars() {
+        match quote {
+            Some(q) if c == q => quote = None,
+            Some(_) => word.push(c),
+            None if c == '"' || c == '\'' => (quote, open) = (Some(c), true),
+            None if c.is_whitespace() => {
+                if open || !word.is_empty() {
+                    words.push(std::mem::take(&mut word));
+                }
+                open = false;
+            }
+            None => word.push(c),
+        }
+    }
+    if open || !word.is_empty() {
+        words.push(word);
+    }
+    if words.is_empty() { (shell.to_string(), Vec::new()) } else { (words.remove(0), words) }
+}
+
 impl Read for ExtReader {
     fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
         loop {
@@ -264,7 +292,7 @@ impl Wiring {
         if let (SessionIo::Local { .. }, Some(pid)) = (&l.io, l.shell_pid) {
             watch_shell_exit(pid, events, tx.clone(), Arc::clone(&screen_taps), Arc::clone(&byte_taps), Arc::clone(&output_closed));
         }
-        let launch_shell = if matches!(&l.io, SessionIo::External { .. }) { None } else { opts.shell.clone() };
+        let launch_shell = if matches!(&l.io, SessionIo::External { .. }) { None } else { opts.shell.as_deref().map(|shell| split_shell(shell).0) };
         PtySession {
             screens: rx,
             io: l.io,
@@ -337,16 +365,19 @@ impl PtySession {
         // rc files. PowerShell / cmd / wsl reject unknown flags ("Invalid
         // argument '-il'"), so only hand it to POSIX-style shells, matched
         // by executable stem (drops the `.exe` on Windows).
-        let stem = opts
-            .shell
-            .as_deref()
-            .and_then(|shell| std::path::Path::new(shell).file_stem())
+        let shell = opts.shell.as_deref().map(split_shell);
+        let stem = shell
+            .as_ref()
+            .and_then(|(program, _)| std::path::Path::new(program).file_stem())
             .and_then(|s| s.to_str())
             .unwrap_or("")
             .to_ascii_lowercase();
-        let mut cmd = if let Some(shell) = opts.shell.as_deref() {
-            let mut c = CommandBuilder::new(shell);
-            if matches!(stem.as_str(), "bash" | "zsh" | "sh" | "dash" | "ksh") {
+        let mut cmd = if let Some((program, args)) = &shell {
+            let mut c = CommandBuilder::new(program);
+            // 사람이 옵션을 적었으면 그대로 띄운다 — 우리 것을 섞으면 `-f` 같은 뜻이 뒤집힌다.
+            if !args.is_empty() {
+                c.args(args);
+            } else if matches!(stem.as_str(), "bash" | "zsh" | "sh" | "dash" | "ksh") {
                 c.arg("-il");
             } else if matches!(stem.as_str(), "pwsh" | "powershell") {
                 // PowerShell freezes the OS-level process cwd at launch (`cd`
@@ -1352,5 +1383,19 @@ mod handoff_tests {
             std::thread::sleep(std::time::Duration::from_millis(50));
         }
         assert!(gone, "넘겨받은 칸을 닫으면 그 셸이 끝나야 한다");
+    }
+}
+
+#[cfg(test)]
+mod split_tests {
+    use super::split_shell;
+
+    #[test]
+    fn options_follow_the_shell_and_quotes_keep_spaces() {
+        let split = |s: &str| { let (program, args) = split_shell(s); (program, args.join("|")) };
+        assert_eq!(split("/bin/zsh"), ("/bin/zsh".into(), String::new()));
+        assert_eq!(split(" /bin/zsh -f  -i "), ("/bin/zsh".into(), "-f|-i".into()));
+        assert_eq!(split(r#""C:\Program Files\Git\bin\bash.exe" -l"#), (r"C:\Program Files\Git\bin\bash.exe".into(), "-l".into()));
+        assert_eq!(split("tmux new -s 'my room' ''"), ("tmux".into(), "new|-s|my room|".into()));
     }
 }

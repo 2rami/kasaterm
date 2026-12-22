@@ -2911,7 +2911,9 @@ impl App {
                 }
             } else if let Some(pty) = self.pty_for_pane(id) {
                 // Positive `lines` = scroll up = toward older history.
+                let before = pty.view_state().0;
                 let off = pty.scroll(if lines > 0 { step } else { -step });
+                self.scroll_glides.note(id, off as i32 - before as i32);
                 if wdbg {
                     eprintln!("[wheel]   pty.scroll step={step} -> display_offset={off}");
                 }

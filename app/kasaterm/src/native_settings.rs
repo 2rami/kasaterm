@@ -3834,6 +3834,8 @@ fn paint_general(
         autosave.into_iter().map(|(ms, _)| (ms, SettingsAction::AutosaveDelay(ms))));
     range_row(g, s, hits, x, y, w, "휠 스크롤 속도", RangeSetting::WheelSpeed,
         (s.wheel_gain * 100.0).round() as u32);
+    toggle_row(g, s, hits, x, y, w, "부드러운 스크롤", s.terminal_prefs.smooth_scroll,
+        SettingsAction::TerminalToggle("smooth_scroll", !s.terminal_prefs.smooth_scroll));
 }
 
 fn shell_dropdown(g: &mut gpu::GpuRenderer, s: &Snapshot, hits: &mut Vec<Hit>, x: f32, y: &mut f32, w: f32) {
@@ -4186,7 +4188,7 @@ fn paint_terminal_page(
         false,
     );
     *y += ROW_H;
-    plain_hint(g, x, y, w, "셸 경로에는 실행 파일 하나만 적어요. 옵션은 칸에서 직접 붙여 주세요.");
+    plain_hint(g, x, y, w, "옵션도 같이 적을 수 있어요. 예: /bin/zsh -f");
 }
 
 fn paint_window_panes(g: &mut gpu::GpuRenderer, s: &Snapshot, hits: &mut Vec<Hit>, x: f32, y: &mut f32, w: f32) {

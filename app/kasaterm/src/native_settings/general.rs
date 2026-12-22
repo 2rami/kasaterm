@@ -222,6 +222,10 @@ pub(super) fn appkit_page(s: &Snapshot) -> crate::macos_ui::settings::Page {
             value: (s.wheel_gain * 100.0).round() as u32,
             unit: RangeSetting::WheelSpeed.unit(),
             action: Ramp(|value| RangeSetting::WheelSpeed.action(value)),
+        })))
+        .row(Row::new("부드러운 스크롤", "터미널 지난 줄을 미끄러지듯 넘겨요", Some(Control::Switch {
+            on: s.terminal_prefs.smooth_scroll,
+            toggle: SettingsAction::TerminalToggle("smooth_scroll", !s.terminal_prefs.smooth_scroll),
         })));
 
     let mut groups = vec![updates, startup, icons, files, editing];

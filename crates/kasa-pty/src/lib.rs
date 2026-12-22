@@ -38,7 +38,7 @@ pub use state::{
     process_table, process_table_shared, fresh_process_table, known_program, program_kind,
     register_session, set_host_colors, AgentKind, AgentSpec, BlockedKind, CommandBlock, ProgramReport, ProgramState, PromptAnchor, PtyOptions,
     AGENT_TABLE, FIND_MAX, FindHit,
-    PtySession, ResumeRecord, RESUME_TOKEN_ENV, ViewerRevision, ViewerSnapshot,
+    PtySession, split_shell, ResumeRecord, RESUME_TOKEN_ENV, ViewerRevision, ViewerSnapshot,
 };
 #[cfg(unix)]
 pub use state::Adoption;

@@ -71,6 +71,8 @@ pub(crate) struct Prefs {
     pub cursor_force_style: bool,
     pub cursor_smooth: bool,
     pub cursor_effect: Trail,
+    /// 스크롤백을 줄 단위로 건너뛰지 않고 미끄러지듯 옮긴다.
+    pub smooth_scroll: bool,
     /// 색을 Display P3 로 읽는다. 끄면 sRGB.
     pub wide_color: bool,
     pub selection_fg: Option<[u8; 3]>,
@@ -98,6 +100,7 @@ impl Prefs {
             cursor_effect: CURSOR_EFFECTS.iter().find(|(_, key, _)| settings["cursor_effect"].as_str() == Some(key))
                 .map_or(Trail::Off, |(effect, _, _)| *effect),
             wide_color: flag("display_p3", true),
+            smooth_scroll: flag("smooth_scroll", true),
             selection_fg: color("selection_foreground"),
             selection_bg: color("selection_background"),
             selection_rounded: flag("selection_rounded", false),

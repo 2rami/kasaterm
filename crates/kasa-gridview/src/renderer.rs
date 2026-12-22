@@ -2051,11 +2051,17 @@ impl GridRenderer {
             Placed::Kept(id) => &kept[id],
             Placed::Once(i) => &once[*i],
         };
-        for p in &order {
-            self.chrome.extend_from_slice(&cells_of(p).backgrounds);
-        }
-        for p in &order {
-            self.chrome.extend_from_slice(&cells_of(p).glyphs);
+        for glyphs in [false, true] {
+            for (p, pane) in order.iter().zip(panes) {
+                if let Some((x, y, w, h)) = pane.clip {
+                    self.push_clip(x, y, w, h);
+                }
+                let cells = cells_of(p);
+                self.chrome.extend_from_slice(if glyphs { &cells.glyphs } else { &cells.backgrounds });
+                if pane.clip.is_some() {
+                    self.pop_clip();
+                }
+            }
         }
         kept.retain(|id, _| order.iter().any(|p| matches!(p, Placed::Kept(o) if o == id)));
         self.pane_cells = kept;
@@ -2100,6 +2106,7 @@ impl GridRenderer {
             font_scale,
             text_opacity: 100,
             recede: None,
+            clip: None,
             links: Vec::new(),
             default_fg: fg,
             source: None,
@@ -2965,6 +2972,8 @@ pub struct PaneSlot<'a> {
     pub text_opacity: u8,
     /// Pulls every painted background toward this colour, by percent.
     pub recede: Option<([u8; 4], u8)>,
+    /// Cuts the pane's cells to this logical rect while its rows sit between two lines.
+    pub clip: Option<(f32, f32, f32, f32)>,
     /// Clickable URL ranges in this pane's visible rows. Drawn as accent
     /// underlines (always-on hyperlink affordance) after the glyph pass.
     pub links: Vec<crate::CellSpan>,

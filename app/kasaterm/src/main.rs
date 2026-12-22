@@ -19,6 +19,7 @@ mod auxwin;
 mod agent_state;
 mod agent_transitions;
 mod app_actions;
+mod scroll_glide;
 mod reveal;
 mod pane_fill;
 mod palette;
@@ -6371,6 +6372,7 @@ struct App {
     /// 터미널 칸에서 찾는 중 — 친 글은 `web_find` 가 쥔다.
     term_find: Option<term_find::TermFind>,
     palette: Option<palette::Palette>,
+    scroll_glides: scroll_glide::Glides,
     swipe_travel: chrome::slide::SwipeTravel,
     palette_pick: Option<palette::Go>,
     /// pane 마다 기억하는 대화 보기 — chat_view.rs.
@@ -6824,6 +6826,7 @@ impl App {
             web_find: None,
             term_find: None,
             palette: None,
+            scroll_glides: Default::default(),
             swipe_travel: Default::default(),
             palette_pick: None,
             chat_view: Default::default(),

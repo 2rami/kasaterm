@@ -719,6 +719,7 @@ impl App {
             font_scale: fs,
             text_opacity: 100,
             recede: None,
+            clip: None,
             links: Vec::new(),
             default_fg,
             source,
@@ -809,6 +810,8 @@ impl App {
             text_opacity: u8,
             /// 바탕을 창 바탕 쪽으로 물리는 몫(%).
             recede: u8,
+            /// 줄 사이에 걸쳐 미끄러지는 동안 본문 밖을 자른다(`scroll_glide.rs`).
+            clip: Option<(f32, f32, f32, f32)>,
             font_scale: f32,
             /// The single URL range under the mouse, if it's in this pane —
             /// drawn as a blue hover underline. Empty otherwise (links only
@@ -1071,6 +1074,7 @@ impl App {
         }).unwrap_or(120.0);
         let mut seat_card: Option<crate::pane_geometry::PaneRect> = None;
         let mut fill_frames = Vec::new();
+        let mut glides = std::mem::take(&mut self.scroll_glides);
         let (mut slots, headers, footer_slots, agents_view_panes, mirror_claude_panes): (
             Vec<PaneSlot>,
             Vec<HeaderInfo>,
@@ -1198,6 +1202,8 @@ impl App {
                     preedit_cursor = composition.preedit_cursor.take();
                 }
                 let composed = composition.rows;
+                let plain_rows = composition.inline_slots.is_empty() && composition.profile_slots.is_empty()
+                    && composition.banner_slots.is_empty() && composition.kasa_logo_slots.is_empty();
                 if self.weather.settings.enabled && active_id.as_deref() == Some(id.as_str()) {
                     weather_focus = Some(id.clone());
                     let fs = pane_font_scale;
@@ -1268,11 +1274,21 @@ impl App {
                     radius: theme::radius_md(),
                     full_screen: pane.term().is_some_and(|t| t.alt_screen),
                 });
+                // 그림·얼굴은 줄과 따로 그려서 함께 미끄러지지 않는다 — 그런 칸은 줄 단위로 옮긴다.
+                let slides = self.terminal_prefs.smooth_scroll && chat_frame.is_none() && plain_rows
+                    && self.selection.is_none() && !crate::motion::still() && pane.term().is_some_and(|t| !t.alt_screen);
+                let slide = if slides {
+                    glides.frame(&id, &composed, Instant::now())
+                } else {
+                    glides.forget(&id);
+                    None
+                };
+                let (composed, pull) = slide.map_or((composed, None), |(rows, pull)| (rows, Some(pull)));
                 slots.push(PaneSlot {
                     rows: composed,
                     ligature_overlays,
                     active: active_id.as_deref() == Some(id.as_str()),
-                    origin_px,
+                    origin_px: (origin_px.0, origin_px.1 - pull.unwrap_or(0.0) * self.cell.h * pane_font_scale * scale),
                     // Unfocused panes dim their text only (no box veil). Single
                     // un-split pane is never dimmed.
                     text_opacity: if is_split && active_id.as_deref() != Some(id.as_str()) {
@@ -1280,6 +1296,7 @@ impl App {
                     } else {
                         100
                     },
+                    clip: pull.map(|_| (body_left, body_top, bw, bh)),
                     recede: if is_split && active_id.as_deref() != Some(id.as_str()) { self.pane_options.inactive_surface } else { 0 },
                     font_scale: pane_font_scale,
                     links: hover_links,
@@ -1510,6 +1527,8 @@ impl App {
         // 이 프레임이 화면을 어떻게 옮겼는지 확정. 통째로 갈아끼워야 사라진 pane 의
         // 옛 옮김이 남아, 닫힌 창의 좌표로 복사가 어긋나는 일이 없다.
         self.pane_view_shift = view_shifts.into_iter().collect();
+        glides.keep(|pane| body_rects.iter().any(|(id, _)| id == pane));
+        self.scroll_glides = glides;
         // Top-right toast. Pre-read here so the render block below never
         // re-borrows self while g is held.
 
@@ -1524,6 +1543,9 @@ impl App {
             overlay.preedit_col = col as u16;
         }
         overlay.marks = self.find_marks();
+        if self.scroll_glides.moving() {
+            overlay.marks.clear();
+        }
         self.palette_filter();
         self.sync_ime_cursor_area(&overlay);
         if preedit_cursor.is_some() {
@@ -1605,6 +1627,7 @@ impl App {
                 origin_px: s.origin_px,
                 text_opacity: s.text_opacity,
                 recede: (s.recede > 0).then(|| (theme::titlebar_bg(), s.recede)),
+                clip: s.clip,
                 font_scale: s.font_scale,
                 links: s.links.clone(),
                 default_fg: s.default_fg,

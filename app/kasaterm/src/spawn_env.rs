@@ -75,6 +75,8 @@ pub(crate) fn resolve_default_shell() -> Option<String> {
 }
 
 fn shell_exists(shell: &str) -> bool {
+    let shell = kasa_pty::split_shell(shell).0;
+    let shell = shell.as_str();
     let is_path = shell.contains('/') || shell.contains('\\');
     let ok = !is_path || std::path::Path::new(shell).is_file();
     if !ok {
@@ -85,6 +87,8 @@ fn shell_exists(shell: &str) -> bool {
 
 pub(crate) fn shell_program_available(shell: &str) -> bool {
     if shell.is_empty() || shell.chars().any(char::is_control) { return false; }
+    let program = kasa_pty::split_shell(shell).0;
+    let shell = program.as_str();
     if shell.contains('/') || shell.contains('\\') { return std::path::Path::new(shell).is_file(); }
     std::env::var_os("PATH").is_some_and(|path| std::env::split_paths(&path)
         .any(|dir| dir.join(shell).is_file() || cfg!(windows) && dir.join(format!("{shell}.exe")).is_file()))

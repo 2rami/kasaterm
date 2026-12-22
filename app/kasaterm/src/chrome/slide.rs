@@ -41,7 +41,7 @@ impl SwipeTravel {
 impl App {
     /// 사이드바·칸 움직임이 도는 중인가 — 도는 동안 펌프가 8ms 로 장면을 부른다.
     pub(crate) fn motion_running(&self) -> bool {
-        self.sidebar_slide.is_some() || self.info.navigation.glide.moving() || self.pane_motion.moving()
+        self.sidebar_slide.is_some() || self.info.navigation.glide.moving() || self.pane_motion.moving() || self.scroll_glides.moving()
             || crate::render::sidebar_rows_fading()
     }
 
