@@ -43,7 +43,17 @@ echo "power=$(pmset -g batt 2>/dev/null | head -n 1)"
 echo "disk_kb=$(df -k "$HOME" | awk 'NR==2{print $4}')"
 """
 
-JOB = r"""
+# 버전이 오를 때마다 작업 크레이트가 모두 새 이름으로 구워지고 지난 버전의 것은 다시 쓰이지 않는다. 그대로 두면 한 주에 28GB 가
+# 쌓여 디스크 하한(MIN_DISK_GB)에 걸리고, 그 기기가 후보에서 빠져 검사가 controller 로 몰린다(2026-12-23). 바깥 크레이트는 남긴다.
+SWEEP = r"""
+sweep() {
+  [ "$(cat "$root/built" 2>/dev/null)" = "$1" ] && return
+  CARGO_TARGET_DIR="$root/target" cargo "+$toolchain" clean --release --workspace >/dev/null 2>&1
+  printf '%s\n' "$1" > "$root/built"
+}
+"""
+
+JOB = SWEEP + r"""
 set -u
 commit=$1 jobs=$2 toolchain=$3
 shift 3
@@ -71,6 +81,7 @@ git clean -ffdxq
 rustup toolchain list | grep -q "^$toolchain-" || rustup toolchain install --no-self-update --profile minimal "$toolchain" >/dev/null 2>&1
 rustup toolchain list | grep -q "^$toolchain-" || setup "rust $toolchain 을 못 깔았다"
 printf '%s\n' "$commit" > "$run/head"
+sweep "$commit"
 date +%s > "$run/test_started"
 CARGO_TARGET_DIR="$root/target" CARGO_BUILD_JOBS="$jobs" KASATERM_SETTINGS_FILE="$run/settings.json" \
   nice -n 10 cargo "+$toolchain" test "$@" --release > "$run/test.log" 2>&1

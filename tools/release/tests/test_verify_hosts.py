@@ -282,6 +282,17 @@ echo "fake git: $*" >&2; exit 1
         self.sh(vh.START, PLAN["plan_id"], COMMIT, "2", "1.98.1", "-p", "kasaterm", FAKE_CARGO_EXIT="101")
         self.assertEqual(self.wait_exit()["exit"], "101")
 
+    def test_outdated_builds_are_swept_once_per_commit(self):
+        cargo = self.home / ".cargo/bin/cargo"
+        cargo.write_text('#!/bin/sh\necho "$CARGO_TARGET_DIR $*" >> "$HOME/cargo-calls"\n')
+        newer = "d" * 40
+        for plan, commit in (("0" * 16, COMMIT), ("1" * 16, COMMIT), ("2" * 16, newer)):
+            self.sh(vh.START, plan, commit, "2", "1.98.1", "-p", "kasaterm", FAKE_COMMIT=commit)
+            self.assertEqual(self.wait_exit()["exit"], "0")
+        target = self.home / ".local/share/kasaterm-verify/target"
+        clean, test = f"{target} +1.98.1 clean --release --workspace", f"{target} +1.98.1 test -p kasaterm --release"
+        self.assertEqual((self.home / "cargo-calls").read_text().splitlines(), [clean, test, test, clean, test])
+
     def test_a_missing_tool_is_a_setup_failure(self):
         self.sh(vh.START, PLAN["plan_id"], COMMIT, "2", "1.98.1", "-p", "kasaterm", FAKE_NO_LFS="1")
         st = self.wait_exit()

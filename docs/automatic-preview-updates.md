@@ -66,7 +66,8 @@ gh workflow run promote.yml --repo 2rami/kasaterm --ref main -f tag=vX.Y.Z
   controller 보다 일꾼이 많을 때만 원격을 고른다. controller 는 늘 1개 이상이고, `CARGO_BUILD_JOBS` 가 있으면 그 값으로 고정한다.
 - 원격은 그 기기의 `~/.local/share/kasaterm-verify` 에 전용 사본(`repo/`)과 이어 쓰는 `target/` 을 두고, 계획 커밋을 checkout 해
   controller 와 같은 rust 버전(`cargo +<버전>`, 없으면 `--no-self-update` 로 깐다)으로 같은 명령을 돌린다. 한 기기에 자리는 하나라
-  다른 계획의 검사가 남아 있으면 멈추고 새로 띄운다.
+  다른 계획의 검사가 남아 있으면 멈추고 새로 띄운다. 커밋이 바뀌면 `target/` 에서 지난 버전의 작업 크레이트를 먼저 지운다 — 다시
+  쓰이지 않으면서 쌓여 디스크 하한을 깎는다. 굽기 자리도 같다.
 - 띄운 뒤에는 tick 마다 상태만 읽는다. 그동안 verify 단계는 `waiting` 이고 대기열 항목도 `waiting`(까닭에 「… 에서 검사 중 · N분째」)이다.
   미니에서만 검사하던 때처럼 새 등록이 와도 검사가 끝날 때까지 기다린다 — 등록이 잦은 날 검사가 끝나지 못하는 일을 막는다.
 - 준비(clone·fetch·LFS·rust 버전)가 실패하거나 20분 넘게 닿지 않으면 그 계획은 controller 에서 검사한다. 시험이 실패하면

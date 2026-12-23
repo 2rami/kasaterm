@@ -27,7 +27,7 @@ SCP = ("scp", "-q", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8")
 # nice 10 이라 사람 일에 밀리므로, 전원·디스크가 되면 메모리가 허락하는 만큼 이만큼은 쓴다.
 BUILD_MIN_JOBS = 4
 
-JOB = r"""
+JOB = vh.SWEEP + r"""
 set -u
 commit=$1 bump=$2 jobs=$3 toolchain=$4
 shift 4
@@ -56,6 +56,7 @@ cp "$run/Cargo.lock" Cargo.lock || setup "Cargo.lock 을 못 놓았다"
 rustup toolchain list | grep -q "^$toolchain-" || rustup toolchain install --no-self-update --profile minimal "$toolchain" >/dev/null 2>&1
 rustup toolchain list | grep -q "^$toolchain-" || setup "rust $toolchain 을 못 깔았다"
 printf '%s\n' "$bump" > "$run/head"
+sweep "$bump"
 CARGO_TARGET_DIR="$root/target" CARGO_BUILD_JOBS="$jobs" \
   nice -n 10 cargo "+$toolchain" build --locked --release "$@" --bins > "$run/build.log" 2>&1
 code=$?
