@@ -65,6 +65,12 @@ fn app_alias_path() -> Option<std::path::PathBuf> {
     holder_dir().map(|d| d.join("pty-holder-app.sock"))
 }
 
+/// 붙은 셸이 받는 고정 이름인가(`app_alias_path`).
+pub(crate) fn is_app_alias(path: &str) -> bool {
+    let name = path.rsplit(['/', '\\']).next().unwrap_or(path);
+    if cfg!(windows) { name.starts_with("kasaterm-held-") } else { name == "pty-holder-app.sock" }
+}
+
 /// Windows 는 링크 대신 앱이 이 이름의 파이프를 하나 더 연다(`serve_app_alias`). 앱 소켓은 경로의 마지막 조각이 파이프
 /// 이름이라 세션 폴더의 해시를 넣는다. 열지 못했으면 None — 셸은 앱 소켓을 그대로 받는다. 없는 이름을 주면 CLI 가
 /// 다른 앱에 붙는다.

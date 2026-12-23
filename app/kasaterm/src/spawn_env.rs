@@ -273,12 +273,8 @@ pub(crate) fn resolve_kasaterm_socket_path() -> String {
             std::process::id()
         )
     };
-    let inherited = std::env::var("KASATERM_SOCKET_PATH")
-        .or_else(|_| std::env::var("CMUX_SOCKET_PATH"))
-        .ok()
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty());
-    match inherited {
+    let inherited = std::env::var("KASATERM_SOCKET_PATH").or_else(|_| std::env::var("CMUX_SOCKET_PATH")).ok();
+    match inherited_socket(inherited) {
         // 부모 pane이 물려준 소켓 경로가 *이미 살아있는 다른 인스턴스*를 가리키면
         // (우리가 claude pane 안에서 `cargo run`으로 띄워진 자식인 경우), 그 경로에
         // bind 하면 Server::bind 가 기존 소켓 파일을 지우고 덮어써 메인 앱 소켓을
@@ -296,6 +292,13 @@ pub(crate) fn resolve_kasaterm_socket_path() -> String {
     }
 }
 
+/// 물려받은 소켓 경로 가운데 앱이 자기 소켓으로 써도 되는 것. 붙은 셸의 고정 이름은 안 된다 — 그 이름은 앱 소켓을 가리키는
+/// 링크라, 앱이 거기에 열면 링크를 자기에게 돌리면서 막 연 소켓을 지워 모든 칸의 `kasaterm-cli` 가 끊긴다. 칸에서 앱을 끄고
+/// 다시 켜는 스크립트를 돌리면 옛 앱이 이미 없어 「듣는 앱이 있나」로는 못 거른다.
+fn inherited_socket(raw: Option<String>) -> Option<String> {
+    raw.map(|s| s.trim().to_string()).filter(|s| !s.is_empty() && !crate::pty_holder::is_app_alias(s))
+}
+
 /// 그 소켓 경로에 지금 듣는 앱이 있는가. Windows 의 경로는 named pipe 이름으로 바뀌는데,
 /// 파이프는 같은 이름으로 서버 인스턴스를 하나 더 만들 수 있어서 거기 bind 하면 덮어쓰지
 /// 않고 **나란히** 선다 — 클라이언트가 두 앱 중 아무 쪽에나 붙어 board 가 섞인다.
@@ -310,6 +313,16 @@ fn socket_has_listener(path: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_app_opened_from_a_held_shell_does_not_take_the_shared_socket_name() {
+        let alias = if cfg!(windows) { r"C:\Users\a\kasaterm-held-0123456789abcdef.sock" } else { "/Users/a/.config/kasaterm/sessions/pty-holder-app.sock" };
+        assert_eq!(inherited_socket(Some(format!(" {alias}\n"))), None);
+        assert_eq!(inherited_socket(Some("  ".into())), None);
+        assert_eq!(inherited_socket(None), None);
+        let own = "/tmp/kasaterm-25057.sock";
+        assert_eq!(inherited_socket(Some(own.into())).as_deref(), Some(own));
+    }
 
     /// 물려받은 소켓에 듣는 앱이 있으면 그 경로를 피해야 한다 — 유닉스 소켓이든 Windows named
     /// pipe 든 같은 판정이어야 pane 에서 띄운 인스턴스가 부모 앱 자리에 끼어들지 않는다.
