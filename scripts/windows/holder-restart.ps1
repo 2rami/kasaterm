@@ -5,13 +5,15 @@
 # 폴더를 함께 가진 쥐는 프로세스만 끈다. 리그 폴더는 지우지 않는다(로그를 본다).
 #
 #   scripts\windows\holder-restart.ps1                 # target\release 의 kasaterm.exe·kasaterm-cli.exe
+#   scripts\windows\holder-restart.ps1 -LostSuccessor  # 앱이 꺼진 사이 새 버전이 자리를 잇고 죽어 이전 버전만 남은 경우
 
 [CmdletBinding()]
 param(
     [string]$Repo = (Resolve-Path "$PSScriptRoot\..\.."),
     [string]$AppDirectory,
     [ValidateRange(20, 300)][int]$FirstRunSeconds = 45,
-    [ValidateRange(30, 300)][int]$SecondRunSeconds = 120
+    [ValidateRange(30, 300)][int]$SecondRunSeconds = 120,
+    [switch]$LostSuccessor
 )
 
 $ErrorActionPreference = "Stop"
@@ -124,9 +126,9 @@ $self = Get-CimInstance Win32_Process -Filter "ProcessId=$PID"
 }
 
 function Get-HolderProcess {
-    $holderPid = (Read-Shared $pidFile).Trim()
-    if (-not $holderPid) { return $null }
-    $process = Get-CimInstance Win32_Process -Filter "ProcessId=$holderPid" -ErrorAction SilentlyContinue
+    param([string]$HolderPid = (Read-Shared $pidFile).Trim())
+    if (-not $HolderPid) { return $null }
+    $process = Get-CimInstance Win32_Process -Filter "ProcessId=$HolderPid" -ErrorAction SilentlyContinue
     # 명령줄로 이 리그의 쥐는 프로세스인지 확인한다 — 같은 pid 가 다른 프로세스에 다시 쓰였을 수 있다.
     if ($process -and $process.CommandLine -like "*--pty-holder*" -and $process.CommandLine -like "*$scratch*") { return $process }
     return $null
@@ -199,6 +201,16 @@ try {
     Check -Name "shell outlives the app" -Ok ([bool](Get-Process -Id $shell1 -ErrorAction SilentlyContinue)) -Detail "shell pid $shell1"
     Check -Name "holder outlives the app" -Ok ([bool](Get-Process -Id $holder.ProcessId -ErrorAction SilentlyContinue)) -Detail "holder pid $($holder.ProcessId)"
 
+    if ($LostSuccessor) {
+        $control = Join-Path $scratch "pty-holder.sock"
+        $successor = Start-Process -FilePath $holder.ExecutablePath -ArgumentList "--pty-holder", "`"$control`"", "--take-over" -WindowStyle Hidden -PassThru
+        $took = Wait-Until -What "take-over" -Seconds 30 -Condition { (Read-Shared $pidFile).Trim() -eq "$($successor.Id)" }
+        Check -Name "a successor took the shared name" -Ok $took -Detail "holder $($holder.ProcessId) -> $($successor.Id)"
+        Stop-Process -Id $successor.Id -Force
+        $successor.WaitForExit()
+        Check -Name "shell outlives the successor" -Ok ([bool](Get-Process -Id $shell1 -ErrorAction SilentlyContinue)) -Detail "shell pid $shell1"
+    }
+
     $second = Start-App -Label "second" -Seconds $SecondRunSeconds -Restore $true
     $apps.Add($second)
     $surface2 = Get-FirstSurface
@@ -215,23 +227,29 @@ try {
     $reached = Wait-Until -What "old shell cli" -Seconds 30 -Condition { (Read-Shared $cliOut) -match '"ok"\s*:\s*true' }
     Check -Name "old shell's kasaterm-cli reaches the new app" -Ok $reached -Detail (Read-Shared $cliOut).Trim()
 
-    $holder = Get-HolderProcess
-    Stop-Process -Id $holder.ProcessId -Force
-    $revived = $null
-    $back = Wait-Until -What "revived pane" -Seconds 60 -Condition {
-        $script:revived = Get-ShellPid $surface2
-        $script:revived -ne $shell1
+    if ($LostSuccessor) {
+        $next = Get-HolderProcess
+        Check -Name "a new holder stands for the one left behind" -Ok ([bool]$next -and $next.ProcessId -ne $holder.ProcessId) `
+            -Detail "$($holder.ProcessId), now $($next.ProcessId)"
+    } else {
+        $holder = Get-HolderProcess
+        Stop-Process -Id $holder.ProcessId -Force
+        $revived = $null
+        $back = Wait-Until -What "revived pane" -Seconds 60 -Condition {
+            $script:revived = Get-ShellPid $surface2
+            $script:revived -ne $shell1
+        }
+        Check -Name "killed holder: pane stands again with a new shell" -Ok $back -Detail "shell $shell1 -> $($script:revived)"
+        $next = Get-HolderProcess
+        Check -Name "a new holder took over" -Ok ([bool]$next -and $next.ProcessId -ne $holder.ProcessId) -Detail "$($holder.ProcessId) -> $($next.ProcessId)"
+        Check -Name "app survived the holder's death" -Ok (-not $second.HasExited) -Detail "pid $($second.Id)"
     }
-    Check -Name "killed holder: pane stands again with a new shell" -Ok $back -Detail "shell $shell1 -> $($script:revived)"
-    $next = Get-HolderProcess
-    Check -Name "a new holder took over" -Ok ([bool]$next -and $next.ProcessId -ne $holder.ProcessId) -Detail "$($holder.ProcessId) -> $($next.ProcessId)"
-    Check -Name "app survived the holder's death" -Ok (-not $second.HasExited) -Detail "pid $($second.Id)"
     $exited = $second.WaitForExit(($SecondRunSeconds + 60) * 1000)
     Check -Name "second app quits normally" -Ok ($exited -and $second.ExitCode -eq 0) -Detail "exit $($second.ExitCode)"
 } finally {
     foreach ($app in $apps) { if (-not $app.HasExited) { Stop-Process -Id $app.Id -Force -ErrorAction SilentlyContinue } }
-    $holder = Get-HolderProcess
-    if ($holder) { Stop-Process -Id $holder.ProcessId -Force -ErrorAction SilentlyContinue }
+    $left = @(Get-HolderProcess) + $(if ($holder) { @(Get-HolderProcess -HolderPid $holder.ProcessId) })
+    foreach ($process in $left) { if ($process) { Stop-Process -Id $process.ProcessId -Force -ErrorAction SilentlyContinue } }
     Write-Host "`n== holder restart smoke: $scratch"
     $results | ForEach-Object { Write-Host $_ }
     foreach ($log in @("first-stderr.log", "second-stderr.log")) {

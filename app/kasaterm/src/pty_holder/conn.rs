@@ -32,10 +32,38 @@ pub(crate) fn dir_key(dir: &std::path::Path) -> String {
     format!("{hash:016x}")
 }
 
-/// 이 쥐는 프로세스만의 파이프. 버전 전환로 공용 이름을 새 버전에 넘긴 뒤에도 자기 셸에 붙는 길이다.
+/// 이 쥐는 프로세스만의 파이프. 버전 전환으로 공용 이름을 새 버전에 넘긴 뒤에도 자기 셸에 붙는 길이다.
 #[cfg(windows)]
 pub(crate) fn private_pipe(control: &std::path::Path, pid: u32) -> String {
     format!("{}-{pid}", pipe_name(control))
+}
+
+/// 이 세션 폴더에서 지금 열려 있는 개인 파이프와 그 주인 pid.
+#[cfg(windows)]
+pub(crate) fn private_pipes(control: &std::path::Path) -> Vec<(String, u32)> {
+    let shared = pipe_name(control);
+    let prefix = format!("{}-", shared.trim_start_matches(PIPE_PREFIX));
+    std::fs::read_dir(PIPE_PREFIX)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|entry| {
+            let name = entry.file_name().into_string().ok()?;
+            let pid = name.strip_prefix(&prefix)?.parse().ok()?;
+            Some((format!("{PIPE_PREFIX}{name}"), pid))
+        })
+        .collect()
+}
+
+/// 제어 통로를 받는 프로세스는 없는데 셸을 쥔 이전 버전이 남아 있나. 유닉스는 셸을 fd 째 넘겨 이전 버전이 남지 않는다.
+pub(crate) fn left_behind(control: &std::path::Path) -> bool {
+    #[cfg(windows)]
+    return !private_pipes(control).is_empty();
+    #[cfg(unix)]
+    {
+        let _ = control;
+        false
+    }
 }
 
 #[cfg(test)]

@@ -64,6 +64,12 @@ jobs:
         shell: pwsh
         run: ./scripts/windows/holder-restart.ps1
 
+      # 업데이트 뒤 새 버전이 먼저 사라져 이전 버전만 셸을 쥐고 남았을 때도 앱이 그 셸을 찾는지 본다.
+      - name: App restart after a lost successor
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: ./scripts/windows/holder-restart.ps1 -LostSuccessor -SecondRunSeconds 90
+
       - name: Holder logs
         if: ${{ always() }}
         shell: pwsh

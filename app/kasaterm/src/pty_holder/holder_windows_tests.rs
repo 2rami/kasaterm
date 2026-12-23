@@ -93,54 +93,108 @@ fn a_pipe_attached_pane_types_into_the_conpty_and_survives_a_detach() {
     wait_for("셸이 끝나면 붙은 칸도 끝을 받는다", || again.output_closed());
 }
 
+/// 명부(`ELDERS`)는 프로세스에 하나라 그것을 만지는 시험은 차례로 돈다.
+fn elders_turn() -> std::sync::MutexGuard<'static, ()> {
+    static TURN: Mutex<()> = Mutex::new(());
+    TURN.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// 이전 버전 노릇을 하는 개인 파이프. `shells` 가 `None` 이면 요청을 받고도 답하지 않는다.
+struct Elder {
+    listener: Arc<super::super::pipe::PipeListener>,
+    shells: Arc<Mutex<Option<serde_json::Value>>>,
+    closed: Arc<Mutex<Vec<String>>>,
+}
+
+fn elder_on(name: &str) -> Elder {
+    let elder = Elder {
+        listener: Arc::new(super::super::pipe::PipeListener::bind(name, true).unwrap()),
+        shells: Arc::new(Mutex::new(Some(serde_json::json!([{ "id": "held-old", "alive": true, "shell_pid": 7 }])))),
+        closed: Arc::default(),
+    };
+    let (listener, shells, closed) = (elder.listener.clone(), elder.shells.clone(), elder.closed.clone());
+    std::thread::spawn(move || {
+        while let Ok(stream) = listener.accept() {
+            let (shells, closed) = (shells.clone(), closed.clone());
+            std::thread::spawn(move || {
+                let mut lines = BufReader::new(stream.try_clone().unwrap());
+                let mut line = String::new();
+                while matches!(lines.read_line(&mut line), Ok(n) if n > 0) {
+                    let req: serde_json::Value = serde_json::from_str(&line).unwrap();
+                    line.clear();
+                    let Some(rows) = shells.lock().unwrap().clone() else { continue };
+                    let result = match req["method"].as_str() {
+                        Some("list") => {
+                            assert_eq!(req["params"]["local"].as_bool(), Some(true), "이전 버전에는 자기 셸만 묻는다");
+                            rows
+                        }
+                        Some("close") => {
+                            closed.lock().unwrap().push(req["params"]["id"].as_str().unwrap().to_string());
+                            serde_json::json!({})
+                        }
+                        _ => serde_json::json!({ "pid": 4242 }),
+                    };
+                    writeln!(&stream, "{}", serde_json::json!({ "ok": true, "result": result })).unwrap();
+                }
+            });
+        }
+    });
+    elder
+}
+
+fn on_the_roll(pipe: &str) -> bool {
+    ELDERS.lock().unwrap().iter().any(|(p, _)| p == pipe)
+}
+
 /// 물러난 이전 버전(개인 파이프)의 셸은 새 버전의 목록에 `via` 로 보이고, 새 버전에 보낸 닫기가 그 버전에 닿는다.
 #[test]
 fn a_retired_holders_shells_are_listed_and_closed_through_the_new_one() {
-    let elder = pipe("elder");
-    let listener = Arc::new(super::super::pipe::PipeListener::bind(&elder, true).unwrap());
-    let closed = Arc::new(Mutex::new(Vec::<String>::new()));
-    {
-        let (listener, closed) = (listener.clone(), closed.clone());
-        std::thread::spawn(move || {
-            while let Ok(stream) = listener.accept() {
-                let closed = closed.clone();
-                std::thread::spawn(move || {
-                    let mut lines = BufReader::new(stream.try_clone().unwrap());
-                    let mut line = String::new();
-                    while matches!(lines.read_line(&mut line), Ok(n) if n > 0) {
-                        let req: serde_json::Value = serde_json::from_str(&line).unwrap();
-                        line.clear();
-                        let result = match req["method"].as_str() {
-                            Some("list") => {
-                                assert_eq!(req["params"]["local"].as_bool(), Some(true), "이전 버전에는 자기 셸만 묻는다");
-                                serde_json::json!([{ "id": "held-old", "alive": true, "shell_pid": 7 }])
-                            }
-                            Some("close") => {
-                                closed.lock().unwrap().push(req["params"]["id"].as_str().unwrap().to_string());
-                                serde_json::json!({})
-                            }
-                            _ => serde_json::json!({ "pid": 4242 }),
-                        };
-                        writeln!(&stream, "{}", serde_json::json!({ "ok": true, "result": result })).unwrap();
-                    }
-                });
-            }
-        });
-    }
-    ELDERS.lock().unwrap().push((elder.clone(), 4242));
+    let _turn = elders_turn();
+    let name = pipe("elder");
+    let elder = elder_on(&name);
+    ELDERS.lock().unwrap().push((name.clone(), 4242));
     let rows = handle("list", &serde_json::json!({}), &serde_json::json!({})).unwrap();
     let old = rows.as_array().unwrap().iter().find(|r| r["id"] == "held-old").expect("이전 버전의 셸이 보여야 한다").clone();
-    assert_eq!(old["via"].as_str(), Some(elder.as_str()));
+    assert_eq!(old["via"].as_str(), Some(name.as_str()));
     assert_eq!(old["holder_pid"].as_u64(), Some(4242));
     let mine = handle("list", &serde_json::json!({ "local": true }), &serde_json::json!({})).unwrap();
     assert!(mine.as_array().unwrap().iter().all(|r| r["id"] != "held-old"), "local 이면 이전 버전을 묻지 않는다");
     handle("close", &serde_json::json!({ "id": "held-old" }), &serde_json::json!({})).unwrap();
-    assert_eq!(*closed.lock().unwrap(), vec!["held-old".to_string()]);
-    listener.retire();
-    wait_for("답 없는 이전 버전은 명부에서 빠진다", || {
+    assert_eq!(*elder.closed.lock().unwrap(), vec!["held-old".to_string()]);
+    elder.listener.retire();
+    wait_for("없어진 이전 버전은 명부에서 빠진다", || {
         let _ = handle("list", &serde_json::json!({}), &serde_json::json!({}));
-        !ELDERS.lock().unwrap().iter().any(|(pipe, _)| pipe == &elder)
+        !on_the_roll(&name)
     });
+}
+
+/// 공용 이름을 쥔 버전이 사라져 홀로 남은 이전 버전도 찾고, 그 셸이 있는 동안은 끝나지 않는다.
+#[test]
+fn a_holder_left_behind_is_found_and_keeps_its_successor_until_its_shells_end() {
+    let _turn = elders_turn();
+    let control = PathBuf::from(pipe("left"));
+    assert!(!super::super::conn::left_behind(&control));
+    let name = super::super::conn::private_pipe(&control, 4243);
+    let elder = elder_on(&name);
+    assert_eq!(super::super::conn::private_pipes(&control), vec![(name.clone(), 4243)]);
+    assert!(super::super::conn::left_behind(&control));
+    let other = PathBuf::from(pipe("other"));
+    assert!(!super::super::conn::left_behind(&other), "다른 세션 폴더의 것은 세지 않는다");
+
+    adopt_left_behind(&control);
+    adopt_left_behind(&control);
+    assert_eq!(ELDERS.lock().unwrap().iter().filter(|(p, _)| p == &name).count(), 1, "두 번 찾아도 한 번만 오른다");
+    assert!(elders_hold_shells());
+
+    *elder.shells.lock().unwrap() = None;
+    assert!(elders_hold_shells(), "답이 늦는 이전 버전은 셸이 있는 것으로 본다");
+    assert!(on_the_roll(&name), "답이 늦다고 명부에서 빼지 않는다");
+
+    *elder.shells.lock().unwrap() = Some(serde_json::json!([]));
+    assert!(!elders_hold_shells(), "셸이 다 끝난 이전 버전은 붙잡지 않는다");
+
+    elder.listener.retire();
+    wait_for("없어진 이전 버전은 명부에서 빠진다", || !elders_hold_shells() && !on_the_roll(&name));
 }
 
 #[test]
@@ -272,6 +326,58 @@ fn the_holder_process_outlives_its_app_and_leaves_the_installed_exe_free() {
     let _ = reap.0[1].wait();
     wait_for("쥐는 프로세스가 죽으면 붙은 칸이 끝난다", || fresh_pane.output_closed());
     assert!(hello(&control).is_none_or(|h| h["pid"].as_u64() != Some(u64::from(second_pid))), "죽은 버전은 답하지 않는다");
+    drop(reap);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// 업데이트하고 한참 뒤에 앱을 다시 켜도 옛 셸을 찾는다. 새 버전은 자기 셸이 없어도 남아 있고, 갑자기 죽으면 다음 버전이 찾는다.
+#[test]
+#[ignore = "빌드한 kasaterm.exe(KASATERM_HOLDER_EXE)가 있어야 한다 — Windows 워크플로가 돌린다"]
+fn a_successor_without_shells_of_its_own_keeps_the_elders_shells_reachable() {
+    let dir = session_dir("successor");
+    let control = dir.join("pty-holder.sock");
+    let exe = super::super::holder_bin::prepare(&dir, &holder_exe()).unwrap();
+    let mut reap = Reap(Vec::new());
+    let stand = |reap: &mut Reap, take_over: bool| {
+        reap.0.push(super::super::spawn_holder(&exe, &control, take_over).unwrap());
+        let pid = reap.0.last().unwrap().id();
+        wait_hello(&control, pid);
+        pid
+    };
+    let elder = stand(&mut reap, false);
+    let row = spawn_over(&control, "%73");
+    let listed = || {
+        let rows = super::super::request(&control, "list", serde_json::json!({})).unwrap();
+        let found = rows.as_array().unwrap().iter().find(|r| r["id"] == row["id"]).cloned();
+        found.expect("이전 버전의 셸이 목록에 보인다")
+    };
+    let pane = attach_over(&control, "%73", &row);
+    pane.send_bytes(b"set MARK=e2e-73\r").unwrap();
+    drop(pane);
+
+    let successor = stand(&mut reap, true);
+    std::thread::sleep(IDLE_EXIT + std::time::Duration::from_secs(6));
+    assert_eq!(hello(&control).and_then(|h| h["pid"].as_u64()), Some(u64::from(successor)), "자기 셸이 없어도 남아 있다");
+    assert_eq!(listed()["holder_pid"].as_u64(), Some(u64::from(elder)));
+
+    reap.0[1].kill().unwrap();
+    let _ = reap.0[1].wait();
+    wait_for("죽은 버전의 공용 이름이 없어진다", || hello(&control).is_none());
+    assert!(super::super::conn::left_behind(&control));
+    stand(&mut reap, false);
+    let old = listed();
+    assert_eq!(old["holder_pid"].as_u64(), Some(u64::from(elder)));
+    let pane = attach_over(Path::new(old["via"].as_str().unwrap()), "%73", &old);
+    pane.send_bytes(b"echo found-%MARK%\r").unwrap();
+    wait_for("홀로 남았던 셸에 다시 붙는다", || pane.visible_text(12).contains("found-e2e-73"));
+
+    super::super::request(&control, "close", serde_json::json!({ "id": row["id"] })).unwrap();
+    wait_for("닫기가 그 셸을 끝낸다", || pane.output_closed());
+    let deadline = std::time::Instant::now() + IDLE_EXIT * 2 + std::time::Duration::from_secs(20);
+    while reap.0[2].try_wait().unwrap().is_none() {
+        assert!(std::time::Instant::now() < deadline, "남은 셸이 없으면 새 버전도 끝난다");
+        std::thread::sleep(std::time::Duration::from_millis(500));
+    }
     drop(reap);
     let _ = std::fs::remove_dir_all(&dir);
 }

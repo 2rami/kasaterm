@@ -156,6 +156,12 @@ pub(super) fn run(control: std::path::PathBuf, take_over: bool) {
                 if kasa_pty::kept_sessions().is_empty() {
                     let since = *empty_since.get_or_insert_with(std::time::Instant::now);
                     if since.elapsed() >= IDLE_EXIT {
+                        // 이전 버전의 셸을 찾아 주는 것은 이 버전뿐이다. 먼저 끝나면 다음 앱이 그 셸을 못 찾아 같은 대화를 또 연다.
+                        #[cfg(windows)]
+                        if elders_hold_shells() {
+                            empty_since = None;
+                            continue;
+                        }
                         let _guard = CONTROL.lock().unwrap_or_else(|e| e.into_inner());
                         eprintln!("[pty-holder] 셸이 없어 끝낸다");
                         still_ours();
@@ -190,7 +196,7 @@ pub(super) fn run(control: std::path::PathBuf, take_over: bool) {
     bound.serve(hello);
 }
 
-/// 제어 통로를 열고(버전 전환면 이전 버전에서 자리를 이어받고) 요청을 받는다.
+/// 제어 통로를 열고(버전 전환이면 이전 버전에서 자리를 이어받고) 요청을 받는다.
 #[cfg(unix)]
 struct Bound {
     control: std::path::PathBuf,
@@ -324,6 +330,7 @@ impl Bound {
                 }
             }
         }
+        adopt_left_behind(control);
         let _ = SHARED.set(shared.clone());
         let _ = PRIVATE_NAME.set(private_name.clone());
         Some(Self { shared, private, private_name, api: None })
@@ -338,7 +345,7 @@ impl Bound {
     fn serve(self, hello: serde_json::Value) {
         let shared = self.shared.clone();
         let shared_hello = hello.clone();
-        // 공용 이름은 버전 전환로 물러나면 그만 받는다. 개인 파이프는 끝날 때까지 받는다.
+        // 공용 이름은 버전 전환으로 물러나면 그만 받는다. 개인 파이프는 끝날 때까지 받는다.
         let _ = std::thread::Builder::new().name("pty-holder-shared".into()).spawn(move || accept_loop(&shared, &shared_hello));
         accept_loop(&self.private, &hello);
     }
@@ -390,7 +397,42 @@ fn retire_elder(pipe: &str) -> anyhow::Result<usize> {
     Ok(shells)
 }
 
-/// 이전 버전들에 같은 요청을 보낸다. 답이 없는 버전은 끝난 것이다(셸이 다 끝나 스스로 끝났다).
+/// 공용 이름을 쥔 버전이 먼저 사라져 아무 목록에도 안 보이는 이전 버전들을 명부에 올린다. 그 버전이 갑자기 죽었거나,
+/// 자기 셸이 없다고 먼저 끝나던 0.2.389 까지의 버전이었던 경우다.
+#[cfg(windows)]
+fn adopt_left_behind(control: &std::path::Path) {
+    let known = ELDERS.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    for (pipe, pid) in super::conn::private_pipes(control) {
+        if pid == std::process::id() || known.iter().any(|(k, _)| k == &pipe) {
+            continue;
+        }
+        let shells = super::request_within(
+            std::path::Path::new(&pipe),
+            "list",
+            serde_json::json!({ "local": true }),
+            std::time::Duration::from_secs(1),
+        );
+        if let Some(rows) = shells.ok().as_ref().and_then(|v| v.as_array()).filter(|rows| !rows.is_empty()) {
+            eprintln!("[pty-holder] 홀로 남은 이전 버전(pid {pid})의 셸 {}개를 명부에 올렸다", rows.len());
+            ELDERS.lock().unwrap_or_else(|e| e.into_inner()).push((pipe, pid));
+        }
+    }
+}
+
+/// 이 버전이 끝나면 찾을 길이 없어지는 셸이 이전 버전에 남아 있나. 다음 버전에 공용 이름을 넘긴 뒤에는 그 버전이 같은
+/// 명부를 이어 쥐므로 아니다. 답이 늦는 이전 버전은 셸이 있는 것으로 본다.
+#[cfg(windows)]
+fn elders_hold_shells() -> bool {
+    if SHARED.get().is_some_and(|shared| shared.is_retired()) {
+        return false;
+    }
+    let answered = ask_elders("list", serde_json::json!({ "local": true }));
+    let silent = ELDERS.lock().unwrap_or_else(|e| e.into_inner()).len() > answered.len();
+    silent || answered.iter().any(|(_, rows)| rows.as_array().is_some_and(|rows| !rows.is_empty()))
+}
+
+/// 이전 버전들에 같은 요청을 보낸다. 파이프가 없어진 버전만 끝난 것으로 보고 명부에서 뺀다 — 답이 늦은 버전을 빼면 그
+/// 셸을 다시 찾을 길이 없다.
 #[cfg(windows)]
 fn ask_elders(method: &str, params: serde_json::Value) -> Vec<((String, u32), serde_json::Value)> {
     let elders = ELDERS.lock().unwrap_or_else(|e| e.into_inner()).clone();
@@ -399,7 +441,8 @@ fn ask_elders(method: &str, params: serde_json::Value) -> Vec<((String, u32), se
     for elder in elders {
         match super::request_within(std::path::Path::new(&elder.0), method, params.clone(), std::time::Duration::from_secs(2)) {
             Ok(reply) => answered.push((elder, reply)),
-            Err(_) => gone.push(elder),
+            Err(e) if super::nobody_listens(&e) => gone.push(elder),
+            Err(_) => {}
         }
     }
     if !gone.is_empty() {

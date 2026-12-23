@@ -421,7 +421,7 @@ async fn relay_call(
     out.body(Body::from_stream(stream)).unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
 }
 
-/// 띄운 중계. 버전 전환가 받는 소켓을 다음 버전에 넘기고(`raw_fd`) 이쪽은 흐르던 응답만 마저 흘린 뒤 끝난다(`drain`).
+/// 띄운 중계. 버전 전환이 받는 소켓을 다음 버전에 넘기고(`raw_fd`) 이쪽은 흐르던 응답만 마저 흘린 뒤 끝난다(`drain`).
 pub struct RelayHandle {
     port: u16,
     #[cfg(unix)]

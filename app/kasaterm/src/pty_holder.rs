@@ -607,25 +607,29 @@ fn point_app_alias() {
 
 /// 지금 이 세션 폴더의 쥐는 프로세스. 버전이 다르고 이전 버전이 넘길 줄 알면, 이 앱이 아직 아무 칸도 붙이지 않은 첫
 /// 만남에 새 버전으로 갈아탄다 — 붙은 칸이 있으면 그 연결이 끊겨 칸이 끝난 것으로 보인다. `launch` 면 없을 때 띄운다.
+/// 셸을 쥔 이전 버전만 홀로 남았으면 `launch` 가 아니어도 띄운다 — 새로 뜬 것이 그 셸을 목록에 올려야 다시 붙는다.
 fn current_holder(launch: bool) -> anyhow::Result<HolderInfo> {
     static CHECKED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
     let path = control_path().ok_or_else(|| anyhow::anyhow!("세션 폴더를 모른다"))?;
     let hello = |path: &std::path::Path| request(path, "hello", serde_json::json!({})).and_then(|v| HolderInfo::from_hello(&v));
-    if let Ok(info) = hello(&path) {
-        let first = !CHECKED.swap(true, std::sync::atomic::Ordering::AcqRel);
-        if first && info.build != build_id() && (info.handoff || info.generations) && attached_count() == 0 {
-            match upgrade(&path, &info) {
-                Ok(next) => {
-                    eprintln!("[pty-holder] 버전 전환 {} → {} (pid {} → {})", info.build, next.build, info.pid, next.pid);
-                    return Ok(next);
+    let error = match hello(&path) {
+        Ok(info) => {
+            let first = !CHECKED.swap(true, std::sync::atomic::Ordering::AcqRel);
+            if first && info.build != build_id() && (info.handoff || info.generations) && attached_count() == 0 {
+                match upgrade(&path, &info) {
+                    Ok(next) => {
+                        eprintln!("[pty-holder] 버전 전환 {} → {} (pid {} → {})", info.build, next.build, info.pid, next.pid);
+                        return Ok(next);
+                    }
+                    Err(e) => eprintln!("[pty-holder] 버전 전환 실패 — 이전 버전을 그대로 쓴다: {e:#}"),
                 }
-                Err(e) => eprintln!("[pty-holder] 버전 전환 실패 — 이전 버전을 그대로 쓴다: {e:#}"),
             }
+            return Ok(info);
         }
-        return Ok(info);
-    }
-    if !launch {
-        return hello(&path);
+        Err(e) => e,
+    };
+    if !launch && !(nobody_listens(&error) && conn::left_behind(&path)) {
+        return Err(error);
     }
     CHECKED.store(true, std::sync::atomic::Ordering::Release);
     launch_holder(&path, false)?;

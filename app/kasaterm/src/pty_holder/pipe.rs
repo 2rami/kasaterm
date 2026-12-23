@@ -109,7 +109,7 @@ impl Pipe {
     }
 
     /// 다른 사용자가 같은 이름을 먼저 만들어 칸 환경(토큰)을 가로채지 못하게, 파이프의 소유자가 이 사용자인지 본다.
-    /// 서버 pid(`GetNamedPipeServerProcessId`)로 보지 않는다 — 버전 전환로 두 프로세스가 같은 이름의 인스턴스를 열면
+    /// 서버 pid(`GetNamedPipeServerProcessId`)로 보지 않는다 — 버전 전환으로 두 프로세스가 같은 이름의 인스턴스를 열면
     /// 실제로 받는 쪽이 아닌 pid 가 나왔다(러너 실측).
     pub(crate) fn connect(endpoint: &std::path::Path) -> io::Result<Self> {
         let name = wide(&super::conn::pipe_name(endpoint));
@@ -353,6 +353,10 @@ impl PipeListener {
             *self.ready.lock().unwrap() = Some(self.instance(false)?);
         }
         Ok(Pipe::from_handle(instance))
+    }
+
+    pub(crate) fn is_retired(&self) -> bool {
+        self.retired.load(Ordering::SeqCst)
     }
 
     pub(crate) fn retire(&self) {
