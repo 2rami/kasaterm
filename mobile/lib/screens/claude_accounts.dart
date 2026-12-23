@@ -804,7 +804,7 @@ class _ClaudeAccountsScreenState extends State<ClaudeAccountsScreen>
   }
 
   @override
-  Widget build(BuildContext context) => TwinBackdrop(
+  Widget build(BuildContext context) => SettingsBackdrop(
     child: Scaffold(
       backgroundColor: Colors.transparent,
       appBar: AppBar(

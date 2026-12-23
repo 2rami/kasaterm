@@ -60,8 +60,8 @@ impl PaneSignal {
         }
     }
 
-    /// 배치도 칸 테두리. 부르는 상태는 통째로 제 색이고, 진행 중인 상태는 본디 테두리 위에 점선이나 몫만큼의 선을 얹는다.
-    /// 고른 칸(`cur`)이면 초점 실선과 뭉치지 않게 그 안쪽에 긋는다. 숨쉬는 것은 안쪽 채움이다 — 테두리까지 흐려지면
+    /// 배치도 칸 테두리. 부르는 상태는 통째로 제 색이고, 압축은 본디 테두리 위에 몫만큼의 선을 얹는다.
+    /// 고른 칸(`cur`)이면 초점 실선과 뭉치지 않게 그 안쪽에 긋는다. 뒤에서 도는 칸의 점선은 `map_cell` 이 선 자체를 끊는다. 숨쉬는 것은 안쪽 채움이다 — 테두리까지 흐려지면
     /// 칸의 윤곽이 주기마다 사라져 배치도가 통째로 일렁인다.
     pub(crate) fn solid_edge(self) -> Option<[u8; 4]> {
         matches!(self, Self::Yours | Self::Trouble | Self::Done).then(|| self.tone())
@@ -72,7 +72,6 @@ impl PaneSignal {
         let by = if cur { 2.5 } else { 0.0 };
         let cell = (x + by, y + by, w - 2.0 * by, h - 2.0 * by);
         match self {
-            Self::Behind => dashed(g, cell, T, self.tone()),
             Self::Compacting(Some(p)) => around(g, cell, T, f32::from(p.min(100)) / 100.0, self.tone()),
             _ => {}
         }
@@ -142,42 +141,36 @@ pub(crate) fn shake(age: f32) -> f32 {
     (age * std::f32::consts::TAU * 8.0).sin() * 4.0 * (1.0 - age / SHAKE_SECS)
 }
 
-/// 시계 방향 네 변 `(시작 x, 시작 y, dx, dy, 길이)`.
-fn sides((x, y, w, h): (f32, f32, f32, f32)) -> [(f32, f32, f32, f32, f32); 4] {
-    [(x, y, 1.0, 0.0, w), (x + w, y, 0.0, 1.0, h), (x + w, y + h, -1.0, 0.0, w), (x, y + h, 0.0, -1.0, h)]
-}
-
-/// 변의 `[from, to]` 토막. 굵기는 상자 안쪽으로 준다.
-fn run(g: &mut gpu::GpuRenderer, (x, y, dx, dy, _): (f32, f32, f32, f32, f32), from: f32, to: f32, t: f32, col: [u8; 4]) {
-    let len = to - from;
-    if len <= 0.0 {
-        return;
-    }
-    if dx != 0.0 {
-        g.rect(if dx > 0.0 { x + from } else { x - to }, if dx > 0.0 { y } else { y - t }, len, t, col);
-    } else {
-        g.rect(if dy > 0.0 { x - t } else { x }, if dy > 0.0 { y + from } else { y - to }, t, len, col);
-    }
-}
-
 /// 칸 모서리의 둥글기. 작은 칸에서는 그만큼 줄인다.
 pub(crate) fn corner(w: f32, h: f32) -> f32 {
     6.0_f32.min(w * 0.2).min(h * 0.2)
 }
 
-/// 점선 테두리. 둥근 모서리는 비우고 곧은 자리에만 획을 놓는다.
-fn dashed(g: &mut gpu::GpuRenderer, cell: (f32, f32, f32, f32), t: f32, col: [u8; 4]) {
-    const ON: f32 = 5.0;
-    const STEP: f32 = 9.0;
-    let r = corner(cell.2, cell.3) + 1.0;
-    for side in sides(cell) {
-        let len = side.4 - 2.0 * r;
-        let n = (len / STEP).round().max(1.0);
-        for i in 0..n as usize {
-            let mid = r + (i as f32 + 0.5) * len / n;
-            run(g, side, (mid - ON * 0.5).max(r), (mid + ON * 0.5).min(r + len), t, col);
-        }
+/// 이미 그린 테두리 선을 `gap` 색으로 끊어 점선으로 만든다. 모서리 넷은 둥근 획 하나로 남아 점선이 칸의 윤곽을 그대로 따른다 —
+/// 곧은 막대만 얹던 때는 모서리가 비어 점선과 칸이 따로 놀았다.
+pub(crate) fn dash(g: &mut gpu::GpuRenderer, (x, y, w, h): (f32, f32, f32, f32), r: f32, t: f32, gap: [u8; 4]) {
+    for (at, len) in gaps(w, r) {
+        g.rect(x + at, y, len, t, gap);
+        g.rect(x + at, y + h - t, len, t, gap);
     }
+    for (at, len) in gaps(h, r) {
+        g.rect(x, y + at, t, len, gap);
+        g.rect(x + w - t, y + at, t, len, gap);
+    }
+}
+
+/// 길이 `side` 인 변에서 비울 토막 `(시작, 길이)`. 모서리 획이 곧은 자리로 조금 나오고, 그 사이를 같은 간격으로 나눈다.
+fn gaps(side: f32, r: f32) -> Vec<(f32, f32)> {
+    const ON: f32 = 5.5;
+    const OFF: f32 = 4.0;
+    let from = r + 1.0;
+    let room = side - 2.0 * from;
+    if room < OFF {
+        return Vec::new();
+    }
+    let dashes = ((room - OFF) / (ON + OFF)).round().max(0.0);
+    let off = (room - dashes * ON) / (dashes + 1.0);
+    (0..=dashes as usize).map(|i| (from + i as f32 * (ON + off), off)).collect()
 }
 
 /// 왼쪽 위에서 시계 방향으로 둘레의 `share` 만큼 찬 테두리. 나머지는 옅게 남긴다. 둥근 윤곽을 통째로 그리되 찬 몫만 보이게 자른다.
@@ -236,11 +229,13 @@ mod tests {
     }
 
     #[test]
-    fn the_four_sides_close_the_cell() {
-        let sides = sides((10.0, 20.0, 50.0, 58.0));
-        for i in 0..4 {
-            let ((x, y, dx, dy, len), next) = (sides[i], sides[(i + 1) % 4]);
-            assert_eq!((x + dx * len, y + dy * len), (next.0, next.1));
+    fn dashes_are_even_and_leave_the_corners() {
+        for side in [24.0_f32, 40.0, 58.0, 110.0, 333.0] {
+            let gaps = gaps(side, 6.0);
+            let (first, last) = (gaps[0], gaps[gaps.len() - 1]);
+            assert!(first.0 >= 6.0 && (last.0 + last.1 - (side - first.0)).abs() < 0.01, "{side}: 양 끝이 다르다");
+            assert!(gaps.iter().all(|g| (g.1 - first.1).abs() < 0.01 && (2.0..=8.0).contains(&g.1)), "{side}: {gaps:?}");
         }
+        assert!(gaps(12.0, 6.0).is_empty());
     }
 }

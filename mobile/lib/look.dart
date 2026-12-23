@@ -77,11 +77,16 @@ abstract final class Look {
   static const settingRow = 56.0;
   static const tile = 32.0;
 
-  /// 아이폰 설정 줄의 아이콘 자리.
-  static const rowIcon = 26.0;
+  /// 아이폰 설정 목록 — iOS 묶음 목록의 한 줄 높이, 판 모서리와 안 여백, 아이콘 자리와 글자까지의 틈, 글자 크기.
+  static const settingLine = 52.0;
+  static const settingRadius = 26.0;
+  static const settingPad = 16.0;
+  static const rowIcon = 28.0;
+  static const rowIconGap = 14.0;
+  static const settingText = 17.0;
 
-  /// 아이폰 설정의 보조글 없는 한 줄.
-  static const settingLine = 50.0;
+  /// 설정 줄 오른쪽 값의 최대 폭. 이름이 남는 폭을 쓴다.
+  static const settingValueMax = 170.0;
 
   /// 설정 맨 위 계정 판의 얼굴.
   static const accountFace = 52.0;

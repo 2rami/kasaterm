@@ -147,7 +147,7 @@ class _TabItem extends StatelessWidget {
               Stack(
                 clipBehavior: Clip.none,
                 children: [
-                  Icon(icon, size: Look.iconSize + 1, color: ink),
+                  _Pop(on: on, child: Icon(icon, size: Look.iconSize + 1, color: ink)),
                   if (dot)
                     const Positioned(
                       top: -2,
@@ -181,6 +181,25 @@ class _TabItem extends StatelessWidget {
       ),
     );
   }
+}
+
+/// 고르는 순간 그림이 살짝 줄었다 튀어 오른다.
+class _Pop extends StatelessWidget {
+  const _Pop({required this.on, required this.child});
+
+  final bool on;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => on && !Look.still(context)
+      ? TweenAnimationBuilder<double>(
+          tween: Tween(begin: 0.7, end: 1),
+          duration: const Duration(milliseconds: 420),
+          curve: Curves.easeOutBack,
+          builder: (_, scale, child) => Transform.scale(scale: scale, child: child),
+          child: child,
+        )
+      : child;
 }
 
 /// 허브 맨 위의 이름 — 보고 있는 기기(여럿이면 「모든 기기」). 누르면 기기 고르기·목록과 배치도·순서가 그 아래로 펴진다.

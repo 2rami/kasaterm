@@ -7,7 +7,6 @@ import '../connection_store.dart';
 import '../look.dart';
 import '../relay_account.dart';
 import '../status_style.dart';
-import '../twins_loading.dart';
 import 'account_profile.dart';
 import 'controls.dart';
 import 'delete_account.dart';
@@ -141,7 +140,7 @@ class _AccountSettingsScreenState extends State<AccountSettingsScreen> {
   }
 
   @override
-  Widget build(BuildContext context) => TwinBackdrop(
+  Widget build(BuildContext context) => SettingsBackdrop(
     child: Scaffold(
       backgroundColor: Colors.transparent,
       appBar: AppBar(backgroundColor: Colors.transparent, title: const Text('계정')),
@@ -177,13 +176,13 @@ class _AccountSettingsScreenState extends State<AccountSettingsScreen> {
               ),
             SettingsGroup(
               title: '일 권한',
+              footer: '연결된 GitHub 으로 캐릭터와 나쵸가 낸 PR 을 보고 올려요.',
               children: [
                 SettingsRow(
                   key: const Key('work-permissions'),
                   tone: 1,
                   icon: Glyphs.merge_type_rounded,
                   title: 'PR 승인 · 연결 끊기',
-                  subtitle: '연결된 GitHub · 캐릭터·나쵸가 낸 PR 을 보고 올려요',
                   chevron: true,
                   onTap: () => Navigator.of(
                     context,
@@ -224,7 +223,7 @@ class _AccountSettingsScreenState extends State<AccountSettingsScreen> {
           key: const Key('change-login'),
           icon: Glyphs.badge_outlined,
           title: '아이디',
-          subtitle: login,
+          value: login,
           chevron: true,
           onTap: () => unawaited(_editSecret(password: false)),
         ),
@@ -232,7 +231,6 @@ class _AccountSettingsScreenState extends State<AccountSettingsScreen> {
           key: const Key('change-password'),
           icon: Glyphs.password_rounded,
           title: '비밀번호',
-          subtitle: '지금 비밀번호를 확인하고 바꿔요',
           chevron: true,
           onTap: () => unawaited(_editSecret(password: true)),
         ),

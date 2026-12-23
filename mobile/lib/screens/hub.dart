@@ -1783,11 +1783,14 @@ class _PaneTile extends StatelessWidget {
                       height: Look.subLine,
                       child: Row(
                         children: [
-                          if (pane.hasRunningSubagents)
+                          if (pane.hasRunningSubagents && signal != PaneSignal.behind)
                             Text('하위 작업 ${pane.subagents.length}개', style: theme.textTheme.labelSmall?.copyWith(color: scheme.primary)),
                           if (signal == PaneSignal.trouble)
                             Expanded(child: Text(pane.error!, maxLines: 1, overflow: TextOverflow.ellipsis,
                               style: theme.textTheme.labelSmall?.copyWith(color: scheme.error)))
+                          else if (CellMark.of(pane, signal) case final mark?
+                              when signal != null && signal != PaneSignal.compacting)
+                            Expanded(child: mark)
                           else
                             const Spacer(),
                           if (pane.isCompacting && pane.compactPct != null)

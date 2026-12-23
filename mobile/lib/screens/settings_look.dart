@@ -10,7 +10,6 @@ import '../term_session.dart';
 import '../main.dart' show designTokens;
 import '../server.dart';
 import '../theme_prefs.dart';
-import '../twins_loading.dart';
 import '../weather/model.dart';
 import '../weather/sheet.dart';
 import '../weather/store.dart';
@@ -20,17 +19,7 @@ import 'hub.dart' show parseHexColor;
 import '../glyphs.dart';
 
 /// 폰 밝기의 고르기 칸 — 짧은 이름은 칸 말풍선과 최상위 「외형」 줄이 같이 쓴다.
-final phoneModes = [
-  (ThemeMode.system, Glyphs.desktop_windows_outlined, '데스크톱 따라감'),
-  (ThemeMode.light, Glyphs.light_mode_outlined, '밝게'),
-  (ThemeMode.dark, Glyphs.dark_mode_outlined, '어둡게'),
-];
-
-String _modeLabel(ThemeMode mode) => switch (mode) {
-  ThemeMode.system => '데스크톱 테마 그대로',
-  ThemeMode.light => '밝게 · 같은 테마 색을 밝게',
-  ThemeMode.dark => '어둡게 · 같은 테마 색을 어둡게',
-};
+const phoneModes = [(ThemeMode.system, '데스크톱 따라감'), (ThemeMode.light, '밝게'), (ThemeMode.dark, '어둡게')];
 
 /// 설정 「외형」 — 이 폰의 밝기, 날씨, 데스크톱 강조색과 모서리.
 class LookSettingsScreen extends StatefulWidget {
@@ -267,7 +256,7 @@ class _LookSettingsScreenState extends State<LookSettingsScreen> {
   }
 
   @override
-  Widget build(BuildContext context) => TwinBackdrop(
+  Widget build(BuildContext context) => SettingsBackdrop(
     child: Scaffold(
       backgroundColor: Colors.transparent,
       appBar: AppBar(
@@ -384,55 +373,50 @@ class _LookSettingsScreenState extends State<LookSettingsScreen> {
   ) {
     final selected = draft?.toColor() ?? saved;
     final busy = _pending != null;
+    final pad = settingsPad(context);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(Look.pagePad, 2, Look.pagePad, 6),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+      padding: const EdgeInsets.symmetric(horizontal: Look.pagePad),
+      child: SettingsGroup(
+        title: '강조색',
+        icons: false,
         children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Flexible(
-                child: Text(
-                  '강조색',
-                  style: Theme.of(context).textTheme.titleSmall,
-                ),
+          Padding(
+            padding: EdgeInsets.symmetric(horizontal: pad - 5, vertical: 8),
+            child: Wrap(
+              spacing: 5,
+              runSpacing: 4,
+              children: [
+                for (final entry in _entries(appearance, 'accents'))
+                  if (parseHexColor(entry['hex'] as String?) case final color?)
+                    _AccentDot(
+                      name: entry['name'] as String? ?? '',
+                      color: color,
+                      selected: color.toARGB32() == selected.toARGB32(),
+                      onTap: busy ? null : () => _chooseAccent(color),
+                    ),
+              ],
+            ),
+          ),
+          if (draft == null)
+            SettingsRow(
+              key: const Key('appearance-custom-accent'),
+              title: '색 고르기',
+              trailing: Icon(Glyphs.circle, color: selected, size: 20),
+              chevron: true,
+              onTap: busy ? null : () => _chooseAccent(saved),
+            )
+          else
+            Padding(
+              padding: EdgeInsets.all(pad),
+              child: AccentPicker(
+                original: saved,
+                color: draft,
+                busy: busy,
+                compact: compact,
+                onChanged: (next) => setState(() => _accentDraft = next),
+                onApply: _commitAccent,
+                onCancel: _closeAccent,
               ),
-              if (draft == null)
-                OutlinedButton.icon(
-                  key: const Key('appearance-custom-accent'),
-                  onPressed: busy
-                      ? null
-                      : () => _chooseAccent(saved),
-                  icon: Icon(Glyphs.circle, color: selected, size: 16),
-                  label: const Text('색 고르기'),
-                ),
-            ],
-          ),
-          Wrap(
-            spacing: 5,
-            runSpacing: 4,
-            children: [
-              for (final entry in _entries(appearance, 'accents'))
-                if (parseHexColor(entry['hex'] as String?) case final color?)
-                  _AccentDot(
-                    name: entry['name'] as String? ?? '',
-                    color: color,
-                    selected: color.toARGB32() == selected.toARGB32(),
-                    onTap: busy ? null : () => _chooseAccent(color),
-                  ),
-            ],
-          ),
-          if (draft != null) const SizedBox(height: 14),
-          if (draft != null)
-            AccentPicker(
-              original: saved,
-              color: draft,
-              busy: busy,
-              compact: compact,
-              onChanged: (next) => setState(() => _accentDraft = next),
-              onApply: _commitAccent,
-              onCancel: _closeAccent,
             ),
         ],
       ),
@@ -444,88 +428,51 @@ class _LookSettingsScreenState extends State<LookSettingsScreen> {
     sliver: SliverList.list(
       children: [
         SettingsGroup(
-          title: '이 폰',
-          flat: true,
+          title: '화면',
+          icons: false,
+          footer: '밝기는 이 기기만, 강조색과 모서리는 데스크톱도 같이 바뀌어요.',
           children: [
-            SettingsRow(
+            SettingsPick(
               key: const Key('phone-brightness'),
-              flat: true,
-              icon: Glyphs.brightness_6_outlined,
               title: '밝기',
-              subtitle: _modeLabel(phoneThemeMode.value),
-              trailing: IconChoice<ThemeMode>(
-                options: phoneModes,
-                selected: phoneThemeMode.value,
-                onSelect: _setMode,
-              ),
+              options: phoneModes,
+              selected: phoneThemeMode.value,
+              onSelect: _setMode,
             ),
+            ..._desktopRows(),
           ],
         ),
-        SettingsGroup(flat: true, title: '데스크톱', children: _desktopRows(1)),
-        const SizedBox(height: Look.groupGap / 2),
       ],
     ),
   );
 
   /// 데스크톱 「외형」 값을 폰에서 바꾸는 줄 — 강조색·모서리는 누르면 데스크톱이 바뀐다.
   /// 테마(밝기)는 데스크톱에 안 보낸다 — 폰에서 밝은 테마를 고르면 맥북까지 밝아졌다(2026-09-10 지적).
-  List<Widget> _desktopRows(int tone) {
+  List<Widget> _desktopRows() {
     final a = _appearance;
     final busy = _pending != null;
-    if (_loading) {
-      return [
-        SettingsRow(
-          flat: true,
-          tone: tone,
-          icon: Glyphs.palette_outlined,
-          title: '외형',
-          subtitle: '데스크톱 설정을 받는 중이에요',
-        ),
-      ];
-    }
+    if (_loading) return const [SettingsRow(title: '모서리', value: '받는 중')];
     if (a == null) {
       return [
         SettingsRow(
-          flat: true,
-          tone: tone,
-          icon: Glyphs.cloud_off_outlined,
-          title: '외형',
-          subtitle: '데스크톱 설정을 못 받았어요 · 옛 데스크톱이거나 연결이 끊겼어요',
+          title: '모서리',
+          subtitle: '데스크톱 설정을 못 받았어요 · 이전 버전이거나 연결이 끊겼어요',
           trailing: TextButton(onPressed: _reload, child: const Text('다시')),
         ),
       ];
     }
     return [
-      SettingsRow(
-        flat: true,
-        tone: tone,
-        icon: Glyphs.rounded_corner_rounded,
+      SettingsPick<String>(
         title: '모서리',
-        subtitle: [
+        options: [
           for (final sh in _entries(a, 'shapes'))
-            if (sh['key'] == a['shape']) sh['label'] as String? ?? '',
-          '데스크톱 모양',
-        ].where((t) => t.isNotEmpty).join(' · '),
-        trailing: IconChoice<String>(
-          options: [
-            for (final sh in _entries(a, 'shapes'))
-              if (sh['key'] case final String key)
-                (key, _shapeIcon(key), sh['label'] as String? ?? key),
-          ],
-          selected: a['shape'] as String?,
-          onSelect: busy ? null : (key) => _apply('shape', key),
-        ),
+            if (sh['key'] case final String key) (key, sh['label'] as String? ?? key),
+        ],
+        selected: a['shape'] as String?,
+        onSelect: busy ? null : (key) => _apply('shape', key),
       ),
     ];
   }
-
-  /// 데스크톱 모양 프리셋(`rounded`·`sharp`·`pixel`)의 그림. 모르는 새 프리셋은 일반 모양 그림으로.
-  static IconData _shapeIcon(String key) => switch (key) {
-    'rounded' => Glyphs.rounded_corner_rounded,
-    'sharp' => Glyphs.crop_square_rounded,
-    'pixel' => Glyphs.grid_4x4_rounded,
-    _ => Glyphs.category_outlined,
-  };
 
   static List<Map<String, Object?>> _entries(
     Map<String, Object?> a,

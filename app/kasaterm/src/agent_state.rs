@@ -181,6 +181,7 @@ pub(crate) struct Evidence {
     pub reported_workers: bool,
     /// 훅·기록이 본 뒤 작업(서브에이전트·백그라운드).
     pub bg_active: bool,
+    pub behind: Option<Behind>,
     pub intent: String,
 }
 
@@ -218,6 +219,33 @@ pub(crate) struct ModuleSigns {
     pub question: bool,
 }
 
+/// 뒤에서 도는 일의 이름 — 첫 일과 그 밖의 개수. 배치도 칸과 목록 줄이 「백그라운드」 대신 이것을 적는다.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Behind {
+    pub name: String,
+    pub more: usize,
+}
+
+impl Behind {
+    pub(crate) fn of<'a>(names: impl Iterator<Item = &'a String>) -> Option<Self> {
+        let mut names = names.filter_map(|n| n.lines().map(str::trim).find(|line| !line.is_empty()));
+        let name = names.next()?.chars().take(80).collect();
+        Some(Self { name, more: names.count() })
+    }
+
+    /// 다른 기기 칸 행(`/term/panes`)이 실어 온 이름.
+    pub(crate) fn of_row(row: &serde_json::Value) -> Option<Self> {
+        let names: Vec<String> = ["background", "subagents"].iter()
+            .filter_map(|key| row[*key].as_array()).flatten()
+            .filter_map(|v| v.as_str().map(str::to_owned)).collect();
+        Self::of(names.iter())
+    }
+
+    pub(crate) fn text(&self) -> String {
+        if self.more == 0 { self.name.clone() } else { format!("{} +{}", self.name, self.more) }
+    }
+}
+
 /// 판정 결과.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Resolved {
@@ -229,6 +257,8 @@ pub(crate) struct Resolved {
     /// 보드 `status_reason` — 판정의 근거 한 마디.
     pub reason: &'static str,
     pub bg_active: bool,
+    /// 뒤에서 도는 일이 무엇인지. 이름을 모르면 비운다.
+    pub behind: Option<Behind>,
     /// 미니맵 삼각형 — Error 상태이거나, 도는 중에 도구가 실패한 것이 마지막 활동일 때.
     pub has_error: bool,
     pub intent: String,
@@ -773,6 +803,7 @@ impl StateHub {
                 // 거울 칸의 「뒤에서 도는 중」도 원본이 판정해 실어 보낸다. 이걸 안 옮기면 이 기기의 칸 윤곽·
                 // 배치도·목록 줄에 점선이 서지 않았다(다른 기기 칼럼만 같은 값을 따로 읽어 그렸다).
                 evidence.bg_active = facts.as_ref().is_some_and(row_background);
+                evidence.behind = facts.as_ref().and_then(Behind::of_row);
                 let word = facts
                     .as_ref()
                     .and_then(|v| v.get("status").and_then(|s| s.as_str()))
@@ -823,6 +854,7 @@ impl StateHub {
                     evidence.transcript_present = true;
                     evidence.transcript_error = obs.error.clone();
                     evidence.bg_active = obs.bg;
+                    evidence.behind = obs.behind.clone();
                     continues = obs.continues;
                     evidence.intent = obs.intent.clone();
                     let sid = obs.path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
@@ -862,6 +894,7 @@ impl StateHub {
                             kasa_students::claude_mod::close_answered(id, key);
                         }
                         evidence.bg_active = m.running_tasks().next().is_some();
+                        evidence.behind = kasa_students::claude_mod::task_labels(id).and_then(|(background, subagents)| Behind::of(background.iter().chain(&subagents)));
                         evidence.module = Some(ModuleSigns {
                             turn_open: m.turn_open,
                             completed_at: m.turn_completed.then_some(m.turn_at),
@@ -905,7 +938,7 @@ impl StateHub {
             next.insert(
                 id.clone(),
                 Resolved { done_until_ms, state, source, completion, questions: evidence.questions, reason,
-                    bg_active: evidence.bg_active, has_error, intent: evidence.intent, since, continues, report },
+                    bg_active: evidence.bg_active, behind: evidence.behind.filter(|_| evidence.bg_active), has_error, intent: evidence.intent, since, continues, report },
             );
         }
         drop(transcript);
@@ -977,6 +1010,7 @@ impl StateHub {
                     error: crate::transcript::harness_error(&tail),
                     intent: snap.intent,
                     bg: !snap.background.is_empty() || !snap.subagents.is_empty(),
+                    behind: Behind::of(snap.background.iter().chain(&snap.subagents)),
                     continues: crate::transcript::continues(&tail),
                 },
             );
@@ -1291,7 +1325,7 @@ mod tests {
     #[test]
     fn an_enter_that_opened_no_turn_finishes_nothing() {
         let was = |state, reason| Resolved { done_until_ms: None, state, source: Some("s".into()), completion: Some(7), questions: Vec::new(),
-            reason, bg_active: false, has_error: false, intent: String::new(), since: Instant::now(), continues: false, report: None };
+            reason, bg_active: false, behind: None, has_error: false, intent: String::new(), since: Instant::now(), continues: false, report: None };
         assert!(!just_finished(&was(AgentState::Working, ENTER_BRIDGE), Some(7), None), "/model 을 고르고 돌아왔다");
         assert!(just_finished(&was(AgentState::Working, "hook turn open"), Some(7), None));
         assert!(just_finished(&was(AgentState::Working, ENTER_BRIDGE), Some(8), None), "다리 안에서 끝난 짧은 턴은 새 끝 열쇠가 말한다");

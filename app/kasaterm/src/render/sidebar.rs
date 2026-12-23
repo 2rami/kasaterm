@@ -585,9 +585,8 @@ pub(super) fn paint_layouts(
         }
         end_item(g, info, mark);
     }
-    // 「별도창」 띠 — 별도 OS 창으로 뗀 pane 이 떠나온 방 아래에 점선 칸으로
-    // 앉는다. 얼굴·진행 바는 배치도 칸과 같은 말을 하고, 점선과 모서리의
-    // 나가기 아이콘이 「지금 다른 창에 있다」를 말한다.
+    // 「별도창」 띠 — 별도 OS 창으로 뗀 pane 이 떠나온 방 아래에 앉는다. 배치도 칸과 같은 그림이고 모서리의 나가기 아이콘이
+    // 「지금 다른 창에 있다」를 말한다. 점선은 뒤에서 도는 칸의 것이라 여기서는 쓰지 않는다.
     let mut undock_tip: Option<(f32, f32, String)> = None;
     for ((_, id, r), info) in sb_undock.iter().zip(sb_undock_info.iter()) {
         let mark = begin_item(g, info);
@@ -601,28 +600,7 @@ pub(super) fn paint_layouts(
             let who = if info.who.is_empty() { id.as_str() } else { info.who.as_str() };
             undock_tip = Some((mx + mw + 6.0, my, format!("별도창 · {who}")));
         }
-        round_rect(
-            g,
-            mx,
-            my,
-            mw,
-            mh,
-            2.0,
-            if hov {
-                theme::surface_hover()
-            } else {
-                theme::with_alpha(theme::surface(), 0x80)
-            },
-        );
-        if let Some(col) = info.signal.and_then(|s| s.fill(info.quiet)).filter(|_| mw > 5.0 && mh > 5.0) {
-            round_rect(g, mx + 1.5, my + 1.5, mw - 3.0, mh - 3.0, 1.5, col);
-        }
-        // 떨어져 나온 칸은 본디 점선이라 상태는 그 점선의 색으로 말한다.
-        let called = info.signal.filter(|s| s.solid_edge().is_some() || *s == PaneSignal::Behind);
-        dashed_rect(g, mx, my, mw, mh, called.map_or(theme::with_alpha(theme::border(), 0xaa), PaneSignal::tone));
-        if let Some(signal) = info.signal.filter(|s| *s != PaneSignal::Behind) {
-            signal.paint_edge(g, *r, false);
-        }
+        crate::render::map_cell(g, *r, if hov { theme::surface_hover() } else { theme::with_alpha(theme::border(), 0x66) }, false, info.signal, info.quiet);
         let (fx, fy, face) = crate::sidebar_map::layout(*r).face;
         crate::sidebar_map::paint_title(g, *r, &info.student.title);
         // 얼굴은 어느 상태에서나 남는다 — 누구인지는 얼굴이, 무엇인지는 테두리와 그 옆 그림·낱말이 말한다.
@@ -666,7 +644,7 @@ pub(super) fn paint_layouts(
 fn cell_mark(info: &SidebarRowInfo) -> Option<crate::sidebar_map::Mark> {
     crate::sidebar_map::Mark::of(info.signal, info.busy, info.error && info.busy,
         crate::render::activity_text(info.busy_secs, info.busy || info.bg_active, info.compact_pct),
-        !info.who.is_empty() || !info.agent.is_empty())
+        info.behind.as_ref(), !info.who.is_empty() || !info.agent.is_empty())
 }
 
 /// 펼친 방의 pane 줄. 탭 카드가 그 자리를 이미 비워 뒀으므로(레이아웃이
@@ -695,6 +673,7 @@ pub(super) fn paint_rows(g: &mut gpu::GpuRenderer, s: &Strip, p: &Panes<'_>) {
                 quiet: info.quiet,
                 compact_pct: info.compact_pct,
                 bg_active: info.bg_active,
+                behind: info.behind.as_ref(),
                 busy_secs: info.busy_secs,
                 muted: false,
                 trouble: info.trouble.as_deref(),

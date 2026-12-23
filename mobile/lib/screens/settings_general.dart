@@ -9,7 +9,6 @@ import '../release_notice.dart';
 import '../glyphs.dart';
 import '../look.dart';
 import '../server.dart';
-import '../twins_loading.dart';
 import 'controls.dart';
 import 'settings_app_icon.dart';
 
@@ -36,7 +35,7 @@ class GeneralSettingsScreen extends StatelessWidget {
             key: const Key('app-icon'),
             icon: Glyphs.image_outlined,
             title: '앱 아이콘',
-            subtitle: icon.label,
+            value: icon.label,
             chevron: true,
             onTap: () => unawaited(
               Navigator.of(
@@ -56,7 +55,7 @@ class GeneralSettingsScreen extends StatelessWidget {
           onTap: () => unawaited(_showTrail(context, trail)),
         ),
     ];
-    return TwinBackdrop(
+    return SettingsBackdrop(
       child: Scaffold(
         backgroundColor: Colors.transparent,
         appBar: AppBar(backgroundColor: Colors.transparent, title: const Text('앱 일반')),
@@ -153,8 +152,8 @@ class ReleaseCard extends StatelessWidget {
           : '최신 버전 · 빌드 $kasaBuild';
       return Container(
         margin: const EdgeInsets.only(top: Look.groupGap),
-        padding: const EdgeInsets.all(Look.cardPad),
-        decoration: TwinTone.of(context).cardBox(),
+        padding: const EdgeInsets.all(Look.settingPad),
+        decoration: settingsCard(context),
         child: Row(
           children: [
             ReleaseIcon(
@@ -171,7 +170,7 @@ class ReleaseCard extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text('카사텀', style: theme.textTheme.titleSmall),
+                  Text('카사텀', style: settingsTitle(context)),
                   const SizedBox(height: Look.rowGap),
                   AnimatedSwitcher(
                     duration: const Duration(milliseconds: 250),

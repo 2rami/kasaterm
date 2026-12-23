@@ -8,7 +8,6 @@ import '../look.dart';
 import '../relay_account.dart';
 import '../secure_key.dart';
 import '../server.dart';
-import '../twins_loading.dart';
 import 'controls.dart';
 import '../apple_look.dart';
 import '../glyphs.dart';
@@ -210,7 +209,7 @@ class _ApprovalKeyScreenState extends State<ApprovalKeyScreen> {
     final ready = blind || trusting.any((l) => l.ready);
     final linked = blind || trusting.isNotEmpty;
     final macs = _macs;
-    return TwinBackdrop(
+    return SettingsBackdrop(
       child: Scaffold(
         backgroundColor: Colors.transparent,
         appBar: AppBar(
@@ -233,7 +232,7 @@ class _ApprovalKeyScreenState extends State<ApprovalKeyScreen> {
               const Padding(padding: EdgeInsets.all(Look.groupGap), child: Center(child: CircularProgressIndicator.adaptive()))
             else
               DecoratedBox(
-                decoration: TwinTone.of(context).cardBox(),
+                decoration: settingsCard(context),
                 child: Padding(
                   padding: const EdgeInsets.all(Look.cardPad),
                   child: Column(

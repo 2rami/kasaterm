@@ -1,4 +1,6 @@
 use super::*;
+use crate::agent_state::Behind;
+use crate::mark_motion::Motion;
 use crate::pane_signal::PaneSignal;
 
 type Rect = (f32, f32, f32, f32);
@@ -10,6 +12,8 @@ const LINE: f32 = 16.0;
 /// 상태 그림의 지름과 상태 낱말의 글자.
 const MARK: f32 = 12.0;
 const WORD: f32 = 10.5;
+/// 도는 일의 이름을 잘라서라도 적을 가장 좁은 폭 — 이보다 좁으면 한두 글자만 남아 그림만 두는 편이 낫다.
+const NAME_MIN: f32 = 30.0;
 
 /// 배치도 칸 안의 자리. 넉넉한 칸은 두 줄이다 — 위에 캐릭터와 상태(그림 · 낱말), 아래에 칸 폭을 다 쓰는 이름. 낮은 칸은 한 줄로
 /// 줄여 상태를 그림만 남기고, 더 작은 칸은 캐릭터만 선다. 폰·태블릿 지도 칸(`hub.dart _MiniCell`)과 같은 짜임이다.
@@ -55,10 +59,20 @@ pub(crate) fn layout((x, y, w, h): Rect) -> Layout {
     }
 }
 
-/// 칸이 상태를 말하는 그림과 낱말. 낱말은 명사 하나다.
+enum Glyph {
+    /// 확인 느낌표 — 한 번씩 콩 뛴다.
+    Bang,
+    Check,
+    Still(&'static str),
+    Moving(Motion),
+}
+
+/// 칸이 상태를 말하는 그림과 낱말. 낱말은 명사 하나이고, 뒤에서 도는 칸은 그 일의 이름이다.
 pub(crate) struct Mark {
-    icon: &'static str,
+    glyph: Glyph,
     word: String,
+    /// 이름 뒤의 「+2」. 이름이 먼저라 자리가 남을 때만 선다.
+    more: String,
     tint: [u8; 4],
     ink: [u8; 4],
     strong: bool,
@@ -67,21 +81,30 @@ pub(crate) struct Mark {
 impl Mark {
     /// `activity` 는 도는 시간이나 압축 몫([`crate::render::activity_text`]), `stumbled` 는 도는 중에 도구 하나가 실패한 것.
     /// 캐릭터도 하네스도 없는 칸(`agent` 거짓)이 쉬면 말할 것이 없다.
-    pub(crate) fn of(signal: Option<PaneSignal>, busy: bool, stumbled: bool, activity: Option<(String, [u8; 4], bool)>, agent: bool) -> Option<Self> {
-        let plain = |icon, word: &str, col| Some(Self { icon, word: word.into(), tint: col, ink: col, strong: false });
-        let loud = |icon, word: &str, tint, ink| Some(Self { icon, word: word.into(), tint, ink, strong: true });
+    pub(crate) fn of(signal: Option<PaneSignal>, busy: bool, stumbled: bool, activity: Option<(String, [u8; 4], bool)>, behind: Option<&Behind>, agent: bool) -> Option<Self> {
+        let mark = |glyph, word: &str, tint, ink, strong| Some(Self { glyph, word: word.into(), more: String::new(), tint, ink, strong });
         match signal {
-            Some(s @ PaneSignal::Yours) => loud("", "확인", s.tone(), theme::text()),
-            Some(s @ PaneSignal::Trouble) => loud("triangle-alert", "오류", s.tone(), s.tone()),
-            Some(s @ PaneSignal::Done) => loud("check", "완료", s.tone(), theme::text()),
-            Some(s @ PaneSignal::Compacting(_)) => Some(Self { icon: "chevrons-down-up", word: activity.map_or("압축".into(), |(text, ..)| text), tint: s.tone(), ink: s.tone(), strong: true }),
+            Some(s @ PaneSignal::Yours) => mark(Glyph::Bang, "확인", s.tone(), theme::text(), true),
+            Some(s @ PaneSignal::Trouble) => mark(Glyph::Still("triangle-alert"), "오류", s.tone(), s.tone(), true),
+            Some(s @ PaneSignal::Done) => mark(Glyph::Check, "완료", s.tone(), theme::text(), true),
+            Some(s @ PaneSignal::Compacting(_)) => {
+                let word = activity.map_or("압축".into(), |(text, ..)| text);
+                mark(Glyph::Moving(Motion::Squeeze), &word, s.tone(), s.tone(), true)
+            }
             None if busy => {
                 let (word, ink, strong) = activity.unwrap_or_else(|| ("작업".into(), theme::text_dim(), false));
-                let (icon, tint) = if stumbled { ("triangle-alert", theme::danger()) } else { ("clock", ink) };
-                Some(Self { icon, word, tint, ink, strong })
+                if stumbled {
+                    mark(Glyph::Still("triangle-alert"), &word, theme::danger(), ink, strong)
+                } else {
+                    mark(Glyph::Moving(Motion::Clock), &word, ink, ink, strong)
+                }
             }
-            Some(PaneSignal::Behind) => plain("layers", "백그라운드", theme::text_dim()),
-            None if agent => plain("moon", "휴식", theme::text_mute()),
+            Some(PaneSignal::Behind) => {
+                let (name, more) = behind.map_or(("백그라운드", 0), |b| (b.name.as_str(), b.more));
+                let more = if more == 0 { String::new() } else { format!(" +{more}") };
+                Some(Self { glyph: Glyph::Moving(Motion::Layers), word: name.into(), more, tint: PaneSignal::Behind.tone(), ink: theme::text_dim(), strong: false })
+            }
+            None if agent => mark(Glyph::Still("moon"), "휴식", theme::text_mute(), theme::text_mute(), false),
             None => None,
         }
     }
@@ -92,9 +115,18 @@ impl Mark {
             Some(MarkAt::Icon(x, y)) => self.icon(g, x, y),
             Some(MarkAt::Word(x, cy, room)) => {
                 self.icon(g, x, cy - MARK * 0.5);
-                if MARK + 4.0 + g.measure_chrome_text(&self.word, WORD, self.strong) <= room {
-                    g.draw_text(x + MARK + 4.0, cy - WORD * 0.5 + 0.5, &self.word,
-                        gpu::DrawOpts { font_size: WORD, color: self.ink, bold: self.strong, italic: false });
+                let left = x + MARK + 4.0;
+                let opts = gpu::DrawOpts { font_size: WORD, color: self.ink, bold: self.strong, italic: false };
+                let y = cy - WORD * 0.5 + 0.5;
+                let room = room - MARK - 4.0;
+                let wide = g.measure_chrome_text(&self.word, WORD, self.strong);
+                if wide <= room {
+                    let more = if wide + g.measure_chrome_text(&self.more, WORD, false) <= room { self.more.as_str() } else { "" };
+                    g.draw_text(left, y, &format!("{}{more}", self.word), opts);
+                } else if matches!(self.glyph, Glyph::Moving(Motion::Layers)) && room >= NAME_MIN {
+                    with_fitted(g, &self.word, room, WORD, false, 0, |g, fit| {
+                        for (line, _) in fit { g.draw_text(left, y, line, opts); }
+                    });
                 }
             }
             None => {}
@@ -103,19 +135,21 @@ impl Mark {
 
     fn icon(&self, g: &mut gpu::GpuRenderer, x: f32, y: f32) {
         // 부르는 것과 끝난 것은 같은 색이 깔린 칸 위에 서므로 꽉 찬 동그라미로 띄운다.
-        let disc = |g: &mut gpu::GpuRenderer| g.round_rect_fill(x, y, MARK, MARK, MARK * 0.5, self.tint);
-        match self.icon {
-            "" => {
-                disc(g);
+        let disc = |g: &mut gpu::GpuRenderer, y: f32| g.round_rect_fill(x, y, MARK, MARK, MARK * 0.5, self.tint);
+        match self.glyph {
+            Glyph::Bang => {
+                let y = y - crate::mark_motion::hop();
+                disc(g, y);
                 let ink = [38, 26, 12, 255];
                 g.round_rect_fill(x + MARK * 0.5 - 0.9, y + 2.5, 1.8, 4.6, 0.9, ink);
                 g.round_rect_fill(x + MARK * 0.5 - 0.9, y + 8.0, 1.8, 1.8, 0.9, ink);
             }
-            "check" => {
-                disc(g);
+            Glyph::Check => {
+                disc(g, y);
                 g.queue_icon("check", x + 2.0, y + 2.0, MARK - 4.0, theme::foreground_on(self.tint));
             }
-            icon => g.queue_icon(icon, x, y, MARK, self.tint),
+            Glyph::Still(icon) => g.queue_icon(icon, x, y, MARK, self.tint),
+            Glyph::Moving(motion) => g.queue_icon(motion.frame(), x, y, MARK, self.tint),
         }
     }
 }
@@ -233,7 +267,7 @@ mod tests {
 
     #[test]
     fn every_state_has_one_noun_and_an_idle_shell_has_none() {
-        let word = |signal, busy, activity: Option<&str>| Mark::of(signal, busy, false, activity.map(|t| (t.to_string(), [0; 4], false)), true).unwrap().word;
+        let word = |signal, busy, activity: Option<&str>| Mark::of(signal, busy, false, activity.map(|t| (t.to_string(), [0; 4], false)), None, true).unwrap().word;
         assert_eq!(word(Some(PaneSignal::Yours), false, None), "확인");
         assert_eq!(word(Some(PaneSignal::Trouble), false, None), "오류");
         assert_eq!(word(Some(PaneSignal::Done), false, None), "완료");
@@ -241,6 +275,9 @@ mod tests {
         assert_eq!(word(Some(PaneSignal::Compacting(Some(62))), true, Some("62%")), "62%");
         assert_eq!((word(None, true, None), word(None, true, Some("12분"))), ("작업".into(), "12분".into()));
         assert_eq!(word(None, false, None), "휴식");
-        assert!(Mark::of(None, false, false, None, false).is_none());
+        assert!(Mark::of(None, false, false, None, None, false).is_none());
+        let two = Behind::of(["\n  배포 감시\n자세한 말".to_string(), "빌드".into()].iter()).unwrap();
+        let mark = Mark::of(Some(PaneSignal::Behind), false, false, None, Some(&two), true).unwrap();
+        assert_eq!((mark.word.as_str(), mark.more.as_str(), two.text().as_str()), ("배포 감시", " +1", "배포 감시 +1"));
     }
 }

@@ -358,7 +358,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Widget _settingsList() {
     final account = server.account;
     final query = _query.text.trim().toLowerCase();
-    return TwinBackdrop(
+    return SettingsBackdrop(
       child: Scaffold(
         backgroundColor: Colors.transparent,
         appBar: tabAppBar(
@@ -496,7 +496,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   List<List<_Entry>> _groups(AsyncSnapshot<AppRelease?> release, AsyncSnapshot<PushPermission?> push) {
     final api = _api;
     final fresh = release.data?.newer ?? false;
-    final mode = phoneModes.firstWhere((m) => m.$1 == phoneThemeMode.value).$3;
+    final mode = phoneModes.firstWhere((m) => m.$1 == phoneThemeMode.value).$2;
     final apple = isApple(context);
     return [
       [
@@ -670,7 +670,10 @@ class _AccountCard extends StatelessWidget {
             children: [
               Text(
                 profile?.name ?? server.account?.label ?? '연결된 주소',
-                style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+                style: theme.textTheme.titleMedium?.copyWith(
+                  fontSize: isApple(context) ? 20 : null,
+                  fontWeight: FontWeight.w600,
+                ),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
               ),
@@ -696,8 +699,8 @@ class _AccountCard extends StatelessWidget {
     );
     final changes = server.routeChanges;
     final card = Container(
-      padding: const EdgeInsets.all(Look.cardPad),
-      decoration: tone.cardBox(),
+      padding: const EdgeInsets.all(Look.settingPad),
+      decoration: settingsCard(context),
       child: changes == null ? body() : ListenableBuilder(listenable: changes, builder: (context, _) => body()),
     );
     return onTap == null

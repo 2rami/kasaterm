@@ -60,6 +60,7 @@ mod motion;
 mod pane_motion;
 mod pane_program;
 mod pane_signal;
+mod mark_motion;
 mod pane_tabs;
 mod tab_list;
 mod lineedit;

@@ -162,7 +162,7 @@ class _DeviceNamesScreenState extends State<DeviceNamesScreen> {
   }
 
   @override
-  Widget build(BuildContext context) => TwinBackdrop(
+  Widget build(BuildContext context) => SettingsBackdrop(
     child: Scaffold(
       backgroundColor: Colors.transparent,
       appBar: AppBar(backgroundColor: Colors.transparent, title: const Text('기기 이름')),

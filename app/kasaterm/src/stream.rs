@@ -27,6 +27,9 @@ pub struct PaneStatusView {
     /// from the transcript tail, not the glyph scan.
     #[serde(default)]
     pub bg_active: bool,
+    /// 뒤에서 도는 일이 무엇인지 — 배치도 칸과 목록 줄이 적는다.
+    #[serde(skip)]
+    pub behind: Option<crate::agent_state::Behind>,
     /// 이 pane 이 **쉬지 않고 돈 지 얼마나 됐나**의 기준점. 배치도 칸이 「14분째」를
     /// 그리는 값이고, 도는 것이 멈추면 지운다. 오래 도는 일과 잠깐 도는 일이 화면에서
     /// 똑같이 보이던 것을 가른다(2026-08-24 지시). 직렬화 대상이 아니다 — 시각은

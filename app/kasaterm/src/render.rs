@@ -186,6 +186,8 @@ struct SidebarRowInfo {
     /// **`busy` 와 배타적이다** — `refresh_pane_activity` 가 `busy` 면 아예
     /// false 를 넣는다. 그래서 이걸 배치도 칸에 그려도 걷기와 겹칠 수가 없다.
     bg_active: bool,
+    /// 뒤에서 도는 일이 무엇인지.
+    behind: Option<crate::agent_state::Behind>,
     /// compact 진행률(%). 걷기로는 「얼마나 남았나」가 절대 안 읽히므로
     /// 이것만은 걷는 칸에도 함께 그린다 — 되풀이가 아니라 걷기가 못 하는 말이다.
     compact_pct: Option<u8>,
@@ -226,27 +228,6 @@ fn elapsed_label(secs: u64) -> Option<String> {
     }
 }
 
-/// 점선 사각 — 배치도의 「별도창」 칸 테두리. 실선 칸(트리 안)과 한눈에 갈리도록
-/// 3px 긋고 2px 쉰다. 얇은 1px 선을 gpu.rect 조각으로 잇는다.
-pub(crate) fn dashed_rect(g: &mut gpu::GpuRenderer, x: f32, y: f32, w: f32, h: f32, col: [u8; 4]) {
-    const ON: f32 = 3.0;
-    const OFF: f32 = 2.0;
-    let mut t = 0.0;
-    while t < w {
-        let seg = ON.min(w - t);
-        g.rect(x + t, y, seg, 1.0, col);
-        g.rect(x + t, y + h - 1.0, seg, 1.0, col);
-        t += ON + OFF;
-    }
-    let mut t = 0.0;
-    while t < h {
-        let seg = ON.min(h - t);
-        g.rect(x, y + t, 1.0, seg, col);
-        g.rect(x + w - 1.0, y + t, 1.0, seg, col);
-        t += ON + OFF;
-    }
-}
-
 /// 오래 도는 것일수록 눈에 띄게 — 색과 굵기로 세 단(사용자 2026-08-24 조건).
 /// 흐린 회색으로 시작해 accent 굵은 글씨로 끝난다. 크기를 키우는 길도 있었지만
 /// 칸이 40px 대라 한 단만 키워도 얼굴을 밀어낸다.
@@ -276,21 +257,33 @@ pub(crate) fn map_cell(
     signal: Option<PaneSignal>,
     quiet: bool,
 ) {
+    // 점선은 테두리 선 하나를 칸 바탕색으로 끊어 만든다 — 끊는 자리가 선의 흐린 가장자리까지 덮도록 칸을 화면 점에 맞춘다.
+    let behind = signal == Some(PaneSignal::Behind) && !cur;
+    let (x, y, w, h) = if behind { snapped(g.scale(), (x, y, w, h)) } else { (x, y, w, h) };
     let r = crate::pane_signal::corner(w, h);
     let ri = (r - 1.5).max(0.0);
-    round_rect(g, x, y, w, h, r, signal.and_then(PaneSignal::solid_edge).unwrap_or(edge));
+    let line = if behind { signal.map(PaneSignal::tone) } else { signal.and_then(PaneSignal::solid_edge) };
+    round_rect(g, x, y, w, h, r, line.unwrap_or(edge));
     if w <= 5.0 || h <= 5.0 {
         return;
     }
     // 고른 칸도 테두리로만 말한다. 통으로 칠하면 칸이 하나인 방에서 카드 머리 아래가 통짜 색 덩어리가 된다(실측).
     let inner = (x + 1.5, y + 1.5, w - 3.0, h - 3.0);
     round_rect(g, inner.0, inner.1, inner.2, inner.3, ri, theme::panel_bg());
-    if let Some(s) = signal {
+    if behind {
+        crate::pane_signal::dash(g, (x, y, w, h), r, 1.5, theme::panel_bg());
+    } else if let Some(s) = signal {
         if let Some(col) = s.fill(quiet) {
             round_rect(g, inner.0, inner.1, inner.2, inner.3, ri, col);
         }
         s.paint_edge(g, (x, y, w, h), cur);
     }
+}
+
+/// 네 변을 화면 점에 맞춘 사각.
+fn snapped(scale: f32, (x, y, w, h): (f32, f32, f32, f32)) -> (f32, f32, f32, f32) {
+    let at = |v: f32| (v * scale).round() / scale;
+    (at(x), at(y), at(x + w) - at(x), at(y + h) - at(y))
 }
 
 /// 배치도 칸·목록 줄 오른쪽 끝 작은 글 — 압축 중이면 그 몫(끝이 있는 일이라 숫자로 말한다), 아니면 도는 시간.
@@ -2002,6 +1995,7 @@ impl App {
                     // 가 `ws.panes` 순회로 채운다). 얼굴·라벨과 달리 여기서 탭 pid 로
                     // 접으면 **오히려 어긋난다** — 함정이 반대 방향이다.
                     bg_active: act.map(|a| a.bg_active).unwrap_or(false),
+                    behind: act.and_then(|a| a.behind.clone()),
                     compact_pct: act.and_then(|a| a.compact_pct),
                     busy_secs,
                     machine,

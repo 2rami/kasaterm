@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import 'glyphs.dart';
 import 'look.dart';
+import 'mark_motion.dart';
 import 'server.dart';
 import 'status_style.dart';
 
@@ -244,15 +245,20 @@ class _EdgePainter extends CustomPainter {
       old.signal != signal || old.tone != tone || old.radius != radius || old.inset != inset || old.percent != percent;
 }
 
-/// 칸이 상태를 말하는 그림과 낱말 — 낱말은 명사 하나다. 데스크톱 `sidebar_map::Mark` 와 같은 말·같은 그림이다.
+/// 칸이 상태를 말하는 그림과 낱말 — 낱말은 명사 하나이고, 뒤에서 도는 칸은 그 일의 이름이다. 데스크톱 `sidebar_map::Mark` 와 같은
+/// 말·같은 그림이다.
 class CellMark extends StatelessWidget {
-  const CellMark._(this.word, {this.signal, this.icon, this.tone, this.strong = false, this.wordless = false});
+  const CellMark._(this.word, {this.signal, this.icon, this.motion, this.tone, this.more = 0, this.strong = false, this.wordless = false});
 
   final String word;
 
   /// 직접 그리는 표식(확인 느낌표 · 오류 삼각형 · 완료 동그라미). 없으면 [icon] 이다.
   final PaneSignal? signal;
   final IconData? icon;
+  final MarkMotion? motion;
+
+  /// 뒤에서 도는 나머지 일의 개수. 이름이 먼저라 자리가 남을 때만 「+2」로 선다.
+  final int more;
 
   /// 그림 색. 없으면 흐린 글자색.
   final Color Function(ColorScheme)? tone;
@@ -264,41 +270,70 @@ class CellMark extends StatelessWidget {
     PaneSignal.trouble => CellMark._('오류', signal: signal, strong: true),
     PaneSignal.done => CellMark._('완료', signal: signal, strong: true),
     PaneSignal.compacting => CellMark._(p.compactPct == null ? '압축' : '${p.compactPct}%',
-        icon: Glyphs.compress_rounded, tone: PaneSignal.compacting.tone, strong: true),
-    PaneSignal.behind => CellMark._('백그라운드', icon: Glyphs.layers_rounded),
-    null when p.isBusy => CellMark._(elapsedLabel(p.busySecs) ?? '작업', icon: Glyphs.history),
+        motion: MarkMotion.squeeze, tone: PaneSignal.compacting.tone, strong: true),
+    PaneSignal.behind => _behind(p),
+    null when p.isBusy => CellMark._(elapsedLabel(p.busySecs) ?? '작업', motion: MarkMotion.clock),
     null => p.isShell || p.closed || p.offline ? null : CellMark._('휴식', icon: Glyphs.dark_mode_outlined, tone: (s) => s.onSurfaceVariant.withValues(alpha: 0.75)),
   };
 
+  static CellMark _behind(Pane p) {
+    final names = p.behindNames;
+    // 이 칸의 일이 없으면 같은 칸 뒤 탭에서 도는 중이다.
+    return CellMark._(names.firstOrNull ?? '뒤 탭',
+        motion: MarkMotion.layers, tone: PaneSignal.behind.tone, more: math.max(0, names.length - 1));
+  }
+
   static const _gap = 4.0;
 
-  CellMark iconOnly() => CellMark._(word, signal: signal, icon: icon, tone: tone, strong: strong, wordless: true);
+  /// 도는 일의 이름을 잘라서라도 적을 가장 좁은 폭.
+  static const _nameMin = 34.0;
+
+  CellMark iconOnly() => CellMark._(word, signal: signal, icon: icon, motion: motion, tone: tone, more: more, strong: strong, wordless: true);
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final quiet = tone?.call(scheme) ?? scheme.onSurfaceVariant;
-    final glyph = signal == null ? Icon(icon, size: Look.signalBadge + 1, color: quiet) : SignalGlyph(signal!);
+    const size = Look.signalBadge + 1;
+    final Widget glyph = switch ((signal, motion)) {
+      (PaneSignal.yours, _) => const HoppingMark(child: SignalGlyph(PaneSignal.yours)),
+      (final signal?, _) => SignalGlyph(signal),
+      (_, final motion?) => MovingMark(motion, size: size, color: quiet),
+      _ => Icon(icon, size: size, color: quiet),
+    };
     if (wordless) return Semantics(label: word, child: glyph);
     // 부르는 것과 끝난 것은 같은 색이 깔린 칸 위라 글자는 본문색이다.
     final ink = switch (signal) {
       PaneSignal.yours || PaneSignal.done => scheme.onSurface,
       PaneSignal.trouble => scheme.error,
+      _ when motion == MarkMotion.layers => scheme.onSurfaceVariant,
       _ => quiet,
     };
     final style = theme.textTheme.labelSmall?.copyWith(color: ink, fontWeight: strong ? FontWeight.w700 : null);
+    final tail = more > 0 ? ' +$more' : '';
     return LayoutBuilder(builder: (context, box) {
-      final text = TextPainter(
-        text: TextSpan(text: word, style: style),
-        textDirection: TextDirection.ltr,
-        textScaler: MediaQuery.textScalerOf(context),
-      )..layout();
-      final fits = Look.signalBadge + 1 + _gap + text.width <= box.maxWidth;
-      text.dispose();
-      // 낱말이 안 들어가는 좁은 칸은 자르지 않고 그림만 남긴다.
-      if (!fits) return Align(alignment: Alignment.centerLeft, child: Semantics(label: word, child: glyph));
-      return Row(children: [glyph, const SizedBox(width: _gap), Text(word, maxLines: 1, softWrap: false, style: style)]);
+      final room = box.maxWidth - size - _gap;
+      bool fit(String text) {
+        final painter = TextPainter(
+          text: TextSpan(text: text, style: style),
+          textDirection: TextDirection.ltr,
+          textScaler: MediaQuery.textScalerOf(context),
+        )..layout();
+        final fits = painter.width <= room;
+        painter.dispose();
+        return fits;
+      }
+      // 낱말이 안 들어가는 좁은 칸은 자르지 않고 그림만 남긴다. 일의 이름은 앞머리만으로도 무엇인지 알아 잘라 적는다.
+      if (!fit(word) && (motion != MarkMotion.layers || room < _nameMin)) {
+        return Align(alignment: Alignment.centerLeft, child: Semantics(label: '$word$tail', child: glyph));
+      }
+      return Row(children: [
+        glyph,
+        const SizedBox(width: _gap),
+        Flexible(child: Text(word, maxLines: 1, softWrap: false, overflow: TextOverflow.ellipsis, style: style)),
+        if (tail.isNotEmpty && fit('$word$tail')) Text(tail, maxLines: 1, style: style),
+      ]);
     });
   }
 }

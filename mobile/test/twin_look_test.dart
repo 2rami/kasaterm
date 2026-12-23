@@ -3,7 +3,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kasaterm_mobile/contrast.dart';
 import 'package:kasaterm_mobile/look.dart';
 import 'package:kasaterm_mobile/main.dart';
-import 'package:kasaterm_mobile/screens/controls.dart';
 import 'package:kasaterm_mobile/server.dart';
 import 'package:kasaterm_mobile/twins_loading.dart';
 
@@ -69,30 +68,5 @@ void main() {
     await tester.pumpWidget(host(const TwinsMark(hopping: true), still: true));
     await tester.pumpAndSettle();
     expect(tester.hasRunningAnimations, isFalse);
-  });
-
-  testWidgets('아이콘 고르기 — 글자 없이 고르고, 이름은 읽기 도구에 남는다', (tester) async {
-    ThemeMode? picked;
-    await tester.pumpWidget(
-      host(
-        IconChoice<ThemeMode>(
-          options: const [
-            (ThemeMode.system, Icons.desktop_windows_outlined, '데스크톱 따라감'),
-            (ThemeMode.light, Icons.light_mode_outlined, '밝게'),
-            (ThemeMode.dark, Icons.dark_mode_outlined, '어둡게'),
-          ],
-          selected: ThemeMode.system,
-          onSelect: (m) => picked = m,
-        ),
-      ),
-    );
-    expect(find.text('밝게'), findsNothing);
-    expect(find.bySemanticsLabel('밝게'), findsOneWidget);
-    for (final icon in [Icons.desktop_windows_outlined, Icons.light_mode_outlined, Icons.dark_mode_outlined]) {
-      expect(tester.getSize(find.ancestor(of: find.byIcon(icon), matching: find.byType(InkWell))).width,
-          greaterThanOrEqualTo(Look.tap));
-    }
-    await tester.tap(find.byIcon(Icons.dark_mode_outlined));
-    expect(picked, ThemeMode.dark);
   });
 }

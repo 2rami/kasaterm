@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
@@ -7,6 +9,7 @@ import '../contrast.dart';
 import '../key_bar_prefs.dart';
 import '../look.dart';
 import '../shell_blocks.dart' show tildePath;
+import '../twins_loading.dart';
 import 'settings_glyph.dart';
 import '../apple_look.dart';
 import '../glyphs.dart';
@@ -227,6 +230,7 @@ class SettingsOverview extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final apple = isApple(context);
     final colors = theme.colorScheme;
     final summary = Column(
       crossAxisAlignment: centered ? CrossAxisAlignment.center : CrossAxisAlignment.start,
@@ -247,8 +251,8 @@ class SettingsOverview extends StatelessWidget {
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: Color.alphaBlend(colors.primary.withValues(alpha: 0.08), colors.surface),
-        borderRadius: Look.cardCorners,
-        border: Border.all(color: colors.outlineVariant),
+        borderRadius: apple ? BorderRadius.circular(Look.settingRadius) : Look.cardCorners,
+        border: apple ? null : Border.all(color: colors.outlineVariant),
       ),
       child: centered
           ? Column(children: [art, const SizedBox(height: 12), summary])
@@ -314,6 +318,33 @@ ThemeData settingsControlsTheme(ThemeData theme) {
   );
 }
 
+/// 설정 판의 바탕 — 아이폰은 iOS 묶음 목록처럼 테와 그림자 없이 둥근 면만, 안드로이드는 쌍둥이 카드.
+BoxDecoration settingsCard(BuildContext context) {
+  final tone = TwinTone.of(context);
+  return isApple(context)
+      ? BoxDecoration(color: tone.card, borderRadius: BorderRadius.circular(Look.settingRadius))
+      : tone.cardBox();
+}
+
+double settingsPad(BuildContext context) => isApple(context) ? Look.settingPad : Look.cardPad;
+
+/// 설정 줄의 이름 — 아이폰은 iOS 본문(17 보통 굵기).
+TextStyle? settingsTitle(BuildContext context) {
+  final text = Theme.of(context).textTheme.titleSmall;
+  return isApple(context) ? text?.copyWith(fontSize: Look.settingText, fontWeight: FontWeight.w400) : text;
+}
+
+/// 설정 화면의 바탕 — iOS 설정은 민바탕이다. 머리 빛은 방 화면의 것이라 여기서 걷는다.
+class SettingsBackdrop extends StatelessWidget {
+  const SettingsBackdrop({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) =>
+      isApple(context) ? PlainBackdrop(child: TwinBackdrop(child: child)) : TwinBackdrop(child: child);
+}
+
 /// 설정 묶음 — 흐린 제목 하나와 둥근 판, 안의 줄 사이는 글자 시작점부터 선(design.md 「설정」).
 class SettingsGroup extends StatelessWidget {
   const SettingsGroup({
@@ -322,6 +353,8 @@ class SettingsGroup extends StatelessWidget {
     required this.children,
     this.inset,
     this.flat = false,
+    this.icons = true,
+    this.footer,
   });
 
   final String? title;
@@ -331,24 +364,40 @@ class SettingsGroup extends StatelessWidget {
   /// 줄 사이 선이 시작하는 x — 기본은 `SettingsRow` 의 글자 시작점. 다른 줄(목록 타일)은 그 글자선을 준다.
   final double? inset;
 
+  /// 줄에 아이콘이 있나. 없으면 선이 글자선(안 여백)에서 시작한다.
+  final bool icons;
+
+  /// 판 아래 흐린 설명 — 줄마다 보조글을 달지 않고 묶음에 한 번 적는다.
+  final String? footer;
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final apple = isApple(context);
     final flat = this.flat && !apple;
-    final inset = this.inset ?? (flat ? 0 : Look.cardPad + (apple ? Look.rowIcon : Look.tile) + 12);
+    final pad = settingsPad(context);
+    final inset = this.inset ??
+        (flat
+            ? 0
+            : !icons
+            ? pad
+            : apple
+            ? pad + Look.rowIcon + Look.rowIconGap
+            : pad + Look.tile + 12);
     final rows = Material(
       type: MaterialType.transparency,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           for (final (i, row) in children.indexed) ...[
-            if (i > 0) Divider(height: 1, indent: inset),
+            if (i > 0)
+              apple ? Divider(height: 0.5, thickness: 0.5, indent: inset, endIndent: pad) : Divider(height: 1, indent: inset),
             row,
           ],
         ],
       ),
     );
+    final quiet = theme.colorScheme.onSurfaceVariant;
     return Padding(
       padding: const EdgeInsets.only(top: Look.groupGap),
       child: Column(
@@ -356,25 +405,20 @@ class SettingsGroup extends StatelessWidget {
         children: [
           if (title != null)
             Padding(
-              padding: EdgeInsets.fromLTRB(
-                flat ? 0 : 4,
-                0,
-                4,
-                Look.groupTitleGap,
-              ),
+              padding: EdgeInsets.fromLTRB(flat ? 0 : (apple ? pad : 4), 0, 4, Look.groupTitleGap),
               child: Text(
                 title!,
-                style: theme.textTheme.labelMedium?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
+                style: theme.textTheme.labelMedium?.copyWith(color: quiet, fontSize: apple ? Look.body : null),
               ),
             ),
           if (flat)
             rows
           else
-            DecoratedBox(
-              decoration: TwinTone.of(context).cardBox(),
-              child: ClipRRect(borderRadius: Look.cardCorners, child: rows),
+            Container(clipBehavior: Clip.antiAlias, decoration: settingsCard(context), child: rows),
+          if (footer != null)
+            Padding(
+              padding: EdgeInsets.fromLTRB(apple ? pad : 4, Look.groupTitleGap, apple ? pad : 4, 0),
+              child: Text(footer!, style: theme.textTheme.bodySmall?.copyWith(color: quiet)),
             ),
         ],
       ),
@@ -435,16 +479,18 @@ class SettingsRow extends StatelessWidget {
     final plain = apple || flat;
     final iconInk = danger ? scheme.error : (apple ? scheme.primary : ink);
     final iconBox = apple ? Look.rowIcon : (flat ? Look.iconSize : Look.tile);
+    final bare = icon == null && mark == null && logo == null;
+    final pad = settingsPad(context);
     final row = ConstrainedBox(
       constraints: BoxConstraints(minHeight: apple && subtitle == null ? Look.settingLine : Look.settingRow),
       child: Padding(
         padding: EdgeInsets.symmetric(
-          horizontal: flat ? 0 : Look.cardPad,
+          horizontal: flat ? 0 : pad,
           vertical: 10,
         ),
         child: Row(
           children: [
-            Container(
+            if (!bare) Container(
               width: iconBox,
               height: iconBox,
               decoration: plain ? null : BoxDecoration(color: danger ? scheme.errorContainer : wash, shape: BoxShape.circle),
@@ -459,7 +505,7 @@ class SettingsRow extends StatelessWidget {
                           color: iconInk,
                         )),
             ),
-            const SizedBox(width: 12),
+            if (!bare) SizedBox(width: apple ? Look.rowIconGap : 12),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -467,7 +513,7 @@ class SettingsRow extends StatelessWidget {
                 children: [
                   Text(
                     title,
-                    style: theme.textTheme.titleSmall?.copyWith(
+                    style: settingsTitle(context)?.copyWith(
                       color: danger ? scheme.error : null,
                     ),
                   ),
@@ -485,13 +531,17 @@ class SettingsRow extends StatelessWidget {
             ),
             if (value case final value?) ...[
               const SizedBox(width: 12),
-              Expanded(
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: Look.settingValueMax),
                 child: Text(
                   value,
                   textAlign: TextAlign.end,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.bodySmall?.copyWith(fontSize: 14, color: scheme.onSurfaceVariant),
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    fontSize: apple ? Look.settingText : 14,
+                    color: scheme.onSurfaceVariant,
+                  ),
                 ),
               ),
             ],
@@ -514,12 +564,7 @@ class SettingsRow extends StatelessWidget {
             children: [
               row,
               Padding(
-                padding: const EdgeInsets.fromLTRB(
-                  Look.cardPad,
-                  0,
-                  Look.cardPad,
-                  Look.cardPad,
-                ),
+                padding: EdgeInsets.fromLTRB(pad, 0, pad, Look.cardPad),
                 child: below,
               ),
             ],
@@ -548,71 +593,150 @@ class SettingsRow extends StatelessWidget {
   }
 }
 
-/// 글자 대신 아이콘으로 고르는 알약 — 줄 오른쪽에 선다. 고른 칸만 강조 물 위 강조 아이콘, 나머지는 흐린 아이콘.
-/// 이름은 길게 누르면 뜨는 말풍선과 줄 보조글이 말한다(2026-10-01 「텍스트말고 아이콘으로」).
-class IconChoice<T> extends StatelessWidget {
-  const IconChoice({
+/// 하나를 고르는 줄 — 오른쪽에 지금 값과 위아래 꺾쇠, 누르면 그 자리에서 보기가 펴진다(iOS 설정의 펼침 단추).
+class SettingsPick<T> extends StatelessWidget {
+  const SettingsPick({
     super.key,
+    this.icon,
+    required this.title,
     required this.options,
     required this.selected,
     this.onSelect,
+    this.none = '직접 맞춤',
+    this.art,
   });
 
-  final List<(T, IconData, String)> options;
+  final IconData? icon;
+  final String title;
+  final List<(T, String)> options;
   final T? selected;
 
-  /// 없으면 못 고르는 중(데스크톱에 보내는 중 등) — 아이콘이 흐려진다.
+  /// 없으면 지금은 못 고른다(데스크톱에 보내는 중).
   final ValueChanged<T>? onSelect;
+
+  /// [selected] 가 보기에 없을 때의 말.
+  final String none;
+
+  /// 보기 이름 앞의 그림.
+  final Widget Function(T)? art;
+
+  Future<void> _open(BuildContext context) async {
+    final row = context.findRenderObject()! as RenderBox;
+    final overlay = Navigator.of(context).overlay!.context.findRenderObject()! as RenderBox;
+    final at = row.localToGlobal(row.size.bottomRight(Offset.zero), ancestor: overlay);
+    final picked = await showMenu<int>(
+      context: context,
+      position: RelativeRect.fromRect(Rect.fromLTWH(at.dx - 24, at.dy - 8, 16, 0), Offset.zero & overlay.size),
+      items: [
+        for (final (i, (value, label)) in options.indexed)
+          PopupMenuItem(
+            value: i,
+            child: Semantics(
+              checked: value == selected,
+              child: Row(
+                children: [
+                  SizedBox(
+                    width: 28,
+                    child: value == selected
+                        ? Align(alignment: Alignment.centerLeft, child: Icon(Glyphs.check, size: 18))
+                        : null,
+                  ),
+                  if (art != null) ...[art!(value), const SizedBox(width: 10)],
+                  Flexible(child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis)),
+                ],
+              ),
+            ),
+          ),
+      ],
+    );
+    if (picked != null) onSelect?.call(options[picked].$1);
+  }
+
+  @override
+  Widget build(BuildContext context) => SettingsRow(
+    icon: icon,
+    title: title,
+    value: [for (final (value, label) in options) if (value == selected) label].firstOrNull ?? none,
+    trailing: Icon(Glyphs.unfold_more, size: 15, color: Theme.of(context).colorScheme.onSurfaceVariant),
+    onTap: onSelect == null ? null : () => unawaited(_open(context)),
+  );
+}
+
+/// 켜고 끄는 줄.
+class SettingsSwitch extends StatelessWidget {
+  const SettingsSwitch({super.key, this.icon, required this.title, this.subtitle, required this.value, this.onChanged});
+
+  final IconData? icon;
+  final String title;
+  final String? subtitle;
+  final bool value;
+  final ValueChanged<bool>? onChanged;
+
+  @override
+  Widget build(BuildContext context) => MergeSemantics(
+    child: SettingsRow(
+      icon: icon,
+      title: title,
+      subtitle: subtitle,
+      trailing: Switch.adaptive(value: value, onChanged: onChanged),
+    ),
+  );
+}
+
+/// 미는 줄 — 이름 · 막대 · 지금 값.
+class SettingsSlider extends StatelessWidget {
+  const SettingsSlider({
+    super.key,
+    this.title = '',
+    required this.value,
+    required this.min,
+    required this.max,
+    required this.divisions,
+    required this.text,
+    required this.onChanged,
+  });
+
+  final String title, text;
+  final double value, min, max;
+  final int divisions;
+
+  /// 미는 동안은 `false`, 손을 떼면 `true`.
+  final void Function(double value, bool commit) onChanged;
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final active = settingsButtonColors(scheme, selected: true);
-    return SizedBox(
-      height: Look.tap,
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          for (final (value, icon, label) in options)
-            Tooltip(
-              message: label,
-              child: Semantics(
-                label: label,
-                selected: value == selected,
-                button: true,
-                child: InkWell(
-                  customBorder: const StadiumBorder(),
-                  onTap: onSelect == null ? null : () => onSelect!(value),
-                  child: SizedBox.square(
-                    dimension: Look.tap,
-                    child: Center(
-                      child: AnimatedContainer(
-                        duration: MediaQuery.disableAnimationsOf(context)
-                            ? Duration.zero
-                            : const Duration(milliseconds: 180),
-                        width: 36,
-                        height: 36,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: value == selected
-                              ? active.fill
-                              : Colors.transparent,
-                          border: value == selected ? Border.all(color: active.line) : null,
-                        ),
-                        child: Icon(
-                          icon,
-                          size: Look.iconSize,
-                          color: value == selected
-                              ? active.ink
-                              : scheme.onSurfaceVariant.withValues(alpha: onSelect == null ? 0.5 : 1),
-                        ),
-                      ),
-                    ),
-                  ),
+    final style = settingsTitle(context);
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: Look.settingLine),
+      child: Padding(
+        padding: EdgeInsets.symmetric(horizontal: settingsPad(context)),
+        child: Row(
+          children: [
+            if (title.isNotEmpty) Padding(padding: const EdgeInsets.only(right: 12), child: Text(title, style: style)),
+            Expanded(
+              child: Slider.adaptive(
+                value: value.clamp(min, max),
+                min: min,
+                max: max,
+                divisions: divisions,
+                onChanged: (v) => onChanged(v, false),
+                onChangeEnd: (v) => onChanged(v, true),
+              ),
+            ),
+            SizedBox(
+              width: 84,
+              child: Text(
+                text,
+                textAlign: TextAlign.end,
+                maxLines: 1,
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  fontSize: Look.body,
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
                 ),
               ),
             ),
-        ],
+          ],
+        ),
       ),
     );
   }

@@ -482,6 +482,8 @@ pub(crate) struct WebShell {
 #[derive(Clone)]
 pub(crate) struct MachinesColRow {
     pub(crate) background: bool,
+    /// 뒤에서 도는 일이 무엇인지.
+    pub(crate) behind: Option<crate::agent_state::Behind>,
     pub(crate) done_until_ms: Option<u64>,
     /// 로컬 surface id. 원격 전용 행은 빈 문자열(이사 대상이 못 된다).
     pub(crate) pane: String,
@@ -936,6 +938,7 @@ pub(crate) struct TurnObservation {
     pub(crate) intent: String,
     /// 꼬리에서 본 뒤 작업(서브에이전트·백그라운드)이 아직 안 돌아왔나.
     pub(crate) bg: bool,
+    pub(crate) behind: Option<crate::agent_state::Behind>,
     /// 마지막 턴이 스스로 깨어날 예약을 걸고 끝났나(`transcript::continues`).
     pub(crate) continues: bool,
 }

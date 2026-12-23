@@ -7,7 +7,6 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../look.dart';
 import '../relay_account.dart';
-import '../twins_loading.dart';
 import 'controls.dart';
 import '../apple_look.dart';
 import '../glyphs.dart';
@@ -135,7 +134,7 @@ class _WorkPermissionsScreenState extends State<WorkPermissionsScreen> {
   @override
   Widget build(BuildContext context) {
     final list = _list;
-    return TwinBackdrop(
+    return SettingsBackdrop(
       child: Scaffold(
         backgroundColor: Colors.transparent,
         appBar: AppBar(

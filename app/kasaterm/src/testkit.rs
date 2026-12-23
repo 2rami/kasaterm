@@ -2863,7 +2863,7 @@ impl App {
                     label: "맥북".into(), online: true, ago_secs: Some(0), outdated: false,
                     closed: 0, web_shells: Vec::new(), link: Default::default(),
                     mirrored: vec![crate::state::MachinesColRow {
-                        background: false, done_until_ms: None,
+                        background: false, behind: None, done_until_ms: None,
                         pane: "%2".into(), remote_id: "%13".into(), name: "별솔".into(),
                         title: "브라우저 연동".into(), status: "working".into(),
                         room: "방 1 · 브라우저".into(), remote_cwd: String::new(), closed: false,
@@ -2872,7 +2872,7 @@ impl App {
                         error: None, program: None, surface_key: None,
                     }],
                     remote: vec![crate::state::MachinesColRow {
-                        background: false, done_until_ms: None,
+                        background: false, behind: None, done_until_ms: None,
                         pane: String::new(), remote_id: "%4".into(), name: "미나모".into(),
                         title: "모바일 연결".into(), status: "idle".into(),
                         room: "방 2 · 모바일".into(), remote_cwd: String::new(), closed: false,
@@ -2880,7 +2880,7 @@ impl App {
                         attention_kind: None,
                         error: None, program: None, surface_key: None,
                     }, crate::state::MachinesColRow {
-                        background: false, done_until_ms: None,
+                        background: false, behind: None, done_until_ms: None,
                         pane: String::new(), remote_id: "%5".into(), name: "카제".into(),
                         title: "탭 학생".into(), status: "idle".into(),
                         room: "방 2 · 모바일".into(), remote_cwd: String::new(), closed: false,
@@ -2888,7 +2888,7 @@ impl App {
                         attention_kind: None,
                         error: None, program: None, surface_key: None,
                     }, crate::state::MachinesColRow {
-                        background: false, done_until_ms: None,
+                        background: false, behind: None, done_until_ms: None,
                         pane: String::new(), remote_id: "%6".into(), name: "호수".into(),
                         title: "옆 자리".into(), status: "waiting".into(),
                         room: "방 2 · 모바일".into(), remote_cwd: String::new(), closed: false,
@@ -2898,7 +2898,7 @@ impl App {
                     }, crate::state::MachinesColRow {
                         // 같은 `waiting` 낱말인데 주황으로 부르지 않는 쪽 — 화면에서 둘을
                         // 나란히 놓아야 가름이 도로 무너졌을 때 눈에 띈다.
-                        background: false, done_until_ms: None,
+                        background: false, behind: None, done_until_ms: None,
                         pane: String::new(), remote_id: "%7".into(), name: "시오".into(),
                         title: "다음 지시 기다림".into(), status: "waiting".into(),
                         room: "방 3 · 방치".into(), remote_cwd: String::new(), closed: false,
@@ -7732,7 +7732,10 @@ impl App {
             // `working`(일하는 중)·`bg`(뒤에서 도는 중)·`compacting`(압축 중)·`done`(못 본 끝남)·`error`(오류)도 심을 수 있다.
             match st {
                 "working" => a.state = crate::agent_state::AgentState::Working,
-                "bg" => a.bg_active = true,
+                "bg" => {
+                    a.bg_active = true;
+                    a.behind = Some(crate::agent_state::Behind { name: "배포 감시".into(), more: 1 });
+                }
                 "compacting" => {
                     a.state = crate::agent_state::AgentState::Compacting;
                     a.compact_pct = Some(62);

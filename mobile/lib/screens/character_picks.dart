@@ -364,7 +364,7 @@ class _CharacterPicksScreenState extends State<CharacterPicksScreen> {
   }
 
   @override
-  Widget build(BuildContext context) => TwinBackdrop(
+  Widget build(BuildContext context) => SettingsBackdrop(
     child: Scaffold(
       backgroundColor: Colors.transparent,
       appBar: AppBar(backgroundColor: Colors.transparent, title: const Text('캐릭터')),
@@ -548,7 +548,7 @@ class _ThemeGroup extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.only(top: Look.cardGap),
       child: DecoratedBox(
-        decoration: TwinTone.of(context).cardBox(),
+        decoration: settingsCard(context),
         child: ClipRRect(
           borderRadius: Look.cardCorners,
           child: Material(

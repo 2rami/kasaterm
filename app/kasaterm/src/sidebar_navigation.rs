@@ -515,7 +515,7 @@ fn draw_cell(
         g.queue_icon(icon, fx + (face - size) / 2.0, fy + (face - size) / 2.0, size, theme::text_dim());
         crate::sprites::draw_pane_number(g, &row.remote_id, fx + (face - size) / 2.0, fy + (face - size) / 2.0, size);
     }
-    if let Some(mark) = crate::sidebar_map::Mark::of(signal, busy, false, None, machine.online && !who.is_empty()) {
+    if let Some(mark) = crate::sidebar_map::Mark::of(signal, busy, false, None, deck_behind(deck), machine.online && !who.is_empty()) {
         mark.paint(g, cell);
     }
     // 탭은 바닥의 점 줄 — 첫 점(바깥 자리)이 넓고, 나머지는 흐리게. 본기기와 같은 그림.
@@ -569,6 +569,11 @@ fn deck_signal(machine: &state::MachinesColMachine, deck: &[&state::MachinesColR
     })
 }
 
+/// 그 칸 뒤에서 도는 일의 이름.
+fn deck_behind<'a>(deck: &[&'a state::MachinesColRow]) -> Option<&'a crate::agent_state::Behind> {
+    deck.iter().filter(|r| r.background && !r.closed).find_map(|r| r.behind.as_ref())
+}
+
 /// 칸(바깥 pane 과 그 탭들) 중 하나라도 도는가 — 배치도 칸과 목록 줄이 같은 답을 쓴다.
 fn deck_busy(deck: &[&state::MachinesColRow]) -> bool {
     deck.iter().any(|r| matches!(r.status.as_str(), "working" | "compacting"))
@@ -606,6 +611,7 @@ fn draw_list_row(
         quiet: done == Some(true),
         compact_pct: None,
         bg_active: deck.iter().any(|r| r.background && !r.closed),
+        behind: deck_behind(deck),
         busy_secs: None,
         muted: head.closed,
         trouble: deck.iter().find_map(|r| r.error.as_deref()).filter(|_| machine.online),
@@ -1622,7 +1628,7 @@ mod tests {
 
     fn machine() -> state::MachinesColMachine {
         let row = |pane: &str, remote: &str, room: &str| state::MachinesColRow {
-            background: false, done_until_ms: None,
+            background: false, behind: None, done_until_ms: None,
             pane: pane.into(), remote_id: remote.into(), room: room.into(), remote_cwd: String::new(),
             name: String::new(), title: String::new(), status: String::new(), closed: false, rect: None,
             window: None, tab_of: None, attention_kind: None, error: None, program: None, surface_key: None,
@@ -1684,7 +1690,7 @@ mod tests {
     #[test]
     fn only_permission_and_question_blink_orange() {
         let row = |status: &str, kind: Option<&str>| state::MachinesColRow {
-            background: false, done_until_ms: None,
+            background: false, behind: None, done_until_ms: None,
             pane: String::new(), remote_id: "%1".into(), room: "A".into(), remote_cwd: String::new(),
             name: String::new(), title: String::new(), status: status.into(), closed: false,
             rect: None, window: None, tab_of: None, attention_kind: kind.map(str::to_string), error: None, program: None, surface_key: None,

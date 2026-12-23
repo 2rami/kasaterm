@@ -228,7 +228,8 @@ void main() {
     expect(find.widgetWithText(AppBar, '외형'), findsOneWidget);
     expect(find.byKey(const Key('phone-brightness')), findsOneWidget);
     expect(find.text('강조색'), findsOneWidget);
-    expect(find.text('둥글게 · 데스크톱 모양'), findsOneWidget);
+    expect(find.text('모서리'), findsOneWidget);
+    expect(find.text('둥글게'), findsOneWidget);
 
     final preview = find.byKey(const Key('appearance-preview'));
     final before = tester.getRect(preview);
@@ -241,6 +242,35 @@ void main() {
     expect(find.widgetWithText(AppBar, '외형'), findsOneWidget);
     expect(tester.getRect(preview), before);
     expect(find.text('색과 모양'), findsNothing);
+  });
+
+  testWidgets('하나 고르기는 그 줄에서 메뉴가 펴지고, 고른 값이 줄 오른쪽에 선다', (tester) async {
+    await phone(tester);
+    var picked = 'a';
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: StatefulBuilder(
+            builder: (context, setState) => SettingsPick<String>(
+              title: '모양',
+              options: const [('a', '첫째'), ('b', '둘째')],
+              selected: picked,
+              onSelect: (v) => setState(() => picked = v),
+            ),
+          ),
+        ),
+      ),
+    );
+    expect(find.text('첫째'), findsOneWidget);
+    expect(find.text('둘째'), findsNothing);
+    await tester.tap(find.text('모양'));
+    await tester.pumpAndSettle();
+    final menu = tester.getRect(find.widgetWithText(PopupMenuItem<int>, '둘째'));
+    expect(menu.right, greaterThan(300), reason: '값이 있는 오른쪽에서 펴진다');
+    await tester.tap(find.text('둘째'));
+    await tester.pumpAndSettle();
+    expect(picked, 'b');
+    expect(find.text('둘째'), findsOneWidget);
   });
 
   testWidgets('색판은 pane만 미리 바꾸고 적용할 때 데스크톱에 저장한다', (tester) async {

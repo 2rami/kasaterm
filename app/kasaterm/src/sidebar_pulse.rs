@@ -219,6 +219,8 @@ pub(crate) struct RowPaint<'a> {
     /// 아래 셋은 배치도 칸 바닥 띠와 같은 값이다(`render::progress_bar`·`elapsed_mark`).
     pub(crate) compact_pct: Option<u8>,
     pub(crate) bg_active: bool,
+    /// 뒤에서 도는 일이 무엇인지 — 「백그라운드 작업」 대신 적는다.
+    pub(crate) behind: Option<&'a crate::agent_state::Behind>,
     pub(crate) busy_secs: Option<u64>,
     /// 저쪽에서 닫힌 줄 — 전부 흐리게.
     pub(crate) muted: bool,
@@ -277,8 +279,9 @@ pub(crate) fn paint_row(g: &mut gpu::GpuRenderer, rect: Rect, p: &RowPaint) {
             }
         }
         if density.is_wide() {
+            let behind = p.behind.map(crate::agent_state::Behind::text);
             let state = if p.muted { "닫힌 칸" } else if s.turn == RowTurn::Yours { "확인 필요" }
-                else if p.bg_active { "백그라운드 작업" } else if p.busy { "작업 중" } else { "입력 대기" };
+                else if p.bg_active { behind.as_deref().unwrap_or("백그라운드 작업") } else if p.busy { "작업 중" } else { "입력 대기" };
             let trouble = p.trouble.filter(|_| !p.muted && p.detail.is_none());
             let state = trouble.unwrap_or(state);
             let detail = if s.agent.is_empty() { format!("{} · {state}", s.pane) }

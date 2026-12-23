@@ -127,7 +127,7 @@ class _DevServerScreenState extends State<DevServerScreen> {
     final scheme = theme.colorScheme;
     final local = _bridge?.localPort;
     final direct = widget.server.pathOf(widget.machine)?.$1 ?? false;
-    return TwinBackdrop(
+    return SettingsBackdrop(
       child: Scaffold(
       backgroundColor: Colors.transparent,
       appBar: AppBar(backgroundColor: Colors.transparent, title: Text('localhost:${widget.port}')),

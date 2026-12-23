@@ -180,7 +180,7 @@ pub(crate) fn remote_fact(row: &serde_json::Value, now: Instant) -> Resolved {
             && row.get("state_fresh").and_then(|v| v.as_bool()) != Some(false));
     let Some(end) = end else {
         return Resolved { done_until_ms: None, state: AgentState::Unknown, source: None, completion: None, questions: Vec::new(),
-            reason: "remote", bg_active: false, has_error: false, intent: String::new(), since: now,
+            reason: "remote", bg_active: false, behind: None, has_error: false, intent: String::new(), since: now,
             continues: false, report: None };
     };
     Resolved {
@@ -193,6 +193,7 @@ pub(crate) fn remote_fact(row: &serde_json::Value, now: Instant) -> Resolved {
             .collect(),
         reason: "remote response end",
         bg_active: end.background,
+        behind: crate::agent_state::Behind::of_row(row),
         has_error: end.error,
         intent: String::new(),
         since: now,
@@ -330,7 +331,7 @@ mod tests {
 
     fn fact(state: AgentState, completion: Option<u64>) -> Resolved {
         Resolved { done_until_ms: None, state, source: Some("session-a".into()), completion, questions: Vec::new(),
-            reason: "fixture", bg_active: false, has_error: false, intent: String::new(), since: std::time::Instant::now(),
+            reason: "fixture", bg_active: false, behind: None, has_error: false, intent: String::new(), since: std::time::Instant::now(),
             continues: false, report: None }
     }
 

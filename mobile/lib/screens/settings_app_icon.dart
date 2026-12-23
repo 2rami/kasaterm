@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../app_icon.dart';
 import '../look.dart';
-import '../twins_loading.dart';
+import 'controls.dart';
 import '../glyphs.dart';
 
 class AppIconSettingsScreen extends StatefulWidget {
@@ -30,7 +30,7 @@ class _AppIconSettingsScreenState extends State<AppIconSettingsScreen> {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final sync = widget.sync;
-    return TwinBackdrop(
+    return SettingsBackdrop(
       child: Scaffold(
         backgroundColor: Colors.transparent,
         appBar: AppBar(

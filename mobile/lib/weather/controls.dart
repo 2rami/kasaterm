@@ -1,44 +1,6 @@
 import 'package:flutter/material.dart';
 
 import '../look.dart';
-import '../glyphs.dart';
-
-class WeatherToggle extends StatelessWidget {
-  const WeatherToggle({
-    super.key,
-    required this.title,
-    required this.value,
-    required this.onChanged,
-    this.subtitle,
-  });
-
-  final Widget title;
-  final Widget? subtitle;
-  final bool value;
-  final ValueChanged<bool> onChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    final idle = settingsButtonColors(colors);
-    final active = settingsButtonColors(colors, selected: true);
-    return SwitchListTile.adaptive(
-      title: title,
-      subtitle: subtitle,
-      value: value,
-      onChanged: onChanged,
-      minTileHeight: 48,
-      contentPadding: const EdgeInsets.symmetric(horizontal: Look.pagePad),
-      activeTrackColor: active.fill,
-      inactiveTrackColor: idle.fill,
-      activeThumbColor: active.ink,
-      inactiveThumbColor: colors.onSurfaceVariant,
-      trackOutlineColor: WidgetStateProperty.resolveWith(
-        (states) => states.contains(WidgetState.selected) ? active.line : idle.line,
-      ),
-    );
-  }
-}
 
 class WeatherChoices<T> extends StatelessWidget {
   const WeatherChoices({
@@ -150,42 +112,4 @@ class _WeatherEdgePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_WeatherEdgePainter old) => edge != old.edge || ink != old.ink;
-}
-
-class WeatherPick<T> extends StatelessWidget {
-  const WeatherPick({
-    super.key,
-    required this.value,
-    required this.items,
-    required this.onChanged,
-  });
-
-  final T value;
-  final List<DropdownMenuItem<T>> items;
-  final ValueChanged<T?> onChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    final (:fill, :line, ink: _) = settingsButtonColors(colors);
-    return DecoratedBox(
-      decoration: ShapeDecoration(color: fill, shape: StadiumBorder(side: BorderSide(color: line))),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12),
-        child: DropdownButtonHideUnderline(
-          child: DropdownButton<T>(
-            value: value,
-            isExpanded: true,
-            itemHeight: 48,
-            menuMaxHeight: 360,
-            dropdownColor: colors.surfaceContainerHigh,
-            borderRadius: Look.corners,
-            icon: Icon(Glyphs.expand_more_rounded, size: 21),
-            items: items,
-            onChanged: onChanged,
-          ),
-        ),
-      ),
-    );
-  }
 }

@@ -9,7 +9,6 @@ import '../grid_canvas.dart';
 import '../key_bar_prefs.dart';
 import '../look.dart';
 import '../term_type_prefs.dart';
-import '../twins_loading.dart';
 import 'controls.dart';
 import '../glyphs.dart';
 
@@ -39,7 +38,7 @@ class _TerminalSettingsScreenState extends State<TerminalSettingsScreen> {
   }
 
   @override
-  Widget build(BuildContext context) => TwinBackdrop(
+  Widget build(BuildContext context) => SettingsBackdrop(
     child: Scaffold(
       backgroundColor: Colors.transparent,
       appBar: AppBar(backgroundColor: Colors.transparent, title: const Text('터미널')),
@@ -62,16 +61,13 @@ class _TerminalSettingsScreenState extends State<TerminalSettingsScreen> {
           _TypeGroup(type: type),
           SettingsGroup(
             title: '키 줄',
+            footer: '꾹 눌러 끌면 차례가 바뀌고, 누르면 아래로 빠져요',
             children: [
               Padding(
                 padding: inCard,
                 child: _ShownKeys(layout: layout),
               ),
             ],
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(4, Look.groupTitleGap, 4, 0),
-            child: Text('꾹 눌러 끌면 차례가 바뀌고, 누르면 아래로 빠져요', style: dim),
           ),
           SettingsGroup(
             title: '더 넣을 키',
@@ -137,10 +133,10 @@ class _TypeGroup extends StatelessWidget {
     final spacing = type.spacing;
     return SettingsGroup(
       title: '글자',
-      inset: Look.cardPad,
+      icons: false,
       children: [
         Padding(
-          padding: const EdgeInsets.all(Look.cardPad),
+          padding: EdgeInsets.all(settingsPad(context)),
           // 글자만 둔다 — 한글은 격자가 두 칸에 맞춰 키워 그리는데 보통 글은 그 글꼴의 반 칸 폭으로 겹쳐 찍는다.
           child: Text(
             '~/work \$ git status\nOn branch main\nnothing to commit, working tree clean',
@@ -150,7 +146,7 @@ class _TypeGroup extends StatelessWidget {
             style: termTextStyle(size ?? auto, color: scheme.onSurface),
           ),
         ),
-        _TypeRow(
+        SettingsRow(
           title: '화면 폭에 맞추기',
           subtitle: '데스크톱 칸 하나가 폭을 채우는 크기로 골라요',
           trailing: Switch.adaptive(
@@ -160,7 +156,7 @@ class _TypeGroup extends StatelessWidget {
           ),
         ),
         if (size != null)
-          _TypeRow(
+          SettingsRow(
             title: '글자 크기',
             trailing: _Stepper(
               key: const Key('term-font-size'),
@@ -170,7 +166,7 @@ class _TypeGroup extends StatelessWidget {
               onMore: size < TermType.maxSize ? () => termType.set(type.withSize(size + 1)) : null,
             ),
           ),
-        _TypeRow(
+        SettingsRow(
           title: '줄 간격',
           subtitle: '줄 사이를 넓히거나 좁혀요',
           trailing: _Stepper(
@@ -186,47 +182,6 @@ class _TypeGroup extends StatelessWidget {
           ),
         ),
       ],
-    );
-  }
-}
-
-class _TypeRow extends StatelessWidget {
-  const _TypeRow({required this.title, this.subtitle, required this.trailing});
-
-  final String title;
-  final String? subtitle;
-  final Widget trailing;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return ConstrainedBox(
-      constraints: const BoxConstraints(minHeight: Look.settingRow),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: Look.cardPad, vertical: 6),
-        child: Row(
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(title, style: theme.textTheme.titleSmall),
-                  if (subtitle != null) ...[
-                    const SizedBox(height: Look.rowGap),
-                    Text(
-                      subtitle!,
-                      style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-            const SizedBox(width: 8),
-            trailing,
-          ],
-        ),
-      ),
     );
   }
 }

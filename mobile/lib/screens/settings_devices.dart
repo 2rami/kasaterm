@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import '../look.dart';
 import '../relay_account.dart';
 import '../server.dart';
-import '../twins_loading.dart';
 import 'approval_key.dart';
 import 'browser_device.dart';
 import 'controls.dart';
@@ -26,12 +25,12 @@ class DeviceSettingsScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final api = this.api;
-    final groups = <(String, List<Widget> Function(int))>[
-      ('기기', (tone) => _deviceRows(context, tone, api)),
-      if (api != null) ('이 폰', (tone) => [_approvalRow(context, tone, api)]),
-      ('브라우저', (tone) => _browserRows(context, tone)),
+    final groups = <(String, String?, List<Widget> Function(int))>[
+      ('기기', api == null ? null : '여기서 바꾼 이름은 모든 PC와 폰에 같이 보여요.', (tone) => _deviceRows(context, tone, api)),
+      if (api != null) ('이 폰', '캐릭터가 맥 키체인의 비밀을 쓸 때 Face ID로 허락해요.', (tone) => [_approvalRow(context, tone, api)]),
+      ('브라우저', '브라우저 기기는 캐릭터가 보여 주려 여는 페이지가 갈 곳이고, 개발 서버는 데스크톱의 localhost 페이지예요.', (tone) => _browserRows(context, tone)),
     ];
-    return TwinBackdrop(
+    return SettingsBackdrop(
       child: Scaffold(
         backgroundColor: Colors.transparent,
         appBar: AppBar(backgroundColor: Colors.transparent, title: const Text('연결 기기')),
@@ -43,7 +42,8 @@ class DeviceSettingsScreen extends StatelessWidget {
               title: api == null ? '주소로 연결' : '계정으로 연결',
               detail: api == null ? server.root.host : null,
             ),
-            for (final (i, (title, rows)) in groups.indexed) SettingsGroup(title: title, children: rows(i)),
+            for (final (i, (title, footer, rows)) in groups.indexed)
+              SettingsGroup(title: title, footer: footer, children: rows(i)),
           ],
         ),
       ),
@@ -60,7 +60,6 @@ class DeviceSettingsScreen extends StatelessWidget {
         tone: tone,
         icon: Glyphs.drive_file_rename_outline_rounded,
         title: '기기 이름',
-        subtitle: '여기서 바꾼 이름이 모든 PC·폰 화면에 같이',
         chevron: true,
         onTap: () => _push(context, DeviceNamesScreen(server: server, api: api)),
       ),
@@ -69,7 +68,6 @@ class DeviceSettingsScreen extends StatelessWidget {
       tone: tone,
       icon: Glyphs.desktop_windows_outlined,
       title: '기기별 PC 기능',
-      subtitle: 'PC 설정·대화 기록·화면 조작',
       chevron: true,
       onTap: () => chooseDesktopTools(context, server),
     ),
@@ -81,7 +79,6 @@ class DeviceSettingsScreen extends StatelessWidget {
     tone: tone,
     icon: Glyphs.fingerprint_rounded,
     title: '비밀 승인',
-    subtitle: '캐릭터가 맥 키체인 비밀을 쓸 때 Face ID 로 허락',
     chevron: true,
     onTap: () => _push(context, ApprovalKeyScreen(api: api, server: server)),
   );
@@ -92,7 +89,6 @@ class DeviceSettingsScreen extends StatelessWidget {
       tone: tone,
       icon: Glyphs.public_outlined,
       title: '브라우저 기기',
-      subtitle: '캐릭터가 보여 주려 여는 페이지가 갈 곳',
       chevron: true,
       onTap: () => showBrowserDeviceSheet(context, server: server),
     ),
@@ -101,7 +97,6 @@ class DeviceSettingsScreen extends StatelessWidget {
       tone: tone,
       icon: Glyphs.web_outlined,
       title: '개발 서버 열기',
-      subtitle: '데스크톱 localhost 페이지를 이 앱 안에서',
       chevron: true,
       onTap: () => openDevServer(context, server: server),
     ),

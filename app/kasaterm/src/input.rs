@@ -1539,6 +1539,8 @@ impl App {
                 .or_else(|| self.pane_claude_sid.get(id))
                 .is_some_and(|sid| claude_error_sids.contains(sid));
             let bg_active = resolved.as_ref().is_some_and(|r| r.bg_active) || bg_tab_busy.contains(id);
+            let behind = resolved.as_ref().and_then(|r| r.behind.clone()).or_else(|| bg_tab_busy.contains(id)
+                .then(|| crate::agent_state::Behind { name: "뒤 탭".into(), more: 0 }));
             let has_error = resolved.as_ref().is_some_and(|r| r.has_error) || official_error;
             let intent = resolved.as_ref().map(|r| r.intent.clone()).unwrap_or_default();
             let compact_pct = matches!(state, crate::agent_state::AgentState::Compacting)
@@ -1572,6 +1574,7 @@ impl App {
                     a.intent = intent.clone();
                     a.waiting_for = waiting_for.clone();
                     a.bg_active = bg_active;
+                    a.behind = behind.clone();
                     a.has_error = has_error;
                     a.compact_pct = compact_pct;
                     a.stalled = stalled.clone();
@@ -1583,6 +1586,7 @@ impl App {
                     intent,
                     waiting_for,
                     bg_active,
+                    behind,
                     has_error,
                     compact_pct,
                     stalled,

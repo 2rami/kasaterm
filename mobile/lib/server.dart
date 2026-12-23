@@ -138,6 +138,12 @@ class Pane {
   /// 도는 서브에이전트의 설명.
   final List<String> subagents;
 
+  /// 뒤에서 도는 일의 이름 — 백그라운드 셸·감시, 그다음 서브에이전트.
+  List<String> get behindNames => [
+    for (final s in [...background, ...subagents])
+      if (s.trim().isNotEmpty) s.trim().split('\n').first,
+  ];
+
   bool get hasRunningSubagents => !closed && subagents.isNotEmpty;
 
   /// 뒤에서 도는 일이 있나 — 데스크톱 `bg_active` 와 같은 재료(백그라운드 셸·Monitor·서브에이전트 목록은
