@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../apple_look.dart';
 import '../glyphs.dart';
 import '../look.dart';
+import '../twins_loading.dart';
 
 /// 아이패드 가로·세로 전체 화면은 Rex 처럼 왼쪽에 목록, 오른쪽에 연 칸이다. 폰과 좁은 분할 화면(Slide Over·
 /// Split View 의 작은 쪽)은 지금처럼 목록 위로 칸을 밀어 연다.
@@ -121,9 +122,10 @@ class _PadSplitState extends State<PadSplit> {
     final page = _page;
     final listShown = _listShown || page == null;
     final scheme = Theme.of(context).colorScheme;
+    const corners = BorderRadius.vertical(top: Radius.circular(Look.padDetailRadius));
     final duration = Look.still(context) ? Duration.zero : const Duration(milliseconds: 320);
-    return ColoredBox(
-      color: scheme.surface,
+    // 바탕과 머리 빛은 화면 전체에 한 장이다 — 목록이 제 폭에만 그리면 빛이 목록 끝에서 뚝 잘리고 두 판의 바탕색이 어긋났다.
+    return TwinBackdrop(
       child: Row(
         children: [
           AnimatedContainer(
@@ -137,7 +139,7 @@ class _PadSplitState extends State<PadSplit> {
                 maxWidth: Look.padListW,
                 child: MediaQuery(
                   data: media.copyWith(size: Size(Look.padListW, media.size.height)),
-                  child: widget.list,
+                  child: PlainBackdrop(clear: true, child: widget.list),
                 ),
               ),
             ),
@@ -147,8 +149,13 @@ class _PadSplitState extends State<PadSplit> {
               // 연 칸은 상태 막대 아래에서 화면 오른쪽·아래 끝까지 붙는다(Rex). 둘레를 6 씩 띄워 뜬 판으로 두었더니
               // 터미널이 액자 속 그림처럼 작아 보였다 — 둥근 건 위 두 모서리뿐이다.
               padding: EdgeInsets.only(top: media.padding.top),
-              child: ClipRRect(
-                borderRadius: const BorderRadius.vertical(top: Radius.circular(Look.padDetailRadius)),
+              child: Container(
+                clipBehavior: Clip.antiAlias,
+                decoration: BoxDecoration(color: Theme.of(context).scaffoldBackgroundColor, borderRadius: corners),
+                foregroundDecoration: BoxDecoration(
+                  border: Border.all(color: scheme.outline),
+                  borderRadius: corners,
+                ),
                 child: LayoutBuilder(
                   builder: (context, box) => MediaQuery(
                     // 칸 화면은 제 판 크기를 화면으로 안다 — 위 안전 영역은 판 바깥에서 이미 비켰다.
@@ -157,23 +164,28 @@ class _PadSplitState extends State<PadSplit> {
                       padding: media.padding.copyWith(left: 0, right: 0, top: 0),
                       viewPadding: media.viewPadding.copyWith(left: 0, right: 0, top: 0),
                     ),
-                    child: _DetailScope(
-                      listShown: listShown,
-                      toggle: () => setState(() => _listShown = !listShown),
-                      child: HeroControllerScope.none(
-                        child: Navigator(
-                          key: _detail,
-                          pages: [
-                            MaterialPage<void>(
-                              key: const ValueKey('pad-empty'),
-                              child: _Empty(onOpen: (r) => _show(r.key, r.page)),
-                            ),
-                            if (page != null)
-                              MaterialPage<void>(key: ValueKey(_openKey), child: Builder(builder: page)),
-                          ],
-                          onDidRemovePage: (removed) {
-                            if (removed.key == ValueKey(_openKey)) _closed();
-                          },
+                    child: PlainBackdrop(
+                      child: _DetailScope(
+                        listShown: listShown,
+                        toggle: () => setState(() => _listShown = !listShown),
+                        child: HeroControllerScope.none(
+                          child: Navigator(
+                            key: _detail,
+                            pages: [
+                              MaterialPage<void>(
+                                key: const ValueKey('pad-empty'),
+                                child: _Empty(onOpen: (r) => _show(r.key, r.page)),
+                              ),
+                              if (page != null)
+                                MaterialPage<void>(
+                                  key: ValueKey(_openKey),
+                                  child: Builder(builder: page),
+                                ),
+                            ],
+                            onDidRemovePage: (removed) {
+                              if (removed.key == ValueKey(_openKey)) _closed();
+                            },
+                          ),
                         ),
                       ),
                     ),
@@ -220,7 +232,7 @@ class _Empty extends StatelessWidget {
     final muted = scheme.onSurfaceVariant;
     final recent = PadSplit._recent;
     return Scaffold(
-      backgroundColor: Color.alphaBlend(scheme.surfaceContainerLow, scheme.surface),
+      backgroundColor: Colors.transparent,
       body: Center(
         child: recent.isEmpty
             ? Column(
