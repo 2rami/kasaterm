@@ -198,7 +198,13 @@ class HubModel extends ChangeNotifier {
   List<HubSection> get orderedSections =>
       _ordered(sections, view.deviceOrder, (section) => section.layoutKey);
 
-  List<HubSection> get visible => filterSections(orderedSections, view.machine);
+  /// 기기 탭에서 펴 둔 기기. 고른 기기가 명부에 없으면 맨 앞 기기다 — 고른 것은 기억해 두어 다시 붙으면 돌아온다.
+  HubSection? get shown {
+    final all = orderedSections;
+    return all.where((s) => (s.machine ?? '') == view.machine).firstOrNull ?? all.firstOrNull;
+  }
+
+  Future<void> show(HubSection s) => setView(view.copyWith(machine: s.machine ?? ''));
 
   List<HubRoom> orderedRooms(HubSection section) => _ordered(
     section.rooms,
@@ -228,19 +234,6 @@ class HubModel extends ChangeNotifier {
   Future<void> toggleRoomFold(HubSection section, HubRoom room) =>
       setView(view.toggleRoomFolded(section.layoutKey, room.layoutKey));
 
-  @visibleForTesting
-  static List<HubSection> filterSections(
-    List<HubSection> all,
-    String? machine,
-  ) {
-    if (machine == null) return all;
-    final picked = [
-      for (final s in all)
-        if ((s.machine ?? '') == machine) s,
-    ];
-    return picked.isEmpty ? all : picked;
-  }
-
   Future<void> setView(HubView next) async {
     if (_disposed) return;
     view = next;
@@ -264,9 +257,6 @@ class HubModel extends ChangeNotifier {
     }
     return setView(view.copyWith(hidden: keys));
   }
-
-  Future<void> toggleFold(HubSection s) =>
-      setView(view.toggleFolded(s.machine));
 
   String? error;
   DateTime? updatedAt;
@@ -704,7 +694,7 @@ class HubModel extends ChangeNotifier {
     }
   }
 
-  /// 그 기기의 디스크 경고 — 문턱 아래일 때만 기기 머리 밑에 선다. 곁들이라 못 받으면 직전 것을 둔다.
+  /// 그 기기의 디스크 경고 — 문턱 아래일 때만 기기 탭 밑에 선다. 곁들이라 못 받으면 직전 것을 둔다.
   DiskStatus? diskOf(String? route) {
     final d = _diskBy[route ?? _rootKey];
     return d != null && d.warn ? d : null;

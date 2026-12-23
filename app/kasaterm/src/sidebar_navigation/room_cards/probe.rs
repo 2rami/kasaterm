@@ -106,17 +106,12 @@ impl App {
                 check("cancel_keeps_height", self.sidebar_room_height(0, 10.0, false) == 230.0);
             }
             3 => {
-                // 다른 기기 방은 이 기기 방들 아래라 창이 낮으면 손잡이가 화면 밖이다 — 사람처럼 굴려 보이게 한 뒤 끈다.
-                for _ in 0..60 {
-                    if self.info.navigation.room_cards.grips.iter().any(|g| g.id == remote0) { break; }
-                    move_to(self, (self.tab_strip_w() / 2.0, self.sidebar_content_top() + 100.0));
-                    self.handle_wheel(MouseScrollDelta::LineDelta(0.0, -1.0));
-                    self.chrome_dirty = true;
-                    self.render_frame();
-                }
+                self.open_sidebar_device(PEER);
+                self.render_frame();
                 check("remote_grip", resize(self, &remote0, 180.0, Finish::Commit));
                 check("remote_height_changed", self.info.navigation.room_cards.height(&remote0, 10.0, false) == 180.0);
-                self.sidebar_scroll_px = 0.0;
+                self.open_sidebar_device("");
+                self.render_frame();
             }
             4 => {
                 check("local_hide_menu", local_menu(self, 1, SidebarMenuAction::HideRoom));
@@ -125,9 +120,7 @@ impl App {
                 check("local_processes_alive", processes(self) == step.2 && self.windows.len() == 2);
             }
             5 => {
-                move_to(self, (self.tab_strip_w() / 2.0, self.sidebar_content_top() + 100.0));
-                self.handle_wheel(MouseScrollDelta::LineDelta(0.0, -1000.0));
-                self.chrome_dirty = true;
+                self.open_sidebar_device(PEER);
                 self.render_frame();
                 let head = self.info.navigation.hits.iter().find_map(|(a, r)|
                     matches!(a, Action::Open { label, window: Some(1), focus: None, .. } if label == PEER).then_some(*r));
@@ -143,8 +136,7 @@ impl App {
                 check("remote_rooms_preserved", self.info.machines_col.machines[0].remote.len() == 2);
             }
             6 => {
-                self.sidebar_scroll_px = 0.0;
-                self.chrome_dirty = true;
+                self.open_sidebar_device("");
                 self.render_frame();
                 let head = self.info.navigation.hits.iter().find_map(|(a, r)| matches!(a, Action::HiddenRooms(label) if label.is_empty()).then_some(*r));
                 check("hidden_rooms_entry", head.is_some());

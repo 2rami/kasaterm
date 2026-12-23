@@ -7332,7 +7332,6 @@ impl ApplicationHandler<UserEvent> for App {
         self.run_pending_migrations();
         #[cfg(target_os = "macos")]
         self.tick_lid_away();
-        self.tick_sidebar_device_drag();
         self.note_claude_panes();
         self.apply_autowait();
         self.apply_autounread();
@@ -7699,7 +7698,6 @@ impl ApplicationHandler<UserEvent> for App {
                 .chain(self.migration_tick_deadline())
                 .chain(self.transfer_launch_tick())
                 .chain(lid_away_deadline())
-                .chain(self.sidebar_device_drag_deadline())
                 .chain(interaction_probe_deadline())
                 .chain(self.restore_applying.as_ref().map(|(_, at)| *at))
                 .chain(self.restore_progress.as_ref().map(|_| std::time::Instant::now() + std::time::Duration::from_millis(100)))

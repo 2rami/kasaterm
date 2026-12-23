@@ -120,18 +120,33 @@ class MachineLooks {
     final mine = this.local;
     if (local && mine != null) return mine;
     final key = normalizeDevice(label);
-    return colors[key] ?? _hashed(key);
+    return colors[key] ?? _spread(key);
   }
 
   IconData icon(String label) =>
       _iconOf[icons[label.trim().toLowerCase()] ?? _automatic(label)]!;
 
-  Color _hashed(String key) {
+  /// 데스크톱이 색을 안 준 기기 — 이름의 해시에서 시작해 남이 안 쓰는 색으로 비킨다. 두 기기가 같은 색이면 기기 탭이 안 갈린다.
+  Color _spread(String key) {
+    final taken = {...colors.values, ?local};
+    for (final label in {...ids.keys, key}.where((k) => !colors.containsKey(k)).toList()..sort()) {
+      final start = _hash(label) % presets.length;
+      final free = [
+        for (var i = 0; i < presets.length; i++) presets[(start + i) % presets.length],
+      ].where((c) => !taken.contains(c)).firstOrNull;
+      final color = free ?? presets[start];
+      if (label == key) return color;
+      taken.add(color);
+    }
+    return presets[_hash(key) % presets.length];
+  }
+
+  static int _hash(String key) {
     var h = 2166136261;
     for (final b in utf8.encode(key)) {
       h = ((h ^ b) * 16777619) & 0xffffffff;
     }
-    return presets[h % presets.length];
+    return h;
   }
 
   static final _iconOf = <String, IconData>{

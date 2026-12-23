@@ -25,12 +25,27 @@ PaneSignal? paneSignalOf(Pane p, {bool unseen = false, bool behindTab = false}) 
   return null;
 }
 
+/// 사람을 부르는 상태 가운데 가장 급한 것 — 기기 탭의 표식. 압축·백그라운드는 부르지 않는다.
+PaneSignal? mostUrgent(Iterable<PaneSignal?> signals) {
+  const order = [PaneSignal.yours, PaneSignal.trouble, PaneSignal.done];
+  return order.where(signals.toSet().contains).firstOrNull;
+}
+
 extension PaneSignalLook on PaneSignal {
   Color tone(ColorScheme scheme) => switch (this) {
     PaneSignal.yours => StatusStyle.attention,
     PaneSignal.trouble => scheme.error,
     PaneSignal.done || PaneSignal.behind => scheme.primary,
     PaneSignal.compacting => Color.lerp(scheme.primary, scheme.onSurface, 0.45)!,
+  };
+
+  /// 상태를 말하는 명사.
+  String get word => switch (this) {
+    PaneSignal.yours => '확인',
+    PaneSignal.trouble => '오류',
+    PaneSignal.done => '완료',
+    PaneSignal.compacting => '압축',
+    PaneSignal.behind => '백그라운드',
   };
 
   /// 안쪽 판이 숨쉬는 주기. 내 차례가 끝남보다 두 배 빠르다.
@@ -266,9 +281,7 @@ class CellMark extends StatelessWidget {
 
   /// 쉬는 맨 셸은 말할 것이 없다.
   static CellMark? of(Pane p, PaneSignal? signal) => switch (signal) {
-    PaneSignal.yours => CellMark._('확인', signal: signal, strong: true),
-    PaneSignal.trouble => CellMark._('오류', signal: signal, strong: true),
-    PaneSignal.done => CellMark._('완료', signal: signal, strong: true),
+    PaneSignal.yours || PaneSignal.trouble || PaneSignal.done => CellMark._(signal!.word, signal: signal, strong: true),
     PaneSignal.compacting => CellMark._(p.compactPct == null ? '압축' : '${p.compactPct}%',
         motion: MarkMotion.squeeze, tone: PaneSignal.compacting.tone, strong: true),
     PaneSignal.behind => _behind(p),

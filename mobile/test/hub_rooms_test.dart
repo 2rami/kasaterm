@@ -143,36 +143,9 @@ void main() {
 }
 
 void filterTests() {
-  HubSection sec(String? machine) =>
-      HubSection(machine: machine, online: true, rooms: const []);
-  final all = [sec(null), sec('맥미니'), sec('랙')];
-
-  test('기기 고르기 — 전체·주소 기계·다른 기계', () {
-    expect(HubModel.filterSections(all, null), all);
-    expect(HubModel.filterSections(all, '').single.machine, isNull);
-    expect(HubModel.filterSections(all, '맥미니').single.machine, '맥미니');
-  });
-
-  test('고른 기기가 사라졌으면 전부를 보인다', () {
-    expect(HubModel.filterSections(all, '없는기계'), all);
-  });
-
   test('보기 설정 복사', () {
     const v = HubView(machine: '맥미니', shape: HubShape.map);
-    expect(v.copyWith(clearMachine: true).machine, isNull);
     expect(v.copyWith(shape: HubShape.list).machine, '맥미니');
     expect(v.copyWith(machine: '').machine, '');
-  });
-
-  test('기계 접기 — 머리글마다 따로, 주소 기계는 빈 이름, 저장 왕복', () {
-    const v = HubView();
-    final one = v.toggleFolded('맥미니');
-    expect(one.isFolded('맥미니'), isTrue);
-    expect(one.isFolded(null), isFalse);
-    final two = one.toggleFolded(null);
-    expect(two.isFolded(null), isTrue);
-    expect(two.toggleFolded('맥미니').isFolded('맥미니'), isFalse);
-    expect(decodeFolded(encodeFolded(two.folded)), two.folded);
-    expect(decodeFolded(null), isEmpty);
   });
 }

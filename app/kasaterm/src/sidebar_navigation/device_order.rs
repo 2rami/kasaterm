@@ -9,13 +9,6 @@ pub(super) enum Side {
     After,
 }
 
-#[derive(Clone, Debug, PartialEq)]
-pub(super) struct Section {
-    pub(super) key: String,
-    pub(super) top: f32,
-    pub(super) height: f32,
-}
-
 impl Order {
     pub(super) fn new(keys: impl IntoIterator<Item = String>) -> Self {
         let mut order = Self::default();
@@ -42,35 +35,13 @@ impl Order {
     }
 }
 
-pub(super) fn layout(order: &Order, sizes: &[(String, f32)]) -> Vec<Section> {
-    let live: Vec<_> = sizes.iter().map(|(key, _)| key.clone()).collect();
-    let mut top = 0.0;
-    order.visible(&live).into_iter().map(|key| {
-        let height = sizes.iter().find(|(id, _)| *id == key).map_or(0.0, |(_, h)| h.max(0.0));
-        let section = Section { key, top, height };
-        top += height;
-        section
-    }).collect()
-}
-
-pub(super) fn insertion(sections: &[Section], source: &str, y: f32) -> Option<(String, Side, f32)> {
-    let mut last = None;
-    for section in sections.iter().filter(|section| section.key != source) {
-        if y < section.top + section.height / 2.0 {
-            return Some((section.key.clone(), Side::Before, section.top));
-        }
-        last = Some((section.key.clone(), Side::After, section.top + section.height));
-    }
-    last
-}
-
-pub(super) fn scroll_speed(cursor: (f32, f32), viewport: (f32, f32, f32, f32)) -> f32 {
-    let (x, y, w, h) = viewport;
-    if h <= 0.0 || cursor.0 < x || cursor.0 >= x + w || cursor.1 < y || cursor.1 >= y + h { return 0.0; }
-    let edge = 24.0_f32.min(h / 2.0);
-    if cursor.1 < y + edge { -360.0 * (1.0 - (cursor.1 - y) / edge) }
-    else if cursor.1 > y + h - edge { 360.0 * (1.0 - (y + h - cursor.1) / edge) }
-    else { 0.0 }
+/// 끄는 탭이 끼어들 자리 — 커서와 가장 가까운 탭의 앞이나 뒤. 탭 줄에서 한 탭 높이 넘게 벗어나면 놓지 않은 것이다.
+pub(super) fn insertion(tabs: &[(String, (f32, f32, f32, f32))], source: &str, (x, y): (f32, f32)) -> Option<(String, Side, (f32, f32, f32, f32))> {
+    let away = |r: &(f32, f32, f32, f32)| ((r.0 - x).max(x - r.0 - r.2).max(0.0), (r.1 - y).max(y - r.1 - r.3).max(0.0));
+    let (key, r) = tabs.iter().filter(|(key, _)| key != source)
+        .min_by(|(_, a), (_, b)| { let (a, b) = (away(a), away(b)); (a.1, a.0).partial_cmp(&(b.1, b.0)).unwrap() })?;
+    if away(r).1 > r.3 || away(r).0 > r.2 { return None; }
+    Some((key.clone(), if x < r.0 + r.2 * 0.5 { Side::Before } else { Side::After }, *r))
 }
 
 #[cfg(test)]
@@ -106,22 +77,11 @@ mod tests {
     }
 
     #[test]
-    fn insertion_uses_whole_device_bounds_and_handles_both_ends() {
-        let sections = layout(&Order::default(), &[("".into(), 200.0), ("mini".into(), 36.0), ("pc".into(), 400.0)]);
-        assert_eq!(insertion(&sections, "pc", -10.0), Some(("".into(), Side::Before, 0.0)));
-        assert_eq!(insertion(&sections, "", 500.0), Some(("pc".into(), Side::After, 636.0)));
-        let moved = layout(&Order::new(keys(&["pc", "", "mini"])), &[("".into(), 200.0), ("mini".into(), 36.0), ("pc".into(), 400.0)]);
-        assert_eq!(moved[1].top, 400.0);
-        assert_eq!(moved[2].top + moved[2].height, 636.0);
-    }
-
-    #[test]
-    fn edge_scroll_stays_inside_the_sidebar() {
-        let view = (0.0, 100.0, 240.0, 400.0);
-        assert!(scroll_speed((120.0, 101.0), view) < 0.0);
-        assert!(scroll_speed((120.0, 499.0), view) > 0.0);
-        assert_eq!(scroll_speed((120.0, 300.0), view), 0.0);
-        assert_eq!(scroll_speed((250.0, 499.0), view), 0.0);
-        assert_eq!(scroll_speed((120.0, 501.0), view), 0.0);
+    fn a_dragged_tab_lands_before_or_after_the_nearest_tab() {
+        let tabs: Vec<_> = ["", "mini", "pc"].iter().enumerate().map(|(i, k)| (k.to_string(), (i as f32 * 60.0, 10.0, 60.0, 40.0))).collect();
+        assert_eq!(insertion(&tabs, "pc", (5.0, 20.0)).map(|(k, s, _)| (k, s)), Some(("".into(), Side::Before)));
+        assert_eq!(insertion(&tabs, "", (170.0, 20.0)).map(|(k, s, _)| (k, s)), Some(("pc".into(), Side::After)));
+        assert_eq!(insertion(&tabs, "mini", (70.0, 20.0)).map(|(k, s, _)| (k, s)), Some(("".into(), Side::After)), "제 자리 위에서는 이웃 옆");
+        assert!(insertion(&tabs, "pc", (5.0, 200.0)).is_none(), "탭 줄에서 멀면 놓지 않은 것이다");
     }
 }

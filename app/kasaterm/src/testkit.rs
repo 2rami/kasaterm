@@ -3613,7 +3613,7 @@ impl App {
             {
                 // 이동·누름·뗌을 winit 이벤트로 바로 준다. `mouseEventWithType:` 으로 만든 오른쪽 누름은 buttonNumber 가
                 // 0 이라 winit 이 왼쪽 클릭으로 읽고, AppKit 이동은 다음 틱에 와서 누름이 옛 커서 자리에 떨어진다 —
-                // 메뉴 대신 그 자리를 눌러 기기 머리가 접혔다(2026-12-16).
+                // 메뉴 대신 그 자리를 눌러 기기 탭가 접혔다(2026-12-16).
                 self.native_mouse(&[(5, x, y)], 0);
                 if let Some(id) = self.window.as_ref().map(|w| w.id()) {
                     let scale = self.effective_scale() as f64;
@@ -3954,7 +3954,7 @@ impl App {
     /// pane 격자(활성 pane 먼저)에서 `text` 가 처음 나오는 칸의 px. 넓은 글자 뒤 칸은 글자가 아니라 건너뛴다.
     /// 대화로 보는 칸은 원본 격자가 아니라 그 보기가 그린 격자에서 찾는다.
     /// 글 대신 이름으로 고르는 자리 — `@x,y`(논리 좌표), `handle:%N`(칸 ⋮ 손잡이), `room:<번호>`(이 기기 방 카드),
-    /// `device:<라벨>`(사이드바 기기 머리), `move:move|cancel`(기기 간 이사 확인 카드 단추), `tab:%N`·`before:%N`(탭 알약 가운데·앞쪽),
+    /// `device:<라벨>`(사이드바 기기 탭), `move:move|cancel`(기기 간 이사 확인 카드 단추), `tab:%N`·`before:%N`(탭 알약 가운데·앞쪽),
     /// `header:%N`(탭 옆 빈 머리), `edge:%N:<left|right|up|down|center>`(칸 본문의 그 방향 자리), `middle`(방 본문 한가운데).
     fn autoclick_spot(&self, spot: &str) -> Option<(f32, f32)> {
         let center = |r: &(f32, f32, f32, f32)| (r.0 + r.2 / 2.0, r.1 + r.3 / 2.0);

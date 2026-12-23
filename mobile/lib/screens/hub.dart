@@ -40,7 +40,7 @@ import 'terminal.dart';
 import 'desktop_tools.dart';
 import 'desktop_controls.dart';
 import 'hub_bar.dart';
-import 'hub_device_drag.dart';
+import 'hub_devices.dart';
 import 'hub_drag.dart';
 import 'hub_order.dart';
 import '../glyphs.dart';
@@ -128,7 +128,7 @@ class _HubScreenState extends State<HubScreen> with HubInteractions implements P
 
   void _warmConversations() {
     ConversationCache.of(widget.server).warm([
-      for (final section in _model.visible.where((s) => s.online))
+      for (final section in _model.orderedSections.where((s) => s.online))
         for (final room in section.rooms) ...room.panes,
     ]);
   }
@@ -305,10 +305,7 @@ class _HubScreenState extends State<HubScreen> with HubInteractions implements P
     final glide = Look.still(context) ? Duration.zero : const Duration(milliseconds: 320);
     _toHub();
     _setActivity(false);
-    if (!_model.visible.any((v) => v.layoutKey == s.layoutKey)) {
-      await _model.setView(_model.view.copyWith(clearMachine: true));
-    }
-    if (_model.view.isFolded(s.machine)) await _model.toggleFold(s);
+    await _model.show(s);
     final rooms = _model.orderedRooms(s);
     if (index < rooms.length && _model.view.isRoomFolded(s.layoutKey, rooms[index].layoutKey)) {
       await _model.toggleRoomFold(s, rooms[index]);
@@ -420,12 +417,10 @@ class _HubScreenState extends State<HubScreen> with HubInteractions implements P
       items.add(act('보기 · $label', icon, () => setView(view.copyWith(shape: shape)),
           keywords: '모양', checked: view.shape == shape));
     }
-    items.add(act('기기 보기 · 전체', Glyphs.devices_outlined, () => setView(view.copyWith(clearMachine: true)),
-        keywords: '기기 따라가기', checked: view.machine == null));
     for (final s in _model.orderedSections) {
       final label = s.machine ?? '';
       items.add(act('기기 보기 · ${_deviceName(s)}', Glyphs.devices_outlined, () => setView(view.copyWith(machine: label)),
-          keywords: '기기 따라가기', checked: view.machine == label));
+          keywords: '기기 따라가기', checked: _model.shown == s));
     }
     if (_model.sections.length > 1 || _model.sections.any((s) => s.rooms.length > 1)) {
       items.add(act('목록 순서', Glyphs.swap_vert, () => HubOrderSheet.show(context, _model), keywords: '정렬 차례 기기 방'));
@@ -550,7 +545,7 @@ class _HubScreenState extends State<HubScreen> with HubInteractions implements P
                         tab: _tab,
                         onTab: (to) => to == HubTab.settings ? _openSettings() : _setTab(to),
                         onAccount: widget.offline ? _openAccount : null,
-                        waiting: !widget.offline && anyoneWaiting(_model.visible, _model.view.hidden),
+                        waiting: !widget.offline && anyoneWaiting(_model.sections, _model.view.hidden),
                       ),
                     ),
                   ),
@@ -607,7 +602,7 @@ class _HubScreenState extends State<HubScreen> with HubInteractions implements P
   List<ActivityGroup> _groups() => widget.offline
       ? const []
       : activityGroups(
-          _model.visible,
+          _model.orderedSections,
           notes: _model.notes,
           hidden: _model.view.hidden,
           now: DateTime.now(),
@@ -616,13 +611,13 @@ class _HubScreenState extends State<HubScreen> with HubInteractions implements P
 
   /// 방·활동 화면 — 머리줄(기기 이름 · 찾기 · 쪽지)과 목록.
   Widget _roomsPage(BuildContext context, ThemeData theme) {
-    final visible = _model.visible;
-    final one = visible.length == 1 && visible.single.online ? visible.single : null;
+    final shown = _model.shown;
+    final one = shown != null && shown.online ? shown : null;
     return Scaffold(
       backgroundColor: Colors.transparent,
       appBar: tabAppBar(
         context,
-        title: HubTitle(
+        title: _activity ? const Text('활동') : HubTitle(
           model: _model,
           onShape: (shape) {
             _setTab(HubTab.rooms);
@@ -670,13 +665,7 @@ class _HubScreenState extends State<HubScreen> with HubInteractions implements P
         fit: StackFit.expand,
         children: [
           WeatherScene(
-            child: Listener(
-              onPointerDown: _devicePointerEvent,
-              onPointerMove: _devicePointerEvent,
-              onPointerUp: _devicePointerEvent,
-              onPointerCancel: _devicePointerEvent,
-              child: _body(theme),
-            ),
+            child: _body(theme),
           ),
           // 지난번 목록을 먼저 그렸다 — 새 목록이 닿을 때까지 위에 얇게 「확인 중」.
           if (_model.showingCached) const Positioned(top: 0, left: 0, right: 0, child: TwinBar()),
@@ -699,18 +688,19 @@ class _HubScreenState extends State<HubScreen> with HubInteractions implements P
   }
 
   Widget _body(ThemeData theme) {
-    final sections = _model.visible;
+    final sections = _model.orderedSections;
+    final shown = _model.shown;
     final shape = _model.view.shape;
     final groups = _groups();
-    final alone = sections.length == 1 ? sections.single : null;
     final children = <Widget>[
       if (sections.isNotEmpty)
         HubTally(
           groups: groups,
           onTap: (state) => unawaited(_goToGroup(state)),
-          offline: alone == null || alone.online ? null : _seenLabel(alone),
-          add: alone != null && alone.online ? _addRoom(alone) : null,
+          offline: shown == null || shown.online || _activity ? null : _seenLabel(shown),
+          add: shown != null && shown.online && !_activity ? _addRoom(shown) : null,
         ),
+      if (!_activity && shown != null) ..._deviceTabs(shown),
     ];
     if (_model.view.hidden.isNotEmpty && !_activity) {
       children.add(TextButton.icon(
@@ -743,9 +733,7 @@ class _HubScreenState extends State<HubScreen> with HubInteractions implements P
         onBack: () => _setActivity(false),
       ));
     } else {
-      for (final s in sections) {
-        children.add(_deviceBlock(s, sections, _sectionParts(s, theme, shape)));
-      }
+      if (shown != null) children.addAll(_sectionParts(shown, theme, shape));
     }
     // 당기면 쌍둥이가 내려온다 — 머티리얼 빙글이 대신(design.md 「쌍둥이 결」).
     return CustomScrollView(
@@ -766,6 +754,46 @@ class _HubScreenState extends State<HubScreen> with HubInteractions implements P
       ],
     );
   }
+  /// 기기 탭 — 기기가 둘 이상일 때만.
+  List<Widget> _deviceTabs(HubSection shown) {
+    final devices = hubDevices(_model);
+    if (devices.length < 2) return const [];
+    final by = {for (final s in _model.orderedSections) s.machine ?? '': s};
+    final unseen = unseenDone(_model.sections, _model.notes);
+    PaneSignal? call(HubSection s) => !s.online || widget.offline
+        ? null
+        : mostUrgent([
+            for (final p in [...s.rooms.expand((r) => r.panes), ...s.webShells])
+              if (!_model.view.hidden.contains(p.viewKey)) paneSignalOf(p, unseen: unseen.contains(p.viewKey)),
+          ]);
+    return [
+      HubDeviceTabs(
+        key: const Key('hub-devices'),
+        // 합쳐진 사본을 펴 두었으면 남은 하나가 선 것으로 보인다.
+        shown: devices.any((d) => d.key == (shown.machine ?? '')) ? shown.machine ?? '' : devices.first.key,
+        devices: [
+          for (final d in devices)
+            if (by[d.key] case final s?)
+              (
+                key: d.key,
+                name: d.label,
+                icon: machineIcon(s.machine ?? _model.rootName ?? ''),
+                color: machineColor(s.machine ?? _model.rootName ?? '', local: s.machine == null),
+                online: s.online && !widget.offline,
+                call: call(s),
+              ),
+        ],
+        onPick: (key) {
+          if (by[key] case final s? when s != _model.shown) {
+            if (_hubScroll.hasClients) _hubScroll.jumpTo(0);
+            unawaited(_model.show(s));
+          }
+        },
+        onOrder: (keys) => unawaited(_model.orderDevices([for (final k in keys) by[k]!.layoutKey])),
+      ),
+    ];
+  }
+
   /// 「끊김 · 15:32」. 앱을 켜고 아직 데스크톱을 확인하는 중이면 끊겼다고 단정하지 않는다.
   String _seenLabel(HubSection s) {
     final checking = widget.offline && widget.connection?.phase == ConnectionPhase.checking;
@@ -785,37 +813,12 @@ class _HubScreenState extends State<HubScreen> with HubInteractions implements P
     );
   }
 
-  /// 기기 하나 — 머리글·디스크 경고·방 묶음. 접혔으면 머리글까지만.
+  /// 펴 둔 기기의 디스크 경고와 방 묶음.
   List<Widget> _sectionParts(HubSection s, ThemeData theme, HubShape shape) {
     final parts = <Widget>[];
-    final title = s.machine ?? _model.rootName ?? '이 기계';
-    final tint = machineColor(title, local: s.machine == null);
-    final icon = machineIcon(title);
-    // 한 기기만 보면 그 이름이 맨 위에 서 있다 — 머리를 또 두지 않고, 접을 손잡이가 없으니 접힌 채로 두지도 않는다.
-    final alone = _model.visible.length == 1;
-    final folded = !alone && _model.view.isFolded(s.machine);
-    final name = _deviceName(s);
     final making = newRoomBusy.value.contains(s.route ?? '');
-    if (!alone) {
-      _SectionHeader header({bool bare = false}) => _SectionHeader(
-        title: name,
-        icon: icon,
-        color: tint,
-        online: s.online,
-        status: s.online ? null : _seenLabel(s),
-        folded: folded,
-        bare: bare,
-        onTap: bare ? null : () => _model.toggleFold(s),
-        add: s.online && !bare ? _addRoom(s) : null,
-        onScreen: s.online && !bare
-            ? () => openDesktopTools(context, server: widget.server, machine: s.route, title: name)
-            : null,
-      );
-      parts.add(_dragDevice(s, header(), header(bare: true)));
-    }
     final disk = s.online ? _model.diskOf(s.machine == null ? null : s.route) : null;
     if (disk != null) parts.add(_DiskWarning(disk: disk));
-    if (folded) return parts;
     if (s.online && s.rooms.isEmpty) {
       parts.add(
         TwinsNotice(
@@ -838,8 +841,6 @@ class _HubScreenState extends State<HubScreen> with HubInteractions implements P
       final inside = <Widget>[
         _RoomHeader(
           title: room.title,
-          icon: icon,
-          color: tint,
           folded: roomFolded,
           onFold: () => _model.toggleRoomFold(s, sourceRoom),
           onMenu: s.online ? () => _roomSheet(s, sourceRoom) : () => explainOffline(context, '방을 고칠'),
@@ -902,8 +903,6 @@ class _HubScreenState extends State<HubScreen> with HubInteractions implements P
             children: [
               _RoomHeader(
                 title: '창 밖 셸 · 데스크톱 창에 없는 셸',
-                icon: icon,
-                color: tint,
               ),
               for (final (i, p) in webShells.indexed)
                 Appear(
@@ -928,10 +927,7 @@ class _HubScreenState extends State<HubScreen> with HubInteractions implements P
   }
 }
 
-/// 기기 머리글 — 기기색 물 동그라미 안 아이콘 · 이름(16/600) · 「기준 기기 · N명」 두 줄과 그 아래 기기색 2px 알약 선.
-/// 데스크톱 사이드바 기기 머리(기기색 아이콘 + 굵은 이름 + 사정 한 줄)와 같은 모양이고, 선이 기기 경계다 — 흐린 묶음
-/// 제목 한 줄로는 어디서 다른 기기 학생이 시작하는지 안 보였다(2026-10-01 지적). 기준 기기 칸도 같은 머리를 단다.
-/// 기기 머리 밑 디스크 경고 — 문턱 아래(주의색)·곧 멈출 만큼(위험색). 캐시·앱 데이터는 지우지 않고 큰 곳만 알린다.
+/// 기기 탭 밑 디스크 경고 — 문턱 아래(주의색)·곧 멈출 만큼(위험색). 캐시·앱 데이터는 지우지 않고 큰 곳만 알린다.
 class _DiskWarning extends StatelessWidget {
   const _DiskWarning({required this.disk});
 
@@ -991,89 +987,6 @@ class _DiskWarning extends StatelessWidget {
   }
 }
 
-/// 기기 머리 — 여러 기기를 함께 볼 때만 선다. 기기색 아이콘 · 이름 · (끊겼으면) 마지막으로 본 때 · 새 방 · PC 기능.
-class _SectionHeader extends StatelessWidget {
-  const _SectionHeader({
-    required this.title,
-    required this.icon,
-    required this.color,
-    this.online = true,
-    this.status,
-    this.folded = false,
-    this.onTap,
-    this.add,
-    this.onScreen,
-    this.bare = false,
-  });
-
-  /// 끌 때 손가락을 따라오는 고스트 — 바깥 여백·누름 없이 머리 모양만.
-  final bool bare;
-
-  final String title;
-  final IconData icon;
-
-  /// 그 기기의 색 — 데스크톱 설정 「기기 색」 그대로.
-  final Color color;
-  final bool online;
-  final String? status;
-  final bool folded;
-
-  /// 머리글 자체를 누르면 접고 편다. 「새 방」 단추는 자기 탭을 먼저 먹는다.
-  final VoidCallback? onTap;
-
-  /// 「새 방」 — 안 닿는 기계엔 안 단다.
-  final Widget? add;
-
-  /// PC 기능 — 안 닿는 기계엔 안 단다.
-  final VoidCallback? onScreen;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
-    final dim = scheme.onSurfaceVariant;
-    final face = ConstrainedBox(
-      constraints: const BoxConstraints(minHeight: Look.settingRow - 8),
-      child: Row(
-        children: [
-          Icon(icon, size: Look.iconSize, color: machineInk(online ? color : scheme.outline, scheme.surface)),
-          const SizedBox(width: 9),
-          Expanded(
-            child: Row(
-              children: [
-                Flexible(
-                  child: Text(title, style: theme.textTheme.titleMedium, maxLines: 1, overflow: TextOverflow.ellipsis),
-                ),
-                const SizedBox(width: 5),
-                _FoldMark(folded: folded),
-                if (status case final status?) ...[
-                  const SizedBox(width: 6),
-                  Flexible(
-                    child: Text(
-                      status,
-                      style: theme.textTheme.bodySmall?.copyWith(color: status.startsWith('끊김') ? scheme.error : dim),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                ],
-              ],
-            ),
-          ),
-          ?add,
-          if (onScreen != null)
-            IconButton(tooltip: 'PC 기능', onPressed: onScreen, icon: Icon(Glyphs.more_horiz, color: dim)),
-        ],
-      ),
-    );
-    if (bare) return face;
-    return Padding(
-      padding: EdgeInsets.only(top: 6, bottom: folded ? 0 : 4),
-      child: InkWell(onTap: onTap, borderRadius: Look.corners, child: face),
-    );
-  }
-}
-
 /// 접고 펴는 머리의 작은 화살 — 이름 바로 뒤에 선다.
 class _FoldMark extends StatelessWidget {
   const _FoldMark({required this.folded});
@@ -1106,22 +1019,16 @@ class _RoomBox extends StatelessWidget {
   );
 }
 
-/// 방 제목 줄 44 — 기기색 아이콘 · 방 이름 15/600 · 경로 13 흐림. 서버는 「이름 · 경로」 한 줄로 준다.
-/// 아이콘은 머리글이 화면 위로 지나간 뒤에도 어느 기기 방인지 말한다.
+/// 방 제목 줄 44 — 방 이름 15/600 · 경로 13 흐림. 서버는 「이름 · 경로」 한 줄로 준다. 어느 기기인지는 기기 탭이 말한다.
 class _RoomHeader extends StatelessWidget {
   const _RoomHeader({
     required this.title,
-    required this.icon,
-    required this.color,
     this.onMenu,
     this.onFold,
     this.folded = false,
   });
 
   final String title;
-  final IconData icon;
-  final Color color;
-
   /// 방 메뉴(pane 추가·이름·닫기). 안 닿는 기계엔 안 단다.
   final VoidCallback? onMenu;
   final VoidCallback? onFold;
@@ -1146,8 +1053,6 @@ class _RoomHeader extends StatelessWidget {
                   padding: const EdgeInsets.only(left: Look.cardPad),
                   child: Row(
                     children: [
-                      Icon(icon, size: Look.iconSize, color: machineInk(color, TwinTone.of(context).card)),
-                      const SizedBox(width: 8),
                       Flexible(child: Text(name, style: theme.textTheme.titleSmall, maxLines: 1, overflow: TextOverflow.ellipsis)),
                       const SizedBox(width: 5),
                       if (onFold != null) _FoldMark(folded: folded),

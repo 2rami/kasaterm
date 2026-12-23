@@ -1839,7 +1839,7 @@ struct WinTabDrag {
     active: bool,
     /// Insertion slot (0..=windows.len()) the tab would drop into.
     target: usize,
-    /// 다른 기기 머리 위 — 놓으면 순서 바꾸기 대신 방째 그 기기로 이사한다.
+    /// 다른 기기 탭 위 — 놓으면 순서 바꾸기 대신 방째 그 기기로 이사한다.
     machine: Option<String>,
 }
 

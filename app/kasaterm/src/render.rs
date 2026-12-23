@@ -1642,6 +1642,9 @@ impl App {
         self.info.navigation.room_numbers = self.remote_room_navigation().into_iter().enumerate()
             .map(|(n, (label, window, room))| (label, window, room, local_count + n)).collect();
         self.info.navigation.list_rooms.default_list = self.sidebar_list_body;
+        self.info.navigation.local_call = self.local_device_call();
+        self.follow_sidebar_device();
+        self.spring_sidebar_device();
         let sidebar_frame = self.sidebar_frame();
         self.info.navigation.local_content_h = self.sidebar_local_content_h();
         self.refresh_activity();
@@ -1697,22 +1700,12 @@ impl App {
         let sidebar_shown = self.tabs_on_top || self.tab_strip_w() > 0.0;
         // 시저는 픽셀만 자른다. 잘려 안 보이는 부분이 눌리지 않도록 여기서 세로로
         // 교집합을 낸다 — 가로 탭 모드는 띠가 따로라 그대로 둔다.
-        // 접는 중인 것은 그림만 가라앉고 누를 수 없다 — 사라지는 방을 눌러 그 방이 열리면 안 된다.
-        // 펴는 중이면 묶음 경계 안에 들어온 만큼만 눌린다.
-        let local_gone = self.sidebar_local_device_collapsed();
-        let local_fold = crate::sidebar_navigation::local_fold(&self.info.navigation, tab_strip_w).map(|(r, _)| r);
         let clip_y = |r: (f32, f32, f32, f32)| -> Option<(f32, f32, f32, f32)> {
             if self.tabs_on_top {
                 return Some(r);
             }
-            if local_gone {
-                return None;
-            }
-            let (top, bottom) = local_fold.map_or((sb_view.0, sb_view.0 + sb_view.1), |f| {
-                (sb_view.0.max(f.1), (sb_view.0 + sb_view.1).min(f.1 + f.3))
-            });
-            let y0 = r.1.max(top);
-            let y1 = (r.1 + r.3).min(bottom);
+            let y0 = r.1.max(sb_view.0);
+            let y1 = (r.1 + r.3).min(sb_view.0 + sb_view.1);
             (y1 > y0).then_some((r.0, y0, r.2, y1 - y0))
         };
         self.window_tab_rects = if sidebar_shown {
@@ -3326,10 +3319,6 @@ impl App {
             // headers / rings layer on top at the seam.
             if tab_strip_w > 0.0 {
                 if sb_sliding { g.push_clip(sb_paint_x, 0.0, sb_paint_w, sb_win_h); }
-                // 이 기기 묶음을 접고 펴는 동안 방들은 묶음 경계에 갇혀 흐려진다.
-                let sb_local_fold = crate::sidebar_navigation::local_fold(&self.info.navigation, tab_strip_w);
-                if let Some(((x, y, w, h), _)) = sb_local_fold { g.push_clip(x, y, w, h); }
-                let fold_mark = g.chrome_mark();
                 let strip = sidebar::Strip { x: tab_strip_x, w: tab_strip_w, view: sb_view, cursor: sb_cursor };
                 sidebar::paint_rooms(
                     g,
@@ -3377,10 +3366,6 @@ impl App {
                 // 「마우스오버 명단이 파일트리창에 가려져」).
                 sb_tips = (undock_tip.or(sb_tips.0.take()), deck_tip);
                 sidebar::paint_rows(g, &strip, &panes);
-                if let Some((_, open)) = sb_local_fold {
-                    g.fade_since(fold_mark, open);
-                    g.pop_clip();
-                }
                 sidebar::paint_edges(
                     g,
                     &strip,

@@ -634,7 +634,7 @@ void _closedNotice(
 /// 돌거나 쉴 수 있다.
 final newRoomBusy = ValueNotifier<Set<String>>(const {});
 
-/// 기기 머리 「+」 — 그 기기에 새 방을 만든다. 누르면 바로 「만드는 중」을 띄우고, 데스크톱이 만든 방을 돌려주지 않아
+/// 허브의 「+」 — 그 기기에 새 방을 만든다. 누르면 바로 「만드는 중」을 띄우고, 데스크톱이 만든 방을 돌려주지 않아
 /// 앞뒤 칸 목록을 견줘 새 칸을 찾은 뒤 「<기기>에 새 방 · 열기」로 알린다. [deviceName] 이 없으면 계정의 기기 이름을 쓴다.
 Future<void> newRoom(
   BuildContext context, {

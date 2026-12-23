@@ -47,11 +47,11 @@ impl App {
             app.chrome_dirty = true;
             app.render_frame();
         };
-        let head = |app: &Self, label: &str| app.info.navigation.device_heads.iter().find(|(k, _)| k == label).map(|(_, r)| *r);
+        let head = |app: &Self, label: &str| app.info.navigation.device_tabs.iter().find(|(k, _)| k == label).map(|(_, r)| *r);
         let hit_of = |app: &Self, want: &dyn Fn(&Action) -> bool| app.info.navigation.hits.iter().find(|(a, _)| want(a)).map(|(_, r)| *r);
         let menu_hide = |app: &Self| app.info.machines_col.btn_rects.iter()
             .find_map(|(b, r)| matches!(b, state::MachinesColBtn::HideDevice { .. }).then_some(*r));
-        let shown = |app: &Self| app.info.navigation.device_sections.iter().map(|s| s.key.clone()).collect::<Vec<_>>();
+        let shown = |app: &Self| devices::tab_keys(&app.info.navigation, &app.info.machines_col.machines);
         let cell = |app: &Self| hit_of(app, &|a| matches!(a, Action::Open { label, focus: Some(f), .. } if label == ON && f == "%device-probe-0"));
         let room_items = |app: &Self| app.info.navigation.room_menu_rects.iter().map(|(a, _)| *a).collect::<Vec<_>>();
         let mut checks = serde_json::Map::new();
@@ -77,7 +77,7 @@ impl App {
             1 => {
                 let r = head(self, ON);
                 check("on_head_visible", r.is_some());
-                if let Some(r) = r { click(self, (r.0 + 60.0, r.1 + 8.0, 2.0, 2.0), MouseButton::Right); }
+                if let Some(r) = r { click(self, (r.0 + 8.0, r.1 + 8.0, 2.0, 2.0), MouseButton::Right); }
                 check("right_click_opens_device_menu", self.info.machine_menu.as_ref().is_some_and(|m| m.2 == ON));
                 check("device_menu_has_hide", menu_hide(self).is_some());
             }
@@ -92,6 +92,8 @@ impl App {
                 check("machine_rows_kept", self.info.machines_col.machines.iter().any(|m| m.label == ON && m.remote.len() == 2));
             }
             3 => {
+                self.open_sidebar_device(OFF);
+                self.render_frame();
                 let menu = hit_of(self, &|a| matches!(a, Action::Menu(l) if l == OFF));
                 check("off_menu_button_visible", menu.is_some());
                 if let Some(r) = menu { click(self, r, MouseButton::Left); }
@@ -111,6 +113,8 @@ impl App {
                 check("saved_only_off", socket::read_settings()["sidebar_hidden_devices"] == serde_json::json!([OFF]));
             }
             6 => {
+                self.open_sidebar_device(ON);
+                self.render_frame();
                 let r = cell(self);
                 check("cell_visible", r.is_some());
                 if let Some(r) = r { click(self, r, MouseButton::Right); }

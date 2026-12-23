@@ -202,16 +202,21 @@ class _Pop extends StatelessWidget {
       : child;
 }
 
-/// 허브 맨 위의 이름 — 보고 있는 기기(여럿이면 「모든 기기」). 누르면 기기 고르기·목록과 배치도·순서가 그 아래로 펴진다.
+/// 기기 탭에 놓을 기기 — 같은 기기는 하나로 합치고, 이름이 겹치면 구분 글자를 단다([deviceChoices]).
+List<({String key, String label})> hubDevices(HubModel model) {
+  final looks = machineLooks.value;
+  return deviceChoices([
+    for (final s in model.orderedSections)
+      if (s.machine case final label?)
+        (key: label, name: machineName(label, route: s.route), label: label, id: looks.idOf(label, route: s.route))
+      else
+        (key: '', name: machineName(model.rootName ?? '이 기계', local: true), label: model.rootName ?? '이 기계', id: looks.rootId),
+  ]);
+}
+
+/// 허브 맨 위의 이름 — 펴 둔 기기. 누르면 목록·배치도와 순서, 그 기기의 동작이 아래로 펴진다. 기기는 아래 기기 탭에서 고른다.
 class HubTitle extends StatelessWidget {
-  const HubTitle({
-    super.key,
-    required this.model,
-    required this.onShape,
-    required this.onOrder,
-    this.onNewRoom,
-    this.onTools,
-  });
+  const HubTitle({super.key, required this.model, required this.onShape, required this.onOrder, this.onNewRoom, this.onTools});
 
   final HubModel model;
 
@@ -219,21 +224,10 @@ class HubTitle extends StatelessWidget {
   final ValueChanged<HubShape> onShape;
   final VoidCallback onOrder;
 
-  /// 한 기기만 볼 때의 그 기기 동작 — 기기 머리가 따로 안 서서 여기 든다.
+  /// 닿는 기기에만 있다.
   final VoidCallback? onNewRoom, onTools;
 
-  List<({String key, String label})> _devices() {
-    final looks = machineLooks.value;
-    final root = model.rootName ?? '이 기계';
-    return deviceChoices([
-      (key: '', name: machineName(root, local: true), label: root, id: looks.rootId),
-      for (final s in model.orderedSections)
-        if (s.machine case final label?)
-          (key: label, name: machineName(label, route: s.route), label: label, id: looks.idOf(label, route: s.route)),
-    ]);
-  }
-
-  List<PopupMenuEntry<VoidCallback>> _entries(List<({String key, String label})> devices) {
+  List<PopupMenuEntry<VoidCallback>> _entries() {
     final view = model.view;
     // 고르는 줄의 체크와 동작 줄의 그림이 한 줄에 선다.
     PopupMenuEntry<VoidCallback> act(IconData? icon, String label, VoidCallback run, {bool? checked}) =>
@@ -256,13 +250,6 @@ class HubTitle extends StatelessWidget {
         act(checked ? Glyphs.check : null, label, run, checked: checked);
     PopupMenuEntry<VoidCallback> head(String label) => PopupMenuItem(enabled: false, height: 32, child: Text(label));
     return [
-      if (devices.length > 1) ...[
-        head('기기'),
-        pick('전체', view.machine == null, () => model.setView(view.copyWith(clearMachine: true))),
-        for (final d in devices)
-          pick(d.label, view.machine == d.key, () => model.setView(view.copyWith(machine: d.key))),
-        const PopupMenuDivider(),
-      ],
       head('보기'),
       pick('목록', view.shape == HubShape.list, () => onShape(HubShape.list)),
       pick('배치도', view.shape == HubShape.map, () => onShape(HubShape.map)),
@@ -278,34 +265,28 @@ class HubTitle extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    final devices = _devices();
-    final shown = model.visible;
-    final one = shown.length == 1 ? shown.single : null;
-    final label = one?.machine ?? model.rootName ?? '이 기계';
-    final name = one == null ? '모든 기기' : machineName(label, route: one.route, local: one.machine == null);
-    final machine = model.view.machine;
-    final current = machine == null ? '전체' : devices.where((d) => d.key == machine).firstOrNull?.label ?? machine;
+    final shown = model.shown;
+    final label = shown?.machine ?? model.rootName ?? '이 기계';
+    final name = machineName(label, route: shown?.route, local: shown?.machine == null);
     return PopupMenuButton<VoidCallback>(
       key: const Key('hub-filter'),
-      tooltip: '보기 · $current',
+      tooltip: '보기 · $name',
       position: PopupMenuPosition.under,
       borderRadius: Look.corners,
       onSelected: (run) => run(),
-      itemBuilder: (_) => _entries(devices),
+      itemBuilder: (_) => _entries(),
       child: ConstrainedBox(
         constraints: const BoxConstraints(minHeight: Look.tap),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
             Icon(
-              one == null ? Glyphs.devices_outlined : machineIcon(label),
+              machineIcon(label),
               size: 22,
-              color: one == null
-                  ? scheme.onSurfaceVariant
-                  : machineInk(
-                      one.online ? machineColor(label, local: one.machine == null) : scheme.outline,
-                      scheme.surface,
-                    ),
+              color: machineInk(
+                shown?.online ?? true ? machineColor(label, local: shown?.machine == null) : scheme.outline,
+                scheme.surface,
+              ),
             ),
             const SizedBox(width: 9),
             Flexible(

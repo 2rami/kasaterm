@@ -52,7 +52,7 @@ impl DragEndpoint {
         }
     }
 
-    /// 사이드바 기기 머리의 라벨. 이 기기는 빈 문자열이다.
+    /// 사이드바 기기 탭의 라벨. 이 기기는 빈 문자열이다.
     fn host_label(&self) -> &str {
         match self {
             Self::LocalPane(_) => "",
@@ -335,7 +335,7 @@ struct Mailbox {
     /// 아직 놓지 않은 끌기의 고정 번호. 놓으면 일꾼이 가져간다.
     drag: Option<u64>,
     generation: u64,
-    /// 도는 이사 — (고정 번호, 도착 기기 라벨, 단계). 사이드바 기기 머리가 읽는다.
+    /// 도는 이사 — (고정 번호, 도착 기기 라벨, 단계). 사이드바 기기 탭가 읽는다.
     moves: Vec<(u64, String, String)>,
     moves_changed: bool,
     messages: Vec<String>,
@@ -568,7 +568,7 @@ fn set_stage(id: u64, stage: &str) {
     }
 }
 
-/// 그 기기로 가는 이사의 지금 단계. 놓은 순간부터 엔진이 끝낼 때까지 기기 머리에 선다.
+/// 그 기기로 가는 이사의 지금 단계. 놓은 순간부터 엔진이 끝낼 때까지 기기 탭에 선다.
 pub(crate) fn arriving(label: &str) -> Option<String> {
     let state = mailbox().lock().ok()?;
     state
@@ -870,7 +870,7 @@ impl App {
         self.queue_remote_seat_move(source, destination, zone, ticket, true);
     }
 
-    /// 기기 머리(방 밖)에 놓으면 그 기기에 새 방을 세우고 그리로 옮긴다.
+    /// 기기 탭(방 밖)에 놓으면 그 기기에 새 방을 세우고 그리로 옮긴다.
     pub(crate) fn route_drag_to_machine(&mut self, source: DragEndpoint, label: &str) -> bool {
         let ticket = self.claim_pin(&source);
         let online = self
@@ -907,7 +907,7 @@ impl App {
         true
     }
 
-    /// 다른 기기 칸을 이 기기 머리에 놓으면 이 기기에 새 방을 세워 데려온다.
+    /// 다른 기기 칸을 이 기기 탭에 놓으면 이 기기에 새 방을 세워 데려온다.
     pub(crate) fn route_drag_home(&mut self, source: DragEndpoint) -> bool {
         let ticket = self.claim_pin(&source);
         if matches!(source, DragEndpoint::LocalPane(_)) {
@@ -1148,7 +1148,7 @@ impl App {
         self.chrome_dirty = true;
     }
 
-    /// 방 카드를 다른 기기 머리에 놓았다 — 방의 대화를 그 기기의 새 방 하나로 옮긴다. 칸마다 끌면 대화마다
+    /// 방 카드를 다른 기기 탭에 놓았다 — 방의 대화를 그 기기의 새 방 하나로 옮긴다. 칸마다 끌면 대화마다
     /// 방이 하나씩 섰다(2026-12-10 지적).
     pub(crate) fn route_room_to_machine(&mut self, idx: usize, label: &str) {
         let online = self.info.machines_col.machines.iter().any(|m| m.label == label && m.online);

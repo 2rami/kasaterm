@@ -129,22 +129,36 @@ void main() {
     expect(find.byKey(const Key('activity-waiting')), findsOneWidget);
   });
 
-  testWidgets('한 기기면 그 이름이 맨 위에 서고 머리를 또 두지 않는다. 여럿이면 모든 기기', (tester) async {
+  testWidgets('기기 탭은 고른 기기의 방만 펴고, 활동은 모든 기기를 본다', (tester) async {
     final f = HubFixture();
     f.machines.add({'label': '검증 맥', 'route': '~remote', 'online': true, 'panes': []});
     await pumpTabs(tester, fixture: f);
+    final tabs = find.byKey(const Key('hub-devices'));
     final title = find.byKey(const Key('hub-filter'));
-    expect(find.descendant(of: title, matching: find.text('모든 기기')), findsOneWidget);
-    expect(find.text('검증 맥'), findsOneWidget, reason: '기기 머리');
+    final row = find.byKey(ValueKey('tile-${f.pane(1).machine}-${f.pane(1).id}'));
+    expect(find.descendant(of: title, matching: find.text('검증 기기')), findsOneWidget);
+    expect(row, findsOneWidget);
+    for (final name in ['검증 기기', '검증 맥']) {
+      final tab = find.descendant(of: tabs, matching: find.text(name));
+      expect(tester.getSize(find.ancestor(of: tab, matching: find.byType(InkWell))).height, greaterThanOrEqualTo(Look.tap));
+    }
 
-    await tester.tap(title);
+    await tester.tap(find.descendant(of: tabs, matching: find.text('검증 맥')));
     await flush(tester);
-    expect(find.text('목록 순서'), findsOneWidget);
-    await tester.tap(find.widgetWithText(PopupMenuItem<VoidCallback>, '검증 맥'));
-    await flush(tester);
-    expect(find.byTooltip('보기 · 검증 맥'), findsOneWidget);
     expect(find.descendant(of: title, matching: find.text('검증 맥')), findsOneWidget);
-    expect(find.text('검증 맥'), findsOneWidget, reason: '이름은 한 번만');
+    expect(row, findsNothing, reason: '다른 기기 방은 그 탭에');
+    expect((await const HubPrefs(scope: 'fixture').load()).machine, '검증 맥');
+    expect(find.byKey(const Key('hub-tally-waiting')), findsOneWidget, reason: '알약은 모든 기기를 센다');
+
+    await tester.tap(find.byKey(const Key('hub-activity')));
+    await flush(tester);
+    expect(tabs, findsNothing);
+    expect(find.byKey(const Key('activity-waiting')), findsOneWidget);
+  });
+
+  testWidgets('기기가 하나면 탭이 없다', (tester) async {
+    await pumpTabs(tester);
+    expect(find.byKey(const Key('hub-devices')), findsNothing);
     expect(find.byTooltip('새 방'), findsOneWidget);
   });
 

@@ -140,6 +140,23 @@ impl App {
         (busy, background, waiting)
     }
 
+    /// 이 기기 방들에서 사람을 부르는 가장 급한 상태 — 다른 기기 탭을 펴 둔 동안 이 기기 탭의 점이 말한다.
+    pub(crate) fn local_device_call(&self) -> Option<crate::pane_signal::PaneSignal> {
+        use crate::{agent_state::AgentState, pane_signal::{Facts, PaneSignal}};
+        crate::sidebar_navigation::most_urgent((0..self.windows.len()).filter(|i| !self.sidebar_room_is_view(*i))
+            .flat_map(|i| self.room_cells(i))
+            .filter_map(|cell| {
+                let act = self.pane_activity.get(&cell[0]);
+                PaneSignal::of(Facts {
+                    waiting: cell.iter().any(|pid| self.pane_needs_you(pid)),
+                    busy: act.is_some_and(|a| a.state.is_busy()),
+                    error: act.is_some_and(|a| matches!(a.state, AgentState::Error { .. })),
+                    done: cell.iter().any(|pid| self.unread_panes.contains(pid)),
+                    ..Default::default()
+                })
+            }))
+    }
+
     pub(crate) fn collapsed_room_summary(&self, room: usize) -> String {
         // A hidden tab can need an answer while the front tab is idle. Count its cell once.
         summarize_cells(self.room_cells(room), |pid| {

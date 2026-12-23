@@ -129,6 +129,12 @@ abstract final class Look {
   /// 탭 막대를 화면 아래에서 띄우는 틈.
   static const dockGap = 8.0;
 
+  /// 방 화면의 기기 탭 — 탭 높이·가장 좁은 폭, 줄 모서리와 안 여백.
+  static const deviceTabH = 56.0;
+  static const deviceTabMin = 70.0;
+  static const deviceTabsRadius = 18.0;
+  static const deviceTabsPad = 4.0;
+
   /// 허브 탭 막대의 최대 폭 — 넓은 화면에서 탭이 양 끝으로 벌어지지 않게.
   static const tabBarMax = 440.0;
 

@@ -86,7 +86,7 @@ pub(crate) const DEVICE_COLOR_PRESETS: &[(&str, [u8; 4])] = &[
     ("amber", [208, 154, 34, 255]),
 ];
 
-const DEVICE_SECTION_BORDER_TINT: f32 = 0.65;
+const DEVICE_SHADE: f32 = 0.65;
 
 /// 그 기기의 색. 같은 기계를 기기마다 다른 이름으로 불러도 기기 id 로 같은 색이 된다.
 fn machine_tint(label: &str) -> [u8; 4] {
@@ -101,8 +101,8 @@ fn machine_tint(label: &str) -> [u8; 4] {
     .unwrap_or_else(|| hashed_device_color(&key))
 }
 
-pub(crate) fn device_section_border(base: [u8; 4], machine: &str) -> [u8; 4] {
-    theme::lerp(base, machine_tint(machine), DEVICE_SECTION_BORDER_TINT)
+pub(crate) fn device_shade(base: [u8; 4], machine: &str) -> [u8; 4] {
+    theme::lerp(base, machine_tint(machine), DEVICE_SHADE)
 }
 
 /// 설정 화면 한 줄 — 기기 하나와 지금 색·기본 색.
@@ -786,7 +786,7 @@ mod tests {
     use super::{
         assign_defaults, device_aliases, hashed_device_color, named, normalize_device,
         parse_color_input, read_device_names, read_overrides, terminal_identity_pid, MachineIdentity,
-        DEVICE_COLOR_PRESETS, DEVICE_SECTION_BORDER_TINT,
+        DEVICE_COLOR_PRESETS, DEVICE_SHADE,
     };
     use std::collections::HashMap;
 
@@ -800,7 +800,7 @@ mod tests {
         for base in [[25, 27, 34, 255], [240, 240, 246, 255]] {
             for (i, (_, a)) in DEVICE_COLOR_PRESETS.iter().enumerate() {
                 for (_, b) in &DEVICE_COLOR_PRESETS[i + 1..] {
-                    let (x, y) = (crate::theme::lerp(base, *a, DEVICE_SECTION_BORDER_TINT), crate::theme::lerp(base, *b, DEVICE_SECTION_BORDER_TINT));
+                    let (x, y) = (crate::theme::lerp(base, *a, DEVICE_SHADE), crate::theme::lerp(base, *b, DEVICE_SHADE));
                     assert!(distance(x, y) >= 24.0, "{a:?} vs {b:?} on {base:?}");
                 }
             }

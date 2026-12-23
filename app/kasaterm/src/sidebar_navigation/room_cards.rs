@@ -111,8 +111,6 @@ impl RoomCards {
         if let Some(rect) = clipped(rect, view).filter(|r| r.3 >= 3.0) { self.grips.push(Grip { id, rect, height }); }
     }
     pub(super) fn clear_grips(&mut self) { self.grips.clear(); }
-    pub(super) fn grip_mark(&self) -> usize { self.grips.len() }
-    pub(super) fn drop_grips_since(&mut self, mark: usize) { self.grips.truncate(mark); }
     pub(super) fn cancel_resize(&mut self) -> bool { self.resize.take().is_some() }
     pub(crate) fn resizing(&self) -> bool { self.resize.is_some() }
 }
@@ -225,9 +223,7 @@ impl App {
     }
     pub(crate) fn refresh_local_room_grips(&mut self, tabs: &[(usize, Rect)], view: Rect) {
         self.info.navigation.room_cards.clear_grips();
-        if self.tabs_on_top || self.tab_strip_w() <= 0.0 || self.sidebar_local_device_collapsed() { return; }
-        let view = super::local_fold(&self.info.navigation, self.tab_strip_w())
-            .map_or(Some(view), |(fold, _)| clipped(view, fold)).unwrap_or_default();
+        if self.tabs_on_top || self.tab_strip_w() <= 0.0 || !self.sidebar_local_rooms_shown() { return; }
         for &(i, rect) in tabs {
             if !self.collapsed_windows.contains(&i) && !self.room_body_is_list(i) && self.expand_progress(i) > 0.99 {
                 let height = self.sidebar_card_metrics(i).body_h;

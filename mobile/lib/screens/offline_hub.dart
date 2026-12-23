@@ -12,7 +12,7 @@ import 'settings_account.dart';
 import 'saved_conversations.dart';
 import '../glyphs.dart';
 
-/// 끊긴 기기 머리의 시각 — 데스크톱 기기 절과 같은 꼴. 하루 안이면 `15:32`, 그 전이면 `2일 전 15:32`.
+/// 끊긴 기기의 시각 — 데스크톱 상태 줄과 같은 꼴. 하루 안이면 `15:32`, 그 전이면 `2일 전 15:32`.
 String lastSeenLabel(DateTime? at, {DateTime? now}) {
   if (at == null) return '본 적 없음';
   final t = at.toLocal();

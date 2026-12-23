@@ -29,7 +29,7 @@ pub(crate) fn paint(
         let style = kasa_castview::Style {
             accent: theme::accent(),
             mute: theme::text_mute(),
-            edge: crate::render::pane_identity::device_section_border(theme::panel_bg(), &view.label),
+            edge: crate::render::pane_identity::device_shade(theme::panel_bg(), &view.label),
             extra: &[],
         };
         kasa_castview::paint(g, view, &texture_key(*view_id), *slot, on, cursor, &style);
