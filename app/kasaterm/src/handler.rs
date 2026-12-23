@@ -7618,8 +7618,6 @@ impl ApplicationHandler<UserEvent> for App {
             || (self.sidebar_visible && !self.tabs_on_top && self.has_expanded_rooms())
             // 설정 상세의 모션 미리보기는 보일 때만 30fps 펌프를 탄다.
             || self.settings_media_animating()
-            || self.settings_weather_animating()
-            || self.settings_shell_polling()
             // 새 버전 줄·카드가 교차하거나 동그라미가 도는 동안.
             || crate::update_card::animating(Instant::now())
             || self.media_preview.active()
@@ -7727,7 +7725,7 @@ impl ApplicationHandler<UserEvent> for App {
                 return;
             }
             let update_moving = crate::update_card::animating(Instant::now());
-            if self.settings_media_animating() || self.settings_weather_animating() || update_moving {
+            if self.settings_media_animating() || update_moving {
                 self.settings_request_redraw();
             }
             if update_moving {

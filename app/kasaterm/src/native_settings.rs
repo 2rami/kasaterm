@@ -8,13 +8,11 @@ mod notifications;
 mod shortcuts;
 mod login_probe;
 mod typography;
-pub(crate) mod appearance_shell;
 
 #[path = "native_device_account.rs"]
 pub(crate) mod device_account;
 
-#[path = "native_appearance_preview.rs"]
-mod appearance_preview;
+mod appearance_swatches;
 pub(crate) mod devices;
 #[cfg(target_os = "macos")]
 mod devices_appkit;
@@ -766,8 +764,6 @@ pub(crate) enum Target {
     FinishInput,
     CancelInput,
     Category(SettingsCat),
-    PreviewShell,
-    ClosePreviewShell,
     OpenAccentPicker,
     AccentPreset(&'static str),
     WeatherPhase(crate::weather::indicator::Phase),
@@ -883,9 +879,7 @@ pub(crate) struct PaintOutput {
     pub(crate) caret_rect: Option<Rect>,
     pub(crate) multiline_layouts: Vec<MultilineLayout>,
     pub(crate) motion_preview_visible: bool,
-    pub(crate) weather_preview: Option<crate::weather::SettingsPreview>,
     pub(crate) appearance_scroll: Option<f32>,
-    pub(crate) preview_shell_size: Option<(u16, u16)>,
 }
 
 impl PaintOutput {
@@ -900,9 +894,7 @@ impl PaintOutput {
             caret_rect: None,
             multiline_layouts: Vec::new(),
             motion_preview_visible: false,
-            weather_preview: None,
             appearance_scroll: None,
-            preview_shell_size: None,
         }
     }
 }
@@ -928,8 +920,6 @@ pub(crate) struct MultilineLayout {
 struct PaintFeedback {
     multiline_layouts: Vec<MultilineLayout>,
     motion_preview_visible: bool,
-    weather_preview: Option<crate::weather::SettingsPreview>,
-    preview_shell_size: Option<(u16, u16)>,
     /// 이번 프레임에 그린 「펼쳐진」 선택 상자의 머리 자리. 팝업은 본문을 다 그린 뒤
     /// 이 자리에 붙여 맨 위에 올린다.
     dropdown: Option<DropdownMenu>,
@@ -959,8 +949,8 @@ fn finish_dropdown_paint(
     snapshot: &Snapshot,
     hits: &mut Vec<Hit>,
     menu: Option<DropdownMenu>,
-) -> (f32, Option<Rect>) {
-    menu.map_or((0.0, None), |menu| paint_dropdown_popup(g, snapshot, hits, menu))
+) -> f32 {
+    menu.map_or(0.0, |menu| paint_dropdown_popup(g, snapshot, hits, menu))
 }
 
 fn mark_motion_preview_visible() {
@@ -1004,7 +994,6 @@ pub(crate) struct Snapshot {
     pub(crate) area: Rect,
     pub(crate) cat: SettingsCat,
     pub(crate) appearance_jump: Option<SettingsCat>,
-    pub(crate) appearance_shell: appearance_shell::View,
     pub(crate) accent_before: Option<[u8; 4]>,
     pub(crate) keyboard_focus: Option<Target>,
     pub(crate) keyboard_anchor: Option<Rect>,
@@ -1219,17 +1208,9 @@ impl App {
         self.settings_scene.refresh_device_cache();
     }
 
-    pub(crate) fn settings_shell_polling(&self) -> bool {
-        self.settings_scene_live() && self.settings_scene.appearance_shell.running()
-    }
-
     pub(crate) fn native_settings_tick(&mut self) {
         self.device_account_poll();
         self.poll_feedback_delivery();
-        if self.settings_shell_polling() && self.settings_scene.appearance_shell.tick() {
-            self.chrome_dirty = true;
-            if let Some(window) = self.settings_paint_window() { window.request_redraw(); }
-        }
         if self.settings_window_open() {
             self.pump_autosettings_scroll();
             self.pump_autosettings_tour();
@@ -1295,7 +1276,6 @@ impl App {
             area,
             cat: scene.category(),
             appearance_jump: self.settings_scene.appearance_jump,
-            appearance_shell: self.settings_scene.appearance_shell.view(),
             accent_before: scene.field_backup()
                 .filter(|backup| backup.field == SettingsInput::AccentHex)
                 .map(|backup| theme::accent_color(&backup.value)),
@@ -1445,9 +1425,6 @@ impl App {
     }
 
     pub(crate) fn finish_native_settings_paint(&mut self, output: PaintOutput) -> bool {
-        if let Some(size) = output.preview_shell_size {
-            self.settings_scene.appearance_shell.set_size(size);
-        }
         self.settings_scene.finish_paint(
             output.hits,
             output.dropdown_scroll_max,
@@ -1515,15 +1492,7 @@ impl App {
         if !matches!(target, Some(Target::Dropdown(_))) {
             self.settings_scene.close_dropdown();
         }
-        if target != Some(Target::PreviewShell) { self.settings_scene.appearance_shell.blur(); }
         match target {
-            Some(Target::PreviewShell) => {
-                if self.settings_input != Some(SettingsInput::AccentHex) {
-                    self.native_settings_blur();
-                }
-                self.settings_scene.appearance_shell.open(&self.set_shell);
-            }
-            Some(Target::ClosePreviewShell) => self.settings_scene.appearance_shell.close(),
             Some(Target::OpenAccentPicker) => self.native_settings_open_accent(None),
             Some(Target::AccentPreset(name)) => self.native_settings_open_accent(Some(name)),
             Some(Target::ClearSearch) => {
@@ -2327,12 +2296,6 @@ impl App {
 
     pub(crate) fn native_settings_paste_clipboard(&mut self) -> bool {
         if !self.settings_scene_live() { return false; }
-        if self.settings_scene.appearance_shell.focused() {
-            if let Ok(text) = arboard::Clipboard::new().and_then(|mut clipboard| clipboard.get_text()) {
-                self.settings_scene.appearance_shell.paste(&text);
-            }
-            return true;
-        }
         let Some(field) = self.settings_input.filter(|f| self.settings_scene.field_is_current(*f)) else { return true };
         let pasted = if crate::verification_run() && std::env::var_os("KASATERM_LOGIN_PASTE_PROBE").is_some() {
             Ok(login_probe::CODE.to_string())
@@ -2375,19 +2338,9 @@ impl App {
         let editor_mod = if cfg!(target_os = "macos") { self.modifiers.super_key() } else { self.modifiers.control_key() };
         if editor_mod && !self.settings_scene.first_run()
             && matches!(&event.logical_key, Key::Character(key) if key.eq_ignore_ascii_case("f")) {
-            self.settings_scene.appearance_shell.blur();
             self.native_settings_focus(SettingsInput::Search);
             self.settings_scene.select_all_field();
             self.chrome_dirty = true;
-            return true;
-        }
-        if self.settings_scene.appearance_shell.focused() {
-            if editor_mod && matches!(&event.logical_key, Key::Character(key) if key.eq_ignore_ascii_case("v")) {
-                return self.native_settings_paste_clipboard();
-            }
-            if !self.modifiers.super_key() {
-                self.settings_scene.appearance_shell.key(event, self.modifiers.control_key());
-            }
             return true;
         }
         let modified = self.host_mod() || self.modifiers.control_key() || self.modifiers.alt_key() || self.modifiers.super_key();
@@ -2674,12 +2627,6 @@ impl App {
         if !self.settings_scene_live() {
             return;
         }
-        if self.settings_scene.appearance_shell.focused() {
-            if let winit::event::Ime::Commit(text) = ime {
-                self.settings_scene.appearance_shell.send(text.as_bytes());
-            }
-            return;
-        }
         if self.settings_input.is_some_and(|field| !self.settings_scene.field_is_current(field)) {
             self.native_settings_blur();
             return;
@@ -2718,12 +2665,6 @@ impl App {
             winit::event::MouseScrollDelta::LineDelta(_, y) => y * 42.0,
             winit::event::MouseScrollDelta::PixelDelta(p) => p.y as f32,
         };
-        if self.settings_scene.appearance_shell.focused()
-            && self.settings_scene.hit_at(cursor.0, cursor.1).is_some_and(|hit| hit.target == Target::PreviewShell)
-        {
-            self.settings_scene.appearance_shell.scroll((dy / 18.0).round() as i32);
-            return;
-        }
         let scrolled = if self.settings_scene.dropdown().is_some() {
             self.settings_scene.dropdown_scroll_by(-dy)
         } else if let Some(max) = self.settings_scene.hits().iter().find_map(|hit| {
@@ -3260,8 +3201,7 @@ pub(crate) fn paint(g: &mut gpu::GpuRenderer, snapshot: &Snapshot) -> PaintOutpu
         let mut output = crate::native_onboarding::paint(g, &snapshot.onboarding, snapshot);
         let feedback = take_paint_feedback();
         output.multiline_layouts = feedback.multiline_layouts;
-        output.preview_shell_size = feedback.preview_shell_size;
-        output.dropdown_scroll_max = finish_dropdown_paint(g, snapshot, &mut output.hits, feedback.dropdown).0;
+        output.dropdown_scroll_max = finish_dropdown_paint(g, snapshot, &mut output.hits, feedback.dropdown);
         paint_keyboard_focus(g, snapshot, &output.hits);
         return output;
     }
@@ -3279,7 +3219,7 @@ pub(crate) fn paint(g: &mut gpu::GpuRenderer, snapshot: &Snapshot) -> PaintOutpu
         // 본문 자리만 받아도 바탕은 창 전체에 깐다 — AppKit 사이드바 유리와 제목줄 뒤로 같은 바탕이 비친다.
         g.rect(0.0, 0.0, ax + aw, ay + ah, body_fill);
         if snapshot.appkit_body {
-            let mut output = PaintOutput::blank(ah);
+            let output = PaintOutput::blank(ah);
             for &(id, rect, clip) in &snapshot.appkit_canvases {
                 // 제 자리와 폼의 보이는 칸이 겹치는 곳에만 — 넘치면 이웃 행 위에 그려졌다.
                 let left = rect.0.max(clip.0);
@@ -3290,7 +3230,7 @@ pub(crate) fn paint(g: &mut gpu::GpuRenderer, snapshot: &Snapshot) -> PaintOutpu
                     continue;
                 }
                 g.push_clip(left, top, right - left, bottom - top);
-                paint_canvas(g, snapshot, &mut output.hits, id, rect);
+                paint_canvas(g, snapshot, id, rect);
                 g.pop_clip();
             }
             return output;
@@ -3317,7 +3257,7 @@ pub(crate) fn paint(g: &mut gpu::GpuRenderer, snapshot: &Snapshot) -> PaintOutpu
     } else {
         content_column(ax, aw, nav_w)
     };
-    let mut body_top = if let Some(navigation) = navigation.as_ref().filter(|_| compact) {
+    let body_top = if let Some(navigation) = navigation.as_ref().filter(|_| compact) {
         let title_y = navigation.viewport.1 + navigation.viewport.3 + 12.0;
         draw_text(g, content_x, title_y, category_title(if appearance { SettingsCat::Appearance } else { snapshot.cat }), 24.0, theme::text(), true);
         title_y + 32.0
@@ -3333,25 +3273,11 @@ pub(crate) fn paint(g: &mut gpu::GpuRenderer, snapshot: &Snapshot) -> PaintOutpu
         SettingsInput::Search | SettingsInput::MachineLabel | SettingsInput::MachineAddress | SettingsInput::LoginCode | SettingsInput::AccentHex)
         && !device_account::owns(field));
     let body_bottom = ay + ah - 12.0 - if input_footer { ROW_H } else { 0.0 };
-    let accent_open = snapshot.input == Some(SettingsInput::AccentHex);
-    let stacked_accent = accent_open && appearance_preview::accent_column(content_w).is_none();
-    let mut preview_height = appearance_preview::preview_height(ay + ah - 12.0 - body_top);
-    if stacked_accent { preview_height = preview_height.min(146.0); }
-    let picker_gap = if stacked_accent { 245.0 } else { 0.0 };
-    let fixed_preview = appearance && body_bottom - body_top >= preview_height + 252.0 + picker_gap;
-    if fixed_preview {
-        g.push_clip(content_x, body_top, content_w, body_bottom - body_top);
-        body_top += appearance_preview::paint(g, snapshot, &mut hits, &mut caret_rect, content_x, body_top, content_w, preview_height) + 16.0;
-        g.pop_clip();
-    }
     let view_h = (body_bottom - body_top).max(0.0);
     let card_pad = if compact { 8.0 } else { 12.0 };
     g.push_clip(content_x - card_pad, body_top, content_w + card_pad * 2.0, view_h);
     begin_cards(g, content_x, content_w, card_pad);
     let mut y = body_top - snapshot.scroll;
-    if appearance && !fixed_preview {
-        y += appearance_preview::paint(g, snapshot, &mut hits, &mut caret_rect, content_x, y, content_w, preview_height) + 16.0;
-    }
 
     if let Some(note) = crate::lua_config::settings_note(snapshot.cat) {
         plain_hint(g, content_x, &mut y, content_w, &note);
@@ -3496,11 +3422,8 @@ pub(crate) fn paint(g: &mut gpu::GpuRenderer, snapshot: &Snapshot) -> PaintOutpu
         theme::bg(),
     );
 
-    let mut feedback = take_paint_feedback();
-    let (dropdown_scroll_max, panel) = finish_dropdown_paint(g, snapshot, &mut hits, feedback.dropdown);
-    if let (Some(preview), Some((x, y, w, h))) = (&mut feedback.weather_preview, panel) {
-        preview.popup = Some([x, y, w, h]);
-    }
+    let feedback = take_paint_feedback();
+    let dropdown_scroll_max = finish_dropdown_paint(g, snapshot, &mut hits, feedback.dropdown);
     paint_keyboard_focus(g, snapshot, &hits);
     PaintOutput {
         hits,
@@ -3510,9 +3433,7 @@ pub(crate) fn paint(g: &mut gpu::GpuRenderer, snapshot: &Snapshot) -> PaintOutpu
         caret_rect,
         multiline_layouts: feedback.multiline_layouts,
         motion_preview_visible: feedback.motion_preview_visible,
-        weather_preview: feedback.weather_preview,
         appearance_scroll,
-        preview_shell_size: feedback.preview_shell_size,
     }
 }
 
@@ -3868,7 +3789,11 @@ fn paint_appearance(
     w: f32,
 ) {
     paint_palette_editor(g, s, hits, caret, x, y, w);
-    *y += appearance_preview::paint_accents(g, s, hits, x, *y, w, true);
+    *y += appearance_swatches::paint_accents(g, s, hits, x, *y, w, true);
+    if s.input == Some(SettingsInput::AccentHex) {
+        *y += paint_color_picker(g, s, hits, caret, x, *y, w, SettingsInput::AccentHex, "강조색", &s.palette_edit,
+            s.eyedropper.then_some(SettingsAction::ColorEyedropper(SettingsInput::AccentHex))) + 12.0;
+    }
     if !crate::lite_mode() {
         let shapes: Vec<_> = theme::SHAPE_PRESETS.iter().map(|(key, label, _)|
             (preset_label(label), s.shape == *key, SettingsAction::Shape(key))).collect();
@@ -3993,8 +3918,8 @@ fn paint_appearance_palette(
         plain_hint(g, x, y, w, "아래에서 팔레트를 직접 고르면 시스템 따라가기가 꺼져요.");
     }
     row_label(g, x, y, "팔레트");
-    *y += appearance_preview::paint_palette_strip(g, s, hits, x, *y, w);
-    if !follow && !appearance_preview::FEATURED_PALETTES.contains(&s.theme.as_str()) {
+    *y += appearance_swatches::paint_palette_strip(g, s, hits, x, *y, w);
+    if !follow && !appearance_swatches::FEATURED_PALETTES.contains(&s.theme.as_str()) {
         if let Some(current) = s.palettes.iter().find(|palette| palette.key == s.theme) {
             plain_hint(g, x, y, w, &format!("현재 · {}", current.label));
         }
@@ -4002,7 +3927,7 @@ fn paint_appearance_palette(
     if disclosure(g, s, hits, x, y, w, "other-palettes", "다른 팔레트") {
         let choices = s.palettes.iter()
             .filter(|palette| palette.key != "system"
-                && !appearance_preview::FEATURED_PALETTES.contains(&palette.key.as_str()))
+                && !appearance_swatches::FEATURED_PALETTES.contains(&palette.key.as_str()))
             .map(|palette| (palette.label.clone(), s.theme == palette.key,
                 SettingsAction::ThemeMode(palette.key.clone()))).collect();
         chips_owned(g, s, hits, x, y, w, choices);
@@ -5094,13 +5019,13 @@ pub(crate) fn paint_setup_section(
 /// 「색상 테마」 이름표와 대표 팔레트 넷.
 pub(crate) fn paint_featured_palettes(g: &mut gpu::GpuRenderer, s: &Snapshot, hits: &mut Vec<Hit>, x: f32, y: &mut f32, w: f32) {
     row_label(g, x, y, "팔레트");
-    *y += appearance_preview::paint_palette_strip(g, s, hits, x, *y, w);
+    *y += appearance_swatches::paint_palette_strip(g, s, hits, x, *y, w);
 }
 
 /// 대표 넷 밖의 팔레트와 모서리 형태.
 pub(crate) fn paint_theme_choices(g: &mut gpu::GpuRenderer, s: &Snapshot, hits: &mut Vec<Hit>, x: f32, y: &mut f32, w: f32) {
     let choices: Vec<_> = s.palettes.iter()
-        .filter(|palette| !appearance_preview::FEATURED_PALETTES.contains(&palette.key.as_str()))
+        .filter(|palette| !appearance_swatches::FEATURED_PALETTES.contains(&palette.key.as_str()))
         .map(|palette| (palette.label.as_str(), s.theme == palette.key,
             SettingsAction::ThemeMode(palette.key.clone()))).collect();
     choice_row(g, s, hits, x, y, w, "다른 팔레트", &choices);
@@ -5113,7 +5038,7 @@ pub(crate) fn paint_theme_choices(g: &mut gpu::GpuRenderer, s: &Snapshot, hits: 
 
 /// 설정과 같은 둥근 강조색 견본(색 고르기 판 없이).
 pub(crate) fn paint_accent_swatches(g: &mut gpu::GpuRenderer, s: &Snapshot, hits: &mut Vec<Hit>, x: f32, y: &mut f32, w: f32) {
-    *y += appearance_preview::paint_accents(g, s, hits, x, *y, w, false);
+    *y += appearance_swatches::paint_accents(g, s, hits, x, *y, w, false);
 }
 
 fn plain_hint(g: &mut gpu::GpuRenderer, x: f32, y: &mut f32, w: f32, message: &str) {
@@ -7142,11 +7067,9 @@ pub(crate) fn appkit_frame(s: &Snapshot) -> crate::macos_ui::settings::Frame {
 }
 
 /// AppKit 폼이 비워 둔 자리에 그 그림을 그린다(`Control::Canvas`). 쪽이 새 그림 자리를 쓰면 여기 한 줄을 더한다.
-fn paint_canvas(g: &mut gpu::GpuRenderer, s: &Snapshot, hits: &mut Vec<Hit>, id: &str, (x, y, w, h): Rect) {
+fn paint_canvas(g: &mut gpu::GpuRenderer, s: &Snapshot, id: &str, (x, y, w, _): Rect) {
     let _layer = theme::settings_layer(theme::settings_card());
     match id {
-        // 외형 쪽 터미널 미리보기 — 누르면 미리보기 셸이 열리고 키도 받는다.
-        "appearance-preview" => appearance_preview::paint_slot(g, s, hits, (x, y, w, h)),
         // 글꼴 견본 — 터미널 바탕·글자색으로 헷갈리는 글자와 한글을 그 셀 치수로 그린다.
         "terminal-sample" => {
             let mut y = y;
@@ -7867,10 +7790,10 @@ fn paint_dropdown_popup(
     s: &Snapshot,
     hits: &mut Vec<Hit>,
     menu: DropdownMenu,
-) -> (f32, Option<Rect>) {
+) -> f32 {
     let DropdownMenu { anchor, items } = menu;
     if items.is_empty() {
-        return (0.0, None);
+        return 0.0;
     }
     register(hits, Target::DropdownDismiss, s.area, HitCursor::Arrow);
     let pad = 6.0;
@@ -7969,7 +7892,7 @@ fn paint_dropdown_popup(
             theme::with_alpha(theme::text_dim(), 120),
         );
     }
-    (scroll_max, Some(panel))
+    scroll_max
 }
 
 #[allow(clippy::too_many_arguments)]

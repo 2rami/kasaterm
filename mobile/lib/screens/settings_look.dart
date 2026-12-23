@@ -34,9 +34,12 @@ String _modeLabel(ThemeMode mode) => switch (mode) {
 
 /// 설정 「외형」 — 이 폰의 밝기, 날씨, 데스크톱 강조색과 모서리.
 class LookSettingsScreen extends StatefulWidget {
-  const LookSettingsScreen({super.key, required this.server});
+  const LookSettingsScreen({super.key, required this.server, this.preview = true});
 
   final Server server;
+
+  /// 맨 위 미리보기. 떠 있는 설정창에서는 뒤에 진짜 화면이 보여 걷는다.
+  final bool preview;
 
   @override
   State<LookSettingsScreen> createState() => _LookSettingsScreenState();
@@ -339,13 +342,13 @@ class _LookSettingsScreenState extends State<LookSettingsScreen> {
           );
           return Column(
             children: [
-              if (pinned) preview,
+              if (widget.preview && pinned) preview,
               Expanded(
                 child: CustomScrollView(
                   key: const PageStorageKey('appearance-controls'),
                   controller: _controls,
                   slivers: [
-                    if (!pinned) SliverToBoxAdapter(child: preview),
+                    if (widget.preview && !pinned) SliverToBoxAdapter(child: preview),
                     if (_appearance case final appearance?)
                       SliverToBoxAdapter(
                         child: _accentControls(

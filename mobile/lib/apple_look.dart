@@ -151,6 +151,8 @@ TextStyle? tabTitleStyle(BuildContext context) =>
 /// 탭 화면의 머리줄.
 AppBar tabAppBar(BuildContext context, {required Widget title, List<Widget> actions = const []}) => AppBar(
   backgroundColor: Colors.transparent,
+  // 설정창처럼 다른 화면 위에 떠도 뒤로 단추를 저절로 달지 않는다 — 닫기는 [actions] 가 맡는다.
+  automaticallyImplyLeading: false,
   centerTitle: false,
   titleSpacing: Look.pagePad,
   title: DefaultTextStyle.merge(style: tabTitleStyle(context), child: title),

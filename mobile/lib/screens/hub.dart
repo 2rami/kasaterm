@@ -35,6 +35,7 @@ import 'palette.dart';
 import 'pane_actions.dart';
 import 'settings.dart';
 import 'settings_look.dart';
+import 'settings_window.dart';
 import 'terminal.dart';
 import 'desktop_tools.dart';
 import 'desktop_controls.dart';
@@ -264,7 +265,7 @@ class _HubScreenState extends State<HubScreen> with HubInteractions implements P
     return DocumentsTab(key: ObjectKey(server), server: server);
   }
 
-  Widget _settings() {
+  Widget _settings({SettingsPage start = SettingsPage.general, VoidCallback? onClose}) {
     final navigator = Navigator.of(context);
     final connection = widget.connection;
     final session = widget.server.account;
@@ -272,6 +273,8 @@ class _HubScreenState extends State<HubScreen> with HubInteractions implements P
       server: widget.server,
       onChangeAddress: widget.onChangeAddress,
       devices: _model.sections.length,
+      start: start,
+      onClose: onClose,
       requestDeletion: connection == null || session == null
           ? null
           : (receipt, password) => connection.requestAccountDeletion(session, receipt, password),
@@ -439,9 +442,13 @@ class _HubScreenState extends State<HubScreen> with HubInteractions implements P
     } else {
       items.add(act('설정', Glyphs.settings_outlined, () {
         _toHub();
-        _setTab(HubTab.settings);
+        _openSettings();
       }, keywords: '계정 기기 앱'));
       items.add(act('외형', Glyphs.palette_outlined, () {
+        if (settingsFloats(context)) {
+          _toHub();
+          return _openSettings(SettingsPage.look);
+        }
         unawaited(Navigator.of(context).push(MaterialPageRoute<void>(
           builder: (_) => LookSettingsScreen(server: widget.server),
         )));
@@ -541,7 +548,7 @@ class _HubScreenState extends State<HubScreen> with HubInteractions implements P
                       minimum: const EdgeInsets.fromLTRB(Look.pagePad, 0, Look.pagePad, Look.dockGap),
                       child: HubBar(
                         tab: _tab,
-                        onTab: _setTab,
+                        onTab: (to) => to == HubTab.settings ? _openSettings() : _setTab(to),
                         onAccount: widget.offline ? _openAccount : null,
                         waiting: !widget.offline && anyoneWaiting(_model.visible, _model.view.hidden),
                       ),
@@ -569,6 +576,12 @@ class _HubScreenState extends State<HubScreen> with HubInteractions implements P
 
   /// 칸을 끌거나 고르는 중 — 아래 동작 판이 떠 있을 자리라 아래 줄은 비킨다.
   bool get _actionDock => _dragData != null || _chosen.isNotEmpty;
+
+  /// 설정 — 폰은 탭, 아이패드는 허브를 뒤에 둔 채 떠 있는 창.
+  void _openSettings([SettingsPage start = SettingsPage.general]) {
+    if (!settingsFloats(context)) return _setTab(HubTab.settings);
+    unawaited(showSettingsWindow(context, (close) => _settings(start: start, onClose: close)));
+  }
 
   void _setActivity(bool on) => _setTab(on ? HubTab.activity : HubTab.rooms);
 

@@ -6,7 +6,6 @@ import 'package:kasaterm_mobile/hub_model.dart';
 import 'package:kasaterm_mobile/hub_prefs.dart';
 import 'package:kasaterm_mobile/look.dart';
 import 'package:kasaterm_mobile/main.dart' show buildTheme;
-import 'package:kasaterm_mobile/screens/controls.dart';
 import 'package:kasaterm_mobile/screens/hub.dart';
 import 'package:kasaterm_mobile/screens/hub_bar.dart';
 
@@ -149,19 +148,33 @@ void main() {
     expect(find.byTooltip('새 방'), findsOneWidget);
   });
 
-  testWidgets('아이패드에선 설정 페이지가 오른쪽 판에 열리고 그 줄이 고른 색으로 선다', (tester) async {
-    await pumpTabs(tester, size: const Size(1194, 834));
-    expect(tester.getRect(find.byKey(const Key('hub-bar'))).right, lessThanOrEqualTo(Look.padListW));
-    await tester.tap(find.byKey(const Key('hub-settings')));
-    await flush(tester);
-    await tester.tap(find.byKey(const Key('settings-general')));
-    await flush(tester);
-    expect(tester.getRect(find.byKey(const Key('app-release'))).left, greaterThan(Look.padListW));
-    expect(find.byKey(const Key('settings-look')), findsOneWidget, reason: '목록은 옆에 그대로');
-    expect(tester.widget<SettingsRow>(find.descendant(of: find.byKey(const Key('group-app')), matching: find.byKey(const Key('settings-general')))).selected, isTrue);
-    await tester.tap(find.byKey(const Key('hub-rooms')));
-    await flush(tester);
-    expect(find.byKey(const Key('app-release')), findsOneWidget, reason: '탭을 옮겨도 오른쪽은 남는다');
+  testWidgets('아이패드에선 설정이 허브를 뒤에 둔 채 가운데 뜨고, 바깥이나 닫기로 걷힌다', (tester) async {
+    for (final size in const [Size(1194, 834), Size(834, 1194), Size(744, 1133)]) {
+      await pumpTabs(tester, size: size);
+      await tester.tap(find.byKey(const Key('hub-settings')));
+      await flush(tester);
+      final window = find.byKey(const Key('settings-close'));
+      expect(window, findsOneWidget, reason: '$size');
+      expect(find.byKey(const Key('hub-filter')), findsOneWidget, reason: '허브는 뒤에 그대로');
+      expect(find.byKey(const Key('app-release')), findsOneWidget, reason: '두 칸 — 처음은 앱 일반');
+      expect(find.byTooltip('뒤로'), findsNothing);
+
+      await tester.tap(find.byKey(const Key('settings-look')));
+      await flush(tester);
+      expect(find.byKey(const Key('phone-brightness')), findsOneWidget);
+      expect(find.byKey(const Key('appearance-preview')), findsNothing, reason: '뒤 화면이 곧 미리보기다');
+
+      await tester.tap(window);
+      await flush(tester);
+      expect(find.byKey(const Key('settings-look')), findsNothing);
+      await tester.tap(find.byKey(const Key('hub-settings')));
+      await flush(tester);
+      await tester.tapAt(const Offset(4, 400));
+      await flush(tester);
+      expect(window, findsNothing);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    }
   });
 
   testWidgets('목록 끝까지 올리면 마지막 줄이 아래 줄 위에 선다', (tester) async {

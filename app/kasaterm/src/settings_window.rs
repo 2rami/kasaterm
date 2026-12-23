@@ -47,7 +47,6 @@ pub(crate) struct SettingsWindow {
     theme: winit::window::Theme,
     last_input_at: Instant,
     frame_save_due: Option<Instant>,
-    weather: crate::weather::WeatherState,
 }
 
 impl SettingsWindow {
@@ -142,7 +141,6 @@ impl App {
                 theme: theme::window_theme(),
                 last_input_at: Instant::now(),
                 frame_save_due: None,
-                weather: Default::default(),
             });
         }
         if let Some(category) = category {
@@ -230,12 +228,6 @@ impl App {
 
     pub(crate) fn settings_tooltip_deadline(&self) -> Option<Instant> {
         self.settings_window.as_ref()?.gpu.icon_tooltips.deadline()
-    }
-
-    pub(crate) fn settings_weather_animating(&mut self) -> bool {
-        self.settings_window
-            .as_mut()
-            .is_some_and(|view| view.weather.preview_animating())
     }
 
     pub(crate) fn settings_window_id(&self) -> Option<WindowId> {
@@ -399,7 +391,6 @@ impl App {
             WindowEvent::Focused(focused) => {
                 view.focused = focused;
                 if !focused {
-                    view.weather.mouse_down = false;
                     view.input.modifiers = ModifiersState::empty();
                 }
                 window.request_redraw();
@@ -431,7 +422,6 @@ impl App {
                 ..
             } => {
                 let (x, y) = view.cursor(scale);
-                view.weather.mouse_down = state == ElementState::Pressed;
                 if cfg!(target_os = "macos")
                     && !self.settings_shell_on()
                     && state == ElementState::Pressed
@@ -594,13 +584,6 @@ impl App {
             .filter(|p| p.surface == crate::session::ConfirmSurface::Settings)
         {
             pending.rects = crate::render::paint_account_switch_confirm(g, (w, h), cursor, pending);
-        }
-        view.weather.settings = self.weather.settings.clone();
-        g.weather_frame = view
-            .weather
-            .preview_frame(output.weather_preview, scale, [w, h], cursor);
-        if g.weather_frame.is_none() {
-            g.weather = None;
         }
         Self::paint_icon_tooltip(g, cursor, (w, h));
         if let Err(error) = g.render(&[], scale, 0.0, true) {

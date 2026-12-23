@@ -1,16 +1,11 @@
 //! 「외형」의 AppKit 폼 — wgpu 외형 쪽(`paint_appearance` · 팔레트 · 날씨 · 앱 하단바 · 세부)과 같은 묶음·값·동작이다.
-//! 터미널 미리보기만 wgpu 가 그 자리(`appearance-preview`)를 그린다.
 
 use super::*;
 use crate::macos_ui::settings::{Art, Button, Choice, Control, Group, Page, Row, RowArt};
 use crate::weather::model::{self as wm, Change, Effect, Mood, RainAmount, RainStyle, WeatherTarget};
 
-/// 미리보기 높이 — wgpu 외형 쪽의 최소 높이(`appearance_preview::preview_height`)와 같은 칸 하나에 셸 한 줄이 넉넉하다.
-const PREVIEW_H: f64 = 200.0;
-
 pub(super) fn appkit_page(s: &Snapshot) -> Page {
-    let mut groups = vec![Group::new(None).row(Row::new("", "", Some(Control::Canvas { id: "appearance-preview", height: PREVIEW_H })))];
-    groups.extend(themes(s));
+    let mut groups = themes(s);
     groups.push(look(s));
     if !crate::lite_mode() {
         groups.extend(weather(s));

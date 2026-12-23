@@ -5,7 +5,6 @@ use super::*;
 pub(crate) struct SettingsScene {
     category: SettingsCat,
     pub(crate) appearance_jump: Option<SettingsCat>,
-    pub(crate) appearance_shell: crate::native_settings::appearance_shell::PreviewShell,
     pub(crate) weather_phase: crate::weather::indicator::Phase,
     cache: crate::native_settings::SettingsCache,
     scroll: f32,
@@ -49,7 +48,6 @@ impl Default for SettingsScene {
         Self {
             category: SettingsCat::NAV[0],
             appearance_jump: None,
-            appearance_shell: Default::default(),
             weather_phase: crate::weather::indicator::Phase::Working,
             cache: crate::native_settings::SettingsCache::default(),
             scroll: 0.0,
@@ -175,7 +173,6 @@ impl SettingsScene {
             SettingsCat::Weather | SettingsCat::Statusbar => SettingsCat::Appearance,
             _ => category,
         };
-        if category != SettingsCat::Appearance { self.appearance_shell.close(); }
         if self.category != category || category == SettingsCat::Appearance {
             self.category = category;
             self.scroll = 0.0;
@@ -489,7 +486,6 @@ impl SettingsScene {
     }
 
     pub(crate) fn leave(&mut self) {
-        self.appearance_shell.close();
         self.invalidate_hits();
         self.close_dropdown();
         self.field_backup = None;

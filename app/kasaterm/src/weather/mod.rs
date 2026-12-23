@@ -45,16 +45,8 @@ pub(crate) struct WeatherState {
     rim_lines: Vec<(u64, u8, rim::Ledge, f32)>,
     ripple_acc: f32,
     ripple_tail: f32,
-    settings_preview: Option<SettingsPreview>,
     scale: f32,
     win: [f32; 2],
-}
-
-#[derive(Clone, Copy)]
-pub(crate) struct SettingsPreview {
-    pub(crate) rect: [f32; 4],
-    pub(crate) phase: Phase,
-    pub(crate) popup: Option<[f32; 4]>,
 }
 
 struct ShowerFade {
@@ -496,42 +488,6 @@ impl App {
 }
 
 impl WeatherState {
-    pub(crate) fn preview_animating(&mut self) -> bool {
-        self.settings_preview.is_some() && self.verdict().moving
-    }
-
-    pub(crate) fn preview_frame(&mut self, preview: Option<SettingsPreview>, scale: f32, win: [f32; 2], cursor: (f32, f32)) -> Option<gpu::Frame> {
-        self.settings_preview = preview;
-        let preview = preview?;
-        let v = self.verdict();
-        if !v.active {
-            self.showers.clear();
-            return None;
-        }
-        let s = &self.settings;
-        let showers = s.style == model::RainStyle::Showers;
-        use model::WeatherTarget;
-        let key = key_of("settings-weather-preview");
-        let mut kind = PlaceKind::Pane;
-        let amount = if showers {
-            let rule = s.indicator(preview.phase);
-            self.indicators.insert(key, rule);
-            if rule.weather.is_some() { s.amount } else { RainAmount::None }
-        } else if s.target == WeatherTarget::BackgroundOnly {
-            kind = PlaceKind::Panel;
-            s.amount
-        } else {
-            let over = if s.target == WeatherTarget::PickedOnly { PaneWeather::Picked } else { PaneWeather::Follow };
-            model::pane_amount(&s, over, s.target != WeatherTarget::UnfocusedOnly, PaneMood::Busy)
-        };
-        self.places = vec![Place { key, kind, rect: preview.rect, amount, focused: true, guard: preview.popup }];
-        // The sample is the only wet region on this settings page.
-        self.showers.retain(|k, _| *k == key);
-        self.scale = scale;
-        self.win = win;
-        Some(self.weather_step(v, cursor))
-    }
-
     fn weather_step(&mut self, v: Verdict, cursor: (f32, f32)) -> gpu::Frame {
         let now = Instant::now();
         let dt = self.last.map_or(1.0 / 30.0, |l| (now - l).as_secs_f32()).clamp(0.0, 0.1);
@@ -590,7 +546,7 @@ impl WeatherState {
                     res: [w, h, 1.0 / w, 1.0 / h],
                     t: [st.shower_time, dt, scale, crate::theme::radius_md()],
                     rain: [if s.beads { 1.0 } else { 0.0 }, s.wind() * 0.68, 0.0, if v.moving { 1.0 } else { 0.0 }],
-                    rip: st.settings_preview.and_then(|p| p.popup).map_or([0.0; 4], physical),
+                    rip: [0.0; 4],
                 },
                 places: regions, buttons: gpu::ButtonsU::zeroed(), canvas: win,
                 showers: true, rain: false, glass: false, ripple: false,
@@ -598,7 +554,7 @@ impl WeatherState {
                 boxes: Vec::new(), ripples: Vec::new(), inst,
             };
         }
-        let background = if st.settings_preview.is_some() { RainAmount::None } else { model::background_amount(&s) };
+        let background = model::background_amount(&s);
         let amount_at = |p: [f32; 2], places: &[Place]| {
             places.iter().find(|pl| sim::inside(p, pl.rect)).map_or(background, |pl| pl.amount)
         };
