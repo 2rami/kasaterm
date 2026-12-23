@@ -470,7 +470,6 @@ pub(super) fn paint_layouts(
     // 덱 위에 마우스가 있을 때 펼 명단. 루프 **밖에서** 그린다 — 안에서
     // 그리면 뒤에 오는 칸이 위에 얹혀 팝업이 잘린다.
     let mut deck_tip: Option<(f32, f32, Vec<TabPeek>)> = None;
-    let metrics = crate::chrome::SidebarMetrics::new(tab_strip_w);
     // 잘라 그린다 — 픽셀로 흐르니 카드가 칸 경계에 반쯤 걸친 상태가
     // 정상이다. 시저가 없으면 그 반쪽이 타이틀바와 트레이 위로 그대로
     // 삐져나온다(사이드바는 원래 클립을 안 세웠다).
@@ -507,14 +506,9 @@ pub(super) fn paint_layouts(
         // 칸이 **누구 자리인지** 말한다. 목록을 걷어낸 이상 얼굴이 여기
         // 없으면 사이드바 어디에도 학생이 없다(사용자 2026-08-11: "미니맵은
         // 학생뭔지 보여야해"). 도는 중이면 줄에서 그랬듯 걷는다.
-        // 상자는 바닥 띠 자리를 비우고 잡는다 — 걷기와 띠를 함께 그리기로
-        // 한 이상(아래 진행 바 참고), 안 비우면 세로로 갈린 칸에서 발밑에
-        // 띠가 파고든다(칸 31 · 얼굴 23 이면 2px).
-        let (fx, fy, face) = metrics.face_box(*r);
-        if metrics.map_label(mw, mh) {
-            crate::sidebar_map::paint_title(g, *r, &info.student.title);
-        }
-        // 얼굴은 어느 상태에서나 남는다 — 누구인지는 얼굴이, 무엇인지는 테두리와 모서리 표식이 말한다.
+        let (fx, fy, face) = crate::sidebar_map::layout(*r).face;
+        crate::sidebar_map::paint_title(g, *r, &info.student.title);
+        // 얼굴은 어느 상태에서나 남는다 — 누구인지는 얼굴이, 무엇인지는 테두리와 그 옆 그림·낱말이 말한다.
         let posed = info.signal.is_some_and(|s| s.paint_pose(g, &info.who, (fx, fy, face), info.quiet));
         if !posed {
             let walked = info.busy
@@ -547,24 +541,7 @@ pub(super) fn paint_layouts(
                 crate::sprites::draw_pane_number(g, &info.pane, ix, iy, isz);
             }
         }
-        cell_badge(g, *r, info);
-        // 일하는 중은 걷는 학생·움직이는 로고가 말하고, 바닥 줄에는 글만 얹는다 — 압축 몫 또는 도는 시간
-        // (2026-12-21 「미니맵도 아웃라인으로만 돼있어서 구분잘안가 … 스프라이트로만 구분하고」).
-        if minimap_has_bar(mw, mh) {
-            let (bx, by, bw) = (mx + 2.0, my + mh - MINI_BAR_H - MINI_BAR_PAD, mw - 4.0);
-            // 글자는 얼굴 오른쪽 밖이거나 얼굴보다 아래에 앉을 때만 — 칸은 5px 까지 작아지고, 우겨넣으면 얼굴 위에 숫자가
-            // 겹친다(2026-08-24 「도는 것끼리 오래된 순서가 안 보인다」).
-            if let Some((txt, col, bold)) = crate::render::activity_text(info.busy_secs, info.busy || info.bg_active, info.compact_pct) {
-                let fs = 9.0;
-                let lw = g.measure_chrome_text(&txt, fs, bold);
-                let lx = bx + bw - lw;
-                let below = by - fs + 2.0 >= fy + face && lx >= bx;
-                if below || lx >= fx + face + 2.0 {
-                    // 바닥 줄 위에 앉힌다 — 줄과 세로 중앙을 맞추면 글자 아래가 칸 밖으로 나간다.
-                    g.draw_text(lx, by - fs + 2.0, &txt, gpu::DrawOpts { font_size: fs, color: col, bold, italic: false });
-                }
-            }
-        }
+        if let Some(mark) = cell_mark(info) { mark.paint(g, *r); }
         // 탭이 여럿인 pane 은 칸 바닥 왼쪽에 **점 줄** — 몇째 탭이 앞에
         // 나와 있는지. 전엔 뒷장이 우상단으로 계단지는 카드 덱이었는데,
         // 폰 배치도가 점으로 말하게 되면서 데스크톱도 같은 말로 맞췄다
@@ -573,13 +550,9 @@ pub(super) fn paint_layouts(
         let n_tabs = info.tab_peeks.len();
         if n_tabs > 1 && mw > 16.0 && mh > 16.0 {
             let (dot, gap) = (2.5, 1.5);
-            let dy = if minimap_has_bar(mw, mh) {
-                my + mh - MINI_BAR_H - MINI_BAR_PAD - dot - 2.0
-            } else {
-                my + mh - dot - 2.0
-            };
+            let dy = my + mh - dot - 3.0;
             let shown = n_tabs.min(6);
-            let mut dx = mx + 3.0;
+            let mut dx = mx + 8.0;
             for t in info.tab_peeks.iter().take(shown) {
                 let w = if t.active { dot * 1.8 } else { dot };
                 let col = if t.active {
@@ -650,11 +623,9 @@ pub(super) fn paint_layouts(
         if let Some(signal) = info.signal.filter(|s| *s != PaneSignal::Behind) {
             signal.paint_edge(g, *r, false);
         }
-        let (fx, fy, face) = metrics.face_box(*r);
-        if metrics.map_label(mw, mh) {
-            crate::sidebar_map::paint_title(g, *r, &info.student.title);
-        }
-        // 얼굴은 어느 상태에서나 남는다 — 누구인지는 얼굴이, 무엇인지는 테두리와 모서리 표식이 말한다.
+        let (fx, fy, face) = crate::sidebar_map::layout(*r).face;
+        crate::sidebar_map::paint_title(g, *r, &info.student.title);
+        // 얼굴은 어느 상태에서나 남는다 — 누구인지는 얼굴이, 무엇인지는 테두리와 그 옆 그림·낱말이 말한다.
         let posed = info.signal.is_some_and(|s| s.paint_pose(g, &info.who, (fx, fy, face), info.quiet));
         if !posed {
             let walked = info.busy
@@ -677,9 +648,12 @@ pub(super) fn paint_layouts(
                 crate::sprites::draw_pane_number(g, &info.pane, ix, iy, isz);
             }
         }
-        if info.error || info.signal == Some(PaneSignal::Yours) {
-            cell_badge(g, *r, info);
-        } else if mw >= 22.0 {
+        // 좁은 칸은 표식 자리가 하나라, 부르는 상태가 아니면 「별도창」 표시가 쓴다.
+        let calls = info.error || info.signal.is_some_and(|s| s.solid_edge().is_some());
+        if mw >= 64.0 || calls {
+            if let Some(mark) = cell_mark(info) { mark.paint(g, *r); }
+        }
+        if mw >= 64.0 || (mw >= 22.0 && !calls) {
             g.queue_icon("external-link", mx + mw - 10.0, my + 2.0, 8.0, theme::text_mute());
         }
         end_item(g, info, mark);
@@ -688,16 +662,11 @@ pub(super) fn paint_layouts(
     (undock_tip, deck_tip)
 }
 
-/// 칸 모서리의 표식 — 내 차례는 느낌표, 오류는 삼각형. 도는 중에 도구 하나가 실패한 것도 삼각형은 선다.
-fn cell_badge(g: &mut gpu::GpuRenderer, cell: (f32, f32, f32, f32), info: &SidebarRowInfo) {
-    if let Some(signal) = info.signal {
-        signal.paint_badge(g, cell);
-    }
-    if info.error && info.signal != Some(PaneSignal::Yours) {
-        if let Some((x, y)) = crate::sidebar_map::badge(cell) {
-            g.queue_icon("triangle-alert", x, y, crate::sidebar_map::BADGE, theme::danger());
-        }
-    }
+/// 칸이 상태를 말하는 그림과 낱말.
+fn cell_mark(info: &SidebarRowInfo) -> Option<crate::sidebar_map::Mark> {
+    crate::sidebar_map::Mark::of(info.signal, info.busy, info.error && info.busy,
+        crate::render::activity_text(info.busy_secs, info.busy || info.bg_active, info.compact_pct),
+        !info.who.is_empty() || !info.agent.is_empty())
 }
 
 /// 펼친 방의 pane 줄. 탭 카드가 그 자리를 이미 비워 뒀으므로(레이아웃이

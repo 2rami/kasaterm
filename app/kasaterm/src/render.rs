@@ -226,27 +226,6 @@ fn elapsed_label(secs: u64) -> Option<String> {
     }
 }
 
-/// 배치도 칸 바닥의 진행 띠 — 높이와 그 아래 여백.
-pub(crate) const MINI_BAR_H: f32 = 2.0;
-pub(crate) const MINI_BAR_PAD: f32 = 2.0;
-/// 걷는 학생 상자가 얼굴보다 큰 몫(위 2 + 아래 2). 원본이 정사각 전신이라
-/// `draw_student_walk` 은 얼굴 상자를 4px 키워 그린다 — 자리를 셈할 때도 그만큼 본다.
-const MINI_WALK_PAD: f32 = 4.0;
-
-/// 그 칸에 띠를 그릴 수 있나. **얼굴 배치와 띠 그리기가 같은 답을 써야 한다** —
-/// 갈리면 자리를 안 비운 칸에 띠가 서거나(발밑에 겹친다) 빈 자리에 아무것도 안 온다.
-///
-/// 높이 하한이 띠·여백·걷기 상자(얼굴 최소 10 + 4)의 합이다. 그보다 좁은 칸은
-/// 띠를 포기한다 — 2px 띠를 우겨넣느니 학생이 온전한 쪽이 낫고, 그런 칸은 얼굴이
-/// 이미 칸을 꽉 채워 띠가 읽히지도 않는다.
-pub(crate) fn minimap_has_bar(mw: f32, mh: f32) -> bool {
-    mw > 10.0 && mh > MINI_BAR_H + MINI_BAR_PAD + 10.0 + MINI_WALK_PAD
-}
-
-/// 칸 안 얼굴 상자 `(x, y, 변)` — 띠 자리를 뺀 나머지의 중앙.
-///
-/// 띠가 **실제로 서는 동안만** 자리를 빼면 걷기 시작·끝마다 얼굴이 튀므로, 띠를
-/// 그릴 수 있는 칸이면 도는 중이든 아니든 늘 뺀다.
 /// 점선 사각 — 배치도의 「별도창」 칸 테두리. 실선 칸(트리 안)과 한눈에 갈리도록
 /// 3px 긋고 2px 쉰다. 얇은 1px 선을 gpu.rect 조각으로 잇는다.
 pub(crate) fn dashed_rect(g: &mut gpu::GpuRenderer, x: f32, y: f32, w: f32, h: f32, col: [u8; 4]) {
@@ -266,10 +245,6 @@ pub(crate) fn dashed_rect(g: &mut gpu::GpuRenderer, x: f32, y: f32, w: f32, h: f
         g.rect(x + w - 1.0, y + t, 1.0, seg, col);
         t += ON + OFF;
     }
-}
-
-pub(crate) fn minimap_face_box(mx: f32, my: f32, mw: f32, mh: f32) -> (f32, f32, f32) {
-    crate::sidebar_map::layout((mx, my, mw, mh)).face
 }
 
 /// 오래 도는 것일수록 눈에 띄게 — 색과 굵기로 세 단(사용자 2026-08-24 조건).
@@ -301,16 +276,18 @@ pub(crate) fn map_cell(
     signal: Option<PaneSignal>,
     quiet: bool,
 ) {
-    round_rect(g, x, y, w, h, 2.0, signal.and_then(PaneSignal::solid_edge).unwrap_or(edge));
+    let r = crate::pane_signal::corner(w, h);
+    let ri = (r - 1.5).max(0.0);
+    round_rect(g, x, y, w, h, r, signal.and_then(PaneSignal::solid_edge).unwrap_or(edge));
     if w <= 5.0 || h <= 5.0 {
         return;
     }
     // 고른 칸도 테두리로만 말한다. 통으로 칠하면 칸이 하나인 방에서 카드 머리 아래가 통짜 색 덩어리가 된다(실측).
     let inner = (x + 1.5, y + 1.5, w - 3.0, h - 3.0);
-    round_rect(g, inner.0, inner.1, inner.2, inner.3, 1.5, theme::panel_bg());
+    round_rect(g, inner.0, inner.1, inner.2, inner.3, ri, theme::panel_bg());
     if let Some(s) = signal {
         if let Some(col) = s.fill(quiet) {
-            round_rect(g, inner.0, inner.1, inner.2, inner.3, 1.5, col);
+            round_rect(g, inner.0, inner.1, inner.2, inner.3, ri, col);
         }
         s.paint_edge(g, (x, y, w, h), cur);
     }
@@ -6405,56 +6382,6 @@ pub(crate) fn paint_character_swap_confirm(
         Button { label: "다시 띄우기", action: CharacterSwapBtn::Relaunch, face: CharacterSwapBtn::Relaunch.face(risky) },
         Button { label: "취소", action: CharacterSwapBtn::Cancel, face: CharacterSwapBtn::Cancel.face(risky) },
     ], CharacterSwapBtn::Relaunch)
-}
-
-#[cfg(test)]
-mod minimap_box_tests {
-    use super::*;
-
-    /// 도는 칸에는 걷기와 띠가 **함께** 선다(사용자 2026-08-24). 그러면 둘이 자리를
-    /// 다투는데, 화면으로는 잡기 어렵다 — 겹치는 건 세로로 갈린 좁은 칸뿐이고
-    /// 스프라이트 하단이 발이라 「좀 지저분하다」로만 보인다. 산술로 못 박는다.
-    ///
-    /// 방 카드 높이는 `36 + 13*pane수` 를 46..150 으로 조인 값이고(session.rs),
-    /// 칸은 그것을 split 트리로 나눈 조각이다 — 아래 치수가 그 범위다.
-    #[test]
-    fn walking_student_never_touches_the_bar() {
-        for (mw, mh) in [
-            (200.0, 31.0), // 세로 2분할 — 자리를 안 비우면 여기서 2px 겹쳤다
-            (200.0, 19.0), // 띠가 서는 가장 좁은 칸
-            (100.0, 62.0), // 가로 2분할
-            (60.0, 25.0),
-            (200.0, 150.0), // 가장 큰 카드
-        ] {
-            assert!(minimap_has_bar(mw, mh), "{mw}x{mh}: 이 칸엔 띠가 서야 한다");
-            let (_, fy, face) = minimap_face_box(0.0, 0.0, mw, mh);
-            // `draw_student_walk` 는 얼굴 상자를 위로 2px 올리고 4px 키워 그린다.
-            let walk_bottom = fy - MINI_WALK_PAD / 2.0 + face + MINI_WALK_PAD;
-            let bar_top = mh - MINI_BAR_H - MINI_BAR_PAD;
-            assert!(
-                walk_bottom <= bar_top,
-                "{mw}x{mh}: 걷기 하단 {walk_bottom} 이 띠 {bar_top} 를 파고든다"
-            );
-            assert!(fy >= 0.0, "{mw}x{mh}: 얼굴이 칸 위로 넘쳤다");
-        }
-    }
-
-    /// 띠가 안 서는 칸은 자리를 안 뺀다 — 뺐다면 그 칸만 얼굴이 이유 없이 작아진다.
-    #[test]
-    fn tiny_cells_give_the_whole_box_to_the_face() {
-        for (mw, mh) in [(8.0, 40.0), (200.0, 15.0), (5.0, 5.0)] {
-            assert!(!minimap_has_bar(mw, mh));
-            let (_, fy, face) = minimap_face_box(0.0, 0.0, mw, mh);
-            assert_eq!(fy, (mh - face) / 2.0, "{mw}x{mh}: 안 그릴 띠 자리를 뺐다");
-        }
-    }
-
-    /// 이름을 둘 폭이 없는 칸은 얼굴을 가운데에 남긴다.
-    #[test]
-    fn face_is_centered_horizontally() {
-        let (fx, _, face) = minimap_face_box(10.0, 0.0, 60.0, 62.0);
-        assert_eq!(fx, 10.0 + (60.0 - face) / 2.0);
-    }
 }
 
 #[cfg(test)]

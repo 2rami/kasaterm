@@ -102,6 +102,7 @@ abstract final class Glyphs {
   static IconData get keyboard_alt_outlined => _apple ? CupertinoIcons.keyboard : Icons.keyboard_alt_outlined;
   static IconData get keyboard_arrow_down => _apple ? CupertinoIcons.chevron_down : Icons.keyboard_arrow_down;
   static IconData get keyboard_arrow_up => _apple ? CupertinoIcons.chevron_up : Icons.keyboard_arrow_up;
+  static IconData get layers_rounded => _apple ? CupertinoIcons.square_stack_3d_down_right : Icons.layers_outlined;
   static IconData get laptop_mac_rounded => _apple ? CupertinoIcons.device_laptop : Icons.laptop_mac_rounded;
   static IconData get laptop_outlined => _apple ? CupertinoIcons.device_laptop : Icons.laptop_outlined;
   static IconData get light_mode_outlined => _apple ? CupertinoIcons.sun_max : Icons.light_mode_outlined;

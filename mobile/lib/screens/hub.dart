@@ -1407,9 +1407,12 @@ class _MiniCellState extends State<_MiniCell> {
     return LayoutBuilder(
       builder: (context, box) {
         final ch = box.maxHeight;
-        final roomy = box.maxWidth >= 64 && ch >= 44;
+        // 넉넉한 칸은 두 줄 — 위에 캐릭터와 상태(그림 · 낱말), 아래에 칸 폭을 다 쓰는 이름. 데스크톱 배치도 칸
+        // (`sidebar_map::layout`)과 같은 짜임이다.
+        final roomy = p != null && box.maxWidth >= 64 && ch >= 50;
         final dots = tabbed && ch >= 36;
-        final face = math.min((ch - (dots ? 8 : 0)) * 0.55, 30.0);
+        final face = roomy ? 28.0 : math.min((ch - (dots ? 8 : 0)) * 0.55, 30.0);
+        final mark = p == null ? null : CellMark.of(p, signal);
         Widget portrait(Pane q) {
           final still = StudentFace.of(q, server: widget.server, size: face);
           // 하는 중인 학생은 데스크톱 배치도 칸처럼 얼굴과 같은 상자에서 걷고, 내 차례·끝남은 몸짓으로 선다. 몸짓은
@@ -1417,37 +1420,47 @@ class _MiniCellState extends State<_MiniCell> {
           if (busy) return walkingFace(still, working: true, server: widget.server, pane: q, size: face);
           final motion = signal?.pose;
           if (motion == null) return still;
-          return posingFace(still, motion: motion, server: widget.server, pane: q, size: math.min(face * 1.25, ch * 0.62));
+          return posingFace(still, motion: motion, server: widget.server, pane: q, size: face * 1.12);
         }
-        Widget student(Pane? q) => Center(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (q == null && face >= 14)
-                // 학생이 안 앉은 칸(맨 셸)도 빈 상자로 두지 않는다 — 깨진 칸으로
-                // 읽힌다(2026-09-08 폰 실물 점검).
-                Icon(
-                  Glyphs.terminal,
-                  size: face * 0.6,
-                  color: scheme.outline.withValues(alpha: 0.7),
-                ),
-              if (q != null && face >= 14) portrait(q),
-              if (q != null && roomy)
-                Padding(
-                  padding: const EdgeInsets.only(top: 2),
-                  child: Text(
+        Widget student(Pane? q) {
+          if (q != null && roomy) {
+            return Padding(
+              padding: EdgeInsets.fromLTRB(8, 0, 4, dots ? 6 : 0),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(children: [
+                    // 몸짓은 얼굴 상자보다 조금 커도 자리는 얼굴 그대로 쥔다 — 이름 줄이 칸마다 오르내리지 않게.
+                    SizedBox.square(
+                      dimension: face,
+                      child: OverflowBox(maxWidth: face * 1.2, maxHeight: face * 1.2, child: portrait(q)),
+                    ),
+                    const SizedBox(width: 6),
+                    if (mark != null) Expanded(child: mark),
+                  ]),
+                  const SizedBox(height: 4),
+                  Text(
                     q.mapTitle,
-                    style: Theme.of(
-                      context,
-                    ).textTheme.labelSmall?.copyWith(color: scheme.onSurface),
+                    style: Theme.of(context).textTheme.labelSmall?.copyWith(color: scheme.onSurface),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
-                ),
-              if (dots) const SizedBox(height: 8),
-            ],
-          ),
-        );
+                ],
+              ),
+            );
+          }
+          if (face < 14) return const SizedBox.shrink();
+          return Center(
+            child: Padding(
+              padding: EdgeInsets.only(bottom: dots ? 8 : 0),
+              // 학생이 안 앉은 칸(맨 셸)도 빈 상자로 두지 않는다 — 깨진 칸으로 읽힌다(2026-09-08 폰 실물 점검).
+              child: q == null
+                  ? Icon(Glyphs.terminal, size: face * 0.6, color: scheme.outline.withValues(alpha: 0.7))
+                  : portrait(q),
+            ),
+          );
+        }
         final front = AnimatedContainer(
           duration: const Duration(milliseconds: 300),
           curve: Curves.easeOut,
@@ -1510,18 +1523,10 @@ class _MiniCellState extends State<_MiniCell> {
                         ],
                       ),
                     ),
-                  if (SignalBadge.shows(signal) && ch >= 32)
-                    Positioned(top: 4, right: 4, child: IgnorePointer(child: SignalBadge(signal!)))
-                  else if (roomy && _corner(p) != null)
-                    Positioned(top: 3, right: 5, child: IgnorePointer(child: Text(
-                      _corner(p)!,
-                      style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                        color: p!.isCompacting ? scheme.primary : scheme.onSurfaceVariant,
-                        fontWeight: p.isCompacting ? FontWeight.w600 : null,
-                      ),
-                    ))),
+                  if (!roomy && mark != null && ch >= 32)
+                    Positioned(top: 4, right: 4, child: IgnorePointer(child: mark.iconOnly())),
                   if (childrenRunning && ch >= 32)
-                    Positioned(top: 3, left: 3, child: IgnorePointer(child: Semantics(
+                    Positioned(top: 3, right: 3, child: IgnorePointer(child: Semantics(
                       label: '서브에이전트 ${p!.subagents.length}개 실행 중',
                       child: Container(
                         key: ValueKey('subagent-badge-${p.viewKey}'),
@@ -1564,15 +1569,6 @@ class _MiniCellState extends State<_MiniCell> {
     );
   }
 }
-
-/// 칸 오른쪽 위의 작은 글 — 압축이면 몫, 하는 중이면 도는 시간.
-String? _corner(Pane? p) => p == null
-    ? null
-    : p.isCompacting
-    ? (p.compactPct == null ? null : '${p.compactPct}%')
-    : p.isBusy
-    ? elapsedLabel(p.busySecs)
-    : null;
 
 /// 칸 위쪽의 탭 줄 — 탭마다 작은 얼굴, 앞에 나온 탭은 테. 누르면 그 탭이 열린다.
 /// 데스크톱 pane 머리의 탭 줄을 지도 크기로 줄인 것.

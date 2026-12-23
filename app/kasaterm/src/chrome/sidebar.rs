@@ -29,7 +29,8 @@ impl SidebarMetrics {
             panes as f32 * self.row_h() + crate::sidebar_pulse::LIST_TOP_GAP
         } else {
             let scale = if self.density.is_wide() { (self.width / crate::SIDEBAR_W).min(2.2) } else { 1.0 };
-            ((36.0 + 13.0 * panes as f32).clamp(46.0, 150.0) * scale).round()
+            // 두 줄 칸(`sidebar_map::layout`)이 두 층까지 서는 높이.
+            ((44.0 + 20.0 * panes as f32).clamp(66.0, 200.0) * scale).round()
         }
     }
 
@@ -44,14 +45,6 @@ impl SidebarMetrics {
         (columns, width, row_h, count.div_ceil(columns) as f32 * row_h)
     }
 
-    pub(crate) fn map_label(self, width: f32, height: f32) -> bool {
-        crate::sidebar_map::has_title(width, height)
-    }
-
-    pub(crate) fn face_box(self, r: (f32, f32, f32, f32)) -> (f32, f32, f32) {
-        let (x, y, w, h) = r;
-        crate::render::minimap_face_box(x, y, w, h)
-    }
 }
 
 #[cfg(test)]
@@ -82,15 +75,11 @@ mod tests {
     }
 
     #[test]
-    fn wider_maps_gain_readable_height_and_keep_labels_below_faces() {
+    fn wider_maps_gain_readable_height() {
         let base = SidebarMetrics::new(240.0).body_h(6, false);
         let wide = SidebarMetrics::new(360.0);
         let spacious = SidebarMetrics::new(520.0);
         assert!(wide.body_h(6, false) > base);
         assert!(spacious.body_h(6, false) > wide.body_h(6, false));
-        for m in [wide, spacious] {
-            let (_, y, face) = m.face_box((0.0, 0.0, 100.0, 70.0));
-            assert!(y >= 0.0 && y + face < 70.0 - 28.0);
-        }
     }
 }

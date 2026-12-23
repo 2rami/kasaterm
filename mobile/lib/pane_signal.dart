@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 
+import 'glyphs.dart';
 import 'look.dart';
 import 'server.dart';
 import 'status_style.dart';
@@ -243,25 +244,74 @@ class _EdgePainter extends CustomPainter {
       old.signal != signal || old.tone != tone || old.radius != radius || old.inset != inset || old.percent != percent;
 }
 
-/// 칸 모서리의 표식 — 내 차례는 느낌표, 오류는 삼각형.
-class SignalBadge extends StatelessWidget {
-  const SignalBadge(this.signal, {super.key});
+/// 칸이 상태를 말하는 그림과 낱말 — 낱말은 명사 하나다. 데스크톱 `sidebar_map::Mark` 와 같은 말·같은 그림이다.
+class CellMark extends StatelessWidget {
+  const CellMark._(this.word, {this.signal, this.icon, this.tone, this.strong = false, this.wordless = false});
 
-  final PaneSignal signal;
+  final String word;
 
-  static bool shows(PaneSignal? s) => s == PaneSignal.yours || s == PaneSignal.trouble;
+  /// 직접 그리는 표식(확인 느낌표 · 오류 삼각형 · 완료 동그라미). 없으면 [icon] 이다.
+  final PaneSignal? signal;
+  final IconData? icon;
+
+  /// 그림 색. 없으면 흐린 글자색.
+  final Color Function(ColorScheme)? tone;
+  final bool strong, wordless;
+
+  /// 쉬는 맨 셸은 말할 것이 없다.
+  static CellMark? of(Pane p, PaneSignal? signal) => switch (signal) {
+    PaneSignal.yours => CellMark._('확인', signal: signal, strong: true),
+    PaneSignal.trouble => CellMark._('오류', signal: signal, strong: true),
+    PaneSignal.done => CellMark._('완료', signal: signal, strong: true),
+    PaneSignal.compacting => CellMark._(p.compactPct == null ? '압축' : '${p.compactPct}%',
+        icon: Glyphs.compress_rounded, tone: PaneSignal.compacting.tone, strong: true),
+    PaneSignal.behind => CellMark._('백그라운드', icon: Glyphs.layers_rounded),
+    null when p.isBusy => CellMark._(elapsedLabel(p.busySecs) ?? '작업', icon: Glyphs.history),
+    null => p.isShell || p.closed || p.offline ? null : CellMark._('휴식', icon: Glyphs.dark_mode_outlined, tone: (s) => s.onSurfaceVariant.withValues(alpha: 0.75)),
+  };
+
+  static const _gap = 4.0;
+
+  CellMark iconOnly() => CellMark._(word, signal: signal, icon: icon, tone: tone, strong: strong, wordless: true);
 
   @override
-  Widget build(BuildContext context) => SizedBox.square(
-    dimension: Look.signalBadge,
-    child: CustomPaint(painter: _BadgePainter(signal, signal.tone(Theme.of(context).colorScheme))),
-  );
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final quiet = tone?.call(scheme) ?? scheme.onSurfaceVariant;
+    final glyph = SizedBox.square(
+      dimension: Look.signalBadge + 1,
+      child: signal == null
+          ? Icon(icon, size: Look.signalBadge + 1, color: quiet)
+          : CustomPaint(painter: _BadgePainter(signal!, signal!.tone(scheme), scheme.onPrimary)),
+    );
+    if (wordless) return Semantics(label: word, child: glyph);
+    // 부르는 것과 끝난 것은 같은 색이 깔린 칸 위라 글자는 본문색이다.
+    final ink = switch (signal) {
+      PaneSignal.yours || PaneSignal.done => scheme.onSurface,
+      PaneSignal.trouble => scheme.error,
+      _ => quiet,
+    };
+    final style = theme.textTheme.labelSmall?.copyWith(color: ink, fontWeight: strong ? FontWeight.w700 : null);
+    return LayoutBuilder(builder: (context, box) {
+      final text = TextPainter(
+        text: TextSpan(text: word, style: style),
+        textDirection: TextDirection.ltr,
+        textScaler: MediaQuery.textScalerOf(context),
+      )..layout();
+      final fits = Look.signalBadge + 1 + _gap + text.width <= box.maxWidth;
+      text.dispose();
+      // 낱말이 안 들어가는 좁은 칸은 자르지 않고 그림만 남긴다.
+      if (!fits) return Align(alignment: Alignment.centerLeft, child: Semantics(label: word, child: glyph));
+      return Row(children: [glyph, const SizedBox(width: _gap), Text(word, maxLines: 1, softWrap: false, style: style)]);
+    });
+  }
 }
 
 class _BadgePainter extends CustomPainter {
-  const _BadgePainter(this.signal, this.tone);
+  const _BadgePainter(this.signal, this.tone, this.ink);
   final PaneSignal signal;
-  final Color tone;
+  final Color tone, ink;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -279,6 +329,21 @@ class _BadgePainter extends CustomPainter {
       mark(const Color(0xff261a0c), d * 0.2, d * 0.38);
       return;
     }
+    if (signal == PaneSignal.done) {
+      canvas.drawCircle(Offset(d / 2, d / 2), d / 2, Paint()..color = tone);
+      canvas.drawPath(
+        ui.Path()
+          ..moveTo(d * 0.28, d * 0.52)
+          ..lineTo(d * 0.44, d * 0.67)
+          ..lineTo(d * 0.73, d * 0.35),
+        Paint()
+          ..color = ink
+          ..style = PaintingStyle.stroke
+          ..strokeCap = StrokeCap.round
+          ..strokeJoin = StrokeJoin.round
+          ..strokeWidth = d * 0.13);
+      return;
+    }
     final edge = d * 0.12;
     final path = ui.Path()
       ..moveTo(d / 2, edge)
@@ -294,5 +359,5 @@ class _BadgePainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_BadgePainter old) => old.signal != signal || old.tone != tone;
+  bool shouldRepaint(_BadgePainter old) => old.signal != signal || old.tone != tone || old.ink != ink;
 }

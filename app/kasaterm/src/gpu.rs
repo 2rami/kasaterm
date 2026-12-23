@@ -3456,6 +3456,8 @@ impl GpuRenderer {
             "weather-snow" => include_str!("../assets/icons/weather-snow.svg"),
             "weather-storm" => include_str!("../assets/icons/weather-storm.svg"),
             "moon" => include_str!("../assets/icons/moon.svg"),
+            "clock" => include_str!("../assets/icons/clock.svg"),
+            "layers" => include_str!("../assets/icons/layers.svg"),
             "folder" => include_str!("../assets/icons/folder.svg"),
             "square" => include_str!("../assets/icons/square.svg"),
             "square-check" => include_str!("../assets/icons/square-check.svg"),

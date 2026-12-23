@@ -503,11 +503,8 @@ fn draw_cell(
     } else {
         theme::with_alpha(theme::border(), 0x66)
     }, cur, signal, done == Some(true));
-    let metrics = crate::chrome::SidebarMetrics::new(view.2);
-    let (fx, fy, face) = metrics.face_box(cell);
-    if metrics.map_label(mw, mh) {
-        crate::sidebar_map::paint_title(g, cell, &crate::sidebar_pulse::row_title(&row.title, "터미널"));
-    }
+    let (fx, fy, face) = crate::sidebar_map::layout(cell).face;
+    crate::sidebar_map::paint_title(g, cell, &crate::sidebar_pulse::row_title(&row.title, "터미널"));
     let phase = crate::sprites::anim_phase_secs();
     let who = deck.iter().find(|r| !r.name.is_empty()).map_or("", |r| r.name.as_str());
     let posed = signal.is_some_and(|s| s.paint_pose(g, who, (fx, fy, face), done == Some(true)));
@@ -518,24 +515,14 @@ fn draw_cell(
         g.queue_icon(icon, fx + (face - size) / 2.0, fy + (face - size) / 2.0, size, theme::text_dim());
         crate::sprites::draw_pane_number(g, &row.remote_id, fx + (face - size) / 2.0, fy + (face - size) / 2.0, size);
     }
-    if let Some(signal) = signal {
-        signal.paint_badge(g, cell);
-        if signal == PaneSignal::Trouble {
-            if let Some((x, y)) = crate::sidebar_map::badge(cell) {
-                g.queue_icon("triangle-alert", x, y, crate::sidebar_map::BADGE, theme::danger());
-            }
-        }
+    if let Some(mark) = crate::sidebar_map::Mark::of(signal, busy, false, None, machine.online && !who.is_empty()) {
+        mark.paint(g, cell);
     }
-    let has_bar = crate::render::minimap_has_bar(mw, mh);
     // 탭은 바닥의 점 줄 — 첫 점(바깥 자리)이 넓고, 나머지는 흐리게. 본기기와 같은 그림.
     if deck.len() > 1 && mw > 16.0 && mh > 16.0 {
         let (dot, gap) = (2.5, 1.5);
-        let dy = if has_bar {
-            my + mh - crate::render::MINI_BAR_H - crate::render::MINI_BAR_PAD - dot - 2.0
-        } else {
-            my + mh - dot - 2.0
-        };
-        let mut dx = mx + 3.0;
+        let dy = my + mh - dot - 3.0;
+        let mut dx = mx + 8.0;
         for (k, _) in deck.iter().take(6).enumerate() {
             let w = if k == 0 { dot * 1.8 } else { dot };
             let col = if k == 0 { theme::text_dim() } else { theme::with_alpha(theme::text_mute(), 0x70) };

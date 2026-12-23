@@ -1,67 +1,123 @@
 use super::*;
+use crate::pane_signal::PaneSignal;
 
 type Rect = (f32, f32, f32, f32);
+/// 글 없이 얼굴만 서는 칸의 얼굴과, 글이 함께 서는 칸의 얼굴.
 const FACE: f32 = 26.0;
-const FONT: f32 = 12.0;
+const CARD_FACE: f32 = 24.0;
+const FONT: f32 = 11.5;
 const LINE: f32 = 16.0;
+/// 상태 그림의 지름과 상태 낱말의 글자.
+const MARK: f32 = 12.0;
+const WORD: f32 = 10.5;
 
+/// 배치도 칸 안의 자리. 넉넉한 칸은 두 줄이다 — 위에 캐릭터와 상태(그림 · 낱말), 아래에 칸 폭을 다 쓰는 이름. 낮은 칸은 한 줄로
+/// 줄여 상태를 그림만 남기고, 더 작은 칸은 캐릭터만 선다. 폰·태블릿 지도 칸(`hub.dart _MiniCell`)과 같은 짜임이다.
 pub(crate) struct Layout {
     pub face: (f32, f32, f32),
     title: Option<Rect>,
-    lines: usize,
-    horizontal: bool,
+    mark: Option<MarkAt>,
+}
+
+#[derive(Clone, Copy)]
+enum MarkAt {
+    /// 그림 뒤에 낱말까지 — (왼쪽, 세로 가운데, 쓸 수 있는 폭).
+    Word(f32, f32, f32),
+    /// 그림만 — 왼쪽 위.
+    Icon(f32, f32),
 }
 
 pub(crate) fn layout((x, y, w, h): Rect) -> Layout {
-    let footer = if crate::render::minimap_has_bar(w, h) { 8.0 } else { 0.0 };
-    let available = (h - footer).max(0.0);
-    let face = FACE.min((w - 12.0).max(0.0)).min((available - 4.0).max(0.0));
-    if w >= 80.0 && (36.0..64.0).contains(&h) {
-        let lines = if h >= 52.0 { 2 } else { 1 };
-        let height = lines as f32 * LINE;
+    if w >= 64.0 && h >= 48.0 {
+        let face = CARD_FACE;
+        let top = y + (h - face - 4.0 - LINE) * 0.5;
+        let after = x + 7.0 + face + 6.0;
         Layout {
-            face: (x + 8.0, y + (available - face) * 0.5, face),
-            title: Some((x + face + 16.0, y + (available - height) * 0.5, w - face - 24.0, height)),
-            lines,
-            horizontal: true,
+            face: (x + 7.0, top, face),
+            title: Some((x + 8.0, top + face + 4.0, w - 14.0, LINE)),
+            mark: Some(MarkAt::Word(after, top + face * 0.5, x + w - 5.0 - after)),
         }
-    } else if w >= 64.0 && h >= 64.0 {
-        let lines = if h >= 88.0 { 2 } else { 1 };
-        let height = lines as f32 * LINE;
-        let gap = if lines == 2 { 6.0 } else { 2.0 };
-        let top = y + (available - face - gap - height).max(0.0) * 0.5;
+    } else if w >= 80.0 && h >= 28.0 {
+        let face = CARD_FACE.min(h - 6.0);
+        let left = x + 6.0 + face + 7.0;
         Layout {
-            face: (x + (w - face) * 0.5, top, face),
-            title: Some((x + 6.0, top + face + gap, w - 12.0, height)),
-            lines,
-            horizontal: false,
+            face: (x + 6.0, y + (h - face) * 0.5, face),
+            title: Some((left, y + (h - LINE) * 0.5, x + w - MARK - 11.0 - left, LINE)),
+            mark: Some(MarkAt::Icon(x + w - MARK - 6.0, y + (h - MARK) * 0.5)),
         }
     } else {
+        let face = FACE.min((w - 12.0).max(0.0)).min((h - 4.0).max(0.0));
         Layout {
-            face: (x + (w - face) * 0.5, y + (available - face) * 0.5, face),
+            face: (x + (w - face) * 0.5, y + (h - face) * 0.5, face),
             title: None,
-            lines: 0,
-            horizontal: false,
+            mark: (face >= 18.0).then_some(MarkAt::Icon(x + w - MARK - 3.0, y + 3.0)),
         }
     }
 }
 
-/// 칸 모서리 표식(느낌표·삼각형)의 지름.
-pub(crate) const BADGE: f32 = 12.0;
-
-/// 표식의 왼쪽 위. 이름이 얼굴 오른쪽에 서는 넓은 칸은 글을 피해 얼굴 어깨에, 그 밖은 칸 오른쪽 위에 앉는다. 너무 작은 칸은 없다.
-pub(crate) fn badge(cell: Rect) -> Option<(f32, f32)> {
-    let (x, y, w, _) = cell;
-    let l = layout(cell);
-    let (fx, fy, face) = l.face;
-    if face < 18.0 {
-        return None;
-    }
-    Some(if l.horizontal { (fx + face - 5.0, (fy - 5.0).max(y + 2.0)) } else { (x + w - BADGE - 3.0, y + 3.0) })
+/// 칸이 상태를 말하는 그림과 낱말. 낱말은 명사 하나다.
+pub(crate) struct Mark {
+    icon: &'static str,
+    word: String,
+    tint: [u8; 4],
+    ink: [u8; 4],
+    strong: bool,
 }
 
-pub(crate) fn has_title(width: f32, height: f32) -> bool {
-    layout((0.0, 0.0, width, height)).title.is_some()
+impl Mark {
+    /// `activity` 는 도는 시간이나 압축 몫([`crate::render::activity_text`]), `stumbled` 는 도는 중에 도구 하나가 실패한 것.
+    /// 캐릭터도 하네스도 없는 칸(`agent` 거짓)이 쉬면 말할 것이 없다.
+    pub(crate) fn of(signal: Option<PaneSignal>, busy: bool, stumbled: bool, activity: Option<(String, [u8; 4], bool)>, agent: bool) -> Option<Self> {
+        let plain = |icon, word: &str, col| Some(Self { icon, word: word.into(), tint: col, ink: col, strong: false });
+        let loud = |icon, word: &str, tint, ink| Some(Self { icon, word: word.into(), tint, ink, strong: true });
+        match signal {
+            Some(s @ PaneSignal::Yours) => loud("", "확인", s.tone(), theme::text()),
+            Some(s @ PaneSignal::Trouble) => loud("triangle-alert", "오류", s.tone(), s.tone()),
+            Some(s @ PaneSignal::Done) => loud("check", "완료", s.tone(), theme::text()),
+            Some(s @ PaneSignal::Compacting(_)) => Some(Self { icon: "chevrons-down-up", word: activity.map_or("압축".into(), |(text, ..)| text), tint: s.tone(), ink: s.tone(), strong: true }),
+            None if busy => {
+                let (word, ink, strong) = activity.unwrap_or_else(|| ("작업".into(), theme::text_dim(), false));
+                let (icon, tint) = if stumbled { ("triangle-alert", theme::danger()) } else { ("clock", ink) };
+                Some(Self { icon, word, tint, ink, strong })
+            }
+            Some(PaneSignal::Behind) => plain("layers", "백그라운드", theme::text_dim()),
+            None if agent => plain("moon", "휴식", theme::text_mute()),
+            None => None,
+        }
+    }
+
+    /// 칸의 정해진 자리에 그린다. 낱말이 안 들어가는 폭이면 그림만 선다.
+    pub(crate) fn paint(&self, g: &mut gpu::GpuRenderer, cell: Rect) {
+        match layout(cell).mark {
+            Some(MarkAt::Icon(x, y)) => self.icon(g, x, y),
+            Some(MarkAt::Word(x, cy, room)) => {
+                self.icon(g, x, cy - MARK * 0.5);
+                if MARK + 4.0 + g.measure_chrome_text(&self.word, WORD, self.strong) <= room {
+                    g.draw_text(x + MARK + 4.0, cy - WORD * 0.5 + 0.5, &self.word,
+                        gpu::DrawOpts { font_size: WORD, color: self.ink, bold: self.strong, italic: false });
+                }
+            }
+            None => {}
+        }
+    }
+
+    fn icon(&self, g: &mut gpu::GpuRenderer, x: f32, y: f32) {
+        // 부르는 것과 끝난 것은 같은 색이 깔린 칸 위에 서므로 꽉 찬 동그라미로 띄운다.
+        let disc = |g: &mut gpu::GpuRenderer| g.round_rect_fill(x, y, MARK, MARK, MARK * 0.5, self.tint);
+        match self.icon {
+            "" => {
+                disc(g);
+                let ink = [38, 26, 12, 255];
+                g.round_rect_fill(x + MARK * 0.5 - 0.9, y + 2.5, 1.8, 4.6, 0.9, ink);
+                g.round_rect_fill(x + MARK * 0.5 - 0.9, y + 8.0, 1.8, 1.8, 0.9, ink);
+            }
+            "check" => {
+                disc(g);
+                g.queue_icon("check", x + 2.0, y + 2.0, MARK - 4.0, theme::foreground_on(self.tint));
+            }
+            icon => g.queue_icon(icon, x, y, MARK, self.tint),
+        }
+    }
 }
 
 /// 자른 글 줄과 그 폭. 사이드바 글은 장마다 다시 그리는데, 자를 자리를 찾느라 글자 하나씩 폭을 재서 사용자 앱
@@ -129,19 +185,13 @@ pub(crate) fn with_fitted<R>(
     })
 }
 
-pub(crate) fn paint_title(g: &mut gpu::GpuRenderer, rect: Rect, title: &str) {
-    let layout = layout(rect);
-    let Some((x, y, w, h)) = layout.title else { return };
-    g.push_clip(x, y, w, h);
-    with_fitted(g, title, w, FONT, false, layout.lines, |g, fit| {
-        let top = y + (h - fit.len() as f32 * LINE) * 0.5;
-        for (i, (line, width)) in fit.iter().enumerate() {
-            let left = if layout.horizontal { x } else { x + (w - width).max(0.0) * 0.5 };
-            g.draw_text(left, top + i as f32 * LINE, line,
-                gpu::DrawOpts { font_size: FONT, color: theme::text(), bold: false, italic: false });
+pub(crate) fn paint_title(g: &mut gpu::GpuRenderer, cell: Rect, title: &str) {
+    let Some((x, y, w, _)) = layout(cell).title else { return };
+    with_fitted(g, title, w, FONT, false, 0, |g, fit| {
+        for (line, _) in fit {
+            g.draw_text(x, y + (LINE - FONT) * 0.5, line, gpu::DrawOpts { font_size: FONT, color: theme::text(), bold: false, italic: false });
         }
     });
-    g.pop_clip();
 }
 
 #[cfg(test)]
@@ -152,21 +202,45 @@ mod tests {
     fn growing_room_cards_does_not_grow_the_portrait() {
         for width in [120.0, 240.0, 360.0, 520.0] {
             for height in [40.0, 46.0, 64.0, 96.0, 230.0, 600.0] {
-                assert_eq!(layout((0.0, 0.0, width, height)).face.2, FACE);
+                assert_eq!(layout((0.0, 0.0, width, height)).face.2, CARD_FACE);
             }
         }
     }
 
     #[test]
-    fn names_have_their_own_space_in_compact_and_expanded_maps() {
-        for (w, h) in [(200.0, 40.0), (200.0, 46.0), (105.0, 53.0), (200.0, 70.0), (80.0, 70.0), (100.0, 130.0), (480.0, 400.0)] {
-            let map = layout((0.0, 0.0, w, h));
-            let (x, y, width, height) = map.title.unwrap();
-            let (fx, fy, size) = map.face;
-            assert!(x >= 0.0 && y >= 0.0 && x + width <= w && y + height <= h - 8.0);
-            assert!(x >= fx + size || y >= fy + size);
+    fn face_state_and_name_never_share_a_place() {
+        for (w, h) in [(200.0, 28.0), (200.0, 40.0), (105.0, 53.0), (109.0, 57.0), (200.0, 70.0), (64.0, 48.0), (100.0, 130.0), (480.0, 400.0)] {
+            let at = layout((0.0, 0.0, w, h));
+            let (fx, fy, face) = at.face;
+            let (x, y, width, height) = at.title.unwrap();
+            assert!(fx >= 0.0 && fy >= 0.0 && x + width <= w && y + height <= h, "{w}x{h}: 칸 밖으로 나갔다");
+            assert!(x >= fx + face || y >= fy + face, "{w}x{h}: 이름이 캐릭터에 겹쳤다");
+            match at.mark.unwrap() {
+                MarkAt::Word(mx, cy, room) => assert!(mx >= fx + face && mx + room <= w && cy + MARK * 0.5 <= y, "{w}x{h}: 상태가 겹쳤다"),
+                MarkAt::Icon(mx, my) => assert!(mx >= x + width && mx + MARK <= w && my >= 0.0 && my + MARK <= h, "{w}x{h}: 상태가 겹쳤다"),
+            }
         }
-        assert!(has_title(200.0, 46.0));
-        assert!(!has_title(30.0, 46.0));
+    }
+
+    #[test]
+    fn small_cells_keep_the_face_in_the_middle() {
+        for (w, h) in [(30.0, 46.0), (60.0, 62.0), (200.0, 15.0), (8.0, 40.0), (5.0, 5.0)] {
+            let at = layout((10.0, 0.0, w, h));
+            assert!(at.title.is_none());
+            assert_eq!((at.face.0, at.face.1), (10.0 + (w - at.face.2) * 0.5, (h - at.face.2) * 0.5));
+        }
+    }
+
+    #[test]
+    fn every_state_has_one_noun_and_an_idle_shell_has_none() {
+        let word = |signal, busy, activity: Option<&str>| Mark::of(signal, busy, false, activity.map(|t| (t.to_string(), [0; 4], false)), true).unwrap().word;
+        assert_eq!(word(Some(PaneSignal::Yours), false, None), "확인");
+        assert_eq!(word(Some(PaneSignal::Trouble), false, None), "오류");
+        assert_eq!(word(Some(PaneSignal::Done), false, None), "완료");
+        assert_eq!(word(Some(PaneSignal::Behind), false, Some("3시간")), "백그라운드");
+        assert_eq!(word(Some(PaneSignal::Compacting(Some(62))), true, Some("62%")), "62%");
+        assert_eq!((word(None, true, None), word(None, true, Some("12분"))), ("작업".into(), "12분".into()));
+        assert_eq!(word(None, false, None), "휴식");
+        assert!(Mark::of(None, false, false, None, false).is_none());
     }
 }

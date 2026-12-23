@@ -102,22 +102,9 @@ impl PaneSignal {
             Self::Done => "cheer",
             _ => return false,
         };
-        // 전신이라 얼굴 상자 그대로면 얼굴보다 훨씬 작아 보인다. 커진 몫은 위아래로 나눠 머리가 칸 윗변에 붙지 않게 한다.
-        let size = (face * 1.25).round();
+        // 전신이라 얼굴 상자 그대로면 얼굴보다 훨씬 작아 보인다. 커진 몫은 위아래로 나누고, 칸 테두리를 넘지 않는 데서 그친다.
+        let size = (face * 1.12).round();
         sprites::draw_student_pose(g, who, motion, quiet, fx + (face - size) * 0.5, fy + (face - size) * 0.5, size)
-    }
-
-    /// 칸 모서리의 표식 — 내 차례의 느낌표.
-    pub(crate) fn paint_badge(self, g: &mut gpu::GpuRenderer, cell: (f32, f32, f32, f32)) {
-        if self != Self::Yours {
-            return;
-        }
-        let Some((x, y)) = crate::sidebar_map::badge(cell) else { return };
-        let d = crate::sidebar_map::BADGE;
-        g.round_rect_fill(x, y, d, d, d * 0.5, theme::attention());
-        let ink = [38, 26, 12, 255];
-        g.round_rect_fill(x + d * 0.5 - 0.9, y + 2.5, 1.8, 4.6, 0.9, ink);
-        g.round_rect_fill(x + d * 0.5 - 0.9, y + 8.0, 1.8, 1.8, 0.9, ink);
     }
 
     /// 배치도 칸 안쪽에 깔 채움. 테두리만으로는 40px 칸이 멀리서 안 보인다.
@@ -173,28 +160,45 @@ fn run(g: &mut gpu::GpuRenderer, (x, y, dx, dy, _): (f32, f32, f32, f32, f32), f
     }
 }
 
-/// 점선 테두리. 모서리마다 획이 꺾여 상자로 읽힌다.
+/// 칸 모서리의 둥글기. 작은 칸에서는 그만큼 줄인다.
+pub(crate) fn corner(w: f32, h: f32) -> f32 {
+    6.0_f32.min(w * 0.2).min(h * 0.2)
+}
+
+/// 점선 테두리. 둥근 모서리는 비우고 곧은 자리에만 획을 놓는다.
 fn dashed(g: &mut gpu::GpuRenderer, cell: (f32, f32, f32, f32), t: f32, col: [u8; 4]) {
     const ON: f32 = 5.0;
     const STEP: f32 = 9.0;
+    let r = corner(cell.2, cell.3) + 1.0;
     for side in sides(cell) {
-        let len = side.4;
+        let len = side.4 - 2.0 * r;
         let n = (len / STEP).round().max(1.0);
-        for i in 0..=n as usize {
-            let mid = i as f32 * len / n;
-            run(g, side, (mid - ON * 0.5).max(0.0), (mid + ON * 0.5).min(len), t, col);
+        for i in 0..n as usize {
+            let mid = r + (i as f32 + 0.5) * len / n;
+            run(g, side, (mid - ON * 0.5).max(r), (mid + ON * 0.5).min(r + len), t, col);
         }
     }
 }
 
-/// 왼쪽 위에서 시계 방향으로 둘레의 `share` 만큼 찬 테두리. 나머지는 옅게 남긴다.
-fn around(g: &mut gpu::GpuRenderer, cell: (f32, f32, f32, f32), t: f32, share: f32, col: [u8; 4]) {
-    let mut left = 2.0 * (cell.2 + cell.3) * share.clamp(0.0, 1.0);
-    for side in sides(cell) {
-        let full = left.clamp(0.0, side.4);
-        run(g, side, 0.0, full, t, col);
-        run(g, side, full, side.4, t, theme::with_alpha(col, 0x48));
-        left -= side.4;
+/// 왼쪽 위에서 시계 방향으로 둘레의 `share` 만큼 찬 테두리. 나머지는 옅게 남긴다. 둥근 윤곽을 통째로 그리되 찬 몫만 보이게 자른다.
+fn around(g: &mut gpu::GpuRenderer, (x, y, w, h): (f32, f32, f32, f32), t: f32, share: f32, col: [u8; 4]) {
+    let r = corner(w, h);
+    g.round_rect_stroke(x, y, w, h, r, t, theme::with_alpha(col, 0x48));
+    let mut left = 2.0 * (w + h) * share.clamp(0.0, 1.0);
+    let band = r.max(t);
+    for (side, len) in [w, h, w, h].into_iter().enumerate() {
+        let on = left.clamp(0.0, len);
+        left -= len;
+        let window = match side {
+            0 => (x, y, on, band),
+            1 => (x + w - band, y + band, band, on.min(h - band) - band),
+            2 => (x + w - on, y + h - band, on, band),
+            _ => (x, y + h - on.min(h - band), band, on.min(h - band) - band),
+        };
+        if window.2 <= 0.0 || window.3 <= 0.0 { continue; }
+        g.push_clip(window.0, window.1, window.2, window.3);
+        g.round_rect_stroke(x, y, w, h, r, t, col);
+        g.pop_clip();
     }
 }
 
