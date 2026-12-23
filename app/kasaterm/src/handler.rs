@@ -31,7 +31,7 @@ fn lid_away_deadline() -> Option<Instant> {
 }
 
 fn interaction_probe_deadline() -> Option<Instant> {
-    (crate::verification_run() && ["KASATERM_TEST_MIRROR_RECLAIM_DIR", "KASATERM_AUTODEVICEORDER_DIR", "KASATERM_AUTOROOMCARDS_DIR", "KASATERM_AUTOHIDE_DIR", "KASATERM_AUTOVOLUME_DIR", "KASATERM_AUTOSHELLEDIT_DIR", "KASATERM_TEST_PREVIEW_FRAME_REPORT"]
+    (crate::verification_run() && ["KASATERM_TEST_MIRROR_RECLAIM_DIR", "KASATERM_AUTOROOMS_DIR", "KASATERM_AUTODEVICEORDER_DIR", "KASATERM_AUTOROOMCARDS_DIR", "KASATERM_AUTOHIDE_DIR", "KASATERM_AUTOVOLUME_DIR", "KASATERM_AUTOSHELLEDIT_DIR", "KASATERM_TEST_PREVIEW_FRAME_REPORT"]
         .iter().any(|key| std::env::var_os(key).is_some()))
         .then(|| Instant::now() + std::time::Duration::from_millis(100))
 }
@@ -5007,7 +5007,7 @@ impl ApplicationHandler<UserEvent> for App {
                         return;
                     }
                     // 사이드바 맨 위 「목록 | 배치도」 — 방 본문의 전체 기본을 바꾼다.
-                    if self.sidebar_switch_click((cx, cy)) {
+                    if self.sidebar_new_room_click((cx, cy)) {
                         self.session_touched = session_touched_before_event;
                         window.request_redraw();
                         return;
@@ -7531,7 +7531,7 @@ impl ApplicationHandler<UserEvent> for App {
             if self.motion_running() {
                 why.push("sidebar_motion");
             }
-            if self.sidebar_visible && !self.tabs_on_top && self.has_expanded_rooms() {
+            if self.sidebar_visible && !self.tabs_on_top {
                 why.push("sidebar_gif");
             }
             let line = why.join(",");
@@ -7612,9 +7612,8 @@ impl ApplicationHandler<UserEvent> for App {
             || self.theme_fx.is_some()
             // 사이드바가 미끄러지거나 줄·칸이 가라앉는 동안.
             || self.motion_running()
-            // 펼친 목록의 학생 얼굴은 idle gif 라 프레임을 계속 넘겨야 한다.
-            // 접으면 멈춘다 — 안 보이는 그림에 프레임을 태우지 않는다.
-            || (self.sidebar_visible && !self.tabs_on_top && self.has_expanded_rooms())
+            // 방 줄의 얼굴은 idle gif 라 프레임을 계속 넘겨야 한다.
+            || (self.sidebar_visible && !self.tabs_on_top)
             // 설정 상세의 모션 미리보기는 보일 때만 30fps 펌프를 탄다.
             || self.settings_media_animating()
             // 새 버전 줄·카드가 교차하거나 동그라미가 도는 동안.

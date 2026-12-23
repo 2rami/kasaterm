@@ -209,6 +209,23 @@ struct SidebarRowInfo {
     clip: Option<(f32, f32, f32, f32)>,
 }
 
+impl SidebarRowInfo {
+    /// 방 줄과 좁은 칸이 쓰는 얼굴 하나.
+    fn person(&self) -> crate::room_row::Person {
+        crate::room_row::Person {
+            who: self.who.clone(),
+            agent: self.agent.clone(),
+            pane: self.pane.clone(),
+            icon: self.icon,
+            title: self.student.title.clone(),
+            busy: self.busy,
+            secs: self.busy_secs,
+            signal: self.signal,
+            behind: self.behind.as_ref().map(|b| b.name.clone()),
+        }
+    }
+}
+
 /// 도는 시간을 칸에 얹을 짧은 말로. **1분 미만은 None** — 잠깐 도는 일에까지 숫자가
 /// 붙으면 배치도가 시계판이 되고, 정작 갈라 보이고 싶던 「오래 도는 것」이 그 숫자들
 /// 사이에 묻힌다(사용자 2026-08-24 「오래 걸릴수록 눈에 띄게」).
@@ -253,6 +270,7 @@ pub(crate) fn map_cell(
     g: &mut gpu::GpuRenderer,
     (x, y, w, h): (f32, f32, f32, f32),
     edge: [u8; 4],
+    ground: [u8; 4],
     cur: bool,
     signal: Option<PaneSignal>,
     quiet: bool,
@@ -269,9 +287,9 @@ pub(crate) fn map_cell(
     }
     // 고른 칸도 테두리로만 말한다. 통으로 칠하면 칸이 하나인 방에서 카드 머리 아래가 통짜 색 덩어리가 된다(실측).
     let inner = (x + 1.5, y + 1.5, w - 3.0, h - 3.0);
-    round_rect(g, inner.0, inner.1, inner.2, inner.3, ri, theme::panel_bg());
+    round_rect(g, inner.0, inner.1, inner.2, inner.3, ri, ground);
     if behind {
-        crate::pane_signal::dash(g, (x, y, w, h), r, 1.5, theme::panel_bg());
+        crate::pane_signal::dash(g, (x, y, w, h), r, 1.5, ground);
     } else if let Some(s) = signal {
         if let Some(col) = s.fill(quiet) {
             round_rect(g, inner.0, inner.1, inner.2, inner.3, ri, col);
@@ -1645,9 +1663,12 @@ impl App {
         self.info.navigation.local_call = self.local_device_call();
         self.follow_sidebar_device();
         self.spring_sidebar_device();
+        self.spring_sidebar_room();
         let sidebar_frame = self.sidebar_frame();
         self.info.navigation.local_content_h = self.sidebar_local_content_h();
         self.refresh_activity();
+        self.refresh_calls();
+        self.info.navigation.switch_hidden = self.pulse.hidden || self.lite;
         self.info.navigation.scroll = self.sidebar_scroll_px.clamp(0.0, self.sidebar_max_scroll(sb_win_h));
         // 방마다 탭 글리프 — 내부 방(설정·보드)은 셸이 아니라 자기 아이콘을 단다.
         // 이름으로 고르는 `tab_icon_glyph` 는 「설정」에도 터미널 글리프를 줘서
@@ -1720,9 +1741,10 @@ impl App {
         // 포커스가 가고 드래그·우클릭까지 그대로 따라온다. 한 pane 이 rect 둘(칸·행)을
         // 갖지만 히트는 `find`(첫 매치)라 무해하다. **행이 먼저** 와야 좁은 칸보다
         // 누르기 쉬운 쪽이 이긴다.
+        let sb_open: Vec<bool> = (0..sb_labels.len()).map(|i| self.room_open(i)).collect();
         // 카드 안 것은 카드 경계로도 자른다 — 접히는 카드 밖으로 나간 줄이 다음 방 자리에서 눌리지 않게.
         let card_y = |i: usize, r: (f32, f32, f32, f32)| -> Option<(f32, f32, f32, f32)> {
-            if self.collapsed_windows.contains(&i) {
+            if !sb_open.get(i).copied().unwrap_or(false) {
                 return None;
             }
             let r = clip_y(r)?;
@@ -1785,36 +1807,6 @@ impl App {
             .map(|(cmd, _, _, _, r)| (cmd.clone(), *r))
             .collect();
         let sb_active = self.active_window;
-        // 방 단위 "작업 중"·"방금 끝남" 플래그는 걷어냈다. 그 둘이 칩 모서리의 점
-        // 쌍을 켜던 유일한 자리였는데, 상태가 바뀔 때마다 점이 두 모서리를 오가는
-        // 게 정보보다 먼저 읽혔다(2026-08-11 지시). 지금은 방을 펴면 그 방의 줄이
-        // 학생을 걷게 해서 도는 중임을 말하고, 카드 머리에 남은 건 손이 필요할 때만
-        // 깜빡이는 동그라미 하나다.
-        //
-        // 방마다 pane 하나당 점 하나 — 방을 열지 않고도 "누가 나를 기다리는지"가
-        // 보이게 한다(사용자). 색이 곧 상태다: 대기=danger(내가 엔터를 쳐야 풀린다) ·
-        // 작업 중=accent · 방금 끝남=success · 쉬는 중=흐린 회색. 순서는 leaves
-        // 순서라 pane 이 늘거나 줄기 전까진 점의 자리가 고정된다.
-        //
-        // `sb_busy` 하나로 뭉뚱그리던 것을 여기서 가른다 — 그건 `status != "idle"`
-        // 이라 **엔터를 기다리는 pane 도 작업 중과 같은 파란 점**이었다. 정작 손이
-        // 필요한 쪽이 바쁜 쪽과 구별되지 않던 게 이 화면의 가장 큰 거짓말이었다.
-        let sb_dots: Vec<Vec<[u8; 4]>> = (0..sb_labels.len())
-            .map(|i| {
-                self.window_leaves(i)
-                    .iter()
-                    .chain(self.room_undocked(i).iter())
-                    .map(|id| self.pane_state_color(id))
-                    .collect()
-            })
-            .collect();
-        let sb_expand_t: Vec<f32> = (0..sb_labels.len())
-            .map(|i| self.expand_progress(i))
-            .collect();
-        let sb_summary: Vec<String> = (0..sb_labels.len()).map(|i| {
-            if self.collapsed_windows.contains(&i) || (Density::sidebar(tab_strip_w).is_wide()) { self.collapsed_room_summary(i) }
-            else { String::new() }
-        }).collect();
         let sb_row_drop: Option<(String, crate::DropZone, String)> = self
             .sidebar_row_drag
             .as_ref()
@@ -2001,6 +1993,30 @@ impl App {
             sb_rows.iter().map(|(_, id, _)| pane_info(id)).collect();
         let sb_mini_info: Vec<SidebarRowInfo> =
             sb_mini.iter().map(|(_, id, _)| pane_info(id)).collect();
+        // 방 줄의 얼굴들. 뒤에 깔린 탭이 부르면 앞 탭이 쉬어도 그 칸이 부른다.
+        let sb_people: Vec<Vec<crate::room_row::Person>> = (0..sb_labels.len()).map(|i| {
+            if !sidebar_shown || self.tabs_on_top || self.remote_view_of_window(i).is_some() { return Vec::new(); }
+            self.window_leaves(i).iter().chain(&self.room_undocked(i)).zip(self.room_cells(i)).map(|(id, tabs)| {
+                let mut person = pane_info(id).person();
+                if !person.calls() {
+                    let asks = |pid: &String| self.pane_needs_you(pid)
+                        || self.collab.hub.resolved(pid).is_some_and(|s| s.state.needs_you() || !s.questions.is_empty());
+                    if tabs.iter().any(asks) { person.signal = Some(PaneSignal::Yours); }
+                    else if !person.busy && tabs.iter().any(|pid| self.unread_panes.contains(pid)) { person.signal = Some(PaneSignal::Done); }
+                }
+                person
+            }).collect()
+        }).collect();
+        let sb_places: Vec<String> = sb_labels.iter().map(|(name, cwd)| crate::session::room_place(name, cwd).to_string()).collect();
+        // 목록 줄과 숨긴 칸 꼬리는 바탕을 따로 깐다 — 고른 방의 색 위에서도 글자색이 그대로 읽힌다.
+        let sb_wells: Vec<(usize, (f32, f32, f32, f32))> = sb_tabs.iter().filter(|(i, _)| !self.tabs_on_top && self.room_open(*i)).filter_map(|&(i, (x, y, w, h))| {
+            let card = self.sidebar_card_metrics(i);
+            let strip = crate::chrome::SidebarMetrics::new(tab_strip_w).undocked(card.undocked.len()).3;
+            let top = if self.room_body_is_list(i) && card.body_h > 0.0 { 0.0 } else if !card.hidden.is_empty() { card.body_h + strip } else { return None };
+            let high = h - SIDEBAR_TAB_H - top - 6.0;
+            (high > 4.0).then_some((i, (x + 6.0, y + SIDEBAR_TAB_H + top, w - 12.0, high)))
+        }).collect();
+        let sb_device_tint = pane_identity::device_shade(theme::surface(), crate::info::local_machine_name());
         // 별도창 칸도 같은 정보로 — pane_info 는 트리를 안 보므로 트리 밖 pane 에도 된다.
         let sb_undock_info: Vec<SidebarRowInfo> =
             sb_undock.iter().map(|(_, id, _)| pane_info(id)).collect();
@@ -2017,38 +2033,13 @@ impl App {
         // 빠진 줄은 제자리에서 잠깐 흐려지며 남는다 — 남은 줄은 그사이 빈자리를 메운다. 그림만 남고 눌리지 않는다.
         let sb_row_leaving = SIDEBAR_LEAVING.with(|l| l.borrow_mut().pass(
             self.info.navigation.glide.now(), crate::motion::still(), self.windows.len(), &sb_rows, &sb_row_info,
-            |wi| sidebar_shown && !self.tabs_on_top && !self.collapsed_windows.contains(&wi) && self.room_body_is_list(wi),
+            |wi| sidebar_shown && !self.tabs_on_top && self.room_open(wi) && self.room_body_is_list(wi),
         ));
         for (_, id, ..) in &sb_row_leaving {
             self.info.navigation.glide.forget(&format!("row:{id}"));
         }
         settle(&mut sb_mini_info, &sb_mini, "mini");
         settle(&mut sb_undock_info, &sb_undock, "");
-        // 펼친 방에서 그 방의 알림·대기를 **줄이 이미 말하고 있는가**. 말하고 있으면
-        // 카드 머리는 조용히 둔다 — 같은 뜻을 두 겹으로 칠하면 결국 방 전체가 빛나
-        // 고치기 전으로 돌아간다. 접힌 방은 줄이 없으니 여기에 안 들고, 머리가 계속
-        // 말한다(그때는 그게 유일한 자리다).
-        let mut sb_row_alert_win: std::collections::HashSet<usize> = Default::default();
-        let mut sb_row_wait_win: std::collections::HashSet<usize> = Default::default();
-        // 배치도 칸도 같은 말을 한다 — 칸이 통째로 숨쉬게 된 뒤로는 목록과 똑같은
-        // 자격이다. 여기 안 넣으면 배치도 모드에서 칸과 머리 점이 같이 떠, 목록을
-        // 고치며 없앴던 두 겹 칠하기가 그대로 되살아난다(실측: 캡처에 둘 다 떴다).
-        let signalled = sb_rows
-            .iter()
-            .zip(sb_row_info.iter())
-            .chain(sb_mini.iter().zip(sb_mini_info.iter()))
-            .chain(sb_undock.iter().zip(sb_undock_info.iter()));
-        for ((wi, _, _), info) in signalled {
-            if info.alert {
-                sb_row_alert_win.insert(*wi);
-            }
-            if info.waiting {
-                sb_row_wait_win.insert(*wi);
-            }
-        }
-        // 아이콘 칩 모서리의 작업 점도 같은 구분을 따른다 — 사이드바를 좁혀 두면
-        // 그 점이 그 방의 유일한 표시라, 여기서만 뭉뚱그리면 좁은 모드에서 다시
-        // 거짓말이 된다.
         let sb_wait: Vec<bool> = (0..sb_labels.len())
             .map(|i| {
                 self.window_leaves(i)
@@ -2162,7 +2153,8 @@ impl App {
         let file_tree_toggle = self.file_tree_toggle_rect();
         let sidebar_toggle = self.sidebar_toggle_rect();
         let band_rects = self.band_rects();
-        let view_switch = self.view_switch_rects();
+        let new_room_rect = self.sidebar_new_room_rect();
+        self.info.navigation.set_band_plus(new_room_rect);
         // 제목 띠에 앉는 맨 윗줄 칸 머리가 비울 왼쪽 — 신호등·접기 단추와 접힌 사이드바의 주의 점 자리.
         let band_reserve = if crate::rex_band() { file_tree_toggle.0 + file_tree_toggle.2 + BAND_DOT_ROOM } else { 0.0 };
         let tray_alert = crate::statusbar::alert_summary(&self.statusbar, self.disk_card().as_ref());
@@ -3330,15 +3322,12 @@ impl App {
                         active: sb_active,
                         hover: sb_hover,
                         numbers: &sb_room_numbers,
-                        wait: &sb_wait,
-                        wait_loud: &sb_wait_loud,
-                        alert: &sb_alert,
-                        row_wait: &sb_row_wait_win,
-                        row_alert: &sb_row_alert_win,
                         expand: &sb_expand,
-                        expand_t: &sb_expand_t,
-                        dots: &sb_dots,
-                        summary: &sb_summary,
+                        open: &sb_open,
+                        wells: &sb_wells,
+                        people: &sb_people,
+                        places: &sb_places,
+                        tint: sb_device_tint,
                         closes: &sb_closes,
                     },
                 );
@@ -3359,6 +3348,7 @@ impl App {
                     undock: &sb_undock,
                     undock_info: &sb_undock_info,
                     active_pane: sb_active_pane.as_deref(),
+                    active_room: sb_active,
                     row_drop: sb_row_drop.as_ref(),
                 };
                 let (undock_tip, deck_tip) = sidebar::paint_layouts(g, &strip, &panes);
@@ -4262,7 +4252,7 @@ impl App {
             over(g, true);
             // 맨 윗줄 단추는 칸 머리 **뒤에** 그린다 — 사이드바를 접으면 첫 칸 머리가 신호등 밑까지 깔리는데,
             // 먼저 그리면 그 머리 바탕이 단추를 덮는다.
-            crate::sidebar_pulse::draw_view_switch(g, &mut self.pulse, sb_cursor, view_switch, (!self.activity.on).then_some(self.sidebar_list_body));
+            crate::sidebar_navigation::draw_new_room(g, &mut self.info, new_room_rect, sb_cursor, new_room_key);
             if !self.lite && !self.tabs_on_top {
                 crate::native_controls::toolbar_button(g, sidebar_toggle, sb_cursor, if sidebar_on_right { "panel-right" } else { "panel-left" }, tab_strip_w > 0.0);
                 g.icon_tip(sidebar_toggle, Tip::name(if tab_strip_w > 0.0 { "사이드바 접기" } else { "사이드바 열기" }));

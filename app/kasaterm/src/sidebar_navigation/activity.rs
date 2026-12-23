@@ -289,6 +289,98 @@ fn paint_entry(g: &mut gpu::GpuRenderer, e: &Entry, (x, y, w, _): Rect, narrow: 
     }
 }
 
+/// 방 목록 위에 먼저 서는 부르는 칸들. 보고 있는 칸은 눈앞에 있으니 빼고, 넘치면 수만 적는다.
+#[derive(Default)]
+pub(crate) struct Calls {
+    entries: Vec<Entry>,
+    total: usize,
+}
+
+const CALLS_MAX: usize = 3;
+const CALLS_HEAD: f32 = 24.0;
+const CALL_H: f32 = 46.0;
+const CALL_GAP: f32 = 4.0;
+const CALLS_MORE: f32 = 26.0;
+
+impl Calls {
+    fn new(mut entries: Vec<Entry>) -> Self {
+        entries.retain(|e| !e.cur && matches!(e.stage, Stage::Yours | Stage::Trouble | Stage::Done));
+        entries.sort_by_key(|e| e.stage);
+        let total = entries.len();
+        entries.truncate(CALLS_MAX);
+        Self { entries, total }
+    }
+
+    /// 부르는 칸이 없으면 자리도 없다. 있으면 아래 「방」 줄까지 센다.
+    pub(super) fn height(&self) -> f32 {
+        if self.total == 0 { return 0.0; }
+        let more = if self.total > self.entries.len() { CALLS_MORE } else { 0.0 };
+        CALLS_HEAD + self.entries.len() as f32 * (CALL_H + CALL_GAP) + more + 6.0 + CALLS_HEAD
+    }
+}
+
+/// 부르는 칸들을 그리고 먹은 높이를 돌려준다. 높이는 가라앉는 중일 수 있어 그만큼만 보인다.
+pub(super) fn draw_calls(g: &mut gpu::GpuRenderer, nav: &mut NavigationState, cursor: (f32, f32), (left, top): (f32, f32), width: f32, viewport: Rect) -> f32 {
+    let height = nav.glide.scalar("calls", nav.calls.height()).round();
+    let Some(view) = clipped((left, top, width, height), viewport).filter(|_| nav.calls.total > 0) else { return height };
+    g.push_clip(view.0, view.1, view.2, view.3);
+    let narrow = is_narrow(width);
+    let base = theme::panel_bg();
+    let (x, w) = (left + 6.0, width - 12.0);
+    let phase = crate::sprites::anim_phase_secs();
+    let title = format!("{} {}", crate::native_strings::text("내 차례"), nav.calls.total);
+    let tone = nav.calls.entries.first().map_or(theme::attention(), |e| e.stage.tone());
+    text(g, &title, x + 8.0, top + 5.0, w - 16.0, 11.5, theme::enforce_contrast_at(tone, base, 4.5), true);
+    let mut y = top + CALLS_HEAD;
+    for e in &nav.calls.entries {
+        let row = (x, y, w, CALL_H);
+        y += CALL_H + CALL_GAP;
+        let Some(seen) = clipped(row, view) else { continue };
+        let hover = hit(cursor, seen);
+        g.hover_pointer |= hover;
+        let ground = theme::lerp(base, e.stage.tone(), if hover { 0.3 } else { 0.2 });
+        g.round_rect_fill(row.0, row.1, row.2, row.3, 11.0, ground);
+        let s = &e.student;
+        let face = if narrow { 26.0 } else { 30.0 };
+        let (fx, fy) = (row.0 + if narrow { 5.0 } else { 8.0 }, row.1 + (CALL_H - face) * 0.5);
+        if !crate::sprites::draw_student_face_anim(g, &s.who, fx, fy, face, phase)
+            && !crate::sprites::draw_harness_logo(g, &s.agent, &s.pane, crate::sprites::LogoMotion::of(false), fx + 5.0, fy + 5.0, face - 10.0)
+        {
+            g.queue_icon(e.icon, fx + 7.0, fy + 7.0, face - 14.0, theme::text_dim());
+        }
+        let tx = fx + face + 9.0;
+        let room = row.0 + row.2 - 10.0 - tx;
+        let name = crate::screenread::clip_px(g, &s.title, 12.5, true, room.max(0.0));
+        g.draw_text(tx, row.1 + if narrow { 15.0 } else { 7.0 }, &name, gpu::DrawOpts { font_size: 12.5, color: theme::text(), bold: true, italic: false });
+        if !narrow {
+            let word = e.note.as_deref().filter(|_| e.stage == Stage::Yours).unwrap_or(e.stage.title());
+            let word = crate::native_strings::text(word).into_owned();
+            let word = crate::screenread::clip_px(g, &word, 11.0, true, room * 0.62);
+            g.draw_text(tx, row.1 + 25.0, &word, gpu::DrawOpts { font_size: 11.0, color: theme::enforce_contrast_at(e.stage.tone(), ground, 4.5), bold: true, italic: false });
+            let used = g.measure_chrome_text(&word, 11.0, true) + 6.0;
+            let place = if e.device.is_empty() { e.room.clone() } else { format!("{} · {}", e.room, e.device) };
+            if room - used > 14.0 {
+                let place = crate::screenread::clip_px(g, &place, 11.0, false, room - used);
+                g.draw_text(tx + used, row.1 + 25.0, &place, gpu::DrawOpts { font_size: 11.0, color: theme::text_dim(), bold: false, italic: false });
+            }
+        }
+        nav.hits.push((Action::GoTo(e.goto.clone()), seen));
+    }
+    let hidden = nav.calls.total - nav.calls.entries.len();
+    if hidden > 0 {
+        if let Some(seen) = clipped((x, y, w, CALLS_MORE - 2.0), view) {
+            let hover = hit(cursor, seen);
+            g.hover_pointer |= hover;
+            text(g, &format!("{} {hidden}", crate::native_strings::text("더 보기")), x + 8.0, y + 5.0, w - 16.0, 11.0, if hover { theme::text() } else { theme::text_dim() }, false);
+            nav.hits.push((Action::AllCalls, seen));
+        }
+        y += CALLS_MORE;
+    }
+    text(g, &crate::native_strings::text("방"), x + 8.0, y + 11.0, w - 16.0, 11.5, theme::text_mute(), true);
+    g.pop_clip();
+    height
+}
+
 impl App {
     /// 활동 보기를 켜고 끈다. 접힌 사이드바에서 켜면 사이드바부터 편다.
     pub(crate) fn toggle_activity(&mut self) {
@@ -313,6 +405,21 @@ impl App {
         if let Some(window) = &self.window {
             window.request_redraw();
         }
+    }
+
+    /// 부르는 칸들을 이 장에 맞게 모은다.
+    pub(crate) fn refresh_calls(&mut self) {
+        if self.activity.on || self.tabs_on_top || !self.sidebar_visible {
+            self.info.navigation.calls = Calls::default();
+            return;
+        }
+        let mut entries = self.local_entries(Keep::Active);
+        entries.extend(remote_entries(&self.info, Keep::Active));
+        self.info.navigation.calls = Calls::new(entries);
+    }
+
+    pub(crate) fn sidebar_calls_h(&self) -> f32 {
+        self.info.navigation.glide.scalar("calls", self.info.navigation.calls.height()).round()
     }
 
     pub(crate) fn activity_height(&self) -> Option<f32> {
@@ -423,6 +530,20 @@ mod tests {
 
     fn heads(lines: &[(Line, f32, f32)]) -> Vec<(String, usize)> {
         lines.iter().filter_map(|(line, ..)| match line { Line::Head(t, n) => Some((t.clone(), *n)), _ => None }).collect()
+    }
+
+    #[test]
+    fn calls_come_first_without_the_cell_in_front_and_overflow_as_a_count() {
+        let mut here = entry(Stage::Yours, "가", "", true);
+        here.cur = true;
+        let quiet = Calls::new(vec![here.clone(), entry(Stage::Working, "나", "", false), entry(Stage::Resting, "다", "", false)]);
+        assert_eq!((quiet.total, quiet.height()), (0, 0.0));
+        let many = Calls::new(vec![entry(Stage::Done, "가", "", false), here, entry(Stage::Trouble, "나", "미니", true),
+            entry(Stage::Yours, "다", "", true), entry(Stage::Done, "라", "", false)]);
+        assert_eq!(many.entries.iter().map(|e| e.stage).collect::<Vec<_>>(), [Stage::Yours, Stage::Trouble, Stage::Done]);
+        assert_eq!(many.total, 4);
+        let three = Calls::new(many.entries.clone());
+        assert_eq!(many.height() - three.height(), CALLS_MORE);
     }
 
     #[test]

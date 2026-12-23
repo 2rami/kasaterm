@@ -10,7 +10,7 @@ impl App {
         let Ok(folder) = std::env::var("KASATERM_AUTOROOMCARDS_DIR") else { return };
         static STEP: std::sync::OnceLock<std::sync::Mutex<(Instant, usize, Vec<(String, Option<u32>)>)>> = std::sync::OnceLock::new();
         let mut step = STEP.get_or_init(|| std::sync::Mutex::new((Instant::now(), 0, Vec::new()))).lock().unwrap();
-        self.info.machines_col.machines = vec![super::super::device_probe::fixture(PEER, 2)];
+        self.info.machines_col.machines = vec![super::super::device_probe::fixture_split(PEER, 2, 2)];
         self.info.machines_col.last_refresh = Some(Instant::now());
         if step.1 > 8 || step.0.elapsed().as_millis() < if step.1 == 0 { 6500 } else { 800 } { return; }
         let Some(window) = self.window.as_ref().map(|w| w.id()) else { return };
@@ -75,7 +75,11 @@ impl App {
                 self.sidebar_visible = true;
                 self.sidebar_w_logical = 320.0;
                 self.sidebar_list_body = false;
-                if !restored && self.windows.len() == 1 { self.new_window(); }
+                if !restored && self.windows.len() == 1 {
+                    // 배치도와 높이 손잡이는 칸이 둘 이상인 방에만 있다.
+                    let _ = self.split_active_pane(kasa_pty::SplitDir::Horizontal);
+                    self.new_window();
+                }
                 if !restored {
                     self.window_name_override.insert(0, "높이 검증".into());
                     self.window_name_override.insert(1, "숨김 검증".into());
@@ -83,7 +87,9 @@ impl App {
                 self.window_labels_at = None;
                 self.chrome_dirty = true;
                 self.render_frame();
-                check("two_live_rooms", self.windows.len() == 2 && self.pty.len() == 2);
+                check("two_live_rooms", self.windows.len() == 2 && self.pty.len() == 3);
+                self.info.navigation.room_cards.peek(&RoomId::Local(0));
+                self.info.navigation.room_cards.peek(&remote0);
                 step.2 = processes(self);
                 check("live_shell_processes", step.2.iter().all(|(_, pid)| pid.is_some()));
                 if restored {
@@ -133,7 +139,7 @@ impl App {
                 }
                 check("remote_hidden", self.info.navigation.room_cards.hidden(&remote1));
                 check("remote_hit_removed", !self.info.navigation.hits.iter().any(|(a, _)| matches!(a, Action::Open { window: Some(1), .. })));
-                check("remote_rooms_preserved", self.info.machines_col.machines[0].remote.len() == 2);
+                check("remote_rooms_preserved", self.info.machines_col.machines[0].remote.len() == 4);
             }
             6 => {
                 self.open_sidebar_device("");

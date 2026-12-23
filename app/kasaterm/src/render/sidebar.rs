@@ -22,16 +22,13 @@ pub(super) struct Rooms<'a> {
     pub active: usize,
     pub hover: Option<usize>,
     pub numbers: &'a [Option<usize>],
-    pub wait: &'a [bool],
-    pub wait_loud: &'a [bool],
-    pub alert: &'a [bool],
-    /// 펼친 줄이 이미 대기·알림을 말하고 있는 방 — 그 카드 머리는 조용히 둔다.
-    pub row_wait: &'a std::collections::HashSet<usize>,
-    pub row_alert: &'a std::collections::HashSet<usize>,
     pub expand: &'a [Option<Rect>],
-    pub expand_t: &'a [f32],
-    pub dots: &'a [Vec<[u8; 4]>],
-    pub summary: &'a [String],
+    pub open: &'a [bool],
+    pub wells: &'a [(usize, Rect)],
+    pub people: &'a [Vec<crate::room_row::Person>],
+    pub places: &'a [String],
+    /// 이 기기의 색 — 고른 방의 바탕이다.
+    pub tint: [u8; 4],
     pub closes: &'a [(usize, Rect)],
 }
 
@@ -44,6 +41,8 @@ pub(super) struct Panes<'a> {
     pub undock: &'a [(usize, String, Rect)],
     pub undock_info: &'a [SidebarRowInfo],
     pub active_pane: Option<&'a str>,
+    /// 보는 방 — 그 카드만 기기 색으로 칠해져 칸의 바탕이 다르다.
+    pub active_room: usize,
     /// 끌고 있는 줄 `(대상, 자리, 끌리는 줄)`.
     pub row_drop: Option<&'a (String, crate::DropZone, String)>,
 }
@@ -75,271 +74,44 @@ pub(crate) struct RowMenu<'a> {
 
 
 pub(super) fn paint_rooms(g: &mut gpu::GpuRenderer, s: &Strip, r: &Rooms<'_>) {
-    let Strip { x: tab_strip_x, w: tab_strip_w, view: sb_view, cursor: sb_cursor } = *s;
-    let Rooms {
-        rename,
-        tabs: sb_tabs,
-        labels: sb_labels,
-        active: sb_active,
-        hover: sb_hover,
-        numbers: sb_room_numbers,
-        wait: sb_wait,
-        wait_loud: sb_wait_loud,
-        alert: sb_alert,
-        row_wait: sb_row_wait_win,
-        row_alert: sb_row_alert_win,
-        expand: sb_expand,
-        expand_t: sb_expand_t,
-        dots: sb_dots,
-        summary: sb_summary,
-        closes: sb_closes,
-    } = *r;
-    // 칼럼 바닥과 오른쪽 실선은 위 크롬 판에서 한 번에 칠했다.
-    let multi = sb_tabs.len() > 1;
-    // 잘라 그린다 — 픽셀로 흐르니 카드가 칸 경계에 반쯤 걸친 상태가
-    // 정상이다. 시저가 없으면 그 반쪽이 타이틀바와 트레이 위로 그대로
-    // 삐져나온다(사이드바는 원래 클립을 안 세웠다).
-    g.push_clip(tab_strip_x, sb_view.0, tab_strip_w, sb_view.1);
-    for (i, (tx, ty, tw, th)) in sb_tabs {
-        let is_active = *i == sb_active;
-        let is_hover = sb_hover == Some(*i);
-        // Selected tab: subtle rounded highlight box (no left
-        // accent bar). Non-selected: flat, only a faint box on
-        // hover. Warp-style.
-        g.hover_pointer |= is_hover;
-        if is_active {
-            // 고른 방은 **테두리로만** 말한다(2026-08-11 지시: "선택한 방
-            // 아웃라인으로 포커스 바꾸고"). 채운 판이었을 땐 그 밝은
-            // 바탕이 카드 전체를 덮어, 그 위에 얹히는 상태색(알림 점·
-            // 대기 주황)이 같은 밝기 대역에서 겨뤘다 — 정작 봐야 할
-            // 신호가 "고름"에 묻혔다. 테두리는 자리만 두르고 안을 비운다.
-            //
-            // 되메우는 색이 `panel_bg` 인 건 이 스트립의 바탕이 그것이기
-            // 때문이다(이 함수 위쪽에서 칼럼째 칠한다). 링만 그리는
-            // 스트로크가 렌더러에 없어 안쪽을 바탕색으로 덮는 방식이다.
-            // 2026-09-14 플랫 개편: 설정·보드의 목록과 같은 문법으로
-            // 고른 방은 **은은한 판**(surface_active)이다. 링은 목록에서
-            // 유일하게 튀는 선이라 카드 셋 중 하나만 액자처럼 보였다.
-            panel_rect(
-                g,
-                *tx,
-                *ty,
-                *tw,
-                *th,
-                theme::radius_md(),
-                theme::surface_active(),
-            );
-        } else if is_hover {
-            panel_rect(
-                g,
-                *tx,
-                *ty,
-                *tw,
-                *th,
-                theme::radius_md(),
-                theme::surface_hover(),
-            );
-        }
-        // 방과 방 사이 실선. 활성·호버 카드만 판을 깔기 때문에, 조용한
-        // 방끼리는 3px 틈만 있고 경계가 없었다 — 두 줄짜리 카드가 죽
-        // 이어지면 어디까지가 한 방인지 안 읽힌다(사용자: "구분선이 하나도
-        // 없어"). 활성 카드는 스스로 판이라 그 위아래엔 긋지 않는다.
-        if !is_active && *i + 1 < sb_tabs.len() && *i + 1 != sb_active {
-            let ly = (ty + th + SIDEBAR_TAB_GAP / 2.0).round();
-            g.rect(
-                tx + 10.0,
-                ly,
-                tw - 20.0,
-                1.0,
-                theme::with_alpha(theme::border(), 0x60),
-            );
-        }
-        let (name, cwd) = sb_labels
-            .get(*i)
-            .cloned()
-            .unwrap_or_else(|| (format!("win {}", i + 1), String::new()));
-        let collapsed = sb_expand_t.get(*i).copied().unwrap_or(1.0) < 0.5;
-        let cells = sb_dots.get(*i).map_or(0, |v| v.len());
-        let head = crate::session::room_head((*tx, *ty, *tw, *th), cells);
-        let summary = sb_summary.get(*i).map_or("", String::as_str);
-        let place = crate::session::room_place(&name, &cwd);
-        // 이름 왼쪽은 **상태 점 한 칸**이다. 예전엔 여기 터미널 글리프가
-        // 있었는데 `tab_icon_glyph` 은 이름이 `.md` 로 끝날 때만 갈리고
-        // 방 이름은 폴더명이라 그럴 일이 없어서, 모든 방이 같은 글리프를
-        // 달고 있었다 — 아무것도 안 가르면서 이름을 32px 밀었다
-        // (2026-08-24 지시: "방에서 >_ 이표시는 없어도되지않아?").
-        //
-        // 점이 없어도 이 칸은 비워 둔다. 점이 뜬 카드만 이름이 밀리면
-        // 목록의 왼쪽 정렬이 흔들리고, 방 목록은 훑는 화면이라 그 흔들림이
-        // 곧 읽는 속도다.
-        // 카드가 아니라 **스트립** 폭으로 판정한다(카드는 좌우 inset 만큼
-        // 좁다) — 문턱은 칼럼 폭 기준으로 잡혀 있다.
-        let sb_dens = Density::sidebar(tab_strip_w);
-        let (dot_x, dot_y) = head.dot;
-        let dsz = crate::session::ROOM_DOT;
-        // 상태 동그라미 **하나**. 예전엔 칩의 두 모서리에 점이 따로
-        // 있었다 — 작업 중은 오른쪽 위, 방금 끝남은 오른쪽 아래. 상태가
-        // 바뀔 때마다 점이 두 모서리를 오갔고, 그 움직임이 정작 무엇이
-        // 달라졌는지보다 먼저 눈에 들어왔다(2026-08-11 지시: "점 두개
-        // 왔다갔다거리는거 없애자"). 이제 자리는 하나로 고정하고 **색이**
-        // 무엇인지 말한다.
-        //
-        // 그리는 조건도 갈렸다. "작업 중"은 여기서 뺐다 — 펼친 방의 줄이
-        // 학생을 걷게 해서 이미 말하고 있고(아래 pane 줄), 카드가 그걸 또
-        // 말하면 같은 정보가 두 층에 겹친다. 여기 남는 건 **내 손이
-        // 필요한 것**뿐이라 늘 깜빡인다.
-        let wait = sb_wait.get(*i).copied().unwrap_or(false);
-        let alert = sb_alert.get(*i).copied().unwrap_or(false);
-        // 줄이 이미 말하고 있으면 머리는 조용히 둔다 — 접힌 방은 줄이
-        // 없어 여기가 유일한 자리다.
-        let head_wait = wait && !sb_row_wait_win.contains(i);
-        let head_alert = alert && !sb_row_alert_win.contains(i);
-        if head_wait || head_alert {
-            // 대기가 이긴다: 끝나서 알리는 것과 막혀서 부르는 것은 급한
-            // 정도가 다르고, `handle_attention` 이 unread 에도 넣기 때문에
-            // 둘은 자주 같이 선다.
-            let (c, period) = if head_wait {
-                (theme::attention(), 0.9)
-            } else {
-                (theme::accent(), 1.6)
-            };
-            if head_wait && !sb_wait_loud.get(*i).copied().unwrap_or(false) {
-                circle_rect(g, dot_x, dot_y, dsz, c);
-            } else {
-                blink_dot(g, dot_x, dot_y, dsz, c, period);
-            }
-        }
-        let text_x = head.text_x;
-        let name_fg: [u8; 4] = if is_active {
-            theme::text()
-        } else {
-            theme::text_dim()
+    let clip = (s.x, s.view.0, s.w, s.view.1);
+    // 카드는 픽셀로 흘러 보이는 곳 끝에 반쯤 걸치는 것이 정상이다. 자르지 않으면 그 반쪽이 제목 띠와 트레이 위로 나온다.
+    g.push_clip(clip.0, clip.1, clip.2, clip.3);
+    for (i, card) in r.tabs {
+        let hover = r.hover == Some(*i);
+        g.hover_pointer |= hover;
+        let (name, _) = r.labels.get(*i).cloned().unwrap_or_else(|| (format!("방 {}", i + 1), String::new()));
+        let fold = r.expand.get(*i).copied().flatten();
+        let open = r.open.get(*i).copied().unwrap_or(false);
+        let close = r.closes.iter().find(|(ci, _)| ci == i).map(|(_, r)| *r);
+        let row = crate::room_row::Row {
+            name: &name,
+            place: r.places.get(*i).map_or("", String::as_str),
+            people: r.people.get(*i).map_or(&[], Vec::as_slice),
+            number: r.numbers.get(*i).copied().flatten(),
         };
-        // × 는 **hover 에만** 낸다. 활성 방에도 상시로 내던 때는 아래
-        // `⌘N` 배지와 같은 칸을 다퉈, 하필 **지금 있는 방일수록 번호가
-        // 안 보였다**(2026-08-27 지적). 번호는 곧 단축키(Cmd+숫자)라 활성
-        // 방에서 가장 알고 싶은 값이고, 닫기는 마우스를 얹으면 그 자리에
-        // 나타나므로 잃는 것이 없다 — 누르러 가는 동안 사라지는 반대
-        // 경우(되돌리기 버튼)와 달리, 이건 다가갈수록 나타난다.
-        let show_close = multi && is_hover && head.close.is_some();
-        // 창 번호는 곧 단축키다(Cmd+숫자, input.rs `win_digit`) — `⌘1` 은 "이 키로 온다"까지 말한다. 9 까지만 매핑돼 있고,
-        // × 가 뜨는 동안은 같은 자리라 물러난다. 좁으면 접는다 — 단축키는 못 봐도 눌러지지만 이름은 안 보이면 끝이다.
-        let number = head.number_right.zip(sb_room_numbers.get(*i).copied().flatten().filter(|n| !show_close && *n < 9));
-        let mut text_right = if cells == 0 { head.badge.0 + head.badge.2 } else { head.text_right };
-        // 접은 방은 칸이 안 보이니 폴더 대신 몇 칸이 일하는지를, 넓은 사이드바는 둘 다 적는다.
-        let hint = if collapsed && !summary.is_empty() { summary } else { place };
-        if sb_dens.is_wide() && !collapsed && !summary.is_empty() {
-            let w = g.measure_chrome_text(summary, 10.5, false);
-            if text_right - text_x - w - 12.0 >= 100.0 {
-                g.draw_text(text_right - w - 4.0, *ty + 13.0, summary,
-                    gpu::DrawOpts { font_size: 10.5, color: theme::text_dim(), bold: false, italic: false });
-                text_right -= w + 12.0;
-            }
+        crate::room_row::paint(g, *card, &row, &crate::room_row::Look {
+            active: *i == r.active,
+            hover,
+            open,
+            foldable: fold.is_some(),
+            closable: close.is_some(),
+            tint: r.tint,
+            cursor: s.cursor,
+            rename: r.rename.filter(|(index, _)| *index == *i).map(|(_, field)| field),
+            clip,
+        });
+        for (_, w) in r.wells.iter().filter(|(room, _)| room == i) {
+            g.round_rect_fill(w.0, w.1, w.2, w.3, 9.0, crate::room_row::well(*i == r.active));
         }
-        let name_budget = (text_right - text_x).max(0.0);
-        let name_y = *ty + 11.0;
-        let name_size = crate::pane_options::sidebar_title(13.5);
-        // 크기가 달라도 이름 줄의 가운데는 그대로 둔다.
-        let name_y = name_y + (13.5 - name_size) / 2.0;
-        if let Some((_, field)) = rename.filter(|(index, _)| *index == *i) {
-            field.paint(g, (text_x - 4.0, name_y - 4.0, name_budget + 4.0, 23.5), name_size, is_active,
-                Some((tab_strip_x, sb_view.0, tab_strip_w, sb_view.1)));
-        } else {
-            crate::sidebar_navigation::room_name_line(g, (text_x, name_y, name_budget), &name, hint, name_size, name_fg, is_active);
-        }
-        if let Some((right, n)) = number {
-            let k = format!("\u{2318}{}", n + 1);
-            let w = g.measure_chrome_text(&k, 11.0, false);
-            g.draw_text(right - w, *ty + 12.0, &k,
-                gpu::DrawOpts { font_size: 11.0, color: theme::text_mute(), bold: false, italic: false });
-        }
-        // 펼치기 배지 — 삼각형 + pane 개수. 방 전환의 유일한 예외라
-        // 평소에도 테두리를 둘러 "여긴 버튼"이라고 말해 둔다. 사각은
-        // 클릭 판정과 같은 것을 쓴다(`window_expand_rect`).
-        if let Some(er) = sb_expand.get(*i).copied().flatten() {
-            let expanded = sb_expand_t.get(*i).copied().unwrap_or(0.0) >= 0.5;
-            g.icon_tip(er, Tip::name(if expanded { "방 접기" } else { "방 펼치기" }));
-            let hov = sb_cursor.0 >= er.0
-                && sb_cursor.0 <= er.0 + er.2
-                && sb_cursor.1 >= er.1
-                && sb_cursor.1 <= er.1 + er.3;
-            g.hover_pointer |= hov;
-            // 밝기는 **이 카드 위에서** 정해진다. 고정 톤을 쓰면 활성
-            // 카드(더 밝은 판) 위에서 들리기는커녕 되레 어두워졌다.
-            // 플랫 문법(2026-09-14): 배지는 판 없이 글자·화살표만.
-            // 눌릴 자리라는 건 hover 판이 말한다.
-            if hov {
-                hover_rect(g, er.0, er.1, er.2, er.3, theme::radius_sm());
-            }
-            // 화살표는 목록을 여는 유일한 표지라 배지 안에서 가장 밝아야
-            // 한다. `text_dim` 은 부제 색이어서, 10px 로 그린 화살표가
-            // 배지 채움에 묻혀 숫자만 떠 있는 칩으로 보였다(2026-08-27 지적).
-            let fg = if hov {
-                theme::text()
-            } else {
-                theme::lerp(theme::text_dim(), theme::text(), 0.55)
-            };
-            // 삼각형은 목록이 절반 열렸을 때 넘어간다 — 누르자마자
-            // 바뀌면 아직 닫힌 목록 위에서 이미 열린 표시가 된다.
-            g.queue_icon(
-                if expanded {
-                    "chevron-down"
-                } else {
-                    "chevron-right"
-                },
-                er.0 + if head.counted { 5.0 } else { 4.0 },
-                er.1 + 3.0,
-                14.0,
-                fg,
-            );
-            if head.counted { g.draw_text(
-                er.0 + 21.0,
-                er.1 + 5.0,
-                &cells.to_string(),
-                gpu::DrawOpts {
-                    font_size: 11.0,
-                    color: fg,
-                    bold: false,
-                    italic: false,
-                },
-            ); }
-        }
-        // × close — only on the active or hovered tab (where the
-        // cursor is), so the strip stays clean otherwise. Hit
-        // rects exist for every tab; you hover before you click.
-        if show_close {
-            if let Some((_, (cx, cy, cw, ch))) =
-                sb_closes.iter().find(|(ci, _)| ci == i)
-            {
-                g.icon_tip((*cx, *cy, *cw, *ch), Tip::name("방 닫기"));
-                // Hover chip behind the × — same lift the pane-header
-                // close gets, so the sidebar close reads as clickable.
-                let x_hover = sb_cursor.0 >= *cx
-                    && sb_cursor.0 <= *cx + *cw
-                    && sb_cursor.1 >= *cy
-                    && sb_cursor.1 <= *cy + *ch;
-                if x_hover {
-                    hover_rect(g, *cx, *cy, *cw, *ch, theme::radius_sm());
-                }
-                let xcol = if x_hover {
-                    theme::text()
-                } else {
-                    theme::text_mute()
-                };
-                g.queue_icon(
-                    "x",
-                    *cx + (*cw - theme::ICON_SIZE) / 2.0,
-                    *cy + (*ch - theme::ICON_SIZE) / 2.0,
-                    theme::ICON_SIZE,
-                    xcol,
-                );
-            }
+        if hover {
+            if let Some(fold) = fold { g.icon_tip(fold, Tip::name(if open { "방 접기" } else { "방 펼치기" })); }
+            if let Some(close) = close { g.icon_tip(close, Tip::name("방 닫기")); }
         }
     }
     g.pop_clip();
 }
 
-/// 줄·칸 하나를 그리기 전 — 높이가 가라앉는 카드면 그 안에 가두고, 흐림을 잴 자리를 잡는다.
 fn begin_item(g: &mut gpu::GpuRenderer, info: &SidebarRowInfo) -> (usize, usize, usize) {
     if let Some((x, y, w, h)) = info.clip {
         g.push_clip(x, y, w, h);
@@ -368,6 +140,7 @@ pub(super) fn paint_layouts(
         undock: sb_undock,
         undock_info: sb_undock_info,
         active_pane: sb_active_pane,
+        active_room,
         row_drop: sb_row_drop,
         ..
     } = *p;
@@ -380,7 +153,8 @@ pub(super) fn paint_layouts(
     // 정상이다. 시저가 없으면 그 반쪽이 타이틀바와 트레이 위로 그대로
     // 삐져나온다(사이드바는 원래 클립을 안 세웠다).
     g.push_clip(tab_strip_x, sb_view.0, tab_strip_w, sb_view.1);
-    for ((_, id, r), info) in sb_mini.iter().zip(sb_mini_info.iter()) {
+    for ((room, id, r), info) in sb_mini.iter().zip(sb_mini_info.iter()) {
+        let ground = crate::room_row::well(*room == active_room);
         let mark = begin_item(g, info);
         let (mx, my, mw, mh) = (r.0 + info.shake, r.1, r.2, r.3);
         let cur = sb_active_pane.as_deref() == Some(id.as_str());
@@ -402,21 +176,28 @@ pub(super) fn paint_layouts(
         if (hov || (force_tip && deck_tip.is_none())) && info.tab_peeks.len() > 1 {
             deck_tip = Some((mx + mw + 6.0, my, info.tab_peeks.clone()));
         }
+        // 보는 칸은 글자색 테 — 방 바탕이 기기 색이라 강조색 테는 기기에 따라 묻힌다.
         crate::render::map_cell(g, (mx, my, mw, mh), if cur {
-            theme::accent()
+            theme::text()
         } else if hov {
             theme::surface_hover()
         } else {
-            theme::with_alpha(theme::border(), 0x66)
-        }, cur, info.signal, info.quiet);
+            ground
+        }, ground, cur, info.signal, info.quiet);
         // 칸이 **누구 자리인지** 말한다. 목록을 걷어낸 이상 얼굴이 여기
         // 없으면 사이드바 어디에도 학생이 없다(사용자 2026-08-11: "미니맵은
         // 학생뭔지 보여야해"). 도는 중이면 줄에서 그랬듯 걷는다.
-        let (fx, fy, face) = crate::sidebar_map::layout(*r).face;
-        crate::sidebar_map::paint_title(g, *r, &info.student.title);
+        let spoken = mw >= crate::room_row::CELL_WORDS_W;
+        let (fx, fy, face) = if spoken { crate::sidebar_map::layout(*r).face } else {
+            let size = crate::room_row::cell_face_size(*r);
+            (mx + (mw - size) * 0.5, my + (mh - size) * 0.5, size)
+        };
+        if spoken { crate::sidebar_map::paint_title(g, *r, &info.student.title); }
         // 얼굴은 어느 상태에서나 남는다 — 누구인지는 얼굴이, 무엇인지는 테두리와 그 옆 그림·낱말이 말한다.
         let posed = info.signal.is_some_and(|s| s.paint_pose(g, &info.who, (fx, fy, face), info.quiet));
-        if !posed {
+        if !spoken {
+            crate::room_row::cell_face(g, &info.person(), posed, (mx, my, mw, mh), ground);
+        } else if !posed {
             let walked = info.busy
                 && draw_student_walk(
                     g,
@@ -447,7 +228,7 @@ pub(super) fn paint_layouts(
                 crate::sprites::draw_pane_number(g, &info.pane, ix, iy, isz);
             }
         }
-        if let Some(mark) = cell_mark(info) { mark.paint(g, *r); }
+        if let Some(mark) = cell_mark(info).filter(|_| spoken) { mark.paint(g, *r); }
         // 탭이 여럿인 pane 은 칸 바닥 왼쪽에 **점 줄** — 몇째 탭이 앞에
         // 나와 있는지. 전엔 뒷장이 우상단으로 계단지는 카드 덱이었는데,
         // 폰 배치도가 점으로 말하게 되면서 데스크톱도 같은 말로 맞췄다
@@ -494,7 +275,7 @@ pub(super) fn paint_layouts(
     // 「별도창」 띠 — 별도 OS 창으로 뗀 pane 이 떠나온 방 아래에 앉는다. 배치도 칸과 같은 그림이고 모서리의 나가기 아이콘이
     // 「지금 다른 창에 있다」를 말한다. 점선은 뒤에서 도는 칸의 것이라 여기서는 쓰지 않는다.
     let mut undock_tip: Option<(f32, f32, String)> = None;
-    for ((_, id, r), info) in sb_undock.iter().zip(sb_undock_info.iter()) {
+    for ((room, id, r), info) in sb_undock.iter().zip(sb_undock_info.iter()) {
         let mark = begin_item(g, info);
         let (mx, my, mw, mh) = *r;
         let hov = sb_cursor.0 >= mx
@@ -506,7 +287,8 @@ pub(super) fn paint_layouts(
             let who = if info.who.is_empty() { id.as_str() } else { info.who.as_str() };
             undock_tip = Some((mx + mw + 6.0, my, format!("별도창 · {who}")));
         }
-        crate::render::map_cell(g, *r, if hov { theme::surface_hover() } else { theme::with_alpha(theme::border(), 0x66) }, false, info.signal, info.quiet);
+        let ground = crate::room_row::well(*room == active_room);
+        crate::render::map_cell(g, *r, if hov { theme::surface_hover() } else { ground }, ground, false, info.signal, info.quiet);
         let (fx, fy, face) = crate::sidebar_map::layout(*r).face;
         crate::sidebar_map::paint_title(g, *r, &info.student.title);
         // 얼굴은 어느 상태에서나 남는다 — 누구인지는 얼굴이, 무엇인지는 테두리와 그 옆 그림·낱말이 말한다.

@@ -4,7 +4,7 @@ const ON: &str = "검증 켜진 기기";
 const OFF: &str = "검증 끊긴 기기";
 
 fn machines() -> Vec<state::MachinesColMachine> {
-    let on = device_probe::fixture(ON, 2);
+    let on = device_probe::fixture_split(ON, 1, 3);
     let mut off = device_probe::fixture(OFF, 1);
     off.online = false;
     off.ago_secs = Some(7200);
@@ -79,17 +79,18 @@ impl App {
                 check("on_head_visible", r.is_some());
                 if let Some(r) = r { click(self, (r.0 + 8.0, r.1 + 8.0, 2.0, 2.0), MouseButton::Right); }
                 check("right_click_opens_device_menu", self.info.machine_menu.as_ref().is_some_and(|m| m.2 == ON));
-                check("device_menu_has_hide", menu_hide(self).is_some());
+                // 맥은 다음 장에서 메뉴를 시스템 메뉴로 바꿔 가져가므로 같은 장에서 누른다.
+                let item = menu_hide(self);
+                check("device_menu_has_hide", item.is_some());
+                if let Some(r) = item { click(self, r, MouseButton::Left); }
             }
             2 => {
-                let item = menu_hide(self);
-                if let Some(r) = item { click(self, r, MouseButton::Left); }
                 check("on_hidden", !shown(self).contains(&ON.to_string()));
                 check("on_rooms_gone", hit_of(self, &|a| matches!(a, Action::Open { label, .. } if label == ON)).is_none());
                 check("entry_shown", hit_of(self, &|a| matches!(a, Action::HiddenDevices)).is_some());
                 check("saved_on", socket::read_settings()["sidebar_hidden_devices"].as_array()
                     .is_some_and(|keys| keys.iter().any(|k| k.as_str() == Some(ON))));
-                check("machine_rows_kept", self.info.machines_col.machines.iter().any(|m| m.label == ON && m.remote.len() == 2));
+                check("machine_rows_kept", self.info.machines_col.machines.iter().any(|m| m.label == ON && m.remote.len() == 3));
             }
             3 => {
                 self.open_sidebar_device(OFF);
@@ -98,10 +99,11 @@ impl App {
                 check("off_menu_button_visible", menu.is_some());
                 if let Some(r) = menu { click(self, r, MouseButton::Left); }
                 check("ellipsis_opens_device_menu", self.info.machine_menu.as_ref().is_some_and(|m| m.2 == OFF));
-                check("offline_menu_has_hide", menu_hide(self).is_some());
+                let item = menu_hide(self);
+                check("offline_menu_has_hide", item.is_some());
+                if let Some(r) = item { click(self, r, MouseButton::Left); }
             }
             4 => {
-                if let Some(r) = menu_hide(self) { click(self, r, MouseButton::Left); }
                 check("off_hidden", shown(self) == [""]);
                 if let Some(r) = hit_of(self, &|a| matches!(a, Action::HiddenDevices)) { click(self, r, MouseButton::Left); }
                 check("list_open_both", [ON, OFF].iter().all(|l| hit_of(self, &|a| matches!(a, Action::ShowHiddenDevice(x) if x == l)).is_some()));
@@ -114,32 +116,35 @@ impl App {
             }
             6 => {
                 self.open_sidebar_device(ON);
+                self.info.navigation.room_cards.peek(&RoomId::Remote(room_key(ON, Some(0), "")));
+                self.render_frame();
+                self.settle_sidebar_motion();
                 self.render_frame();
                 let r = cell(self);
                 check("cell_visible", r.is_some());
                 if let Some(r) = r { click(self, r, MouseButton::Right); }
                 let items = room_items(self);
                 check("cell_menu_close_and_hide", items == [RoomMenuAction::ClosePane, RoomMenuAction::HidePane]);
-            }
-            7 => {
                 if let Some(r) = self.info.navigation.room_menu_rects.iter().find_map(|(a, r)| (*a == RoomMenuAction::HidePane).then_some(*r)) {
                     click(self, r, MouseButton::Left);
                 }
+            }
+            7 => {
                 check("cell_hidden_saved", !self.info.navigation.room_cards.hidden_cells().is_empty());
                 check("tail_row_present", cell(self).is_some_and(|r| r.3 <= 40.0));
                 check("other_cell_still_in_map", hit_of(self, &|a| matches!(a, Action::Open { label, focus: Some(f), .. } if label == ON && f == "%device-probe-1")).is_some());
             }
             8 => {
-                if let Some(r) = cell(self) { click(self, r, MouseButton::Right); }
-                check("hidden_cell_menu_show_only", room_items(self) == [RoomMenuAction::ShowPane]);
-            }
-            9 => {
                 let saved = self.session_state_json().unwrap_or_default();
                 check("session_saves_hidden_cell", saved["sessions"][self.active_session]["sidebar_room_cards"]["remote_hidden_cells"]
                     .as_array().is_some_and(|s| s.len() == 1));
+                if let Some(r) = cell(self) { click(self, r, MouseButton::Right); }
+                check("hidden_cell_menu_show_only", room_items(self) == [RoomMenuAction::ShowPane]);
                 if let Some(r) = self.info.navigation.room_menu_rects.iter().find_map(|(a, r)| (*a == RoomMenuAction::ShowPane).then_some(*r)) {
                     click(self, r, MouseButton::Left);
                 }
+            }
+            9 => {
                 check("cell_back", self.info.navigation.room_cards.hidden_cells().is_empty());
                 check("processes_preserved", processes(self) == step.2);
                 check("no_remote_sessions_created", self.pty.keys().all(|id| !kasa_remote::remote::is_remote_pane(id)));

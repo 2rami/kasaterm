@@ -17,6 +17,18 @@ pub(super) fn fixture(label: &str, count: usize) -> state::MachinesColMachine {
     }
 }
 
+/// 방마다 칸이 `cells` 개 나란히 선 기기 — 배치도는 칸이 둘 이상인 방에만 있다.
+pub(super) fn fixture_split(label: &str, rooms: usize, cells: usize) -> state::MachinesColMachine {
+    let mut machine = fixture(label, rooms * cells);
+    for (n, row) in machine.remote.iter_mut().enumerate() {
+        let (room, k) = (n / cells, n % cells);
+        row.window = Some(room as u64);
+        row.room = format!("검증 방 {}", room + 1);
+        row.rect = Some([k as f32 / cells as f32, 0.0, 1.0 / cells as f32, 1.0]);
+    }
+    machine
+}
+
 impl App {
     /// 기기 탭을 실제 이벤트 경로로 눌러 보고 끈다. 켜려면 `KASATERM_AUTODEVICEORDER_DIR` 와 `KASATERM_MACHINES='[]'`.
     pub(super) fn run_pending_sidebar_device_probe(&mut self, event_loop: &ActiveEventLoop) {

@@ -59,16 +59,19 @@ pub(crate) fn usage_rail(
     }
 }
 
+/// 판을 여닫는 맨 윗줄 단추. 열림은 네모 바탕이 아니라 그림이 채워진 것으로 말한다 — 바탕은 마우스를 올린 자리만 쓴다.
 pub(crate) fn toolbar_button(g: &mut gpu::GpuRenderer, rect: Rect, cursor: (f32, f32), icon: &str, active: bool) {
     let hover = contains(rect, cursor);
-    if hover || active {
-        let fill = if hover { theme::surface_hover() } else { theme::surface_active() };
-        g.round_rect_fill(rect.0, rect.1, rect.2, rect.3, theme::radius_sm(), fill);
-    }
+    if hover { g.round_rect_fill(rect.0, rect.1, rect.2, rect.3, theme::radius_sm(), theme::surface_hover()); }
     g.hover_pointer |= hover;
     let size = theme::ICON_SIZE;
-    g.queue_icon(icon, rect.0 + (rect.2 - size) / 2.0, rect.1 + (rect.3 - size) / 2.0,
-        size, if hover || active { theme::text() } else { theme::text_dim() });
+    let (x, y) = (rect.0 + (rect.2 - size) / 2.0, rect.1 + (rect.3 - size) / 2.0);
+    let unit = size / 24.0;
+    let pane = match icon { "panel-left" => Some(4.0), "panel-right" => Some(15.0), _ => None };
+    if let Some(px) = pane.filter(|_| active) {
+        g.round_rect_fill(x + px * unit, y + 4.0 * unit, 5.0 * unit, 16.0 * unit, unit, theme::with_alpha(theme::text(), 0xd0));
+    }
+    g.queue_icon(icon, x, y, size, if hover || active { theme::text() } else { theme::text_mute() });
 }
 
 #[derive(Clone, Copy)]

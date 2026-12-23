@@ -71,12 +71,33 @@ struct Resize {
 pub(crate) struct RoomCards {
     prefs: Preferences,
     pub(super) local_hidden: Vec<HiddenRoom>,
+    /// 보는 방이 아닌데 손으로 펴 둔 방. 잠깐 들여다보는 것이라 저장하지 않는다.
+    pub(crate) peeked_local: BTreeSet<usize>,
+    pub(crate) peeked_remote: BTreeSet<String>,
     open: BTreeSet<String>,
     grips: Vec<Grip>,
     resize: Option<Resize>,
 }
 
 impl RoomCards {
+    pub(super) fn peeked(&self, room: &RoomId) -> bool {
+        match room {
+            RoomId::Local(i) => self.peeked_local.contains(i),
+            RoomId::Remote(key) => self.peeked_remote.contains(key),
+        }
+    }
+    pub(super) fn peek(&mut self, room: &RoomId) {
+        match room {
+            RoomId::Local(i) => self.peeked_local.insert(*i),
+            RoomId::Remote(key) => self.peeked_remote.insert(key.clone()),
+        };
+    }
+    pub(super) fn fold(&mut self, room: &RoomId) {
+        match room {
+            RoomId::Local(i) => self.peeked_local.remove(i),
+            RoomId::Remote(key) => self.peeked_remote.remove(key),
+        };
+    }
     pub(super) fn hidden(&self, room: &RoomId) -> bool {
         match room {
             RoomId::Local(i) => self.prefs.local_hidden.contains(i),
@@ -165,8 +186,8 @@ pub(super) fn draw_hidden_list(g: &mut gpu::GpuRenderer, hits: &mut Vec<(Action,
 pub(crate) fn draw_grips(g: &mut gpu::GpuRenderer, info: &state::InfoState, cursor: (f32, f32)) {
     for grip in &info.navigation.room_cards.grips {
         let hot = hit(cursor, grip.rect) || info.navigation.room_cards.resize.as_ref().is_some_and(|r| r.id == grip.id);
-        g.rect(grip.rect.0 + grip.rect.2 * 0.25, grip.rect.1 + (grip.rect.3 - 2.0) / 2.0, grip.rect.2 * 0.5, 2.0,
-            if hot { theme::accent() } else { theme::with_alpha(theme::border(), 140) });
+        // 늘 보이면 방마다 뜻 모를 줄이 하나씩 선다 — 잡으러 갔을 때만 보인다.
+        if hot { g.rect(grip.rect.0 + grip.rect.2 * 0.25, grip.rect.1 + (grip.rect.3 - 2.0) / 2.0, grip.rect.2 * 0.5, 2.0, theme::accent()); }
     }
 }
 
@@ -225,8 +246,8 @@ impl App {
         self.info.navigation.room_cards.clear_grips();
         if self.tabs_on_top || self.tab_strip_w() <= 0.0 || !self.sidebar_local_rooms_shown() { return; }
         for &(i, rect) in tabs {
-            if !self.collapsed_windows.contains(&i) && !self.room_body_is_list(i) && self.expand_progress(i) > 0.99 {
-                let height = self.sidebar_card_metrics(i).body_h;
+            let height = self.sidebar_card_metrics(i).body_h;
+            if height > 0.0 && self.room_open(i) && !self.room_body_is_list(i) && self.expand_progress(i) > 0.99 {
                 self.info.navigation.room_cards.push_grip(RoomId::Local(i), rect, height, view);
             }
         }
@@ -263,6 +284,7 @@ impl App {
     pub(crate) fn remap_sidebar_room_cards(&mut self, map: impl Fn(usize) -> Option<usize>) {
         let cards = &mut self.info.navigation.room_cards;
         cards.prefs.remap(&map);
+        cards.peeked_local = std::mem::take(&mut cards.peeked_local).into_iter().filter_map(&map).collect();
         cards.resize = None;
         cards.local_hidden = std::mem::take(&mut cards.local_hidden).into_iter().filter_map(|mut room| {
             if let RoomId::Local(i) = room.id { room.id = RoomId::Local(map(i)?); }
@@ -322,14 +344,16 @@ mod tests {
         let m = peer(&[("%1", Some("k1")), ("%2", Some("k2"))]);
         let metrics = crate::chrome::SidebarMetrics::new(crate::SIDEBAR_W);
         let none = std::collections::HashSet::new();
+        let peeked = [room_key("peer", Some(0), "A")].into();
+        let folds = Folds { collapsed: &none, peeked: &peeked, viewing: None };
         let mut cards = RoomCards::default();
-        let before = content_height(&m, &none, &Default::default(), crate::SIDEBAR_W, &cards, &crate::motion::Glide::default());
+        let before = content_height(&m, folds, &Default::default(), crate::SIDEBAR_W, &cards, &crate::motion::Glide::default());
         cards.prefs.remote_hidden_cells.insert(cell_key("peer", &m.remote[0]));
         let list = rows(&m);
         let (shown, tucked) = split_decks("peer", &list, &cards);
         assert_eq!((shown[0][0].remote_id.as_str(), tucked[0][0].remote_id.as_str()), ("%2", "%1"));
-        let after = content_height(&m, &none, &Default::default(), crate::SIDEBAR_W, &cards, &crate::motion::Glide::default());
-        assert_eq!(after - before, metrics.body_h(1, false) + metrics.retained_h() - metrics.body_h(2, false));
+        let after = content_height(&m, folds, &Default::default(), crate::SIDEBAR_W, &cards, &crate::motion::Glide::default());
+        assert_eq!(after - before, metrics.retained_h() - metrics.body_h(2, false), "남은 칸이 하나면 배치도 없이 꼬리만 선다");
         let id = RoomId::Remote(room_key("peer", Some(0), "A"));
         assert_eq!(card_body(crate::SIDEBAR_W, 0, 2, false, &id, &cards), (0.0, 2.0 * metrics.retained_h()));
         assert_eq!(deck_cell_key(&m, "%1"), Some(cell_key("peer", &m.remote[0])));

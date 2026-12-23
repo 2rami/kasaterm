@@ -83,6 +83,7 @@ mod native_strings;
 mod onboarding;
 mod quota_alerts;
 mod render;
+mod room_row;
 mod rich_document;
 mod vault;
 mod vault_graph;
@@ -726,9 +727,9 @@ const ACTIVE_ACCENT_STROKE: f32 = 2.0;
 const SIDEBAR_W: f32 = 240.0;
 
 /// Sidebar layout (logical px), Warp-style. Non-selected tabs are flat
-/// (one line, no box); the selected tab gets a subtle rounded
+/// (faces + two lines, no box); the selected tab gets a subtle rounded
 /// highlight inset from the strip edges. Tabs sit close together.
-const SIDEBAR_TAB_H: f32 = 36.0;
+const SIDEBAR_TAB_H: f32 = 52.0;
 const SIDEBAR_TAB_GAP: f32 = 3.0;
 /// 방을 펼쳤을 때 그 안 pane 한 줄의 높이와, 목록 위아래 숨통.
 const SIDEBAR_ROW_H: f32 = 22.0;

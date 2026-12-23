@@ -16,42 +16,7 @@ pub(crate) struct CardMetrics {
     pub(crate) moving: bool,
 }
 
-/// 방 머리 한 줄의 자리 — 이 기기 방과 다른 기기 방, 그리기와 클릭이 함께 본다. 왼쪽부터 부르는 점, 이름과 흐린 폴더, 펼치기, 단축키
-/// 번호(마우스를 올리면 그 자리에 닫기)다. 좁아지면 번호와 칸 수부터 접어 이름에 폭을 준다.
-pub(crate) struct RoomHead {
-    pub dot: (f32, f32),
-    pub text_x: f32,
-    /// 이름이 갈 수 있는 오른쪽 끝.
-    pub text_right: f32,
-    pub badge: (f32, f32, f32, f32),
-    /// 펼치기 옆에 칸 수까지 서나.
-    pub counted: bool,
-    pub close: Option<(f32, f32, f32, f32)>,
-    /// 단축키 번호의 오른쪽 끝.
-    pub number_right: Option<f32>,
-}
-
-/// 부르는 점의 지름.
-pub(crate) const ROOM_DOT: f32 = 9.0;
-
-pub(crate) fn room_head((x, y, w, _): (f32, f32, f32, f32), cells: usize) -> RoomHead {
-    let (narrow, tight) = (w < 110.0, w < 190.0);
-    let dot = (x + if narrow { 6.0 } else { 12.0 }, y + 13.5);
-    let slot = if narrow { 4.0 } else if tight { 19.0 } else { 30.0 };
-    let badge_w = if tight { 22.0 } else if cells >= 10 { 44.0 } else { 37.0 };
-    let badge = (x + w - slot - badge_w, y + 8.0, badge_w, 20.0);
-    RoomHead {
-        dot,
-        text_x: dot.0 + ROOM_DOT + if narrow { 3.0 } else { 5.0 },
-        text_right: badge.0 - 4.0,
-        badge,
-        counted: !tight,
-        close: (!narrow).then_some((x + w - 17.0, y + 11.0, 14.0, 14.0)),
-        number_right: (!tight).then_some(x + w - 8.0),
-    }
-}
-
-/// 방 이름 뒤에 흐리게 붙일 폴더 한 낱말. 이름이 말하지 않은 것만 — 이름이 그 폴더면 한 단계 위를, 홈이거나 더 알려 줄 것이 없으면
+/// 에이전트가 없는 방의 둘째 줄에 적을 폴더 한 낱말. 이름이 말하지 않은 것만 — 이름이 그 폴더면 한 단계 위를, 홈이거나 더 알려 줄 것이 없으면
 /// 아무것도 적지 않는다. 경로 줄을 따로 두던 때는 거의 모든 방이 `~` 이거나 이름을 되풀이했다.
 pub(crate) fn room_place<'a>(name: &str, path: &'a str) -> &'a str {
     let mut parts = path.rsplit(['/', '\\']).map(str::trim).filter(|p| !p.is_empty() && !matches!(*p, "~" | "."));
@@ -90,40 +55,6 @@ impl Drop for SidebarFrame {
     }
 }
 
-fn summarize_cells(cells: Vec<Vec<String>>, mut flags: impl FnMut(&str) -> (bool, bool)) -> String {
-    let (mut busy, mut attention) = (0, 0);
-    for cell in cells {
-        let (mut working, mut waiting) = (false, false);
-        for pid in cell {
-            let (b, a) = flags(&pid);
-            working |= b;
-            waiting |= a;
-        }
-        busy += usize::from(working);
-        attention += usize::from(waiting);
-    }
-    crate::sidebar_navigation::collapsed_summary(busy, attention)
-}
-
-#[cfg(test)]
-mod summary_tests {
-    use super::summarize_cells;
-
-    #[test]
-    fn hidden_tabs_contribute_without_counting_a_cell_twice() {
-        let cells = vec![vec!["front".into(), "busy".into(), "busy".into(), "question".into()],
-            vec!["idle".into()], vec!["unread".into()]];
-        let summary = summarize_cells(cells, |id| (id == "busy", matches!(id, "question" | "unread")));
-        assert_eq!(summary, "작업 1 · 확인 2");
-    }
-
-    #[test]
-    fn empty_or_quiet_cells_do_not_claim_work_or_completion() {
-        assert_eq!(summarize_cells(vec![], |_| unreachable!()), "");
-        assert_eq!(summarize_cells(vec![vec!["shell".into()]], |_| (false, false)), "");
-    }
-}
-
 impl App {
     /// 사이드바 배치를 재는 구간을 연다 — 돌려받은 값을 버리면 닫힌다.
     pub(crate) fn sidebar_frame(&self) -> SidebarFrame {
@@ -154,11 +85,18 @@ impl App {
         view
     }
 
-    pub(crate) fn has_expanded_rooms(&self) -> bool {
-        (0..self.windows.len()).any(|i| !self.collapsed_windows.contains(&i))
+    /// 그 방이 펴져 있나 — 고른 방은 저절로 펴지고 떠나면 접힌다. 고른 방을 손으로 접거나 다른 방을 손으로 편 것이 그보다 먼저다.
+    pub(crate) fn room_open(&self, i: usize) -> bool {
+        if i == self.active_window { !self.collapsed_windows.contains(&i) } else { self.info.navigation.room_cards.peeked_local.contains(&i) }
     }
 
-    fn room_cells(&self, room: usize) -> Vec<Vec<String>> {
+    /// 접고 펼 것이 있는 방인가. 칸이 하나면 방 줄이 그 칸을 이미 다 말한다.
+    pub(crate) fn room_foldable(&self, i: usize) -> bool {
+        self.window_leaves(i).len() > 1 || !self.room_undocked(i).is_empty()
+            || self.closed_panes.iter().any(|c| c.stashed && c.alive && c.window == i)
+    }
+
+    pub(crate) fn room_cells(&self, room: usize) -> Vec<Vec<String>> {
         let panes = self.window_leaves(room).into_iter().chain(self.room_undocked(room));
         let ws = self.ws.lock().unwrap();
         panes.map(|id| {
@@ -167,24 +105,6 @@ impl App {
             if !pids.contains(&id) { pids.push(id); }
             pids
         }).collect()
-    }
-
-    /// (일하는 중, 뒤에서 도는 중, 손이 필요함)
-    fn cell_flags(&self, pid: &str) -> (bool, bool, bool) {
-        if crate::sidebar_pulse::fixture_on() {
-            let turn = self.row_student(pid).turn;
-            return (turn == crate::sidebar_pulse::RowTurn::Working, false, turn == crate::sidebar_pulse::RowTurn::Yours);
-        }
-        let view = self.pane_activity.get(pid);
-        let mut busy = view.is_some_and(|view| view.state.is_busy());
-        let mut background = view.is_some_and(|view| view.bg_active);
-        let mut waiting = self.pane_needs_you(pid) || self.unread_panes.contains(pid);
-        if let Some(state) = self.collab.hub.resolved(pid) {
-            busy |= state.state.is_busy();
-            background |= state.bg_active;
-            waiting |= state.state.needs_you() || !state.questions.is_empty();
-        }
-        (busy, background, waiting)
     }
 
     /// 이 기기 방들에서 사람을 부르는 가장 급한 상태 — 다른 기기 탭을 펴 둔 동안 이 기기 탭의 점이 말한다.
@@ -202,14 +122,6 @@ impl App {
                     ..Default::default()
                 })
             }))
-    }
-
-    pub(crate) fn collapsed_room_summary(&self, room: usize) -> String {
-        // A hidden tab can need an answer while the front tab is idle. Count its cell once.
-        summarize_cells(self.room_cells(room), |pid| {
-            let (busy, background, waiting) = self.cell_flags(pid);
-            (busy || background, waiting)
-        })
     }
 
     /// 방 카드 한 장의 치수.
@@ -245,17 +157,16 @@ impl App {
             .filter(|c| c.stashed && c.alive && c.window == i)
             .map(|c| c.pane_id.clone())
             .collect();
-        // 학생이 하나인 방도 편다. "점 하나가 이미 그 하나를 말한다"고 봤는데,
-        // 그 한 줄이 **누가 있고 무슨 상태인지의 전부**라 접어 두면 학생 하나짜리
-        // 방에선 그 학생을 볼 길이 통째로 사라졌다(2026-08 지적, 두 번).
-        let open = !(leaves.is_empty() && undocked.is_empty()) && !self.collapsed_windows.contains(&i);
+        let foldable = leaves.len() > 1 || !undocked.is_empty() || !hidden.is_empty();
+        let open = foldable && self.room_open(i);
         // 칸이 얼굴을 담아야 하므로 높이가 pane 수를 따라간다 — 여섯 칸을 46px
         // 안에 우겨넣으면 한 칸이 7px 이라 얼굴이 안 들어간다.
         // 목록 보기면 본문은 학생 줄이 pane 수만큼 — 배치도 대신이다(2026-09-08 지시).
         // 목록 줄은 두 줄(40)이고 거울 줄을 뺀다 — 원본 기기 줄과 같은 학생이다.
         let metrics = crate::chrome::SidebarMetrics::new(self.tab_strip_w());
-        let body_h = metrics.body_h(if self.room_body_is_list(i) { self.sidebar_list_panes(i).len() } else { leaves.len() }, self.room_body_is_list(i));
-        let body_h = self.sidebar_room_height(i, body_h, self.room_body_is_list(i));
+        let split = leaves.len() > 1;
+        let body_h = if !split { 0.0 } else { metrics.body_h(if self.room_body_is_list(i) { self.sidebar_list_panes(i).len() } else { leaves.len() }, self.room_body_is_list(i)) };
+        let body_h = if split { self.sidebar_room_height(i, body_h, self.room_body_is_list(i)) } else { 0.0 };
         let strip_h = metrics.undocked(undocked.len()).3;
         let full_h = body_h + strip_h + hidden.len() as f32 * metrics.retained_h() + SIDEBAR_ROW_PAD;
         // 접고 펴기·줄이 늘고 주는 것 모두 높이 하나가 새 자리로 가라앉는다 — 아래 카드는 그만큼 따라온다.
@@ -473,7 +384,7 @@ impl App {
                 continue;
             }
             tabs.push((i, (tab_x, y, tab_w, h)));
-            if let Some(close) = room_head((tab_x, y, tab_w, h), 0).close.filter(|_| n > 1 && self.windows.len() > 1) {
+            if let Some(close) = crate::room_row::head((tab_x, y, tab_w, h)).close.filter(|_| n > 1 && self.windows.len() > 1) {
                 closes.push((i, close));
             }
             if list_h > 0.0 {
@@ -486,11 +397,13 @@ impl App {
                 // 이미 풀어 주므로 여기서 재귀할 것이 없다.
                 let ma = (
                     tab_x + 10.0,
-                    y + SIDEBAR_TAB_H + 3.0,
+                    y + SIDEBAR_TAB_H,
                     tab_w - 20.0,
-                    body_h - 8.0,
+                    body_h - 6.0,
                 );
-                if self.room_body_is_list(i) {
+                if body_h <= 0.0 {
+                    // 칸이 하나인 방 — 아래 띠와 꼬리만 있다.
+                } else if self.room_body_is_list(i) {
                     // 목록 보기 — 배치도 자리에 학생 줄(내 차례 → 하는 중 → 쉬는 중). 숨긴 줄은 그 아래 이어진다.
                     let row_h = metrics.row_h();
                     // 줄은 카드 안 자리를 기억한다 — 차례가 바뀌어 다시 서면 그 자리에서 새 자리로 미끄러진다.
@@ -604,19 +517,7 @@ mod room_head_tests {
         }
     }
 
-    #[test]
-    fn nothing_in_the_header_overlaps_at_any_width() {
-        for w in [88.0, 112.0, 150.0, 188.0, 192.0, 228.0, 500.0] {
-            for cells in [1, 12] {
-                let h = room_head((10.0, 0.0, w, 200.0), cells);
-                assert!(h.text_x + 40.0 <= h.text_right, "{w}: 이름 자리가 없다");
-                assert!(h.badge.1 + h.badge.3 <= SIDEBAR_TAB_H);
-                let end = h.badge.0 + h.badge.2;
-                assert!(h.close.is_none_or(|c| end <= c.0 && c.0 + c.2 <= 10.0 + w), "{w}: 펼치기와 닫기가 겹쳤다");
-                assert!(h.number_right.is_none_or(|r| end <= r - 18.0), "{w}: 번호 자리가 없다");
-            }
-        }
-    }
+
 }
 
 #[cfg(test)]

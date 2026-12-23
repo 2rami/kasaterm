@@ -2463,6 +2463,16 @@ impl App {
             // 세는 단위가 달라 여기서 갈래를 나눈다. 카드 높이를 재는 계산은 방마다
             // 트리를 훑으므로 커서가 띠 위일 때만 한다 — 딴 데서 굴린 것까지 매번
             // 재면 그냥 버리는 일이 된다.
+            if over_strip && !self.tabs_on_top {
+                let by = match delta {
+                    MouseScrollDelta::LineDelta(x, y) => (x * 48.0, y * 48.0),
+                    MouseScrollDelta::PixelDelta(p) => (p.x as f32, p.y as f32),
+                };
+                if self.sidebar_devices_wheel(by) {
+                    if let Some(window) = &self.window { window.request_redraw(); }
+                    return;
+                }
+            }
             let live = over_strip;
             let max_first = if live && self.tabs_on_top { n.saturating_sub(vis) } else { 0 };
             let sb_max_px = if live && !self.tabs_on_top {

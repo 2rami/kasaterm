@@ -1995,7 +1995,7 @@ impl App {
     /// switched/closed. Returns true when the click was handled.
     /// 그 방의 목록이 얼마나 펴져 있나 — 0(접힘)..1(다 폄). 줄의 흐림과 카드 머리가 이 하나를 같이 본다.
     pub(crate) fn expand_progress(&self, idx: usize) -> f32 {
-        let open = !self.collapsed_windows.contains(&idx);
+        let open = self.room_open(idx);
         self.info.navigation.glide.scalar(&format!("room-open:{idx}"), if open { 1.0 } else { 0.0 })
     }
 
@@ -2194,11 +2194,11 @@ impl App {
 
     /// 방을 펴거나 접는다 — 상태와 애니메이션을 같이 세우는 유일한 입구.
     pub(crate) fn toggle_window_expand(&mut self, idx: usize) {
-        let opening = self.collapsed_windows.contains(&idx);
-        if opening {
-            self.collapsed_windows.remove(&idx);
+        if idx == self.active_window {
+            if !self.collapsed_windows.remove(&idx) { self.collapsed_windows.insert(idx); }
         } else {
-            self.collapsed_windows.insert(idx);
+            let peeked = &mut self.info.navigation.room_cards.peeked_local;
+            if !peeked.remove(&idx) { peeked.insert(idx); }
         }
         self.session_touched = true;
         self.chrome_dirty = true;
@@ -2211,21 +2211,13 @@ impl App {
     /// 100px" 이라는 자기 공식을 따로 갖고 있어서, 눈에는 삼각형 하나만 보이는데
     /// 그 옆 점들까지 눌러도 방 전환이 안 됐다 — 버튼이 어디까지인지 화면이
     /// 말해 주지 않는 상태였다(사용자: "접기 버튼이 따로 있어야, 누르면 전환은
-    /// 되고"). pane 이 하나뿐인 방은 펼쳐도 그 하나뿐이라 버튼을 두지 않는다.
+    /// 되고"). pane 이 하나뿐인 방은 방 줄이 그 하나를 다 말해 버튼을 두지 않는다.
     pub(crate) fn window_expand_rect(
         &self,
         idx: usize,
         tab: (f32, f32, f32, f32),
     ) -> Option<(f32, f32, f32, f32)> {
-        let n = self.window_leaves(idx).len() + self.room_undocked(idx).len();
-        // pane 이 하나뿐인 방도 편다. 예전엔 `n < 2` 로 막았는데 — 한 줄짜리 목록은
-        // 펼 값어치가 없다는 판단이었다 — 그 한 줄이 **누가 거기 있고 무슨 상태인지**
-        // 다. 학생 하나를 방 하나에 두고 쓰면 사이드바에서 그 학생을 볼 길이 통째로
-        // 사라졌다(사용자: "방하나에 학생하나면 펼치기가 없어서 학생목록이 안보이네").
-        if n == 0 {
-            return None;
-        }
-        Some(crate::session::room_head(tab, n).badge)
+        self.room_foldable(idx).then(|| crate::room_row::head(tab).fold)
     }
 
     pub(crate) fn window_strip_click(&mut self, cx: f32, cy: f32) -> bool {
