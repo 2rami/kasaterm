@@ -77,10 +77,14 @@ abstract final class Look {
   static const settingRow = 56.0;
   static const tile = 32.0;
 
-  /// 아이폰 설정 줄의 아이콘 네모 — iOS 설정 앱의 29pt·모서리 7.
-  static const appleTile = 29.0;
-  static const appleTileRadius = 7.0;
-  static const appleTileGlyph = 18.0;
+  /// 아이폰 설정 줄의 아이콘 자리.
+  static const rowIcon = 26.0;
+
+  /// 아이폰 설정의 보조글 없는 한 줄.
+  static const settingLine = 50.0;
+
+  /// 설정 맨 위 계정 판의 얼굴.
+  static const accountFace = 52.0;
 
   /// 아이폰 앱바의 동그란 뒤로·닫기 단추와 iOS 탭 막대 높이.
   static const appleBarButton = 36.0;
@@ -95,7 +99,7 @@ abstract final class Look {
   static const thumb = 40.0;
   static const thumbLg = 48.0;
 
-  /// 설정 맨 위 계정 판의 쌍둥이 그림, 강조색 고르기 동그라미.
+  /// 프로필 시트의 얼굴, 강조색 고르기 동그라미.
   static const accountArt = 64.0;
 
   /// 설정 버전 카드의 앱 아이콘.
@@ -113,19 +117,15 @@ abstract final class Look {
   static const pickCell = 80.0;
   static const faceOverlap = 10.0;
 
-  /// 기기 머리글의 기기색 물 동그라미.
-  static const machineBadge = 36.0;
-
   static const roomHeadH = 44.0;
   static const mapMaxPhone = 140.0;
   static const mapMaxPad = 200.0;
 
-  /// 허브 아래 줄(설정 · 찾기·거르기 알약 · 활동) — 누름 44 단추를 안 여백 4 의 판(동그라미·알약)에 싣는다.
-  static const dockButton = tap;
-  static const dockPad = 4.0;
-
-  /// 아래 줄 판 사이 틈이자 탭 띠 위 띄움.
+  /// 탭 막대를 화면 아래에서 띄우는 틈.
   static const dockGap = 8.0;
+
+  /// 허브 탭 막대의 최대 폭 — 넓은 화면에서 탭이 양 끝으로 벌어지지 않게.
+  static const tabBarMax = 440.0;
 
   /// 활동 단추의 「답을 기다리는 칸 있음」·거르기 단추의 「걸려 있음」 점 — 판 색 테 2 를 두른다.
   static const dockDot = 8.0;

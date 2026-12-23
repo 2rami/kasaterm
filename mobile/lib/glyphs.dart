@@ -11,6 +11,14 @@ import 'package:flutter/material.dart' show IconData, Icons;
 abstract final class Glyphs {
   static bool get _apple => defaultTargetPlatform == TargetPlatform.iOS;
 
+  static IconData get tab_rooms => _apple ? CupertinoIcons.square_grid_2x2 : Icons.grid_view_outlined;
+  static IconData get tab_rooms_on => _apple ? CupertinoIcons.square_grid_2x2_fill : Icons.grid_view_rounded;
+  static IconData get tab_activity => _apple ? CupertinoIcons.bolt : Icons.bolt_outlined;
+  static IconData get tab_activity_on => _apple ? CupertinoIcons.bolt_fill : Icons.bolt_rounded;
+  static IconData get tab_docs => _apple ? CupertinoIcons.folder : Icons.folder_outlined;
+  static IconData get tab_docs_on => _apple ? CupertinoIcons.folder_fill : Icons.folder_rounded;
+  static IconData get tab_settings => _apple ? CupertinoIcons.gear : Icons.settings_outlined;
+  static IconData get tab_settings_on => _apple ? CupertinoIcons.gear_solid : Icons.settings_rounded;
   static IconData get ac_unit => _apple ? CupertinoIcons.snow : Icons.ac_unit;
   static IconData get account_tree_outlined => _apple ? CupertinoIcons.arrow_branch : Icons.account_tree_outlined;
   static IconData get add => _apple ? CupertinoIcons.plus : Icons.add;

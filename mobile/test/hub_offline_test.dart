@@ -363,7 +363,7 @@ void main() {
       expect(find.byTooltip('PC 기능'), findsNothing);
       expect(find.byTooltip('클립보드'), findsNothing);
       expect(find.byTooltip('저장한 대화'), findsNothing);
-      expect(find.byTooltip('계정·연결'), findsOneWidget);
+      expect(find.byKey(const Key('hub-account')), findsOneWidget);
       expect(find.text('10분'), findsNothing, reason: '지난 도는 시간을 지금 일처럼 보이지 않는다');
       expect(tester.takeException(), isNull);
       await done(tester);
@@ -430,7 +430,7 @@ void main() {
       // 관문 확인이 끝나기 전이면 「확인 중」, 못 닿았으면 「끊김」 — 어느 쪽이든 지난 시각을 단다.
       expect(find.textContaining(RegExp('(확인 중|끊김) · '), findRichText: true), findsOneWidget);
 
-      await tester.tap(find.byTooltip('계정·연결'));
+      await tester.tap(find.byKey(const Key('hub-account')));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
       expect(find.text('${account.label} 계정'), findsOneWidget);

@@ -1,17 +1,15 @@
-import 'hub_actions.dart';
 import 'hub_model.dart';
 import 'server.dart';
 
-/// 활동 보기의 묶음 — 닫기 확인([CloseState], 데스크톱 `close_reason.rs` 와 같은 것)의 차례·말을 그대로 쓴다. 사람 차례가 맨 위다.
-/// 「실행 중」(학생 없이 도는 프로그램)은 폰 목록이 모르는 것이라 없다.
+/// 활동 보기의 묶음과 허브 위쪽 상태 알약 — 사람 손이 필요한 것부터다. 낱말은 지도 칸(`CellMark`)과 같은 명사 하나.
 enum ActivityState {
-  waiting(CloseState.waiting),
-  working(CloseState.working),
-  unseen(CloseState.unseen);
+  waiting('확인'),
+  stalled('오류'),
+  working('작업'),
+  unseen('완료');
 
-  const ActivityState(this.close);
-  final CloseState close;
-  String get label => closeStatusWords[close]!;
+  const ActivityState(this.label);
+  final String label;
 }
 
 class ActivityRow {
@@ -107,6 +105,14 @@ List<ActivityGroup> activityGroups(
           state: ActivityState.working,
           preview: _firstLine(pane.busyDetail),
           secs: pane.busySecs,
+        ));
+      } else if (pane.isStalled) {
+        rows[ActivityState.stalled]!.add(ActivityRow(
+          pane: pane,
+          section: section,
+          room: room,
+          state: ActivityState.stalled,
+          preview: _firstLine(pane.error),
         ));
       } else {
         final answer = latest((n) => !n.read && (n.kind == 'done' || n.kind == 'blocked'));

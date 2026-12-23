@@ -51,11 +51,11 @@ void main() {
   });
 
   test('목록 아래 여백은 아래 줄을 비켜 선다', () {
-    expect(hubListBottom(actionDock: false), Look.groupGap + Look.tap + Look.dockPad * 2 + Look.dockGap);
+    expect(hubListBottom(actionDock: false), Look.groupGap + hubBarHeight + Look.dockGap);
     expect(hubListBottom(actionDock: true), Look.groupGap + 160);
   });
 
-  testWidgets('활동 단추는 답을 기다리는 칸이 있으면 점, 누르면 지도 대신 묶음 목록 — 다시 누르면 지도', (tester) async {
+  testWidgets('활동 탭은 답을 기다리는 칸이 있으면 점, 누르면 지도 대신 묶음 목록 — 방 탭이면 지도', (tester) async {
     await pumpHub(tester);
     expect(find.byKey(const Key('hub-search')), findsOneWidget);
     expect(find.byKey(const Key('hub-activity-dot')), findsOneWidget);
@@ -66,13 +66,12 @@ void main() {
     await tester.tap(find.byKey(const Key('hub-activity')));
     await flush(tester);
     expect(find.byKey(const Key('activity-board')), findsOneWidget);
-    expect(find.text('답을 기다리는 중'), findsOneWidget);
+    expect(find.descendant(of: find.byKey(const Key('activity-board')), matching: find.text('확인')), findsOneWidget);
     expect(find.text('계획 검토'), findsOneWidget);
     // 쉬는 칸(화면 구현)은 활동에 없다.
     expect(find.text('화면 구현'), findsNothing);
-    expect(find.byTooltip('활동 닫기'), findsOneWidget);
 
-    await tester.tap(find.byKey(const Key('hub-activity')));
+    await tester.tap(find.byKey(const Key('hub-rooms')));
     await flush(tester);
     expect(find.byKey(const Key('activity-board')), findsNothing);
     expect(find.text('화면 구현'), findsWidgets);

@@ -279,12 +279,7 @@ class CellMark extends StatelessWidget {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final quiet = tone?.call(scheme) ?? scheme.onSurfaceVariant;
-    final glyph = SizedBox.square(
-      dimension: Look.signalBadge + 1,
-      child: signal == null
-          ? Icon(icon, size: Look.signalBadge + 1, color: quiet)
-          : CustomPaint(painter: _BadgePainter(signal!, signal!.tone(scheme), scheme.onPrimary)),
-    );
+    final glyph = signal == null ? Icon(icon, size: Look.signalBadge + 1, color: quiet) : SignalGlyph(signal!);
     if (wordless) return Semantics(label: word, child: glyph);
     // 부르는 것과 끝난 것은 같은 색이 깔린 칸 위라 글자는 본문색이다.
     final ink = switch (signal) {
@@ -305,6 +300,23 @@ class CellMark extends StatelessWidget {
       if (!fits) return Align(alignment: Alignment.centerLeft, child: Semantics(label: word, child: glyph));
       return Row(children: [glyph, const SizedBox(width: _gap), Text(word, maxLines: 1, softWrap: false, style: style)]);
     });
+  }
+}
+
+/// 확인·오류·완료의 그림만 — 허브 위쪽 상태 알약이 쓴다.
+class SignalGlyph extends StatelessWidget {
+  const SignalGlyph(this.signal, {super.key, this.size = Look.signalBadge + 1});
+
+  final PaneSignal signal;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return SizedBox.square(
+      dimension: size,
+      child: CustomPaint(painter: _BadgePainter(signal, signal.tone(scheme), scheme.onPrimary)),
+    );
   }
 }
 

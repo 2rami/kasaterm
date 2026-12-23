@@ -144,6 +144,19 @@ ButtonStyle? barButtonStyle(BuildContext context) {
 /// 앱바 단추의 그림 — iOS 는 유리 동그라미에 담는다. `PopupMenuButton.icon` 에도 이것을 준다.
 Widget barIcon(BuildContext context, Widget icon) => isApple(context) ? GlassDisc(child: icon) : icon;
 
+/// 탭 화면(방·문서·설정)의 큰 이름. 왼쪽에 붙고, 밀어 연 화면의 가운데 작은 제목과 갈린다.
+TextStyle? tabTitleStyle(BuildContext context) =>
+    Theme.of(context).textTheme.titleLarge?.copyWith(fontSize: 22, fontWeight: FontWeight.w700);
+
+/// 탭 화면의 머리줄.
+AppBar tabAppBar(BuildContext context, {required Widget title, List<Widget> actions = const []}) => AppBar(
+  backgroundColor: Colors.transparent,
+  centerTitle: false,
+  titleSpacing: Look.pagePad,
+  title: DefaultTextStyle.merge(style: tabTitleStyle(context), child: title),
+  actions: [...actions, const SizedBox(width: 6)],
+);
+
 /// 앱바 `actions` 의 아이콘 단추 — 모양은 [barButtonStyle]·[barIcon].
 class BarButton extends StatelessWidget {
   const BarButton({super.key, required this.icon, required this.onPressed, this.tooltip, this.color});

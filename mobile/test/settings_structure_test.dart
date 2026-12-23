@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kasaterm_mobile/screens/settings.dart';
 import 'package:kasaterm_mobile/push.dart';
@@ -8,7 +9,9 @@ import 'package:kasaterm_mobile/screens/settings_look.dart';
 import 'package:kasaterm_mobile/screens/settings_notifications.dart';
 import 'package:kasaterm_mobile/server.dart';
 import 'package:kasaterm_mobile/wide_layout.dart';
+import 'package:kasaterm_mobile/weather/model.dart';
 import 'package:kasaterm_mobile/weather/sheet.dart';
+import 'package:kasaterm_mobile/weather/store.dart';
 
 import 'fixtures/settings.dart';
 
@@ -33,6 +36,7 @@ void main() {
       'settings-general',
       'settings-devices',
       'settings-look',
+      'settings-work-mark',
       'settings-terminal',
       'claude-accounts',
       'character-picks',
@@ -43,7 +47,7 @@ void main() {
     expect(ys, orderedEquals([...ys]..sort()), reason: '데스크톱 옆 목록 차례');
     for (final (group, rows) in [
       ('group-app', ['settings-general', 'settings-devices']),
-      ('group-look', ['settings-look']),
+      ('group-look', ['settings-look', 'settings-work-mark']),
       (
         'group-work',
         ['settings-terminal', 'claude-accounts', 'character-picks', 'settings-account', 'settings-notifications'],
@@ -53,7 +57,14 @@ void main() {
         expect(inGroup(group, find.byKey(Key(key))), findsOneWidget, reason: '$group 안의 $key');
       }
     }
-    expect(find.text('Google·아이디 로그인 · 일 권한'), findsOneWidget, reason: '계정 줄은 이어진 로그인 방법을 요약');
+    expect(find.text('Google·아이디'), findsOneWidget, reason: '계정 줄은 이어진 로그인 방법을 값으로');
+    String? value(String key) => tester.widget<SettingsRow>(find.byKey(Key(key))).value;
+    expect(value('settings-devices'), '3대');
+    expect(value('claude-accounts'), '2계정');
+    expect(value('character-picks'), 'KASA');
+    for (final row in tester.widgetList<SettingsRow>(find.byType(SettingsRow))) {
+      expect(row.subtitle, isNull, reason: '첫 화면 줄은 이름과 값 한 줄이다: ${row.title}');
+    }
     expect(find.byKey(const Key('release-banner')), findsNothing, reason: '새 버전이 없으면 버전 카드는 「앱 일반」 안에만');
 
     // 페이지 안의 줄은 첫 화면에 없다.
@@ -71,6 +82,34 @@ void main() {
     }
   });
 
+  testWidgets('작업 중 표시는 페이지 없이 비·프로세스바를 바로 고른다', (tester) async {
+    await phone(tester);
+    final before = weather.settings.value;
+    addTearDown(() => weather.settings.value = before);
+    FlutterSecureStorage.setMockInitialValues({});
+    final fx = SettingsFixture();
+    addTearDown(fx.server.close);
+    await tester.pumpWidget(fx.screen());
+    await tester.pumpAndSettle();
+    final row = find.byKey(const Key('settings-work-mark'));
+    // 비를 켜면 배경이 계속 움직여 pumpAndSettle 이 끝나지 않는다.
+    Future<void> beat() async {
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+    }
+
+    for (final mark in WorkMark.values) {
+      await tester.tap(row);
+      await beat();
+      await tester.tap(find.widgetWithText(ListTile, mark.label));
+      await beat();
+      expect(weather.settings.value.workMark, mark);
+      expect(tester.widget<SettingsRow>(row).value, mark.label);
+    }
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('찾기는 페이지 안의 설정 이름까지 찾고 Enter 로 첫 결과를 연다', (tester) async {
     await phone(tester);
     final fx = SettingsFixture();
@@ -79,6 +118,9 @@ void main() {
     await tester.pumpAndSettle();
 
     final search = find.byKey(const Key('settings-search'));
+    expect(search, findsNothing, reason: '찾기 칸은 머리줄 단추로 연다');
+    await tester.tap(find.byKey(const Key('settings-find')));
+    await tester.pump();
     await tester.enterText(search, '강조색');
     await tester.pump();
     expect(inGroup('settings-results', find.byKey(const Key('settings-look'))), findsOneWidget);

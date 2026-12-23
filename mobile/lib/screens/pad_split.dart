@@ -34,6 +34,9 @@ class PadSplit extends StatefulWidget {
     if (_recent.length > _recentMax) _recent.removeRange(_recentMax, _recent.length);
   }
 
+  /// 지금 오른쪽에 연 것 — 왼쪽 목록이 그 줄을 고른 색으로 세운다. 나뉘지 않았거나 빈 판이면 `null`.
+  static final ValueNotifier<Object?> current = ValueNotifier(null);
+
   /// 나뉜 화면의 오른쪽 칸 안인가.
   static bool inDetail(BuildContext context) => context.dependOnInheritedWidgetOfExactType<_DetailScope>() != null;
 
@@ -69,7 +72,10 @@ class _PadSplitState extends State<PadSplit> {
 
   @override
   void dispose() {
-    if (identical(_live, this)) _live = null;
+    if (identical(_live, this)) {
+      _live = null;
+      PadSplit.current.value = null;
+    }
     super.dispose();
   }
 
@@ -79,6 +85,7 @@ class _PadSplitState extends State<PadSplit> {
       _openKey = key;
       _page = page;
     });
+    PadSplit.current.value = key;
   }
 
   void _closed() {
@@ -88,6 +95,7 @@ class _PadSplitState extends State<PadSplit> {
       _page = null;
       _listShown = true;
     });
+    PadSplit.current.value = null;
   }
 
   /// 짧은 변 600 이상(아이패드)이면서 칸이 숨 쉴 폭(목록 340 + 칸 520)이 남을 때만 나눈다.
@@ -104,6 +112,7 @@ class _PadSplitState extends State<PadSplit> {
         _openKey = null;
         _page = null;
         WidgetsBinding.instance.addPostFrameCallback((_) {
+          PadSplit.current.value = null;
           if (mounted) Navigator.of(context).push(MaterialPageRoute<void>(builder: page));
         });
       }

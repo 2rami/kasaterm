@@ -4,19 +4,25 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
 import '../app_release.dart';
+import '../character_picks.dart';
 import '../key_bar_prefs.dart';
 import '../push.dart';
 import '../look.dart';
 import '../relay_account.dart';
 import '../server.dart';
+import '../status_style.dart';
 import '../theme_prefs.dart';
 import '../twins_loading.dart';
+import '../weather/model.dart';
+import '../weather/store.dart';
 import '../wide_layout.dart';
 import 'account_profile.dart';
 import 'character_picks.dart';
 import 'claude_accounts.dart';
 import 'controls.dart';
 import 'delete_account.dart';
+import 'desktop_controls.dart';
+import 'pad_split.dart';
 import 'settings_account.dart';
 import 'settings_general.dart';
 import 'settings_devices.dart';
@@ -36,10 +42,14 @@ class SettingsScreen extends StatefulWidget {
     this.accountApi,
     this.onAccountDeleted,
     this.requestDeletion,
+    this.devices,
   });
 
   final Server server;
   final Future<void> Function() onChangeAddress;
+
+  /// 「연결 기기」 줄의 대수 — 허브 목록이 이미 안다.
+  final int? devices;
 
   /// 검사용 — 이 설치의 고정 id 를 키체인 대신 준다.
   final Future<String> Function()? installId;
@@ -56,40 +66,38 @@ class SettingsScreen extends StatefulWidget {
 /// 첫 화면의 페이지 줄 — 데스크톱 설정 옆 목록의 같은 이름 페이지. 데스크톱의 「창과 칸」·「피드백」은 폰에 짝이 없다.
 enum _Page { general, devices, look, terminal, agents, characters, account, notifications }
 
-/// 첫 화면 줄 하나. 아이폰은 데스크톱 옆 목록과 같은 시스템 색 판에 SF 결 그림, 안드로이드는 쌍둥이 물빛 그림이다.
-/// [words] 는 찾기에 걸리는 그 페이지 안의 설정 이름.
+/// 첫 화면 줄 하나 — 이름과 지금 값([value]) 한 줄. [words] 는 찾기에 걸리는 그 페이지 안의 설정 이름.
 class _Entry {
   const _Entry(
     this.page,
     this.key,
-    this.title,
-    this.subtitle, {
-    required this.apple,
-    required this.tint,
+    this.title, {
+    required this.icon,
     this.mark,
-    this.icon,
+    this.value,
     this.words = const [],
     this.trailing,
   });
 
-  final _Page page;
+  /// 없으면 페이지 대신 고르기 시트를 여는 줄 — 「작업 중 표시」.
+  final _Page? page;
   final String key;
   final String title;
-  final String subtitle;
-  final IconData apple;
-  final CupertinoDynamicColor tint;
+  final IconData icon;
+
+  /// 안드로이드의 그림. 없으면 [icon].
   final SettingsGlyph? mark;
-  final IconData? icon;
+  final String? value;
   final List<String> words;
   final Widget? trailing;
 
-  bool hits(String query) => '$title $subtitle ${words.join(' ')}'.toLowerCase().contains(query);
+  bool hits(String query) => '$title ${value ?? ''} ${words.join(' ')}'.toLowerCase().contains(query);
 }
 
-/// 설정 첫 화면 — 데스크톱 설정 옆 목록과 같은 차례·묶음·이름·색(design.md 「설정 창」). 맨 위 찾기 칸은 페이지 이름과 그 안의
-/// 설정 이름을 함께 찾는다. 새 버전이 있으면 계정 판 아래에 버전 카드가 선다.
-/// 좁으면(폰) 줄을 눌러 그 페이지로 들어가고, 페이지가 화면 하나뿐이면(코딩 에이전트·캐릭터) 그 화면을 바로 연다.
-/// 넓으면(아이패드·눕힌 폰, `settingsSplit`) 데스크톱처럼 왼쪽 목록 + 오른쪽 페이지 두 칸이다.
+/// 설정 첫 화면 — 데스크톱 설정 옆 목록과 같은 차례·묶음·이름(design.md 「설정 창」). 머리줄의 찾기 단추가 여는 칸은 페이지 이름과
+/// 그 안의 설정 이름을 함께 찾는다. 새 버전이 있으면 계정 판 아래에 버전 카드가 선다.
+/// 폰은 줄을 눌러 그 페이지로 들어가고, 아이패드는 허브 오른쪽 판(`PadSplit`)에 편다.
+/// 허브 목록 없이 넓으면(눕힌 폰, `settingsSplit`) 데스크톱처럼 왼쪽 목록 + 오른쪽 페이지 두 칸이다.
 class _SettingsScreenState extends State<SettingsScreen> {
   Server get server => widget.server;
 
@@ -100,6 +108,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   _Page _selected = _Page.general;
 
   final _query = TextEditingController();
+  bool _searching = false;
 
   /// 마지막으로 그린 첫 화면 줄 — 찾기 Enter 가 쓴다.
   List<List<_Entry>> _shown = const [];
@@ -115,7 +124,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   /// 이 계정의 얼굴과 로그인 방법. 계정으로 붙지 않았거나 못 받았으면 null.
   AccountProfile? _profile;
-  String? _profileError;
+
+  /// 「코딩 에이전트」·「캐릭터」 줄의 값. 못 받으면 값 없이 이름만 선다.
+  int? _agents;
+  String? _theme;
 
   /// 계정 길 — 계정으로 붙었을 때만. 옛 주소 연결은 null.
   RelayAccountApi Function()? get _api {
@@ -128,6 +140,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
   void initState() {
     super.initState();
     unawaited(_loadProfile());
+    unawaited(_loadAgents());
+    unawaited(_loadTheme());
     unawaited(keyBarLayout.ensureLoaded());
   }
 
@@ -143,13 +157,35 @@ class _SettingsScreenState extends State<SettingsScreen> {
     try {
       final profile = await api.profile();
       if (mounted) {
-        setState(() {
-          _profile = profile;
-          _profileError = null;
-        });
+        setState(() => _profile = profile);
       }
-    } on AccountException catch (e) {
-      if (mounted) setState(() => _profileError = e.message);
+    } on AccountException {
+      // 계정 페이지가 까닭을 보인다.
+    } finally {
+      api.close();
+    }
+  }
+
+  Future<void> _loadAgents() async {
+    try {
+      final got = await server.claudeDeviceAccounts();
+      if (mounted) setState(() => _agents = got.accounts.length + got.codexAccounts.length);
+    } on ServerException {
+      // 값은 장식이다 — 페이지가 까닭을 보인다.
+    }
+  }
+
+  Future<void> _loadTheme() async {
+    final api = _api?.call();
+    if (api == null) return;
+    try {
+      final (choices, synced) = await (server.characterChoices(), api.readSyncWith(const ['character_theme'])).wait;
+      final id = synced.settings['character_theme'];
+      final key = themeKeyOf(id is String ? id : '');
+      final label = ThemeCard.listFrom(choices).where((t) => t.key == key).firstOrNull?.label;
+      if (mounted) setState(() => _theme = label);
+    } on ParallelWaitError {
+      // 값은 장식이다 — 페이지가 까닭을 보인다.
     } finally {
       api.close();
     }
@@ -175,9 +211,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
     await _loadProfile();
   }
 
-  Widget _pageOf(BuildContext context, _Page page) => Theme(
-    data: settingsControlsTheme(Theme.of(context)),
-    child: switch (page) {
+  /// 페이지의 화면. 오른쪽 판은 이 화면이 사라진 뒤에도 그것을 다시 그리므로 위젯을 먼저 지어 넘긴다.
+  WidgetBuilder _pageOf(_Page page) {
+    final body = switch (page) {
       _Page.look => LookSettingsScreen(server: server),
       _Page.terminal => const TerminalSettingsScreen(),
       _Page.account => AccountSettingsScreen(
@@ -196,35 +232,55 @@ class _SettingsScreenState extends State<SettingsScreen> {
       _Page.devices => DeviceSettingsScreen(server: server, api: _api),
       _Page.general => GeneralSettingsScreen(server: server, release: _release, trail: _trail),
       _Page.notifications => const NotificationSettingsScreen(),
-    },
-  );
+    };
+    return (context) => Theme(data: settingsControlsTheme(Theme.of(context)), child: body);
+  }
 
-  Future<void> _go(_Page page) async {
+  Future<void> _go(_Entry entry) async {
+    final page = entry.page;
+    if (page == null) return _pickWorkMark();
     if (_split) {
       setState(() => _selected = page);
     } else {
-      await Navigator.of(context).push(MaterialPageRoute<void>(builder: (context) => _pageOf(context, page)));
+      final build = _pageOf(page);
+      if (PadSplit.open(('settings', page), build)) return;
+      await Navigator.of(context).push(MaterialPageRoute<void>(builder: build));
+      // 안에서 바꾼 것이 줄의 값에 바로 보이게.
+      if (!mounted) return;
+      if (page == _Page.agents) unawaited(_loadAgents());
+      if (page == _Page.characters) unawaited(_loadTheme());
     }
     if (page == _Page.notifications && mounted) setState(() => _push = PushBridge.permission());
   }
 
+  Future<void> _pickWorkMark() async {
+    final mark = await desktopChoice(
+      context,
+      '작업 중 표시',
+      [for (final mark in WorkMark.values) (mark, mark.label)],
+      selected: weather.settings.value.workMark,
+    );
+    if (mark != null) weather.set(weather.settings.value.withWorkMark(mark));
+  }
+
   /// 페이지로 가는 줄 — 두 칸이면 › 대신 연 페이지를 강조 물로.
   Widget _row(_Entry e, int tone) {
-    final apple = isApple(context);
-    final dark = Theme.of(context).brightness == Brightness.dark;
-    return SettingsRow(
-      key: Key(e.key),
-      tone: tone,
-      mark: apple ? null : e.mark,
-      icon: apple ? e.apple : e.icon,
-      tint: dark ? e.tint.darkColor : e.tint.color,
-      title: e.title,
-      subtitle: e.subtitle,
-      trailing: e.trailing,
-      chevron: !_split,
-      selected: _split && _selected == e.page,
-      flat: true,
-      onTap: () => unawaited(_go(e.page)),
+    final mark = isApple(context) ? null : e.mark;
+    return ValueListenableBuilder(
+      valueListenable: PadSplit.current,
+      builder: (context, open, _) => SettingsRow(
+        key: Key(e.key),
+        tone: tone,
+        mark: mark,
+        icon: mark == null ? e.icon : null,
+        title: e.title,
+        value: e.trailing == null ? e.value : null,
+        trailing: e.trailing,
+        chevron: !_split,
+        selected: e.page != null && (_split ? _selected == e.page : open == ('settings', e.page)),
+        flat: true,
+        onTap: () => unawaited(_go(e)),
+      ),
     );
   }
 
@@ -268,7 +324,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
               child: SizedBox(width: settingsNavWidth, child: _list()),
             ),
             const VerticalDivider(width: 1, thickness: 1),
-            Expanded(child: SafeArea(top: false, bottom: false, left: false, child: _pagePane(bg))),
+            // 페이지는 허브 탭 막대 위에서 끝난다 — 페이지마다 아래 여백을 따로 맞추지 않게.
+            Expanded(child: SafeArea(top: false, left: false, child: _pagePane(bg))),
           ],
         ),
       );
@@ -288,7 +345,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             constraints: const BoxConstraints(maxWidth: settingsPageMaxWidth + 2 * Look.pagePad),
             child: Navigator(
               key: ValueKey(_selected),
-              onGenerateRoute: (_) => MaterialPageRoute<void>(builder: (context) => _pageOf(context, _selected)),
+              onGenerateRoute: (_) => MaterialPageRoute<void>(builder: _pageOf(_selected)),
             ),
           ),
         ),
@@ -306,24 +363,43 @@ class _SettingsScreenState extends State<SettingsScreen> {
     return TwinBackdrop(
       child: Scaffold(
         backgroundColor: Colors.transparent,
-        appBar: AppBar(backgroundColor: Colors.transparent, title: const Text('설정')),
+        appBar: tabAppBar(
+          context,
+          title: const Text('설정'),
+          actions: [
+            BarButton(
+              key: const Key('settings-find'),
+              tooltip: _searching ? '찾기 닫기' : '설정 찾기',
+              icon: Icon(_searching ? Glyphs.close : Glyphs.search),
+              onPressed: () => setState(() {
+                _searching = !_searching;
+                _query.clear();
+              }),
+            ),
+          ],
+        ),
         body: FutureBuilder<AppRelease?>(
           future: _release,
           builder: (context, release) => FutureBuilder<PushPermission?>(
             future: _push,
             builder: (context, push) => ListenableBuilder(
-              listenable: Listenable.merge([phoneThemeMode, keyBarLayout]),
+              listenable: Listenable.merge([phoneThemeMode, keyBarLayout, weather.settings]),
               builder: (context, _) {
-                final groups = _shown = _groups(release.data, push);
+                final groups = _shown = _groups(release, push);
                 final hits = [
                   for (final g in groups)
                     for (final e in g)
                       if (e.hits(query)) e,
                 ];
                 return ListView(
-                  padding: const EdgeInsets.fromLTRB(Look.pagePad, 0, Look.pagePad, Look.groupGap * 2),
+                  padding: EdgeInsets.fromLTRB(
+                    Look.pagePad,
+                    0,
+                    Look.pagePad,
+                    Look.groupGap + MediaQuery.paddingOf(context).bottom,
+                  ),
                   children: [
-                    _searchField(),
+                    if (_searching) _searchField(),
                     if (query.isNotEmpty)
                       hits.isEmpty
                           ? Padding(
@@ -344,7 +420,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             )
                     else ...[
                       Padding(
-                        padding: const EdgeInsets.only(top: Look.groupGap),
+                        padding: const EdgeInsets.only(top: 4),
                         child: _AccountCard(
                           server: server,
                           profile: _profile,
@@ -368,7 +444,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             danger: true,
                             icon: Glyphs.logout_rounded,
                             title: account == null ? '주소 바꾸기 · 지우기' : '로그아웃',
-                            subtitle: '이 폰의 연결을 끝내고 로그인 화면으로 돌아가요',
                             onTap: () => _forget(context),
                           ),
                         ],
@@ -391,7 +466,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       final query = _query.text.trim().toLowerCase();
       if (query.isEmpty) return;
       final first = _shown.expand((g) => g).where((e) => e.hits(query)).firstOrNull;
-      if (first != null) unawaited(_go(first.page));
+      if (first != null) unawaited(_go(first));
     }
 
     return Padding(
@@ -400,6 +475,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ? CupertinoSearchTextField(
               key: const Key('settings-search'),
               controller: _query,
+              autofocus: true,
               placeholder: '설정 찾기',
               onChanged: changed,
               onSubmitted: submit,
@@ -407,6 +483,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           : TextField(
               key: const Key('settings-search'),
               controller: _query,
+              autofocus: true,
               textInputAction: TextInputAction.search,
               decoration: InputDecoration(hintText: '설정 찾기', prefixIcon: Icon(Glyphs.search), isDense: true),
               onChanged: changed,
@@ -415,21 +492,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
-  /// 데스크톱 옆 목록의 세 묶음 — 앱 일반·연결 기기 / 외형 / 터미널·코딩 에이전트·캐릭터·계정·알림.
-  List<List<_Entry>> _groups(AppRelease? release, AsyncSnapshot<PushPermission?> push) {
+  /// 데스크톱 옆 목록의 세 묶음 — 앱 일반·연결 기기 / 외형·작업 중 표시 / 터미널·코딩 에이전트·캐릭터·계정·알림.
+  List<List<_Entry>> _groups(AsyncSnapshot<AppRelease?> release, AsyncSnapshot<PushPermission?> push) {
     final api = _api;
-    final fresh = release != null && release.newer;
+    final fresh = release.data?.newer ?? false;
     final mode = phoneModes.firstWhere((m) => m.$1 == phoneThemeMode.value).$3;
+    final apple = isApple(context);
     return [
       [
         _Entry(
           _Page.general,
           'settings-general',
           '앱 일반',
-          fresh ? '새 버전 ${release.version} · 눌러서 설치' : (kasaBuild.isEmpty ? '개발 설치 · 앱 아이콘' : '빌드 $kasaBuild · 앱 아이콘'),
-          apple: CupertinoIcons.gear_solid,
-          tint: CupertinoColors.systemGrey,
-          icon: Glyphs.settings_outlined,
+          value: kasaBuild.isEmpty ? '개발 설치' : (release.data != null ? '최신' : null),
+          icon: apple ? CupertinoIcons.gear : Glyphs.settings_outlined,
           words: const ['버전', '업데이트', '새 버전', '빌드', '앱 아이콘', '설치 기록'],
           trailing: fresh ? const _Pill('새 버전') : null,
         ),
@@ -437,9 +513,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
           _Page.devices,
           'settings-devices',
           '연결 기기',
-          api != null ? '기기 이름 · PC 기능 · 비밀 승인 · 브라우저' : 'PC 기능 · 브라우저 · 개발 서버',
-          apple: CupertinoIcons.device_laptop,
-          tint: CupertinoColors.systemPurple,
+          value: (widget.devices ?? 0) == 0 ? null : '${widget.devices}대',
+          icon: CupertinoIcons.device_laptop,
           mark: SettingsGlyph.devices,
           words: const ['기기 이름', 'PC 기능', '비밀 승인', 'Face ID', '브라우저', '개발 서버', '덮개', '핫스팟', '잠자기'],
         ),
@@ -449,11 +524,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
           _Page.look,
           'settings-look',
           '외형',
-          '$mode · 색 · 날씨',
-          apple: CupertinoIcons.umbrella_fill,
-          tint: CupertinoColors.systemIndigo,
+          value: mode,
+          icon: CupertinoIcons.umbrella,
           mark: SettingsGlyph.appearance,
           words: const ['밝기', '다크', '어둡게', '밝게', '강조색', '모서리', '날씨', '비'],
+        ),
+        _Entry(
+          null,
+          'settings-work-mark',
+          '작업 중 표시',
+          value: weather.settings.value.workMark?.label ?? (weather.settings.value.enabled ? '직접 맞춤' : '끔'),
+          icon: CupertinoIcons.cloud_rain,
+          mark: SettingsGlyph.weather,
+          words: const ['비', '프로세스바', '날씨', '하는 중'],
         ),
       ],
       [
@@ -461,30 +544,26 @@ class _SettingsScreenState extends State<SettingsScreen> {
           _Page.terminal,
           'settings-terminal',
           '터미널',
-          '글자 · 키 줄 · 보이는 키 ${keyBarLayout.value.shown.length}개',
-          apple: CupertinoIcons.chevron_right_square_fill,
-          tint: CupertinoColors.systemGreen,
-          icon: Glyphs.terminal_rounded,
+          value: '키 ${keyBarLayout.value.shown.length}개',
+          icon: apple ? CupertinoIcons.chevron_right_square : Glyphs.terminal_rounded,
           words: const ['키 줄', '키', 'esc', 'tab', 'ctrl', '글자', '글자 크기', '줄 간격', '행 간격', '폰트'],
         ),
         _Entry(
           _Page.agents,
           'claude-accounts',
           '코딩 에이전트',
-          'Claude 계정 · 폰에서 다시 로그인',
-          apple: CupertinoIcons.chevron_left_slash_chevron_right,
-          tint: CupertinoColors.systemOrange,
+          value: _agents == null ? null : '$_agents계정',
+          icon: CupertinoIcons.chevron_left_slash_chevron_right,
           mark: SettingsGlyph.agents,
-          words: const ['Claude', '클로드', '로그인', '한도'],
+          words: const ['Claude', '클로드', 'Codex', '코덱스', '로그인', '한도'],
         ),
         if (api != null)
           _Entry(
             _Page.characters,
             'character-picks',
             '캐릭터',
-            '캐릭터 테마와 새 창에 나올 캐릭터 · 모든 기기 같이',
-            apple: CupertinoIcons.smiley_fill,
-            tint: CupertinoColors.systemPink,
+            value: _theme,
+            icon: CupertinoIcons.smiley,
             mark: SettingsGlyph.characters,
             words: const ['학생', '테마', '얼굴'],
           ),
@@ -493,9 +572,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
             _Page.account,
             'settings-account',
             '계정',
-            _accountLine(),
-            apple: CupertinoIcons.person_crop_rectangle_fill,
-            tint: CupertinoColors.systemBlue,
+            value: _ways(),
+            icon: CupertinoIcons.person_crop_rectangle,
             mark: SettingsGlyph.account,
             words: const ['로그인', 'Google', '구글', 'GitHub', '깃허브', '아이디', '비밀번호', '일 권한', '프로필', '계정 지우기'],
           ),
@@ -503,30 +581,35 @@ class _SettingsScreenState extends State<SettingsScreen> {
           _Page.notifications,
           'settings-notifications',
           '알림',
-          push.connectionState != ConnectionState.done ? '확인하는 중' : push.data?.summary ?? '이 기기에서는 받지 않아요',
-          apple: CupertinoIcons.bell_fill,
-          tint: CupertinoColors.systemYellow,
-          icon: Glyphs.notifications_outlined,
+          value: push.connectionState != ConnectionState.done
+              ? null
+              : switch (push.data?.state) {
+                  PushState.on => '켬',
+                  PushState.off => '끔',
+                  PushState.unasked => '허용 전',
+                  null => '받지 않음',
+                },
+          icon: apple ? CupertinoIcons.bell : Glyphs.notifications_outlined,
           words: const ['푸시', '소리', '배지', '알림 허용'],
         ),
       ],
     ];
   }
 
-  /// 계정 줄 보조글 — 이어진 로그인 방법. 못 받았으면 그 까닭을 그대로.
-  String _accountLine() {
+  /// 이어진 로그인 방법 — 「Google·아이디」.
+  String? _ways() {
     final profile = _profile;
-    if (profile == null) return _profileError ?? '로그인 방법 · 일 권한';
+    if (profile == null) return null;
     final ways = [
       for (final p in OAuthProvider.values)
         if (profile.linked(p) != null) p.label,
       if (profile.login != null) '아이디',
     ];
-    return ways.isEmpty ? '로그인 방법 · 일 권한' : '${ways.join('·')} 로그인 · 일 권한';
+    return ways.isEmpty ? null : ways.join('·');
   }
 }
 
-/// 맨 위 계정 판 — 계정 사진(없으면 쌍둥이 그림) · 닉네임 · 데스크톱까지 가는 길 · 주소. 누르면 프로필을 바꾼다.
+/// 맨 위 계정 판 — 계정 사진(없으면 쌍둥이 그림) · 닉네임 · 데스크톱까지 가는 길. 누르면 프로필을 바꾼다.
 class _AccountCard extends StatelessWidget {
   const _AccountCard({required this.server, this.profile, this.api, this.onTap});
 
@@ -537,14 +620,16 @@ class _AccountCard extends StatelessWidget {
   final RelayAccountApi Function()? api;
   final VoidCallback? onTap;
 
-  String _path() => switch (server.pathOf(null)) {
-    (true, final int ms) => '${_way()} · ${ms}ms',
-    (true, null) => _way(),
-    (false, _) => '관문 경유 · 직통을 찾는 중',
-    null => '관문 경유',
-  };
-
-  String _way() => server.relayedOf(null) ? '카사넷 국내 중계' : '카사넷 직통';
+  /// 곧장 닿으면 초록, 관문을 거치면 주의색 점.
+  ({String text, Color dot}) _path() {
+    final way = server.relayedOf(null) ? '국내 중계' : '직통';
+    return switch (server.pathOf(null)) {
+      (true, final int ms) => (text: '$way ${ms}ms', dot: StatusStyle.success),
+      (true, null) => (text: way, dot: StatusStyle.success),
+      (false, _) => (text: '관문 경유 · 직통을 찾는 중', dot: StatusStyle.attention),
+      null => (text: '관문 경유', dot: StatusStyle.attention),
+    };
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -552,8 +637,8 @@ class _AccountCard extends StatelessWidget {
     final tone = TwinTone.of(context);
     final dim = theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant);
     final characterArt = Container(
-      width: Look.accountArt,
-      height: Look.accountArt,
+      width: Look.accountFace,
+      height: Look.accountFace,
       decoration: BoxDecoration(
         borderRadius: Look.corners,
         gradient: LinearGradient(
@@ -562,7 +647,7 @@ class _AccountCard extends StatelessWidget {
           colors: [tone.skyWash, tone.amberWash],
         ),
       ),
-      child: const Center(child: TwinsMark(face: Look.markFace)),
+      child: const Center(child: TwinsMark(face: 24)),
     );
     final api = this.api;
     Widget body() => Row(
@@ -574,7 +659,7 @@ class _AccountCard extends StatelessWidget {
             key: ValueKey(profile?.avatar?.key),
             avatar: profile?.avatar,
             api: api,
-            size: Look.accountArt,
+            size: Look.accountFace,
             fallback: characterArt,
           ),
         const SizedBox(width: Look.cardPad),
@@ -585,15 +670,28 @@ class _AccountCard extends StatelessWidget {
             children: [
               Text(
                 profile?.name ?? server.account?.label ?? '연결된 주소',
-                style: theme.textTheme.titleLarge,
+                style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+                maxLines: 1,
                 overflow: TextOverflow.ellipsis,
               ),
-              const SizedBox(height: Look.rowGap),
-              Text(_path(), style: theme.textTheme.bodySmall),
-              Text(server.describe(), style: dim, overflow: TextOverflow.ellipsis),
+              const SizedBox(height: 3),
+              Row(
+                children: [
+                  SizedBox.square(
+                    dimension: 7,
+                    child: DecoratedBox(decoration: BoxDecoration(color: _path().dot, shape: BoxShape.circle)),
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(child: Text(_path().text, style: dim, maxLines: 1, overflow: TextOverflow.ellipsis)),
+                ],
+              ),
+              // 계정 이름이 없는 주소 연결은 어디에 붙었는지가 이름 노릇을 한다.
+              if (server.account == null) Text(server.describe(), style: dim, maxLines: 1, overflow: TextOverflow.ellipsis),
             ],
           ),
         ),
+        if (onTap != null)
+          Icon(Glyphs.chevron_right_rounded, size: 17, color: theme.colorScheme.onSurfaceVariant.withValues(alpha: 0.6)),
       ],
     );
     final changes = server.routeChanges;

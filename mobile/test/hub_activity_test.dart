@@ -3,7 +3,7 @@ import 'package:kasaterm_mobile/hub_activity.dart';
 import 'package:kasaterm_mobile/hub_model.dart';
 import 'package:kasaterm_mobile/server.dart';
 
-Pane pane(String id, {String status = 'idle', String? kind, int? busySecs, String? doing, String? session}) => Pane(
+Pane pane(String id, {String status = 'idle', String? kind, int? busySecs, String? doing, String? session, String? error}) => Pane(
   id: id,
   name: '시오',
   title: '',
@@ -14,6 +14,7 @@ Pane pane(String id, {String status = 'idle', String? kind, int? busySecs, Strin
   busySecs: busySecs,
   doing: doing,
   session: session,
+  error: error,
 );
 
 Note note(int id, String paneId, String kind, DateTime when, {bool read = false, String summary = ''}) => Note(
@@ -35,21 +36,23 @@ HubSection section(List<Pane> panes, {bool online = true}) => HubSection(
 void main() {
   final now = DateTime(2026, 12, 17, 15);
 
-  test('묶음은 데스크톱 닫기 확인 차례 — 답을 기다리는 중 → 아직 일하는 중 → 아직 안 본 답, 빈 묶음은 없다', () {
+  test('묶음은 손이 필요한 차례 — 확인 → 오류 → 작업 → 완료, 빈 묶음은 없다', () {
     final groups = activityGroups(
       [
         section([
           pane('%1', status: 'working', busySecs: 300),
           pane('%2', status: 'waiting', kind: 'permission'),
           pane('%3'),
+          pane('%4', error: 'API Error\n자세한 말'),
         ]),
       ],
       notes: const [],
       hidden: const {},
       now: now,
     );
-    expect(groups.map((g) => g.state), [ActivityState.waiting, ActivityState.working]);
-    expect(groups.map((g) => g.state.label), ['답을 기다리는 중', '아직 일하는 중']);
+    expect(groups.map((g) => g.state), [ActivityState.waiting, ActivityState.stalled, ActivityState.working]);
+    expect(groups.map((g) => g.state.label), ['확인', '오류', '작업']);
+    expect(groups[1].rows.single.preview, 'API Error');
     expect(groups.first.rows.single.room, '카사텀');
   });
 

@@ -1,21 +1,22 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
-import 'package:flutter/semantics.dart';
 
+import '../apple_look.dart';
+import '../glass.dart';
+import '../glyphs.dart';
+import '../hub_activity.dart';
 import '../hub_model.dart';
 import '../hub_prefs.dart';
 import '../look.dart';
 import '../machine_look.dart';
+import '../pane_signal.dart';
 import '../status_style.dart';
-import 'hub_order.dart';
-import '../glass.dart';
-import '../glyphs.dart';
 
-/// 아래 줄 판 하나의 높이 — 누름 44 단추 + 안 여백.
-const double hubBarHeight = Look.dockButton + Look.dockPad * 2;
+/// 탭 막대의 높이.
+const double hubBarHeight = 58;
 
-/// 허브 목록 맨 아래 여백 — 아래 줄(또는 끌기·고르기 동작 판)을 넘어 마지막 줄까지 끌어올린다.
+/// 허브 목록 맨 아래 여백 — 탭 막대(또는 끌기·고르기 동작 판)를 넘어 마지막 줄까지 끌어올린다.
 double hubListBottom({required bool actionDock}) => Look.groupGap + (actionDock ? 160 : hubBarHeight + Look.dockGap);
 
 /// 거르기 목록에 놓을 기기. [key] 는 `HubView.machine` 값(기준 기기는 빈 문자열), [name] 은 사람이 부르는 이름,
@@ -47,188 +48,160 @@ List<({String key, String label})> deviceChoices(List<DeviceEntry> entries) {
   ];
 }
 
-/// 거르기 판의 왼쪽 위 — 오른쪽 끝을 [anchor](알약) 오른쪽에, 바닥을 그 위 틈에 둔다. 화면을 넘으면 안전 영역
-/// 안쪽 여백까지 민다. 판 높이는 [hubMenuMaxHeight] 로 막아 줄을 덮지 않는다.
-Offset hubMenuOrigin({required Size screen, required EdgeInsets safe, required Rect anchor, required Size menu}) {
-  final minX = safe.left + Look.pagePad;
-  final maxX = screen.width - safe.right - Look.pagePad - menu.width;
-  return Offset(
-    (anchor.right - menu.width).clamp(minX, math.max(minX, maxX)),
-    math.max(safe.top + Look.dockGap, anchor.top - Look.dockGap - menu.height),
-  );
-}
+/// 허브의 네 화면. 방과 활동은 같은 목록 자리를 나눠 쓰고, 문서와 설정은 제 화면이다.
+enum HubTab { rooms, activity, docs, settings }
 
-/// 거르기 판이 쓸 수 있는 높이 — 화면 위 안전 영역에서 줄 위 틈까지. 넘치면 판 안에서 굴린다(가로 화면).
-double hubMenuMaxHeight({required EdgeInsets safe, required Rect anchor}) =>
-    math.max(0, anchor.top - Look.dockGap - (safe.top + Look.dockGap));
-
-/// 허브 아래 줄(design.md 「허브 아래 줄」) — 화면 맨 아래에 왼쪽 설정 동그라미, 가운데 찾기·거르기·목록/배치도
-/// 알약, 오른쪽 문서·활동 알약(Rex). 탭 띠는 없다 — 문서는 이 줄에서 연다.
+/// 화면 맨 아래의 탭 막대(design.md 「허브 탭 막대」) — 방 · 활동 · 문서 · 설정. 그림 아래 이름을 단다. 이름 없는 그림 여섯 개를 세 판에
+/// 나눠 두던 때는 무엇이 어디 있는지 외워야 했다(2026-12-23).
 class HubBar extends StatelessWidget {
-  const HubBar({
-    super.key,
-    required this.model,
-    required this.lead,
-    required this.onSearch,
-    required this.onShape,
-    this.onDocs,
-    this.onActivity,
-    this.activity = false,
-    this.waiting = false,
-  });
+  const HubBar({super.key, required this.tab, required this.onTab, this.onAccount, this.waiting = false});
 
-  final HubModel model;
+  final HubTab tab;
+  final ValueChanged<HubTab> onTab;
 
-  /// 왼쪽 동그라미 — 산 허브는 설정, 끊긴 허브는 계정·연결(설정 자리가 그 시트다).
-  final ({Key key, IconData icon, String tip, VoidCallback onPressed}) lead;
-  final VoidCallback onSearch;
+  /// 끊긴 허브 — 지금 일도 데스크톱 설정도 모르니 활동을 빼고, 설정 자리에 계정·연결을 둔다.
+  final VoidCallback? onAccount;
 
-  /// 목록 ↔ 배치도. 단추 그림은 지금 모양이 아니라 누르면 갈 모양이다.
-  final VoidCallback onShape;
-  final VoidCallback? onDocs;
-
-  /// 없으면(끊긴 허브는 지금 일을 모른다) 활동 동그라미를 뺀다.
-  final VoidCallback? onActivity;
-  final bool activity;
-
-  /// 답을 기다리는 칸이 있다 — 활동 단추에 주의색 점.
+  /// 답을 기다리는 칸이 있다 — 활동에 주의색 점.
   final bool waiting;
 
   @override
-  Widget build(BuildContext context) {
-    // 판 셋이 뒤 화면 한 장을 같이 흐린다 — 판마다 따로 뜨면 그만큼 다시 그린다.
-    return BackdropGroup(
-      child: Row(
+  Widget build(BuildContext context) => Center(
+    heightFactor: 1,
+    child: ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: Look.tabBarMax),
+      child: Glass(
         key: const Key('hub-bar'),
-        children: [
-          _Plate(
-            children: [_BarButton(key: lead.key, tip: lead.tip, icon: lead.icon, onPressed: lead.onPressed)],
-          ),
-          const Spacer(),
-          Builder(
-            builder: (pill) => _Plate(
-              children: [
-                _BarButton(key: const Key('hub-search'), tip: '찾기', icon: Glyphs.search, onPressed: onSearch),
-                _FilterButton(model: model, plate: pill),
-                _BarButton(
-                  key: const Key('hub-shape'),
-                  tip: model.view.shape == HubShape.map ? '목록으로 보기' : '배치도로 보기',
-                  icon: model.view.shape == HubShape.map ? Glyphs.view_list_outlined : Glyphs.grid_view_outlined,
-                  onPressed: onShape,
-                ),
-              ],
+        radius: BorderRadius.circular(hubBarHeight / 2),
+        child: SizedBox(
+          height: hubBarHeight,
+          child: Material(
+            type: MaterialType.transparency,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 6),
+              child: Row(
+                children: [
+                  _tab(HubTab.rooms, '방', Glyphs.tab_rooms, Glyphs.tab_rooms_on),
+                  if (onAccount == null)
+                    _tab(HubTab.activity, '활동', Glyphs.tab_activity, Glyphs.tab_activity_on, dot: waiting),
+                  _tab(HubTab.docs, '문서', Glyphs.tab_docs, Glyphs.tab_docs_on),
+                  if (onAccount case final onAccount?)
+                    _TabItem(
+                      key: const Key('hub-account'),
+                      label: '계정',
+                      icon: Glyphs.manage_accounts_outlined,
+                      onTap: onAccount,
+                    )
+                  else
+                    _tab(HubTab.settings, '설정', Glyphs.tab_settings, Glyphs.tab_settings_on),
+                ],
+              ),
             ),
           ),
-          const Spacer(),
-          if (onDocs != null || onActivity != null)
-            _Plate(
-              children: [
-                if (onDocs case final onDocs?)
-                  _BarButton(
-                    key: const Key('hub-docs'),
-                    tip: '문서',
-                    icon: Glyphs.folder_copy_outlined,
-                    onPressed: onDocs,
-                  ),
-                if (onActivity case final onActivity?)
-                  _BarButton(
-                    key: const Key('hub-activity'),
-                    tip: activity ? '활동 닫기' : (waiting ? '활동 보기 · 답을 기다리는 칸 있음' : '활동 보기'),
-                    icon: Glyphs.pending_actions_outlined,
-                    onPressed: onActivity,
-                    on: activity,
-                    dot: waiting ? (key: const Key('hub-activity-dot'), color: StatusStyle.attention) : null,
-                  ),
-              ],
-            ),
-        ],
+        ),
       ),
-    );
-  }
-}
-
-/// 쌍둥이 결 판 색·그림자의 알약 — 단추 하나면 동그라미.
-class _Plate extends StatelessWidget {
-  const _Plate({required this.children});
-
-  final List<Widget> children;
-
-  @override
-  Widget build(BuildContext context) => Glass(
-    radius: BorderRadius.circular(hubBarHeight),
-    child: Padding(
-      padding: const EdgeInsets.all(Look.dockPad),
-      child: Row(mainAxisSize: MainAxisSize.min, children: children),
     ),
+  );
+
+  Widget _tab(HubTab to, String label, IconData icon, IconData on, {bool dot = false}) => _TabItem(
+    key: Key('hub-${to.name}'),
+    label: label,
+    icon: tab == to ? on : icon,
+    on: tab == to,
+    dot: dot,
+    onTap: () => onTab(to),
   );
 }
 
-class _BarButton extends StatelessWidget {
-  const _BarButton({
+class _TabItem extends StatelessWidget {
+  const _TabItem({
     super.key,
-    required this.tip,
+    required this.label,
     required this.icon,
-    required this.onPressed,
+    required this.onTap,
     this.on = false,
-    this.dot,
+    this.dot = false,
   });
 
-  final String tip;
+  final String label;
   final IconData icon;
-  final VoidCallback onPressed;
-  final bool on;
-
-  /// 그림 오른쪽 위 점 — 판 색 테를 둘러 판에서 떨어져 보이게.
-  final ({Key key, Color color})? dot;
+  final VoidCallback onTap;
+  final bool on, dot;
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final dot = this.dot;
-    return SizedBox.square(
-      dimension: Look.dockButton,
-      child: IconButton(
-        tooltip: tip,
-        isSelected: on,
-        onPressed: onPressed,
-        style: IconButton.styleFrom(
-          backgroundColor: on ? scheme.primary : Colors.transparent,
-          foregroundColor: on ? scheme.onPrimary : scheme.onSurface,
-        ),
-        icon: Stack(
-          clipBehavior: Clip.none,
-          children: [
-            Icon(icon, size: Look.iconSize),
-            if (dot != null)
-              Positioned(
-                top: -Look.dockDot / 2,
-                right: -Look.dockDot / 2,
-                child: Container(
-                  key: dot.key,
-                  width: Look.dockDot + 4,
-                  height: Look.dockDot + 4,
-                  decoration: BoxDecoration(
-                    color: dot.color,
-                    shape: BoxShape.circle,
-                    border: Border.all(color: on ? scheme.primary : TwinTone.of(context).card, width: 2),
-                  ),
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final ink = on ? scheme.primary : scheme.onSurface;
+    return Expanded(
+      child: Semantics(
+        button: true,
+        selected: on,
+        value: dot ? '답을 기다리는 칸 있음' : null,
+        child: InkWell(
+          onTap: onTap,
+          customBorder: const StadiumBorder(),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  Icon(icon, size: Look.iconSize + 1, color: ink),
+                  if (dot)
+                    const Positioned(
+                      top: -2,
+                      right: -4,
+                      child: SizedBox.square(
+                        key: Key('hub-activity-dot'),
+                        dimension: Look.dockDot,
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(color: StatusStyle.attention, shape: BoxShape.circle),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 3),
+              // 막대 높이가 정해져 있어 큰 글자 설정에서도 한 줄을 넘기지 않는다.
+              Text(
+                label,
+                maxLines: 1,
+                textScaler: MediaQuery.textScalerOf(context).clamp(maxScaleFactor: 1.3),
+                style: theme.textTheme.labelSmall?.copyWith(
+                  fontSize: 11,
+                  height: 1.2,
+                  color: ink,
+                  fontWeight: on ? FontWeight.w700 : FontWeight.w500,
                 ),
               ),
-          ],
+            ],
+          ),
         ),
       ),
     );
   }
 }
 
-/// 기기·모양 거르기 — 누르면 기기·모양·목록 순서 판을 줄 위로 편다. 기기를 골라 두었으면 강조색 점.
-class _FilterButton extends StatelessWidget {
-  const _FilterButton({required this.model, required this.plate});
+/// 허브 맨 위의 이름 — 보고 있는 기기(여럿이면 「모든 기기」). 누르면 기기 고르기·목록과 배치도·순서가 그 아래로 펴진다.
+class HubTitle extends StatelessWidget {
+  const HubTitle({
+    super.key,
+    required this.model,
+    required this.onShape,
+    required this.onOrder,
+    this.onNewRoom,
+    this.onTools,
+  });
 
   final HubModel model;
 
-  /// 판을 이 알약 위에 오른쪽 끝을 맞춰 편다.
-  final BuildContext plate;
+  /// 목록 ↔ 배치도.
+  final ValueChanged<HubShape> onShape;
+  final VoidCallback onOrder;
+
+  /// 한 기기만 볼 때의 그 기기 동작 — 기기 머리가 따로 안 서서 여기 든다.
+  final VoidCallback? onNewRoom, onTools;
 
   List<({String key, String label})> _devices() {
     final looks = machineLooks.value;
@@ -241,120 +214,197 @@ class _FilterButton extends StatelessWidget {
     ]);
   }
 
-  List<PopupMenuEntry<VoidCallback>> _entries(BuildContext context, List<({String key, String label})> devices) {
+  List<PopupMenuEntry<VoidCallback>> _entries(List<({String key, String label})> devices) {
     final view = model.view;
-    PopupMenuEntry<VoidCallback> pick(String label, bool checked, HubView next) =>
-        CheckedPopupMenuItem<VoidCallback>(value: () => model.setView(next), checked: checked, child: Text(label));
+    // 고르는 줄의 체크와 동작 줄의 그림이 한 줄에 선다.
+    PopupMenuEntry<VoidCallback> act(IconData? icon, String label, VoidCallback run, {bool? checked}) =>
+        PopupMenuItem<VoidCallback>(
+          value: run,
+          child: Semantics(
+            checked: checked,
+            child: Row(
+              children: [
+                SizedBox(
+                  width: 30,
+                  child: icon == null ? null : Align(alignment: Alignment.centerLeft, child: Icon(icon, size: 18)),
+                ),
+                Flexible(child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis)),
+              ],
+            ),
+          ),
+        );
+    PopupMenuEntry<VoidCallback> pick(String label, bool checked, VoidCallback run) =>
+        act(checked ? Glyphs.check : null, label, run, checked: checked);
+    PopupMenuEntry<VoidCallback> head(String label) => PopupMenuItem(enabled: false, height: 32, child: Text(label));
     return [
-      const PopupMenuItem(enabled: false, height: 32, child: Text('기기')),
-      pick('전체', view.machine == null, view.copyWith(clearMachine: true)),
-      for (final d in devices) pick(d.label, view.machine == d.key, view.copyWith(machine: d.key)),
-      if (model.sections.length > 1 || model.sections.any((s) => s.rooms.length > 1)) ...[
+      if (devices.length > 1) ...[
+        head('기기'),
+        pick('전체', view.machine == null, () => model.setView(view.copyWith(clearMachine: true))),
+        for (final d in devices)
+          pick(d.label, view.machine == d.key, () => model.setView(view.copyWith(machine: d.key))),
         const PopupMenuDivider(),
-        PopupMenuItem<VoidCallback>(value: () => HubOrderSheet.show(context, model), child: const Text('목록 순서')),
       ],
+      head('보기'),
+      pick('목록', view.shape == HubShape.list, () => onShape(HubShape.list)),
+      pick('배치도', view.shape == HubShape.map, () => onShape(HubShape.map)),
+      if (model.sections.length > 1 || model.sections.any((s) => s.rooms.length > 1))
+        act(Glyphs.swap_vert, '목록 순서', onOrder),
+      if (onNewRoom != null || onTools != null) const PopupMenuDivider(),
+      if (onNewRoom case final run?) act(Glyphs.add, '새 방', run),
+      if (onTools case final run?) act(Glyphs.computer_outlined, 'PC 기능', run),
     ];
-  }
-
-  Future<void> _open(BuildContext context, List<({String key, String label})> devices) async {
-    final navigator = Navigator.of(context);
-    final overlay = navigator.overlay?.context.findRenderObject();
-    final box = plate.findRenderObject();
-    if (overlay is! RenderBox || box is! RenderBox) return;
-    final anchor = box.localToGlobal(Offset.zero, ancestor: overlay) & box.size;
-    final picked = await navigator.push(
-      _AboveBarMenu(
-        anchor: anchor,
-        entries: _entries(context, devices),
-        still: Look.still(context),
-        barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
-      ),
-    );
-    picked?.call();
   }
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
     final devices = _devices();
+    final shown = model.visible;
+    final one = shown.length == 1 ? shown.single : null;
+    final label = one?.machine ?? model.rootName ?? '이 기계';
+    final name = one == null ? '모든 기기' : machineName(label, route: one.route, local: one.machine == null);
     final machine = model.view.machine;
     final current = machine == null ? '전체' : devices.where((d) => d.key == machine).firstOrNull?.label ?? machine;
-    return _BarButton(
+    return PopupMenuButton<VoidCallback>(
       key: const Key('hub-filter'),
-      tip: '보기 · $current',
-      icon: Glyphs.tune,
-      onPressed: () => _open(context, devices),
-      dot: machine == null ? null : (key: const Key('hub-filter-dot'), color: Theme.of(context).colorScheme.primary),
+      tooltip: '보기 · $current',
+      position: PopupMenuPosition.under,
+      borderRadius: Look.corners,
+      onSelected: (run) => run(),
+      itemBuilder: (_) => _entries(devices),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: Look.tap),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              one == null ? Glyphs.devices_outlined : machineIcon(label),
+              size: 22,
+              color: one == null
+                  ? scheme.onSurfaceVariant
+                  : machineInk(
+                      one.online ? machineColor(label, local: one.machine == null) : scheme.outline,
+                      scheme.surface,
+                    ),
+            ),
+            const SizedBox(width: 9),
+            Flexible(
+              child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: tabTitleStyle(context)),
+            ),
+            const SizedBox(width: 4),
+            Icon(Glyphs.keyboard_arrow_down, size: 16, color: scheme.onSurfaceVariant),
+          ],
+        ),
+      ),
     );
   }
 }
 
-/// 아래 줄 위로 펴는 메뉴 — 앱 메뉴(`showMenu`)는 화면 아래에서 줄·탭 띠를 덮으며 위로 밀려 올라서, 판 자리를
-/// 직접 잡는다([hubMenuOrigin]). 항목은 앱 메뉴 항목 그대로라 고르면 그 값으로 닫힌다.
-class _AboveBarMenu extends PopupRoute<VoidCallback> {
-  _AboveBarMenu({required this.anchor, required this.entries, required this.still, required this.barrierLabel});
+/// 이름 아래의 상태 알약 — 확인 · 오류 · 작업 · 완료가 몇 칸인지. 누르면 활동의 그 묶음으로 간다. 오른쪽 끝은 새 방.
+class HubTally extends StatelessWidget {
+  const HubTally({super.key, required this.groups, required this.onTap, this.offline, this.add});
 
-  final Rect anchor;
-  final List<PopupMenuEntry<VoidCallback>> entries;
-  final bool still;
+  final List<ActivityGroup> groups;
+  final ValueChanged<ActivityState> onTap;
 
-  @override
-  final String barrierLabel;
-
-  @override
-  Color? get barrierColor => null;
+  /// 한 기기만 보는데 끊겨 있으면 「끊김 · 15:32」.
+  final String? offline;
+  final Widget? add;
 
   @override
-  bool get barrierDismissible => true;
-
-  @override
-  Duration get transitionDuration => still ? Duration.zero : const Duration(milliseconds: 160);
-
-  @override
-  Widget buildPage(BuildContext context, Animation<double> animation, Animation<double> secondaryAnimation) {
-    final theme = Theme.of(context);
-    final menu = theme.popupMenuTheme;
-    final media = MediaQuery.of(context);
-    final safe = media.padding;
-    return CustomSingleChildLayout(
-      delegate: _AboveBarLayout(anchor: anchor, safe: safe),
-      child: FadeTransition(
-        opacity: CurvedAnimation(parent: animation, curve: Curves.easeOut),
-        child: ScaleTransition(
-          alignment: Alignment.bottomRight,
-          scale: Tween(begin: 0.96, end: 1.0).animate(CurvedAnimation(parent: animation, curve: Curves.easeOutCubic)),
-          child: Material(
-            key: const Key('hub-filter-menu'),
-            color: menu.color,
-            shape: menu.shape,
-            elevation: menu.elevation ?? 3,
-            clipBehavior: Clip.antiAlias,
-            // 항목(ListTile)이 노치 여백을 제 안쪽에 또 넣지 않게 — 자리는 이미 안전 영역 안에 잡았다.
-            child: MediaQuery.removePadding(
-              context: context,
-              removeLeft: true,
-              removeTop: true,
-              removeRight: true,
-              removeBottom: true,
+  Widget build(BuildContext context) {
+    if (groups.isEmpty && offline == null && add == null) return const SizedBox.shrink();
+    final scheme = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.only(top: 2, bottom: Look.cardGap),
+      child: Row(
+        children: [
+          Expanded(
+            // 넘치면 오른쪽 끝이 흐려져 더 있는 것이 보인다 — 아이패드 목록 폭(340)에서 넷째 알약이 걸친다.
+            child: ShaderMask(
+              blendMode: BlendMode.dstIn,
+              shaderCallback: (box) => LinearGradient(
+                colors: const [Colors.white, Colors.white, Colors.transparent],
+                stops: [0, 1 - 18 / math.max(box.width, 19), 1],
+              ).createShader(box),
               child: SingleChildScrollView(
-                padding: const EdgeInsets.symmetric(vertical: Look.dockGap),
-                child: IntrinsicWidth(
-                  stepWidth: 56,
-                  child: Semantics(
-                    role: SemanticsRole.menu,
-                    scopesRoute: true,
-                    namesRoute: true,
-                    explicitChildNodes: true,
-                    label: '보기',
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(minWidth: 112, maxWidth: 280),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: entries,
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    if (offline case final text?)
+                      _Chip(
+                        tone: scheme.error,
+                        glyph: Icon(Glyphs.cloud_off_outlined, size: 14, color: scheme.error),
+                        text: text,
                       ),
+                    for (final g in groups)
+                      _Chip(
+                        key: Key('hub-tally-${g.state.name}'),
+                        tone: _signal(g.state)?.tone(scheme) ?? scheme.onSurfaceVariant,
+                        glyph: switch (_signal(g.state)) {
+                          final signal? => SignalGlyph(signal, size: 14),
+                          null => Icon(Glyphs.history, size: 14, color: scheme.onSurfaceVariant),
+                        },
+                        text: '${g.state.label} ${g.rows.length}',
+                        onTap: () => onTap(g.state),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          if (add case final add?) SizedBox(width: 40, child: add),
+        ],
+      ),
+    );
+  }
+
+  static PaneSignal? _signal(ActivityState state) => switch (state) {
+    ActivityState.waiting => PaneSignal.yours,
+    ActivityState.stalled => PaneSignal.trouble,
+    ActivityState.unseen => PaneSignal.done,
+    ActivityState.working => null,
+  };
+}
+
+class _Chip extends StatelessWidget {
+  const _Chip({super.key, required this.tone, required this.glyph, required this.text, this.onTap});
+
+  final Color tone;
+  final Widget glyph;
+  final String text;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    // 보이는 알약은 32, 누르는 자리는 44.
+    return Padding(
+      padding: const EdgeInsets.only(right: 5),
+      child: InkWell(
+        onTap: onTap,
+        customBorder: const StadiumBorder(),
+        child: SizedBox(
+          height: Look.tap,
+          child: Center(
+            child: Container(
+              constraints: const BoxConstraints(minHeight: 32),
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+              decoration: ShapeDecoration(shape: const StadiumBorder(), color: tone.withValues(alpha: 0.18)),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  glyph,
+                  const SizedBox(width: 5),
+                  Text(
+                    text,
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      color: theme.colorScheme.onSurface,
+                      fontWeight: FontWeight.w600,
                     ),
                   ),
-                ),
+                ],
               ),
             ),
           ),
@@ -362,26 +412,4 @@ class _AboveBarMenu extends PopupRoute<VoidCallback> {
       ),
     );
   }
-}
-
-class _AboveBarLayout extends SingleChildLayoutDelegate {
-  const _AboveBarLayout({required this.anchor, required this.safe});
-
-  final Rect anchor;
-  final EdgeInsets safe;
-
-  @override
-  BoxConstraints getConstraintsForChild(BoxConstraints constraints) => BoxConstraints.loose(
-    Size(
-      math.max(0, constraints.maxWidth - safe.horizontal - Look.pagePad * 2),
-      hubMenuMaxHeight(safe: safe, anchor: anchor),
-    ),
-  );
-
-  @override
-  Offset getPositionForChild(Size size, Size childSize) =>
-      hubMenuOrigin(screen: size, safe: safe, anchor: anchor, menu: childSize);
-
-  @override
-  bool shouldRelayout(_AboveBarLayout old) => anchor != old.anchor || safe != old.safe;
 }

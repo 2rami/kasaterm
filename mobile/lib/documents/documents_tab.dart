@@ -12,7 +12,7 @@ import '../glyphs.dart';
 import '../apple_look.dart';
 import '../screens/pad_split.dart';
 
-/// 허브 껍데기 — 아이패드면 목록 옆에 칸 판을 두고, 폰이면 허브 하나다. 문서는 허브 아래 줄에서 연다(탭 띠 없음).
+/// 허브 껍데기 — 아이패드면 목록 옆에 칸 판을 두고, 폰이면 허브 하나다. 문서는 허브의 탭 하나다.
 class MobileTabs extends StatelessWidget {
   const MobileTabs({super.key, required this.students, required this.server});
 
@@ -146,16 +146,11 @@ class _DocumentsTabState extends State<DocumentsTab> {
 
   Future<void> _open(String path) async {
     FocusManager.instance.primaryFocus?.unfocus();
-    await Navigator.of(context).push<void>(
-      MaterialPageRoute(
-        builder: (_) => VaultReader(
-          api: _api!,
-          path: path,
-          studyScope: _studyScope,
-          onChanged: _refreshListing,
-        ),
-      ),
-    );
+    final (api, scope) = (_api!, _studyScope);
+    Widget page(BuildContext _) => VaultReader(api: api, path: path, studyScope: scope, onChanged: _refreshListing);
+    // 아이패드는 목록을 왼쪽에 둔 채 오른쪽 판에 편다.
+    if (PadSplit.open(('doc', scope, path), page)) return;
+    await Navigator.of(context).push<void>(MaterialPageRoute(builder: page));
   }
 
   Future<void> _newDocument() async {
@@ -194,8 +189,8 @@ class _DocumentsTabState extends State<DocumentsTab> {
     return TwinBackdrop(
       child: Scaffold(
         backgroundColor: Colors.transparent,
-        appBar: AppBar(
-          backgroundColor: Colors.transparent,
+        appBar: tabAppBar(
+          context,
           title: const Text('문서'),
           actions: [
             if (_machines.isNotEmpty)
@@ -230,6 +225,10 @@ class _DocumentsTabState extends State<DocumentsTab> {
     );
   }
 
+  /// 허브 탭 막대가 목록 위에 떠 있어 마지막 줄을 그 위까지 끌어올린다.
+  EdgeInsets _listPad(BuildContext context) =>
+      EdgeInsets.fromLTRB(Look.pagePad, 0, Look.pagePad, Look.groupGap + MediaQuery.paddingOf(context).bottom);
+
   Widget _unconnected() {
     if (_loadingDevices) return const VaultLoading('볼트 기기를 찾는 중');
     if (_deviceError case final error?) {
@@ -240,7 +239,7 @@ class _DocumentsTabState extends State<DocumentsTab> {
       );
     }
     return ListView(
-      padding: const EdgeInsets.all(Look.pagePad),
+      padding: _listPad(context),
       children: [
         const VaultSection('볼트 기기 선택'),
         VaultPanel(
@@ -346,12 +345,7 @@ class _DocumentsTabState extends State<DocumentsTab> {
     child: ListView(
       controller: _scroll,
       physics: const AlwaysScrollableScrollPhysics(),
-      padding: const EdgeInsets.fromLTRB(
-        Look.pagePad,
-        0,
-        Look.pagePad,
-        Look.groupGap,
-      ),
+      padding: _listPad(context),
       children: [
         _breadcrumbs(),
         if (data.dirs.isNotEmpty)
@@ -430,12 +424,7 @@ class _DocumentsTabState extends State<DocumentsTab> {
     final theme = Theme.of(context);
     return ListView.builder(
       controller: _scroll,
-      padding: const EdgeInsets.fromLTRB(
-        Look.pagePad,
-        0,
-        Look.pagePad,
-        Look.groupGap,
-      ),
+      padding: _listPad(context),
       itemCount: hits.length + 1,
       itemBuilder: (context, index) {
         if (index == 0) return VaultSection('검색 결과 ${hits.length}개');

@@ -21,6 +21,7 @@ class ActivityBoard extends StatelessWidget {
     required this.deviceName,
     required this.onOpen,
     required this.onBack,
+    this.spots = const {},
   });
 
   final Server server;
@@ -30,6 +31,9 @@ class ActivityBoard extends StatelessWidget {
 
   /// 빈 화면의 다음 행동 — 지도로 돌아간다.
   final VoidCallback onBack;
+
+  /// 위쪽 상태 알약을 누르면 그 묶음까지 굴리는 자리.
+  final Map<ActivityState, GlobalKey> spots;
 
   @override
   Widget build(BuildContext context) {
@@ -54,9 +58,11 @@ class ActivityBoard extends StatelessWidget {
       key: const Key('activity-board'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        for (final g in groups) ...[
+        for (final (i, g) in groups.indexed) ...[
           Padding(
-            padding: const EdgeInsets.fromLTRB(4, Look.groupGap, 4, Look.groupTitleGap),
+            key: spots[g.state],
+            // 첫 묶음 위엔 상태 알약이 제 여백을 이미 뒀다.
+            padding: EdgeInsets.fromLTRB(4, i == 0 ? 0 : Look.groupGap, 4, Look.groupTitleGap),
             child: Row(
               children: [
                 Flexible(child: Text(g.state.label, style: head, overflow: TextOverflow.ellipsis)),
@@ -121,13 +127,15 @@ class _ActivityTile extends StatelessWidget {
     final place = [?row.room, device].where((s) => s.isNotEmpty).join(' · ');
     final (word, tone) = switch (row.state) {
       ActivityState.waiting => (pane.statusWord, machineInk(StatusStyle.attention, scheme.surface)),
-      ActivityState.working => ('하는 중', scheme.primary),
+      ActivityState.stalled => ('오류', scheme.error),
+      ActivityState.working => ('작업', scheme.primary),
       ActivityState.unseen when row.blocked => ('막힘', machineInk(StatusStyle.attention, scheme.surface)),
-      ActivityState.unseen => ('끝냄', StatusStyle.successText(scheme)),
+      ActivityState.unseen => ('완료', StatusStyle.successText(scheme)),
     };
     final icon = switch (row.state) {
       ActivityState.waiting => pane.kind == 'permission' ? Glyphs.lock_open_outlined : Glyphs.help_outline,
-      ActivityState.working => Glyphs.autorenew,
+      ActivityState.stalled => Glyphs.warning_amber_rounded,
+      ActivityState.working => Glyphs.history,
       ActivityState.unseen => row.blocked ? Glyphs.block : Glyphs.check_circle_outline,
     };
     final face = StudentFace.of(pane, server: server, size: Look.face);

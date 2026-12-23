@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../app_release.dart';
+import '../apple_look.dart';
 import '../release_notice.dart';
 import '../approvals.dart';
 import '../connection.dart';
@@ -100,8 +101,15 @@ class _HubScreenState extends State<HubScreen> with HubInteractions implements P
   /// 목록과 기기 색표 — 색표는 관문 기준 기기 설정에서 따로 온다. 승인 요청은 활동 보기의 물음 미리보기 재료.
   late final Listenable _shown = Listenable.merge([_model, machineLooks, ApprovalCenter.instance, newRoomBusy]);
 
-  /// 본문이 지도 대신 활동 묶음 목록이다(design.md 「허브 활동 보기」). 이 화면이 사는 동안만 기억한다.
-  bool _activity = false;
+  /// 지금 탭(design.md 「허브 탭 막대」). 이 화면이 사는 동안만 기억한다.
+  HubTab _tab = HubTab.rooms;
+
+  /// 한 번 연 문서·설정은 탭을 옮겨도 그 자리에 둔다.
+  final _opened = <HubTab>{};
+
+  /// 본문이 지도 대신 활동 묶음 목록이다(design.md 「허브 활동 보기」).
+  bool get _activity => _tab == HubTab.activity;
+  final Map<ActivityState, GlobalKey> _groupSpots = {for (final state in ActivityState.values) state: GlobalKey()};
 
   /// 찾기 판에서 방으로 갈 때 굴릴 자리 — 기기 안 방 차례로 잡아 같은 이름 방이 둘이어도 겹치지 않는다.
   final Map<(String, int), GlobalKey> _roomKeys = {};
@@ -251,48 +259,32 @@ class _HubScreenState extends State<HubScreen> with HubInteractions implements P
 
   void _openFrozen(Pane pane) => unawaited(openFrozenPane(context, widget.server, pane));
 
-  /// 문서는 탭 띠 대신 아래 줄에서 연다 — 아이패드면 옆 판, 폰이면 위로 민다.
-  void _openDocs() {
+  Widget _docs() {
     final server = widget.offline ? null : widget.server;
-    Widget page(BuildContext _) => DocumentsTab(key: ObjectKey(server), server: server);
-    if (PadSplit.open('documents', page)) return;
-    Navigator.of(context).push(MaterialPageRoute<void>(builder: page));
+    return DocumentsTab(key: ObjectKey(server), server: server);
   }
 
-  void _openSettings() {
+  Widget _settings() {
     final navigator = Navigator.of(context);
     final connection = widget.connection;
     final session = widget.server.account;
-    navigator.push(
-      MaterialPageRoute<void>(
-        builder: (_) => SettingsScreen(
-          server: widget.server,
-          onChangeAddress: widget.onChangeAddress,
-          requestDeletion: connection == null || session == null
-              ? null
-              : (receipt, password) => connection.requestAccountDeletion(session, receipt, password),
-          onAccountDeleted: connection == null || session == null
-              ? null
-              : (status) async {
-                  navigator.popUntil((route) => route.isFirst);
-                  await connection.accountDeleted(session, status);
-                },
-        ),
-      ),
+    return SettingsScreen(
+      server: widget.server,
+      onChangeAddress: widget.onChangeAddress,
+      devices: _model.sections.length,
+      requestDeletion: connection == null || session == null
+          ? null
+          : (receipt, password) => connection.requestAccountDeletion(session, receipt, password),
+      onAccountDeleted: connection == null || session == null
+          ? null
+          : (status) async {
+              navigator.popUntil((route) => route.isFirst);
+              await connection.accountDeleted(session, status);
+            },
     );
   }
 
-  /// 새로 고치는 중 — 앱바 쌍둥이가 뛴다.
-  bool _refreshing = false;
-
-  Future<void> _refresh() async {
-    setState(() => _refreshing = true);
-    try {
-      await (widget.offline ? (widget.connection?.retry() ?? Future<void>.value()) : _model.refresh());
-    } finally {
-      if (mounted) setState(() => _refreshing = false);
-    }
-  }
+  Future<void> _refresh() => widget.offline ? (widget.connection?.retry() ?? Future<void>.value()) : _model.refresh();
 
   /// 허브 위에 쌓인 화면(칸 화면·설정)을 걷어 허브로 — 찾기 판은 칸 화면에서도 열린다.
   void _toHub() {
@@ -445,7 +437,10 @@ class _HubScreenState extends State<HubScreen> with HubInteractions implements P
     if (widget.offline) {
       items.add(act('계정·연결', Glyphs.manage_accounts_outlined, _openAccount, keywords: '로그인 기기 저장한 대화'));
     } else {
-      items.add(act('설정', Glyphs.settings_outlined, _openSettings, keywords: '계정 기기 앱'));
+      items.add(act('설정', Glyphs.settings_outlined, () {
+        _toHub();
+        _setTab(HubTab.settings);
+      }, keywords: '계정 기기 앱'));
       items.add(act('외형', Glyphs.palette_outlined, () {
         unawaited(Navigator.of(context).push(MaterialPageRoute<void>(
           builder: (_) => LookSettingsScreen(server: widget.server),
@@ -499,106 +494,69 @@ class _HubScreenState extends State<HubScreen> with HubInteractions implements P
     listenable: _shown,
     builder: (context, _) {
       final theme = Theme.of(context);
-      final screen = TwinBackdrop(
-        child: Scaffold(
-          backgroundColor: Colors.transparent,
-          appBar: AppBar(
-            backgroundColor: Colors.transparent,
-            // 제목 글자 없이 쌍둥이 표 — 목록이 학생이라는 것은 화면이 말한다(2026-10-01).
-            title: TwinsMark(
-              hopping: _refreshing || _model.showingCached || widget.connection?.phase == ConnectionPhase.checking,
+      final media = MediaQuery.of(context);
+      // 탭 막대가 덮는 만큼 — 문서·설정 목록이 마지막 줄을 막대 위로 끌어올린다.
+      final under = media.copyWith(
+        padding: media.padding.copyWith(bottom: media.padding.bottom + hubBarHeight + Look.dockGap),
+      );
+      Widget tab(HubTab at, Widget Function() page) {
+        if (_tab == at) _opened.add(at);
+        final on = _tab == at;
+        return Offstage(
+          offstage: !on,
+          child: TickerMode(
+            enabled: on,
+            child: ExcludeFocus(
+              excluding: !on,
+              child: _opened.contains(at) ? MediaQuery(data: under, child: page()) : const SizedBox.shrink(),
             ),
-            // 설정·보기는 아래 줄로 내렸다(design.md 「허브 아래 줄」). 끊긴 허브엔 데스크톱이 받아야 하는 쪽지를 달지 않는다.
-            actions: [
-              // 종 = 사람에게 간 알림(고를 것·끝냄)의 기록. 배지는 안 읽은 쪽지 수(2026-09-08 지시 —
-              // 전엔 기다리는 학생 수만 세고 눌러도 아무것도 없었다).
-              if (!widget.offline)
-                IconButton(
-                  tooltip: '캐릭터 쪽지',
-                  onPressed: () => NotesSheet.show(
-                    context,
-                    model: _model,
-                    server: widget.server,
-                    onOpen: _open,
-                  ),
-                  icon: AnimatedSwitcher(
-                    duration: const Duration(milliseconds: 280),
-                    transitionBuilder: (child, anim) => ScaleTransition(
-                      scale: CurvedAnimation(
-                        parent: anim,
-                        curve: Curves.easeOutBack,
-                      ),
-                      child: child,
-                    ),
-                    child: _model.unread > 0
-                        ? Badge.count(
-                            key: ValueKey(_model.unread),
-                            count: _model.unread,
-                            backgroundColor: StatusStyle.attention,
-                            textColor: Colors.white,
-                            child: Icon(Glyphs.notifications_rounded),
-                          )
-                        : Icon(
-                            Glyphs.notifications_outlined,
-                            key: ValueKey(0),
-                          ),
-                  ),
-                ),
-            ],
           ),
-          body: Stack(
-            fit: StackFit.expand,
-            children: [
-              WeatherScene(
-                child: Listener(
-                  onPointerDown: _devicePointerEvent,
-                  onPointerMove: _devicePointerEvent,
-                  onPointerUp: _devicePointerEvent,
-                  onPointerCancel: _devicePointerEvent,
-                  child: _body(theme),
-                ),
-              ),
-              // 지난번 목록을 먼저 그렸다 — 새 목록이 닿을 때까지 위에 얇게 「확인 중」.
-              if (_model.showingCached)
-                const Positioned(top: 0, left: 0, right: 0, child: TwinBar()),
-              if (_manipulating)
-                const Positioned(top: 0, left: 0, right: 0, child: LinearProgressIndicator()),
-              if (!_actionDock)
-                Positioned(
-                  left: 0,
-                  right: 0,
-                  bottom: 0,
-                  child: SafeArea(
-                    top: false,
-                    minimum: const EdgeInsets.fromLTRB(Look.pagePad, 0, Look.pagePad, Look.dockGap),
-                    child: HubBar(
-                      model: _model,
-                      lead: widget.offline
-                          ? (key: const Key('hub-account'), icon: Glyphs.manage_accounts_outlined, tip: '계정·연결', onPressed: _openAccount)
-                          : (key: const Key('hub-settings'), icon: Glyphs.settings_outlined, tip: '설정', onPressed: _openSettings),
-                      onSearch: () => unawaited(showPalette(context)),
-                      onShape: () {
-                        _setActivity(false);
-                        final next = _model.view.shape == HubShape.map ? HubShape.list : HubShape.map;
-                        unawaited(_model.setView(_model.view.copyWith(shape: next)));
-                      },
-                      onDocs: _openDocs,
-                      // 끊긴 허브는 지금 일을 모른다 — 활동을 뺀다.
-                      onActivity: widget.offline ? null : () => _setActivity(!_activity),
-                      activity: _activity,
-                      waiting: !widget.offline && anyoneWaiting(_model.visible, _model.view.hidden),
+        );
+      }
+
+      final rooms = _tab == HubTab.rooms || _activity;
+      final screen = PopScope(
+        canPop: _tab == HubTab.rooms,
+        onPopInvokedWithResult: (popped, _) {
+          if (!popped) _setTab(HubTab.rooms);
+        },
+        child: TwinBackdrop(
+          child: Scaffold(
+            backgroundColor: Colors.transparent,
+            // 자판이 뜨면 막대는 그 뒤에 남는다. 줄어드는 것은 탭 화면의 제 Scaffold 다.
+            resizeToAvoidBottomInset: false,
+            body: Stack(
+              fit: StackFit.expand,
+              children: [
+                Offstage(offstage: !rooms, child: TickerMode(enabled: rooms, child: _roomsPage(context, theme))),
+                tab(HubTab.docs, _docs),
+                if (!widget.offline) tab(HubTab.settings, _settings),
+                if (!_actionDock)
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    bottom: 0,
+                    child: SafeArea(
+                      top: false,
+                      minimum: const EdgeInsets.fromLTRB(Look.pagePad, 0, Look.pagePad, Look.dockGap),
+                      child: HubBar(
+                        tab: _tab,
+                        onTab: _setTab,
+                        onAccount: widget.offline ? _openAccount : null,
+                        waiting: !widget.offline && anyoneWaiting(_model.visible, _model.view.hidden),
+                      ),
                     ),
                   ),
-                ),
-              if (_actionDock)
-                Positioned(left: 12, right: 12, bottom: 8, child: SafeArea(
-                  child: HubActionDock(
-                    count: _chosenPanes.length, drag: _dragData, busy: _manipulating,
-                    onAction: _dropAction,
-                    onCancel: () { _dragEnd(); setState(_chosen.clear); },
-                  ),
-                )),
-            ],
+                if (_actionDock)
+                  Positioned(left: 12, right: 12, bottom: 8, child: SafeArea(
+                    child: HubActionDock(
+                      count: _chosenPanes.length, drag: _dragData, busy: _manipulating,
+                      onAction: _dropAction,
+                      onCancel: () { _dragEnd(); setState(_chosen.clear); },
+                    ),
+                  )),
+              ],
+            ),
           ),
         ),
       );
@@ -612,10 +570,107 @@ class _HubScreenState extends State<HubScreen> with HubInteractions implements P
   /// 칸을 끌거나 고르는 중 — 아래 동작 판이 떠 있을 자리라 아래 줄은 비킨다.
   bool get _actionDock => _dragData != null || _chosen.isNotEmpty;
 
-  void _setActivity(bool on) {
-    if (on == _activity) return;
-    setState(() => _activity = on);
-    if (_hubScroll.hasClients) _hubScroll.jumpTo(0);
+  void _setActivity(bool on) => _setTab(on ? HubTab.activity : HubTab.rooms);
+
+  void _setTab(HubTab to) {
+    // 방과 활동은 목록 자리를 나눠 쓴다 — 바꾸거나 같은 탭을 또 누르면 맨 위부터다.
+    final top = to == HubTab.rooms || to == HubTab.activity;
+    if (top && _hubScroll.hasClients) _hubScroll.jumpTo(0);
+    if (to == _tab) return;
+    FocusManager.instance.primaryFocus?.unfocus();
+    setState(() => _tab = to);
+  }
+
+  /// 위쪽 상태 알약 — 활동의 그 묶음까지 간다.
+  Future<void> _goToGroup(ActivityState state) async {
+    final glide = Look.still(context) ? Duration.zero : const Duration(milliseconds: 320);
+    _setTab(HubTab.activity);
+    await WidgetsBinding.instance.endOfFrame;
+    final spot = _groupSpots[state]!.currentContext;
+    if (spot == null || !spot.mounted) return;
+    await Scrollable.ensureVisible(spot, duration: glide, curve: Curves.easeOutCubic);
+  }
+
+  List<ActivityGroup> _groups() => widget.offline
+      ? const []
+      : activityGroups(
+          _model.visible,
+          notes: _model.notes,
+          hidden: _model.view.hidden,
+          now: DateTime.now(),
+          approvalLine: _approvalLine,
+        );
+
+  /// 방·활동 화면 — 머리줄(기기 이름 · 찾기 · 쪽지)과 목록.
+  Widget _roomsPage(BuildContext context, ThemeData theme) {
+    final visible = _model.visible;
+    final one = visible.length == 1 && visible.single.online ? visible.single : null;
+    return Scaffold(
+      backgroundColor: Colors.transparent,
+      appBar: tabAppBar(
+        context,
+        title: HubTitle(
+          model: _model,
+          onShape: (shape) {
+            _setTab(HubTab.rooms);
+            unawaited(_model.setView(_model.view.copyWith(shape: shape)));
+          },
+          onOrder: () => HubOrderSheet.show(context, _model),
+          onNewRoom: one == null ? null : () => _newRoom(one),
+          onTools: one == null
+              ? null
+              : () => openDesktopTools(context, server: widget.server, machine: one.route, title: _deviceName(one)),
+        ),
+        actions: [
+          BarButton(
+            key: const Key('hub-search'),
+            tooltip: '찾기',
+            onPressed: () => unawaited(showPalette(context)),
+            icon: Icon(Glyphs.search),
+          ),
+          // 종 = 사람에게 간 알림(고를 것·끝냄)의 기록. 배지는 안 읽은 쪽지 수(2026-09-08 지시 — 전엔 기다리는 학생 수만 세고
+          // 눌러도 아무것도 없었다). 끊긴 허브엔 데스크톱이 받아야 하는 쪽지를 달지 않는다.
+          if (!widget.offline)
+            BarButton(
+              tooltip: '캐릭터 쪽지',
+              onPressed: () => NotesSheet.show(context, model: _model, server: widget.server, onOpen: _open),
+              icon: AnimatedSwitcher(
+                duration: const Duration(milliseconds: 280),
+                transitionBuilder: (child, anim) => ScaleTransition(
+                  scale: CurvedAnimation(parent: anim, curve: Curves.easeOutBack),
+                  child: child,
+                ),
+                child: _model.unread > 0
+                    ? Badge.count(
+                        key: ValueKey(_model.unread),
+                        count: _model.unread,
+                        backgroundColor: StatusStyle.attention,
+                        textColor: Colors.white,
+                        child: Icon(Glyphs.notifications_rounded),
+                      )
+                    : Icon(Glyphs.notifications_outlined, key: const ValueKey(0)),
+              ),
+            ),
+        ],
+      ),
+      body: Stack(
+        fit: StackFit.expand,
+        children: [
+          WeatherScene(
+            child: Listener(
+              onPointerDown: _devicePointerEvent,
+              onPointerMove: _devicePointerEvent,
+              onPointerUp: _devicePointerEvent,
+              onPointerCancel: _devicePointerEvent,
+              child: _body(theme),
+            ),
+          ),
+          // 지난번 목록을 먼저 그렸다 — 새 목록이 닿을 때까지 위에 얇게 「확인 중」.
+          if (_model.showingCached) const Positioned(top: 0, left: 0, right: 0, child: TwinBar()),
+          if (_manipulating) const Positioned(top: 0, left: 0, right: 0, child: LinearProgressIndicator()),
+        ],
+      ),
+    );
   }
 
   String _deviceName(HubSection s) =>
@@ -633,7 +688,17 @@ class _HubScreenState extends State<HubScreen> with HubInteractions implements P
   Widget _body(ThemeData theme) {
     final sections = _model.visible;
     final shape = _model.view.shape;
-    final children = <Widget>[];
+    final groups = _groups();
+    final alone = sections.length == 1 ? sections.single : null;
+    final children = <Widget>[
+      if (sections.isNotEmpty)
+        HubTally(
+          groups: groups,
+          onTap: (state) => unawaited(_goToGroup(state)),
+          offline: alone == null || alone.online ? null : _seenLabel(alone),
+          add: alone != null && alone.online ? _addRoom(alone) : null,
+        ),
+    ];
     if (_model.view.hidden.isNotEmpty && !_activity) {
       children.add(TextButton.icon(
         key: const Key('hub-hidden'),
@@ -658,13 +723,8 @@ class _HubScreenState extends State<HubScreen> with HubInteractions implements P
     if (_activity && !widget.offline && sections.isNotEmpty) {
       children.add(ActivityBoard(
         server: widget.server,
-        groups: activityGroups(
-          sections,
-          notes: _model.notes,
-          hidden: _model.view.hidden,
-          now: DateTime.now(),
-          approvalLine: _approvalLine,
-        ),
+        groups: groups,
+        spots: _groupSpots,
         deviceName: _deviceName,
         onOpen: _tapPane,
         onBack: () => _setActivity(false),
@@ -693,34 +753,53 @@ class _HubScreenState extends State<HubScreen> with HubInteractions implements P
       ],
     );
   }
+  /// 「끊김 · 15:32」. 앱을 켜고 아직 데스크톱을 확인하는 중이면 끊겼다고 단정하지 않는다.
+  String _seenLabel(HubSection s) {
+    final checking = widget.offline && widget.connection?.phase == ConnectionPhase.checking;
+    return '${checking ? '확인 중' : '끊김'} · ${lastSeenLabel(s.seenAt)}';
+  }
+
+  /// 새 방 — 데스크톱이 창을 돌려줄 때까지 몇 초 걸려, 그동안 「+」를 돌려 두 번 누르지 않게 한다.
+  Widget _addRoom(HubSection s) {
+    final making = newRoomBusy.value.contains(s.route ?? '');
+    return IconButton(
+      key: making ? const ValueKey('hub-add-busy') : null,
+      tooltip: making ? '새 방을 만드는 중' : '새 방',
+      onPressed: making ? null : () => _newRoom(s),
+      icon: making && !Look.still(context)
+          ? const SizedBox.square(dimension: Look.iconSize, child: CircularProgressIndicator.adaptive(strokeWidth: 2))
+          : Icon(Glyphs.add, color: making ? null : Theme.of(context).colorScheme.onSurfaceVariant),
+    );
+  }
+
   /// 기기 하나 — 머리글·디스크 경고·방 묶음. 접혔으면 머리글까지만.
   List<Widget> _sectionParts(HubSection s, ThemeData theme, HubShape shape) {
     final parts = <Widget>[];
     final title = s.machine ?? _model.rootName ?? '이 기계';
     final tint = machineColor(title, local: s.machine == null);
     final icon = machineIcon(title);
-    final folded = _model.view.isFolded(s.machine);
+    // 한 기기만 보면 그 이름이 맨 위에 서 있다 — 머리를 또 두지 않고, 접을 손잡이가 없으니 접힌 채로 두지도 않는다.
+    final alone = _model.visible.length == 1;
+    final folded = !alone && _model.view.isFolded(s.machine);
     final name = _deviceName(s);
     final making = newRoomBusy.value.contains(s.route ?? '');
-    _SectionHeader header({bool bare = false}) => _SectionHeader(
-      title: name,
-      icon: icon,
-      color: tint,
-      root: s.machine == null,
-      online: s.online,
-      seenAt: s.seenAt,
-      checking: widget.offline && widget.connection?.phase == ConnectionPhase.checking,
-      folded: folded,
-      count: s.studentCount,
-      bare: bare,
-      onTap: bare ? null : () => _model.toggleFold(s),
-      onAdd: s.online && !bare ? () => _newRoom(s) : null,
-      adding: making,
-      onScreen: s.online && !bare
-          ? () => openDesktopTools(context, server: widget.server, machine: s.route, title: name)
-          : null,
-    );
-    parts.add(_dragDevice(s, header(), header(bare: true)));
+    if (!alone) {
+      _SectionHeader header({bool bare = false}) => _SectionHeader(
+        title: name,
+        icon: icon,
+        color: tint,
+        online: s.online,
+        status: s.online ? null : _seenLabel(s),
+        folded: folded,
+        bare: bare,
+        onTap: bare ? null : () => _model.toggleFold(s),
+        add: s.online && !bare ? _addRoom(s) : null,
+        onScreen: s.online && !bare
+            ? () => openDesktopTools(context, server: widget.server, machine: s.route, title: name)
+            : null,
+      );
+      parts.add(_dragDevice(s, header(), header(bare: true)));
+    }
     final disk = s.online ? _model.diskOf(s.machine == null ? null : s.route) : null;
     if (disk != null) parts.add(_DiskWarning(disk: disk));
     if (folded) return parts;
@@ -899,55 +978,40 @@ class _DiskWarning extends StatelessWidget {
   }
 }
 
+/// 기기 머리 — 여러 기기를 함께 볼 때만 선다. 기기색 아이콘 · 이름 · (끊겼으면) 마지막으로 본 때 · 새 방 · PC 기능.
 class _SectionHeader extends StatelessWidget {
   const _SectionHeader({
     required this.title,
     required this.icon,
     required this.color,
-    this.root = false,
     this.online = true,
+    this.status,
     this.folded = false,
-    this.count = 0,
     this.onTap,
-    this.onAdd,
-    this.adding = false,
+    this.add,
     this.onScreen,
-    this.seenAt,
-    this.checking = false,
     this.bare = false,
   });
 
   /// 끌 때 손가락을 따라오는 고스트 — 바깥 여백·누름 없이 머리 모양만.
   final bool bare;
 
-  /// 끊긴 기기를 마지막으로 본 때 — 「끊김 · 15:32」.
-  final DateTime? seenAt;
-
-  /// 앱을 켜고 아직 데스크톱을 확인하는 중 — 끊겼다고 단정하지 않고 「확인 중 · 15:32」.
-  final bool checking;
-
   final String title;
   final IconData icon;
 
   /// 그 기기의 색 — 데스크톱 설정 「기기 색」 그대로.
   final Color color;
-
-  /// 관문이 고른 기준 기기(주소가 가리키는 기기).
-  final bool root;
   final bool online;
+  final String? status;
   final bool folded;
-  final int count;
 
   /// 머리글 자체를 누르면 접고 편다. 「새 방」 단추는 자기 탭을 먼저 먹는다.
   final VoidCallback? onTap;
 
-  /// 「새 방」 — 그 기계에 빈 창 하나. 안 닿는 기계엔 안 단다.
-  final VoidCallback? onAdd;
+  /// 「새 방」 — 안 닿는 기계엔 안 단다.
+  final Widget? add;
 
-  /// 그 기기에 새 방을 만드는 중 — 데스크톱이 창을 돌려줄 때까지 몇 초 걸려, 「+」를 돌려 두 번 누르지 않게 한다.
-  final bool adding;
-
-  /// 「화면 거울」 — 그 기기의 화면을 본다. 안 닿는 기계엔 안 단다.
+  /// PC 기능 — 안 닿는 기계엔 안 단다.
   final VoidCallback? onScreen;
 
   @override
@@ -955,120 +1019,60 @@ class _SectionHeader extends StatelessWidget {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final dim = scheme.onSurfaceVariant;
-    final sub = theme.textTheme.bodySmall;
-    final line = online ? color : scheme.outline;
-    final wash = Color.alphaBlend(
-      line.withValues(alpha: 0.16),
-      theme.scaffoldBackgroundColor,
-    );
-    final face = Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            SizedBox(
-              height: Look.row2 * math.max(1, MediaQuery.textScalerOf(context).scale(14) / 14),
-              child: Row(
-                children: [
-                  Container(
-                    width: Look.machineBadge,
-                    height: Look.machineBadge,
-                    decoration: BoxDecoration(
-                      color: wash,
-                      shape: BoxShape.circle,
-                    ),
-                    child: Icon(
-                      icon,
-                      size: Look.iconSize,
-                      color: machineInk(line, wash),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          title,
-                          style: theme.textTheme.titleMedium,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        const SizedBox(height: Look.rowGap),
-                        Text.rich(
-                          TextSpan(
-                            children: [
-                              if (!online) ...[
-                                TextSpan(
-                                  text: checking ? '확인 중' : '끊김',
-                                  style: checking ? null : TextStyle(color: scheme.error),
-                                ),
-                                TextSpan(text: ' · ${lastSeenLabel(seenAt)}'),
-                              ]
-                              else
-                                TextSpan(
-                                  text: '${root ? '기준 기기' : '연결됨'} · 캐릭터 $count',
-                                ),
-                            ],
-                          ),
-                          style: sub?.copyWith(color: dim),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ],
-                    ),
-                  ),
-                  if (onScreen != null)
-                    IconButton(
-                      tooltip: 'PC 기능',
-                      onPressed: onScreen,
-                      icon: Icon(Glyphs.more_horiz, color: dim),
-                    ),
-                  if (onAdd != null)
-                    IconButton(
-                      key: adding ? const ValueKey('hub-add-busy') : null,
-                      tooltip: adding ? '새 방을 만드는 중' : '새 방',
-                      onPressed: adding ? null : onAdd,
-                      icon: adding && !Look.still(context)
-                          ? const SizedBox.square(
-                              dimension: Look.iconSize,
-                              child: CircularProgressIndicator.adaptive(strokeWidth: 2),
-                            )
-                          : Icon(Glyphs.add, color: adding ? null : dim),
-                    ),
-                  AnimatedRotation(
-                    turns: folded ? -0.25 : 0,
-                    duration: const Duration(milliseconds: 160),
-                    child: Icon(
-                      Glyphs.expand_more,
-                      size: Look.iconSize,
-                      color: dim,
+    final face = ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: Look.settingRow - 8),
+      child: Row(
+        children: [
+          Icon(icon, size: Look.iconSize, color: machineInk(online ? color : scheme.outline, scheme.surface)),
+          const SizedBox(width: 9),
+          Expanded(
+            child: Row(
+              children: [
+                Flexible(
+                  child: Text(title, style: theme.textTheme.titleMedium, maxLines: 1, overflow: TextOverflow.ellipsis),
+                ),
+                const SizedBox(width: 5),
+                _FoldMark(folded: folded),
+                if (status case final status?) ...[
+                  const SizedBox(width: 6),
+                  Flexible(
+                    child: Text(
+                      status,
+                      style: theme.textTheme.bodySmall?.copyWith(color: status.startsWith('끊김') ? scheme.error : dim),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                     ),
                   ),
                 ],
-              ),
+              ],
             ),
-            Container(
-              height: Look.twinBarH,
-              decoration: BoxDecoration(
-                color: line,
-                borderRadius: BorderRadius.circular(Look.twinBarH),
-              ),
-            ),
-          ],
-        );
-    if (bare) return face;
-    return Padding(
-      padding: EdgeInsets.only(
-        top: Look.groupGap,
-        bottom: folded ? 0 : Look.cardGap,
-      ),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: Look.corners,
-        child: face,
+          ),
+          ?add,
+          if (onScreen != null)
+            IconButton(tooltip: 'PC 기능', onPressed: onScreen, icon: Icon(Glyphs.more_horiz, color: dim)),
+        ],
       ),
     );
+    if (bare) return face;
+    return Padding(
+      padding: EdgeInsets.only(top: 6, bottom: folded ? 0 : 4),
+      child: InkWell(onTap: onTap, borderRadius: Look.corners, child: face),
+    );
   }
+}
+
+/// 접고 펴는 머리의 작은 화살 — 이름 바로 뒤에 선다.
+class _FoldMark extends StatelessWidget {
+  const _FoldMark({required this.folded});
+
+  final bool folded;
+
+  @override
+  Widget build(BuildContext context) => AnimatedRotation(
+    turns: folded ? -0.25 : 0,
+    duration: Look.still(context) ? Duration.zero : const Duration(milliseconds: 160),
+    child: Icon(Glyphs.expand_more, size: 15, color: Theme.of(context).colorScheme.onSurfaceVariant),
+  );
 }
 
 /// 방 하나 = 둥근 판 하나(쌍둥이 결). 날씨 유리가 판 모서리 밖으로 안 나가게 같은 모서리로 자른다.
@@ -1116,55 +1120,48 @@ class _RoomHeader extends StatelessWidget {
     final cut = title.indexOf(' · ');
     final name = cut < 0 ? title : title.substring(0, cut);
     final path = cut < 0 ? '' : title.substring(cut + 3);
-    return Container(
+    return SizedBox(
       height: Look.roomHeadH,
-      padding: const EdgeInsets.only(left: Look.cardPad, right: 4),
       child: Row(
         children: [
-          Icon(
-            icon,
-            size: Look.iconSize,
-            color: machineInk(color, TwinTone.of(context).card),
-          ),
-          const SizedBox(width: 8),
-          Flexible(
-            child: Text(
-              name,
-              style: theme.textTheme.titleSmall,
-              overflow: TextOverflow.ellipsis,
-            ),
-          ),
-          if (path.isNotEmpty) ...[
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(
-                path,
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
+          Expanded(
+            child: Tooltip(
+              message: folded ? '방 펼치기' : '방 접기',
+              child: InkWell(
+                onTap: onFold,
+                child: Padding(
+                  padding: const EdgeInsets.only(left: Look.cardPad),
+                  child: Row(
+                    children: [
+                      Icon(icon, size: Look.iconSize, color: machineInk(color, TwinTone.of(context).card)),
+                      const SizedBox(width: 8),
+                      Flexible(child: Text(name, style: theme.textTheme.titleSmall, maxLines: 1, overflow: TextOverflow.ellipsis)),
+                      const SizedBox(width: 5),
+                      if (onFold != null) _FoldMark(folded: folded),
+                      if (path.isNotEmpty) ...[
+                        const SizedBox(width: 8),
+                        Flexible(
+                          child: Text(
+                            path,
+                            style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
                 ),
-                overflow: TextOverflow.ellipsis,
               ),
             ),
-          ] else
-            const Spacer(),
-          if (onFold != null)
-            IconButton(
-              tooltip: folded ? '방 펼치기' : '방 접기',
-              onPressed: onFold,
-              icon: Icon(
-                folded ? Glyphs.chevron_right : Glyphs.expand_more,
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
-            ),
+          ),
           if (onMenu != null)
             IconButton(
               tooltip: '방 메뉴',
               onPressed: onMenu,
-              icon: Icon(
-                Glyphs.more_horiz,
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
+              icon: Icon(Glyphs.more_horiz, color: theme.colorScheme.onSurfaceVariant),
             ),
+          const SizedBox(width: 4),
         ],
       ),
     );

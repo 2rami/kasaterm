@@ -296,12 +296,13 @@ void main() {
     expect(fixture.commands, isEmpty);
   });
 
-  testWidgets('live hub app bar keeps only the twins and notes; settings sit in the bottom bar', (tester) async {
+  testWidgets('live hub app bar keeps only search and notes; settings sit in the tab bar', (tester) async {
     await pumpHub(tester, HubFixture());
     final bar = find.byType(AppBar);
     expect(find.descendant(of: bar, matching: find.byTooltip('캐릭터 쪽지')), findsOneWidget);
-    expect(find.descendant(of: bar, matching: find.byType(IconButton)), findsOneWidget);
-    expect(find.descendant(of: find.byKey(const Key('hub-bar')), matching: find.byTooltip('설정')), findsOneWidget);
+    expect(find.descendant(of: bar, matching: find.byTooltip('찾기')), findsOneWidget);
+    expect(find.descendant(of: bar, matching: find.byType(IconButton)), findsNWidgets(2));
+    expect(find.descendant(of: find.byKey(const Key('hub-bar')), matching: find.byKey(const Key('hub-settings'))), findsOneWidget);
     expect(find.byTooltip('저장한 대화'), findsNothing);
     expect(find.byTooltip('클립보드'), findsNothing);
     expect(find.byIcon(Icons.offline_pin_outlined), findsNothing);

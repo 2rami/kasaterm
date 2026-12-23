@@ -336,7 +336,7 @@ class SettingsGroup extends StatelessWidget {
     final theme = Theme.of(context);
     final apple = isApple(context);
     final flat = this.flat && !apple;
-    final inset = this.inset ?? (flat ? 0 : Look.cardPad + (apple ? Look.appleTile : Look.tile) + 12);
+    final inset = this.inset ?? (flat ? 0 : Look.cardPad + (apple ? Look.rowIcon : Look.tile) + 12);
     final rows = Material(
       type: MaterialType.transparency,
       child: Column(
@@ -382,7 +382,7 @@ class SettingsGroup extends StatelessWidget {
   }
 }
 
-/// 설정 줄 하나 — 쌍둥이 물 아이콘 타일 · 이름 15/600 + 보조 13 · 오른쪽 값·›. 고르기 같은 조작은 [below] 로
+/// 설정 줄 하나 — 아이콘(아이폰은 강조색 선 그림, 안드로이드는 쌍둥이 물 타일) · 이름 15/600 + 보조 13 · 오른쪽 값·›. 고르기 같은 조작은 [below] 로
 /// 줄 아래에. [tone] 은 하늘(짝수)·호박(홀수).
 class SettingsRow extends StatelessWidget {
   const SettingsRow({
@@ -400,14 +400,14 @@ class SettingsRow extends StatelessWidget {
     this.selected = false,
     this.logo,
     this.flat = false,
-    this.tint,
+    this.value,
   });
 
   final IconData? icon;
   final SettingsGlyph? mark;
 
-  /// 아이폰 색 판의 바탕 — 데스크톱 설정 옆 목록의 같은 페이지 색(시스템 색). 없으면 [tone] 의 물빛.
-  final Color? tint;
+  /// 오른쪽에 흐리게 적는 지금 값(「어둡게」「3대」) — 이름이 먼저고 길면 값이 줄어든다.
+  final String? value;
 
   /// 타일 안에 아이콘 대신 그릴 그림(공급자 로고). 크기는 아이콘과 같다.
   final Widget? logo;
@@ -429,15 +429,14 @@ class SettingsRow extends StatelessWidget {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final (wash, ink) = TwinTone.of(context).pick(tone);
-    // 아이폰은 iOS 설정 앱처럼 묶음 카드 안에서 색을 채운 둥근 네모에 흰 그림이다(Rex 설정과 같은 결). 맨 줄도 카드로 간다.
+    // 줄마다 색이 다른 네모를 세우던 때는 여덟 색이 한 화면에서 다퉜다 — 아이폰은 강조색 하나의 선 그림이다. 맨 줄도 카드로 간다.
     final apple = isApple(context);
     final flat = this.flat && !apple;
-    final tileFill = danger ? (apple ? scheme.error : scheme.errorContainer) : (apple ? tint ?? ink : wash);
-    final tileInk = apple ? Colors.white : (danger ? scheme.error : ink);
-    final tileSize = flat ? Look.iconSize : (apple ? Look.appleTile : Look.tile);
-    final glyph = apple && !flat ? Look.appleTileGlyph : Look.iconSize;
+    final plain = apple || flat;
+    final iconInk = danger ? scheme.error : (apple ? scheme.primary : ink);
+    final iconBox = apple ? Look.rowIcon : (flat ? Look.iconSize : Look.tile);
     final row = ConstrainedBox(
-      constraints: const BoxConstraints(minHeight: Look.settingRow),
+      constraints: BoxConstraints(minHeight: apple && subtitle == null ? Look.settingLine : Look.settingRow),
       child: Padding(
         padding: EdgeInsets.symmetric(
           horizontal: flat ? 0 : Look.cardPad,
@@ -446,22 +445,18 @@ class SettingsRow extends StatelessWidget {
         child: Row(
           children: [
             Container(
-              width: tileSize,
-              height: tileSize,
-              decoration: flat
-                  ? null
-                  : apple
-                  ? BoxDecoration(color: tileFill, borderRadius: BorderRadius.circular(Look.appleTileRadius))
-                  : BoxDecoration(color: tileFill, shape: BoxShape.circle),
+              width: iconBox,
+              height: iconBox,
+              decoration: plain ? null : BoxDecoration(color: danger ? scheme.errorContainer : wash, shape: BoxShape.circle),
               alignment: Alignment.center,
               child:
                   logo ??
                   (mark == null
-                      ? Icon(icon, size: glyph, color: tileInk)
+                      ? Icon(icon, size: Look.iconSize, color: iconInk)
                       : SettingsMark(
                           mark!,
-                          size: glyph,
-                          color: tileInk,
+                          size: Look.iconSize,
+                          color: iconInk,
                         )),
             ),
             const SizedBox(width: 12),
@@ -488,6 +483,18 @@ class SettingsRow extends StatelessWidget {
                 ],
               ),
             ),
+            if (value case final value?) ...[
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  value,
+                  textAlign: TextAlign.end,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.bodySmall?.copyWith(fontSize: 14, color: scheme.onSurfaceVariant),
+                ),
+              ),
+            ],
             if (trailing != null) ...[const SizedBox(width: 8), trailing!],
             if (chevron)
               Padding(
@@ -517,11 +524,13 @@ class SettingsRow extends StatelessWidget {
               ),
             ],
           );
+    // 카드 안 줄은 카드 모서리가 자르니 폭을 다 칠한다 — 알약이면 카드 안에서 떠 보였다.
+    final ShapeBorder shape = apple ? const RoundedRectangleBorder() : const StadiumBorder();
     final marked = selected
         ? Ink(
             decoration: ShapeDecoration(
               color: scheme.primary.withValues(alpha: 0.18),
-              shape: const StadiumBorder(),
+              shape: shape,
             ),
             child: body,
           )
@@ -530,7 +539,7 @@ class SettingsRow extends StatelessWidget {
         ? marked
         : InkWell(
             onTap: onTap,
-            customBorder: const StadiumBorder(),
+            customBorder: shape,
             child: marked,
           );
     return selected

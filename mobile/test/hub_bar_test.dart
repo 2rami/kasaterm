@@ -6,6 +6,7 @@ import 'package:kasaterm_mobile/hub_model.dart';
 import 'package:kasaterm_mobile/hub_prefs.dart';
 import 'package:kasaterm_mobile/look.dart';
 import 'package:kasaterm_mobile/main.dart' show buildTheme;
+import 'package:kasaterm_mobile/screens/controls.dart';
 import 'package:kasaterm_mobile/screens/hub.dart';
 import 'package:kasaterm_mobile/screens/hub_bar.dart';
 
@@ -80,69 +81,87 @@ void main() {
     });
   });
 
-  group('거르기 판 자리', () {
-    const screen = Size(390, 844);
-    const pill = Rect.fromLTRB(250, 728, 318, 780);
-
-    test('오른쪽 끝을 알약에 맞추고 바닥을 줄 위 틈에 둔다', () {
-      final at = hubMenuOrigin(screen: screen, safe: EdgeInsets.zero, anchor: pill, menu: const Size(220, 400));
-      expect(at, Offset(pill.right - 220, pill.top - Look.dockGap - 400));
-    });
-
-    test('넓은 판은 안쪽 여백까지 밀고, 높으면 위 안전 영역 아래에서 멈춘다', () {
-      const safe = EdgeInsets.only(top: 59, left: 0);
-      final at = hubMenuOrigin(screen: screen, safe: safe, anchor: pill, menu: const Size(340, 900));
-      expect(at.dx, Look.pagePad);
-      expect(at.dy, 59 + Look.dockGap);
-      expect(hubMenuMaxHeight(safe: safe, anchor: pill), pill.top - Look.dockGap - 59 - Look.dockGap);
-    });
-  });
-
-  testWidgets('아래 줄은 화면 맨 아래 — 설정 · 찾기·거르기·모양 알약 · 문서·활동, 탭 띠는 없고 단추는 모두 누름 44', (tester) async {
+  testWidgets('탭 막대는 화면 맨 아래 — 방 · 활동 · 문서 · 설정이 같은 폭으로, 이름을 달고 선다', (tester) async {
     await pumpTabs(tester);
     final bar = tester.getRect(find.byKey(const Key('hub-bar')));
     expect(find.byType(NavigationBar), findsNothing);
     expect(bar.bottom, 844 - Look.dockGap);
     expect(bar.left, Look.pagePad);
     expect(bar.right, 390 - Look.pagePad);
-    final settings = tester.getRect(find.byKey(const Key('hub-settings')));
-    final search = tester.getRect(find.byKey(const Key('hub-search')));
-    final filter = tester.getRect(find.byKey(const Key('hub-filter')));
-    final shape = tester.getRect(find.byKey(const Key('hub-shape')));
-    final docs = tester.getRect(find.byKey(const Key('hub-docs')));
-    final activity = tester.getRect(find.byKey(const Key('hub-activity')));
-    for (final r in [settings, search, filter, shape, docs, activity]) {
-      expect(r.size, const Size.square(Look.tap));
+    var left = bar.left;
+    for (final (key, label) in [('rooms', '방'), ('activity', '활동'), ('docs', '문서'), ('settings', '설정')]) {
+      final tab = find.byKey(Key('hub-$key'));
+      final r = tester.getRect(tab);
+      expect(r.left, greaterThanOrEqualTo(left), reason: label);
+      expect(r.height, greaterThanOrEqualTo(Look.tap));
+      expect(r.width, greaterThanOrEqualTo(Look.tap));
+      expect(find.descendant(of: tab, matching: find.text(label)), findsOneWidget);
+      left = r.right;
     }
-    expect(settings.left, lessThan(search.left));
-    expect(search.right, lessThanOrEqualTo(filter.left));
-    expect(filter.right, lessThanOrEqualTo(shape.left));
-    expect(shape.right, lessThan(docs.left));
-    expect(docs.right, lessThanOrEqualTo(activity.left));
-    expect(
-      find.descendant(of: find.byType(AppBar), matching: find.byType(IconButton)),
-      findsOneWidget,
-      reason: '앱바엔 쌍둥이와 쪽지 종만',
-    );
-    expect(find.byKey(const Key('hub-filter-dot')), findsNothing);
   });
 
-  testWidgets('거르기는 줄 위로 펴고, 기기를 고르면 거르기 쪽에 강조색 점', (tester) async {
+  testWidgets('탭은 화면을 그 자리에서 바꾸고, 뒤로 가면 방으로 온다', (tester) async {
+    await pumpTabs(tester);
+    final rooms = find.byKey(const Key('hub-filter'));
+    expect(rooms, findsOneWidget);
+    await tester.tap(find.byKey(const Key('hub-settings')));
+    await flush(tester);
+    expect(find.byKey(const Key('settings-general')), findsOneWidget);
+    expect(rooms, findsNothing);
+    expect(find.byKey(const Key('hub-bar')), findsOneWidget, reason: '탭을 옮겨도 막대는 남는다');
+    await tester.tap(find.byKey(const Key('hub-docs')));
+    await flush(tester);
+    expect(find.widgetWithText(AppBar, '문서'), findsOneWidget);
+    expect(find.byKey(const Key('settings-general')), findsNothing);
+
+    await tester.binding.handlePopRoute();
+    await flush(tester);
+    expect(rooms, findsOneWidget);
+    expect(find.widgetWithText(AppBar, '문서'), findsNothing);
+  });
+
+  testWidgets('이름 아래 상태 알약은 명사와 수, 누르면 활동의 그 묶음', (tester) async {
+    await pumpTabs(tester);
+    final chip = find.byKey(const Key('hub-tally-waiting'));
+    expect(find.descendant(of: chip, matching: find.text('확인 1')), findsOneWidget);
+    expect(tester.getRect(chip).height, greaterThanOrEqualTo(Look.tap));
+    await tester.tap(chip);
+    await flush(tester);
+    expect(find.byKey(const Key('activity-waiting')), findsOneWidget);
+  });
+
+  testWidgets('한 기기면 그 이름이 맨 위에 서고 머리를 또 두지 않는다. 여럿이면 모든 기기', (tester) async {
     final f = HubFixture();
     f.machines.add({'label': '검증 맥', 'route': '~remote', 'online': true, 'panes': []});
     await pumpTabs(tester, fixture: f);
-    final bar = tester.getRect(find.byKey(const Key('hub-bar')));
-    await tester.tap(find.byKey(const Key('hub-filter')));
+    final title = find.byKey(const Key('hub-filter'));
+    expect(find.descendant(of: title, matching: find.text('모든 기기')), findsOneWidget);
+    expect(find.text('검증 맥'), findsOneWidget, reason: '기기 머리');
+
+    await tester.tap(title);
     await flush(tester);
-    final menu = tester.getRect(find.byKey(const Key('hub-filter-menu')));
-    expect(menu.bottom, lessThanOrEqualTo(bar.top - Look.dockGap));
-    expect(menu.right, lessThanOrEqualTo(390 - Look.pagePad));
     expect(find.text('목록 순서'), findsOneWidget);
-    await tester.tap(find.widgetWithText(CheckedPopupMenuItem<VoidCallback>, '검증 맥'));
+    await tester.tap(find.widgetWithText(PopupMenuItem<VoidCallback>, '검증 맥'));
     await flush(tester);
-    expect(find.byKey(const Key('hub-filter-menu')), findsNothing);
-    expect(find.byKey(const Key('hub-filter-dot')), findsOneWidget);
     expect(find.byTooltip('보기 · 검증 맥'), findsOneWidget);
+    expect(find.descendant(of: title, matching: find.text('검증 맥')), findsOneWidget);
+    expect(find.text('검증 맥'), findsOneWidget, reason: '이름은 한 번만');
+    expect(find.byTooltip('새 방'), findsOneWidget);
+  });
+
+  testWidgets('아이패드에선 설정 페이지가 오른쪽 판에 열리고 그 줄이 고른 색으로 선다', (tester) async {
+    await pumpTabs(tester, size: const Size(1194, 834));
+    expect(tester.getRect(find.byKey(const Key('hub-bar'))).right, lessThanOrEqualTo(Look.padListW));
+    await tester.tap(find.byKey(const Key('hub-settings')));
+    await flush(tester);
+    await tester.tap(find.byKey(const Key('settings-general')));
+    await flush(tester);
+    expect(tester.getRect(find.byKey(const Key('app-release'))).left, greaterThan(Look.padListW));
+    expect(find.byKey(const Key('settings-look')), findsOneWidget, reason: '목록은 옆에 그대로');
+    expect(tester.widget<SettingsRow>(find.descendant(of: find.byKey(const Key('group-app')), matching: find.byKey(const Key('settings-general')))).selected, isTrue);
+    await tester.tap(find.byKey(const Key('hub-rooms')));
+    await flush(tester);
+    expect(find.byKey(const Key('app-release')), findsOneWidget, reason: '탭을 옮겨도 오른쪽은 남는다');
   });
 
   testWidgets('목록 끝까지 올리면 마지막 줄이 아래 줄 위에 선다', (tester) async {
@@ -168,15 +187,14 @@ void main() {
     expect(last.bottom, lessThanOrEqualTo(tester.getRect(find.byKey(const Key('hub-bar'))).top));
   });
 
-  testWidgets('가로 화면에서도 줄은 화면 안에 서고 거르기 판은 줄을 덮지 않는다', (tester) async {
+  testWidgets('가로 화면에서도 막대는 화면 안에 서고 보기 메뉴가 화면을 넘지 않는다', (tester) async {
     await pumpTabs(tester, size: const Size(844, 390));
     final bar = tester.getRect(find.byKey(const Key('hub-bar')));
     expect(bar.bottom, lessThanOrEqualTo(390));
+    expect(bar.width, lessThanOrEqualTo(Look.tabBarMax));
     await tester.tap(find.byKey(const Key('hub-filter')));
     await flush(tester);
-    final menu = tester.getRect(find.byKey(const Key('hub-filter-menu')));
-    expect(menu.top, greaterThanOrEqualTo(0));
-    expect(menu.bottom, lessThanOrEqualTo(bar.top - Look.dockGap));
+    expect(tester.getRect(find.text('PC 기능')).bottom, lessThanOrEqualTo(390));
   });
 
   testWidgets('칸을 끌거나 고르는 동안은 동작 판이 줄 자리를 쓰고, 끝나면 줄이 돌아온다', (tester) async {
@@ -200,15 +218,14 @@ void main() {
     expect(f.commands, isEmpty);
   });
 
-  testWidgets('목록과 배치도는 함께 서지 않고 아래 줄 단추로 오간다', (tester) async {
+  testWidgets('목록과 배치도는 함께 서지 않고 이름 메뉴에서 고른다', (tester) async {
     await pumpTabs(tester);
-    expect(find.byKey(const Key('hub-shape')), findsOneWidget);
-    expect(find.byTooltip('배치도로 보기'), findsOneWidget);
     final listRows = find.byKey(ValueKey('tile-${HubFixture().pane(1).machine}-${HubFixture().pane(1).id}'));
     expect(listRows, findsOneWidget, reason: '처음은 목록');
-    await tester.tap(find.byKey(const Key('hub-shape')));
+    await tester.tap(find.byKey(const Key('hub-filter')));
     await flush(tester);
-    expect(find.byTooltip('목록으로 보기'), findsOneWidget);
+    await tester.tap(find.text('배치도'));
+    await flush(tester);
     expect(listRows, findsNothing, reason: '배치도일 땐 목록 줄이 없다');
   });
 }

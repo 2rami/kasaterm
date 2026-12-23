@@ -56,8 +56,28 @@ class SettingsFixture {
         return _json({'ok': true});
       }
     }
+    if (path == '/relay/account-sync') {
+      return _json({
+        'revision': 1,
+        'settings': {'character_theme': 'kasa'},
+      });
+    }
+    if (path.endsWith('settings/characters')) {
+      return _json({
+        'themes': [
+          {'id': 'kasa', 'label': 'KASA', 'count': 6},
+        ],
+      });
+    }
     if (path.endsWith('settings/values')) {
       return _json({
+        'claude': {
+          'account': 'a',
+          'accounts': [
+            {'id': 'a', 'name': '하나'},
+            {'id': 'b', 'name': '둘'},
+          ],
+        },
         'appearance': {
           'accent': accent,
           'accents': [
@@ -85,6 +105,7 @@ class SettingsFixture {
       server: server,
       onChangeAddress: () async {},
       installId: () async => 'fixture-install',
+      devices: 3,
       accountApi: api,
     ),
   );
