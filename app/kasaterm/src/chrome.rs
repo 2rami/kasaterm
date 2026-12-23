@@ -2204,7 +2204,7 @@ impl App {
         self.chrome_dirty = true;
     }
 
-    /// 방 탭 카드 안 **펼치기 버튼**의 사각 — 상태 점 왼쪽의 삼각형 자리.
+    /// 방 탭 카드 안 **펼치기 버튼**의 사각.
     /// `tab` 은 그 방 카드의 사각.
     ///
     /// 렌더와 클릭 판정이 이 하나를 같이 본다. 예전엔 클릭 쪽이 "아랫줄 오른쪽
@@ -2225,11 +2225,7 @@ impl App {
         if n == 0 {
             return None;
         }
-        // 삼각형 하나짜리 18px 칩은 눌러 보기에 너무 작았다(사용자). pane 개수를
-        // 같이 담아 pill 로 키우면 타깃이 두 배 넘게 커지고, 방을 펴지 않고도
-        // 몇 개짜리 방인지 읽힌다 — 커진 자리에 정보가 같이 들어온 셈이다.
-        let w = if n >= 10 { 44.0 } else { 37.0 };
-        Some((tab.0 + tab.2 - 8.0 - w, tab.1 + 26.0, w, 20.0))
+        Some(crate::session::room_head(tab, n).badge)
     }
 
     pub(crate) fn window_strip_click(&mut self, cx: f32, cy: f32) -> bool {

@@ -220,7 +220,7 @@ impl App {
         let btn = self.window_expand_rect(idx, tab);
         let (x, y) = match (spot, btn) {
             (1, _) => (tab.0 + 40.0, tab.1 + 14.0),
-            // 배지 **왼쪽** 여백 — 아랫줄에서 드래그를 시작할 수 있는 자리다.
+            // 배지 **왼쪽** 여백 — 드래그를 시작할 수 있는 자리다.
             // 오른쪽은 배지가 카드 끝에 붙어 있어 카드 밖으로 나간다(실측 handled=false).
             (2, Some(r)) => (r.0 - 10.0, r.1 + r.3 / 2.0),
             (_, Some(r)) => (r.0 + r.2 / 2.0, r.1 + r.3 / 2.0),
@@ -892,7 +892,8 @@ impl App {
             eprintln!("[autoroomrename] 탭 rect 없음 — 사이드바 창 탭이 안 그려졌다");
             return;
         };
-        let (cx, cy) = (r.0 + r.2 * 0.5, r.1 + r.3 * 0.5);
+        // 카드 가운데는 펼친 방에서 칸이다 — 이름은 머리를 눌러야 고친다.
+        let (cx, cy) = (r.0 + r.2 * 0.4, r.1 + crate::SIDEBAR_TAB_H * 0.5);
         let before = self.window_labels.first().map(|(n, _)| n.clone()).unwrap_or_default();
         // 첫 클릭은 전환·장전만. 두 번째가 편집을 연다(Finder 의 느린 재클릭).
         self.window_strip_click(cx, cy);

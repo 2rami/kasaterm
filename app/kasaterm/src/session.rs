@@ -23,6 +23,7 @@ mod rooms;
 mod save;
 mod screen_pump;
 mod sidebar;
+pub(crate) use sidebar::{room_head, room_place, ROOM_DOT};
 mod titles;
 mod verify;
 pub(crate) mod view_rooms;

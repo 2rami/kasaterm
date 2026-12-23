@@ -45,15 +45,12 @@ pub(crate) fn confirmation_text(dialog: &ConfirmClose) -> (String, String) {
 
 pub(crate) type ConfirmationHits = Vec<(ConfirmBtn, (f32, f32, f32, f32))>;
 
-/// 접힌 방 카드의 높이 — 펼친 방도 머리는 이만큼이라 말풍선은 여기 밑에 붙는다.
-const ROOM_HEAD: f32 = 54.0;
-
 impl App {
     /// 닫기 확인 말풍선이 붙을 자리 — 칸에서 시작한 닫기는 그 칸, 방이면 사이드바 방 머리, 탭·칸이면 그 칸
     /// (없으면 사이드바의 그 칸 줄, 방이 접혔으면 방 머리). 앱 종료처럼 가리킬 것이 없거나 아무것도 안 보이면 가운데 카드다.
     pub(crate) fn close_anchor(&self, dialog: &ConfirmClose) -> Option<(f32, f32, f32, f32)> {
         let room = |i: usize| {
-            self.window_tab_rects.iter().find(|(w, _)| *w == i).map(|&(_, (x, y, w, h))| (x, y, w, h.min(ROOM_HEAD)))
+            self.window_tab_rects.iter().find(|(w, _)| *w == i).map(|&(_, (x, y, w, h))| (x, y, w, h.min(crate::SIDEBAR_TAB_H)))
         };
         if let Some(at) = dialog.origin.as_ref().and_then(|(pane, idx)| self.pane_anchor(pane, Some(*idx))) {
             return Some(at);

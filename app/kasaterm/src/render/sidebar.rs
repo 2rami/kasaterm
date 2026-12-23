@@ -159,9 +159,10 @@ pub(super) fn paint_rooms(g: &mut gpu::GpuRenderer, s: &Strip, r: &Rooms<'_>) {
             .cloned()
             .unwrap_or_else(|| (format!("win {}", i + 1), String::new()));
         let collapsed = sb_expand_t.get(*i).copied().unwrap_or(1.0) < 0.5;
-        let subtitle = if collapsed {
-            sb_summary.get(*i).filter(|text| !text.is_empty()).map_or(cwd.as_str(), String::as_str)
-        } else { cwd.as_str() };
+        let cells = sb_dots.get(*i).map_or(0, |v| v.len());
+        let head = crate::session::room_head((*tx, *ty, *tw, *th), cells);
+        let summary = sb_summary.get(*i).map_or("", String::as_str);
+        let place = crate::session::room_place(&name, &cwd);
         // 이름 왼쪽은 **상태 점 한 칸**이다. 예전엔 여기 터미널 글리프가
         // 있었는데 `tab_icon_glyph` 은 이름이 `.md` 로 끝날 때만 갈리고
         // 방 이름은 폴더명이라 그럴 일이 없어서, 모든 방이 같은 글리프를
@@ -174,14 +175,8 @@ pub(super) fn paint_rooms(g: &mut gpu::GpuRenderer, s: &Strip, r: &Rooms<'_>) {
         // 카드가 아니라 **스트립** 폭으로 판정한다(카드는 좌우 inset 만큼
         // 좁다) — 문턱은 칼럼 폭 기준으로 잡혀 있다.
         let sb_dens = Density::sidebar(tab_strip_w);
-        // 가장 좁을 때는 그 여백을 이름에 넘긴다. 점이 뜨는 것은 예외
-        // 상황인데 그 자리를 늘 비워 두느라 「Desktop」이 「Desk…」가
-        // 됐다 — 정렬이 흔들리는 것보다 이름을 못 읽는 쪽이 크다.
-        let gutter = if sb_dens.is_icon() { 6.0 } else { 12.0 };
-        let dot_gap = if sb_dens.is_icon() { 3.0 } else { 5.0 };
-        let dot_x = *tx + gutter;
-        let dot_y = *ty + 13.0;
-        let dsz = 9.0_f32;
+        let (dot_x, dot_y) = head.dot;
+        let dsz = crate::session::ROOM_DOT;
         // 상태 동그라미 **하나**. 예전엔 칩의 두 모서리에 점이 따로
         // 있었다 — 작업 중은 오른쪽 위, 방금 끝남은 오른쪽 아래. 상태가
         // 바뀔 때마다 점이 두 모서리를 오갔고, 그 움직임이 정작 무엇이
@@ -214,87 +209,35 @@ pub(super) fn paint_rooms(g: &mut gpu::GpuRenderer, s: &Strip, r: &Rooms<'_>) {
                 blink_dot(g, dot_x, dot_y, dsz, c, period);
             }
         }
-        // 두 줄짜리 라벨 — 상태 점 칸 오른쪽.
-        let text_x = dot_x + dsz + dot_gap;
+        let text_x = head.text_x;
         let name_fg: [u8; 4] = if is_active {
             theme::text()
         } else {
             theme::text_dim()
         };
-        // 경로는 방을 가르는 유일한 단서일 때가 많다(이름이 죄다
-        // 폴더명이라 같아진다). `text_mute` 는 "있지만 안 읽어도 되는
-        // 것"의 톤이라 여기선 너무 물러나 있었다 — 한 단 올린다.
-        let cwd_fg: [u8; 4] = theme::text_dim();
         // × 는 **hover 에만** 낸다. 활성 방에도 상시로 내던 때는 아래
         // `⌘N` 배지와 같은 칸을 다퉈, 하필 **지금 있는 방일수록 번호가
         // 안 보였다**(2026-08-27 지적). 번호는 곧 단축키(Cmd+숫자)라 활성
         // 방에서 가장 알고 싶은 값이고, 닫기는 마우스를 얹으면 그 자리에
         // 나타나므로 잃는 것이 없다 — 누르러 가는 동안 사라지는 반대
         // 경우(되돌리기 버튼)와 달리, 이건 다가갈수록 나타난다.
-        let show_close = multi && is_hover;
-        // Budgets are measured against the tab's own right edge, not
-        // the sidebar width: the label starts at `text_x` (inset +
-        // ordinal gutter + chip), so a sidebar-width budget overshoots
-        // by the inset at both ends and ran the name under the ×.
-        // The name shares its row with the × and reserves that slot
-        // (close box is 14 wide, 3 from the edge, +6 breathing room);
-        // the cwd line sits below the × and gets the width back.
-        let tab_right = *tx + *tw;
-        // 창 번호는 곧 단축키다(Cmd+숫자, input.rs `win_digit`) — 맨
-        // 숫자를 왼쪽 여백에 두면 "몇 번째"까지만 말하지만, 이름 옆의
-        // `⌘1` 은 "이 키로 온다"까지 말한다. 9 까지만 매핑돼 있고, ×
-        // 가 뜨는 동안은 같은 자리라 물러난다.
-        // 아주 좁을 때는 번호를 접는다. 남는 폭이 40px 남짓인데 배지가
-        // 그 절반을 가져가면 방 이름이 한 글자도 안 남아, 「어느 방인가」를
-        // 못 읽는다 — 단축키는 못 봐도 눌러지지만 이름은 안 보이면 끝이다.
-        let kbd = sb_room_numbers.get(*i).copied().flatten()
-            .filter(|n| !show_close && *n < 9 && sb_dens.at_least_compact())
-            .map(|n| format!("\u{2318}{}", n + 1));
-        let kfs = 11.0_f32;
-        let kbd_w = kbd
-            .as_deref()
-            .map_or(0.0, |k| g.measure_chrome_text(k, kfs, false));
-        let right_slot = kbd_w;
-        // 배지를 접었으면 그 자리도 함께 돌려준다 — 안 돌려주면 접어서
-        // 번 폭이 오른쪽 여백에 그대로 남아, 정작 이름은 그대로 잘린다.
-        let right_pad = if show_close {
-            23.0
-        } else if right_slot > 0.0 {
-            8.0 + right_slot + 6.0
-        } else {
-            6.0
-        };
-        let mut name_budget = (tab_right - right_pad - text_x).max(0.0);
-        if sb_dens.is_wide() && !collapsed {
-            if let Some(summary) = sb_summary.get(*i).filter(|s| !s.is_empty()) {
-                let summary_w = g.measure_chrome_text(summary, 10.5, false);
-                if name_budget - summary_w - 12.0 >= 100.0 {
-                    name_budget -= summary_w + 12.0;
-                    g.draw_text(tab_right - right_pad - summary_w, *ty + 13.0, summary,
-                        gpu::DrawOpts { font_size: 10.5, color: theme::text_dim(), bold: false, italic: false });
-                }
+        let show_close = multi && is_hover && head.close.is_some();
+        // 창 번호는 곧 단축키다(Cmd+숫자, input.rs `win_digit`) — `⌘1` 은 "이 키로 온다"까지 말한다. 9 까지만 매핑돼 있고,
+        // × 가 뜨는 동안은 같은 자리라 물러난다. 좁으면 접는다 — 단축키는 못 봐도 눌러지지만 이름은 안 보이면 끝이다.
+        let number = head.number_right.zip(sb_room_numbers.get(*i).copied().flatten().filter(|n| !show_close && *n < 9));
+        let mut text_right = if cells == 0 { head.badge.0 + head.badge.2 } else { head.text_right };
+        // 접은 방은 칸이 안 보이니 폴더 대신 몇 칸이 일하는지를, 넓은 사이드바는 둘 다 적는다.
+        let hint = if collapsed && !summary.is_empty() { summary } else { place };
+        if sb_dens.is_wide() && !collapsed && !summary.is_empty() {
+            let w = g.measure_chrome_text(summary, 10.5, false);
+            if text_right - text_x - w - 12.0 >= 100.0 {
+                g.draw_text(text_right - w - 4.0, *ty + 13.0, summary,
+                    gpu::DrawOpts { font_size: 10.5, color: theme::text_dim(), bold: false, italic: false });
+                text_right -= w + 12.0;
             }
         }
-        // 아랫줄 오른쪽은 이제 펼치기 배지 몫이다. 여기 있던 pane 별
-        // 상태 점은 뺐다 — 방 목록은 "어느 방으로 갈까"를 고르는 자리고,
-        // pane 하나하나의 상태는 방을 펴면 그 줄이 이미 말한다. 둘 다
-        // 두면 같은 정보가 두 층에 겹쳐 목록이 시끄러워진다(사용자:
-        // "학생 목록 말고 윈도우 목록에선 없애").
-        let badge_w = sb_expand
-            .get(*i)
-            .copied()
-            .flatten()
-            .map_or(0.0, |r| r.2 + 14.0);
-        let cwd_budget = (tab_right - 8.0 - badge_w - text_x).max(0.0);
-        // 경로 줄이 서는가 — 아래 cwd 분기와 같은 조건이어야 한다.
-        // 내부 방(설정·보드)은 경로가 없어 이름을 윗줄에 두면 카드 아래
-        // 절반이 빈 상자로 남았다. 줄이 없으면 이름을 카드 가운데로.
-        let cwd_shown = !subtitle.is_empty() && sb_dens.at_least_compact();
-        let name_y = if cwd_shown {
-            *ty + 11.0
-        } else {
-            *ty + ((SIDEBAR_TAB_H - 17.0) / 2.0).round()
-        };
+        let name_budget = (text_right - text_x).max(0.0);
+        let name_y = *ty + 11.0;
         let name_size = crate::pane_options::sidebar_title(13.5);
         // 크기가 달라도 이름 줄의 가운데는 그대로 둔다.
         let name_y = name_y + (13.5 - name_size) / 2.0;
@@ -302,49 +245,13 @@ pub(super) fn paint_rooms(g: &mut gpu::GpuRenderer, s: &Strip, r: &Rooms<'_>) {
             field.paint(g, (text_x - 4.0, name_y - 4.0, name_budget + 4.0, 23.5), name_size, is_active,
                 Some((tab_strip_x, sb_view.0, tab_strip_w, sb_view.1)));
         } else {
-            // Clip before drawing — `draw_text` also borrows `g`.
-            let name_txt = clip_px(g, &name, name_size, is_active, name_budget);
-            g.draw_text(
-                text_x,
-                name_y,
-                &name_txt,
-                gpu::DrawOpts {
-                    font_size: name_size,
-                    color: name_fg,
-                    bold: is_active,
-                    italic: false,
-                },
-            );
+            crate::sidebar_navigation::room_name_line(g, (text_x, name_y, name_budget), &name, hint, name_size, name_fg, is_active);
         }
-        if let Some(k) = kbd {
-            g.draw_text(
-                tab_right - 8.0 - kbd_w,
-                name_y + 1.0,
-                &k,
-                gpu::DrawOpts {
-                    font_size: kfs,
-                    color: theme::text_mute(),
-                    bold: false,
-                    italic: false,
-                },
-            );
-        }
-        // 경로는 방을 가르는 좋은 단서지만, 「…」 몇 글자로 잘리면
-        // 가르지도 못하면서 이름과 자리만 다툰다. 그 폭에서는 아예 접고
-        // 이름을 카드 가운데로 놓는다.
-        if cwd_shown {
-            let cwd_txt = clip_px(g, subtitle, 11.0, false, cwd_budget);
-            g.draw_text(
-                text_x,
-                *ty + 30.0,
-                &cwd_txt,
-                gpu::DrawOpts {
-                    font_size: 11.0,
-                    color: cwd_fg,
-                    bold: false,
-                    italic: false,
-                },
-            );
+        if let Some((right, n)) = number {
+            let k = format!("\u{2318}{}", n + 1);
+            let w = g.measure_chrome_text(&k, 11.0, false);
+            g.draw_text(right - w, *ty + 12.0, &k,
+                gpu::DrawOpts { font_size: 11.0, color: theme::text_mute(), bold: false, italic: false });
         }
         // 펼치기 배지 — 삼각형 + pane 개수. 방 전환의 유일한 예외라
         // 평소에도 테두리를 둘러 "여긴 버튼"이라고 말해 둔다. 사각은
@@ -380,23 +287,22 @@ pub(super) fn paint_rooms(g: &mut gpu::GpuRenderer, s: &Strip, r: &Rooms<'_>) {
                 } else {
                     "chevron-right"
                 },
-                er.0 + 5.0,
+                er.0 + if head.counted { 5.0 } else { 4.0 },
                 er.1 + 3.0,
                 14.0,
                 fg,
             );
-            let n = sb_dots.get(*i).map_or(0, |v| v.len()).to_string();
-            g.draw_text(
+            if head.counted { g.draw_text(
                 er.0 + 21.0,
                 er.1 + 5.0,
-                &n,
+                &cells.to_string(),
                 gpu::DrawOpts {
                     font_size: 11.0,
                     color: fg,
                     bold: false,
                     italic: false,
                 },
-            );
+            ); }
         }
         // × close — only on the active or hovered tab (where the
         // cursor is), so the strip stays clean otherwise. Hit

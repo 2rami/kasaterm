@@ -726,9 +726,9 @@ const ACTIVE_ACCENT_STROKE: f32 = 2.0;
 const SIDEBAR_W: f32 = 240.0;
 
 /// Sidebar layout (logical px), Warp-style. Non-selected tabs are flat
-/// (icon + two text lines, no box); the selected tab gets a subtle rounded
+/// (one line, no box); the selected tab gets a subtle rounded
 /// highlight inset from the strip edges. Tabs sit close together.
-const SIDEBAR_TAB_H: f32 = 54.0;
+const SIDEBAR_TAB_H: f32 = 36.0;
 const SIDEBAR_TAB_GAP: f32 = 3.0;
 /// 방을 펼쳤을 때 그 안 pane 한 줄의 높이와, 목록 위아래 숨통.
 const SIDEBAR_ROW_H: f32 = 22.0;

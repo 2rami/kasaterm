@@ -16,6 +16,53 @@ pub(crate) struct CardMetrics {
     pub(crate) moving: bool,
 }
 
+/// 방 머리 한 줄의 자리 — 이 기기 방과 다른 기기 방, 그리기와 클릭이 함께 본다. 왼쪽부터 부르는 점, 이름과 흐린 폴더, 펼치기, 단축키
+/// 번호(마우스를 올리면 그 자리에 닫기)다. 좁아지면 번호와 칸 수부터 접어 이름에 폭을 준다.
+pub(crate) struct RoomHead {
+    pub dot: (f32, f32),
+    pub text_x: f32,
+    /// 이름이 갈 수 있는 오른쪽 끝.
+    pub text_right: f32,
+    pub badge: (f32, f32, f32, f32),
+    /// 펼치기 옆에 칸 수까지 서나.
+    pub counted: bool,
+    pub close: Option<(f32, f32, f32, f32)>,
+    /// 단축키 번호의 오른쪽 끝.
+    pub number_right: Option<f32>,
+}
+
+/// 부르는 점의 지름.
+pub(crate) const ROOM_DOT: f32 = 9.0;
+
+pub(crate) fn room_head((x, y, w, _): (f32, f32, f32, f32), cells: usize) -> RoomHead {
+    let (narrow, tight) = (w < 110.0, w < 190.0);
+    let dot = (x + if narrow { 6.0 } else { 12.0 }, y + 13.5);
+    let slot = if narrow { 4.0 } else if tight { 19.0 } else { 30.0 };
+    let badge_w = if tight { 22.0 } else if cells >= 10 { 44.0 } else { 37.0 };
+    let badge = (x + w - slot - badge_w, y + 8.0, badge_w, 20.0);
+    RoomHead {
+        dot,
+        text_x: dot.0 + ROOM_DOT + if narrow { 3.0 } else { 5.0 },
+        text_right: badge.0 - 4.0,
+        badge,
+        counted: !tight,
+        close: (!narrow).then_some((x + w - 17.0, y + 11.0, 14.0, 14.0)),
+        number_right: (!tight).then_some(x + w - 8.0),
+    }
+}
+
+/// 방 이름 뒤에 흐리게 붙일 폴더 한 낱말. 이름이 말하지 않은 것만 — 이름이 그 폴더면 한 단계 위를, 홈이거나 더 알려 줄 것이 없으면
+/// 아무것도 적지 않는다. 경로 줄을 따로 두던 때는 거의 모든 방이 `~` 이거나 이름을 되풀이했다.
+pub(crate) fn room_place<'a>(name: &str, path: &'a str) -> &'a str {
+    let mut parts = path.rsplit(['/', '\\']).map(str::trim).filter(|p| !p.is_empty() && !matches!(*p, "~" | "."));
+    match parts.next() {
+        // 앞이 잘린 경로(`…mo/sionic`)의 첫 토막은 폴더 이름이 아니다.
+        Some(tail) if tail == name.trim() => parts.next().filter(|p| !p.starts_with('…')).unwrap_or(""),
+        Some(tail) if !tail.starts_with('…') => tail,
+        _ => "",
+    }
+}
+
 /// 한 장을 그리는 사이 방 카드 치수·기기 절을 한 번만 잰다. 그 사이 본기기 카드 높이·스크롤 한계·절 위치·
 /// 배치가 저마다 모든 방의 카드(배치도 leaf·숨긴 칸·원격 보기 여부)와 모든 기기의 방 묶음을 처음부터 다시 재서,
 /// 한 장에 카드 치수를 여섯 번·기기 절을 네 번 쟀다(2026-11-18 사용자 앱 표본에서 사이드바가 일하는 장의 1할).
@@ -72,8 +119,8 @@ mod summary_tests {
 
     #[test]
     fn empty_or_quiet_cells_do_not_claim_work_or_completion() {
-        assert_eq!(summarize_cells(vec![], |_| unreachable!()), "작업 0 · 확인 0");
-        assert_eq!(summarize_cells(vec![vec!["shell".into()]], |_| (false, false)), "작업 0 · 확인 0");
+        assert_eq!(summarize_cells(vec![], |_| unreachable!()), "");
+        assert_eq!(summarize_cells(vec![vec!["shell".into()]], |_| (false, false)), "");
     }
 }
 
@@ -426,14 +473,8 @@ impl App {
                 continue;
             }
             tabs.push((i, (tab_x, y, tab_w, h)));
-            if n > 1
-                && (self.windows.len() > 1)
-            {
-                let cs = 14.0;
-                // Centered on the *name* row (drawn at y+11, 13.5px) rather than
-                // pinned to the card top — the two-line tab put the × above the
-                // title it belongs to, reading as detached from both lines.
-                closes.push((i, (tab_x + tab_w - cs - 3.0, y + 11.0, cs, cs)));
+            if let Some(close) = room_head((tab_x, y, tab_w, h), 0).close.filter(|_| n > 1 && self.windows.len() > 1) {
+                closes.push((i, close));
             }
             if list_h > 0.0 {
                 // 카드에 걸친 줄은 다 낸다 — 접고 펴는 동안 카드 경계가 줄을 덮고 드러낸다.
@@ -545,11 +586,44 @@ pub(crate) fn max_scroll_for(heights: &[f32], avail_h: f32, gap: f32) -> f32 {
 }
 
 #[cfg(test)]
+mod room_head_tests {
+    use super::*;
+
+    #[test]
+    fn the_place_says_only_what_the_name_does_not() {
+        for (name, path, want) in [
+            ("kasa", "~", ""), ("설정", "", ""), ("방 3", "~/", ""),
+            ("kasaterm", "~/Desktop/momewomo/kasaterm", "momewomo"),
+            ("Desktop", "~/Desktop", ""),
+            ("배포 고치기", "~/Desktop/momewomo/kasaterm", "kasaterm"),
+            ("gajae-launcher", ". · …omo/sionic/gajae-launcher", "sionic"),
+            ("mission-control", "…mo/mission-control", ""),
+            ("web", "C:\\Users\\kasa\\web", "kasa"),
+        ] {
+            assert_eq!(room_place(name, path), want, "{name} · {path}");
+        }
+    }
+
+    #[test]
+    fn nothing_in_the_header_overlaps_at_any_width() {
+        for w in [88.0, 112.0, 150.0, 188.0, 192.0, 228.0, 500.0] {
+            for cells in [1, 12] {
+                let h = room_head((10.0, 0.0, w, 200.0), cells);
+                assert!(h.text_x + 40.0 <= h.text_right, "{w}: 이름 자리가 없다");
+                assert!(h.badge.1 + h.badge.3 <= SIDEBAR_TAB_H);
+                let end = h.badge.0 + h.badge.2;
+                assert!(h.close.is_none_or(|c| end <= c.0 && c.0 + c.2 <= 10.0 + w), "{w}: 펼치기와 닫기가 겹쳤다");
+                assert!(h.number_right.is_none_or(|r| end <= r - 18.0), "{w}: 번호 자리가 없다");
+            }
+        }
+    }
+}
+
+#[cfg(test)]
 mod sidebar_scroll_tests {
     use super::max_scroll_for;
 
-    // 실측 치수: 접힌 카드 54, 카드 사이 3, pane 2개를 편 카드는 124
-    // (54 + (36+13*2).clamp(46,150) + 8).
+    // 방 머리가 두 줄(54)이던 때의 치수다 — 넘침을 재현하는 숫자라 그대로 둔다.
     const FOLDED: f32 = 54.0;
     const OPEN2: f32 = 124.0;
     const GAP: f32 = 3.0;
