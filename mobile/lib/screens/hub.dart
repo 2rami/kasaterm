@@ -181,7 +181,7 @@ class _HubScreenState extends State<HubScreen> with HubInteractions implements P
       overlay,
       title: '새 버전이 있어요',
       body: '설치하는 동안 앱이 닫혀요',
-      action: '설치',
+      action: '업데이트',
       badge: ReleaseBadge.fresh,
       duration: HubScreen.releaseOffer,
     );

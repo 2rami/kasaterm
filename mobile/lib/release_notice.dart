@@ -78,7 +78,8 @@ class ReleaseIcon extends StatelessWidget {
   }
 }
 
-/// 새 버전의 주 단추 — 강조색을 또렷하게 끌어올린 알약에 흰 글자. 다크의 강조색은 옅은 하늘색이라 그대로 채우면 흐리멍덩했다.
+/// 새 버전의 주 단추 — 강조색 하나로 납작하게 채운 알약에 흰 글자. 누르면 바로 iOS 설치 창이 뜨므로 시스템 단추와 같은 재질이어야 한다 —
+/// 그라데이션·테두리·빛을 얹었을 때는 앱 안에서도, 뒤이어 뜨는 창과도 혼자 달라 보였다.
 /// 보이는 알약은 낮고 누르는 자리는 44 이상이다.
 class ReleaseButton extends StatelessWidget {
   const ReleaseButton({super.key, required this.label, required this.onPressed});
@@ -99,32 +100,17 @@ class ReleaseButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final base = vivid(theme.colorScheme.primary);
-    final hsl = HSLColor.fromColor(base);
-    Color at(double by) => hsl.withLightness((hsl.lightness + by).clamp(0.0, 1.0)).toColor();
     return FilledButton(
       style: ButtonStyle(
-        backgroundColor: const WidgetStatePropertyAll(Colors.transparent),
+        backgroundColor: WidgetStatePropertyAll(vivid(theme.colorScheme.primary)),
         foregroundColor: const WidgetStatePropertyAll(Colors.white),
-        overlayColor: WidgetStatePropertyAll(Colors.white.withValues(alpha: 0.14)),
+        overlayColor: WidgetStatePropertyAll(Colors.black.withValues(alpha: 0.16)),
         elevation: const WidgetStatePropertyAll(0),
         shape: const WidgetStatePropertyAll(StadiumBorder()),
-        minimumSize: const WidgetStatePropertyAll(Size(0, 34)),
-        padding: const WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 18)),
+        minimumSize: const WidgetStatePropertyAll(Size(0, 32)),
+        padding: const WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 15)),
         tapTargetSize: MaterialTapTargetSize.padded,
-        textStyle: WidgetStatePropertyAll(theme.textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w700)),
-        backgroundBuilder: (context, states, child) => DecoratedBox(
-          decoration: ShapeDecoration(
-            shape: StadiumBorder(side: BorderSide(color: Colors.white.withValues(alpha: 0.24))),
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: states.contains(WidgetState.pressed) ? [at(-0.05), at(-0.09)] : [at(0.06), at(-0.05)],
-            ),
-            shadows: [BoxShadow(color: base.withValues(alpha: 0.42), blurRadius: 10, offset: const Offset(0, 3))],
-          ),
-          child: child,
-        ),
+        textStyle: WidgetStatePropertyAll(theme.textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w600)),
       ),
       onPressed: onPressed,
       child: Text(label),
