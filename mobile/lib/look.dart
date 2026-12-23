@@ -122,18 +122,23 @@ abstract final class Look {
   static const pickCell = 80.0;
   static const faceOverlap = 10.0;
 
-  static const roomHeadH = 44.0;
   static const mapMaxPhone = 140.0;
   static const mapMaxPad = 200.0;
 
   /// 탭 막대를 화면 아래에서 띄우는 틈.
   static const dockGap = 8.0;
 
-  /// 방 화면의 기기 탭 — 탭 높이·가장 좁은 폭, 줄 모서리와 안 여백.
-  static const deviceTabH = 56.0;
-  static const deviceTabMin = 70.0;
-  static const deviceTabsRadius = 18.0;
-  static const deviceTabsPad = 4.0;
+  /// 기기 줄 — 기기 하나의 폭·동그라미·줄 높이. 몇 대든 같다.
+  static const deviceStep = 72.0;
+  static const deviceFace = 48.0;
+  static const deviceRowH = 78.0;
+
+  /// 방 한 줄 — 얼굴 모둠과 두 줄 글.
+  static const roomRowH = 68.0;
+  static const roomRowPad = 10.0;
+  static const roomRowRadius = 18.0;
+  static const roomFaces = 48.0;
+  static const callRowH = 56.0;
 
   /// 허브 탭 막대의 최대 폭 — 넓은 화면에서 탭이 양 끝으로 벌어지지 않게.
   static const tabBarMax = 440.0;

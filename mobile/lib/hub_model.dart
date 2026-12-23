@@ -231,8 +231,19 @@ class HubModel extends ChangeNotifier {
   Future<void> orderRooms(String device, List<String> keys) =>
       setView(view.copyWith(roomOrders: {...view.roomOrders, device: keys}));
 
-  Future<void> toggleRoomFold(HubSection section, HubRoom room) =>
-      setView(view.toggleRoomFolded(section.layoutKey, room.layoutKey));
+  /// 그 기기에서 펴 둔 방 — 하나를 펴면 앞서 편 방은 접힌다. 고른 적이 없거나 그 방이 사라졌으면 맨 앞 방이다.
+  String? openRoomOf(HubSection section) {
+    final rooms = orderedRooms(section);
+    final chosen = view.openRooms[section.layoutKey];
+    if (chosen == '') return null;
+    return rooms.any((r) => r.layoutKey == chosen) ? chosen : rooms.firstOrNull?.layoutKey;
+  }
+
+  Future<void> openRoom(HubSection section, HubRoom? room) async {
+    final next = room?.layoutKey ?? '';
+    if (view.openRooms[section.layoutKey] == next) return;
+    await setView(view.openRoom(section.layoutKey, next));
+  }
 
   Future<void> setView(HubView next) async {
     if (_disposed) return;

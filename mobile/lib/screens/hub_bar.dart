@@ -216,47 +216,28 @@ List<({String key, String label})> hubDevices(HubModel model) {
 
 /// 허브 맨 위의 이름 — 펴 둔 기기. 누르면 목록·배치도와 순서, 그 기기의 동작이 아래로 펴진다. 기기는 아래 기기 탭에서 고른다.
 class HubTitle extends StatelessWidget {
-  const HubTitle({super.key, required this.model, required this.onShape, required this.onOrder, this.onNewRoom, this.onTools});
+  const HubTitle({super.key, required this.model, required this.onOrder, this.onTools});
 
   final HubModel model;
 
-  /// 목록 ↔ 배치도.
-  final ValueChanged<HubShape> onShape;
   final VoidCallback onOrder;
 
   /// 닿는 기기에만 있다.
-  final VoidCallback? onNewRoom, onTools;
+  final VoidCallback? onTools;
 
   List<PopupMenuEntry<VoidCallback>> _entries() {
-    final view = model.view;
-    // 고르는 줄의 체크와 동작 줄의 그림이 한 줄에 선다.
-    PopupMenuEntry<VoidCallback> act(IconData? icon, String label, VoidCallback run, {bool? checked}) =>
-        PopupMenuItem<VoidCallback>(
-          value: run,
-          child: Semantics(
-            checked: checked,
-            child: Row(
-              children: [
-                SizedBox(
-                  width: 30,
-                  child: icon == null ? null : Align(alignment: Alignment.centerLeft, child: Icon(icon, size: 18)),
-                ),
-                Flexible(child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis)),
-              ],
-            ),
-          ),
-        );
-    PopupMenuEntry<VoidCallback> pick(String label, bool checked, VoidCallback run) =>
-        act(checked ? Glyphs.check : null, label, run, checked: checked);
-    PopupMenuEntry<VoidCallback> head(String label) => PopupMenuItem(enabled: false, height: 32, child: Text(label));
+    PopupMenuEntry<VoidCallback> act(IconData icon, String label, VoidCallback run) => PopupMenuItem<VoidCallback>(
+      value: run,
+      child: Row(
+        children: [
+          SizedBox(width: 30, child: Align(alignment: Alignment.centerLeft, child: Icon(icon, size: 18))),
+          Flexible(child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis)),
+        ],
+      ),
+    );
     return [
-      head('보기'),
-      pick('목록', view.shape == HubShape.list, () => onShape(HubShape.list)),
-      pick('배치도', view.shape == HubShape.map, () => onShape(HubShape.map)),
       if (model.sections.length > 1 || model.sections.any((s) => s.rooms.length > 1))
         act(Glyphs.swap_vert, '목록 순서', onOrder),
-      if (onNewRoom != null || onTools != null) const PopupMenuDivider(),
-      if (onNewRoom case final run?) act(Glyphs.add, '새 방', run),
       if (onTools case final run?) act(Glyphs.computer_outlined, 'PC 기능', run),
     ];
   }

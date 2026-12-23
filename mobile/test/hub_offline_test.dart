@@ -356,7 +356,6 @@ void main() {
       expect(find.text('맥북'), findsOneWidget);
       expect(find.textContaining('끊김 · ', findRichText: true), findsOneWidget);
       expect(find.text('교실'), findsOneWidget);
-      expect(find.text('~/project'), findsOneWidget);
       expect(find.byKey(const ValueKey('stale-')), findsOneWidget);
       expect(tester.widget<Opacity>(find.byKey(const ValueKey('stale-'))).opacity, lessThan(1));
       expect(find.byTooltip('새 방'), findsNothing);

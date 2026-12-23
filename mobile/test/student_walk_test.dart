@@ -157,9 +157,9 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 1200));
     // 지도 칸 글은 창 이름, 목록 줄 글은 세션 이름(없으면 하네스 이름)이다.
-    if (shape == HubShape.map) expect(find.text('걷는 칸'), findsOneWidget);
-    expect(find.byType(StudentWalk), findsOneWidget, reason: '쉬는 칸은 얼굴');
-    expect(find.descendant(of: find.byType(StudentWalk), matching: find.byType(RawImage)), findsOneWidget);
+    if (shape == HubShape.map) expect(find.text('걷는 칸'), findsNWidgets(2), reason: '방 줄과 칸');
+    expect(find.byType(StudentWalk), findsNWidgets(2), reason: '방 줄의 얼굴과 그 칸만 걷고 쉬는 칸은 얼굴이다');
+    expect(find.descendant(of: find.byType(StudentWalk), matching: find.byType(RawImage)), findsNWidgets(2));
     await expectLater(find.byType(HubScreen),
         matchesGoldenFile(shape == HubShape.map ? 'goldens/hub_walk.png' : 'goldens/hub_walk_list.png'));
   });

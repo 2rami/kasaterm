@@ -7,6 +7,9 @@ mixin HubInteractions on State<HubScreen> {
 
   final _chosen = <String>{};
   HubDragData? _dragData;
+
+  /// 칸을 끌고 머물러 저절로 펴진 방. 끌기가 끝나면 도로 접힌다.
+  (String, String)? _sprung;
   bool _manipulating = false;
   final _hubScroll = ScrollController();
   final _scrollViewport = GlobalKey();
@@ -113,7 +116,12 @@ mixin HubInteractions on State<HubScreen> {
   void _dragEnd() {
     _edgeScroll?.cancel();
     _dragPoint = null;
-    if (mounted) setState(() => _dragData = null);
+    if (mounted) {
+      setState(() {
+        _dragData = null;
+        _sprung = null;
+      });
+    }
   }
 
   Future<void> _showPaneMenu(Pane pane) async {

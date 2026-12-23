@@ -43,6 +43,7 @@ import 'hub_bar.dart';
 import 'hub_devices.dart';
 import 'hub_drag.dart';
 import 'hub_order.dart';
+import 'hub_rooms.dart';
 import '../glyphs.dart';
 import '../pane_signal.dart';
 import 'pad_split.dart';
@@ -213,6 +214,12 @@ class _HubScreenState extends State<HubScreen> with HubInteractions implements P
 
   @override
   void _open(Pane pane) {
+    // 돌아왔을 때, 아이패드면 옆에 열어 둔 동안, 그 칸의 방이 펴져 있다.
+    for (final s in _model.sections) {
+      for (final r in s.rooms) {
+        if (r.panes.any((p) => p.viewKey == pane.viewKey)) unawaited(_model.openRoom(s, r));
+      }
+    }
     final server = widget.server;
     Widget page(BuildContext _) => TerminalScreen(key: ValueKey(pane.viewKey), server: server, pane: pane);
     if (PadSplit.open(pane.viewKey, page, title: pane.displayName, subtitle: pane.session)) return;
@@ -307,9 +314,7 @@ class _HubScreenState extends State<HubScreen> with HubInteractions implements P
     _setActivity(false);
     await _model.show(s);
     final rooms = _model.orderedRooms(s);
-    if (index < rooms.length && _model.view.isRoomFolded(s.layoutKey, rooms[index].layoutKey)) {
-      await _model.toggleRoomFold(s, rooms[index]);
-    }
+    if (index < rooms.length) await _model.openRoom(s, rooms[index]);
     final spot = _roomKeys.putIfAbsent((s.layoutKey, index), GlobalKey.new);
     await WidgetsBinding.instance.endOfFrame;
     if (!mounted || !_hubScroll.hasClients) return;
@@ -619,12 +624,7 @@ class _HubScreenState extends State<HubScreen> with HubInteractions implements P
         context,
         title: _activity ? const Text('활동') : HubTitle(
           model: _model,
-          onShape: (shape) {
-            _setTab(HubTab.rooms);
-            unawaited(_model.setView(_model.view.copyWith(shape: shape)));
-          },
           onOrder: () => HubOrderSheet.show(context, _model),
-          onNewRoom: one == null ? null : () => _newRoom(one),
           onTools: one == null
               ? null
               : () => openDesktopTools(context, server: widget.server, machine: one.route, title: _deviceName(one)),
@@ -693,14 +693,32 @@ class _HubScreenState extends State<HubScreen> with HubInteractions implements P
     final shape = _model.view.shape;
     final groups = _groups();
     final children = <Widget>[
-      if (sections.isNotEmpty)
-        HubTally(
-          groups: groups,
-          onTap: (state) => unawaited(_goToGroup(state)),
-          offline: shown == null || shown.online || _activity ? null : _seenLabel(shown),
-          add: shown != null && shown.online && !_activity ? _addRoom(shown) : null,
-        ),
+      // 활동의 묶음으로 가는 알약. 방 화면에서는 같은 수를 내 차례가 줄로 보여 준다.
+      if (sections.isNotEmpty && _activity) HubTally(groups: groups, onTap: (state) => unawaited(_goToGroup(state))),
       if (!_activity && shown != null) ..._deviceTabs(shown),
+      if (!_activity)
+        HubCalls(
+          server: widget.server,
+          rows: [
+            for (final g in groups)
+              if (g.state != ActivityState.working) ...g.rows,
+          ],
+          deviceName: _deviceName,
+          onOpen: _tapPane,
+          onMore: () => _setActivity(true),
+        ),
+      if (!_activity && shown != null && shown.online)
+        if (_model.diskOf(shown.machine == null ? null : shown.route) case final disk?) _DiskWarning(disk: disk),
+      if (!_activity && shown != null)
+        HubHead(
+          shown.online ? '방' : '방 · ${_seenLabel(shown)}',
+          key: const Key('hub-rooms-head'),
+          color: shown.online ? null : theme.colorScheme.error,
+          trailing: [
+            HubShapeSwitch(shape: shape, onShape: (next) => unawaited(_model.setView(_model.view.copyWith(shape: next)))),
+            if (shown.online) SizedBox(width: Look.tap, child: _addRoom(shown)) else const SizedBox(width: 4),
+          ],
+        ),
     ];
     if (_model.view.hidden.isNotEmpty && !_activity) {
       children.add(TextButton.icon(
@@ -754,7 +772,7 @@ class _HubScreenState extends State<HubScreen> with HubInteractions implements P
       ],
     );
   }
-  /// 기기 탭 — 기기가 둘 이상일 때만.
+  /// 기기 줄 — 기기가 둘 이상일 때만.
   List<Widget> _deviceTabs(HubSection shown) {
     final devices = hubDevices(_model);
     if (devices.length < 2) return const [];
@@ -817,8 +835,6 @@ class _HubScreenState extends State<HubScreen> with HubInteractions implements P
   List<Widget> _sectionParts(HubSection s, ThemeData theme, HubShape shape) {
     final parts = <Widget>[];
     final making = newRoomBusy.value.contains(s.route ?? '');
-    final disk = s.online ? _model.diskOf(s.machine == null ? null : s.route) : null;
-    if (disk != null) parts.add(_DiskWarning(disk: disk));
     if (s.online && s.rooms.isEmpty) {
       parts.add(
         TwinsNotice(
@@ -831,64 +847,81 @@ class _HubScreenState extends State<HubScreen> with HubInteractions implements P
         ),
       );
     }
-    // 아이패드·가로 화면에선 방 상자가 여러 열로 선다 — 한 방이 화면 폭을 다 먹으면
-    // 한 칸짜리 방의 지도가 화면 반을 차지한다.
+    final unseen = unseenDone(_model.sections, _model.notes);
+    final openKey = _model.openRoomOf(s);
+    // 끊긴 기기는 위의 동그라미처럼 색이 없다.
+    final device = s.online && !widget.offline
+        ? machineColor(s.machine ?? _model.rootName ?? '', local: s.machine == null)
+        : theme.colorScheme.onSurfaceVariant.withValues(alpha: 1);
     final rooms = <Widget>[];
     for (final (roomIndex, sourceRoom) in _model.orderedRooms(s).indexed) {
-      final roomFolded = _model.view.isRoomFolded(s.layoutKey, sourceRoom.layoutKey);
       final room = sourceRoom.visible(_model.view.hidden);
-      if (room.panes.isEmpty && sourceRoom.panes.isNotEmpty) continue;
-      final inside = <Widget>[
-        _RoomHeader(
-          title: room.title,
-          folded: roomFolded,
-          onFold: () => _model.toggleRoomFold(s, sourceRoom),
-          onMenu: s.online ? () => _roomSheet(s, sourceRoom) : () => explainOffline(context, '방을 고칠'),
-        ),
-      ];
-      final hasMap = !roomFolded && room.rects.isNotEmpty && shape == HubShape.map;
-      if (hasMap) {
-        inside.add(
-          _MiniMap(
-            server: widget.server,
-            room: room,
-            // 끊긴 방은 끌기·고르기 없이 누르면 저장한 대화 — 닿지 않는 기기에 화면을 열지 않는다.
-            onOpen: !s.online ? _openFrozen : _tapPane,
-            wrapPane: s.online ? (p, child) => _wrapPane(p, child, online: true) : null,
-            onSubagents: _showSubagents,
-          ),
+      if (room.panes.isEmpty) continue;
+      final selected = sourceRoom.layoutKey == openKey;
+      final lone = room.panes.length == 1 ? room.panes.first : null;
+      final sprung = _sprung == (s.layoutKey, sourceRoom.layoutKey);
+      final open = lone == null && (selected || sprung);
+      final tap = s.online ? _tapPane : _openFrozen;
+      Widget? body;
+      if (open && shape == HubShape.map && room.rects.isNotEmpty) {
+        body = _MiniMap(
+          server: widget.server,
+          room: room,
+          // 끊긴 방은 끌기·고르기 없이 누르면 저장한 대화 — 닿지 않는 기기에 화면을 열지 않는다.
+          onOpen: tap,
+          wrapPane: s.online ? (p, child) => _wrapPane(p, child, online: true) : null,
+          onSubagents: _showSubagents,
+        );
+      } else if (open) {
+        // 「지도만」이라도 지도를 못 그리는 방(옛 서버)은 목록으로 — 학생이 사라지면 안 된다.
+        body = Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (final (i, p) in room.panes.indexed)
+              Appear(
+                key: ValueKey('tile-${p.machine}-${p.id}'),
+                delayIndex: i,
+                child: s.online
+                    ? _wrapPane(p, _PaneTile(server: widget.server, pane: p, onTap: () => _tapPane(p)), online: true)
+                    : _PaneTile(server: widget.server, pane: p, online: false, onTap: () => _openFrozen(p)),
+              ),
+          ],
         );
       }
-      // 「지도만」이라도 지도를 못 그리는 방(옛 서버)은 목록으로 — 학생이 사라지면 안 된다.
-      if (!roomFolded && !(shape == HubShape.map && hasMap)) {
-        for (final (i, p) in room.panes.indexed) {
-          inside.add(
-            Appear(
-              key: ValueKey('tile-${p.machine}-${p.id}'),
-              delayIndex: i,
-              child: s.online
-                  ? _wrapPane(p, _PaneTile(server: widget.server, pane: p, onTap: () => _tapPane(p)), online: true)
-                  : _PaneTile(server: widget.server, pane: p, online: false, onTap: () => _openFrozen(p)),
-            ),
-          );
-        }
-      }
-      final content = Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: inside,
+      final row = HubRoomRow(
+        server: widget.server,
+        title: room.title,
+        device: device,
+        selected: selected,
+        seats: [for (final p in room.panes) (pane: p, signal: s.online ? paneSignalOf(p, unseen: unseen.contains(p.viewKey)) : null)],
+        body: body,
+        onTap: lone != null
+            ? () {
+                unawaited(_model.openRoom(s, sourceRoom));
+                tap(lone);
+              }
+            : () => unawaited(_model.openRoom(s, selected ? null : sourceRoom)),
+        onMenu: s.online ? () => _roomSheet(s, sourceRoom) : () => explainOffline(context, '방을 고칠'),
+        wrapHead: lone != null && s.online ? (head) => _wrapPane(lone, head, online: true) : null,
       );
       rooms.add(
-        _RoomBox(
+        Padding(
           key: ValueKey((s.layoutKey, sourceRoom.layoutKey)),
-          spot: _roomKeys.putIfAbsent((s.layoutKey, roomIndex), GlobalKey.new),
-          child: roomFolded ? content : WeatherCard(
-            id: 'room:${s.machine ?? ''}|${room.title}',
-            mood: moodOf(
-              room.panes.map(
-                (p) => weatherMood(StatusStyle.of(p, theme.colorScheme).mood),
-              ),
-            ),
-            child: content,
+          padding: const EdgeInsets.only(bottom: 4),
+          child: KeyedSubtree(
+            key: _roomKeys.putIfAbsent((s.layoutKey, roomIndex), GlobalKey.new),
+            child: !open
+                ? lone != null || !s.online
+                    ? row
+                    : HubRoomSpring(
+                        onSpring: () => setState(() => _sprung = (s.layoutKey, sourceRoom.layoutKey)),
+                        child: row,
+                      )
+                : WeatherCard(
+                    id: 'room:${s.machine ?? ''}|${room.title}',
+                    mood: moodOf(room.panes.map((p) => weatherMood(StatusStyle.of(p, theme.colorScheme).mood))),
+                    child: row,
+                  ),
           ),
         ),
       );
@@ -901,8 +934,9 @@ class _HubScreenState extends State<HubScreen> with HubInteractions implements P
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              _RoomHeader(
-                title: '창 밖 셸 · 데스크톱 창에 없는 셸',
+              const Padding(
+                padding: EdgeInsets.symmetric(horizontal: Look.cardPad - 4),
+                child: HubHead('창 밖 셸 · 데스크톱 창에 없는 셸'),
               ),
               for (final (i, p) in webShells.indexed)
                 Appear(
@@ -987,103 +1021,18 @@ class _DiskWarning extends StatelessWidget {
   }
 }
 
-/// 접고 펴는 머리의 작은 화살 — 이름 바로 뒤에 선다.
-class _FoldMark extends StatelessWidget {
-  const _FoldMark({required this.folded});
-
-  final bool folded;
-
-  @override
-  Widget build(BuildContext context) => AnimatedRotation(
-    turns: folded ? -0.25 : 0,
-    duration: Look.still(context) ? Duration.zero : const Duration(milliseconds: 160),
-    child: Icon(Glyphs.expand_more, size: 15, color: Theme.of(context).colorScheme.onSurfaceVariant),
-  );
-}
-
-/// 방 하나 = 둥근 판 하나(쌍둥이 결). 날씨 유리가 판 모서리 밖으로 안 나가게 같은 모서리로 자른다.
+/// 둥근 판 하나 — 방에 안 앉은 셸들이 앉는다.
 class _RoomBox extends StatelessWidget {
-  const _RoomBox({super.key, required this.child, this.spot});
+  const _RoomBox({required this.child});
 
   final Widget child;
 
-  /// 찾기 판이 이 방까지 굴릴 때 잡는 자리.
-  final GlobalKey? spot;
-
   @override
   Widget build(BuildContext context) => Container(
-    key: spot,
     margin: const EdgeInsets.only(bottom: Look.cardGap),
     decoration: TwinTone.of(context).cardBox(),
     child: ClipRRect(borderRadius: Look.cardCorners, child: child),
   );
-}
-
-/// 방 제목 줄 44 — 방 이름 15/600 · 경로 13 흐림. 서버는 「이름 · 경로」 한 줄로 준다. 어느 기기인지는 기기 탭이 말한다.
-class _RoomHeader extends StatelessWidget {
-  const _RoomHeader({
-    required this.title,
-    this.onMenu,
-    this.onFold,
-    this.folded = false,
-  });
-
-  final String title;
-  /// 방 메뉴(pane 추가·이름·닫기). 안 닿는 기계엔 안 단다.
-  final VoidCallback? onMenu;
-  final VoidCallback? onFold;
-  final bool folded;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final cut = title.indexOf(' · ');
-    final name = cut < 0 ? title : title.substring(0, cut);
-    final path = cut < 0 ? '' : title.substring(cut + 3);
-    return SizedBox(
-      height: Look.roomHeadH,
-      child: Row(
-        children: [
-          Expanded(
-            child: Tooltip(
-              message: folded ? '방 펼치기' : '방 접기',
-              child: InkWell(
-                onTap: onFold,
-                child: Padding(
-                  padding: const EdgeInsets.only(left: Look.cardPad),
-                  child: Row(
-                    children: [
-                      Flexible(child: Text(name, style: theme.textTheme.titleSmall, maxLines: 1, overflow: TextOverflow.ellipsis)),
-                      const SizedBox(width: 5),
-                      if (onFold != null) _FoldMark(folded: folded),
-                      if (path.isNotEmpty) ...[
-                        const SizedBox(width: 8),
-                        Flexible(
-                          child: Text(
-                            path,
-                            style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
-          if (onMenu != null)
-            IconButton(
-              tooltip: '방 메뉴',
-              onPressed: onMenu,
-              icon: Icon(Glyphs.more_horiz, color: theme.colorScheme.onSurfaceVariant),
-            ),
-          const SizedBox(width: 4),
-        ],
-      ),
-    );
-  }
 }
 
 /// 데스크톱 창을 축소한 지도 — 방 안에서 누가 어디에 어떤 크기로 앉아 있는지.
@@ -1115,7 +1064,7 @@ class _MiniMap extends StatelessWidget {
     final hidden = room.unplaced;
     final undocked = room.undocked;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(Look.cardGap, 0, Look.cardGap, Look.cardGap),
+      padding: const EdgeInsets.all(4),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -1322,11 +1271,11 @@ class _MiniCellState extends State<_MiniCell> {
     return LayoutBuilder(
       builder: (context, box) {
         final ch = box.maxHeight;
-        // 넉넉한 칸은 두 줄 — 위에 캐릭터와 상태(그림 · 낱말), 아래에 칸 폭을 다 쓰는 이름. 데스크톱 배치도 칸
-        // (`sidebar_map::layout`)과 같은 짜임이다.
-        final roomy = p != null && box.maxWidth >= 64 && ch >= 50;
+        // 넉넉한 칸은 두 줄 — 위에 캐릭터와 상태(그림 · 낱말), 아래에 칸 폭을 다 쓰는 이름. 좁은 칸은 얼굴과 표식만이다 —
+        // 「계정 …」처럼 잘린 글은 아무것도 못 가르고, 무슨 일인지는 방 줄이 말한다(데스크톱 `room_row::CELL_WORDS_W`).
+        final roomy = p != null && box.maxWidth >= 100 && ch >= 50;
         final dots = tabbed && ch >= 36;
-        final face = roomy ? 28.0 : math.min((ch - (dots ? 8 : 0)) * 0.55, 30.0);
+        final face = roomy ? 28.0 : math.min((ch - (dots ? 8 : 0)) * 0.62, 44.0);
         final mark = p == null ? null : CellMark.of(p, signal);
         Widget portrait(Pane q) {
           final still = StudentFace.of(q, server: widget.server, size: face);

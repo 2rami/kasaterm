@@ -5,7 +5,7 @@ import '../contrast.dart';
 import '../look.dart';
 import '../pane_signal.dart';
 
-/// 기기 탭 하나.
+/// 기기 줄의 기기 하나.
 typedef HubDevice = ({String key, String name, IconData icon, Color color, bool online, PaneSignal? call});
 
 /// 끄는 기기 탭. 칸 끌기([HubDragData])의 놓을 곳이 받지 않도록 타입을 나눈다.
@@ -23,8 +23,8 @@ List<String>? hubDeviceReorder(List<String> keys, String moving, int slot) {
   return next;
 }
 
-/// 방 화면의 기기 탭(design.md 「기기 탭」) — 고른 기기의 방만 아래에 편다. 기기마다 묶음을 쌓아 두던 때는 어디서 다른 기기가
-/// 시작하는지 굴려 가며 찾아야 했다. 다른 기기가 부르는 것은 그 탭의 표식이 말한다. 꾹 눌러 끌면 순서가 바뀐다.
+/// 방 화면의 기기 줄(design.md 「기기 줄」) — 고른 기기의 방만 아래에 편다. 동그라미 하나의 크기가 늘 같아 몇 대든 이름과 줄이 안 깨지고,
+/// 넘치면 옆으로 민다. 다른 기기가 부르는 것은 그 동그라미의 표식이 말한다. 꾹 눌러 끌면 순서가 바뀐다.
 class HubDeviceTabs extends StatefulWidget {
   const HubDeviceTabs({super.key, required this.devices, required this.shown, required this.onPick, required this.onOrder});
 
@@ -88,55 +88,43 @@ class _HubDeviceTabsState extends State<HubDeviceTabs> {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
     final devices = widget.devices;
-    return Padding(
-      padding: const EdgeInsets.only(bottom: Look.cardGap),
-      child: DecoratedBox(
-        decoration: BoxDecoration(color: scheme.surface, borderRadius: BorderRadius.circular(Look.deviceTabsRadius)),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(Look.deviceTabsRadius),
-          child: LayoutBuilder(
-            builder: (context, box) {
-              final room = box.maxWidth - Look.deviceTabsPad * 2;
-              final width = (room / devices.length).clamp(Look.deviceTabMin, room);
-              return SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                physics: width * devices.length <= room + 0.5 ? const NeverScrollableScrollPhysics() : null,
-                padding: const EdgeInsets.all(Look.deviceTabsPad),
-                child: Row(
-                  children: [
-                    for (final (i, d) in devices.indexed)
-                      DragTarget<HubDeviceDrag>(
-                        key: _spots.putIfAbsent(d.key, GlobalKey.new),
-                        onWillAcceptWithDetails: (_) => true,
-                        onMove: (drag) => _aim(i, drag.offset),
-                        onLeave: (_) => setState(() => _slot = null),
-                        onAcceptWithDetails: (drag) => _drop(drag.data.key),
-                        builder: (context, _, _) => LongPressDraggable<HubDeviceDrag>(
-                          data: HubDeviceDrag(d.key),
-                          axis: Axis.horizontal,
-                          onDragStarted: HapticFeedback.mediumImpact,
-                          onDraggableCanceled: (_, _) => setState(() => _slot = null),
-                          feedback: Material(
-                            type: MaterialType.transparency,
-                            child: Opacity(opacity: 0.85, child: _DeviceTab(d, width: width, on: true)),
-                          ),
-                          childWhenDragging: Opacity(opacity: 0.35, child: _DeviceTab(d, width: width, on: d.key == widget.shown)),
-                          child: _DeviceTab(
-                            d,
-                            width: width,
-                            on: d.key == widget.shown,
-                            before: _slot == i,
-                            after: i == devices.length - 1 && _slot == devices.length,
-                            onTap: () => widget.onPick(d.key),
-                          ),
-                        ),
-                      ),
-                  ],
+    return SizedBox(
+      height: Look.deviceRowH,
+      child: LayoutBuilder(
+        builder: (context, box) => SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          physics: Look.deviceStep * devices.length <= box.maxWidth ? const NeverScrollableScrollPhysics() : null,
+          clipBehavior: Clip.none,
+          child: Row(
+            children: [
+              for (final (i, d) in devices.indexed)
+                DragTarget<HubDeviceDrag>(
+                  key: _spots.putIfAbsent(d.key, GlobalKey.new),
+                  onWillAcceptWithDetails: (_) => true,
+                  onMove: (drag) => _aim(i, drag.offset),
+                  onLeave: (_) => setState(() => _slot = null),
+                  onAcceptWithDetails: (drag) => _drop(drag.data.key),
+                  builder: (context, _, _) => LongPressDraggable<HubDeviceDrag>(
+                    data: HubDeviceDrag(d.key),
+                    axis: Axis.horizontal,
+                    onDragStarted: HapticFeedback.mediumImpact,
+                    onDraggableCanceled: (_, _) => setState(() => _slot = null),
+                    feedback: Material(
+                      type: MaterialType.transparency,
+                      child: Opacity(opacity: 0.85, child: _DeviceTab(d, on: true)),
+                    ),
+                    childWhenDragging: Opacity(opacity: 0.35, child: _DeviceTab(d, on: d.key == widget.shown)),
+                    child: _DeviceTab(
+                      d,
+                      on: d.key == widget.shown,
+                      before: _slot == i,
+                      after: i == devices.length - 1 && _slot == devices.length,
+                      onTap: () => widget.onPick(d.key),
+                    ),
+                  ),
                 ),
-              );
-            },
+            ],
           ),
         ),
       ),
@@ -144,11 +132,16 @@ class _HubDeviceTabsState extends State<HubDeviceTabs> {
   }
 }
 
+/// 동그라미 아래 이름 — 같은 집 기기마다 되풀이되는 「○○의 」는 가르지 못하니 뺀다.
+String deviceShortName(String name) {
+  final own = name.split('의 ');
+  return own.length > 1 ? own.sublist(1).join('의 ') : name;
+}
+
 class _DeviceTab extends StatelessWidget {
-  const _DeviceTab(this.device, {required this.width, required this.on, this.onTap, this.before = false, this.after = false});
+  const _DeviceTab(this.device, {required this.on, this.onTap, this.before = false, this.after = false});
 
   final HubDevice device;
-  final double width;
   final bool on;
   final VoidCallback? onTap;
 
@@ -171,63 +164,69 @@ class _DeviceTab extends StatelessWidget {
       label: [device.name, if (!device.online) '끊김', ?call?.word].join(', '),
       excludeSemantics: true,
       child: SizedBox(
-        width: width,
-        height: Look.deviceTabH,
+        width: Look.deviceStep,
+        height: Look.deviceRowH,
         child: Stack(
+          clipBehavior: Clip.none,
           children: [
             Positioned.fill(
-              child: Material(
-                color: on ? fill : Colors.transparent,
-                borderRadius: BorderRadius.circular(Look.deviceTabsRadius - Look.deviceTabsPad),
-                clipBehavior: Clip.antiAlias,
-                child: InkWell(
-                  onTap: onTap,
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 6),
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: onTap,
+                child: Column(
+                  children: [
+                    const SizedBox(height: 4),
+                    Stack(
+                      clipBehavior: Clip.none,
                       children: [
-                        Stack(
-                          clipBehavior: Clip.none,
-                          children: [
-                            Icon(device.icon, size: Look.iconSize, color: on ? onFill : mark),
-                            if (call != null)
-                              Positioned(
-                                top: -5,
-                                right: -11,
-                                child: DecoratedBox(
-                                  decoration: BoxDecoration(color: on ? fill : scheme.surface, shape: BoxShape.circle),
-                                  child: Padding(padding: const EdgeInsets.all(1.5), child: SignalGlyph(call)),
-                                ),
-                              ),
-                          ],
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          device.name,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          textScaler: MediaQuery.textScalerOf(context).clamp(maxScaleFactor: 1.3),
-                          style: theme.textTheme.labelMedium?.copyWith(
-                            fontSize: Look.chip,
-                            color: on ? onFill : quiet,
-                            fontWeight: on ? FontWeight.w700 : FontWeight.w500,
+                        AnimatedContainer(
+                          duration: Look.still(context) ? Duration.zero : const Duration(milliseconds: 180),
+                          width: Look.deviceFace,
+                          height: Look.deviceFace,
+                          decoration: BoxDecoration(
+                            color: on ? fill : scheme.surfaceContainerHighest,
+                            borderRadius: BorderRadius.circular(on ? Look.deviceFace / 3 : Look.deviceFace / 2),
                           ),
+                          child: Icon(device.icon, size: 22, color: on ? onFill : mark),
                         ),
+                        if (call != null)
+                          Positioned(
+                            top: -3,
+                            right: -3,
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(color: scheme.surface, shape: BoxShape.circle),
+                              child: Padding(padding: const EdgeInsets.all(2), child: SignalGlyph(call, size: 15)),
+                            ),
+                          ),
                       ],
                     ),
-                  ),
+                    const SizedBox(height: 5),
+                    Text(
+                      deviceShortName(device.name),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textScaler: MediaQuery.textScalerOf(context).clamp(maxScaleFactor: 1.2),
+                      style: theme.textTheme.labelMedium?.copyWith(
+                        fontSize: Look.chip,
+                        height: 1.2,
+                        color: quiet,
+                        fontWeight: on ? FontWeight.w700 : FontWeight.w500,
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ),
-            for (final (shown, side) in [(before, Alignment.centerLeft), (after, Alignment.centerRight)])
-              if (shown)
-                Align(
-                  alignment: side,
-                  child: Container(
-                    width: 3,
-                    height: Look.deviceTabH - 14,
+            for (final (show, left) in [(before, true), (after, false)])
+              if (show)
+                Positioned(
+                  left: left ? -1.5 : null,
+                  right: left ? null : -1.5,
+                  top: 6,
+                  bottom: 6,
+                  child: DecoratedBox(
                     decoration: BoxDecoration(color: scheme.primary, borderRadius: BorderRadius.circular(2)),
+                    child: const SizedBox(width: 3),
                   ),
                 ),
           ],

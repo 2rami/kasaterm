@@ -150,16 +150,18 @@ void main() {
     model.sections = [root, remote, added];
     await model.orderDevices([remote.layoutKey, '사라진 기기', root.layoutKey]);
     await model.orderRooms(root.layoutKey, [rooms[1].layoutKey, rooms[0].layoutKey]);
-    await model.toggleRoomFold(root, rooms[0]);
+    expect(model.openRoomOf(root), rooms[1].layoutKey, reason: '고른 적이 없으면 맨 앞 방');
+    await model.openRoom(root, rooms[0]);
     await model.show(remote);
     model.view = await prefs.load();
 
     expect(model.orderedSections, [remote, root, added]);
     expect(model.shown, remote);
     expect(model.orderedRooms(root), rooms.reversed);
-    expect(model.view.isRoomFolded(root.layoutKey, rooms[0].layoutKey), isTrue);
-    expect(model.view.isRoomFolded(root.layoutKey, rooms[1].layoutKey), isFalse);
-    expect(model.view.isRoomFolded(remote.layoutKey, rooms[0].layoutKey), isFalse);
+    expect(model.openRoomOf(root), rooms[0].layoutKey);
+    expect(model.openRoomOf(remote), isNull);
+    await model.openRoom(root, null);
+    expect(model.openRoomOf(root), isNull, reason: '다 접어 둔 것도 기억한다');
     model.sections = [root, added];
     expect(model.shown, root, reason: '고른 기기가 사라지면 맨 앞 기기');
     model.sections = [root, remote, added];
@@ -212,13 +214,18 @@ void main() {
     expect((await const HubPrefs(scope: 'fixture').load()).deviceOrder, isEmpty);
   });
 
-  testWidgets('room folds independently and can be reordered while folded', (tester) async {
+  testWidgets('opening a room folds the last one, and rooms reorder while folded', (tester) async {
     final fixture = HubFixture();
     fixture.rows[1]['window'] = 1;
+    for (final (i, window) in [0, 1].indexed) {
+      fixture.rows.add({...fixture.rows[window], 'id': '%9$i', 'surface_key': 'extra-$i', 'window': window});
+    }
     await const HubPrefs(scope: 'fixture').save(const HubView(shape: HubShape.list));
     await pumpHub(tester, fixture);
 
-    await tester.tap(find.byTooltip('방 접기').first);
+    expect(tile(fixture.pane(0)), findsOneWidget, reason: '맨 앞 방은 펴져 있다');
+    expect(find.byKey(ValueKey('hub-drag-${fixture.pane(1).viewKey}')), findsNothing);
+    await tester.tap(find.text('방 2'));
     await flush(tester);
     expect(find.byKey(ValueKey('hub-drag-${fixture.pane(0).viewKey}')), findsNothing);
     expect(tile(fixture.pane(1)), findsOneWidget);
@@ -245,9 +252,36 @@ void main() {
 
     expect(tester.getTopLeft(find.text('방 2')).dy, lessThan(tester.getTopLeft(find.text('검증 방')).dy));
     expect(find.byKey(ValueKey('hub-drag-${fixture.pane(0).viewKey}')), findsNothing);
-    await tester.tap(find.byTooltip('방 펼치기'));
+    await tester.tap(find.text('검증 방'));
     await flush(tester);
     expect(tile(fixture.pane(0)), findsOneWidget);
+    expect(fixture.commands, isEmpty);
+  });
+
+  testWidgets('resting a dragged pane on a folded room opens it until the drag ends', (tester) async {
+    final fixture = HubFixture();
+    fixture.rows[1]['window'] = 1;
+    fixture.rows.add({...fixture.rows[1], 'id': '%9', 'surface_key': 'extra', 'window': 1});
+    await const HubPrefs(scope: 'fixture').save(const HubView(shape: HubShape.list));
+    await pumpHub(tester, fixture);
+    final inside = find.byKey(ValueKey('hub-drag-${fixture.pane(1).viewKey}'));
+    expect(inside, findsNothing);
+
+    final gesture = await tester.startGesture(tester.getCenter(tile(fixture.pane(0))));
+    await tester.pump(const Duration(milliseconds: 600));
+    await gesture.moveBy(const Offset(0, 10));
+    await tester.pump();
+    await gesture.moveTo(tester.getCenter(find.text('방 2')));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(inside, findsNothing);
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(inside, findsOneWidget);
+    await gesture.moveTo(const Offset(195, 60));
+    await tester.pump();
+    await gesture.up();
+    await flush(tester);
+    expect(inside, findsNothing, reason: '놓으면 도로 접힌다');
     expect(fixture.commands, isEmpty);
   });
 

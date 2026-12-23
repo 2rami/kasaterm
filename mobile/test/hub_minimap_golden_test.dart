@@ -178,7 +178,7 @@ void main() {
     // 지도 칸은 앞 탭(요이)을 보이고, 칸 글은 데스크톱 배치도 칸처럼 도는 표시를 뗀 창 이름이다.
     // 학생 이름은 글로 안 나온다.
     expect(find.text('탭 넘김 확인'), findsOneWidget);
-    expect(find.text('권한 묻는 칸'), findsOneWidget);
+    expect(find.text('권한 묻는 칸'), findsNWidgets(2), reason: '방 줄과 그 칸');
     expect(find.text('요이'), findsNothing);
     // 요이 칸은 제 백그라운드에 더해 뒤 탭의 스즈가 일하는 중이다 — 점선 테두리 하나.
     expect(_signals(tester).nonNulls, unorderedEquals([PaneSignal.behind, PaneSignal.yours]));
@@ -202,7 +202,8 @@ void main() {
     expect(find.byType(StudentWalk), findsOneWidget, reason: '일하는 스즈 줄');
     expect(_signals(tester).where((s) => s == PaneSignal.behind), hasLength(1), reason: '뒤에서 도는 요이 줄');
     // 캐릭터 없는 하네스 줄은 로고 — 일하는 나기 줄은 스파크가 움직인다.
-    expect(find.byType(HarnessLogo), findsNWidgets(3));
+    final rows = find.byWidgetPredicate((w) => '${w.key}'.contains('tile-'));
+    expect(find.descendant(of: rows, matching: find.byType(HarnessLogo)), findsNWidgets(3));
     expect(find.byKey(const ValueKey('claude-spark-2')), findsOneWidget);
     await expectLater(
       find.byType(HubScreen),

@@ -8,6 +8,7 @@ import 'package:kasaterm_mobile/look.dart';
 import 'package:kasaterm_mobile/main.dart' show buildTheme;
 import 'package:kasaterm_mobile/screens/hub.dart';
 import 'package:kasaterm_mobile/screens/hub_bar.dart';
+import 'package:kasaterm_mobile/screens/hub_rooms.dart';
 
 import 'fixtures/hub_interactions.dart';
 
@@ -119,8 +120,16 @@ void main() {
     expect(find.widgetWithText(AppBar, '문서'), findsNothing);
   });
 
-  testWidgets('이름 아래 상태 알약은 명사와 수, 누르면 활동의 그 묶음', (tester) async {
+  testWidgets('부르는 칸은 방 목록 위에 먼저 서고, 활동의 알약은 명사와 수로 그 묶음에 간다', (tester) async {
     await pumpTabs(tester);
+    expect(find.text('내 차례 1'), findsOneWidget);
+    expect(
+      tester.getBottomLeft(find.byType(HubCalls)).dy,
+      lessThanOrEqualTo(tester.getTopLeft(find.byKey(const Key('hub-rooms-head'))).dy),
+    );
+    expect(find.byKey(const Key('hub-tally-waiting')), findsNothing, reason: '방 화면은 같은 것을 두 번 세지 않는다');
+    await tester.tap(find.byKey(const Key('hub-activity')));
+    await flush(tester);
     final chip = find.byKey(const Key('hub-tally-waiting'));
     expect(find.descendant(of: chip, matching: find.text('확인 1')), findsOneWidget);
     expect(tester.getRect(chip).height, greaterThanOrEqualTo(Look.tap));
@@ -140,7 +149,7 @@ void main() {
     expect(row, findsOneWidget);
     for (final name in ['검증 기기', '검증 맥']) {
       final tab = find.descendant(of: tabs, matching: find.text(name));
-      expect(tester.getSize(find.ancestor(of: tab, matching: find.byType(InkWell))).height, greaterThanOrEqualTo(Look.tap));
+      expect(tester.getSize(find.ancestor(of: tab, matching: find.byType(GestureDetector)).first).height, greaterThanOrEqualTo(Look.tap));
     }
 
     await tester.tap(find.descendant(of: tabs, matching: find.text('검증 맥')));
@@ -148,7 +157,7 @@ void main() {
     expect(find.descendant(of: title, matching: find.text('검증 맥')), findsOneWidget);
     expect(row, findsNothing, reason: '다른 기기 방은 그 탭에');
     expect((await const HubPrefs(scope: 'fixture').load()).machine, '검증 맥');
-    expect(find.byKey(const Key('hub-tally-waiting')), findsOneWidget, reason: '알약은 모든 기기를 센다');
+    expect(find.text('내 차례 2'), findsOneWidget, reason: '내 차례는 모든 기기를 본다');
 
     await tester.tap(find.byKey(const Key('hub-activity')));
     await flush(tester);
@@ -245,13 +254,11 @@ void main() {
     expect(f.commands, isEmpty);
   });
 
-  testWidgets('목록과 배치도는 함께 서지 않고 이름 메뉴에서 고른다', (tester) async {
+  testWidgets('목록과 배치도는 함께 서지 않고 스위치에서 고른다', (tester) async {
     await pumpTabs(tester);
     final listRows = find.byKey(ValueKey('tile-${HubFixture().pane(1).machine}-${HubFixture().pane(1).id}'));
     expect(listRows, findsOneWidget, reason: '처음은 목록');
-    await tester.tap(find.byKey(const Key('hub-filter')));
-    await flush(tester);
-    await tester.tap(find.text('배치도'));
+    await tester.tap(find.byKey(const Key('hub-shape-map')));
     await flush(tester);
     expect(listRows, findsNothing, reason: '배치도일 땐 목록 줄이 없다');
   });

@@ -12,7 +12,7 @@ class HubView {
     this.machine,
     this.shape = HubShape.list,
     this.hidden = const {},
-    this.foldedRooms = const {},
+    this.openRooms = const {},
     this.deviceOrder = const [],
     this.roomOrders = const {},
   });
@@ -21,34 +21,25 @@ class HubView {
   final HubShape shape;
 
   final Set<String> hidden;
-  final Set<String> foldedRooms;
+  /// 기기마다 펴 둔 방 하나. 빈 문자열은 모두 접어 둔 것이고, 없으면 아직 고르지 않았다.
+  final Map<String, String> openRooms;
   final List<String> deviceOrder;
   final Map<String, List<String>> roomOrders;
 
-  String _roomKey(String device, String room) => jsonEncode([device, room]);
-
-  bool isRoomFolded(String device, String room) =>
-      foldedRooms.contains(_roomKey(device, room));
-
-  HubView toggleRoomFolded(String device, String room) {
-    final key = _roomKey(device, room);
-    final next = {...foldedRooms};
-    if (!next.remove(key)) next.add(key);
-    return copyWith(foldedRooms: next);
-  }
+  HubView openRoom(String device, String? room) => copyWith(openRooms: {...openRooms, device: room ?? ''});
 
   HubView copyWith({
     String? machine,
     HubShape? shape,
     Set<String>? hidden,
-    Set<String>? foldedRooms,
+    Map<String, String>? openRooms,
     List<String>? deviceOrder,
     Map<String, List<String>>? roomOrders,
   }) => HubView(
     machine: machine ?? this.machine,
     shape: shape ?? this.shape,
     hidden: hidden ?? this.hidden,
-    foldedRooms: foldedRooms ?? this.foldedRooms,
+    openRooms: openRooms ?? this.openRooms,
     deviceOrder: deviceOrder ?? this.deviceOrder,
     roomOrders: roomOrders ?? this.roomOrders,
   );
@@ -83,7 +74,11 @@ class HubPrefs {
           orElse: () => HubShape.list,
         ),
         hidden: decodeHidden(h),
-        foldedRooms: _strings(arrangement['folded_rooms']).toSet(),
+        openRooms: {
+          if (arrangement['open_rooms'] case final Map saved)
+            for (final MapEntry(:key, :value) in saved.entries)
+              if (key is String && value is String) key: value,
+        },
         deviceOrder: _strings(arrangement['device_order']),
         roomOrders: {
           if (roomOrders is Map)
@@ -108,7 +103,7 @@ class HubPrefs {
       await _storage.write(
         key: _key(_arrangementKey),
         value: jsonEncode({
-          'folded_rooms': v.foldedRooms.toList(),
+          'open_rooms': v.openRooms,
           'device_order': v.deviceOrder,
           'room_orders': v.roomOrders,
         }),
