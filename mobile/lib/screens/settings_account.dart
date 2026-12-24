@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../account_prefs.dart';
 import '../connection_store.dart';
 import '../look.dart';
 import '../relay_account.dart';
@@ -19,6 +20,34 @@ import '../glyphs.dart';
 
 /// 설정 「계정·기기」 → 「계정」 — 데스크톱 설정 「계정」과 같이 KASA 계정의 로그인 방법만 두고, 일 권한을 그 아래에.
 /// 일 권한이 여기인 까닭: 그 권한은 이 화면의 GitHub 연결 한 번으로 붙고, 일 연결 끊기와 폰의 PR 승인이 이 길뿐이다.
+/// 「기기끼리 맞추기」 — 데스크톱 「계정」의 같은 묶음과 짝이다.
+class SharedSettingsGroup extends StatelessWidget {
+  const SharedSettingsGroup({super.key});
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: Listenable.merge([accountPrefs, accountPrefs.note]),
+    builder: (context, _) => SettingsGroup(
+      title: '기기끼리 맞추기',
+      icons: false,
+      footer: [
+        '끄면 이 기기만 따로 써요. 다시 켜면 다른 기기에서 쓰던 값을 따라요. 알림과 글자 크기는 늘 기기마다 달라요.',
+        ?accountPrefs.note.value,
+      ].join('\n'),
+      children: [
+        for (final group in SharedGroup.values)
+          SettingsSwitch(
+            key: Key('shared-${group.name}'),
+            title: group.label,
+            subtitle: group.what,
+            value: accountPrefs.shared(group),
+            onChanged: (on) => unawaited(accountPrefs.setShared(group, on)),
+          ),
+      ],
+    ),
+  );
+}
+
 class AccountSettingsScreen extends StatefulWidget {
   const AccountSettingsScreen({
     super.key,
@@ -174,6 +203,7 @@ class _AccountSettingsScreenState extends State<AccountSettingsScreen> {
                   ),
                 ],
               ),
+            const SharedSettingsGroup(),
             SettingsGroup(
               title: '일 권한',
               footer: '연결된 GitHub 으로 캐릭터와 나쵸가 낸 PR 을 보고 올려요.',

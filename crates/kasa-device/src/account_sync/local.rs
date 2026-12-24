@@ -96,6 +96,9 @@ pub fn is_own_machine(id: &str, entry: Option<&Value>, own: Option<&str>) -> boo
 pub struct Binding {
     pub remote: Snapshot,
     pub observed: Snapshot,
+    /// 이 장부를 적을 때 이 기기만 따로 쓰던 묶음 — 두 사본에서 빠져 있다. 없을 때는 안 적어 이전 버전도 읽는다.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub own: Vec<String>,
 }
 
 #[derive(Default, Serialize, Deserialize)]

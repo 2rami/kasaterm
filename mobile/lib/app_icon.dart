@@ -65,6 +65,9 @@ class PhoneAppIconSync {
   Future<void> _work = Future.value();
   void Function()? onUnauthorized;
 
+  /// 이 기기만 따로 쓴다 — 고른 그림을 올리지도, 계정 것을 따르지도 않는다.
+  bool apart = false;
+
   static Future<void> _applyNative(AppIcon icon) async {
     if (appIconsSupported) await _channel.invokeMethod<void>('set', icon.key);
   }
@@ -159,8 +162,15 @@ class PhoneAppIconSync {
     }
   }
 
+  /// 다시 맞춘다. 따로 쓰는 동안 고른 것은 이 기기 것이라 올리지 않고 계정 것을 따른다.
+  Future<void> rejoin() => _enqueue(() async {
+    _pending = false;
+    await _save();
+    await _sync(_generation);
+  });
+
   Future<void> _sync(int generation) async {
-    final api = _api;
+    final api = apart ? null : _api;
     String? note;
     if (api != null) {
       try {

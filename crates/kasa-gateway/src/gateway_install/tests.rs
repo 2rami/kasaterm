@@ -72,7 +72,12 @@ async fn serves_the_current_release_by_token_only() {
     assert_eq!(page.status(), 200);
     assert_eq!(page.headers()["referrer-policy"], "no-referrer");
     let body = page.text().await.unwrap();
-    assert!(body.contains("A&amp;B") && body.contains("2610011200"));
+    assert!(body.contains("A&amp;B") && body.contains("10월 1일 12:00") && !body.contains("<img"), "그림이 없는 앱은 이름만 선다");
+    assert_eq!(get(format!("/relay/install/{TOKEN}/icon.png")).await.status(), 404);
+    std::fs::write(dir.join("relay-install").join(TOKEN).join("icon.png"), b"png").unwrap();
+    assert_eq!(get(format!("/relay/install/{TOKEN}/icon.png")).await.headers()[header::CONTENT_TYPE], "image/png");
+    let drawn = get(format!("/relay/install/{TOKEN}/")).await.text().await.unwrap();
+    assert!(drawn.contains(&format!("<img src=\"/relay/install/{TOKEN}/icon.png\"")));
     let port = addr.port();
     assert!(body.contains(&format!("itms-services://?action=download-manifest&amp;url=https%3A%2F%2F127.0.0.1%3A{port}%2Frelay%2Finstall%2F{TOKEN}%2Fmanifest.plist")));
 
@@ -248,7 +253,8 @@ async fn a_new_phone_registers_itself_and_comes_back_to_install() {
     let client = reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).build().unwrap();
 
     let first = client.get(format!("http://{addr}/relay/install/{TOKEN}/")).send().await.unwrap().text().await.unwrap();
-    assert!(first.contains("처음이면 — 기기 등록") && first.contains("enroll.mobileconfig"));
+    assert!(first.contains("이 기기에 처음 설치한다면") && first.contains("enroll.mobileconfig"));
+    assert!(first.find(">설치</a>").unwrap() < first.find("enroll.mobileconfig").unwrap(), "새 버전을 받으러 온 사람이 먼저다");
 
     let challenge = new_challenge(&client, addr).await;
     assert_eq!(device_post(&client, addr, &challenge, "not-a-udid").await.status(), 400);
@@ -291,7 +297,7 @@ async fn a_new_phone_registers_itself_and_comes_back_to_install() {
         .text()
         .await
         .unwrap();
-    assert!(again.contains(">설치</a>") && !again.contains("처음이면"));
+    assert!(again.contains(">설치</a>") && !again.contains("이 기기에 처음 설치한다면"));
 
     // 하루 한도(1대)를 다 썼다 — 다음 기기는 서명기를 부르지 않는다.
     let challenge = new_challenge(&client, addr).await;

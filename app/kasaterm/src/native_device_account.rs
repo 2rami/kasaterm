@@ -1,4 +1,5 @@
 use super::*;
+use kasa_device::account_sync::prefs::Group;
 use kasa_identity::oauth_accounts::Provider;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::sync::{
@@ -42,7 +43,18 @@ pub(crate) enum Action {
     OpenRecovery,
     Op(op::Act),
     Profile(profile::Act),
+    /// 설정 묶음 하나를 다른 기기와 맞추거나(`true`) 이 기기만 따로 쓴다.
+    Share(Group, bool),
 }
+
+/// 계정이 맞춰 주는 설정 묶음의 이름과 든 것.
+const SHARED: [(Group, &str, &str); 4] = [
+    (Group::Look, "모양", "앱 아이콘, 테마, 강조색, 모서리, 화면 글꼴"),
+    (Group::Work, "작업 표시", "비와 프로세스바, 세기, 바람"),
+    (Group::Layout, "사이드바와 칸", "메뉴 차례, 방 펼치기, 칸 여백과 초점, 탭"),
+    (Group::Terminal, "터미널", "글자 크기, 커서, 선택, 스크롤"),
+];
+const SHARED_NOTE: &str = "끄면 이 기기만 따로 써요. 다시 켜면 다른 기기에서 쓰던 값을 따라요. 알림, 창 투명도, 화면 배율은 늘 기기마다 달라요.";
 
 /// An unlinked provider sign-in waiting for the person's answer. The gateway ticket stays in
 /// `device_auth`; this holds only what the page shows.
@@ -76,6 +88,8 @@ pub(crate) struct State {
     pub(crate) work: work::State,
     pub(crate) op: op::State,
     pub(crate) profile: profile::State,
+    /// 이 기기만 따로 쓰는 설정 묶음.
+    apart: Vec<Group>,
     /// 검증 실행의 로그인 화면 — 느린 틱이 실제 로그인 상태로 덮지 않는다.
     pinned: bool,
 }
@@ -98,6 +112,7 @@ pub(crate) struct View {
     choice: Option<Choice>,
     op: op::View,
     profile: profile::View,
+    apart: Vec<Group>,
 }
 
 pub(crate) fn mask(value: &str) -> String {
@@ -145,6 +160,7 @@ impl State {
         if !self.pinned {
             self.status = kasa_device::device_auth::status();
         }
+        self.apart = kasa_device::account_sync::prefs::off(&crate::socket::read_settings());
         if self.provider_check.is_none()
             && self
                 .provider_checked
@@ -180,6 +196,7 @@ impl State {
             choice: self.choice.clone(),
             op: self.op.view(self.status["logged_in"] == true),
             profile: self.profile.view(),
+            apart: self.apart.clone(),
         }
     }
 
@@ -422,6 +439,15 @@ impl App {
             self.account_profile_action(act);
             return;
         }
+        if let Action::Share(group, on) = action {
+            let saved = crate::socket::settings_file_path().ok_or(())
+                .and_then(|path| kasa_device::account_sync::prefs::set_shared(&path, group, on).map_err(|_| ()));
+            if saved.is_err() {
+                self.set_toast("설정을 저장하지 못했어요".into());
+            }
+            self.device_account.refresh();
+            return;
+        }
         if action == Action::CancelOAuth {
             if let Some(cancel) = &self.device_account.oauth_cancel {
                 if !cancel.swap(true, Ordering::AcqRel) {
@@ -440,7 +466,7 @@ impl App {
             action => action,
         };
         match action {
-            Action::OpenTerms | Action::OpenPrivacy | Action::OpenRecovery => unreachable!(),
+            Action::OpenTerms | Action::OpenPrivacy | Action::OpenRecovery | Action::Share(..) => unreachable!(),
             Action::OpenLogin => {
                 self.device_account.refresh();
                 if self.device_account.account.is_empty() {
@@ -706,6 +732,13 @@ pub(super) fn paint(
     } else if signed_in {
         profile::paint_profile(g, s, hits, caret, x, y, w);
         profile::paint_methods(g, s, hits, caret, x, y, w);
+        section_title(g, x, *y, "기기끼리 맞추기", "");
+        *y += 34.0;
+        for (group, title, what) in SHARED {
+            let on = !v.apart.contains(&group);
+            toggle_row_hint(g, s, hits, x, y, w, title, what, on, SettingsAction::DeviceAccount(Action::Share(group, !on)));
+        }
+        info_slab(g, x, y, w, SHARED_NOTE);
         if provider_buttons_ready(v) {
             info_slab(g, x, y, w, link_hint(v));
         }
@@ -805,7 +838,7 @@ pub(super) fn paint(
         x,
         y,
         w,
-        "로그인하면 이 기기가 등록되고, 외형·하단바 같은 설정과 기기 목록을 이 계정의 다른 기기와 맞춰요. 비밀 값·경로·업데이트 설정은 이 기기에만 남아요. 연결 상태는 「연결 기기」에서 보세요.",
+        "로그인하면 이 기기가 등록되고, 설정과 기기 목록을 이 계정의 다른 기기와 맞춰요. 비밀 값·경로·업데이트 설정은 이 기기에만 남아요. 연결 상태는 「연결 기기」에서 보세요.",
     );
     if let Some(message) = v.status["sync"]["message"].as_str() {
         info_slab(g, x, y, w, message);
@@ -1234,6 +1267,12 @@ pub(super) fn appkit_page(s: &Snapshot) -> crate::macos_ui::settings::Page {
             .row(Row::new("", "", Some(Control::Buttons(vec![act("취소", Action::Cancel), act("로그아웃", Action::Logout).primary()])))));
     } else if signed_in {
         groups.extend(profile::appkit_groups(s));
+        let mut shared = Group::new(Some("기기끼리 맞추기"));
+        for (group, title, what) in SHARED {
+            let on = !v.apart.contains(&group);
+            shared.push(Row::new(title, what, Some(Control::Switch { on, toggle: SettingsAction::DeviceAccount(Action::Share(group, !on)) })));
+        }
+        groups.push(shared.footer(SHARED_NOTE));
         let mut group = Group::new(None);
         if v.form {
             password_rows(&mut group, v);
@@ -1295,7 +1334,7 @@ pub(super) fn appkit_page(s: &Snapshot) -> crate::macos_ui::settings::Page {
         groups.push(Group::new(None).row(if *error { row.warn() } else { row }));
     }
     let mut about = Group::new(None)
-        .row(Row::new("", "로그인하면 이 기기가 등록되고, 외형·하단바 같은 설정과 기기 목록을 이 계정의 다른 기기와 맞춰요. 비밀 값·경로·업데이트 설정은 이 기기에만 남아요. 연결 상태는 「연결 기기」에서 보세요.", None));
+        .row(Row::new("", "로그인하면 이 기기가 등록되고, 설정과 기기 목록을 이 계정의 다른 기기와 맞춰요. 비밀 값·경로·업데이트 설정은 이 기기에만 남아요. 연결 상태는 「연결 기기」에서 보세요.", None));
     if let Some(message) = v.status["sync"]["message"].as_str() {
         about.push(Row::new("", message, None));
     }

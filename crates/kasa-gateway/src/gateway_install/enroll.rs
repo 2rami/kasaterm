@@ -375,7 +375,7 @@ pub(super) async fn status(
     AxPath((token, job)): AxPath<(String, String)>,
     headers: axum::http::HeaderMap,
 ) -> axum::response::Response {
-    let (Some((_, meta)), Some(origin)) = (gate.release(&token), gate.install_origin(&headers)) else {
+    let (Some((dir, meta)), Some(origin)) = (gate.release(&token), gate.install_origin(&headers)) else {
         return gone();
     };
     let (page, install) = links(&origin, &token);
@@ -383,24 +383,19 @@ pub(super) async fn status(
         Some(Job::Running) => html(
             StatusCode::OK,
             &format!(
-                "<meta http-equiv=refresh content=3><h1>기기를 등록하는 중이에요</h1>{}\
-<p class=dim>이 기기를 설치 목록에 올리고 앱을 다시 서명하고 있어요. 보통 1분 안에 끝나요 — 이 화면은 저절로 바뀌어요.</p>",
-                steps(2)
+                "<meta http-equiv=refresh content=3><div class=spin></div><h1>기기를 등록하는 중</h1>\
+<p class=dim>보통 1분 안에 끝나요. 이 화면은 저절로 바뀌니 그대로 두세요.</p>",
             ),
         ),
         Some(Job::Done { new }) => {
             let cookie = format!("{COOKIE}=1; Path=/relay/install; Max-Age=31536000; Secure; HttpOnly; SameSite=Lax");
-            let mut res = html(
+            let mut res = sheet(
                 StatusCode::OK,
                 &format!(
-                    "<h1>{}</h1><p class=meta>{} {} · 빌드 {}</p>{}<a class=btn href=\"{}\">설치</a>\
-<p class=dim>누르면 묻는 창에서 「설치」를 고르고 홈 화면에서 아이콘이 받아지는 것을 보세요.</p>",
-                    if new { "기기를 등록했어요" } else { "이미 등록된 기기예요" },
-                    esc(&meta.title),
-                    esc(&meta.version),
-                    esc(&meta.build),
-                    steps(3),
+                    "{}<a class=btn href=\"{}\">설치</a><p class=tip>{} 뜨는 창에서 「설치」를 누르면 홈 화면에 받아져요.</p>",
+                    app_head(&dir, &meta, &page),
                     esc(&install),
+                    if new { "기기를 등록했어요." } else { "이미 등록된 기기예요." },
                 ),
             );
             if let Ok(v) = axum::http::HeaderValue::from_str(&cookie) {

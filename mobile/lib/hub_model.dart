@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
+import 'account_prefs.dart';
 import 'hub_prefs.dart';
 import 'hub_snapshot.dart';
 import 'machine_look.dart';
@@ -153,6 +154,7 @@ class HubModel extends ChangeNotifier {
     : _prefs = prefs,
       _snapshots = snapshots ?? HubSnapshots.shared {
     _seed();
+    HubPrefs.arrived.addListener(_wearLook);
   }
 
   final Server server;
@@ -250,12 +252,23 @@ class HubModel extends ChangeNotifier {
 
   Future<void> setView(HubView next) async {
     if (_disposed) return;
+    final looked = !_sameLook(view, next);
     view = next;
     notifyListeners();
     _saveView = _saveView
         .catchError((Object _) {})
         .then((_) async => _prefs?.save(next));
     await _saveView;
+    if (looked) accountPrefs.changed('phone_rooms');
+  }
+
+  static bool _sameLook(HubView a, HubView b) => a.menu == b.menu && a.deviceRow == b.deviceRow && a.fold == b.fold;
+
+  void _wearLook() {
+    final next = HubPrefs.withLook(view, HubPrefs.arrived.value);
+    if (_disposed || _sameLook(view, next)) return;
+    view = next;
+    notifyListeners();
   }
 
   Future<void> _saveView = Future.value();
@@ -1053,6 +1066,7 @@ class HubModel extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    HubPrefs.arrived.removeListener(_wearLook);
     stop();
     super.dispose();
   }

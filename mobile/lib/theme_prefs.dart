@@ -58,6 +58,9 @@ class PhoneThemeSync {
   Future<void> _writes = Future.value();
   void Function()? onUnauthorized;
 
+  /// 이 기기만 따로 쓴다 — 계정에서 받지도 올리지도 않는다.
+  bool apart = false;
+
   Future<void> bind(AccountSession? account) async {
     final generation = ++_generation;
     final switching = _account != null;
@@ -79,7 +82,7 @@ class PhoneThemeSync {
 
   Future<void> refresh() async {
     final api = _api;
-    if (api == null || (_pendingWrites[_generation] ?? 0) > 0) return;
+    if (api == null || apart || (_pendingWrites[_generation] ?? 0) > 0) return;
     final generation = _generation;
     final edit = _edit;
     final request = ++_refreshSequence;
@@ -91,21 +94,32 @@ class PhoneThemeSync {
           (_snapshot != null && snapshot.revision < _snapshot!.revision)) {
         return;
       }
-      _snapshot = snapshot;
-      final mode = ThemeMode.values
-          .where((m) => m.name == snapshot.settings['mobile_theme_mode'])
-          .firstOrNull;
-      if (mode == null) return;
-      phoneThemeMode.value = mode;
-      await _prefs.save(mode);
+      await _wear(snapshot);
     } on AccountException catch (e) {
       if (generation == _generation && e.status == 401) onUnauthorized?.call();
     }
   }
 
+  Future<void> _wear(AccountSyncSnapshot snapshot) async {
+    _snapshot = snapshot;
+    final mode = ThemeMode.values
+        .where((m) => m.name == snapshot.settings['mobile_theme_mode'])
+        .firstOrNull;
+    if (mode == null || mode == phoneThemeMode.value) return;
+    phoneThemeMode.value = mode;
+    await _prefs.save(mode);
+  }
+
+  /// 다른 자리에서 이미 받은 계정 설정.
+  void take(AccountSyncSnapshot snapshot) {
+    if (_api == null || apart || (_pendingWrites[_generation] ?? 0) > 0) return;
+    if (_snapshot case final last? when snapshot.revision < last.revision) return;
+    unawaited(_wear(snapshot));
+  }
+
   Future<String?> setMode(ThemeMode mode) {
     final generation = _generation;
-    final api = _api;
+    final api = apart ? null : _api;
     final prefs = _prefs;
     _edit++;
     _pendingWrites[generation] = (_pendingWrites[generation] ?? 0) + 1;

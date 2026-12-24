@@ -1,4 +1,5 @@
 import 'conversation_cache.dart';
+import 'account_prefs.dart';
 import 'dart:async';
 
 import 'package:flutter/cupertino.dart' show CupertinoIcons, CupertinoThemeData;
@@ -452,6 +453,7 @@ class _RootScreenState extends State<RootScreen> with WidgetsBindingObserver {
       ..addListener(_freshRoutes);
     phoneThemeSync.bind(null);
     weather.bind(null);
+    unawaited(accountPrefs.load());
     _connection.addListener(_changed);
     _connection.beforeDisconnect = PushBridge.instance.unbind;
     PushBridge.instance.onPush = _prefetchPushed;
@@ -506,6 +508,7 @@ class _RootScreenState extends State<RootScreen> with WidgetsBindingObserver {
     _connection.dispose();
     phoneThemeSync.unbind();
     phoneAppIconSync.unbind();
+    accountPrefs.unbind();
     weather.unbind();
     WidgetsBinding.instance.removeObserver(this);
     PushBridge.instance.unbind();
@@ -515,6 +518,7 @@ class _RootScreenState extends State<RootScreen> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     phoneAppIconSync.setForeground(state == AppLifecycleState.resumed);
+    accountPrefs.setForeground(state == AppLifecycleState.resumed);
     if (state == AppLifecycleState.paused || state == AppLifecycleState.hidden) {
       ApprovalCenter.instance.setForeground(false);
       // 뒤로 간 앱은 언제 거둬질지 모른다 — 묶어 둔 지난 허브 쓰기를 지금 끝낸다.
@@ -524,8 +528,6 @@ class _RootScreenState extends State<RootScreen> with WidgetsBindingObserver {
       ApprovalCenter.instance.setForeground(true);
       unawaited(PushBridge.instance.retryCleanup());
       if (_connection.server case final server?) unawaited(PushBridge.reconcile(server));
-      unawaited(phoneThemeSync.refresh());
-      unawaited(weather.refresh());
       if (_connection.server == null) unawaited(_connection.retry());
     }
   }
@@ -754,6 +756,7 @@ class _RootScreenState extends State<RootScreen> with WidgetsBindingObserver {
       }
       phoneThemeSync.bind(_connection.account);
       weather.bind(_connection.account);
+      unawaited(accountPrefs.bind(_connection.account));
       final account = _connection.account;
       phoneThemeSync.onUnauthorized = () {
         if (_connection.account == account) {

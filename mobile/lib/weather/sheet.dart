@@ -287,17 +287,12 @@ class _WeatherSettingsControlsState extends State<WeatherSettingsControls> {
                   SettingsSwitch(title: 'OS 설정 무시', value: s.ignoreOs, onChanged: (v) => set(s.copyWith(ignoreOs: v))),
                 ],
               ),
-            SettingsGroup(
-              title: '동기화',
-              icons: false,
-              footer: [
-                '켜면 이 폰만 따로 고르고, 끄면 계정으로 다른 기기와 같이 맞춰요.',
-                if (!weather.perDevice.value) ?weather.syncNote.value,
-              ].join('\n'),
-              children: [
-                SettingsSwitch(title: '날씨는 기기마다', value: weather.perDevice.value, onChanged: weather.setPerDevice),
-              ],
-            ),
+            if (!weather.perDevice.value)
+              if (weather.syncNote.value case final note?)
+                Padding(
+                  padding: EdgeInsets.symmetric(horizontal: settingsPad(context), vertical: Look.cardGap),
+                  child: Text(note, style: Theme.of(context).textTheme.bodySmall),
+                ),
           ],
         ),
       );

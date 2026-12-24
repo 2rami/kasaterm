@@ -1398,12 +1398,7 @@ impl App {
                     Err(error) => self.set_toast(error),
                     Ok(text) => {
                         let ligatures = text.ligatures;
-                        if let Some(view) = self.settings_window.as_mut() {
-                            view.gpu.apply_terminal_text(text.clone());
-                        }
-                        if let Some(gpu) = self.gpu.as_mut() {
-                            gpu.apply_terminal_text(text);
-                        }
+                        self.show_terminal_text(text);
                         if ligatures_only {
                             self.settings_request_redraw();
                             for terminal in &mut self.aux.terminals {

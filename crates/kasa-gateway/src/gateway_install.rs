@@ -26,6 +26,7 @@ pub(super) fn routes() -> Router<Gate> {
         .route("/relay/install/{token}", get(page))
         .route("/relay/install/{token}/", get(page))
         .route("/relay/install/{token}/manifest.plist", get(manifest))
+        .route("/relay/install/{token}/icon.png", get(icon))
         .route(&format!("/relay/install/{{token}}/{IPA}"), get(ipa))
         .route("/relay/install/{token}/enroll.mobileconfig", get(enroll::profile))
         .route("/relay/install/{token}/enroll", axum::routing::post(enroll::attempt))
@@ -40,7 +41,7 @@ async fn private_response(mut response: axum::response::Response) -> axum::respo
         ("referrer-policy", "no-referrer"),
         ("x-robots-tag", "noindex, nofollow"),
         ("x-content-type-options", "nosniff"),
-        ("content-security-policy", "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'"),
+        ("content-security-policy", "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; frame-ancestors 'none'; base-uri 'none'"),
     ] {
         response.headers_mut().insert(
             axum::http::HeaderName::from_static(key),
@@ -153,28 +154,78 @@ fn html(status: StatusCode, body: &str) -> axum::response::Response {
     shell(status, body, "")
 }
 
-/// 앱과 같은 겉모습의 한 장 — 머리 막대 · 본문 카드 · 카드 밖 덧붙임(컴퓨터로 열었을 때의 QR).
+/// 앱과 같은 겉모습의 한 장 — 본문 카드 하나.
 fn shell(status: StatusCode, card: &str, extra: &str) -> axum::response::Response {
+    sheet(status, &format!("{}<section class=card>{card}</section>{extra}", kasa_device::web_look::bar("설치")))
+}
+
+fn sheet(status: StatusCode, body: &str) -> axum::response::Response {
     let page = format!(
         "<!doctype html><html lang=ko><meta charset=utf-8><meta name=viewport content=\"width=device-width,initial-scale=1,viewport-fit=cover\">\
-<title>KASATERM 설치</title><style>{}</style><body>{}<main class=os><section class=card>{card}</section>{extra}</main></body></html>",
+<title>KASATERM 설치</title><style>{}</style><body><main class=os>{body}</main></body></html>",
         kasa_device::web_look::CSS,
-        kasa_device::web_look::bar("설치"),
     );
     (status, [(header::CONTENT_TYPE, "text/html; charset=utf-8")], page).into_response()
 }
 
-/// 처음 기기의 세 걸음 — 지금 걸음(1부터)을 강조한다. 등록이 없는 관문은 걸음이 하나라 안 그린다.
+/// 버전 폴더에 함께 올린 그림이 있으면 그것, 카사텀이면 앱 아이콘. 다른 앱은 그림 없이 이름만 선다.
+fn icon_bytes(dir: &std::path::Path, meta: &Meta) -> Option<Vec<u8>> {
+    const MAX_ICON: u64 = 512 * 1024;
+    let own = dir.join("icon.png");
+    if std::fs::metadata(&own).is_ok_and(|m| m.is_file() && m.len() <= MAX_ICON) {
+        return std::fs::read(own).ok();
+    }
+    meta.bundle_id.to_ascii_lowercase().contains("kasaterm").then(|| include_bytes!("../assets/install-icon.png").to_vec())
+}
+
+async fn icon(State(gate): State<Gate>, AxPath(token): AxPath<String>) -> axum::response::Response {
+    match gate.release(&token).and_then(|(dir, meta)| icon_bytes(&dir, &meta)) {
+        Some(bytes) => ([(header::CONTENT_TYPE, "image/png")], bytes).into_response(),
+        None => StatusCode::NOT_FOUND.into_response(),
+    }
+}
+
+/// 빌드 번호(`YYMMDDHHMM`)를 사람이 읽는 때로. 다른 모양이면 번호 그대로.
+fn built_at(build: &str) -> String {
+    let part = |range: std::ops::Range<usize>| build.get(range).and_then(|v| v.parse::<u32>().ok());
+    match (build.len(), part(2..4), part(4..6), part(6..8), part(8..10)) {
+        (10, Some(month @ 1..=12), Some(day @ 1..=31), Some(hour @ 0..=23), Some(minute @ 0..=59)) => {
+            format!("{month}월 {day}일 {hour:02}:{minute:02}")
+        }
+        _ => format!("빌드 {build}"),
+    }
+}
+
+/// 아이콘 · 이름 · 버전. 앱 스토어의 앱 머리와 같은 차례다.
+fn app_head(dir: &std::path::Path, meta: &Meta, page: &str) -> String {
+    let art = icon_bytes(dir, meta).map(|_| format!("<img src=\"{}icon.png\" alt=\"\" width=88 height=88>", esc(page_path(page)))).unwrap_or_default();
+    let size = std::fs::metadata(dir.join(IPA)).map(|m| format!(" · {}MB", m.len().div_ceil(1024 * 1024))).unwrap_or_default();
+    format!(
+        "<header class=app>{art}<div><h1>{}</h1><p class=meta>{} · {}{size}</p></div></header>",
+        esc(&meta.title), esc(&meta.version), esc(&built_at(&meta.build)),
+    )
+}
+
+/// 주소에서 경로만 — 그림은 지금 연 주소에서 받아야 CSP(`img-src 'self'`)에 안 걸린다.
+fn page_path(page: &str) -> &str {
+    page.find("/relay/install/").map_or(page, |at| &page[at..])
+}
+
+/// 처음 기기의 세 걸음 — 지금 걸음(1부터)을 강조한다.
 pub(super) fn steps(now: u8) -> String {
-    let mut out = String::from("<ol class=steps aria-label=\"설치 순서\">");
-    for (i, name) in ["기기 등록", "프로파일 설치", "앱 설치"].into_iter().enumerate() {
+    let mut out = String::from("<ol class=steps aria-label=\"등록 순서\">");
+    for (i, name) in [
+        "아래 단추를 누르고 「허용」",
+        "설정 앱 맨 위 「프로파일이 다운로드됨」에서 「설치」",
+        "이 화면으로 돌아오면 「설치」",
+    ].into_iter().enumerate() {
         let i = i as u8 + 1;
         let class = match i.cmp(&now) {
             std::cmp::Ordering::Less => " class=done",
             std::cmp::Ordering::Equal => " class=now aria-current=step",
             std::cmp::Ordering::Greater => "",
         };
-        out.push_str(&format!("<li{class}><b>{i:02}</b>{name}</li>"));
+        out.push_str(&format!("<li{class}><b>{i}</b><span>{name}</span></li>"));
     }
     out.push_str("</ol>");
     out
@@ -193,55 +244,48 @@ fn qr_card(page: &str) -> String {
 }
 
 async fn page(State(gate): State<Gate>, AxPath(token): AxPath<String>, headers: axum::http::HeaderMap) -> axum::response::Response {
-    let (Some((_, meta)), Some(origin)) = (gate.release(&token), gate.install_origin(&headers)) else {
+    let (Some((dir, meta)), Some(origin)) = (gate.release(&token), gate.install_origin(&headers)) else {
         return gone();
     };
     let (page, install) = links(&origin, &token);
-    let head = format!("<h1>{}</h1><p class=meta>{} · 빌드 {}</p>", esc(&meta.title), esc(&meta.version), esc(&meta.build));
-    let enroll = format!("/relay/install/{token}/enroll.mobileconfig");
-    let known = headers
-        .get_all(header::COOKIE)
-        .iter()
-        .filter_map(|v| v.to_str().ok())
-        .flat_map(|v| v.split(';'))
-        .any(|pair| pair.trim().split_once('=').is_some_and(|(k, _)| k == enroll::COOKIE));
-    let body = if gate.enroll.signer.is_none() {
+    let head = app_head(&dir, &meta, &page);
+    let install = format!(
+        "<a class=btn href=\"{}\">설치</a><p class=tip>뜨는 창에서 「설치」를 누르면 홈 화면에 받아져요.</p>",
+        esc(&install)
+    );
+    // 대부분은 이미 등록한 기기로 새 버전을 받으러 온다. 등록은 한 번뿐이라 접어 두고, 등록을 마친 기기에는 더 조용히 둔다.
+    let enroll = gate.enroll.signer.is_some().then(|| {
+        let known = headers
+            .get_all(header::COOKIE)
+            .iter()
+            .filter_map(|v| v.to_str().ok())
+            .flat_map(|v| v.split(';'))
+            .any(|pair| pair.trim().split_once('=').is_some_and(|(k, _)| k == enroll::COOKIE));
         format!(
-            "{head}<a class=btn href=\"{}\">설치</a>\
-<p class=dim>등록된 폰·아이패드에서만 깔려요. 누르면 묻는 창에서 「설치」를 고르고 홈 화면에서 아이콘이 받아지는 것을 보세요.</p>",
-            esc(&install)
-        )
-    } else if known {
-        format!(
-            "{head}{}<a class=btn href=\"{}\">설치</a>\
-<p class=dim>누르면 묻는 창에서 「설치」를 고르세요. 처음 쓰는 다른 기기라면 그 기기에서 <a href=\"{}\">기기 등록</a>부터.</p>",
-            steps(3),
-            esc(&install),
-            esc(&enroll)
-        )
-    } else {
-        format!(
-            "{head}{}<a class=btn href=\"{}\">처음이면 — 기기 등록</a>\
-<p class=dim>「허용」을 누른 뒤 설정 앱 위쪽의 「프로파일이 다운로드됨」에서 「설치」를 한 번 누르면, 이 기기가 등록되고 \
-설치 화면으로 돌아와요. 기기에는 아무것도 남지 않아요.</p>\
-<a class=\"btn ghost\" href=\"{}\">이미 등록한 기기라면 — 바로 설치</a>",
+            "<details class=card><summary>{}</summary><div class=fold>{}<a class=\"btn ghost\" href=\"/relay/install/{token}/enroll.mobileconfig\">기기 등록</a>\
+<p class=dim>1분쯤 걸리고 한 번만 하면 돼요. 기기에는 아무것도 남지 않아요.</p></div></details>",
+            if known { "다른 기기에 처음 설치하기" } else { "이 기기에 처음 설치한다면 먼저 등록" },
             steps(1),
-            esc(&enroll),
-            esc(&install)
         )
-    };
-    shell(StatusCode::OK, &body, &qr_card(&page))
+    });
+    let only = if enroll.is_none() { "<p class=tip>등록된 폰·아이패드에서만 깔려요.</p>" } else { "" };
+    sheet(StatusCode::OK, &format!("{head}{install}{only}{}{}", enroll.unwrap_or_default(), qr_card(&page)))
 }
 
 async fn manifest(State(gate): State<Gate>, AxPath(token): AxPath<String>, headers: axum::http::HeaderMap) -> axum::response::Response {
-    let (Some((_, meta)), Some(origin)) = (gate.release(&token), gate.install_origin(&headers)) else {
+    let (Some((dir, meta)), Some(origin)) = (gate.release(&token), gate.install_origin(&headers)) else {
         return StatusCode::NOT_FOUND.into_response();
     };
+    // 설치 창과 홈 화면의 받는 중 그림. 없으면 iOS 가 빈 네모를 세운다.
+    let art = icon_bytes(&dir, &meta).map(|_| ["display-image", "full-size-image"].map(|kind| format!(
+        "<dict><key>kind</key><string>{kind}</string><key>url</key><string>{}</string></dict>",
+        esc(&format!("{origin}/relay/install/{token}/icon.png")),
+    )).concat()).unwrap_or_default();
     let plist = format!(
         r#"<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict><key>items</key><array><dict>
-<key>assets</key><array><dict><key>kind</key><string>software-package</string><key>url</key><string>{}</string></dict></array>
+<key>assets</key><array><dict><key>kind</key><string>software-package</string><key>url</key><string>{}</string></dict>{art}</array>
 <key>metadata</key><dict><key>bundle-identifier</key><string>{}</string><key>bundle-version</key><string>{}</string><key>kind</key><string>software</string><key>title</key><string>{}</string></dict>
 </dict></array></dict></plist>
 "#,

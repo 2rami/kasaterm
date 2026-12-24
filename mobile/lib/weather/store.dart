@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
+import '../account_prefs.dart';
 import '../relay_account.dart';
 import 'model.dart';
 
@@ -69,11 +70,15 @@ class WeatherStore with WidgetsBindingObserver {
       return;
     }
     final local = await _read('settings');
-    final device = await _read('per_device');
     final overrides = await _read('cards');
     if (generation != _generation) return;
+    if (await _read('per_device') == true) {
+      // 날씨만 따로 쓰던 이전 버전의 스위치 — 「기기끼리 맞추기」로 옮긴다.
+      await _write('per_device', false);
+      await accountPrefs.setShared(SharedGroup.work, false);
+    }
+    if (generation != _generation) return;
     settings.value = WeatherSettings.fromJson(local);
-    perDevice.value = device == true;
     cards.value = {
       if (overrides is Map)
         for (final e in overrides.entries)
@@ -97,21 +102,38 @@ class WeatherStore with WidgetsBindingObserver {
     try {
       final snap = await api.readSyncWith(_keys);
       if (generation != _generation) return;
-      _snapshot = snap;
-      final raw = snap.settings['weather'];
-      if (raw is Map) {
-        settings.value = WeatherSettings.fromJson(raw);
-        await _write('settings', settings.value.toJson());
-      }
+      await _wear(snap);
       syncNote.value = null;
     } on AccountException catch (e) {
       if (generation == _generation) syncNote.value = e.message;
     }
   }
 
+  Future<void> _wear(AccountSyncSnapshot snap) async {
+    _snapshot = snap;
+    final raw = snap.settings['weather'];
+    if (raw is! Map) return;
+    final next = WeatherSettings.fromJson(raw);
+    if (jsonEncode(next.toJson()) == jsonEncode(settings.value.toJson())) return;
+    settings.value = next;
+    await _write('settings', next.toJson());
+  }
+
+  /// 다른 자리에서 이미 받은 계정 설정. 막대를 끄는 중이거나 보내는 중이면 다음 번에 받는다.
+  void take(AccountSyncSnapshot snap) {
+    if (_api == null || perDevice.value || _touched.isRunning && _touched.elapsed < const Duration(seconds: 4)) return;
+    if (_snapshot case final last? when snap.revision < last.revision) return;
+    unawaited(_wear(snap));
+  }
+
+  final _touched = Stopwatch();
+
   /// [commit] 가 거짓이면 화면만 바꾼다 — 끌고 있는 막대가 한 칸마다 계정에 쓰지 않게.
   Future<void> set(WeatherSettings next, {bool commit = true}) {
     settings.value = next;
+    _touched
+      ..reset()
+      ..start();
     if (!commit) return _writes;
     final generation = _generation;
     final api = _api;
@@ -136,12 +158,6 @@ class WeatherStore with WidgetsBindingObserver {
       }
     });
     return _writes;
-  }
-
-  Future<void> setPerDevice(bool on) async {
-    perDevice.value = on;
-    await _write('per_device', on);
-    if (!on) await set(settings.value);
   }
 
   Future<void> setCard(String id, CardWeather w) async {

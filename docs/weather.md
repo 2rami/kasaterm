@@ -72,7 +72,7 @@
 ## 폰 (`mobile/lib/weather/`)
 
 같은 모델이다. 「창」은 카드, 「초점」은 방금 만지거나 스크롤한 카드. 폰은 배터리를 고려해 기기별로 따로 고를 수 있다
-(계정 동기화에서 「날씨는 기기마다」 선택).
+(설정 「계정 · 기기끼리 맞추기」의 「작업 표시」).
 
 - `model.dart` 설정·판정(데스크톱 `model.rs` 와 같은 JSON), `store.dart` 저장·계정 동기화(`/relay/account-sync` 에
   `x-kasa-sync-keys: weather`)·카드별 덮어쓰기·초점, `sim.dart` 카드 유리의 물, `card.dart` 카드, `scene.dart` 화면 층,

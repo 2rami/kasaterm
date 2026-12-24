@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import 'hub_menu.dart';
@@ -68,6 +69,35 @@ class HubPrefs {
   static const _hiddenKey = 'hub.hidden';
   static const _arrangementKey = 'hub.arrangement';
   static const _all = '*';
+
+  /// 다른 기기에서 온 모양 — 떠 있는 방 화면이 받아 입는다.
+  static final arrived = ValueNotifier<Object?>(null);
+
+  static Map<String, Object?> lookOf(HubView v) => {'menu': v.menu.toJson(), 'device_row': v.deviceRow, 'fold': v.fold};
+
+  static HubView withLook(HubView v, Object? look) => look is Map
+      ? v.copyWith(menu: HubMenu.fromJson(look['menu']), deviceRow: look['device_row'] == true, fold: look['fold'] == true)
+      : v;
+
+  static Future<Object?> readLook() async {
+    try {
+      final look = _arrangement(await _storage.read(key: _lookKey));
+      return look.isEmpty ? null : look;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Future<void> takeLook(Object? look) async {
+    if (look is! Map) return;
+    final next = lookOf(withLook(const HubView(), look));
+    try {
+      await _storage.write(key: _lookKey, value: jsonEncode(next));
+    } catch (_) {
+      // 저장소가 막혀도 이번 화면은 받은 대로 보인다.
+    }
+    arrived.value = next;
+  }
   static const _storage = FlutterSecureStorage();
 
   Future<HubView> load() async {
@@ -107,7 +137,7 @@ class HubPrefs {
   Future<void> save(HubView v) async {
     try {
       await _storage.write(key: _key(_machineKey), value: v.machine ?? _all);
-      await _storage.write(key: _lookKey, value: jsonEncode({'menu': v.menu.toJson(), 'device_row': v.deviceRow, 'fold': v.fold}));
+      await _storage.write(key: _lookKey, value: jsonEncode(lookOf(v)));
       await _storage.write(
         key: _key(_hiddenKey),
         value: encodeHidden(v.hidden),

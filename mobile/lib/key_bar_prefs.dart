@@ -4,6 +4,8 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
+import 'account_prefs.dart';
+
 /// 키 그림 — `assets/icons/keys/` 의 선 그림. 터미널 키는 [TermKey.asset], 화면 거울만 쓰는 그림(alt·shift·글 넣기·
 /// 드래그·space)도 같은 곳에 둔다.
 String keyGlyph(String name) => 'assets/icons/keys/$name.svg';
@@ -172,7 +174,23 @@ class KeyBarPrefs extends ValueNotifier<KeyBarLayout> {
     _edited = true;
     if (next == value) return;
     value = next;
-    unawaited(_save(next));
+    unawaited(_save(next).then((_) => accountPrefs.changed('phone_keys')));
+  }
+
+  /// 계정에 올릴 값. 기본 그대로면 null.
+  Future<Object?> shared() async {
+    await ensureLoaded();
+    return _edited || !value.isStandard ? jsonDecode(value.encode()) : null;
+  }
+
+  /// 다른 기기에서 고른 키 줄.
+  Future<void> take(Object? layout) async {
+    if (layout is! Map) return;
+    await ensureLoaded();
+    final next = KeyBarLayout.decode(jsonEncode(layout));
+    if (next == value) return;
+    value = next;
+    await _save(next);
   }
 
   Future<void> _save(KeyBarLayout layout) async {

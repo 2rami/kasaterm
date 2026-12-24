@@ -39,6 +39,9 @@ impl Local {
     }
 }
 
+/// 따로 쓰는 동안 고른 아이콘은 이 기기 것이다 — 다시 맞출 때 계정 것을 덮지 않는다.
+pub(super) fn forget_pending(settings: &mut serde_json::Map<String, Value>) { settings.remove(PENDING); }
+
 pub fn choose(path: &std::path::Path, icon: &str) -> Result<(), String> {
     if !VARIANTS.contains(&icon) { return Err("unknown app icon".into()); }
     let account = super::current_account();

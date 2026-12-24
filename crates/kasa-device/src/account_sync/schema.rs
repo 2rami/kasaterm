@@ -3,8 +3,11 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use super::prefs;
+
 pub const MAX_BODY: usize = 128 * 1024;
 const MAX_MACHINES: usize = 128;
+const MAX_SETTINGS: usize = 192;
 
 /// Keys a client must ask for by name (header `KEYS_HEADER`, comma separated). Every
 /// validator here rejects a whole snapshot that holds a key it does not know, so a key
@@ -13,18 +16,24 @@ pub const OPT_IN_KEYS: &[&str] = &["weather", "character_picks", "device_names",
 pub const KEYS_HEADER: &str = "x-kasa-sync-keys";
 
 pub fn opt_in_header() -> String {
-    OPT_IN_KEYS.join(",")
+    OPT_IN_KEYS.iter().copied().chain(prefs::DESKTOP.iter().map(|pref| pref.key)).collect::<Vec<_>>().join(",")
 }
 
-/// The opt-in keys a request named.
-pub fn accepted_keys(header: Option<&str>) -> Vec<&'static str> {
-    let named: Vec<&str> = header.unwrap_or("").split(',').map(str::trim).collect();
-    OPT_IN_KEYS.iter().copied().filter(|k| named.contains(k)).collect()
+/// Hidden until a request names it: the opt-in keys, and any preference the relay only carries.
+pub(super) fn asked_for(key: &str) -> bool {
+    OPT_IN_KEYS.contains(&key) || !built_in(key)
 }
 
-/// What a client may see: opt-in keys it did not name are left out.
-pub fn visible(mut snapshot: Snapshot, accepted: &[&str]) -> Snapshot {
-    snapshot.settings.retain(|key, _| !OPT_IN_KEYS.contains(&key.as_str()) || accepted.contains(&key.as_str()));
+/// The hidden keys a request named.
+pub fn accepted_keys(header: Option<&str>) -> Vec<String> {
+    header.unwrap_or("").split(',').map(str::trim).take(MAX_SETTINGS)
+        .filter(|key| asked_for(key) && (built_in(key) || prefs::carried_name(key)))
+        .map(str::to_string).collect()
+}
+
+/// What a client may see: hidden keys it did not name are left out.
+pub fn visible(mut snapshot: Snapshot, accepted: &[String]) -> Snapshot {
+    snapshot.settings.retain(|key, _| !asked_for(key) || accepted.contains(key));
     snapshot
 }
 
@@ -189,7 +198,7 @@ pub fn valid_setting(key: &str, v: &Value) -> bool {
         "device_names" => device_names(v),
         super::choice::KEY => super::choice::valid(v),
         super::order::KEY => super::order::valid(v),
-        _ => false,
+        _ => prefs::find(key).is_some_and(|pref| pref.valid(v)),
     }
 }
 
@@ -254,12 +263,17 @@ pub fn safe_local_machine(local: &Value) -> Option<Value> {
 }
 
 fn validate_maps(settings: &BTreeMap<String, Value>, machines: &BTreeMap<String, Value>, patch: bool) -> Result<(), String> {
-    if settings.len() > 64 || machines.len() > MAX_MACHINES { return Err("too_many_entries".into()); }
+    if settings.len() > MAX_SETTINGS || machines.len() > MAX_MACHINES { return Err("too_many_entries".into()); }
     for (key, value) in settings {
-        if value.is_null() && patch {
-            // A tombstone cannot name a field whose value would never be allowed.
-            if !known_setting(key) { return Err("unsupported_setting".into()); }
-        } else if !valid_setting(key, value) { return Err("unsupported_setting".into()); }
+        // A tombstone cannot name a field whose value would never be allowed.
+        let fits = match (value.is_null() && patch, built_in(key)) {
+            (true, true) => true,
+            (true, false) => prefs::carried_name(key),
+            (false, true) => valid_setting(key, value),
+            // 관문은 새 표시 선호의 뜻을 모른 채로 넘긴다 — 설정을 하나 더할 때마다 관문을 갈지 않게. 뜻은 받는 기기가 제 목록으로 가린다.
+            (false, false) => prefs::carried(key, value),
+        };
+        if !fits { return Err("unsupported_setting".into()); }
     }
     for (id, value) in machines {
         if !valid_machine_id(id) || !(patch && value.is_null() || valid_machine(value)) {
@@ -269,7 +283,12 @@ fn validate_maps(settings: &BTreeMap<String, Value>, machines: &BTreeMap<String,
     Ok(())
 }
 
+/// 이 기기가 뜻을 아는 설정.
 pub fn known_setting(key: &str) -> bool {
+    built_in(key) || prefs::find(key).is_some()
+}
+
+fn built_in(key: &str) -> bool {
     matches!(key, "language" | "mobile_theme_mode" | "theme" | "theme_system_light" | "theme_system_dark" | "accent" | "shape"
         | "character_theme" | "cursor_shape" | "mouse_cursor" | "tab_position" | "ui_font" | "font_size"
         | "min_contrast" | "cursor_thickness" | "cursor_color" | "status_bar_h" | "pane_footer_h"
@@ -364,6 +383,20 @@ mod tests {
         snapshot.settings.insert("device_names".into(), names);
         assert!(!visible(snapshot.clone(), &accepted_keys(None)).settings.contains_key("device_names"));
         assert!(visible(snapshot, &accepted_keys(Some("device_names"))).settings.contains_key("device_names"));
+    }
+
+    #[test]
+    fn a_relay_carries_named_preferences_it_does_not_know_and_hides_them_from_the_rest() {
+        let patch = |key: &str, value: Value| Patch { settings: [(key.into(), value)].into(), ..Default::default() };
+        assert_eq!(validate_patch(&patch("added_next_year", json!("row"))), Ok(()));
+        assert_eq!(validate_patch(&patch("added_next_year", json!(null))), Ok(()));
+        for (key, value) in [("device_token", json!("x")), ("default_cwd", json!("x")), ("added_next_year", json!("/Users/x")), ("theme", json!("a b"))] {
+            assert!(validate_patch(&patch(key, value)).is_err(), "{key}");
+        }
+        let snapshot = Snapshot { settings: [("theme".into(), json!("ink")), ("added_next_year".into(), json!("row"))].into(), ..Default::default() };
+        assert_eq!(visible(snapshot.clone(), &accepted_keys(None)).settings.len(), 1);
+        assert_eq!(visible(snapshot, &accepted_keys(Some("weather, added_next_year"))).settings["added_next_year"], "row");
+        assert!(accepted_keys(Some("theme,device_token,BAD KEY")).is_empty());
     }
 
     #[test]

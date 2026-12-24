@@ -21,6 +21,22 @@ impl App {
         kasa_device::browser_sync::spawn(crate::render::pane_identity::local_device_name);
     }
 
+    pub(crate) fn show_terminal_text(&mut self, text: terminal_text::Preferences) {
+        if let Some(view) = self.settings_window.as_mut() {
+            view.gpu.apply_terminal_text(text.clone());
+        }
+        if let Some(gpu) = self.gpu.as_mut() {
+            gpu.apply_terminal_text(text);
+        }
+    }
+
+    fn reload_terminal_text(&mut self, settings: &serde_json::Value) {
+        let text = terminal_text::Preferences::from_settings(settings);
+        if self.gpu.as_ref().is_none_or(|gpu| gpu.terminal_text == text) { return; }
+        for terminal in &mut self.aux.terminals { terminal.gpu.set_ligatures(text.ligatures); }
+        self.show_terminal_text(text);
+    }
+
     pub(crate) fn apply_account_sync(&mut self, request: kasa_device::account_sync::PendingApply) -> Result<(), String> {
         // Search is local-only; connection drafts compare their saved entry on commit.
         // Leaving either open must not stall account synchronization indefinitely.
@@ -47,6 +63,7 @@ impl App {
         self.cursor_thickness = socket::read_cursor_thickness();
         self.terminal_prefs = terminal_preferences::Prefs::from_settings(&settings);
         self.mouse_cursor = socket::read_mouse_cursor();
+        self.reload_terminal_text(&settings);
         self.font_size = socket::read_font_size();
         theme::apply_from_settings_read_only();
         self.general.icon = crate::app_general::Icon::from_key(settings["app_icon"].as_str());

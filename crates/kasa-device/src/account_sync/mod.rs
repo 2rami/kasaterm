@@ -1,10 +1,12 @@
 pub mod app_icon;
 pub mod choice;
 pub mod order;
+pub mod prefs;
 pub mod schema;
 pub mod server;
 pub mod local;
 
+use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -25,6 +27,9 @@ pub struct PendingApply {
     created: std::time::Instant,
     icon_local: app_icon::Local,
     icon_keep_pending: bool,
+    /// 관문이 아직 몰라 못 보낸 값. 보낸 것으로 적으면 관문이 새로워진 뒤에도 영영 안 올라간다.
+    withheld: BTreeSet<String>,
+    own_groups: Vec<prefs::Group>,
 }
 
 impl PendingApply {
@@ -168,20 +173,42 @@ fn relay_lacks_opt_in(relay: &str) -> bool {
         .is_some_and(|(legacy, until)| legacy == relay && std::time::Instant::now() < until)
 }
 
-fn without_opt_in(changes: &mut local::Delta) -> bool {
+fn without_opt_in(changes: &mut local::Delta, withheld: &mut BTreeSet<String>) -> bool {
     let before = changes.settings.len();
-    changes.settings.retain(|key, _| !schema::OPT_IN_KEYS.contains(&key.as_str()));
+    changes.settings.retain(|key, _| {
+        let sent = !schema::asked_for(key);
+        if !sent { withheld.insert(key.clone()); }
+        sent
+    });
     changes.settings.len() != before
 }
 
-fn same_revision_view(previous: &Snapshot, remote: &Snapshot) -> bool {
-    // An upgrade may request a previously hidden opt-in key at the same server revision.
+/// The icon and the account choice carry their own intent; every other setting follows one rule.
+fn plain(key: &str) -> bool { key != app_icon::KEY && key != choice::KEY }
+
+/// Settings this device keeps to itself are absent from everything the pass compares, so they are
+/// neither sent, nor read as deleted, nor overwritten.
+fn keep_own(snapshot: &mut Snapshot, own: &[prefs::Group]) {
+    snapshot.settings.retain(|key, _| !prefs::Group::of(key).is_some_and(|group| own.contains(&group)));
+}
+
+/// A key the account and this device never exchanged — new in this version, or shared again after being kept
+/// apart. Whoever stored it first owns the value; the others follow it instead of overwriting it in turn.
+fn yield_first(changes: &mut local::Delta, previous: Option<&Binding>, remote: &Snapshot) {
+    let Some(binding) = previous else { return };
+    changes.settings.retain(|key, _| !plain(key) || !remote.settings.contains_key(key)
+        || binding.observed.settings.contains_key(key) || binding.remote.settings.contains_key(key));
+}
+
+fn same_revision_view(previous: &Snapshot, remote: &Snapshot, rejoined: &[prefs::Group]) -> bool {
+    // An upgrade may request a previously hidden key at the same server revision, and so may a group shared again.
     previous.machines == remote.machines
         && previous.settings.iter()
             .filter(|(key, _)| schema::known_setting(key))
             .all(|(key, value)| remote.settings.get(key) == Some(value))
         && remote.settings.keys().all(|key| {
-            previous.settings.contains_key(key) || schema::OPT_IN_KEYS.contains(&key.as_str())
+            previous.settings.contains_key(key) || schema::asked_for(key)
+                || prefs::Group::of(key).is_some_and(|group| rejoined.contains(&group))
         })
 }
 
@@ -193,18 +220,27 @@ pub async fn synchronize(
     authorize().map_err(|_| SyncError::Changed)?;
     let account = local::account_key(&credential.relay, &credential.account);
     local::note_account(&paths, &account).map_err(|_| SyncError::Failed)?;
-    let (original, owner, icon_local) = {
+    let (mut original, owner, icon_local, own_groups) = {
         let _guard = local::lock_files().map_err(|_| SyncError::Failed)?;
         let settings = local::read_json(&paths.settings, json!({})).map_err(|_| SyncError::Failed)?;
         let machines = local::read_json(&paths.machines, json!([])).map_err(|_| SyncError::Failed)?;
         let owner = settings.get(choice::OWNER_KEY).and_then(Value::as_str).map(str::to_string);
-        (local::snapshot_values(&settings, &machines).map_err(|_| SyncError::Failed)?, owner, app_icon::Local::read(&settings))
+        (local::snapshot_values(&settings, &machines).map_err(|_| SyncError::Failed)?, owner, app_icon::Local::read(&settings), prefs::off(&settings))
     };
+    keep_own(&mut original, &own_groups);
     let bindings = local::load_bindings(&paths.binding).map_err(|_| SyncError::Failed)?;
-    let previous = bindings.accounts.get(&account);
+    let previous = bindings.accounts.get(&account).cloned().map(|mut binding| {
+        keep_own(&mut binding.remote, &own_groups);
+        keep_own(&mut binding.observed, &own_groups);
+        binding
+    });
+    let previous = previous.as_ref();
+    let rejoined: Vec<_> = prefs::Group::ALL.into_iter()
+        .filter(|group| !own_groups.contains(group) && previous.is_some_and(|binding| binding.own.iter().any(|id| id == group.id()))).collect();
     let mut remote = get_remote(client, credential).await?;
+    keep_own(&mut remote, &own_groups);
     if previous.is_some_and(|binding| remote.revision < binding.remote.revision
-        || (remote.revision == binding.remote.revision && !same_revision_view(&binding.remote, &remote))) {
+        || (remote.revision == binding.remote.revision && !same_revision_view(&binding.remote, &remote, &rejoined))) {
         return Err(SyncError::Failed);
     }
     authorize().map_err(|_| SyncError::Changed)?;
@@ -218,10 +254,22 @@ pub async fn synchronize(
         let entry = original.machines.get(id).or_else(|| previous.and_then(|binding| binding.observed.machines.get(id)));
         !local::is_own_machine(id, entry, own)
     });
+    let first_account = bindings.first_account.as_deref() == Some(account.as_str());
+    yield_first(&mut changes, previous, &remote);
+    // A value both sides call settled but the account never held was lost on the way — a relay that did not know
+    // the key yet, or a device that joined without seeding. Only the first account may fill such a gap.
+    if let (Some(binding), true) = (previous, first_account) {
+        for (key, value) in &original.settings {
+            if plain(key) && !remote.settings.contains_key(key) && !binding.remote.settings.contains_key(key) {
+                changes.settings.entry(key.clone()).or_insert_with(|| value.clone());
+            }
+        }
+    }
     // An explicit icon choice belongs to the account that made it. On upgrade, the first
     // account may seed an existing local icon only while the server has no icon preference.
-    let icon_pending = icon_local.pending_for(&account);
-    let icon_migration = icon_local.unowned() && bindings.first_account.as_deref() == Some(account.as_str())
+    let icon_shared = !own_groups.contains(&prefs::Group::Look);
+    let icon_pending = icon_shared && icon_local.pending_for(&account);
+    let icon_migration = icon_shared && icon_local.unowned() && first_account
         && !remote.settings.contains_key(app_icon::KEY);
     changes.settings.remove(app_icon::KEY);
     if icon_pending || icon_migration {
@@ -236,8 +284,9 @@ pub async fn synchronize(
     let foreign = local_choice.is_some() && owner.as_deref() != Some(account.as_str());
     let mine = if foreign { None } else { local_choice.clone() };
     let mut choice_allowed = !relay_lacks_opt_in(&credential.relay);
+    let mut withheld = BTreeSet::new();
     if !choice_allowed {
-        without_opt_in(&mut changes);
+        without_opt_in(&mut changes, &mut withheld);
     }
     let mut done = false;
     for _ in 0..4 {
@@ -267,7 +316,7 @@ pub async fn synchronize(
             .header(schema::KEYS_HEADER, schema::opt_in_header())
             .bearer_auth(&credential.token).json(&patch).send().await.map_err(|_| SyncError::Failed)?;
         let status = response.status().as_u16();
-        if status == 400 && (without_opt_in(&mut changes) || publish.is_some()) {
+        if status == 400 && (without_opt_in(&mut changes, &mut withheld) || publish.is_some()) {
             if let Ok(mut until) = LEGACY_RELAY_UNTIL.lock() {
                 *until = Some((credential.relay.clone(), std::time::Instant::now() + Duration::from_secs(600)));
             }
@@ -281,7 +330,9 @@ pub async fn synchronize(
             .map(schema::known_only)
             .map_err(|_| SyncError::Failed)?;
         validate_snapshot(&remote).map_err(|_| SyncError::Failed)?;
+        keep_own(&mut remote, &own_groups);
         authorize().map_err(|_| SyncError::Changed)?;
+        if status == 409 { yield_first(&mut changes, previous, &remote); }
         if status == 409 && icon_migration && remote.settings.contains_key(app_icon::KEY) {
             changes.settings.remove(app_icon::KEY);
         }
@@ -292,7 +343,7 @@ pub async fn synchronize(
     if !done { return Err(SyncError::Failed); }
     authorize().map_err(|_| SyncError::Changed)?;
     let mut expected = local::remote_effect(previous, &original, &remote);
-    let icon_keep_pending = (icon_pending && remote.settings.get(app_icon::KEY) != original.settings.get(app_icon::KEY))
+    let icon_keep_pending = !icon_shared || (icon_pending && remote.settings.get(app_icon::KEY) != original.settings.get(app_icon::KEY))
         || (icon_migration && !remote.settings.contains_key(app_icon::KEY));
     let icon = if icon_keep_pending { original.settings.get(app_icon::KEY) } else { remote.settings.get(app_icon::KEY) };
     match icon {
@@ -312,7 +363,7 @@ pub async fn synchronize(
         Some(value) => { expected.settings.insert(choice::KEY.into(), value); }
         None => { expected.settings.remove(choice::KEY); }
     }
-    apply(PendingApply { stamp, account, paths, original, expected, remote, created: std::time::Instant::now(), icon_local, icon_keep_pending }).map_err(|_| SyncError::Changed)
+    apply(PendingApply { stamp, account, paths, original, expected, remote, created: std::time::Instant::now(), icon_local, icon_keep_pending, withheld, own_groups }).map_err(|_| SyncError::Changed)
 }
 
 /// The signed-in KASA account as the local sync files name it — what owns a local choice.
@@ -402,7 +453,14 @@ pub fn apply_files(request: &PendingApply) -> Result<(), String> {
             observed.machines.insert(id.clone(), value.clone());
         }
     }
-    bindings.accounts.insert(request.account.clone(), Binding { remote: request.remote.clone(), observed });
+    for key in &request.withheld {
+        match request.remote.settings.get(key) {
+            Some(value) => { observed.settings.insert(key.clone(), value.clone()); }
+            None => { observed.settings.remove(key); }
+        }
+    }
+    bindings.accounts.insert(request.account.clone(), Binding { remote: request.remote.clone(), observed,
+        own: request.own_groups.iter().map(|group| group.id().into()).collect() });
     local::write_private(&request.paths.binding, &serde_json::to_value(bindings).map_err(|_| "binding invalid")?)?;
     crate::machines::poke();
     Ok(())
@@ -547,6 +605,91 @@ mod tests {
         assert_eq!(remote.settings.get("theme"), Some(&json!("ink")));
         assert!(!remote.settings.contains_key("weather"));
         assert_eq!(local::read_json(&paths.settings, json!({})).unwrap()["weather"]["amount"], "rain");
+        server.abort();
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[tokio::test]
+    async fn values_an_old_relay_refused_reach_it_once_it_is_replaced() {
+        let (credential, state, server) = fixture().await;
+        let (root, a, b) = rig("late-relay");
+        let client = reqwest::Client::new();
+        let allow = || Ok(());
+        let apply = |request| apply_files(&request);
+        let sync = |paths| synchronize(&client, &credential, Stamp::fixture(), paths, &allow, &apply);
+        local::write_private(&a.settings, &json!({"theme":"graphite"})).unwrap();
+        sync(a.clone()).await.unwrap();
+        state.legacy.store(true, Ordering::Release);
+        local::edit_json(&a.settings, json!({}), |v| { v["weather"] = json!({"enabled":true}); v["sidebar_rooms"] = json!("fold"); Ok(()) }).unwrap();
+        sync(a.clone()).await.unwrap();
+        assert!(!state.store.get("alice").unwrap().settings.contains_key("weather"));
+        assert_eq!(local::read_json(&a.settings, json!({})).unwrap()["sidebar_rooms"], "fold", "못 보내도 이 기기 값은 그대로");
+        state.legacy.store(false, Ordering::Release);
+        *LEGACY_RELAY_UNTIL.lock().unwrap() = None;
+        sync(a.clone()).await.unwrap();
+        assert_eq!(state.store.get("alice").unwrap().settings["sidebar_rooms"], "fold");
+        sync(b.clone()).await.unwrap();
+        assert_eq!(local::read_json(&b.settings, json!({})).unwrap()["weather"]["enabled"], true);
+        server.abort();
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_value_lost_on_the_way_is_sent_again_but_never_over_an_existing_one() {
+        let (credential, state, server) = fixture().await;
+        let (root, a, b) = rig("lost");
+        let client = reqwest::Client::new();
+        let allow = || Ok(());
+        let apply = |request| apply_files(&request);
+        let sync = |paths| synchronize(&client, &credential, Stamp::fixture(), paths, &allow, &apply);
+        for (paths, settings) in [(&a, json!({"theme":"graphite"})), (&b, json!({"theme":"ink"}))] { local::write_private(&paths.settings, &settings).unwrap(); }
+        sync(a.clone()).await.unwrap();
+        sync(b.clone()).await.unwrap();
+        // 이전 버전이 보냈다고 적었지만 관문에는 없는 값.
+        for (paths, value) in [(&a, "always"), (&b, "never")] {
+            local::edit_json(&paths.settings, json!({}), |v| { v["tab_icons_color"] = json!(value); Ok(()) }).unwrap();
+            local::edit_json(&paths.binding, json!({}), |v| {
+                for (_, account) in v["accounts"].as_object_mut().unwrap() { account["observed"]["settings"]["tab_icons_color"] = json!(value); }
+                Ok(())
+            }).unwrap();
+        }
+        sync(a.clone()).await.unwrap();
+        assert_eq!(state.store.get("alice").unwrap().settings["tab_icons_color"], "always");
+        sync(b.clone()).await.unwrap();
+        assert_eq!(state.store.get("alice").unwrap().settings["tab_icons_color"], "always", "먼저 올린 값이 남는다");
+        assert_eq!(local::read_json(&b.settings, json!({})).unwrap()["tab_icons_color"], "always");
+        server.abort();
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_group_kept_apart_neither_sends_nor_follows_and_rejoins_the_account() {
+        let (credential, state, server) = fixture().await;
+        let (root, a, b) = rig("apart");
+        let client = reqwest::Client::new();
+        let allow = || Ok(());
+        let apply = |request| apply_files(&request);
+        let sync = |paths| synchronize(&client, &credential, Stamp::fixture(), paths, &allow, &apply);
+        let read = |paths: &Paths| local::read_json(&paths.settings, json!({})).unwrap();
+        local::write_private(&a.settings, &json!({"theme":"graphite","accent":"blue","app_icon":"night","font_size":12})).unwrap();
+        sync(a.clone()).await.unwrap();
+        sync(b.clone()).await.unwrap();
+        assert_eq!(read(&b)["app_icon"], "night");
+        prefs::set_shared(&b.settings, prefs::Group::Look, false).unwrap();
+        local::edit_json(&b.settings, json!({}), |v| { v["theme"] = json!("ink"); Ok(()) }).unwrap();
+        app_icon::choose_for(&b.settings, "rain", Some(owner(&credential))).unwrap();
+        sync(b.clone()).await.unwrap();
+        let account = state.store.get("alice").unwrap().settings;
+        assert_eq!((&account["theme"], &account["app_icon"], &account["accent"]), (&json!("graphite"), &json!("night"), &json!("blue")), "따로 쓰는 값은 올라가지도 지워지지도 않는다");
+        local::edit_json(&a.settings, json!({}), |v| { v["accent"] = json!("pink"); v["font_size"] = json!(15); Ok(()) }).unwrap();
+        sync(a.clone()).await.unwrap();
+        sync(b.clone()).await.unwrap();
+        assert_eq!((&read(&b)["theme"], &read(&b)["accent"], &read(&b)["app_icon"], &read(&b)["font_size"]),
+            (&json!("ink"), &json!("blue"), &json!("rain"), &json!(15)), "다른 묶음은 계속 맞춘다");
+        prefs::set_shared(&b.settings, prefs::Group::Look, true).unwrap();
+        sync(b.clone()).await.unwrap();
+        assert_eq!((&read(&b)["theme"], &read(&b)["accent"], &read(&b)["app_icon"]), (&json!("graphite"), &json!("pink"), &json!("night")), "다시 맞추면 계정 값을 따른다");
+        assert_eq!(state.store.get("alice").unwrap().settings["theme"], "graphite");
         server.abort();
         std::fs::remove_dir_all(root).unwrap();
     }
@@ -797,12 +940,12 @@ mod tests {
         };
         let mut remote = saved.clone();
         remote.settings.insert(key.clone(), order::value(&[(GMAIL.into(), ORG.into())]));
-        assert!(!same_revision_view(&saved, &remote));
+        assert!(!same_revision_view(&saved, &remote, &[]));
         remote.settings.remove(&key);
-        assert!(!same_revision_view(&saved, &remote));
+        assert!(!same_revision_view(&saved, &remote, &[]));
         saved.settings.remove(&key);
         remote.settings.insert("theme".to_string(), json!("ink"));
-        assert!(!same_revision_view(&saved, &remote));
+        assert!(!same_revision_view(&saved, &remote, &[]));
     }
 
     #[tokio::test]
