@@ -3541,6 +3541,7 @@ impl GpuRenderer {
             "codex" => include_str!("../assets/icons/codex.svg"),
             "gmail" => include_str!("../assets/icons/gmail.svg"),
             "google" => include_str!("../assets/icons/google.svg"),
+            "apple" => include_str!("../assets/icons/apple.svg"),
             "naver" => include_str!("../assets/icons/naver.svg"),
             "icloud" => include_str!("../assets/icons/icloud.svg"),
             "sionic" => include_str!("../assets/icons/sionic.svg"),

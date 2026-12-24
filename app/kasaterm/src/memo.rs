@@ -99,7 +99,7 @@ fn ring_leaving() {
 
 #[cfg(target_os = "macos")]
 fn lid_shut() -> bool {
-    crate::lid_away::lid_shut()
+    crate::lid::shut()
 }
 
 #[cfg(not(target_os = "macos"))]
@@ -209,7 +209,7 @@ pub(crate) fn nudge() {
 
 pub(crate) fn start(proxy: EventLoopProxy<UserEvent>) {
     #[cfg(target_os = "macos")]
-    let has_lid = crate::lid_away::has_lid();
+    let has_lid = crate::lid::exists();
     #[cfg(not(target_os = "macos"))]
     let has_lid = false;
     memo::set_host(memo::Host { machine: kasa_collab::board_service::local_id().unwrap_or_default(), has_lid });

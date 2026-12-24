@@ -2300,6 +2300,11 @@ impl App {
     /// 판 위에 있어야 무엇을 닫는지가 자리로 설명된다. 사이드바를 좁게 끌면
     /// 신호등을 침범하니 거기서 멈춘다.
     pub(crate) fn sidebar_toggle_rect(&self) -> (f32, f32, f32, f32) {
+        // 오른쪽 사이드바의 단추는 창 오른쪽 위에 붙박는다 — 여닫는 판과 같은 쪽에 있어야 찾는다.
+        if self.sidebar_on_right() {
+            let size = crate::native_controls::TOOLBAR_SIZE;
+            return (self.right_tools_edge() - size, crate::band_y(size), size, size);
+        }
         // 맥은 Rex 처럼 신호등 오른쪽에 붙박는다 — 사이드바를 접어도 같은 자리라, 여는 단추를 찾지 않아도 된다.
         if cfg!(target_os = "macos") {
             let size = crate::native_controls::TOOLBAR_SIZE;
@@ -2311,8 +2316,7 @@ impl App {
         // the toggles at the left edge instead of reserving the macOS width.
         #[cfg(windows)]
         let home = 10.0;
-        // 오른쪽 사이드바에서는 접힌 자리에 붙박는다 — 단추는 늘 창 왼쪽 위에 있다.
-        let panel_w = if self.tabs_on_top || !self.sidebar_visible || self.sidebar_on_right() { 0.0 } else { self.tab_strip_w() };
+        let panel_w = if self.tabs_on_top || !self.sidebar_visible { 0.0 } else { self.tab_strip_w() };
         self.sidebar_toggle_slid(home, panel_w)
     }
     /// 두 단추가 패널 경계를 사이에 두면 서로 다른 조작 묶음처럼 보인다.
@@ -2321,7 +2325,27 @@ impl App {
         if self.tabs_on_top {
             return (sx, sy, sw, sh);
         }
-        (sx + sw + crate::native_controls::TOOLBAR_GAP, sy, sw, sh)
+        let step = sw + crate::native_controls::TOOLBAR_GAP;
+        (if self.sidebar_on_right() { sx - step } else { sx + step }, sy, sw, sh)
+    }
+    /// 오른쪽 사이드바의 단추 묶음이 끝나는 자리 — 설정 톱니나 창 단추가 있으면 그 왼쪽이다.
+    fn right_tools_edge(&self) -> f32 {
+        if let Some(settings) = self.settings_title_rect() {
+            return settings.0 - crate::native_controls::TOOLBAR_GAP;
+        }
+        #[cfg(windows)]
+        return Self::win_control_rects(self.window_w())[0].0 - 4.0;
+        #[cfg(not(windows))]
+        return self.window_w() - 10.0;
+    }
+    /// 제목 띠에 앉는 칸 머리가 비울 양쪽 폭 — 신호등과 단추 묶음, 접힌 사이드바의 주의 점 자리.
+    pub(crate) fn band_reserves(&self) -> (f32, f32) {
+        let tree = self.file_tree_toggle_rect();
+        if self.sidebar_on_right() {
+            (TRAFFIC_LIGHT_WIDTH + 10.0, (self.window_w() - tree.0 + crate::render::BAND_DOT_ROOM).max(0.0))
+        } else {
+            (tree.0 + tree.2 + crate::render::BAND_DOT_ROOM, 0.0)
+        }
     }
     /// Windows-only frameless window controls (minimize / maximize / close),
     /// parked at the right end of the title strip. macOS keeps the native
@@ -4508,12 +4532,8 @@ mod notify_path_tests {
 
     #[test]
     fn notification_actions_preserve_their_key() {
-        use crate::native_settings::device_account::work;
-        for (action, key) in [("__kasaterm_action__", "0.2.167"), (work::ACTION, "pw_0a1b2c3d4e5f6a7b"),
-                              (work::OPEN_PR, "https://github.com/2rami/kasaterm/pull/12")] {
-            assert_eq!(notify_route(&notify_ident(8, Some((action, Some(key))))),
-                       Some((action.into(), Some(key.into()))));
-        }
+        assert_eq!(notify_route(&notify_ident(8, Some(("__kasaterm_action__", Some("0.2.167"))))),
+                   Some(("__kasaterm_action__".into(), Some("0.2.167".into()))));
     }
 
     #[test]

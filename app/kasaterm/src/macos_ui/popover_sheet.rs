@@ -1,8 +1,8 @@
-//! 맥의 시트 — 본창에 붙어 내려오는 NSPanel. 복원 고르기와 git 커밋처럼 고를 것·쓸 것이 많은 확인을 띄운다.
+//! 맥의 시트 — 창에 붙어 내려오는 NSPanel. 복원 고르기처럼 고를 것이 많은 확인은 본창에, 폰 설치 안내는 설정 창에 띄운다.
 //!
-//! 내용은 팝오버와 같은 `popover::Content` 로 적는다. 모델(`restore_prompt`·`git.commit_modal_open`)은 Windows 와
+//! 내용은 팝오버와 같은 `popover::Content` 로 적는다. 모델(`restore_prompt`·`phone_setup`)은 Windows 와
 //! 같고, 매 차례 그 모델에서 내용을 지어 떠 있는 시트와 맞춘다. 누른 것은 같은 `*_pick` 으로 보낸다.
-//! Esc 는 뿌리 뷰가 받아 닫힘(복원 보류·커밋 취소)으로 보낸다.
+//! Esc 는 뿌리 뷰가 받아 닫힘(복원 보류·안내 닫기)으로 보낸다.
 
 use std::cell::RefCell;
 
@@ -14,6 +14,7 @@ use winit::event_loop::ActiveEventLoop;
 
 use super::bus::{self, Kind, Owner};
 use super::popover::{self, Content};
+use crate::native_settings::phone_setup;
 use crate::{App, RestoreBtn};
 
 /// 떠 있는 시트 하나.
@@ -85,13 +86,15 @@ impl Sheet {
 #[derive(Clone, Copy, Debug, Hash, PartialEq, Eq)]
 enum Which {
     Restore = 0x21,
+    Phone = 0x22,
 }
 
-const WHICH: [Which; 1] = [Which::Restore];
+const WHICH: [Which; 2] = [Which::Restore, Which::Phone];
 
 #[derive(Clone, Copy, PartialEq)]
 enum Act {
     Restore(RestoreBtn),
+    Phone(phone_setup::Press),
 }
 
 struct Live {
@@ -127,6 +130,26 @@ fn untag(tag: u64) -> Option<(Which, u64, usize)> {
     Some((which, (tag >> 16) & 0xFF_FFFF_FFFF, (tag & 0xFFFF) as usize))
 }
 
+/// 폰 카메라가 조금 떨어져서도 잡는 크기(pt).
+const PHONE_QR: u32 = 200;
+
+fn phone_content(view: &phone_setup::View, tag: &mut dyn FnMut(phone_setup::Press) -> u64) -> Content {
+    use popover::{Button, Item, Role, Tone};
+    let text = |value: &str| crate::native_strings::text(value).into_owned();
+    let mut items = vec![Item::Heading { title: text(view.title()), note: text(view.note()) }];
+    match view.link.as_deref().and_then(|link| crate::statusbar::appkit::qr_picture(link, PHONE_QR)) {
+        Some(picture) => items.push(Item::Image { picture, side: PHONE_QR, tag: None }),
+        None => items.push(Item::Text { text: text(view.waiting()), tone: Tone::Secondary, small: false }),
+    }
+    let buttons = view.buttons();
+    let last = buttons.len() - 1;
+    items.push(Item::Buttons(buttons.into_iter().enumerate().map(|(at, (label, press))| Button {
+        role: if at == last { Role::Default } else { Role::Normal },
+        ..Button::new(text(label), tag(press))
+    }).collect()));
+    Content { items, min_w: 360, max_w: 360, max_h: 560, transient: false }
+}
+
 impl App {
     pub(crate) fn mac_sheet_sync(&mut self) {
         for which in WHICH {
@@ -141,7 +164,10 @@ impl App {
                 tag(which, generation, acts.len() - 1)
             };
             let want = self.panel_want(which, &mut tagger);
-            let window = self.window.clone();
+            let window = match which {
+                Which::Restore => self.window.clone(),
+                Which::Phone => self.settings_window_handle().cloned(),
+            };
             STATE.with(|state| {
                 let mut state = state.borrow_mut();
                 let at = state.live.iter().position(|(w, _)| *w == which);
@@ -179,6 +205,7 @@ impl App {
                 self.restore_prompt.as_ref()?;
                 Some(self.restore_picker.mac_content(&mut |button| tag(Act::Restore(button)), max_h))
             }
+            Which::Phone => Some(phone_content(&self.phone_setup_view()?, &mut |press| tag(Act::Phone(press)))),
         }
     }
 
@@ -196,6 +223,8 @@ impl App {
         match (which, act) {
             (Which::Restore, Some(Act::Restore(button))) => self.restore_dialog_pick(button),
             (Which::Restore, _) => self.restore_dialog_pick(RestoreBtn::Dismiss),
+            (Which::Phone, Some(Act::Phone(press))) => self.phone_setup_press(press),
+            (Which::Phone, _) => self.phone_setup_press(phone_setup::Press::Close),
         }
         self.chrome_dirty = true;
         self.mac_sheet_sync();

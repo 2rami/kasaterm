@@ -2,6 +2,7 @@
 //! `notifications::paint_terminal_permissions`)와 같은 값·같은 동작을 쓴다.
 
 use super::*;
+use super::sketches::{art, Sketch};
 use super::appkit_rows::{stepper, switch};
 use crate::macos_ui::settings::{Button, Choice, Control, Group, Page, Paint, Ramp, Row};
 use crate::terminal_permissions::{self, Mode};
@@ -43,10 +44,10 @@ fn advanced(s: &Snapshot) -> Group {
     let prefs = &s.terminal_text;
     let apply = SettingsAction::TerminalText;
     let mut group = Group::new(Some("고급 터미널 글꼴"))
-        .row(Row::new("합자", "글꼴이 지원하면 ->, != 같은 글자 조합을 이어서 그려요.", Some(Control::Switch {
+        .row(Row::new("합자", "", Some(Control::Switch {
             on: prefs.ligatures,
             toggle: apply(Change::Ligatures(!prefs.ligatures)),
-        })));
+        })).info("글꼴이 지원하면 ->, != 같은 글자 조합을 이어서 그려요."));
     if let Some(face) = prefs.selected_face(&s.terminal_faces) {
         group.push(Row::new("글꼴 스타일", "", Some(Control::Popup(s.terminal_faces.iter()
             .map(|item| Choice::new(item.style.clone(), item.style == face.style, apply(Change::Face(item.style.clone()))))
@@ -84,19 +85,17 @@ fn advanced(s: &Snapshot) -> Group {
 
 fn cursor_group(s: &Snapshot) -> Group {
     let everyday = [cursor::CursorShape::Block, cursor::CursorShape::Bar, cursor::CursorShape::Underline];
-    let mut shapes: Vec<Choice> = everyday
-        .map(|shape| Choice::new(cursor_shape_label(shape), shape == s.cursor_shape, SettingsAction::CursorShape(shape)))
-        .to_vec();
+    let card = |shape, on| (Choice::new(cursor_shape_label(shape), on, SettingsAction::CursorShape(shape)), art(Sketch::Cursor(shape)));
+    let mut shapes = everyday.map(|shape| card(shape, shape == s.cursor_shape)).to_vec();
     if !everyday.contains(&s.cursor_shape) {
         // 예전에 고른 모양 — wgpu 도 고르기 아래 따로 보인다. 다시 고를 수 있게 남긴다.
-        shapes.push(Choice::new(cursor_shape_label(s.cursor_shape), true, SettingsAction::CursorShape(s.cursor_shape)));
+        shapes.push(card(s.cursor_shape, true));
     }
     let mut group = Group::new(Some("커서"))
-        .row(Row::new("커서 모양", "", Some(Control::Segmented(shapes))))
+        .row(Row::new("커서 모양", "", Some(Control::Sketches(shapes))))
         .row(Row::new("", "", Some(Control::Canvas { id: "cursor-preview", height: f64::from(CURSOR_PREVIEW_H) })));
-    if s.cursor_shape == cursor::CursorShape::Block {
-        group.push(Row::new("선 굵기", "블록은 셀 전체를 채워 굵기를 쓰지 않아요", None));
-    } else {
+    // 블록은 셀 전체를 채워 굵기가 없다.
+    if s.cursor_shape != cursor::CursorShape::Block {
         let (min, max) = RangeSetting::CursorWidth.bounds();
         group.push(Row::new("선 굵기", "", Some(Control::Slider {
             min,
@@ -124,7 +123,7 @@ fn cursor_group(s: &Snapshot) -> Group {
     ] {
         group.push(switch(label, on, SettingsAction::TerminalToggle(key, !on)));
     }
-    group.push(Row::new("커서 효과", "커서가 자리를 옮길 때 뒤에 남는 그림이에요", Some(Control::Popup(
+    group.push(Row::new("커서 효과", "", Some(Control::Popup(
         CURSOR_EFFECTS.map(|(effect, key, label)| Choice::new(label, prefs.cursor_effect == effect, SettingsAction::CursorEffect(key))).to_vec(),
     ))));
     group.push(Row::new("마우스 포인터", "", Some(Control::Popup(vec![
@@ -200,9 +199,9 @@ fn shell(s: &Snapshot) -> Group {
     }
     Group::new(Some("셸"))
         .row(Row::new("기본 셸", "", Some(Control::Popup(presets))))
-        .row(Row::new("직접 경로", "옵션도 같이 적을 수 있어요. 예: /bin/zsh -f", Some(Control::Field {
+        .row(Row::new("직접 경로", "", Some(Control::Field {
             field: SettingsInput::Shell,
             value: if known { String::new() } else { s.shell.clone() },
             placeholder: String::new(),
-        })))
+        })).info("옵션도 같이 적을 수 있어요. 예: /bin/zsh -f"))
 }

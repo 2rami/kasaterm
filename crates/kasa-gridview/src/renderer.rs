@@ -849,6 +849,11 @@ impl GridRenderer {
         }
     }
 
+    /// Whether queued backdrops let the desktop show through.
+    pub fn backdrop_clear(&self) -> bool {
+        self.backdrop_pipeline.is_some()
+    }
+
     pub fn supports_window_alpha(&self) -> bool {
         self.transparent_mode.is_some()
     }

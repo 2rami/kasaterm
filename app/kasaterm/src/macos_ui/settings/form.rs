@@ -11,7 +11,7 @@ use objc2::{define_class, msg_send, AnyThread, DefinedClass, MainThreadMarker, M
 use objc2_app_kit::{
     NSBox, NSBoxType, NSButton, NSControlSize, NSImageView, NSProgressIndicator, NSProgressIndicatorStyle, NSCellImagePosition, NSColor, NSControl, NSControlStateValueOff,
     NSControlStateValueOn, NSFont, NSImage, NSLayoutAttribute, NSLayoutConstraintOrientation,
-    NSPopUpButton, NSScrollView, NSSegmentSwitchTracking, NSSegmentedControl, NSSlider, NSStackView,
+    NSPopUpButton, NSScrollView, NSSegmentSwitchTracking, NSSegmentedControl, NSSlider, NSStackView, NSStackViewDistribution,
     NSColorSpace, NSColorWell, NSControlTextEditingDelegate, NSEvent, NSSecureTextField, NSStepper, NSSwitch,
     NSTextDelegate, NSTextField, NSTextFieldDelegate, NSTextView, NSTextViewDelegate, NSTitlePosition,
     NSUserInterfaceLayoutOrientation, NSView,
@@ -100,7 +100,7 @@ impl Typed {
 
 /// 부품 하나와 그 부품이 든 값. 부품의 `tag` 는 이 목록의 자리 + 1 이다.
 enum Binding {
-    Switch(Retained<NSSwitch>, bool, SettingsAction),
+    Switch(Retained<NSSwitch>, Retained<NSBox>, bool, SettingsAction),
     Popup(Retained<NSPopUpButton>, Vec<SettingsAction>),
     Segmented(Retained<NSSegmentedControl>, Vec<SettingsAction>),
     Toggles(Retained<NSSegmentedControl>, Vec<bool>, Vec<SettingsAction>),
@@ -114,6 +114,8 @@ enum Binding {
     ColorField(Retained<NSColorWell>, SettingsInput),
     Nudge(Retained<NSStepper>, Retained<NSTextField>, Option<SettingsAction>, Option<SettingsAction>),
     Swatch(Retained<NSButton>, SettingsAction),
+    /// 이름 옆 ⓘ — 누르면 접어 둔 설명이 말풍선으로 선다.
+    Info(Retained<NSButton>, &'static str),
     Meters(Vec<(Retained<NSProgressIndicator>, Retained<NSTextField>, Retained<NSTextField>)>),
     Picture(Retained<NSImageView>),
     Notice(NoticeView),
@@ -479,7 +481,7 @@ impl Form {
     pub(crate) fn edit(&self, tag: u64) -> Option<Edit> {
         let (binding, part) = self.binding(tag)?;
         Some(match binding {
-            Binding::Switch(control, on, toggle) => {
+            Binding::Switch(control, _, on, toggle) => {
                 let now = control.state() == NSControlStateValueOn;
                 if now == *on {
                     return None;
@@ -510,6 +512,10 @@ impl Form {
                 }
             }
             Binding::Swatch(_, action) => press(action),
+            Binding::Info(button, note) => {
+                show_info(button, note);
+                return None;
+            }
             Binding::Button(_, target) => Edit::Press(target.clone()),
             Binding::Dropdown(control, targets) => Edit::Press(targets.get(usize::try_from(control.indexOfSelectedItem()).ok()?)?.clone()),
             Binding::Menu(control, targets) => {
@@ -549,7 +555,16 @@ impl Form {
         for group in &groups {
             if let Some(title) = &group.title {
                 let heading = label(mtm, title, 13.0, true, false);
-                column.add(&heading, gap, false);
+                if group.info.is_empty() {
+                    column.add(&heading, gap, false);
+                } else {
+                    let line = stack(mtm, false, 5.0);
+                    line.setAlignment(NSLayoutAttribute::CenterY);
+                    line.addArrangedSubview(&heading);
+                    self.row = title.clone();
+                    line.addArrangedSubview(&self.info_button(mtm, group.info));
+                    column.add(&line, gap, false);
+                }
                 self.headings.push((title.clone(), Retained::into_super(Retained::into_super(heading))));
                 gap = 8.0;
             }
@@ -759,6 +774,12 @@ impl Form {
         if let Some(Control::Notice(notice)) = &row.control {
             return self.notice_view(mtm, notice);
         }
+        if let Some(Control::Cards(cards)) = &row.control {
+            return self.cards_view(mtm, cards);
+        }
+        if let Some(Control::Roster(members)) = &row.control {
+            return self.roster_view(mtm, members);
+        }
         let line = NSView::new(mtm);
         line.setTranslatesAutoresizingMaskIntoConstraints(false);
         line.heightAnchor().constraintGreaterThanOrEqualToConstant(40.0).setActive(true);
@@ -772,7 +793,16 @@ impl Form {
         let words = named.then(|| {
             let words = NSView::new(mtm);
             let mut lines = Column::new(&words, 0.0);
-            lines.add(&label(mtm, &row.label, 13.0, false, false), 0.0, false);
+            let name = label(mtm, &row.label, 13.0, false, false);
+            if row.info.is_empty() {
+                lines.add(&name, 0.0, false);
+            } else {
+                let title = stack(mtm, false, 5.0);
+                title.setAlignment(NSLayoutAttribute::CenterY);
+                title.addArrangedSubview(&name);
+                title.addArrangedSubview(&self.info_button(mtm, row.info));
+                lines.add(&title, 0.0, false);
+            }
             if !row.hint.is_empty() {
                 let hint = label(mtm, &row.hint, 11.0, false, true);
                 if row.warn {
@@ -881,10 +911,23 @@ impl Form {
         match control {
             Control::Switch { on, toggle } => {
                 let switch = NSSwitch::new(mtm);
+                // 시스템 설정의 묶음 줄과 같은 크기 — 보통 크기는 행 글자 옆에서 넓적하게 튄다.
+                switch.setControlSize(NSControlSize::Mini);
                 switch.setState(if *on { NSControlStateValueOn } else { NSControlStateValueOff });
-                let tag = self.bind(Binding::Switch(switch.clone(), *on, toggle.clone()));
+                let glow = switch_glow(mtm, *on);
+                let tag = self.bind(Binding::Switch(switch.clone(), glow.clone(), *on, toggle.clone()));
                 self.wire(&switch, tag);
-                Retained::into_super(Retained::into_super(switch))
+                let holder = NSView::new(mtm);
+                holder.setTranslatesAutoresizingMaskIntoConstraints(false);
+                holder.addSubview(&glow);
+                holder.addSubview(&switch);
+                pin(&switch, &holder, NSEdgeInsets { top: 0.0, left: 0.0, bottom: 0.0, right: 0.0 });
+                for (a, b) in [(glow.leadingAnchor(), switch.leadingAnchor()), (switch.trailingAnchor(), glow.trailingAnchor())] {
+                    a.constraintEqualToAnchor_constant(&b, 1.0).setActive(true);
+                }
+                glow.topAnchor().constraintEqualToAnchor_constant(&switch.topAnchor(), 1.0).setActive(true);
+                switch.bottomAnchor().constraintEqualToAnchor_constant(&glow.bottomAnchor(), 1.0).setActive(true);
+                holder
             }
             Control::Popup(choices) => {
                 let popup = NSPopUpButton::initWithFrame_pullsDown(NSPopUpButton::alloc(mtm), NSRect::ZERO, false);
@@ -1161,8 +1204,16 @@ impl Form {
                 self.canvases.push((id, view.clone()));
                 view
             }
+            Control::Sketches(cells) => self.sketches_view(mtm, cells),
             Control::Tiles(_) => NSView::new(mtm),
             Control::Notice(_) => NSView::new(mtm),
+            Control::Cards(_) | Control::Roster(_) => NSView::new(mtm),
+            Control::Check(name) => {
+                let image = NSImage::imageWithSystemSymbolName_accessibilityDescription(&NSString::from_str("checkmark.circle.fill"), Some(&text(name)));
+                let view = image.map(|image| NSImageView::imageViewWithImage(&image, mtm)).unwrap_or_else(|| NSImageView::new(mtm));
+                view.setContentTintColor(Some(&NSColor::systemGreenColor()));
+                Retained::into_super(Retained::into_super(view))
+            }
         }
     }
 
@@ -1173,6 +1224,63 @@ impl Form {
         let image = (art.image)(&art.key)?;
         self.images.insert(art.key.clone(), image.clone());
         Some(image)
+    }
+
+    fn info_button(&mut self, mtm: MainThreadMarker, note: &'static str) -> Retained<NSButton> {
+        let image = NSImage::imageWithSystemSymbolName_accessibilityDescription(&NSString::from_str("info.circle"), Some(&text("설명"))).unwrap_or_else(NSImage::new);
+        let button = unsafe { NSButton::buttonWithImage_target_action(&image, None, None, mtm) };
+        button.setBordered(false);
+        button.setContentTintColor(Some(&NSColor::tertiaryLabelColor()));
+        button.setToolTip(Some(&text(note)));
+        let tag = self.bind(Binding::Info(button.clone(), note));
+        let row = self.row.clone();
+        self.row = format!("{row} 설명");
+        self.wire(&button, tag);
+        self.row = row;
+        button
+    }
+
+    fn sketches_view(&mut self, mtm: MainThreadMarker, cells: &[(Choice, Art)]) -> Retained<NSView> {
+        // 가장 좁은 설정 창에서도 넷까지 한 줄에 선다. 다섯·여섯은 셋씩 두 줄이 고르게 보인다.
+        let columns = if cells.len() <= 4 { 4 } else { 3 };
+        const SIZE: (f64, f64) = (88.0, 56.0);
+        let grid = stack(mtm, true, 8.0);
+        grid.setAlignment(NSLayoutAttribute::Leading);
+        let row = self.row.clone();
+        for line in cells.chunks(columns) {
+            let strip = stack(mtm, false, 8.0);
+            for (choice, art) in line {
+                let image = self.image(art).unwrap_or_else(NSImage::new);
+                image.setSize(NSSize::new(SIZE.0, SIZE.1));
+                let button = unsafe { NSButton::buttonWithTitle_image_target_action(&text(&choice.label), &image, None, None, mtm) };
+                button.setImagePosition(NSCellImagePosition::ImageAbove);
+                button.setBordered(false);
+                button.setFont(Some(&NSFont::systemFontOfSize(11.0)));
+                let tag = self.bind(Binding::Button(button.clone(), Target::Setting(choice.action.clone())));
+                self.row = choice.label.clone();
+                self.wire(&button, tag);
+                let frame = group_box(mtm);
+                frame.setCornerRadius(8.0);
+                paint_tile(&frame, choice.on);
+                if let Some(content) = frame.contentView() {
+                    content.addSubview(&button);
+                    pin(&button, &content, NSEdgeInsets { top: 5.0, left: 5.0, bottom: 5.0, right: 5.0 });
+                }
+                frame.widthAnchor().constraintEqualToConstant(SIZE.0 + 10.0).setActive(true);
+                frame.heightAnchor().constraintEqualToConstant(SIZE.1 + 30.0).setActive(true);
+                strip.addArrangedSubview(&frame);
+                self.tiles.push(frame);
+            }
+            grid.addArrangedSubview(&strip);
+        }
+        self.row = row;
+        let holder = NSView::new(mtm);
+        holder.addSubview(&grid);
+        grid.topAnchor().constraintEqualToAnchor(&holder.topAnchor()).setActive(true);
+        grid.leadingAnchor().constraintEqualToAnchor(&holder.leadingAnchor()).setActive(true);
+        holder.bottomAnchor().constraintEqualToAnchor(&grid.bottomAnchor()).setActive(true);
+        holder.trailingAnchor().constraintGreaterThanOrEqualToAnchor(&grid.trailingAnchor()).setActive(true);
+        holder
     }
 
     fn button_view(&mut self, mtm: MainThreadMarker, button: &Button) -> Retained<NSButton> {
@@ -1240,7 +1348,7 @@ impl Form {
             previous = Some(frame);
         }
         if let Some(last) = previous {
-            line.trailingAnchor().constraintEqualToAnchor_constant(&last.trailingAnchor(), 12.0).setActive(true);
+            line.trailingAnchor().constraintGreaterThanOrEqualToAnchor_constant(&last.trailingAnchor(), 12.0).setActive(true);
         }
         strip.setDocumentView(Some(&line));
         let clip = strip.contentView();
@@ -1249,7 +1357,116 @@ impl Form {
         line.topAnchor().constraintEqualToAnchor(&clip.topAnchor()).setActive(true);
         // 타일이 적어 폭이 남으면 문서를 보이는 폭까지 늘린다 — 줄이 왼쪽에서 시작한다.
         line.widthAnchor().constraintGreaterThanOrEqualToAnchor(&clip.widthAnchor()).setActive(true);
+        // 타일이 끝나는 데서 문서도 끝난다 — 이 끌림이 없으면 문서 폭이 정해지지 않는다.
+        let snug = line.widthAnchor().constraintEqualToConstant(0.0);
+        snug.setPriority(1.0);
+        snug.setActive(true);
         Retained::into_super(strip)
+    }
+
+    fn roster_view(&mut self, mtm: MainThreadMarker, members: &[Member]) -> Retained<NSView> {
+        const COLUMNS: usize = 6;
+        let grid = stack(mtm, true, 10.0);
+        for line in members.chunks(COLUMNS) {
+            let row = stack(mtm, false, 6.0);
+            row.setDistribution(NSStackViewDistribution::FillEqually);
+            for member in line {
+                let cell = NSView::new(mtm);
+                cell.setTranslatesAutoresizingMaskIntoConstraints(false);
+                let empty = NSImage::new();
+                let image = self.image(&member.art).unwrap_or(empty);
+                image.setSize(NSSize::new(56.0, 56.0));
+                let face = unsafe { NSButton::buttonWithTitle_image_target_action(&NSString::from_str(&member.name), &image, None, None, mtm) };
+                face.setImagePosition(NSCellImagePosition::ImageAbove);
+                face.setBordered(false);
+                face.setFont(Some(&NSFont::systemFontOfSize(11.0)));
+                let before = std::mem::replace(&mut self.row, member.name.clone());
+                let tag = self.bind(Binding::Button(face.clone(), Target::Setting(member.edit.clone())));
+                self.wire(&face, tag);
+                let check = unsafe { NSButton::buttonWithImage_target_action(&check_image(member.on), None, None, mtm) };
+                check.setBordered(false);
+                paint_check(&check, member.on);
+                self.row = format!("{} 체크", member.name);
+                let tag = self.bind(Binding::Button(check.clone(), Target::Setting(member.pick.clone())));
+                self.wire(&check, tag);
+                self.row = before;
+                cell.addSubview(&face);
+                cell.addSubview(&check);
+                pin(&face, &cell, NSEdgeInsets { top: 4.0, left: 0.0, bottom: 0.0, right: 0.0 });
+                check.setTranslatesAutoresizingMaskIntoConstraints(false);
+                check.widthAnchor().constraintEqualToConstant(22.0).setActive(true);
+                check.heightAnchor().constraintEqualToConstant(22.0).setActive(true);
+                check.topAnchor().constraintEqualToAnchor(&cell.topAnchor()).setActive(true);
+                check.centerXAnchor().constraintEqualToAnchor_constant(&cell.centerXAnchor(), 28.0).setActive(true);
+                cell.heightAnchor().constraintEqualToConstant(82.0).setActive(true);
+                row.addArrangedSubview(&cell);
+            }
+            for _ in line.len()..COLUMNS {
+                row.addArrangedSubview(&NSView::new(mtm));
+            }
+            grid.addArrangedSubview(&row);
+            row.widthAnchor().constraintEqualToAnchor(&grid.widthAnchor()).setActive(true);
+        }
+        let holder = NSView::new(mtm);
+        holder.setTranslatesAutoresizingMaskIntoConstraints(false);
+        holder.addSubview(&grid);
+        pin(&grid, &holder, NSEdgeInsets { top: 12.0, left: 10.0, bottom: 12.0, right: 10.0 });
+        holder
+    }
+
+    fn cards_view(&mut self, mtm: MainThreadMarker, cards: &[Card]) -> Retained<NSView> {
+        let holder = NSView::new(mtm);
+        holder.setTranslatesAutoresizingMaskIntoConstraints(false);
+        let mut previous: Option<Retained<NSView>> = None;
+        for card in cards {
+            let cell = NSView::new(mtm);
+            cell.setTranslatesAutoresizingMaskIntoConstraints(false);
+            let column = stack(mtm, true, 10.0);
+            column.setAlignment(NSLayoutAttribute::CenterX);
+            let icons = stack(mtm, false, 12.0);
+            icons.setAlignment(NSLayoutAttribute::CenterY);
+            for name in card.symbols {
+                let Some(image) = NSImage::imageWithSystemSymbolName_accessibilityDescription(&NSString::from_str(name), None) else { continue };
+                let size = objc2_app_kit::NSImageSymbolConfiguration::configurationWithPointSize_weight(26.0, unsafe { objc2_app_kit::NSFontWeightRegular });
+                let view = NSImageView::imageViewWithImage(&image.imageWithSymbolConfiguration(&size).unwrap_or(image), mtm);
+                view.setContentTintColor(Some(&NSColor::secondaryLabelColor()));
+                icons.addArrangedSubview(&view);
+            }
+            icons.heightAnchor().constraintEqualToConstant(34.0).setActive(true);
+            column.addArrangedSubview(&icons);
+            column.addArrangedSubview(&label(mtm, &card.title, 13.0, true, false));
+            column.addArrangedSubview(&self.button_view(mtm, &card.button));
+            cell.addSubview(&column);
+            column.centerXAnchor().constraintEqualToAnchor(&cell.centerXAnchor()).setActive(true);
+            column.topAnchor().constraintEqualToAnchor_constant(&cell.topAnchor(), 16.0).setActive(true);
+            cell.bottomAnchor().constraintEqualToAnchor_constant(&column.bottomAnchor(), 16.0).setActive(true);
+            holder.addSubview(&cell);
+            cell.topAnchor().constraintEqualToAnchor(&holder.topAnchor()).setActive(true);
+            cell.bottomAnchor().constraintEqualToAnchor(&holder.bottomAnchor()).setActive(true);
+            match &previous {
+                Some(before) => {
+                    let line = NSBox::new(mtm);
+                    line.setBoxType(NSBoxType::Custom);
+                    line.setTitlePosition(NSTitlePosition::NoTitle);
+                    line.setBorderWidth(0.0);
+                    line.setFillColor(&NSColor::separatorColor());
+                    line.setTranslatesAutoresizingMaskIntoConstraints(false);
+                    holder.addSubview(&line);
+                    line.widthAnchor().constraintEqualToConstant(1.0).setActive(true);
+                    line.leadingAnchor().constraintEqualToAnchor(&cell.leadingAnchor()).setActive(true);
+                    line.topAnchor().constraintEqualToAnchor_constant(&holder.topAnchor(), 12.0).setActive(true);
+                    holder.bottomAnchor().constraintEqualToAnchor_constant(&line.bottomAnchor(), 12.0).setActive(true);
+                    cell.leadingAnchor().constraintEqualToAnchor(&before.trailingAnchor()).setActive(true);
+                    cell.widthAnchor().constraintEqualToAnchor(&before.widthAnchor()).setActive(true);
+                }
+                None => cell.leadingAnchor().constraintEqualToAnchor(&holder.leadingAnchor()).setActive(true),
+            }
+            previous = Some(cell);
+        }
+        if let Some(last) = previous {
+            holder.trailingAnchor().constraintEqualToAnchor(&last.trailingAnchor()).setActive(true);
+        }
+        holder
     }
 
     fn notice_view(&mut self, mtm: MainThreadMarker, notice: &Notice) -> Retained<NSView> {
@@ -1361,7 +1578,7 @@ impl Form {
             })
             .collect();
         let mut pictures = pictures.into_iter();
-        let mut bindings = self.bindings.iter_mut();
+        let mut bindings = self.bindings.iter_mut().filter(|binding| !matches!(binding, Binding::Info(..)));
         let mut tiles = self.tiles.iter();
         for control in &controls {
             refresh_control(control, &mut bindings, &mut tiles, &mut pictures);
@@ -1462,22 +1679,38 @@ fn fade_in(view: &NSView, response: f32) {
 
 /// 부품 하나의 새 값을 그 부품(들)에 옮긴다 — 세울 때와 같은 차례로 `bindings` 를 먹는다.
 /// 쓰는 중인 글 칸과 사람이 고친 글 칸은 건드리지 않는다 — 가림 글로 덮으면 친 비밀번호가 사라진다.
-fn refresh_control(
+fn refresh_control<'a>(
     control: &Control,
-    bindings: &mut std::slice::IterMut<'_, Binding>,
+    bindings: &mut dyn Iterator<Item = &'a mut Binding>,
     tiles: &mut std::slice::Iter<'_, Retained<NSBox>>,
     pictures: &mut std::vec::IntoIter<Option<Retained<NSImage>>>,
 ) {
-    fn button(bindings: &mut std::slice::IterMut<'_, Binding>, button: &Button) {
+    fn button<'a>(bindings: &mut dyn Iterator<Item = &'a mut Binding>, button: &Button) {
         if let Some(Binding::Button(view, press)) = bindings.next() {
             style_button(view, button);
             *press = button.press.clone();
         }
     }
     match control {
-        Control::Canvas { .. } => return,
+        Control::Canvas { .. } | Control::Check(_) => return,
         Control::Buttons(buttons) => {
             buttons.iter().for_each(|b| button(bindings, b));
+            return;
+        }
+        Control::Roster(members) => {
+            for member in members {
+                if let Some(Binding::Button(_, press)) = bindings.next() {
+                    *press = Target::Setting(member.edit.clone());
+                }
+                if let Some(Binding::Button(check, press)) = bindings.next() {
+                    paint_check(check, member.on);
+                    *press = Target::Setting(member.pick.clone());
+                }
+            }
+            return;
+        }
+        Control::Cards(cards) => {
+            cards.iter().for_each(|card| button(bindings, &card.button));
             return;
         }
         Control::Inline(parts) => {
@@ -1497,7 +1730,7 @@ fn refresh_control(
             }
             return;
         }
-        Control::Tiles(choices) => {
+        Control::Tiles(choices) | Control::Sketches(choices) => {
             for (choice, _) in choices {
                 if let Some(Binding::Button(_, press)) = bindings.next() {
                     *press = Target::Setting(choice.action.clone());
@@ -1512,8 +1745,9 @@ fn refresh_control(
     }
     let Some(binding) = bindings.next() else { return };
     match (control, binding) {
-        (Control::Switch { on, toggle }, Binding::Switch(switch, was, action)) => {
+        (Control::Switch { on, toggle }, Binding::Switch(switch, glow, was, action)) => {
             switch.setState(if *on { NSControlStateValueOn } else { NSControlStateValueOff });
+            glow.setHidden(!on);
             *was = *on;
             *action = toggle.clone();
         }
@@ -1669,6 +1903,51 @@ fn style_button(view: &NSButton, button: &Button) {
 const TILE_STEP: f64 = 106.0;
 const TILE_GAP: f64 = 10.0;
 
+/// 접어 둔 설명을 ⓘ 아래 말풍선으로 띄운다. 바깥을 누르면 닫힌다.
+fn show_info(button: &NSButton, note: &str) {
+    let mtm = MainThreadMarker::from(button);
+    let words = label(mtm, note, 12.0, false, true);
+    const WIDTH: f64 = 250.0;
+    words.setPreferredMaxLayoutWidth(WIDTH);
+    let size = words.sizeThatFits(NSSize::new(WIDTH, 1000.0));
+    let view = NSView::new(mtm);
+    view.addSubview(&words);
+    pin(&words, &view, NSEdgeInsets { top: 12.0, left: 14.0, bottom: 12.0, right: 14.0 });
+    words.widthAnchor().constraintEqualToConstant(size.width.ceil()).setActive(true);
+    let controller = objc2_app_kit::NSViewController::new(mtm);
+    controller.setView(&view);
+    let popover = objc2_app_kit::NSPopover::new(mtm);
+    popover.setBehavior(objc2_app_kit::NSPopoverBehavior::Transient);
+    popover.setContentViewController(Some(&controller));
+    popover.setContentSize(NSSize::new(size.width.ceil() + 28.0, size.height.ceil() + 24.0));
+    popover.showRelativeToRect_ofView_preferredEdge(button.bounds(), button, objc2_foundation::NSRectEdge::MaxY);
+}
+
+/// 켜진 스위치 밑에 까는 강조색 — 창이 뒤에 있으면 시스템이 켜짐과 꺼짐을 같은 회색으로 그려 구별이 안 된다.
+fn switch_glow(mtm: MainThreadMarker, on: bool) -> Retained<NSBox> {
+    let glow = NSBox::new(mtm);
+    glow.setBoxType(NSBoxType::Custom);
+    glow.setTitlePosition(NSTitlePosition::NoTitle);
+    glow.setBorderWidth(0.0);
+    glow.setCornerRadius(7.0);
+    glow.setFillColor(&NSColor::controlAccentColor());
+    glow.setTranslatesAutoresizingMaskIntoConstraints(false);
+    glow.setHidden(!on);
+    glow
+}
+
+fn check_image(on: bool) -> Retained<NSImage> {
+    let name = if on { "checkmark.circle.fill" } else { "circle" };
+    NSImage::imageWithSystemSymbolName_accessibilityDescription(&NSString::from_str(name), Some(&text(if on { "사용 중" } else { "사용 안 함" })))
+        .unwrap_or_else(NSImage::new)
+}
+
+fn paint_check(button: &NSButton, on: bool) {
+    button.setImage(Some(&check_image(on)));
+    let tint = if on { NSColor::controlAccentColor() } else { NSColor::tertiaryLabelColor() };
+    button.setContentTintColor(Some(&tint));
+}
+
 fn paint_tile(frame: &NSBox, selected: bool) {
     if selected {
         frame.setBorderWidth(2.0);
@@ -1711,9 +1990,12 @@ fn same_shape(a: &Page, b: &Page) -> bool {
             Some(Control::Meters(m)) => format!("meters{}", m.len()),
             Some(Control::Picture { height, .. }) => format!("picture{height}"),
             Some(Control::Canvas { id, height }) => format!("canvas{id}{height}"),
-            Some(Control::Tiles(t)) => t.iter().map(|(c, a)| format!("{}{}", c.label, a.key)).collect(),
+            Some(Control::Tiles(t) | Control::Sketches(t)) => t.iter().map(|(c, a)| format!("{}{}", c.label, a.key)).collect(),
             // 알림 카드는 안쪽을 제자리에서 다시 세운다(`refresh_notices`) — 폼 전체를 다시 세우지 않는다.
             Some(Control::Notice(_)) => "notice".into(),
+            Some(Control::Check(name)) => format!("check{name}"),
+            Some(Control::Roster(members)) => members.iter().map(|member| format!("{}{}", member.name, member.art.key)).collect(),
+            Some(Control::Cards(cards)) => format!("cards{}", cards.iter().map(|card| format!("{}{}", card.title, card.button.title)).collect::<Vec<_>>().join("\u{1f}")),
         }
     }
     a.note == b.note
@@ -1721,11 +2003,13 @@ fn same_shape(a: &Page, b: &Page) -> bool {
         && a.groups.iter().zip(&b.groups).all(|(a, b)| {
             a.title == b.title
                 && a.footer == b.footer
+                && a.info == b.info
                 && a.rows.len() == b.rows.len()
                 && a.rows.iter().zip(&b.rows).all(|(a, b)| {
                     a.label == b.label
                         && a.hint == b.hint
                         && a.warn == b.warn
+                        && a.info == b.info
                         && a.icon == b.icon
                         && kind(a.control.as_ref()) == kind(b.control.as_ref())
                 })

@@ -1,9 +1,9 @@
 //! 「캐릭터」·「캐릭터 테마」의 AppKit 폼 — wgpu `paint_students`(목록)·`paint_themes` 와 같은 행·값·동작이다.
 //! 캐릭터 한 명을 고치는 화면은 모션 그림 칸·움직이는 미리보기·끌어 놓기가 있어 wgpu 로 둔다(`None`).
 
-use super::appkit_art::face;
+use super::appkit_art::{face, umbrella};
 use super::*;
-use crate::macos_ui::settings::{Button, Choice, Control, Group, Page, Row, RowArt};
+use crate::macos_ui::settings::{Button, Choice, Control, Group, Member, Page, Row, RowArt};
 
 fn roster_key(id: &str) -> &str {
     if id.is_empty() { kasa_characters::character::BASE_THEME_KEY } else { id }
@@ -13,16 +13,14 @@ pub(super) fn students_page(s: &Snapshot) -> Option<Page> {
     if s.student_selected.is_some() {
         return None;
     }
-    let mut groups = Vec::new();
-    if let Some(theme) = s.themes.iter().find(|row| row.id == s.character_theme) {
-        let key = roster_key(&theme.id);
-        let student = s.theme_rosters.get(key)
-            .and_then(|roster| roster.iter().find(|c| character_choice_selected(s, key, &c.name)).or_else(|| roster.first()));
-        if let Some(student) = student {
-            groups.push(Group::new(None)
-                .row(Row::new("", "", Some(Control::Picture { art: face(&theme.id, &student.slug), height: 120.0 })))
-                .row(Row::new(student.name.clone(), theme.label.clone(), None)));
-        }
+    let on = theme::character_appearance();
+    let mut modes = vec![(Choice::new("기본", !on, SettingsAction::CharacterMode(false)), umbrella())];
+    if let Some((theme, slug)) = mode_face(s) {
+        modes.push((Choice::new("캐릭터", on, SettingsAction::CharacterMode(true)), face(theme, slug)));
+    }
+    let mut groups = vec![Group::new(None).row(Row::new("", "", Some(Control::Tiles(modes))))];
+    if !on {
+        return Some(Page { note: None, groups });
     }
     groups.push(Group::new(None)
         .row(Row::new("부를 이름", "", Some(Control::Field {
@@ -30,61 +28,28 @@ pub(super) fn students_page(s: &Snapshot) -> Option<Page> {
             value: s.character_user_name.clone(),
             placeholder: String::new(),
         })))
-        .footer("새로 시작하는 캐릭터가 이 이름으로 불러요. 비워 두면 테마의 기본 호칭을 써요."));
-
-    let appearance = theme::character_appearance();
-    let mut setup = Group::new(None)
-        .row(Row::new("캐릭터 외형", "", Some(Control::Switch { on: appearance, toggle: SettingsAction::ToggleCharacterAppearance })))
-        .row(Row::new("캐릭터 페르소나", "", Some(Control::Switch { on: s.claude_persona, toggle: SettingsAction::ToggleClaudePersona })));
-    if s.first_run {
-        let tiles = s.themes.iter().map(|row| {
-            let art = row.faces.first().map_or_else(|| super::appkit_art::svg("settings-characters"), |(slug, _)| face(&row.id, slug));
-            (Choice::new(row.label.clone(), s.character_theme == row.id, SettingsAction::SelectTheme(row.id.clone())), art)
-        }).collect();
-        setup.push(Row::new("", "", Some(Control::Tiles(tiles))));
-    } else {
-        let current = s.themes.iter().find(|row| row.id == s.character_theme).map_or("기본 캐릭터", |row| row.label.as_str());
-        setup.push(Row::new("캐릭터 테마", current, Some(Control::Buttons(vec![
-            Button::target("테마 관리", Target::Category(SettingsCat::Theme)),
-        ]))));
-    }
-    groups.push(setup.footer("외형은 바로 바뀌고, 페르소나(말투)는 새로 시작하는 에이전트부터 적용돼요."));
-
-    let open = s.disclosures.contains("characters");
-    groups.push(Group::new(None).row(Row::new("세부 캐릭터 · 사용할 캐릭터와 개별 편집", "", Some(Control::Buttons(vec![
-        Button::target(if open { "접기" } else { "펼치기" }, Target::Disclosure("characters")),
-    ])))));
-    if open {
-        groups.extend(character_picks(s));
-    }
-    Some(Page { note: None, groups })
-}
-
-/// 「사용할 캐릭터」 — 테마마다 얼굴 타일(여러 명 고르기)과 고칠 캐릭터 목록.
-fn character_picks(s: &Snapshot) -> Vec<Group> {
-    let fallback = !s.ordered_picks.iter().any(|(key, names)| s.theme_rosters.get(key)
-        .is_some_and(|roster| roster.iter().any(|character| names.contains(&character.name))));
-    let mut head = Group::new(Some("사용할 캐릭터"))
-        .row(Row::new("", "새 대화에 쓸 캐릭터예요. 앱 테마와 따로 고르고, 이름·그림이 겹치면 새로 고른 쪽을 써요.", None));
-    if fallback {
-        head.push(Row::new("", "고른 캐릭터가 없으면 기본 명단을 써요.", None));
-    }
-    let mut groups = vec![head];
-    for row in s.themes.iter() {
+        .row(Row::new("말투도 캐릭터처럼", "", Some(Control::Switch { on: s.claude_persona, toggle: SettingsAction::ToggleClaudePersona }))
+            .info("부를 이름과 말투는 새로 시작하는 에이전트부터 적용돼요. 이름을 비우면 테마의 기본 호칭을 써요.")));
+    for (index, row) in s.themes.iter().enumerate() {
         let key = roster_key(&row.id);
         let Some(roster) = s.theme_rosters.get(key).filter(|roster| !roster.is_empty()) else { continue };
-        let tiles = roster.iter().map(|character| {
+        let members = roster.iter().map(|character| {
             let on = character_choice_selected(s, key, &character.name);
-            (Choice::new(character.name.clone(), on, SettingsAction::CharacterPick(key.to_string(), character.name.clone(), !on)), face(&row.id, &character.slug))
+            Member {
+                name: character.name.clone(),
+                art: face(&row.id, &character.slug),
+                on,
+                pick: SettingsAction::CharacterPick(key.to_string(), character.name.clone(), !on),
+                edit: SettingsAction::SelectStudentInTheme(row.id.clone(), character.name.clone()),
+            }
         }).collect();
-        let edit = roster.iter()
-            .map(|character| Button::new(character.name.clone(), SettingsAction::SelectStudentInTheme(row.id.clone(), character.name.clone())))
-            .collect();
-        groups.push(Group::new(Some(&row.label))
-            .row(Row::new("", "", Some(Control::Tiles(tiles))))
-            .row(Row::new("캐릭터 편집", "", Some(Control::Menu { title: "편집할 캐릭터".into(), items: edit }))));
+        let group = Group::new(Some(roster_title(row))).row(Row::new("", "", Some(Control::Roster(members))));
+        groups.push(if index == 0 { group.info(ROSTER_NOTE) } else { group });
     }
-    groups
+    groups.push(Group::new(None).row(Row::new("", "", Some(Control::Buttons(vec![
+        Button::target("테마 관리", Target::Category(SettingsCat::Theme)),
+    ])))));
+    Some(Page { note: None, groups })
 }
 
 pub(super) fn themes_page(s: &Snapshot) -> Page {
@@ -129,7 +94,7 @@ pub(super) fn themes_page(s: &Snapshot) -> Page {
             (Choice::new(character.name.clone(), on, SettingsAction::CharacterPick(key.to_string(), character.name.clone(), !on)), face(id, &character.slug))
         }).collect();
         groups.push(Group::new(Some(&format!("{label} 명단")))
-            .row(Row::new("", "다른 명단과 함께 쓸 캐릭터를 골라요", Some(Control::Buttons(vec![
+            .row(Row::new("", "", Some(Control::Buttons(vec![
                 Button::new("전부 고르기", SettingsAction::ThemePickAll(key.to_string(), true)),
                 Button::new("선택 해제", SettingsAction::ThemePickAll(key.to_string(), false)),
             ]))))

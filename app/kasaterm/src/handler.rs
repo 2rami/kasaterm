@@ -22,14 +22,6 @@ impl PointerSample {
     }
 }
 
-/// 덮어도 마저 하기가 깨어 있는 동안 — 덮이면 화면 이벤트가 없어 루프가 `Wait` 에 잠든다.
-fn lid_away_deadline() -> Option<Instant> {
-    #[cfg(target_os = "macos")]
-    return crate::lid_away::wake_deadline();
-    #[cfg(not(target_os = "macos"))]
-    None
-}
-
 fn interaction_probe_deadline() -> Option<Instant> {
     (crate::verification_run() && ["KASATERM_TEST_MIRROR_RECLAIM_DIR", "KASATERM_AUTOROOMS_DIR", "KASATERM_AUTODEVICEORDER_DIR", "KASATERM_AUTOROOMCARDS_DIR", "KASATERM_AUTOHIDE_DIR", "KASATERM_AUTOVOLUME_DIR", "KASATERM_AUTOSHELLEDIT_DIR", "KASATERM_TEST_PREVIEW_FRAME_REPORT"]
         .iter().any(|key| std::env::var_os(key).is_some()))
@@ -906,24 +898,12 @@ impl ApplicationHandler<UserEvent> for App {
                 return;
             }
             UserEvent::NotifyFocus { pane, sid, note } => {
-                use crate::native_settings::device_account::work;
                 if pane == crate::memo::ROUTE {
                     let id = sid.as_deref().and_then(|id| id.parse().ok()).unwrap_or(0);
                     #[cfg(target_os = "macos")]
                     crate::macos_ui::memo_window::reveal(id);
                     #[cfg(not(target_os = "macos"))]
                     let _: u64 = id;
-                    return;
-                }
-                if pane == work::ACTION {
-                    let id = sid.clone().unwrap_or_default();
-                    self.pr_request_clicked(&id);
-                    return;
-                }
-                if pane == work::OPEN_PR {
-                    if let Some(url) = sid.as_deref().filter(|url| url.starts_with("https://github.com/")) {
-                        crate::chrome::open_url_in_browser(url);
-                    }
                     return;
                 }
                 let pane = if let Some(id) = note {
@@ -2147,6 +2127,11 @@ impl ApplicationHandler<UserEvent> for App {
                 self.render_frame();
                 return;
             }
+            UserEvent::PhoneInstall(url) => {
+                self.phone_install = Some(url.clone());
+                self.settings_request_redraw();
+                return;
+            }
             UserEvent::Memo => {
                 #[cfg(target_os = "macos")]
                 self.sync_memos();
@@ -2246,8 +2231,6 @@ impl ApplicationHandler<UserEvent> for App {
     }
 
     fn exiting(&mut self, _event_loop: &ActiveEventLoop) {
-        #[cfg(target_os = "macos")]
-        crate::lid_away::shutdown();
         #[cfg(target_os = "macos")]
         crate::macos_ui::memo_window::flush_all();
         // 다른 기기가 소리를 받아 가는 중이면 끈 스피커를 되켠다 — 허브는 정적이라 끝날 때 안 놓인다.
@@ -2583,6 +2566,10 @@ impl ApplicationHandler<UserEvent> for App {
         // 재지만(경고 카드를 그려 본다) 정리는 `KASATERM_DISK_ROOTS` 없이는 하지 않는다.
         if !self.lite {
             crate::memo::start(self.proxy.clone());
+            #[cfg(target_os = "macos")]
+            if !crate::verification_run() {
+                std::thread::spawn(kasa_socket::lid_away::retire);
+            }
             #[cfg(target_os = "macos")]
             self.sync_memos();
             let disk_proxy = self.proxy.clone();
@@ -4675,7 +4662,6 @@ impl ApplicationHandler<UserEvent> for App {
                         self.statusbar.res_rect,
                         self.statusbar.clip_rect,
                         self.statusbar.notes_rect,
-                        self.statusbar.sleep_rect,
                         self.statusbar.link_rect,
                         self.statusbar.schedule_rect,
                     ]
@@ -5494,13 +5480,6 @@ impl ApplicationHandler<UserEvent> for App {
                     if let Some(r) = self.statusbar.notes_rect {
                         if sb_hit(&r) {
                             self.toggle_statusbar_popover(state::StatusbarPopover::Notes, r);
-                            window.request_redraw();
-                            return;
-                        }
-                    }
-                    if let Some(r) = self.statusbar.sleep_rect {
-                        if sb_hit(&r) {
-                            self.toggle_statusbar_popover(state::StatusbarPopover::Sleep, r);
                             window.request_redraw();
                             return;
                         }
@@ -7096,8 +7075,6 @@ impl ApplicationHandler<UserEvent> for App {
         // 이사 예약 — 턴 중이라 미뤄 둔 이사를, 스피너가 꺼진 것을 보고 실행한다.
         // 큐가 비어 있으면 즉시 나가므로 매 턴 불러도 공짜다.
         self.run_pending_migrations();
-        #[cfg(target_os = "macos")]
-        self.tick_lid_away();
         self.note_claude_panes();
         self.apply_autowait();
         self.apply_autounread();
@@ -7459,7 +7436,6 @@ impl ApplicationHandler<UserEvent> for App {
                 .chain(self.migrate_handoff.as_ref().map(|h| h.at))
                 .chain(self.migration_tick_deadline())
                 .chain(self.transfer_launch_tick())
-                .chain(lid_away_deadline())
                 .chain(interaction_probe_deadline())
                 .chain(self.restore_applying.as_ref().map(|(_, at)| *at))
                 .chain(self.restore_progress.as_ref().map(|_| std::time::Instant::now() + std::time::Duration::from_millis(100)))

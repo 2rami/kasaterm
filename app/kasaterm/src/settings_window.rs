@@ -331,9 +331,13 @@ impl App {
             self.account_switch_confirm = None;
         }
         self.machine_edit.take_if(|edit| edit.deleting);
+        self.phone_setup = None;
         // 붙은 시트를 먼저 뗀다 — 창이 사라진 뒤에는 시트를 끝낼 부모가 없다.
         #[cfg(target_os = "macos")]
-        self.mac_confirm_sync();
+        {
+            self.mac_confirm_sync();
+            self.mac_sheet_sync();
+        }
         self.settings_window = None;
         self.chrome_dirty = true;
         if let Some(window) = self.window.as_ref() {

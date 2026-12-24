@@ -33,7 +33,39 @@ impl Default for WindowGlass {
     }
 }
 
+/// 창 바탕 세 가지 — 재질과 투명도는 함께 켜지지 않아 설정에서는 하나를 고르는 것으로 보인다.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Backdrop {
+    Solid,
+    /// 맥 재질. 다른 데서는 고를 수 없다.
+    Material,
+    Clear,
+}
+
+impl Backdrop {
+    pub(crate) const CHOICES: &'static [(Self, &'static str)] = if cfg!(target_os = "macos") {
+        &[(Self::Solid, "불투명"), (Self::Material, "유리"), (Self::Clear, "투명")]
+    } else {
+        &[(Self::Solid, "불투명"), (Self::Clear, "투명")]
+    };
+
+    pub(crate) fn of(glass: WindowGlass, material: bool) -> Self {
+        if glass.transparency > 0 {
+            Self::Clear
+        } else if material && cfg!(target_os = "macos") {
+            Self::Material
+        } else {
+            Self::Solid
+        }
+    }
+}
+
 impl WindowGlass {
+    /// 투명을 처음 고를 때의 정도.
+    pub(crate) const FIRST_TRANSPARENCY: u8 = 20;
+    /// 투명 안에서 고르는 가장 낮은 값 — 0 은 불투명이라 따로 고른다.
+    pub(crate) const MIN_TRANSPARENCY: u8 = 5;
+
     pub fn load() -> Self {
         let value = socket::read_settings();
         let mut glass: Self = value
@@ -243,6 +275,15 @@ fn set_blur(_: &Window, _: u8) {}
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn transparency_hides_the_material_so_the_page_shows_one_choice() {
+        let clear = WindowGlass { transparency: 20, ..Default::default() };
+        assert_eq!(Backdrop::of(clear, true), Backdrop::Clear);
+        assert_eq!(Backdrop::of(WindowGlass::default(), false), Backdrop::Solid);
+        #[cfg(target_os = "macos")]
+        assert_eq!(Backdrop::of(WindowGlass::default(), true), Backdrop::Material);
+    }
 
     #[test]
     fn zero_and_inactive_glass_disable_blur() {

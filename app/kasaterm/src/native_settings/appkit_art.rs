@@ -41,6 +41,32 @@ pub(super) fn rgba_image(rgba: &[u8], width: u32, height: u32) -> Option<Retaine
     png_image(&out.into_inner())
 }
 
+/// 기본 모드의 그림 — 강조색 판의 흰 우산.
+pub(super) fn umbrella() -> Art {
+    let [r, g, b, _] = crate::theme::accent();
+    Art { key: format!("umbrella:{r}:{g}:{b}"), image: umbrella_image }
+}
+
+fn umbrella_image(key: &str) -> Option<Retained<NSImage>> {
+    const SIDE: u32 = 128;
+    const MARK: u32 = 84;
+    let tint: Vec<u8> = key.split(':').skip(1).filter_map(|part| part.parse().ok()).collect();
+    let mark = crate::gpu::GpuRenderer::rasterize_icon(crate::gpu::GpuRenderer::icon_svg("umbrella")?, MARK)?;
+    let (radius, inset) = (28.0_f32, (SIDE - MARK) / 2);
+    let mut rgba = Vec::with_capacity((SIDE * SIDE * 4) as usize);
+    for y in 0..SIDE {
+        for x in 0..SIDE {
+            let edge = |at: u32| (radius - (at as f32 + 0.5)).max(at as f32 + 0.5 - (SIDE as f32 - radius)).max(0.0);
+            let cover = (radius - edge(x).hypot(edge(y)) + 0.5).clamp(0.0, 1.0);
+            let ink = x.checked_sub(inset).zip(y.checked_sub(inset)).filter(|(x, y)| *x < MARK && *y < MARK)
+                .map_or(0.0, |(x, y)| f32::from(mark[((y * MARK + x) * 4 + 3) as usize]) / 255.0);
+            rgba.extend(tint.iter().map(|part| (f32::from(*part) + (255.0 - f32::from(*part)) * ink) as u8));
+            rgba.push((cover * 255.0) as u8);
+        }
+    }
+    rgba_image(&rgba, SIDE, SIDE)
+}
+
 /// 캐릭터 얼굴 — 열쇠에 테마와 이름을 실어 그림 함수가 찾는다.
 pub(super) fn face(theme: &str, slug: &str) -> Art {
     Art { key: format!("face:{theme}:{slug}"), image: face_image }

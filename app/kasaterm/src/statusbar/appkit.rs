@@ -42,7 +42,6 @@ pub(crate) fn content(sb: &state::StatusbarState, view: &crate::info::InfoSnap, 
         Kind::Clipboard => (clipboard(sb, t), 400.0, most),
         Kind::Notes => (notes_list(sb, t), 380.0, most),
         Kind::Link | Kind::Build => (devices_list(sb, t), 420.0, f64::MAX),
-        Kind::Sleep => (sleep(t), 300.0, f64::MAX),
     };
     let width = width.min(room.window.0 - 16.0).max(200.0) as u32;
     Some(Content { items, min_w: width, max_w: width, max_h: room.fit.min(cap).max(120.0) as u32, transient: true })
@@ -164,7 +163,7 @@ fn tunnel(sb: &state::StatusbarState, t: &mut Acts) -> Vec<Item> {
         items.push(text(tunnel_waiting(on), Tone::Secondary));
         return items;
     };
-    if let Some(picture) = qr_picture(&tunnel_url(&host, "/app")) {
+    if let Some(picture) = qr_picture(&tunnel_url(&host, "/app"), QR_SIDE) {
         items.push(Item::Image { picture, side: QR_SIDE, tag: Some(t.tag(Hit::OpenAppUrl)) });
     }
     items.push(text("카메라로 스캔해 앱으로 열거나 웹에서 이어보기. 처음이면 앱 설치도 여기서 할 수 있어.", Tone::Secondary));
@@ -442,10 +441,9 @@ fn alerts(sb: &state::StatusbarState, t: &mut Acts) -> Vec<Item> {
         let (mark, hit) = match line.kind {
             AlertKind::Memory => ("triangle-alert", Hit::OpenUsage),
             AlertKind::Disk => ("database", Hit::OpenDiskBiggest),
-            AlertKind::Sleep => ("moon", Hit::OpenMachines),
         };
         Item::Row(Row {
-            mark: Some(Mark::Icon { name: mark, tint: line.level.tone() }),
+            mark: Some(Mark::Icon { name: mark, tint: Some(line.level.tone()) }),
             name: line.title,
             detail: line.detail,
             below: true,
@@ -456,36 +454,16 @@ fn alerts(sb: &state::StatusbarState, t: &mut Acts) -> Vec<Item> {
     }).collect()
 }
 
-fn sleep(t: &mut Acts) -> Vec<Item> {
-    use crate::lid_away::Glance;
-    let glance = crate::lid_away::glance();
-    let on = !matches!(glance, Glance::Off);
-    let tone = match glance {
-        Glance::On | Glance::Awake => Tone::Success,
-        Glance::NeedsSetup => Tone::Warning,
-        Glance::Off | Glance::Checking => Tone::Secondary,
-    };
-    let status = crate::lid_away::status_line().unwrap_or_default();
-    vec![
-        Item::Switch { label: "덮어도 마저 하기".into(), on, tag: t.tag(Hit::ToggleLidAway) },
-        text(glance.label(), tone),
-        Item::Separator,
-        text(crate::lid_away::note(on, crate::lid_away::sudo_ready(), status), Tone::Secondary),
-        Item::Separator,
-        Item::Row(Row { mark: Some(icon("settings-2")), name: "기기 설정 열기".into(), tag: Some(t.tag(Hit::OpenMachines)), ..Row::default() }),
-    ]
-}
-
 /// QR 한 변(pt). 그리는 판과 같은 크기 — 폰 카메라가 창 너머로도 잡는 크기다.
 const QR_SIDE: u32 = 152;
 
 /// 웹 설치 페이지와 같은 모양의 QR 을 두 배로 구워 둔다. 주소·강조색이 같으면 다시 굽지 않는다.
-fn qr_picture(address: &str) -> Option<Picture> {
+pub(crate) fn qr_picture(address: &str, side: u32) -> Option<Picture> {
     thread_local! {
         static LAST: std::cell::RefCell<Option<Picture>> = const { std::cell::RefCell::new(None) };
     }
-    let px = QR_SIDE * 2;
-    let key = format!("qr:{address}:{:?}", theme::accent());
+    let px = side * 2;
+    let key = format!("qr:{side}:{address}:{:?}", theme::accent());
     if let Some(found) = LAST.with(|last| last.borrow().as_ref().filter(|p| p.key == key).cloned()) {
         return Some(found);
     }

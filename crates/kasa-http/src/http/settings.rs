@@ -77,10 +77,7 @@ async fn settings_values_handler(
     {
         backend.watch_account_usage();
     }
-    let mut values = backend.settings_values();
-    if auth.as_ref().is_some_and(|auth| !auth.0.owner) {
-        if let Some(values) = values.as_object_mut() { values.remove("lid_away"); }
-    }
+    let values = backend.settings_values();
     (
         [
             (header::ACCESS_CONTROL_ALLOW_ORIGIN, "*"),
@@ -501,9 +498,6 @@ async fn settings_action_handler(backend: Arc<dyn Backend>, auth: Option<MobileA
     if action == "character-user-name" && auth.as_ref().is_some_and(|auth| !auth.0.owner) {
         return answer(StatusCode::FORBIDDEN, serde_json::json!({"ok": false, "error": "이 기기의 소유자만 부를 이름을 바꿀 수 있어요."}));
     }
-    if action.starts_with("lid-away-") && auth.as_ref().is_some_and(|auth| !auth.0.owner) {
-        return answer(StatusCode::FORBIDDEN, serde_json::json!({"ok": false, "error": "이 기기의 소유자만 잠자기와 핫스팟 설정을 바꿀 수 있어요"}));
-    }
     let phone_login = action.starts_with("claude-phone-login-");
     if phone_login && auth.as_ref().is_some_and(|auth| !auth.0.owner) {
         return answer(StatusCode::FORBIDDEN, serde_json::json!({"ok": false, "error_code": "phone_login_owner_only"}));
@@ -701,16 +695,6 @@ mod tests {
             }));
         }
         routes(&backend).oneshot(request).await.unwrap()
-    }
-
-    #[tokio::test]
-    async fn guests_cannot_change_sleep_or_connect_a_hotspot() {
-        let desk = Arc::new(LoginDesk::default());
-        for action in ["lid-away-enabled", "lid-away-minutes", "lid-away-hotspot", "lid-away-hotspot-ssid", "lid-away-hotspot-test"] {
-            assert_eq!(login_action(desk.clone(), Some(false), action, "phone").await.status(), axum::http::StatusCode::FORBIDDEN);
-        }
-        assert_eq!(desk.calls.load(std::sync::atomic::Ordering::Relaxed), 0);
-        assert_eq!(login_action(desk.clone(), Some(true), "lid-away-hotspot-test", "").await.status(), axum::http::StatusCode::OK);
     }
 
     #[tokio::test]

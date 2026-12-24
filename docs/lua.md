@@ -144,8 +144,6 @@ init.lua 를 다시 불러오면 init.lua 값으로 돌아간다. 줄을 지우�
 | `file_open.mode` | `builtin`·`app`·`terminal` |
 | `agent.preferred` | `claude`·`codex` |
 | `summon.mix` | `true`·`false` |
-| `lid_away` | `true`·`false`(맥) |
-| `lid_away.minutes` | `10`·`30`·`60`(맥) |
 
 ## 이벤트 — `kasa.on(이름, fn)`
 
@@ -300,9 +298,6 @@ kasa.set("tabs.position", "side")
 kasa.set("cursor.shape", "bar")
 kasa.bind("mod+r", "config.reload")
 kasa.bind("mod+1", "room.goto", { index = 1 })
-if kasa.os == "macos" then
-  kasa.set("lid_away", true)
-end
 require("keys")   -- 같은 폴더의 keys.lua
 ```
 

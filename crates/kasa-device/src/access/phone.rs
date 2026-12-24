@@ -43,11 +43,11 @@ async fn register(
     }
 }
 
-/// 하단바 「기기」 QR 이 여는 안내 — 앱으로 열기 · 앱 설치 · 웹(허브)에서 보기.
+/// 설정 「다른 기기에 설치」의 연결 QR 이 여는 안내 — 앱으로 열기 · 앱 설치 · 웹(허브)에서 보기.
 /// 폰 카메라는 주소 하나만 열 수 있어 세 갈래를 한 페이지에 둔다(2026-09-08 지시).
-/// 설치 주소는 설정에서 읽어 서버가 심는다 — 페이지가 따로 묻는 왕복을 안 만든다.
+/// 설치 주소는 서버가 심는다(`crate::phone_app`) — 페이지가 따로 묻는 왕복을 안 만든다.
 async fn app_page() -> impl IntoResponse {
-    let install = kasa_characters::character::app_install_url().unwrap_or_default();
+    let install = crate::phone_app::install_url().await;
     let html = include_str!("../../assets/term/app.html")
         .replace("__OS_CSS__", crate::web_look::CSS)
         .replace("__OS_BAR__", &crate::web_look::bar("폰에서 이어보기"))

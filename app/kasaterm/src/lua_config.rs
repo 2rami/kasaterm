@@ -264,8 +264,6 @@ const SETTINGS: &[(&str, &str, Arg, Option<&str>, Page, &str)] = &[
     ("file_open.mode", "file-open-mode", Arg::Id, Some("file_open_mode"), Page::General, "파일 열기"),
     ("agent.preferred", "preferred-agent", Arg::Id, None, Page::Claude, "기본 에이전트"),
     ("summon.mix", "summon-mix", Arg::Bool, None, Page::Claude, "섞어 부르기"),
-    ("lid_away", "lid-away-enabled", Arg::Bool, Some("lid_away"), Page::Machines, "덮어도 마저 하기"),
-    ("lid_away.minutes", "lid-away-minutes", Arg::Id, Some("lid_away_minutes"), Page::Machines, "덮인 뒤 최대 시간"),
 ];
 
 fn setting_keys() -> String {

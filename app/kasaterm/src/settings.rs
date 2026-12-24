@@ -1020,16 +1020,6 @@ impl App {
             SettingsAction::UiLanguage(language) => {
                 socket::write_setting("language", serde_json::json!(language));
             }
-            SettingsAction::LidAway(on) => {
-                socket::write_setting("lid_away", serde_json::json!(on));
-                #[cfg(target_os = "macos")]
-                crate::lid_away::forget_config();
-            }
-            SettingsAction::LidAwayMinutes(minutes) => {
-                socket::write_setting("lid_away_minutes", serde_json::json!(minutes));
-                #[cfg(target_os = "macos")]
-                crate::lid_away::forget_config();
-            }
             SettingsAction::DiskWarnGib(gib) => {
                 socket::write_setting("disk_warn_free_gib", serde_json::json!(gib));
                 crate::disk_warning::forget_config();
@@ -1042,29 +1032,6 @@ impl App {
                 socket::write_setting("disk_auto_prune", serde_json::json!(on));
                 crate::disk_warning::forget_config();
             }
-            #[cfg(target_os = "macos")]
-            SettingsAction::LidHotspot(on) => {
-                if !on { crate::lid_away::hotspot::cancel(); }
-                socket::write_setting("lid_away_hotspot", serde_json::json!(on));
-                crate::lid_away::forget_config();
-            }
-            #[cfg(target_os = "macos")]
-            SettingsAction::LidHotspotSelect(ssid) => {
-                if !ssid.is_empty() && !crate::lid_away::hotspot::valid_ssid(&ssid) {
-                    self.set_toast("핫스팟 이름은 32바이트 이내여야 해요".into());
-                } else {
-                    crate::lid_away::hotspot::cancel();
-                    socket::write_setting("lid_away_hotspot_ssid", serde_json::json!(ssid));
-                    crate::lid_away::forget_config();
-                }
-            }
-            #[cfg(target_os = "macos")]
-            SettingsAction::LidHotspotTest => {
-                let ssid = crate::lid_away::view().hotspot_ssid;
-                if let Err(error) = crate::lid_away::hotspot::test(&ssid) { self.set_toast(error); }
-            }
-            #[cfg(target_os = "macos")]
-            SettingsAction::LidHotspotRefresh => crate::lid_away::hotspot::refresh(),
             SettingsAction::ChromeMachine(machine) => {
                 if let Err(error) = socket::save_browser_target(&machine) {
                     self.set_toast(error.to_string());
@@ -1532,6 +1499,18 @@ impl App {
                 self.settings_save();
                 self.set_toast("페르소나는 새로 시작하는 에이전트부터 적용됩니다".to_string());
             }
+            SettingsAction::WindowBackdrop(backdrop) => {
+                use window_glass::{Backdrop, WindowGlass};
+                let transparency = match backdrop {
+                    Backdrop::Clear if self.window_glass.transparency > 0 => return,
+                    Backdrop::Clear => WindowGlass::FIRST_TRANSPARENCY,
+                    Backdrop::Solid | Backdrop::Material => 0,
+                };
+                if backdrop != Backdrop::Clear {
+                    self.settings_apply(SettingsAction::PaneOption(crate::pane_options::Change::WindowMaterial(backdrop == Backdrop::Material)));
+                }
+                self.set_window_glass(WindowGlass { transparency, ..self.window_glass });
+            }
             SettingsAction::WindowTransparency(value) => {
                 self.set_window_glass(window_glass::WindowGlass {
                     transparency: value.min(100), ..self.window_glass
@@ -1551,6 +1530,15 @@ impl App {
                 self.set_window_glass(window_glass::WindowGlass {
                     opaque_inactive: !self.window_glass.opaque_inactive, ..self.window_glass
                 });
+            }
+            SettingsAction::CharacterMode(on) => {
+                if self.set_claude_persona != on {
+                    self.settings_apply(SettingsAction::ToggleClaudePersona);
+                }
+                if theme::character_appearance() != on {
+                    self.settings_apply(SettingsAction::ToggleCharacterAppearance);
+                }
+                self.set_toast(if on { "캐릭터 모드로 바꿨어요. 말투는 새로 시작하는 에이전트부터 적용돼요" } else { "기본 모드로 바꿨어요. 말투는 새로 시작하는 에이전트부터 적용돼요" }.to_string());
             }
             SettingsAction::ToggleCharacterAppearance => {
                 let enabled = !theme::character_appearance();
@@ -1711,17 +1699,10 @@ impl App {
                 self.settings_input = Some(SettingsInput::MachineLabel);
                 self.chrome_dirty = true;
             }
-            SettingsAction::AddPhone(open) => {
-                self.phone_add = open;
-                // 펼치자마자 지금 터널 상태를 다시 묻는다 — 5초 폴을 기다리면 꺼진 QR 자리가 남는다.
-                if open { self.statusbar.tunnel_checked = None; }
-                self.chrome_dirty = true;
-            }
-            SettingsAction::PhoneTunnel(on) => self.set_tunnel(on),
-            SettingsAction::CopyPhoneLink => {
-                if let Some(host) = self.statusbar.tunnel_host.clone() {
-                    self.copy_to_clipboard(crate::statusbar::tunnel_url(&host, "/app"), "폰 연결 링크 복사됨");
-                }
+            SettingsAction::PhoneSetup(press) => self.phone_setup_press(press),
+            SettingsAction::OpenInstallSite => {
+                let page = if crate::native_strings::is_english() { "en/#launcher" } else { "#launcher" };
+                self.open_url(&format!("{}{page}", kasa_device::phone_app::SITE));
             }
             SettingsAction::SaveMachine => self.save_machine_edit(),
             SettingsAction::CancelMachine => {
@@ -2021,30 +2002,6 @@ impl App {
         };
         let arg = label.unwrap_or("").trim().to_string();
         match action {
-            #[cfg(target_os = "macos")]
-            "lid-away-enabled" | "lid-away-hotspot" => {
-                let on = match label { Some("true") => true, Some("false") => false, _ => return Err("켜기·끄기 값을 확인해 주세요".into()) };
-                self.settings_apply(if action == "lid-away-enabled" { SettingsAction::LidAway(on) } else { SettingsAction::LidHotspot(on) });
-                Ok(true)
-            }
-            #[cfg(target_os = "macos")]
-            "lid-away-minutes" => {
-                let minutes = id.parse::<u64>().ok().filter(|m| crate::lid_away::MINUTE_CHOICES.contains(m)).ok_or("최대 시간은 10·30·60분 중에서 골라 주세요")?;
-                self.settings_apply(SettingsAction::LidAwayMinutes(minutes));
-                Ok(true)
-            }
-            #[cfg(target_os = "macos")]
-            "lid-away-hotspot-ssid" => {
-                let ssid = label.unwrap_or_default();
-                if !ssid.is_empty() && !crate::lid_away::hotspot::valid_ssid(ssid) { return Err("핫스팟 이름은 32바이트 이내여야 해요".into()) }
-                self.settings_apply(SettingsAction::LidHotspotSelect(ssid.into()));
-                Ok(true)
-            }
-            #[cfg(target_os = "macos")]
-            "lid-away-hotspot-test" => {
-                crate::lid_away::hotspot::test(&crate::lid_away::view().hotspot_ssid)?;
-                Ok(true)
-            }
             "row" => self.apply_remote_row(id, label.unwrap_or_default()),
             // ── 화면 데이터 ──────────────────────────────────────────────
             "character-user-name" => {
@@ -3063,18 +3020,9 @@ impl App {
             })
             .collect();
 
-        #[cfg(target_os = "macos")]
-        let lid_away = {
-            let mut view = crate::lid_away::view();
-            view.hotspot.networks.clear();
-            serde_json::to_value(view).unwrap_or_default()
-        };
-        #[cfg(not(target_os = "macos"))]
-        let lid_away = serde_json::json!({"supported": false});
         serde_json::json!({
             "numeric_sliders": true,
             "rows": self.remote_rows_json(),
-            "lid_away": lid_away,
             "general": {
                 "cwd_mode": self.set_cwd_mode,
                 "file_open_mode": self.set_file_open_mode,

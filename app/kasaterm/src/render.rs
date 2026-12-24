@@ -2087,8 +2087,7 @@ impl App {
         let file_tree_toggle = self.file_tree_toggle_rect();
         let sidebar_toggle = self.sidebar_toggle_rect();
         let band_rects = self.band_rects();
-        // 제목 띠에 앉는 맨 윗줄 칸 머리가 비울 왼쪽 — 신호등·접기 단추와 접힌 사이드바의 주의 점 자리.
-        let band_reserve = if crate::rex_band() { file_tree_toggle.0 + file_tree_toggle.2 + BAND_DOT_ROOM } else { 0.0 };
+        let (band_left, band_right) = if crate::rex_band() { self.band_reserves() } else { (0.0, 0.0) };
         let tray_alert = crate::statusbar::alert_summary(&self.statusbar, self.disk_card().as_ref());
         self.statusbar.disk = self.disk_card();
         let tray_icons = self.tray_icons();
@@ -2306,7 +2305,20 @@ impl App {
                     g.rect(left, 0.0, (right - left).max(0.0), win_h, base);
                 }
             } else {
-                g.backdrop_rect(0.0, 0.0, win_px.0 / scale, win_px.1 / scale, theme::titlebar_bg());
+                let win_h = win_px.1 / scale;
+                g.backdrop_rect(0.0, 0.0, win_px.0 / scale, win_h, theme::titlebar_bg());
+                // 비치는 창에서는 기둥도 바탕과 함께 깐다. 나중에 불투명하게 칠하면 사이드바만 막혀 보인다.
+                if g.backdrop_clear() {
+                    if tree_col_w > 0.0 {
+                        g.backdrop_rect(tree_col_x, tree_col_top, tree_col_w, (win_h - tree_col_top).max(0.0), tree_col_bg);
+                    }
+                    if guide_col_w > 0.0 {
+                        g.backdrop_rect(guide_col_x, 0.0, guide_col_w, win_h, guide_col_bg);
+                    }
+                    if sb_paint_w > 0.0 {
+                        g.backdrop_rect(sb_paint_x, 0.0, sb_paint_w, win_h, theme::panel_bg());
+                    }
+                }
             }
             let card_radius = theme::radius_md();
             for ((_, x, y, w, h), slot) in footer_slots.iter().zip(&slots) {
@@ -2549,9 +2561,10 @@ impl App {
             // 스트립에 이미 그린 토글 아이콘을 덮어 버린다.
             // 맥의 재질 위에서는 팔레트 색을 반투명으로 얹고, 띠는 바탕 칠이 이미 덮었다.
             let material = g.window_material();
-            let tint = |color| if material { crate::window_glass::over_material(color) } else { color };
+            let clear = g.backdrop_clear();
+            let tint = |color| if material { crate::window_glass::over_material(color) } else if clear { [0; 4] } else { color };
             // 칸 머리가 띠에 앉는 배치에서는 그 밑에 첫 줄 글자가 이미 서 있다 — 바탕 칠이 띠까지 덮었으니 다시 칠하지 않는다.
-            if !material && !crate::band_layout() {
+            if !material && !clear && !crate::band_layout() {
                 g.rect(0.0, 0.0, win_px.0 / scale, crate::layout_top(), theme::titlebar_bg());
             }
             if sb_paint_w > 0.0 {
@@ -2627,7 +2640,7 @@ impl App {
             // 탭이 위로 가면 탭들이 이 자리를 쓴다. 맥에서 칸 머리가 띠에 앉으면 그 머리가 제목이다.
             if !self.tabs_on_top && !crate::band_layout() {
                 let (tbx, _, tbw, _) = file_tree_toggle;
-                let px0 = tbx + tbw + 12.0;
+                let px0 = if sidebar_on_right { 12.0 } else { tbx + tbw + 12.0 };
                 let ty = (title_h() - chrome_font) / 2.0;
                 // 경로는 알약 뒤에 온다 — "무엇을 보고 있나" 다음이 "어디인가"다.
                 // 폭은 알약을 그린 뒤에야 정해지므로 자리만 잡아 두고 아래에서 그린다.
@@ -2808,7 +2821,7 @@ impl App {
                     pad + gl + 7.0 + tw + bw + mw + pad
                 };
                 let win_w = win_px.0 / scale;
-                let right_lim = settings_title.map_or(win_w - 8.0, |(x, ..)| x - 12.0);
+                let right_lim = if sidebar_on_right { tbx - 12.0 } else { settings_title.map_or(win_w - 8.0, |(x, ..)| x - 12.0) };
                 // 경로는 파일트리 칼럼 오른쪽에 붙은 표시라, 그 칼럼이 좁아지면 함께
                 // 줄어야 한다. 안 줄이면 640px 창에서 132px 칼럼 옆의 경로가 250px
                 // 자리까지 뻗어, 가운데 서야 할 이름 칩을 오른쪽으로 밀어냈다.
@@ -3342,7 +3355,7 @@ impl App {
                         w: tree_col_w,
                         top: tree_col_top,
                         seam_left: sidebar_on_right,
-                        bg: if g.window_material() { [0; 4] } else { tree_col_bg },
+                        bg: if g.window_material() || g.backdrop_clear() { [0; 4] } else { tree_col_bg },
                         viewport: (win_px.0 / scale, sb_win_h),
                         status_h,
                         cursor: self.cursor_px,
@@ -3440,13 +3453,18 @@ impl App {
             let mut deferred_accents: Vec<(f32, f32, f32, [u8; 4])> = Vec::new();
             for h in &headers {
                 // 제목 띠에 앉은 머리는 신호등·접기 단추 자리를 비켜 탭을 세운다.
-                let inset = if h.y < title_h() { (band_reserve - h.x).clamp(0.0, (h.w - 120.0).max(0.0)) } else { 0.0 };
-                let (hx0, hw0) = (h.x + inset, h.w - inset);
+                let room = if h.y < title_h() { (h.w - 120.0).max(0.0) } else { 0.0 };
+                let inset = (band_left - h.x).clamp(0.0, room);
+                let inset_right = (h.x + h.w - (win_px.0 / scale - band_right)).clamp(0.0, room - inset);
+                let (hx0, hw0) = (h.x + inset, h.w - inset - inset_right);
                 let hdr_bg = header_colors.get(&h.id).copied().unwrap_or_else(theme::header_bg);
                 let radius = (card_radius - theme::PANE_CARD_BORDER).max(0.0)
                     .min(h.w / 2.0).min(PANE_HEADER_HEIGHT / 2.0);
-                g.round_rect_fill(h.x, h.y, h.w, PANE_HEADER_HEIGHT, radius, hdr_bg);
-                g.rect(h.x, h.y + radius, h.w, PANE_HEADER_HEIGHT - radius, hdr_bg);
+                // 비치는 창에서는 칸 바탕이 이미 머리 밑까지 깔려 있다 — 덧칠하면 머리만 막혀 보인다.
+                if !clear || header_colors.contains_key(&h.id) {
+                    g.round_rect_fill(h.x, h.y, h.w, PANE_HEADER_HEIGHT, radius, hdr_bg);
+                    g.rect(h.x, h.y + radius, h.w, PANE_HEADER_HEIGHT - radius, hdr_bg);
+                }
                 // 계정이 바뀌었는데 이 pane 은 옛 계정으로 돈다 — 헤더에 「⟳ 재시작」
                 // 칩을 띄운다. 계정은 프로세스 env 라 뜰 때 박히고 도는 프로세스는 못
                 // 바꾸므로, 되띄우는 것 말고는 새 계정으로 옮길 길이 없다.
@@ -3560,7 +3578,7 @@ impl App {
                 } else {
                     abw * n_btn + agap * (n_btn - 1.0).max(0.0) + 12.0
                 };
-                let mut chip_right = h.x + h.w - btn_cluster;
+                let mut chip_right = hx0 + hw0 - btn_cluster;
                 // 칩이 실제로 먹은 폭 — 아래 탭 스트립이 오른쪽에 비워 둘 자리에
                 // 얹는다. 탭은 칩보다 **나중에** 그려져서, 예약이 없으면 긴 탭
                 // 이름이 칩 위를 덮는다(4분할 실측: 기계 배지 위에 탭 글자가 겹쳐
@@ -3721,7 +3739,10 @@ impl App {
                         tab_first: h.tab_first,
                         tab_last_active: h.tab_last_active,
                         is_active: focus_preview.as_ref().map_or(h.is_active, |f| *f == h.id),
-                        body: header_colors.get(&h.id).copied().unwrap_or_else(theme::pane_bg),
+                        body: header_colors.get(&h.id).copied().unwrap_or_else(|| {
+                            // 비치는 창에서 칸 바탕색을 덧칠하면 지금 탭만 막힌 판으로 떠 보인다.
+                            if clear { theme::with_alpha(theme::text(), 30) } else { theme::pane_bg() }
+                        }),
                         color: h.color,
                         right_reserve: btn_cluster,
                         fill: self.pane_options.tabs_fill,
@@ -3808,7 +3829,7 @@ impl App {
                 // Per cluster we carry either an ImageBtn (image pane) or an
                 // ActionKind (terminal pane). Keeping both as Option in one
                 // tuple keeps the paint loop unified.
-                let mut bx = h.x + h.w - 8.0 - (abw * n_btn + agap * (n_btn - 1.0).max(0.0));
+                let mut bx = hx0 + hw0 - 8.0 - (abw * n_btn + agap * (n_btn - 1.0).max(0.0));
                 for (ic, kind, action) in action_set {
                     let chip_size = icon_size + 6.0;
                     let chip_y = h.y + (PANE_HEADER_HEIGHT - chip_size) / 2.0;
@@ -3845,7 +3866,7 @@ impl App {
                 if addr_vis {
                     let ah = icon_size + 6.0;
                     let ay = h.y + (PANE_HEADER_HEIGHT - ah) / 2.0;
-                    let ax = h.x + h.w - 8.0 - (abw * n_btn + agap * (n_btn - 1.0).max(0.0)) - 6.0 - addr_w;
+                    let ax = hx0 + hw0 - 8.0 - (abw * n_btn + agap * (n_btn - 1.0).max(0.0)) - 6.0 - addr_w;
                     let afont = 11.0_f32;
                     let tx = ax + 8.0;
                     let ty = ay + (ah - afont) / 2.0;
@@ -4001,7 +4022,7 @@ impl App {
                 if h.is_editor {
                     let seg_h = icon_size + 6.0;
                     let seg_y = h.y + (PANE_HEADER_HEIGHT - seg_h) / 2.0;
-                    let mut sx = h.x + h.w - 8.0 - md_tools_w;
+                    let mut sx = hx0 + hw0 - 8.0 - md_tools_w;
                     if !md_compact {
                         let state = if h.md_modified { "저장 안 됨" } else { "저장됨" };
                         g.draw_text(
@@ -4162,7 +4183,8 @@ impl App {
                 if let Some(tone) = tray_alert.as_ref().and_then(crate::statusbar::AlertSummary::tone) {
                     let (fx, fy, fw, fh) = file_tree_toggle;
                     let d = 6.0;
-                    let dot = (fx + fw + (BAND_DOT_ROOM - d) / 2.0, fy + (fh - d) / 2.0, d, d);
+                    let side = if sidebar_on_right { fx - BAND_DOT_ROOM } else { fx + fw };
+                    let dot = (side + (BAND_DOT_ROOM - d) / 2.0, fy + (fh - d) / 2.0, d, d);
                     circle_rect(g, dot.0, dot.1, d, tone);
                     g.icon_tip((dot.0 - 4.0, fy, d + 8.0, fh), Tip::name("주의할 것이 있어요 — 사이드바 아래 종"));
                 }
@@ -5875,7 +5897,7 @@ impl ChipState {
 }
 
 /// 사이드바를 접었을 때 파일 트리 단추 오른쪽에 남기는 주의 점 자리.
-const BAND_DOT_ROOM: f32 = 18.0;
+pub(crate) const BAND_DOT_ROOM: f32 = 18.0;
 
 const STATUS_DOT: f32 = 4.0;
 const STATUS_DOT_GAP: f32 = 4.0;
@@ -5900,7 +5922,7 @@ fn link_state(worst_tone: u8) -> ChipState {
 fn statusbar_tool_weight(id: &str) -> f32 {
     match id {
         "tunnel" => 2.0,
-        "resources" | "sleep" | "devices" | "ports" | "schedules" | "clipboard" | "notes" => 1.0,
+        "resources" | "devices" | "ports" | "schedules" | "clipboard" | "notes" => 1.0,
         _ => 0.0,
     }
 }

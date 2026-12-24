@@ -1,6 +1,8 @@
 //! 「외형」의 AppKit 폼 — wgpu 외형 쪽(`paint_appearance` · 팔레트 · 날씨 · 앱 하단바 · 세부)과 같은 묶음·값·동작이다.
 
 use super::*;
+use super::appkit_rows::sketches;
+use super::sketches::{art, Bright, Sketch, Work};
 use crate::macos_ui::settings::{Art, Button, Choice, Control, Group, Page, Row, RowArt};
 use crate::weather::model::{self as wm, Change, Effect, Mood, RainAmount, RainStyle, WeatherTarget};
 
@@ -12,7 +14,7 @@ pub(super) fn appkit_page(s: &Snapshot) -> Page {
     }
     groups.extend(custom_palette(s));
     let open = s.disclosures.contains("appearance-palette");
-    groups.push(Group::new(None).row(fold("세부 색 고치기", "기본색과 ANSI 16색, 색 공간", open, "appearance-palette")));
+    groups.push(Group::new(None).row(fold("세부 색 고치기", "", open, "appearance-palette")));
     if open {
         groups.push(detail_colors(s));
     }
@@ -46,8 +48,10 @@ fn look(s: &Snapshot) -> Group {
             reset: None,
         })));
     if !crate::lite_mode() {
-        let shapes = theme::SHAPE_PRESETS.iter().map(|(key, label, _)| Choice::new(preset_label(label), s.shape == *key, SettingsAction::Shape(key))).collect();
-        group.push(Row::new("모서리 형태", "", Some(Control::Segmented(shapes))));
+        let shapes = theme::SHAPE_PRESETS.iter().map(|(key, label, _)| (
+            Choice::new(preset_label(label), s.shape == *key, SettingsAction::Shape(key)), art(Sketch::Corner(key)),
+        )).collect();
+        group.push(Row::new("모서리", "", Some(Control::Sketches(shapes))));
     }
     group
 }
@@ -78,17 +82,17 @@ fn themes(s: &Snapshot) -> Vec<Group> {
         actions.push(Button::new("색 초기화", SettingsAction::ResetCustomTheme));
     }
     let mut group = Group::new(Some("테마"))
-        .row(Row::new("화면 밝기", "", Some(Control::Segmented(vec![
-            Choice::new("시스템", follow, SettingsAction::ThemeMode("system".into())),
-            Choice::new("밝게", !follow && light_now, SettingsAction::ThemeMode(s.system_light.clone())),
-            Choice::new("어둡게", !follow && !light_now, SettingsAction::ThemeMode(s.system_dark.clone())),
-        ]))))
+        .row(sketches("화면 밝기", [
+            ("시스템", follow, SettingsAction::ThemeMode("system".into()), Sketch::Bright(Bright::System)),
+            ("밝게", !follow && light_now, SettingsAction::ThemeMode(s.system_light.clone()), Sketch::Bright(Bright::Light)),
+            ("어둡게", !follow && !light_now, SettingsAction::ThemeMode(s.system_dark.clone()), Sketch::Bright(Bright::Dark)),
+        ]))
         .row(Row::new("", "", Some(Control::Tiles(cards))));
     // 시스템을 따르지 않을 때 고르면 화면 밝기가 바로 뒤집혀, 그때는 위 「화면 밝기」로만 건너간다.
     if follow {
         group.push(Row::new(if light_now { "어두울 때 테마" } else { "밝을 때 테마" }, "", Some(Control::Popup(others))));
     }
-    group.push(Row::new("새 테마", "Ghostty 테마 파일과 iTerm 색 파일을 읽어요", Some(Control::Buttons(actions))));
+    group.push(Row::new("새 테마", "", Some(Control::Buttons(actions))).info("Ghostty 테마 파일과 iTerm 색 파일을 읽어요"));
     vec![group]
 }
 
@@ -101,18 +105,18 @@ fn detail_colors(s: &Snapshot) -> Group {
     }
     let prefs = &s.terminal_text;
     group
-        .row(Row::new("Display P3 색 공간", "색을 더 넓은 화면 색으로 읽어 진하게 보여요. 끄면 sRGB예요", Some(Control::Switch {
+        .row(Row::new("Display P3 색 공간", "", Some(Control::Switch {
             on: s.terminal_prefs.wide_color,
             toggle: SettingsAction::TerminalToggle("display_p3", !s.terminal_prefs.wide_color),
-        })))
-        .row(Row::new("확장 테마 팔레트", "테마의 ANSI 16–255 색을 써요.", Some(Control::Switch {
+        })).info("색을 더 넓은 화면 색으로 읽어 진하게 보여요. 끄면 sRGB예요"))
+        .row(Row::new("확장 테마 팔레트", "", Some(Control::Switch {
             on: prefs.extended_palette,
             toggle: SettingsAction::TerminalText(Text::ExtendedPalette(!prefs.extended_palette)),
-        })))
-        .row(Row::new("글자에 테마 색 적용", "RGB·확장 글자색을 가장 가까운 테마 색으로 바꿔요.", Some(Control::Switch {
+        })).info("테마의 ANSI 16–255 색을 써요."))
+        .row(Row::new("글자에 테마 색 적용", "", Some(Control::Switch {
             on: prefs.force_palette,
             toggle: SettingsAction::TerminalText(Text::ForcePalette(!prefs.force_palette)),
-        })))
+        })).info("RGB·확장 글자색을 가장 가까운 테마 색으로 바꿔요."))
 }
 
 fn custom_palette(s: &Snapshot) -> Option<Group> {
@@ -177,11 +181,11 @@ fn weather(s: &Snapshot) -> Vec<Group> {
     let mark = ws.work_mark();
     let levels = ["없음", "약하게", "보통", "강하게"];
     let mut pick = Group::new(Some("캐릭터가 일하는 동안"))
-        .row(Row::new("작업 중 표시", "", Some(Control::Segmented(vec![
-            Choice::new("비", mark == Some(wm::WorkMark::Rain), act(Change::WorkMark(wm::WorkMark::Rain))),
-            Choice::new("프로세스바", mark == Some(wm::WorkMark::Bar), act(Change::WorkMark(wm::WorkMark::Bar))),
-            Choice::new("끔", !ws.enabled, act(Change::Enabled(false))),
-        ]))));
+        .row(sketches("", [
+            ("비", mark == Some(wm::WorkMark::Rain), act(Change::WorkMark(wm::WorkMark::Rain)), Sketch::Work(Work::Rain)),
+            ("프로세스바", mark == Some(wm::WorkMark::Bar), act(Change::WorkMark(wm::WorkMark::Bar)), Sketch::Work(Work::Bar)),
+            ("끔", !ws.enabled, act(Change::Enabled(false)), Sketch::Work(Work::Off)),
+        ]));
     if ws.enabled {
         pick.push(Row::new(if work { "세기" } else { "비 양" }, "", Some(Control::Stepper(amounts(
             &Change::Amount,
@@ -218,9 +222,9 @@ fn weather(s: &Snapshot) -> Vec<Group> {
     if os_off || ws.ignore_os && ws.enabled {
         pick.push(Row::new(
             "OS 설정 무시",
-            "켜면 macOS 「동작 줄이기」「투명도 줄이기」를 따르지 않아요",
+            "",
             Some(Control::Switch { on: ws.ignore_os, toggle: act(Change::IgnoreOs(!ws.ignore_os)) }),
-        ));
+        ).info("켜면 macOS 「동작 줄이기」「투명도 줄이기」를 따르지 않아요"));
     }
     let dir = wm::quarters(ws.wind_dir);
     let dir_text = match dir {
@@ -252,7 +256,7 @@ fn weather(s: &Snapshot) -> Vec<Group> {
         let targets = WeatherTarget::ALL.iter().map(|&t| Choice::new(t.label(), ws.target == t, act(Change::Target(t)))).collect();
         groups.push(Group::new(Some("어디에"))
             .row(Row::new("비가 오는 곳", "", Some(Control::Segmented(targets))))
-            .footer("창을 우클릭해 「이 창 날씨」로 창마다 따로 정할 수 있고, 그 값이 여기보다 우선이에요. 「고른 창만」이면 거기서 고른 창에만 비가 와요"));
+            .info("창을 우클릭해 「이 창 날씨」로 창마다 따로 정할 수 있고, 그 값이 여기보다 우선이에요. 「고른 창만」이면 거기서 고른 창에만 비가 와요"));
         let mut effects = Group::new(Some("효과"));
         for e in Effect::ALL {
             let on = e.get(&ws.effects);
@@ -267,9 +271,9 @@ fn weather(s: &Snapshot) -> Vec<Group> {
         groups.push(effects);
         let mut status = Group::new(Some("캐릭터 상태")).row(Row::new(
             "캐릭터 상태 날씨",
-            "캐릭터가 하는 일에 따라 그 창의 비 양이 바뀌어요",
+            "",
             Some(Control::Switch { on: ws.by_status, toggle: act(Change::ByStatus(!ws.by_status)) }),
-        ));
+        ).info("캐릭터가 하는 일에 따라 그 창의 비 양이 바뀌어요"));
         if ws.by_status {
             for m in Mood::ALL {
                 status.push(Row::new(m.label(), "", Some(Control::Stepper(amounts(&|a| Change::Status(m, a), m.get(ws), &|amount| amount.label())))));
@@ -281,7 +285,7 @@ fn weather(s: &Snapshot) -> Vec<Group> {
 }
 
 /// 하단바 항목 id 의 'static 이름 — 색 입력(`SettingsInput::StatusbarHex`)이 쥔다.
-const STATUSBAR_IDS: [&str; 10] = ["claude", "codex", "ports", "clipboard", "notes", "resources", "sleep", "tunnel", "devices", "schedules"];
+const STATUSBAR_IDS: [&str; 9] = ["claude", "codex", "ports", "clipboard", "notes", "resources", "tunnel", "devices", "schedules"];
 
 fn statusbar(s: &Snapshot) -> Vec<Group> {
     let mut items = Group::new(Some("앱 하단바")).row(Row::new("앱 하단바 높이", "", Some(Control::Nudge {
@@ -303,7 +307,7 @@ fn statusbar(s: &Snapshot) -> Vec<Group> {
         ]));
         items.push(Row::new(statusbar_widget_label(id), "", Some(Control::Inline(parts))));
     }
-    let items = items.footer("스위치는 보이기, 색은 그 항목의 강조색, 화살표는 순서예요");
+    let items = items.info("스위치는 보이기, 색은 그 항목의 강조색, 화살표는 순서예요");
     let mut usage = Group::new(Some("사용량에 보일 정보"));
     for (provider, title) in [("claude", "Claude"), ("codex", "Codex")] {
         let selected = s.statusbar_usage_fields.get(provider);
@@ -318,10 +322,10 @@ fn statusbar(s: &Snapshot) -> Vec<Group> {
         usage.push(Row::new(title, "", Some(Control::Toggles(choices))));
     }
     let rest = Group::new(Some("구분선과 기본값"))
-        .row(Row::new("묶음 사이 구분선", "계정·작업 정보·기기 상태 묶음 사이에 얇은 선을 넣어요", Some(Control::Switch {
+        .row(Row::new("묶음 사이 구분선", "", Some(Control::Switch {
             on: s.statusbar_separators,
             toggle: SettingsAction::ToggleStatusbarSeparators,
-        })))
+        })).info("계정·작업 정보·기기 상태 묶음 사이에 얇은 선을 넣어요"))
         .row(Row::new("", "", Some(Control::Buttons(vec![Button::new("기본값으로", SettingsAction::ResetStatusbar)]))));
     vec![items, usage, rest]
 }

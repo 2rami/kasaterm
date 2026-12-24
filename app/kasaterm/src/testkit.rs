@@ -4459,30 +4459,13 @@ impl App {
                 eprintln!("[autosettings] 다른 기기 계정 로그인 {key}");
                 self.settings_apply(SettingsAction::AdoptSharedAccount(provider, key));
             }
-            // PR 요청 두 개 — 첫 시트가 바로 뜬다(찍기·누르기는 `KASATERM_PR_SHEET_*`).
-            "device-work" if crate::verification_run() => {
-                self.device_account.fixture_signed_in(None);
-                self.device_account.work.fixture();
-                self.settings_apply(SettingsAction::DeviceAccount(
-                    crate::native_settings::device_account::Action::ReviewPrRequests,
-                ));
-            }
             "device-op" | "device-op-empty" if crate::verification_run() => {
                 self.device_account.op.fixture(std::env::var("KASATERM_AUTOSETTINGS_ACTION").as_deref() == Ok("device-op-empty"));
                 self.device_account.fixture(false, false);
                 self.chrome_dirty = true;
             }
-            "device-profile" | "device-profile-edit" | "device-profile-login" | "device-profile-password"
-                if crate::verification_run() =>
-            {
-                use crate::native_settings::device_account::profile::Form;
-                let form = match std::env::var("KASATERM_AUTOSETTINGS_ACTION").unwrap_or_default().as_str() {
-                    "device-profile-edit" => Some(Form::Profile),
-                    "device-profile-login" => Some(Form::Login),
-                    "device-profile-password" => Some(Form::Password),
-                    _ => None,
-                };
-                self.device_account.fixture_signed_in(form);
+            "device-profile" if crate::verification_run() => {
+                self.device_account.fixture_signed_in();
                 self.chrome_dirty = true;
             }
             "device-oauth" | "device-choice" | "device-claim" if crate::verification_run() => {
@@ -4490,11 +4473,6 @@ impl App {
                 self.device_account
                     .fixture(action != "device-oauth", action == "device-claim");
                 self.chrome_dirty = true;
-            }
-            "device-login" if crate::verification_run() => {
-                self.settings_apply(SettingsAction::DeviceAccount(
-                    crate::native_settings::device_account::Action::OpenLogin,
-                ));
             }
             "dropdown-ui-font" => {
                 self.settings_scene
@@ -4654,9 +4632,14 @@ impl App {
                 self.settings_apply(SettingsAction::AddMachine);
             }
             // 문을 실제로 열지 않고 켜진 화면만 세운다. 확인 시각을 한 시간 뒤로 둬 5초 터널 폴이 진짜 상태로 덮지 않게 한다.
-            phone @ ("add-phone" | "add-phone-off") => {
-                self.settings_apply(SettingsAction::AddPhone(true));
-                let on = phone == "add-phone";
+            "phone-install" => {
+                use crate::native_settings::phone_setup::{Press, Step};
+                self.settings_apply(SettingsAction::PhoneSetup(Press::Show(Step::Install)));
+            }
+            phone @ ("phone-connect" | "phone-connect-off") => {
+                use crate::native_settings::phone_setup::{Press, Step};
+                self.settings_apply(SettingsAction::PhoneSetup(Press::Show(Step::Connect)));
+                let on = phone == "phone-connect";
                 self.statusbar.tunnel_on = Some(on);
                 self.statusbar.tunnel_host = on.then(|| "kasaterm-probe.example.com".to_string());
                 self.statusbar.tunnel_checked = Some(Instant::now() + std::time::Duration::from_secs(3600));
@@ -9315,9 +9298,6 @@ impl App {
                 }
                 w if w.starts_with("notes") => {
                     (crate::state::StatusbarPopover::Notes, self.statusbar.notes_rect)
-                }
-                w if w.starts_with("sleep") => {
-                    (crate::state::StatusbarPopover::Sleep, self.statusbar.sleep_rect)
                 }
                 _ => (crate::state::StatusbarPopover::Ports, self.statusbar.port_rect),
             };

@@ -1,24 +1,20 @@
 use super::*;
-use crate::macos_ui::settings::{Art, Button, Choice, Control, Group, Page, Row, RowArt};
+use crate::macos_ui::settings::{Art, Button, Card, Control, Group, Page, Row, RowArt};
 use crate::render::pane_identity::DeviceNameRow;
 use super::appkit_rows::stepper;
 use devices::{display_address, matches_name, Editor};
 
-/// 「연결 기기」의 AppKit 폼 — wgpu 쪽(`devices::paint`)과 같은 기기 줄·편집·폰·덮개·디스크·브라우저 묶음이다.
+/// 「연결 기기」의 AppKit 폼 — wgpu 쪽(`devices::paint`)과 같은 기기 줄·편집·설치·폰·디스크 묶음이다.
 /// 「기기 추가」와 연결 편집은 「다른 기기」 묶음 끝과 그 바로 아래에 둔다 — 누른 자리 곁에서 편집이 열린다.
 pub(super) fn appkit_page(s: &Snapshot) -> Page {
     let mut groups = vec![this_device(s), other_devices(s)];
     if let Some(editor) = s.machine_edit.as_ref().filter(|editor| !editor.deleting) {
         groups.push(editor_group(editor));
     }
-    if let Some(phone) = s.phone_add.as_ref() {
-        groups.push(phone_group(phone));
-    }
+    groups.push(install());
     groups.push(super::appearance_appkit::device_icons(s));
     groups.push(super::device_account::op::appkit_phones(s));
-    groups.extend(lid_away(s));
     groups.push(disk_guard(s));
-    groups.push(browser(s));
     Page { note: None, groups }
 }
 
@@ -30,7 +26,7 @@ fn this_device(s: &Snapshot) -> Group {
     };
     Group::new(Some("이 기기"))
         .row(row)
-        .footer("기기 이름은 같은 KASA 계정의 PC·폰에 함께 보여요. 연결 주소는 그대로예요.")
+        .info("기기 이름은 같은 KASA 계정의 PC·폰에 함께 보여요. 연결 주소는 그대로예요.")
 }
 
 fn other_devices(s: &Snapshot) -> Group {
@@ -48,45 +44,27 @@ fn other_devices(s: &Snapshot) -> Group {
         }
     }
     let empty = group.rows.is_empty();
-    group.push(Row::new("", "", Some(Control::Buttons(vec![
-        Button::new("컴퓨터 추가", SettingsAction::AddMachine),
-        Button::new("폰 추가", SettingsAction::AddPhone(s.phone_add.is_none())),
-    ]))));
+    group.push(Row::new("", "", Some(Control::Buttons(vec![Button::new("컴퓨터 추가", SettingsAction::AddMachine)]))));
     if empty {
-        group = group.footer(lines(&[
-            "연결된 다른 기기가 없어요. 다른 기기의 앱에서 같은 KASA 계정으로 로그인해 주세요.",
-            "직접 연결하려면 「컴퓨터 추가」에서 SSH 별칭이나 주소를 등록하세요. 폰은 「폰 추가」의 QR로 붙여요.",
-        ]));
+        group = group.footer("다른 기기에서 같은 KASA 계정으로 로그인하면 여기에 보여요.");
     }
     group
 }
 
-/// 「폰 추가」 — 컴퓨터의 「새 기기 연결」처럼 누른 묶음 바로 아래 펼친다. 폰 앱은 주소를 손으로 받지 않아
-/// SSH 칸 대신 바깥 연결 스위치와 QR 이 그 자리다(하단바 모바일 판을 걷으며 옮겼다).
-fn phone_group(phone: &devices::PhoneAdd) -> Group {
-    let mut group = Group::new(Some("새 폰 연결")).row(Row::new(
-        "바깥 연결",
-        phone.status,
-        Some(Control::Switch { on: phone.on, toggle: SettingsAction::PhoneTunnel(!phone.on) }),
-    ));
-    let mut buttons = vec![Button::new("닫기", SettingsAction::AddPhone(false))];
-    if let Some(link) = phone.link.as_ref() {
-        let key = format!("{link}\n{:?}", theme::accent());
-        group.push(Row::new("", "", Some(Control::Picture { art: Art { key, image: qr_image }, height: QR_SIDE })));
-        buttons.push(Button::new("링크 복사", SettingsAction::CopyPhoneLink).primary());
-    }
-    group.push(Row::new("", "", Some(Control::Buttons(buttons))));
-    group.footer(phone.note())
-}
-
-const QR_SIDE: f64 = 176.0;
-
-/// 열쇠 첫 줄이 주소, 둘째 줄은 강조색 — 색이 바뀌면 열쇠가 달라 다시 굽는다.
-fn qr_image(key: &str) -> Option<objc2::rc::Retained<objc2_app_kit::NSImage>> {
-    let address = key.split('\n').next()?;
-    let px = (QR_SIDE * 2.0) as u32;
-    let rgba = crate::statusbar::mobile_qr_rgba(address, px)?;
-    super::appkit_art::rgba_image(&rgba, px, px)
+fn install() -> Group {
+    use phone_setup::{Press, Step, COMPUTER, COMPUTER_BUTTON, PHONE, PHONE_BUTTON, TITLE};
+    Group::new(Some(TITLE)).row(Row::new("", "", Some(Control::Cards(vec![
+        Card {
+            symbols: &["ipad.and.iphone"],
+            title: PHONE.into(),
+            button: Button::new(PHONE_BUTTON, SettingsAction::PhoneSetup(Press::Show(Step::Install))),
+        },
+        Card {
+            symbols: &["macbook", "pc"],
+            title: COMPUTER.into(),
+            button: Button::new(COMPUTER_BUTTON, SettingsAction::OpenInstallSite),
+        },
+    ]))))
 }
 
 /// 기기 한 줄 — 아이콘, 이름, 상태·주소 설명, 오른쪽 그림 단추. 이름을 고치는 중이면 그 자리가 글 칸이 된다.
@@ -163,48 +141,8 @@ fn editor_group(editor: &Editor) -> Group {
     ]))));
     match editor.error.as_deref() {
         Some(error) => group.footer_error(error),
-        None => group.footer("저장하기 전에는 연결 목록이 바뀌지 않아요. Tab으로 다음 입력칸으로 가요."),
+        None => group.info("연결 주소에는 SSH 별칭이나 주소를 적어요. 저장하기 전에는 연결 목록이 바뀌지 않아요."),
     }
-}
-
-fn lid_away(s: &Snapshot) -> [Group; 2] {
-    let lid = &s.lid_away;
-    let on = lid.on;
-    let mut away = Group::new(Some("덮어도 마저 하기")).row(Row::new("덮었을 때", "", Some(Control::Popup(vec![
-        Choice::new("바로 잠자기", !on, SettingsAction::LidAway(false)),
-        Choice::new("마저 하고 잠자기", on, SettingsAction::LidAway(true)),
-    ]))));
-    if on {
-        away.push(stepper("덮인 뒤 최대", lid.minutes, crate::lid_away::MINUTE_CHOICES, |m| format!("{m}분"), SettingsAction::LidAwayMinutes));
-    }
-    let away = away.footer(crate::lid_away::note(on, lid.ready, &lid.status));
-
-    let mut networks = vec![Choice::new("등록 안 함", lid.hotspot_ssid.is_empty(), SettingsAction::LidHotspotSelect(String::new()))];
-    for ssid in &lid.hotspot.networks {
-        networks.push(Choice::new(ssid.as_str(), *ssid == lid.hotspot_ssid, SettingsAction::LidHotspotSelect(ssid.clone())));
-    }
-    if !lid.hotspot_ssid.is_empty() && !lid.hotspot.networks.contains(&lid.hotspot_ssid) {
-        networks.push(Choice::new(lid.hotspot_ssid.as_str(), true, SettingsAction::LidHotspotSelect(lid.hotspot_ssid.clone())));
-    }
-    let mut buttons = vec![Button::new("목록 새로고침", SettingsAction::LidHotspotRefresh)];
-    if !lid.hotspot_ssid.is_empty() && !lid.hotspot.busy {
-        buttons.push(Button::new("지금 연결 확인", SettingsAction::LidHotspotTest));
-    }
-    let note = if lid.hotspot.status.is_empty() {
-        "먼저 macOS Wi-Fi 메뉴에서 폰에 한 번 연결한 뒤 등록해 주세요. iPhone 자동 활성화는 macOS의 「핫스팟 자동 연결」을 따라요. 연결에 실패해도 잠드는 시간은 늦어지지 않아요"
-    } else {
-        lid.hotspot.status.as_str()
-    };
-    let hotspot = Group::new(None)
-        .row(Row::new(
-            "덮으면 폰 핫스팟 연결",
-            "「마저 하고 잠자기」가 켜져 있고 작업 중이면 등록한 핫스팟에 연결해요",
-            Some(Control::Switch { on: lid.hotspot_on, toggle: SettingsAction::LidHotspot(!lid.hotspot_on) }),
-        ))
-        .row(Row::new("등록 핫스팟", "", Some(Control::Popup(networks))))
-        .row(Row::new("", "", Some(Control::Buttons(buttons))))
-        .footer(note);
-    [away, hotspot]
 }
 
 fn disk_guard(s: &Snapshot) -> Group {
@@ -214,38 +152,13 @@ fn disk_guard(s: &Snapshot) -> Group {
         .row(stepper("남은 공간 경고", disk.warn_gib, WARN_CHOICES_GIB, |gb| format!("{gb}GB"), SettingsAction::DiskWarnGib))
         .row(Row::new(
             "빌드 산출물 자동 정리",
-            "cargo target·flutter build·Xcode DerivedData 중 30분 넘게 안 쓰고 아무도 열지 않은 것만 지워요",
+            "",
             Some(Control::Switch { on: disk.auto_prune, toggle: SettingsAction::DiskAutoPrune(!disk.auto_prune) }),
-        ));
+        ).info("cargo target·flutter build·Xcode DerivedData 중 30분 넘게 안 쓰고 아무도 열지 않은 것만 지워요"));
     if disk.auto_prune {
         group.push(stepper("빌드 산출물 상한", disk.cap_gib, CAP_CHOICES_GIB, |gb| format!("{gb}GB"), SettingsAction::DiskBuildCapGib));
     }
     group.footer(disk.note.as_str())
-}
-
-/// wgpu 는 「브라우저 기기」 접힘 안에 두지만, 시스템 설정 폼에는 접힘이 없어 묶음 하나로 늘 보인다.
-fn browser(s: &Snapshot) -> Group {
-    let mut choices = vec![Choice::new("이 기기", s.chrome_machine.is_empty(), SettingsAction::ChromeMachine(String::new()))];
-    for label in s.chrome_candidates.iter() {
-        choices.push(Choice::new(
-            crate::render::pane_identity::device_name(label),
-            s.chrome_machine == *label,
-            SettingsAction::ChromeMachine(label.clone()),
-        ));
-    }
-    let opens = if s.chrome_machine.is_empty() {
-        "캐릭터가 보여 주려고 연 페이지를 이 기기의 브라우저로 열어요."
-    } else {
-        "캐릭터가 보여 주려고 연 페이지를 고른 기기의 브라우저로 열어요. 연결되지 않으면 못 열었다고 알려 줘요."
-    };
-    Group::new(Some("캐릭터가 보여 주는 페이지"))
-        .row(Row::new("열 기기", "", Some(Control::Popup(choices))))
-        .footer(lines(&[opens, "비밀번호·패스키, 북마크·탭 동기화, 팝업 허용, 업데이트는 카사브라우저 설정에서 바꿔요."]))
-}
-
-/// 여러 문단을 한 설명 글로 — 문단마다 따로 옮겨야 번역표에 걸린다.
-fn lines(paragraphs: &[&str]) -> String {
-    paragraphs.iter().map(|line| crate::native_strings::text(line)).collect::<Vec<_>>().join("\n")
 }
 
 fn icon_art(key: &str) -> RowArt {

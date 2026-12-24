@@ -1,5 +1,6 @@
 //! 맥 AppKit 폼 쪽들이 같이 쓰는 행 도우미.
 
+use super::sketches::{art, Sketch};
 use super::SettingsAction;
 use crate::macos_ui::settings::{Choice, Control, Row};
 
@@ -22,7 +23,7 @@ pub(super) fn stepper<T: Copy + Ord>(
     Row::new(label, "", Some(Control::Stepper(choices)))
 }
 
-pub(super) fn hint(mut row: Row, text: &str) -> Row {
-    row.hint = text.into();
-    row
+/// 고르는 것마다 그림 하나.
+pub(super) fn sketches<const N: usize>(label: &'static str, cells: [(&str, bool, SettingsAction, Sketch); N]) -> Row {
+    Row::new(label, "", Some(Control::Sketches(cells.map(|(name, on, action, sketch)| (Choice::new(name, on, action), art(sketch))).to_vec())))
 }

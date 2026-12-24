@@ -123,10 +123,10 @@ pub(super) fn appkit_page(s: &Snapshot) -> crate::macos_ui::settings::Page {
     let automatic = s.general_update.automatic;
     let updates = Group::new(None)
         .row(Row::new("", "", Some(Control::Notice(update_notice(s.app_icon, accent)))))
-        .row(Row::new("업데이트 자동 받기", AUTOMATIC_UPDATE_HINT, Some(Control::Switch {
+        .row(Row::new("업데이트 자동 받기", "", Some(Control::Switch {
             on: automatic,
             toggle: SettingsAction::AppGeneral(Change::AutomaticDownload(!automatic)),
-        })));
+        })).info(AUTOMATIC_UPDATE_HINT));
 
     let login = s.login_item;
     let login_row = if matches!(login, LoginItem::Unavailable) {
@@ -144,12 +144,12 @@ pub(super) fn appkit_page(s: &Snapshot) -> crate::macos_ui::settings::Page {
     };
     let startup = Group::new(Some("앱 시작")).row(login_row).row(Row::new(
         "켤 때 창 띄우기",
-        "끄면 창 없이 시작해요. 앱 아이콘을 눌러 창을 열어요",
+        "",
         Some(Control::Switch {
             on: s.show_window_on_launch,
             toggle: SettingsAction::AppGeneral(Change::ShowWindow(!s.show_window_on_launch)),
         }),
-    ));
+    ).info("끄면 창 없이 시작해요. 앱 아이콘을 눌러 창을 열어요"));
 
     let locations = IconLocation::ALL
         .map(|location| Choice::new(location.label(), location == s.app_icon_location, SettingsAction::AppGeneral(Change::IconLocation(location))))
@@ -223,7 +223,7 @@ pub(super) fn appkit_page(s: &Snapshot) -> crate::macos_ui::settings::Page {
             unit: RangeSetting::WheelSpeed.unit(),
             action: Ramp(|value| RangeSetting::WheelSpeed.action(value)),
         })))
-        .row(Row::new("부드러운 스크롤", "터미널 지난 줄을 미끄러지듯 넘겨요", Some(Control::Switch {
+        .row(Row::new("부드러운 스크롤", "", Some(Control::Switch {
             on: s.terminal_prefs.smooth_scroll,
             toggle: SettingsAction::TerminalToggle("smooth_scroll", !s.terminal_prefs.smooth_scroll),
         })));

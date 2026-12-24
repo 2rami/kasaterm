@@ -584,7 +584,7 @@ impl App {
                 else { "출발 칸이 바뀌어 다시 켜지 못했어요 — 그 칸에서 직접 켜 주세요" }));
         }
         if let Err(why) = &result {
-            // 덮인 채 도는 이사(lid_away)는 토스트를 볼 사람이 없다 — 남는 기록은 로그뿐이다.
+            // 사람이 자리를 비운 채 도는 이사는 토스트를 볼 사람이 없다 — 남는 기록은 로그뿐이다.
             eprintln!("[migrate] {pid} 이사 실패: {why}");
         }
         let mc = &mut self.info.machines_col;

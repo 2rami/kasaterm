@@ -15,36 +15,6 @@ pub(super) fn matches_name(row: &crate::render::pane_identity::DeviceNameRow, ma
     }
 }
 
-/// 「폰 추가」 묶음에 그릴 것 — 하단바 모바일 판과 같은 터널 상태에서 뽑는다.
-#[derive(Clone, PartialEq)]
-pub(crate) struct PhoneAdd {
-    pub on: bool,
-    pub status: &'static str,
-    /// 폰 카메라가 열 안내 주소(`/app`). 터널이 아직 주소를 못 받았으면 None.
-    pub link: Option<String>,
-}
-
-impl PhoneAdd {
-    pub(crate) fn of(sb: &crate::state::StatusbarState) -> Self {
-        let tunnel = crate::statusbar::tunnel_state(sb);
-        let status = if tunnel.ready { "켜짐 · 폰이 이 주소로 붙어요" } else if tunnel.on { "주소를 준비하는 중…" } else { "꺼짐" };
-        let link = tunnel.ready.then_some(tunnel.host).flatten().map(|host| crate::statusbar::tunnel_url(&host, "/app"));
-        Self { on: tunnel.on, status, link }
-    }
-
-    pub(super) fn note(&self) -> &'static str {
-        if self.link.is_some() {
-            PHONE_STEPS
-        } else if self.on {
-            "접속 주소를 받으면 QR이 나와요."
-        } else {
-            "폰이 이 기기에 닿으려면 바깥 연결을 켜야 해요. 켜면 폰 카메라로 찍을 QR이 나와요."
-        }
-    }
-}
-
-const PHONE_STEPS: &str = "폰 카메라로 QR을 찍고 「앱으로 열기」를 누르면 폰 앱에 이 기기가 붙어요. 앱이 없으면 그 페이지에서 설치해요.";
-
 pub(super) fn fixture(s: &mut Snapshot) {
     use crate::render::pane_identity::DeviceNameRow;
     s.device_names = Arc::new(vec![
@@ -95,21 +65,9 @@ pub(super) fn paint(
         Target::Setting(SettingsAction::AddMachine),
         false,
     );
-    button(
-        g,
-        s,
-        hits,
-        (x + w - 92.0 - 8.0 - 76.0, *y + 17.0, 76.0, CTL_H),
-        "폰 추가",
-        Target::Setting(SettingsAction::AddPhone(s.phone_add.is_none())),
-        false,
-    );
     *y += 54.0;
     if let Some(editor) = s.machine_edit.as_ref().filter(|editor| !editor.deleting) {
         paint_editor(g, s, hits, caret, x, y, w, editor);
-    }
-    if let Some(phone) = s.phone_add.as_ref() {
-        paint_phone_add(g, s, hits, x, y, w, phone);
     }
     crate::native_controls::panel(g, (x, *y, w, 76.0), theme::surface());
     let mut row_y = *y + 8.0;
@@ -160,70 +118,16 @@ pub(super) fn paint(
             x,
             y,
             w,
-            "직접 연결하려면 「컴퓨터 추가」에서 SSH 별칭이나 주소를 등록하세요. 폰은 「폰 추가」의 QR로 붙여요.",
+            "직접 연결하려면 「컴퓨터 추가」에서 SSH 별칭이나 주소를 등록하세요.",
         );
     }
-    super::device_account::op::paint_phones(g, s, hits, x, y, w);
     *y += 12.0;
-    #[cfg(target_os = "macos")]
-    paint_lid_away(g, s, hits, x, y, w);
+    super::phone_setup::paint(g, s, hits, x, y, w);
+    super::device_account::op::paint_phones(g, s, hits, x, y, w);
     *y += 12.0;
     paint_disk_guard(g, s, hits, x, y, w);
     *y += 12.0;
     super::paint_device_icons(g, s, hits, x, y, w);
-    if !disclosure(
-        g,
-        s,
-        hits,
-        x,
-        y,
-        w,
-        "device-tools",
-        "브라우저 기기",
-    ) {
-        return;
-    }
-    // 설정 키는 아직 kasachrome_machine 이다 — 예전엔 같은 고르기가 kc 다리가 몰
-    // 크롬도 정했다. 이제 학생은 제 기기의 카사브라우저를 kb 로 몰아서, 여기서
-    // 고를 것은 보여 줄 페이지가 열릴 곳 하나뿐이다.
-    section_title(g, x, *y, "캐릭터가 보여 주는 페이지", "");
-    *y += 54.0;
-    let names: Vec<_> = s
-        .chrome_candidates
-        .iter()
-        .map(|label| crate::render::pane_identity::device_name(label))
-        .collect();
-    let mut cells = vec![(
-        "이 기기",
-        s.chrome_machine.is_empty(),
-        SettingsAction::ChromeMachine(String::new()),
-    )];
-    for (label, name) in s.chrome_candidates.iter().zip(&names) {
-        cells.push((
-            name.as_str(),
-            s.chrome_machine == *label,
-            SettingsAction::ChromeMachine(label.clone()),
-        ));
-    }
-    choice_row(g, s, hits, x, y, w, "열 기기", &cells);
-    plain_hint(
-        g,
-        x,
-        y,
-        w,
-        if s.chrome_machine.is_empty() {
-            "캐릭터가 보여 주려고 연 페이지를 이 기기의 브라우저로 열어요."
-        } else {
-            "캐릭터가 보여 주려고 연 페이지를 고른 기기의 브라우저로 열어요. 연결되지 않으면 못 열었다고 알려 줘요."
-        },
-    );
-    plain_hint(
-        g,
-        x,
-        y,
-        w,
-        "비밀번호·패스키, 북마크·탭 동기화, 팝업 허용, 업데이트는 카사브라우저 설정에서 바꿔요.",
-    );
 }
 
 fn device_row(
@@ -389,33 +293,6 @@ pub(super) fn display_address(value: &str) -> String {
         }
     }
     value.to_string()
-}
-
-fn paint_phone_add(
-    g: &mut gpu::GpuRenderer,
-    s: &Snapshot,
-    hits: &mut Vec<Hit>,
-    x: f32,
-    y: &mut f32,
-    w: f32,
-    phone: &PhoneAdd,
-) {
-    const QR: f32 = 152.0;
-    draw_text(g, x, *y, "새 폰 연결", 12.0, theme::text(), true);
-    *y += 24.0;
-    toggle_row_hint(g, s, hits, x, y, w, "바깥 연결", phone.status, phone.on, SettingsAction::PhoneTunnel(!phone.on));
-    if let Some(link) = phone.link.as_deref() {
-        crate::statusbar::paint_mobile_qr(g, link, (x, *y + 10.0, QR, QR));
-        *y += QR + 20.0;
-    }
-    plain_hint(g, x, y, w, phone.note());
-    let mut bx = x;
-    if phone.link.is_some() {
-        button(g, s, hits, (bx, *y, 92.0, CTL_H), "링크 복사", Target::Setting(SettingsAction::CopyPhoneLink), true);
-        bx += 100.0;
-    }
-    button(g, s, hits, (bx, *y, 64.0, CTL_H), "닫기", Target::Setting(SettingsAction::AddPhone(false)), false);
-    *y += CTL_H + 20.0;
 }
 
 fn paint_editor(

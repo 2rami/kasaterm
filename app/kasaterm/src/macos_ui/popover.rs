@@ -132,6 +132,8 @@ pub(crate) enum Check {
 #[derive(Clone, Debug, Hash, PartialEq, Eq)]
 pub(crate) enum Item {
     Title(String),
+    /// 가운데로 선 큰 제목과 그 아래 설명 — QR 안내처럼 그림이 주인인 시트.
+    Heading { title: String, note: String },
     Text { text: String, tone: Tone, small: bool },
     Row(Row),
     Buttons(Vec<Button>),
@@ -367,6 +369,7 @@ pub(crate) fn build(content: &Content, owner: bus::Owner) -> Built {
             }
             let view = match item {
                 Item::Title(text) => label(text, 13.0, true, Tone::Primary, inner),
+                Item::Heading { title, note } => heading(title, note, inner),
                 Item::Text { text, tone, small } => label(text, if *small { 11.0 } else { 13.0 }, false, *tone, inner),
                 Item::Buttons(buttons) => buttons_view(buttons, owner, targets),
                 Item::Segments { labels, tags, selected } => segments(labels, tags, *selected, owner, targets),
@@ -640,6 +643,19 @@ unsafe fn label(text: &str, size: f64, bold: bool, tone: Tone, wrap: f64) -> Ret
             let _: () = msg_send![&*cell, setTruncatesLastVisibleLine: Bool::YES];
         }
         field
+    }
+}
+
+unsafe fn heading(title: &str, note: &str, width: f64) -> Retained<AnyObject> {
+    unsafe {
+        let column = vstack(6.0);
+        for (text, size, bold, tone) in [(title, 15.0, true, Tone::Primary), (note, 13.0, false, Tone::Secondary)] {
+            let field = label(text, size, bold, tone, width);
+            // NSTextAlignmentCenter
+            let _: () = msg_send![&*field, setAlignment: 1isize];
+            add_width(&column, &field, width);
+        }
+        column
     }
 }
 

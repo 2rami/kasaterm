@@ -35,7 +35,7 @@ class App:
         self.log.unlink(missing_ok=True)
         sock = RUN / 'app.sock'
         sock.unlink(missing_ok=True)
-        (RUN / 'settings.json').write_text(json.dumps({'lid_away': False, 'shim_inject': False, 'onboarding_complete': True}))
+        (RUN / 'settings.json').write_text(json.dumps({'shim_inject': False, 'onboarding_complete': True}))
         env = {k: v for k, v in os.environ.items() if k in {'HOME', 'USER', 'LOGNAME', 'PATH', 'LANG'}}
         env.update({'TMPDIR': f'{RUN}/', 'NO_PROXY': '127.0.0.1,localhost',
                     'KASATERM_SESSION_FILE': f'{RUN}/session.json', 'KASATERM_SETTINGS_FILE': f'{RUN}/settings.json',

@@ -207,7 +207,7 @@ impl App {
     /// 전체 화면은 막지 않는다 — 전체 화면이던 본창은 다시 켠 뒤 전체 화면으로 돌아온다(`window.json` 의 `fullscreen`).
     pub(crate) fn update_relaunch_blocker(&self) -> Option<&'static str> {
         #[cfg(target_os = "macos")]
-        if crate::lid_away::screen_away() {
+        if crate::lid::screen_away() {
             return Some("덮개가 닫혔거나 화면이 잠들어 있어요");
         }
         None

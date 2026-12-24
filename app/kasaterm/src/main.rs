@@ -153,7 +153,7 @@ mod lsp;
 mod machinescol;
 mod memo;
 #[cfg(target_os = "macos")]
-mod lid_away;
+mod lid;
 mod sidebar_navigation;
 mod sidebar_map;
 mod sidebar_menu;
@@ -4429,6 +4429,8 @@ enum UserEvent {
     LimitResetOffer { provider: AccountProvider, left: u32 },
     /// 디스크 지키기 — 참이면 문턱을 새로 넘어 사람을 부를 일(disk_warning.rs).
     DiskGuard(bool),
+    /// 폰 앱 설치 페이지 주소를 받았다(`kasa_device::phone_app`).
+    PhoneInstall(String),
     /// 메모가 바뀌었다(memo.rs) — 화면의 메모 창과 메뉴를 맞춘다.
     Memo,
     /// 관문 사슬로 도는 Claude 로그인이 곧 끊기거나 끊겼다(`kasa_device::agent_chains`). (제목, 본문)
@@ -4809,13 +4811,6 @@ pub(crate) enum SettingsInput {
     Search,
     DeviceAccountName,
     DeviceAccountPassword,
-    /// 설정 「계정」 프로필 펼침의 닉네임.
-    DeviceAccountNickname,
-    /// 로그인 아이디 바꾸기의 새 아이디.
-    DeviceAccountNewLogin,
-    /// 비밀번호 바꾸기의 새 비밀번호와 확인 칸.
-    DeviceAccountNewPassword,
-    DeviceAccountNewPassword2,
     CwdPath,
     /// 터미널 편집기 명령줄 필드("파일 열기"가 `terminal` 일 때만 보인다).
     FileOpenCmd,
@@ -4889,24 +4884,12 @@ pub(crate) enum SettingsAction {
     UiLanguage(&'static str),
     /// 「카사크롬이 쓰는 크롬」 — 명부의 기계 라벨, 빈 문자열=이 기계.
     ChromeMachine(String),
-    /// 「덮어도 마저 하기」 켬·끔.
-    LidAway(bool),
-    /// 덮인 뒤 깨어 있을 최대 분.
-    LidAwayMinutes(u64),
     /// 디스크 경고 문턱(GB) — disk_warning.rs.
     DiskWarnGib(u64),
     /// 빌드 산출물 상한(GB).
     DiskBuildCapGib(u64),
     /// 빌드 산출물 자동 정리 켬·끔.
     DiskAutoPrune(bool),
-    #[cfg(target_os = "macos")]
-    LidHotspot(bool),
-    #[cfg(target_os = "macos")]
-    LidHotspotSelect(String),
-    #[cfg(target_os = "macos")]
-    LidHotspotTest,
-    #[cfg(target_os = "macos")]
-    LidHotspotRefresh,
     /// 사람에게 보여 줄 페이지를 폰(쪽지+알림)으로. 크롬 선택은 건드리지 않는다.
     OpenOnPhone(bool),
     CwdMode(&'static str),
@@ -4994,6 +4977,8 @@ pub(crate) enum SettingsAction {
     /// 계정 차례를 한 칸 옮긴다(음수가 위). 자동 전환과 새 작업이 이 차례로 계정을 고른다.
     MoveAccount(AccountProvider, String, i8),
     ToggleClaudePersona,
+    /// 창 바탕 — 불투명·유리·투명.
+    WindowBackdrop(window_glass::Backdrop),
     WindowTransparency(u8),
     WindowBlur(u8),
     WindowBrightness(u8),
@@ -5027,12 +5012,10 @@ pub(crate) enum SettingsAction {
     /// 한도가 차면 다음 계정으로 알아서 넘어가는 스위치.
     ToggleAccountAutoswitch,
     AddMachine,
-    /// 「폰 추가」 묶음을 펴거나 접는다 — 바깥 연결 스위치와 폰 카메라가 찍을 QR.
-    AddPhone(bool),
-    /// 폰 추가 묶음의 바깥 연결(터널) 스위치 — 하단바 모바일 판의 스위치와 같은 길.
-    PhoneTunnel(bool),
-    /// 폰이 여는 안내 주소(`/app`)를 복사한다.
-    CopyPhoneLink,
+    /// 폰에 앱을 설치하고 이 기기에 붙이는 안내.
+    PhoneSetup(native_settings::phone_setup::Press),
+    /// 컴퓨터에 설치하는 페이지를 연다.
+    OpenInstallSite,
     RemoveMachine(usize),
     SaveMachine,
     CancelMachine,
@@ -5094,6 +5077,8 @@ pub(crate) enum SettingsAction {
     SelectStudent(String),
     /// HTTP/테마 카드가 연 정확한 `(테마, 이름)` 상세.
     SelectStudentInTheme(String, String),
+    /// 캐릭터 모드(외형과 말투를 함께)와 기본 모드.
+    CharacterMode(bool),
     /// 캐릭터 상세를 닫고 목록으로 돌아간다(편집 중이던 것은 저장하고).
     CloseStudent,
     /// 상세 화면의 이름 칸에 포커스.
@@ -6093,8 +6078,10 @@ struct App {
     /// `(제공자, 슬롯 id, 편집 버퍼)`.
     account_label_edit: Option<(AccountProvider, String, String)>,
     machine_edit: Option<native_settings::devices::Editor>,
-    /// 「연결 기기」에서 「폰 추가」 묶음이 펴져 있나.
-    phone_add: bool,
+    /// 폰 설치 안내의 지금 걸음.
+    phone_setup: Option<native_settings::phone_setup::Step>,
+    /// 관문이 알려 준 지금 설치 페이지 — 안내를 열 때마다 다시 묻는다.
+    phone_install: Option<String>,
     /// 화면 이름을 고치는 기기 — (기기 id, 버퍼).
     device_name_edit: Option<(String, String)>,
     device_account: native_settings::device_account::State,
@@ -6622,7 +6609,8 @@ impl App {
             custom_theme_label_edit: None,
             account_label_edit: None,
             machine_edit: None,
-            phone_add: false,
+            phone_setup: None,
+            phone_install: None,
             device_name_edit: None,
             device_account: native_settings::device_account::State::default(),
             summon_pending: summon_mix::Pending::default(),

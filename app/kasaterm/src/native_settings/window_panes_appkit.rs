@@ -1,39 +1,41 @@
-//! 「창과 칸」 쪽의 맥 AppKit 폼. wgpu 그리기(`paint_window_glass`·`paint_window_panes`)와 같은 값·같은 동작을 쓴다.
+//! 「창과 칸」 쪽의 맥 AppKit 폼. wgpu 그리기(`paint_window_backdrop`·`paint_window_panes`)와 같은 값·같은 동작을 쓴다.
 
 use super::*;
-use super::appkit_rows::{hint, stepper, switch};
+use super::appkit_rows::{sketches, stepper, switch};
+use super::sketches::{art, Sketch};
 use crate::macos_ui::settings::{Button, Choice, Control, Group, Page, Ramp, Row};
 use crate::sidebar_menu::{Edit, Place};
 use crate::pane_options::{Change, FocusColor, Header, IconColor, LastTab, PaneOptions, QuickEdge, QuickScreen, SidebarText, Spot, Swipe};
 use crate::pane_fill::Fill;
+use crate::window_glass::{Backdrop, WindowGlass};
 
 pub(super) fn appkit_page(s: &Snapshot) -> Page {
     let sidebar = Group::new(Some("사이드바"))
-        .row(Row::new("사이드바 위치", "", Some(Control::Popup(vec![
-            Choice::new("왼쪽", !s.tabs_on_top && !s.sidebar_right, SettingsAction::TabPosition("side")),
-            Choice::new("오른쪽", !s.tabs_on_top && s.sidebar_right, SettingsAction::TabPosition("right")),
-            Choice::new("위에 탭으로", s.tabs_on_top, SettingsAction::TabPosition("top")),
-        ]))))
-        .row(Row::new("도구 막대", "신호등과 사이드바 단추가 있는 맨 윗줄이에요. 숨기면 보기 메뉴의 「도구 막대」로 불러요", Some(Control::Popup(
+        .row(sketches("사이드바 위치", [
+            ("왼쪽", !s.tabs_on_top && !s.sidebar_right, SettingsAction::TabPosition("side"), Sketch::Sidebar(Some(false))),
+            ("오른쪽", !s.tabs_on_top && s.sidebar_right, SettingsAction::TabPosition("right"), Sketch::Sidebar(Some(true))),
+            ("위에 탭으로", s.tabs_on_top, SettingsAction::TabPosition("top"), Sketch::Sidebar(None)),
+        ]))
+        .row(Row::new("도구 막대", "", Some(Control::Popup(
             crate::band::Mode::CHOICES.map(|(item, _, label)| Choice::new(label, item == s.pane_options.toolbar,
                 SettingsAction::PaneOption(Change::Toolbar(item)))).to_vec(),
-        ))))
-        .row(Row::new("사이드바 글자 크기", "방과 칸 이름의 크기예요", Some(Control::Popup(
+        ))).info("신호등과 사이드바 단추가 있는 맨 윗줄이에요. 숨기면 보기 메뉴의 「도구 막대」로 불러요"))
+        .row(Row::new("사이드바 글자 크기", "", Some(Control::Popup(
             SidebarText::CHOICES.iter().map(|(item, _, label)| Choice::new(*label, *item == s.pane_options.sidebar_text,
                 SettingsAction::PaneOption(Change::SidebarText(*item)))).collect(),
         ))))
-        .row(Row::new("기기 고르기", "한 줄로 나열하면 사이드바 맨 위에 기기가 다 보여요", Some(Control::Segmented(vec![
-            Choice::new("이름을 눌러서", !s.pane_options.device_row, SettingsAction::PaneOption(Change::DeviceRow(false))),
-            Choice::new("한 줄로 나열", s.pane_options.device_row, SettingsAction::PaneOption(Change::DeviceRow(true))),
-        ]))))
-        .row(Row::new("방의 칸", "접고 펴기를 고르면 보는 방이 저절로 펴지고, 나머지는 이름 앞 꺾쇠로 펴요", Some(Control::Segmented(vec![
-            Choice::new("모두 펼치기", !s.pane_options.rooms_fold, SettingsAction::PaneOption(Change::RoomsFold(false))),
-            Choice::new("접고 펴기", s.pane_options.rooms_fold, SettingsAction::PaneOption(Change::RoomsFold(true))),
-        ]))))
-        .row(Row::new("활동 보기 묶기", "사이드바 메뉴의 눈 단추나 ⌘. 로 켜요", Some(Control::Segmented(vec![
+        .row(sketches("기기 고르기", [
+            ("이름을 눌러서", !s.pane_options.device_row, SettingsAction::PaneOption(Change::DeviceRow(false)), Sketch::Devices { row: false }),
+            ("한 줄로 나열", s.pane_options.device_row, SettingsAction::PaneOption(Change::DeviceRow(true)), Sketch::Devices { row: true }),
+        ]))
+        .row(sketches("방의 칸", [
+            ("모두 펼치기", !s.pane_options.rooms_fold, SettingsAction::PaneOption(Change::RoomsFold(false)), Sketch::Rooms { fold: false }),
+            ("접고 펴기", s.pane_options.rooms_fold, SettingsAction::PaneOption(Change::RoomsFold(true)), Sketch::Rooms { fold: true }),
+        ]))
+        .row(Row::new("활동 보기 묶기", "", Some(Control::Segmented(vec![
             Choice::new("급한 순", !s.pane_options.activity_by_room, SettingsAction::PaneOption(Change::ActivityByRoom(false))),
             Choice::new("방별", s.pane_options.activity_by_room, SettingsAction::PaneOption(Change::ActivityByRoom(true))),
-        ]))))
+        ]))).info("사이드바 메뉴의 눈 단추나 ⌘. 로 켜요"))
         .row(switch("활동에 쉬는 칸도 넣기", s.pane_options.activity_idle, SettingsAction::PaneOption(Change::ActivityIdle(!s.pane_options.activity_idle))));
     let change = SettingsAction::PaneOption;
     let mut menu = Group::new(Some("사이드바 메뉴"));
@@ -54,43 +56,47 @@ pub(super) fn appkit_page(s: &Snapshot) -> Page {
         }
     }
     menu.push(Row::new("", "", Some(Control::Buttons(vec![Button::new("기본값으로", change(Change::SidebarMenu(Edit::Reset)))]))));
-    let menu = menu.footer("위에 있을수록 왼쪽에 서고, 사이드바가 좁으면 아래 것부터 숨어요");
-    let glass = Group::new(Some("창 투명도"))
-        .row(slider("바탕 투명도", RangeSetting::WindowTransparency, s.window_glass.transparency,
-            Ramp(|value| RangeSetting::WindowTransparency.action(value))))
-        .row(slider("배경 흐림", RangeSetting::WindowBlur, s.window_glass.blur,
-            Ramp(|value| RangeSetting::WindowBlur.action(value))))
-        .row(slider("배경 밝기", RangeSetting::WindowBrightness, s.window_glass.brightness,
-            Ramp(|value| RangeSetting::WindowBrightness.action(value))))
-        .row(switch("비활성일 때 불투명", s.window_glass.opaque_inactive, SettingsAction::ToggleOpaqueInactive));
-
+    let menu = menu.info("위에 있을수록 왼쪽에 서고, 사이드바가 좁으면 아래 것부터 숨어요");
     let p = s.pane_options;
     let change = SettingsAction::PaneOption;
-    let mut material = Group::new(Some("창 재질")).row(Row::new("칸 밖 바탕", "투명도를 켜면 투명도가 이겨요", Some(Control::Segmented(vec![
-        Choice::new("유리", p.window_material, change(Change::WindowMaterial(true))),
-        Choice::new("불투명", !p.window_material, change(Change::WindowMaterial(false))),
-    ]))));
-    if p.window_material {
-        material.push(switch("테마 색으로 물들이기", p.material_tint, change(Change::MaterialTint(!p.material_tint))));
+    let backdrop = Backdrop::of(s.window_glass, p.window_material);
+    let mut backdrops = Group::new(Some("창 바탕")).row(Row::new("", "", Some(Control::Sketches(
+        Backdrop::CHOICES.iter().map(|(item, label)| (
+            Choice::new(*label, *item == backdrop, SettingsAction::WindowBackdrop(*item)), art(Sketch::Backdrop(*item)),
+        )).collect(),
+    ))));
+    match backdrop {
+        Backdrop::Solid => {}
+        Backdrop::Material => backdrops.push(switch("테마 색으로 물들이기", p.material_tint, change(Change::MaterialTint(!p.material_tint)))),
+        Backdrop::Clear => {
+            let mut clear = slider("비치는 정도", RangeSetting::WindowTransparency, s.window_glass.transparency,
+                Ramp(|value| RangeSetting::WindowTransparency.action(value)));
+            if let Some(Control::Slider { min, .. }) = clear.control.as_mut() {
+                *min = u32::from(WindowGlass::MIN_TRANSPARENCY);
+            }
+            backdrops.push(clear);
+            backdrops.push(slider("뒤를 흐리게", RangeSetting::WindowBlur, s.window_glass.blur,
+                Ramp(|value| RangeSetting::WindowBlur.action(value))));
+            backdrops.push(slider("뒤를 밝게", RangeSetting::WindowBrightness, s.window_glass.brightness,
+                Ramp(|value| RangeSetting::WindowBrightness.action(value))));
+            backdrops.push(switch("다른 앱을 쓸 때는 불투명하게", s.window_glass.opaque_inactive, SettingsAction::ToggleOpaqueInactive));
+        }
     }
-    let density = [("편안", PaneOptions::COMFORTABLE), ("촘촘", PaneOptions::COMPACT)]
-        .map(|(label, (px, py))| Choice::new(label, (p.padding_x, p.padding_y) == (px, py), change(Change::Density(px, py))))
-        .to_vec();
     let header = Header::current();
     let mut shape = Group::new(Some("칸 모양"))
-        .row(Row::new("칸 밀도", "", Some(Control::Popup(density))))
+        .row(sketches("칸 밀도", [("편안", PaneOptions::COMFORTABLE, false), ("촘촘", PaneOptions::COMPACT, true)].map(|(label, (px, py), compact)| (
+            label, (p.padding_x, p.padding_y) == (px, py), change(Change::Density(px, py)), Sketch::Density { compact },
+        ))))
         .row(stepper("칸 가로 여백", p.padding_x, 0..=PaneOptions::MAX_PADDING, |n| format!("{n}px"), |n| change(Change::PaddingX(n))))
         .row(stepper("칸 세로 여백", p.padding_y, 0..=PaneOptions::MAX_PADDING, |n| format!("{n}px"), |n| change(Change::PaddingY(n))))
-        .row(Row::new("여백에 프로그램 색 잇기", "vim처럼 화면을 통째로 칠하는 프로그램의 바탕을 여백까지 이어요", Some(Control::Segmented(
+        .row(Row::new("여백에 프로그램 색 잇기", "", Some(Control::Segmented(
             Fill::CHOICES.map(|(item, _, label)| Choice::new(label, item == p.padding_fill, change(Change::PaddingFill(item)))).to_vec(),
-        ))));
+        ))).info("vim처럼 화면을 통째로 칠하는 프로그램의 바탕을 여백까지 이어요"));
     if p.padding_fill != Fill::Off {
         shape.push(switch("칸 머리까지 잇기", p.padding_fill_header, change(Change::PaddingFillHeader(!p.padding_fill_header))));
     }
     let mut shape = shape
-        .row(Row::new("칸 머리", "", Some(Control::Popup(
-            Header::CHOICES.map(|(item, _, label)| Choice::new(label, item == header, SettingsAction::PaneHeader(item))).to_vec(),
-        ))))
+        .row(sketches("칸 머리", Header::CHOICES.map(|(item, _, label)| (label, item == header, SettingsAction::PaneHeader(item), Sketch::Header(item)))))
         .row(switch("초점 칸 테두리", p.highlight, change(Change::Highlight(!p.highlight))));
     if p.highlight {
         shape.push(Row::new("테두리 색", "", Some(Control::Popup(
@@ -120,21 +126,19 @@ pub(super) fn appkit_page(s: &Snapshot) -> Page {
             [0, 1, 2, 5, 10, 15, 30, 60, 120, PaneOptions::MAX_GRACE], |n| format!("{n}초"), |n| change(Change::CloseGrace(n))));
 
     let tabs = Group::new(Some("탭"))
-        .row(hint(stepper("탭에 보일 아이콘", p.tab_icons, 0..=PaneOptions::MAX_TAB_ICONS, icon_count, |n| change(Change::TabIcons(n))),
-            "위에 선 방 탭은 방 안 칸을 이만큼까지 보여 줘요. 칸 안 탭은 하나예요"))
+        .row(stepper("탭에 보일 아이콘", p.tab_icons, 0..=PaneOptions::MAX_TAB_ICONS, icon_count, |n| change(Change::TabIcons(n)))
+            .info("위에 선 방 탭은 방 안 칸을 이만큼까지 보여 줘요. 칸 안 탭은 하나예요"))
         .row(Row::new("탭 아이콘에 색 사용", "", Some(Control::Popup(
             IconColor::CHOICES.map(|(item, _, label)| Choice::new(label, item == p.tab_icon_color, change(Change::TabIconColor(item)))).to_vec(),
         ))))
         .row(switch("탭 줄을 가득 채우기", p.tabs_fill, change(Change::TabsFill(!p.tabs_fill))))
-        .row(hint(switch("프로그램과 폴더로 이름 짓기", p.generated_titles, change(Change::GeneratedTitles(!p.generated_titles))),
-            "셸이 정한 제목 대신 도는 프로그램과 그 폴더를 보여요. 직접 붙인 이름과 AI 대화 제목은 그대로예요"));
+        .row(switch("프로그램과 폴더로 이름 짓기", p.generated_titles, change(Change::GeneratedTitles(!p.generated_titles)))
+            .info("셸이 정한 제목 대신 도는 프로그램과 그 폴더를 보여요. 직접 붙인 이름과 AI 대화 제목은 그대로예요"));
 
     let quick_key = crate::app_actions::chord(crate::app_actions::QUICK).map(|chord| chord.label(true)).unwrap_or_default();
     let quick = Group::new(Some("빠른 터미널"))
-        .row(Row::new("어디서나 여닫는 키", "다른 앱을 쓰다가도 이 키로 터미널을 불러요", Some(Control::Key { id: crate::app_actions::QUICK, shown: quick_key })))
-        .row(Row::new("붙일 곳", "", Some(Control::Popup(
-            QuickEdge::CHOICES.map(|(item, _, label)| Choice::new(label, item == p.quick_edge, change(Change::QuickEdge(item)))).to_vec(),
-        ))))
+        .row(Row::new("어디서나 여닫는 키", "", Some(Control::Key { id: crate::app_actions::QUICK, shown: quick_key })).info("다른 앱을 쓰다가도 이 키로 터미널을 불러요"))
+        .row(sketches("붙일 곳", QuickEdge::CHOICES.map(|(item, _, label)| (label, item == p.quick_edge, change(Change::QuickEdge(item)), Sketch::Quick(item)))))
         .row(Row::new("띄울 화면", "", Some(Control::Popup(
             QuickScreen::CHOICES.map(|(item, _, label)| Choice::new(label, item == p.quick_screen, change(Change::QuickScreen(item)))).to_vec(),
         ))))
@@ -145,11 +149,10 @@ pub(super) fn appkit_page(s: &Snapshot) -> Page {
         .row(switch("다른 창을 누르면 숨기기", p.quick_hide_on_blur, change(Change::QuickHideOnBlur(!p.quick_hide_on_blur))))
         .row(switch("화면 공유에서 숨기기", p.quick_private, change(Change::QuickPrivate(!p.quick_private))));
     let summon_key = crate::app_actions::chord(crate::app_actions::SUMMON).map(|chord| chord.label(true)).unwrap_or_default();
-    let quick = quick.row(Row::new("카사텀을 부르는 키", "어디서나 앱을 앞으로 부르고, 앞에 있으면 숨겨요",
-        Some(Control::Key { id: crate::app_actions::SUMMON, shown: summon_key })));
-    let popup = |choices: Vec<Choice>| Some(Control::Popup(choices));
+    let quick = quick.row(Row::new("카사텀을 부르는 키", "",
+        Some(Control::Key { id: crate::app_actions::SUMMON, shown: summon_key })).info("어디서나 앱을 앞으로 부르고, 앞에 있으면 숨겨요"));
     let motion = Group::new(Some("움직임과 트랙패드"))
-        .row(Row::new("움직임", "칸과 사이드바가 자리를 옮기는 빠르기예요", Some(Control::Segmented(
+        .row(Row::new("움직임", "", Some(Control::Segmented(
             crate::motion::Style::CHOICES.map(|(item, _, label)| Choice::new(label, item == p.motion, change(Change::Motion(item)))).to_vec(),
         ))))
         .row(switch("벌리고 오므려 글자 크기 바꾸기", p.pinch_zoom, change(Change::PinchZoom(!p.pinch_zoom))))
@@ -157,11 +160,9 @@ pub(super) fn appkit_page(s: &Snapshot) -> Page {
             Swipe::CHOICES.map(|(item, _, label)| Choice::new(label, item == p.sidebar_swipe, change(Change::SidebarSwipe(item)))).to_vec(),
         ))));
     let floating = Group::new(Some("떠 있는 창"))
-        .row(Row::new("접은 창이 설 구석", "", popup(
-            Spot::CORNERS.map(|(item, _, label)| Choice::new(label, item == p.float_corner, change(Change::FloatCorner(item)))).to_vec(),
-        )));
+        .row(sketches("접은 창이 설 구석", Spot::CORNERS.map(|(item, _, label)| (label, item == p.float_corner, change(Change::FloatCorner(item)), Sketch::Spot(item)))));
 
-    Page { note: None, groups: vec![sidebar, menu, motion, material, glass, shape, focus, tabs, floating, quick] }
+    Page { note: None, groups: vec![sidebar, menu, motion, backdrops, shape, focus, tabs, floating, quick] }
 }
 
 fn slider(label: &str, setting: RangeSetting, value: u8, action: Ramp) -> Row {

@@ -599,22 +599,15 @@ fn run() -> Result<Option<Response>> {
         run_statusline();
         return Ok(None);
     }
-    // `lid-away install|uninstall|status` — 덮어도 마저 하기의 sudoers 규칙·감시를 깐다. sudo 가
-    // 비밀번호를 물어야 해서 앱이 아니라 사람의 터미널에서 돈다.
+    // `lid-away uninstall` — 없앤 「덮어도 마저 하기」가 깔아 둔 sudoers 규칙을 지운다. sudo 가 비밀번호를 물어야 해서
+    // 앱이 아니라 사람의 터미널에서 돈다.
+    #[cfg(target_os = "macos")]
     if cmd == "lid-away" {
-        #[cfg(target_os = "macos")]
-        {
-            let out = match args.first().map(String::as_str) {
-                Some("install") => crate::lid_away::install()?,
-                Some("uninstall") => crate::lid_away::uninstall()?,
-                None | Some("status") => crate::lid_away::status(),
-                Some(other) => return Err(anyhow!("lid-away {other} 는 없어요 — install · uninstall · status")),
-            };
-            println!("{out}");
-            return Ok(None);
+        if args.first().map(String::as_str) != Some("uninstall") {
+            return Err(anyhow!("「덮어도 마저 하기」는 없앴어요. 전에 깔아 둔 권한은 kasaterm-cli lid-away uninstall 로 지워요"));
         }
-        #[cfg(not(target_os = "macos"))]
-        return Err(anyhow!("덮어도 마저 하기는 맥북 전용이에요"));
+        println!("{}", crate::lid_away::uninstall()?);
+        return Ok(None);
     }
     // `disk [status|prune]` — 디스크 지키기(docs/disk-guard.md). 앱 없이 돈다: build-app.sh 가 구운 뒤 부른다.
     if cmd == "disk" {
@@ -2151,10 +2144,9 @@ const HELP_GROUPS: &[(&str, &[&str])] = &[
         "  예: machines move %3 맥미니 · machines move %3 local --cwd /레포 · 상세: machines move --help",
         "net forward <기기> <port> [--local L] · net list · net stop <L>   다른 기기 포트 끌어오기",
         "cp <파일>… <기기>:[경로]                  다른 기기로 파일 보내기 — 경로가 없으면 그 기기 앱 폴더, ~/·상대 경로는 그 기기 홈 기준",
-        "lid-away install|uninstall|status         덮어도 마저 하기(맥북): 잠자기 막음 허락(sudo)·감시 설치",
     ]),
-    ("계정 일 권한 (설정 → 계정에서 연결한 GitHub)", &[
-        "pr create --repo 주인/레포 --head 브랜치 [--base main] --title 제목 [--body 본문|-] [--draft]   PR 요청(사람이 앱에서 승인)",
+    ("계정 일 권한 (폰 설정 → 계정 → 일 권한에서 연결한 GitHub)", &[
+        "pr create --repo 주인/레포 --head 브랜치 [--base main] --title 제목 [--body 본문|-] [--draft]   PR 요청(사람이 폰 앱에서 승인)",
         "pr connections                            연결·승인 대기 목록  (--connection <id> 로 연결 고르기)",
     ]),
     ("키체인 비밀 (폰 Face ID 한 번으로 그 요청만)", &[

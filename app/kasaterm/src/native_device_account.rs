@@ -7,8 +7,6 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
 };
 
-#[path = "native_work_permissions.rs"]
-pub(crate) mod work;
 #[path = "native_account_profile.rs"]
 pub(crate) mod profile;
 
@@ -19,7 +17,7 @@ pub(crate) mod vault;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Action {
-    OpenLogin,
+    /// 로그인이 끝났다.
     Login,
     Cancel,
     AskLogout,
@@ -29,20 +27,18 @@ pub(crate) enum Action {
     AccountDeleted { complete: bool },
     OAuth(Provider),
     Linked,
-    /// A settings link that also brought GitHub's pull-request permission.
-    Connected { linked: bool, install: bool },
     CancelOAuth,
     /// The provider signed in an identity no account has yet; the person picks one.
     Choose,
     OpenClaim,
+    /// 이미 있는 계정의 아이디·비밀번호를 한 번 확인하고 그 계정에 잇는다.
+    Claim,
     Signup,
     CancelChoice,
-    ReviewPrRequests,
     OpenTerms,
     OpenPrivacy,
     OpenRecovery,
     Op(op::Act),
-    Profile(profile::Act),
     /// 설정 묶음 하나를 다른 기기와 맞추거나(`true`) 이 기기만 따로 쓴다.
     Share(Group, bool),
 }
@@ -71,7 +67,6 @@ pub(crate) struct Choice {
 pub(crate) struct State {
     pub(crate) account: String,
     pub(crate) password: String,
-    form: bool,
     confirm_logout: bool,
     confirm_delete: bool,
     status: serde_json::Value,
@@ -85,7 +80,6 @@ pub(crate) struct State {
     oauth_code: Option<String>,
     choice_rx: Option<Receiver<Choice>>,
     choice: Option<Choice>,
-    pub(crate) work: work::State,
     pub(crate) op: op::State,
     pub(crate) profile: profile::State,
     /// 이 기기만 따로 쓰는 설정 묶음.
@@ -98,7 +92,6 @@ pub(crate) struct State {
 pub(crate) struct View {
     account: String,
     password_mask: String,
-    form: bool,
     confirm_logout: bool,
     confirm_delete: bool,
     can_delete: bool,
@@ -125,21 +118,12 @@ pub(crate) fn owns(field: SettingsInput) -> bool {
         field,
         SettingsInput::DeviceAccountName
             | SettingsInput::DeviceAccountPassword
-            | SettingsInput::DeviceAccountNickname
-            | SettingsInput::DeviceAccountNewLogin
-            | SettingsInput::DeviceAccountNewPassword
-            | SettingsInput::DeviceAccountNewPassword2
     )
 }
 
 /// 가려 그리고, 되돌림 기록·복사에 안 싣고, Esc 면 비우는 칸.
 pub(crate) fn secret(field: SettingsInput) -> bool {
-    matches!(
-        field,
-        SettingsInput::DeviceAccountPassword
-            | SettingsInput::DeviceAccountNewPassword
-            | SettingsInput::DeviceAccountNewPassword2
-    )
+    field == SettingsInput::DeviceAccountPassword
 }
 
 impl State {
@@ -148,10 +132,6 @@ impl State {
         Some(match field {
             SettingsInput::DeviceAccountName => &mut self.account,
             SettingsInput::DeviceAccountPassword => &mut self.password,
-            SettingsInput::DeviceAccountNickname => &mut self.profile.nickname,
-            SettingsInput::DeviceAccountNewLogin => &mut self.profile.new_login,
-            SettingsInput::DeviceAccountNewPassword => &mut self.profile.new_password,
-            SettingsInput::DeviceAccountNewPassword2 => &mut self.profile.new_password2,
             _ => return None,
         })
     }
@@ -182,7 +162,6 @@ impl State {
         View {
             account: self.account.clone(),
             password_mask: mask(&self.password),
-            form: self.form,
             confirm_logout: self.confirm_logout,
             confirm_delete: self.confirm_delete,
             can_delete: self.profile.can_delete(),
@@ -203,18 +182,17 @@ impl State {
     /// Verification-run screens of the sign-in page with providers enabled and, optionally, an
     /// unlinked sign-in waiting for the account choice. Holds no gateway capability.
     /// Signed-in account page with a profile, as if the gateway answered. Holds no capability.
-    pub(crate) fn fixture_signed_in(&mut self, form: Option<profile::Form>) {
+    pub(crate) fn fixture_signed_in(&mut self) {
         self.fixture(false, false);
         self.status = serde_json::json!({"state":"connected","credential_saved":true,"logged_in":true,
             "account":"fixture","display_name":"나"});
         self.pinned = true;
-        self.profile.fixture(form);
+        self.profile.fixture();
     }
 
     pub(crate) fn fixture(&mut self, choice: bool, claim: bool) {
         self.providers = serde_json::json!({"state":"ready","providers":[
-            {"id":"google","enabled":true},{"id":"github","enabled":true}],
-            "connect":{"google":false,"github":true}});
+            {"id":"apple","enabled":true},{"id":"google","enabled":true},{"id":"github","enabled":true}]});
         self.provider_check = None;
         self.provider_checked = Some(std::time::Instant::now());
         self.choice = choice.then(|| Choice {
@@ -228,7 +206,6 @@ impl State {
 
     pub(crate) fn hide(&mut self) {
         self.password.clear();
-        self.form = false;
         self.confirm_logout = false;
         self.confirm_delete = false;
         if let Some(cancel) = &self.oauth_cancel {
@@ -239,7 +216,6 @@ impl State {
         if self.choice.take().is_some() {
             kasa_device::device_auth::cancel_oauth();
         }
-        self.profile.hide();
     }
 
     fn poll(&mut self) -> bool {
@@ -286,7 +262,6 @@ impl State {
                 self.message = Some((error, true));
             }
             Ok(Action::Login) => {
-                self.form = false;
                 self.choice = None;
                 self.profile.refresh_now();
                 // 관문에 붙은 즉시 다른 기기의 에이전트 계정 목록을 받는다.
@@ -299,16 +274,6 @@ impl State {
             Ok(Action::Linked) => {
                 self.profile.refresh_now();
                 self.message = Some(("이 KASA 계정에 로그인 방법을 연결했어요".into(), false))
-            }
-            Ok(Action::Connected { linked, install }) => {
-                self.profile.refresh_now();
-                let text = match (linked, install) {
-                    (true, true) => "로그인과 일 권한을 연결했어요. 열린 GitHub 화면에서 PR 올릴 레포를 골라 주세요",
-                    (true, false) => "로그인과 일 권한을 연결했어요",
-                    (false, true) => "일 권한을 연결했어요. 이 GitHub 은 다른 KASA 계정의 로그인이라 로그인은 그대로예요. 열린 GitHub 화면에서 레포를 골라 주세요",
-                    (false, false) => "일 권한을 연결했어요. 이 계정은 다른 KASA 계정의 로그인이라 로그인은 그대로예요",
-                };
-                self.message = Some((text.into(), false));
             }
             Ok(Action::AccountDeleted { complete }) => {
                 self.hide();
@@ -341,7 +306,7 @@ fn safe_error(error: &str) -> String {
     if error.contains("setup_required") {
         "이 로그인 방법은 서버의 공급자 설정이 필요해요".into()
     } else if error.contains("account_not_linked") {
-        "먼저 기존 KASA 계정으로 로그인한 뒤 Google 또는 GitHub를 연결해 주세요".into()
+        "이 로그인이 연결된 KASA 계정이 없어요".into()
     } else if error.contains("already_linked") {
         "이미 다른 KASA 계정에 연결된 로그인이에요. 계정은 자동으로 합치지 않아요".into()
     } else if error.contains("cancelled") {
@@ -365,7 +330,6 @@ fn safe_error(error: &str) -> String {
 
 impl App {
     pub(crate) fn device_account_poll(&mut self) {
-        self.pr_requests_poll();
         self.op_approval_poll();
         self.browser_sync_ask_poll();
         let profile = self.account_profile_poll();
@@ -379,38 +343,18 @@ impl App {
         }
     }
 
-    /// 입력칸의 Enter — 다음 칸으로 가거나 그 칸 묶음을 보낸다.
+    /// 입력칸의 Enter — 아이디면 비밀번호로 가고, 비밀번호면 보낸다.
     pub(crate) fn device_account_enter(&mut self, field: SettingsInput) {
-        use profile::{Act, Form};
         if self.device_account.confirm_delete {
             self.native_settings_blur();
-            return;
-        }
-        let form = self.device_account.profile.form;
-        let next = match (field, form) {
-            (SettingsInput::DeviceAccountName, _) | (SettingsInput::DeviceAccountNewLogin, _) => {
-                Some(SettingsInput::DeviceAccountPassword)
-            }
-            (SettingsInput::DeviceAccountPassword, Some(Form::Password)) => {
-                Some(SettingsInput::DeviceAccountNewPassword)
-            }
-            (SettingsInput::DeviceAccountNewPassword, _) => Some(SettingsInput::DeviceAccountNewPassword2),
-            _ => None,
-        };
-        if let Some(next) = next {
+        } else if field == SettingsInput::DeviceAccountName {
+            let next = SettingsInput::DeviceAccountPassword;
             self.native_settings_focus(next);
             self.settings_scene.set_keyboard_focus(Some(Target::Focus(next)));
             self.chrome_dirty = true;
-            return;
+        } else {
+            self.device_account_action(Action::Claim);
         }
-        let action = match (field, form) {
-            (SettingsInput::DeviceAccountNickname, _) => Action::Profile(Act::SaveNickname),
-            (SettingsInput::DeviceAccountPassword, Some(Form::Login)) => Action::Profile(Act::SaveLogin),
-            (SettingsInput::DeviceAccountPassword, Some(Form::RecoveryEmail)) => Action::Profile(Act::SendRecoveryEmail),
-            (SettingsInput::DeviceAccountNewPassword2, _) => Action::Profile(Act::SavePassword),
-            _ => Action::Login,
-        };
-        self.device_account_action(action);
     }
 
     pub(crate) fn device_account_action(&mut self, action: Action) {
@@ -435,10 +379,6 @@ impl App {
             self.op_approval_action(act);
             return;
         }
-        if let Action::Profile(act) = action {
-            self.account_profile_action(act);
-            return;
-        }
         if let Action::Share(group, on) = action {
             let saved = crate::socket::settings_file_path().ok_or(())
                 .and_then(|path| kasa_device::account_sync::prefs::set_shared(&path, group, on).map_err(|_| ()));
@@ -460,27 +400,9 @@ impl App {
             return;
         }
         self.device_account.message = None;
-        // The password form doubles as the existing-account step of a provider sign-in.
-        let action = match action {
-            Action::Login if self.device_account.choice.is_some() => Action::Choose,
-            action => action,
-        };
         match action {
             Action::OpenTerms | Action::OpenPrivacy | Action::OpenRecovery | Action::Share(..) => unreachable!(),
-            Action::OpenLogin => {
-                self.device_account.refresh();
-                if self.device_account.account.is_empty() {
-                    self.device_account.account = self.device_account.status["account"]
-                        .as_str()
-                        .unwrap_or_default()
-                        .into();
-                }
-                self.device_account.form = true;
-                self.device_account.confirm_logout = false;
-                self.native_settings_focus(SettingsInput::DeviceAccountName);
-            }
             Action::Cancel => self.device_account.hide(),
-            Action::ReviewPrRequests => self.review_pr_requests(),
             Action::AskLogout => self.device_account.confirm_logout = true,
             Action::AskDelete => {
                 if self.device_account.profile.can_delete() && self.device_account.status["logged_in"] == true {
@@ -535,22 +457,18 @@ impl App {
                     let _ = tx.send(result);
                 });
             }
-            Action::Linked
-            | Action::Connected { .. }
-            | Action::CancelOAuth
-            | Action::Op(_)
-            | Action::Profile(_) => {}
+            Action::Login | Action::Linked | Action::Choose | Action::CancelOAuth | Action::Op(_) => {}
             Action::OpenClaim => {
                 if let Some(choice) = self.device_account.choice.as_mut() {
                     choice.claim = true;
                     self.native_settings_focus(SettingsInput::DeviceAccountName);
                 }
             }
-            Action::Choose | Action::Signup | Action::CancelChoice => {
+            Action::Claim | Action::Signup | Action::CancelChoice => {
                 let Some(choice) = self.device_account.choice.clone() else {
                     return;
                 };
-                if action == Action::Choose
+                if action == Action::Claim
                     && (self.device_account.account.trim().is_empty()
                         || self.device_account.password.is_empty())
                 {
@@ -561,7 +479,7 @@ impl App {
                 }
                 self.native_settings_blur();
                 let params = match action {
-                    Action::Choose => serde_json::json!({"op":"oauth_claim","flow_id":choice.flow_id,
+                    Action::Claim => serde_json::json!({"op":"oauth_claim","flow_id":choice.flow_id,
                         "account":self.device_account.account.trim(),
                         "password":std::mem::take(&mut self.device_account.password)}),
                     Action::Signup => {
@@ -584,28 +502,13 @@ impl App {
                     let _ = tx.send(result);
                 });
             }
-            Action::Login | Action::Logout => {
-                if action == Action::Login
-                    && (self.device_account.account.trim().is_empty()
-                        || self.device_account.password.is_empty())
-                {
-                    self.device_account.message =
-                        Some(("아이디와 비밀번호를 입력해 주세요".into(), true));
-                    self.chrome_dirty = true;
-                    return;
-                }
+            Action::Logout => {
                 self.native_settings_blur();
-                let params = if action == Action::Login {
-                    serde_json::json!({"op":"login", "account":self.device_account.account.trim(),
-                        "password":std::mem::take(&mut self.device_account.password)})
-                } else {
-                    serde_json::json!({"op":"logout"})
-                };
                 let (tx, rx) = mpsc::channel();
                 self.device_account.pending = Some(rx);
                 std::thread::spawn(move || {
-                    let result = kasa_device::device_auth::handle(&params)
-                        .map(|_| action)
+                    let result = kasa_device::device_auth::handle(&serde_json::json!({"op":"logout"}))
+                        .map(|_| Action::Logout)
                         .map_err(|error| safe_error(&error.to_string()));
                     let _ = tx.send(result);
                 });
@@ -641,6 +544,81 @@ fn status_label(status: &serde_json::Value) -> (&'static str, bool) {
     }
 }
 
+/// 화면의 갈래 — wgpu 와 AppKit 이 같은 차례로 고른다.
+enum Face<'a> {
+    Busy,
+    Choice(&'a Choice),
+    Delete,
+    Logout,
+    Account,
+    SignIn,
+}
+
+impl View {
+    fn face(&self) -> Face<'_> {
+        // 로그인이 풀린 기기(`reauth_required`)는 자격을 들고 있어도 다시 로그인하는 화면이다.
+        let signed_in = self.status["logged_in"] == true;
+        if self.busy {
+            Face::Busy
+        } else if let Some(choice) = &self.choice {
+            Face::Choice(choice)
+        } else if self.confirm_delete && signed_in {
+            Face::Delete
+        } else if self.confirm_logout {
+            Face::Logout
+        } else if signed_in {
+            Face::Account
+        } else {
+            Face::SignIn
+        }
+    }
+
+    fn saved(&self) -> bool {
+        self.status["credential_saved"] == true
+    }
+}
+
+const PROVIDERS: [Provider; 3] = [Provider::Apple, Provider::Google, Provider::Github];
+const SIGN_IN_NOTE: &str = "로그인하면 외형 같은 설정과 기기 목록을 이 계정의 다른 기기와 맞춰요. 처음이면 새 계정을 만들지, 이미 있는 계정에 연결할지 물어봐요.";
+const LOGOUT_NOTE: &str = "이 기기에서만 로그아웃해요. 다른 기기의 로그인과 기기 연결 설정은 그대로예요.";
+const DELETE_NOTE: &str = "모든 기기에서 로그아웃돼요. 프로필과 연결된 로그인, 서버에 동기화한 데이터를 영구 삭제해요.";
+
+fn choice_title(choice: &Choice) -> String {
+    if choice.display.is_empty() {
+        provider_name(choice.provider).to_string()
+    } else {
+        format!("{} · {}", provider_name(choice.provider), choice.display)
+    }
+}
+
+fn claim_note(choice: &Choice) -> String {
+    format!(
+        "기존 KASA 계정의 비밀번호를 이번 한 번만 확인해요. 다음부터는 {} 로그인만으로 들어와요.",
+        provider_name(choice.provider)
+    )
+}
+
+fn choice_note(choice: &Choice) -> &'static str {
+    if choice.signup {
+        "이미 쓰던 KASA 계정이 있으면 연결하세요. 새 계정을 만들면 기존 계정의 기기·설정과 따로 움직여요."
+    } else {
+        "이 서버는 새 계정을 받지 않아요. 기존 KASA 계정에 연결해 주세요."
+    }
+}
+
+/// 로그인 방법을 아직 못 쓰는 까닭. 하나라도 쓸 수 있으면 None.
+fn providers_missing(v: &View) -> Option<&'static str> {
+    if PROVIDERS.into_iter().any(|provider| provider_enabled(&v.providers, provider)) {
+        return None;
+    }
+    Some(match v.providers["state"].as_str() {
+        Some("setup_required") => "외부 로그인 준비 중 · 서버에 공급자를 등록해야 사용할 수 있어요.",
+        Some("isolated") => "검증 실행에서는 실제 계정 로그인을 사용하지 않아요.",
+        Some("unavailable") => "로그인 방법을 확인하지 못했어요. 연결 서버의 상태와 업데이트를 확인해 주세요.",
+        _ => "로그인 방법을 확인하고 있어요…",
+    })
+}
+
 pub(super) fn paint(
     g: &mut gpu::GpuRenderer,
     s: &Snapshot,
@@ -651,218 +629,121 @@ pub(super) fn paint(
     w: f32,
 ) {
     let v = &s.device_account;
+    let act = |action| Target::Setting(SettingsAction::DeviceAccount(action));
+    let row = |g: &mut gpu::GpuRenderer, hits: &mut Vec<Hit>, y: &mut f32, items: &[(&str, Action, bool)]| {
+        let items: Vec<_> = items.iter().map(|(label, action, primary)| (*label, act(*action), *primary)).collect();
+        *y += button_row(g, s, hits, (x, *y, w, CTL_H), &items, crate::native_layout::Align::Start) + 10.0;
+    };
     let (status, error) = status_label(&v.status);
-    let status_lines = wrap_words(g, &crate::native_strings::text(status), (w - 66.0).max(0.0), 12.0);
-    let overview_h = 46.0 + status_lines.len() as f32 * 18.0;
-    crate::native_controls::panel(g, (x, *y, w, overview_h), theme::surface());
-    g.queue_icon("settings-account", x + 15.0, *y + 17.0, 23.0, theme::accent());
-    draw_text(g, x + 51.0, *y + 17.0, "KASA 계정", 14.5, theme::text(), true);
-    for (i, line) in status_lines.iter().enumerate() {
-        draw_text(g, x + 51.0, *y + 36.0 + i as f32 * 18.0, line, 12.0,
-            if error { theme::danger() } else { theme::text_dim() }, false);
-    }
-    *y += overview_h + 10.0;
-    // OAuth 로 만든 계정 이름(oauth_<hex>)은 사람이 못 알아본다 — 관문이 준 이메일·아이디를 쓴다.
-    // 로그인해 있으면 아래 얼굴 줄이 닉네임·아이디를 보인다.
-    let signed_in = v.status["credential_saved"].as_bool() == Some(true);
-    if let Some(account) = v.status["display_name"].as_str().or(v.status["account"].as_str()).filter(|_| !signed_in) {
-        let label = fit(g, account, w, 10.5, false);
-        draw_text(g, x, *y, &label, 10.5, theme::text_dim(), false);
-        *y += 18.0;
-    }
-    *y += 8.0;
-    if v.busy {
-        let message = if v.oauth_waiting {
-            "브라우저에서 로그인을 완료해 주세요"
-        } else {
-            "요청 처리 중…"
-        };
-        let message = fit(g, message, w, 12.0, false);
-        draw_text(g, x, *y, &message, 12.0, theme::text_dim(), false);
-        *y += ROW_H;
-        if v.oauth_waiting {
-            if let Some(code) = &v.oauth_code {
-                let label = fit(g, &format!("확인 코드 {code}"), w, 12.0, true);
-                draw_text(g, x, *y, &label, 12.0, theme::text(), true);
+    profile::paint_head(g, s, x, y, w, status, error);
+    match v.face() {
+        Face::Busy => {
+            let message = if v.oauth_waiting { "브라우저에서 로그인을 완료해 주세요" } else { "요청 처리 중…" };
+            let message = fit(g, message, w, 12.0, false);
+            draw_text(g, x, *y, &message, 12.0, theme::text_dim(), false);
+            *y += ROW_H;
+            if v.oauth_waiting {
+                if let Some(code) = &v.oauth_code {
+                    let label = fit(g, &format!("확인 코드 {code}"), w, 12.0, true);
+                    draw_text(g, x, *y, &label, 12.0, theme::text(), true);
+                    *y += ROW_H;
+                }
+                row(g, hits, y, &[("로그인 취소", Action::CancelOAuth, false)]);
+            }
+        }
+        Face::Choice(choice) => {
+            let who = fit(g, &choice_title(choice), w, 12.0, true);
+            draw_text(g, x, *y, &who, 12.0, theme::text(), true);
+            *y += 18.0;
+            for line in wrap_words(g, "아직 KASA 계정에 연결되지 않은 로그인이에요.", w, 12.0) {
+                draw_text(g, x, *y, &line, 12.0, theme::text(), false);
+                *y += 18.0;
+            }
+            *y += 8.0;
+            if choice.claim {
+                text_field(g, s, hits, caret, x, *y, w, "아이디", &v.account,
+                    SettingsInput::DeviceAccountName, s.settings_caret, false);
+                *y += ROW_H;
+                text_field(g, s, hits, caret, x, *y, w, "비밀번호", &v.password_mask,
+                    SettingsInput::DeviceAccountPassword, s.settings_caret, false);
+                *y += ROW_H;
+                let mut buttons = vec![("연결하고 로그인", Action::Claim, true), ("취소", Action::CancelChoice, false)];
+                if v.providers["password_recovery"] == true {
+                    buttons.push(("비밀번호 찾기", Action::OpenRecovery, false));
+                }
+                row(g, hits, y, &buttons);
+                info_slab(g, x, y, w, &claim_note(choice));
+            } else {
+                let mut buttons = vec![("기존 계정에 연결", Action::OpenClaim, true)];
+                if choice.signup {
+                    buttons.push(("새 계정 만들기", Action::Signup, false));
+                }
+                buttons.push(("취소", Action::CancelChoice, false));
+                row(g, hits, y, &buttons);
+                info_slab(g, x, y, w, choice_note(choice));
+            }
+        }
+        Face::Delete => {
+            draw_text(g, x, *y, "KASA 계정 삭제", 14.0, theme::danger(), true);
+            *y += ROW_H;
+            info_slab(g, x, y, w, DELETE_NOTE);
+            if v.deletion_needs_password {
+                text_field(g, s, hits, caret, x, *y, w, "지금 비밀번호", &v.password_mask,
+                    SettingsInput::DeviceAccountPassword, s.settings_caret, false);
                 *y += ROW_H;
             }
-            button(
-                g,
-                s,
-                hits,
-                (x, *y, w.min(160.0), CTL_H),
-                "로그인 취소",
-                Target::Setting(SettingsAction::DeviceAccount(Action::CancelOAuth)),
-                false,
-            );
-            *y += ROW_H;
+            row(g, hits, y, &[("계정 삭제", Action::DeleteAccount, true), ("취소", Action::Cancel, false)]);
         }
-    } else if let Some(choice) = &v.choice {
-        paint_choice(g, s, hits, caret, x, y, w, v, choice);
-    } else if v.confirm_delete && signed_in {
-        draw_text(g, x, *y, "KASA 계정 삭제", 14.0, theme::danger(), true);
-        *y += ROW_H;
-        info_slab(g, x, y, w, "모든 기기에서 로그아웃돼요. 프로필과 연결된 로그인, 서버에 동기화한 데이터를 영구 삭제해요.");
-        if v.deletion_needs_password {
-            text_field(g, s, hits, caret, x, *y, w, "지금 비밀번호", &v.password_mask,
-                SettingsInput::DeviceAccountPassword, s.settings_caret, false);
-            *y += ROW_H;
+        Face::Logout => {
+            info_slab(g, x, y, w, LOGOUT_NOTE);
+            row(g, hits, y, &[("로그아웃", Action::Logout, true), ("취소", Action::Cancel, false)]);
         }
-        account_buttons(g, s, hits, x, y, w, "계정 삭제", Action::DeleteAccount, "취소", Action::Cancel);
-    } else if v.confirm_logout {
-        info_slab(
-            g,
-            x,
-            y,
-            w,
-            "이 기기에서만 로그아웃해요. 다른 기기의 로그인과 기기 연결 설정은 그대로예요.",
-        );
-        account_buttons(
-            g,
-            s,
-            hits,
-            x,
-            y,
-            w,
-            "로그아웃",
-            Action::Logout,
-            "취소",
-            Action::Cancel,
-        );
-    } else if signed_in {
-        profile::paint_profile(g, s, hits, caret, x, y, w);
-        profile::paint_methods(g, s, hits, caret, x, y, w);
-        section_title(g, x, *y, "기기끼리 맞추기", "");
-        *y += 34.0;
-        for (group, title, what) in SHARED {
-            let on = !v.apart.contains(&group);
-            toggle_row_hint(g, s, hits, x, y, w, title, what, on, SettingsAction::DeviceAccount(Action::Share(group, !on)));
-        }
-        info_slab(g, x, y, w, SHARED_NOTE);
-        if provider_buttons_ready(v) {
-            info_slab(g, x, y, w, link_hint(v));
-        }
-        if v.form {
-            password_form(g, s, hits, caret, x, y, w, v, "로그인", Action::Cancel);
-        } else if v.profile.form.is_none() {
-            let label = "PR 요청 확인";
-            let bw = (g.measure_chrome_text(&crate::native_strings::text(label), 12.0, false) + 32.0).min(w);
-            button(
-                g,
-                s,
-                hits,
-                (x, *y, bw, CTL_H),
-                label,
-                Target::Setting(SettingsAction::DeviceAccount(Action::ReviewPrRequests)),
-                false,
-            );
-            *y += ROW_H;
-            account_buttons(
-                g,
-                s,
-                hits,
-                x,
-                y,
-                w,
-                "다시 로그인",
-                Action::OpenLogin,
-                "로그아웃",
-                Action::AskLogout,
-            );
+        Face::Account => {
+            section_title(g, x, *y, "연결된 로그인", "");
+            *y += 54.0;
+            for provider in PROVIDERS {
+                provider_row(g, s, hits, x, y, w, provider);
+            }
+            section_title(g, x, *y, "기기끼리 맞추기", "");
+            *y += 54.0;
+            for (group, title, _) in SHARED {
+                let on = !v.apart.contains(&group);
+                toggle_row(g, s, hits, x, y, w, title, on, SettingsAction::DeviceAccount(Action::Share(group, !on)));
+            }
+            info_slab(g, x, y, w, SHARED_NOTE);
+            *y += 8.0;
+            let mut buttons = vec![("로그아웃", Action::AskLogout, false)];
             if v.can_delete {
-                let label = "계정 삭제";
-                let width = (g.measure_chrome_text(label, 12.0, false) + 32.0).min(w);
-                button(g, s, hits, (x, *y, width, CTL_H), label,
-                    Target::Setting(SettingsAction::DeviceAccount(Action::AskDelete)), false);
-                *y += ROW_H;
+                buttons.push(("계정 삭제", Action::AskDelete, false));
             }
+            row(g, hits, y, &buttons);
         }
-    } else {
-        // Signing in with Google·GitHub is the main path; an ID and password is the fallback.
-        let ready = provider_buttons(g, s, hits, x, y, w, v);
-        if ready {
-            info_slab(
-                g,
-                x,
-                y,
-                w,
-                "처음 쓰는 로그인은 새 계정을 만들지, 이미 있는 KASA 계정에 연결할지 물어봐요.",
-            );
-        }
-        draw_text(g, x, *y + 4.0, "다른 방법", 11.0, theme::text_dim(), false);
-        *y += 24.0;
-        if v.form {
-            password_form(g, s, hits, caret, x, y, w, v, "로그인", Action::Cancel);
-            if v.providers["password_recovery"] == true {
-                let label = "비밀번호 찾기";
-                let width = (g.measure_chrome_text(label, 12.0, false) + 32.0).min(w);
-                button(g, s, hits, (x, *y, width, CTL_H), label,
-                    Target::Setting(SettingsAction::DeviceAccount(Action::OpenRecovery)), false);
-                *y += ROW_H;
+        Face::SignIn => {
+            section_title(g, x, *y, "로그인", "");
+            *y += 54.0;
+            for provider in PROVIDERS {
+                provider_row(g, s, hits, x, y, w, provider);
             }
-        } else {
-            let label = "아이디로 로그인";
-            let bw = (g.measure_chrome_text(label, 12.0, false) + 32.0).min(w);
-            button(
-                g,
-                s,
-                hits,
-                (x, *y, bw, CTL_H),
-                label,
-                Target::Setting(SettingsAction::DeviceAccount(Action::OpenLogin)),
-                false,
-            );
-            *y += ROW_H;
+            *y += 8.0;
+            info_slab(g, x, y, w, providers_missing(v).unwrap_or(SIGN_IN_NOTE));
+            let mut buttons = vec![("이용약관", Action::OpenTerms, false), ("개인정보처리방침", Action::OpenPrivacy, false)];
+            if v.saved() {
+                buttons.insert(0, ("로그아웃", Action::AskLogout, false));
+            }
+            row(g, hits, y, &buttons);
         }
     }
-    if let Some((message, error)) = &v.message {
+    let notes = v.message.as_ref().map(|(message, error)| (message.as_str(), *error)).into_iter()
+        .chain(v.status["sync"]["message"].as_str().map(|message| (message, false)))
+        .chain(v.profile.outdated().map(|message| (message, false)));
+    for (message, error) in notes {
         for line in wrap_words(g, &crate::native_strings::text(message), w, 10.5) {
-            draw_text(
-                g,
-                x,
-                *y,
-                &line,
-                10.5,
-                if *error {
-                    theme::danger()
-                } else {
-                    theme::text_dim()
-                },
-                false,
-            );
+            draw_text(g, x, *y, &line, 10.5, if error { theme::danger() } else { theme::text_dim() }, false);
             *y += 18.0;
         }
+        *y += 4.0;
     }
-    info_slab(
-        g,
-        x,
-        y,
-        w,
-        "로그인하면 이 기기가 등록되고, 설정과 기기 목록을 이 계정의 다른 기기와 맞춰요. 비밀 값·경로·업데이트 설정은 이 기기에만 남아요. 연결 상태는 「연결 기기」에서 보세요.",
-    );
-    if let Some(message) = v.status["sync"]["message"].as_str() {
-        info_slab(g, x, y, w, message);
-    }
-    *y += 8.0;
-    let mut bx = x;
-    for (label, action) in [
-        ("이용약관", Action::OpenTerms),
-        ("개인정보처리방침", Action::OpenPrivacy),
-    ] {
-        let label_width = crate::native_controls::button_width(
-            g, &crate::native_strings::text(label), CTL_H, false,
-        ).min(w);
-        if bx > x && bx + label_width > x + w {
-            bx = x;
-            *y += ROW_H;
-        }
-        button(
-            g, s, hits, (bx, *y, label_width, CTL_H), label,
-            Target::Setting(SettingsAction::DeviceAccount(action)), false,
-        );
-        bx += label_width + 8.0;
-    }
-    *y += ROW_H + 16.0;
+    *y += 16.0;
 }
 
 fn provider_name(provider: Provider) -> &'static str {
@@ -873,218 +754,67 @@ fn provider_name(provider: Provider) -> &'static str {
     }
 }
 
-fn provider_buttons_ready(v: &View) -> bool {
-    [Provider::Google, Provider::Github, Provider::Apple]
-        .into_iter()
-        .any(|provider| provider_enabled(&v.providers, provider))
+/// 아이콘 이름과, 제 색으로 그리는지(아니면 글자색을 입힌다).
+fn provider_icon(provider: Provider) -> (&'static str, bool) {
+    match provider {
+        Provider::Google => ("google", true),
+        Provider::Github => ("github", false),
+        Provider::Apple => ("apple", false),
+    }
 }
 
-/// 로그인된 기기의 「연결」이 무엇을 붙이는지 — 관문이 GitHub 일 권한을 받는지에 따라 다르다.
-fn link_hint(v: &View) -> &'static str {
-    if v.providers["connect"]["github"] == true {
-        "「연결」은 이 KASA 계정에 로그인 방법을 이어요. GitHub은 같은 허락으로 PR 일 권한도 받아요. 다른 계정과 자동으로 합치지는 않아요."
+/// 공급자 한 줄 — 이어졌으면 메일·아이디와 체크, 아니면 단추 하나. 아직 모르면 아무것도 누르지 못한다.
+enum Side {
+    Waiting(&'static str),
+    Linked(String),
+    Button(&'static str),
+}
+
+fn provider_side(v: &View, provider: Provider) -> Side {
+    if v.status["logged_in"] != true {
+        return Side::Button("로그인");
+    }
+    match v.profile.link(provider) {
+        profile::Link::Waiting(note) => Side::Waiting(note),
+        profile::Link::Linked(display) => Side::Linked(display),
+        profile::Link::Missing => Side::Button("연결"),
+    }
+}
+
+fn provider_row(g: &mut gpu::GpuRenderer, s: &Snapshot, hits: &mut Vec<Hit>, x: f32, y: &mut f32, w: f32, provider: Provider) {
+    let v = &s.device_account;
+    let (icon, colored) = provider_icon(provider);
+    if colored {
+        g.queue_icon_colored(icon, x, *y + 12.0, 16.0, 1.0);
     } else {
-        "「연결」은 이 KASA 계정에 로그인 방법을 이어요. 다른 계정과 자동으로 합치지는 않아요."
+        g.queue_icon(icon, x, *y + 12.0, 16.0, theme::text());
     }
-}
-
-/// Google·GitHub buttons side by side — the primary way in while signed out. Returns whether any
-/// provider can be used.
-fn provider_buttons(
-    g: &mut gpu::GpuRenderer,
-    s: &Snapshot,
-    hits: &mut Vec<Hit>,
-    x: f32,
-    y: &mut f32,
-    w: f32,
-    v: &View,
-) -> bool {
-    let mut providers = vec![Provider::Google, Provider::Github];
-    if provider_enabled(&v.providers, Provider::Apple) {
-        providers.push(Provider::Apple);
-    }
-    let labels: Vec<_> = providers.iter().map(|provider| match provider {
-        Provider::Apple => "Apple로 로그인".to_string(),
-        _ => format!("{} 로그인", provider_name(*provider)),
-    }).collect();
-    let widths:Vec<_>=labels.iter().map(|label|crate::native_controls::button_width(g,label,CTL_H,true)).collect();
-    let (rects,height)=crate::native_layout::flow(&widths,(x,*y,w,0.0),CTL_H,8.0,crate::native_layout::Align::Start);
-    for ((provider,label),rect) in providers.into_iter().zip(labels).zip(rects) {
-        if provider_enabled(&v.providers, provider) {
-            button(
-                g,
-                s,
-                hits,
-                rect,
-                &label,
-                Target::Setting(SettingsAction::DeviceAccount(Action::OAuth(provider))),
-                true,
-            );
-        } else {
-            crate::native_controls::content_button(
-                g,
-                rect,
-                s.cursor,
-                &label,
-                crate::native_controls::Style {
-                    enabled: false,
-                    primary: true,
-                    ..Default::default()
-                },
-            );
-        }
-    }
-    *y += height + 12.0;
-    let ready = provider_buttons_ready(v);
-    if !ready {
-        let hint = match v.providers["state"].as_str() {
-            Some("setup_required") => {
-                "외부 로그인 준비 중 · 서버에 공급자를 등록해야 사용할 수 있어요."
-            }
-            Some("isolated") => "검증 실행에서는 실제 계정 로그인을 사용하지 않아요.",
-            Some("unavailable") => {
-                "로그인 방법을 확인하지 못했어요. 연결 서버의 상태와 업데이트를 확인해 주세요."
-            }
-            _ => "로그인 방법을 확인하고 있어요…",
-        };
-        info_slab(g, x, y, w, hint);
-    }
-    ready
-}
-
-#[allow(clippy::too_many_arguments)]
-fn password_form(
-    g: &mut gpu::GpuRenderer,
-    s: &Snapshot,
-    hits: &mut Vec<Hit>,
-    caret: &mut Option<Rect>,
-    x: f32,
-    y: &mut f32,
-    w: f32,
-    v: &View,
-    submit: &str,
-    cancel: Action,
-) {
-    text_field(
-        g,
-        s,
-        hits,
-        caret,
-        x,
-        *y,
-        w,
-        "아이디",
-        &v.account,
-        SettingsInput::DeviceAccountName,
-        s.settings_caret,
-        false,
-    );
-    *y += ROW_H;
-    text_field(
-        g,
-        s,
-        hits,
-        caret,
-        x,
-        *y,
-        w,
-        "비밀번호",
-        &v.password_mask,
-        SettingsInput::DeviceAccountPassword,
-        s.settings_caret,
-        false,
-    );
-    *y += ROW_H;
-    account_buttons(g, s, hits, x, y, w, submit, Action::Login, "취소", cancel);
-}
-
-/// An unlinked Google·GitHub sign-in: start a new account, or connect an existing one by its
-/// password once so the provider alone signs in afterwards.
-#[allow(clippy::too_many_arguments)]
-fn paint_choice(
-    g: &mut gpu::GpuRenderer,
-    s: &Snapshot,
-    hits: &mut Vec<Hit>,
-    caret: &mut Option<Rect>,
-    x: f32,
-    y: &mut f32,
-    w: f32,
-    v: &View,
-    choice: &Choice,
-) {
-    let who = if choice.display.is_empty() {
-        provider_name(choice.provider).to_string()
-    } else {
-        format!("{} · {}", provider_name(choice.provider), choice.display)
+    let side = provider_side(v, provider);
+    let sub = match &side {
+        Side::Waiting(note) => crate::native_strings::text(note).into_owned(),
+        Side::Linked(display) => display.clone(),
+        Side::Button(_) => String::new(),
     };
-    let who = fit(g, &who, w, 12.0, true);
-    draw_text(g, x, *y, &who, 12.0, theme::text(), true);
-    *y += 18.0;
-    for line in wrap_words(g, "아직 KASA 계정에 연결되지 않은 로그인이에요.", w, 12.0) {
-        draw_text(g, x, *y, &line, 12.0, theme::text(), false);
-        *y += 18.0;
+    draw_text(g, x + 26.0, *y + if sub.is_empty() { 11.0 } else { 4.0 }, provider_name(provider), 12.0, theme::text(), false);
+    if !sub.is_empty() {
+        let sub = fit(g, &sub, w - 26.0 - 34.0, 10.5, false);
+        draw_text(g, x + 26.0, *y + 21.0, &sub, 10.5, theme::text_dim(), false);
     }
-    *y += 8.0;
-    if choice.claim {
-        password_form(
-            g,
-            s,
-            hits,
-            caret,
-            x,
-            y,
-            w,
-            v,
-            "연결하고 로그인",
-            Action::CancelChoice,
-        );
-        info_slab(
-            g,
-            x,
-            y,
-            w,
-            &format!(
-                "기존 KASA 계정의 비밀번호를 이번 한 번만 확인해요. 다음부터는 {} 로그인만으로 들어와요.",
-                provider_name(choice.provider)
-            ),
-        );
-        return;
-    }
-    let mut buttons: Vec<(&str, Action, bool)> = vec![("기존 계정에 연결", Action::OpenClaim, true)];
-    if choice.signup {
-        buttons.push(("새 계정 만들기", Action::Signup, false));
-    }
-    buttons.push(("취소", Action::CancelChoice, false));
-    let mut bx = x;
-    for (label, action, primary) in buttons {
-        let bw = g.measure_chrome_text(label, 12.0, primary) + 32.0;
-        if bx > x && bx + bw > x + w {
-            bx = x;
-            *y += ROW_H;
+    match side {
+        Side::Waiting(_) => {}
+        Side::Linked(_) => g.queue_icon("check", x + w - 20.0, *y + 12.0, 16.0, theme::success()),
+        Side::Button(label) => {
+            let width = crate::native_controls::button_width(g, &crate::native_strings::text(label), CTL_H, false);
+            let rect = (x + w - width, *y + (ROW_H - CTL_H) / 2.0, width, CTL_H);
+            if provider_enabled(&v.providers, provider) {
+                button(g, s, hits, rect, label, Target::Setting(SettingsAction::DeviceAccount(Action::OAuth(provider))), false);
+            } else {
+                crate::native_controls::content_button(g, rect, s.cursor, &crate::native_strings::text(label),
+                    crate::native_controls::Style { enabled: false, ..Default::default() });
+            }
         }
-        button(
-            g,
-            s,
-            hits,
-            (bx, *y, bw.min(w), CTL_H),
-            label,
-            Target::Setting(SettingsAction::DeviceAccount(action)),
-            primary,
-        );
-        bx += bw + 8.0;
     }
     *y += ROW_H;
-    info_slab(
-        g,
-        x,
-        y,
-        w,
-        if choice.signup {
-            "이미 쓰던 KASA 계정이 있으면 연결하세요. 새 계정을 만들면 기존 계정의 기기·설정과 따로 움직여요."
-        } else {
-            "이 서버는 새 계정을 받지 않아요. 기존 KASA 계정에 연결해 주세요."
-        },
-    );
 }
 
 fn provider_enabled(providers: &serde_json::Value, provider: Provider) -> bool {
@@ -1105,9 +835,7 @@ fn run_oauth(
     let call = |params| {
         kasa_device::device_auth::handle(&params).map_err(|error| safe_error(&error.to_string()))
     };
-    // 로그인된 기기에서 GitHub 을 연결하면 같은 동의로 PR 일 권한까지 붙인다. Google 은 로그인만.
-    let started =
-        call(serde_json::json!({"op":"oauth_start","provider":provider,"link":link,"work":link}))?;
+    let started = call(serde_json::json!({"op":"oauth_start","provider":provider,"link":link}))?;
     let flow_id = started["flow_id"]
         .as_str()
         .ok_or_else(|| safe_error("oauth_unavailable"))?;
@@ -1127,16 +855,6 @@ fn run_oauth(
         match response {
             Ok(value) if value["status"] == "complete" => return Ok(Action::Login),
             Ok(value) if value["status"] == "linked" => return Ok(Action::Linked),
-            Ok(value) if value["status"] == "connected" => {
-                let install = value["install_url"].as_str();
-                if let Some(url) = install {
-                    crate::chrome::open_url_in_browser(url);
-                }
-                return Ok(Action::Connected {
-                    linked: value["linked"] == true,
-                    install: install.is_some(),
-                });
-            }
             Ok(value) if value["status"] == "choose" => {
                 let _ = choice_tx.send(Choice {
                     flow_id: flow_id.to_string(),
@@ -1158,201 +876,111 @@ fn run_oauth(
     Ok(Action::CancelOAuth)
 }
 
-#[allow(clippy::too_many_arguments)]
-fn account_buttons(
-    g: &mut gpu::GpuRenderer,
-    s: &Snapshot,
-    hits: &mut Vec<Hit>,
-    x: f32,
-    y: &mut f32,
-    w: f32,
-    primary: &str,
-    action: Action,
-    secondary: &str,
-    other: Action,
-) {
-    let first = (g.measure_chrome_text(primary, 12.0, true) + 32.0).min((w - 8.0) / 2.0);
-    let second = (g.measure_chrome_text(secondary, 12.0, false) + 32.0).min(w - first - 8.0);
-    button(
-        g,
-        s,
-        hits,
-        (x, *y, first, CTL_H),
-        primary,
-        Target::Setting(SettingsAction::DeviceAccount(action)),
-        true,
-    );
-    button(
-        g,
-        s,
-        hits,
-        (x + first + 8.0, *y, second, CTL_H),
-        secondary,
-        Target::Setting(SettingsAction::DeviceAccount(other)),
-        false,
-    );
-    *y += ROW_H;
-}
-
-/// 「계정」의 AppKit 폼 — 위 wgpu `paint` 와 같은 갈래(진행 중·연결 고르기·삭제·로그아웃 확인·로그인됨·로그인 전)·문구·동작이다.
+/// 「계정」의 AppKit 폼 — 위 wgpu `paint` 와 같은 갈래·문구·동작이다.
 #[cfg(target_os = "macos")]
 pub(super) fn appkit_page(s: &Snapshot) -> crate::macos_ui::settings::Page {
     use crate::macos_ui::settings::{Button, Control, Group, Page, Row, RowArt};
     let v = &s.device_account;
     let act = |label: &str, action: Action| Button::new(label, SettingsAction::DeviceAccount(action));
+    let buttons = |buttons: Vec<Button>| Row::new("", "", Some(Control::Buttons(buttons)));
+    let methods = |title: &'static str| {
+        let mut group = Group::new(Some(title));
+        for provider in PROVIDERS {
+            let (icon, colored) = provider_icon(provider);
+            let art = RowArt::new(super::appkit_art::svg(icon), 18.0);
+            let (hint, control) = match provider_side(v, provider) {
+                Side::Waiting(note) => (note.to_string(), None),
+                Side::Linked(display) => (display, Some(Control::Check("연결됨"))),
+                Side::Button(label) => (String::new(), Some(Control::Buttons(vec![
+                    act(label, Action::OAuth(provider)).enabled(provider_enabled(&v.providers, provider)),
+                ]))),
+            };
+            group.push(Row::new(provider_name(provider), hint, control).icon(if colored { art } else { art.template() }));
+        }
+        group
+    };
     let (status, error) = status_label(&v.status);
-    let signed_in = v.status["credential_saved"].as_bool() == Some(true);
-    let mut hint = crate::native_strings::text(status).into_owned();
-    if let Some(account) = v.status["display_name"].as_str().or(v.status["account"].as_str()).filter(|_| !signed_in) {
-        hint = format!("{hint}\n{account}");
-    }
-    let overview = Row::new("KASA 계정", hint, None)
-        .icon(RowArt::new(super::appkit_art::svg("settings-account"), 24.0).template());
-    let mut groups = vec![Group::new(None).row(if error { overview.warn() } else { overview })];
-
-    if v.busy {
-        let message = if v.oauth_waiting { "브라우저에서 로그인을 완료해 주세요" } else { "요청 처리 중…" };
-        let mut group = Group::new(None).row(Row::new(message, "", None));
-        if v.oauth_waiting {
-            if let Some(code) = &v.oauth_code {
-                group.push(Row::new(format!("{} {code}", crate::native_strings::text("확인 코드")), "", None));
+    let head = profile::appkit_head(s, status);
+    let mut groups = vec![Group::new(None).row(if error { head.warn() } else { head })];
+    match v.face() {
+        Face::Busy => {
+            let message = if v.oauth_waiting { "브라우저에서 로그인을 완료해 주세요" } else { "요청 처리 중…" };
+            let mut group = Group::new(None).row(Row::new(message, "", None));
+            if v.oauth_waiting {
+                if let Some(code) = &v.oauth_code {
+                    group.push(Row::new(format!("{} {code}", crate::native_strings::text("확인 코드")), "", None));
+                }
+                group.push(buttons(vec![act("로그인 취소", Action::CancelOAuth)]));
             }
-            group.push(Row::new("", "", Some(Control::Buttons(vec![act("로그인 취소", Action::CancelOAuth)]))));
-        }
-        groups.push(group);
-    } else if let Some(choice) = &v.choice {
-        let who = if choice.display.is_empty() {
-            provider_name(choice.provider).to_string()
-        } else {
-            format!("{} · {}", provider_name(choice.provider), choice.display)
-        };
-        let mut group = Group::new(None).row(Row::new(who, "아직 KASA 계정에 연결되지 않은 로그인이에요.", None));
-        if choice.claim {
-            password_rows(&mut group, v);
-            group.push(Row::new("", "", Some(Control::Buttons(vec![
-                act("취소", Action::CancelChoice),
-                act("연결하고 로그인", Action::Login).primary(),
-            ]))));
-            groups.push(group.footer(format!(
-                "기존 KASA 계정의 비밀번호를 이번 한 번만 확인해요. 다음부터는 {} 로그인만으로 들어와요.",
-                provider_name(choice.provider)
-            )));
-        } else {
-            let mut buttons = vec![act("기존 계정에 연결", Action::OpenClaim).primary()];
-            if choice.signup {
-                buttons.push(act("새 계정 만들기", Action::Signup));
-            }
-            buttons.push(act("취소", Action::CancelChoice));
-            group.push(Row::new("", "", Some(Control::Buttons(buttons))));
-            groups.push(group.footer(if choice.signup {
-                "이미 쓰던 KASA 계정이 있으면 연결하세요. 새 계정을 만들면 기존 계정의 기기·설정과 따로 움직여요."
-            } else {
-                "이 서버는 새 계정을 받지 않아요. 기존 KASA 계정에 연결해 주세요."
-            }));
-        }
-    } else if v.confirm_delete && signed_in {
-        let mut group = Group::new(Some("KASA 계정 삭제"))
-            .row(Row::new("", "모든 기기에서 로그아웃돼요. 프로필과 연결된 로그인, 서버에 동기화한 데이터를 영구 삭제해요.", None).warn());
-        if v.deletion_needs_password {
-            group.push(Row::new("지금 비밀번호", "", Some(secret_field(SettingsInput::DeviceAccountPassword, &v.password_mask))));
-        }
-        group.push(Row::new("", "", Some(Control::Buttons(vec![
-            act("취소", Action::Cancel),
-            act("계정 삭제", Action::DeleteAccount).destructive(),
-        ]))));
-        groups.push(group);
-    } else if v.confirm_logout {
-        groups.push(Group::new(None)
-            .row(Row::new("", "이 기기에서만 로그아웃해요. 다른 기기의 로그인과 기기 연결 설정은 그대로예요.", None))
-            .row(Row::new("", "", Some(Control::Buttons(vec![act("취소", Action::Cancel), act("로그아웃", Action::Logout).primary()])))));
-    } else if signed_in {
-        groups.extend(profile::appkit_groups(s));
-        let mut shared = Group::new(Some("기기끼리 맞추기"));
-        for (group, title, what) in SHARED {
-            let on = !v.apart.contains(&group);
-            shared.push(Row::new(title, what, Some(Control::Switch { on, toggle: SettingsAction::DeviceAccount(Action::Share(group, !on)) })));
-        }
-        groups.push(shared.footer(SHARED_NOTE));
-        let mut group = Group::new(None);
-        if v.form {
-            password_rows(&mut group, v);
-            group.push(Row::new("", "", Some(Control::Buttons(vec![act("취소", Action::Cancel), act("로그인", Action::Login).primary()]))));
-        } else if v.profile.form.is_none() {
-            group.push(Row::new("", "", Some(Control::Buttons(vec![act("PR 요청 확인", Action::ReviewPrRequests)]))));
-            group.push(Row::new("", "", Some(Control::Buttons(vec![
-                act("다시 로그인", Action::OpenLogin).primary(),
-                act("로그아웃", Action::AskLogout),
-            ]))));
-            if v.can_delete {
-                group.push(Row::new("", "", Some(Control::Buttons(vec![act("계정 삭제", Action::AskDelete)]))));
-            }
-        }
-        if provider_buttons_ready(v) {
-            group = group.footer(link_hint(v));
-        }
-        if !group.rows.is_empty() {
             groups.push(group);
         }
-    } else {
-        let mut providers = vec![Provider::Google, Provider::Github];
-        if provider_enabled(&v.providers, Provider::Apple) {
-            providers.push(Provider::Apple);
-        }
-        let buttons = providers.into_iter().map(|provider| {
-            let label = match provider {
-                Provider::Apple => "Apple로 로그인".to_string(),
-                _ => format!("{} 로그인", provider_name(provider)),
-            };
-            act(&label, Action::OAuth(provider)).primary().enabled(provider_enabled(&v.providers, provider))
-        }).collect();
-        let group = Group::new(None).row(Row::new("", "", Some(Control::Buttons(buttons))));
-        groups.push(if provider_buttons_ready(v) {
-            group.footer("처음 쓰는 로그인은 새 계정을 만들지, 이미 있는 KASA 계정에 연결할지 물어봐요.")
-        } else {
-            group.footer(match v.providers["state"].as_str() {
-                Some("setup_required") => "외부 로그인 준비 중 · 서버에 공급자를 등록해야 사용할 수 있어요.",
-                Some("isolated") => "검증 실행에서는 실제 계정 로그인을 사용하지 않아요.",
-                Some("unavailable") => "로그인 방법을 확인하지 못했어요. 연결 서버의 상태와 업데이트를 확인해 주세요.",
-                _ => "로그인 방법을 확인하고 있어요…",
-            })
-        });
-        let mut other = Group::new(Some("다른 방법"));
-        if v.form {
-            password_rows(&mut other, v);
-            let mut buttons = vec![act("취소", Action::Cancel), act("로그인", Action::Login).primary()];
-            if v.providers["password_recovery"] == true {
-                buttons.insert(0, act("비밀번호 찾기", Action::OpenRecovery));
+        Face::Choice(choice) => {
+            let mut group = Group::new(None).row(Row::new(choice_title(choice), "아직 KASA 계정에 연결되지 않은 로그인이에요.", None));
+            if choice.claim {
+                group.push(Row::new("아이디", "", Some(Control::Field {
+                    field: SettingsInput::DeviceAccountName,
+                    value: v.account.clone(),
+                    placeholder: String::new(),
+                })));
+                group.push(Row::new("비밀번호", "", Some(secret_field(SettingsInput::DeviceAccountPassword, &v.password_mask))));
+                let mut row = vec![act("취소", Action::CancelChoice), act("연결하고 로그인", Action::Claim).primary()];
+                if v.providers["password_recovery"] == true {
+                    row.insert(0, act("비밀번호 찾기", Action::OpenRecovery));
+                }
+                group.push(buttons(row));
+                groups.push(group.footer(claim_note(choice)));
+            } else {
+                let mut row = vec![act("기존 계정에 연결", Action::OpenClaim).primary()];
+                if choice.signup {
+                    row.push(act("새 계정 만들기", Action::Signup));
+                }
+                row.push(act("취소", Action::CancelChoice));
+                group.push(buttons(row));
+                groups.push(group.footer(choice_note(choice)));
             }
-            other.push(Row::new("", "", Some(Control::Buttons(buttons))));
-        } else {
-            other.push(Row::new("", "", Some(Control::Buttons(vec![act("아이디로 로그인", Action::OpenLogin)]))));
         }
-        groups.push(other);
+        Face::Delete => {
+            let mut group = Group::new(Some("KASA 계정 삭제")).row(Row::new("", DELETE_NOTE, None).warn());
+            if v.deletion_needs_password {
+                group.push(Row::new("지금 비밀번호", "", Some(secret_field(SettingsInput::DeviceAccountPassword, &v.password_mask))));
+            }
+            group.push(buttons(vec![act("취소", Action::Cancel), act("계정 삭제", Action::DeleteAccount).destructive()]));
+            groups.push(group);
+        }
+        Face::Logout => groups.push(Group::new(None)
+            .row(Row::new("", LOGOUT_NOTE, None))
+            .row(buttons(vec![act("취소", Action::Cancel), act("로그아웃", Action::Logout).primary()]))),
+        Face::Account => {
+            groups.push(methods("연결된 로그인"));
+            let mut shared = Group::new(Some("기기끼리 맞추기")).info(SHARED_NOTE);
+            for (group, title, what) in SHARED {
+                let on = !v.apart.contains(&group);
+                shared.push(Row::new(title, "", Some(Control::Switch { on, toggle: SettingsAction::DeviceAccount(Action::Share(group, !on)) })).info(what));
+            }
+            groups.push(shared);
+            let mut row = vec![act("로그아웃", Action::AskLogout)];
+            if v.can_delete {
+                row.push(act("계정 삭제", Action::AskDelete));
+            }
+            groups.push(Group::new(None).row(buttons(row)));
+        }
+        Face::SignIn => {
+            groups.push(methods("로그인").footer(providers_missing(v).unwrap_or(SIGN_IN_NOTE)));
+            let mut row = vec![act("이용약관", Action::OpenTerms), act("개인정보처리방침", Action::OpenPrivacy)];
+            if v.saved() {
+                row.insert(0, act("로그아웃", Action::AskLogout));
+            }
+            groups.push(Group::new(None).row(buttons(row)));
+        }
     }
     if let Some((message, error)) = &v.message {
         let row = Row::new("", message.clone(), None);
         groups.push(Group::new(None).row(if *error { row.warn() } else { row }));
     }
-    let mut about = Group::new(None)
-        .row(Row::new("", "로그인하면 이 기기가 등록되고, 설정과 기기 목록을 이 계정의 다른 기기와 맞춰요. 비밀 값·경로·업데이트 설정은 이 기기에만 남아요. 연결 상태는 「연결 기기」에서 보세요.", None));
-    if let Some(message) = v.status["sync"]["message"].as_str() {
-        about.push(Row::new("", message, None));
+    for message in v.status["sync"]["message"].as_str().into_iter().chain(v.profile.outdated()) {
+        groups.push(Group::new(None).row(Row::new("", message, None)));
     }
-    about.push(Row::new("", "", Some(Control::Buttons(vec![act("이용약관", Action::OpenTerms), act("개인정보처리방침", Action::OpenPrivacy)]))));
-    groups.push(about);
     Page { note: None, groups }
-}
-
-/// 아이디·비밀번호 두 칸 — wgpu `password_form` 의 칸 부분.
-#[cfg(target_os = "macos")]
-fn password_rows(group: &mut crate::macos_ui::settings::Group, v: &View) {
-    use crate::macos_ui::settings::{Control, Row};
-    group.push(Row::new("아이디", "", Some(Control::Field {
-        field: SettingsInput::DeviceAccountName,
-        value: v.account.clone(),
-        placeholder: String::new(),
-    })));
-    group.push(Row::new("비밀번호", "", Some(secret_field(SettingsInput::DeviceAccountPassword, &v.password_mask))));
 }
 
 /// 비밀 칸 — 원문은 화면 값에 없고 같은 길이의 가림 글만 있다(`mask`).
@@ -1393,13 +1021,11 @@ mod tests {
     #[test]
     fn leaving_the_page_clears_the_password() {
         let mut state = State {
-            form: true,
             password: "temporary".into(),
             ..State::default()
         };
         state.hide();
         assert!(state.password.is_empty());
-        assert!(!state.view().form);
     }
 
     #[test]
@@ -1484,6 +1110,18 @@ mod tests {
         tx.send(Err(safe_error("expired"))).unwrap();
         assert!(state.poll());
         assert!(state.choice.is_none());
+    }
+
+    #[test]
+    fn a_linked_sign_in_shows_a_check_and_an_expired_device_signs_in_again() {
+        let mut state = State::default();
+        state.fixture_signed_in();
+        assert!(matches!(state.view().face(), Face::Account));
+        assert!(matches!(provider_side(&state.view(), Provider::Google), Side::Linked(_)));
+        assert!(matches!(provider_side(&state.view(), Provider::Apple), Side::Button("연결")));
+        state.status = serde_json::json!({"state":"reauth_required","credential_saved":true,"logged_in":false});
+        assert!(matches!(state.view().face(), Face::SignIn));
+        assert!(matches!(provider_side(&state.view(), Provider::Google), Side::Button("로그인")));
     }
 
     #[test]

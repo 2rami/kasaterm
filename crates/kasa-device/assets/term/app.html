@@ -21,9 +21,8 @@ __OS_BAR__
   </section>
   <section class="card">
     <h2>앱 설치</h2>
-    <p class="dim" id="install-note" hidden>폰·아이패드에 카사텀 앱을 깔아요. 처음이면 기기 등록부터 안내해요.</p>
-    <a class="btn ghost" id="install" href="__INSTALL_URL__" hidden>설치 페이지 열기</a>
-    <p class="dim" id="no-install" hidden>설치 링크가 아직 없어요 — 맥에 케이블로 꽂아 설치해요. 이미 깔려 있으면 위 「앱으로 열기」.</p>
+    <p class="dim">폰·아이패드에 카사텀 앱을 깔아요. 처음이면 기기 등록부터 안내해요.</p>
+    <a class="btn ghost" href="__INSTALL_URL__">설치 페이지 열기</a>
   </section>
 </main>
 <script>
@@ -33,8 +32,6 @@ const ROOT = location.pathname.replace(/\/app$/, '');
 const $ = (id) => document.getElementById(id);
 const root = `${location.origin}${ROOT}/`;
 $('web').href = root;
-const install = $('install');
-if (install.getAttribute('href')) { install.hidden = false; $('install-note').hidden = false; } else $('no-install').hidden = false;
 
 // 앱 스킴은 앱이 없는 폰에서 사파리 경고를 띄운다 — 단추로만 가고, 한 번 성공한 폰은
 // 허브와 같은 표식을 공유해 다음부터 저절로 간다.

@@ -100,8 +100,16 @@ pub(crate) enum Control {
     Picture { art: Art, height: f64 },
     /// 비워 둔 자리 — wgpu 페인터가 `id` 의 그림을 그 자리에 그리고 클릭도 받는다(미리보기·견본). 행 이름 아래 전폭.
     Canvas { id: &'static str, height: f64 },
+    /// 고르는 것마다 작은 그림(88×56) — 행 이름 아래 전폭, 폭이 모자라면 다음 줄로 넘긴다.
+    Sketches(Vec<(Choice, Art)>),
     /// 그림 타일 줄(앱 아이콘 같은 것). 묶음 폭을 넘으면 옆으로 민다. 여러 개가 켜져도 된다.
     Tiles(Vec<(Choice, Art)>),
+    /// 캐릭터 명단 — 얼굴을 누르면 고치고, 모서리 체크로 쓸지 고른다. 묶음 폭을 여섯 칸으로 나눈다.
+    Roster(Vec<Member>),
+    /// 끝난 일의 초록 체크 — 글은 VoiceOver 이름이다.
+    Check(&'static str),
+    /// 나란히 선 칸들 — 칸마다 그림·이름·단추가 가운데로 서고 사이에 세로 금이 선다. 행 이름 없이 묶음 폭을 다 쓴다.
+    Cards(Vec<Card>),
     /// 알림 카드 줄 — 그림과 그 오른쪽 아래 표시, 제목·설명, 오른쪽 단추들(새 버전 줄). 행 이름 없이 묶음 폭을 다 쓴다.
     Notice(Notice),
 }
@@ -110,7 +118,7 @@ impl Control {
     /// 행 이름 아래 전폭으로 서는 부품.
     pub(super) fn wide(&self) -> bool {
         match self {
-            Self::Area { .. } | Self::Meters(_) | Self::Picture { .. } | Self::Canvas { .. } => true,
+            Self::Area { .. } | Self::Meters(_) | Self::Picture { .. } | Self::Canvas { .. } | Self::Sketches(_) => true,
             // 칸이 많은 나눔은 이름 옆에서 글이 잘렸다 — 이름 아래 전폭으로.
             Self::Segmented(choices) | Self::Toggles(choices) => choices.len() > 4,
             _ => false,
@@ -168,6 +176,25 @@ impl Button {
         self.symbol = Some(name);
         self
     }
+}
+
+/// 명단의 한 명.
+#[derive(Clone, PartialEq)]
+pub(crate) struct Member {
+    pub name: String,
+    pub art: Art,
+    pub on: bool,
+    pub pick: SettingsAction,
+    pub edit: SettingsAction,
+}
+
+/// 나란히 선 칸 하나.
+#[derive(Clone, PartialEq)]
+pub(crate) struct Card {
+    /// SF Symbol 이름들 — 한 줄로 선다.
+    pub symbols: &'static [&'static str],
+    pub title: String,
+    pub button: Button,
 }
 
 /// 사용량 막대 하나 — 이름, 0..=1, 오른쪽 글(재설정 시각 같은 것). `stale` 이면 흐리게.
@@ -244,15 +271,22 @@ pub(crate) struct Row {
     pub icon: Option<RowArt>,
     /// 설명을 주의(빨강) 색으로 — 로그인 실패·한도 못 읽음 같은 것.
     pub warn: bool,
+    /// 이름 옆 ⓘ 뒤에 접어 둔 설명. 늘 보일 것(상태·주소·오류)만 `hint` 에 적는다.
+    pub info: &'static str,
 }
 
 impl Row {
     pub(crate) fn new(label: impl Into<String>, hint: impl Into<String>, control: Option<Control>) -> Self {
-        Self { label: label.into(), hint: hint.into(), control, icon: None, warn: false }
+        Self { label: label.into(), hint: hint.into(), control, icon: None, warn: false, info: "" }
     }
 
     pub(crate) fn icon(mut self, icon: RowArt) -> Self {
         self.icon = Some(icon);
+        self
+    }
+
+    pub(crate) fn info(mut self, text: &'static str) -> Self {
+        self.info = text;
         self
     }
 
@@ -268,11 +302,13 @@ pub(crate) struct Group {
     pub rows: Vec<Row>,
     /// 판 아래 11pt 글. 참이면 주의(빨강) 색.
     pub footer: Option<(String, bool)>,
+    /// 묶음 이름 옆 ⓘ 뒤에 접어 둔 설명.
+    pub info: &'static str,
 }
 
 impl Group {
     pub(crate) fn new(title: Option<&str>) -> Self {
-        Self { title: title.map(str::to_owned), rows: Vec::new(), footer: None }
+        Self { title: title.map(str::to_owned), rows: Vec::new(), footer: None, info: "" }
     }
 
     pub(crate) fn row(mut self, row: Row) -> Self {
@@ -282,6 +318,11 @@ impl Group {
 
     pub(crate) fn push(&mut self, row: Row) {
         self.rows.push(row);
+    }
+
+    pub(crate) fn info(mut self, text: &'static str) -> Self {
+        self.info = text;
+        self
     }
 
     pub(crate) fn footer(mut self, text: impl Into<String>) -> Self {

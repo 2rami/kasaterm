@@ -15,7 +15,7 @@ mod page;
 mod sidebar;
 
 #[allow(unused_imports)]
-pub(crate) use page::{Art, Button, ButtonStyle, Choice, Control, Group, Mark, Meter, Notice, Page, Paint, Ramp, Row, RowArt, Tone};
+pub(crate) use page::{Art, Button, ButtonStyle, Card, Choice, Control, Group, Mark, Member, Meter, Notice, Page, Paint, Ramp, Row, RowArt, Tone};
 
 use std::cell::RefCell;
 use std::sync::{Arc, Weak};

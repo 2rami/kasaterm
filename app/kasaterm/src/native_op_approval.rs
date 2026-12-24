@@ -393,7 +393,7 @@ pub(crate) fn decision_sheet(
         }
         let addr = alert as usize;
         let handler = block2::RcBlock::new(move |resp: isize| {
-            // NSAlertFirstButtonReturn = 1000, 다음 단추 1001…. `close_sheet` 로 거두면 0 이다.
+            // NSAlertFirstButtonReturn = 1000, 다음 단추 1001….
             answer(usize::try_from(resp - 1000).ok().filter(|index| *index < count));
             let _: () = msg_send![addr as *mut AnyObject, release];
         });
@@ -443,23 +443,6 @@ unsafe fn body_view(body: &str) -> *mut objc2::runtime::AnyObject {
         let _: () = msg_send![scroll, setDocumentView: text];
         let _: () = msg_send![text, release];
         scroll
-    }
-}
-
-/// 다른 곳에서 끝난 요청의 시트를 결정 없이 거둔다.
-#[cfg(target_os = "macos")]
-pub(crate) fn close_sheet(alert: usize) {
-    use objc2::msg_send;
-    use objc2::runtime::AnyObject;
-    unsafe {
-        let sheet: *mut AnyObject = msg_send![alert as *mut AnyObject, window];
-        if sheet.is_null() {
-            return;
-        }
-        let parent: *mut AnyObject = msg_send![sheet, sheetParent];
-        if !parent.is_null() {
-            let _: () = msg_send![parent, endSheet: sheet, returnCode: 0isize];
-        }
     }
 }
 
@@ -525,11 +508,6 @@ pub(crate) fn decision_sheet(
 }
 
 #[cfg(windows)]
-pub(crate) fn close_sheet(alert: usize) {
-    crate::win_sheet::close(alert);
-}
-
-#[cfg(windows)]
 pub(crate) fn shot_alert(alert: usize, path: &str) {
     crate::win_sheet::shot(alert, path);
 }
@@ -545,9 +523,6 @@ pub(crate) fn decision_sheet(
 ) -> Option<usize> {
     None
 }
-
-#[cfg(not(any(target_os = "macos", windows)))]
-pub(crate) fn close_sheet(_alert: usize) {}
 
 fn act(a: Act) -> Target {
     Target::Setting(SettingsAction::DeviceAccount(Action::Op(a)))

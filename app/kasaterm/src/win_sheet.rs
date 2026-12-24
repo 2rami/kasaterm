@@ -528,13 +528,6 @@ pub(crate) fn press(handle: usize, index: usize) {
     }
 }
 
-/// 다른 곳에서 닫힌 요청의 시트를 결정 없이 거둔다.
-pub(crate) fn close(handle: usize) {
-    if let Some(hwnd) = sheet_of(handle) {
-        unsafe { finish(hwnd, None) }
-    }
-}
-
 /// 검증 실행이 시트 창을 PNG 로 — 화면 캡처가 아니라 가려져 있어도 뜬다.
 ///
 /// 제목줄은 DWM 이 합성한 그림(PW_RENDERFULLCONTENT, 어두운 제목줄 색 포함)에서, 안쪽은 창에게 다시 그리게 한

@@ -85,7 +85,7 @@
   본창 안에 띄운 칸(자리 잡기·접기 알약·방 따라 숨기기)으로 쓴다. 창은 `pane_id` 만 들고 셀·PTY 는 App.ws/App.pty 에 그대로 — 그리기는 본창과 같은 `compose_terminal_pane`
 - `settings.rs` — 설정 변경 적용·계정 로그인·연결 초안 저장. `native_settings.rs`가 검색·네이티브 폼·입력 상태를 그리고, `settings_scene.rs`가 검색어·스크롤·키보드 초점을 유지한다. `settings_window.rs`는 설정 창의 GPU·위치·입력 이벤트를 쥔다.
 - `native_settings/devices.rs` — 이 기기/다른 기기 목록과 연결 추가·수정·삭제 폼. 저장 전 초안, 입력 검증, 원래 항목 대조와 메타데이터 보존을 같은 모듈에서 검사한다.
-- `native_settings/window_panes_appkit.rs` — 맥 설정 「창과 칸」 쪽의 AppKit 폼 선언(창 투명도·칸 모양·나누기와 초점·탭). 그리기는 `native_settings.rs` 의 `paint_window_glass`·`paint_window_panes`.
+- `native_settings/window_panes_appkit.rs` — 맥 설정 「창과 칸」 쪽의 AppKit 폼 선언(창 바탕·칸 모양·나누기와 초점·탭). 고르는 그림은 `sketches.rs`, 그리기는 `native_settings.rs` 의 `paint_window_backdrop`·`paint_window_panes`.
 - `native_settings/terminal_appkit.rs` — 맥 설정 「터미널」 쪽의 AppKit 폼 선언(글자·고급 글꼴·커서·텍스트 선택·키보드·터미널 권한·셸). `appkit_rows.rs` 는 AppKit 폼 쪽들이 같이 쓰는 행 도우미(스위치·차례 값).
 - `native_settings/agents_appkit.rs` — 맥 설정 「코딩 에이전트」 쪽의 AppKit 폼 선언(Claude·Codex 계정 줄·로그인 코드·자동 전환·에이전트 기본값·재시작 프로그램). 그리기는 `paint_claude`.
 - `native_settings/characters_appkit.rs` — 맥 설정 「캐릭터」(목록)·「캐릭터 테마」 쪽의 AppKit 폼 선언. 캐릭터 한 명 고치기는 wgpu `paint_students`.
@@ -177,7 +177,7 @@
 - `shell_cd.rs` — 셸을 다른 폴더로 옮긴다: 왼쪽 파일트리 칼럼의 폴더 줄 `>_` 단추·우클릭 「셸을 이 폴더로」·트리 위 「..」(`cd_active_shell`), 다른 기기가 부르는 `POST /term/cd`(`kasa_http http/term_files.rs` → `Backend::surface_cd`). 놀고 있는 셸만(`transfer_endpoints::idle_shell`), 다른 기기 칸은 그 기기가 판단한다.
 - `trust_prompt.rs` — claude 폴더 신뢰 화면 자동 통과. 화면 펌프(`pump_pty_screens`)가 후보 pane 을 적고 GUI 틱이 판정한다: claude pane·입력 조용·한글 조합 아님일 때만, 초점이 No 면 아래 화살표 한 번, Yes 면 Enter 한 번(같은 화면에 반복 없음). 신뢰 선탑재는 `kasa_socket::claude_trust`(claude shim 이 `kasaterm-cli claude-trust "$PWD"` 로 부름)
 - `own_room.rs` — 이 기기 방 지키기: 현지에 세울 칸(셸·학생·연결 칸)의 기준이 다른 기기 방의 보기 창이면 이 기기 방으로 옮기고(`own_spawn_host` — 섞이면 그 방이 통째로 「이 기기」 절로 넘어가 저쪽 학생이 이쪽 학생처럼 보인다), 자기 칸이 0 이 되면(닫기·이사·미러만 복원) 이 기기 셸 방을 하나 세운다(`keep_own_room`, 1초 틱)
-- `lid_away.rs` — 덮어도 마저 하기(맥 전용): 학생이 일하는 동안 `pmset disablesleep` 로 잠자기를 막고, 덮이면 하던 일(학생 턴·사람이 신청한 이사)이 1분 넘게 멎거나 상한이 차면 재운다. 학생을 옮기지 않는다. 정책은 `lid_away/policy.rs`의 순수 함수 `step`(잠자기 실패·덮인 채 재기상 재시도 포함), 덮개·활성 외부 모니터·전원·열 판독은 `probe`, 설치물·명령은 `kasa_socket::lid_away` — `docs/lid-away.md`
+- `lid.rs` — 맥북 덮개와 화면 판독(닫혔나·잠들었나). 메모의 「덮을 때」 알림과 저절로 다시 켜기가 본다. 없앤 「덮어도 마저 하기」가 남긴 잠자기 막음·감시는 `kasa_socket::lid_away::retire` 가 켜질 때 한 번 걷는다
 - `session_end.rs` — Windows 세션 끝(로그오프·끄기·다시 시작)을 숨은 최상위 창으로 받는다(winit 은 WM_QUERYENDSESSION 을 안 넘긴다). 받으면 `kasa_socket::session_end` 플래그로 주기 폴러(claude 명부·git 패널·사용량 curl·netstat)를 멈추고, 칸이 살아 있을 때 복원 스냅샷·창 틀을 저장한 뒤 그동안 다른 저장을 막는다. 끄는 중 띄운 자식의 0xc0000142 오류 창은 `main` 첫 줄의 오류 모드(`quiet_loader_error_boxes`)가 막는다
 - `frame_pace.rs` — 몰려오는 그리기(PTY 출력 끝·`RedrawRequested`, `render_frame_paced`)를 화면 주사율 이상은 한 장으로 합친다. 미룬 그림은 `frame-pace` 스레드가 주기 끝에 `UserEvent::Redraw` 로 깨워 반드시 그린다. 사람 동작 직후·캡처·하네스는 `render_frame` 을 그대로 불러 미루지 않는다. 손 뗀 배경 애니는 사람이 어디 있는지(`Presence` — 카사텀 앞·다른 앱·창 가려짐)에 따라 두 주기·30장 안팎·4장으로 그린다
 - `turn_probe.rs` — 이벤트 루프 한 바퀴의 메인 스레드 시간. 1초 넘는 바퀴는 늘 `[stall]`, `KASATERM_PROFILE` 이면 클릭 바퀴·50ms 넘는 바퀴도, `KASATERM_LAG_PROBE` 면 이벤트가 처리되기까지 줄 선 시간을 `[lag]` 로 찍는다

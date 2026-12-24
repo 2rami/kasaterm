@@ -14,6 +14,9 @@ pub(crate) mod device_account;
 
 mod appearance_swatches;
 pub(crate) mod devices;
+pub(crate) mod phone_setup;
+mod sketches;
+use sketches::Sketch;
 #[cfg(target_os = "macos")]
 mod devices_appkit;
 #[cfg(target_os = "macos")]
@@ -223,8 +226,6 @@ pub(crate) struct SettingsCache {
     themegen_refs: Arc<std::collections::HashSet<String>>,
     machines: Arc<Vec<MachineRow>>,
     device_names: Arc<Vec<crate::render::pane_identity::DeviceNameRow>>,
-    chrome_machine: String,
-    chrome_candidates: Vec<String>,
 }
 
 impl std::fmt::Debug for SettingsCache {
@@ -401,8 +402,6 @@ impl SettingsCache {
         if cfg!(test) { return; }
         self.machines = Arc::new(machines_view());
         self.device_names = Arc::new(crate::render::pane_identity::device_name_rows());
-        self.chrome_machine = kasa_device::machines::kasachrome_machine();
-        self.chrome_candidates = kasa_device::machines::kasachrome_candidates();
     }
 
     pub(crate) fn language(&self) -> &str {
@@ -812,7 +811,6 @@ pub(crate) fn same_stepper_target(a: &Target, b: &Target) -> bool {
         (Target::Setting(StatusBarH(_)), Target::Setting(StatusBarH(_)))
         | (Target::Setting(AutosaveDelay(_)), Target::Setting(AutosaveDelay(_)))
         | (Target::Setting(MinContrast(_)), Target::Setting(MinContrast(_)))
-        | (Target::Setting(LidAwayMinutes(_)), Target::Setting(LidAwayMinutes(_)))
         | (Target::Setting(DiskWarnGib(_)), Target::Setting(DiskWarnGib(_)))
         | (Target::Setting(DiskBuildCapGib(_)), Target::Setting(DiskBuildCapGib(_)))
         | (Target::Setting(Weather(Change::Amount(_))), Target::Setting(Weather(Change::Amount(_)))) => true,
@@ -978,8 +976,6 @@ pub(crate) struct Snapshot {
     app_icon_location: crate::app_general::IconLocation,
     notifications: crate::notification_settings::Prefs,
     terminal_permissions: crate::terminal_permissions::Prefs,
-    #[cfg(target_os = "macos")]
-    pub(crate) lid_away: crate::lid_away::View,
     pub(crate) disk: crate::disk_warning::SettingsView,
     pub(crate) weather: crate::weather::model::WeatherSettings,
     pub(crate) weather_os: crate::weather::model::OsMotion,
@@ -1071,11 +1067,9 @@ pub(crate) struct Snapshot {
     pub(crate) account_usage_expanded: std::collections::HashSet<String>,
     pub(crate) account_label_edit: Option<(AccountProvider, String, String)>,
     pub(crate) machine_edit: Option<devices::Editor>,
-    pub(crate) phone_add: Option<devices::PhoneAdd>,
+    pub(crate) phone_setup: Option<phone_setup::View>,
     pub(crate) machines: Arc<Vec<MachineRow>>,
     pub(crate) device_names: Arc<Vec<crate::render::pane_identity::DeviceNameRow>>,
-    pub(crate) chrome_machine: String,
-    pub(crate) chrome_candidates: Vec<String>,
     pub(crate) device_name_edit: Option<(String, String)>,
     pub(crate) login_job: Option<crate::settings::LoginJob>,
     /// 로그인이 코드를 기다릴 때 그 칸에 든 값.
@@ -1260,8 +1254,6 @@ impl App {
             app_icon_location: self.general.icon_location,
             notifications: crate::notification_settings::prefs(),
             terminal_permissions: crate::terminal_permissions::prefs(),
-            #[cfg(target_os = "macos")]
-            lid_away: crate::lid_away::view(),
             disk: crate::disk_warning::settings_view(),
             weather: self.weather.settings.clone(),
             weather_os: self.weather.os(),
@@ -1361,11 +1353,9 @@ impl App {
             dropdown_scroll: scene.dropdown_scroll(),
             account_label_edit: self.account_label_edit.clone(),
             machine_edit: self.machine_edit.clone(),
-            phone_add: self.phone_add.then(|| devices::PhoneAdd::of(&self.statusbar)),
+            phone_setup: self.phone_setup_view(),
             machines: cache.machines.clone(),
             device_names: cache.device_names.clone(),
-            chrome_machine: cache.chrome_machine.clone(),
-            chrome_candidates: cache.chrome_candidates.clone(),
             device_name_edit: self.device_name_edit.clone(),
             login_job: crate::settings::hidden_login_job(),
             login_code: self.login_code_edit.clone(),
@@ -1728,11 +1718,7 @@ impl App {
         match field {
             SettingsInput::Search => self.settings_caret = self.settings_scene.query.chars().count(),
             SettingsInput::DeviceAccountName
-            | SettingsInput::DeviceAccountPassword
-            | SettingsInput::DeviceAccountNickname
-            | SettingsInput::DeviceAccountNewLogin
-            | SettingsInput::DeviceAccountNewPassword
-            | SettingsInput::DeviceAccountNewPassword2 => {
+            | SettingsInput::DeviceAccountPassword => {
                 self.settings_caret = self.device_account.field(field).map_or(0, |buffer| buffer.chars().count())
             }
             SettingsInput::CwdPath => self.settings_caret = self.set_cwd_mode.chars().count(),
@@ -1820,10 +1806,6 @@ impl App {
             SettingsInput::Search => (self.settings_scene.query.clone(), self.settings_caret),
             SettingsInput::DeviceAccountName => (self.device_account.account.clone(), self.settings_caret),
             SettingsInput::DeviceAccountPassword => (device_account::mask(&self.device_account.password), self.settings_caret),
-            SettingsInput::DeviceAccountNickname => (self.device_account.profile.nickname.clone(), self.settings_caret),
-            SettingsInput::DeviceAccountNewLogin => (self.device_account.profile.new_login.clone(), self.settings_caret),
-            SettingsInput::DeviceAccountNewPassword => (device_account::mask(&self.device_account.profile.new_password), self.settings_caret),
-            SettingsInput::DeviceAccountNewPassword2 => (device_account::mask(&self.device_account.profile.new_password2), self.settings_caret),
             SettingsInput::CwdPath => (self.set_cwd_mode.clone(), self.settings_caret),
             SettingsInput::FileOpenCmd => (self.set_file_open_cmd.clone(), self.settings_caret),
             SettingsInput::Shell => (self.set_shell.clone(), self.settings_caret),
@@ -1894,11 +1876,7 @@ impl App {
                 self.settings_scene.scroll_navigation(-f32::MAX, 0.0);
             }
             SettingsInput::DeviceAccountName
-            | SettingsInput::DeviceAccountPassword
-            | SettingsInput::DeviceAccountNickname
-            | SettingsInput::DeviceAccountNewLogin
-            | SettingsInput::DeviceAccountNewPassword
-            | SettingsInput::DeviceAccountNewPassword2 => {
+            | SettingsInput::DeviceAccountPassword => {
                 if let Some(buffer) = self.device_account.field(field) {
                     crate::lineedit::insert(buffer, &mut self.settings_caret, text)
                 }
@@ -2079,11 +2057,7 @@ impl App {
         match backup.field {
             SettingsInput::Search => self.settings_scene.query = backup.value,
             field @ (SettingsInput::DeviceAccountName
-            | SettingsInput::DeviceAccountPassword
-            | SettingsInput::DeviceAccountNickname
-            | SettingsInput::DeviceAccountNewLogin
-            | SettingsInput::DeviceAccountNewPassword
-            | SettingsInput::DeviceAccountNewPassword2) => {
+            | SettingsInput::DeviceAccountPassword) => {
                 if let Some(buffer) = self.device_account.field(field) {
                     *buffer = if device_account::secret(field) { String::new() } else { backup.value };
                 }
@@ -3009,11 +2983,7 @@ fn field_buffer(app: &mut App, field: SettingsInput) -> Option<(&mut String, &mu
     match field {
         SettingsInput::Search => Some((&mut app.settings_scene.query, &mut app.settings_caret)),
         SettingsInput::DeviceAccountName
-        | SettingsInput::DeviceAccountPassword
-        | SettingsInput::DeviceAccountNickname
-        | SettingsInput::DeviceAccountNewLogin
-        | SettingsInput::DeviceAccountNewPassword
-        | SettingsInput::DeviceAccountNewPassword2 => {
+        | SettingsInput::DeviceAccountPassword => {
             let buffer = app.device_account.field(field)?;
             Some((buffer, &mut app.settings_caret))
         }
@@ -3136,7 +3106,7 @@ fn category_matches(cat: SettingsCat, query: &str) -> bool {
         SettingsCat::WindowPanes => concat!(
             "창과 칸 창 칸 탭 탭 아이콘 여백 밀도 칸 머리 테두리 초점 흐림 흐리기 분할 재배치 마우스 마지막 탭 방 닫힌 칸 되살리기 탭 위치 사이드바 왼쪽 오른쪽 좌우 사이드바 메뉴 아이콘 순서 기기 고르기 기기 줄 나열 방 접기 펼치기 사용량 물방울 활동 보기 sidebar menu icons device row fold 움직임 애니메이션 트랙패드 확대 떠 있는 창 구석 빠른 터미널 animation trackpad pinch floating quick terminal hotkey ",
             "pane padding tabs focus autobalance undo window ",
-            "창 투명도 투명 불투명 블러 흐림 배경 밝기 transparency opacity blur acrylic backdrop brightness glass",
+            "창 바탕 재질 유리 투명도 투명 불투명 블러 흐림 배경 밝기 transparency opacity blur acrylic backdrop brightness glass",
         ),
         SettingsCat::Notifications => "알림 자리 위치 시스템 알림 소리 음량 배지 독 Dock 작업표시줄 쉬는 중 휴식 OSC 9 OSC 777 일하는 중 기다림 막힘 오류 끝남 notification sound volume badge idle working blocked error done",
         SettingsCat::Shortcuts => "단축키 키 바꾸기 핫키 나누기 확대 탭 방 초점 메뉴 막대 shortcut hotkey keybinding keymap menu",
@@ -3146,7 +3116,7 @@ fn category_matches(cat: SettingsCat, query: &str) -> bool {
         SettingsCat::Accounts => "계정 로그인 로그아웃 비밀번호 패스워드 oauth kasa 구글 github 프로필 account login password profile",
         SettingsCat::Claude => "클로드 claude 코덱스 codex 계정 로그인 재인증 자동 전환 한도 사용량 차례 순서 기본 에이전트 소환 섞기 섞어 부르기 권한 상태줄 account login order permission summon mix",
         SettingsCat::Students | SettingsCat::Theme => "학생 캐릭터 이름 호칭 부를 이름 말투 페르소나 스프라이트 테마 character persona sprite theme",
-        SettingsCat::Machines => "기기 아이콘 기기 연결 현재 이 기기 다른 기기 컴퓨터 맥미니 서버 ssh 주소 덮개 덮어 마저 잠자기 핫스팟 폰 face id 키체인 비밀 승인 열쇠 lid sleep hotspot 브라우저 기기 카사브라우저 페이지 열기 device connection machine browser phone keychain secret",
+        SettingsCat::Machines => "기기 아이콘 기기 연결 현재 이 기기 다른 기기 컴퓨터 맥미니 서버 ssh 주소 폰 앱 설치 받기 다운로드 아이폰 아이패드 qr face id 키체인 비밀 승인 열쇠 device connection machine phone install download iphone ipad keychain secret",
         SettingsCat::Feedback => "피드백 문의 오류 버그 문제 제안 feedback bug report",
     };
     let haystack = search_text(&format!("{title} {detail} {aliases}"));
@@ -3300,7 +3270,7 @@ pub(crate) fn paint(g: &mut gpu::GpuRenderer, snapshot: &Snapshot) -> PaintOutpu
             paint_sidebar_place(g, snapshot, &mut hits, content_x, &mut y, content_w);
             paint_motion(g, snapshot, &mut hits, content_x, &mut y, content_w);
             if cfg!(any(target_os = "macos", windows)) {
-                paint_window_glass(g, snapshot, &mut hits, content_x, &mut y, content_w);
+                paint_window_backdrop(g, snapshot, &mut hits, content_x, &mut y, content_w);
             }
             paint_window_panes(g, snapshot, &mut hits, content_x, &mut y, content_w);
             paint_quick_terminal(g, snapshot, &mut hits, content_x, &mut y, content_w);
@@ -3772,18 +3742,18 @@ fn paint_appearance(
     }
     if !crate::lite_mode() {
         let shapes: Vec<_> = theme::SHAPE_PRESETS.iter().map(|(key, label, _)|
-            (preset_label(label), s.shape == *key, SettingsAction::Shape(key))).collect();
-        seg_row(g, s, hits, x, y, w, "모서리 형태", &shapes);
+            (preset_label(label), s.shape == *key, SettingsAction::Shape(key), Sketch::Corner(key))).collect();
+        sketches::row(g, s, hits, x, y, w, "모서리", &shapes);
     }
 }
 
 fn paint_sidebar_place(g: &mut gpu::GpuRenderer, s: &Snapshot, hits: &mut Vec<Hit>, x: f32, y: &mut f32, w: f32) {
     section_title(g, x, *y, "사이드바", "");
     *y += 54.0;
-    choice_row(g, s, hits, x, y, w, "사이드바 위치", &[
-        ("왼쪽", !s.tabs_on_top && !s.sidebar_right, SettingsAction::TabPosition("side")),
-        ("오른쪽", !s.tabs_on_top && s.sidebar_right, SettingsAction::TabPosition("right")),
-        ("위에 탭으로", s.tabs_on_top, SettingsAction::TabPosition("top")),
+    sketches::row(g, s, hits, x, y, w, "사이드바 위치", &[
+        ("왼쪽", !s.tabs_on_top && !s.sidebar_right, SettingsAction::TabPosition("side"), Sketch::Sidebar(Some(false))),
+        ("오른쪽", !s.tabs_on_top && s.sidebar_right, SettingsAction::TabPosition("right"), Sketch::Sidebar(Some(true))),
+        ("위에 탭으로", s.tabs_on_top, SettingsAction::TabPosition("top"), Sketch::Sidebar(None)),
     ]);
     let sizes: Vec<_> = crate::pane_options::SidebarText::CHOICES.iter().map(|(item, _, label)| {
         (*label, *item == s.pane_options.sidebar_text, SettingsAction::PaneOption(crate::pane_options::Change::SidebarText(*item)))
@@ -3791,13 +3761,13 @@ fn paint_sidebar_place(g: &mut gpu::GpuRenderer, s: &Snapshot, hits: &mut Vec<Hi
     choice_row(g, s, hits, x, y, w, "사이드바 글자 크기", &sizes);
     use crate::{pane_options::Change, sidebar_menu::{Edit, Place}};
     let (p, change) = (s.pane_options, SettingsAction::PaneOption);
-    choice_row(g, s, hits, x, y, w, "기기 고르기", &[
-        ("이름을 눌러서", !p.device_row, change(Change::DeviceRow(false))),
-        ("한 줄로 나열", p.device_row, change(Change::DeviceRow(true))),
+    sketches::row(g, s, hits, x, y, w, "기기 고르기", &[
+        ("이름을 눌러서", !p.device_row, change(Change::DeviceRow(false)), Sketch::Devices { row: false }),
+        ("한 줄로 나열", p.device_row, change(Change::DeviceRow(true)), Sketch::Devices { row: true }),
     ]);
-    choice_row(g, s, hits, x, y, w, "방의 칸", &[
-        ("모두 펼치기", !p.rooms_fold, change(Change::RoomsFold(false))),
-        ("접고 펴기", p.rooms_fold, change(Change::RoomsFold(true))),
+    sketches::row(g, s, hits, x, y, w, "방의 칸", &[
+        ("모두 펼치기", !p.rooms_fold, change(Change::RoomsFold(false)), Sketch::Rooms { fold: false }),
+        ("접고 펴기", p.rooms_fold, change(Change::RoomsFold(true)), Sketch::Rooms { fold: true }),
     ]);
     let (by_room, idle) = (s.pane_options.activity_by_room, s.pane_options.activity_idle);
     choice_row(g, s, hits, x, y, w, "활동 보기 묶기", &[
@@ -3839,8 +3809,8 @@ fn paint_quick_terminal(g: &mut gpu::GpuRenderer, s: &Snapshot, hits: &mut Vec<H
     let sizes = [30, 45, 60, 80, 100].map(|n| (format!("{n}%"), n));
     section_title(g, x, *y, "빠른 터미널", "");
     *y += 54.0;
-    choice_row(g, s, hits, x, y, w, "붙일 곳",
-        &QuickEdge::CHOICES.map(|(item, _, label)| (label, item == p.quick_edge, change(Change::QuickEdge(item)))));
+    sketches::row(g, s, hits, x, y, w, "붙일 곳",
+        &QuickEdge::CHOICES.map(|(item, _, label)| (label, item == p.quick_edge, change(Change::QuickEdge(item)), Sketch::Quick(item))));
     choice_row(g, s, hits, x, y, w, "띄울 화면",
         &QuickScreen::CHOICES.map(|(item, _, label)| (label, item == p.quick_screen, change(Change::QuickScreen(item)))));
     choice_row(g, s, hits, x, y, w, "너비",
@@ -3854,26 +3824,33 @@ fn paint_quick_terminal(g: &mut gpu::GpuRenderer, s: &Snapshot, hits: &mut Vec<H
     *y += 12.0;
 }
 
-fn paint_window_glass(
+fn paint_window_backdrop(
     g: &mut gpu::GpuRenderer, s: &Snapshot, hits: &mut Vec<Hit>, x: f32, y: &mut f32, w: f32,
 ) {
-    section_title(g, x, *y, "창 투명도", "");
+    use crate::window_glass::Backdrop;
+    section_title(g, x, *y, "창 바탕", "");
     *y += 54.0;
-    range_row(g, s, hits, x, y, w, "바탕 투명도", RangeSetting::WindowTransparency,
-        u32::from(s.window_glass.transparency));
-    if cfg!(windows) {
-        toggle_row(g, s, hits, x, y, w, "배경 흐림", s.window_glass.blur > 0,
-            SettingsAction::WindowBlur(if s.window_glass.blur == 0 { 50 } else { 0 }));
-    } else {
-        range_row(g, s, hits, x, y, w, "배경 흐림", RangeSetting::WindowBlur,
-            u32::from(s.window_glass.blur));
+    let backdrop = Backdrop::of(s.window_glass, s.pane_options.window_material);
+    let choices: Vec<_> = Backdrop::CHOICES.iter()
+        .map(|(item, label)| (*label, *item == backdrop, SettingsAction::WindowBackdrop(*item), Sketch::Backdrop(*item))).collect();
+    sketches::row(g, s, hits, x, y, w, "바탕", &choices);
+    if backdrop == Backdrop::Clear {
+        range_row(g, s, hits, x, y, w, "비치는 정도", RangeSetting::WindowTransparency,
+            u32::from(s.window_glass.transparency));
+        if cfg!(windows) {
+            toggle_row(g, s, hits, x, y, w, "뒤를 흐리게", s.window_glass.blur > 0,
+                SettingsAction::WindowBlur(if s.window_glass.blur == 0 { 50 } else { 0 }));
+        } else {
+            range_row(g, s, hits, x, y, w, "뒤를 흐리게", RangeSetting::WindowBlur,
+                u32::from(s.window_glass.blur));
+        }
+        range_row(g, s, hits, x, y, w, "뒤를 밝게", RangeSetting::WindowBrightness,
+            u32::from(s.window_glass.brightness));
+        toggle_row(g, s, hits, x, y, w, "다른 앱을 쓸 때는 불투명하게", s.window_glass.opaque_inactive,
+            SettingsAction::ToggleOpaqueInactive);
     }
-    range_row(g, s, hits, x, y, w, "배경 밝기", RangeSetting::WindowBrightness,
-        u32::from(s.window_glass.brightness));
-    toggle_row(g, s, hits, x, y, w, "비활성일 때 불투명", s.window_glass.opaque_inactive,
-        SettingsAction::ToggleOpaqueInactive);
     if cfg!(windows) {
-        plain_hint(g, x, y, w, "0%와 다른 값 사이를 오가면 앱을 다시 열어야 적용돼요");
+        plain_hint(g, x, y, w, "불투명과 투명을 오가면 앱을 다시 열어야 적용돼요");
     }
 }
 
@@ -4118,10 +4095,10 @@ fn paint_window_panes(g: &mut gpu::GpuRenderer, s: &Snapshot, hits: &mut Vec<Hit
     section_title(g, x, *y, "칸 모양", "");
     *y += 54.0;
     let density = [
-        ("편안", PaneOptions::COMFORTABLE),
-        ("촘촘", PaneOptions::COMPACT),
-    ].map(|(label, (px, py))| (label, (p.padding_x, p.padding_y) == (px, py), change(Change::Density(px, py))));
-    choice_row(g, s, hits, x, y, w, "칸 밀도", &density);
+        ("편안", PaneOptions::COMFORTABLE, false),
+        ("촘촘", PaneOptions::COMPACT, true),
+    ].map(|(label, (px, py), compact)| (label, (p.padding_x, p.padding_y) == (px, py), change(Change::Density(px, py)), Sketch::Density { compact }));
+    sketches::row(g, s, hits, x, y, w, "칸 밀도", &density);
     for (label, value, action) in [
         ("칸 가로 여백", p.padding_x, Change::PaddingX as fn(u8) -> Change),
         ("칸 세로 여백", p.padding_y, Change::PaddingY),
@@ -4135,8 +4112,8 @@ fn paint_window_panes(g: &mut gpu::GpuRenderer, s: &Snapshot, hits: &mut Vec<Hit
         toggle_row(g, s, hits, x, y, w, "칸 머리까지 잇기", p.padding_fill_header, change(Change::PaddingFillHeader(!p.padding_fill_header)));
     }
     let header = Header::current();
-    let headers = Header::CHOICES.map(|(item, _, label)| (label, item == header, SettingsAction::PaneHeader(item)));
-    choice_row(g, s, hits, x, y, w, "칸 머리", &headers);
+    let headers = Header::CHOICES.map(|(item, _, label)| (label, item == header, SettingsAction::PaneHeader(item), Sketch::Header(item)));
+    sketches::row(g, s, hits, x, y, w, "칸 머리", &headers);
     toggle_row(g, s, hits, x, y, w, "초점 칸 테두리", p.highlight, change(Change::Highlight(!p.highlight)));
     if p.highlight {
         let colors = FocusColor::CHOICES.map(|(item, _, label)| (label, item == p.focus_color, change(Change::FocusColor(item))));
@@ -4274,7 +4251,6 @@ pub(crate) fn statusbar_widget_label(id: &str) -> &'static str {
         "clipboard" => "클립보드",
         "notes" => "캐릭터 쪽지",
         "resources" => "기기 상태",
-        "sleep" => "덮어도 마저 하기",
         "tunnel" => "모바일 연결",
         "devices" => "기기 · 업데이트",
         "schedules" => "예약",
@@ -4934,25 +4910,7 @@ pub(crate) fn paint_setup_section(
             toggle_row(g, s, hits, x, y, w, "캐릭터 외형", theme::character_appearance(), SettingsAction::ToggleCharacterAppearance);
             toggle_row(g, s, hits, x, y, w, "캐릭터 페르소나", s.claude_persona, SettingsAction::ToggleClaudePersona);
             plain_hint(g, x, y, w, "외형은 바로 바뀌고, 페르소나(말투)는 새로 시작하는 에이전트부터 적용돼요.");
-            if s.first_run {
-                paint_theme_picker(g, s, hits, x, y, w);
-            } else {
-                // 같은 고르기가 「캐릭터 테마」 페이지 카드로 또 있어 칩 줄을 걷었다(2026-10-07 승인).
-                // 지금 테마만 보이고 바꾸는 길은 「테마 관리」 하나다.
-                let current = s.themes.iter().find(|row| row.id == s.character_theme)
-                    .map_or("기본 캐릭터", |row| row.label.as_str());
-                let rect = flat_row(g, x, *y, w, "캐릭터 테마", current, w - 112.0);
-                button(
-                    g,
-                    s,
-                    hits,
-                    (rect.0 + rect.2 - 92.0 - crate::native_controls::CONTROL_PADDING_X, rect.1 + (ROW_H - CTL_H) / 2.0, 92.0, CTL_H),
-                    "테마 관리",
-                    Target::Category(SettingsCat::Theme),
-                    false,
-                );
-                *y += ROW_H;
-            }
+            paint_theme_picker(g, s, hits, x, y, w);
         }
         1 => {
             paint_featured_palettes(g, s, hits, x, y, w);
@@ -5335,10 +5293,10 @@ fn paint_weather(g: &mut gpu::GpuRenderer, s: &Snapshot, hits: &mut Vec<Hit>, x:
     use wm::RainStyle;
     let work = ws.style == RainStyle::Showers;
     let mark = ws.work_mark();
-    seg_row(g, s, hits, x, y, w, "작업 중 표시", &[
-        ("비", mark == Some(wm::WorkMark::Rain), act(Change::WorkMark(wm::WorkMark::Rain))),
-        ("프로세스바", mark == Some(wm::WorkMark::Bar), act(Change::WorkMark(wm::WorkMark::Bar))),
-        ("끔", !ws.enabled, act(Change::Enabled(false))),
+    sketches::row(g, s, hits, x, y, w, "작업 중 표시", &[
+        ("비", mark == Some(wm::WorkMark::Rain), act(Change::WorkMark(wm::WorkMark::Rain)), Sketch::Work(sketches::Work::Rain)),
+        ("프로세스바", mark == Some(wm::WorkMark::Bar), act(Change::WorkMark(wm::WorkMark::Bar)), Sketch::Work(sketches::Work::Bar)),
+        ("끔", !ws.enabled, act(Change::Enabled(false)), Sketch::Work(sketches::Work::Off)),
     ]);
     if ws.enabled {
         let label = if work { ["없음", "약하게", "보통", "강하게"][ws.amount.index()] } else { ws.amount.label() };
@@ -5429,58 +5387,6 @@ fn paint_weather(g: &mut gpu::GpuRenderer, s: &Snapshot, hits: &mut Vec<Hit>, x:
             }
         }
     }
-}
-
-/// 덮어도 마저 하기 — 학생이 일하는 중에 덮으면 하던 일을 끝낼 때까지 깨어 있다가 잔다. 잠자기를 막는
-/// 허락(sudo)은 비밀번호가 필요해 여기서 못 깔고 터미널 명령을 알려 준다.
-#[cfg(target_os = "macos")]
-fn paint_lid_away(g: &mut gpu::GpuRenderer, s: &Snapshot, hits: &mut Vec<Hit>, x: f32, y: &mut f32, w: f32) {
-    section_title(g, x, *y, "덮어도 마저 하기", "");
-    *y += 54.0;
-    let lid = &s.lid_away;
-    let on = lid.on;
-    choice_row(g, s, hits, x, y, w, "덮었을 때", &[
-        ("바로 잠자기", !on, SettingsAction::LidAway(false)),
-        ("마저 하고 잠자기", on, SettingsAction::LidAway(true)),
-    ]);
-    if on {
-        let cap = lid.minutes;
-        ordered_stepper_row(g, s, hits, x, y, w, "덮인 뒤 최대", &format!("{cap}분"), cap,
-            crate::lid_away::MINUTE_CHOICES.into_iter().map(|m| (m, SettingsAction::LidAwayMinutes(m))));
-    }
-    *y += 6.0;
-    for line in wrap_words(g, crate::lid_away::note(on, lid.ready, &lid.status), w, 10.5) {
-        draw_text(g, x, *y, &line, 10.5, theme::text_mute(), false);
-        *y += 15.0;
-    }
-    *y += 11.0;
-    toggle_row_hint(g, s, hits, x, y, w, "덮으면 폰 핫스팟 연결",
-        "「마저 하고 잠자기」가 켜져 있고 작업 중이면 등록한 핫스팟에 연결해요",
-        lid.hotspot_on, SettingsAction::LidHotspot(!lid.hotspot_on));
-    let mut networks = vec![("등록 안 함", lid.hotspot_ssid.is_empty(), SettingsAction::LidHotspotSelect(String::new()))];
-    for ssid in &lid.hotspot.networks {
-        networks.push((ssid.as_str(), *ssid == lid.hotspot_ssid, SettingsAction::LidHotspotSelect(ssid.clone())));
-    }
-    if !lid.hotspot_ssid.is_empty() && !lid.hotspot.networks.contains(&lid.hotspot_ssid) {
-        networks.push((&lid.hotspot_ssid, true, SettingsAction::LidHotspotSelect(lid.hotspot_ssid.clone())));
-    }
-    choice_row(g, s, hits, x, y, w, "등록 핫스팟", &networks);
-    *y += button_row(g, s, hits, (x, *y, w, CTL_H), &[
-        ("목록 새로고침", Target::Setting(SettingsAction::LidHotspotRefresh), false),
-    ], crate::native_layout::Align::Start) + 8.0;
-    if !lid.hotspot_ssid.is_empty() && !lid.hotspot.busy {
-        *y += button_row(g, s, hits, (x, *y, w, CTL_H), &[
-            ("지금 연결 확인", Target::Setting(SettingsAction::LidHotspotTest), false),
-        ], crate::native_layout::Align::Start) + 8.0;
-    }
-    let hotspot_note = if lid.hotspot.status.is_empty() {
-        "먼저 macOS Wi-Fi 메뉴에서 폰에 한 번 연결한 뒤 등록해 주세요. iPhone 자동 활성화는 macOS의 「핫스팟 자동 연결」을 따라요. 연결에 실패해도 잠드는 시간은 늦어지지 않아요"
-    } else { &lid.hotspot.status };
-    for line in wrap_words(g, hotspot_note, w, 10.5) {
-        draw_text(g, x, *y, &line, 10.5, theme::text_mute(), false);
-        *y += 15.0;
-    }
-    *y += 11.0;
 }
 
 /// 디스크 지키기 — 문턱 아래면 알리고, 다시 만들 수 있는 빌드 산출물만 스스로 치운다(docs/disk-guard.md).
@@ -5766,45 +5672,76 @@ fn paint_themes(
 }
 
 // 선택과 편집은 서로 다른 동작이므로 카드와 편집 버튼의 대상을 나눈다.
-fn paint_character_theme_row(
-    g: &mut gpu::GpuRenderer,
-    s: &Snapshot,
-    hits: &mut Vec<Hit>,
-    x: f32,
-    y: &mut f32,
-    w: f32,
-) {
-    section_title(g, x, *y, "사용할 캐릭터", "앱 테마와 관계없이 여러 명단에서 함께 고릅니다");
-    *y += 54.0;
-    info_slab(g, x, y, w, "새 대화에 쓸 캐릭터예요. 앱 테마와 따로 고르고, 이름·그림이 겹치면 새로 고른 쪽을 써요.");
-    let fallback = !s.ordered_picks.iter().any(|(key, names)| s.theme_rosters.get(key)
-        .is_some_and(|roster| roster.iter().any(|character| names.contains(&character.name))));
-    if fallback {
-        info_slab(g, x, y, w, "고른 캐릭터가 없으면 기본 명단을 써요.");
+const ROSTER_NOTE: &str = "체크한 캐릭터가 새 대화에 나와요. 하나도 체크하지 않으면 모두 나와요. 누르면 이름·말투·그림을 고쳐요.";
+
+/// 캐릭터 모드 그림에 쓸 얼굴 — 지금 쓰는 명단에서 고른 첫 캐릭터.
+fn mode_face(s: &Snapshot) -> Option<(&str, &str)> {
+    let theme = s.themes.iter().find(|row| row.id == s.character_theme).or_else(|| s.themes.first())?;
+    let key = if theme.id.is_empty() { kasa_characters::character::BASE_THEME_KEY } else { &theme.id };
+    let roster = s.theme_rosters.get(key)?;
+    let character = roster.iter().find(|c| character_choice_selected(s, key, &c.name)).or_else(|| roster.first())?;
+    Some((&theme.id, &character.slug))
+}
+
+/// 앱에 실린 명단은 이름 없이 「캐릭터」로, 가져온 테마는 그 이름으로 묶는다.
+fn roster_title(row: &crate::socket::ThemeRow) -> &str {
+    if row.id.is_empty() { "캐릭터" } else { &row.label }
+}
+
+/// 기본과 캐릭터 — 그림 카드 둘 가운데 하나를 고른다.
+fn paint_character_modes(g: &mut gpu::GpuRenderer, s: &Snapshot, hits: &mut Vec<Hit>, x: f32, y: &mut f32) {
+    const CARD: Rect = (0.0, 0.0, 104.0, 112.0);
+    const ART: f32 = 60.0;
+    let on = theme::character_appearance();
+    for (index, (label, mode)) in [("기본", false), ("캐릭터", true)].into_iter().enumerate() {
+        let rect = (x + index as f32 * (CARD.2 + 10.0), *y, CARD.2, CARD.3);
+        choice_card(g, s, hits, rect, on == mode, Target::Setting(SettingsAction::CharacterMode(mode)));
+        let art = (rect.0 + (CARD.2 - ART) / 2.0, rect.1 + 12.0, ART, ART);
+        if !mode {
+            round_rect(g, art.0, art.1, ART, ART, 14.0, theme::accent());
+            g.queue_icon("umbrella", art.0 + 10.0, art.1 + 10.0, ART - 20.0, [255, 255, 255, 255]);
+        } else if let Some((theme, slug)) = mode_face(s) {
+            draw_face_or_bundled(g, s, theme, slug, art);
+        }
+        let width = g.measure_chrome_text(&crate::native_strings::text(label), 12.0, on == mode);
+        draw_text(g, rect.0 + (CARD.2 - width) / 2.0, rect.1 + 84.0, label, 12.0, theme::text(), on == mode);
     }
-    for row in s.themes.iter() {
+    *y += CARD.3 + 8.0;
+}
+
+/// 쓸 캐릭터 — 카드를 누르면 고치고, 오른쪽 위 체크로 쓸지 고른다.
+fn paint_character_rosters(g: &mut gpu::GpuRenderer, s: &Snapshot, hits: &mut Vec<Hit>, x: f32, y: &mut f32, w: f32) {
+    for (index, row) in s.themes.iter().enumerate() {
         let key = if row.id.is_empty() { kasa_characters::character::BASE_THEME_KEY } else { &row.id };
-        let Some(roster) = s.theme_rosters.get(key) else { continue };
-        if roster.is_empty() { continue; }
-        let label = fit(g, &row.label, w.max(0.0), 14.0, true);
-        draw_text(g, x, *y, &label, 14.0, theme::text(), true);
-        *y += 30.0;
-        let gap = 8.0;
-        let cols = ((w + gap) / 170.0).floor().max(1.0) as usize;
-        let cw = (w - gap * (cols - 1) as f32) / cols as f32;
+        let Some(roster) = s.theme_rosters.get(key).filter(|roster| !roster.is_empty()) else { continue };
+        section_title(g, x, *y, roster_title(row), "");
+        *y += 54.0;
+        const GAP: f32 = 8.0;
+        const H: f32 = 98.0;
+        let cols = ((w + GAP) / 96.0).floor().max(1.0) as usize;
+        let cw = (w - GAP * (cols - 1) as f32) / cols as f32;
         for (i, character) in roster.iter().enumerate() {
             let on = character_choice_selected(s, key, &character.name);
-            let rect = (x + (i % cols) as f32 * (cw + gap), *y + (i / cols) as f32 * 82.0, cw, 74.0);
-            choice_card(g, s, hits, rect, on, Target::Setting(SettingsAction::CharacterPick(key.to_string(), character.name.clone(), !on)));
-            s.media.draw_face(g, &row.id, &character.slug, (rect.0 + 6.0, rect.1 + 8.0, 40.0, 54.0));
-            let name = fit(g, &character.name, (cw - 88.0).max(0.0), 12.0, on);
-            draw_text(g, rect.0 + 50.0, rect.1 + 17.0, &name, 12.0, theme::text(), on);
-            draw_text(g, rect.0 + 50.0, rect.1 + 40.0, if on { "사용 중" } else { "선택" }, 10.5, theme::text_dim(), false);
-            mini_icon_button(g, s, hits, (rect.0 + cw - 32.0, rect.1 + 24.0, 26.0, 26.0), "edit-3", "캐릭터 편집", Target::Setting(SettingsAction::SelectStudentInTheme(row.id.clone(), character.name.clone())));
+            let rect = (x + (i % cols) as f32 * (cw + GAP), *y + (i / cols) as f32 * (H + GAP), cw, H);
+            choice_card(g, s, hits, rect, false, Target::Setting(SettingsAction::SelectStudentInTheme(row.id.clone(), character.name.clone())));
+            let art = (rect.0 + (cw - 56.0) / 2.0, rect.1 + 12.0, 56.0, 56.0);
+            draw_face_or_bundled(g, s, &row.id, &character.slug, art);
+            let name = fit(g, &character.name, cw - 12.0, 11.5, false);
+            let width = g.measure_chrome_text(&name, 11.5, false);
+            draw_text(g, rect.0 + (cw - width) / 2.0, rect.1 + 74.0, &name, 11.5, theme::text(), false);
+            let check = (rect.0 + cw - 26.0, rect.1 + 4.0, 22.0, 22.0);
+            round_rect(g, check.0 + 3.0, check.1 + 3.0, 16.0, 16.0, 8.0, if on { theme::accent() } else { theme::surface_hover() });
+            if on {
+                g.queue_icon("check", check.0 + 6.0, check.1 + 6.0, 10.0, [255, 255, 255, 255]);
+            }
+            g.icon_tip(check, crate::icon_tooltip::Tip::name(if on { "사용 중" } else { "사용 안 함" }));
+            register_clipped(g, hits, Target::Setting(SettingsAction::CharacterPick(key.to_string(), character.name.clone(), !on)), check, HitCursor::Pointer);
         }
-        *y += ((roster.len() + cols - 1) / cols) as f32 * 82.0 + 24.0;
+        *y += roster.len().div_ceil(cols) as f32 * (H + GAP) + 6.0;
+        if index == 0 {
+            plain_hint(g, x, y, w, ROSTER_NOTE);
+        }
     }
-
 }
 
 fn character_choice_selected(s: &Snapshot, key: &str, name: &str) -> bool {
@@ -5915,25 +5852,18 @@ fn paint_students(
     w: f32,
 ) {
     let Some(selected) = s.student_selected.as_deref() else {
-        if let Some(theme) = s.themes.iter().find(|row| row.id == s.character_theme) {
-            let key = if theme.id.is_empty() { kasa_characters::character::BASE_THEME_KEY } else { &theme.id };
-            if let Some(roster) = s.theme_rosters.get(key) {
-                if let Some(student) = roster.iter().find(|c| character_choice_selected(s, key, &c.name))
-                    .or_else(|| roster.first()) {
-                    paint_student_preview(g, s, (x, *y, w, 162.0), (&theme.id, &student.slug), (&student.name, &theme.label));
-                    *y += 176.0;
-                }
-            }
+        paint_character_modes(g, s, hits, x, y);
+        if !theme::character_appearance() {
+            return;
         }
         text_field(g, s, hits, caret, x, *y, w, "부를 이름", &s.character_user_name,
             SettingsInput::CharacterUserName, s.settings_caret, false);
         *y += ROW_H;
-        plain_hint(g, x, y, w, "새로 시작하는 캐릭터가 이 이름으로 불러요. 비워 두면 테마의 기본 호칭을 써요.");
-        paint_setup_section(g, s, hits, x, y, w, 0);
-        *y += 14.0;
-        if disclosure(g, s, hits, x, y, w, "characters", "세부 캐릭터 · 사용할 캐릭터와 개별 편집") {
-            paint_character_theme_row(g, s, hits, x, y, w);
-        }
+        toggle_row(g, s, hits, x, y, w, "말투도 캐릭터처럼", s.claude_persona, SettingsAction::ToggleClaudePersona);
+        plain_hint(g, x, y, w, "부를 이름과 말투는 새로 시작하는 에이전트부터 적용돼요. 이름을 비우면 테마의 기본 호칭을 써요.");
+        paint_character_rosters(g, s, hits, x, y, w);
+        button(g, s, hits, (x, *y, 92.0, CTL_H), "테마 관리", Target::Category(SettingsCat::Theme), false);
+        *y += ROW_H;
         return;
     };
     {
@@ -5942,8 +5872,8 @@ fn paint_students(
             Target::Setting(SettingsAction::CloseStudent), false,
         );
         *y += CTL_H + 10.0;
-        let theme_name = s.themes.iter().find(|row| row.id == s.student_theme)
-            .map_or("기본 캐릭터", |row| row.label.as_str());
+        let theme_name = s.themes.iter().find(|row| row.id == s.student_theme && !row.id.is_empty())
+            .map_or("", |row| row.label.as_str());
         let name = if s.student_name.is_empty() { selected } else { &s.student_name };
         paint_student_preview(g, s, (x, *y, w, 162.0), (&s.student_theme, &s.student_slug), (name, theme_name));
         *y += 176.0;
@@ -7120,7 +7050,7 @@ fn category_meta(cat: SettingsCat) -> (&'static str, &'static str, &'static str)
         SettingsCat::WindowPanes => (
             "창과 칸",
             "settings-window",
-            "사이드바 자리, 창 투명도, 칸 여백·머리·초점, 나누기, 탭을 정합니다",
+            "사이드바 자리, 창 바탕, 칸 여백·머리·초점, 나누기, 탭을 정합니다",
         ),
         SettingsCat::Statusbar => (
             "앱 하단바",
@@ -8025,11 +7955,7 @@ fn field_placeholder(field: SettingsInput) -> &'static str {
         SettingsInput::MachineAddress => "SSH 별칭 또는 http(s) 주소…",
         SettingsInput::DeviceName => "기본 기기 이름…",
         SettingsInput::DeviceAccountName => "로그인 아이디…",
-        SettingsInput::DeviceAccountPassword | SettingsInput::DeviceAccountNewPassword => "비밀번호…",
-        SettingsInput::DeviceAccountNewPassword2 => "비밀번호 다시 입력…",
-        SettingsInput::DeviceAccountNickname => "표시할 이름…",
-        SettingsInput::DeviceAccountNewLogin => "새 로그인 아이디…",
-        SettingsInput::CwdPath => "프로젝트 폴더 경로…",
+        SettingsInput::DeviceAccountPassword |        SettingsInput::CwdPath => "프로젝트 폴더 경로…",
         SettingsInput::FileOpenCmd => "편집기 실행 명령…",
         SettingsInput::Shell => "셸 실행 파일 경로…",
         SettingsInput::StudentName => "캐릭터 이름…",
@@ -8646,7 +8572,7 @@ mod tests {
         assert!(category_matches(SettingsCat::Claude, "계정 순서"));
         assert!(!category_matches(SettingsCat::Accounts, "codex"), "agent logins moved to the coding agent page");
         assert!(category_matches(SettingsCat::Machines, "ssh 주소"));
-        assert!(category_matches(SettingsCat::Machines, "덮개 핫스팟"));
+        assert!(category_matches(SettingsCat::Machines, "폰 설치"));
         assert!(!category_matches(SettingsCat::General, "존재하지않는설정"));
         for cat in SettingsCat::nav() { assert!(category_matches(*cat, "  ")); }
         assert_eq!(matching_categories("계정").first(), Some(&SettingsCat::Accounts));

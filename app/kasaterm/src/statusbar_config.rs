@@ -7,7 +7,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-pub(crate) const WIDGETS: [&str; 10] = [
+pub(crate) const WIDGETS: [&str; 9] = [
     "claude",
     "codex",
     "ports",
@@ -15,7 +15,6 @@ pub(crate) const WIDGETS: [&str; 10] = [
     "clipboard",
     "notes",
     "resources",
-    "sleep",
     "devices",
     "tunnel",
 ];
@@ -232,9 +231,8 @@ fn normalized_order<'a>(values: impl Iterator<Item = &'a str>) -> Vec<String> {
     out
 }
 
-/// 덮어도 마저 하기(`sleep`)는 맥 전용이다.
 fn valid_widget(id: &str) -> bool {
-    WIDGETS.contains(&id) && (cfg!(target_os = "macos") || id != "sleep")
+    WIDGETS.contains(&id)
 }
 
 fn valid_usage_field(field: &str) -> bool {
@@ -301,16 +299,14 @@ mod tests {
         assert!(!Prefs::from_settings(&serde_json::json!({"statusbar_hidden":["link","version"]})).visible("devices"));
     }
 
-    #[cfg(target_os = "macos")]
     #[test]
-    fn a_saved_order_gets_the_sleep_chip_beside_machine_state_not_at_the_right_edge() {
+    fn a_saved_order_keeps_new_chips_beside_their_group_and_drops_removed_ones() {
         let p = Prefs::from_settings(&serde_json::json!({
-            "statusbar_order": ["claude", "codex", "ports", "schedules", "clipboard", "resources", "devices", "tunnel"],
+            "statusbar_order": ["claude", "codex", "ports", "schedules", "clipboard", "resources", "sleep", "devices", "tunnel"],
         }));
-        assert_eq!(&p.order[5..], ["notes", "resources", "sleep", "devices", "tunnel"]);
-        assert!(p.visible("sleep"));
+        assert_eq!(&p.order[5..], ["notes", "resources", "devices", "tunnel"]);
         let old = Prefs::from_settings(&serde_json::json!({ "statusbar_order": ["resources", "tunnel"] }));
-        assert_eq!(&old.order[old.order.len() - 4..], ["resources", "sleep", "devices", "tunnel"]);
+        assert_eq!(&old.order[old.order.len() - 3..], ["resources", "devices", "tunnel"]);
     }
 
     #[test]

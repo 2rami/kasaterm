@@ -284,7 +284,7 @@ fn autoswitch(s: &Snapshot) -> Group {
             unit: setting.unit(),
             action: Ramp(SettingsAction::AccountAutoswitchPct),
         })));
-        group = group.footer("기준에 닿으면 위에서부터 여유 있는 계정으로 바꿔요.");
+        group = group.info("기준에 닿으면 위에서부터 여유 있는 계정으로 바꿔요.");
     }
     group
 }
@@ -298,9 +298,9 @@ fn defaults(s: &Snapshot) -> Vec<Group> {
         ]))))
         .row(Row::new(
             "소환할 때 섞어 부르기",
-            "여유 있는 계정이 있으면 지금 덜 쓰는 에이전트를 불러요. 같으면 기본 에이전트를 불러요.",
+            "",
             Some(Control::Switch { on: s.summon_mix, toggle: SettingsAction::SummonMix(!s.summon_mix) }),
-        ));
+        ).info("여유 있는 계정이 있으면 지금 덜 쓰는 에이전트를 불러요. 같으면 기본 에이전트를 불러요."));
     let mut permissions = Group::new(Some("새 작업의 권한"));
     for (i, (provider, label)) in [("claude", "Claude Code"), ("codex", "Codex")].into_iter().enumerate() {
         let choices = [("기존 설정", "default"), ("작업 폴더", "workspace"), ("제한 없음", "unrestricted")]
@@ -309,7 +309,7 @@ fn defaults(s: &Snapshot) -> Vec<Group> {
             .collect();
         permissions.push(Row::new(label, "", Some(Control::Popup(choices))));
     }
-    let permissions = permissions.footer("「작업 폴더」는 폴더 안 편집을 허용하고, 「제한 없음」은 승인을 묻지 않아요.");
+    let permissions = permissions.info("「작업 폴더」는 폴더 안 편집을 허용하고, 「제한 없음」은 승인을 묻지 않아요.");
     let custom = s.agent_statusline_customized;
     let mut statusline = Group::new(Some("에이전트 상태줄")).row(Row::new("상태줄 직접 설정", "", Some(Control::Switch {
         on: custom,
@@ -323,7 +323,7 @@ fn defaults(s: &Snapshot) -> Vec<Group> {
                 toggle: SettingsAction::AgentStatusline(field, !s.agent_statusline[i]),
             })));
         }
-        statusline = statusline.footer("Claude는 다음 표시부터, Codex는 새 작업부터 적용돼요.");
+        statusline = statusline.info("Claude는 다음 표시부터, Codex는 새 작업부터 적용돼요.");
     }
     vec![agent, permissions, statusline]
 }
@@ -333,14 +333,14 @@ fn program_resume(s: &Snapshot) -> Group {
     let mut group = Group::new(Some("재시작 때 다시 켤 프로그램"));
     for kind in Kind::ALL {
         let rule = s.program_resume.get(kind);
-        let mut hint = crate::native_strings::text(kind.hint()).into_owned();
+        let mut hint = Vec::new();
         if !rule.dirs.is_empty() {
-            hint.push_str(&format!(" · 폴더 {}", rule.dirs.join(", ")));
+            hint.push(format!("폴더 {}", rule.dirs.join(", ")));
         }
         if !rule.drop.is_empty() {
-            hint.push_str(&format!(" · 빼는 플래그 {}", rule.drop.join(" ")));
+            hint.push(format!("빼는 플래그 {}", rule.drop.join(" ")));
         }
-        group.push(Row::new(kind.label(), hint, Some(Control::Switch { on: rule.on, toggle: SettingsAction::ProgramResume(kind) })));
+        group.push(Row::new(kind.label(), hint.join(" · "), Some(Control::Switch { on: rule.on, toggle: SettingsAction::ProgramResume(kind) })).info(kind.hint()));
     }
-    group.footer("켠 것만 앱을 다시 켠 뒤 같은 칸에서 다시 실행해요. 폴더 제한과 뺄 플래그는 settings.json의 program_resume에 적어요.")
+    group.info("켠 것만 앱을 다시 켠 뒤 같은 칸에서 다시 실행해요. 폴더 제한과 뺄 플래그는 settings.json의 program_resume에 적어요.")
 }

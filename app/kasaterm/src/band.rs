@@ -71,8 +71,13 @@ impl App {
             return vec![(0.0, 0.0, width, h)];
         }
         let tree = self.file_tree_toggle_rect();
-        let lead = (0.0, 0.0, tree.0 + tree.2 + 12.0, h);
         let (x, w) = (self.tab_strip_x(), self.tab_strip_w());
+        if self.sidebar_on_right() {
+            let width = self.window.as_ref().map_or(0.0, |win| win.inner_size().width as f32 / self.effective_scale());
+            let left = (tree.0 - 12.0).min(if w > 0.0 { x } else { width });
+            return vec![(0.0, 0.0, crate::TRAFFIC_LIGHT_WIDTH + 12.0, h), (left, 0.0, width - left, h)];
+        }
+        let lead = (0.0, 0.0, tree.0 + tree.2 + 12.0, h);
         if w <= 0.0 {
             vec![lead]
         } else if x <= 0.0 {
