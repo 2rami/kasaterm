@@ -106,6 +106,12 @@ pub(crate) const ACTIONS: &[Action] = &[
     native("settings.toggle", "설정", Group::App, "cmd+,", "ctrl+shift+,"),
     act("settings.themes", "테마 고르기", Group::App, ""),
     act("settings.shortcuts", "단축키", Group::App, ""),
+    #[cfg(target_os = "macos")]
+    act(MEMO, "새 메모", Group::App, ""),
+    #[cfg(target_os = "macos")]
+    act("memo.front", "메모 모두 앞으로", Group::App, ""),
+    #[cfg(target_os = "macos")]
+    act("memo.close_all", "메모 모두 닫기", Group::App, ""),
     act("memory.open", "메모리 열기", Group::App, "shift+cmd+m"),
     act("update.check", "업데이트 확인", Group::App, ""),
     act("version.copy", "버전 정보 복사", Group::App, ""),
@@ -116,6 +122,9 @@ pub(crate) const ACTIONS: &[Action] = &[
 pub(crate) const QUICK: &str = "quick.toggle";
 /// 뒤에 있으면 앞으로 부르고, 앞에 있으면 숨긴다. 이것도 어디서나 듣는다.
 pub(crate) const SUMMON: &str = "app.toggle";
+/// 다른 앱을 쓰다가도 바로 적게, 이것도 어디서나 듣는다.
+#[cfg(target_os = "macos")]
+pub(crate) const MEMO: &str = "memo.new";
 
 /// `None` 이면 사람이 키를 뗐다.
 static CUSTOM: RwLock<BTreeMap<String, Option<Chord>>> = RwLock::new(BTreeMap::new());
@@ -362,6 +371,12 @@ impl App {
             "settings.themes" => { self.open_settings_window(event_loop, Some(SettingsCat::Appearance), None); }
             "settings.shortcuts" => { self.open_settings_window(event_loop, Some(SettingsCat::Shortcuts), None); }
             "memory.open" => self.open_memory_workspace(event_loop),
+            #[cfg(target_os = "macos")]
+            MEMO => crate::macos_ui::memo_window::create(None),
+            #[cfg(target_os = "macos")]
+            "memo.front" => crate::macos_ui::memo_window::bring_all_to_front(),
+            #[cfg(target_os = "macos")]
+            "memo.close_all" => crate::macos_ui::memo_window::close_all(),
             QUICK => self.toggle_quick_terminal(event_loop),
             SUMMON if self.in_front() => self.hide_main_window(),
             SUMMON => self.show_main_window(),

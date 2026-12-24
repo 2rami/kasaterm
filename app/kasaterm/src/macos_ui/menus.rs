@@ -59,6 +59,20 @@ impl NativeMenu {
         self.entries.is_empty()
     }
 
+    /// AppKit 뷰의 좌표 `at` 에 연다.
+    pub(crate) fn open_in(self, view: objc2::rc::Retained<objc2_app_kit::NSView>, at: (f64, f64)) {
+        if self.is_empty() {
+            return;
+        }
+        let tag = NEXT_TAG.with(|t| {
+            let tag = t.get();
+            t.set(tag + 1);
+            tag
+        });
+        OPEN.with(|o| *o.borrow_mut() = Some(Open { tag, acts: self.acts }));
+        menu::open_in(view, tag, &self.entries, at);
+    }
+
     fn make(&mut self, mut item: Item, act: Option<Act>) -> Entry {
         item.id = self.acts.len().to_string();
         self.acts.push(act);
@@ -86,17 +100,9 @@ impl App {
 
     /// 다른 창(문서 창 등)의 뷰 좌표 `at` 에 연다.
     pub(crate) fn open_native_menu_on(window: &winit::window::Window, native: NativeMenu, at: (f64, f64)) {
-        if native.is_empty() {
-            return;
+        if let Some((_, view)) = super::host::main_view(window) {
+            native.open_in(view, at);
         }
-        let tag = NEXT_TAG.with(|t| {
-            let tag = t.get();
-            t.set(tag + 1);
-            tag
-        });
-        let NativeMenu { entries, acts } = native;
-        OPEN.with(|o| *o.borrow_mut() = Some(Open { tag, acts }));
-        menu::open(window, tag, &entries, at);
     }
 
     pub(super) fn native_menu_event(&mut self, event: bus::Event, event_loop: &ActiveEventLoop) {

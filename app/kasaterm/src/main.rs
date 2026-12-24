@@ -151,6 +151,7 @@ mod media_player;
 mod inline_result;
 mod lsp;
 mod machinescol;
+mod memo;
 #[cfg(target_os = "macos")]
 mod lid_away;
 mod sidebar_navigation;
@@ -4426,6 +4427,8 @@ enum UserEvent {
     LimitResetOffer { provider: AccountProvider, left: u32 },
     /// 디스크 지키기 — 참이면 문턱을 새로 넘어 사람을 부를 일(disk_warning.rs).
     DiskGuard(bool),
+    /// 메모가 바뀌었다(memo.rs) — 화면의 메모 창과 메뉴를 맞춘다.
+    Memo,
     /// 관문 사슬로 도는 Claude 로그인이 곧 끊기거나 끊겼다(`kasa_device::agent_chains`). (제목, 본문)
     AgentChainAlert(String, String),
     /// macOS `.md` 더블클릭(odoc Apple Event) 또는 argv → 새 워크스페이스에

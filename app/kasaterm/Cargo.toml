@@ -135,7 +135,7 @@ kasa-backend = { workspace = true, features = ["test-support"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2.workspace = true
-objc2-foundation = { workspace = true, features = ["NSUserDefaults", "NSString", "NSBundle", "NSError", "NSDictionary", "NSAppleEventManager", "NSAppleEventDescriptor", "NSURL", "NSArray", "NSIndexSet", "NSData", "NSGeometry", "NSValue", "NSNotification", "NSDistributedNotificationCenter", "objc2-core-services"] }
+objc2-foundation = { workspace = true, features = ["NSDate", "NSUserDefaults", "NSString", "NSBundle", "NSError", "NSDictionary", "NSAppleEventManager", "NSAppleEventDescriptor", "NSURL", "NSArray", "NSIndexSet", "NSData", "NSGeometry", "NSValue", "NSNotification", "NSDistributedNotificationCenter", "objc2-core-services"] }
 # Native desktop notifications (UNUserNotificationCenter) so the alert carries
 # kasaterm's own .app icon; block2 builds the authorization completion handler.
 # UNNotificationAttachment 는 알림 오른쪽 썸네일 — pane 마다 그 학생 프사를 붙인다.
@@ -148,7 +148,7 @@ objc2-app-kit = { workspace = true, features = [
     "NSBitmapImageRep", "NSColor", "NSColorSpace", "NSColorSampler", "NSEvent", "NSRunningApplication", "NSSound", "block2",
     # 맥 UI 의 AppKit 부품(macos_ui/) — 메뉴·팝오버·확인·창 크롬·설정 창이 함께 쓴다.
     "NSAccessibility", "NSAccessibilityProtocols", "NSActionCell", "NSAlert", "NSAnimationContext", "NSAppearance",
-    "NSAttributedString", "NSBox", "NSButton", "NSButtonCell", "NSCell", "NSClipView", "NSColorWell", "NSControl",
+    "NSAttributedString", "NSBox", "NSButton", "NSButtonCell", "NSCell", "NSClipView", "NSColorWell", "NSControl", "NSDatePicker", "NSDatePickerCell",
     "NSFont", "NSFontDescriptor", "NSGlassEffectView", "NSImageView", "NSLayoutAnchor", "NSLayoutConstraint",
     "NSMenu", "NSMenuItem", "NSOutlineView", "NSPanel", "NSPopUpButton", "NSPopUpButtonCell", "NSPopover",
     "NSProgressIndicator", "NSScrollView", "NSSearchField", "NSSearchFieldCell", "NSSegmentedControl", "NSSlider",

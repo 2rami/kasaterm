@@ -191,7 +191,16 @@ pub(crate) fn screen_away() -> bool {
     if let Some(path) = std::env::var_os("KASATERM_LID_PROBE").filter(|v| !v.is_empty()) {
         return std::fs::read_to_string(path).is_ok_and(|s| matches!(s.trim(), "closed" | "asleep"));
     }
-    (probe::lid_closed() && !probe::external_display()) || probe::display_asleep()
+    lid_shut() || probe::display_asleep()
+}
+
+pub(crate) fn has_lid() -> bool {
+    probe::lid().is_some()
+}
+
+/// 덮개를 닫았다 — 바깥 화면에 꽂아 닫고 쓰는 중은 아니다.
+pub(crate) fn lid_shut() -> bool {
+    probe::lid_closed() && !probe::external_display()
 }
 
 /// 설정 화면의 한 줄 — 지금 무엇을 하고 있나.
@@ -297,7 +306,7 @@ impl App {
         let working = self.lid_away_working_panes();
         let migrating = self.migrate_running_any() || !self.migrate_queue.is_empty()
             || self.migrate_handoff.is_some();
-        let departed = probe::lid_closed() && !probe::external_display();
+        let departed = lid_shut();
         let safe = STATE.with(|s| {
             let mut st = s.borrow_mut();
             match st.safe {
@@ -472,26 +481,30 @@ mod probe {
         }
     }
 
-    /// 리그는 파일 하나로 덮개를 흉내 낸다(`closed` 면 덮임).
-    pub(super) fn lid_closed() -> bool {
+    /// 덮개가 닫혔나. 덮개 없는 맥은 `None`. 리그는 파일 하나로 덮개를 흉내 낸다(`closed` 면 덮임).
+    pub(super) fn lid() -> Option<bool> {
         if let Some(path) = std::env::var_os("KASATERM_LID_PROBE").filter(|v| !v.is_empty()) {
-            return std::fs::read_to_string(path).is_ok_and(|s| s.trim() == "closed");
+            return Some(std::fs::read_to_string(path).is_ok_and(|s| s.trim() == "closed"));
         }
         unsafe {
             let root = IOServiceGetMatchingService(0, IOServiceMatching(c"IOPMrootDomain".as_ptr()));
             if root == 0 {
-                return false;
+                return None;
             }
             let key = CfString::new(c"AppleClamshellState");
             let value = IORegistryEntryCreateCFProperty(root, key.0, std::ptr::null(), 0);
             IOObjectRelease(root);
             if value.is_null() {
-                return false;
+                return None;
             }
             let closed = CFGetTypeID(value) == CFBooleanGetTypeID() && CFBooleanGetValue(value) != 0;
             CFRelease(value);
-            closed
+            Some(closed)
         }
+    }
+
+    pub(super) fn lid_closed() -> bool {
+        lid() == Some(true)
     }
 
     /// 주 화면이 잠들었나(화면 보호기 뒤 꺼짐·덮개).

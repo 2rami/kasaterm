@@ -40,7 +40,7 @@ struct Held {
 }
 
 /// 어디서나 듣는 동작들. 자리 번호가 등록 번호이자 버스의 `tag` 다.
-pub(crate) const ACTIONS: [&str; 2] = [crate::app_actions::QUICK, crate::app_actions::SUMMON];
+pub(crate) const ACTIONS: [&str; 3] = [crate::app_actions::QUICK, crate::app_actions::SUMMON, crate::app_actions::MEMO];
 
 thread_local! {
     static HELD: RefCell<[Option<Held>; ACTIONS.len()]> = const { RefCell::new([const { None }; ACTIONS.len()]) };

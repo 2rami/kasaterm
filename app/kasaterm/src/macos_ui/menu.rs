@@ -17,10 +17,9 @@ use objc2_app_kit::{
 };
 use objc2::runtime::NSObject;
 use objc2_foundation::{MainThreadMarker, NSAttributedString, NSDictionary, NSPoint, NSString, NSObjectProtocol};
-use winit::window::Window;
 
 use super::bus::{self, UiTarget};
-use super::{host, look};
+use super::look;
 
 /// 단축키 표시. 띄운 메뉴가 열린 동안에만 그 키로 고를 수 있다.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -72,6 +71,8 @@ pub(crate) struct Item {
     pub(crate) label: String,
     /// SF Symbols 이름.
     pub(crate) symbol: Option<&'static str>,
+    /// 심볼 색. 없으면 글자색을 따른다.
+    pub(crate) tint: Option<[u8; 3]>,
     pub(crate) shortcut: Option<Shortcut>,
     pub(crate) checked: bool,
     /// 되돌리기 어려운 동작 — 붉은 글로 보인다.
@@ -83,7 +84,7 @@ pub(crate) struct Item {
 
 impl Item {
     pub(crate) fn new(id: impl Into<String>, label: impl Into<String>) -> Self {
-        Self { id: id.into(), label: label.into(), symbol: None, shortcut: None, checked: false, danger: false, enabled: true, detail: None }
+        Self { id: id.into(), label: label.into(), symbol: None, tint: None, shortcut: None, checked: false, danger: false, enabled: true, detail: None }
     }
     pub(crate) fn checked(mut self, on: bool) -> Self {
         self.checked = on;
@@ -91,6 +92,14 @@ impl Item {
     }
     pub(crate) fn danger(mut self, on: bool) -> Self {
         self.danger = on;
+        self
+    }
+    pub(crate) fn detail(mut self, text: impl Into<String>) -> Self {
+        self.detail = Some(text.into());
+        self
+    }
+    pub(crate) fn dot(mut self, tint: [u8; 3]) -> Self {
+        (self.symbol, self.tint) = (Some("circle.fill"), Some(tint));
         self
     }
     pub(crate) fn enabled(mut self, on: bool) -> Self {
@@ -140,11 +149,11 @@ define_class!(
     }
 );
 
-/// 논리 px(좌상단 기준) `at` 에 메뉴를 연다. 첫 항목의 왼쪽 위가 그 점에 온다.
+/// 뷰 좌표 `at` 에 메뉴를 연다(본창의 winit 뷰면 논리 px, 좌상단 기준). 첫 항목의 왼쪽 위가 그 점에 온다.
 /// 고른 항목은 `bus::Event { owner: Menu, tag, kind: Item(id) }`, 그냥 닫히면 `Closed` 로 돌아온다.
 /// 앞서 열린 메뉴가 아직 열릴 차례면 그것을 버리고 이것을 연다.
-pub(crate) fn open(window: &Window, tag: u64, entries: &[Entry], at: (f64, f64)) {
-    let Some(pending) = build(window, tag, entries, at) else { return };
+pub(crate) fn open_in(view: Retained<NSView>, tag: u64, entries: &[Entry], at: (f64, f64)) {
+    let Some(pending) = build(view, tag, entries, at) else { return };
     PENDING.with(|p| {
         if let Some(old) = p.borrow_mut().replace(pending) {
             old.target.finish_menu();
@@ -239,9 +248,8 @@ fn pick(path: &str) {
     top.cancelTracking();
 }
 
-fn build(window: &Window, tag: u64, entries: &[Entry], at: (f64, f64)) -> Option<Pending> {
+fn build(view: Retained<NSView>, tag: u64, entries: &[Entry], at: (f64, f64)) -> Option<Pending> {
     let mtm = MainThreadMarker::new()?;
-    let (_, view) = host::main_view(window)?;
     let mut ids = Vec::new();
     collect_ids(entries, &mut ids);
     let target = bus::menu_target(tag, ids);
@@ -269,6 +277,10 @@ fn make_menu(mtm: MainThreadMarker, entries: &[Entry], target: &UiTarget, next: 
             Entry::Separator => menu.addItem(&NSMenuItem::separatorItem(mtm)),
             Entry::Item(item) => {
                 let ns = make_item(mtm, &item.label, item.symbol);
+                if let (Some([r, g, b]), Some(image)) = (item.tint, ns.image()) {
+                    let color = NSColor::colorWithSRGBRed_green_blue_alpha(f64::from(r) / 255.0, f64::from(g) / 255.0, f64::from(b) / 255.0, 1.0);
+                    ns.setImage(Some(&look::tinted_symbol(&image, &color)));
+                }
                 bus::wire_item(&ns, target, *next);
                 *next += 1;
                 ns.setEnabled(item.enabled);

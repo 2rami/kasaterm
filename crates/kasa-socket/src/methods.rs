@@ -215,6 +215,13 @@ pub fn dispatch(backend: &dyn Backend, req: Request) -> Response {
         "collab.reach" => match backend.collab_reach() {
             Ok(value) => Response::success(id, value), Err(error) => backend_err(id, error),
         },
+        // HTTP 창구에는 열지 않는다 — 다른 기기의 메모는 앱끼리 `/term/memos` 로 합친다.
+        method if method.starts_with("memo.") => {
+            match crate::memo::call(method, &req.params, req.params["author"].as_str().unwrap_or("")) {
+                Ok(value) => Response::success(id, value),
+                Err(error) => backend_err(id, error),
+            }
+        }
         "pane.events" => match backend.pane_events(&req.params) {
             Ok(value) => Response::success(id, value),
             Err(e) => backend_err(id, e),
@@ -429,6 +436,7 @@ fn system_capabilities(id: Value) -> Response {
                 "surface.scroll",
                 "surface.peek",
                 "pane.events",
+                "memo.list", "memo.add", "memo.edit", "memo.done", "memo.remove",
                 "surface.open_preview",
                 "surface.open_url",
                 "web.drive",

@@ -410,6 +410,8 @@ pub(super) fn routes(backend: &Arc<dyn Backend>) -> axum::Router {
         .route("/term/tree", get(term_tree_get))
         .route("/term/file", get(term_file_get))
         .route("/term/path", get(term_path_get))
+        // 메모 — 기기끼리 서로 받아 합친다(docs/memo.md). 지운 표식까지 준다.
+        .route("/term/memos", get(|| async { Json(kasa_socket::memo::all()) }))
         // 학생 쪽지 — 앱이 알림을 낼 때 남기고 폰 종 목록이 읽는다(notes.rs 머리말).
         .route("/term/notes", get(term_notes_get))
 .route("/term/push-token", post(term_push_token_post))

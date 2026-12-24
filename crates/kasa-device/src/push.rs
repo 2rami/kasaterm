@@ -570,11 +570,12 @@ pub async fn send_to(env: &str, token: &str, payload: &Value, collapse: &str) ->
 
 /// GUI 스레드에서 기다리지 않고 보낸다 — 앱의 판정(맥 알림과 같은 사건)이 이 기계 칸의 알림을 폰에도 낼 때.
 pub fn send_detached(alert: Alert) {
-    let _ = std::thread::Builder::new().name("kasa-push".into()).spawn(move || {
-        if let Ok(rt) = tokio::runtime::Builder::new_current_thread().enable_all().build() {
-            rt.block_on(send(&alert));
-        }
-    });
+    let _ = std::thread::Builder::new().name("kasa-push".into()).spawn(move || send_blocking(&alert));
+}
+
+/// 다 보낼 때까지 기다린다 — 런타임 밖의 일꾼 스레드에서만 부른다. 받은 폰 수.
+pub fn send_blocking(alert: &Alert) -> usize {
+    tokio::runtime::Builder::new_current_thread().enable_all().build().map_or(0, |rt| rt.block_on(send(alert)))
 }
 
 /// 학생이 사람에게 보여 주려 연 페이지를 이 기기에 맡긴 폰으로 — 누르면 그 주소가 열린다. 런타임 밖(GUI 스레드의
@@ -593,9 +594,7 @@ pub fn page_shown_blocking(character: &str, pane: &str, url: &str) {
         avatar_slug: kasa_characters::character::slug_for_any(character),
         url: Some(url.to_string()),
     };
-    if let Ok(rt) = tokio::runtime::Builder::new_current_thread().enable_all().build() {
-        rt.block_on(send(&alert));
-    }
+    send_blocking(&alert);
 }
 
 /// 다른 기계 칸 하나 — 끝남·막힘은 [`call::Finish`], 대기는 사람이 골라야 하는 대기로 들어선 순간.

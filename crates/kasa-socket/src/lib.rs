@@ -57,6 +57,7 @@ pub mod private_store;
 #[cfg(target_os = "macos")]
 pub mod lid_away;
 pub mod disk_guard;
+pub mod memo;
 pub mod session_end;
 #[cfg(feature = "app-update")]
 pub mod app_restart;

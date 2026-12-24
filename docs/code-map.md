@@ -65,6 +65,7 @@
 - `account_brand.rs` — 실제 이메일 도메인으로 계정의 Gmail·NAVER·Sionic 표지를 고르는 공통 판정과 네이티브 그리기. 설정·계정 팝오버·상태줄이 같은 폭과 자산을 쓴다.
 - `render/status_bar/accounts.rs` — 제공된 사용량 창만 폭에 맞춰 표시하는 계정 칩. `statusbar/devices.rs`는 기기 연결·버전·업데이트 판과 기기마다 지금 Claude 계정·막힌 사유 줄(`device_accounts.rs`가 그 기기 `/settings/values` 계정 칸을 팝오버가 열린 동안만 읽는다), `statusbar/usage.rs`는 실행별 사용량 상세, `statusbar/notes.rs`는 폰 종과 같은 학생 쪽지 판(이 기기와 붙은 기기의 안 읽은 것 · 읽음·지움은 쪽지가 사는 기기에)을 그린다.
 - `disk_warning.rs` — 디스크 지키기의 앱 쪽: 지키미 이벤트를 받아 값을 들고(`State`), 문턱을 새로 넘으면 맥 알림·폰 푸시, 다른 기기 값은 기기 명부 캐시(`kasa_device::machines::cached_disk`)에서 읽어 새로 넘으면 이 맥 알림, 사이드바 트레이 위 경고 카드(`paint_card`, 배치는 `chrome::sidebar_tray_layout`), 설정 「디스크 지키기」 값. 재기·정리는 `kasa_socket::disk_guard` 뒤 스레드 몫이고 그리기 경로에서 부르지 않는다([disk-guard.md](disk-guard.md)).
+- `memo.rs`·`macos_ui/memo_window.rs` — 화면에 붙는 메모([memo.md](memo.md)): 앞은 시각·덮개 알림과 다른 기기 메모 합치기(뒤 스레드 `memo`), 뒤는 메모마다 하나씩 뜨는 맥 판. 저장·시각 풀기·CLI 는 `kasa-socket` 의 `memo.rs`·`memo/when.rs`·`cli/memo.rs` 다.
 - `process_usage.rs` — PID·시작 시각과 PTY 세대로 실행 신원을 고정하고 개별 종료한다. 숨긴 다중 셸의 복원 기록을 나누고, 문서가 함께 숨겨졌으면 먼저 열어 개별 종료하게 한다. `screen_pump`의 EOF도 같은 PTY 세대일 때만 칸을 걷는다.
 - `session/accounts/sync.rs` — 다른 기기의 Claude 계정 선택: 검증 신원 일치·중복 별명 판정, 최신 선택 직렬 전파와 기기별 적용 확인. 계약은 `docs/agent-account-selection.md`.
 - `pane_facts.rs` — 폰의 「지금 보는 칸」 시트에 답할 칸 하나의 사실(`/term/pane-info` 의 `set_provider`)

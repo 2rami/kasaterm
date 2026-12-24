@@ -59,6 +59,9 @@ if [ -z "$has_persona" ]; then
   fi
   [ -n "$persona" ] && printf '%s\n' "$persona"
 fi
+# 사용자가 화면에 붙여 둔 메모 — 새 세션이 한 번 알고 시작한다(docs/memo.md). 없으면 아무 말도 안 나온다. 프롬프트마다
+# 넣지 않는다 — 매번 실으면 문맥만 부푼다. 세션 도중에는 캐릭터가 `kasaterm-cli memo` 로 본다.
+kasaterm-cli memo brief 2>/dev/null || true
 # 턴 경계 — SessionStart 의 `source` 가 compact 면 압축이 끝난 것이고, 그 밖(startup·
 # resume·clear·fork)은 새 세션이라 이 pane 이 쥐고 있던 턴·압축·대기 표식을 전부 비운다.
 # 아래 dedup 조기 종료 **앞**에 둔다 — 같은 기록으로 다시 뜬 세션도 경계는 새로 온 것이다.

@@ -118,6 +118,7 @@ kasa.bind("cmd+k", function(ctx) kasa.toast("지금 칸 " .. ctx.pane) end, { de
 | `pane.float` · `float.minimize_all` · `float.restore_all` | | 떠 있는 창으로 떼기(⌥⌘↩), 모두 접기(⌥⇧⌘↩), 모두 펴기 |
 | `view.sidebar` · `view.activity` · `view.info` · `view.files` | | 사이드바(⌘/)·활동 보기(⌘.)·정보 칼럼·파일 트리 여닫기 |
 | `window.fullscreen` · `memory.open` · `quick.toggle` · `app.toggle` | | 전체 화면(⌃⌘F), 메모리(⇧⌘M), 빠른 터미널, 앱 보이기·숨기기(뒤의 둘은 키를 정하면 어디서나 듣는다) |
+| `memo.new` · `memo.front` · `memo.close_all` | | 새 메모(키를 정하면 어디서나 듣는다), 메모 모두 앞으로, 모두 닫기(맥) |
 
 ## 설정 — `kasa.set(키, 값)`
 

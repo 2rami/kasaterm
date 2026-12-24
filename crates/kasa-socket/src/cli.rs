@@ -35,6 +35,7 @@ mod app_control;
 mod session_move;
 mod summon_place;
 mod disk;
+mod memo;
 mod cp;
 mod lua;
 mod pane_wait;
@@ -618,6 +619,31 @@ fn run() -> Result<Option<Response>> {
     // `disk [status|prune]` — 디스크 지키기(docs/disk-guard.md). 앱 없이 돈다: build-app.sh 가 구운 뒤 부른다.
     if cmd == "disk" {
         println!("{}", disk::run(&args)?);
+        return Ok(None);
+    }
+    // `memo` — 화면에 붙여 두는 메모(docs/memo.md). `brief` 는 세션 시작 훅이 부른다 — 앱이 없거나 메모가 없으면 조용하다.
+    if cmd == "memo" {
+        let brief = args.first().is_some_and(|arg| arg == "brief");
+        let (method, mut params) = if brief { ("memo.list", json!({})) } else { memo::params(&args)? };
+        if let Some(author) = std::env::var("KASATERM_CHARACTER").ok().filter(|name| !name.is_empty())
+            .or_else(|| std::env::var_os("CLAUDECODE").map(|_| "Claude".into()))
+        {
+            params["author"] = author.into();
+        }
+        let request = Request { id: json!("cli-memo"), method: method.into(), params };
+        let response = roundtrip(&resolve_socket_path()?, &request);
+        if brief {
+            if let Some(text) = response.ok().filter(|r| r.ok).and_then(|r| r.result).and_then(|r| memo::brief(&r)) {
+                println!("{text}");
+            }
+            return Ok(None);
+        }
+        let response = response?;
+        if !response.ok {
+            return Err(anyhow!("{}", response.error.map(|e| e.message).unwrap_or_default()));
+        }
+        let result = response.result.unwrap_or_default();
+        println!("{}", if args.iter().any(|arg| arg == "--json") { result.to_string() } else { memo::print(&result) });
         return Ok(None);
     }
     if cmd == "do" || cmd == "config" {
@@ -2100,6 +2126,13 @@ const HELP_GROUPS: &[(&str, &[&str])] = &[
         "rename-window --room <칸> <이름>          그 칸이 든 방 이름",
         "  다른 기기 칸: focus·close·move·rename-window 의 %N 자리에 %N@기계 · 이름@기계 · --address JSON",
         "attach <%N@기계|주소> [--on 기계] [--into 칸] [--focus]   다른 기기 칸을 거울 탭으로(--on 그 기계 화면에)",
+    ]),
+    ("메모 — 사용자가 화면에 붙여 둔 쪽지", &[
+        "memo [list [--done]] [--json]             붙어 있는 메모(--done 은 끝낸 것)",
+        "memo add <글> [--at 시각 | --leave] [--color yellow|green|pink|purple|blue|gray]   메모를 붙인다. 시각이 되면 맥·폰에 알린다",
+        "                                          시각: 18:30 · '오후 6시' · '내일 9:00' · '12-31 09:00' · +30분. --leave 는 저녁 6시 뒤 이 맥북 덮개를 닫을 때",
+        "memo edit <번호> [새 글] [--at 시각|off | --leave] [--color 색]   고치기",
+        "memo done <번호> [--undo] · memo rm <번호>   끝내기(30일 동안 되돌릴 수 있다) · 지우기",
     ]),
     ("클립보드·결과물", &[
         "copy <글> | copy --surface %N [줄수] | copy --secret(표준입력)   클립보드에 넣기",

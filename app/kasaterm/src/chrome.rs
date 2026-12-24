@@ -3855,7 +3855,7 @@ fn notify_dedup_passes(key: &str) -> bool {
 fn desktop_notice_allowed(bundled: bool, authorized: bool) -> bool { bundled && authorized }
 
 /// 격리 실행의 알림 탐침(`KASATERM_NOTIFICATION_PROBE=1`) — 격리 폴더의 `notifications.jsonl` 에 한 줄.
-fn notification_probe(line: &serde_json::Value) {
+pub(crate) fn notification_probe(line: &serde_json::Value) {
     if std::env::var("KASATERM_NOTIFICATION_PROBE").as_deref() != Ok("1") {
         return;
     }

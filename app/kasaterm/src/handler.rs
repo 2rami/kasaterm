@@ -907,6 +907,14 @@ impl ApplicationHandler<UserEvent> for App {
             }
             UserEvent::NotifyFocus { pane, sid, note } => {
                 use crate::native_settings::device_account::work;
+                if pane == crate::memo::ROUTE {
+                    let id = sid.as_deref().and_then(|id| id.parse().ok()).unwrap_or(0);
+                    #[cfg(target_os = "macos")]
+                    crate::macos_ui::memo_window::reveal(id);
+                    #[cfg(not(target_os = "macos"))]
+                    let _: u64 = id;
+                    return;
+                }
                 if pane == work::ACTION {
                     let id = sid.clone().unwrap_or_default();
                     self.pr_request_clicked(&id);
@@ -2139,6 +2147,11 @@ impl ApplicationHandler<UserEvent> for App {
                 self.render_frame();
                 return;
             }
+            UserEvent::Memo => {
+                #[cfg(target_os = "macos")]
+                self.sync_memos();
+                return;
+            }
             UserEvent::DiskGuard(alert) => {
                 self.on_disk_guard(*alert);
                 self.render_frame();
@@ -2235,6 +2248,8 @@ impl ApplicationHandler<UserEvent> for App {
     fn exiting(&mut self, _event_loop: &ActiveEventLoop) {
         #[cfg(target_os = "macos")]
         crate::lid_away::shutdown();
+        #[cfg(target_os = "macos")]
+        crate::macos_ui::memo_window::flush_all();
         // 다른 기기가 소리를 받아 가는 중이면 끈 스피커를 되켠다 — 허브는 정적이라 끝날 때 안 놓인다.
         #[cfg(any(target_os = "macos", windows))]
         crate::screen_stream::restore_speakers();
@@ -2567,6 +2582,9 @@ impl ApplicationHandler<UserEvent> for App {
         // 디스크 지키기 — 뒤 스레드가 남은 공간을 재고 빌드 산출물을 치운다(docs/disk-guard.md). 리그도 남은 공간은
         // 재지만(경고 카드를 그려 본다) 정리는 `KASATERM_DISK_ROOTS` 없이는 하지 않는다.
         if !self.lite {
+            crate::memo::start(self.proxy.clone());
+            #[cfg(target_os = "macos")]
+            self.sync_memos();
             let disk_proxy = self.proxy.clone();
             kasa_socket::disk_guard::spawn(move |event| {
                 let _ = disk_proxy.send_event(UserEvent::DiskGuard(event == kasa_socket::disk_guard::Event::Alert));
@@ -6882,7 +6900,12 @@ impl ApplicationHandler<UserEvent> for App {
         }
         while let Ok(ev) = muda::MenuEvent::receiver().try_recv() {
             #[cfg(target_os = "macos")]
-            if let Some(id) = crate::macos_ui::menu_bar::action_of(&ev.id).filter(|id| id.starts_with("settings.")) {
+            if let Some(id) = crate::macos_ui::menu_bar::memo_of(&ev.id) {
+                crate::macos_ui::memo_window::reveal(id);
+                continue;
+            }
+            #[cfg(target_os = "macos")]
+            if let Some(id) = crate::macos_ui::menu_bar::action_of(&ev.id).filter(|id| id.starts_with("settings.") || id.starts_with("memo.")) {
                 self.run_app_action(event_loop, id);
                 continue;
             }
@@ -6955,6 +6978,8 @@ impl ApplicationHandler<UserEvent> for App {
         }
         #[cfg(target_os = "macos")]
         self.sync_menu_bar();
+        #[cfg(target_os = "macos")]
+        crate::macos_ui::memo_window::follow_look();
         // Headless verification: arm a GPU frame-readback capture once its
         // deadline passes (before autoquit, so the capture lands first).
         // capture_next 는 프레임당 하나만 받으므로 due 인 것 중 첫 건만 —

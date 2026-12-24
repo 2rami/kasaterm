@@ -16,6 +16,7 @@ use objc2_foundation::MainThreadMarker;
 use crate::{App, app_actions};
 
 const PREFIX: &str = "act:";
+const MEMO: &str = "memo:";
 
 enum Line {
     Act(&'static str),
@@ -66,6 +67,7 @@ const GO: &[Line] = &[
     Act("room.next"), Act("room.previous"), Act("room.rename"), Sep,
     Act("tab.next"), Act("tab.previous"),
 ];
+const MEMOS: &[Line] = &[Act(app_actions::MEMO), Act("memo.front"), Act("memo.close_all")];
 const HELP: &[Line] = &[Act("settings.shortcuts"), Act("version.copy"), Act("config.reload")];
 
 enum Entry {
@@ -74,7 +76,7 @@ enum Entry {
 }
 
 /// 메뉴가 먼저 받아도 되는 동작 — 어느 창이 앞이든 뜻이 같다. 나머지는 창마다 뜻이 달라 키를 보여 주기만 한다.
-const TAKEN: [&str; 5] = ["update.check", "settings.toggle", "memory.open", app_actions::QUICK, app_actions::SUMMON];
+const TAKEN: [&str; 6] = ["update.check", "settings.toggle", "memory.open", app_actions::QUICK, app_actions::SUMMON, app_actions::MEMO];
 
 /// 표에서 온 항목들과, 지금 메뉴에 실어 둔 키·체크.
 pub(crate) struct MenuBar {
@@ -83,6 +85,8 @@ pub(crate) struct MenuBar {
     _menu: Menu,
     pub(crate) copy: MenuItem,
     pub(crate) paste: MenuItem,
+    /// 「메모」 메뉴 — [`MEMOS`] 아래는 적어 둔 메모를 따라 다시 짓는다.
+    memos: Option<Submenu>,
 }
 
 thread_local! {
@@ -207,13 +211,15 @@ impl MenuBar {
             fill(&edit, EDIT, &mut entries);
         }
         let mut tops: Vec<Submenu> = vec![app];
+        let mut memos = None;
         if !lite {
             let mut add = |title: &str, lines: &[Line]| {
                 let sub = Submenu::new(title, true);
                 fill(&sub, lines, &mut entries);
                 sub
             };
-            let (file, view, pane, go, help) = (add("파일", FILE), add("보기", VIEW), add("칸", PANE), add("이동", GO), add("도움말", HELP));
+            let (file, view, pane, go, memo, help) =
+                (add("파일", FILE), add("보기", VIEW), add("칸", PANE), add("이동", GO), add("메모", MEMOS), add("도움말", HELP));
             let window = Submenu::new("창", true);
             fill(&window, &[Check(app_actions::QUICK), Act(app_actions::SUMMON), Act("memory.open"), Sep], &mut entries);
             let _ = window.append_items(&[
@@ -224,7 +230,8 @@ impl MenuBar {
             ]);
             window.set_as_windows_menu_for_nsapp();
             help.set_as_help_menu_for_nsapp();
-            tops.extend([file, edit, view, pane, go, window, help]);
+            memos = Some(memo.clone());
+            tops.extend([file, edit, view, pane, go, memo, window, help]);
         } else {
             tops.push(edit);
         }
@@ -237,7 +244,7 @@ impl MenuBar {
             // SAFETY: `MainMenu` 는 ivar 없는 NSMenu 서브클래스라 크기와 배치가 같고, 막대는 방금 만든 순정 NSMenu 다.
             unsafe { objc2::ffi::object_setClass(bar.cast::<AnyObject>().cast_mut(), MainMenu::class()) };
         }
-        Some(Self { shown: vec![(None, false); entries.len()], entries, _menu: menu, copy, paste })
+        Some(Self { shown: vec![(None, false); entries.len()], entries, _menu: menu, copy, paste, memos })
     }
 }
 
@@ -246,11 +253,58 @@ pub(crate) fn action_of(id: &muda::MenuId) -> Option<&str> {
     id.as_ref().strip_prefix(PREFIX)
 }
 
+/// 메뉴에서 고른 메모.
+pub(crate) fn memo_of(id: &muda::MenuId) -> Option<u64> {
+    id.as_ref().strip_prefix(MEMO)?.parse().ok()
+}
+
+/// 메뉴 한 줄에 드는 메모의 첫 줄.
+fn memo_line(memo: &kasa_socket::memo::Memo, now: u64) -> String {
+    let title: String = memo.title().chars().take(28).collect();
+    let more = if title.len() < memo.title().len() { "…" } else { "" };
+    memo.alarm_label(now).filter(|_| memo.live()).map_or(format!("{title}{more}"), |alarm| format!("{title}{more}  ·  {alarm}"))
+}
+
+impl MenuBar {
+    pub(crate) fn sync_memos(&self) {
+        use kasa_socket::memo;
+        const SHOWN: usize = 20;
+        let Some(menu) = &self.memos else { return };
+        while menu.items().len() > MEMOS.len() {
+            menu.remove_at(MEMOS.len());
+        }
+        let now = memo::now_secs();
+        let live = memo::list();
+        if !live.is_empty() {
+            let _ = menu.append(&PredefinedMenuItem::separator());
+        }
+        for memo in live.iter().take(SHOWN) {
+            let _ = menu.append(&CheckMenuItem::with_id(format!("{MEMO}{}", memo.id), memo_line(memo, now), true, memo.open, None));
+        }
+        let finished = memo::finished();
+        if finished.is_empty() { return; }
+        let sub = Submenu::new("끝낸 메모 되돌리기", true);
+        for memo in finished.iter().take(SHOWN) {
+            let _ = sub.append(&MenuItem::with_id(format!("{MEMO}{}", memo.id), memo_line(memo, now), true, None));
+        }
+        let _ = menu.append_items(&[&PredefinedMenuItem::separator(), &sub]);
+    }
+}
+
 pub(crate) fn is_quit(id: &muda::MenuId) -> bool {
     id.as_ref() == "app-quit"
 }
 
 impl App {
+    /// 메모가 바뀌었다 — 화면의 메모 창과 「메모」 메뉴를 맞춘다.
+    pub(crate) fn sync_memos(&mut self) {
+        if self.lite || self.viewer_only { return; }
+        super::memo_window::sync();
+        if let Some(bar) = &self.menu_bar {
+            bar.sync_memos();
+        }
+    }
+
     /// 바뀐 키와 체크만 메뉴에 옮긴다.
     pub(crate) fn sync_menu_bar(&mut self) {
         let Some(mut bar) = self.menu_bar.take() else { return };
@@ -298,7 +352,7 @@ mod tests {
     #[test]
     fn every_menu_line_names_an_action_and_its_key_parses() {
         let mut ids = Vec::new();
-        for lines in [FILE, EDIT, VIEW, PANE, GO, HELP] {
+        for lines in [FILE, EDIT, VIEW, PANE, GO, MEMOS, HELP] {
             walk(lines, &mut ids);
         }
         for (i, id) in ids.iter().enumerate() {

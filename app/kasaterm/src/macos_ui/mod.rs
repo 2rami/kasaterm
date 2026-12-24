@@ -23,6 +23,7 @@ pub(crate) mod hover;
 pub(crate) mod look;
 pub(crate) mod app_menus;
 pub(crate) mod material;
+pub(crate) mod memo_window;
 pub(crate) mod menu;
 pub(crate) mod menu_bar;
 pub(crate) mod menus;
