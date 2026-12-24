@@ -781,12 +781,12 @@ fn update_waiting() -> Option<Option<crate::update_card::Badge>> {
 
 /// 사이드바 맨 아래 줄 한 칸. 순서가 곧 왼쪽부터의 자리다 — 기기만 기기 추가 쪽에 붙고 나머지는 톱니 쪽이다.
 /// 포트·예약·최근 복사·브라우저 기기·모바일은 뺐다(2026-12-21 「너무 많아」) — 포트·예약은 정보 칼럼, 나머지는 설정에 있다.
+/// 경고 칸은 종에 합쳤다(2026-12-24) — 둘 다 「볼 것이 있다」는 말이라 자리 하나면 된다.
 /// 따로 있던 업데이트 칸도 기기 칸에 합쳤다 — 둘 다 같은 「기기 · 업데이트」 판을 열었다(2026-12-21 「둘이 같은 기능 아니야?」).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum TrayCell {
     Usage,
-    Alerts,
-    Notes,
+    Bell,
     Activity,
     Devices,
 }
@@ -796,14 +796,13 @@ impl TrayCell {
         self == Self::Devices
     }
 
-    /// 자리가 모자라면 낮은 것부터 뺀다. 한도와 경고는 늘 보이는 것이 이 줄의 까닭이다.
+    /// 자리가 모자라면 낮은 것부터 뺀다. 한도와 종은 늘 보이는 것이 이 줄의 까닭이다.
     fn priority(self) -> u8 {
         match self {
             Self::Usage => 10,
-            Self::Alerts => 9,
+            Self::Bell => 9,
             Self::Devices => 8,
             Self::Activity => 7,
-            Self::Notes => 6,
         }
     }
 }
@@ -853,7 +852,7 @@ pub(super) fn paint_tray(
     for rect in [
         &mut bar.tunnel_rect, &mut bar.link_rect, &mut bar.chrome_rect, &mut bar.res_rect, &mut bar.port_rect,
         &mut bar.schedule_rect, &mut bar.clip_rect, &mut bar.notes_rect, &mut bar.sleep_rect, &mut bar.usage_rect,
-        &mut bar.activity_rect, &mut bar.alerts_rect, account_rect, version_rect,
+        &mut bar.activity_rect, account_rect, version_rect,
     ] {
         *rect = None;
     }
@@ -867,11 +866,12 @@ pub(super) fn paint_tray(
     let badges = accounts::badges(f);
     let rings = accounts::rings(&badges);
     let notes = crate::statusbar::notes::count();
+    let alarm = alert.and_then(crate::statusbar::AlertSummary::tone);
     let update = update_waiting();
     let want: Vec<TrayCell> = [
         (TrayCell::Usage, rings.is_some()),
-        (TrayCell::Alerts, alert.is_some()),
-        (TrayCell::Notes, prefs.visible("notes")),
+        // 쪽지를 숨겼어도 손볼 경고가 있으면 선다.
+        (TrayCell::Bell, prefs.visible("notes") || alarm.is_some()),
         (TrayCell::Activity, true),
         (TrayCell::Devices, prefs.visible("devices")),
     ]
@@ -888,8 +888,7 @@ pub(super) fn paint_tray(
         let hover = cursor.0 >= r.0 && cursor.0 < r.0 + r.2 && cursor.1 >= r.1 && cursor.1 < r.1 + r.3;
         let open = match cell {
             TrayCell::Usage => false,
-            TrayCell::Alerts => popover_is(state::StatusbarPopover::Alerts),
-            TrayCell::Notes => popover_is(state::StatusbarPopover::Notes),
+            TrayCell::Bell => popover_is(state::StatusbarPopover::Notes),
             TrayCell::Activity => bar.activity_on,
             TrayCell::Devices => popover_is(state::StatusbarPopover::Link),
         };
@@ -920,20 +919,17 @@ pub(super) fn paint_tray(
                 bar.usage_rect = Some(r);
                 format!("사용량 — {}", rings.tip)
             }
-            TrayCell::Alerts => {
-                let Some(alert) = alert else { continue };
-                g.queue_icon("triangle-alert", ix, iy, isz, ink);
-                dot(g, alert.tone());
-                bar.alerts_rect = Some(r);
-                format!("경고 — {}", alert.tip())
-            }
-            TrayCell::Notes => {
+            TrayCell::Bell => {
                 g.queue_icon("bell", ix, iy, isz, ink);
-                if notes > 0 {
-                    dot(g, theme::attention());
+                if let Some(color) = alarm.or((notes > 0).then(theme::attention)) {
+                    dot(g, color);
                 }
                 bar.notes_rect = Some(r);
-                if notes > 0 { format!("학생 쪽지 — 새 쪽지 {notes}개") } else { "학생 쪽지 — 새 쪽지 없음".into() }
+                let news = if notes > 0 { format!("새 쪽지 {notes}개") } else { "새 쪽지 없음".into() };
+                match alert {
+                    Some(alert) => format!("알림 — {} · {news}", alert.tip()),
+                    None => format!("알림 — {news}"),
+                }
             }
             TrayCell::Activity => {
                 g.queue_icon("eye", ix, iy, isz, ink);
@@ -976,14 +972,14 @@ mod tray_tests {
     use super::*;
 
     #[test]
-    fn tray_keeps_limits_and_alerts_first_and_pins_device_cells_right() {
-        let all = [TrayCell::Usage, TrayCell::Alerts, TrayCell::Notes, TrayCell::Activity, TrayCell::Devices];
+    fn tray_keeps_limits_and_the_bell_first_and_pins_device_cells_right() {
+        let all = [TrayCell::Usage, TrayCell::Bell, TrayCell::Activity, TrayCell::Devices];
         let placed = tray_cells(&all, (38.0, 202.0), 24.0);
         let kinds: Vec<_> = placed.iter().map(|(cell, ..)| *cell).collect();
-        assert_eq!(kinds.len(), all.len(), "기본 폭에는 다섯이 다 든다");
+        assert_eq!(kinds.len(), all.len(), "기본 폭에는 넷이 다 든다");
         let narrow: Vec<_> = tray_cells(&all, (38.0, 140.0), 24.0).into_iter().map(|(cell, ..)| cell).collect();
-        assert!(narrow.contains(&TrayCell::Usage) && narrow.contains(&TrayCell::Alerts));
-        assert!(!narrow.contains(&TrayCell::Notes), "좁으면 우선순위 낮은 것부터 뺀다");
+        assert!(narrow.contains(&TrayCell::Usage) && narrow.contains(&TrayCell::Bell));
+        assert!(!narrow.contains(&TrayCell::Activity), "좁으면 우선순위 낮은 것부터 뺀다");
         for (_, x, w) in &placed {
             assert!(*x >= 38.0 - 0.01 && x + w <= 202.0 + 0.01);
         }

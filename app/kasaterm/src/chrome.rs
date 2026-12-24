@@ -2397,7 +2397,6 @@ impl App {
         }
         let bar = &self.statusbar;
         let hit = [
-            (bar.alerts_rect, crate::state::StatusbarPopover::Alerts),
             (bar.notes_rect, crate::state::StatusbarPopover::Notes),
             (bar.port_rect, crate::state::StatusbarPopover::Ports),
             (bar.schedule_rect, crate::state::StatusbarPopover::Schedules),
@@ -4463,7 +4462,7 @@ mod sidebar_tray_tests {
         assert!(sidebar_tray_layout(title_h() + 20.0, SIDEBAR_W, crate::disk_warning::CARD_H, false).disk.is_none());
     }
 
-    /// 아이콘 줄: 톱니는 왼쪽 끝, 기기 추가는 오른쪽 끝, 디스크 경고는 카드 대신 경고 묶음 아이콘이 맡는다.
+    /// 아이콘 줄: 톱니는 왼쪽 끝, 기기 추가는 오른쪽 끝, 디스크 경고는 카드 대신 종이 맡는다.
     #[test]
     fn icon_tray_puts_gear_left_and_device_button_right() {
         for width in [0.0, 32.0, 64.0, SIDEBAR_W_AUTO_MIN, 160.0, SIDEBAR_W, 380.0] {

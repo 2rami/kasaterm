@@ -4783,7 +4783,6 @@ impl ApplicationHandler<UserEvent> for App {
                         self.statusbar.clip_rect,
                         self.statusbar.notes_rect,
                         self.statusbar.sleep_rect,
-                        self.statusbar.alerts_rect,
                         self.statusbar.link_rect,
                         self.statusbar.schedule_rect,
                     ]

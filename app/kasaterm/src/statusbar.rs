@@ -82,14 +82,12 @@ pub(crate) fn paint_popover(
         state::StatusbarPopover::Notes => notes::paint(g, sb, cursor, anchor, (win_w, win_h)),
         #[cfg(target_os = "macos")]
         state::StatusbarPopover::Sleep => sleep::paint(g, sb, cursor, anchor, win_w),
-        // 경고 묶음은 맥 사이드바 아래 줄에만 있다.
         #[cfg(not(target_os = "macos"))]
         state::StatusbarPopover::Sleep => {}
-        state::StatusbarPopover::Alerts => {}
     }
 }
 
-/// 사이드바 맨 아래 줄의 경고 묶음이 지금 말할 것 — 메모리·디스크·잠자기. 하나도 없으면 `None` 이라 아이콘도 안 선다.
+/// 종 판이 쪽지 위에 세울 경고 — 메모리·디스크·잠자기. 하나도 없으면 `None`.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct AlertSummary {
     pub(crate) lines: Vec<AlertLine>,
@@ -100,7 +98,25 @@ pub(crate) struct AlertLine {
     pub(crate) kind: AlertKind,
     pub(crate) title: String,
     pub(crate) detail: String,
-    pub(crate) danger: bool,
+    pub(crate) level: AlertLevel,
+}
+
+/// `Quiet` 은 알아 둘 상태일 뿐이라 판에만 적고 점은 켜지 않는다 — 켜 두면 새 쪽지의 점과 가를 수 없다.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum AlertLevel {
+    Quiet,
+    Caution,
+    Danger,
+}
+
+impl AlertLevel {
+    pub(crate) fn tone(self) -> Option<[u8; 4]> {
+        match self {
+            Self::Quiet => None,
+            Self::Caution => Some(theme::attention()),
+            Self::Danger => Some(theme::danger()),
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -111,9 +127,9 @@ pub(crate) enum AlertKind {
 }
 
 impl AlertSummary {
-    /// 점·아이콘 색 — 위험이 하나라도 있으면 위험색, 아니면 주의색.
-    pub(crate) fn tone(&self) -> [u8; 4] {
-        if self.lines.iter().any(|line| line.danger) { theme::danger() } else { theme::attention() }
+    /// 점 색 — 가장 급한 줄의 색. 알아 둘 상태뿐이면 점이 없다.
+    pub(crate) fn tone(&self) -> Option<[u8; 4]> {
+        self.lines.iter().map(|line| line.level).max().and_then(AlertLevel::tone)
     }
 
     pub(crate) fn tip(&self) -> String {
@@ -131,18 +147,19 @@ pub(crate) fn alert_summary(sb: &state::StatusbarState, disk: Option<&crate::dis
             kind: AlertKind::Memory,
             title: advice.headline().to_string(),
             detail: format!("{} · {:.1}G / {:.0}G", m.extra_reason().unwrap_or_else(|| m.detail()), gb(m.wired), gb(m.total)),
-            danger: advice.is_danger(),
+            level: if advice.is_danger() { AlertLevel::Danger } else { AlertLevel::Caution },
         });
     } else if let Some(a) = sb.usage_outside.iter().filter(|a| a.is_hog()).max_by(|a, b| a.cpu.total_cmp(&b.cpu)) {
         lines.push(AlertLine {
             kind: AlertKind::Memory,
             title: format!("{} CPU {:.0}%", crate::input::short_app_name(&a.name), a.cpu),
             detail: "계속 코어를 쓰고 있어요".into(),
-            danger: true,
+            level: AlertLevel::Danger,
         });
     }
     if let Some(card) = disk {
-        lines.push(AlertLine { kind: AlertKind::Disk, title: card.title.clone(), detail: card.detail.clone(), danger: card.critical });
+        let level = if card.critical { AlertLevel::Danger } else { AlertLevel::Caution };
+        lines.push(AlertLine { kind: AlertKind::Disk, title: card.title.clone(), detail: card.detail.clone(), level });
     }
     #[cfg(target_os = "macos")]
     {
@@ -153,7 +170,7 @@ pub(crate) fn alert_summary(sb: &state::StatusbarState, disk: Option<&crate::dis
                 kind: AlertKind::Sleep,
                 title: glance.label().to_string(),
                 detail: crate::lid_away::status_line().unwrap_or_default().to_string(),
-                danger: false,
+                level: if glance == Glance::NeedsSetup { AlertLevel::Caution } else { AlertLevel::Quiet },
             });
         }
     }
@@ -2084,8 +2101,16 @@ mod tray_tests {
         assert!(none.is_none());
         let disk = crate::disk_warning::Card { title: "디스크 5GB 남음".into(), detail: "큰 곳".into(), critical: true, clickable: true, tip: String::new() };
         let some = alert_summary(&sb, Some(&disk)).expect("disk");
-        assert!(some.lines.iter().any(|line| line.kind == AlertKind::Disk && line.danger));
-        assert_eq!(some.tone(), theme::danger());
+        assert!(some.lines.iter().any(|line| line.kind == AlertKind::Disk && line.level == AlertLevel::Danger));
+        assert_eq!(some.tone(), Some(theme::danger()));
         let _ = none;
+    }
+
+    #[test]
+    fn a_state_that_needs_nothing_lights_no_dot() {
+        let line = |level| AlertLine { kind: AlertKind::Sleep, title: String::new(), detail: String::new(), level };
+        assert_eq!(AlertSummary { lines: vec![line(AlertLevel::Quiet)] }.tone(), None);
+        assert_eq!(AlertSummary { lines: vec![line(AlertLevel::Quiet), line(AlertLevel::Caution)] }.tone(), Some(theme::attention()));
+        assert_eq!(AlertSummary { lines: vec![line(AlertLevel::Danger), line(AlertLevel::Caution)] }.tone(), Some(theme::danger()));
     }
 }

@@ -4259,14 +4259,14 @@ impl App {
                 crate::native_controls::toolbar_button(g, file_tree_toggle, sb_cursor, "folder-tree", tree_col_w > 0.0);
                 g.icon_tip(file_tree_toggle, Tip::name(if tree_col_w > 0.0 { "파일 트리 닫기" } else { "파일 트리 열기" }));
             }
-            // 사이드바를 접어 경고 묶음 아이콘이 안 보이면 신호등 줄 오른쪽에 주의 점 하나만 남긴다.
+            // 사이드바를 접어 종이 안 보이면 신호등 줄 오른쪽에 주의 점 하나만 남긴다.
             if crate::band_layout() && tab_strip_w <= 0.0 && !self.lite {
-                if let Some(alert) = tray_alert.as_ref() {
+                if let Some(tone) = tray_alert.as_ref().and_then(crate::statusbar::AlertSummary::tone) {
                     let (fx, fy, fw, fh) = file_tree_toggle;
                     let d = 6.0;
                     let dot = (fx + fw + (BAND_DOT_ROOM - d) / 2.0, fy + (fh - d) / 2.0, d, d);
-                    circle_rect(g, dot.0, dot.1, d, alert.tone());
-                    g.icon_tip((dot.0 - 4.0, fy, d + 8.0, fh), Tip::name("주의할 것이 있어요 — 사이드바 아래 줄"));
+                    circle_rect(g, dot.0, dot.1, d, tone);
+                    g.icon_tip((dot.0 - 4.0, fy, d + 8.0, fh), Tip::name("주의할 것이 있어요 — 사이드바 아래 종"));
                 }
             }
             over(g, false);

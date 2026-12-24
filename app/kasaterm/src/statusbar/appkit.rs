@@ -40,10 +40,9 @@ pub(crate) fn content(sb: &state::StatusbarState, view: &crate::info::InfoSnap, 
             None => (usage(sb, view, t), 420.0, half),
         },
         Kind::Clipboard => (clipboard(sb, t), 400.0, most),
-        Kind::Notes => (notes_list(t), 380.0, most),
+        Kind::Notes => (notes_list(sb, t), 380.0, most),
         Kind::Link | Kind::Build => (devices_list(sb, t), 420.0, f64::MAX),
         Kind::Sleep => (sleep(t), 300.0, f64::MAX),
-        Kind::Alerts => (alerts(sb, t), 340.0, f64::MAX),
     };
     let width = width.min(room.window.0 - 16.0).max(200.0) as u32;
     Some(Content { items, min_w: width, max_w: width, max_h: room.fit.min(cap).max(120.0) as u32, transient: true })
@@ -334,17 +333,20 @@ fn clipboard(sb: &state::StatusbarState, t: &mut Acts) -> Vec<Item> {
 /// 펼친 클립은 이 줄 수에서 접는다 — 큰 덩어리 하나가 판 전체를 먹지 않게. 전체는 복사해서 본다.
 const CLIP_LINES: u8 = 24;
 
-fn notes_list(t: &mut Acts) -> Vec<Item> {
+/// 종 판 — 지금 걸린 경고가 맨 위, 그 아래 안 읽은 쪽지. 한 묶음으로 이어야 쪽지가 많을 때 목록 하나로 굴러간다.
+fn notes_list(sb: &state::StatusbarState, t: &mut Acts) -> Vec<Item> {
     let entries = notes::unread();
+    let alerts = alerts(sb, t);
     let now = notes::now_secs();
     let read_all = (!entries.is_empty()).then(|| t.button("모두 읽음", Hit::ReadAllNotes));
     let mut items = vec![
-        Item::Row(Row { name: notes::NOTES_TITLE.into(), current: true, buttons: read_all.into_iter().collect(), ..Row::default() }),
+        Item::Row(Row { name: "알림".into(), current: true, buttons: read_all.into_iter().collect(), ..Row::default() }),
         Item::Separator,
     ];
-    if entries.is_empty() {
+    if entries.is_empty() && alerts.is_empty() {
         items.push(text(notes::NOTES_EMPTY, Tone::Secondary));
     }
+    items.extend(alerts);
     for entry in entries {
         let note = &entry.note;
         let (word, mood) = notes::kind_word(&note.kind);
@@ -432,32 +434,26 @@ fn devices_list(sb: &state::StatusbarState, t: &mut Acts) -> Vec<Item> {
     items
 }
 
-/// 사이드바 아래 줄의 경고 묶음 — 걸린 것마다 한 줄, 누르면 그 일을 다루는 판이나 자리로 간다.
+/// 걸린 경고마다 한 줄, 누르면 그 일을 다루는 판이나 자리로 간다.
 fn alerts(sb: &state::StatusbarState, t: &mut Acts) -> Vec<Item> {
     use crate::statusbar::AlertKind;
-    let mut items = vec![Item::Title("주의".into())];
-    let Some(summary) = crate::statusbar::alert_summary(sb, sb.disk.as_ref()) else {
-        items.push(text("지금은 걸린 것이 없어요.", Tone::Secondary));
-        return items;
-    };
-    for line in summary.lines {
+    let lines = crate::statusbar::alert_summary(sb, sb.disk.as_ref()).map_or_else(Vec::new, |summary| summary.lines);
+    lines.into_iter().map(|line| {
         let (mark, hit) = match line.kind {
             AlertKind::Memory => ("triangle-alert", Hit::OpenUsage),
             AlertKind::Disk => ("database", Hit::OpenDiskBiggest),
             AlertKind::Sleep => ("moon", Hit::OpenMachines),
         };
-        let tint = if line.danger { crate::theme::danger() } else { crate::theme::attention() };
-        items.push(Item::Row(Row {
-            mark: Some(Mark::Icon { name: mark, tint: Some(tint) }),
+        Item::Row(Row {
+            mark: Some(Mark::Icon { name: mark, tint: line.level.tone() }),
             name: line.title,
             detail: line.detail,
             below: true,
             go: true,
             tag: Some(t.tag(hit)),
             ..Row::default()
-        }));
-    }
-    items
+        })
+    }).collect()
 }
 
 fn sleep(t: &mut Acts) -> Vec<Item> {

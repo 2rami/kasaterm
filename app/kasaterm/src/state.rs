@@ -84,9 +84,7 @@ pub(crate) struct StatusbarState {
     pub(crate) sleep_rect: Option<(f32, f32, f32, f32)>,
     /// 사이드바 맨 아래 줄의 사용량 고리 — 누르면 계정 메뉴.
     pub(crate) usage_rect: Option<(f32, f32, f32, f32)>,
-    /// 같은 줄의 경고 묶음 — 메모리·디스크·잠자기 중 걸린 것이 있을 때만 선다.
-    pub(crate) alerts_rect: Option<(f32, f32, f32, f32)>,
-    /// 경고 묶음이 이번 프레임에 읽은 디스크 경고(사이드바 칸은 `App` 을 못 빌린다).
+    /// 종 판의 경고 줄이 이번 프레임에 읽은 디스크 경고(사이드바 칸은 `App` 을 못 빌린다).
     pub(crate) disk: Option<crate::disk_warning::Card>,
     pub(crate) clip_expanded: Option<u64>,
     pub(crate) clip_menu: Option<(u64, f32, f32)>,
@@ -155,7 +153,7 @@ pub(crate) enum StatusbarPopover {
     /// 최근 복사한 것들. 클립보드는 한 칸짜리 그릇이라 다음 복사가 앞의 것을 지우는데,
     /// 그 사고는 붙여넣어 봐야 안다 — 지나간 것을 여기서 골라 되찾는다.
     Clipboard,
-    /// 학생 쪽지 — 폰 허브의 종 목록과 같은 기록(`kasa_students::notes`).
+    /// 캐릭터 쪽지 — 폰 허브의 종 목록과 같은 기록(`kasa_students::notes`). 맥은 메모리·디스크·잠자기 경고도 맨 위에 싣는다.
     Notes,
     /// 버전 번호(「빌드 다름」) — 새 버전 굽기 · 다른 기계로 보내기 · 기계 설정.
     /// 미니는 굽지 못해 맥북이 구운 것을 부쳐야 하는데, 그때마다 학생에게 말로 시키던
@@ -165,8 +163,6 @@ pub(crate) enum StatusbarPopover {
     Link,
     /// 덮어도 마저 하기 — 켜고 끄기와 지금 무엇을 하고 있나.
     Sleep,
-    /// 사이드바 맨 아래 줄의 경고 묶음 — 메모리·디스크·잠자기 중 지금 걸린 것을 한 판에.
-    Alerts,
 }
 
 /// 팝오버 행을 눌렀을 때 할 일.
@@ -221,9 +217,9 @@ pub(crate) enum StatusbarHit {
     ScheduleToggle(String),
     /// 예약 한 줄의 ×.
     ScheduleDelete(String),
-    /// 경고 묶음의 디스크 줄 — 이 기기의 가장 큰 곳을 파인더에서 연다.
+    /// 종 판의 디스크 줄 — 이 기기의 가장 큰 곳을 파인더에서 연다.
     OpenDiskBiggest,
-    /// 경고 묶음의 메모리 줄 — 사용량 판으로 넘어간다.
+    /// 종 판의 메모리 줄 — 사용량 판으로 넘어간다.
     OpenUsage,
 }
 
