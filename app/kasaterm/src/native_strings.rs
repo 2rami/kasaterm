@@ -235,7 +235,7 @@ fn english(value: &str) -> Option<&'static str> {
         "새 기기 연결" => "New device connection",
         "연결 주소" => "Connection address",
         "연결 제거" => "Remove",
-        "이 기기 연결을 제거할까요?" => "Remove this device connection?",
+        "「{}」 연결을 제거할까요?" => "Remove the connection to {}?",
         "이름 없는 연결" => "Unnamed connection",
         "브라우저 기기" => "Browser device",
         "캐릭터가 보여 주는 페이지" => "Pages characters show you",

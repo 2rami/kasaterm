@@ -105,7 +105,7 @@ pub(super) fn paint(
         false,
     );
     *y += 54.0;
-    if let Some(editor) = s.machine_edit.as_ref() {
+    if let Some(editor) = s.machine_edit.as_ref().filter(|editor| !editor.deleting) {
         paint_editor(g, s, hits, caret, x, y, w, editor);
     }
     if let Some(phone) = s.phone_add.as_ref() {
@@ -137,7 +137,10 @@ pub(super) fn paint(
         if name.is_some_and(|row| row.local) {
             continue;
         }
-        device_row(g, s, hits, caret, x, y, w, name, Some((index, machine)));
+        match removing(s, index) {
+            Some(editor) => removal_row(g, s, hits, x, y, w, editor),
+            None => device_row(g, s, hits, caret, x, y, w, name, Some((index, machine))),
+        }
         count += 1;
     }
     for name in s.device_names.iter().filter(|row| !row.local) {
@@ -375,6 +378,39 @@ fn device_row(
     g.rect(x, *y - 1.0, w, 1.0, theme::with_alpha(theme::border(), 140));
 }
 
+pub(super) const REMOVAL_NOTE: &str = "목록에서 연결만 지워요. 그 기기의 앱과 세션은 그대로예요";
+
+/// 이 줄을 지울지 묻는 중이면 그 확인.
+pub(super) fn removing(s: &Snapshot, index: usize) -> Option<&Editor> {
+    s.machine_edit.as_ref().filter(|editor| editor.deleting && editor.original.as_ref().is_some_and(|(at, _)| *at == index))
+}
+
+pub(super) fn removal_title(editor: &Editor) -> String {
+    let name = crate::render::pane_identity::device_name(&editor.label);
+    crate::native_strings::text("「{}」 연결을 제거할까요?").replace("{}", &name)
+}
+
+/// 제거 확인 — 누른 그 줄이 확인으로 바뀐다.
+fn removal_row(g: &mut gpu::GpuRenderer, s: &Snapshot, hits: &mut Vec<Hit>, x: f32, y: &mut f32, w: f32, editor: &Editor) {
+    let error_ink = theme::enforce_contrast_at(theme::danger(), theme::bg(), 4.5);
+    // 좁으면 단추가 글 아래로 내려간다.
+    let stacked = w < 420.0;
+    let room = if stacked { w } else { w - 176.0 };
+    let title = fit(g, &removal_title(editor), room, 12.0, true);
+    draw_text(g, x, *y + 8.0, &title, 12.0, error_ink, true);
+    let note = editor.error.as_deref().unwrap_or(REMOVAL_NOTE);
+    let note = fit(g, note, room, 10.5, false);
+    draw_text(g, x, *y + 28.0, &note, 10.5, if editor.error.is_some() { error_ink } else { theme::text_dim() }, false);
+    let top = if stacked { *y + 50.0 } else { *y + 14.0 };
+    button(g, s, hits, (x + w - 164.0, top, 64.0, CTL_H), "취소", Target::Setting(SettingsAction::CancelMachine), false);
+    let label = crate::native_strings::text("연결 제거");
+    let rect = crate::native_controls::content_button(g, (x + w - 92.0, top, 92.0, CTL_H), s.cursor, &label,
+        crate::native_controls::Style { danger: true, ..Default::default() });
+    register_clipped(g, hits, Target::Setting(SettingsAction::SaveMachine), rect, HitCursor::Pointer);
+    *y += if stacked { 92.0 } else { 60.0 };
+    g.rect(x, *y - 1.0, w, 1.0, theme::with_alpha(theme::border(), 140));
+}
+
 pub(super) fn display_address(value: &str) -> String {
     if let Some(word) = value.split_whitespace().next() {
         if let Ok(mut url) = url::Url::parse(word) {
@@ -427,9 +463,7 @@ fn paint_editor(
     w: f32,
     editor: &Editor,
 ) {
-    let title = if editor.deleting {
-        "이 기기 연결을 제거할까요?"
-    } else if editor.original.is_some() {
+    let title = if editor.original.is_some() {
         "연결 정보 수정"
     } else {
         "새 기기 연결"
@@ -441,36 +475,11 @@ fn paint_editor(
         *y,
         title,
         12.0,
-        if editor.deleting {
-            error_ink
-        } else {
-            theme::text()
-        },
+        theme::text(),
         true,
     );
     *y += 24.0;
-    if editor.deleting {
-        let target = crate::info::fit_text(g, &editor.label, w, 12.0, false);
-        g.draw_text(
-            x,
-            *y,
-            &target,
-            gpu::DrawOpts {
-                font_size: 12.0,
-                color: theme::text(),
-                bold: false,
-                italic: false,
-            },
-        );
-        *y += 24.0;
-        plain_hint(
-            g,
-            x,
-            y,
-            w,
-            "목록에서 연결만 지워요. 그 기기의 앱과 세션은 그대로예요",
-        );
-    } else {
+    {
         for (label, value, field) in [
             ("연결 이름", &editor.label, SettingsInput::MachineLabel),
             ("연결 주소", &editor.address, SettingsInput::MachineAddress),
@@ -535,22 +544,9 @@ fn paint_editor(
         Target::Setting(SettingsAction::CancelMachine),
         false,
     );
-    let action_label = crate::native_strings::text(if editor.deleting {
-        "연결 제거"
-    } else {
-        "저장"
-    });
-    let rect = crate::native_controls::content_button(
-        g,
-        (x + w - 92.0, *y, 92.0, CTL_H),
-        s.cursor,
-        &action_label,
-        crate::native_controls::Style {
-            danger: editor.deleting,
-            primary: !editor.deleting,
-            ..Default::default()
-        },
-    );
+    let action_label = crate::native_strings::text("저장");
+    let rect = crate::native_controls::content_button(g, (x + w - 92.0, *y, 92.0, CTL_H), s.cursor, &action_label,
+        crate::native_controls::Style { primary: true, ..Default::default() });
     register_clipped(
         g,
         hits,

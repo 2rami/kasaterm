@@ -347,6 +347,9 @@ impl App {
                 self.preedit.clear();
                 self.in_preedit = false;
                 self.settings_scene.refresh_cache();
+                // 이름표(5초)·사이드바 기기 줄(1초)은 저마다 제 주기로 읽는다 — 고친 장에서 함께 다시 읽혀 지운 기기가 남지 않게 한다.
+                crate::render::pane_identity::reload_device_colors();
+                self.info.machines_col.last_refresh = None;
                 self.refresh_native_settings_dynamic_cache();
                 self.set_toast(if deleting { "기기 연결을 목록에서 제거했습니다" } else { "기기 연결을 저장했습니다" }.into());
             }
@@ -1739,7 +1742,6 @@ impl App {
                     let mut edit = native_settings::devices::Editor::existing(idx, entry);
                     edit.deleting = true;
                     self.machine_edit = Some(edit);
-                    self.settings_scene.scroll_by(-f32::MAX);
                 }
                 self.settings_input = None;
                 self.chrome_dirty = true;

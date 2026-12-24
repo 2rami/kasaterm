@@ -8,7 +8,7 @@ use devices::{display_address, matches_name, Editor};
 /// 「기기 추가」와 연결 편집은 「다른 기기」 묶음 끝과 그 바로 아래에 둔다 — 누른 자리 곁에서 편집이 열린다.
 pub(super) fn appkit_page(s: &Snapshot) -> Page {
     let mut groups = vec![this_device(s), other_devices(s)];
-    if let Some(editor) = s.machine_edit.as_ref() {
+    if let Some(editor) = s.machine_edit.as_ref().filter(|editor| !editor.deleting) {
         groups.push(editor_group(editor));
     }
     if let Some(phone) = s.phone_add.as_ref() {
@@ -39,7 +39,10 @@ fn other_devices(s: &Snapshot) -> Group {
         if name.is_some_and(|row| row.local) {
             continue;
         }
-        group.push(device_row(s, name, Some((index, machine))));
+        group.push(match devices::removing(s, index) {
+            Some(editor) => removal_row(editor),
+            None => device_row(s, name, Some((index, machine))),
+        });
     }
     for name in s.device_names.iter().filter(|row| !row.local) {
         if !s.machines.iter().any(|machine| matches_name(name, machine)) {
@@ -139,39 +142,40 @@ fn device_row(s: &Snapshot, name: Option<&DeviceNameRow>, machine: Option<(usize
     Row::new(shown, hint, (!buttons.is_empty()).then_some(Control::Buttons(buttons))).icon(art)
 }
 
+/// 제거 확인 — 누른 그 줄이 확인으로 바뀐다. 목록 아래에 묶음으로 띄우던 때는 누른 자리와 떨어져 무엇을 지우는지 이어지지 않았다.
+fn removal_row(editor: &Editor) -> Row {
+    let row = Row::new(devices::removal_title(editor), editor.error.as_deref().unwrap_or(devices::REMOVAL_NOTE), Some(Control::Buttons(vec![
+        Button::new("취소", SettingsAction::CancelMachine),
+        Button::new("연결 제거", SettingsAction::SaveMachine).destructive(),
+    ])))
+    .icon(icon_art(&crate::device_icons::icon(&editor.label)));
+    if editor.error.is_some() { row.warn() } else { row }
+}
+
 fn editor_group(editor: &Editor) -> Group {
-    let title = if editor.deleting {
-        "이 기기 연결을 제거할까요?"
-    } else if editor.original.is_some() {
+    let title = if editor.original.is_some() {
         "연결 정보 수정"
     } else {
         "새 기기 연결"
     };
     let mut group = Group::new(Some(title));
-    if editor.deleting {
-        group.push(Row::new(editor.label.as_str(), "목록에서 연결만 지워요. 그 기기의 앱과 세션은 그대로예요", None));
-    } else {
-        for (label, value, field) in [
-            ("연결 이름", &editor.label, SettingsInput::MachineLabel),
-            ("연결 주소", &editor.address, SettingsInput::MachineAddress),
-        ] {
-            group.push(Row::new(label, "", Some(Control::Field {
-                field,
-                value: value.clone(),
-                placeholder: field_placeholder(field).into(),
-            })));
-        }
+    for (label, value, field) in [
+        ("연결 이름", &editor.label, SettingsInput::MachineLabel),
+        ("연결 주소", &editor.address, SettingsInput::MachineAddress),
+    ] {
+        group.push(Row::new(label, "", Some(Control::Field {
+            field,
+            value: value.clone(),
+            placeholder: field_placeholder(field).into(),
+        })));
     }
-    let confirm = if editor.deleting {
-        Button::new("연결 제거", SettingsAction::SaveMachine).destructive()
-    } else {
-        Button::new("저장", SettingsAction::SaveMachine).primary()
-    };
-    group.push(Row::new("", "", Some(Control::Buttons(vec![Button::new("취소", SettingsAction::CancelMachine), confirm]))));
+    group.push(Row::new("", "", Some(Control::Buttons(vec![
+        Button::new("취소", SettingsAction::CancelMachine),
+        Button::new("저장", SettingsAction::SaveMachine).primary(),
+    ]))));
     match editor.error.as_deref() {
         Some(error) => group.footer_error(error),
-        None if !editor.deleting => group.footer("저장하기 전에는 연결 목록이 바뀌지 않아요. Tab으로 다음 입력칸으로 가요."),
-        None => group,
+        None => group.footer("저장하기 전에는 연결 목록이 바뀌지 않아요. Tab으로 다음 입력칸으로 가요."),
     }
 }
 

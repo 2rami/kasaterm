@@ -250,7 +250,7 @@ fn removal_reason(label: &str, guest: bool) -> (String, String) {
 
 const UNRESOLVED: &str = "계정 동기화로 받은 연결 주소를 이 기기에서 못 풀었음";
 
-fn entry_label(entry: &Value) -> Option<&str> {
+pub(super) fn entry_label(entry: &Value) -> Option<&str> {
     entry.get("label").and_then(Value::as_str).map(str::trim).filter(|l| !l.is_empty())
 }
 
@@ -262,10 +262,11 @@ fn unresolved(entry: &Value) -> bool {
 /// 빠진 기기는 이유를 달아 남긴다. `failures` 는 이번 바퀴 실패(라벨 → 사유). 화면에 보이는 기록이
 /// 바뀌었으면 `true`.
 pub(super) fn settle(list: &[Machine], failures: &HashMap<String, Failure>) -> bool {
-    let observed = {
+    let mut observed = {
         let Ok(cache) = super::cache().lock() else { return false };
         observe(list, &cache)
     };
+    recall_ids(&mut observed);
     // 길 사정은 캐시 잠금 밖에서 — 보드 길 조회가 명부를 다시 읽으며 같은 캐시를 잠근다.
     let routes: HashMap<String, Route> = observed
         .iter()
@@ -294,6 +295,39 @@ pub(super) fn settle(list: &[Machine], failures: &HashMap<String, Failure>) -> b
     let now = shown(&table);
     let changed = now != table.last_shown;
     table.last_shown = now;
+    changed
+}
+
+/// ssh 주소마다 마지막으로 닿았을 때의 기기 id. 앱을 다시 켜면 닿기 전까지 id 를 몰라, 꺼져 있는 기기가 계정 동기화로 온 제 사본과
+/// 나란히 두 줄로 섰다. 주소로 적어 두면 주소를 고친 뒤 옛 id 를 물려받지 않는다.
+fn recall_ids(observed: &mut [Observed]) {
+    static IDS: std::sync::OnceLock<std::sync::Mutex<std::collections::BTreeMap<String, String>>> = std::sync::OnceLock::new();
+    let Some(path) = super::machines_path().map(|path| path.with_file_name("machine-ids.json")) else { return };
+    let ids = IDS.get_or_init(|| std::sync::Mutex::new(
+        std::fs::read_to_string(&path).ok().and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default()));
+    let Ok(mut ids) = ids.lock() else { return };
+    if fill_ids(observed, &mut ids) {
+        let tmp = path.with_extension("json.tmp");
+        if let Ok(text) = serde_json::to_string_pretty(&*ids) {
+            let _ = std::fs::write(&tmp, text).and_then(|()| std::fs::rename(&tmp, &path));
+        }
+    }
+}
+
+/// 아는 id 는 적고 모르는 id 는 채운다. 적은 것이 바뀌었으면 참.
+fn fill_ids(observed: &mut [Observed], ids: &mut std::collections::BTreeMap<String, String>) -> bool {
+    let mut changed = false;
+    for o in observed {
+        let Some(ssh) = o.ssh.as_deref().map(str::trim).filter(|ssh| !ssh.is_empty()) else { continue };
+        match &o.machine_id {
+            Some(id) if o.online && ids.get(ssh) != Some(id) => {
+                ids.insert(ssh.to_string(), id.clone());
+                changed = true;
+            }
+            None => o.machine_id = ids.get(ssh).cloned(),
+            _ => {}
+        }
+    }
     changed
 }
 
@@ -407,6 +441,9 @@ fn apply(
         link.push(false, &reason, &detail);
         (link.reason, link.detail) = (reason, detail);
     }
+    // 못 푼 항목이 명부에서 없어졌으면(다른 기기에서 지워 동기화로 왔어도) 그 줄도 걷는다.
+    let listed: HashSet<&str> = unresolved_labels.iter().map(|(label, _)| label.as_str()).collect();
+    table.links.retain(|label, link| !(link.gone && link.reason == UNRESOLVED) || listed.contains(label.as_str()));
     for (label, id) in unresolved_labels {
         // 같은 기기가 다른 이름으로 이미 목록에 있다. 다른 기기가 되돌이 주소로 적은 항목이 계정을 타고 와 여기선
         // 못 푼 것이라, 세우면 붙어 있는 기기의 「끊김」 사본이 된다(2026-12-01 개인맥북과 「모묘모의 MacBook Pro」).
@@ -643,6 +680,31 @@ mod tests {
         assert!(link.gone);
         assert_eq!(link.reason, UNRESOLVED);
         assert_eq!(link.events.len(), 1, "같은 이유를 바퀴마다 다시 적지 않는다");
+    }
+
+    #[test]
+    fn a_removed_unresolved_entry_leaves_at_once() {
+        let mut table = Table::default();
+        let copy = [("모묘모의 MacBook Pro".to_string(), None)];
+        apply(&mut table, &[], &HashMap::new(), &HashMap::new(), &copy, true);
+        assert_eq!(ghosts_of(&table).len(), 1);
+        apply(&mut table, &[], &HashMap::new(), &HashMap::new(), &[], true);
+        assert!(ghosts_of(&table).is_empty(), "명부에서 지웠으면 다음 바퀴를 넘기지 않는다");
+    }
+
+    #[test]
+    fn an_offline_machine_keeps_the_id_it_answered_with_last_time() {
+        let at = |label: &str, ssh: &str, online: bool, id: Option<&str>| Observed { ssh: Some(ssh.into()), ..seen(label, online, id) };
+        let mut ids = std::collections::BTreeMap::new();
+        assert!(fill_ids(&mut [at("개인맥북", "home", true, Some("m2"))], &mut ids));
+        let mut after = [at("개인맥북", "home", false, None), at("새 맥", "other", false, None)];
+        assert!(!fill_ids(&mut after, &mut ids));
+        assert_eq!(after[0].machine_id.as_deref(), Some("m2"));
+        assert_eq!(after[1].machine_id, None, "다른 주소는 물려받지 않는다");
+        let mut table = Table::default();
+        let copy = [("모묘모의 MacBook Pro".to_string(), Some("m2".to_string()))];
+        apply(&mut table, &after, &HashMap::new(), &HashMap::new(), &copy, true);
+        assert!(!table.links.contains_key("모묘모의 MacBook Pro"), "꺼져 있어도 사본이 따로 서지 않는다");
     }
 
     #[test]

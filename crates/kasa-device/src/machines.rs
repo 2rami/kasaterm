@@ -503,8 +503,10 @@ pub fn save_entries(list: &[Value]) -> std::io::Result<()> {
         std::fs::create_dir_all(dir)?;
     }
     let text = serde_json::to_string_pretty(&Value::Array(list.to_vec()))?;
-    let kept: HashSet<String> = parse(&Value::Array(list.to_vec())).into_iter().map(|m| m.label).collect();
-    let dropped: Vec<String> = listed_machines().into_iter().map(|m| m.label).filter(|l| !kept.contains(l)).collect();
+    // 주소를 못 푼 동기화 항목은 `parse` 가 빼므로 원문의 이름으로 견준다 — 빠뜨리면 지운 기기가 「명부에서 빠짐」으로 남는다.
+    let labels = |entries: &[Value]| entries.iter().filter_map(|e| link::entry_label(e).map(str::to_string)).collect::<HashSet<_>>();
+    let kept = labels(list);
+    let dropped: Vec<String> = labels(&entries()).into_iter().filter(|label| !kept.contains(label)).collect();
     let tmp = path.with_extension("json.tmp");
     std::fs::write(&tmp, text)?;
     std::fs::rename(tmp, path)?;

@@ -2166,12 +2166,19 @@ impl App {
         // Caret blink for the commit-modal message box, computed before `g`
         // borrows `self.gpu` (the blink helper takes `&self`).
         let commit_caret_on = self.cursor_blink_on(std::time::Instant::now());
-        // Per-header completion-flash strength, sampled before `g` borrows
-        // `self.gpu` (the header loop can't call `&self` while `g` is live).
-        let header_flash: Vec<Option<f32>> = headers
-            .iter()
-            .map(|h| self.notify_flash_factor(&h.active_tab_pid))
-            .collect();
+        // 칸마다 남은 완료 번쩍. 그리기 패스는 gpu 를 빌린 채라 여기서 미리 잰다. 머리가 없는 칸도 같은 테두리로 빛난다.
+        let done_flash: std::collections::HashMap<String, (f32, [u8; 4])> = {
+            let fronts: Vec<(String, String)> = {
+                let ws = self.ws.lock().unwrap();
+                footer_slots.iter().map(|(id, ..)| (id.clone(), ws.active_tab_pid(id))).collect()
+            };
+            fronts.into_iter().filter_map(|(id, front)| {
+                let left = self.notify_flash_factor(&front)?;
+                // 묻느라 멈춘 것도 같은 순간 번쩍인다 — 끝난 것과 색이 달라야 한다.
+                let tone = if self.pane_needs_you(&front) { PaneSignal::Yours } else { PaneSignal::Done }.tone();
+                Some((id, (left, tone)))
+            }).collect()
+        };
         // "빠른 파일" 목록 — &self 메서드라 아래 &mut self.gpu 빌림 안에서는 못 부른다.
         // 빌림 전에 스냅샷(파일트리 렌더에서 로컬로 소비).
         self.track_instruction_pane();
@@ -3525,19 +3532,11 @@ impl App {
             // Draw tab accents over the header content.
             let mut deferred_accents: Vec<(f32, f32, f32, [u8; 4])> = Vec::new();
             let info_open = git_col_w > 0.0;
-            for (hi, h) in headers.iter().enumerate() {
-                // Completion flash: a finished pane's header pulses SUCCESS for
-                // ~1.8s (notify_flash) and fades back to BG, so a Stop-hook
-                // notification has an in-window visual even when the desktop
-                // alert is suppressed (focused pane).
+            for h in &headers {
                 // 제목 띠에 앉은 머리는 신호등·접기 단추 자리를 비켜 탭을 세운다.
                 let inset = if h.y < title_h() { (band_reserve - h.x).clamp(0.0, (h.w - 120.0).max(0.0)) } else { 0.0 };
                 let (hx0, hw0) = (h.x + inset, h.w - inset);
-                let plain_bg = header_colors.get(&h.id).copied().unwrap_or_else(theme::header_bg);
-                let hdr_bg = match header_flash[hi] {
-                    Some(k) => theme::lerp(plain_bg, theme::success(), 0.7 * k),
-                    None => plain_bg,
-                };
+                let hdr_bg = header_colors.get(&h.id).copied().unwrap_or_else(theme::header_bg);
                 let radius = (card_radius - theme::PANE_CARD_BORDER).max(0.0)
                     .min(h.w / 2.0).min(PANE_HEADER_HEIGHT / 2.0);
                 g.round_rect_fill(h.x, h.y, h.w, PANE_HEADER_HEIGHT, radius, hdr_bg);
@@ -4323,6 +4322,13 @@ impl App {
                             let col = theme::with_alpha(col, alpha);
                             let t = if zoom_focus { 2.0_f32 } else { 1.5_f32 };
                             draw_head_ring(g, card, head, card_radius, t, col);
+                        }
+                    }
+                    // 끝난 순간의 번쩍 — 지금 탭과 칸 몸을 한 덩어리로 감싼 윤곽을 따라 밝았다 걷힌다. 머리 줄을 통째로 칠하던 때는 탭 밖의
+                    // 빈 자리까지 물들어 창에서 떨어진 띠로 떠 보였다. 보고 있는 칸은 데스크톱 알림이 안 떠서 이것이 유일한 표시다.
+                    if let Some(&(k, tone)) = done_flash.get(fid.as_str()) {
+                        for (t, strength) in [(5.0, 0.28), (2.0, 1.0)] {
+                            draw_head_ring(g, card, head, card_radius, t, theme::with_alpha(tone, (255.0 * strength * k) as u8));
                         }
                     }
                     // 머리 없는 칸의 압축은 몫을 글로도 얹는다.

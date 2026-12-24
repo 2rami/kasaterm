@@ -1262,9 +1262,6 @@ impl App {
         }
     }
 
-    /// Flash strength (1.0 → 0.0) for `id`'s completion pulse, or `None` when
-    /// it isn't flashing. Drives the header pulse and the sidebar done-dot;
-    /// both fade over `motion::NOTIFY_FLASH`.
     /// pane 하나의 상태를 색 하나로. 사이드바가 방을 열지 않고도 "누가 나를
     /// 기다리는지"를 말하는 근거다 — 대기가 먼저다: 작업 중은 놔두면 끝나지만
     /// 대기는 내가 손대야 풀리므로, 둘이 겹치면 급한 쪽을 보여야 한다.
@@ -1277,10 +1274,10 @@ impl App {
         } else if state.needs_you() {
             theme::attention()
         } else if self.notify_flash_factor(id).is_some() {
-            theme::success()
+            crate::pane_signal::PaneSignal::Done.tone()
         } else if state.is_busy()
             // 파란 점은 **지금 보고 있는 pane** 에만 준다. 작업 중인 pane 이 여럿이면
-            // 목록이 온통 파래져 정작 손이 필요한 빨강·끝난 초록이 묻혔다.
+            // 목록이 온통 파래져 정작 손이 필요한 빨강과 막 끝난 칸이 묻혔다.
             && self.ws.lock().unwrap().active_pane.as_deref() == Some(id)
         {
             theme::accent()
