@@ -123,6 +123,11 @@ impl Config {
         }
     }
 
+    /// 사람에게 내미는 링크의 주소. `origin` 은 옛 앱의 로그인 되돌아오기 때문에 옛 주소로 남아 있어, 새 주소가 있으면 그것이다.
+    pub fn link_origin(&self) -> Option<&str> {
+        self.secondary_origin.as_deref().or((!self.origin.is_empty()).then_some(self.origin.as_str()))
+    }
+
     pub fn browser_origin(&self, host: Option<&str>) -> Option<&str> {
         let Some(secondary) = self.secondary_origin.as_deref() else {
             return (!self.origin.is_empty()).then_some(self.origin.as_str());

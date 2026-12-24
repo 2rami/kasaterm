@@ -363,6 +363,17 @@ main 의 다른 크레이트 변경(kasa-collab·kasa-pty·kasa-socket)은 싣�
 일곱의 상태·갱신 시각·세대·만료 전후 같음, 관문 기록 error·panic 0. 바로 뒤 폐기된 사이오닉팀 Codex 사슬에 check 를 불러
 `reconnect_required` 로 바뀐 것을 보고, 다시 로그인한 것이 `sealed` 로 맡겨졌다.
 
+## 설치 주소의 새 도메인 (2026-12-24)
+
+설치 링크를 `kasaterm.kasa.page` 로 열어도 iOS 설치 창에는 옛 주소가 떴다. 매니페스트·앱 파일·기기 등록 주소를 모두
+`KASA_OAUTH_PUBLIC_ORIGIN` 으로 지었는데, 이 값은 옛 앱의 로그인 되돌아오기 때문에 옛 주소로 남아 있다.
+
+- 설치 페이지·매니페스트·등록(`/relay/install/*`)은 미니 관문이 내준다. 미니 관문은 설치만 맡고 OAuth 되돌아오기를 받지 않아
+  plist 의 `KASA_OAUTH_PUBLIC_ORIGIN` 을 `https://kasaterm.kasa.page` 로 바꿨다(백업 `com.geono.kasa-relay.plist.bak-20261224-origin`,
+  되돌리기는 그 파일을 제자리로 놓고 `launchctl bootout` → `bootstrap`).
+- 앱 안 새 버전 알림의 설치 주소(`/relay/install/latest`)는 서울 관문이 내준다. 서울의 `KASA_OAUTH_PUBLIC_ORIGIN` 은 그대로 두고,
+  설치 링크만 `KASA_OAUTH_SECONDARY_ORIGIN` 을 먼저 쓴다(`Config::link_origin`). 로그인·알림 얼굴 주소는 바뀌지 않는다.
+
 ## 되돌리기
 
 1. Cloudflare DNS `kasaterm` 을 A → 터널 CNAME 으로: 레코드를 지우고 이 맥에서

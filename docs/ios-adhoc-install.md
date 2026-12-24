@@ -5,7 +5,7 @@ TestFlight 를 거치지 않고 KASATERM 폰 앱을 링크 하나로 넣는 길.
 
 ## 사람이 보는 흐름
 
-1. 링크(`https://kasaterm.debimarlene.com/relay/install/<token>/`)를 폰 Safari 에서 연다.
+1. 링크(`https://kasaterm.kasa.page/relay/install/<token>/`)를 폰 Safari 에서 연다.
 2. 처음인 기기: 「기기 등록」 → 「허용」 → 설정 앱 위쪽 「프로파일이 다운로드됨」 → 「설치」 한 번.
    폰이 고유번호를 보내면 관문이 개발자 계정에 등록하고 앱을 그 기기까지 넣어 다시 서명한다(보통 1분 안).
 3. Safari 가 같은 링크의 진행 화면으로 돌아오고, 끝나면 「설치」.

@@ -95,6 +95,27 @@ async fn serves_the_current_release_by_token_only() {
 }
 
 #[tokio::test]
+async fn install_links_use_the_new_address_even_when_opened_through_the_old_one() {
+    use kasa_identity::oauth_accounts::{testing, OAuth};
+    let dir = std::env::temp_dir().join(format!("kasa-install-{}", uuid::Uuid::new_v4()));
+    let mut gate = gate_in(&dir, "boss");
+    gate.oauth = Arc::new(OAuth::new(Some(dir.join("relay-oauth-identities.json")), testing::config(true)));
+    put_release(&dir, TOKEN, "2610011200");
+    let addr = serve(gate).await;
+    let boss = login(addr, "boss").await;
+    let old = testing::ORIGIN.strip_prefix("https://").unwrap();
+    let get = |path: String| reqwest::Client::new().get(format!("http://{addr}{path}")).header("host", old).bearer_auth(&boss).send();
+
+    let page = get(format!("/relay/install/{TOKEN}/")).await.unwrap().text().await.unwrap();
+    assert!(page.contains("https%3A%2F%2Fnew-relay.example%2F") && !page.contains("%2F%2Frelay.example"));
+    let plist = get(format!("/relay/install/{TOKEN}/manifest.plist")).await.unwrap().text().await.unwrap();
+    assert!(plist.contains(&format!("<string>{}/relay/install/{TOKEN}/{IPA}</string>", testing::SECONDARY)));
+    let now: Value = get("/relay/install/latest".into()).await.unwrap().json().await.unwrap();
+    assert_eq!(now["release"]["page"], format!("{}/relay/install/{TOKEN}/", testing::SECONDARY));
+    assert!(now["release"]["install"].as_str().unwrap().contains("https%3A%2F%2Fnew-relay.example%2F"));
+}
+
+#[tokio::test]
 async fn latest_is_for_admin_devices_only() {
     let dir = std::env::temp_dir().join(format!("kasa-install-{}", uuid::Uuid::new_v4()));
     let addr = serve(gate_in(&dir, "boss")).await;

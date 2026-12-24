@@ -250,7 +250,7 @@ pub(super) async fn profile(
     req: axum::extract::Request,
 ) -> axum::response::Response {
     let (Some(signer), Some(_), Some(origin)) =
-        (gate.enroll.signer.clone(), gate.release(&token), gate.public_origin(req.headers()))
+        (gate.enroll.signer.clone(), gate.release(&token), gate.install_origin(req.headers()))
     else {
         return gone();
     };
@@ -306,7 +306,7 @@ pub(super) async fn attempt(
 ) -> axum::response::Response {
     let ip = client_ip(&req);
     let (Some(signer), Some((dir, _)), Some(origin)) =
-        (gate.enroll.signer.clone(), gate.release(&token), gate.public_origin(req.headers()))
+        (gate.enroll.signer.clone(), gate.release(&token), gate.install_origin(req.headers()))
     else {
         return StatusCode::NOT_FOUND.into_response();
     };
@@ -375,7 +375,7 @@ pub(super) async fn status(
     AxPath((token, job)): AxPath<(String, String)>,
     headers: axum::http::HeaderMap,
 ) -> axum::response::Response {
-    let (Some((_, meta)), Some(origin)) = (gate.release(&token), gate.public_origin(&headers)) else {
+    let (Some((_, meta)), Some(origin)) = (gate.release(&token), gate.install_origin(&headers)) else {
         return gone();
     };
     let (page, install) = links(&origin, &token);

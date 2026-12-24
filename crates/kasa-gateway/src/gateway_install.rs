@@ -108,10 +108,19 @@ impl Gate {
         if !self.oauth.config.origin.is_empty() {
             return Some(self.oauth.config.origin.clone());
         }
-        let host = headers.get(header::HOST)?.to_str().ok()?;
-        let ok = !host.is_empty() && host.bytes().all(|b| b.is_ascii_alphanumeric() || b".-:[]".contains(&b));
-        ok.then(|| format!("https://{host}"))
+        host_origin(headers)
     }
+
+    /// 설치 페이지·매니페스트·등록의 주소. iOS 설치 창이 이 이름을 그대로 보여 준다.
+    pub(super) fn install_origin(&self, headers: &axum::http::HeaderMap) -> Option<String> {
+        self.oauth.config.link_origin().map(str::to_owned).or_else(|| host_origin(headers))
+    }
+}
+
+fn host_origin(headers: &axum::http::HeaderMap) -> Option<String> {
+    let host = headers.get(header::HOST)?.to_str().ok()?;
+    let ok = !host.is_empty() && host.bytes().all(|b| b.is_ascii_alphanumeric() || b".-:[]".contains(&b));
+    ok.then(|| format!("https://{host}"))
 }
 
 fn links(origin: &str, token: &str) -> (String, String) {
@@ -184,7 +193,7 @@ fn qr_card(page: &str) -> String {
 }
 
 async fn page(State(gate): State<Gate>, AxPath(token): AxPath<String>, headers: axum::http::HeaderMap) -> axum::response::Response {
-    let (Some((_, meta)), Some(origin)) = (gate.release(&token), gate.public_origin(&headers)) else {
+    let (Some((_, meta)), Some(origin)) = (gate.release(&token), gate.install_origin(&headers)) else {
         return gone();
     };
     let (page, install) = links(&origin, &token);
@@ -225,7 +234,7 @@ async fn page(State(gate): State<Gate>, AxPath(token): AxPath<String>, headers: 
 }
 
 async fn manifest(State(gate): State<Gate>, AxPath(token): AxPath<String>, headers: axum::http::HeaderMap) -> axum::response::Response {
-    let (Some((_, meta)), Some(origin)) = (gate.release(&token), gate.public_origin(&headers)) else {
+    let (Some((_, meta)), Some(origin)) = (gate.release(&token), gate.install_origin(&headers)) else {
         return StatusCode::NOT_FOUND.into_response();
     };
     let plist = format!(
@@ -310,7 +319,7 @@ async fn latest(
             tokio::time::sleep(Duration::from_secs(1)).await;
         }
     }
-    let release = gate.current_release().zip(gate.public_origin(&headers)).map(|((token, meta), origin)| {
+    let release = gate.current_release().zip(gate.install_origin(&headers)).map(|((token, meta), origin)| {
         let (page, install) = links(&origin, &token);
         serde_json::json!({
             "bundle_id": meta.bundle_id, "version": meta.version, "build": meta.build,
@@ -330,7 +339,7 @@ pub(super) async fn launcher_ios_apps(State(gate): State<Gate>, headers: axum::h
     if !gate.is_admin(&device.account) {
         return axum::Json(serde_json::json!({ "ok": true, "apps": [] })).into_response();
     }
-    let Some(origin) = gate.public_origin(&headers) else {
+    let Some(origin) = gate.install_origin(&headers) else {
         return json_err(StatusCode::SERVICE_UNAVAILABLE, "no_origin");
     };
     let apps: Vec<serde_json::Value> = gate
