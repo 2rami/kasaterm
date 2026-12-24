@@ -322,6 +322,13 @@ impl App {
         self.chrome_dirty = true;
     }
 
+    pub(crate) fn machine_removal_pick(&mut self, button: native_settings::devices::RemoveBtn) {
+        self.native_settings_apply(match button {
+            native_settings::devices::RemoveBtn::Remove => SettingsAction::SaveMachine,
+            native_settings::devices::RemoveBtn::Cancel => SettingsAction::CancelMachine,
+        });
+    }
+
     pub(crate) fn save_machine_edit(&mut self) {
         let Some(edit) = self.machine_edit.as_ref() else { return };
         match edit.connect_command(&kasa_device::machines::entries()) {

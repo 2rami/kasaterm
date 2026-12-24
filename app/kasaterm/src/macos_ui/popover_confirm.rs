@@ -1,7 +1,7 @@
 //! 맥의 확인 — 닫으려는 탭·칸·방 머리에 붙는 NSPopover, 가리킬 자리가 없는 확인은 같은 내용의 본창 시트.
 //! 시트를 NSAlert 로 띄우던 때는 macOS 26 이 단추의 그림을 글 위에 겹쳐 그리고 색도 칠하지 않았다(2026-12-22).
 //!
-//! 상태 모델(`confirm_close`·`account_switch_confirm`·`character_swap_confirm`·`move_confirm`)은 그대로 두고,
+//! 상태 모델(`confirm_close`·`account_switch_confirm`·`character_swap_confirm`·`move_confirm`·지우는 중인 `machine_edit`)은 그대로 두고,
 //! 매 차례(`about_to_wait`) 그 모델과 떠 있는 AppKit 부품을 맞춘다. 누른 단추는 `bus` 로 돌아와
 //! Windows 와 같은 `*_pick` 을 탄다. 모델이 다른 길(소켓·폰)로 먼저 닫히면 부품을 결정 없이 걷는다.
 
@@ -14,6 +14,7 @@ use super::bus::{self, Kind, Owner};
 use super::popover_sheet::Sheet;
 use super::popover::{self, Button, Content, Item, Mark, Role, Row as PopRow, Tone};
 use crate::confirm_card::Face;
+use crate::native_settings::devices::RemoveBtn;
 use crate::{App, CloseWhy, ConfirmBtn};
 
 #[derive(Clone, Copy, Debug, Hash, PartialEq, Eq)]
@@ -22,9 +23,10 @@ enum Which {
     Account = 2,
     Swap = 3,
     Move = 4,
+    Machine = 5,
 }
 
-const WHICH: [Which; 4] = [Which::Close, Which::Account, Which::Swap, Which::Move];
+const WHICH: [Which; 5] = [Which::Close, Which::Account, Which::Swap, Which::Move, Which::Machine];
 
 #[derive(Clone, Copy, PartialEq)]
 enum Pick {
@@ -32,6 +34,7 @@ enum Pick {
     Account(crate::session::AccountSwitchBtn),
     Swap(crate::session::CharacterSwapBtn),
     Move(crate::drag_transfer::MoveBtn),
+    Machine(RemoveBtn),
 }
 
 /// 떠 있는 부품 하나. `generation` 이 바뀌면 옛 부품에서 늦게 온 답을 버린다.
@@ -119,13 +122,19 @@ impl App {
             Which::Close => self.close_want(),
             Which::Account => {
                 use crate::session::AccountSwitchBtn as B;
-                let p = self.account_switch_confirm.as_ref().filter(|p| p.surface == crate::session::ConfirmSurface::Main)?;
+                let p = self.account_switch_confirm.as_ref()?;
+                let window = match p.surface {
+                    crate::session::ConfirmSurface::Main => self.window.clone()?,
+                    crate::session::ConfirmSurface::Settings => self.settings_window_handle()?.clone(),
+                    // 웹 확인은 그 화면이 스스로 묻는다.
+                    crate::session::ConfirmSurface::Web => return None,
+                };
                 let (title, lines) = crate::session::account_switch_confirm_text(&p.to_label, &p.impact);
                 // 이어붙일 대화가 없는 칸이 섞이면 되돌릴 수 없는 전환이다 — 위험 단추.
                 let risky = p.impact.fresh > 0;
                 let switch = if risky { Role::Destructive } else { Role::Default };
                 let button = |label, role, b: B| WantButton { label, role, pick: Pick::Account(b), face: b.face(risky) };
-                self.sheet_want(title, lines.join("\n"),
+                sheet_want(window, title, lines.join("\n"),
                     vec![button("전환", switch, B::Switch), button("취소", Role::Cancel, B::Cancel)], Pick::Account(B::Cancel))
             }
             Which::Swap => {
@@ -134,7 +143,7 @@ impl App {
                 let (title, lines) = crate::session::character_swap_confirm_text(&p.to, p.resumable);
                 let relaunch = if p.resumable { Role::Default } else { Role::Destructive };
                 let button = |label, role, b: B| WantButton { label, role, pick: Pick::Swap(b), face: b.face(!p.resumable) };
-                self.sheet_want(title, lines.join("\n"),
+                sheet_want(self.window.clone()?, title, lines.join("\n"),
                     vec![button("다시 띄우기", relaunch, B::Relaunch), button("취소", Role::Cancel, B::Cancel)], Pick::Swap(B::Cancel))
             }
             Which::Move => {
@@ -142,14 +151,18 @@ impl App {
                 let p = self.move_confirm.as_ref()?;
                 // Return 은 취소다 — 칸에 치던 Return 이 대화를 다른 기기로 보내면 안 된다.
                 let button = |label, role, b: B| WantButton { label, role, pick: Pick::Move(b), face: b.face() };
-                self.sheet_want(p.title.clone(), p.lines.join("\n"),
+                sheet_want(self.window.clone()?, p.title.clone(), p.lines.join("\n"),
                     vec![button("취소", Role::DefaultCancel, B::Cancel), button("옮기기", Role::Normal, B::Move)], Pick::Move(B::Cancel))
             }
+            Which::Machine => {
+                use RemoveBtn as B;
+                let (title, note) = self.machine_removal()?.removal_text();
+                // Return 은 취소다 — 되돌리려면 주소를 다시 넣어야 한다.
+                let button = |label, role, b: B| WantButton { label, role, pick: Pick::Machine(b), face: b.face() };
+                sheet_want(self.settings_window_handle()?.clone(), title, note,
+                    vec![button("취소", Role::DefaultCancel, B::Cancel), button("연결 제거", Role::Destructive, B::Remove)], Pick::Machine(B::Cancel))
+            }
         }
-    }
-
-    fn sheet_want(&self, title: String, info: String, buttons: Vec<WantButton>, dismiss: Pick) -> Option<Want> {
-        Some(Want { window: self.window.clone()?, anchor: None, title, info, rows: Vec::new(), buttons, dismiss, progress: false })
     }
 
     fn close_want(&self) -> Option<Want> {
@@ -218,6 +231,7 @@ impl App {
             Pick::Account(button) => self.account_switch_pick(button),
             Pick::Swap(button) => self.character_swap_pick(button),
             Pick::Move(button) => self.move_confirm_pick(button),
+            Pick::Machine(button) => { self.with_settings_window_input(|app| app.machine_removal_pick(button)); }
         }
         self.chrome_dirty = true;
         self.restore_focus_after_confirm(window);
@@ -260,8 +274,14 @@ impl App {
         } else if let Some(t) = self.aux.terminals.iter().find(|t| t.window.id() == id) {
             super::focus::restore(&t.window);
             t.window.request_redraw();
+        } else if self.settings_window_id() == Some(id) {
+            self.settings_request_redraw();
         }
     }
+}
+
+fn sheet_want(window: std::sync::Arc<winit::window::Window>, title: String, info: String, buttons: Vec<WantButton>, dismiss: Pick) -> Option<Want> {
+    Some(Want { window, anchor: None, title, info, rows: Vec::new(), buttons, dismiss, progress: false })
 }
 
 fn pick_name(pick: Pick) -> String {
@@ -273,6 +293,7 @@ fn pick_name(pick: Pick) -> String {
         Pick::Account(b) => format!("account:{b:?}"),
         Pick::Swap(b) => format!("swap:{b:?}"),
         Pick::Move(b) => format!("move:{b:?}"),
+        Pick::Machine(b) => format!("machine:{b:?}"),
     }
 }
 

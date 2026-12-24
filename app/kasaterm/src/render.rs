@@ -6341,6 +6341,21 @@ pub(crate) fn confirm_lines_card<B: Copy + PartialEq>(
     })
 }
 
+/// 연결 기기 제거 확인 — 설정 창의 같은 카드. Enter 는 취소다.
+pub(crate) fn paint_machine_removal(
+    g: &mut gpu::GpuRenderer,
+    win: (f32, f32),
+    cursor: (f32, f32),
+    edit: &crate::native_settings::devices::Editor,
+) -> Vec<(crate::native_settings::devices::RemoveBtn, (f32, f32, f32, f32))> {
+    use crate::native_settings::devices::RemoveBtn;
+    let (title, note) = edit.removal_text();
+    confirm_lines_card(g, win, cursor, &title, &[note], &[
+        Button { label: "연결 제거", action: RemoveBtn::Remove, face: RemoveBtn::Remove.face() },
+        Button { label: "취소", action: RemoveBtn::Cancel, face: RemoveBtn::Cancel.face() },
+    ], RemoveBtn::Cancel)
+}
+
 /// 학생 교체 확인 — 계정 전환과 같은 층·같은 모양이다.
 pub(crate) fn paint_character_swap_confirm(
     g: &mut gpu::GpuRenderer,

@@ -137,10 +137,7 @@ pub(super) fn paint(
         if name.is_some_and(|row| row.local) {
             continue;
         }
-        match removing(s, index) {
-            Some(editor) => removal_row(g, s, hits, x, y, w, editor),
-            None => device_row(g, s, hits, caret, x, y, w, name, Some((index, machine))),
-        }
+        device_row(g, s, hits, caret, x, y, w, name, Some((index, machine)));
         count += 1;
     }
     for name in s.device_names.iter().filter(|row| !row.local) {
@@ -378,39 +375,6 @@ fn device_row(
     g.rect(x, *y - 1.0, w, 1.0, theme::with_alpha(theme::border(), 140));
 }
 
-pub(super) const REMOVAL_NOTE: &str = "목록에서 연결만 지워요. 그 기기의 앱과 세션은 그대로예요";
-
-/// 이 줄을 지울지 묻는 중이면 그 확인.
-pub(super) fn removing(s: &Snapshot, index: usize) -> Option<&Editor> {
-    s.machine_edit.as_ref().filter(|editor| editor.deleting && editor.original.as_ref().is_some_and(|(at, _)| *at == index))
-}
-
-pub(super) fn removal_title(editor: &Editor) -> String {
-    let name = crate::render::pane_identity::device_name(&editor.label);
-    crate::native_strings::text("「{}」 연결을 제거할까요?").replace("{}", &name)
-}
-
-/// 제거 확인 — 누른 그 줄이 확인으로 바뀐다.
-fn removal_row(g: &mut gpu::GpuRenderer, s: &Snapshot, hits: &mut Vec<Hit>, x: f32, y: &mut f32, w: f32, editor: &Editor) {
-    let error_ink = theme::enforce_contrast_at(theme::danger(), theme::bg(), 4.5);
-    // 좁으면 단추가 글 아래로 내려간다.
-    let stacked = w < 420.0;
-    let room = if stacked { w } else { w - 176.0 };
-    let title = fit(g, &removal_title(editor), room, 12.0, true);
-    draw_text(g, x, *y + 8.0, &title, 12.0, error_ink, true);
-    let note = editor.error.as_deref().unwrap_or(REMOVAL_NOTE);
-    let note = fit(g, note, room, 10.5, false);
-    draw_text(g, x, *y + 28.0, &note, 10.5, if editor.error.is_some() { error_ink } else { theme::text_dim() }, false);
-    let top = if stacked { *y + 50.0 } else { *y + 14.0 };
-    button(g, s, hits, (x + w - 164.0, top, 64.0, CTL_H), "취소", Target::Setting(SettingsAction::CancelMachine), false);
-    let label = crate::native_strings::text("연결 제거");
-    let rect = crate::native_controls::content_button(g, (x + w - 92.0, top, 92.0, CTL_H), s.cursor, &label,
-        crate::native_controls::Style { danger: true, ..Default::default() });
-    register_clipped(g, hits, Target::Setting(SettingsAction::SaveMachine), rect, HitCursor::Pointer);
-    *y += if stacked { 92.0 } else { 60.0 };
-    g.rect(x, *y - 1.0, w, 1.0, theme::with_alpha(theme::border(), 140));
-}
-
 pub(super) fn display_address(value: &str) -> String {
     if let Some(word) = value.split_whitespace().next() {
         if let Ok(mut url) = url::Url::parse(word) {
@@ -564,9 +528,34 @@ pub(crate) struct Editor {
     pub(crate) address: String,
     pub(crate) deleting: bool,
     pub(crate) error: Option<String>,
+    /// 제거 확인 카드의 단추 자리 — 설정 창의 render 가 매 프레임 채운다(맥은 시트라 비어 있다).
+    pub(crate) rects: Vec<(RemoveBtn, Rect)>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum RemoveBtn {
+    Cancel,
+    Remove,
+}
+
+impl RemoveBtn {
+    pub(crate) const fn face(self) -> crate::confirm_card::Face {
+        match self {
+            Self::Cancel => crate::confirm_card::Face::CANCEL,
+            Self::Remove => crate::confirm_card::Face::DISCARD,
+        }
+    }
 }
 
 impl Editor {
+    /// 제거 확인의 제목과 설명. 못 지웠으면 설명 자리에 까닭이 선다.
+    pub(crate) fn removal_text(&self) -> (String, String) {
+        let name = crate::render::pane_identity::device_name(&self.label);
+        let title = crate::native_strings::text("「{}」 연결을 제거할까요?").replace("{}", &name);
+        let note = self.error.as_deref().unwrap_or("목록에서 연결만 지워요. 그 기기의 앱과 세션은 그대로예요");
+        (title, crate::native_strings::text(note).into_owned())
+    }
+
     pub(crate) fn existing(index: usize, entry: &Value) -> Self {
         let text = |key| entry.get(key).and_then(Value::as_str).unwrap_or_default();
         let address = ["base", "ssh", "host"]

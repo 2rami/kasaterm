@@ -191,10 +191,10 @@ impl App {
         false
     }
 
-    pub(crate) fn settings_window_handle(&self) -> Option<&Window> {
+    pub(crate) fn settings_window_handle(&self) -> Option<&Arc<Window>> {
         self.settings_window
             .as_ref()
-            .map(|view| view.window.as_ref())
+            .map(|view| &view.window)
     }
 
     pub(crate) fn settings_window_scale(&self) -> Option<f32> {
@@ -330,6 +330,10 @@ impl App {
         if self.settings_account_confirm() {
             self.account_switch_confirm = None;
         }
+        self.machine_edit.take_if(|edit| edit.deleting);
+        // 붙은 시트를 먼저 뗀다 — 창이 사라진 뒤에는 시트를 끝낼 부모가 없다.
+        #[cfg(target_os = "macos")]
+        self.mac_confirm_sync();
         self.settings_window = None;
         self.chrome_dirty = true;
         if let Some(window) = self.window.as_ref() {
@@ -358,6 +362,15 @@ impl App {
         self.account_switch_confirm
             .as_ref()
             .is_some_and(|p| p.surface == crate::session::ConfirmSurface::Settings)
+    }
+
+    pub(crate) fn machine_removal(&self) -> Option<&crate::native_settings::devices::Editor> {
+        self.machine_edit.as_ref().filter(|edit| edit.deleting)
+    }
+
+    /// 설정 창 위에 확인이 떠 있어 그 뒤가 눌리지 않는 동안.
+    pub(crate) fn settings_modal(&self) -> bool {
+        self.settings_account_confirm() || self.machine_removal().is_some()
     }
 
     pub(crate) fn settings_window_event(&mut self, event: WindowEvent) {
@@ -402,7 +415,7 @@ impl App {
                 view.gpu
                     .icon_tooltips
                     .pointer_changed((x, y), Instant::now());
-                let cursor = if self.settings_account_confirm() {
+                let cursor = if self.settings_modal() {
                     winit::window::CursorIcon::Default
                 } else {
                     self.native_settings_drag_move(x, y);
@@ -431,7 +444,7 @@ impl App {
                     return;
                 }
                 self.with_settings_window_input(|app| {
-                    if app.settings_account_confirm() {
+                    if app.settings_modal() {
                         if state == ElementState::Pressed {
                             if let Some(button) =
                                 app.account_switch_confirm.as_ref().and_then(|p| {
@@ -445,6 +458,14 @@ impl App {
                             {
                                 app.account_switch_pick(button);
                             }
+                            let removal = app.machine_removal().and_then(|edit| {
+                                edit.rects.iter()
+                                    .find(|(_, (rx, ry, rw, rh))| x >= *rx && y >= *ry && x < rx + rw && y < ry + rh)
+                                    .map(|(button, _)| *button)
+                            });
+                            if let Some(button) = removal {
+                                app.machine_removal_pick(button);
+                            }
                         }
                     } else if state == ElementState::Pressed {
                         app.native_settings_click(x, y);
@@ -456,7 +477,7 @@ impl App {
             }
             WindowEvent::MouseWheel { delta, .. } => {
                 let cursor = view.cursor(scale);
-                if !self.settings_account_confirm() {
+                if !self.settings_modal() {
                     self.native_settings_wheel(delta, cursor);
                 }
                 window.request_redraw();
@@ -471,7 +492,14 @@ impl App {
                     {
                         app.close_settings_window();
                     } else if app.settings_shell_find(&event) {
-                    } else if app.settings_account_confirm() {
+                    } else if app.machine_removal().is_some() {
+                        // Enter 도 취소다 — 목록에서 치던 Enter 가 기기를 지우면 안 된다.
+                        if event.state == ElementState::Pressed && !event.repeat
+                            && matches!(event.logical_key, Key::Named(NamedKey::Escape | NamedKey::Enter))
+                        {
+                            app.machine_removal_pick(crate::native_settings::devices::RemoveBtn::Cancel);
+                        }
+                    } else if app.settings_modal() {
                         if event.state == ElementState::Pressed && !event.repeat {
                             if let Key::Named(NamedKey::Escape | NamedKey::Enter) =
                                 event.logical_key
@@ -493,13 +521,13 @@ impl App {
                 window.request_redraw();
             }
             WindowEvent::Ime(ime) => {
-                if !self.settings_account_confirm() {
+                if !self.settings_modal() {
                     self.with_settings_window_input(|app| app.native_settings_ime(ime));
                 }
                 window.request_redraw();
             }
             WindowEvent::DroppedFile(path) => {
-                if !self.settings_account_confirm() {
+                if !self.settings_modal() {
                     self.with_settings_window_input(|app| app.native_settings_drop(path));
                 }
                 window.request_redraw();
@@ -578,12 +606,18 @@ impl App {
         g.maintain_atlas();
         g.clear_chrome();
         let output = crate::native_settings::paint(g, &snapshot);
-        if let Some(pending) = self
-            .account_switch_confirm
-            .as_mut()
-            .filter(|p| p.surface == crate::session::ConfirmSurface::Settings)
-        {
-            pending.rects = crate::render::paint_account_switch_confirm(g, (w, h), cursor, pending);
+        // 맥은 두 확인 모두 이 창의 시트로 뜬다(`popover_confirm.rs`) — AppKit 폼이 이 그림을 덮는다.
+        if !cfg!(target_os = "macos") {
+            if let Some(pending) = self
+                .account_switch_confirm
+                .as_mut()
+                .filter(|p| p.surface == crate::session::ConfirmSurface::Settings)
+            {
+                pending.rects = crate::render::paint_account_switch_confirm(g, (w, h), cursor, pending);
+            }
+            if let Some(edit) = self.machine_edit.as_mut().filter(|edit| edit.deleting) {
+                edit.rects = crate::render::paint_machine_removal(g, (w, h), cursor, edit);
+            }
         }
         Self::paint_icon_tooltip(g, cursor, (w, h));
         if let Err(error) = g.render(&[], scale, 0.0, true) {

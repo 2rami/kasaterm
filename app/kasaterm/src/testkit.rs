@@ -570,7 +570,7 @@ impl App {
             to: "acct-1".to_string(),
             to_label: "지메일".to_string(),
             impact,
-            surface: crate::session::ConfirmSurface::Main,
+            surface: if self.settings_window_open() { crate::session::ConfirmSurface::Settings } else { crate::session::ConfirmSurface::Main },
             rects: Vec::new(),
         });
         self.chrome_dirty = true;

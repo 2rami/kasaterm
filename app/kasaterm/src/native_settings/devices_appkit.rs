@@ -39,10 +39,7 @@ fn other_devices(s: &Snapshot) -> Group {
         if name.is_some_and(|row| row.local) {
             continue;
         }
-        group.push(match devices::removing(s, index) {
-            Some(editor) => removal_row(editor),
-            None => device_row(s, name, Some((index, machine))),
-        });
+        group.push(device_row(s, name, Some((index, machine))));
     }
     for name in s.device_names.iter().filter(|row| !row.local) {
         if !s.machines.iter().any(|machine| matches_name(name, machine)) {
@@ -140,16 +137,6 @@ fn device_row(s: &Snapshot, name: Option<&DeviceNameRow>, machine: Option<(usize
         buttons.push(Button::new("기기 연결 제거", SettingsAction::RemoveMachine(index)).symbol("trash"));
     }
     Row::new(shown, hint, (!buttons.is_empty()).then_some(Control::Buttons(buttons))).icon(art)
-}
-
-/// 제거 확인 — 누른 그 줄이 확인으로 바뀐다. 목록 아래에 묶음으로 띄우던 때는 누른 자리와 떨어져 무엇을 지우는지 이어지지 않았다.
-fn removal_row(editor: &Editor) -> Row {
-    let row = Row::new(devices::removal_title(editor), editor.error.as_deref().unwrap_or(devices::REMOVAL_NOTE), Some(Control::Buttons(vec![
-        Button::new("취소", SettingsAction::CancelMachine),
-        Button::new("연결 제거", SettingsAction::SaveMachine).destructive(),
-    ])))
-    .icon(icon_art(&crate::device_icons::icon(&editor.label)));
-    if editor.error.is_some() { row.warn() } else { row }
 }
 
 fn editor_group(editor: &Editor) -> Group {

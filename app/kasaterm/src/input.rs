@@ -2257,7 +2257,7 @@ impl App {
                 return;
             }
             self.with_settings_window_input(|app| {
-                if !app.settings_account_confirm() { app.native_settings_paste_clipboard(); }
+                if !app.settings_modal() { app.native_settings_paste_clipboard(); }
             });
             return;
         }
