@@ -125,7 +125,7 @@ macOS 가 접근 허락 창을 띄우므로 재지 않는다. `du` 는 APFS 복�
 맥북의 알림·사이드바 카드가 본 길이다.
 
 맥미니를 채우던 릴리스 도구의 계획 작업 폴더는 릴리스 도구가 스스로 거둔다 — tick 끝의 `tools/release/plan_sweep.py` 가
-최근 5개와 아직 안 끝난 요청이 가리키는 계획은 두고, 나머지의 `plans/<id>/work/`(격리 워크트리·dmg·자산, 버전마다 0.9GB)를
+최근 2개와 아직 안 끝난 요청이 가리키는 계획은 두고, 나머지의 `plans/<id>/work/`(격리 워크트리·dmg·자산, 버전마다 1.1GB)를
 지운다. `plan.json`·`state.json` 은 남겨 대기열이 옛 계획을 다시 읽어도 깨지지 않는다. 디스크 지키기는 그 상태 폴더를
 손대지 않는다([automatic-preview-updates.md](automatic-preview-updates.md)).
 

@@ -13,7 +13,9 @@ import subprocess
 from tools.release import policy
 from tools.release.common import Refused
 
-KEEP = 5
+# 끝난 계획의 work/ 는 다시 읽지 않고 산출물은 GitHub 릴리스에 있다. 지금 굽는 계획은 따로 지키므로, 바로 앞 버전을
+# 들여다볼 하나만 더 있으면 된다. 버전마다 1.1GB 라 5개를 두면 하루 여러 번 내는 날 5GB 넘게 묶인다.
+KEEP = 2
 
 
 def live_plans(ledger):

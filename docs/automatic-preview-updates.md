@@ -153,10 +153,11 @@ controller 는 게시 job 만 실패하고 표식이 `KASATERM_APPCAST_CAS_EXHAU
 
 ### 끝난 계획 거두기
 
-계획마다 `plans/<id>/work/` 에 격리 워크트리·dmg·자산(버전마다 0.9GB 남짓)이 남는다. 지우는 곳이 없어 맥미니에 38개 29GB 가
-쌓였다(2026-11-13). tick 끝에 `plan_sweep.py` 가 최근 5개와 아직 안 끝난 요청(지금 굽는 것·`cancelled_plans` 포함)이
+계획마다 `plans/<id>/work/` 에 격리 워크트리·dmg·자산(버전마다 1.1GB 남짓)이 남는다. 지우는 곳이 없어 맥미니에 38개 29GB 가
+쌓였다(2026-11-13). tick 끝에 `plan_sweep.py` 가 최근 2개와 아직 안 끝난 요청(지금 굽는 것·`cancelled_plans` 포함)이
 가리키는 계획은 두고 나머지의 `work/` 를 지운다 — 워크트리는 checkout 에서 `git worktree remove` 로 떼고 `prune` 한다.
-`plan.json`·`state.json` 은 남긴다. 실패해도 그 tick 의 결과는 그대로다(`symbols` 와 같은 꼴).
+`plan.json`·`state.json` 은 남긴다. 실패해도 그 tick 의 결과는 그대로다(`symbols` 와 같은 꼴). 끝난 계획의 `work/` 는 다시
+읽는 곳이 없고 산출물은 릴리스에 있어, 처음의 5개를 2개로 줄였다(2026-12-25, 5개가 5.3GB).
 
 tick 들이 같이 쓰는 `<상태폴더>/target` 도 버전마다 워크스페이스 버전이 올라 우리 크레이트가 새 해시로 다시 구워지면서
 옛 해시가 하루 2GB 남짓씩 쌓였다(2026-12-17, 11GB). 그 볼륨은 읽어도 atime 이 안 바뀌어 「마지막으로 쓴 때」를 볼 수 없으므로,
