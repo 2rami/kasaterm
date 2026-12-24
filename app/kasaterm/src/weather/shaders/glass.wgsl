@@ -27,10 +27,11 @@ fn fs_glass(in: VOut) -> @location(0) vec4f {
     let comp = vec4f(rd.rgb + dl.rgb - 2.0 * rd.rgb * dl.rgb, max(rd.a, dl.a));
     let fw = max(fwidth(comp.a), 0.02);
     let px = in.uv * g.res.xy;
-    let sharp = textureSampleLevel(scene, samp, in.uv, 0.0).rgb;
+    let under = textureSampleLevel(scene, samp, in.uv, 0.0);
+    let sharp = under.rgb;
     let ri = region_of(px, 0.0);
     if (ri < 0 || guarded(px, ri)) {
-        return vec4f(sharp, 1.0);
+        return under;
     }
     let r = rg.rect[ri];
     let a = rg.a[ri];
@@ -77,5 +78,5 @@ fn fs_glass(in: VOut) -> @location(0) vec4f {
         }
     }
 
-    return vec4f(col, 1.0);
+    return over_frame(under, col);
 }

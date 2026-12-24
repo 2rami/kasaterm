@@ -10,10 +10,10 @@
 @fragment
 fn fs_panel(in: VOut) -> @location(0) vec4f {
     let px = in.uv * g.res.xy;
-    let base = textureSampleLevel(scene, samp, in.uv, 0.0).rgb;
+    let base = textureSampleLevel(scene, samp, in.uv, 0.0);
     let ri = region_of(px, 1.0);
     if (ri < 0 || rg.b[ri].y <= 0.0) {
-        return vec4f(base, 1.0);
+        return base;
     }
     let r = rg.rect[ri];
     // Sample inside the panel's own texels so the border reads as a wall, not a cliff.
@@ -30,6 +30,6 @@ fn fs_panel(in: VOut) -> @location(0) vec4f {
     let off = -normalize(cross(dy, dx)).xz;
     let spec = pow(max(0.0, dot(off, normalize(vec2f(-0.6, -1.0)))), 4.0);
     let o = cap(off * REFRACT_CAP * g.t.z, REFRACT_CAP * g.t.z);
-    let refr = textureSampleLevel(scene, samp, in.uv + o * g.res.zw, 0.0).rgb;
-    return vec4f(refr + vec3f(0.9, 0.95, 1.0) * spec * 0.3, 1.0);
+    let refr = textureSampleLevel(scene, samp, in.uv + o * g.res.zw, 0.0);
+    return over_frame(refr, refr.rgb + vec3f(0.9, 0.95, 1.0) * spec * 0.3);
 }

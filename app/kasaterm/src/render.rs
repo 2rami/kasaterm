@@ -1676,6 +1676,7 @@ impl App {
         drop(sidebar_frame);
         // 지금 보는 창이 다른 기기 방의 보기 창이면 그 기계 절의 카드가 「보는 중」으로 선다.
         self.info.navigation.viewing = self.remote_view_of_window(self.active_window);
+        self.keep_viewed_room_open();
         // 그 방 안에서 지금 포커스한 거울의 원본 pane — 본기기 배치도의 「지금 보는 칸」 테두리.
         self.info.navigation.viewing_cur = self.ws.lock().ok().and_then(|ws| ws.active_pane.clone())
             .and_then(|pane| kasa_remote::remote::remote_info(&pane)).map(|info| info.remote_id);

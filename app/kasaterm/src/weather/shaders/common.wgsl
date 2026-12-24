@@ -17,6 +17,12 @@ const PI: f32 = 3.14159265;
 // until its ripple offset was halved, and that halved value is the cap.
 const REFRACT_CAP: f32 = 7.0;
 
+// The frame is premultiplied and the window may let the desktop through behind the chrome: writing
+// alpha 1 here turned the sidebar opaque only in rooms with rain. Light added on top covers what it lights.
+fn over_frame(base: vec4f, col: vec3f) -> vec4f {
+    return vec4f(col, clamp(max(base.a, max(col.r, max(col.g, col.b))), 0.0, 1.0));
+}
+
 @vertex
 fn vs_full(@builtin(vertex_index) i: u32) -> VOut {
     let p = vec2f(f32((i << 1u) & 2u), f32(i & 2u));

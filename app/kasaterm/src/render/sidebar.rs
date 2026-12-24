@@ -196,7 +196,7 @@ pub(super) fn paint_layouts(
         // 얼굴은 어느 상태에서나 남는다 — 누구인지는 얼굴이, 무엇인지는 테두리와 그 옆 그림·낱말이 말한다.
         let posed = info.signal.is_some_and(|s| s.paint_pose(g, &info.who, (fx, fy, face), info.quiet));
         if !spoken {
-            crate::room_row::cell_face(g, &info.person(), posed, (mx, my, mw, mh), ground);
+            crate::room_row::cell_face(g, &info.person(), posed, true, (mx, my, mw, mh), ground);
         } else if !posed {
             let walked = info.busy
                 && draw_student_walk(

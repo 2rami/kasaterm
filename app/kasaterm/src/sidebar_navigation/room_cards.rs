@@ -221,6 +221,22 @@ impl App {
         self.session_touched = true;
         self.chrome_dirty = true;
     }
+    /// 보는 방이 펴져 있으면 펴 둔 방으로 적어, 다른 방으로 가도 그대로 펴져 있게 한다.
+    pub(crate) fn keep_viewed_room_open(&mut self) {
+        let nav = &mut self.info.navigation;
+        let Some((label, ids)) = &nav.viewing else {
+            if !self.collapsed_windows.contains(&self.active_window) {
+                nav.room_cards.keep_open(RoomId::Local(self.active_window), true);
+            }
+            return;
+        };
+        let Some(machine) = self.info.machines_col.machines.iter().find(|m| m.label == *label) else { return };
+        let viewed = rooms(machine).into_iter()
+            .filter(|(_, list)| list.iter().any(|r| ids.contains(&r.remote_id)))
+            .map(|(room, list)| room_key(label, list[0].window, &room))
+            .filter(|key| !nav.collapsed_rooms.contains(key));
+        for key in viewed { nav.room_cards.keep_open(RoomId::Remote(key), true); }
+    }
     pub(crate) fn hide_sidebar_room(&mut self, room: RoomId) {
         match room {
             RoomId::Local(i) => { if i < self.windows.len() { self.info.navigation.room_cards.prefs.local_hidden.insert(i); } }

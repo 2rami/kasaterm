@@ -259,6 +259,14 @@ fn typing(g: &mut gpu::GpuRenderer, (right, bottom): (f32, f32), under: [u8; 4])
     }
 }
 
+/// 쉬는 중 — 부르지 않는 상태라 색 없이 흐린 달로 앉는다.
+fn resting(g: &mut gpu::GpuRenderer, (x, y): (f32, f32), under: [u8; 4]) {
+    const D: f32 = 13.0;
+    g.round_rect_fill(x - 1.5, y - 1.5, D + 3.0, D + 3.0, (D + 3.0) * 0.5, under);
+    g.round_rect_fill(x, y, D, D, D * 0.5, theme::lerp(under, theme::text(), 0.18));
+    g.queue_icon("moon", x + 2.0, y + 2.0, D - 4.0, theme::text_dim());
+}
+
 /// 얼굴 모서리의 상태 — 바탕색 테를 둘러 같은 색 머리카락 위에서도 읽힌다.
 pub(crate) fn corner(g: &mut gpu::GpuRenderer, signal: PaneSignal, (x, y): (f32, f32), under: [u8; 4]) {
     const D: f32 = 13.0;
@@ -280,13 +288,22 @@ pub(crate) fn corner(g: &mut gpu::GpuRenderer, signal: PaneSignal, (x, y): (f32,
 /// 이보다 좁은 칸에는 얼굴과 상태만 앉힌다 — 글은 「계정 …」처럼 잘려 아무것도 못 가르고, 무슨 일인지는 방 줄이 말한다.
 pub(crate) const CELL_WORDS_W: f32 = 130.0;
 
-/// 좁은 칸의 얼굴. 뒤에서 도는 일은 이름까지 말해야 해서 자리가 되면 얼굴 아래에 적는다.
-pub(crate) fn cell_face(g: &mut gpu::GpuRenderer, p: &Person, posed: bool, (x, y, w, h): Rect, under: [u8; 4]) {
+/// 좁은 칸의 얼굴. 뒤에서 도는 일은 이름까지 말해야 해서 자리가 되면 얼굴 아래에 적는다. 하는 중과 쉬는 중도 표식을 단다 —
+/// 얼굴만 남기면 둘이 안 갈리고 상태를 못 받은 칸처럼 읽힌다. `live` 가 아니면(끊긴 기기) 쉰다고 말하지 않는다.
+pub(crate) fn cell_face(g: &mut gpu::GpuRenderer, p: &Person, posed: bool, live: bool, (x, y, w, h): Rect, under: [u8; 4]) {
     let size = cell_face_size((x, y, w, h));
     let caption = p.behind.as_ref().filter(|_| p.signal == Some(PaneSignal::Behind) && h >= size + 24.0 && w >= 56.0);
     let (fx, fy) = (x + (w - size) * 0.5, y + (h - size) * 0.5 - if caption.is_some() { 8.0 } else { 0.0 });
     if !posed { p.paint(g, (fx, fy), size); }
-    if let Some(signal) = p.signal.filter(|_| size >= 16.0) { corner(g, signal, (fx + size - 9.0, fy + size - 12.0), under); }
+    if size >= 16.0 {
+        let at = (fx + size - 9.0, fy + size - 12.0);
+        match p.signal {
+            Some(signal) => corner(g, signal, at, under),
+            None if p.busy => typing(g, (fx + size + 4.0, fy + size + 1.0), under),
+            None if live && p.is_agent() => resting(g, at, under),
+            None => {}
+        }
+    }
     if let Some(name) = caption {
         let name = crate::screenread::clip_px(g, name, 10.5, false, w - 10.0);
         let tw = g.measure_chrome_text(&name, 10.5, false);

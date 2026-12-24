@@ -558,7 +558,7 @@ fn draw_cell(
     let phase = crate::sprites::anim_phase_secs();
     let who = deck.iter().find(|r| !r.name.is_empty()).map_or("", |r| r.name.as_str());
     let posed = signal.is_some_and(|s| s.paint_pose(g, who, (fx, fy, face), done == Some(true)));
-    if !spoken { crate::room_row::cell_face(g, &deck_person(machine, deck, done), posed, cell, ground); }
+    if !spoken { crate::room_row::cell_face(g, &deck_person(machine, deck, done), posed, machine.online, cell, ground); }
     let walked = spoken && !posed && busy && crate::sprites::draw_student_walk(g, who, fx, fy, face, phase);
     if spoken && !posed && !walked && !crate::sprites::draw_student_face_anim(g, who, fx, fy, face, phase) {
         let size = face.min(16.0);

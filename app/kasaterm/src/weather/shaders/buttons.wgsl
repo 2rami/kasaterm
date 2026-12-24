@@ -6,7 +6,7 @@
 
 struct B {
     n: vec4f,               // count
-    b: array<vec4f, 64>,    // centre x, y, half width, half height (px)
+    b: array<vec4f, 64>,    // centre x, y, reach x, y (px)
     s: array<vec4f, 64>,    // hover, press, inflate (1 enabled, 0 disabled), ring age s (<0 none)
     c: array<vec4f, 64>,    // rect the ring stays in (px)
     m: array<vec4f, 64>,    // row, 0, 0, 0
@@ -29,9 +29,9 @@ fn sd_btn(p: vec2f, i: i32) -> f32 {
     let off = 1.0 - clamp(s.z, 0.0, 1.2);
     let sx = 1.0 + 0.16 * s.y + 0.1 * off;
     let sy = max(1.0 - 0.24 * s.y - 0.3 * off, 0.3);
-    let half = b.zw * (1.0 + 0.1 * s.x);
+    let reach = b.zw * (1.0 + 0.1 * s.x);
     let q = (p - b.xy) / vec2f(sx, sy);
-    return sd_round_box(q, half, min(half.x, half.y)) * min(sx, sy);
+    return sd_round_box(q, reach, min(reach.x, reach.y)) * min(sx, sy);
 }
 
 fn field(p: vec2f) -> f32 {
@@ -55,7 +55,7 @@ fn field(p: vec2f) -> f32 {
 
 @fragment
 fn fs_final(in: VOut) -> @location(0) vec4f {
-    return vec4f(textureSampleLevel(scene, samp, in.uv, 0.0).rgb, 1.0);
+    return textureSampleLevel(scene, samp, in.uv, 0.0);
 }
 
 struct GI {
@@ -79,7 +79,8 @@ fn vs_group(@builtin(vertex_index) vi: u32, gi: GI) -> VOut {
 fn fs_group(in: VOut) -> @location(0) vec4f {
     let px = in.pos.xy;
     let pt = g.t.z;
-    var col = textureSampleLevel(scene, samp, px * g.res.zw, 0.0).rgb;
+    let under = textureSampleLevel(scene, samp, px * g.res.zw, 0.0);
+    var col = under.rgb;
     var touched = false;
 
     let n = i32(bt.n.x);
@@ -112,7 +113,7 @@ fn fs_group(in: VOut) -> @location(0) vec4f {
         if (!touched) {
             discard;
         }
-        return vec4f(col, 1.0);
+        return over_frame(under, col);
     }
     // Merged drops blend their centre and state smoothly; taking the nearest one leaves a
     // seam where the nearest switches inside a bridge.
@@ -158,5 +159,5 @@ fn fs_group(in: VOut) -> @location(0) vec4f {
         lc += vec3f(spec + caustic + rim);
         col = mix(col, lc, 1.0 - smoothstep(-0.75, 0.75, f));
     }
-    return vec4f(col, 1.0);
+    return over_frame(under, col);
 }

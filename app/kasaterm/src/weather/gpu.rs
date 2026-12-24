@@ -620,8 +620,16 @@ mod shader_tests {
 
     /// 셰이더는 앱이 날씨를 켜는 순간에야 읽힌다 — 틀리면 그때 앱이 죽는다.
     #[test]
-    fn the_work_weather_shaders_are_valid() {
-        for (source, regions) in [(include_str!("shaders/showers.wgsl"), true), (include_str!("shaders/rim.wgsl"), false)] {
+    fn the_weather_shaders_are_valid() {
+        for (source, regions) in [
+            (include_str!("shaders/showers.wgsl"), true), (include_str!("shaders/rim.wgsl"), false),
+            (include_str!("shaders/rain.wgsl"), true), (include_str!("shaders/panel.wgsl"), true),
+            (include_str!("shaders/glass.wgsl"), true), (include_str!("shaders/buttons.wgsl"), false),
+        ] {
+            // 화면을 통째로 다시 쓰는 패스가 투명도를 1 로 채우면 비가 오는 방에서만 창 유리가 꺼진다.
+            for opaque in [".rgb, 1.0)", "vec4f(col, 1.0)", "vec4f(base, 1.0)", "vec4f(sharp, 1.0)"] {
+                assert!(!source.contains(opaque), "{opaque}");
+            }
             // naga 는 받아들이지만 Metal 이 못 읽는 이름 — 이 시험을 지나고도 앱이 죽었다.
             for word in source.split(|c: char| !c.is_alphanumeric() && c != '_') {
                 assert!(!["half", "half2", "half3", "half4", "uchar", "ushort", "uint", "device", "thread", "constant"].contains(&word), "{word}");

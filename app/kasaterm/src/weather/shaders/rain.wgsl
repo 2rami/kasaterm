@@ -74,13 +74,14 @@ fn fs_scene(in: VOut) -> @location(0) vec4f {
     let r = textureSampleLevel(rain, samp, in.uv, 0.0);
     let mood = clamp(r.z / 2.2, 0.0, 1.0);
     let bend = cap(vec2f(r.y, 0.0), REFRACT_CAP * g.t.z);
-    var col = textureSampleLevel(frame, samp, in.uv + bend * g.res.zw, 0.0).rgb;
+    let under = textureSampleLevel(frame, samp, in.uv + bend * g.res.zw, 0.0);
+    var col = under.rgb;
     col *= mix(vec3f(1.0), vec3f(0.8, 0.84, 0.92), mood);
     col += vec3f(0.72, 0.8, 0.9) * r.x;
-    return vec4f(col, 1.0);
+    return over_frame(under, col);
 }
 
 @fragment
 fn fs_copy(in: VOut) -> @location(0) vec4f {
-    return vec4f(textureSampleLevel(frame, samp, in.uv, 0.0).rgb, 1.0);
+    return textureSampleLevel(frame, samp, in.uv, 0.0);
 }
