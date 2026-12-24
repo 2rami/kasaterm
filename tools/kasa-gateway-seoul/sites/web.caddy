@@ -146,3 +146,8 @@ update.kasa.page {
 debut.kasa.page {
 	import tunneled 18890
 }
+
+# 상점의 옛 미리보기 이름 — 깔린 Kasa Studio 의 기본 상점 주소라 남긴다. 미리보기 사본 대신 같은 상점으로 보낸다.
+l2d-shop-q8zt.2rami.dev, l2d-shop-q8zt.debimarlene.com {
+	import tunneled_as 18890 debut.kasa.page
+}
