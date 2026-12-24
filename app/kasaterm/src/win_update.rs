@@ -130,7 +130,7 @@ mod imp {
         }
     }
 
-    /// 주기 확인 — 건너뛴 버전은 거르고, 서 있는 카드(받는 중·다른 결정)를 덮지 않는다.
+    /// 주기 확인 — 건너뛴 버전은 거르고, 받는 중인 것은 덮지 않는다. 받아 둔 버전보다 새것이면 갈아탄다.
     fn probe() {
         let Some(item) = fetch_item("15") else { return };
         update_card::mark_checked();
@@ -138,7 +138,7 @@ mod imp {
             return;
         }
         let settings = crate::socket::read_settings();
-        if !should_offer(&item.version, settings[SKIPPED_KEY].as_str()) || update_card::current().is_some() {
+        if !should_offer(&item.version, settings[SKIPPED_KEY].as_str()) || !update_card::gives_way(update_card::current().as_ref(), &item.version) {
             return;
         }
         offer(item);

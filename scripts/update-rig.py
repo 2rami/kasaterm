@@ -79,6 +79,7 @@ def main():
     ap.add_argument("--template", default=str(Path.home() / "Applications/kasaterm.app"))
     ap.add_argument("--port", type=int)
     ap.add_argument("--extra-env", action="append", default=[], help="KEY=VALUE, 새 버전 LSEnvironment 에만")
+    ap.add_argument("--later", action="store_true", help="받아 둔 사이 나올 0.0.3 도 굽는다(serve/appcast-later.xml)")
     args = ap.parse_args()
     root = Path(args.root)
     root.mkdir(parents=True, exist_ok=True)
@@ -95,33 +96,40 @@ def main():
 
     template = Path(args.template)
     make_bundle(template, Path(args.binary), root / "app" / f"{NAME}.app", "0.0.1", pub, env)
-    new = root / "build" / f"{NAME}.app"
     new_env = dict(env, **dict(kv.split("=", 1) for kv in args.extra_env))
-    make_bundle(template, Path(args.new_binary or args.binary), new, "0.0.2", pub, new_env)
-    dmg = root / "serve" / f"{NAME}-0.0.2.dmg"
-    dmg.unlink(missing_ok=True)
-    subprocess.run(["hdiutil", "create", "-quiet", "-volname", NAME, "-srcfolder", str(new),
-                    "-format", "ULFO", "-ov", str(dmg)], check=True)
-    data = dmg.read_bytes()
-    sig = base64.b64encode(key.sign(data)).decode()
-    (root / "serve/appcast.xml").write_text(f"""<?xml version="1.0" standalone="yes"?>
+
+    def publish(version, feed_name):
+        new = root / "build" / f"{NAME}.app"
+        make_bundle(template, Path(args.new_binary or args.binary), new, version, pub, new_env)
+        dmg = root / "serve" / f"{NAME}-{version}.dmg"
+        dmg.unlink(missing_ok=True)
+        subprocess.run(["hdiutil", "create", "-quiet", "-volname", NAME, "-srcfolder", str(new),
+                        "-format", "ULFO", "-ov", str(dmg)], check=True)
+        data = dmg.read_bytes()
+        sig = base64.b64encode(key.sign(data)).decode()
+        (root / "serve" / feed_name).write_text(f"""<?xml version="1.0" standalone="yes"?>
 <rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0">
     <channel>
         <title>{NAME}</title>
         <item>
-            <title>0.0.2</title>
+            <title>{version}</title>
             <pubDate>Fri, 02 Oct 2026 05:00:00 +0000</pubDate>
-            <sparkle:version>0.0.2</sparkle:version>
-            <sparkle:shortVersionString>0.0.2</sparkle:shortVersionString>
+            <sparkle:version>{version}</sparkle:version>
+            <sparkle:shortVersionString>{version}</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>11.0</sparkle:minimumSystemVersion>
             <enclosure url="http://127.0.0.1:{port}/{dmg.name}" length="{len(data)}" type="application/octet-stream" sparkle:edSignature="{sig}"/>
         </item>
     </channel>
 </rss>
 """)
+        return len(data)
+
+    size = publish("0.0.2", "appcast.xml")
+    if args.later:
+        publish("0.0.3", "appcast-later.xml")
     (root / "rig.env").write_text("".join(f"export {k}={json.dumps(v)}\n" for k, v in env.items()))
     print(json.dumps({"port": port, "feed": feed, "app": str(root / "app" / f"{NAME}.app"),
-                      "dmg_bytes": len(data)}))
+                      "dmg_bytes": size}))
 
 
 if __name__ == "__main__":

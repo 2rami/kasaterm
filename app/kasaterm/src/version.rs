@@ -89,22 +89,23 @@ pub(crate) const MAC_STABLE_FEEDS: FeedUrls = FeedUrls {
     fallback: "https://2rami.github.io/kasaterm/appcast.xml",
 };
 
+/// 피드 하나를 읽는다. `proto` 는 curl 이 허락할 길이다 — 리그의 루프백 피드만 `http` 다.
+pub(crate) fn read_feed<T>(url: &str, proto: &str, timeout: &str, parse: impl Fn(&str) -> Option<T>) -> Option<T> {
+    let curl = if cfg!(windows) { "curl.exe" } else { "curl" };
+    let proto = format!("={proto}");
+    let out = crate::proc::command(curl)
+        .args(["-fsSL", "--proto", &proto, "--proto-redir", &proto, "--max-time", timeout, url])
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    parse(std::str::from_utf8(&out.stdout).ok()?)
+}
+
 impl FeedUrls {
     pub(crate) fn fetch<T>(self, timeout: &str, parse: impl Fn(&str) -> Option<T>) -> Option<T> {
-        #[cfg(windows)]
-        let curl = "curl.exe";
-        #[cfg(not(windows))]
-        let curl = "curl";
-        self.try_each(|url| {
-            let out = crate::proc::command(curl)
-                .args(["-fsSL", "--proto", "=https", "--proto-redir", "=https", "--max-time", timeout, url])
-                .output()
-                .ok()?;
-            if !out.status.success() {
-                return None;
-            }
-            parse(std::str::from_utf8(&out.stdout).ok()?)
-        })
+        self.try_each(|url| read_feed(url, "https", timeout, &parse))
     }
 
     fn try_each<T>(self, mut attempt: impl FnMut(&str) -> Option<T>) -> Option<T> {

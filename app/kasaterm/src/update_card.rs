@@ -180,6 +180,15 @@ fn keeps_waiting(stage: Option<&Stage>, waiting: Option<&str>) -> bool {
     }
 }
 
+/// 서 있는 단계가 더 새 버전에 자리를 내주나 — 찾기만 했거나 받아만 둔 버전일 때다. 받는 중·설치 중은 끝까지 둔다.
+pub(crate) fn gives_way(stage: Option<&Stage>, newer: &str) -> bool {
+    match stage {
+        None => true,
+        Some(Stage::Found { version, .. } | Stage::Ready { version }) => crate::win_sparkle::version_newer(newer, version),
+        _ => false,
+    }
+}
+
 pub(crate) fn current() -> Option<Stage> {
     STAGE.lock().ok().and_then(|s| s.clone())
 }
@@ -1037,6 +1046,20 @@ mod tests {
 
     fn facts() -> Facts {
         Facts { later_installs: true, ..Default::default() }
+    }
+
+    #[test]
+    fn only_a_version_that_is_waiting_gives_way_to_a_newer_one() {
+        let held = |version: &str| [Stage::Found { version: version.into(), note: None }, Stage::Ready { version: version.into() }];
+        assert!(gives_way(None, "0.2.395"));
+        for stage in held("0.2.394") {
+            assert!(gives_way(Some(&stage), "0.2.395"));
+            assert!(!gives_way(Some(&stage), "0.2.394") && !gives_way(Some(&stage), "0.2.393"));
+        }
+        for stage in [Stage::Downloading { version: "0.2.394".into(), got: 1, total: 2 }, Stage::Installing { version: "0.2.394".into() },
+            Stage::RestartPending { version: "0.2.394".into() }] {
+            assert!(!gives_way(Some(&stage), "0.2.395"));
+        }
     }
 
     #[test]

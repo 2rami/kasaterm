@@ -16,6 +16,7 @@
 use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
@@ -31,6 +32,9 @@ use crate::version::{self, UpdatePolicy};
 const FIRST_PROBE: Duration = Duration::from_secs(10);
 const PROBE_EVERY: Duration = Duration::from_secs(3600);
 const PROBE_WHILE_BUSY: Duration = Duration::from_secs(30);
+/// 찾았거나 받아 둔 버전이 사람이나 쉴 때를 기다리는 동안 더 새 버전을 보는 사이. Sparkle 은 답을 받을 때까지 다음 확인을
+/// 열지 않아, 그대로 두면 다시 켠 뒤에야 더 새 버전을 알고 또 다시 켜야 한다.
+const NEWER_EVERY: Duration = Duration::from_secs(600);
 const RETRY_WHILE_BUSY: Duration = Duration::from_millis(250);
 
 /// `SPUUserUpdateChoice`.
@@ -90,6 +94,44 @@ pub(crate) fn respond(action: Action) {
     if !answered || matches!(action, Action::Skip | Action::Later | Action::Cancel) {
         update_card::post(None);
     }
+}
+
+/// 앱이 직접 읽어 온 피드의 최신 버전.
+static NEWEST: Mutex<Option<String>> = Mutex::new(None);
+static LOOKING: AtomicBool = AtomicBool::new(false);
+
+fn look_at_feed(rig: Option<String>) {
+    if LOOKING.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    std::thread::spawn(move || {
+        let parse = crate::win_sparkle::parse_appcast_version;
+        let newest = match rig {
+            Some(url) => version::read_feed(&url, "http", "8", parse),
+            None => version::MAC_STABLE_FEEDS.fetch("8", parse),
+        };
+        if newest.is_some() {
+            update_card::mark_checked();
+        }
+        if let Ok(mut slot) = NEWEST.lock() {
+            *slot = newest;
+        }
+        LOOKING.store(false, Ordering::Release);
+    });
+}
+
+/// 쥐고 있던 버전을 내려놓는다. 받아 둔 것은 `SKIP` 이라야 설치 예약까지 거둔다 — `DISMISS` 면 끌 때 옛 버전이 깔리고,
+/// 다음 확인도 새 버전 대신 그것을 다시 내민다.
+fn let_go(stage: &Stage) -> bool {
+    let answer = if matches!(stage, Stage::Ready { .. }) { CHOICE_SKIP } else { CHOICE_DISMISS };
+    let Some(reply) = CHOICE.with(|slot| slot.borrow_mut().take()) else { return false };
+    reply.call((answer,));
+    let asked = update_card::asked();
+    update_card::post(None);
+    if asked {
+        update_card::set_asked();
+    }
+    true
 }
 
 fn request_relaunch() {
@@ -548,6 +590,13 @@ pub(crate) struct Updater {
     /// 한 시간마다 확인해 묻지 않고 받고 쉴 때 다시 켠다. 꺼져 있으면 Info.plist 의 하루 주기에 받기는 사람이 고른다.
     automatic: bool,
     next_probe: Cell<Instant>,
+    /// 기다리는 버전이 있을 때 피드를 다시 볼 때.
+    next_look: Cell<Instant>,
+    /// 내려놓은 뒤 Sparkle 이 그 흐름을 접으면 새로 확인할 때.
+    recheck: Cell<Option<Instant>>,
+    /// 마지막으로 갈아탄 버전.
+    traded: RefCell<String>,
+    rig: Option<String>,
 }
 
 /// 이 프로세스에만 거는 값이다. 자동 받기를 꺼도 사용자 설정에 남지 않는다. 확인 예약은 `tick` 이
@@ -576,8 +625,8 @@ pub(crate) fn init() -> Option<Updater> {
     let isolated = crate::verification_run() || crate::version::isolated_environment(|key| std::env::var_os(key).is_some());
     let rig = rig_feed(std::env::var("KASATERM_UPDATE_RIG_FEED").ok().as_deref());
     if rig.is_none() && !installed_app(&exe, &home, isolated) { return None; }
-    let (policy, appcast) = if let Some(rig) = rig {
-        (UpdatePolicy::resolve(&crate::socket::read_settings()), Appcast::new(&rig, None))
+    let (policy, appcast) = if let Some(rig) = &rig {
+        (UpdatePolicy::resolve(&crate::socket::read_settings()), Appcast::new(rig, None))
     } else {
         let urls = version::MAC_STABLE_FEEDS;
         (version::update_policy(), Appcast::new(urls.primary, Some(urls.fallback)))
@@ -626,6 +675,10 @@ pub(crate) fn init() -> Option<Updater> {
             delegate,
             automatic,
             next_probe: Cell::new(Instant::now() + FIRST_PROBE),
+            next_look: Cell::new(Instant::now()),
+            recheck: Cell::new(None),
+            traded: RefCell::default(),
+            rig,
         })
     }
 }
@@ -633,6 +686,40 @@ pub(crate) fn init() -> Option<Updater> {
 impl Updater {
     pub(crate) fn automatic(&self) -> bool {
         self.automatic
+    }
+
+    /// 기다리는 버전보다 새것이 나왔으면 그것으로 갈아탄다. 자동 받기를 끈 기기가 받아 둔 것은 사람이 고른 것이라 확인을 누를 때만 본다.
+    fn trade_up(&self, now: Instant) {
+        if self.recheck.get().is_some_and(|at| now >= at) {
+            unsafe {
+                let busy: Bool = msg_send![&*self.updater, sessionInProgress];
+                if busy.as_bool() {
+                    self.recheck.set(Some(now + RETRY_WHILE_BUSY));
+                } else {
+                    self.recheck.set(None);
+                    let _: () = msg_send![&*self.updater, checkForUpdatesInBackground];
+                }
+            }
+            return;
+        }
+        let Some(stage @ (Stage::Found { .. } | Stage::Ready { .. })) = update_card::current() else { return };
+        if let Some(newest) = NEWEST.lock().ok().and_then(|mut slot| slot.take()) {
+            // 앱이 읽은 피드와 Sparkle 이 읽은 피드가 어긋나도 같은 버전으로 두 번 갈아타지 않는다.
+            if update_card::gives_way(Some(&stage), &newest) && *self.traded.borrow() != newest && let_go(&stage) {
+                eprintln!("[sparkle] {} 대신 더 새 버전 {newest}", version());
+                self.traded.replace(newest);
+                self.recheck.set(Some(now + RETRY_WHILE_BUSY));
+            }
+            return;
+        }
+        if now >= self.next_look.get() && (self.automatic || matches!(stage, Stage::Found { .. })) {
+            self.look(now);
+        }
+    }
+
+    fn look(&self, now: Instant) {
+        self.next_look.set(now + newer_every());
+        look_at_feed(self.rig.clone());
     }
 
     pub(crate) fn next_probe(&self) -> Option<Instant> {
@@ -662,11 +749,17 @@ impl Updater {
     }
 }
 
+fn newer_every() -> Duration {
+    if std::env::var_os("KASATERM_UPDATE_RIG_FEED").is_some() { Duration::from_secs(3) } else { NEWER_EVERY }
+}
+
 /// 주 스레드 루프 턴마다 — 자동 받기의 시간마다 확인.
 pub(crate) fn tick(updater: &Updater) {
     rig_watch_windows();
-    if updater.retry_feed(false) || !updater.automatic { return; }
+    if updater.retry_feed(false) { return; }
     let now = Instant::now();
+    updater.trade_up(now);
+    if !updater.automatic { return; }
     if now < updater.next_probe.get() { return; }
     unsafe {
         let busy: Bool = msg_send![&*updater.updater, sessionInProgress];
@@ -680,10 +773,13 @@ pub(crate) fn tick(updater: &Updater) {
     }
 }
 
-/// "업데이트 확인" — 찾는 중 카드부터 선다. 「나중에」로 미룬 받은 버전이 있으면 Sparkle 이 다시 켤지를 다시 묻는다.
+/// "업데이트 확인" — 찾는 중 카드부터 선다. 받아 둔 버전이 있으면 Sparkle 은 그것을 다시 내밀 뿐이라, 더 새것이 있는지 피드도 본다.
 /// Sparkle 이 다른 흐름을 쥐고 있어 새 확인을 못 열면 false.
 pub(crate) fn check_for_updates(updater: &Updater) -> bool {
     if updater.retry_feed(true) { return true; }
+    if matches!(update_card::current(), Some(Stage::Found { .. } | Stage::Ready { .. })) {
+        updater.look(Instant::now());
+    }
     unsafe {
         let can: Bool = msg_send![&*updater.updater, canCheckForUpdates];
         if can.as_bool() {
@@ -817,6 +913,28 @@ mod tests {
         assert_eq!(answered.lock().unwrap().len(), 2, "한 번 답한 블록은 다시 안 부른다");
 
         let _: () = unsafe { msg_send![&*driver, dismissUpdateInstallation] };
+        update_card::post(None);
+    }
+
+    /// 받아 둔 것은 설치 예약까지 거둬야 한다 — 미루기만 하면 끌 때 옛 버전이 깔린다.
+    #[test]
+    fn trading_up_cancels_a_staged_install_but_only_postpones_a_found_one() {
+        let _guard = CARD_TEST.lock().unwrap_or_else(|e| e.into_inner());
+        for (stage, expected) in [
+            (Stage::Ready { version: "0.2.394".into() }, CHOICE_SKIP),
+            (Stage::Found { version: "0.2.394".into(), note: None }, CHOICE_DISMISS),
+        ] {
+            let answer = Rc::new(Cell::new(None));
+            let seen = answer.clone();
+            let reply = block2::RcBlock::new(move |choice: isize| seen.set(Some(choice)));
+            CHOICE.with(|slot| *slot.borrow_mut() = Some(reply));
+            update_card::post(Some(stage.clone()));
+            update_card::set_asked();
+            assert!(let_go(&stage));
+            assert_eq!(answer.get(), Some(expected));
+            assert!(update_card::current().is_none() && update_card::asked(), "사람이 물은 확인이면 새 결과도 알림이 말한다");
+            assert!(!let_go(&stage), "답은 한 번이다");
+        }
         update_card::post(None);
     }
 

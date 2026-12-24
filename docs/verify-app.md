@@ -340,6 +340,8 @@ APP=$!
   받기·확인·설치를 본다(2026-11-18: 0.0.1 → 0.0.2). `KASATERM_AUTOSEND="sleep 600"` 으로 일하는 창을 만들면 준비된 카드가 끊길 일을 보인다.
 - **판정** — `[update-rig] 카드 … 누름` 로그, `http.log` 의 appcast·dmg 요청, `app/kasaterm-rig.app` 의 `CFBundleVersion` 이 0.0.2 로 바뀌었는지,
   다시 켜졌다면 부모가 launchd(ppid 1)인 새 프로세스.
+- **받아 둔 사이 더 새 버전** — `scripts/update-rig.py … --later` 는 0.0.3 도 굽는다. 0.0.2 를 받은 뒤 `serve/appcast-later.xml` 을 `appcast.xml` 로 덮으면
+  리그는 3초마다 피드를 다시 봐 0.0.3 으로 갈아탄다. 판정은 앱 로그의 `[sparkle] 0.0.2 대신 더 새 버전 0.0.3` 과 `AUTOQUIT` 뒤의 `CFBundleVersion`(0.0.3).
 - 업데이터 없이 흐름만 볼 때는 dev 빌드에 `KASATERM_FAKE_UPDATE=<버전>` 을 준다 — 켠 뒤 한 번 찾음이 서고(`KASATERM_FAKE_UPDATE_QUIET=1` 이면
   안 세운다, `latest` 면 최신으로 답한다), 단추마다 받는 중(2초) → 준비됨 → 설치 중 → 바뀌었어요로 넘어간다. 가짜 피드도 리그 설정의
   자동 받기를 따른다(값이 없으면 켬이라 찾자마자 받는다 — 묻는 길을 보려면 리그 `settings.json` 에 `"automatic_update_on_quit": false`).
