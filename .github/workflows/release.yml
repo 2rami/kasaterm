@@ -320,7 +320,7 @@ jobs:
           VERSION="${RELEASE_TAG}"
           [[ "$VERSION" == v* ]] || VERSION="v$(grep -m1 '^version' Cargo.toml | sed -E 's/.*"(.*)".*/\1/')-dev"
           DMG="dist/kasaterm-$VERSION.dmg"
-          STAGE="$(mktemp -d)"
+          STAGE="$(mktemp -d "$RUNNER_TEMP/stage.XXXXXX")"
           cp -R dist/kasaterm.app "$STAGE/"
           ln -s /Applications "$STAGE/Applications"
           bash scripts/dmg-layout.sh "$STAGE"
@@ -340,7 +340,8 @@ jobs:
         run: |
           VERSION="${RELEASE_TAG}"
           DMG_NAME="kasaterm-$VERSION.dmg"
-          DL="$(mktemp -d)"
+          # 셀프 러너의 $TMPDIR 은 아무도 안 비워 설치 파일이 실행마다 남는다. RUNNER_TEMP 는 러너가 job 마다 비운다.
+          DL="$(mktemp -d "$RUNNER_TEMP/verify.XXXXXX")"
           for i in $(seq 1 120); do
             if gh release download "$VERSION" -p "$DMG_NAME" -D "$DL" --clobber 2>/dev/null; then break; fi
             [[ "$i" == 120 ]] && { echo "::error::60분 안에 $DMG_NAME 이 릴리스에 안 올라왔다 — 미니(tools/release)가 올린다"; exit 1; }
@@ -358,6 +359,8 @@ jobs:
           xcrun stapler validate "$DMG"
           MNT="$DL/mnt"; mkdir -p "$MNT"
           hdiutil attach -readonly -nobrowse -mountpoint "$MNT" "$DMG" >/dev/null
+          # 검사에 걸려 나가도 떼어 둔다 — 붙은 채면 러너가 RUNNER_TEMP 를 비우지 못한다.
+          trap 'hdiutil detach "$MNT" >/dev/null 2>&1 || true' EXIT
           APP="$MNT/kasaterm.app"
           codesign --verify --deep --strict "$APP"
           codesign -dvv "$APP" 2>&1 | tee "$DL/app.codesign"
@@ -500,7 +503,7 @@ jobs:
           trap 'rm -f "$KEYFILE"' EXIT
 
           # mac appcast — 릴리스의 dmg 를 받아 generate_appcast 로 서명·생성. Windows 덤이면 mac 피드는 손대지 않는다.
-          ASSETS="$(mktemp -d)"
+          ASSETS="$(mktemp -d "$RUNNER_TEMP/assets.XXXXXX")"
           if [[ "$PLATFORMS" != "windows" ]]; then
           gh release download "$VERSION" -p '*.dmg' -D "$ASSETS"
           COUNT="$(find "$ASSETS" -name '*.dmg' | wc -l | tr -d ' ')"
@@ -516,6 +519,8 @@ jobs:
             --download-url-prefix "https://github.com/2rami/kasaterm/releases/download/$VERSION/" \
             --link "https://github.com/2rami/kasaterm" \
             "$ASSETS"
+          # generate_appcast 는 푼 앱을 버전마다 캐시에 남긴다. 실행마다 dmg 하나만 보므로 지난 것은 다시 쓰이지 않는다.
+          find "$HOME/Library/Caches/Sparkle_generate_appcast" -mindepth 1 -maxdepth 1 -mmin +60 -exec rm -rf {} + 2>/dev/null || true
           echo "dmg_sha256=$GOT" >> "$GITHUB_OUTPUT"
           fi
 
