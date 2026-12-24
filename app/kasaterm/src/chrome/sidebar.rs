@@ -11,27 +11,13 @@ impl SidebarMetrics {
         Self { width, density: Density::sidebar(width) }
     }
 
-    pub(crate) fn row_h(self) -> f32 {
-        match self.density {
-            Density::Icon | Density::Compact => 28.0,
-            Density::Full => crate::sidebar_pulse::LIST_ROW_H,
-            Density::Wide => 48.0,
-            Density::Spacious => 56.0,
-        }
-    }
-
     pub(crate) fn retained_h(self) -> f32 {
         if self.density.is_wide() { 40.0 } else { crate::SIDEBAR_ROW_H }
     }
 
-    pub(crate) fn body_h(self, panes: usize, listed: bool) -> f32 {
-        if listed {
-            panes as f32 * self.row_h() + crate::sidebar_pulse::LIST_TOP_GAP
-        } else {
-            let scale = if self.density.is_wide() { (self.width / crate::SIDEBAR_W).min(2.2) } else { 1.0 };
-            // 두 줄 칸(`sidebar_map::layout`)이 두 층까지 서는 높이.
-            ((44.0 + 20.0 * panes as f32).clamp(66.0, 200.0) * scale).round()
-        }
+    /// 배치도 높이 — 위아래로 쌓인 줄 수를 따른다. 칸이 하나면 한 줄 글이라 낮다.
+    pub(crate) fn body_h(self, panes: usize, stacked: usize) -> f32 {
+        if panes < 2 { 38.0 } else { 44.0 * stacked.max(1) as f32 }
     }
 
     pub(crate) fn undocked(self, count: usize) -> (usize, f32, f32, f32) {
@@ -53,12 +39,9 @@ mod tests {
 
     #[test]
     fn sidebar_breakpoints_leave_other_columns_unchanged() {
-        for (w, density, row) in [(104.0, Density::Icon, 28.0), (124.0, Density::Compact, 28.0),
-            (168.0, Density::Full, 40.0), (319.0, Density::Full, 40.0),
-            (320.0, Density::Wide, 48.0), (480.0, Density::Spacious, 56.0)] {
-            let m = SidebarMetrics::new(w);
-            assert_eq!(m.density, density);
-            assert_eq!(m.body_h(6, true), 6.0 * row + crate::sidebar_pulse::LIST_TOP_GAP);
+        for (w, density) in [(104.0, Density::Icon), (124.0, Density::Compact), (168.0, Density::Full), (319.0, Density::Full),
+            (320.0, Density::Wide), (480.0, Density::Spacious)] {
+            assert_eq!(SidebarMetrics::new(w).density, density);
         }
         assert_eq!(Density::of(520.0, 168.0, 124.0), Density::Full);
     }
@@ -75,11 +58,11 @@ mod tests {
     }
 
     #[test]
-    fn wider_maps_gain_readable_height() {
-        let base = SidebarMetrics::new(240.0).body_h(6, false);
-        let wide = SidebarMetrics::new(360.0);
-        let spacious = SidebarMetrics::new(520.0);
-        assert!(wide.body_h(6, false) > base);
-        assert!(spacious.body_h(6, false) > wide.body_h(6, false));
+    fn a_room_grows_by_stacked_rows_not_by_cells_side_by_side() {
+        let m = SidebarMetrics::new(240.0);
+        assert!(m.body_h(1, 1) < m.body_h(2, 1), "칸이 하나면 한 줄이라 낮다");
+        assert_eq!(m.body_h(2, 1), m.body_h(3, 1));
+        assert_eq!(m.body_h(4, 2), 2.0 * m.body_h(2, 1));
+        assert_eq!(m.body_h(2, 0), m.body_h(2, 1), "자리를 모르는 이전 버전 기기도 한 줄은 선다");
     }
 }

@@ -1637,7 +1637,7 @@ impl App {
             .and_then(|w| w.panes.get(id).map(|p| p.header_px()))
             .unwrap_or(0.0)
     }
-    /// 띠 오른쪽 끝의 설정 톱니. 칸 머리가 띠에 앉는 맥 배치에서는 사이드바 맨 아래 줄로 갔다(`SidebarTray::gear`).
+    /// 띠 오른쪽 끝의 설정 톱니. 칸 머리가 띠에 앉는 맥 배치에서는 사이드바 이름 줄로 갔다(`sidebar_menu`).
     pub(crate) fn settings_title_rect(&self) -> Option<(f32, f32, f32, f32)> {
         // lite 는 타이틀바 오른쪽 버튼이 없다.
         if self.lite {
@@ -2093,33 +2093,10 @@ impl App {
                     self.dock_pane_terminal(i);
                 }
             }
-            SidebarMenuAction::ListBody | SidebarMenuAction::MapBody => {
-                let list = action == SidebarMenuAction::ListBody;
-                // **그 방만** 바꾼다. 전에는 전역 설정 하나를 뒤집어 한 방을 목록으로
-                // 바꾸면 모든 방이 목록이 됐다(2026-09-15 지적). 전역 값은 아직 고른
-                // 적 없는 방의 기본으로 남는다.
-                if self.room_body_is_list(wi) != list {
-                    self.room_list_body.insert(wi, list);
-                    // 카드 높이가 바뀌므로 펼친 방이 있으면 스크롤 상한도 같이 바뀐다.
-                    self.mark_room_label_dirty();
-                }
-            }
             SidebarMenuAction::RenameRoom => self.begin_room_rename(wi),
             SidebarMenuAction::HideRoom => self.hide_sidebar_room(crate::sidebar_navigation::RoomId::Local(wi)),
-            SidebarMenuAction::ResetRoomSize => self.reset_sidebar_room_height(crate::sidebar_navigation::RoomId::Local(wi)),
             SidebarMenuAction::CloseRoom => self.confirm_or_close_session(wi),
-            SidebarMenuAction::TogglePulse => self.toggle_sidebar_pulse(),
         }
-    }
-
-    /// 그 방 카드 본문이 **목록**인가 — 방마다 고른 것이 있으면 그것, 없으면 전역
-    /// 기본(`sidebar_list_body`). 카드 높이·행 사각·메뉴 문구·그리기가 전부 이
-    /// 하나를 봐야 한 방이 자리마다 다른 모습이 되지 않는다.
-    pub(crate) fn room_body_is_list(&self, idx: usize) -> bool {
-        self.room_list_body
-            .get(&idx)
-            .copied()
-            .unwrap_or(self.sidebar_list_body)
     }
 
     /// 방을 펴거나 접는다 — 상태와 애니메이션을 같이 세우는 유일한 입구.
@@ -2149,7 +2126,8 @@ impl App {
         idx: usize,
         tab: (f32, f32, f32, f32),
     ) -> Option<(f32, f32, f32, f32)> {
-        self.room_foldable(idx).then(|| crate::room_row::head(tab).fold)
+        let cells = self.sidebar_card_metrics(idx);
+        crate::room_row::head(tab, self.pane_options.rooms_fold && (cells.body_h > 0.0 || !cells.hidden.is_empty())).fold
     }
 
     pub(crate) fn window_strip_click(&mut self, cx: f32, cy: f32) -> bool {
@@ -2314,8 +2292,11 @@ impl App {
         // 사이드바는 pane 그리드를 안 지나므로 `window_cells` 의 예약이 여기까지
         // 오지 않는다 — 상태줄을 직접 빼야 트레이가 그 밑에 깔리지 않는다.
         let bottom_h = self.status_h();
+        if self.tray_icons() {
+            return Some(sidebar_strip_layout(self.tab_strip_w(), win_h - bottom_h, self.pane_options.sidebar_usage).shifted(self.tab_strip_x()));
+        }
         let line_y = (win_h - bottom_h - SIDEBAR_TRAY_H).max(crate::layout_top());
-        Some(sidebar_tray_layout(line_y, self.tab_strip_w(), self.disk_card_h(), self.tray_icons()).shifted(self.tab_strip_x()))
+        Some(sidebar_tray_layout(line_y, self.tab_strip_w(), self.disk_card_h()).shifted(self.tab_strip_x()))
     }
 
     /// 사이드바 맨 아래 줄 아이콘 누름 — 상태줄 칩과 같은 팝오버를 연다. 사용량 고리·업데이트는 계정 메뉴·새 버전 판이
@@ -4305,57 +4286,47 @@ fn set_dock_badge(_count: usize) {}
 pub(crate) fn ensure_notification_authorization() {}
 
 
-/// 사이드바 맨 아래 줄. 맥 본창은 왼쪽 끝 설정 톱니, 오른쪽 끝 기기 추가 아이콘, 그 사이에 예전 하단 상태줄의
-/// 아이콘이 선다(`render::status_bar::paint_tray`). 그 밖은 줄을 다 쓰는 기기 추가 단추와 그 위 디스크 경고 카드다.
+/// 방 목록 밖에 서는 것 — 맥 본창은 맨 윗줄의 사용량 물방울뿐이고, 그 밖은 맨 아래 줄을 다 쓰는 기기 추가 단추와 그 위
+/// 디스크 경고 카드다.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct SidebarTray {
     pub(crate) line_y: f32,
-    pub(crate) gear: Option<(f32, f32, f32, f32)>,
     pub(crate) plus: (f32, f32, f32, f32),
     /// 디스크 경고 카드 — 트레이 선 바로 위. 경고가 없거나 창이 너무 낮으면, 그리고 아이콘 줄에서는 없다.
     pub(crate) disk: Option<(f32, f32, f32, f32)>,
+    /// 신호등 줄에 서는 사용량(맥).
+    pub(crate) usage: Option<(f32, f32, f32, f32)>,
 }
 
 impl SidebarTray {
     /// 배치는 사이드바 안 좌표로 하고, 여기서 창 좌표로 옮긴다.
     fn shifted(mut self, dx: f32) -> Self {
-        for rect in [self.gear.as_mut(), Some(&mut self.plus), self.disk.as_mut()].into_iter().flatten() {
+        for rect in [Some(&mut self.plus), self.disk.as_mut(), self.usage.as_mut()].into_iter().flatten() {
             rect.0 += dx;
         }
         self
     }
-    /// 톱니와 기기 추가 사이, 상태 아이콘이 늘어설 가로 구간 `(왼쪽, 오른쪽)`.
-    pub(crate) fn icons_span(&self) -> Option<(f32, f32)> {
-        let gear = self.gear?;
-        Some((gear.0 + gear.2 + TRAY_GROUP_GAP, self.plus.0 - TRAY_GROUP_GAP))
+}
+
+/// 맥 세로 사이드바 — 아래 줄 없이 사용량 물방울만 맨 윗줄 끝에 선다. 메뉴는 이름 줄에 있다(`sidebar_menu`).
+fn sidebar_strip_layout(strip: f32, bottom: f32, usage: bool) -> SidebarTray {
+    SidebarTray {
+        line_y: bottom,
+        plus: (0.0, 0.0, 0.0, 0.0),
+        disk: None,
+        usage: (usage && strip >= 200.0).then_some((strip - 54.0, crate::band_y(24.0), 42.0, 24.0)),
     }
 }
 
-/// 사이드바 맨 아래 줄 아이콘 한 칸(누름 자리)과 그 사이.
-pub(crate) const TRAY_ICON: f32 = 24.0;
-pub(crate) const TRAY_GAP: f32 = 2.0;
-const TRAY_GROUP_GAP: f32 = 6.0;
-
-pub(crate) fn sidebar_tray_layout(line_y: f32, strip: f32, disk_h: f32, icons: bool) -> SidebarTray {
+pub(crate) fn sidebar_tray_layout(line_y: f32, strip: f32, disk_h: f32) -> SidebarTray {
     let strip = strip.max(0.0);
-    if icons {
-        let inset = SIDEBAR_TAB_INSET.min(strip * 0.1);
-        let size = TRAY_ICON.min((strip - inset * 2.0).max(0.0) / 2.0);
-        let y = line_y + (SIDEBAR_TRAY_H - size) / 2.0;
-        return SidebarTray {
-            line_y,
-            gear: Some((inset, y, size, size)),
-            plus: ((strip - inset - size).max(inset), y, size, size),
-            disk: None,
-        };
-    }
     let inset = (SIDEBAR_TAB_INSET + 4.0).min(strip * 0.1);
     let available = (strip - inset * 2.0).max(0.0);
     let h = 28.0_f32.min(available);
     let y = line_y + (SIDEBAR_TRAY_H - h) / 2.0;
     let disk = (disk_h > 0.0 && line_y - disk_h >= title_h() + SIDEBAR_TAB_H && available >= 64.0)
         .then_some((inset, line_y - disk_h + 6.0, available, disk_h - 12.0));
-    SidebarTray { line_y, gear: None, plus: (inset, y, available, h), disk }
+    SidebarTray { line_y, plus: (inset, y, available, h), disk, usage: None }
 }
 
 #[cfg(test)]
@@ -4365,51 +4336,41 @@ mod sidebar_tray_tests {
     #[test]
     fn device_button_fills_the_tray_even_in_a_narrow_sidebar() {
         for width in [0.0, 32.0, 64.0, SIDEBAR_W_AUTO_MIN, 160.0, SIDEBAR_W, 380.0] {
-            let tray = sidebar_tray_layout(500.0, width, 0.0, false);
+            let tray = sidebar_tray_layout(500.0, width, 0.0);
             let (x, _, w, h) = tray.plus;
             assert!(x >= 0.0 && w >= 0.0 && h <= 28.0);
             assert!(x + w <= width + 0.01);
-            assert!(tray.disk.is_none() && tray.gear.is_none());
+            assert!(tray.disk.is_none());
         }
     }
 
     #[test]
     fn a_right_hand_tray_keeps_its_layout_and_moves_as_a_whole() {
-        for icons in [true, false] {
-            let home = sidebar_tray_layout(500.0, SIDEBAR_W, crate::disk_warning::CARD_H, icons);
-            let moved = sidebar_tray_layout(500.0, SIDEBAR_W, crate::disk_warning::CARD_H, icons).shifted(1000.0);
-            let by = |a: (f32, f32, f32, f32), b: (f32, f32, f32, f32)| assert_eq!((a.0 + 1000.0, a.1, a.2, a.3), b);
-            by(home.plus, moved.plus);
-            if let (Some(a), Some(b)) = (home.gear, moved.gear) { by(a, b); }
-            if let (Some(a), Some(b)) = (home.disk, moved.disk) { by(a, b); }
-            assert_eq!((home.gear.is_some(), home.disk.is_some()), (moved.gear.is_some(), moved.disk.is_some()));
-        }
+        let home = sidebar_tray_layout(500.0, SIDEBAR_W, crate::disk_warning::CARD_H);
+        let moved = home.shifted(1000.0);
+        let by = |a: (f32, f32, f32, f32), b: (f32, f32, f32, f32)| assert_eq!((a.0 + 1000.0, a.1, a.2, a.3), b);
+        by(home.plus, moved.plus);
+        by(home.disk.unwrap(), moved.disk.unwrap());
     }
 
     #[test]
     fn disk_card_sits_above_the_tray_line_inside_the_strip() {
-        let tray = sidebar_tray_layout(500.0, SIDEBAR_W, crate::disk_warning::CARD_H, false);
+        let tray = sidebar_tray_layout(500.0, SIDEBAR_W, crate::disk_warning::CARD_H);
         let (x, y, w, h) = tray.disk.expect("card");
         assert!(y + h <= tray.line_y - 5.0 && y >= tray.line_y - crate::disk_warning::CARD_H);
         assert_eq!((x, w), (tray.plus.0, tray.plus.2));
-        assert!(sidebar_tray_layout(title_h() + 20.0, SIDEBAR_W, crate::disk_warning::CARD_H, false).disk.is_none());
+        assert!(sidebar_tray_layout(title_h() + 20.0, SIDEBAR_W, crate::disk_warning::CARD_H).disk.is_none());
     }
 
-    /// 아이콘 줄: 톱니는 왼쪽 끝, 기기 추가는 오른쪽 끝, 디스크 경고는 카드 대신 종이 맡는다.
     #[test]
-    fn icon_tray_puts_gear_left_and_device_button_right() {
-        for width in [0.0, 32.0, 64.0, SIDEBAR_W_AUTO_MIN, 160.0, SIDEBAR_W, 380.0] {
-            let tray = sidebar_tray_layout(500.0, width, crate::disk_warning::CARD_H, true);
-            let gear = tray.gear.expect("gear");
-            for (x, y, w, h) in [gear, tray.plus] {
-                assert!(x >= 0.0 && x + w <= width.max(TRAY_ICON) + 0.01);
-                assert!(y >= tray.line_y && y + h <= tray.line_y + SIDEBAR_TRAY_H);
-            }
-            assert!(gear.0 + gear.2 <= tray.plus.0 + 0.01);
-            assert!(tray.disk.is_none());
-        }
-        let (left, right) = sidebar_tray_layout(500.0, SIDEBAR_W, 0.0, true).icons_span().unwrap();
-        assert!(right - left >= 6.0 * TRAY_ICON, "기본 폭에서 상태 아이콘 여섯은 들어간다");
+    fn usage_drops_sit_on_the_top_strip_only_when_there_is_room() {
+        let bottom = 500.0;
+        let tray = sidebar_strip_layout(SIDEBAR_W, bottom, true);
+        let (x, y, w, h) = tray.usage.expect("usage");
+        assert!(x > SIDEBAR_W * 0.5 && x + w <= SIDEBAR_W && y >= 0.0 && y + h <= title_h() + 0.01);
+        assert!(tray.disk.is_none() && tray.line_y >= bottom);
+        assert!(sidebar_strip_layout(SIDEBAR_W, bottom, false).usage.is_none(), "설정에서 끄면 없다");
+        assert!(sidebar_strip_layout(160.0, bottom, true).usage.is_none(), "좁으면 단추와 겹친다");
     }
 }
 

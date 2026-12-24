@@ -1,19 +1,10 @@
-//! 사이드바 현황 — 맨 윗줄 「목록 | 배치도」 아이콘 전환과 목록 한 줄(세션 이름 / 진행 띠 · 경과 시간).
-//!
-//! 옛 현황 줄(「사람 차례 N · 작업 N · 끝 N」)은 걷었다 — 차례 수를 따로 세우지 않고 줄이 말한다
-//! (2026-09-29 합의, `docs/boards.md` 「다음 구조」). 줄에서 학생 이름·마지막 보고도 뺐다 — 얼굴이
-//! 누구인지 말하고, 글은 세션 이름과 배치도 칸과 같은 띠·시간만 남는다(2026-10-01). 보드 스냅샷은
-//! 펫 현황판(`overlay.json`)이 떠 있을 때만 백그라운드로 읽는다. 치수는 `docs/design.md`
-//! 「사이드바 현황 목록」.
+//! 숨긴 칸 꼬리 줄 하나의 그림과, 펫 현황판(`overlay.json`)에 적는 보드 요약. 요약은 그 판이 떠 있을 때만 백그라운드로 읽는다.
+//! 치수는 `docs/design.md` 「사이드바 얼굴·로고·아이콘」.
 
 use super::*;
 use crate::pane_signal::PaneSignal;
 use kasa_socket::backend::Backend;
 
-/// 두 줄 목록 행. 얼굴 20 · 첫 줄 세션 이름 12 · 둘째 줄 진행 띠와 경과 시간 10.5(줄높이 14).
-pub(crate) const LIST_ROW_H: f32 = 40.0;
-/// 방 이름 아래 첫 줄까지의 틈. 행 사이는 0.
-pub(crate) const LIST_TOP_GAP: f32 = 4.0;
 const FACE: f32 = 20.0;
 /// 요약이라 몇 초 늦어도 뜻이 안 바뀌고, 사이드바가 열려 있는 내내 돈다.
 const POLL: std::time::Duration = std::time::Duration::from_secs(3);
@@ -66,17 +57,6 @@ pub(crate) struct Pulse {
     inflight: bool,
     last_poll: Option<Instant>,
     failed: bool,
-    /// 방 우클릭 메뉴 「목록·배치도 단추 숨기기」. settings.json `sidebar_pulse`.
-    pub(crate) hidden: bool,
-}
-
-impl Pulse {
-    pub(crate) fn from_settings() -> Self {
-        Self {
-            hidden: socket::read_settings().get("sidebar_pulse").and_then(|v| v.as_bool()) == Some(false),
-            ..Default::default()
-        }
-    }
 }
 
 /// 펫 현황판이 읽는 한 장. 얼굴은 펫이 앱 번들 그림을 못 보므로 `faces/<slug>.png` 로 한 번 내보낸다.
@@ -120,11 +100,6 @@ fn write_status_overlay(dir: &std::path::Path, digest: &PulseDigest) {
     if std::fs::write(&tmp, &body).is_ok() && std::fs::rename(&tmp, dir.join("overlay.json")).is_ok() {
         *last = (body, Some(Instant::now()));
     }
-}
-
-/// 방 우클릭 메뉴의 한 줄 — 이 기기 방과 다른 기기 방 메뉴가 같은 말을 쓴다.
-pub(crate) fn menu_label(hidden: bool) -> &'static str {
-    if hidden { "목록·배치도 단추 보이기" } else { "목록·배치도 단추 숨기기" }
 }
 
 /// 방 안 순서 — 내 차례 → 하는 중 → 쉬는 중.
@@ -339,26 +314,6 @@ impl App {
         });
     }
 
-    /// 방 본문을 목록으로 볼지 배치도로 볼지 — 모든 방의 기본을 바꾼다.
-    pub(crate) fn set_sidebar_body(&mut self, list: bool) {
-        if self.sidebar_list_body != list {
-            self.sidebar_list_body = list;
-            socket::write_setting("sidebar_body", serde_json::json!(if list { "list" } else { "map" }));
-            self.mark_room_label_dirty();
-        }
-        self.chrome_dirty = true;
-    }
-
-    /// 방 메뉴 「목록·배치도 단추 숨기기·보이기」.
-    pub(crate) fn toggle_sidebar_pulse(&mut self) {
-        self.pulse.hidden = !self.pulse.hidden;
-        socket::write_setting("sidebar_pulse", serde_json::json!(!self.pulse.hidden));
-        self.chrome_dirty = true;
-        if let Some(window) = &self.window {
-            window.request_redraw();
-        }
-    }
-
     /// 이 기기 pane 한 줄의 글 — 목록 순서와 그리기가 같은 값을 본다.
     pub(crate) fn row_student(&self, id: &str) -> RowStudent {
         if let Some(row) = fixture_row(id) {
@@ -396,103 +351,6 @@ impl App {
         RowStudent { who, title, turn, agent, pane: shown }
     }
 
-    /// 목록 보기에 설 이 방 pane — 거울 줄을 빼고(원본 기기 줄과 같은 학생) 내 차례 → 하는 중 →
-    /// 쉬는 중으로. 같은 차례 안은 배치 순서를 지킨다.
-    pub(crate) fn sidebar_list_panes(&self, room: usize) -> Vec<String> {
-        let mut panes: Vec<(RowTurn, String)> = self
-            .window_leaves(room)
-            .into_iter()
-            .filter(|id| kasa_remote::remote::remote_info(id).is_none())
-            .map(|id| (self.row_student(&id).turn, id))
-            .collect();
-        panes.sort_by_key(|(turn, _)| *turn);
-        panes.into_iter().map(|(_, id)| id).collect()
-    }
-}
-
-impl App {
-    /// 격리 앱에서 입구를 **진짜 클릭**(winit MouseInput 을 window_event 로)으로 눌러 본다 —
-    /// 상태를 손으로 세우면 handler 의 클릭 순서에 가려지는 버그를 못 잡는다.
-    /// 켜기: `KASATERM_PULSE_PROBE=1` + 검증 실행(`KASATERM_WINDOW_SIZE`). 결과는 `[pulse-probe]` 줄.
-    /// 배치도 → 목록 전환(설정 저장까지) → 방 메뉴로 전환 줄 숨기기·보이기.
-    pub(crate) fn run_pending_pulse_probe(&mut self, event_loop: &ActiveEventLoop) {
-        use std::sync::atomic::{AtomicUsize, Ordering};
-        use std::sync::OnceLock;
-        use winit::event::{DeviceId, ElementState, MouseButton, WindowEvent};
-        if !cfg!(debug_assertions)
-            || !crate::verification_run()
-            || std::env::var("KASATERM_PULSE_PROBE").as_deref() != Ok("1")
-        {
-            return;
-        }
-        static START: OnceLock<Instant> = OnceLock::new();
-        static STEP: AtomicUsize = AtomicUsize::new(0);
-        let step = STEP.load(Ordering::Relaxed);
-        if step > 9 || START.get_or_init(Instant::now).elapsed().as_millis() < 4000 + step as u128 * 1500 {
-            return;
-        }
-        let Some(wid) = self.window.as_ref().map(|w| w.id()) else { return };
-        let room = || {
-            self.window_tab_rects.first().map(|(_, r)| *r)
-        };
-        let toggle_item = || {
-            self.sidebar_menu_rects.iter().find(|(a, _)| *a == SidebarMenuAction::TogglePulse).map(|(_, r)| *r)
-        };
-        let mut button = MouseButton::Left;
-        let target = match step {
-            0 => {
-                eprintln!("[pulse-probe] switch={:?} list={}", self.info.navigation.switch, self.sidebar_list_body);
-                self.info.navigation.switch[1]
-            }
-            1 => {
-                eprintln!("[pulse-probe] map_chosen={} saved={:?}", !self.sidebar_list_body, socket::read_settings().get("sidebar_body"));
-                self.info.navigation.switch[0]
-            }
-            2 => {
-                eprintln!("[pulse-probe] list_chosen={}", self.sidebar_list_body);
-                button = MouseButton::Right;
-                room()
-            }
-            3 => {
-                eprintln!("[pulse-probe] room_menu_offers_toggle={}", toggle_item().is_some());
-                toggle_item()
-            }
-            4 => {
-                eprintln!(
-                    "[pulse-probe] hidden={} switch={:?} saved={:?}",
-                    self.pulse.hidden,
-                    self.info.navigation.switch,
-                    socket::read_settings().get("sidebar_pulse")
-                );
-                button = MouseButton::Right;
-                room()
-            }
-            5 => toggle_item(),
-            6 => {
-                eprintln!("[pulse-probe] shown_again={}", !self.pulse.hidden);
-                STEP.store(10, Ordering::Relaxed);
-                return;
-            }
-            _ => {
-                STEP.store(10, Ordering::Relaxed);
-                return;
-            }
-        };
-        STEP.store(step + 1, Ordering::Relaxed);
-        let Some(r) = target else {
-            eprintln!("[pulse-probe] FAILED missing_target step={step}");
-            STEP.store(10, Ordering::Relaxed);
-            return;
-        };
-        self.cursor_px = (r.0 + r.2 / 2.0, r.1 + r.3 / 2.0);
-        for state in [ElementState::Pressed, ElementState::Released] {
-            self.window_event(event_loop, wid, WindowEvent::MouseInput { device_id: DeviceId::dummy(), state, button });
-        }
-        self.chrome_dirty = true;
-        if let Some(window) = &self.window {
-            window.request_redraw();
-        }
-    }
 }
 
 #[cfg(test)]

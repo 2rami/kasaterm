@@ -325,8 +325,6 @@ impl App {
         self.window_alert = alerts.into_iter().map(remap).collect();
         let collapsed = std::mem::take(&mut self.collapsed_windows);
         self.collapsed_windows = collapsed.into_iter().map(remap).collect();
-        let bodies = std::mem::take(&mut self.room_list_body);
-        self.room_list_body = bodies.into_iter().map(|(i, v)| (remap(i), v)).collect();
         self.remap_sidebar_room_cards(|i| Some(remap(i)));
         // 방 높이·펴짐이 가라앉는 값도 방을 인덱스로 가리킨다 — 안 옮기면 옮긴 방이 남의 높이에서 출발한다.
         for prefix in ["room:", "room-open:"] {
@@ -513,11 +511,6 @@ impl App {
             .into_iter()
             .filter(|i| *i != idx)
             .map(remap)
-            .collect();
-        self.room_list_body = std::mem::take(&mut self.room_list_body)
-            .into_iter()
-            .filter(|(i, _)| *i != idx)
-            .map(|(i, v)| (remap(i), v))
             .collect();
         for prefix in ["room:", "room-open:"] {
             self.info.navigation.glide.remap(prefix, |i| (i != idx).then(|| remap(i)));

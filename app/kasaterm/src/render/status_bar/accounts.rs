@@ -62,12 +62,11 @@ pub(super) fn badges(f: &Frame<'_>) -> Vec<Badge> {
     }).collect()
 }
 
-/// 사이드바 아래 줄의 고리 둘 — 첫 계정의 5시간·7일 한도와, 모든 계정의 한 줄 요약(툴팁).
+/// 맨 윗줄의 고리 둘 — 첫 계정의 5시간·7일 한도와, 모든 계정의 한 줄 요약(툴팁).
 pub(super) struct Rings {
     pub(super) values: [Option<f32>; 2],
     /// 로그인 필요·확인 중처럼 값이 아닌 말이 있다 — 고리를 흐리게.
     pub(super) muted: bool,
-    pub(super) alert: bool,
     pub(super) tip: String,
 }
 
@@ -89,7 +88,7 @@ pub(super) fn rings(badges: &[Badge]) -> Option<Rings> {
         }
         parts.join(" · ")
     }).collect::<Vec<_>>().join("\n");
-    Some(Rings { values, muted: !first.note.is_empty(), alert: first.note == "로그인 필요", tip })
+    Some(Rings { values, muted: !first.note.is_empty(), tip })
 }
 
 pub(super) fn budget(width: f32, tools: usize, providers: usize) -> f32 {

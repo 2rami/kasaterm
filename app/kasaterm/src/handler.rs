@@ -4136,11 +4136,6 @@ impl ApplicationHandler<UserEvent> for App {
                     window.request_redraw();
                     return;
                 }
-                if self.sidebar_room_resize_move() {
-                    window.set_cursor(CursorIcon::RowResize);
-                    window.request_redraw();
-                    return;
-                }
                 // 기기·원격 칸의 끌기를 다른 영역의 호버나 재배치가 가로채지 않게 한다.
                 if self.sidebar_navigation_drag_move() {
                     window.set_cursor(CursorIcon::Grabbing);
@@ -4421,9 +4416,6 @@ impl ApplicationHandler<UserEvent> for App {
                     // 히트렉트를 다시 훑지 않고 직전 프레임이 세운 플래그를 읽는다.
                     // 들림을 그린 자리가 곧 손가락이 뜨는 자리라, 새 버튼을 만들어도
                     // 커서를 따로 챙길 일이 없다.
-                    let icon = if matches!(icon, CursorIcon::Default) && self.sidebar_room_grip_at((cx, cy)) {
-                        CursorIcon::RowResize
-                    } else { icon };
                     let icon = if matches!(icon, CursorIcon::Default) && self.sidebar_device_header_at((cx, cy)) {
                         CursorIcon::Grab
                     } else { icon };
@@ -4586,10 +4578,6 @@ impl ApplicationHandler<UserEvent> for App {
                         return;
                     }
                     if self.with_onboarding_panel(|app| app.native_settings_finish_range() || app.native_settings_end_drag()) == Some(true) {
-                        window.request_redraw();
-                        return;
-                    }
-                    if self.sidebar_room_resize_release() {
                         window.request_redraw();
                         return;
                     }
@@ -4899,12 +4887,6 @@ impl ApplicationHandler<UserEvent> for App {
                         window.request_redraw();
                         return;
                     }
-                    if hit(self.settings_btn_rect) {
-                        self.open_settings_window(event_loop, None, None);
-                        self.session_touched = session_touched_before_event;
-                        window.request_redraw();
-                        return;
-                    }
                 }
                 // Pane header × close button. Catches clicks anywhere
                 // in the multi-pane workspace before we drop into the
@@ -5083,11 +5065,6 @@ impl ApplicationHandler<UserEvent> for App {
                         return;
                     }
                     if self.activity_press((cx, cy)) {
-                        window.request_redraw();
-                        return;
-                    }
-                    if self.sidebar_room_resize_press((cx, cy)) {
-                        window.set_cursor(CursorIcon::RowResize);
                         window.request_redraw();
                         return;
                     }
@@ -7209,7 +7186,6 @@ impl ApplicationHandler<UserEvent> for App {
         self.run_pending_autoview();
         self.run_pending_sidebar_navigation_probe(event_loop);
         self.run_pending_web_shell_probe(event_loop);
-        self.run_pending_pulse_probe(event_loop);
         self.run_pending_autonotify();
         // 커서 배치보다 **앞**이다 — 스크롤이 정해진 뒤라야 AUTOCURSOR 가 놓은
         // 자리가 「잘려 안 보이는 행」위인지가 의미를 갖는다.

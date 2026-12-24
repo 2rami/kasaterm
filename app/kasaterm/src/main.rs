@@ -156,6 +156,7 @@ mod memo;
 mod lid_away;
 mod sidebar_navigation;
 mod sidebar_map;
+mod sidebar_menu;
 mod sidebar_pulse;
 mod mirror_theme;
 mod mirror_view;
@@ -725,8 +726,8 @@ const SIDEBAR_W: f32 = 240.0;
 /// Sidebar layout (logical px), Warp-style. Non-selected tabs are flat
 /// (faces + two lines, no box); the selected tab gets a subtle rounded
 /// highlight inset from the strip edges. Tabs sit close together.
-const SIDEBAR_TAB_H: f32 = 52.0;
-const SIDEBAR_TAB_GAP: f32 = 3.0;
+const SIDEBAR_TAB_H: f32 = 23.0;
+const SIDEBAR_TAB_GAP: f32 = 7.0;
 /// 방을 펼쳤을 때 그 안 pane 한 줄의 높이와, 목록 위아래 숨통.
 const SIDEBAR_ROW_H: f32 = 22.0;
 /// 방 카드 배치도 아래 「별도창」 띠 — 별도 OS 창으로 뗀 pane 이 한 칸씩 앉는다.
@@ -4587,18 +4588,11 @@ enum SidebarMenuAction {
     ClosePane,
     /// 별도 OS 창으로 뗀 pane 을 본창으로 되꽂는다(auxterm.rs).
     Dock,
-    /// 방 카드 본문을 학생 줄 목록으로(모든 방 공통, settings.json `sidebar_body`).
-    ListBody,
-    /// 방 카드 본문을 배치도로.
-    MapBody,
     /// 방 이름 편집 — 두 번 느리게 누르는 것과 같은 길.
     RenameRoom,
     HideRoom,
-    ResetRoomSize,
     /// 방 닫기 — × 와 같은 길(도는 claude 가 있으면 묻는다).
     CloseRoom,
-    /// 사이드바 맨 위 현황 줄 숨기기·보이기(모든 방 공통, settings.json `sidebar_pulse`).
-    TogglePulse,
     /// 「이 창 날씨」 — 이 기기 세션에만 남는 창별 덮어쓰기(weather/).
     Weather(weather::model::PaneWeather),
 }
@@ -6104,11 +6098,9 @@ struct App {
     /// 진단 정보 첨부 스위치.
     feedback_diag: bool,
     feedback_delivery: feedback_delivery::State,
-    /// Sidebar "Settings" entry rect (bottom-anchored), for hit-testing.
-    settings_btn_rect: (f32, f32, f32, f32),
     /// 사이드바 트레이의 피드백 버튼 rect — 설정과 같은 짝.
     feedback_btn_rect: (f32, f32, f32, f32),
-    /// 사이드바 맨 위 현황 줄(`sidebar_pulse.rs`).
+    /// 펫 현황판에 적는 보드 요약(`sidebar_pulse.rs`).
     pulse: sidebar_pulse::Pulse,
     /// 활동 보기(눈 단추).
     activity: sidebar_navigation::activity::Activity,
@@ -6232,21 +6224,6 @@ struct App {
     sidebar_right: bool,
     pane_options: pane_options::PaneOptions,
     pressed_pointer_buttons: HashSet<MouseButton>,
-    /// 사이드바 방 카드 본문의 **기본** 보기 — 참이면 배치도 대신 학생 줄 목록.
-    /// 사이드바 맨 위 「목록 | 배치도」가 바꾸고 settings.json `sidebar_body` 에 남는다.
-    /// 값이 없으면 목록(2026-09-29 합의). 방마다 따로 고른 것은 `room_list_body` 가 이긴다.
-    sidebar_list_body: bool,
-    /// **그 방만** 따로 고른 본문 보기 — 참이면 목록, 거짓이면 배치도. 없는 방은
-    /// 위 기본값을 따른다.
-    ///
-    /// 전에는 전역 값 하나뿐이라 한 방을 목록으로 바꾸면 **모든 방이** 목록이
-    /// 됐다(2026-09-15 지적). 방마다 쓰임이 다르다 — 학생이 여럿인 방은 누가
-    /// 무엇을 하는지 줄로 읽고 싶고, pane 배치를 자주 바꾸는 방은 지도가 낫다.
-    ///
-    /// 방 인덱스가 키라 `collapsed_windows` 와 똑같이 **remap 을 반드시 통과**해야
-    /// 한다 — 안 그러면 2번 방을 목록으로 두고 3번 자리로 끌어 옮겼을 때 엉뚱한
-    /// 방이 목록으로 뜬다.
-    room_list_body: std::collections::HashMap<usize, bool>,
     /// settings.json 의 모르는 값은 읽는 경계에서 block 으로 떨어뜨린다.
     cursor_shape: cursor::CursorShape,
     cursor_thickness: f32,
@@ -6637,9 +6614,8 @@ impl App {
             feedback_caret: 0,
             feedback_diag: true,
             feedback_delivery: feedback_delivery::State::default(),
-            settings_btn_rect: (0.0, 0.0, 0.0, 0.0),
             feedback_btn_rect: (0.0, 0.0, 0.0, 0.0),
-            pulse: sidebar_pulse::Pulse::from_settings(),
+            pulse: sidebar_pulse::Pulse::default(),
             activity: Default::default(),
             last_blink_on: false,
             last_terminal_blink_on: false,
@@ -6707,11 +6683,6 @@ impl App {
                 options
             },
             pressed_pointer_buttons: HashSet::new(),
-            sidebar_list_body: socket::read_settings()
-                .get("sidebar_body")
-                .and_then(|v| v.as_str())
-                != Some("map"),
-            room_list_body: std::collections::HashMap::new(),
             // lite 는 Ghostty 프롬프트처럼 얇은 바 — 설정 화면이 색뿐이라 여기서 박는다.
             cursor_shape: if lite { cursor::CursorShape::Bar } else { socket::read_cursor_shape() },
             cursor_thickness: if lite { 1.0 } else { socket::read_cursor_thickness() },

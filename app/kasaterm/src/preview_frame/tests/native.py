@@ -18,7 +18,7 @@ base.pop('NO_COLOR',None)
 reports=[]
 for kind in ['image','video']:
  case=root/kind;case.mkdir()
- (case/'settings.json').write_text(json.dumps({'lid_away':False,'sidebar_body':'map'}))
+ (case/'settings.json').write_text(json.dumps({'lid_away':False}))
  env={**base,'TMPDIR':str(case),'KASATERM_SESSION_FILE':str(case/'session.json'),'KASATERM_SETTINGS_FILE':str(case/'settings.json'),'KASATERM_WINDOW_FILE':str(case/'window.json'),'KASATERM_STUDENTS_DIR':str(case/'students'),'KASATERM_PET_DIR':str(case/'pet'),'KASATERM_DEVICE_FILE':str(case/'device.json'),'KASATERM_COLLAB_ROOT':str(case/'collab'),'KASATERM_KASANET_KEY':str(case/'kasanet.key'),'KASATERM_KASANET':'off','KASATERM_MACHINES':'[]','KASATERM_AUTORESTORE':'fresh','KASATERM_SOCKET_PATH':str(case/'app.sock'),'KASATERM_NOTIFICATION_PROBE':'1','KASATERM_AUTOQUIT_MS':'32000','KASATERM_WINDOW_SIZE':'1000,700','KASATERM_WINDOW_POS':'40,100','KASATERM_NO_FOCUS':'1','KASATERM_NO_AUTOSUGGEST':'1','KASATERM_INLINE_RESULT_DIR':str(case/'images'),'KASATERM_INLINE_MEDIA_DIR':str(case/'media'),'KASATERM_TEST_PREVIEW_FRAME_REPORT':str(case/'frame.json'),'KASATERM_AUTOCAPTURE_MS':'15000','KASATERM_AUTOCAPTURE_PATH':str(case/'resized.png')}
  if kind=='image':
   # The picture opens from a modifier-click on its path, the same window a result card opens.

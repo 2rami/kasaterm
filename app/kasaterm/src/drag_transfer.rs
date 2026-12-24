@@ -568,15 +568,9 @@ fn set_stage(id: u64, stage: &str) {
     }
 }
 
-/// 그 기기로 가는 이사의 지금 단계. 놓은 순간부터 엔진이 끝낼 때까지 기기 탭에 선다.
-pub(crate) fn arriving(label: &str) -> Option<String> {
-    let state = mailbox().lock().ok()?;
-    state
-        .moves
-        .iter()
-        .rev()
-        .find(|(_, toward, _)| toward == label)
-        .map(|(_, _, stage)| format!("이사 받는 중 · {stage}"))
+/// 지금 가는 이사의 `(받는 기기, 단계)`. 놓은 순간부터 엔진이 끝낼 때까지 사이드바 이름 줄에 선다.
+pub(crate) fn moving() -> Option<(String, String)> {
+    mailbox().lock().ok()?.moves.last().map(|(_, toward, stage)| (toward.clone(), stage.clone()))
 }
 
 /// 놓은 순간 이미 거절이 정해진 끌기의 까닭 — 묻고 나서 거절하면 「옮기기」를 누른 손이 헛돈다.

@@ -15,7 +15,7 @@ pub(crate) mod terminal_scene;
 mod account_popover;
 pub(crate) mod file_tree_column;
 pub(crate) mod sidebar;
-mod status_bar;
+pub(crate) mod status_bar;
 
 #[derive(Clone, Copy)]
 struct AccountSettings<'a> {
@@ -105,16 +105,6 @@ fn terminal_preedit_for_active<'a>(
         Some(owner) if active_surface == Some(owner) => preedit,
         _ => "",
     }
-}
-
-thread_local! {
-    /// 빠지는 사이드바 줄 — 칸이 닫히면 그 줄의 내용도 사라지므로 지난 장면의 줄을 쥔다.
-    static SIDEBAR_LEAVING: std::cell::RefCell<crate::motion::Leaving<SidebarRowInfo>> = Default::default();
-}
-
-/// 빠지는 사이드바 줄이 아직 흐려지는 중인가 — 그동안 장면을 부른다.
-pub(crate) fn sidebar_rows_fading() -> bool {
-    SIDEBAR_LEAVING.with(|l| l.borrow().fading())
 }
 
 /// 펼친 방의 pane 줄 하나를 그리는 데 필요한 것 전부 — 페인트 루프가 `g`
@@ -220,7 +210,7 @@ impl SidebarRowInfo {
             busy: self.busy,
             secs: self.busy_secs,
             signal: self.signal,
-            behind: self.behind.as_ref().map(|b| b.name.clone()),
+            behind: self.behind.clone(),
         }
     }
 }
@@ -1629,7 +1619,6 @@ impl App {
         let local_count = self.local_room_navigation().len();
         self.info.navigation.room_numbers = self.remote_room_navigation().into_iter().enumerate()
             .map(|(n, (label, window, room))| (label, window, room, local_count + n)).collect();
-        self.info.navigation.list_rooms.default_list = self.sidebar_list_body;
         self.info.navigation.local_call = self.local_device_call();
         self.follow_sidebar_device();
         self.spring_sidebar_device();
@@ -1637,7 +1626,6 @@ impl App {
         let sidebar_frame = self.sidebar_frame();
         self.info.navigation.local_content_h = self.sidebar_local_content_h();
         self.refresh_activity();
-        self.info.navigation.switch_hidden = self.pulse.hidden || self.lite;
         self.info.navigation.scroll = self.sidebar_scroll_px.clamp(0.0, self.sidebar_max_scroll(sb_win_h));
         // 방마다 탭 글리프 — 내부 방(설정·보드)은 셸이 아니라 자기 아이콘을 단다.
         // 이름으로 고르는 `tab_icon_glyph` 는 「설정」에도 터미널 글리프를 줘서
@@ -1663,7 +1651,6 @@ impl App {
         // 방 목록이 실제로 보이는 세로 구간 `(top, height)`. 그리기의 시저와 아래
         // 히트렉트 자르기가 **같은 값**을 봐야 한다 — 갈리면 화면엔 없는 방이 눌린다.
         let sb_view = (self.sidebar_content_top(), self.sidebar_avail_h(sb_win_h));
-        self.refresh_local_room_grips(&sb_tabs, (tab_strip_x, sb_view.0, tab_strip_w, sb_view.1));
         // 기기 절까지 합친 높이 — 절 배치는 그 안에서 스스로 나눈다.
         let sb_full_h = self.sidebar_full_avail_h(sb_win_h);
         // 카드마다 줄이 보이는 정도와 높이가 가라앉는 중인지 — 그리기와 클릭이 같은 카드를 본다.
@@ -1796,13 +1783,6 @@ impl App {
                     .and_then(|(_, r)| self.window_expand_rect(i, *r))
             })
             .collect();
-        // 방 메뉴 문구도 **그 방** 기준이라 여기서 미리 읽는다 — 페인트 루프는 GPU 를
-        // 이미 빌려 `&self` 메서드를 다시 못 부른다(위 `sb_expand` 와 같은 이유).
-        let sb_menu_list = self
-            .sidebar_menu
-            .as_ref()
-            .map(|(_, _, room, _)| self.room_body_is_list(*room))
-            .unwrap_or(false);
         // 펼친 방의 pane 한 줄씩 — 이름·색을 여기서 뽑아 둔다. `pane_character_if_known`
         // 이 `ws` 를 잠그므로 GPU 를 빌린 페인트 루프 안에서 부르면 그 자리에서 멈춘다.
         // 줄에 적는 건 **그 pane 이 무엇을 하고 있나**(claude · zsh · 편집기…)다.
@@ -1977,16 +1957,6 @@ impl App {
                 person
             }).collect()
         }).collect();
-        let sb_places: Vec<String> = sb_labels.iter().map(|(name, cwd)| crate::session::room_place(name, cwd).to_string()).collect();
-        // 목록 줄과 숨긴 칸 꼬리는 바탕을 따로 깐다 — 고른 방의 색 위에서도 글자색이 그대로 읽힌다.
-        let sb_wells: Vec<(usize, (f32, f32, f32, f32))> = sb_tabs.iter().filter(|(i, _)| !self.tabs_on_top && self.room_open(*i)).filter_map(|&(i, (x, y, w, h))| {
-            let card = self.sidebar_card_metrics(i);
-            let strip = crate::chrome::SidebarMetrics::new(tab_strip_w).undocked(card.undocked.len()).3;
-            let top = if self.room_body_is_list(i) && card.body_h > 0.0 { 0.0 } else if !card.hidden.is_empty() { card.body_h + strip } else { return None };
-            let high = h - SIDEBAR_TAB_H - top - 6.0;
-            (high > 4.0).then_some((i, (x + 6.0, y + SIDEBAR_TAB_H + top, w - 12.0, high)))
-        }).collect();
-        let sb_device_tint = pane_identity::device_shade(theme::surface(), crate::info::local_machine_name());
         // 별도창 칸도 같은 정보로 — pane_info 는 트리를 안 보므로 트리 밖 pane 에도 된다.
         let sb_undock_info: Vec<SidebarRowInfo> =
             sb_undock.iter().map(|(_, id, _)| pane_info(id)).collect();
@@ -2000,13 +1970,9 @@ impl App {
         };
         let (mut sb_row_info, mut sb_mini_info, mut sb_undock_info) = (sb_row_info, sb_mini_info, sb_undock_info);
         settle(&mut sb_row_info, &sb_rows, "row");
-        // 빠진 줄은 제자리에서 잠깐 흐려지며 남는다 — 남은 줄은 그사이 빈자리를 메운다. 그림만 남고 눌리지 않는다.
-        let sb_row_leaving = SIDEBAR_LEAVING.with(|l| l.borrow_mut().pass(
-            self.info.navigation.glide.now(), crate::motion::still(), self.windows.len(), &sb_rows, &sb_row_info,
-            |wi| sidebar_shown && !self.tabs_on_top && self.room_open(wi) && self.room_body_is_list(wi),
-        ));
-        for (_, id, ..) in &sb_row_leaving {
-            self.info.navigation.glide.forget(&format!("row:{id}"));
+        // 뒤에 깔린 탭이 부르면 그 칸이 부른다 — 앞 탭만 보면 접힌 물음이 묻힌다.
+        for (info, (wi, id, _)) in sb_mini_info.iter_mut().zip(&sb_mini) {
+            if let Some(person) = sb_people[*wi].iter().find(|p| p.pane == *id) { info.signal = person.signal; }
         }
         settle(&mut sb_mini_info, &sb_mini, "mini");
         settle(&mut sb_undock_info, &sb_undock, "");
@@ -2112,8 +2078,6 @@ impl App {
         let restore_toast_visible = self.restore_applying.is_some() || self.restore_progress.is_some();
         let restore_bottom_reserved = self.bottom_reserve_h();
         let win_h_logical = win_px.1 / scale;
-        let settings_btn = self.settings_btn_rect(win_h_logical);
-        self.settings_btn_rect = settings_btn;
         self.feedback_btn_rect = self.feedback_btn_rect(win_h_logical);
         // 트레이 기하는 `&self` 메서드라 아래 `self.gpu.as_mut()` 빌림 안에서는
         // 못 부른다 — 다른 chrome rect 들과 같이 여기서 미리 읽는다.
@@ -2258,6 +2222,7 @@ impl App {
             (ws.active_pane.clone(), chars, agents, overridden_handles)
         };
         let settings_window_open = self.settings_window_open();
+        self.refresh_sidebar_tools(tray_alert.as_ref(), settings_window_open);
         let onboarding_title = self.onboarding_modal();
         let onboarding_snapshot = self.onboarding_panel_rect().and_then(|panel| {
             self.with_onboarding_panel(|app| app.native_settings_snapshot(panel, app.cursor_px, app.last_blink_on, 0.0)).flatten()
@@ -2278,7 +2243,8 @@ impl App {
             for (_, id, rect) in sb_rows.iter().chain(&sb_mini).chain(&sb_undock) {
                 let y = rect.1.max(sb_view.0);
                 let bottom = (rect.1 + rect.3).min(sb_view.0 + sb_view.1);
-                if bottom > y { weather_rows.push((id.clone(), rect.0, y, rect.2, bottom - y)); }
+                let inset = crate::room_row::RAIN_INSET;
+                if bottom - y > inset * 2.0 { weather_rows.push((id.clone(), rect.0 + inset, y + inset, rect.2 - inset * 2.0, bottom - y - inset * 2.0)); }
             }
         }
         let custom_indicators = self.weather.refresh_custom_indicators();
@@ -2599,9 +2565,8 @@ impl App {
             }
             if sb_sliding { g.push_clip(sb_paint_x, 0.0, sb_paint_w, sb_win_h); }
             let new_room_key = self.tmux.is_none();
-            let nav_w = if self.activity.on { 0.0 } else { tab_strip_w };
-            crate::sidebar_navigation::draw(g, &mut self.info, sb_cursor, nav_w,
-                (tab_strip_x, sb_view.0, nav_w, sb_full_h), new_room_key);
+            crate::sidebar_navigation::draw(g, &mut self.info, sb_cursor, tab_strip_w,
+                (tab_strip_x, sb_view.0, tab_strip_w, sb_full_h), new_room_key, &self.pane_options);
             crate::sidebar_navigation::activity::draw(g, &mut self.activity, sb_cursor,
                 (tab_strip_x, sb_view.0, tab_strip_w, sb_full_h), self.sidebar_scroll_px);
             self.statusbar.activity_on = self.activity.on;
@@ -3293,22 +3258,10 @@ impl App {
                         numbers: &sb_room_numbers,
                         expand: &sb_expand,
                         open: &sb_open,
-                        wells: &sb_wells,
                         people: &sb_people,
-                        places: &sb_places,
-                        tint: sb_device_tint,
                         closes: &sb_closes,
                     },
                 );
-                let (sb_rows, sb_row_info) = {
-                    let (mut rows, mut infos) = (sb_rows.clone(), sb_row_info);
-                    for (wi, id, rect, mut info, alpha) in sb_row_leaving {
-                        info.fade *= alpha;
-                        rows.push((wi, id, rect));
-                        infos.push(info);
-                    }
-                    (rows, infos)
-                };
                 let panes = sidebar::Panes {
                     rows: &sb_rows,
                     row_info: &sb_row_info,
@@ -3317,7 +3270,6 @@ impl App {
                     undock: &sb_undock,
                     undock_info: &sb_undock_info,
                     active_pane: sb_active_pane.as_deref(),
-                    active_room: sb_active,
                     row_drop: sb_row_drop.as_ref(),
                 };
                 let (undock_tip, deck_tip) = sidebar::paint_layouts(g, &strip, &panes);
@@ -3346,8 +3298,6 @@ impl App {
                     let menu = sidebar::RowMenu {
                         anchor: (mx0, my0),
                         pane: &pane,
-                        room_is_list: sb_menu_list,
-                        pulse_label: crate::sidebar_pulse::menu_label(self.pulse.hidden),
                         hidden: self
                             .closed_panes
                             .iter()
@@ -3364,8 +3314,7 @@ impl App {
             }
             // 다른 기기 방 카드의 우클릭 메뉴 — 본기기 방 메뉴와 같은 자리(칼럼의 맨 끝).
             crate::layer::with(g, crate::layer::Layer::Popup, |g| {
-                crate::sidebar_navigation::draw_menu(g, &mut self.info, sb_cursor, (tab_strip_x, tab_strip_w), sb_win_h - status_h,
-                    crate::sidebar_pulse::menu_label(self.pulse.hidden))
+                crate::sidebar_navigation::draw_menu(g, &mut self.info, sb_cursor, (tab_strip_x, tab_strip_w), sb_win_h - status_h)
             });
             // ── File-tree column ── independent of the tab strip, parked just
             // right of it (VSCode explorer). Root = active pane's cwd; folders
@@ -4523,8 +4472,6 @@ impl App {
                         info_view: &self.info.view,
                     },
                     sidebar_tray.as_ref().filter(|_| tab_strip_w > 0.0 && !menu_open),
-                    tray_alert.as_ref(),
-                    settings_window_open,
                 )
             } else {
                 None
@@ -4564,7 +4511,6 @@ impl App {
             if !self.tabs_on_top && tab_strip_w > 0.0 && sidebar_tray.is_some() {
                 g.icon_tip(sb_plus, Tip::name(if tray_icons { "기기 추가 · 컴퓨터·폰 연결" } else { "기기 추가" }));
             }
-            crate::sidebar_navigation::draw_room_grips(g, &self.info, sb_cursor);
             crate::layer::with(g, crate::layer::Layer::Drag, |g| {
                 crate::sidebar_navigation::draw_device_drag(g, &self.info, sb_cursor)
             });
@@ -4909,7 +4855,7 @@ impl App {
                     let disk_tip = self.disk_warning.card.zip(disk_card.as_ref())
                         .filter(|((x, y, w, h), _)| sb_cursor.0 >= *x && sb_cursor.0 < x + w && sb_cursor.1 >= *y && sb_cursor.1 < y + h)
                         .map(|((x, y, _, _), card)| (x, y, card.tip.clone()));
-                    let tip = disk_tip.or(tray_tip).or(sb_tips.0).or_else(|| {
+                    let tip = disk_tip.or(tray_tip).or_else(|| self.info.navigation.tools.tip.clone()).or(sb_tips.0).or_else(|| {
                         (!self.tabs_on_top && tab_strip_w > 0.0 && sb_cursor.0 >= tab_strip_x && sb_cursor.0 < tab_strip_x + tab_strip_w)
                             .then(|| crate::sidebar_navigation::hover_history(&self.info, sb_cursor))
                             .flatten()
@@ -5585,7 +5531,7 @@ impl App {
         }
         let now = std::time::Instant::now();
         self.info.navigation.glide.frame(now, crate::motion::still());
-        self.info.navigation.glide.hold(self.sidebar_resize.is_some() || self.info.navigation.room_cards.resizing());
+        self.info.navigation.glide.hold(self.sidebar_resize.is_some());
         self.settle_sidebar_slide(now);
         self.settle_pane_motion(now);
         self.probe_pane_labels();

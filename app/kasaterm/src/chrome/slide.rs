@@ -42,7 +42,6 @@ impl App {
     /// 사이드바·칸 움직임이 도는 중인가 — 도는 동안 펌프가 8ms 로 장면을 부른다.
     pub(crate) fn motion_running(&self) -> bool {
         self.sidebar_slide.is_some() || self.info.navigation.glide.moving() || self.pane_motion.moving() || self.scroll_glides.moving()
-            || crate::render::sidebar_rows_fading()
     }
 
     /// 사이드바 움직임이 다 가라앉을 때까지(최대 1초) 장면을 그린다. 검증 리그가 사람처럼 접히고 펴진 뒤의 자리를

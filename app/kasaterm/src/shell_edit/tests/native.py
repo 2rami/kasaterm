@@ -4,7 +4,7 @@ if sys.platform != 'darwin':
 root=pathlib.Path(tempfile.mkdtemp(prefix='kt-shell-ui-',dir='/tmp'))
 print('artifacts:',root,flush=True)
 binary=pathlib.Path(os.environ.get('CARGO_TARGET_DIR',str(pathlib.Path(__file__).resolve().parents[5]/'target')))/'debug/kasaterm'
-(root/'settings.json').write_text(json.dumps({'lid_away':False,'sidebar_body':'map'}))
+(root/'settings.json').write_text(json.dumps({'lid_away':False}))
 state=root/'state.bin'
 def quote(s):return "'"+str(s).replace("'","'\\''")+"'"
 fixture=root/'fixture.zsh'

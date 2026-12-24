@@ -24,11 +24,8 @@ pub(super) struct Rooms<'a> {
     pub numbers: &'a [Option<usize>],
     pub expand: &'a [Option<Rect>],
     pub open: &'a [bool],
-    pub wells: &'a [(usize, Rect)],
+    /// 접힌 방이 제목 끝에 상태를 말할 때 쓰는, 그 방의 칸들.
     pub people: &'a [Vec<crate::room_row::Person>],
-    pub places: &'a [String],
-    /// 이 기기의 색 — 고른 방의 바탕이다.
-    pub tint: [u8; 4],
     pub closes: &'a [(usize, Rect)],
 }
 
@@ -41,8 +38,6 @@ pub(super) struct Panes<'a> {
     pub undock: &'a [(usize, String, Rect)],
     pub undock_info: &'a [SidebarRowInfo],
     pub active_pane: Option<&'a str>,
-    /// 보는 방 — 그 카드만 기기 색으로 칠해져 칸의 바탕이 다르다.
-    pub active_room: usize,
     /// 끌고 있는 줄 `(대상, 자리, 끌리는 줄)`.
     pub row_drop: Option<&'a (String, crate::DropZone, String)>,
 }
@@ -64,8 +59,6 @@ pub(crate) struct RowMenu<'a> {
     pub anchor: (f32, f32),
     /// 빈 문자열이면 방 메뉴다.
     pub pane: &'a str,
-    pub room_is_list: bool,
-    pub pulse_label: &'a str,
     pub hidden: bool,
     pub undocked: bool,
     pub weather_on: bool,
@@ -86,7 +79,6 @@ pub(super) fn paint_rooms(g: &mut gpu::GpuRenderer, s: &Strip, r: &Rooms<'_>) {
         let close = r.closes.iter().find(|(ci, _)| ci == i).map(|(_, r)| *r);
         let row = crate::room_row::Row {
             name: &name,
-            place: r.places.get(*i).map_or("", String::as_str),
             people: r.people.get(*i).map_or(&[], Vec::as_slice),
             number: r.numbers.get(*i).copied().flatten(),
         };
@@ -94,16 +86,12 @@ pub(super) fn paint_rooms(g: &mut gpu::GpuRenderer, s: &Strip, r: &Rooms<'_>) {
             active: *i == r.active,
             hover,
             open,
-            foldable: fold.is_some(),
+            folds: fold.is_some(),
             closable: close.is_some(),
-            tint: r.tint,
             cursor: s.cursor,
             rename: r.rename.filter(|(index, _)| *index == *i).map(|(_, field)| field),
             clip,
         });
-        for (_, w) in r.wells.iter().filter(|(room, _)| room == i) {
-            g.round_rect_fill(w.0, w.1, w.2, w.3, 9.0, crate::room_row::well(*i == r.active));
-        }
         if hover {
             if let Some(fold) = fold { g.icon_tip(fold, Tip::name(if open { "방 접기" } else { "방 펼치기" })); }
             if let Some(close) = close { g.icon_tip(close, Tip::name("방 닫기")); }
@@ -140,7 +128,6 @@ pub(super) fn paint_layouts(
         undock: sb_undock,
         undock_info: sb_undock_info,
         active_pane: sb_active_pane,
-        active_room,
         row_drop: sb_row_drop,
         ..
     } = *p;
@@ -153,8 +140,7 @@ pub(super) fn paint_layouts(
     // 정상이다. 시저가 없으면 그 반쪽이 타이틀바와 트레이 위로 그대로
     // 삐져나온다(사이드바는 원래 클립을 안 세웠다).
     g.push_clip(tab_strip_x, sb_view.0, tab_strip_w, sb_view.1);
-    for ((room, id, r), info) in sb_mini.iter().zip(sb_mini_info.iter()) {
-        let ground = crate::room_row::well(*room == active_room);
+    for ((_, id, r), info) in sb_mini.iter().zip(sb_mini_info.iter()) {
         let mark = begin_item(g, info);
         let (mx, my, mw, mh) = (r.0 + info.shake, r.1, r.2, r.3);
         let cur = sb_active_pane.as_deref() == Some(id.as_str());
@@ -176,59 +162,7 @@ pub(super) fn paint_layouts(
         if (hov || (force_tip && deck_tip.is_none())) && info.tab_peeks.len() > 1 {
             deck_tip = Some((mx + mw + 6.0, my, info.tab_peeks.clone()));
         }
-        // 보는 칸은 글자색 테 — 방 바탕이 기기 색이라 강조색 테는 기기에 따라 묻힌다.
-        crate::render::map_cell(g, (mx, my, mw, mh), if cur {
-            theme::text()
-        } else if hov {
-            theme::surface_hover()
-        } else {
-            ground
-        }, ground, cur, info.signal, info.quiet);
-        // 칸이 **누구 자리인지** 말한다. 목록을 걷어낸 이상 얼굴이 여기
-        // 없으면 사이드바 어디에도 학생이 없다(사용자 2026-08-11: "미니맵은
-        // 학생뭔지 보여야해"). 도는 중이면 줄에서 그랬듯 걷는다.
-        let spoken = mw >= crate::room_row::CELL_WORDS_W;
-        let (fx, fy, face) = if spoken { crate::sidebar_map::layout(*r).face } else {
-            let size = crate::room_row::cell_face_size(*r);
-            (mx + (mw - size) * 0.5, my + (mh - size) * 0.5, size)
-        };
-        if spoken { crate::sidebar_map::paint_title(g, *r, &info.student.title); }
-        // 얼굴은 어느 상태에서나 남는다 — 누구인지는 얼굴이, 무엇인지는 테두리와 그 옆 그림·낱말이 말한다.
-        let posed = info.signal.is_some_and(|s| s.paint_pose(g, &info.who, (fx, fy, face), info.quiet));
-        if !spoken {
-            crate::room_row::cell_face(g, &info.person(), posed, true, (mx, my, mw, mh), ground);
-        } else if !posed {
-            let walked = info.busy
-                && draw_student_walk(
-                    g,
-                    &info.who,
-                    fx,
-                    fy,
-                    face,
-                    anim_phase_secs(),
-                );
-            if !walked
-                && !draw_student_face_anim(
-                    g,
-                    &info.who,
-                    fx,
-                    fy,
-                    face,
-                    anim_phase_secs(),
-                )
-            {
-                // 학생이 없는 자리 — 빈 칸으로 두면 "여긴 뭐지"가 되므로
-                // 그 칸이 무엇인지 말해 둔다(웹=globe · 이미지 · md · 터미널).
-                // 테마 없이 claude·codex 가 돌면 그 로고(칸마다 다른 색).
-                let isz = face.min(16.0);
-                let (ix, iy) = (fx + (face - isz) / 2.0, fy + (face - isz) / 2.0);
-                if !crate::sprites::draw_harness_logo(g, &info.agent, &info.pane, crate::sprites::LogoMotion::of(info.busy), ix, iy, isz) {
-                    g.queue_icon(info.icon, ix, iy, isz, theme::text_dim());
-                }
-                crate::sprites::draw_pane_number(g, &info.pane, ix, iy, isz);
-            }
-        }
-        if let Some(mark) = cell_mark(info).filter(|_| spoken) { mark.paint(g, *r); }
+        crate::room_row::cell(g, (mx, my, mw, mh), &info.person(), cell_mark(info).as_ref(), crate::room_row::Seat { cur, hover: hov, drop: false });
         // 탭이 여럿인 pane 은 칸 바닥 왼쪽에 **점 줄** — 몇째 탭이 앞에
         // 나와 있는지. 전엔 뒷장이 우상단으로 계단지는 카드 덱이었는데,
         // 폰 배치도가 점으로 말하게 되면서 데스크톱도 같은 말로 맞췄다
@@ -275,7 +209,7 @@ pub(super) fn paint_layouts(
     // 「별도창」 띠 — 별도 OS 창으로 뗀 pane 이 떠나온 방 아래에 앉는다. 배치도 칸과 같은 그림이고 모서리의 나가기 아이콘이
     // 「지금 다른 창에 있다」를 말한다. 점선은 뒤에서 도는 칸의 것이라 여기서는 쓰지 않는다.
     let mut undock_tip: Option<(f32, f32, String)> = None;
-    for ((room, id, r), info) in sb_undock.iter().zip(sb_undock_info.iter()) {
+    for ((_, id, r), info) in sb_undock.iter().zip(sb_undock_info.iter()) {
         let mark = begin_item(g, info);
         let (mx, my, mw, mh) = *r;
         let hov = sb_cursor.0 >= mx
@@ -287,7 +221,7 @@ pub(super) fn paint_layouts(
             let who = if info.who.is_empty() { id.as_str() } else { info.who.as_str() };
             undock_tip = Some((mx + mw + 6.0, my, format!("별도창 · {who}")));
         }
-        let ground = crate::room_row::well(*room == active_room);
+        let ground = theme::surface();
         crate::render::map_cell(g, *r, if hov { theme::surface_hover() } else { ground }, ground, false, info.signal, info.quiet);
         let (fx, fy, face) = crate::sidebar_map::layout(*r).face;
         crate::sidebar_map::paint_title(g, *r, &info.student.title);
@@ -345,8 +279,7 @@ pub(super) fn paint_rows(g: &mut gpu::GpuRenderer, s: &Strip, p: &Panes<'_>) {
         let (who, label, col, is_cur) =
             (&info.who, &info.label, &info.color, info.is_cur);
         let (rx, ry, rw, rh) = *r;
-        // 목록 보기의 두 줄 행 — 다른 기기 방과 같은 그림(`sidebar_pulse::paint_row`).
-        // 아래 한 줄짜리 그림은 숨긴 pane 꼬리 줄만 쓴다.
+        // 넓으면 두 줄 행 — 다른 기기 방과 같은 그림(`sidebar_pulse::paint_row`). 좁으면 아래 한 줄짜리다.
         if !info.stashed || Density::sidebar(s.w).is_wide() {
             let hover = sb_cursor.0 >= rx && sb_cursor.0 <= rx + rw
                 && sb_cursor.1 >= ry && sb_cursor.1 <= ry + rh;
@@ -590,26 +523,27 @@ pub(super) fn paint_edges(g: &mut gpu::GpuRenderer, s: &Strip, e: &Edges<'_>) {
     } = *e;
     // Device creation lives below the shared device list; each device header owns room creation.
     let (px, py, pw, ph) = sb_plus;
-    let icon_only = sidebar_tray.is_some_and(|tray| tray.gear.is_some());
-    let plus_hover = sb_cursor.0 >= px
-        && sb_cursor.0 <= px + pw
-        && sb_cursor.1 >= py
-        && sb_cursor.1 <= py + ph;
-    if plus_hover {
-        hover_rect(g, px, py, pw, ph, theme::radius_md());
-    }
-    let label = if Density::sidebar(tab_strip_w).is_wide() { "기기 추가 · 컴퓨터·폰 연결" } else { "기기 추가" };
-    let label_w = g.measure_chrome_text(label, 11.5, false);
-    let show_label = !icon_only && pw >= label_w + theme::ICON_SIZE + 24.0;
-    let total_w = theme::ICON_SIZE + if show_label { 8.0 + label_w } else { 0.0 };
-    let left = px + (pw - total_w) / 2.0;
-    g.queue_icon("monitor", left, py + (ph - theme::ICON_SIZE) / 2.0,
-        theme::ICON_SIZE, if plus_hover { theme::text() } else { theme::text_dim() });
-    g.queue_icon("plus", left + theme::ICON_SIZE - 4.0, py + ph / 2.0 + 1.0,
-        8.0, if plus_hover { theme::text() } else { theme::text_dim() });
-    if show_label {
-        g.draw_text(left + theme::ICON_SIZE + 8.0, py + (ph - 11.5) / 2.0 - 1.0,
-            label, gpu::DrawOpts { font_size: 11.5, color: theme::text_dim(), bold: false, italic: false });
+    if pw > 0.0 {
+        let plus_hover = sb_cursor.0 >= px
+            && sb_cursor.0 <= px + pw
+            && sb_cursor.1 >= py
+            && sb_cursor.1 <= py + ph;
+        if plus_hover {
+            hover_rect(g, px, py, pw, ph, theme::radius_md());
+        }
+        let label = if Density::sidebar(tab_strip_w).is_wide() { "기기 추가 · 컴퓨터·폰 연결" } else { "기기 추가" };
+        let label_w = g.measure_chrome_text(label, 11.5, false);
+        let show_label = pw >= label_w + theme::ICON_SIZE + 24.0;
+        let total_w = theme::ICON_SIZE + if show_label { 8.0 + label_w } else { 0.0 };
+        let left = px + (pw - total_w) / 2.0;
+        g.queue_icon("monitor", left, py + (ph - theme::ICON_SIZE) / 2.0,
+            theme::ICON_SIZE, if plus_hover { theme::text() } else { theme::text_dim() });
+        g.queue_icon("plus", left + theme::ICON_SIZE - 4.0, py + ph / 2.0 + 1.0,
+            8.0, if plus_hover { theme::text() } else { theme::text_dim() });
+        if show_label {
+            g.draw_text(left + theme::ICON_SIZE + 8.0, py + (ph - 11.5) / 2.0 - 1.0,
+                label, gpu::DrawOpts { font_size: 11.5, color: theme::text_dim(), bold: false, italic: false });
+        }
     }
     // Overflow chevrons: up in the slot above the first tab, down
     // under the "+" — more windows exist past that edge, wheel
@@ -717,9 +651,8 @@ pub(super) fn paint_edges(g: &mut gpu::GpuRenderer, s: &Strip, e: &Edges<'_>) {
                 crate::disk_warning::paint_card(g, rect, card, sb_cursor);
             }
             let line_y = tray.line_y;
-            if icon_only {
-                return;
-            }
+            // 맥 본창은 아래 줄이 없다 — 누를 것이 없으면 선도 긋지 않는다.
+            if pw <= 0.0 { return; }
             g.rect(
                 tab_strip_x + SIDEBAR_TAB_INSET,
                 line_y,
@@ -733,21 +666,12 @@ pub(super) fn paint_edges(g: &mut gpu::GpuRenderer, s: &Strip, e: &Edges<'_>) {
 
 /// 사이드바 줄·방 메뉴의 항목. 그리는 메뉴와 맥 NSMenu 가 같이 쓴다.
 pub(crate) fn row_menu_items<'a>(m: &RowMenu<'a>) -> Vec<(SidebarMenuAction, &'a str)> {
-    // pane 이 비면 방 메뉴 — 본문 보기 전환·이름·닫기(2026-09-08 지시).
+    // pane 이 비면 방 메뉴다.
     if m.pane.is_empty() {
         vec![
-            // 문구는 **그 방** 기준이다 — 옆 방이 목록이라고 이 방
-            // 메뉴가 「배치도로 보기」로 뜨면 누를 때마다 어긋난다.
-            if m.room_is_list {
-                (SidebarMenuAction::MapBody, "배치도로 보기")
-            } else {
-                (SidebarMenuAction::ListBody, "목록으로 보기")
-            },
             (SidebarMenuAction::RenameRoom, "이름 바꾸기"),
-            (SidebarMenuAction::ResetRoomSize, "미니맵 크기 초기화"),
             (SidebarMenuAction::HideRoom, "방 숨기기"),
             (SidebarMenuAction::CloseRoom, "방 닫기"),
-            (SidebarMenuAction::TogglePulse, m.pulse_label),
         ]
     } else if m.hidden {
         // 숨긴 것은 「무엇이었나」부터 궁금하다 — 배치를 안 건드리고 보는

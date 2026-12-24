@@ -98,7 +98,7 @@ class App:
         self.home.mkdir()
         self.sock = folder / 'app.sock'
         assert len(str(self.sock).encode()) < 104
-        (folder / 'settings.json').write_text(json.dumps({'lid_away': False, 'sidebar_body': 'map', 'shim_inject': False}))
+        (folder / 'settings.json').write_text(json.dumps({'lid_away': False, 'shim_inject': False}))
         self.env = {**base_env, 'HOME': str(self.home), 'TMPDIR': str(folder), 'NO_PROXY': '127.0.0.1,localhost',
                     'PATH': f"{bin_dir}:{base_env.get('PATH', '/usr/bin:/bin')}",
                     'KASATERM_SESSION_FILE': str(folder / 'session.json'), 'KASATERM_SETTINGS_FILE': str(folder / 'settings.json'),

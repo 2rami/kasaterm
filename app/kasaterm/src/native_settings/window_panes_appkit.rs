@@ -2,7 +2,8 @@
 
 use super::*;
 use super::appkit_rows::{hint, stepper, switch};
-use crate::macos_ui::settings::{Choice, Control, Group, Page, Ramp, Row};
+use crate::macos_ui::settings::{Button, Choice, Control, Group, Page, Ramp, Row};
+use crate::sidebar_menu::Edit;
 use crate::pane_options::{Change, FocusColor, Header, IconColor, LastTab, PaneOptions, QuickEdge, QuickScreen, SidebarText, Spot, Swipe};
 use crate::pane_fill::Fill;
 
@@ -21,11 +22,34 @@ pub(super) fn appkit_page(s: &Snapshot) -> Page {
             SidebarText::CHOICES.iter().map(|(item, _, label)| Choice::new(*label, *item == s.pane_options.sidebar_text,
                 SettingsAction::PaneOption(Change::SidebarText(*item)))).collect(),
         ))))
-        .row(Row::new("활동 보기 묶기", "사이드바 아래 눈 단추로 켜요", Some(Control::Segmented(vec![
+        .row(Row::new("기기 고르기", "한 줄로 나열하면 사이드바 맨 위에 기기가 다 보여요", Some(Control::Segmented(vec![
+            Choice::new("이름을 눌러서", !s.pane_options.device_row, SettingsAction::PaneOption(Change::DeviceRow(false))),
+            Choice::new("한 줄로 나열", s.pane_options.device_row, SettingsAction::PaneOption(Change::DeviceRow(true))),
+        ]))))
+        .row(Row::new("방의 칸", "접고 펴기를 고르면 보는 방이 저절로 펴지고, 나머지는 이름 앞 꺾쇠로 펴요", Some(Control::Segmented(vec![
+            Choice::new("모두 펼치기", !s.pane_options.rooms_fold, SettingsAction::PaneOption(Change::RoomsFold(false))),
+            Choice::new("접고 펴기", s.pane_options.rooms_fold, SettingsAction::PaneOption(Change::RoomsFold(true))),
+        ]))))
+        .row(Row::new("활동 보기 묶기", "사이드바 메뉴의 눈 단추나 ⌘. 로 켜요", Some(Control::Segmented(vec![
             Choice::new("급한 순", !s.pane_options.activity_by_room, SettingsAction::PaneOption(Change::ActivityByRoom(false))),
             Choice::new("방별", s.pane_options.activity_by_room, SettingsAction::PaneOption(Change::ActivityByRoom(true))),
         ]))))
         .row(switch("활동에 쉬는 칸도 넣기", s.pane_options.activity_idle, SettingsAction::PaneOption(Change::ActivityIdle(!s.pane_options.activity_idle))));
+    let change = SettingsAction::PaneOption;
+    let mut menu = Group::new(Some("사이드바 메뉴"));
+    let last = s.pane_options.sidebar_menu.all().count() - 1;
+    for (index, (item, on)) in s.pane_options.sidebar_menu.all().enumerate() {
+        menu.push(Row::new(item.label(), "", Some(Control::Inline(vec![
+            Control::Switch { on, toggle: change(Change::SidebarMenu(Edit::Show(item, !on))) },
+            Control::Buttons(vec![
+                Button::new("위로", change(Change::SidebarMenu(Edit::Move(item, false)))).symbol("chevron.up").enabled(index > 0),
+                Button::new("아래로", change(Change::SidebarMenu(Edit::Move(item, true)))).symbol("chevron.down").enabled(index < last),
+            ]),
+        ]))));
+    }
+    menu.push(switch("사용량 물방울", s.pane_options.sidebar_usage, change(Change::SidebarUsage(!s.pane_options.sidebar_usage))));
+    menu.push(Row::new("", "", Some(Control::Buttons(vec![Button::new("기본값으로", change(Change::SidebarMenu(Edit::Reset)))]))));
+    let menu = menu.footer("기기 이름 옆에 서는 아이콘이에요. 위에 있을수록 왼쪽에 서고, 사이드바가 좁으면 아래 것부터 숨어요");
     let glass = Group::new(Some("창 투명도"))
         .row(slider("바탕 투명도", RangeSetting::WindowTransparency, s.window_glass.transparency,
             Ramp(|value| RangeSetting::WindowTransparency.action(value))))
@@ -132,7 +156,7 @@ pub(super) fn appkit_page(s: &Snapshot) -> Page {
             Spot::CORNERS.map(|(item, _, label)| Choice::new(label, item == p.float_corner, change(Change::FloatCorner(item)))).to_vec(),
         )));
 
-    Page { note: None, groups: vec![sidebar, motion, material, glass, shape, focus, tabs, floating, quick] }
+    Page { note: None, groups: vec![sidebar, menu, motion, material, glass, shape, focus, tabs, floating, quick] }
 }
 
 fn slider(label: &str, setting: RangeSetting, value: u8, action: Ramp) -> Row {

@@ -71,10 +71,6 @@ impl App {
             self.claude_account_usage(id).as_ref(), claude_usage_succeeded(id, &dir))
     }
 
-    /// 사이드바 맨 아래 줄 왼쪽 끝의 설정 톱니. 사이드바가 없으면 누름 자리도 없다(메뉴와 ⌘, 는 늘 있다).
-    pub(crate) fn settings_btn_rect(&self, win_h_logical: f32) -> Rect {
-        self.sidebar_tray_rects(win_h_logical).and_then(|tray| tray.gear).unwrap_or((0.0, 0.0, 0.0, 0.0))
-    }
     pub(crate) fn feedback_btn_rect(&self, _win_h_logical: f32) -> Rect {
         (0.0, 0.0, 0.0, 0.0)
     }

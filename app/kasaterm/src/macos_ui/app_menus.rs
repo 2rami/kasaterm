@@ -109,12 +109,9 @@ impl App {
     }
 
     fn native_sidebar_menu(&self, wi: usize, pane: &str) -> NativeMenu {
-        let pulse_label = crate::sidebar_pulse::menu_label(self.pulse.hidden);
         let menu = crate::render::sidebar::RowMenu {
             anchor: (0.0, 0.0),
             pane,
-            room_is_list: self.room_body_is_list(wi),
-            pulse_label,
             hidden: self.closed_panes.iter().any(|c| c.stashed && c.alive && c.pane_id == pane),
             undocked: self.aux.terminals.iter().any(|t| t.pane_id == pane),
             weather_on: self.weather.settings.enabled,

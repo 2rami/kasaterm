@@ -11,8 +11,9 @@ impl App {
         let Some(window) = self.window.as_ref().map(|w| w.id()) else { return; };
         let index = step.1 / 2;
         let width = widths[index % widths.len()];
-        let listed = index < widths.len();
-        let mode = if listed { "list" } else { "map" };
+        // 앞 반은 모두 펼친 채로, 뒤 반은 접고 펴는 채로 본다.
+        let folds = index >= widths.len();
+        let mode = if folds { "fold" } else { "all" };
         if std::env::var_os("KASATERM_AUTOSIDEBAR_EXTRAS").is_some() {
             self.info.machines_col.local_web_shells = vec![
                 state::WebShell { id: "sidebar-fixture-idle".into(), cwd: "/workspace/sidebar-review".into(), job: None },
@@ -30,8 +31,7 @@ impl App {
                 }
             }
             self.sidebar_visible = true;
-            self.sidebar_list_body = listed;
-            self.info.navigation.list_rooms.default_list = listed;
+            self.pane_options.rooms_fold = folds;
             self.cursor_px = (self.tab_strip_w(), title_h() + 100.0);
             self.window_event(event_loop, window, WindowEvent::MouseInput {
                 device_id: winit::event::DeviceId::dummy(), state: ElementState::Pressed, button: MouseButton::Left,
@@ -53,7 +53,7 @@ impl App {
             let view = (0.0, self.sidebar_content_top(), self.tab_strip_w(), self.sidebar_avail_h(height));
             let remote_hits: Vec<_> = self.info.navigation.hits.iter().map(|(_, r)| *r).collect();
             let hits_within = remote_hits.iter().all(|r| r.0 >= 0.0 && r.0 + r.2 <= self.tab_strip_w() + 0.5);
-            let candidate = if listed { rows.first() } else { maps.first() }.cloned();
+            let candidate = maps.first().cloned();
             let mut clicked = false;
             if let Some((_, id, r)) = candidate {
                 if let Some(r) = clipped(r, view) {
@@ -78,7 +78,7 @@ impl App {
             }
             self.render_frame();
             let scrolled_hits_within = self.info.navigation.hits.iter().all(|(action, r)| {
-                matches!(action, Action::NewLocalRoom) || (r.1 >= view.1 && r.1 + r.3 <= view.1 + view.3 + 0.5)
+                matches!(action, Action::NewLocalRoom | Action::Tool(_) | Action::Devices) || (r.1 >= view.1 && r.1 + r.3 <= view.1 + view.3 + 0.5)
             });
             self.handle_wheel(MouseScrollDelta::LineDelta(0.0, 1000.0));
             let report = serde_json::json!({"mode": mode, "expected_width": width, "width": self.tab_strip_w(),

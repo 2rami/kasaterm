@@ -373,7 +373,7 @@ KASATERM_SIDEBAR_SAMPLE_MS=3500 \
 KASATERM_AUTOSIDEBAR_DIR=/tmp/<네이름>/sidebar-shots
 ```
 
-- 목록·배치도 각각 140→240→360→520→140px로 끌고, 첫 칸을 실제 클릭한다. 6.5초부터 시작해 약 21초에 끝나므로 `KASATERM_AUTOQUIT_MS`는 30000 이상으로 준다.
+- 모두 펼치기·접고 펴기 각각 140→240→360→520→140px로 끌고, 첫 칸을 실제 클릭한다. 6.5초부터 시작해 약 21초에 끝나므로 `KASATERM_AUTOQUIT_MS`는 30000 이상으로 준다.
 - 단계별 PNG와 JSON의 실제 폭·행/지도/별도창 사각형·스크롤 범위·`hits_within_width`·`clicked_expected_pane`을 확인한다. PNG는 위 규칙대로 줄여 한 장씩 본다.
 - `KASATERM_AUTOSIDEBAR_EXTRAS=1`이면 검증 앱의 마지막 칸 하나를 보관하고 둘을 별도창으로 떼어 같은 사이클을 반복한다. 실제 사용자 세션에는 적용하지 않는다.
 - 학생·원격 기기는 표시용 픽스처다. 실기기 연결 성공이나 원격 실행 성공의 증거로 쓰지 않는다.

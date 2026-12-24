@@ -273,6 +273,14 @@ pub(crate) struct PaneOptions {
     pub activity_by_room: bool,
     /// 활동 보기에 쉬는 에이전트 칸도 넣는다.
     pub activity_idle: bool,
+    /// 사이드바 이름 줄의 메뉴.
+    pub sidebar_menu: crate::sidebar_menu::Menu,
+    /// 기기를 이름 뒤에 접지 않고 한 줄로 늘어놓는다.
+    pub device_row: bool,
+    /// 방을 접고 펼 수 있게 한다. 끄면 모든 방의 칸이 늘 보인다.
+    pub rooms_fold: bool,
+    /// 맨 윗줄의 사용량 물방울.
+    pub sidebar_usage: bool,
     pub quick_edge: QuickEdge,
     pub quick_screen: QuickScreen,
     /// 빠른 터미널만의 바탕 투명도(%). 0 이면 창 투명도를 따른다.
@@ -327,6 +335,10 @@ impl PaneOptions {
             pinch_zoom: toggle("pinch_zoom", true),
             activity_by_room: settings["activity_group"] == "room",
             activity_idle: toggle("activity_idle", false),
+            sidebar_menu: crate::sidebar_menu::Menu::load(settings),
+            device_row: settings["sidebar_device_view"] == "row",
+            rooms_fold: settings["sidebar_rooms"] == "fold",
+            sidebar_usage: toggle("sidebar_usage", true),
             quick_edge: read_choice(settings, "quick_terminal_edge", &QuickEdge::CHOICES),
             quick_screen: read_choice(settings, "quick_terminal_screen", &QuickScreen::CHOICES),
             quick_transparency: number("quick_terminal_transparency", 0, 100) as u8,
@@ -390,6 +402,10 @@ pub(crate) enum Change {
     PinchZoom(bool),
     ActivityByRoom(bool),
     ActivityIdle(bool),
+    SidebarMenu(crate::sidebar_menu::Edit),
+    DeviceRow(bool),
+    RoomsFold(bool),
+    SidebarUsage(bool),
     QuickEdge(QuickEdge),
     QuickScreen(QuickScreen),
     QuickTransparency(u8),
@@ -418,6 +434,14 @@ impl App {
                 self.reload_pane_options(&socket::read_settings());
                 return;
             }
+            SidebarMenu(edit) => {
+                for (key, value) in self.pane_options.sidebar_menu.edited(edit).saved() { socket::write_setting(key, value); }
+                self.reload_pane_options(&socket::read_settings());
+                return;
+            }
+            DeviceRow(on) => ("sidebar_device_view", json!(if on { "row" } else { "name" })),
+            RoomsFold(on) => ("sidebar_rooms", json!(if on { "fold" } else { "all" })),
+            SidebarUsage(on) => ("sidebar_usage", json!(on)),
             Highlight(on) => ("pane_focus_highlight", json!(on)),
             FocusColor(color) => ("pane_focus_color", json!(choice_id(color, &self::FocusColor::CHOICES))),
             FocusPaletteIndex(index) => ("pane_focus_palette_index", json!(index)),

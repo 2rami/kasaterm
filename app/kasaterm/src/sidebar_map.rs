@@ -84,19 +84,21 @@ impl Mark {
     pub(crate) fn of(signal: Option<PaneSignal>, busy: bool, stumbled: bool, activity: Option<(String, [u8; 4], bool)>, behind: Option<&Behind>, agent: bool) -> Option<Self> {
         let mark = |glyph, word: &str, tint, ink, strong| Some(Self { glyph, word: word.into(), more: String::new(), tint, ink, strong });
         match signal {
-            Some(s @ PaneSignal::Yours) => mark(Glyph::Bang, "확인", s.tone(), theme::text(), true),
+            Some(s @ PaneSignal::Yours) => mark(Glyph::Bang, "확인", s.tone(), s.tone(), true),
             Some(s @ PaneSignal::Trouble) => mark(Glyph::Still("triangle-alert"), "오류", s.tone(), s.tone(), true),
-            Some(s @ PaneSignal::Done) => mark(Glyph::Check, "완료", s.tone(), theme::text(), true),
+            Some(s @ PaneSignal::Done) => mark(Glyph::Check, "완료", s.tone(), theme::enforce_contrast_at(s.tone(), theme::panel_bg(), 4.5), true),
             Some(s @ PaneSignal::Compacting(_)) => {
                 let word = activity.map_or("압축".into(), |(text, ..)| text);
                 mark(Glyph::Moving(Motion::Squeeze), &word, s.tone(), s.tone(), true)
             }
             None if busy => {
-                let (word, ink, strong) = activity.unwrap_or_else(|| ("작업".into(), theme::text_dim(), false));
+                // 도는 시간은 초록 하나로 말한다 — 폰과 같은 색이다.
+                let word = activity.map_or("작업".into(), |(word, ..)| word);
+                let ink = theme::enforce_contrast_at(theme::success(), theme::panel_bg(), 4.5);
                 if stumbled {
-                    mark(Glyph::Still("triangle-alert"), &word, theme::danger(), ink, strong)
+                    mark(Glyph::Still("triangle-alert"), &word, theme::danger(), ink, false)
                 } else {
-                    mark(Glyph::Moving(Motion::Clock), &word, ink, ink, strong)
+                    mark(Glyph::Moving(Motion::Clock), &word, ink, ink, false)
                 }
             }
             Some(PaneSignal::Behind) => {
@@ -131,6 +133,22 @@ impl Mark {
             }
             None => {}
         }
+    }
+
+    pub(crate) fn paint_icon(&self, g: &mut gpu::GpuRenderer, x: f32, y: f32) { self.icon(g, x, y); }
+
+    pub(crate) fn width(&self, g: &mut gpu::GpuRenderer) -> f32 {
+        MARK + 4.0 + g.measure_chrome_text(&self.word, WORD, self.strong)
+    }
+
+    /// 왼쪽 `x`, 세로 가운데 `cy` 에 그림과 낱말. 모자라면 낱말을 자른다.
+    pub(crate) fn paint_at(&self, g: &mut gpu::GpuRenderer, x: f32, cy: f32, room: f32) {
+        self.icon(g, x, cy - MARK * 0.5 - 0.5);
+        let left = x + MARK + 4.0;
+        let opts = gpu::DrawOpts { font_size: WORD, color: self.ink, bold: self.strong, italic: false };
+        with_fitted(g, &self.word, (room - MARK - 4.0).max(0.0) + 0.5, WORD, self.strong, 0, |g, fit| {
+            for (line, _) in fit { g.draw_text(left, cy - WORD * 0.5 + 0.3, line, opts); }
+        });
     }
 
     fn icon(&self, g: &mut gpu::GpuRenderer, x: f32, y: f32) {

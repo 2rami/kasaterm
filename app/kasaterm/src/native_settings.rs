@@ -3136,7 +3136,7 @@ fn category_matches(cat: SettingsCat, query: &str) -> bool {
             "키보드 옵션 메타 option alt meta keyboard 권한 클립보드 읽기 다른 앱 외부 링크 항상 열기 clipboard osc 52 external links trusted ssh 셸 shell",
         ),
         SettingsCat::WindowPanes => concat!(
-            "창과 칸 창 칸 탭 탭 아이콘 여백 밀도 칸 머리 테두리 초점 흐림 흐리기 분할 재배치 마우스 마지막 탭 방 닫힌 칸 되살리기 탭 위치 사이드바 왼쪽 오른쪽 좌우 움직임 애니메이션 트랙패드 확대 떠 있는 창 구석 빠른 터미널 animation trackpad pinch floating quick terminal hotkey ",
+            "창과 칸 창 칸 탭 탭 아이콘 여백 밀도 칸 머리 테두리 초점 흐림 흐리기 분할 재배치 마우스 마지막 탭 방 닫힌 칸 되살리기 탭 위치 사이드바 왼쪽 오른쪽 좌우 사이드바 메뉴 아이콘 순서 기기 고르기 기기 줄 나열 방 접기 펼치기 사용량 물방울 활동 보기 sidebar menu icons device row fold 움직임 애니메이션 트랙패드 확대 떠 있는 창 구석 빠른 터미널 animation trackpad pinch floating quick terminal hotkey ",
             "pane padding tabs focus autobalance undo window ",
             "창 투명도 투명 불투명 블러 흐림 배경 밝기 transparency opacity blur acrylic backdrop brightness glass",
         ),
@@ -3813,12 +3813,34 @@ fn paint_sidebar_place(g: &mut gpu::GpuRenderer, s: &Snapshot, hits: &mut Vec<Hi
         (*label, *item == s.pane_options.sidebar_text, SettingsAction::PaneOption(crate::pane_options::Change::SidebarText(*item)))
     }).collect();
     choice_row(g, s, hits, x, y, w, "사이드바 글자 크기", &sizes);
+    use crate::{pane_options::Change, sidebar_menu::Edit};
+    let (p, change) = (s.pane_options, SettingsAction::PaneOption);
+    choice_row(g, s, hits, x, y, w, "기기 고르기", &[
+        ("이름을 눌러서", !p.device_row, change(Change::DeviceRow(false))),
+        ("한 줄로 나열", p.device_row, change(Change::DeviceRow(true))),
+    ]);
+    choice_row(g, s, hits, x, y, w, "방의 칸", &[
+        ("모두 펼치기", !p.rooms_fold, change(Change::RoomsFold(false))),
+        ("접고 펴기", p.rooms_fold, change(Change::RoomsFold(true))),
+    ]);
     let (by_room, idle) = (s.pane_options.activity_by_room, s.pane_options.activity_idle);
     choice_row(g, s, hits, x, y, w, "활동 보기 묶기", &[
         ("급한 순", !by_room, SettingsAction::PaneOption(crate::pane_options::Change::ActivityByRoom(false))),
         ("방별", by_room, SettingsAction::PaneOption(crate::pane_options::Change::ActivityByRoom(true))),
     ]);
     toggle_row(g, s, hits, x, y, w, "활동에 쉬는 칸도 넣기", idle, SettingsAction::PaneOption(crate::pane_options::Change::ActivityIdle(!idle)));
+    *y += 12.0;
+    section_title(g, x, *y, "사이드바 메뉴", "");
+    *y += 54.0;
+    for (item, on) in p.sidebar_menu.all() {
+        choice_row(g, s, hits, x, y, w, item.label(), &[
+            ("보이기", on, change(Change::SidebarMenu(Edit::Show(item, true)))),
+            ("숨기기", !on, change(Change::SidebarMenu(Edit::Show(item, false)))),
+            ("앞으로", false, change(Change::SidebarMenu(Edit::Move(item, false)))),
+            ("뒤로", false, change(Change::SidebarMenu(Edit::Move(item, true)))),
+        ]);
+    }
+    choice_row(g, s, hits, x, y, w, "메뉴 되돌리기", &[("기본값으로", false, change(Change::SidebarMenu(Edit::Reset)))]);
     *y += 12.0;
 }
 
@@ -8645,7 +8667,7 @@ mod tests {
         }
         assert!(category_matches(SettingsCat::Appearance, "기기 아이콘"));
         assert!(category_matches(SettingsCat::Appearance, "화면 배율"));
-        for keyword in ["칸 여백", "마우스 초점", "탭 아이콘", "창 투명도", "blur"] {
+        for keyword in ["칸 여백", "마우스 초점", "탭 아이콘", "창 투명도", "blur", "사이드바 메뉴", "기기 고르기"] {
             assert!(category_matches(SettingsCat::WindowPanes, keyword), "{keyword}");
         }
         assert_eq!(matching_categories("합자").first(), Some(&SettingsCat::Terminal));

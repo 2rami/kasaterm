@@ -39,7 +39,7 @@
 - `claude_spark.rs` — 일하는 claude 로고 칸의 `writing` 스파크 여덟 장. `claude.svg` 빛살을 공식 장에서 잰 박자로 줄여 `claude-spark-N` 아이콘으로 내고, `sprites::draw_harness_logo` 가 크롬 시계로 장을 고른다
 - `codex_shine.rs` — 일하는 codex 로고 칸의 빛줄기. Codex CLI `shimmer.rs` 값으로 띠 자리마다 덧칠 한 장(`codex-shine-N`)을 짓고, `sprites::draw_harness_logo` 가 크롬 시계로 골라 흰색으로 얹는다
 - `handler.rs` — winit `ApplicationHandler`(`window_event`/`user_event`/`new_events`/`resumed`/`exiting`/`about_to_wait`). 소켓 백엔드 위임(`SocketBytes`/`SocketSplit`/`SocketFocus`) 처리·`window.json` 저장(`exiting`)/복원(`resumed`)·header/divider drag·tab-drag move·socket 명령 드레인
-- `motion.rs` — 움직임 길이·곡선 토큰 한곳(임계감쇠 `spring`·`reduced()` 동작 줄이기·사이드바 `Slide`·가라앉는 `Glide`·빠지는 줄 `Leaving`). `pane_motion.rs` — 칸 나누기·닫기·확대의 움직임: 칸 묶음 모양이 바뀐 것을 장면·PTY 크기 맞추기에서 알아채 지난 자리에서 스프링으로 옮기고, 늘어나는 칸의 격자는 끝에서 한 번 맞춘다
+- `motion.rs` — 움직임 길이·곡선 토큰 한곳(임계감쇠 `spring`·`reduced()` 동작 줄이기·사이드바 `Slide`·가라앉는 `Glide`). `pane_motion.rs` — 칸 나누기·닫기·확대의 움직임: 칸 묶음 모양이 바뀐 것을 장면·PTY 크기 맞추기에서 알아채 지난 자리에서 스프링으로 옮기고, 늘어나는 칸의 격자는 끝에서 한 번 맞춘다
 - `layout.rs` — pane 조작(`split_active_pane`/`move_pane`/`close_active_pane`/`spawn_new_tab`/`swap_dir`/`focus_dir`/`drop_*`/`divider_at_px`/`toggle_pane_zoom`/`close_tab`) + `resize_backend`/`publish_pty_layout`/좌표·`target_*`
 - `requested_shells.rs` — 부탁받아 세운 맨 셸 표시(`mark`·저장 키)와 10분 방치 뒤 닫기(`sweep_idle_requested_shells`).
 - `session.rs` — 칸 번호(`used_pane_ids`·`alloc_pane_id`)·새 칸 세우기(`spawn_session_pane`·`bring_pane_home`)·PTY 등록(`insert_pty`)·칸 판정(`window_leaves`·`pane_bypass_on`·`pane_agent_working`). 기능별 몸통은 `session/` 자식(옛 `session::…` 경로는 재수출):
@@ -50,7 +50,7 @@
   `titles.rs`(대화 기록 꼬리 → 칸 제목·effort) · `rooms.rs`(방 만들기·고르기·순서·닫기·이름, 칸·탭 초점) ·
   `closed_panes.rs`(닫은 칸 기록·되살리기·직접 숨김/자동 보관 사유) · `closed_rooms.rs`(방째 닫기의 유예 기록과 방 다시 세우기) · `closed_tabs.rs`(탭 닫기의 유예 기록과 제자리 탭 되살리기) · `verify.rs`(격리 복원 표시·첫 탭 닫기 회귀 리그) · `file_tree.rs`(cwd·파일 트리·파일 열기) · `sidebar.rs`(방 카드 높이·스크롤) ·
   `remote_rooms.rs`(원격 셸·거울 칸·원격 방 보기 창) · `migrate.rs`(칸 이사·되돌리기)
-- `chrome.rs` — 치수 getter·git col·사이드바/파일트리 토글·패널·줌/폰트·toast/version. `chrome/sidebar.rs`의 `SidebarMetrics`가 폭별 목록·배치도·보관·별도창 높이를 로컬·원격·스크롤에 함께 제공한다.
+- `chrome.rs` — 치수 getter·git col·사이드바/파일트리 토글·패널·줌/폰트·toast/version. `chrome/sidebar.rs`의 `SidebarMetrics`가 방 칸·보관·별도창 높이를 로컬·원격·스크롤에 함께 제공한다.
 - `mirror_close.rs` — 원본과 같은 닫기 확인·원격 완료 응답. `mirror_close/source.rs`는 원본 GUI의 신원·구성 재검사와 닫기·복원, `scope.rs`는 응답을 기다리는 동안 바뀐 로컬 탭 보호, `reopen.rs`는 원본 닫힘 기록으로 미러 되살리기.
 - `confirm_card.rs` — 앱 안 확인 카드 한 모양(닫기·문서 저장·이사·학생 교체·계정 전환). 단추는 카드 판 위 설정 층의 공용 `text_button`.
 - `drag_transfer.rs` — 끌기 시작의 칸 신원·화면 열쇠 고정과 도착 방·기기 머리 경로, 방 카드째 옮기기, 즉시 진행 표시. `session_transfer.rs`는 기기·세션 재검사와 도착 방·대화 준비 확인을 맡는다.
@@ -159,8 +159,9 @@
 - `tell_delivery.rs` — 안전한 tell 의 이 기기 배달: 대기열에서 칸을 골라 신원을 증명한 뒤 빈 입력창·쉬는 칸·3초 입력 없음을 확인해 붙여넣고 Enter(mod 칸도 같다). 한 칸에는 앞 쪽지가 받아들여진 뒤 하나씩. 계약 `docs/tell-protocol.md`
 - `agent_state.rs` — pane 상태의 **정본**: `AgentState`(Idle/Working/Compacting/Waiting/Error) 를 훅 턴 경계·기록 턴 경계·attention·명부(`agents --json`)·PTY 박동에서 `resolve` 하는 순수 함수 + `StateHub`(App.collab.hub, PtyBackend 와 Arc 공유, 250ms 메모). 헤더 바·사이드바·미니맵·보드·펫·스프라이트가 전부 이것을 읽는다. mod 칸은 `claude_mod::live` 가 정본이라 `resolve_module` 이 바로 판정하고 화면·기록 턴·명부·Enter 다리는 쉰다(`input.rs` 화면 스캔도 그 칸은 건너뛴다). **화면은 둘째 눈**(`ScreenSigns`: 살아 있는 스피너·승인 위젯·끊김 문구) — 정본(훅·기록·명부)이 없거나 어긋날 때만 판정을 바꾼다(조용한 열린 턴 6초 조기 닫기, 훅 죽었는데 도는 스피너, 훅 없는 하네스, 승인 위젯, 끊김). 화면으로 정본을 **대체**하지 마라. Codex의 기록된 열린 턴은 압축·도구 대기 중 출력 공백으로 닫지 않고, 완료·중단 기록과 하네스 종료를 따른다. 닫힌 턴도 남은 스피너 프레임으로 다시 열지 않는다. OSC 7501 보고가 있으면 그 뜻이 먼저다(`resolve_reported`) — 단 Claude Code 는 배경 작업을 연 턴을 닫아도 루트를 working 으로 두고 작업을 자식 기록으로 달아, 자식이 돌고 훅·기록·mod 가 턴이 닫혔다고 하면 쉼(점선)으로 본다
 - `board_digest.rs` — 모든 기기 보드 스냅샷(`collab.snapshot`)의 요약: 사람 차례·하는 중·끝 수와 사람을 기다리는 학생. 사이드바 학생 줄·상태 피드(`overlay.json`)가 쓴다. 보드 판은 걷었다(나쵸 대화·작업은 나쵸 독립 앱)
-- `sidebar_pulse.rs` — 사이드바 맨 위 「목록 | 배치도」 전환과 학생 줄 사정(모든 기기 보드의 사람 차례·작업·끝). 수는 `board_digest.rs`(원격 거울 줄 제외)를 백그라운드로 3초마다 읽고 펫 현황판에도 적는다. 방 우클릭 메뉴로 숨기기(settings.json `sidebar_pulse`)
-- `sidebar_navigation.rs` — 기기 머리·원격 방의 배치와 클릭. `sidebar_navigation/devices.rs`는 기기 전체 드래그·접기·저장·가장자리 스크롤, `device_order.rs`는 표시 순서와 삽입 위치 계산, `device_probe.rs`는 이벤트·저장 복원 리그를 맡는다. `room_cards.rs`는 방별 배치도 높이·숨김·복원과 인덱스 재배치, 다른 기기 칸 숨김을 관리한다. `hidden_devices.rs`는 기기 숨기기와 목록 끝 「숨긴 기기 N」, `hide_probe.rs`는 그 리그다. 로컬 방은 `session/sidebar.rs`가 같은 기기 위치를 사용한다.
+- `room_row.rs` — 방 이름 줄과 칸 하나의 자리·그림(이 기기·다른 기기 공용). `sidebar_menu.rs` — 이름 줄 메뉴의 종류·순서·숨김과 자리 계산(settings.json `sidebar_menu_order`·`sidebar_menu_hidden`).
+- `sidebar_pulse.rs` — 숨긴 칸 꼬리 줄과 학생 줄 사정(모든 기기 보드의 사람 차례·작업·끝). 수는 `board_digest.rs`(원격 거울 줄 제외)를 백그라운드로 3초마다 읽고 펫 현황판에도 적는다.
+- `sidebar_navigation.rs` — 기기 머리·원격 방의 배치와 클릭. `sidebar_navigation/devices.rs`는 이름 줄(기기 고르기·메뉴)과 기기 줄·저장·가장자리 스크롤, `device_order.rs`는 표시 순서와 삽입 위치 계산, `device_probe.rs`는 이벤트·저장 복원 리그를 맡는다. `room_cards.rs`는 방 숨김·펴짐·복원과 인덱스 재배치, 다른 기기 칸 숨김을 관리한다. `hidden_devices.rs`는 기기 숨기기와 목록 끝 「숨긴 기기 N」, `hide_probe.rs`는 그 리그다. 로컬 방은 `session/sidebar.rs`가 같은 기기 위치를 사용한다.
 - `version.rs` — 지금 버전과 피드 최신 버전 견주기, 계정 메뉴 버전 번호 줄의 업데이트 입구(`update_entry`: Sparkle·Windows 자체 받기·없으면 릴리스 페이지). 여러 기기 패치 릴리스 계획·추적은 앱 밖 `tools/release/`(fastpatch=계획·CLI, backend=실제 단계, nacho=승인 소비·재개, deps=도구 고르기, devices=기기 받기 계획, proc=명령·HTTP 실행기) — `docs/fast-patch-release.md`
 - `native_device_account.rs` — 설정 「계정」의 KASA 계정(로그인·Google·GitHub 연결·선택). 자식 `native_account_profile.rs` 는 얼굴 줄(프사·닉네임)·「로그인 방법」·아이디·비밀번호 바꾸기, `native_work_permissions.rs` 는 설정 「계정」에서 여는 PR 요청 확인 창. 관문 쪽은 `kasa_http` 의 `gateway_profile.rs`(`/relay/profile`)·`device_profile.rs`(이 기기 호출) — `docs/account-oauth.md` 「Profile」
 - `native_op_approval.rs` — 설정 「연결 기기」의 「폰」(학생이 맥 키체인 항목을 폰 Face ID 로 꺼냄): 폰 열쇠 자동 믿기(`op_approval::auto_pick`) 뒤 남은 열쇠만 지문 시트(Return=취소)·거두기, 새 열쇠·믿게 된 폰 알림. 폰이 부르는 `op-link`(socket.rs 설정 동작)는 자동 믿기를 지금 돌린다. 학생 요청 길은 소켓 `op.secret`(socket.rs, 칸은 소켓 상대 pid 로) — `docs/secret-faceid-approval.md`
@@ -208,7 +209,7 @@
 - `kasa-http/src/pdf.rs` — PDF 카드의 쪽 그림(hayro, 순수 Rust). 등록 때 첫 쪽·쪽 수(`probe`), `/term/inline-media/page` 와 이 기기 카드 미리보기가 같이 쓰는 등록 PDF 쪽 그리기(`registered_page`). 폰 쪽 보기는 `mobile/lib/screens/pdf_pages.dart`.
 - `inline_result/load.rs` — `imgopen` 입력을 결과 그림으로: 비트맵·SVG 굽기·움직이는 그림 판별과 정지 그림 PNG의 `kasaterm-anim` 표식 쓰기·읽기. `inline_result/anim.rs` — 움직이는 결과 그림의 원본 받기(거울)·장 풀기와 메모리 상한, 창마다 텍스처 장 갈기(`Player`)와 이벤트 루프 만기.
 - `preview_frame.rs` — 그림·영상 미리보기의 초기 1/4 크기, 제목줄 이동, 모서리 크기 조절, 화면 안 제한·취소를 공유한다.
-- `sidebar_map.rs` — 실제 미니맵 칸 크기에 따른 고정 프사와 1~2줄 세션 이름 배치. 로컬·원격·별도창이 같은 함수를 쓴다.
+- `sidebar_map.rs` — 칸 크기에 따른 얼굴·세션 이름·상태 표식(`Mark`) 배치. 로컬·원격·별도창이 같은 함수를 쓴다.
 - `image_preview.rs` — 실제 인라인 그림 영역의 클릭·드래그 구분과 창별 미리보기. 워커 디코드·복사·저장, 클리핑된 히트 영역, 앵커 줌·팬·키보드 포커스를 공유하며 본창과 별도 터미널 창이 같은 상태를 사용한다.
 - `native_settings/login_probe.rs` — 격리 화면에서 가짜 로그인 상태와 테스트용 클립보드 값으로 메뉴·버튼 붙여넣기를 검사한다. 실제 인증 코드나 시스템 클립보드를 읽지 않는다.
 

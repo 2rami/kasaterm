@@ -1975,24 +1975,14 @@ impl App {
     #[cfg(target_os = "macos")]
     pub(crate) fn promote_info_menus(&mut self) {
         use crate::macos_ui::menus::NativeMenu;
+        if let Some(at) = self.info.navigation.device_list.take() {
+            let native = self.device_list_menu();
+            self.open_native_menu(native, at);
+        }
         if let Some((x, y, label)) = self.info.machine_menu.take() {
             self.info.machines_col.btn_rects.clear();
             let mut native = NativeMenu::new();
-            for (act, row) in machine_menu_items(&self.info, &label).unwrap_or_default() {
-                if row.sep_before {
-                    native.separator();
-                }
-                match act {
-                    Some(act) => {
-                        native.item(native_row(&row), move |app, _| {
-                            app.machines_col_act(act);
-                        });
-                    }
-                    None => {
-                        native.note(row.label);
-                    }
-                }
-            }
+            fill_machine_menu(&mut native, machine_menu_items(&self.info, &label).unwrap_or_default());
             self.open_native_menu(native, (x, y));
         }
     }
@@ -2078,7 +2068,7 @@ fn viewer_panes(snap: &InfoSnap) -> Vec<&PaneGroup> {
     snap.panes.iter().filter(|pane| !pane.closed).collect()
 }
 
-struct MenuRow {
+pub(crate) struct MenuRow {
     label: String,
     sep_before: bool,
     bold: bool,
@@ -2422,8 +2412,19 @@ pub(crate) fn draw_machine_menu(
     }
 }
 
+#[cfg(target_os = "macos")]
+pub(crate) fn fill_machine_menu(native: &mut crate::macos_ui::menus::NativeMenu, items: Vec<(Option<state::MachinesColBtn>, MenuRow)>) {
+    for (act, row) in items {
+        if row.sep_before { native.separator(); }
+        match act {
+            Some(act) => native.item(native_row(&row), move |app, _| { app.machines_col_act(act); }),
+            None => native.note(row.label),
+        };
+    }
+}
+
 /// 기기 메뉴의 줄과 누르면 할 일(없으면 흐린 안내 줄). 그리는 메뉴와 맥 NSMenu 가 같이 쓴다.
-fn machine_menu_items(info: &state::InfoState, label: &str) -> Option<Vec<(Option<state::MachinesColBtn>, MenuRow)>> {
+pub(crate) fn machine_menu_items(info: &state::InfoState, label: &str) -> Option<Vec<(Option<state::MachinesColBtn>, MenuRow)>> {
     let m = info.machines_col.machines.iter().find(|m| m.label == label).cloned()?;
     use state::MachinesColBtn as B;
     let mut items: Vec<(Option<B>, MenuRow)> = Vec::new();

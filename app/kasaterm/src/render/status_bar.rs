@@ -767,7 +767,7 @@ pub(super) fn paint(g: &mut gpu::GpuRenderer, chips: Chips<'_>, f: &Frame<'_>) {
 }
 
 /// 새 버전을 기다리거나 받는 중이면 `Some` — 안의 값은 받는 중일 때 도는·차는 배지. 상태줄 기기 칩과 사이드바 아래 줄이 같이 쓴다.
-fn update_waiting() -> Option<Option<crate::update_card::Badge>> {
+pub(crate) fn update_waiting() -> Option<Option<crate::update_card::Badge>> {
     use crate::update_card::{Badge, Stage};
     let stage = crate::update_card::current();
     let busy = stage.as_ref()
@@ -779,74 +779,16 @@ fn update_waiting() -> Option<Option<crate::update_card::Badge>> {
     waiting.then_some(busy)
 }
 
-/// 사이드바 맨 아래 줄 한 칸. 순서가 곧 왼쪽부터의 자리다 — 기기만 기기 추가 쪽에 붙고 나머지는 톱니 쪽이다.
-/// 포트·예약·최근 복사·브라우저 기기·모바일은 뺐다(2026-12-21 「너무 많아」) — 브라우저 기기·원격 접속은 설정에 있다.
-/// 경고 칸은 종에 합쳤다(2026-12-24) — 둘 다 「볼 것이 있다」는 말이라 자리 하나면 된다.
-/// 따로 있던 업데이트 칸도 기기 칸에 합쳤다 — 둘 다 같은 「기기 · 업데이트」 판을 열었다(2026-12-21 「둘이 같은 기능 아니야?」).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum TrayCell {
-    Usage,
-    Bell,
-    Activity,
-    Devices,
-}
-
-impl TrayCell {
-    fn right(self) -> bool {
-        self == Self::Devices
-    }
-
-    /// 자리가 모자라면 낮은 것부터 뺀다. 한도와 종은 늘 보이는 것이 이 줄의 까닭이다.
-    fn priority(self) -> u8 {
-        match self {
-            Self::Usage => 10,
-            Self::Bell => 9,
-            Self::Devices => 8,
-            Self::Activity => 7,
-        }
-    }
-}
-
-/// 사용량 고리 한 개의 지름과 두 고리 칸의 폭.
+/// 사용량 고리 한 개의 지름.
 const RING: f32 = 14.0;
-const USAGE_W: f32 = 2.0 * RING + 3.0 + 8.0;
 
-/// 보일 칸을 우선순위로 고르고 `(왼쪽, 오른쪽)` 구간에 놓는다. 왼쪽 무리는 왼쪽 끝부터, 오른쪽 무리는 오른쪽 끝부터.
-fn tray_cells(want: &[TrayCell], (left, right): (f32, f32), size: f32) -> Vec<(TrayCell, f32, f32)> {
-    let width = |cell: TrayCell| if cell == TrayCell::Usage { USAGE_W } else { size };
-    let mut by_priority = want.to_vec();
-    by_priority.sort_by_key(|cell| std::cmp::Reverse(cell.priority()));
-    let mut room = right - left + crate::chrome::TRAY_GAP;
-    let kept: Vec<TrayCell> = by_priority.into_iter().filter(|cell| {
-        let need = width(*cell) + crate::chrome::TRAY_GAP;
-        let fits = need <= room;
-        if fits { room -= need; }
-        fits
-    }).collect();
-    let mut out = Vec::new();
-    let mut x = left;
-    for cell in want.iter().copied().filter(|cell| !cell.right() && kept.contains(cell)) {
-        out.push((cell, x, width(cell)));
-        x += width(cell) + crate::chrome::TRAY_GAP;
-    }
-    let mut x = right;
-    for cell in want.iter().rev().copied().filter(|cell| cell.right() && kept.contains(cell)) {
-        x -= width(cell);
-        out.push((cell, x, width(cell)));
-        x -= crate::chrome::TRAY_GAP;
-    }
-    out
-}
-
-/// 맥 본창 사이드바 맨 아래 줄 — 하단 상태줄의 것을 작은 아이콘으로. 누름 자리는 상태줄 칩과 같은 칸에 적어 같은 팝오버가
-/// 열린다(사용량 고리는 계정 메뉴). 글로 된 툴팁은 돌려주어 렌더의 호버 글 자리에서 띄운다.
+/// 맥 본창 맨 윗줄의 사용량 물방울. 누름 자리는 상태줄 칩과 같은 칸에 적어 같은 계정 메뉴가 열린다. 글로 된 툴팁은 돌려주어
+/// 렌더의 호버 글 자리에서 띄운다.
 pub(super) fn paint_tray(
     g: &mut gpu::GpuRenderer,
     chips: Chips<'_>,
     f: &Frame<'_>,
     tray: Option<&crate::chrome::SidebarTray>,
-    alert: Option<&crate::statusbar::AlertSummary>,
-    settings_open: bool,
 ) -> Option<(f32, f32, String)> {
     let Chips { bar, account_rect, version_rect } = chips;
     for rect in [
@@ -857,137 +799,19 @@ pub(super) fn paint_tray(
         *rect = None;
     }
     let tray = tray?;
-    let (gear, span) = (tray.gear?, tray.icons_span()?);
     let cursor = f.cursor;
-    crate::native_controls::toolbar_button(g, gear, cursor, "settings-2", settings_open);
-    g.icon_tip(gear, Tip::shortcut("설정 열기", Shortcut::Settings));
-
-    let prefs = f.prefs;
-    let badges = accounts::badges(f);
-    let rings = accounts::rings(&badges);
-    let notes = crate::statusbar::notes::count();
-    let alarm = alert.and_then(crate::statusbar::AlertSummary::tone);
-    let update = update_waiting();
-    let want: Vec<TrayCell> = [
-        (TrayCell::Usage, rings.is_some()),
-        // 쪽지를 숨겼어도 손볼 경고가 있으면 선다.
-        (TrayCell::Bell, prefs.visible("notes") || alarm.is_some()),
-        (TrayCell::Activity, true),
-        (TrayCell::Devices, prefs.visible("devices")),
-    ]
-    .into_iter()
-    .filter_map(|(cell, on)| on.then_some(cell))
-    .collect();
-
-    // 상태 아이콘은 톱니·기기 추가보다 2px 좁게 — 기본 폭 240 에서 포트까지 들어간다.
-    let (y, size) = (gear.1 + 1.0, (gear.3 - 2.0).max(0.0));
+    let within = |r: (f32, f32, f32, f32)| cursor.0 >= r.0 && cursor.0 < r.0 + r.2 && cursor.1 >= r.1 && cursor.1 < r.1 + r.3;
     let mut tip = None;
-    let popover_is = |kind| matches!(bar.popover, Some((k, _)) if k == kind);
-    for (cell, x, w) in tray_cells(&want, span, size) {
-        let r = (x, y, w, size);
-        let hover = cursor.0 >= r.0 && cursor.0 < r.0 + r.2 && cursor.1 >= r.1 && cursor.1 < r.1 + r.3;
-        let open = match cell {
-            TrayCell::Usage => false,
-            TrayCell::Bell => popover_is(state::StatusbarPopover::Notes),
-            TrayCell::Activity => bar.activity_on,
-            TrayCell::Devices => popover_is(state::StatusbarPopover::Link),
-        };
-        if hover || open {
-            g.round_rect_fill(r.0, r.1, r.2, r.3, theme::radius_sm(),
-                if hover { theme::surface_hover() } else { theme::surface_active() });
+    let badges = accounts::badges(f);
+    if let Some((r, rings)) = tray.usage.zip(accounts::rings(&badges)) {
+        if within(r) { g.round_rect_fill(r.0, r.1, r.2, r.3, 7.0, theme::surface_hover()); g.hover_pointer = true; }
+        for (i, pct) in rings.values.iter().enumerate() {
+            let color = match pct { Some(p) if !rings.muted => usage_pct_color(*p), _ => theme::text_mute() };
+            g.queue_icon(&crate::statusbar::usage_ring_name(pct.unwrap_or(0.0)), r.0 + 5.0 + i as f32 * (RING + 3.0), r.1 + (r.3 - RING) / 2.0, RING, color);
         }
-        g.hover_pointer |= hover;
-        let ink = if hover || open { theme::text() } else { theme::text_dim() };
-        let isz = theme::ICON_SIZE;
-        let (ix, iy) = (r.0 + (r.2 - isz) / 2.0, r.1 + (r.3 - isz) / 2.0);
-        let dot = |g: &mut gpu::GpuRenderer, color| circle_rect(g, r.0 + r.2 - 8.0, r.1 + 3.0, 5.0, color);
-        let words: String = match cell {
-            TrayCell::Usage => {
-                let Some(rings) = rings.as_ref() else { continue };
-                for (i, pct) in rings.values.iter().enumerate() {
-                    let color = match pct {
-                        Some(p) if !rings.muted => usage_pct_color(*p),
-                        _ => theme::text_mute(),
-                    };
-                    let name = crate::statusbar::usage_ring_name(pct.unwrap_or(0.0));
-                    g.queue_icon(&name, r.0 + 4.0 + i as f32 * (RING + 3.0), r.1 + (r.3 - RING) / 2.0, RING, color);
-                }
-                if rings.alert {
-                    dot(g, theme::danger());
-                }
-                *account_rect = Some(r);
-                bar.usage_rect = Some(r);
-                format!("사용량 — {}", rings.tip)
-            }
-            TrayCell::Bell => {
-                g.queue_icon("bell", ix, iy, isz, ink);
-                if let Some(color) = alarm.or((notes > 0).then(theme::attention)) {
-                    dot(g, color);
-                }
-                bar.notes_rect = Some(r);
-                let news = if notes > 0 { format!("새 쪽지 {notes}개") } else { "새 쪽지 없음".into() };
-                match alert {
-                    Some(alert) => format!("알림 — {} · {news}", alert.tip()),
-                    None => format!("알림 — {news}"),
-                }
-            }
-            TrayCell::Activity => {
-                g.queue_icon("eye", ix, iy, isz, ink);
-                bar.activity_rect = Some(r);
-                if bar.activity_on { "활동 보기 끄기".into() } else { "활동 보기 — 손이 갈 칸만".into() }
-            }
-            TrayCell::Devices => {
-                let links = crate::machinescol::status_links();
-                let offline = links.iter().filter(|link| !link.online()).count();
-                let mismatch = !crate::statusbar_config::mismatched_machines().is_empty();
-                // 받는 중이면 모니터 자리에서 설정·카드와 같은 동그라미가 돈다. 이 기기의 새 버전 점은 강조색, 다른 기기 일은 주의색.
-                match update.flatten() {
-                    Some(badge) => crate::update_card::paint_glyph(g, (ix, iy), isz, badge, ink, std::time::Instant::now()),
-                    None => g.queue_icon("monitor", ix, iy, isz, ink),
-                }
-                if update.is_some() {
-                    dot(g, theme::accent());
-                } else if offline > 0 || mismatch {
-                    dot(g, theme::attention());
-                }
-                bar.link_rect = Some(r);
-                if update.is_some() { "기기 · 업데이트 — 이 기기에 새 버전이 있어요".into() }
-                else if offline > 0 { format!("기기 · 업데이트 — {}대 중 {offline}대 끊김", links.len()) }
-                else if mismatch { "기기 · 업데이트 — 버전이 다른 기기 있음".into() }
-                else if links.is_empty() { "기기 · 업데이트 — 연결된 기기 없음".into() } else { format!("기기 · 업데이트 — {}대 연결", links.len()) }
-            }
-        };
-        if hover {
-            tip = Some((r.0, r.1, words));
-        }
+        *account_rect = Some(r);
+        bar.usage_rect = Some(r);
+        if within(r) { tip = Some((cursor.0, r.1 + r.3 + 6.0, format!("사용량 — {}", rings.tip))); }
     }
-    crate::layer::with(g, crate::layer::Layer::Popup, |g| {
-        crate::statusbar::paint_popover(g, bar, f.info_view, f.cursor, f.viewport.0, f.viewport.1)
-    });
     tip
-}
-
-#[cfg(test)]
-mod tray_tests {
-    use super::*;
-
-    #[test]
-    fn tray_keeps_limits_and_the_bell_first_and_pins_device_cells_right() {
-        let all = [TrayCell::Usage, TrayCell::Bell, TrayCell::Activity, TrayCell::Devices];
-        let placed = tray_cells(&all, (38.0, 202.0), 24.0);
-        let kinds: Vec<_> = placed.iter().map(|(cell, ..)| *cell).collect();
-        assert_eq!(kinds.len(), all.len(), "기본 폭에는 넷이 다 든다");
-        let narrow: Vec<_> = tray_cells(&all, (38.0, 140.0), 24.0).into_iter().map(|(cell, ..)| cell).collect();
-        assert!(narrow.contains(&TrayCell::Usage) && narrow.contains(&TrayCell::Bell));
-        assert!(!narrow.contains(&TrayCell::Activity), "좁으면 우선순위 낮은 것부터 뺀다");
-        for (_, x, w) in &placed {
-            assert!(*x >= 38.0 - 0.01 && x + w <= 202.0 + 0.01);
-        }
-        let mut spans: Vec<_> = placed.iter().map(|(_, x, w)| (*x, x + w)).collect();
-        spans.sort_by(|a, b| a.0.total_cmp(&b.0));
-        assert!(spans.windows(2).all(|p| p[0].1 <= p[1].0 + 0.01), "겹치지 않는다");
-        let devices = placed.iter().find(|(cell, ..)| *cell == TrayCell::Devices).unwrap();
-        assert!((devices.1 + devices.2 - 202.0).abs() < 0.01, "기기는 기기 추가 옆 끝");
-        assert!(tray_cells(&all, (38.0, 30.0), 24.0).is_empty());
-    }
 }

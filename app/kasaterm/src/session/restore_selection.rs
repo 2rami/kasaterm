@@ -206,7 +206,7 @@ mod tests {
 
     fn snapshot() -> Value {
         json!({"active_session":0, "sessions":[{
-            "active_window":1, "room_body":{"0":"canvas","1":"terminal"}, "collapsed_rooms":[0,1],
+            "active_window":1, "collapsed_rooms":[0,1],
             "windows":[
                 {"restore_label":"Web app", "split":{"dir":"horizontal","ratio":0.6,
                     "a":{"leaf":{"pane_id":"%1","surface_key":"one","title":"API","cwd":"/tmp/web","was_agent":"codex","session_id":"session-one","model":"model-one","active_tab":2,
@@ -243,7 +243,6 @@ mod tests {
         assert_eq!(window["leaf"]["tabs"][0]["pane_id"], "%3");
         assert!(window.get("split").is_none());
         assert_eq!(session["active_window"], 0);
-        assert_eq!(session["room_body"], json!({"0":"canvas"}));
         assert_eq!(session["collapsed_rooms"], json!([0]));
         assert_eq!(session["undocked"][0]["home_window"], 0);
         assert_eq!(session["undocked"][0]["frame"], json!({"x":100}));

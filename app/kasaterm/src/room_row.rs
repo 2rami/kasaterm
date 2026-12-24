@@ -1,4 +1,4 @@
-//! 방 한 줄 — 얼굴 모둠, 이름, 지금 하는 일. 이 기기 방과 다른 기기 방이 같은 자리와 같은 그림을 쓴다(design.md 「사이드바 방 목록」).
+//! 방 제목과 칸 하나 — 이 기기 방과 다른 기기 방이 같은 자리와 같은 그림을 쓴다(design.md 「사이드바 방 목록」).
 use super::*;
 use crate::pane_signal::PaneSignal;
 
@@ -16,8 +16,8 @@ pub(crate) struct Person {
     pub busy: bool,
     pub secs: Option<u64>,
     pub signal: Option<PaneSignal>,
-    /// 뒤에서 도는 일의 이름.
-    pub behind: Option<String>,
+    /// 뒤에서 도는 일.
+    pub behind: Option<crate::agent_state::Behind>,
 }
 
 impl Person {
@@ -35,79 +35,38 @@ impl Person {
 
     pub(crate) fn calls(&self) -> bool { self.rank() < 3 }
 
-    fn is_agent(&self) -> bool { !self.who.is_empty() || !self.agent.is_empty() }
-
-    /// 상태 낱말과 그 뒤의 글. 쉬거나 일하는 것은 얼굴이 말하므로 낱말이 없다.
-    fn words(&self) -> (Option<&'static str>, String) {
-        let word = match self.signal {
-            Some(PaneSignal::Yours) => Some("확인"),
-            Some(PaneSignal::Trouble) => Some("오류"),
-            Some(PaneSignal::Done) => Some("완료"),
-            Some(PaneSignal::Compacting(_)) => Some("압축"),
-            _ => None,
-        };
-        match self.behind.as_ref().filter(|_| self.signal == Some(PaneSignal::Behind)) {
-            Some(name) => (None, format!("{name} · {}", self.title)),
-            None => (word, self.title.clone()),
-        }
-    }
-
-    /// 방 아이콘 안의 얼굴 — 부르는 캐릭터는 배치도 칸처럼 손을 흔들거나 만세한다.
-    fn paint_in_room(&self, g: &mut gpu::GpuRenderer, (x, y): (f32, f32), size: f32, quiet: bool) {
-        let posed = size >= 20.0 && self.signal.is_some_and(|s| s.paint_pose(g, &self.who, (x, y, size), quiet));
-        if !posed { self.paint(g, (x, y), size); }
-    }
-
-    pub(crate) fn paint(&self, g: &mut gpu::GpuRenderer, (x, y): (f32, f32), size: f32) {
-        let phase = crate::sprites::anim_phase_secs();
-        let walked = self.busy && size >= 24.0 && crate::sprites::draw_student_walk(g, &self.who, x, y, size, phase);
-        if walked || crate::sprites::draw_student_face_anim(g, &self.who, x, y, size, phase) { return; }
-        let logo = (size * 0.62).min(20.0);
-        let (lx, ly) = (x + (size - logo) * 0.5, y + (size - logo) * 0.5);
-        if !crate::sprites::draw_harness_logo(g, &self.agent, &self.pane, crate::sprites::LogoMotion::of(self.busy), lx, ly, logo) {
-            g.queue_icon(self.icon, lx, ly, logo, theme::text_dim());
-        }
+    fn mark(&self) -> Option<crate::sidebar_map::Mark> {
+        crate::sidebar_map::Mark::of(self.signal, self.busy, false, crate::render::activity_text(self.secs, self.busy, None), self.behind.as_ref(),
+            !self.who.is_empty() || !self.agent.is_empty())
     }
 }
 
 /// 그 방에서 지금 할 말이 있는 칸 — 급한 것부터, 셸보다 에이전트가 먼저.
 pub(crate) fn lead(people: &[Person]) -> Option<&Person> {
-    people.iter().min_by_key(|p| (p.rank(), !p.is_agent()))
+    people.iter().min_by_key(|p| (p.rank(), p.who.is_empty() && p.agent.is_empty()))
 }
 
 /// 줄 안의 자리. 그리기와 클릭이 함께 본다.
 pub(crate) struct Head {
-    pub face: Rect,
+    pub fold: Option<Rect>,
     pub text_x: f32,
     pub right: f32,
-    /// 둘째 줄과 단축키 번호가 서는 폭인가.
-    pub two_lines: bool,
-    pub numbered: bool,
-    pub fold: Rect,
     pub close: Option<Rect>,
 }
 
-pub(crate) fn head((x, y, w, _): Rect) -> Head {
-    let (narrow, tight) = (w < 110.0, w < 190.0);
-    let size = if narrow { 26.0 } else if tight { 30.0 } else { 36.0 };
-    let left = x + if narrow { 4.0 } else if tight { 6.0 } else { 8.0 };
-    let right = x + w - if narrow { 5.0 } else { 10.0 };
+/// `folds` 면 이름 앞에 접고 펴는 꺾쇠가 선다.
+pub(crate) fn head((x, y, w, _): Rect, folds: bool) -> Head {
+    let right = x + w - 6.0;
     Head {
-        face: (left, y + (SIDEBAR_TAB_H - size) * 0.5, size, size),
-        text_x: left + size + if narrow { 5.0 } else { 9.0 },
+        fold: folds.then_some((x, y + 3.5, 16.0, 16.0)),
+        text_x: x + if folds { 17.0 } else { 5.0 },
         right,
-        two_lines: !narrow,
-        numbered: !tight,
-        // 접고 펴기는 늘 보이는 자리다. 닫기는 마우스를 올렸을 때만 번호(좁으면 둘째 줄 끝)를 대신한다.
-        fold: (if tight { right - 16.0 } else { right - 42.0 }, if narrow { y + 17.0 } else { y + 8.0 }, 18.0, 18.0),
-        close: (!narrow).then_some(if tight { (right - 14.0, y + 28.0, 16.0, 16.0) } else { (right - 14.0, y + 9.0, 16.0, 16.0) }),
+        close: (w >= 110.0).then_some((right - 14.0, y + 3.5, 16.0, 16.0)),
     }
 }
 
 pub(crate) struct Row<'a> {
     pub name: &'a str,
-    /// 이름이 말하지 않은 폴더 — 에이전트가 없는 방의 둘째 줄.
-    pub place: &'a str,
     pub people: &'a [Person],
     pub number: Option<usize>,
 }
@@ -116,202 +75,113 @@ pub(crate) struct Look<'a> {
     pub active: bool,
     pub hover: bool,
     pub open: bool,
-    pub foldable: bool,
+    pub folds: bool,
     pub closable: bool,
-    /// 그 방이 사는 기기의 색 — 고른 방과 고른 기기가 같은 색이라 어디에 있는지가 이어져 읽힌다.
-    pub tint: [u8; 4],
     pub cursor: (f32, f32),
     pub rename: Option<&'a crate::lineedit::SingleLine>,
     pub clip: Rect,
 }
 
-/// 고른 방 카드의 바탕.
-pub(crate) fn ground(tint: [u8; 4]) -> [u8; 4] { theme::lerp(theme::panel_bg(), tint, 0.62) }
-
-/// 카드 안에 앉는 칸·줄의 바탕 — 고른 방의 색 위에서는 어둡게 파이고, 펴 둔 다른 방에서는 옅게 뜬다.
-pub(crate) fn well(active: bool) -> [u8; 4] {
-    if active { theme::lerp(theme::panel_bg(), theme::bg(), 0.6) } else { theme::lerp(theme::panel_bg(), theme::text(), 0.05) }
-}
-
 pub(crate) fn paint(g: &mut gpu::GpuRenderer, card: Rect, row: &Row<'_>, look: &Look<'_>) {
-    const CARD_R: f32 = 12.0;
-    let (x, y, w, h) = card;
-    let at = head(card);
-    let base = theme::panel_bg();
-    let under = if look.active { ground(look.tint) } else if look.hover { theme::surface_hover() } else { base };
-    if look.active {
-        g.round_rect_fill(x, y, w, h, CARD_R, under);
-    } else {
-        if look.open && h > SIDEBAR_TAB_H { g.round_rect_fill(x, y, w, h, CARD_R, theme::lerp(base, theme::text(), 0.025)); }
-        if look.hover { g.round_rect_fill(x, y, w, SIDEBAR_TAB_H, CARD_R, under); }
+    let at = head(card, look.folds);
+    let ink = if look.active { theme::text() } else { theme::text_dim() };
+    let mut end = at.right;
+    if let Some(fold) = at.fold {
+        g.queue_icon(if look.open { "chevron-down" } else { "chevron-right" }, fold.0 + 2.5, fold.1 + 2.5, 11.0, theme::text_mute());
     }
-    let ink = if look.active { theme::foreground_on(under) } else { theme::text() };
-    let soft = if look.active { theme::with_alpha(ink, 0xc8) } else { theme::text_dim() };
-    group(g, row.people, at.face, if look.active { theme::lerp(base, look.tint, 0.25) } else { theme::lerp(base, theme::text(), 0.07) }, under, look);
-
-    let inside = |r: Rect| look.cursor.0 >= r.0 && look.cursor.0 < r.0 + r.2 && look.cursor.1 >= r.1 && look.cursor.1 < r.1 + r.3;
-    let button = |g: &mut gpu::GpuRenderer, r: Rect, icon: &str, size: f32| {
-        let hot = inside(r);
-        if hot { g.round_rect_fill(r.0, r.1, r.2, r.3, 5.0, theme::with_alpha(ink, 0x24)); }
-        g.queue_icon(icon, r.0 + (r.2 - size) * 0.5, r.1 + (r.3 - size) * 0.5, size, if hot { ink } else { soft });
-    };
-    // 첫 줄 오른쪽은 접고 펴기와 단축키 번호다. 마우스를 올리면 번호가 닫기로 바뀐다. 아주 좁으면 접고 펴기도 올렸을 때만 선다.
-    let folds = look.foldable && (at.two_lines || look.hover);
-    let closing = at.close.filter(|_| look.hover && look.closable);
-    let mut name_end = at.right;
-    if folds {
-        button(g, at.fold, if look.open { "chevron-down" } else { "chevron-right" }, 13.0);
-        name_end = at.fold.0 - 2.0;
-    }
-    if let Some(close) = closing {
-        button(g, close, "x", 11.0);
-        if at.numbered { name_end = name_end.min(close.0 - 4.0); }
-    } else if let Some(n) = row.number.filter(|n| *n < 9 && at.numbered) {
+    // 접힌 방은 칸 대신 가장 급한 칸의 상태를 줄 끝에 말한다.
+    let told = (!look.open && !look.hover).then(|| lead(row.people)).flatten().and_then(|p| Some((p, p.mark()?)));
+    if let Some((_, mark)) = told.filter(|(p, _)| p.rank() < 5) {
+        let said = mark.width(g).min(card.2 * 0.5);
+        mark.paint_at(g, at.right - said, card.1 + 11.5, said);
+        end = at.right - said - 6.0;
+    } else if let Some(close) = at.close.filter(|_| look.hover && look.closable) {
+        let hot = look.cursor.0 >= close.0 && look.cursor.0 < close.0 + close.2 && look.cursor.1 >= close.1 && look.cursor.1 < close.1 + close.3;
+        if hot { g.round_rect_fill(close.0, close.1, close.2, close.3, 5.0, theme::surface_hover()); }
+        g.queue_icon("x", close.0 + (close.2 - 11.0) * 0.5, close.1 + (close.3 - 11.0) * 0.5, 11.0, if hot { theme::text() } else { theme::text_mute() });
+        end = close.0 - 4.0;
+    } else if let Some(n) = row.number.filter(|n| *n < 9) {
         let k = format!("\u{2318}{}", n + 1);
-        let kw = g.measure_chrome_text(&k, 10.5, false);
-        g.draw_text(at.right - kw, y + 11.0, &k, gpu::DrawOpts { font_size: 10.5, color: if look.active { soft } else { theme::text_mute() }, bold: false, italic: false });
-        name_end = name_end.min(at.right - kw - 6.0);
+        let kw = g.measure_chrome_text(&k, 10.0, false);
+        g.draw_text(at.right - kw, card.1 + 6.5, &k, gpu::DrawOpts { font_size: 10.0, color: theme::text_mute(), bold: false, italic: false });
+        end = at.right - kw - 6.0;
     }
-    // 둘째 줄 오른쪽은 부르는 칸 수나 도는 시간.
-    let mut line_end = if at.numbered { at.right } else { closing.map_or(at.right, |c| c.0 - 4.0) };
-    let calls = row.people.iter().filter(|p| p.calls()).count();
-    let first = lead(row.people);
-    if at.two_lines && calls > 0 && line_end == at.right {
-        let tone = first.and_then(|p| p.signal).map_or(theme::attention(), PaneSignal::tone);
-        let n = calls.to_string();
-        let (nw, d) = (g.measure_chrome_text(&n, 10.5, true), 17.0);
-        let pill = (nw + 9.0).max(d);
-        g.round_rect_fill(at.right - pill, y + 27.0, pill, d, d * 0.5, tone);
-        g.draw_text(at.right - (pill + nw) * 0.5, y + 29.5, &n, gpu::DrawOpts { font_size: 10.5, color: theme::foreground_on(tone), bold: true, italic: false });
-        line_end -= pill + 6.0;
-    } else if let Some((time, _, bold)) = first.filter(|_| at.numbered).and_then(|p| crate::render::elapsed_mark(p.secs, p.busy)) {
-        let tw = g.measure_chrome_text(&time, 10.5, bold);
-        g.draw_text(at.right - tw, y + 30.0, &time, gpu::DrawOpts { font_size: 10.5, color: soft, bold, italic: false });
-        line_end -= tw + 6.0;
-    }
-
-    let size = crate::pane_options::sidebar_title(13.5);
-    let name_y = if at.two_lines { y + 9.0 } else { y + 18.0 } + (13.5 - size) * 0.5;
-    let room = (name_end - at.text_x).max(0.0);
+    let size = crate::pane_options::sidebar_title(11.5);
+    let room = (end - at.text_x).max(0.0);
+    let y = card.1 + 5.0 + (11.5 - size) * 0.5;
     if let Some(field) = look.rename {
-        field.paint(g, (at.text_x - 4.0, name_y - 4.0, room + 4.0, 23.5), size, true, Some(look.clip));
+        field.paint(g, (at.text_x - 4.0, y - 3.0, room + 4.0, 20.0), size, true, Some(look.clip));
     } else {
         let name = crate::screenread::clip_px(g, row.name, size, true, room);
-        g.draw_text(at.text_x, name_y, &name, gpu::DrawOpts { font_size: size, color: ink, bold: true, italic: false });
+        g.draw_text(at.text_x, y, &name, gpu::DrawOpts { font_size: size, color: ink, bold: true, italic: false });
     }
-    if !at.two_lines { return; }
-    let (word, text) = match first {
-        Some(p) if p.is_agent() || row.place.is_empty() => p.words(),
-        _ => (None, row.place.to_string()),
+}
+
+/// 비가 내리는 자리를 칸 안쪽으로 들이는 폭 — 네모난 비 바탕이 칸의 둥근 모서리 밖으로 비치지 않게.
+pub(crate) const RAIN_INSET: f32 = 3.0;
+
+/// 칸의 놓인 처지.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Seat {
+    /// 지금 보는 칸.
+    pub cur: bool,
+    pub hover: bool,
+    /// 끌던 칸이 여기 놓인다.
+    pub drop: bool,
+}
+
+/// 칸 하나 — 작은 얼굴, 하는 일, 상태(그림 · 낱말). 바탕은 무채색이고 색은 사람을 부르는 칸만 갖는다.
+pub(crate) fn cell(g: &mut gpu::GpuRenderer, (x, y, w, h): Rect, p: &Person, mark: Option<&crate::sidebar_map::Mark>, seat: Seat) {
+    const FACE: f32 = 22.0;
+    if w < 8.0 || h < 8.0 { return; }
+    let base = theme::panel_bg();
+    let calls = matches!(p.signal, Some(PaneSignal::Yours | PaneSignal::Trouble));
+    let tone = p.signal.map(PaneSignal::tone).filter(|_| calls);
+    let mut ground = theme::lerp(base, theme::text(), if seat.cur { 0.15 } else if seat.hover { 0.1 } else { 0.055 });
+    if let Some(tone) = tone { ground = theme::lerp(ground, tone, 0.15); }
+    let r = 9.0_f32.min(h * 0.3);
+    g.round_rect_fill(x, y, w, h, r, ground);
+    if seat.drop { g.round_rect_stroke(x, y, w, h, r, 1.5, theme::accent()); }
+    else if let Some(tone) = tone { g.round_rect_stroke(x, y, w, h, r, 1.2, theme::with_alpha(tone, 0xc0)); }
+    let face = FACE.min(h - 6.0).min(w - 6.0);
+    let narrow = w < 74.0;
+    let (fx, fy) = (if narrow { x + (w - face) * 0.5 } else { x + 8.0 }, y + (h - face) * 0.5);
+    let drawn = !p.who.is_empty() && {
+        g.round_rect_fill(fx, fy, face, face, face * 0.5, theme::lerp(base, theme::text(), 0.17));
+        crate::sprites::draw_student_face(g, &p.who, fx, fy, face)
     };
-    let mut tx = at.text_x;
-    if let Some(word) = word {
-        let tone = first.and_then(|p| p.signal).map_or(soft, PaneSignal::tone);
-        let color = if look.active { ink } else { theme::enforce_contrast_at(tone, under, 4.5) };
-        let word = crate::screenread::clip_px(g, word, 11.5, true, (line_end - tx).max(0.0));
-        g.draw_text(tx, y + 29.0, &word, gpu::DrawOpts { font_size: 11.5, color, bold: true, italic: false });
-        tx += g.measure_chrome_text(&word, 11.5, true) + 6.0;
-    }
-    if line_end - tx < 14.0 { return; }
-    let text = crate::screenread::clip_px(g, &text, 11.5, false, line_end - tx);
-    g.draw_text(tx, y + 29.0, &text, gpu::DrawOpts { font_size: 11.5, color: soft, bold: false, italic: false });
-}
-
-/// 메신저의 모둠 사진 — 한 명은 크게, 여럿은 나눠 앉는다. 판과 테두리, 모서리 표식은 그 방에서 가장 급한 칸의 상태다.
-/// 고른 방은 보고 있는 방이라 숨쉬지 않고 밝은 채 선다. 하는 중은 판을 칠하지 않는다 — 여럿이 일하면 목록이 온통 물들어 부르는 방이 묻힌다.
-fn group(g: &mut gpu::GpuRenderer, people: &[Person], (x, y, size, _): Rect, plate: [u8; 4], under: [u8; 4], look: &Look<'_>) {
-    let r = size * 0.34;
-    let first = lead(people);
-    let signal = first.and_then(|p| p.signal);
-    g.round_rect_fill(x, y, size, size, r, plate);
-    if let Some(signal) = signal { signal.paint_plate(g, (x, y, size), r, look.active, under); }
-    let h = size * 0.5;
-    let spots: &[(f32, f32, f32)] = match people.len() {
-        0 | 1 => &[(1.0, 1.0, size - 2.0)],
-        2 => &[(1.0, 1.0, size * 0.6), (size * 0.4 - 1.0, size * 0.4 - 1.0, size * 0.6)],
-        3 => &[(h * 0.5, 0.5, h), (0.5, h - 0.5, h), (h - 0.5, h - 0.5, h)],
-        _ => &[(0.5, 0.5, h), (h - 0.5, 0.5, h), (0.5, h - 0.5, h), (h - 0.5, h - 0.5, h)],
-    };
-    for (p, (dx, dy, s)) in people.iter().zip(spots) { p.paint_in_room(g, (x + dx, y + dy), *s, look.active); }
-    match signal {
-        Some(signal) => corner(g, signal, (x + size - 9.0, y + size - 9.0), under),
-        None if first.is_some_and(|p| p.busy) => typing(g, (x + size + 5.0, y + size + 4.0), under),
-        None => {}
-    }
-}
-
-/// 하는 중 — 메신저의 「입력 중」처럼 세 점이 차례로 밝아진다. `(right, bottom)` 은 알약의 오른쪽 아래.
-/// 비(`weather`)는 이 크기에서 한두 줄만 보여 쉬는 방과 안 갈렸다.
-fn typing(g: &mut gpu::GpuRenderer, (right, bottom): (f32, f32), under: [u8; 4]) {
-    const W: f32 = 21.0;
-    const H: f32 = 13.0;
-    const DOT: f32 = 3.0;
-    let (x, y) = (right - W, bottom - H);
-    let tone = theme::success();
-    g.round_rect_fill(x - 1.5, y - 1.5, W + 3.0, H + 3.0, (H + 3.0) * 0.5, under);
-    g.round_rect_fill(x, y, W, H, H * 0.5, tone);
-    let ink = theme::foreground_on(tone);
-    let lit = crate::sprites::typing_dot();
-    for i in 0..3_u8 {
-        let on = lit.is_none_or(|n| n == i);
-        g.round_rect_fill(x + 3.5 + f32::from(i) * 5.5, y + (H - DOT) * 0.5 - if lit == Some(i) { 1.0 } else { 0.0 }, DOT, DOT, DOT * 0.5,
-            if on { ink } else { theme::with_alpha(ink, 0x78) });
-    }
-}
-
-/// 쉬는 중 — 부르지 않는 상태라 색 없이 흐린 달로 앉는다.
-fn resting(g: &mut gpu::GpuRenderer, (x, y): (f32, f32), under: [u8; 4]) {
-    const D: f32 = 13.0;
-    g.round_rect_fill(x - 1.5, y - 1.5, D + 3.0, D + 3.0, (D + 3.0) * 0.5, under);
-    g.round_rect_fill(x, y, D, D, D * 0.5, theme::lerp(under, theme::text(), 0.18));
-    g.queue_icon("moon", x + 2.0, y + 2.0, D - 4.0, theme::text_dim());
-}
-
-/// 얼굴 모서리의 상태 — 바탕색 테를 둘러 같은 색 머리카락 위에서도 읽힌다.
-pub(crate) fn corner(g: &mut gpu::GpuRenderer, signal: PaneSignal, (x, y): (f32, f32), under: [u8; 4]) {
-    const D: f32 = 13.0;
-    let tone = signal.tone();
-    g.round_rect_fill(x - 1.5, y - 1.5, D + 3.0, D + 3.0, (D + 3.0) * 0.5, under);
-    g.round_rect_fill(x, y, D, D, D * 0.5, tone);
-    let ink = theme::foreground_on(tone);
-    match signal {
-        PaneSignal::Yours | PaneSignal::Trouble => {
-            g.round_rect_fill(x + D * 0.5 - 0.9, y + 2.6, 1.8, 4.7, 0.9, ink);
-            g.round_rect_fill(x + D * 0.5 - 0.9, y + 8.6, 1.8, 1.8, 0.9, ink);
-        }
-        PaneSignal::Done => g.queue_icon("check", x + 2.0, y + 2.0, D - 4.0, ink),
-        PaneSignal::Behind => g.queue_icon("layers", x + 2.0, y + 2.0, D - 4.0, ink),
-        PaneSignal::Compacting(_) => g.queue_icon("minimize", x + 2.0, y + 2.0, D - 4.0, ink),
-    }
-}
-
-/// 이보다 좁은 칸에는 얼굴과 상태만 앉힌다 — 글은 「계정 …」처럼 잘려 아무것도 못 가르고, 무슨 일인지는 방 줄이 말한다.
-pub(crate) const CELL_WORDS_W: f32 = 130.0;
-
-/// 좁은 칸의 얼굴. 뒤에서 도는 일은 이름까지 말해야 해서 자리가 되면 얼굴 아래에 적는다. 하는 중과 쉬는 중도 표식을 단다 —
-/// 얼굴만 남기면 둘이 안 갈리고 상태를 못 받은 칸처럼 읽힌다. `live` 가 아니면(끊긴 기기) 쉰다고 말하지 않는다.
-pub(crate) fn cell_face(g: &mut gpu::GpuRenderer, p: &Person, posed: bool, live: bool, (x, y, w, h): Rect, under: [u8; 4]) {
-    let size = cell_face_size((x, y, w, h));
-    let caption = p.behind.as_ref().filter(|_| p.signal == Some(PaneSignal::Behind) && h >= size + 24.0 && w >= 56.0);
-    let (fx, fy) = (x + (w - size) * 0.5, y + (h - size) * 0.5 - if caption.is_some() { 8.0 } else { 0.0 });
-    if !posed { p.paint(g, (fx, fy), size); }
-    if size >= 16.0 {
-        let at = (fx + size - 9.0, fy + size - 12.0);
-        match p.signal {
-            Some(signal) => corner(g, signal, at, under),
-            None if p.busy => typing(g, (fx + size + 4.0, fy + size + 1.0), under),
-            None if live && p.is_agent() => resting(g, at, under),
-            None => {}
+    if !drawn {
+        let logo = face * 0.78;
+        let at = ((face - logo) * 0.5 + fx, (face - logo) * 0.5 + fy);
+        if !crate::sprites::draw_harness_logo(g, &p.agent, &p.pane, crate::sprites::LogoMotion::of(p.busy), at.0, at.1, logo) {
+            g.queue_icon(p.icon, at.0 + logo * 0.08, at.1 + logo * 0.08, logo * 0.84, theme::text_dim());
         }
     }
-    if let Some(name) = caption {
-        let name = crate::screenread::clip_px(g, name, 10.5, false, w - 10.0);
-        let tw = g.measure_chrome_text(&name, 10.5, false);
-        g.draw_text(x + (w - tw) * 0.5, fy + size + 4.0, &name, gpu::DrawOpts { font_size: 10.5, color: theme::text_dim(), bold: false, italic: false });
+    if narrow {
+        if let Some(mark) = mark { mark.paint_icon(g, x + w - 15.0, y + 3.0); }
+        return;
+    }
+    let left = fx + face + 7.0;
+    let right = x + w - 8.0;
+    let ink = if p.busy || p.signal.is_some_and(|s| s != PaneSignal::Behind) || seat.cur { theme::text() } else { theme::text_dim() };
+    let title = |g: &mut gpu::GpuRenderer, y: f32, room: f32| {
+        crate::sidebar_map::with_fitted(g, &p.title, room.max(0.0), 11.5, false, 0, |g, fit| {
+            for (line, _) in fit { g.draw_text(left, y, line, gpu::DrawOpts { font_size: 11.5, color: ink, bold: false, italic: false }); }
+        });
+    };
+    let mid = y + h * 0.5;
+    // 넓고 낮은 칸은 한 줄, 나머지는 두 줄.
+    if w >= 176.0 && h < 42.0 {
+        let said = mark.map_or(0.0, |m| m.width(g).min(w * 0.42));
+        title(g, mid - 7.0, right - said - 8.0 - left);
+        if let Some(mark) = mark { mark.paint_at(g, right - said, mid, said); }
+    } else {
+        title(g, mid - 14.5, right - left);
+        if let Some(mark) = mark { mark.paint_at(g, left, mid + 8.0, right - left); }
     }
 }
 
-pub(crate) fn cell_face_size((_, _, w, h): Rect) -> f32 { (h - 8.0).min(w - 10.0).clamp(8.0, 44.0) }
+
 
 #[cfg(test)]
 mod tests {
@@ -337,24 +207,21 @@ mod tests {
     }
 
     #[test]
-    fn a_background_job_says_its_name() {
+    fn a_folded_room_names_its_background_job() {
         let mut p = person(Some(PaneSignal::Behind), false, "가");
-        p.behind = Some("배포 감시".into());
-        assert_eq!(p.words(), (None, "배포 감시 · 가 일".into()));
-        assert!(!p.calls());
+        p.behind = crate::agent_state::Behind::of(["배포 감시".to_string()].iter());
+        assert!(p.mark().is_some() && !p.calls());
+        assert!(person(None, false, "").mark().is_none(), "쉬는 셸은 할 말이 없다");
     }
 
     #[test]
-    fn nothing_in_the_row_overlaps_at_any_width() {
-        for w in [88.0, 112.0, 150.0, 188.0, 192.0, 228.0, 500.0] {
-            let h = head((10.0, 0.0, w, 200.0));
-            assert!(h.face.0 >= 10.0 && h.face.0 + h.face.2 < h.text_x);
-            assert!(h.face.1 + h.face.3 <= SIDEBAR_TAB_H && h.fold.1 + h.fold.3 <= SIDEBAR_TAB_H);
-            assert!(h.text_x + 24.0 <= h.fold.0, "{w}: 글 자리가 없다");
-            assert!(h.fold.0 + h.fold.2 <= 10.0 + w);
-            if let Some(c) = h.close {
-                assert!(h.fold.0 + h.fold.2 <= c.0 || h.fold.1 + h.fold.3 <= c.1, "{w}: 닫기와 접기가 겹쳤다");
-                assert!(c.0 + c.2 <= 10.0 + w && c.1 + c.3 <= SIDEBAR_TAB_H);
+    fn nothing_in_the_title_overlaps_at_any_width() {
+        for w in [88.0, 112.0, 188.0, 228.0, 500.0] {
+            for folds in [false, true] {
+                let h = head((10.0, 0.0, w, 200.0), folds);
+                assert!(h.fold.is_none_or(|f| f.0 >= 10.0 && f.0 + f.2 <= h.text_x && f.1 + f.3 <= SIDEBAR_TAB_H));
+                assert!(h.text_x + 24.0 <= h.close.map_or(h.right, |c| c.0), "{w}: 글 자리가 없다");
+                assert!(h.close.is_none_or(|c| c.0 + c.2 <= 10.0 + w && c.1 + c.3 <= SIDEBAR_TAB_H));
             }
         }
     }

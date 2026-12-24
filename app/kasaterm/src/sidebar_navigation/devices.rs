@@ -3,10 +3,11 @@
 
 use super::*;
 use super::device_order::Order;
+use crate::sidebar_menu::{Item, Menu};
 
 pub(super) const LOCAL_GAP: f32 = 6.0;
 /// 기기 줄 아래에서 고른 기기의 이름과 보기 스위치가 서는 줄.
-pub(super) const BAR_H: f32 = 34.0;
+pub(super) const BAR_H: f32 = 38.0;
 /// 기기 하나가 차지하는 폭. 몇 대든 같다 — 폭을 대수로 나누면 늘 때마다 이름이 잘리고 줄이 바뀌었다. 넘치면 옆으로 민다.
 const STEP: f32 = 54.0;
 const FACE: f32 = 36.0;
@@ -73,42 +74,46 @@ pub(super) fn tabs_named(width: f32) -> bool {
 }
 
 /// 동그라미 아래 이름. 다 안 들어가면 같은 집 기기마다 되풀이되는 주인 이름과 뒤 낱말부터 뺀다.
-fn short_name(g: &mut gpu::GpuRenderer, name: &str, room: f32, bold: bool) -> String {
+fn short_name(g: &mut gpu::GpuRenderer, name: &str, room: f32, size: f32) -> String {
     let mut name = name.split_once("의 ").map_or(name, |(_, own)| own).trim();
-    while g.measure_chrome_text(name, 10.5, bold) > room {
+    while g.measure_chrome_text(name, size, true) > room {
         let Some((front, _)) = name.rsplit_once(' ') else { break };
         name = front.trim_end();
     }
-    crate::screenread::clip_px(g, name, 10.5, bold, room)
+    crate::screenread::clip_px(g, name, size, true, room)
 }
 
-fn step(width: f32) -> f32 {
-    if tabs_named(width) { STEP } else { STEP_BARE }
+fn step(named: bool) -> f32 {
+    if named { STEP } else { STEP_BARE }
 }
 
 /// 기기 줄이 먹는 높이. 기기가 하나뿐이면 고를 것이 없어 줄도 없다.
 pub(super) fn tabs_height(count: usize, width: f32) -> f32 {
     if count < 2 || width <= 0.0 { return 0.0; }
-    if tabs_named(width) { TAB_H } else { TAB_BARE_H }
+    tab_h(tabs_named(width))
+}
+
+fn tab_h(named: bool) -> f32 {
+    if named { TAB_H } else { TAB_BARE_H }
 }
 
 /// 옆으로 밀 수 있는 거리.
-pub(super) fn tabs_overflow(count: usize, width: f32) -> f32 {
-    (count as f32 * step(width) - (width - 2.0 * TAB_INSET)).max(0.0)
+pub(super) fn tabs_overflow(count: usize, width: f32, named: bool) -> f32 {
+    (count as f32 * step(named) - (width - 2.0 * TAB_INSET)).max(0.0)
 }
 
-pub(super) fn tab_rects(keys: &[String], left: f32, top: f32, width: f32, scroll: f32) -> Vec<(String, Rect)> {
+pub(super) fn tab_rects(keys: &[String], (left, top): (f32, f32), named: bool, scroll: f32) -> Vec<(String, Rect)> {
     if keys.len() < 2 { return Vec::new(); }
-    let (w, h) = (step(width), tabs_height(keys.len(), width));
+    let (w, h) = (step(named), tab_h(named));
     keys.iter().enumerate().map(|(i, key)| (key.clone(), (left + TAB_INSET + i as f32 * w - scroll, top, w, h))).collect()
 }
 
 /// 고른 기기의 방·숨긴 방·창 밖 셸까지의 높이.
-fn body_height(info: &state::InfoState, width: f32, local_content_h: f32) -> f32 {
+fn body_height(info: &state::InfoState, folds: bool, width: f32, local_content_h: f32) -> f32 {
     let nav = &info.navigation;
     let shown = shown_device(nav, &info.machines_col.machines);
     match info.machines_col.machines.iter().find(|m| m.label == shown) {
-        Some(machine) => content_height(machine, Folds { collapsed: &nav.collapsed_rooms, kept: &nav.room_cards.open_remote(), viewing: nav.viewing.as_ref() }, &nav.list_rooms, width, &nav.room_cards, &nav.glide)
+        Some(machine) => content_height(machine, Folds { on: folds, collapsed: &nav.collapsed_rooms, kept: &nav.room_cards.open_remote(), viewing: nav.viewing.as_ref() }, width, &nav.room_cards, &nav.glide)
             + web_block_h(&machine.web_shells, nav.web_open.contains(shown), width),
         None => LOCAL_GAP + local_content_h + nav.room_cards.hidden_height("", nav.room_cards.local_hidden.len())
             + web_block_h(&info.machines_col.local_web_shells, nav.web_open.contains(""), width),
@@ -133,19 +138,21 @@ pub(crate) fn most_urgent(signals: impl Iterator<Item = PaneSignal>) -> Option<P
     signals.filter(|s| rank(s) < 3).min_by_key(rank)
 }
 
-pub(super) fn draw_tabs(g: &mut gpu::GpuRenderer, info: &mut state::InfoState, cursor: (f32, f32), left: f32, bottom: f32, width: f32) {
+/// `named` 이 거짓이면 이름 없이 그림만 — 좁은 사이드바이거나, 칸을 끄는 동안 이름 줄 자리에 잠깐 설 때다.
+pub(super) fn draw_tabs(g: &mut gpu::GpuRenderer, info: &mut state::InfoState, cursor: (f32, f32), (left, top, width): (f32, f32, f32), named: bool) {
     let keys = tab_keys(&info.navigation, &info.machines_col.machines);
-    let height = tabs_height(keys.len(), width);
+    if keys.len() < 2 { return; }
+    let height = tab_h(named);
     let shown = shown_device(&info.navigation, &info.machines_col.machines).to_string();
-    let view = (left, bottom - height, width, height);
-    let limit = tabs_overflow(keys.len(), width);
+    let view = (left, top, width, height);
+    let limit = tabs_overflow(keys.len(), width, named);
     let nav = &mut info.navigation;
     if std::mem::take(&mut nav.device_reveal) {
         // 고른 기기가 밀려나 있으면 보이는 데까지만 민다.
         if let Some(i) = keys.iter().position(|key| *key == shown) {
-            let (from, room) = (i as f32 * step(width), width - 2.0 * TAB_INSET - step(width));
+            let (from, room) = (i as f32 * step(named), width - 2.0 * TAB_INSET - step(named));
             // 앞뒤 기기가 살짝 걸리게 두어 더 있음을 말한다.
-            let peek = step(width) * 0.4;
+            let peek = step(named) * 0.4;
             nav.device_scroll = nav.device_scroll.clamp((from - room + peek).min(from), (from - peek).max(0.0));
         }
     }
@@ -157,12 +164,11 @@ pub(super) fn draw_tabs(g: &mut gpu::GpuRenderer, info: &mut state::InfoState, c
         }
     }
     nav.device_scroll = nav.device_scroll.clamp(0.0, limit);
-    let named = tabs_named(width);
     let size = if named { FACE } else { FACE_BARE };
     let base = theme::panel_bg();
     let mut seen_tabs = Vec::new();
     g.push_clip(view.0, view.1 - 4.0, view.2, view.3 + 4.0);
-    for (key, r) in tab_rects(&keys, left, view.1, width, info.navigation.device_scroll) {
+    for (key, r) in tab_rects(&keys, (left, view.1), named, info.navigation.device_scroll) {
         let Some(seen) = clipped(r, view) else { continue };
         let machine = info.machines_col.machines.iter().find(|m| m.label == key);
         let label = if key.is_empty() { crate::info::local_machine_name() } else { key.as_str() };
@@ -179,7 +185,7 @@ pub(super) fn draw_tabs(g: &mut gpu::GpuRenderer, info: &mut state::InfoState, c
         let icon = size * 0.5;
         g.queue_icon(&crate::device_icons::icon(label), x + icon * 0.5, y + icon * 0.5, icon, mark);
         if named {
-            let name = short_name(g, &shown_name(&key), r.2 - 2.0, on);
+            let name = short_name(g, &shown_name(&key), r.2 - 2.0, 10.5);
             let w = g.measure_chrome_text(&name, 10.5, on);
             let ink = if !online { theme::text_mute() } else if on { theme::text() } else { theme::text_dim() };
             g.draw_text(r.0 + (r.2 - w) * 0.5, y + size + 4.0, &name, gpu::DrawOpts { font_size: 10.5, color: ink, bold: on, italic: false });
@@ -196,33 +202,6 @@ pub(super) fn draw_tabs(g: &mut gpu::GpuRenderer, info: &mut state::InfoState, c
     }
     g.pop_clip();
     info.navigation.device_tabs = seen_tabs;
-}
-
-/// 「목록 | 배치도」 — 둘 중 하나를 고르는 것이라 여닫는 단추와 모양이 다르다. 좁으면 지금과 다른 보기로 가는 단추 하나만 선다.
-pub(super) fn draw_switch(g: &mut gpu::GpuRenderer, nav: &mut NavigationState, right: &mut f32, top: f32, narrow: bool, cursor: (f32, f32), viewport: Rect) {
-    let list = nav.list_rooms.default_list;
-    let fill = |t: f32| theme::lerp(theme::panel_bg(), theme::text(), t);
-    const W: f32 = 28.0;
-    const H: f32 = 24.0;
-    let views = [(true, "list", "목록"), (false, "layout-grid", "배치도")];
-    let shown: Vec<_> = views.into_iter().filter(|(want, ..)| !narrow || *want != list).collect();
-    let w = W * shown.len() as f32;
-    *right -= w;
-    let (x, y) = (*right, top + 5.0);
-    g.round_rect_fill(x, y, w, H, H * 0.5, fill(0.07));
-    let mut rects = [None; 2];
-    for (i, (want, icon, name)) in shown.into_iter().enumerate() {
-        let r = (x + i as f32 * W, y, W, H);
-        let Some(seen) = clipped(r, viewport) else { continue };
-        let (on, hover) = (want == list, hit(cursor, seen));
-        if on || hover { g.round_rect_fill(r.0 + 2.0, r.1 + 2.0, W - 4.0, H - 4.0, H * 0.5 - 2.0, fill(if on { 0.24 } else { 0.12 })); }
-        g.hover_pointer |= hover;
-        g.queue_icon(icon, r.0 + 7.5, r.1 + 5.5, 13.0, if on || hover { theme::text() } else { theme::text_dim() });
-        g.icon_tip(seen, Tip::name(name));
-        nav.hits.push((Action::Body(want), seen));
-        rects[usize::from(!want)] = Some(seen);
-    }
-    nav.switch = rects;
 }
 
 fn drop_at(nav: &NavigationState, cursor: (f32, f32)) -> Option<(Order, Rect)> {
@@ -250,26 +229,115 @@ pub(super) fn draw_drag(g: &mut gpu::GpuRenderer, info: &state::InfoState, curso
 }
 
 impl App {
+    pub(crate) fn sidebar_tool_rect(&self, item: Item) -> Option<Rect> {
+        self.info.navigation.hits.iter().find(|(action, _)| matches!(action, Action::Tool(of) if *of == item)).map(|(_, r)| *r)
+    }
+
+    pub(super) fn run_sidebar_tool(&mut self, item: Item) {
+        let at = self.sidebar_tool_rect(item).unwrap_or_default();
+        match item {
+            Item::Find => self.toggle_palette(crate::palette::Mode::Places),
+            Item::Bell => self.toggle_statusbar_popover(state::StatusbarPopover::Notes, at),
+            Item::Screens => self.toggle_statusbar_popover(state::StatusbarPopover::Link, at),
+            Item::Settings => { let _ = self.proxy.send_event(UserEvent::OpenSettings(None, None)); }
+            Item::AddDevice => { let _ = self.proxy.send_event(UserEvent::OpenSettings(Some(SettingsCat::Machines), None)); }
+            Item::Activity => self.toggle_activity(),
+            Item::NewRoom => self.request_new_window(),
+        }
+    }
+
+    /// 고른 기기의 방 수와 하는 중인 칸 수.
+    fn device_summary(&self) -> String {
+        if !self.pane_options.device_row { return String::new(); }
+        let shown = shown_device(&self.info.navigation, &self.info.machines_col.machines);
+        let (count, busy) = match self.info.machines_col.machines.iter().find(|m| m.label == shown) {
+            Some(machine) => {
+                let all = rooms(machine);
+                let busy = all.iter().flat_map(|(_, list)| decks(list)).filter(|deck| deck_busy(deck)).count();
+                (all.len(), busy)
+            }
+            None => {
+                let mine: Vec<usize> = (0..self.windows.len()).filter(|i| self.remote_view_of_window(*i).is_none()).collect();
+                let busy = mine.iter().flat_map(|i| self.window_leaves(*i)).filter(|id| self.pane_activity.get(id).is_some_and(|a| a.state.is_busy())).count();
+                (mine.len(), busy)
+            }
+        };
+        if busy > 0 { format!("방 {count} · 하는 중 {busy}") } else { format!("방 {count}") }
+    }
+
+    /// 그리기 전에 이름 줄 메뉴의 켜짐과 볼 것을 모은다.
+    pub(crate) fn refresh_sidebar_tools(&mut self, alert: Option<&crate::statusbar::AlertSummary>, settings_open: bool) {
+        let bar = &self.statusbar;
+        let popover = |kind| matches!(bar.popover, Some((open, _)) if open == kind);
+        let mut open = Vec::new();
+        if popover(state::StatusbarPopover::Notes) { open.push(Item::Bell); }
+        if popover(state::StatusbarPopover::Link) { open.push(Item::Screens); }
+        if settings_open { open.push(Item::Settings); }
+        if self.activity.on { open.push(Item::Activity); }
+        let notes = crate::statusbar::notes::count();
+        let letters = if notes > 0 { format!("새 쪽지 {notes}개") } else { "새 쪽지 없음".into() };
+        let bell = match alert { Some(alert) => format!("{} · {letters}", alert.tip()), None => letters };
+        let tone = alert.and_then(crate::statusbar::AlertSummary::tone).or((notes > 0).then(theme::attention));
+        let mut news = vec![(Item::Bell, tone, bell)];
+        let links = crate::machinescol::status_links();
+        let off = links.iter().filter(|link| !link.online()).count();
+        news.push((Item::Screens, if crate::render::status_bar::update_waiting().is_some() { Some(theme::accent()) } else if off > 0 { Some(theme::attention()) } else { None },
+            if off > 0 { format!("{}대 중 {off}대 끊김", links.len()) } else { String::new() }));
+        self.info.navigation.tools = Tools { open, news, summary: self.device_summary(), carrying: self.carrying_cell(), tip: None };
+    }
+
+    /// 기기 고르기 목록 — 기기들, 그 아래 보던 기기의 화면·업데이트와 기기 추가.
+    #[cfg(target_os = "macos")]
+    pub(crate) fn device_list_menu(&self) -> crate::macos_ui::menus::NativeMenu {
+        use crate::macos_ui::menu::Item;
+        let mut native = crate::macos_ui::menus::NativeMenu::new();
+        let machines = &self.info.machines_col.machines;
+        let shown = shown_device(&self.info.navigation, machines).to_string();
+        for key in tab_keys(&self.info.navigation, machines) {
+            let machine = machines.iter().find(|m| m.label == key);
+            let off = machine.is_some_and(|m| !m.online);
+            let call = call(&self.info, &key).filter(|_| key != shown).map(|s| match s { PaneSignal::Yours => " · 확인", PaneSignal::Trouble => " · 오류", _ => " · 완료" }).unwrap_or_default();
+            let mut item = Item::new("", &format!("{}{}{call}", shown_name(&key), if off { " · 꺼짐" } else { "" })).checked(key == shown);
+            item.symbol = Some(if crate::device_icons::icon(if key.is_empty() { crate::info::local_machine_name() } else { &key }).contains("laptop") { "laptopcomputer" } else { "desktopcomputer" });
+            native.item(item, move |app, _| { app.open_sidebar_device(&key); app.enter_sidebar_device(&key); });
+        }
+        native.separator();
+        // 다른 기기를 보는 동안에는 그 기기에 할 일(화면 보기·숨기기·거울)이 하위 메뉴로 붙는다.
+        if let Some(items) = crate::info::machine_menu_items(&self.info, &shown) {
+            native.submenu(shown_name(&shown), Some("ellipsis.circle"), |native| crate::info::fill_machine_menu(native, items));
+        }
+        let mut screens = Item::new("", "기기 화면 · 업데이트…");
+        screens.symbol = Some("display");
+        native.item(screens, |app, _| {
+            let at = app.info.navigation.home.unwrap_or_default();
+            app.toggle_statusbar_popover(state::StatusbarPopover::Link, at);
+        });
+        let mut add = Item::new("", "기기 추가…");
+        add.symbol = Some("plus");
+        native.item(add, |app, _| { let _ = app.proxy.send_event(UserEvent::OpenSettings(Some(SettingsCat::Machines), None)); });
+        native
+    }
+
     /// 탭 줄 높이 — 방 목록은 이만큼 아래에서 시작하고 탭은 함께 스크롤되지 않는다.
     pub(crate) fn sidebar_device_tabs_h(&self) -> f32 {
-        if self.activity.on || self.tabs_on_top { return 0.0; }
-        tabs_height(tab_keys(&self.info.navigation, &self.info.machines_col.machines).len(), self.tab_strip_w())
+        if self.tabs_on_top { return 0.0; }
+        BAR_H + if self.pane_options.device_row || self.info.navigation.row_open { tabs_height(tab_keys(&self.info.navigation, &self.info.machines_col.machines).len(), self.tab_strip_w()) } else { 0.0 }
     }
 
     pub(crate) fn sidebar_devices_content_h(&self) -> f32 {
-        BAR_H + body_height(&self.info, self.tab_strip_w(), self.sidebar_local_content_h())
+        body_height(&self.info, self.pane_options.rooms_fold, self.tab_strip_w(), self.sidebar_local_content_h())
             + super::hidden_devices::height(&self.info.navigation, &self.info.machines_col.machines)
     }
 
     pub(crate) fn sidebar_local_body_offset(&self) -> f32 {
-        BAR_H + LOCAL_GAP
+        LOCAL_GAP
     }
 
     /// 기기 줄 위에서 굴리면 옆으로 민다. 넘치지 않으면 세로 굴림을 그대로 둔다.
     pub(crate) fn sidebar_devices_wheel(&mut self, (dx, dy): (f32, f32)) -> bool {
         if self.activity.on || !self.sidebar_device_header_at(self.cursor_px) { return false; }
         let count = tab_keys(&self.info.navigation, &self.info.machines_col.machines).len();
-        let limit = tabs_overflow(count, self.tab_strip_w());
+        let limit = tabs_overflow(count, self.tab_strip_w(), tabs_named(self.tab_strip_w()));
         if limit <= 0.0 { return false; }
         let by = if dx.abs() > dy.abs() { dx } else { dy };
         self.info.navigation.device_scroll = (self.info.navigation.device_scroll - by).clamp(0.0, limit);
@@ -338,6 +406,7 @@ impl App {
 
     /// 칸을 끌어 접힌 방 위에 머물면 그 방을 펴 칸 옆에 놓을 수 있게 한다. 끌기가 끝나면 도로 접힌다.
     pub(crate) fn spring_sidebar_room(&mut self) {
+        if !self.pane_options.rooms_fold { return; }
         if !self.info.navigation.room_cards.sprung.is_empty() && !self.carrying_cell() {
             self.info.navigation.room_cards.sprung.clear();
             self.chrome_dirty = true;
@@ -346,7 +415,7 @@ impl App {
         if !self.carrying_cell() { self.info.navigation.spring_room = None; return; }
         let at = self.cursor_px;
         let local = self.window_tab_rects.iter().find(|(_, r)| hit(at, *r)).map(|(i, _)| *i)
-            .filter(|i| self.room_foldable(*i) && !self.room_open(*i)).map(RoomId::Local);
+            .filter(|i| !self.room_open(*i)).map(RoomId::Local);
         let over = local.or_else(|| self.info.navigation.hits.iter().find(|(_, r)| hit(at, *r)).and_then(|(action, _)| match action {
             Action::Open { label, window, room, focus: None } => Some(RoomId::Remote(room_key(label, *window, room))),
             _ => None,
@@ -394,8 +463,7 @@ impl App {
         let right = matches!(event, WindowEvent::MouseInput { state: ElementState::Pressed, button: MouseButton::Right, .. });
         if escape || right || matches!(event, WindowEvent::Focused(false) | WindowEvent::CursorLeft { .. }) {
             let device = self.info.navigation.device_drag.take().is_some();
-            let room = self.info.navigation.room_cards.cancel_resize();
-            if device || room {
+            if device {
                 self.chrome_dirty = true;
                 if let Some(window) = &self.window {
                     let height = window.inner_size().height as f32 / self.effective_scale();
@@ -430,19 +498,93 @@ impl App {
     }
 }
 
-/// 이름 줄 끝의 새 방 단추. 옆의 보기 스위치와 높이가 같은 동그라미다.
-#[allow(clippy::too_many_arguments)]
-pub(super) fn draw_new_room(g: &mut gpu::GpuRenderer, nav: &mut NavigationState, right: &mut f32, top: f32, tip: Tip, action: Action, cursor: (f32, f32), viewport: Rect) {
-    const D: f32 = 24.0;
-    *right -= D;
-    let r = (*right, top + 5.0, D, D);
-    let Some(seen) = clipped(r, viewport) else { return };
-    let hover = hit(cursor, seen);
+/// 이름 줄 메뉴가 켜졌는지와 볼 것이 있는지.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Tools {
+    /// 판이나 창이 열려 있는 메뉴.
+    pub open: Vec<Item>,
+    /// 볼 것이 있다는 점의 색과 툴팁에 덧붙일 말.
+    pub news: Vec<(Item, Option<[u8; 4]>, String)>,
+    /// 기기를 한 줄로 늘어놓았을 때 이름 자리에 서는 요약 — 이름은 위의 기기 줄이 이미 말한다.
+    pub summary: String,
+    /// 칸을 끌고 있다 — 이름 줄이 놓을 기기들로 바뀐다.
+    pub carrying: bool,
+    /// 올려 둔 메뉴의 지금 상태 글과 그 자리.
+    pub tip: Option<(f32, f32, String)>,
+}
+
+/// 이름 줄 메뉴 단추 하나.
+fn draw_tool(g: &mut gpu::GpuRenderer, nav: &mut NavigationState, item: Item, r: Rect, action: Action, shortcut: Option<crate::shortcuts::Shortcut>, cursor: (f32, f32)) {
+    let hover = hit(cursor, r);
+    let open = nav.tools.open.contains(&item);
+    if hover || open { g.round_rect_fill(r.0, r.1, r.2, r.3, 7.0, if hover { theme::surface_hover() } else { theme::surface_active() }); }
     g.hover_pointer |= hover;
-    g.round_rect_fill(r.0, r.1, D, D, D * 0.5, theme::lerp(theme::panel_bg(), theme::text(), if hover { 0.2 } else { 0.1 }));
-    g.queue_icon("plus", r.0 + 5.0, r.1 + 5.0, D - 10.0, theme::text());
-    g.icon_tip(seen, tip);
-    nav.hits.push((action, seen));
+    g.queue_icon(item.icon(), r.0 + (r.2 - 15.0) * 0.5, r.1 + (r.3 - 15.0) * 0.5, 15.0, if hover || open { theme::text() } else { theme::text_dim() });
+    let news = nav.tools.news.iter().find(|(of, ..)| *of == item);
+    if let Some(color) = news.and_then(|(_, color, _)| *color) { round_rect(g, r.0 + r.2 - 9.0, r.1 + 4.0, 6.0, 6.0, 3.0, color); }
+    let said = news.filter(|(.., said)| !said.is_empty()).map(|(.., said)| format!("{} — {said}", item.label()));
+    match said {
+        Some(said) => if hover { nav.tools.tip = Some((cursor.0, r.1 + r.3 + 6.0, said)); },
+        None => g.icon_tip(r, Tip::name(item.label()).with_shortcut(shortcut)),
+    }
+    nav.hits.push((action, r));
+}
+
+/// 이름 줄 오른쪽의 메뉴들. 새 방은 고른 기기에 만들고, 끊긴 기기에는 만들 수 없어 빠진다. 이름이 쓸 오른쪽 끝을 돌려준다.
+pub(super) fn draw_tools(g: &mut gpu::GpuRenderer, info: &mut state::InfoState, menu: Menu, (left, top, width): (f32, f32, f32), new_room_key: bool, cursor: (f32, f32)) -> f32 {
+    use crate::shortcuts::Shortcut;
+    let shown = shown_device(&info.navigation, &info.machines_col.machines).to_string();
+    let machine = info.machines_col.machines.iter().find(|m| m.label == shown);
+    let (local, online) = (machine.is_none(), machine.is_none_or(|m| m.online));
+    let slots = crate::sidebar_menu::slots(menu, left, top, width);
+    let end = slots.first().map_or(left + width - 9.0, |(_, r)| r.0 - 4.0);
+    for (item, r) in slots {
+        let (action, shortcut) = match item {
+            Item::NewRoom if !online => continue,
+            Item::NewRoom if local => (Action::NewLocalRoom, new_room_key.then_some(Shortcut::NewRoom)),
+            Item::NewRoom => (Action::NewRoom(shown.clone()), None),
+            Item::Settings => (Action::Tool(item), Some(Shortcut::Settings)),
+            _ => (Action::Tool(item), None),
+        };
+        draw_tool(g, &mut info.navigation, item, r, action, shortcut, cursor);
+    }
+    end
+}
+
+/// 기기 이름과 여닫는 꺾쇠. 기기가 하나뿐이면 고를 것이 없어 이름만 선다. 다른 기기가 부르면 그 수가 옆에 붙는다.
+pub(super) fn draw_name(g: &mut gpu::GpuRenderer, info: &mut state::InfoState, (x, y, w, h): Rect, row: bool, cursor: (f32, f32)) {
+    let keys = tab_keys(&info.navigation, &info.machines_col.machines);
+    let shown = shown_device(&info.navigation, &info.machines_col.machines).to_string();
+    // 이사는 몇 초뿐이라 자리를 새로 만들지 않고 이름 자리에서 말한다.
+    if let Some((toward, stage)) = crate::drag_transfer::moving() {
+        text(g, &format!("{}(으)로 옮기는 중 · {stage}", shown_name(&toward)), x + 6.0, y + (h - 12.0) * 0.5 - 0.5, (w - 8.0).max(0.0), 12.0, theme::accent(), true);
+        return;
+    }
+    if row && keys.len() > 1 {
+        text(g, &info.navigation.tools.summary, x + 6.0, y + (h - 12.0) * 0.5 - 0.5, (w - 8.0).max(0.0), 12.0, theme::text_dim(), true);
+        return;
+    }
+    let many = keys.len() > 1;
+    let calls: Vec<PaneSignal> = keys.iter().filter(|key| **key != shown).filter_map(|key| call(info, key)).collect();
+    let tail = if many { 15.0 } else { 0.0 } + if calls.is_empty() { 0.0 } else { 22.0 };
+    let name = short_name(g, &shown_name(&shown), (w - tail - 8.0).max(0.0), 15.0);
+    let nw = g.measure_chrome_text(&name, 15.0, true);
+    let seat = (x, y + 5.0, (nw + tail + 12.0).min(w), 26.0);
+    let hover = many && hit(cursor, seat);
+    if hover { g.round_rect_fill(seat.0, seat.1, seat.2, seat.3, 7.0, theme::surface_hover()); g.hover_pointer = true; }
+    let off = info.machines_col.machines.iter().any(|m| m.label == shown && !m.online);
+    g.draw_text(x + 6.0, y + (h - 15.0) * 0.5 - 1.0, &name, gpu::DrawOpts { font_size: 15.0, color: if off { theme::text_dim() } else { theme::text() }, bold: true, italic: false });
+    if many { g.queue_icon("chevron-down", x + 8.0 + nw, y + (h - 12.0) * 0.5 + 0.5, 12.0, theme::text_dim()); }
+    if let Some(signal) = most_urgent(calls.iter().copied()) {
+        let (tone, n) = (signal.tone(), calls.len().to_string());
+        let (cx, cy) = (x + 25.0 + nw, y + (h - 15.0) * 0.5);
+        g.round_rect_fill(cx, cy, 16.0, 15.0, 7.5, tone);
+        let tw = g.measure_chrome_text(&n, 10.0, true);
+        g.draw_text(cx + (16.0 - tw) * 0.5, cy + 2.0, &n, gpu::DrawOpts { font_size: 10.0, color: theme::foreground_on(tone), bold: true, italic: false });
+    }
+    if many { info.navigation.hits.push((Action::Devices, seat)); }
+    if let Some(machine) = info.machines_col.machines.iter().find(|m| m.label == shown) { info.navigation.heads.push((machine.label.clone(), seat)); }
+    info.navigation.home = Some(seat);
 }
 
 /// 그 기기의 방 이름과 원본 방 번호, 목록 차례대로.

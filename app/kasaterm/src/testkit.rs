@@ -1829,7 +1829,7 @@ impl App {
 
         self.chrome_dirty = true;
         self.render_frame();
-        if let Some(rect) = self.settings_title_rect() {
+        if let Some(rect) = self.settings_title_rect().or_else(|| self.sidebar_tool_rect(crate::sidebar_menu::Item::Settings)) {
             let (x, y) = center(rect);
             let scale = f64::from(self.effective_scale());
             self.window_event(event_loop, main_window_id, WindowEvent::CursorMoved {

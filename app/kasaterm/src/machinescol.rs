@@ -57,26 +57,21 @@ mod visibility_tests {
     use super::*;
 
     #[test]
-    fn the_device_header_names_what_is_off_and_colors_the_dot() {
+    fn the_device_header_names_what_is_off() {
         let row = |link: serde_json::Value| machine_link(&serde_json::json!({ "link": link }));
         let off = row(serde_json::json!({ "state": "down", "reason": "연결 거부", "verdict": "기기 꺼짐",
             "verdict_note": "꺼졌거나 잠들었거나 망이 끊겼어요", "host": "off", "last_ok_ms": null }));
         assert!(offline_status(&off, None).starts_with("기기 꺼짐 · "), "the verdict replaces the route reason");
         assert_eq!(off.host_on, Some(false));
-        assert_eq!(presence_color(false, &off), crate::theme::text_mute(), "an off machine is quiet, not alarming");
 
         let app_off = row(serde_json::json!({ "state": "down", "reason": "연결 거부", "verdict": "카사텀 꺼짐", "host": "on" }));
         assert_eq!(app_off.host_on, Some(true));
-        assert_eq!(presence_color(false, &app_off), crate::theme::attention());
 
         let desk_up = row(serde_json::json!({ "state": "down", "reason": "연결 거부", "verdict": "카사텀 꺼짐", "desk": "up" }));
         assert_eq!(desk_up.host_on, Some(true), "a live screen service proves the machine is on");
 
         let unknown = row(serde_json::json!({ "state": "down", "reason": "연결 거부" }));
         assert!(offline_status(&unknown, None).starts_with("끊김 · 연결 거부 · "));
-        assert_eq!(presence_color(true, &row(serde_json::json!({ "state": "up" }))), crate::theme::success());
-        assert_eq!(presence_color(true, &row(serde_json::json!({ "state": "up", "verdict": "카사데스크 꺼짐" }))),
-            crate::theme::attention());
     }
 
     #[test]
@@ -166,16 +161,6 @@ pub(crate) fn machine_link(row: &serde_json::Value) -> state::MachineLink {
             (Some("off"), _) => Some(false),
             _ => None,
         },
-    }
-}
-
-/// 기기 머리 아이콘의 점 — 다 켜짐(초록), 일부만 꺼짐·기기는 켜짐(노랑), 기기 꺼짐·모름(흐림). 늘 꺼져 있는 기기가
-/// 빨간 점으로 남지 않게 꺼짐은 흐린 색이다.
-pub(crate) fn presence_color(online: bool, link: &state::MachineLink) -> [u8; 4] {
-    match (online, link.verdict.is_empty(), link.host_on) {
-        (true, true, _) => crate::theme::success(),
-        (true, false, _) | (false, _, Some(true)) => crate::theme::attention(),
-        _ => crate::theme::text_mute(),
     }
 }
 

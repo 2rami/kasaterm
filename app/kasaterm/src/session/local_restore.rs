@@ -140,15 +140,6 @@ fn session(value: &mut Value, keep: &mut impl FnMut(&Value) -> bool) -> Vec<Opti
     if let Some(active) = object.get_mut("active_window") {
         *active = json!(mapped(active, &indices));
     }
-    if let Some(bodies) = object.get_mut("room_body").and_then(Value::as_object_mut) {
-        *bodies = std::mem::take(bodies)
-            .into_iter()
-            .filter_map(|(key, value)| {
-                let index = indices.get(key.parse::<usize>().ok()?).copied().flatten()?;
-                Some((index.to_string(), value))
-            })
-            .collect();
-    }
     if let Some(collapsed) = object
         .get_mut("collapsed_rooms")
         .and_then(Value::as_array_mut)
@@ -487,7 +478,7 @@ mod tests {
         let input = json!({"sessions":[{"windows":[
             {"leaf":remote("%0")}, {"leaf":local("%1")},
             {"split":{"dir":"h","ratio":0.3,"a":{"leaf":remote("%2")},"b":{"leaf":local("%3")}},"name":"mixed"}
-        ],"active_window":2,"room_body":{"0":"map","1":"list","2":"map"},
+        ],"active_window":2,
         "collapsed_rooms":[0,2],"remote_collapsed_rooms":["mini:window:2"],
         "undocked":[{"leaf":remote("%4"),"home_window":0},{"leaf":local("%5"),"home_window":2,"frame":{"x":10}}]}],
         "stashed_panes":[{"rec":remote("%6"),"window":0},{"rec":local("%7"),"window":2}],
@@ -498,7 +489,6 @@ mod tests {
         assert_eq!(s["windows"][1]["leaf"], local("%3"));
         assert_eq!(s["windows"][1]["name"], "mixed");
         assert_eq!(s["active_window"], 1);
-        assert_eq!(s["room_body"], json!({"0":"list","1":"map"}));
         assert_eq!(s["collapsed_rooms"], json!([1]));
         assert_eq!(
             s["remote_collapsed_rooms"],

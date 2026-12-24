@@ -66,7 +66,7 @@ impl App {
         match stage {
             0 => {
                 self.sidebar_visible = true;
-                self.sidebar_list_body = std::env::var_os("KASATERM_DEVICEORDER_LIST").is_some();
+                self.pane_options.device_row = true;
                 if let Some(width) = std::env::var("KASATERM_DEVICEORDER_WIDTH").ok().and_then(|s| s.parse::<f32>().ok()) {
                     self.sidebar_w_logical = width.clamp(124.0, 520.0);
                 }

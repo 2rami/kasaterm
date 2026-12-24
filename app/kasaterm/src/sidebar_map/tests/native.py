@@ -7,7 +7,7 @@ print('artifacts:',root,flush=True)
 repo=pathlib.Path(__file__).resolve().parents[5]
 binary=pathlib.Path(os.environ.get('CARGO_TARGET_DIR',str(pathlib.Path(__file__).resolve().parents[5]/'target')))/'debug/kasaterm'
 shutil.copytree(repo/'app/kasaterm/assets/students',root/'students')
-(root/'settings.json').write_text(json.dumps({'lid_away':False,'sidebar_body':'map'}))
+(root/'settings.json').write_text(json.dumps({'lid_away':False}))
 shots=root/'shots';shots.mkdir()
 base={k:v for k,v in os.environ.items() if not k.startswith(('KASATERM_','CMUX_'))};base.pop('NO_COLOR',None)
 env={**base,'TMPDIR':str(root),'KASATERM_SESSION_FILE':str(root/'session.json'),'KASATERM_SETTINGS_FILE':str(root/'settings.json'),'KASATERM_WINDOW_FILE':str(root/'window.json'),'KASATERM_STUDENTS_DIR':str(root/'students'),'KASATERM_PET_DIR':str(root/'pet'),'KASATERM_DEVICE_FILE':str(root/'device.json'),'KASATERM_COLLAB_ROOT':str(root/'collab'),'KASATERM_KASANET_KEY':str(root/'kasanet.key'),'KASATERM_KASANET':'off','KASATERM_MACHINES':'[]','KASATERM_AUTORESTORE':'fresh','KASATERM_SOCKET_PATH':str(root/'app.sock'),'KASATERM_NOTIFICATION_PROBE':'1','KASATERM_AUTOQUIT_MS':'60000','KASATERM_WINDOW_SIZE':'1200,900','KASATERM_WINDOW_POS':'40,100','KASATERM_NO_FOCUS':'1','KASATERM_NO_AUTOSUGGEST':'1','KASATERM_AUTOROOMCARDS_DIR':str(shots),'KASATERM_SIDEBAR_FIXTURE':'1','KASATERM_AUTODECKTIP':'1'}

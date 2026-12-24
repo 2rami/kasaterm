@@ -255,11 +255,6 @@ impl Glide {
         }
     }
 
-    /// 사라진 것을 잊는다 — 닫힌 칸 번호는 곧 다시 쓰여, 기억해 두면 새 줄이 옛 자리에서 미끄러지고 떠오르지 않는다.
-    pub(crate) fn forget(&self, key: &str) {
-        self.items.borrow_mut().remove(key);
-    }
-
     /// 한 값만 가라앉힌다 — 높이처럼 숫자 하나인 것.
     pub(crate) fn scalar(&self, key: &str, target: f32) -> f32 {
         self.at(key, [target, 0.0, 0.0, 0.0])[0]
@@ -295,48 +290,6 @@ impl Glide {
         self.items.borrow().values().any(|g| {
             (g.from != g.to && spring_since(g.start, now, paced(RESPONSE_ROW)) < 1.0) || (g.fresh && Self::risen(g, now) < 1.0)
         })
-    }
-}
-
-type Rect = (f32, f32, f32, f32);
-
-/// 빠지는 줄 — 사라진 줄을 마지막 자리·모양 그대로 `ROW_FADE` 동안 흐리며 남긴다. 남은 줄은 그사이
-/// `Glide` 로 빈자리를 메운다. 줄의 내용(칸 이름·상태)은 칸이 닫히면 같이 사라지므로 지난 장면 것을 쥔다.
-pub(crate) struct Leaving<T> {
-    last: Vec<(usize, String, Rect, T)>,
-    gone: Vec<(Instant, usize, String, Rect, T)>,
-    rooms: usize,
-}
-
-impl<T> Default for Leaving<T> {
-    fn default() -> Self {
-        Leaving { last: Vec::new(), gone: Vec::new(), rooms: 0 }
-    }
-}
-
-impl<T: Clone> Leaving<T> {
-    /// 이 장면의 줄을 보고, 흐려지는 중인 빠진 줄을 보이는 정도와 함께 돌려준다. 방 수가 바뀌었거나(방 번호가
-    /// 밀린다) `open(방)` 이 거짓인 방(접힘·목록 아님·사이드바 닫힘)의 줄은 흐리지 않고 바로 뺀다.
-    pub(crate) fn pass(&mut self, now: Instant, still: bool, rooms: usize, rows: &[(usize, String, Rect)], infos: &[T],
-        open: impl Fn(usize) -> bool) -> Vec<(usize, String, Rect, T, f32)> {
-        let here = |id: &str| rows.iter().any(|(_, r, _)| r == id);
-        if !still && self.rooms == rooms {
-            for (wi, id, rect, info) in self.last.drain(..) {
-                if !here(&id) && open(wi) {
-                    self.gone.push((now, wi, id, rect, info));
-                }
-            }
-        }
-        self.rooms = rooms;
-        self.gone.retain(|(at, _, id, ..)| !here(id) && progress(now, *at, ROW_FADE) < 1.0 && !still);
-        self.last = rows.iter().zip(infos).map(|((wi, id, rect), info)| (*wi, id.clone(), *rect, info.clone())).collect();
-        self.gone.iter()
-            .map(|(at, wi, id, rect, info)| (*wi, id.clone(), *rect, info.clone(), 1.0 - smooth(progress(now, *at, ROW_FADE))))
-            .collect()
-    }
-
-    pub(crate) fn fading(&self) -> bool {
-        !self.gone.is_empty()
     }
 }
 
@@ -431,35 +384,6 @@ mod tests {
         assert!(g.moving());
         g.frame(ms(t0, 2190), false);
         assert_eq!(g.appear("new"), 1.0);
-        // 잊은 열쇠가 같은 이름으로 다시 오면 새로 생긴 것이다.
-        g.forget("new");
-        g.frame(ms(t0, 2300), false);
-        g.at("new", [0.0; 4]);
-        assert_eq!(g.appear("new"), 0.0);
-    }
-
-    #[test]
-    fn a_removed_row_fades_where_it_stood_and_then_goes() {
-        let t0 = Instant::now();
-        let mut l: Leaving<&str> = Leaving::default();
-        let rect = (0.0, 30.0, 200.0, 30.0);
-        let rows = vec![(0, "%1".to_string(), (0.0, 0.0, 200.0, 30.0)), (0, "%2".to_string(), rect)];
-        assert!(l.pass(t0, false, 1, &rows, &["a", "b"], |_| true).is_empty());
-        let after = vec![rows[0].clone()];
-        let gone = l.pass(t0, false, 1, &after, &["a"], |_| true);
-        assert_eq!(gone.len(), 1);
-        assert_eq!((gone[0].1.as_str(), gone[0].2, gone[0].3, gone[0].4), ("%2", rect, "b", 1.0));
-        let mid = l.pass(ms(t0, 30), false, 1, &after, &["a"], |_| true);
-        assert!(mid[0].4 > 0.2 && mid[0].4 < 0.8, "{}", mid[0].4);
-        assert!(l.pass(ms(t0, 60), false, 1, &after, &["a"], |_| true).is_empty());
-        assert!(!l.fading());
-        // 접힌 방·방 수가 바뀐 장면·동작 줄이기에서는 바로 뺀다.
-        l.pass(ms(t0, 100), false, 1, &rows, &["a", "b"], |_| true);
-        assert!(l.pass(ms(t0, 110), false, 1, &after, &["a"], |_| false).is_empty());
-        l.pass(ms(t0, 120), false, 1, &rows, &["a", "b"], |_| true);
-        assert!(l.pass(ms(t0, 130), false, 2, &after, &["a"], |_| true).is_empty());
-        l.pass(ms(t0, 140), false, 2, &rows, &["a", "b"], |_| true);
-        assert!(l.pass(ms(t0, 150), true, 2, &after, &["a"], |_| true).is_empty());
     }
 
     #[test]

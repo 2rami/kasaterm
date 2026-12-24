@@ -209,31 +209,10 @@ impl App {
             } else {
                 Vec::new()
             };
-            // 방마다 따로 고른 본문 보기(목록/배치도). 방 인덱스가 키인데 저장하며
-            // 빈 방이 빠져 번호가 당겨지므로, `persisted_idx` 로 **저장본 번호**로
-            // 옮겨 적는다 — 옛 번호 그대로 실으면 재시작에 엉뚱한 방이 목록이 된다.
-            let room_body_json: serde_json::Map<String, serde_json::Value> =
-                if i == self.active_session {
-                    self.room_list_body
-                        .iter()
-                        .filter_map(|(old, list)| {
-                            let ni = persisted_idx.get(*old).copied().flatten()?;
-                            Some((
-                                ni.to_string(),
-                                serde_json::Value::String(
-                                    if *list { "list" } else { "map" }.to_string(),
-                                ),
-                            ))
-                        })
-                        .collect()
-                } else {
-                    serde_json::Map::new()
-                };
             sessions_json.push(serde_json::json!({
                 "windows": windows_json,
                 "active_window": new_active,
                 "undocked": undocked_json,
-                "room_body": room_body_json,
                 "sidebar_room_cards": if i == self.active_session {
                     self.sidebar_room_cards_snapshot(&persisted_idx)
                 } else { serde_json::Value::Null },

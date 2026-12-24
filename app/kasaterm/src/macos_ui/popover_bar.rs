@@ -16,7 +16,7 @@ impl App {
         let anchor = self.bar_pop_anchor(self.account_menu_anchor?);
         let room = self.bar_pop_room(&window, anchor);
         let content = self.account_menu_content(tags, room.fit as u32);
-        Some(Want { window, anchor, edge: Edge::Above, identity: "account".into(), content, acts: tags.take() })
+        Some(Want { window, anchor, edge: edge_of(anchor), identity: "account".into(), content, acts: tags.take() })
     }
 
     /// 하단바 칸 팝오버. 닫혀 있으면 None.
@@ -27,7 +27,7 @@ impl App {
         let room = self.bar_pop_room(&window, anchor);
         let content = crate::statusbar::appkit::content(&self.statusbar, &self.info.view, tags, room)?;
         // 칸 종류가 같으면 같은 판 — 사용량 숫자가 바뀌어도 그 자리에서 내용만 바뀐다.
-        Some(Want { window, anchor, edge: Edge::Above, identity: format!("{kind:?}"), content, acts: tags.take() })
+        Some(Want { window, anchor, edge: edge_of(anchor), identity: format!("{kind:?}"), content, acts: tags.take() })
     }
 
     /// 판에서 누른 것 — 그리던 판의 누름과 같은 동작으로 보낸다.
@@ -69,4 +69,9 @@ impl App {
         let below = h - anchor.1 - anchor.3 - EDGE;
         crate::statusbar::appkit::Room { window: (w, h), fit: above.max(below).max(120.0) }
     }
+}
+
+/// 이름 줄 메뉴에 붙는 판은 아래로, 하단바 칩에 붙는 판은 위로 연다.
+fn edge_of(anchor: (f64, f64, f64, f64)) -> Edge {
+    if anchor.1 < 120.0 { Edge::Below } else { Edge::Above }
 }

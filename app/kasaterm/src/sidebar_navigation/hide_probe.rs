@@ -60,9 +60,8 @@ impl App {
         match stage {
             0 => {
                 self.sidebar_visible = true;
+                self.pane_options.device_row = true;
                 self.sidebar_w_logical = std::env::var("KASATERM_AUTOHIDE_WIDTH").ok().and_then(|w| w.parse().ok()).unwrap_or(260.0);
-                self.sidebar_list_body = false;
-                self.info.navigation.list_rooms.default_list = false;
                 self.chrome_dirty = true;
                 self.render_frame();
                 step.2 = processes(self);
@@ -95,10 +94,10 @@ impl App {
             3 => {
                 self.open_sidebar_device(OFF);
                 self.render_frame();
-                let menu = hit_of(self, &|a| matches!(a, Action::Menu(l) if l == OFF));
-                check("off_menu_button_visible", menu.is_some());
-                if let Some(r) = menu { click(self, r, MouseButton::Left); }
-                check("ellipsis_opens_device_menu", self.info.machine_menu.as_ref().is_some_and(|m| m.2 == OFF));
+                let seat = hit_of(self, &|a| matches!(a, Action::Section(l) if l == OFF));
+                check("off_device_visible", seat.is_some());
+                if let Some(r) = seat { click(self, r, MouseButton::Right); }
+                check("right_click_opens_offline_device_menu", self.info.machine_menu.as_ref().is_some_and(|m| m.2 == OFF));
                 let item = menu_hide(self);
                 check("offline_menu_has_hide", item.is_some());
                 if let Some(r) = item { click(self, r, MouseButton::Left); }

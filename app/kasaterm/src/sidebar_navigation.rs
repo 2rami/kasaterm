@@ -32,9 +32,10 @@ fn collect_indicator(g: &mut gpu::GpuRenderer, machine: &state::MachinesColMachi
     else if deadline.is_some() { Phase::Done }
     else if deck.iter().any(|p| p.status == "idle" || p.attention_kind.as_deref() == Some("idle")) { Phase::Idle }
     else { return };
+    let inset = crate::room_row::RAIN_INSET;
     g.remote_indicators.push(RemoteIndicator {
         key: crate::weather::key_of(&format!("remote:{}:{}", machine.label, head.remote_id)),
-        rect: [rect.0, rect.1, rect.2, rect.3], phase, done_until_ms: deadline,
+        rect: [rect.0 + inset, rect.1 + inset, (rect.2 - inset * 2.0).max(0.0), (rect.3 - inset * 2.0).max(0.0)], phase, done_until_ms: deadline,
     });
 }
 
@@ -48,6 +49,10 @@ const PANE_H: f32 = 44.0;
 
 #[derive(Default)]
 pub(crate) struct NavigationState {
+    /// 이름 줄 메뉴의 켜짐과 볼 것.
+    pub(crate) tools: devices::Tools,
+    /// 기기 고르기 목록을 연 자리.
+    pub(crate) device_list: Option<(f32, f32)>,
     /// 사이드바 줄·배치도 칸·카드 높이가 가라앉는 자리(`motion.rs`).
     pub(crate) glide: crate::motion::Glide,
     pub(crate) room_cards: room_cards::RoomCards,
@@ -71,12 +76,10 @@ pub(crate) struct NavigationState {
     /// 기기 줄을 옆으로 민 거리와, 고른 기기가 보이게 밀어 둘 차례인가.
     device_scroll: f32,
     device_reveal: bool,
+    /// 이름을 눌러 기기 줄을 잠깐 펴 두었나 — 시스템 메뉴가 없는 쪽에서 쓴다.
+    row_open: bool,
     /// 칸을 끌고 지금 머무는 방.
     spring_room: Option<(RoomId, Instant)>,
-    /// 방 메뉴로 보기 스위치를 숨겼나. 렌더가 장마다 채운다.
-    pub(crate) switch_hidden: bool,
-    /// 그린 보기 스위치 `[목록, 배치도]` 와 제목 띠의 새 방 단추.
-    pub(crate) switch: [Option<Rect>; 2],
     pub(crate) local_content_h: f32,
     pub(crate) scroll: f32,
     pub(crate) room_numbers: Vec<(String, Option<u64>, String, usize)>,
@@ -91,8 +94,6 @@ pub(crate) struct NavigationState {
     /// 다른 기기의 탭과 상태 줄 — 올리면 그 기기의 연결 기록이 뜬다(`hover_history`).
     heads: Vec<(String, Rect)>,
     pub(crate) collapsed_rooms: std::collections::HashSet<String>,
-    /// 방마다 고른 본문 보기와 전체 기본 — 본기기 카드의 「목록으로 보기」와 같다.
-    pub(crate) list_rooms: RoomViews,
     /// 펼친 「창 밖 셸」 줄 — 기기 라벨, 이 기기는 빈 문자열.
     web_open: std::collections::HashSet<String>,
     /// 방 카드 우클릭 메뉴. 본기기 방 메뉴와 같은 항목(본문 보기·이름·닫기).
@@ -120,28 +121,6 @@ pub(crate) struct RoomMenu {
     cell: Option<String>,
 }
 
-/// 다른 기기 방의 본문 보기 — 방마다 고른 것이 전체 기본(`sidebar_body`)을 이긴다.
-#[derive(Default)]
-pub(crate) struct RoomViews {
-    chosen: std::collections::HashMap<String, bool>,
-    pub(crate) default_list: bool,
-}
-
-impl NavigationState {
-}
-
-impl RoomViews {
-    pub(crate) fn listed(&self, key: &str) -> bool {
-        self.chosen.get(key).copied().unwrap_or(self.default_list)
-    }
-}
-
-impl FromIterator<String> for RoomViews {
-    fn from_iter<I: IntoIterator<Item = String>>(keys: I) -> Self {
-        Self { chosen: keys.into_iter().map(|key| (key, true)).collect(), default_list: false }
-    }
-}
-
 /// 문턱을 넘어야 끌기가 되어 방을 여는 클릭과 pane 이동을 구분한다.
 pub(crate) struct CellDrag {
     label: String,
@@ -154,28 +133,27 @@ pub(crate) struct CellDrag {
 
 #[derive(Clone, Copy, PartialEq)]
 enum RoomMenuAction {
-    ListBody,
-    MapBody,
     Rename,
     Close,
     Hide,
-    ResetSize,
     ClosePane,
     HidePane,
     ShowPane,
     SplitBeside,
     NewTab,
-    TogglePulse,
 }
 
 #[derive(Clone)]
 enum Action {
+    /// 이름 줄 메뉴.
+    Tool(crate::sidebar_menu::Item),
+    /// 기기 이름 — 기기 고르기 목록.
+    Devices,
     HiddenRooms(String),
     ShowHiddenRoom(RoomId),
     /// 기기 목록 끝 「숨긴 기기 N」 접기·펴기.
     HiddenDevices,
     ShowHiddenDevice(String),
-    Menu(String),
     /// 방 접기·펴기. 보고 있는 방인가를 함께 싣는다 — 저절로 펴진 방을 접는 것과 다른 방을 잠깐 펴는 것은 다른 기억이다.
     Room(String, bool),
     /// 그 기기의 방을 여기 방으로 연다 — 카드 머리나 칸. `focus` 는 누른 칸의 원격 id.
@@ -184,8 +162,6 @@ enum Action {
     NewRoom(String),
     /// 이 기기에 새 방 — 머리줄의 +. 기기 절과 같은 자리·같은 모양(2026-09-17 지시).
     NewLocalRoom,
-    /// 본문 보기 고르기 — 참이면 목록.
-    Body(bool),
     /// 기기 탭 — 누르면 그 기기를 펴고, 우클릭 메뉴와 pane 이동의 대상이 된다.
     Section(String),
     /// 카드 머리의 × — 그 기기의 방을 닫는다(확인은 본기기 방과 같은 모달).
@@ -243,10 +219,12 @@ fn split_decks<'a>(machine: &str, list: &[&'a state::MachinesColRow], cards: &ro
 }
 
 /// 펼친 방 카드의 본문과 숨긴 칸 꼬리 줄 높이 — 접고 펴는 높이는 `room_body` 가 이것으로 가라앉힌다.
-fn card_body(width: f32, shown: usize, tucked: usize, listed: bool, id: &RoomId, cards: &room_cards::RoomCards) -> (f32, f32) {
+fn card_body(width: f32, decks: &[Deck<'_>], tucked: usize) -> (f32, f32) {
     let metrics = crate::chrome::SidebarMetrics::new(width);
-    // 칸이 하나인 방은 방 줄이 그 칸을 다 말한다.
-    let body = if shown < 2 { 0.0 } else { cards.height(id, metrics.body_h(shown, listed), listed) };
+    let mut tops: Vec<i32> = decks.iter().filter_map(|deck| deck[0].rect).map(|r| (r[1] * 1000.0) as i32).collect();
+    tops.sort_unstable();
+    tops.dedup();
+    let body = if decks.is_empty() { 0.0 } else { metrics.body_h(decks.len(), tops.len()) };
     (body, tucked as f32 * metrics.retained_h())
 }
 
@@ -304,6 +282,8 @@ fn room_title(room: &str) -> (&str, &str) {
 /// 다른 기기 방을 펴 둘까 — 이 기기 방(`App::room_open`)과 같은 규칙이다.
 #[derive(Clone, Copy)]
 struct Folds<'a> {
+    /// 끄면 모든 방이 늘 펴져 있다(설정 「방의 칸」).
+    on: bool,
     collapsed: &'a std::collections::HashSet<String>,
     kept: &'a std::collections::BTreeSet<String>,
     viewing: Option<&'a (String, Vec<String>)>,
@@ -315,7 +295,7 @@ impl Folds<'_> {
     }
 
     fn open(&self, machine: &str, key: &str, list: &[&state::MachinesColRow]) -> bool {
-        if self.viewed(machine, list) { !self.collapsed.contains(key) } else { self.kept.contains(key) }
+        !self.on || if self.viewed(machine, list) { !self.collapsed.contains(key) } else { self.kept.contains(key) }
     }
 }
 
@@ -331,14 +311,13 @@ fn deck_person(machine: &state::MachinesColMachine, deck: &[&state::MachinesColR
         busy: deck_busy(deck),
         secs: None,
         signal: deck_signal(machine, deck, done),
-        behind: deck_behind(deck).map(|b| b.name.clone()),
+        behind: deck_behind(deck).cloned(),
     }
 }
 
 fn content_height(
     machine: &state::MachinesColMachine,
     folds: Folds<'_>,
-    listed: &RoomViews,
     width: f32,
     cards: &room_cards::RoomCards,
     glide: &crate::motion::Glide,
@@ -350,7 +329,7 @@ fn content_height(
         let id = RoomId::Remote(key.clone());
         if cards.hidden(&id) { continue; }
         let (shown, tucked) = split_decks(&machine.label, list, cards);
-        height += SIDEBAR_TAB_H + room_body(glide, cards, &key, !folds.open(&machine.label, &key, list), (shown.len(), tucked.len()), listed.listed(&key), width);
+        height += SIDEBAR_TAB_H + room_body(glide, &key, !folds.open(&machine.label, &key, list), (&shown, tucked.len()), width);
         height += SIDEBAR_TAB_GAP;
     }
     if groups.is_empty() { height = PANE_H; }
@@ -360,10 +339,8 @@ fn content_height(
 
 /// 다른 기기 방 몸통(배치도·목록과 숨긴 칸 꼬리 줄)의 지금 높이 — 접고 펴거나 칸 수가 바뀌면 새 높이로 가라앉는다.
 /// 기기 절 높이와 그리기가 같은 값을 본다. `decks` 는 (서는 칸, 숨긴 칸).
-fn room_body(glide: &crate::motion::Glide, cards: &room_cards::RoomCards, key: &str, collapsed: bool, decks: (usize, usize),
-    listed: bool, width: f32) -> f32 {
-    let id = RoomId::Remote(key.to_string());
-    let (map, tail) = card_body(width, decks.0, decks.1, listed, &id, cards);
+fn room_body(glide: &crate::motion::Glide, key: &str, collapsed: bool, decks: (&[Deck<'_>], usize), width: f32) -> f32 {
+    let (map, tail) = card_body(width, decks.0, decks.1);
     glide.scalar(&format!("nav:{key}"), if collapsed || map + tail <= 0.0 { 0.0 } else { map + tail + CARD_FOOT }).round()
 }
 
@@ -380,7 +357,7 @@ fn cell_rects(list: &[&state::MachinesColRow], ma: Rect) -> Vec<Rect> {
             Some(r) if placed => r,
             _ => [k as f32 / n, 0.0, 1.0 / n, 1.0],
         };
-        (ma.0 + x * ma.2, ma.1 + y * ma.3, (w * ma.2 - 1.0).max(2.0), (h * ma.3 - 1.0).max(2.0))
+        (ma.0 + x * ma.2, ma.1 + y * ma.3, (w * ma.2 - if x + w < 0.999 { 3.0 } else { 0.0 }).max(2.0), (h * ma.3 - if y + h < 0.999 { 3.0 } else { 0.0 }).max(2.0))
     }).collect()
 }
 
@@ -501,17 +478,6 @@ fn text(g: &mut gpu::GpuRenderer, value: &str, x: f32, y: f32, width: f32, size:
     });
 }
 
-fn status(machine: &state::MachinesColMachine) -> String {
-    if machine.online {
-        let mut line = String::from("연결됨");
-        if !machine.link.verdict.is_empty() { line.push_str(&format!(" · {}", machine.link.verdict)); }
-        if machine.outdated { line.push_str(" · 업데이트 필요"); }
-        line
-    } else {
-        crate::machinescol::offline_status(&machine.link, machine.ago_secs)
-    }
-}
-
 /// 배치도 칸 하나 — 본기기 배치도 칸(render.rs)과 **같은 문법·같은 치수**: 테두리 2px 둥근
 /// 사각, 기다림이면 칸째 숨쉬기, 얼굴·걷기, 바닥 working 바, 탭은 점 줄. 눌리는 사각은
 /// 잘린 칸이다 — 보이지 않는 부분이 눌리면 안 된다.
@@ -527,7 +493,6 @@ fn draw_cell(
     view: Rect,
     drag: Option<&str>,
     done: Option<bool>,
-    ground: [u8; 4],
 ) {
     let row = deck[0];
     let (mx, my, mw, mh) = cell;
@@ -540,35 +505,9 @@ fn draw_cell(
     g.hover_pointer |= hover && !row.closed;
     let busy = deck_busy(deck);
     let signal = deck_signal(machine, deck, done).filter(|_| !drop_here);
-    crate::render::map_cell(g, cell, if drop_here {
-        theme::accent()
-    } else if cur {
-        theme::text()
-    } else if hover {
-        theme::surface_hover()
-    } else {
-        ground
-    }, ground, cur, signal, done == Some(true));
-    let spoken = mw >= crate::room_row::CELL_WORDS_W;
-    let (fx, fy, face) = if spoken { crate::sidebar_map::layout(cell).face } else {
-        let size = crate::room_row::cell_face_size(cell);
-        (mx + (mw - size) * 0.5, my + (mh - size) * 0.5, size)
-    };
-    if spoken { crate::sidebar_map::paint_title(g, cell, &crate::sidebar_pulse::row_title(&row.title, "터미널")); }
-    let phase = crate::sprites::anim_phase_secs();
-    let who = deck.iter().find(|r| !r.name.is_empty()).map_or("", |r| r.name.as_str());
-    let posed = signal.is_some_and(|s| s.paint_pose(g, who, (fx, fy, face), done == Some(true)));
-    if !spoken { crate::room_row::cell_face(g, &deck_person(machine, deck, done), posed, machine.online, cell, ground); }
-    let walked = spoken && !posed && busy && crate::sprites::draw_student_walk(g, who, fx, fy, face, phase);
-    if spoken && !posed && !walked && !crate::sprites::draw_student_face_anim(g, who, fx, fy, face, phase) {
-        let size = face.min(16.0);
-        let icon = crate::pane_program::program_icon(row.program);
-        g.queue_icon(icon, fx + (face - size) / 2.0, fy + (face - size) / 2.0, size, theme::text_dim());
-        crate::sprites::draw_pane_number(g, &row.remote_id, fx + (face - size) / 2.0, fy + (face - size) / 2.0, size);
-    }
-    if let Some(mark) = crate::sidebar_map::Mark::of(signal, busy, false, None, deck_behind(deck), machine.online && !who.is_empty()).filter(|_| spoken) {
-        mark.paint(g, cell);
-    }
+    let person = crate::room_row::Person { signal, ..deck_person(machine, deck, done) };
+    let mark = crate::sidebar_map::Mark::of(signal, busy, false, None, deck_behind(deck), machine.online && !person.who.is_empty());
+    crate::room_row::cell(g, cell, &person, mark.as_ref(), crate::room_row::Seat { cur, hover, drop: drop_here });
     // 탭은 바닥의 점 줄 — 첫 점(바깥 자리)이 넓고, 나머지는 흐리게. 본기기와 같은 그림.
     if deck.len() > 1 && mw > 16.0 && mh > 16.0 {
         let (dot, gap) = (2.5, 1.5);
@@ -716,8 +655,7 @@ fn draw_tucked_row(
 /// 방 카드 우클릭 메뉴 — 본기기 방 메뉴와 같은 골격·치수·자리 규칙(사이드바 안에 가둔다).
 /// 렌더가 칼럼의 맨 끝에 부른다 — 카드 위에 떠야 한다.
 /// 방·칸 메뉴의 항목. 그리는 메뉴와 맥 NSMenu 가 같이 쓴다.
-fn room_menu_items<'a>(nav: &NavigationState, menu: &RoomMenu, pulse_label: &'a str) -> Vec<(RoomMenuAction, &'a str)> {
-    let listed = nav.list_rooms.listed(&menu.key);
+fn room_menu_items(nav: &NavigationState, menu: &RoomMenu) -> Vec<(RoomMenuAction, &'static str)> {
     // 칸에서 열었으면 칸 메뉴 — 본기기 pane 메뉴와 같은 자리에 같은 골격으로 뜬다.
     let hidden = menu.cell.as_deref().is_some_and(|key| nav.room_cards.cell_hidden(key));
     if hidden {
@@ -729,22 +667,19 @@ fn room_menu_items<'a>(nav: &NavigationState, menu: &RoomMenu, pulse_label: &'a 
         vec![(RoomMenuAction::ClosePane, "칸 닫기"), (RoomMenuAction::HidePane, "칸 숨기기")]
     } else {
         vec![
-            if listed { (RoomMenuAction::MapBody, "배치도로 보기") } else { (RoomMenuAction::ListBody, "목록으로 보기") },
             (RoomMenuAction::Rename, "이름 바꾸기"),
-            (RoomMenuAction::ResetSize, "미니맵 크기 초기화"),
             (RoomMenuAction::Hide, "방 숨기기"),
             (RoomMenuAction::Close, "방 닫기"),
-            (RoomMenuAction::TogglePulse, pulse_label),
         ]
     }
 }
 
 /// `strip` 은 사이드바의 `(왼쪽 끝, 폭)`.
-pub(crate) fn draw_menu(g: &mut gpu::GpuRenderer, info: &mut state::InfoState, cursor: (f32, f32), (left, width): (f32, f32), bottom: f32, pulse_label: &str) {
+pub(crate) fn draw_menu(g: &mut gpu::GpuRenderer, info: &mut state::InfoState, cursor: (f32, f32), (left, width): (f32, f32), bottom: f32) {
     let nav = &mut info.navigation;
     nav.room_menu_rects.clear();
     let Some(menu) = nav.room_menu.as_ref() else { return };
-    let items = room_menu_items(nav, menu, pulse_label);
+    let items = room_menu_items(nav, menu);
     const MIH: f32 = 28.0;
     let widest = items.iter().map(|(_, l)| g.measure_chrome_text(l, 13.0, false)).fold(0.0f32, f32::max);
     let mw = (widest + 32.0).min((width - 8.0).max(80.0));
@@ -767,7 +702,6 @@ pub(crate) fn draw_menu(g: &mut gpu::GpuRenderer, info: &mut state::InfoState, c
 struct RowsCtx<'a> {
     numbers: &'a [(String, Option<u64>, String, usize)],
     folds: Folds<'a>,
-    listed: &'a RoomViews,
     /// 지금 끌고 있는 칸의 원격 pane id.
     drag: Option<&'a str>,
     viewing_cur: Option<&'a str>,
@@ -811,22 +745,19 @@ fn draw_rows(
         y += PANE_H;
     }
     let active_room = groups.iter().position(|(_, list)| ctx.folds.viewed(&machine.label, list));
-    let tint = crate::render::pane_identity::device_shade(theme::surface(), &machine.label);
     for (index, (room, list)) in groups.iter().enumerate() {
         let key = room_key(&machine.label, list[0].window, room);
         let collapsed = !ctx.folds.open(&machine.label, &key, list);
-        let listed = ctx.listed.listed(&key);
         let (stacks, tucked) = split_decks(&machine.label, list, cards);
-        let id = RoomId::Remote(key.clone());
-        let body_h = room_body(ctx.glide, cards, &key, collapsed, (stacks.len(), tucked.len()), listed, width);
-        let (map_h, tail_h) = card_body(width, stacks.len(), tucked.len(), listed, &id, cards);
+        let body_h = room_body(ctx.glide, &key, collapsed, (&stacks, tucked.len()), width);
+        let (map_h, tail_h) = card_body(width, &stacks, tucked.len());
         let h = SIDEBAR_TAB_H + body_h;
         let head = (tab_x, y, tab_w, SIDEBAR_TAB_H);
         let active = active_room == Some(index);
         if let Some(head_visible) = clipped(head, view) {
             let hover = hit(cursor, head_visible);
             g.hover_pointer |= hover;
-            let (name, folder) = room_title(room);
+            let (name, _) = room_title(room);
             let people: Vec<_> = stacks.iter().map(|deck| {
                 let done = machine.online.then(|| deck_done(ctx.done, &machine.label, deck)).flatten();
                 deck_person(machine, deck, done)
@@ -838,20 +769,20 @@ fn draw_rows(
                     _ => false,
                 }
             }).map(|(_, _, _, n)| *n);
-            let foldable = map_h + tail_h > 0.0;
+            let foldable = ctx.folds.on && map_h + tail_h > 0.0;
             crate::room_row::paint(g, (tab_x, y, tab_w, h),
-                &crate::room_row::Row { name, place: crate::session::room_place(name, folder), people: &people, number },
+                &crate::room_row::Row { name, people: &people, number },
                 &crate::room_row::Look {
-                    active, hover, open: !collapsed, foldable, closable: true, tint, cursor,
+                    active, hover, open: !collapsed, folds: foldable, closable: true, cursor,
                     rename: ctx.rename.filter(|(k, _)| *k == key).map(|(_, field)| field), clip: view,
                 });
             // 접기와 닫기가 앞이어야 한다 — 맞춤은 앞선 것이 이긴다. 머리 나머지는 그 방으로 간다.
-            let at = crate::room_row::head((tab_x, y, tab_w, h));
+            let at = crate::room_row::head((tab_x, y, tab_w, h), foldable);
             if let Some(c) = at.close.filter(|_| hover).and_then(|close| clipped(close, view)) {
                 g.icon_tip(c, crate::icon_tooltip::Tip::name("방 닫기"));
                 hits.push((Action::CloseRoom { label: machine.label.clone(), window: list[0].window, room: room.clone() }, c));
             }
-            if let Some(b) = clipped(at.fold, view).filter(|_| foldable && (hover || at.two_lines)) {
+            if let Some(b) = at.fold.and_then(|fold| clipped(fold, view)) {
                 g.icon_tip(b, crate::icon_tooltip::Tip::name(if collapsed { "방 펼치기" } else { "방 접기" }));
                 hits.push((Action::Room(key.clone(), active), b));
             }
@@ -868,29 +799,8 @@ fn draw_rows(
             // 접는 중인 몸통은 그림만 남고 누를 수 없다.
             let mut gone = Vec::new();
             let hits: &mut Vec<(Action, Rect)> = if collapsed { &mut gone } else { hits };
-            // 줄은 바탕을 따로 깐다 — 고른 방의 색 위에서도 글자색이 그대로 읽힌다.
-            let plate = if listed && map_h > 0.0 { Some(0.0) } else { (tail_h > 0.0).then_some(map_h) };
-            if let Some(top) = plate {
-                g.round_rect_fill(tab_x + 6.0, y + SIDEBAR_TAB_H + top, tab_w - 12.0, map_h + tail_h - top, 9.0, crate::room_row::well(active));
-            }
-            if listed && map_h > 0.0 {
-                // 목록 보기 — 배치도 자리에 학생 줄(본기기 목록 줄과 같은 기하·같은 순서).
-                let mut rows: Vec<(crate::sidebar_pulse::RowStudent, &Vec<&state::MachinesColRow>)> =
-                    stacks.iter().map(|deck| (remote_student(machine, deck, ctx.done), deck)).collect();
-                rows.sort_by_key(|(student, _)| student.turn);
-                let row_h = crate::chrome::SidebarMetrics::new(width).row_h();
-                for (k, (student, deck)) in rows.iter().enumerate() {
-                    let key = format!("nrow:{}:{}", machine.label, deck[0].remote_id);
-                    let at = ctx.glide.scalar(&key, crate::sidebar_pulse::LIST_TOP_GAP + k as f32 * row_h);
-                    let row = (tab_x + 8.0, y + SIDEBAR_TAB_H + at, tab_w - 16.0, row_h);
-                    let cur = active && ctx.viewing_cur.is_some_and(|c| deck.iter().any(|r| r.remote_id == c));
-                    let done = machine.online.then(|| deck_done(ctx.done, &machine.label, deck)).flatten();
-                    let mark = g.chrome_mark();
-                    draw_list_row(g, hits, machine, room, deck, student, cur, row, cursor, card, done, None);
-                    g.fade_since(mark, ctx.glide.appear(&key));
-                }
-            } else if map_h > 0.0 {
-                let ma = (tab_x + 10.0, y + SIDEBAR_TAB_H, tab_w - 20.0, map_h - 2.0);
+            if map_h > 0.0 {
+                let ma = (tab_x, y + SIDEBAR_TAB_H, tab_w, map_h);
                 let heads: Vec<&state::MachinesColRow> = stacks.iter().map(|d| d[0]).collect();
                 for (deck, cell) in stacks.iter().zip(cell_rects(&heads, ma)) {
                     // 칸은 배치도 안 자리를 기억한다 — 원본에서 나누고 닫으면 남은 칸이 새 몫으로 늘고 준다.
@@ -900,7 +810,7 @@ fn draw_rows(
                     let cur = active && ctx.viewing_cur.is_some_and(|c| deck.iter().any(|r| r.remote_id == c));
                     let done = machine.online.then(|| deck_done(ctx.done, &machine.label, deck)).flatten();
                     let mark = g.chrome_mark();
-                    draw_cell(g, hits, machine, room, deck, cur, cell, cursor, card, ctx.drag, done, crate::room_row::well(active));
+                    draw_cell(g, hits, machine, room, deck, cur, cell, cursor, card, ctx.drag, done);
                     g.fade_since(mark, ctx.glide.appear(&key));
                 }
             }
@@ -919,9 +829,6 @@ fn draw_rows(
             g.fade_since(body_mark, crate::motion::smooth(open));
             g.pop_clip();
         }
-        if !collapsed && !listed && map_h > 0.0 {
-            cards.push_grip(id, (tab_x, y, tab_w, SIDEBAR_TAB_H + (body_h - tail_h).max(0.0)), map_h, view);
-        }
         y += h + SIDEBAR_TAB_GAP;
     }
     y += room_cards::draw_hidden(g, hits, cards, &machine.label, &hidden, cursor, width, y, view);
@@ -934,23 +841,7 @@ fn draw_rows(
     g.pop_clip();
 }
 
-/// 이름 줄 오른쪽 끝에서 왼쪽으로 쌓이는 단추 하나.
-#[allow(clippy::too_many_arguments)]
-fn bar_button(g: &mut gpu::GpuRenderer, hits: &mut Vec<(Action, Rect)>, right: &mut f32, top: f32,
-    icon: &str, tip: Tip, action: Action, cursor: (f32, f32), viewport: Rect) {
-    *right -= 24.0;
-    let r = (*right, top + 5.0, 24.0, 24.0);
-    let Some(seen) = clipped(r, viewport) else { return };
-    if hit(cursor, seen) {
-        g.round_rect_fill(r.0, r.1, r.2, r.3, 6.0, theme::surface_hover());
-        g.hover_pointer = true;
-    }
-    g.queue_icon(icon, r.0 + 5.0, r.1 + 5.0, 14.0, theme::text_dim());
-    g.icon_tip(seen, tip);
-    hits.push((action, seen));
-}
-
-pub(crate) fn draw(g: &mut gpu::GpuRenderer, info: &mut state::InfoState, cursor: (f32, f32), width: f32, viewport: Rect, new_room_key: bool) {
+pub(crate) fn draw(g: &mut gpu::GpuRenderer, info: &mut state::InfoState, cursor: (f32, f32), width: f32, viewport: Rect, new_room_key: bool, look: &crate::pane_options::PaneOptions) {
     let nav = &mut info.navigation;
     nav.hits.clear();
     nav.device_views.clear();
@@ -959,59 +850,35 @@ pub(crate) fn draw(g: &mut gpu::GpuRenderer, info: &mut state::InfoState, cursor
     nav.home = None;
     if width <= 0.0 { return; }
     let left = viewport.0;
-    devices::draw_tabs(g, info, cursor, left, viewport.1, width);
-    let nav = &mut info.navigation;
-    let shown = devices::shown_device(nav, &info.machines_col.machines).to_string();
+    let bar = viewport.1 - devices::BAR_H;
+    let count = devices::tab_keys(&info.navigation, &info.machines_col.machines).len();
+    let row = look.device_row || info.navigation.row_open;
+    if row { devices::draw_tabs(g, info, cursor, (left, bar - devices::tabs_height(count, width), width), devices::tabs_named(width)); }
+    // 기기 줄이 없을 때 칸을 끌면 이름 줄이 놓을 기기들로 바뀐다 — 줄을 새로 끼우면 끄는 동안 목록이 손 밑에서 밀린다.
+    if !row && count > 1 && info.navigation.tools.carrying {
+        devices::draw_tabs(g, info, cursor, (left, bar - 1.0, width), false);
+    } else {
+        let end = devices::draw_tools(g, info, look.sidebar_menu, (left, bar, width), new_room_key, cursor);
+        devices::draw_name(g, info, (left + 9.0, bar, (end - left - 9.0).max(0.0), devices::BAR_H), look.device_row, cursor);
+    }
+    let shown = devices::shown_device(&info.navigation, &info.machines_col.machines).to_string();
     let machine = info.machines_col.machines.iter().find(|m| m.label == shown);
-    let tabbed = !nav.device_tabs.is_empty();
+    let nav = &mut info.navigation;
+    // 활동 보기가 켜져 있으면 방 자리는 그 목록이 쓴다.
+    if nav.tools.open.contains(&crate::sidebar_menu::Item::Activity) { return; }
     g.push_clip(viewport.0, viewport.1, viewport.2, viewport.3);
     let top = viewport.1 - nav.scroll;
-    let bar = (left + 8.0, top, width - 16.0, devices::BAR_H);
-    let mut right = left + width - 10.0;
-    let narrow = !devices::tabs_named(width);
-    // 고른 기기에 만드는 것이라 그 이름 줄 끝에 선다. 끊긴 기기에는 만들 수 없다.
-    if machine.is_none_or(|m| m.online) {
-        let action = machine.map_or(Action::NewLocalRoom, |m| Action::NewRoom(m.label.clone()));
-        let tip = Tip::name("새 방").with_shortcut((new_room_key && machine.is_none()).then_some(crate::shortcuts::Shortcut::NewRoom));
-        devices::draw_new_room(g, nav, &mut right, top, tip, action, cursor, viewport);
-        right -= 6.0;
-    }
-    if nav.switch_hidden { nav.switch = [None; 2]; } else {
-        devices::draw_switch(g, nav, &mut right, top, narrow, cursor, viewport);
-        right -= 4.0;
-    }
-    if let Some(m) = machine {
-        bar_button(g, &mut nav.hits, &mut right, top, "ellipsis-horizontal", Tip::name("기기 메뉴"), Action::Menu(m.label.clone()), cursor, viewport);
-    }
-    let mut x = bar.0 + 6.0;
-    if let Some(m) = machine {
-        round_rect(g, x, top + 14.0, 6.0, 6.0, 3.0, crate::machinescol::presence_color(m.online, &m.link));
-        x += 12.0;
-    }
-    let name = crate::screenread::clip_px(g, &devices::shown_name(&shown), 13.5, true, (right - x - 4.0).max(0.0));
-    g.draw_text(x, top + 11.5, &name, gpu::DrawOpts { font_size: 13.5, color: theme::text(), bold: true, italic: false });
-    let after = x + g.measure_chrome_text(&name, 13.5, true) + 8.0;
-    // 이름 뒤 남는 자리에는 닿는 길과 상태를 적는다. 그냥 붙어 있는 것은 점이 말하므로 적지 않는다.
-    let note = crate::drag_transfer::arriving(&shown).map(|stage| (stage, theme::accent()))
-        .or_else(|| machine.map(|m| (status(m), theme::text_dim())).filter(|(line, _)| line != "연결됨"));
-    if let Some((line, color)) = note.filter(|_| right - after > 34.0) {
-        text(g, &line, after, top + 14.0, right - after - 4.0, 10.5, color, false);
-    }
-    let said = clipped((bar.0, bar.1, (right - bar.0).max(0.0), bar.3), viewport);
-    if let (Some(m), Some(r)) = (machine, said) { nav.heads.push((m.label.clone(), r)); }
-    if !tabbed { nav.home = said; }
 
     let kept = nav.room_cards.open_remote();
-    let NavigationState { collapsed_rooms, hits, viewing, viewing_cur, list_rooms, rename, cell_drag,
+    let NavigationState { collapsed_rooms, hits, viewing, viewing_cur, rename, cell_drag,
         local_content_h, room_numbers, device_views, web_open, room_cards,
         glide, hidden_devices, hidden_devices_open, .. } = nav;
-    let y = top + devices::BAR_H;
-    let folds = Folds { collapsed: collapsed_rooms, kept: &kept, viewing: viewing.as_ref() };
+    let y = top;
+    let folds = Folds { on: look.rooms_fold, collapsed: collapsed_rooms, kept: &kept, viewing: viewing.as_ref() };
     let end = if let Some(machine) = machine {
         let ctx = RowsCtx {
             numbers: room_numbers,
             folds,
-            listed: list_rooms,
             drag: cell_drag.as_ref().filter(|d| d.active).map(|d| d.pane.as_str()),
             viewing_cur: viewing_cur.as_deref(),
             rename: rename.as_ref(),
@@ -1019,7 +886,7 @@ pub(crate) fn draw(g: &mut gpu::GpuRenderer, info: &mut state::InfoState, cursor
             done: &info.machines_col.done_marks,
             glide,
         };
-        let h = content_height(machine, folds, list_rooms, width, room_cards, glide)
+        let h = content_height(machine, folds, width, room_cards, glide)
             + web_block_h(&machine.web_shells, web_open.contains(&machine.label), width);
         if let Some(visible) = clipped((viewport.0, y, viewport.2, h), viewport) {
             device_views.push((machine.label.clone(), visible));
@@ -1034,11 +901,6 @@ pub(crate) fn draw(g: &mut gpu::GpuRenderer, info: &mut state::InfoState, cursor
     };
     hidden_devices::draw(g, hits, *hidden_devices_open, hidden_devices, &info.machines_col.machines, cursor, width, end, viewport);
     g.pop_clip();
-}
-
-/// 방 카드 높이 손잡이 — 카드의 일부라 층을 열지 않는다. 끌기 층에 두면 그 위로 연 메뉴를 가로질렀다(2026-12-16).
-pub(crate) fn draw_room_grips(g: &mut gpu::GpuRenderer, info: &state::InfoState, cursor: (f32, f32)) {
-    room_cards::draw_grips(g, info, cursor);
 }
 
 pub(crate) fn draw_device_drag(g: &mut gpu::GpuRenderer, info: &state::InfoState, cursor: (f32, f32)) {
@@ -1110,8 +972,8 @@ impl App {
             1 => {
                 self.open_sidebar_device("맥북");
                 self.render_frame();
-                let menu = self.info.navigation.hits.iter().find_map(|(a, r)| matches!(a, Action::Menu(_)).then_some(*r));
-                if let Some(r) = menu { click(self, r); }
+                let menu = self.info.navigation.hits.iter().find_map(|(a, r)| matches!(a, Action::Devices).then_some(*r));
+                if let Some(r) = menu { self.sidebar_navigation_right_click((r.0 + r.2 / 2.0, r.1 + r.3 / 2.0)); }
                 report = format!("machine_menu={}", self.info.machine_menu.is_some());
             }
             2 => {
@@ -1171,11 +1033,9 @@ impl App {
                 report = format!("room_menu={}", self.info.navigation.room_menu.is_some());
             }
             13 => {
-                // 첫 항목(목록으로 보기) — 본문이 학생 줄로 바뀌고 메뉴는 닫힌다.
-                let item = self.info.navigation.room_menu_rects.first().map(|(_, r)| *r);
-                if let Some(r) = item { self.sidebar_navigation_menu_click((r.0 + r.2 / 2.0, r.1 + r.3 / 2.0)); }
-                let nav = &self.info.navigation;
-                report = format!("listed={} menu_closed={}", nav.list_rooms.chosen.values().any(|v| *v), nav.room_menu.is_none());
+                // 메뉴 밖을 누르면 아무 일 없이 닫힌다.
+                self.sidebar_navigation_menu_click((-10.0, -10.0));
+                report = format!("menu_closed={}", self.info.navigation.room_menu.is_none());
             }
             14 => {
                 // 다시 우클릭 — 항목 사각은 다음 프레임의 그리기가 채우므로 누르기는 다음 단계.
@@ -1338,18 +1198,15 @@ impl App {
     fn sidebar_action(&mut self, action: Action) {
         let cursor = self.cursor_px;
         match action {
-            Action::Body(list) => self.set_sidebar_body(list),
             Action::HiddenRooms(label) => self.toggle_hidden_sidebar_rooms(label),
             Action::ShowHiddenRoom(room) => self.show_sidebar_room(room),
             Action::HiddenDevices => self.toggle_hidden_sidebar_devices(),
             Action::ShowHiddenDevice(label) => self.show_sidebar_device(&label),
-            Action::Menu(label) => {
-                self.info.machine_menu = Some((cursor.0, cursor.1, label));
-                self.info.machines_col.last_refresh = None;
-            }
+            Action::Tool(item) => self.run_sidebar_tool(item),
+            Action::Devices if cfg!(target_os = "macos") => self.info.navigation.device_list = Some(cursor),
+            Action::Devices => { let nav = &mut self.info.navigation; nav.row_open = !nav.row_open; nav.device_reveal = true; }
             Action::Section(label) => {
                 self.close_freeze.thaw();
-                self.info.navigation.room_cards.cancel_resize();
                 self.info.navigation.cell_drag = None;
                 self.info.navigation.device_drag = Some(devices::DeviceDrag::new(label, cursor));
             }
@@ -1540,7 +1397,8 @@ impl App {
             other => other,
         };
         let label = match action {
-            Some(Action::Menu(label) | Action::Section(label) | Action::NewRoom(label)) => Some(label),
+            Some(Action::Section(label) | Action::NewRoom(label)) => Some(label),
+            Some(Action::Devices) => Some(devices::shown_device(&self.info.navigation, &self.info.machines_col.machines).to_string()),
             _ => None,
         };
         let Some(label) = label else { return false; };
@@ -1569,9 +1427,9 @@ mod tests {
     use super::*;
 
     /// 접은 방 말고는 다 펴 둔 높이.
-    fn content_height(machine: &state::MachinesColMachine, collapsed: &std::collections::HashSet<String>, listed: &RoomViews, width: f32) -> f32 {
+    fn content_height(machine: &state::MachinesColMachine, collapsed: &std::collections::HashSet<String>, width: f32) -> f32 {
         let peeked = rooms(machine).iter().map(|(room, list)| room_key(&machine.label, list[0].window, room)).filter(|key| !collapsed.contains(key)).collect();
-        super::content_height(machine, Folds { collapsed, kept: &peeked, viewing: None }, listed, width,
+        super::content_height(machine, Folds { on: true, collapsed, kept: &peeked, viewing: None }, width,
             &room_cards::RoomCards::default(), &crate::motion::Glide::default())
     }
 
@@ -1582,12 +1440,14 @@ mod tests {
         let key = |i: usize| room_key(&m.label, groups[i].1[0].window, &groups[i].0);
         let (none, nothing) = (Default::default(), Default::default());
         let viewing = ("test".to_string(), vec![groups[0].1[0].remote_id.clone()]);
-        let folds = Folds { collapsed: &none, kept: &nothing, viewing: Some(&viewing) };
+        let folds = Folds { on: true, collapsed: &none, kept: &nothing, viewing: Some(&viewing) };
         assert!(folds.open("test", &key(0), &groups[0].1) && !folds.open("test", &key(1), &groups[1].1));
         assert!(!folds.open("other", &key(0), &groups[0].1), "같은 칸 번호라도 다른 기기의 방은 아니다");
         let (by_hand, peeked) = ([key(0)].into(), [key(1)].into());
-        let folds = Folds { collapsed: &by_hand, kept: &peeked, viewing: Some(&viewing) };
+        let folds = Folds { on: true, collapsed: &by_hand, kept: &peeked, viewing: Some(&viewing) };
         assert!(!folds.open("test", &key(0), &groups[0].1) && folds.open("test", &key(1), &groups[1].1), "손으로 접고 편 것이 먼저다");
+        let folds = Folds { on: false, ..folds };
+        assert!(folds.open("test", &key(0), &groups[0].1), "모두 펼치기에서는 손으로 접었던 방도 펴져 있다");
     }
 
     #[test]
@@ -1652,16 +1512,16 @@ mod tests {
     fn device_circles_keep_one_size_and_slide_when_they_overflow() {
         let keys = |n: usize| (0..n).map(|i| i.to_string()).collect::<Vec<_>>();
         assert_eq!(devices::tabs_height(1, 280.0), 0.0);
-        assert!(devices::tab_rects(&keys(1), 0.0, 0.0, 280.0, 0.0).is_empty());
-        let size = |n: usize, width: f32| { let r = devices::tab_rects(&keys(n), 0.0, 10.0, width, 0.0)[0].1; (r.2, r.3) };
+        assert!(devices::tab_rects(&keys(1), (0.0, 0.0), true, 0.0).is_empty());
+        let size = |n: usize, width: f32| { let r = devices::tab_rects(&keys(n), (0.0, 10.0), devices::tabs_named(width), 0.0)[0].1; (r.2, r.3) };
         for width in [124.0, 240.0, 520.0] {
             assert_eq!(size(2, width), size(12, width), "대수가 늘어도 크기와 줄 높이가 같다");
             assert_eq!(devices::tabs_height(2, width), devices::tabs_height(12, width));
         }
-        assert_eq!(devices::tabs_overflow(4, 240.0), 0.0);
-        let over = devices::tabs_overflow(9, 240.0);
+        assert_eq!(devices::tabs_overflow(4, 240.0, true), 0.0);
+        let over = devices::tabs_overflow(9, 240.0, true);
         assert!(over > 0.0);
-        let last = devices::tab_rects(&keys(9), 0.0, 10.0, 240.0, over).pop().unwrap().1;
+        let last = devices::tab_rects(&keys(9), (0.0, 10.0), true, over).pop().unwrap().1;
         assert!((last.0 + last.2 - (240.0 - 8.0)).abs() < 0.01, "끝까지 밀면 마지막 기기가 다 보인다");
     }
 
@@ -1712,35 +1572,11 @@ mod tests {
     }
 
     #[test]
-    fn remote_scroll_height_uses_the_current_sidebar_width() {
+    fn remote_rooms_are_as_tall_at_any_sidebar_width() {
         let m = machine();
-        let listed = RoomViews { default_list: true, ..Default::default() };
-        let n: usize = rooms(&m).iter().map(|(_, rows)| decks(rows).len()).filter(|n| *n > 1).sum();
-        let compact = content_height(&m, &Default::default(), &listed, 140.0);
-        let wide = content_height(&m, &Default::default(), &listed, 520.0);
-        assert_eq!(wide - compact, n as f32 * (56.0 - 28.0));
+        assert_eq!(content_height(&m, &Default::default(), 180.0), content_height(&m, &Default::default(), 300.0));
         let collapsed = rooms(&m).iter().map(|(room, rows)| room_key(&m.label, rows[0].window, room)).collect();
-        assert_eq!(content_height(&m, &collapsed, &listed, 140.0), content_height(&m, &collapsed, &listed, 520.0));
-    }
-
-    #[test]
-    fn list_body_is_a_row_per_deck_like_the_local_card() {
-        let m = machine();
-        let (room, list) = rooms(&m).into_iter().next().unwrap();
-        let key = room_key(&m.label, list[0].window, &room);
-        let listed: RoomViews = [key.clone()].into_iter().collect();
-        let map = content_height(&m, &Default::default(), &Default::default(), SIDEBAR_W);
-        let as_list = content_height(&m, &Default::default(), &listed, SIDEBAR_W);
-        let n = decks(&list).len();
-        assert_eq!(as_list - map, crate::chrome::SidebarMetrics::new(SIDEBAR_W).body_h(n, true) - crate::chrome::SidebarMetrics::new(SIDEBAR_W).body_h(n, false));
-        assert_eq!(crate::chrome::SidebarMetrics::new(SIDEBAR_W).body_h(n, true), n as f32 * crate::sidebar_pulse::LIST_ROW_H + crate::sidebar_pulse::LIST_TOP_GAP);
-        let every_key: RoomViews = rooms(&m).iter().map(|(room, list)| room_key(&m.label, list[0].window, room)).collect();
-        let everywhere = RoomViews { default_list: true, ..Default::default() };
-        assert_eq!(content_height(&m, &Default::default(), &everywhere, SIDEBAR_W), content_height(&m, &Default::default(), &every_key, SIDEBAR_W),
-            "전체 기본이 목록이면 고른 적 없는 방도 목록");
-        let mut one_map = RoomViews { default_list: true, ..Default::default() };
-        one_map.chosen.insert(key.clone(), false);
-        assert!(content_height(&m, &Default::default(), &one_map, SIDEBAR_W) < content_height(&m, &Default::default(), &everywhere, SIDEBAR_W), "방마다 고른 배치도가 전체 기본을 이긴다");
+        assert_eq!(content_height(&m, &collapsed, 140.0), content_height(&m, &collapsed, 520.0));
     }
 
     #[test]
@@ -1755,9 +1591,9 @@ mod tests {
     fn remote_room_collapse_changes_scroll_height_without_losing_other_rooms() {
         let m = machine();
         let mut collapsed = std::collections::HashSet::new();
-        let full = content_height(&m, &collapsed, &Default::default(), SIDEBAR_W);
+        let full = content_height(&m, &collapsed, SIDEBAR_W);
         collapsed.insert(room_key("test", None, "A"));
-        assert_eq!(full - content_height(&m, &collapsed, &Default::default(), SIDEBAR_W), crate::chrome::SidebarMetrics::new(SIDEBAR_W).body_h(3, false) + CARD_FOOT);
+        assert_eq!(full - content_height(&m, &collapsed, SIDEBAR_W), crate::chrome::SidebarMetrics::new(SIDEBAR_W).body_h(3, 1) + CARD_FOOT);
         assert_eq!(rows(&m).len(), 4);
         assert_eq!(rooms(&m).iter().map(|(r, l)| (r.as_str(), l.len())).collect::<Vec<_>>(), [("A", 3), ("B", 1)]);
     }
@@ -1776,9 +1612,10 @@ mod tests {
         assert_eq!(stacks.len(), 2);
         assert_eq!(stacks[0].iter().map(|r| r.remote_id.as_str()).collect::<Vec<_>>(), ["%8"]);
         assert_eq!(stacks[1].iter().map(|r| r.remote_id.as_str()).collect::<Vec<_>>(), ["%12", "%2"]);
-        assert_eq!(content_height(&m, &Default::default(), &Default::default(), SIDEBAR_W),
-            2.0 * (SIDEBAR_TAB_H + SIDEBAR_TAB_GAP) + crate::chrome::SidebarMetrics::new(SIDEBAR_W).body_h(2, false) + CARD_FOOT + PANE_H + 8.0,
-            "칸이 하나인 방은 방 줄만 선다");
+        assert_eq!(content_height(&m, &Default::default(), SIDEBAR_W),
+            2.0 * (SIDEBAR_TAB_H + SIDEBAR_TAB_GAP + CARD_FOOT) + crate::chrome::SidebarMetrics::new(SIDEBAR_W).body_h(2, 1)
+                + crate::chrome::SidebarMetrics::new(SIDEBAR_W).body_h(1, 1) + PANE_H + 8.0,
+            "칸이 하나인 방도 그 칸을 보인다");
     }
 
     #[test]
@@ -1789,15 +1626,15 @@ mod tests {
         let even = cell_rects(&list, ma);
         assert_eq!(even.len(), 3);
         assert!((even[1].0 - (10.0 + 100.0 / 3.0)).abs() < 0.01);
-        assert!((even[2].3 - 49.0).abs() < 0.01);
+        assert!((even[2].3 - 50.0).abs() < 0.01);
         let mut placed: Vec<state::MachinesColRow> = list.iter().map(|r| (*r).clone()).collect();
         placed[0].rect = Some([0.0, 0.0, 0.5, 1.0]);
         placed[1].rect = Some([0.5, 0.0, 0.5, 0.5]);
         placed[2].rect = Some([0.5, 0.5, 0.5, 0.5]);
         let refs: Vec<&state::MachinesColRow> = placed.iter().collect();
         let cells = cell_rects(&refs, ma);
-        assert_eq!(cells[0], (10.0, 20.0, 49.0, 49.0));
-        assert_eq!(cells[2], (60.0, 45.0, 49.0, 24.0));
+        assert_eq!(cells[0], (10.0, 20.0, 47.0, 50.0));
+        assert_eq!(cells[2], (60.0, 45.0, 50.0, 25.0));
     }
 
     #[test]
@@ -1844,11 +1681,8 @@ mod tests {
         assert_ne!(key, room_key(&m.label, None, "window:8"));
         assert_ne!(room_key("test", None, "same"), room_key("other", None, "same"));
         let collapsed = [key.clone()].into_iter().collect();
-        let full = content_height(&m, &Default::default(), &Default::default(), SIDEBAR_W);
-        assert_eq!(full - content_height(&m, &collapsed, &Default::default(), SIDEBAR_W), crate::chrome::SidebarMetrics::new(SIDEBAR_W).body_h(2, false) + CARD_FOOT);
-        let listed = [key].into_iter().collect();
-        assert_eq!(content_height(&m, &Default::default(), &listed, SIDEBAR_W) - full,
-            crate::chrome::SidebarMetrics::new(SIDEBAR_W).body_h(2, true) - crate::chrome::SidebarMetrics::new(SIDEBAR_W).body_h(2, false));
+        let full = content_height(&m, &Default::default(), SIDEBAR_W);
+        assert_eq!(full - content_height(&m, &collapsed, SIDEBAR_W), crate::chrome::SidebarMetrics::new(SIDEBAR_W).body_h(2, 1) + CARD_FOOT);
     }
 
     #[test]
@@ -1895,9 +1729,8 @@ impl App {
     pub(crate) fn promote_room_menu(&mut self) {
         let Some(menu) = self.info.navigation.room_menu.take() else { return };
         self.info.navigation.room_menu_rects.clear();
-        let pulse_label = crate::sidebar_pulse::menu_label(self.pulse.hidden);
         let mut native = crate::macos_ui::menus::NativeMenu::new();
-        for (action, label) in room_menu_items(&self.info.navigation, &menu, pulse_label) {
+        for (action, label) in room_menu_items(&self.info.navigation, &menu) {
             let menu = menu.clone();
             native.item(crate::macos_ui::menu::Item::new("", label), move |app, _| app.run_room_menu_action(menu, Some(action)));
         }
@@ -1907,8 +1740,6 @@ impl App {
     fn run_room_menu_action(&mut self, menu: RoomMenu, action: Option<RoomMenuAction>) {
         self.chrome_dirty = true;
         match action {
-            Some(RoomMenuAction::ListBody) => { self.info.navigation.list_rooms.chosen.insert(menu.key, true); }
-            Some(RoomMenuAction::MapBody) => { self.info.navigation.list_rooms.chosen.insert(menu.key, false); }
             Some(RoomMenuAction::Rename) => match menu.window {
                 Some(window) => {
                     let name = room_title(&menu.room).0.to_string();
@@ -1918,7 +1749,6 @@ impl App {
             },
             Some(RoomMenuAction::Close) => self.confirm_or_close_remote_room(&menu.label, menu.window, &menu.room),
             Some(RoomMenuAction::Hide) => self.hide_sidebar_room(RoomId::Remote(menu.key)),
-            Some(RoomMenuAction::ResetSize) => self.reset_sidebar_room_height(RoomId::Remote(menu.key)),
             Some(RoomMenuAction::ClosePane) => {
                 if let Some(pane) = menu.pane { self.confirm_or_close_remote_cell(&menu.label, &pane); }
             }
@@ -1934,7 +1764,6 @@ impl App {
             Some(RoomMenuAction::NewTab) => {
                 if let Some(pane) = menu.pane { self.spawn_beside_remote_cell(&menu.label, &pane, true); }
             }
-            Some(RoomMenuAction::TogglePulse) => self.toggle_sidebar_pulse(),
             None => {}
         }
     }
@@ -2030,7 +1859,7 @@ impl App {
     pub(crate) fn navigation_machine_at(&self, cursor: (f32, f32)) -> Option<String> {
         let nav = &self.info.navigation;
         let by_hit = nav.hits.iter().find(|(_, r)| hit(cursor, *r)).and_then(|(a, _)| match a {
-            Action::Open { label, .. } | Action::Menu(label) | Action::Section(label)
+            Action::Open { label, .. } | Action::Section(label)
             | Action::NewRoom(label) | Action::CloseRoom { label, .. } => Some(label.clone()),
             _ => None,
         });

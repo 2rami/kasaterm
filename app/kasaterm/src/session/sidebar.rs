@@ -16,18 +16,6 @@ pub(crate) struct CardMetrics {
     pub(crate) moving: bool,
 }
 
-/// 에이전트가 없는 방의 둘째 줄에 적을 폴더 한 낱말. 이름이 말하지 않은 것만 — 이름이 그 폴더면 한 단계 위를, 홈이거나 더 알려 줄 것이 없으면
-/// 아무것도 적지 않는다. 경로 줄을 따로 두던 때는 거의 모든 방이 `~` 이거나 이름을 되풀이했다.
-pub(crate) fn room_place<'a>(name: &str, path: &'a str) -> &'a str {
-    let mut parts = path.rsplit(['/', '\\']).map(str::trim).filter(|p| !p.is_empty() && !matches!(*p, "~" | "."));
-    match parts.next() {
-        // 앞이 잘린 경로(`…mo/sionic`)의 첫 토막은 폴더 이름이 아니다.
-        Some(tail) if tail == name.trim() => parts.next().filter(|p| !p.starts_with('…')).unwrap_or(""),
-        Some(tail) if !tail.starts_with('…') => tail,
-        _ => "",
-    }
-}
-
 /// 한 장을 그리는 사이 방 카드 치수·기기 절을 한 번만 잰다. 그 사이 본기기 카드 높이·스크롤 한계·절 위치·
 /// 배치가 저마다 모든 방의 카드(배치도 leaf·숨긴 칸·원격 보기 여부)와 모든 기기의 방 묶음을 처음부터 다시 재서,
 /// 한 장에 카드 치수를 여섯 번·기기 절을 네 번 쟀다(2026-11-18 사용자 앱 표본에서 사이드바가 일하는 장의 1할).
@@ -85,15 +73,12 @@ impl App {
         view
     }
 
-    /// 그 방이 펴져 있나 — 고른 방은 저절로 펴지고 떠나도 펴져 있다. 접는 것은 손으로만이고, 손으로 접은 방은 보는 동안에도 접혀 있다.
+    /// 그 방이 펴져 있나. 보통은 모든 방의 칸이 늘 보인다. 「접고 펴기」를 고르면 고른 방은 저절로 펴지고 떠나도 펴져 있으며, 손으로 접은 방은
+    /// 보는 동안에도 접혀 있다.
     pub(crate) fn room_open(&self, i: usize) -> bool {
-        if i == self.active_window { !self.collapsed_windows.contains(&i) } else { self.info.navigation.room_cards.kept_open(&crate::sidebar_navigation::RoomId::Local(i)) }
-    }
-
-    /// 접고 펼 것이 있는 방인가. 칸이 하나면 방 줄이 그 칸을 이미 다 말한다.
-    pub(crate) fn room_foldable(&self, i: usize) -> bool {
-        self.window_leaves(i).len() > 1 || !self.room_undocked(i).is_empty()
-            || self.closed_panes.iter().any(|c| c.stashed && c.alive && c.window == i)
+        if !self.pane_options.rooms_fold { true }
+        else if i == self.active_window { !self.collapsed_windows.contains(&i) }
+        else { self.info.navigation.room_cards.kept_open(&crate::sidebar_navigation::RoomId::Local(i)) }
     }
 
     pub(crate) fn room_cells(&self, room: usize) -> Vec<Vec<String>> {
@@ -140,6 +125,15 @@ impl App {
         metrics
     }
 
+    /// 그 방의 칸이 위아래로 몇 줄 쌓였나.
+    fn room_stack(&self, i: usize) -> usize {
+        let tree = if i == self.active_window { self.pty_layout.as_ref() } else { self.windows.get(i).and_then(|o| o.as_ref()) };
+        let mut tops: Vec<u16> = tree.map(|t| t.leaf_rects(1000, 1000)).unwrap_or_default().into_iter().map(|(_, _, y, _, _)| y).collect();
+        tops.sort_unstable();
+        tops.dedup();
+        tops.len()
+    }
+
     fn measure_sidebar_card(&self, i: usize) -> CardMetrics {
         // 설정·보드 카드는 펴지 않는다. 배치도는 「어느 학생이 어디 있나」를 그리는
         // 자리인데 내부 방의 leaf 는 화면 표식 하나뿐이라, 펴면 아이콘 한 칸짜리
@@ -157,21 +151,13 @@ impl App {
             .filter(|c| c.stashed && c.alive && c.window == i)
             .map(|c| c.pane_id.clone())
             .collect();
-        let foldable = leaves.len() > 1 || !undocked.is_empty() || !hidden.is_empty();
-        let open = foldable && self.room_open(i);
-        // 칸이 얼굴을 담아야 하므로 높이가 pane 수를 따라간다 — 여섯 칸을 46px
-        // 안에 우겨넣으면 한 칸이 7px 이라 얼굴이 안 들어간다.
-        // 목록 보기면 본문은 학생 줄이 pane 수만큼 — 배치도 대신이다(2026-09-08 지시).
-        // 목록 줄은 두 줄(40)이고 거울 줄을 뺀다 — 원본 기기 줄과 같은 학생이다.
         let metrics = crate::chrome::SidebarMetrics::new(self.tab_strip_w());
-        let split = leaves.len() > 1;
-        let body_h = if !split { 0.0 } else { metrics.body_h(if self.room_body_is_list(i) { self.sidebar_list_panes(i).len() } else { leaves.len() }, self.room_body_is_list(i)) };
-        let body_h = if split { self.sidebar_room_height(i, body_h, self.room_body_is_list(i)) } else { 0.0 };
+        let body_h = if leaves.is_empty() { 0.0 } else { metrics.body_h(leaves.len(), self.room_stack(i)) };
         let strip_h = metrics.undocked(undocked.len()).3;
         let full_h = body_h + strip_h + hidden.len() as f32 * metrics.retained_h() + SIDEBAR_ROW_PAD;
         // 접고 펴기·줄이 늘고 주는 것 모두 높이 하나가 새 자리로 가라앉는다 — 아래 카드는 그만큼 따라온다.
         let glide = &self.info.navigation.glide;
-        let target = if open { full_h } else { 0.0 };
+        let target = if self.room_open(i) { full_h } else { 0.0 };
         let list_h = glide.scalar(&format!("room:{i}"), target).round();
         CardMetrics {
             body_h,
@@ -231,7 +217,8 @@ impl App {
         // 멀쩡해 보이고 카드만 엉뚱한 자리에 있는 종류의 버그가 된다.
         let bottom_h = self.status_h();
         let disk_h = if self.tray_icons() { 0.0 } else { self.disk_card_h() };
-        (win_h - bottom_h - top - SIDEBAR_TRAY_H - disk_h - 24.0).max(SIDEBAR_TAB_H + SIDEBAR_TAB_GAP)
+        let tray_h = if self.tray_icons() { 0.0 } else { SIDEBAR_TRAY_H };
+        (win_h - bottom_h - top - tray_h - disk_h - 24.0).max(SIDEBAR_TAB_H + SIDEBAR_TAB_GAP)
     }
 
     /// 방 목록 스크롤 기하 — `(view_top, viewport_h, content_h, scrolled_px)`.
@@ -384,7 +371,7 @@ impl App {
                 continue;
             }
             tabs.push((i, (tab_x, y, tab_w, h)));
-            if let Some(close) = crate::room_row::head((tab_x, y, tab_w, h)).close.filter(|_| n > 1 && self.windows.len() > 1) {
+            if let Some(close) = crate::room_row::head((tab_x, y, tab_w, h), false).close.filter(|_| n > 1 && self.windows.len() > 1) {
                 closes.push((i, close));
             }
             if list_h > 0.0 {
@@ -396,24 +383,13 @@ impl App {
                 // 배치도 — 카드 머리 바로 아래. `leaf_rects` 가 BSP 트리를 사각형으로
                 // 이미 풀어 주므로 여기서 재귀할 것이 없다.
                 let ma = (
-                    tab_x + 10.0,
+                    tab_x,
                     y + SIDEBAR_TAB_H,
-                    tab_w - 20.0,
-                    body_h - 6.0,
+                    tab_w,
+                    body_h,
                 );
                 if body_h <= 0.0 {
                     // 칸이 하나인 방 — 아래 띠와 꼬리만 있다.
-                } else if self.room_body_is_list(i) {
-                    // 목록 보기 — 배치도 자리에 학생 줄(내 차례 → 하는 중 → 쉬는 중). 숨긴 줄은 그 아래 이어진다.
-                    let row_h = metrics.row_h();
-                    // 줄은 카드 안 자리를 기억한다 — 차례가 바뀌어 다시 서면 그 자리에서 새 자리로 미끄러진다.
-                    for (k, id) in self.sidebar_list_panes(i).into_iter().enumerate() {
-                        let at = glide.scalar(&format!("row:{id}"), crate::sidebar_pulse::LIST_TOP_GAP + k as f32 * row_h);
-                        let ry = y + SIDEBAR_TAB_H + at;
-                        if ry < bottom {
-                            rows.push((i, id, (tab_x + 8.0, ry, tab_w - 16.0, row_h)));
-                        }
-                    }
                 } else if ma.1 < bottom && ma.2 > 0.0 {
                     // 활성 방의 트리는 `windows[i]` 가 아니라 `pty_layout` 에 있다
                     // (그 슬롯은 None 이다) — `window_leaves` 와 같은 갈래를 쓴다.
@@ -437,8 +413,8 @@ impl App {
                             (
                                 ma.0 + cx / G * ma.2,
                                 ma.1 + cy / G * ma.3,
-                                (cw / G * ma.2 - 1.0).max(2.0),
-                                (ch / G * ma.3 - 1.0).max(2.0),
+                                (cw / G * ma.2 - if cx + cw < G { 3.0 } else { 0.0 }).max(2.0),
+                                (ch / G * ma.3 - if cy + ch < G { 3.0 } else { 0.0 }).max(2.0),
                             ),
                         ));
                     }
@@ -496,28 +472,6 @@ pub(crate) fn max_scroll_for(heights: &[f32], avail_h: f32, gap: f32) -> f32 {
     }
     let content = heights.iter().sum::<f32>() + gap * n.saturating_sub(1) as f32;
     (content - avail_h).max(0.0)
-}
-
-#[cfg(test)]
-mod room_head_tests {
-    use super::*;
-
-    #[test]
-    fn the_place_says_only_what_the_name_does_not() {
-        for (name, path, want) in [
-            ("kasa", "~", ""), ("설정", "", ""), ("방 3", "~/", ""),
-            ("kasaterm", "~/Desktop/momewomo/kasaterm", "momewomo"),
-            ("Desktop", "~/Desktop", ""),
-            ("배포 고치기", "~/Desktop/momewomo/kasaterm", "kasaterm"),
-            ("gajae-launcher", ". · …omo/sionic/gajae-launcher", "sionic"),
-            ("mission-control", "…mo/mission-control", ""),
-            ("web", "C:\\Users\\kasa\\web", "kasa"),
-        ] {
-            assert_eq!(room_place(name, path), want, "{name} · {path}");
-        }
-    }
-
-
 }
 
 #[cfg(test)]

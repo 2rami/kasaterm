@@ -219,27 +219,6 @@ impl App {
             .map_or(&[], |v| v.as_slice())
     }
 
-    /// 활성 세션의 방별 본문 보기(`room_body`) — `saved_windows` 와 같은 세션을 본다.
-    /// 없는 방은 담기지 않는다(전역 기본을 따른다는 뜻).
-    pub(crate) fn saved_room_bodies(state: &serde_json::Value) -> Vec<(usize, bool)> {
-        let active = state
-            .get("active_session")
-            .and_then(|n| n.as_u64())
-            .unwrap_or(0) as usize;
-        state
-            .get("sessions")
-            .and_then(|s| s.as_array())
-            .and_then(|sessions| sessions.get(active).or_else(|| sessions.first()))
-            .and_then(|s| s.get("room_body"))
-            .and_then(|m| m.as_object())
-            .map(|m| {
-                m.iter()
-                    .filter_map(|(k, v)| Some((k.parse().ok()?, v.as_str()? == "list")))
-                    .collect()
-            })
-            .unwrap_or_default()
-    }
-
     pub(crate) fn saved_room_collapses(state: &serde_json::Value) -> (Vec<usize>, Vec<String>) {
         let active = state.get("active_session").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
         let session = state.get("sessions").and_then(|v| v.as_array())
@@ -452,11 +431,6 @@ impl App {
         {
             self.ws.lock().unwrap().active_pane = Some(first);
         }
-        // 방별 본문 보기(목록/배치도)도 방 번호가 굳은 지금 되살린다 — 고른 것이
-        // 재시작에 전역 기본으로 되돌아가면 방마다 따로 둔 뜻이 없어진다.
-        self.room_list_body = Self::saved_room_bodies(state).into_iter()
-            .filter_map(|(old, body)| Some((restored_indices.get(old).copied().flatten()?, body)))
-            .collect();
         self.restore_sidebar_room_cards(state, &restored_indices);
         let (collapsed, remote_collapsed) = Self::saved_room_collapses(state);
         self.collapsed_windows = collapsed.into_iter()
@@ -1880,28 +1854,6 @@ mod room_body_tests {
             {"collapsed_rooms": [2, 5, -1, "bad"], "remote_collapsed_rooms": ["machine:window:2", null]}
         ]});
         assert_eq!(crate::App::saved_room_collapses(&state), (vec![2, 5], vec!["machine:window:2".into()]));
-    }
-
-    #[test]
-    fn saved_room_bodies_reads_the_active_session_only() {
-        let state = serde_json::json!({
-            "active_session": 1,
-            "sessions": [
-                { "room_body": { "0": "list" } },
-                { "room_body": { "1": "list", "2": "map" } },
-            ],
-        });
-        let mut got = crate::App::saved_room_bodies(&state);
-        got.sort();
-        assert_eq!(got, vec![(1, true), (2, false)]);
-    }
-
-    #[test]
-    fn saved_room_bodies_is_empty_without_the_field() {
-        // 옛 저장본(이 필드가 없던 버전)은 빈 목록이어야 한다 — 그래야 모든 방이
-        // 전역 기본을 따르는 예전 동작 그대로 뜬다.
-        let state = serde_json::json!({ "sessions": [{}] });
-        assert!(crate::App::saved_room_bodies(&state).is_empty());
     }
 }
 
