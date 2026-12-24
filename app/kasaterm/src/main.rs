@@ -172,6 +172,7 @@ mod app_control;
 mod app_update;
 mod restore_progress;
 mod remote_drop;
+mod remote_settings;
 mod restore_picker;
 mod mirror_close;
 mod close_grace;

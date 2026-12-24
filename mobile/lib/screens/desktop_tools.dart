@@ -10,7 +10,14 @@ import 'desktop_settings.dart';
 import 'screen_mirror.dart';
 import '../glyphs.dart';
 
-Future<void> chooseDesktopTools(BuildContext context, Server server) async {
+Future<void> chooseDesktopTools(BuildContext context, Server server) => _chooseDesktop(context, server, openDesktopTools);
+
+/// 설정 첫 화면의 「PC 설정」 — 기기만 고르면 바로 그 PC 의 설정이다.
+Future<void> chooseDesktopSettings(BuildContext context, Server server) => _chooseDesktop(context, server, openDesktopSettings);
+
+typedef _OpenDesktop = Future<void> Function(BuildContext context, {required Server server, required String title, String? machine});
+
+Future<void> _chooseDesktop(BuildContext context, Server server, _OpenDesktop open) async {
   try {
     final machines = await server.machines();
     final root = await server.machineId();
@@ -22,12 +29,12 @@ Future<void> chooseDesktopTools(BuildContext context, Server server) async {
           (m.route, machineName(m.label, route: m.route)),
     ];
     if (choices.isEmpty) {
-      await openDesktopTools(context, server: server, title: '연결된 PC');
+      await open(context, server: server, title: '연결된 PC');
       return;
     }
-    final route = await desktopChoice(context, '관리할 기기', choices);
+    final route = choices.length == 1 ? choices.single.$1 : await desktopChoice(context, '관리할 기기', choices);
     if (route == null || !context.mounted) return;
-    await openDesktopTools(
+    await open(
       context,
       server: server,
       machine: route,
@@ -42,12 +49,13 @@ Future<void> chooseDesktopTools(BuildContext context, Server server) async {
   }
 }
 
-Future<void> openDesktopTools(
-  BuildContext context, {
-  required Server server,
-  required String title,
-  String? machine,
-}) async {
+Future<void> openDesktopTools(BuildContext context, {required Server server, required String title, String? machine}) =>
+    _openDesktop(context, server, machine, (route) => DesktopToolsScreen(server: server, title: title, machine: route));
+
+Future<void> openDesktopSettings(BuildContext context, {required Server server, required String title, String? machine}) =>
+    _openDesktop(context, server, machine, (route) => DesktopSettingsScreen(server: server, title: title, machine: route));
+
+Future<void> _openDesktop(BuildContext context, Server server, String? machine, Widget Function(String? route) screen) async {
   var route = machine;
   if (route == null && server.account != null) {
     final id = await server.machineId();
@@ -62,10 +70,7 @@ Future<void> openDesktopTools(
   }
   if (!context.mounted) return;
   await Navigator.of(context).push<void>(
-    MaterialPageRoute(
-      builder: (_) =>
-          DesktopToolsScreen(server: server, title: title, machine: route),
-    ),
+    MaterialPageRoute(builder: (_) => screen(route)),
   );
 }
 

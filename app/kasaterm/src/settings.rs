@@ -2050,6 +2050,7 @@ impl App {
                 crate::lid_away::hotspot::test(&crate::lid_away::view().hotspot_ssid)?;
                 Ok(true)
             }
+            "row" => self.apply_remote_row(id, label.unwrap_or_default()),
             // ── 화면 데이터 ──────────────────────────────────────────────
             "character-user-name" => {
                 self.save_character_user_name(label.ok_or("이름 입력값이 없어요.")?)?;
@@ -3077,6 +3078,7 @@ impl App {
         let lid_away = serde_json::json!({"supported": false});
         serde_json::json!({
             "numeric_sliders": true,
+            "rows": self.remote_rows_json(),
             "lid_away": lid_away,
             "general": {
                 "cwd_mode": self.set_cwd_mode,

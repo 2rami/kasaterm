@@ -35,6 +35,7 @@ void main() {
     const order = [
       'settings-general',
       'settings-devices',
+      'settings-pc',
       'settings-look',
       'settings-work-mark',
       'settings-terminal',
@@ -46,7 +47,7 @@ void main() {
     final ys = [for (final key in order) tester.getTopLeft(find.byKey(Key(key))).dy];
     expect(ys, orderedEquals([...ys]..sort()), reason: '데스크톱 옆 목록 차례');
     for (final (group, rows) in [
-      ('group-app', ['settings-general', 'settings-devices']),
+      ('group-app', ['settings-general', 'settings-devices', 'settings-pc']),
       ('group-look', ['settings-look', 'settings-work-mark']),
       (
         'group-work',

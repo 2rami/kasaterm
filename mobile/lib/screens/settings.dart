@@ -22,6 +22,7 @@ import 'claude_accounts.dart';
 import 'controls.dart';
 import 'delete_account.dart';
 import 'desktop_controls.dart';
+import 'desktop_tools.dart';
 import 'settings_account.dart';
 import 'settings_general.dart';
 import 'settings_hub.dart';
@@ -527,7 +528,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
           value: (widget.devices ?? 0) == 0 ? null : '${widget.devices}대',
           icon: CupertinoIcons.device_laptop,
           mark: SettingsGlyph.devices,
-          words: const ['기기 이름', 'PC 기능', '비밀 승인', 'Face ID', '브라우저', '개발 서버', '덮개', '핫스팟', '잠자기'],
+          words: const ['기기 이름', 'PC 기능', '비밀 승인', 'Face ID', '브라우저', '개발 서버'],
+        ),
+        _Entry(
+          null,
+          'settings-pc',
+          'PC 설정',
+          run: () => unawaited(chooseDesktopSettings(context, server)),
+          icon: apple ? CupertinoIcons.desktopcomputer : Glyphs.desktop_windows_outlined,
+          words: const [
+            '알림 소리', '음량', '배지', '투명도', '흐림', '움직임', '줄 높이', '합자', '커서', '복사', '스크롤', '하단 상태줄', '페르소나', //
+            '로그인할 때 시작', '업데이트', '디스크', '덮개', '핫스팟', '잠자기', '모델', '추론', '권한', '셸', '파일', '테마', '배율',
+          ],
         ),
       ],
       [

@@ -149,10 +149,12 @@ class _DesktopSettingsScreenState extends State<DesktopSettingsScreen> {
     Object? value,
     String action,
     String unit,
-    List<int> available,
-  ) {
+    List<int> available, {
+    String? row,
+  }) {
     final saved = (value as num?)?.round() ?? available.first;
-    final current = _sliderDrafts[action] ?? saved;
+    final draft = row ?? action;
+    final current = _sliderDrafts[draft] ?? saved;
     var closest = 0;
     for (var i = 1; i < available.length; i++) {
       if ((available[i] - current).abs() < (available[closest] - current).abs()) {
@@ -171,15 +173,45 @@ class _DesktopSettingsScreenState extends State<DesktopSettingsScreen> {
           semanticFormatterCallback: (index) => '${available[index.round()]}$unit',
           onChanged: _busy
               ? null
-              : (index) => setState(() => _sliderDrafts[action] = available[index.round()]),
+              : (index) => setState(() => _sliderDrafts[draft] = available[index.round()]),
           onChangeEnd: (index) async {
             final next = available[index.round()];
-            if (next != saved) await _apply(action, id: '$next');
-            if (mounted) setState(() => _sliderDrafts.remove(action));
+            if (next != saved) await (row == null ? _apply(action, id: '$next') : _apply(action, id: row, label: '$next'));
+            if (mounted) setState(() => _sliderDrafts.remove(draft));
           },
         ),
       ),
     );
+  }
+
+  /// 모르는 꼴의 줄은 그리지 않는다 — 다음 데스크톱이 더할 종류를 옛 폰이 잘못 그리지 않게.
+  Widget? _described(Map<String, dynamic> row) {
+    final (id, title, value) = ('${row['id']}', '${row['title']}', row['value']);
+    switch (row['kind']) {
+      case 'toggle' when value is bool:
+        return _toggle(title, value, 'row', id: id, explicit: true);
+      case 'choice' when row['choices'] is List:
+        final choices = [
+          for (final c in row['choices'] as List)
+            if (c is List && c.length == 2) ('${c[0]}', '${c[1]}'),
+        ];
+        return SettingsRow(
+          title: title,
+          subtitle: choices.where((c) => c.$1 == '$value').firstOrNull?.$2 ?? '직접 지정',
+          icon: Glyphs.tune,
+          onTap: _busy
+              ? null
+              : () async {
+                  final next = await desktopChoice(context, title, choices, selected: '$value');
+                  if (next != null && mounted) await _apply('row', id: id, label: next);
+                },
+        );
+      case 'slider' when value is num && row['range'] is List && (row['range'] as List).length == 3:
+        final [min, max, step] = [for (final n in row['range'] as List) (n as num).toInt()];
+        if (step < 1 || max <= min) return null;
+        return _slider(title, value, 'row', '${row['unit'] ?? ''}', [for (var n = min; n <= max; n += step) n], row: id);
+    }
+    return null;
   }
 
   Widget _step(String title, Object? value, String action) => ListTile(
@@ -496,6 +528,11 @@ class _DesktopSettingsScreenState extends State<DesktopSettingsScreen> {
           ),
       ],
     };
+    // 데스크톱이 이름·값·고를 것을 함께 준 줄 — 새 설정이 늘어도 폰 앱을 바꾸지 않고 나타난다.
+    for (final row in desktopRows(v?['rows'])) {
+      final widget = _described(row);
+      if (widget != null) (groups['${row['group']}'] ??= []).add(widget);
+    }
     String rowTitle(Widget row) => switch (row) {
       SettingsRow(:final title) => title,
       SwitchListTile(title: Text(:final data)) => data ?? '',

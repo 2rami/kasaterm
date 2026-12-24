@@ -4299,7 +4299,7 @@ fn paint_statusbar(
     *y += CTL_H + 14.0;
 }
 
-fn statusbar_widget_label(id: &str) -> &'static str {
+pub(crate) fn statusbar_widget_label(id: &str) -> &'static str {
     match id {
         "claude" => "Claude 사용량",
         "codex" => "Codex 사용량",
