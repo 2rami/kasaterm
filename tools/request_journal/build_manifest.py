@@ -19,13 +19,17 @@ def digest(value):
     return hashlib.sha256(value).hexdigest()
 
 
+# 굽는 맥은 다른 일로 부하가 높을 때가 있다 — 30초로 끊던 때 2초짜리 서명 확인이 시간을 넘겨, 다 구운 버전이 증명서 없이 막혔다.
+CHECK_TIMEOUT = 300
+
+
 def canonical(value):
     return json.dumps(value, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode()
 
 
 def git(project, *args):
     return subprocess.run(["git", "--no-pager", "-C", str(project), "-c", "core.fsmonitor=false", *args],
-                          check=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=30).stdout
+                          check=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=CHECK_TIMEOUT).stdout
 
 
 def credential_path(path):
@@ -136,7 +140,7 @@ def verify_signature(bundle):
     if sys.platform != "darwin":
         return {"verified": False, "status": "unsupported_platform"}
     result = subprocess.run(["/usr/bin/codesign", "--verify", "--deep", "--strict", str(bundle)],
-                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30)
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=CHECK_TIMEOUT)
     return {"verified": result.returncode == 0, "status": "verified" if result.returncode == 0 else "verification_failed", "checked_at": now()}
 
 
@@ -203,8 +207,8 @@ def main(argv=None):
             begin(args.project, args.profile, args.output)
         else:
             finish(args.snapshot, args.bundle, args.output)
-    except (OSError, ValueError, KeyError, subprocess.SubprocessError):
-        print("build provenance unavailable; no new ready manifest published", file=sys.stderr)
+    except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
+        print(f"build provenance unavailable; no new ready manifest published ({type(error).__name__}: {error})", file=sys.stderr)
         return 1
     return 0
 
