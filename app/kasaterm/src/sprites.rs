@@ -717,6 +717,17 @@ pub(crate) fn pulse(period: f32) -> f32 {
     value
 }
 
+/// 「입력 중」 점 셋 가운데 지금 밝은 것(0~2, 3 이면 다 쉬는 박). 동작을 줄였으면 `None` — 셋 다 밝게 선다.
+pub(crate) fn typing_dot() -> Option<u8> {
+    const STEP: f32 = 0.3;
+    if crate::motion::reduced() {
+        return None;
+    }
+    let at = anim_phase_secs() / STEP;
+    chrome_changes_in(((1.0 - at.fract()) * STEP * 1000.0).max(1.0));
+    Some((at as u64 % 4) as u8)
+}
+
 /// 한 주기 안의 자리 `x` 에서 `(밝기, 평평한 구간이면 그 끝)`.
 fn pulse_at(x: f32) -> (f32, Option<f32>) {
     let ease = |k: f32| k * k * (3.0 - 2.0 * k);

@@ -52,6 +52,12 @@ impl Person {
         }
     }
 
+    /// 방 아이콘 안의 얼굴 — 부르는 캐릭터는 배치도 칸처럼 손을 흔들거나 만세한다.
+    fn paint_in_room(&self, g: &mut gpu::GpuRenderer, (x, y): (f32, f32), size: f32, quiet: bool) {
+        let posed = size >= 20.0 && self.signal.is_some_and(|s| s.paint_pose(g, &self.who, (x, y, size), quiet));
+        if !posed { self.paint(g, (x, y), size); }
+    }
+
     pub(crate) fn paint(&self, g: &mut gpu::GpuRenderer, (x, y): (f32, f32), size: f32) {
         let phase = crate::sprites::anim_phase_secs();
         let walked = self.busy && size >= 24.0 && crate::sprites::draw_student_walk(g, &self.who, x, y, size, phase);
@@ -141,7 +147,7 @@ pub(crate) fn paint(g: &mut gpu::GpuRenderer, card: Rect, row: &Row<'_>, look: &
     }
     let ink = if look.active { theme::foreground_on(under) } else { theme::text() };
     let soft = if look.active { theme::with_alpha(ink, 0xc8) } else { theme::text_dim() };
-    group(g, row.people, at.face, if look.active { theme::lerp(base, look.tint, 0.25) } else { theme::lerp(base, theme::text(), 0.07) }, under);
+    group(g, row.people, at.face, if look.active { theme::lerp(base, look.tint, 0.25) } else { theme::lerp(base, theme::text(), 0.07) }, under, look);
 
     let inside = |r: Rect| look.cursor.0 >= r.0 && look.cursor.0 < r.0 + r.2 && look.cursor.1 >= r.1 && look.cursor.1 < r.1 + r.3;
     let button = |g: &mut gpu::GpuRenderer, r: Rect, icon: &str, size: f32| {
@@ -211,9 +217,14 @@ pub(crate) fn paint(g: &mut gpu::GpuRenderer, card: Rect, row: &Row<'_>, look: &
     g.draw_text(tx, y + 29.0, &text, gpu::DrawOpts { font_size: 11.5, color: soft, bold: false, italic: false });
 }
 
-/// 메신저의 모둠 사진 — 한 명은 크게, 여럿은 나눠 앉는다. 모서리 점은 그 방에서 가장 급한 칸의 상태다.
-fn group(g: &mut gpu::GpuRenderer, people: &[Person], (x, y, size, _): Rect, plate: [u8; 4], under: [u8; 4]) {
-    g.round_rect_fill(x, y, size, size, size * 0.34, plate);
+/// 메신저의 모둠 사진 — 한 명은 크게, 여럿은 나눠 앉는다. 판과 테두리, 모서리 표식은 그 방에서 가장 급한 칸의 상태다.
+/// 고른 방은 보고 있는 방이라 숨쉬지 않고 밝은 채 선다. 하는 중은 판을 칠하지 않는다 — 여럿이 일하면 목록이 온통 물들어 부르는 방이 묻힌다.
+fn group(g: &mut gpu::GpuRenderer, people: &[Person], (x, y, size, _): Rect, plate: [u8; 4], under: [u8; 4], look: &Look<'_>) {
+    let r = size * 0.34;
+    let first = lead(people);
+    let signal = first.and_then(|p| p.signal);
+    g.round_rect_fill(x, y, size, size, r, plate);
+    if let Some(signal) = signal { signal.paint_plate(g, (x, y, size), r, look.active, under); }
     let h = size * 0.5;
     let spots: &[(f32, f32, f32)] = match people.len() {
         0 | 1 => &[(1.0, 1.0, size - 2.0)],
@@ -221,8 +232,31 @@ fn group(g: &mut gpu::GpuRenderer, people: &[Person], (x, y, size, _): Rect, pla
         3 => &[(h * 0.5, 0.5, h), (0.5, h - 0.5, h), (h - 0.5, h - 0.5, h)],
         _ => &[(0.5, 0.5, h), (h - 0.5, 0.5, h), (0.5, h - 0.5, h), (h - 0.5, h - 0.5, h)],
     };
-    for (p, (dx, dy, s)) in people.iter().zip(spots) { p.paint(g, (x + dx, y + dy), *s); }
-    if let Some(signal) = lead(people).and_then(|p| p.signal) { corner(g, signal, (x + size - 9.0, y + size - 9.0), under); }
+    for (p, (dx, dy, s)) in people.iter().zip(spots) { p.paint_in_room(g, (x + dx, y + dy), *s, look.active); }
+    match signal {
+        Some(signal) => corner(g, signal, (x + size - 9.0, y + size - 9.0), under),
+        None if first.is_some_and(|p| p.busy) => typing(g, (x + size + 5.0, y + size + 4.0), under),
+        None => {}
+    }
+}
+
+/// 하는 중 — 메신저의 「입력 중」처럼 세 점이 차례로 밝아진다. `(right, bottom)` 은 알약의 오른쪽 아래.
+/// 비(`weather`)는 이 크기에서 한두 줄만 보여 쉬는 방과 안 갈렸다.
+fn typing(g: &mut gpu::GpuRenderer, (right, bottom): (f32, f32), under: [u8; 4]) {
+    const W: f32 = 21.0;
+    const H: f32 = 13.0;
+    const DOT: f32 = 3.0;
+    let (x, y) = (right - W, bottom - H);
+    let tone = theme::success();
+    g.round_rect_fill(x - 1.5, y - 1.5, W + 3.0, H + 3.0, (H + 3.0) * 0.5, under);
+    g.round_rect_fill(x, y, W, H, H * 0.5, tone);
+    let ink = theme::foreground_on(tone);
+    let lit = crate::sprites::typing_dot();
+    for i in 0..3_u8 {
+        let on = lit.is_none_or(|n| n == i);
+        g.round_rect_fill(x + 3.5 + f32::from(i) * 5.5, y + (H - DOT) * 0.5 - if lit == Some(i) { 1.0 } else { 0.0 }, DOT, DOT, DOT * 0.5,
+            if on { ink } else { theme::with_alpha(ink, 0x78) });
+    }
 }
 
 /// 얼굴 모서리의 상태 — 바탕색 테를 둘러 같은 색 머리카락 위에서도 읽힌다.
@@ -239,7 +273,7 @@ pub(crate) fn corner(g: &mut gpu::GpuRenderer, signal: PaneSignal, (x, y): (f32,
         }
         PaneSignal::Done => g.queue_icon("check", x + 2.0, y + 2.0, D - 4.0, ink),
         PaneSignal::Behind => g.queue_icon("layers", x + 2.0, y + 2.0, D - 4.0, ink),
-        PaneSignal::Compacting(_) => {}
+        PaneSignal::Compacting(_) => g.queue_icon("minimize", x + 2.0, y + 2.0, D - 4.0, ink),
     }
 }
 

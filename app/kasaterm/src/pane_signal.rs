@@ -72,8 +72,23 @@ impl PaneSignal {
         let by = if cur { 2.5 } else { 0.0 };
         let cell = (x + by, y + by, w - 2.0 * by, h - 2.0 * by);
         match self {
-            Self::Compacting(Some(p)) => around(g, cell, T, f32::from(p.min(100)) / 100.0, self.tone()),
+            Self::Compacting(Some(p)) => around(g, cell, corner(cell.2, cell.3), T, f32::from(p.min(100)) / 100.0, self.tone()),
             _ => {}
+        }
+    }
+
+    /// 방 아이콘(한 변 `size`, 모서리 `r`)의 판과 테두리. 배치도 칸과 같은 말을 작은 판에 옮긴 것이라 색·숨·점선·몫의 뜻이 같다.
+    /// `ground` 는 점선을 끊을 판 밖의 색.
+    pub(crate) fn paint_plate(self, g: &mut gpu::GpuRenderer, (x, y, size): (f32, f32, f32), r: f32, quiet: bool, ground: [u8; 4]) {
+        let t = if size >= 30.0 { 2.0 } else { 1.5 };
+        if let Some(fill) = self.fill(quiet) { g.round_rect_fill(x, y, size, size, r, fill); }
+        match self {
+            Self::Compacting(share) => around(g, (x, y, size, size), r, t, share.map_or(0.0, |p| f32::from(p.min(100)) / 100.0), self.tone()),
+            Self::Behind => {
+                g.round_rect_stroke(x, y, size, size, r, t, self.tone());
+                dash(g, (x, y, size, size), r, t, ground);
+            }
+            _ => g.round_rect_stroke(x, y, size, size, r, t, self.tone()),
         }
     }
 
@@ -174,8 +189,7 @@ fn gaps(side: f32, r: f32) -> Vec<(f32, f32)> {
 }
 
 /// 왼쪽 위에서 시계 방향으로 둘레의 `share` 만큼 찬 테두리. 나머지는 옅게 남긴다. 둥근 윤곽을 통째로 그리되 찬 몫만 보이게 자른다.
-fn around(g: &mut gpu::GpuRenderer, (x, y, w, h): (f32, f32, f32, f32), t: f32, share: f32, col: [u8; 4]) {
-    let r = corner(w, h);
+fn around(g: &mut gpu::GpuRenderer, (x, y, w, h): (f32, f32, f32, f32), r: f32, t: f32, share: f32, col: [u8; 4]) {
     g.round_rect_stroke(x, y, w, h, r, t, theme::with_alpha(col, 0x48));
     let mut left = 2.0 * (w + h) * share.clamp(0.0, 1.0);
     let band = r.max(t);
