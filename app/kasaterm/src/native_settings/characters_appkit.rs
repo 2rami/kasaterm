@@ -103,7 +103,7 @@ pub(super) fn themes_page(s: &Snapshot) -> Page {
         } else {
             buttons.push(Button::new("테마 이름 바꾸기", SettingsAction::FocusThemeLabel(row.id.clone())).symbol("pencil"));
             buttons.push(Button::new("테마 폴더 열기", SettingsAction::OpenThemeDir(row.id.clone())).symbol("folder"));
-            buttons.push(Button::new("테마 삭제", SettingsAction::DeleteTheme(row.id.clone())).symbol("trash"));
+            buttons.push(Button::new("테마 삭제", SettingsAction::DeleteTheme(row.id.clone())).symbol("trash").destructive());
         }
         let label = if current { format!("{} · {}", row.label, crate::native_strings::text("사용 중")) } else { row.label.clone() };
         let mut line = Row::new(label, hint, Some(Control::Buttons(buttons)));

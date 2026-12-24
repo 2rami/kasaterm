@@ -134,7 +134,7 @@ fn device_row(s: &Snapshot, name: Option<&DeviceNameRow>, machine: Option<(usize
     }
     if let Some((index, _)) = machine.filter(|(_, row)| !row.guest) {
         buttons.push(Button::new("연결 정보 수정", SettingsAction::FocusMachineField(index, true)).symbol("slider.horizontal.3"));
-        buttons.push(Button::new("기기 연결 제거", SettingsAction::RemoveMachine(index)).symbol("trash"));
+        buttons.push(Button::new("기기 연결 제거", SettingsAction::RemoveMachine(index)).symbol("trash").destructive());
     }
     Row::new(shown, hint, (!buttons.is_empty()).then_some(Control::Buttons(buttons))).icon(art)
 }

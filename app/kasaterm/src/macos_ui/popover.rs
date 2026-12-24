@@ -869,9 +869,11 @@ unsafe fn push_button(spec: &Button, owner: bus::Owner, targets: &mut Vec<Retain
             imageWithSystemSymbolName: &*ns(name),
             accessibilityDescription: &*ns(&spec.label)
         ]);
+        let image = image.map(|image| if spec.fill.is_some() { white_symbol(image) } else { image });
         let button: Retained<AnyObject> = match &image {
             Some(image) => {
-                let button: Retained<AnyObject> = msg_send![class(c"NSButton"), buttonWithImage: &**image, target: &*target, action: bus::action()];
+                let class = if spec.fill.is_some() { <FilledButton as objc2::ClassType>::class() } else { class(c"NSButton") };
+                let button: Retained<AnyObject> = msg_send![class, buttonWithImage: &**image, target: &*target, action: bus::action()];
                 let _: () = msg_send![&*button, setToolTip: &*ns(&spec.label)];
                 button
             }
@@ -900,16 +902,53 @@ unsafe fn push_button(spec: &Button, owner: bus::Owner, targets: &mut Vec<Retain
     }
 }
 
-/// 시스템 단추 모양은 그대로 두고 바탕과 글자만 칠한다 — 누름·꺼짐 모습은 AppKit 이 그린다.
+define_class!(
+    /// 테두리 없는 단추는 심볼마다 다른 정렬 여백을 틀에 더한다 — 바탕을 칠하면 단추끼리 높이가 어긋나 여백을 없앤다.
+    #[unsafe(super(objc2_app_kit::NSButton))]
+    #[thread_kind = objc2::MainThreadOnly]
+    #[name = "KasatermFilledButton"]
+    struct FilledButton;
+
+    impl FilledButton {
+        #[unsafe(method(alignmentRectInsets))]
+        fn alignment_insets(&self) -> objc2_foundation::NSEdgeInsets {
+            objc2_foundation::NSEdgeInsets { top: 0.0, left: 0.0, bottom: 0.0, right: 0.0 }
+        }
+    }
+);
+
+/// 채운 단추의 크기 — 시스템 단추와 같다.
+const FILLED_HEIGHT: f64 = 24.0;
+const FILLED_RADIUS: f64 = 6.0;
+
+/// 색을 채운 단추의 흰 그림. `contentTintColor` 는 macOS 26 부터 테두리 있는 단추에서 무시돼 그림이 검게 남았다.
+unsafe fn white_symbol(image: Retained<AnyObject>) -> Retained<AnyObject> {
+    unsafe {
+        let image: Retained<objc2_app_kit::NSImage> = Retained::cast_unchecked(image);
+        Retained::cast_unchecked(super::look::tinted_symbol(&image, &objc2_app_kit::NSColor::whiteColor()))
+    }
+}
+
+/// 채운 단추. 시스템 테두리의 `bezelColor` 는 앞에 있는 키 창에서만 칠해져 말풍선(키 창이 아니다)과 뒤에 있는 창에서
+/// 회색으로 남는다 — 바탕을 직접 칠한다.
 unsafe fn fill_button(button: &AnyObject, fill: Fill) {
     unsafe {
         let color: Retained<AnyObject> = match fill {
             Fill::Red => msg_send![class(c"NSColor"), systemRedColor],
             Fill::Blue => msg_send![class(c"NSColor"), systemBlueColor],
         };
-        let white: Retained<AnyObject> = msg_send![class(c"NSColor"), whiteColor];
-        let _: () = msg_send![button, setBezelColor: &*color];
-        let _: () = msg_send![button, setContentTintColor: &*white];
+        let _: () = msg_send![button, setBordered: Bool::NO];
+        let height: Retained<AnyObject> = msg_send![button, heightAnchor];
+        let height: Retained<AnyObject> = msg_send![&*height, constraintEqualToConstant: FILLED_HEIGHT];
+        let _: () = msg_send![&*height, setActive: Bool::YES];
+        let _: () = msg_send![button, setWantsLayer: Bool::YES];
+        let layer: *mut AnyObject = msg_send![button, layer];
+        if layer.is_null() {
+            return;
+        }
+        let cg: *mut std::ffi::c_void = msg_send![&*color, CGColor];
+        let _: () = msg_send![layer, setBackgroundColor: cg];
+        let _: () = msg_send![layer, setCornerRadius: FILLED_RADIUS];
     }
 }
 
@@ -930,7 +969,7 @@ unsafe fn focus_ring(button: &AnyObject, filled: bool) {
         let cg: *mut std::ffi::c_void = msg_send![&*ring, CGColor];
         let _: () = msg_send![layer, setBorderColor: cg];
         let _: () = msg_send![layer, setBorderWidth: 2.0f64];
-        let _: () = msg_send![layer, setCornerRadius: 8.0f64];
+        let _: () = msg_send![layer, setCornerRadius: if filled { FILLED_RADIUS } else { 8.0f64 }];
     }
 }
 

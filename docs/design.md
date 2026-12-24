@@ -312,7 +312,7 @@ Windows 는 지금 그리는 띠·단추·색 그대로다(여닫는 단추의 �
    `range_row` → `Control::Slider { min, max, value, unit, action: Ramp(|v| …) }`, `text_field` → `Control::Field { field, value, placeholder }`,
    그림 칩 → `Control::Tiles(Vec<(Choice, Art)>)`(`Art` 는 열쇠와 그 열쇠로 PNG·SVG 바이트를 굽는 함수 — 열쇠가 같으면 다시 굽지 않는다),
    그림·제목·단추가 한 줄인 카드 → `Control::Notice`, 단추(하나 또는 여럿) → `Control::Buttons(vec![Button::new(이름, 동작)])`
-   (`.primary()` 창의 기본 단추 — 강조색에 Enter 로도 눌린다(macOS 26 은 bezelColor 를 칠하지 않는다), `.destructive()` 위험 단추, `.enabled(false)` 끔, `.symbol("trash")` SF Symbol 그림 단추 — 이름은 툴팁.
+   (`.primary()` 창의 기본 단추 — 강조색에 Enter 로도 눌린다(macOS 26 은 bezelColor 를 칠하지 않는다), `.destructive()` 위험 단추, `.enabled(false)` 끔, `.symbol("trash")` SF Symbol 그림 단추 — 이름은 툴팁. 지우는 휴지통은 `.destructive()` 를 함께 걸어 그림이 `systemRed` 다.
    설정 동작이 아닌 클릭 대상은 `Button::target(이름, Target::Category(…)·Paste(…)·AccountUsage(…))` — wgpu 클릭과 같은 처리.
    행 오른쪽에 8 간격, 이름·설명 없는 행이면 왼쪽부터. 리그는 `press:<단추 이름>`).
    여러 칸을 따로 켜는 나눔 → `Control::Toggles(Vec<Choice>)`(누른 칸의 동작 하나), 비밀번호 → `Control::Secret`(가림 글을 값으로 넘기면
@@ -895,7 +895,7 @@ Claude·Codex 가 똑같이 읽는다 — 메시지마다 문맥을 다는 훅�
 파랑은 팔레트 `ansi[4]` 를 흰 그림이 읽히는 밝기(3:1)까지 진하게 한 색이고, 이름은 툴팁에 남는다(카드가 떠 있어도 그 단추의 툴팁만 선다).
 
 바뀜(2026-12-22 「닫기를 빨간버튼으로 취소를 파란버튼으로」): 닫기·앱 종료·저장 안 함은 빨강, 취소는 파랑으로 단추 전체를 채운다(`popover::Fill`, 시스템 `systemRed`·`systemBlue`).
-채운 단추의 포커스 테는 강조색 대신 글자색이다. 다시 시도·저장은 시스템 색 그대로다.
+맥은 바탕을 레이어에 직접 칠하고 그림에 흰색을 입힌다 — `bezelColor` 는 앞에 있는 키 창에서만 칠해지고 `contentTintColor` 는 macOS 26 부터 무시된다. 채운 단추의 포커스 테는 강조색 대신 글자색이다. 다시 시도·저장은 시스템 색 그대로다.
 
 바뀜(2026-12-17): 맥은 말풍선을 그 자리에 붙는 NSPopover, 가운데 카드를 본창 시트로 띄운다. 뒤를 덮는 검정(10%·스크림)이 없고 화살이 닫을 자리를 가리킨다. 키는 Return 이 기본 단추(처음은 지금처럼 취소, 저장 확인은 저장), Esc 가 취소다. ←→·Tab 은 포커스를 옮기고 그 단추에 강조색 테가 선다(2026-12-21, 처음엔 포커스 테가 안 보여 옮기기를 막았었다). 단추는 글 대신 아이콘(취소 `arrow.uturn.backward` · 닫기 `xmark` · 앱 종료 `power` · 저장 `square.and.arrow.down` · 저장 안 함 `trash` · 다시 시도 `arrow.clockwise`, 이름은 툴팁·VoiceOver, `mirror_close::button_face`, 2026-12-21)·멈추는 탭 줄과 순서·줄 누르면 그 탭으로·「외 N개」·다시 묻지 않기 없음은 그대로 → B 절 「팝오버·확인」.
 

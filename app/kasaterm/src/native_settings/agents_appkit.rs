@@ -121,7 +121,7 @@ fn account_rows(group: &mut Group, s: &Snapshot, row: &AccountChoice, (index, co
             AccountProvider::Claude => SettingsAction::RemoveClaudeAccount(row.id.clone()),
             AccountProvider::Codex => SettingsAction::RemoveCodexAccount(row.id.clone()),
         };
-        buttons.push(Button::new("계정 제거", remove).symbol("trash"));
+        buttons.push(Button::new("계정 제거", remove).symbol("trash").destructive());
     }
 
     let (status, warn) = account_status(s, row, needs_login);

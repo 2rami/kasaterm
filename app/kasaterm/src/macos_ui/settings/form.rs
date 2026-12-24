@@ -1189,6 +1189,8 @@ impl Form {
         let image = button.symbol.and_then(|name| NSImage::imageWithSystemSymbolName_accessibilityDescription(&NSString::from_str(name), Some(&text(&button.title))));
         let view = match image {
             Some(image) => {
+                // 지우는 그림은 빨강이다. 시스템은 그림뿐인 위험 단추에 색을 안 입혀 옆의 수정 단추와 같은 회색으로 섰다.
+                let image = if button.style == ButtonStyle::Destructive { super::super::look::tinted_symbol(&image, &NSColor::systemRedColor()) } else { image };
                 let view = unsafe { NSButton::buttonWithImage_target_action(&image, None, None, mtm) };
                 view.setToolTip(Some(&text(&button.title)));
                 view
