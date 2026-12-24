@@ -29,6 +29,7 @@ void main() {
         final source = tokens(!dark);
         late TerminalPalette palette;
         late TerminalPalette local;
+        late Color screen;
         await tester.pumpWidget(
           MaterialApp(
             theme: ThemeData(
@@ -37,6 +38,7 @@ void main() {
             home: Builder(
               builder: (context) {
                 local = TerminalPalette.of(context);
+                screen = Theme.of(context).scaffoldBackgroundColor;
                 palette = TerminalPalette.forViewer(
                   context,
                   mode: dark ? ThemeMode.dark : ThemeMode.light,
@@ -47,12 +49,11 @@ void main() {
             ),
           ),
         );
-        // 데스크톱 팔레트를 그 밝기로 뒤집은 색 — 폰 기본색이 아니다.
+        // 글자는 데스크톱 팔레트를 그 밝기로 뒤집은 색, 바탕은 상단 바와 같은 화면 바탕.
         final flipped = source.inBrightness(dark: dark);
         expect(palette.dark, dark);
-        expect(palette.bg, Color(flipped.bg));
+        expect(palette.bg, screen);
         expect(palette.fg, Color(flipped.fg));
-        expect(palette.bg, isNot(local.bg));
         expect(palette.ansi, local.ansi);
         final n = dark ? 0xfa : 0x11;
         final f = dark ? 0x22 : 0xcc;
@@ -76,16 +77,19 @@ void main() {
     );
   }
 
-  testWidgets('explicit desktop-follow still uses source palette', (
+  testWidgets('desktop-follow keeps source text and falls back to its ground only when brightness differs', (
     tester,
   ) async {
-    final source = tokens(false);
+    for (final sourceDark in [true, false]) {
+    final source = tokens(sourceDark);
+    late Color screen;
     late TerminalPalette palette;
     await tester.pumpWidget(
       MaterialApp(
         theme: ThemeData.dark(),
         home: Builder(
           builder: (context) {
+            screen = Theme.of(context).scaffoldBackgroundColor;
             palette = TerminalPalette.forViewer(
               context,
               mode: ThemeMode.system,
@@ -96,6 +100,9 @@ void main() {
         ),
       ),
     );
-    expect(palette, TerminalPalette.fromTokens(source));
+    expect(palette.fg, Color(source.fg));
+    expect(palette.bg, sourceDark ? screen : groundOf(source));
+    expect(palette.resolve(sourceDark ? const RgbColor(0x11, 0x11, 0x11) : const RgbColor(0xfa, 0xfa, 0xfa), foreground: false), palette.bg);
+    }
   });
 }

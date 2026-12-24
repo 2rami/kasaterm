@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
@@ -6,11 +8,13 @@ import 'harness_logo.dart';
 import 'look.dart';
 import 'server.dart';
 
-/// 걷기 한 벌 — 데스크톱 사이드바가 그리는 프레임 그대로(같은 크기)와 한 프레임의 길이.
+/// 움직임 한 벌 — 데스크톱 사이드바가 그리는 프레임 그대로(같은 크기)와 한 프레임의 길이.
 class WalkSheet {
   const WalkSheet(this.frames, this.frameMs);
   final List<ui.Image> frames;
   final int frameMs;
+
+  int frameAt(double seconds) => frameMs < 1 ? 0 : (seconds * 1000 ~/ frameMs) % frames.length;
 }
 
 /// 받은 걷기는 주소마다 한 번 받아 잘라 둔다 — 칸이 일을 시작·멈출 때마다 새로 받으면 터널 너머에서 얼굴과
@@ -25,7 +29,7 @@ class WalkSheets {
   final _got = <String, _Got>{};
 
   _Got? _fresh(Server server, String slug, String? machine, String motion) {
-    final hit = _got[server.walk(slug, machine: machine, motion: motion).toString()];
+    final hit = _got[_uri(server, slug, machine, motion).toString()];
     return hit != null && _now().difference(hit.at) < keep ? hit : null;
   }
 
@@ -38,12 +42,17 @@ class WalkSheets {
     if (hit != null) return hit.done;
     final got = _Got(_now(), _fetch(server, slug, machine, motion));
     got.done.then((s) => got.sheet = s);
-    _got[server.walk(slug, machine: machine, motion: motion).toString()] = got;
+    _got[_uri(server, slug, machine, motion).toString()] = got;
     return got.done;
   }
 
+  static Uri _uri(Server server, String slug, String? machine, String motion) => motion == 'idle'
+      ? server.standing(slug, machine: machine)
+      : server.walk(slug, machine: machine, motion: motion);
+
   static Future<WalkSheet?> _fetch(Server server, String slug, String? machine, String motion) async {
     try {
+      if (motion == 'idle') return await _standing(await server.imageBytes(server.standing(slug, machine: machine)));
       final got = await server.walkSheet(slug, machine: machine, motion: motion);
       if (got == null) return null;
       final sheet = await decodeImageFromList(got.png);
@@ -57,6 +66,45 @@ class WalkSheets {
     } catch (_) {
       return null;
     }
+  }
+
+  /// 서 있는 그림은 시트 길이 없어(이전 데스크톱도 있다) GIF 로 받는다. 512 칸에 여백이 넓어 데스크톱
+  /// `student_sprite_frames` 처럼 모든 프레임의 합집합으로 잘라야 같은 크기로 선다.
+  static Future<WalkSheet?> _standing(Uint8List gif) async {
+    final codec = await ui.instantiateImageCodec(gif, targetHeight: 256);
+    final raw = <ui.Image>[];
+    var ms = 0;
+    Rect? box;
+    for (var i = 0; i < codec.frameCount; i++) {
+      final f = await codec.getNextFrame();
+      raw.add(f.image);
+      ms = math.max(ms, f.duration.inMilliseconds);
+      final ink = await _ink(f.image);
+      if (ink != null) box = box?.expandToInclude(ink) ?? ink;
+    }
+    codec.dispose();
+    if (box == null) return null;
+    final frames = [for (final f in raw) await _crop(f, box)];
+    for (final f in raw) {
+      f.dispose();
+    }
+    return WalkSheet(frames, math.max(ms, 100));
+  }
+
+  static Future<Rect?> _ink(ui.Image image) async {
+    final data = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
+    if (data == null) return null;
+    var (l, t, r, b) = (image.width, image.height, -1, -1);
+    for (var y = 0; y < image.height; y++) {
+      for (var x = 0; x < image.width; x++) {
+        if (data.getUint8((y * image.width + x) * 4 + 3) < 16) continue;
+        l = math.min(l, x);
+        r = math.max(r, x);
+        t = math.min(t, y);
+        b = y;
+      }
+    }
+    return r < 0 ? null : Rect.fromLTRB(l.toDouble(), t.toDouble(), r + 1.0, b + 1.0);
   }
 
   static Future<ui.Image> _crop(ui.Image sheet, Rect r) {

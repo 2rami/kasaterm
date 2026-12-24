@@ -73,12 +73,6 @@ ThemeData buildTheme(Brightness brightness) {
   );
 }
 
-/// 화면 바탕 — 어두운 테마는 팔레트에서 더 어두운 색을 한 단 더 내린다. 데스크톱의 터미널 바탕을 그대로 깔면 폰에서는 화면 전체가
-/// 뿌연 회색이고, 그 위의 칸과 판이 떠 보이지 않았다.
-Color groundOf({required bool dark, required Color bg, required Color surface}) => dark
-    ? Color.lerp(luminance(bg) < luminance(surface) ? bg : surface, Colors.black, 0.16)!
-    : bg;
-
 /// 데스크톱이 지금 쓰는 색 — 허브·상단 바·입력창까지 같은 얼굴이 된다.
 ThemeData themeFromTokens(DesignTokens t) => buildThemeFrom(
   brightness: t.dark ? Brightness.dark : Brightness.light,
@@ -90,7 +84,7 @@ ThemeData themeFromTokens(DesignTokens t) => buildThemeFrom(
   surfaceHigh: Color(t.surfaceHover),
   onSurfaceVariant: Color(t.textDim),
   outline: Color(t.border),
-  background: groundOf(dark: t.dark, bg: Color(t.bg), surface: Color(t.surface)),
+  background: groundOf(t),
 );
 
 ThemeData buildThemeFrom({

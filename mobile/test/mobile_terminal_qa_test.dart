@@ -11,7 +11,7 @@ import 'package:kasaterm_mobile/screens/controls.dart' show KeyGlyph, KeyPadButt
 import 'package:kasaterm_mobile/screens/conversation_view.dart';
 import 'package:kasaterm_mobile/screens/terminal.dart';
 import 'package:kasaterm_mobile/server.dart';
-import 'package:kasaterm_mobile/sprite_cache.dart';
+import 'package:kasaterm_mobile/icon_cache.dart';
 import 'package:kasaterm_mobile/term_session.dart';
 import 'package:kasaterm_mobile/theme_prefs.dart';
 
@@ -165,17 +165,17 @@ void main() {
           expect(target.width, greaterThanOrEqualTo(44));
           expect(target.contains(esc.center), isTrue);
           await tester.runAsync(() async {
-            spriteCache.icon(harness);
+            iconCache.icon(harness);
             for (
               var attempt = 0;
-              attempt < 30 && spriteCache.icon(harness) == null;
+              attempt < 30 && iconCache.icon(harness) == null;
               attempt++
             ) {
               await Future<void>.delayed(const Duration(milliseconds: 10));
             }
           });
           await tester.pumpAndSettle();
-          expect(spriteCache.icon(harness), isNotNull);
+          expect(iconCache.icon(harness), isNotNull);
           if (width == 390) {
             await expectLater(
               find.byType(MaterialApp),

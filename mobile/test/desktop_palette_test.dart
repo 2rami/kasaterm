@@ -108,7 +108,7 @@ void main() {
     phoneThemeMode.value = ThemeMode.system;
     await tester.pumpAndSettle();
     expect(seen.brightness, Brightness.dark);
-    expect(seen.scaffoldBackgroundColor, groundOf(dark: true, bg: Color(darkPreset.bg), surface: Color(darkPreset.surface)));
+    expect(seen.scaffoldBackgroundColor, groundOf(darkPreset));
     expect(seen.colorScheme.primary, Color(darkPreset.accent));
   });
 

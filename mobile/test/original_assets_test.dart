@@ -4,7 +4,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kasaterm_mobile/original_assets.dart';
-import 'package:kasaterm_mobile/sprite_cache.dart';
 import 'package:kasaterm_mobile/student_art.dart';
 import 'package:kasaterm_mobile/twins_loading.dart';
 
@@ -37,15 +36,9 @@ void main() {
     }
   });
 
-  test('unknown legacy sprites keep terminal text instead of requesting removed files', () {
-    final cache = SpriteCache();
-    expect(cache.available('kasa_shio', 'idle'), isFalse);
-    expect(cache.frame('kasa_shio', 'idle', 0), isNull);
-    expect(cache.available(tsuyuSlug, 'idle'), isTrue);
-    expect(cache.available(ameSlug, 'idle'), isTrue);
+  test('saved rooms with the old identifiers keep the same art', () {
     expect(originalCharacterAssets['kasa_sky'], originalCharacterAssets[tsuyuSlug]);
     expect(originalCharacterAssets['kasa_amber'], originalCharacterAssets[ameSlug]);
-    cache.dispose();
   });
 
   testWidgets('loading uses the umbrella scene and refresh uses the icon artwork', (tester) async {

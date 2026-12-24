@@ -25,10 +25,6 @@ class SpriteSlot {
       SpriteSlot(motion, row + dRow, col + dCol, rows, cols);
 }
 
-const spriteWalkFrames = 6;
-const spriteIdleFrames = 4;
-const spriteWalkFrameMs = 140;
-const spriteIdleFrameMs = 200;
 const _inputStandingRows = 3;
 const _standCells = 4.0;
 const _promptTint = 0.22;

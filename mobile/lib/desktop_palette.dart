@@ -13,6 +13,13 @@ const _darkBg = 0.25, _darkText = 0.93;
 /// 강조·위험색이 바탕 위 글자로도 읽히는 바닥 — 데스크톱 `accent_text_bg` 와 같은 4.5.
 const _inkContrast = 4.5;
 
+/// 폰 화면의 바탕 — 어두운 테마는 팔레트에서 더 어두운 색을 한 단 더 내린다. 데스크톱의 터미널 바탕을 그대로 깔면
+/// 폰에서는 화면 전체가 뿌연 회색이고, 그 위의 칸과 판이 떠 보이지 않았다.
+Color groundOf(DesignTokens t) {
+  final (bg, surface) = (Color(t.bg), Color(t.surface));
+  return t.dark ? Color.lerp(luminance(bg) < luminance(surface) ? bg : surface, const Color(0xff000000), 0.16)! : bg;
+}
+
 extension DesktopPalette on DesignTokens {
   /// 배경 밝기로 본 명암. 서버 응답의 `dark` 는 테마 키가 `light` 인지만 봐서 카푸치노 라테 같은
   /// 밝은 프리셋도 어둡다고 한다 — 데스크톱 `is_light` 와 같은 BT.601 휘도로 다시 잰다.

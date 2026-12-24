@@ -1310,6 +1310,8 @@ class _TerminalScreenState extends State<TerminalScreen> {
       onViewport: s.setViewport,
       onWheel: s.scrollsApp ? s.wheel : null,
       fullScreen: s.grid.alt,
+      artServer: widget.server,
+      artMachine: pane.machine,
       // 웹 셸엔 학생이 없다 — 데스크톱 pane 만 학생 꾸밈을 입는다.
       student: pane.isWebShell
           ? null

@@ -13,10 +13,11 @@ import 'desktop_palette.dart';
 import 'fill_viewer.dart';
 import 'grid.dart';
 import 'grid_select.dart';
+import 'icon_cache.dart';
 import 'links.dart';
 import 'reflow.dart';
 import 'server.dart';
-import 'sprite_cache.dart';
+import 'student_walk.dart';
 import 'term_type_prefs.dart';
 
 /// 테마의 기본 fg/bg 와 256 팔레트 버전을 한데 묶는다.
@@ -31,17 +32,6 @@ class TerminalPalette {
     this.sourceFg,
     this.sourceBg,
   });
-
-  /// 데스크톱이 지금 쓰는 색 그대로 — 같은 학생 화면이 폰에서도 같은 얼굴로 보인다.
-  TerminalPalette.fromTokens(DesignTokens t)
-    : dark = t.dark,
-      fg = Color(t.fg),
-      bg = Color(t.bg),
-      cursor = Color(t.accent),
-      ansi = t.ansi,
-      minContrast = t.minContrast,
-      sourceFg = null,
-      sourceBg = null;
 
   final bool dark;
   final Color fg;
@@ -62,13 +52,14 @@ class TerminalPalette {
     Color? cursorOverride,
   }) {
     if (source != null) {
-      if (mode == ThemeMode.system && cursorOverride == null) return TerminalPalette.fromTokens(source);
-      // 앱 테마와 같은 뒤집힌 팔레트 — 터미널 바탕만 폰 기본색이면 상단 바와 칸 사이에 이음매가 보인다.
       final t = mode == ThemeMode.system ? source : source.inBrightness(dark: mode == ThemeMode.dark);
+      final theme = Theme.of(context);
       return TerminalPalette(
         dark: t.dark,
         fg: Color(t.fg),
-        bg: Color(t.bg),
+        // 상단 바·키 줄과 한 바탕이라야 이음매가 없다. 칸이 사는 기기의 테마가 달라도 화면 바탕을 따르고, 밝기가 반대라
+        // 글자가 안 읽힐 때만 그 기기 색으로 간다.
+        bg: (theme.brightness == Brightness.dark) == t.looksDark ? theme.scaffoldBackgroundColor : groundOf(t),
         cursor: cursorOverride ?? Color(t.accent),
         ansi: t.ansi,
         minContrast: source.minContrast,
@@ -81,12 +72,13 @@ class TerminalPalette {
 
   /// 서버 색을 아직 못 받았을 때의 앱 기본색.
   static TerminalPalette of(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
     final dark = scheme.brightness == Brightness.dark;
     return TerminalPalette(
       dark: dark,
       fg: dark ? const Color(0xffc0caf5) : const Color(0xff15294a),
-      bg: dark ? const Color(0xff12161c) : Colors.white,
+      bg: theme.scaffoldBackgroundColor,
       cursor: scheme.primary,
       ansi: dark ? base16Dark : base16Light,
     );
@@ -465,8 +457,9 @@ class _GridPainter extends CustomPainter {
     required this.palette,
     required this.metrics,
     required this.cache,
-    this.slug,
-    this.sprites,
+    this.icons,
+    this.walk,
+    this.idle,
     this.walkFrame = 0,
     this.idleFrame = 0,
     this.composing,
@@ -479,8 +472,9 @@ class _GridPainter extends CustomPainter {
   final TerminalPalette palette;
   final _CellMetrics metrics;
   final _RowCache cache;
-  final String? slug;
-  final SpriteCache? sprites;
+  final IconCache? icons;
+  final WalkSheet? walk;
+  final WalkSheet? idle;
   final int walkFrame;
   final int idleFrame;
 
@@ -607,12 +601,11 @@ class _GridPainter extends CustomPainter {
     return cells;
   }
 
-  /// 데스크톱 `paint_student_overlays` 와 같이 셀 **위**에 얹는다 — 픽셀 도트라 보간 없이.
+  /// 데스크톱 `paint_student_overlays` 와 같이 셀 **위**에 얹는다.
   void _paintSprites(Canvas canvas) {
-    final slug = this.slug;
-    final sprites = this.sprites;
-    if (sprites == null || grid.slots.isEmpty) return;
-    final paint = Paint()..filterQuality = FilterQuality.none;
+    final icons = this.icons;
+    if (icons == null || grid.slots.isEmpty) return;
+    final paint = Paint()..filterQuality = FilterQuality.medium;
     for (final s in grid.slots) {
       final box = Rect.fromLTWH(
         s.col * metrics.width,
@@ -621,7 +614,7 @@ class _GridPainter extends CustomPainter {
         s.rows * metrics.height,
       );
       if (s.motion.startsWith('icon:')) {
-        final img = sprites.icon(s.motion.substring(5));
+        final img = icons.icon(s.motion.substring(5));
         if (img == null) continue;
         // 데스크톱 paint_status_model_icons — 칸 안 가운데, 높이의 72%·폭의 78% 중 작은 쪽.
         final size = math.min(box.height * 0.72, box.width * 0.78);
@@ -643,10 +636,10 @@ class _GridPainter extends CustomPainter {
         );
         continue;
       }
-      if (slug == null) continue;
-      final i = s.motion == 'walk' ? walkFrame : idleFrame;
-      final img = sprites.frame(slug, s.motion, i);
-      if (img == null) continue;
+      final walking = s.motion == 'walk';
+      final frames = (walking ? walk : idle)?.frames;
+      if (frames == null || frames.isEmpty) continue;
+      final img = frames[(walking ? walkFrame : idleFrame) % frames.length];
       // 그림 비율은 지킨다 — 자리 상자 안에 맞춰 바닥에 세우고 가로는 가운데.
       final iw = img.width.toDouble(), ih = img.height.toDouble();
       final k = math.min(box.width / iw, box.height / ih);
@@ -781,6 +774,8 @@ class WrappedCanvas extends StatefulWidget {
     this.history = const [],
     this.historyVersion = 0,
     this.student,
+    this.artServer,
+    this.artMachine,
     this.bottomTick = 0,
     this.initialScroll,
     this.fontSize = 13,
@@ -822,6 +817,10 @@ class WrappedCanvas extends StatefulWidget {
   /// 학생 꾸밈(도트·학생색). 셸 화면처럼 학생이 없으면 null.
   final StudentStyle? student;
 
+  /// 캐릭터 그림을 받을 데스크톱과 그 칸이 사는 기기. 없으면 그림 없이 색만 입는다.
+  final Server? artServer;
+  final String? artMachine;
+
   /// 값이 바뀌면 맨 아래로 내려간다 — 답장·키를 보낸 순간(터미널이 입력에 바닥으로
   /// 내려가는 것과 같다).
   final int bottomTick;
@@ -856,7 +855,8 @@ class _WrappedCanvasState extends State<WrappedCanvas> {
   @override
   void initState() {
     super.initState();
-    spriteCache.addListener(_repaint);
+    iconCache.addListener(_repaint);
+    _loadArt();
     termType.addListener(_retype);
     _scroll.addListener(_onScroll);
   }
@@ -864,10 +864,29 @@ class _WrappedCanvasState extends State<WrappedCanvas> {
   @override
   void dispose() {
     _anim?.cancel();
-    spriteCache.removeListener(_repaint);
+    iconCache.removeListener(_repaint);
     termType.removeListener(_retype);
     _scroll.dispose();
     super.dispose();
+  }
+
+  WalkSheet? _walk;
+  WalkSheet? _idle;
+
+  /// 걷기와 서 있기를 데스크톱에서 받는다 — 테마·바꾼 그림이 PC 와 같아야 한다. 못 받으면 스피너 글자가 그대로 선다.
+  void _loadArt() {
+    final (server, slug, machine) = (widget.artServer, widget.student?.slug, widget.artMachine);
+    _walk = _idle = null;
+    if (server == null || slug == null) return;
+    for (final motion in const ['walk', 'idle']) {
+      void put(WalkSheet? s) => motion == 'walk' ? _walk = s : _idle = s;
+      put(walkSheets.ready(server, slug, machine, motion: motion));
+      walkSheets.load(server, slug, machine, motion: motion).then((s) {
+        if (!mounted || s == null) return;
+        if (server != widget.artServer || slug != widget.student?.slug || machine != widget.artMachine) return;
+        setState(() => put(s));
+      });
+    }
   }
 
   void _retype() => setState(() {
@@ -915,6 +934,9 @@ class _WrappedCanvasState extends State<WrappedCanvas> {
       _wide = null;
     }
     if (old.onViewport != widget.onViewport) _reported = null;
+    if (old.artServer != widget.artServer || old.artMachine != widget.artMachine || old.student?.slug != widget.student?.slug) {
+      _loadArt();
+    }
     if (old.bottomTick != widget.bottomTick && _scroll.hasClients) {
       final tick = widget.bottomTick;
       // Scroll notifications also rebuild AppBar, outside this subtree's build.
@@ -992,8 +1014,8 @@ class _WrappedCanvasState extends State<WrappedCanvas> {
                 userName: st.userName,
                 accent: st.accent,
                 bg: st.bg,
-                hasWalk: slug != null && spriteCache.available(slug, 'walk'),
-                hasIdle: slug != null && spriteCache.available(slug, 'idle'),
+                hasWalk: _walk != null,
+                hasIdle: _idle != null,
                 codex: st.codex,
                 session: st.session,
                 branch: st.branch,
@@ -1048,16 +1070,17 @@ class _WrappedCanvasState extends State<WrappedCanvas> {
         CombinedGrid(history, live, historySlots: historySlots),
         cols,
       );
-      final walkFrame = (t * 1000 ~/ spriteWalkFrameMs) % spriteWalkFrames;
-      final idleFrame = (t * 1000 ~/ spriteIdleFrameMs) % spriteIdleFrames;
+      final walkFrame = _walk?.frameAt(t) ?? 0;
+      final idleFrame = _idle?.frameAt(t) ?? 0;
       _GridPainter painter(GridLines g) => _GridPainter(
         grid: g,
         version: widget.version,
         palette: widget.palette,
         metrics: metrics,
         cache: _cache,
-        slug: slug,
-        sprites: spriteCache,
+        icons: iconCache,
+        walk: _walk,
+        idle: _idle,
         walkFrame: walkFrame,
         idleFrame: idleFrame,
         composing: widget.composing,
