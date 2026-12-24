@@ -323,7 +323,7 @@ class RoomFaces extends StatelessWidget {
               bottom: -3,
               child: DecoratedBox(
                 decoration: BoxDecoration(color: ground, borderRadius: BorderRadius.circular(12)),
-                child: Padding(padding: const EdgeInsets.all(2), child: signal == null ? _typing() : _corner(context, signal)),
+                child: Padding(padding: const EdgeInsets.all(2), child: signal == null ? _typing() : SignalMark(signal)),
               ),
             ),
         ],
@@ -339,21 +339,6 @@ class RoomFaces extends StatelessWidget {
   }
 
   Widget _typing() => const TypingDots(key: ValueKey('room-working'), color: StatusStyle.success, ink: Color(0xff16181d));
-
-  /// 뒤에서 도는 것과 압축은 부르는 표식이 아니라 지도 칸과 같은 그림을 동그라미에 앉힌다.
-  Widget _corner(BuildContext context, PaneSignal signal) {
-    final motion = switch (signal) {
-      PaneSignal.behind => MarkMotion.layers,
-      PaneSignal.compacting => MarkMotion.squeeze,
-      _ => null,
-    };
-    if (motion == null) return SignalGlyph(signal, size: 15);
-    final scheme = Theme.of(context).colorScheme;
-    return DecoratedBox(
-      decoration: BoxDecoration(color: signal.tone(scheme), shape: BoxShape.circle),
-      child: Padding(padding: const EdgeInsets.all(2.5), child: MovingMark(motion, size: 10, color: scheme.onPrimary)),
-    );
-  }
 }
 
 class _Count extends StatelessWidget {

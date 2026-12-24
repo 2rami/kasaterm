@@ -12,11 +12,12 @@ import 'package:kasaterm_mobile/screens/terminal.dart';
 
 import 'mobile_terminal_qa_test.dart' show FixtureServer, FixtureSession, fixturePane, loadFonts;
 
-const _before = [
+const _usual = [
   TermKey.esc,
   TermKey.tab,
   TermKey.ctrl,
   TermKey.interrupt,
+  TermKey.background,
   TermKey.left,
   TermKey.down,
   TermKey.up,
@@ -43,9 +44,9 @@ void main() {
   tearDown(() => keyBarLayout.value = KeyBarLayout.standard);
 
   group('KeyBarLayout', () {
-    test('기본은 ⌘ 뒤에 편집 전 키 줄 그대로, 더한 키는 「더 넣을 키」', () {
+    test('기본은 ⌘ 뒤에 자주 쓰는 키, 나머지는 「더 넣을 키」', () {
       final s = KeyBarLayout.standard;
-      expect(s.shown, [TermKey.palette, ..._before]);
+      expect(s.shown, [TermKey.palette, ..._usual]);
       expect(s.hidden, [TermKey.backTab, TermKey.home, TermKey.end, TermKey.pageUp, TermKey.pageDown, TermKey.delete]);
       expect(s.isStandard, isTrue);
     });
@@ -73,7 +74,7 @@ void main() {
     test('알약 판은 고른 차례대로, 뜻 묶음이 바뀌는 자리에서만 끊는다', () {
       expect(keyPads(KeyBarLayout.standard.shown), [
         [TermKey.palette],
-        [TermKey.esc, TermKey.tab, TermKey.ctrl, TermKey.interrupt],
+        [TermKey.esc, TermKey.tab, TermKey.ctrl, TermKey.interrupt, TermKey.background],
         [TermKey.left, TermKey.down, TermKey.up, TermKey.right],
         [TermKey.backspace, TermKey.newline, TermKey.enter],
       ]);
@@ -186,6 +187,10 @@ void main() {
     await tester.tap(keyButton(TermKey.home));
     await tester.pump();
     expect(session.sent.last, '\x1b[H');
+    await tester.ensureVisible(keyButton(TermKey.background));
+    await tester.tap(keyButton(TermKey.background));
+    await tester.pump();
+    expect(session.sent.last, '\x02');
   });
 
   testWidgets('⌘ 는 찾기 판을 열고 이 칸 동작을 맨 앞에 싣는다', (tester) async {
@@ -211,11 +216,10 @@ void main() {
     final reset = find.byKey(const Key('key-bar-reset'));
     expect(tester.widget<ButtonStyleButton>(reset).onPressed, isNull);
 
-    final belowTop = tester.getRect(find.text('더 넣을 키')).top;
     await tester.tap(keyButton(TermKey.esc));
     await tester.pump();
     expect(keyBarLayout.value.shown.contains(TermKey.esc), isFalse);
-    expect(tester.getRect(keyButton(TermKey.esc)).top, greaterThan(belowTop), reason: '아래로 빠진다');
+    expect(tester.getRect(keyButton(TermKey.esc)).top, greaterThan(tester.getRect(find.text('더 넣을 키')).top), reason: '아래로 빠진다');
 
     await tester.tap(keyButton(TermKey.home));
     await tester.pump();

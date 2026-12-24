@@ -368,6 +368,33 @@ class SignalGlyph extends StatelessWidget {
   }
 }
 
+/// 얼굴 모서리에 앉는 상태 표식 — 방 아이콘과 칸 화면 프사가 함께 쓴다. 뒤에서 도는 것과 압축은 부르는 표식이 아니라 지도 칸과
+/// 같은 그림을 동그라미에 앉힌다.
+class SignalMark extends StatelessWidget {
+  const SignalMark(this.signal, {super.key, this.size = 15});
+
+  final PaneSignal signal;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    final motion = switch (signal) {
+      PaneSignal.behind => MarkMotion.layers,
+      PaneSignal.compacting => MarkMotion.squeeze,
+      _ => null,
+    };
+    if (motion == null) return SignalGlyph(signal, size: size);
+    final scheme = Theme.of(context).colorScheme;
+    return DecoratedBox(
+      decoration: BoxDecoration(color: signal.tone(scheme), shape: BoxShape.circle),
+      child: Padding(
+        padding: EdgeInsets.all(size / 6),
+        child: MovingMark(motion, size: size * 2 / 3, color: scheme.onPrimary),
+      ),
+    );
+  }
+}
+
 class _BadgePainter extends CustomPainter {
   const _BadgePainter(this.signal, this.tone, this.ink);
   final PaneSignal signal;

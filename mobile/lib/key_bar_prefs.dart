@@ -19,6 +19,7 @@ enum TermKey {
   tab('tab', 'Tab', KeyGroup.control),
   ctrl('ctrl', 'Ctrl · 다음 글자와 함께', KeyGroup.control),
   interrupt('ctrl-c', '멈추기 · Ctrl-C', KeyGroup.control),
+  background('ctrl-b', '백그라운드로 · Ctrl-B', KeyGroup.control),
   left('left', '왼쪽', KeyGroup.move),
   down('down', '아래', KeyGroup.move),
   up('up', '위', KeyGroup.move),
@@ -73,7 +74,7 @@ class KeyBarLayout {
       if (!shown.contains(k)) k,
   ];
 
-  /// 기본은 맨 앞 ⌘ 뒤에 편집이 생기기 전 키 줄 그대로다. 그 뒤에 더한 키는 「더 넣을 키」에 둔다.
+  /// 처음부터 보일 만큼 자주 쓰는 키가 아니면 「더 넣을 키」에 둔다.
   static final standard = KeyBarLayout._(TermKey.values.where((k) => !_addedLater.contains(k)));
   static const _addedLater = {
     TermKey.backTab,
@@ -99,7 +100,7 @@ class KeyBarLayout {
     return KeyBarLayout._(next);
   }
 
-  /// 저장할 때 키 줄에 없는 키도 적어 둔다 — 그래야 다음 판에서 새로 생긴 키와 일부러 뺀 키를 가른다.
+  /// 저장할 때 키 줄에 없는 키도 적어 둔다 — 그래야 다음 버전에서 새로 생긴 키와 일부러 뺀 키를 가른다.
   String encode() => jsonEncode({
     'order': [
       for (final k in [...shown, ...hidden]) k.id,

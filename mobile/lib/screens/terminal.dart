@@ -28,6 +28,9 @@ import '../photo_attachment_button.dart';
 import '../hub_model.dart';
 import '../look.dart';
 import '../server.dart';
+import '../mark_motion.dart';
+import '../pane_signal.dart';
+import '../status_face.dart';
 import '../status_style.dart';
 import '../student_art.dart';
 import '../term_session.dart';
@@ -841,10 +844,13 @@ class _TerminalScreenState extends State<TerminalScreen> {
             ),
             title: Row(
               children: [
-                Hero(
-                  tag: 'face-${pane.machine}-${pane.id}',
-                  // 화면의 주인공은 프사(사진) — 목록의 도트가 여기로 날아와 얼굴이 된다.
-                  child: StudentFace.of(pane, server: widget.server, size: compact ? 28 : 40),
+                // 화면의 주인공은 프사(사진) — 목록의 도트가 여기로 날아와 얼굴이 된다.
+                StatusFace(
+                  heroTag: 'face-${pane.machine}-${pane.id}',
+                  pane: pane,
+                  server: widget.server,
+                  size: compact ? 28 : 40,
+                  live: s.state != TermState.gone,
                 ),
                 const SizedBox(width: 8),
                 Expanded(
@@ -877,22 +883,27 @@ class _TerminalScreenState extends State<TerminalScreen> {
                             child: Builder(
                               builder: (context) {
                               final st = StatusStyle.of(pane, scheme);
+                              // 프사가 뒤에서 도는 일을 가리키는데 글이 「쉬는 중」이면 서로 어긋난다.
+                              final behind = paneSignalOf(pane) == PaneSignal.behind;
+                              final tone = behind ? scheme.primary : st.color;
                               return Row(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
                                   if (st.live)
                                     PulseDot(color: st.color, size: 6)
+                                  else if (behind)
+                                    MovingMark(MarkMotion.layers, size: 11, color: tone)
                                   else
                                     Icon(st.icon, size: 11, color: st.color),
                                   const SizedBox(width: 3),
                                   Flexible(
                                     child: Text(
-                                      st.label,
+                                      behind ? pane.behindNames.firstOrNull ?? '백그라운드' : st.label,
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
                                       style: theme.textTheme.labelSmall
                                           ?.copyWith(
-                                            color: st.color,
+                                            color: tone,
                                             fontWeight: FontWeight.w600,
                                           ),
                                     ),
@@ -1460,6 +1471,7 @@ class _KeyBar extends StatelessWidget {
       TermKey.tab => tap(() => s.sendText('\t')),
       TermKey.ctrl => onCtrl,
       TermKey.interrupt => tap(() => s.ctrl('c')),
+      TermKey.background => tap(() => s.ctrl('b')),
       TermKey.left => tap(() => s.arrow('D')),
       TermKey.down => tap(() => s.arrow('B')),
       TermKey.up => tap(() => s.arrow('A')),
