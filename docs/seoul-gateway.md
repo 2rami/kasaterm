@@ -374,6 +374,11 @@ main 의 다른 크레이트 변경(kasa-collab·kasa-pty·kasa-socket)은 싣�
 - 앱 안 새 버전 알림의 설치 주소(`/relay/install/latest`)는 서울 관문이 내준다. 서울의 `KASA_OAUTH_PUBLIC_ORIGIN` 은 그대로 두고,
   설치 링크만 `KASA_OAUTH_SECONDARY_ORIGIN` 을 먼저 쓴다(`Config::link_origin`). 로그인·알림 얼굴 주소는 바뀌지 않는다.
 
+서울은 돌던 버전 49f254df 에 이 수정(67327152)만 얹어 교체했다(17:28:20, sha256 5ff97278…). main 의 다른 관문 변경은 싣지 않았다.
+Cargo.lock 이 저장소에 없어 새로 풀면 라이브러리가 달라지므로, 돌던 바이너리에 박힌 크레이트 버전 77개를 뽑아 맞췄다. 서비스 파일·env 변경 없음.
+교체 전 버전은 `/usr/local/bin/kasa-relay.bak-20261224-172805`(옆에 `.info`). 되돌리기는 그 파일을 제자리로 놓고 `sudo systemctl restart kasa-relay`.
+확인: 두 주소의 health·providers 200, 무토큰 보호 경로 401(전후 같음), 기기 토큰의 latest 가 새 주소, 데스크톱 셋이 34초 안에 재접속, 기록 error·panic 0.
+
 ## 되돌리기
 
 1. Cloudflare DNS `kasaterm` 을 A → 터널 CNAME 으로: 레코드를 지우고 이 맥에서
