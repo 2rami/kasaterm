@@ -363,7 +363,8 @@ impl App {
 
     /// 다시 켜면 끊길 창. 학생은 상태(일함·사람 기다림)로, 학생이 아닌 창은 도는 명령으로 본다.
     /// `restart_facts` 는 상태가 잡힌 셸을 학생으로 쳐 그 안의 명령을 안 본다 — 빌드가 도는 셸을
-    /// 놓친 채 다시 켜면 그 빌드가 끊긴다. 앱 밖 프로세스가 쥔 셸(`pty_holder`)은 다시 켜도 그대로 돌아 세지 않는다.
+    /// 놓친 채 다시 켜면 그 빌드가 끊긴다. 앱 밖 프로세스가 쥔 셸(`pty_holder`)과 다른 기기 칸의 거울은 다시 켜도 그대로
+    /// 돌아 세지 않는다 — 거울을 세던 때는 다른 기기의 캐릭터가 일하는 동안 저절로 다시 켜기가 막혔다.
     fn update_interrupted_panes(&self) -> Vec<String> {
         let mut ids: Vec<&String> = self.pty.keys().collect();
         ids.sort();
@@ -372,7 +373,7 @@ impl App {
             busy.push("세션 복원 중".into());
         }
         for id in ids {
-            if self.outlives_app(id) {
+            if self.outlives_app(id) || kasa_remote::remote::is_remote_pane(id) {
                 continue;
             }
             let resolved = self.collab.hub.resolved(id);
