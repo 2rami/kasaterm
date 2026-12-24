@@ -2566,7 +2566,7 @@ impl App {
             if sb_sliding { g.push_clip(sb_paint_x, 0.0, sb_paint_w, sb_win_h); }
             let new_room_key = self.tmux.is_none();
             crate::sidebar_navigation::draw(g, &mut self.info, sb_cursor, tab_strip_w,
-                (tab_strip_x, sb_view.0, tab_strip_w, sb_full_h), new_room_key, &self.pane_options);
+                (tab_strip_x, sb_view.0, tab_strip_w, sb_full_h), sidebar_tray.map(|tray| tray.line_y), new_room_key, &self.pane_options);
             crate::sidebar_navigation::activity::draw(g, &mut self.activity, sb_cursor,
                 (tab_strip_x, sb_view.0, tab_strip_w, sb_full_h), self.sidebar_scroll_px);
             self.statusbar.activity_on = self.activity.on;
@@ -3282,7 +3282,6 @@ impl App {
                     &strip,
                     &sidebar::Edges {
                         tabs: &sb_tabs,
-                        plus: sb_plus,
                         over_before: sb_over_before,
                         over_after: sb_over_after,
                         scroll: sb_scroll,

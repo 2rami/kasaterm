@@ -5060,10 +5060,6 @@ impl ApplicationHandler<UserEvent> for App {
                         window.request_redraw();
                         return;
                     }
-                    if self.tray_icon_click(cx, cy) {
-                        window.request_redraw();
-                        return;
-                    }
                     if self.activity_press((cx, cy)) {
                         window.request_redraw();
                         return;

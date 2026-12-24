@@ -3813,7 +3813,7 @@ fn paint_sidebar_place(g: &mut gpu::GpuRenderer, s: &Snapshot, hits: &mut Vec<Hi
         (*label, *item == s.pane_options.sidebar_text, SettingsAction::PaneOption(crate::pane_options::Change::SidebarText(*item)))
     }).collect();
     choice_row(g, s, hits, x, y, w, "사이드바 글자 크기", &sizes);
-    use crate::{pane_options::Change, sidebar_menu::Edit};
+    use crate::{pane_options::Change, sidebar_menu::{Edit, Place}};
     let (p, change) = (s.pane_options, SettingsAction::PaneOption);
     choice_row(g, s, hits, x, y, w, "기기 고르기", &[
         ("이름을 눌러서", !p.device_row, change(Change::DeviceRow(false))),
@@ -3832,13 +3832,10 @@ fn paint_sidebar_place(g: &mut gpu::GpuRenderer, s: &Snapshot, hits: &mut Vec<Hi
     *y += 12.0;
     section_title(g, x, *y, "사이드바 메뉴", "");
     *y += 54.0;
-    for (item, on) in p.sidebar_menu.all() {
-        choice_row(g, s, hits, x, y, w, item.label(), &[
-            ("보이기", on, change(Change::SidebarMenu(Edit::Show(item, true)))),
-            ("숨기기", !on, change(Change::SidebarMenu(Edit::Show(item, false)))),
-            ("앞으로", false, change(Change::SidebarMenu(Edit::Move(item, false)))),
-            ("뒤로", false, change(Change::SidebarMenu(Edit::Move(item, true)))),
-        ]);
+    for (item, place) in p.sidebar_menu.all() {
+        let mut choices = Place::CHOICES.map(|(to, label)| (label, to == place, change(Change::SidebarMenu(Edit::Put(item, to))))).to_vec();
+        choices.extend([("앞으로", false), ("뒤로", true)].map(|(label, later)| (label, false, change(Change::SidebarMenu(Edit::Move(item, later))))));
+        choice_row(g, s, hits, x, y, w, item.label(), &choices);
     }
     choice_row(g, s, hits, x, y, w, "메뉴 되돌리기", &[("기본값으로", false, change(Change::SidebarMenu(Edit::Reset)))]);
     *y += 12.0;

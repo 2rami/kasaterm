@@ -79,6 +79,11 @@ impl App {
                 let (before, active) = (self.windows.len(), self.active_window);
                 click(self, hit_of(self, &|a| matches!(a, Action::NewLocalRoom)));
                 check("plus_makes_a_room", self.windows.len() == before + 1 && self.active_window != active);
+                let bell = self.sidebar_tool_rect(crate::sidebar_menu::Item::Bell);
+                check("bell_sits_in_the_bottom_row", bell.is_some_and(|r| r.1 > self.sidebar_content_top() + 200.0));
+                click(self, bell);
+                check("bell_opens_the_notices", matches!(self.statusbar.popover, Some((state::StatusbarPopover::Notes, _))));
+                self.statusbar.popover = None;
             }
             5 => {
                 let active = self.active_window;

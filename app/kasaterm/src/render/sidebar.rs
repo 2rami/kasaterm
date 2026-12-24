@@ -45,7 +45,6 @@ pub(super) struct Panes<'a> {
 #[derive(Clone, Copy)]
 pub(super) struct Edges<'a> {
     pub tabs: &'a [(usize, Rect)],
-    pub plus: Rect,
     pub over_before: bool,
     pub over_after: bool,
     pub scroll: Option<(f32, f32, f32, f32)>,
@@ -512,7 +511,6 @@ pub(super) fn paint_edges(g: &mut gpu::GpuRenderer, s: &Strip, e: &Edges<'_>) {
     let Strip { x: tab_strip_x, w: tab_strip_w, view: sb_view, cursor: sb_cursor } = *s;
     let Edges {
         tabs: sb_tabs,
-        plus: sb_plus,
         over_before: sb_over_before,
         over_after: sb_over_after,
         scroll: sb_scroll,
@@ -521,30 +519,6 @@ pub(super) fn paint_edges(g: &mut gpu::GpuRenderer, s: &Strip, e: &Edges<'_>) {
         tray: sidebar_tray,
         disk,
     } = *e;
-    // Device creation lives below the shared device list; each device header owns room creation.
-    let (px, py, pw, ph) = sb_plus;
-    if pw > 0.0 {
-        let plus_hover = sb_cursor.0 >= px
-            && sb_cursor.0 <= px + pw
-            && sb_cursor.1 >= py
-            && sb_cursor.1 <= py + ph;
-        if plus_hover {
-            hover_rect(g, px, py, pw, ph, theme::radius_md());
-        }
-        let label = if Density::sidebar(tab_strip_w).is_wide() { "기기 추가 · 컴퓨터·폰 연결" } else { "기기 추가" };
-        let label_w = g.measure_chrome_text(label, 11.5, false);
-        let show_label = pw >= label_w + theme::ICON_SIZE + 24.0;
-        let total_w = theme::ICON_SIZE + if show_label { 8.0 + label_w } else { 0.0 };
-        let left = px + (pw - total_w) / 2.0;
-        g.queue_icon("monitor", left, py + (ph - theme::ICON_SIZE) / 2.0,
-            theme::ICON_SIZE, if plus_hover { theme::text() } else { theme::text_dim() });
-        g.queue_icon("plus", left + theme::ICON_SIZE - 4.0, py + ph / 2.0 + 1.0,
-            8.0, if plus_hover { theme::text() } else { theme::text_dim() });
-        if show_label {
-            g.draw_text(left + theme::ICON_SIZE + 8.0, py + (ph - 11.5) / 2.0 - 1.0,
-                label, gpu::DrawOpts { font_size: 11.5, color: theme::text_dim(), bold: false, italic: false });
-        }
-    }
     // Overflow chevrons: up in the slot above the first tab, down
     // under the "+" — more windows exist past that edge, wheel
     // over the strip scrolls the run.
@@ -561,7 +535,7 @@ pub(super) fn paint_edges(g: &mut gpu::GpuRenderer, s: &Strip, e: &Edges<'_>) {
             );
         }
         if sb_over_after {
-            g.queue_icon("chevron-down", ccx, py + ph + 4.0, cis, theme::text_mute());
+            g.queue_icon("chevron-down", ccx, sb_view.0 + sb_view.1 + 2.0, cis, theme::text_mute());
         }
     }
     // 목록이 넘칠 때의 가장자리 표시 — 파일트리 칼럼과 같은 모양이다
@@ -640,7 +614,7 @@ pub(super) fn paint_edges(g: &mut gpu::GpuRenderer, s: &Strip, e: &Edges<'_>) {
             g.rect(fr.0, by - 1.5, fr.2, 3.0, theme::accent());
         }
     }
-    // ── 하단 트레이 ── 기기 추가. 목록과 얇은 선으로
+    // ── 하단 줄 ── 사용량과 메뉴. 목록과 얇은 선으로
     // 갈라 "목록의 마지막 항목"이 아니라 별도 층으로 읽히게 한다.
     // "+" 피커가 열려 있으면 스킵 — 팝업이 이 자리를 덮는데 아이콘
     // 글리프는 rect 위 레이어라 비쳐 올라온다(가려지는 chrome 은 안
@@ -651,8 +625,6 @@ pub(super) fn paint_edges(g: &mut gpu::GpuRenderer, s: &Strip, e: &Edges<'_>) {
                 crate::disk_warning::paint_card(g, rect, card, sb_cursor);
             }
             let line_y = tray.line_y;
-            // 맥 본창은 아래 줄이 없다 — 누를 것이 없으면 선도 긋지 않는다.
-            if pw <= 0.0 { return; }
             g.rect(
                 tab_strip_x + SIDEBAR_TAB_INSET,
                 line_y,

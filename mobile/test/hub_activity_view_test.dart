@@ -17,8 +17,8 @@ Future<void> flush(WidgetTester tester) async {
   }
 }
 
-Future<HubFixture> pumpHub(WidgetTester tester) async {
-  final fixture = HubFixture();
+Future<HubFixture> pumpHub(WidgetTester tester, {HubFixture? given}) async {
+  final fixture = given ?? HubFixture();
   tester.view.physicalSize = const Size(390, 844);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
@@ -69,6 +69,18 @@ void main() {
     await tester.tapAt(const Offset(200, 20));
     await flush(tester);
     expect(board, findsNothing);
+  });
+
+  testWidgets('일하는 중인 칸은 알림에 서지 않는다', (tester) async {
+    final fixture = HubFixture();
+    fixture.rows[1]['status'] = 'working';
+    await pumpHub(tester, given: fixture);
+    await tester.tap(find.byKey(const Key('hub-menu-bell')));
+    await flush(tester);
+    final board = find.byKey(const Key('activity-board'));
+    expect(find.descendant(of: board, matching: find.text('계획 검토')), findsOneWidget);
+    expect(find.descendant(of: board, matching: find.text('화면 구현')), findsNothing);
+    expect(find.descendant(of: board, matching: find.text('작업')), findsNothing);
   });
 
   testWidgets('새 방을 만드는 동안 이름 줄의 「+」는 돌고 눌리지 않는다', (tester) async {

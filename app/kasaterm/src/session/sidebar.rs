@@ -217,8 +217,7 @@ impl App {
         // 멀쩡해 보이고 카드만 엉뚱한 자리에 있는 종류의 버그가 된다.
         let bottom_h = self.status_h();
         let disk_h = if self.tray_icons() { 0.0 } else { self.disk_card_h() };
-        let tray_h = if self.tray_icons() { 0.0 } else { SIDEBAR_TRAY_H };
-        (win_h - bottom_h - top - tray_h - disk_h - 24.0).max(SIDEBAR_TAB_H + SIDEBAR_TAB_GAP)
+        (win_h - bottom_h - top - SIDEBAR_TRAY_H - disk_h - 24.0).max(SIDEBAR_TAB_H + SIDEBAR_TAB_GAP)
     }
 
     /// 방 목록 스크롤 기하 — `(view_top, viewport_h, content_h, scrolled_px)`.
@@ -311,8 +310,7 @@ impl App {
         }
         // 활동 보기가 방 카드 자리를 다 쓴다 — 카드 자리를 남기면 안 보이는 카드가 눌린다.
         if self.activity.on {
-            let plus = self.sidebar_tray_rects(win_h).map_or((0.0, 0.0, 0.0, 0.0), |tray| tray.plus);
-            return (Vec::new(), Vec::new(), plus, Vec::new(), Vec::new(), Vec::new());
+            return (Vec::new(), Vec::new(), (0.0, 0.0, 0.0, 0.0), Vec::new(), Vec::new(), Vec::new());
         }
         let metrics = crate::chrome::SidebarMetrics::new(self.tab_strip_w());
         let tab_x = self.tab_strip_x() + SIDEBAR_TAB_INSET;
@@ -449,13 +447,8 @@ impl App {
             }
             y += h + SIDEBAR_TAB_GAP;
         }
-        // `+` 는 목록 꼬리가 아니라 하단 트레이의 왼쪽 칸이다 — 세션이 늘어도 자리가
-        // 안 움직인다. 트레이가 없는 배치(top 탭·사이드바 접힘)에서는 어차피 이
-        // 분기를 안 타므로 폴백은 목록 꼬리 그대로.
-        let plus = self
-            .sidebar_tray_rects(win_h)
-            .map_or_else(|| (tab_x, y, tab_w, 28.0), |t| t.plus);
-        (tabs, closes, plus, rows, mini, undock)
+        // 새 방 단추는 메뉴에 있다 — 목록에는 가로 탭일 때만 「+」 자리가 있다.
+        (tabs, closes, (0.0, 0.0, 0.0, 0.0), rows, mini, undock)
     }
 }
 

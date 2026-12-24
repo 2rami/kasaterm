@@ -299,7 +299,8 @@ class _HubScreenState extends State<HubScreen> with HubInteractions implements P
     server: widget.server,
     onOpen: onOpen ?? _open,
     now: (context, open) {
-      final groups = _groups();
+      // 일하는 중인 칸은 알릴 것이 아니다 — 방 화면이 이미 말한다.
+      final groups = [for (final g in _groups()) if (g.state != ActivityState.working) g];
       return groups.isEmpty
           ? null
           : ActivityBoard(server: widget.server, groups: groups, deviceName: _deviceName, onOpen: open);
@@ -432,7 +433,7 @@ class _HubScreenState extends State<HubScreen> with HubInteractions implements P
         '알림',
         Glyphs.notifications_outlined,
         () => _openBell(onOpen: (q) => _openFromPalette(q, online: true)),
-        subtitle: _model.unread > 0 ? '안 읽은 쪽지 ${_model.unread}' : '답을 기다리는 칸 · 일하는 칸 · 쪽지',
+        subtitle: _model.unread > 0 ? '안 읽은 쪽지 ${_model.unread}' : '답을 기다리는 칸 · 쪽지',
         keywords: '활동 종 쪽지 기다림 승인 질문 하는 중 끝냄 막힘 답',
       ));
     }

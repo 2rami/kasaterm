@@ -782,7 +782,7 @@ pub(crate) fn update_waiting() -> Option<Option<crate::update_card::Badge>> {
 /// 사용량 고리 한 개의 지름.
 const RING: f32 = 14.0;
 
-/// 맥 본창 맨 윗줄의 사용량 물방울. 누름 자리는 상태줄 칩과 같은 칸에 적어 같은 계정 메뉴가 열린다. 글로 된 툴팁은 돌려주어
+/// 맥 본창 사이드바 맨 아래 줄의 사용량 — 물방울 옆에 쓴 몫을 적고, 좁으면 물방울만 남긴다. 누름 자리는 상태줄 칩과 같은 칸에 적어 같은 계정 메뉴가 열린다. 글로 된 툴팁은 돌려주어
 /// 렌더의 호버 글 자리에서 띄운다.
 pub(super) fn paint_tray(
     g: &mut gpu::GpuRenderer,
@@ -803,15 +803,26 @@ pub(super) fn paint_tray(
     let within = |r: (f32, f32, f32, f32)| cursor.0 >= r.0 && cursor.0 < r.0 + r.2 && cursor.1 >= r.1 && cursor.1 < r.1 + r.3;
     let mut tip = None;
     let badges = accounts::badges(f);
-    if let Some((r, rings)) = tray.usage.zip(accounts::rings(&badges)) {
+    if let Some((room, rings)) = tray.usage.zip(accounts::rings(&badges)) {
+        let color = |pct: &Option<f32>| match pct { Some(p) if !rings.muted => usage_pct_color(*p), _ => theme::text_mute() };
+        let said = rings.values.map(|pct| pct.map_or("–".to_string(), |p| format!("{p:.0}%")));
+        let widths = said.each_ref().map(|t| g.measure_chrome_text(t, 11.0, false));
+        let full = 8.0 + widths.iter().map(|w| RING + 4.0 + w + 9.0).sum::<f32>();
+        let words = full <= room.2;
+        let r = (room.0, room.1, if words { full } else { 12.0 + 2.0 * RING + 3.0 }, room.3);
         if within(r) { g.round_rect_fill(r.0, r.1, r.2, r.3, 7.0, theme::surface_hover()); g.hover_pointer = true; }
-        for (i, pct) in rings.values.iter().enumerate() {
-            let color = match pct { Some(p) if !rings.muted => usage_pct_color(*p), _ => theme::text_mute() };
-            g.queue_icon(&crate::statusbar::usage_ring_name(pct.unwrap_or(0.0)), r.0 + 5.0 + i as f32 * (RING + 3.0), r.1 + (r.3 - RING) / 2.0, RING, color);
+        let mut x = r.0 + 6.0;
+        for ((pct, said), w) in rings.values.iter().zip(&said).zip(widths) {
+            g.queue_icon(&crate::statusbar::usage_ring_name(pct.unwrap_or(0.0)), x, r.1 + (r.3 - RING) / 2.0, RING, color(pct));
+            x += RING + 3.0;
+            if words {
+                g.draw_text(x + 1.0, r.1 + (r.3 - 11.0) / 2.0 - 1.0, said, gpu::DrawOpts { font_size: 11.0, color: theme::text_dim(), bold: false, italic: false });
+                x += w + 10.0;
+            }
         }
         *account_rect = Some(r);
         bar.usage_rect = Some(r);
-        if within(r) { tip = Some((cursor.0, r.1 + r.3 + 6.0, format!("사용량 — {}", rings.tip))); }
+        if within(r) { tip = Some((cursor.0, r.1 - 24.0, format!("사용량 — {}", rings.tip))); }
     }
     tip
 }

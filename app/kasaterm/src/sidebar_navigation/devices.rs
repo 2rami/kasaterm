@@ -530,14 +530,20 @@ fn draw_tool(g: &mut gpu::GpuRenderer, nav: &mut NavigationState, item: Item, r:
     nav.hits.push((action, r));
 }
 
-/// 이름 줄 오른쪽의 메뉴들. 새 방은 고른 기기에 만들고, 끊긴 기기에는 만들 수 없어 빠진다. 이름이 쓸 오른쪽 끝을 돌려준다.
+/// 이름 줄 오른쪽의 메뉴들. 이름이 쓸 오른쪽 끝을 돌려준다.
 pub(super) fn draw_tools(g: &mut gpu::GpuRenderer, info: &mut state::InfoState, menu: Menu, (left, top, width): (f32, f32, f32), new_room_key: bool, cursor: (f32, f32)) -> f32 {
+    let slots = crate::sidebar_menu::slots(menu, left, top, width);
+    let end = slots.first().map_or(left + width - 9.0, |(_, r)| r.0 - 4.0);
+    draw_slots(g, info, slots, new_room_key, cursor);
+    end
+}
+
+/// 새 방은 고른 기기에 만들고, 끊긴 기기에는 만들 수 없어 빠진다.
+pub(super) fn draw_slots(g: &mut gpu::GpuRenderer, info: &mut state::InfoState, slots: Vec<(Item, Rect)>, new_room_key: bool, cursor: (f32, f32)) {
     use crate::shortcuts::Shortcut;
     let shown = shown_device(&info.navigation, &info.machines_col.machines).to_string();
     let machine = info.machines_col.machines.iter().find(|m| m.label == shown);
     let (local, online) = (machine.is_none(), machine.is_none_or(|m| m.online));
-    let slots = crate::sidebar_menu::slots(menu, left, top, width);
-    let end = slots.first().map_or(left + width - 9.0, |(_, r)| r.0 - 4.0);
     for (item, r) in slots {
         let (action, shortcut) = match item {
             Item::NewRoom if !online => continue,
@@ -548,7 +554,6 @@ pub(super) fn draw_tools(g: &mut gpu::GpuRenderer, info: &mut state::InfoState, 
         };
         draw_tool(g, &mut info.navigation, item, r, action, shortcut, cursor);
     }
-    end
 }
 
 /// 기기 이름과 여닫는 꺾쇠. 기기가 하나뿐이면 고를 것이 없어 이름만 선다. 다른 기기가 부르면 그 수가 옆에 붙는다.

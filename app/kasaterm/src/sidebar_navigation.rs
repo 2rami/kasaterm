@@ -841,7 +841,7 @@ fn draw_rows(
     g.pop_clip();
 }
 
-pub(crate) fn draw(g: &mut gpu::GpuRenderer, info: &mut state::InfoState, cursor: (f32, f32), width: f32, viewport: Rect, new_room_key: bool, look: &crate::pane_options::PaneOptions) {
+pub(crate) fn draw(g: &mut gpu::GpuRenderer, info: &mut state::InfoState, cursor: (f32, f32), width: f32, viewport: Rect, foot: Option<f32>, new_room_key: bool, look: &crate::pane_options::PaneOptions) {
     let nav = &mut info.navigation;
     nav.hits.clear();
     nav.device_views.clear();
@@ -861,6 +861,7 @@ pub(crate) fn draw(g: &mut gpu::GpuRenderer, info: &mut state::InfoState, cursor
         let end = devices::draw_tools(g, info, look.sidebar_menu, (left, bar, width), new_room_key, cursor);
         devices::draw_name(g, info, (left + 9.0, bar, (end - left - 9.0).max(0.0), devices::BAR_H), look.device_row, cursor);
     }
+    if let Some(line_y) = foot { devices::draw_slots(g, info, crate::sidebar_menu::foot_slots(look.sidebar_menu, left, line_y, width), new_room_key, cursor); }
     let shown = devices::shown_device(&info.navigation, &info.machines_col.machines).to_string();
     let machine = info.machines_col.machines.iter().find(|m| m.label == shown);
     let nav = &mut info.navigation;

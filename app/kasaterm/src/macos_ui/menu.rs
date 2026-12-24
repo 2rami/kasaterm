@@ -234,7 +234,8 @@ fn pick(path: &str) {
     let mut steps = path.split('>').map(str::trim).peekable();
     while let Some(title) = steps.next() {
         let Some(item) = menu.itemWithTitle(&NSString::from_str(title)) else {
-            eprintln!("macui menu: 「{title}」 항목이 없다");
+            let there: Vec<String> = menu.itemArray().iter().map(|item| item.title().to_string()).filter(|title| !title.is_empty()).collect();
+            eprintln!("macui menu: 「{title}」 항목이 없다 — 있는 것: {}", there.join(" / "));
             break;
         };
         if steps.peek().is_none() {

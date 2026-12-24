@@ -3,7 +3,7 @@
 use super::*;
 use super::appkit_rows::{hint, stepper, switch};
 use crate::macos_ui::settings::{Button, Choice, Control, Group, Page, Ramp, Row};
-use crate::sidebar_menu::Edit;
+use crate::sidebar_menu::{Edit, Place};
 use crate::pane_options::{Change, FocusColor, Header, IconColor, LastTab, PaneOptions, QuickEdge, QuickScreen, SidebarText, Spot, Swipe};
 use crate::pane_fill::Fill;
 
@@ -38,18 +38,18 @@ pub(super) fn appkit_page(s: &Snapshot) -> Page {
     let change = SettingsAction::PaneOption;
     let mut menu = Group::new(Some("사이드바 메뉴"));
     let last = s.pane_options.sidebar_menu.all().count() - 1;
-    for (index, (item, on)) in s.pane_options.sidebar_menu.all().enumerate() {
+    for (index, (item, place)) in s.pane_options.sidebar_menu.all().enumerate() {
         menu.push(Row::new(item.label(), "", Some(Control::Inline(vec![
-            Control::Switch { on, toggle: change(Change::SidebarMenu(Edit::Show(item, !on))) },
+            Control::Segmented(Place::CHOICES.map(|(to, label)| Choice::new(label, to == place, change(Change::SidebarMenu(Edit::Put(item, to))))).to_vec()),
             Control::Buttons(vec![
                 Button::new("위로", change(Change::SidebarMenu(Edit::Move(item, false)))).symbol("chevron.up").enabled(index > 0),
                 Button::new("아래로", change(Change::SidebarMenu(Edit::Move(item, true)))).symbol("chevron.down").enabled(index < last),
             ]),
         ]))));
     }
-    menu.push(switch("사용량 물방울", s.pane_options.sidebar_usage, change(Change::SidebarUsage(!s.pane_options.sidebar_usage))));
+    menu.push(switch("맨 아래에 사용량", s.pane_options.sidebar_usage, change(Change::SidebarUsage(!s.pane_options.sidebar_usage))));
     menu.push(Row::new("", "", Some(Control::Buttons(vec![Button::new("기본값으로", change(Change::SidebarMenu(Edit::Reset)))]))));
-    let menu = menu.footer("기기 이름 옆에 서는 아이콘이에요. 위에 있을수록 왼쪽에 서고, 사이드바가 좁으면 아래 것부터 숨어요");
+    let menu = menu.footer("위에 있을수록 왼쪽에 서고, 사이드바가 좁으면 아래 것부터 숨어요");
     let glass = Group::new(Some("창 투명도"))
         .row(slider("바탕 투명도", RangeSetting::WindowTransparency, s.window_glass.transparency,
             Ramp(|value| RangeSetting::WindowTransparency.action(value))))

@@ -137,12 +137,17 @@ pub(crate) fn cell(g: &mut gpu::GpuRenderer, (x, y, w, h): Rect, p: &Person, mar
     let base = theme::panel_bg();
     let calls = matches!(p.signal, Some(PaneSignal::Yours | PaneSignal::Trouble));
     let tone = p.signal.map(PaneSignal::tone).filter(|_| calls);
-    let mut ground = theme::lerp(base, theme::text(), if seat.cur { 0.15 } else if seat.hover { 0.1 } else { 0.055 });
+    let mut ground = theme::lerp(base, theme::text(), if seat.cur { 0.12 } else if seat.hover { 0.1 } else { 0.055 });
     if let Some(tone) = tone { ground = theme::lerp(ground, tone, 0.15); }
     let r = 9.0_f32.min(h * 0.3);
     g.round_rect_fill(x, y, w, h, r, ground);
+    // 보는 칸은 글자색 테를 두른다 — 바탕만 밝히면 어디를 보고 있는지 안 보인다. 그 칸이 부르면 상태의 테는 한 겹 안에 선다.
+    let inset = if seat.cur && !seat.drop { 3.0 } else { 0.0 };
     if seat.drop { g.round_rect_stroke(x, y, w, h, r, 1.5, theme::accent()); }
-    else if let Some(tone) = tone { g.round_rect_stroke(x, y, w, h, r, 1.2, theme::with_alpha(tone, 0xc0)); }
+    else {
+        if let Some(tone) = tone { g.round_rect_stroke(x + inset, y + inset, w - 2.0 * inset, h - 2.0 * inset, (r - inset).max(2.0), 1.2, theme::with_alpha(tone, 0xc0)); }
+        if seat.cur { g.round_rect_stroke(x, y, w, h, r, 1.5, theme::with_alpha(theme::text(), 0xd8)); }
+    }
     let face = FACE.min(h - 6.0).min(w - 6.0);
     let narrow = w < 74.0;
     let (fx, fy) = (if narrow { x + (w - face) * 0.5 } else { x + 8.0 }, y + (h - face) * 0.5);
