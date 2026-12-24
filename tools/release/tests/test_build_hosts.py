@@ -130,10 +130,10 @@ class PlaceTests(unittest.TestCase):
 
     def test_a_loaded_macbook_still_builds_but_battery_or_silence_keeps_the_controller(self):
         busy = {**MACBOOK, "load": "10.7"}
-        self.assertEqual(bh.vh.capacity(busy, personal=True)[0], 1)
+        self.assertEqual(bh.vh.capacity(busy, personal=True)[0], bh.vh.PERSONAL_MIN_JOBS)
         self.hosts.remote = busy
         choice = bh.choose(self.hosts, ("macbook",))
-        self.assertEqual((choice["host"], choice["jobs"]), ("macbook", bh.BUILD_MIN_JOBS))
+        self.assertEqual((choice["host"], choice["jobs"]), ("macbook", bh.vh.PERSONAL_MIN_JOBS))
         self.hosts.remote = {**busy, "free_pct": "5"}
         self.assertEqual(bh.choose(self.hosts, ("macbook",))["host"], None, "메모리가 없으면 controller")
         self.hosts.remote = {**busy, "power": "Now drawing from 'Battery Power'"}

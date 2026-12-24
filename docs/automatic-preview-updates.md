@@ -63,6 +63,8 @@ gh workflow run promote.yml --repo 2rami/kasaterm --ref main -f tag=vX.Y.Z
   `homehub-wan`(모묘모 맥북, 서울 관문 역터널)이다. 모묘모 맥북은 미니 `homepc` 열쇠를 `restrict,from="127.0.0.1,::1"` 로만 받는다.
   Windows 집 PC 는 맥 시험을 못 돌려 후보가 아니다. 후보끼리 일꾼 수가 같으면 목록 앞쪽이다.
   사람이 쓰는 기기라 코어 둘을 남기고, 전원에 꽂혀 있고 디스크 여유가 40GB 이상일 때만 맡기며, `nice 10` 으로 돌린다.
+  부하가 높아도 메모리가 되면 일꾼 4개(`PERSONAL_MIN_JOBS`)는 낸다 — 늘 부하 10 안팎이라 남는 코어만 세면 후보에서 빠졌고, 미니 혼자 돌던 검사가
+  2시간 제한에 걸렸다(2026-12-24). 굽기 자리도 같은 규칙이다.
   controller 보다 일꾼이 많을 때만 원격을 고른다. controller 는 늘 1개 이상이고, `CARGO_BUILD_JOBS` 가 있으면 그 값으로 고정한다.
 - 원격은 그 기기의 `~/.local/share/kasaterm-verify` 에 전용 사본(`repo/`)과 이어 쓰는 `target/` 을 두고, 계획 커밋을 checkout 해
   controller 와 같은 rust 버전(`cargo +<버전>`, 없으면 `--no-self-update` 로 깐다)으로 같은 명령을 돌린다. 한 기기에 자리는 하나라

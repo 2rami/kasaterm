@@ -23,9 +23,6 @@ BINS = ("kasaterm", "kasaterm-cli", "kasa-acp", "kasaterm-screen")
 PACKAGES = ("kasaterm", "kasa-socket", "kasa-gateway", "kasa-device", "kasa-serve", "kasa-acp", "kasaterm-screen")
 UPLOADS = ("bump.bundle", "Cargo.lock")
 SCP = ("scp", "-q", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8")
-# 사람이 쓰는 맥북은 늘 부하가 10 안팎이라(2026-12-10 실측 14코어에 5분 부하 10.7) 검사 규칙으로는 일꾼 하나뿐이다. 굽기는
-# nice 10 이라 사람 일에 밀리므로, 전원·디스크가 되면 메모리가 허락하는 만큼 이만큼은 쓴다.
-BUILD_MIN_JOBS = 4
 
 JOB = vh.SWEEP + r"""
 set -u
@@ -127,13 +124,6 @@ exit 0
 """.replace("@ROOT@", ROOT)
 
 
-def _memory_jobs(facts):
-    try:
-        return int(int(facts["mem"]) * int(facts["free_pct"]) / 100 / 2**30 // vh.GB_PER_JOB)
-    except (KeyError, ValueError):
-        return 0
-
-
 def choose(runner, hosts, fixed=None):
     """{"host": None(controller)|이름, "jobs", "seen"}. 검사와 같이 재되, 원격이 controller 만큼만 낼 수 있어도 원격이다 — 원격 사본은
     자리가 고정돼 바뀐 크레이트만 다시 굽고, controller 는 계획마다 새 워크트리라 워크스페이스 크레이트를 처음부터 굽는다."""
@@ -149,10 +139,7 @@ def choose(runner, hosts, fixed=None):
         if not r.ok:
             seen.append({"host": host, "jobs": 0, "why": "닿지 않는다"})
             continue
-        facts = vh.parse(r.out)
-        cap, why = vh.capacity(facts, personal=True)
-        if why.startswith("코어"):
-            cap = max(cap, min(BUILD_MIN_JOBS, _memory_jobs(facts)))
+        cap, why = vh.capacity(vh.parse(r.out), personal=True)
         seen.append({"host": host, "jobs": cap, "why": why})
         if cap > 0 and (cap > best["jobs"] or (best["host"] is None and cap == best["jobs"])):
             best = {"host": host, "jobs": cap}

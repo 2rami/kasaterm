@@ -27,6 +27,9 @@ SSH = ("ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", "-o", "ServerAliv
 GB_PER_JOB = 3
 MAX_JOBS = 8
 PERSONAL_RESERVE = 2
+# 사람이 쓰는 맥북은 늘 부하가 10 안팎이라(14코어 실측 10.7) 남는 코어만 세면 자리가 없고, 검사가 controller 로 몰려 2시간 제한에
+# 걸렸다(2026-12-24). 원격 일은 nice 10 이라 사람 일에 밀리므로, 전원·디스크가 되면 메모리가 허락하는 만큼 이만큼은 쓴다.
+PERSONAL_MIN_JOBS = 4
 MIN_DISK_GB = 40
 UNREACHABLE_GRACE_MS = 20 * 60 * 1000
 REMOTE_ATTEMPTS = 2
@@ -194,7 +197,7 @@ def capacity(facts, personal):
             return 0, "디스크 여유를 못 읽었다"
         if disk_kb < MIN_DISK_GB * 1024 * 1024:
             return 0, f"디스크 여유가 {MIN_DISK_GB}GB 아래다"
-    cpu = int(ncpu - load) - (PERSONAL_RESERVE if personal else 0)
+    cpu = max(int(ncpu - load) - PERSONAL_RESERVE, PERSONAL_MIN_JOBS) if personal else int(ncpu - load)
     memory = int(mem * free_pct / 100 / 2**30 // GB_PER_JOB)
     return max(0, min(cpu, memory, MAX_JOBS)), f"코어 {ncpu}·5분 부하 {load:.1f}·메모리 여유 {free_pct}%"
 

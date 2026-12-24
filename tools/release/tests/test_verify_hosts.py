@@ -86,8 +86,17 @@ class ChooseTests(unittest.TestCase):
         choice = vh.choose(hosts, ("macbook",))
         self.assertEqual((choice["host"], choice["jobs"]), ("macbook", 5))
         self.assertEqual([s["host"] for s in choice["seen"]], ["controller", "macbook"])
-        hosts.remote["load"] = "11.5"
+        hosts.remote["free_pct"] = "9"
         self.assertEqual(vh.choose(hosts, ("macbook",))["host"], None)
+
+    def test_a_loaded_macbook_still_takes_the_check(self):
+        """사람이 쓰는 맥북은 늘 부하가 높다. 남는 코어만 세던 때는 미니 혼자 돌다 2시간 제한에 걸렸다."""
+        hosts = FakeHosts()
+        hosts.remote["load"] = "13.9"
+        choice = vh.choose(hosts, ("macbook",))
+        self.assertEqual((choice["host"], choice["jobs"]), ("macbook", vh.PERSONAL_MIN_JOBS))
+        hosts.remote["power"] = "Now drawing from 'Battery Power'"
+        self.assertIsNone(vh.choose(hosts, ("macbook",))["host"])
 
     def test_an_unreachable_host_is_noted_and_skipped(self):
         hosts = FakeHosts()
@@ -97,7 +106,7 @@ class ChooseTests(unittest.TestCase):
 
     def test_an_explicit_job_budget_fixes_the_controller(self):
         hosts = FakeHosts()
-        hosts.remote["load"] = "11.5"
+        hosts.remote["free_pct"] = "9"
         self.assertEqual(vh.choose(hosts, ("macbook",), fixed=3)["jobs"], 3)
         self.assertEqual(vh.explicit_jobs({"CARGO_BUILD_JOBS": "3"}), 3)
         self.assertIsNone(vh.explicit_jobs({"CARGO_BUILD_JOBS": "auto"}))
@@ -144,7 +153,7 @@ class PlaceTests(unittest.TestCase):
         self.assertEqual(len(self.hosts.started), 1)
 
     def test_when_the_controller_has_more_room_it_checks_locally(self):
-        self.hosts.remote["load"] = "11.5"
+        self.hosts.remote["free_pct"] = "9"
         placed = self.place()
         self.assertEqual((placed["jobs"], placed["choice"]["host"], self.hosts.started), (1, None, []))
 
