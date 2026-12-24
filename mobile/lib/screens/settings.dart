@@ -24,6 +24,7 @@ import 'delete_account.dart';
 import 'desktop_controls.dart';
 import 'settings_account.dart';
 import 'settings_general.dart';
+import 'settings_hub.dart';
 import 'settings_devices.dart';
 import 'settings_glyph.dart';
 import 'settings_look.dart';
@@ -31,6 +32,7 @@ import 'settings_notifications.dart';
 import 'settings_terminal.dart';
 import '../apple_look.dart';
 import '../glyphs.dart';
+import '../hub_model.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({
@@ -42,6 +44,8 @@ class SettingsScreen extends StatefulWidget {
     this.onAccountDeleted,
     this.requestDeletion,
     this.devices,
+    this.hub,
+    this.onDocs,
     this.start = SettingsPage.general,
     this.onClose,
   });
@@ -51,6 +55,10 @@ class SettingsScreen extends StatefulWidget {
 
   /// 「연결 기기」 줄의 대수 — 허브 목록이 이미 안다.
   final int? devices;
+
+  /// 방 화면의 보기 설정과 문서로 가는 길. 허브에서 연 설정에만 있다.
+  final HubModel? hub;
+  final VoidCallback? onDocs;
 
   /// 두 칸일 때 처음 오른쪽에 펼 페이지.
   final SettingsPage start;
@@ -71,7 +79,7 @@ class SettingsScreen extends StatefulWidget {
 }
 
 /// 첫 화면의 페이지 줄 — 데스크톱 설정 옆 목록의 같은 이름 페이지. 데스크톱의 「창과 칸」·「피드백」은 폰에 짝이 없다.
-enum SettingsPage { general, devices, look, terminal, agents, characters, account, notifications }
+enum SettingsPage { general, devices, hub, look, terminal, agents, characters, account, notifications }
 
 /// 첫 화면 줄 하나 — 이름과 지금 값([value]) 한 줄. [words] 는 찾기에 걸리는 그 페이지 안의 설정 이름.
 class _Entry {
@@ -84,10 +92,12 @@ class _Entry {
     this.value,
     this.words = const [],
     this.trailing,
+    this.run,
   });
 
-  /// 없으면 페이지 대신 고르기 시트를 여는 줄 — 「작업 중 표시」.
+  /// 없으면 페이지 대신 [run] 을 하는 줄 — 「작업 중 표시」·「문서」.
   final SettingsPage? page;
+  final VoidCallback? run;
   final String key;
   final String title;
   final IconData icon;
@@ -239,12 +249,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
       SettingsPage.devices => DeviceSettingsScreen(server: server, api: _api),
       SettingsPage.general => GeneralSettingsScreen(server: server, release: _release, trail: _trail),
       SettingsPage.notifications => const NotificationSettingsScreen(),
+      SettingsPage.hub => HubSettingsScreen(model: widget.hub!),
     },
   );
 
   Future<void> _go(_Entry entry) async {
     final page = entry.page;
-    if (page == null) return _pickWorkMark();
+    if (page == null) return entry.run!();
     if (_split) {
       setState(() => _selected = page);
     } else {
@@ -324,7 +335,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
               child: SizedBox(width: settingsNavWidth, child: _list()),
             ),
             const VerticalDivider(width: 1, thickness: 1),
-            // 페이지는 허브 탭 막대 위에서 끝난다 — 페이지마다 아래 여백을 따로 맞추지 않게.
             Expanded(child: SafeArea(top: false, left: false, child: _pagePane(bg))),
           ],
         ),
@@ -333,7 +343,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   );
 
   /// 두 칸의 오른쪽 — 페이지마다 제 길(Navigator)이라 그 안에서 여는 화면(일 권한·기기 이름 …)도 이 칸에 선다.
-  /// 내용 열은 데스크톱처럼 상한 폭으로 가운데. 두 칸이면 머리 빛은 어느 쪽도 그리지 않는다(`PlainBackdrop`) — 한쪽만 그리면 나눔선에서 잘린다.
+  /// 내용 열은 데스크톱처럼 상한 폭으로 가운데.
   /// 알림 띠도 이 칸 것만 이 칸에 — 두 Scaffold 가 한 ScaffoldMessenger 에 붙으면 같은 띠가 양쪽에 뜬다.
   Widget _pagePane(Color bg) => ScaffoldMessenger(
     child: ColoredBox(
@@ -363,6 +373,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         backgroundColor: Colors.transparent,
         appBar: tabAppBar(
           context,
+          back: widget.onClose == null,
           title: const Text('설정'),
           actions: [
             BarButton(
@@ -383,7 +394,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           builder: (context, release) => FutureBuilder<PushPermission?>(
             future: _push,
             builder: (context, push) => ListenableBuilder(
-              listenable: Listenable.merge([phoneThemeMode, keyBarLayout, weather.settings]),
+              listenable: Listenable.merge([phoneThemeMode, keyBarLayout, weather.settings, ?widget.hub]),
               builder: (context, _) {
                 final groups = _shown = _groups(release, push);
                 final hits = [
@@ -529,10 +540,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
           mark: SettingsGlyph.appearance,
           words: const ['밝기', '다크', '어둡게', '밝게', '강조색', '모서리', '날씨', '비'],
         ),
+        if (widget.hub case final hub?)
+          _Entry(
+            SettingsPage.hub,
+            'settings-hub',
+            '방 화면',
+            value: '메뉴 ${hub.view.menu.shown.length}개',
+            icon: apple ? CupertinoIcons.square_grid_2x2 : Glyphs.grid_view_outlined,
+            words: const ['메뉴', '아이콘', '순서', '기기 고르기', '한 줄로 나열', '방 접기', '펼치기'],
+          ),
         _Entry(
           null,
           'settings-work-mark',
           '작업 중 표시',
+          run: () => unawaited(_pickWorkMark()),
           value: weather.settings.value.workMark?.label ?? (weather.settings.value.enabled ? '직접 맞춤' : '끔'),
           icon: CupertinoIcons.cloud_rain,
           mark: SettingsGlyph.weather,
@@ -592,6 +613,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
           icon: apple ? CupertinoIcons.bell : Glyphs.notifications_outlined,
           words: const ['푸시', '소리', '배지', '알림 허용'],
         ),
+        if (widget.onDocs case final docs?)
+          _Entry(null, 'settings-docs', '문서', run: docs, icon: Glyphs.tab_docs, words: const ['파일', '볼트', '폴더', '마크다운']),
       ],
     ];
   }

@@ -15,6 +15,7 @@ import 'package:kasaterm_mobile/hub_snapshot.dart';
 import 'package:kasaterm_mobile/hub_snapshot_disk.dart';
 import 'package:kasaterm_mobile/main.dart';
 import 'package:kasaterm_mobile/screens/hub.dart';
+import 'package:kasaterm_mobile/screens/hub_rooms.dart';
 import 'package:kasaterm_mobile/screens/offline_hub.dart';
 import 'package:kasaterm_mobile/screens/saved_conversations.dart';
 import 'package:kasaterm_mobile/server.dart';
@@ -370,7 +371,7 @@ void main() {
 
     testWidgets('끊긴 학생을 누르면 저장한 대화를 읽기 전용으로 연다', (tester) async {
       await pumpHub(tester);
-      await tester.tap(find.text('세션 %0').last);
+      await tester.tap(find.text('작업 %0'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
       expect(find.byType(SavedConversationScreen), findsOneWidget);
@@ -384,10 +385,13 @@ void main() {
 
     testWidgets('보낼 수 없는 조작은 막고 까닭을 짧게 말한다', (tester) async {
       await pumpHub(tester);
-      await tester.tap(find.byTooltip('방 메뉴'));
+      await tester.tap(find.text('교실'));
       await tester.pump();
       expect(find.text('기기가 끊겨 방을 고칠 수 없어요. 다시 붙으면 돼요.'), findsOneWidget);
-      await tester.tap(find.text('세션 %1').last);
+      // 앞에 선 탭은 셸이라 옆으로 넘겨 그 뒤의 학생을 누른다.
+      await tester.fling(find.byType(HubCell).last, const Offset(120, 0), 900);
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.tap(find.text('작업 %1'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
       expect(find.byType(SavedConversationScreen), findsNothing);

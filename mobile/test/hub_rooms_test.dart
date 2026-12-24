@@ -1,6 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kasaterm_mobile/hub_menu.dart';
 import 'package:kasaterm_mobile/hub_model.dart';
 import 'package:kasaterm_mobile/hub_prefs.dart';
+import 'package:kasaterm_mobile/screens/hub_rooms.dart';
 import 'package:kasaterm_mobile/server.dart';
 
 Pane pane(String id, int window, {String status = 'idle', String name = 'a'}) =>
@@ -144,8 +146,26 @@ void main() {
 
 void filterTests() {
   test('보기 설정 복사', () {
-    const v = HubView(machine: '맥미니', shape: HubShape.map);
-    expect(v.copyWith(shape: HubShape.list).machine, '맥미니');
-    expect(v.copyWith(machine: '').machine, '');
+    const v = HubView(machine: '맥미니', fold: true);
+    expect(v.copyWith(deviceRow: true).machine, '맥미니');
+    expect(v.copyWith(machine: '').fold, isTrue);
+  });
+
+  test('메뉴는 고른 차례로 되살아나고, 나중에 생긴 메뉴는 기본대로 끝에 붙는다', () {
+    expect(const HubMenu().shown, [HubMenuItem.find, HubMenuItem.bell, HubMenuItem.settings, HubMenuItem.newRoom]);
+    final menu = const HubMenu().show(HubMenuItem.bell, false).show(HubMenuItem.docs, true).move(3, 0);
+    expect(menu.shown, [HubMenuItem.newRoom, HubMenuItem.find, HubMenuItem.settings, HubMenuItem.docs]);
+    expect(HubMenu.fromJson(menu.toJson()), menu);
+    final old = HubMenu.fromJson({'order': ['newRoom', 'gone', 'find', 'find'], 'hidden': ['find']});
+    expect(old.shown, [HubMenuItem.newRoom, HubMenuItem.bell, HubMenuItem.settings]);
+    expect(HubMenu.fromJson(null), const HubMenu());
+  });
+
+  test('방 높이는 위아래로 쌓인 줄 수를 따른다', () {
+    PaneRect at(int x, int y, int w, int h) => PaneRect(surface: '%1', x: x, y: y, w: w, h: h);
+    final one = roomMapHeight([at(0, 0, 100, 100)]);
+    final beside = roomMapHeight([at(0, 0, 50, 100), at(50, 0, 50, 100)]);
+    expect(one, lessThan(beside));
+    expect(roomMapHeight([at(0, 0, 50, 100), at(50, 0, 50, 50), at(50, 50, 50, 50)]), beside * 2);
   });
 }

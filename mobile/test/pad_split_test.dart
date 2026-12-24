@@ -61,18 +61,14 @@ void main() {
     expect(find.text('왼쪽에서 칸을 고르면 여기 열려요'), findsOneWidget);
   });
 
-  testWidgets('머리 빛은 화면 전체에 한 번만 그린다 — 목록과 오른쪽 판은 제 빛을 따로 그리지 않는다', (tester) async {
+  testWidgets('목록은 바탕을 다시 칠하지 않아 두 판의 바탕이 이어진다', (tester) async {
     tester.view.physicalSize = const Size(1194, 834);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    await tester.pumpWidget(const MaterialApp(home: PadSplit(list: TwinBackdrop(child: SizedBox.expand()))));
-    PadSplit.open('page', (_) => const TwinBackdrop(child: SizedBox.expand()));
+    await tester.pumpWidget(const MaterialApp(home: PadSplit(list: TwinBackdrop(child: SizedBox.expand(key: Key('list'))))));
     await tester.pumpAndSettle();
-    final glows = find.byWidgetPredicate(
-      (w) => w is DecoratedBox && w.decoration is BoxDecoration && (w.decoration as BoxDecoration).gradient is RadialGradient,
-    );
-    expect(glows, findsNWidgets(2), reason: '하늘·호박 한 벌');
-    expect(tester.getSize(glows.first).width, 1194);
+    final grounds = find.ancestor(of: find.byKey(const Key('list')), matching: find.byWidgetPredicate((w) => w is ColoredBox));
+    expect(tester.getSize(grounds.first).width, 1194);
   });
 
   testWidgets('닫고 나면 빈 판에 최근 연 칸이 서고 누르면 다시 열린다', (tester) async {

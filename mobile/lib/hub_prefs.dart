@@ -2,23 +2,22 @@ import 'dart:convert';
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
-/// 허브를 어떤 모양으로 볼지 — 지도(미니맵)와 목록을 함께, 목록만, 지도만.
-/// 허브는 목록과 배치도 중 하나만 보인다 — 둘을 겹쳐 보이면 같은 칸이 두 번 선다(2026-12-20 지시).
-enum HubShape { list, map }
+import 'hub_menu.dart';
 
 /// 허브 보기 설정. 기기는 빈 문자열이 주소가 가리키는 기계, 그 외는 다른 기계의 이름, null 은 아직 고르지 않은 것. 주소와 같은 저장소를 쓴다 — 의존성을 하나 더 들이지 않으려고.
 class HubView {
   const HubView({
     this.machine,
-    this.shape = HubShape.list,
     this.hidden = const {},
     this.openRooms = const {},
     this.deviceOrder = const [],
     this.roomOrders = const {},
+    this.menu = const HubMenu(),
+    this.deviceRow = false,
+    this.fold = false,
   });
 
   final String? machine;
-  final HubShape shape;
 
   final Set<String> hidden;
   /// 기기마다 펴 둔 방들 — 마지막이 가장 최근에 연 방이다. 빈 목록은 모두 접어 둔 것이고, 없으면 아직 고르지 않았다.
@@ -26,22 +25,35 @@ class HubView {
   final List<String> deviceOrder;
   final Map<String, List<String>> roomOrders;
 
+  /// 이름 줄에 세울 메뉴.
+  final HubMenu menu;
+
+  /// 기기를 이름 뒤에 접지 않고 한 줄로 늘어놓는다.
+  final bool deviceRow;
+
+  /// 방을 접고 펴게 한다. 끄면 모든 방의 칸이 늘 보인다.
+  final bool fold;
+
   HubView withOpenRooms(String device, List<String> rooms) => copyWith(openRooms: {...openRooms, device: rooms});
 
   HubView copyWith({
     String? machine,
-    HubShape? shape,
     Set<String>? hidden,
     Map<String, List<String>>? openRooms,
     List<String>? deviceOrder,
     Map<String, List<String>>? roomOrders,
+    HubMenu? menu,
+    bool? deviceRow,
+    bool? fold,
   }) => HubView(
     machine: machine ?? this.machine,
-    shape: shape ?? this.shape,
     hidden: hidden ?? this.hidden,
     openRooms: openRooms ?? this.openRooms,
     deviceOrder: deviceOrder ?? this.deviceOrder,
     roomOrders: roomOrders ?? this.roomOrders,
+    menu: menu ?? this.menu,
+    deviceRow: deviceRow ?? this.deviceRow,
+    fold: fold ?? this.fold,
   );
 }
 
@@ -52,7 +64,7 @@ class HubPrefs {
   String _key(String key) => scope.isEmpty ? key : '$key/$scope';
 
   static const _machineKey = 'hub.machine';
-  static const _shapeKey = 'hub.shape';
+  static const _lookKey = 'hub.look';
   static const _hiddenKey = 'hub.hidden';
   static const _arrangementKey = 'hub.arrangement';
   static const _all = '*';
@@ -61,7 +73,7 @@ class HubPrefs {
   Future<HubView> load() async {
     try {
       final m = await _storage.read(key: _key(_machineKey));
-      final s = await _storage.read(key: _shapeKey);
+      final look = _arrangement(await _storage.read(key: _lookKey));
       final h = await _storage.read(key: _key(_hiddenKey));
       final arrangement = _arrangement(
         await _storage.read(key: _key(_arrangementKey)),
@@ -69,10 +81,9 @@ class HubPrefs {
       final roomOrders = arrangement['room_orders'];
       return HubView(
         machine: m == null || m == _all ? null : m,
-        shape: HubShape.values.firstWhere(
-          (v) => v.name == s,
-          orElse: () => HubShape.list,
-        ),
+        menu: HubMenu.fromJson(look['menu']),
+        deviceRow: look['device_row'] == true,
+        fold: look['fold'] == true,
         hidden: decodeHidden(h),
         openRooms: {
           if (arrangement['open_rooms'] case final Map saved)
@@ -96,7 +107,7 @@ class HubPrefs {
   Future<void> save(HubView v) async {
     try {
       await _storage.write(key: _key(_machineKey), value: v.machine ?? _all);
-      await _storage.write(key: _shapeKey, value: v.shape.name);
+      await _storage.write(key: _lookKey, value: jsonEncode({'menu': v.menu.toJson(), 'device_row': v.deviceRow, 'fold': v.fold}));
       await _storage.write(
         key: _key(_hiddenKey),
         value: encodeHidden(v.hidden),

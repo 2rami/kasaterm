@@ -6,7 +6,7 @@ import '../look.dart';
 import '../pane_signal.dart';
 
 /// 기기 줄의 기기 하나.
-typedef HubDevice = ({String key, String name, IconData icon, Color color, bool online, PaneSignal? call});
+typedef HubDevice = ({String key, String name, IconData icon, Color color, bool online, int rooms, PaneSignal? call});
 
 /// 끄는 기기 탭. 칸 끌기([HubDragData])의 놓을 곳이 받지 않도록 타입을 나눈다.
 class HubDeviceDrag {

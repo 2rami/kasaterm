@@ -70,24 +70,15 @@ void main() {
   setUpAll(loadInlineResultFonts);
   setUp(HubModel.clearCache);
 
-  for (final (shape, size) in [
-    (HubShape.map, const Size(390, 420)),
-    (HubShape.list, const Size(390, 660)),
-    // 아이패드 폭 — 같은 부품이 넓은 칸에서도 같은 말을 한다.
-    (HubShape.map, const Size(744, 420)),
-  ]) {
-    final name = '${shape.name}_${size.width.toInt()}';
-    testWidgets('상태 여섯이 테두리와 몸짓으로 갈린다 — $name', (tester) async {
-      FlutterSecureStorage.setMockInitialValues({'hub.shape': shape.name});
+  // 아이패드 폭에서도 같은 부품이 같은 말을 한다.
+  for (final size in const [Size(390, 420), Size(744, 420)]) {
+    final name = '${size.width.toInt()}';
+    testWidgets('상태 여섯이 그림과 낱말로 갈리고 색은 부르는 칸에만 선다 — $name', (tester) async {
+      FlutterSecureStorage.setMockInitialValues({});
       tester.view.physicalSize = size * 3;
       tester.view.devicePixelRatio = 3;
       addTearDown(tester.view.reset);
       final server = Server(Uri.parse('http://127.0.0.1:1/'), client: MockClient((r) async => _answer(r)));
-      await tester.runAsync(() => Future.wait([
-        walkSheets.load(server, 'kasa_suzu', null),
-        walkSheets.load(server, 'kasa_kaze', null, motion: 'wave'),
-        walkSheets.load(server, 'kasa_kosame', null, motion: 'cheer'),
-      ]));
       await tester.pumpWidget(MaterialApp(
         theme: buildTheme(Brightness.dark),
         home: HubScreen(server: server, prefs: const HubPrefs(), onChangeAddress: () async {}),
@@ -100,12 +91,14 @@ void main() {
         }
       });
       await tester.pump();
-      final shown = {for (final f in tester.widgetList<SignalFrame>(find.byType(SignalFrame))) f.signal};
-      expect(shown, {null, ...PaneSignal.values});
+      final framed = {for (final f in tester.widgetList<SignalFrame>(find.byType(SignalFrame))) f.signal};
+      expect(framed, {null, PaneSignal.yours, PaneSignal.trouble, PaneSignal.compacting});
       expect(find.text('62%'), findsOneWidget);
       expect(find.text('12분'), findsOneWidget);
-      expect(tester.widgetList<StudentWalk>(find.byType(StudentWalk)).map((w) => w.motion),
-          unorderedEquals(['walk', 'wave', 'cheer', 'walk', 'wave']), reason: '부르는 칸이 있는 방은 방 아이콘도 손을 흔든다');
+      for (final word in ['확인', '오류', '완료']) {
+        expect(find.text(word), findsOneWidget);
+      }
+      expect(find.byType(StudentWalk), findsNothing, reason: '얼굴은 가만히 있고 그림과 낱말이 말한다');
       await expectLater(find.byType(HubScreen), matchesGoldenFile('goldens/hub_signals_$name.png'));
     });
   }

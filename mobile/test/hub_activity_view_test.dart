@@ -6,7 +6,7 @@ import 'package:kasaterm_mobile/hub_prefs.dart';
 import 'package:kasaterm_mobile/look.dart';
 import 'package:kasaterm_mobile/main.dart' show buildTheme;
 import 'package:kasaterm_mobile/screens/hub.dart';
-import 'package:kasaterm_mobile/screens/hub_bar.dart';
+import 'package:kasaterm_mobile/screens/hub_head.dart';
 import 'package:kasaterm_mobile/screens/pane_actions.dart' show newRoomBusy;
 
 import 'fixtures/hub_interactions.dart';
@@ -50,55 +50,45 @@ void main() {
     FlutterSecureStorage.setMockInitialValues({});
   });
 
-  test('목록 아래 여백은 아래 줄을 비켜 선다', () {
-    expect(hubListBottom(actionDock: false), Look.groupGap + hubBarHeight + Look.dockGap);
+  test('목록 아래 여백은 동작 판을 비켜 선다', () {
+    expect(hubListBottom(actionDock: false), Look.groupGap);
     expect(hubListBottom(actionDock: true), Look.groupGap + 160);
   });
 
-  testWidgets('활동 탭은 답을 기다리는 칸이 있으면 점, 누르면 지도 대신 묶음 목록 — 방 탭이면 지도', (tester) async {
+  testWidgets('답을 기다리는 칸이 있으면 종에 점이 서고, 누르면 지금 손이 갈 칸이 쪽지 위에 선다', (tester) async {
     await pumpHub(tester);
-    expect(find.byKey(const Key('hub-search')), findsOneWidget);
-    expect(find.byKey(const Key('hub-activity-dot')), findsOneWidget);
-    final dock = tester.getRect(find.byKey(const Key('hub-activity')));
-    expect(dock.width, greaterThanOrEqualTo(Look.tap));
-    expect(dock.right, lessThanOrEqualTo(390 - Look.pagePad));
-
-    await tester.tap(find.byKey(const Key('hub-activity')));
+    final bell = find.byKey(const Key('hub-menu-bell'));
+    expect(find.descendant(of: bell, matching: find.byType(Badge)), findsOneWidget);
+    await tester.tap(bell);
     await flush(tester);
-    expect(find.byKey(const Key('activity-board')), findsOneWidget);
-    expect(find.descendant(of: find.byKey(const Key('activity-board')), matching: find.text('확인')), findsOneWidget);
-    expect(find.text('계획 검토'), findsOneWidget);
-    // 쉬는 칸(화면 구현)은 활동에 없다.
-    expect(find.text('화면 구현'), findsNothing);
-
-    await tester.tap(find.byKey(const Key('hub-rooms')));
+    final board = find.byKey(const Key('activity-board'));
+    expect(find.descendant(of: board, matching: find.text('확인')), findsOneWidget);
+    expect(find.descendant(of: board, matching: find.text('계획 검토')), findsOneWidget);
+    // 쉬는 칸(화면 구현)은 없다.
+    expect(find.descendant(of: board, matching: find.text('화면 구현')), findsNothing);
+    await tester.tapAt(const Offset(200, 20));
     await flush(tester);
-    expect(find.byKey(const Key('activity-board')), findsNothing);
-    expect(find.text('화면 구현'), findsWidgets);
+    expect(board, findsNothing);
   });
 
-  testWidgets('새 방을 만드는 동안 그 기기 머리의 「+」는 돌고 눌리지 않는다', (tester) async {
+  testWidgets('새 방을 만드는 동안 이름 줄의 「+」는 돌고 눌리지 않는다', (tester) async {
     addTearDown(() => newRoomBusy.value = const {});
     await pumpHub(tester);
-    expect(find.byKey(const ValueKey('hub-add-busy')), findsNothing);
     newRoomBusy.value = {''};
     await tester.pump();
-    final busy = find.byKey(const ValueKey('hub-add-busy'));
-    expect(busy, findsOneWidget);
-    expect(tester.widget<IconButton>(busy).onPressed, isNull);
+    expect(tester.widget<IconButton>(find.byKey(const Key('hub-menu-newRoom'))).onPressed, isNull);
     expect(find.byTooltip('새 방을 만드는 중'), findsOneWidget);
     newRoomBusy.value = const {};
     await tester.pump();
-    expect(busy, findsNothing);
     expect(find.byTooltip('새 방'), findsOneWidget);
   });
 
   testWidgets('찾기 단추는 찾기 판을 열고, 세션 이름으로 그 칸을 찾는다', (tester) async {
     await pumpHub(tester);
-    await tester.tap(find.byKey(const Key('hub-search')));
+    await tester.tap(find.byKey(const Key('hub-menu-find')));
     await flush(tester);
     expect(find.byKey(const Key('palette')), findsOneWidget);
-    expect(find.text('활동 보기'), findsWidgets);
+    expect(find.text('알림'), findsWidgets);
     await tester.enterText(find.byKey(const Key('palette-query')), '화면');
     await flush(tester);
     final palette = find.byKey(const Key('palette'));

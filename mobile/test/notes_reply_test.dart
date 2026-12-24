@@ -165,9 +165,9 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 340));
     expect(tester.getTopLeft(lower).dy, lessThan(tester.getBottomLeft(list).dy));
-    expect(find.text('안 읽은 쪽지가 없다'), findsNothing);
+    expect(find.text('지금 볼 것이 없어요'), findsNothing);
     await tester.pumpAndSettle();
-    expect(find.text('안 읽은 쪽지가 없다'), findsOneWidget);
+    expect(find.text('지금 볼 것이 없어요'), findsOneWidget);
   });
 
   testWidgets('모두 읽음을 시작하고 시트를 내려도 그때 보인 ID만 읽는다', (tester) async {

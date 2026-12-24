@@ -191,6 +191,7 @@ class _DocumentsTabState extends State<DocumentsTab> {
         backgroundColor: Colors.transparent,
         appBar: tabAppBar(
           context,
+          back: true,
           title: const Text('문서'),
           actions: [
             if (_machines.isNotEmpty)
@@ -225,7 +226,6 @@ class _DocumentsTabState extends State<DocumentsTab> {
     );
   }
 
-  /// 허브 탭 막대가 목록 위에 떠 있어 마지막 줄을 그 위까지 끌어올린다.
   EdgeInsets _listPad(BuildContext context) =>
       EdgeInsets.fromLTRB(Look.pagePad, 0, Look.pagePad, Look.groupGap + MediaQuery.paddingOf(context).bottom);
 

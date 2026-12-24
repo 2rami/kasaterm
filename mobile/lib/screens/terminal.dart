@@ -819,6 +819,8 @@ class _TerminalScreenState extends State<TerminalScreen> {
       return _StudentFrame(
         accent: accent,
         child: Scaffold(
+          // 터미널 보기는 머리와 키 줄까지 격자와 한 바탕이다 — 화면 바탕을 그대로 두면 글 둘레에 더 어두운 띠가 선다.
+          backgroundColor: chat ? null : TerminalPalette.forViewer(context, mode: phoneThemeMode.value, source: s.tokens).bg,
           appBar: AppBar(
             // 아이패드 나뉜 화면에선 뒤로 자리가 목록 접기다 — 칸은 목록 옆에 계속 열려 있다(Rex).
             leading: PadSplit.listToggle(context),

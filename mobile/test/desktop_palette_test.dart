@@ -108,8 +108,17 @@ void main() {
     phoneThemeMode.value = ThemeMode.system;
     await tester.pumpAndSettle();
     expect(seen.brightness, Brightness.dark);
-    expect(seen.scaffoldBackgroundColor, Color(darkPreset.bg));
+    expect(seen.scaffoldBackgroundColor, groundOf(dark: true, bg: Color(darkPreset.bg), surface: Color(darkPreset.surface)));
     expect(seen.colorScheme.primary, Color(darkPreset.accent));
+  });
+
+  test('반투명한 테두리는 바탕 위에 얹은 색으로 읽는다', () {
+    final json = darkPreset.toJson();
+    (json['palette']! as Map)['border'] = '#ffffff80';
+    final border = Color(DesignTokens.fromJson(json)!.border);
+    expect(border.a, 1);
+    expect(border.computeLuminance(), lessThan(0.4));
+    expect(border.computeLuminance(), greaterThan(Color(darkPreset.bg).computeLuminance()));
   });
 }
 

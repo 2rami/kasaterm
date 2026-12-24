@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:kasaterm_mobile/harness_logo.dart';
+import 'package:kasaterm_mobile/glyphs.dart';
 import 'package:kasaterm_mobile/hub_model.dart';
 import 'package:kasaterm_mobile/hub_prefs.dart';
 import 'package:kasaterm_mobile/main.dart';
@@ -135,9 +136,8 @@ http.Response _answer(http.Request req) {
   );
 }
 
-/// 허브를 [shape] 로 띄운다 — 허브는 목록과 배치도 중 하나만 보인다(`HubShape`).
-Future<void> _pumpHub(WidgetTester tester, HubShape shape, {double height = 520}) async {
-  FlutterSecureStorage.setMockInitialValues({'hub.shape': shape.name});
+Future<void> _pumpHub(WidgetTester tester, {double height = 520}) async {
+  FlutterSecureStorage.setMockInitialValues({});
   tester.view.physicalSize = Size(390 * 3, height * 3);
   tester.view.devicePixelRatio = 3;
   addTearDown(tester.view.reset);
@@ -172,42 +172,20 @@ void main() {
   setUp(HubModel.clearCache);
   setUp(() => logoClock = () => const Duration(milliseconds: 90 * 2));
   tearDown(() => logoClock = () => Duration(microseconds: DateTime.now().microsecondsSinceEpoch));
-  // 칸 테두리가 상태를 말하고 일하는 중만 걷는 그림이다(design.md 「상태 테두리」). 걷기는 못 받아(404) 얼굴로 선다.
-  testWidgets('허브 미니맵', (tester) async {
-    await _pumpHub(tester, HubShape.map);
-    // 지도 칸은 앞 탭(요이)을 보이고, 칸 글은 데스크톱 배치도 칸처럼 도는 표시를 뗀 창 이름이다.
-    // 학생 이름은 글로 안 나온다.
+  testWidgets('방의 칸은 실제로 나뉜 모양 그대로 선다', (tester) async {
+    await _pumpHub(tester);
+    // 칸은 앞 탭(요이)을 보이고, 칸 글은 데스크톱 칸처럼 도는 표시를 뗀 창 이름이다. 학생 이름은 글로 안 나온다.
     expect(find.text('탭 넘김 확인'), findsOneWidget);
-    expect(find.text('권한 묻는 칸'), findsNWidgets(2), reason: '방 줄과 그 칸');
+    expect(find.text('권한 묻는 칸'), findsOneWidget, reason: '하는 일은 한 번만 적는다');
     expect(find.text('요이'), findsNothing);
-    // 요이 칸은 제 백그라운드에 더해 뒤 탭의 스즈가 일하는 중이다 — 점선 테두리 하나. 권한 묻는 칸은 방 아이콘까지 부른다.
-    expect(_signals(tester).nonNulls, unorderedEquals([PaneSignal.behind, PaneSignal.yours, PaneSignal.yours]));
-    // 숨은 탭 학생은 지도 밑 「탭 안」 줄에, 별도창 학생은 「별도창」 줄에 선다.
-    expect(find.text('탭 안'), findsOneWidget);
-    expect(find.text('별도창'), findsOneWidget);
+    expect(_signals(tester).nonNulls, [PaneSignal.yours, PaneSignal.yours], reason: '테는 부르는 칸 둘에만');
+    // 배치에 자리가 없는 숨은 탭·별도창 학생도 아래에 칸으로 선다.
+    expect(find.byIcon(Glyphs.open_in_new), findsOneWidget);
+    // 캐릭터 없는 하네스 칸은 로고다.
+    expect(find.byType(HarnessLogo), findsWidgets);
     await expectLater(
       find.byType(HubScreen),
       matchesGoldenFile('goldens/hub_minimap.png'),
-    );
-  });
-
-  testWidgets('허브 목록', (tester) async {
-    // 줄이 여섯이라 폰 한 화면 높이로 찍는다 — 뒤에서 도는 요이 줄이 아래에 있다.
-    await _pumpHub(tester, HubShape.list, height: 844);
-    // 목록 줄은 학생 이름 없이 세션 이름과 도는 시간만(데스크톱 사이드바 목록 줄과 같다).
-    expect(find.text('스즈'), findsNothing);
-    expect(find.text('폰 목록 줄'), findsOneWidget);
-    expect(find.text('14분'), findsOneWidget);
-    expect(find.text('shell'), findsWidgets);
-    expect(find.byType(StudentWalk), findsOneWidget, reason: '일하는 스즈 줄');
-    expect(_signals(tester).where((s) => s == PaneSignal.behind), hasLength(1), reason: '뒤에서 도는 요이 줄');
-    // 캐릭터 없는 하네스 줄은 로고 — 일하는 나기 줄은 스파크가 움직인다.
-    final rows = find.byWidgetPredicate((w) => '${w.key}'.contains('tile-'));
-    expect(find.descendant(of: rows, matching: find.byType(HarnessLogo)), findsNWidgets(3));
-    expect(find.byKey(const ValueKey('claude-spark-2')), findsOneWidget);
-    await expectLater(
-      find.byType(HubScreen),
-      matchesGoldenFile('goldens/hub_list.png'),
     );
   });
 }

@@ -12,14 +12,8 @@ abstract final class Glyphs {
   static bool get _apple => defaultTargetPlatform == TargetPlatform.iOS;
 
   static IconData get unfold_more => _apple ? CupertinoIcons.chevron_up_chevron_down : Icons.unfold_more;
-  static IconData get tab_rooms => _apple ? CupertinoIcons.square_grid_2x2 : Icons.grid_view_outlined;
-  static IconData get tab_rooms_on => _apple ? CupertinoIcons.square_grid_2x2_fill : Icons.grid_view_rounded;
-  static IconData get tab_activity => _apple ? CupertinoIcons.bolt : Icons.bolt_outlined;
-  static IconData get tab_activity_on => _apple ? CupertinoIcons.bolt_fill : Icons.bolt_rounded;
   static IconData get tab_docs => _apple ? CupertinoIcons.folder : Icons.folder_outlined;
-  static IconData get tab_docs_on => _apple ? CupertinoIcons.folder_fill : Icons.folder_rounded;
   static IconData get tab_settings => _apple ? CupertinoIcons.gear : Icons.settings_outlined;
-  static IconData get tab_settings_on => _apple ? CupertinoIcons.gear_solid : Icons.settings_rounded;
   static IconData get ac_unit => _apple ? CupertinoIcons.snow : Icons.ac_unit;
   static IconData get account_tree_outlined => _apple ? CupertinoIcons.arrow_branch : Icons.account_tree_outlined;
   static IconData get add => _apple ? CupertinoIcons.plus : Icons.add;
@@ -122,7 +116,6 @@ abstract final class Glyphs {
   static IconData get logout => _apple ? CupertinoIcons.square_arrow_right : Icons.logout;
   static IconData get logout_rounded => _apple ? CupertinoIcons.square_arrow_right : Icons.logout_rounded;
   static IconData get manage_accounts_outlined => _apple ? CupertinoIcons.person_crop_circle : Icons.manage_accounts_outlined;
-  static IconData get map_outlined => _apple ? CupertinoIcons.map : Icons.map_outlined;
   static IconData get meeting_room_outlined => _apple ? CupertinoIcons.rectangle_on_rectangle : Icons.meeting_room_outlined;
   static IconData get menu_book_rounded => _apple ? CupertinoIcons.book : Icons.menu_book_rounded;
   static IconData get merge_type_rounded => _apple ? CupertinoIcons.arrow_merge : Icons.merge_type_rounded;
@@ -142,7 +135,6 @@ abstract final class Glyphs {
   static IconData get pan_tool_alt_rounded => _apple ? CupertinoIcons.hand_raised : Icons.pan_tool_alt_rounded;
   static IconData get password_rounded => _apple ? CupertinoIcons.lock : Icons.password_rounded;
   static IconData get pause_rounded => _apple ? CupertinoIcons.pause_fill : Icons.pause_rounded;
-  static IconData get pending_actions_outlined => _apple ? CupertinoIcons.clock : Icons.pending_actions_outlined;
   static IconData get people => _apple ? CupertinoIcons.person_2_fill : Icons.people;
   static IconData get people_outline => _apple ? CupertinoIcons.person_2 : Icons.people_outline;
   static IconData get person_outline => _apple ? CupertinoIcons.person : Icons.person_outline;
@@ -187,7 +179,6 @@ abstract final class Glyphs {
   static IconData get verified_user_outlined => _apple ? CupertinoIcons.checkmark_shield : Icons.verified_user_outlined;
   static IconData get view_agenda_outlined => _apple ? CupertinoIcons.rectangle_grid_1x2 : Icons.view_agenda_outlined;
   static IconData get grid_view_outlined => _apple ? CupertinoIcons.square_grid_2x2 : Icons.grid_view_outlined;
-  static IconData get view_list_outlined => _apple ? CupertinoIcons.list_bullet : Icons.view_list_outlined;
   static IconData get view_sidebar_outlined => _apple ? CupertinoIcons.sidebar_left : Icons.view_sidebar_outlined;
   static IconData get view_quilt_outlined => _apple ? CupertinoIcons.square_split_2x1 : Icons.view_quilt_outlined;
   static IconData get visibility_off_outlined => _apple ? CupertinoIcons.eye_slash : Icons.visibility_off_outlined;

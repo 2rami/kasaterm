@@ -639,6 +639,16 @@ class DesignTokens {
     return rgb == null ? null : 0xff000000 | rgb;
   }
 
+  /// 알파가 있는 색을 [under] 위에 얹은 불투명한 색. 테두리는 반투명으로 오는데 알파를 버리면 밝은 회색 줄이 된다.
+  static int? _over(Object? v, int under) {
+    final rgb = parseHex(v);
+    final h = v is String ? v.replaceFirst('#', '') : '';
+    final alpha = h.length == 8 ? int.tryParse(h.substring(6), radix: 16) : 255;
+    if (rgb == null || alpha == null) return rgb;
+    int mix(int shift) => (((rgb >> shift) & 255) * alpha + ((under >> shift) & 255) * (255 - alpha)) ~/ 255;
+    return 0xff000000 | mix(16) << 16 | mix(8) << 8 | mix(0);
+  }
+
   static DesignTokens? fromJson(Object? json) {
     if (json is! Map) return null;
     final palette = json['palette'];
@@ -676,7 +686,7 @@ class DesignTokens {
           parseHex(palette['surface_hover']) ??
           parseHex(palette['surface']) ??
           bg,
-      border: parseHex(palette['border']) ?? text,
+      border: _over(palette['border'], bg) ?? text,
       text: text,
       textDim: parseHex(palette['text_dim']) ?? text,
       onAccent:

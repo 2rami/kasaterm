@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kasaterm_mobile/hub_actions.dart';
+import 'package:kasaterm_mobile/hub_menu.dart';
 import 'package:kasaterm_mobile/hub_model.dart';
 import 'package:kasaterm_mobile/hub_prefs.dart';
 import 'package:kasaterm_mobile/main.dart' show buildTheme;
@@ -180,7 +181,7 @@ void main() {
   Future<HubFixture> twoDevices(WidgetTester tester) async {
     final fixture = HubFixture();
     fixture.machines.add({'label': '검증 맥', 'route': 'id:remote', 'online': true, 'panes': []});
-    await const HubPrefs(scope: 'fixture').save(const HubView(shape: HubShape.list));
+    await const HubPrefs(scope: 'fixture').save(const HubView(deviceRow: true));
     await pumpHub(tester, fixture);
     return fixture;
   }
@@ -222,7 +223,7 @@ void main() {
     for (final (i, window) in [0, 1].indexed) {
       fixture.rows.add({...fixture.rows[window], 'id': '%9$i', 'surface_key': 'extra-$i', 'window': window});
     }
-    await const HubPrefs(scope: 'fixture').save(const HubView(shape: HubShape.list));
+    await const HubPrefs(scope: 'fixture').save(HubView(fold: true, menu: const HubMenu().show(HubMenuItem.order, true)));
     await pumpHub(tester, fixture);
 
     expect(tile(fixture.pane(0)), findsOneWidget, reason: '맨 앞 방은 펴져 있다');
@@ -236,9 +237,7 @@ void main() {
     expect(find.byKey(ValueKey('hub-drag-${fixture.pane(0).viewKey}')), findsNothing);
     expect(tile(fixture.pane(1)), findsOneWidget);
 
-    await tester.tap(find.byKey(const Key('hub-filter')));
-    await flush(tester);
-    await tester.tap(find.text('목록 순서'));
+    await tester.tap(find.byKey(const Key('hub-menu-order')));
     await flush(tester);
     final handle = tester.getCenter(find.byTooltip('검증 방 순서 이동'));
     final gesture = await tester.startGesture(handle);
@@ -268,7 +267,7 @@ void main() {
     final fixture = HubFixture();
     fixture.rows[1]['window'] = 1;
     fixture.rows.add({...fixture.rows[1], 'id': '%9', 'surface_key': 'extra', 'window': 1});
-    await const HubPrefs(scope: 'fixture').save(const HubView(shape: HubShape.list));
+    await const HubPrefs(scope: 'fixture').save(const HubView(fold: true));
     await pumpHub(tester, fixture);
     final inside = find.byKey(ValueKey('hub-drag-${fixture.pane(1).viewKey}'));
     expect(inside, findsNothing);
@@ -289,19 +288,6 @@ void main() {
     await flush(tester);
     expect(inside, findsNothing, reason: '놓으면 도로 접힌다');
     expect(fixture.commands, isEmpty);
-  });
-
-  testWidgets('live hub app bar keeps only search and notes; settings sit in the tab bar', (tester) async {
-    await pumpHub(tester, HubFixture());
-    final bar = find.byType(AppBar);
-    expect(find.descendant(of: bar, matching: find.byTooltip('캐릭터 쪽지')), findsOneWidget);
-    expect(find.descendant(of: bar, matching: find.byTooltip('찾기')), findsOneWidget);
-    expect(find.descendant(of: bar, matching: find.byType(IconButton)), findsNWidgets(2));
-    expect(find.descendant(of: find.byKey(const Key('hub-bar')), matching: find.byKey(const Key('hub-settings'))), findsOneWidget);
-    expect(find.byTooltip('저장한 대화'), findsNothing);
-    expect(find.byTooltip('클립보드'), findsNothing);
-    expect(find.byIcon(Icons.offline_pin_outlined), findsNothing);
-    expect(find.byIcon(Icons.content_paste_outlined), findsNothing);
   });
 
   testWidgets('long press, hide drop and restore never close the PC pane', (
@@ -462,13 +448,7 @@ void main() {
     (tester) async {
       final fixture = HubFixture();
       final pane = fixture.pane(0);
-      // 하위 작업 표와 줄은 배치도 쪽 표시다 — 목록에선 줄 안의 「하위 작업 N개」 글로만 보인다.
-      await const HubPrefs(scope: 'fixture').save(const HubView(shape: HubShape.map));
       await pumpHub(tester, fixture);
-      expect(
-        find.byKey(ValueKey('subagent-badge-${pane.viewKey}')),
-        findsOneWidget,
-      );
       expect(find.byKey(ValueKey('subagents-${pane.viewKey}')), findsOneWidget);
       await tester.tap(find.byKey(ValueKey('subagents-${pane.viewKey}')));
       await flush(tester);
@@ -498,7 +478,7 @@ void main() {
     final fixture = HubFixture();
     final alpha = fixture.pane(0);
     await pumpHub(tester, fixture);
-    await tester.tap(find.byTooltip('방 메뉴').first);
+    await tester.tap(find.text('검증 방'));
     await flush(tester);
     await tester.tap(find.text('이 폰에서 방 숨기기'));
     await flush(tester);

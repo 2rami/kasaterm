@@ -1,7 +1,7 @@
 import 'hub_model.dart';
 import 'server.dart';
 
-/// 활동 보기의 묶음과 허브 위쪽 상태 알약 — 사람 손이 필요한 것부터다. 낱말은 지도 칸(`CellMark`)과 같은 명사 하나.
+/// 알림 판 위쪽의 묶음 — 사람 손이 필요한 것부터다. 낱말은 칸(`CellMark`)과 같은 명사 하나.
 enum ActivityState {
   waiting('확인'),
   stalled('오류'),

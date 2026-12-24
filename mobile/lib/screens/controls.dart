@@ -334,7 +334,7 @@ TextStyle? settingsTitle(BuildContext context) {
   return isApple(context) ? text?.copyWith(fontSize: Look.settingText, fontWeight: FontWeight.w400) : text;
 }
 
-/// 설정 화면의 바탕 — iOS 설정은 민바탕이다. 머리 빛은 방 화면의 것이라 여기서 걷는다.
+/// 설정 화면의 바탕.
 class SettingsBackdrop extends StatelessWidget {
   const SettingsBackdrop({super.key, required this.child});
 

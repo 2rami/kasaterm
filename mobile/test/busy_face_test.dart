@@ -82,7 +82,6 @@ void main() {
           ],
           deviceName: (_) => '맥',
           onOpen: (_) {},
-          onBack: () {},
         ),
       ),
     ));

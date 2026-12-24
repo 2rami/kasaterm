@@ -8,7 +8,6 @@ import '../server.dart';
 import '../status_style.dart';
 import '../student_art.dart';
 import '../student_walk.dart';
-import '../twins_loading.dart';
 import '../glyphs.dart';
 
 /// 허브의 활동 보기 — 지도 대신 「누가 내 답을 기다리나」 묶음 목록(design.md 「허브 활동 보기」).
@@ -20,8 +19,6 @@ class ActivityBoard extends StatelessWidget {
     required this.groups,
     required this.deviceName,
     required this.onOpen,
-    required this.onBack,
-    this.spots = const {},
   });
 
   final Server server;
@@ -29,25 +26,8 @@ class ActivityBoard extends StatelessWidget {
   final String Function(HubSection) deviceName;
   final void Function(Pane) onOpen;
 
-  /// 빈 화면의 다음 행동 — 지도로 돌아간다.
-  final VoidCallback onBack;
-
-  /// 위쪽 상태 알약을 누르면 그 묶음까지 굴리는 자리.
-  final Map<ActivityState, GlobalKey> spots;
-
   @override
   Widget build(BuildContext context) {
-    if (groups.isEmpty) {
-      return TwinsNotice(
-        key: const Key('activity-empty'),
-        text: '답을 기다리거나 일하는 캐릭터가 없어요',
-        action: FilledButton.tonalIcon(
-          onPressed: onBack,
-          icon: Icon(Glyphs.map_outlined, size: Look.iconSize),
-          label: const Text('지도로 돌아가기'),
-        ),
-      );
-    }
     final theme = Theme.of(context);
     final head = theme.textTheme.bodySmall?.copyWith(
       fontSize: Look.sub,
@@ -60,8 +40,6 @@ class ActivityBoard extends StatelessWidget {
       children: [
         for (final (i, g) in groups.indexed) ...[
           Padding(
-            key: spots[g.state],
-            // 첫 묶음 위엔 상태 알약이 제 여백을 이미 뒀다.
             padding: EdgeInsets.fromLTRB(4, i == 0 ? 0 : Look.groupGap, 4, Look.groupTitleGap),
             child: Row(
               children: [

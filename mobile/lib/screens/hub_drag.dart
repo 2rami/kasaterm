@@ -132,7 +132,7 @@ class _HubDragItemState extends State<HubDragItem> {
         child: DecoratedBox(
           position: DecorationPosition.foreground,
           decoration: BoxDecoration(
-            borderRadius: Look.smallCorners,
+            borderRadius: BorderRadius.circular(Look.cellRadius),
             border: widget.selected
                 ? Border.all(color: scheme.primary, width: 3)
                 : null,

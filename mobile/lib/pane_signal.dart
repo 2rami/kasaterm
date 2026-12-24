@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 
+import 'contrast.dart';
 import 'glyphs.dart';
 import 'look.dart';
 import 'mark_motion.dart';
@@ -285,7 +286,7 @@ class CellMark extends StatelessWidget {
     PaneSignal.compacting => CellMark._(p.compactPct == null ? '압축' : '${p.compactPct}%',
         motion: MarkMotion.squeeze, tone: PaneSignal.compacting.tone, strong: true),
     PaneSignal.behind => _behind(p),
-    null when p.isBusy => CellMark._(elapsedLabel(p.busySecs) ?? '작업', motion: MarkMotion.clock),
+    null when p.isBusy => CellMark._(elapsedLabel(p.busySecs) ?? '작업', motion: MarkMotion.clock, tone: StatusStyle.successText),
     null => p.isShell || p.closed || p.offline ? null : CellMark._('휴식', icon: Glyphs.dark_mode_outlined, tone: (s) => s.onSurfaceVariant.withValues(alpha: 0.75)),
   };
 
@@ -316,10 +317,8 @@ class CellMark extends StatelessWidget {
       _ => Icon(icon, size: size, color: quiet),
     };
     if (wordless) return Semantics(label: word, child: glyph);
-    // 부르는 것과 끝난 것은 같은 색이 깔린 칸 위라 글자는 본문색이다.
     final ink = switch (signal) {
-      PaneSignal.yours || PaneSignal.done => scheme.onSurface,
-      PaneSignal.trouble => scheme.error,
+      final signal? => enforceContrast(signal.tone(scheme), TwinTone.of(context).card, 4.5),
       _ when motion == MarkMotion.layers => scheme.onSurfaceVariant,
       _ => quiet,
     };
@@ -339,9 +338,9 @@ class CellMark extends StatelessWidget {
       }
       // 낱말이 안 들어가는 좁은 칸은 자르지 않고 그림만 남긴다. 일의 이름은 앞머리만으로도 무엇인지 알아 잘라 적는다.
       if (!fit(word) && (motion != MarkMotion.layers || room < _nameMin)) {
-        return Align(alignment: Alignment.centerLeft, child: Semantics(label: '$word$tail', child: glyph));
+        return Align(alignment: Alignment.centerLeft, widthFactor: 1, child: Semantics(label: '$word$tail', child: glyph));
       }
-      return Row(children: [
+      return Row(mainAxisSize: MainAxisSize.min, children: [
         glyph,
         const SizedBox(width: _gap),
         Flexible(child: Text(word, maxLines: 1, softWrap: false, overflow: TextOverflow.ellipsis, style: style)),
@@ -351,7 +350,7 @@ class CellMark extends StatelessWidget {
   }
 }
 
-/// 확인·오류·완료의 그림만 — 허브 위쪽 상태 알약이 쓴다.
+/// 확인·오류·완료의 그림만 — 기기 목록과 기기 줄이 쓴다.
 class SignalGlyph extends StatelessWidget {
   const SignalGlyph(this.signal, {super.key, this.size = Look.signalBadge + 1});
 

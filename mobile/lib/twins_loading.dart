@@ -424,7 +424,7 @@ class _Slide extends GradientTransform {
       Matrix4.translationValues(bounds.width * t, 0, 0);
 }
 
-/// 화면 바탕 — 테마 바탕색 위쪽에 하늘(왼쪽)·호박(오른쪽) 둥근 빛. Scaffold 를 투명하게 두고 이걸 밑에 깐다.
+/// 화면 바탕 — 테마 바탕색. Scaffold 를 투명하게 두고 이걸 밑에 깐다. 안쪽이 [PlainBackdrop] 이면 바깥이 그린 한 장을 함께 쓴다.
 class TwinBackdrop extends StatelessWidget {
   const TwinBackdrop({super.key, required this.child});
 
@@ -433,50 +433,15 @@ class TwinBackdrop extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final bg = Theme.of(context).scaffoldBackgroundColor;
-    final plain = context.dependOnInheritedWidgetOfExactType<PlainBackdrop>();
-    if (plain != null) return plain.clear ? child : ColoredBox(color: bg, child: child);
-    final tone = TwinTone.of(context);
-    RadialGradient glow(Alignment at, Color c) => RadialGradient(
-      center: at,
-      radius: 0.9,
-      colors: [c, c.withValues(alpha: 0)],
-    );
-    return ColoredBox(
-      color: bg,
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          Positioned(
-            top: 0,
-            left: 0,
-            right: 0,
-            height: Look.glowH,
-            child: IgnorePointer(
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: glow(const Alignment(-1, -1), tone.skyGlow),
-                ),
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    gradient: glow(const Alignment(1, -1), tone.amberGlow),
-                  ),
-                ),
-              ),
-            ),
-          ),
-          child,
-        ],
-      ),
-    );
+    final clear = context.dependOnInheritedWidgetOfExactType<PlainBackdrop>()?.clear ?? false;
+    return clear ? child : ColoredBox(color: bg, child: child);
   }
 }
 
-/// 머리 빛 없이 바탕색만 — 넓은 설정의 오른쪽 페이지 칸. 빛은 왼쪽 목록이 그리고, 상한 폭으로 가운데 선 페이지가
-/// 제 빛을 따로 그리면 그 둘레에 빛이 끊긴 경계가 생긴다. 이 안의 [TwinBackdrop] 은 바탕색만 칠한다(장면 전환이 비치지 않게).
+/// 이 안의 [TwinBackdrop] 이 바탕을 다시 칠하지 않게 한다 — 바깥이 이미 바탕을 한 장으로 그린 자리(아이패드의 왼쪽 목록).
 class PlainBackdrop extends InheritedWidget {
   const PlainBackdrop({super.key, this.clear = false, required super.child});
 
-  /// 바탕색도 칠하지 않는다 — 바깥이 이미 바탕과 빛을 한 장으로 그린 자리(아이패드의 왼쪽 목록).
   final bool clear;
 
   @override

@@ -118,7 +118,7 @@ class _PadSplitState extends State<PadSplit> {
     final scheme = Theme.of(context).colorScheme;
     const corners = BorderRadius.vertical(top: Radius.circular(Look.padDetailRadius));
     final duration = Look.still(context) ? Duration.zero : const Duration(milliseconds: 320);
-    // 바탕과 머리 빛은 화면 전체에 한 장이다 — 목록이 제 폭에만 그리면 빛이 목록 끝에서 뚝 잘리고 두 판의 바탕색이 어긋났다.
+    // 바탕은 화면 전체에 한 장이다 — 목록이 제 폭에만 그리면 두 판의 바탕색이 어긋난다.
     return TwinBackdrop(
       child: Row(
         children: [

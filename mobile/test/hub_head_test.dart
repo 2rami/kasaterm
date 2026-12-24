@@ -4,12 +4,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kasaterm_mobile/documents/documents_tab.dart';
+import 'package:kasaterm_mobile/hub_menu.dart';
 import 'package:kasaterm_mobile/hub_model.dart';
 import 'package:kasaterm_mobile/hub_prefs.dart';
 import 'package:kasaterm_mobile/look.dart';
 import 'package:kasaterm_mobile/main.dart' show buildTheme;
 import 'package:kasaterm_mobile/screens/hub.dart';
-import 'package:kasaterm_mobile/screens/hub_bar.dart';
+import 'package:kasaterm_mobile/screens/hub_head.dart';
 import 'package:kasaterm_mobile/screens/pad_split.dart';
 import 'package:kasaterm_mobile/screens/terminal.dart';
 import 'package:kasaterm_mobile/server.dart';
@@ -85,82 +86,85 @@ void main() {
     });
   });
 
-  testWidgets('탭 막대는 화면 맨 아래 — 방 · 활동 · 문서 · 설정이 같은 폭으로, 이름을 달고 선다', (tester) async {
+  Finder menu(String name) => find.byKey(Key('hub-menu-$name'));
+  final name = find.byKey(const Key('hub-device-name'));
+
+  testWidgets('이름 줄에 찾기 · 알림 · 설정 · 새 방이 차례로 서고 아래 막대는 없다', (tester) async {
     await pumpTabs(tester);
-    final bar = tester.getRect(find.byKey(const Key('hub-bar')));
-    expect(find.byType(NavigationBar), findsNothing);
-    expect(bar.bottom, 844 - Look.dockGap);
-    expect(bar.left, Look.pagePad);
-    expect(bar.right, 390 - Look.pagePad);
-    var left = bar.left;
-    for (final (key, label) in [('rooms', '방'), ('activity', '활동'), ('docs', '문서'), ('settings', '설정')]) {
-      final tab = find.byKey(Key('hub-$key'));
-      final r = tester.getRect(tab);
-      expect(r.left, greaterThanOrEqualTo(left), reason: label);
+    var left = tester.getRect(name).right;
+    for (final item in ['find', 'bell', 'settings', 'newRoom']) {
+      final r = tester.getRect(menu(item));
+      expect(r.left, greaterThanOrEqualTo(left), reason: item);
       expect(r.height, greaterThanOrEqualTo(Look.tap));
-      expect(r.width, greaterThanOrEqualTo(Look.tap));
-      expect(find.descendant(of: tab, matching: find.text(label)), findsOneWidget);
       left = r.right;
     }
+    expect(left, lessThanOrEqualTo(390));
+    expect(menu('docs'), findsNothing);
+    expect(find.byKey(const Key('hub-bar')), findsNothing);
   });
 
-  testWidgets('탭은 화면을 그 자리에서 바꾸고, 뒤로 가면 방으로 온다', (tester) async {
+  testWidgets('좁으면 뒤의 메뉴부터 빠지고 이름은 남는다', (tester) async {
+    await const HubPrefs(scope: 'fixture').save(HubView(menu: const HubMenu().show(HubMenuItem.docs, true).show(HubMenuItem.tools, true).show(HubMenuItem.order, true)));
+    await pumpTabs(tester, size: const Size(320, 640));
+    expect(menu('find'), findsOneWidget);
+    expect(menu('order'), findsNothing);
+    expect(tester.getSize(name).width, greaterThan(40));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('설정은 밀어 열고 뒤로 오면 방이다', (tester) async {
     await pumpTabs(tester);
-    final rooms = find.byKey(const Key('hub-filter'));
-    expect(rooms, findsOneWidget);
-    await tester.tap(find.byKey(const Key('hub-settings')));
+    await tester.tap(menu('settings'));
     await flush(tester);
     expect(find.byKey(const Key('settings-general')), findsOneWidget);
-    expect(rooms, findsNothing);
-    expect(find.byKey(const Key('hub-bar')), findsOneWidget, reason: '탭을 옮겨도 막대는 남는다');
-    await tester.tap(find.byKey(const Key('hub-docs')));
-    await flush(tester);
-    expect(find.widgetWithText(AppBar, '문서'), findsOneWidget);
-    expect(find.byKey(const Key('settings-general')), findsNothing);
-
     await tester.binding.handlePopRoute();
     await flush(tester);
-    expect(rooms, findsOneWidget);
-    expect(find.widgetWithText(AppBar, '문서'), findsNothing);
+    expect(find.byKey(const Key('settings-general')), findsNothing);
+    expect(name, findsOneWidget);
   });
 
-  testWidgets('활동의 알약은 명사와 수, 누르면 그 묶음', (tester) async {
-    await pumpTabs(tester);
-    expect(find.byKey(const Key('hub-tally-waiting')), findsNothing, reason: '방 화면에서는 방 줄의 수가 말한다');
-    await tester.tap(find.byKey(const Key('hub-activity')));
-    await flush(tester);
-    final chip = find.byKey(const Key('hub-tally-waiting'));
-    expect(find.descendant(of: chip, matching: find.text('확인 1')), findsOneWidget);
-    expect(tester.getRect(chip).height, greaterThanOrEqualTo(Look.tap));
-    await tester.tap(chip);
-    await flush(tester);
-    expect(find.byKey(const Key('activity-waiting')), findsOneWidget);
-  });
-
-  testWidgets('기기 탭은 고른 기기의 방만 펴고, 활동은 모든 기기를 본다', (tester) async {
+  testWidgets('설정 「방 화면」에서 메뉴를 켜고 기기를 한 줄로 나열하면 바로 바뀌고 저장된다', (tester) async {
     final f = HubFixture();
     f.machines.add({'label': '검증 맥', 'route': '~remote', 'online': true, 'panes': []});
     await pumpTabs(tester, fixture: f);
-    final tabs = find.byKey(const Key('hub-devices'));
-    final title = find.byKey(const Key('hub-filter'));
-    final row = find.byKey(ValueKey('tile-${f.pane(1).machine}-${f.pane(1).id}'));
-    expect(find.descendant(of: title, matching: find.text('검증 기기')), findsOneWidget);
-    expect(row, findsOneWidget);
-    for (final name in ['검증 기기', '검증 맥']) {
-      final tab = find.descendant(of: tabs, matching: find.text(name));
-      expect(tester.getSize(find.ancestor(of: tab, matching: find.byType(GestureDetector)).first).height, greaterThanOrEqualTo(Look.tap));
+    expect(find.byKey(const Key('hub-devices')), findsNothing);
+    await tester.tap(menu('settings'));
+    await flush(tester);
+    await tester.tap(find.byKey(const Key('settings-hub')));
+    await flush(tester);
+    await tester.tap(find.text('한 줄로'));
+    await flush(tester);
+    await tester.tap(find.descendant(of: find.byKey(const ValueKey('hub-menu-row-docs')), matching: find.byType(Switch)));
+    await flush(tester);
+    for (var i = 0; i < 2; i++) {
+      await tester.binding.handlePopRoute();
+      await flush(tester);
     }
+    expect(find.byKey(const Key('hub-devices')), findsOneWidget);
+    expect(menu('docs'), findsOneWidget);
+    final saved = await const HubPrefs(scope: 'fixture').load();
+    expect((saved.deviceRow, saved.fold, saved.menu.shown.last), (true, false, HubMenuItem.docs));
+  });
 
-    await tester.tap(find.descendant(of: tabs, matching: find.text('검증 맥')));
+  testWidgets('이름을 누르면 기기 목록이 열리고, 고른 기기의 방만 선다', (tester) async {
+    final f = HubFixture();
+    f.machines.add({'label': '검증 맥', 'route': '~remote', 'online': true, 'panes': []});
+    await pumpTabs(tester, fixture: f);
+    final cell = find.byKey(ValueKey('hub-drag-${f.pane(1).viewKey}'));
+    expect(find.descendant(of: name, matching: find.text('검증 기기')), findsOneWidget);
+    expect(cell, findsOneWidget);
+    await tester.tap(name);
     await flush(tester);
-    expect(find.descendant(of: title, matching: find.text('검증 맥')), findsOneWidget);
-    expect(row, findsNothing, reason: '다른 기기 방은 그 탭에');
+    final list = tester.getRect(find.byKey(const Key('hub-device-list')));
+    expect(list.left, greaterThan(0));
+    expect(list.right, lessThan(390));
+    await tester.tap(find.byKey(const ValueKey('hub-device-검증 맥')));
+    await flush(tester);
+    expect(find.byKey(const Key('hub-device-list')), findsNothing);
+    expect(find.descendant(of: name, matching: find.text('검증 맥')), findsOneWidget);
+    expect(cell, findsNothing, reason: '다른 기기 방은 그 기기에');
+    expect(find.byKey(const Key('hub-device-calls')), findsOneWidget, reason: '두고 온 기기가 부른다');
     expect((await const HubPrefs(scope: 'fixture').load()).machine, '검증 맥');
-
-    await tester.tap(find.byKey(const Key('hub-activity')));
-    await flush(tester);
-    expect(tabs, findsNothing);
-    expect(find.byKey(const Key('activity-waiting')), findsOneWidget);
   });
 
   testWidgets('아이패드에서 기기를 고르면 오른쪽 판도 그 기기로 가고, 돌아오면 보던 칸이다', (tester) async {
@@ -173,7 +177,7 @@ void main() {
     tester.view.physicalSize = const Size(1194, 834);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    await const HubPrefs(scope: 'fixture').save(const HubView(shape: HubShape.list));
+    await const HubPrefs(scope: 'fixture').save(const HubView(deviceRow: true));
     await tester.pumpWidget(MaterialApp(
       theme: buildTheme(Brightness.dark),
       home: PadSplit(
@@ -188,7 +192,7 @@ void main() {
     }
 
     expect(shown(), isNull);
-    await tester.tap(find.byKey(ValueKey('tile-${f.pane(1).machine}-${f.pane(1).id}')));
+    await tester.tap(find.byKey(ValueKey('hub-drag-${f.pane(1).viewKey}')));
     await flush(tester);
     expect(shown()?.id, f.pane(1).id);
     final home = shown()!.machine;
@@ -201,8 +205,13 @@ void main() {
     await tester.pump(const Duration(seconds: 16));
   });
 
-  testWidgets('기기가 하나면 탭이 없다', (tester) async {
+  testWidgets('기기가 하나면 고를 것이 보이지 않는다', (tester) async {
+    await const HubPrefs(scope: 'fixture').save(const HubView(deviceRow: true));
     await pumpTabs(tester);
+    await tester.tap(name);
+    await flush(tester);
+    expect(find.byKey(const Key('hub-device-list')), findsNothing);
+    expect(find.descendant(of: name, matching: find.byType(Icon)), findsNothing);
     expect(find.byKey(const Key('hub-devices')), findsNothing);
     expect(find.byTooltip('새 방'), findsOneWidget);
   });
@@ -210,11 +219,11 @@ void main() {
   testWidgets('아이패드에선 설정이 허브를 뒤에 둔 채 가운데 뜨고, 바깥이나 닫기로 걷힌다', (tester) async {
     for (final size in const [Size(1194, 834), Size(834, 1194), Size(744, 1133)]) {
       await pumpTabs(tester, size: size);
-      await tester.tap(find.byKey(const Key('hub-settings')));
+      await tester.tap(menu('settings'));
       await flush(tester);
       final window = find.byKey(const Key('settings-close'));
       expect(window, findsOneWidget, reason: '$size');
-      expect(find.byKey(const Key('hub-filter')), findsOneWidget, reason: '허브는 뒤에 그대로');
+      expect(name, findsOneWidget, reason: '허브는 뒤에 그대로');
       expect(find.byKey(const Key('app-release')), findsOneWidget, reason: '두 칸 — 처음은 앱 일반');
       expect(find.byTooltip('뒤로'), findsNothing);
 
@@ -226,7 +235,7 @@ void main() {
       await tester.tap(window);
       await flush(tester);
       expect(find.byKey(const Key('settings-look')), findsNothing);
-      await tester.tap(find.byKey(const Key('hub-settings')));
+      await tester.tap(menu('settings'));
       await flush(tester);
       await tester.tapAt(const Offset(4, 400));
       await flush(tester);
@@ -236,7 +245,7 @@ void main() {
     }
   });
 
-  testWidgets('목록 끝까지 올리면 마지막 줄이 아래 줄 위에 선다', (tester) async {
+  testWidgets('목록 끝까지 올리면 마지막 칸이 화면 안에 선다', (tester) async {
     final f = HubFixture();
     for (var i = 0; i < 14; i++) {
       f.rows.add({
@@ -250,26 +259,26 @@ void main() {
         'cwd': '/fixture',
       });
     }
-    await const HubPrefs(scope: 'fixture').save(const HubView(shape: HubShape.list));
     await pumpTabs(tester, fixture: f);
     final scroll = tester.state<ScrollableState>(find.byType(Scrollable).first).position;
     scroll.jumpTo(scroll.maxScrollExtent);
     await flush(tester);
     final last = tester.getRect(find.text('줄 13'));
-    expect(last.bottom, lessThanOrEqualTo(tester.getRect(find.byKey(const Key('hub-bar'))).top));
+    expect(last.bottom, lessThanOrEqualTo(844));
   });
 
-  testWidgets('가로 화면에서도 막대는 화면 안에 서고 보기 메뉴가 화면을 넘지 않는다', (tester) async {
-    await pumpTabs(tester, size: const Size(844, 390));
-    final bar = tester.getRect(find.byKey(const Key('hub-bar')));
-    expect(bar.bottom, lessThanOrEqualTo(390));
-    expect(bar.width, lessThanOrEqualTo(Look.tabBarMax));
-    await tester.tap(find.byKey(const Key('hub-filter')));
+  testWidgets('가로 화면에서도 기기 목록이 화면을 넘지 않는다', (tester) async {
+    final f = HubFixture();
+    for (var i = 0; i < 9; i++) {
+      f.machines.add({'label': '맥 $i', 'route': '~m$i', 'online': true, 'panes': []});
+    }
+    await pumpTabs(tester, size: const Size(844, 390), fixture: f);
+    await tester.tap(name);
     await flush(tester);
-    expect(tester.getRect(find.text('PC 기능')).bottom, lessThanOrEqualTo(390));
+    expect(tester.getRect(find.byKey(const Key('hub-device-list'))).bottom, lessThanOrEqualTo(390));
   });
 
-  testWidgets('칸을 끌거나 고르는 동안은 동작 판이 줄 자리를 쓰고, 끝나면 줄이 돌아온다', (tester) async {
+  testWidgets('칸을 끌거나 고르는 동안은 동작 판이 뜨고, 끝나면 걷힌다', (tester) async {
     final f = await pumpTabs(tester);
     final gesture = await tester.startGesture(
       tester.getCenter(find.byKey(ValueKey('hub-drag-${f.pane(1).viewKey}')).first),
@@ -277,25 +286,14 @@ void main() {
     await tester.pump(const Duration(milliseconds: 600));
     await gesture.moveBy(const Offset(0, 40));
     await tester.pump(const Duration(milliseconds: 100));
-    expect(find.byKey(const Key('hub-bar')), findsNothing);
     await gesture.moveTo(tester.getCenter(find.byKey(const ValueKey('hub-drop-select'))));
     await tester.pump(const Duration(milliseconds: 100));
     await gesture.up();
     await flush(tester);
     expect(find.text('1개 선택'), findsOneWidget);
-    expect(find.byKey(const Key('hub-bar')), findsNothing);
     await tester.tap(find.byTooltip('선택 끝내기'));
     await flush(tester);
-    expect(find.byKey(const Key('hub-bar')), findsOneWidget);
+    expect(find.text('1개 선택'), findsNothing);
     expect(f.commands, isEmpty);
-  });
-
-  testWidgets('목록과 배치도는 함께 서지 않고 스위치에서 고른다', (tester) async {
-    await pumpTabs(tester);
-    final listRows = find.byKey(ValueKey('tile-${HubFixture().pane(1).machine}-${HubFixture().pane(1).id}'));
-    expect(listRows, findsOneWidget, reason: '처음은 목록');
-    await tester.tap(find.byKey(const Key('hub-shape-map')));
-    await flush(tester);
-    expect(listRows, findsNothing, reason: '배치도일 땐 목록 줄이 없다');
   });
 }

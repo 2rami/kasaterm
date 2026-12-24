@@ -141,7 +141,7 @@ void main() {
       danger: 0xffff8888,
     );
     final theme = themeFromTokens(tokens);
-    expect(theme.scaffoldBackgroundColor, const Color(0xff101010));
+    expect(theme.scaffoldBackgroundColor.computeLuminance(), lessThan(const Color(0xff101010).computeLuminance()), reason: '바탕은 한 단 더 어둡다');
     expect(theme.colorScheme.primary, const Color(0xff88bbff));
     expect(theme.brightness, Brightness.dark);
   });

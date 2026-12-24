@@ -1,18 +1,19 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
-import '../contrast.dart';
 import '../glyphs.dart';
 import '../hub_activity.dart';
-import '../hub_prefs.dart';
+import '../hub_model.dart';
 import '../look.dart';
 import '../mark_motion.dart';
 import '../pane_signal.dart';
 import '../server.dart';
 import '../status_style.dart';
 import '../student_art.dart';
-import '../student_walk.dart';
+import '../weather/card.dart';
+import '../weather/model.dart';
 import 'hub_drag.dart';
 
 /// 방의 한 칸과 그 상태.
@@ -27,189 +28,448 @@ int _rank(RoomSeat s) => switch (s.signal) {
   _ => 4,
 };
 
-bool _calls(RoomSeat s) => _rank(s) < 3;
-
-/// 그 방에서 지금 할 말이 있는 칸 — 급한 것부터, 셸보다 에이전트가 먼저(데스크톱 `room_row::lead`).
+/// 그 방에서 지금 할 말이 있는 칸 — 급한 것부터, 셸보다 에이전트가 먼저(데스크톱 `room_row::lead`). 다 쉬면 없다.
 RoomSeat? leadSeat(List<RoomSeat> seats) {
   RoomSeat? best;
   int at(RoomSeat s) => _rank(s) * 2 + (s.pane.isShell ? 1 : 0);
   for (final s in seats) {
-    if (best == null || at(s) < at(best)) best = s;
+    if (_rank(s) < 5 && (best == null || at(s) < at(best))) best = s;
   }
   return best;
 }
 
-/// 상태 낱말과 그 뒤의 글. 쉬거나 일하는 것은 얼굴이 말하므로 낱말이 없다.
-(String?, String) seatWords(RoomSeat s) => switch (s.signal) {
-  PaneSignal.yours || PaneSignal.trouble || PaneSignal.done => (s.signal!.word, s.pane.mapTitle),
-  PaneSignal.compacting => ('압축', s.pane.mapTitle),
-  PaneSignal.behind when s.pane.behindNames.isNotEmpty => (null, '${s.pane.behindNames.first} · ${s.pane.mapTitle}'),
-  _ => (null, s.pane.mapTitle),
-};
-
-/// 고른 방 카드의 바탕과 그 위의 글자색. 바탕은 그 방이 사는 기기의 색이다.
-({Color ground, Color ink, Color soft}) roomTone(ColorScheme scheme, Color device) {
-  final ground = Color.lerp(scheme.surface, device, 0.5)!;
-  final light = contrastOf(luminance(Colors.white), luminance(ground)) >= contrastOf(luminance(Colors.black), luminance(ground));
-  final ink = light ? Colors.white : const Color(0xff16181d);
-  return (ground: ground, ink: ink, soft: ink.withValues(alpha: 0.8));
+/// 배치도 높이 — 위아래로 쌓인 줄 수를 따른다. 칸이 하나면 한 줄 글이라 낮다(데스크톱 `SidebarMetrics::body_h`).
+double roomMapHeight(List<PaneRect> rects) {
+  if (rects.length < 2) return Look.cellH;
+  return Look.cellStackH * {for (final r in rects) r.y.round()}.length;
 }
 
-/// 방 하나 — 얼굴 모둠 · 이름 · 지금 하는 일(design.md 「허브 방 목록」). 펴진 방은 카드이고 그 안에 [body] 가 선다. 가장 최근에 연 방만 기기색이다.
-class HubRoomRow extends StatelessWidget {
-  const HubRoomRow({
+/// 방 하나 — 작은 이름 줄과, 실제로 나뉜 모양 그대로의 칸들(design.md 「허브 방 목록」). 데스크톱 `room_row.rs` 와 같은 짜임이다.
+class HubRoomBlock extends StatelessWidget {
+  const HubRoomBlock({
     super.key,
     required this.server,
-    required this.title,
-    required this.seats,
-    required this.device,
-    required this.onTap,
+    required this.room,
+    required this.onHead,
+    required this.onOpen,
+    this.online = true,
+    this.folds = false,
+    this.open = true,
+    this.current,
+    this.wrapPane,
     this.onMenu,
-    this.selected = false,
-    this.body,
-    this.wrapHead,
+    this.onSubagents,
   });
 
   final Server server;
+  final HubRoom room;
+  final bool online;
 
-  /// 서버는 「이름 · 경로」 한 줄로 준다.
-  final String title;
-  final List<RoomSeat> seats;
-  final Color device;
-  final VoidCallback? onTap;
+  /// 접고 펴는 방인가와 지금 펴져 있나.
+  final bool folds, open;
+
+  /// 나란히 선 화면의 오른쪽에 열려 있는 칸(`Pane.viewKey`).
+  final String? current;
+  final VoidCallback onHead;
   final VoidCallback? onMenu;
-  final bool selected;
-
-  /// 펴진 방의 배치도나 목록.
-  final Widget? body;
-
-  /// 칸이 하나인 방은 줄이 곧 그 칸이라 끌고 놓는 자리가 된다.
-  final Widget Function(Widget)? wrapHead;
+  final void Function(Pane) onOpen;
+  final Widget Function(Pane, Widget)? wrapPane;
+  final void Function(Pane)? onSubagents;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    final tone = roomTone(scheme, device);
-    final ink = selected ? tone.ink : scheme.onSurface;
-    final soft = selected ? tone.soft : scheme.onSurfaceVariant;
-    final lead = leadSeat(seats);
-    final calls = seats.where(_calls).length;
-    final cut = title.indexOf(' · ');
-    final path = cut < 0 ? '' : title.substring(cut + 3);
-    final shells = seats.every((s) => s.pane.isShell);
-    final (word, text) = lead == null || (shells && path.isNotEmpty) ? (null, path) : seatWords(lead);
-    final time = calls > 0 || lead == null || !lead.pane.isBusy ? null : elapsedLabel(lead.pane.busySecs);
-    final sub = theme.textTheme.bodySmall?.copyWith(fontSize: Look.sub, color: soft);
-    final ground = selected ? tone.ground : scheme.surface;
+    final lead = folds && !open
+        ? leadSeat([
+            for (final p in room.panes)
+              (pane: p, signal: online ? paneSignalOf(p, unseen: UnseenDone.of(context, p)) : null),
+          ])
+        : null;
     final head = Semantics(
       button: true,
-      expanded: seats.length > 1 ? body != null : null,
+      expanded: folds ? open : null,
+      hint: folds ? null : '방 메뉴',
       child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(Look.roomRowRadius),
-        // 글자를 크게 쓰면 줄이 함께 자란다.
+        onTap: onHead,
+        onLongPress: onMenu,
+        borderRadius: Look.smallCorners,
         child: Container(
-          constraints: const BoxConstraints(minHeight: Look.roomRowH),
-          padding: const EdgeInsets.symmetric(vertical: 8),
+          constraints: const BoxConstraints(minHeight: Look.roomHeadH),
+          padding: const EdgeInsets.fromLTRB(4, 8, 4, 5),
+          alignment: Alignment.bottomLeft,
           child: Row(
             children: [
-              const SizedBox(width: Look.roomRowPad),
-              RoomFaces(server: server, seats: seats, plate: selected ? Color.lerp(scheme.surface, device, 0.2)! : scheme.surfaceContainerHighest, ground: ground),
-              const SizedBox(width: 12),
+              if (folds) ...[
+                AnimatedRotation(
+                  turns: open ? 0 : -0.25,
+                  duration: Look.still(context) ? Duration.zero : const Duration(milliseconds: 160),
+                  child: Icon(Glyphs.expand_more, size: 15, color: scheme.onSurfaceVariant),
+                ),
+                const SizedBox(width: 4),
+              ],
               Expanded(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Flexible(
-                          child: Text(
-                            roomName(title),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600, color: ink),
-                          ),
-                        ),
-                        // 칸이 하나인 방은 펼 것이 없어 꺾쇠가 없다 — 누르면 바로 그 칸이다.
-                        if (seats.length > 1) ...[
-                          const SizedBox(width: 4),
-                          AnimatedRotation(
-                            turns: body == null ? -0.25 : 0,
-                            duration: Look.still(context) ? Duration.zero : const Duration(milliseconds: 160),
-                            child: Icon(Glyphs.expand_more, size: 16, color: soft),
-                          ),
-                        ],
-                      ],
-                    ),
-                    const SizedBox(height: 3),
-                    Row(
-                      children: [
-                        if (word != null) ...[
-                          Text(word, style: sub?.copyWith(
-                            fontWeight: FontWeight.w600,
-                            color: selected ? ink : enforceContrast(lead!.signal!.tone(scheme), scheme.surface, 4.5),
-                          )),
-                          const SizedBox(width: 6),
-                        ],
-                        Expanded(child: Text(text, maxLines: 1, overflow: TextOverflow.ellipsis, style: sub)),
-                        if (time != null) ...[
-                          const SizedBox(width: 6),
-                          Text(time, style: selected ? sub : elapsedStyle(lead!.pane.busySecs!, theme)),
-                        ],
-                      ],
-                    ),
-                  ],
+                child: Text(
+                  roomName(room.title),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.labelMedium?.copyWith(color: scheme.onSurfaceVariant),
                 ),
               ),
-              if (calls > 0) ...[
+              if (lead != null) ...[
                 const SizedBox(width: 8),
-                _Count(calls, tone: lead!.signal!.tone(scheme)),
+                if (CellMark.of(lead.pane, lead.signal) case final mark?)
+                  ConstrainedBox(constraints: const BoxConstraints(maxWidth: 150), child: mark),
               ],
-              if (onMenu != null)
-                IconButton(
-                  tooltip: '방 메뉴',
-                  onPressed: onMenu,
-                  icon: Icon(Glyphs.more_horiz, size: Look.iconSize, color: selected ? soft : scheme.onSurfaceVariant.withValues(alpha: 0.6)),
-                )
-              else
-                const SizedBox(width: Look.roomRowPad),
             ],
           ),
         ),
       ),
     );
-    return Material(
-      color: selected
-          ? tone.ground
-          : body == null
-          ? Colors.transparent
-          : scheme.onSurface.withValues(alpha: 0.05),
-      borderRadius: BorderRadius.circular(Look.roomRowRadius),
-      clipBehavior: Clip.antiAlias,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          wrapHead?.call(head) ?? head,
-          _Unfold(
-            child: body == null
-                ? null
-                : Padding(
-                    padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
-                    // 줄과 칸은 제 판 위에 앉는다 — 고른 방의 색 위에서도 글자색이 그대로 읽힌다.
-                    child: Material(
-                      color: scheme.surface,
-                      borderRadius: BorderRadius.circular(Look.roomRowRadius - 6),
-                      clipBehavior: Clip.antiAlias,
-                      child: body,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        head,
+        _Unfold(child: open ? _cells(context) : null),
+      ],
+    );
+  }
+
+  Widget _cells(BuildContext context) {
+    // 글자를 크게 쓰면 칸이 함께 자란다.
+    final grow = (MediaQuery.textScalerOf(context).scale(10) / 10).clamp(1.0, 2.0);
+    HubCell cell(Pane? pane, {List<Pane?> tabs = const [], int? active, IconData? badge}) => HubCell(
+      server: server,
+      pane: pane,
+      tabs: tabs,
+      tabActive: active,
+      online: online,
+      badge: badge,
+      current: current,
+      onOpen: onOpen,
+      wrapPane: wrapPane,
+    );
+    Widget line(Pane p, {IconData? badge}) => Padding(
+      padding: const EdgeInsets.only(top: Look.cellGap),
+      child: SizedBox(height: Look.cellH * grow, child: cell(p, badge: badge)),
+    );
+    final loose = room.rects.isEmpty ? room.panes.where((p) => !p.undocked).toList() : room.unplaced;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (room.rects.isNotEmpty)
+          SizedBox(
+            height: roomMapHeight(room.rects) * grow,
+            child: LayoutBuilder(
+              builder: (context, box) => Stack(
+                children: [
+                  for (final r in room.rects)
+                    Positioned(
+                      left: r.x / 100 * box.maxWidth + (r.x > 0.5 ? Look.cellGap / 2 : 0.0),
+                      top: r.y / 100 * box.maxHeight + (r.y > 0.5 ? Look.cellGap / 2 : 0),
+                      width: _span(r.x, r.w, box.maxWidth),
+                      height: _span(r.y, r.h, box.maxHeight),
+                      child: cell(room.paneOf(r.surface), tabs: [for (final t in r.tabs) room.paneOf(t)], active: r.tabActive),
                     ),
-                  ),
+                ],
+              ),
+            ),
           ),
-        ],
+        for (final p in loose) line(p),
+        // 별도 OS 창으로 뗀 칸은 배치에 자리가 없다.
+        for (final p in room.undocked) line(p, badge: Glyphs.open_in_new),
+        for (final p in room.panes.where((p) => p.hasRunningSubagents))
+          _Subagents(key: ValueKey('subagents-${p.viewKey}'), pane: p, onTap: () => onSubagents?.call(p)),
+      ],
+    );
+  }
+
+  static double _span(num at, num long, double room) => math.max(
+    0.0,
+    long / 100 * room - (at > 0.5 ? Look.cellGap / 2 : 0) - (at + long < 99.5 ? Look.cellGap / 2 : 0),
+  );
+}
+
+/// 하위 작업이 도는 칸의 한 줄 — 누르면 그 목록이 열린다.
+class _Subagents extends StatelessWidget {
+  const _Subagents({super.key, required this.pane, required this.onTap});
+
+  final Pane pane;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return Semantics(
+      button: true,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: Look.smallCorners,
+        child: Container(
+          constraints: const BoxConstraints(minHeight: Look.roomHeadH),
+          padding: const EdgeInsets.fromLTRB(10, 4, 4, 4),
+          child: Row(
+            children: [
+              MovingMark(MarkMotion.layers, size: 13, color: scheme.onSurfaceVariant),
+              const SizedBox(width: 7),
+              Expanded(
+                child: Text(
+                  ['하위 작업 ${pane.subagents.length}', ...pane.subagents.take(2)].join(' · '),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.labelSmall?.copyWith(color: scheme.onSurfaceVariant),
+                ),
+              ),
+              Icon(Glyphs.chevron_right_rounded, size: 15, color: scheme.onSurfaceVariant.withValues(alpha: 0.6)),
+            ],
+          ),
+        ),
       ),
     );
   }
+}
+
+/// 칸 하나 — 얼굴, 하는 일, 상태 그림과 낱말이 한 번씩만 선다. 색은 부르는 칸에만 칠한다.
+///
+/// 탭이 여럿인 칸은 좌우로 넘겨 본다 — 탭마다 작은 얼굴을 줄 세우면 손가락으로 못 집는다. 한 번에 한 학생, 밑의 점이 몇째인지 말한다.
+class HubCell extends StatefulWidget {
+  const HubCell({
+    super.key,
+    required this.server,
+    required this.pane,
+    required this.onOpen,
+    this.tabs = const [],
+    this.tabActive,
+    this.online = true,
+    this.badge,
+    this.current,
+    this.wrapPane,
+  });
+
+  final Server server;
+  final Pane? pane;
+
+  /// 이 자리의 탭들(순서대로). 빈 목록이면 탭이 하나다.
+  final List<Pane?> tabs;
+  final int? tabActive;
+  final bool online;
+
+  /// 배치 밖에 있는 까닭을 말하는 작은 그림.
+  final IconData? badge;
+  final String? current;
+  final void Function(Pane) onOpen;
+  final Widget Function(Pane, Widget)? wrapPane;
+
+  @override
+  State<HubCell> createState() => _HubCellState();
+}
+
+class _HubCellState extends State<HubCell> {
+  late int _page = _initialPage;
+
+  int get _initialPage {
+    final a = widget.tabActive;
+    return a != null && a >= 0 && a < widget.tabs.length ? a : 0;
+  }
+
+  @override
+  void didUpdateWidget(HubCell old) {
+    super.didUpdateWidget(old);
+    // 데스크톱에서 앞 탭이 바뀌면 따라간다 — 손으로 넘겨 둔 자리는 그때만 밀린다.
+    if (old.tabActive != widget.tabActive || old.tabs.length != widget.tabs.length) _page = _initialPage;
+  }
+
+  void _flip(int dir) {
+    final n = widget.tabs.length;
+    if (n > 1) setState(() => _page = (_page + dir + n) % n);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tabs = widget.tabs;
+    final tabbed = tabs.length > 1;
+    // 넘겨서 보고 있는 탭이 이 칸의 얼굴이다 — 자리 칸은 대개 첫 탭이라 그대로 두면 뒤에 숨은 학생이 안 나온다.
+    final p = (tabbed && _page < tabs.length ? tabs[_page] : null) ?? widget.pane;
+    final scheme = Theme.of(context).colorScheme;
+    final signal = p == null || !widget.online
+        ? null
+        : paneSignalOf(
+            p,
+            unseen: UnseenDone.of(context, p),
+            // 뒤에서 도는 중은 이 학생의 백그라운드 일이거나, 같은 칸 뒤 탭의 학생이 일하는 중이다(데스크톱 `bg_tab_busy`).
+            behindTab: tabs.any((t) => t != null && t.id != p.id && t.isBusy),
+          );
+    final corners = BorderRadius.circular(Look.cellRadius);
+    final body = Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: corners,
+        onTap: p == null ? null : () => widget.onOpen(p),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            // 넘길 때 새 학생이 아래에서 올라온다.
+            AnimatedSwitcher(
+              duration: const Duration(milliseconds: 260),
+              switchInCurve: Curves.easeOutCubic,
+              switchOutCurve: Curves.easeIn,
+              transitionBuilder: (child, anim) => FadeTransition(
+                opacity: anim,
+                child: SlideTransition(
+                  position: Tween(begin: const Offset(0, 0.35), end: Offset.zero).animate(anim),
+                  child: child,
+                ),
+              ),
+              child: KeyedSubtree(key: ValueKey('face-${p?.id ?? 'shell'}'), child: _content(context, p, signal)),
+            ),
+            if (tabbed) Positioned(left: 0, right: 0, bottom: 3, child: _dots(scheme, tabs.length)),
+          ],
+        ),
+      ),
+    );
+    final here = p != null && widget.current == p.viewKey;
+    final cell = DecoratedBox(
+      decoration: BoxDecoration(color: TwinTone.of(context).card, borderRadius: corners),
+      child: DecoratedBox(
+        position: DecorationPosition.foreground,
+        decoration: BoxDecoration(
+          borderRadius: corners,
+          border: here ? Border.all(color: scheme.onSurface.withValues(alpha: 0.7), width: Look.signalEdge) : null,
+        ),
+        child: SignalFrame(
+          // 끝난 칸과 뒤에서 도는 칸은 그림과 낱말로만 말한다 — 테까지 두르면 부르는 칸이 묻힌다.
+          signal: signal == PaneSignal.done || signal == PaneSignal.behind ? null : signal,
+          radius: Look.cellRadius,
+          percent: p?.compactPct,
+          child: p == null || !widget.online
+              ? body
+              : WorkWeather(
+                  key: ValueKey(p.viewKey),
+                  id: p.viewKey,
+                  phase: signal == PaneSignal.behind ? IndicatorPhase.background : paneIndicatorPhase(p),
+                  doneUntilMs: p.doneUntilMs,
+                  radius: corners,
+                  child: body,
+                ),
+        ),
+      ),
+    );
+    final wrapped = p == null ? cell : widget.wrapPane?.call(p, cell) ?? cell;
+    if (!tabbed) return wrapped;
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onHorizontalDragEnd: (d) {
+        final v = d.primaryVelocity ?? 0;
+        if (v.abs() >= 120) _flip(v < 0 ? 1 : -1);
+      },
+      child: wrapped,
+    );
+  }
+
+  Widget _content(BuildContext context, Pane? p, PaneSignal? signal) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final face = ClipOval(
+      child: SizedBox.square(
+        dimension: Look.cellFace,
+        child: p == null
+            ? Icon(Glyphs.terminal, size: 15, color: scheme.onSurfaceVariant)
+            : ColoredBox(
+                color: scheme.onSurface.withValues(alpha: 0.08),
+                child: StudentFace.of(p, server: widget.server, size: Look.cellFace),
+              ),
+      ),
+    );
+    if (p == null) return Center(child: face);
+    final mark = CellMark.of(p, signal);
+    final awake = p.isBusy || (signal != null && signal != PaneSignal.behind);
+    final title = Row(
+      children: [
+        Flexible(
+          child: Text(
+            p.mapTitle,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: theme.textTheme.bodySmall?.copyWith(
+              fontSize: Look.cellText,
+              height: 1.2,
+              color: awake ? scheme.onSurface : scheme.onSurfaceVariant,
+            ),
+          ),
+        ),
+        if ((p.mirrorOf ?? '').isNotEmpty) ...[const SizedBox(width: 6), MirrorTag(p.mirrorOf!)],
+        if (widget.badge case final badge?) ...[
+          const SizedBox(width: 5),
+          Icon(badge, size: 11, color: scheme.onSurfaceVariant),
+        ],
+      ],
+    );
+    return LayoutBuilder(
+      builder: (context, box) {
+        final wide = box.maxWidth;
+        // 「계정 …」처럼 잘린 글은 아무것도 못 가른다 — 좁은 칸은 얼굴과 그림만 둔다.
+        if (wide < 92) {
+          return Center(
+            child: wide >= 54 && mark != null
+                ? Row(mainAxisSize: MainAxisSize.min, children: [face, const SizedBox(width: 5), mark.iconOnly()])
+                : FittedBox(fit: BoxFit.scaleDown, child: face),
+          );
+        }
+        if (wide >= 236) {
+          return Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 9),
+            child: Row(
+              children: [
+                face,
+                const SizedBox(width: 9),
+                Expanded(child: title),
+                if (mark != null) ...[
+                  const SizedBox(width: 8),
+                  ConstrainedBox(constraints: BoxConstraints(maxWidth: wide * 0.42), child: mark),
+                ],
+              ],
+            ),
+          );
+        }
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(9, 0, 6, 0),
+          child: Row(
+            children: [
+              face,
+              const SizedBox(width: 8),
+              Expanded(
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    title,
+                    if (mark != null) ...[const SizedBox(height: 2.5), mark],
+                  ],
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _dots(ColorScheme scheme, int count) => Row(
+    mainAxisAlignment: MainAxisAlignment.center,
+    children: [
+      for (var i = 0; i < count; i++)
+        Container(
+          width: i == _page ? 6 : 4,
+          height: 3,
+          margin: const EdgeInsets.symmetric(horizontal: 1.5),
+          decoration: BoxDecoration(
+            color: scheme.onSurface.withValues(alpha: i == _page ? 0.9 : 0.3),
+            borderRadius: BorderRadius.circular(2),
+          ),
+        ),
+    ],
+  );
 }
 
 /// 몸통이 생기면 펴지고 없어지면 접힌다. 접히는 동안은 마지막 몸통이 눌리지 않게 남는다.
@@ -270,185 +530,6 @@ class _UnfoldState extends State<_Unfold> with SingleTickerProviderStateMixin {
             child: _last,
           ),
         );
-}
-
-/// 메신저의 모둠 사진 — 한 명은 크게, 여럿은 나눠 앉는다. 판과 테두리, 모서리 표식은 그 방에서 가장 급한 칸의 상태다.
-/// 하는 중은 판을 칠하지 않는다 — 여럿이 일하면 목록이 온통 물들어 부르는 방이 묻힌다(데스크톱 `room_row::group`).
-class RoomFaces extends StatelessWidget {
-  const RoomFaces({super.key, required this.server, required this.seats, required this.plate, required this.ground});
-
-  final Server server;
-  final List<RoomSeat> seats;
-  final Color plate, ground;
-
-  @override
-  Widget build(BuildContext context) {
-    const size = Look.roomFaces;
-    const half = size / 2;
-    final spots = switch (seats.length) {
-      0 || 1 => const [(2.0, 2.0, size - 4)],
-      2 => const [(2.0, 2.0, size * 0.58), (size * 0.42 - 2, size * 0.42 - 2, size * 0.58)],
-      3 => const [(half / 2, 1.0, half), (1.0, half - 1, half), (half - 1, half - 1, half)],
-      _ => const [(1.0, 1.0, half), (half - 1, 1.0, half), (1.0, half - 1, half), (half - 1, half - 1, half)],
-    };
-    final lead = leadSeat(seats);
-    final signal = lead?.signal;
-    final working = signal == null && (lead?.pane.isBusy ?? false);
-    return SizedBox.square(
-      dimension: size,
-      child: Stack(
-        clipBehavior: Clip.none,
-        children: [
-          DecoratedBox(
-            decoration: BoxDecoration(color: plate, borderRadius: BorderRadius.circular(size / 3)),
-            child: const SizedBox.expand(),
-          ),
-          Positioned.fill(
-            child: SignalFrame(
-              signal: signal,
-              radius: size / 3,
-              percent: lead?.pane.compactPct,
-              child: Stack(
-                clipBehavior: Clip.none,
-                children: [
-                  for (final (i, (x, y, s)) in spots.take(seats.length).indexed)
-                    Positioned(left: x, top: y, child: _face(seats[i], s)),
-                ],
-              ),
-            ),
-          ),
-          if (signal != null || working)
-            Positioned(
-              right: -3,
-              bottom: -3,
-              child: DecoratedBox(
-                decoration: BoxDecoration(color: ground, borderRadius: BorderRadius.circular(12)),
-                child: Padding(padding: const EdgeInsets.all(2), child: signal == null ? _typing() : SignalMark(signal)),
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-
-  Widget _face(RoomSeat seat, double size) {
-    final face = StudentFace.of(seat.pane, server: server, size: size);
-    final motion = size < 20 ? null : seat.signal?.pose;
-    if (motion != null) return posingFace(face, motion: motion, server: server, pane: seat.pane, size: size);
-    return walkingFace(face, working: seat.pane.isBusy && seats.length < 3, server: server, pane: seat.pane, size: size);
-  }
-
-  Widget _typing() => const TypingDots(key: ValueKey('room-working'), color: StatusStyle.success, ink: Color(0xff16181d));
-}
-
-class _Count extends StatelessWidget {
-  const _Count(this.count, {required this.tone});
-
-  final int count;
-  final Color tone;
-
-  @override
-  Widget build(BuildContext context) => Container(
-    height: 22,
-    constraints: const BoxConstraints(minWidth: 22),
-    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-    decoration: BoxDecoration(color: tone, borderRadius: BorderRadius.circular(11)),
-    child: Text(
-      '$count',
-      textAlign: TextAlign.center,
-      textScaler: TextScaler.noScaling,
-      style: Theme.of(context).textTheme.labelSmall?.copyWith(
-        height: 1.4,
-        fontWeight: FontWeight.w700,
-        color: contrastOf(luminance(Colors.white), luminance(tone)) >= 3 ? Colors.white : const Color(0xff16181d),
-      ),
-    ),
-  );
-}
-
-/// 묶음 제목 한 줄. 오른쪽에 그 묶음의 조작을 둔다.
-class HubHead extends StatelessWidget {
-  const HubHead(this.text, {super.key, this.color, this.trailing = const []});
-
-  final String text;
-  final Color? color;
-  final List<Widget> trailing;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return ConstrainedBox(
-      constraints: BoxConstraints(minHeight: trailing.isEmpty ? 34 : 40),
-      child: Row(
-        children: [
-          const SizedBox(width: 4),
-          Expanded(
-            child: Text(
-              text,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.bodySmall?.copyWith(
-                fontSize: Look.sub,
-                fontWeight: FontWeight.w600,
-                color: color ?? theme.colorScheme.onSurfaceVariant,
-              ),
-            ),
-          ),
-          ...trailing,
-        ],
-      ),
-    );
-  }
-}
-
-/// 「목록 | 배치도」 — 둘 중 하나를 고르는 스위치(데스크톱 기기 이름 줄과 같다).
-class HubShapeSwitch extends StatelessWidget {
-  const HubShapeSwitch({super.key, required this.shape, required this.onShape});
-
-  final HubShape shape;
-  final ValueChanged<HubShape> onShape;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return Container(
-      height: 32,
-      decoration: BoxDecoration(color: scheme.onSurface.withValues(alpha: 0.08), borderRadius: BorderRadius.circular(16)),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          for (final (value, icon, name) in [
-            (HubShape.list, Glyphs.view_list_outlined, '목록'),
-            (HubShape.map, Glyphs.grid_view_outlined, '배치도'),
-          ])
-            Semantics(
-              button: true,
-              selected: shape == value,
-              label: name,
-              excludeSemantics: true,
-              child: Tooltip(
-                message: name,
-                child: GestureDetector(
-                  key: Key('hub-shape-${value.name}'),
-                  behavior: HitTestBehavior.opaque,
-                  onTap: () => onShape(value),
-                  child: AnimatedContainer(
-                    duration: Look.still(context) ? Duration.zero : const Duration(milliseconds: 160),
-                    width: 38,
-                    margin: const EdgeInsets.all(3),
-                    decoration: BoxDecoration(
-                      color: shape == value ? scheme.onSurface.withValues(alpha: 0.2) : Colors.transparent,
-                      borderRadius: BorderRadius.circular(13),
-                    ),
-                    child: Icon(icon, size: 16, color: shape == value ? scheme.onSurface : scheme.onSurfaceVariant),
-                  ),
-                ),
-              ),
-            ),
-        ],
-      ),
-    );
-  }
 }
 
 /// 칸을 끌어 접힌 방 위에 머물면 그 방을 편다 — 펴진 칸 옆에 놓을 수 있게.

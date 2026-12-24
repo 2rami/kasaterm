@@ -91,7 +91,7 @@ abstract final class Look {
   /// 설정 맨 위 계정 판의 얼굴.
   static const accountFace = 52.0;
 
-  /// 아이폰 앱바의 동그란 뒤로·닫기 단추와 iOS 탭 막대 높이.
+  /// 아이폰 앱바의 동그란 뒤로·닫기 단추.
   static const appleBarButton = 36.0;
   static const appleSend = 32.0;
   static const appleMenuRadius = 14.0;
@@ -122,28 +122,25 @@ abstract final class Look {
   static const pickCell = 80.0;
   static const faceOverlap = 10.0;
 
-  static const mapMaxPhone = 140.0;
-  static const mapMaxPad = 200.0;
-
-  /// 탭 막대를 화면 아래에서 띄우는 틈.
-  static const dockGap = 8.0;
 
   /// 기기 줄 — 기기 하나의 폭·동그라미·줄 높이. 몇 대든 같다.
   static const deviceStep = 72.0;
   static const deviceFace = 48.0;
   static const deviceRowH = 78.0;
 
-  /// 방 한 줄 — 얼굴 모둠과 두 줄 글.
-  static const roomRowH = 68.0;
-  static const roomRowPad = 10.0;
-  static const roomRowRadius = 18.0;
-  static const roomFaces = 48.0;
+  /// 방 목록 — 이름 줄 높이(누름 자리), 칸 하나인 방의 칸, 나뉜 칸 한 줄의 높이와 사이, 칸 안 얼굴과 글(데스크톱 `SidebarMetrics`).
+  static const roomHeadH = 34.0;
+  static const cellH = 44.0;
+  static const cellStackH = 50.0;
+  static const cellGap = 4.0;
+  static const cellRadius = 11.0;
+  static const cellFace = 26.0;
+  static const cellText = 13.5;
 
-  /// 허브 탭 막대의 최대 폭 — 넓은 화면에서 탭이 양 끝으로 벌어지지 않게.
-  static const tabBarMax = 440.0;
-
-  /// 활동 단추의 「답을 기다리는 칸 있음」·거르기 단추의 「걸려 있음」 점 — 판 색 테 2 를 두른다.
-  static const dockDot = 8.0;
+  /// 방 화면 맨 위 이름 줄 — 높이, 메뉴 하나의 폭, 좁아도 이름에 남기는 폭.
+  static const hubBarH = 54.0;
+  static const hubMenuW = 42.0;
+  static const hubNameMin = 104.0;
 
   /// 활동 줄의 물음·사정 미리보기 칸 그림.
   static const previewIcon = 16.0;
@@ -269,9 +266,6 @@ abstract final class Look {
   static const pullTrigger = 80.0;
   static const pullFace = 40.0;
 
-  /// 바탕 머리 빛이 닿는 위쪽 높이(`TwinBackdrop`).
-  static const glowH = 240.0;
-
   /// 상태 테두리의 굵기와 모서리 표식(느낌표·삼각형)의 지름 — 데스크톱 배치도 칸과 같은 값(design.md 「상태 테두리」).
   static const signalEdge = 1.5;
   static const signalBadge = 12.0;
@@ -309,8 +303,6 @@ class TwinTone extends ThemeExtension<TwinTone> {
     required this.amberWash,
     required this.skyInk,
     required this.amberInk,
-    required this.skyGlow,
-    required this.amberGlow,
     required this.card,
     required this.cardShadow,
     required this.cardEdge,
@@ -325,9 +317,6 @@ class TwinTone extends ThemeExtension<TwinTone> {
 
   /// 물 위 그림 — 대비 3:1 까지 민 두 색.
   final Color skyInk, amberInk;
-
-  /// 바탕 위쪽 둥근 빛의 가운데 색(가장자리는 투명).
-  final Color skyGlow, amberGlow;
 
   /// 판(방·설정 묶음) 채움·그림자·테. 그림자가 없는 테마는 투명, 테가 없는 테마도 투명이다.
   final Color card, cardShadow, cardEdge;
@@ -348,14 +337,11 @@ class TwinTone extends ThemeExtension<TwinTone> {
     Color wash(Color c) =>
         Color.alphaBlend(c.withValues(alpha: dark ? 0.30 : 0.18), card);
     final skyWash = wash(sky), amberWash = wash(amber);
-    final glow = dark ? 0.14 : 0.10;
     return TwinTone(
       skyWash: skyWash,
       amberWash: amberWash,
       skyInk: enforceContrast(sky, skyWash, 3),
       amberInk: enforceContrast(amber, amberWash, 3),
-      skyGlow: sky.withValues(alpha: glow),
-      amberGlow: amber.withValues(alpha: glow),
       card: card,
       cardShadow: dark
           ? Colors.transparent
@@ -409,8 +395,6 @@ class TwinTone extends ThemeExtension<TwinTone> {
       amberWash: m(amberWash, other.amberWash),
       skyInk: m(skyInk, other.skyInk),
       amberInk: m(amberInk, other.amberInk),
-      skyGlow: m(skyGlow, other.skyGlow),
-      amberGlow: m(amberGlow, other.amberGlow),
       card: m(card, other.card),
       cardShadow: m(cardShadow, other.cardShadow),
       cardEdge: m(cardEdge, other.cardEdge),

@@ -111,60 +111,6 @@ void main() {
     expect(find.byType(RawImage), findsNothing);
   });
 
-  for (final shape in HubShape.values) {
-  testWidgets('허브 ${shape.name} — 하는 중인 학생만 얼굴 상자에서 걷는다', (tester) async {
-    HubModel.clearCache();
-    FlutterSecureStorage.setMockInitialValues({'hub.shape': shape.name});
-    tester.view.physicalSize = const Size(390 * 3, 360 * 3);
-    tester.view.devicePixelRatio = 3;
-    addTearDown(tester.view.reset);
-    final server = _server((req) {
-      final path = req.url.path;
-      if (path.endsWith('term/panes')) {
-        return _json([
-          {'id': '%1', 'name': '스즈', 'slug': 'kasa_suzu', 'title': '걷는 칸', 'status': 'working',
-            'window': 0, 'cwd': '/w', 'color': '#7c9cff'},
-          {'id': '%2', 'name': '스즈', 'slug': 'kasa_suzu', 'title': '쉬는 칸', 'status': 'idle',
-            'window': 0, 'cwd': '/w', 'color': '#7c9cff'},
-        ]);
-      }
-      if (path.endsWith('sessions')) return _json({'labels': ['개발팀']});
-      if (path.endsWith('machines')) return _json({'machines': []});
-      if (path.endsWith('windows')) {
-        return _json({
-          'ok': true,
-          'windows': [
-            {
-              'idx': 0, 'active': true, 'aspect': 1.9,
-              'panes': [
-                {'surface_id': '%1', 'x': 0, 'y': 0, 'w': 50, 'h': 100},
-                {'surface_id': '%2', 'x': 50, 'y': 0, 'w': 50, 'h': 100},
-              ],
-            },
-          ],
-        });
-      }
-      return http.Response('', 404);
-    });
-    // 앱이 함께 쓰는 캐시에 미리 받아 둔다 — 실제로도 한 번 받은 학생은 다시 설 때 첫 그림부터 걷는다.
-    await tester.runAsync(() => walkSheets.load(server, 'kasa_suzu', null));
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: buildTheme(Brightness.light),
-        home: HubScreen(server: server, prefs: const HubPrefs(), onChangeAddress: () async {}),
-      ),
-    );
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 1200));
-    // 지도 칸 글은 창 이름, 목록 줄 글은 세션 이름(없으면 하네스 이름)이다.
-    if (shape == HubShape.map) expect(find.text('걷는 칸'), findsNWidgets(2), reason: '방 줄과 칸');
-    expect(find.byType(StudentWalk), findsNWidgets(2), reason: '방 줄의 얼굴과 그 칸만 걷고 쉬는 칸은 얼굴이다');
-    expect(find.descendant(of: find.byType(StudentWalk), matching: find.byType(RawImage)), findsNWidgets(2));
-    await expectLater(find.byType(HubScreen),
-        matchesGoldenFile(shape == HubShape.map ? 'goldens/hub_walk.png' : 'goldens/hub_walk_list.png'));
-  });
-  }
-
   testWidgets('대화 보기 — 하는 중 줄의 학생이 걷는다', (tester) async {
     tester.view.physicalSize = const Size(390 * 3, 360 * 3);
     tester.view.devicePixelRatio = 3;

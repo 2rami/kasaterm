@@ -149,12 +149,13 @@ TextStyle? tabTitleStyle(BuildContext context) =>
     Theme.of(context).textTheme.titleLarge?.copyWith(fontSize: 22, fontWeight: FontWeight.w700);
 
 /// 탭 화면의 머리줄.
-AppBar tabAppBar(BuildContext context, {required Widget title, List<Widget> actions = const []}) => AppBar(
+/// [back] 이면 밀어 연 화면이라 뒤로 단추가 앞에 선다.
+AppBar tabAppBar(BuildContext context, {required Widget title, List<Widget> actions = const [], bool back = false}) => AppBar(
   backgroundColor: Colors.transparent,
-  // 설정창처럼 다른 화면 위에 떠도 뒤로 단추를 저절로 달지 않는다 — 닫기는 [actions] 가 맡는다.
-  automaticallyImplyLeading: false,
+  // 떠 있는 설정창은 뒤로 단추를 저절로 달지 않는다 — 닫기는 [actions] 가 맡는다.
+  automaticallyImplyLeading: back,
   centerTitle: false,
-  titleSpacing: Look.pagePad,
+  titleSpacing: back && (ModalRoute.of(context)?.canPop ?? false) ? 4 : Look.pagePad,
   title: DefaultTextStyle.merge(style: tabTitleStyle(context), child: title),
   actions: [...actions, const SizedBox(width: 6)],
 );

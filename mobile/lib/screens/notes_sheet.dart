@@ -29,12 +29,16 @@ class NotesSheet extends StatefulWidget {
     required this.model,
     required this.server,
     required this.onOpen,
+    this.now,
     this.openSession = _connect,
   });
 
   final HubModel model;
   final Server server;
   final void Function(Pane) onOpen;
+
+  /// 쪽지 위에 서는 지금 손이 갈 칸들. 없으면 null 을 돌려준다.
+  final Widget? Function(BuildContext context, void Function(Pane) open)? now;
 
   /// 쪽지 안 고를 것이 읽고 칠 격자 소켓 — 시험은 붙지 않는 것을 끼운다.
   final TermSession Function(Server, Pane) openSession;
@@ -45,11 +49,12 @@ class NotesSheet extends StatefulWidget {
     required HubModel model,
     required Server server,
     required void Function(Pane) onOpen,
+    Widget? Function(BuildContext context, void Function(Pane) open)? now,
   }) => showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
     showDragHandle: true,
-    builder: (_) => NotesSheet(model: model, server: server, onOpen: onOpen),
+    builder: (_) => NotesSheet(model: model, server: server, onOpen: onOpen, now: now),
   );
 
   @override
@@ -59,10 +64,17 @@ class NotesSheet extends StatefulWidget {
 class _NotesSheetState extends State<NotesSheet>
     with SingleTickerProviderStateMixin {
   final _exiting = <String, ({NoteLine line, Interval interval})>{};
-  late final _exit = AnimationController(vsync: this)
-    ..addStatusListener((status) {
-      if (status == AnimationStatus.completed) setState(_exiting.clear);
-    });
+  // 쪽지가 하나도 없으면 그리는 동안 이것을 안 쓴다 — 늦게 만들면 닫을 때 처음 만들어져 죽는다.
+  late final AnimationController _exit;
+
+  @override
+  void initState() {
+    super.initState();
+    _exit = AnimationController(vsync: this)
+      ..addStatusListener((status) {
+        if (status == AnimationStatus.completed) setState(_exiting.clear);
+      });
+  }
 
   /// 답 칸을 연 쪽지 — 한 번에 하나라 자판이 비켜 줄 쪽지도 하나다.
   String? _replying;
@@ -254,6 +266,10 @@ class _NotesSheetState extends State<NotesSheet>
           listenable: model,
           builder: (context, _) {
             final lines = _visibleLines(model);
+            final now = widget.now?.call(context, (p) {
+              Navigator.of(context).pop();
+              widget.onOpen(p);
+            });
             final indices = {
               for (final (i, line) in lines.indexed) line.note.key: i,
             };
@@ -271,7 +287,7 @@ class _NotesSheetState extends State<NotesSheet>
                   padding: const EdgeInsets.fromLTRB(20, 0, 12, 4),
                   child: Row(
                     children: [
-                      Text('캐릭터 쪽지', style: theme.textTheme.titleMedium),
+                      Text('알림', style: theme.textTheme.titleMedium),
                       const Spacer(),
                       if (lines.isNotEmpty)
                         TextButton(
@@ -288,12 +304,26 @@ class _NotesSheetState extends State<NotesSheet>
                     // The same scroll position drives sheet dragging even after the last row leaves.
                     physics: const AlwaysScrollableScrollPhysics(),
                     slivers: [
-                      if (lines.isEmpty)
+                      if (now != null)
+                        SliverPadding(
+                          padding: const EdgeInsets.fromLTRB(Look.pagePad, 4, Look.pagePad, Look.groupGap),
+                          sliver: SliverToBoxAdapter(child: now),
+                        ),
+                      if (now != null && lines.isNotEmpty)
+                        SliverPadding(
+                          padding: const EdgeInsets.fromLTRB(20, 0, 20, 4),
+                          sliver: SliverToBoxAdapter(
+                            child: Text('쪽지', style: theme.textTheme.labelMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
+                          ),
+                        ),
+                      if (lines.isEmpty && now != null)
+                        const SliverSafeArea(top: false, sliver: SliverToBoxAdapter(child: SizedBox.shrink()))
+                      else if (lines.isEmpty)
                         SliverFillRemaining(
                           hasScrollBody: false,
                           child: Center(
                             child: Text(
-                              '안 읽은 쪽지가 없다',
+                              '지금 볼 것이 없어요',
                               style: theme.textTheme.bodyMedium?.copyWith(
                                 color: theme.colorScheme.onSurfaceVariant,
                               ),
