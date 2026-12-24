@@ -245,7 +245,10 @@ python3 -m tools.release.auto --state-dir /절대/상태폴더 install \
 2. 옛 맥에서 `disable`. 태그가 붙은 계획이 진행 중이면 끝날 때까지 기다린다 — 태그 없는 계획은 버려도 된다.
 3. `queue.json` 을 새 상태 폴더로 옮긴다. 안 옮기면 「마지막 발행」을 몰라 옛 등록을 모두 새 후보로 본다. `active` 는 비우고, 태그 없이 남은 요청은
    `replan` 이 하듯 `{"state":"queued","cancelled_plans":[…]}` 로 바꾼다. 계획 폴더와 target 은 옮기지 않는다.
-4. 새 맥에서 `enable` → `install --apply`. `symbols/` 는 지난 Windows 덤프를 풀 때 쓰니 따로 복사한다.
+4. 소스와 상태 폴더에 `rustup override set <버전> --path <폴더>` 를 건다. 굽는 rust 버전은 controller 의 `rustc -V` 를 따르고(원격도 그 버전으로 굽는다),
+   사람이 쓰는 맥의 기본 rust 는 다를 수 있다 — 2026-12-25 이 맥의 기본은 1.95, 그동안 내던 버전은 1.98.1 이었다.
+   LaunchAgent 의 python 은 uv 가 깐 것을 준다. Homebrew 것은 버전을 올릴 때 경로가 사라져 tick 이 뜨지 못한다.
+5. 새 맥에서 `enable` → `install --apply`. `symbols/` 는 지난 Windows 덤프를 풀 때 쓰니 따로 복사한다.
 
 알림 배너의 큰 아이콘을 학생 얼굴로 그리는 대화 알림 권한은 Developer ID 프로파일이 있어야 실린다. App ID `com.kasa.kasaterm`에 Communication Notifications를 켜고 `MAC_APP_DIRECT` 프로파일을 controller의 `~/.config/kasaterm/signing/kasaterm-developer-id.provisionprofile`(또는 `KASATERM_MAC_PROFILE`)에 둔다. 프로파일이 없거나 팀·번들 id·서명 인증서가 안 맞으면 `scripts/mac-provision.py`가 까닭을 남기고, 버전은 권한 없이 서명돼 앱 아이콘 배너로 돌아간다. 인증서를 새로 받으면 프로파일도 새로 받는다.
 
