@@ -180,8 +180,8 @@ void main() {
     expect(find.text('탭 넘김 확인'), findsOneWidget);
     expect(find.text('권한 묻는 칸'), findsNWidgets(2), reason: '방 줄과 그 칸');
     expect(find.text('요이'), findsNothing);
-    // 요이 칸은 제 백그라운드에 더해 뒤 탭의 스즈가 일하는 중이다 — 점선 테두리 하나.
-    expect(_signals(tester).nonNulls, unorderedEquals([PaneSignal.behind, PaneSignal.yours]));
+    // 요이 칸은 제 백그라운드에 더해 뒤 탭의 스즈가 일하는 중이다 — 점선 테두리 하나. 권한 묻는 칸은 방 아이콘까지 부른다.
+    expect(_signals(tester).nonNulls, unorderedEquals([PaneSignal.behind, PaneSignal.yours, PaneSignal.yours]));
     // 숨은 탭 학생은 지도 밑 「탭 안」 줄에, 별도창 학생은 「별도창」 줄에 선다.
     expect(find.text('탭 안'), findsOneWidget);
     expect(find.text('별도창'), findsOneWidget);

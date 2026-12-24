@@ -65,6 +65,44 @@ class MovingMark extends StatelessWidget {
 
 bool _moves(BuildContext context) => !Look.still(context) && TickerMode.valuesOf(context).enabled;
 
+/// 하는 중 — 메신저의 「입력 중」처럼 세 점이 0.3초씩 차례로 밝아지는 알약(데스크톱 `room_row::typing`).
+class TypingDots extends StatelessWidget {
+  const TypingDots({super.key, required this.color, required this.ink});
+
+  final Color color, ink;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    width: 25,
+    height: 15,
+    child: CustomPaint(painter: _TypingPainter(color, ink, _moves(context) ? _beat : null)),
+  );
+}
+
+class _TypingPainter extends CustomPainter {
+  _TypingPainter(this.color, this.ink, this.beat) : super(repaint: beat);
+
+  final Color color, ink;
+  final _Beat? beat;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.drawRRect(RRect.fromRectAndRadius(Offset.zero & size, Radius.circular(size.height / 2)), Paint()..color = color);
+    final lit = beat == null ? null : (beat!.seconds / 0.3).floor() % 4;
+    for (var i = 0; i < 3; i++) {
+      final up = lit == i ? 1.2 : 0.0;
+      canvas.drawCircle(
+        Offset(size.width / 2 + (i - 1) * 6.4, size.height / 2 - up),
+        1.8,
+        Paint()..color = lit == null || lit == i ? ink : ink.withValues(alpha: 0.47),
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(_TypingPainter old) => old.color != color || old.ink != ink || old.beat != beat;
+}
+
 /// 사람을 부르는 그림이 1.6초에 한 번 콩콩 뛴다.
 class HoppingMark extends StatelessWidget {
   const HoppingMark({super.key, required this.child});

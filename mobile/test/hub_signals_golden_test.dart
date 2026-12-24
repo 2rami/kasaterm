@@ -105,7 +105,7 @@ void main() {
       expect(find.text('62%'), findsOneWidget);
       expect(find.text('12분'), findsOneWidget);
       expect(tester.widgetList<StudentWalk>(find.byType(StudentWalk)).map((w) => w.motion),
-          unorderedEquals(['walk', 'wave', 'cheer', 'walk']));
+          unorderedEquals(['walk', 'wave', 'cheer', 'walk', 'wave']), reason: '부르는 칸이 있는 방은 방 아이콘도 손을 흔든다');
       await expectLater(find.byType(HubScreen), matchesGoldenFile('goldens/hub_signals_$name.png'));
     });
   }

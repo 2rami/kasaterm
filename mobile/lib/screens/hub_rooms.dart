@@ -272,7 +272,8 @@ class _UnfoldState extends State<_Unfold> with SingleTickerProviderStateMixin {
         );
 }
 
-/// 메신저의 모둠 사진 — 한 명은 크게, 여럿은 나눠 앉는다. 모서리 표식은 그 방에서 가장 급한 칸의 상태다.
+/// 메신저의 모둠 사진 — 한 명은 크게, 여럿은 나눠 앉는다. 판과 테두리, 모서리 표식은 그 방에서 가장 급한 칸의 상태다.
+/// 하는 중은 판을 칠하지 않는다 — 여럿이 일하면 목록이 온통 물들어 부르는 방이 묻힌다(데스크톱 `room_row::group`).
 class RoomFaces extends StatelessWidget {
   const RoomFaces({super.key, required this.server, required this.seats, required this.plate, required this.ground});
 
@@ -290,7 +291,9 @@ class RoomFaces extends StatelessWidget {
       3 => const [(half / 2, 1.0, half), (1.0, half - 1, half), (half - 1, half - 1, half)],
       _ => const [(1.0, 1.0, half), (half - 1, 1.0, half), (1.0, half - 1, half), (half - 1, half - 1, half)],
     };
-    final signal = leadSeat(seats)?.signal;
+    final lead = leadSeat(seats);
+    final signal = lead?.signal;
+    final working = signal == null && (lead?.pane.isBusy ?? false);
     return SizedBox.square(
       dimension: size,
       child: Stack(
@@ -300,31 +303,42 @@ class RoomFaces extends StatelessWidget {
             decoration: BoxDecoration(color: plate, borderRadius: BorderRadius.circular(size / 3)),
             child: const SizedBox.expand(),
           ),
-          for (final (i, (x, y, s)) in spots.take(seats.length).indexed)
-            Positioned(
-              left: x,
-              top: y,
-              child: walkingFace(
-                StudentFace.of(seats[i].pane, server: server, size: s),
-                working: seats[i].pane.isBusy && seats.length < 3,
-                server: server,
-                pane: seats[i].pane,
-                size: s,
+          Positioned.fill(
+            child: SignalFrame(
+              signal: signal,
+              radius: size / 3,
+              percent: lead?.pane.compactPct,
+              child: Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  for (final (i, (x, y, s)) in spots.take(seats.length).indexed)
+                    Positioned(left: x, top: y, child: _face(seats[i], s)),
+                ],
               ),
             ),
-          if (signal != null)
+          ),
+          if (signal != null || working)
             Positioned(
               right: -3,
               bottom: -3,
               child: DecoratedBox(
-                decoration: BoxDecoration(color: ground, shape: BoxShape.circle),
-                child: Padding(padding: const EdgeInsets.all(2), child: _corner(context, signal)),
+                decoration: BoxDecoration(color: ground, borderRadius: BorderRadius.circular(12)),
+                child: Padding(padding: const EdgeInsets.all(2), child: signal == null ? _typing() : _corner(context, signal)),
               ),
             ),
         ],
       ),
     );
   }
+
+  Widget _face(RoomSeat seat, double size) {
+    final face = StudentFace.of(seat.pane, server: server, size: size);
+    final motion = size < 20 ? null : seat.signal?.pose;
+    if (motion != null) return posingFace(face, motion: motion, server: server, pane: seat.pane, size: size);
+    return walkingFace(face, working: seat.pane.isBusy && seats.length < 3, server: server, pane: seat.pane, size: size);
+  }
+
+  Widget _typing() => const TypingDots(key: ValueKey('room-working'), color: StatusStyle.success, ink: Color(0xff16181d));
 
   /// 뒤에서 도는 것과 압축은 부르는 표식이 아니라 지도 칸과 같은 그림을 동그라미에 앉힌다.
   Widget _corner(BuildContext context, PaneSignal signal) {
