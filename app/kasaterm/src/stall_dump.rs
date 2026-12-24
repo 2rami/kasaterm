@@ -3,7 +3,7 @@
 //! 2026-11-13 Windows 에서 미러 칸 클릭 한 번에 앱이 10분 멈췄는데(`[stall] 605897ms (click)`),
 //! `[stall]` 줄은 멈춘 길이만 말하고 어디서 멈췄는지는 말하지 않아 코드만 읽어서는 못 가렸다.
 //! 덤프는 멈춘 **중에** 떠야 쓸모가 있어서 바퀴가 끝난 뒤에 재는 `turn_probe` 로는 못 한다.
-//! 풀이는 그 버전의 PDB 로 한다(미니 `~/.local/state/kasaterm-preview/symbols/<태그>/`).
+//! 풀이는 그 버전의 PDB 로 한다(발행하는 맥의 `~/.local/state/kasaterm-preview/symbols/<태그>/`).
 
 pub(crate) fn turn_opened() {
     #[cfg(windows)]

@@ -21,6 +21,7 @@ import re
 
 DEFAULT_KEYCHAIN = str(Path.home() / "Library/Keychains/codesign.keychain-db")
 DEFAULT_PROFILE = "AC_NOTARY"
+LOGIN_KEYCHAIN = str(Path.home() / "Library/Keychains/login.keychain-db")
 UNLOCK_HELPER = str(Path.home() / "bin/unlock-signing")
 DEVID = "Developer ID Application: "
 # release.yml 이 로컬 버전을 실제로 검증하는지 — 이 표식이 빠지면 CI 가 검증 없이 appcast 를 낼 수 있어 계획이 막는다.
@@ -82,6 +83,10 @@ def local_signing(runner, tools, env=None, exists=os.path.exists):
     r = runner.run([security, "find-identity", "-v", "-p", "codesigning", keychain], timeout=30)
     ids = parse_identities(r.out)
     want = (env.get("KASATERM_SIGN_ID") or "").strip()
+    team = (env.get("KASATERM_SIGN_TEAM") or "").strip()
+    if team:
+        # 사람이 쓰는 맥의 로그인 열쇠고리에는 다른 팀 인증서도 함께 있다 — 정책이 정한 팀 것만 후보다.
+        ids = [i for i in ids if i["team"] == team]
     if want:
         ids = [i for i in ids if want in (i["sha1"], i["name"])]
     if not ids:
@@ -230,8 +235,9 @@ def probe_command(codesign, target, local):
 
 
 def notarize_command(xcrun, dmg, local):
-    return [xcrun, "notarytool", "submit", str(dmg), "--keychain-profile", local["notary_profile"],
-            "--keychain", local["keychain"], "--wait", "--timeout", "45m", "--output-format", "json"]
+    # 열쇠고리를 안 주고 저장한 프로필은 로그인 열쇠고리 파일을 짚으면 「없다」고 나온다. 그때는 notarytool 이 저장한 자리를 스스로 찾게 둔다.
+    where = [] if local["keychain"] == LOGIN_KEYCHAIN else ["--keychain", local["keychain"]]
+    return [xcrun, "notarytool", "submit", str(dmg), "--keychain-profile", local["notary_profile"], *where, "--wait", "--timeout", "45m", "--output-format", "json"]
 
 
 def parse_notary(text):

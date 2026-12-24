@@ -323,7 +323,7 @@ its LFS budget」) 2026-09-27 CI 굽기가, 09-29 15:58~09-30 09:40 controller �
 |---|---|
 | 서버 | `tools/release/mini_lfs.py`(표준 라이브러리만) `127.0.0.1:8794`. batch download·객체 GET/HEAD 는 누구나, batch upload(서버에 없는 그림이 있을 때)·PUT 은 토큰. 잠금 API 는 없다(404, `.lfsconfig` 의 `locksverify = false`). 지우기·고치기 없음 |
 | 올리기 검사 | 받은 바이트의 sha256 이 oid 와 같을 때만 저장(임시 파일 → fsync → rename). 한 개 90 MB(Cloudflare 무료 요청 본문 100 MB 한도 아래)·batch 1,000개·디스크 여유 5 GB 아래로는 안 받는다(507) |
-| 저장소 | 미니 `~/.local/share/kasaterm-lfs/objects`(git-lfs 모양 `ab/cd/<oid>`) — controller 정책의 `lfs_storage` 와 같은 폴더. 09-30 에 옛 창구 객체·controller 캐시(`kasaterm-preview-lfs`)·이 맥북 `.git/lfs` 를 해시 확인하며 합쳤다(4,409개) |
+| 저장소 | 미니 `~/.local/share/kasaterm-lfs/objects`(git-lfs 모양 `ab/cd/<oid>`). 09-30 에 옛 창구 객체·controller 캐시(`kasaterm-preview-lfs`)·이 맥북 `.git/lfs` 를 해시 확인하며 합쳤다(4,409개) |
 | 토큰 | 미니 `~/.config/kasaterm-lfs/token`(600, 한 줄에 「이름 토큰」)에만. 기기마다 하나이고 서버가 요청마다 다시 읽어 추가·폐기가 재시작 없이 먹는다. 파일 권한·형식이 틀리면 아무도 못 올린다. `ci` 는 GitHub 비밀 `MINI_LFS_TOKEN` 과 같은 값 — 지금 CI 는 받기만 해서 쓰지 않는다 |
 | 기기 자격 | 각 기기의 git 자격 도우미(`https://kasaterm.debimarlene.com`, 사용자 이름 `lfs`)에만. 토큰은 커밋·로그·화면에 안 나온다 |
 | 바깥 길 | kasaterm 명명 터널의 `kasaterm.debimarlene.com` 에 경로 규칙 `^/lfs/` 하나(관문 규칙보다 앞) — 새 DNS 없이 |

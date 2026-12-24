@@ -59,8 +59,9 @@ gh workflow run promote.yml --repo 2rami/kasaterm --ref main -f tag=vX.Y.Z
 
 - 일꾼 수 = min(코어 − 5분 부하, 메모리 여유 ÷ 3GB, 8). 메모리 여유는 `kern.memorystatus_level`(Activity Monitor 의 메모리 여유)이다.
   스왑 사용량은 지난 흔적이라 보지 않는다.
-- 원격 후보는 `KASATERM_VERIFY_HOSTS`(쉼표·공백 목록, 비우면 원격 없음), 기본은 미니 ssh 설정의 `macbook-hifumi`(회사 맥북, 미니로 오는 역터널)와
+- 원격 후보는 `KASATERM_VERIFY_HOSTS`(쉼표·공백 목록, 비우면 원격 없음), 기본은 `macbook-hifumi`(회사 맥북, 미니에서만 닿는 역터널)와
   `homehub-wan`(모묘모 맥북, 서울 관문 역터널)이다. 모묘모 맥북은 미니 `homepc` 열쇠를 `restrict,from="127.0.0.1,::1"` 로만 받는다.
+  controller 가 회사 맥북인 지금 `macbook-hifumi` 는 자기 자신이라 닿지 않는 후보로 빠지고, 둘 가운데서 고른다.
   Windows 집 PC 는 맥 시험을 못 돌려 후보가 아니다. 후보끼리 일꾼 수가 같으면 목록 앞쪽이다.
   사람이 쓰는 기기라 코어 둘을 남기고, 전원에 꽂혀 있고 디스크 여유가 40GB 이상일 때만 맡기며, `nice 10` 으로 돌린다.
   부하가 높아도 메모리가 되면 일꾼 4개(`PERSONAL_MIN_JOBS`)는 낸다 — 늘 부하 10 안팎이라 남는 코어만 세면 후보에서 빠졌고, 미니 혼자 돌던 검사가
@@ -79,7 +80,7 @@ gh workflow run promote.yml --repo 2rami/kasaterm --ref main -f tag=vX.Y.Z
 
 ### 굽기 자리 — Rust 바이너리는 맥북에서
 
-controller(미니)는 굽기를 일꾼 하나(`CARGO_BUILD_JOBS` 기본 1)로, 계획마다 새 워크트리에서 해 release 굽기만 40분을 넘겼다
+미니가 controller 이던 때는 굽기를 일꾼 하나(`CARGO_BUILD_JOBS` 기본 1)로, 계획마다 새 워크트리에서 해 release 굽기만 40분을 넘겼다
 (2026-12-10 0.2.312). 그래서 공증에 낼 버전의 Rust 바이너리(`kasaterm`·`kasaterm-cli`·`kasa-acp`·`kasaterm-screen`)는 원격 맥에서 굽고,
 번들·서명·dmg·공증은 controller 가 한다(`tools/release/build_hosts.py`). 처음 굽기(빈 target)가 이 맥북 일꾼 4개로 8분이었다.
 
@@ -194,10 +195,10 @@ controller는 마지막 발행 뒤 main에 들어온 등록 커밋 가운데 가
 ### controller 소스 갱신
 
 `tools/release` 를 고쳐 main 에 올렸으면 controller 가 도는 소스 checkout 을 그 커밋으로 옮긴다. LaunchAgent 의 `WorkingDirectory` 가
-그 폴더다(미니는 `~/.local/share/kasaterm-preview-controller`).
+그 폴더다(`~/.local/share/kasaterm-preview-controller`).
 
 ```sh
-export PATH="$HOME/.local/bin:$PATH" GIT_LFS_SKIP_SMUDGE=1   # git-lfs 위치(미니). 소스는 파이썬 도구만 쓰니 그림은 안 받는다
+export PATH="$HOME/.local/bin:$PATH" GIT_LFS_SKIP_SMUDGE=1   # git-lfs 위치. 소스는 파이썬 도구만 쓰니 그림은 안 받는다
 git -C /절대/controller소스 fetch -q origin main
 git -C /절대/controller소스 merge-base --is-ancestor <40자리 SHA> origin/main   # main 에 있는 커밋만
 git -C /절대/controller소스 checkout -q --detach <40자리 SHA>
@@ -213,21 +214,38 @@ ssh 로 들어간 셸은 PATH 에 git-lfs 가 없어 첫 줄을 빼면 checkout 
 
 ## 처음 한 번: controller
 
-controller는 Mac 한 대다. 소스와 상태, LFS 캐시는 Desktop·Documents·Downloads 밖에 둔다. 상시 정책 파일은 저장소 밖의 소유자 전용 0600 파일이고 저장소·기계 id·preview 피드·Mac·현재 minor의 패치 증가·서명 팀·공증 프로필·LFS 경로에 결속된다.
+controller는 Mac 한 대다. 2026-12-25 부터 회사 맥북이다. 그 전에는 미니였는데, 학습이 함께 돌면 부하가 40을 넘어 커밋 고르기만 10분이 걸리고
+2초짜리 서명 확인이 제한 시간을 넘겨 다 구운 버전이 막혔다. 대신 이 맥북이 잠들거나 덮여 있으면 발행이 멈추고, 깨면 다음 tick 이 이어 간다.
+소스와 상태, LFS 캐시는 Desktop·Documents·Downloads 밖에 둔다. 상시 정책 파일은 저장소 밖의 소유자 전용 0600 파일이고 저장소·기계 id·preview 피드·Mac·현재 minor의 패치 증가·서명 팀·공증 프로필·LFS 경로에 결속된다.
 
-LFS 경로는 미니 LFS 서버의 저장소(`~/.local/share/kasaterm-lfs`)를 그대로 쓴다([fast-patch-release.md](fast-patch-release.md) 「미니 LFS 서버」). 사람이 올린 그림이 곧 controller 의 로컬 캐시라 격리 워크트리가 네트워크 없이 선다. 2026-09-29 GitHub LFS 예산 초과로 controller 가 멈춘 뒤 합쳤다(정책 revision 4).
+LFS 경로는 `~/.local/share/kasaterm-lfs` 다. 미니 LFS 서버([fast-patch-release.md](fast-patch-release.md) 「미니 LFS 서버」)의 객체를 옮길 때 한 번 받아 두었고, 그 뒤에 올라온 그림은 checkout 이 서버에서 받아 여기에 쌓는다. 2026-09-29 GitHub LFS 예산 초과로 controller 가 멈춘 뒤 합쳤다(정책 revision 4).
 
 직렬 controller는 상태 폴더의 0700 `target/`에 컴파일 캐시를 재사용한다. 계획별 소스·검사 결과·서명 산출물은 계속 분리하며, 새 커밋의 검증을 캐시가 대신하지 않는다.
 
 ```sh
 python3 -m tools.release.auto --state-dir /절대/상태폴더 enable \
   --controller 기계_ID --minor 0.2 \
-  --lfs-storage ~/.local/share/kasaterm-lfs --unlock-signing
+  --lfs-storage ~/.local/share/kasaterm-lfs \
+  --keychain ~/Library/Keychains/login.keychain-db
 python3 -m tools.release.auto --state-dir /절대/상태폴더 install \
   --source /절대/controller소스 --python /절대/python3 --apply
 ```
 
 `install`은 `--apply`가 없으면 LaunchAgent 내용을 보여줄 뿐이다. 서명 키·비밀번호·공증 자격 내용은 정책이나 로그에 넣지 않는다. 기존 키체인과 이름 있는 공증 프로필을 쓴다.
+
+- 로그인 열쇠고리로 서명하면 다른 팀의 Developer ID 가 함께 있어도 정책의 팀 것만 쓴다(`macsign.local_signing` 의 `KASATERM_SIGN_TEAM`). 로그인해 있는 동안 풀려 있으므로
+  `--unlock-signing` 은 주지 않는다. 서명 전용 열쇠고리(`codesign.keychain-db`)를 쓰는 미니 같은 기기에서만 준다.
+- 공증 프로필을 `--keychain` 없이 저장한 맥에서는 로그인 열쇠고리 파일을 짚어 물으면 「없다」고 나온다. 그래서 그때는 열쇠고리를 짚지 않는다(`macsign.notarize_command`).
+
+### controller 를 다른 맥으로 옮기기
+
+발행하는 맥은 늘 하나여야 한다. 옛 맥을 먼저 끄고 새 맥을 켠다.
+
+1. 새 맥에서 LaunchAgent 가 띄운 셸로 서명·`notarytool history`·`gh api`·`ssh <굽기 자리>` 가 창 없이 되는지 본다. 터미널에서 되는 것과 다를 수 있다.
+2. 옛 맥에서 `disable`. 태그가 붙은 계획이 진행 중이면 끝날 때까지 기다린다 — 태그 없는 계획은 버려도 된다.
+3. `queue.json` 을 새 상태 폴더로 옮긴다. 안 옮기면 「마지막 발행」을 몰라 옛 등록을 모두 새 후보로 본다. `active` 는 비우고, 태그 없이 남은 요청은
+   `replan` 이 하듯 `{"state":"queued","cancelled_plans":[…]}` 로 바꾼다. 계획 폴더와 target 은 옮기지 않는다.
+4. 새 맥에서 `enable` → `install --apply`. `symbols/` 는 지난 Windows 덤프를 풀 때 쓰니 따로 복사한다.
 
 알림 배너의 큰 아이콘을 학생 얼굴로 그리는 대화 알림 권한은 Developer ID 프로파일이 있어야 실린다. App ID `com.kasa.kasaterm`에 Communication Notifications를 켜고 `MAC_APP_DIRECT` 프로파일을 controller의 `~/.config/kasaterm/signing/kasaterm-developer-id.provisionprofile`(또는 `KASATERM_MAC_PROFILE`)에 둔다. 프로파일이 없거나 팀·번들 id·서명 인증서가 안 맞으면 `scripts/mac-provision.py`가 까닭을 남기고, 버전은 권한 없이 서명돼 앱 아이콘 배너로 돌아간다. 인증서를 새로 받으면 프로파일도 새로 받는다.
 

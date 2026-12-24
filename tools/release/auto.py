@@ -195,6 +195,7 @@ class Engine:
             raise Refused("dedicated publisher checkout is dirty")
         git(self.repo, "checkout", "--detach", commit)
         signing_env = {**os.environ, "KASATERM_SIGN_KEYCHAIN": config["keychain"],
+                       "KASATERM_SIGN_TEAM": config["team"],
                        "KASATERM_NOTARY_PROFILE": config["notary_profile"]}
         plan = fastpatch.make_plan(self.repo, channel="preview", feed=policy.PREVIEW_FEED, feed_win=None,
                                    devices=[], controller=config["controller"], signing_env=signing_env,
