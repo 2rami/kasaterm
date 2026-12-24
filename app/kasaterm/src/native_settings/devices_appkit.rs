@@ -14,6 +14,7 @@ pub(super) fn appkit_page(s: &Snapshot) -> Page {
     if let Some(phone) = s.phone_add.as_ref() {
         groups.push(phone_group(phone));
     }
+    groups.push(super::appearance_appkit::device_icons(s));
     groups.push(super::device_account::op::appkit_phones(s));
     groups.extend(lid_away(s));
     groups.push(disk_guard(s));

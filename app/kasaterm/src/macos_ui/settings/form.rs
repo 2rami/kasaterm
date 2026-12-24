@@ -736,16 +736,6 @@ impl Form {
         true
     }
 
-    /// 그 이름의 묶음 머리가 맨 위에 오게 내린다.
-    pub(crate) fn reveal(&self, title: &str) {
-        let Some(heading) = self.headings.iter().find(|(name, _)| name == title).map(|(_, view)| view.clone()) else { return };
-        let clip = self.scroll.contentView();
-        self.scroll.layoutSubtreeIfNeeded();
-        let inset = self.scroll.contentInsets().top;
-        let _ = clip;
-        self.scroll_to(heading.frame().origin.y - inset - 8.0);
-    }
-
     /// 폼을 한 화면 아래로 — 투어가 긴 쪽을 찍는다. 더 내려갈 데가 없으면 `false`.
     pub(crate) fn scroll_page(&self) -> bool {
         let clip = self.scroll.contentView();

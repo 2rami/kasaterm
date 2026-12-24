@@ -116,13 +116,19 @@ impl App {
         }
 
         const LOOK: &str = "창과 움직임";
-        if let Some(mark) = self.weather.settings.work_mark() {
-            rows.push(choice(LOOK, "work.mark", "작업 중 표시", mark,
-                &[(weather::model::WorkMark::Rain, "rain", "비"), (weather::model::WorkMark::Bar, "bar", "프로세스바")],
-                |mark| SettingsAction::Weather(weather::model::Change::WorkMark(mark))));
-        }
-        rows.push(toggle(LOOK, "work.weather", "날씨 효과", self.weather.settings.enabled,
-            |on| SettingsAction::Weather(weather::model::Change::Enabled(on))));
+        // 직접 맞춘 값이면 아무것도 고르지 않은 줄로 선다.
+        let mark = match self.weather.settings.work_mark() {
+            _ if !self.weather.settings.enabled => "off",
+            Some(weather::model::WorkMark::Rain) => "rain",
+            Some(weather::model::WorkMark::Bar) => "bar",
+            None => "custom",
+        };
+        rows.push(choice(LOOK, "work.mark", "작업 중 표시", mark, &[("rain", "rain", "비"), ("bar", "bar", "프로세스바"), ("off", "off", "끔")],
+            |mark| SettingsAction::Weather(match mark {
+                "rain" => weather::model::Change::WorkMark(weather::model::WorkMark::Rain),
+                "bar" => weather::model::Change::WorkMark(weather::model::WorkMark::Bar),
+                _ => weather::model::Change::Enabled(false),
+            })));
         rows.push(choice(LOOK, "motion", "움직임", self.pane_options.motion, &crate::motion::Style::CHOICES,
             |style| SettingsAction::PaneOption(Pane::Motion(style))));
         rows.push(slider(LOOK, "window.transparency", "바탕 투명도", i64::from(self.window_glass.transparency), (0, 100, 5), "%",
@@ -158,8 +164,9 @@ impl App {
             rows.push(toggle(TERMINAL, key, title, on, move |on| SettingsAction::TerminalToggle(key, on)));
         }
 
+        // 하단바가 없는 배치에서는 바꿔도 아무 일이 없는 줄이라 싣지 않는다.
         const BAR: &str = "하단 상태줄";
-        for id in self.set_statusbar.order.clone() {
+        for id in self.set_statusbar.order.clone().into_iter().filter(|_| !self.tray_icons()) {
             let shown = self.set_statusbar.visible(&id);
             let title = crate::native_settings::statusbar_widget_label(&id);
             rows.push(flip(BAR, format!("bar.{id}"), title, shown, move || SettingsAction::ToggleStatusbarItem(id.clone())));

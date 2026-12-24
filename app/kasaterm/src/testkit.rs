@@ -4217,7 +4217,7 @@ impl App {
             let _ = std::fs::create_dir_all(&dir);
             let mut cats = SettingsCat::nav().to_vec();
             if !crate::lite_mode() {
-                cats.extend([SettingsCat::Weather, SettingsCat::Statusbar, SettingsCat::Theme]);
+                cats.push(SettingsCat::Theme);
             }
             *guard = Some(SettingsTour {
                 dir: dir.into(),

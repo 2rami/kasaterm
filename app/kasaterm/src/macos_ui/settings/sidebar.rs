@@ -1,6 +1,6 @@
 //! 설정 사이드바의 쪽 목록 — source list 모양의 NSTableView. 묶음 사이는 고를 수 없는 빈 줄(틈)이고,
 //! 쪽 줄은 색 판 위 흰 SF Symbol 과 이름이다. 무엇을 보일지는 wgpu 설정과 같은
-//! `native_settings::matching_categories`·`NAV_GROUPS` 가 정한다.
+//! `native_settings::matching_categories`·`SettingsCat::opens_group` 이 정한다.
 
 use std::cell::{Cell, RefCell};
 

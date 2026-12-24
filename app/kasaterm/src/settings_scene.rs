@@ -167,10 +167,10 @@ impl SettingsScene {
     }
 
     pub(crate) fn set_category(&mut self, category: SettingsCat) {
-        self.appearance_jump = SettingsCat::APPEARANCE_SECTIONS.contains(&category).then_some(category);
+        self.appearance_jump = None;
         let category = match category {
             SettingsCat::Shell => SettingsCat::General,
-            SettingsCat::Weather | SettingsCat::Statusbar => SettingsCat::Appearance,
+            SettingsCat::Statusbar => category.navigation_parent(),
             _ => category,
         };
         if self.category != category || category == SettingsCat::Appearance {
@@ -679,15 +679,12 @@ mod tests {
     }
 
     #[test]
-    fn appearance_links_open_sections_in_one_page() {
+    fn weather_and_the_bar_open_their_own_pages() {
         let mut scene = SettingsScene::default();
-        for section in SettingsCat::APPEARANCE_SECTIONS {
-            scene.set_category(section);
-            assert_eq!(scene.category(), SettingsCat::Appearance);
-            assert_eq!(scene.appearance_jump, Some(section));
-        }
-        scene.set_category(SettingsCat::Appearance);
-        assert_eq!(scene.appearance_jump, None);
+        scene.set_category(SettingsCat::Weather);
+        assert_eq!(scene.category(), SettingsCat::Weather);
+        scene.set_category(SettingsCat::Statusbar);
+        assert_eq!(scene.category(), SettingsCat::Statusbar.navigation_parent());
         assert_eq!(scene.scroll(), 0.0);
     }
 

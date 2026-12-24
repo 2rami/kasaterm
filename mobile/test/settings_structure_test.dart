@@ -83,7 +83,7 @@ void main() {
     }
   });
 
-  testWidgets('작업 중 표시는 페이지 없이 비·프로세스바를 바로 고른다', (tester) async {
+  testWidgets('작업 표시 페이지는 비·프로세스바·끔을 고르고, 나머지는 펴야 보인다', (tester) async {
     await phone(tester);
     final before = weather.settings.value;
     addTearDown(() => weather.settings.value = before);
@@ -92,7 +92,6 @@ void main() {
     addTearDown(fx.server.close);
     await tester.pumpWidget(fx.screen());
     await tester.pumpAndSettle();
-    final row = find.byKey(const Key('settings-work-mark'));
     // 비를 켜면 배경이 계속 움직여 pumpAndSettle 이 끝나지 않는다.
     Future<void> beat() async {
       for (var i = 0; i < 6; i++) {
@@ -100,14 +99,28 @@ void main() {
       }
     }
 
-    for (final mark in WorkMark.values) {
-      await tester.tap(row);
+    await tester.tap(find.byKey(const Key('settings-work-mark')));
+    await beat();
+    expect(find.widgetWithText(AppBar, '작업 표시'), findsOneWidget);
+    Future<void> pick(String label) async {
+      await tester.tap(find.byKey(const Key('work-mark')));
       await beat();
-      await tester.tap(find.widgetWithText(ListTile, mark.label));
+      await tester.tap(find.text(label).last);
       await beat();
-      expect(weather.settings.value.workMark, mark);
-      expect(tester.widget<SettingsRow>(row).value, mark.label);
     }
+
+    for (final mark in WorkMark.values) {
+      await pick(mark.label);
+      expect(weather.settings.value.workMark, mark);
+    }
+    expect(find.text('바람'), findsNothing);
+    await tester.tap(find.byKey(const Key('work-detail')));
+    await beat();
+    await tester.scrollUntilVisible(find.text('바람'), 160, scrollable: find.byType(Scrollable).last);
+    await tester.scrollUntilVisible(find.byKey(const Key('work-mark')), -160, scrollable: find.byType(Scrollable).last);
+    await pick('끔');
+    expect(weather.settings.value.enabled, isFalse);
+    expect(find.byKey(const Key('work-detail')), findsNothing);
     await tester.pumpWidget(const SizedBox());
   });
 
@@ -238,8 +251,9 @@ void main() {
       of: find.byKey(const PageStorageKey('appearance-controls')),
       matching: find.byType(Scrollable),
     );
-    await tester.scrollUntilVisible(find.text('날씨 켜기'), 160, scrollable: controls);
-    expect(find.text('날씨 켜기').hitTestable(), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('색 고르기'), 160, scrollable: controls);
+    expect(find.text('색 고르기').hitTestable(), findsOneWidget);
+    expect(find.text('작업 중 표시'), findsNothing, reason: '작업 표시 페이지로 갔다');
     expect(find.widgetWithText(AppBar, '외형'), findsOneWidget);
     expect(tester.getRect(preview), before);
     expect(find.text('색과 모양'), findsNothing);
@@ -415,8 +429,9 @@ void main() {
       of: find.byKey(const PageStorageKey('appearance-controls')),
       matching: find.byType(Scrollable),
     );
-    await tester.scrollUntilVisible(find.text('날씨 켜기'), 160, scrollable: controls);
-    expect(find.text('날씨 켜기').hitTestable(), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('색 고르기'), 160, scrollable: controls);
+    expect(find.text('색 고르기').hitTestable(), findsOneWidget);
+    expect(find.text('작업 중 표시'), findsNothing, reason: '작업 표시 페이지로 갔다');
     expect(selected('settings-look'), isTrue);
     expect(find.byType(BottomSheet), findsNothing);
     expect(find.widgetWithText(AppBar, '일 권한'), findsNothing);

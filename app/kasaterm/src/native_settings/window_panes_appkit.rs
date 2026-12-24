@@ -48,6 +48,11 @@ pub(super) fn appkit_page(s: &Snapshot) -> Page {
         ]))));
     }
     menu.push(switch("맨 아래에 사용량", s.pane_options.sidebar_usage, change(Change::SidebarUsage(!s.pane_options.sidebar_usage))));
+    if s.pane_options.sidebar_usage && crate::band_layout() {
+        for (id, title) in [("claude", "Claude 사용량"), ("codex", "Codex 사용량")] {
+            menu.push(switch(title, !s.statusbar_hidden.contains(id), SettingsAction::ToggleStatusbarItem(id.to_owned())));
+        }
+    }
     menu.push(Row::new("", "", Some(Control::Buttons(vec![Button::new("기본값으로", change(Change::SidebarMenu(Edit::Reset)))]))));
     let menu = menu.footer("위에 있을수록 왼쪽에 서고, 사이드바가 좁으면 아래 것부터 숨어요");
     let glass = Group::new(Some("창 투명도"))

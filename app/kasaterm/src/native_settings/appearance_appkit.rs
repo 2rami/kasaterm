@@ -8,21 +8,28 @@ pub(super) fn appkit_page(s: &Snapshot) -> Page {
     let mut groups = themes(s);
     groups.push(look(s));
     if !crate::lite_mode() {
-        groups.extend(weather(s));
-        groups.extend(statusbar(s));
+        groups.push(text(s));
     }
-    groups.push(detail_colors(s));
-    groups.extend(details(s));
+    groups.extend(custom_palette(s));
+    let open = s.disclosures.contains("appearance-palette");
+    groups.push(Group::new(None).row(fold("세부 색 고치기", "기본색과 ANSI 16색, 색 공간", open, "appearance-palette")));
+    if open {
+        groups.push(detail_colors(s));
+    }
     Page { note: None, groups }
 }
 
-/// 날씨·앱 하단바 칸으로 들어오면 그 묶음을 보이게 내린다(wgpu 의 `appearance_jump`).
-pub(super) fn jump(s: &Snapshot) -> Option<&'static str> {
-    match s.appearance_jump {
-        Some(SettingsCat::Weather) => Some("날씨"),
-        Some(SettingsCat::Statusbar) => Some("앱 하단바"),
-        _ => None,
-    }
+pub(super) fn weather_page(s: &Snapshot) -> Page {
+    Page { note: None, groups: weather(s) }
+}
+
+pub(super) fn statusbar_page(s: &Snapshot) -> Page {
+    Page { note: None, groups: statusbar(s) }
+}
+
+/// 자주 안 쓰는 묶음을 여닫는 줄.
+fn fold(title: &'static str, note: &'static str, open: bool, id: &'static str) -> Row {
+    Row::new(title, note, Some(Control::Buttons(vec![Button::target(if open { "접기" } else { "펼치기" }, Target::Disclosure(id))])))
 }
 
 fn look(s: &Snapshot) -> Group {
@@ -45,7 +52,7 @@ fn look(s: &Snapshot) -> Group {
     group
 }
 
-/// 화면 밝기 하나와, 밝기마다 고른 테마 카드 한 줄. 카드를 누르면 그 밝기의 테마가 되고 시스템 따라가기는 그대로 둔다.
+/// 화면 밝기와 지금 쓰는 밝기의 테마 카드. 다른 밝기의 테마는 이름만 고른다 — 두 줄을 다 늘어놓으면 지금 화면이 어느 줄을 따르는지 헷갈린다.
 fn themes(s: &Snapshot) -> Vec<Group> {
     let follow = s.theme == "system";
     let light_now = if follow {
@@ -53,28 +60,16 @@ fn themes(s: &Snapshot) -> Vec<Group> {
     } else {
         s.palettes.iter().find(|p| p.key == s.theme).is_some_and(|p| p.light)
     };
-    let mode = Group::new(Some("테마")).row(Row::new("화면 밝기", "", Some(Control::Segmented(vec![
-        Choice::new("시스템", follow, SettingsAction::ThemeMode("system".into())),
-        Choice::new("밝게", !follow && light_now, SettingsAction::ThemeMode(s.system_light.clone())),
-        Choice::new("어둡게", !follow && !light_now, SettingsAction::ThemeMode(s.system_dark.clone())),
-    ]))));
-    let row = |light: bool| {
-        let using = light == light_now;
-        let picked = if using && !follow { &s.theme } else if light { &s.system_light } else { &s.system_dark };
-        let cards = s.palettes.iter().filter(|p| p.key != "system" && p.light == light)
-            .map(|p| (
-                Choice::new(p.label.clone(), &p.key == picked, SettingsAction::PickTheme(light, p.key.clone())),
-                Art { key: format!("palette:{:x}:{}", p.tint, p.key), image: palette_image },
-            ))
-            .collect();
-        let title = match (light, using) {
-            (true, true) => "밝은 테마 · 쓰는 중",
-            (true, false) => "밝은 테마",
-            (false, true) => "어두운 테마 · 쓰는 중",
-            (false, false) => "어두운 테마",
-        };
-        Group::new(Some(title)).row(Row::new("", "", Some(Control::Tiles(cards))))
-    };
+    let of = |light: bool| s.palettes.iter().filter(move |p| p.key != "system" && p.light == light);
+    let picked = if follow { if light_now { &s.system_light } else { &s.system_dark } } else { &s.theme };
+    let cards = of(light_now)
+        .map(|p| (
+            Choice::new(p.label.clone(), &p.key == picked, SettingsAction::PickTheme(light_now, p.key.clone())),
+            Art { key: format!("palette:{:x}:{}", p.tint, p.key), image: palette_image },
+        ))
+        .collect();
+    let other = if light_now { &s.system_dark } else { &s.system_light };
+    let others = of(!light_now).map(|p| Choice::new(p.label.clone(), &p.key == other, SettingsAction::PickTheme(!light_now, p.key.clone()))).collect();
     let mut actions = vec![
         Button::new("현재 색으로 복제", SettingsAction::StartCustomTheme),
         Button::new("테마 파일 가져오기", SettingsAction::ImportTheme),
@@ -82,13 +77,24 @@ fn themes(s: &Snapshot) -> Vec<Group> {
     if !s.custom_active.is_empty() {
         actions.push(Button::new("색 초기화", SettingsAction::ResetCustomTheme));
     }
-    let make = Group::new(None).row(Row::new("새 테마", "Ghostty 테마 파일과 iTerm 색 파일을 읽어요", Some(Control::Buttons(actions))));
-    vec![mode, row(true), row(false), make]
+    let mut group = Group::new(Some("테마"))
+        .row(Row::new("화면 밝기", "", Some(Control::Segmented(vec![
+            Choice::new("시스템", follow, SettingsAction::ThemeMode("system".into())),
+            Choice::new("밝게", !follow && light_now, SettingsAction::ThemeMode(s.system_light.clone())),
+            Choice::new("어둡게", !follow && !light_now, SettingsAction::ThemeMode(s.system_dark.clone())),
+        ]))))
+        .row(Row::new("", "", Some(Control::Tiles(cards))));
+    // 시스템을 따르지 않을 때 고르면 화면 밝기가 바로 뒤집혀, 그때는 위 「화면 밝기」로만 건너간다.
+    if follow {
+        group.push(Row::new(if light_now { "어두울 때 테마" } else { "밝을 때 테마" }, "", Some(Control::Popup(others))));
+    }
+    group.push(Row::new("새 테마", "Ghostty 테마 파일과 iTerm 색 파일을 읽어요", Some(Control::Buttons(actions))));
+    vec![group]
 }
 
 fn detail_colors(s: &Snapshot) -> Group {
     use crate::terminal_text::Change as Text;
-    let mut group = Group::new(Some("세부 색 · 기본색과 ANSI"));
+    let mut group = Group::new(None);
     for (index, hex) in s.palette_hex.iter().enumerate() {
         let rgb = theme::parse_hex(hex).unwrap_or([0, 0, 0]);
         group.push(Row::new(theme::palette_slot_label(index), "", Some(Control::ColorField { rgb, field: SettingsInput::PaletteHex(index) })));
@@ -109,17 +115,21 @@ fn detail_colors(s: &Snapshot) -> Group {
         })))
 }
 
-fn details(s: &Snapshot) -> Vec<Group> {
-    let mut groups = Vec::new();
-    if !s.custom_active.is_empty() {
-        let label = s.custom_themes.iter().find(|custom| custom.slug == s.custom_active).map_or(s.custom_active.as_str(), |custom| custom.label.as_str());
-        let value = s.custom_theme_label_edit.as_ref().filter(|(slug, _)| slug == &s.custom_active).map_or(label, |(_, value)| value.as_str());
-        groups.push(Group::new(Some("내 팔레트"))
-            .row(Row::new("이름", "", Some(Control::Field { field: SettingsInput::CustomThemeLabel, value: value.to_owned(), placeholder: String::new() })))
-            .row(Row::new("", "", Some(Control::Buttons(vec![
-                Button::new("팔레트 삭제", SettingsAction::DeleteCustomTheme(s.custom_active.clone())).destructive(),
-            ])))));
+fn custom_palette(s: &Snapshot) -> Option<Group> {
+    if s.custom_active.is_empty() {
+        return None;
     }
+    let label = s.custom_themes.iter().find(|custom| custom.slug == s.custom_active).map_or(s.custom_active.as_str(), |custom| custom.label.as_str());
+    let value = s.custom_theme_label_edit.as_ref().filter(|(slug, _)| slug == &s.custom_active).map_or(label, |(_, value)| value.as_str());
+    Some(Group::new(Some("내 팔레트"))
+        .row(Row::new("이름", "", Some(Control::Field { field: SettingsInput::CustomThemeLabel, value: value.to_owned(), placeholder: String::new() })))
+        .row(Row::new("", "", Some(Control::Buttons(vec![
+            Button::new("팔레트 삭제", SettingsAction::DeleteCustomTheme(s.custom_active.clone())).destructive(),
+        ])))))
+}
+
+/// 「연결 기기」 쪽이 세운다.
+pub(super) fn device_icons(s: &Snapshot) -> Group {
     let mut icons = Group::new(Some("기기 아이콘"));
     for row in s.device_icons.iter() {
         let name = crate::render::pane_identity::device_name(&row.label);
@@ -140,22 +150,21 @@ fn details(s: &Snapshot) -> Vec<Group> {
             .icon(RowArt::new(Art { key: format!("device-icon:{}", row.icon), image: device_icon_image }, 18.0).template()),
         );
     }
-    groups.push(if s.device_icons.is_empty() { icons.footer("연결된 기기가 있으면 여기에 보여요") } else { icons });
-    if crate::lite_mode() {
-        return groups;
-    }
+    if s.device_icons.is_empty() { icons.footer("연결된 기기가 있으면 여기에 보여요") } else { icons }
+}
+
+fn text(s: &Snapshot) -> Group {
     let contrasts = theme::CONTRAST_PRESETS
         .iter()
         .map(|(label, value)| Choice::new(preset_label(label), s.min_contrast == *value, SettingsAction::MinContrast(label)))
         .collect();
-    groups.push(Group::new(Some("화면 글자와 배율"))
-        .row(Row::new("최소 대비", "", Some(Control::Stepper(contrasts))))
+    Group::new(Some("글꼴과 배율"))
         .row(Row::new("화면 글꼴", "", Some(Control::Dropdown(dropdown_items(s, &DropdownId::UiFont)))))
         .row(Row::new("화면 배율", "", Some(Control::Inline(vec![
             Control::Nudge { value: format!("{:.0}%", s.ui_zoom * 100.0), down: Some(SettingsAction::UiZoomDelta(-1)), up: Some(SettingsAction::UiZoomDelta(1)) },
             Control::Buttons(vec![Button::new("배율 1:1로 되돌리기", SettingsAction::ResetScale)]),
-        ])))));
-    groups
+        ]))))
+        .row(Row::new("최소 대비", "", Some(Control::Stepper(contrasts))))
 }
 
 fn weather(s: &Snapshot) -> Vec<Group> {
@@ -166,16 +175,25 @@ fn weather(s: &Snapshot) -> Vec<Group> {
     };
     let work = ws.style == RainStyle::Showers;
     let mark = ws.work_mark();
-    let mut main = Group::new(Some("날씨"))
+    let levels = ["없음", "약하게", "보통", "강하게"];
+    let mut pick = Group::new(Some("캐릭터가 일하는 동안"))
         .row(Row::new("작업 중 표시", "", Some(Control::Segmented(vec![
             Choice::new("비", mark == Some(wm::WorkMark::Rain), act(Change::WorkMark(wm::WorkMark::Rain))),
             Choice::new("프로세스바", mark == Some(wm::WorkMark::Bar), act(Change::WorkMark(wm::WorkMark::Bar))),
-        ]))))
-        .row(Row::new("날씨 켜기", "", Some(Control::Switch { on: ws.enabled, toggle: act(Change::Enabled(!ws.enabled)) })))
-        .row(Row::new("날씨 표현", "", Some(Control::Segmented(vec![
-            Choice::new("리퀴드 비", !work, act(Change::Style(RainStyle::Liquid))),
-            Choice::new("작업 날씨", work, act(Change::Style(RainStyle::Showers))),
+            Choice::new("끔", !ws.enabled, act(Change::Enabled(false))),
         ]))));
+    if ws.enabled {
+        pick.push(Row::new(if work { "세기" } else { "비 양" }, "", Some(Control::Stepper(amounts(
+            &Change::Amount,
+            ws.amount,
+            &|amount| if work { levels[amount.index()] } else { amount.label() },
+        )))));
+    }
+    let open = s.disclosures.contains("weather");
+    let mut main = Group::new(None).row(Row::new("날씨 표현", "", Some(Control::Segmented(vec![
+        Choice::new("작업 날씨", work, act(Change::Style(RainStyle::Showers))),
+        Choice::new("리퀴드 비", !work, act(Change::Style(RainStyle::Liquid))),
+    ]))));
     let os_off = !ws.ignore_os && ws.enabled && (s.weather_os.reduce_transparency || s.weather_os.reduce_motion);
     if work {
         let phase = s.weather_phase;
@@ -190,14 +208,20 @@ fn weather(s: &Snapshot) -> Vec<Group> {
         main.push(Row::new("표면에 물방울 맺힘", "", Some(Control::Switch { on: ws.beads, toggle: act(Change::Beads(!ws.beads)) })));
     }
     if os_off {
-        main = main.footer(match (s.weather_os.reduce_transparency, cfg!(windows)) {
+        pick = pick.footer(match (s.weather_os.reduce_transparency, cfg!(windows)) {
             (true, false) => "macOS 「투명도 줄이기」가 켜져 있어 날씨를 그리지 않아요. 아래 「OS 설정 무시」로 바꿀 수 있어요",
             (true, true) => "Windows 「투명 효과」가 꺼져 있어 날씨를 그리지 않아요. 아래 「OS 설정 무시」로 바꿀 수 있어요",
             (false, false) => "macOS 「동작 줄이기」가 켜져 있어 날씨가 움직이지 않아요",
             (false, true) => "Windows 「애니메이션 효과」가 꺼져 있어 날씨가 움직이지 않아요",
         });
     }
-    let levels = ["없음", "약하게", "보통", "강하게"];
+    if os_off || ws.ignore_os && ws.enabled {
+        pick.push(Row::new(
+            "OS 설정 무시",
+            "켜면 macOS 「동작 줄이기」「투명도 줄이기」를 따르지 않아요",
+            Some(Control::Switch { on: ws.ignore_os, toggle: act(Change::IgnoreOs(!ws.ignore_os)) }),
+        ));
+    }
     let dir = wm::quarters(ws.wind_dir);
     let dir_text = match dir {
         0 => crate::native_strings::text("없음").into_owned(),
@@ -205,12 +229,7 @@ fn weather(s: &Snapshot) -> Vec<Group> {
         d => format!("{} {:.2}", crate::native_strings::text("오른쪽"), d as f32 / 4.0),
     };
     let strength = (ws.wind_strength * 4.0).round() as u8;
-    let tune = Group::new(Some("효과 조절"))
-        .row(Row::new(if work { "효과 강도" } else { "비 양" }, "", Some(Control::Stepper(amounts(
-            &Change::Amount,
-            ws.amount,
-            &|amount| if work { levels[amount.index()] } else { amount.label() },
-        )))))
+    let tune = Group::new(Some("바람"))
         .row(Row::new("바람 방향", "", Some(Control::Nudge {
             value: dir_text,
             down: (dir > -4).then(|| act(Change::WindDir(dir - 1))),
@@ -221,7 +240,14 @@ fn weather(s: &Snapshot) -> Vec<Group> {
             down: (strength > 0).then(|| act(Change::WindStrength(strength - 1))),
             up: (strength < 4).then(|| act(Change::WindStrength(strength + 1))),
         })));
-    let mut groups = vec![main, tune];
+    if !ws.enabled {
+        return vec![pick];
+    }
+    pick.push(fold("자세히 맞추기", if mark.is_none() { "직접 맞춘 값을 쓰는 중이에요" } else { "" }, open, "weather"));
+    if !open {
+        return vec![pick];
+    }
+    let mut groups = vec![pick, main, tune];
     if ws.style == RainStyle::Liquid {
         let targets = WeatherTarget::ALL.iter().map(|&t| Choice::new(t.label(), ws.target == t, act(Change::Target(t)))).collect();
         groups.push(Group::new(Some("어디에"))
@@ -251,11 +277,6 @@ fn weather(s: &Snapshot) -> Vec<Group> {
         }
         groups.push(status);
     }
-    groups.push(Group::new(None).row(Row::new(
-        "OS 설정 무시",
-        "켜면 macOS 「동작 줄이기」「투명도 줄이기」를 따르지 않아요",
-        Some(Control::Switch { on: ws.ignore_os, toggle: act(Change::IgnoreOs(!ws.ignore_os)) }),
-    )));
     groups
 }
 

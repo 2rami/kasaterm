@@ -4696,11 +4696,13 @@ impl SettingsCat {
     /// 하위 페이지의 기존 키는 검색과 바로가기가 계속 사용한다.
     /// Rex 설정의 차례(2026-12-17) — 앱 일반·기기, 창과 칸·외형, 터미널·에이전트·캐릭터·계정·알림, 피드백.
     /// 맨 앞 칸이 설정을 처음 열 때의 쪽이다(`settings_scene`).
-    pub(crate) const NAV: [SettingsCat; 11] = [
+    pub(crate) const NAV: [SettingsCat; 13] = [
         Self::General,
         Self::Machines,
         Self::WindowPanes,
         Self::Appearance,
+        Self::Weather,
+        Self::Statusbar,
         Self::Terminal,
         Self::Claude,
         Self::Students,
@@ -4710,17 +4712,34 @@ impl SettingsCat {
         Self::Feedback,
     ];
 
-    pub(crate) const APPEARANCE_SECTIONS: [SettingsCat; 2] = [Self::Weather, Self::Statusbar];
+    /// 하단바가 없는 배치(맥 본창의 세로 사이드바)의 옆 목록 — 바꿔도 아무 일이 없는 쪽을 세우지 않는다.
+    const NAV_WITHOUT_BAR: [SettingsCat; 12] = [
+        Self::General,
+        Self::Machines,
+        Self::WindowPanes,
+        Self::Appearance,
+        Self::Weather,
+        Self::Terminal,
+        Self::Claude,
+        Self::Students,
+        Self::Accounts,
+        Self::Notifications,
+        Self::Shortcuts,
+        Self::Feedback,
+    ];
+
+    /// 옆 목록에서 틈을 두고 새 묶음을 여는 쪽인가.
+    pub(crate) fn opens_group(self) -> bool {
+        matches!(self, Self::General | Self::WindowPanes | Self::Terminal | Self::Feedback)
+    }
 
     pub(crate) fn navigation_parent(self) -> Self {
-        if Self::APPEARANCE_SECTIONS.contains(&self) {
-            Self::Appearance
-        } else if self == Self::Theme {
-            Self::Students
-        } else if self == Self::Shell {
-            Self::Terminal
-        } else {
-            self
+        match self {
+            Self::Theme => Self::Students,
+            Self::Shell => Self::Terminal,
+            // 하단바가 없으면 그 자리의 사용량을 정하는 쪽으로 간다.
+            Self::Statusbar if crate::band_layout() => Self::WindowPanes,
+            _ => self,
         }
     }
 
@@ -4728,6 +4747,8 @@ impl SettingsCat {
     pub(crate) fn nav() -> &'static [SettingsCat] {
         if crate::lite_mode() {
             &[Self::Appearance]
+        } else if crate::band_layout() {
+            &Self::NAV_WITHOUT_BAR
         } else {
             &Self::NAV
         }
@@ -4735,7 +4756,6 @@ impl SettingsCat {
 
     pub(crate) fn from_web_key(key: &str) -> Option<Self> {
         Self::NAV.into_iter()
-            .chain(Self::APPEARANCE_SECTIONS)
             .chain([Self::Theme, Self::Shell])
             .find(|cat| cat.web_key() == key)
     }

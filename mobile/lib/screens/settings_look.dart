@@ -21,7 +21,7 @@ import '../glyphs.dart';
 /// 폰 밝기의 고르기 칸 — 짧은 이름은 칸 말풍선과 최상위 「외형」 줄이 같이 쓴다.
 const phoneModes = [(ThemeMode.system, '데스크톱 따라감'), (ThemeMode.light, '밝게'), (ThemeMode.dark, '어둡게')];
 
-/// 설정 「외형」 — 이 폰의 밝기, 날씨, 데스크톱 강조색과 모서리.
+/// 설정 「외형」 — 이 폰의 밝기, 데스크톱 강조색과 모서리.
 class LookSettingsScreen extends StatefulWidget {
   const LookSettingsScreen({super.key, required this.server, this.preview = true});
 
@@ -41,7 +41,6 @@ class _LookSettingsScreenState extends State<LookSettingsScreen> {
   Map<String, Object?>? _appearance;
   bool _loading = true;
   String? _pending;
-  IndicatorPhase _phase = IndicatorPhase.working;
   final _previewKey = GlobalKey();
   final _controls = ScrollController();
   HSVColor? _accentDraft;
@@ -295,7 +294,7 @@ class _LookSettingsScreenState extends State<LookSettingsScreen> {
                     child: WeatherPreview(
                       key: const Key('appearance-preview'),
                       settings: value,
-                      phase: _phase,
+                      phase: IndicatorPhase.working,
                       height: draft == null
                           ? (constraints.maxHeight * .27).clamp(62.0, 245.0)
                           : (constraints.maxHeight * .20).clamp(48.0, 180.0),
@@ -338,6 +337,7 @@ class _LookSettingsScreenState extends State<LookSettingsScreen> {
                   controller: _controls,
                   slivers: [
                     if (widget.preview && !pinned) SliverToBoxAdapter(child: preview),
+                    _lookControls(),
                     if (_appearance case final appearance?)
                       SliverToBoxAdapter(
                         child: _accentControls(
@@ -347,11 +347,6 @@ class _LookSettingsScreenState extends State<LookSettingsScreen> {
                           constraints.maxHeight < 640,
                         ),
                       ),
-                    _lookControls(),
-                    WeatherSettingsControls(
-                      phase: _phase,
-                      onPhaseChanged: (phase) => setState(() => _phase = phase),
-                    ),
                     const SliverToBoxAdapter(
                       child: SizedBox(height: Look.groupGap),
                     ),

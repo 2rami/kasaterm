@@ -3062,14 +3062,13 @@ struct NavigationLayout {
     content_height: f32,
 }
 
-/// 옆 목록 묶음이 시작하는 자리(`SettingsCat::NAV` 안). Rex 설정처럼 이름 머리 없이 틈으로만 가른다(2026-12-17) —
-/// 「화면·에이전트·계정·기기·앱」 머리가 각 묶음의 쪽 이름과 겹쳐 읽혔다.
-pub(crate) const NAV_GROUPS: [usize; 4] = [0, 2, 4, 10];
 /// 묶음 사이 틈.
 const NAV_GROUP_GAP: f32 = 14.0;
 
+/// 옆 목록에서 그 줄까지 열린 묶음 수. Rex 설정처럼 이름 머리 없이 틈으로만 가른다(2026-12-17) —
+/// 「화면·에이전트·계정·기기·앱」 머리가 각 묶음의 쪽 이름과 겹쳐 읽혔다.
 fn nav_groups_before(index: usize) -> usize {
-    NAV_GROUPS.iter().filter(|start| **start <= index).count()
+    SettingsCat::nav().iter().take(index + 1).filter(|cat| cat.opens_group()).count()
 }
 
 fn nav_groups_height(groups: usize) -> f32 {
@@ -3107,8 +3106,7 @@ fn search_text(value: &str) -> String {
 
 pub(crate) fn matching_categories(query: &str) -> Vec<SettingsCat> {
     if query.trim().is_empty() { return SettingsCat::nav().to_vec(); }
-    let children = if crate::lite_mode() { &[][..] } else { &SettingsCat::APPEARANCE_SECTIONS };
-    let mut result: Vec<_> = SettingsCat::nav().iter().chain(children).copied()
+    let mut result: Vec<_> = SettingsCat::nav().iter().copied()
         .filter(|cat| category_matches(*cat, query))
         .collect();
     let needle = search_text(query);
@@ -3142,13 +3140,13 @@ fn category_matches(cat: SettingsCat, query: &str) -> bool {
         ),
         SettingsCat::Notifications => "알림 자리 위치 시스템 알림 소리 음량 배지 독 Dock 작업표시줄 쉬는 중 휴식 OSC 9 OSC 777 일하는 중 기다림 막힘 오류 끝남 notification sound volume badge idle working blocked error done",
         SettingsCat::Shortcuts => "단축키 키 바꾸기 핫키 나누기 확대 탭 방 초점 메뉴 막대 shortcut hotkey keybinding keymap menu",
-        SettingsCat::Appearance => "색과 모양 테마 theme 색상 밝기 팔레트 강조색 모서리 다크 화면 글꼴 배율 크기 대비 기기 아이콘 appearance color accent scale contrast ui font",
+        SettingsCat::Appearance => "색과 모양 테마 theme 색상 밝기 팔레트 강조색 모서리 다크 화면 글꼴 배율 크기 대비 세부 색 ansi appearance color accent scale contrast ui font",
         SettingsCat::Statusbar => "하단 상태줄 상태바 사용량 cpu 메모리 계정 표시 statusbar usage memory",
-        SettingsCat::Weather => "날씨 작업 중 표시 비 물방울 프로세스바 애니메이션 움직임 투명도 weather rain motion",
+        SettingsCat::Weather => "작업 표시 날씨 작업 중 표시 비 물방울 프로세스바 애니메이션 움직임 투명도 weather rain motion",
         SettingsCat::Accounts => "계정 로그인 로그아웃 비밀번호 패스워드 oauth kasa 구글 github 프로필 account login password profile",
         SettingsCat::Claude => "클로드 claude 코덱스 codex 계정 로그인 재인증 자동 전환 한도 사용량 차례 순서 기본 에이전트 소환 섞기 섞어 부르기 권한 상태줄 account login order permission summon mix",
         SettingsCat::Students | SettingsCat::Theme => "학생 캐릭터 이름 호칭 부를 이름 말투 페르소나 스프라이트 테마 character persona sprite theme",
-        SettingsCat::Machines => "기기 연결 현재 이 기기 다른 기기 컴퓨터 맥미니 서버 ssh 주소 덮개 덮어 마저 잠자기 핫스팟 폰 face id 키체인 비밀 승인 열쇠 lid sleep hotspot 브라우저 기기 카사브라우저 페이지 열기 device connection machine browser phone keychain secret",
+        SettingsCat::Machines => "기기 아이콘 기기 연결 현재 이 기기 다른 기기 컴퓨터 맥미니 서버 ssh 주소 덮개 덮어 마저 잠자기 핫스팟 폰 face id 키체인 비밀 승인 열쇠 lid sleep hotspot 브라우저 기기 카사브라우저 페이지 열기 device connection machine browser phone keychain secret",
         SettingsCat::Feedback => "피드백 문의 오류 버그 문제 제안 feedback bug report",
     };
     let haystack = search_text(&format!("{title} {detail} {aliases}"));
@@ -3160,8 +3158,9 @@ fn navigation_layout(area: Rect, nav_width: f32, count: usize) -> NavigationLayo
     if nav_width == 0.0 {
         let columns = if width < 340.0 { 3 } else { 4 };
         let content_height = count.div_ceil(columns) as f32 * 36.0;
+        // 넷째 줄이 반쯤 잘려 보여야 더 있다는 것을 알고 민다. 다 펴면 좁은 창에서 본문이 밀려난다.
         let viewport = (x + 12.0, y + 82.0, (width - 24.0).max(0.0),
-            content_height.min((height * 0.28).min(144.0).max(0.0)));
+            content_height.min((height * 0.28).min(122.0).max(0.0)));
         return NavigationLayout {
             columns, viewport,
             groups: false, row_height: 32.0, row_step: 36.0, content_height,
@@ -3170,7 +3169,7 @@ fn navigation_layout(area: Rect, nav_width: f32, count: usize) -> NavigationLayo
     let bottom = y + height - 12.0;
     let top = (y + 84.0).min(bottom);
     let viewport = (x, top, nav_width, (bottom - top).max(0.0));
-    let groups_height = nav_groups_height(NAV_GROUPS.iter().filter(|start| **start < count).count());
+    let groups_height = nav_groups_height(nav_groups_before(count.saturating_sub(1)));
     let groups = count as f32 * 36.0 + groups_height <= viewport.3;
     let compact_h=crate::native_controls::COMPACT_HEIGHT;
     let compact_step=if count as f32*(compact_h+4.0)>viewport.3 && count as f32*(compact_h+2.0)<=viewport.3 {compact_h+2.0}else{compact_h+4.0};
@@ -3212,7 +3211,7 @@ pub(crate) fn paint(g: &mut gpu::GpuRenderer, snapshot: &Snapshot) -> PaintOutpu
     let mut hits = Vec::new();
     let mut caret_rect = None;
 
-    let appearance = snapshot.cat.navigation_parent() == SettingsCat::Appearance;
+    let appearance = snapshot.cat == SettingsCat::Appearance;
     // 모든 칸이 같은 판이다. 외형·날씨만 파란 판을 쓰던 때는 옆 목록을 오갈 때마다 바탕색이 바뀌었다(2026-12-01).
     let [canvas, nav_fill, body_fill] = [theme::settings_canvas(), theme::settings_nav(), theme::settings_body()];
     if snapshot.appkit_shell {
@@ -3259,14 +3258,14 @@ pub(crate) fn paint(g: &mut gpu::GpuRenderer, snapshot: &Snapshot) -> PaintOutpu
     };
     let body_top = if let Some(navigation) = navigation.as_ref().filter(|_| compact) {
         let title_y = navigation.viewport.1 + navigation.viewport.3 + 12.0;
-        draw_text(g, content_x, title_y, category_title(if appearance { SettingsCat::Appearance } else { snapshot.cat }), 24.0, theme::text(), true);
+        draw_text(g, content_x, title_y, category_title(snapshot.cat), 24.0, theme::text(), true);
         title_y + 32.0
     } else if snapshot.appkit_shell {
         // 쪽 이름은 AppKit 제목줄이 말한다.
         ay + 8.0
     } else {
         let title_y = ay + 24.0 + snapshot.titlebar;
-        draw_text(g, content_x, title_y, category_title(if appearance { SettingsCat::Appearance } else { snapshot.cat }), 24.0, theme::text(), true);
+        draw_text(g, content_x, title_y, category_title(snapshot.cat), 24.0, theme::text(), true);
         ay + HEADER_H + 14.0 + snapshot.titlebar
     };
     let input_footer = snapshot.input.is_some_and(|field| !matches!(field,
@@ -3308,31 +3307,19 @@ pub(crate) fn paint(g: &mut gpu::GpuRenderer, snapshot: &Snapshot) -> PaintOutpu
         }
         SettingsCat::Notifications => notifications::paint_notifications(g, snapshot, &mut hits, content_x, &mut y, content_w),
         SettingsCat::Shortcuts => shortcuts::paint(g, snapshot, &mut hits, content_x, &mut y, content_w),
-        SettingsCat::Appearance | SettingsCat::Statusbar | SettingsCat::Weather => {
+        SettingsCat::Appearance => {
             let (x, w) = (content_x, content_w);
-            let controls_top = y + snapshot.scroll - body_top;
-            if snapshot.appearance_jump == Some(SettingsCat::Appearance) {
-                appearance_scroll = Some(controls_top);
+            if snapshot.appearance_jump.is_some() {
+                appearance_scroll = Some(y + snapshot.scroll - body_top);
             }
             paint_appearance(g, snapshot, &mut hits, &mut caret_rect, x, &mut y, w);
-            if disclosure(g, snapshot, &mut hits, x, &mut y, w, "appearance-palette", "팔레트·세부 색") {
+            paint_appearance_details(g, snapshot, &mut hits, &mut caret_rect, x, &mut y, w);
+            if disclosure(g, snapshot, &mut hits, x, &mut y, w, "appearance-palette", "세부 색 고치기") {
                 paint_appearance_palette(g, snapshot, &mut hits, x, &mut y, w);
             }
-            if !crate::lite_mode() {
-                let weather_top = y;
-                appearance_section(g, x, &mut y, SettingsCat::Weather);
-                paint_weather(g, snapshot, &mut hits, x, &mut y, w);
-                let statusbar_top = y;
-                appearance_section(g, x, &mut y, SettingsCat::Statusbar);
-                paint_statusbar(g, snapshot, &mut hits, &mut caret_rect, x, &mut y, w);
-                appearance_scroll = match snapshot.appearance_jump {
-                    Some(SettingsCat::Weather) => Some(weather_top + snapshot.scroll - body_top),
-                    Some(SettingsCat::Statusbar) => Some(statusbar_top + snapshot.scroll - body_top),
-                    _ => appearance_scroll,
-                };
-            }
-            paint_appearance_details(g, snapshot, &mut hits, &mut caret_rect, x, &mut y, w);
         }
+        SettingsCat::Weather => paint_weather(g, snapshot, &mut hits, content_x, &mut y, content_w),
+        SettingsCat::Statusbar => paint_statusbar(g, snapshot, &mut hits, &mut caret_rect, content_x, &mut y, content_w),
         SettingsCat::Claude => paint_claude(
             g,
             snapshot,
@@ -3768,17 +3755,6 @@ fn shell_dropdown(g: &mut gpu::GpuRenderer, s: &Snapshot, hits: &mut Vec<Hit>, x
     choice_row_with_id(g, s, hits, x, y, w, "기본 셸", DropdownId::Choice("기본 셸"), "직접 지정", &cells);
 }
 
-fn appearance_section(g: &mut gpu::GpuRenderer, x: f32, y: &mut f32, section: SettingsCat) {
-    let (title, icon, _) = category_meta(section);
-    *y += 10.0;
-    let tile = 22.0;
-    round_rect(g, x, *y + 11.0, tile, tile, nav_tile_radius(tile), theme::settings_tile(category_tile(section)));
-    g.queue_icon(icon, x + 4.0, *y + 15.0, 14.0, [255, 255, 255, 255]);
-    draw_text(g, x + 32.0, *y + 14.0, title, 14.0, theme::text(), true);
-    *y += 44.0;
-    open_card(g, Some(*y));
-}
-
 fn paint_appearance(
     g: &mut gpu::GpuRenderer,
     s: &Snapshot,
@@ -3971,9 +3947,6 @@ fn paint_appearance_details(
     w: f32,
 ) {
     *y += 12.0;
-    if !disclosure(g, s, hits, x, y, w, "appearance", "기기 아이콘·대비·화면 글꼴") {
-        return;
-    }
     if !s.custom_active.is_empty() {
         let label = s
             .custom_themes
@@ -4012,20 +3985,11 @@ fn paint_appearance_details(
         );
         *y += 58.0;
     }
-    paint_device_icons(g, s, hits, x, y, w);
     // lite 는 색까지만 — 형태·글자·배율·탭 위치는 본판의 일이다.
     if crate::lite_mode() {
         return;
     }
-    let contrasts = theme::CONTRAST_PRESETS;
-    let contrast_label = contrasts.iter().find(|(_, value)| *value == s.min_contrast)
-        .map(|(label, _)| preset_label(label).to_owned())
-        .unwrap_or_else(|| format!("{}:1", s.min_contrast));
-    ordered_stepper_row(g, s, hits, x, y, w, "최소 대비", &contrast_label, s.min_contrast,
-        contrasts.iter().map(|(label, value)| (*value, SettingsAction::MinContrast(label))));
-
-    *y += 12.0;
-    section_title(g, x, *y, "화면 글자와 배율", "");
+    section_title(g, x, *y, "글꼴과 배율", "");
     *y += 54.0;
     // 크롬 글꼴. 터미널 격자와 별개다 — 격자는 고정폭이어야 하지만 탭·설정·상태줄은
     // 산세리프가 더 잘 읽힌다. 바로 먹고 재시작이 필요 없다.
@@ -4052,6 +4016,12 @@ fn paint_appearance_details(
         SettingsAction::UiZoomDelta(-1),
         SettingsAction::UiZoomDelta(1),
     );
+    let contrasts = theme::CONTRAST_PRESETS;
+    let contrast_label = contrasts.iter().find(|(_, value)| *value == s.min_contrast)
+        .map(|(label, _)| preset_label(label).to_owned())
+        .unwrap_or_else(|| format!("{}:1", s.min_contrast));
+    ordered_stepper_row(g, s, hits, x, y, w, "최소 대비", &contrast_label, s.min_contrast,
+        contrasts.iter().map(|(label, value)| (*value, SettingsAction::MinContrast(label))));
     *y += 10.0;
     button(
         g,
@@ -5364,17 +5334,16 @@ fn paint_weather(g: &mut gpu::GpuRenderer, s: &Snapshot, hits: &mut Vec<Hit>, x:
 
     use wm::RainStyle;
     let work = ws.style == RainStyle::Showers;
-    let modes = [
-        ("리퀴드 비", !work, act(Change::Style(RainStyle::Liquid))),
-        ("작업 날씨", work, act(Change::Style(RainStyle::Showers))),
-    ];
     let mark = ws.work_mark();
     seg_row(g, s, hits, x, y, w, "작업 중 표시", &[
         ("비", mark == Some(wm::WorkMark::Rain), act(Change::WorkMark(wm::WorkMark::Rain))),
         ("프로세스바", mark == Some(wm::WorkMark::Bar), act(Change::WorkMark(wm::WorkMark::Bar))),
+        ("끔", !ws.enabled, act(Change::Enabled(false))),
     ]);
-    toggle_row(g, s, hits, x, y, w, "날씨 켜기", ws.enabled, act(Change::Enabled(!ws.enabled)));
-    seg_row(g, s, hits, x, y, w, "날씨 표현", &modes);
+    if ws.enabled {
+        let label = if work { ["없음", "약하게", "보통", "강하게"][ws.amount.index()] } else { ws.amount.label() };
+        ordered_stepper_row(g, s, hits, x, y, w, if work { "세기" } else { "비 양" }, label, ws.amount.index(), amounts(&Change::Amount).into_iter());
+    }
     let os_off = !ws.ignore_os && ws.enabled && (s.weather_os.reduce_transparency || s.weather_os.reduce_motion);
     if os_off {
         *y += 8.0;
@@ -5385,7 +5354,18 @@ fn paint_weather(g: &mut gpu::GpuRenderer, s: &Snapshot, hits: &mut Vec<Hit>, x:
             (false, true) => "Windows 「애니메이션 효과」가 꺼져 있어 날씨가 움직이지 않아요",
         });
     }
+    if os_off || ws.enabled && ws.ignore_os {
+        toggle_row_hint(g, s, hits, x, y, w, "OS 설정 무시", "켜면 macOS 「동작 줄이기」「투명도 줄이기」를 따르지 않아요",
+            ws.ignore_os, act(Change::IgnoreOs(!ws.ignore_os)));
+    }
 
+    if !ws.enabled || !disclosure(g, s, hits, x, y, w, "weather", "자세히 맞추기") {
+        return;
+    }
+    seg_row(g, s, hits, x, y, w, "날씨 표현", &[
+        ("작업 날씨", work, act(Change::Style(RainStyle::Showers))),
+        ("리퀴드 비", !work, act(Change::Style(RainStyle::Liquid))),
+    ]);
     if work {
         *y += 18.0;
         let phase = s.weather_phase;
@@ -5400,12 +5380,8 @@ fn paint_weather(g: &mut gpu::GpuRenderer, s: &Snapshot, hits: &mut Vec<Hit>, x:
     }
     *y += 18.0;
 
-    draw_text(g, x, *y, "효과 조절", 12.0, theme::text_dim(), true);
+    draw_text(g, x, *y, "바람", 12.0, theme::text_dim(), true);
     *y += 24.0;
-    let levels = ["없음", "약하게", "보통", "강하게"];
-    let label = if work { levels[ws.amount.index()] } else { ws.amount.label() };
-    ordered_stepper_row(g, s, hits, x, y, w, if work { "효과 강도" } else { "비 양" },
-        label, ws.amount.index(), amounts(&Change::Amount).into_iter());
     let dir = wm::quarters(ws.wind_dir);
     let dir_text = match dir {
         0 => crate::native_strings::text("없음").into_owned(),
@@ -5453,10 +5429,6 @@ fn paint_weather(g: &mut gpu::GpuRenderer, s: &Snapshot, hits: &mut Vec<Hit>, x:
             }
         }
     }
-
-    *y += 20.0;
-    toggle_row_hint(g, s, hits, x, y, w, "OS 설정 무시", "켜면 macOS 「동작 줄이기」「투명도 줄이기」를 따르지 않아요",
-        ws.ignore_os, act(Change::IgnoreOs(!ws.ignore_os)));
 }
 
 /// 덮어도 마저 하기 — 학생이 일하는 중에 덮으면 하던 일을 끝낼 때까지 깨어 있다가 잔다. 잠자기를 막는
@@ -7073,15 +7045,13 @@ fn cursor_sample(
 #[cfg(target_os = "macos")]
 pub(crate) fn appkit_frame(s: &Snapshot) -> crate::macos_ui::settings::Frame {
     let results = matching_categories(&s.query);
-    let appearance = s.cat.navigation_parent() == SettingsCat::Appearance;
     crate::macos_ui::settings::Frame {
         category: s.cat,
         active: active_navigation_category(&results, s.cat),
-        title: category_title(if appearance { SettingsCat::Appearance } else { s.cat }).to_owned(),
+        title: category_title(s.cat).to_owned(),
         query: s.query.clone(),
         results,
         page: appkit_page(s),
-        jump: appearance_appkit::jump(s),
     }
 }
 
@@ -7106,7 +7076,9 @@ pub(crate) fn appkit_page(s: &Snapshot) -> Option<crate::macos_ui::settings::Pag
     let mut page = match s.cat {
         SettingsCat::General => general::appkit_page(s),
         SettingsCat::Terminal | SettingsCat::Shell => terminal_appkit::appkit_page(s),
-        SettingsCat::Appearance | SettingsCat::Weather | SettingsCat::Statusbar => appearance_appkit::appkit_page(s),
+        SettingsCat::Appearance => appearance_appkit::appkit_page(s),
+        SettingsCat::Weather => appearance_appkit::weather_page(s),
+        SettingsCat::Statusbar => appearance_appkit::statusbar_page(s),
         SettingsCat::WindowPanes => window_panes_appkit::appkit_page(s),
         SettingsCat::Notifications => notifications_appkit::appkit_page(s),
         SettingsCat::Shortcuts => shortcuts::appkit_page(s),
@@ -7138,7 +7110,7 @@ fn category_meta(cat: SettingsCat) -> (&'static str, &'static str, &'static str)
         SettingsCat::Appearance => (
             "외형",
             "umbrella",
-            "색과 팔레트, 모서리, 날씨, 하단바, 화면 글꼴과 배율을 맞춥니다",
+            "테마와 강조색, 모서리, 화면 글꼴과 배율을 맞춥니다",
         ),
         SettingsCat::Terminal => (
             "터미널",
@@ -7161,9 +7133,9 @@ fn category_meta(cat: SettingsCat) -> (&'static str, &'static str, &'static str)
             "새 칸이 어떤 셸로 시작할지 정합니다",
         ),
         SettingsCat::Weather => (
-            "날씨",
+            "작업 표시",
             "settings-weather",
-            "창과 카드에 표시할 날씨 효과를 고릅니다",
+            "캐릭터가 일하는 동안 칸에 무엇을 그릴지 고릅니다",
         ),
         SettingsCat::Claude => (
             "코딩 에이전트",
@@ -8611,9 +8583,10 @@ mod navigation_layout_tests {
         assert!(layout.groups);
         assert_eq!(layout.row_height, 32.0);
         assert_eq!(navigation_row(&layout, 0, 0.0).1, layout.viewport.1);
-        for start in super::NAV_GROUPS.iter().skip(1).filter(|start| **start + 1 < crate::SettingsCat::NAV.len()) {
-            assert_eq!(navigation_row(&layout, *start, 0.0).1 - navigation_row(&layout, start - 1, 0.0).1, 50.0);
-            assert_eq!(navigation_row(&layout, start + 1, 0.0).1 - navigation_row(&layout, *start, 0.0).1, 36.0);
+        let nav = crate::SettingsCat::nav();
+        for start in (1..nav.len() - 1).filter(|index| nav[*index].opens_group()) {
+            assert_eq!(navigation_row(&layout, start, 0.0).1 - navigation_row(&layout, start - 1, 0.0).1, 50.0);
+            assert_eq!(navigation_row(&layout, start + 1, 0.0).1 - navigation_row(&layout, start, 0.0).1, 36.0);
         }
     }
 
@@ -8621,7 +8594,7 @@ mod navigation_layout_tests {
     fn group_starts_match_the_navigation_order() {
         use crate::SettingsCat;
         let nav = SettingsCat::NAV;
-        let starts: Vec<SettingsCat> = super::NAV_GROUPS.iter().map(|start| nav[*start]).collect();
+        let starts: Vec<SettingsCat> = nav.into_iter().filter(|cat| cat.opens_group()).collect();
         assert_eq!(starts, [SettingsCat::General, SettingsCat::WindowPanes, SettingsCat::Terminal, SettingsCat::Feedback]);
         assert_eq!(nav[0], SettingsCat::General, "설정은 앱 일반부터 연다");
         let layout = navigation_layout((0.0, 36.0, 1000.0, 900.0), 200.0, nav.len());
@@ -8662,7 +8635,7 @@ mod tests {
             assert!(category_matches(SettingsCat::Terminal, keyword), "{keyword}");
             assert!(!category_matches(SettingsCat::Appearance, keyword), "{keyword} moved to the terminal page");
         }
-        assert!(category_matches(SettingsCat::Appearance, "기기 아이콘"));
+        assert!(category_matches(SettingsCat::Machines, "기기 아이콘"));
         assert!(category_matches(SettingsCat::Appearance, "화면 배율"));
         for keyword in ["칸 여백", "마우스 초점", "탭 아이콘", "창 투명도", "blur", "사이드바 메뉴", "기기 고르기"] {
             assert!(category_matches(SettingsCat::WindowPanes, keyword), "{keyword}");
@@ -8685,7 +8658,6 @@ mod tests {
     #[test]
     fn settings_categories_use_distinct_bundled_icons() {
         let pages = SettingsCat::NAV.into_iter()
-            .chain(SettingsCat::APPEARANCE_SECTIONS)
             .chain([SettingsCat::Theme, SettingsCat::Shell]);
         let mut icons = std::collections::HashSet::new();
         for page in pages {
@@ -8697,17 +8669,10 @@ mod tests {
     }
 
     #[test]
-    fn appearance_children_have_direct_search_results_and_share_the_root_selection() {
-        let root = matching_categories("");
-        for (cat, keyword, key) in [
-            (SettingsCat::Weather, "프로세스바", "weather"),
-            (SettingsCat::Statusbar, "앱 하단바", "statusbar"),
-        ] {
-            assert!(!root.contains(&cat));
-            assert_eq!(active_navigation_category(&root, cat), SettingsCat::Appearance);
-            let results = matching_categories(keyword);
-            assert_eq!(results.first(), Some(&cat));
-            assert_eq!(active_navigation_category(&results, cat), cat);
+    fn work_marks_and_the_bar_are_found_as_their_own_pages() {
+        for (cat, keyword, key) in [(SettingsCat::Weather, "프로세스바", "weather"), (SettingsCat::Statusbar, "앱 하단바", "statusbar")] {
+            assert!(matching_categories("").contains(&cat));
+            assert_eq!(matching_categories(keyword).first(), Some(&cat));
             assert_eq!(matching_categories(key).first(), Some(&cat));
         }
     }

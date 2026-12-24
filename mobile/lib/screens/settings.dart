@@ -31,6 +31,7 @@ import 'settings_glyph.dart';
 import 'settings_look.dart';
 import 'settings_notifications.dart';
 import 'settings_terminal.dart';
+import 'settings_work_mark.dart';
 import '../apple_look.dart';
 import '../glyphs.dart';
 import '../hub_model.dart';
@@ -80,7 +81,7 @@ class SettingsScreen extends StatefulWidget {
 }
 
 /// 첫 화면의 페이지 줄 — 데스크톱 설정 옆 목록의 같은 이름 페이지. 데스크톱의 「창과 칸」·「피드백」은 폰에 짝이 없다.
-enum SettingsPage { general, devices, hub, look, terminal, agents, characters, account, notifications }
+enum SettingsPage { general, devices, hub, look, work, terminal, agents, characters, account, notifications }
 
 /// 첫 화면 줄 하나 — 이름과 지금 값([value]) 한 줄. [words] 는 찾기에 걸리는 그 페이지 안의 설정 이름.
 class _Entry {
@@ -96,7 +97,7 @@ class _Entry {
     this.run,
   });
 
-  /// 없으면 페이지 대신 [run] 을 하는 줄 — 「작업 중 표시」·「문서」.
+  /// 없으면 페이지 대신 [run] 을 하는 줄 — 「문서」.
   final SettingsPage? page;
   final VoidCallback? run;
   final String key;
@@ -233,6 +234,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     data: settingsControlsTheme(Theme.of(context)),
     child: switch (page) {
       SettingsPage.look => LookSettingsScreen(server: server, preview: widget.onClose == null),
+      SettingsPage.work => WorkMarkSettingsScreen(preview: widget.onClose == null),
       SettingsPage.terminal => const TerminalSettingsScreen(),
       SettingsPage.account => AccountSettingsScreen(
         api: _api!,
@@ -267,16 +269,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
       if (page == SettingsPage.characters) unawaited(_loadTheme());
     }
     if (page == SettingsPage.notifications && mounted) setState(() => _push = PushBridge.permission());
-  }
-
-  Future<void> _pickWorkMark() async {
-    final mark = await desktopChoice(
-      context,
-      '작업 중 표시',
-      [for (final mark in WorkMark.values) (mark, mark.label)],
-      selected: weather.settings.value.workMark,
-    );
-    if (mark != null) weather.set(weather.settings.value.withWorkMark(mark));
   }
 
   /// 페이지로 가는 줄 — 두 칸이면 › 대신 연 페이지를 강조 물로.
@@ -550,7 +542,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           value: mode,
           icon: CupertinoIcons.umbrella,
           mark: SettingsGlyph.appearance,
-          words: const ['밝기', '다크', '어둡게', '밝게', '강조색', '모서리', '날씨', '비'],
+          words: const ['밝기', '다크', '어둡게', '밝게', '강조색', '모서리'],
         ),
         if (widget.hub case final hub?)
           _Entry(
@@ -562,14 +554,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
             words: const ['메뉴', '아이콘', '순서', '기기 고르기', '한 줄로 나열', '방 접기', '펼치기'],
           ),
         _Entry(
-          null,
+          SettingsPage.work,
           'settings-work-mark',
-          '작업 중 표시',
-          run: () => unawaited(_pickWorkMark()),
+          '작업 표시',
           value: weather.settings.value.workMark?.label ?? (weather.settings.value.enabled ? '직접 맞춤' : '끔'),
           icon: CupertinoIcons.cloud_rain,
           mark: SettingsGlyph.weather,
-          words: const ['비', '프로세스바', '날씨', '하는 중'],
+          words: const ['작업 중 표시', '비', '프로세스바', '날씨', '하는 중', '바람', '물방울'],
         ),
       ],
       [

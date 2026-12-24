@@ -265,8 +265,6 @@ pub(crate) struct Frame {
     pub query: String,
     pub results: Vec<SettingsCat>,
     pub page: Option<Page>,
-    /// 이 이름의 묶음이 보이게 폼을 내린다(날씨·앱 하단바 칸으로 들어올 때).
-    pub jump: Option<&'static str>,
 }
 
 pub(crate) struct Shell {
@@ -286,7 +284,6 @@ pub(crate) struct Shell {
     focus_field: Option<SettingsInput>,
     keys: Option<Retained<AnyObject>>,
     winit: Weak<Window>,
-    jumped: Option<&'static str>,
 }
 
 impl Shell {
@@ -407,7 +404,6 @@ impl Shell {
             focus_field: None,
             keys,
             winit: Arc::downgrade(window),
-            jumped: None,
         })
     }
 
@@ -586,10 +582,6 @@ impl Shell {
                     self.form_on = true;
                 }
                 self.form.show(&page);
-                if let Some(title) = frame.jump.filter(|title| self.jumped != Some(*title)) {
-                    self.form.reveal(title);
-                }
-                self.jumped = frame.jump;
                 if let Some(field) = self.focus_field.take() {
                     if let Some(input) = self.form.field(field) {
                         self.window.makeFirstResponder(Some(&input));
@@ -689,7 +681,7 @@ fn sidebar_lines(query: &str, results: &[SettingsCat]) -> Vec<sidebar::Line> {
     let mut lines = Vec::new();
     for (index, cat) in results.iter().enumerate() {
         if query.trim().is_empty() {
-            if index > 0 && crate::native_settings::NAV_GROUPS.contains(&index) {
+            if index > 0 && cat.opens_group() {
                 lines.push(sidebar::Line::Gap);
             }
         }
@@ -795,9 +787,9 @@ mod tests {
         let all = SettingsCat::NAV.to_vec();
         let lines = super::sidebar_lines("", &all);
         let gaps: Vec<usize> = lines.iter().enumerate().filter(|(_, line)| **line == Line::Gap).map(|(index, _)| index).collect();
-        assert_eq!(lines.len(), all.len() + crate::native_settings::NAV_GROUPS.len() - 1);
+        assert_eq!(lines.len(), all.len() + 3);
         assert_eq!(lines[0], Line::Page(SettingsCat::General));
-        assert_eq!(gaps, [2, 5, 12]);
+        assert_eq!(gaps, [2, 7, 14]);
         let found = super::sidebar_lines("계정", &[SettingsCat::Accounts, SettingsCat::Claude]);
         assert_eq!(found, [Line::Page(SettingsCat::Accounts), Line::Page(SettingsCat::Claude)]);
         assert_eq!(super::sidebar_lines("없는말", &[]), [Line::Empty]);

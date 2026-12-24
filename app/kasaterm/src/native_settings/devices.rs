@@ -170,6 +170,7 @@ pub(super) fn paint(
     *y += 12.0;
     paint_disk_guard(g, s, hits, x, y, w);
     *y += 12.0;
+    super::paint_device_icons(g, s, hits, x, y, w);
     if !disclosure(
         g,
         s,

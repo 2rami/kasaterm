@@ -76,11 +76,19 @@ class CardWeatherRow extends StatelessWidget {
   );
 }
 
-class WeatherSettingsControls extends StatelessWidget {
+class WeatherSettingsControls extends StatefulWidget {
   const WeatherSettingsControls({super.key, required this.phase, required this.onPhaseChanged});
 
   final IndicatorPhase phase;
   final ValueChanged<IndicatorPhase> onPhaseChanged;
+
+  @override
+  State<WeatherSettingsControls> createState() => _WeatherSettingsControlsState();
+}
+
+class _WeatherSettingsControlsState extends State<WeatherSettingsControls> {
+  /// 「자세히 맞추기」를 펴 두었나 — 대개는 비인지 프로세스바인지만 고른다.
+  bool _open = false;
 
   static const _rewet = [30, 60, 120, 180, 300, 600];
 
@@ -99,167 +107,186 @@ class WeatherSettingsControls extends StatelessWidget {
       final showers = s.style == RainStyle.showers;
       final motion = weather.reduceMotion.value || MediaQuery.disableAnimationsOf(context);
       final glassOff = weather.reduceTransparency.value;
+      final phase = widget.phase;
       final rule = s.indicator(phase);
+      final mark = !s.enabled ? 'off' : s.workMark?.name;
       void setRule(StateIndicator next) => set(s.copyWith(indicators: {...s.indicators, phase: next}));
       return SliverPadding(
         padding: const EdgeInsets.symmetric(horizontal: Look.pagePad),
         sliver: SliverList.list(
           children: [
             SettingsGroup(
-              title: '날씨',
+              title: '캐릭터가 일하는 동안',
               icons: false,
               children: [
                 SettingsPick(
+                  key: const Key('work-mark'),
                   title: '작업 중 표시',
-                  options: [for (final mark in WorkMark.values) (mark, mark.label)],
-                  selected: s.workMark,
-                  none: s.enabled ? '직접 맞춤' : '끔',
-                  onSelect: (mark) => set(s.withWorkMark(mark)),
+                  options: [for (final m in WorkMark.values) (m.name, m.label), ('off', '끔')],
+                  selected: mark,
+                  none: '직접 맞춤',
+                  onSelect: (id) => set(id == 'off' ? s.copyWith(enabled: false) : s.withWorkMark(WorkMark.values.byName(id))),
                 ),
-                SettingsSwitch(title: '날씨 켜기', value: s.enabled, onChanged: (v) => set(s.copyWith(enabled: v))),
-                SettingsPick(
-                  title: '모양',
-                  options: const [(RainStyle.liquid, '리퀴드 비'), (RainStyle.showers, '작업 날씨')],
-                  selected: s.style,
-                  onSelect: (style) => set(s.copyWith(style: style)),
-                ),
-                SettingsPick(
-                  title: showers ? '효과 강도' : '비 양',
-                  options: [
-                    for (final a in RainAmount.values) (a, showers ? const ['없음', '약하게', '보통', '강하게'][a.index] : a.label),
-                  ],
-                  selected: s.amount,
-                  onSelect: (amount) => set(s.copyWith(amount: amount)),
-                ),
+                if (s.enabled)
+                  SettingsPick(
+                    title: showers ? '세기' : '비 양',
+                    options: [
+                      for (final a in RainAmount.values) (a, showers ? const ['없음', '약하게', '보통', '강하게'][a.index] : a.label),
+                    ],
+                    selected: s.amount,
+                    onSelect: (amount) => set(s.copyWith(amount: amount)),
+                  ),
+                if (s.enabled)
+                  SettingsRow(
+                    key: const Key('work-detail'),
+                    title: '자세히 맞추기',
+                    value: mark == null ? '직접 맞춤' : null,
+                    trailing: Icon(_open ? Glyphs.expand_less : Glyphs.expand_more, size: 17, color: Theme.of(context).colorScheme.onSurfaceVariant),
+                    onTap: () => setState(() => _open = !_open),
+                  ),
               ],
             ),
-            if (showers)
+            if (s.enabled && _open) ...[
               SettingsGroup(
-                title: '상태마다',
                 icons: false,
                 children: [
                   SettingsPick(
-                    title: '상태',
-                    options: [for (final phase in IndicatorPhase.values) (phase, phase.label)],
-                    selected: phase,
-                    onSelect: onPhaseChanged,
+                    title: '모양',
+                    options: const [(RainStyle.showers, '작업 날씨'), (RainStyle.liquid, '리퀴드 비')],
+                    selected: s.style,
+                    onSelect: (style) => set(s.copyWith(style: style)),
                   ),
-                  SettingsPick<WeatherCondition?>(
-                    title: '날씨 효과',
-                    options: [
-                      (null, '날씨 없음'),
-                      for (final c in WeatherCondition.values) (c, c.label),
-                    ],
-                    selected: rule.weather,
-                    art: (c) => _conditionSymbol(c, 19, Theme.of(context).colorScheme.onSurfaceVariant),
-                    onSelect: (c) => setRule(StateIndicator(weather: c, edges: rule.edges)),
-                  ),
-                  SettingsRow(
-                    title: '프로세스바 위치',
-                    below: WeatherChoices(
-                      options: _sides,
-                      selected: {for (final (side, _) in _sides) if (rule.edges & side != 0) side},
-                      symbol: WeatherEdgeGlyph.new,
-                      onPressed: (side) => setRule(StateIndicator(weather: rule.weather, edges: rule.edges ^ side)),
-                    ),
-                  ),
-                  SettingsSwitch(title: '표면에 물방울 맺힘', value: s.beads, onChanged: (v) => set(s.copyWith(beads: v))),
                 ],
               ),
-            SettingsGroup(
-              title: '바람',
-              icons: false,
-              children: [
-                SettingsSlider(
-                  title: '방향',
-                  value: s.windDir,
-                  min: -1,
-                  max: 1,
-                  divisions: 8,
-                  text: s.windDir == 0
-                      ? '곧게'
-                      : (s.windDir < 0 ? '왼쪽 ${(-s.windDir * 100).round()}%' : '오른쪽 ${(s.windDir * 100).round()}%'),
-                  onChanged: (v, commit) => weather.set(s.copyWith(windDir: v), commit: commit),
-                ),
-                SettingsSlider(
-                  title: '세기',
-                  value: s.windStrength,
-                  min: 0,
-                  max: 1,
-                  divisions: 4,
-                  text: '${(s.windStrength * 100).round()}%',
-                  onChanged: (v, commit) => weather.set(s.copyWith(windStrength: v), commit: commit),
-                ),
-              ],
-            ),
-            if (!showers) ...[
-              SettingsGroup(
-                title: '어디에',
-                icons: false,
-                children: [
-                  for (final t in WeatherTarget.values)
+              if (showers)
+                SettingsGroup(
+                  title: '상태마다',
+                  icons: false,
+                  children: [
+                    SettingsPick(
+                      title: '상태',
+                      options: [for (final phase in IndicatorPhase.values) (phase, phase.label)],
+                      selected: phase,
+                      onSelect: widget.onPhaseChanged,
+                    ),
+                    SettingsPick<WeatherCondition?>(
+                      title: '날씨 효과',
+                      options: [
+                        (null, '날씨 없음'),
+                        for (final c in WeatherCondition.values) (c, c.label),
+                      ],
+                      selected: rule.weather,
+                      art: (c) => _conditionSymbol(c, 19, Theme.of(context).colorScheme.onSurfaceVariant),
+                      onSelect: (c) => setRule(StateIndicator(weather: c, edges: rule.edges)),
+                    ),
                     SettingsRow(
-                      title: t.label,
-                      subtitle: switch (t) {
-                        WeatherTarget.focusedOnly => '방금 만지거나 스크롤한 카드',
-                        WeatherTarget.pickedOnly => '카드를 길게 눌러 「이 카드도 비」로 고른 것',
-                        _ => null,
-                      },
-                      trailing: t == s.target
-                          ? Icon(Glyphs.check, size: 18, color: Theme.of(context).colorScheme.primary)
-                          : null,
-                      onTap: () => set(s.copyWith(target: t)),
+                      title: '프로세스바 위치',
+                      below: WeatherChoices(
+                        options: _sides,
+                        selected: {for (final (side, _) in _sides) if (rule.edges & side != 0) side},
+                        symbol: WeatherEdgeGlyph.new,
+                        onPressed: (side) => setRule(StateIndicator(weather: rule.weather, edges: rule.edges ^ side)),
+                      ),
                     ),
-                ],
-              ),
+                    SettingsSwitch(title: '표면에 물방울 맺힘', value: s.beads, onChanged: (v) => set(s.copyWith(beads: v))),
+                  ],
+                ),
               SettingsGroup(
-                title: '효과',
-                icons: false,
-                children: [
-                  for (final e in Effect.values)
-                    SettingsSwitch(title: e.label, value: s.has(e), onChanged: (v) => set(s.withEffect(e, v))),
-                ],
-              ),
-              SettingsGroup(
-                title: '젖는 시간',
+                title: '바람',
                 icons: false,
                 children: [
                   SettingsSlider(
-                    value: _rewet.indexOf(_nearest(s.rewetSecs)).toDouble(),
+                    title: '방향',
+                    value: s.windDir,
+                    min: -1,
+                    max: 1,
+                    divisions: 8,
+                    text: s.windDir == 0
+                        ? '곧게'
+                        : (s.windDir < 0 ? '왼쪽 ${(-s.windDir * 100).round()}%' : '오른쪽 ${(s.windDir * 100).round()}%'),
+                    onChanged: (v, commit) => weather.set(s.copyWith(windDir: v), commit: commit),
+                  ),
+                  SettingsSlider(
+                    title: '세기',
+                    value: s.windStrength,
                     min: 0,
-                    max: (_rewet.length - 1).toDouble(),
-                    divisions: _rewet.length - 1,
-                    text: rewetLabel(s.rewetSecs),
-                    onChanged: (v, commit) => weather.set(s.copyWith(rewetSecs: _rewet[v.round()]), commit: commit),
+                    max: 1,
+                    divisions: 4,
+                    text: '${(s.windStrength * 100).round()}%',
+                    onChanged: (v, commit) => weather.set(s.copyWith(windStrength: v), commit: commit),
                   ),
                 ],
               ),
-              SettingsGroup(
-                title: '캐릭터 상태 날씨',
-                icons: false,
-                footer: '비 양만 바꾸고 「어디에」는 그대로 따라요.',
-                children: [
-                  SettingsSwitch(title: '상태마다 비 양', value: s.byStatus, onChanged: (v) => set(s.copyWith(byStatus: v))),
-                  if (s.byStatus)
-                    for (final m in Mood.values)
-                      SettingsPick(
-                        title: m.label,
-                        options: [for (final a in RainAmount.values) (a, a.label)],
-                        selected: s.moodAmount(m),
-                        onSelect: (amount) => set(s.withMood(m, amount)),
+              if (!showers) ...[
+                SettingsGroup(
+                  title: '어디에',
+                  icons: false,
+                  children: [
+                    for (final t in WeatherTarget.values)
+                      SettingsRow(
+                        title: t.label,
+                        subtitle: switch (t) {
+                          WeatherTarget.focusedOnly => '방금 만지거나 스크롤한 카드',
+                          WeatherTarget.pickedOnly => '카드를 길게 눌러 「이 카드도 비」로 고른 것',
+                          _ => null,
+                        },
+                        trailing: t == s.target
+                            ? Icon(Glyphs.check, size: 18, color: Theme.of(context).colorScheme.primary)
+                            : null,
+                        onTap: () => set(s.copyWith(target: t)),
                       ),
+                  ],
+                ),
+                SettingsGroup(
+                  title: '효과',
+                  icons: false,
+                  children: [
+                    for (final e in Effect.values)
+                      SettingsSwitch(title: e.label, value: s.has(e), onChanged: (v) => set(s.withEffect(e, v))),
+                  ],
+                ),
+                SettingsGroup(
+                  title: '젖는 시간',
+                  icons: false,
+                  children: [
+                    SettingsSlider(
+                      value: _rewet.indexOf(_nearest(s.rewetSecs)).toDouble(),
+                      min: 0,
+                      max: (_rewet.length - 1).toDouble(),
+                      divisions: _rewet.length - 1,
+                      text: rewetLabel(s.rewetSecs),
+                      onChanged: (v, commit) => weather.set(s.copyWith(rewetSecs: _rewet[v.round()]), commit: commit),
+                    ),
+                  ],
+                ),
+                SettingsGroup(
+                  title: '캐릭터 상태 날씨',
+                  icons: false,
+                  footer: '비 양만 바꾸고 「어디에」는 그대로 따라요.',
+                  children: [
+                    SettingsSwitch(title: '상태마다 비 양', value: s.byStatus, onChanged: (v) => set(s.copyWith(byStatus: v))),
+                    if (s.byStatus)
+                      for (final m in Mood.values)
+                        SettingsPick(
+                          title: m.label,
+                          options: [for (final a in RainAmount.values) (a, a.label)],
+                          selected: s.moodAmount(m),
+                          onSelect: (amount) => set(s.withMood(m, amount)),
+                        ),
+                  ],
+                ),
+              ],
+            ],
+            if (s.enabled && (_open || s.ignoreOs || motion || glassOff))
+              SettingsGroup(
+                title: '접근성',
+                icons: false,
+                footer: '「동작 줄이기」에서는 날씨가 멈추고, 「투명도 줄이기」에서는 날씨를 숨겨요.'
+                    ' 지금 이 폰: 동작 줄이기 ${motion ? '켬' : '끔'} · 투명도 줄이기 ${glassOff ? '켬' : '끔'}',
+                children: [
+                  SettingsSwitch(title: 'OS 설정 무시', value: s.ignoreOs, onChanged: (v) => set(s.copyWith(ignoreOs: v))),
                 ],
               ),
-            ],
-            SettingsGroup(
-              title: '접근성',
-              icons: false,
-              footer: '「동작 줄이기」에서는 날씨가 멈추고, 「투명도 줄이기」에서는 날씨를 숨겨요.'
-                  ' 지금 이 폰: 동작 줄이기 ${motion ? '켬' : '끔'} · 투명도 줄이기 ${glassOff ? '켬' : '끔'}',
-              children: [
-                SettingsSwitch(title: 'OS 설정 무시', value: s.ignoreOs, onChanged: (v) => set(s.copyWith(ignoreOs: v))),
-              ],
-            ),
             SettingsGroup(
               title: '동기화',
               icons: false,
