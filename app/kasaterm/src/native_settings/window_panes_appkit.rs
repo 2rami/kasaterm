@@ -8,7 +8,7 @@ use crate::pane_fill::Fill;
 
 pub(super) fn appkit_page(s: &Snapshot) -> Page {
     let sidebar = Group::new(Some("사이드바"))
-        .row(Row::new("사이드바 위치", "오른쪽으로 옮기면 정보 칼럼이 왼쪽으로 가요", Some(Control::Popup(vec![
+        .row(Row::new("사이드바 위치", "", Some(Control::Popup(vec![
             Choice::new("왼쪽", !s.tabs_on_top && !s.sidebar_right, SettingsAction::TabPosition("side")),
             Choice::new("오른쪽", !s.tabs_on_top && s.sidebar_right, SettingsAction::TabPosition("right")),
             Choice::new("위에 탭으로", s.tabs_on_top, SettingsAction::TabPosition("top")),

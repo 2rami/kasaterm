@@ -5,7 +5,6 @@ pub(crate) use sidebar::SidebarMetrics;
 use super::*;
 use crate::notification_settings::{self, Status as NoticeStatus};
 
-pub(crate) const INFO_COL_WIDE: f32 = 620.0;
 
 fn visible_notification_surface(ws: &Workspace) -> Option<String> {
     ws.active_pane.as_ref().map(|outer| ws.active_tab_pid(outer))
@@ -1345,7 +1344,7 @@ impl App {
         self.tab_strip_w() + self.file_tree_col_w()
     }
 
-    /// 세 기둥이 **원하는** 폭 `(탭 스트립, 파일트리, 우측 칼럼)`(사용자가 드래그로
+    /// 세 기둥이 **원하는** 폭 `(탭 스트립, 파일트리, 첫 실행 안내)`(사용자가 드래그로
     /// 정한 값). 접혀 있으면 0. `chrome_widths` 만 이걸 쓴다 — 바깥에서 이 값을 그리기에 쓰면
     /// 창이 좁을 때 예산을 건너뛰고 겹쳐 그리게 된다.
     fn chrome_wants(&self) -> (f32, f32, f32) {
@@ -1363,45 +1362,42 @@ impl App {
             // 첫 실행 안내 패널이 오른쪽 기둥 자리를 쓴다 — 실제 첫 칸이 그만큼 줄어 가려지지 않는다.
             if self.onboarding_modal() {
                 crate::native_onboarding::PANEL_W
-            } else if self.git.col_visible {
-                self.git.col_w_logical
             } else {
                 0.0
             },
         )
     }
 
-    /// 이번 프레임에 세 기둥이 **실제로** 차지할 폭 `(탭 스트립, 파일트리, 우측 칼럼)`.
+    /// 이번 프레임에 세 기둥이 **실제로** 차지할 폭 `(탭 스트립, 파일트리, 첫 실행 안내)`.
     ///
     /// 원하는 폭의 합이 창에 들어가면 그대로 준다. 넘치면 터미널 몫(`GRID_KEEP_COLS`)을
-    /// 먼저 떼어 두고, 남는 것을 **우선순위 역순**(우측 칼럼 → 파일트리 → 탭 스트립)으로
+    /// 먼저 떼어 두고, 남는 것을 **우선순위 역순**(안내 → 파일트리 → 탭 스트립)으로
     /// 하한까지 깎는다. 그래도 넘치는 창이면 같은 순서로 접는다.
     ///
     /// 깎는 것은 **여기서 돌려주는 값뿐이고 `*_w_logical` 은 안 건드린다** — 그래서 창을
     /// 도로 넓히면 사용자가 정한 폭이 그대로 돌아온다. 예산을 필드에 써 버리면 창을 한 번
     /// 줄였다 늘린 사람은 자기가 맞춰 둔 폭을 영영 잃는다.
     ///
-    /// 순서가 우측 칼럼부터인 이유: 셋 중 가장 넓고(420) 참조용이라, 같은 픽셀을 내놓을 때
-    /// 잃는 것이 가장 적다. 탭 스트립이 마지막인 건 그게 방을 오가는 유일한 손잡이여서다.
+    /// 탭 스트립이 마지막인 건 그게 방을 오가는 유일한 손잡이여서다.
     pub(crate) fn chrome_widths(&self) -> (f32, f32, f32) {
-        let (mut tab, mut tree, mut git) = self.chrome_wants();
+        let (mut tab, mut tree, mut guide) = self.chrome_wants();
         let Some(win) = self.window.as_ref() else {
-            return (tab, tree, git);
+            return (tab, tree, guide);
         };
         let win_w = win.inner_size().width as f32 / self.effective_scale();
         if win_w <= 1.0 {
-            return (tab, tree, git);
+            return (tab, tree, guide);
         }
-        if side_column_overlay(win_w, git > 0.0) {
+        if side_column_overlay(win_w, guide > 0.0) {
             return (0.0, 0.0, win_w);
         }
         let keep = GRID_KEEP_COLS * self.cell.w + 2.0 * theme::PANE_CARD_GAP;
-        let mut over = tab + tree + git - (win_w - keep);
+        let mut over = tab + tree + guide - (win_w - keep);
         if over <= 0.0 {
-            return (tab, tree, git);
+            return (tab, tree, guide);
         }
         for (w, floor) in [
-            (&mut git, GIT_COL_W_AUTO_MIN),
+            (&mut guide, GUIDE_W_AUTO_MIN),
             (&mut tree, FILE_TREE_W_AUTO_MIN),
             (&mut tab, SIDEBAR_W_AUTO_MIN),
         ] {
@@ -1417,7 +1413,7 @@ impl App {
         }
         // 하한까지 밀고도 안 들어가는 창 — 여기서는 뭔가를 지워야 터미널이 성립한다.
         // 하한 폭의 기둥을 억지로 남기면 셋 다 읽을 수 없는 채로 그리드만 죽는다.
-        for w in [&mut git, &mut tree, &mut tab] {
+        for w in [&mut guide, &mut tree, &mut tab] {
             if over <= 0.0 {
                 break;
             }
@@ -1427,7 +1423,7 @@ impl App {
             over -= *w;
             *w = 0.0;
         }
-        (tab, tree, git)
+        (tab, tree, guide)
     }
 
     /// Width of the session-tab strip alone (0 when collapsed). With top tabs
@@ -1444,8 +1440,8 @@ impl App {
         changed
     }
 
-    /// 사이드바를 창 오른쪽에 세우는 배치. 파일트리는 사이드바 안쪽에 붙어 따라가고, 정보 칼럼은 왼쪽으로 가
-    /// 서로 자리를 바꾼다. 세 기둥의 자리는 여기 아래 함수들만 안다 — 그리기·누름·끌기가 다른 답을 보면
+    /// 사이드바를 창 오른쪽에 세우는 배치. 파일트리는 사이드바 안쪽에 붙어
+    /// 따라간다. 기둥의 자리는 여기 아래 함수들만 안다 — 그리기·누름·끌기가 다른 답을 보면
     /// 화면엔 없는 것이 눌린다. 첫 실행 안내는 오른쪽 기둥 자리를 쓰므로 그동안은 왼쪽에 둔다.
     pub(crate) fn sidebar_on_right(&self) -> bool {
         self.sidebar_right && !self.tabs_on_top && !self.onboarding_modal()
@@ -1465,26 +1461,18 @@ impl App {
         let left = self.file_tree_col_x();
         self.file_tree.visible && x >= left && x < left + self.file_tree_col_w()
     }
-    pub(crate) fn over_side_column(&self, x: f32) -> bool {
-        let left = self.git_col_x();
-        self.git.col_visible && x >= left && x <= left + self.git_col_w()
+    /// 폭을 끄는 안쪽 모서리 `(사이드바, 파일트리)`.
+    pub(crate) fn column_seams(&self) -> (f32, f32) {
+        let (strip, tree) = (self.tab_strip_x(), self.file_tree_col_x());
+        if self.sidebar_on_right() { (strip, tree) } else { (strip + self.tab_strip_w(), tree + self.file_tree_col_w()) }
     }
-    /// 폭을 끄는 안쪽 모서리 `(사이드바, 파일트리, 정보 칼럼)`.
-    pub(crate) fn column_seams(&self) -> (f32, f32, f32) {
-        let (strip, tree, side) = (self.tab_strip_x(), self.file_tree_col_x(), self.git_col_x());
-        if self.sidebar_on_right() {
-            (strip, tree, side + self.git_col_w())
-        } else {
-            (strip + self.tab_strip_w(), tree + self.file_tree_col_w(), side)
-        }
-    }
-    /// 커서가 오른쪽으로 `dx` 갈 때 사이드바·파일트리가 넓어지는 만큼. 정보 칼럼은 반대다.
+    /// 커서가 오른쪽으로 `dx` 갈 때 사이드바·파일트리가 넓어지는 만큼.
     pub(crate) fn sidebar_widens_by(&self, dx: f32) -> f32 {
         if self.sidebar_on_right() { -dx } else { dx }
     }
     /// 칸 묶음 양옆에서 기둥이 가져가는 폭 `(왼쪽, 오른쪽)`.
     pub(crate) fn pane_margins(&self) -> (f32, f32) {
-        let (sidebar, side) = (self.effective_sidebar_w(), self.side_column_reserve_w());
+        let (sidebar, side) = (self.effective_sidebar_w(), self.guide_col_w());
         if self.sidebar_on_right() { (side, sidebar) } else { (sidebar, side) }
     }
 
@@ -1628,34 +1616,17 @@ impl App {
     pub(crate) fn file_tree_col_x(&self) -> f32 {
         if self.sidebar_on_right() { (self.window_w() - self.effective_sidebar_w()).max(0.0) } else { self.tab_strip_w() }
     }
-    /// Width the info column takes from the panes, mirroring `effective_sidebar_w`
-    /// on the other side. Folded into `window_cells` so the cell grid reflows and no
-    /// pane ever overlaps the column.
-    fn side_column_reserve_w(&self) -> f32 {
-        if self.side_column_covers_workspace() {
-            0.0
-        } else {
-            self.git_col_w()
-        }
-    }
-    pub(crate) fn side_column_covers_workspace(&self) -> bool {
-        self.window.as_ref().is_some_and(|win|
-            side_column_overlay(win.inner_size().width as f32 / self.effective_scale(), self.git.col_visible))
-    }
     /// 기기 목록은 우측 열과 독립적으로 갱신돼야 왼쪽에서 고른 기기가 굳지 않는다.
     pub(crate) fn machines_section_active(&self) -> bool {
         (self.sidebar_visible && !self.tabs_on_top)
-            || self.git.col_visible
             || self.info.machine_menu.is_some()
     }
-    /// Git-column width (0 when hidden).
-    pub(crate) fn git_col_w(&self) -> f32 {
+    /// 첫 실행 안내가 창 오른쪽에서 차지하는 폭(없으면 0). 칸들이 그만큼 줄어 안내에 가려지지 않는다.
+    pub(crate) fn guide_col_w(&self) -> f32 {
         self.chrome_widths().2
     }
-    /// Left edge (logical x) of the info column — flush against the window edge
-    /// opposite the sidebar. 0 before the window exists (no paint yet).
-    pub(crate) fn git_col_x(&self) -> f32 {
-        if self.sidebar_on_right() { 0.0 } else { (self.window_w() - self.git_col_w()).max(0.0) }
+    pub(crate) fn guide_col_x(&self) -> f32 {
+        (self.window_w() - self.guide_col_w()).max(0.0)
     }
     /// 헤더 띠 높이(logical px) — image/md pane만 30, 그 외 0. resize_backend
     /// 처럼 ws 미잠금 지점에서 id로 조회한다(PaneState::header_px 위임).
@@ -1666,13 +1637,12 @@ impl App {
             .and_then(|w| w.panes.get(id).map(|p| p.header_px()))
             .unwrap_or(0.0)
     }
-    /// Both the drawing and input use the panel's actual width, including responsive folding.
-    pub(crate) fn git_col_toggle_rect(&self) -> Option<(f32, f32, f32, f32)> {
-        // lite 는 타이틀바 오른쪽 버튼(패널·설정 기어)이 없다 — settings_title_rect 도 여길 탄다.
+    /// 띠 오른쪽 끝의 설정 톱니. 칸 머리가 띠에 앉는 맥 배치에서는 사이드바 맨 아래 줄로 갔다(`SidebarTray::gear`).
+    pub(crate) fn settings_title_rect(&self) -> Option<(f32, f32, f32, f32)> {
+        // lite 는 타이틀바 오른쪽 버튼이 없다.
         if self.lite {
             return None;
         }
-        // 맥의 칸 머리가 띠에 앉는 배치에서는 초점 칸 머리 단추 무리 끝에 있다(`InfoColumn`).
         if crate::band_layout() {
             return None;
         }
@@ -1686,30 +1656,9 @@ impl App {
         // of that cluster so render (render.rs) and this hit-test agree.
         #[cfg(windows)]
         let reserved = win_w - Self::win_control_rects(win_w)[0].0 + 2.0;
-        let panel_w = if self.side_column_covers_workspace() { 0.0 } else { self.git_col_w() };
-        Some(sidebar_button_rect(win_w, panel_w, reserved, true))
+        Some(sidebar_button_rect(win_w, self.guide_col_w(), reserved, true))
     }
 
-    /// 띠 오른쪽 끝의 설정 톱니. 칸 머리가 띠에 앉는 맥 배치에서는 사이드바 맨 아래 줄로 갔다(`SidebarTray::gear`).
-    pub(crate) fn settings_title_rect(&self) -> Option<(f32, f32, f32, f32)> {
-        self.git_col_toggle_rect()
-            .map(|(x, y, w, h)| (x - w - crate::native_controls::TOOLBAR_GAP, y, w, h))
-    }
-    /// Show/hide the right column. Same reflow path as `toggle_sidebar`: flip the
-    /// flag, resize the PTYs to the new usable cols, repaint.
-    pub(crate) fn toggle_git_col(&mut self) {
-        if self.lite {
-            return;
-        }
-        self.git.col_visible = !self.git.col_visible;
-        let (cols, rows) = self.window_cells();
-        self.resize_backend(cols, rows);
-        self.chrome_dirty = true;
-        if let Some(w) = self.window.as_ref() {
-            w.request_redraw();
-        }
-        self.save_ui_state();
-    }
     /// Flip the pane's top bar (header band), pinning the choice so it stops
     /// following the automatic rule (tabs>1 / image / md).
     ///
@@ -1926,20 +1875,6 @@ impl App {
             *guard = map;
         }
     }
-    /// Expand/restore the right column width (header ⤢ button). Toggles between a
-    /// wide reading width and the normal sidebar width; reshapes the PTYs.
-    pub(crate) fn toggle_git_col_expand(&mut self) {
-        let normal = 340.0_f32;
-        self.git.col_w_logical = if self.git.col_w_logical >= INFO_COL_WIDE - 1.0 {
-            normal
-        } else {
-            INFO_COL_WIDE
-        };
-        let (cols, rows) = self.window_cells();
-        self.resize_backend(cols, rows);
-        self.chrome_dirty = true;
-        self.save_ui_state();
-    }
     /// Persist the current window frame (logical size + physical position).
     /// Called from `exiting` and from the Moved/Resized debounce in
     /// `about_to_wait` — the debounce keeps the frame safe across a crash.
@@ -1980,8 +1915,6 @@ impl App {
             sidebar_w: Some(self.sidebar_w_logical),
             file_tree_visible: Some(self.file_tree.visible),
             file_tree_w: Some(self.file_tree.w_logical),
-            git_col_visible: Some(self.git.col_visible),
-            git_col_w: Some(self.git.col_w_logical),
         });
     }
 
@@ -2098,6 +2031,7 @@ impl App {
             ActionKind::Undock => self.undock_active_tab_of(pid, event_loop),
             ActionKind::RefreshRenderer => self.refresh_renderer(),
             ActionKind::ChatView => self.toggle_pane_view(pid),
+            ActionKind::Persona => { self.open_persona_menu(pid, self.cursor_px); }
             // md 토글·웹 컨트롤은 헤더 전용이라 ⋮ 메뉴엔 없다.
             // 와일드카드로 두지 않는 이유: ⋮ 항목을 늘렸는데
             // 여기 arm 을 빠뜨리면 클릭이 조용히 아무것도 안
@@ -2111,7 +2045,6 @@ impl App {
             | ActionKind::WebForward
             | ActionKind::WebReload
             | ActionKind::WebOpenExternal
-            | ActionKind::InfoColumn
             | ActionKind::WebAddress
             | ActionKind::HandleMenu => {}
         }

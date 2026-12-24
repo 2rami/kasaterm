@@ -59,7 +59,6 @@ impl App {
         }
         self.promote_room_menu();
         self.promote_info_menus();
-        self.promote_git_menus();
         if let Some((id, x, y)) = self.statusbar.clip_menu.take() {
             let mut native = NativeMenu::new();
             native.item(Item::new("", "복사"), move |app, _| app.copy_clip(id));
@@ -96,6 +95,10 @@ impl App {
             let mut item = Item::new("", tip.label());
             item.symbol = symbol(icon);
             item.shortcut = tip.shortcut_label().as_deref().and_then(Shortcut::from_label);
+            if action == ActionKind::Persona {
+                self.append_persona_items(pid, &mut native);
+                continue;
+            }
             if action == ActionKind::Close {
                 native.separator();
             }
@@ -129,75 +132,5 @@ impl App {
             native.item(Item::new("", label).checked(checked), move |app, _| app.run_sidebar_menu_action(action, wi, &pane));
         }
         native
-    }
-}
-
-impl App {
-    /// git 칼럼의 경로·가지·커밋 ⌄ 메뉴. 머리(버튼) 바로 아래에 연다.
-    fn promote_git_menus(&mut self) {
-        use crate::git_panel::paint::{commit_menu_items, nested_repo_label, GIT_NESTED_MENU_ROWS, GIT_PATH_AUTO_LABEL};
-        let below = |rect: Option<(f32, f32, f32, f32)>| rect.map(|(x, y, _, h)| (x, y + h + 2.0));
-        let view = self.git.col_frame.clone().unwrap_or_default();
-        if std::mem::take(&mut self.git.path_menu_open) {
-            self.git.path_menu_rects.clear();
-            self.git.path_menu_repo_rects.clear();
-            if let Some(at) = below(self.git.path_hdr_rect) {
-                let pinned = self.git.col_pinned_cwd.clone();
-                let chosen = self.git_active_pane().and_then(|id| self.git.col_repo_choice.get(&id).cloned());
-                let chosen = view.repos.iter().find(|r| Some(*r) == chosen.as_ref()).cloned();
-                let mut native = NativeMenu::new();
-                native.item(Item::new("", GIT_PATH_AUTO_LABEL).checked(pinned.is_none() && chosen.is_none()), |app, _| app.git_pin_repo(None));
-                let nested: &[std::path::PathBuf] = if view.remote.is_none() { &view.repos } else { &[] };
-                for (i, repo) in nested.iter().take(GIT_NESTED_MENU_ROWS).enumerate() {
-                    let on = pinned.is_none() && chosen.as_ref() == Some(repo);
-                    let repo = repo.clone();
-                    native.item(Item::new("", nested_repo_label(i, &repo)).checked(on), move |app, _| app.git_choose_nested_repo(repo));
-                }
-                for repo in self.git_path_menu_repos(&view) {
-                    let name = repo.file_name().and_then(|s| s.to_str()).unwrap_or("?").to_string();
-                    let on = pinned.as_ref() == Some(&repo);
-                    native.item(Item::new("", name).checked(on).detail(repo.display().to_string()), move |app, _| app.git_pin_repo(Some(repo)));
-                }
-                self.open_native_menu(native, at);
-            }
-        }
-        if std::mem::take(&mut self.git.branch_menu_open) {
-            self.git.branch_page_rects.clear();
-            if let Some(at) = below(self.git.branch_hdr_rect) {
-                // 가지 줄은 그리는 목록에서도 누를 거리가 없다(보기 전용) — 누르면 닫히기만 한다.
-                let mut native = NativeMenu::new();
-                let rows = crate::git_panel::sorted_branches(&view);
-                let mut group = None;
-                for branch in &rows {
-                    if group != Some(branch.remote) {
-                        group = Some(branch.remote);
-                        let count = rows.iter().filter(|b| b.remote == branch.remote).count();
-                        native.header(format!("{}  {count}", if branch.remote { "원격 브랜치" } else { "로컬 브랜치" }));
-                    }
-                    let icon = if branch.remote { "server.rack" } else { "arrow.triangle.branch" };
-                    let item = Item::new("", branch.name.clone())
-                        .symbol(icon)
-                        .checked(branch.current)
-                        .detail(crate::git_panel::branch_detail(&view, branch));
-                    native.item(item, |_, _| {});
-                }
-                if rows.is_empty() {
-                    native.note("브랜치 없음");
-                }
-                self.open_native_menu(native, at);
-            }
-        }
-        if std::mem::take(&mut self.git.commit_menu_open) {
-            self.git.commit_menu_rects.clear();
-            if let Some((x, y, w, h)) = self.git.commit_caret_rect {
-                let mut native = NativeMenu::new();
-                for (icon, label, act) in commit_menu_items(&view) {
-                    let mut item = Item::new("", label);
-                    item.symbol = symbol(icon);
-                    native.item(item, move |app, _| app.run_git_commit_action(act));
-                }
-                self.open_native_menu(native, ((x + w - 190.0).max(0.0), y + h + 4.0));
-            }
-        }
     }
 }

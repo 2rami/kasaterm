@@ -1,5 +1,7 @@
 # 원격 창의 Git 패널
 
+> PC 앱의 Git 패널은 2026-12-24 걷었다. 이 창구는 패널이 있는 이전 버전 기기가 이 기기 저장소를 읽도록 남긴 것이고, 아래 보는 쪽 설명은 그 버전들의 동작이다.
+
 PC 앱의 오른쪽 Info 아래 Git 묶음은 활성 칸에서 보고 있는 터미널 탭을 따라간다. 로컬 경로 고정은 로컬 pane에만 적용한다. 원격 pane은 연결의 원본 pane ID·surface key와 기기 명부의 machine ID로 식별하고 원본 기기에서 Git 정보를 읽는다.
 
 `GET /term/gitcol?schema=kasa.git-panel.v2&machine_id=…&pane=…&surface_key=…&commits=…`는 기존 인증·명부 경로를 사용한다. 원본 기기는 요청한 기기·surface key가 현재 원본과 일치하는지 확인하고 그 pane의 cwd를 조회한다. Git을 읽은 뒤 신원·cwd를 다시 확인한다. 보기 창의 로컬 cwd나 오래된 board cwd는 조회할 저장소로 쓰지 않는다. Windows의 보고 cwd도 동일한 원본 조회를 거친다.

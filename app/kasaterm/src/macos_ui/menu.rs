@@ -63,8 +63,6 @@ impl Shortcut {
 pub(crate) enum Entry {
     Item(Item),
     Separator,
-    /// 고를 수 없는 묶음 제목.
-    Header(String),
     Submenu { label: String, symbol: Option<&'static str>, enabled: bool, entries: Vec<Entry> },
 }
 
@@ -86,15 +84,6 @@ pub(crate) struct Item {
 impl Item {
     pub(crate) fn new(id: impl Into<String>, label: impl Into<String>) -> Self {
         Self { id: id.into(), label: label.into(), symbol: None, shortcut: None, checked: false, danger: false, enabled: true, detail: None }
-    }
-    pub(crate) fn detail(mut self, text: impl Into<String>) -> Self {
-        let text = text.into();
-        self.detail = (!text.trim().is_empty()).then_some(text);
-        self
-    }
-    pub(crate) fn symbol(mut self, name: &'static str) -> Self {
-        self.symbol = Some(name);
-        self
     }
     pub(crate) fn checked(mut self, on: bool) -> Self {
         self.checked = on;
@@ -267,7 +256,7 @@ fn collect_ids(entries: &[Entry], out: &mut Vec<String>) {
         match entry {
             Entry::Item(item) => out.push(item.id.clone()),
             Entry::Submenu { entries, .. } => collect_ids(entries, out),
-            Entry::Separator | Entry::Header(_) => {}
+            Entry::Separator => {}
         }
     }
 }
@@ -278,7 +267,6 @@ fn make_menu(mtm: MainThreadMarker, entries: &[Entry], target: &UiTarget, next: 
     for entry in entries {
         match entry {
             Entry::Separator => menu.addItem(&NSMenuItem::separatorItem(mtm)),
-            Entry::Header(title) => menu.addItem(&NSMenuItem::sectionHeaderWithTitle(&NSString::from_str(title), mtm)),
             Entry::Item(item) => {
                 let ns = make_item(mtm, &item.label, item.symbol);
                 bus::wire_item(&ns, target, *next);

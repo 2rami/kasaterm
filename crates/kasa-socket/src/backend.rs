@@ -1325,10 +1325,6 @@ pub trait Backend: Send + Sync {
     fn paste_image(&self, _surface: &str, _bytes: Vec<u8>) -> Result<()> {
         anyhow::bail!("paste_image not supported")
     }
-    /// 쿠모 타이틀바 버튼(`POST /git-panel`) → 터미널 GUI git 소스컨트롤 패널 토글. 기본 미지원.
-    fn toggle_git_panel(&self) -> Result<()> {
-        anyhow::bail!("toggle_git_panel not supported")
-    }
     /// Create a fresh window in the current session and switch to it. Default
     /// unsupported.
     fn new_window(&self) -> Result<()> {

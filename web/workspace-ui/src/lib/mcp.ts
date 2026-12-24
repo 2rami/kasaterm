@@ -397,16 +397,6 @@ export async function revealTerminal(show = 1, pane?: string): Promise<boolean> 
   }
 }
 
-/** POST /git-panel — 터미널 GUI git 소스컨트롤 패널 토글(쿠모 타이틀바 버튼). */
-export async function openGitPanel(): Promise<boolean> {
-  try {
-    const r = await fetch(`${BASE}/git-panel`, { method: 'POST' });
-    return r.ok;
-  } catch {
-    return false;
-  }
-}
-
 // ── git 소스컨트롤(쿠모 탭) — 활성 pane cwd 기준 ──────────────────────────
 export interface GitStatus {
   branch?: string; ahead?: number; behind?: number;

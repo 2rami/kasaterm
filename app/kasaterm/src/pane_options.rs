@@ -495,7 +495,6 @@ impl App {
             || self.file_tree.ctx_menu.is_some() || self.sidebar_menu.is_some()
             || self.info.pane_menu.is_some() || self.info.machine_menu.is_some()
             || self.shell_picker.is_open()
-            || self.side_column_covers_workspace()
         {
             return;
         }

@@ -540,7 +540,7 @@ impl App {
         let scale = self.effective_scale();
         let size = window.inner_size();
         let (w, h) = (size.width as f32 / scale, size.height as f32 / scale);
-        let panel_w = if self.side_column_covers_workspace() { w } else { self.git_col_w() };
+        let panel_w = self.guide_col_w();
         Some((w - panel_w, crate::title_h(), panel_w, (h - crate::title_h() - self.status_h()).max(1.0)))
     }
 

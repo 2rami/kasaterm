@@ -128,7 +128,7 @@ impl App {
         let body = format!("모든 {name} 계정이 한도에 닿았어요 · 초기화권 {left}장 남음 — 계정 메뉴의 「웹에서 쓰기」를 누르면 바로 써요");
         self.set_toast(body.clone());
         crate::chrome::notify_desktop(&format!("{name} 한도"), &body, None, Some(&format!("limit-reset:{name}")), None);
-        if let Some(anchor) = self.status_account_rect.or(self.account_chip_rect) {
+        if let Some(anchor) = self.status_account_rect {
             self.open_account_menu_at(anchor);
             self.account_menu_provider = Some(provider);
         }

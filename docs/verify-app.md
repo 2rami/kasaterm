@@ -140,7 +140,6 @@ kasaterm-cli tell --raw "%N" "claude --resume <sid> --model '<model>' --effort '
    단추(파일트리 폴더 줄의 「셸을 이 폴더로」)를 사람 손처럼 옮겨 누른다. `handle:%N` 은 그 칸의 ⋮ 손잡이라
    머리 없는 칸을 통째로 끈다(`drag:handle:%1>@700,600`). `room:<번호>`는 이 기기 방 카드의 이름 줄, `device:<라벨>`은
    사이드바 기기 머리, `move:move`·`move:cancel`은 기기 간 이사 확인 카드 단추다. `row:%N`은 사이드바 목록의 그 칸 줄,
-   `git:path`·`git:branch`·`git:caret`·`git:info`는 git 칼럼의 경로·가지 머리, 커밋 ⌄, 맨 위 칸 카드의 ⋯ 다.
    `tab:%N`·`before:%N`은 그 탭 알약의 가운데·앞쪽, `header:%N`은 탭 옆 빈 머리(칸 통째 끌기),
    `edge:%N:<left|right|up|down|center>`는 그 칸 본문의 그 방향 자리, `middle`은 방 본문 한가운데다(칸을 통째로 끄는 동안엔
    남은 칸이 벌어져 자리를 채우므로, 합치기 과녁은 끌기 전 배치의 `edge:…:center`가 아니라 이것이다). 거울 칸은 **원본 번호**로 고른다 — 이쪽 번호는
@@ -368,7 +367,7 @@ APP=$!
 KASATERM_WINDOW_SIZE=1600,1000 \
 KASATERM_AUTOSPLIT=hhhhh KASATERM_AUTOSPLIT_MS=1000 \
 KASATERM_SIDEBAR_FIXTURE=1 \
-KASATERM_AUTOINFO=rooms KASATERM_AUTOINFO_MS=3500 \
+KASATERM_SIDEBAR_SAMPLE_MS=3500 \
 KASATERM_AUTOSIDEBAR_DIR=/tmp/<네이름>/sidebar-shots
 ```
 

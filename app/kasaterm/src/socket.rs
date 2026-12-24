@@ -1555,12 +1555,6 @@ impl Backend for PtyBackend {
             .map_err(anyhow::Error::msg)
     }
 
-    fn toggle_git_panel(&self) -> Result<()> {
-        self.proxy
-            .send_event(UserEvent::SocketToggleSideColumn)
-            .map_err(|_| anyhow::anyhow!("gui event loop gone"))?;
-        Ok(())
-    }
 
     fn reveal_terminal(&self, show: bool, focus_pane: Option<&str>) -> Result<()> {
         let _ = self.proxy.send_event(UserEvent::SocketRevealTerminal(
@@ -7711,8 +7705,6 @@ pub(crate) struct WindowUi {
     pub(crate) sidebar_w: Option<f32>,
     pub(crate) file_tree_visible: Option<bool>,
     pub(crate) file_tree_w: Option<f32>,
-    pub(crate) git_col_visible: Option<bool>,
-    pub(crate) git_col_w: Option<f32>,
 }
 
 /// 칸 너비로 말이 되는 범위. 사람이 파일을 손으로 고쳤거나 이전 버전이 이상한 값을 남겼을 때
@@ -7735,8 +7727,6 @@ fn read_window_ui_at(path: &std::path::Path) -> WindowUi {
         sidebar_w: width("sidebar_w"),
         file_tree_visible: flag("file_tree_visible"),
         file_tree_w: width("file_tree_w"),
-        git_col_visible: flag("git_col_visible"),
-        git_col_w: width("git_col_w"),
     }
 }
 
@@ -7759,8 +7749,6 @@ fn write_window_ui_at(path: &std::path::Path, ui: &WindowUi) {
     put("sidebar_w", ui.sidebar_w.map(|v| serde_json::json!(v)));
     put("file_tree_visible", ui.file_tree_visible.map(serde_json::Value::from));
     put("file_tree_w", ui.file_tree_w.map(|v| serde_json::json!(v)));
-    put("git_col_visible", ui.git_col_visible.map(serde_json::Value::from));
-    put("git_col_w", ui.git_col_w.map(|v| serde_json::json!(v)));
     doc["ui"] = serde_json::Value::Object(block);
     write_window_doc_at(path, &doc);
 }
@@ -7783,7 +7771,7 @@ mod window_ui_tests {
     fn frame_and_ui_survive_each_other() {
         let p = scratch();
         write_window_frame_at(&p, 1100.0, 860.0, Some((10.0, 20.0)));
-        let ui = WindowUi { sidebar_visible: Some(true), sidebar_w: Some(240.0), file_tree_visible: Some(true), file_tree_w: Some(300.0), git_col_visible: Some(false), git_col_w: Some(420.0) };
+        let ui = WindowUi { sidebar_visible: Some(true), sidebar_w: Some(240.0), file_tree_visible: Some(true), file_tree_w: Some(300.0) };
         write_window_ui_at(&p, &ui);
         assert_eq!(read_window_ui_at(&p), ui);
         write_window_frame_at(&p, 900.0, 700.0, None);
@@ -7800,11 +7788,10 @@ mod window_ui_tests {
         assert_eq!(read_window_ui_at(&p), WindowUi::default());
         std::fs::write(&p, "{").unwrap();
         assert_eq!(read_window_ui_at(&p), WindowUi::default());
-        std::fs::write(&p, r#"{"w":1100,"h":860,"ui":{"sidebar_visible":"yes","sidebar_w":5,"git_col_w":99999,"file_tree_w":260}}"#).unwrap();
+        std::fs::write(&p, r#"{"w":1100,"h":860,"ui":{"sidebar_visible":"yes","sidebar_w":5,"file_tree_w":260}}"#).unwrap();
         let ui = read_window_ui_at(&p);
         assert_eq!(ui.sidebar_visible, None);
         assert_eq!(ui.sidebar_w, None);
-        assert_eq!(ui.git_col_w, None);
         assert_eq!(ui.file_tree_w, Some(260.0));
         let _ = std::fs::remove_file(&p);
     }

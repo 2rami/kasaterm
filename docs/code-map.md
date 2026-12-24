@@ -31,7 +31,7 @@
 - `icon_tooltip.rs`·`shortcuts.rs` — 데스크톱 아이콘의 클릭 영역을 따라 툴팁 지연·위치를 정하고 `draw_hover_tip`으로 표시한다. 단축키 표기는 같은 키 바인딩에서 만든다.
 - `lua_config.rs` — init.lua 의 앱 쪽(`docs/lua.md`): `kasa_lua::Config` 스레드를 띄우고, 묶은 키를 키 처리 맨 앞(`handler.rs` `lua_key`)에서 가로채 이름 동작은 GUI 에서·함수는 Lua 스레드로 보낸다. `shortcuts.rs` 툴팁이 같은 표를 읽고, `kasa.set` 은 `settings_web_action` 으로 들어가 설정 화면 맨 위에 「init.lua에서 정함」으로 보인다. 소켓 `config.reload`·`lua.*`(`kasaterm-cli do`)도 여기서 받는다.
 - `terminal_scene/preedit.rs` — 터미널 입력칸의 조합 글자 삽입·줄 접기. 화면 사본과 원본 셀 대응표를 함께 바꿔 뒤 문장·팝업을 보존하고 조합 밑줄 범위를 반환한다.
-  `render_frame_gpu` 는 그리는 **차례**를 보여 주고, 화면 구역별 패스는 자식 모듈이 그린다: `render/sidebar.rs`(방 카드·배치도/별도창 띠·pane 줄·목록 가장자리·줄 우클릭 메뉴) · `render/file_tree_column.rs`(파일트리 칼럼) · `render/side_column.rs`(오른쪽 칼럼 — 다시 읽기·확대 단추 머리 + Info 본문, 탭 없음) · `render/status_bar.rs`(하단 상태줄) · `account_popover.rs`(계정 드롭다운 배치와 그리기). 자식 패스는 `g` 와 이 프레임에 읽는 작은 `Frame`, 고쳐 쓸 상태 `&mut` 만 받는다 — `g` 가 `self.gpu` 를 잡은 안쪽이라 `&self` 메서드로 구할 값은 부르는 쪽이 미리 풀어 넘긴다. 클립·히트렉트·그리는 순서는 옮기기 전과 같다
+  `render_frame_gpu` 는 그리는 **차례**를 보여 주고, 화면 구역별 패스는 자식 모듈이 그린다: `render/sidebar.rs`(방 카드·배치도/별도창 띠·pane 줄·목록 가장자리·줄 우클릭 메뉴) · `render/file_tree_column.rs`(파일트리 칼럼) · `render/status_bar.rs`(하단 상태줄) · `account_popover.rs`(계정 드롭다운 배치와 그리기). 자식 패스는 `g` 와 이 프레임에 읽는 작은 `Frame`, 고쳐 쓸 상태 `&mut` 만 받는다 — `g` 가 `self.gpu` 를 잡은 안쪽이라 `&self` 메서드로 구할 값은 부르는 쪽이 미리 풀어 넘긴다. 클립·히트렉트·그리는 순서는 옮기기 전과 같다
 - `screenread.rs` — claude/codex **화면 그리드 판독·재작성** 자유함수: 스피너(`find_claude_spinner`)·입력박스(`prompt_box`)·배너/픽커/앵커 감지, 팀메시지(tell/SendMessage) 색칠·프사 배치·상태줄 mod 가 막 지은 줄 덧칠(`paint_status_line`)
   `screenread/foreground.rs`는 원본 TUI의 닫힌 테두리 판을 보존하고, 본문 후처리 범위·학생 장식의 실제 사각형 차폐를 공통으로 판정한다.
 - `pane_program.rs` — 칸에서 도는 프로그램 아이콘. `refresh_pane_activity` 틱에 보이는 탭마다 `kasa_pty` 의 `foreground_program`(거울 칸은 원본 `/term/panes` 의 `program`)을 물어 `App.pane_programs` 표에 두고, 사이드바 목록 줄·배치도 칸이 그 표로 터미널 아이콘 자리를 채운다
@@ -67,17 +67,14 @@
 - `disk_warning.rs` — 디스크 지키기의 앱 쪽: 지키미 이벤트를 받아 값을 들고(`State`), 문턱을 새로 넘으면 맥 알림·폰 푸시, 다른 기기 값은 기기 명부 캐시(`kasa_device::machines::cached_disk`)에서 읽어 새로 넘으면 이 맥 알림, 사이드바 트레이 위 경고 카드(`paint_card`, 배치는 `chrome::sidebar_tray_layout`), 설정 「디스크 지키기」 값. 재기·정리는 `kasa_socket::disk_guard` 뒤 스레드 몫이고 그리기 경로에서 부르지 않는다([disk-guard.md](disk-guard.md)).
 - `process_usage.rs` — PID·시작 시각과 PTY 세대로 실행 신원을 고정하고 개별 종료한다. 숨긴 다중 셸의 복원 기록을 나누고, 문서가 함께 숨겨졌으면 먼저 열어 개별 종료하게 한다. `screen_pump`의 EOF도 같은 PTY 세대일 때만 칸을 걷는다.
 - `session/accounts/sync.rs` — 다른 기기의 Claude 계정 선택: 검증 신원 일치·중복 별명 판정, 최신 선택 직렬 전파와 기기별 적용 확인. 계약은 `docs/agent-account-selection.md`.
-- `info.rs` — 오른쪽 Info 열(오른쪽 칼럼의 유일한 본문, 머리 `draw_side_head`). 카드의 칸 메뉴(캐릭터·이사·초점·확대·닫기)와 아래의 Git 묶음 배치. 하단바 포트·예약·자원 표시용 수집 워커(`ps`+`lsof`)
+- `pane_facts.rs` — 폰의 「지금 보는 칸」 시트에 답할 칸 하나의 사실(`/term/pane-info` 의 `set_provider`)
+- `info.rs` — 하단바 포트·예약·자원 표시용 수집 워커(`ps`+`lsof`), 칸 ⋮ 메뉴의 「캐릭터·기기 바꾸기」(`persona_menu`)와 기기 메뉴의 항목·그리기, 글 자르기 도우미
 - `session/restore_dialog.rs` — 저장된 작업의 종류 아이콘·학생 신원 표시 모델. 선택 복원 화면은 `restore_picker.rs`, 재구성은 `session/restore.rs`가 맡는다.
-- `info_focus.rs` — Info 열 맨 위 「지금 보는 칸」 카드. 사실은 `observe` 한 곳(칸 종류·폴더·모델·mod 사실·그 칸 포트)이고, 이 기기 칸은 감시 스레드가 mod 신호(`claude_mod::set_focus_listener`)·프로세스 지문·느린 주기로, 다른 기기 칸은 원본의 `/term/pane-info`(`kasa_http::pane_info`, 같은 `observe` 를 부른다) 롱폴로 받는다. 포트(lsof)는 뒤에서 읽어 mod 반영을 막지 않는다
-- `info_outputs.rs` — Info 「결과물」. 지금 보는 칸 대화 기록에서 `kasa_socket::inline_outputs::scan` 으로 그림·음성·영상 표식을 뽑아(거울은 `chat_view::history::remote`) 묶음으로 그리고, 누르면 `image_preview::open_path`·`media_preview::open_reference` 로 연다.
-- `info_prompts.rs` — Info 카드 아래 「내 프롬프트」. 지금 보는 칸에 묶인 기록(claude transcript·codex rollout, 거울은 원본 `/transcript-raw`)을 처음부터 읽어 `chat_view::parse` 규칙으로 사람이 친 말과 묻는 말에 고른 답만 남기고(`relayed` 로 쪽지·보고를 뺀다), 줄마다 체크칸(`prompt-checks.json`)을 두며, 누르면 대화 보기를 켠 칸은 그 보기 맨 위로(`chat_view_jump`), 풀스크린 claude 는 `prompt_nav` mod 행, 거울은 받은 화면 앵커에서 글로 맞춘 번호로 옮긴다(`place` — 차례를 지키는 최장 일치 + 사이 틈 차례 메우기). mod 없는 풀스크린 codex 와 풀스크린 원본의 거울은 화면의 `❯`·`›` 줄을 보며 휠로 찾아간다(`Seek`, 거울은 원본 화면이 돌아올 때까지 기다리며 성큼 걷는다). 줄에 올리면 칼럼 왼쪽에 본문만 담은 카드(`draw_card`, 칼럼을 다 그린 뒤 `render/side_column.rs` 가 부른다)
-- `git_panel.rs` — Info 안의 Git 묶음. 활성 터미널 탭의 저장소를 가려 상태를 읽고, 다른 기기는 원본 HTTP를 감시한다. `git_panel/paint.rs`(저장소·브랜치·변경 파일·diff·커밋 대화상자), `interaction.rs`(누르기·굴리기), `history.rs`·`graph.rs`(커밋과 레인 배치). Git 명령·파일 감시는 `kasa-git`.
-- `info_split.rs` — Info 열 위(카드·「내 프롬프트」)·아래(「결과물」·Git) 영역 나눔. 끄는 경계·최소 높이·한 흐름으로 물러나는 조건, 비율 저장(`info-layout.json`, 설정 파일 옆), 휠이 굴릴 영역
 - `nl_command.rs` — 셸 입력줄의 `# 자연어 요청` + 맨 Enter 를 명령 한 줄로 바꿔 **넣기만** 한다(실행은 사람이 Enter). 셸 프롬프트 판정은 OSC 133 `B` 마크 + 마지막 명령 블록이 닫힘(`C` 뒤 `D` 전이면 claude·vim 같은 그 명령이 키를 받는 중이라 안 가로챈다). 모델은 OpenGateway(`themegen::og_key`·`curl_post`), settings `nl_command`·`nl_command_model`. 시험 `KASATERM_AUTONLCMD`
 - `remote_drop.rs` — 파일 놓기·Finder 붙여넣기(`drop_file`). 다른 기기 칸이면 한 사건 묶음을 모아 `kasa_remote::upload` 로 올리고 받은 경로를 그 칸에 넣는다. 진행 카드 `paint_card`. 받는 쪽은 `kasa-http/http/pane_upload.rs`([remote-file-drop.md](remote-file-drop.md))
 - `input.rs` — `send_bytes`·mouse(`send_mouse_sgr`·호버 전달 `forward_hover`·손가락 커서 판정 `refresh_hover_pointer`)·copy/paste·`handle_wheel`·`forward_key`·claude 상태 글리프
 - `markdown.rs` — `md_editor_*`·md 링크/블록
+- `local_time.rs` — 유닉스 시각을 이 기기의 연·월·일·시로 푼다
 - `lineedit.rs` — 입력칸(방 이름·git 커밋·트리 검색·웹 주소·MCP·설정 칸) 공용 편집기: macOS 표준 키·선택·클립보드·되돌리기, 고른 바탕 `paint_band`. 선택·기록은 초점 칸 하나만 여기 둔다
 - `lineedit/pointer.rs` — 방 이름의 공통 입력 화면·실측 글자 위치·마우스 선택·가로 스크롤. 커서를 글자에 섞지 않고 그리며, 클릭은 되돌리기 기록을 유지한다.
 - `testkit.rs` — `schedule_auto*`·`arm_auto*`·`run_pending_auto*` (env 자동테스트 하네스)
@@ -99,7 +96,7 @@
   `eyedropper/win.rs`(스포이드 덮개·확대경, GDI 화면 읽기) · `onboarding/windows_terminal.rs`(Windows Terminal 가져오기)
 - `transcript` — Claude/Codex 기록(jsonl) → board 스냅샷 추출. 본체는 `crates/kasa-agents/src/transcript.rs`(main.rs 가 `use kasa_agents::transcript` 로 옛 경로 유지), `transcript/signals.rs`는 정상 종료·중단 구분과 Codex 질문 호출/접수/답변 추적
 - `crates/kasa-agents/src/codex_children.rs` — Codex 하위 작업의 생성·후속 작업·중단·완료 기록을 증분으로 읽는다. 전용 일꾼이 파일을 읽고 보드는 캐시만 받아, 부모가 플랜·대기 상태여도 실제 하위 작업 목록을 폰에 보낸다.
-- `chat_view.rs` — 학생 pane 「그려서 보기」(⋮·Info 카드의 칸 메뉴, PC. 반대는 「풀스크린으로 보기」). 위는 기록에서 편 claude classic 꼴 대화, 아래는 진짜 화면 바닥(스피너·입력칸·상태줄·선택지 창, `bottom_region`)을 붙인 격자(`chat_frame`)를 지어 터미널 합성기에 넘긴다 — 키는 학생 TUI 로 가고 휠·PgUp·접힌 줄 누름·선택 복사만 이 보기가 받는다. 바닥을 못 찾는 판은 진짜 터미널. 자식: `chat_view/bottom.rs`(진짜 화면 바닥을 칸 폭으로 다시 짓기 — 원본 폭이 다른 거울, 문단 이음은 `kasa_bridge::reflow`) · `chat_view/classic.rs`(대화 줄 짓기 — classic 렌더러의 요소·글리프·색·들여쓰기 그대로, 덩이마다 칸 폭으로 펴 두고 바뀐 것만 다시) · `chat_view/history.rs`(기록 처음부터 읽기와 무게 걷기, 그려서 보기는 끝 쪽부터 한 쪽씩 — 위로 올리면 앞 쪽, 거울은 원본 `/transcript-raw?history=1&page=1`) · `chat_view/parse.rs`(jsonl·rollout → 대화 칸, 폰 `mobile/lib/conversation.dart` 와 같은 규칙, 화면 선택지 판독) · `chat_view/select.rs`(문서 좌표 고르기·글만 복사·⇧ 화살표 늘이기·⌥↑↓ 내 말 뛰기·입력칸 누름 커서 옮기기)·`chat_view/scrollbar.rs`(대화 줄 마지막 칸의 스크롤바 — 끌기·홈 누름)
+- `chat_view.rs` — 학생 pane 「그려서 보기」(⋮ 메뉴, PC. 반대는 「풀스크린으로 보기」). 위는 기록에서 편 claude classic 꼴 대화, 아래는 진짜 화면 바닥(스피너·입력칸·상태줄·선택지 창, `bottom_region`)을 붙인 격자(`chat_frame`)를 지어 터미널 합성기에 넘긴다 — 키는 학생 TUI 로 가고 휠·PgUp·접힌 줄 누름·선택 복사만 이 보기가 받는다. 바닥을 못 찾는 판은 진짜 터미널. 자식: `chat_view/bottom.rs`(진짜 화면 바닥을 칸 폭으로 다시 짓기 — 원본 폭이 다른 거울, 문단 이음은 `kasa_bridge::reflow`) · `chat_view/classic.rs`(대화 줄 짓기 — classic 렌더러의 요소·글리프·색·들여쓰기 그대로, 덩이마다 칸 폭으로 펴 두고 바뀐 것만 다시) · `chat_view/history.rs`(기록 처음부터 읽기와 무게 걷기, 그려서 보기는 끝 쪽부터 한 쪽씩 — 위로 올리면 앞 쪽, 거울은 원본 `/transcript-raw?history=1&page=1`) · `chat_view/parse.rs`(jsonl·rollout → 대화 칸, 폰 `mobile/lib/conversation.dart` 와 같은 규칙, 화면 선택지 판독) · `chat_view/select.rs`(문서 좌표 고르기·글만 복사·⇧ 화살표 늘이기·⌥↑↓ 내 말 뛰기·입력칸 누름 커서 옮기기)·`chat_view/scrollbar.rs`(대화 줄 마지막 칸의 스크롤바 — 끌기·홈 누름)
 - `bridge.rs` — bg SendMessage 브리지(teammate 플래그 유실된 detach 세션 인박스를 `claude attach` pty 로 직접 주입)
 - `stream.rs` — 제거된 데몬 스트림 프로토콜에서 남은 GUI 뷰 타입(`DockedView`/`PaneStatusView`)
 - 엔진·협업 크레이트(카사라이트·`kasa tui` 가 git rev 로 함께 쓴다, 설계 `docs/terminal-engine.md`):
@@ -141,7 +138,7 @@
   `kasa-http`는 이 표면들을 같은 HTTP 경로로 합친다. 학생 디스패처 정본은 `crates/kasa-students/src/dispatch.rs`다.
 - 기기 화면 거울 — `kasa-remote/src/screen_mirror.rs`(소켓·ack 창 2장·뜨는 박자, 앱이 꽂는 `Source`)·`http/screen.rs`(`/screen/ws` — 폰.
   PC 는 화면 칸), `kasa-cast-host/src/jpeg.rs`(macOS `CGDisplayCreateImage`·
-  Windows `StretchBlt` 줄여 뜨기·JPEG)·`kasa-cast-host/src/input.rs`(조작 넣기 — macOS CGEvent·손쉬운 사용 권한, Windows `SendInput`). PC 입구는 Info 「다른 기계」 메뉴 「화면 보기」(`machinescol.rs open_screen_mirror`),
+  Windows `StretchBlt` 줄여 뜨기·JPEG)·`kasa-cast-host/src/input.rs`(조작 넣기 — macOS CGEvent·손쉬운 사용 권한, Windows `SendInput`). PC 입구는 사이드바 기기 메뉴 「화면 보기」(`machinescol.rs open_screen_mirror`),
   폰은 `mobile/lib/screen_session.dart`·`screens/screen_mirror.dart`(허브 기기 머리글 모니터 단추). 계약 [screen-mirror.md](screen-mirror.md)
 - 화면 스트림(하드웨어 영상) — 계약·흐름은 `crates/kasa-cast`(카사넷 `kasa/screen/1` 틀·보내기·보기·소리 허브, `Capture`), 앱 프로세스에 꽂는
   자리는 `kasa-remote/src/screen_stream.rs`(입구·`serve_ws`·base 로 보기)·`kasa-device/src/kasanet.rs`(입구 `SCREEN_ALPN`·`connect`·`screen_capable`).
@@ -176,7 +173,6 @@
 - `mirror_follow.rs` — 원본 격자는 마지막으로 만진 쪽을 따른다(tmux `window-size latest`). 다시 그릴 수 없는 거울(`mirror_needs_source`)만: 사람 손(키·IME·왼클릭·SGR 누름·확대)이 닿거나 보기 시작하면(`ViewHold` — 1.2초 판정 유지, 안 보면 놓고 되찾기면 비킨다) `remote::touch_source` 로 원본을 그 칸 크기로 잡고, 원본 칸을 만지면 `reclaim_viewer_sizes` 로 되찾는다. 비켜 선 거울은 창 초점·칸 위 포인터(`mirror_pointer_moved`, 기다림·다툼 판정)·잠깨기(`wake_watch`)·「다른 기기 크기」 표시(`paint_badge`·`mirror_badge_click`)로 되찾는다. 리그 탐침은 `mirror_reclaim_probe.rs`. 잡기 전 거울은 `mirror_view` 가 뷰어 쪽에서 다시 접는다. 호스트가 `viewport_latest` 를 모르면(이전 버전) 확대 때만 키우는 옛 규칙(`layout.rs fit_zoomed_mirror`). 폰까지 묶은 칸 크기 규칙은 `docs/webterm-handoff.md` 「원본 크기는 쓰는 쪽이 쥔다」
 - `mirror_render.rs` — Claude·코덱스 PC 거울은 풀스크린(원본 TUI)으로 시작한다. `MirrorKind`는 보기 전환과 크기 제어 판정에 쓴다. 그려서 보기는 ⋮ 로 고른 칸만 `ChatViews::panes`에 든다. `pump_mirror_views`는 원본 터미널을 보는 칸만 `mirror_follow`에 넘긴다. 계약은 `docs/mirror-render.md`.
 - `shell_cd.rs` — 셸을 다른 폴더로 옮긴다: 왼쪽 파일트리 칼럼의 폴더 줄 `>_` 단추·우클릭 「셸을 이 폴더로」·트리 위 「..」(`cd_active_shell`), 다른 기기가 부르는 `POST /term/cd`(`kasa_http http/term_files.rs` → `Backend::surface_cd`). 놀고 있는 셸만(`transfer_endpoints::idle_shell`), 다른 기기 칸은 그 기기가 판단한다.
-- `prompt_nav.rs` — 풀스크린 claude 칸의 프롬프트 이동(Info 「내 프롬프트」 누름, 스크롤바·눈금은 걷음). 칸 안 mod(`collab-hooks/claude-mods/prompt-nav`, claude shim 이 `--plugin-dir` 로 싣는다)가 쓴 `<shim>/prompt-nav/<pane>.json` 을 읽고, 요청 파일 + 장전 화음(`ctrl+x b`) → `armed` 확인 → `ctrl+↑` 로 mod 에 스크롤을 시킨다. Option·Ctrl+↑↓ 는 claude 로 가 mod 단추가 받는다. classic 렌더러(스크롤백 막대)는 받지 않는다
 - `trust_prompt.rs` — claude 폴더 신뢰 화면 자동 통과. 화면 펌프(`pump_pty_screens`)가 후보 pane 을 적고 GUI 틱이 판정한다: claude pane·입력 조용·한글 조합 아님일 때만, 초점이 No 면 아래 화살표 한 번, Yes 면 Enter 한 번(같은 화면에 반복 없음). 신뢰 선탑재는 `kasa_socket::claude_trust`(claude shim 이 `kasaterm-cli claude-trust "$PWD"` 로 부름)
 - `own_room.rs` — 이 기기 방 지키기: 현지에 세울 칸(셸·학생·연결 칸)의 기준이 다른 기기 방의 보기 창이면 이 기기 방으로 옮기고(`own_spawn_host` — 섞이면 그 방이 통째로 「이 기기」 절로 넘어가 저쪽 학생이 이쪽 학생처럼 보인다), 자기 칸이 0 이 되면(닫기·이사·미러만 복원) 이 기기 셸 방을 하나 세운다(`keep_own_room`, 1초 틱)
 - `lid_away.rs` — 덮어도 마저 하기(맥 전용): 학생이 일하는 동안 `pmset disablesleep` 로 잠자기를 막고, 덮이면 하던 일(학생 턴·사람이 신청한 이사)이 1분 넘게 멎거나 상한이 차면 재운다. 학생을 옮기지 않는다. 정책은 `lid_away/policy.rs`의 순수 함수 `step`(잠자기 실패·덮인 채 재기상 재시도 포함), 덮개·활성 외부 모니터·전원·열 판독은 `probe`, 설치물·명령은 `kasa_socket::lid_away` — `docs/lid-away.md`

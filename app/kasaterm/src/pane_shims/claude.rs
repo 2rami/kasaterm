@@ -33,7 +33,6 @@ pub(crate) fn install_claude_mods(hooks_dir: &std::path::Path, shim_dir: &std::p
         }
         Ok(())
     }
-    crate::prompt_nav::set_dir(shim_dir.join("prompt-nav"));
     let Ok(entries) = std::fs::read_dir(hooks_dir.join("claude-mods")) else { return Vec::new() };
     let mut names: Vec<String> = Vec::new();
     for entry in entries.flatten() {

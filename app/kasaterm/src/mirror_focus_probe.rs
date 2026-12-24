@@ -37,7 +37,6 @@ impl App {
             if phase == 2 {
                 session.scroll_to_bottom();
                 self.mirror_view_scroll.remove(&id);
-                self.turn.clear_mirror_target(&id);
                 self.render_frame();
                 eprintln!("[mirror-focus] focus retains content/anchor/dimensions; restore loading gone; returned to live input");
             }

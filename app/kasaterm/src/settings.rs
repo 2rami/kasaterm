@@ -4097,7 +4097,7 @@ fn local_stamp() -> String {
         )
     }
     #[cfg(windows)]
-    if let Some(tm) = crate::info_prompts::local_tm(secs) {
+    if let Some(tm) = crate::local_time::local_tm(secs) {
         return format!(
             "{:04}-{:02}-{:02} {:02}:{:02}",
             tm.tm_year + 1900,

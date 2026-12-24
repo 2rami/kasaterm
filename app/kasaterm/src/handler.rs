@@ -1027,22 +1027,6 @@ impl ApplicationHandler<UserEvent> for App {
                 }
                 return;
             }
-            UserEvent::SocketToggleSideColumn => {
-                if let Some(w) = &self.window {
-                    w.set_visible(true);
-                    w.focus_window();
-                    w.request_redraw();
-                }
-                // 인라인 웹을 덮고 있던 열은 닫지 않는다 — 누른 사람은 열을 보려던 것이다.
-                let replacing_inline = self.inline_web.is_some();
-                self.close_inline_web();
-                if !(replacing_inline && self.git.col_visible) {
-                    self.toggle_git_col();
-                }
-                self.chrome_dirty = true;
-                self.render_frame();
-                return;
-            }
             UserEvent::SocketQueryActivePid(reply) => {
                 let pid = self
                     .ws
@@ -2076,15 +2060,6 @@ impl ApplicationHandler<UserEvent> for App {
                 self.render_frame();
                 return;
             }
-            UserEvent::GitOpDone(result) => {
-                self.git.op = None;
-                if let Err(message) = result { self.set_toast(message.clone()); }
-                self.invalidate_git_diffs();
-                self.refresh_git_panel();
-                self.chrome_dirty = true;
-                self.render_frame();
-                return;
-            }
             UserEvent::NlCommand { pane, seq, result } => {
                 self.nl_command_done(pane.clone(), *seq, result.clone());
                 self.render_frame();
@@ -2589,16 +2564,6 @@ impl ApplicationHandler<UserEvent> for App {
                 }
             });
         }
-        let git_wake = self.git.col_wake.clone();
-        kasa_git::git_watch::set_listener(move || git_wake.kick());
-        crate::git_panel::spawn_poller(
-            self.proxy.clone(),
-            self.git.col_context.clone(),
-            self.git.col_data.clone(),
-            self.git.col_commit_want.clone(),
-            self.git.col_wake.clone(),
-        );
-        crate::git_panel::spawn_remote_watcher(self.git.col_context.clone(), self.git.col_wake.clone());
         // 디스크 지키기 — 뒤 스레드가 남은 공간을 재고 빌드 산출물을 치운다(docs/disk-guard.md). 리그도 남은 공간은
         // 재지만(경고 카드를 그려 본다) 정리는 `KASATERM_DISK_ROOTS` 없이는 하지 않는다.
         if !self.lite {
@@ -2608,7 +2573,7 @@ impl ApplicationHandler<UserEvent> for App {
             });
         }
         // claude 한도 폴러 — 로컬 /claude-usage(oauth/usage 프록시)를 조회해 **가장 먼저
-        // 닫히는 창**의 사용률을 채운다. Info 탭 머리 계정 행의 소스. curl 로 로컬
+        // 닫히는 창**의 사용률을 채운다. 계정 메뉴와 하단바 칩의 소스. curl 로 로컬
         // 엔드포인트만 쳐 토큰은 서버(키체인)가 읽는다 — argv 유출 없음. 값이 바뀔 때만
         // redraw.
         //
@@ -3304,7 +3269,6 @@ impl ApplicationHandler<UserEvent> for App {
         self.arm_auto_pane_merge();
         self.arm_autoopen();
         self.arm_autoconfirm();
-        self.arm_autonav();
         self.schedule_autoquit();
     }
 
@@ -3573,19 +3537,6 @@ impl ApplicationHandler<UserEvent> for App {
             window.request_redraw();
             return;
         }
-        if self.git.commit_modal_open && !self.main_confirmation_modal() {
-            match &event {
-                WindowEvent::MouseInput { button, state, .. } => {
-                    if *button == MouseButton::Left && state.is_pressed() {
-                        self.git_commit_modal_press();
-                        window.request_redraw();
-                    }
-                    return;
-                }
-                WindowEvent::MouseWheel { .. } | WindowEvent::PinchGesture { .. } => return,
-                _ => {}
-            }
-        }
         match event {
             WindowEvent::CloseRequested => self.close_main_window(event_loop),
             WindowEvent::ScaleFactorChanged { .. } => {
@@ -3716,7 +3667,6 @@ impl ApplicationHandler<UserEvent> for App {
                     crate::lineedit::pointer_release(crate::chrome::ROOM_FIELD);
                 }
                 if !focused {
-                    self.info_split_release();
                     self.screen_focus_lost(crate::screen_stream::Surface::Main);
                 }
                 if focused {
@@ -3833,19 +3783,8 @@ impl ApplicationHandler<UserEvent> for App {
                                 pending.surface == crate::session::ConfirmSurface::Main
                             })
                             .is_some_and(|pending| pending.rects.iter().any(|(_, r)| inside(r)));
-                    let commit_text = self.git.commit_modal_open
-                        && !self.main_confirmation_modal()
-                        && self.git.commit_input_rect.as_ref().is_some_and(inside);
-                    let pointer = pointer || self.git.commit_modal_open
-                        && self.git.commit_modal_rects.iter().any(|(_, r)| inside(r));
-                    self.text_cursor_shown = commit_text;
-                    window.set_cursor(if commit_text {
-                        CursorIcon::Text
-                    } else if pointer {
-                        CursorIcon::Pointer
-                    } else {
-                        CursorIcon::Default
-                    });
+                    self.text_cursor_shown = false;
+                    window.set_cursor(if pointer { CursorIcon::Pointer } else { CursorIcon::Default });
                     self.chrome_dirty = true;
                     window.request_redraw();
                     return;
@@ -4040,17 +3979,6 @@ impl ApplicationHandler<UserEvent> for App {
                         window.request_redraw();
                     }
                 }
-                // Right column hover — repaint so the row + button highlights
-                // track the cursor (the render reads cursor_px live). Only
-                // while the cursor is actually over the column, so it costs
-                // nothing elsewhere.
-                if self.git.col_visible {
-                    let (cx, cy) = self.cursor_px;
-                    if cy > title_h() && self.over_side_column(cx) {
-                        self.chrome_dirty = true;
-                        window.request_redraw();
-                    }
-                }
                 // Sidebar resize drag in progress: update width and reflow.
                 if let Some((start_x, start_w)) = self.sidebar_resize {
                     let new_w = (start_w + self.sidebar_widens_by(self.cursor_px.0 - start_x)).clamp(140.0, 520.0);
@@ -4074,33 +4002,6 @@ impl ApplicationHandler<UserEvent> for App {
                         self.resize_backend(cols, rows);
                         self.chrome_dirty = true;
                         window.set_cursor(CursorIcon::ColResize);
-                        window.request_redraw();
-                    }
-                    return;
-                }
-                // Info column resize drag in progress. It sits opposite the sidebar,
-                // so the same drag widens one and narrows the other.
-                if let Some((start_x, start_w)) = self.git.col_resize {
-                    let new_w = (start_w - self.sidebar_widens_by(self.cursor_px.0 - start_x))
-                        .clamp(GIT_COL_W_MIN, GIT_COL_W_MAX);
-                    if (new_w - self.git.col_w_logical).abs() > 0.5 {
-                        self.git.col_w_logical = new_w;
-                        let (cols, rows) = self.window_cells();
-                        self.resize_backend(cols, rows);
-                        self.chrome_dirty = true;
-                        window.set_cursor(CursorIcon::ColResize);
-                        window.request_redraw();
-                    }
-                    return;
-                }
-                // Info 위아래 영역 경계 드래그(`info_split`) — 아래로 끌수록 프롬프트 쪽이 커진다.
-                if let Some(moved) = self.commits_grip_drag(self.cursor_px.1) {
-                    if moved { window.request_redraw(); }
-                    return;
-                }
-                if let Some(moved) = self.info_split_drag(self.cursor_px.1) {
-                    if moved {
-                        window.set_cursor(CursorIcon::RowResize);
                         window.request_redraw();
                     }
                     return;
@@ -4414,7 +4315,7 @@ impl ApplicationHandler<UserEvent> for App {
                     // 커서도 보이면 안 된다.
                     let bar_top = window.inner_size().height as f32 / self.effective_scale()
                         - self.status_h();
-                    let (sidebar_seam, tree_seam, side_seam) = self.column_seams();
+                    let (sidebar_seam, tree_seam) = self.column_seams();
                     let on_sidebar_edge = self.sidebar_visible
                         && cy > title_h()
                         && cy < bar_top
@@ -4423,14 +4324,7 @@ impl ApplicationHandler<UserEvent> for App {
                         && cy > title_h()
                         && cy < bar_top
                         && (cx - tree_seam).abs() <= 3.0;
-                    let on_git_edge = self.git.col_visible
-                        && cy > title_h()
-                        && cy < bar_top
-                        && (cx - side_seam).abs() <= 3.0;
-                    let icon = if self.on_info_split(cx, cy) || self.git.col_commits_resize.is_some()
-                        || (!self.git.panel_menu_open() && self.git.col_commits_grip.as_ref().is_some_and(|r| info::hit((cx, cy), r))) {
-                        CursorIcon::RowResize
-                    } else if on_sidebar_edge || on_tree_edge || on_git_edge {
+                    let icon = if on_sidebar_edge || on_tree_edge {
                         CursorIcon::ColResize
                     } else {
                         match self
@@ -4592,13 +4486,6 @@ impl ApplicationHandler<UserEvent> for App {
                         }
                         self.file_tree.ctx_menu = Some((cx, cy));
                         self.chrome_dirty = true;
-                        window.request_redraw();
-                    }
-                    return;
-                }
-                if cy > title_h() && self.over_side_column(cx) {
-                    if self.info.focus_card_rect.as_ref().is_some_and(|r| info::hit((cx, cy), r))
-                        && self.open_info_pane_menu((cx, cy)) {
                         window.request_redraw();
                     }
                     return;
@@ -4824,14 +4711,6 @@ impl ApplicationHandler<UserEvent> for App {
                     window.request_redraw();
                     return;
                 }
-                if matches!(state, ElementState::Pressed) && self.git.panel_menu_open()
-                    && !self.info.panel_rect.as_ref().is_some_and(|r| info::hit(self.cursor_px, r))
-                {
-                    self.git.close_panel_menus();
-                    self.chrome_dirty = true;
-                    window.request_redraw();
-                    return;
-                }
                 // 인포·사이드바의 우클릭 메뉴가 떠 있으면 **어디를 눌러도** 항목이 아닌
                 // 한 닫힌다. 전엔 그 칼럼 안의 클릭만 닫아서, pane 을 눌러도 메뉴가
                 // 남아 오른쪽 빈 곳을 눌러야 했다(2026-09-09 지적). 닫는 클릭은 삼킨다.
@@ -4847,8 +4726,11 @@ impl ApplicationHandler<UserEvent> for App {
                     let on_item = self.info.pane_menu_rects.iter().any(|(_, r)| inside(r))
                         || self.info.machines_col.btn_rects.iter().any(|(_, r)| inside(r))
                         || self.sidebar_menu_rects.iter().any(|(_, r)| inside(r));
+                    if self.persona_menu_press((cx, cy)) {
+                        window.request_redraw();
+                        return;
+                    }
                     if !on_item {
-                        self.info.pane_menu = None;
                         self.info.machine_menu = None;
                         self.sidebar_menu = None;
                         self.chrome_dirty = true;
@@ -5124,13 +5006,6 @@ impl ApplicationHandler<UserEvent> for App {
                             return;
                         }
                     }
-                    // Side-panel toggle, parked at the right end of the strip.
-                    if let Some((bx, by, bw, bh)) = self.git_col_toggle_rect() {
-                        if cx >= bx && cx <= bx + bw && cy >= by && cy <= by + bh {
-                            self.toggle_git_col();
-                            return;
-                        }
-                    }
                     // Windows frameless window controls (min / max / close) at
                     // the strip's right edge. Pressed-time hit-test, before the
                     // titlebar-drag path, so a button click isn't a window move.
@@ -5174,26 +5049,6 @@ impl ApplicationHandler<UserEvent> for App {
                             self.file_tree.resize = Some((cx, self.file_tree.w_logical));
                             return;
                         }
-                    }
-                    // Right column resize grip — its LEFT edge (the column is
-                    // flush-right, so dragging the seam left widens it). Caught
-                    // before the column click path.
-                    if self.git.col_visible && cy > title_h() && cy < bar_top {
-                        let edge = self.column_seams().2;
-                        if cx >= edge - 3.0 && cx <= edge + 3.0 {
-                            self.git.col_resize = Some((cx, self.git.col_w_logical));
-                            return;
-                        }
-                    }
-                    // Info 위아래 영역 경계 — 바로 위아래가 프롬프트·결과물 줄이라 칼럼 클릭보다 앞이다.
-                    if !self.git.panel_menu_open() && self.info.pane_menu.is_none()
-                        && self.commits_grip_press(cx, cy) {
-                        window.request_redraw();
-                        return;
-                    }
-                    if self.info_split_press(cx, cy) {
-                        window.set_cursor(CursorIcon::RowResize);
-                        return;
                     }
                     // Left window-tab sidebar. Caught first — it owns the whole
                     // left strip, so a click there never falls through to the
@@ -5435,59 +5290,6 @@ impl ApplicationHandler<UserEvent> for App {
                         // Empty tree space — swallow the click.
                         return;
                     }
-                    // Right column (Info). Caught before the cell
-                    // grid so a click never falls through to the terminal.
-                    if cy > title_h() && cy < bar_top && self.over_side_column(cx) {
-                        let inside = |r: &(f32, f32, f32, f32)| {
-                            cx >= r.0 && cx <= r.0 + r.2 && cy >= r.1 && cy <= r.1 + r.3
-                        };
-                        if self.info_pane_menu_press((cx, cy)) {
-                            window.request_redraw();
-                            return;
-                        }
-                        if self.info.focus_menu_rect.as_ref().is_some_and(inside)
-                            && self.open_info_pane_menu((cx, cy)) {
-                            window.request_redraw();
-                            return;
-                        }
-                        if self.git_panel_press((cx, cy)) {
-                            window.request_redraw();
-                            return;
-                        }
-                        if self.info.refresh_rect.map(|r| inside(&r)).unwrap_or(false) {
-                            self.info.last_refresh = None;
-                            self.refresh_git_panel();
-                            window.request_redraw();
-                            return;
-                        }
-                        if let Some(hit) = self
-                            .info
-                            .focus_rects
-                            .iter()
-                            .find(|(_, r)| inside(r))
-                            .map(|(h, _)| h.clone())
-                        {
-                            self.run_focus_hit(hit);
-                            window.request_redraw();
-                            return;
-                        }
-                        if self.info_prompt_press(cx, cy) || self.info_output_press(cx, cy) {
-                            window.request_redraw();
-                            return;
-                        }
-                        if self
-                            .git
-                            .col_expand_rect
-                            .map(|r| inside(&r))
-                            .unwrap_or(false)
-                        {
-                            self.toggle_git_col_expand();
-                            window.request_redraw();
-                            return;
-                        }
-                        // Empty column space — swallow the click.
-                        return;
-                    }
                     // ── ghostty ⋮ 핸들 메뉴 ─────────────────────────────
                     // ⋮ 클릭 → 메뉴 토글. 메뉴 열림 상태: 버튼=액션, ⋮ 자기=닫기,
                     // 밖=닫고 클릭은 흘려보냄. (드래그 이동은 Phase 4)
@@ -5599,7 +5401,7 @@ impl ApplicationHandler<UserEvent> for App {
                                 }
                             }
                             ActionKind::Undock => self.undock_active_tab_of(&pid, event_loop),
-                            ActionKind::InfoColumn => self.toggle_git_col(),
+                            ActionKind::Persona => { self.open_persona_menu(&pid, (cx, cy)); }
                             ActionKind::Close => {
                                 self.confirm_or_close_pane(&pid);
                             }
@@ -6445,21 +6247,6 @@ impl ApplicationHandler<UserEvent> for App {
                             self.save_ui_state();
                             return;
                         }
-                        // End a right-column resize drag.
-                        if self.git.col_resize.take().is_some() {
-                            window.set_cursor(CursorIcon::Default);
-                            self.save_ui_state();
-                            return;
-                        }
-                        if self.commits_grip_release() {
-                            window.request_redraw();
-                            return;
-                        }
-                        if self.info_split_release() {
-                            window.set_cursor(CursorIcon::Default);
-                            window.request_redraw();
-                            return;
-                        }
                         // End a divider drag without falling through to the
                         // selection-release path under it.
                         if let Some((path, dir)) = self.resize_drag.take() {
@@ -6550,19 +6337,11 @@ impl ApplicationHandler<UserEvent> for App {
                     window.request_redraw();
                     return;
                 }
-                if self.git_commit_modal_ime(&ime) {
-                    window.request_redraw();
-                    return;
-                }
                 if self.onboarding_takes_keys() {
                     self.with_onboarding_panel(|app| app.native_settings_ime(ime));
                     return;
                 }
                 if self.screen_ime(&ime) { window.request_redraw(); return; }
-                if self.side_column_covers_workspace() {
-                    self.discard_modal_ime(&ime);
-                    return;
-                }
                 match ime {
                     Ime::Enabled => {
                         // OS IME just took ownership of the keyboard
@@ -6797,10 +6576,6 @@ impl ApplicationHandler<UserEvent> for App {
                         self.modifiers.shift_key(),
                         self.modifiers.alt_key(),
                     );
-                }
-                if self.git_commit_modal_key(&event) {
-                    window.request_redraw();
-                    return;
                 }
                 // init.lua 가 묶은 키는 앱 단축키보다 먼저다(docs/lua.md).
                 if self.lua_key(&event, event_loop) || self.action_key(&event, event_loop) {
@@ -7375,8 +7150,6 @@ impl ApplicationHandler<UserEvent> for App {
         self.run_pending_auto_pane_merge();
         self.run_pending_autowheel();
         self.run_pending_autocloseburst();
-        self.pump_prompt_nav();
-        self.run_pending_autonav();
         self.run_pending_autotoggle();
         self.run_pending_autochat();
         self.run_pending_autotabs();
@@ -7409,14 +7182,14 @@ impl ApplicationHandler<UserEvent> for App {
         self.run_pending_autocards();
         self.run_pending_autonlcmd();
         self.run_pending_autoview();
-        self.run_pending_autoinfo();
         self.run_pending_sidebar_navigation_probe(event_loop);
         self.run_pending_web_shell_probe(event_loop);
         self.run_pending_pulse_probe(event_loop);
         self.run_pending_autonotify();
         // 커서 배치보다 **앞**이다 — 스크롤이 정해진 뒤라야 AUTOCURSOR 가 놓은
         // 자리가 「잘려 안 보이는 행」위인지가 의미를 갖는다.
-        self.run_pending_autocolscroll();
+        self.run_pending_sidebar_sample();
+        self.run_pending_autoftscroll();
         self.run_pending_autocursor();
         self.run_pending_autoexpandclick();
         self.run_pending_autorowdrag();
@@ -7735,7 +7508,7 @@ impl ApplicationHandler<UserEvent> for App {
 
 impl App {
     pub(crate) fn main_pointer_modal(&self) -> bool {
-        self.main_confirmation_modal() || self.git.commit_modal_open
+        self.main_confirmation_modal()
     }
 
     pub(crate) fn main_confirmation_modal(&self) -> bool {

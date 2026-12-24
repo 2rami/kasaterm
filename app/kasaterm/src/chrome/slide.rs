@@ -78,7 +78,7 @@ impl App {
             return false;
         }
         let (x, y) = self.cursor_px;
-        let sideways = self.over_side_column(x) || self.px_to_pane_cell(x, y).is_some_and(|(pane, ..)| {
+        let sideways = self.px_to_pane_cell(x, y).is_some_and(|(pane, ..)| {
             self.ws.lock().is_ok_and(|ws| ws.panes.get(&pane).is_some_and(|pane| pane.term().is_none()))
         });
         if sideways {

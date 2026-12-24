@@ -312,7 +312,6 @@ impl App {
         let chrome = [
             Some(self.sidebar_toggle_rect()),
             Some(self.file_tree_toggle_rect()),
-            self.git_col_toggle_rect(),
             self.settings_title_rect(),
             self.status_account_rect,
             self.status_version_rect,
@@ -451,7 +450,7 @@ impl App {
         let columns = [
             ("panel:sidebar", self.tab_strip_x(), self.tab_strip_w()),
             ("panel:files", self.file_tree_col_x(), self.file_tree_col_w()),
-            ("panel:right", self.git_col_x(), self.git_col_w()),
+            ("panel:right", self.guide_col_x(), self.guide_col_w()),
         ];
         for (name, x, w) in columns {
             if w > 1.0 {

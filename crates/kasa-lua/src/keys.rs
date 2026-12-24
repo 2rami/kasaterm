@@ -127,7 +127,6 @@ pub const ACTIONS: &[&str] = &[
     "window.fullscreen",
     "view.sidebar",
     "view.activity",
-    "view.info",
     "view.files",
     "memory.open",
     "quick.toggle",

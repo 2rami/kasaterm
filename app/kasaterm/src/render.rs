@@ -14,7 +14,6 @@ pub(crate) mod terminal_scene;
 #[path = "account_popover.rs"]
 mod account_popover;
 pub(crate) mod file_tree_column;
-mod side_column;
 pub(crate) mod sidebar;
 mod status_bar;
 
@@ -49,8 +48,7 @@ fn pane_action_tip(action: ActionKind, alternate: bool) -> Option<Tip> {
         ActionKind::WebReload => Tip::name("페이지 새로고침")
             .with_shortcut(cfg!(target_os = "macos").then_some(Shortcut::ReloadPage)),
         ActionKind::WebOpenExternal => Tip::name("기본 브라우저에서 열기"),
-        ActionKind::InfoColumn if alternate => Tip::name("정보 칼럼 닫기"),
-        ActionKind::InfoColumn => Tip::name("정보 칼럼 열기"),
+        ActionKind::Persona => Tip::name("캐릭터·기기 바꾸기"),
         ActionKind::MdRender | ActionKind::MdRaw | ActionKind::MdSave | ActionKind::WebAddress => return None,
     })
 }
@@ -72,16 +70,17 @@ pub(crate) fn handle_menu_items(chat: Option<bool>, header_visible: bool, term_t
         ("maximize", ActionKind::ToggleZoom),
         ("rotate-cw", ActionKind::RefreshRenderer),
         ("external-link", ActionKind::Undock),
+        ("users", ActionKind::Persona),
         ("x", ActionKind::Close),
     ];
     // lite 의 ⋮ 는 새 탭·쪼개기·최대화·닫기뿐 — 헤더 토글은
     // 걷어낸 크롬이고, 별도창·렌더러 새로고침은 본판의 일이다.
     items
         .into_iter()
-        .filter(|(_, a)| term_tab || *a != ActionKind::Undock)
+        .filter(|(_, a)| term_tab || !matches!(a, ActionKind::Undock | ActionKind::Persona))
         .filter(|(_, a)| (chat.is_some() && !lite) || *a != ActionKind::ChatView)
         .filter(|(_, a)| {
-            !lite || !matches!(a, ActionKind::ToggleHeader | ActionKind::RefreshRenderer | ActionKind::Undock)
+            !lite || !matches!(a, ActionKind::ToggleHeader | ActionKind::RefreshRenderer | ActionKind::Undock | ActionKind::Persona)
         })
         .collect()
 }
@@ -764,11 +763,8 @@ impl App {
         if self.file_tree.visible {
             self.refresh_file_tree();
         }
-        // Info 탭이 열려 있으면 프로세스·포트 스냅샷을 갱신(스로틀은 내부에서).
-        self.publish_git_col_cwd();
+        // 프로세스·포트·예약 스냅샷을 갱신(스로틀은 내부에서).
         self.pump_info();
-        self.pump_info_prompts();
-        self.pump_info_outputs();
         // Every pane's status bar wants its own repo badge — feed all pane cwds
         // to the same poller.
         self.publish_pane_git_cwds();
@@ -892,26 +888,10 @@ impl App {
         let tree_col_x = self.file_tree_col_x();
         let tree_col_top = self.file_tree_top();
         let tree_col_w = self.file_tree_col_w();
-        let git_col_w = self.git_col_w();
-        let side_column_covers_workspace = self.side_column_covers_workspace();
-        let git_col_x = self.git_col_x();
-        let git_col_bg = theme::side_panel_bg();
+        let guide_col_w = self.guide_col_w();
+        let guide_col_x = self.guide_col_x();
+        let guide_col_bg = theme::side_panel_bg();
         let tree_col_bg = theme::panel_bg();
-        // 폴러가 내용을 바꿨을 때만 사본을 뜬다 — 커밋 그래프 200개와 파일 목록을 장마다 복사·해제했다(2026-11-18 표본).
-        let git_view = match self.git.col_data.try_lock() {
-            Ok(data) => match self.git.col_frame.as_ref().filter(|seen| ***seen == *data) {
-                Some(seen) => seen.clone(),
-                None => {
-                    let fresh = std::sync::Arc::new(data.clone());
-                    self.git.col_frame = Some(fresh.clone());
-                    fresh
-                }
-            },
-            Err(_) => self.git.col_frame.clone().unwrap_or_default(),
-        };
-        let git_repo_choice = self.git_active_pane().and_then(|id| self.git.col_repo_choice.get(&id).cloned());
-        // Remote paths must never become local repository picker targets.
-        let git_repo_list: Vec<std::path::PathBuf> = if self.git.path_menu_open { self.git_path_menu_repos(&git_view) } else { Vec::new() };
         // Per-pane font multipliers (keyed by pty/leaf id), so each pane's
         // glyphs can be sized independently of the shared base cell.
         let mut pane_scales = self.pane_font_scales.clone();
@@ -941,16 +921,6 @@ impl App {
         let mut classroom_slots: Vec<(f32, f32, f32, f32)> = Vec::new();
         // /rename 세션명 아웃라인 (x,y,w,h,color) — 입력박스 위 구분선 이름을 사각 테두리로.
         let mut title_outline_slots: Vec<(f32, f32, f32, f32, [u8; 4])> = Vec::new();
-        // 사라진 칸의 거울 이동 목적지를 걷는다. ws 락을 쥐고 도는 아래 pane 루프보다 먼저 한다.
-        {
-            let ids: Vec<String> = self
-                .ws
-                .lock()
-                .ok()
-                .map(|ws| ws.panes.keys().cloned().collect())
-                .unwrap_or_default();
-            self.turn.retain_panes(|id| ids.iter().any(|k| k == id) || self.pty.contains_key(id));
-        }
         // 인라인 이미지 이번 프레임 배치(`InlineSlot`).
         let mut inline_slots: Vec<crate::render::terminal_scene::InlineSlot> = Vec::new();
         // 커서가 멎은 `[Image #N]` — (pane, 번호, 그 글자의 화면 박스). 박스는
@@ -2159,11 +2129,10 @@ impl App {
         let tray_icons = self.tray_icons();
         // 타이틀바 제목을 가운데 세울 때 오른쪽 한계로 쓴다 — 같은 이유로 여기서
         // 미리 읽는다(`g` 가 self.gpu 를 잡은 뒤엔 &self 메서드를 못 부른다).
-        let git_col_toggle = self.git_col_toggle_rect();
         let settings_title = self.settings_title_rect();
         // Caret blink for the commit-modal message box, computed before `g`
         // borrows `self.gpu` (the blink helper takes `&self`).
-        let commit_caret_on = self.cursor_blink_on(std::time::Instant::now());
+        let field_caret_on = self.cursor_blink_on(std::time::Instant::now());
         // 칸마다 남은 완료 번쩍. 그리기 패스는 gpu 를 빌린 채라 여기서 미리 잰다. 머리가 없는 칸도 같은 테두리로 빛난다.
         let done_flash: std::collections::HashMap<String, (f32, [u8; 4])> = {
             let fronts: Vec<(String, String)> = {
@@ -2353,9 +2322,9 @@ impl App {
             if g.window_material() {
                 // Side columns tint the material on their own; layering this under them would double the tint.
                 let (left, right) = if sidebar_on_right {
-                    (git_col_w, if sb_paint_w > 0.0 { sb_paint_x } else { win_px.0 / scale })
+                    (0.0, if sb_paint_w > 0.0 { sb_paint_x } else { win_px.0 / scale })
                 } else {
-                    (sb_paint_w, if git_col_w > 0.0 { git_col_x } else { win_px.0 / scale })
+                    (sb_paint_w, if guide_col_w > 0.0 { guide_col_x } else { win_px.0 / scale })
                 };
                 let base = crate::window_glass::over_material(theme::titlebar_bg());
                 let win_h = win_px.1 / scale;
@@ -2623,10 +2592,9 @@ impl App {
                 let seam = if sidebar_on_right { sb_paint_x } else { sb_paint_w - 1.0 };
                 g.rect(seam, 0.0, 1.0, sb_win_h, theme::border());
             }
-            if git_col_w > 0.0 {
-                g.rect(git_col_x, 0.0, git_col_w, sb_win_h, tint(git_col_bg));
-                let seam = if sidebar_on_right { git_col_x + git_col_w - 1.0 } else { git_col_x };
-                g.rect(seam, 0.0, 1.0, sb_win_h, theme::border());
+            if guide_col_w > 0.0 {
+                g.rect(guide_col_x, 0.0, guide_col_w, sb_win_h, tint(guide_col_bg));
+                g.rect(guide_col_x, 0.0, 1.0, sb_win_h, theme::border());
             }
             if sb_sliding { g.push_clip(sb_paint_x, 0.0, sb_paint_w, sb_win_h); }
             let new_room_key = self.tmux.is_none();
@@ -2654,10 +2622,6 @@ impl App {
                 g.icon_tip(rect, Tip::shortcut("설정 열기", Shortcut::Settings));
             }
 
-            if let Some(rect) = git_col_toggle {
-                crate::native_controls::toolbar_button(g, rect, sb_cursor, if sidebar_on_right { "panel-left" } else { "panel-right" }, git_col_w > 0.0);
-                g.icon_tip(rect, Tip::name(if git_col_w > 0.0 { "정보 칼럼 닫기" } else { "정보 칼럼 열기" }));
-            }
             over(g, false);
             // Windows frameless window controls (min / max / close) at the
             // strip's right edge. Native decorations are off on Windows, so we
@@ -2878,7 +2842,7 @@ impl App {
                     pad + gl + 7.0 + tw + bw + mw + pad
                 };
                 let win_w = win_px.0 / scale;
-                let right_lim = settings_title.or(git_col_toggle).map_or(win_w - 8.0, |(x, ..)| x - 12.0);
+                let right_lim = settings_title.map_or(win_w - 8.0, |(x, ..)| x - 12.0);
                 // 경로는 파일트리 칼럼 오른쪽에 붙은 표시라, 그 칼럼이 좁아지면 함께
                 // 줄어야 한다. 안 줄이면 640px 창에서 132px 칼럼 옆의 경로가 250px
                 // 자리까지 뻗어, 가운데 서야 할 이름 칩을 오른쪽으로 밀어냈다.
@@ -3433,7 +3397,7 @@ impl App {
                         viewport: (win_px.0 / scale, sb_win_h),
                         status_h,
                         cursor: self.cursor_px,
-                        caret_on: commit_caret_on,
+                        caret_on: field_caret_on,
                         preedit: self.in_preedit.then_some(self.preedit.as_str()),
                         quick: &quick_files_list,
                         active_file: active_file.as_deref(),
@@ -3510,10 +3474,6 @@ impl App {
                 g.end_layer();
             }
             crate::layer::with(g, crate::layer::Layer::Popup, paint_shell_menu);
-            // 계정 칩 rect 는 Info 블록에서만 채워진다 — 여기서 매 프레임 비우지
-            // 않으면 칼럼을 닫아도 옛 좌표가 남아, 그 자리에 무엇이 놓이든 클릭이
-            // 계정 드롭다운에 먼저 먹힌다(2026-08-11 지적).
-            self.account_chip_rect = None;
             // Per-pane header bar. The band is the unified BG (same as the
             // body) so there's no depth seam; a bottom hairline separates it
             // from the cell grid. The active tab is marked by a raised pill +
@@ -3529,7 +3489,6 @@ impl App {
             let hover_info: Option<(String, usize)> = self.pane_tab_hover.clone();
             // Draw tab accents over the header content.
             let mut deferred_accents: Vec<(f32, f32, f32, [u8; 4])> = Vec::new();
-            let info_open = git_col_w > 0.0;
             for h in &headers {
                 // 제목 띠에 앉은 머리는 신호등·접기 단추 자리를 비켜 탭을 세운다.
                 let inset = if h.y < title_h() { (band_reserve - h.x).clamp(0.0, (h.w - 120.0).max(0.0)) } else { 0.0 };
@@ -3551,7 +3510,7 @@ impl App {
                 let tab_strip = h.tabs.len() > 1
                     && !h.is_image && !h.is_web && !h.is_editor && !h.is_markdown;
                 let icon_size = theme::ICON_SIZE;
-                let mut action_set: Vec<(&str, Option<ImageBtn>, Option<ActionKind>)> = if h.is_image {
+                let action_set: Vec<(&str, Option<ImageBtn>, Option<ActionKind>)> = if h.is_image {
                     vec![
                         ("minus", Some(ImageBtn::ZoomOut), None),
                         ("plus", Some(ImageBtn::ZoomIn), None),
@@ -3586,11 +3545,6 @@ impl App {
                     ]);
                     set
                 };
-                // 띠에 앉는 배치는 띠 오른쪽 끝의 정보 칼럼 단추를 초점 칸 머리 단추 무리 끝으로 옮겼다.
-                let info_button = crate::band_layout() && h.is_active && !self.lite;
-                if info_button {
-                    action_set.push((if sidebar_on_right { "panel-left" } else { "panel-right" }, None, Some(ActionKind::InfoColumn)));
-                }
                 // 칩 자리는 실제로 그릴 단추 무리의 폭에서 잰다. 단추 수를 넷으로 어림하던 때는
                 // 셋뿐인 터미널 칸에서 기기 칩이 「새 창」 단추에 걸쳤다(2026-12-16).
                 let n_btn = action_set.len() as f32;
@@ -3652,10 +3606,8 @@ impl App {
                     + md_popout_w
                     + md_state_w
                     + md_gap_count * 4.0;
-                // 문서 칸은 저장·보기 묶음 오른쪽에 정보 칼럼 단추 하나가 더 선다.
-                let info_w = if info_button && h.is_editor { abw + agap } else { 0.0 };
                 let btn_cluster = if h.is_editor {
-                    md_tools_w + 12.0 + info_w
+                    md_tools_w + 12.0
                 } else {
                     abw * n_btn + agap * (n_btn - 1.0).max(0.0) + 12.0
                 };
@@ -3930,7 +3882,7 @@ impl App {
                         image_btn_hits.push((h.id.clone(), k, rect));
                     }
                     if let Some(a) = action {
-                        let alternate = if a == ActionKind::InfoColumn { info_open } else { h.web_loading };
+                        let alternate = h.web_loading;
                         if let Some(tip) = pane_action_tip(a, alternate) {
                             g.icon_tip(rect, tip);
                         }
@@ -4001,7 +3953,7 @@ impl App {
                             px,
                             clip_r,
                         );
-                        if commit_caret_on {
+                        if field_caret_on {
                             g.rect(
                                 caret_x.min(clip_r),
                                 ay + (ah - afont - 2.0) / 2.0,
@@ -4053,7 +4005,7 @@ impl App {
                                 clip_r,
                             );
                         }
-                        if commit_caret_on {
+                        if field_caret_on {
                             g.rect(
                                 caret_x.min(clip_r),
                                 ay + (ah - afont - 2.0) / 2.0,
@@ -4100,7 +4052,7 @@ impl App {
                 if h.is_editor {
                     let seg_h = icon_size + 6.0;
                     let seg_y = h.y + (PANE_HEADER_HEIGHT - seg_h) / 2.0;
-                    let mut sx = h.x + h.w - 8.0 - md_tools_w - info_w;
+                    let mut sx = h.x + h.w - 8.0 - md_tools_w;
                     if !md_compact {
                         let state = if h.md_modified { "저장 안 됨" } else { "저장됨" };
                         g.draw_text(
@@ -4505,56 +4457,28 @@ impl App {
                 });
                 tab_list::note(&mut self.tab_list, drawn);
             }
-            // A compact side panel covers pane headers and footers as well as terminal cells.
-            let info_tip = if git_col_w > 0.0 && !onboarding_title {
-                g.icon_tooltips.cover((git_col_x, crate::layout_top(), git_col_w, (sb_win_h - crate::layout_top() - status_h).max(0.0)));
-                side_column::paint(
-                    g,
-                    &mut self.git,
-                    &mut self.info,
-                    &side_column::Frame {
-                        x: git_col_x,
-                        w: git_col_w,
-                        // 재질 위에서는 앞에서 이미 비치게 칠했다. 칸을 덮는 좁은 창에서만 불투명하게 다시 깐다.
-                        bg: if g.window_material() && !side_column_covers_workspace { [0; 4] } else { git_col_bg },
-                        viewport: (win_px.0 / scale, win_px.1 / scale),
-                        status_h,
-                        git: git_panel::paint::Frame {
-                            cursor: self.cursor_px,
-                            time_secs,
-                            git_view: &git_view,
-                            repo_list: &git_repo_list,
-                            repo_choice: git_repo_choice.as_ref(),
-                        },
-                    },
-                )
-            } else {
-                None
-            };
-            if !side_column_covers_workspace {
-                if let Some((.., body)) = body_rects.iter().map(|(id, body)| (id, body)).find(|(id, _)| active_pane.as_deref() == Some(id.as_str())).filter(|_| self.terminal_effects.trail.animating()) {
-                    g.push_clip(body.0, body.1, body.2, body.3);
-                    self.terminal_effects.trail.paint(g, effect, overlay.cursor_color, now);
-                    g.pop_clip();
-                }
-                kasa_gridview::overlay::paint(g, &overlay);
-                if let Some(placed) = &preedit_cursor {
-                    let cw = overlay.cell_w * overlay.font_scale;
-                    let ch = overlay.cell_h * overlay.font_scale;
-                    for &(row, start, end) in &placed.spans {
-                        g.rect(overlay.pad_x + start as f32 * cw,
-                            overlay.pad_y + (row + 1) as f32 * ch - 2.0,
-                            (end - start) as f32 * cw, 2.0, overlay.cursor_color);
-                    }
+            if let Some((.., body)) = body_rects.iter().map(|(id, body)| (id, body)).find(|(id, _)| active_pane.as_deref() == Some(id.as_str())).filter(|_| self.terminal_effects.trail.animating()) {
+                g.push_clip(body.0, body.1, body.2, body.3);
+                self.terminal_effects.trail.paint(g, effect, overlay.cursor_color, now);
+                g.pop_clip();
+            }
+            kasa_gridview::overlay::paint(g, &overlay);
+            if let Some(placed) = &preedit_cursor {
+                let cw = overlay.cell_w * overlay.font_scale;
+                let ch = overlay.cell_h * overlay.font_scale;
+                for &(row, start, end) in &placed.spans {
+                    g.rect(overlay.pad_x + start as f32 * cw,
+                        overlay.pad_y + (row + 1) as f32 * ch - 2.0,
+                        (end - start) as f32 * cw, 2.0, overlay.cursor_color);
                 }
             }
             // 오른쪽 위 알림. 승인 알림은 답할 때까지 서 있고, 나머지는 잠깐 섰다가 흐려진다.
             crate::layer::with(g, crate::layer::Layer::Popup, |g| {
                 crate::palette::paint(g, self.palette.as_mut(), self.web_find.as_ref(), if self.in_preedit { &self.preedit } else { "" },
-                    (win_px.0 / scale, sb_win_h), commit_caret_on);
+                    (win_px.0 / scale, sb_win_h), field_caret_on);
             });
             crate::term_find::paint(g, self.term_find.as_mut(), self.web_find.as_ref(), if self.in_preedit { &self.preedit } else { "" },
-                &body_rects, sb_cursor, commit_caret_on);
+                &body_rects, sb_cursor, field_caret_on);
             if self.show_pane_numbers {
                 for (id, rect) in &body_rects {
                     if let Some(identity) = pane_identities.get(id) {
@@ -4643,6 +4567,10 @@ impl App {
             crate::layer::with(g, crate::layer::Layer::Drag, |g| {
                 crate::sidebar_navigation::draw_device_drag(g, &self.info, sb_cursor)
             });
+            // 칸 메뉴의 「캐릭터·기기 바꾸기」 — 맥은 같은 항목이 NSMenu 의 하위 메뉴다.
+            crate::layer::with(g, crate::layer::Layer::Popup, |g| {
+                info::draw_pane_menu(g, sb_cursor, &mut self.info, 0.0, win_px.0 / scale, title_h(), sb_win_h - status_h)
+            });
             if self.info.machine_menu.is_some() {
                 crate::layer::with(g, crate::layer::Layer::Popup, |g| {
                     let w = tab_strip_w.max(240.0);
@@ -4650,15 +4578,9 @@ impl App {
                     info::draw_machine_menu(g, sb_cursor, &mut self.info, x, w, title_h(), sb_win_h - status_h)
                 });
             }
-            // 계정 드롭다운 — 앵커는 Info 탭 머리의 계정 행(`account_chip_rect`,
-            // info::draw_info_actions 가 채운다). 패널 본문 위로 떠야 해서 그 안에서
-            // 같이 못 그리고, 모든 pane·오버레이가 끝난 여기서 마지막에 그린다.
-            //
-            // 계정 행이 곧 계정 스위처다(사용자 요청) — 거기 보이는 한도가 **활성
-            // 계정의** 것이라, 이름을 같은 행에 적고 클릭을 전환에 쓰는 게 별도
-            // 칩보다 정직하다.
+            // 계정 드롭다운 — 모든 pane·오버레이 위로 떠야 해서 여기서 마지막에 그린다.
             // 폴러에게 「목록이 펼쳐져 있다」를 알린다. 여닫는 손잡이가 여럿이라
-            // (상태줄·Info 계정 행·설정) 각 자리에 심으면 하나를 빠뜨리는 날
+            // (상태줄·설정) 각 자리에 심으면 하나를 빠뜨리는 날
             // 플래그가 켜진 채 남아 폴러가 영영 빠른 박자로 돈다. 그리는 자리에서
             // 한 번 맞추면 그런 경로가 없다 — 닫힌 프레임이 한 번만 그려져도
             // 내려간다.
@@ -4677,9 +4599,6 @@ impl App {
                     if self.account_menu { crate::version::ensure_check(); }
                 }
             }
-            // 앵커는 **연 손잡이**를 따라간다. 손잡이가 둘이라(Info 탭 계정 행 ·
-            // 상태줄) 하나로 고정하면 다른 쪽에서 열었을 때 메뉴가 화면 반대편에
-            // 뜬다. 기록이 없으면 옛 동작대로 계정 행에 붙인다.
             g.begin_layer(crate::layer::Layer::Popup as u8);
             account_popover::paint(
                 g,
@@ -4693,7 +4612,7 @@ impl App {
                 &account_popover::Frame {
                     // 맥은 같은 메뉴를 NSPopover 로 띄운다(`account_menu_content`).
                     open: self.account_menu && !cfg!(target_os = "macos"),
-                    anchor: self.account_menu_anchor.or(self.account_chip_rect),
+                    anchor: self.account_menu_anchor,
                     viewport: (win_px.0 / scale, win_px.1 / scale),
                     status_h,
                     cursor: self.cursor_px,
@@ -4709,17 +4628,7 @@ impl App {
                 },
             );
             g.end_layer();
-            if self.git.commit_modal_open {
-                g.icon_tooltips.begin_frame();
-            }
             g.begin_layer(crate::layer::Layer::Modal as u8);
-            // 맥은 커밋·복원을 시트로 띄운다(`macos_ui::popover_sheet`).
-            if !cfg!(target_os = "macos") {
-                git_panel::paint::modal(
-                    g, &mut self.git, &git_view, (win_px.0 / scale, win_px.1 / scale),
-                    self.cursor_px, &self.preedit, commit_caret_on,
-                );
-            }
             if let Some(dlg) = &close_confirmation {
                 confirm_btn_hits = crate::mirror_close::paint_confirmation(
                     g, dlg, (win_px.0 / scale, win_px.1 / scale), self.cursor_px, close_anchor,
@@ -4977,7 +4886,7 @@ impl App {
             let menu = menu_open || self.account_menu
                 || self.info.machine_menu.is_some() || self.info.pane_menu.is_some()
                 || self.sidebar_menu.is_some() || self.info.navigation.room_menu.is_some()
-                || self.file_tree.ctx_menu.is_some() || self.git.panel_menu_open();
+                || self.file_tree.ctx_menu.is_some();
             if modal && !cfg!(target_os = "macos") {
                 g.begin_layer(crate::layer::Layer::Tooltip as u8);
                 Self::paint_icon_tooltip(g, cursor, (win_px.0 / scale, win_px.1 / scale));
@@ -4993,13 +4902,13 @@ impl App {
                 let win_h = win_px.1 / scale;
                 g.begin_layer(crate::layer::Layer::Tooltip as u8);
                 if !Self::paint_icon_tooltip(g, cursor, (win_w, win_h)) && self.statusbar.popover.is_none()
-                    && self.restore_prompt.is_none() && onboarding_snapshot.is_none() && !self.git.commit_modal_open
+                    && self.restore_prompt.is_none() && onboarding_snapshot.is_none()
                     && !self.image_preview.owns(preview_window_id) && !self.media_preview.owns(preview_window_id)
                 {
                     let disk_tip = self.disk_warning.card.zip(disk_card.as_ref())
                         .filter(|((x, y, w, h), _)| sb_cursor.0 >= *x && sb_cursor.0 < x + w && sb_cursor.1 >= *y && sb_cursor.1 < y + h)
                         .map(|((x, y, _, _), card)| (x, y, card.tip.clone()));
-                    let tip = disk_tip.or(tray_tip).or(sb_tips.0).or(info_tip).or_else(|| {
+                    let tip = disk_tip.or(tray_tip).or(sb_tips.0).or_else(|| {
                         (!self.tabs_on_top && tab_strip_w > 0.0 && sb_cursor.0 >= tab_strip_x && sb_cursor.0 < tab_strip_x + tab_strip_w)
                             .then(|| crate::sidebar_navigation::hover_history(&self.info, sb_cursor))
                             .flatten()

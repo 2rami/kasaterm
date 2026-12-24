@@ -585,6 +585,7 @@ pub struct FocusFacts {
     pub ask: Option<FocusAsk>,
 }
 
+
 /// Info 카드의 mod 몫 — 그 칸이 mod 칸일 때만.
 pub fn focus_facts(surface: &str) -> Option<FocusFacts> {
     facts_of(surface, &live(surface)?)
@@ -649,20 +650,12 @@ fn facts_of(surface: &str, state: &ModState) -> Option<FocusFacts> {
 
 static SEQS: LazyLock<Mutex<HashMap<String, u64>>> = LazyLock::new(Default::default);
 static SEQ_WAKE: LazyLock<tokio::sync::Notify> = LazyLock::new(tokio::sync::Notify::new);
-static FOCUS_LISTENER: OnceLock<Listener> = OnceLock::new();
 
-/// mod 사실이 바뀐 칸마다 부를 자리 — 도구 하나가 시작·끝나도 부른다(`set_listener` 는 판정이 바뀔 때만). 앱이 한 번 건다.
-pub fn set_focus_listener(listener: impl Fn(&str) + Send + Sync + 'static) {
-    let _ = FOCUS_LISTENER.set(Arc::new(listener));
-}
 
-/// 그 칸의 mod 사실이 바뀌었다 — 기다리는 쪽(GUI·다른 기기의 긴 폴링)을 깨운다.
+/// 그 칸의 mod 사실이 바뀌었다 — 기다리는 쪽(폰의 긴 폴링)을 깨운다.
 fn bump(surface: &str) {
     *SEQS.lock().unwrap().entry(surface.to_string()).or_default() += 1;
     SEQ_WAKE.notify_waiters();
-    if let Some(listener) = FOCUS_LISTENER.get() {
-        listener(surface);
-    }
 }
 
 /// 그 칸의 mod 사실 버전 번호. 바뀐 적 없으면 0.

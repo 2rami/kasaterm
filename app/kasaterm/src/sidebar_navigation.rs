@@ -1056,8 +1056,8 @@ pub(crate) fn hover_history(info: &state::InfoState, cursor: (f32, f32)) -> Opti
 impl App {
     /// 격리 앱에서 사이드바 탐색을 단계별로 눌러 보는 프로브. 켜려면 네 가지가 함께
     /// 필요하다 — `KASATERM_WINDOW_SIZE`(검증 실행 표시) · `KASATERM_AUTODECKTIP=1`
-    /// (사이드바가 기본으로 열림) · `KASATERM_AUTOINFO=rooms` + `KASATERM_AUTOINFO_MS=2000`
-    /// (「맥북」 픽스처는 Info 타이머가 돌아야 심긴다) · `KASATERM_MACHINES='[]'`.
+    /// (사이드바가 기본으로 열림) · `KASATERM_SIDEBAR_SAMPLE_MS=2000`
+    /// (「맥북」 표본을 심는다) · `KASATERM_MACHINES='[]'`.
     /// 결과는 `KASATERM_AUTONAV_DIR/navigation.log` 와 단계별 png.
     pub(crate) fn run_pending_sidebar_navigation_probe(&mut self, event_loop: &ActiveEventLoop) {
         self.run_pending_sidebar_room_cards_probe(event_loop);
@@ -1067,13 +1067,13 @@ impl App {
         self.run_pending_sidebar_responsive_probe(event_loop);
         use std::sync::{Mutex, OnceLock};
         if !crate::verification_run()
-            || !std::env::var("KASATERM_AUTOINFO").is_ok_and(|v| v == "rooms")
+            || std::env::var_os("KASATERM_SIDEBAR_SAMPLE_MS").is_none()
             || !std::env::var("KASATERM_MACHINES").is_ok_and(|v| v == "[]")
         { return; }
         let Ok(folder) = std::env::var("KASATERM_AUTONAV_DIR") else { return; };
         static STEP: OnceLock<Mutex<(Instant, usize)>> = OnceLock::new();
         let mut step = STEP.get_or_init(|| Mutex::new((Instant::now(), 0))).lock().unwrap();
-        // Autoinfo rebuilds its display-only fixture every tick, including between probe stages.
+        // The sample is rebuilt every tick, including between probe stages.
         if step.1 >= 6 {
             if let Some(machine) = self.info.machines_col.machines.iter_mut().find(|m| m.label == "맥북") {
                 if !machine.remote.iter().any(|row| row.remote_id == "%nav-probe-0") {

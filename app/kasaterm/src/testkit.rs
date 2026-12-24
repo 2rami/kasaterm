@@ -2075,13 +2075,10 @@ impl App {
         if std::env::var("KASATERM_AUTOSTASH_HOLD").is_ok() {
             // 배치도를 눈으로 볼 때 — 숨기기 전에 멈춘다. 숨긴 뒤에는 칸이 줄어
             // 정작 확인하려던 "분할 모양이 맞나"를 못 본다.
-            // `_INFO=1` 이면 방을 하나 더 만들고 Info 를 켠다 — 방 머리 밴드는
+            // `_ROOMS=1` 이면 방을 하나 더 만든다 — 방 머리 밴드는
             // 경계를 보이려는 것이라 **방이 둘 이상일 때만** 확인이 된다.
-            if std::env::var("KASATERM_AUTOSTASH_INFO").is_ok() {
+            if std::env::var("KASATERM_AUTOSTASH_ROOMS").is_ok() {
                 self.new_window();
-                if !self.git.col_visible {
-                    self.toggle_git_col();
-                }
             }
             self.render_frame();
             // 복원이 되살리기 목록을 채웠는지도 같은 자리에서 밝힌다 — 재시작으로
@@ -2195,15 +2192,12 @@ impl App {
             back.iter().any(|l| *l == victim),
             stack(self)
         );
-        // `_INFO=1` — 검증을 다 지난 뒤 **그림용 상태**를 세운다(넷을 한 캡처에).
+        // `_ROOMS=1` — 검증을 다 지난 뒤 **그림용 상태**를 세운다(넷을 한 캡처에).
         // 되돌리기가 방금 숨긴 것을 되살렸으므로 흐린 줄을 보려면 다시 치워야 하고,
         // 방 머리 밴드는 방이 둘 이상일 때만 확인이 된다.
-        if std::env::var("KASATERM_AUTOSTASH_INFO").is_ok() {
+        if std::env::var("KASATERM_AUTOSTASH_ROOMS").is_ok() {
             self.stash_pane(&victim);
             self.new_window();
-            if !self.git.col_visible {
-                self.toggle_git_col();
-            }
             // 방을 하나 더 만들면 활성이 그쪽으로 옮겨간다 — 배치도가 가리키는 방과
             // 화면에 뜬 방이 갈리면 그림이 오히려 헷갈리므로 원래 방으로 돌아온다.
             self.switch_window(0);
@@ -2567,15 +2561,67 @@ impl App {
         eprintln!("[zoomprobe] zoomed={target}");
         probe(self, "after");
     }
-    /// Headless Info 패널 repro: `KASATERM_AUTOINFO_MS` 뒤에 우측 칼럼을 열고
-    /// Info 탭으로 넘긴다. 그 탭은 클릭으로만 갈 수 있어 캡처 하네스에서 볼
-    /// 방법이 없었다 — 프로세스·포트 목록은 눈으로 봐야 폭·정렬을 판단한다.
-    /// AUTOSEND 로 pane 에 자식 프로세스를 물려두면 목록이 채워진 채 찍힌다.
-    ///
-    /// `KASATERM_AUTOINFO=hover|menu` 를 주면 탭이 열리고 1.5초 뒤(첫 수집이
-    /// 끝나 행 좌표가 생긴 뒤) 첫 프로세스 행에 커서를 올리거나 우클릭 메뉴를
-    /// 띄운다. 종료(×) 버튼과 메뉴는 호버·우클릭에만 나타나 정적 캡처로는
-    /// 존재 자체를 확인할 수 없다.
+    /// 사이드바 검증의 표본 — `KASATERM_SIDEBAR_SAMPLE_MS` 가 지나면 다른 기기 「맥북」의 방 셋을 매 틱 다시 심는다.
+    /// 화면 표시용이라 실제 연결이나 원격 실행의 증거가 아니다.
+    pub(crate) fn run_pending_sidebar_sample(&mut self) {
+        use std::sync::OnceLock;
+        static DUE: OnceLock<Option<Instant>> = OnceLock::new();
+        let due = DUE.get_or_init(|| {
+            let ms = std::env::var("KASATERM_SIDEBAR_SAMPLE_MS").ok()?.parse::<u64>().ok()?;
+            crate::verification_run().then(|| Instant::now() + std::time::Duration::from_millis(ms))
+        });
+        if due.is_none_or(|due| Instant::now() < due) { return; }
+        self.info.machines_col.machines = vec![crate::state::MachinesColMachine {
+            label: "맥북".into(), online: true, ago_secs: Some(0), outdated: false,
+            closed: 0, web_shells: Vec::new(), link: Default::default(),
+            mirrored: vec![crate::state::MachinesColRow {
+                background: false, behind: None, done_until_ms: None,
+                pane: "%2".into(), remote_id: "%13".into(), name: "별솔".into(),
+                title: "브라우저 연동".into(), status: "working".into(),
+                room: "방 1 · 브라우저".into(), remote_cwd: String::new(), closed: false,
+                rect: Some([0.0, 0.0, 1.0, 1.0]), window: Some(0), tab_of: None,
+                attention_kind: None,
+                error: None, program: None, surface_key: None,
+            }],
+            remote: vec![crate::state::MachinesColRow {
+                background: false, behind: None, done_until_ms: None,
+                pane: String::new(), remote_id: "%4".into(), name: "미나모".into(),
+                title: "모바일 연결".into(), status: "idle".into(),
+                room: "방 2 · 모바일".into(), remote_cwd: String::new(), closed: false,
+                rect: Some([0.0, 0.0, 0.6, 1.0]), window: Some(1), tab_of: None,
+                attention_kind: None,
+                error: None, program: None, surface_key: None,
+            }, crate::state::MachinesColRow {
+                background: false, behind: None, done_until_ms: None,
+                pane: String::new(), remote_id: "%5".into(), name: "카제".into(),
+                title: "탭 학생".into(), status: "idle".into(),
+                room: "방 2 · 모바일".into(), remote_cwd: String::new(), closed: false,
+                rect: Some([0.0, 0.0, 0.6, 1.0]), window: Some(1), tab_of: Some("%4".into()),
+                attention_kind: None,
+                error: None, program: None, surface_key: None,
+            }, crate::state::MachinesColRow {
+                background: false, behind: None, done_until_ms: None,
+                pane: String::new(), remote_id: "%6".into(), name: "호수".into(),
+                title: "옆 자리".into(), status: "waiting".into(),
+                room: "방 2 · 모바일".into(), remote_cwd: String::new(), closed: false,
+                rect: Some([0.6, 0.0, 0.4, 1.0]), window: Some(1), tab_of: None,
+                attention_kind: Some("permission".into()),
+                error: None, program: None, surface_key: None,
+            }, crate::state::MachinesColRow {
+                // 같은 `waiting` 낱말인데 주황으로 부르지 않는 쪽 — 화면에서 둘을
+                // 나란히 놓아야 가름이 도로 무너졌을 때 눈에 띈다.
+                background: false, behind: None, done_until_ms: None,
+                pane: String::new(), remote_id: "%7".into(), name: "시오".into(),
+                title: "다음 지시 기다림".into(), status: "waiting".into(),
+                room: "방 3 · 방치".into(), remote_cwd: String::new(), closed: false,
+                rect: Some([0.0, 0.0, 1.0, 1.0]), window: Some(2), tab_of: None,
+                attention_kind: Some("idle".into()),
+                error: None, program: None, surface_key: None,
+            }],
+        }];
+        self.info.machines_col.last_refresh = Some(Instant::now());
+    }
+
     /// `KASATERM_AUTOTITLESYNC_MS` — claude 안에서 친 `/rename` 이 pane 탭 이름까지
     /// 닿는지, 그리고 **앞서 꽂힌 카사텀 제목도 세션 이름이 덮는지** 한 프레임에 잇달아 잰다.
     ///
@@ -2802,260 +2848,31 @@ impl App {
         writeln!(f, "{line}")
     }
 
-    /// Function-local statics — struct App 은 건드리지 않는다(병렬 작업 규칙).
-    pub(crate) fn run_pending_autoinfo(&mut self) {
+
+
+    /// `KASATERM_AUTOFTSCROLL="<px>"` — 파일트리를 켜고 그만큼 민다. `_MS` 로 시각을 옮긴다(기본 5000).
+    /// 스크롤 값은 그리기 쪽 `clamp` 가 다시 잡으므로 요청값과 실제값을 함께 적는다. 목록을 채우는 쪽이 스크롤을 되돌릴 수
+    /// 있어 로그는 한 번만 적고 세우는 것은 매 틱 한다.
+    pub(crate) fn run_pending_autoftscroll(&mut self) {
         use std::sync::atomic::{AtomicBool, Ordering};
         use std::sync::OnceLock;
-        static DUE: OnceLock<Option<Instant>> = OnceLock::new();
-        static OPENED: AtomicBool = AtomicBool::new(false);
-        static ACTED: AtomicBool = AtomicBool::new(false);
-        let due = DUE.get_or_init(|| {
-            std::env::var("KASATERM_AUTOINFO_MS")
-                .ok()
-                .and_then(|s| s.parse::<u64>().ok())
-                .map(|ms| Instant::now() + std::time::Duration::from_millis(ms))
-        });
-        let Some(due) = due else { return };
-        if Instant::now() < *due {
-            return;
-        }
-        if !OPENED.swap(true, Ordering::Relaxed) {
-            if !self.git.col_visible {
-                self.toggle_git_col();
-            }
-            self.info.scroll = 0.0;
-            eprintln!("[autoinfo] Info 탭 열림 (col_visible={})", self.git.col_visible);
-            return;
-        }
-        let preview = std::env::var("KASATERM_AUTOINFO").unwrap_or_default();
-        if crate::verification_run() && matches!(preview.as_str(), "mirrors" | "rooms") {
-            self.info.view = crate::info::InfoSnap {
-                panes: vec![
-                    crate::info::PaneGroup { pane: "%0".into(), label: "코사메".into(),
-                        shell: "zsh".into(), shell_pid: 123, ..Default::default() },
-                    crate::info::PaneGroup { pane: "%1".into(), label: "아사히".into(),
-                        machine: Some("맥미니".into()), active: true,
-                        session: "아주 긴 세션 제목이 있어도 실행하는 기기 이름은 남아야 해요".into(),
-                        cwd: "/workspace/remote-project".into(), ..Default::default() },
-                    crate::info::PaneGroup { pane: "%2".into(), label: "하스".into(),
-                        machine: Some("맥북".into()), ..Default::default() },
-                ], ..Default::default()
-            };
-            self.info.machines_col.machines.clear();
-            if preview == "rooms" {
-                use crate::info::{PaneGroup, ProcKind, ProcRow};
-                self.info.view.panes = vec![
-                    PaneGroup { pane: "%0".into(), label: "코사메".into(),
-                        window: 0, window_label: "앱 개발".into(),
-                        session: "복원 입력 수정".into(), shell: "zsh".into(), shell_pid: 120,
-                        rows: vec![ProcRow { pid: 121, name: "codex".into(),
-                            kind: ProcKind::Codex, ..Default::default() }], ..Default::default() },
-                    PaneGroup { pane: "%2".into(), label: "별솔".into(),
-                        window: 0, window_label: "앱 개발".into(),
-                        machine: Some("맥북".into()), active: true,
-                        session: "브라우저 연동".into(), ..Default::default() },
-                    PaneGroup { pane: "%1".into(), label: "나래".into(),
-                        window: 1, window_label: "브랜딩".into(),
-                        session: "브랜딩 화면".into(), shell: "zsh".into(), shell_pid: 130,
-                        rows: vec![ProcRow { pid: 131, name: "claude".into(),
-                            kind: ProcKind::Claude, ..Default::default() }], ..Default::default() },
-                ];
-                self.info.machines_col.machines = vec![crate::state::MachinesColMachine {
-                    label: "맥북".into(), online: true, ago_secs: Some(0), outdated: false,
-                    closed: 0, web_shells: Vec::new(), link: Default::default(),
-                    mirrored: vec![crate::state::MachinesColRow {
-                        background: false, behind: None, done_until_ms: None,
-                        pane: "%2".into(), remote_id: "%13".into(), name: "별솔".into(),
-                        title: "브라우저 연동".into(), status: "working".into(),
-                        room: "방 1 · 브라우저".into(), remote_cwd: String::new(), closed: false,
-                        rect: Some([0.0, 0.0, 1.0, 1.0]), window: Some(0), tab_of: None,
-                        attention_kind: None,
-                        error: None, program: None, surface_key: None,
-                    }],
-                    remote: vec![crate::state::MachinesColRow {
-                        background: false, behind: None, done_until_ms: None,
-                        pane: String::new(), remote_id: "%4".into(), name: "미나모".into(),
-                        title: "모바일 연결".into(), status: "idle".into(),
-                        room: "방 2 · 모바일".into(), remote_cwd: String::new(), closed: false,
-                        rect: Some([0.0, 0.0, 0.6, 1.0]), window: Some(1), tab_of: None,
-                        attention_kind: None,
-                        error: None, program: None, surface_key: None,
-                    }, crate::state::MachinesColRow {
-                        background: false, behind: None, done_until_ms: None,
-                        pane: String::new(), remote_id: "%5".into(), name: "카제".into(),
-                        title: "탭 학생".into(), status: "idle".into(),
-                        room: "방 2 · 모바일".into(), remote_cwd: String::new(), closed: false,
-                        rect: Some([0.0, 0.0, 0.6, 1.0]), window: Some(1), tab_of: Some("%4".into()),
-                        attention_kind: None,
-                        error: None, program: None, surface_key: None,
-                    }, crate::state::MachinesColRow {
-                        background: false, behind: None, done_until_ms: None,
-                        pane: String::new(), remote_id: "%6".into(), name: "호수".into(),
-                        title: "옆 자리".into(), status: "waiting".into(),
-                        room: "방 2 · 모바일".into(), remote_cwd: String::new(), closed: false,
-                        rect: Some([0.6, 0.0, 0.4, 1.0]), window: Some(1), tab_of: None,
-                        attention_kind: Some("permission".into()),
-                        error: None, program: None, surface_key: None,
-                    }, crate::state::MachinesColRow {
-                        // 같은 `waiting` 낱말인데 주황으로 부르지 않는 쪽 — 화면에서 둘을
-                        // 나란히 놓아야 가름이 도로 무너졌을 때 눈에 띈다.
-                        background: false, behind: None, done_until_ms: None,
-                        pane: String::new(), remote_id: "%7".into(), name: "시오".into(),
-                        title: "다음 지시 기다림".into(), status: "waiting".into(),
-                        room: "방 3 · 방치".into(), remote_cwd: String::new(), closed: false,
-                        rect: Some([0.0, 0.0, 1.0, 1.0]), window: Some(2), tab_of: None,
-                        attention_kind: Some("idle".into()),
-                        error: None, program: None, surface_key: None,
-                    }],
-                }];
-            }
-            self.info.machines_col.last_refresh = Some(Instant::now());
-            if !ACTED.swap(true, Ordering::Relaxed) {
-                eprintln!("[autoinfo] display-only fixture: {preview}");
-            }
-            return;
-        }
-    }
-
-    /// 스크롤을 **경계에 걸친 자리**에 세워 두는 구멍. 잘라내기(시저) 작업은
-    /// "위로 반쯤 나간 행이 헤더를 덮나"를 봐야 하는데, 그 상태는 목록을 조금
-    /// 밀어야만 나온다 — 스크롤이 0 이면 첫 행이 마침 경계에 딱 붙어 있어 클리핑이
-    /// 있으나 없으나 그림이 같고, 그래서 **없는 클리핑이 통과해 버린다**.
-    ///
-    /// - `KASATERM_AUTOCOLSCROLL="[info:]<px>"` — 우측 칼럼(Info)을 열고 본문을 `px` 만큼 민다.
-    /// - `KASATERM_AUTOFTSCROLL="<px>"` — 파일트리를 켜고 그만큼 민다.
-    /// - `_MS` 로 시각을 옮긴다(기본 5000). 캡처(`AUTOCAPTURE_MS`)보다 앞에 둘 것.
-    ///
-    /// 스크롤 값은 그리기 쪽 `clamp` 가 다시 잡는다 — 목록이 짧아 밀 데가 없으면
-    /// 0 으로 돌아오고, 로그에 요청값과 실제값이 함께 찍혀 "하네스는 돌았는데
-    /// 화면이 안 움직인 것"과 "하네스가 안 돈 것"이 구분된다.
-    ///
-    /// **두 단계로 나뉜다.** 먼저 칼럼을 열고, 1.5초 뒤에 스크롤을 넣는다. Info 목록은
-    /// 워커 스레드가 채우므로(`ps`) 칼럼을 연 프레임에는 아직 0행이다 — 그 자리에서
-    /// 밀면 clamp 가 통째로 먹고 **스크롤이 0 인 화면을 "밀어 봤다"고 찍게 된다**.
-    /// 옛 「<탭>:<px>」 꼴은 `info`(옛 「원격」 `machines`·`share` 포함)만 받는다 — 다른 탭은 없어졌다.
-    fn autocolscroll_px() -> Option<f32> {
-        let spec = std::env::var("KASATERM_AUTOCOLSCROLL").ok()?;
-        let px = match spec.split_once(':') {
-            Some(("info" | "machines" | "share", px)) => px,
-            Some((other, _)) => {
-                eprintln!("[autocolscroll] 모르는 탭 {other:?} — 오른쪽 열은 info 하나다");
-                return None;
-            }
-            None => spec.as_str(),
-        };
-        match px.trim().parse::<f32>() {
-            Ok(v) => Some(v),
-            Err(_) => {
-                eprintln!("[autocolscroll] 픽셀이 숫자가 아니다: {px:?}");
-                None
-            }
-        }
-    }
-
-    pub(crate) fn run_pending_autocolscroll(&mut self) {
-        use std::sync::atomic::{AtomicBool, Ordering};
-        use std::sync::OnceLock;
-        static DUE: OnceLock<Option<Instant>> = OnceLock::new();
-        static OPENED: AtomicBool = AtomicBool::new(false);
+        static DUE: OnceLock<Option<(Instant, f32)>> = OnceLock::new();
         static FIRED: AtomicBool = AtomicBool::new(false);
         let due = DUE.get_or_init(|| {
-            let any = std::env::var_os("KASATERM_AUTOCOLSCROLL").is_some()
-                || std::env::var_os("KASATERM_AUTOFTSCROLL").is_some();
-            any.then(|| {
-                let ms: u64 = std::env::var("KASATERM_AUTOCOLSCROLL_MS")
-                    .ok()
-                    .and_then(|s| s.parse().ok())
-                    .unwrap_or(5000);
-                Instant::now() + std::time::Duration::from_millis(ms)
-            })
+            let px = std::env::var("KASATERM_AUTOFTSCROLL").ok()?.trim().parse().ok()?;
+            let ms = std::env::var("KASATERM_AUTOFTSCROLL_MS").ok().and_then(|s| s.parse().ok()).unwrap_or(5000);
+            Some((Instant::now() + std::time::Duration::from_millis(ms), px))
         });
-        let Some(due) = due else { return };
-        if FIRED.load(Ordering::Relaxed) && std::env::var_os("KASATERM_AUTOCOLSCROLL_ONCE").is_some() { return; }
-        if Instant::now() < *due {
-            return;
-        }
-        if !OPENED.swap(true, Ordering::Relaxed) {
-            if Self::autocolscroll_px().is_some() {
-                if !self.git.col_visible {
-                    self.toggle_git_col();
-                }
-                self.chrome_dirty = true;
-                eprintln!("[autocolscroll] 칼럼 열림 — 목록이 차기를 1.5초 기다린다");
-            }
-            return;
-        }
-        if Instant::now() < *due + std::time::Duration::from_millis(1500) {
-            return;
-        }
-        // 로그는 한 번만, **세우는 것은 매 틱**이다. 목록을 채우는 pump 들이
-        // 자기 판단으로 스크롤을 0 으로 되돌리기 때문이다 — `pump_info` 는 pane
-        // 집합이 달라지면(첫 수집이 곧 그 경우다) 되돌린다. 한 번만 세우면 그
-        // 되돌림이 캡처 직전에 끼어들어 **스크롤이 0 인 화면을 「밀어 봤다」고
-        // 찍는다**(실측: Info 탭이 그랬다).
+        let Some((at, px)) = *due else { return };
+        if Instant::now() < at { return; }
         let first = !FIRED.swap(true, Ordering::Relaxed);
-        if let Ok(px) = std::env::var("KASATERM_AUTOFTSCROLL") {
-            match px.trim().parse::<f32>() {
-                Ok(px) => {
-                    if !self.file_tree.visible {
-                        self.toggle_file_tree();
-                    }
-                    if first {
-                        self.refresh_file_tree();
-                    }
-                    self.file_tree.scroll = px;
-                    // 그리기가 clamp 하므로 한 프레임 태운 뒤에 실제값을 읽는다.
-                    self.render_frame();
-                    if first {
-                        eprintln!(
-                            "[autocolscroll] 파일트리 요청={px} 실제={} 항목={}",
-                            self.file_tree.scroll,
-                            self.file_tree.nodes.len()
-                        );
-                    }
-                }
-                Err(_) if first => {
-                    eprintln!("[autocolscroll] AUTOFTSCROLL 이 숫자가 아니다: {px:?}")
-                }
-                Err(_) => {}
-            }
-        }
-        let Some(px) = Self::autocolscroll_px() else { return };
-        // `KASATERM_AUTOCOLWHEEL=<노치>` — 스크롤을 **손으로 세우는 대신 칼럼 위에서
-        // 휠을 굴린다.** 값을 대입하는 길은 스크롤 상한 계산을 통째로 건너뛰므로,
-        // 「끝까지 스크롤이 닿나」는 이 길로만 물을 수 있다. 음수면 위로 굴린다.
-        //
-        // 이 갈래에서는 스크롤 재설정을 **첫 틱에만** 한다 — 매 틱 다시 세우면 그
-        // 대입이 휠이 밀어 둔 자리를 도로 지운다.
-        let wheel = std::env::var("KASATERM_AUTOCOLWHEEL")
-            .ok()
-            .and_then(|s| s.trim().parse::<i32>().ok());
-        if wheel.is_none() || first {
-            self.info.scroll = px;
-        }
-        self.chrome_dirty = true;
+        if !self.file_tree.visible { self.toggle_file_tree(); }
+        if first { self.refresh_file_tree(); }
+        self.file_tree.scroll = px;
         self.render_frame();
-        if !first {
-            return;
+        if first {
+            eprintln!("[autoftscroll] 요청={px} 실제={} 항목={}", self.file_tree.scroll, self.file_tree.nodes.len());
         }
-        if let Some(notches) = wheel {
-            use winit::event::MouseScrollDelta;
-            let (gx, gw) = (self.git_col_x(), self.git_col_w());
-            self.cursor_px = (gx + gw * 0.5, title_h() + 200.0);
-            let step = if notches >= 0 { -1.0 } else { 1.0 };
-            for _ in 0..notches.abs() {
-                self.handle_wheel(MouseScrollDelta::LineDelta(0.0, step));
-            }
-            self.render_frame();
-        }
-        // 읽는 것은 휠까지 굴린 **뒤**다. 앞에서 읽으면 대입한 값을 그대로 되읽어
-        // 「휠이 안 먹었다」와 구분이 안 된다. 행 수는 요청과 실제가 갈렸을 때
-        // 「clamp 이 먹었다」와 「목록이 아직 안 찼다」를 가르는 단서다.
-        eprintln!(
-            "[autocolscroll] 요청={px} 실제={} 내용={:.0}",
-            self.info.scroll,
-            self.info.content_h
-        );
     }
     /// `KASATERM_FORCE_HANDLE_MENU=*` → 활성 pane 의 ⋮ 메뉴를 연다. 이 env 는
     /// 생성자에서 pane id 를 그대로 받는데(main.rs), 로컬 PTY 모드의 leaf id 는
@@ -3986,17 +3803,6 @@ impl App {
                 ws.panes.get(*leaf).is_some_and(|p| p.tabs.iter().any(|tab| names(tab.pid.as_deref().unwrap_or(leaf), id)))
             }).map(str::to_string)
         };
-        // `git:path`·`git:branch`·`git:caret`·`git:info` — git 칼럼의 경로·가지 머리, 커밋 버튼 ⌄, 맨 위 칸 카드의 ⋯(메뉴를 여는 자리).
-        if let Some(part) = spot.strip_prefix("git:") {
-            let rect = match part {
-                "info" => self.info.focus_menu_rect,
-                "path" => self.git.path_hdr_rect,
-                "branch" => self.git.branch_hdr_rect,
-                "caret" => self.git.commit_caret_rect,
-                _ => None,
-            };
-            return rect.map(|r| center(&r));
-        }
         if let Some(pane) = spot.strip_prefix("handle:") {
             let leaf = leaf_named(pane).unwrap_or_else(|| pane.to_string());
             return self.pane_handle_rects.iter().find(|(id, _)| *id == leaf).map(|(_, r)| center(r));
@@ -4143,16 +3949,7 @@ impl App {
         };
         match step {
             0 => {
-                // 손잡이가 둘이다 — Info 탭 pill(기본)과 늘 보이는 상태줄 세그먼트.
-                // `KASATERM_AUTOPILLCLICK=status` 로 후자를 누른다. 두 손잡이는 창의
-                // 위/아래 끝이라 메뉴가 펼쳐질 방향이 반대고, 그 방향 계산이 실제로
-                // 틀렸던 자리다(상태줄에서 열면 메뉴가 창 밖으로 나갔다).
-                let handle = std::env::var("KASATERM_AUTOPILLCLICK").unwrap_or_default();
-                let (name, rect) = if handle == "status" {
-                    ("status", self.status_account_rect)
-                } else {
-                    ("chip", self.account_chip_rect)
-                };
+                let (name, rect) = ("status", self.status_account_rect);
                 let Some(r) = rect else {
                     eprintln!("[autopillclick] {name} rect 없음 — 손잡이가 안 그려졌다");
                     STEP.store(9, Ordering::Relaxed);
@@ -5659,9 +5456,6 @@ impl App {
                 }
                 if self.collapsed_windows.contains(&self.active_window) {
                     self.toggle_window_expand(self.active_window);
-                }
-                if !self.git.col_visible {
-                    self.toggle_git_col();
                 }
                 // 펼침은 애니메이션이라 첫 프레임엔 카드가 납작해 칸 rect 가 하나도
                 // 안 실린다 — 다 펴질 때까지 프레임을 돌린다(autostash 와 같은 이유).

@@ -49,7 +49,6 @@ enum AutoStep {
     /// ⋮ 메뉴의 대화 보기 칸 위에 커서를 둔다(툴팁 확인).
     HoverMenu,
     /// Info 「내 프롬프트」 n 번째로 옮긴다.
-    Jump(usize),
     /// 스크롤바 홈의 그 비율 자리를 눌러 다른 비율까지 끈다.
     Bar(f32, f32),
 }
@@ -1074,22 +1073,6 @@ impl App {
         })
     }
 
-    /// Info 「내 프롬프트」의 그 질문을 이 보기 맨 위에 세운다. `text` 는 목록 글, `nth` 는 같은 글 중 몇 번째.
-    pub(crate) fn chat_view_jump(&mut self, id: &str, text: &str, nth: usize) -> bool {
-        let Some(pane) = self.chat_view.panes.get(id) else { return false };
-        let item = pane.feed.lock().ok().and_then(|f| {
-            let own = crate::info_prompts::own_prompt_items(&f.conv.items);
-            own.into_iter().filter(|(_, p)| p.text == text).nth(nth).map(|(i, _)| i)
-        });
-        let Some(item) = item else { return false };
-        pane.jump.set(Some(item));
-        self.selection = None;
-        self.chrome_dirty = true;
-        if let Some(w) = &self.window {
-            w.request_redraw();
-        }
-        true
-    }
 }
 
 impl App {
@@ -1109,7 +1092,6 @@ impl App {
                         "scroll" => AutoStep::Scroll(arg.trim().parse().ok()?),
                         "zoom" => AutoStep::Zoom(arg.trim().parse().ok()?),
                         "hovermenu" => AutoStep::HoverMenu,
-                        "jump" => AutoStep::Jump(arg.trim().parse().ok()?),
                         "bar" => {
                             let (a, b) = arg.split_once('>')?;
                             AutoStep::Bar(a.trim().parse().ok()?, b.trim().parse().ok()?)
@@ -1151,15 +1133,6 @@ impl App {
                 AutoStep::HoverMenu => {
                     if let Some((_, r)) = self.handle_menu_hits.iter().find(|(a, _)| *a == ActionKind::ChatView) {
                         self.cursor_px = (r.0 + r.2 / 2.0, r.1 + r.3 / 2.0);
-                    }
-                }
-                AutoStep::Jump(n) => {
-                    let target = self.chat_view.panes.get(&id).and_then(|p| {
-                        let f = p.feed.lock().ok()?;
-                        crate::info_prompts::own_prompt_items(&f.conv.items).get(n).map(|(_, p)| p.text.clone())
-                    });
-                    if let Some(text) = target {
-                        self.chat_view_jump(&id, &text, 0);
                     }
                 }
                 AutoStep::Bar(from, to) => self.chat_bar_auto(from, to),

@@ -45,10 +45,6 @@ impl NativeMenu {
         self
     }
 
-    pub(crate) fn header(&mut self, label: impl Into<String>) -> &mut Self {
-        self.entries.push(Entry::Header(label.into()));
-        self
-    }
 
     pub(crate) fn submenu(&mut self, label: impl Into<String>, symbol: Option<&'static str>, build: impl FnOnce(&mut NativeMenu)) -> &mut Self {
         let mut sub = NativeMenu { entries: Vec::new(), acts: std::mem::take(&mut self.acts) };

@@ -141,8 +141,6 @@ pub(crate) enum Item {
     Switch { label: String, on: bool, tag: u64 },
     Separator,
     Progress(Option<u32>),
-    /// 한 줄 입력칸 — 글은 AppKit 이 들고(한글 조합도 시스템 IME), 누를 때 `Built::field_text` 로 읽는다.
-    Field { placeholder: String, text: String },
     /// 가운데 놓는 그림 — 한 변 `side` pt. `tag` 가 있으면 누를 수 있다.
     Image { picture: Picture, side: u32, tag: Option<u64> },
 }
@@ -322,7 +320,6 @@ pub(crate) struct Built {
     /// 단추·줄의 타깃은 약한 참조라 판이 들고 있어야 한다 — 읽지 않고 쥐고만 있는다.
     _targets: Vec<Retained<AnyObject>>,
     scroll: Option<Retained<AnyObject>>,
-    fields: Vec<Retained<AnyObject>>,
 }
 
 impl Built {
@@ -343,49 +340,12 @@ impl Built {
         }
     }
 
-    /// 다시 지은 입력칸에 쓰던 글을 잇고, 쓰던 칸이었으면 초점도 돌려준다 — 파일 목록이 새로 읽혀도 글이 날아가지 않게.
-    pub(crate) fn keep_fields(&self, old: &Built) {
-        for (new, old) in self.fields.iter().zip(&old.fields) {
-            unsafe {
-                let text: Retained<NSString> = msg_send![&**old, stringValue];
-                let _: () = msg_send![&**new, setStringValue: &*text];
-                let editor: Option<Retained<AnyObject>> = msg_send![&**old, currentEditor];
-                if editor.is_some() {
-                    let window: Option<Retained<AnyObject>> = msg_send![&**old, window];
-                    if let Some(window) = window {
-                        let _: Bool = msg_send![&*window, makeFirstResponder: &**new];
-                    }
-                }
-            }
-        }
-    }
-
-    /// `index` 번째 입력칸의 지금 글.
-    pub(crate) fn field_text(&self, index: usize) -> Option<String> {
-        let field = self.fields.get(index)?;
-        unsafe {
-            let value: Retained<NSString> = msg_send![&**field, stringValue];
-            Some(value.to_string())
-        }
-    }
-
-    /// 첫 입력칸에 초점을 준다(판이 키 창이 된 뒤).
-    pub(crate) fn focus_field(&self) {
-        let Some(field) = self.fields.first() else { return };
-        unsafe {
-            let window: Option<Retained<AnyObject>> = msg_send![&**field, window];
-            if let Some(window) = window {
-                let _: Bool = msg_send![&*window, makeFirstResponder: &**field];
-            }
-        }
-    }
 }
 
 /// 내용 뷰 — 세로 NSStackView. 줄이 많아 `max_h` 를 넘으면 줄 묶음만 NSScrollView 에 넣는다.
 pub(crate) fn build(content: &Content, owner: bus::Owner) -> Built {
     let mut targets = Vec::new();
     let mut scroll = None;
-    let mut fields = Vec::new();
     let targets = &mut targets;
     let root = unsafe {
         let stack = vstack(SPACING);
@@ -419,11 +379,6 @@ pub(crate) fn build(content: &Content, owner: bus::Owner) -> Built {
                     line
                 }
                 Item::Progress(value) => progress(*value),
-                Item::Field { placeholder, text } => {
-                    let field = text_field(placeholder, text);
-                    fields.push(field.clone());
-                    field
-                }
                 Item::Image { picture, side, tag } => picture_view(picture, f64::from(*side), *tag, owner, targets, inner),
                 Item::Row(_) => unreachable!(),
             };
@@ -438,17 +393,9 @@ pub(crate) fn build(content: &Content, owner: bus::Owner) -> Built {
         let _: () = msg_send![&*constraint, setActive: Bool::YES];
         stack
     };
-    Built { root, _targets: std::mem::take(targets), scroll, fields }
+    Built { root, _targets: std::mem::take(targets), scroll }
 }
 
-unsafe fn text_field(placeholder: &str, text: &str) -> Retained<AnyObject> {
-    unsafe {
-        let field: Retained<AnyObject> = msg_send![class(c"NSTextField"), textFieldWithString: &*ns(text)];
-        let _: () = msg_send![&*field, setPlaceholderString: &*ns(placeholder)];
-        let _: () = msg_send![&*field, setFont: &*font(13.0, false)];
-        field
-    }
-}
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -499,7 +446,6 @@ fn content_width(content: &Content) -> f64 {
             }
             Item::Segments { labels, .. } => labels.iter().map(|l| probe(l, 13.0, false) + 24.0).sum(),
             Item::Switch { label: text, .. } => probe(text, 13.0, false) + 12.0 + 40.0,
-            Item::Field { .. } => 240.0,
             Item::Image { side, .. } => f64::from(*side),
             _ => 0.0,
         };

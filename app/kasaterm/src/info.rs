@@ -1338,8 +1338,7 @@ fn native_pane_page(
                 let menu = menu.clone();
                 native.item(native_row(&row), move |app, _| {
                     let current = app.ws.lock().ok().is_some_and(|ws| {
-                        ws.active_pane.as_deref() == Some(menu.pane.as_str())
-                            && menu.surface.as_ref().is_none_or(|surface| ws.active_tab_pid(&menu.pane) == *surface)
+                        menu.surface.as_ref().is_some_and(|surface| ws.active_tab_pid(&menu.pane) == *surface)
                     });
                     if current {
                         app.run_pane_menu_item(menu, item);
@@ -1630,7 +1629,6 @@ impl App {
     /// 워커가 하나 도는 동안 다시 띄우지 않도록 `busy` 로 막는다.
     pub(crate) fn pump_info(&mut self) {
         use std::sync::atomic::Ordering::Relaxed;
-        self.info.selected_pane = self.ws.lock().ok().and_then(|ws| ws.active_pane.clone());
         // 탭 판정보다 앞이다 — "열기" 앱 목록은 Info 의 버튼뿐 아니라 우클릭
         // 메뉴·설정도 쓰는데, 훑는 데 100ms 넘게 걸리는 Spotlight 질의라
         // 누구든 처음 부르는 쪽이 프레임을 통째로 잡아먹는다. 첫 프레임에
@@ -1641,52 +1639,14 @@ impl App {
                 let _ = proxy.send_event(UserEvent::Redraw);
             });
         }
-        // 예전엔 Info 탭이 아니면 여기서 통째로 돌아섰다. 지금은 열린 포트
-        // **개수가 상태줄 칩에도** 뜨므로, 패널을 한 번도 안 열어도 세기는 해야
-        // 한다 — 안 그러면 칩이 영영 0 으로 앉아 거짓말을 한다. 대신 주기를
-        // 늦춘다(수집이 `ps` + `lsof` fork 라 상시 1.5초는 비싸고, 칩의 숫자는
-        // 초 단위로 맞을 이유가 없다).
-        // 지금 보는 칸은 자체 감시를 쓰고 전체 프로세스는 상태줄을 위해 모은다.
-        let info_open = self.git.col_visible;
-        let (target, hint) = self.info_focus_target();
-        self.info.focus_alt = self.ws.lock().ok().and_then(|ws| ws.active().and_then(|p| p.term()).map(|t| t.alt_screen)).unwrap_or(false);
-        self.info.focus.aim(target, hint, info_open);
+        // 열린 포트와 예약 **개수가 상태줄 칩에** 뜨므로 늘 센다. 수집이 `ps` + `lsof` fork 라 상시 1.5초는 비싸,
+        // 하단바 판을 펼쳤을 때만 자주 돈다.
         let watching = self.statusbar.popover.is_some();
         // 워커가 새 스냅샷을 올렸을 때만 렌더용 사본으로 옮긴다. 프레임마다
         // 잠그고 통째로 clone 하면 프로세스 수만큼의 String 할당이 60fps 로
         // 도는데, 정작 내용은 1.5초에 한 번 바뀐다.
-        //
-        // 단, **커서가 패널 위에 있는 동안은 갈아끼우지 않는다.** 프로세스가 뜨거나
-        // 포트가 하나 열리면 그 아래 행이 전부 밀리는데, 하필 그 순간 누르면 엉뚱한
-        // 것이 눌린다(사용자: "뭐 생길 때마다 왔다갔다 돼서 원하는 거 클릭 못 할 때도
-        // 있어"). 손을 치우면 그 다음 프레임에 바로 최신으로 따라잡는다 — rev 는
-        // 계속 오르고 seen_rev 만 뒤처져 있으니 조건이 저절로 다시 참이 된다.
         let rev = self.info.rev.load(Relaxed);
-        let hovering = self.info.panel_rect.is_some_and(|(px, py, pw, ph)| {
-            let (cx, cy) = self.cursor_px;
-            cx >= px && cx < px + pw && cy >= py && cy < py + ph
-        });
-        // 동결에 시한을 두는 건 `CursorLeft` 를 안 받기 때문이다 — 커서 좌표는 창을
-        // 떠나도 마지막 자리에 남으므로, 패널 위에 마우스를 얹은 채 자리를 뜨면
-        // 목록이 영영 굳는다. 시한이 지나면 한 프레임 흘려보내고 다시 언다: 손을
-        // 얹고 있는 동안에도 최신을 아주 잃지는 않으면서, 누르려는 찰나에 행이
-        // 밀릴 확률은 갱신 주기(1.5초)보다 훨씬 낮게 유지된다.
-        let now = std::time::Instant::now();
-        if hovering {
-            let since = *self.info.frozen_since.get_or_insert(now);
-            if now.duration_since(since) > std::time::Duration::from_secs(3) {
-                self.info.frozen_since = None;
-            }
-        } else {
-            self.info.frozen_since = None;
-        }
-        let frozen = hovering && self.info.frozen_since.is_some();
-        if !frozen {
-            if let Some(seen) = self.info.focus.take(&mut self.info.focus_rev) {
-                self.info.focus_view = seen;
-            }
-        }
-        if rev != self.info.seen_rev && !frozen {
+        if rev != self.info.seen_rev {
             if let Ok(g) = self.info.snap.lock() {
                 self.info.view = g.clone();
             }
@@ -1710,8 +1670,6 @@ impl App {
         if targets.is_empty() {
             return;
         }
-        // pane 이 열리거나 닫히면 목록의 뼈대가 달라진다 — 스크롤 위치를 그대로
-        // 두면 없어진 그룹 자리를 보고 있게 된다.
         let key = targets
             .iter()
             .map(|t| format!("{}:{}", t.id, t.shell_pid))
@@ -1719,7 +1677,6 @@ impl App {
             .join(",");
         if key != self.info.key {
             self.info.key = key;
-            self.info.scroll = 0.0;
         }
         self.info.last_refresh = Some(Instant::now());
         self.info.busy.store(true, Relaxed);
@@ -1941,32 +1898,35 @@ impl App {
         });
     }
 
-    pub(crate) fn open_info_pane_menu(&mut self, point: (f32, f32)) -> bool {
-        let Some((pane, surface, chat)) = self.ws.lock().ok().and_then(|ws| {
-            let pane = ws.active_pane.as_ref()?;
-            (self.info.selected_pane.as_ref() == Some(pane))
-                .then(|| (pane.clone(), ws.active_tab_pid(pane), self.pane_view_toggle(&ws, pane)))
-        }) else { return false };
+    /// 칸 `pane` 이 보이는 탭의 캐릭터·이사 메뉴. 이 앱이 쥔 셸이 없는 탭(웹·문서·거울 아닌 화면)이면 `None`.
+    fn persona_menu(&self, pane: &str, anchor: (f32, f32)) -> Option<state::PaneMenu> {
+        let surface = self.ws.lock().ok()?.active_tab_pid(pane);
+        if !self.pty.contains_key(&surface) { return None; }
         let remote = kasa_remote::remote::remote_info(&surface).map(|remote| {
             let label = kasa_device::machines::label_for_base(&remote.base).unwrap_or(remote.label);
             crate::render::pane_identity::device_name(&label)
         });
-        let surface = self.pty.contains_key(&surface).then_some(surface);
-        self.info.pane_menu = Some(state::PaneMenu {
-            anchor: point, pane, surface, remote, chat,
-            page: state::PaneMenuPage::Root, scroll: Default::default(),
-        });
-        self.git.close_panel_menus();
-        self.chrome_dirty = true;
-        true
+        Some(state::PaneMenu { anchor, pane: pane.to_string(), surface: Some(surface), remote, page: state::PaneMenuPage::Root, scroll: Default::default() })
     }
 
-    pub(crate) fn info_pane_menu_press(&mut self, point: (f32, f32)) -> bool {
+    pub(crate) fn open_persona_menu(&mut self, pane: &str, anchor: (f32, f32)) {
+        self.info.pane_menu = self.persona_menu(pane, anchor);
+        self.chrome_dirty = true;
+    }
+
+    /// 맥 ⋮ 메뉴 끝에 같은 항목을 잇는다 — 캐릭터는 테마마다 하위 메뉴로 펴진다.
+    #[cfg(target_os = "macos")]
+    pub(crate) fn append_persona_items(&self, pane: &str, native: &mut crate::macos_ui::menus::NativeMenu) {
+        let Some(menu) = self.persona_menu(pane, (0.0, 0.0)) else { return };
+        native.separator();
+        native_pane_page(&self.info, &menu, &state::PaneMenuPage::Root, native);
+    }
+
+    pub(crate) fn persona_menu_press(&mut self, point: (f32, f32)) -> bool {
         let Some(mut menu) = self.info.pane_menu.take() else { return false };
         self.chrome_dirty = true;
         let current = self.ws.lock().ok().is_some_and(|ws| {
-            ws.active_pane.as_deref() == Some(menu.pane.as_str())
-                && menu.surface.as_ref().is_none_or(|surface| ws.active_tab_pid(&menu.pane) == *surface)
+            menu.surface.as_ref().is_some_and(|surface| ws.active_tab_pid(&menu.pane) == *surface)
         });
         if !current {
             return true;
@@ -2007,10 +1967,6 @@ impl App {
                     self.machines_col_act(state::MachinesColBtn::Bring { pane });
                 }
             }
-            M::Focus => { self.focus_pane(&menu.pane); }
-            M::Zoom => self.toggle_pane_zoom(&menu.pane),
-            M::ChatView => self.toggle_pane_view(&menu.pane),
-            M::Close => self.confirm_or_close_pane(&menu.pane),
             M::Themes | M::Back | M::Theme(_) | M::Root => {}
         }
     }
@@ -2019,12 +1975,6 @@ impl App {
     #[cfg(target_os = "macos")]
     pub(crate) fn promote_info_menus(&mut self) {
         use crate::macos_ui::menus::NativeMenu;
-        if let Some(menu) = self.info.pane_menu.take() {
-            self.info.pane_menu_rects.clear();
-            let mut native = NativeMenu::new();
-            native_pane_page(&self.info, &menu, &state::PaneMenuPage::Root, &mut native);
-            self.open_native_menu(native, menu.anchor);
-        }
         if let Some((x, y, label)) = self.info.machine_menu.take() {
             self.info.machines_col.btn_rects.clear();
             let mut native = NativeMenu::new();
@@ -2066,69 +2016,11 @@ impl App {
     }
 }
 
-/// 오른쪽 열 머리 — 다시 읽기·확대 단추 한 줄. 본문은 그 아래에서 시작한다.
-///
-/// `App` 메서드가 아니라 자유 함수인 건 빌림 때문이다 — 호출부는 이미
-/// `self.gpu.as_mut()` 로 gpu 필드를 빌린 상태라 `self.method(g)` 는 self 를
-/// 통째로 다시 빌려 E0499 가 난다. 쓰는 필드만 따로 받으면 서로 겹치지 않는다.
-pub(crate) fn draw_side_head(
-    g: &mut gpu::GpuRenderer,
-    cursor: (f32, f32),
-    info: &mut state::InfoState,
-    git: &mut state::GitState,
-    x: f32,
-    w: f32,
-    top: f32,
-) -> f32 {
-    let bi = crate::native_controls::CONTROL_HEIGHT;
-    let expand_x = x + w - 12.0 - bi;
-    let button_y = top + 4.0;
-    let refresh_x = expand_x - bi - 8.0;
-    let refresh = crate::native_controls::icon_button(
-        g, (refresh_x, button_y, bi, bi), cursor, "rotate-cw", Default::default(),
-    );
-    let expand = crate::native_controls::icon_button(
-        g, (expand_x, button_y, bi, bi), cursor, "maximize", Default::default(),
-    );
-    info.refresh_rect = Some(refresh);
-    git.col_expand_rect = Some(expand);
-    g.icon_tip(refresh, crate::icon_tooltip::Tip::name("정보 새로고침"));
-    g.icon_tip(expand, crate::icon_tooltip::Tip::name(if git.col_w_logical >= crate::chrome::INFO_COL_WIDE - 1.0 { "정보 칼럼 폭 복원" } else { "정보 칼럼 확대" }));
-    button_y + bi + 10.0
-}
-
-pub(crate) const ROW_H: f32 = 22.0;
-/// 섹션 본문과 다음 섹션 머리 사이 숨. 없으면 목록 마지막 행과 다음 머리가
-/// 붙어 두 섹션이 한 덩어리로 읽힌다.
-pub(crate) const SEC_GAP: f32 = 8.0;
-/// 기기 머리 — 색 점 · 이름 · 상태 · pane 수.
-pub(crate) const DEV_H: f32 = 30.0;
-const FOCUS_HEAD_H: f32 = 24.0;
 
 #[cfg(test)]
 mod layout_tests {
     use super::*;
 
-    #[test]
-    fn cjk_and_unbroken_urls_wrap_losslessly_and_increase_scroll_height() {
-        let measure = |text: &str| text.chars().map(|ch| if ch.is_ascii() { 1.0 } else { 2.0 }).sum::<f32>();
-        for text in ["긴한글문장과경로/공백없이계속이어지는끝부분", "https://example.test/abcdefghijklmnopqrstuvwxyz?token=abcdefghijklmnop"] {
-            let narrow = wrap_measured_text(text, 12.0, measure);
-            let wide = wrap_measured_text(text, 36.0, measure);
-            assert_eq!(narrow.concat(), text); assert_eq!(wide.concat(), text);
-            assert!(narrow.iter().all(|line| measure(line) <= 12.0));
-            assert!(narrow.len() as f32 * ROW_H > wide.len() as f32 * ROW_H);
-        }
-        assert!(wrap_measured_text("한글", 0.0, measure).is_empty());
-    }
-    /// 어절 가운데서 끊지 않는다 — 「남아 있 / 는」 이 이 개편의 이유였다.
-    #[test]
-    fn korean_wraps_between_words_not_inside_them() {
-        let measure = |text: &str| text.chars().map(|ch| if ch.is_ascii() { 1.0 } else { 2.0 }).sum::<f32>();
-        let lines = wrap_measured_text("지금 모델에 남아 있는 내용", 12.0, measure);
-        assert_eq!(lines, ["지금 모델에", "남아 있는", "내용"]);
-        assert!(lines.iter().all(|line| measure(line) <= 12.0));
-    }
     #[test]
     fn menu_and_remote_place_budgets_never_go_negative_or_exceed_visible_height() {
         for width in [0.0, 8.0, 24.0, 80.0, 180.0] {
@@ -2145,255 +2037,8 @@ mod layout_tests {
     }
 }
 
-pub(crate) enum ExecutionLine {
-    Head { title: String, note: String },
-    Link { name: String, value: String, tip: String, hit: Option<crate::info_focus::FocusHit> },
-    Text(String, bool),
-    Kv { name: String, value: Option<String>, tip: String, warn: bool },
-    Prompts,
-    Outputs,
-}
 
-impl ExecutionLine {
-    fn height(&self) -> f32 {
-        match self {
-            Self::Prompts => crate::info_prompts::height(),
-            Self::Outputs => crate::info_outputs::height(),
-            Self::Head { .. } => FOCUS_HEAD_H,
-            _ => ROW_H,
-        }
-    }
-}
 
-pub(crate) fn wrap_measured_text(text: &str, width: f32, mut measure: impl FnMut(&str) -> f32) -> Vec<String> {
-    if !width.is_finite() || width <= 0.0 { return Vec::new(); }
-    let mut result = Vec::new();
-    for paragraph in text.split('\n') {
-        let mut line = String::new();
-        for word in paragraph.split_inclusive(' ') {
-            let candidate = format!("{line}{word}");
-            if measure(candidate.trim_end()) <= width {
-                line = candidate;
-                continue;
-            }
-            if !line.is_empty() {
-                result.push(std::mem::take(&mut line).trim_end().to_string());
-            }
-            if measure(word.trim_end()) <= width {
-                line = word.to_string();
-                continue;
-            }
-            for character in word.chars() {
-                let candidate = format!("{line}{character}");
-                if !line.is_empty() && measure(candidate.trim_end()) > width {
-                    result.push(std::mem::take(&mut line));
-                }
-                line.push(character);
-            }
-        }
-        let tail = line.trim_end();
-        if !tail.is_empty() { result.push(tail.to_string()); }
-    }
-    result
-}
-
-/// 표 이름 칸 폭 — 좁은 칼럼에서 값 칸을 먹지 않게 폭의 36% 에서 멈춘다.
-fn kv_name_w(w: f32) -> f32 {
-    (w * 0.36).clamp(0.0, 84.0)
-}
-
-pub(crate) fn draw_info_col(
-    g: &mut gpu::GpuRenderer,
-    info: &mut state::InfoState,
-    git: &mut state::GitState,
-    git_frame: &crate::git_panel::paint::Frame<'_>,
-    x: f32,
-    w: f32,
-    top: f32,
-    bottom: f32,
-) {
-    info.panel_rect = Some((x, top, w, (bottom - top).max(0.0)));
-    let cursor = git_frame.cursor;
-    git.use_panel_snapshot(git_frame.git_view);
-    git.clear_panel_hit_targets();
-    info.focus_menu_rect = None;
-    info.tip_rects.clear();
-    info.focus_rects.clear();
-    let mut lines = crate::info_focus::card_lines(&info.focus_view, info.focus_alt);
-    let focus_h = lines.iter().map(ExecutionLine::height).sum();
-    lines.push(ExecutionLine::Prompts);
-    lines.push(ExecutionLine::Outputs);
-    let height: f32 = lines.iter().map(ExecutionLine::height).sum();
-    // 「내 프롬프트」 까지가 위 영역, 그 뒤가 아래 영역(`info_split`). 프롬프트 묶음이 없는 칸은 나누지 않는다.
-    let cut = lines.iter().position(|line| matches!(line, ExecutionLine::Prompts)).map_or(lines.len(), |i| i + 1);
-    let upper_h: f32 = lines[..cut].iter().map(ExecutionLine::height).sum();
-    let view = git_frame.git_view;
-    let git_h = if view.no_repo || view.loading || view.issue.is_some() {
-        88.0
-    } else {
-        (bottom - top - upper_h).clamp(360.0, 560.0)
-    };
-    let lower_h = height - upper_h + DEV_H + git_h + 12.0;
-    let split = info.split.layout(crate::info_prompts::height() > 0.0, (bottom - top).max(0.0), upper_h, lower_h);
-    let (col_top, col_bottom, col_cursor) = (top, bottom, cursor);
-    let upper_bottom = split.map_or(bottom, |h| top + h);
-    let lower_top = upper_bottom + crate::info_split::GRIP_H;
-    info.content_h = if split.is_some() { upper_h } else { upper_h + lower_h };
-    info.scroll = info.scroll.clamp(0.0, (info.content_h - (upper_bottom - top).max(0.0)).max(0.0));
-    info.split.lower_scroll = info.split.lower_scroll.clamp(0.0, (lower_h - (bottom - lower_top)).max(0.0));
-    // 영역마다 제 안의 커서만 본다 — 경계에 걸친 줄이 다른 영역 위에서 올림·손가락을 띄우지 않게.
-    let dragging = info.split.dragging();
-    let inside = |a: f32, b: f32| if !dragging && col_cursor.1 >= a && col_cursor.1 < b { col_cursor } else { (-1.0e6, -1.0e6) };
-    let (mut top, mut bottom, mut cursor) = if split.is_some() { (top, upper_bottom, inside(top, upper_bottom)) } else { (top, bottom, cursor) };
-    let mut y = top - info.scroll;
-    let x0 = x + 14.0; let right = x + w - 12.0;
-    g.push_clip(x, top, w.max(0.0), (bottom - top).max(0.0));
-    info.focus_card_rect = g.clip_hit((x, y, w, focus_h));
-    for (index, line) in lines.iter().enumerate() {
-        if index == cut && split.is_some() {
-            g.pop_clip();
-            let grip = (x, upper_bottom, w, crate::info_split::GRIP_H);
-            let hot = info.split.dragging() || info.split.movable() && hit(col_cursor, &grip);
-            let thick = if hot { 2.0 } else { 1.0 };
-            // 반 픽셀에 걸치면 두 줄로 번져 거의 안 보인다 — 선은 정수 픽셀에 세운다.
-            let line_y = (upper_bottom + crate::info_split::GRIP_H / 2.0).round() - (thick / 2.0f32).floor();
-            g.rect(x, line_y, w, thick, if hot { theme::accent() } else { theme::border() });
-            info.split.set_frame(grip, (x, lower_top, w, (col_bottom - lower_top).max(0.0)));
-            (top, bottom, cursor) = (lower_top, col_bottom, inside(lower_top, col_bottom));
-            y = top - info.split.lower_scroll;
-            g.push_clip(x, top, w.max(0.0), (bottom - top).max(0.0));
-        }
-        let row_h = line.height();
-        if matches!(line, ExecutionLine::Prompts) {
-            crate::info_prompts::draw(g, cursor, &mut info.tip_rects, x, w, y, top, bottom);
-            y += row_h;
-            continue;
-        }
-        if matches!(line, ExecutionLine::Outputs) {
-            crate::info_outputs::draw(g, cursor, &mut info.tip_rects, x, w, y, top, bottom);
-            y += row_h;
-            continue;
-        }
-        if y + row_h > top && y < bottom {
-            match line {
-                ExecutionLine::Prompts | ExecutionLine::Outputs => {}
-                ExecutionLine::Head { title, note } => {
-                    let right = if info.selected_pane.is_some() {
-                        let rect = (right - 26.0, y, 26.0, row_h);
-                        info.focus_menu_rect = g.clip_hit(rect);
-                        crate::native_controls::icon_button(
-                            g, rect, cursor, "ellipsis-horizontal",
-                            crate::native_controls::Style { active: info.pane_menu.is_some(), ..Default::default() },
-                        );
-                        if let Some(rect) = info.focus_menu_rect {
-                            g.icon_tip(rect, crate::icon_tooltip::Tip::name("칸 메뉴"));
-                        }
-                        right - 34.0
-                    } else { right };
-                    let nw = if note.is_empty() { 0.0 } else { g.measure_chrome_text(note, 10.0, false).min((right - x0) * 0.5) };
-                    let title = fit_text(g, title, (right - x0 - nw - 12.0).max(0.0), 12.0, true);
-                    g.draw_text(x0, y + 5.0, &title, gpu::DrawOpts { font_size: 12.0, color: theme::text(), bold: true, italic: false });
-                    if nw > 0.0 {
-                        let note = fit_text(g, note, nw, 10.0, false);
-                        let note_x = right - g.measure_chrome_text(&note, 10.0, false);
-                        g.draw_text(note_x, y + 6.0, &note, gpu::DrawOpts { font_size: 10.0, color: theme::text_dim(), bold: false, italic: false });
-                    }
-                }
-                ExecutionLine::Link { name, value, tip, hit: target } => {
-                    let name_w = kv_name_w(right - x0);
-                    let vx = x0 + name_w;
-                    let rect = (x, y, w, row_h);
-                    let hot = target.is_some() && hit(cursor, &rect);
-                    if hot {
-                        g.rect(x, y, w, row_h, theme::surface());
-                        g.hover_pointer = true;
-                    }
-                    if !name.is_empty() {
-                        let name_text = fit_text(g, name, (name_w - 8.0).max(0.0), 11.0, false);
-                        g.draw_text(x0, y + 5.0, &name_text, gpu::DrawOpts { font_size: 11.0, color: theme::text_dim(), bold: false, italic: false });
-                    }
-                    let text = fit_text(g, value, (right - vx).max(0.0), 11.0, false);
-                    g.draw_text(vx, y + 5.0, &text, gpu::DrawOpts { font_size: 11.0, color: if target.is_some() { theme::accent() } else { theme::text() }, bold: false, italic: false });
-                    if let Some(clipped) = g.clip_hit(rect) {
-                        if let Some(target) = target { info.focus_rects.push((target.clone(), clipped)); }
-                        if !tip.is_empty() { info.tip_rects.push((tip.clone(), clipped)); }
-                    }
-                }
-                ExecutionLine::Text(text, attention) => {
-                    let text = fit_text(g, text, (right - x0).max(0.0), 11.0, false);
-                    g.draw_text(x0, y + 5.0, &text, gpu::DrawOpts { font_size: 11.0, color: if *attention { theme::attention() } else { theme::text_dim() }, bold: false, italic: false });
-                }
-                ExecutionLine::Kv { name, value, tip, warn } => {
-                    let name_w = kv_name_w(right - x0);
-                    let vx = x0 + name_w;
-                    let name_text = fit_text(g, name, (name_w - 8.0).max(0.0), 11.0, false);
-                    g.draw_text(x0, y + 5.0, &name_text, gpu::DrawOpts { font_size: 11.0, color: theme::text_dim(), bold: false, italic: false });
-                    let (text, color) = match value {
-                        Some(value) => (fit_text(g, value, (right - vx).max(0.0), 11.0, false), if *warn { theme::attention() } else { theme::text() }),
-                        None => ("—".to_string(), theme::text_mute()),
-                    };
-                    g.draw_text(vx, y + 5.0, &text, gpu::DrawOpts { font_size: 11.0, color, bold: false, italic: false });
-                    // 잘린 값은 올리면 전문이, 모르는 값은 까닭이 뜬다.
-                    let tip = match value {
-                        Some(value) if text != *value => if tip.is_empty() { value.clone() } else { format!("{value}\n{tip}") },
-                        _ => tip.clone(),
-                    };
-                    if !tip.is_empty() {
-                        if let Some(rect) = g.clip_hit((x0, y, right - x0, row_h)) { info.tip_rects.push((tip, rect)); }
-                    }
-                }
-            }
-        }
-        y += row_h;
-    }
-    y += SEC_GAP;
-    draw_room_head(g, "Git", x0 - 12.0, right, y + 3.0);
-    y += DEV_H - SEC_GAP;
-    if y < bottom && y + git_h > top {
-        let frame = crate::git_panel::paint::Frame {
-            cursor: if info.pane_menu.is_some() { (f32::MIN, f32::MIN) } else { cursor },
-            ..*git_frame
-        };
-        crate::git_panel::paint::panel(g, git, &frame, (x, y, w, git_h));
-    }
-    g.pop_clip();
-    draw_pane_menu(g, col_cursor, info, x, w, col_top, col_bottom);
-}
-
-/// 방 머리 — 흐린 이름과 오른쪽으로 이어지는 실선. 들여쓰기 대신 이 줄로만 방을
-/// 가른다: 좁은 칼럼에서 한 단 더 들이면 학생 줄의 제목 자리가 없다.
-pub(crate) fn draw_room_head(g: &mut gpu::GpuRenderer, text: &str, x0: f32, right: f32, y: f32) {
-    let tx = x0 + 12.0;
-    let t = fit_text(g, text, (right - tx - 24.0).max(0.0), 10.0, false);
-    g.draw_text(
-        tx,
-        y + 6.0,
-        &t,
-        gpu::DrawOpts { font_size: 10.0, color: theme::text_mute(), bold: false, italic: false },
-    );
-    let lx = tx + g.measure_chrome_text(&t, 10.0, false) + 8.0;
-    if right > lx + 8.0 {
-        g.rect(lx, y + 12.0, right - lx, 1.0, theme::with_alpha(theme::border(), 0x99));
-    }
-}
-
-/// 누를 수 없는 섹션 머리(예약) — 아이콘 · 이름 · 오른쪽 개수.
-fn draw_plain_head(g: &mut gpu::GpuRenderer, icon: &str, label: &str, count: &str, x0: f32, right: f32, y: f32) {
-    g.queue_icon(icon, x0, y + (DEV_H - 13.0) / 2.0, 13.0, theme::text_mute());
-    g.draw_text(
-        x0 + 18.0,
-        y + 7.0,
-        label,
-        gpu::DrawOpts { font_size: 12.0, color: theme::text(), bold: true, italic: false },
-    );
-    let cw = g.measure_chrome_text(count, 10.0, false);
-    g.draw_text(
-        right - cw,
-        y + 9.0,
-        count,
-        gpu::DrawOpts { font_size: 10.0, color: theme::text_mute(), bold: false, italic: false },
-    );
-}
 
 /// 앱 이름을 짧게 — 설정의 「열기 앱」 목록이 쓴다.
 pub(crate) fn short_app_name(name: &str) -> &str {
@@ -2635,7 +2280,7 @@ fn draw_menu_rows(
 /// 한 화면에 79명을 세울 수 없어 테마로 한 단 끊는다. 2단 팝업을 옆으로 겹치지
 /// 않는 이유는 인포 칼럼이 좁아서다 — 겹치면 두 번째 단이 화면 밖으로 나가거나
 /// 본문을 덮는다.
-fn draw_pane_menu(
+pub(crate) fn draw_pane_menu(
     g: &mut gpu::GpuRenderer,
     cursor: (f32, f32),
     info: &mut state::InfoState,
@@ -2694,14 +2339,6 @@ fn pane_menu_items(info: &state::InfoState, menu: &state::PaneMenu, page: &state
                     }
                 }
             }
-            let focus = MenuRow::new("칸으로 가기");
-            items.push((M::Focus, if items.is_empty() { focus } else { focus.sep() }));
-            if let Some(on) = menu.chat {
-                let (label, icon) = if on { ("풀스크린으로 보기", "fullscreen") } else { ("그려서 보기", "paintbrush") };
-                items.push((M::ChatView, MenuRow::new(label).icon(icon)));
-            }
-            items.push((M::Zoom, MenuRow::new("크게 보기")));
-            items.push((M::Close, MenuRow::new("닫기")));
         }
         P::Themes => {
             items.push((M::Root, MenuRow::new("‹ 뒤로")));

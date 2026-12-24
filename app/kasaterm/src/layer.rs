@@ -1,5 +1,5 @@
 //! 화면의 위아래 차례 정본. 떠 있는 것은 그리는 자리와 상관없이 이 층으로 쌓인다 — 엔진은 넣은 차례로
-//! 그려서, 프레임 중간에 그린 셸 선택판·⋮ 메뉴가 뒤에 그린 칸 머리·커서·Info 열·상태줄에 깔렸다
+//! 그려서, 프레임 중간에 그린 셸 선택판·⋮ 메뉴가 뒤에 그린 칸 머리·커서·상태줄에 깔렸다
 //! (2026-12-16). 새로 떠 있는 것을 만들면 여기서 층을 고르고 [`with`] 로 감싼다.
 
 use crate::gpu::GpuRenderer;
@@ -124,7 +124,6 @@ impl crate::App {
             || self.info.pane_menu.is_some()
             || self.info.machine_menu.is_some()
             || self.info.navigation.room_menu.is_some()
-            || self.git.panel_menu_open()
     }
 }
 

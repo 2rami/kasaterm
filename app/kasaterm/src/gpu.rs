@@ -2,7 +2,6 @@
 //! 본판만의 것 — 크롬 글자·아이콘·마크다운·코드 편집기·날씨 — 을 같은 인스턴스 목록으로 얹는다.
 //! `GpuRenderer` 는 엔진을 `grid` 로 품고 `Deref` 로 그 메서드를 그대로 내보인다.
 
-mod curves;
 
 use std::sync::Arc;
 

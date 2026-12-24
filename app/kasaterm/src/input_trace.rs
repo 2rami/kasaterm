@@ -86,7 +86,6 @@ impl App {
         cover(self.onboarding_modal(), "settings");
         cover(self.account_menu, "account-menu");
         cover(self.image_preview.focused(), "image-preview");
-        cover(self.side_column_covers_workspace(), "side-column");
         cover(self.room_rename.editing.is_some(), "room-rename");
         cover(self.web_addr.is_some(), "web-addr");
         cover(self.web_find.is_some(), "web-find");

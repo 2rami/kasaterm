@@ -13,7 +13,7 @@ impl App {
             return None;
         }
         let window = self.window.clone()?;
-        let anchor = self.bar_pop_anchor(self.account_menu_anchor.or(self.account_chip_rect)?);
+        let anchor = self.bar_pop_anchor(self.account_menu_anchor?);
         let room = self.bar_pop_room(&window, anchor);
         let content = self.account_menu_content(tags, room.fit as u32);
         Some(Want { window, anchor, edge: Edge::Above, identity: "account".into(), content, acts: tags.take() })

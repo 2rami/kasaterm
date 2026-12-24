@@ -365,7 +365,7 @@ fn worked(ms: u64, at: Option<u64>) -> String {
         (0, m, sec) => format!("{m}m {sec:02}s"),
         (h, m, sec) => format!("{h}h {m:02}m {sec:02}s"),
     };
-    match at.and_then(crate::info_prompts::local_tm) {
+    match at.and_then(crate::local_time::local_tm) {
         Some(tm) => format!("Worked for {took} • {:02}:{:02}", tm.tm_hour, tm.tm_min),
         None => format!("Worked for {took}"),
     }

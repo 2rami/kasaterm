@@ -1281,7 +1281,7 @@ impl App {
         (theme::accent(), theme::pane_bg(), theme::cursor(), theme::fg()).hash(&mut hasher);
         (self.pane_claude_sid.get(tab_pid), self.pane_ultracode.contains(tab_pid), self.pane_cwd_cache.get(tab_pid)).hash(&mut hasher);
         (self.turn_done_panes.contains(tab_pid), std::mem::discriminant(&state)).hash(&mut hasher);
-        (self.mirror_view_scroll.get(tab_pid), self.turn.mirror_target(tab_pid)).hash(&mut hasher);
+        self.mirror_view_scroll.get(tab_pid).hash(&mut hasher);
         Some((hasher.finish(), viewer))
     }
 
@@ -1310,7 +1310,7 @@ impl App {
             .map(|source| {
                 let scroll = self.mirror_view_scroll.get(&tab_pid).copied();
                 if let Some(view) = self.pty.get(&tab_pid).and_then(|session| crate::mirror_view::cached_session_history(
-                    &tab_pid, session, cols_now.max(2), rows_now.max(1), scroll, self.turn.mirror_target(&tab_pid),
+                    &tab_pid, session, cols_now.max(2), rows_now.max(1), scroll,
                 )) {
                     return view;
                 }

@@ -912,7 +912,7 @@ fn turn_line(ms: u64, at: Option<u64>, end: crate::chat_view::parse::TurnEnd) ->
     } else {
         format!("{took} 일했어요")
     };
-    match at.and_then(crate::info_prompts::local_tm) {
+    match at.and_then(crate::local_time::local_tm) {
         Some(tm) => format!("{head} · {:02}:{:02}", tm.tm_hour, tm.tm_min),
         None => head,
     }

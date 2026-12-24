@@ -55,6 +55,7 @@ mod limit_reset;
 mod layer;
 mod layout;
 mod pane_geometry;
+mod pane_facts;
 mod pane_options;
 mod motion;
 mod pane_motion;
@@ -64,6 +65,7 @@ mod mark_motion;
 mod pane_tabs;
 mod tab_list;
 mod lineedit;
+mod local_time;
 mod markdown;
 mod board_digest;
 mod transfer_endpoints;
@@ -137,12 +139,7 @@ mod weather;
 /// 다른 모듈이라 루트에서 재수출한다(`use super::*` 하나로 닿게).
 pub(crate) use chrome::Density;
 mod gitdiff;
-mod git_panel;
 mod info;
-mod info_focus;
-mod info_outputs;
-mod info_prompts;
-mod info_split;
 mod internal_room;
 mod links;
 mod terminal_permissions;
@@ -187,8 +184,6 @@ mod state;
 mod statusbar;
 mod statusbar_config;
 mod syntax;
-mod turnjump;
-mod prompt_nav;
 mod turn_probe;
 mod stall_dump;
 mod shell_loading;
@@ -751,21 +746,6 @@ const SIDEBAR_TRAY_H: f32 = 44.0;
 const FILE_TREE_W: f32 = 220.0;
 const FILE_TREE_W_MIN: f32 = 140.0;
 const FILE_TREE_W_MAX: f32 = 480.0;
-/// Right column (Info), mirroring the file-tree column on the left:
-/// `effective_right_chrome_w()` folds its width in so the cell grid reflows
-/// and panes never overlap it.
-const GIT_DENSE_COMPACT: f32 = 248.0;
-/// 칼럼 발치 「최근 커밋」 구역이 손대기 전에 보여 주는 줄 수. 사용자가 그 구역의
-/// 경계선을 끌면 높이가 잡히고, 그때부터는 높이에 들어가는 만큼 가져온다.
-const GIT_RECENT_COMMITS_DEFAULT: usize = 5;
-/// 그 구역의 최소·최대 높이(LOGICAL px). 최소는 머리 24px + 한 줄 20px 이라 끝까지
-/// 줄여도 커밋 하나는 남는다 — 0 까지 줄면 경계선도 함께 사라져 되돌릴 손잡이가
-/// 없어진다. 최대는 창 크기에 따라 다시 좁혀지므로(`commits_cap`) 여기선 헐겁게.
-const GIT_COMMITS_H_MIN: f32 = 44.0;
-const GIT_COMMITS_H_MAX: f32 = 4000.0;
-const GIT_COL_W: f32 = 420.0;
-const GIT_COL_W_MIN: f32 = 220.0;
-const GIT_COL_W_MAX: f32 = 720.0;
 
 /// 창이 좁아 자동으로 좁혀질 때의 하한(logical px). 드래그 하한(`*_W_MIN`)과 따로
 /// 두는 건 방향이 달라서다 — 드래그는 사용자가 원해서 줄이는 것이라 읽기 좋은 폭에서
@@ -773,7 +753,7 @@ const GIT_COL_W_MAX: f32 = 720.0;
 /// 창을 다시 넓히면 사용자가 정한 폭으로 저절로 되돌아간다(원본 값을 안 건드린다).
 const SIDEBAR_W_AUTO_MIN: f32 = 104.0;
 const FILE_TREE_W_AUTO_MIN: f32 = 132.0;
-const GIT_COL_W_AUTO_MIN: f32 = 216.0;
+const GUIDE_W_AUTO_MIN: f32 = 216.0;
 /// 자동 축소가 터미널에 남겨 주려는 폭(칸). chrome 세 기둥의 합이 창을 넘치면 이만큼을
 /// 먼저 떼어 두고 남는 것만 나눠 준다.
 const GRID_KEEP_COLS: f32 = 40.0;
@@ -1661,8 +1641,8 @@ enum ActionKind {
     /// 현재 주소를 OS 기본 브라우저로 연다 — 로그인·개발자도구가 필요해지면
     /// 내장 웹뷰에서 갈아탈 탈출구.
     WebOpenExternal,
-    /// 초점 칸 머리 단추 무리 끝의 정보 칼럼 여닫기 — 맥에서 칸 머리가 제목 띠에 앉으면 띠 오른쪽 끝 단추가 없다.
-    InfoColumn,
+    /// ⋮ 메뉴의 캐릭터 바꾸기·다른 기기로 보내기 묶음. 맥은 같은 항목이 하위 메뉴로 펴진다.
+    Persona,
     /// 웹 pane 헤더의 주소 pill — 클릭하면 인라인 주소 편집(`App.web_addr`)로
     /// 들어간다. Enter 로 그 주소를 연다.
     WebAddress,
@@ -3902,7 +3882,6 @@ enum UserEvent {
     /// AppKit 부품의 동작·닫힘(`macos_ui::bus`).
     #[cfg(target_os = "macos")]
     MacUi(macos_ui::bus::Event),
-    GitOpDone(Result<(), String>),
     AccountSyncApply(kasa_device::account_sync::PendingApply, std::sync::mpsc::Sender<Result<(), String>>),
     VaultPicked { owner: WindowId, root: String },
     VaultGraph { owner: WindowId, generation: u64, request_generation: u64, request_id: String, graph: vault_graph::Graph },
@@ -4343,9 +4322,6 @@ enum UserEvent {
     RemoteUploadProgress,
     /// 다른 기기 칸에 놓은 파일 묶음을 다 올렸거나 실패했다 — 받은 경로를 그 칸에 넣는다.
     RemoteUploadDone(remote_drop::Done),
-    /// `POST /git-panel` — 쿠모 타이틀바 버튼. 창구 이름은 옛 Git 열 때의 것이고, 지금은
-    /// 메인 창을 띄우고 오른쪽 열(Info)을 여닫는다.
-    SocketToggleSideColumn,
     /// Show/hide the main terminal window, delegated from the socket thread
     /// (`POST /terminal-reveal` — the Web classroom's red-pill button).
     /// `(show, focus_pane)`: a reveal may also focus a specific pane so the
@@ -4573,92 +4549,6 @@ fn resets_in_label_at(resets_at: Option<u64>, now: u64) -> Option<String> {
     Some(remaining_duration_label(left))
 }
 
-#[derive(Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
-struct GitColView {
-    #[serde(skip)]
-    generation: u64,
-    #[serde(skip)]
-    loading: bool,
-    #[serde(skip)]
-    issue: Option<String>,
-    /// 보이는 것이 마지막으로 잘 읽은 열이고 새로 읽는 중이거나 방금 읽기가 실패했다.
-    #[serde(skip)]
-    stale: bool,
-    #[serde(default)]
-    repo_root: Option<std::path::PathBuf>,
-    #[serde(default)]
-    branch_list: Vec<kasa_git::git::GitBranch>,
-    #[serde(default)]
-    detached: bool,
-    #[serde(default)]
-    unborn: bool,
-    #[serde(default)]
-    head_oid: Option<String>,
-    #[serde(default)]
-    remote: Option<(String, String)>,
-    /// cwd this snapshot was computed for — so a stale repo's rows aren't
-    /// shown after a pane switch until the poller catches the new cwd.
-    cwd: Option<std::path::PathBuf>,
-    /// `git_status` found no repo here (home / arbitrary dir): render a soft
-    /// notice instead of a branch + file list.
-    no_repo: bool,
-    branch: String,
-    ahead: u32,
-    behind: u32,
-    insertions: u32,
-    deletions: u32,
-    clean: bool,
-    /// Index (staged) changes — VSCode's "Staged Changes". `(marker, path)`
-    /// where marker is `A`/`M`/`D`. Each row's - button unstages it.
-    staged: Vec<(char, String)>,
-    /// Worktree changes not yet staged — VSCode's "Changes". `(marker, path)`
-    /// where marker is `M` modified · `?` untracked. Each row's + button
-    /// stages it. A partially-staged file appears in BOTH lists.
-    unstaged: Vec<(char, String)>,
-    /// Local branch names for the switcher dropdown (current one is `branch`).
-    branches: Vec<String>,
-    /// Per-file `(insertions, deletions)` for the row's `+N -M` count, keyed by
-    /// path. Filled from `git diff --numstat` (+ `--cached`).
-    numstat: HashMap<String, (u32, u32)>,
-    /// Most recent commits `(short_hash, subject)` for the panel's preview list.
-    recent_commits: Vec<(String, String)>,
-    #[serde(default)]
-    commit_graph: Vec<kasa_git::git::GitGraphCommit>,
-    #[serde(default)]
-    graph_supported: bool,
-    #[serde(default)]
-    graph_truncated: bool,
-    /// 칸 폴더가 여러 저장소를 담은 부모일 때 그 아래 저장소들(최근에 만진 순). 보이는 것은 `repo_root`.
-    #[serde(default)]
-    repos: Vec<std::path::PathBuf>,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum GitColBtn {
-    Pull,
-    Push,
-}
-
-/// Items in the Commit-button split dropdown (cursor-style): plain commit,
-/// commit + push, or open a PR. Wired to `git_commit_menu_rects`.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum GitCommitAction {
-    Commit,
-    Push,
-    Pull,
-    CreatePr,
-}
-
-/// Clickable targets inside the Commit modal (screenshot #5).
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum GitModalBtn {
-    Close,
-    IncludeUnstaged,
-    Commit,
-    CommitAndPush,
-    Cancel,
-}
-
 /// 파일트리 우클릭 컨텍스트 메뉴 항목. `NewFile`/`NewFolder`/`Rename` 은 인라인
 /// 입력행을 열고, `CopyPath` 는 절대경로를 클립보드로, `Reveal` 은 OS 파일매니저
 /// (Finder/탐색기)에서 보여주고, `Delete` 는 선택 전체를 휴지통으로 보낸다.
@@ -4715,7 +4605,6 @@ enum SidebarMenuAction {
 /// 문맥으로 새어 나간다. 그 주인을 이 값으로 들고 다니며 바뀌는 순간 정리한다.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub(crate) enum ImeFocus {
-    GitCommit,
     /// 터미널 surface(PTY id). 바깥 pane id 로 두면 같은 pane 안의 탭을
     /// 바꿨을 때 조합 중인 마지막 음절이 새 탭으로 넘어간다.
     Pane(String),
@@ -5537,9 +5426,7 @@ struct App {
     account_menu_scroll_max: f32,
     account_menu_suppressed_buttons: Vec<MouseButton>,
     account_menu_escape_release: bool,
-    /// 사용량 pill 의 rect(클릭 = 계정 드롭다운 토글). pill 을 안 그리는 프레임엔 None.
-    account_chip_rect: Option<(f32, f32, f32, f32)>,
-    /// 하단 상태줄의 계정 세그먼트 rect. Info 탭을 안 열어도 **항상** 있는 손잡이라
+    /// 하단 상태줄의 계정 세그먼트 rect. **항상** 있는 손잡이라
     /// 실제로 계정을 여닫는 자리는 이쪽이 된다.
     status_account_rect: Option<(f32, f32, f32, f32)>,
     /// 상태줄 오른쪽의 버전 번호 칸. 계정 세그먼트와 **같은 드롭다운**을 여는 두 번째
@@ -6044,7 +5931,7 @@ struct App {
     /// (부모 캐릭터 상속)가 읽는다. 백그라운드 세션이 아니면 키 없음.
     bg_agents: std::sync::Arc<std::sync::Mutex<HashMap<String, Option<String>>>>,
     /// 활성 계정의 **가장 먼저 닫히는 한도 창**. handler.rs resumed 의 폴러가 로컬
-    /// `/claude-usage`(oauth/usage 프록시)를 조회해 채운다. Info 탭 머리의 계정 행이
+    /// `/claude-usage`(oauth/usage 프록시)를 조회해 채운다. 계정 메뉴가
     /// 읽는다. 토큰 없음/실패면 None → 숫자 숨김.
     claude_usage: std::sync::Arc<std::sync::Mutex<Option<UsageBadge>>>,
     /// **계정 저장소 경로 → 그 계정의 한도**(`""` = 기본 로그인). 위 `claude_usage` 가
@@ -6070,10 +5957,7 @@ struct App {
     /// draw a Warp-style cwd/branch/diff bar on plain (non-claude) terminal
     /// tiles, which carry no board row to read cwd from. CLAUDE.md 병렬 규칙.
     pane_status_pub: std::sync::Arc<std::sync::Mutex<HashMap<String, PaneStatus>>>,
-    /// 오른쪽 열의 여닫기·폭. 이름은 그 열이 Git 열이던 때의 것이고, 저장 값(`git_col_*`)과
-    /// 맞물려 있어 그대로 둔다.
-    git: state::GitState,
-    /// 오른쪽 열의 본문(Info). 열의 여닫기·폭은 `git` 이 쥔다.
+    /// 사이드바·하단바가 읽는 기기·프로세스·포트·예약 수집과 기기 메뉴·칸 메뉴 상태.
     info: state::InfoState,
     design_study: Option<design_study::State>,
     /// Per-pane status bar (cwd/branch/diff chips at each pane's foot) + the
@@ -6082,9 +5966,6 @@ struct App {
     statusbar: state::StatusbarState,
     /// 디스크 경고 카드의 값·자리(disk_warning.rs).
     disk_warning: disk_warning::State,
-    /// 거울 칸의 질문 자리 이동 목적지. 본체는 turnjump.rs — 여기 필드 한 줄만
-    /// 두는 것도 statusbar 와 같은 이유다(CLAUDE.md 병렬 규칙).
-    turn: turnjump::TurnJump,
     /// Last `refresh_pane_cwds` sweep — rate-limits the lsof calls.
     pane_cwd_check: Option<Instant>,
     /// Preview panes (image/markdown) already materialized from the daemon's
@@ -6509,7 +6390,6 @@ impl App {
             account_menu_scroll_max: 0.0,
             account_menu_suppressed_buttons: Vec::new(),
             account_menu_escape_release: false,
-            account_chip_rect: None,
             status_account_rect: None,
             status_version_rect: None,
             set_account_scope_home: false,
@@ -6666,14 +6546,6 @@ impl App {
             window_git: std::sync::Arc::new(std::sync::Mutex::new(HashMap::new())),
             git_poll_cwds: std::sync::Arc::new(std::sync::Mutex::new(Vec::new())),
             pane_status_pub: std::sync::Arc::new(std::sync::Mutex::new(HashMap::new())),
-            git: state::GitState {
-                col_visible: std::env::var("KASASPACE_GIT_PANEL")
-                    .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
-                    .unwrap_or_else(|_| ui.git_col_visible.unwrap_or(false)),
-                col_w_logical: ui.git_col_w.unwrap_or(GIT_COL_W),
-                commit_modal_include_unstaged: true,
-                ..Default::default()
-            },
             info: state::InfoState {
                 navigation: sidebar_navigation::NavigationState::from_settings(&socket::read_settings()),
                 ..Default::default()
@@ -6681,7 +6553,6 @@ impl App {
             design_study: design_study::State::from_env(),
             statusbar: Default::default(),
             disk_warning: Default::default(),
-            turn: Default::default(),
             pane_cwd_check: None,
             // Alt 를 누르는 동안만 뜨는 오버레이라 헤드리스로는 찍을 길이 없다.
             // 이 env 로 켠 채 띄우면 자동 캡처가 그 화면을 잡는다(검증 전용).

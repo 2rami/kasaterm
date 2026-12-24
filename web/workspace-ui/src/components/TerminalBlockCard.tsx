@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { fetchBlocks, fetchPeek, sendToPane, sendToInbox, listDir, openGitPanel, type PaneBlock, type PaneRect } from '../lib/mcp';
+import { fetchBlocks, fetchPeek, sendToPane, sendToInbox, listDir, type PaneBlock, type PaneRect } from '../lib/mcp';
 import { AnsiText } from './AnsiText';
 import { X } from 'lucide-react';
 
@@ -317,7 +317,7 @@ export function TerminalBlockCard({ surfaceId, rect, onClose, onToggleZoom, zoom
           <DirPopup browsePath={browsePath} items={dirItems} filter={dirFilter} setFilter={setDirFilter}
             sel={dirSel} setSel={setDirSel} onActivate={activateDir} onClose={() => setDirOpen(false)} />
         )}
-        {/* 칩 줄 — cwd→디렉토리 이동, branch/diff→git 패널 */}
+        {/* 칩 줄 — cwd→디렉토리 이동, branch/diff 는 표시만 */}
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '7px 11px 3px', minWidth: 0 }}>
           <button onClick={openDirPopup} title="디렉토리 이동 (Tab)"
             style={{ ...chip, background: 'transparent', border: 'none', cursor: 'pointer', padding: '2px 0', color: 'var(--cth-ink-500)', maxWidth: '46%', overflow: 'hidden' }}>
@@ -325,20 +325,18 @@ export function TerminalBlockCard({ surfaceId, rect, onClose, onToggleZoom, zoom
             <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{cwd || surfaceId}</span>
           </button>
           {rect.branch && (
-            <button onClick={() => void openGitPanel()} title="git 패널 열기"
-              style={{ ...chip, background: 'transparent', border: 'none', cursor: 'pointer', padding: '2px 0', color: 'var(--cth-ink-500)' }}>
+            <span style={{ ...chip, background: 'transparent', padding: '2px 0', color: 'var(--cth-ink-500)' }}>
               <span style={{ color: 'var(--cth-sky-text-surface)', display: 'inline-flex' }}><BranchIcon /></span>
               <span style={{ fontWeight: 600 }}>{rect.branch}</span>
-            </button>
+            </span>
           )}
           {hasDiff && (
-            <button onClick={() => void openGitPanel()} title="git 패널 열기"
-              style={{ ...chip, gap: 6, background: 'transparent', border: 'none', cursor: 'pointer', padding: '2px 0', color: 'var(--cth-ink-500)' }}>
+            <span style={{ ...chip, gap: 6, background: 'transparent', padding: '2px 0', color: 'var(--cth-ink-500)' }}>
               <span style={{ color: 'var(--cth-ink-300)', display: 'inline-flex' }}><FileIcon /></span>
               <span>{files}</span>
               {ins > 0 && <span style={{ color: 'var(--cth-mint-text-surface)' }}>+{ins}</span>}
               {del > 0 && <span style={{ color: 'var(--cth-coral-text-surface)' }}>-{del}</span>}
-            </button>
+            </span>
           )}
         </div>
         {/* 입력 줄 — 박스/테두리 없이 배경 위에 직접, 커서만(caret sky). 멀티라인 자동 높이. */}

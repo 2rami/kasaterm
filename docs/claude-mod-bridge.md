@@ -75,11 +75,10 @@ mod 는 `app/kasaterm/collab-hooks/claude-mods/kasaterm-bridge/`, 앱 쪽 입구
 - **깃 신호는 없다**: 칸 배지·원격 Git 창구는 누가 고쳤든 같은 길로 안다 — 작업 트리 파일 감시(`kasa_git::git_watch`, macOS FSEvents·
   Windows ReadDirectoryChangesW)와 git 지문. codex·셸 칸에도 같아야 해서 mod 신호(`git` 이벤트)는 걷었다(2026-10-07). 옛 mod 가
   보내는 `git` 이벤트는 앱이 버린다. 상세는 `docs/remote-git-panel.md`.
-- **Info 카드**(오른쪽 Info 열 맨 위 「지금 보는 칸」, `app/kasaterm/src/info_focus.rs`): 새 이벤트 없이 `tool`·`turn`·
+- **칸 정보**(폰의 「지금 보는 칸」 시트. 데스크톱의 같은 카드는 2026-12-24 걷었다): 새 이벤트 없이 `tool`·`turn`·
   `background`·`usage`·`permission` 으로 짓는다. 앱은 칸마다 도는 도구(시작 시각)·끝난 도구 최근 5개(걸린 시간·실패)·
-  백그라운드를 처음 본 때를 쥐고 `claude_mod::focus_facts` 로 내준다(나이는 부른 순간 기준 ms — 거울로 건너가도 시계가
-  안 갈린다). 이벤트 묶음·승인 결정마다 그 칸의 버전 번호(`claude_mod::seq`)가 오르고 `set_focus_listener` 가 GUI 감시를
-  깨운다 — 상태·사용량·백그라운드 목록 변경을 알리는 `set_listener` 와 달리 도구 하나가 시작·끝나도 부른다. 다른 기기 칸은 원본의
+  백그라운드를 처음 본 때를 쥐고 내준다(나이는 부른 순간 기준 ms — 다른 기기로 건너가도 시계가
+  안 갈린다). 이벤트 묶음·승인 결정마다 그 칸의 버전 번호(`claude_mod::seq`)가 오른다. 다른 기기 칸은 원본의
   `GET /term/pane-info?schema=kasa.pane-info.v1&machine_id&pane&surface_key&since&wait_ms`(최대 8초)가 버전 번호로 풀리고,
   프로세스·포트가 바뀌면 1초 안에 답한다. 신원은 원격 Git 창구(`/term/gitcol`)와 같이 기계 id·칸·surface_key 로 확인하고 거울 칸이면 거절한다.
   답 `{schema, ok, seq, card}` 의 `card` 는 칸 종류·셸·셸 위 프로그램·폴더·모델·추론 강도·위 mod 사실·그 칸 프로세스

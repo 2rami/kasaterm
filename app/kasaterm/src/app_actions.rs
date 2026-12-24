@@ -81,7 +81,6 @@ pub(crate) const ACTIONS: &[Action] = &[
     act("window.fullscreen", "전체 화면", Group::Window, "ctrl+cmd+f"),
     act("view.sidebar", "사이드바", Group::View, "cmd+/"),
     act("view.activity", "활동 보기", Group::View, "cmd+."),
-    act("view.info", "정보 칼럼", Group::View, ""),
     act("view.files", "파일 트리", Group::View, ""),
     #[cfg(target_os = "macos")]
     act("view.toolbar", "도구 막대", Group::View, ""),
@@ -344,7 +343,6 @@ impl App {
             }
             "view.sidebar" => self.toggle_sidebar(),
             "view.activity" => self.toggle_activity(),
-            "view.info" => self.toggle_git_col(),
             "view.files" => self.toggle_file_tree(),
             "view.toolbar" => self.toggle_band(),
             "view.place.left" => self.settings_apply(SettingsAction::TabPosition("side")),
@@ -399,7 +397,6 @@ impl App {
             QUICK => self.quick_visible(),
             "view.sidebar" => self.sidebar_visible,
             "view.activity" => self.activity.on && self.sidebar_visible,
-            "view.info" => self.git.col_visible,
             "view.files" => self.file_tree.visible,
             "view.toolbar" => crate::band::now() == crate::band::Band::Shown,
             "pane.zoom" => self.live_zoom().is_some(),

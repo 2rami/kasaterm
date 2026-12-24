@@ -303,7 +303,7 @@ impl App {
         kasa_students::claude_mod::set_status_listener(move |_| {
             let _ = status_proxy.send_event(UserEvent::Redraw);
         });
-        crate::info_focus::start(&self.info.focus, self.info.sites.clone(), backend.clone(), self.proxy.clone());
+        crate::pane_facts::start(self.info.sites.clone(), backend.clone());
         crate::lua_config::start(backend.clone(), self.proxy.clone());
         // GUI 쪽에도 핸들 보관 — ResumeSession 이 attach/재개 pane 의 transcript 를
         // bind hook 없이 즉석 확정(bind_transcript)할 때 쓴다.

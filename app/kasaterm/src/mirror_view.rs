@@ -438,17 +438,9 @@ pub(crate) fn underfills(source: &[Vec<GridCell>], cursor: SourcePos, cols: usiz
 
 /// History is viewer-local too. Keep the real live input below it, and never
 /// translate a click on historical text into a click on the source's live grid.
-#[cfg(test)]
 pub(crate) fn project_session_history(
-    session: &kasa_pty::PtySession, source: &[Vec<GridCell>], cursor: SourcePos,
-    cols: usize, rows: usize, scroll: Option<usize>,
-) -> Option<Projection> {
-    project_session_history_target(session, source, cursor, cols, rows, scroll, None)
-}
-
-pub(crate) fn project_session_history_target(
     session: &kasa_pty::PtySession, _source: &[Vec<GridCell>], _cursor: SourcePos,
-    cols: usize, rows: usize, scroll: Option<usize>, target_abs: Option<i64>,
+    cols: usize, rows: usize, scroll: Option<usize>,
 ) -> Option<Projection> {
     // Native PTY scrolling lives in the parser. TerminalPane.scroll_offset is
     // legacy fallback state and is not updated by socket/wheel parser scrolls.
@@ -478,31 +470,30 @@ pub(crate) fn project_session_history_target(
     let offset = history_offset.saturating_add(history.len());
     let first_abs = snapshot.history_size as i64 - offset as i64;
     history.extend_from_slice(&source);
-    let target_row = target_abs.and_then(|abs| usize::try_from(abs - first_abs).ok());
-    let mut view = project_history_target(&history, &live, cursor, offset, cols, rows, scroll, target_row);
+    let mut view = project_history(&history, &live, cursor, offset, cols, rows, scroll);
     view.top_abs = view.top_source_row.map(|row| first_abs + row as i64);
     Some(view)
 }
 
 /// 거울은 프레임마다 그려지는데 원본은 초에 몇 번만 바뀐다. 칸마다 프레임마다 원본 격자·기록을 통째로 떠
-/// 다시 접으면 거울 14칸에서 그 일만으로 프레임 예산을 넘었다(2026-11-18 집 PC). 원본·보기 크기·스크롤·찾는 줄이
+/// 다시 접으면 거울 14칸에서 그 일만으로 프레임 예산을 넘었다(2026-11-18 집 PC). 원본·보기 크기·스크롤이
 /// 그대로면 지난 투영을 준다. 그리기(메인 스레드)에서만 부른다.
 pub(crate) fn cached_session_history(
     pid: &str, session: &kasa_pty::PtySession,
-    cols: usize, rows: usize, scroll: Option<usize>, target_abs: Option<i64>,
+    cols: usize, rows: usize, scroll: Option<usize>,
 ) -> Option<std::sync::Arc<Projection>> {
     use std::cell::RefCell;
     use std::collections::HashMap;
     use std::sync::Arc;
     use std::time::{Duration, Instant};
-    type Key = (kasa_pty::ViewerRevision, usize, usize, Option<usize>, Option<i64>);
+    type Key = (kasa_pty::ViewerRevision, usize, usize, Option<usize>);
     type Entry = (Key, Instant, Option<Arc<Projection>>);
     // 닫힌 칸의 투영이 쌓이지 않게, 이만큼 안 그린 칸은 새로 넣을 때 걷는다.
     const UNUSED: Duration = Duration::from_secs(30);
     thread_local! {
         static LAST: RefCell<HashMap<String, Entry>> = RefCell::new(HashMap::new());
     }
-    let key = (session.viewer_revision(), cols, rows, scroll, target_abs);
+    let key = (session.viewer_revision(), cols, rows, scroll);
     let now = Instant::now();
     LAST.with(|last| {
         let mut last = last.borrow_mut();
@@ -512,7 +503,7 @@ pub(crate) fn cached_session_history(
                 return view.clone();
             }
         }
-        let view = project_session_history_target(session, &[], (0, 0), cols, rows, scroll, target_abs).map(Arc::new);
+        let view = project_session_history(session, &[], (0, 0), cols, rows, scroll).map(Arc::new);
         last.retain(|_, (_, used, _)| now.duration_since(*used) < UNUSED);
         last.insert(pid.to_string(), (key, now, view.clone()));
         view
@@ -549,24 +540,12 @@ pub(crate) fn project_history(
     history: &[Vec<GridCell>], live: &[Vec<GridCell>], cursor: SourcePos,
     history_offset: usize, cols: usize, rows: usize, scroll: Option<usize>,
 ) -> Projection {
-    project_history_target(history, live, cursor, history_offset, cols, rows, scroll, None)
-}
-
-fn project_history_target(
-    history: &[Vec<GridCell>], live: &[Vec<GridCell>], cursor: SourcePos,
-    history_offset: usize, cols: usize, rows: usize, scroll: Option<usize>, target_row: Option<usize>,
-) -> Projection {
     let top = crate::screenread::pinned_input_top(live).filter(|top| *top <= cursor.0);
     let body_len = top.map_or(history.len(), |top| top.saturating_add(history_offset).min(history.len()));
     let mut combined = history[..body_len].to_vec();
     if let Some(top) = top { combined.extend_from_slice(&live[top..]); }
     let projected_cursor = top.map_or((usize::MAX, usize::MAX), |top| (body_len + cursor.0 - top, cursor.1));
     let mut view = project(&combined, projected_cursor, cols, rows, top.map(|_| body_len), Some(scroll.unwrap_or(0)));
-    if let Some(index) = target_row.and_then(|target| view.body_lines.iter()
-        .position(|line| line.source_map.iter().flatten().any(|pos| pos.0 == target))) {
-        let offset = view.max_scroll.saturating_sub(index);
-        view = project(&combined, projected_cursor, cols, rows, top.map(|_| body_len), Some(offset));
-    }
     let remap = |pos: &mut Option<SourcePos>| {
         *pos = pos.and_then(|(row, col)| {
             if row < body_len { row.checked_sub(history_offset).map(|row| (row, col)) }
@@ -658,21 +637,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn prompt_target_lands_at_top_at_different_viewer_widths() {
-        let live = codex_screen(&["recent answer"], 60);
-        let mut history: Vec<_> = (0..50).map(|i| {
-            let mut row = line(&format!("answer {i}: long content that wraps on a narrow viewer"));
-            row.resize(60, GridCell::blank()); row
-        }).collect();
-        history[12] = line("› target question");
-        for width in [24, 45, 90] {
-            let view = project_history_target(&history, &live, (2, 3), 60, width, 10, None, Some(12));
-            assert_eq!(view.top_source_row, Some(12));
-            assert!(text(&view.rows)[0].starts_with("› target question"));
-            assert!(text(&view.rows).iter().any(|row| row.contains("› ready")));
-        }
-    }
     fn line(text: &str) -> Vec<GridCell> {
         text.chars().map(|ch| GridCell { ch, ..GridCell::blank() }).collect()
     }
@@ -722,20 +686,20 @@ mod tests {
             session.screens.recv_timeout(Duration::from_secs(2)).unwrap();
         };
         feed((0..40).map(|i| format!("line {i:02} with some words\r\n")).collect());
-        let first = cached_session_history(&pid, &session, 120, 30, None, None).unwrap();
-        let again = cached_session_history(&pid, &session, 120, 30, None, None).unwrap();
+        let first = cached_session_history(&pid, &session, 120, 30, None).unwrap();
+        let again = cached_session_history(&pid, &session, 120, 30, None).unwrap();
         assert!(Arc::ptr_eq(&first, &again), "an unchanged source must not be reprojected");
 
         feed("line 40 arrives\r\n".into());
-        let fresh = cached_session_history(&pid, &session, 120, 30, None, None).unwrap();
+        let fresh = cached_session_history(&pid, &session, 120, 30, None).unwrap();
         assert!(!Arc::ptr_eq(&first, &fresh));
         assert!(text(&fresh.rows).iter().any(|row| row.starts_with("line 40 arrives")), "new bytes reach the viewer");
 
-        let wider = cached_session_history(&pid, &session, 150, 30, None, None).unwrap();
+        let wider = cached_session_history(&pid, &session, 150, 30, None).unwrap();
         assert!(!Arc::ptr_eq(&fresh, &wider), "a resized viewer reflows anew");
 
         session.scroll(5);
-        let scrolled = cached_session_history(&pid, &session, 150, 30, None, None).unwrap();
+        let scrolled = cached_session_history(&pid, &session, 150, 30, None).unwrap();
         assert!(!Arc::ptr_eq(&wider, &scrolled), "a parser scroll without output still reprojects");
         assert_eq!(scrolled.rows, project_session_history(&session, &[], (0, 0), 150, 30, None).unwrap().rows);
     }

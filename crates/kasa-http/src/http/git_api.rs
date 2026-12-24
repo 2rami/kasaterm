@@ -50,12 +50,6 @@ async fn git_push_handler(backend: Arc<dyn Backend>) -> impl IntoResponse {
     ([(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")], Json(body))
 }
 
-/// `POST /git-panel` — 쿠모 타이틀바 버튼 → 터미널 GUI git 소스컨트롤 패널 토글(사용자).
-async fn git_panel_handler(backend: Arc<dyn Backend>) -> impl IntoResponse {
-    let cors = [(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")];
-    let ok = backend.toggle_git_panel().is_ok();
-    (cors, Json(serde_json::json!({ "ok": ok })))
-}
 
 /// Body for `POST /git-ai-commit`: the files the user checked in the panel.
 /// Empty → let the AI decide what to include.
@@ -104,7 +98,6 @@ pub(super) fn routes(backend: &Arc<dyn Backend>) -> axum::Router {
     let commit_backend = backend.clone();
     let push_backend = backend.clone();
     let ai_backend = backend.clone();
-    let git_panel_backend = backend.clone();
     axum::Router::new()
         .route(
             "/git-status",
@@ -131,9 +124,5 @@ pub(super) fn routes(backend: &Arc<dyn Backend>) -> axum::Router {
             post(move |body: String| {
                 git_ai_commit_handler(ai_backend.clone(), body)
             }),
-        )
-        .route(
-            "/git-panel",
-            post(move || git_panel_handler(git_panel_backend.clone())),
         )
 }

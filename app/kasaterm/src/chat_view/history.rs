@@ -300,24 +300,9 @@ fn line_start(f: &mut std::fs::File, pos: u64) -> std::io::Result<u64> {
     Ok(0)
 }
 
-/// 원본이 한 번에 보내는 걸러 낸 기록의 상한. 쪽 받기는 한 쪽(1~2MB)이지만, 쪽을 모르는 옛 원본과 대화 전체를
-/// 받는 Info 목록은 처음부터 다 받는다 — 원격 GET 기본(16MB)이면 긴 세션이 넘쳐 그려서 보기가 빈 대화로 남았다(90MB 기록이 18MB).
+/// 원본이 한 번에 보내는 걸러 낸 기록의 상한. 쪽 받기는 한 쪽(1~2MB)이지만, 쪽을 모르는
+/// 이전 버전 원본은 처음부터 다 보낸다 — 원격 GET 기본(16MB)이면 긴 세션이 넘쳐 그려서 보기가 빈 대화로 남았다(90MB 기록이 18MB).
 const REMOTE_HISTORY_MAX: usize = 96 << 20;
-
-/// 원본 기기의 `/transcript-raw` 한 조각 — 처음부터 다 걸러 받는다(`read`, 모르는 옛 원본은 꼬리). Info 의
-/// 내 프롬프트·결과물 목록처럼 대화 전체가 필요한 곳이 쓴다. 묶인 기록이 없으면 None.
-pub(crate) fn remote(base: &str, surface: &str, offset: u64, source: &str) -> anyhow::Result<Option<TranscriptChunk>> {
-    let path = format!(
-        "/transcript-raw?surface={}&offset={offset}&source={}&history=1",
-        kasa_remote::remote::urlencode(surface),
-        kasa_remote::remote::urlencode(source),
-    );
-    let v = kasa_remote::remote::remote_get_json_bounded(base, &path, REMOTE_HISTORY_MAX)?;
-    if v["ok"].as_bool() != Some(true) {
-        return Ok(None);
-    }
-    Ok(Some(chunk_of(&v, offset)))
-}
 
 fn chunk_of(v: &serde_json::Value, offset: u64) -> TranscriptChunk {
     TranscriptChunk {
