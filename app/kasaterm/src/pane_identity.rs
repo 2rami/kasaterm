@@ -95,6 +95,7 @@ fn machine_tint(label: &str) -> [u8; 4] {
         c.overrides
             .get(&identity_key(&c.aliases, label))
             .or_else(|| c.assigned.get(&key))
+            .or_else(|| c.assigned.get(&identity_key(&c.aliases, label)))
             .copied()
     })
     .flatten()
@@ -124,7 +125,7 @@ struct DeviceColors {
     /// 정규화한 이름 → `id:<기기 id>`. 같은 기계를 기기마다 다른 이름으로 부르므로(맥미니는
     /// 맥북을 「맥북」, 맥북은 자기를 컴퓨터 이름으로) 색은 이름이 아니라 id 에 붙는다.
     aliases: HashMap<String, String>,
-    /// 명부(이 기기 + 등록 기계)에 배정한 기본색 — 정규화한 이름 → 색.
+    /// 명부(이 기기 + 등록 기계)에 배정한 기본색 — 정규화한 이름과 `id:<기기 id>` → 색.
     assigned: HashMap<String, [u8; 4]>,
     /// 화면에 낼 순서: (표시 이름, 이 기기인가).
     roster: Vec<(String, bool)>,
@@ -185,11 +186,14 @@ fn hashed_device_color(key: &str) -> [u8; 4] {
     DEVICE_COLOR_PRESETS[device_hash(key) % DEVICE_COLOR_PRESETS.len()].1
 }
 
-/// 명부의 기기들에 서로 다른 기본색을 배정한다. 시작점은 **영구 id** 의 해시라
-/// 같은 기계가 어느 창에서 보이든(그쪽에선 「이 기기」, 이쪽에선 명부 이름) 같은
-/// 색에서 출발하고, 둘이 같은 칸에 떨어지면 뒤에 오는 쪽이 다음 빈 칸으로 비킨다.
-/// 순서도 id 로 정렬해 두 기계가 서로를 볼 때 같은 결론에 닿게 한다.
-fn assign_defaults(roster: &[(String, Option<String>)]) -> HashMap<String, [u8; 4]> {
+/// 명부의 기기들에 서로 다른 기본색을 배정한다. `kept` 에 적힌 색이 먼저다 — 배정은 명부 전체를 보고 비키므로,
+/// 적어 두지 않으면 기기가 붙거나 끊기거나 지워질 때마다 다른 기기의 색까지 자리를 바꾼다. 앱을 켠 직후 id 를
+/// 모르던 기기가 연결되는 순간 이 기기와 색이 서로 뒤바뀌었다(2026-12-24 「가끔 색이 바뀌는 느낌」).
+///
+/// 처음 보는 기기의 시작점은 **영구 id** 의 해시라 같은 기계가 어느 창에서 보이든 같은 색에서 출발하고, 둘이 같은
+/// 칸에 떨어지면 뒤에 오는 쪽이 다음 빈 칸으로 비킨다. 순서도 id 로 정렬해 두 기계가 서로를 볼 때 같은 결론에 닿게 한다.
+/// 결과에는 이름과 `id:<id>` 두 열쇠가 다 있다.
+fn assign_defaults(roster: &[(String, Option<String>)], kept: &mut KeptColors) -> HashMap<String, [u8; 4]> {
     let mut order: Vec<(String, String)> = roster
         .iter()
         .map(|(label, id)| {
@@ -205,23 +209,57 @@ fn assign_defaults(roster: &[(String, Option<String>)]) -> HashMap<String, [u8; 
     order.dedup_by(|a, b| a.1 == b.1);
     let n = DEVICE_COLOR_PRESETS.len();
     let mut taken = vec![false; n];
-    let mut by_identity = HashMap::new();
+    let mut slots: HashMap<String, usize> = HashMap::new();
+    for (key, label) in &order {
+        // 이름으로만 알던 기기가 id 를 알려 오면 쓰던 색을 물려받는다.
+        let slot = kept.get(key).or_else(|| kept.get(&format!("label:{label}")))
+            .and_then(|name| DEVICE_COLOR_PRESETS.iter().position(|(preset, _)| preset == name));
+        if let Some(slot) = slot.filter(|slot| !taken[*slot] && !slots.contains_key(key)) {
+            taken[slot] = true;
+            slots.insert(key.clone(), slot);
+        }
+    }
     let mut out = HashMap::new();
     for (key, label) in order {
-        if let Some(color) = by_identity.get(&key) {
-            out.insert(label, *color);
-            continue;
-        }
-        let start = device_hash(&key) % n;
-        let pick = (0..n)
-            .map(|step| (start + step) % n)
-            .find(|slot| !taken[*slot])
-            .unwrap_or(start);
-        taken[pick] = true;
-        by_identity.insert(key, DEVICE_COLOR_PRESETS[pick].1);
-        out.insert(label, DEVICE_COLOR_PRESETS[pick].1);
+        let slot = *slots.entry(key.clone()).or_insert_with(|| {
+            let start = device_hash(&key) % n;
+            let slot = (0..n).map(|step| (start + step) % n).find(|slot| !taken[*slot]).unwrap_or(start);
+            taken[slot] = true;
+            slot
+        });
+        let (name, color) = DEVICE_COLOR_PRESETS[slot];
+        kept.insert(format!("label:{label}"), name.to_string());
+        kept.insert(key.clone(), name.to_string());
+        out.insert(key, color);
+        out.insert(label, color);
     }
     out
+}
+
+/// 기기마다 배정한 기본색의 이름 — `id:<id>`·`label:<이름>` → 프리셋 이름. 이 기기에만 남긴다.
+type KeptColors = std::collections::BTreeMap<String, String>;
+
+fn kept_colors_path() -> Option<std::path::PathBuf> {
+    // 단위 시험이 사람의 설정 폴더에 적지 않게 한다.
+    if cfg!(test) { return None; }
+    socket::settings_file_path().map(|path| path.with_file_name("device-color-slots.json"))
+}
+
+fn assign_kept_defaults(roster: &[(String, Option<String>)]) -> HashMap<String, [u8; 4]> {
+    let path = kept_colors_path();
+    let mut kept: KeptColors = path.as_ref()
+        .and_then(|path| std::fs::read_to_string(path).ok())
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or_default();
+    let before = kept.clone();
+    let assigned = assign_defaults(roster, &mut kept);
+    if let Some(path) = path.filter(|_| kept != before) {
+        let tmp = path.with_extension("json.tmp");
+        if let Ok(text) = serde_json::to_string_pretty(&kept) {
+            let _ = std::fs::write(&tmp, text).and_then(|()| std::fs::rename(&tmp, &path));
+        }
+    }
+    assigned
 }
 
 fn local_machine_id() -> Option<String> {
@@ -255,7 +293,9 @@ fn build_device_colors() -> DeviceColors {
     let mut roster: Vec<(String, Option<String>)> = Vec::new();
     let mut shown: Vec<(String, bool)> = Vec::new();
     let mut known: Vec<(String, String, bool)> = Vec::new();
-    if let Some(local) = crate::info::cached_local_machine_name() {
+    // 이름을 아직 못 읽었다고 이 기기를 빼면 다른 기기가 그 색을 가져간다 — 여기서 읽는다.
+    let local = crate::info::local_machine_name();
+    if !local.is_empty() {
         roster.push((local.to_string(), local_machine_id()));
         shown.push((local.to_string(), true));
         if let Some(id) = local_machine_id() { known.push((local.to_string(), id, true)); }
@@ -271,13 +311,16 @@ fn build_device_colors() -> DeviceColors {
         {
             continue;
         }
-        roster.push((machine.label.clone(), machine.machine_id.clone()));
+        // 끊겨 있어 id 를 못 물어본 기기는 전에 배운 이름표(`device_color_ids`)로 안다.
+        let id = machine.machine_id.clone()
+            .or_else(|| identity_key(&aliases, &machine.label).strip_prefix("id:").map(str::to_string));
+        roster.push((machine.label.clone(), id));
         shown.push((machine.label.clone(), false));
     }
     DeviceColors {
         overrides,
         aliases,
-        assigned: assign_defaults(&roster),
+        assigned: assign_kept_defaults(&roster),
         roster: shown,
         names: read_device_names(&settings),
         known,
@@ -816,7 +859,7 @@ mod tests {
             ("맥북".to_string(), Some("id-book".to_string())),
             ("작업실 PC".to_string(), None),
         ];
-        let a = assign_defaults(&roster);
+        let a = assign_defaults(&roster, &mut Default::default());
         let mut seen: Vec<[u8; 4]> = a.values().copied().collect();
         seen.sort();
         seen.dedup();
@@ -825,7 +868,7 @@ mod tests {
             ("맥미니".to_string(), Some("id-mini".to_string())),
             ("MacBook Pro".to_string(), Some("id-book".to_string())),
         ];
-        let b = assign_defaults(&other_side);
+        let b = assign_defaults(&other_side, &mut Default::default());
         assert_eq!(a["nachoneko의 mac mini"], b["맥미니"]);
         assert_eq!(a["맥북"], b["macbook pro"]);
     }
@@ -836,15 +879,35 @@ mod tests {
             ("Mini".to_string(), Some("id-mini".to_string())),
             ("Book".to_string(), Some("id-book".to_string())),
         ];
-        let before = assign_defaults(&roster);
+        let before = assign_defaults(&roster, &mut Default::default());
         roster.push(("Mini via SSH".to_string(), Some("id-mini".to_string())));
         roster.push(("Book Bonjour".to_string(), Some("id-book".to_string())));
-        let after = assign_defaults(&roster);
+        let after = assign_defaults(&roster, &mut Default::default());
         assert_eq!(after["mini"], after["mini via ssh"]);
         assert_eq!(after["book"], after["book bonjour"]);
         assert_eq!(before["mini"], after["mini"]);
         assert_eq!(before["book"], after["book"]);
         assert_ne!(after["mini"], after["book"]);
+    }
+
+    /// 앱을 켠 직후에는 다른 기기의 id 를 모른다 — 연결되며 id 가 붙어도 아무 색도 바뀌지 않는다.
+    #[test]
+    fn colors_stay_put_when_devices_connect_leave_or_return() {
+        let (book, mini) = ("f8193687", "4af3d95d");
+        let row = |label: &str, id: Option<&str>| (label.to_string(), id.map(str::to_string));
+        let mut kept = Default::default();
+        let first = assign_defaults(&[row("내 맥북", Some(book)), row("맥미니", None), row("집 PC", None)], &mut kept);
+        let linked = assign_defaults(&[row("내 맥북", Some(book)), row("맥미니", Some(mini)), row("집 PC", Some("0a"))], &mut kept);
+        for name in ["내 맥북", "맥미니", "집 pc"] {
+            assert_eq!(first[name], linked[name], "{name}");
+        }
+        let more = assign_defaults(&[row("내 맥북", Some(book)), row("새 기기", Some("00")), row("맥미니", None), row("집 PC", None)], &mut kept);
+        let fewer = assign_defaults(&[row("내 맥북", Some(book)), row("맥미니", Some(mini))], &mut kept);
+        for name in ["내 맥북", "맥미니"] {
+            assert_eq!((first[name], first[name]), (more[name], fewer[name]), "{name}");
+        }
+        assert!(!["내 맥북", "맥미니", "집 pc"].iter().any(|name| more[*name] == more["새 기기"]));
+        assert_eq!(fewer[&format!("id:{mini}")], fewer["맥미니"]);
     }
 
     #[test]
