@@ -92,8 +92,9 @@ pub(crate) fn head((x, y, w, _): Rect) -> Head {
         right,
         two_lines: !narrow,
         numbered: !tight,
-        fold: (right - 16.0, if narrow { y + 17.0 } else { y + 27.0 }, 18.0, 18.0),
-        close: (!narrow).then_some((right - 14.0, y + 9.0, 16.0, 16.0)),
+        // 접고 펴기는 늘 보이는 자리다. 닫기는 마우스를 올렸을 때만 번호(좁으면 둘째 줄 끝)를 대신한다.
+        fold: (if tight { right - 16.0 } else { right - 42.0 }, if narrow { y + 17.0 } else { y + 8.0 }, 18.0, 18.0),
+        close: (!narrow).then_some(if tight { (right - 14.0, y + 28.0, 16.0, 16.0) } else { (right - 14.0, y + 9.0, 16.0, 16.0) }),
     }
 }
 
@@ -148,25 +149,28 @@ pub(crate) fn paint(g: &mut gpu::GpuRenderer, card: Rect, row: &Row<'_>, look: &
         if hot { g.round_rect_fill(r.0, r.1, r.2, r.3, 5.0, theme::with_alpha(ink, 0x24)); }
         g.queue_icon(icon, r.0 + (r.2 - size) * 0.5, r.1 + (r.3 - size) * 0.5, size, if hot { ink } else { soft });
     };
-    // 첫 줄 오른쪽은 단축키 번호이고, 마우스를 올리면 닫기로 바뀐다. 둘째 줄 오른쪽은 부르는 칸 수나 도는 시간이고, 올리면 접고 펴기다.
+    // 첫 줄 오른쪽은 접고 펴기와 단축키 번호다. 마우스를 올리면 번호가 닫기로 바뀐다. 아주 좁으면 접고 펴기도 올렸을 때만 선다.
+    let folds = look.foldable && (at.two_lines || look.hover);
+    let closing = at.close.filter(|_| look.hover && look.closable);
     let mut name_end = at.right;
-    if let Some(close) = at.close.filter(|_| look.hover && look.closable) {
+    if folds {
+        button(g, at.fold, if look.open { "chevron-down" } else { "chevron-right" }, 13.0);
+        name_end = at.fold.0 - 2.0;
+    }
+    if let Some(close) = closing {
         button(g, close, "x", 11.0);
-        name_end = close.0 - 4.0;
+        if at.numbered { name_end = name_end.min(close.0 - 4.0); }
     } else if let Some(n) = row.number.filter(|n| *n < 9 && at.numbered) {
         let k = format!("\u{2318}{}", n + 1);
         let kw = g.measure_chrome_text(&k, 10.5, false);
         g.draw_text(at.right - kw, y + 11.0, &k, gpu::DrawOpts { font_size: 10.5, color: if look.active { soft } else { theme::text_mute() }, bold: false, italic: false });
-        name_end -= kw + 6.0;
+        name_end = name_end.min(at.right - kw - 6.0);
     }
-    let mut line_end = at.right;
+    // 둘째 줄 오른쪽은 부르는 칸 수나 도는 시간.
+    let mut line_end = if at.numbered { at.right } else { closing.map_or(at.right, |c| c.0 - 4.0) };
     let calls = row.people.iter().filter(|p| p.calls()).count();
     let first = lead(row.people);
-    if look.hover && look.foldable {
-        button(g, at.fold, if look.open { "chevron-down" } else { "chevron-right" }, 13.0);
-        line_end = at.fold.0 - 4.0;
-        if !at.two_lines { name_end = name_end.min(line_end); }
-    } else if at.two_lines && calls > 0 {
+    if at.two_lines && calls > 0 && line_end == at.right {
         let tone = first.and_then(|p| p.signal).map_or(theme::attention(), PaneSignal::tone);
         let n = calls.to_string();
         let (nw, d) = (g.measure_chrome_text(&n, 10.5, true), 17.0);
@@ -297,7 +301,10 @@ mod tests {
             assert!(h.face.1 + h.face.3 <= SIDEBAR_TAB_H && h.fold.1 + h.fold.3 <= SIDEBAR_TAB_H);
             assert!(h.text_x + 24.0 <= h.fold.0, "{w}: 글 자리가 없다");
             assert!(h.fold.0 + h.fold.2 <= 10.0 + w);
-            if let Some(c) = h.close { assert!(c.1 + c.3 <= h.fold.1 && c.0 + c.2 <= 10.0 + w, "{w}: 닫기와 접기가 겹쳤다"); }
+            if let Some(c) = h.close {
+                assert!(h.fold.0 + h.fold.2 <= c.0 || h.fold.1 + h.fold.3 <= c.1, "{w}: 닫기와 접기가 겹쳤다");
+                assert!(c.0 + c.2 <= 10.0 + w && c.1 + c.3 <= SIDEBAR_TAB_H);
+            }
         }
     }
 }

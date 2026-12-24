@@ -24,6 +24,9 @@ class PadSplit extends StatefulWidget {
     return true;
   }
 
+  /// 지금 목록과 칸이 나란히 선 화면인가.
+  static bool get isSplit => _PadSplitState._live?._split ?? false;
+
   /// 이번 실행에서 오른쪽에 연 칸 — 앞이 최근. 빈 판에서 다시 여는 길이다.
   static final _recent = <_Recent>[];
   static const _recentMax = 4;

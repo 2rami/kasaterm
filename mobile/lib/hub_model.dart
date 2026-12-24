@@ -231,18 +231,21 @@ class HubModel extends ChangeNotifier {
   Future<void> orderRooms(String device, List<String> keys) =>
       setView(view.copyWith(roomOrders: {...view.roomOrders, device: keys}));
 
-  /// 그 기기에서 펴 둔 방 — 하나를 펴면 앞서 편 방은 접힌다. 고른 적이 없거나 그 방이 사라졌으면 맨 앞 방이다.
-  String? openRoomOf(HubSection section) {
-    final rooms = orderedRooms(section);
+  /// 그 기기에서 펴 둔 방들. 마지막이 가장 최근에 연 방이다. 고른 적이 없거나 펴 둔 방이 다 사라졌으면 맨 앞 방이다.
+  List<String> openRoomsOf(HubSection section) {
+    final rooms = [for (final r in orderedRooms(section)) r.layoutKey];
     final chosen = view.openRooms[section.layoutKey];
-    if (chosen == '') return null;
-    return rooms.any((r) => r.layoutKey == chosen) ? chosen : rooms.firstOrNull?.layoutKey;
+    if (chosen != null && chosen.isEmpty) return const [];
+    final live = [...?chosen?.where(rooms.contains)];
+    return live.isNotEmpty ? live : [...rooms.take(1)];
   }
 
-  Future<void> openRoom(HubSection section, HubRoom? room) async {
-    final next = room?.layoutKey ?? '';
-    if (view.openRooms[section.layoutKey] == next) return;
-    await setView(view.openRoom(section.layoutKey, next));
+  /// 방을 펴거나 접는다. 편 방은 가장 최근에 연 방이 된다.
+  Future<void> openRoom(HubSection section, HubRoom room, {bool open = true}) async {
+    final now = openRoomsOf(section);
+    final next = [...now.where((key) => key != room.layoutKey), if (open) room.layoutKey];
+    if (view.openRooms.containsKey(section.layoutKey) && listEquals(next, now)) return;
+    await setView(view.withOpenRooms(section.layoutKey, next));
   }
 
   Future<void> setView(HubView next) async {

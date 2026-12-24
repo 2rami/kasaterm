@@ -180,8 +180,6 @@ fn english(value: &str) -> Option<&'static str> {
         "방별" => "By room",
         "활동에 쉬는 칸도 넣기" => "Include idle panes in activity",
         "확인 필요" => "Needs you",
-        "내 차례" => "Your turn",
-        "더 보기" => "More",
         "하는 중" => "Working",
         "지금 손이 갈 칸이 없어요" => "Nothing needs you right now",
         "빠른 터미널" => "Quick Terminal",

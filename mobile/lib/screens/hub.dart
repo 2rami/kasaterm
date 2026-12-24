@@ -109,6 +109,9 @@ class _HubScreenState extends State<HubScreen> with HubInteractions implements P
   /// 한 번 연 문서·설정은 탭을 옮겨도 그 자리에 둔다.
   final _opened = <HubTab>{};
 
+  /// 기기마다 마지막으로 연 칸. 아이패드에서 기기를 고르면 오른쪽 판이 거기로 간다.
+  final _lastPane = <String, String>{};
+
   /// 본문이 지도 대신 활동 묶음 목록이다(design.md 「허브 활동 보기」).
   bool get _activity => _tab == HubTab.activity;
   final Map<ActivityState, GlobalKey> _groupSpots = {for (final state in ActivityState.values) state: GlobalKey()};
@@ -217,7 +220,9 @@ class _HubScreenState extends State<HubScreen> with HubInteractions implements P
     // 돌아왔을 때, 아이패드면 옆에 열어 둔 동안, 그 칸의 방이 펴져 있다.
     for (final s in _model.sections) {
       for (final r in s.rooms) {
-        if (r.panes.any((p) => p.viewKey == pane.viewKey)) unawaited(_model.openRoom(s, r));
+        if (!r.panes.any((p) => p.viewKey == pane.viewKey)) continue;
+        _lastPane[s.layoutKey] = pane.viewKey;
+        unawaited(_model.openRoom(s, r));
       }
     }
     final server = widget.server;
@@ -693,20 +698,9 @@ class _HubScreenState extends State<HubScreen> with HubInteractions implements P
     final shape = _model.view.shape;
     final groups = _groups();
     final children = <Widget>[
-      // 활동의 묶음으로 가는 알약. 방 화면에서는 같은 수를 내 차례가 줄로 보여 준다.
+      // 활동의 묶음으로 가는 알약. 방 화면에서는 기기 동그라미의 표식과 방 줄의 수가 말한다.
       if (sections.isNotEmpty && _activity) HubTally(groups: groups, onTap: (state) => unawaited(_goToGroup(state))),
       if (!_activity && shown != null) ..._deviceTabs(shown),
-      if (!_activity)
-        HubCalls(
-          server: widget.server,
-          rows: [
-            for (final g in groups)
-              if (g.state != ActivityState.working) ...g.rows,
-          ],
-          deviceName: _deviceName,
-          onOpen: _tapPane,
-          onMore: () => _setActivity(true),
-        ),
       if (!_activity && shown != null && shown.online)
         if (_model.diskOf(shown.machine == null ? null : shown.route) case final disk?) _DiskWarning(disk: disk),
       if (!_activity && shown != null)
@@ -805,11 +799,26 @@ class _HubScreenState extends State<HubScreen> with HubInteractions implements P
           if (by[key] case final s? when s != _model.shown) {
             if (_hubScroll.hasClients) _hubScroll.jumpTo(0);
             unawaited(_model.show(s));
+            _enterDevice(s);
           }
         },
         onOrder: (keys) => unawaited(_model.orderDevices([for (final k in keys) by[k]!.layoutKey])),
       ),
     ];
+  }
+
+  /// 나란히 선 화면이면 오른쪽 판도 고른 기기로 간다 — 그 기기에서 마지막으로 연 칸, 없으면 펴 둔 방의 첫 칸. 끊겼거나 칸이 없으면
+  /// 갈 데가 없어 목록만 바뀐다. 폰은 목록이 곧 화면이라 칸을 저절로 열지 않는다.
+  void _enterDevice(HubSection s) {
+    if (!PadSplit.isSplit || !s.online || widget.offline) return;
+    final rooms = [for (final r in _model.orderedRooms(s)) r.visible(_model.view.hidden)];
+    final panes = [for (final r in rooms) ...r.panes];
+    final last = _lastPane[s.layoutKey];
+    final room = _model.openRoomsOf(s).lastOrNull;
+    final pane = panes.where((p) => p.viewKey == last).firstOrNull ??
+        rooms.where((r) => r.layoutKey == room).expand((r) => r.panes).firstOrNull ??
+        panes.firstOrNull;
+    if (pane != null) _open(pane);
   }
 
   /// 「끊김 · 15:32」. 앱을 켜고 아직 데스크톱을 확인하는 중이면 끊겼다고 단정하지 않는다.
@@ -848,7 +857,7 @@ class _HubScreenState extends State<HubScreen> with HubInteractions implements P
       );
     }
     final unseen = unseenDone(_model.sections, _model.notes);
-    final openKey = _model.openRoomOf(s);
+    final openKeys = _model.openRoomsOf(s);
     // 끊긴 기기는 위의 동그라미처럼 색이 없다.
     final device = s.online && !widget.offline
         ? machineColor(s.machine ?? _model.rootName ?? '', local: s.machine == null)
@@ -857,10 +866,12 @@ class _HubScreenState extends State<HubScreen> with HubInteractions implements P
     for (final (roomIndex, sourceRoom) in _model.orderedRooms(s).indexed) {
       final room = sourceRoom.visible(_model.view.hidden);
       if (room.panes.isEmpty) continue;
-      final selected = sourceRoom.layoutKey == openKey;
+      // 여러 방을 펴 두어도 색은 가장 최근에 연 방 하나에만 — 어디를 보던 중인지가 한눈에 남는다.
+      final selected = sourceRoom.layoutKey == openKeys.lastOrNull;
+      final chosen = openKeys.contains(sourceRoom.layoutKey);
       final lone = room.panes.length == 1 ? room.panes.first : null;
       final sprung = _sprung == (s.layoutKey, sourceRoom.layoutKey);
-      final open = lone == null && (selected || sprung);
+      final open = lone == null && (chosen || sprung);
       final tap = s.online ? _tapPane : _openFrozen;
       Widget? body;
       if (open && shape == HubShape.map && room.rects.isNotEmpty) {
@@ -900,7 +911,7 @@ class _HubScreenState extends State<HubScreen> with HubInteractions implements P
                 unawaited(_model.openRoom(s, sourceRoom));
                 tap(lone);
               }
-            : () => unawaited(_model.openRoom(s, selected ? null : sourceRoom)),
+            : () => unawaited(_model.openRoom(s, sourceRoom, open: !chosen)),
         onMenu: s.online ? () => _roomSheet(s, sourceRoom) : () => explainOffline(context, '방을 고칠'),
         wrapHead: lone != null && s.online ? (head) => _wrapPane(lone, head, online: true) : null,
       );

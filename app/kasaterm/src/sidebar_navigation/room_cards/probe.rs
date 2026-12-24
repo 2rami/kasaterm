@@ -88,8 +88,8 @@ impl App {
                 self.chrome_dirty = true;
                 self.render_frame();
                 check("two_live_rooms", self.windows.len() == 2 && self.pty.len() == 3);
-                self.info.navigation.room_cards.peek(&RoomId::Local(0));
-                self.info.navigation.room_cards.peek(&remote0);
+                self.info.navigation.room_cards.keep_open(RoomId::Local(0), true);
+                self.info.navigation.room_cards.keep_open(remote0.clone(), true);
                 step.2 = processes(self);
                 check("live_shell_processes", step.2.iter().all(|(_, pid)| pid.is_some()));
                 if restored {

@@ -21,18 +21,18 @@ class HubView {
   final HubShape shape;
 
   final Set<String> hidden;
-  /// 기기마다 펴 둔 방 하나. 빈 문자열은 모두 접어 둔 것이고, 없으면 아직 고르지 않았다.
-  final Map<String, String> openRooms;
+  /// 기기마다 펴 둔 방들 — 마지막이 가장 최근에 연 방이다. 빈 목록은 모두 접어 둔 것이고, 없으면 아직 고르지 않았다.
+  final Map<String, List<String>> openRooms;
   final List<String> deviceOrder;
   final Map<String, List<String>> roomOrders;
 
-  HubView openRoom(String device, String? room) => copyWith(openRooms: {...openRooms, device: room ?? ''});
+  HubView withOpenRooms(String device, List<String> rooms) => copyWith(openRooms: {...openRooms, device: rooms});
 
   HubView copyWith({
     String? machine,
     HubShape? shape,
     Set<String>? hidden,
-    Map<String, String>? openRooms,
+    Map<String, List<String>>? openRooms,
     List<String>? deviceOrder,
     Map<String, List<String>>? roomOrders,
   }) => HubView(
@@ -77,7 +77,8 @@ class HubPrefs {
         openRooms: {
           if (arrangement['open_rooms'] case final Map saved)
             for (final MapEntry(:key, :value) in saved.entries)
-              if (key is String && value is String) key: value,
+              // 한 방만 펴던 때는 글자 하나로 적었다.
+              if (key is String) key: value is String ? [if (value.isNotEmpty) value] : _strings(value),
         },
         deviceOrder: _strings(arrangement['device_order']),
         roomOrders: {

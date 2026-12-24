@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -8,7 +10,9 @@ import 'package:kasaterm_mobile/look.dart';
 import 'package:kasaterm_mobile/main.dart' show buildTheme;
 import 'package:kasaterm_mobile/screens/hub.dart';
 import 'package:kasaterm_mobile/screens/hub_bar.dart';
-import 'package:kasaterm_mobile/screens/hub_rooms.dart';
+import 'package:kasaterm_mobile/screens/pad_split.dart';
+import 'package:kasaterm_mobile/screens/terminal.dart';
+import 'package:kasaterm_mobile/server.dart';
 
 import 'fixtures/hub_interactions.dart';
 
@@ -120,14 +124,9 @@ void main() {
     expect(find.widgetWithText(AppBar, '문서'), findsNothing);
   });
 
-  testWidgets('부르는 칸은 방 목록 위에 먼저 서고, 활동의 알약은 명사와 수로 그 묶음에 간다', (tester) async {
+  testWidgets('활동의 알약은 명사와 수, 누르면 그 묶음', (tester) async {
     await pumpTabs(tester);
-    expect(find.text('내 차례 1'), findsOneWidget);
-    expect(
-      tester.getBottomLeft(find.byType(HubCalls)).dy,
-      lessThanOrEqualTo(tester.getTopLeft(find.byKey(const Key('hub-rooms-head'))).dy),
-    );
-    expect(find.byKey(const Key('hub-tally-waiting')), findsNothing, reason: '방 화면은 같은 것을 두 번 세지 않는다');
+    expect(find.byKey(const Key('hub-tally-waiting')), findsNothing, reason: '방 화면에서는 방 줄의 수가 말한다');
     await tester.tap(find.byKey(const Key('hub-activity')));
     await flush(tester);
     final chip = find.byKey(const Key('hub-tally-waiting'));
@@ -157,12 +156,49 @@ void main() {
     expect(find.descendant(of: title, matching: find.text('검증 맥')), findsOneWidget);
     expect(row, findsNothing, reason: '다른 기기 방은 그 탭에');
     expect((await const HubPrefs(scope: 'fixture').load()).machine, '검증 맥');
-    expect(find.text('내 차례 2'), findsOneWidget, reason: '내 차례는 모든 기기를 본다');
 
     await tester.tap(find.byKey(const Key('hub-activity')));
     await flush(tester);
     expect(tabs, findsNothing);
     expect(find.byKey(const Key('activity-waiting')), findsOneWidget);
+  });
+
+  testWidgets('아이패드에서 기기를 고르면 오른쪽 판도 그 기기로 가고, 돌아오면 보던 칸이다', (tester) async {
+    // 칸을 열면 소켓을 건다 — 시험용 응답은 소켓을 못 받아 던지므로 진짜 길로 두고 닿지 않게 한다.
+    final overrides = HttpOverrides.current;
+    HttpOverrides.global = null;
+    addTearDown(() => HttpOverrides.global = overrides);
+    final f = HubFixture();
+    f.machines.add({'label': '검증 맥', 'route': '~remote', 'online': true, 'panes': []});
+    tester.view.physicalSize = const Size(1194, 834);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await const HubPrefs(scope: 'fixture').save(const HubView(shape: HubShape.list));
+    await tester.pumpWidget(MaterialApp(
+      theme: buildTheme(Brightness.dark),
+      home: PadSplit(
+        list: HubScreen(server: f.server, prefs: const HubPrefs(scope: 'fixture'), onChangeAddress: () async {}),
+      ),
+    ));
+    await flush(tester);
+    Pane? shown() => tester.widgetList<TerminalScreen>(find.byType(TerminalScreen)).map((t) => t.pane).firstOrNull;
+    Future<void> pick(String name) async {
+      await tester.tap(find.descendant(of: find.byKey(const Key('hub-devices')), matching: find.text(name)));
+      await flush(tester);
+    }
+
+    expect(shown(), isNull);
+    await tester.tap(find.byKey(ValueKey('tile-${f.pane(1).machine}-${f.pane(1).id}')));
+    await flush(tester);
+    expect(shown()?.id, f.pane(1).id);
+    final home = shown()!.machine;
+    await pick('검증 맥');
+    expect(shown()?.machine, isNot(home), reason: '처음 가는 기기는 펴 둔 방의 첫 칸');
+    await pick('검증 기기');
+    expect((shown()?.id, shown()?.machine), (f.pane(1).id, home), reason: '돌아오면 마지막으로 보던 칸');
+    await tester.pumpWidget(const SizedBox());
+    // 소켓이 붙기를 기다리던 시한까지 보낸다.
+    await tester.pump(const Duration(seconds: 16));
   });
 
   testWidgets('기기가 하나면 탭이 없다', (tester) async {

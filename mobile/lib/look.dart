@@ -138,7 +138,6 @@ abstract final class Look {
   static const roomRowPad = 10.0;
   static const roomRowRadius = 18.0;
   static const roomFaces = 48.0;
-  static const callRowH = 56.0;
 
   /// 허브 탭 막대의 최대 폭 — 넓은 화면에서 탭이 양 끝으로 벌어지지 않게.
   static const tabBarMax = 440.0;

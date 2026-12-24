@@ -108,7 +108,7 @@ fn body_height(info: &state::InfoState, width: f32, local_content_h: f32) -> f32
     let nav = &info.navigation;
     let shown = shown_device(nav, &info.machines_col.machines);
     match info.machines_col.machines.iter().find(|m| m.label == shown) {
-        Some(machine) => content_height(machine, nav.folds(), &nav.list_rooms, width, &nav.room_cards, &nav.glide)
+        Some(machine) => content_height(machine, Folds { collapsed: &nav.collapsed_rooms, kept: &nav.room_cards.open_remote(), viewing: nav.viewing.as_ref() }, &nav.list_rooms, width, &nav.room_cards, &nav.glide)
             + web_block_h(&machine.web_shells, nav.web_open.contains(shown), width),
         None => LOCAL_GAP + local_content_h + nav.room_cards.hidden_height("", nav.room_cards.local_hidden.len())
             + web_block_h(&info.machines_col.local_web_shells, nav.web_open.contains(""), width),
@@ -257,12 +257,12 @@ impl App {
     }
 
     pub(crate) fn sidebar_devices_content_h(&self) -> f32 {
-        BAR_H + self.sidebar_calls_h() + body_height(&self.info, self.tab_strip_w(), self.sidebar_local_content_h())
+        BAR_H + body_height(&self.info, self.tab_strip_w(), self.sidebar_local_content_h())
             + super::hidden_devices::height(&self.info.navigation, &self.info.machines_col.machines)
     }
 
     pub(crate) fn sidebar_local_body_offset(&self) -> f32 {
-        BAR_H + self.sidebar_calls_h() + LOCAL_GAP
+        BAR_H + LOCAL_GAP
     }
 
     /// 기기 줄 위에서 굴리면 옆으로 민다. 넘치지 않으면 세로 굴림을 그대로 둔다.
@@ -313,13 +313,40 @@ impl App {
         self.chrome_dirty = true;
     }
 
-    /// 보는 방이 바뀌면 그 방의 기기로 탭이 따라간다. 탭만 눌러 다른 기기를 들여다보는 동안은 그대로 둔다.
+    /// 보는 방이 바뀌면 그 방의 기기로 기기 줄이 따라간다. 갈 방이 없는 기기(끊긴 기기)를 들여다보는 동안은 그대로 둔다.
     pub(crate) fn follow_sidebar_device(&mut self) {
         let at = self.remote_view_of_window(self.active_window).map_or(String::new(), |(label, _)| label);
+        if let Some(pane) = self.target_pane() { self.info.navigation.last_seen.insert(at.clone(), pane); }
         let seat = (self.active_window, at.clone());
         let moved = self.info.navigation.followed.as_ref().is_some_and(|was| *was != seat);
         self.info.navigation.followed = Some(seat);
         if moved { self.open_sidebar_device(&at); }
+    }
+
+    /// 그 창이 어느 기기의 방인가. 이 기기는 빈 문자열.
+    fn device_of_window(&self, i: usize) -> String {
+        self.remote_view_of_window(i).map_or(String::new(), |(label, _)| label)
+    }
+
+    /// 고른 기기로 창까지 간다 — 그 기기에서 마지막으로 보던 칸, 없으면 이미 연 방, 그것도 없으면 첫 방을 연다. 끊겼거나 방이 없는
+    /// 기기면 갈 데가 없어 목록만 바뀐다.
+    fn enter_sidebar_device(&mut self, label: &str) {
+        if self.device_of_window(self.active_window) == label { return; }
+        let rooms: Vec<usize> = (0..self.windows.len()).filter(|i| self.device_of_window(*i) == label).collect();
+        if let Some(pane) = self.info.navigation.last_seen.get(label).cloned() {
+            if rooms.iter().any(|i| self.window_leaves(*i).contains(&pane)) && self.focus_pane(&pane) { return; }
+        }
+        let shown = |i: &&usize| !label.is_empty() || !self.sidebar_room_hidden(**i);
+        if let Some(i) = rooms.iter().find(shown).or(rooms.first()).copied() {
+            self.switch_window(i);
+            return;
+        }
+        let first = self.info.machines_col.machines.iter().find(|m| m.label == label && m.online).and_then(|m| {
+            rooms_of(m).into_iter().find(|(room, window)| !self.info.navigation.room_cards.hidden(&RoomId::Remote(room_key(label, *window, room))))
+        });
+        if let Some((room, window)) = first {
+            self.sidebar_action(Action::Open { label: label.to_string(), window, room, focus: None });
+        }
     }
 
     /// 칸을 끌고 있나.
@@ -332,8 +359,8 @@ impl App {
 
     /// 칸을 끌어 접힌 방 위에 머물면 그 방을 펴 칸 옆에 놓을 수 있게 한다. 끌기가 끝나면 도로 접힌다.
     pub(crate) fn spring_sidebar_room(&mut self) {
-        if !self.info.navigation.sprung.is_empty() && !self.carrying_cell() {
-            for room in std::mem::take(&mut self.info.navigation.sprung) { self.info.navigation.room_cards.fold(&room); }
+        if !self.info.navigation.room_cards.sprung.is_empty() && !self.carrying_cell() {
+            self.info.navigation.room_cards.sprung.clear();
             self.chrome_dirty = true;
             return;
         }
@@ -344,7 +371,7 @@ impl App {
         let over = local.or_else(|| self.info.navigation.hits.iter().find(|(_, r)| hit(at, *r)).and_then(|(action, _)| match action {
             Action::Open { label, window, room, focus: None } => Some(RoomId::Remote(room_key(label, *window, room))),
             _ => None,
-        }).filter(|id| !self.info.navigation.room_cards.peeked(id)));
+        }).filter(|id| !self.info.navigation.room_cards.kept_open(id)));
         let Some(room) = over else { self.info.navigation.spring_room = None; return };
         let since = match &self.info.navigation.spring_room {
             Some((was, at)) if *was == room => *at,
@@ -354,8 +381,7 @@ impl App {
         match SPRING.checked_sub(since.elapsed()) {
             Some(left) if !left.is_zero() => crate::sprites::chrome_changes_in(left.as_secs_f32() * 1000.0),
             _ => {
-                self.info.navigation.room_cards.peek(&room);
-                self.info.navigation.sprung.push(room);
+                self.info.navigation.room_cards.sprung.push(room);
                 self.chrome_dirty = true;
             }
         }
@@ -415,6 +441,7 @@ impl App {
         } else if self.info.navigation.device_tabs.iter().any(|(label, rect)| *label == drag.label && hit(cursor, *rect)) {
             socket::write_setting("sidebar_device", serde_json::json!(drag.label));
             self.open_sidebar_device(&drag.label);
+            self.enter_sidebar_device(&drag.label);
         }
         if let Some(window) = &self.window {
             window.set_cursor(if self.sidebar_device_header_at(cursor) { CursorIcon::Pointer } else { CursorIcon::Default });
@@ -433,4 +460,9 @@ pub(super) fn draw_new_room(g: &mut gpu::GpuRenderer, nav: &mut NavigationState,
     g.round_rect_fill(r.0, r.1, r.2, r.3, r.3 * 0.5, theme::lerp(theme::panel_bg(), theme::text(), if hover { 0.2 } else { 0.1 }));
     g.queue_icon("plus", r.0 + 6.0, r.1 + 6.0, r.2 - 12.0, theme::text());
     g.icon_tip(r, Tip::name("새 방").with_shortcut(new_room_key.then_some(crate::shortcuts::Shortcut::NewRoom)));
+}
+
+/// 그 기기의 방 이름과 원본 방 번호, 목록 차례대로.
+fn rooms_of(machine: &state::MachinesColMachine) -> Vec<(String, Option<u64>)> {
+    rooms(machine).into_iter().map(|(room, list)| (room, list[0].window)).collect()
 }

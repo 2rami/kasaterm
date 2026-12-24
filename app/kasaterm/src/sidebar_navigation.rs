@@ -54,6 +54,8 @@ pub(crate) struct NavigationState {
     device_order: device_order::Order,
     /// 탭으로 골라 둔 기기 라벨. 이 기기는 빈 문자열.
     open_device: String,
+    /// 기기마다 마지막으로 보던 칸. 기기를 고르면 창이 거기로 간다.
+    last_seen: std::collections::HashMap<String, String>,
     /// 지난 장의 (보는 창, 그 방의 기기) — 바뀌면 탭이 따라간다.
     followed: Option<(usize, String)>,
     /// 칸을 끌어 머무는 탭과 머물기 시작한 때.
@@ -69,16 +71,13 @@ pub(crate) struct NavigationState {
     /// 기기 줄을 옆으로 민 거리와, 고른 기기가 보이게 밀어 둘 차례인가.
     device_scroll: f32,
     device_reveal: bool,
-    /// 끄는 동안 저절로 펴 둔 방과, 지금 머무는 방.
-    sprung: Vec<RoomId>,
+    /// 칸을 끌고 지금 머무는 방.
     spring_room: Option<(RoomId, Instant)>,
     /// 방 메뉴로 보기 스위치를 숨겼나. 렌더가 장마다 채운다.
     pub(crate) switch_hidden: bool,
     /// 그린 보기 스위치 `[목록, 배치도]` 와 제목 띠의 새 방 단추.
     pub(crate) switch: [Option<Rect>; 2],
     band_plus: Option<Rect>,
-    /// 사람을 부르는 칸들 — 방 목록 위에 먼저 선다.
-    pub(crate) calls: activity::Calls,
     pub(crate) local_content_h: f32,
     pub(crate) scroll: f32,
     pub(crate) room_numbers: Vec<(String, Option<u64>, String, usize)>,
@@ -132,10 +131,6 @@ pub(crate) struct RoomViews {
 impl NavigationState {
     /// 이름 줄이 새 방 단추를 대신 세울지 정하려면 띠에 서는지를 먼저 알아야 한다.
     pub(crate) fn set_band_plus(&mut self, rect: Option<Rect>) { self.band_plus = rect; }
-
-    fn folds(&self) -> Folds<'_> {
-        Folds { collapsed: &self.collapsed_rooms, peeked: &self.room_cards.peeked_remote, viewing: self.viewing.as_ref() }
-    }
 }
 
 impl RoomViews {
@@ -194,9 +189,6 @@ enum Action {
     NewLocalRoom,
     /// 본문 보기 고르기 — 참이면 목록.
     Body(bool),
-    /// 부르는 칸으로 가기, 넘친 것까지 모두 보기.
-    GoTo(activity::Goto),
-    AllCalls,
     /// 기기 탭 — 누르면 그 기기를 펴고, 우클릭 메뉴와 pane 이동의 대상이 된다.
     Section(String),
     /// 카드 머리의 × — 그 기기의 방을 닫는다(확인은 본기기 방과 같은 모달).
@@ -316,7 +308,7 @@ fn room_title(room: &str) -> (&str, &str) {
 #[derive(Clone, Copy)]
 struct Folds<'a> {
     collapsed: &'a std::collections::HashSet<String>,
-    peeked: &'a std::collections::BTreeSet<String>,
+    kept: &'a std::collections::BTreeSet<String>,
     viewing: Option<&'a (String, Vec<String>)>,
 }
 
@@ -326,7 +318,7 @@ impl Folds<'_> {
     }
 
     fn open(&self, machine: &str, key: &str, list: &[&state::MachinesColRow]) -> bool {
-        if self.viewed(machine, list) { !self.collapsed.contains(key) } else { self.peeked.contains(key) }
+        if self.viewed(machine, list) { !self.collapsed.contains(key) } else { self.kept.contains(key) }
     }
 }
 
@@ -862,7 +854,7 @@ fn draw_rows(
                 g.icon_tip(c, crate::icon_tooltip::Tip::name("방 닫기"));
                 hits.push((Action::CloseRoom { label: machine.label.clone(), window: list[0].window, room: room.clone() }, c));
             }
-            if let Some(b) = clipped(at.fold, view).filter(|_| hover && foldable) {
+            if let Some(b) = clipped(at.fold, view).filter(|_| foldable && (hover || at.two_lines)) {
                 g.icon_tip(b, crate::icon_tooltip::Tip::name(if collapsed { "방 펼치기" } else { "방 접기" }));
                 hits.push((Action::Room(key.clone(), active), b));
             }
@@ -1015,13 +1007,12 @@ pub(crate) fn draw(g: &mut gpu::GpuRenderer, info: &mut state::InfoState, cursor
     if let (Some(m), Some(r)) = (machine, said) { nav.heads.push((m.label.clone(), r)); }
     if !tabbed { nav.home = said; }
 
-    let peeked = nav.room_cards.peeked_remote.clone();
-    let calls_h = activity::draw_calls(g, nav, cursor, (left, top + devices::BAR_H), width, viewport);
+    let kept = nav.room_cards.open_remote();
     let NavigationState { collapsed_rooms, hits, viewing, viewing_cur, list_rooms, rename, cell_drag,
         local_content_h, room_numbers, device_views, web_open, room_cards,
         glide, hidden_devices, hidden_devices_open, .. } = nav;
-    let y = top + devices::BAR_H + calls_h;
-    let folds = Folds { collapsed: collapsed_rooms, peeked: &peeked, viewing: viewing.as_ref() };
+    let y = top + devices::BAR_H;
+    let folds = Folds { collapsed: collapsed_rooms, kept: &kept, viewing: viewing.as_ref() };
     let end = if let Some(machine) = machine {
         let ctx = RowsCtx {
             numbers: room_numbers,
@@ -1354,8 +1345,6 @@ impl App {
         let cursor = self.cursor_px;
         match action {
             Action::Body(list) => self.set_sidebar_body(list),
-            Action::GoTo(goto) => self.go_to(&goto),
-            Action::AllCalls => self.toggle_activity(),
             Action::HiddenRooms(label) => self.toggle_hidden_sidebar_rooms(label),
             Action::ShowHiddenRoom(room) => self.show_sidebar_room(room),
             Action::HiddenDevices => self.toggle_hidden_sidebar_devices(),
@@ -1399,11 +1388,15 @@ impl App {
                 self.confirm_or_close_remote_room(&label, window, &room);
             }
             Action::Room(key, viewed) => {
-                if viewed {
-                    if !self.info.navigation.collapsed_rooms.remove(&key) { self.info.navigation.collapsed_rooms.insert(key); }
+                let nav = &mut self.info.navigation;
+                let room = RoomId::Remote(key.clone());
+                let open = if viewed { !nav.collapsed_rooms.contains(&key) } else { nav.room_cards.kept_open(&room) };
+                if open {
+                    if viewed { nav.collapsed_rooms.insert(key); }
+                    nav.room_cards.keep_open(room, false);
                 } else {
-                    let peeked = &mut self.info.navigation.room_cards.peeked_remote;
-                    if !peeked.remove(&key) { peeked.insert(key); }
+                    nav.collapsed_rooms.remove(&key);
+                    if !viewed { nav.room_cards.keep_open(room, true); }
                 }
                 self.session_touched = true;
             }
@@ -1584,7 +1577,7 @@ mod tests {
     /// 접은 방 말고는 다 펴 둔 높이.
     fn content_height(machine: &state::MachinesColMachine, collapsed: &std::collections::HashSet<String>, listed: &RoomViews, width: f32) -> f32 {
         let peeked = rooms(machine).iter().map(|(room, list)| room_key(&machine.label, list[0].window, room)).filter(|key| !collapsed.contains(key)).collect();
-        super::content_height(machine, Folds { collapsed, peeked: &peeked, viewing: None }, listed, width,
+        super::content_height(machine, Folds { collapsed, kept: &peeked, viewing: None }, listed, width,
             &room_cards::RoomCards::default(), &crate::motion::Glide::default())
     }
 
@@ -1595,11 +1588,11 @@ mod tests {
         let key = |i: usize| room_key(&m.label, groups[i].1[0].window, &groups[i].0);
         let (none, nothing) = (Default::default(), Default::default());
         let viewing = ("test".to_string(), vec![groups[0].1[0].remote_id.clone()]);
-        let folds = Folds { collapsed: &none, peeked: &nothing, viewing: Some(&viewing) };
+        let folds = Folds { collapsed: &none, kept: &nothing, viewing: Some(&viewing) };
         assert!(folds.open("test", &key(0), &groups[0].1) && !folds.open("test", &key(1), &groups[1].1));
         assert!(!folds.open("other", &key(0), &groups[0].1), "같은 칸 번호라도 다른 기기의 방은 아니다");
         let (by_hand, peeked) = ([key(0)].into(), [key(1)].into());
-        let folds = Folds { collapsed: &by_hand, peeked: &peeked, viewing: Some(&viewing) };
+        let folds = Folds { collapsed: &by_hand, kept: &peeked, viewing: Some(&viewing) };
         assert!(!folds.open("test", &key(0), &groups[0].1) && folds.open("test", &key(1), &groups[1].1), "손으로 접고 편 것이 먼저다");
     }
 

@@ -150,7 +150,7 @@ void main() {
     model.sections = [root, remote, added];
     await model.orderDevices([remote.layoutKey, '사라진 기기', root.layoutKey]);
     await model.orderRooms(root.layoutKey, [rooms[1].layoutKey, rooms[0].layoutKey]);
-    expect(model.openRoomOf(root), rooms[1].layoutKey, reason: '고른 적이 없으면 맨 앞 방');
+    expect(model.openRoomsOf(root), [rooms[1].layoutKey], reason: '고른 적이 없으면 맨 앞 방');
     await model.openRoom(root, rooms[0]);
     await model.show(remote);
     model.view = await prefs.load();
@@ -158,10 +158,12 @@ void main() {
     expect(model.orderedSections, [remote, root, added]);
     expect(model.shown, remote);
     expect(model.orderedRooms(root), rooms.reversed);
-    expect(model.openRoomOf(root), rooms[0].layoutKey);
-    expect(model.openRoomOf(remote), isNull);
-    await model.openRoom(root, null);
-    expect(model.openRoomOf(root), isNull, reason: '다 접어 둔 것도 기억한다');
+    expect(model.openRoomsOf(root), [rooms[1].layoutKey, rooms[0].layoutKey], reason: '먼저 편 방은 그대로, 나중에 연 방이 뒤');
+    expect(model.openRoomsOf(remote), isEmpty);
+    await model.openRoom(root, rooms[1], open: false);
+    expect(model.openRoomsOf(root), [rooms[0].layoutKey]);
+    await model.openRoom(root, rooms[0], open: false);
+    expect(model.openRoomsOf(root), isEmpty, reason: '다 접어 둔 것도 기억한다');
     model.sections = [root, added];
     expect(model.shown, root, reason: '고른 기기가 사라지면 맨 앞 기기');
     model.sections = [root, remote, added];
@@ -214,7 +216,7 @@ void main() {
     expect((await const HubPrefs(scope: 'fixture').load()).deviceOrder, isEmpty);
   });
 
-  testWidgets('opening a room folds the last one, and rooms reorder while folded', (tester) async {
+  testWidgets('several rooms stay open, and rooms reorder while folded', (tester) async {
     final fixture = HubFixture();
     fixture.rows[1]['window'] = 1;
     for (final (i, window) in [0, 1].indexed) {
@@ -226,6 +228,10 @@ void main() {
     expect(tile(fixture.pane(0)), findsOneWidget, reason: '맨 앞 방은 펴져 있다');
     expect(find.byKey(ValueKey('hub-drag-${fixture.pane(1).viewKey}')), findsNothing);
     await tester.tap(find.text('방 2'));
+    await flush(tester);
+    expect(tile(fixture.pane(0)), findsOneWidget, reason: '다른 방을 펴도 그대로');
+    expect(tile(fixture.pane(1)), findsOneWidget);
+    await tester.tap(find.text('검증 방'));
     await flush(tester);
     expect(find.byKey(ValueKey('hub-drag-${fixture.pane(0).viewKey}')), findsNothing);
     expect(tile(fixture.pane(1)), findsOneWidget);

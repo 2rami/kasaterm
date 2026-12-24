@@ -116,7 +116,7 @@ impl App {
             }
             6 => {
                 self.open_sidebar_device(ON);
-                self.info.navigation.room_cards.peek(&RoomId::Remote(room_key(ON, Some(0), "")));
+                self.info.navigation.room_cards.keep_open(RoomId::Remote(room_key(ON, Some(0), "")), true);
                 self.render_frame();
                 self.settle_sidebar_motion();
                 self.render_frame();

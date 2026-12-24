@@ -2194,11 +2194,13 @@ impl App {
 
     /// 방을 펴거나 접는다 — 상태와 애니메이션을 같이 세우는 유일한 입구.
     pub(crate) fn toggle_window_expand(&mut self, idx: usize) {
-        if idx == self.active_window {
-            if !self.collapsed_windows.remove(&idx) { self.collapsed_windows.insert(idx); }
+        let room = crate::sidebar_navigation::RoomId::Local(idx);
+        if self.room_open(idx) {
+            if idx == self.active_window { self.collapsed_windows.insert(idx); }
+            self.info.navigation.room_cards.keep_open(room, false);
         } else {
-            let peeked = &mut self.info.navigation.room_cards.peeked_local;
-            if !peeked.remove(&idx) { peeked.insert(idx); }
+            self.collapsed_windows.remove(&idx);
+            if idx != self.active_window { self.info.navigation.room_cards.keep_open(room, true); }
         }
         self.session_touched = true;
         self.chrome_dirty = true;

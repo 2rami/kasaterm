@@ -5,7 +5,6 @@ import 'package:flutter/material.dart';
 import '../contrast.dart';
 import '../glyphs.dart';
 import '../hub_activity.dart';
-import '../hub_model.dart';
 import '../hub_prefs.dart';
 import '../look.dart';
 import '../mark_motion.dart';
@@ -56,7 +55,7 @@ RoomSeat? leadSeat(List<RoomSeat> seats) {
   return (ground: ground, ink: ink, soft: ink.withValues(alpha: 0.8));
 }
 
-/// 방 하나 — 얼굴 모둠 · 이름 · 지금 하는 일(design.md 「허브 방 목록」). 고른 방은 기기색 카드이고 그 안에 [body] 를 편다.
+/// 방 하나 — 얼굴 모둠 · 이름 · 지금 하는 일(design.md 「허브 방 목록」). 펴진 방은 카드이고 그 안에 [body] 가 선다. 가장 최근에 연 방만 기기색이다.
 class HubRoomRow extends StatelessWidget {
   const HubRoomRow({
     super.key,
@@ -123,11 +122,26 @@ class HubRoomRow extends StatelessWidget {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      roomName(title),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600, color: ink),
+                    Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            roomName(title),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600, color: ink),
+                          ),
+                        ),
+                        // 칸이 하나인 방은 펼 것이 없어 꺾쇠가 없다 — 누르면 바로 그 칸이다.
+                        if (seats.length > 1) ...[
+                          const SizedBox(width: 4),
+                          AnimatedRotation(
+                            turns: body == null ? -0.25 : 0,
+                            duration: Look.still(context) ? Duration.zero : const Duration(milliseconds: 160),
+                            child: Icon(Glyphs.expand_more, size: 16, color: soft),
+                          ),
+                        ],
+                      ],
                     ),
                     const SizedBox(height: 3),
                     Row(
@@ -167,7 +181,11 @@ class HubRoomRow extends StatelessWidget {
       ),
     );
     return Material(
-      color: selected ? tone.ground : Colors.transparent,
+      color: selected
+          ? tone.ground
+          : body == null
+          ? Colors.transparent
+          : scheme.onSurface.withValues(alpha: 0.05),
       borderRadius: BorderRadius.circular(Look.roomRowRadius),
       clipBehavior: Clip.antiAlias,
       child: Column(
@@ -347,104 +365,6 @@ class _Count extends StatelessWidget {
       ),
     ),
   );
-}
-
-/// 내 차례 — 모든 기기에서 사람을 부르는 칸. 방을 훑지 않아도 방 목록 위에 먼저 선다. 셋까지 세우고 나머지는 활동이 보여 준다.
-class HubCalls extends StatelessWidget {
-  const HubCalls({super.key, required this.server, required this.rows, required this.deviceName, required this.onOpen, required this.onMore});
-
-  static const most = 3;
-
-  final Server server;
-
-  /// 급한 순서.
-  final List<ActivityRow> rows;
-  final String Function(HubSection) deviceName;
-  final void Function(Pane) onOpen;
-  final VoidCallback onMore;
-
-  @override
-  Widget build(BuildContext context) {
-    if (rows.isEmpty) return const SizedBox.shrink();
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
-    Color tone(ActivityRow r) => switch (r.state) {
-      ActivityState.waiting => StatusStyle.attention,
-      ActivityState.stalled => scheme.error,
-      _ when r.blocked => StatusStyle.attention,
-      _ => scheme.primary,
-    };
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        HubHead(
-          '내 차례 ${rows.length}',
-          color: enforceContrast(tone(rows.first), scheme.surface, 4.5),
-          trailing: [
-            if (rows.length > most)
-              TextButton(
-                key: const Key('hub-calls-more'),
-                style: TextButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 8), textStyle: theme.textTheme.bodySmall?.copyWith(fontSize: Look.sub, fontWeight: FontWeight.w600)),
-                onPressed: onMore,
-                child: const Text('모두 보기'),
-              ),
-          ],
-        ),
-        for (final r in rows.take(most))
-          Padding(
-            padding: const EdgeInsets.only(bottom: 6),
-            child: Material(
-              color: Color.alphaBlend(tone(r).withValues(alpha: 0.2), scheme.surface),
-              borderRadius: BorderRadius.circular(Look.roomRowRadius),
-              clipBehavior: Clip.antiAlias,
-              child: InkWell(
-                key: ValueKey('call-${r.pane.viewKey}'),
-                onTap: () => onOpen(r.pane),
-                child: Container(
-                  constraints: const BoxConstraints(minHeight: Look.callRowH),
-                  padding: const EdgeInsets.symmetric(vertical: 6),
-                  child: Row(
-                    children: [
-                      const SizedBox(width: Look.roomRowPad),
-                      StudentFace.of(r.pane, server: server, size: 38),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(r.pane.rowTitle, maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.titleSmall),
-                            const SizedBox(height: 3),
-                            Text.rich(
-                              TextSpan(children: [
-                                TextSpan(
-                                  text: switch (r.state) {
-                                    ActivityState.waiting => r.pane.statusWord,
-                                    ActivityState.unseen when r.blocked => '막힘',
-                                    _ => r.state.label,
-                                  },
-                                  style: TextStyle(fontWeight: FontWeight.w600, color: enforceContrast(tone(r), scheme.surface, 4.5)),
-                                ),
-                                TextSpan(text: '  ${[?r.room, deviceName(r.section)].where((s) => s.isNotEmpty).join(' · ')}'),
-                              ]),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: theme.textTheme.bodySmall?.copyWith(fontSize: Look.sub, color: scheme.onSurfaceVariant),
-                            ),
-                          ],
-                        ),
-                      ),
-                      if (elapsedLabel(r.secs) case final time?) Text(time, style: elapsedStyle(r.secs!, theme)),
-                      const SizedBox(width: Look.cardPad),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
-      ],
-    );
-  }
 }
 
 /// 묶음 제목 한 줄. 오른쪽에 그 묶음의 조작을 둔다.

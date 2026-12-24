@@ -22,13 +22,17 @@ struct Preferences {
     /// 다른 기기 칸 숨김 — `cell_key`(기기·원본 surface_key). 이 기기 칸 숨기기와 달리 사이드바에서만 치운다:
     /// 칸은 원본 기기의 배치에 있고, 보기 창에서 빼면 거울 연결을 놓게 된다.
     remote_hidden_cells: BTreeSet<String>,
+    /// 손으로 펴 둔 방 — 다른 방을 보는 동안에도 펴져 있다.
+    local_open: BTreeSet<usize>,
+    remote_open: BTreeSet<String>,
 }
 
 impl Preferences {
     fn remap(&mut self, map: impl Fn(usize) -> Option<usize>) {
         self.local_heights = std::mem::take(&mut self.local_heights).into_iter()
             .filter_map(|(i, h)| Some((map(i)?, h))).collect();
-        self.local_hidden = std::mem::take(&mut self.local_hidden).into_iter().filter_map(map).collect();
+        self.local_hidden = std::mem::take(&mut self.local_hidden).into_iter().filter_map(&map).collect();
+        self.local_open = std::mem::take(&mut self.local_open).into_iter().filter_map(map).collect();
     }
     fn normalize(&mut self) {
         self.local_heights.retain(|_, h| h.is_finite());
@@ -71,31 +75,34 @@ struct Resize {
 pub(crate) struct RoomCards {
     prefs: Preferences,
     pub(super) local_hidden: Vec<HiddenRoom>,
-    /// 보는 방이 아닌데 손으로 펴 둔 방. 잠깐 들여다보는 것이라 저장하지 않는다.
-    pub(crate) peeked_local: BTreeSet<usize>,
-    pub(crate) peeked_remote: BTreeSet<String>,
+    /// 칸을 끄는 동안만 저절로 펴 둔 방.
+    pub(super) sprung: Vec<RoomId>,
     open: BTreeSet<String>,
     grips: Vec<Grip>,
     resize: Option<Resize>,
 }
 
 impl RoomCards {
-    pub(super) fn peeked(&self, room: &RoomId) -> bool {
-        match room {
-            RoomId::Local(i) => self.peeked_local.contains(i),
-            RoomId::Remote(key) => self.peeked_remote.contains(key),
+    /// 보는 방이 아니어도 펴져 있나.
+    pub(crate) fn kept_open(&self, room: &RoomId) -> bool {
+        self.sprung.contains(room) || match room {
+            RoomId::Local(i) => self.prefs.local_open.contains(i),
+            RoomId::Remote(key) => self.prefs.remote_open.contains(key),
         }
     }
-    pub(super) fn peek(&mut self, room: &RoomId) {
-        match room {
-            RoomId::Local(i) => self.peeked_local.insert(*i),
-            RoomId::Remote(key) => self.peeked_remote.insert(key.clone()),
-        };
+    /// 펴져 있는 다른 기기 방들.
+    pub(super) fn open_remote(&self) -> BTreeSet<String> {
+        self.prefs.remote_open.iter().cloned().chain(self.sprung.iter().filter_map(|room| match room {
+            RoomId::Remote(key) => Some(key.clone()),
+            RoomId::Local(_) => None,
+        })).collect()
     }
-    pub(super) fn fold(&mut self, room: &RoomId) {
-        match room {
-            RoomId::Local(i) => self.peeked_local.remove(i),
-            RoomId::Remote(key) => self.peeked_remote.remove(key),
+    pub(crate) fn keep_open(&mut self, room: RoomId, open: bool) {
+        match (room, open) {
+            (RoomId::Local(i), true) => self.prefs.local_open.insert(i),
+            (RoomId::Local(i), false) => self.prefs.local_open.remove(&i),
+            (RoomId::Remote(key), true) => self.prefs.remote_open.insert(key),
+            (RoomId::Remote(key), false) => self.prefs.remote_open.remove(&key),
         };
     }
     pub(super) fn hidden(&self, room: &RoomId) -> bool {
@@ -284,7 +291,7 @@ impl App {
     pub(crate) fn remap_sidebar_room_cards(&mut self, map: impl Fn(usize) -> Option<usize>) {
         let cards = &mut self.info.navigation.room_cards;
         cards.prefs.remap(&map);
-        cards.peeked_local = std::mem::take(&mut cards.peeked_local).into_iter().filter_map(&map).collect();
+        cards.sprung.clear();
         cards.resize = None;
         cards.local_hidden = std::mem::take(&mut cards.local_hidden).into_iter().filter_map(|mut room| {
             if let RoomId::Local(i) = room.id { room.id = RoomId::Local(map(i)?); }
@@ -316,10 +323,12 @@ mod tests {
         let mut p = Preferences::default();
         p.local_heights.extend([(0, 200.0), (2, 360.0)]);
         p.local_hidden.extend([0, 1]);
+        p.local_open.extend([1, 2]);
         p.remote_hidden.insert("remote".into());
         p.remap(|i| [Some(1), None, Some(0)].get(i).copied().flatten());
         assert_eq!(p.local_heights, [(0, 360.0), (1, 200.0)].into());
         assert_eq!(p.local_hidden, [1].into());
+        assert_eq!(p.local_open, [0].into());
         p.remote_hidden_cells.insert("cell".into());
         p.remap(|i| Some(i));
         assert_eq!(p.remote_hidden_cells, ["cell".to_string()].into());
@@ -344,9 +353,10 @@ mod tests {
         let m = peer(&[("%1", Some("k1")), ("%2", Some("k2"))]);
         let metrics = crate::chrome::SidebarMetrics::new(crate::SIDEBAR_W);
         let none = std::collections::HashSet::new();
-        let peeked = [room_key("peer", Some(0), "A")].into();
-        let folds = Folds { collapsed: &none, peeked: &peeked, viewing: None };
         let mut cards = RoomCards::default();
+        cards.keep_open(RoomId::Remote(room_key("peer", Some(0), "A")), true);
+        let kept = cards.open_remote();
+        let folds = Folds { collapsed: &none, kept: &kept, viewing: None };
         let before = content_height(&m, folds, &Default::default(), crate::SIDEBAR_W, &cards, &crate::motion::Glide::default());
         cards.prefs.remote_hidden_cells.insert(cell_key("peer", &m.remote[0]));
         let list = rows(&m);

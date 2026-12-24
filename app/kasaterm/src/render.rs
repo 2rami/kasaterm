@@ -1667,7 +1667,6 @@ impl App {
         let sidebar_frame = self.sidebar_frame();
         self.info.navigation.local_content_h = self.sidebar_local_content_h();
         self.refresh_activity();
-        self.refresh_calls();
         self.info.navigation.switch_hidden = self.pulse.hidden || self.lite;
         self.info.navigation.scroll = self.sidebar_scroll_px.clamp(0.0, self.sidebar_max_scroll(sb_win_h));
         // 방마다 탭 글리프 — 내부 방(설정·보드)은 셸이 아니라 자기 아이콘을 단다.

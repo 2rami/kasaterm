@@ -85,9 +85,9 @@ impl App {
         view
     }
 
-    /// 그 방이 펴져 있나 — 고른 방은 저절로 펴지고 떠나면 접힌다. 고른 방을 손으로 접거나 다른 방을 손으로 편 것이 그보다 먼저다.
+    /// 그 방이 펴져 있나 — 고른 방은 저절로 펴지고 떠나면 접힌다. 손으로 편 방은 떠나도 펴져 있고, 손으로 접은 방은 보는 동안에도 접혀 있다.
     pub(crate) fn room_open(&self, i: usize) -> bool {
-        if i == self.active_window { !self.collapsed_windows.contains(&i) } else { self.info.navigation.room_cards.peeked_local.contains(&i) }
+        if i == self.active_window { !self.collapsed_windows.contains(&i) } else { self.info.navigation.room_cards.kept_open(&crate::sidebar_navigation::RoomId::Local(i)) }
     }
 
     /// 접고 펼 것이 있는 방인가. 칸이 하나면 방 줄이 그 칸을 이미 다 말한다.

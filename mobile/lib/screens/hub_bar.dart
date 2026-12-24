@@ -7,7 +7,6 @@ import '../glass.dart';
 import '../glyphs.dart';
 import '../hub_activity.dart';
 import '../hub_model.dart';
-import '../hub_prefs.dart';
 import '../look.dart';
 import '../machine_look.dart';
 import '../pane_signal.dart';
