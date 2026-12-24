@@ -12,6 +12,7 @@ import '../background_grace.dart';
 import '../hub_activity.dart';
 import '../hub_model.dart';
 import '../conversation_cache.dart';
+import '../home_widget.dart';
 import '../hub_actions.dart';
 import '../hub_menu.dart';
 import '../hub_prefs.dart';
@@ -116,9 +117,24 @@ class _HubScreenState extends State<HubScreen> with HubInteractions implements P
     PaletteHost.current = this;
     BackgroundGrace.instance.addListener(_graceChanged);
     _model.addListener(_warmConversations);
+    if (!widget.offline) {
+      _model.addListener(_feedWidget);
+      HomeWidgetFeed.instance.pull = _pullForWidget;
+    }
     _model.start();
     _warmConversations();
     if (!widget.offline) unawaited(_watchReleases());
+  }
+
+  /// 끊긴 화면은 지금 일을 모르니 홈 화면 위젯을 건드리지 않는다 — 비워 버리면 「비가 그쳤어요」가 된다.
+  void _feedWidget() {
+    if (_model.sections.any((s) => s.online)) HomeWidgetFeed.instance.put(widget.server, _groups());
+  }
+
+  Future<void> _pullForWidget() async {
+    await _model.refresh();
+    if (!mounted || !_model.sections.any((s) => s.online)) return;
+    await HomeWidgetFeed.instance.putNow(widget.server, _groups());
   }
 
   void _warmConversations() {
@@ -191,6 +207,9 @@ class _HubScreenState extends State<HubScreen> with HubInteractions implements P
     BackgroundGrace.instance.removeListener(_graceChanged);
     _stopWatchingReleases();
     _model.removeListener(_warmConversations);
+    _model.removeListener(_feedWidget);
+    HomeWidgetFeed.instance.drop();
+    if (HomeWidgetFeed.instance.pull == _pullForWidget) HomeWidgetFeed.instance.pull = null;
     _model.dispose();
     super.dispose();
   }

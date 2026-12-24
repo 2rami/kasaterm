@@ -13,6 +13,7 @@ import 'app_link.dart';
 import 'attachments.dart';
 import 'approvals.dart';
 import 'desktop_palette.dart';
+import 'home_widget.dart';
 import 'hub_prefs.dart';
 import 'hub_snapshot.dart';
 import 'kasanet.dart';
@@ -486,7 +487,10 @@ class _RootScreenState extends State<RootScreen> with WidgetsBindingObserver {
     if (server == null || server.isClosed) return false;
     // 뒤에 있는 동안 망이 바뀌었으면 카사넷 직통 입구가 옛것이다.
     if (!BackgroundGrace.instance.live) KasanetRouter.resumed();
-    return ConversationCache.of(server).prefetch(pane, machine: machine);
+    final got = ConversationCache.of(server).prefetch(pane, machine: machine);
+    // 홈 화면 위젯은 앱이 적어 준 것만 보인다 — 깨어난 김에 누가 기다리는지도 새로 적는다.
+    await HomeWidgetFeed.instance.pull?.call().catchError((Object _) {});
+    return got;
   }
 
   @override
@@ -788,7 +792,10 @@ class _RootScreenState extends State<RootScreen> with WidgetsBindingObserver {
       final previous = _hubScope;
       _hubScope = _hubLoaded = null;
       _hubWait?.cancel();
-      if (previous != null) unawaited(_snapshots.forget(previous));
+      if (previous != null) {
+        unawaited(_snapshots.forget(previous));
+        unawaited(HomeWidgetFeed.instance.clear());
+      }
       return;
     }
     final account = _connection.account;

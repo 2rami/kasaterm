@@ -13,6 +13,8 @@
 		3B3967161E833CAA004F5970 /* AppFrameworkInfo.plist in Resources */ = {isa = PBXBuildFile; fileRef = 3B3967151E833CAA004F5970 /* AppFrameworkInfo.plist */; };
 		418326424A6DDDEEF9F2A7D3 /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 30997E8E29A5480C78553112 /* Foundation.framework */; };
 		42A3D64C8564AD4E004B21CB /* NotificationService.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 5C59400E377F0411CA8E2236 /* NotificationService.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		4CDECC1F563F1716C2918D27 /* KasaWidget.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 461A90D1F0EB0DE54A317035 /* KasaWidget.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		4DACDFFE3E18D8E69A73F7D0 /* WidgetViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 359FD22D90C2DB3611B542D3 /* WidgetViews.swift */; };
 		4FF219ED83652284DA6F5DA9 /* ShareViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 402578BC4E00044E9819C604 /* ShareViewController.swift */; };
 		6C0AD132BDF35C11060F2FA1 /* Pods_Runner.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 60437653E401C7DA107FF39B /* Pods_Runner.framework */; };
 		74858FAF1ED2DC5600515810 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 74858FAE1ED2DC5600515810 /* AppDelegate.swift */; };
@@ -21,7 +23,11 @@
 		97C146FE1CF9000F007C117D /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 97C146FD1CF9000F007C117D /* Assets.xcassets */; };
 		97C147011CF9000F007C117D /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 97C146FF1CF9000F007C117D /* LaunchScreen.storyboard */; };
 		AADB89CBB24F47A5137DA140 /* NotificationService.swift in Sources */ = {isa = PBXBuildFile; fileRef = B4CC55647F756928B7972891 /* NotificationService.swift */; };
+		AC26C363A157636A5B9A7BF3 /* WidgetBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A994F840A1ED05E396CF7F8 /* WidgetBridge.swift */; };
+		BA2758FB70900011BB87A307 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = F758760D0BDBD14D61612C1C /* Assets.xcassets */; };
+		CB77C97C120B7585D8C5623E /* WidgetFeed.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7BAA42C50EBFEEB3E5B24290 /* WidgetFeed.swift */; };
 		D7B042E4C6E93928342E5E10 /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 30997E8E29A5480C78553112 /* Foundation.framework */; };
+		D9A65C55F8AB373FC7DDBB28 /* KasaWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = 40158A7D0CE730C84BF63A6E /* KasaWidget.swift */; };
 		E800B8787CAD0FEB30F72E11 /* ScreenVideo.swift in Sources */ = {isa = PBXBuildFile; fileRef = FD5EC046A20D7837497821AB /* ScreenVideo.swift */; };
 		EF28C067A29A22F9C86E33C1 /* kasa-wait.caf in Resources */ = {isa = PBXBuildFile; fileRef = EA70A8B92ADE1D2BA55F4F5C /* kasa-wait.caf */; };
 		EF70F6E5783E036222F2845F /* Pods_RunnerTests.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = DBCC5A8255836C9F22DBDDB0 /* Pods_RunnerTests.framework */; };
@@ -50,6 +56,13 @@
 			remoteGlobalIDString = 9BF1165707BD8B3E099D4058;
 			remoteInfo = ShareExtension;
 		};
+		3E58A5A8927E452093EE26BB /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 97C146E61CF9000F007C117D /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = D6BA4F4AB4E2D613296489BC;
+			remoteInfo = KasaWidget;
+		};
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXCopyFilesBuildPhase section */
@@ -71,6 +84,7 @@
 			files = (
 				42A3D64C8564AD4E004B21CB /* NotificationService.appex in Embed Foundation Extensions */,
 				FD574EAAACA63C629E2B1094 /* ShareExtension.appex in Embed Foundation Extensions */,
+				4CDECC1F563F1716C2918D27 /* KasaWidget.appex in Embed Foundation Extensions */,
 			);
 			name = "Embed Foundation Extensions";
 			runOnlyForDeploymentPostprocessing = 0;
@@ -80,22 +94,29 @@
 /* Begin PBXFileReference section */
 		1498D2321E8E86230040F4C2 /* GeneratedPluginRegistrant.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = GeneratedPluginRegistrant.h; sourceTree = "<group>"; };
 		1498D2331E8E89220040F4C2 /* GeneratedPluginRegistrant.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = GeneratedPluginRegistrant.m; sourceTree = "<group>"; };
+		1A994F840A1ED05E396CF7F8 /* WidgetBridge.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = WidgetBridge.swift; sourceTree = "<group>"; };
 		1D249157CC5B395FFA1EE429 /* ShareExtension.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = ShareExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		30997E8E29A5480C78553112 /* Foundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Foundation.framework; path = Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS26.0.sdk/System/Library/Frameworks/Foundation.framework; sourceTree = DEVELOPER_DIR; };
 		31A47137BA69BCA560D6AB6C /* NotificationService.entitlements */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.entitlements; path = NotificationService.entitlements; sourceTree = "<group>"; };
+		327E10C27AABC3ED2ED841A2 /* KasaWidget.entitlements */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.entitlements; path = KasaWidget.entitlements; sourceTree = "<group>"; };
 		331C807B294A618700263BE5 /* RunnerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RunnerTests.swift; sourceTree = "<group>"; };
 		331C8081294A63A400263BE5 /* RunnerTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = RunnerTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		359FD22D90C2DB3611B542D3 /* WidgetViews.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = WidgetViews.swift; sourceTree = "<group>"; };
 		3B3967151E833CAA004F5970 /* AppFrameworkInfo.plist */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.plist.xml; name = AppFrameworkInfo.plist; path = Flutter/AppFrameworkInfo.plist; sourceTree = "<group>"; };
+		40158A7D0CE730C84BF63A6E /* KasaWidget.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = KasaWidget.swift; sourceTree = "<group>"; };
 		402578BC4E00044E9819C604 /* ShareViewController.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ShareViewController.swift; sourceTree = "<group>"; };
 		45DA222AF868D3E32FE9F7DE /* Info.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		461A90D1F0EB0DE54A317035 /* KasaWidget.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = KasaWidget.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		56FAD573EFFA15FE4A92643F /* Pods-RunnerTests.profile.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-RunnerTests.profile.xcconfig"; path = "Target Support Files/Pods-RunnerTests/Pods-RunnerTests.profile.xcconfig"; sourceTree = "<group>"; };
 		5C59400E377F0411CA8E2236 /* NotificationService.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = NotificationService.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		5C691CEF819FF91B5961EAF4 /* Pods-Runner.release.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-Runner.release.xcconfig"; path = "Target Support Files/Pods-Runner/Pods-Runner.release.xcconfig"; sourceTree = "<group>"; };
 		60437653E401C7DA107FF39B /* Pods_Runner.framework */ = {isa = PBXFileReference; explicitFileType = wrapper.framework; includeInIndex = 0; path = Pods_Runner.framework; sourceTree = BUILT_PRODUCTS_DIR; };
+		73BEEB866CAE18B0219D6288 /* Info.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		74858FAD1ED2DC5600515810 /* Runner-Bridging-Header.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "Runner-Bridging-Header.h"; sourceTree = "<group>"; };
 		74858FAE1ED2DC5600515810 /* AppDelegate.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
 		7884E8672EC3CC0400C636F2 /* SceneDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SceneDelegate.swift; sourceTree = "<group>"; };
 		7AFA3C8E1D35360C0083082E /* Release.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; name = Release.xcconfig; path = Flutter/Release.xcconfig; sourceTree = "<group>"; };
+		7BAA42C50EBFEEB3E5B24290 /* WidgetFeed.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = WidgetFeed.swift; sourceTree = "<group>"; };
 		8C51F562DBA2C2BA585C5464 /* Info.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		9740EEB21CF90195004384FC /* Debug.xcconfig */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.xcconfig; name = Debug.xcconfig; path = Flutter/Debug.xcconfig; sourceTree = "<group>"; };
 		9740EEB31CF90195004384FC /* Generated.xcconfig */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.xcconfig; name = Generated.xcconfig; path = Flutter/Generated.xcconfig; sourceTree = "<group>"; };
@@ -112,10 +133,18 @@
 		DBCC5A8255836C9F22DBDDB0 /* Pods_RunnerTests.framework */ = {isa = PBXFileReference; explicitFileType = wrapper.framework; includeInIndex = 0; path = Pods_RunnerTests.framework; sourceTree = BUILT_PRODUCTS_DIR; };
 		DD6B2F9E84ACA49E2B96B025 /* Pods-Runner.debug.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-Runner.debug.xcconfig"; path = "Target Support Files/Pods-Runner/Pods-Runner.debug.xcconfig"; sourceTree = "<group>"; };
 		EA70A8B92ADE1D2BA55F4F5C /* kasa-wait.caf */ = {isa = PBXFileReference; includeInIndex = 1; path = "kasa-wait.caf"; sourceTree = "<group>"; };
+		F758760D0BDBD14D61612C1C /* Assets.xcassets */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		FD5EC046A20D7837497821AB /* ScreenVideo.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ScreenVideo.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
+		3312722EB752B7FC32B6F042 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		64F8740C1249FB0D9B4822D0 /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
@@ -225,6 +254,7 @@
 				321B6780D6BE484DEB369C3C /* Frameworks */,
 				DF8C59E1519D2BA5E512E2BD /* NotificationService */,
 				5CB9F5175A9DD172CCE31EC0 /* ShareExtension */,
+				A3EB3D66D702DEF0A46B1CBD /* KasaWidget */,
 			);
 			sourceTree = "<group>";
 		};
@@ -235,6 +265,7 @@
 				331C8081294A63A400263BE5 /* RunnerTests.xctest */,
 				5C59400E377F0411CA8E2236 /* NotificationService.appex */,
 				1D249157CC5B395FFA1EE429 /* ShareExtension.appex */,
+				461A90D1F0EB0DE54A317035 /* KasaWidget.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -253,8 +284,23 @@
 				74858FAD1ED2DC5600515810 /* Runner-Bridging-Header.h */,
 				5043C05C396A01A5B977C6CF /* Sounds */,
 				FD5EC046A20D7837497821AB /* ScreenVideo.swift */,
+				1A994F840A1ED05E396CF7F8 /* WidgetBridge.swift */,
 			);
 			path = Runner;
+			sourceTree = "<group>";
+		};
+		A3EB3D66D702DEF0A46B1CBD /* KasaWidget */ = {
+			isa = PBXGroup;
+			children = (
+				40158A7D0CE730C84BF63A6E /* KasaWidget.swift */,
+				7BAA42C50EBFEEB3E5B24290 /* WidgetFeed.swift */,
+				359FD22D90C2DB3611B542D3 /* WidgetViews.swift */,
+				F758760D0BDBD14D61612C1C /* Assets.xcassets */,
+				73BEEB866CAE18B0219D6288 /* Info.plist */,
+				327E10C27AABC3ED2ED841A2 /* KasaWidget.entitlements */,
+			);
+			name = KasaWidget;
+			path = KasaWidget;
 			sourceTree = "<group>";
 		};
 		DF8C59E1519D2BA5E512E2BD /* NotificationService */ = {
@@ -334,6 +380,7 @@
 			dependencies = (
 				DA2048DD5D5D4764EAE3D805 /* PBXTargetDependency */,
 				39B7BCECA2BD89AD0A7F13B1 /* PBXTargetDependency */,
+				A51CB2D506A989EAB527C610 /* PBXTargetDependency */,
 			);
 			name = Runner;
 			productName = Runner;
@@ -355,6 +402,23 @@
 			name = ShareExtension;
 			productName = ShareExtension;
 			productReference = 1D249157CC5B395FFA1EE429 /* ShareExtension.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
+		D6BA4F4AB4E2D613296489BC /* KasaWidget */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = E31C37BF56CEAF364C073DC4 /* Build configuration list for PBXNativeTarget "KasaWidget" */;
+			buildPhases = (
+				889FB02BB9360BEF37DC0BE1 /* Sources */,
+				3312722EB752B7FC32B6F042 /* Frameworks */,
+				630FD2873415C8B9E7368401 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = KasaWidget;
+			productName = KasaWidget;
+			productReference = 461A90D1F0EB0DE54A317035 /* KasaWidget.appex */;
 			productType = "com.apple.product-type.app-extension";
 		};
 /* End PBXNativeTarget section */
@@ -399,6 +463,7 @@
 				331C8080294A63A400263BE5 /* RunnerTests */,
 				5B0C5DDB7521675538777AAF /* NotificationService */,
 				9BF1165707BD8B3E099D4058 /* ShareExtension */,
+				D6BA4F4AB4E2D613296489BC /* KasaWidget */,
 			);
 		};
 /* End PBXProject section */
@@ -415,6 +480,14 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		630FD2873415C8B9E7368401 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				BA2758FB70900011BB87A307 /* Assets.xcassets in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -552,6 +625,16 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		889FB02BB9360BEF37DC0BE1 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				D9A65C55F8AB373FC7DDBB28 /* KasaWidget.swift in Sources */,
+				CB77C97C120B7585D8C5623E /* WidgetFeed.swift in Sources */,
+				4DACDFFE3E18D8E69A73F7D0 /* WidgetViews.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		97C146EA1CF9000F007C117D /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -560,6 +643,7 @@
 				1498D2341E8E89220040F4C2 /* GeneratedPluginRegistrant.m in Sources */,
 				7884E8682EC3CC0700C636F2 /* SceneDelegate.swift in Sources */,
 				E800B8787CAD0FEB30F72E11 /* ScreenVideo.swift in Sources */,
+				AC26C363A157636A5B9A7BF3 /* WidgetBridge.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -584,6 +668,12 @@
 			name = ShareExtension;
 			target = 9BF1165707BD8B3E099D4058 /* ShareExtension */;
 			targetProxy = 340EFA5306470E6064E14B3F /* PBXContainerItemProxy */;
+		};
+		A51CB2D506A989EAB527C610 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			name = KasaWidget;
+			target = D6BA4F4AB4E2D613296489BC /* KasaWidget */;
+			targetProxy = 3E58A5A8927E452093EE26BB /* PBXContainerItemProxy */;
 		};
 		DA2048DD5D5D4764EAE3D805 /* PBXTargetDependency */ = {
 			isa = PBXTargetDependency;
@@ -698,23 +788,8 @@
 			isa = XCBuildConfiguration;
 			baseConfigurationReference = 7AFA3C8E1D35360C0083082E /* Release.xcconfig */;
 			buildSettings = {
+				ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES = "AppIcon-dark AppIcon-night AppIcon-rain AppIcon-rain_night AppIcon-snow AppIcon-sakura AppIcon-sunset AppIcon-raincoat AppIcon-winter AppIcon-summer AppIcon-hoodie AppIcon-pajama AppIcon-monochrome AppIcon-accent";
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
-				ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES = (
-					"AppIcon-dark",
-					"AppIcon-night",
-					"AppIcon-rain",
-					"AppIcon-rain_night",
-					"AppIcon-snow",
-					"AppIcon-sakura",
-					"AppIcon-sunset",
-					"AppIcon-raincoat",
-					"AppIcon-winter",
-					"AppIcon-summer",
-					"AppIcon-hoodie",
-					"AppIcon-pajama",
-					"AppIcon-monochrome",
-					"AppIcon-accent",
-				);
 				CLANG_ENABLE_MODULES = YES;
 				CURRENT_PROJECT_VERSION = "$(FLUTTER_BUILD_NUMBER)";
 				ENABLE_BITCODE = NO;
@@ -780,6 +855,63 @@
 				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Runner.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Runner";
 			};
 			name = Profile;
+		};
+		8DB922B2775E54077CA30585 /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 9740EEB31CF90195004384FC /* Generated.xcconfig */;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CLANG_ENABLE_OBJC_WEAK = NO;
+				CODE_SIGN_ENTITLEMENTS = KasaWidget/KasaWidget.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = "$(FLUTTER_BUILD_NUMBER)";
+				DEVELOPMENT_TEAM = L366799VND;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = KasaWidget/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = "$(FLUTTER_BUILD_NAME)";
+				PRODUCT_BUNDLE_IDENTIFIER = com.debimarlene.kasaterm.KasaWidget;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		9184A40409E69D028370746D /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 9740EEB31CF90195004384FC /* Generated.xcconfig */;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CLANG_ENABLE_OBJC_WEAK = NO;
+				CODE_SIGN_ENTITLEMENTS = KasaWidget/KasaWidget.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = "$(FLUTTER_BUILD_NUMBER)";
+				DEVELOPMENT_TEAM = L366799VND;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = KasaWidget/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = "$(FLUTTER_BUILD_NAME)";
+				PRODUCT_BUNDLE_IDENTIFIER = com.debimarlene.kasaterm.KasaWidget;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
 		};
 		948DB947F2E63B447279237B /* Profile */ = {
 			isa = XCBuildConfiguration;
@@ -928,23 +1060,8 @@
 			isa = XCBuildConfiguration;
 			baseConfigurationReference = 9740EEB21CF90195004384FC /* Debug.xcconfig */;
 			buildSettings = {
+				ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES = "AppIcon-dark AppIcon-night AppIcon-rain AppIcon-rain_night AppIcon-snow AppIcon-sakura AppIcon-sunset AppIcon-raincoat AppIcon-winter AppIcon-summer AppIcon-hoodie AppIcon-pajama AppIcon-monochrome AppIcon-accent";
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
-				ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES = (
-					"AppIcon-dark",
-					"AppIcon-night",
-					"AppIcon-rain",
-					"AppIcon-rain_night",
-					"AppIcon-snow",
-					"AppIcon-sakura",
-					"AppIcon-sunset",
-					"AppIcon-raincoat",
-					"AppIcon-winter",
-					"AppIcon-summer",
-					"AppIcon-hoodie",
-					"AppIcon-pajama",
-					"AppIcon-monochrome",
-					"AppIcon-accent",
-				);
 				CLANG_ENABLE_MODULES = YES;
 				CURRENT_PROJECT_VERSION = "$(FLUTTER_BUILD_NUMBER)";
 				ENABLE_BITCODE = NO;
@@ -966,23 +1083,8 @@
 			isa = XCBuildConfiguration;
 			baseConfigurationReference = 7AFA3C8E1D35360C0083082E /* Release.xcconfig */;
 			buildSettings = {
+				ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES = "AppIcon-dark AppIcon-night AppIcon-rain AppIcon-rain_night AppIcon-snow AppIcon-sakura AppIcon-sunset AppIcon-raincoat AppIcon-winter AppIcon-summer AppIcon-hoodie AppIcon-pajama AppIcon-monochrome AppIcon-accent";
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
-				ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES = (
-					"AppIcon-dark",
-					"AppIcon-night",
-					"AppIcon-rain",
-					"AppIcon-rain_night",
-					"AppIcon-snow",
-					"AppIcon-sakura",
-					"AppIcon-sunset",
-					"AppIcon-raincoat",
-					"AppIcon-winter",
-					"AppIcon-summer",
-					"AppIcon-hoodie",
-					"AppIcon-pajama",
-					"AppIcon-monochrome",
-					"AppIcon-accent",
-				);
 				CLANG_ENABLE_MODULES = YES;
 				CURRENT_PROJECT_VERSION = "$(FLUTTER_BUILD_NUMBER)";
 				ENABLE_BITCODE = NO;
@@ -1005,11 +1107,11 @@
 			buildSettings = {
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CLANG_ENABLE_OBJC_WEAK = NO;
+				CODE_SIGN_ENTITLEMENTS = ShareExtension/ShareExtension.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = "$(FLUTTER_BUILD_NUMBER)";
 				DEVELOPMENT_TEAM = L366799VND;
 				GENERATE_INFOPLIST_FILE = NO;
-				CODE_SIGN_ENTITLEMENTS = ShareExtension/ShareExtension.entitlements;
 				INFOPLIST_FILE = ShareExtension/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -1028,17 +1130,46 @@
 			};
 			name = Profile;
 		};
+		AC194BF37C38A910795461F3 /* Profile */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 9740EEB31CF90195004384FC /* Generated.xcconfig */;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CLANG_ENABLE_OBJC_WEAK = NO;
+				CODE_SIGN_ENTITLEMENTS = KasaWidget/KasaWidget.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = "$(FLUTTER_BUILD_NUMBER)";
+				DEVELOPMENT_TEAM = L366799VND;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = KasaWidget/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = "$(FLUTTER_BUILD_NAME)";
+				PRODUCT_BUNDLE_IDENTIFIER = com.debimarlene.kasaterm.KasaWidget;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Profile;
+		};
 		B0F9E9995F8B62963ADAE7B9 /* Release */ = {
 			isa = XCBuildConfiguration;
 			baseConfigurationReference = 9740EEB31CF90195004384FC /* Generated.xcconfig */;
 			buildSettings = {
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CLANG_ENABLE_OBJC_WEAK = NO;
+				CODE_SIGN_ENTITLEMENTS = ShareExtension/ShareExtension.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = "$(FLUTTER_BUILD_NUMBER)";
 				DEVELOPMENT_TEAM = L366799VND;
 				GENERATE_INFOPLIST_FILE = NO;
-				CODE_SIGN_ENTITLEMENTS = ShareExtension/ShareExtension.entitlements;
 				INFOPLIST_FILE = ShareExtension/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -1091,11 +1222,11 @@
 			buildSettings = {
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CLANG_ENABLE_OBJC_WEAK = NO;
+				CODE_SIGN_ENTITLEMENTS = ShareExtension/ShareExtension.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = "$(FLUTTER_BUILD_NUMBER)";
 				DEVELOPMENT_TEAM = L366799VND;
 				GENERATE_INFOPLIST_FILE = NO;
-				CODE_SIGN_ENTITLEMENTS = ShareExtension/ShareExtension.entitlements;
 				INFOPLIST_FILE = ShareExtension/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -1162,6 +1293,16 @@
 				BBB933115110A80413882041 /* Release */,
 				18D8E9CE9B21A34066060D80 /* Debug */,
 				948DB947F2E63B447279237B /* Profile */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		E31C37BF56CEAF364C073DC4 /* Build configuration list for PBXNativeTarget "KasaWidget" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				8DB922B2775E54077CA30585 /* Release */,
+				9184A40409E69D028370746D /* Debug */,
+				AC194BF37C38A910795461F3 /* Profile */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

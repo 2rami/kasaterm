@@ -121,6 +121,7 @@ import os
       }
       self.filePreview.open(name: name, data: bytes.data, result: result)
     }
+    FlutterMethodChannel(name: "kasaterm/widget", binaryMessenger: messenger).setMethodCallHandler(WidgetBridge.handle)
     let attach = FlutterMethodChannel(name: "kasaterm/attach", binaryMessenger: messenger)
     attach.setMethodCallHandler { [weak self] call, result in
       guard let self else { return result(nil) }
