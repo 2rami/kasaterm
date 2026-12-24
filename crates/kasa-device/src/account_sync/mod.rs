@@ -166,19 +166,34 @@ async fn get_remote(client: &reqwest::Client, credential: &DeviceCred) -> Result
 /// Set when the relay refused a patch that carried an opt-in key: it predates that key.
 /// Those keys then stay local for a while instead of failing every sync pass. Kept per
 /// relay, so signing in to a newer relay does not inherit an older one's verdict.
-static LEGACY_RELAY_UNTIL: Mutex<Option<(String, std::time::Instant)>> = Mutex::new(None);
+static LEGACY_RELAY_UNTIL: Mutex<Option<(String, std::time::Instant, Lacks)>> = Mutex::new(None);
 
-fn relay_lacks_opt_in(relay: &str) -> bool {
-    LEGACY_RELAY_UNTIL.lock().ok().and_then(|g| g.clone())
-        .is_some_and(|(legacy, until)| legacy == relay && std::time::Instant::now() < until)
+/// How much a relay that refused a patch does not know. A refusal names no key, so the newest keys are held
+/// back first — holding everything at once also stopped the weather, device names, and the shared Claude
+/// account on every device that had one new preference to send.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Lacks { Newest, OptIn }
+
+impl Lacks {
+    fn covers(self, key: &str) -> bool {
+        match self {
+            Self::Newest => key == app_icon::KEY || prefs::find(key).is_some(),
+            Self::OptIn => schema::asked_for(key),
+        }
+    }
 }
 
-fn without_opt_in(changes: &mut local::Delta, withheld: &mut BTreeSet<String>) -> bool {
+fn relay_lacks(relay: &str) -> Option<Lacks> {
+    LEGACY_RELAY_UNTIL.lock().ok().and_then(|g| g.clone())
+        .filter(|(legacy, until, _)| legacy == relay && std::time::Instant::now() < *until).map(|(_, _, lacks)| lacks)
+}
+
+fn withhold(lacks: Lacks, changes: &mut local::Delta, withheld: &mut BTreeSet<String>) -> bool {
     let before = changes.settings.len();
     changes.settings.retain(|key, _| {
-        let sent = !schema::asked_for(key);
-        if !sent { withheld.insert(key.clone()); }
-        sent
+        let held = lacks.covers(key);
+        if held { withheld.insert(key.clone()); }
+        !held
     });
     changes.settings.len() != before
 }
@@ -283,13 +298,14 @@ pub async fn synchronize(
     // A choice written under another KASA sign-in is neither sent nor kept here.
     let foreign = local_choice.is_some() && owner.as_deref() != Some(account.as_str());
     let mine = if foreign { None } else { local_choice.clone() };
-    let mut choice_allowed = !relay_lacks_opt_in(&credential.relay);
+    let lacks = relay_lacks(&credential.relay);
+    let mut choice_allowed = lacks != Some(Lacks::OptIn);
     let mut withheld = BTreeSet::new();
-    if !choice_allowed {
-        without_opt_in(&mut changes, &mut withheld);
+    if let Some(lacks) = lacks {
+        withhold(lacks, &mut changes, &mut withheld);
     }
     let mut done = false;
-    for _ in 0..4 {
+    for _ in 0..6 {
         authorize().map_err(|_| SyncError::Changed)?;
         let mut publish = match choice_allowed.then(|| choice::plan(mine.as_ref(), remote.settings.get(choice::KEY))) {
             Some(choice::Plan::Publish(intent)) => Some(intent),
@@ -316,12 +332,16 @@ pub async fn synchronize(
             .header(schema::KEYS_HEADER, schema::opt_in_header())
             .bearer_auth(&credential.token).json(&patch).send().await.map_err(|_| SyncError::Failed)?;
         let status = response.status().as_u16();
-        if status == 400 && (without_opt_in(&mut changes, &mut withheld) || publish.is_some()) {
+        let refused = (status == 400).then(|| {
+            if withhold(Lacks::Newest, &mut changes, &mut withheld) { Some(Lacks::Newest) }
+            else { (withhold(Lacks::OptIn, &mut changes, &mut withheld) || publish.is_some()).then_some(Lacks::OptIn) }
+        }).flatten();
+        if let Some(lacks) = refused {
             if let Ok(mut until) = LEGACY_RELAY_UNTIL.lock() {
-                *until = Some((credential.relay.clone(), std::time::Instant::now() + Duration::from_secs(600)));
+                *until = Some((credential.relay.clone(), std::time::Instant::now() + Duration::from_secs(600), lacks));
             }
             // The intent stays exactly as it was chosen; it is neither dropped nor re-issued.
-            choice_allowed = false;
+            if lacks == Lacks::OptIn { choice_allowed = false; }
             continue;
         }
         response_status(status)?;
@@ -478,6 +498,8 @@ mod tests {
         after_get: Arc<Mutex<Option<Arc<dyn Fn() + Send + Sync>>>>,
         failure: Arc<AtomicBool>,
         legacy: Arc<AtomicBool>,
+        /// A relay from before the app icon and the carried preferences; it knows every older opt-in key.
+        before_prefs: Arc<AtomicBool>,
         /// Another device's choice that lands together with the injected conflict.
         rival: Arc<Mutex<Option<Value>>>,
     }
@@ -493,6 +515,9 @@ mod tests {
         if state.legacy.load(Ordering::Acquire) && (patch.settings.contains_key("weather") || patch.settings.contains_key(app_icon::KEY) || patch.settings.contains_key(choice::KEY)) {
             return StatusCode::BAD_REQUEST.into_response();
         }
+        if state.before_prefs.load(Ordering::Acquire) && patch.settings.keys().any(|key| Lacks::Newest.covers(key)) {
+            return StatusCode::BAD_REQUEST.into_response();
+        }
         if state.conflict.swap(false, Ordering::AcqRel) {
             let current = state.store.get("alice").unwrap();
             let mut settings: std::collections::BTreeMap<String, Value> = [("shape".into(), json!("rounded"))].into();
@@ -506,6 +531,12 @@ mod tests {
         }
     }
 
+    /// Only this fixture's relay — the other tests share the one slot.
+    fn forget_refusal(credential: &DeviceCred) {
+        let mut legacy = LEGACY_RELAY_UNTIL.lock().unwrap();
+        if legacy.as_ref().is_some_and(|(relay, ..)| relay == &credential.relay) { *legacy = None; }
+    }
+
     fn paths(root: &std::path::Path, device: &str) -> Paths {
         Paths { settings: root.join(device).join("settings.json"), machines: root.join(device).join("machines.json"),
             binding: root.join(device).join("binding.json"), own_machine: None }
@@ -513,7 +544,7 @@ mod tests {
 
     async fn fixture() -> (DeviceCred, Mock, tokio::task::JoinHandle<()>) {
         let state = Mock { store: Arc::new(server::Store::new(None)), conflict: Default::default(), after_get: Default::default(),
-            failure: Default::default(), legacy: Default::default(), rival: Default::default() };
+            failure: Default::default(), legacy: Default::default(), before_prefs: Default::default(), rival: Default::default() };
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let relay = format!("http://{}", listener.local_addr().unwrap());
         let router = Router::new().route("/relay/account-sync", get(read).patch(patch)).with_state(state.clone());
@@ -625,11 +656,51 @@ mod tests {
         assert!(!state.store.get("alice").unwrap().settings.contains_key("weather"));
         assert_eq!(local::read_json(&a.settings, json!({})).unwrap()["sidebar_rooms"], "fold", "못 보내도 이 기기 값은 그대로");
         state.legacy.store(false, Ordering::Release);
-        *LEGACY_RELAY_UNTIL.lock().unwrap() = None;
+        forget_refusal(&credential);
         sync(a.clone()).await.unwrap();
         assert_eq!(state.store.get("alice").unwrap().settings["sidebar_rooms"], "fold");
         sync(b.clone()).await.unwrap();
         assert_eq!(local::read_json(&b.settings, json!({})).unwrap()["weather"]["enabled"], true);
+        server.abort();
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_relay_that_only_lacks_the_newest_keys_still_carries_the_rest() {
+        let (credential, state, server) = fixture().await;
+        let me = owner(&credential);
+        let (root, a, b) = rig("newest");
+        let client = reqwest::Client::new();
+        let allow = || Ok(());
+        let apply = |request| apply_files(&request);
+        let sync = |paths| synchronize(&client, &credential, Stamp::fixture(), paths, &allow, &apply);
+        local::write_private(&a.settings, &json!({"theme":"graphite"})).unwrap();
+        sync(a.clone()).await.unwrap();
+        sync(b.clone()).await.unwrap();
+        state.before_prefs.store(true, Ordering::Release);
+        local::edit_json(&a.settings, json!({}), |v| {
+            v["app_icon"] = json!("snow");
+            v["sidebar_rooms"] = json!("fold");
+            v["weather"] = json!({"enabled":true});
+            v["device_names"] = json!({"machine-1":"본진"});
+            Ok(())
+        }).unwrap();
+        choose_at(&a, &me, TEAM);
+        sync(a.clone()).await.unwrap();
+        let account = state.store.get("alice").unwrap().settings;
+        assert!(account.contains_key("weather") && account.contains_key("device_names") && account.contains_key(choice::KEY), "아는 값은 그대로 오간다");
+        assert!(!account.contains_key("app_icon") && !account.contains_key("sidebar_rooms"));
+        // 거부를 기억하는 동안에도 아는 값은 멈추지 않는다.
+        local::edit_json(&a.settings, json!({}), |v| { v["weather"] = json!({"enabled":false}); Ok(()) }).unwrap();
+        sync(a.clone()).await.unwrap();
+        sync(b.clone()).await.unwrap();
+        assert_eq!(local::read_json(&b.settings, json!({})).unwrap()["weather"]["enabled"], false);
+        assert_eq!(local_choice(&b), remote_choice(&state));
+        state.before_prefs.store(false, Ordering::Release);
+        forget_refusal(&credential);
+        sync(a.clone()).await.unwrap();
+        let account = state.store.get("alice").unwrap().settings;
+        assert_eq!((&account["app_icon"], &account["sidebar_rooms"]), (&json!("snow"), &json!("fold")), "관문이 새로워지면 남겨 둔 값이 간다");
         server.abort();
         std::fs::remove_dir_all(root).unwrap();
     }
@@ -752,10 +823,7 @@ mod tests {
         assert_eq!(local["app_icon"], "night");
         assert!(app_icon::Local::read(&local).pending_for(&account));
         // Simulate the gateway cooldown expiring after it has been upgraded.
-        {
-            let mut legacy = LEGACY_RELAY_UNTIL.lock().unwrap();
-            if legacy.as_ref().is_some_and(|(relay, _)| relay == &credential.relay) { *legacy = None; }
-        }
+        forget_refusal(&credential);
         state.legacy.store(false, Ordering::Release);
         let edit_path = paths.settings.clone();
         let edit_account = account.clone();
