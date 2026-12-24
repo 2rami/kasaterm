@@ -77,7 +77,6 @@ pub(crate) struct NavigationState {
     pub(crate) switch_hidden: bool,
     /// 그린 보기 스위치 `[목록, 배치도]` 와 제목 띠의 새 방 단추.
     pub(crate) switch: [Option<Rect>; 2],
-    band_plus: Option<Rect>,
     pub(crate) local_content_h: f32,
     pub(crate) scroll: f32,
     pub(crate) room_numbers: Vec<(String, Option<u64>, String, usize)>,
@@ -129,8 +128,6 @@ pub(crate) struct RoomViews {
 }
 
 impl NavigationState {
-    /// 이름 줄이 새 방 단추를 대신 세울지 정하려면 띠에 서는지를 먼저 알아야 한다.
-    pub(crate) fn set_band_plus(&mut self, rect: Option<Rect>) { self.band_plus = rect; }
 }
 
 impl RoomViews {
@@ -953,11 +950,6 @@ fn bar_button(g: &mut gpu::GpuRenderer, hits: &mut Vec<(Action, Rect)>, right: &
     hits.push((action, seen));
 }
 
-/// 제목 띠의 새 방 단추 — 띠는 칸 머리 뒤에 그려야 해서 방 목록과 따로 부른다.
-pub(crate) fn draw_new_room(g: &mut gpu::GpuRenderer, info: &mut state::InfoState, rect: Option<Rect>, cursor: (f32, f32), new_room_key: bool) {
-    devices::draw_new_room(g, &mut info.navigation, rect, cursor, new_room_key);
-}
-
 pub(crate) fn draw(g: &mut gpu::GpuRenderer, info: &mut state::InfoState, cursor: (f32, f32), width: f32, viewport: Rect, new_room_key: bool) {
     let nav = &mut info.navigation;
     nav.hits.clear();
@@ -977,6 +969,13 @@ pub(crate) fn draw(g: &mut gpu::GpuRenderer, info: &mut state::InfoState, cursor
     let bar = (left + 8.0, top, width - 16.0, devices::BAR_H);
     let mut right = left + width - 10.0;
     let narrow = !devices::tabs_named(width);
+    // 고른 기기에 만드는 것이라 그 이름 줄 끝에 선다. 끊긴 기기에는 만들 수 없다.
+    if machine.is_none_or(|m| m.online) {
+        let action = machine.map_or(Action::NewLocalRoom, |m| Action::NewRoom(m.label.clone()));
+        let tip = Tip::name("새 방").with_shortcut((new_room_key && machine.is_none()).then_some(crate::shortcuts::Shortcut::NewRoom));
+        devices::draw_new_room(g, nav, &mut right, top, tip, action, cursor, viewport);
+        right -= 6.0;
+    }
     if nav.switch_hidden { nav.switch = [None; 2]; } else {
         devices::draw_switch(g, nav, &mut right, top, narrow, cursor, viewport);
         right -= 4.0;
@@ -984,24 +983,19 @@ pub(crate) fn draw(g: &mut gpu::GpuRenderer, info: &mut state::InfoState, cursor
     if let Some(m) = machine {
         bar_button(g, &mut nav.hits, &mut right, top, "ellipsis-horizontal", Tip::name("기기 메뉴"), Action::Menu(m.label.clone()), cursor, viewport);
     }
-    if nav.band_plus.is_none() && machine.is_none_or(|m| m.online) {
-        let action = machine.map_or(Action::NewLocalRoom, |m| Action::NewRoom(m.label.clone()));
-        let tip = Tip::name("새 방").with_shortcut((new_room_key && machine.is_none()).then_some(crate::shortcuts::Shortcut::NewRoom));
-        bar_button(g, &mut nav.hits, &mut right, top, "plus", tip, action, cursor, viewport);
-    }
     let mut x = bar.0 + 6.0;
     if let Some(m) = machine {
         round_rect(g, x, top + 14.0, 6.0, 6.0, 3.0, crate::machinescol::presence_color(m.online, &m.link));
         x += 12.0;
     }
     let name = crate::screenread::clip_px(g, &devices::shown_name(&shown), 13.5, true, (right - x - 4.0).max(0.0));
-    g.draw_text(x, top + 9.0, &name, gpu::DrawOpts { font_size: 13.5, color: theme::text(), bold: true, italic: false });
+    g.draw_text(x, top + 11.5, &name, gpu::DrawOpts { font_size: 13.5, color: theme::text(), bold: true, italic: false });
     let after = x + g.measure_chrome_text(&name, 13.5, true) + 8.0;
     // 이름 뒤 남는 자리에는 닿는 길과 상태를 적는다. 그냥 붙어 있는 것은 점이 말하므로 적지 않는다.
     let note = crate::drag_transfer::arriving(&shown).map(|stage| (stage, theme::accent()))
         .or_else(|| machine.map(|m| (status(m), theme::text_dim())).filter(|(line, _)| line != "연결됨"));
     if let Some((line, color)) = note.filter(|_| right - after > 34.0) {
-        text(g, &line, after, top + 11.5, right - after - 4.0, 10.5, color, false);
+        text(g, &line, after, top + 14.0, right - after - 4.0, 10.5, color, false);
     }
     let said = clipped((bar.0, bar.1, (right - bar.0).max(0.0), bar.3), viewport);
     if let (Some(m), Some(r)) = (machine, said) { nav.heads.push((m.label.clone(), r)); }

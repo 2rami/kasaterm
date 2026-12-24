@@ -5005,12 +5005,6 @@ impl ApplicationHandler<UserEvent> for App {
                         window.request_redraw();
                         return;
                     }
-                    // 사이드바 맨 위 「목록 | 배치도」 — 방 본문의 전체 기본을 바꾼다.
-                    if self.sidebar_new_room_click((cx, cy)) {
-                        self.session_touched = session_touched_before_event;
-                        window.request_redraw();
-                        return;
-                    }
                 }
                 // Pane header × close button. Catches clicks anywhere
                 // in the multi-pane workspace before we drop into the

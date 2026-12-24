@@ -85,7 +85,7 @@ impl App {
                 click(self, hit_of(self, &|a| matches!(a, Action::Body(false))));
                 check("switch_back_to_map", !self.sidebar_list_body && !self.sidebar_mini_rects.is_empty());
                 let (before, active) = (self.windows.len(), self.active_window);
-                click(self, self.sidebar_new_room_rect());
+                click(self, hit_of(self, &|a| matches!(a, Action::NewLocalRoom)));
                 check("plus_makes_a_room", self.windows.len() == before + 1 && self.active_window != active);
             }
             6 => {

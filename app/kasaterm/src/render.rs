@@ -2152,8 +2152,6 @@ impl App {
         let file_tree_toggle = self.file_tree_toggle_rect();
         let sidebar_toggle = self.sidebar_toggle_rect();
         let band_rects = self.band_rects();
-        let new_room_rect = self.sidebar_new_room_rect();
-        self.info.navigation.set_band_plus(new_room_rect);
         // 제목 띠에 앉는 맨 윗줄 칸 머리가 비울 왼쪽 — 신호등·접기 단추와 접힌 사이드바의 주의 점 자리.
         let band_reserve = if crate::rex_band() { file_tree_toggle.0 + file_tree_toggle.2 + BAND_DOT_ROOM } else { 0.0 };
         let tray_alert = crate::statusbar::alert_summary(&self.statusbar, self.disk_card().as_ref());
@@ -4250,7 +4248,6 @@ impl App {
             over(g, true);
             // 맨 윗줄 단추는 칸 머리 **뒤에** 그린다 — 사이드바를 접으면 첫 칸 머리가 신호등 밑까지 깔리는데,
             // 먼저 그리면 그 머리 바탕이 단추를 덮는다.
-            crate::sidebar_navigation::draw_new_room(g, &mut self.info, new_room_rect, sb_cursor, new_room_key);
             if !self.lite && !self.tabs_on_top {
                 crate::native_controls::toolbar_button(g, sidebar_toggle, sb_cursor, if sidebar_on_right { "panel-right" } else { "panel-left" }, tab_strip_w > 0.0);
                 g.icon_tip(sidebar_toggle, Tip::name(if tab_strip_w > 0.0 { "사이드바 접기" } else { "사이드바 열기" }));

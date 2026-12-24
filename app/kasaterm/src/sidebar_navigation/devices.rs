@@ -277,27 +277,6 @@ impl App {
         true
     }
 
-    /// 새 방 단추 — 제목 띠의 오른쪽 끝. 여닫는 단추나 창 단추가 그 자리에 있으면 `None` 이고 이름 줄에 선다.
-    pub(crate) fn sidebar_new_room_rect(&self) -> Option<Rect> {
-        if self.lite || self.tabs_on_top || !self.sidebar_visible || self.sidebar_slide.is_some() || self.activity.on { return None; }
-        // Windows 는 창 단추나 여닫는 단추가 그 끝을 쓴다.
-        if cfg!(windows) { return None; }
-        let machine = self.info.machines_col.machines.iter().find(|m| m.label == shown_device(&self.info.navigation, &self.info.machines_col.machines));
-        if machine.is_some_and(|m| !m.online) { return None; }
-        let size = crate::native_controls::TOOLBAR_SIZE;
-        let x = self.tab_strip_x() + self.tab_strip_w() - 10.0 - size;
-        let (tx, _, tw, _) = self.file_tree_toggle_rect();
-        let free = if self.sidebar_on_right() { x >= self.tab_strip_x() + SIDEBAR_TAB_INSET } else { x >= tx + tw + 8.0 };
-        free.then(|| (x, crate::band_y(size), size, size))
-    }
-
-    pub(crate) fn sidebar_new_room_click(&mut self, cursor: (f32, f32)) -> bool {
-        if !self.info.navigation.band_plus.is_some_and(|r| hit(cursor, r)) || self.sidebar_new_room_rect().is_none() { return false; }
-        let shown = shown_device(&self.info.navigation, &self.info.machines_col.machines).to_string();
-        self.sidebar_action(if shown.is_empty() { Action::NewLocalRoom } else { Action::NewRoom(shown) });
-        true
-    }
-
     /// 이 기기 방들이 사이드바에 서 있나.
     pub(crate) fn sidebar_local_rooms_shown(&self) -> bool {
         shown_device(&self.info.navigation, &self.info.machines_col.machines).is_empty()
@@ -451,15 +430,19 @@ impl App {
     }
 }
 
-/// 제목 띠의 새 방 단추. 그린 자리를 적어 두어 안 그린 장에서는 눌리지 않는다.
-pub(super) fn draw_new_room(g: &mut gpu::GpuRenderer, nav: &mut NavigationState, rect: Option<Rect>, cursor: (f32, f32), new_room_key: bool) {
-    nav.band_plus = rect;
-    let Some(r) = rect else { return };
-    let hover = hit(cursor, r);
+/// 이름 줄 끝의 새 방 단추. 옆의 보기 스위치와 높이가 같은 동그라미다.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn draw_new_room(g: &mut gpu::GpuRenderer, nav: &mut NavigationState, right: &mut f32, top: f32, tip: Tip, action: Action, cursor: (f32, f32), viewport: Rect) {
+    const D: f32 = 24.0;
+    *right -= D;
+    let r = (*right, top + 5.0, D, D);
+    let Some(seen) = clipped(r, viewport) else { return };
+    let hover = hit(cursor, seen);
     g.hover_pointer |= hover;
-    g.round_rect_fill(r.0, r.1, r.2, r.3, r.3 * 0.5, theme::lerp(theme::panel_bg(), theme::text(), if hover { 0.2 } else { 0.1 }));
-    g.queue_icon("plus", r.0 + 6.0, r.1 + 6.0, r.2 - 12.0, theme::text());
-    g.icon_tip(r, Tip::name("새 방").with_shortcut(new_room_key.then_some(crate::shortcuts::Shortcut::NewRoom)));
+    g.round_rect_fill(r.0, r.1, D, D, D * 0.5, theme::lerp(theme::panel_bg(), theme::text(), if hover { 0.2 } else { 0.1 }));
+    g.queue_icon("plus", r.0 + 5.0, r.1 + 5.0, D - 10.0, theme::text());
+    g.icon_tip(seen, tip);
+    nav.hits.push((action, seen));
 }
 
 /// 그 기기의 방 이름과 원본 방 번호, 목록 차례대로.
