@@ -101,14 +101,14 @@ Nagle 이 프레임마다 상대의 지연 ACK(40ms)를 기다리게 해 요청 
 
 5. 두 서비스 주소에서 health·OAuth 공급자 목록과 기존 기기의 whoami를 확인한다. 기존 로그인·연결 사진도 확인하고,
    로그와 기기 재연결을 확인한다. 운영 계정·토큰과 확인 응답은 출력하지 않는다.
-6. 복구 담당 기기에서 `age` 복구 열쇠를 만들고 공개 수신자만 미니의
-   `~/.local/share/kasa-relay-backup/recipients.txt`에 둔다. 복구 열쇠는 미니 밖에서 보관한다.
-   서울 SSH와 비대화형 sudo, `age`가 준비된 미니에서 `backup-database.sh`를 같은 디렉터리에 설치한다.
-   수동 실행으로 `~/.local/share/kasa-relay-backups/`에 받은 첫 사본을 복구 담당 기기에서 복호화하고
-   `kasa-relay database check --database <복호화한 파일>`로 확인한다.
-7. 미니의 `~/Library/LaunchAgents/`에 `kasa-relay-backup.plist`를 설치하고 로그인 사용자의
+6. `age` 복구 열쇠는 비밀번호 관리자에만 두고, 공개 수신자만 백업 맥북의
+   `~/.local/share/kasa-relay-backup/recipients.txt`에 둔다. 서울에는 `age`를 설치한다. 백업 맥북에는 서울 SSH와
+   비대화형 sudo가 필요하고, `backup-database.sh`를 같은 디렉터리에 설치한다. 스냅샷은 서울의 메모리(`/dev/shm`)에서
+   공개 수신자로 잠근 뒤 보내므로 맥북과 전송 길에 평문이 없다. 수동 실행으로 `~/.local/share/kasa-relay-backups/`에
+   받은 첫 사본을 파일로 남기지 않고 풀어, 무결성과 표마다의 줄 수가 서울 DB와 같은지 확인한다.
+7. 백업 맥북의 `~/Library/LaunchAgents/`에 `kasa-relay-backup.plist`를 설치하고 로그인 사용자의
    `gui/$(id -u)` 도메인에 `launchctl bootstrap`한다. 서울에서 무결성 검사를 마친 온라인 스냅샷을
-   미니가 매일 04:20에 당긴다. 전송 스트림을 곧바로 암호화해 30일간 보관한다.
+   맥북이 매일 04:20에 당겨 30일간 보관한다. 그때 잠들어 있으면 깨어난 뒤에 받고, 네트워크가 늦으면 1분 간격으로 다시 시도한다.
    최초 예약 실행의 종료 상태와 암호화된 사본을 확인한다.
 
 ### SQLite 도입 되돌리기
@@ -119,7 +119,7 @@ Nagle 이 프레임마다 상대의 지연 ACK(40ms)를 기다리게 해 요청 
    `relay-profiles.json`, `relay-state.json`, `relay-avatars/`를 제자리에 설치한다. 소유자는 `kasa-relay`이고
    파일은 0600, 디렉터리는 0700이다. 다른 상태 디렉터리는 그대로 이어서 쓴다.
 3. 현재 SQLite 파일을 복구용 디렉터리로 옮기고 이전 바이너리·env·유닛을 복구한다. SQLite용 systemd drop-in을
-   별도로 보관한 뒤 제거하고 `daemon-reload`와 `start`를 실행한다. 백업 잡은 미니에서 `launchctl bootout`으로 멈춘다.
+   별도로 보관한 뒤 제거하고 `daemon-reload`와 `start`를 실행한다. 백업 잡은 백업 맥북에서 `launchctl bootout`으로 멈춘다.
 4. 서울 전환과 같은 health·로그인·기기 검사를 한다. 서비스에서 쓰기가 시작되기 전에 실패했다면 2단계에서 전환 직전
    JSON 백업을 바로 복구할 수 있다.
 
