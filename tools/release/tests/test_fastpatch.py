@@ -393,13 +393,6 @@ class PlanTests(Fixture):
     def test_a_channel_the_updater_does_not_have_is_refused(self):
         self.assertIn("채널 preview 은 이 앱의 업데이터에 없다", " ".join(self.plan(channel="preview")["errors"]))
 
-    def test_git_lfs_missing_in_an_lfs_repo_is_a_plan_error(self):
-        (self.work / ".gitattributes").write_text("*.bin filter=lfs diff=lfs merge=lfs -text\n")
-        self.commit("chore: lfs")
-        sh(self.work, "git", "push", "-q", "origin", "main")
-        plan = self.plan(tools={**self.tools, "git-lfs": {"path": None, "why": "git-lfs 을 찾지 못했다"}})
-        self.assertIn("git-lfs 가 없다", " ".join(plan["errors"]))
-
     def test_mobile_changes_ask_for_an_install_link_build_outside_the_desktop_stages(self):
         (self.work / "mobile/lib").mkdir(parents=True)
         (self.work / "mobile/lib/a.dart").write_text("//\n")
@@ -794,20 +787,11 @@ class OpensslChoiceTests(unittest.TestCase):
 
 class ToolEnvTests(unittest.TestCase):
     def test_found_tool_folders_go_first_on_path_only_for_absolute_paths(self):
-        tools = {"git-lfs": {"path": "/home/x/.local/bin/git-lfs"}, "cargo": {"path": "/home/x/.cargo/bin/cargo"},
+        tools = {"openssl": {"path": "/home/x/.local/bin/openssl"}, "cargo": {"path": "/home/x/.cargo/bin/cargo"},
                  "gh": {"path": "gh"}}
-        env = deps.tool_env(tools, ("cargo", "git-lfs", "gh"), base={"PATH": "/usr/bin:/bin"})
+        env = deps.tool_env(tools, ("cargo", "openssl", "gh"), base={"PATH": "/usr/bin:/bin"})
         self.assertEqual(env["PATH"], "/home/x/.cargo/bin:/home/x/.local/bin:/usr/bin:/bin")
-        self.assertEqual(deps.git_env({}, base={"PATH": "/usr/bin"})["PATH"], "/usr/bin")
-
-    def test_a_lfs_repo_without_git_lfs_is_refused_by_the_plan(self):
-        tmp = Path(tempfile.mkdtemp(prefix="lfs-"))
-        try:
-            (tmp / ".gitattributes").write_text("*.png filter=lfs diff=lfs merge=lfs -text\n")
-            self.assertTrue(deps.uses_lfs(tmp))
-            self.assertFalse(deps.uses_lfs(tmp / "none"))
-        finally:
-            subprocess.run(["rm", "-rf", str(tmp)])
+        self.assertEqual(deps.tool_env({}, ("cargo",), base={"PATH": "/usr/bin"})["PATH"], "/usr/bin")
 
 
 class ContractTests(Fixture):
@@ -1848,25 +1832,11 @@ class LocalSigningRepoTests(unittest.TestCase):
         self.assertEqual(len(builds), 2)
         self.assertTrue(all("--locked" in line.split() for line in builds))
 
-    def test_only_real_builds_fetch_lfs_and_an_existing_tag_can_be_finished_from_main(self):
+    def test_an_existing_tag_can_be_finished_from_main(self):
         wf = self.wf
         msi = wf[wf.index("  build-msi:"):wf.index("  build-dmg:")]
         dmg = wf[wf.index("  build-dmg:"):wf.index("  appcast:")]
         app = wf[wf.index("  appcast:"):]
-        # Windows 굽기는 학생 그림을 실행 파일에 넣으니 LFS 가 필요하다 — 쓰는 것만 받고, 남은 포인터가 있으면 멈춘다.
-        # 로컬 dmg 검증·appcast 는 그림이 필요 없다.
-        self.assertIn("lfs: false", msi)
-        self.assertIn("uses: ./.github/actions/lfs-pull", msi)
-        self.assertIn("skip: mobile/ web/workspace-ui/character-src/", msi)
-        self.assertLess(msi.index("Fetch LFS assets for the Windows build"), msi.index("Build and verify Windows packages"))
-        # 받는 곳은 GitHub LFS 가 아니라 .lfsconfig 의 미니 LFS 서버다(자세한 계약은 test_mini_lfs). 로컬 dmg 검증은 안 받는다.
-        fetch = dmg[dmg.index("- name: Fetch LFS assets for the CI mac build"):dmg.index("- name: Rust toolchain")]
-        self.assertIn("if: env.MAC_ARTIFACT == 'ci' || env.RELEASE_TAG == ''", fetch)
-        self.assertIn("uses: ./.github/actions/lfs-pull", fetch)
-        self.assertNotIn("lfs-pull", app)
-        self.assertNotIn("lfs: true", msi + dmg + app)
-        self.assertNotIn("lfs: ${{", msi + dmg + app)
-        self.assertIn("GIT_LFS_SKIP_SMUDGE: '1'", app)
         # 태그 마무리: 입력한 태그를 체크아웃하고 그 릴리스에 붙이며, 태그를 만들거나 옮기는 명령은 없다.
         self.assertIn("RELEASE_TAG: ${{ inputs.tag || (startsWith(github.ref, 'refs/tags/v') && github.ref_name) || '' }}", wf)
         self.assertEqual(wf.count("ref: ${{ inputs.tag || '' }}"), 1)
@@ -1895,19 +1865,6 @@ class LocalSigningRepoTests(unittest.TestCase):
         self.assertNotIn("git pull --rebase", app)
         self.assertNotIn("git pull --ff-only", app)
         self.assertLess(app.index("- name: Generate signed appcasts"), app.index("- name: Publish verified appcasts"))
-
-    def test_the_lfs_folders_the_windows_build_skips_are_really_unused_by_it(self):
-        # 빼는 폴더가 Windows 굽기에 쓰이면 그림이 포인터로 들어가 빈칸이 된다 — 굽기가 읽는 자리에서 그 이름을 찾는다.
-        for rel in ("scripts/windows/package.ps1", "web/workspace-ui/package.json", "web/workspace-ui/vite.config.ts"):
-            text = (REPO / rel).read_text()
-            self.assertNotIn("character-src", text, rel)
-            self.assertNotIn("mobile/", text, rel)
-        for path in list((REPO / "app").rglob("*.rs")) + list((REPO / "crates").rglob("*.rs")):
-            # 파일 끝의 시험 모듈은 Windows 굽기에 들어가지 않는다(시험이 폰 글꼴을 빌려 쓴다).
-            source = re.split(r"#\[cfg\(test\)\]\s*mod \w+\s*\{", path.read_text(errors="ignore"), maxsplit=1)[0]
-            for m in re.finditer(r'include_bytes!\(\s*(?:concat!\(\s*)?"([^"]+)"', source):
-                target = os.path.normpath(os.path.join(path.parent.relative_to(REPO), m.group(1)))
-                self.assertFalse(target.startswith(("mobile/", "web/workspace-ui/character-src/")), f"{path}: {target}")
 
     def test_the_hardened_bake_signs_every_listed_piece_with_runtime_and_timestamp(self):
         for rel in macsign.HARDENED_SIGNED:

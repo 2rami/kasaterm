@@ -199,7 +199,6 @@ controller는 마지막 발행 뒤 main에 들어온 등록 커밋 가운데 가
 그 폴더다(`~/.local/share/kasaterm-preview-controller`).
 
 ```sh
-export PATH="$HOME/.local/bin:$PATH" GIT_LFS_SKIP_SMUDGE=1   # git-lfs 위치. 소스는 파이썬 도구만 쓰니 그림은 안 받는다
 git -C /절대/controller소스 fetch -q origin main
 git -C /절대/controller소스 merge-base --is-ancestor <40자리 SHA> origin/main   # main 에 있는 커밋만
 git -C /절대/controller소스 checkout -q --detach <40자리 SHA>
@@ -209,24 +208,17 @@ python3 -m tools.release.auto --state-dir /절대/상태폴더 status           
 도는 tick 은 시작할 때 모듈을 다 읽어 둔 채 끝까지 옛 코드로 가고, 다음 tick(1분 간격)부터 새 코드다. 그래서 굽는 중에 옮겨도 된다.
 LaunchAgent 는 다시 등록하지 않는다. 그 checkout 은 사람이 손대지 않는 깨끗한 detached 상태로 둔다.
 
-ssh 로 들어간 셸은 PATH 에 git-lfs 가 없어 첫 줄을 빼면 checkout 이 LFS 필터에서 반쯤 멈춘다 — HEAD 는 옛 커밋인데 파일만
-바뀐 채가 되고 다음 tick 이 그 섞인 파일로 돈다(2026-10-01). 직전이 깨끗했다면 그 변경은 실패한 checkout 산물뿐이니 같은 SHA 로
-`checkout -q -f --detach` 해 마무리한다.
-
 ## 처음 한 번: controller
 
 controller는 Mac 한 대다. 2026-12-25 부터 회사 맥북이다. 그 전에는 미니였는데, 학습이 함께 돌면 부하가 40을 넘어 커밋 고르기만 10분이 걸리고
 2초짜리 서명 확인이 제한 시간을 넘겨 다 구운 버전이 막혔다. 대신 이 맥북이 잠들거나 덮여 있으면 발행이 멈추고, 깨면 다음 tick 이 이어 간다.
-소스와 상태, LFS 캐시는 Desktop·Documents·Downloads 밖에 둔다. 상시 정책 파일은 저장소 밖의 소유자 전용 0600 파일이고 저장소·기계 id·preview 피드·Mac·현재 minor의 패치 증가·서명 팀·공증 프로필·LFS 경로에 결속된다.
-
-LFS 경로는 `~/.local/share/kasaterm-lfs` 다. 미니 LFS 서버([fast-patch-release.md](fast-patch-release.md) 「미니 LFS 서버」)의 객체를 옮길 때 한 번 받아 두었고, 그 뒤에 올라온 그림은 checkout 이 서버에서 받아 여기에 쌓는다. 2026-09-29 GitHub LFS 예산 초과로 controller 가 멈춘 뒤 합쳤다(정책 revision 4).
+소스와 상태는 Desktop·Documents·Downloads 밖에 둔다. 상시 정책 파일은 저장소 밖의 소유자 전용 0600 파일이고 저장소·기계 id·preview 피드·Mac·현재 minor의 패치 증가·서명 팀·공증 프로필에 결속된다.
 
 직렬 controller는 상태 폴더의 0700 `target/`에 컴파일 캐시를 재사용한다. 계획별 소스·검사 결과·서명 산출물은 계속 분리하며, 새 커밋의 검증을 캐시가 대신하지 않는다.
 
 ```sh
 python3 -m tools.release.auto --state-dir /절대/상태폴더 enable \
   --controller 기계_ID --minor 0.2 \
-  --lfs-storage ~/.local/share/kasaterm-lfs \
   --keychain ~/Library/Keychains/login.keychain-db
 python3 -m tools.release.auto --state-dir /절대/상태폴더 install \
   --source /절대/controller소스 --python /절대/python3 --apply

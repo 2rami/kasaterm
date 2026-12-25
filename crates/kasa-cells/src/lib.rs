@@ -19,8 +19,7 @@
 //! emoji bitmaps, Nerd-icon cell fitting, box-drawing quads, and an
 //! optional sRGB→DisplayP3 conversion in the shader. Fonts come from
 //! the host — a path, or bytes via `Shaper::add_fallback_bytes`. The
-//! crate ships no font files, so it builds the same from a git
-//! dependency (cargo does not fetch git-lfs objects).
+//! crate ships no font files, so it stays small as a git dependency.
 //!
 //! See `examples/grid_bw.rs` for a self-contained winit window that
 //! scrolls a 600-line buffer through the pipeline.

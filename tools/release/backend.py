@@ -152,10 +152,10 @@ class RealBackend:
 
     def git(self, *args, kind="read", timeout=120, cwd=None, extra=None):
         return self.runner.run(["git", "-C", str(cwd or self.repo), *args], timeout=timeout, kind=kind,
-                               env={**deps.git_env(self.tools), **(extra or {})})
+                               env={**os.environ, **(extra or {})})
 
     def env(self):
-        return {**deps.tool_env(self.tools, ("cargo", "git-lfs", "gh")), "CARGO_TARGET_DIR": str(self.cargo_target),
+        return {**deps.tool_env(self.tools, ("cargo", "gh")), "CARGO_TARGET_DIR": str(self.cargo_target),
                 "CARGO_BUILD_JOBS": os.environ.get("CARGO_BUILD_JOBS", "1")}
 
     # ── 원격 상태 ─────────────────────────────────────────────────────────

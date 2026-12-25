@@ -16,9 +16,6 @@ OPENSSL_CANDIDATES = ("/opt/homebrew/opt/openssl@3/bin/openssl", "/usr/local/opt
                       "/opt/homebrew/bin/openssl", "/usr/local/bin/openssl")
 GH_CANDIDATES = (str(Path.home() / ".local/bin/gh"), "/opt/homebrew/bin/gh", "/usr/local/bin/gh")
 CARGO_CANDIDATES = (str(Path.home() / ".cargo/bin/cargo"), "/opt/homebrew/bin/cargo", "/usr/local/bin/cargo")
-# git 은 LFS 필터를 `git-lfs` 이름으로 부른다 — 나쵸 기본 PATH 엔 없어서 격리 워크트리가 「git-lfs: command not found」로
-# 깨졌다(2026-09-27 재현). 찾은 것의 폴더만 git 을 부를 때 PATH 앞에 붙인다.
-GIT_LFS_CANDIDATES = (str(Path.home() / ".local/bin/git-lfs"), "/opt/homebrew/bin/git-lfs", "/usr/local/bin/git-lfs")
 # 시스템 도구는 자리가 정해져 있다 — 이름으로 부르면 PATH 앞의 다른 것이 끼어들 수 있다.
 SYSTEM = {"codesign": "/usr/bin/codesign", "spctl": "/usr/sbin/spctl", "hdiutil": "/usr/bin/hdiutil"}
 # 로컬 mac 버전(release.yml MAC_ARTIFACT=local)에만 — 신원 보기·공증·staple·스테이징·볼륨 아이콘. 없으면 그 모드의 계획만 막는다.
@@ -96,8 +93,7 @@ def check(runner, env=None, which=shutil.which):
     """계획에 싣는 도구 표. 게시에 꼭 필요한 openssl·gh 가 없으면 부르는 쪽이 live 를 막는다."""
     tools = {"openssl": find_openssl(runner, env, which),
              "gh": find_tool(runner, "gh", GH_CANDIDATES, env=env, which=which),
-             "cargo": find_tool(runner, "cargo", CARGO_CANDIDATES, env=env, which=which),
-             "git-lfs": find_tool(runner, "git-lfs", GIT_LFS_CANDIDATES, version_args=("version",), env=env, which=which)}
+             "cargo": find_tool(runner, "cargo", CARGO_CANDIDATES, env=env, which=which)}
     if tools["gh"]["path"]:
         auth = runner.run([tools["gh"]["path"], "auth", "status"], timeout=30)
         tools["gh"]["logged_in"] = auth.ok
@@ -106,15 +102,8 @@ def check(runner, env=None, which=shutil.which):
     return tools
 
 
-def uses_lfs(repo):
-    try:
-        return "filter=lfs" in (Path(repo) / ".gitattributes").read_text()
-    except OSError:
-        return False
-
-
-def tool_env(tools, names=("git-lfs",), base=None):
-    """찾은 도구의 폴더를 PATH 앞에 붙인 env. git 은 LFS 필터를, build-app.sh 는 cargo·gh 를 이름으로 부른다."""
+def tool_env(tools, names, base=None):
+    """찾은 도구의 폴더를 PATH 앞에 붙인 env. build-app.sh 가 cargo·gh 를 이름으로 부른다."""
     env = dict(os.environ if base is None else base)
     dirs = []
     for name in names:
@@ -124,10 +113,6 @@ def tool_env(tools, names=("git-lfs",), base=None):
     if dirs:
         env["PATH"] = os.pathsep.join(dirs + [env.get("PATH", "")])
     return env
-
-
-def git_env(tools, base=None):
-    return tool_env(tools, ("git-lfs",), base)
 
 
 def blocks(tools):

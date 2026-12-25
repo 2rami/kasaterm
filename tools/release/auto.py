@@ -69,19 +69,12 @@ def parse_refs(text):
 
 
 def git(repo, *args, env=None):
-    base = {**os.environ, "GIT_TERMINAL_PROMPT": "0", "GIT_LFS_SKIP_SMUDGE": "1"}
+    base = {**os.environ, "GIT_TERMINAL_PROMPT": "0"}
     result = subprocess.run(["git", "-C", str(repo), *args],
                             env={**base, **(env or {})}, capture_output=True, text=True, timeout=120)
     if result.returncode:
         raise Refused("git " + args[0] + " failed (no interactive login attempted)")
     return result.stdout.strip()
-
-
-def configure_lfs(repo, config):
-    storage = policy.lfs_storage(config["lfs_storage"])
-    git(repo, "config", "--local", "lfs.storage", storage)
-    if git(repo, "config", "--local", "--get", "lfs.storage") != storage:
-        raise Refused("dedicated checkout did not retain the selected LFS cache")
 
 
 def enqueue(repo, commit):
@@ -145,13 +138,12 @@ class Engine:
         fresh = not self.repo.exists()
         if fresh:
             result = subprocess.run(["git", "clone", "--no-checkout", policy.REMOTE_URL, str(self.repo)],
-                                    env={**os.environ, "GIT_TERMINAL_PROMPT": "0", "GIT_LFS_SKIP_SMUDGE": "1"},
+                                    env={**os.environ, "GIT_TERMINAL_PROMPT": "0"},
                                     capture_output=True, timeout=180)
             if result.returncode:
                 raise Refused("dedicated publisher clone failed")
         if git(self.repo, "remote", "get-url", "origin") != policy.REMOTE_URL:
             raise Refused("dedicated checkout origin changed")
-        configure_lfs(self.repo, config)
         git(self.repo, "fetch", "--no-tags", "origin", "+refs/heads/main:refs/remotes/origin/main")
         if fresh:
             git(self.repo, "checkout", "--detach", "refs/remotes/origin/main")
@@ -231,7 +223,6 @@ class Engine:
         return facts
 
     def run_local(self, plan, config):
-        configure_lfs(self.repo, config)
         return fastpatch.run(plan["plan_id"], self.backend(plan, "local", config), self.plans)
 
     def run_live(self, plan, config, authorizer):
@@ -480,13 +471,12 @@ def tick(state_dir, engine=None):
 def service_spec(source, state_dir, python, interval=60):
     source, python = Path(source).resolve(), Path(python).resolve()
     root = policy.private_dir(state_dir)
-    cache = Path(policy.load(root, require_enabled=False)["lfs_storage"])
     if root == source or source in root.parents:
         raise Refused("policy/state must live outside the source repository")
     for folder in ("Desktop", "Documents", "Downloads"):
         protected = Path.home() / folder
-        if any(path == protected or protected in path.parents for path in (source, root, cache)):
-            raise Refused("background publisher source/state/LFS cache must be outside TCC-protected user folders")
+        if any(path == protected or protected in path.parents for path in (source, root)):
+            raise Refused("background publisher source/state must be outside TCC-protected user folders")
     if not python.is_file() or not (source / "tools/release/auto.py").is_file() or interval < 30:
         raise Refused("absolute Python/source paths and interval >=30 are required")
     return {"Label": LABEL, "ProgramArguments": [str(python), "-m", "tools.release.auto", "--state-dir", str(root), "tick"],
@@ -534,7 +524,6 @@ def main(argv=None):
     enable.add_argument("--keychain")
     enable.add_argument("--notary-profile", default="AC_NOTARY")
     enable.add_argument("--unlock-signing", action="store_true")
-    enable.add_argument("--lfs-storage", type=Path, required=True, help="existing canonical controller LFS store containing objects/")
     commands.add_parser("disable", help="stop future controller stages; already-started external CI may still finish")
     commands.add_parser("status", help="read local policy/queue only")
     commands.add_parser("observe", help="read active release/CI/feed even while disabled; never resumes publication")
@@ -554,8 +543,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         if args.command == "enable":
-            result = policy.enable(args.state_dir, args.controller, args.minor, args.keychain, args.notary_profile, args.unlock_signing,
-                                   lfs_store=args.lfs_storage)
+            result = policy.enable(args.state_dir, args.controller, args.minor, args.keychain, args.notary_profile, args.unlock_signing)
         elif args.command == "disable":
             result = policy.disable(args.state_dir)
         elif args.command == "enqueue":

@@ -255,12 +255,9 @@ def make_plan(repo, remote="origin", branch="main", channel="stable", feed=None,
             errors.append("preview 계획은 stable 피드를 게시 대상으로 쓸 수 없다")
     tools = tools if tools is not None else deps.check(runner)
     blocks.extend(deps.blocks(tools))
-    genv = deps.git_env(tools)
-    if deps.uses_lfs(repo) and not (tools.get("git-lfs") or {}).get("path"):
-        errors.append("저장소가 git LFS 를 쓰는데 git-lfs 가 없다 — 격리 워크트리·검사·굽기가 깨진다(설치는 사람이, 또는 KASATERM_GIT_LFS)")
     commit = git(repo, "rev-parse", "HEAD")
     status = subprocess.run(["git", "--no-pager", "-C", str(repo), "status", "--porcelain", "--untracked-files=no"],
-                            env=genv, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=120)
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=120)
     if status.returncode != 0:
         errors.append(f"git status 가 실패했다 — {status.stderr.decode(errors='replace').strip()[:160]}")
     elif status.stdout.strip():

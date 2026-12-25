@@ -85,6 +85,19 @@ PUBLIC = {"kasa-cells": ("description", "license", "repository")}
 DEP_TABLES = ("dependencies", "dev-dependencies", "dev_dependencies", "build-dependencies", "build_dependencies")
 
 
+def lfs_pointers(root):
+    """그림 자리에 들어온 git-lfs 포인터. 저장소는 2026-12-26 에 LFS 를 걷었다 — 그 전에 갈라진 브랜치를 합치면 포인터가
+    도로 들어오고, 굽기는 통과하는데 실행 중에 그 그림만 빈칸이 된다."""
+    attributes = (Path(root) / ".gitattributes").read_text(encoding="utf-8").splitlines()
+    kinds = [line.split()[0] for line in attributes if line.endswith(" binary")]
+    out = subprocess.run(["git", "grep", "--cached", "-lE", "^version https://git-lfs", "--", *kinds],
+                         cwd=root, capture_output=True, text=True, encoding="utf-8")
+    if out.returncode not in (0, 1):
+        raise RuntimeError("git grep 실패: " + out.stderr.strip())
+    return [f"{path}: git-lfs 포인터다 — 실제 파일로 바꿔 넣어라(docs/fast-patch-release.md 「그림과 글꼴」)"
+            for path in out.stdout.splitlines()]
+
+
 def cargo_metadata():
     out = subprocess.run(
         ["cargo", "metadata", "--no-deps", "--offline", "--format-version", "1"],
@@ -307,7 +320,7 @@ def main():
         return 0
     if args.self_test:
         return self_test(meta)
-    errors = check_metadata(meta) + check_manifests(meta)
+    errors = check_metadata(meta) + check_manifests(meta) + lfs_pointers(ROOT)
     for e in errors:
         print(f"  - {e}", file=sys.stderr)
     if errors:

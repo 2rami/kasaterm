@@ -166,9 +166,7 @@ class PolicyFixture(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.root = Path(self.temp.name) / "publisher"
-        self.lfs = Path(self.temp.name) / "lfs"
-        (self.lfs / "objects").mkdir(parents=True)
-        self.config = policy.enable(self.root, CONTROLLER, "0.2", controller_identity=lambda: CONTROLLER, lfs_store=self.lfs)
+        self.config = policy.enable(self.root, CONTROLLER, "0.2", controller_identity=lambda: CONTROLLER)
         self.engine = FakeEngine(self.root)
 
     def tearDown(self):
@@ -198,7 +196,9 @@ class PolicyFixture(unittest.TestCase):
         self.assertEqual((self.root / "target").stat().st_mode & 0o777, 0o700)
 
     def test_publisher_refuses_a_symlink_compile_cache(self):
-        (self.root / "target").symlink_to(self.lfs, target_is_directory=True)
+        elsewhere = Path(self.temp.name) / "elsewhere"
+        elsewhere.mkdir()
+        (self.root / "target").symlink_to(elsewhere, target_is_directory=True)
         with self.assertRaises(Refused):
             auto.Engine(self.root).backend({**plan_for(self.config), "tools": {}}, "local", self.config)
 
@@ -526,9 +526,13 @@ class PolicyFixture(unittest.TestCase):
         self.assertEqual(got["remote"]["tag"], "v0.2.2")
         self.assertEqual(self.engine.calls, ["tag"])
 
-    def test_missing_lfs_cache_does_not_prevent_disable(self):
-        self.lfs.rename(self.lfs.with_name("cache-offline"))
+    def test_a_policy_sealed_while_the_repository_used_lfs_can_still_be_disabled_and_renewed(self):
+        old = policy.seal({**self.config, "lfs_storage": "/Users/fixture/.local/share/kasaterm-lfs"})
+        policy.atomic_json(self.root / "policy.json", old)
         self.assertFalse(policy.disable(self.root)["enabled"])
+        renewed = policy.enable(self.root, CONTROLLER, "0.2", controller_identity=lambda: CONTROLLER)
+        self.assertNotIn("lfs_storage", renewed)
+        self.assertEqual(renewed["revision"], old["revision"] + 2)
 
     def test_existing_unreadable_tag_cannot_be_discarded_as_unpublished(self):
         engine = auto.Engine(self.root)
@@ -602,49 +606,17 @@ class PolicyFixture(unittest.TestCase):
         self.assertNotIn("KASATERM_RELEASE_INVOKER", spec["EnvironmentVariables"])
         self.assertNotIn("KeepAlive", spec)
 
-    def test_launch_agent_refuses_lfs_cache_in_tcc_protected_folder(self):
+    def test_launch_agent_refuses_state_in_tcc_protected_folder(self):
         source = Path(__file__).resolve().parents[3]
         import sys
-        protected = Path(self.temp.name).resolve() / "Desktop/lfs"
-        (protected / "objects").mkdir(parents=True)
-        policy.enable(self.root, CONTROLLER, "0.2", controller_identity=lambda: CONTROLLER, lfs_store=protected)
+        protected = Path(self.temp.name).resolve() / "Desktop/publisher"
+        policy.enable(protected, CONTROLLER, "0.2", controller_identity=lambda: CONTROLLER)
         with mock.patch.object(auto.Path, "home", return_value=Path(self.temp.name).resolve()):
             with self.assertRaisesRegex(Refused, "TCC"):
-                auto.service_spec(source, self.root, sys.executable)
+                auto.service_spec(source, protected, sys.executable)
 
 
 class GitFixture(unittest.TestCase):
-    def test_fresh_clone_materializes_lfs_from_explicit_cache_without_network(self):
-        binary = shutil.which("git-lfs")
-        if not binary:
-            self.skipTest("git-lfs is unavailable")
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory).resolve()
-            source, checkout, cache = root / "source", root / "checkout", root / "cache"
-            source.mkdir()
-            contents = b"verified local LFS fixture\n"
-            digest = sha256_bytes(contents)[7:]
-            cached = cache / "objects" / digest[:2] / digest[2:4] / digest
-            cached.parent.mkdir(parents=True)
-            cached.write_bytes(contents)
-            auto.git(source, "init", "--initial-branch=main")
-            auto.git(source, "config", "user.name", "Fixture")
-            auto.git(source, "config", "user.email", "fixture@example.invalid")
-            (source / ".gitattributes").write_text("*.bin filter=lfs diff=lfs merge=lfs -text\n")
-            (source / "asset.bin").write_text(f"version https://git-lfs.github.com/spec/v1\noid sha256:{digest}\nsize {len(contents)}\n")
-            auto.git(source, "add", ".")
-            auto.git(source, "commit", "-m", "fixture")
-            auto.git(root, "clone", "--no-checkout", str(source), str(checkout))
-            auto.configure_lfs(checkout, {"lfs_storage": str(cache)})
-            auto.git(checkout, "config", "filter.lfs.process", binary + " filter-process")
-            auto.git(checkout, "config", "filter.lfs.required", "true")
-            auto.git(checkout, "config", "lfs.url", "http://127.0.0.1:1/must-not-contact")
-            auto.git(checkout, "checkout", "--detach", "HEAD", env={"GIT_LFS_SKIP_SMUDGE": "0"})
-            self.assertEqual((checkout / "asset.bin").read_bytes(), contents)
-            worktree = root / "build-worktree"
-            auto.git(checkout, "worktree", "add", "--detach", str(worktree), "HEAD", env={"GIT_LFS_SKIP_SMUDGE": "0"})
-            self.assertEqual((worktree / "asset.bin").read_bytes(), contents)
-
     def test_lineage_follows_only_commits_after_the_last_publication(self):
         with tempfile.TemporaryDirectory() as directory:
             repo = Path(directory)

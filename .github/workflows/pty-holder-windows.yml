@@ -22,13 +22,6 @@ jobs:
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
-        with:
-          lfs: false
-
-      - name: Fetch LFS assets
-        uses: ./.github/actions/lfs-pull
-        with:
-          skip: mobile/ web/workspace-ui/character-src/
 
       - name: Rust toolchain (stable)
         uses: dtolnay/rust-toolchain@stable

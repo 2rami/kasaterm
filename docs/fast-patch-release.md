@@ -90,9 +90,8 @@ PATH 앞이라, 사람 셸에서 멀쩡하던 같은 명령이 다른 도구를 
 | 도구 | 고르는 법 | 없으면 |
 |---|---|---|
 | openssl | `KASATERM_OPENSSL` 이 있으면 **그것만**(몰래 바꾸지 않는다), 없으면 PATH → openssl@3 알려진 자리. RFC 8032 시험 벡터로 맞는 서명 통과·틀린 서명 거부를 둘 다 확인한 것만. `/usr/bin/openssl`(LibreSSL 3.3.6)은 Ed25519 원문 검증이 안 돼 빠진다 | live 막힘 · 피드 단계 거절 |
-| git-lfs | PATH → `~/.local/bin` · homebrew. git 을 부를 때 그 폴더를 PATH 앞에 붙인다(git 이 LFS 필터를 이름으로 부른다 — 없으면 격리 워크트리가 「git-lfs: command not found」로 깨졌다) | LFS 저장소면 계획 오류 |
 | gh | PATH → `~/.local/bin` · homebrew, `gh auth status` 까지 | live 막힘(로그인은 사람이) |
-| cargo | PATH → `~/.cargo/bin` · homebrew. 검사·굽기 env 에 cargo·gh·git-lfs 폴더를 앞에 붙인다(build-app.sh 가 이름으로 부른다) | 검사·굽기 단계가 까닭을 말하고 멈춤 |
+| cargo | PATH → `~/.cargo/bin` · homebrew. 검사·굽기 env 에 cargo·gh 폴더를 앞에 붙인다(build-app.sh 가 이름으로 부른다) | 검사·굽기 단계가 까닭을 말하고 멈춤 |
 | codesign · spctl · hdiutil | `/usr/bin`·`/usr/sbin` 고정 경로 | live 막힘 |
 
 게시 도중에도 피드 단계는 고정한 openssl 을 시험 벡터로 다시 잰다 — 그 사이 바뀌었으면 서명을 확인하지 않고 멈춘다.
@@ -302,65 +301,15 @@ gh workflow run release.yml --repo 2rami/kasaterm --ref main -f tag=vX.Y.Z -f pl
   열리지 않는다. 절차는 [자동 preview 업데이트](automatic-preview-updates.md) 「Windows 덤」.
 - 워크플로 수동 실행은 게시다(appcast 가 나간다) — 나쵸 확인을 받은 흐름에서만.
 
-### git LFS — 미니 LFS 서버가 정본이다
+### 그림과 글꼴
 
-그림 에셋(png·ttf 등, main 기준 2,359개·124 MB)은 git LFS 다. GitHub LFS 예산이 막혀(batch 응답 「This repository exceeded
-its LFS budget」) 2026-09-27 CI 굽기가, 09-29 15:58~09-30 09:40 controller 격리 워크트리가 섰다. 2026-09-30 부터 저장소
-`.lfsconfig` 가 미니 LFS 서버를 가리켜 사람·CI·controller 가 모두 거기서 받고 거기로 올린다. GitHub LFS 는 안 쓴다.
+그림·글꼴·소리(main 기준 약 800개·172 MB)는 git 에 그대로 있다. 2026-12-26 까지는 git LFS 였고 정본이 미니 한 대의 서버라, 그 기기가
+꺼지면 받기·굽기가 함께 멈췄다. 파일이 모두 14 MB 아래라 LFS 를 걷었다. git-lfs 도 올리기 토큰도 필요 없다.
 
-| 누가 | 어떻게 |
-|---|---|
-| 사람 — pull·checkout | `.lfsconfig` 를 따라 미니에서. 토큰 없음(남이 clone 해도 그림이 보인다) |
-| 사람 — push | pre-push 가 새 그림만 미니로 올린다. git 자격 도우미의 올리기 토큰이 있어야 한다(아래 `login`). 이미 있는 그림만 든 push 는 토큰 없이 통과 |
-| CI build-msi | `.github/actions/lfs-pull` 로 `mobile/`·`web/workspace-ui/character-src/`(vite 빌드가 안 읽는다)를 뺀 약 80 MB. 받아야 할 것이 포인터로 남으면 멈춘다(빈칸 그림 버전 방지) |
-| CI build-dmg — ci·빌드 검증 | 같은 액션으로 전부 |
-| CI build-dmg local·appcast·resolve | 안 받는다(`lfs: false` → checkout 이 `GIT_LFS_SKIP_SMUDGE=1`). 로컬 dmg 검증은 Cargo.toml·릴리스 노트만 읽는다 |
-| controller | `lfs.storage` 가 서버 저장소 그 폴더라 격리 워크트리가 네트워크 없이 선다 |
-
-### 미니 LFS 서버
-
-| 자리 | 무엇 |
-|---|---|
-| 서버 | `tools/release/mini_lfs.py`(표준 라이브러리만) `127.0.0.1:8794`. batch download·객체 GET/HEAD 는 누구나, batch upload(서버에 없는 그림이 있을 때)·PUT 은 토큰. 잠금 API 는 없다(404, `.lfsconfig` 의 `locksverify = false`). 지우기·고치기 없음 |
-| 올리기 검사 | 받은 바이트의 sha256 이 oid 와 같을 때만 저장(임시 파일 → fsync → rename). 한 개 90 MB(Cloudflare 무료 요청 본문 100 MB 한도 아래)·batch 1,000개·디스크 여유 5 GB 아래로는 안 받는다(507) |
-| 저장소 | 미니 `~/.local/share/kasaterm-lfs/objects`(git-lfs 모양 `ab/cd/<oid>`). 09-30 에 옛 창구 객체·controller 캐시(`kasaterm-preview-lfs`)·이 맥북 `.git/lfs` 를 해시 확인하며 합쳤다(4,409개) |
-| 토큰 | 미니 `~/.config/kasaterm-lfs/token`(600, 한 줄에 「이름 토큰」)에만. 기기마다 하나이고 서버가 요청마다 다시 읽어 추가·폐기가 재시작 없이 먹는다. 파일 권한·형식이 틀리면 아무도 못 올린다. `ci` 는 GitHub 비밀 `MINI_LFS_TOKEN` 과 같은 값 — 지금 CI 는 받기만 해서 쓰지 않는다 |
-| 기기 자격 | 각 기기의 git 자격 도우미(`https://kasaterm.debimarlene.com`, 사용자 이름 `lfs`)에만. 토큰은 커밋·로그·화면에 안 나온다 |
-| 바깥 길 | kasaterm 명명 터널의 `kasaterm.debimarlene.com` 에 경로 규칙 `^/lfs/` 하나(관문 규칙보다 앞) — 새 DNS 없이 |
-| 상주 | launchd `com.geono.kasaterm-lfs`. 지금은 LaunchAgent(로그인해야 뜬다). `sudo bash scripts/mini-lfs.sh daemon` 으로 LaunchDaemon 이 된다 — 다만 kasaterm 터널도 LaunchAgent 라, 로그인 없는 재부팅에서 바깥 길까지 살리려면 터널도 같이 옮겨야 한다 |
-
-```sh
-# 미니에서
-bash scripts/mini-lfs.sh status               # 상주·무토큰 받기 200·무토큰 올리기 401·토큰 올리기 200(토큰은 안 찍는다)
-bash scripts/mini-lfs.sh install              # 서버 파일을 고쳤을 때(토큰·주소는 유지)
-bash scripts/mini-lfs.sh token list           # 이름만
-bash scripts/mini-lfs.sh token revoke <이름>  # 잃어버린 기기 — 다음 요청부터 거절
-bash scripts/mini-lfs.sh sync <LFS 객체 폴더> # 다른 곳에만 있는 그림을 들일 때 — 빠진 것만, 해시 확인
-# 올리는 기기에서, 새 기기마다 한 번
-bash scripts/mini-lfs.sh login <기기 이름>    # ssh nachoneko 로 토큰을 받아 git 자격 도우미에 넣고 올리기를 확인한다
-```
-
-- `login` 은 자격 도우미가 토큰을 되돌려 주는지까지 본다. SSH 세션처럼 키체인이 잠긴 곳은 그 호스트만 파일 도우미로 둔다:
-  `git config --global credential.https://kasaterm.debimarlene.com.helper ''` 뒤 `… .helper store` 를 한 줄 더.
-- 서버에 없는 그림을 받으려 하면 batch 가 객체별 404 로 답해 `git lfs pull` 이 그 이름을 대고 멈춘다 — 그 그림을 가진 기기에서
-  `git lfs push --object-id origin <oid>` 로 올린다.
-- 객체 응답은 `Cache-Control: immutable` 이다(이름이 곧 내용의 해시).
-- 터널 설정을 고치면 cloudflared 를 재시작해야 읽는다(관문 웹터미널·기기 ssh 입구가 한 번 끊긴다). 같은 터널로 연결을 하나 더
-  띄워 두고 상주 쪽을 재시작하면 새 연결은 끊기지 않는다(2026-09-28 이렇게 넣었다). 서버만 고치면(`install`) 터널은 그대로다.
-
-### 미니가 꺼졌을 때
-
-| 무엇 | 어떻게 되나 | 할 것 |
-|---|---|---|
-| 사람 — 받기 | 로컬에 없는 그림이 든 pull·checkout 이 batch 오류(502·530)로 멈춘다. 이미 받은 그림은 영향 없다 | 코드만 필요하면 `GIT_LFS_SKIP_SMUDGE=1 git pull`, 미니가 돌아오면 `git lfs pull` |
-| 사람 — 올리기 | 새 그림이 든 push 가 pre-push 에서 멈추고 커밋도 안 나간다 — 남이 못 받는 커밋이 생기지 않는다 | 기다렸다 다시 push. `--no-verify` 로 밀지 않는다 |
-| CI | build-msi·CI mac 굽기가 받기 전 확인 요청에서 HTTP 코드를 대고 멈춘다. 로컬 dmg 검증·appcast 는 그림이 필요 없어 그대로 | 미니가 돌아오면 [태그 마무리](#ci-가-멈춘-태그를-마무리하기--태그는-그대로-둔다) |
-| controller | 미니가 controller 라 같이 멈춘다. 미니는 켜져 있고 터널만 끊겼으면 로컬 저장소로 계속 돈다(태그 push·gh 는 GitHub 길) | 없음 |
-
-- 터널이 잠깐 끊기면 진행 중 요청이 한꺼번에 취소되고 batch 가 520 으로 통째 실패할 수 있다(09-30 실측, cloudflared 의
-  「Incoming request ended abruptly」). 다시 부르면 받은 것은 건너뛴다 — CI 액션은 세 번까지 스스로 다시 받는다.
-- 오래 죽으면 GitHub LFS 로 되돌릴 수는 있지만 예산이 풀려야 하고, 09-30 이후 올린 그림은 GitHub 에 없다. 되돌리려면 `.lfsconfig` 를
-  지우는 커밋과 함께 그림을 가진 기기에서 `git -c lfs.url=https://github.com/2rami/kasaterm.git/info/lfs lfs push --all origin`.
+- 줄바꿈 변환이 닿지 않게 `.gitattributes` 가 확장자마다 `binary` 를 준다. 새 확장자를 들이면 거기에 한 줄 더한다.
+- **걷기 전에 갈라진 브랜치**: 그림을 안 건드렸으면 그냥 합친다. 그림을 더하거나 고쳤으면 먼저 그 브랜치에서 `git lfs pull` 로 실제 파일을
+  받아 두고, 합친 뒤 `python3 scripts/check-workspace.py` 가 이름을 대는 파일을 실제 파일로 바꿔 커밋한다.
+- 그 전 커밋의 그림은 아직 포인터다. 옛 커밋을 받을 때 LFS 서버가 없으면 `GIT_LFS_SKIP_SMUDGE=1` 로 소스만 받는다.
 
 ## 처음 한 번만 필요한 것
 
@@ -374,7 +323,6 @@ bash scripts/mini-lfs.sh login <기기 이름>    # ssh nachoneko 로 토큰을 
 
 ```sh
 python3 -m unittest tools.release.tests.test_fastpatch      # 82건 — 아래
-python3 -m unittest tools.release.tests.test_mini_lfs       # 미니 LFS 서버 26건 — 진짜 HTTP·진짜 git-lfs 받기·올리기·거부
 cargo test -p kasa-socket app_update                         # 기기 업데이트 창구·러너 32건(app-update.md 「검사」)
 bash scripts/nacho-update-interop.sh                         # 실제 나쵸 update 승인 서버(격리)와 러너·기기 왕복
 bash scripts/nacho-release-interop.sh                        # 실제 나쵸 승인 서버(격리)와 왕복 17건
@@ -389,7 +337,7 @@ fastpatch 검사는 임시 저장소(원격은 bare 저장소)·임시 피드·�
 로컬 태그 안 만듦), 검사 실패·시간 초과, 나쵸 승인 거절 전부(대기·만료·범위 변경·다른 동작·창구 닫힘·로컬 파일),
 계획 뒤 피드 변경, 한 번 소비와 재개(다른 승인·7일·원격 불일치·미소비), push 시간 초과·거절·main 이동·남의 태그·잃은
 상태 파일, CI 대기·실패·산출물 모자람·해시·dmg 신원, 피드 EdDSA·더 새 버전, 도구 고르기(LibreSSL·거짓 통과·지정 경로 고수·
-고정 openssl 변질·git-lfs 없음·PATH 폴더), 계약 키·위조 계획·live 준비 조건·창 안 실행 거부, 기기 업데이트 계획·작업 모양·작업 id 대조, 나쵸 대조 자료.
+고정 openssl 변질·PATH 폴더), 계약 키·위조 계획·live 준비 조건·창 안 실행 거부, 기기 업데이트 계획·작업 모양·작업 id 대조, 나쵸 대조 자료.
 로컬 mac 버전: 계획이 로컬 신원을 쓰고 core 는 그대로, 준비 빠짐(검증 없는 워크플로·팀 불일치·굽기 스크립트·신원 없음·여럿·
 열쇠고리 없음·설치본 팀·xcrun) 각각의 막힘, 버전 커밋 굽기(서명 env·작업 폴더 dmg·공유 dist 불변), 같은 버전 커밋 재현,
 서명 안 된 조각·더러운 굽기·get-task-allow, ready 버전 안 씀, 미리 굽기, 공증 뒤 push·그 dmg 올리기·피드까지, 공증 거절 시

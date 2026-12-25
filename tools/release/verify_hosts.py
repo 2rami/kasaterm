@@ -64,18 +64,13 @@ root="$HOME/.local/share/kasaterm-verify"
 run="$root/run"
 export PATH="$HOME/.cargo/bin:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 setup() { printf '%s\n' "$1" > "$run/why"; printf 'setup\n' > "$run/exit"; exit 0; }
-git lfs version >/dev/null 2>&1 || setup "git-lfs 가 없다"
 command -v rustup >/dev/null 2>&1 || setup "rustup 이 없다"
 if [ ! -d "$root/repo/.git" ]; then
   rm -rf "${root:?}/repo"
   git clone -q --filter=blob:none --no-checkout "@REPO@" "$root/repo" || setup "clone 실패"
 fi
 cd "$root/repo" || setup "사본이 없다"
-git lfs install --local >/dev/null 2>&1 || setup "git lfs install 실패"
 git fetch -q --filter=blob:none origin "$commit" || setup "계획 커밋을 못 받았다"
-# --no-checkout 사본의 첫 checkout 에서는 .lfsconfig 가 아직 작업 트리에 없어 GitHub LFS 로 간다 — 계획 커밋의 주소를 먼저 박는다.
-git show "$commit:.lfsconfig" > "$run/lfsconfig" 2>/dev/null && url=$(git config -f "$run/lfsconfig" lfs.url) \
-  && git config lfs.url "$url" || setup "LFS 주소를 못 읽었다"
 git checkout -q -f --detach "$commit" || setup "checkout 실패"
 git clean -ffdxq
 [ "$(git rev-parse HEAD)" = "$commit" ] || setup "HEAD 가 계획 커밋이 아니다"

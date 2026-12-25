@@ -32,19 +32,15 @@ root="$HOME/@ROOT@"
 run="$root/run"
 export PATH="$HOME/.cargo/bin:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 setup() { printf '%s\n' "$1" > "$run/why"; printf 'setup\n' > "$run/exit"; exit 0; }
-git lfs version >/dev/null 2>&1 || setup "git-lfs 가 없다"
 command -v rustup >/dev/null 2>&1 || setup "rustup 이 없다"
 if [ ! -d "$root/repo/.git" ]; then
   rm -rf "${root:?}/repo"
   git clone -q --filter=blob:none --no-checkout "@REPO@" "$root/repo" || setup "clone 실패"
 fi
 cd "$root/repo" || setup "사본이 없다"
-git lfs install --local >/dev/null 2>&1 || setup "git lfs install 실패"
 git fetch -q --filter=blob:none origin "$commit" || setup "계획 커밋을 못 받았다"
 git fetch -q "$run/bump.bundle" HEAD || setup "버전 커밋 묶음을 못 풀었다"
 [ "$(git rev-parse FETCH_HEAD)" = "$bump" ] || setup "묶음이 버전 커밋이 아니다"
-git show "$bump:.lfsconfig" > "$run/lfsconfig" 2>/dev/null && url=$(git config -f "$run/lfsconfig" lfs.url) \
-  && git config lfs.url "$url" || setup "LFS 주소를 못 읽었다"
 git checkout -q -f --detach "$bump" || setup "checkout 실패"
 git clean -ffdxq
 [ "$(git rev-parse HEAD)" = "$bump" ] || setup "HEAD 가 버전 커밋이 아니다"

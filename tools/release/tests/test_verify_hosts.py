@@ -249,19 +249,15 @@ class ScriptTests(unittest.TestCase):
         bin_dir.mkdir(parents=True)
         fakes = {
             "git": """#!/bin/sh
-[ -n "${FAKE_NO_LFS:-}" ] && [ "$1" = lfs ] && exit 1
 case "$1 $2" in
-  "lfs version"|"lfs install"|"fetch -q"|"checkout -q"|"clean -ffdxq") exit 0 ;;
+  "fetch -q"|"checkout -q"|"clean -ffdxq") exit 0 ;;
   "clone -q") mkdir -p "$6/.git"; exit 0 ;;
-  "show $FAKE_COMMIT:.lfsconfig") printf '[lfs]\\n\\turl = https://lfs.invalid/lfs\\n'; exit 0 ;;
-  "config -f") echo https://lfs.invalid/lfs; exit 0 ;;
-  "config lfs.url") echo "$3" > "$HOME/lfs-url"; exit 0 ;;
   "rev-parse HEAD") echo "$FAKE_COMMIT"; exit 0 ;;
   "status --porcelain") exit 0 ;;
 esac
 echo "fake git: $*" >&2; exit 1
 """,
-            "rustup": "#!/bin/sh\n[ \"$1 $2\" = 'toolchain list' ] && echo 1.98.1-aarch64-apple-darwin\nexit 0\n",
+            "rustup": "#!/bin/sh\n[ \"$1 $2\" = 'toolchain list' ] && [ -z \"${FAKE_NO_TOOLCHAIN:-}\" ] && echo 1.98.1-aarch64-apple-darwin\nexit 0\n",
             "cargo": "#!/bin/sh\necho \"$CARGO_BUILD_JOBS $CARGO_TARGET_DIR $*\" > \"$HOME/cargo-args\"\n"
                      "echo 'test result: ok'\nexit \"${FAKE_CARGO_EXIT:-0}\"\n",
         }
@@ -297,7 +293,6 @@ echo "fake git: $*" >&2; exit 1
         root = self.home / ".local/share/kasaterm-verify"
         self.assertEqual((self.home / "cargo-args").read_text().split(),
                          ["5", str(root / "target"), "+1.98.1", "test", "-p", "kasaterm", "--release"])
-        self.assertEqual((self.home / "lfs-url").read_text().strip(), "https://lfs.invalid/lfs")
 
     def test_a_failing_run_reports_its_exit_code(self):
         self.sh(vh.START, PLAN["plan_id"], COMMIT, "2", "1.98.1", "-p", "kasaterm", FAKE_CARGO_EXIT="101")
@@ -314,10 +309,10 @@ echo "fake git: $*" >&2; exit 1
         clean, test = f"{target} +1.98.1 clean --release --workspace", f"{target} +1.98.1 test -p kasaterm --release"
         self.assertEqual((self.home / "cargo-calls").read_text().splitlines(), [clean, test, test, clean, test])
 
-    def test_a_missing_tool_is_a_setup_failure(self):
-        self.sh(vh.START, PLAN["plan_id"], COMMIT, "2", "1.98.1", "-p", "kasaterm", FAKE_NO_LFS="1")
+    def test_a_missing_toolchain_is_a_setup_failure(self):
+        self.sh(vh.START, PLAN["plan_id"], COMMIT, "2", "1.98.1", "-p", "kasaterm", FAKE_NO_TOOLCHAIN="1")
         st = self.wait_exit()
-        self.assertEqual((st["exit"], st["why"]), ("setup", "git-lfs 가 없다"))
+        self.assertEqual((st["exit"], st["why"]), ("setup", "rust 1.98.1 을 못 깔았다"))
         self.assertFalse((self.home / "cargo-args").exists())
 
     def test_a_newer_plan_stops_the_old_run(self):

@@ -117,10 +117,10 @@ class Publisher:
         return ("preview", "stable") if self.promote else (self.channel,)
 
     def git(self, *args, data=None, extra=None, check=True):
-        # CI의 피드 전용 push가 사용자/LFS hook을 실행하면 고정 산출물 밖의 작업까지 게시할 수 있다.
+        # CI의 피드 전용 push가 사용자 hook을 실행하면 고정 산출물 밖의 작업까지 게시할 수 있다.
         result = subprocess.run(["git", "-c", "core.hooksPath=/dev/null", "-C", str(self.repo), *args],
                                 input=data, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=120,
-                                env={**os.environ, "GIT_TERMINAL_PROMPT": "0", "GIT_LFS_SKIP_SMUDGE": "1", **(extra or {})})
+                                env={**os.environ, "GIT_TERMINAL_PROMPT": "0", **(extra or {})})
         if check and result.returncode:
             raise Refused("피드 게시 git 단계 실패: " + args[0])
         return result
@@ -412,7 +412,7 @@ def published_preview(repo, tag, scratch, remote="origin"):
     릴리스 산출물을 후보로 삼는다. 검증은 Publisher 가 산출물 해시·크기·EdDSA 로 다시 한다."""
     def git(*args):
         result = subprocess.run(["git", "-c", "core.hooksPath=/dev/null", "-C", str(repo), *args], capture_output=True,
-                                timeout=120, env={**os.environ, "GIT_TERMINAL_PROMPT": "0", "GIT_LFS_SKIP_SMUDGE": "1"})
+                                timeout=120, env={**os.environ, "GIT_TERMINAL_PROMPT": "0"})
         if result.returncode:
             raise Refused("승격 후보를 읽는 git 단계 실패: " + args[0])
         return result.stdout

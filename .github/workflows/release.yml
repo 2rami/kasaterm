@@ -19,10 +19,6 @@ name: Release
 # preview 와 안정 버전 피드에 한 커밋으로 싣고, 공개 피드까지 확인한 뒤 릴리스의 prerelease 를 떼고 Latest 로 올린다. 그 전까지
 # 릴리스는 prerelease 다 — 검사·공증 확인·CI 검증·해시가 하나라도 실패하면 정식도 안 나간다. 이미 나간 preview 버전은 promote.yml.
 #
-# git LFS 정본은 미니다(.lfsconfig → tools/release/mini_lfs.py) — GitHub LFS 는 안 쓴다(예산 초과로 2026-09-27 CI 굽기,
-# 09-29 controller 가 섰다). 체크아웃은 모두 lfs: false 이고, 실물 그림이 필요한 굽기(Windows 굽기와 CI 가 mac 을 굽는 길)만
-# .github/actions/lfs-pull 로 미니에서 받는다. 받기는 토큰이 없다. 미니가 꺼져 있으면 그 job 이 분명히 실패한다.
-#
 # Secrets:
 #   SPARKLE_ED_PRIVATE_KEY — Sparkle EdDSA 개인키(appcast 서명, mac/win 공용)
 #   MAC_SIGN_P12 / MAC_SIGN_P12_PASSWORD — kasaterm-ci self-signed codesign 인증서(MAC_ARTIFACT=ci 일 때만)
@@ -114,14 +110,10 @@ jobs:
     # 변수를 지워 되돌린다(`gh variable delete WINDOWS_RUNNER`) — 안 지우면 job 이 러너를 기다리며 서 있다.
     runs-on: ${{ vars.WINDOWS_RUNNER || 'windows-latest' }}
     steps:
-      # 그림 에셋이 git-lfs 라 안 받으면 130바이트 포인터가 내려오고, build.rs 의 에셋 검사가 거기서 빌드를 세운다
-      # (의도된 loud failure). 받는 것은 이 굽기가 쓰는 것만 — 폰 앱(mobile/)과 workspace-ui 캐릭터 원본(character-src/,
-      # vite 빌드가 안 읽는다)은 뺀다(126 MB → 약 80 MB). 빼는 목록 밖은 새 폴더가 생겨도 기본으로 받는다.
       - name: Checkout
         uses: actions/checkout@v4
         with:
           ref: ${{ needs.resolve.outputs.commit }}
-          lfs: false
           # 자체 러너는 target 을 다음 굽기로 이어 쓴다 — 지우면 매번 처음부터 굽는다.
           clean: ${{ vars.WINDOWS_RUNNER == '' }}
 
@@ -130,11 +122,6 @@ jobs:
         if: vars.WINDOWS_RUNNER != ''
         shell: pwsh
         run: Remove-Item -Recurse -Force dist -ErrorAction SilentlyContinue
-
-      - name: Fetch LFS assets for the Windows build
-        uses: ./.github/actions/lfs-pull
-        with:
-          skip: mobile/ web/workspace-ui/character-src/
 
       - name: Rust toolchain (stable)
         uses: dtolnay/rust-toolchain@stable
@@ -254,21 +241,10 @@ jobs:
         run: |
           echo "::error::자체 맥 러너는 공증 dmg 검증만 한다 — 키체인을 바꾸는 굽기 길은 GitHub 러너에서"; exit 1
 
-      # 그림 에셋이 git-lfs 라 안 받으면 130바이트 포인터가 내려오고,
-      # build.rs 의 에셋 검사가 거기서 빌드를 세운다(의도된 loud failure).
-      # 그림은 CI 가 mac 을 구울 때만 미니에서 받는다. 로컬 dmg 검증은 Cargo.toml·릴리스 노트만 읽는다.
       - name: Checkout
         uses: actions/checkout@v4
-        env:
-          # 자체 러너의 전역 git-lfs 필터가 checkout 에서 그림을 받으려 하지 않게.
-          GIT_LFS_SKIP_SMUDGE: '1'
         with:
           ref: ${{ needs.resolve.outputs.commit }}
-          lfs: false
-
-      - name: Fetch LFS assets for the CI mac build
-        if: env.MAC_ARTIFACT == 'ci' || env.RELEASE_TAG == ''
-        uses: ./.github/actions/lfs-pull
 
       - name: Rust toolchain (stable)
         if: env.MAC_ARTIFACT == 'ci' || env.RELEASE_TAG == ''
@@ -460,8 +436,6 @@ jobs:
       # 실행 코드는 main에서 읽되 게시 커밋은 별도 index로 만든다 — checkout 뒤 main이 움직여도 사람 변경을 보존한다.
       - name: Checkout main
         uses: actions/checkout@v4
-        env:
-          GIT_LFS_SKIP_SMUDGE: '1'
         with:
           ref: main
 
@@ -485,8 +459,6 @@ jobs:
           RELEASE_COMMIT: ${{ needs.resolve.outputs.commit }}
           RELEASE_PRERELEASE: ${{ needs.resolve.outputs.prerelease }}
           RELEASE_PROMOTE: ${{ needs.resolve.outputs.promote }}
-          # 피드만 다루는 작업이 LFS 그림을 받지 않게 한다.
-          GIT_LFS_SKIP_SMUDGE: '1'
         run: |
           VERSION="${RELEASE_TAG}"
           VER="${VERSION#v}"
@@ -564,7 +536,6 @@ jobs:
           ASSETS: ${{ steps.signed_appcasts.outputs.directory }}
           DMG_SHA: ${{ steps.signed_appcasts.outputs.dmg_sha256 }}
           MSI_SHA: ${{ steps.signed_appcasts.outputs.msi_sha256 }}
-          GIT_LFS_SKIP_SMUDGE: '1'
         run: |
           VERSION="$RELEASE_TAG"
           FEED_ARGS=(--repo . --tag "$VERSION" --channel "$RELEASE_CHANNEL" --commit "$RELEASE_COMMIT")

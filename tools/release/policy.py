@@ -21,25 +21,12 @@ PLATFORM_SCOPES = (["macos"], ["macos", "windows"])
 SCHEMA = "kasaterm-preview-policy/1"
 FIELDS = {"schema", "enabled", "revision", "repository", "remote_url", "branch", "channel", "feed",
           "platforms", "controller", "minor", "team", "keychain", "notary_profile", "unlock_signing",
-          "lfs_storage", "created_at_ms", "policy_id", "policy_hash"}
+          "created_at_ms", "policy_id", "policy_hash"}
 
 
 def scope_hash(value):
     return digest({key: item for key, item in value.items()
                    if key not in ("enabled", "revision", "created_at_ms", "policy_id", "policy_hash")})
-
-
-def lfs_storage(path):
-    if not isinstance(path, str) or not Path(path).is_absolute():
-        raise Refused("an explicit absolute LFS storage directory is required")
-    directory = Path(path)
-    if directory.is_symlink() or directory.resolve() != directory:
-        raise Refused("LFS storage must use its canonical non-symlink path")
-    for item in (directory, directory / "objects"):
-        info = item.stat()
-        if item.is_symlink() or not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o022:
-            raise Refused("LFS cache and objects must be owned by this user and not publicly writable")
-    return str(directory)
 
 
 def digest(value):
@@ -114,7 +101,8 @@ def seal(value):
 
 
 def validate(value):
-    if not isinstance(value, dict) or set(value) != FIELDS or seal(value) != value:
+    # LFS 를 걷기 전에 봉인한 정책에는 lfs_storage 가 남아 있다 — 못 읽으면 끄지도 다시 켜지도 못한다.
+    if not isinstance(value, dict) or set(value) - {"lfs_storage"} != FIELDS or seal(value) != value:
         raise Refused("policy fields or hash have changed")
     fixed = {"schema": SCHEMA, "repository": REPOSITORY, "remote_url": REMOTE_URL, "branch": "main",
              "channel": "preview", "feed": PREVIEW_FEED, "team": TEAM}
@@ -134,8 +122,6 @@ def validate(value):
         raise Refused("keychain path and named notary profile are required")
     if type(value["created_at_ms"]) is not int or value["created_at_ms"] < 1:
         raise Refused("invalid policy creation time")
-    if not isinstance(value["lfs_storage"], str) or not Path(value["lfs_storage"]).is_absolute():
-        raise Refused("an explicit absolute LFS storage directory is required")
     return value
 
 
@@ -148,7 +134,7 @@ def load(state_dir, require_enabled=True):
 
 
 def enable(state_dir, controller, minor, keychain=None, notary_profile="AC_NOTARY", unlock_signing=False,
-           controller_identity=identity, lfs_store=None):
+           controller_identity=identity):
     if controller_identity() != controller:
         raise Refused("enable must run on the selected controller")
     proposed = Path(state_dir).resolve()
@@ -161,7 +147,6 @@ def enable(state_dir, controller, minor, keychain=None, notary_profile="AC_NOTAR
                   "feed": PREVIEW_FEED, "platforms": ["macos", "windows"], "controller": controller, "minor": minor,
                   "team": TEAM, "keychain": str(Path(keychain or Path.home() / "Library/Keychains/codesign.keychain-db").absolute()),
                   "notary_profile": notary_profile, "unlock_signing": bool(unlock_signing),
-                  "lfs_storage": lfs_storage(str(Path(lfs_store).resolve()) if lfs_store else (old or {}).get("lfs_storage")),
                   "created_at_ms": int(time.time() * 1000)})
     validate(value)
     atomic_json(directory / "policy.json", value)
