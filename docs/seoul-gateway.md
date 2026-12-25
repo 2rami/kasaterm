@@ -379,6 +379,18 @@ Cargo.lock 이 저장소에 없어 새로 풀면 라이브러리가 달라지므
 교체 전 버전은 `/usr/local/bin/kasa-relay.bak-20261224-172805`(옆에 `.info`). 되돌리기는 그 파일을 제자리로 놓고 `sudo systemctl restart kasa-relay`.
 확인: 두 주소의 health·providers 200, 무토큰 보호 경로 401(전후 같음), 기기 토큰의 latest 가 새 주소, 데스크톱 셋이 34초 안에 재접속, 기록 error·panic 0.
 
+## 화면 설정 동기화와 새 설치 페이지 (2026-12-25)
+
+앱 아이콘을 바꿔도 다른 기기에 안 번졌다. 관문이 모르는 설정 이름을 거절했고, 기기는 거절된 값을 보낸 것으로 적었다. 관문이 화면 설정을
+이름이 아니라 모양으로 받아 넘기게 하고(`account_sync::prefs::carried`), 받는 이름을 응답 머리말 `x-kasa-sync-keys` 로 알린다.
+다음부터는 화면 설정이 늘어도 관문을 바꾸지 않는다.
+
+eb4e4106 로 지은 관문으로 서울(sha256 446315c3…, 계정·동기화)과 미니(sha256 412a36c2…, `/relay/install/*` 새 설치 페이지)를 교체했다.
+서비스 파일·env 변경 없음. 교체 전 버전은 서울 `/usr/local/bin/kasa-relay.bak-20261225-211629`(옆에 `.info`), 미니
+`~/.local/bin/kasa-relay.bak-20261225` 이고, 교체 직전 서울 상태 사본은 `/var/lib/kasa-relay-state-20261225-2114.tgz` 다.
+확인: health·providers 200, 무토큰 account-sync 401, 데스크톱 모두 재접속, 이 맥에서 고른 앱 아이콘이 다른 맥 두 대에 번짐, 설치 페이지·아이콘·
+매니페스트·앱 파일 200, 무토큰 latest 401.
+
 ## 되돌리기
 
 1. Cloudflare DNS `kasaterm` 을 A → 터널 CNAME 으로: 레코드를 지우고 이 맥에서
