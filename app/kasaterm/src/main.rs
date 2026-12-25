@@ -667,6 +667,17 @@ pub(crate) fn set_rex_band(on: bool) -> bool {
     REX_BAND.swap(on, std::sync::atomic::Ordering::Relaxed) != on
 }
 
+/// 상태줄을 걷고 사이드바 맨 아래 줄로 옮긴 배치인가 — 설정처럼 `App` 을 못 보는 자리가 읽는다. 본창이 그릴 때마다 맞춘다.
+static BAR_IN_SIDEBAR: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub(crate) fn bar_in_sidebar() -> bool {
+    BAR_IN_SIDEBAR.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+pub(crate) fn set_bar_in_sidebar(on: bool) {
+    BAR_IN_SIDEBAR.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
 /// 창 띠로 받는 누름의 아래 끝. 띠에 앉는 배치에서는 맨 윗줄 칸 머리의 아랫변이다 — 띠 높이까지 받으면 그 밑에
 /// 들어온 첫 줄 글자를 누를 때 창이 끌린다.
 pub(crate) fn band_bottom() -> f32 {
@@ -4715,7 +4726,7 @@ impl SettingsCat {
         Self::Feedback,
     ];
 
-    /// 하단바가 없는 배치(맥 본창의 세로 사이드바)의 옆 목록 — 바꿔도 아무 일이 없는 쪽을 세우지 않는다.
+    /// 하단바가 없는 배치(본창의 세로 사이드바)의 옆 목록 — 바꿔도 아무 일이 없는 쪽을 세우지 않는다.
     const NAV_WITHOUT_BAR: [SettingsCat; 12] = [
         Self::General,
         Self::Machines,
@@ -4741,7 +4752,7 @@ impl SettingsCat {
             Self::Theme => Self::Students,
             Self::Shell => Self::Terminal,
             // 하단바가 없으면 그 자리의 사용량을 정하는 쪽으로 간다.
-            Self::Statusbar if crate::band_layout() => Self::WindowPanes,
+            Self::Statusbar if crate::bar_in_sidebar() => Self::WindowPanes,
             _ => self,
         }
     }
@@ -4750,7 +4761,7 @@ impl SettingsCat {
     pub(crate) fn nav() -> &'static [SettingsCat] {
         if crate::lite_mode() {
             &[Self::Appearance]
-        } else if crate::band_layout() {
+        } else if crate::bar_in_sidebar() {
             &Self::NAV_WITHOUT_BAR
         } else {
             &Self::NAV

@@ -75,8 +75,8 @@ impl Item {
         match self {
             Self::Find | Self::NewRoom => Place::Top,
             Self::Bell | Self::Settings => Place::Bottom,
-            // 시스템 메뉴가 없는 쪽은 기기 목록 끝의 「기기 추가」가 없어 여기 둔다.
-            Self::AddDevice if cfg!(not(target_os = "macos")) => Place::Bottom,
+            // 시스템 메뉴가 없는 쪽은 기기 목록 끝의 「기기 화면 · 업데이트」가 없어 여기 둔다. 기기 추가는 그 판의 「기기 설정」에 있다.
+            Self::Screens if cfg!(not(target_os = "macos")) => Place::Bottom,
             _ => Place::Off,
         }
     }

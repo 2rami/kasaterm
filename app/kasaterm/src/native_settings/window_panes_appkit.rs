@@ -50,7 +50,7 @@ pub(super) fn appkit_page(s: &Snapshot) -> Page {
         ]))));
     }
     menu.push(switch("맨 아래에 사용량", s.pane_options.sidebar_usage, change(Change::SidebarUsage(!s.pane_options.sidebar_usage))));
-    if s.pane_options.sidebar_usage && crate::band_layout() {
+    if s.pane_options.sidebar_usage && crate::bar_in_sidebar() {
         for (id, title) in [("claude", "Claude 사용량"), ("codex", "Codex 사용량")] {
             menu.push(switch(title, !s.statusbar_hidden.contains(id), SettingsAction::ToggleStatusbarItem(id.to_owned())));
         }

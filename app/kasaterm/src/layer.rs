@@ -53,6 +53,21 @@ pub(crate) fn top_above(anchor_top: f32, h: f32) -> f32 {
     (anchor_top - h - 6.0).max(above_top())
 }
 
+/// 단추 아래 6 부터 창 바닥 8 위까지.
+fn room_below(anchor: (f32, f32, f32, f32), viewport_h: f32) -> f32 {
+    (viewport_h - 8.0 - anchor.1 - anchor.3 - 6.0).max(1.0)
+}
+
+/// 단추 위아래 가운데 넓은 쪽의 높이 — 같은 판이 사이드바 이름 줄에서는 아래로, 맨 아래 줄에서는 위로 열린다.
+pub(crate) fn room_beside(anchor: (f32, f32, f32, f32), viewport_h: f32) -> f32 {
+    room_above(anchor.1).max(room_below(anchor, viewport_h))
+}
+
+/// [`room_beside`] 가 고른 쪽에 선 팝오버의 위 끝.
+pub(crate) fn top_beside(anchor: (f32, f32, f32, f32), h: f32, viewport_h: f32) -> f32 {
+    if room_above(anchor.1) >= room_below(anchor, viewport_h) { top_above(anchor.1, h) } else { anchor.1 + anchor.3 + 6.0 }
+}
+
 /// 칩 위로 여는 팝오버의 `(위 끝, 높이)`. 바라는 높이가 [`room_above`] 를 넘으면 높이를 접고 접힌 만큼은 안에서 굴린다.
 /// 높이가 고정이던 터널 팝오버가 450px 보다 낮은 창에서 제목줄(Windows 창 조작부)까지 올라갔다(2026-12-16).
 pub(crate) fn fit_above(anchor_top: f32, want: f32) -> (f32, f32) {
@@ -149,6 +164,14 @@ mod tests {
         assert_eq!(top_above(anchor, room), crate::title_h() + 4.0);
         assert_eq!(top_above(anchor, 100.0), 290.0);
         assert_eq!(top_above(anchor, 900.0), crate::title_h() + 4.0);
+    }
+
+    #[test]
+    fn a_popover_opens_toward_the_roomier_side() {
+        let (foot, head) = ((8.0, 760.0, 30.0, 28.0), (180.0, 44.0, 25.0, 26.0));
+        assert_eq!(top_beside(foot, 200.0, 800.0), top_above(760.0, 200.0));
+        assert_eq!(top_beside(head, 200.0, 800.0), 76.0);
+        assert_eq!(76.0 + room_beside(head, 800.0), 792.0, "창 바닥 8 위에서 멈춘다");
     }
 
     #[test]

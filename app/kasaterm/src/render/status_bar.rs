@@ -720,11 +720,6 @@ pub(super) fn paint(g: &mut gpu::GpuRenderer, chips: Chips<'_>, f: &Frame<'_>) {
             g.icon_tip(rect, crate::icon_tooltip::Tip::name(name));
         }
     }
-    // 팝오버는 상태줄 **뒤**다 — 같은 자리 위로 떠야 하고, 칩을 그린
-    // 뒤라야 앵커 사각형이 이번 프레임 값으로 서 있다.
-    crate::layer::with(g, crate::layer::Layer::Popup, |g| {
-        crate::statusbar::paint_popover(g, bar, f.info_view, f.cursor, win_w, win_h)
-    });
 }
 
 /// 새 버전을 기다리거나 받는 중이면 `Some` — 안의 값은 받는 중일 때 도는·차는 배지. 상태줄 기기 칩과 사이드바 아래 줄이 같이 쓴다.
@@ -743,7 +738,7 @@ pub(crate) fn update_waiting() -> Option<Option<crate::update_card::Badge>> {
 /// 사용량 고리 한 개의 지름.
 const RING: f32 = 14.0;
 
-/// 맥 본창 사이드바 맨 아래 줄의 사용량 — 물방울 옆에 쓴 몫을 적고, 좁으면 물방울만 남긴다. 누름 자리는 상태줄 칩과 같은 칸에 적어 같은 계정 메뉴가 열린다. 글로 된 툴팁은 돌려주어
+/// 사이드바 맨 아래 줄의 사용량 — 물방울 옆에 쓴 몫을 적고, 좁으면 물방울만 남긴다. 누름 자리는 상태줄 칩과 같은 칸에 적어 같은 계정 메뉴가 열린다. 글로 된 툴팁은 돌려주어
 /// 렌더의 호버 글 자리에서 띄운다.
 pub(super) fn paint_tray(
     g: &mut gpu::GpuRenderer,

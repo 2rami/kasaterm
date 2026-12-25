@@ -3782,6 +3782,12 @@ fn paint_sidebar_place(g: &mut gpu::GpuRenderer, s: &Snapshot, hits: &mut Vec<Hi
         choices.extend([("앞으로", false), ("뒤로", true)].map(|(label, later)| (label, false, change(Change::SidebarMenu(Edit::Move(item, later))))));
         choice_row(g, s, hits, x, y, w, item.label(), &choices);
     }
+    toggle_row(g, s, hits, x, y, w, "맨 아래에 사용량", p.sidebar_usage, change(Change::SidebarUsage(!p.sidebar_usage)));
+    if p.sidebar_usage && crate::bar_in_sidebar() {
+        for (id, title) in [("claude", "Claude 사용량"), ("codex", "Codex 사용량")] {
+            toggle_row(g, s, hits, x, y, w, title, !s.statusbar_hidden.contains(id), SettingsAction::ToggleStatusbarItem(id.to_owned()));
+        }
+    }
     choice_row(g, s, hits, x, y, w, "메뉴 되돌리기", &[("기본값으로", false, change(Change::SidebarMenu(Edit::Reset)))]);
     *y += 12.0;
 }

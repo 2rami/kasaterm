@@ -3132,8 +3132,8 @@ impl App {
         }
         self.chrome_dirty = true;
     }
-    /// `KASATERM_NOTES_PROBE=1` + `KASATERM_NOTES_FILE` — 하단바 학생 쪽지를 진짜 클릭으로 연다 → × 로 하나 지운다 →
-    /// 줄을 눌러 그 칸으로 간다 → 다시 열어 「모두 읽음」. 쪽지는 첫 칸 앞으로 심고 칸을 하나 나눠 초점을 옮겨 둔다 —
+    /// `KASATERM_NOTES_PROBE=1` + `KASATERM_NOTES_FILE` — 종을 진짜 클릭으로 연다 → × 로 하나 지운다 →
+    /// 줄을 눌러 그 칸으로 간다 → 다시 열어 「모두 읽음」. 쪽지 하나는 첫 칸 앞으로 심고 칸을 하나 나눠 초점을 옮겨 둔다 —
     /// 줄을 눌러 첫 칸으로 돌아와야 「그 칸으로」가 선 것이다.
     pub(crate) fn run_notes_probe(&mut self, event_loop: &ActiveEventLoop) {
         use std::sync::{Mutex, OnceLock, atomic::{AtomicUsize, Ordering}};
@@ -3174,7 +3174,8 @@ impl App {
             let ids = [
                 add(&first, "하스", "done", "하단바에 학생 쪽지 칩을 붙였어요."),
                 add("%999", "학생", "blocked", "이 쪽지는 × 로 지워져야 해요"),
-                add(&first, "코사메", "done", "두 줄을 넘는 본문은 둘째 줄 끝이 줄임표로 잘려야 해요. 길게 이어 쓴 문장이라 폭을 넘깁니다."),
+                // 칸에 들어가면 그 칸 쪽지가 다 읽히니, 「모두 읽음」이 읽을 것은 다른 칸 앞으로 둔다.
+                add("%998", "코사메", "done", "두 줄을 넘는 본문은 둘째 줄 끝이 줄임표로 잘려야 해요. 길게 이어 쓴 문장이라 폭을 넘깁니다."),
             ];
             crate::statusbar::notes::forget();
             let split = self.split_active_pane_focused(kasa_pty::SplitDir::Horizontal).is_ok();
@@ -3183,11 +3184,12 @@ impl App {
             self.chrome_dirty = true;
             return;
         };
+        let bell = self.statusbar.notes_rect.or_else(|| self.sidebar_tool_rect(crate::sidebar_menu::Item::Bell));
         let find = |want: &dyn Fn(&state::StatusbarHit) -> bool| {
             self.statusbar.popover_hits.iter().find_map(|(hit, rect)| want(hit).then_some(*rect))
         };
         let rect = match step {
-            0 => self.statusbar.notes_rect,
+            0 => bell,
             1 => {
                 let rows = self.statusbar.popover_hits.iter().filter(|(hit, _)| matches!(hit, state::StatusbarHit::OpenNote(..))).count();
                 eprintln!("[notes-probe] open={} rows={rows}", matches!(self.statusbar.popover, Some((state::StatusbarPopover::Notes, _))));
@@ -3201,7 +3203,7 @@ impl App {
             3 => {
                 let read = kasa_students::notes::list().iter().any(|n| n.id == ids[0] && n.read);
                 eprintln!("[notes-probe] focused_first={} read={read} closed={}", active(self).as_deref() == Some(first.as_str()), self.statusbar.popover.is_none());
-                self.statusbar.notes_rect
+                bell
             }
             4 if remote.is_some() => {
                 let label = remote.clone().unwrap_or_default();
@@ -3215,7 +3217,7 @@ impl App {
             6 if remote.is_some() => {
                 let label = remote.clone().unwrap_or_default();
                 eprintln!("[notes-probe] remote_left={:?} closed={}", remote_ids(&label), self.statusbar.popover.is_none());
-                self.statusbar.notes_rect
+                bell
             }
             n if n == last - 1 => find(&|hit| *hit == state::StatusbarHit::ReadAllNotes),
             _ => {
@@ -3414,6 +3416,26 @@ impl App {
             }
             return;
         }
+        if let Some((x, y)) = point.strip_prefix("right:@").and_then(|p| p.split_once(','))
+            .and_then(|(x, y)| Some((x.trim().parse::<f32>().ok()?, y.trim().parse::<f32>().ok()?)))
+            .or_else(|| point.strip_prefix("right:").and_then(|spot| self.autoclick_spot(spot)))
+        {
+            // 이동·누름·뗌을 winit 이벤트로 바로 준다. `mouseEventWithType:` 으로 만든 오른쪽 누름은 buttonNumber 가
+            // 0 이라 winit 이 왼쪽 클릭으로 읽고, AppKit 이동은 다음 틱에 와서 누름이 옛 커서 자리에 떨어진다 —
+            // 메뉴 대신 그 자리를 눌러 기기 탭가 접혔다(2026-12-16).
+            #[cfg(target_os = "macos")]
+            self.native_mouse(&[(5, x, y)], 0);
+            if let Some(id) = self.window.as_ref().map(|w| w.id()) {
+                let scale = self.effective_scale() as f64;
+                let position = winit::dpi::PhysicalPosition::new(x as f64 * scale, y as f64 * scale);
+                self.window_event(event_loop, id, WindowEvent::CursorMoved { device_id: DeviceId::dummy(), position });
+                for state in [ElementState::Pressed, ElementState::Released] {
+                    self.window_event(event_loop, id, WindowEvent::MouseInput { device_id: DeviceId::dummy(), state, button: MouseButton::Right });
+                }
+            }
+            eprintln!("[autoclicks] {i}: right ({x:.0},{y:.0})");
+            return;
+        }
         #[cfg(target_os = "macos")]
         {
             if let Some(spot) = point.strip_prefix("hover:") {
@@ -3423,25 +3445,6 @@ impl App {
                         eprintln!("[autoclicks] {i}: hover ({x:.0},{y:.0})");
                     }
                 }
-                return;
-            }
-            if let Some((x, y)) = point.strip_prefix("right:@").and_then(|p| p.split_once(','))
-                .and_then(|(x, y)| Some((x.trim().parse::<f32>().ok()?, y.trim().parse::<f32>().ok()?)))
-                .or_else(|| point.strip_prefix("right:").and_then(|spot| self.autoclick_spot(spot)))
-            {
-                // 이동·누름·뗌을 winit 이벤트로 바로 준다. `mouseEventWithType:` 으로 만든 오른쪽 누름은 buttonNumber 가
-                // 0 이라 winit 이 왼쪽 클릭으로 읽고, AppKit 이동은 다음 틱에 와서 누름이 옛 커서 자리에 떨어진다 —
-                // 메뉴 대신 그 자리를 눌러 기기 탭가 접혔다(2026-12-16).
-                self.native_mouse(&[(5, x, y)], 0);
-                if let Some(id) = self.window.as_ref().map(|w| w.id()) {
-                    let scale = self.effective_scale() as f64;
-                    let position = winit::dpi::PhysicalPosition::new(x as f64 * scale, y as f64 * scale);
-                    self.window_event(event_loop, id, WindowEvent::CursorMoved { device_id: DeviceId::dummy(), position });
-                    for state in [ElementState::Pressed, ElementState::Released] {
-                        self.window_event(event_loop, id, WindowEvent::MouseInput { device_id: DeviceId::dummy(), state, button: MouseButton::Right });
-                    }
-                }
-                eprintln!("[autoclicks] {i}: right ({x:.0},{y:.0})");
                 return;
             }
             // `opt:`·`shift:`·`cmd:` 은 그 수정키를 쥔 채 누른다(AppKit 깃발 — winit 이 누름에서 수정키를 갱신한다).

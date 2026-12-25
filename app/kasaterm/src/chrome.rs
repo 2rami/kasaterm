@@ -1808,7 +1808,7 @@ impl App {
     /// 말아야 하는데 그리기로 한 이상, 높이는 어느 방에서나 같아야 한다.
     pub(crate) fn status_h(&self) -> f32 {
         // lite 는 창 하단 상태줄이 없다 — 그 줄이 있던 만큼 셀이 돌아온다.
-        // 맥 본창의 세로 사이드바 배치는 그 안의 것을 사이드바 맨 아래 줄 아이콘으로 옮겼다(`tray_icons`).
+        // 세로 사이드바 배치는 그 안의 것을 사이드바 맨 아래 줄 아이콘으로 옮겼다(`tray_icons`).
         if self.lite || self.tray_icons() {
             return 0.0;
         }
@@ -2281,17 +2281,17 @@ impl App {
         // 사이드바는 pane 그리드를 안 지나므로 `window_cells` 의 예약이 여기까지
         // 오지 않는다 — 상태줄을 직접 빼야 트레이가 그 밑에 깔리지 않는다.
         let line_y = (win_h - self.status_h() - SIDEBAR_TRAY_H).max(crate::layout_top());
-        // 상태줄이 있는 배치는 사용량이 거기 있고, 맥 본창은 디스크 경고를 종이 맡는다.
-        let mac = self.tray_icons();
+        // 상태줄이 있는 배치는 사용량이 거기 있고, 없는 배치는 디스크 경고를 종이 맡는다.
+        let bar_here = self.tray_icons();
         let items = crate::sidebar_menu::foot_slots(self.pane_options.sidebar_menu, 0.0, line_y, self.tab_strip_w()).len();
-        Some(sidebar_tray_layout(line_y, self.tab_strip_w(), if mac { 0.0 } else { self.disk_card_h() }, (mac && self.pane_options.sidebar_usage).then_some(items))
+        Some(sidebar_tray_layout(line_y, self.tab_strip_w(), if bar_here { 0.0 } else { self.disk_card_h() }, (bar_here && self.pane_options.sidebar_usage).then_some(items))
             .shifted(self.tab_strip_x()))
     }
 
-    /// 하단 상태줄의 것을 사이드바 맨 아래 줄 아이콘으로 모으는 배치 — 맥 본창의 세로 사이드바.
-    /// Windows 와 lite, 위에 탭을 둔 배치는 상태줄이 그대로다.
+    /// 하단 상태줄의 것을 사이드바 맨 아래 줄 아이콘으로 모으는 배치 — 본창의 세로 사이드바.
+    /// lite 와 위에 탭을 둔 배치는 상태줄이 그대로다.
     pub(crate) fn tray_icons(&self) -> bool {
-        cfg!(target_os = "macos") && !self.lite && !self.tabs_on_top
+        !self.lite && !self.tabs_on_top
     }
     /// 사이드바 토글 버튼 rect(논리 px).
     ///

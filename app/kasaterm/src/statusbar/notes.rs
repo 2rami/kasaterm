@@ -176,8 +176,19 @@ pub(super) fn note_who(note: &Note) -> &str {
     if note.character.is_empty() { "캐릭터" } else { note.character.as_str() }
 }
 
-pub(super) const NOTES_TITLE: &str = "캐릭터 쪽지";
+pub(super) const NOTES_TITLE: &str = "알림";
 pub(super) const NOTES_EMPTY: &str = "안 읽은 쪽지가 없어요";
+
+/// 걸린 경고 한 줄 — 제목과 까닭.
+const ALERT_H: f32 = 50.0;
+
+/// 경고 한 줄의 그림과, 누르면 가는 그 일을 다루는 자리.
+pub(super) fn alert_go(kind: crate::statusbar::AlertKind) -> (&'static str, state::StatusbarHit) {
+    match kind {
+        crate::statusbar::AlertKind::Memory => ("triangle-alert", state::StatusbarHit::OpenUsage),
+        crate::statusbar::AlertKind::Disk => ("database", state::StatusbarHit::OpenDiskBiggest),
+    }
+}
 
 fn row_height(lines: usize) -> f32 {
     10.0 + 18.0 + lines.max(1) as f32 * LINE_H + 10.0
@@ -193,11 +204,15 @@ pub(super) fn paint(g: &mut gpu::GpuRenderer, sb: &mut state::StatusbarState, cu
         let lines = summary_lines(g, &e.note.summary, text_w);
         (e, lines)
     }).collect();
-    let body = if rows.is_empty() { EMPTY_H } else { rows.iter().map(|(_, lines)| row_height(lines.len())).sum() };
-    let inner = body.min((crate::layer::room_above(anchor.1) - HEAD_H - 6.0).max(1.0)).min((viewport.1 * 0.65).max(1.0));
+    let alerts = crate::statusbar::alert_summary(sb, sb.disk.as_ref()).map_or_else(Vec::new, |summary| summary.lines);
+    let empty = rows.is_empty() && alerts.is_empty();
+    let body = if empty { EMPTY_H } else {
+        alerts.len() as f32 * ALERT_H + rows.iter().map(|(_, lines)| row_height(lines.len())).sum::<f32>()
+    };
+    let inner = body.min((crate::layer::room_beside(anchor, viewport.1) - HEAD_H - 6.0).max(1.0)).min((viewport.1 * 0.65).max(1.0));
     let h = HEAD_H + inner + 6.0;
     let x = (anchor.0 + anchor.2 - w).clamp(8.0, (viewport.0 - w - 8.0).max(8.0));
-    let y = crate::layer::top_above(anchor.1, h);
+    let y = crate::layer::top_beside(anchor, h, viewport.1);
     sb.popover_rect = Some((x, y, w, h));
     panel_rect_outlined(g, x, y, w, h, theme::radius_md(), theme::bg());
     text(g, x + 14.0, y + 13.0, NOTES_TITLE, 12.5, theme::text(), true);
@@ -211,12 +226,30 @@ pub(super) fn paint(g: &mut gpu::GpuRenderer, sb: &mut state::StatusbarState, cu
     sb.popover_scroll = sb.popover_scroll.clamp(0.0, (body - inner).max(0.0));
     let viewport_rect = (x + 6.0, y + HEAD_H, (w - 12.0).max(0.0), inner);
     g.push_clip(viewport_rect.0, viewport_rect.1, viewport_rect.2, viewport_rect.3);
-    if rows.is_empty() {
-        let empty = NOTES_EMPTY;
-        let ew = g.measure_chrome_text(empty, 11.5, false);
-        text(g, x + (w - ew) / 2.0, y + HEAD_H + (EMPTY_H - 14.0) / 2.0, empty, 11.5, theme::text_mute(), false);
+    if empty {
+        let ew = g.measure_chrome_text(NOTES_EMPTY, 11.5, false);
+        text(g, x + (w - ew) / 2.0, y + HEAD_H + (EMPTY_H - 14.0) / 2.0, NOTES_EMPTY, 11.5, theme::text_mute(), false);
     }
     let mut oy = y + HEAD_H - sb.popover_scroll;
+    for line in alerts {
+        let row = (x + 6.0, oy, w - 12.0, ALERT_H);
+        if hit(cursor, &row) && hit(cursor, &viewport_rect) {
+            g.hover_pointer = true;
+            round_rect(g, row.0, row.1, row.2, row.3, theme::radius_sm(), theme::surface_hover());
+        }
+        let (icon, go) = alert_go(line.kind);
+        g.queue_icon(icon, x + 16.0 + (FACE - 16.0) / 2.0, oy + (ALERT_H - 16.0) / 2.0, 16.0, line.level.tone());
+        let room = (text_w - 18.0).max(1.0);
+        let title = crate::info::fit_text(g, &line.title, room, 12.0, true);
+        text(g, x + text_x, oy + 9.0, &title, 12.0, theme::text(), true);
+        let detail = crate::info::fit_text(g, &line.detail, room, 11.5, false);
+        text(g, x + text_x, oy + 28.0, &detail, 11.5, theme::text_dim(), false);
+        g.queue_icon("chevron-right", x + w - 16.0 - 12.0, oy + (ALERT_H - 12.0) / 2.0, 12.0, theme::text_mute());
+        if let Some(row) = g.clip_hit(row) {
+            sb.popover_hits.push((go, row));
+        }
+        oy += ALERT_H;
+    }
     for (entry, lines) in &rows {
         let note = &entry.note;
         let rh = row_height(lines.len());

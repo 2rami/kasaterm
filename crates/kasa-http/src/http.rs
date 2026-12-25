@@ -57,7 +57,7 @@ use kasa_socket::test_support;
 use auth::remote_token;
 pub use router::{spawn_http_server, spawn_http_server_at, spawn_http_server_opts, spawn_term_ws_server, Ingress};
 use kasa_agents::claude_bin;
-pub use socket::push_viewer_control;
+pub use socket::{push_viewer_control, since_remote_typing};
 pub(crate) use auth::{MobileAuth, guest_denied, is_remote_peer, origin_guard_mw, ws_origin_ok};
 #[cfg(test)]
 pub(crate) use collab::collab_tell_post;

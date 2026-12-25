@@ -97,9 +97,9 @@ pub(super) fn paint(g: &mut gpu::GpuRenderer, sb: &mut state::StatusbarState, cu
         (if stacked && install { 94.0 } else { 62.0 }) + account_h(account)
     };
     let body = local_h + rows.iter().map(|row| row_h(row.install.is_some(), row.account.as_ref())).sum::<f32>();
-    let h = (44.0 + body + 48.0).min(crate::layer::room_above(anchor.1).min(viewport.1 - 16.0).max(1.0));
+    let h = (44.0 + body + 48.0).min(crate::layer::room_beside(anchor, viewport.1).min(viewport.1 - 16.0).max(1.0));
     let x = (anchor.0 + anchor.2 - w).clamp(8.0, (viewport.0 - w - 8.0).max(8.0));
-    let y = crate::layer::top_above(anchor.1, h);
+    let y = crate::layer::top_beside(anchor, h, viewport.1);
     sb.popover_rect = Some((x, y, w, h));
     panel_rect_outlined(g, x, y, w, h, theme::radius_md(), theme::bg());
     text(g, x + 14.0, y + 14.0, "기기 · 업데이트", w - 28.0, 13.0, theme::text(), true);

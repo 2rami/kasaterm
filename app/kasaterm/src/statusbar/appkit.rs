@@ -339,7 +339,7 @@ fn notes_list(sb: &state::StatusbarState, t: &mut Acts) -> Vec<Item> {
     let now = notes::now_secs();
     let read_all = (!entries.is_empty()).then(|| t.button("모두 읽음", Hit::ReadAllNotes));
     let mut items = vec![
-        Item::Row(Row { name: "알림".into(), current: true, buttons: read_all.into_iter().collect(), ..Row::default() }),
+        Item::Row(Row { name: notes::NOTES_TITLE.into(), current: true, buttons: read_all.into_iter().collect(), ..Row::default() }),
         Item::Separator,
     ];
     if entries.is_empty() && alerts.is_empty() {
@@ -435,13 +435,9 @@ fn devices_list(sb: &state::StatusbarState, t: &mut Acts) -> Vec<Item> {
 
 /// 걸린 경고마다 한 줄, 누르면 그 일을 다루는 판이나 자리로 간다.
 fn alerts(sb: &state::StatusbarState, t: &mut Acts) -> Vec<Item> {
-    use crate::statusbar::AlertKind;
     let lines = crate::statusbar::alert_summary(sb, sb.disk.as_ref()).map_or_else(Vec::new, |summary| summary.lines);
     lines.into_iter().map(|line| {
-        let (mark, hit) = match line.kind {
-            AlertKind::Memory => ("triangle-alert", Hit::OpenUsage),
-            AlertKind::Disk => ("database", Hit::OpenDiskBiggest),
-        };
+        let (mark, hit) = notes::alert_go(line.kind);
         Item::Row(Row {
             mark: Some(Mark::Icon { name: mark, tint: Some(line.level.tone()) }),
             name: line.title,

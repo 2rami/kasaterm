@@ -350,7 +350,8 @@ APP=$!
 - **저절로 다시 켜기 판정** — 검증 실행에서만 듣는 손잡이로 사람 화면을 안 건드리고 조건마다 본다: `KASATERM_SIGHT_PROBE=hidden|shown`(창이
   안 보임·보임), `KASATERM_LID_PROBE=<파일>`(내용 `closed` 덮개·`asleep` 화면 잠), `KASATERM_HANDS_OFF_PROBE=<초>`(이 맥을 안 만진 시간, 없으면 0). 일하는 창은
   `KASATERM_AUTOSEND="sleep 600"`, 학생은 이름이 `claude` 인 잠자는 바이너리를 `tell --raw` 로 띄우고 `KASATERM_PANE_ID` 로 `turn start`·
-  `attention --kind permission`(「학생·대화 픽스처」). 판정은 앱 로그의 `[update] 창이 안 보여서 다시 켜기`. 2026-12-17 결과: 안 보임 → 켬,
+  `attention --kind permission`(「학생·대화 픽스처」). 안 쓴 지 5분을 기다리지 않으려면 `KASATERM_HANDS_OFF_PROBE=300` 을 준다(`hidden` 만 주면 실제로 5분 뒤에 켠다). 다른 기기에서
+  치는 것은 그 칸의 `/term/ws` 에 바이너리 프레임을 보내 흉내 낸다. 판정은 앱 로그의 `[update] 손을 뗀 지 오래라 다시 켜기`(창이 안 보일 때는 「창이 안 보인 지 오래라」). 2026-12-17 결과: 안 보임 → 켬,
   보임·덮개·화면 잠·전체 화면·도는 명령·일하는 학생·승인 기다리는 학생 → 기다림(일·전체 화면이면 알림이 묻는다), 덮개를 열거나 학생이 끝나면 곧 켬.
 - 맥 위쪽 알림은 AppKit 뷰라 `KASATERM_AUTOCAPTURE` 의 GPU 프레임에 안 찍힌다 — 창 서버 캡처(`KASATERM_MACUI_CAPTURE_MS`, 「공통 바탕」)나
   ScreenCaptureKit 창 녹화로 본다.

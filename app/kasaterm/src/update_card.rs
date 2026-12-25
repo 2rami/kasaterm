@@ -2,7 +2,7 @@
 //! 지금 단계를 말하고, 창 위쪽 가운데 알림(`notice_content`·`paint_notice`)은 사람이 눌러야 할 때만 선다. 하단바는
 //! `paint_glyph`. 셋이 같은 단계와 같은 동그라미(앱 아이콘 오른쪽 아래 배지)를 쓴다.
 //!
-//! 기본은 저절로다 — 뒤에서 받아 두고, 창이 하나도 안 보이거나 1분 동안 손을 안 댔고 끊길 일이 없을 때 다시 켜서 갈아 끼운다(맥).
+//! 기본은 저절로다 — 뒤에서 받아 두고, 카사텀을 5분 동안 안 썼고 끊길 일이 없을 때 다시 켜서 갈아 끼운다(맥).
 //!
 //! 업데이터의 표준 창(맥 Sparkle·Windows WinSparkle)은 OS 창이라 앱과 다른 모양이었고, 앱 안에서 누른 사람에게
 //! 진행이 안 보이기도 했다. 이제 업데이터는 무엇이 일어나는지만 `post` 로 알리고, 무엇을 할지는 카드의 단추가
@@ -76,14 +76,9 @@ pub(crate) const LATER_INSTALLS: bool = cfg!(target_os = "macos");
 /// 쉴 때 저절로 다시 켜는가 — 맥만. Windows MSI 는 관리자 확인(UAC)을 사람이 눌러야 끝난다.
 pub(crate) const RELAUNCHES_ON_ITS_OWN: bool = cfg!(target_os = "macos");
 
-/// 창이 이만큼 안 보이면 「쉴 때」다 — 잠깐 다른 앱을 보고 돌아오는 사이에 갈아 끼우지 않는다. 맥만 저절로 다시 켠다.
+/// 카사텀을 이만큼 아무도 안 썼으면 「쉴 때」다 — 셸은 앱 밖 프로세스가 쥐어 다시 켜도 그대로라, 보던 화면이 2초쯤 다시 서는 것만 남는다.
 #[cfg(any(target_os = "macos", test))]
-pub(crate) const OUT_OF_SIGHT: Duration = Duration::from_secs(3);
-
-/// 이 맥의 자판·마우스를 이만큼 아무도 안 만졌어도 「쉴 때」다 — 늘 앞에 띄워 두는 앱은 창이 안 보일 때가 거의 없다.
-/// 셸은 앱 밖 프로세스가 쥐어 다시 켜도 그대로라, 보던 화면이 2초쯤 다시 서는 것만 남는다.
-#[cfg(any(target_os = "macos", test))]
-pub(crate) const HANDS_OFF: Duration = Duration::from_secs(60);
+pub(crate) const UNUSED: Duration = Duration::from_secs(5 * 60);
 
 /// 「업데이트 자동 받기」를 켠 기기(사람의 「내 기기」) — 새 버전을 묻지 않고 받고, 맥은 쉴 때 다시 켠다. 켤 때 한 번 정한다.
 static AUTOMATIC: AtomicBool = AtomicBool::new(false);
@@ -376,7 +371,7 @@ fn ready(version: &str, facts: &Facts) -> Content {
         let wait = match (&facts.interrupts, &facts.blocker) {
             (Some(what), _) => format!("일이 끝나길 기다려요 · {what}"),
             (None, Some(why)) => format!("기다리는 중 · {why}"),
-            (None, None) => "창이 안 보이거나 1분 손을 떼면 다시 켜요.".into(),
+            (None, None) => "5분 동안 안 쓰면 다시 켜요.".into(),
         };
         return plain(
             format!("쉴 때 v{version} 으로 다시 켜요"),
@@ -388,7 +383,7 @@ fn ready(version: &str, facts: &Facts) -> Content {
     let later = if !RELAUNCHES_ON_ITS_OWN {
         "저절로 다시 켜지 않아요. 나중에 하면 다음 확인 때 다시 알려 드려요."
     } else if facts.on_its_own {
-        "창이 안 보이거나 1분 동안 손을 안 대면 저절로 다시 켜요."
+        "5분 동안 안 쓰면 저절로 다시 켜요."
     } else if facts.later_installs {
         "나중에 하면 다음에 끌 때 바뀌어요."
     } else {
@@ -1116,7 +1111,7 @@ mod tests {
         assert_eq!(waiting.buttons.iter().map(|b| b.1).collect::<Vec<_>>(), [Action::StopWaiting, Action::Relaunch]);
         let blocked = content(&ready, &Facts { blocker: Some("덮개가 닫혔거나 화면이 잠들어 있어요".into()), ..chosen() });
         assert!(blocked.body[0].contains("덮개"));
-        assert!(content(&ready, &chosen()).body[0].contains("1분 손을 떼면"), "기다릴 것이 없으면 쉬기만 기다린다");
+        assert!(content(&ready, &chosen()).body[0].contains("5분 동안 안 쓰면"), "기다릴 것이 없으면 쉬기만 기다린다");
         assert!(keeps_waiting(Some(&ready), Some("0.2.300")), "같은 판의 준비됨을 다시 알려도 기다림은 남는다");
         assert!(!keeps_waiting(Some(&Stage::Ready { version: "0.2.301".into() }), Some("0.2.300")), "더 새 버전이 오면 다시 고른다");
         assert!(!keeps_waiting(Some(&Stage::Installing { version: "0.2.300".into() }), Some("0.2.300")));

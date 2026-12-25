@@ -58,11 +58,12 @@ fn quiet_enough(measured: bool, interrupts: Option<&str>, blocker: Option<&str>,
     measured && interrupts.is_none() && blocker.is_none() && away
 }
 
-/// 자리를 비웠나 — 창이 하나도 안 보인 지 `OUT_OF_SIGHT`(Rex 의 「Relaunch when Idle」과 같은 때)이거나, 이 맥을 `HANDS_OFF` 동안
-/// 아무도 안 만졌다.
+/// 카사텀을 안 쓴 지 `UNUSED` 가 지났나. 창이 안 보이는 동안은 다른 앱을 만지고 있어도 안 쓰는 것이고, 창이 보이면 이 맥을 아무도
+/// 안 만져야 한다. 다른 기기의 미러·폰으로 이 맥의 칸에 치는 것도 쓰는 것이다.
 #[cfg(any(target_os = "macos", test))]
-fn away(hidden_for: Option<std::time::Duration>, hands_off: std::time::Duration) -> bool {
-    hidden_for.is_some_and(|d| d >= crate::update_card::OUT_OF_SIGHT) || hands_off >= crate::update_card::HANDS_OFF
+fn away(hidden_for: Option<std::time::Duration>, hands_off: std::time::Duration, remote_off: Option<std::time::Duration>) -> bool {
+    let long = |d: std::time::Duration| d >= crate::update_card::UNUSED;
+    remote_off.is_none_or(long) && (hidden_for.is_some_and(long) || long(hands_off))
 }
 
 /// 이 맥의 자판·마우스·트랙패드를 마지막으로 만진 뒤 지난 시간. 검증 실행은 사람의 손을 보지 않고
@@ -185,9 +186,9 @@ impl App {
             self.update_card.hidden_since = None;
             None
         };
-        let away = away(hidden_for, hands_off());
+        let away = away(hidden_for, hands_off(), kasa_http::since_remote_typing());
         if quiet_enough(self.update_card.interrupts_at.is_some(), self.update_card.interrupts.as_deref(), self.update_card.blocker.as_deref(), away) {
-            self.relaunch_if_still_quiet(if hidden_for.is_some() { "창이 안 보여서" } else { "손을 뗀 지 오래라" });
+            self.relaunch_if_still_quiet(if hidden_for.is_some() { "창이 안 보인 지 오래라" } else { "손을 뗀 지 오래라" });
         } else if self.update_card.interrupts.is_some() && away {
             crate::update_card::set_missed(true);
         }
@@ -416,12 +417,13 @@ mod tests {
         assert!(!quiet_enough(true, Some("일하는 창: 학생"), None, true));
         assert!(!quiet_enough(true, None, Some("덮개가 닫혔거나 화면이 잠들어 있어요"), true));
         assert!(!quiet_enough(true, None, None, false));
-        let busy_hands = Duration::from_secs(2);
-        assert!(away(Some(crate::update_card::OUT_OF_SIGHT + Duration::from_secs(1)), busy_hands), "창이 안 보인 지 오래다");
-        assert!(!away(Some(Duration::from_secs(1)), busy_hands), "잠깐 다른 앱을 본 것");
-        assert!(!away(None, busy_hands), "창이 보이고 손이 닿는다");
-        assert!(away(None, crate::update_card::HANDS_OFF), "창이 보여도 1분 동안 아무도 안 만졌다");
-        assert!(!away(None, crate::update_card::HANDS_OFF - Duration::from_secs(1)));
+        let (long, short) = (crate::update_card::UNUSED, crate::update_card::UNUSED - Duration::from_secs(1));
+        assert!(away(Some(long), Duration::ZERO, None), "창이 안 보인 지 오래면 다른 앱을 쓰고 있어도 된다");
+        assert!(!away(Some(short), Duration::ZERO, None), "잠깐 다른 앱을 본 것");
+        assert!(!away(None, short, None), "창이 보이고 방금까지 손이 닿았다");
+        assert!(away(None, long, None), "창이 보여도 오래 아무도 안 만졌다");
+        assert!(!away(Some(long), long, Some(short)), "다른 기기에서 치고 있다");
+        assert!(away(None, long, Some(long)));
     }
 
     #[test]

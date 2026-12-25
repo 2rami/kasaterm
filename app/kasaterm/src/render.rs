@@ -2091,6 +2091,7 @@ impl App {
         let tray_alert = crate::statusbar::alert_summary(&self.statusbar, self.disk_card().as_ref());
         self.statusbar.disk = self.disk_card();
         let tray_icons = self.tray_icons();
+        crate::set_bar_in_sidebar(tray_icons);
         // 타이틀바 제목을 가운데 세울 때 오른쪽 한계로 쓴다 — 같은 이유로 여기서
         // 미리 읽는다(`g` 가 self.gpu 를 잡은 뒤엔 &self 메서드를 못 부른다).
         let settings_title = self.settings_title_rect();
@@ -2640,7 +2641,8 @@ impl App {
             // 탭이 위로 가면 탭들이 이 자리를 쓴다. 맥에서 칸 머리가 띠에 앉으면 그 머리가 제목이다.
             if !self.tabs_on_top && !crate::band_layout() {
                 let (tbx, _, tbw, _) = file_tree_toggle;
-                let px0 = if sidebar_on_right { 12.0 } else { tbx + tbw + 12.0 };
+                let dot = tray_icons && tab_strip_w <= 0.0 && tray_alert.is_some();
+                let px0 = if sidebar_on_right { 12.0 } else { tbx + tbw + if dot { BAND_DOT_ROOM } else { 12.0 } };
                 let ty = (title_h() - chrome_font) / 2.0;
                 // 경로는 알약 뒤에 온다 — "무엇을 보고 있나" 다음이 "어디인가"다.
                 // 폭은 알약을 그린 뒤에야 정해지므로 자리만 잡아 두고 아래에서 그린다.
@@ -4178,8 +4180,8 @@ impl App {
                 crate::native_controls::toolbar_button(g, file_tree_toggle, sb_cursor, "folder-tree", tree_col_w > 0.0);
                 g.icon_tip(file_tree_toggle, Tip::name(if tree_col_w > 0.0 { "파일 트리 닫기" } else { "파일 트리 열기" }));
             }
-            // 사이드바를 접어 종이 안 보이면 신호등 줄 오른쪽에 주의 점 하나만 남긴다.
-            if crate::band_layout() && tab_strip_w <= 0.0 && !self.lite {
+            // 사이드바를 접어 종이 안 보이면 맨 윗줄 단추 옆에 주의 점 하나만 남긴다.
+            if tray_icons && tab_strip_w <= 0.0 {
                 if let Some(tone) = tray_alert.as_ref().and_then(crate::statusbar::AlertSummary::tone) {
                     let (fx, fy, fw, fh) = file_tree_toggle;
                     let d = 6.0;
@@ -4522,6 +4524,10 @@ impl App {
                     },
                 );
             }
+            // 상태줄 칩과 사이드바 단추가 같은 판을 연다. 단추를 그린 **뒤**라야 판이 그 위에 뜬다.
+            crate::layer::with(g, crate::layer::Layer::Popup, |g| {
+                crate::statusbar::paint_popover(g, &mut self.statusbar, &self.info.view, self.cursor_px, win_px.0 / scale, win_px.1 / scale)
+            });
             if let Some(seat) = seat_card {
                 let ring = (self.pane_options.highlight && self.pane_options.focus_opacity > 0).then(|| {
                     let col = self.pane_options.focus_color.color(self.pane_options.focus_palette_index).unwrap_or_else(theme::accent);

@@ -23,6 +23,14 @@ fn raw_pane_param(raw: Option<&str>) -> Option<String> {
         .map(str::to_string)
 }
 
+/// 다른 기기의 미러에서 이 기기 칸에 마지막으로 친 때.
+static REMOTE_TYPED: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
+
+/// 다른 기기에서 마지막으로 친 뒤 지난 시간. 친 적이 없으면 `None`.
+pub fn since_remote_typing() -> Option<std::time::Duration> {
+    REMOTE_TYPED.lock().ok().and_then(|at| *at).map(|at| at.elapsed())
+}
+
 /// 거울에게 한 번에 주는 지난 줄의 상한 — 폰은 이 이상 넘겨 볼 일이 드물고, 터널 너머로
 /// 한 프레임에 실리는 크기를 묶어 둔다.
 const HISTORY_ROWS_MAX: usize = 2000;
@@ -872,6 +880,7 @@ async fn term_ws_run(
             match msg {
                 // 키 입력은 binary — 텍스트 채널과 섞이지 않아 파싱이 필요 없다.
                 Message::Binary(b) => {
+                    if let Ok(mut at) = REMOTE_TYPED.lock() { *at = Some(std::time::Instant::now()); }
                     if b.as_ref() == b"\r" {
                         if let Some((tag, drafts)) = &origin {
                             let agent = sess_in.active_agent();
