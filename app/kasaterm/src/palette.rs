@@ -102,7 +102,7 @@ impl App {
         self.cancel_web_find();
         self.cancel_web_addr();
         crate::lineedit::forget(crate::webpane::WEB_FIND_FIELD);
-        let commands = app_actions::ACTIONS.iter().filter(|action| !action.id.starts_with("palette.")).map(|action| {
+        let commands = app_actions::ACTIONS.iter().filter(|action| action.offered() && !action.id.starts_with("palette.")).map(|action| {
             let label = crate::native_strings::text(action.label).into_owned();
             let group = app_actions::Group::ALL.iter().find(|(group, _)| *group == action.group).map_or("", |(_, label)| label);
             let mut item = item(label, crate::native_strings::text(group).into_owned(), &format!("{} {}", action.label, action.id), "chevron-right", Go::Action(action.id));

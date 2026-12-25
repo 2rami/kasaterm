@@ -246,23 +246,13 @@ impl App {
         }
     }
 
-    /// 고른 기기의 방 수와 하는 중인 칸 수.
-    fn device_summary(&self) -> String {
-        if !self.pane_options.device_row { return String::new(); }
-        let shown = shown_device(&self.info.navigation, &self.info.machines_col.machines);
-        let (count, busy) = match self.info.machines_col.machines.iter().find(|m| m.label == shown) {
-            Some(machine) => {
-                let all = rooms(machine);
-                let busy = all.iter().flat_map(|(_, list)| decks(list)).filter(|deck| deck_busy(deck)).count();
-                (all.len(), busy)
-            }
-            None => {
-                let mine: Vec<usize> = (0..self.windows.len()).filter(|i| self.remote_view_of_window(*i).is_none()).collect();
-                let busy = mine.iter().flat_map(|i| self.window_leaves(*i)).filter(|id| self.pane_activity.get(id).is_some_and(|a| a.state.is_busy())).count();
-                (mine.len(), busy)
-            }
-        };
-        if busy > 0 { format!("방 {count} · 하는 중 {busy}") } else { format!("방 {count}") }
+    /// 우클릭한 단추. 단추가 선 줄의 빈 자리면 숨긴 것을 꺼낼 수 있게 그 줄도 받는다.
+    pub(super) fn sidebar_tool_spot(&self, cursor: (f32, f32)) -> Option<super::ToolSpot> {
+        use super::ToolSpot;
+        let tools = &self.info.navigation.tools;
+        if let Some((item, _)) = tools.slots.iter().find(|(_, r)| hit(cursor, *r)) { return Some(ToolSpot::Item(*item)); }
+        if self.tray_icons() && self.statusbar.usage_rect.is_some_and(|r| hit(cursor, r)) { return Some(ToolSpot::Usage); }
+        (tools.rows.iter().any(|r| hit(cursor, *r)) && !self.info.navigation.hits.iter().any(|(_, r)| hit(cursor, *r))).then_some(ToolSpot::Empty)
     }
 
     /// 그리기 전에 이름 줄 메뉴의 켜짐과 볼 것을 모은다.
@@ -283,7 +273,9 @@ impl App {
         let off = links.iter().filter(|link| !link.online()).count();
         news.push((Item::Screens, if crate::render::status_bar::update_waiting().is_some() { Some(theme::accent()) } else if off > 0 { Some(theme::attention()) } else { None },
             if off > 0 { format!("{}대 중 {off}대 끊김", links.len()) } else { String::new() }));
-        self.info.navigation.tools = Tools { open, news, summary: self.device_summary(), carrying: self.carrying_cell(), tip: None };
+        self.info.navigation.tools = Tools { open, news, carrying: self.carrying_cell(), tip: None, slots: Vec::new(), rows: Vec::new(),
+            menu: self.pane_options.sidebar_menu, usage_on: self.pane_options.sidebar_usage,
+            usage_of: [("claude", "Claude 사용량"), ("codex", "Codex 사용량")].map(|(id, label)| (id, label, self.set_statusbar.visible(id))) };
     }
 
     /// 기기 고르기 목록 — 기기들, 그 아래 보던 기기의 화면·업데이트와 기기 추가.
@@ -505,12 +497,16 @@ pub(crate) struct Tools {
     pub open: Vec<Item>,
     /// 볼 것이 있다는 점의 색과 툴팁에 덧붙일 말.
     pub news: Vec<(Item, Option<[u8; 4]>, String)>,
-    /// 기기를 한 줄로 늘어놓았을 때 이름 자리에 서는 요약 — 이름은 위의 기기 줄이 이미 말한다.
-    pub summary: String,
     /// 칸을 끌고 있다 — 이름 줄이 놓을 기기들로 바뀐다.
     pub carrying: bool,
     /// 올려 둔 메뉴의 지금 상태 글과 그 자리.
     pub tip: Option<(f32, f32, String)>,
+    /// 이번 장에 선 단추와 그 줄 — 우클릭이 짚는다.
+    pub slots: Vec<(Item, Rect)>,
+    pub rows: Vec<Rect>,
+    pub menu: Menu,
+    pub usage_on: bool,
+    pub usage_of: [(&'static str, &'static str, bool); 2],
 }
 
 /// 이름 줄 메뉴 단추 하나.
@@ -528,10 +524,12 @@ fn draw_tool(g: &mut gpu::GpuRenderer, nav: &mut NavigationState, item: Item, r:
         None => g.icon_tip(r, Tip::name(item.label()).with_shortcut(shortcut)),
     }
     nav.hits.push((action, r));
+    nav.tools.slots.push((item, r));
 }
 
 /// 이름 줄 오른쪽의 메뉴들. 이름이 쓸 오른쪽 끝을 돌려준다.
 pub(super) fn draw_tools(g: &mut gpu::GpuRenderer, info: &mut state::InfoState, menu: Menu, (left, top, width): (f32, f32, f32), new_room_key: bool, cursor: (f32, f32)) -> f32 {
+    info.navigation.tools.rows.push((left, top, width, BAR_H));
     let slots = crate::sidebar_menu::slots(menu, left, top, width);
     let end = slots.first().map_or(left + width - 9.0, |(_, r)| r.0 - 4.0);
     draw_slots(g, info, slots, new_room_key, cursor);
@@ -565,10 +563,8 @@ pub(super) fn draw_name(g: &mut gpu::GpuRenderer, info: &mut state::InfoState, (
         text(g, &format!("{}(으)로 옮기는 중 · {stage}", shown_name(&toward)), x + 6.0, y + (h - 12.0) * 0.5 - 0.5, (w - 8.0).max(0.0), 12.0, theme::accent(), true);
         return;
     }
-    if row && keys.len() > 1 {
-        text(g, &info.navigation.tools.summary, x + 6.0, y + (h - 12.0) * 0.5 - 0.5, (w - 8.0).max(0.0), 12.0, theme::text_dim(), true);
-        return;
-    }
+    // 기기를 한 줄로 늘어놓으면 이름은 위의 줄이 이미 말한다. 방 수를 세워 두던 자리는 비운다 — 아래에 방이 다 보인다.
+    if row && keys.len() > 1 { return; }
     let many = keys.len() > 1;
     let calls: Vec<PaneSignal> = keys.iter().filter(|key| **key != shown).filter_map(|key| call(info, key)).collect();
     let tail = if many { 15.0 } else { 0.0 } + if calls.is_empty() { 0.0 } else { 22.0 };

@@ -119,6 +119,31 @@ pub(crate) struct RoomMenu {
     pane: Option<String>,
     /// 칸 메뉴면 그 칸의 숨김 열쇠(`cell_key`) — 숨긴 칸은 「다시 보이기」 한 줄만 낸다.
     cell: Option<String>,
+    /// 사이드바 단추·사용량·빈 자리에서 연 메뉴.
+    tool: Option<ToolSpot>,
+}
+
+/// 단추 메뉴를 연 자리.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ToolSpot {
+    Item(crate::sidebar_menu::Item),
+    Usage,
+    /// 단추 줄의 빈 자리.
+    Empty,
+}
+
+/// 메뉴 한 줄 — 체크가 붙는 줄인지, 앞에 틈을 두는지까지.
+struct MenuLine {
+    action: RoomMenuAction,
+    label: String,
+    checked: bool,
+    gap: bool,
+}
+
+impl MenuLine {
+    fn new(action: RoomMenuAction, label: impl Into<String>) -> Self {
+        Self { action, label: label.into(), checked: false, gap: false }
+    }
 }
 
 /// 문턱을 넘어야 끌기가 되어 방을 여는 클릭과 pane 이동을 구분한다.
@@ -141,6 +166,12 @@ enum RoomMenuAction {
     ShowPane,
     SplitBeside,
     NewTab,
+    /// 사이드바 단추를 옮기거나 숨긴다.
+    Menu(crate::sidebar_menu::Edit),
+    /// 맨 아래 사용량에서 그 공급자를 넣고 뺀다.
+    UsageOf(&'static str),
+    Usage(bool),
+    OpenSettings(SettingsCat),
 }
 
 #[derive(Clone)]
@@ -655,23 +686,69 @@ fn draw_tucked_row(
 /// 방 카드 우클릭 메뉴 — 본기기 방 메뉴와 같은 골격·치수·자리 규칙(사이드바 안에 가둔다).
 /// 렌더가 칼럼의 맨 끝에 부른다 — 카드 위에 떠야 한다.
 /// 방·칸 메뉴의 항목. 그리는 메뉴와 맥 NSMenu 가 같이 쓴다.
-fn room_menu_items(nav: &NavigationState, menu: &RoomMenu) -> Vec<(RoomMenuAction, &'static str)> {
+fn room_menu_items(nav: &NavigationState, menu: &RoomMenu) -> Vec<MenuLine> {
+    if let Some(spot) = menu.tool { return tool_menu_items(&nav.tools, spot); }
+    let line = |action, label: &str| MenuLine::new(action, label);
     // 칸에서 열었으면 칸 메뉴 — 본기기 pane 메뉴와 같은 자리에 같은 골격으로 뜬다.
     let hidden = menu.cell.as_deref().is_some_and(|key| nav.room_cards.cell_hidden(key));
     if hidden {
-        vec![(RoomMenuAction::ShowPane, "다시 보이기")]
+        vec![line(RoomMenuAction::ShowPane, "다시 보이기")]
     } else if menu.pane.is_some() {
         // 본기기 칸 메뉴와 **같은 항목**이어야 한다 — 자리가 같은데 줄이 다르면 누른
         // 사람이 기계마다 다른 것을 외우게 된다(2026-09-21 지시 「세우기 없애고 닫기랑
         // 숨기기만」). 세우기는 방 카드 쪽 「+」 로 남는다.
-        vec![(RoomMenuAction::ClosePane, "칸 닫기"), (RoomMenuAction::HidePane, "칸 숨기기")]
+        vec![line(RoomMenuAction::ClosePane, "칸 닫기"), line(RoomMenuAction::HidePane, "칸 숨기기")]
     } else {
         vec![
-            (RoomMenuAction::Rename, "이름 바꾸기"),
-            (RoomMenuAction::Hide, "방 숨기기"),
-            (RoomMenuAction::Close, "방 닫기"),
+            line(RoomMenuAction::Rename, "이름 바꾸기"),
+            line(RoomMenuAction::Hide, "방 숨기기"),
+            line(RoomMenuAction::Close, "방 닫기"),
         ]
     }
+}
+
+/// 사이드바 단추의 메뉴 — 설정 「창과 칸 · 사이드바 메뉴」를 열지 않고 그 자리에서 옮기고 숨기고 꺼낸다.
+fn tool_menu_items(tools: &devices::Tools, spot: ToolSpot) -> Vec<MenuLine> {
+    use crate::sidebar_menu::{Edit, Item, Place};
+    let mut lines = Vec::new();
+    match spot {
+        ToolSpot::Item(item) => {
+            let now = tools.menu.all().find(|(other, _)| *other == item).map(|(_, place)| place);
+            for (place, label) in [(Place::Top, "이름 옆에 두기"), (Place::Bottom, "맨 아래에 두기")] {
+                lines.push(MenuLine { checked: now == Some(place), ..MenuLine::new(RoomMenuAction::Menu(Edit::Put(item, place)), label) });
+            }
+            let mut first = true;
+            for (later, label) in [(false, "왼쪽으로"), (true, "오른쪽으로")] {
+                if tools.menu.neighbor(item, later).is_none() { continue; }
+                lines.push(MenuLine { gap: std::mem::take(&mut first), ..MenuLine::new(RoomMenuAction::Menu(Edit::Swap(item, later)), label) });
+            }
+            lines.push(MenuLine { gap: true, ..MenuLine::new(RoomMenuAction::Menu(Edit::Put(item, Place::Off)), format!("{} 숨기기", item.label())) });
+        }
+        ToolSpot::Usage => {
+            for (id, label, on) in &tools.usage_of {
+                lines.push(MenuLine { checked: *on, ..MenuLine::new(RoomMenuAction::UsageOf(id), *label) });
+            }
+            lines.push(MenuLine { gap: true, ..MenuLine::new(RoomMenuAction::Usage(false), "사용량 숨기기") });
+        }
+        ToolSpot::Empty => {}
+    }
+    // 숨긴 것은 화면에 없어 우클릭할 자리도 없다. 어느 단추에서 열든 다시 꺼낼 수 있어야 한다.
+    let mut first = true;
+    for (item, place) in tools.menu.all() {
+        if place != Place::Off || spot == ToolSpot::Item(item) { continue; }
+        let home = if matches!(item, Item::Bell | Item::Settings) { Place::Bottom } else { Place::Top };
+        lines.push(MenuLine { gap: std::mem::take(&mut first), ..MenuLine::new(RoomMenuAction::Menu(Edit::Put(item, home)), format!("{} 꺼내기", item.label())) });
+    }
+    if !tools.usage_on {
+        lines.push(MenuLine { gap: std::mem::take(&mut first), ..MenuLine::new(RoomMenuAction::Usage(true), "사용량 꺼내기") });
+    }
+    let (page, label) = match spot {
+        ToolSpot::Item(Item::Bell) => (SettingsCat::Notifications, "알림 설정…"),
+        ToolSpot::Item(Item::Screens | Item::AddDevice) => (SettingsCat::Machines, "연결 기기 설정…"),
+        _ => (SettingsCat::WindowPanes, "사이드바 설정…"),
+    };
+    lines.push(MenuLine { gap: true, ..MenuLine::new(RoomMenuAction::OpenSettings(page), label) });
+    lines
 }
 
 /// `strip` 은 사이드바의 `(왼쪽 끝, 폭)`.
@@ -681,19 +758,29 @@ pub(crate) fn draw_menu(g: &mut gpu::GpuRenderer, info: &mut state::InfoState, c
     let Some(menu) = nav.room_menu.as_ref() else { return };
     let items = room_menu_items(nav, menu);
     const MIH: f32 = 28.0;
-    let widest = items.iter().map(|(_, l)| g.measure_chrome_text(l, 13.0, false)).fold(0.0f32, f32::max);
-    let mw = (widest + 32.0).min((width - 8.0).max(80.0));
-    let mh = 12.0 + items.len() as f32 * MIH;
+    const GAP: f32 = 9.0;
+    let checks = items.iter().any(|line| line.checked);
+    let widest = items.iter().map(|line| g.measure_chrome_text(&crate::native_strings::text(&line.label), 13.0, false)).fold(0.0f32, f32::max);
+    let mw = (widest + 32.0 + if checks { 20.0 } else { 0.0 }).min((width - 8.0).max(80.0));
+    let gaps = items.iter().skip(1).filter(|line| line.gap).count() as f32 * GAP;
+    let mh = 12.0 + items.len() as f32 * MIH + gaps;
     let mx = menu.x.min(left + (width - mw - 4.0).max(4.0)).max(left + 4.0);
     let my = menu.y.min((bottom - mh - 6.0).max(title_h())).max(title_h());
     panel_rect_outlined(g, mx, my, mw, mh, theme::radius_md(), theme::surface());
-    for (i, (action, label)) in items.iter().enumerate() {
-        let r = (mx + 4.0, my + 6.0 + i as f32 * MIH, mw - 8.0, MIH);
+    let mut top = my + 6.0;
+    for (i, line) in items.iter().enumerate() {
+        if line.gap && i > 0 {
+            round_rect(g, mx + 10.0, top + GAP * 0.5, mw - 20.0, 1.0, 0.0, theme::border());
+            top += GAP;
+        }
+        let r = (mx + 4.0, top, mw - 8.0, MIH);
+        top += MIH;
         let hov = hit(cursor, r);
         g.hover_pointer |= hov;
         if hov { hover_rect(g, r.0, r.1, r.2, r.3, theme::radius_sm()); }
-        text(g, label, r.0 + 12.0, r.1 + (MIH - 13.0) / 2.0, r.2 - 24.0, 13.0, theme::text(), false);
-        nav.room_menu_rects.push((*action, r));
+        text(g, &crate::native_strings::text(&line.label), r.0 + 12.0, r.1 + (MIH - 13.0) / 2.0, r.2 - 24.0, 13.0, theme::text(), false);
+        if line.checked { g.queue_icon("check", r.0 + r.2 - 22.0, r.1 + (MIH - 13.0) / 2.0, 13.0, theme::accent()); }
+        nav.room_menu_rects.push((line.action, r));
     }
 }
 
@@ -861,7 +948,10 @@ pub(crate) fn draw(g: &mut gpu::GpuRenderer, info: &mut state::InfoState, cursor
         let end = devices::draw_tools(g, info, look.sidebar_menu, (left, bar, width), new_room_key, cursor);
         devices::draw_name(g, info, (left + 9.0, bar, (end - left - 9.0).max(0.0), devices::BAR_H), look.device_row, cursor);
     }
-    if let Some(line_y) = foot { devices::draw_slots(g, info, crate::sidebar_menu::foot_slots(look.sidebar_menu, left, line_y, width), new_room_key, cursor); }
+    if let Some(line_y) = foot {
+        info.navigation.tools.rows.push((left, line_y, width, crate::SIDEBAR_TRAY_H));
+        devices::draw_slots(g, info, crate::sidebar_menu::foot_slots(look.sidebar_menu, left, line_y, width), new_room_key, cursor);
+    }
     let shown = devices::shown_device(&info.navigation, &info.machines_col.machines).to_string();
     let machine = info.machines_col.machines.iter().find(|m| m.label == shown);
     let nav = &mut info.navigation;
@@ -1373,6 +1463,13 @@ impl App {
     }
 
     pub(crate) fn sidebar_navigation_right_click(&mut self, cursor: (f32, f32)) -> bool {
+        if let Some(spot) = self.sidebar_tool_spot(cursor) {
+            self.info.navigation.room_menu = Some(RoomMenu { x: cursor.0, y: cursor.1, label: String::new(), window: None, room: String::new(), key: String::new(),
+                pane: None, cell: None, tool: Some(spot) });
+            self.info.machine_menu = None;
+            self.chrome_dirty = true;
+            return true;
+        }
         let action = self.info.navigation.hits.iter()
             .find(|(a, r)| matches!(a, Action::Open { .. }) && hit(cursor, *r))
             .or_else(|| self.info.navigation.hits.iter().find(|(_, r)| hit(cursor, *r)))
@@ -1383,14 +1480,14 @@ impl App {
                 let key = room_key(&label, window, &room);
                 let cell = focus.as_deref().and_then(|pane| self.info.machines_col.machines.iter()
                     .find(|m| m.label == label).and_then(|m| deck_cell_key(m, pane)));
-                self.info.navigation.room_menu = Some(RoomMenu { x: cursor.0, y: cursor.1, label, window, room, key, pane: focus, cell });
+                self.info.navigation.room_menu = Some(RoomMenu { x: cursor.0, y: cursor.1, label, window, room, key, pane: focus, cell, tool: None });
                 self.info.machine_menu = None;
                 self.chrome_dirty = true;
                 return true;
             }
             Some(Action::CloseRoom { label, window, room }) => {
                 let key = room_key(&label, window, &room);
-                self.info.navigation.room_menu = Some(RoomMenu { x: cursor.0, y: cursor.1, label, window, room, key, pane: None, cell: None });
+                self.info.navigation.room_menu = Some(RoomMenu { x: cursor.0, y: cursor.1, label, window, room, key, pane: None, cell: None, tool: None });
                 self.info.machine_menu = None;
                 self.chrome_dirty = true;
                 return true;
@@ -1731,9 +1828,11 @@ impl App {
         let Some(menu) = self.info.navigation.room_menu.take() else { return };
         self.info.navigation.room_menu_rects.clear();
         let mut native = crate::macos_ui::menus::NativeMenu::new();
-        for (action, label) in room_menu_items(&self.info.navigation, &menu) {
+        for line in room_menu_items(&self.info.navigation, &menu) {
             let menu = menu.clone();
-            native.item(crate::macos_ui::menu::Item::new("", label), move |app, _| app.run_room_menu_action(menu, Some(action)));
+            if line.gap { native.separator(); }
+            let action = line.action;
+            native.item(crate::macos_ui::menu::Item::new("", &line.label).checked(line.checked), move |app, _| app.run_room_menu_action(menu, Some(action)));
         }
         self.open_native_menu(native, (menu.x, menu.y));
     }
@@ -1741,6 +1840,10 @@ impl App {
     fn run_room_menu_action(&mut self, menu: RoomMenu, action: Option<RoomMenuAction>) {
         self.chrome_dirty = true;
         match action {
+            Some(RoomMenuAction::Menu(edit)) => self.apply_pane_option(crate::pane_options::Change::SidebarMenu(edit)),
+            Some(RoomMenuAction::UsageOf(id)) => self.settings_apply(SettingsAction::ToggleStatusbarItem(id.to_owned())),
+            Some(RoomMenuAction::Usage(on)) => self.apply_pane_option(crate::pane_options::Change::SidebarUsage(on)),
+            Some(RoomMenuAction::OpenSettings(page)) => { let _ = self.proxy.send_event(UserEvent::OpenSettings(Some(page), None)); }
             Some(RoomMenuAction::Rename) => match menu.window {
                 Some(window) => {
                     let name = room_title(&menu.room).0.to_string();

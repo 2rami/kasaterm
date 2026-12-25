@@ -100,6 +100,8 @@ pub(crate) enum Edit {
     Put(Item, Place),
     /// 한 칸 왼쪽(`false`)·오른쪽(`true`)으로.
     Move(Item, bool),
+    /// 같은 줄에 보이는 이웃과 자리를 바꾼다 — 화면에서 고르면 숨긴 것을 세지 않아야 한 번에 한 칸 움직인다.
+    Swap(Item, bool),
     Reset,
 }
 
@@ -139,6 +141,14 @@ impl Menu {
         self.all().filter(move |(_, at)| *at == place).map(|(item, _)| item)
     }
 
+    /// 같은 줄에서 바로 왼쪽(`false`)·오른쪽(`true`)에 선 메뉴.
+    pub(crate) fn neighbor(self, item: Item, later: bool) -> Option<Item> {
+        let place = self.all().find(|(other, _)| *other == item)?.1;
+        let row: Vec<Item> = self.at(place).collect();
+        let i = row.iter().position(|other| *other == item)?;
+        if later { row.get(i + 1) } else { i.checked_sub(1).and_then(|i| row.get(i)) }.copied()
+    }
+
     pub(crate) fn edited(mut self, edit: Edit) -> Self {
         let at = |menu: &Self, item| menu.order.iter().position(|x| *x == item).unwrap_or(0);
         match edit {
@@ -149,6 +159,11 @@ impl Menu {
                 self.order.swap(i, to);
                 self.places.swap(i, to);
             }
+            Edit::Swap(item, later) => if let Some(other) = self.neighbor(item, later) {
+                let (i, j) = (at(&self, item), at(&self, other));
+                self.order.swap(i, j);
+                self.places.swap(i, j);
+            },
             Edit::Reset => self = Self::default(),
         }
         self
@@ -204,6 +219,17 @@ mod tests {
         let menu = Menu::load(&json!({"sidebar_menu_order": ["new-room", "find", "gone", "find", "settings", "activity"], "sidebar_menu_hidden": ["find"]}));
         assert_eq!(ids(menu, Place::Top), ["new-room", "activity"]);
         assert_eq!(ids(menu, Place::Bottom)[..2], ["settings", "bell"]);
+    }
+
+    #[test]
+    fn swapping_skips_what_is_hidden_and_stays_in_its_row() {
+        let menu = Menu::default().edited(Edit::Put(Item::NewRoom, Place::Off)).edited(Edit::Put(Item::Activity, Place::Top));
+        assert_eq!(ids(menu, Place::Top), ["find", "activity"]);
+        let swapped = menu.edited(Edit::Swap(Item::Find, true));
+        assert_eq!(ids(swapped, Place::Top), ["activity", "find"]);
+        assert_eq!(ids(swapped, Place::Bottom), ids(menu, Place::Bottom));
+        assert_eq!(menu.edited(Edit::Swap(Item::Find, false)), menu, "맨 왼쪽은 그대로");
+        assert_eq!(menu.neighbor(Item::Activity, true), None);
     }
 
     #[test]

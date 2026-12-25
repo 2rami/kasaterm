@@ -5,7 +5,7 @@ use super::appkit_rows::{sketches, stepper, switch};
 use super::sketches::{art, Sketch};
 use crate::macos_ui::settings::{Button, Choice, Control, Group, Page, Ramp, Row};
 use crate::sidebar_menu::{Edit, Place};
-use crate::pane_options::{Change, FocusColor, Header, IconColor, LastTab, PaneOptions, QuickEdge, QuickScreen, SidebarText, Spot, Swipe};
+use crate::pane_options::{Change, FocusColor, Header, IconColor, LastTab, PaneOptions, SidebarText, Spot, Swipe};
 use crate::pane_fill::Fill;
 use crate::window_glass::{Backdrop, WindowGlass};
 
@@ -95,8 +95,10 @@ pub(super) fn appkit_page(s: &Snapshot) -> Page {
     if p.padding_fill != Fill::Off {
         shape.push(switch("칸 머리까지 잇기", p.padding_fill_header, change(Change::PaddingFillHeader(!p.padding_fill_header))));
     }
+    if !crate::rex_band() {
+        shape.push(sketches("칸 머리", Header::CHOICES.map(|(item, _, label)| (label, item == header, SettingsAction::PaneHeader(item), Sketch::Header(item)))));
+    }
     let mut shape = shape
-        .row(sketches("칸 머리", Header::CHOICES.map(|(item, _, label)| (label, item == header, SettingsAction::PaneHeader(item), Sketch::Header(item)))))
         .row(switch("초점 칸 테두리", p.highlight, change(Change::Highlight(!p.highlight))));
     if p.highlight {
         shape.push(Row::new("테두리 색", "", Some(Control::Popup(
@@ -135,22 +137,6 @@ pub(super) fn appkit_page(s: &Snapshot) -> Page {
         .row(switch("프로그램과 폴더로 이름 짓기", p.generated_titles, change(Change::GeneratedTitles(!p.generated_titles)))
             .info("셸이 정한 제목 대신 도는 프로그램과 그 폴더를 보여요. 직접 붙인 이름과 AI 대화 제목은 그대로예요"));
 
-    let quick_key = crate::app_actions::chord(crate::app_actions::QUICK).map(|chord| chord.label(true)).unwrap_or_default();
-    let quick = Group::new(Some("빠른 터미널"))
-        .row(Row::new("어디서나 여닫는 키", "", Some(Control::Key { id: crate::app_actions::QUICK, shown: quick_key })).info("다른 앱을 쓰다가도 이 키로 터미널을 불러요"))
-        .row(sketches("붙일 곳", QuickEdge::CHOICES.map(|(item, _, label)| (label, item == p.quick_edge, change(Change::QuickEdge(item)), Sketch::Quick(item)))))
-        .row(Row::new("띄울 화면", "", Some(Control::Popup(
-            QuickScreen::CHOICES.map(|(item, _, label)| Choice::new(label, item == p.quick_screen, change(Change::QuickScreen(item)))).to_vec(),
-        ))))
-        .row(stepper("너비", p.quick_width, (20..=100).step_by(10), |n| format!("{n}%"), |n| change(Change::QuickWidth(n))))
-        .row(stepper("높이", p.quick_height, (20..=100).step_by(5), |n| format!("{n}%"), |n| change(Change::QuickHeight(n))))
-        .row(stepper("이 창만의 투명도", p.quick_transparency, (0..=100).step_by(10), |n| if n == 0 { "창 설정대로".into() } else { format!("{n}%") },
-            |n| change(Change::QuickTransparency(n))))
-        .row(switch("다른 창을 누르면 숨기기", p.quick_hide_on_blur, change(Change::QuickHideOnBlur(!p.quick_hide_on_blur))))
-        .row(switch("화면 공유에서 숨기기", p.quick_private, change(Change::QuickPrivate(!p.quick_private))));
-    let summon_key = crate::app_actions::chord(crate::app_actions::SUMMON).map(|chord| chord.label(true)).unwrap_or_default();
-    let quick = quick.row(Row::new("카사텀을 부르는 키", "",
-        Some(Control::Key { id: crate::app_actions::SUMMON, shown: summon_key })).info("어디서나 앱을 앞으로 부르고, 앞에 있으면 숨겨요"));
     let motion = Group::new(Some("움직임과 트랙패드"))
         .row(Row::new("움직임", "", Some(Control::Segmented(
             crate::motion::Style::CHOICES.map(|(item, _, label)| Choice::new(label, item == p.motion, change(Change::Motion(item)))).to_vec(),
@@ -162,7 +148,7 @@ pub(super) fn appkit_page(s: &Snapshot) -> Page {
     let floating = Group::new(Some("떠 있는 창"))
         .row(sketches("접은 창이 설 구석", Spot::CORNERS.map(|(item, _, label)| (label, item == p.float_corner, change(Change::FloatCorner(item)), Sketch::Spot(item)))));
 
-    Page { note: None, groups: vec![sidebar, menu, motion, backdrops, shape, focus, tabs, floating, quick] }
+    Page { note: None, groups: vec![sidebar, menu, motion, backdrops, shape, focus, tabs, floating] }
 }
 
 fn slider(label: &str, setting: RangeSetting, value: u8, action: Ramp) -> Row {

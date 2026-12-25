@@ -11,7 +11,7 @@ fn shown(id: &str) -> String {
 pub(super) fn appkit_page(_s: &Snapshot) -> crate::macos_ui::settings::Page {
     use crate::macos_ui::settings::{Button, Control, Group, Page, Row};
     let groups = Kind::ALL.iter().map(|(kind, title)| {
-        ACTIONS.iter().filter(|action| action.group == *kind).fold(Group::new(Some(title)), |group, action| {
+        ACTIONS.iter().filter(|action| action.group == *kind && action.listed()).fold(Group::new(Some(title)), |group, action| {
             let key = Control::Key { id: action.id, shown: shown(action.id) };
             let control = if app_actions::custom(action.id).is_some() {
                 Control::Inline(vec![Control::Buttons(vec![Button::new("기본 키로", SettingsAction::Shortcut(action.id, None))]), key])
@@ -29,7 +29,7 @@ pub(super) fn paint(g: &mut gpu::GpuRenderer, s: &Snapshot, hits: &mut Vec<Hit>,
     for (kind, title) in Kind::ALL {
         section_title(g, x, *y, title, "");
         *y += 54.0;
-        for action in ACTIONS.iter().filter(|action| action.group == kind) {
+        for action in ACTIONS.iter().filter(|action| action.group == kind && action.listed()) {
             let label = crate::native_strings::text(action.label).into_owned();
             draw_text(g, x, *y + 14.0, &label, 13.0, theme::text(), false);
             let key = shown(action.id);

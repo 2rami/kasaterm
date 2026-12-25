@@ -27,12 +27,9 @@ pub(crate) fn install(window: &Window) -> bool {
     let effect = NSVisualEffectView::initWithFrame(NSVisualEffectView::alloc(mtm), view.frame());
     effect.setMaterial(NSVisualEffectMaterial::Sidebar);
     effect.setBlendingMode(NSVisualEffectBlendingMode::BehindWindow);
-    // 검증 리그 창은 키 창이 아니라 늘 비활성 모습(흐림 없는 평평한 색)으로 선다. 활성 모습을 찍을 때만 켠다.
-    effect.setState(if crate::verification_run() && std::env::var_os("KASATERM_TEST_MATERIAL_ACTIVE").is_some() {
-        NSVisualEffectState::Active
-    } else {
-        NSVisualEffectState::FollowsWindowActiveState
-    });
+    // 창이 뒤로 가면 평평한 색으로 바뀌는 기본 동작을 쓰지 않는다 — 설정 창에서 「유리」를 고르는 동안 본창은 늘 뒤에 있어,
+    // 고른 것이 안 보였다.
+    effect.setState(NSVisualEffectState::Active);
     effect.setAutoresizingMask(
         NSAutoresizingMaskOptions::ViewWidthSizable | NSAutoresizingMaskOptions::ViewHeightSizable,
     );

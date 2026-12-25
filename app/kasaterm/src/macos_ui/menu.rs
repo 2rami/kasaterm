@@ -178,6 +178,16 @@ fn schedule_open() {
     }
 }
 
+/// 화면 아래로 넘칠 만큼만 위로 올린 자리. AppKit 은 자리를 준 메뉴를 옮기지 않고 잘라 굴리게 해서, 창 맨 아래 단추에서 열면 두어 줄만 보였다.
+fn fitted(menu: &NSMenu, view: &NSView, at: NSPoint) -> NSPoint {
+    let Some(window) = view.window() else { return at };
+    let Some(floor) = window.screen().map(|screen| screen.visibleFrame().origin.y) else { return at };
+    let top = window.convertPointToScreen(view.convertPoint_toView(at, None)).y;
+    let over = floor + 6.0 - (top - menu.size().height);
+    if over <= 0.0 { return at; }
+    NSPoint::new(at.x, if view.isFlipped() { at.y - over } else { at.y + over })
+}
+
 fn run_pending() {
     let Some(pending) = PENDING.with(|p| p.borrow_mut().take()) else { return };
     CURRENT.with(|c| *c.borrow_mut() = Some(pending.menu.clone()));
@@ -185,7 +195,7 @@ fn run_pending() {
     super::capture::menu_opened();
     schedule_rig_pick();
     let opened = std::time::Instant::now();
-    let chose = pending.menu.popUpMenuPositioningItem_atLocation_inView(None, pending.at, Some(&pending.view));
+    let chose = pending.menu.popUpMenuPositioningItem_atLocation_inView(None, fitted(&pending.menu, &pending.view, pending.at), Some(&pending.view));
     if crate::verification_run() {
         eprintln!("macui menu: {:.0}ms 열림, 고름={chose}", opened.elapsed().as_secs_f64() * 1000.0);
     }

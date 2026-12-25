@@ -709,6 +709,19 @@ fn store_palette(p: &Palette) {
     }
 }
 
+/// 초점 없는 칸 바탕이 물러나는 색 — 창 바탕이다. 칸과 창 바탕이 같은 테마에서는 끝까지 올려도 그대로라, 그때는 조금 어둡게 간다.
+pub(crate) fn receded_ground() -> [u8; 4] {
+    recede_toward(pane_bg(), titlebar_bg())
+}
+
+fn recede_toward(pane: [u8; 4], window: [u8; 4]) -> [u8; 4] {
+    let apart = (0..3).map(|i| u32::from(pane[i].abs_diff(window[i]))).sum::<u32>();
+    if apart >= 24 { return window; }
+    let keep = if is_light(pane) { 90 } else { 72 };
+    [0, 1, 2, 3].map(|i| if i == 3 { pane[3] } else { (u32::from(pane[i]) * keep / 100) as u8 })
+}
+
+
 /// 배경이 밝은 쪽인가. ITU-R BT.601 휘도 — 사람이 느끼는 밝기에 맞춰 녹색에
 /// 가중치를 준다. 단순 평균은 순수 파랑(#0000FF)을 밝다고 판정한다.
 fn is_light(bg: [u8; 4]) -> bool {
@@ -2681,6 +2694,16 @@ mod custom_accent_tests {
 #[cfg(test)]
 mod settings_surface_tests {
     use super::*;
+
+    #[test]
+    fn an_unfocused_pane_recedes_in_every_theme() {
+        let same = [38, 44, 52, 255];
+        let gone = recede_toward(same, same);
+        assert!((0..3).all(|i| gone[i] < same[i]), "창과 칸 바탕이 같아도 물러난 것이 보인다");
+        assert_eq!(recede_toward(same, [90, 96, 104, 255]), [90, 96, 104, 255]);
+        let light = recede_toward([255, 255, 255, 255], [250, 250, 250, 255]);
+        assert!(light[0] < 240 && light[0] > 200);
+    }
     use kasa_gridview::palette::{contrast_of, luminance};
 
     fn ratio(a: [u8; 4], b: [u8; 4]) -> f32 {

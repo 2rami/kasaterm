@@ -1400,10 +1400,8 @@ impl App {
                 }
             }
             SettingsAction::PaneHeader(header) => {
-                if pane_options::Header::current() != header {
-                    socket::write_setting("pane_header", serde_json::json!(header.id()));
-                    self.reload_pane_options(&socket::read_settings());
-                }
+                socket::write_setting("pane_header", serde_json::json!(header.id()));
+                self.reload_pane_options(&socket::read_settings());
             }
             SettingsAction::PaneOption(change) => self.apply_pane_option(change),
             SettingsAction::Shortcut(id, text) => self.set_shortcut(id, text.as_deref()),

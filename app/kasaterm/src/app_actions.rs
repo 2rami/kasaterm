@@ -134,6 +134,16 @@ pub(crate) fn find(id: &str) -> Option<&'static Action> {
 }
 
 impl Action {
+    /// 지금 배치에서 고를 것이 있는 명령인가 — 칸 머리는 머리가 제목 띠를 겸하는 배치에서 늘 서 있다.
+    pub(crate) fn offered(&self) -> bool {
+        !(crate::rex_band() && self.id.starts_with("view.header."))
+    }
+
+    /// 「단축키」 쪽에 세우나. 빠른 터미널은 키를 정해 쓰던 사람에게만 보인다.
+    pub(crate) fn listed(&self) -> bool {
+        self.offered() && (self.id != QUICK || chord(QUICK).is_some())
+    }
+
     fn default_chord(&self) -> Option<Chord> {
         let mac = cfg!(target_os = "macos");
         kasa_lua::parse_chord(if mac { self.mac } else { self.other }, mac).ok()

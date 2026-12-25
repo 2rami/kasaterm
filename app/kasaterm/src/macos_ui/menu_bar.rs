@@ -39,10 +39,6 @@ const VIEW: &[Line] = &[
     Check("view.sidebar"), Check("view.activity"), Check("view.files"), Check("view.toolbar"), Sep,
     Sub("사이드바 위치", &[Named("view.place.left", "왼쪽", true), Named("view.place.right", "오른쪽", true), Named("view.place.top", "위에 탭으로", true)]),
     Sub("화면 밝기", &[Named("view.look.system", "시스템", true), Named("view.look.light", "밝게", true), Named("view.look.dark", "어둡게", true)]),
-    Sub("칸 머리", &[
-        Named("view.header.bar", "항상", true), Named("view.header.hover", "마우스를 올릴 때", true),
-        Named("view.header.hidden", "숨김", true), Named("view.header.handle", "점 세 개", true),
-    ]),
     Act("settings.themes"), Sep,
     Act("view.bigger"), Act("view.smaller"), Act("view.actual"),
     Sub("칸 글자", &[Named("pane.bigger", "크게", false), Named("pane.smaller", "작게", false), Named("pane.actual", "원래 크기", false)]), Sep,

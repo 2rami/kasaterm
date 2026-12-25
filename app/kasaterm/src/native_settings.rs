@@ -3273,7 +3273,6 @@ pub(crate) fn paint(g: &mut gpu::GpuRenderer, snapshot: &Snapshot) -> PaintOutpu
                 paint_window_backdrop(g, snapshot, &mut hits, content_x, &mut y, content_w);
             }
             paint_window_panes(g, snapshot, &mut hits, content_x, &mut y, content_w);
-            paint_quick_terminal(g, snapshot, &mut hits, content_x, &mut y, content_w);
         }
         SettingsCat::Notifications => notifications::paint_notifications(g, snapshot, &mut hits, content_x, &mut y, content_w),
         SettingsCat::Shortcuts => shortcuts::paint(g, snapshot, &mut hits, content_x, &mut y, content_w),
@@ -3801,29 +3800,6 @@ fn paint_motion(g: &mut gpu::GpuRenderer, s: &Snapshot, hits: &mut Vec<Hit>, x: 
     *y += 12.0;
 }
 
-/// 어디서나 듣는 키는 맥에만 있어 여기서는 자리와 크기만 고른다(여닫기는 「단축키」의 「빠른 터미널」).
-fn paint_quick_terminal(g: &mut gpu::GpuRenderer, s: &Snapshot, hits: &mut Vec<Hit>, x: f32, y: &mut f32, w: f32) {
-    use crate::pane_options::{Change, QuickEdge, QuickScreen};
-    let p = s.pane_options;
-    let change = SettingsAction::PaneOption;
-    let sizes = [30, 45, 60, 80, 100].map(|n| (format!("{n}%"), n));
-    section_title(g, x, *y, "빠른 터미널", "");
-    *y += 54.0;
-    sketches::row(g, s, hits, x, y, w, "붙일 곳",
-        &QuickEdge::CHOICES.map(|(item, _, label)| (label, item == p.quick_edge, change(Change::QuickEdge(item)), Sketch::Quick(item))));
-    choice_row(g, s, hits, x, y, w, "띄울 화면",
-        &QuickScreen::CHOICES.map(|(item, _, label)| (label, item == p.quick_screen, change(Change::QuickScreen(item)))));
-    choice_row(g, s, hits, x, y, w, "너비",
-        &sizes.clone().map(|(label, n)| (label, n == p.quick_width, change(Change::QuickWidth(n)))));
-    choice_row(g, s, hits, x, y, w, "높이",
-        &sizes.map(|(label, n)| (label, n == p.quick_height, change(Change::QuickHeight(n)))));
-    let clear = if p.quick_transparency == 0 { "창 설정대로".to_string() } else { format!("{}%", p.quick_transparency) };
-    ordered_stepper_row(g, s, hits, x, y, w, "이 창만의 투명도", &clear, p.quick_transparency,
-        (0..=100).step_by(10).map(|n| (n, change(Change::QuickTransparency(n)))));
-    toggle_row(g, s, hits, x, y, w, "다른 창을 누르면 숨기기", p.quick_hide_on_blur, change(Change::QuickHideOnBlur(!p.quick_hide_on_blur)));
-    *y += 12.0;
-}
-
 fn paint_window_backdrop(
     g: &mut gpu::GpuRenderer, s: &Snapshot, hits: &mut Vec<Hit>, x: f32, y: &mut f32, w: f32,
 ) {
@@ -4113,7 +4089,7 @@ fn paint_window_panes(g: &mut gpu::GpuRenderer, s: &Snapshot, hits: &mut Vec<Hit
     }
     let header = Header::current();
     let headers = Header::CHOICES.map(|(item, _, label)| (label, item == header, SettingsAction::PaneHeader(item), Sketch::Header(item)));
-    sketches::row(g, s, hits, x, y, w, "칸 머리", &headers);
+    if !crate::rex_band() { sketches::row(g, s, hits, x, y, w, "칸 머리", &headers); }
     toggle_row(g, s, hits, x, y, w, "초점 칸 테두리", p.highlight, change(Change::Highlight(!p.highlight)));
     if p.highlight {
         let colors = FocusColor::CHOICES.map(|(item, _, label)| (label, item == p.focus_color, change(Change::FocusColor(item))));

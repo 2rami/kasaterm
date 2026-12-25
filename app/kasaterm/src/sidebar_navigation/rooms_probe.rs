@@ -84,6 +84,35 @@ impl App {
                 click(self, bell);
                 check("bell_opens_the_notices", matches!(self.statusbar.popover, Some((state::StatusbarPopover::Notes, _))));
                 self.statusbar.popover = None;
+                paint(self);
+                use crate::sidebar_menu::{Edit, Item, Place};
+                let right = |app: &mut Self, r: Option<Rect>| {
+                    let Some(r) = r else { return Vec::new() };
+                    move_to(app, r);
+                    app.window_event(event_loop, app.window.as_ref().unwrap().id(), WindowEvent::MouseInput {
+                        device_id: winit::event::DeviceId::dummy(), state: ElementState::Pressed, button: MouseButton::Right });
+                    let menu = app.info.navigation.room_menu.take();
+                    menu.as_ref().map(|menu| room_menu_items(&app.info.navigation, menu).into_iter().map(|line| (line.action, line.label)).collect()).unwrap_or_default()
+                };
+                let menu = right(self, bell);
+                check("right_click_on_a_button_opens_its_menu", menu.iter().any(|(_, label)| label == "알림 숨기기") && menu.last().is_some_and(|(_, label)| label == "알림 설정…"));
+                let blank = RoomMenu { x: 0.0, y: 0.0, label: String::new(), window: None, room: String::new(), key: String::new(), pane: None, cell: None, tool: None };
+                self.run_room_menu_action(blank.clone(), Some(RoomMenuAction::Menu(Edit::Put(Item::Bell, Place::Off))));
+                paint(self);
+                check("hiding_takes_the_button_away", self.sidebar_tool_rect(Item::Bell).is_none());
+                let find = self.sidebar_tool_rect(Item::Find);
+                let menu = right(self, find);
+                let back = menu.iter().find(|(_, label)| label == "알림 꺼내기").map(|(action, _)| *action);
+                self.run_room_menu_action(blank, back);
+                paint(self);
+                check("another_button_brings_it_back", self.sidebar_tool_rect(Item::Bell).is_some());
+                let row = self.info.navigation.tools.rows.last().copied();
+                let menu = right(self, row.map(|r| (r.0 + r.2 * 0.5, r.1 + r.3 * 0.5, 1.0, 1.0)));
+                check("empty_row_reaches_the_settings", menu.last().is_some_and(|(_, label)| label == "사이드바 설정…"));
+                // 메뉴를 바꾸면 설정 파일을 다시 읽어, 메모리에만 켜 둔 방 접기와 기기 줄이 풀린다.
+                self.pane_options.rooms_fold = true;
+                self.pane_options.device_row = true;
+                paint(self);
             }
             5 => {
                 let active = self.active_window;

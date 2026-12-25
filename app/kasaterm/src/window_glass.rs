@@ -3,8 +3,9 @@ use serde::{Deserialize, Serialize};
 use winit::window::{Window, WindowAttributes};
 
 const KEY: &str = "window_glass";
-/// 맥 재질 위에 얹는 칸 밖 팔레트 색의 불투명도(0..=255) — 테마 색으로 물들일 때와 재질을 그대로 둘 때.
-const MATERIAL_TINT: [u8; 2] = [89, 217];
+/// 맥 재질 위에 얹는 칸 밖 팔레트 색의 불투명도(0..=255) — 재질을 그대로 둘 때와 테마 색으로 물들일 때.
+/// 물들일 때 85%로 덮던 때는 불투명과 구분되지 않아 「유리」를 눌러도 아무것도 안 바뀐 것처럼 보였다(2026-12-25).
+const MATERIAL_TINT: [u8; 2] = [38, 140];
 static TINTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 
 pub(crate) fn set_tinted(on: bool) {

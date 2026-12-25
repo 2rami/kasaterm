@@ -1574,7 +1574,7 @@ impl App {
                 ligature_overlays: Some(&s.ligature_overlays),
                 origin_px: s.origin_px,
                 text_opacity: s.text_opacity,
-                recede: (s.recede > 0).then(|| (theme::titlebar_bg(), s.recede)),
+                recede: (s.recede > 0).then(|| (theme::receded_ground(), s.recede)),
                 clip: s.clip,
                 font_scale: s.font_scale,
                 links: s.links.clone(),
@@ -2323,7 +2323,7 @@ impl App {
             let card_radius = theme::radius_md();
             for ((_, x, y, w, h), slot) in footer_slots.iter().zip(&slots) {
                 g.backdrop_round_rect((*x, *y, *w, *h), card_radius,
-                    kasa_gridview::palette::toward(theme::pane_bg(), theme::titlebar_bg(), slot.recede));
+                    kasa_gridview::palette::toward(theme::pane_bg(), theme::receded_ground(), slot.recede));
             }
             if let Some(seat) = seat_card {
                 g.backdrop_round_rect(seat.tuple(), card_radius, theme::pane_bg());

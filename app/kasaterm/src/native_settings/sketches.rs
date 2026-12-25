@@ -2,7 +2,7 @@
 //! 같은 픽셀을 쓴다. 색은 지금 테마를 따른다.
 
 use super::*;
-use crate::pane_options::{Header, QuickEdge, Side, Spot};
+use crate::pane_options::{Header, Side, Spot};
 use crate::window_glass::Backdrop;
 
 pub(super) const W: u32 = 88;
@@ -37,7 +37,6 @@ pub(super) enum Sketch {
     Density { compact: bool },
     Header(Header),
     Cursor(cursor::CursorShape),
-    Quick(QuickEdge),
     Spot(Spot),
 }
 
@@ -287,18 +286,6 @@ impl Sketch {
                     _ => b.fill((51.0, 18.0, 10.0, 18.0), 1.0, ink.accent),
                 }
             }
-            Self::Quick(edge) => {
-                b.fill(WINDOW, 0.0, ink.side);
-                let area = match edge {
-                    QuickEdge::Top => (wx, wy, ww, 20.0),
-                    QuickEdge::Bottom => (wx, wy + wh - 20.0, ww, 20.0),
-                    QuickEdge::Left => (wx, wy, 32.0, wh),
-                    QuickEdge::Right => (wx + ww - 32.0, wy, 32.0, wh),
-                    QuickEdge::None => (24.0, 15.0, 40.0, 26.0),
-                };
-                b.fill(area, if edge == QuickEdge::None { 4.0 } else { 0.0 }, ink.accent);
-                lines(b, area.0 + 5.0, area.1 + 6.0, &[14.0, 9.0], theme::with_alpha(ink.pane, 190));
-            }
             Self::Spot(spot) => {
                 window(b, &ink);
                 let x = match spot.side { Side::Left => wx + 3.0, Side::Center => wx + (ww - 26.0) / 2.0, Side::Right => wx + ww - 29.0 };
@@ -380,7 +367,6 @@ mod tests {
             [false, true].map(|compact| Sketch::Density { compact }).to_vec(),
             Header::CHOICES.map(|(header, ..)| Sketch::Header(header)).to_vec(),
             [cursor::CursorShape::Block, cursor::CursorShape::Bar, cursor::CursorShape::Underline].map(Sketch::Cursor).to_vec(),
-            QuickEdge::CHOICES.map(|(edge, ..)| Sketch::Quick(edge)).to_vec(),
             Spot::NOTICE.map(|(spot, ..)| Sketch::Spot(spot)).to_vec(),
         ];
         for group in groups {

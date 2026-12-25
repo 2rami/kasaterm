@@ -33,7 +33,9 @@ impl Header {
         choice_id(self, &Self::CHOICES)
     }
 
+    /// 맨 윗줄 칸의 머리가 제목 띠를 겸하는 동안(맥 본창, 도구 막대를 숨기지 않았을 때)은 늘 서 있어야 해서 고를 것이 없다. 예전에 고른 값도 여기서는 쓰지 않는다.
     pub(crate) fn current() -> Self {
+        if crate::rex_band() { return Self::Handle; }
         match HEADER.load(Ordering::Relaxed) {
             1 => Self::Always,
             2 => Self::Hover,
@@ -406,13 +408,6 @@ pub(crate) enum Change {
     DeviceRow(bool),
     RoomsFold(bool),
     SidebarUsage(bool),
-    QuickEdge(QuickEdge),
-    QuickScreen(QuickScreen),
-    QuickTransparency(u8),
-    QuickWidth(u8),
-    QuickHeight(u8),
-    QuickHideOnBlur(bool),
-    QuickPrivate(bool),
 }
 
 impl App {
@@ -469,13 +464,6 @@ impl App {
             PinchZoom(on) => ("pinch_zoom", json!(on)),
             ActivityByRoom(on) => ("activity_group", json!(if on { "room" } else { "priority" })),
             ActivityIdle(on) => ("activity_idle", json!(on)),
-            QuickScreen(screen) => ("quick_terminal_screen", json!(choice_id(screen, &self::QuickScreen::CHOICES))),
-            QuickTransparency(percent) => ("quick_terminal_transparency", json!(percent)),
-            QuickEdge(edge) => ("quick_terminal_edge", json!(choice_id(edge, &self::QuickEdge::CHOICES))),
-            QuickWidth(percent) => ("quick_terminal_width", json!(percent)),
-            QuickHeight(percent) => ("quick_terminal_height", json!(percent)),
-            QuickHideOnBlur(on) => ("quick_terminal_hide_on_blur", json!(on)),
-            QuickPrivate(on) => ("quick_terminal_private", json!(on)),
         };
         if matches!(option, Toolbar(_)) {
             self.band_flipped = false;

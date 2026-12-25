@@ -66,14 +66,13 @@ fn themes(s: &Snapshot) -> Vec<Group> {
     };
     let of = |light: bool| s.palettes.iter().filter(move |p| p.key != "system" && p.light == light);
     let picked = if follow { if light_now { &s.system_light } else { &s.system_dark } } else { &s.theme };
-    let cards = of(light_now)
+    let cards = |light: bool, picked: &String| Some(Control::Tiles(of(light)
         .map(|p| (
-            Choice::new(p.label.clone(), &p.key == picked, SettingsAction::PickTheme(light_now, p.key.clone())),
+            Choice::new(p.label.clone(), &p.key == picked, SettingsAction::PickTheme(light, p.key.clone())),
             Art { key: format!("palette:{:x}:{}", p.tint, p.key), image: palette_image },
         ))
-        .collect();
+        .collect()));
     let other = if light_now { &s.system_dark } else { &s.system_light };
-    let others = of(!light_now).map(|p| Choice::new(p.label.clone(), &p.key == other, SettingsAction::PickTheme(!light_now, p.key.clone()))).collect();
     let mut actions = vec![
         Button::new("현재 색으로 복제", SettingsAction::StartCustomTheme),
         Button::new("테마 파일 가져오기", SettingsAction::ImportTheme),
@@ -87,10 +86,11 @@ fn themes(s: &Snapshot) -> Vec<Group> {
             ("밝게", !follow && light_now, SettingsAction::ThemeMode(s.system_light.clone()), Sketch::Bright(Bright::Light)),
             ("어둡게", !follow && !light_now, SettingsAction::ThemeMode(s.system_dark.clone()), Sketch::Bright(Bright::Dark)),
         ]))
-        .row(Row::new("", "", Some(Control::Tiles(cards))));
+        .row(Row::new("", "", cards(light_now, picked)));
     // 시스템을 따르지 않을 때 고르면 화면 밝기가 바로 뒤집혀, 그때는 위 「화면 밝기」로만 건너간다.
     if follow {
-        group.push(Row::new(if light_now { "어두울 때 테마" } else { "밝을 때 테마" }, "", Some(Control::Popup(others))));
+        group.push(Row::new(if light_now { "어두울 때 테마" } else { "밝을 때 테마" }, "", None));
+        group.push(Row::new("", "", cards(!light_now, other)));
     }
     group.push(Row::new("새 테마", "", Some(Control::Buttons(actions))).info("Ghostty 테마 파일과 iTerm 색 파일을 읽어요"));
     vec![group]
