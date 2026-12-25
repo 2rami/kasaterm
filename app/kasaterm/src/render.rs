@@ -210,6 +210,7 @@ impl SidebarRowInfo {
             busy: self.busy,
             secs: self.busy_secs,
             signal: self.signal,
+            running_behind: self.bg_active,
             behind: self.behind.clone(),
         }
     }
@@ -288,7 +289,7 @@ pub(crate) fn map_cell(
 }
 
 /// 네 변을 화면 점에 맞춘 사각.
-fn snapped(scale: f32, (x, y, w, h): (f32, f32, f32, f32)) -> (f32, f32, f32, f32) {
+pub(crate) fn snapped(scale: f32, (x, y, w, h): (f32, f32, f32, f32)) -> (f32, f32, f32, f32) {
     let at = |v: f32| (v * scale).round() / scale;
     (at(x), at(y), at(x + w) - at(x), at(y + h) - at(y))
 }

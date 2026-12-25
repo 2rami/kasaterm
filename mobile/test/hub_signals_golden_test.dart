@@ -92,13 +92,13 @@ void main() {
       });
       await tester.pump();
       final framed = {for (final f in tester.widgetList<SignalFrame>(find.byType(SignalFrame))) f.signal};
-      expect(framed, {null, PaneSignal.yours, PaneSignal.trouble, PaneSignal.compacting});
+      expect(framed, {null, PaneSignal.yours, PaneSignal.trouble, PaneSignal.compacting, PaneSignal.behind});
       expect(find.text('62%'), findsOneWidget);
       expect(find.text('12분'), findsOneWidget);
       for (final word in ['확인', '오류', '완료']) {
         expect(find.text(word), findsOneWidget);
       }
-      expect(find.byType(StudentWalk), findsNothing, reason: '얼굴은 가만히 있고 그림과 낱말이 말한다');
+      expect(find.byType(StudentWalk), findsOneWidget, reason: '하는 중인 칸만 걷고 나머지는 얼굴이 가만히 있다');
       await expectLater(find.byType(HubScreen), matchesGoldenFile('goldens/hub_signals_$name.png'));
     });
   }

@@ -16,7 +16,9 @@ pub(crate) struct Person {
     pub busy: bool,
     pub secs: Option<u64>,
     pub signal: Option<PaneSignal>,
-    /// 뒤에서 도는 일.
+    /// 뒤에서 도는 일이 있다. 끝남을 아직 못 봤어도 참이다.
+    pub running_behind: bool,
+    /// 그 일의 이름.
     pub behind: Option<crate::agent_state::Behind>,
 }
 
@@ -141,17 +143,27 @@ pub(crate) fn cell(g: &mut gpu::GpuRenderer, (x, y, w, h): Rect, p: &Person, mar
     if let Some(tone) = tone { ground = theme::lerp(ground, tone, 0.15); }
     let r = 9.0_f32.min(h * 0.3);
     g.round_rect_fill(x, y, w, h, r, ground);
-    // 보는 칸은 글자색 테를 두른다 — 바탕만 밝히면 어디를 보고 있는지 안 보인다. 그 칸이 부르면 상태의 테는 한 겹 안에 선다.
+    // 보는 칸은 글자색 테를 두른다 — 바탕만 밝히면 어디를 보고 있는지 안 보이고, 기기색으로 두르면 노란 기기가 「확인」과 헷갈린다. 그 칸이 부르거나 뒤에서 돌면 상태의 테는 한 겹 안에 선다.
     let inset = if seat.cur && !seat.drop { 3.0 } else { 0.0 };
     if seat.drop { g.round_rect_stroke(x, y, w, h, r, 1.5, theme::accent()); }
     else {
         if let Some(tone) = tone { g.round_rect_stroke(x + inset, y + inset, w - 2.0 * inset, h - 2.0 * inset, (r - inset).max(2.0), 1.2, theme::with_alpha(tone, 0xc0)); }
-        if seat.cur { g.round_rect_stroke(x, y, w, h, r, 1.5, theme::with_alpha(theme::text(), 0xd8)); }
+        if p.running_behind && !p.busy && !calls {
+            let (x, y, w, h) = crate::render::snapped(g.scale(), (x + inset, y + inset, w - 2.0 * inset, h - 2.0 * inset));
+            let r = (r - inset).max(2.0);
+            g.round_rect_stroke(x, y, w, h, r, 1.5, PaneSignal::Behind.tone());
+            crate::pane_signal::dash(g, (x, y, w, h), r, 1.5, ground);
+        }
+        if seat.cur { g.round_rect_stroke(x, y, w, h, r, 2.0, theme::with_alpha(theme::text(), 0xd8)); }
     }
     let face = FACE.min(h - 6.0).min(w - 6.0);
     let narrow = w < 74.0;
     let (fx, fy) = (if narrow { x + (w - face) * 0.5 } else { x + 8.0 }, y + (h - face) * 0.5);
-    let drawn = !p.who.is_empty() && {
+    // 하는 중이면 걷는다. 전신 그림이라 얼굴 자리 그대로면 얼굴보다 작아 보여 조금 키운다.
+    let walk = (face + 10.0).min(h - 2.0);
+    let by = (walk - face) * 0.5;
+    let walked = p.busy && p.signal.is_none() && crate::sprites::draw_student_walk(g, &p.who, fx - by, fy - by, walk, crate::sprites::anim_phase_secs());
+    let drawn = walked || !p.who.is_empty() && {
         g.round_rect_fill(fx, fy, face, face, face * 0.5, theme::lerp(base, theme::text(), 0.17));
         crate::sprites::draw_student_face(g, &p.who, fx, fy, face)
     };

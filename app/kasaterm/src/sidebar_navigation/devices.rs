@@ -83,6 +83,11 @@ fn short_name(g: &mut gpu::GpuRenderer, name: &str, room: f32, size: f32) -> Str
     crate::screenread::clip_px(g, name, size, true, room)
 }
 
+/// 목록 옆 줄의 색. 이 기기는 빈 문자열.
+pub(super) fn line(key: &str) -> [u8; 4] {
+    crate::render::pane_identity::device_line(if key.is_empty() { crate::info::local_machine_name() } else { key })
+}
+
 fn step(named: bool) -> f32 {
     if named { STEP } else { STEP_BARE }
 }
@@ -178,6 +183,8 @@ pub(super) fn draw_tabs(g: &mut gpu::GpuRenderer, info: &mut state::InfoState, c
         g.hover_pointer |= hover;
         let tint = crate::render::pane_identity::device_shade(theme::surface(), label);
         let ground = if on { if online { tint } else { theme::surface_active() } }
+            // 안 고른 기기도 제 색을 옅게 깐다 — 아이콘 선에만 색이 있으면 네 대가 다 같은 회색 동그라미로 보인다.
+            else if online { theme::lerp(base, tint, if hover { 0.42 } else { 0.28 }) }
             else { theme::lerp(base, theme::text(), if hover { 0.16 } else { 0.09 }) };
         let (x, y) = (r.0 + (r.2 - size) * 0.5, r.1 + 4.0);
         g.round_rect_fill(x, y, size, size, if on { size / 3.0 } else { size * 0.5 }, ground);

@@ -12,6 +12,7 @@ import '../pane_signal.dart';
 import '../server.dart';
 import '../status_style.dart';
 import '../student_art.dart';
+import '../student_walk.dart';
 import '../weather/card.dart';
 import '../weather/model.dart';
 import 'hub_drag.dart';
@@ -292,14 +293,13 @@ class _HubCellState extends State<HubCell> {
     // 넘겨서 보고 있는 탭이 이 칸의 얼굴이다 — 자리 칸은 대개 첫 탭이라 그대로 두면 뒤에 숨은 학생이 안 나온다.
     final p = (tabbed && _page < tabs.length ? tabs[_page] : null) ?? widget.pane;
     final scheme = Theme.of(context).colorScheme;
+    // 뒤에서 도는 중은 이 학생의 백그라운드 일이거나, 같은 칸 뒤 탭의 학생이 일하는 중이다(데스크톱 `bg_tab_busy`).
+    final behindTab = p != null && tabs.any((t) => t != null && t.id != p.id && t.isBusy);
     final signal = p == null || !widget.online
         ? null
-        : paneSignalOf(
-            p,
-            unseen: UnseenDone.of(context, p),
-            // 뒤에서 도는 중은 이 학생의 백그라운드 일이거나, 같은 칸 뒤 탭의 학생이 일하는 중이다(데스크톱 `bg_tab_busy`).
-            behindTab: tabs.any((t) => t != null && t.id != p.id && t.isBusy),
-          );
+        : paneSignalOf(p, unseen: UnseenDone.of(context, p), behindTab: behindTab);
+    // 점선은 못 본 끝남에 가려지지 않는다 — 말은 「완료」인데 뒤에서 아직 도는 칸이 쉬는 칸처럼 보인다.
+    final edge = signal != PaneSignal.done ? signal : (p!.bgActive || behindTab ? PaneSignal.behind : null);
     final corners = BorderRadius.circular(Look.cellRadius);
     final body = Material(
       color: Colors.transparent,
@@ -338,9 +338,10 @@ class _HubCellState extends State<HubCell> {
           border: here ? Border.all(color: scheme.onSurface.withValues(alpha: 0.7), width: Look.signalEdge) : null,
         ),
         child: SignalFrame(
-          // 끝난 칸과 뒤에서 도는 칸은 그림과 낱말로만 말한다 — 테까지 두르면 부르는 칸이 묻힌다.
-          signal: signal == PaneSignal.done || signal == PaneSignal.behind ? null : signal,
-          radius: Look.cellRadius,
+          // 끝난 칸은 그림과 낱말로만 말한다 — 테까지 두르면 부르는 칸이 묻힌다.
+          signal: edge,
+          radius: here ? Look.cellRadius - 3 : Look.cellRadius,
+          inset: here ? const EdgeInsets.all(3) : EdgeInsets.zero,
           percent: p?.compactPct,
           child: p == null || !widget.online
               ? body
@@ -370,7 +371,7 @@ class _HubCellState extends State<HubCell> {
   Widget _content(BuildContext context, Pane? p, PaneSignal? signal) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    final face = ClipOval(
+    final still = ClipOval(
       child: SizedBox.square(
         dimension: Look.cellFace,
         child: p == null
@@ -381,7 +382,18 @@ class _HubCellState extends State<HubCell> {
               ),
       ),
     );
-    if (p == null) return Center(child: face);
+    if (p == null) return Center(child: still);
+    // 전신 그림이라 얼굴 자리 그대로면 얼굴보다 작아 보인다. 넘치게 키우되 글의 자리는 밀지 않는다.
+    final face = p.isBusy && signal == null
+        ? SizedBox.square(
+            dimension: Look.cellFace,
+            child: OverflowBox(
+              maxWidth: Look.cellFace + 10,
+              maxHeight: Look.cellFace + 10,
+              child: walkingFace(still, working: true, server: widget.server, pane: p, size: Look.cellFace + 10),
+            ),
+          )
+        : still;
     final mark = CellMark.of(p, signal);
     final awake = p.isBusy || (signal != null && signal != PaneSignal.behind);
     final title = Row(

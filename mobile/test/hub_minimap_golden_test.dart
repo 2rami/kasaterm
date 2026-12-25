@@ -178,7 +178,11 @@ void main() {
     expect(find.text('탭 넘김 확인'), findsOneWidget);
     expect(find.text('권한 묻는 칸'), findsOneWidget, reason: '하는 일은 한 번만 적는다');
     expect(find.text('요이'), findsNothing);
-    expect(_signals(tester).nonNulls, [PaneSignal.yours, PaneSignal.yours], reason: '테는 부르는 칸 둘에만');
+    expect(
+      _signals(tester).nonNulls,
+      unorderedEquals([PaneSignal.behind, PaneSignal.yours, PaneSignal.yours]),
+      reason: '부르는 칸 둘은 실선, 뒤에서 도는 칸은 점선',
+    );
     // 배치에 자리가 없는 숨은 탭·별도창 학생도 아래에 칸으로 선다.
     expect(find.byIcon(Glyphs.open_in_new), findsOneWidget);
     // 캐릭터 없는 하네스 칸은 로고다.

@@ -102,6 +102,11 @@ fn machine_tint(label: &str) -> [u8; 4] {
     .unwrap_or_else(|| hashed_device_color(&key))
 }
 
+/// 섞지 않은 기기 색 — 바탕이 아니라 가는 선에 쓴다.
+pub(crate) fn device_line(machine: &str) -> [u8; 4] {
+    theme::enforce_contrast_at(machine_tint(machine), theme::panel_bg(), 4.5)
+}
+
 pub(crate) fn device_shade(base: [u8; 4], machine: &str) -> [u8; 4] {
     theme::lerp(base, machine_tint(machine), DEVICE_SHADE)
 }

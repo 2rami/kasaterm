@@ -342,6 +342,7 @@ fn deck_person(machine: &state::MachinesColMachine, deck: &[&state::MachinesColR
         busy: deck_busy(deck),
         secs: None,
         signal: deck_signal(machine, deck, done),
+        running_behind: deck.iter().any(|r| r.background && !r.closed),
         behind: deck_behind(deck).cloned(),
     }
 }
@@ -957,6 +958,11 @@ pub(crate) fn draw(g: &mut gpu::GpuRenderer, info: &mut state::InfoState, cursor
     let nav = &mut info.navigation;
     // 활동 보기가 켜져 있으면 방 자리는 그 목록이 쓴다.
     if nav.tools.open.contains(&crate::sidebar_menu::Item::Activity) { return; }
+    // 아래 방들이 어느 기기 것인지 목록 옆의 줄이 말한다. 방과 칸은 상태가 색을 쓰므로 기기색을 칠하지 않는다.
+    if count > 1 {
+        let line = if machine.is_none_or(|m| m.online) { devices::line(&shown) } else { theme::text_mute() };
+        round_rect(g, viewport.0 + 2.0, viewport.1 + 4.0, 3.0, (viewport.3 - 8.0).max(0.0), 1.5, line);
+    }
     g.push_clip(viewport.0, viewport.1, viewport.2, viewport.3);
     let top = viewport.1 - nav.scroll;
 
@@ -1529,6 +1535,16 @@ mod tests {
         let peeked = rooms(machine).iter().map(|(room, list)| room_key(&machine.label, list[0].window, room)).filter(|key| !collapsed.contains(key)).collect();
         super::content_height(machine, Folds { on: true, collapsed, kept: &peeked, viewing: None }, width,
             &room_cards::RoomCards::default(), &crate::motion::Glide::default())
+    }
+
+    #[test]
+    fn a_finished_cell_still_says_something_runs_behind_it() {
+        let mut m = machine();
+        m.remote.truncate(1);
+        (m.remote[0].status, m.remote[0].background, m.remote[0].closed) = ("idle".into(), true, false);
+        let person = deck_person(&m, &[&m.remote[0]], Some(false));
+        assert_eq!(person.signal, Some(PaneSignal::Done), "낱말은 완료다");
+        assert!(person.running_behind, "점선은 완료에 가려지지 않는다");
     }
 
     #[test]

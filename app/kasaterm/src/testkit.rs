@@ -7506,7 +7506,8 @@ impl App {
             let a = self.pane_activity.entry(target.clone()).or_default();
             // 그림은 `status` 낱말이 아니라 `state` 를 본다 — 낱말만 심으면 도는 테두리·깜빡임이 안 선다.
             // `working`(일하는 중)·`bg`(뒤에서 도는 중)·`compacting`(압축 중)·`done`(못 본 끝남)·`error`(오류)도 심을 수 있다.
-            match st {
+            // 겹친 처지는 `done+bg` 처럼 잇는다.
+            for st in st.split('+') { match st {
                 "working" => a.state = crate::agent_state::AgentState::Working,
                 "bg" => {
                     a.bg_active = true;
@@ -7528,7 +7529,7 @@ impl App {
                     let kind = crate::agent_state::WaitKind::Permission;
                     a.state = crate::agent_state::AgentState::Waiting { kind, reason: kind.default_reason().into() };
                 }
-            }
+            } }
             a.status = st.into();
         }
     }
