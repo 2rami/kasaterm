@@ -123,7 +123,6 @@ pub(super) fn paint(
     }
     *y += 12.0;
     super::phone_setup::paint(g, s, hits, x, y, w);
-    super::device_account::op::paint_phones(g, s, hits, x, y, w);
     *y += 12.0;
     paint_disk_guard(g, s, hits, x, y, w);
     *y += 12.0;

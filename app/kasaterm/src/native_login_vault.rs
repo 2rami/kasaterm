@@ -78,7 +78,7 @@ impl App {
         let (title, info, primary) = sheet(ask, &vault, &browser);
         let Some(window) = &self.window else { return };
         window.focus_window();
-        let _ = super::op::confirm_sheet(window, &title, &info, primary, &ANSWER, ask.id().to_string());
+        let _ = crate::decision_sheet::confirm_sheet(window, &title, &info, primary, &ANSWER, ask.id().to_string());
     }
 
     pub(crate) fn browser_sync_ask_poll(&mut self) {

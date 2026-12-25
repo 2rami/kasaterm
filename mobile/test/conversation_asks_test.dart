@@ -14,7 +14,6 @@ import 'package:kasaterm_mobile/relay_account.dart';
 import 'package:kasaterm_mobile/screens/conversation_asks.dart';
 import 'package:kasaterm_mobile/server.dart';
 
-import 'approval_secret_test.dart' show FakeSigner, challenge, secretPending;
 import 'approval_test.dart' show pending;
 import 'relay_account_test.dart' show session;
 
@@ -159,11 +158,10 @@ void main() {
   });
 
   group('대화 안 승인 카드', () {
-    ApprovalCenter centerWith(http.Client client, FakeSigner signer, List<Map<String, Object?>> items) {
+    ApprovalCenter centerWith(http.Client client, List<Map<String, Object?>> items) {
       final c = ApprovalCenter(
         api: (s) => RelayAccountApi(s.origin, session: s, client: client),
         clock: () => DateTime.fromMillisecondsSinceEpoch(0),
-        signer: signer,
       );
       c.bind(session());
       c.setForeground(false);
@@ -191,72 +189,41 @@ void main() {
           ),
         );
 
-    testWidgets('그 칸 학생의 비밀 요청은 대화 안에서 Face ID 로 허락하고 결과를 말한 뒤 걷힌다', (tester) async {
+    testWidgets('그 칸 학생의 요청은 대화 안에서 허락하고 결과를 말한 뒤 걷힌다', (tester) async {
       final sent = <Map<String, Object?>>[];
       final client = MockClient((req) async {
         if (req.url.path.endsWith('/approver')) return http.Response('{"ok":true}', 200);
         if (req.url.path.endsWith('/decide')) {
           sent.add(jsonDecode(req.body) as Map<String, Object?>);
-          return _json({'ok': true, 'approval': {...secretPending(), 'state': 'allowed', 'by': {'label': '폰', 'kind': 'phone'}}});
+          return _json({'ok': true, 'approval': {...pending(), 'state': 'allowed', 'by': {'label': '폰', 'kind': 'phone'}}});
         }
         return _json({'ok': true, 'approvals': []});
       });
-      final signer = FakeSigner();
-      final center = centerWith(client, signer, [secretPending()]);
+      final center = centerWith(client, [pending()]);
       await tester.pumpWidget(host(center));
       await tester.pump();
-
-      expect(find.text('키체인 승인 요청'), findsOneWidget);
-      expect(find.text('keychain://db.example#deploy'), findsOneWidget);
-      expect(find.text('Face ID 로 허락'), findsOneWidget);
+      expect(find.text('승인 요청 · Bash'), findsOneWidget);
       expect(find.text('2:00'), findsOneWidget);
-      final a = center.pending.single;
-      expect(center.shownInPlace(a), isTrue, reason: '보이는 동안 위쪽 알림 띠는 겹쳐 세우지 않는다');
+      expect(center.shownInPlace(center.pending.single), isTrue, reason: '보이는 동안 위쪽 알림 띠는 겹쳐 세우지 않는다');
 
       await tester.tap(find.byKey(const Key('ask-allow')));
       await tester.pump();
       await tester.pump();
-      expect(signer.signed, [challenge()], reason: '도전값 그대로에 Face ID 서명');
       expect(sent.single['decision'], 'allow');
-      expect(sent.single['sig'], 'MEUCIQ==');
-      expect(find.text('허락했어요 · 이번 한 번만 꺼내요'), findsOneWidget);
+      expect(find.text('허락했어요'), findsOneWidget);
       expect(find.byKey(const Key('ask-allow')), findsNothing);
-
       await tester.pump(const Duration(seconds: 5));
       await tester.pump();
       expect(find.byKey(const Key('ask-result')), findsNothing);
     });
 
-    testWidgets('Face ID 를 취소하면 아무것도 안 보내고 카드는 그대로 남는다', (tester) async {
-      final sent = <String>[];
-      final client = MockClient((req) async {
-        sent.add(req.url.path);
-        return _json({'ok': true, 'approvals': []});
-      });
-      final center = centerWith(client, FakeSigner(answer: null), [secretPending()]);
-      await tester.pumpWidget(host(center));
-      await tester.pump();
-      await tester.tap(find.byKey(const Key('ask-allow')));
-      await tester.pump();
-      await tester.pump();
-      expect(sent.where((p) => p.endsWith('/decide')), isEmpty);
-      expect(find.text('Face ID 를 취소했어요. 아무것도 보내지 않았어요.'), findsOneWidget);
-      expect(find.byKey(const Key('ask-allow')), findsOneWidget);
-    });
-
-    testWidgets('승인 열쇠가 없는 폰은 허락 대신 「Face ID 로 연결」', (tester) async {
-      final client = MockClient((req) async => _json({'ok': true, 'approvals': []}));
-      final center = centerWith(client, FakeSigner(public: null), [secretPending()]);
-      await tester.pumpWidget(host(center));
-      await tester.pump();
-      await tester.pump();
-      expect(find.byKey(const Key('ask-make-key')), findsOneWidget);
-      expect(find.byKey(const Key('ask-allow')), findsNothing);
+    test('이전 버전 맥이 보낸 키체인 비밀 요청은 폰에 서지 않는다', () {
+      expect(Approval.fromJson({...pending(), 'kind': 'secret', 'challenge': '{}'}), isNull);
     });
 
     testWidgets('다른 칸·다른 기계의 요청은 이 대화에 안 뜬다', (tester) async {
       final client = MockClient((req) async => _json({'ok': true, 'approvals': []}));
-      final center = centerWith(client, FakeSigner(), [secretPending()]);
+      final center = centerWith(client, [pending()]);
       for (final pane in [_pane(id: '%4'), _pane(machine: '~machine-mini'), _pane(machine: null)]) {
         await tester.pumpWidget(host(center, pane: pane));
         await tester.pump();
@@ -275,7 +242,7 @@ void main() {
         final item = closed ? {...pending(), 'state': 'denied', 'by': {'label': '맥미니', 'kind': 'desktop'}} : pending();
         return _json({'ok': true, 'rev': closed ? 2 : 1, 'now': 0, 'approvals': [item]});
       });
-      final center = centerWith(client, FakeSigner(), [pending()]);
+      final center = centerWith(client, [pending()]);
       await tester.pumpWidget(host(center));
       await tester.pump();
       expect(find.text('승인 요청 · Bash'), findsOneWidget);
@@ -291,13 +258,12 @@ void main() {
       expect(find.text('맥미니에서 거절했어요'), findsNothing);
     });
 
-    testWidgets('화면 선택지 카드가 이미 묻는 도구 요청은 두 번 세우지 않는다 — 비밀 요청은 그대로', (tester) async {
+    testWidgets('화면 선택지 카드가 이미 묻는 도구 요청은 두 번 세우지 않는다', (tester) async {
       final client = MockClient((req) async => _json({'ok': true, 'approvals': []}));
-      final center = centerWith(client, FakeSigner(), [pending(), secretPending()]);
+      final center = centerWith(client, [pending()]);
       await tester.pumpWidget(host(center, toolsAsked: true));
       await tester.pump();
       expect(find.text('승인 요청 · Bash'), findsNothing);
-      expect(find.text('키체인 승인 요청'), findsOneWidget);
     });
   });
 

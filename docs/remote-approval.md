@@ -1,18 +1,17 @@
-# 원격 승인 — 관문의 승인 창구(지금은 키체인 비밀 요청만)
+# 원격 승인 — 관문의 승인 창구
 
 > **2026-11-13 바뀜** — 학생의 **도구 권한 요청은 관문에 올리지 않는다.** 한 승인에 폰 알림이 두 통(칸의 승인 대기 알림 +
 > 관문 원격 승인) 오던 것을 하나로 줄였다(「겹치는거 지우고 하나씩만 남겨야돼」). 도구 승인은 칸의 승인 대기 알림 하나로 오고,
 > 고르기는 그 칸(데스크톱 엔진 창·폰 대화 보기·폰 종 목록의 고를 것)에서 한다 — 폰은 mod 요청 id 로 바로 답한다
 > (`/term/mod-decide`, [claude-mod-bridge.md](claude-mod-bridge.md) 「권한 요청」). 다른 맥에 뜨던 원격 승인 알림·시트도 함께 걷었다.
-> 아래 관문 창구·지문·감사 규칙은 그대로이고, 지금 이 창구를 쓰는 것은 **키체인 비밀 요청**(`kind:"secret"`)뿐이다 — 폰만,
-> Secure Enclave 키 서명이 있어야 허락된다. 설계·창구·검사는 [secret-faceid-approval.md](secret-faceid-approval.md).
-> 관문은 옛 데스크톱이 올리는 도구 요청도 여전히 받는다.
+> **2026-12-25 바뀜** — 이 창구를 쓰던 마지막 요청인 키체인 비밀(폰 Face ID 서명)도 걷었다. 비밀은 그 맥의 Touch ID 로만 허락한다
+> ([secret-touchid-approval.md](secret-touchid-approval.md)). 지금 버전의 데스크톱은 요청을 올리지 않고, 관문과 폰은 이전 버전이 올리는
+> 도구 요청을 받으려고 아래 창구를 남겨 둔다. 푸시 토큰·알림 창구는 계속 쓴다.
 
 | 자리 | 파일 |
 |---|---|
 | 관문 창구·푸시 | `crates/kasa-gateway/src/gateway_approvals.rs` |
 | 표시 칸·비밀 가리기·지문 | `crates/kasa-identity/src/approval_text.rs` |
-| 데스크톱 관문 호출(비밀 요청 올리기·기다리기·닫기) | `crates/kasa-device/src/device_approvals.rs` |
 | 폰 | `mobile/lib/approvals.dart` · `mobile/lib/screens/approval_screen.dart` · `mobile/lib/push.dart` |
 
 ## 관문 창구
@@ -54,8 +53,7 @@
   깃발 값, `Authorization: Bearer …`, 공급자 머리(`sk-`·`ghp_`·`xoxb-`·`AKIA` …)가 붙은 토큰, JWT, URL 비밀번호, 개인키
   블록을 `••••••` 로 바꾼다. 나머지 글자는 한 글자도 바꾸지 않는다. 데스크톱이 가린 뒤 관문이 한 번 더 가린다. 관문은 요청을
   메모리에만 둔다.
-- **결정은 사람이 누른 화면에서만.** 결정 창구는 승인 열쇠를 요구한다. 데스크톱에는 결정 동작이 없다 — 비밀 요청은 폰의
-  Face ID 서명으로만 허락된다.
+- **결정은 사람이 누른 화면에서만.** 결정 창구는 승인 열쇠를 요구한다. 데스크톱에는 결정 동작이 없다.
 - **감사.** 관문 `relay-approvals-audit.jsonl`(0600, 2MB 에서 한 번 돌림) — 요청·허락·거절·만료·닫힘마다 시각·계정·요청 id·
   도구·가린 첫 줄 160자·지문·요청한 기기·결정한 기기(id·이름·종류)·출처 IP. 브로커도 자기 감사 줄을 남긴다.
 

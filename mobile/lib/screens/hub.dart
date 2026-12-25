@@ -656,7 +656,7 @@ class _HubScreenState extends State<HubScreen> with HubInteractions implements P
   String? _approvalLine(Pane p) {
     final center = ApprovalCenter.instance;
     for (final a in center.pending) {
-      if (!a.isSecret && center.fromPane(a, pane: p.id, machine: p.machine)) return a.headline;
+      if (center.fromPane(a, pane: p.id, machine: p.machine)) return a.headline;
     }
     return null;
   }

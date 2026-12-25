@@ -2858,14 +2858,6 @@ impl Backend for PtyBackend {
         if action == "onboarding-state" {
             return Ok(crate::settings::onboarding_state_json());
         }
-        // 폰이 「Face ID 로 연결」 뒤 부른다 — 화면의 1분 주기를 기다리지 않고 자동 믿기 규칙을 지금 돌린다.
-        // 믿는 것은 `op_approval::auto_pick` 규칙이 고른 열쇠뿐이고 토큰은 이 길로 안 다닌다.
-        if action == "op-link" {
-            return Ok(match kasa_device::op_approval::sync() {
-                Ok((status, rest)) => serde_json::json!({"ok": true, "op": status, "waiting": rest.len()}),
-                Err(error) => serde_json::json!({"ok": true, "op": kasa_device::op_approval::status(), "error": error.to_string()}),
-            });
-        }
         if action == "set-browser-target" {
             let wanted = label.unwrap_or("");
             let own_id = kasa_device::mobile::machine_identity();
@@ -3433,11 +3425,10 @@ impl Backend for PtyBackend {
         kasa_remote::upload::copy_to_machine(params)
     }
 
-    /// 키체인 비밀 읽기(docs/secret-faceid-approval.md). 칸·학생·명령·폴더는 요청 본문이 아니라 소켓 상대
+    /// 키체인 비밀 읽기(docs/secret-touchid-approval.md). 칸·학생·폴더는 요청 본문이 아니라 소켓 상대
     /// 프로세스에서 찾는다 — 승인 창의 「누가」를 요청한 쪽이 지어내지 못하게. 칸 밖 프로세스는 받지 않는다.
     fn op_secret(&self, params: &serde_json::Value) -> Result<serde_json::Value> {
         match params["op"].as_str() {
-            Some("status") => Ok(kasa_device::op_approval::status()),
             Some("read") => {
                 let peer = kasa_socket::server::peer_pid().ok_or_else(|| anyhow::anyhow!("requester_unknown"))?;
                 let pane = self.pane_of_pid(peer).ok_or_else(|| anyhow::anyhow!("not_in_pane"))?;
@@ -3448,17 +3439,16 @@ impl Backend for PtyBackend {
                     .flatten()
                     .filter_map(|r| r.as_str().map(str::to_string))
                     .collect();
-                let command = kasa_pty::process_cmdline(peer).unwrap_or_default();
                 let cwd = pid_cwd(peer).map(|p| p.display().to_string()).unwrap_or_default();
                 let origin = kasa_device::op_approval::Origin {
                     pane,
                     student,
                     alive: Box::new(move || kasa_pty::pid_alive(peer)),
                 };
-                let values = kasa_device::op_approval::read(&refs, &command, &cwd, &origin)?;
+                let values = kasa_device::op_approval::read(&refs, &cwd, &origin)?;
                 Ok(serde_json::json!({ "values": values }))
             }
-            _ => Err(anyhow::anyhow!("op read|status")),
+            _ => Err(anyhow::anyhow!("op read")),
         }
     }
 

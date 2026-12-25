@@ -26,8 +26,6 @@
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
-	<key>NSFaceIDUsageDescription</key>
-	<string>학생의 키체인 비밀 요청을 그 한 번만 허락할 때 Face ID 로 확인합니다.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>대화 카드의 그림·영상을 저장할 때 사진 앱에 넣습니다.</string>
 	<key>NSPhotoLibraryUsageDescription</key>

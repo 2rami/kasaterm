@@ -518,7 +518,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           value: (widget.devices ?? 0) == 0 ? null : '${widget.devices}대',
           icon: CupertinoIcons.device_laptop,
           mark: SettingsGlyph.devices,
-          words: const ['기기 이름', 'PC 기능', '비밀 승인', 'Face ID', '브라우저', '개발 서버'],
+          words: const ['기기 이름', 'PC 기능', '브라우저', '개발 서버'],
         ),
         _Entry(
           null,

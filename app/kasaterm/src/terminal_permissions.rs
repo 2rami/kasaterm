@@ -3,7 +3,7 @@ use std::sync::{Arc, OnceLock, RwLock};
 
 use serde::{Deserialize, Serialize};
 
-use crate::native_settings::device_account::op::{decision_sheet, SheetSpec};
+use crate::decision_sheet::{decision_sheet, SheetSpec};
 use crate::{App, UserEvent};
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]

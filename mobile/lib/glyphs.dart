@@ -81,7 +81,6 @@ abstract final class Glyphs {
   static IconData get expand_less => _apple ? CupertinoIcons.chevron_up : Icons.expand_less;
   static IconData get expand_more => _apple ? CupertinoIcons.chevron_down : Icons.expand_more;
   static IconData get expand_more_rounded => _apple ? CupertinoIcons.chevron_down : Icons.expand_more_rounded;
-  static IconData get fingerprint_rounded => _apple ? CupertinoIcons.lock_shield : Icons.fingerprint_rounded;
   static IconData get flash_on_outlined => _apple ? CupertinoIcons.bolt : Icons.flash_on_outlined;
   static IconData get flip_outlined => _apple ? CupertinoIcons.square_split_2x1 : Icons.flip_outlined;
   static IconData get folder_copy_outlined => _apple ? CupertinoIcons.folder : Icons.folder_copy_outlined;
@@ -101,7 +100,6 @@ abstract final class Glyphs {
   static IconData get info_outline => _apple ? CupertinoIcons.info_circle : Icons.info_outline;
   static IconData get insert_drive_file_outlined => _apple ? CupertinoIcons.doc : Icons.insert_drive_file_outlined;
   static IconData get inventory_2_rounded => _apple ? CupertinoIcons.archivebox : Icons.inventory_2_rounded;
-  static IconData get key_rounded => _apple ? CupertinoIcons.lock : Icons.key_rounded;
   static IconData get keyboard_alt_outlined => _apple ? CupertinoIcons.keyboard : Icons.keyboard_alt_outlined;
   static IconData get keyboard_arrow_down => _apple ? CupertinoIcons.chevron_down : Icons.keyboard_arrow_down;
   static IconData get keyboard_arrow_up => _apple ? CupertinoIcons.chevron_up : Icons.keyboard_arrow_up;

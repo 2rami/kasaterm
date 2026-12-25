@@ -4459,11 +4459,6 @@ impl App {
                 eprintln!("[autosettings] 다른 기기 계정 로그인 {key}");
                 self.settings_apply(SettingsAction::AdoptSharedAccount(provider, key));
             }
-            "device-op" | "device-op-empty" if crate::verification_run() => {
-                self.device_account.op.fixture(std::env::var("KASATERM_AUTOSETTINGS_ACTION").as_deref() == Ok("device-op-empty"));
-                self.device_account.fixture(false, false);
-                self.chrome_dirty = true;
-            }
             "device-profile" if crate::verification_run() => {
                 self.device_account.fixture_signed_in();
                 self.chrome_dirty = true;

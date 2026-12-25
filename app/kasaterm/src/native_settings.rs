@@ -5033,8 +5033,7 @@ fn paint_program_resume(g: &mut gpu::GpuRenderer, s: &Snapshot, hits: &mut Vec<H
     );
 }
 
-/// 계정 칸. KASA 계정과 로그인 방법이다. 코딩 에이전트 로그인은 「코딩 에이전트」, Face ID 로 허락할 폰은
-/// 「연결 기기」, 비밀번호·북마크·탭 동기화는 카사브라우저 설정 「동기화」에 있다.
+/// 계정 칸. KASA 계정과 로그인 방법이다. 코딩 에이전트 로그인은 「코딩 에이전트」, 비밀번호·북마크·탭 동기화는 카사브라우저 설정 「동기화」에 있다.
 fn paint_accounts(
     g: &mut gpu::GpuRenderer,
     s: &Snapshot,

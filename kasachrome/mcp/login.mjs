@@ -1,5 +1,5 @@
 // browser_login — 사이트 로그인을 비밀번호가 모델 맥락에 한 글자도 안 남게 채운다. 값은 카사텀 secret
-// (이 맥 키체인 + 폰 Face ID 승인)에서 이 프로세스의 메모리로만 오고, 브리지를 거쳐 확장이 페이지 칸에 넣는다.
+// (이 맥 키체인 + Touch ID 승인)에서 이 프로세스의 메모리로만 오고, 브리지를 거쳐 확장이 페이지 칸에 넣는다.
 // 디스크에는 값 없는 사용 기록 한 줄만 남는다.
 import { spawn } from 'node:child_process'
 import { appendFileSync, mkdirSync, readFileSync, renameSync, statSync } from 'node:fs'
@@ -11,16 +11,17 @@ import { fileURLToPath } from 'node:url'
 const PKG = JSON.parse(readFileSync(join(dirname(dirname(fileURLToPath(import.meta.url))), 'package.json'), 'utf8'))
 export const AUDIT_FILE = join(homedir(), `.${PKG.name}`, 'credential-access.jsonl')
 const AUDIT_MAX = 2 * 1024 * 1024
-// 폰 승인은 2분에 만료된다. 그보다 조금 더 기다려 카사텀이 내는 만료 사유를 받는다.
+// 승인 창은 2분에 닫힌다. 그보다 조금 더 기다려 카사텀이 내는 만료 사유를 받는다.
 const SECRET_TIMEOUT_MS = 150000
 const MASK = '<concealed>'
 
 const REASONS = {
-  denied: ['LOGIN_DENIED', '폰에서 거절했습니다.'],
-  expired: ['LOGIN_TIMEOUT', '2분 안에 폰 허락이 오지 않았습니다.'],
+  touch_id_denied: ['LOGIN_DENIED', 'Touch ID 인증에 실패했습니다.'],
+  expired: ['LOGIN_TIMEOUT', '2분 안에 Touch ID 승인이 없었습니다.'],
   cancelled: ['LOGIN_CANCELLED', '승인 요청이 취소됐습니다.'],
   keychain_denied: ['LOGIN_KEYCHAIN_DENIED', '맥의 키체인 접근 허용 창에서 거절됐습니다.'],
-  no_trusted_key: ['LOGIN_NO_APPROVER', '이 맥이 믿는 폰 열쇠가 없습니다 — 폰 설정 → 계정 → 비밀 승인에서 연결해야 합니다.'],
+  touch_id_missing: ['LOGIN_NO_APPROVER', '이 기기에서는 Touch ID 를 쓸 수 없습니다 — Touch ID 가 있는 맥의 칸에서 해야 합니다.'],
+  nobody_here: ['LOGIN_NO_APPROVER', '이 맥 앞에 사람이 없어 묻지 않았습니다 — 사람이 돌아오면 다시 하세요.'],
   not_in_pane: ['LOGIN_NOT_IN_PANE', 'kasaterm 칸 안에서 띄운 세션만 쓸 수 있습니다.'],
   requester_unknown: ['LOGIN_NOT_IN_PANE', 'kasaterm 칸 안에서 띄운 세션만 쓸 수 있습니다.'],
   not_text: ['LOGIN_BAD_SECRET', '키체인 값이 글자가 아닙니다.'],
@@ -77,7 +78,7 @@ export function readSecret(ref, { cli = process.env.KASACHROME_SECRET_CLI || 'ka
     }
     timer = setTimeout(() => {
       try { child.kill('SIGTERM') } catch {}
-      finish(new Error('LOGIN_TIMEOUT: 폰 허락을 기다리다 그만뒀습니다.'))
+      finish(new Error('LOGIN_TIMEOUT: Touch ID 승인을 기다리다 그만뒀습니다.'))
     }, timeoutMs)
     child.stdout.on('data', (chunk) => out.push(chunk))
     child.stderr.on('data', (chunk) => { if (err.length < 64) err.push(chunk) })

@@ -12,13 +12,12 @@ import '../look.dart';
 import '../relay_account.dart';
 import '../server.dart';
 import '../status_style.dart';
-import 'approval_key.dart';
 import 'approval_screen.dart';
 import 'oauth_sheet.dart';
 import '../glyphs.dart';
 
 /// 대화 보기 입력줄 위에 그 칸 학생이 사람에게 낸 일을 카드로 세운다(docs/conversation-asks.md).
-/// - 승인 요청(키체인 비밀·도구 권한): 그 자리에서 허락·거절, 비밀은 Face ID. 다른 곳에서 닫히면 결과를 잠깐 말하고 걷힌다.
+/// - 승인 요청(도구 권한): 그 자리에서 허락·거절. 다른 곳에서 닫히면 결과를 잠깐 말하고 걷힌다.
 /// - 로그인 요청: 학생이 준 로그인 주소를 앱 안 로그인 창으로 열고, 돌아온 주소를 사람이 확인하면 그 학생에게 보낸다.
 class ConversationAsks extends StatefulWidget {
   const ConversationAsks({
@@ -69,8 +68,6 @@ class _ConversationAsksState extends State<ConversationAsks> {
   final _errors = <String, String>{};
   final _decidedHere = <String>{};
   Timer? _tick;
-  bool? _hasKey;
-  bool _checkingKey = false;
   ModalRoute<Object?>? _route;
 
   static const _lingerFor = Duration(seconds: 4);
@@ -128,7 +125,7 @@ class _ConversationAsksState extends State<ConversationAsks> {
     final shown = <Approval>[];
     for (final a in _center.pending) {
       if (!_center.fromPane(a, pane: widget.pane.id, machine: widget.pane.machine)) continue;
-      if (!a.isSecret && widget.toolsAsked && !_seen.contains(a.id)) continue;
+      if (widget.toolsAsked && !_seen.contains(a.id)) continue;
       _seen.add(a.id);
     }
     for (final id in _seen.toList()) {
@@ -140,7 +137,7 @@ class _ConversationAsksState extends State<ConversationAsks> {
       final open = a.pending && _center.remainingMs(a) > 0;
       if (open) {
         // 화면 선택지가 같은 도구 요청을 묻기 시작하면 그쪽에 맡긴다 — 거기서 답한 결과를 여기서 다시 말하지 않는다.
-        if (!a.isSecret && widget.toolsAsked && !_busy.contains(id)) {
+        if (widget.toolsAsked && !_busy.contains(id)) {
           _seen.remove(id);
           continue;
         }
@@ -172,16 +169,6 @@ class _ConversationAsksState extends State<ConversationAsks> {
     }
   }
 
-  Future<void> _checkKey() async {
-    _checkingKey = true;
-    try {
-      final has = await _center.signer.publicKey() != null;
-      if (mounted && has != _hasKey) setState(() => _hasKey = has);
-    } finally {
-      _checkingKey = false;
-    }
-  }
-
   Future<void> _decide(Approval a, bool allow) async {
     if (_busy.contains(a.id)) return;
     HapticFeedback.selectionClick();
@@ -194,25 +181,10 @@ class _ConversationAsksState extends State<ConversationAsks> {
       if (!done.pending) _decidedHere.add(a.id);
     } on AccountException catch (e) {
       _errors[a.id] = e.message;
-      if (e.code == 'no_key') _hasKey = false;
     } finally {
       _busy.remove(a.id);
       if (mounted) setState(() {});
     }
-  }
-
-  Future<void> _makeKey() async {
-    final session = _center.session;
-    if (session == null) return;
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => ApprovalKeyScreen(
-          api: () => RelayAccountApi(session.origin, session: session),
-          signer: _center.signer,
-        ),
-      ),
-    );
-    await _checkKey();
   }
 
   void _openFull(Approval a) => unawaited(
@@ -249,7 +221,6 @@ class _ConversationAsksState extends State<ConversationAsks> {
     }
     final approvals = _approvals();
     _keepTicking(approvals.isNotEmpty);
-    if (_hasKey == null && !_checkingKey && approvals.any((a) => a.isSecret)) unawaited(_checkKey());
     final login = _login();
     if (approvals.isEmpty && login == null) return const SizedBox.shrink();
     return ConstrainedBox(
@@ -268,9 +239,7 @@ class _ConversationAsksState extends State<ConversationAsks> {
                 busy: _busy.contains(a.id),
                 error: _errors[a.id],
                 decidedHere: _decidedHere.contains(a.id),
-                noKey: a.isSecret && _hasKey == false,
                 onDecide: (allow) => unawaited(_decide(a, allow)),
-                onMakeKey: () => unawaited(_makeKey()),
                 onMore: () => _openFull(a),
               ),
             if (login case (final key, final ask))
@@ -318,9 +287,7 @@ class _ApprovalCard extends StatelessWidget {
     required this.busy,
     required this.error,
     required this.decidedHere,
-    required this.noKey,
     required this.onDecide,
-    required this.onMakeKey,
     required this.onMore,
   });
 
@@ -329,9 +296,7 @@ class _ApprovalCard extends StatelessWidget {
   final bool busy;
   final String? error;
   final bool decidedHere;
-  final bool noKey;
   final void Function(bool allow) onDecide;
-  final VoidCallback onMakeKey;
   final VoidCallback onMore;
 
   static const _linesMax = 4;
@@ -353,12 +318,11 @@ class _ApprovalCard extends StatelessWidget {
     final lines = [
       for (final f in a.fields)
         for (final l in f.text.split('\n'))
-          if (l.trim().isNotEmpty) (f.name, l),
+          if (l.trim().isNotEmpty) l,
     ];
     final shown = lines.length > _linesMax ? lines.take(_linesMax - 1).toList() : lines;
     final Widget foot;
     if (open) {
-      final cantAllow = a.truncated || (a.isSecret && !a.secretValid);
       foot = Row(
         children: [
           Expanded(
@@ -372,21 +336,13 @@ class _ApprovalCard extends StatelessWidget {
           ),
           const SizedBox(width: Look.cardGap),
           Expanded(
-            child: noKey
-                ? ApprovalButton(
-                    key: const Key('ask-make-key'),
-                    label: 'Face ID 로 연결',
-                    fill: scheme.primary.withValues(alpha: 0.14),
-                    ink: scheme.primary,
-                    onPressed: busy ? null : onMakeKey,
-                  )
-                : ApprovalButton(
+            child: ApprovalButton(
                     key: const Key('ask-allow'),
-                    label: a.isSecret ? 'Face ID 로 허락' : '허락',
+                    label: '허락',
                     fill: scheme.primary,
                     ink: scheme.onPrimary,
                     busy: busy,
-                    onPressed: busy || cantAllow ? null : () => onDecide(true),
+                    onPressed: busy || a.truncated ? null : () => onDecide(true),
                   ),
           ),
         ],
@@ -396,7 +352,7 @@ class _ApprovalCard extends StatelessWidget {
       foot = ApprovalBand(
         key: const Key('ask-result'),
         text: decidedHere
-            ? (allowed ? (a.isSecret ? '허락했어요 · 이번 한 번만 꺼내요' : '허락했어요') : '거절했어요')
+            ? (allowed ? '허락했어요' : '거절했어요')
             : a.pending
             ? '2분이 지나 원래 창으로 돌아갔어요'
             : a.closedLine,
@@ -419,14 +375,14 @@ class _ApprovalCard extends StatelessWidget {
             Row(
               children: [
                 Icon(
-                  a.isSecret ? Glyphs.key_rounded : Glyphs.verified_user_outlined,
+                  Glyphs.verified_user_outlined,
                   size: 18,
                   color: open ? StatusStyle.attention : scheme.onSurfaceVariant,
                 ),
                 const SizedBox(width: 6),
                 Expanded(
                   child: Text(
-                    a.isSecret ? a.secretTitle : '승인 요청 · ${toolLabel(a.tool)}',
+                    '승인 요청 · ${toolLabel(a.tool)}',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600),
@@ -436,28 +392,15 @@ class _ApprovalCard extends StatelessWidget {
                 TextButton(key: const Key('ask-more'), onPressed: onMore, child: const Text('자세히')),
               ],
             ),
-            for (final (name, line) in shown)
+            for (final line in shown)
               Text(
                 line,
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
-                style: name == 'command' && a.isSecret ? mono.copyWith(color: scheme.onSurfaceVariant) : mono,
+                style: mono,
               ),
             if (lines.length > shown.length)
               Text('… ${lines.length - shown.length}줄 더 — 「자세히」에서 전부', style: dim),
-            if (open && a.isSecret && !noKey)
-              Padding(
-                padding: const EdgeInsets.only(top: 6),
-                child: Text('값은 이 폰을 지나지 않고 요청한 명령에만 가요.', style: dim),
-              ),
-            if (open && noKey)
-              Padding(
-                padding: const EdgeInsets.only(top: 6),
-                child: Text(
-                  '이 폰이 아직 비밀 승인에 연결되지 않았어요. 한 번 연결하면 여기서 바로 허락할 수 있어요.',
-                  style: dim.copyWith(color: scheme.error),
-                ),
-              ),
             if (open && a.truncated)
               Padding(
                 padding: const EdgeInsets.only(top: 6),

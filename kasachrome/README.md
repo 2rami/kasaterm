@@ -288,22 +288,22 @@ SPA 에서 해시는 화면을 가르는 라우트다). 사람이 열어둔 탭�
 ## 로그인 채우기 (`login`)
 
 에이전트가 로그인 화면에서 멈추지 않게, 비밀번호를 모델 맥락에 한 글자도 남기지 않고 칸에 넣는다. 사람이 이 맥
-키체인에 사이트 로그인을 등록해 두고, 쓸 때마다 폰 Face ID 로 허락한다(카사텀 `secret` — `docs/secret-faceid-approval.md`).
+키체인에 사이트 로그인을 등록해 두고, 쓸 때마다 그 맥의 Touch ID 로 허락한다(카사텀 `secret` — `docs/secret-touchid-approval.md`).
 
 ```bash
-kc login 123                        # 탭 123 의 사이트 로그인으로 채운다(폰 허락을 최대 2분 기다린다)
+kc login 123                        # 탭 123 의 사이트 로그인으로 채운다(Touch ID 를 최대 2분 기다린다)
 kc login 123 --account work@x.com   # 같은 사이트에 로그인이 여럿이면 계정 라벨로 고른다
 kj login 123                        # kj 에도 같은 도구가 있다 — kj go 앞에 채울 때
 ```
 
 ```
-login_target(tabId)   확장이 탭의 실제 주소에서 host 와 로그인 칸 유무를 읽는다 — 칸이 없으면 폰을 부르지 않는다
-kasaterm-cli secret read web:<host>[#계정]   폰 허락 → 값은 이 MCP(또는 kc) 프로세스 stdout 으로만
+login_target(tabId)   확장이 탭의 실제 주소에서 host 와 로그인 칸 유무를 읽는다 — 칸이 없으면 사람을 부르지 않는다
+kasaterm-cli secret read web:<host>[#계정]   Touch ID → 값은 이 MCP(또는 kc) 프로세스 stdout 으로만
 login_fill(tabId, host, 값)   브리지 → 확장: 탭 host 를 다시 보고, 페이지 안에서 넣는 같은 실행에서 한 번 더 본다
 ```
 
 - **host 는 에이전트가 주지 않는다.** 확장이 탭 주소(`URL.host`, 포트 포함)에서 읽고, 그 값이 곧 키체인 서비스
-  이름이다. 폰 승인을 기다리는 사이 탭이 다른 사이트로 가면 `LOGIN_HOST_CHANGED` 로 넣지 않는다.
+  이름이다. 승인을 기다리는 사이 탭이 다른 사이트로 가면 `LOGIN_HOST_CHANGED` 로 넣지 않는다.
   https 와 localhost 만 받는다(평문 http 는 같은 이름을 가로채기 쉽다).
 - **칸 찾기.** 최상위 문서의 보이는 칸만(열린 shadow root 포함, iframe 제외). 비밀번호는 `type=password` 중
   `autocomplete=current-password` 를 먼저, `new-password` 만 있는 가입 폼에는 넣지 않는다. 사용자명은
@@ -321,10 +321,10 @@ login_fill(tabId, host, 값)   브리지 → 확장: 탭 host 를 다시 보고,
 
 | 오류 | 뜻 |
 |---|---|
-| `LOGIN_DENIED` · `LOGIN_TIMEOUT` · `LOGIN_CANCELLED` | 폰에서 거절 · 2분 안에 허락 없음 · 요청 취소 |
+| `LOGIN_DENIED` · `LOGIN_TIMEOUT` · `LOGIN_CANCELLED` | Touch ID 인증 실패 · 2분 안에 승인 없음 · 요청 취소 |
 | `LOGIN_NOT_REGISTERED` | 그 사이트 로그인이 키체인에 없다 — 오류에 실린 등록 명령을 사람에게 부탁한다 |
 | `LOGIN_KEYCHAIN_DENIED` | 맥의 키체인 허용 창에서 거절 |
-| `LOGIN_NO_APPROVER` · `LOGIN_NOT_IN_PANE` | 믿는 폰 열쇠가 없다 · kasaterm 칸 밖에서 띄운 세션 |
+| `LOGIN_NO_APPROVER` · `LOGIN_NOT_IN_PANE` | Touch ID 를 쓸 수 없는 기기이거나 맥 앞에 사람이 없다 · kasaterm 칸 밖에서 띄운 세션 |
 | `LOGIN_HOST_CHANGED` · `LOGIN_INSECURE_PAGE` · `LOGIN_NO_FORM` | 탭이 다른 사이트로 감 · https 아님 · 로그인 칸 없음 |
 
 ### 사이트 로그인 등록 (사람이)

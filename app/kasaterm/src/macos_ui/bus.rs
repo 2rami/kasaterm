@@ -2,7 +2,7 @@
 //!
 //! 콜백은 AppKit 이 메인 스레드에서 부르지만 그 자리에는 `&mut App` 이 없고, winit 처리기 안에서 불릴 수도 있다.
 //! 그래서 직접 처리하지 않고 `UserEvent::MacUi` 로 실어 보내 다음 틱에 앱 스레드가 받게 한다.
-//! NSAlert 시트의 completion 을 정적 칸에 적고 폴링하던 길(`native_op_approval.rs`)과 같은 결인데, 폴링 대신 루프를 깨운다.
+//! NSAlert 시트의 completion 을 정적 칸에 적고 폴링하던 길(`decision_sheet.rs`)과 같은 결인데, 폴링 대신 루프를 깨운다.
 
 use std::cell::Cell;
 use std::sync::{Mutex, OnceLock};

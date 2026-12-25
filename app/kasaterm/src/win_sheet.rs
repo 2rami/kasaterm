@@ -1,4 +1,4 @@
-//! Windows 의 결정 시트 — macOS `NSAlert` 시트 자리(PR 요청 확인 `native_work_permissions.rs`, 폰 열쇠 믿기 `native_op_approval.rs`).
+//! Windows 의 결정 시트 — macOS `NSAlert` 시트 자리(`decision_sheet.rs`).
 //!
 //! 본창에 붙은 소유 창이다. 열린 동안 본창을 막아 시트처럼 굴고, 메시지는 winit 루프가 그대로 펌프하므로 앱은
 //! 계속 그린다 — TaskDialog 처럼 자체 모달 루프를 돌면 그동안 칸 화면이 멎는다. 답은 단추 차례로 돌려준다:
@@ -13,20 +13,19 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::OnceLock;
 
 use windows::core::{w, HSTRING, PCWSTR};
-use windows::Win32::Foundation::{COLORREF, HANDLE, HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, TRUE, WPARAM};
+use windows::Win32::Foundation::{
+    COLORREF, HANDLE, HINSTANCE, HWND, LPARAM, LRESULT, RECT, TRUE, WPARAM,
+};
 use windows::Win32::Graphics::Dwm::{
     DwmSetWindowAttribute, DWMWA_CAPTION_COLOR, DWMWA_TEXT_COLOR, DWMWA_USE_IMMERSIVE_DARK_MODE,
 };
 use windows::Win32::Graphics::Gdi::{
-    AddFontMemResourceEx, BeginPaint, BitBlt, ClientToScreen, CreateCompatibleBitmap, CreateCompatibleDC, CreateFontIndirectW, CreatePen,
-    CreateSolidBrush, DeleteDC, DeleteObject, DrawTextW, EndPaint, FillRect, FrameRect, GetDC, GetDIBits,
-    GetMonitorInfoW, GetStockObject, InvalidateRect, MonitorFromWindow, RedrawWindow, ReleaseDC, RoundRect,
-    SelectObject, RDW_ALLCHILDREN, RDW_INVALIDATE, RDW_UPDATENOW,
-    SetBkColor, SetBkMode, SetTextColor, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS, DT_CALCRECT,
-    DT_CENTER, DT_NOPREFIX, DT_SINGLELINE, DT_VCENTER, DT_WORDBREAK, HBRUSH, HDC, HFONT, MONITORINFO,
-    MONITOR_DEFAULTTONEAREST, NULL_BRUSH, PAINTSTRUCT, PS_SOLID, SRCCOPY, TRANSPARENT,
+    AddFontMemResourceEx, BeginPaint, CreateFontIndirectW, CreatePen, CreateSolidBrush, DeleteObject, DrawTextW,
+    EndPaint, FillRect, FrameRect, GetDC, GetMonitorInfoW, GetStockObject, InvalidateRect, MonitorFromWindow,
+    RedrawWindow, ReleaseDC, RoundRect, SelectObject, RDW_ALLCHILDREN, RDW_INVALIDATE, RDW_UPDATENOW, SetBkColor,
+    SetBkMode, SetTextColor, DT_CALCRECT, DT_CENTER, DT_NOPREFIX, DT_SINGLELINE, DT_VCENTER, DT_WORDBREAK, HBRUSH,
+    HDC, HFONT, MONITORINFO, MONITOR_DEFAULTTONEAREST, NULL_BRUSH, PAINTSTRUCT, PS_SOLID, TRANSPARENT,
 };
-use windows::Win32::Storage::Xps::{PrintWindow, PRINT_WINDOW_FLAGS, PW_CLIENTONLY};
 use windows::Win32::System::ApplicationInstallationAndServicing::{
     ActivateActCtx, CreateActCtxW, DeactivateActCtx, ACTCTXW,
 };
@@ -37,19 +36,18 @@ use windows::Win32::UI::Controls::{
 };
 use windows::Win32::UI::HiDpi::{AdjustWindowRectExForDpi, GetDpiForWindow, SystemParametersInfoForDpi};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    EnableWindow, GetFocus, GetKeyState, SetFocus, TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT, VK_CONTROL,
-    VK_ESCAPE, VK_RETURN, VK_SHIFT, VK_TAB,
+    EnableWindow, GetFocus, GetKeyState, SetFocus, TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT, VK_CONTROL, VK_ESCAPE,
+    VK_RETURN, VK_SHIFT, VK_TAB,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CallWindowProcW, CreateWindowExW, DefWindowProcW, DestroyWindow, GetClassNameW, GetClientRect, GetParent,
-    GetWindowLongPtrW, GetWindowRect, IsWindow, LoadCursorW, RegisterClassExW, SendMessageW, SetForegroundWindow,
-    SetWindowLongPtrW, SetWindowTextW, ShowWindow, BS_OWNERDRAW, CS_HREDRAW, CS_VREDRAW, ES_AUTOVSCROLL,
-    ES_MULTILINE, ES_READONLY, GWLP_USERDATA, GWLP_WNDPROC, HMENU, IDC_ARROW, NONCLIENTMETRICSW,
-    SPI_GETNONCLIENTMETRICS, SW_SHOW, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, WA_INACTIVE, WINDOW_EX_STYLE,
-    WINDOW_STYLE, WM_ACTIVATE, WM_CHAR, WM_CLOSE, WM_COMMAND, WM_CTLCOLOREDIT, WM_CTLCOLORSTATIC, WM_DRAWITEM,
-    WM_ERASEBKGND, WM_KEYDOWN, WM_MOUSEMOVE, WM_NCDESTROY, WM_PAINT, WM_SETFONT, WNDCLASSEXW, WNDPROC,
-    WS_CAPTION, WS_CHILD, WS_CLIPCHILDREN, WS_EX_DLGMODALFRAME, WS_POPUP, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE,
-    WS_VSCROLL,
+    CallWindowProcW, CreateWindowExW, DefWindowProcW, DestroyWindow, GetClientRect, GetParent, GetWindowLongPtrW,
+    GetWindowRect, LoadCursorW, RegisterClassExW, SendMessageW, SetForegroundWindow, SetWindowLongPtrW,
+    SetWindowTextW, ShowWindow, BS_OWNERDRAW, CS_HREDRAW, CS_VREDRAW, ES_AUTOVSCROLL, ES_MULTILINE, ES_READONLY,
+    GWLP_USERDATA, GWLP_WNDPROC, HMENU, IDC_ARROW, NONCLIENTMETRICSW, SPI_GETNONCLIENTMETRICS, SW_SHOW,
+    SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, WA_INACTIVE, WINDOW_EX_STYLE, WINDOW_STYLE, WM_ACTIVATE, WM_CHAR, WM_CLOSE,
+    WM_COMMAND, WM_CTLCOLOREDIT, WM_CTLCOLORSTATIC, WM_DRAWITEM, WM_ERASEBKGND, WM_KEYDOWN, WM_MOUSEMOVE,
+    WM_NCDESTROY, WM_PAINT, WM_SETFONT, WNDCLASSEXW, WNDPROC, WS_CAPTION, WS_CHILD, WS_CLIPCHILDREN,
+    WS_EX_DLGMODALFRAME, WS_POPUP, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
 };
 
 use crate::theme;
@@ -272,7 +270,7 @@ fn text_width(dc: HDC, font: HFONT, text: &[u16]) -> i32 {
     rect.right
 }
 
-/// 시트를 세운다. 돌려받는 손잡이로 [`press`]·[`shot`]·[`close`] 를 부른다.
+/// 시트를 세운다. 돌려받는 값은 창이 섰는지를 알린다.
 pub(crate) fn open(window: &winit::window::Window, spec: &Spec, answer: impl Fn(Option<usize>) + 'static) -> Option<usize> {
     let owner = hwnd_of(window)?;
     register_class();
@@ -488,19 +486,6 @@ fn state(hwnd: HWND) -> *mut Sheet {
     unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut Sheet }
 }
 
-/// 손잡이가 아직 살아 있는 우리 시트인가 — 닫힌 창 번호는 다른 창에 다시 쓰일 수 있다.
-fn sheet_of(handle: usize) -> Option<HWND> {
-    let hwnd = HWND(handle as *mut core::ffi::c_void);
-    unsafe {
-        if handle == 0 || !IsWindow(Some(hwnd)).as_bool() {
-            return None;
-        }
-        let mut name = [0u16; 32];
-        let n = GetClassNameW(hwnd, &mut name) as usize;
-        (String::from_utf16_lossy(&name[..n]) == "KasatermSheet" && !state(hwnd).is_null()).then_some(hwnd)
-    }
-}
-
 /// 답을 내고 시트를 거둔다. 거두기 **전에** 본창을 풀어야 초점이 다른 앱이 아니라 본창으로 돌아간다.
 /// DestroyWindow 가 상태를 지우므로 그 뒤로는 상태를 만지지 않는다.
 unsafe fn finish(hwnd: HWND, choice: Option<usize>) {
@@ -519,74 +504,6 @@ unsafe fn finish(hwnd: HWND, choice: Option<usize>) {
             let _ = EnableWindow(owner, true);
         }
         let _ = DestroyWindow(hwnd);
-    }
-}
-
-pub(crate) fn press(handle: usize, index: usize) {
-    if let Some(hwnd) = sheet_of(handle) {
-        unsafe { finish(hwnd, Some(index)) }
-    }
-}
-
-/// 검증 실행이 시트 창을 PNG 로 — 화면 캡처가 아니라 가려져 있어도 뜬다.
-///
-/// 제목줄은 DWM 이 합성한 그림(PW_RENDERFULLCONTENT, 어두운 제목줄 색 포함)에서, 안쪽은 창에게 다시 그리게 한
-/// 그림(PW_CLIENTONLY)에서 가져온다. DWM 그림만 쓰면 다른 창에 가려진 동안의 원문 칸이 몇 줄에서 끊겨 찍혀,
-/// 화면은 멀쩡한데 「덜 그려진다」로 오판한다(2026-10-23 실측).
-pub(crate) fn shot(handle: usize, path: &str) {
-    let Some(hwnd) = sheet_of(handle) else { return };
-    unsafe {
-        let mut rect = RECT::default();
-        if GetWindowRect(hwnd, &mut rect).is_err() {
-            return;
-        }
-        let (w, h) = (rect.right - rect.left, rect.bottom - rect.top);
-        let screen = GetDC(None);
-        let dc = CreateCompatibleDC(Some(screen));
-        let bitmap = CreateCompatibleBitmap(screen, w, h);
-        let old = SelectObject(dc, bitmap.into());
-        let _ = PrintWindow(hwnd, dc, PRINT_WINDOW_FLAGS(2));
-        let mut client = RECT::default();
-        let mut origin = POINT::default();
-        if GetClientRect(hwnd, &mut client).is_ok() && ClientToScreen(hwnd, &mut origin).as_bool() {
-            let inner = CreateCompatibleDC(Some(screen));
-            let inner_bitmap = CreateCompatibleBitmap(screen, client.right, client.bottom);
-            let inner_old = SelectObject(inner, inner_bitmap.into());
-            if PrintWindow(hwnd, inner, PW_CLIENTONLY).as_bool() {
-                let _ = BitBlt(dc, origin.x - rect.left, origin.y - rect.top, client.right, client.bottom, Some(inner), 0, 0, SRCCOPY);
-            }
-            SelectObject(inner, inner_old);
-            let _ = DeleteObject(inner_bitmap.into());
-            let _ = DeleteDC(inner);
-        }
-        let mut info = BITMAPINFO {
-            bmiHeader: BITMAPINFOHEADER {
-                biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
-                biWidth: w,
-                biHeight: -h,
-                biPlanes: 1,
-                biBitCount: 32,
-                biCompression: BI_RGB.0,
-                ..Default::default()
-            },
-            ..Default::default()
-        };
-        let mut pixels = vec![0u8; (w * h * 4) as usize];
-        SelectObject(dc, old);
-        let lines = GetDIBits(dc, bitmap, 0, h as u32, Some(pixels.as_mut_ptr().cast()), &mut info, DIB_RGB_COLORS);
-        let _ = DeleteObject(bitmap.into());
-        let _ = DeleteDC(dc);
-        ReleaseDC(None, screen);
-        if lines == 0 {
-            return;
-        }
-        for p in pixels.chunks_exact_mut(4) {
-            p.swap(0, 2);
-            p[3] = 255;
-        }
-        if let Some(image) = image::RgbaImage::from_raw(w as u32, h as u32, pixels) {
-            let _ = image.save(path);
-        }
     }
 }
 

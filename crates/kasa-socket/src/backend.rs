@@ -1671,7 +1671,7 @@ pub trait Backend: Send + Sync {
         Err(anyhow::anyhow!("이 백엔드는 관문 로그인을 못 해요"))
     }
 
-    /// 키체인 비밀 읽기(`op.secret`, `{op: read|status}`, docs/secret-faceid-approval.md). 폰 Face ID 승인과
+    /// 키체인 비밀 읽기(`op.secret`, `{op: read}`, docs/secret-touchid-approval.md). Touch ID 승인과
     /// 키체인은 kasa-device와 앱이 알아 그 백엔드만 덮어쓴다.
     fn op_secret(&self, _params: &serde_json::Value) -> Result<serde_json::Value> {
         Err(anyhow::anyhow!("이 백엔드는 키체인 비밀을 못 읽어요"))

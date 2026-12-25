@@ -52,7 +52,7 @@ test('credential is JSON from the register script, otherwise the whole value is 
 })
 
 test('kasaterm-cli refusal codes become login errors without stderr noise', () => {
-  assert.match(secretError('kasaterm: 폰에서…\nkasaterm-cli: 폰에서 거절했어요 (denied)\n', 'web:x').message, /^LOGIN_DENIED:/)
+  assert.match(secretError('kasaterm: 폰에서…\nkasaterm-cli: 맥의 Touch ID 인증에 실패했어요 (touch_id_denied)\n', 'web:x').message, /^LOGIN_DENIED:/)
   assert.match(secretError('kasaterm-cli: 2분 안에 허락이 오지 않았어요 (expired)', 'web:x').message, /^LOGIN_TIMEOUT:/)
   const missing = secretError('kasaterm-cli: 이 맥 키체인에 그 항목이 없어요 (not_found)', `web:${HOST}#${USER}`).message
   assert.match(missing, /^LOGIN_NOT_REGISTERED:/)
@@ -64,7 +64,7 @@ test('readSecret returns stdout on success and never puts stdout into an error',
   const ok = fakeCli(`printf '%s' '${PASSWORD}'`)
   assert.equal(await readSecret(`web:${HOST}`, { cli: ok }), PASSWORD)
 
-  const bad = fakeCli(`printf '%s' '${PASSWORD}'; echo 'kasaterm-cli: 폰에서 거절했어요 (denied)' >&2; exit 2`)
+  const bad = fakeCli(`printf '%s' '${PASSWORD}'; echo 'kasaterm-cli: 맥의 Touch ID 인증에 실패했어요 (touch_id_denied)' >&2; exit 2`)
   const error = await readSecret(`web:${HOST}`, { cli: bad }).catch((e) => e)
   assert.match(error.message, /^LOGIN_DENIED:/)
   assert.ok(!error.message.includes(PASSWORD))

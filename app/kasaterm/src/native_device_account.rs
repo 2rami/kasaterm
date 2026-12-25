@@ -10,8 +10,6 @@ use std::sync::{
 #[path = "native_account_profile.rs"]
 pub(crate) mod profile;
 
-#[path = "native_op_approval.rs"]
-pub(crate) mod op;
 #[path = "native_login_vault.rs"]
 pub(crate) mod vault;
 
@@ -38,7 +36,6 @@ pub(crate) enum Action {
     OpenTerms,
     OpenPrivacy,
     OpenRecovery,
-    Op(op::Act),
     /// 설정 묶음 하나를 다른 기기와 맞추거나(`true`) 이 기기만 따로 쓴다.
     Share(Group, bool),
 }
@@ -80,7 +77,6 @@ pub(crate) struct State {
     oauth_code: Option<String>,
     choice_rx: Option<Receiver<Choice>>,
     choice: Option<Choice>,
-    pub(crate) op: op::State,
     pub(crate) profile: profile::State,
     /// 이 기기만 따로 쓰는 설정 묶음.
     apart: Vec<Group>,
@@ -103,7 +99,6 @@ pub(crate) struct View {
     oauth_waiting: bool,
     oauth_code: Option<String>,
     choice: Option<Choice>,
-    op: op::View,
     profile: profile::View,
     apart: Vec<Group>,
 }
@@ -173,7 +168,6 @@ impl State {
             oauth_waiting: self.oauth_cancel.is_some(),
             oauth_code: self.oauth_code.clone(),
             choice: self.choice.clone(),
-            op: self.op.view(self.status["logged_in"] == true),
             profile: self.profile.view(),
             apart: self.apart.clone(),
         }
@@ -330,7 +324,6 @@ fn safe_error(error: &str) -> String {
 
 impl App {
     pub(crate) fn device_account_poll(&mut self) {
-        self.op_approval_poll();
         self.browser_sync_ask_poll();
         let profile = self.account_profile_poll();
         if self.device_account.poll() || profile {
@@ -373,10 +366,6 @@ impl App {
                     crate::chrome::open_url_in_browser(&format!("{gateway}/relay/recovery"));
                 }
             }
-            return;
-        }
-        if let Action::Op(act) = action {
-            self.op_approval_action(act);
             return;
         }
         if let Action::Share(group, on) = action {
@@ -457,7 +446,7 @@ impl App {
                     let _ = tx.send(result);
                 });
             }
-            Action::Login | Action::Linked | Action::Choose | Action::CancelOAuth | Action::Op(_) => {}
+            Action::Login | Action::Linked | Action::Choose | Action::CancelOAuth => {}
             Action::OpenClaim => {
                 if let Some(choice) = self.device_account.choice.as_mut() {
                     choice.claim = true;

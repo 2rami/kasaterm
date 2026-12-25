@@ -219,7 +219,7 @@ fn run() -> Result<Option<Response>> {
         run_board_watch(&socket_path, interval)?;
         return Ok(None);
     }
-    // `secret` — 이 맥 키체인의 비밀을 폰 Face ID 승인 한 번으로(docs/secret-faceid-approval.md). 값은 이 프로세스에만
+    // `secret` — 이 맥 키체인의 비밀을 Touch ID 승인 한 번으로(docs/secret-touchid-approval.md). 값은 이 프로세스에만
     // 온다. `op` 는 1Password 로 읽던 때의 이름이라 같은 뜻으로 받는다 — 학생이 손에 익은 명령을 쳐도 길을 잃지 않게.
     if cmd == "secret" || cmd == "op" {
         return run_secret(&args);
@@ -2149,11 +2149,10 @@ const HELP_GROUPS: &[(&str, &[&str])] = &[
         "pr create --repo 주인/레포 --head 브랜치 [--base main] --title 제목 [--body 본문|-] [--draft]   PR 요청(사람이 폰 앱에서 승인)",
         "pr connections                            연결·승인 대기 목록  (--connection <id> 로 연결 고르기)",
     ]),
-    ("키체인 비밀 (폰 Face ID 한 번으로 그 요청만)", &[
+    ("키체인 비밀 (그 맥의 Touch ID 한 번으로 그 요청만)", &[
         "secret run -e 이름=<서비스>[#계정] [-e …] -- <명령…>   이 맥 키체인의 값을 그 명령의 환경으로만, 출력에 나오면 가림",
         "secret read <서비스>[#계정]               값을 표준출력으로(끝 줄바꿈 없음) — x=$(…) 로 담아 쓴다",
-        "secret status                             믿는 폰 열쇠(값 없음)",
-        "login-vault status|create|join            로그인 금고 상태·금고 만들기·이 기기 등록(폰 Face ID·지문 확인은 사람)",
+        "login-vault status|create|join            로그인 금고 상태·금고 만들기·이 기기 등록",
     ]),
     ("Lua (docs/lua.md)", &[
         "do <파일.lua> | do -e '<코드>' | do - [키=값…] [--args JSON|@파일] [--machine 기계] [--for 10m] [--json]   스크립트를 앱에서 돌린다",
@@ -2469,8 +2468,6 @@ fn build_request(cmd: &str, args: &[String]) -> Result<Request> {
     // a process-id-based string for the CLI path where nobody cares.
     let id = json!(format!("cli-{}", std::process::id()));
     let (method, params): (&str, Value) = match cmd {
-        // 설정 화면 버튼과 같은 일 — 재시작 뒤 사람 손을 폰 Face ID·지문 확인만 남기려고 둔다. 지문이 같다는 확인은
-        // 사람이 두 기기 화면을 맞춰 보는 보안 단계라 열지 않는다.
         "input-trace" => {
             let seconds = args.first().map(|s| s.parse::<u64>()).transpose()
                 .map_err(|_| anyhow!("input-trace [초] — 초는 숫자"))?.unwrap_or(120);
@@ -3686,7 +3683,7 @@ fn render_restart_plan(plan: &crate::app_restart::Plan) -> String {
     out
 }
 
-const SECRET_USAGE: &str = "secret read <서비스>[#계정] | secret run -e 이름=<서비스>[#계정] [-e …] -- <명령…> | secret status";
+const SECRET_USAGE: &str = "secret read <서비스>[#계정] | secret run -e 이름=<서비스>[#계정] [-e …] -- <명령…>";
 
 /// 사람이 친 참조를 앱이 받는 꼴(`keychain://서비스[#계정]`)로. 서비스 이름만 쳐도 된다.
 fn keychain_ref(text: &str) -> Result<String> {
@@ -3700,13 +3697,10 @@ fn keychain_ref(text: &str) -> Result<String> {
     Ok(format!("keychain://{bare}"))
 }
 
-/// 앱에 비밀 읽기를 맡기고 생체 승인을 기다린다. 값은 참조 순서대로.
+/// 앱에 비밀 읽기를 맡기고 Touch ID 승인을 기다린다. 값은 참조 순서대로.
 fn secret_values(refs: &[String]) -> Result<Vec<String>> {
     let socket_path = resolve_socket_path()?;
-    #[cfg(target_os = "macos")]
-    eprintln!("kasaterm: 이 맥의 Touch ID 창이나 폰의 비밀 승인 카드를 확인해 주세요 — {}", refs.join(", "));
-    #[cfg(not(target_os = "macos"))]
-    eprintln!("kasaterm: 폰에서 Face ID 로 허락해 주세요 — {}", refs.join(", "));
+    eprintln!("kasaterm: 이 맥의 Touch ID 창을 확인해 주세요 — {}", refs.join(", "));
     let req = Request { id: json!("secret"), method: "op.secret".into(), params: json!({ "op": "read", "refs": refs }) };
     let resp = roundtrip(&socket_path, &req)?;
     if !resp.ok {
@@ -3724,19 +3718,19 @@ fn secret_values(refs: &[String]) -> Result<Vec<String>> {
 fn secret_reason(code: &str) -> String {
     let head = code.split(':').next().unwrap_or(code).trim();
     let say = match head {
-        "no_trusted_key" => "이 맥이 믿는 폰 Face ID 열쇠가 없어요 — 폰 설정에서 열쇠를 만들고 맥 설정에서 믿기를 눌러야 해요",
         "bad_ref" => "참조 모양이 틀렸어요(서비스 또는 서비스#계정)",
         "not_found" => "이 맥 키체인에 그 항목이 없어요",
         "keychain_denied" => "맥의 키체인 접근 허용 창에서 거절됐어요",
         "not_text" => "그 키체인 값이 글자가 아니에요",
-        "denied" => "폰에서 거절했어요",
         "touch_id_denied" => "맥의 Touch ID 인증에 실패했어요",
+        "touch_id_missing" => "이 기기에서는 Touch ID 를 쓸 수 없어요 — Touch ID 가 있는 맥의 칸에서 해 주세요",
+        "nobody_here" => "지금 이 맥 앞에 사람이 없는 것 같아 묻지 않았어요 — 사람이 돌아오면 다시 해 주세요",
+        "too_many_items" => "한 번에 다 보여 줄 수 없는 요청이에요 — 항목을 나눠 주세요",
         "approval_busy" => "맥에서 다른 비밀 요청을 승인하고 있어요. 그 요청을 마친 뒤 다시 시도해 주세요",
         "expired" => "2분 안에 허락이 오지 않았어요",
         "cancelled" => "요청이 취소됐어요",
         "not_in_pane" | "requester_unknown" => "kasaterm 칸 안에서만 쓸 수 있어요",
-        "signed_out" | "isolated_run" => "이 기기가 KASA 계정에 로그인돼 있지 않아요",
-        "update_required" => "관문이 이 기능을 아직 몰라요",
+        "isolated_run" => "검증 실행에서는 키체인을 쓰지 않아요",
         _ => "",
     };
     if say.is_empty() { code.to_string() } else { format!("{say} ({head})") }
@@ -3744,17 +3738,6 @@ fn secret_reason(code: &str) -> String {
 
 fn run_secret(args: &[String]) -> Result<Option<Response>> {
     match args.first().map(String::as_str) {
-        Some("status") => {
-            let socket_path = resolve_socket_path()?;
-            let req = Request { id: json!("secret"), method: "op.secret".into(), params: json!({ "op": "status" }) };
-            let resp = roundtrip(&socket_path, &req)?;
-            let v = resp.result.unwrap_or_default();
-            let keys: Vec<String> = v["trusted"].as_array().into_iter().flatten()
-                .map(|k| format!("{} {}", k["label"].as_str().unwrap_or(""), k["fingerprint"].as_str().unwrap_or(""))).collect();
-            println!("값이 나오는 곳: 이 맥 키체인");
-            println!("믿는 폰 열쇠: {}", if keys.is_empty() { "없음".into() } else { keys.join(", ") });
-            Ok(None)
-        }
         Some("read") => {
             let reference = args.iter().skip(1).find(|a| !a.starts_with('-')).ok_or_else(|| anyhow!("{SECRET_USAGE}"))?;
             let reference = keychain_ref(reference)?;

@@ -19,8 +19,6 @@ use crate::mobile::same_gateway;
 mod oauth;
 #[path = "device_connections.rs"]
 pub mod connections;
-#[path = "device_approvals.rs"]
-pub mod approvals;
 #[path = "device_profile.rs"]
 pub mod profile;
 

@@ -72,7 +72,6 @@ void main() {
     for (final key in [
       'change-login',
       'work-permissions',
-      'approval-key',
       'device-names',
       'phone-brightness',
       'app-release',
@@ -221,17 +220,16 @@ void main() {
       lessThan(tester.getTopLeft(find.text('일 권한')).dy),
       reason: '일 권한은 로그인 방법 아래',
     );
-    expect(find.byKey(const Key('approval-key')), findsNothing, reason: 'Face ID 로 허락할 폰은 연결 기기');
     await tester.pageBack();
     await tester.pumpAndSettle();
 
     await tester.tap(find.byKey(const Key('settings-devices')));
     await tester.pumpAndSettle();
     expect(find.widgetWithText(AppBar, '연결 기기'), findsOneWidget);
-    final groups = ['기기', '이 폰', '브라우저'];
+    final groups = ['기기', '브라우저'];
     final ys = [for (final t in groups) tester.getTopLeft(find.text(t)).dy];
-    expect(ys, orderedEquals([...ys]..sort()), reason: '데스크톱 연결 기기처럼 기기 → 폰 → 브라우저');
-    for (final key in ['device-names', 'desktop-tools', 'approval-key', 'browser-device', 'dev-server']) {
+    expect(ys, orderedEquals([...ys]..sort()), reason: '데스크톱 연결 기기처럼 기기 → 브라우저');
+    for (final key in ['device-names', 'desktop-tools', 'browser-device', 'dev-server']) {
       expect(find.byKey(Key(key)), findsOneWidget, reason: key);
     }
     await tester.pageBack();
@@ -367,8 +365,6 @@ void main() {
     await tester.tap(find.byKey(const Key('settings-devices')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('device-names')), findsNothing);
-    expect(find.byKey(const Key('approval-key')), findsNothing);
-    expect(find.text('이 폰'), findsNothing);
     expect(find.byKey(const Key('desktop-tools')), findsOneWidget);
     expect(find.byKey(const Key('browser-device')), findsOneWidget);
   });

@@ -40,6 +40,7 @@ mod eyedropper;
 mod gpu;
 mod handler;
 mod homeaccounts;
+mod decision_sheet;
 mod device_accounts;
 mod disk_warning;
 mod input;
