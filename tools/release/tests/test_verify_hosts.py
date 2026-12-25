@@ -98,6 +98,18 @@ class ChooseTests(unittest.TestCase):
         hosts.remote["power"] = "Now drawing from 'Battery Power'"
         self.assertIsNone(vh.choose(hosts, ("macbook",))["host"])
 
+    def test_a_roomier_controller_does_not_keep_the_work(self):
+        """controller 는 Background 로 돌아 일꾼 5개로도 release 굽기가 1시간을 넘겼다. 일꾼 4개인 원격은 몇 분이었다."""
+        hosts = FakeHosts()
+        hosts.local = {**MACBOOK, "load": "8.8", "free_pct": "76"}
+        hosts.remote.update(ncpu="12", load="6.2")
+        choice = vh.choose(hosts, ("macbook",))
+        self.assertEqual([s["jobs"] for s in choice["seen"]], [5, 4])
+        self.assertEqual((choice["host"], choice["jobs"]), ("macbook", 4))
+
+    def test_the_remote_with_the_most_room_wins(self):
+        self.assertEqual(vh.choose(FakeHosts(), ("first", "second"))["host"], "first")
+
     def test_an_unreachable_host_is_noted_and_skipped(self):
         hosts = FakeHosts()
         hosts.reachable = False

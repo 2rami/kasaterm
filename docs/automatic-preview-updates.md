@@ -52,9 +52,9 @@ gh workflow run promote.yml --repo 2rami/kasaterm --ref main -f tag=vX.Y.Z
 > 바뀜(2026-12-17): 그 전 preview 는 GitHub prerelease·`latest=false`·preview 피드만 썼다. 정식 승격은 같은 태그의 두 플랫폼을
 > 7일·기기 두 대 이상 관측한 뒤 후보를 판정하는 도구(`promotion_candidate`)와 사람 승인으로 하기로 했었다 — 그 도구는 걷었다.
 
-### 검사 자리 — 사용량을 보고 고른다
+### 검사 자리 — 원격이 먼저다
 
-검사(시험만, 결과물 없음)는 controller 와 ssh 로 닿는 맥 가운데 지금 일꾼을 더 많이 낼 수 있는 곳에서 돈다
+검사(시험만, 결과물 없음)는 ssh 로 닿는 맥 가운데 지금 일꾼을 가장 많이 낼 수 있는 곳에서, 없으면 controller 에서 돈다
 (`tools/release/verify_hosts.py`). 서명·공증은 열쇠고리·공증 프로필이 있는 controller 에서만 한다. Rust 굽기는 아래 「굽기 자리」.
 
 - 일꾼 수 = min(코어 − 5분 부하, 메모리 여유 ÷ 3GB, 8). 메모리 여유는 `kern.memorystatus_level`(Activity Monitor 의 메모리 여유)이다.
@@ -66,7 +66,9 @@ gh workflow run promote.yml --repo 2rami/kasaterm --ref main -f tag=vX.Y.Z
   사람이 쓰는 기기라 코어 둘을 남기고, 전원에 꽂혀 있고 디스크 여유가 40GB 이상일 때만 맡기며, `nice 10` 으로 돌린다.
   부하가 높아도 메모리가 되면 일꾼 4개(`PERSONAL_MIN_JOBS`)는 낸다 — 늘 부하 10 안팎이라 남는 코어만 세면 후보에서 빠졌고, 미니 혼자 돌던 검사가
   2시간 제한에 걸렸다(2026-12-24). 굽기 자리도 같은 규칙이다.
-  controller 보다 일꾼이 많을 때만 원격을 고른다. controller 는 늘 1개 이상이고, `CARGO_BUILD_JOBS` 가 있으면 그 값으로 고정한다.
+  일꾼을 4개 이상 낼 수 있는 원격이 있으면 controller 의 일꾼이 더 많아도 원격이다. controller 는 LaunchAgent 의 `Background` 로 돌아 CPU 를
+  거의 못 받는다 — 일꾼 5개로 고른 controller 의 굽기가 1시간 제한에 걸렸다(2026-12-25, 원격은 4개였다). 원격이 4개를 못 내면 일꾼이 더
+  많은 쪽이다. controller 는 늘 1개 이상이고, `CARGO_BUILD_JOBS` 가 있으면 그 값으로 고정한다.
 - 원격은 그 기기의 `~/.local/share/kasaterm-verify` 에 전용 사본(`repo/`)과 이어 쓰는 `target/` 을 두고, 계획 커밋을 checkout 해
   controller 와 같은 rust 버전(`cargo +<버전>`, 없으면 `--no-self-update` 로 깐다)으로 같은 명령을 돌린다. 한 기기에 자리는 하나라
   다른 계획의 검사가 남아 있으면 멈추고 새로 띄운다. 커밋이 바뀌면 `target/` 에서 지난 버전의 작업 크레이트를 먼저 지운다 — 다시
@@ -84,8 +86,7 @@ gh workflow run promote.yml --repo 2rami/kasaterm --ref main -f tag=vX.Y.Z
 (2026-12-10 0.2.312). 그래서 공증에 낼 버전의 Rust 바이너리(`kasaterm`·`kasaterm-cli`·`kasa-acp`·`kasaterm-screen`)는 원격 맥에서 굽고,
 번들·서명·dmg·공증은 controller 가 한다(`tools/release/build_hosts.py`). 처음 굽기(빈 target)가 이 맥북 일꾼 4개로 8분이었다.
 
-- 후보와 재기는 검사와 같다(`KASATERM_VERIFY_HOSTS`, 전원·디스크·`nice 10`). 다만 굽기는 원격이 controller 만큼만 낼 수 있어도
-  원격이고, 부하가 높아도 메모리가 허락하면 일꾼 4개까지는 쓴다 — 사람 맥북은 늘 5분 부하가 10 안팎이라 검사 규칙으로는 하나뿐이다.
+- 후보·재기·고르기는 검사와 같다(`KASATERM_VERIFY_HOSTS`, 전원·디스크·`nice 10`).
 - 버전 커밋은 controller 의 격리 워크트리에만 있어 `git bundle`(`HEAD ^계획커밋`)로, 레포가 무시하는 `Cargo.lock` 은 controller 의
   것을 scp 로 보내 `--locked` 로 같은 의존성 버전을 굽는다. 원격은 `~/.local/share/kasaterm-build` 의 전용 사본(`repo/`)·`target/`
   에서 HEAD 가 그 버전 커밋이고 트리가 깨끗할 때만 굽고, 바이너리 sha256 을 적는다.

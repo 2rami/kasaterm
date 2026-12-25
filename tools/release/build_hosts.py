@@ -2,7 +2,7 @@
 
 미니가 controller 이던 때 계획마다 일꾼 하나로 release 를 구워 굽기만 40분을 넘겼다(2026-12-10 0.2.312, 「빌드 하루종일 걸려? 맥북이나 여기서 해」).
 원격은 그 기기 전용 사본(`~/.local/share/kasaterm-build`)과 이어 쓰는 target 에서 바뀐 크레이트만 다시 굽는다. 자리 고르기는
-검사(verify_hosts)와 같다 — controller 보다 일꾼을 더 낼 수 있는 원격만, 사람의 맥북은 전원에 꽂혀 있고 디스크가 넉넉할 때만.
+검사(verify_hosts)와 같다 — 일꾼을 넉넉히 낼 수 있는 원격이 먼저고, 사람의 맥북은 전원에 꽂혀 있고 디스크가 넉넉할 때만.
 
 바이너리는 버전 커밋 그대로여야 한다. 버전 커밋은 controller 의 격리 워크트리에만 있으므로 git bundle 로 보내고, 레포가 무시하는
 Cargo.lock 도 controller 의 것을 보내 `--locked` 로 같은 의존성 버전을 굽는다. 원격은 HEAD 가 그 버전 커밋이고 트리가 깨끗할 때만
@@ -124,28 +124,6 @@ exit 0
 """.replace("@ROOT@", ROOT)
 
 
-def choose(runner, hosts, fixed=None):
-    """{"host": None(controller)|이름, "jobs", "seen"}. 검사와 같이 재되, 원격이 controller 만큼만 낼 수 있어도 원격이다 — 원격 사본은
-    자리가 고정돼 바뀐 크레이트만 다시 굽고, controller 는 계획마다 새 워크트리라 워크스페이스 크레이트를 처음부터 굽는다."""
-    r = runner.run(["sh", "-c", vh.PROBE], timeout=20)
-    jobs, why = vh.capacity(vh.parse(r.out) if r.ok else {}, personal=False)
-    if fixed:
-        jobs, why = fixed, "CARGO_BUILD_JOBS 로 고정"
-    jobs = max(1, jobs)
-    seen = [{"host": "controller", "jobs": jobs, "why": why}]
-    best = {"host": None, "jobs": jobs}
-    for host in hosts:
-        r = runner.run([*vh.SSH, host, vh.remote_command(vh.PROBE)], timeout=30)
-        if not r.ok:
-            seen.append({"host": host, "jobs": 0, "why": "닿지 않는다"})
-            continue
-        cap, why = vh.capacity(vh.parse(r.out), personal=True)
-        seen.append({"host": host, "jobs": cap, "why": why})
-        if cap > 0 and (cap > best["jobs"] or (best["host"] is None and cap == best["jobs"])):
-            best = {"host": host, "jobs": cap}
-    return {**best, "seen": seen}
-
-
 def sha256(path):
     h = hashlib.sha256()
     with open(path, "rb") as f:
@@ -175,10 +153,10 @@ def place(runner, workdir, wt, plan, bump, git, cargo, hosts=None, fixed=None, c
         if outcome is not None or fallback_reason(workdir):
             return outcome
         record = {}
-    choice = choose(runner, hosts, fixed)
+    choice = vh.choose(runner, hosts, fixed)
     host = choice["host"]
     if not host:
-        return _fallback(path, bump, "controller 만큼 일꾼을 낼 원격이 없다", choice)
+        return _fallback(path, bump, "일꾼을 넉넉히 낼 원격이 없다", choice)
     version = vh.toolchain(runner, cargo)
     if not version:
         return _fallback(path, bump, "controller 의 rust 버전을 못 읽었다", choice)

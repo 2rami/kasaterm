@@ -132,17 +132,17 @@ class PlaceTests(unittest.TestCase):
         busy = {**MACBOOK, "load": "10.7"}
         self.assertEqual(bh.vh.capacity(busy, personal=True)[0], bh.vh.PERSONAL_MIN_JOBS)
         self.hosts.remote = busy
-        choice = bh.choose(self.hosts, ("macbook",))
+        choice = bh.vh.choose(self.hosts, ("macbook",))
         self.assertEqual((choice["host"], choice["jobs"]), ("macbook", bh.vh.PERSONAL_MIN_JOBS))
         self.hosts.remote = {**busy, "free_pct": "5"}
-        self.assertEqual(bh.choose(self.hosts, ("macbook",))["host"], None, "메모리가 없으면 controller")
+        self.assertEqual(bh.vh.choose(self.hosts, ("macbook",))["host"], None, "메모리가 없으면 controller")
         self.hosts.remote = {**busy, "power": "Now drawing from 'Battery Power'"}
         self.assertIsNone(self.place())
         self.assertEqual(self.hosts.launched, [])
         self.assertIn("원격이 없다", bh.fallback_reason(self.tmp / "work"))
         self.hosts.remote = dict(MACBOOK)
         self.hosts.local = {**MINI, "ncpu": "16", "load": "0", "mem": str(64 * 2**30), "free_pct": "100"}
-        self.assertEqual(bh.choose(self.hosts, ("macbook",))["host"], None, "controller 가 더 낼 수 있으면 controller")
+        self.assertEqual(bh.vh.choose(self.hosts, ("macbook",))["host"], "macbook", "controller 가 더 낼 수 있어도 원격")
 
     def test_a_new_version_commit_starts_over(self):
         with self.assertRaises(Pending):

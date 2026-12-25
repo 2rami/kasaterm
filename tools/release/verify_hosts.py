@@ -1,7 +1,7 @@
-"""검사 자리 — release 시험을 controller 와 ssh 로 닿는 맥 가운데 지금 여유가 큰 곳에서 돌린다.
+"""검사 자리 — release 시험을 controller 와 ssh 로 닿는 맥 가운데 고른 곳에서 돌린다. 원격이 먼저다.
 
 미니(controller)는 메모리 16GB 에 나쵸·봇·미리보기가 얹혀 일꾼 하나로 70분 남짓 걸렸다(2026-11-25). 그래서 검사 때마다
-기기마다 코어·부하·메모리 여유를 재서 일꾼을 더 많이 낼 수 있는 곳에 맡긴다. 맥북은 사람이 쓰는 기기라 코어 둘을 남기고,
+기기마다 코어·부하·메모리 여유를 재서 일꾼을 넉넉히 낼 수 있는 원격에 맡긴다. 맥북은 사람이 쓰는 기기라 코어 둘을 남기고,
 전원에 꽂혀 있고 디스크가 넉넉할 때만, `nice 10` 으로 돌린다. 원격은 그 기기 전용 사본(`~/.local/share/kasaterm-verify`)과
 이어 쓰는 target 에서 돌아 바뀐 크레이트만 다시 굽는다. 시험만 하고 결과물은 만들지 않으니 굽기·서명·공증은 그대로 미니다.
 
@@ -208,7 +208,8 @@ def explicit_jobs(env=os.environ):
 
 
 def choose(runner, hosts, fixed=None):
-    """{"host": None(이 기기)|이름, "jobs", "seen": 기기마다 판정}. 원격은 이 기기보다 일꾼을 더 낼 때만 고른다."""
+    """{"host": None(controller)|이름, "jobs", "seen": 기기마다 판정}. 일꾼을 PERSONAL_MIN_JOBS 이상 낼 수 있는 원격이 있으면 controller
+    의 일꾼이 더 많아도 원격이다 — controller 는 LaunchAgent 의 Background 로 돌아 CPU 를 거의 못 받아서, 일꾼 수를 원격과 견줄 수 없다."""
     r = runner.run(["sh", "-c", PROBE], timeout=20)
     jobs, why = capacity(parse(r.out) if r.ok else {}, personal=False)
     if fixed:
@@ -221,10 +222,10 @@ def choose(runner, hosts, fixed=None):
         if not r.ok:
             seen.append({"host": host, "jobs": 0, "why": "닿지 않는다"})
             continue
-        jobs, why = capacity(parse(r.out), personal=True)
-        seen.append({"host": host, "jobs": jobs, "why": why})
-        if jobs > best["jobs"]:
-            best = {"host": host, "jobs": jobs}
+        cap, why = capacity(parse(r.out), personal=True)
+        seen.append({"host": host, "jobs": cap, "why": why})
+        if cap > best["jobs"] or (best["host"] is None and cap >= PERSONAL_MIN_JOBS):
+            best = {"host": host, "jobs": cap}
     return {**best, "seen": seen}
 
 
