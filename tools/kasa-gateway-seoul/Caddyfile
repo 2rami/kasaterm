@@ -29,19 +29,8 @@
 			disable_http_challenge
 		}
 	}
-	# 앱 재서명(설치 링크 등록)은 macOS 키체인이라 미니 관문에 남는다. latest 만 기기 토큰을 보므로 여기서.
-	# 미니는 ssh 역터널(미니 launchd com.geono.kasa-seoul-tunnel)로 붙는다 — Cloudflare 터널(kasaterm-mini)
-	# 경유는 서울(ICN)에서 미니 커넥터까지 0.5MB/s 라 설치 파일·LFS 가 느렸다. 역터널은 100MB/s 대.
-	@mini_install {
-		path /relay/install/*
-		not path /relay/install/latest
-	}
-	handle @mini_install {
-		reverse_proxy 127.0.0.1:18790 {
-			header_up CF-Connecting-IP {remote_host}
-			flush_interval -1
-		}
-	}
+	# 설치 링크도 여기 관문이 내준다. 새 기기 등록은 서명할 macOS 키체인이 있어야 해서 이 관문에서는 꺼져 있다.
+	# LFS 는 미니가 ssh 역터널(미니 launchd com.geono.kasa-seoul-tunnel)로 붙는다.
 	handle /lfs/* {
 		reverse_proxy 127.0.0.1:18794 {
 			flush_interval -1

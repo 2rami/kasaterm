@@ -1,7 +1,7 @@
 # 서울 관문 — kasaterm.debimarlene.com 을 네이버 클라우드 서울에서
 
 폰·데스크톱이 지나는 관문(`kasa-relay`)을 맥미니 + Cloudflare 터널에서 서울 서버(국내 중계와 같은 기계)로 옮겼다(2026-10-02).
-설치 링크의 앱 재서명은 macOS 키체인이라 그 창구와 LFS 저장소만 맥미니에 남았다.
+LFS 저장소는 맥미니에 있다. 설치 링크는 2026-12-26 부터 서울 관문이 내주고, macOS 키체인이 필요한 앱 재서명만 맥에서 한다.
 2026-10-08 에는 Cloudflare 를 거치던 나머지(뎁마 웹·나쵸 웹·디자인 미리보기·geono·집 기계 ssh)도 이 서버 경유로 옮겼다 —
 [Cloudflare 에서 옮기기](#cloudflare-에서-옮기기-2026-10-08).
 
@@ -31,11 +31,10 @@ Nagle 이 프레임마다 상대의 지연 ACK(40ms)를 기다리게 해 요청 
 폰·데스크톱 ── 443 ─► nginx stream(SNI, TLS 안 풂)
                        ├─ relay-kr.kasa.page, relay-kr.debimarlene.com ─► 127.0.0.1:8442(PROXY 벗김) ─► iroh-relay 127.0.0.1:8443
                        └─ 그 밖 ─ PROXY ─► Caddy :9443(TLS, Let's Encrypt TLS-ALPN)
-                                           ├─ kasaterm·gw-kr ─┬─ /relay/install/*(latest 빼고) ─► 127.0.0.1:18790 ┐
-                                           │                  ├─ /lfs/* ─────────────────────────► 127.0.0.1:18794 ┤ ssh 역터널
-                                           │                  └─ 나머지 ─► kasa-relay 127.0.0.1:8790             │ (미니가 건다)
+                                           ├─ kasaterm·gw-kr ─┬─ /lfs/* ─► 127.0.0.1:18794 ───────────────────── ┐ ssh 역터널
+                                           │                  └─ 나머지(설치 링크도) ─► kasa-relay 127.0.0.1:8790 │ (미니가 건다)
                                            └─ 웹 주소(sites/web.caddy) ─► 역터널 18890·18891·18892 ─ 「웹 주소」
-맥미니: kasa-relay 설치 전용(8790) · mini_lfs(8794) ◄──────────────────────────────────────────────────────────┘
+맥미니: mini_lfs(8794) ◄──────────────────────────────────────────────────────────────────────────────────────┘
       ── 80 ──► nginx http: relay-kr 두 이름은 iroh-relay 127.0.0.1:8480(사로잡힌 포털), 나머지 301 https
 ```
 
@@ -51,10 +50,9 @@ Nagle 이 프레임마다 상대의 지연 ACK(40ms)를 기다리게 해 요청 
   (`HostName 127.0.0.1`·`Port 18722`·`HostKeyAlias` 로 미니 호스트키를 따로 둔다). Cloudflare `access ssh` 길이 흔들릴 때 쓰는 기본 길.
   Cloudflare 터널 주소 `kasaterm-mini.debimarlene.com`(미니 터널 ingress 맨 위)도 같은 곳을 가리키지만 서울(ICN)에서 미니
   커넥터까지 0.5MB/s 라 안 쓴다(역터널 100MB/s, 폰 설치 파일 8MB/s). 역터널이 죽으면 Caddyfile 두 곳을 그 주소로 바꿔 넘긴다.
-- **미니 관문은 설치 전용**: plist 에 `--state ~/.config/kasaterm/install-only/relay-state.json` 을 더해 빈 계정 상태로 돈다.
-  `install-only/relay-install` 은 `../relay-install` 로 이어 `adhoc.sh` 가 올리는 자리를 그대로 읽는다. 등록 프로파일 서명·
-  기기 등록·ipa 는 여기서, 폰 앱의 새 버전 알림(`/relay/install/latest`)은 기기 토큰을 보므로 서울에서 — 그래서 `adhoc.sh` 가
-  올린 뒤 `gateway.sh sync-install` 로 서울에도 버전을 놓는다. 관리 화면(서울)의 설치 칸은 그 동기화 때 기준이다.
+- **설치 링크는 서울 관문이 내준다**(2026-12-26 부터). `adhoc.sh` 가 올린 버전을 `gateway.sh sync-install` 이 서울에 놓고, 설치 페이지·
+  매니페스트·ipa·새 버전 알림(`/relay/install/latest`)이 모두 거기서 나간다. 새 기기를 스스로 등록하는 단계는 프로파일을 다시 서명할
+  macOS 키체인이 있어야 해서 서울에서는 꺼져 있다. 미니의 설치 전용 관문(8790)은 아직 돌지만 바깥에서 닿지 않는다.
 - **서울 관문**: systemd `kasa-relay`(사용자 `kasa-relay`, `--bind 127.0.0.1 --port 8790 --state /var/lib/kasa-relay/relay-state.json`),
   환경 `/etc/kasa-relay/env`(미니 plist 에서 옮김, 서명기는 뺌, Jev 는 `/usr/bin/node` + `/opt/kasa-relay/jev/client.mjs`,
   피드백은 `/etc/kasa-relay/feedback.env`). Caddy 는 공식 2.11.6(우분투 2.6.2 는 PROXY 프로토콜 리스너가 없다), systemd `kasa-edge`.
@@ -429,3 +427,9 @@ SSH의 `HostKeyAlias`는 기존 이름을 유지한다. 앱 기본 주소(카사
 5. 운영 교체를 되돌릴 때는 백업한 바이너리·env·systemd 유닛을 복구하고 `sudo systemctl daemon-reload`와 `sudo systemctl restart kasa-relay`를 실행한다. 공급자 콜백 등록은 다음 전환에서 다시 쓸 수 있다.
 
 2026-11-23 서울 관문 교체 후 두 주소에서 Google과 GitHub의 콜백 및 기기 토큰 교환을 확인했다. 옛 주소는 확인 코드 방식, 새 주소는 PKCE 리디렉션 방식으로 검증했다. 같은 기존 데스크톱 토큰의 `/relay/whoami`가 두 주소에서 통과했고 기존 데스크톱 네 대가 다시 연결됐다. 폰 기기 기록 네 건도 유지됐다. 이 버전부터 새 설정의 기본 주소는 `https://kasaterm.kasa.page`다.
+
+## 설치 링크의 서울 이전 기록 (2026-12-26)
+
+Caddy 의 `/relay/install/*` 예외를 지워 설치 링크도 서울 관문(8790)으로 보냈다(03:50, USR1 로 다시 읽기라 연결이 안 끊긴다). 되돌리기는
+`/root/Caddyfile.bak-20261226-install` 을 제자리로 놓고 `sudo systemctl kill -s USR1 --kill-whom=main kasa-edge`.
+확인: 밖에서 받은 설치 파일 9개의 해시, 설치 페이지·매니페스트가 바꾸기 전과 같음, 두 주소와 `gw-kr` 의 `/relay/health` 200.
