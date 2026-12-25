@@ -6663,6 +6663,7 @@ impl ApplicationHandler<UserEvent> for App {
         self.flush_aux_opens(event_loop);
         self.apply_human_touch();
         self.reclaim_after_wake();
+        self.reclaim_by_pointer();
         self.flush_remote_drops();
         let web_visual_deadline = self.publish_web_visual_scenes();
         self.warm_visible_drag_identities();
@@ -7424,6 +7425,7 @@ impl ApplicationHandler<UserEvent> for App {
                 .chain(self.remote_completion_deadline())
                 .chain(self.mirror_views.hold.badge_deadline(std::time::Instant::now()))
                 .chain(self.mirror_views.source.badge_deadline(std::time::Instant::now()))
+                .chain(self.mirror_views.pointer_deadline(self.window_focused, std::time::Instant::now()))
                 .chain(self.update_deadline())
                 .chain(web_visual_deadline)
                 // 칸 안 움직이는 그림의 다음 장 — 보이는 것이 없으면 만기도 없다.

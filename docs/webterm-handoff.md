@@ -84,7 +84,7 @@ cargo build -p kasa-serve --bin kasa-serve-web
   (`reclaim_viewer_sizes`).
 - **데스크톱 거울**(`app/kasaterm/src/mirror_follow.rs`): 거울 칸에 입력하거나(키·IME·앱으로 가는 마우스 누름) 클릭·키로
   초점을 옮기거나 확대하면 `acquire`, 쥔 동안 칸 크기가 바뀌면 `resize`. 데스크톱에서 칸에 초점을 두는 것은 자판이 그리로
-  간다는 뜻이라 쓰기로 친다. 휠은 보기다. 진 뒤 되찾는 계기(창 초점·칸 위 포인터·잠깨기·「다른 기기 크기」 누르기)와
+  간다는 뜻이라 쓰기로 친다. 휠은 보기다. 진 뒤 되찾는 계기(창 초점·창 위 포인터·잠깨기·「다른 기기 크기」 누르기)와
   번갈아 뺏지 않는 조건은 `docs/mirror-render.md` 「원본 크기를 잡는 칸」 — 2026-12-16 까지는 창 초점만 돌아온 것도 보기였다.
   거울이 닫히거나 끊길 때 놓는다.
 - **폰 앱**(`mobile/lib/term_session.dart`): 지금 규칙은 `docs/mirror-render.md` 「지금 규칙에서 바뀌는 것」 — 터미널 보기가

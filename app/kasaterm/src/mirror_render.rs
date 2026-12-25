@@ -23,12 +23,18 @@ pub(crate) struct MirrorViews {
     pub(crate) hold: crate::mirror_follow::ViewHold,
     /// 이 기기 칸 중 다른 기기 거울이 크기를 쥔 것 — 거울의 비켜 섬과 같은 계기로 되찾는다.
     pub(crate) source: crate::mirror_follow::ViewHold,
+    pub(crate) pointer: crate::mirror_follow::WindowPointer,
 }
 
 impl MirrorViews {
     /// 다른 기기에 크기를 내준 칸이 하나라도 보이나 — 없으면 포인터를 볼 까닭이 없다.
     pub(crate) fn anything_yielded(&self) -> bool {
         self.hold.any_yielded() || self.source.any_yielded()
+    }
+
+    /// 멈춰 있는 포인터로 크기를 되찾을 다음 시각.
+    pub(crate) fn pointer_deadline(&self, window_focused: bool, now: Instant) -> Option<Instant> {
+        [&self.hold, &self.source].into_iter().filter_map(|hold| hold.pointer_deadline(&self.pointer, window_focused, now)).min()
     }
 }
 

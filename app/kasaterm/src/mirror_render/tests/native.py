@@ -14,7 +14,7 @@ receives. Its conversation record is bound, so the drawn view can open. Viewer a
   only rests longer: the next movement works again without a click. Nothing flips while nobody touches. Steps wait for
   the viewers' reports (`KASATERM_TEST_MIRROR_RECLAIM_DIR`), not for a clock.
 - `reclaim-shell`: the same against a plain zsh pane of a second source app (a shell mirror).
-- `behind`: the real mouse moves over two viewers while another app is in front. Neither window is focused or clicked,
+- `behind`: the real mouse flicks onto two viewers and stops while another app is in front. Neither window is focused or clicked,
   and the one under the pointer still takes the grid. Moves the machine's pointer, so nobody should be using it.
 """
 import argparse
@@ -272,7 +272,8 @@ def reclaim_flow(case, viewer):
     a.capture(f'{case}-3-a-back')
 
     wait_for(lambda: shows_badge(b), 15, 'B badge')
-    step('badge click reclaims', b, b_size, '[mirror-reclaim] badge:', 'click-badge')
+    # The probe walks the pointer to the badge first, and arriving already takes the grid.
+    step('badge click reclaims', b, b_size, '[mirror-reclaim]', 'click-badge')
     b.capture(f'{case}-4-b-badge-click')
     time.sleep(1)
     step('wake reclaims', a, a_size, '[mirror-reclaim] wake:', 'wake')
@@ -331,10 +332,12 @@ def behind_flow(case, viewer):
     failures = []
     for turn in ('a', 'b', 'a', 'b'):
         app, (x, y, w, h) = apps[turn], places[turn]
+        # A flick that stops at once: nothing moves after the first tenth of a second.
+        for k in range(6):
+            move_mouse(x + w * (.4 + .05 * k), y + h * (.82 + .01 * k))
+            time.sleep(.012)
         started = time.monotonic()
         while time.monotonic() - started < 8 and not (holds(app) and source_is(sizes[turn])):
-            k = (time.monotonic() - started) % 1.0
-            move_mouse(x + w * (.4 + .3 * k), y + h * (.82 + .08 * k))
             time.sleep(.03)
         if not holds(app):
             failures.append(f'{case}: the pointer over {turn} did not take the grid')
