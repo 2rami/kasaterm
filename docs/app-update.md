@@ -38,7 +38,7 @@
   피하지 못한다. Windows 작업은 `team` 을 비우고 `require_notarized: false` 다(MSI 는 코드 서명이 없다). 맥 작업은 예전대로다.
 - `job_id` = `up` + fnv(계획·기기·sha256) — 같은 계획·기기·파일이면 늘 같은 id 라 다시 보내도 새 작업이 안 생긴다.
   조종 쪽 `devices.update_job_id` 와 양쪽 검사에 같은 값이 박혀 있다.
-- 받을 곳은 요청이 아니라 기기가 정한다: 피드는 맥 `https://2rami.github.io/kasaterm/appcast.xml`, Windows `…/appcast-win.xml`
+- 받을 곳은 요청이 아니라 기기가 정한다: 피드는 맥 `https://2rami.github.io/kasaterm/kasaterm/v2/stable/macos.xml`, Windows `…/windows.xml`
   하나씩, 공개키는 설치본에 박힌 Sparkle `SUPublicEDKey` 와 같은 값(검사가 `scripts/build-app.sh` 와 대조한다).
 
 ## 기기가 판정하는 것 (`authorize`)

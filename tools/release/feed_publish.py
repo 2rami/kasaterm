@@ -13,13 +13,12 @@ import xml.etree.ElementTree as ET
 
 from tools.release import deps, update_manifest
 from tools.release.backend import ed25519_ok
-from tools.release.common import (CHANNEL_MANIFEST, FEED_PATHS, Refused, sha256_file,
-                                  validate_channel_manifest, version_tuple)
+from tools.release.common import (CHANNEL_MANIFEST, FEED_PATHS, LEGACY_ED_PUBLIC_KEY, LEGACY_FEED_PATHS, PAGES_URL, Refused,
+                                  sha256_file, validate_channel_manifest, version_tuple)
 from tools.release.proc import Http, Runner
 
 SLUG = "2rami/kasaterm"
 SPARKLE = "{http://www.andymatuschak.org/xml-namespaces/sparkle}"
-PAGES_URL = "https://2rami.github.io/kasaterm/"
 
 
 class CasExhausted(Refused):
@@ -66,19 +65,27 @@ def item(raw, empty=False):
         raise Refused("appcast의 단일 항목·버전·서명·길이를 읽지 못했다") from error
 
 
+def legacy_feed(raw, signature):
+    """같은 항목을 예전 열쇠의 파일 서명으로 — 예전 앱은 피드 서명을 안 보고, 새 열쇠의 피드 서명은 바꾼 원문과 맞지 않는다."""
+    body = re.sub(rb"<!-- sparkle-sign(-warning|atures):.*?-->\s*", b"", raw, flags=re.S)
+    return re.sub(rb'(sparkle:edSignature=")[^"]*(")', lambda m: m[1] + signature.encode() + m[2], body)
+
+
 @dataclass(frozen=True)
 class Candidate:
     platform: str
     raw: bytes
     asset: Path
     sha256: str
+    legacy_signature: str = ""
 
     @classmethod
-    def read(cls, platform, feed, asset, digest):
+    def read(cls, platform, feed, asset, digest, legacy_signature=None):
         if not re.fullmatch(r"(?:sha256:)?[0-9a-f]{64}", digest or ""):
             raise Refused("검증된 산출물의 SHA-256이 없다")
         return cls(platform, Path(feed).read_bytes(), Path(asset).resolve(),
-                   digest if digest.startswith("sha256:") else "sha256:" + digest)
+                   digest if digest.startswith("sha256:") else "sha256:" + digest,
+                   Path(legacy_signature).read_text().strip() if legacy_signature else "")
 
     def destination(self, channel):
         return FEED_PATHS[(channel, self.platform)]
@@ -167,10 +174,9 @@ class Publisher:
         channel, platforms = validate_channel_manifest(manifest, self.tag, parent)
         if channel != self.channel or any(candidate.platform not in platforms for candidate in self.candidates):
             raise Refused("검증한 태그의 채널·플랫폼과 게시 요청이 다르다")
-        script = self.git("show", f"{self.commit}:scripts/build-app.sh").stdout.decode()
-        public = re.search(r"<key>SUPublicEDKey</key>\s*<string>([^<]+)</string>", script)
-        if not public:
-            raise Refused("검증한 태그의 Sparkle 공개키가 없다")
+        public = self.public_key(self.commit)
+        if public == LEGACY_ED_PUBLIC_KEY:
+            raise Refused("예전 열쇠를 실은 버전은 더 내지 않는다")
         release = self.release_view()
         # 승격하는 버전은 CI 검증 동안 prerelease 였다가 게시 뒤 정식이 된다 — 다시 돌린 실행은 어느 쪽이든 본다.
         prerelease = (False, True) if self.promote else (self.channel == "preview",)
@@ -189,16 +195,45 @@ class Publisher:
             assets = [asset for asset in release.get("assets", []) if asset.get("name") == name]
             if (len(assets) != 1 or assets[0].get("digest") != candidate.sha256 or assets[0].get("size") != value["length"]):
                 raise Refused("릴리스 산출물이 검증한 해시·크기와 다르다")
-            if not ed25519_ok(self.runner, self.openssl, public[1].strip(), value["signature"], candidate.asset, scratch):
+            if not ed25519_ok(self.runner, self.openssl, public, value["signature"], candidate.asset, scratch):
                 raise Refused("appcast EdDSA 서명이 고정한 산출물과 다르다")
             values[candidate.platform] = value
         replacements = []
         for channel in self.channels:
             replacements.extend(self.stage(channel, base, scratch, values))
+            for candidate in self.candidates:
+                replacements.extend(self.bridge(channel, candidate, base, scratch))
         return replacements
 
+    def public_key(self, commit):
+        script = self.git("show", f"{commit}:scripts/build-app.sh").stdout.decode()
+        public = re.search(r"<key>SUPublicEDKey</key>\s*<string>([^<]+)</string>", script)
+        if not public:
+            raise Refused("검증한 태그의 Sparkle 공개키가 없다")
+        return public[1].strip()
+
+    def bridge(self, channel, candidate, base, scratch):
+        """예전 열쇠를 믿는 앱이 읽는 주소에 새 열쇠를 처음 실은 버전을 예전 열쇠로 서명해 올리고, 그 뒤로는 멈춰 둔다."""
+        paths = LEGACY_FEED_PATHS[channel, candidate.platform]
+        previous = item(self.file_at(base, paths[0]), empty=True)
+        if not previous:
+            return []
+        self.git("fetch", "-q", "--no-tags", "--depth=1", self.remote, "refs/tags/v" + previous["version"])
+        if self.public_key("FETCH_HEAD") != LEGACY_ED_PUBLIC_KEY:
+            return []
+        if not candidate.legacy_signature:
+            raise Refused(f"{paths[0]} 에 실을 예전 열쇠 서명이 없다 — 이대로 내면 이미 깔린 앱이 업데이트를 못 받는다")
+        if not ed25519_ok(self.runner, self.openssl, LEGACY_ED_PUBLIC_KEY, candidate.legacy_signature, candidate.asset, scratch):
+            raise Refused("예전 열쇠의 서명이 산출물과 다르다")
+        raw = legacy_feed(candidate.raw, candidate.legacy_signature)
+        if item(raw) != {**item(candidate.raw), "signature": candidate.legacy_signature}:
+            raise Refused("예전 주소의 항목이 새 주소의 항목과 다르다")
+        if version_tuple(previous["version"]) >= version_tuple(self.tag):
+            raise Refused(f"{paths[0]} 에 더 새 버전이 있다")
+        return [(path, raw) for path in paths]
+
     def stage(self, channel, base, scratch, values):
-        """한 채널의 기존 피드·공개 경로 XML·서명 매니페스트에 검증한 후보를 싣는다. 바뀌는 파일만 돌려준다."""
+        """한 채널의 피드·서명 매니페스트에 검증한 후보를 싣는다. 바뀌는 파일만 돌려준다."""
         replacements = []
         manifest_assets = {}
         manifest_path = update_manifest.channel_path(channel)
@@ -218,27 +253,22 @@ class Publisher:
             else:
                 replacements.append((relative, candidate.raw))
             if self.signer:
-                platform = candidate.platform
-                name = update_manifest.PLATFORMS[platform]
+                name = update_manifest.PLATFORMS[candidate.platform]
                 staged_platforms.add(name)
-                manifest_assets[name] = update_manifest.artifact(published_raw, platform, self.commit, candidate.sha256)
-                mirror = update_manifest.appcast_path(channel, platform)
-                if self.file_at(base, mirror) != published_raw:
-                    replacements.append((mirror, published_raw))
+                manifest_assets[name] = update_manifest.artifact(published_raw, candidate.platform, self.commit, candidate.sha256)
         if self.signer:
             for platform, name in update_manifest.PLATFORMS.items():
                 if name in staged_platforms:
                     continue
-                legacy = self.file_at(base, FEED_PATHS[channel, platform])
-                if not item(legacy, empty=True):
+                raw = self.file_at(base, FEED_PATHS[channel, platform])
+                if not item(raw, empty=True):
                     if name in manifest_assets:
                         raise Refused("매니페스트에만 남은 플랫폼이 있다")
                     continue
                 existing = manifest_assets.get(name)
-                mirror = self.file_at(base, update_manifest.appcast_path(channel, platform))
-                if (not existing or mirror != legacy
-                        or update_manifest.artifact(mirror, platform, existing["revision"], "sha256:" + existing["sha256"]) != existing):
-                    raise Refused("다른 플랫폼의 매니페스트와 기존 피드가 다르다")
+                if (not existing or update_manifest.artifact(raw, platform, existing["revision"],
+                                                             "sha256:" + existing["sha256"]) != existing):
+                    raise Refused("다른 플랫폼의 매니페스트와 피드가 다르다")
             signed = self.signer.sign(channel, manifest_assets, scratch)
             if self.file_at(base, manifest_path) != signed:
                 replacements.append((manifest_path, signed))
@@ -297,6 +327,13 @@ class Publisher:
             raise Refused("Pages 응답이 객체가 아니다")
         return value
 
+    def published_feeds(self, commit):
+        """이 게시 커밋에서 이 태그를 가리키는 새 주소·예전 주소의 피드."""
+        paths = [path for channel in self.channels for candidate in self.candidates
+                 for path in (FEED_PATHS[channel, candidate.platform], *LEGACY_FEED_PATHS[channel, candidate.platform])]
+        values = {path: item(self.file_at(commit, path), empty=True) for path in paths}
+        return [path for path, value in values.items() if value and value["version"] == self.tag[1:]]
+
     def deploy_pages(self, publication, attempts=60, delay=10, http=None, wait=None):
         if (type(attempts) is not int or not 1 <= attempts <= 120
                 or type(delay) is not int or not 1 <= delay <= 30):
@@ -305,21 +342,15 @@ class Publisher:
         if (publication.get("state") not in ("published", "already_published")
                 or not re.fullmatch(r"[0-9a-f]{40}", commit or "")):
             raise Refused("검증된 피드 게시 결과가 없어 Pages를 요청하지 않는다")
-        expected = {FEED_PATHS[channel, candidate.platform]: item(candidate.raw)
-                    for channel in self.channels for candidate in self.candidates}
-        if any(item(self.file_at(commit, path)) != value for path, value in expected.items()):
+        # 피드 서명은 원문 바이트에 달려 있어 항목만 같아서는 모자라다. 이음 버전은 예전 주소에도 나가야 한다.
+        expected = {path: self.file_at(commit, path) for path in self.published_feeds(commit)}
+        if any(item(expected.get(FEED_PATHS[channel, candidate.platform]), empty=True) != item(candidate.raw)
+               for channel in self.channels for candidate in self.candidates):
             raise Refused("게시 커밋의 피드가 검증한 후보와 다르다")
-        central = {}
         if self.signer:
             for channel in self.channels:
                 manifest = update_manifest.channel_path(channel)
-                central[manifest] = self.file_at(commit, manifest)
-                for candidate in self.candidates:
-                    legacy = self.file_at(commit, FEED_PATHS[channel, candidate.platform])
-                    mirror = update_manifest.appcast_path(channel, candidate.platform)
-                    if self.file_at(commit, mirror) != legacy:
-                        raise Refused("중앙 피드와 기존 피드가 다르다")
-                    central[mirror] = legacy
+                expected[manifest] = self.file_at(commit, manifest)
         site = self.pages_api("GET")
         if (site.get("build_type") != "legacy" or site.get("source") != {"branch": "main", "path": "/docs"}
                 or site.get("html_url") != PAGES_URL):
@@ -358,25 +389,16 @@ class Publisher:
                         wait(delay)
                     continue
             if relevant and status == "built":
-                if any(item(self.file_at(built, path)) != value for path, value in expected.items()):
-                    raise Refused("Pages가 빌드한 피드가 검증한 후보에서 바뀌었다")
-                if any(not value or self.file_at(built, path) != value for path, value in central.items()):
-                    raise Refused("Pages가 빌드한 중앙 피드·매니페스트가 검증한 값에서 바뀌었다")
+                if any(not value or self.file_at(built, path) != value for path, value in expected.items()):
+                    raise Refused("Pages가 빌드한 피드·매니페스트가 검증한 후보에서 바뀌었다")
                 matches = True
                 for path, value in expected.items():
-                    url = PAGES_URL + path.removeprefix("docs/")
-                    code, raw = http.get(url, headers={"Cache-Control": "no-cache"}, timeout=15)
-                    try:
-                        matches = code == 200 and item(raw) == value and matches
-                    except Refused:
-                        matches = False
-                for path, value in central.items():
                     url = PAGES_URL + path.removeprefix("docs/")
                     code, raw = http.get(url, headers={"Cache-Control": "no-cache"}, timeout=15)
                     matches = code == 200 and raw == value and matches
                 if matches:
                     return {"state": "deployed", "commit": built, "attempts": attempt,
-                            "feeds": [PAGES_URL + path.removeprefix("docs/") for path in (*expected, *central)]}
+                            "feeds": [PAGES_URL + path.removeprefix("docs/") for path in expected]}
             if attempt < attempts:
                 wait(delay)
         raise PagesUnfinished(f"Pages 배포·공개 피드 확인 {attempts}회 소진 — 피드 커밋은 유지되며 배포 완료가 아니다")
@@ -449,9 +471,11 @@ def main(argv=None):
     parser.add_argument("--mac")
     parser.add_argument("--dmg")
     parser.add_argument("--dmg-sha256")
+    parser.add_argument("--mac-legacy-signature")
     parser.add_argument("--windows")
     parser.add_argument("--msi")
     parser.add_argument("--msi-sha256")
+    parser.add_argument("--windows-legacy-signature")
     parser.add_argument("--attempts", type=int, default=5)
     parser.add_argument("--deploy-pages", action="store_true")
     parser.add_argument("--sign-manifest", action="store_true")
@@ -465,11 +489,11 @@ def main(argv=None):
         if any((args.mac, args.dmg, args.dmg_sha256)):
             if not all((args.mac, args.dmg, args.dmg_sha256)):
                 raise Refused("mac 피드·산출물·검증 해시가 모두 필요하다")
-            candidates.append(Candidate.read("macos", args.mac, args.dmg, args.dmg_sha256))
+            candidates.append(Candidate.read("macos", args.mac, args.dmg, args.dmg_sha256, args.mac_legacy_signature))
         if any((args.windows, args.msi, args.msi_sha256)):
             if not all((args.windows, args.msi, args.msi_sha256)):
                 raise Refused("Windows 피드·산출물·검증 해시가 모두 필요하다")
-            candidates.append(Candidate.read("windows", args.windows, args.msi, args.msi_sha256))
+            candidates.append(Candidate.read("windows", args.windows, args.msi, args.msi_sha256, args.windows_legacy_signature))
         if args.from_preview:
             if candidates or not args.promote or args.channel not in (None, "preview") or args.commit:
                 raise Refused("--from-preview 는 --promote 와 함께, 후보·채널·커밋 인자 없이 쓴다")

@@ -87,7 +87,7 @@ def classify(paths):
     for p in paths:
         if p in PACKAGING:
             kinds["native"].append(p)
-        elif re.match(r"docs/appcast[^/]*\.xml$", p):
+        elif re.match(r"docs/(appcast[^/]*\.xml|kasaterm/.+\.(xml|json))$", p):
             kinds["feed"].append(p)
         elif p.startswith("mobile/"):
             kinds["mobile"].append(p)

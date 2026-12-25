@@ -28,6 +28,6 @@ jobs:
       - name: Promote the published preview
         env:
           GH_TOKEN: ${{ github.token }}
-          KASA_UPDATE_MANIFEST_ED25519: ${{ secrets.KASA_UPDATE_MANIFEST_ED25519 }}
+          KASA_UPDATE_MANIFEST_ED25519: ${{ secrets.KASA_UPDATE_MANIFEST_ED25519_V2 }}
           TAG: ${{ inputs.tag }}
         run: python3 -m tools.release.feed_publish --repo . --tag "$TAG" --from-preview --promote --sign-manifest --attempts 5 --deploy-pages

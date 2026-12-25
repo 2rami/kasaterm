@@ -2,9 +2,9 @@
 
 ## 주소와 서명
 
-앱마다 `https://update.kasa.page/<app>/stable.json`과 `preview.json`을 발행한다. 매니페스트는 앱과 채널 안에서 플랫폼별 최신 자산을 기록한다. macOS가 먼저 게시되고 Windows가 뒤따르는 동안 두 플랫폼의 버전은 달라도 된다.
+카사텀은 `https://update.kasa.page/kasaterm/v2/stable.json`과 `preview.json`을 발행한다. 매니페스트는 앱과 채널 안에서 플랫폼별 최신 자산을 기록한다. macOS가 먼저 게시되고 Windows가 뒤따르는 동안 두 플랫폼의 버전은 달라도 된다.
 
-외부 JSON에는 `key_id`, `payload`, `signature`가 들어간다. `payload`는 원본 UTF-8 JSON의 표준 padded Base64이고, `signature`는 그 바이트 전체에 대한 64바이트 Ed25519 서명이다. 클라이언트에 핀한 키로 서명을 검증한 뒤 페이로드의 스키마·앱·채널을 확인한다. 카사텀의 초기 키 ID는 `kasaterm-v1`이다. 앱마다 키를 따로 핀한다.
+외부 JSON에는 `key_id`, `payload`, `signature`가 들어간다. `payload`는 원본 UTF-8 JSON의 표준 padded Base64이고, `signature`는 그 바이트 전체에 대한 64바이트 Ed25519 서명이다. 클라이언트에 핀한 키로 서명을 검증한 뒤 페이로드의 스키마·앱·채널을 확인한다. 카사텀의 키 ID는 `kasaterm-v2`다. 앱마다 키를 따로 핀한다.
 
 페이로드의 `schema`는 `kasa-update/1`이고 `app`, `channel`, `artifacts`를 갖는다. `artifacts`의 키는 `darwin-arm64`, `windows-amd64` 같은 플랫폼 ID다. 각 값에는 다음 항목을 넣는다.
 
@@ -20,13 +20,11 @@
 
 ## 카사텀 발행
 
-1. `.github/workflows/release.yml`은 DMG/MSI와 기존 Sparkle 서명을 검증한다. `tools.release.feed_publish`는 검증한 자산에서 서명된 매니페스트를 만들어 기존 Appcast와 공개 경로용 XML을 같은 커밋에 싣는다.
-2. Pages의 기존 `/appcast*.xml` 주소는 예전 앱에서 계속 읽는다. `/kasaterm/<channel>/{macos,windows}.xml`과 `/kasaterm/<channel>.json`도 GitHub Pages에서 발행한다. `update.kasa.page`는 이 경로를 그대로 제공한다.
+1. `.github/workflows/release.yml`은 DMG/MSI와 기존 Sparkle 서명을 검증한다. `tools.release.feed_publish`는 검증한 자산에서 서명된 매니페스트를 만들어 Appcast와 같은 커밋에 싣는다.
+2. `/kasaterm/v2/<channel>/{macos,windows}.xml`과 `/kasaterm/v2/<channel>.json`을 GitHub Pages에서 발행한다. `update.kasa.page`는 이 경로를 그대로 제공한다. `v2`가 없는 주소와 `/appcast*.xml`은 v0.2.401 까지의 앱이 읽으며, 이음 버전에서 멈춘다([업데이트 서명 열쇠](update-keys.md)).
 3. CI는 Pages가 게시한 바이트를 검사한다. preview macOS와 Windows 발행이 따로 돌아도 현재 발행 대상 플랫폼 항목만 바꾼다. 릴리스 파일과 기존 피드의 신원을 확인할 수 없으면 발행을 멈춘다.
 
-최초 이관은 기존 공개 피드와 GitHub 릴리스 자산이 일치할 때 `python3 -m tools.release.update_manifest --bootstrap`으로 로컬에서 생성한다. 발행 비밀 `KASA_UPDATE_MANIFEST_ED25519`에는 전용 Ed25519 PEM을 등록한다. 같은 이름의 공개키는 검증자에 들어가며 개인키와 Sparkle 자산 서명 키는 각각 관리한다.
-
-전환 전에 시작한 CI가 기존 preview 피드만 올린 경우 최신 main의 깨끗한 체크아웃에서 `python3 -m tools.release.update_manifest --sync-preview`로 카사텀 중앙 preview 피드를 맞춘다. 공개 릴리스와 산출물 신원을 대조한 뒤 이전보다 높은 버전만 로컬에 반영한다.
+최초 이관은 기존 공개 피드와 GitHub 릴리스 자산이 일치할 때 `python3 -m tools.release.update_manifest --bootstrap`으로 로컬에서 생성한다. 발행 비밀 `KASA_UPDATE_MANIFEST_ED25519_V2`에는 전용 Ed25519 PEM을 등록한다. 같은 이름의 공개키는 검증자에 들어가며 개인키와 Sparkle 자산 서명 키는 각각 관리한다.
 
 앱 안 업데이터는 채널과 상관없이 stable 피드를 보고, 기기마다 「업데이트 자동 받기」만 고른다([빠른 자동 업데이트](automatic-preview-updates.md) 「처음 한 번: 받는 기기」).
 런처의 카사텀 채널 선택은 런처가 설치·갱신할 때만 쓴다.
@@ -38,7 +36,7 @@
 
 ## 정식 승격
 
-자동 줄의 버전은 검증을 마친 뒤 같은 자산으로 stable 매니페스트와 두 종류의 Appcast 에도 실린다([빠른 자동 업데이트](automatic-preview-updates.md)
+자동 줄의 버전은 검증을 마친 뒤 같은 자산으로 stable 매니페스트와 Appcast 에도 실린다([빠른 자동 업데이트](automatic-preview-updates.md)
 「정식 승격」). 승격 실행은 `stable.json` 을 같은 키로 다시 서명하고, preview 와 stable 의 플랫폼 항목은 같은 버전·같은 서명을 가리킨다.
 Windows 가 뒤따르는 동안에는 macOS 항목만 앞서 있다. 이미 나간 preview 버전은 `promote.yml` 로 올린다.
 

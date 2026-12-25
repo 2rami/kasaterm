@@ -22,6 +22,7 @@ cd "$ROOT"
 
 if [[ "$PUBLISH" -eq 1 ]]; then
   : "${KASA_UPDATE_MANIFEST_ED25519:?manifest signing key is required for publishing}"
+  : "${SPARKLE_ED_PRIVATE_KEY_V2:?update signing key is required for publishing}"
   [[ "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "invalid stable release tag" >&2; exit 1; }
   RELEASE_COMMIT="$(git rev-parse "refs/tags/$VERSION^{commit}")"
   if [[ "$RELEASE_COMMIT" != "$(git rev-parse HEAD)" ]]; then
@@ -97,22 +98,23 @@ echo "published: $(gh release view "$VERSION" --repo "$REPO" --json url -q .url)
 if [[ "$DMG" != "$APPCAST_DIR/"* ]]; then
   cp "$DMG" "$APPCAST_DIR/"
 fi
-"$ROOT/vendor/Sparkle/bin/generate_appcast" \
+printf '%s' "$SPARKLE_ED_PRIVATE_KEY_V2" | "$ROOT/vendor/Sparkle/bin/generate_appcast" --ed-key-file - \
   --download-url-prefix "https://github.com/2rami/kasaterm/releases/download/$VERSION/" \
   --link "https://github.com/2rami/kasaterm" \
+  -o "$APPCAST_DIR/appcast.xml" \
   "$APPCAST_DIR"
 FEED_ARGS=(--tag "$VERSION" --channel stable --commit "$RELEASE_COMMIT"
   --mac "$APPCAST_DIR/appcast.xml" --dmg "$DMG" --dmg-sha256 "$(shasum -a 256 "$DMG" | cut -d' ' -f1)")
 
 # 6. Windows appcast — Windows CI(windows-release.yml)가 태그 push 시 릴리스에 올린
-#    .msi 를 같은 EdDSA 키(Keychain)로 서명해 appcast-win.xml 을 만든다. 앱의 Windows 업데이터가
+#    .msi 를 같은 EdDSA 키로 서명해 appcast-win.xml 을 만든다. 앱의 Windows 업데이터가
 #    이 피드를 본다(win_sparkle.rs 의 STABLE_FEED). .msi 가 아직 릴리스에 없으면(Windows
 #    CI 미완료) 건너뛰고 경고만 — CI 완료 후 release.sh 를 재실행하면 갱신된다.
 MSI_NAME="kasaterm-$VERSION-windows-x86_64.msi"
 MSI_TMP="$APPCAST_DIR/$MSI_NAME"
 if gh release download "$VERSION" --repo "$REPO" -p "$MSI_NAME" -O "$MSI_TMP" 2>/dev/null && [[ -s "$MSI_TMP" ]]; then
   # sign_update 출력이 그대로 enclosure 속성: sparkle:edSignature="..." length="..."
-  SIG_LINE="$("$ROOT/vendor/Sparkle/bin/sign_update" "$MSI_TMP")"
+  SIG_LINE="$(printf '%s' "$SPARKLE_ED_PRIVATE_KEY_V2" | "$ROOT/vendor/Sparkle/bin/sign_update" --ed-key-file - "$MSI_TMP")"
   VER="${VERSION#v}"
   cat > "$APPCAST_DIR/appcast-win.xml" <<XML
 <?xml version="1.0" standalone="yes"?>

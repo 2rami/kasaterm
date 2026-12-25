@@ -8,13 +8,18 @@ import tempfile
 
 CHANNEL_MANIFEST = ".github/release-channel.json"
 CHANNEL_SCHEMA = "kasaterm-release-channel/1"
-MAC_FEED = "https://2rami.github.io/kasaterm/appcast.xml"
-PREVIEW_FEED = "https://2rami.github.io/kasaterm/appcast-preview.xml"
-WIN_FEED = "https://2rami.github.io/kasaterm/appcast-win.xml"
-WIN_PREVIEW_FEED = "https://2rami.github.io/kasaterm/appcast-win-preview.xml"
+PAGES_URL = "https://2rami.github.io/kasaterm/"
 # 채널마다 플랫폼 피드가 따로다. preview 게시는 앞의 둘(안정 버전 피드)을 어떤 길로도 바꾸지 않는다.
-FEED_PATHS = {("stable", "macos"): "docs/appcast.xml", ("stable", "windows"): "docs/appcast-win.xml",
-              ("preview", "macos"): "docs/appcast-preview.xml", ("preview", "windows"): "docs/appcast-win-preview.xml"}
+FEED_PATHS = {(channel, platform): f"docs/kasaterm/v2/{channel}/{platform}.xml"
+              for channel in ("stable", "preview") for platform in ("macos", "windows")}
+MAC_FEED, WIN_FEED, PREVIEW_FEED, WIN_PREVIEW_FEED = (PAGES_URL + path.removeprefix("docs/") for path in FEED_PATHS.values())
+# v0.2.401 까지의 앱은 예전 열쇠를 믿고 이 주소를 읽는다. 새 열쇠를 처음 실은 이음 버전에서 멈춘다(docs/update-keys.md).
+LEGACY_ED_PUBLIC_KEY = "E4tFAb2UND+0QhgTSv2pFYKIC3ReT/dLia20KHfZxKw="
+LEGACY_PREVIEW_FEED = PAGES_URL + "appcast-preview.xml"
+LEGACY_FEED_PATHS = {("stable", "macos"): ("docs/appcast.xml", "docs/kasaterm/stable/macos.xml"),
+                     ("stable", "windows"): ("docs/appcast-win.xml", "docs/kasaterm/stable/windows.xml"),
+                     ("preview", "macos"): ("docs/appcast-preview.xml", "docs/kasaterm/preview/macos.xml"),
+                     ("preview", "windows"): ("docs/appcast-win-preview.xml", "docs/kasaterm/preview/windows.xml")}
 
 
 class Refused(Exception):
@@ -167,63 +172,21 @@ def ci_release_context(repo, tag, requested_platforms="both"):
     return {"channel": channel, "platforms": effective, "commit": commit,
             "prerelease": "true" if channel == "preview" else "false",
             "promote": "true" if promotes(manifest) else "false",
-            "feed_path": FEED_PATHS[(channel, "macos")],
             "windows_followup": "true" if channel == "preview" and windows and requested_platforms != "windows" else "false"}
-
-
-def stage_appcasts(repo, tag, channel, mac_source, windows_source=None, slug="2rami/kasaterm"):
-    """모든 후보를 먼저 검증한다. 공개 피드는 이후 한 git 커밋의 CAS push로만 바뀐다."""
-    repo = Path(repo)
-    if channel not in ("stable", "preview") or not re.fullmatch(r"v\d+\.\d+\.\d+", tag or ""):
-        raise Refused("게시 채널·태그가 올바르지 않다")
-    candidates = [(FEED_PATHS[(channel, "macos")], mac_source, f"kasaterm-{tag}.dmg")]
-    if windows_source:
-        candidates.append((FEED_PATHS[(channel, "windows")], windows_source, f"kasaterm-{tag}-windows-x86_64.msi"))
-    replacements = []
-    for relative, source, name in candidates:
-        raw = Path(source).read_bytes()
-        candidate = feed_item(raw)
-        expected_url = f"https://github.com/{slug}/releases/download/{tag}/{name}"
-        if (candidate["version"] != tag[1:] or candidate["url"] != expected_url
-                or not candidate["signature"] or not candidate["length"]):
-            raise Refused(f"{relative}의 버전·서명·산출물 주소가 릴리스와 다르다")
-        destination = repo / relative
-        existing_raw = destination.read_bytes() if destination.exists() else b""
-        existing = feed_item(existing_raw)
-        previous, next_version = version_tuple(existing["version"]), version_tuple(candidate["version"])
-        if previous and previous >= next_version:
-            if existing == candidate:
-                continue
-            raise Refused(f"{relative}를 같은 버전의 다른 파일이나 이전 버전으로 덮을 수 없다")
-        replacements.append((destination, raw))
-    for destination, raw in replacements:
-        destination.parent.mkdir(parents=True, exist_ok=True)
-        destination.write_bytes(raw)
-    return [str(path.relative_to(repo)) for path, _ in replacements]
 
 
 def main(argv=None):
     import argparse
-    parser = argparse.ArgumentParser(description="릴리스 manifest·appcast 로컬 검증")
+    parser = argparse.ArgumentParser(description="릴리스 manifest 로컬 검증")
     sub = parser.add_subparsers(dest="command", required=True)
     context = sub.add_parser("ci-context")
     context.add_argument("--repo", default=".")
     context.add_argument("--tag", default="")
     context.add_argument("--platforms", default="both")
-    feeds = sub.add_parser("stage-appcasts")
-    feeds.add_argument("--repo", default=".")
-    feeds.add_argument("--tag", required=True)
-    feeds.add_argument("--channel", required=True)
-    feeds.add_argument("--mac", required=True)
-    feeds.add_argument("--windows")
     args = parser.parse_args(argv)
     try:
-        if args.command == "ci-context":
-            for key, value in ci_release_context(args.repo, args.tag, args.platforms).items():
-                print(f"{key}={value}")
-        else:
-            for path in stage_appcasts(args.repo, args.tag, args.channel, args.mac, args.windows):
-                print(path)
+        for key, value in ci_release_context(args.repo, args.tag, args.platforms).items():
+            print(f"{key}={value}")
     except (Refused, OSError, ValueError, subprocess.CalledProcessError) as error:
         parser.exit(1, f"{error}\n")
 

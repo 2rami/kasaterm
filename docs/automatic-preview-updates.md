@@ -35,7 +35,7 @@
   피드는 나갔는데 정식 전환만 실패했으면 `KASATERM_APPCAST_PROMOTE_UNFINISHED` 를 남기고, controller 가 Pages 미완과 같은 길로
   그 appcast job 만 다시 돌린다(같은 피드는 `already_published`).
 - Windows 덤도 같다. MSI 를 붙인 뒤 Windows preview·안정 버전 피드를 한 커밋으로 낸다. mac 실행이 이미 정식으로 바꾼 릴리스에도 붙는다.
-- controller 는 CI 성공 뒤 릴리스가 정식인지(release 단계), 안정 버전 mac 피드(`appcast.xml`)도 같은 파일·서명을 가리키는지(feed 단계,
+- controller 는 CI 성공 뒤 릴리스가 정식인지(release 단계), 안정 버전 mac 피드(`docs/kasaterm/v2/stable/macos.xml`)도 같은 파일·서명을 가리키는지(feed 단계,
   `stable-macos`) 확인해야 그 버전을 끝낸다.
 - 버전마다 누르던 주인 승인 단추는 자동 줄에 없다(2026-12-17 사람이 정했다). 승격도 같은 preview 정책 안에서 돌아 정책 revision 은 그대로다.
 
@@ -101,7 +101,7 @@ gh workflow run promote.yml --repo 2rami/kasaterm --ref main -f tag=vX.Y.Z
 preview 태그의 채널 기록(`.github/release-channel.json`)이 `platforms: ["macos","windows"]` 이면 CI 는 Windows 를 그 태그
 실행에서 굽지 않는다. mac 피드를 게시한 뒤 `windows-followup` job 이 같은 태그로 `release vX.Y.Z (windows)` 실행을 부르고,
 그 실행이 MSI 를 굽고 mac 실행이 만든 prerelease 에 붙인 뒤(만들지도·채널을 바꾸지도·있는 파일을 덮지도 않는다) 같은 EdDSA
-키로 서명해 `docs/appcast-win-preview.xml` 을(승격 버전이면 `appcast-win.xml` 도 한 커밋으로) 게시한다. 게시는 mac 과 같은 `feed_publish` 다 — 태그 커밋·채널·플랫폼,
+키로 서명해 `docs/kasaterm/v2/preview/windows.xml` 을(승격 버전이면 `stable/windows.xml` 도 한 커밋으로) 게시한다. 게시는 mac 과 같은 `feed_publish` 다 — 태그 커밋·채널·플랫폼,
 버전·주소·크기·산출물 해시, 저장소 공개키로 서명 확인, main CAS, Pages 빌드와 공개 피드 대조.
 
 - mac 의 공증 dmg 검증(build-dmg)·appcast 게시 job 은 저장소 변수 `MAC_RUNNER` 를 따른다. `kasa-mac` 이면 미니·집 맥북의 자체 러너
@@ -263,8 +263,8 @@ python3 -m tools.release.auto --state-dir /절대/상태폴더 observe
 
 ## 처음 한 번: 받는 기기
 
-앱 안 업데이터는 모두 정식 피드를 본다 — 맥 `https://update.kasa.page/kasaterm/stable/macos.xml`(못 읽으면 `https://2rami.github.io/kasaterm/appcast.xml`),
-Windows `https://update.kasa.page/kasaterm/stable/windows.xml`(못 읽으면 `https://2rami.github.io/kasaterm/appcast-win.xml`).
+앱 안 업데이터는 모두 정식 피드를 본다 — 맥 `https://update.kasa.page/kasaterm/v2/stable/macos.xml`(못 읽으면 `https://2rami.github.io/kasaterm/kasaterm/v2/stable/macos.xml`),
+Windows 는 같은 자리의 `windows.xml` 이다. v0.2.401 까지의 앱이 읽던 주소는 [업데이트 서명 열쇠](update-keys.md)에 있다.
 기기마다 고르는 것은 「업데이트 자동 받기」 하나이고, 받는 버전은 어느 쪽이든 같다.
 
 값은 기기별 `settings.json`(Mac `~/.config/kasaterm/settings.json`, Windows `%USERPROFILE%\.config\kasaterm\settings.json`)의

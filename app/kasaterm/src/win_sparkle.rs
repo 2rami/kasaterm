@@ -14,16 +14,12 @@ use crate::version::{FeedUrls, UpdatePolicy};
 /// 켠 뒤 첫 확인까지 — 창이 서고 세션이 돌아온 뒤에 카드가 서게 한다(맥 `FIRST_PROBE`).
 #[cfg(windows)]
 pub(crate) const FIRST_PROBE: Duration = Duration::from_secs(10);
-/// EdDSA 공개키는 mac Sparkle 과 **공유** — `.msi` 를 mac `sign_update`(Keychain 개인키)로 서명하고 이 키로 확인한다.
-/// build-app.sh 의 SUPublicEDKey 와 같아야 한다.
-#[cfg(windows)]
-pub(crate) const ED_PUBLIC_KEY: &str = "E4tFAb2UND+0QhgTSv2pFYKIC3ReT/dLia20KHfZxKw=";
 
 /// preview 와 정식이 같은 파일을 가리키므로 모두 정식 피드를 본다(2026-12-17).
 #[cfg(any(windows, test))]
 pub(crate) const STABLE_FEEDS: FeedUrls = FeedUrls {
-    primary: "https://update.kasa.page/kasaterm/stable/windows.xml",
-    fallback: "https://2rami.github.io/kasaterm/appcast-win.xml",
+    primary: "https://update.kasa.page/kasaterm/v2/stable/windows.xml",
+    fallback: kasa_socket::app_update::WIN_FEED,
 };
 
 #[cfg(any(windows, test))]
@@ -40,7 +36,7 @@ pub(crate) fn fetch_item(timeout: &str) -> Option<kasa_socket::app_update::FeedI
 }
 
 /// appcast XML 에서 최신 항목의 `sparkle:version` 을 뽑는다. CI 가 최신 1건만
-/// 쓰는 단순 피드(docs/appcast-win.xml)라 첫 매치가 곧 최신이다.
+/// 쓰는 단순 피드(docs/kasaterm/v2)라 첫 매치가 곧 최신이다.
 /// 실피드(release.sh/release.yml)는 `<sparkle:version>x</sparkle:version>`
 /// 엘리먼트형 — 속성형(`sparkle:version="x"`)은 Sparkle 호환 폴백.
 #[cfg(any(not(windows), test))]
@@ -108,8 +104,8 @@ mod tests {
 
     #[test]
     fn every_device_watches_the_stable_feed_and_automatic_ones_check_hourly() {
-        assert_eq!(STABLE_FEEDS.primary, "https://update.kasa.page/kasaterm/stable/windows.xml");
-        assert_eq!(STABLE_FEEDS.fallback, "https://2rami.github.io/kasaterm/appcast-win.xml");
+        assert_eq!(STABLE_FEEDS.primary, "https://update.kasa.page/kasaterm/v2/stable/windows.xml");
+        assert_eq!(STABLE_FEEDS.fallback, "https://2rami.github.io/kasaterm/kasaterm/v2/stable/windows.xml");
         assert_eq!((UpdatePolicy { automatic: true }.probe_every(), UpdatePolicy { automatic: false }.probe_every()),
                    (Duration::from_secs(3600), Duration::from_secs(86_400)));
     }

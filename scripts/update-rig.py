@@ -107,7 +107,7 @@ def main():
                         "-format", "ULFO", "-ov", str(dmg)], check=True)
         data = dmg.read_bytes()
         sig = base64.b64encode(key.sign(data)).decode()
-        (root / "serve" / feed_name).write_text(f"""<?xml version="1.0" standalone="yes"?>
+        content = f"""<?xml version="1.0" standalone="yes"?>
 <rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0">
     <channel>
         <title>{NAME}</title>
@@ -121,7 +121,11 @@ def main():
         </item>
     </channel>
 </rss>
-""")
+""".encode()
+        # 설치본의 Info.plist 는 서명된 피드만 받는다(docs/update-keys.md).
+        signature = base64.b64encode(key.sign(content)).decode()
+        (root / "serve" / feed_name).write_bytes(
+            content + f"<!-- sparkle-signatures:\nedSignature: {signature}\nlength: {len(content)}\n-->\n".encode())
         return len(data)
 
     size = publish("0.0.2", "appcast.xml")

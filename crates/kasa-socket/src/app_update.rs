@@ -30,14 +30,14 @@ pub const CAPABILITY: u32 = 1;
 pub const ACTION: &str = "kasaterm_update";
 pub const MAX_ASSET_BYTES: u64 = 512 * 1024 * 1024;
 pub const MAX_FEED_BYTES: u64 = 256 * 1024;
-pub const MAC_FEED: &str = "https://2rami.github.io/kasaterm/appcast.xml";
-pub const WIN_FEED: &str = "https://2rami.github.io/kasaterm/appcast-win.xml";
+pub const MAC_FEED: &str = "https://2rami.github.io/kasaterm/kasaterm/v2/stable/macos.xml";
+pub const WIN_FEED: &str = "https://2rami.github.io/kasaterm/kasaterm/v2/stable/windows.xml";
 pub const RELEASE_PREFIX: &str = "https://github.com/2rami/kasaterm/releases/download/";
 /// MSI 설치를 기다리는 상한 — 기기 전체 설치라 그 PC 에서 사람이 관리자 확인(UAC)을 눌러야 끝난다. 넘기면 msiexec 를
 /// 그대로 두고 실패로 적는다(강제 종료 없음).
 pub const INSTALL_TIMEOUT_S: u32 = 10 * 60;
-/// Sparkle·WinSparkle 과 같은 EdDSA 공개키(scripts/build-app.sh `SUPublicEDKey`). 새 키가 아니다.
-pub const ED_PUBLIC_KEY: &str = "E4tFAb2UND+0QhgTSv2pFYKIC3ReT/dLia20KHfZxKw=";
+/// 업데이트 서명 공개키 — 맥 Sparkle 은 `scripts/build-app.sh` 의 `SUPublicEDKey`, Windows 는 이 값을 믿는다.
+pub const ED_PUBLIC_KEY: &str = "fAsuzPdlDwfTuNd+tzsWbwpO3w7fOfN0aqtZsc3+Sb8=";
 const JOB_TTL_MS: u64 = 60 * 60_000;
 /// 이 기기가 받은 뒤 적용을 기다리는 상한(자기 시계). 나쵸는 소비한 update 승인을 대상마다 35분씩 살려 둔다 —
 /// 이 30분 + 종료 60초 + 부팅 90초 + 여유.
@@ -1614,7 +1614,7 @@ mod tests {
         assert!(check_feed(&job, &FeedItem { version: "0.2.2".into(), ..item.clone() }).unwrap_err().contains("다른 버전"));
         assert!(check_feed(&job, &FeedItem { length: 1, ..item.clone() }).unwrap_err().contains("다르다"));
         assert!(check_feed(&job, &FeedItem { signature: key.sign(b"other"), ..item }).unwrap_err().contains("다르다"));
-        let real = parse_feed(include_str!("../../../docs/appcast.xml")).unwrap();
+        let real = parse_feed(include_str!("../../../docs/kasaterm/stable/macos.xml")).unwrap();
         assert!(real.url.starts_with(RELEASE_PREFIX) && real.length > 0 && !real.signature.is_empty());
     }
 

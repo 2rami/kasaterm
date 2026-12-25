@@ -9,11 +9,10 @@ import stat
 import tempfile
 import time
 
-from tools.release.common import MAC_FEED, Refused, version_tuple
+from tools.release.common import LEGACY_PREVIEW_FEED, MAC_FEED, PREVIEW_FEED, Refused, version_tuple
 
 REPOSITORY = "2rami/kasaterm"
 REMOTE_URL = "https://github.com/2rami/kasaterm.git"
-PREVIEW_FEED = "https://2rami.github.io/kasaterm/appcast-preview.xml"
 TEAM = "L366799VND"
 # 정책이 허가하는 플랫폼 묶음. 예전에 봉인한 mac 전용 정책은 그대로 mac 만 낸다 — Windows 는 주인이 다시 enable 해
 # 새로 봉인한 정책에서만 실린다(허가 범위를 코드가 넓히지 않는다).
@@ -105,8 +104,10 @@ def validate(value):
     if not isinstance(value, dict) or set(value) - {"lfs_storage"} != FIELDS or seal(value) != value:
         raise Refused("policy fields or hash have changed")
     fixed = {"schema": SCHEMA, "repository": REPOSITORY, "remote_url": REMOTE_URL, "branch": "main",
-             "channel": "preview", "feed": PREVIEW_FEED, "team": TEAM}
-    if any(value.get(key) != item for key, item in fixed.items()) or value.get("platforms") not in PLATFORM_SCOPES:
+             "channel": "preview", "team": TEAM}
+    # 주소를 바꾸기 전에 봉인한 정책도 읽는다 — 못 읽으면 끄지도 다시 켜지도 못한다. 게시할 피드는 이 값이 아니라 계획이 정한다.
+    if (any(value.get(key) != item for key, item in fixed.items()) or value.get("feed") not in (PREVIEW_FEED, LEGACY_PREVIEW_FEED)
+            or value.get("platforms") not in PLATFORM_SCOPES):
         raise Refused("policy permits only this repository's preview feeds")
     if type(value["enabled"]) is not bool or type(value["unlock_signing"]) is not bool:
         raise Refused("policy switches must be booleans")

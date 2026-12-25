@@ -10,12 +10,18 @@ from unittest import mock
 
 from tools.release import backend, deps, feed_publish, update_manifest
 from tools.release.backend import RealBackend
-from tools.release.common import CHANNEL_MANIFEST, FEED_PATHS, Refused, channel_manifest, sha256_file
+from tools.release.common import CHANNEL_MANIFEST, FEED_PATHS, LEGACY_FEED_PATHS, Refused, channel_manifest, sha256_file
 from tools.release.proc import Result, Runner
 
 
 OPENSSL = deps.find_openssl(Runner("local"))
 REPO = Path(__file__).resolve().parents[3]
+MAC_STABLE, WIN_STABLE = FEED_PATHS["stable", "macos"], FEED_PATHS["stable", "windows"]
+MAC_PREVIEW, WIN_PREVIEW = FEED_PATHS["preview", "macos"], FEED_PATHS["preview", "windows"]
+
+
+def PAGES(path):
+    return feed_publish.PAGES_URL + path.removeprefix("docs/")
 
 
 def sh(repo, *args):
@@ -47,13 +53,13 @@ class FeedPublishTests(unittest.TestCase):
         sh(self.writer, "git", "config", "user.name", "Fixture")
         sh(self.writer, "git", "config", "user.email", "fixture@example.invalid")
         sh(self.writer, "git", "remote", "add", "origin", str(self.remote))
-        for name in ("docs", "scripts", ".github"):
-            (self.writer / name).mkdir()
+        for name in ("docs/kasaterm/v2/preview", "docs/kasaterm/v2/stable", "scripts", ".github"):
+            (self.writer / name).mkdir(parents=True)
         (self.writer / "Cargo.toml").write_text('[workspace.package]\nversion = "0.2.1"\n')
         (self.writer / "scripts/build-app.sh").write_text(f'<key>SUPublicEDKey</key>\n<string>{self.public}</string>\n')
-        (self.writer / "docs/appcast.xml").write_bytes(b"stable untouched")
-        (self.writer / "docs/appcast-win.xml").write_bytes(b"Windows untouched")
-        (self.writer / "docs/appcast-preview.xml").write_bytes(b"<rss><channel/></rss>")
+        (self.writer / MAC_STABLE).write_bytes(b"stable untouched")
+        (self.writer / WIN_STABLE).write_bytes(b"Windows untouched")
+        (self.writer / MAC_PREVIEW).write_bytes(b"<rss><channel/></rss>")
         self.source = self.commit("source")
         (self.writer / "Cargo.toml").write_text('[workspace.package]\nversion = "0.2.2"\n')
         (self.writer / CHANNEL_MANIFEST).write_text(json.dumps(channel_manifest("preview", "v0.2.2", self.source)))
@@ -105,37 +111,100 @@ class FeedPublishTests(unittest.TestCase):
                   sh(self.repo, "git", "status", "--porcelain"))
         result = self.publisher.publish()
         self.assertEqual(result["state"], "published")
-        self.assertEqual(self.remote_file("docs/appcast-preview.xml"), self.candidate.raw)
-        self.assertEqual(self.remote_file("docs/appcast.xml"), b"stable untouched")
-        self.assertEqual(self.remote_file("docs/appcast-win.xml"), b"Windows untouched")
+        self.assertEqual(self.remote_file(MAC_PREVIEW), self.candidate.raw)
+        self.assertEqual(self.remote_file(MAC_STABLE), b"stable untouched")
+        self.assertEqual(self.remote_file(WIN_STABLE), b"Windows untouched")
         self.assertEqual(before, (sh(self.repo, "git", "rev-parse", "HEAD"), (self.repo / ".git/index").read_bytes(),
                                   sh(self.repo, "git", "status", "--porcelain")))
         self.assertEqual((self.repo / "Cargo.toml").read_text(), "unstaged edit")
         self.assertEqual(self.publisher.publish()["state"], "already_published")
 
-    def test_cutover_sync_updates_only_a_newer_preview_artifact(self):
-        signer = update_manifest.Signer(OPENSSL["path"], self.key.read_text(), self.public)
-        previous_xml = xml("0.2.1", self.sign(self.asset), self.asset.stat().st_size)
-        previous = update_manifest.artifact(previous_xml, "macos", self.source, self.candidate.sha256)
-        manifest = self.writer / update_manifest.channel_path("preview")
-        mirror = self.writer / update_manifest.appcast_path("preview", "macos")
-        mirror.parent.mkdir(parents=True)
-        mirror.write_bytes(previous_xml)
-        manifest.write_bytes(signer.sign("preview", {"darwin-arm64": previous}, self.root))
-        legacy = self.writer / FEED_PATHS["preview", "macos"]
-        legacy.write_bytes(self.candidate.raw)
-        windows = self.writer / FEED_PATHS["preview", "windows"]
-        windows.write_bytes(b"<rss><channel/></rss>")
-        candidate = update_manifest.artifact(self.candidate.raw, "macos", self.tagged, self.candidate.sha256)
-        with mock.patch.object(update_manifest, "preexisting", return_value=candidate) as resolve:
-            update_manifest.sync_preview(self.writer, signer, self.root)
-        resolve.assert_called_once_with(self.writer, "preview", "macos", self.candidate.raw)
-        self.assertEqual(signer.verify(manifest.read_bytes(), "preview", self.root), {"darwin-arm64": candidate})
-        self.assertEqual(mirror.read_bytes(), self.candidate.raw)
-        self.assertEqual((self.writer / FEED_PATHS["stable", "macos"]).read_bytes(), b"stable untouched")
-        legacy.write_bytes(previous_xml)
-        with self.assertRaises(Refused):
-            update_manifest.sync_preview(self.writer, signer, self.root)
+    def legacy_lane(self, version="0.2.1"):
+        """예전 열쇠를 실은 버전이 예전 주소에 나가 있는 main — 새 열쇠는 v0.2.2 가 처음 싣는다."""
+        self.old_key = self.root / "old.pem"
+        sh(self.root, OPENSSL["path"], "genpkey", "-algorithm", "ED25519", "-out", str(self.old_key))
+        old_public = base64.b64encode(subprocess.run([OPENSSL["path"], "pkey", "-in", str(self.old_key), "-pubout", "-outform", "DER"],
+                                                     check=True, capture_output=True).stdout[-32:]).decode()
+        patch = mock.patch.object(feed_publish, "LEGACY_ED_PUBLIC_KEY", old_public)
+        patch.start()
+        self.addCleanup(patch.stop)
+        script = self.writer / "scripts/build-app.sh"
+        current = script.read_text()
+        script.write_text(current.replace(self.public, old_public))
+        self.old_commit = self.commit("old key version")
+        sh(self.writer, "git", "push", "-q", "origin", f"HEAD:refs/tags/v{version}")
+        script.write_text(current)
+        for (_, platform), paths in LEGACY_FEED_PATHS.items():
+            for path in paths:
+                (self.writer / path).parent.mkdir(parents=True, exist_ok=True)
+                (self.writer / path).write_bytes(xml(version, "old", 1, platform))
+        for relative in (MAC_STABLE, WIN_STABLE):
+            (self.writer / relative).write_bytes(b"<rss><channel/></rss>")
+        self.commit("feeds of the old key")
+        sh(self.writer, "git", "push", "-q", "origin", "main")
+
+    def sign_old(self, path):
+        with mock.patch.object(self, "key", self.old_key):
+            return self.sign(path)
+
+    def old_ok(self, raw, asset):
+        return backend.ed25519_ok(Runner("local"), OPENSSL["path"], feed_publish.LEGACY_ED_PUBLIC_KEY,
+                                  feed_publish.item(raw)["signature"], asset, self.root / "check")
+
+    def next_version(self):
+        """이음 버전 다음 버전 — 예전 열쇠의 서명 없이 낸다."""
+        sh(self.writer, "git", "fetch", "-q", "origin", "main")
+        sh(self.writer, "git", "merge", "-q", "--ff-only", "origin/main")
+        source = sh(self.writer, "git", "rev-parse", "HEAD")
+        (self.writer / "Cargo.toml").write_text('[workspace.package]\nversion = "0.2.3"\n')
+        (self.writer / CHANNEL_MANIFEST).write_text(json.dumps(channel_manifest("preview", "v0.2.3", source)))
+        tagged = self.commit("next version")
+        sh(self.writer, "git", "push", "-q", "origin", "main", "HEAD:refs/tags/v0.2.3")
+        asset = self.root / "kasaterm-v0.2.3.dmg"
+        asset.write_bytes(b"next artifact")
+        candidate = feed_publish.Candidate("macos", xml("0.2.3", self.sign(asset), asset.stat().st_size), asset, sha256_file(asset))
+        publisher = feed_publish.Publisher(self.repo, "v0.2.3", "preview", tagged, [candidate], openssl=OPENSSL["path"], promote=True)
+        publisher.release_view = lambda: {"isDraft": False, "isPrerelease": True, "assets": [
+            {"name": asset.name, "size": asset.stat().st_size, "digest": candidate.sha256}]}
+        return publisher, candidate
+
+    def test_first_version_with_the_new_key_reaches_old_apps_and_the_old_feeds_stop_there(self):
+        self.legacy_lane()
+        signed = self.candidate.raw + b"\n<!-- sparkle-signatures:\nedSignature: abc\nlength: 1\n-->\n"
+        self.publisher.candidates = (feed_publish.Candidate("macos", signed, self.asset, self.candidate.sha256, self.sign_old(self.asset)),)
+        self.publisher.promote = True
+        self.assertEqual(self.publisher.publish()["state"], "published")
+        for channel in ("preview", "stable"):
+            self.assertEqual(self.remote_file(FEED_PATHS[channel, "macos"]), signed)
+            for path in LEGACY_FEED_PATHS[channel, "macos"]:
+                raw = self.remote_file(path)
+                self.assertEqual({**feed_publish.item(raw), "signature": ""}, {**feed_publish.item(signed), "signature": ""})
+                self.assertTrue(self.old_ok(raw, self.asset))
+                self.assertNotIn(b"sparkle-signatures", raw)
+            # Windows 는 제 이음 버전이 나갈 때까지 그대로 둔다.
+            self.assertEqual(feed_publish.item(self.remote_file(LEGACY_FEED_PATHS[channel, "windows"][0]))["version"], "0.2.1")
+        self.assertEqual(self.publisher.publish()["state"], "already_published")
+        self.assertEqual(set(self.publisher.published_feeds(self.publisher.current_main())),
+                         {path for c in ("preview", "stable") for path in (FEED_PATHS[c, "macos"], *LEGACY_FEED_PATHS[c, "macos"])})
+
+        publisher, candidate = self.next_version()
+        self.assertEqual(publisher.publish()["state"], "published")
+        self.assertEqual(self.remote_file(MAC_STABLE), candidate.raw)
+        for channel in ("preview", "stable"):
+            self.assertEqual(feed_publish.item(self.remote_file(LEGACY_FEED_PATHS[channel, "macos"][0]))["version"], "0.2.2")
+
+    def test_nothing_is_published_when_old_apps_would_be_left_behind(self):
+        self.legacy_lane()
+        before = self.publisher.current_main()
+        for signature, why in (("", "예전 열쇠 서명이 없다"), (self.sign(self.asset), "예전 열쇠의 서명이")):
+            self.publisher.candidates = (feed_publish.Candidate("macos", self.candidate.raw, self.asset, self.candidate.sha256, signature),)
+            with self.subTest(why=why), self.assertRaisesRegex(Refused, why):
+                self.publisher.publish()
+        self.assertEqual(self.publisher.current_main(), before)
+
+    def test_a_version_that_still_trusts_the_old_key_is_never_published(self):
+        with mock.patch.object(feed_publish, "LEGACY_ED_PUBLIC_KEY", self.public), self.assertRaisesRegex(Refused, "예전 열쇠를 실은"):
+            self.publisher.publish()
 
     def test_main_race_retries_only_feed_commit_and_preserves_concurrent_change(self):
         push = self.publisher.push
@@ -152,21 +221,18 @@ class FeedPublishTests(unittest.TestCase):
         win_asset = self.root / "signed-windows.msi"
         win_asset.write_bytes(b"previous MSI")
         win_xml = xml("0.2.1", self.sign(win_asset), win_asset.stat().st_size, "windows")
-        directory = self.writer / "docs/kasaterm/preview"
-        directory.mkdir(parents=True)
-        (directory / "windows.xml").write_bytes(win_xml)
-        (self.writer / "docs/appcast-win-preview.xml").write_bytes(win_xml)
+        (self.writer / WIN_PREVIEW).write_bytes(win_xml)
         previous = update_manifest.artifact(win_xml, "windows", self.source, sha256_file(win_asset))
         signed = signer.sign("preview", {"windows-amd64": previous}, self.root)
-        (directory.parent / "preview.json").write_bytes(signed)
+        (self.writer / update_manifest.channel_path("preview")).write_bytes(signed)
         self.commit("bootstrap")
         sh(self.writer, "git", "push", "-q", "origin", "main")
         self.publisher.signer = signer
         result = self.publisher.publish()
         self.assertEqual(result["state"], "published")
-        self.assertEqual(self.remote_file("docs/kasaterm/preview/macos.xml"), self.candidate.raw)
-        self.assertEqual(self.remote_file("docs/kasaterm/preview/windows.xml"), win_xml)
-        published = self.remote_file("docs/kasaterm/preview.json")
+        self.assertEqual(self.remote_file(MAC_PREVIEW), self.candidate.raw)
+        self.assertEqual(self.remote_file(WIN_PREVIEW), win_xml)
+        published = self.remote_file(update_manifest.channel_path("preview"))
         both = signer.verify(published, "preview", self.root)
         self.assertEqual(both["windows-amd64"], previous)
         self.assertEqual(both["darwin-arm64"]["version"], "0.2.2")
@@ -197,14 +263,14 @@ class FeedPublishTests(unittest.TestCase):
     def test_newer_feed_winning_race_is_never_downgraded(self):
         newer = xml("0.2.3", "newer-signature", 12)
         push = self.publisher.push
-        with mock.patch.object(self.publisher, "push", side_effect=lambda commit: (self.advance("docs/appcast-preview.xml", newer), push(commit))[1]) as calls:
+        with mock.patch.object(self.publisher, "push", side_effect=lambda commit: (self.advance(MAC_PREVIEW, newer), push(commit))[1]) as calls:
             with self.assertRaisesRegex(Refused, "더 새 버전"):
                 self.publisher.publish()
         self.assertEqual(calls.call_count, 1)
-        self.assertEqual(self.remote_file("docs/appcast-preview.xml"), newer)
+        self.assertEqual(self.remote_file(MAC_PREVIEW), newer)
 
     def test_same_version_different_signature_is_never_overwritten(self):
-        self.advance("docs/appcast-preview.xml", xml("0.2.2", "different", self.asset.stat().st_size))
+        self.advance(MAC_PREVIEW, xml("0.2.2", "different", self.asset.stat().st_size))
         with mock.patch.object(self.publisher, "push") as push, self.assertRaisesRegex(Refused, "같은 버전"):
             self.publisher.publish()
         push.assert_not_called()
@@ -220,12 +286,12 @@ class FeedPublishTests(unittest.TestCase):
         with mock.patch.object(self.publisher, "push", side_effect=race) as calls, self.assertRaisesRegex(Refused, "해시"):
             self.publisher.publish()
         self.assertEqual(calls.call_count, 1)
-        self.assertEqual(self.remote_file("docs/appcast-preview.xml"), b"<rss><channel/></rss>")
+        self.assertEqual(self.remote_file(MAC_PREVIEW), b"<rss><channel/></rss>")
 
     def test_changed_source_feed_cannot_replace_fixed_candidate(self):
         self.feed.write_bytes(b"changed after snapshot")
         self.publisher.publish()
-        self.assertEqual(self.remote_file("docs/appcast-preview.xml"), self.candidate.raw)
+        self.assertEqual(self.remote_file(MAC_PREVIEW), self.candidate.raw)
 
     def test_bad_signature_and_remote_digest_fail_before_push(self):
         invalid = feed_publish.Candidate("macos", xml("0.2.2", base64.b64encode(bytes(64)).decode(), self.asset.stat().st_size),
@@ -291,7 +357,7 @@ class FeedPublishTests(unittest.TestCase):
             with self.subTest(channel=channel, platforms=[c.platform for c in candidates]), self.assertRaisesRegex(Refused, "피드 묶음"):
                 feed_publish.Publisher(self.repo, "v0.2.2", channel, self.tagged, candidates, openssl=OPENSSL["path"])
         self.assertEqual((windows.destination("preview"), windows.destination("stable")),
-                         ("docs/appcast-win-preview.xml", "docs/appcast-win.xml"))
+                         ("docs/kasaterm/v2/preview/windows.xml", "docs/kasaterm/v2/stable/windows.xml"))
         for raw in (b"<bad/>", self.candidate.raw.replace(b"</item>", b"</item><item/>")):
             with self.assertRaises(Refused):
                 feed_publish.item(raw)
@@ -314,12 +380,12 @@ class FeedPublishTests(unittest.TestCase):
     def test_windows_followup_publishes_only_the_windows_preview_feed(self):
         windows = self.preview_windows()
         result = self.publisher.publish()
-        self.assertEqual(self.remote_file("docs/appcast-win-preview.xml"), windows.raw)
-        self.assertEqual(self.remote_file("docs/appcast-win.xml"), b"Windows untouched")
-        self.assertEqual(self.remote_file("docs/appcast.xml"), b"stable untouched")
-        self.assertEqual(self.remote_file("docs/appcast-preview.xml"), b"<rss><channel/></rss>")
+        self.assertEqual(self.remote_file(WIN_PREVIEW), windows.raw)
+        self.assertEqual(self.remote_file(WIN_STABLE), b"Windows untouched")
+        self.assertEqual(self.remote_file(MAC_STABLE), b"stable untouched")
+        self.assertEqual(self.remote_file(MAC_PREVIEW), b"<rss><channel/></rss>")
         changed = sh(self.root, "git", "--git-dir", str(self.remote), "diff-tree", "--no-commit-id", "--name-only", "-r", result["commit"])
-        self.assertEqual(changed.splitlines(), ["docs/appcast-win-preview.xml"])
+        self.assertEqual(changed.splitlines(), [WIN_PREVIEW])
         self.assertEqual(self.publisher.publish()["state"], "already_published")
 
     def test_windows_followup_needs_a_tag_that_carries_windows(self):
@@ -331,13 +397,13 @@ class FeedPublishTests(unittest.TestCase):
         self.publisher.commit = mac_only
         with self.assertRaisesRegex(Refused, "플랫폼"):
             self.publisher.publish()
-        listed = sh(self.root, "git", "--git-dir", str(self.remote), "ls-tree", "--name-only", "refs/heads/main", "docs/")
-        self.assertNotIn("docs/appcast-win-preview.xml", listed.splitlines())
+        listed = sh(self.root, "git", "--git-dir", str(self.remote), "ls-tree", "-r", "--name-only", "refs/heads/main", "docs/")
+        self.assertNotIn(WIN_PREVIEW, listed.splitlines())
 
     def stable_pair(self):
         (self.writer / CHANNEL_MANIFEST).write_text(json.dumps(channel_manifest("stable", "v0.2.2", self.tagged)))
-        (self.writer / "docs/appcast.xml").write_bytes(b"<rss><channel/></rss>")
-        (self.writer / "docs/appcast-win.xml").write_bytes(b"<rss><channel/></rss>")
+        (self.writer / MAC_STABLE).write_bytes(b"<rss><channel/></rss>")
+        (self.writer / WIN_STABLE).write_bytes(b"<rss><channel/></rss>")
         stable = self.commit("stable fixture")
         sh(self.writer, "git", "push", "-q", "origin", "main")
         sh(self.root, "git", "--git-dir", str(self.remote), "update-ref", "refs/tags/v0.2.2", stable)
@@ -352,19 +418,19 @@ class FeedPublishTests(unittest.TestCase):
 
     def test_stable_pair_is_validated_before_either_feed_changes(self):
         self.stable_pair()
-        self.advance("docs/appcast-win.xml", xml("0.2.3", "newer", 1, "windows"))
+        self.advance(WIN_STABLE, xml("0.2.3", "newer", 1, "windows"))
         with self.assertRaisesRegex(Refused, "더 새 버전"):
             self.publisher.publish()
-        self.assertEqual(self.remote_file("docs/appcast.xml"), b"<rss><channel/></rss>")
+        self.assertEqual(self.remote_file(MAC_STABLE), b"<rss><channel/></rss>")
 
     def test_stable_pair_publishes_in_one_commit_without_preview_change(self):
         windows = self.stable_pair()
         result = self.publisher.publish()
-        self.assertEqual(self.remote_file("docs/appcast.xml"), self.candidate.raw)
-        self.assertEqual(self.remote_file("docs/appcast-win.xml"), windows.raw)
-        self.assertEqual(self.remote_file("docs/appcast-preview.xml"), b"<rss><channel/></rss>")
+        self.assertEqual(self.remote_file(MAC_STABLE), self.candidate.raw)
+        self.assertEqual(self.remote_file(WIN_STABLE), windows.raw)
+        self.assertEqual(self.remote_file(MAC_PREVIEW), b"<rss><channel/></rss>")
         changed = sh(self.root, "git", "--git-dir", str(self.remote), "diff-tree", "--no-commit-id", "--name-only", "-r", result["commit"])
-        self.assertEqual(set(changed.splitlines()), {"docs/appcast.xml", "docs/appcast-win.xml"})
+        self.assertEqual(set(changed.splitlines()), {MAC_STABLE, WIN_STABLE})
 
     def test_signatures_are_rechecked_on_each_attempt(self):
         push = self.publisher.push
@@ -373,7 +439,7 @@ class FeedPublishTests(unittest.TestCase):
             with self.assertRaisesRegex(Refused, "EdDSA"):
                 self.publisher.publish()
         self.assertEqual(verify.call_count, 2)
-        self.assertEqual(self.remote_file("docs/appcast-preview.xml"), b"<rss><channel/></rss>")
+        self.assertEqual(self.remote_file(MAC_PREVIEW), b"<rss><channel/></rss>")
 
     def pages_site(self):
         return {"build_type": "legacy", "source": {"branch": "main", "path": "/docs"},
@@ -395,7 +461,7 @@ class FeedPublishTests(unittest.TestCase):
         self.assertEqual(sleep.call_count, 3)
         self.assertEqual(http.get.call_count, 2)
         for call in http.get.call_args_list:
-            self.assertEqual(call.args[0], feed_publish.PAGES_URL + "appcast-preview.xml")
+            self.assertEqual(call.args[0], PAGES(MAC_PREVIEW))
             self.assertEqual(call.kwargs["headers"], {"Cache-Control": "no-cache"})
 
     def test_pages_already_published_retries_deployment_without_new_commit(self):
@@ -461,7 +527,7 @@ class FeedPublishTests(unittest.TestCase):
             self.publisher.deploy_pages(published, attempts=5, delay=1, http=http, wait=mock.Mock())
         self.assertEqual(api.call_args_list.count(mock.call("POST", "/builds")), 1 + feed_publish.PAGES_REBUILDS)
         http.get.assert_not_called()
-        self.assertEqual(self.remote_file("docs/appcast-preview.xml"), self.candidate.raw)
+        self.assertEqual(self.remote_file(MAC_PREVIEW), self.candidate.raw)
 
     def test_pages_failed_or_stuck_build_is_requested_again(self):
         # 2026-10-02 v0.2.28: 피드 커밋의 Pages 빌드가 15분 「빌드 중」이다가 실패했고, 다음 빌드는 20초에 됐다.
@@ -497,7 +563,7 @@ class FeedPublishTests(unittest.TestCase):
 
     def test_pages_rejects_changed_feed_even_when_build_succeeded(self):
         published = self.publisher.publish()
-        descendant = self.advance("docs/appcast-preview.xml", xml("0.2.3", "newer", 3))
+        descendant = self.advance(MAC_PREVIEW, xml("0.2.3", "newer", 3))
         with mock.patch.object(self.publisher, "pages_api", side_effect=[
                 self.pages_site(), {"status": "queued"}, {"status": "built", "commit": descendant}]), \
                 self.assertRaisesRegex(Refused, "후보에서 바뀌었다"):
@@ -511,9 +577,9 @@ class FeedPublishTests(unittest.TestCase):
         with mock.patch.object(self.publisher, "pages_api", side_effect=[
                 self.pages_site(), {"status": "queued"}, {"status": "built", "commit": published["commit"]}]):
             result = self.publisher.deploy_pages(published, attempts=1, http=http)
-        self.assertEqual(result["feeds"], [feed_publish.PAGES_URL + "appcast.xml", feed_publish.PAGES_URL + "appcast-win.xml"])
+        self.assertEqual(result["feeds"], [PAGES(MAC_STABLE), PAGES(WIN_STABLE)])
         self.assertEqual(http.get.call_count, 2)
-        self.assertEqual(self.remote_file("docs/appcast-preview.xml"), b"<rss><channel/></rss>")
+        self.assertEqual(self.remote_file(MAC_PREVIEW), b"<rss><channel/></rss>")
 
     def test_pages_api_failure_and_bad_response_are_not_success(self):
         for response in (Result(1, "", "permission denied"), Result(0, "not JSON"), Result(0, "[]")):
@@ -529,9 +595,7 @@ class FeedPublishTests(unittest.TestCase):
         mac_xml = xml("0.2.1", self.sign(mac_old), mac_old.stat().st_size)
         win_xml = xml("0.2.0", self.sign(win_old), win_old.stat().st_size, "windows")
         for platform, raw in (("macos", mac_xml), ("windows", win_xml)):
-            for relative in (FEED_PATHS["stable", platform], update_manifest.appcast_path("stable", platform)):
-                (self.writer / relative).parent.mkdir(parents=True, exist_ok=True)
-                (self.writer / relative).write_bytes(raw)
+            (self.writer / FEED_PATHS["stable", platform]).write_bytes(raw)
         old = {"darwin-arm64": update_manifest.artifact(mac_xml, "macos", self.source, sha256_file(mac_old)),
                "windows-amd64": update_manifest.artifact(win_xml, "windows", self.source, sha256_file(win_old))}
         (self.writer / update_manifest.channel_path("stable")).write_bytes(signer.sign("stable", old, self.root))
@@ -546,12 +610,11 @@ class FeedPublishTests(unittest.TestCase):
         self.publisher.promote, self.publisher.signer = True, signer
         result = self.publisher.publish()
         self.assertEqual(result["state"], "published")
-        for relative in ("docs/appcast-preview.xml", "docs/appcast.xml", "docs/kasaterm/preview/macos.xml",
-                         "docs/kasaterm/stable/macos.xml"):
+        for relative in (MAC_PREVIEW, MAC_STABLE):
             self.assertEqual(self.remote_file(relative), self.candidate.raw, relative)
-        self.assertEqual(self.remote_file("docs/appcast-win.xml"), win_xml)
-        stable = signer.verify(self.remote_file("docs/kasaterm/stable.json"), "stable", self.root)
-        preview = signer.verify(self.remote_file("docs/kasaterm/preview.json"), "preview", self.root)
+        self.assertEqual(self.remote_file(WIN_STABLE), win_xml)
+        stable = signer.verify(self.remote_file(update_manifest.channel_path("stable")), "stable", self.root)
+        preview = signer.verify(self.remote_file(update_manifest.channel_path("preview")), "preview", self.root)
         self.assertEqual(stable["darwin-arm64"], preview["darwin-arm64"])
         self.assertEqual((stable["darwin-arm64"]["version"], stable["darwin-arm64"]["revision"]), ("0.2.2", self.tagged))
         self.assertEqual(stable["windows-amd64"], old["windows-amd64"])
@@ -562,11 +625,11 @@ class FeedPublishTests(unittest.TestCase):
         self.assertEqual(self.publisher.publish()["state"], "already_published")
 
     def test_promotion_never_downgrades_a_newer_stable_feed(self):
-        self.advance("docs/appcast.xml", xml("0.2.3", "newer-stable", 7))
+        self.advance(MAC_STABLE, xml("0.2.3", "newer-stable", 7))
         self.publisher.promote = True
         with self.assertRaisesRegex(Refused, "더 새 버전"):
             self.publisher.publish()
-        self.assertEqual(self.remote_file("docs/appcast-preview.xml"), b"<rss><channel/></rss>")
+        self.assertEqual(self.remote_file(MAC_PREVIEW), b"<rss><channel/></rss>")
 
     def test_unpromoted_preview_still_needs_a_prerelease_and_promotion_needs_preview(self):
         self.release["isPrerelease"] = False

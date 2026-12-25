@@ -20,7 +20,8 @@ name: Release
 # 릴리스는 prerelease 다 — 검사·공증 확인·CI 검증·해시가 하나라도 실패하면 정식도 안 나간다. 이미 나간 preview 버전은 promote.yml.
 #
 # Secrets:
-#   SPARKLE_ED_PRIVATE_KEY — Sparkle EdDSA 개인키(appcast 서명, mac/win 공용)
+#   SPARKLE_ED_PRIVATE_KEY_V2 — Sparkle EdDSA 개인키(appcast 서명, mac/win 공용)
+#   SPARKLE_ED_PRIVATE_KEY — 예전 열쇠. 이음 버전 한 번에만 쓰고 지운다(docs/update-keys.md)
 #   MAC_SIGN_P12 / MAC_SIGN_P12_PASSWORD — kasaterm-ci self-signed codesign 인증서(MAC_ARTIFACT=ci 일 때만)
 #
 # mac dmg 를 어디서 만드나(MAC_ARTIFACT):
@@ -68,7 +69,6 @@ jobs:
       commit: ${{ steps.context.outputs.commit }}
       prerelease: ${{ steps.context.outputs.prerelease }}
       promote: ${{ steps.context.outputs.promote }}
-      feed_path: ${{ steps.context.outputs.feed_path }}
       windows_followup: ${{ steps.context.outputs.windows_followup }}
     steps:
       - name: Checkout release identity
@@ -99,7 +99,6 @@ jobs:
           print('commit=' + subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip())
           print('prerelease=false')
           print('promote=false')
-          print('feed_path=docs/appcast.xml')
           PY
           fi
 
@@ -452,7 +451,8 @@ jobs:
         id: signed_appcasts
         env:
           GH_TOKEN: ${{ github.token }}
-          ED_KEY: ${{ secrets.SPARKLE_ED_PRIVATE_KEY }}
+          ED_KEY: ${{ secrets.SPARKLE_ED_PRIVATE_KEY_V2 }}
+          LEGACY_ED_KEY: ${{ secrets.SPARKLE_ED_PRIVATE_KEY }}
           VERIFIED_SHA: ${{ needs.build-dmg.outputs.dmg_sha256 }}
           PLATFORMS: ${{ needs.resolve.outputs.platforms }}
           RELEASE_CHANNEL: ${{ needs.resolve.outputs.channel }}
@@ -471,8 +471,15 @@ jobs:
             echo "::error::채널($RELEASE_CHANNEL)과 플랫폼($PLATFORMS) 묶음이 다르다"; exit 1
           fi
           KEYFILE="$RUNNER_TEMP/ed.key"
+          [[ -n "$ED_KEY" ]] || { echo "::error::SPARKLE_ED_PRIVATE_KEY_V2 가 없다"; exit 1; }
           printf '%s' "$ED_KEY" > "$KEYFILE"
-          trap 'rm -f "$KEYFILE"' EXIT
+          printf '%s' "$LEGACY_ED_KEY" > "$KEYFILE.legacy"
+          trap 'rm -f "$KEYFILE" "$KEYFILE.legacy"' EXIT
+          # 예전 열쇠를 믿는 앱에게 이음 버전을 건넬 서명. 쓸지는 feed_publish 가 정하고, 예전 열쇠를 지운 뒤에는 만들지 않는다.
+          legacy_signature() {
+            [[ -n "$LEGACY_ED_KEY" ]] || return 0
+            vendor/Sparkle/bin/sign_update -p --ed-key-file "$KEYFILE.legacy" "$1" > "$1.legacy-signature"
+          }
 
           # mac appcast — 릴리스의 dmg 를 받아 generate_appcast 로 서명·생성. Windows 덤이면 mac 피드는 손대지 않는다.
           ASSETS="$(mktemp -d "$RUNNER_TEMP/assets.XXXXXX")"
@@ -490,9 +497,11 @@ jobs:
             --ed-key-file "$KEYFILE" \
             --download-url-prefix "https://github.com/2rami/kasaterm/releases/download/$VERSION/" \
             --link "https://github.com/2rami/kasaterm" \
+            -o "$ASSETS/appcast.xml" \
             "$ASSETS"
           # generate_appcast 는 푼 앱을 버전마다 캐시에 남긴다. 실행마다 dmg 하나만 보므로 지난 것은 다시 쓰이지 않는다.
           find "$HOME/Library/Caches/Sparkle_generate_appcast" -mindepth 1 -maxdepth 1 -mmin +60 -exec rm -rf {} + 2>/dev/null || true
+          legacy_signature "$ASSETS/kasaterm-$VERSION.dmg"
           echo "dmg_sha256=$GOT" >> "$GITHUB_OUTPUT"
           fi
 
@@ -521,6 +530,7 @@ jobs:
               </channel>
           </rss>
           XML
+          legacy_signature "$ASSETS/$MSI_NAME"
           echo "msi_sha256=$(shasum -a 256 "$ASSETS/$MSI_NAME" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
           fi
           echo "directory=$ASSETS" >> "$GITHUB_OUTPUT"
@@ -528,7 +538,7 @@ jobs:
       - name: Publish verified appcasts
         env:
           GH_TOKEN: ${{ github.token }}
-          KASA_UPDATE_MANIFEST_ED25519: ${{ secrets.KASA_UPDATE_MANIFEST_ED25519 }}
+          KASA_UPDATE_MANIFEST_ED25519: ${{ secrets.KASA_UPDATE_MANIFEST_ED25519_V2 }}
           PLATFORMS: ${{ needs.resolve.outputs.platforms }}
           RELEASE_CHANNEL: ${{ needs.resolve.outputs.channel }}
           RELEASE_COMMIT: ${{ needs.resolve.outputs.commit }}
@@ -545,6 +555,11 @@ jobs:
           if [[ "$PLATFORMS" != "macos" ]]; then
             FEED_ARGS+=(--windows "$ASSETS/appcast-win.xml" --msi "$ASSETS/kasaterm-$VERSION-windows-x86_64.msi" --msi-sha256 "$MSI_SHA")
           fi
+          for PAIR in "mac:$ASSETS/kasaterm-$VERSION.dmg" "windows:$ASSETS/kasaterm-$VERSION-windows-x86_64.msi"; do
+            if [[ -f "${PAIR#*:}.legacy-signature" ]]; then
+              FEED_ARGS+=("--${PAIR%%:*}-legacy-signature" "${PAIR#*:}.legacy-signature")
+            fi
+          done
           # 승격 버전은 같은 항목을 안정 버전 피드에도 싣고, 공개 피드 확인 뒤 릴리스를 정식·Latest 로 바꾼다.
           if [[ "$RELEASE_PROMOTE" == "true" ]]; then
             FEED_ARGS+=(--promote)

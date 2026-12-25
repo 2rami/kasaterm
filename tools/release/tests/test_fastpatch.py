@@ -919,7 +919,7 @@ class DevicePlanTests(Fixture):
         self.assertIn("강제 종료 없음", mac[4])
         self.assertIn("msiexec /passive", rows["윈도"]["steps"][3])
         self.assertIn("UAC", rows["윈도"]["steps"][3])
-        self.assertIn("appcast-win.xml", rows["윈도"]["steps"][0])
+        self.assertIn("공식 피드", rows["윈도"]["steps"][0])
         self.assertIn("releases/download/v0.2.1/kasaterm-v0.2.1.dmg", rows["미니"]["fallback"])
 
     def test_once_the_endpoint_exists_waits_defer_and_signing_blocks(self):
@@ -1156,8 +1156,13 @@ class RealRepoTests(unittest.TestCase):
         self.assertEqual(caps["macos"]["feed"], fp.MAC_FEED)
         ci = caps["macos"]["ci_identity"]
         self.assertEqual((ci["authority"], ci["team"], ci["notarized"]), ("kasaterm-ci", None, False))
-        win = (REPO / "app/kasaterm/src/win_sparkle.rs").read_text()
-        self.assertIn(caps["macos"]["ed_public_key"], win)
+        for source in ("crates/kasa-socket/src/app_update.rs", "app/kasaterm-screen/src/install.rs"):
+            self.assertIn(caps["macos"]["ed_public_key"], (REPO / source).read_text())
+        # 맥에서 다른 열쇠를 막는 것은 이 셋이다 — Sparkle 은 기본으로 Developer ID 만 같아도 받는다.
+        info = (REPO / "scripts/build-app.sh").read_text()
+        for setting in ("<key>SURequireSignedFeed</key>\n    <true/>", "<key>SUVerifyUpdateBeforeExtraction</key>\n    <true/>",
+                        "<key>SUSignedFeedFailureExpirationInterval</key>\n    <integer>0</integer>"):
+            self.assertIn(setting, info)
         # 앱은 채널 고르기를 걷고 안정 버전 피드만 읽는다(2026-12-17) — 자동 줄 버전은 승격으로 거기에 실린다.
         self.assertEqual(caps["windows"]["channels"], ["stable"])
         self.assertEqual(caps["windows"]["updater"], "winsparkle")
@@ -1169,10 +1174,11 @@ class RealRepoTests(unittest.TestCase):
 
     def test_classify_splits_native_mobile_and_non_shipping_files(self):
         kinds = fp.classify(["app/kasaterm/src/a.rs", "crates/kasa-http/src/b.rs", "mobile/lib/c.dart",
-                             "docs/d.md", "docs/appcast.xml", "scripts/e.sh", "README.md"])
+                             "docs/d.md", "docs/appcast.xml", "docs/kasaterm/v2/stable.json", "docs/kasaterm/v2/stable/macos.xml",
+                             "scripts/e.sh", "README.md"])
         self.assertEqual(kinds["native"], ["app/kasaterm/src/a.rs", "crates/kasa-http/src/b.rs"])
         self.assertEqual(kinds["mobile"], ["mobile/lib/c.dart"])
-        self.assertEqual(kinds["feed"], ["docs/appcast.xml"])
+        self.assertEqual(kinds["feed"], ["docs/appcast.xml", "docs/kasaterm/v2/stable.json", "docs/kasaterm/v2/stable/macos.xml"])
         self.assertEqual(kinds["docs"], ["docs/d.md", "README.md"])
         packaging = fp.classify(["scripts/windows/package.ps1", "scripts/build-app.sh", "scripts/windows/verify.ps1"])
         self.assertEqual(packaging["native"], ["scripts/windows/package.ps1", "scripts/build-app.sh"], "굽기 스크립트는 산출물을 바꾼다")
@@ -1855,7 +1861,8 @@ class LocalSigningRepoTests(unittest.TestCase):
         both = app[both_start:app.index('echo "directory=', both_start)]
         self.assertIn("appcast-win.xml", both)
         mac_start = app.index('if [[ "$PLATFORMS" != "windows" ]]; then')
-        self.assertIn("generate_appcast", app[mac_start:both_start])
+        # -o 가 없으면 파일 이름이 SUFeedURL 의 끝(macos.xml)을 따라가 게시가 못 찾는다.
+        self.assertIn('-o "$ASSETS/appcast.xml"', app[mac_start:both_start][app[mac_start:both_start].index("generate_appcast"):])
         publish = app[app.index("- name: Publish verified appcasts"):]
         self.assertIn('python3 -m tools.release.feed_publish "${FEED_ARGS[@]}" --sign-manifest --attempts 5', publish)
         self.assertIn('--commit "$RELEASE_COMMIT"', publish)
@@ -2150,8 +2157,7 @@ class PreviewReleaseTests(LocalFixture):
             wt = backend.worktree(plan)
             bump = backend.ensure_bump(wt, plan)
             context = common.ci_release_context(wt, plan["tag"], "both")
-            self.assertEqual((context["platforms"], context["prerelease"], context["commit"], context["feed_path"]),
-                             ("macos", "true", bump, "docs/appcast-preview.xml"))
+            self.assertEqual((context["platforms"], context["prerelease"], context["commit"]), ("macos", "true", bump))
             expected = json.loads((wt / common.CHANNEL_MANIFEST).read_text())
             for change in ({"tag": "v0.2.0"}, {"source_commit": "a" * 40}, {"platforms": ["windows"]}):
                 (wt / common.CHANNEL_MANIFEST).write_text(json.dumps({**expected, **change}))
@@ -2238,8 +2244,7 @@ class PreviewReleaseTests(LocalFixture):
 
     def test_manifestless_legacy_tags_remain_stable(self):
         context = common.ci_release_context(self.work, "v0.2.0")
-        self.assertEqual((context["channel"], context["platforms"], context["feed_path"]),
-                         ("stable", "both", "docs/appcast.xml"))
+        self.assertEqual((context["channel"], context["platforms"]), ("stable", "both"))
 
     def test_manual_stable_script_overwrites_previous_preview_manifest(self):
         shutil.copyfile(REPO / "scripts/tag-release.sh", self.work / "scripts/tag-release.sh")
@@ -2267,48 +2272,7 @@ class PreviewReleaseTests(LocalFixture):
         self.assertEqual(self.uploads, [])
 
 
-class ChannelFeedTests(unittest.TestCase):
-    def test_preview_stages_only_its_feed_and_rejects_changed_identity_or_downgrade(self):
-        with tempfile.TemporaryDirectory() as directory:
-            repo = Path(directory)
-            (repo / "docs").mkdir()
-            stable, windows = repo / "docs/appcast.xml", repo / "docs/appcast-win.xml"
-            stable.write_bytes(b"stable unchanged")
-            windows.write_bytes(b"Windows unchanged")
-            candidate = repo / "candidate.xml"
-            item = {"url": "https://github.com/2rami/kasaterm/releases/download/v0.2.2/kasaterm-v0.2.2.dmg", "length": 100, "sig": "signed"}
-            candidate.write_text(feed_xml("0.2.2", item))
-            self.assertEqual(common.stage_appcasts(repo, "v0.2.2", "preview", candidate), ["docs/appcast-preview.xml"])
-            self.assertEqual(common.stage_appcasts(repo, "v0.2.2", "preview", candidate), [])
-            for altered in ({**item, "sig": "different"}, {**item, "url": "https://other.invalid/kasaterm-v0.2.2.dmg"}):
-                candidate.write_text(feed_xml("0.2.2", altered))
-                with self.assertRaises(Refused):
-                    common.stage_appcasts(repo, "v0.2.2", "preview", candidate)
-            candidate.write_text(feed_xml("0.2.1", {**item, "url": item["url"].replace("0.2.2", "0.2.1")}))
-            with self.assertRaisesRegex(Refused, "이전 버전"):
-                common.stage_appcasts(repo, "v0.2.1", "preview", candidate)
-            # preview 의 Windows 는 자기 피드에만 — 안정 버전 Windows 피드는 그대로다.
-            candidate.write_text(feed_xml("0.2.2", item))
-            msi = repo / "candidate-win.xml"
-            msi.write_text(feed_xml("0.2.2", {**item, "url": item["url"].replace(".dmg", "-windows-x86_64.msi")}))
-            self.assertEqual(common.stage_appcasts(repo, "v0.2.2", "preview", candidate, msi), ["docs/appcast-win-preview.xml"])
-            self.assertEqual((stable.read_bytes(), windows.read_bytes()), (b"stable unchanged", b"Windows unchanged"))
-
-    def test_invalid_second_feed_cannot_partially_stage_the_first(self):
-        with tempfile.TemporaryDirectory() as directory:
-            repo = Path(directory)
-            (repo / "docs").mkdir()
-            original = repo / "docs/appcast.xml"
-            original.write_text(feed_xml("0.2.0"))
-            before = original.read_bytes()
-            mac, windows = repo / "mac.xml", repo / "windows.xml"
-            mac.write_text(feed_xml("0.2.1", {"url": "https://github.com/2rami/kasaterm/releases/download/v0.2.1/kasaterm-v0.2.1.dmg", "length": 10, "sig": "ok"}))
-            windows.write_text(feed_xml("0.2.0"))
-            with self.assertRaises(Refused):
-                common.stage_appcasts(repo, "v0.2.1", "stable", mac, windows)
-            self.assertEqual(original.read_bytes(), before)
-            self.assertFalse((repo / "docs/appcast-win.xml").exists())
-
+class CheckpointTests(unittest.TestCase):
     def test_checkpoint_replacement_is_atomic_and_private(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "state.json"

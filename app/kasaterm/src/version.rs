@@ -85,8 +85,8 @@ pub(crate) struct FeedUrls {
 
 #[cfg(not(windows))]
 pub(crate) const MAC_STABLE_FEEDS: FeedUrls = FeedUrls {
-    primary: "https://update.kasa.page/kasaterm/stable/macos.xml",
-    fallback: "https://2rami.github.io/kasaterm/appcast.xml",
+    primary: "https://update.kasa.page/kasaterm/v2/stable/macos.xml",
+    fallback: kasa_socket::app_update::MAC_FEED,
 };
 
 /// 피드 하나를 읽는다. `proto` 는 curl 이 허락할 길이다 — 리그의 루프백 피드만 `http` 다.

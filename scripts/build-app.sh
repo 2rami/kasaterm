@@ -319,9 +319,16 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <key>NSRequiresAquaSystemAppearance</key>
     <false/>
     <key>SUFeedURL</key>
-    <string>https://2rami.github.io/kasaterm/appcast.xml</string>
+    <string>https://2rami.github.io/kasaterm/kasaterm/v2/stable/macos.xml</string>
     <key>SUPublicEDKey</key>
-    <string>E4tFAb2UND+0QhgTSv2pFYKIC3ReT/dLia20KHfZxKw=</string>
+    <string>fAsuzPdlDwfTuNd+tzsWbwpO3w7fOfN0aqtZsc3+Sb8=</string>
+    <!-- 이 셋이 없으면 Sparkle 은 다른 열쇠로 서명한 버전도 Developer ID 가 같으면 깐다(docs/update-keys.md). -->
+    <key>SURequireSignedFeed</key>
+    <true/>
+    <key>SUVerifyUpdateBeforeExtraction</key>
+    <true/>
+    <key>SUSignedFeedFailureExpirationInterval</key>
+    <integer>0</integer>
     <key>SUEnableAutomaticChecks</key>
     <true/>
     <key>SUAutomaticallyUpdate</key>

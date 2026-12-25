@@ -120,7 +120,7 @@ def steps(plan, osname, art, team, facts):
     name = art["name"] if art else "(이 OS 의 산출물 없음)"
     digest = f"{art.get('size')}바이트 · {art.get('sha256', '')[:19]}" if art and art.get("verified") else "릴리스 단계가 잰 크기·해시"
     if osname == "windows":
-        return [f"받기: {name} → %LOCALAPPDATA%\\kasaterm\\updates\\ — 공식 피드(appcast-win.xml)·공식 릴리스만, https, 크기 상한",
+        return [f"받기: {name} → %LOCALAPPDATA%\\kasaterm\\updates\\ — 공식 피드·공식 릴리스만, https, 크기 상한",
                 f"확인: {digest} · EdDSA(설치본 Sparkle 공개키) — MSI 는 코드 서명이 없어 이 둘로만 믿는다",
                 "준비: 확인한 msi 를 받은 자리에 둔다(설치본 안 건드림)",
                 "적용: 바쁜 캐릭터·미저장 편집기가 없을 때 앱이 스스로 끄고 도우미가 해시를 다시 잰 뒤 msiexec /passive — 그 PC 에서 사람이 관리자 확인(UAC)을 누른다(10분 상한, 넘기면 msiexec 를 두고 실패)",

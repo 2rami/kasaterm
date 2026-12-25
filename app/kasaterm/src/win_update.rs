@@ -330,7 +330,7 @@ mod imp {
         }
         let bytes = std::fs::read(&part).map_err(|e| format!("받은 파일을 못 읽었어요: {e}"))?;
         if bytes.len() as u64 != item.length
-            || !update::ed25519_ok(crate::win_sparkle::ED_PUBLIC_KEY, &item.signature, &bytes)
+            || !update::ed25519_ok(update::ED_PUBLIC_KEY, &item.signature, &bytes)
         {
             let _ = std::fs::remove_file(&part);
             return Err("받은 파일의 서명이 맞지 않아 설치하지 않았어요.".into());

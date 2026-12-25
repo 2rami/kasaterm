@@ -13,7 +13,7 @@ use serde_json::{json, Value};
 /// `hello` 의 `install` — 앱은 이 값을 말하는 서비스에만 설치를 맡긴다.
 pub const CAPABILITY: u32 = if cfg!(windows) { 1 } else { 0 };
 /// 업데이트 서명 공개키(`scripts/build-app.sh` 의 `SUPublicEDKey`).
-const PUBLIC_KEY: &str = "E4tFAb2UND+0QhgTSv2pFYKIC3ReT/dLia20KHfZxKw=";
+const PUBLIC_KEY: &str = "fAsuzPdlDwfTuNd+tzsWbwpO3w7fOfN0aqtZsc3+Sb8=";
 /// 카사텀 MSI 의 신원(`app/kasaterm/wix/main.wxs`).
 const UPGRADE_CODE: &str = "{A1542FC9-61D1-49B9-86EE-48C2EEE0485D}";
 const MAX_MSI: u64 = 512 * 1024 * 1024;

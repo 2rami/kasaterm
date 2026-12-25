@@ -181,7 +181,7 @@ fn installed_app(exe: &Path, home: &Path, verification: bool) -> bool {
 }
 
 /// 검증 리그 전용 피드(`docs/verify-app.md` 「업데이트 리그」). 루프백만 받는다 — 리그 번들은 시험 키를
-/// 담아 그 키로 서명한 버전만 믿고, 본판은 이 값이 있어도 운영 키로 서명된 버전밖에 못 받는다.
+/// 담아 그 키로 서명한 버전만 믿고, 설치된 앱은 이 값이 있어도 운영 키로 서명된 버전밖에 못 받는다.
 fn rig_feed(value: Option<&str>) -> Option<String> {
     let feed = value?;
     let port = feed.strip_prefix("http://127.0.0.1:")?.split('/').next()?;
@@ -820,7 +820,7 @@ mod tests {
     fn the_delegate_retries_once_on_the_stable_fallback_and_returns_to_central() {
         let dummy = NSObject::new();
         let error = sparkle_error(2001);
-        let (primary, fallback) = ("https://update.kasa.page/kasaterm/stable/macos.xml", "https://2rami.github.io/kasaterm/appcast.xml");
+        let (primary, fallback) = ("https://update.kasa.page/kasaterm/v2/stable/macos.xml", "https://2rami.github.io/kasaterm/kasaterm/v2/stable/macos.xml");
         for check in [0isize, 1] {
             let urls = version::MAC_STABLE_FEEDS;
             let appcast = Appcast::new(urls.primary, Some(urls.fallback));
