@@ -4,7 +4,7 @@
 use std::ffi::OsStr;
 use std::fs::File;
 use std::os::windows::ffi::OsStrExt;
-use std::os::windows::io::FromRawHandle;
+use std::os::windows::io::{AsRawHandle, FromRawHandle};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use kasa_cast::Capture;
 use windows::core::{PCWSTR, PWSTR};
-use windows::Win32::Foundation::{CloseHandle, LocalFree, ERROR_PIPE_CONNECTED, HLOCAL, INVALID_HANDLE_VALUE};
+use windows::Win32::Foundation::{CloseHandle, LocalFree, ERROR_PIPE_CONNECTED, HANDLE, HLOCAL, INVALID_HANDLE_VALUE};
 use windows::Win32::Security::Authorization::{
     ConvertStringSecurityDescriptorToSecurityDescriptorW, SetNamedSecurityInfoW, SDDL_REVISION_1, SE_FILE_OBJECT,
 };
@@ -86,7 +86,7 @@ pub fn serve(stop: &'static AtomicBool) {
     while !stop.load(Ordering::Relaxed) {
         service.tick();
         // MSI 는 새 버전을 옆 폴더에 깔고 등록 경로만 바꾼다(돌던 서비스는 안 멈춘다). 보는 사람이 다 떠났을 때 갈아탄다.
-        if service.node.viewers.count() == 0 && moved_on() {
+        if service.node.viewers.count() == 0 && !crate::install::busy() && moved_on() {
             eprintln!("[screen-service] 새 버전이 깔렸다 — 보는 사람이 없어 갈아탄다");
             kasa_cast_host::service::restart_service();
         }
@@ -172,7 +172,11 @@ fn listen(service: &Arc<Service>) {
         let _ = std::thread::Builder::new().name("screen-service-ctl-conn".into()).spawn(move || {
             let mut file = file;
             while let Ok(req) = kasa_cast::service::recv(&mut file) {
-                if kasa_cast::service::send(&mut file, &service.handle(&req)).is_err() {
+                let (reply, _hold) = match req.get("t").and_then(serde_json::Value::as_str) {
+                    Some("install") => crate::install::serve(HANDLE(file.as_raw_handle()), &req),
+                    _ => (service.handle(&req), None),
+                };
+                if kasa_cast::service::send(&mut file, &reply).is_err() {
                     break;
                 }
             }

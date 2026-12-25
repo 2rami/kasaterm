@@ -201,6 +201,7 @@
 | `allow` | 앱 → | `{machines: [{id, label}], phones: [{id, expires_unix}]}` 통째. 서비스는 디스크에 쓰고 허용 목록을 바꾼다 |
 | `settings` | 앱 → | 아래 표의 값 통째 |
 | `status` | 앱 → | 구독. 바뀔 때마다 `{viewers: [{id, label, since, audio, input}], node, capture, input}` — 앱이 「보는 중」 표시를 세운다 |
+| `install` | 앱 → | (Windows, `hello` 의 `install` 이 1 이상) `{path, signature, version}` → `{t:"installed", code}`·`{t:"error", why}`. 끝날 때까지 답을 미룬다(아래 「새 버전 설치」) |
 | `ask_permission` | 앱 → | `screen`·`accessibility` — 맥 권한 창을 **서비스 프로세스가** 띄운다(TCC 는 띄운 프로세스에 붙는다) |
 | `kick` | 앱 → | 그 보는 쪽 연결을 닫는다 |
 | `restart_when_idle` | 앱 → | (macOS, P4) 보는 사람이 없을 때 스스로 끝낸다 — launchd 가 새 버전으로 다시 띄운다. Windows 는 서비스가 등록 경로를 보고 스스로 한다 |
@@ -223,6 +224,22 @@
 - 서비스는 마지막으로 받은 설정을 디스크에 둔다. 앱이 없을 때도 그대로 쓴다. 스피커 표(`stream-muted`)는 서비스 상태 폴더로 옮기고, 서비스가
   뜰 때 남아 있으면 되켠다. 앱의 `exiting` 은 서비스가 보낼 때는 스피커를 건드리지 않는다.
 - 비트레이트·fps·코덱은 지금처럼 보는 쪽 `Config` 가 정하고 서비스가 범위로 깎는다(`Config::from_json`). 설정 칸에 따로 두지 않는다.
+
+### 새 버전 설치 (Windows · `app/kasaterm-screen/src/install.rs`)
+
+앱이 받아 둔 MSI 를 서비스가 `msiexec /i … /qn /norestart` 로 깐다(2026-12-26). LocalSystem 이라 관리자 확인이 없고, 앱은 옛 버전으로 계속 돌다가
+다시 켜면 바뀐다. 권한이 높은 쪽이 낮은 쪽의 부탁을 듣는 길이라 앱의 말은 하나도 믿지 않는다.
+
+1. 제어 파이프는 전과 같다 — SYSTEM·대화형 사용자만 열고, 붙은 프로세스가 같은 설치의 `bin\kasaterm.exe` 여야 한다.
+2. 경로는 드라이브 글자로 시작해야 한다(`\\서버\…`·장치 경로 거절). 파일은 **부른 사용자의 권한으로**(`ImpersonateNamedPipeClient`) 열어 읽는다. 상한 512 MiB.
+3. 읽은 바이트의 EdDSA 서명을 **서비스 실행 파일에 박힌 공개키**로 확인한다. 앱이 이미 확인했어도 다시 본다.
+4. 그 바이트를 관리자만 쓰는 `bin\screen\<서비스 버전>\install\` 에 적고, 그 사본만 쓴다 — 확인한 뒤 바꿔치기할 틈이 없다. `%ProgramData%` 는 다른
+   사용자가 폴더를 먼저 만들어 주인이 될 수 있어 쓰지 않는다.
+5. 사본의 `UpgradeCode`(카사텀)·`ProductVersion`(앱이 말한 버전, 지금 깔린 것보다 높음)을 본다. 서명은 버전을 말하지 않아, 이것이 없으면 옛 공식 버전으로 되돌릴 수 있다.
+6. 한 번에 하나만 깐다. 설치하고 답을 보낼 때까지 서비스는 새 버전으로 갈아타지 않는다. 10분이 넘으면 msiexec 를 두고 실패로 답한다. 기록은 같은 폴더의 `install.log` 다.
+
+- 남는 위험: 업데이트 서명 개인키가 새면 그 키로 서명한 MSI 가 SYSTEM 으로 돈다. 공개키는 실행 파일에 박혀 있어 키를 바꾼 버전이 깔려야 옛 키가 죽는다.
+- 서명 키를 바꾸면 `install.rs`·`app_update.rs`·`win_sparkle.rs`·`scripts/build-app.sh` 의 값이 함께 바뀐다(시험이 대조한다).
 
 ### 폰
 
@@ -271,7 +288,7 @@
   - 무엇보다 **굽기 스크립트의 `heat -gg` 가 웹 UI·협업 훅 파일의 구성요소 GUID 를 빌드마다 새로 짓는다.** `afterInstallExecute` 면 새 버전을 깐
     뒤 옛 제품 제거가 같은 경로의 새 파일을 지운다(구성요소 규칙 위반). 예약을 그대로 두면 이 위험이 없다.
 - 서비스 전용 MSI(결정 2 의 물러설 길)는 쓰지 않는다 — 한 MSI 로 위를 다 맞췄다.
-- 앱 [다시 켜기] 흐름(`swap_powershell` → 앱 종료 기다림 → `msiexec /passive` → 앱 다시 띄움)은 그대로다. 앱이 꺼져 있는 동안 보는 쪽은
+- 앱 [다시 켜기] 흐름은 서비스가 먼저 깔고(위 「새 버전 설치」) 앱만 다시 띄운다. 서비스가 못 맡으면 예전 흐름(`swap_powershell` → 앱 종료 기다림 → `msiexec /passive` → 앱 다시 띄움)이다. 앱이 꺼져 있는 동안 보는 쪽은
   서비스에 붙어 있다.
 - 서비스 버전은 `app/kasaterm-screen/Cargo.toml` 의 버전이고 실행 파일 버전(FileVersion)으로도 박힌다. 서비스 코드(그 크레이트·`kasa-cast`·
   `kasa-cast-host`·`kasa-net`)를 바꾸면 버전을 올리고 `source-hash.txt` 를 고친다 — 시험 `service_version_follows_its_source` 가 지킨다. 버전이 같으면

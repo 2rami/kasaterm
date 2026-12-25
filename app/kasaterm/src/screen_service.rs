@@ -15,6 +15,19 @@ use serde_json::{json, Value};
 const RETRY: Duration = Duration::from_secs(5);
 const EVERY: Duration = Duration::from_secs(2);
 
+/// 받아 둔 MSI 를 서비스에 맡겨 관리자 확인 없이 깐다. 서비스가 서명·버전을 스스로 확인한다(`kasaterm-screen` 의 `install.rs`).
+/// 끝날 때까지 기다리니 따로 연 스레드에서 부른다.
+#[cfg(windows)]
+pub(crate) fn install(msi: &std::path::Path, signature: &str, version: &str) -> Result<(), String> {
+    let mut pipe = kasa_cast_host::service::connect_ctl().ok_or("화면 서비스가 없다")?;
+    let order = json!({ "t": "install", "path": msi.display().to_string(), "signature": signature, "version": version });
+    let reply = ask(&mut pipe, &order).map_err(|e| format!("화면 서비스와 끊겼다: {e}"))?;
+    match reply.get("t").and_then(Value::as_str) {
+        Some("installed") => Ok(()),
+        _ => Err(reply.get("why").and_then(Value::as_str).unwrap_or("화면 서비스가 설치를 모른다").to_string()),
+    }
+}
+
 /// 부팅 때 한 번 — 카사넷 노드가 선 뒤.
 pub(crate) fn spawn() {
     if std::env::var("KASATERM_SCREEN_SERVICE").is_ok_and(|v| matches!(v.trim(), "0" | "off" | "false")) {
@@ -70,6 +83,8 @@ fn session(io: &mut (impl Read + Write)) -> String {
         hello.get("version").and_then(Value::as_str).unwrap_or("?"),
         hello.pointer("/node/id").and_then(Value::as_str).map_or("?", |id| &id[..id.len().min(10)])
     );
+    #[cfg(windows)]
+    crate::win_update::service_installs(hello.get("install").and_then(Value::as_u64).unwrap_or(0) > 0);
     let mut sent = None;
     let mut sent_settings = None;
     loop {

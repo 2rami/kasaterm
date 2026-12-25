@@ -53,27 +53,44 @@ pub(crate) fn relaunched_for_update() -> bool {
 }
 
 /// 저절로 다시 켜도 되나 — 잰 적이 있고, 끊길 일도 막는 까닭(덮개·화면 잠)도 없고, 사람이 자리를 비웠다(`away`).
-#[cfg(any(target_os = "macos", test))]
+#[cfg(any(target_os = "macos", windows, test))]
 fn quiet_enough(measured: bool, interrupts: Option<&str>, blocker: Option<&str>, away: bool) -> bool {
     measured && interrupts.is_none() && blocker.is_none() && away
 }
 
-/// 카사텀을 안 쓴 지 `UNUSED` 가 지났나. 창이 안 보이는 동안은 다른 앱을 만지고 있어도 안 쓰는 것이고, 창이 보이면 이 맥을 아무도
-/// 안 만져야 한다. 다른 기기의 미러·폰으로 이 맥의 칸에 치는 것도 쓰는 것이다.
-#[cfg(any(target_os = "macos", test))]
+/// 카사텀을 안 쓴 지 `UNUSED` 가 지났나. 창이 안 보이는 동안은 다른 앱을 만지고 있어도 안 쓰는 것이고, 창이 보이면 이 기기를
+/// 아무도 안 만져야 한다. 다른 기기의 미러·폰으로 이 기기의 칸에 치는 것도 쓰는 것이다.
+#[cfg(any(target_os = "macos", windows, test))]
 fn away(hidden_for: Option<std::time::Duration>, hands_off: std::time::Duration, remote_off: Option<std::time::Duration>) -> bool {
     let long = |d: std::time::Duration| d >= crate::update_card::UNUSED;
     remote_off.is_none_or(long) && (hidden_for.is_some_and(long) || long(hands_off))
 }
 
-/// 이 맥의 자판·마우스·트랙패드를 마지막으로 만진 뒤 지난 시간. 검증 실행은 사람의 손을 보지 않고
+/// 이 기기의 자판·마우스를 마지막으로 만진 뒤 지난 시간. 검증 실행은 사람의 손을 보지 않고
 /// `KASATERM_HANDS_OFF_PROBE=<초>` 로 정한다(없으면 0 — 리그가 사람이 쉬는 틈에 스스로 다시 켜지 않게).
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", windows))]
 fn hands_off() -> std::time::Duration {
     if crate::verification_run() {
         let secs = std::env::var("KASATERM_HANDS_OFF_PROBE").ok().and_then(|s| s.parse::<u64>().ok()).unwrap_or(0);
         return std::time::Duration::from_secs(secs);
     }
+    untouched()
+}
+
+#[cfg(windows)]
+fn untouched() -> std::time::Duration {
+    use windows_sys::Win32::System::SystemInformation::GetTickCount;
+    use windows::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
+    let mut last = LASTINPUTINFO { cbSize: std::mem::size_of::<LASTINPUTINFO>() as u32, dwTime: 0 };
+    if !unsafe { GetLastInputInfo(&mut last) }.as_bool() {
+        return std::time::Duration::ZERO;
+    }
+    // 두 값 모두 49.7일마다 0 으로 돌아가는 같은 32비트 시계다.
+    std::time::Duration::from_millis(u64::from(unsafe { GetTickCount() }.wrapping_sub(last.dwTime)))
+}
+
+#[cfg(target_os = "macos")]
+fn untouched() -> std::time::Duration {
     #[link(name = "CoreGraphics", kind = "framework")]
     unsafe extern "C" {
         fn CGEventSourceSecondsSinceLastEventType(state: i32, event_type: u32) -> f64;
@@ -82,6 +99,12 @@ fn hands_off() -> std::time::Duration {
     const ANY_INPUT: u32 = u32::MAX;
     let secs = unsafe { CGEventSourceSecondsSinceLastEventType(HID_SYSTEM_STATE, ANY_INPUT) };
     std::time::Duration::try_from_secs_f64(secs).unwrap_or_default()
+}
+
+/// 창이 화면에 보이나 — 내려 두었거나 숨겼으면 아니다. Windows 는 가려진 창을 알려 주지 않는다.
+#[cfg(windows)]
+fn on_screen(window: &winit::window::Window) -> bool {
+    window.is_minimized() != Some(true) && window.is_visible() != Some(false)
 }
 
 /// 창이 화면에 보이나 — 가려짐·내림·다른 데스크톱·앱 숨김이면 아니다(NSWindow `occlusionState`).
@@ -133,8 +156,12 @@ impl App {
         if crate::update_card::automatic() {
             self.update_on_its_own(stage.as_ref());
         }
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", windows))]
         self.relaunch_when_away(stage.as_ref(), now);
+        #[cfg(windows)]
+        if crate::win_update::take_hurry() {
+            self.update_card_act(Action::Relaunch);
+        }
         // 받은 양은 업데이터 스레드가 바꾸니 보이는 동안 계속 다시 그린다.
         if matches!(stage, Some(Stage::Checking | Stage::Downloading { .. } | Stage::Preparing { .. } | Stage::Installing { .. })) {
             self.chrome_dirty = true;
@@ -153,7 +180,7 @@ impl App {
     }
 
     /// 창이 하나도 안 보이나 — 본창·별도창·설정 창 모두. 검증 실행은 `KASATERM_SIGHT_PROBE=hidden|shown` 으로 정한다.
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", windows))]
     fn windows_out_of_sight(&self) -> bool {
         if crate::verification_run() {
             match std::env::var("KASATERM_SIGHT_PROBE").as_deref() {
@@ -169,15 +196,21 @@ impl App {
         !self.aux.windows.iter().any(|a| on_screen(&a.window)) && !self.settings_paint_window().is_some_and(on_screen)
     }
 
-    /// 받은 버전으로 저절로 다시 켠다(맥) — 「내 기기」이거나 그 버전에 「쉴 때 다시 켜기」를 고른 때, 사람이 자리를 비웠고 끊길 일·
-    /// 막는 까닭이 없으면. 끊길 일 때문에 못 켰으면 알림이 사람이 돌아왔을 때 무엇이 끊기는지 묻는다.
-    #[cfg(target_os = "macos")]
+    /// 받은 버전으로 저절로 다시 켠다 — 「내 기기」이거나 그 버전에 「쉴 때 다시 켜기」를 고른 때, 사람이 자리를 비웠고 끊길 일·
+    /// 막는 까닭이 없으면. 끊길 일 때문에 못 켰으면 알림이 사람이 돌아왔을 때 무엇이 끊기는지 묻는다. Windows 는 먼저 화면 서비스가
+    /// 깔고(`RestartPending`), 그동안 사람이 돌아왔으면 다시 자리를 비울 때까지 다시 켜기를 미룬다.
+    #[cfg(any(target_os = "macos", windows))]
     fn relaunch_when_away(&mut self, stage: Option<&Stage>, now: std::time::Instant) {
-        let Some(Stage::Ready { version }) = stage else {
-            self.update_card.hidden_since = None;
-            return;
+        let wanted = match stage {
+            Some(Stage::Ready { version }) => crate::update_card::automatic() || crate::update_card::relaunch_when_idle().as_ref() == Some(version),
+            Some(Stage::RestartPending { .. }) => cfg!(windows),
+            Some(Stage::Installing { .. }) if cfg!(windows) => return,
+            _ => {
+                self.update_card.hidden_since = None;
+                return;
+            }
         };
-        if !crate::update_card::automatic() && crate::update_card::relaunch_when_idle().as_ref() != Some(version) {
+        if !wanted || !crate::update_card::unattended() {
             return;
         }
         let hidden_for = if self.windows_out_of_sight() {
@@ -195,11 +228,13 @@ impl App {
     }
 
     /// 2초 전에 잰 값이 그사이 바뀌었을 수 있다 — 원격 입력이나 막 시작한 명령. 누르기 직전에 한 번 더 잰다.
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", windows))]
     fn relaunch_if_still_quiet(&mut self, why: &str) {
         self.collab.hub.refresh_from_gui();
         if self.update_interrupts_now().is_none() && self.update_relaunch_blocker().is_none() {
             eprintln!("[update] {why} 다시 켜기");
+            #[cfg(windows)]
+            crate::win_update::by_itself();
             self.update_card_act(Action::Relaunch);
         }
     }
@@ -230,7 +265,17 @@ impl App {
             }
             probe
         }
-        #[cfg(not(target_os = "macos"))]
+        // 받기·설치는 다른 스레드가 하고, 쉴 때는 앱 밖의 일이라 잠든 루프를 깨울 것이 없다. 내려 둔 창은 그리기로도 안 깬다.
+        #[cfg(windows)]
+        {
+            let every = match crate::update_card::current() {
+                Some(Stage::Downloading { .. } | Stage::Installing { .. }) => std::time::Duration::from_secs(1),
+                Some(Stage::Ready { .. } | Stage::RestartPending { .. }) if crate::update_card::unattended() => INTERRUPTS_EVERY,
+                _ => return None,
+            };
+            Some(std::time::Instant::now() + every)
+        }
+        #[cfg(not(any(target_os = "macos", windows)))]
         None
     }
 

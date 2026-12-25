@@ -2,7 +2,7 @@
 //! 지금 단계를 말하고, 창 위쪽 가운데 알림(`notice_content`·`paint_notice`)은 사람이 눌러야 할 때만 선다. 하단바는
 //! `paint_glyph`. 셋이 같은 단계와 같은 동그라미(앱 아이콘 오른쪽 아래 배지)를 쓴다.
 //!
-//! 기본은 저절로다 — 뒤에서 받아 두고, 카사텀을 5분 동안 안 썼고 끊길 일이 없을 때 다시 켜서 갈아 끼운다(맥).
+//! 기본은 저절로다 — 뒤에서 받아 두고, 카사텀을 5분 동안 안 썼고 끊길 일이 없을 때 다시 켜서 갈아 끼운다(`unattended`).
 //!
 //! 업데이터의 표준 창(맥 Sparkle·Windows WinSparkle)은 OS 창이라 앱과 다른 모양이었고, 앱 안에서 누른 사람에게
 //! 진행이 안 보이기도 했다. 이제 업데이터는 무엇이 일어나는지만 `post` 로 알리고, 무엇을 할지는 카드의 단추가
@@ -41,7 +41,8 @@ pub(crate) enum Stage {
     Preparing { version: String, progress: f64 },
     /// 받아서 확인을 마쳤다. 다시 켜면 바뀐다.
     Ready { version: String },
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    /// 설치는 됐고 다시 켜기만 남았다.
+    #[cfg_attr(not(any(target_os = "macos", windows)), allow(dead_code))]
     RestartPending { version: String },
     Installing { version: String },
     /// 사람이 누른 확인의 답.
@@ -73,11 +74,21 @@ pub(crate) enum Action {
 /// 「나중에」가 끌 때 설치하는가 — 맥 Sparkle 은 받은 버전을 종료 때 설치하고, Windows 는 다음 확인 때 다시 묻는다.
 pub(crate) const LATER_INSTALLS: bool = cfg!(target_os = "macos");
 
-/// 쉴 때 저절로 다시 켜는가 — 맥만. Windows MSI 는 관리자 확인(UAC)을 사람이 눌러야 끝난다.
-pub(crate) const RELAUNCHES_ON_ITS_OWN: bool = cfg!(target_os = "macos");
+static UNATTENDED: AtomicBool = AtomicBool::new(cfg!(target_os = "macos"));
+
+/// 사람 없이 새 버전으로 바꿀 수 있는 기기인가. 맥은 늘 그렇고, Windows 는 화면 서비스가 설치를 맡아 줄 때만이다 — 아니면 기기
+/// 전체 설치라 관리자 확인(UAC)을 사람이 눌러야 끝난다.
+pub(crate) fn unattended() -> bool {
+    UNATTENDED.load(Ordering::Relaxed)
+}
+
+#[cfg_attr(not(any(windows, test)), allow(dead_code))]
+pub(crate) fn set_unattended(on: bool) {
+    UNATTENDED.store(on, Ordering::Relaxed);
+}
 
 /// 카사텀을 이만큼 아무도 안 썼으면 「쉴 때」다 — 셸은 앱 밖 프로세스가 쥐어 다시 켜도 그대로라, 보던 화면이 2초쯤 다시 서는 것만 남는다.
-#[cfg(any(target_os = "macos", test))]
+#[cfg(any(target_os = "macos", windows, test))]
 pub(crate) const UNUSED: Duration = Duration::from_secs(5 * 60);
 
 /// 「업데이트 자동 받기」를 켠 기기(사람의 「내 기기」) — 새 버전을 묻지 않고 받고, 맥은 쉴 때 다시 켠다. 켤 때 한 번 정한다.
@@ -92,7 +103,7 @@ pub(crate) fn automatic() -> bool {
 }
 
 pub(crate) fn relaunches_on_its_own() -> bool {
-    automatic() && RELAUNCHES_ON_ITS_OWN
+    automatic() && unattended()
 }
 
 /// 「쉴 때 다시 켜기」를 고른 판. 단계가 그 판의 준비됨을 떠나면 잊는다.
@@ -340,10 +351,11 @@ pub(crate) fn content(stage: &Stage, facts: &Facts) -> Content {
             title: format!("새 버전 v{version} 다시 켜기 대기 중"),
             body: vec![match &facts.interrupts {
                 Some(what) => format!("지금 다시 켜면 끊겨요 · {what}"),
+                None if cfg!(windows) => "설치는 끝났어요. 다시 켜면 바뀌어요.".into(),
                 None => "앱이 종료되면 업데이트를 마쳐요.".into(),
             }],
             badge: Badge::Ready,
-            buttons: vec![("닫기", Action::Close), (if facts.interrupts.is_some() { "그래도 다시 켜기" } else { "다시 켜기 재시도" }, Action::Relaunch)],
+            buttons: vec![("닫기", Action::Close), (if facts.interrupts.is_some() { "그래도 다시 켜기" } else if cfg!(windows) { "다시 켜기" } else { "다시 켜기 재시도" }, Action::Relaunch)],
             warn: facts.interrupts.is_some(),
             disabled: false,
         },
@@ -364,8 +376,8 @@ pub(crate) fn content(stage: &Stage, facts: &Facts) -> Content {
     }
 }
 
-/// 준비된 버전 — 언제 바뀌는지를 OS 마다 정확히 말한다. 맥은 쉴 때 저절로 켤 수 있고, Windows 는 사람이 누르고
-/// 관리자 확인(UAC)까지 해야 끝난다.
+/// 준비된 버전 — 언제 바뀌는지를 기기마다 정확히 말한다. 사람 없이 바꿀 수 있는 기기(`unattended`)는 쉴 때 저절로 켤 수 있고, 아니면
+/// 사람이 누르고 관리자 확인(UAC)까지 해야 끝난다.
 fn ready(version: &str, facts: &Facts) -> Content {
     if facts.when_idle.as_deref() == Some(version) {
         let wait = match (&facts.interrupts, &facts.blocker) {
@@ -380,7 +392,7 @@ fn ready(version: &str, facts: &Facts) -> Content {
             vec![("그만 기다리기", Action::StopWaiting), ("지금 다시 켜기", Action::Relaunch)],
         );
     }
-    let later = if !RELAUNCHES_ON_ITS_OWN {
+    let later = if !unattended() {
         "저절로 다시 켜지 않아요. 나중에 하면 다음 확인 때 다시 알려 드려요."
     } else if facts.on_its_own {
         "5분 동안 안 쓰면 저절로 다시 켜요."
@@ -389,13 +401,13 @@ fn ready(version: &str, facts: &Facts) -> Content {
     } else {
         "나중에 하면 다음에 다시 알려 드려요."
     };
-    let calm = if RELAUNCHES_ON_ITS_OWN {
+    let calm = if unattended() {
         "다시 켜면 바로 바뀌어요. 창과 탭은 그대로 돌아와요."
     } else {
         "다시 켜기 뒤 관리자 확인을 누르면 바뀌어요. 창과 탭은 그대로 돌아와요."
     };
     let mut buttons = vec![("나중에", Action::Later)];
-    if RELAUNCHES_ON_ITS_OWN {
+    if unattended() {
         buttons.push(("쉴 때 다시 켜기", Action::RelaunchWhenIdle));
     }
     buttons.push((if facts.interrupts.is_some() { "그래도 다시 켜기" } else { "다시 켜기" }, Action::Relaunch));
@@ -793,7 +805,7 @@ pub(crate) fn notice_content(stage: &Stage, facts: &Facts, asked: bool, dismisse
         Stage::Downloading { .. } | Stage::Preparing { .. } | Stage::Installing { .. } => asked,
         Stage::Ready { version } => {
             let chose = facts.when_idle.as_deref() == Some(version.as_str());
-            !RELAUNCHES_ON_ITS_OWN || !chose && (asked || !facts.automatic || facts.missed && facts.interrupts.is_some())
+            !unattended() || !chose && (asked || !facts.automatic || facts.missed && facts.interrupts.is_some())
         }
         Stage::RestartPending { .. } | Stage::Installed { .. } | Stage::Failed { .. } => true,
     };
@@ -909,8 +921,8 @@ pub(crate) struct Shown {
     pub interrupts_at: Option<Instant>,
     /// 저절로 다시 켜지 않는 까닭(덮개·화면 잠·전체 화면) — 끊길 일과 같은 박자로 잰다.
     pub blocker: Option<String>,
-    /// 창이 하나도 안 보이기 시작한 때 — 저절로 다시 켜기(맥)가 본다.
-    #[cfg(target_os = "macos")]
+    /// 창이 하나도 안 보이기 시작한 때 — 저절로 다시 켜기가 본다.
+    #[cfg(any(target_os = "macos", windows))]
     pub hidden_since: Option<Instant>,
     /// 알림 위에서 위로 민 거리 — 일정 넘게 밀면 숨긴다.
     pub swipe: f32,
@@ -1091,7 +1103,7 @@ mod tests {
         let busy = content(&ready, &Facts { interrupts: Some("일하는 창: 스즈 외 1개".into()), later_installs: false, ..facts() });
         assert!(busy.warn && busy.body[0].contains("스즈 외 1개"));
         assert_eq!(busy.buttons.last().map(|b| b.0), Some("그래도 다시 켜기"));
-        if RELAUNCHES_ON_ITS_OWN {
+        if unattended() {
             assert!(busy.body[1].contains("다시 알려"), "끌 때 설치하지 않으면 다시 알린다");
             let alone = content(&ready, &Facts { on_its_own: true, ..facts() });
             assert!(alone.body[1].contains("저절로"), "쉴 때 저절로 다시 켜는 기기는 그렇게 말한다");
@@ -1131,7 +1143,7 @@ mod tests {
         assert!(shown(&found, &manual, false).is_some(), "끈 기기는 받을지 묻는다");
         let downloading = Stage::Downloading { version: "1.0.0".into(), got: 1, total: 2 };
         assert!(shown(&downloading, &auto, false).is_none() && shown(&downloading, &auto, true).is_some());
-        if RELAUNCHES_ON_ITS_OWN {
+        if unattended() {
             assert!(shown(&ready, &auto, false).is_none(), "창이 안 보일 때 저절로 다시 켠다");
             let busy = Facts { interrupts: Some("일하는 창: 스즈".into()), ..auto.clone() };
             assert!(shown(&ready, &busy, false).is_none(), "끊길 일만으로는 묻지 않는다 — 안 보일 때 못 켠 뒤에 묻는다");

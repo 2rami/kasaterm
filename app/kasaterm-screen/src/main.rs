@@ -8,6 +8,8 @@
 
 #[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
 mod ctl;
+#[cfg_attr(not(windows), allow(dead_code))]
+mod install;
 #[cfg(target_os = "macos")]
 mod mac;
 #[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
@@ -24,7 +26,7 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 fn main() {
     let args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
     let words: Vec<String> = args.iter().map(|a| a.to_string_lossy().into_owned()).collect();
-    if matches!(words.first().map(String::as_str), Some("--probe-id" | "--probe-watch")) {
+    if matches!(words.first().map(String::as_str), Some("--probe-id" | "--probe-watch" | "--probe-install")) {
         std::process::exit(probe::run(&words));
     }
     #[cfg(windows)]

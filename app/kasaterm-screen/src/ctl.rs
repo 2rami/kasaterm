@@ -4,6 +4,7 @@
 //! - `allow {machines, phones}` — 앱이 명부 기기·주인 폰을 통째 넘긴다. 서비스는 디스크에 두고 앱이 없을 때도 그대로 받는다.
 //! - `settings {input?, audio?, source_mute?, logon_screen?}` — 없는 칸은 그대로.
 //! - `status` → `{t:"status", node, viewers, list}`
+//! - `install {path, signature, version}`(Windows, `hello` 의 `install` 이 1 이상일 때) → `{t:"installed", code}` — `install.rs`
 
 use std::sync::{Arc, Mutex};
 
@@ -35,6 +36,7 @@ impl Service {
                 "t": "hello",
                 "proto": PROTO,
                 "version": crate::VERSION,
+                "install": crate::install::CAPABILITY,
                 "node": self.node.info(crate::VERSION, PROTO),
                 "viewers": self.node.viewers.count(),
                 "settings": self.settings().to_json(),

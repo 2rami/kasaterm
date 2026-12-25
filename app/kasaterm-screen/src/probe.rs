@@ -3,6 +3,8 @@
 //! 목록에 미리 넣는다.
 //!
 //! `kasaterm-screen --probe-id <키 파일> <출력 파일>` · `kasaterm-screen --probe-watch <키 파일> <노드 JSON 파일> <초> <출력 파일> [Esc 를 넣을 초]`
+//! `kasaterm-screen --probe-install <MSI> <서명> <버전> <출력 파일>`(Windows) — 제어 파이프로 설치를 맡겨 본다. 서비스는 같은 설치의
+//! `bin\kasaterm.exe` 만 받으니 리그 폴더의 그 이름으로 옮겨 놓고 부른다.
 //! 결과는 출력 파일에 쓴다 — 릴리스 빌드는 창 서브시스템이라 표준 출력이 없다.
 
 use std::sync::{Arc, Mutex};
@@ -35,7 +37,21 @@ fn say(path: Option<&String>, text: &str) -> i32 {
     }
 }
 
+#[cfg(windows)]
+fn install(args: &[String]) -> i32 {
+    let [_, path, signature, version, out] = args else { return 2 };
+    let Some(mut pipe) = kasa_cast_host::service::connect_ctl() else { return say(Some(out), "no service") };
+    let mut ask = |v: Value| kasa_cast::service::ask(&mut pipe, &v).unwrap_or_else(|e| json!({ "io": e.to_string() }));
+    let hello = ask(json!({ "t": "hello" }));
+    let reply = ask(json!({ "t": "install", "path": path, "signature": signature, "version": version }));
+    say(Some(out), &json!({ "service": hello.get("version"), "install": hello.get("install"), "reply": reply }).to_string())
+}
+
 pub fn run(args: &[String]) -> i32 {
+    #[cfg(windows)]
+    if args.first().map(String::as_str) == Some("--probe-install") {
+        return install(args);
+    }
     let key = match args.get(1).map(std::path::Path::new).map(kasa_net::identity::load_or_create) {
         Some(Ok(k)) => k,
         _ => {

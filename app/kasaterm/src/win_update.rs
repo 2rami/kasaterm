@@ -1,5 +1,6 @@
-//! Windows 새 버전 — 피드를 보고, 사람이 카드에서 「받기」를 누르면 MSI 를 받아 EdDSA 서명을 확인하고, 「다시 켜기」면
-//! 도우미에 넘겨 앱이 정상 종료한 뒤 `msiexec /passive` 로 설치하고 다시 띄운다. 피드·확인 주기는 `win_sparkle.rs`, 서명 확인과
+//! Windows 새 버전 — 피드를 보고 MSI 를 받아 EdDSA 서명을 확인한다. 「다시 켜기」면 화면 서비스(LocalSystem)에 설치를 맡기고, 깔리면 앱을
+//! 다시 띄운다 — 관리자 확인(UAC)이 없어 아무도 없을 때도 끝난다. 서비스가 설치를 모르거나 못 했으면 예전처럼 도우미에 넘겨 앱이 정상
+//! 종료한 뒤 `msiexec /passive` 로 설치하고, 사람이 관리자 확인을 누른다. 피드·확인 주기는 `win_sparkle.rs`, 서명 확인과
 //! 갈아 끼우기 도우미는 원격 업데이트 창구(`kasa_socket::app_update`)와 같은 것을 쓴다.
 //!
 //! WinSparkle 을 걷은 까닭: 그 창은 OS 모양으로 고정이라 새 버전 카드(`update_card.rs`)와 겉모습을 맞출 수 없었다.
@@ -48,7 +49,7 @@ fn job_id(version: &str, now_ms: u64) -> String {
 }
 
 #[cfg(windows)]
-pub(crate) use imp::{available, check_now, init, respond, tick};
+pub(crate) use imp::{available, by_itself, check_now, init, respond, service_installs, take_hurry, tick};
 
 #[cfg(windows)]
 mod imp {
@@ -64,11 +65,50 @@ mod imp {
     static STARTED: AtomicBool = AtomicBool::new(false);
     /// 피드의 최신 항목 — 체커가 쓰고 카드의 「받기」가 읽는다.
     static LATEST: Mutex<Option<FeedItem>> = Mutex::new(None);
-    /// 확인을 마친 받은 버전 — (버전, MSI, sha256 hex).
-    static READY: Mutex<Option<(String, PathBuf, String)>> = Mutex::new(None);
+    /// 확인을 마친 받은 버전.
+    static READY: Mutex<Option<Staged>> = Mutex::new(None);
+    /// 화면 서비스가 깔아 둔 버전 — 이 앱은 아직 옛 버전으로 돈다.
+    static INSTALLED: Mutex<Option<String>> = Mutex::new(None);
+    /// 화면 서비스가 설치를 맡아 준다고 했나, 맡겼다가 실패했나. 실패하면 이 실행에서는 관리자 확인 길로 돌아간다.
+    static SERVICE: AtomicBool = AtomicBool::new(false);
+    static SERVICE_FAILED: AtomicBool = AtomicBool::new(false);
+    /// 지금 「다시 켜기」는 앱이 스스로 누른 것이다(`by_itself` 가 세우고 `respond` 가 읽으며 걷는다).
+    static ITSELF: AtomicBool = AtomicBool::new(false);
+    /// 사람이 눌러 맡긴 설치가 끝났다 — 기다리지 않고 바로 다시 켠다.
+    static HURRY: AtomicBool = AtomicBool::new(false);
     /// 받는 curl — 「취소」가 끈다.
     static DOWNLOAD: Mutex<Option<std::process::Child>> = Mutex::new(None);
     static CANCELLED: AtomicBool = AtomicBool::new(false);
+
+    #[derive(Clone)]
+    struct Staged {
+        version: String,
+        msi: PathBuf,
+        sha256: String,
+        signature: String,
+    }
+
+    fn staged(version: &str) -> Option<Staged> {
+        READY.lock().ok().and_then(|r| r.clone()).filter(|r| r.version == version && r.msi.is_file())
+    }
+
+    /// 화면 서비스가 `hello` 에서 설치를 맡는다고 했는지 적는다.
+    pub(crate) fn service_installs(on: bool) {
+        SERVICE.store(on, Ordering::Release);
+        settle();
+    }
+
+    fn settle() {
+        update_card::set_unattended(available() && SERVICE.load(Ordering::Acquire) && !SERVICE_FAILED.load(Ordering::Acquire));
+    }
+
+    pub(crate) fn by_itself() {
+        ITSELF.store(true, Ordering::Release);
+    }
+
+    pub(crate) fn take_hurry() -> bool {
+        matches!(update_card::current(), Some(Stage::RestartPending { .. })) && HURRY.swap(false, Ordering::AcqRel)
+    }
 
     fn install_root() -> Option<String> {
         let exe = std::env::current_exe().ok()?;
@@ -97,6 +137,7 @@ mod imp {
         }
         let policy = version::update_policy();
         update_card::set_automatic(policy.automatic);
+        settle();
         std::thread::Builder::new()
             .name("update-probe".into())
             .spawn(move || {
@@ -149,13 +190,18 @@ mod imp {
         if let Ok(mut l) = LATEST.lock() {
             *l = Some(item);
         }
-        let ready = READY.lock().ok().and_then(|r| r.clone()).is_some_and(|(v, msi, _)| v == version && msi.is_file());
-        update_card::post(Some(if ready { Stage::Ready { version } } else { Stage::Found { version, note: None } }));
+        update_card::post(Some(if INSTALLED.lock().is_ok_and(|i| i.as_deref() == Some(&version)) {
+            Stage::RestartPending { version }
+        } else if staged(&version).is_some() {
+            Stage::Ready { version }
+        } else {
+            Stage::Found { version, note: None }
+        }));
     }
 
     /// 사람이 누른 확인 — 건너뛴 버전도 다시 보이고, 없으면 「최신」, 못 받으면 까닭을 남긴다.
     pub(crate) fn check_now() {
-        if matches!(update_card::current(), Some(Stage::Downloading { .. } | Stage::Installing { .. })) {
+        if matches!(update_card::current(), Some(Stage::Downloading { .. } | Stage::Installing { .. } | Stage::RestartPending { .. })) {
             return;
         }
         update_card::post(Some(Stage::Checking));
@@ -188,7 +234,7 @@ mod imp {
 
     pub(crate) fn respond(action: Action, proxy: &winit::event_loop::EventLoopProxy<crate::UserEvent>) {
         let version = match update_card::current() {
-            Some(Stage::Found { version, .. } | Stage::Ready { version } | Stage::Downloading { version, .. }) => version,
+            Some(Stage::Found { version, .. } | Stage::Ready { version } | Stage::Downloading { version, .. } | Stage::RestartPending { version }) => version,
             _ => {
                 update_card::post(None);
                 return;
@@ -207,7 +253,16 @@ mod imp {
                 }
                 update_card::post(None);
             }
-            Action::Relaunch => relaunch(&version, proxy),
+            Action::Relaunch => {
+                let by_hand = !ITSELF.swap(false, Ordering::AcqRel);
+                if matches!(update_card::current(), Some(Stage::RestartPending { .. })) {
+                    restart(&version, None, proxy);
+                } else if update_card::unattended() {
+                    install_by_service(version, by_hand);
+                } else {
+                    install_by_hand(&version, proxy);
+                }
+            }
             _ => update_card::post(None),
         }
     }
@@ -231,9 +286,9 @@ mod imp {
                     return;
                 }
                 match outcome {
-                    Ok((msi, sha)) => {
+                    Ok((msi, sha256)) => {
                         if let Ok(mut r) = READY.lock() {
-                            *r = Some((item.version.clone(), msi, sha));
+                            *r = Some(Staged { version: item.version.clone(), msi, sha256, signature: item.signature.clone() });
                         }
                         update_card::post(Some(Stage::Ready { version: item.version }));
                     }
@@ -285,13 +340,47 @@ mod imp {
         Ok((msi, sha.trim_start_matches("sha256:").to_string()))
     }
 
-    /// 도우미를 띄우고 앱은 정상 종료(`UpdateExit`, 세션 저장)한다 — 도우미가 앱이 꺼지길 기다렸다 MSI 해시를 다시 재고 설치·다시 띄운다.
-    fn relaunch(version: &str, proxy: &winit::event_loop::EventLoopProxy<crate::UserEvent>) {
-        let ready = READY.lock().ok().and_then(|r| r.clone()).filter(|(v, msi, _)| v == version && msi.is_file());
-        let (Some((_, msi, sha)), Some(root), Some(dir)) = (ready, install_root(), cache()) else {
-            update_card::post(Some(Stage::Failed { message: "받은 버전을 찾지 못했어요. 다시 받아 주세요.".into() }));
-            return;
-        };
+    const LOST: &str = "받은 버전을 찾지 못했어요. 다시 받아 주세요.";
+
+    fn fail(message: impl Into<String>) {
+        update_card::post(Some(Stage::Failed { message: message.into() }));
+    }
+
+    /// 화면 서비스에 설치를 맡긴다. 앱은 그동안 그대로 돌고, 깔리면 다시 켜기만 남는다(`RestartPending`).
+    fn install_by_service(version: String, by_hand: bool) {
+        let Some(ready) = staged(&version) else { return fail(LOST) };
+        update_card::post(Some(Stage::Installing { version: version.clone() }));
+        std::thread::Builder::new()
+            .name("update-install".into())
+            .spawn(move || match crate::screen_service::install(&ready.msi, &ready.signature, &version) {
+                Ok(()) => {
+                    eprintln!("[update] 화면 서비스가 {version} 을 깔았다");
+                    if let Ok(mut i) = INSTALLED.lock() {
+                        *i = Some(version.clone());
+                    }
+                    HURRY.store(by_hand, Ordering::Release);
+                    update_card::post(Some(Stage::RestartPending { version }));
+                }
+                Err(why) => {
+                    eprintln!("[update] 화면 서비스로 못 깔았다: {why}");
+                    SERVICE_FAILED.store(true, Ordering::Release);
+                    settle();
+                    update_card::post(Some(Stage::Ready { version }));
+                }
+            })
+            .ok();
+    }
+
+    /// 앱을 끄고 도우미가 설치한다 — 사람이 관리자 확인을 눌러야 끝난다.
+    fn install_by_hand(version: &str, proxy: &winit::event_loop::EventLoopProxy<crate::UserEvent>) {
+        let Some(ready) = staged(version) else { return fail(LOST) };
+        restart(version, Some(update::Installer { program: update::msiexec_path(), msi: ready.msi, sha256: ready.sha256, timeout_s: 900 }), proxy);
+    }
+
+    /// 도우미를 띄우고 앱은 정상 종료(`UpdateExit`, 세션 저장)한다 — 도우미가 앱이 꺼지길 기다렸다 깔 것이 있으면 MSI 해시를 다시 재고
+    /// 설치한 뒤 다시 띄운다.
+    fn restart(version: &str, installer: Option<update::Installer>, proxy: &winit::event_loop::EventLoopProxy<crate::UserEvent>) {
+        let (Some(root), Some(dir)) = (install_root(), cache()) else { return fail(LOST) };
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
         let spec = (|| -> Result<update::SwapSpec, String> {
             Ok(update::SwapSpec {
@@ -302,7 +391,7 @@ mod imp {
                 launch: kasa_socket::app_restart::launch_command("windows", &root).map_err(|e| e.to_string())?,
                 exit_timeout_s: 60,
                 boot_timeout_s: 90,
-                installer: Some(update::Installer { program: update::msiexec_path(), msi, sha256: sha, timeout_s: 900 }),
+                installer,
             })
         })();
         let started = spec.and_then(|spec| update::spawn_swap(&spec).map(|_| spec.job_id).map_err(|e| e.to_string()));
@@ -311,7 +400,7 @@ mod imp {
                 update_card::post(Some(Stage::Installing { version: version.to_string() }));
                 let _ = proxy.send_event(crate::UserEvent::UpdateExit(job));
             }
-            Err(why) => update_card::post(Some(Stage::Failed { message: format!("설치 도우미를 띄우지 못했어요: {why}") })),
+            Err(why) => fail(format!("설치 도우미를 띄우지 못했어요: {why}")),
         }
     }
 }

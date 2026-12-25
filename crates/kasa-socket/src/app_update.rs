@@ -886,18 +886,46 @@ pub struct Installer {
 /// 새 버전이 부팅 표식 없이 꺼지면 맥처럼 되돌리지 못한다 — MSI 는 낮은 버전으로 내려가는 설치를 막는다(사람이 이전 MSI 로).
 pub fn swap_powershell(spec: &SwapSpec) -> Result<String> {
     use app_restart::ps_quote as q;
-    ensure!(app_restart::valid_job_id(&spec.job_id), "invalid job id");
-    ensure!(!spec.launch.is_empty(), "launch command is empty");
     let installer = spec.installer.as_ref().context("Windows swap needs a staged installer")?;
     ensure!(hex(&installer.sha256, 64, 64), "installer sha256 must be 64 lowercase hex");
-    let events = q(&events_path(&spec.dir, &spec.job_id).display().to_string());
-    let app_exe = format!("{}\\bin\\kasaterm.exe", spec.installed.display().to_string().trim_end_matches('\\'));
-    let running = app_restart::ps_running_fn(&app_exe);
+    ensure!(app_restart::valid_job_id(&spec.job_id), "invalid job id");
     let msi = installer.msi.display().to_string();
     let log = spec.dir.join(format!("{}.msi.log", spec.job_id)).display().to_string();
     let (msi_arg, log_arg) = (q(&format!("\"{msi}\"")), q(&format!("\"{log}\"")));
-    let (pid, exit_ms, install_ms) = (spec.old_pid, u64::from(spec.exit_timeout_s) * 1000, u64::from(installer.timeout_s) * 1000);
-    let (boot_ticks, sha, msi, program) = (spec.boot_timeout_s * 5, &installer.sha256, q(&msi), q(&installer.program));
+    let (install_ms, sha, msi, program) = (u64::from(installer.timeout_s) * 1000, &installer.sha256, q(&msi), q(&installer.program));
+    windows_helper(spec, &format!(
+        r#"$hash = if (Test-Path -LiteralPath {msi} -PathType Leaf) {{ (Get-FileHash -Algorithm SHA256 -LiteralPath {msi}).Hash.ToLower() }} else {{ '' }}
+if ($hash -ne '{sha}') {{
+  if (launch) {{ ev 'failed' 'staged installer is missing or changed; installed untouched and relaunched' }} else {{ ev 'failed' 'staged installer is missing or changed; installed untouched' }}
+  exit 1
+}}
+$p = Start-Process -FilePath {program} -ArgumentList @('/i', {msi_arg}, '/passive', '/norestart', '/l*v', {log_arg}) -PassThru
+$null = $p.Handle
+if (-not $p.WaitForExit({install_ms})) {{ ev 'failed' 'installer did not finish in time (administrator approval not answered?); msiexec left running, not forcing'; exit 1 }}
+$code = $p.ExitCode
+if ($code -ne 0 -and $code -ne 3010) {{
+  if (launch) {{ ev 'failed' "installer exit $code; Windows Installer kept the previous version and it was relaunched" }} else {{ ev 'failed' "installer exit $code; previous version kept but relaunch failed" }}
+  exit 1
+}}
+ev 'swapped' "installer exit $code""#
+    ))
+}
+
+/// 화면 서비스가 이미 새 버전을 깔아 둔 뒤 — 앱이 꺼지길 기다렸다 새 버전을 띄우기만 한다.
+pub fn relaunch_powershell(spec: &SwapSpec) -> Result<String> {
+    ensure!(spec.installer.is_none(), "an installed version needs no installer");
+    windows_helper(spec, "ev 'swapped' 'installed by the screen service'")
+}
+
+/// 앱이 꺼지길 기다리고(강제 종료 없음) `change` 를 한 뒤 다시 띄워 부팅 표식을 본다.
+fn windows_helper(spec: &SwapSpec, change: &str) -> Result<String> {
+    use app_restart::ps_quote as q;
+    ensure!(app_restart::valid_job_id(&spec.job_id), "invalid job id");
+    ensure!(!spec.launch.is_empty(), "launch command is empty");
+    let events = q(&events_path(&spec.dir, &spec.job_id).display().to_string());
+    let app_exe = format!("{}\\bin\\kasaterm.exe", spec.installed.display().to_string().trim_end_matches('\\'));
+    let running = app_restart::ps_running_fn(&app_exe);
+    let (pid, exit_ms, boot_ticks) = (spec.old_pid, u64::from(spec.exit_timeout_s) * 1000, spec.boot_timeout_s * 5);
     let launch = app_restart::ps_launch_fn(&app_exe, &spec.launch);
     Ok(format!(
         r#"$ErrorActionPreference = 'Continue'
@@ -911,20 +939,7 @@ if ($old -and -not $old.WaitForExit({exit_ms})) {{ ev 'failed' 'app did not exit
 ev 'exited' ''
 $other = running {pid}
 if ($other) {{ ev 'failed' "another instance is already running (pid $other); not installing"; exit 1 }}
-$hash = if (Test-Path -LiteralPath {msi} -PathType Leaf) {{ (Get-FileHash -Algorithm SHA256 -LiteralPath {msi}).Hash.ToLower() }} else {{ '' }}
-if ($hash -ne '{sha}') {{
-  if (launch) {{ ev 'failed' 'staged installer is missing or changed; installed untouched and relaunched' }} else {{ ev 'failed' 'staged installer is missing or changed; installed untouched' }}
-  exit 1
-}}
-$p = Start-Process -FilePath {program} -ArgumentList @('/i', {msi_arg}, '/passive', '/norestart', '/l*v', {log_arg}) -PassThru
-$null = $p.Handle
-if (-not $p.WaitForExit({install_ms})) {{ ev 'failed' 'installer did not finish in time (administrator approval not answered?); msiexec left running, not forcing'; exit 1 }}
-$code = $p.ExitCode
-if ($code -ne 0 -and $code -ne 3010) {{
-  if (launch) {{ ev 'failed' "installer exit $code; Windows Installer kept the previous version and it was relaunched" }} else {{ ev 'failed' "installer exit $code; previous version kept but relaunch failed" }}
-  exit 1
-}}
-ev 'swapped' "installer exit $code"
+{change}
 if (-not (launch)) {{ ev 'failed' 'launch command failed after install'; exit 1 }}
 $j = 0
 $new = $null
@@ -1037,7 +1052,8 @@ pub fn spawn_swap(spec: &SwapSpec) -> Result<u32> {
 
 #[cfg(windows)]
 pub fn spawn_swap(spec: &SwapSpec) -> Result<u32> {
-    app_restart::spawn_powershell(&spec.dir, &spec.job_id, &swap_powershell(spec)?)
+    let script = if spec.installer.is_some() { swap_powershell(spec)? } else { relaunch_powershell(spec)? };
+    app_restart::spawn_powershell(&spec.dir, &spec.job_id, &script)
 }
 
 /// 준비된 작업을 도우미에 넘긴다 — 켜져 있고, 준비됐고, 준비한 버전(맥 곁의 번들·Windows MSI)이 있을 때만. 다음은 앱이 스스로
@@ -1889,6 +1905,14 @@ mod tests {
             assert!(!script.contains(forbidden), "{forbidden}");
         }
         assert!(swap_powershell(&SwapSpec { installer: None, ..spec.clone() }).is_err(), "Windows 는 MSI 없이 갈아 끼우지 않는다");
+        assert!(relaunch_powershell(&spec).is_err(), "깔 것이 남았으면 다시 띄우기만 하지 않는다");
+        let relaunch = relaunch_powershell(&SwapSpec { installer: None, ..spec.clone() }).unwrap();
+        for want in ["GetProcessById(4242)", "WaitForExit(60000)", "ev 'swapped'", "function booted", r"'C:\Program Files\kasaterm\bin\kasaterm.exe'"] {
+            assert!(relaunch.contains(want), "{want}");
+        }
+        for forbidden in ["msiexec", ".msi", "Stop-Process", ".Kill("] {
+            assert!(!relaunch.contains(forbidden), "{forbidden}");
+        }
         let short = Installer { sha256: "sha256:abc".into(), ..spec.installer.clone().unwrap() };
         assert!(swap_powershell(&SwapSpec { installer: Some(short), ..spec }).is_err());
     }
@@ -1925,16 +1949,19 @@ mod tests {
         fn arm(&self, body: &str, timeout_s: u32) {
             let fake = self.w.dir.join("fake-msiexec.cmd");
             std::fs::write(&fake, format!("@{body}\r\n")).unwrap();
+            let installer = Installer { program: fake.display().to_string(), msi: staged_for(&self.w.job, &self.w.cache, &self.w.installed),
+                                        sha256: self.w.job.asset.sha256.trim_start_matches("sha256:").into(), timeout_s };
+            arm(&self.w.dir, &self.spec(Some(installer)), true).unwrap();
+        }
+
+        fn spec(&self, installer: Option<Installer>) -> SwapSpec {
             let root = std::env::var("SystemRoot").unwrap();
             let launch = vec![format!(r"{root}\System32\WindowsPowerShell\v1.0\powershell.exe"), "-NoProfile".into(), "-Command".into(),
                 format!("Start-Process -FilePath '{}' -ArgumentList '-NoProfile','-NonInteractive','-Command','Start-Sleep 30'", self.exe.display())];
-            let spec = SwapSpec {
+            SwapSpec {
                 dir: self.w.dir.clone(), job_id: self.w.job.job_id.clone(), old_pid: self.old.id(), installed: self.w.installed.clone(),
-                launch, exit_timeout_s: 10, boot_timeout_s: 10,
-                installer: Some(Installer { program: fake.display().to_string(), msi: staged_for(&self.w.job, &self.w.cache, &self.w.installed),
-                                            sha256: self.w.job.asset.sha256.trim_start_matches("sha256:").into(), timeout_s }),
-            };
-            arm(&self.w.dir, &spec, true).unwrap();
+                launch, exit_timeout_s: 10, boot_timeout_s: 10, installer,
+            }
         }
 
         fn exit_app(&mut self) {
@@ -1963,6 +1990,21 @@ mod tests {
             }
             false
         }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_relaunch_after_a_service_install_waits_for_the_app_and_installs_nothing() {
+        let mut rig = WinRig::new("win-relaunch-only");
+        spawn_swap(&rig.spec(None)).unwrap();
+        assert_eq!(wait_for(&rig.w, &[State::HelperStarted], 15), State::HelperStarted);
+        std::thread::sleep(std::time::Duration::from_millis(500));
+        assert_eq!(rig.w.state(), State::HelperStarted, "앱이 살아 있는 동안은 기다린다");
+        rig.exit_app();
+        assert_eq!(wait_for(&rig.w, &[State::Launched], 30), State::Launched, "{}", rig.last_note());
+        let notes: Vec<String> = status(&rig.w.dir, &rig.w.job.job_id).unwrap().events.iter().map(|e| e.note.clone()).collect();
+        assert!(notes.iter().any(|n| n.contains("installed by the screen service")), "{notes:?}");
+        assert!(rig.relaunched());
     }
 
     #[cfg(windows)]
