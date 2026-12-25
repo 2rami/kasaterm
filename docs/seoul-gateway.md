@@ -1,7 +1,7 @@
 # 서울 관문 — kasaterm.debimarlene.com 을 네이버 클라우드 서울에서
 
 폰·데스크톱이 지나는 관문(`kasa-relay`)을 맥미니 + Cloudflare 터널에서 서울 서버(국내 중계와 같은 기계)로 옮겼다(2026-10-02).
-LFS 저장소는 맥미니에 있다. 설치 링크는 2026-12-26 부터 서울 관문이 내주고, macOS 키체인이 필요한 앱 재서명만 맥에서 한다.
+설치 링크는 2026-12-26 부터 서울 관문이 내주고, macOS 키체인이 필요한 앱 재서명만 맥에서 한다.
 2026-10-08 에는 Cloudflare 를 거치던 나머지(뎁마 웹·나쵸 웹·디자인 미리보기·geono·집 기계 ssh)도 이 서버 경유로 옮겼다 —
 [Cloudflare 에서 옮기기](#cloudflare-에서-옮기기-2026-10-08).
 
@@ -31,10 +31,8 @@ Nagle 이 프레임마다 상대의 지연 ACK(40ms)를 기다리게 해 요청 
 폰·데스크톱 ── 443 ─► nginx stream(SNI, TLS 안 풂)
                        ├─ relay-kr.kasa.page, relay-kr.debimarlene.com ─► 127.0.0.1:8442(PROXY 벗김) ─► iroh-relay 127.0.0.1:8443
                        └─ 그 밖 ─ PROXY ─► Caddy :9443(TLS, Let's Encrypt TLS-ALPN)
-                                           ├─ kasaterm·gw-kr ─┬─ /lfs/* ─► 127.0.0.1:18794 ───────────────────── ┐ ssh 역터널
-                                           │                  └─ 나머지(설치 링크도) ─► kasa-relay 127.0.0.1:8790 │ (미니가 건다)
+                                           ├─ kasaterm·gw-kr(설치 링크도) ─► kasa-relay 127.0.0.1:8790
                                            └─ 웹 주소(sites/web.caddy) ─► 역터널 18890·18891·18892 ─ 「웹 주소」
-맥미니: mini_lfs(8794) ◄──────────────────────────────────────────────────────────────────────────────────────┘
       ── 80 ──► nginx http: relay-kr 두 이름은 iroh-relay 127.0.0.1:8480(사로잡힌 포털), 나머지 301 https
 ```
 
@@ -45,7 +43,8 @@ Nagle 이 프레임마다 상대의 지연 ACK(40ms)를 기다리게 해 요청 
 - **미니 역터널** 미니 launchd `com.geono.kasa-seoul-tunnel`(`ssh -N -R 127.0.0.1:18790:… -R 127.0.0.1:18794:… -R 127.0.0.1:18722:127.0.0.1:22`).
   서울 쪽 사용자 `kasa-tunnel` 의 키는 `restrict,port-forwarding,permitlisten=…,command="/bin/false"` 로 그 세 포트 열기만 된다
   (`/var/lib/kasa-tunnel/.ssh/authorized_keys`). 포트를 더하면 키의 `permitlisten` 도 같이 더한다 — 빠지면 `ExitOnForwardFailure`
-  로 역터널 전체가 내려가 설치·LFS 까지 끊긴다.
+  로 역터널 전체가 내려가 미니 ssh 까지 끊긴다. 포트를 뺄 때는 거꾸로 미니 plist 의 `-R` 부터 빼고 `permitlisten` 을 나중에 뺀다.
+  18794 는 걷은 LFS 저장소의 자리라 받는 것이 없다.
 - **미니 ssh**: 18722 는 서울 루프백에만 열린 미니 22 번이다. 다른 기기는 `ProxyJump` 로 서울 운영 계정을 거쳐 붙는다
   (`HostName 127.0.0.1`·`Port 18722`·`HostKeyAlias` 로 미니 호스트키를 따로 둔다). Cloudflare `access ssh` 길이 흔들릴 때 쓰는 기본 길.
   Cloudflare 터널 주소 `kasaterm-mini.debimarlene.com`(미니 터널 ingress 맨 위)도 같은 곳을 가리키지만 서울(ICN)에서 미니
@@ -430,6 +429,13 @@ SSH의 `HostKeyAlias`는 기존 이름을 유지한다. 앱 기본 주소(카사
 
 ## 설치 링크의 서울 이전 기록 (2026-12-26)
 
-Caddy 의 `/relay/install/*` 예외를 지워 설치 링크도 서울 관문(8790)으로 보냈다(03:50, USR1 로 다시 읽기라 연결이 안 끊긴다). 되돌리기는
+Caddy 의 `/relay/install/*` 예외를 지워 설치 링크도 서울 관문(8790)으로 보냈다(03:50, USR1 로 다시 읽기 — 기기 연결은 끊겼다가 몇 초 안에 다시 붙는다). 되돌리기는
 `/root/Caddyfile.bak-20261226-install` 을 제자리로 놓고 `sudo systemctl kill -s USR1 --kill-whom=main kasa-edge`.
 확인: 밖에서 받은 설치 파일 9개의 해시, 설치 페이지·매니페스트가 바꾸기 전과 같음, 두 주소와 `gw-kr` 의 `/relay/health` 200.
+
+## LFS 길 걷기 기록 (2026-12-26)
+
+git LFS 를 걷어 Caddy 의 `/lfs/*` 를 지웠다(07:57, 네 관문 주소가 같은 묶음을 쓴다). 이제 그 길은 404 다. 되돌리기는
+`/root/Caddyfile.bak-20261226-lfs` 를 제자리로 놓고 `sudo systemctl kill -s USR1 --kill-whom=main kasa-edge`.
+확인: 설치 파일 9개의 해시·페이지·매니페스트, 업데이트 목록, 웹 주소의 응답이 바꾸기 전과 같음. 다시 읽을 때 데스크톱 다섯 대의
+관문 연결이 끊겼다가 1~8초 뒤 모두 다시 붙었다.
