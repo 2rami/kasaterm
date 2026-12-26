@@ -103,9 +103,16 @@ impl Palette {
     pub(crate) fn cell_fg_cached(
         &self, cell: &Cell, default_fg: [u8; 4], mapped: &mut HashMap<[u8; 3], [u8; 3]>,
     ) -> [u8; 4] {
-        let (color, default) = if cell.inverse { (&cell.bg, self.bg) } else { (&cell.fg, default_fg) };
-        let explicit = matches!(color, Color::Rgb(..))
-            || matches!(color, Color::Idx(i) if *i >= 16 && self.extended_color(*i).is_none());
+        let (color, default, ground) = if cell.inverse {
+            (&cell.bg, self.bg, &cell.fg)
+        } else {
+            (&cell.fg, default_fg, &cell.bg)
+        };
+        let named = |c: &Color| {
+            matches!(c, Color::Rgb(..))
+                || matches!(c, Color::Idx(i) if *i >= 16 && self.extended_color(*i).is_none())
+        };
+        let explicit = named(color);
         let mut fg = match *color {
             Color::Idx(i @ 0..=7) if self.bold_bright && cell.bold && !cell.dim && !cell.inverse => {
                 self.color_to_rgba(&Color::Idx(i + 8), default)
@@ -125,7 +132,9 @@ impl Palette {
             }
             return fg;
         }
-        if explicit || (self.force_theme_fg && matches!(color, Color::Idx(i) if *i >= 16)) {
+        // 테마의 기본색·ANSI 색은 테마 바탕에서만 읽힌다고 보장된다. 앱이 직접 고른 바탕 위에서는 그 보장이 없다 —
+        // 테마가 뒤집히면 앱이 전에 칠한 어두운 바탕에 새 테마의 어두운 글자가 얹힌다.
+        if explicit || named(ground) || (self.force_theme_fg && matches!(color, Color::Idx(i) if *i >= 16)) {
             fg = enforce_contrast_at(fg, bg, self.min_contrast);
         }
         fg
@@ -287,6 +296,22 @@ mod source_palette_tests {
         let explicit = cell(rgb.clone(), rgb);
         assert_eq!(palette.cell_fg_with(&explicit, palette.fg), [r, g, b, 255]);
         assert_eq!(palette.cell_bg_with(&explicit, palette.fg), [r, g, b.saturating_sub(1), 255]);
+    }
+
+    #[test]
+    fn theme_ink_stays_readable_on_a_ground_the_app_painted() {
+        let latte = Palette { bg: [0xef, 0xf1, 0xf5, 255], fg: [0x4c, 0x4f, 0x69, 255], min_contrast: 3.5, ..Palette::default() };
+        let contrast = |c: &Cell| {
+            contrast_of(luminance(latte.cell_fg_with(c, latte.fg)), luminance(latte.cell_bg_with(c, latte.fg)))
+        };
+        let stale = cell(Color::Default, Color::Rgb(71, 77, 85));
+        assert!(contrast(&stale) >= 3.4, "어두운 바탕에 남은 기본 글자색: {}", contrast(&stale));
+        let inverse = Cell { inverse: true, ..cell(Color::Rgb(71, 77, 85), Color::Idx(0)) };
+        assert!(contrast(&inverse) >= 3.4, "반전 칸도 같다: {}", contrast(&inverse));
+        let plain = cell(Color::Default, Color::Default);
+        assert_eq!(latte.cell_fg_with(&plain, latte.fg), latte.fg, "테마 바탕 위 기본색은 그대로");
+        let dim = Cell { dim: true, ..stale };
+        assert!(contrast(&dim) < 3.4, "흐린 글자는 되살리지 않는다");
     }
 
     #[test]
