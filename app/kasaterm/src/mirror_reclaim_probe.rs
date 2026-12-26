@@ -26,6 +26,7 @@ impl App {
             DONE.fetch_add(1, Ordering::Relaxed);
             self.mirror_reclaim_command(event_loop, line.trim());
         }
+        self.record_mirror_pictures(dir);
         let mut reported = REPORTED.lock().unwrap();
         if reported.is_some_and(|at| at.elapsed() < REPORT_EVERY) {
             return;
@@ -46,6 +47,38 @@ impl App {
         }
     }
 
+    /// 보이는 방과 거울 화면이 바뀔 때마다 한 줄 — 크기를 바꾸는 동안 몇 가지 그림이 보였는지 리그가 센다.
+    fn record_mirror_pictures(&self, dir: &std::path::Path) {
+        use std::hash::{Hash, Hasher};
+        use std::io::Write;
+        static LAST: Mutex<Option<serde_json::Value>> = Mutex::new(None);
+        let mut tabs: Vec<String> = self.mirror_view_sets().0.into_iter().collect();
+        tabs.sort();
+        let mut ws = self.ws.lock().unwrap();
+        let pictures: Vec<serde_json::Value> = tabs.iter().filter_map(|tab| {
+            let (pane, at) = ws.find_tab_by_pty(tab)?;
+            let term = pane.tabs[at].term()?;
+            let mut hash = std::hash::DefaultHasher::new();
+            let mut written = 0usize;
+            for cell in term.cells.iter().flatten() {
+                cell.ch.hash(&mut hash);
+                written += usize::from(!matches!(cell.ch, ' ' | '\0'));
+            }
+            Some(serde_json::json!({"cols": term.cols, "rows": term.rows, "hash": format!("{:x}", hash.finish()), "written": written}))
+        }).collect();
+        drop(ws);
+        let now = serde_json::json!({"room": self.active_window, "pictures": pictures});
+        let mut last = LAST.lock().unwrap();
+        if last.as_ref() == Some(&now) {
+            return;
+        }
+        let at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64());
+        if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(dir.join("pictures.jsonl")) {
+            let _ = writeln!(file, "{}", serde_json::json!({"at": at, "view": now}));
+        }
+        *last = Some(now);
+    }
+
     /// 첫 거울 칸의 본문 사각형.
     #[cfg(target_os = "macos")]
     fn mirror_probe_body(&self) -> Option<(f32, f32, f32, f32)> {
@@ -63,6 +96,11 @@ impl App {
             Some("focus") => self.window_event(event_loop, window, winit::event::WindowEvent::Focused(true)),
             Some("blur") => self.window_event(event_loop, window, winit::event::WindowEvent::Focused(false)),
             Some("wake") => crate::mirror_follow::note_wake(),
+            Some("room") => {
+                if let Some(room) = words.next().and_then(|w| w.parse().ok()) {
+                    self.switch_window(room);
+                }
+            }
             #[cfg(target_os = "macos")]
             Some("hover") => {
                 let (Some(fx), Some(fy)) = (words.next().and_then(|w| w.parse::<f32>().ok()), words.next().and_then(|w| w.parse::<f32>().ok())) else { return };

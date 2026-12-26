@@ -13,18 +13,29 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 use winit::event::{ElementState, MouseButton, WindowEvent};
 
-/// 잡을 일이 생기고 이만큼 그대로여야 잡는다 — 판정이 잠깐 스친 것으로 원본 화면을 흔들지 않게.
+/// 보고 있던 칸에 잡을 일이 생기면 이만큼 그대로여야 잡는다 — 판정이 잠깐 스친 것으로 원본 화면을 흔들지 않게.
+/// 방·기기를 바꿔 막 보이게 된 칸은 기다리지 않는다. 사람이 그것을 보려고 바꿨다.
 const SETTLE: Duration = Duration::from_millis(1200);
+/// 안 보게 된 뒤에도 이만큼은 크기를 쥐고 있는다 — 방을 오갈 때마다 놓았다 잡으면 원본이 두 번씩 다시 그린다. 그 전에
+/// 원본 기기나 다른 거울이 만지면 바로 넘어간다.
+const KEEP_UNSEEN: Duration = Duration::from_secs(600);
+/// 잡을 때를 기다리는 칸이 있는 동안 다시 보는 사이.
+pub(crate) const SETTLE_TICK: Duration = Duration::from_millis(33);
 /// 보기 시작한 뒤 이만큼은 「보기 시작」이다 — 셸 통합 여부처럼 늦게 오는 판정도 그 안이면 잡는다.
 const VIEW_START: Duration = Duration::from_secs(6);
 /// 포인터가 실제로 이만큼 옮겨 가야 사람 손이다 — 제자리에서 떨리는 것은 손이 아니다.
 const POINTER_MOVE_PX: f32 = 8.0;
 /// 앞에 있지 않은 창에는 이만큼 머물러야 한다 — 다른 창으로 가는 길에 지나는 일이 잦다.
 const POINTER_DWELL_BEHIND: Duration = Duration::from_millis(150);
-/// 다른 쪽이 방금 가져갔으면 이만큼은 포인터로 도로 빼앗지 않는다.
+/// 포인터가 이만큼 쉬었다가 움직이면 새로 온 손이다. 빼앗긴 뒤에 새로 온 손은 다른 기기에서 돌아온 사람이라 바로 되찾는다.
+const POINTER_PAUSE: Duration = Duration::from_millis(400);
+/// 새로 온 손도 빼앗긴 직후 이만큼은 기다린다 — 저쪽의 마지막 움직임과 엇갈리지 않게.
+const RETURN_COOLDOWN: Duration = Duration::from_millis(150);
+/// 되찾은 것을 이 안에 도로 빼앗기면 사람이 오간 것이 아니라 양쪽에 손이 있는 것이다.
+const TWO_HANDS: Duration = Duration::from_millis(700);
+/// 빼앗기기 전부터 쉬지 않고 움직이던 포인터는 이만큼 기다린다.
 const LOST_COOLDOWN: Duration = Duration::from_millis(600);
-/// 포인터로 되찾은 것을 이 안에 다시 빼앗기면 두 기기를 오가는 중이다 — 다음 되찾기를 `CONTEST_REST` 만큼 늦춘다.
-/// 아주 막지는 않는다: 한 사람이 기기 둘을 오가도 똑같이 보여, 막아 두면 누를 때까지 크기가 안 돌아왔다(2026-12-22).
+/// 쉬지 않고 움직이던 포인터가 되찾은 것을 이 안에 다시 빼앗겼으면 두 사람이 함께 쓰는 중이다 — 다음 되찾기를 `CONTEST_REST` 만큼 늦춘다.
 const CONTEST: Duration = Duration::from_secs(5);
 const CONTEST_REST: Duration = Duration::from_millis(2500);
 /// 「다른 기기 크기」는 이만큼 그대로일 때 띄우고, 「크기 맞추는 중」은 맞추기가 이만큼 걸릴 때만 띄운다 —
@@ -92,6 +103,8 @@ pub(crate) struct WindowPointer {
     /// 멈춘 포인터 밑에 다시 드러난 것은 움직임이 아니다.
     from: Option<(f32, f32)>,
     stirred: Option<Instant>,
+    /// 지금 움직임이 시작된 때 — `POINTER_PAUSE` 넘게 쉬었다 움직이면 새로 센다.
+    began: Option<Instant>,
 }
 
 impl WindowPointer {
@@ -100,6 +113,9 @@ impl WindowPointer {
         self.entered.get_or_insert(now);
         if self.from.is_none_or(|from| (at.0 - from.0).hypot(at.1 - from.1) >= POINTER_MOVE_PX) {
             self.from = Some(at);
+            if self.stirred.is_none_or(|last| now.saturating_duration_since(last) >= POINTER_PAUSE) {
+                self.began = Some(now);
+            }
             self.stirred = Some(now);
         }
     }
@@ -117,8 +133,10 @@ pub(crate) struct ViewHold {
     seen: HashMap<String, Instant>,
     /// 잡을 일이 생긴 때.
     wanting: HashMap<String, Instant>,
-    /// 보는 동안이라 쥔 거울 — 안 보이거나 다시 그릴 수 있게 되면 놓는다.
+    /// 쥔 거울 — 다시 그릴 수 있게 되면 놓고, 안 보게 되면 `KEEP_UNSEEN` 뒤에 놓는다.
     holding: HashSet<String>,
+    /// 쥔 채 안 보게 된 때.
+    unseen: HashMap<String, Instant>,
     /// 원본 사람이 되찾았거나 저쪽에서 띄운 앱이라 비켜 둔 거울과 비킨 때 — 이 기기 앞에 사람이 돌아온 신호가
     /// 올 때까지 안 잡는다.
     yielded: HashMap<String, Instant>,
@@ -148,15 +166,24 @@ impl ViewHold {
         }
         self.wanting.retain(|tab, _| want.contains(tab));
         for tab in self.holding.clone() {
-            if !want.contains(&tab) {
+            if kasa_remote::remote::held_source_size(&tab).is_none() {
+                self.holding.remove(&tab);
+                if want.contains(&tab) {
+                    let lost = kasa_remote::remote::source_lost_at(&tab).unwrap_or(now);
+                    self.yielded.insert(tab, lost);
+                }
+            } else if !seen.contains(&tab) {
+                let since = *self.unseen.entry(tab.clone()).or_insert(now);
+                if now.duration_since(since) >= KEEP_UNSEEN {
+                    kasa_remote::remote::restore_source(&tab);
+                    self.holding.remove(&tab);
+                }
+            } else if !want.contains(&tab) {
                 kasa_remote::remote::restore_source(&tab);
                 self.holding.remove(&tab);
-            } else if kasa_remote::remote::held_source_size(&tab).is_none() {
-                self.holding.remove(&tab);
-                let lost = kasa_remote::remote::source_lost_at(&tab).unwrap_or(now);
-                self.yielded.insert(tab, lost);
             }
         }
+        self.unseen.retain(|tab, _| self.holding.contains(tab) && !seen.contains(tab));
         for tab in want {
             if self.holding.contains(tab) {
                 continue;
@@ -179,7 +206,7 @@ impl ViewHold {
                 }
                 self.wanting.insert(tab.clone(), now);
             }
-            if self.wanting.get(tab).is_some_and(|t| now.duration_since(*t) >= SETTLE) && kasa_remote::remote::touch_source(tab) {
+            if self.wanting.get(tab).is_some_and(|t| now.duration_since(*t) >= self.settle(tab, now)) && kasa_remote::remote::touch_source(tab) {
                 self.holding.insert(tab.clone());
             }
         }
@@ -207,6 +234,16 @@ impl ViewHold {
         }
     }
 
+    fn settle(&self, tab: &str, now: Instant) -> Duration {
+        if self.seen.get(tab).is_some_and(|since| now.duration_since(*since) <= VIEW_START) { Duration::ZERO } else { SETTLE }
+    }
+
+    /// 잡을 때를 기다리는 칸이 있나 — 있는 동안은 판정을 자주 돌린다. 이 규칙을 모르는 옛 기기의 칸은 끝내 못 잡으므로
+    /// 보기 시작하는 동안만 그런다.
+    pub(crate) fn settling(&self, now: Instant) -> bool {
+        self.wanting.iter().any(|(tab, since)| now.duration_since(*since) <= VIEW_START && !self.holding.contains(tab) && !self.yielded.contains_key(tab))
+    }
+
     pub(crate) fn any_yielded(&self) -> bool {
         !self.yielded.is_empty()
     }
@@ -227,8 +264,9 @@ impl ViewHold {
             if stirred <= since || took.is_some_and(|took| took > since && took > entered) {
                 return None;
             }
-            let snatched = took.is_some_and(|took| since > took && since.duration_since(took) < CONTEST);
-            let rest = if snatched { CONTEST_REST } else { LOST_COOLDOWN };
+            let held_for = took.filter(|took| since > *took).map(|took| since.duration_since(took));
+            let returned = pointer.began.is_some_and(|began| began > since) && held_for.is_none_or(|held| held >= TWO_HANDS);
+            let rest = if returned { RETURN_COOLDOWN } else if held_for.is_some_and(|held| held < CONTEST) { CONTEST_REST } else { LOST_COOLDOWN };
             Some((tab.clone(), settled.max(since + rest)))
         }).collect()
     }
@@ -334,6 +372,7 @@ impl App {
         } else if let Some(session) = self.pty.get(surface) {
             self.mirror_views.source.note_touch(surface);
             if session.has_viewer_size_control() {
+                crate::refit_hold::expect(surface);
                 let _ = session.reclaim_viewer_sizes();
             }
         }
@@ -341,10 +380,13 @@ impl App {
 
     /// 다른 기기 거울이 쥔 이 기기 칸을 제 크기로 되찾는다. 되찾았으면 `true`.
     fn reclaim_source(&self, tab: &str) -> bool {
-        self.pty.get(tab).is_some_and(|s| s.has_viewer_size_control() && s.reclaim_viewer_sizes().unwrap_or(false))
+        self.pty.get(tab).is_some_and(|s| s.has_viewer_size_control() && {
+            crate::refit_hold::expect(tab);
+            s.reclaim_viewer_sizes().unwrap_or(false)
+        })
     }
 
-    /// 사람이 이 기기 앞에 돌아왔다(창 초점·잠깨기) — 보이는 거울이 다른 기기에 내줬던 원본 크기를 되찾는다.
+    /// 사람이 이 기기 앞에 돌아왔거나(창 초점·잠깨기) 여기서 방·기기를 바꿨다 — 보이는 거울이 다른 기기에 내줬던 원본 크기를 되찾는다.
     pub(crate) fn reclaim_visible_mirrors(&mut self, why: &str) {
         let (_, want) = self.mirror_view_sets();
         let (_, local) = self.source_view_sets();
@@ -559,6 +601,9 @@ mod tests {
 
         assert!(kasa_remote::remote::set_viewport(&local, 120, 30));
         wait("follow the pane", || source.size() == (120, 30));
+        // 원본이 보낸 옛 화면이 아니라 그 뒤의 앱 출력을 다시 그린 것으로 센다.
+        source.send_bytes(b"echo drawn\r").unwrap();
+        wait("the app's own output counts as redrawn", || kasa_remote::remote::redrawn_after_fit(&local) == Some(true));
 
         source.resize(40, 20).unwrap();
         assert_eq!(source.size(), (120, 30), "a source layout change alone is not a touch");
@@ -583,7 +628,7 @@ mod tests {
     #[test]
     #[cfg(unix)]
     fn a_viewed_mirror_holds_the_source_only_while_it_is_viewed() {
-        use super::{ViewHold, SETTLE, VIEW_START};
+        use super::{ViewHold, KEEP_UNSEEN, SETTLE, VIEW_START};
         use std::collections::HashSet;
         use std::time::{Duration, Instant};
         let (source, _mirror, local) = linked("hold");
@@ -594,8 +639,7 @@ mod tests {
         let t0 = Instant::now();
 
         hold.step(&seen, &seen, None, t0);
-        assert_eq!(source.size(), (32, 23), "a passing judgement does not shake the source");
-        hold.step(&seen, &seen, None, t0 + SETTLE);
+        assert!(!hold.settling(t0), "taken the moment it is shown");
         wait("held while viewed", || source.size() == (150, 40));
 
         assert!(source.reclaim_viewer_sizes().unwrap());
@@ -607,11 +651,20 @@ mod tests {
         assert!(kasa_remote::remote::touch_source(&local));
         wait("a touch here takes it again", || source.size() == (150, 40));
         hold.step(&seen, &seen, None, t0 + SETTLE * 5);
-        hold.step(&none, &none, None, t0 + SETTLE * 6);
-        wait("out of view releases", || source.size() == (32, 23));
+        // 다른 방에 다녀와도 원본은 다시 그릴 일이 없다.
+        let away = t0 + SETTLE * 6;
+        hold.step(&none, &none, None, away);
+        hold.step(&none, &none, None, away + KEEP_UNSEEN - ms(1));
+        assert_eq!(kasa_remote::remote::held_source_size(&local), Some((150, 40)), "kept while another room is open");
+        hold.step(&seen, &seen, None, away + KEEP_UNSEEN);
+        assert_eq!(kasa_remote::remote::held_source_size(&local), Some((150, 40)));
+        let gone = away + KEEP_UNSEEN * 2;
+        hold.step(&none, &none, None, gone);
+        hold.step(&none, &none, None, gone + KEEP_UNSEEN);
+        wait("long out of view releases", || source.size() == (32, 23));
 
         // 다시 보기 시작했지만 한참 셸이었다가 저쪽에서 앱을 띄웠다.
-        let t1 = t0 + SETTLE * 7;
+        let t1 = gone + KEEP_UNSEEN * 2;
         hold.step(&seen, &none, None, t1);
         let later = t1 + VIEW_START + Duration::from_secs(1);
         hold.step(&seen, &seen, None, later);
@@ -640,7 +693,7 @@ mod tests {
     /// 휙 올리고 멈춘 포인터도 되찾는다 — 움직임이 더 안 와도 기다림이 끝나는 때를 알린다.
     #[test]
     fn a_pointer_that_arrives_and_stops_still_reclaims() {
-        use super::{WindowPointer, LOST_COOLDOWN};
+        use super::{WindowPointer, RETURN_COOLDOWN};
         let tab = "flick-fixture";
         let lost = std::time::Instant::now();
         let hold = yielded_at(tab, lost);
@@ -650,7 +703,7 @@ mod tests {
         // 바쁜 창에는 휙 지나온 움직임이 한 이벤트로 뭉쳐 온다.
         pointer.moved((60.0, 40.0), lost + ms(130));
         assert!(hold.pointer_due(&pointer, true, lost + ms(130)).is_empty(), "the other side just touched");
-        let ready = lost + LOST_COOLDOWN;
+        let ready = lost + RETURN_COOLDOWN;
         assert_eq!(hold.pointer_deadline(&pointer, true, lost + ms(130)), Some(ready));
         assert_eq!(hold.pointer_due(&pointer, true, ready), [tab]);
 
@@ -702,22 +755,61 @@ mod tests {
         assert_eq!(hold.pointer_due(&pointer, false, enter + POINTER_DWELL_BEHIND), ["behind"]);
     }
 
-    /// 되찾은 것을 곧 도로 빼앗기면 조금 더 쉬었다 되찾는다 — 두 기기를 오가는 한 사람이 누르지 않아도 되게.
+    /// 두 기기를 오가는 한 사람은 기다리지 않는다 — 여기 포인터는 저쪽에 가 있는 동안 쉬었다.
     #[test]
-    fn going_back_and_forth_between_devices_only_slows_the_pointer_down() {
-        use super::{WindowPointer, CONTEST, CONTEST_REST};
-        let tab = "contest-fixture";
+    fn coming_back_from_the_other_device_fits_at_once() {
+        use super::{WindowPointer, CONTEST, RETURN_COOLDOWN};
+        let tab = "return-fixture";
         let took = std::time::Instant::now();
-        let lost = took + ms(1800);
+        let mut pointer = WindowPointer::default();
+        pointer.moved((10.0, 10.0), took);
+        // 여기서 되찾고 2초 뒤 저쪽 기기로 가서 만졌다가, 1초 뒤 돌아왔다.
+        let lost = took + ms(2000);
         assert!(lost - took < CONTEST);
         let mut hold = yielded_at(tab, lost);
         hold.pointer_took.insert(tab.into(), took);
+        let back = lost + ms(1000);
+        pointer.moved((60.0, 10.0), back);
+        assert_eq!(hold.pointer_due(&pointer, true, back), [tab]);
+        // 휙 다녀왔어도 엇갈림만 피한다.
+        let quick = lost + ms(20);
         let mut pointer = WindowPointer::default();
-        pointer.moved((40.0, 10.0), lost + ms(100));
-        pointer.moved((120.0, 10.0), lost + ms(200));
+        pointer.moved((10.0, 10.0), took);
+        pointer.moved((60.0, 10.0), quick);
+        assert!(hold.pointer_due(&pointer, true, quick).is_empty());
+        assert_eq!(hold.pointer_deadline(&pointer, true, quick), Some(lost + RETURN_COOLDOWN));
+    }
+
+    /// 양쪽에 손이 있으면 쉬었다 되찾는다 — 크기가 사람 손보다 빠르게 오가며 떨리지 않게.
+    #[test]
+    fn two_hands_at_once_take_turns_slowly() {
+        use super::{WindowPointer, CONTEST_REST, LOST_COOLDOWN, TWO_HANDS};
+        let tab = "contest-fixture";
+        let took = std::time::Instant::now();
+        // 빼앗기기 전부터 쉬지 않고 움직이던 손.
+        let stream = |from: std::time::Instant, to: std::time::Instant| {
+            let mut pointer = WindowPointer::default();
+            let (mut at, mut x) = (from, 10.0);
+            while at <= to {
+                pointer.moved((x, 10.0), at);
+                (at, x) = (at + ms(100), x + 12.0);
+            }
+            pointer
+        };
+        let lost = took + ms(1800);
+        let mut hold = yielded_at(tab, lost);
+        assert_eq!(hold.pointer_ready(&stream(took, lost + ms(300)), true), [(tab.to_string(), lost + LOST_COOLDOWN)]);
+        hold.pointer_took.insert(tab.into(), took);
         let ready = lost + CONTEST_REST;
+        let pointer = stream(took, lost + ms(300));
         assert!(hold.pointer_due(&pointer, true, ready - ms(1)).is_empty(), "taken back right away: rest first");
         assert_eq!(hold.pointer_due(&pointer, true, ready), [tab], "then it comes back without a click or another move");
+
+        // 되찾자마자 빼앗겼으면 새로 움직인 손이어도 저쪽에 다른 사람이 있다.
+        let snatched = took + TWO_HANDS - ms(1);
+        let mut hold = yielded_at(tab, snatched);
+        hold.pointer_took.insert(tab.into(), took);
+        assert_eq!(hold.pointer_ready(&stream(snatched + ms(500), snatched + ms(600)), true), [(tab.to_string(), snatched + CONTEST_REST)]);
     }
 
     /// 표시는 비켜 선 뒤 조금 그대로일 때 뜨고, 크기가 같으면 안 뜨고, 되찾는 동안 「맞추는 중」으로 이어지다 맞으면 진다.
@@ -754,7 +846,7 @@ mod tests {
     /// 띄우고, 포인터는 쥔 직후를 기다렸다 되찾고, 놓이면 잊는다.
     #[test]
     fn a_source_pane_taken_by_a_mirror_is_reclaimed_like_a_yielded_mirror() {
-        use super::{SourceBadge, ViewHold, WindowPointer, BADGE_AFTER, LOST_COOLDOWN};
+        use super::{SourceBadge, ViewHold, WindowPointer, BADGE_AFTER, RETURN_COOLDOWN};
         use std::collections::HashSet;
         use std::time::Instant;
         let tab = "source-fixture".to_string();
@@ -773,10 +865,10 @@ mod tests {
         assert_eq!(hold.badge(&tab, theirs, Some(mine), None, taken + BADGE_AFTER), Some(SourceBadge::Elsewhere));
 
         let mut pointer = WindowPointer::default();
-        pointer.moved((10.0, 10.0), taken + ms(100));
-        pointer.moved((40.0, 10.0), taken + ms(200));
-        assert!(hold.pointer_due(&pointer, true, taken + ms(200)).is_empty(), "the mirror just took it");
-        let after = taken + LOST_COOLDOWN;
+        pointer.moved((10.0, 10.0), taken + ms(50));
+        pointer.moved((40.0, 10.0), taken + ms(100));
+        assert!(hold.pointer_due(&pointer, true, taken + ms(100)).is_empty(), "the mirror just took it");
+        let after = taken + RETURN_COOLDOWN;
         assert_eq!(hold.pointer_due(&pointer, true, after), [tab.as_str()]);
 
         // 되찾자마자 다음 판정 전에 도로 빼앗겼다 — 새로 빼앗긴 때부터 다시 센다.

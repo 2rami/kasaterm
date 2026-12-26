@@ -1405,7 +1405,7 @@ impl App {
                         .socket_backend
                         .as_ref()
                         .and_then(|backend| backend.codex_rollout_snapshot(&tab_pid))
-                        .and_then(|snapshot| codex_header_summary(&snapshot));
+                        .and_then(|snapshot| codex_header_mode(&snapshot));
                     headers.push(HeaderInfo {
                         id: id.clone(),
                         active_tab_pid: tab_pid,
@@ -6005,16 +6005,9 @@ pub(crate) fn usage_pct_color(pct: f32) -> [u8; 4] {
 }
 
 
-/// Pane header는 모델명보다 지금 고른 추론 강도와 모드를 먼저 읽히게 한다.
-fn codex_header_summary(s: &crate::transcript::CodexRolloutSnapshot) -> Option<String> {
-    let mut parts = Vec::new();
-    if !s.effort.is_empty() {
-        parts.push(s.effort.clone());
-    }
-    if !s.collaboration_mode.is_empty() {
-        parts.push(s.collaboration_mode.clone());
-    }
-    (!parts.is_empty()).then(|| parts.join(" · "))
+/// 칸 머리에는 평소와 다른 모드(plan)만 적는다. 추론 강도는 Codex 가 제 바닥 줄에 이미 적는다.
+fn codex_header_mode(s: &crate::transcript::CodexRolloutSnapshot) -> Option<String> {
+    Some(s.collaboration_mode.clone()).filter(|mode| !mode.is_empty() && mode != "default")
 }
 
 #[cfg(test)]
@@ -6104,21 +6097,15 @@ mod tests {
     }
 
     #[test]
-    fn codex_rollout_labels_keep_only_reported_values() {
-        let s = crate::transcript::CodexRolloutSnapshot {
-            model: "gpt-5.5".to_string(),
+    fn the_codex_header_names_only_an_unusual_mode() {
+        let mode = |mode: &str| codex_header_mode(&crate::transcript::CodexRolloutSnapshot {
             effort: "high".to_string(),
-            collaboration_mode: "default".to_string(),
-            rate_used_pct: Some(62.5),
-            rate_window_minutes: Some(300),
-            rate_resets_at: None,
-            plan_type: Some("plus".to_string()),
+            collaboration_mode: mode.to_string(),
             ..Default::default()
-        };
-        assert_eq!(codex_header_summary(&s).as_deref(), Some("high · default"));
-
-        let empty = crate::transcript::CodexRolloutSnapshot::default();
-        assert_eq!(codex_header_summary(&empty), None);
+        });
+        assert_eq!(mode("plan").as_deref(), Some("plan"));
+        assert_eq!(mode("default"), None);
+        assert_eq!(mode(""), None);
     }
 }
 

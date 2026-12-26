@@ -10,10 +10,12 @@ receives. Its conversation record is bound, so the drawn view can open. Viewer a
   the yielded viewer's size (that lease used to stay and pin the grid while nobody looked).
 - `wheel`: with the source in a mouse-reporting alternate screen, the viewer's wheel reaches the source app.
 - `reclaim`: two viewers trade the grid. The one that lost it shows the 「다른 기기 크기」 badge and takes it back on
-  window focus, pointer movement over the pane, a badge click and wake. A pointer reclaim that was taken back at once
-  only rests longer: the next movement works again without a click. Nothing flips while nobody touches. Steps wait for
+  window focus, pointer movement over the pane, a badge click and wake. One person going back and forth between the two
+  does not wait: the first movement after coming back fits within a second. Nothing flips while nobody touches. Steps wait for
   the viewers' reports (`KASATERM_TEST_MIRROR_RECLAIM_DIR`), not for a clock.
 - `reclaim-shell`: the same against a plain zsh pane of a second source app (a shell mirror).
+- `switch`: the viewer goes to another room and back. Nothing changes on the source or on screen; if another device took the
+  size meanwhile, coming back shows the old picture and then the redrawn one, with no cut or blank picture between them.
 - `behind`: the real mouse flicks onto two viewers and stops while another app is in front. Neither window is focused or clicked,
   and the one under the pointer still takes the grid. Moves the machine's pointer, so nobody should be using it.
 """
@@ -31,7 +33,7 @@ import urllib.request
 
 if sys.platform != 'darwin':
     raise SystemExit('This fixture drives the macOS app')
-CASES = ['default', 'pair', 'same', 'wheel', 'reclaim', 'reclaim-shell', 'behind']
+CASES = ['default', 'pair', 'same', 'wheel', 'reclaim', 'reclaim-shell', 'switch', 'behind']
 parser = argparse.ArgumentParser()
 parser.add_argument('--case', action='append', choices=CASES)
 args = parser.parse_args()
@@ -48,6 +50,7 @@ base_env.pop('NO_COLOR', None)
 sizes = root / 'sizes.log'
 received = root / 'received.log'
 alt_flag = root / 'alt'
+slow_flag = root / 'slow'
 tui = root / 'tui.py'
 tui.write_text(f'''
 import os, select, signal, sys, time, tty
@@ -57,12 +60,18 @@ fd = sys.stdin.fileno()
 tty.setraw(fd)
 w = sys.stdout.write
 alt = False
+slow = {str(slow_flag)!r}
 def draw(*_):
     cols, rows = os.get_terminal_size(fd)
     sizes.write("%.3f %d %d\\n" % (time.time(), cols, rows))
     if alt:
         w("\\x1b[?1049h\\x1b[?1000h\\x1b[?1006h")
+    if os.path.exists(slow):
+        time.sleep(0.06)
     w("\\x1b[2J\\x1b[H")
+    if os.path.exists(slow):
+        sys.stdout.flush()
+        time.sleep(0.02)
     w("Codex fullscreen fixture %dx%d\\r\\n" % (cols, rows))
     for i in range(rows - 3):
         w("line %d of the fixture screen\\r\\n" % i)
@@ -262,13 +271,18 @@ def reclaim_flow(case, viewer):
     if len(size_log()) != quiet:
         flips.append(f'{case}: the grid moved while nobody touched')
 
-    # One person going back and forth: A takes it, B takes it back at once, and A's pointer works again after a rest.
+    # One person going back and forth: A takes it, B takes it a second later, and A fits as soon as its pointer moves again.
     step('A pointer reclaims', a, a_size, '[mirror-reclaim] pointer:', 'hover 0.30 0.40', .3, 'hover 0.60 0.55')
     time.sleep(1.0)
     step('B pointer takes it back', b, b_size, '[mirror-reclaim] pointer:', 'hover 0.40 0.45', .3, 'hover 0.66 0.58')
-    wait_for(lambda: shows_badge(a), 15, 'A badge while it rests')
-    time.sleep(2.7)
-    step('A pointer works again without a click', a, a_size, '[mirror-reclaim] pointer:', 'hover 0.35 0.50', .1, 'hover 0.55 0.50')
+    wait_for(lambda: shows_badge(a), 15, 'A badge while the other device is used')
+    time.sleep(.6)
+    came_back = time.time()
+    step('A pointer works again at once', a, a_size, '[mirror-reclaim] pointer:', 'hover 0.35 0.50', .1, 'hover 0.55 0.50')
+    took = next((at - came_back for at, size in size_log() if at >= came_back and tuple(size) == a_size), None)
+    print(f'{case}: coming back fitted in {took:.2f}s' if took is not None else f'{case}: no size change after coming back', flush=True)
+    if took is None or took > 1.0:
+        flips.append(f'{case}: coming back to A took {took}s')
     a.capture(f'{case}-3-a-back')
 
     wait_for(lambda: shows_badge(b), 15, 'B badge')
@@ -300,6 +314,60 @@ def reclaim_flow(case, viewer):
             flips.append(f'{case}: badge blinked on {app.folder.name}: {short}')
     (root / f'{case}-report.json').write_text(json.dumps({'a': a_size, 'b': b_size, 'sizes': seen}, indent=2))
     return flips
+
+
+def switch_flow(case, viewer):
+    """Rooms and devices are switched with a click, so the pane has to be right at once and change its picture once."""
+    flips = []
+    a = viewer(f'{case}-a', '1500,950', {'KASATERM_TEST_MIRROR_RECLAIM_DIR': str(root / f'{case}-a-probe')})
+    a_size = tuple(wait_for(lambda: holds(a), 20, 'A holds when it starts viewing')['target'])
+    wait_for(lambda: source_is(a_size), 15, 'source follows A')
+    a.cmd('focus')
+    home = pictures(a)[-1]['view']['room']
+    a.rpc('window.new')
+    wait_for(lambda: pictures(a)[-1]['view']['room'] != home, 10, 'A is in another room')
+    away = pictures(a)[-1]['view']['room']
+    slow_flag.write_text('1')
+
+    def back(what):
+        at = time.time()
+        a.cmd(f'room {home}')
+        time.sleep(2)
+        rows = [row for row in pictures(a) if row['at'] >= at and row['view']['room'] == home and row['view']['pictures']]
+        shown = [(round(row['at'] - at, 3), row['view']['pictures'][0]) for row in rows]
+        print(f'{case}: {what}:', [(when, p['cols'], p['rows'], p['written']) for when, p in shown], flush=True)
+        return at, shown
+
+    time.sleep(1.5)
+    before = len(size_log())
+    at, shown = back('nobody else touched')
+    if len(size_log()) != before:
+        flips.append(f'{case}: the source was resized by a trip to another room')
+    if len(shown) != 1 or (shown[0][1]['cols'], shown[0][1]['rows']) != a_size:
+        flips.append(f'{case}: coming back changed the picture: {shown}')
+
+    a.cmd(f'room {away}')
+    b = viewer(f'{case}-b', '900,620', {'KASATERM_TEST_MIRROR_RECLAIM_DIR': str(root / f'{case}-b-probe')})
+    b_size = tuple(wait_for(lambda: holds(b), 20, 'B holds when it starts viewing')['target'])
+    wait_for(lambda: source_is(b_size), 15, 'source follows B')
+    time.sleep(1.5)
+    at, shown = back('another device took the size')
+    asked = next((t - at for t, size in size_log() if t >= at and size == a_size), None)
+    print(f'{case}: the source was asked after {asked}s', flush=True)
+    if asked is None or asked > .25:
+        flips.append(f'{case}: the source got the size after {asked}s')
+    sizes_shown = [(p['cols'], p['rows']) for _, p in shown]
+    if sizes_shown != [b_size, a_size]:
+        flips.append(f'{case}: pictures while fitting {shown}, expected one at {b_size} and one at {a_size}')
+    elif shown[-1][1]['written'] < 200 or shown[-1][0] > .8:
+        flips.append(f'{case}: the fitted picture came late or empty: {shown[-1]}')
+    slow_flag.unlink()
+    return flips
+
+
+def pictures(app):
+    path = app.probe / 'pictures.jsonl'
+    return [json.loads(line) for line in path.read_text().splitlines() if line.strip()] if path.exists() else [{'at': 0, 'view': {'room': 0, 'pictures': []}}]
 
 
 def move_mouse(x, y):
@@ -439,6 +507,11 @@ try:
                     failures.append(f'{case}: source not back to {own}')
             elif case == 'reclaim':
                 failures.extend(reclaim_flow(case, viewer))
+                for app in list(viewers):
+                    stop(app)
+                settle(2)
+            elif case == 'switch':
+                failures.extend(switch_flow(case, viewer))
                 for app in list(viewers):
                     stop(app)
                 settle(2)

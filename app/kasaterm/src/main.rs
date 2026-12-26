@@ -164,6 +164,7 @@ mod mirror_view;
 mod mirror_render;
 mod shell_cd;
 mod mirror_follow;
+mod refit_hold;
 mod mirror_focus_probe;
 mod mirror_reclaim_probe;
 mod character_assignment;
