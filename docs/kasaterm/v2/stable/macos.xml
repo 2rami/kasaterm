@@ -1,16 +1,20 @@
-<?xml version="1.0" standalone="yes"?>
-<rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0">
+<?xml version="1.0" standalone="yes"?><!-- sparkle-sign-warning:
+IMPORTANT: This file was signed by Sparkle. Any modifications to this file requires re-signing this file with generate_appcast or sign_update! The signed signature will be embedded at the end of this file.
+--><rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0">
     <channel>
         <title>kasaterm</title>
         <item>
-            <title>0.2.406</title>
-            <pubDate>Sat, 26 Dec 2026 23:36:58 +0900</pubDate>
+            <title>0.2.407</title>
+            <pubDate>Sun, 27 Dec 2026 08:38:08 +0900</pubDate>
             <link>https://github.com/2rami/kasaterm</link>
-            <sparkle:version>0.2.406</sparkle:version>
-            <sparkle:shortVersionString>0.2.406</sparkle:shortVersionString>
+            <sparkle:version>0.2.407</sparkle:version>
+            <sparkle:shortVersionString>0.2.407</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>11.0</sparkle:minimumSystemVersion>
             <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
-            <enclosure url="https://github.com/2rami/kasaterm/releases/download/v0.2.406/kasaterm-v0.2.406.dmg" length="113406882" type="application/octet-stream" sparkle:edSignature="9bxR+3eRdHxauCVPI+g/xdBVf9JgY7HhZ4o3Z9ULhWxv097OYuwjQpQfI4Cf1oxyvvq7XiVlNr7sZsZfjhXRAw=="/>
+            <enclosure url="https://github.com/2rami/kasaterm/releases/download/v0.2.407/kasaterm-v0.2.407.dmg" length="113382681" type="application/octet-stream" sparkle:edSignature="5ex7Xap/100LkhEVPyp9rUY16MOqcMEKZHZKdtE3xgSagl9akyaVMGzu3X5LoDz4brY9Ikh6ohvrbqyCCo1/Dg=="></enclosure>
         </item>
     </channel>
-</rss>
+</rss><!-- sparkle-signatures:
+edSignature: hgenuHzz1NY+BHClITOD+iEJCHsg0rNuUQsnlq/CDNIyiYEuvQdrmFdwzWUcr56PzWm4LIO5Rwf2Ot9HRH4uCA==
+length: 1193
+-->
