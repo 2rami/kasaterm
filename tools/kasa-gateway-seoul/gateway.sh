@@ -120,7 +120,12 @@ EOF' | seoul 'sudo tee /etc/kasa-relay/env >/dev/null && sudo chown root:kasa-re
     seoul "sudo ls -la $STATE | awk '{print \$1, \$9}' | tail -n +2"
     ;;
   sync-install)
-    mini "cd $MINI_CFG && tar -cf - relay-install" | seoul "sudo rm -rf $STATE/relay-install.new && sudo mkdir $STATE/relay-install.new && sudo tar -C $STATE/relay-install.new -xf - --no-same-owner && sudo rm -rf $STATE/relay-install && sudo mv $STATE/relay-install.new/relay-install $STATE/relay-install && sudo rmdir $STATE/relay-install.new"
+    # 폰 앱은 서울에 바로 올라온다(mobile/tool/adhoc.sh). 미니의 옛 사본이 그 버전과 「지금 버전」 표시를 지우지 않게 합친다.
+    new="${STATE:?}/relay-install.new"
+    seoul "sudo rm -rf '${new:?}' && sudo mkdir '$new'"
+    mini "cd $MINI_CFG && tar -cf - relay-install" | seoul "sudo tar -C '$new' -xf - --no-same-owner"
+    seoul "sudo python3 - '$STATE/relay-install' '$new/relay-install'" < "$HERE/merge-install.py"
+    seoul "sudo rm -rf '${STATE:?}/relay-install' && sudo mv '$new/relay-install' '$STATE/relay-install' && sudo rmdir '$new'"
     fix_owner
     seoul "sudo python3 -c 'import json; t=open(\"$STATE/relay-install/latest\").read().strip(); m=json.load(open(\"$STATE/relay-install/\"+t+\"/meta.json\")); print(\"서울에 놓은 버전:\", m[\"version\"], m[\"build\"])'"
     ;;
