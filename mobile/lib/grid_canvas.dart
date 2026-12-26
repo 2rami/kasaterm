@@ -1013,7 +1013,6 @@ class _WrappedCanvasState extends State<WrappedCanvas> {
                 name: st.name,
                 userName: st.userName,
                 accent: st.accent,
-                line: st.line,
                 bg: st.bg,
                 hasWalk: _walk != null,
                 hasIdle: _idle != null,

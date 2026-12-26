@@ -863,6 +863,7 @@ fn english(value: &str) -> Option<&'static str> {
         "kasaterm을 다시 열면 고른 글꼴이 적용돼요" => "The chosen font applies after you reopen kasaterm",
         "고정폭 글꼴을 찾지 못해 시스템 글꼴을 그대로 써요" => "No monospace font was found, so the system font stays",
         "강조색" => "Accent color",
+        "캐릭터 색" => "Character color",
         "로그인" => "Sign in",
         "로그인됨" => "Signed in",
         "설치 안 됨" => "Not installed",

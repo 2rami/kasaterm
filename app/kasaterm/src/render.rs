@@ -2225,6 +2225,10 @@ impl App {
             };
             (ws.active_pane.clone(), chars, agents, overridden_handles)
         };
+        // 캐릭터 색은 에이전트가 도는 칸에만 — 맨 셸에 남의 캐릭터 색이 둘리면 「저기 누가 있다」로 읽힌다.
+        crate::pane_options::set_watched(focus_preview.as_ref().or(active_pane.as_ref())
+            .filter(|id| claude_panes.contains(*id) && !agents_view_panes.contains(*id))
+            .and_then(|id| theme::character_accent_n(pane_chars.get(id)?, theme::character_ordinal(&pane_chars, id))));
         let settings_window_open = self.settings_window_open();
         self.refresh_sidebar_tools(tray_alert.as_ref(), settings_window_open);
         let onboarding_title = self.onboarding_modal();
@@ -4218,8 +4222,9 @@ impl App {
                     if let Some(join) = room_join.as_ref().filter(|join| join.pane == *fid) {
                         join.open_neck(g);
                     }
-                    // pane 테두리 — 분할한 방의 포커스된 pane 하나만 두른다. 누가 있든 한 색이다. 칸마다 캐릭터 색을 두르던 때는
-                    // 배치도의 보는 칸·입력칸 줄과 색이 다 달라 서로 다른 것을 말하는 듯 보였다(2026-12-26).
+                    // pane 테두리 — 분할한 방의 포커스된 pane 하나만 두른다. claude pane 은
+                    // 자기 학생 고정색, 그 밖은 앱 강조색이다. 셸 pane 까지 무테두리이던 때는
+                    // 분할한 방에서 어느 칸에 글자가 들어갈지 안 보였다(2026-12-16).
                     let zoom_focus = zoomed_now.as_deref() == Some(fid.as_str());
                     let focused = focus_preview.as_deref().map_or(active_pane.as_deref() == Some(fid.as_str()), |f| f == fid.as_str());
                     // 초점·내 차례 테두리는 지금 탭이 머리처럼 솟은 한 윤곽이다. 일하는 날씨가 그 탭 안에 내리니

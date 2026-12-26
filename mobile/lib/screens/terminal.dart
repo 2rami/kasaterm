@@ -816,8 +816,8 @@ class _TerminalScreenState extends State<TerminalScreen> {
       // 자판이 뜨면 머리를 앱바 한 줄로 접는다 — 글 보이는 높이가 307pt(35%)까지 줄었다. 아이패드 나뉜 화면도
       // 늘 접는다 — 폰 머리 56 에 얼굴 40 은 터미널 위에 큰 띠로 얹혀 보였다(Rex 는 작은 알약 몇 개뿐이다).
       final compact = MediaQuery.viewInsetsOf(context).bottom > 0 || PadSplit.inDetail(context);
-      return _ScreenFrame(
-        color: scheme.primary,
+      return _StudentFrame(
+        accent: accent,
         child: Scaffold(
           // 터미널 보기는 머리와 키 줄까지 격자와 한 바탕이다 — 화면 바탕을 그대로 두면 글 둘레에 더 어두운 띠가 선다.
           backgroundColor: chat ? null : TerminalPalette.forViewer(context, mode: phoneThemeMode.value, source: s.tokens).bg,
@@ -854,6 +854,7 @@ class _TerminalScreenState extends State<TerminalScreen> {
                   server: widget.server,
                   size: compact ? 28 : 40,
                   live: s.state != TermState.gone,
+                  ring: accent,
                 ),
                 const SizedBox(width: 8),
                 Expanded(
@@ -1321,7 +1322,6 @@ class _TerminalScreenState extends State<TerminalScreen> {
               name: pane.name,
               userName: pane.userName,
               accent: studentAccent(context, pane, tokens),
-              line: Theme.of(context).colorScheme.primary,
               bg: palette.bg,
               codex: pane.harness == 'codex',
               session: pane.session,
@@ -1649,13 +1649,13 @@ class _LiveBar extends StatelessWidget {
   }
 }
 
-/// 강조색 테를 폰 화면 가장자리 전체에 — 상태바·홈 막대까지 한 겹으로 감싸 그 칸 안에 들어와 있는 느낌을
-/// 준다(2026-09-08 지시 「폰 화면 전체에 뜨게, 몰입감 있게」). 색은 목록의 보는 칸과 같다(2026-12-26).
+/// 학생색 테를 폰 화면 가장자리 전체에 — 상태바·홈 막대까지 한 겹으로 감싸 그 학생의
+/// 화면 안에 들어와 있는 느낌을 준다(2026-09-08 지시 「폰 화면 전체에 뜨게, 몰입감 있게」).
 /// 바깥 선 하나에 안쪽으로 옅은 빛띠 하나. 모서리는 아이폰 화면 모서리를 따라 둥글다.
-class _ScreenFrame extends StatelessWidget {
-  const _ScreenFrame({required this.color, required this.child});
+class _StudentFrame extends StatelessWidget {
+  const _StudentFrame({required this.accent, required this.child});
 
-  final Color color;
+  final Color accent;
   final Widget child;
 
   @override
@@ -1677,8 +1677,8 @@ class _ScreenFrame extends StatelessWidget {
       fit: StackFit.expand,
       children: [
         child,
-        line(color.withValues(alpha: 0.10), 9),
-        line(color, 2.5),
+        line(accent.withValues(alpha: 0.10), 9),
+        line(accent, 2.5),
       ],
     );
   }

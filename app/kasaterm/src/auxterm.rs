@@ -158,9 +158,10 @@ impl AuxTerminal {
 /// 같은 신호다. 없어도 두른다: 어두운 바탕 위에서 창 경계가 배경색 차이 하나뿐이면
 /// 어디서 끝나는지 안 보인다. 세로 변은 가로 변 **사이만** 채운다 — 네 변을 통짜로
 /// 그리면 모서리가 두 번 칠해져 포커스 없는 창의 꼭짓점이 점처럼 튄다.
-fn draw_aux_border(t: &mut AuxTerminal, w: f32, h: f32, focused: bool) {
+fn draw_aux_border(t: &mut AuxTerminal, w: f32, h: f32, accent: Option<[u8; 4]>, focused: bool) {
     const T: f32 = 1.5;
-    let col = if focused { crate::pane_options::focus_tone() } else { theme::with_alpha(theme::border(), 0x66) };
+    let base = accent.unwrap_or_else(theme::border);
+    let col = theme::with_alpha(base, if focused { 0xFF } else { 0x66 });
     t.gpu.rect(0.0, 0.0, w, T, col);
     t.gpu.rect(0.0, h - T, w, T, col);
     t.gpu.rect(0.0, T, T, (h - T * 2.0).max(0.0), col);
@@ -728,7 +729,7 @@ impl App {
             // 멈춘 것처럼 보인다.
             if working {
                 const BAR_H: f32 = 2.5;
-                let bar = theme::accent();
+                let bar = accent.unwrap_or_else(theme::accent);
                 let phase = crate::sprites::anim_phase_secs();
                 t.gpu.rect(0.0, 0.0, w, BAR_H, theme::with_alpha(bar, 0x2e));
                 let seg = (w * 0.32).clamp(36.0, 160.0);
@@ -886,7 +887,7 @@ impl App {
             None => {}
         }
         // 창 외곽선 — 셀 위에 얹어야 가장자리 글자에 안 먹힌다.
-        draw_aux_border(t, w, h, focused);
+        draw_aux_border(t, w, h, accent, focused);
         if self.image_preview.owns(t.window.id()) || self.media_preview.owns(t.window.id()) {
             t.gpu.icon_tooltips.begin_frame();
         }

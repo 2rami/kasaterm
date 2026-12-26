@@ -13,7 +13,7 @@ import 'student_art.dart';
 /// 칸 화면 머리의 프사 — 사진은 그대로 두고 둘레 테와 모서리 표식이 상태를 따라간다. 판정·색·표식은 방 아이콘과 같고, 하는
 /// 중에는 캐릭터색 빛이 테를 돈다.
 class StatusFace extends StatefulWidget {
-  const StatusFace({super.key, required this.pane, required this.size, this.server, this.live = true, required this.heroTag});
+  const StatusFace({super.key, required this.pane, required this.size, this.server, this.live = true, required this.heroTag, this.ring});
 
   final Pane pane;
   final Server? server;
@@ -22,6 +22,9 @@ class StatusFace extends StatefulWidget {
   /// 연결이 끊긴 화면의 상태는 옛것이라 사진만 남긴다.
   final bool live;
   final Object heroTag;
+
+  /// 하는 중에 도는 빛의 색 — 화면 테두리와 같은 캐릭터 색을 받는다. 없으면 강조색.
+  final Color? ring;
 
   /// 사진과 테 사이 틈까지 더한 폭. 상태가 없어도 자리를 쥐어 이름이 옆으로 밀리지 않는다.
   static const rim = 3.0;
@@ -96,7 +99,7 @@ class _StatusFaceState extends State<StatusFace> {
         clipBehavior: Clip.none,
         children: [
           working
-              ? TurningRing(color: scheme.primary, child: photo)
+              ? TurningRing(color: widget.ring ?? scheme.primary, child: photo)
               : SignalFrame(signal: signal, radius: outer / 2, percent: pane.compactPct, child: photo),
           if (badge != null)
             Positioned(
