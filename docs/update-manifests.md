@@ -21,7 +21,7 @@
 ## 카사텀 발행
 
 1. `.github/workflows/release.yml`은 DMG/MSI와 기존 Sparkle 서명을 검증한다. `tools.release.feed_publish`는 검증한 자산에서 서명된 매니페스트를 만들어 Appcast와 같은 커밋에 싣는다.
-2. `/kasaterm/v2/<channel>/{macos,windows}.xml`과 `/kasaterm/v2/<channel>.json`을 GitHub Pages에서 발행한다. `update.kasa.page`는 이 경로를 그대로 제공한다. `v2`가 없는 주소와 `/appcast*.xml`은 v0.2.401 까지의 앱이 읽으며, 이음 버전에서 멈춘다([업데이트 서명 열쇠](update-keys.md)).
+2. `/kasaterm/v2/<channel>/{macos,windows}.xml`과 `/kasaterm/v2/<channel>.json`을 GitHub Pages에서 발행한다. `update.kasa.page`는 이 경로를 그대로 제공한다. `v2`가 없는 주소와 `/appcast*.xml`은 이음 버전 전까지의 앱이 읽으며, 이음 버전에서 멈춘다([업데이트 서명 열쇠](update-keys.md)).
 3. CI는 Pages가 게시한 바이트를 검사한다. preview macOS와 Windows 발행이 따로 돌아도 현재 발행 대상 플랫폼 항목만 바꾼다. 릴리스 파일과 기존 피드의 신원을 확인할 수 없으면 발행을 멈춘다.
 
 최초 이관은 기존 공개 피드와 GitHub 릴리스 자산이 일치할 때 `python3 -m tools.release.update_manifest --bootstrap`으로 로컬에서 생성한다. 발행 비밀 `KASA_UPDATE_MANIFEST_ED25519_V2`에는 전용 Ed25519 PEM을 등록한다. 같은 이름의 공개키는 검증자에 들어가며 개인키와 Sparkle 자산 서명 키는 각각 관리한다.

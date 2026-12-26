@@ -264,7 +264,7 @@ python3 -m tools.release.auto --state-dir /절대/상태폴더 observe
 ## 처음 한 번: 받는 기기
 
 앱 안 업데이터는 모두 정식 피드를 본다 — 맥 `https://update.kasa.page/kasaterm/v2/stable/macos.xml`(못 읽으면 `https://2rami.github.io/kasaterm/kasaterm/v2/stable/macos.xml`),
-Windows 는 같은 자리의 `windows.xml` 이다. v0.2.401 까지의 앱이 읽던 주소는 [업데이트 서명 열쇠](update-keys.md)에 있다.
+Windows 는 같은 자리의 `windows.xml` 이다. 이음 버전 전까지의 앱이 읽던 주소는 [업데이트 서명 열쇠](update-keys.md)에 있다.
 기기마다 고르는 것은 「업데이트 자동 받기」 하나이고, 받는 버전은 어느 쪽이든 같다.
 
 값은 기기별 `settings.json`(Mac `~/.config/kasaterm/settings.json`, Windows `%USERPROFILE%\.config\kasaterm\settings.json`)의

@@ -321,7 +321,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <key>SUFeedURL</key>
     <string>https://2rami.github.io/kasaterm/kasaterm/v2/stable/macos.xml</string>
     <key>SUPublicEDKey</key>
-    <string>fAsuzPdlDwfTuNd+tzsWbwpO3w7fOfN0aqtZsc3+Sb8=</string>
+    <string>j6jw6C62+7mTBOHtvID7lJd4FejVVpyQ7YHIUOrWmCA=</string>
     <!-- 이 셋이 없으면 Sparkle 은 다른 열쇠로 서명한 버전도 Developer ID 가 같으면 깐다(docs/update-keys.md). -->
     <key>SURequireSignedFeed</key>
     <true/>

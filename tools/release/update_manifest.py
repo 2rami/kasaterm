@@ -21,7 +21,7 @@ SLUG = "2rami/kasaterm"
 ROOT = "docs/kasaterm/v2"
 SCHEMA = "kasa-update/1"
 KEY_ID = "kasaterm-v2"
-PUBLIC_KEY = "+sI4SafNEDZ5uEd/MX1w816hZUK1Ldze7Bhfnx0uiYI="
+PUBLIC_KEY = "ktWD5VYAujsHPJ4dVwe4biIGwC6vjBRalc47SmKcMf0="
 KEY_ENV = "KASA_UPDATE_MANIFEST_ED25519"
 # 예전 카사런처(~0.1.7)가 읽는 목록. 예전 피드와 함께 이음 버전에서 멈춘다(docs/update-keys.md).
 LEGACY_ROOT = "docs/kasaterm"

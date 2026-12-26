@@ -37,7 +37,7 @@ pub const RELEASE_PREFIX: &str = "https://github.com/2rami/kasaterm/releases/dow
 /// 그대로 두고 실패로 적는다(강제 종료 없음).
 pub const INSTALL_TIMEOUT_S: u32 = 10 * 60;
 /// 업데이트 서명 공개키 — 맥 Sparkle 은 `scripts/build-app.sh` 의 `SUPublicEDKey`, Windows 는 이 값을 믿는다.
-pub const ED_PUBLIC_KEY: &str = "fAsuzPdlDwfTuNd+tzsWbwpO3w7fOfN0aqtZsc3+Sb8=";
+pub const ED_PUBLIC_KEY: &str = "j6jw6C62+7mTBOHtvID7lJd4FejVVpyQ7YHIUOrWmCA=";
 const JOB_TTL_MS: u64 = 60 * 60_000;
 /// 이 기기가 받은 뒤 적용을 기다리는 상한(자기 시계). 나쵸는 소비한 update 승인을 대상마다 35분씩 살려 둔다 —
 /// 이 30분 + 종료 60초 + 부팅 90초 + 여유.
