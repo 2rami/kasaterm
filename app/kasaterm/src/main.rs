@@ -4949,6 +4949,10 @@ pub(crate) enum SettingsAction {
     /// 화면의 한 점에서 색을 집어 현재 팔레트 칸에 넣는다.
     ColorEyedropper(SettingsInput),
     DeviceIcon(String, String),
+    /// 기기 라벨과 고른 색(`#rrggbb`). 없으면 자동.
+    DeviceColor(String, Option<&'static str>),
+    /// 기기 라벨과 그 기기의 하는 중 날씨. 없으면 공통 날씨.
+    DeviceWeather(String, Option<crate::weather::condition::WeatherCondition>),
     ImportDeviceIcon(String),
     Accent(String),
     /// Silhouette preset: "rounded" · "sharp" · "pixel". Its own axis, so any

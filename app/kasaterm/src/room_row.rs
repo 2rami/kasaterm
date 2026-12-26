@@ -136,10 +136,10 @@ pub(crate) struct Seat {
 pub(crate) fn cell(g: &mut gpu::GpuRenderer, (x, y, w, h): Rect, p: &Person, mark: Option<&crate::sidebar_map::Mark>, seat: Seat) {
     const FACE: f32 = 22.0;
     if w < 8.0 || h < 8.0 { return; }
-    let base = theme::panel_bg();
+    let base = theme::rooms_bg();
     let calls = matches!(p.signal, Some(PaneSignal::Yours | PaneSignal::Trouble));
     let tone = p.signal.map(PaneSignal::tone).filter(|_| calls);
-    let mut ground = theme::lerp(base, theme::text(), if seat.cur { 0.12 } else if seat.hover { 0.1 } else { 0.055 });
+    let mut ground = theme::seat_ground(if seat.cur { 0.12 } else if seat.hover { 0.1 } else { 0.055 });
     if let Some(tone) = tone { ground = theme::lerp(ground, tone, 0.15); }
     let r = 9.0_f32.min(h * 0.3);
     g.round_rect_fill(x, y, w, h, r, ground);

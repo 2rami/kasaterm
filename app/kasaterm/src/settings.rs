@@ -980,6 +980,16 @@ impl App {
                 }
                 self.chrome_dirty = true;
             }
+            SettingsAction::DeviceColor(label, hex) => {
+                crate::render::pane_identity::choose_device_color(&label, hex);
+                self.settings_scene.refresh_palette_cache();
+                kasa_device::account_sync::poke();
+                self.chrome_dirty = true;
+            }
+            SettingsAction::DeviceWeather(label, condition) => {
+                let key = crate::render::pane_identity::device_key(&label);
+                self.settings_apply(SettingsAction::Weather(crate::weather::model::Change::Device(key, condition)));
+            }
             SettingsAction::ImportDeviceIcon(label) => {
                 if let Err(error) = crate::device_icons::begin_import(label) {
                     self.set_toast(error);

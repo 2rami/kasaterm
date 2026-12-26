@@ -52,6 +52,15 @@ class WeatherStore with WidgetsBindingObserver {
 
   String _key(String name) => _scope.isEmpty ? 'weather.$name' : 'weather.$name/$_scope';
 
+  /// 기준 기기의 id — 그 기기 칸에는 경로가 없어 허브가 알려 준다.
+  String? homeDevice;
+
+  /// 칸의 경로(`~<기기 id>`)를 기기 날씨의 열쇠로. 이름으로만 아는 옛 기기는 `null`.
+  String? deviceOf(String? machine) {
+    final id = machine == null ? homeDevice : machine.startsWith('~') ? machine.substring(1) : null;
+    return id == null || id.isEmpty ? null : 'id:$id';
+  }
+
   CardWeather cardOf(String id) => cards.value[id] ?? CardWeather.follow;
 
   void focus(String id) {

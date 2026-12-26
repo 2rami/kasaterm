@@ -15,7 +15,6 @@ import 'package:kasaterm_mobile/main.dart';
 import 'package:kasaterm_mobile/screens/hub.dart';
 import 'package:kasaterm_mobile/pane_signal.dart';
 import 'package:kasaterm_mobile/server.dart';
-import 'package:kasaterm_mobile/student_walk.dart';
 
 /// 허브가 서버에 묻는 것마다 한 방 세 학생을 답한다 — 미니맵이 방 아래 붙는 모양을 굳힌다.
 http.Response _answer(http.Request req) {

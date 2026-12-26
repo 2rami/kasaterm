@@ -6,6 +6,7 @@ mod rooms_probe;
 pub(crate) mod activity;
 mod device_order;
 mod devices;
+pub(crate) use devices::wash;
 mod device_probe;
 mod hidden_devices;
 mod hide_probe;
@@ -36,6 +37,7 @@ fn collect_indicator(g: &mut gpu::GpuRenderer, machine: &state::MachinesColMachi
     g.remote_indicators.push(RemoteIndicator {
         key: crate::weather::key_of(&format!("remote:{}:{}", machine.label, head.remote_id)),
         rect: [rect.0 + inset, rect.1 + inset, (rect.2 - inset * 2.0).max(0.0), (rect.3 - inset * 2.0).max(0.0)], phase, done_until_ms: deadline,
+        device: crate::render::pane_identity::device_key(&machine.label),
     });
 }
 
@@ -449,7 +451,7 @@ fn draw_web_shells(
         let hover = hit(cursor, button);
         outline_rect(g, button.0, button.1, button.2, button.3, theme::radius_sm(),
             if hover { theme::text_dim() } else { theme::border() }, 1.0,
-            if row_hover { theme::surface_hover() } else { theme::panel_bg() });
+            if row_hover { theme::surface_hover() } else { theme::rooms_bg() });
         if compact {
             g.queue_icon("x", button.0 + 6.0, button.1 + 4.0, 14.0, theme::text_dim());
         } else {
@@ -958,11 +960,6 @@ pub(crate) fn draw(g: &mut gpu::GpuRenderer, info: &mut state::InfoState, cursor
     let nav = &mut info.navigation;
     // 활동 보기가 켜져 있으면 방 자리는 그 목록이 쓴다.
     if nav.tools.open.contains(&crate::sidebar_menu::Item::Activity) { return; }
-    // 아래 방들이 어느 기기 것인지 목록 옆의 줄이 말한다. 방과 칸은 상태가 색을 쓰므로 기기색을 칠하지 않는다.
-    if count > 1 {
-        let line = if machine.is_none_or(|m| m.online) { devices::line(&shown) } else { theme::text_mute() };
-        round_rect(g, viewport.0 + 2.0, viewport.1 + 4.0, 3.0, (viewport.3 - 8.0).max(0.0), 1.5, line);
-    }
     g.push_clip(viewport.0, viewport.1, viewport.2, viewport.3);
     let top = viewport.1 - nav.scroll;
 

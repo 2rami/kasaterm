@@ -350,6 +350,7 @@ class _HubCellState extends State<HubCell> {
                   id: p.viewKey,
                   phase: signal == PaneSignal.behind ? IndicatorPhase.background : paneIndicatorPhase(p),
                   doneUntilMs: p.doneUntilMs,
+                  machine: p.machine,
                   radius: corners,
                   child: body,
                 ),

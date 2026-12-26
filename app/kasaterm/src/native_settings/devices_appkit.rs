@@ -13,6 +13,7 @@ pub(super) fn appkit_page(s: &Snapshot) -> Page {
     }
     groups.push(install());
     groups.push(super::appearance_appkit::device_icons(s));
+    if s.device_icons.len() > 1 { groups.push(super::appearance_appkit::device_looks(s)); }
     groups.push(disk_guard(s));
     Page { note: None, groups }
 }

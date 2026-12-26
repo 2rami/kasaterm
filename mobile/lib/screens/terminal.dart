@@ -837,6 +837,7 @@ class _TerminalScreenState extends State<TerminalScreen> {
                     id: pane.viewKey,
                     phase: s.state == TermState.gone ? null : paneIndicatorPhase(pane),
                     doneUntilMs: pane.doneUntilMs,
+                    machine: pane.machine,
                     radius: BorderRadius.zero,
                     floor: true,
                     child: const SizedBox.expand(),

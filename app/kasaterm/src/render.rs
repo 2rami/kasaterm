@@ -1625,6 +1625,9 @@ impl App {
         self.spring_sidebar_device();
         self.spring_sidebar_room();
         let sidebar_frame = self.sidebar_frame();
+        // 기기를 바꾸면 색이 툭 갈리지 않고 번져 간다.
+        let glass = self.gpu.as_ref().is_some_and(|g| g.window_material());
+        theme::set_device_wash(crate::sidebar_navigation::wash(&self.info).map(|c| self.info.navigation.glide.at("device-wash", c.map(f32::from)).map(|v| v.round().clamp(0.0, 255.0) as u8)), glass);
         self.info.navigation.local_content_h = self.sidebar_local_content_h();
         self.refresh_activity();
         self.info.navigation.scroll = self.sidebar_scroll_px.clamp(0.0, self.sidebar_max_scroll(sb_win_h));
@@ -2294,7 +2297,7 @@ impl App {
                 } else {
                     (sb_paint_w, if guide_col_w > 0.0 { guide_col_x } else { win_px.0 / scale })
                 };
-                let base = crate::window_glass::over_material(theme::titlebar_bg());
+                let base = crate::window_glass::over_material(theme::window_ground());
                 let win_h = win_px.1 / scale;
                 if tree_col_w > 0.0 {
                     let (tree_l, tree_r) = (tree_col_x.clamp(left, right), (tree_col_x + tree_col_w).clamp(left, right));
@@ -2308,7 +2311,7 @@ impl App {
                 }
             } else {
                 let win_h = win_px.1 / scale;
-                g.backdrop_rect(0.0, 0.0, win_px.0 / scale, win_h, theme::titlebar_bg());
+                g.backdrop_rect(0.0, 0.0, win_px.0 / scale, win_h, theme::window_ground());
                 // 비치는 창에서는 기둥도 바탕과 함께 깐다. 나중에 불투명하게 칠하면 사이드바만 막혀 보인다.
                 if g.backdrop_clear() {
                     if tree_col_w > 0.0 {
@@ -2318,14 +2321,15 @@ impl App {
                         g.backdrop_rect(guide_col_x, 0.0, guide_col_w, win_h, guide_col_bg);
                     }
                     if sb_paint_w > 0.0 {
-                        g.backdrop_rect(sb_paint_x, 0.0, sb_paint_w, win_h, theme::panel_bg());
+                        g.backdrop_rect(sb_paint_x, 0.0, sb_paint_w, win_h, theme::rooms_bg());
                     }
                 }
             }
             let card_radius = theme::radius_md();
-            for ((_, x, y, w, h), slot) in footer_slots.iter().zip(&slots) {
-                g.backdrop_round_rect((*x, *y, *w, *h), card_radius,
-                    kasa_gridview::palette::toward(theme::pane_bg(), theme::receded_ground(), slot.recede));
+            // 초점 없는 칸은 물러난 색이다. 글자 뒤 날씨도 이 색을 보고 그릴 자리를 가린다.
+            let grounds: Vec<[u8; 4]> = slots.iter().map(|s| kasa_gridview::palette::toward(theme::pane_bg(), theme::receded_ground(), s.recede)).collect();
+            for ((_, x, y, w, h), ground) in footer_slots.iter().zip(&grounds) {
+                g.backdrop_round_rect((*x, *y, *w, *h), card_radius, *ground);
             }
             if let Some(seat) = seat_card {
                 g.backdrop_round_rect(seat.tuple(), card_radius, theme::pane_bg());
@@ -2341,6 +2345,7 @@ impl App {
             }
             // 가린 결과 그림은 칠하지도 돌리지도 않고, 미리보기로도 안 연다 — 자리엔 `card_eye` 의 띠가 선다.
             let shown_images = crate::card_eye::visible_images(&inline_slots);
+            let covers = crate::card_eye::seen_rects(&shown_images);
             paint_inline_images_below(g, &shown_images);
             g.draw_cells(&slot_views);
             paint_status_model_icons(g, &status_model_icons);
@@ -2567,10 +2572,10 @@ impl App {
             let tint = |color| if material { crate::window_glass::over_material(color) } else if clear { [0; 4] } else { color };
             // 칸 머리가 띠에 앉는 배치에서는 그 밑에 첫 줄 글자가 이미 서 있다 — 바탕 칠이 띠까지 덮었으니 다시 칠하지 않는다.
             if !material && !clear && !crate::band_layout() {
-                g.rect(0.0, 0.0, win_px.0 / scale, crate::layout_top(), theme::titlebar_bg());
+                g.rect(0.0, 0.0, win_px.0 / scale, crate::layout_top(), theme::window_ground());
             }
             if sb_paint_w > 0.0 {
-                g.rect(sb_paint_x, 0.0, sb_paint_w, sb_win_h, tint(theme::panel_bg()));
+                g.rect(sb_paint_x, 0.0, sb_paint_w, sb_win_h, tint(theme::rooms_bg()));
                 let seam = if sidebar_on_right { sb_paint_x } else { sb_paint_w - 1.0 };
                 g.rect(seam, 0.0, 1.0, sb_win_h, theme::border());
             }
@@ -2589,7 +2594,7 @@ impl App {
             let band_over = crate::band::now() == crate::band::Band::Over;
             if band_over {
                 g.begin_layer(crate::layer::Layer::Band as u8);
-                crate::band::paint(g, &band_rects, if self.tabs_on_top { theme::titlebar_bg() } else { theme::panel_bg() });
+                crate::band::paint(g, &band_rects, if self.tabs_on_top { theme::window_ground() } else { theme::rooms_bg() });
                 g.end_layer();
             }
             let over = |g: &mut gpu::GpuRenderer, on: bool| match (band_over, on) {
@@ -4911,6 +4916,8 @@ impl App {
                 &remote,
                 weather_focus.as_deref(),
                 weather_guard,
+                &grounds,
+                &covers,
             );
             let cut = self.theme_fx_cut(scale);
             let g = self.gpu.as_mut().unwrap();

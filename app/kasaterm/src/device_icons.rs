@@ -16,6 +16,10 @@ pub(crate) struct Row {
     pub local: bool,
     pub icon: String,
     pub choice: String,
+    /// 사람이 고른 기기 색. 없으면 자동 배정이다.
+    pub color: Option<String>,
+    /// 기기마다 갈리는 설정의 열쇠.
+    pub key: String,
 }
 
 #[derive(Default)]
@@ -132,6 +136,8 @@ pub(crate) fn rows(devices: &[crate::render::pane_identity::DeviceColorRow]) -> 
         .map(|device| Row {
             label: device.label.clone(),
             local: device.local,
+            color: device.custom.then(|| device.hex.clone()),
+            key: crate::render::pane_identity::device_key(&device.label),
             icon: icon(&device.label),
             choice: ICONS
                 .read()

@@ -151,6 +151,8 @@ class WeatherSettings {
     this.yourTurn = RainAmount.downpour,
     this.resting = RainAmount.none,
     this.ignoreOs = false,
+    this.behind = true,
+    this.devices = const {},
   });
 
   final bool enabled;
@@ -175,6 +177,19 @@ class WeatherSettings {
 
   /// 켜면 OS 「동작 줄이기」「투명도 줄이기」를 따르지 않는다.
   final bool ignoreOs;
+
+  /// 데스크톱 터미널 글자 뒤에도 날씨를 그린다. 폰은 그리지 않지만 되돌려 적을 때 잃지 않는다.
+  final bool behind;
+
+  /// 기기(`id:<기기 id>`)마다 다른 하는 중 날씨. 없는 기기는 공통 날씨다.
+  final Map<String, WeatherCondition> devices;
+
+  /// 그 기기에서 하는 중인 칸의 날씨 — 데스크톱 `indicator_on` 과 같다. 비를 고른 때만 기기 몫으로 갈아 끼운다.
+  StateIndicator indicatorOn(IndicatorPhase phase, String? device) {
+    final rule = indicator(phase);
+    final own = devices[device];
+    return phase == IndicatorPhase.working && rule.weather != null && own != null ? StateIndicator(weather: own, edges: rule.edges) : rule;
+  }
 
   static const rewetMin = 30, rewetMax = 600;
 
@@ -249,6 +264,8 @@ class WeatherSettings {
     yourTurn: yourTurn ?? this.yourTurn,
     resting: resting ?? this.resting,
     ignoreOs: ignoreOs ?? this.ignoreOs,
+    behind: behind,
+    devices: devices,
   );
 
   WeatherSettings withMood(Mood m, RainAmount a) => switch (m) {
@@ -277,6 +294,8 @@ class WeatherSettings {
     'your_turn': yourTurn.name,
     'resting': resting.name,
     'ignore_os': ignoreOs,
+    if (!behind) 'behind': false,
+    if (devices.isNotEmpty) 'devices': {for (final key in devices.keys.toList()..sort()) key: devices[key]!.name},
   };
 
   /// 저장·동기화로 들어온 값. 모르는 칸·범위 밖 값은 기본으로 — 데스크톱 `sanitized` 와 같다.
@@ -305,6 +324,12 @@ class WeatherSettings {
       yourTurn: RainAmount.parse(raw['your_turn'], d.yourTurn),
       resting: RainAmount.parse(raw['resting'], d.resting),
       ignoreOs: raw['ignore_os'] == true,
+      behind: raw['behind'] != false,
+      devices: {
+        if (raw['devices'] case final Map own)
+          for (final MapEntry(:key, :value) in own.entries)
+            if (WeatherCondition.values.where((c) => c.name == value).firstOrNull case final c?) '$key': c,
+      },
     );
   }
 

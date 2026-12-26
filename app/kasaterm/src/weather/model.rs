@@ -148,6 +148,12 @@ pub(crate) struct WeatherSettings {
     pub resting: RainAmount,
     /// 켜면 OS 「동작 줄이기」「투명도 줄이기」를 따르지 않는다.
     pub ignore_os: bool,
+    /// 하는 중인 칸의 터미널 글자 뒤에도 날씨를 그린다.
+    #[serde(skip_serializing_if = "is_enabled")]
+    pub behind: bool,
+    /// 기기(`pane_identity::device_key`)마다 다른 하는 중 날씨. 없는 기기는 공통 날씨다.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub devices: BTreeMap<String, WeatherCondition>,
 }
 
 fn is_enabled(value: &bool) -> bool { *value }
@@ -171,6 +177,8 @@ impl Default for WeatherSettings {
             your_turn: RainAmount::Downpour,
             resting: RainAmount::None,
             ignore_os: false,
+            behind: true,
+            devices: BTreeMap::new(),
         }
     }
 }
@@ -193,6 +201,15 @@ impl WeatherSettings {
             Phase::Working => Indicator { weather: Some(self.condition), edges: 0 },
             _ => Indicator::default(),
         })
+    }
+
+    /// 그 기기에서 하는 중인 칸의 날씨. 기기 몫은 비를 고른 때만 갈아 끼운다 — 프로세스바를 고른 사람에게 날씨가 되살아나지 않게.
+    pub(crate) fn indicator_on(&self, phase: Phase, device: &str) -> Indicator {
+        let mut rule = self.indicator(phase);
+        if phase == Phase::Working && rule.weather.is_some() {
+            if let Some(c) = self.devices.get(device) { rule.weather = Some(*c); }
+        }
+        rule
     }
 
     /// 지금 고른 「작업 중 표시」. 날씨를 껐거나 손수 다르게 맞췄으면 없다.
@@ -282,6 +299,12 @@ impl Mood {
     }
 }
 
+/// 기기마다 고르는 하는 중 날씨. 한눈에 갈리는 것만 추린다 — 비슷한 비 여섯 가지는 기기를 가르지 못한다.
+pub(crate) const DEVICE_WEATHERS: [(WeatherCondition, &str); 8] = [
+    (WeatherCondition::Rain, "비"), (WeatherCondition::Snow, "눈"), (WeatherCondition::Foggy, "안개"), (WeatherCondition::Windy, "바람"),
+    (WeatherCondition::Cloudy, "구름"), (WeatherCondition::ClearNight, "별밤"), (WeatherCondition::Sunset, "노을"), (WeatherCondition::Thunderstorms, "뇌우"),
+];
+
 /// 젖는 시간의 칸들(초).
 pub(crate) const REWET_STEPS: [u32; 7] = [30, 60, 120, 180, 300, 450, 600];
 
@@ -296,7 +319,7 @@ pub(crate) fn rewet_label(secs: u32) -> String {
 }
 
 /// 설정 화면의 한 번 누름. 바람은 4분의 1 단위 정수로 실어 `Eq` 를 지킨다.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Change {
     Enabled(bool),
     Style(RainStyle),
@@ -313,6 +336,9 @@ pub(crate) enum Change {
     ByStatus(bool),
     Status(Mood, RainAmount),
     IgnoreOs(bool),
+    Behind(bool),
+    /// 기기 열쇠와 그 기기의 하는 중 날씨. 없으면 공통 날씨로 돌아간다.
+    Device(String, Option<WeatherCondition>),
 }
 
 pub(crate) fn apply(mut s: WeatherSettings, c: Change) -> WeatherSettings {
@@ -351,6 +377,9 @@ pub(crate) fn apply(mut s: WeatherSettings, c: Change) -> WeatherSettings {
         Change::Status(Mood::YourTurn, a) => s.your_turn = a,
         Change::Status(Mood::Resting, a) => s.resting = a,
         Change::IgnoreOs(on) => s.ignore_os = on,
+        Change::Behind(on) => s.behind = on,
+        Change::Device(key, Some(c)) => { s.devices.insert(key, c); }
+        Change::Device(key, None) => { s.devices.remove(&key); }
     }
     s.sanitized()
 }
@@ -484,6 +513,30 @@ mod tests {
 
     fn on() -> WeatherSettings {
         WeatherSettings { enabled: true, ..Default::default() }
+    }
+
+    #[test]
+    fn a_device_changes_only_the_working_weather_and_never_revives_it() {
+        let mut s = apply(WeatherSettings::default(), Change::WorkMark(WorkMark::Rain));
+        s = apply(s, Change::Device("id:mini".into(), Some(WeatherCondition::Snow)));
+        assert_eq!(s.indicator_on(Phase::Working, "id:mini").weather, Some(WeatherCondition::Snow));
+        assert_eq!(s.indicator_on(Phase::Working, "id:book").weather, Some(WeatherCondition::Rain), "고르지 않은 기기는 공통 날씨다");
+        assert_eq!(s.indicator_on(Phase::Idle, "id:mini"), s.indicator(Phase::Idle), "쉬는 칸에는 기기 날씨도 없다");
+        assert!(s.work_mark() == Some(WorkMark::Rain), "기기 날씨가 「작업 중 표시」의 고름을 흐리지 않는다");
+        let bar = apply(s.clone(), Change::WorkMark(WorkMark::Bar));
+        assert_eq!(bar.indicator_on(Phase::Working, "id:mini").weather, None, "프로세스바를 고르면 날씨는 없다");
+        let kept: WeatherSettings = serde_json::from_value(serde_json::to_value(&s).unwrap()).unwrap();
+        assert_eq!(kept, s);
+        assert!(apply(s, Change::Device("id:mini".into(), None)).devices.is_empty());
+    }
+
+    #[test]
+    fn older_settings_fall_behind_the_text_until_turned_off() {
+        let old: WeatherSettings = serde_json::from_value(serde_json::json!({"enabled": true, "style": "showers"})).unwrap();
+        assert!(old.behind && old.devices.is_empty());
+        assert!(serde_json::to_value(&old).unwrap().get("behind").is_none(), "기본값은 적지 않는다");
+        let off = apply(old, Change::Behind(false));
+        assert_eq!(serde_json::to_value(&off).unwrap()["behind"], false);
     }
 
     #[test]

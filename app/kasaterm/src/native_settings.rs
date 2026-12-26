@@ -665,6 +665,8 @@ pub(crate) enum HitCursor {
 pub(crate) enum DropdownId {
     Choice(&'static str),
     DeviceIcon(String),
+    DeviceColor(String),
+    DeviceWeather(String),
     WeatherPhase,
     WeatherCondition(crate::weather::indicator::Phase),
     UiFont,
@@ -3116,7 +3118,7 @@ fn category_matches(cat: SettingsCat, query: &str) -> bool {
         SettingsCat::Accounts => "계정 로그인 로그아웃 비밀번호 패스워드 oauth kasa 구글 github 프로필 account login password profile",
         SettingsCat::Claude => "클로드 claude 코덱스 codex 계정 로그인 재인증 자동 전환 한도 사용량 차례 순서 기본 에이전트 소환 섞기 섞어 부르기 권한 상태줄 account login order permission summon mix",
         SettingsCat::Students | SettingsCat::Theme => "학생 캐릭터 이름 호칭 부를 이름 말투 페르소나 스프라이트 테마 character persona sprite theme",
-        SettingsCat::Machines => "기기 아이콘 기기 연결 현재 이 기기 다른 기기 컴퓨터 맥미니 서버 ssh 주소 폰 앱 설치 받기 다운로드 아이폰 아이패드 qr face id 키체인 비밀 승인 열쇠 device connection machine phone install download iphone ipad keychain secret",
+        SettingsCat::Machines => "기기 아이콘 기기 연결 현재 이 기기 다른 기기 컴퓨터 맥미니 서버 ssh 주소 폰 앱 설치 받기 다운로드 아이폰 아이패드 qr 기기 배경 기기 색 기기 날씨 색 날씨 device connection machine phone install download iphone ipad keychain secret",
         SettingsCat::Feedback => "피드백 문의 오류 버그 문제 제안 feedback bug report",
     };
     let haystack = search_text(&format!("{title} {detail} {aliases}"));
@@ -4590,6 +4592,34 @@ fn paint_color_picker(
     bottom - y
 }
 
+/// 기기 색 고르기: (이름, 골라졌나, 할 일).
+pub(super) fn device_colors(row: &crate::device_icons::Row) -> Vec<(&'static str, bool, SettingsAction)> {
+    let pick = |hex: Option<&'static str>| SettingsAction::DeviceColor(row.label.clone(), hex);
+    let chosen = |hex: &str| row.color.as_deref().is_some_and(|c| c.eq_ignore_ascii_case(hex));
+    std::iter::once(("자동 색", row.color.is_none(), pick(None)))
+        .chain(crate::render::pane_identity::DEVICE_COLOR_CHOICES.iter().map(|(label, hex)| (*label, chosen(hex), pick(Some(hex)))))
+        .collect()
+}
+
+/// 그 기기의 하는 중 날씨 고르기.
+pub(super) fn device_weathers(s: &Snapshot, row: &crate::device_icons::Row) -> Vec<(&'static str, bool, SettingsAction)> {
+    let now = s.weather.devices.get(&row.key).copied();
+    let pick = |c| SettingsAction::DeviceWeather(row.label.clone(), c);
+    std::iter::once(("공통 날씨", now.is_none(), pick(None)))
+        .chain(crate::weather::model::DEVICE_WEATHERS.into_iter().map(|(c, label)| (label, now == Some(c), pick(Some(c)))))
+        .collect()
+}
+
+fn paint_device_looks(g: &mut gpu::GpuRenderer, s: &Snapshot, hits: &mut Vec<Hit>, x: f32, y: &mut f32, w: f32) {
+    section_title(g, x, *y, "기기 배경", "고른 색은 그 기기를 볼 때 사이드바와 창 바탕에 번지고, 날씨는 그 기기에서 일하는 칸에 내려요");
+    *y += 54.0;
+    for row in s.device_icons.iter() {
+        let name = crate::render::pane_identity::device_name(&row.label);
+        choice_row_with_id(g, s, hits, x, y, w, &format!("{name} · 색"), DropdownId::DeviceColor(row.label.clone()), "직접 고른 색", &device_colors(row));
+        choice_row_with_id(g, s, hits, x, y, w, &format!("{name} · 날씨"), DropdownId::DeviceWeather(row.label.clone()), "다른 날씨", &device_weathers(s, row));
+    }
+}
+
 fn paint_device_icons(
     g: &mut gpu::GpuRenderer,
     s: &Snapshot,
@@ -5298,6 +5328,9 @@ fn paint_weather(g: &mut gpu::GpuRenderer, s: &Snapshot, hits: &mut Vec<Hit>, x:
             ws.ignore_os, act(Change::IgnoreOs(!ws.ignore_os)));
     }
 
+    if mark == Some(wm::WorkMark::Rain) {
+        toggle_row(g, s, hits, x, y, w, "터미널 글자 뒤에도 내리기", ws.behind, act(Change::Behind(!ws.behind)));
+    }
     if !ws.enabled || !disclosure(g, s, hits, x, y, w, "weather", "자세히 맞추기") {
         return;
     }
@@ -7514,7 +7547,8 @@ fn dropdown_items(s: &Snapshot, id: &DropdownId) -> Vec<DropdownItem> {
     use crate::weather::{condition::WeatherCondition, indicator::Phase, model::Change};
 
     let items: Vec<_> = match id {
-        DropdownId::Choice(_) | DropdownId::DeviceIcon(_) | DropdownId::FallbackOrder(_) => return Vec::new(),
+        DropdownId::Choice(_) | DropdownId::DeviceIcon(_) | DropdownId::DeviceColor(_) | DropdownId::DeviceWeather(_)
+            | DropdownId::FallbackOrder(_) => return Vec::new(),
         DropdownId::WeatherPhase => return Phase::ALL.into_iter().map(|phase| (
             phase.label().to_owned(), phase == s.weather_phase, Target::WeatherPhase(phase),
         )).collect(),
@@ -7633,7 +7667,7 @@ fn dropdown_control(
     items: impl FnOnce() -> Vec<DropdownItem>,
 ) {
     let ideal_width = match id {
-        DropdownId::Choice(_) | DropdownId::DeviceIcon(_) => 184.0,
+        DropdownId::Choice(_) | DropdownId::DeviceIcon(_) | DropdownId::DeviceColor(_) | DropdownId::DeviceWeather(_) => 184.0,
         _ => DROPDOWN_FIELD_W,
     };
     let fw = ideal_width.min(w * 0.55).max(120.0).min(w);

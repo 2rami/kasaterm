@@ -83,9 +83,12 @@ fn short_name(g: &mut gpu::GpuRenderer, name: &str, room: f32, size: f32) -> Str
     crate::screenread::clip_px(g, name, size, true, room)
 }
 
-/// 목록 옆 줄의 색. 이 기기는 빈 문자열.
-pub(super) fn line(key: &str) -> [u8; 4] {
-    crate::render::pane_identity::device_line(if key.is_empty() { crate::info::local_machine_name() } else { key })
+/// 사이드바와 창 바탕에 번질 색 — 펴 둔 기기의 것이다. 끊긴 기기는 색 없이 둔다.
+pub(crate) fn wash(info: &state::InfoState) -> Option<[u8; 4]> {
+    if tab_keys(&info.navigation, &info.machines_col.machines).len() < 2 { return None; }
+    let key = shown_device(&info.navigation, &info.machines_col.machines);
+    if info.machines_col.machines.iter().any(|m| m.label == key && !m.online) { return None; }
+    Some(crate::render::pane_identity::machine_tint(if key.is_empty() { crate::info::local_machine_name() } else { key }))
 }
 
 fn step(named: bool) -> f32 {
@@ -170,7 +173,7 @@ pub(super) fn draw_tabs(g: &mut gpu::GpuRenderer, info: &mut state::InfoState, c
     }
     nav.device_scroll = nav.device_scroll.clamp(0.0, limit);
     let size = if named { FACE } else { FACE_BARE };
-    let base = theme::panel_bg();
+    let base = theme::rooms_bg();
     let mut seen_tabs = Vec::new();
     g.push_clip(view.0, view.1 - 4.0, view.2, view.3 + 4.0);
     for (key, r) in tab_rects(&keys, (left, view.1), named, info.navigation.device_scroll) {

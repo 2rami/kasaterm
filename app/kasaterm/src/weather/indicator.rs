@@ -47,4 +47,6 @@ pub(crate) struct RemoteIndicator {
     pub rect: [f32; 4],
     pub phase: Phase,
     pub done_until_ms: Option<u64>,
+    /// 그 칸이 있는 기기의 열쇠(`pane_identity::device_key`).
+    pub device: String,
 }
