@@ -20,6 +20,8 @@ pub(crate) const CHECK_EVERY: std::time::Duration = std::time::Duration::from_mi
 #[derive(Default)]
 pub(crate) struct MirrorViews {
     checked: Option<Instant>,
+    /// 지난 판정 때 보던 방. 방·기기를 바꾸면 다음 박자를 기다리지 않고 바로 판정한다.
+    room: Option<usize>,
     pub(crate) hold: crate::mirror_follow::ViewHold,
     /// 이 기기 칸 중 다른 기기 거울이 크기를 쥔 것 — 거울의 비켜 섬과 같은 계기로 되찾는다.
     pub(crate) source: crate::mirror_follow::ViewHold,
@@ -30,6 +32,11 @@ impl MirrorViews {
     /// 다른 기기에 크기를 내준 칸이 하나라도 보이나 — 없으면 포인터를 볼 까닭이 없다.
     pub(crate) fn anything_yielded(&self) -> bool {
         self.hold.any_yielded() || self.source.any_yielded()
+    }
+
+    /// 막 보기 시작한 칸을 잡을 다음 판정 시각.
+    pub(crate) fn settle_deadline(&self, now: Instant) -> Option<Instant> {
+        self.hold.settling(now).then(|| self.checked.unwrap_or(now) + crate::mirror_follow::SETTLE_TICK)
     }
 
     /// 멈춰 있는 포인터로 크기를 되찾을 다음 시각.
@@ -86,10 +93,15 @@ impl App {
     /// 원본 TUI를 보는 거울만 뷰어 크기를 빌려 원본 앱이 그 폭으로 다시 그리게 한다.
     pub(crate) fn pump_mirror_views(&mut self) {
         let now = Instant::now();
-        if self.mirror_views.checked.is_some_and(|t| now.duration_since(t) < CHECK_EVERY) {
+        let moved = self.mirror_views.room.replace(self.active_window) != Some(self.active_window);
+        let every = if self.mirror_views.hold.settling(now) { crate::mirror_follow::SETTLE_TICK } else { CHECK_EVERY };
+        if !moved && self.mirror_views.checked.is_some_and(|t| now.duration_since(t) < every) {
             return;
         }
         self.mirror_views.checked = Some(now);
+        if moved && self.window_focused {
+            self.reclaim_visible_mirrors("room");
+        }
         let (seen, want) = self.mirror_view_sets();
         let focused = self.target_surface();
         self.mirror_views.hold.step(&seen, &want, focused.as_deref(), now);

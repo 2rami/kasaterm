@@ -118,6 +118,9 @@ struct ViewportState {
     /// 마지막으로 `lost` 를 들은 때 — 다른 쪽 사람이 방금 만졌다는 뜻이라, 포인터가 스친 것만으로 바로 도로
     /// 빼앗지 않게 GUI 가 기다리는 기준이다(`mirror_follow` 의 포인터 되찾기).
     lost_at: Mutex<Option<std::time::Instant>>,
+    /// 원본이 크기 요청에 답을 마쳤다 — 그 뒤의 바이트는 앱이 새 크기로 그린 것이다.
+    fit_answered: AtomicBool,
+    redrawn: AtomicBool,
     /// 호스트가 「마지막으로 만진 쪽이 이긴다」를 안다(`viewport_latest`). 모르는 옛
     /// 호스트면 거울은 만져도 원본을 안 바꾸고 예전처럼 확대 때만 키운다 — 옛 호스트엔
     /// 원본 쪽 사람이 격자를 되찾는 길이 없다.
@@ -342,6 +345,11 @@ pub fn held_source_size(local_id: &str) -> Option<(u16, u16)> {
     let map = links().lock().unwrap();
     let held = *map.get(local_id)?.viewport.held.lock().unwrap();
     held
+}
+
+/// 크기가 바뀐 뒤 앱이 새로 그린 출력이 왔나. 거울이 아니면 `None`.
+pub fn redrawn_after_fit(local_id: &str) -> Option<bool> {
+    links().lock().unwrap().get(local_id).filter(|link| link.view).map(|link| link.viewport.redrawn.load(Ordering::Acquire))
 }
 
 /// 이 거울 칸이 원본에 바라는 크기(`set_viewport`). 쥐지 않은 동안 원본 격자가 이것과 다르면 남의 크기로 보인다.
@@ -905,6 +913,8 @@ async fn manager(
                                             break;
                                         }
                                         connection_size = Some((c, r));
+                                        viewport.fit_answered.store(false, Ordering::Release);
+                                        viewport.redrawn.store(false, Ordering::Release);
                                         if remote_id.is_none() {
                                             remote_id = v
                                                 .get("id")
@@ -954,6 +964,7 @@ async fn manager(
                                         viewport.held.lock().unwrap().take();
                                         *viewport.lost_at.lock().unwrap() = Some(std::time::Instant::now());
                                     }
+                                    Some("viewport") => viewport.fit_answered.store(true, Ordering::Release),
                                     // 호스트가 「이 페이지를 네 쪽에서 열어라」 —
                                     // 본진 학생이 연 브라우저를 보는 사람의 기계로
                                     // 되돌리는 길(http.rs push_viewer_control).
@@ -1015,6 +1026,9 @@ async fn manager(
                                     reset_before_frame = false;
                                     [b"\x1bc".as_slice(), b.as_ref()].concat()
                                 } else { b };
+                                if viewport.fit_answered.load(Ordering::Acquire) {
+                                    viewport.redrawn.store(true, Ordering::Release);
+                                }
                                 if etx.send(ExtEvent::Bytes(bytes)).is_err() {
                                     return;
                                 }

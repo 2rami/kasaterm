@@ -194,7 +194,26 @@ impl App {
             // every student in that app stopped with it. `UserEvent::Redraw`
             // already paints inline (`render_frame` at the end of
             // `user_event`), so the direct call only added the blocking hop.
-            while let Ok(mut update) = screens.recv() {
+            // 크기가 바뀌는 동안 모아 둔 화면 — 앱이 다 그리면 한 번에 싣는다(`refit_hold`).
+            let mut refit = crate::refit_hold::RefitHold::default();
+            let mut kept: Option<kasa_bridge::screen::ScreenUpdate> = None;
+            loop {
+                let mut ripe = false;
+                let mut update = match kept.take() {
+                    None => match screens.recv() {
+                        Ok(update) => update,
+                        Err(_) => break,
+                    },
+                    Some(held) => match screens.recv_timeout(refit.left(Instant::now())) {
+                        Ok(next) if next.eof => next,
+                        Ok(next) => coalesce_screen_updates(held, next),
+                        Err(error) if error.is_timeout() => {
+                            ripe = true;
+                            held
+                        }
+                        Err(_) => break,
+                    },
+                };
                 // EOF sentinel: the PTY reader died (shell/claude exited).
                 // The PtySession keeps a Sender alive for scroll/resize, so
                 // the channel never closes on its own — without this signal
@@ -280,6 +299,14 @@ impl App {
                     // 칸 화면이 얼어붙으면 여기부터 본다 — 이 일꾼이 끝나면 그 PTY 의 화면은 더 안 온다.
                     eprintln!("[pump] {} 에 다른 세션이 앉아 화면 받기를 멈춤", update.pane_id);
                     return;
+                }
+                let size = (update.cols, update.rows);
+                if ripe {
+                    refit.show(size);
+                } else if refit.arrived(size, || crate::refit_hold::applies(&update.pane_id),
+                    || crate::refit_hold::redrawn(&update.pane_id, update.live_output), Instant::now()) {
+                    kept = Some(update);
+                    continue;
                 }
                 // 세션 진입 즉시 감지(사용자): dirty 행에 statusline 세션 id 마커가 있으면
                 // 그 자리에서 rebind — 3s 폴러를 기다리지 않는다. 마커는 세션 화면의
