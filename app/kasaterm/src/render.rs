@@ -4218,9 +4218,8 @@ impl App {
                     if let Some(join) = room_join.as_ref().filter(|join| join.pane == *fid) {
                         join.open_neck(g);
                     }
-                    // pane 테두리 — 분할한 방의 포커스된 pane 하나만 두른다. claude pane 은
-                    // 자기 학생 고정색, 그 밖은 앱 강조색이다. 셸 pane 까지 무테두리이던 때는
-                    // 분할한 방에서 어느 칸에 글자가 들어갈지 안 보였다(2026-12-16).
+                    // pane 테두리 — 분할한 방의 포커스된 pane 하나만 두른다. 누가 있든 한 색이다. 칸마다 캐릭터 색을 두르던 때는
+                    // 배치도의 보는 칸·입력칸 줄과 색이 다 달라 서로 다른 것을 말하는 듯 보였다(2026-12-26).
                     let zoom_focus = zoomed_now.as_deref() == Some(fid.as_str());
                     let focused = focus_preview.as_deref().map_or(active_pane.as_deref() == Some(fid.as_str()), |f| f == fid.as_str());
                     // 초점·내 차례 테두리는 지금 탭이 머리처럼 솟은 한 윤곽이다. 일하는 날씨가 그 탭 안에 내리니
@@ -4228,29 +4227,13 @@ impl App {
                     let head = active_pills.iter()
                         .find(|(id, ..)| id == fid && headered.contains(fid.as_str()))
                         .map(|(_, x, _, w, _)| (*x, *w, card.1 + (theme::PANE_CARD_BORDER + PANE_HEADER_HEIGHT).min(*fbox_h)));
-                    // 학생색은 claude 가 도는 pane 에만 — 순수 셸에 남의 학생색이 둘러지면
-                    // 「저 pane 에 누가 있다」로 잘못 읽힌다. 목록 보기는 앱 강조색을 따른다.
-                    let edge_col = if agents_view_panes.contains(fid.as_str()) {
-                        Some(theme::accent())
-                    } else {
-                        pane_chars
-                            .get(fid.as_str())
-                            .filter(|_| claude_panes.contains(fid.as_str()))
-                            .and_then(|n| {
-                                theme::character_accent_n(n, theme::character_ordinal(&pane_chars, fid))
-                            })
-                    };
                     if self.pane_options.highlight && self.pane_options.focus_opacity > 0
                         && (zoom_focus || (is_split && focused))
                     {
-                        let border_col = self.pane_options.focus_color.color(self.pane_options.focus_palette_index).or(edge_col)
-                            .or(Some(accent));
-                        if let Some(col) = border_col {
-                            let alpha = (u16::from(col[3]) * u16::from(self.pane_options.focus_opacity) / 100) as u8;
-                            let col = theme::with_alpha(col, alpha);
-                            let t = if zoom_focus { 2.0_f32 } else { 1.5_f32 };
-                            draw_head_ring(g, card, head, card_radius, t, col);
-                        }
+                        let col = crate::pane_options::focus_tone();
+                        let col = theme::with_alpha(col, (u16::from(col[3]) * u16::from(self.pane_options.focus_opacity) / 100) as u8);
+                        let t = if zoom_focus { 2.0_f32 } else { 1.5_f32 };
+                        draw_head_ring(g, card, head, card_radius, t, col);
                     }
                     // 끝난 순간의 번쩍 — 지금 탭과 칸 몸을 한 덩어리로 감싼 윤곽을 따라 밝았다 걷힌다. 머리 줄을 통째로 칠하던 때는 탭 밖의
                     // 빈 자리까지 물들어 창에서 떨어진 띠로 떠 보였다. 보고 있는 칸은 데스크톱 알림이 안 떠서 이것이 유일한 표시다.
@@ -4536,7 +4519,7 @@ impl App {
             });
             if let Some(seat) = seat_card {
                 let ring = (self.pane_options.highlight && self.pane_options.focus_opacity > 0).then(|| {
-                    let col = self.pane_options.focus_color.color(self.pane_options.focus_palette_index).unwrap_or_else(theme::accent);
+                    let col = crate::pane_options::focus_tone();
                     theme::with_alpha(col, (u16::from(col[3]) * u16::from(self.pane_options.focus_opacity) / 100) as u8)
                 });
                 draw_drag_seat(g, seat, carried.as_ref().or(self.drag_carry.as_ref()), ring, card_radius, chrome_font, theme::ICON_SIZE);

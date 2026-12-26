@@ -335,7 +335,7 @@ class _HubCellState extends State<HubCell> {
         position: DecorationPosition.foreground,
         decoration: BoxDecoration(
           borderRadius: corners,
-          border: here ? Border.all(color: scheme.onSurface.withValues(alpha: 0.7), width: Look.signalEdge) : null,
+          border: here ? Border.all(color: scheme.primary, width: Look.signalEdge) : null,
         ),
         child: SignalFrame(
           // 끝난 칸은 그림과 낱말로만 말한다 — 테까지 두르면 부르는 칸이 묻힌다.

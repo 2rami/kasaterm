@@ -60,6 +60,7 @@ class StudentStyle {
   const StudentStyle({
     required this.slug,
     required this.accent,
+    this.line,
     required this.bg,
     this.name,
     this.userName,
@@ -79,6 +80,9 @@ class StudentStyle {
   final String? name;
   final String? userName;
   final Color accent;
+
+  /// 입력칸 줄의 색 — 데스크톱처럼 강조색 하나다. 캐릭터 색([accent])은 말한 글에만 쓴다.
+  final Color? line;
   final Color bg;
   final bool hasWalk;
   final bool hasIdle;
@@ -401,7 +405,7 @@ void _stylePromptBox(
 ) {
   final bx = _promptBox(rows);
   if (bx == null) return;
-  final accent = st.accent;
+  final accent = st.line ?? st.accent;
   final fg = _rgb(accent);
   switch (bx) {
     case _Bordered(:final top, :final bottom):

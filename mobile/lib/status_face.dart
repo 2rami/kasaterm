@@ -4,7 +4,6 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import 'look.dart';
-import 'machine_look.dart';
 import 'mark_motion.dart';
 import 'pane_signal.dart';
 import 'server.dart';
@@ -97,7 +96,7 @@ class _StatusFaceState extends State<StatusFace> {
         clipBehavior: Clip.none,
         children: [
           working
-              ? TurningRing(color: parseHexColor(pane.color) ?? scheme.primary, child: photo)
+              ? TurningRing(color: scheme.primary, child: photo)
               : SignalFrame(signal: signal, radius: outer / 2, percent: pane.compactPct, child: photo),
           if (badge != null)
             Positioned(

@@ -143,7 +143,7 @@ pub(crate) fn cell(g: &mut gpu::GpuRenderer, (x, y, w, h): Rect, p: &Person, mar
     if let Some(tone) = tone { ground = theme::lerp(ground, tone, 0.15); }
     let r = 9.0_f32.min(h * 0.3);
     g.round_rect_fill(x, y, w, h, r, ground);
-    // 보는 칸은 글자색 테를 두른다 — 바탕만 밝히면 어디를 보고 있는지 안 보이고, 기기색으로 두르면 노란 기기가 「확인」과 헷갈린다. 그 칸이 부르거나 뒤에서 돌면 상태의 테는 한 겹 안에 선다.
+    // 보는 칸은 창 테두리와 같은 색을 두른다 — 두 곳이 같은 칸을 가리킨다. 기기색으로 두르면 노란 기기가 「확인」과 헷갈린다. 그 칸이 부르거나 뒤에서 돌면 상태의 테는 한 겹 안에 선다.
     let inset = if seat.cur && !seat.drop { 3.0 } else { 0.0 };
     if seat.drop { g.round_rect_stroke(x, y, w, h, r, 1.5, theme::accent()); }
     else {
@@ -154,7 +154,7 @@ pub(crate) fn cell(g: &mut gpu::GpuRenderer, (x, y, w, h): Rect, p: &Person, mar
             g.round_rect_stroke(x, y, w, h, r, 1.5, PaneSignal::Behind.tone());
             crate::pane_signal::dash(g, (x, y, w, h), r, 1.5, ground);
         }
-        if seat.cur { g.round_rect_stroke(x, y, w, h, r, 2.0, theme::with_alpha(theme::text(), 0xd8)); }
+        if seat.cur { g.round_rect_stroke(x, y, w, h, r, 2.0, crate::pane_options::focus_tone()); }
     }
     let face = FACE.min(h - 6.0).min(w - 6.0);
     let narrow = w < 74.0;

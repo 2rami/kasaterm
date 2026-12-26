@@ -50,32 +50,39 @@ impl Header {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
 pub(crate) enum FocusColor {
-    Automatic,
     Accent,
     Palette,
     Text,
 }
 
 impl FocusColor {
-    pub(crate) const CHOICES: [(Self, &'static str, &'static str); 4] = [
-        (Self::Automatic, "auto", "자동"),
+    // 캐릭터 색을 따라가던 「자동」은 걷었다. 그 값(`auto`)이 저장된 사람은 첫 항목인 강조색이 된다.
+    pub(crate) const CHOICES: [(Self, &'static str, &'static str); 3] = [
         (Self::Accent, "accent", "강조색"),
         (Self::Palette, "palette", "팔레트"),
         (Self::Text, "text", "글자색"),
     ];
 
-    pub(crate) fn color(self, palette_index: u8) -> Option<[u8; 4]> {
+    fn color(self, palette_index: u8) -> [u8; 4] {
         match self {
-            Self::Automatic => None,
-            Self::Accent => Some(theme::accent()),
+            Self::Accent => theme::accent(),
             Self::Palette => {
                 let [r, g, b] = theme::ansi16(palette_index.into());
-                Some([r, g, b, 255])
+                [r, g, b, 255]
             }
-            Self::Text => Some(theme::fg()),
+            Self::Text => theme::fg(),
         }
     }
+}
+
+static FOCUS: [AtomicU8; 2] = [AtomicU8::new(0), AtomicU8::new(0)];
+
+/// 보는 칸을 두르는 색 — 창 테두리와 사이드바 배치도 칸이 같은 색을 쓴다.
+pub(crate) fn focus_tone() -> [u8; 4] {
+    let choice = FocusColor::CHOICES.get(usize::from(FOCUS[0].load(Ordering::Relaxed))).map_or(FocusColor::Accent, |c| c.0);
+    choice.color(FOCUS[1].load(Ordering::Relaxed))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -355,6 +362,8 @@ impl PaneOptions {
     pub(crate) fn publish(self) {
         self.motion.set();
         self.sidebar_text.set();
+        FOCUS[0].store(self.focus_color as u8, Ordering::Relaxed);
+        FOCUS[1].store(self.focus_palette_index, Ordering::Relaxed);
         crate::window_glass::set_tinted(self.material_tint);
     }
 
@@ -544,6 +553,9 @@ mod tests {
     fn pane_settings_keep_previous_defaults_and_bound_dimensions() {
         let defaults = PaneOptions::load(&json!({}));
         assert_eq!(defaults.padding(), (6.0, 0.0));
+        assert_eq!(defaults.focus_color, FocusColor::Accent);
+        assert_eq!(PaneOptions::load(&json!({"pane_focus_color": "auto"})).focus_color, FocusColor::Accent, "캐릭터 색을 따라가던 값은 강조색이 된다");
+        assert!(FocusColor::CHOICES.iter().enumerate().all(|(n, c)| c.0 as usize == n), "`focus_tone` 이 차례로 찾는다");
         assert_eq!(defaults.inactive_dim, 30);
         assert_eq!(defaults.close_grace, 10);
         assert!(defaults.autobalance);

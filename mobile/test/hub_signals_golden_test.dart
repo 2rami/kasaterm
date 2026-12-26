@@ -81,6 +81,8 @@ void main() {
       final server = Server(Uri.parse('http://127.0.0.1:1/'), client: MockClient((r) async => _answer(r)));
       await tester.pumpWidget(MaterialApp(
         theme: buildTheme(Brightness.dark),
+        // 걷는 그림이 어느 걸음에 찍힐지는 그림을 받는 때에 달려 있다 — 첫 걸음에 세워 비교한다.
+        builder: (context, child) => MediaQuery(data: MediaQuery.of(context).copyWith(disableAnimations: true), child: child!),
         home: HubScreen(server: server, prefs: const HubPrefs(), onChangeAddress: () async {}),
       ));
       await tester.pump();
@@ -91,6 +93,13 @@ void main() {
         }
       });
       await tester.pump();
+      // 걷는 그림은 진짜 시간으로 풀린다 — 기계가 바쁘면 얼굴이 선 채 찍히므로 올 때까지 기다린다.
+      final walked = find.descendant(of: find.byType(StudentWalk), matching: find.byType(RawImage));
+      for (var i = 0; i < 100 && walked.evaluate().isEmpty; i++) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+        await tester.pump();
+      }
+      expect(walked, findsOneWidget);
       final framed = {for (final f in tester.widgetList<SignalFrame>(find.byType(SignalFrame))) f.signal};
       expect(framed, {null, PaneSignal.yours, PaneSignal.trouble, PaneSignal.compacting, PaneSignal.behind});
       expect(find.text('62%'), findsOneWidget);

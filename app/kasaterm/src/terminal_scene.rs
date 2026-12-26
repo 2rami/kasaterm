@@ -1963,6 +1963,8 @@ impl App {
         let ask_picker = screen_text.ask_picker();
         let system_panel = agents_view || resume_picker || ask_picker
             || term.is_some_and(|source| crate::screenread::command_panel_top(&source.cells).is_some());
+        // 입력칸 줄·이름표 테두리는 창 테두리처럼 강조색이다. 캐릭터 색은 친 말·전한 말처럼 누가 한 말인지 가리는 글에만 쓴다.
+        let prompt_line = active_prompt_accent(agent_kind, system_panel, Some(theme::accent()));
         let prompt_accent = active_prompt_accent(
             agent_kind,
             system_panel,
@@ -2005,7 +2007,7 @@ impl App {
                 overlay_claude_session_label(
                     &mut composed,
                     &name,
-                    prompt_accent.unwrap_or_else(|| theme::accent()),
+                    theme::accent(),
                 );
             }
         }
@@ -2022,19 +2024,7 @@ impl App {
             let pad_y = 2.0;
             let col = pane
                 .color
-                .or_else(|| {
-                    // `true_char` 하나만 쓴다. `pane.character` 폴백이 있던
-                    // 동안 둘이 어긋났다 — 그 필드는 pane 단위라 탭이 둘이면
-                    // **마지막에 출력한 탭**이 이기고, 게다가 관문을 안 지난
-                    // 날것이라(session.rs 가 매 업데이트 복사) 셸 pane 에도
-                    // 색이 둘렸다(2026-08-22).
-                    true_char.as_deref().and_then(|n| {
-                        theme::character_accent_n(
-                            n,
-                            theme::character_ordinal(&ws.pane_character, &tab_pid),
-                        )
-                    })
-                })
+                .or(prompt_line)
                 .unwrap_or_else(theme::border);
             // ultracode pane 은 이 테두리도 입력박스 보더와 같은 위상으로
             // 숨쉰다(2026-08-17 「리네임되는 부분 테두리도 같이 숨쉬기되게」).
@@ -2483,9 +2473,9 @@ impl App {
             // 색만 보더와 함께 숨쉰다. 라벨 심기가 페인트보다 먼저다 —
             // 글자를 먼저 놓아야 style_prompt_box 가 같은 색을 입혀 준다.
             overlay_ultracode_label(&mut composed);
-            style_prompt_box(&mut composed, ultracode_breath(prompt_accent, t));
-        } else if let Some(accent) = prompt_accent {
-            style_prompt_box(&mut composed, accent);
+            style_prompt_box(&mut composed, ultracode_breath(prompt_line, t));
+        } else if let Some(line) = prompt_line {
+            style_prompt_box(&mut composed, line);
             // 칩 제거는 위 `runs_claude` 블록에서 이미 끝났다 — 여기서 한 번
         }
         // codex 자리의 세션 이름 배지. claude 는 CLI 가 /rename 뒤 스스로 위보더
@@ -2506,7 +2496,7 @@ impl App {
                 overlay_codex_session_label(
                     &mut composed,
                     &name,
-                    prompt_accent.unwrap_or_else(|| theme::accent()),
+                    theme::accent(),
                 );
             }
         }
