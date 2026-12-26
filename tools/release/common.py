@@ -15,7 +15,7 @@ FEED_PATHS = {(channel, platform): f"docs/kasaterm/v2/{channel}/{platform}.xml"
 MAC_FEED, WIN_FEED, PREVIEW_FEED, WIN_PREVIEW_FEED = (PAGES_URL + path.removeprefix("docs/") for path in FEED_PATHS.values())
 # 이음 버전 전까지의 앱은 예전 열쇠를 믿고 이 주소를 읽는다. 새 열쇠를 처음 실은 이음 버전에서 멈춘다(docs/update-keys.md).
 LEGACY_ED_PUBLIC_KEY = "E4tFAb2UND+0QhgTSv2pFYKIC3ReT/dLia20KHfZxKw="
-LEGACY_PREVIEW_FEED = PAGES_URL + "appcast-preview.xml"
+LEGACY_PREVIEW_FEED, LEGACY_MAC_FEED = PAGES_URL + "appcast-preview.xml", PAGES_URL + "appcast.xml"
 LEGACY_FEED_PATHS = {("stable", "macos"): ("docs/appcast.xml", "docs/kasaterm/stable/macos.xml"),
                      ("stable", "windows"): ("docs/appcast-win.xml", "docs/kasaterm/stable/windows.xml"),
                      ("preview", "macos"): ("docs/appcast-preview.xml", "docs/kasaterm/preview/macos.xml"),

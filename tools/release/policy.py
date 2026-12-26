@@ -9,7 +9,7 @@ import stat
 import tempfile
 import time
 
-from tools.release.common import LEGACY_PREVIEW_FEED, MAC_FEED, PREVIEW_FEED, Refused, version_tuple
+from tools.release.common import LEGACY_MAC_FEED, LEGACY_PREVIEW_FEED, MAC_FEED, PREVIEW_FEED, Refused, version_tuple
 
 REPOSITORY = "2rami/kasaterm"
 REMOTE_URL = "https://github.com/2rami/kasaterm.git"
@@ -168,6 +168,8 @@ def untagged_stale(plan, facts, backend):
     main moving on past the planned commit does not stale a plan: the tag stage merges the version commit into the new
     tip, so only commits already on main are released and versions still increase. Students push during the ~20 minute
     build, so requiring main to stay put meant no release ever went out."""
+    if plan["feed"]["source"] == LEGACY_PREVIEW_FEED:
+        return "planned before the feed address changed; wait for a new plan"
     if not backend.contains(plan["commit"], facts.get("main")):
         return "origin/main no longer contains the planned commit; wait for a new plan"
     want = version_tuple(plan.get("version"))
@@ -204,8 +206,11 @@ class Authorizer:
                 or any(platform not in current["platforms"] for platform in plan["platforms"])
                 or plan.get("device_ids") or plan.get("devices") or plan.get("ios_build")
                 or plan.get("stages") != fastpatch.STAGES
-                or plan.get("feed", {}).get("source") != PREVIEW_FEED or plan.get("feed", {}).get("windows") is not None
-                or plan.get("feed", {}).get("stable") not in (None, MAC_FEED)):
+                or plan.get("feed", {}).get("windows") is not None
+                or (plan.get("feed", {}).get("source"), plan.get("feed", {}).get("stable")) not in (
+                    (PREVIEW_FEED, None), (PREVIEW_FEED, MAC_FEED),
+                    # 주소를 바꾸기 전에 계획해 태그까지 올린 버전은 그 주소에서 끝낸다. 태그가 없으면 untagged_stale 이 버린다.
+                    (LEGACY_PREVIEW_FEED, None), (LEGACY_PREVIEW_FEED, LEGACY_MAC_FEED))):
             raise Refused("publication is outside the preview-only policy scope")
         version = version_tuple(plan.get("version"))
         minor = tuple(int(part) for part in current["minor"].split("."))

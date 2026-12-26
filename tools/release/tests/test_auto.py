@@ -263,6 +263,16 @@ class PolicyFixture(unittest.TestCase):
         self.engine.remote_url = "https://example.invalid/another.git"
         with self.assertRaises(Refused): self.auth()(plan_for(self.config), {}, FakeBackend(self.engine), "tag")
 
+    def test_a_plan_from_before_the_feed_address_changed_finishes_only_when_already_tagged(self):
+        plan = rehash({**plan_for(self.config), "feed": {"source": policy.LEGACY_PREVIEW_FEED, "windows": None, "stable": policy.LEGACY_MAC_FEED}})
+        with self.assertRaisesRegex(Refused, "feed address changed"):
+            self.auth(plan)(plan, {}, FakeBackend(self.engine), "tag")
+        self.engine.tags[plan["tag"]] = plan["commit"]
+        self.assertEqual(self.auth(plan)(plan, {}, FakeBackend(self.engine), "tag")["stage"], "tag")
+        mixed = rehash({**plan, "feed": {**plan["feed"], "stable": policy.MAC_FEED}})
+        with self.assertRaisesRegex(Refused, "scope"):
+            self.auth(mixed)(mixed, {}, FakeBackend(self.engine), "tag")
+
     def test_windows_rides_only_under_a_policy_sealed_with_windows(self):
         self.assertEqual(self.config["platforms"], ["macos", "windows"])
         both = rehash({**plan_for(self.config), "platforms": ["macos", "windows"]})

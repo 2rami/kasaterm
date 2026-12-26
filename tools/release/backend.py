@@ -20,8 +20,8 @@ import re
 import shutil
 
 from tools.release import build_hosts, deps, macsign, verify_hosts
-from tools.release.common import (CHANNEL_MANIFEST, Pending, Refused, channel_manifest, feed_fingerprint,
-                                  feed_item, fetch_feed, promotes, sha256_bytes, sha256_file, validate_channel_manifest,
+from tools.release.common import (CHANNEL_MANIFEST, LEGACY_ED_PUBLIC_KEY, LEGACY_MAC_FEED, LEGACY_PREVIEW_FEED, Pending, Refused,
+                                  channel_manifest, feed_fingerprint, feed_item, fetch_feed, promotes, sha256_bytes, sha256_file, validate_channel_manifest,
                                   version_tuple)
 
 REPO_SLUG = "2rami/kasaterm"
@@ -880,7 +880,9 @@ class RealBackend:
                 raise Refused(f"{label} 피드가 가리키는 파일이 릴리스 산출물과 다르다")
             if not key or not item["signature"]:
                 raise Refused(f"{label} 피드 EdDSA 서명이나 저장소 공개키가 없다")
-            if not ed25519_ok(self.runner, openssl, key, item["signature"], asset["path"], self.workdir / "sig"):
+            # 예전 주소의 이음 버전은 예전 열쇠로 서명한다(docs/update-keys.md).
+            signer = LEGACY_ED_PUBLIC_KEY if src in (LEGACY_PREVIEW_FEED, LEGACY_MAC_FEED) else key
+            if not ed25519_ok(self.runner, openssl, signer, item["signature"], asset["path"], self.workdir / "sig"):
                 raise Refused(f"{label} 피드 EdDSA 서명이 산출물과 맞지 않는다")
             seen[label] = sha256_bytes(raw)
             if label == platform:

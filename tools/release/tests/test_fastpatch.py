@@ -727,6 +727,10 @@ class LiveRunTests(Fixture):
         with self.assertRaisesRegex(Refused, "EdDSA 서명이 산출물과 맞지 않는다"):
             self.go(plan, "live", aid)
         self.ci_publish(plan)
+        # 예전 주소라면 태그에 박힌 열쇠가 아니라 예전 열쇠로 본다.
+        with mock.patch("tools.release.backend.LEGACY_PREVIEW_FEED", plan["feed"]["source"]):
+            with self.assertRaisesRegex(Refused, "EdDSA 서명이 산출물과 맞지 않는다"):
+                self.go(plan, "live", aid)
         self.write_feeds("0.3.0")
         with self.assertRaisesRegex(Refused, "더 새 버전"):
             self.go(plan, "live", aid)
