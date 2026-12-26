@@ -23,12 +23,17 @@ SCHEMA = "kasa-update/1"
 KEY_ID = "kasaterm-v2"
 PUBLIC_KEY = "+sI4SafNEDZ5uEd/MX1w816hZUK1Ldze7Bhfnx0uiYI="
 KEY_ENV = "KASA_UPDATE_MANIFEST_ED25519"
+# 예전 카사런처(~0.1.7)가 읽는 목록. 예전 피드와 함께 이음 버전에서 멈춘다(docs/update-keys.md).
+LEGACY_ROOT = "docs/kasaterm"
+LEGACY_KEY_ID = "kasaterm-v1"
+LEGACY_PUBLIC_KEY = "66fX+L2IgYIUqY3LQVpe++8D5K9ASwyraB0sN3obqrk="
+LEGACY_KEY_ENV = "KASA_UPDATE_MANIFEST_LEGACY_ED25519"
 SPARKLE = "{http://www.andymatuschak.org/xml-namespaces/sparkle}"
 PLATFORMS = {"macos": "darwin-arm64", "windows": "windows-amd64"}
 
 
-def channel_path(channel):
-    return f"{ROOT}/{channel}.json"
+def channel_path(channel, root=ROOT):
+    return f"{root}/{channel}.json"
 
 
 def document(channel, artifacts):
@@ -70,14 +75,14 @@ def artifact(raw, platform, revision, sha256):
 
 
 class Signer:
-    def __init__(self, openssl, private=None, public=PUBLIC_KEY):
-        self.openssl, self.private, self.public = openssl, private, public
+    def __init__(self, openssl, private=None, public=PUBLIC_KEY, key_id=KEY_ID):
+        self.openssl, self.private, self.public, self.key_id = openssl, private, public, key_id
         self.runner = Runner("local")
 
     def verify(self, raw, channel, scratch):
         try:
             envelope = json.loads(raw)
-            if envelope["key_id"] != KEY_ID:
+            if envelope["key_id"] != self.key_id:
                 raise ValueError("key_id")
             payload = base64.b64decode(envelope["payload"], validate=True)
             signature = envelope["signature"]
@@ -96,7 +101,7 @@ class Signer:
 
     def sign(self, channel, artifacts, scratch):
         if not self.private:
-            raise Refused(f"{KEY_ENV} 서명 키가 없다")
+            raise Refused(f"{self.key_id} 매니페스트 서명 키가 없다")
         payload = scratch / "manifest-payload"
         payload.write_bytes(encoded(document(channel, artifacts)))
         key = scratch / "manifest-private.pem"
@@ -110,7 +115,7 @@ class Signer:
             key.unlink(missing_ok=True)
         if result.returncode or len(result.stdout) != 64:
             raise Refused("매니페스트 Ed25519 서명 실패")
-        raw = encoded({"key_id": KEY_ID, "payload": b64(payload.read_bytes()), "signature": b64(result.stdout)})
+        raw = encoded({"key_id": self.key_id, "payload": b64(payload.read_bytes()), "signature": b64(result.stdout)})
         self.verify(raw, channel, scratch)
         return raw
 

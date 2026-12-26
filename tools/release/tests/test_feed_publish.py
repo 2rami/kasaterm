@@ -69,9 +69,9 @@ class FeedPublishTests(unittest.TestCase):
         sh(self.root, "git", "clone", "-q", str(self.remote), str(self.repo))
         self.asset = self.root / "kasaterm-v0.2.2.dmg"
         self.asset.write_bytes(b"verified and notarized artifact fixture")
-        self.feed = self.root / "candidate.xml"
-        self.feed.write_bytes(xml("0.2.2", self.sign(self.asset), self.asset.stat().st_size))
-        self.candidate = feed_publish.Candidate.read("macos", self.feed, self.asset, sha256_file(self.asset))
+        self.source_feed = self.root / "candidate.xml"
+        self.source_feed.write_bytes(self.feed("0.2.2", self.asset))
+        self.candidate = feed_publish.Candidate.read("macos", self.source_feed, self.asset, sha256_file(self.asset))
         self.release = {"isDraft": False, "isPrerelease": True,
                         "assets": [{"name": self.asset.name, "size": self.asset.stat().st_size, "digest": self.candidate.sha256}]}
         self.publisher = feed_publish.Publisher(self.repo, "v0.2.2", "preview", self.tagged,
@@ -90,6 +90,18 @@ class FeedPublishTests(unittest.TestCase):
         signature = subprocess.run([OPENSSL["path"], "pkeyutl", "-sign", "-inkey", str(self.key), "-rawin", "-in", str(path)],
                                    check=True, capture_output=True).stdout
         return base64.b64encode(signature).decode()
+
+    def feed(self, version, asset, key=None):
+        """generate_appcast 가 내는 모양 — 원문 뒤에 그 원문의 서명 블록이 붙는다."""
+        body = xml(version, self.sign(asset), asset.stat().st_size)
+        return body + self.signatures(body, key)
+
+    def signatures(self, body, key=None, length=None):
+        content = self.root / "feed-body"
+        content.write_bytes(body)
+        with mock.patch.object(self, "key", key or self.key):
+            signature = self.sign(content)
+        return f"<!-- sparkle-signatures:\nedSignature: {signature}\nlength: {len(body) if length is None else length}\n-->\n".encode()
 
     def advance(self, relative="other.txt", raw=b"concurrent work"):
         sh(self.writer, "git", "fetch", "-q", "origin", "main")
@@ -138,8 +150,15 @@ class FeedPublishTests(unittest.TestCase):
             for path in paths:
                 (self.writer / path).parent.mkdir(parents=True, exist_ok=True)
                 (self.writer / path).write_bytes(xml(version, "old", 1, platform))
-        for relative in (MAC_STABLE, WIN_STABLE):
+        for relative in FEED_PATHS.values():
             (self.writer / relative).write_bytes(b"<rss><channel/></rss>")
+        self.old_signer = update_manifest.Signer(OPENSSL["path"], self.old_key.read_text(), old_public, "kasaterm-v1")
+        signer = update_manifest.Signer(OPENSSL["path"], self.key.read_text(), self.public)
+        listed = {name: update_manifest.artifact(xml(version, base64.b64encode(bytes(64)).decode(), 1, platform), platform, self.old_commit,
+                                                 "sha256:" + "0" * 64) for platform, name in update_manifest.PLATFORMS.items()}
+        for channel in ("preview", "stable"):
+            (self.writer / f"docs/kasaterm/{channel}.json").write_bytes(self.old_signer.sign(channel, listed, self.root))
+            (self.writer / update_manifest.channel_path(channel)).write_bytes(signer.sign(channel, {}, self.root))
         self.commit("feeds of the old key")
         sh(self.writer, "git", "push", "-q", "origin", "main")
 
@@ -162,7 +181,7 @@ class FeedPublishTests(unittest.TestCase):
         sh(self.writer, "git", "push", "-q", "origin", "main", "HEAD:refs/tags/v0.2.3")
         asset = self.root / "kasaterm-v0.2.3.dmg"
         asset.write_bytes(b"next artifact")
-        candidate = feed_publish.Candidate("macos", xml("0.2.3", self.sign(asset), asset.stat().st_size), asset, sha256_file(asset))
+        candidate = feed_publish.Candidate("macos", self.feed("0.2.3", asset), asset, sha256_file(asset))
         publisher = feed_publish.Publisher(self.repo, "v0.2.3", "preview", tagged, [candidate], openssl=OPENSSL["path"], promote=True)
         publisher.release_view = lambda: {"isDraft": False, "isPrerelease": True, "assets": [
             {"name": asset.name, "size": asset.stat().st_size, "digest": candidate.sha256}]}
@@ -170,9 +189,10 @@ class FeedPublishTests(unittest.TestCase):
 
     def test_first_version_with_the_new_key_reaches_old_apps_and_the_old_feeds_stop_there(self):
         self.legacy_lane()
-        signed = self.candidate.raw + b"\n<!-- sparkle-signatures:\nedSignature: abc\nlength: 1\n-->\n"
+        signed = self.candidate.raw
         self.publisher.candidates = (feed_publish.Candidate("macos", signed, self.asset, self.candidate.sha256, self.sign_old(self.asset)),)
-        self.publisher.promote = True
+        self.publisher.promote, self.publisher.signer = True, update_manifest.Signer(OPENSSL["path"], self.key.read_text(), self.public)
+        self.publisher.legacy_signer = self.old_signer
         self.assertEqual(self.publisher.publish()["state"], "published")
         for channel in ("preview", "stable"):
             self.assertEqual(self.remote_file(FEED_PATHS[channel, "macos"]), signed)
@@ -181,14 +201,21 @@ class FeedPublishTests(unittest.TestCase):
                 self.assertEqual({**feed_publish.item(raw), "signature": ""}, {**feed_publish.item(signed), "signature": ""})
                 self.assertTrue(self.old_ok(raw, self.asset))
                 self.assertNotIn(b"sparkle-signatures", raw)
+            # 예전 런처는 목록을 예전 매니페스트 열쇠로, 파일을 예전 업데이트 열쇠로 확인한다.
+            listed = self.old_signer.verify(self.remote_file(f"docs/kasaterm/{channel}.json"), channel, self.root)
+            self.assertEqual((listed["darwin-arm64"]["version"], listed["windows-amd64"]["version"]), ("0.2.2", "0.2.1"))
+            self.assertEqual(listed["darwin-arm64"]["sparkle_ed25519"], self.sign_old(self.asset))
             # Windows 는 제 이음 버전이 나갈 때까지 그대로 둔다.
             self.assertEqual(feed_publish.item(self.remote_file(LEGACY_FEED_PATHS[channel, "windows"][0]))["version"], "0.2.1")
         self.assertEqual(self.publisher.publish()["state"], "already_published")
         self.assertEqual(set(self.publisher.published_feeds(self.publisher.current_main())),
                          {path for c in ("preview", "stable") for path in (FEED_PATHS[c, "macos"], *LEGACY_FEED_PATHS[c, "macos"])})
 
+        stopped = {path: self.remote_file(path) for path in ("docs/kasaterm/preview.json", "docs/kasaterm/stable.json")}
         publisher, candidate = self.next_version()
+        publisher.signer = self.publisher.signer
         self.assertEqual(publisher.publish()["state"], "published")
+        self.assertEqual(stopped, {path: self.remote_file(path) for path in stopped})
         self.assertEqual(self.remote_file(MAC_STABLE), candidate.raw)
         for channel in ("preview", "stable"):
             self.assertEqual(feed_publish.item(self.remote_file(LEGACY_FEED_PATHS[channel, "macos"][0]))["version"], "0.2.2")
@@ -199,6 +226,25 @@ class FeedPublishTests(unittest.TestCase):
         for signature, why in (("", "예전 열쇠 서명이 없다"), (self.sign(self.asset), "예전 열쇠의 서명이")):
             self.publisher.candidates = (feed_publish.Candidate("macos", self.candidate.raw, self.asset, self.candidate.sha256, signature),)
             with self.subTest(why=why), self.assertRaisesRegex(Refused, why):
+                self.publisher.publish()
+        # 파일 서명은 있어도 예전 런처가 읽는 목록을 못 만들면 멈춘다.
+        self.publisher.candidates = (feed_publish.Candidate("macos", self.candidate.raw, self.asset, self.candidate.sha256, self.sign_old(self.asset)),)
+        self.publisher.signer = update_manifest.Signer(OPENSSL["path"], self.key.read_text(), self.public)
+        with self.assertRaisesRegex(Refused, "예전 매니페스트"):
+            self.publisher.publish()
+        self.assertEqual(self.publisher.current_main(), before)
+
+    def test_a_mac_feed_the_app_would_reject_is_never_published(self):
+        stranger = self.root / "stranger.pem"
+        sh(self.root, OPENSSL["path"], "genpkey", "-algorithm", "ED25519", "-out", str(stranger))
+        body = xml("0.2.2", self.sign(self.asset), self.asset.stat().st_size)
+        before = self.publisher.current_main()
+        for name, raw in (("unsigned", body), ("another key", body + self.signatures(body, stranger)),
+                          ("wrong length", body + self.signatures(body, length=len(body) - 1)),
+                          ("changed after signing", body.replace(b"14 Dec", b"15 Dec") + self.signatures(body)),
+                          ("empty block", body + b"<!-- sparkle-signatures:\n-->\n")):
+            self.publisher.candidates = (feed_publish.Candidate("macos", raw, self.asset, self.candidate.sha256),)
+            with self.subTest(name), self.assertRaisesRegex(Refused, "맥 피드 자체의 서명"):
                 self.publisher.publish()
         self.assertEqual(self.publisher.current_main(), before)
 
@@ -289,7 +335,7 @@ class FeedPublishTests(unittest.TestCase):
         self.assertEqual(self.remote_file(MAC_PREVIEW), b"<rss><channel/></rss>")
 
     def test_changed_source_feed_cannot_replace_fixed_candidate(self):
-        self.feed.write_bytes(b"changed after snapshot")
+        self.source_feed.write_bytes(b"changed after snapshot")
         self.publisher.publish()
         self.assertEqual(self.remote_file(MAC_PREVIEW), self.candidate.raw)
 
@@ -435,10 +481,10 @@ class FeedPublishTests(unittest.TestCase):
     def test_signatures_are_rechecked_on_each_attempt(self):
         push = self.publisher.push
         with mock.patch.object(self.publisher, "push", side_effect=lambda commit: (self.advance(), push(commit))[1]), \
-                mock.patch.object(feed_publish, "ed25519_ok", side_effect=[True, False]) as verify:
+                mock.patch.object(feed_publish, "ed25519_ok", side_effect=[True, True, False]) as verify:
             with self.assertRaisesRegex(Refused, "EdDSA"):
                 self.publisher.publish()
-        self.assertEqual(verify.call_count, 2)
+        self.assertEqual(verify.call_count, 3)
         self.assertEqual(self.remote_file(MAC_PREVIEW), b"<rss><channel/></rss>")
 
     def pages_site(self):

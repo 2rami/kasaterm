@@ -18,6 +18,7 @@ from tools.release.common import (CHANNEL_MANIFEST, FEED_PATHS, LEGACY_ED_PUBLIC
 from tools.release.proc import Http, Runner
 
 SLUG = "2rami/kasaterm"
+FEED_SIGNATURES = b"<!-- sparkle-signatures:\n"
 SPARKLE = "{http://www.andymatuschak.org/xml-namespaces/sparkle}"
 
 
@@ -116,7 +117,7 @@ class Publisher:
         if not tool.get("path"):
             raise Refused(tool["why"])
         self.openssl = tool["path"]
-        self.signer = signer
+        self.signer, self.legacy_signer = signer, None
 
     @property
     def channels(self):
@@ -197,13 +198,27 @@ class Publisher:
                 raise Refused("릴리스 산출물이 검증한 해시·크기와 다르다")
             if not ed25519_ok(self.runner, self.openssl, public, value["signature"], candidate.asset, scratch):
                 raise Refused("appcast EdDSA 서명이 고정한 산출물과 다르다")
+            if candidate.platform == "macos" and not self.feed_signed(candidate.raw, public, scratch):
+                raise Refused("맥 피드 자체의 서명이 없거나 태그의 공개키와 맞지 않다 — 앱이 이 피드를 거절한다")
             values[candidate.platform] = value
         replacements = []
         for channel in self.channels:
             replacements.extend(self.stage(channel, base, scratch, values))
-            for candidate in self.candidates:
-                replacements.extend(self.bridge(channel, candidate, base, scratch))
+            replacements.extend(self.bridge(channel, base, scratch))
         return replacements
+
+    def feed_signed(self, raw, public, scratch):
+        """앱과 같은 규칙(Sparkle 2.9.3 `SPUExtractAppcastContent`) — 마지막 서명 블록 앞의 바이트 전부가 서명 대상이다."""
+        at = raw.rfind(FEED_SIGNATURES)
+        end = raw.find(b"-->", at)
+        if at < 0 or end < 0:
+            return False
+        lines = raw[at + len(FEED_SIGNATURES):end].decode(errors="replace").splitlines()
+        fields = {name.strip(): value.strip() for name, _, value in (line.partition(":") for line in lines)}
+        content = scratch / "feed-content"
+        content.write_bytes(raw[:at])
+        return (fields.get("length") == str(at)
+                and ed25519_ok(self.runner, self.openssl, public, fields.get("edSignature", ""), content, scratch))
 
     def public_key(self, commit):
         script = self.git("show", f"{commit}:scripts/build-app.sh").stdout.decode()
@@ -212,15 +227,32 @@ class Publisher:
             raise Refused("검증한 태그의 Sparkle 공개키가 없다")
         return public[1].strip()
 
-    def bridge(self, channel, candidate, base, scratch):
-        """예전 열쇠를 믿는 앱이 읽는 주소에 새 열쇠를 처음 실은 버전을 예전 열쇠로 서명해 올리고, 그 뒤로는 멈춰 둔다."""
+    def bridge(self, channel, base, scratch):
+        """예전 열쇠를 믿는 앱과 런처가 읽는 주소에 새 열쇠를 처음 실은 버전을 예전 열쇠로 서명해 올리고, 그 뒤로는 멈춰 둔다."""
+        replacements, moved = [], {}
+        for candidate in self.candidates:
+            raw = self.bridged(channel, candidate, base, scratch)
+            if raw:
+                replacements.extend((path, raw) for path in LEGACY_FEED_PATHS[channel, candidate.platform])
+                moved[update_manifest.PLATFORMS[candidate.platform]] = update_manifest.artifact(
+                    raw, candidate.platform, self.commit, candidate.sha256)
+        if moved and self.signer:
+            if not self.legacy_signer:
+                raise Refused("예전 매니페스트 서명 키가 없다 — 이대로 내면 예전 런처가 이음 버전을 못 받는다")
+            path = update_manifest.channel_path(channel, update_manifest.LEGACY_ROOT)
+            assets = self.legacy_signer.verify(self.file_at(base, path), channel, scratch)
+            replacements.append((path, self.legacy_signer.sign(channel, {**assets, **moved}, scratch)))
+        return replacements
+
+    def bridged(self, channel, candidate, base, scratch):
+        """이번 버전이 이 플랫폼의 이음 버전이면 예전 주소에 실을 피드."""
         paths = LEGACY_FEED_PATHS[channel, candidate.platform]
         previous = item(self.file_at(base, paths[0]), empty=True)
         if not previous:
-            return []
+            return None
         self.git("fetch", "-q", "--no-tags", "--depth=1", self.remote, "refs/tags/v" + previous["version"])
         if self.public_key("FETCH_HEAD") != LEGACY_ED_PUBLIC_KEY:
-            return []
+            return None
         if not candidate.legacy_signature:
             raise Refused(f"{paths[0]} 에 실을 예전 열쇠 서명이 없다 — 이대로 내면 이미 깔린 앱이 업데이트를 못 받는다")
         if not ed25519_ok(self.runner, self.openssl, LEGACY_ED_PUBLIC_KEY, candidate.legacy_signature, candidate.asset, scratch):
@@ -230,7 +262,7 @@ class Publisher:
             raise Refused("예전 주소의 항목이 새 주소의 항목과 다르다")
         if version_tuple(previous["version"]) >= version_tuple(self.tag):
             raise Refused(f"{paths[0]} 에 더 새 버전이 있다")
-        return [(path, raw) for path in paths]
+        return raw
 
     def stage(self, channel, base, scratch, values):
         """한 채널의 피드·서명 매니페스트에 검증한 후보를 싣는다. 바뀌는 파일만 돌려준다."""
@@ -349,8 +381,12 @@ class Publisher:
             raise Refused("게시 커밋의 피드가 검증한 후보와 다르다")
         if self.signer:
             for channel in self.channels:
-                manifest = update_manifest.channel_path(channel)
-                expected[manifest] = self.file_at(commit, manifest)
+                roots = [update_manifest.ROOT]
+                if any(path in expected for candidate in self.candidates for path in LEGACY_FEED_PATHS[channel, candidate.platform]):
+                    roots.append(update_manifest.LEGACY_ROOT)
+                for root in roots:
+                    manifest = update_manifest.channel_path(channel, root)
+                    expected[manifest] = self.file_at(commit, manifest)
         site = self.pages_api("GET")
         if (site.get("build_type") != "legacy" or site.get("source") != {"branch": "main", "path": "/docs"}
                 or site.get("html_url") != PAGES_URL):
@@ -456,7 +492,10 @@ def published_preview(repo, tag, scratch, remote="origin"):
         asset = Path(scratch) / name
         if not download.ok or not asset.is_file():
             raise Refused(f"{name} 를 받지 못했다")
-        candidates.append(Candidate(platform, raw, asset.resolve(), sha256_file(asset)))
+        legacy = LEGACY_FEED_PATHS["preview", platform][0]
+        bridged = item(git("show", f"{main}:{legacy}"), empty=True) if git("ls-tree", main, "--", legacy).strip() else None
+        candidates.append(Candidate(platform, raw, asset.resolve(), sha256_file(asset),
+                                    bridged["signature"] if bridged and bridged["version"] == tag[1:] else ""))
     if not candidates:
         raise Refused(f"main 의 preview 피드가 {tag} 를 가리키지 않는다 — 나간 preview 버전만 정식으로 올린다")
     return commit, candidates
@@ -499,12 +538,15 @@ def main(argv=None):
                 raise Refused("--from-preview 는 --promote 와 함께, 후보·채널·커밋 인자 없이 쓴다")
             args.channel = "preview"
             args.commit, candidates = published_preview(args.repo, args.tag, held.name)
-        private = os.environ.pop(update_manifest.KEY_ENV, None)
+        private, legacy = (os.environ.pop(name, None) for name in (update_manifest.KEY_ENV, update_manifest.LEGACY_KEY_ENV))
         publisher = Publisher(args.repo, args.tag, args.channel, args.commit, candidates, promote=args.promote)
         if args.sign_manifest:
             if not private:
                 raise Refused(f"{update_manifest.KEY_ENV} 서명 키가 없다")
             publisher.signer = update_manifest.Signer(publisher.openssl, private)
+            if legacy:
+                publisher.legacy_signer = update_manifest.Signer(publisher.openssl, legacy, update_manifest.LEGACY_PUBLIC_KEY,
+                                                                 update_manifest.LEGACY_KEY_ID)
         result = publisher.publish(args.attempts)
         if args.deploy_pages:
             result["pages"] = publisher.deploy_pages(result)

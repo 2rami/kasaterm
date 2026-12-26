@@ -539,6 +539,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           KASA_UPDATE_MANIFEST_ED25519: ${{ secrets.KASA_UPDATE_MANIFEST_ED25519_V2 }}
+          KASA_UPDATE_MANIFEST_LEGACY_ED25519: ${{ secrets.KASA_UPDATE_MANIFEST_ED25519 }}
           PLATFORMS: ${{ needs.resolve.outputs.platforms }}
           RELEASE_CHANNEL: ${{ needs.resolve.outputs.channel }}
           RELEASE_COMMIT: ${{ needs.resolve.outputs.commit }}
