@@ -1,4 +1,4 @@
-use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::atomic::{AtomicU8, AtomicU32, Ordering};
 use std::time::Duration;
 
 use serde_json::{Value, json};
@@ -50,6 +50,7 @@ impl Header {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
 pub(crate) enum FocusColor {
     Automatic,
     Accent,
@@ -59,13 +60,13 @@ pub(crate) enum FocusColor {
 
 impl FocusColor {
     pub(crate) const CHOICES: [(Self, &'static str, &'static str); 4] = [
-        (Self::Automatic, "auto", "자동"),
+        (Self::Automatic, "auto", "캐릭터 색"),
         (Self::Accent, "accent", "강조색"),
         (Self::Palette, "palette", "팔레트"),
         (Self::Text, "text", "글자색"),
     ];
 
-    pub(crate) fn color(self, palette_index: u8) -> Option<[u8; 4]> {
+    fn color(self, palette_index: u8) -> Option<[u8; 4]> {
         match self {
             Self::Automatic => None,
             Self::Accent => Some(theme::accent()),
@@ -76,6 +77,24 @@ impl FocusColor {
             Self::Text => Some(theme::fg()),
         }
     }
+}
+
+static FOCUS: [AtomicU8; 2] = [AtomicU8::new(0), AtomicU8::new(0)];
+/// 지금 보는 칸에 있는 캐릭터의 색(0x00RRGGBB)과 켜짐(최상위 비트). 셸처럼 캐릭터가 없으면 0.
+static WATCHED: AtomicU32 = AtomicU32::new(0);
+
+pub(crate) fn set_watched(character: Option<[u8; 4]>) {
+    WATCHED.store(character.map_or(0, |c| 1 << 31 | u32::from(c[0]) << 16 | u32::from(c[1]) << 8 | u32::from(c[2])), Ordering::Relaxed);
+}
+
+/// 보는 칸을 두르는 색. 창 테두리와 사이드바 배치도 칸이 여기 한 곳에서 받는다 — 따로 정하던 때는 창은 캐릭터 색, 배치도는 흰색이라
+/// 같은 칸을 가리키는지 안 읽혔다.
+pub(crate) fn focus_tone() -> [u8; 4] {
+    let choice = FocusColor::CHOICES.get(usize::from(FOCUS[0].load(Ordering::Relaxed))).map_or(FocusColor::Automatic, |c| c.0);
+    let watched = WATCHED.load(Ordering::Relaxed);
+    choice.color(FOCUS[1].load(Ordering::Relaxed))
+        .or((watched != 0).then_some([(watched >> 16) as u8, (watched >> 8) as u8, watched as u8, 255]))
+        .unwrap_or_else(theme::accent)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -355,6 +374,8 @@ impl PaneOptions {
     pub(crate) fn publish(self) {
         self.motion.set();
         self.sidebar_text.set();
+        FOCUS[0].store(self.focus_color as u8, Ordering::Relaxed);
+        FOCUS[1].store(self.focus_palette_index, Ordering::Relaxed);
         crate::window_glass::set_tinted(self.material_tint);
     }
 
@@ -544,6 +565,8 @@ mod tests {
     fn pane_settings_keep_previous_defaults_and_bound_dimensions() {
         let defaults = PaneOptions::load(&json!({}));
         assert_eq!(defaults.padding(), (6.0, 0.0));
+        assert_eq!(defaults.focus_color, FocusColor::Automatic, "고르지 않으면 보는 칸의 캐릭터 색이다");
+        assert!(FocusColor::CHOICES.iter().enumerate().all(|(n, c)| c.0 as usize == n), "`focus_tone` 이 차례로 찾는다");
         assert_eq!(defaults.inactive_dim, 30);
         assert_eq!(defaults.close_grace, 10);
         assert!(defaults.autobalance);

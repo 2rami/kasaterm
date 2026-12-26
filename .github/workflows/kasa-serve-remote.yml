@@ -6,7 +6,7 @@ name: kasa-serve remote
 # - controller 의 버전 흐름(Release 실행·피드)과 따로 돈다. 늦거나 실패해도 맥·Windows 게시는 막히지 않는다 — 그 버전에서는
 #   ssh 주소 접속이 「이 버전의 서버를 받지 못했다」로 서고, KASATERM_REMOTE_SERVE_DIR 로 손으로 구운 것을 줄 수 있다.
 # - 릴리스는 controller 가 만든다. 여기서는 만들지 않고, 생길 때까지 기다렸다가 붙인다. 이미 붙은 자산은 덮어쓰지 않는다.
-# - Linux 는 musl 정적 실행 파일이다 — 배포 버전·glibc 버전과 상관없이 돈다. 각 CPU 의 러너에서 alpine 컨테이너로 굽는다.
+# - Linux 는 musl 정적 실행 파일이다 — 배포 버전·glibc 버전과 상관없이 돈다. 각 CPU 의 러너에서 굽기만 alpine 컨테이너로 한다.
 # - LFS 그림은 받지 않는다. 그림 창구(학생 얼굴)는 비지만, 이 서버의 일은 셸을 쥐고 거울로 내주는 것이다.
 #
 # 수동 실행(workflow_dispatch, tag=vX.Y.Z): 이 워크플로가 생기기 전의 버전이나, 붙이기가 멈춘 버전에 다시 붙인다.
@@ -38,22 +38,22 @@ jobs:
           - triple: aarch64-unknown-linux-musl
             runner: ubuntu-24.04-arm
     runs-on: ${{ matrix.runner }}
-    container: rust:1.98.1-alpine
     timeout-minutes: 90
     env:
       ASSET: kasa-serve-web-${{ matrix.triple }}
     steps:
-      - name: 굽기 도구
-        run: apk add --no-cache git musl-dev build-base perl cmake linux-headers
       - uses: actions/checkout@v4
         with:
           ref: ${{ inputs.tag || github.ref }}
-          lfs: false
+      # 잡 전체를 alpine 컨테이너로 돌리지 않는다 — JavaScript 액션(checkout·upload-artifact)이 Arm64 alpine 에서 안 돌아
+      # aarch64 만 매번 실패했다. 액션은 러너에서, 굽기만 컨테이너에서 한다.
       # 빌드 표식(git rev)을 읽으려면 컨테이너 사용자와 다른 소유의 checkout 을 git 이 믿어야 한다.
       - name: 굽기
         run: |
-          git config --global --add safe.directory "$GITHUB_WORKSPACE"
-          cargo build --release -p kasa-serve --bin kasa-serve-web
+          docker run --rm -v "$GITHUB_WORKSPACE:/src" -w /src rust:1.98.1-alpine sh -euc '
+            apk add --no-cache git musl-dev build-base perl cmake linux-headers >/dev/null
+            git config --global --add safe.directory /src
+            cargo build --release -p kasa-serve --bin kasa-serve-web'
       - name: 버전 확인
         run: |
           set -eu

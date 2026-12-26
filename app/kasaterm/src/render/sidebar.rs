@@ -561,7 +561,7 @@ pub(super) fn paint_edges(g: &mut gpu::GpuRenderer, s: &Strip, e: &Edges<'_>) {
                     view_top + t * fade_h,
                     tab_strip_w - 1.0,
                     strip_h,
-                    theme::with_alpha(theme::panel_bg(), a),
+                    theme::with_alpha(theme::rooms_bg(), a),
                 );
             }
         }
@@ -575,7 +575,7 @@ pub(super) fn paint_edges(g: &mut gpu::GpuRenderer, s: &Strip, e: &Edges<'_>) {
                     view_bottom - fade_h + t * fade_h,
                     tab_strip_w - 1.0,
                     strip_h,
-                    theme::with_alpha(theme::panel_bg(), a),
+                    theme::with_alpha(theme::rooms_bg(), a),
                 );
             }
         }

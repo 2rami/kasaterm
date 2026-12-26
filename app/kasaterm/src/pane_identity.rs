@@ -89,7 +89,12 @@ pub(crate) const DEVICE_COLOR_PRESETS: &[(&str, [u8; 4])] = &[
 const DEVICE_SHADE: f32 = 0.65;
 
 /// 그 기기의 색. 같은 기계를 기기마다 다른 이름으로 불러도 기기 id 로 같은 색이 된다.
-fn machine_tint(label: &str) -> [u8; 4] {
+/// 기기마다 갈리는 설정을 적는 열쇠 — 부르는 이름이 기기마다 달라도 같은 기계면 같다.
+pub(crate) fn device_key(label: &str) -> String {
+    with_device_colors(|c| identity_key(&c.aliases, label)).unwrap_or_else(|| normalize_device(label))
+}
+
+pub(crate) fn machine_tint(label: &str) -> [u8; 4] {
     let key = normalize_device(label);
     with_device_colors(|c| {
         c.overrides
@@ -100,11 +105,6 @@ fn machine_tint(label: &str) -> [u8; 4] {
     })
     .flatten()
     .unwrap_or_else(|| hashed_device_color(&key))
-}
-
-/// 섞지 않은 기기 색 — 바탕이 아니라 가는 선에 쓴다.
-pub(crate) fn device_line(machine: &str) -> [u8; 4] {
-    theme::enforce_contrast_at(machine_tint(machine), theme::panel_bg(), 4.5)
 }
 
 pub(crate) fn device_shade(base: [u8; 4], machine: &str) -> [u8; 4] {
@@ -544,6 +544,23 @@ fn write_overrides(
 
 fn stamp(at: &mut serde_json::Map<String, serde_json::Value>, label: &str, ms: u64) {
     at.insert(label.trim().to_string(), serde_json::json!(ms));
+}
+
+/// 고를 수 있는 기기 색. 자동 배정(`DEVICE_COLOR_PRESETS`)보다 넓다 — 회색은 물들이지 않으려는 사람 몫이다.
+pub(crate) const DEVICE_COLOR_CHOICES: &[(&str, &str)] = &[
+    ("노랑", "#d09a22"), ("주황", "#e0793a"), ("빨강", "#d94f4f"), ("분홍", "#e65a96"), ("보라", "#9e68e6"),
+    ("파랑", "#4c86e4"), ("청록", "#1aac9c"), ("초록", "#5aa84a"), ("회색", "#8a8f99"),
+];
+
+/// 그 기기에 고른 색을 적는다. `None` 이면 자동 배정으로 돌아간다. 바꾼 시각이 다른 기기의 옛 색을 이긴다.
+pub(crate) fn choose_device_color(label: &str, hex: Option<&str>) {
+    let aliases = current_aliases();
+    let key = identity_key(&aliases, label);
+    write_overrides(|map, at| {
+        forget_device(map, at, &aliases, &key);
+        if let Some(hex) = hex { map.insert(label.trim().to_string(), serde_json::json!(hex)); }
+        stamp(at, label, now_ms());
+    });
 }
 
 fn current_aliases() -> HashMap<String, String> {

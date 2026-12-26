@@ -49,7 +49,7 @@ Nagle 이 프레임마다 상대의 지연 ACK(40ms)를 기다리게 해 요청 
   (`HostName 127.0.0.1`·`Port 18722`·`HostKeyAlias` 로 미니 호스트키를 따로 둔다). Cloudflare `access ssh` 길이 흔들릴 때 쓰는 기본 길.
   Cloudflare 터널 주소 `kasaterm-mini.debimarlene.com`(미니 터널 ingress 맨 위)도 같은 곳을 가리키지만 서울(ICN)에서 미니
   커넥터까지 0.5MB/s 라 안 쓴다(역터널 100MB/s, 폰 설치 파일 8MB/s). 역터널이 죽으면 Caddyfile 두 곳을 그 주소로 바꿔 넘긴다.
-- **설치 링크는 서울 관문이 내준다**(2026-12-26 부터). `adhoc.sh` 가 올린 버전을 `gateway.sh sync-install` 이 서울에 놓고, 설치 페이지·
+- **설치 링크는 서울 관문이 내준다**(2026-12-26 부터). 폰 앱은 빌드한 맥에서 서명까지 끝내 서울에 바로 놓고(`mobile/tool/adhoc_seoul.py` — 등록된 기기가 서명에 다 들었는지와 올라간 파일의 해시를 본다), 설치 페이지·
   매니페스트·ipa·새 버전 알림(`/relay/install/latest`)이 모두 거기서 나간다. 새 기기를 스스로 등록하는 단계는 프로파일을 다시 서명할
   macOS 키체인이 있어야 해서 서울에서는 꺼져 있다. 미니의 설치 전용 관문(8790)은 아직 돌지만 바깥에서 닿지 않는다.
 - **서울 관문**: systemd `kasa-relay`(사용자 `kasa-relay`, `--bind 127.0.0.1 --port 8790 --state /var/lib/kasa-relay/relay-state.json`),

@@ -157,6 +157,22 @@ pub(super) fn device_icons(s: &Snapshot) -> Group {
     if s.device_icons.is_empty() { icons.footer("연결된 기기가 있으면 여기에 보여요") } else { icons }
 }
 
+/// 기기마다 다른 사이드바 색과 하는 중 날씨. 날씨는 「작업 표시」에서 날씨를 골라 둔 때만 내리므로 그때만 고르게 둔다.
+pub(super) fn device_looks(s: &Snapshot) -> Group {
+    let mut looks = Group::new(Some("기기 배경"));
+    let falling = s.weather.enabled && s.weather.style == RainStyle::Showers && s.weather.indicator(crate::weather::indicator::Phase::Working).weather.is_some();
+    for row in s.device_icons.iter() {
+        let name = crate::render::pane_identity::device_name(&row.label);
+        let name = if row.local { format!("{name} · 이 기기") } else { name };
+        let mut picks = vec![Control::Popup(super::device_colors(row).into_iter().map(|(label, on, act)| Choice::new(label, on, act)).collect())];
+        if falling { picks.push(Control::Popup(super::device_weathers(s, row).into_iter().map(|(label, on, act)| Choice::new(label, on, act)).collect())); }
+        looks.push(Row::new(name, "", Some(Control::Inline(picks)))
+            .icon(RowArt::new(Art { key: format!("device-icon:{}", row.icon), image: device_icon_image }, 18.0).template()));
+    }
+    looks.footer(if falling { "고른 색은 그 기기를 볼 때 사이드바와 창 바탕에 번지고, 날씨는 그 기기에서 일하는 칸에 내려요" }
+        else { "고른 색은 그 기기를 볼 때 사이드바와 창 바탕에 번져요" })
+}
+
 fn text(s: &Snapshot) -> Group {
     let contrasts = theme::CONTRAST_PRESETS
         .iter()
@@ -192,6 +208,9 @@ fn weather(s: &Snapshot) -> Vec<Group> {
             ws.amount,
             &|amount| if work { levels[amount.index()] } else { amount.label() },
         )))));
+    }
+    if mark == Some(wm::WorkMark::Rain) {
+        pick.push(Row::new("터미널 글자 뒤에도 내리기", "", Some(Control::Switch { on: ws.behind, toggle: act(Change::Behind(!ws.behind)) })));
     }
     let open = s.disclosures.contains("weather");
     let mut main = Group::new(None).row(Row::new("날씨 표현", "", Some(Control::Segmented(vec![

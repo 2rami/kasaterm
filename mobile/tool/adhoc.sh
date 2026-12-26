@@ -10,12 +10,15 @@
 # 기기: asc.py devices 로 보고 asc.py device <UDID> <이름> 으로 더한다. 자동 서명이 내보낼 때 그때 등록된 기기
 # 전부로 프로파일을 새로 받으므로, 기기를 더했으면 다시 구워야 그 기기에 깔린다.
 #
-# 올리기: 관문 기계(KASA_INSTALL_HOST, 기본 nachoneko)의 ~/.config/kasaterm/relay-install/<token>/ 에 ssh 로
-# 쓰고, 관문(gateway_install.rs)이 /relay/install/<token>/ 으로 내준다. token 은 버전마다 새로 뽑는 추측 불가
+# 올리기: 서울 관문(ssh 별칭 KASANET_RELAY_SSH, 기본 kasanet-relay)의 상태 폴더 relay-install/<token>/ 에 바로
+# 놓고, 관문(gateway_install.rs)이 /relay/install/<token>/ 으로 내준다. token 은 버전마다 새로 뽑는 추측 불가
 # 문자열이고 그 자체가 링크의 자격이다 — itms-services 는 인증 헤더를 못 싣는다. 지금 버전과 바로 앞 버전만 남긴다.
 #
-# 관문 기계에 서명기(adhoc_sign.py, 올릴 때마다 asc.py 와 함께 부친다)가 준비돼 있으면 공개 전에 거기서 다시
-# 서명한다 — 링크로 새로 등록된 기기까지 든 프로파일로, 그 기계의 키로. 준비는 그 기계에서 한 번:
+# 서명은 이 맥에서 내보낼 때 끝난다. 다른 맥을 거치면 서명이 멀쩡해도 그 사이 바뀌지 않았다고 말할 수 없어서
+# (2026-12-25 미니 감염) 기본 길에서 재서명을 뺐다.
+#
+# KASA_INSTALL_HOST=<맥> 을 주면 옛 길이다 — 그 맥의 서명기(adhoc_sign.py, 올릴 때마다 asc.py 와 함께 부친다)가 링크로
+# 새로 등록된 기기까지 든 프로파일로 다시 서명하고, 서울에는 gateway.sh sync-install 로 놓는다. 준비는 그 맥에서 한 번:
 #   ~/.local/share/kasa-relay/adhoc/adhoc_sign.py setup
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -30,7 +33,7 @@ for a in "$@"; do
 done
 out=build/ios/adhoc
 # 관문 기계 자신에서 돌면(서명 준비가 여기 있으면) ssh 없이 바로 쓰고, 아카이브도 서명 없이 해 둔 뒤 여기서 서명한다.
-if [ -z "${KASA_INSTALL_HOST:-}" ] && [ -f "$HOME/.config/kasaterm/asc/adhoc/cert.json" ]; then host=local; else host=${KASA_INSTALL_HOST:-nachoneko}; fi
+if [ -z "${KASA_INSTALL_HOST:-}" ] && [ -f "$HOME/.config/kasaterm/asc/adhoc/cert.json" ]; then host=local; else host=${KASA_INSTALL_HOST:-seoul}; fi
 origin=${KASA_INSTALL_ORIGIN:-https://kasaterm.kasa.page}
 remote=.config/kasaterm/relay-install
 
@@ -86,6 +89,9 @@ fi
 [ -f "$out/kasaterm.ipa" ] && [ -f "$out/meta.json" ] || { echo "올릴 ipa 가 없다 — 먼저 tool/adhoc.sh --no-publish" >&2; exit 1; }
 token=$(python3 -c 'import secrets; print(secrets.token_urlsafe(24))')
 up=".up-$token"
+if [ "$host" = seoul ]; then
+  python3 tool/adhoc_seoul.py "$out" "$token"
+else
 tooldir=.local/share/kasa-relay/adhoc
 # 원격 기본 셸(zsh)은 빈 글롭에서 멈추므로 bash 로 돈다. 경로는 관문 기계의 홈 기준.
 on_host() { if [ "$host" = local ]; then (cd "$HOME" && bash -s -- "$@"); else ssh -o ConnectTimeout=10 "$host" bash -s -- "$@"; fi; }
@@ -118,15 +124,15 @@ for d in */; do
   [ "$d" = "$3" ] || [ "$d" = "$prev" ] || [ "$(bundle_of "$d")" != "$mine" ] || rm -rf -- "$d"
 done
 SH
+fi
 
-# 관문은 서울(네이버)에 있고 설치 창구만 미니에 남았다 — 폰 앱의 새 버전 알림(latest)·관리 화면은 서울이 기기 토큰과
-# 함께 보므로 버전을 서울에도 놓는다(docs/seoul-gateway.md).
+# 설치 링크와 새 버전 알림은 서울 관문이 내준다(docs/seoul-gateway.md). 다른 맥에서 서명했으면 그 버전을 서울로 옮긴다.
 # 맨 위에서 이미 mobile/ 로 들어왔다 — `$0` 이 상대 경로면 여기서 다시 따라가면 어긋난다.
 seoul_sync="$(cd .. && pwd)/tools/kasa-gateway-seoul/gateway.sh"
 if [ "$host" = local ]; then
   # 관문 기계(미니)엔 서울 관리 ssh 가 없다 — 설치 링크는 되지만 폰의 새 버전 알림은 서울이 버전을 받아야 뜬다.
   echo "주의: 서울 관문에는 아직 이 버전이 없다 — 서울 관리 별칭(kasanet-relay)이 있는 기계에서 tools/kasa-gateway-seoul/gateway.sh sync-install" >&2
-elif [ -x "$seoul_sync" ]; then
+elif [ "$host" != seoul ] && [ -x "$seoul_sync" ]; then
   KASA_MINI_SSH="$host" "$seoul_sync" sync-install >/dev/null \
     || echo "주의: 서울 관문에 버전을 못 놓았다 — tools/kasa-gateway-seoul/gateway.sh sync-install" >&2
 fi

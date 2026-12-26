@@ -337,6 +337,8 @@ impl App {
         remote: &[indicator::RemoteIndicator],
         active: Option<&str>,
         guard: Option<[f32; 4]>,
+        grounds: &[[u8; 4]],
+        covers: &[[f32; 4]],
     ) -> Option<gpu::Frame> {
         let v = self.weather.verdict();
         self.weather.indicators.clear();
@@ -355,6 +357,7 @@ impl App {
         let surfaces = if showers { tabs } else { panes };
         let headless = panes.iter().filter(|p| showers && !tabs.iter().any(|t| t.0 == p.0));
         let mut rims = Vec::new();
+        let here = if s.devices.is_empty() { String::new() } else { crate::render::pane_identity::device_key(crate::info::local_machine_name()) };
         let surfaces = surfaces.iter().chain(headless).map(|p| (p, false)).chain(sidebar.iter().map(|p| (p, true)));
         for ((id, x, y, w, h), small) in surfaces {
             if places.len() == gpu::MAX_PLACES { break; }
@@ -374,7 +377,10 @@ impl App {
                     Some(Phase::Idle | Phase::Done) if failed => Some(Phase::Error),
                     phase => phase,
                 };
-                let rule = phase.map(|p| s.indicator(p)).unwrap_or_default();
+                let rule = phase.map(|p| {
+                    let there = if s.devices.is_empty() { None } else { kasa_remote::remote::remote_info(&tab).map(|r| crate::render::pane_identity::device_key(&r.label)) };
+                    s.indicator_on(p, there.as_deref().unwrap_or(&here))
+                }).unwrap_or_default();
                 let amount = model::work_rain_amount(&s, over, rule.weather.is_some());
                 if amount == RainAmount::None && rule.edges == 0 && !self.weather.showers.contains_key(&key) { continue; }
                 self.weather.indicators.insert(key, rule);
@@ -406,6 +412,16 @@ impl App {
                         places.push(Place { key, kind: PlaceKind::Backdrop, rect, amount, focused, guard: None });
                     }
                 }
+                // 터미널 글자 뒤의 날씨. 칸 바탕색인 점에만 그려 글자·그림은 그대로 남는다.
+                if let Some(ground) = panes.iter().position(|p| p.0 == *id).and_then(|n| grounds.get(n)).filter(|_| s.behind) {
+                    let key = key_of(&format!("behind:{id}"));
+                    let top = head.map_or(card[1], |h| h[1] + h[3]).max(card[1]);
+                    self.weather.indicators.insert(key, Indicator { edges: 0, ..rule });
+                    places.push(Place {
+                        key, kind: PlaceKind::Behind, rect: [card[0] + 1.5, top, (card[2] - 3.0).max(0.0), (card[1] + card[3] - 1.5 - top).max(0.0)],
+                        amount, focused, guard: Some(ground.map(|v| f32::from(v) / 255.0)),
+                    });
+                }
                 // 프로세스바는 지금 탭과 칸 몸을 한 덩어리로 감싼 윤곽을 돈다.
                 if rule.edges != 0 {
                     let key = key_of(&format!("edge:{id}"));
@@ -427,7 +443,7 @@ impl App {
         if showers {
             for row in remote {
                 if places.len() == gpu::MAX_PLACES { break; }
-                let rule = s.indicator(row.phase);
+                let rule = s.indicator_on(row.phase, &row.device);
                 let amount = if rule.weather.is_some() { s.amount } else { RainAmount::None };
                 if let Some(t) = row.done_until_ms {
                     self.weather.next_indicator_change = Some(self.weather.next_indicator_change.map_or(t, |cur| cur.min(t)));
@@ -435,6 +451,11 @@ impl App {
                 if amount == RainAmount::None && rule.edges == 0 && !self.weather.showers.contains_key(&row.key) { continue; }
                 self.weather.indicators.insert(row.key, rule);
                 places.push(Place { key: row.key, kind: PlaceKind::Pane, rect: row.rect, amount, focused: false, guard: None });
+            }
+            if s.behind && places.iter().any(|p| p.kind == PlaceKind::Behind) {
+                places.extend(covers.iter().take(gpu::MAX_PLACES - places.len()).enumerate().map(|(n, rect)| Place {
+                    key: key_of(&format!("cover{n}")), kind: PlaceKind::Cover, rect: *rect, amount: RainAmount::None, focused: false, guard: None,
+                }));
             }
             self.weather.showers.retain(|key, _| places.iter().any(|p| p.key == *key));
             self.weather.places = places;
@@ -505,7 +526,10 @@ impl WeatherState {
             regions.n = [st.places.len() as f32, accent[0] as f32 / 255.0, accent[1] as f32 / 255.0, accent[2] as f32 / 255.0];
             for (i, place) in st.places.iter().enumerate() {
                 regions.rect[i] = physical(place.rect);
-                regions.c[i] = place.guard.map_or([0.0; 4], physical);
+                regions.c[i] = match place.kind {
+                    PlaceKind::Behind => place.guard.unwrap_or_default(),
+                    _ => place.guard.map_or([0.0; 4], physical),
+                };
                 let rule = st.indicators.get(&place.key).copied().unwrap_or_default();
                 regions.a[i][2] = rule.edges as f32;
                 regions.b[i][1] = match place.kind {
@@ -513,6 +537,8 @@ impl WeatherState {
                     PlaceKind::Floor => -1.0,
                     PlaceKind::Backdrop => -2.0,
                     PlaceKind::Outline => -3.0,
+                    PlaceKind::Behind => -4.0,
+                    PlaceKind::Cover => -5.0,
                     _ => 0.0,
                 };
                 if place.amount != RainAmount::None {
@@ -544,7 +570,7 @@ impl WeatherState {
                 globals: gpu::Globals {
                     res: [w, h, 1.0 / w, 1.0 / h],
                     t: [st.shower_time, dt, scale, crate::theme::radius_md()],
-                    rain: [if s.beads { 1.0 } else { 0.0 }, s.wind() * 0.68, 0.0, if v.moving { 1.0 } else { 0.0 }],
+                    rain: [if s.beads { 1.0 } else { 0.0 }, s.wind() * 0.68, if crate::theme::current_is_light() { 1.0 } else { 0.0 }, if v.moving { 1.0 } else { 0.0 }],
                     rip: [0.0; 4],
                 },
                 places: regions, buttons: gpu::ButtonsU::zeroed(), canvas: win,
@@ -589,7 +615,7 @@ impl WeatherState {
             let kind = match p.kind {
                 PlaceKind::Pane => 0.0,
                 PlaceKind::Panel => 1.0,
-                PlaceKind::Bar | PlaceKind::Floor | PlaceKind::Backdrop | PlaceKind::Outline => 2.0,
+                PlaceKind::Bar | PlaceKind::Floor | PlaceKind::Backdrop | PlaceKind::Outline | PlaceKind::Behind | PlaceKind::Cover => 2.0,
             };
             let rewet = s.rewet_secs as f32;
             let mist = if s.effects.mist && p.kind == PlaceKind::Pane && p.amount != RainAmount::None { ps.mist_target(rewet) } else { 0.0 };

@@ -82,14 +82,14 @@ fn bead(p: vec2f, amount: f32, seed: f32) -> vec2f {
   return mask * vec2f(0.025 + 0.19 * smoothstep(0.0, 0.83, -q.y + 0.22 * q.x), rim * 0.52 + glint * 0.32);
 }
 
-fn atmosphere(p: vec2f, t: f32, amount: f32, wind: f32, moving: f32, opacity: f32, ink: vec3f) -> vec4f {
+fn atmosphere(p: vec2f, t: f32, amount: f32, wind: f32, moving: f32, opacity: f32, ink: vec3f, day: f32, veil: f32) -> vec4f {
   let q = p / vec2f(148.0, 73.0) - vec2f(t * (0.06 + 0.11 * wind), t * 0.012);
   let cloud = 0.58 * haze(q) + 0.29 * haze(q * 2.13 + 11.0) + 0.13 * haze(q * 4.31);
   let canopy = 1.0 - smoothstep(24.0, 330.0, p.y);
-  let shade = (0.10 + 0.22 * amount) * (0.23 + 0.77 * canopy) * smoothstep(0.11, 0.83, cloud) * opacity;
+  let shade = (0.10 + 0.22 * amount) * (0.23 + 0.77 * canopy) * smoothstep(0.11, 0.83, cloud) * opacity * veil;
   let rain = moving * smoothstep(0.28, 1.0, opacity) * (falling(p, t, wind, amount, 0.05) +
       falling(p, t, wind, amount, 0.48) + falling(p, t, wind, amount, 1.0));
-  let gleam = min(rain, 0.63);
+  let gleam = min(rain * (1.0 + 0.9 * day), 0.63 + 0.17 * day);
   let sky = mix(vec3f(0.08, 0.14, 0.21), vec3f(0.48, 0.59, 0.70), cloud);
   return vec4f(sky * shade * (1.0 - gleam) + ink * gleam, shade + gleam * (1.0 - shade));
 }
@@ -117,7 +117,8 @@ fn cloudBank(uv: vec2f, clock: f32, cover: f32, wind: f32) -> vec4f {
     let relief = cloudField(q + vec2f(0.11, 0.18)) - field - uv.y * 0.16;
     let light = clamp(0.58 + 1.7 * relief + 0.28 * (1.0 - uv.y), 0.0, 1.0);
     let color = mix(vec3f(0.24, 0.31, 0.41), vec3f(0.83, 0.87, 0.91), light);
-    return wash(color, mass * (0.18 + 0.21 * cover));
+    // 밝은 테마의 바탕은 구름보다 밝아 구름이 얼룩으로 앉는다.
+    return wash(color, mass * (0.18 + 0.21 * cover) * (1.0 - 0.6 * g.rain.z));
 }
 
 fn skyScene(p: vec2f, size: vec2f, clock: f32, variant: f32, wind: f32) -> vec4f {
@@ -184,7 +185,8 @@ fn snowScene(p: vec2f, size: vec2f, clock: f32, variant: f32, wind: f32, amount:
     if (variant == 2.0 || variant == 5.0) { density = 0.93; }
     if (drift) { sweep += 1.45; speed = 83.0; }
     if (ice) { speed = 196.0; }
-    var sky = cloudBank(uv, clock, 0.60, sweep);
+    // 구름이 짙으면 눈송이가 묻히고 뒤의 글자도 뿌옇다.
+    var sky = cloudBank(uv, clock, 0.60, sweep) * 0.4;
     if (variant == 3.0) { sky = skyScene(p, size, clock, 1.0, wind); }
     let farSnow = flakes(p, clock, sweep, 16.0, speed * 0.56, density, 1.10, ice);
     var nearSnow = flakes(p + 19.0, clock, sweep, 32.0, speed, density, 2.6, ice);
@@ -448,7 +450,11 @@ fn fs_showers(in: VOut) -> @location(0) vec4f {
     let under = textureSampleLevel(frame, samp, in.uv, 0.0);
     let base = under.rgb;
     let luminance = dot(base, vec3f(0.21, 0.72, 0.07));
-    let ink = mix(vec3f(0.77, 0.87, 0.96), vec3f(0.35, 0.48, 0.60), smoothstep(0.38, 0.85, luminance));
+    // 밝은 테마는 바탕이 물빛보다 밝아, 같은 짙기로는 선이 안 보인다. 더 짙은 물빛을 더 진하게 긋는다.
+    let day = g.rain.z;
+    let ink = mix(vec3f(0.77, 0.87, 0.96), mix(vec3f(0.35, 0.48, 0.60), vec3f(0.17, 0.38, 0.66), day), smoothstep(0.38, 0.85, luminance));
+    // 글자 위를 지나는 물은 옅게 — 어두운 테마의 글자는 밝고, 밝은 테마의 글자는 어둡다.
+    let glyph = mix(smoothstep(0.42, 0.75, luminance), 1.0 - smoothstep(0.34, 0.66, luminance), day);
     let owner = region_any(px);
     var col = base;
     if (owner >= 0) {
@@ -463,7 +469,7 @@ fn fs_showers(in: VOut) -> @location(0) vec4f {
         if (pill > 0.0) {
             let cover = clamp(rimDistance(local, size, pill) * g.t.z + 0.5, 0.0, 1.0) * opacity;
             // 탭 글자 위에서는 옅게 — 날씨가 제목을 지우지 않게.
-            let keep = 1.0 - 0.75 * smoothstep(0.5, 0.8, luminance);
+            let keep = 1.0 - 0.75 * glyph;
             if (cover > 0.0) {
                 let sky = conditionLayer(local, size, g.t.x, material, variant, g.rain.y, amount, 1.0, ink, g.rain.w);
                 col = col * (1.0 - sky.a * cover * keep) + sky.rgb * cover * keep;
@@ -474,7 +480,9 @@ fn fs_showers(in: VOut) -> @location(0) vec4f {
                 var water = vec2f(0.0);
                 if (g.rain.x > 0.5) { water = bead(local, rate, rg.a[owner].w) * opacity; }
                 let backdrop = rainSky(local, size, g.t.x, variant, g.rain.y, opacity);
-                let sky = overLayer(backdrop, atmosphere(px / g.t.z, g.t.x, rate, g.rain.y, g.rain.w, opacity, ink));
+                // 물안개는 칸의 둥근 모서리를 따른다. 밝은 바탕에 깔면 때가 낀 네모로 보여 빗줄기만 남긴다.
+                let shape = clamp(rimDistance(local, size, 6.0) * g.t.z + 0.5, 0.0, 1.0);
+                let sky = overLayer(backdrop, atmosphere(px / g.t.z, g.t.x, rate, g.rain.y, g.rain.w, opacity, ink, day, 1.0 - 0.85 * day)) * shape * (1.0 - 0.55 * glyph * day);
                 col = base * (1.0 - sky.a) + sky.rgb;
                 col = col * (1.0 - water.x - water.y) + vec3f(0.81, 0.90, 0.96) * water.y;
             } else {
@@ -485,6 +493,30 @@ fn fs_showers(in: VOut) -> @location(0) vec4f {
         if (rg.a[owner].z > 0.0 && pill == 0.0) {
             col = barOver(col, ink, edge_light(local, size, rg.a[owner].z, g.t.x, g.rain.w));
         }
+    }
+    var covered = false;
+    for (var i = 0; i < i32(rg.n.x); i++) {
+        if (rg.b[i].y == -5.0 && inside(px, rg.rect[i])) { covered = true; break; }
+    }
+    // 터미널 글자 뒤 — 칸 바탕색에 가까운 점에만 그린다. 글자와 그림, 칠해진 줄은 제 색 그대로다.
+    for (var i = 0; i < i32(rg.n.x); i++) {
+        if (covered || rg.b[i].y != -4.0 || !inside(px, rg.rect[i])) { continue; }
+        let bare = 1.0 - smoothstep(0.03, 0.13, length(base / max(under.a, 0.001) - rg.c[i].xyz));
+        if (bare <= 0.0) { break; }
+        let local = (px - rg.rect[i].xy) / g.t.z;
+        let size = max(rg.rect[i].zw / g.t.z, vec2f(1.0));
+        let shape = clamp(rimDistance(local + vec2f(0.0, 40.0), size + vec2f(0.0, 40.0), g.t.w) * g.t.z + 0.5, 0.0, 1.0);
+        let amount = rg.b[i].z;
+        var sky = vec4f(0.0);
+        if (rg.a[i].x == 0.0) {
+            sky = overLayer(rainSky(local, size, g.t.x, rg.a[i].y, g.rain.y, rg.b[i].w),
+                atmosphere(px / g.t.z, g.t.x, rainRate(amount, rg.a[i].y), g.rain.y, g.rain.w, rg.b[i].w, ink, day, 0.3 * (1.0 - day)));
+        } else {
+            sky = conditionLayer(local, size, g.t.x, rg.a[i].x, rg.a[i].y, g.rain.y, amount, rg.b[i].w, ink, g.rain.w);
+        }
+        sky *= bare * shape * 0.7;
+        col = col * (1.0 - sky.a) + sky.rgb;
+        break;
     }
     for (var i = 0; i < i32(rg.n.x); i++) {
         if (rg.b[i].y != -3.0 || !inside(px, rg.rect[i])) { continue; }
@@ -513,7 +545,7 @@ fn fs_showers(in: VOut) -> @location(0) vec4f {
             let p = px / g.t.z;
             let rain = falling(p, g.t.x, g.rain.y, rate, 0.05) + falling(p + 5.0, g.t.x, g.rain.y, rate, 0.22)
                 + falling(p, g.t.x, g.rain.y, rate, 0.48) + falling(p + 9.0, g.t.x, g.rain.y, rate, 0.75);
-            col = mix(col, ink, min(rain * 1.7, 0.8) * open);
+            col = mix(col, ink, min(rain * (1.7 + 0.7 * day), 0.8) * open);
         }
         for (var i = 0; i < i32(rg.n.x); i++) {
             let dropAlpha = smoothstep(0.28, 1.0, rg.b[i].w);
@@ -525,8 +557,8 @@ fn fs_showers(in: VOut) -> @location(0) vec4f {
                 let hit = splash(local - vec2f(0.0, size.y), size.x, size.y, g.t.x, rainRate(rg.b[i].z, rg.a[i].y),
                     g.rain.y, rg.a[i].w);
                 // 뒤쪽 탭 이름과 단추 위를 지나는 방울은 옅게.
-                let keep = 1.0 - 0.8 * smoothstep(0.42, 0.75, luminance);
-                col = mix(col, ink, max(hit.x * 0.80, hit.y * 0.95) * keep * dropAlpha);
+                let keep = 1.0 - 0.8 * glyph;
+                col = mix(col, ink, max(hit.x * 0.80, hit.y * (0.95 - 0.25 * day)) * keep * dropAlpha);
                 continue;
             }
             if (rg.a[i].x != 0.0 || rg.b[i].y > 0.0 || dropAlpha <= 0.0 || local.y < -32.0 || local.y > 2.0 ||

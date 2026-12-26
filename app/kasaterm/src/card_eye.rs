@@ -81,6 +81,11 @@ pub(crate) fn visible_images(slots: &[InlineSlot]) -> Vec<InlineSlot> {
     slots.iter().filter(|s| !s.key.starts_with("result:") || shown(&s.key)).cloned().collect()
 }
 
+/// 칸 그림들이 실제로 보이는 자리.
+pub(crate) fn seen_rects(slots: &[InlineSlot]) -> Vec<[f32; 4]> {
+    slots.iter().map(visible).filter(|r| r.2 > 0.0 && r.3 > 0.0).map(|r| [r.0, r.1, r.2, r.3]).collect()
+}
+
 fn visible(slot: &InlineSlot) -> Rect {
     crate::inline_media::intersection(slot.rect, slot.clip)
 }

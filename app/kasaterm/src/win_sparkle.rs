@@ -26,7 +26,7 @@ pub(crate) const STABLE_FEEDS: FeedUrls = FeedUrls {
 impl UpdatePolicy {
     /// 다음 확인까지 — 맥 자동 받기(`PROBE_EVERY`)와 수동(Info.plist `SUScheduledCheckInterval`) 그대로.
     pub(crate) fn probe_every(self) -> Duration {
-        Duration::from_secs(if self.automatic { 3600 } else { 86_400 })
+        Duration::from_secs(if self.automatic { 600 } else { 86_400 })
     }
 }
 
@@ -107,7 +107,7 @@ mod tests {
         assert_eq!(STABLE_FEEDS.primary, "https://update.kasa.page/kasaterm/v2/stable/windows.xml");
         assert_eq!(STABLE_FEEDS.fallback, "https://2rami.github.io/kasaterm/kasaterm/v2/stable/windows.xml");
         assert_eq!((UpdatePolicy { automatic: true }.probe_every(), UpdatePolicy { automatic: false }.probe_every()),
-                   (Duration::from_secs(3600), Duration::from_secs(86_400)));
+                   (Duration::from_secs(600), Duration::from_secs(86_400)));
     }
 
     #[test]

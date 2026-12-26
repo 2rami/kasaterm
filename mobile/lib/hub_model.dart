@@ -9,6 +9,7 @@ import 'hub_snapshot.dart';
 import 'machine_look.dart';
 import 'push.dart';
 import 'server.dart';
+import 'weather/store.dart' show weather;
 
 /// 쪽지에서 그 학생에게 보낸 답 — 앱이 도는 동안만 기억한다.
 class NoteReply {
@@ -502,6 +503,7 @@ class HubModel extends ChangeNotifier {
       if (m != null && m.isNotEmpty && !_disposed) {
         rootName = m;
         _rootNameOf = id;
+        weather.homeDevice = id;
         _save();
         notifyListeners();
       }

@@ -2518,10 +2518,8 @@ impl App {
         // (`❯`+배경) 오탐되므로 통째로 건너뛴다.
         if !system_panel {
             let accent = prompt_accent.unwrap_or_else(|| theme::accent());
-            let base = theme::pane_bg();
-            let light = base[0] as u16 + base[1] as u16 + base[2] as u16 > 380;
-            let amount = if light { 0.10 } else { 0.18 };
-            let fill = tint_toward([base[0], base[1], base[2]], accent, amount);
+            let fill = message_fill(accent);
+            restyle_codex_prompt_bands(&mut composed, &foreground, accent);
             let mut r = 0;
             while r < composed.len() {
                 let Some(band) = user_prompt_band(&composed[r]) else {

@@ -1625,6 +1625,9 @@ impl App {
         self.spring_sidebar_device();
         self.spring_sidebar_room();
         let sidebar_frame = self.sidebar_frame();
+        // 기기를 바꾸면 색이 툭 갈리지 않고 번져 간다.
+        let glass = self.gpu.as_ref().is_some_and(|g| g.window_material());
+        theme::set_device_wash(crate::sidebar_navigation::wash(&self.info).map(|c| self.info.navigation.glide.at("device-wash", c.map(f32::from)).map(|v| v.round().clamp(0.0, 255.0) as u8)), glass);
         self.info.navigation.local_content_h = self.sidebar_local_content_h();
         self.refresh_activity();
         self.info.navigation.scroll = self.sidebar_scroll_px.clamp(0.0, self.sidebar_max_scroll(sb_win_h));
@@ -2222,6 +2225,10 @@ impl App {
             };
             (ws.active_pane.clone(), chars, agents, overridden_handles)
         };
+        // 캐릭터 색은 에이전트가 도는 칸에만 — 맨 셸에 남의 캐릭터 색이 둘리면 「저기 누가 있다」로 읽힌다.
+        crate::pane_options::set_watched(focus_preview.as_ref().or(active_pane.as_ref())
+            .filter(|id| claude_panes.contains(*id) && !agents_view_panes.contains(*id))
+            .and_then(|id| theme::character_accent_n(pane_chars.get(id)?, theme::character_ordinal(&pane_chars, id))));
         let settings_window_open = self.settings_window_open();
         self.refresh_sidebar_tools(tray_alert.as_ref(), settings_window_open);
         let onboarding_title = self.onboarding_modal();
@@ -2294,7 +2301,7 @@ impl App {
                 } else {
                     (sb_paint_w, if guide_col_w > 0.0 { guide_col_x } else { win_px.0 / scale })
                 };
-                let base = crate::window_glass::over_material(theme::titlebar_bg());
+                let base = crate::window_glass::over_material(theme::window_ground());
                 let win_h = win_px.1 / scale;
                 if tree_col_w > 0.0 {
                     let (tree_l, tree_r) = (tree_col_x.clamp(left, right), (tree_col_x + tree_col_w).clamp(left, right));
@@ -2308,7 +2315,7 @@ impl App {
                 }
             } else {
                 let win_h = win_px.1 / scale;
-                g.backdrop_rect(0.0, 0.0, win_px.0 / scale, win_h, theme::titlebar_bg());
+                g.backdrop_rect(0.0, 0.0, win_px.0 / scale, win_h, theme::window_ground());
                 // 비치는 창에서는 기둥도 바탕과 함께 깐다. 나중에 불투명하게 칠하면 사이드바만 막혀 보인다.
                 if g.backdrop_clear() {
                     if tree_col_w > 0.0 {
@@ -2318,14 +2325,15 @@ impl App {
                         g.backdrop_rect(guide_col_x, 0.0, guide_col_w, win_h, guide_col_bg);
                     }
                     if sb_paint_w > 0.0 {
-                        g.backdrop_rect(sb_paint_x, 0.0, sb_paint_w, win_h, theme::panel_bg());
+                        g.backdrop_rect(sb_paint_x, 0.0, sb_paint_w, win_h, theme::rooms_bg());
                     }
                 }
             }
             let card_radius = theme::radius_md();
-            for ((_, x, y, w, h), slot) in footer_slots.iter().zip(&slots) {
-                g.backdrop_round_rect((*x, *y, *w, *h), card_radius,
-                    kasa_gridview::palette::toward(theme::pane_bg(), theme::receded_ground(), slot.recede));
+            // 초점 없는 칸은 물러난 색이다. 글자 뒤 날씨도 이 색을 보고 그릴 자리를 가린다.
+            let grounds: Vec<[u8; 4]> = slots.iter().map(|s| kasa_gridview::palette::toward(theme::pane_bg(), theme::receded_ground(), s.recede)).collect();
+            for ((_, x, y, w, h), ground) in footer_slots.iter().zip(&grounds) {
+                g.backdrop_round_rect((*x, *y, *w, *h), card_radius, *ground);
             }
             if let Some(seat) = seat_card {
                 g.backdrop_round_rect(seat.tuple(), card_radius, theme::pane_bg());
@@ -2341,6 +2349,7 @@ impl App {
             }
             // 가린 결과 그림은 칠하지도 돌리지도 않고, 미리보기로도 안 연다 — 자리엔 `card_eye` 의 띠가 선다.
             let shown_images = crate::card_eye::visible_images(&inline_slots);
+            let covers = crate::card_eye::seen_rects(&shown_images);
             paint_inline_images_below(g, &shown_images);
             g.draw_cells(&slot_views);
             paint_status_model_icons(g, &status_model_icons);
@@ -2567,10 +2576,10 @@ impl App {
             let tint = |color| if material { crate::window_glass::over_material(color) } else if clear { [0; 4] } else { color };
             // 칸 머리가 띠에 앉는 배치에서는 그 밑에 첫 줄 글자가 이미 서 있다 — 바탕 칠이 띠까지 덮었으니 다시 칠하지 않는다.
             if !material && !clear && !crate::band_layout() {
-                g.rect(0.0, 0.0, win_px.0 / scale, crate::layout_top(), theme::titlebar_bg());
+                g.rect(0.0, 0.0, win_px.0 / scale, crate::layout_top(), theme::window_ground());
             }
             if sb_paint_w > 0.0 {
-                g.rect(sb_paint_x, 0.0, sb_paint_w, sb_win_h, tint(theme::panel_bg()));
+                g.rect(sb_paint_x, 0.0, sb_paint_w, sb_win_h, tint(theme::rooms_bg()));
                 let seam = if sidebar_on_right { sb_paint_x } else { sb_paint_w - 1.0 };
                 g.rect(seam, 0.0, 1.0, sb_win_h, theme::border());
             }
@@ -2589,7 +2598,7 @@ impl App {
             let band_over = crate::band::now() == crate::band::Band::Over;
             if band_over {
                 g.begin_layer(crate::layer::Layer::Band as u8);
-                crate::band::paint(g, &band_rects, if self.tabs_on_top { theme::titlebar_bg() } else { theme::panel_bg() });
+                crate::band::paint(g, &band_rects, if self.tabs_on_top { theme::window_ground() } else { theme::rooms_bg() });
                 g.end_layer();
             }
             let over = |g: &mut gpu::GpuRenderer, on: bool| match (band_over, on) {
@@ -4223,29 +4232,13 @@ impl App {
                     let head = active_pills.iter()
                         .find(|(id, ..)| id == fid && headered.contains(fid.as_str()))
                         .map(|(_, x, _, w, _)| (*x, *w, card.1 + (theme::PANE_CARD_BORDER + PANE_HEADER_HEIGHT).min(*fbox_h)));
-                    // 학생색은 claude 가 도는 pane 에만 — 순수 셸에 남의 학생색이 둘러지면
-                    // 「저 pane 에 누가 있다」로 잘못 읽힌다. 목록 보기는 앱 강조색을 따른다.
-                    let edge_col = if agents_view_panes.contains(fid.as_str()) {
-                        Some(theme::accent())
-                    } else {
-                        pane_chars
-                            .get(fid.as_str())
-                            .filter(|_| claude_panes.contains(fid.as_str()))
-                            .and_then(|n| {
-                                theme::character_accent_n(n, theme::character_ordinal(&pane_chars, fid))
-                            })
-                    };
                     if self.pane_options.highlight && self.pane_options.focus_opacity > 0
                         && (zoom_focus || (is_split && focused))
                     {
-                        let border_col = self.pane_options.focus_color.color(self.pane_options.focus_palette_index).or(edge_col)
-                            .or(Some(accent));
-                        if let Some(col) = border_col {
-                            let alpha = (u16::from(col[3]) * u16::from(self.pane_options.focus_opacity) / 100) as u8;
-                            let col = theme::with_alpha(col, alpha);
-                            let t = if zoom_focus { 2.0_f32 } else { 1.5_f32 };
-                            draw_head_ring(g, card, head, card_radius, t, col);
-                        }
+                        let col = crate::pane_options::focus_tone();
+                        let col = theme::with_alpha(col, (u16::from(col[3]) * u16::from(self.pane_options.focus_opacity) / 100) as u8);
+                        let t = if zoom_focus { 2.0_f32 } else { 1.5_f32 };
+                        draw_head_ring(g, card, head, card_radius, t, col);
                     }
                     // 끝난 순간의 번쩍 — 지금 탭과 칸 몸을 한 덩어리로 감싼 윤곽을 따라 밝았다 걷힌다. 머리 줄을 통째로 칠하던 때는 탭 밖의
                     // 빈 자리까지 물들어 창에서 떨어진 띠로 떠 보였다. 보고 있는 칸은 데스크톱 알림이 안 떠서 이것이 유일한 표시다.
@@ -4531,7 +4524,7 @@ impl App {
             });
             if let Some(seat) = seat_card {
                 let ring = (self.pane_options.highlight && self.pane_options.focus_opacity > 0).then(|| {
-                    let col = self.pane_options.focus_color.color(self.pane_options.focus_palette_index).unwrap_or_else(theme::accent);
+                    let col = crate::pane_options::focus_tone();
                     theme::with_alpha(col, (u16::from(col[3]) * u16::from(self.pane_options.focus_opacity) / 100) as u8)
                 });
                 draw_drag_seat(g, seat, carried.as_ref().or(self.drag_carry.as_ref()), ring, card_radius, chrome_font, theme::ICON_SIZE);
@@ -4911,6 +4904,8 @@ impl App {
                 &remote,
                 weather_focus.as_deref(),
                 weather_guard,
+                &grounds,
+                &covers,
             );
             let cut = self.theme_fx_cut(scale);
             let g = self.gpu.as_mut().unwrap();

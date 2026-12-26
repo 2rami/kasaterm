@@ -709,6 +709,47 @@ fn store_palette(p: &Palette) {
     }
 }
 
+/// 지금 보는 기기의 색(0x00RRGGBB)과 켜짐(최상위 비트), 유리 창(그다음 비트). 사이드바와 창 바탕에 옅게 번진다.
+static DEVICE_WASH: AtomicU32 = AtomicU32::new(0);
+
+/// 기기가 하나뿐이면 `None` — 가를 것이 없다.
+pub(crate) fn set_device_wash(color: Option<[u8; 4]>, glass: bool) {
+    let packed = color.map_or(0, |c| 1 << 31 | u32::from(glass) << 30 | u32::from(c[0]) << 16 | u32::from(c[1]) << 8 | u32::from(c[2]));
+    DEVICE_WASH.store(packed, Ordering::Relaxed);
+}
+
+fn device_washed(base: [u8; 4], share: f32) -> [u8; 4] {
+    let packed = DEVICE_WASH.load(Ordering::Relaxed);
+    if packed == 0 { return base; }
+    let tint = [(packed >> 16) as u8, (packed >> 8) as u8, packed as u8, base[3]];
+    washed(base, tint, share, current_is_light(), packed & (1 << 30) != 0)
+}
+
+/// 유리 창은 이 색을 반투명으로 얹어 절반이 뒤의 회색에 묻힌다. 그만큼 진하게 섞는다.
+fn washed(base: [u8; 4], tint: [u8; 4], share: f32, light: bool, glass: bool) -> [u8; 4] {
+    if light { return lerp(base, tint, if glass { share * 1.4 } else { share }); }
+    // 어두운 바탕에는 같은 밝기의 깊은 색을 섞는다. 밝은 색을 그대로 얹으면 노랑이 올리브빛으로 탁해진다.
+    let depth = if glass { 62 } else { 34 };
+    let deep = [0, 1, 2, 3].map(|i| if i == 3 { base[3] } else { (u32::from(tint[i]) * depth / 100) as u8 });
+    lerp(base, deep, share * 2.6)
+}
+
+/// 방 목록이 앉는 사이드바 바탕.
+pub(crate) fn rooms_bg() -> [u8; 4] {
+    device_washed(panel_bg(), if current_is_light() { 0.17 } else { 0.15 })
+}
+
+/// 칸 둘레로 보이는 창 바탕. 사이드바와 한 색이면 경계가 사라져 조금 옅다.
+pub(crate) fn window_ground() -> [u8; 4] {
+    device_washed(titlebar_bg(), if current_is_light() { 0.11 } else { 0.10 })
+}
+
+/// 방 목록의 칸 바탕. 밝은 테마의 칸은 흰 쪽으로 떠오른다 — 글자색을 섞으면 바탕과 같은 회색이라 칸이 안 보인다.
+pub(crate) fn seat_ground(raised: f32) -> [u8; 4] {
+    let base = rooms_bg();
+    if current_is_light() { lerp(base, [255, 255, 255, base[3]], 0.5 + 3.4 * raised) } else { lerp(base, text(), raised) }
+}
+
 /// 초점 없는 칸 바탕이 물러나는 색 — 창 바탕이다. 칸과 창 바탕이 같은 테마에서는 끝까지 올려도 그대로라, 그때는 조금 어둡게 간다.
 pub(crate) fn receded_ground() -> [u8; 4] {
     recede_toward(pane_bg(), titlebar_bg())
@@ -2224,6 +2265,17 @@ pub fn tokens_json() -> serde_json::Value {
 #[cfg(test)]
 mod roster_tests {
     use super::*;
+
+    #[test]
+    fn a_device_colour_tints_the_ground_without_changing_how_bright_it_is() {
+        let (dark, amber) = ([45, 48, 58, 255], [208, 154, 34, 255]);
+        let sum = |c: [u8; 4]| c[..3].iter().map(|v| i32::from(*v)).sum::<i32>();
+        let plain = washed(dark, amber, 0.15, false, false);
+        assert!(plain[0] > plain[1] && plain[1] > plain[2], "노란 기기는 따뜻해진다: {plain:?}");
+        assert!((sum(plain) - sum(dark)).abs() < 40, "{plain:?}");
+        let glass = washed(dark, amber, 0.15, false, true);
+        assert!(glass[0] > plain[0], "유리에 묻히는 만큼 진하다: {glass:?}");
+    }
 
     #[test]
     fn character_appearance_and_persona_are_independent() {

@@ -30,7 +30,8 @@ use crate::version::{self, UpdatePolicy};
 
 /// 켠 뒤 첫 확인까지. 창이 서고 세션이 돌아온 뒤에 카드가 서게 한다.
 const FIRST_PROBE: Duration = Duration::from_secs(10);
-const PROBE_EVERY: Duration = Duration::from_secs(3600);
+/// 자동 받기를 켠 기기가 새 버전을 보는 사이. 한 시간이던 때는 앱이 새 버전을 모르는 채 최대 한 시간을 보내, 쉬고 있어도 다시 켜지 않았다.
+const PROBE_EVERY: Duration = Duration::from_secs(600);
 const PROBE_WHILE_BUSY: Duration = Duration::from_secs(30);
 /// 찾았거나 받아 둔 버전이 사람이나 쉴 때를 기다리는 동안 더 새 버전을 보는 사이. Sparkle 은 답을 받을 때까지 다음 확인을
 /// 열지 않아, 그대로 두면 다시 켠 뒤에야 더 새 버전을 알고 또 다시 켜야 한다.
@@ -587,7 +588,7 @@ pub(crate) struct Updater {
     // Sparkle only holds weak delegate references.
     _driver: Retained<UserDriver>,
     delegate: Retained<UpdateDelegate>,
-    /// 한 시간마다 확인해 묻지 않고 받고 쉴 때 다시 켠다. 꺼져 있으면 Info.plist 의 하루 주기에 받기는 사람이 고른다.
+    /// 10분마다 확인해 묻지 않고 받고 쉴 때 다시 켠다. 꺼져 있으면 Info.plist 의 하루 주기에 받기는 사람이 고른다.
     automatic: bool,
     next_probe: Cell<Instant>,
     /// 기다리는 버전이 있을 때 피드를 다시 볼 때.

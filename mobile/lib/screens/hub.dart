@@ -43,6 +43,7 @@ import 'hub_drag.dart';
 import 'hub_head.dart';
 import 'hub_order.dart';
 import 'hub_rooms.dart';
+import 'hub_swipe.dart';
 import '../glyphs.dart';
 import '../pane_signal.dart';
 import 'pad_split.dart';
@@ -698,7 +699,7 @@ class _HubScreenState extends State<HubScreen> with HubInteractions implements P
     }
     if (shown != null) children.addAll(_sectionParts(shown, theme));
     // 당기면 쌍둥이가 내려온다 — 머티리얼 빙글이 대신(design.md 「쌍둥이 결」).
-    return CustomScrollView(
+    final list = CustomScrollView(
       key: _scrollViewport,
       controller: _hubScroll,
       physics: twinsScroll,
@@ -715,6 +716,8 @@ class _HubScreenState extends State<HubScreen> with HubInteractions implements P
         ),
       ],
     );
+    final devices = _devices();
+    return HubDeviceSwipe(devices: devices, shown: _shownKey(devices), onGo: _goToDevice, child: list);
   }
 
   /// 고를 수 있는 기기들 — 이름 뒤의 목록과 기기 줄이 함께 쓴다.

@@ -41,6 +41,7 @@ class WorkWeather extends StatefulWidget {
     required this.id,
     required this.phase,
     this.doneUntilMs,
+    this.machine,
     required this.radius,
     this.floor = false,
     required this.child,
@@ -49,6 +50,9 @@ class WorkWeather extends StatefulWidget {
   final String id;
   final IndicatorPhase? phase;
   final int? doneUntilMs;
+
+  /// 그 칸의 경로(`Pane.machine`). 기기마다 다른 날씨를 고를 때 쓴다.
+  final String? machine;
   final BorderRadius radius;
 
   /// 비가 자리를 채우지 않고 아랫변에 떨어져 튄다.
@@ -78,7 +82,7 @@ class _WorkWeatherState extends State<WorkWeather> implements WorkWeatherPlace {
     if (phase == IndicatorPhase.idle && (widget.doneUntilMs ?? _observedDoneUntil) > DateTime.now().millisecondsSinceEpoch) {
       phase = IndicatorPhase.done;
     }
-    return phase == null ? const StateIndicator() : weather.settings.value.indicator(phase);
+    return phase == null ? const StateIndicator() : weather.settings.value.indicatorOn(phase, weather.deviceOf(widget.machine));
   }
 
   @override

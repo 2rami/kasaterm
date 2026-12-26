@@ -127,6 +127,10 @@ pub(super) fn paint(
     paint_disk_guard(g, s, hits, x, y, w);
     *y += 12.0;
     super::paint_device_icons(g, s, hits, x, y, w);
+    if s.device_icons.len() > 1 {
+        *y += 12.0;
+        super::paint_device_looks(g, s, hits, x, y, w);
+    }
 }
 
 fn device_row(

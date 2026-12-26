@@ -34,9 +34,9 @@ pub(super) fn updates(g: &mut gpu::GpuRenderer, s: &Snapshot, hits: &mut Vec<Hit
 /// 사람 없이 바꿀 수 있는 기기만 쉴 때 스스로 다시 켠다(`update_card::unattended`).
 fn automatic_update_hint() -> &'static str {
     if crate::update_card::unattended() {
-        "한 시간마다 확인해 스스로 받고, 5분 동안 안 쓰면 다시 켜요"
+        "10분마다 확인해 스스로 받고, 5분 동안 안 쓰면 다시 켜요"
     } else {
-        "한 시간마다 확인해 스스로 받아요. 다시 켜기와 관리자 확인은 직접 눌러요"
+        "10분마다 확인해 스스로 받아요. 다시 켜기와 관리자 확인은 직접 눌러요"
     }
 }
 

@@ -3,7 +3,7 @@
 struct G {
     res: vec4f,  // w, h, 1/w, 1/h (physical px)
     t: vec4f,    // time, dt, physical px per logical px, 0
-    rain: vec4f, // fall speed, slant, 0, 0
+    rain: vec4f, // fall speed, slant, light theme, moving
     rip: vec4f,  // ripple texel size in px (x, y), 1/ripple w, 1/ripple h
 };
 

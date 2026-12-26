@@ -1487,7 +1487,7 @@ fn tell_body_row(row: &[GridCell], band: Option<&kasa_bridge::screen::Color>) ->
         .is_some_and(|first| first >= 2)
 }
 
-fn message_fill(accent: [u8; 4]) -> kasa_bridge::screen::Color {
+pub(crate) fn message_fill(accent: [u8; 4]) -> kasa_bridge::screen::Color {
     let base = theme::pane_bg();
     let light = base[0] as u16 + base[1] as u16 + base[2] as u16 > 380;
     tint_toward([base[0], base[1], base[2]], accent, if light { 0.10 } else { 0.18 })
@@ -1511,18 +1511,73 @@ fn band_pad_row(row: &[GridCell], band: &kasa_bridge::screen::Color) -> bool {
     msg_blank_row(row) && band_bg(row).as_ref() == Some(band)
 }
 
+/// 뜻이 실리지 않은 본문 글자색 — 기본색과 무채색.
+fn neutral_ink(fg: &kasa_bridge::screen::Color) -> bool {
+    use kasa_bridge::screen::Color;
+    match *fg {
+        Color::Default | Color::Idx(0 | 7 | 8 | 15 | 232..=255) => true,
+        Color::Rgb(r, g, b) => r.max(g).max(b) - r.min(g).min(b) <= 16,
+        _ => false,
+    }
+}
+
+/// codex 의 지난 질문 띠를 지금 테마·칸 색으로 칠한다. codex 는 띠색을 그릴 때의 바탕색으로 한 번 정하고
+/// 지나간 줄은 다시 안 칠한다 — 테마가 뒤집히면 어두운 띠에 어두운 글자(또는 그 반대)가 남았다
+/// (2026-12-26 catppuccin-latte 전환 뒤 실측 `rgb(71,77,85)`).
+/// 띠 위에는 늘 빈 띠 줄이 있다. 그 줄까지 봐야 채움색을 쓰는 목록의 `›` 선택 줄과 갈린다.
+pub(crate) fn restyle_codex_prompt_bands(
+    rows: &mut [Vec<GridCell>],
+    foreground: &TuiForeground,
+    accent: [u8; 4],
+) {
+    use kasa_bridge::screen::Color;
+    let composer = match prompt_box(rows) {
+        Some(PromptBox::Filled { rows }) => rows,
+        _ => 0..0,
+    };
+    let fill = message_fill(accent);
+    let mut r = 0;
+    while r < rows.len() {
+        let cols = foreground.prefix_end(r, rows[r].len());
+        let head = &rows[r][..cols];
+        let marker = head.iter().position(|c| !matches!(c.ch, ' ' | '\0')).filter(|&c| c <= 1 && head[c].ch == '›');
+        let (Some(marker), Some(band), false) = (marker, band_edges(head), composer.contains(&r)) else {
+            r += 1;
+            continue;
+        };
+        let head = r;
+        if let Some(above) = r.checked_sub(1) {
+            let cols = foreground.prefix_end(above, rows[above].len());
+            if !band_pad_row(&rows[above][..cols], &band) {
+                r += 1;
+                continue;
+            }
+            r = above;
+        }
+        rows[head][marker].fg = Color::Rgb(accent[0], accent[1], accent[2]);
+        while r < rows.len() && !composer.contains(&r) {
+            let cols = foreground.prefix_end(r, rows[r].len());
+            let row = &mut rows[r][..cols];
+            if band_edges(row).as_ref() != Some(&band) {
+                break;
+            }
+            for (i, c) in row.iter_mut().enumerate() {
+                if (r, i) != (head, marker) && !c.inverse && neutral_ink(&c.fg) {
+                    c.fg = Color::Default;
+                }
+            }
+            recolor_band(row, &band, &fill);
+            r += 1;
+        }
+    }
+}
+
 /// ANSI 의미색과 링크는 남겨 두어 메시지 안 경고·경로가 발신자 색에 묻히지 않는다.
 pub(crate) fn tint_row(row: &mut [GridCell], accent: [u8; 4]) {
-    use kasa_bridge::screen::Color;
     let mut ink = None;
     for c in row.iter_mut() {
         // 링크·오류·선택·숨김 표식의 뜻은 발신자 색보다 먼저 보존한다.
-        let neutral = match c.fg {
-            Color::Default | Color::Idx(0 | 7 | 8 | 15 | 232..=255) => true,
-            Color::Rgb(r, g, b) => r.max(g).max(b) - r.min(g).min(b) <= 16,
-            _ => false,
-        };
-        if !matches!(c.ch, ' ' | '\0') && neutral && !c.inverse && !c.hidden && !c.underline {
+        if !matches!(c.ch, ' ' | '\0') && neutral_ink(&c.fg) && !c.inverse && !c.hidden && !c.underline {
             if ink.as_ref().is_none_or(|(bg, _)| *bg != c.bg) {
                 ink = Some((c.bg.clone(), message_ink(accent, &c.bg)));
             }
@@ -6176,6 +6231,64 @@ mod teammate_msg_tests {
             assert_eq!(rows[r][9..].iter().map(|c| c.ch).collect::<Vec<_>>(),
                 original[r][9..].iter().map(|c| c.ch).collect::<Vec<_>>(), "본문 열은 그대로");
         }
+    }
+
+    /// 테마가 뒤집힌 뒤의 codex 화면: 지난 질문 띠는 그릴 때 바탕(어두운 `rgb(71,77,85)`, 밝은 `rgb(234,236,240)`)에
+    /// 멈춰 있다. 어느 쪽에서 왔든 같은 색으로 칠하고, 입력칸·목록 선택 줄·답변은 건드리지 않는다.
+    #[test]
+    fn codex_prompt_bands_follow_the_theme_from_either_brightness() {
+        use kasa_bridge::screen::Color;
+        let accent = [230, 120, 60, 255];
+        let screen = |band: Color, ink: Color| {
+            let banded = |s: &str| {
+                let mut row = row_from(s, 60);
+                for cell in &mut row {
+                    cell.bg = band.clone();
+                    cell.fg = ink.clone();
+                }
+                row
+            };
+            let mut rows = vec![
+                banded(""),
+                banded("› first line of a long request"),
+                banded("  second line"),
+                banded(""),
+                row_from("", 60),
+                row_from("• answer", 60),
+                row_from("", 60),
+                banded("  Select a model"),
+                banded("› 1. chosen"),
+                banded("  2. other"),
+                row_from("", 60),
+                banded(""),
+                banded("› composer"),
+                banded(""),
+                row_from("  status", 60),
+            ];
+            rows[2][2].fg = Color::Idx(6);
+            rows
+        };
+        let mut outputs = Vec::new();
+        for (band, ink) in [
+            (Color::Rgb(71, 77, 85), Color::Default),
+            (Color::Rgb(68, 68, 68), Color::Rgb(238, 238, 238)),
+            (Color::Rgb(234, 236, 240), Color::Default),
+        ] {
+            let mut rows = screen(band, ink);
+            let original = rows.clone();
+            restyle_codex_prompt_bands(&mut rows, &TuiForeground::default(), accent);
+            let fill = message_fill(accent);
+            for r in 0..4 {
+                assert!(rows[r].iter().all(|c| c.bg == fill), "{r}행 띠가 줄 끝까지 한 색이 아니다");
+            }
+            assert_eq!(rows[1][0].fg, Color::Rgb(230, 120, 60), "› 는 칸 색");
+            assert_eq!(rows[1][2].fg, Color::Default, "본문은 보는 테마의 글자색");
+            assert_eq!(rows[2][2].fg, Color::Idx(6), "뜻이 있는 색은 원본");
+            assert_eq!(rows[4..], original[4..], "답변·목록·입력칸은 원본");
+            outputs.push(rows[..4].to_vec());
+        }
+        assert_eq!(outputs[0], outputs[1]);
+        assert_eq!(outputs[0], outputs[2]);
     }
 
     // wrap 연속 행: 2칸 **이상** 들여쓰기 본문은 연속, TUI 구조 글리프(⎿·⏺)·
