@@ -135,6 +135,9 @@ pub struct GridRenderer {
     /// non-opaque and the frame clears to nothing, so only what chrome paints
     /// covers the material.
     material: bool,
+    /// The host paints its own glass under everything: the chrome tints it like
+    /// a system material, but the surface stays opaque.
+    painted_glass: bool,
     /// Each pane's cell quads from the frame that last built them, by origin —
     /// see `draw_cells`.
     pane_cells: HashMap<(u32, u32), PaneCells>,
@@ -584,6 +587,7 @@ impl GridRenderer {
             opaque_mode,
             transparent_mode,
             material: false,
+            painted_glass: false,
             pane_cells: HashMap::new(),
             scale,
             zoom: 1.0,
@@ -889,8 +893,39 @@ impl GridRenderer {
         true
     }
 
+    /// Whether the chrome sits on glass, from the system or painted by the host.
     pub fn window_material(&self) -> bool {
-        self.material
+        self.material || self.painted_glass
+    }
+
+    pub fn set_painted_glass(&mut self, on: bool) {
+        self.painted_glass = on;
+    }
+
+    /// Paints one part of an uploaded image under the whole surface. Call it
+    /// before anything else in the frame.
+    pub fn paint_ground(&mut self, id: &str, (uv_min, uv_max): ([f32; 2], [f32; 2])) {
+        if !self.images.contains_key(id) {
+            return;
+        }
+        debug_assert!(self.chrome.is_empty());
+        self.image_quads.push((
+            id.to_string(),
+            CellInstance {
+                cell_px: [0.0, 0.0, self.config.width as f32, self.config.height as f32],
+                uv_min,
+                uv_max,
+                fg_rgba: [1.0, 1.0, 1.0, 1.0],
+                flags: CellInstance::FLAG_COLOR,
+                ..Default::default()
+            },
+            0,
+            None,
+        ));
+    }
+
+    pub fn forget_image(&mut self, id: &str) {
+        self.images.remove(id);
     }
 
     pub fn color_picker(&mut self, rect: (f32, f32, f32, f32), hue: f32, hue_strip: bool, radius: f32) {

@@ -93,7 +93,7 @@ pub(crate) const ACTIONS: &[Action] = &[
     act("view.header.bar", "칸 머리 항상", Group::View, ""),
     act("view.header.hover", "칸 머리 올릴 때만", Group::View, ""),
     act("view.header.hidden", "칸 머리 숨김", Group::View, ""),
-    act("view.header.handle", "칸 머리 점 세 개", Group::View, ""),
+    act("view.header.handle", "칸 머리 나눴을 때만", Group::View, ""),
     native("view.bigger", "화면 크게", Group::View, "cmd+=", ""),
     native("view.smaller", "화면 작게", Group::View, "cmd+-", ""),
     native("view.actual", "화면 원래 크기", Group::View, "cmd+0", ""),

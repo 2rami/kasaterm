@@ -6,7 +6,10 @@ const KEY: &str = "window_glass";
 /// 맥 재질 위에 얹는 칸 밖 팔레트 색의 불투명도(0..=255) — 재질을 그대로 둘 때와 테마 색으로 물들일 때.
 /// 물들일 때 85%로 덮던 때는 불투명과 구분되지 않아 「유리」를 눌러도 아무것도 안 바뀐 것처럼 보였다(2026-12-25).
 const MATERIAL_TINT: [u8; 2] = [38, 140];
+/// 앱이 그린 유리 위에서는 더 짙게 얹는다 — 시스템 재질처럼 밝기를 눌러 주지 않아, 밝은 바탕화면이 글자를 묻는다.
+const PAINTED_TINT: [u8; 2] = [158, 192];
 static TINTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+static PAINTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 pub(crate) fn set_tinted(on: bool) {
     TINTED.store(on, std::sync::atomic::Ordering::Relaxed);
@@ -38,13 +41,13 @@ impl Default for WindowGlass {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Backdrop {
     Solid,
-    /// 맥 재질. 다른 데서는 고를 수 없다.
+    /// 뒤가 흐리게 비치는 칸 밖 — 맥은 시스템 재질, Windows 는 앱이 그린다(`desktop_glass`).
     Material,
     Clear,
 }
 
 impl Backdrop {
-    pub(crate) const CHOICES: &'static [(Self, &'static str)] = if cfg!(target_os = "macos") {
+    pub(crate) const CHOICES: &'static [(Self, &'static str)] = if cfg!(any(target_os = "macos", windows)) {
         &[(Self::Solid, "불투명"), (Self::Material, "유리"), (Self::Clear, "투명")]
     } else {
         &[(Self::Solid, "불투명"), (Self::Clear, "투명")]
@@ -53,7 +56,7 @@ impl Backdrop {
     pub(crate) fn of(glass: WindowGlass, material: bool) -> Self {
         if glass.transparency > 0 {
             Self::Clear
-        } else if material && cfg!(target_os = "macos") {
+        } else if material && cfg!(any(target_os = "macos", windows)) {
             Self::Material
         } else {
             Self::Solid
@@ -162,17 +165,30 @@ impl App {
     pub(crate) fn refresh_main_glass(&mut self, focused: bool) {
         if let Some(gpu) = &mut self.gpu {
             let changed = Effect::apply(gpu, self.window_glass, focused);
+            let painted = crate::desktop_glass::supported();
+            let changed = changed | (painted && {
+                let want = self.pane_options.window_material && self.window_glass.transparency == 0;
+                if want && (focused || crate::desktop_glass::latest().is_none()) {
+                    let proxy = self.proxy.clone();
+                    crate::desktop_glass::refresh(move || { let _ = proxy.send_event(crate::UserEvent::Redraw); });
+                }
+                let on = want && crate::desktop_glass::latest().is_some();
+                PAINTED.store(on, std::sync::atomic::Ordering::Relaxed);
+                let was = gpu.window_material();
+                gpu.set_painted_glass(on);
+                was != on
+            });
             // 맥 재질은 창 투명도와 배타다 — 투명도를 켠 사람은 칸 뒤로 바탕화면을 보려는 것이다.
             #[cfg(target_os = "macos")]
             let changed = {
-                let want = self.pane_options.window_material && self.window_glass.transparency == 0 && !crate::macos_ui::material::reduce_transparency();
+                let want = !painted && self.pane_options.window_material && self.window_glass.transparency == 0 && !crate::macos_ui::material::reduce_transparency();
                 let was = gpu.window_material();
                 let on = want && crate::macos_ui::material::show(true) && gpu.set_window_material(true);
                 if !on {
                     crate::macos_ui::material::show(false);
                     gpu.set_window_material(false);
                 }
-                changed || was != on
+                changed || (!painted && was != on)
             };
             if changed {
                 self.chrome_dirty = true;
@@ -182,9 +198,10 @@ impl App {
     }
 }
 
-/// 맥 재질 위에 칠할 팔레트 색 — 빛깔은 지키고 뒤만 살짝 비치게 불투명도를 낮춘다.
+/// 유리 위에 칠할 팔레트 색 — 빛깔은 지키고 뒤만 살짝 비치게 불투명도를 낮춘다.
 pub(crate) fn over_material(color: [u8; 4]) -> [u8; 4] {
-    let tint = MATERIAL_TINT[usize::from(TINTED.load(std::sync::atomic::Ordering::Relaxed))];
+    use std::sync::atomic::Ordering::Relaxed;
+    let tint = if PAINTED.load(Relaxed) { PAINTED_TINT } else { MATERIAL_TINT }[usize::from(TINTED.load(Relaxed))];
     [color[0], color[1], color[2], (u16::from(color[3]) * u16::from(tint) / 255) as u8]
 }
 
@@ -253,7 +270,7 @@ fn set_blur(window: &Window, blur: u8) {
         return;
     };
     let hwnd = HWND(handle.hwnd.get() as *mut _);
-    let kind = if blur == 0 {
+    let kind = if blur == 0 || !crate::desktop_glass::system_blurs() {
         DWMSBT_NONE
     } else {
         DWMSBT_TRANSIENTWINDOW
@@ -282,7 +299,7 @@ mod tests {
         let clear = WindowGlass { transparency: 20, ..Default::default() };
         assert_eq!(Backdrop::of(clear, true), Backdrop::Clear);
         assert_eq!(Backdrop::of(WindowGlass::default(), false), Backdrop::Solid);
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", windows))]
         assert_eq!(Backdrop::of(WindowGlass::default(), true), Backdrop::Material);
     }
 

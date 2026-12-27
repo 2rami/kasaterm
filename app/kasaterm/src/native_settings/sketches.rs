@@ -269,9 +269,10 @@ impl Sketch {
                     }
                     Header::Hidden => {}
                     Header::Handle => {
-                        for dot in 0..3 {
-                            b.fill((40.0 + dot as f32 * 4.0, 8.0, 2.4, 2.4), 1.2, ink.accent);
-                        }
+                        // 나뉜 두 칸에만 머리가 선다.
+                        bar(b, 110);
+                        b.fill((wx + ww / 2.0 + 4.0, 8.5, 14.0, 3.0), 1.5, ink.line);
+                        b.fill((wx + ww / 2.0 - 1.0, wy, 2.0, wh), 0.0, ink.side);
                     }
                 }
                 lines(b, 11.0, 21.0, &[44.0, 30.0, 38.0], ink.faint);

@@ -62,6 +62,8 @@ pub struct GpuRenderer {
     /// 칸 격자·그림·클립을 그리는 엔진. `Deref` 로 그 메서드·필드를 그대로 쓴다.
     pub grid: GridRenderer,
     pub(crate) window_effect: crate::window_glass::Effect,
+    /// 올려 둔 바탕화면 그림의 이름(`desktop_glass`) — 새 그림이 오면 이것을 내린다.
+    desktop_key: Option<String>,
     pub(crate) terminal_text: crate::terminal_text::Preferences,
     pub(crate) terminal_faces: std::sync::Arc<Vec<crate::onboarding::FontChoice>>,
     terminal_font_index: u32,
@@ -395,6 +397,7 @@ impl GpuRenderer {
         Ok(Self {
             grid,
             window_effect: Default::default(),
+            desktop_key: None,
             terminal_text,
             terminal_faces,
             terminal_font_index,
@@ -3351,6 +3354,20 @@ impl GpuRenderer {
         if !floating && (self.weather_frame.is_some() || self.weather.is_some()) {
             self.weather_spots.push(crate::weather::sim::ButtonSpot { rect: [rect.0, rect.1, rect.2, rect.3], hover, enabled });
         }
+    }
+
+    /// 창 맨 밑에 바탕화면을 깐다. `at` 은 창 안쪽의 화면 자리(물리 px).
+    pub(crate) fn paint_desktop(&mut self, desktop: &std::sync::Arc<crate::desktop_glass::Desktop>, at: (i32, i32)) {
+        let key = format!("kasa:desktop:{:x}", std::sync::Arc::as_ptr(desktop) as usize);
+        if self.desktop_key.as_ref() != Some(&key) {
+            if let Some(old) = self.desktop_key.replace(key.clone()) {
+                self.grid.forget_image(&old);
+            }
+            self.grid.forget_image(&key);
+            self.grid.upload_image(&key, &desktop.rgba, desktop.size.0, desktop.size.1);
+        }
+        let (w, h) = self.grid.surface_size();
+        self.grid.paint_ground(&key, desktop.under(at, (w as f32, h as f32)));
     }
 
     /// 앱 프레임은 그대로 두고 날씨만 한 장 더 — 비만 움직이는 동안 화면 전체를 다시 짓지 않는다.

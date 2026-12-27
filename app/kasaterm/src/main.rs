@@ -166,6 +166,7 @@ mod shell_cd;
 mod mirror_follow;
 mod refit_hold;
 mod tell_memory;
+mod desktop_glass;
 mod mirror_focus_probe;
 mod mirror_reclaim_probe;
 mod character_assignment;
@@ -2437,7 +2438,7 @@ struct PaneState {
     /// 여기 두면 렌더·히트테스트·resize 의 모든 기존 호출부가 그대로 맞는다.
     /// 헤더 유무는 셀 그리드를 밀므로 세 곳이 어긋나면 클릭이 행 하나씩 밀린다.
     header_override: Option<bool>,
-    /// 이 pane 이 둘 이상으로 나뉜 방의 칸인가 — 기본 헤더 방식(점 세 개)에서 분할한 방의
+    /// 이 pane 이 둘 이상으로 나뉜 방의 칸인가 — 기본 헤더 방식(칸을 나눴을 때)에서 분할한 방의
     /// 칸마다 머리를 세운다. `App::sync_split_headers` 만 쓴다.
     in_split: bool,
     /// 맨 윗줄 칸이라 머리가 제목 띠에 앉는다(`rex_band`). 머리가 없으면 본문이 신호등 줄로 올라가므로
