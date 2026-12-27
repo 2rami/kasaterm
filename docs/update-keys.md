@@ -54,6 +54,15 @@ MSI 가 서비스를 갈아 끼우지 않아 예전 열쇠를 믿는 서비스�
 다음에 또 바꿀 때는 `v3` 주소와 `*_V3` 비밀을 만들고 `LEGACY_*`(`tools/release/common.py`)를 그때의 열쇠와 주소로 바꾼다. 주소를 새로 파지 않으면
 몇 버전 뒤처진 앱이 이음 버전을 못 만난다.
 
+## KasaDesk
+
+열쇠가 따로다(비밀은 `2rami/kasadesk` 의 `KASADESK_UPDATE_ED25519`). 공개키는 KasaDesk `src/update.rs` 와 카사텀 `app/kasaterm/src/screen_stream/desk.rs`
+두 곳에 있다 — 카사텀은 「화면 보기」에서 KasaDesk 가 없으면 그 피드의 파일을 받아 깐다. 카사런처는 GitHub 릴리스의 sha256 과 서명 팀만 보니 상관없다.
+
+이음 버전도 같은 방식이다: 예전 주소 `/kasadesk/appcast*.xml` 은 새 열쇠를 처음 실은 버전에서 멈추고 그 버전부터 `/kasadesk/v2/` 를 읽는다. **KasaDesk 가
+먼저, 카사텀이 나중이다.** `v2` 피드가 없을 때 새 카사텀이 나가면 KasaDesk 설치가 실패한다. 반대로 카사텀이 늦는 것은 괜찮다 — 이전 카사텀은 예전
+주소에서 이음 버전을 깔고, 깔린 KasaDesk 가 스스로 최신으로 온다.
+
 ## 시험
 
 - `python3 -m unittest tools.release.tests.test_feed_publish` — 이음 버전, 그다음 버전에서 멈춤, 서명이 없을 때의 거절.

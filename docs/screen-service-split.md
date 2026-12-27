@@ -590,11 +590,11 @@ Windows 는 책상 위 모니터와 책상 밑 타워, 맥미니는 왼벽 선�
 
 - 카사텀 번들·MSI 에는 싣지 않는다 — 버전도 피드도 따로다(2026-11-23 저장소를 뗐다. 그전 버전은 `Contents/Applications/KasaDesk.app`·
   `bin\kasadesk.exe` 로 같이 실었다).
-- 맥: 공증된 `KasaDesk-<버전>-macos-arm64.dmg`(번들 id `com.kasa.kasadesk`), 번들 안 Sparkle 이 `https://2rami.github.io/kasadesk/appcast.xml`
+- 맥: 공증된 `KasaDesk-<버전>-macos-arm64.dmg`(번들 id `com.kasa.kasadesk`), 번들 안 Sparkle 이 `https://2rami.github.io/kasadesk/v2/appcast.xml`
   을 본다. Windows: `KasaDesk-<버전>-windows-x86_64.msi`(Program Files, 시작 메뉴, 들어오는 UDP 방화벽 예외 — 사람 권한 프로세스라 묻기
-  창이 사람 앞에 뜨고 답하기 전엔 같은 망 직통이 막힌다), 앱이 `appcast-win.xml` 을 보고 서명을 확인한 MSI 를 칩으로 알린다.
-- 피드는 보기 앱 전용 EdDSA 키로 서명한다(카사텀 키와 다르다). 개인키·서명 열쇠고리·공증 프로필은 릴리스 기계에만 있고, 릴리스는 그
-  저장소의 `scripts/release.py` 하나다.
+  창이 사람 앞에 뜨고 답하기 전엔 같은 망 직통이 막힌다), 앱이 `v2/appcast-win.xml` 을 보고 서명을 확인한 MSI 를 칩으로 알린다.
+- 피드는 보기 앱 전용 EdDSA 키로 서명한다(카사텀 키와 다르다). 개인키는 그 저장소의 GitHub 비밀에만, 서명 열쇠고리·공증 프로필은 릴리스
+  기계에만 있고, 릴리스는 그 저장소의 `scripts/release.py` 하나다. 열쇠를 바꾸는 순서는 [업데이트 서명 열쇠](update-keys.md#kasadesk).
 
 ### 검증 리그
 

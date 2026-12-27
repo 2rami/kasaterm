@@ -9,9 +9,9 @@ use kasa_socket::app_update::{ed25519_ok, parse_feed, Effects as _, FeedItem, Sy
 
 /// 보기 앱 공식 피드와 서명 공개키 — github.com/2rami/kasadesk `src/update.rs` 와 같다(카사텀 피드 키와 다르다).
 const DESK_FEED: &str = if cfg!(windows) {
-    "https://2rami.github.io/kasadesk/appcast-win.xml"
+    "https://2rami.github.io/kasadesk/v2/appcast-win.xml"
 } else {
-    "https://2rami.github.io/kasadesk/appcast.xml"
+    "https://2rami.github.io/kasadesk/v2/appcast.xml"
 };
 const DESK_ED_KEY: &str = "LEspOJR62N02A/l32YWcZYT24qrbP8urZxOTAyWeQ/I=";
 const DESK_RELEASES: &str = "https://github.com/2rami/kasadesk/releases/download/";
@@ -210,7 +210,7 @@ mod tests {
 
     #[test]
     fn the_feed_and_key_match_the_desk_repository() {
-        assert!(DESK_FEED.starts_with("https://2rami.github.io/kasadesk/appcast"));
+        assert!(DESK_FEED.starts_with("https://2rami.github.io/kasadesk/v2/appcast"));
         assert_eq!(DESK_ED_KEY.len(), 44);
     }
 }
