@@ -2146,6 +2146,26 @@ impl App {
                 }
             }
         }
+        // 머리가 화면 위로 밀려난 말. 전체 화면 에이전트는 스크롤을 스스로 해서 아래의 스크롤백 되짚기로는 머리를 못 찾는다.
+        let carried = runs_claude.then(|| carried_band(&composed, &foreground)).flatten();
+        let carried_from = carried.as_ref().and_then(|carried| {
+            let rows = &composed[..carried.rows];
+            let record = self.socket_backend.as_ref().and_then(|backend| backend.bound_record(&tab_pid));
+            let mut memories = self.tell_memory.borrow_mut();
+            memories.retain(|tab, _| self.pty.contains_key(tab));
+            let memory = memories.entry(tab_pid.clone()).or_default();
+            match memory.sender(rows, record.as_deref())? {
+                crate::tell_memory::Sender::Character(name) => {
+                    let accent = student_face_slug(&name).and_then(|_| theme::character_accent_any(&name))?;
+                    memory.remember(rows, &name);
+                    Some(accent)
+                }
+                crate::tell_memory::Sender::Person => None,
+            }
+        });
+        if let (Some(carried), Some(accent)) = (&carried, carried_from) {
+            restyle_carried_tell(&mut composed, &foreground, Some(&carried.band), accent);
+        }
         // 접힌 팀메시지("› Message from @이름", verbose OFF) — 보낸 학생
         // 색으로 "@ 이름❯ 본문…" 인라인 전개(사용자: verbose 안 켜고도
         // 읽고 싶다. 클로드코드에 팀메시지만 펼치는 설정은 없음 —
@@ -2167,7 +2187,7 @@ impl App {
             // 연속이면 스크롤백을 올려다 헤더를 찾아 같은 색으로 잇는다.
             // runs_claude 게이트: 셸 pane 의 들여쓴 출력(로그 등)이 첫 행에
             // 걸릴 때마다 스크롤백을 읽는 낭비·오탐을 막는다.
-            if runs_claude
+            if runs_claude && carried_from.is_none()
                 && (composed.first().is_some_and(|r| tell_wrap_continuation(r))
                     || (!composed.is_empty() && msg_paragraph_gap(&composed, 0)))
             {
@@ -2430,7 +2450,15 @@ impl App {
             let fs = pane_scales.get(id.as_str()).copied().unwrap_or(1.0);
             let scw = self.cell.w * fs;
             let sch = self.cell.h * fs;
-            for (r, col, slug) in restyle_tell_messages(&mut composed, &foreground) {
+            let shown = restyle_tell_messages(&mut composed, &foreground);
+            if !shown.is_empty() {
+                let mut memories = self.tell_memory.borrow_mut();
+                let memory = memories.entry(tab_pid.clone()).or_default();
+                for tell in &shown {
+                    memory.remember(&composed[tell.body.clone()], &tell.name);
+                }
+            }
+            for (r, (col, slug)) in shown.into_iter().filter_map(|tell| Some((tell.head, tell.face?))) {
                 profile_slots.push((slug, (
                     body_left + col as f32 * scw,
                     body_top + r as f32 * sch,
@@ -2519,6 +2547,9 @@ impl App {
         if !system_panel {
             let accent = prompt_accent.unwrap_or_else(|| theme::accent());
             let fill = message_fill(accent);
+            if let Some(carried) = carried.as_ref().filter(|c| c.closed && carried_from.is_none() && agent_kind == Some(kasa_pty::AgentKind::Codex)) {
+                restyle_carried_prompt(&mut composed, &foreground, carried, accent);
+            }
             restyle_codex_prompt_bands(&mut composed, &foreground, accent);
             let mut r = 0;
             while r < composed.len() {

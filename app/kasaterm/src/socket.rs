@@ -514,6 +514,11 @@ impl PtyBackend {
     /// 바인드되었지만 아직 첫 turn을 쓰지 않은 pane은 `None`이다. 값은 `collab_board`
     /// 가 rollout의 최신 유효 줄을 읽을 때 갱신되며, UI는 파일이나 인증 정보를 직접
     /// 열지 않는다.
+    /// 이 칸에 묶인 대화 기록 파일.
+    pub(crate) fn bound_record(&self, surface_id: &str) -> Option<PathBuf> {
+        self.bound.lock().unwrap().get(surface_id).cloned()
+    }
+
     pub(crate) fn codex_rollout_snapshot(&self, surface_id: &str) -> Option<CodexRolloutSnapshot> {
         let map = self.codex_rollouts.lock().unwrap();
         let mut mine = map.get(surface_id).cloned()?;

@@ -165,6 +165,7 @@ mod mirror_render;
 mod shell_cd;
 mod mirror_follow;
 mod refit_hold;
+mod tell_memory;
 mod mirror_focus_probe;
 mod mirror_reclaim_probe;
 mod character_assignment;
@@ -6183,6 +6184,8 @@ struct App {
     mirror_view_scroll: HashMap<String, usize>,
     /// 칸별 지난 합성 — `terminal_scene::ComposeMemo`.
     compose_memo: std::cell::RefCell<HashMap<String, render::terminal_scene::ComposeMemo>>,
+    /// 탭마다 본 쪽지의 본문 — 머리가 화면 밖일 때 발신자를 찾는다.
+    tell_memory: std::cell::RefCell<HashMap<String, tell_memory::TellMemory>>,
     /// Wakes the event loop from background threads (PTY snapshots,
     /// socket commands) so a parked WaitUntil repaints immediately.
     proxy: EventLoopProxy<UserEvent>,
@@ -6671,6 +6674,7 @@ impl App {
             pane_view_shift: std::collections::HashMap::new(),
             mirror_view_scroll: HashMap::new(),
             compose_memo: Default::default(),
+            tell_memory: Default::default(),
             proxy,
             inline_web: None,
             account_switch_confirm: None,

@@ -1389,8 +1389,8 @@ pub(crate) fn restyle_tell_line(
 pub(crate) fn restyle_tell_messages(
     rows: &mut [Vec<GridCell>],
     foreground: &TuiForeground,
-) -> Vec<(usize, usize, &'static str)> {
-    let mut faces = Vec::new();
+) -> Vec<ShownTell> {
+    let mut tells = Vec::new();
     let mut r = 0;
     while r < rows.len() {
         let cols = foreground.prefix_end(r, rows[r].len());
@@ -1413,15 +1413,44 @@ pub(crate) fn restyle_tell_messages(
             }
             recolor_band(&mut rows[r][..cols], band, &fill);
         }
-        if let (Some(col), Some(slug)) = (
-            restyle_tell_line(&mut rows[r][..cols], start, end, &name, accent),
-            student_face_slug(&name),
-        ) {
-            faces.push((r, col, slug));
-        }
+        let face = restyle_tell_line(&mut rows[r][..cols], start, end, &name, accent).zip(student_face_slug(&name));
+        let head = r;
         r = tint_tell_body(rows, foreground, r + 1, band.as_ref(), accent);
+        tells.push(ShownTell { head, body: head + 1..r, face, name });
     }
-    faces
+    tells
+}
+
+/// 머리가 화면에 있는 쪽지 하나.
+pub(crate) struct ShownTell {
+    pub(crate) head: usize,
+    pub(crate) body: std::ops::Range<usize>,
+    /// 얼굴을 앉힐 열과 그림.
+    pub(crate) face: Option<(usize, &'static str)>,
+    pub(crate) name: String,
+}
+
+/// 머리가 화면 위로 밀려난 말의 띠 — 화면 첫 행부터 이어진다.
+pub(crate) struct CarriedBand {
+    pub(crate) rows: usize,
+    pub(crate) band: kasa_bridge::screen::Color,
+    /// 빈 띠 줄로 끝난다. codex 가 들어온 말에만 두는 줄이라, 줄마다 바탕을 칠한 diff 와 갈린다.
+    pub(crate) closed: bool,
+}
+
+pub(crate) fn carried_band(rows: &[Vec<GridCell>], foreground: &TuiForeground) -> Option<CarriedBand> {
+    let own = |r: usize| &rows[r][..foreground.prefix_end(r, rows[r].len())];
+    let band = rows.first().and_then(|_| band_edges(own(0)))?;
+    let composer = match prompt_box(rows) {
+        Some(PromptBox::Filled { rows }) => rows,
+        _ => 0..0,
+    };
+    let end = (0..rows.len()).find(|&r| composer.contains(&r) || band_edges(own(r)).as_ref() != Some(&band)).unwrap_or(rows.len());
+    let headed = (0..end).any(|r| {
+        tell_marker_line(own(r)).is_some()
+            || own(r).iter().position(|c| !matches!(c.ch, ' ' | '\0')).is_some_and(|c| c <= 1 && matches!(own(r)[c].ch, '›' | '❯'))
+    });
+    (end > 0 && !headed).then(|| CarriedBand { rows: end, closed: band_pad_row(own(end - 1), &band), band })
 }
 
 /// 머리가 화면 위로 밀려난 쪽지의 본문을 화면 첫 행부터 칠한다. `band` 는 밀려난 머리 행의 띠다.
@@ -1561,14 +1590,27 @@ pub(crate) fn restyle_codex_prompt_bands(
             if band_edges(row).as_ref() != Some(&band) {
                 break;
             }
-            for (i, c) in row.iter_mut().enumerate() {
-                if (r, i) != (head, marker) && !c.inverse && neutral_ink(&c.fg) {
-                    c.fg = Color::Default;
-                }
-            }
-            recolor_band(row, &band, &fill);
+            repaint_prompt_row(row, &band, &fill, (r == head).then_some(marker));
             r += 1;
         }
+    }
+}
+
+fn repaint_prompt_row(row: &mut [GridCell], band: &kasa_bridge::screen::Color, fill: &kasa_bridge::screen::Color, marker: Option<usize>) {
+    for (i, c) in row.iter_mut().enumerate() {
+        if Some(i) != marker && !c.inverse && neutral_ink(&c.fg) {
+            c.fg = kasa_bridge::screen::Color::Default;
+        }
+    }
+    recolor_band(row, band, fill);
+}
+
+/// 머리(`›`)가 화면 위로 밀려난 codex 의 지난 질문.
+pub(crate) fn restyle_carried_prompt(rows: &mut [Vec<GridCell>], foreground: &TuiForeground, carried: &CarriedBand, accent: [u8; 4]) {
+    let fill = message_fill(accent);
+    for (r, row) in rows.iter_mut().enumerate().take(carried.rows) {
+        let cols = foreground.prefix_end(r, row.len());
+        repaint_prompt_row(&mut row[..cols], &carried.band, &fill, None);
     }
 }
 
@@ -6089,9 +6131,9 @@ mod teammate_msg_tests {
         let original = rows.clone();
         let foreground = TuiForeground::capture(&rows);
         assert_eq!(foreground.prefix_end(1, 60), 20);
-        let faces = restyle_tell_messages(&mut rows, &foreground);
+        let tells = restyle_tell_messages(&mut rows, &foreground);
         foreground.restore(&mut rows);
-        assert_eq!(faces, vec![(1, 0, "kasa_koori")]);
+        assert_eq!(tells.iter().map(|t| (t.head, t.face)).collect::<Vec<_>>(), [(1, Some((0, "kasa_koori")))]);
         for r in 0..4 {
             assert_eq!(rows[r][20..40], original[r][20..40]);
         }
@@ -6231,6 +6273,43 @@ mod teammate_msg_tests {
             assert_eq!(rows[r][9..].iter().map(|c| c.ch).collect::<Vec<_>>(),
                 original[r][9..].iter().map(|c| c.ch).collect::<Vec<_>>(), "본문 열은 그대로");
         }
+    }
+
+    /// 긴 쪽지를 읽느라 머리가 화면 위로 밀려나면 띠가 첫 행부터 시작한다. 끝의 빈 띠 줄까지 한 색이고 아래 답변은 원본이다.
+    #[test]
+    fn a_codex_tell_without_its_head_is_painted_to_the_end_of_its_band() {
+        use kasa_bridge::screen::Color;
+        let band = Color::Rgb(71, 77, 85);
+        let banded = |s: &str| {
+            let mut row = row_from(s, 60);
+            row.iter_mut().for_each(|c| c.bg = band.clone());
+            row
+        };
+        let plain = TuiForeground::default();
+        let screen = vec![
+            banded(""), banded("  2. second thing to do"), banded("     wrapped"), banded(""), banded("  3. last thing"), banded(""),
+            row_from("", 60), row_from("• answer", 60), banded(""), banded("› composer"), banded(""),
+        ];
+        let carried = carried_band(&screen, &plain).expect("starts at the first row");
+        assert_eq!((carried.rows, carried.closed), (6, true));
+        let accent = [230, 120, 60, 255];
+        for person in [false, true] {
+            let mut rows = screen.clone();
+            if person {
+                restyle_carried_prompt(&mut rows, &plain, &carried, accent);
+            } else {
+                restyle_carried_tell(&mut rows, &plain, Some(&carried.band), accent);
+            }
+            assert!(rows[..6].iter().flatten().all(|c| c.bg == message_fill(accent)), "person={person}");
+            assert_eq!(rows[6..], screen[6..], "person={person}");
+        }
+
+        let headed = [vec![banded(""), banded("› question")], screen.clone()].concat();
+        assert!(carried_band(&headed, &plain).is_none(), "its head is on screen");
+        assert!(carried_band(&screen[8..], &plain).is_none(), "the input box is not a message");
+        assert!(carried_band(&screen[6..], &plain).is_none());
+        let diff = [vec![banded("  12 + let x = 1;"), banded("  13 +")], screen[6..].to_vec()].concat();
+        assert!(!carried_band(&diff, &plain).unwrap().closed, "a painted diff has no blank band row");
     }
 
     /// 테마가 뒤집힌 뒤의 codex 화면: 지난 질문 띠는 그릴 때 바탕(어두운 `rgb(71,77,85)`, 밝은 `rgb(234,236,240)`)에
