@@ -20,8 +20,9 @@ on:
         required: true
 run-name: kasa-host linux ${{ inputs.tag || github.ref_name }}
 
+# 굽는 job 은 크레이트의 코드를 돌리므로 읽기만 한다. 쓰기는 붙이는 job 만 갖는다.
 permissions:
-  contents: write
+  contents: read
 
 env:
   TAG: ${{ inputs.tag || github.ref_name }}
@@ -36,6 +37,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ inputs.tag || github.ref }}
+          persist-credentials: false
           lfs: false
       # Cargo.lock 은 git 에 없다(docs/workspace.md). 굽는 때 정해진 바이트를 받는 쪽이 sha256 으로 고정한다.
       - name: 굽기
@@ -58,6 +60,8 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 120
+    permissions:
+      contents: write
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}

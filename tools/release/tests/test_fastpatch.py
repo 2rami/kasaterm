@@ -1858,6 +1858,14 @@ class LocalSigningRepoTests(unittest.TestCase):
         self.assertIn("run-name: ${{ inputs.tag && format('release {0} ({1})', inputs.tag, inputs.platforms)", wf)
         # mac 만 마무리: Windows job 을 건너뛰고, appcast 는 dmg 검증 성공 + (Windows 성공 또는 일부러 건너뜀)일 때만.
         self.assertIn("if: needs.resolve.outputs.platforms == 'both'", msi)
+        # 굽는 job 은 읽기만 한다 — 쓰기 토큰이 있으면 main 의 배포 도구를 고쳐 appcast 의 서명 열쇠를 꺼낼 수 있다.
+        self.assertIn("\npermissions:\n  contents: read\n", wf)
+        build, attach = msi.split("  attach-msi:")
+        self.assertNotIn("contents: write", build)
+        self.assertNotIn("GH_TOKEN", build)
+        self.assertIn("persist-credentials: false", build)
+        self.assertIn("runs-on: ubuntu-latest", attach)
+        self.assertIn("(needs.attach-msi.result == 'success' || ", app)
         self.assertIn("needs.build-dmg.result == 'success'", app)
         self.assertIn("(needs.resolve.outputs.platforms == 'macos' && needs.build-msi.result == 'skipped')", app)
         # Windows 피드는 both(안정 버전)와 windows(preview Windows 덤)일 때만, mac 피드는 windows 덤이 아닐 때만 짓는다.

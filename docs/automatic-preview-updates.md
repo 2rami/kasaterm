@@ -109,6 +109,8 @@ preview 태그의 채널 기록(`.github/release-channel.json`)이 `platforms: [
   job 을 못 받고 취소되던 일(v0.2.312 두 번)을 막는다. 자체 러너는 태그 마무리 실행에서만 쓰고, 빈 태그 빌드 검증·`MAC_ARTIFACT=ci`
   굽기는 default-keychain 을 바꾸므로 GitHub 러너로만 간다(자체 러너에서 그 길이 열리면 첫 단계가 막는다). 둘 다 꺼져 있으면
   변수를 지워 되돌린다(`gh variable delete MAC_RUNNER`).
+- 굽는 job(build-msi)은 읽기 권한만 갖는다. 릴리스에는 GitHub 러너의 `attach-msi` 가 붙인다 — 굽는 기계에서 main 의 `tools/release` 를 고칠 수
+  있으면 그것을 받아 도는 appcast 의 서명 열쇠가 샌다.
 - Windows 굽기 러너는 저장소 변수 `WINDOWS_RUNNER` 를 따른다. `kasa-home` 이면 집 PC 자체 러너가 target 을 이어 써서 굽고,
   변수가 없으면 GitHub `windows-latest` 다. 집 PC 가 꺼져 있으면 job 이 러너를 기다리며 서 있으니
   `gh variable delete WINDOWS_RUNNER -R 2rami/kasaterm` 로 되돌리고 `release vX.Y.Z (windows)` 를 다시 부른다.

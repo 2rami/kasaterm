@@ -783,6 +783,12 @@ class RetryClassificationTests(unittest.TestCase):
         self.assertIn("gh run rerun 42 --job 13 --repo 2rami/kasaterm", hint)
         self.assertTrue(all("rerun" not in call.args[0] for call in self.runner.run.call_args_list))
 
+    def test_the_msi_attach_job_must_match_the_build(self):
+        self.jobs.append({"name": "attach-msi", "status": "completed", "conclusion": "skipped"})
+        self.assertIn("--job 13", self.backend.appcast_retry_hint(self.run, self.plan))
+        self.jobs[-1]["conclusion"] = "failure"
+        self.assertEqual(self.backend.appcast_retry_hint(self.run, self.plan), "")
+
     def test_unfinished_pages_check_gets_the_same_job_only_recovery(self):
         self.log = "appcast\tPublish verified appcasts\t2026-10-02T06:43:57.000Z KASATERM_APPCAST_PAGES_UNFINISHED\n"
         hint = self.backend.appcast_retry_hint(self.run, self.plan)
