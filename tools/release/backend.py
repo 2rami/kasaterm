@@ -246,7 +246,9 @@ class RealBackend:
             jobs = {job["name"]: job for job in rows}
             expected = {"resolve": "success", "build-dmg": "success", "appcast": "failure",
                         "build-msi": "success" if "windows" in tag_run_platforms(plan) else "skipped"}
-            # Windows 덤 실행을 부르는 job 은 게시가 끝나야 돈다. 그 job 이 없던 버전의 실행도 같은 길로 다시 돌린다.
+            # 아래 두 job 이 없던 버전의 실행도 같은 길로 다시 돌린다. Windows 덤 실행을 부르는 job 은 게시가 끝나야 돈다.
+            if "attach-msi" in jobs:
+                expected["attach-msi"] = expected["build-msi"]
             if "windows-followup" in jobs:
                 expected["windows-followup"] = "skipped"
             if len(rows) != len(expected) or set(jobs) != set(expected):
