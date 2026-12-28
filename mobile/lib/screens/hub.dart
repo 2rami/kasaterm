@@ -599,6 +599,7 @@ class _HubScreenState extends State<HubScreen> with HubInteractions implements P
         HubMenuItem.bell => widget.offline ? null : _openBell,
         HubMenuItem.settings => widget.offline ? _openAccount : _openSettings,
         HubMenuItem.docs => _openDocs,
+        HubMenuItem.shape => () => unawaited(_model.setView(_model.view.copyWith(list: !_model.view.list))),
         HubMenuItem.order => () => unawaited(HubOrderSheet.show(context, _model)),
         HubMenuItem.tools => shown != null && shown.online && !widget.offline ? () => _openTools(shown) : null,
         HubMenuItem.newRoom => shown != null && shown.online && !widget.offline ? () => unawaited(_newRoom(shown)) : null,
@@ -612,6 +613,7 @@ class _HubScreenState extends State<HubScreen> with HubInteractions implements P
         count: bell ? _model.unread : 0,
         dot: bell && anyoneWaiting(_model.sections, _model.view.hidden),
         account: widget.offline && item == HubMenuItem.settings,
+        list: _model.view.list,
       );
     }
     final menu = _model.view.menu;
@@ -833,6 +835,7 @@ class _HubScreenState extends State<HubScreen> with HubInteractions implements P
         online: s.online,
         folds: folds,
         open: open,
+        list: _model.view.list,
         current: PadSplit.isSplit ? _beside : null,
         onHead: folds ? () => unawaited(_model.openRoom(s, sourceRoom, open: !chosen)) : menu,
         onMenu: menu,
@@ -867,6 +870,7 @@ class _HubScreenState extends State<HubScreen> with HubInteractions implements P
         server: widget.server,
         room: HubRoom(title: '창 밖 셸', panes: webShells),
         online: s.online,
+        list: _model.view.list,
         onHead: () => _notice('데스크톱 창에 없는 셸이에요 — 웹 터미널이나 도구가 열었어요'),
         onOpen: s.online ? _open : _openFrozen,
       ));

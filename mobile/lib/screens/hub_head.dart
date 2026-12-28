@@ -58,8 +58,8 @@ List<({String key, String label})> hubDevices(HubModel model) {
 /// 목록 아래 끝의 여백 — 칸을 고르거나 끄는 동안은 아래에 뜨는 동작 판만큼.
 double hubListBottom({required bool actionDock}) => Look.groupGap + (actionDock ? 160 : 0);
 
-/// 이름 줄 메뉴 하나. 끊긴 허브의 설정 자리에는 계정이 선다([account]).
-typedef HubMenuAction = ({HubMenuItem item, VoidCallback? run, int count, bool dot, bool account});
+/// 이름 줄 메뉴 하나. 끊긴 허브의 설정 자리에는 계정이 선다([account]). 칸 보기 단추는 누르면 바뀔 모양을 보인다([list] 는 지금 목록인가).
+typedef HubMenuAction = ({HubMenuItem item, VoidCallback? run, int count, bool dot, bool account, bool list});
 
 /// 방 화면 맨 위의 한 줄 — 왼쪽에 펴 둔 기기의 이름, 오른쪽에 메뉴(design.md 「허브 이름 줄」). 데스크톱 사이드바의 이름 줄과 같은 차례다.
 class HubTopBar extends StatelessWidget implements PreferredSizeWidget {
@@ -168,8 +168,12 @@ class _MenuButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final busy = menu.item == HubMenuItem.newRoom && menu.run == null;
-    final icon = Icon(menu.account ? Glyphs.manage_accounts_outlined : menu.item.icon, size: 21.5);
-    final label = menu.account ? '계정' : menu.item.label;
+    final (glyph, label) = switch (menu.item) {
+      _ when menu.account => (Glyphs.manage_accounts_outlined, '계정'),
+      HubMenuItem.shape => menu.list ? (Glyphs.grid_view_outlined, '배치도로 보기') : (Glyphs.view_list_outlined, '목록으로 보기'),
+      final item => (item.icon, item.label),
+    };
+    final icon = Icon(glyph, size: 21.5);
     return SizedBox(
       width: Look.hubMenuW,
       height: Look.tap,

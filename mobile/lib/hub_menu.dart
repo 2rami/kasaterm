@@ -3,12 +3,13 @@ import 'package:flutter/widgets.dart';
 
 import 'glyphs.dart';
 
-/// 방 화면 이름 줄의 메뉴. 앞의 넷이 데스크톱 사이드바와 같은 기본이고, 나머지는 설정 「방 화면」에서 꺼내 쓴다.
+/// 방 화면 이름 줄의 메뉴. 앞의 넷이 데스크톱 사이드바와 같은 기본이고, 목록과 배치도를 바꾸는 것까지 다섯이 처음부터 서며, 나머지는 설정 「방 화면」에서 꺼내 쓴다.
 enum HubMenuItem {
   find('찾기'),
   bell('알림'),
   settings('설정'),
   newRoom('새 방'),
+  shape('목록·배치도'),
   docs('문서'),
   tools('PC 기능'),
   order('목록 순서');
@@ -22,6 +23,7 @@ enum HubMenuItem {
     bell => Glyphs.notifications_outlined,
     settings => Glyphs.tab_settings,
     newRoom => Glyphs.add,
+    shape => Glyphs.view_list_outlined,
     docs => Glyphs.tab_docs,
     tools => Glyphs.computer_outlined,
     order => Glyphs.swap_vert,

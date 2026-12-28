@@ -48,6 +48,21 @@ class HubSettingsScreen extends StatelessWidget {
                     ),
                   ),
                   SettingsRow(
+                    tone: 2,
+                    icon: Glyphs.grid_view_outlined,
+                    title: '칸 보기',
+                    trailing: ChoiceSegments<bool>(
+                      key: const Key('hub-shape'),
+                      segments: const [
+                        ButtonSegment(value: false, label: Text('배치도')),
+                        ButtonSegment(value: true, label: Text('목록')),
+                      ],
+                      showSelectedIcon: false,
+                      selected: view.list,
+                      onChanged: (on) => set(view.copyWith(list: on)),
+                    ),
+                  ),
+                  SettingsRow(
                     tone: 1,
                     icon: Glyphs.meeting_room_outlined,
                     title: '방의 칸',

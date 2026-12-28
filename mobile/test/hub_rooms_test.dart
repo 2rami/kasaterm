@@ -152,12 +152,12 @@ void filterTests() {
   });
 
   test('메뉴는 고른 차례로 되살아나고, 나중에 생긴 메뉴는 기본대로 끝에 붙는다', () {
-    expect(const HubMenu().shown, [HubMenuItem.find, HubMenuItem.bell, HubMenuItem.settings, HubMenuItem.newRoom]);
+    expect(const HubMenu().shown, [HubMenuItem.find, HubMenuItem.bell, HubMenuItem.settings, HubMenuItem.newRoom, HubMenuItem.shape]);
     final menu = const HubMenu().show(HubMenuItem.bell, false).show(HubMenuItem.docs, true).move(3, 0);
-    expect(menu.shown, [HubMenuItem.newRoom, HubMenuItem.find, HubMenuItem.settings, HubMenuItem.docs]);
+    expect(menu.shown, [HubMenuItem.newRoom, HubMenuItem.find, HubMenuItem.settings, HubMenuItem.shape, HubMenuItem.docs]);
     expect(HubMenu.fromJson(menu.toJson()), menu);
     final old = HubMenu.fromJson({'order': ['newRoom', 'gone', 'find', 'find'], 'hidden': ['find']});
-    expect(old.shown, [HubMenuItem.newRoom, HubMenuItem.bell, HubMenuItem.settings]);
+    expect(old.shown, [HubMenuItem.newRoom, HubMenuItem.bell, HubMenuItem.settings, HubMenuItem.shape]);
     expect(HubMenu.fromJson(null), const HubMenu());
   });
 

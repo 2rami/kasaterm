@@ -13,6 +13,7 @@ import 'package:kasaterm_mobile/hub_model.dart';
 import 'package:kasaterm_mobile/hub_prefs.dart';
 import 'package:kasaterm_mobile/main.dart';
 import 'package:kasaterm_mobile/screens/hub.dart';
+import 'package:kasaterm_mobile/screens/hub_rooms.dart';
 import 'package:kasaterm_mobile/pane_signal.dart';
 import 'package:kasaterm_mobile/server.dart';
 
@@ -190,5 +191,21 @@ void main() {
       find.byType(HubScreen),
       matchesGoldenFile('goldens/hub_minimap.png'),
     );
+  });
+
+  testWidgets('목록으로 바꾸면 탭까지 한 줄씩 서고, 고른 모양은 다음에 켤 때도 남는다', (tester) async {
+    await _pumpHub(tester, height: 640);
+    await tester.tap(find.byKey(const Key('hub-menu-shape')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
+    final rows = [for (final c in tester.widgetList<HubCell>(find.byType(HubCell))) (c.row, c.pane?.id)];
+    // 앞 탭 뒤에 있던 스즈(%1)도 제 줄이 있다. 목록에 없는 맨 셸(%5)은 이름이 없어 줄도 없다.
+    expect(rows, [(true, '%1'), (true, '%6'), (true, '%2'), (true, '%3'), (true, '%4'), (true, '%7')]);
+    expect(find.textContaining('요이'), findsOneWidget);
+    expect((await const HubPrefs().load()).list, isTrue);
+    await expectLater(find.byType(HubScreen), matchesGoldenFile('goldens/hub_list.png'));
+    await tester.tap(find.byKey(const Key('hub-menu-shape')));
+    await tester.pump();
+    expect(tester.widgetList<HubCell>(find.byType(HubCell)).any((c) => c.row), isFalse);
   });
 }

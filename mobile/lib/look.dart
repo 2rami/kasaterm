@@ -132,6 +132,9 @@ abstract final class Look {
   static const roomHeadH = 34.0;
   static const cellH = 50.0;
   static const cellStackH = 68.0;
+
+  /// 목록 보기의 칸 한 줄 — 이름과 하는 일 두 줄이 선다.
+  static const cellRowH = 58.0;
   static const cellGap = 4.0;
   static const cellRadius = 13.0;
   static const cellFace = 32.0;

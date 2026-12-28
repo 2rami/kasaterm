@@ -56,6 +56,7 @@ class HubRoomBlock extends StatelessWidget {
     this.online = true,
     this.folds = false,
     this.open = true,
+    this.list = false,
     this.current,
     this.wrapPane,
     this.onMenu,
@@ -68,6 +69,9 @@ class HubRoomBlock extends StatelessWidget {
 
   /// 접고 펴는 방인가와 지금 펴져 있나.
   final bool folds, open;
+
+  /// 나뉜 모양 대신 칸과 탭을 한 줄씩 세운다.
+  final bool list;
 
   /// 나란히 선 화면의 오른쪽에 열려 있는 칸(`Pane.viewKey`).
   final String? current;
@@ -154,6 +158,38 @@ class HubRoomBlock extends StatelessWidget {
       padding: const EdgeInsets.only(top: Look.cellGap),
       child: SizedBox(height: Look.cellH * grow, child: cell(p, badge: badge)),
     );
+    if (list) {
+      final placed = [
+        for (final r in room.rects) ...(r.tabs.length > 1 ? r.tabs : [r.surface]).map(room.paneOf).nonNulls,
+      ];
+      final rest = room.panes.where((p) => !placed.contains(p));
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (final p in [...placed, ...rest]) ...[
+            Padding(
+              padding: const EdgeInsets.only(top: Look.cellGap),
+              child: SizedBox(
+                height: Look.cellRowH * grow,
+                child: HubCell(
+                  key: ValueKey('row-${p.viewKey}'),
+                  server: server,
+                  pane: p,
+                  online: online,
+                  row: true,
+                  badge: p.undocked ? Glyphs.open_in_new : null,
+                  current: current,
+                  onOpen: onOpen,
+                  wrapPane: wrapPane,
+                ),
+              ),
+            ),
+            if (p.hasRunningSubagents)
+              _Subagents(key: ValueKey('subagents-${p.viewKey}'), pane: p, onTap: () => onSubagents?.call(p)),
+          ],
+        ],
+      );
+    }
     final loose = room.rects.isEmpty ? room.panes.where((p) => !p.undocked).toList() : room.unplaced;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -244,6 +280,7 @@ class HubCell extends StatefulWidget {
     this.tabActive,
     this.online = true,
     this.badge,
+    this.row = false,
     this.current,
     this.wrapPane,
   });
@@ -255,6 +292,9 @@ class HubCell extends StatefulWidget {
   final List<Pane?> tabs;
   final int? tabActive;
   final bool online;
+
+  /// 목록 보기의 한 줄 — 이름 밑에 누가 무엇을 하는지까지 적는다.
+  final bool row;
 
   /// 배치 밖에 있는 까닭을 말하는 작은 그림.
   final IconData? badge;
@@ -418,6 +458,41 @@ class _HubCellState extends State<HubCell> {
         ],
       ],
     );
+    if (widget.row) {
+      final who = p.isShell ? p.subtitle : p.displayName;
+      final under = [if (who != p.mapTitle) who, if (p.isBusy) ?p.busyDetail].where((s) => s.isNotEmpty).join(' · ');
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 11),
+        child: Row(
+          children: [
+            face,
+            const SizedBox(width: 11),
+            Expanded(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  title(1),
+                  if (under.isNotEmpty) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      under,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.labelSmall?.copyWith(color: scheme.onSurfaceVariant, fontWeight: FontWeight.w400),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            if (mark != null) ...[
+              const SizedBox(width: 8),
+              ConstrainedBox(constraints: const BoxConstraints(maxWidth: 130), child: mark),
+            ],
+          ],
+        ),
+      );
+    }
     return LayoutBuilder(
       builder: (context, box) {
         final wide = box.maxWidth;

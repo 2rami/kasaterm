@@ -16,6 +16,7 @@ class HubView {
     this.menu = const HubMenu(),
     this.deviceRow = true,
     this.fold = false,
+    this.list = false,
   });
 
   final String? machine;
@@ -35,6 +36,9 @@ class HubView {
   /// 방을 접고 펴게 한다. 끄면 모든 방의 칸이 늘 보인다.
   final bool fold;
 
+  /// 방의 칸을 나뉜 모양 대신 한 줄씩 이름으로 세운다.
+  final bool list;
+
   HubView withOpenRooms(String device, List<String> rooms) => copyWith(openRooms: {...openRooms, device: rooms});
 
   HubView copyWith({
@@ -46,6 +50,7 @@ class HubView {
     HubMenu? menu,
     bool? deviceRow,
     bool? fold,
+    bool? list,
   }) => HubView(
     machine: machine ?? this.machine,
     hidden: hidden ?? this.hidden,
@@ -55,6 +60,7 @@ class HubView {
     menu: menu ?? this.menu,
     deviceRow: deviceRow ?? this.deviceRow,
     fold: fold ?? this.fold,
+    list: list ?? this.list,
   );
 }
 
@@ -78,13 +84,14 @@ class HubPrefs {
     'devices': v.deviceRow ? 'row' : 'name',
     'device_row': v.deviceRow,
     'fold': v.fold,
+    'list': v.list,
   };
 
   /// 기기를 한 줄로 늘어놓나. `device_row` 는 이전 버전만 읽는다 — 고르지 않은 사람에게도 거짓을 적어 두어, 그것을 따르면 기기 줄이 영영 안 선다.
   static bool _deviceRow(Map<dynamic, dynamic> look) => look['devices'] != 'name';
 
   static HubView withLook(HubView v, Object? look) => look is Map
-      ? v.copyWith(menu: HubMenu.fromJson(look['menu']), deviceRow: _deviceRow(look), fold: look['fold'] == true)
+      ? v.copyWith(menu: HubMenu.fromJson(look['menu']), deviceRow: _deviceRow(look), fold: look['fold'] == true, list: look['list'] == true)
       : v;
 
   static Future<Object?> readLook() async {
@@ -122,6 +129,7 @@ class HubPrefs {
         menu: HubMenu.fromJson(look['menu']),
         deviceRow: _deviceRow(look),
         fold: look['fold'] == true,
+        list: look['list'] == true,
         hidden: decodeHidden(h),
         openRooms: {
           if (arrangement['open_rooms'] case final Map saved)
