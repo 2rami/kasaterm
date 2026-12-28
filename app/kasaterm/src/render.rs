@@ -2340,10 +2340,10 @@ impl App {
             // 초점 없는 칸은 물러난 색이다. 글자 뒤 날씨도 이 색을 보고 그릴 자리를 가린다.
             let grounds: Vec<[u8; 4]> = slots.iter().map(|s| kasa_gridview::palette::toward(theme::pane_bg(), theme::receded_ground(), s.recede)).collect();
             for ((_, x, y, w, h), ground) in footer_slots.iter().zip(&grounds) {
-                g.backdrop_round_rect((*x, *y, *w, *h), card_radius, *ground);
+                g.backdrop_round_rect((*x, *y, *w, *h), card_radius, crate::window_glass::pane_ground(*ground));
             }
             if let Some(seat) = seat_card {
-                g.backdrop_round_rect(seat.tuple(), card_radius, theme::pane_bg());
+                g.backdrop_round_rect(seat.tuple(), card_radius, crate::window_glass::pane_ground(theme::pane_bg()));
             }
             let mut header_colors = std::collections::HashMap::new();
             if self.pane_options.padding_fill != crate::pane_fill::Fill::Off {
@@ -3482,7 +3482,7 @@ impl App {
                 let radius = (card_radius - theme::PANE_CARD_BORDER).max(0.0)
                     .min(h.w / 2.0).min(PANE_HEADER_HEIGHT / 2.0);
                 // 비치는 창에서는 칸 바탕이 이미 머리 밑까지 깔려 있다 — 덧칠하면 머리만 막혀 보인다.
-                if !clear || header_colors.contains_key(&h.id) {
+                if !(clear || crate::window_glass::panes_clear()) || header_colors.contains_key(&h.id) {
                     g.round_rect_fill(h.x, h.y, h.w, PANE_HEADER_HEIGHT, radius, hdr_bg);
                     g.rect(h.x, h.y + radius, h.w, PANE_HEADER_HEIGHT - radius, hdr_bg);
                 }
@@ -3762,7 +3762,7 @@ impl App {
                         is_active: focus_preview.as_ref().map_or(h.is_active, |f| *f == h.id),
                         body: header_colors.get(&h.id).copied().unwrap_or_else(|| {
                             // 비치는 창에서 칸 바탕색을 덧칠하면 지금 탭만 막힌 판으로 떠 보인다.
-                            if clear { theme::with_alpha(theme::text(), 30) } else { theme::pane_bg() }
+                            if clear || crate::window_glass::panes_clear() { theme::with_alpha(theme::text(), 30) } else { theme::pane_bg() }
                         }),
                         color: h.color,
                         right_reserve: btn_cluster,

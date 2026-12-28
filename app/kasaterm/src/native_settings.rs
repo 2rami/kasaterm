@@ -684,8 +684,6 @@ pub(crate) enum RangeSetting {
     WheelSpeed,
     CursorWidth,
     WindowTransparency,
-    WindowBlur,
-    WindowBrightness,
 }
 
 impl RangeSetting {
@@ -698,9 +696,7 @@ impl RangeSetting {
             Self::NotificationVolume => (0, 100),
             Self::WheelSpeed => (*socket::WHEEL_SLIDER_RANGE.start(), *socket::WHEEL_SLIDER_RANGE.end()),
             Self::CursorWidth => (*socket::CURSOR_WIDTH_RANGE.start(), *socket::CURSOR_WIDTH_RANGE.end()),
-            Self::WindowTransparency => (0, 100),
-            Self::WindowBlur => (0, u32::from(window_glass::MAX_BLUR)),
-            Self::WindowBrightness => (0, u32::from(window_glass::MAX_BRIGHTNESS)),
+            Self::WindowTransparency => (0, u32::from(window_glass::MAX_THROUGH)),
         }
     }
 
@@ -711,8 +707,6 @@ impl RangeSetting {
             Self::WheelSpeed => SettingsAction::WheelPixelGain(value),
             Self::CursorWidth => SettingsAction::CursorThickness(value as u8),
             Self::WindowTransparency => SettingsAction::WindowTransparency(value as u8),
-            Self::WindowBlur => SettingsAction::WindowBlur(value as u8),
-            Self::WindowBrightness => SettingsAction::WindowBrightness(value as u8),
         }
     }
 
@@ -3108,7 +3102,7 @@ fn category_matches(cat: SettingsCat, query: &str) -> bool {
         SettingsCat::WindowPanes => concat!(
             "창과 칸 창 칸 탭 탭 아이콘 여백 밀도 칸 머리 테두리 초점 흐림 흐리기 분할 재배치 마우스 마지막 탭 방 닫힌 칸 되살리기 탭 위치 사이드바 왼쪽 오른쪽 좌우 사이드바 메뉴 아이콘 순서 기기 고르기 기기 줄 나열 방 접기 펼치기 사용량 물방울 활동 보기 sidebar menu icons device row fold 움직임 애니메이션 트랙패드 확대 떠 있는 창 구석 빠른 터미널 animation trackpad pinch floating quick terminal hotkey ",
             "pane padding tabs focus autobalance undo window ",
-            "창 바탕 재질 유리 투명도 투명 불투명 블러 흐림 배경 밝기 transparency opacity blur acrylic backdrop brightness glass",
+            "창 바탕 재질 유리 투명도 투명 불투명 블러 흐림 비치기 transparency opacity blur acrylic backdrop glass",
         ),
         SettingsCat::Notifications => "알림 자리 위치 시스템 알림 소리 음량 배지 독 Dock 작업표시줄 쉬는 중 휴식 OSC 9 OSC 777 일하는 중 기다림 막힘 오류 끝남 notification sound volume badge idle working blocked error done",
         SettingsCat::Shortcuts => "단축키 키 바꾸기 핫키 나누기 확대 탭 방 초점 메뉴 막대 shortcut hotkey keybinding keymap menu",
@@ -3818,29 +3812,13 @@ fn paint_window_backdrop(
     let choices: Vec<_> = Backdrop::CHOICES.iter()
         .map(|(item, label)| (*label, *item == backdrop, SettingsAction::WindowBackdrop(*item), Sketch::Backdrop(*item))).collect();
     sketches::row(g, s, hits, x, y, w, "바탕", &choices);
-    if backdrop == Backdrop::Clear {
-        range_row(g, s, hits, x, y, w, "비치는 정도", RangeSetting::WindowTransparency,
-            u32::from(s.window_glass.transparency));
-        if !crate::desktop_glass::system_blurs() {
-            plain_hint(g, x, y, w, "뒤를 흐리게 보려면 유리를 고르세요");
-        } else if cfg!(windows) {
-            toggle_row(g, s, hits, x, y, w, "뒤를 흐리게", s.window_glass.blur > 0,
-                SettingsAction::WindowBlur(if s.window_glass.blur == 0 { 50 } else { 0 }));
-        } else {
-            range_row(g, s, hits, x, y, w, "뒤를 흐리게", RangeSetting::WindowBlur,
-                u32::from(s.window_glass.blur));
-        }
-        range_row(g, s, hits, x, y, w, "뒤를 밝게", RangeSetting::WindowBrightness,
-            u32::from(s.window_glass.brightness));
-        toggle_row(g, s, hits, x, y, w, "다른 앱을 쓸 때는 불투명하게", s.window_glass.opaque_inactive,
-            SettingsAction::ToggleOpaqueInactive);
-    }
-    if backdrop == Backdrop::Material {
+    if backdrop == Backdrop::Glass {
         let tint = s.pane_options.material_tint;
         toggle_row(g, s, hits, x, y, w, "테마 색으로 물들이기", tint, SettingsAction::PaneOption(crate::pane_options::Change::MaterialTint(!tint)));
-    }
-    if cfg!(windows) {
-        plain_hint(g, x, y, w, "투명으로 바꾸면 앱을 다시 열어야 적용돼요");
+        range_row(g, s, hits, x, y, w, "칸도 비치게", RangeSetting::WindowTransparency, u32::from(s.window_glass.transparency));
+        if s.window_glass.transparency > 0 {
+            toggle_row(g, s, hits, x, y, w, "다른 앱을 쓸 때는 칸을 불투명하게", s.window_glass.opaque_inactive, SettingsAction::ToggleOpaqueInactive);
+        }
     }
 }
 

@@ -4999,8 +4999,6 @@ pub(crate) enum SettingsAction {
     /// 창 바탕 — 불투명·유리·투명.
     WindowBackdrop(window_glass::Backdrop),
     WindowTransparency(u8),
-    WindowBlur(u8),
-    WindowBrightness(u8),
     ToggleOpaqueInactive,
     ToggleCharacterAppearance,
     /// 계정 추가 — 저장소 dir 을 만들고 그 dir 을 물린 로그인 CLI 를 **터미널 없이**

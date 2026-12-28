@@ -2423,7 +2423,7 @@ impl ApplicationHandler<UserEvent> for App {
         // from the window edges (see window_event mouse handling).
         #[cfg(windows)]
         let attrs = attrs.with_decorations(false);
-        let attrs = self.window_glass.attributes(attrs);
+        let attrs = self.window_glass.of_main_surface().attributes(attrs);
         let window = Arc::new(create_main_window(event_loop, attrs).expect("create window"));
         // `with_position` 을 무시하는 플랫폼(일부 Wayland 컴포지터)을 위한 폴백.
         // 이미 그 자리에 떴으면 no-op 이라 mac/Windows 에선 값이 없다.
@@ -3147,7 +3147,7 @@ impl ApplicationHandler<UserEvent> for App {
         // sRGB→DisplayP3 + root metal layer install). sugarloaf never
         // had the chrome UI ported across; keeping the branch in was
         // bloating the binary for no user-facing benefit.
-        self.gpu = Some(gpu::GpuRenderer::new_work_window(window.clone(), self.font_size, self.window_glass)
+        self.gpu = Some(gpu::GpuRenderer::new_work_window(window.clone(), self.font_size, self.window_glass.of_main_surface())
             .expect("GpuRenderer init"));
         self.refresh_main_glass(window.has_focus());
         #[cfg(target_os = "macos")]

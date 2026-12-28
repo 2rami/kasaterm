@@ -7,7 +7,7 @@ use crate::macos_ui::settings::{Button, Choice, Control, Group, Page, Ramp, Row}
 use crate::sidebar_menu::{Edit, Place};
 use crate::pane_options::{Change, FocusColor, Header, IconColor, LastTab, PaneOptions, SidebarText, Spot, Swipe};
 use crate::pane_fill::Fill;
-use crate::window_glass::{Backdrop, WindowGlass};
+use crate::window_glass::Backdrop;
 
 pub(super) fn appkit_page(s: &Snapshot) -> Page {
     let sidebar = Group::new(Some("사이드바"))
@@ -65,21 +65,12 @@ pub(super) fn appkit_page(s: &Snapshot) -> Page {
             Choice::new(*label, *item == backdrop, SettingsAction::WindowBackdrop(*item)), art(Sketch::Backdrop(*item)),
         )).collect(),
     ))));
-    match backdrop {
-        Backdrop::Solid => {}
-        Backdrop::Material => backdrops.push(switch("테마 색으로 물들이기", p.material_tint, change(Change::MaterialTint(!p.material_tint)))),
-        Backdrop::Clear => {
-            let mut clear = slider("비치는 정도", RangeSetting::WindowTransparency, s.window_glass.transparency,
-                Ramp(|value| RangeSetting::WindowTransparency.action(value)));
-            if let Some(Control::Slider { min, .. }) = clear.control.as_mut() {
-                *min = u32::from(WindowGlass::MIN_TRANSPARENCY);
-            }
-            backdrops.push(clear);
-            backdrops.push(slider("뒤를 흐리게", RangeSetting::WindowBlur, s.window_glass.blur,
-                Ramp(|value| RangeSetting::WindowBlur.action(value))));
-            backdrops.push(slider("뒤를 밝게", RangeSetting::WindowBrightness, s.window_glass.brightness,
-                Ramp(|value| RangeSetting::WindowBrightness.action(value))));
-            backdrops.push(switch("다른 앱을 쓸 때는 불투명하게", s.window_glass.opaque_inactive, SettingsAction::ToggleOpaqueInactive));
+    if backdrop == Backdrop::Glass {
+        backdrops.push(switch("테마 색으로 물들이기", p.material_tint, change(Change::MaterialTint(!p.material_tint))));
+        backdrops.push(slider("칸도 비치게", RangeSetting::WindowTransparency, s.window_glass.transparency,
+            Ramp(|value| RangeSetting::WindowTransparency.action(value))));
+        if s.window_glass.transparency > 0 {
+            backdrops.push(switch("다른 앱을 쓸 때는 칸을 불투명하게", s.window_glass.opaque_inactive, SettingsAction::ToggleOpaqueInactive));
         }
     }
     let header = Header::current();

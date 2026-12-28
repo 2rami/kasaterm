@@ -202,11 +202,6 @@ pub(crate) fn system_blurs() -> bool {
     })
 }
 
-#[cfg(not(windows))]
-pub(crate) fn system_blurs() -> bool {
-    true
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

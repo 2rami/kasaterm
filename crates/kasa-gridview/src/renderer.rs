@@ -41,38 +41,6 @@ pub struct GridFonts {
     pub bundled: Vec<&'static [u8]>,
 }
 
-struct BackdropTint {
-    alpha: u8,
-    color_weight: f32,
-    white_weight: f32,
-}
-
-impl Default for BackdropTint {
-    fn default() -> Self {
-        Self { alpha: 255, color_weight: 1.0, white_weight: 0.0 }
-    }
-}
-
-impl BackdropTint {
-    fn new(transparency: u8, brightness_shift: i16) -> Self {
-        let desktop = f32::from(transparency.min(100)) / 100.0;
-        let brightness = f32::from(brightness_shift.clamp(-100, 100)) / 100.0;
-        // Fold a white or black tint over the desktop into the base color.
-        // This preserves the foreground and needs no desktop readback.
-        let alpha = (1.0 - desktop * (1.0 - brightness.abs())).max(1.0 / 255.0);
-        Self {
-            alpha: (alpha * 255.0).round() as u8,
-            color_weight: (1.0 - desktop) / alpha,
-            white_weight: desktop * brightness.max(0.0) / alpha,
-        }
-    }
-
-    fn color(&self, [r, g, b, _]: [u8; 4]) -> [u8; 4] {
-        let tint = |c| (f32::from(c) * self.color_weight + 255.0 * self.white_weight).round() as u8;
-        [tint(r), tint(g), tint(b), self.alpha]
-    }
-}
-
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Typography {
     pub line_height: f32,
@@ -126,7 +94,8 @@ pub struct GridRenderer {
     /// Per-frame chrome instances. Callers push via `rect()` / text draws
     /// between frames; `render()` drains.
     pub chrome: Vec<CellInstance>,
-    backdrop: BackdropTint,
+    /// Alpha of queued backdrops while the desktop shows through them.
+    backdrop_alpha: u8,
     backdrop_end: u32,
     backdrop_pipeline: Option<wgpu::RenderPipeline>,
     opaque_mode: wgpu::CompositeAlphaMode,
@@ -581,7 +550,7 @@ impl GridRenderer {
             cell_baseline: cell_h * 0.78 / scale,
             typography,
             chrome: Vec::with_capacity(1024),
-            backdrop: BackdropTint::default(),
+            backdrop_alpha: 255,
             backdrop_end: 0,
             backdrop_pipeline: None,
             opaque_mode,
@@ -835,7 +804,7 @@ impl GridRenderer {
     pub fn backdrop_round_rect(&mut self, rect: (f32, f32, f32, f32), radius: f32, color: [u8; 4]) {
         let transparent = self.backdrop_pipeline.is_some();
         let color = if transparent {
-            let [r, g, b, a] = self.backdrop.color(color);
+            let ([r, g, b, _], a) = (color, self.backdrop_alpha);
             let premultiply = |c| ((u16::from(c) * u16::from(a) + 127) / 255) as u8;
             [premultiply(r), premultiply(g), premultiply(b), 255]
         } else {
@@ -862,11 +831,11 @@ impl GridRenderer {
         self.transparent_mode.is_some()
     }
 
-    pub fn set_backdrop_tint(&mut self, transparency: u8, brightness_shift: i16) {
+    pub fn set_see_through(&mut self, transparency: u8) {
         let Some(transparent_mode) = self.transparent_mode else { return };
         let mode = if transparency == 0 && !self.material { self.opaque_mode } else { transparent_mode };
         self.set_alpha_mode(mode);
-        self.backdrop = BackdropTint::new(transparency, brightness_shift);
+        self.backdrop_alpha = (255 * u16::from(100 - transparency.min(100)) / 100).max(1) as u8;
         if transparency == 0 {
             self.backdrop_pipeline = None;
             self.backdrop_end = 0;
@@ -2764,7 +2733,7 @@ impl GridRenderer {
                 // Raw sRGB bytes → non-sRGB target = shown verbatim, matching cells::default_bg().
                 let b = self.palette.bg;
                 let [r, g, b, a] = if self.backdrop_pipeline.is_some() {
-                    let [r, g, b, a] = self.backdrop.color(b).map(|c| f64::from(c) / 255.0);
+                    let [r, g, b, a] = [b[0], b[1], b[2], self.backdrop_alpha].map(|c| f64::from(c) / 255.0);
                     [r * a, g * a, b * a, a]
                 } else if self.material {
                     [0.0; 4]
@@ -2900,16 +2869,7 @@ fn capture_region(crop: Option<(u32, u32, u32, u32)>, w: u32, h: u32) -> (u32, u
 
 #[cfg(test)]
 mod capture_tests {
-    use super::{BackdropTint, capture_region};
-
-    #[test]
-    fn backdrop_tint_only_changes_the_desktop_contribution() {
-        let color = [64, 100, 144, 255];
-        assert_eq!(BackdropTint::new(0, 100).color(color), color);
-        assert_eq!(BackdropTint::new(50, 0).color(color), [64, 100, 144, 128]);
-        assert_eq!(BackdropTint::new(50, -100).color(color), [32, 50, 72, 255]);
-        assert_eq!(BackdropTint::new(50, 100).color(color), [160, 178, 200, 255]);
-    }
+    use super::capture_region;
 
     #[test]
     fn capture_keeps_the_origin_and_clips_to_the_drawable() {

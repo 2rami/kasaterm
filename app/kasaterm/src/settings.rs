@@ -1509,29 +1509,19 @@ impl App {
             }
             SettingsAction::WindowBackdrop(backdrop) => {
                 use window_glass::{Backdrop, WindowGlass};
-                let transparency = match backdrop {
-                    Backdrop::Clear if self.window_glass.transparency > 0 => return,
-                    Backdrop::Clear => WindowGlass::FIRST_TRANSPARENCY,
-                    Backdrop::Solid | Backdrop::Material => 0,
-                };
-                if backdrop != Backdrop::Clear {
-                    self.settings_apply(SettingsAction::PaneOption(crate::pane_options::Change::WindowMaterial(backdrop == Backdrop::Material)));
+                let glass = backdrop == Backdrop::Glass;
+                self.settings_apply(SettingsAction::PaneOption(crate::pane_options::Change::WindowMaterial(glass)));
+                if !glass {
+                    self.set_window_glass(WindowGlass { transparency: 0, ..self.window_glass });
                 }
-                self.set_window_glass(WindowGlass { transparency, ..self.window_glass });
             }
             SettingsAction::WindowTransparency(value) => {
+                // 예전 「투명」 창은 유리가 꺼진 채다 — 0 까지 내려도 유리로 남게 함께 켠다.
+                if !self.pane_options.window_material {
+                    self.settings_apply(SettingsAction::PaneOption(crate::pane_options::Change::WindowMaterial(true)));
+                }
                 self.set_window_glass(window_glass::WindowGlass {
-                    transparency: value.min(100), ..self.window_glass
-                });
-            }
-            SettingsAction::WindowBlur(value) => {
-                self.set_window_glass(window_glass::WindowGlass {
-                    blur: value.min(window_glass::MAX_BLUR), ..self.window_glass
-                });
-            }
-            SettingsAction::WindowBrightness(value) => {
-                self.set_window_glass(window_glass::WindowGlass {
-                    brightness: value.min(window_glass::MAX_BRIGHTNESS), ..self.window_glass
+                    transparency: value.min(window_glass::MAX_THROUGH), ..self.window_glass
                 });
             }
             SettingsAction::ToggleOpaqueInactive => {

@@ -234,8 +234,7 @@ impl Sketch {
                 b.fill((40.0, -14.0, 60.0, 60.0), 30.0, theme::lerp(ink.accent, [255, 190, 120, 255], 0.6));
                 let (side, pane) = match backdrop {
                     Backdrop::Solid => (255, 255),
-                    Backdrop::Material => (120, 255),
-                    Backdrop::Clear => (120, 120),
+                    Backdrop::Glass => (120, 255),
                 };
                 b.fill((wx, wy, 24.0, wh), 0.0, theme::with_alpha(ink.side, side));
                 b.fill((wx + 24.0, wy, ww - 24.0, wh), 0.0, theme::with_alpha(ink.pane, pane));
@@ -364,7 +363,7 @@ mod tests {
             [Some(false), Some(true), None].map(Sketch::Sidebar).to_vec(),
             [false, true].map(|row| Sketch::Devices { row }).to_vec(),
             [false, true].map(|fold| Sketch::Rooms { fold }).to_vec(),
-            [Backdrop::Solid, Backdrop::Material, Backdrop::Clear].map(Sketch::Backdrop).to_vec(),
+            [Backdrop::Solid, Backdrop::Glass].map(Sketch::Backdrop).to_vec(),
             [false, true].map(|compact| Sketch::Density { compact }).to_vec(),
             Header::CHOICES.map(|(header, ..)| Sketch::Header(header)).to_vec(),
             [cursor::CursorShape::Block, cursor::CursorShape::Bar, cursor::CursorShape::Underline].map(Sketch::Cursor).to_vec(),
