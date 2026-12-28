@@ -14,72 +14,50 @@ static PAINTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::n
 pub(crate) fn set_tinted(on: bool) {
     TINTED.store(on, std::sync::atomic::Ordering::Relaxed);
 }
-pub(crate) const MAX_BLUR: u8 = 100;
-pub(crate) const MAX_BRIGHTNESS: u8 = 200;
+/// 칸이 이보다 더 비치면 글을 못 읽는다.
+pub(crate) const MAX_THROUGH: u8 = 80;
+/// 지금 본창의 칸이 비치는 정도(0..=[`MAX_THROUGH`]).
+static THROUGH: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
 
-#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize)]
+/// 창 유리. `transparency` 는 유리가 칸까지 비치는 정도다.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
 #[serde(default)]
 pub(crate) struct WindowGlass {
     pub transparency: u8,
-    pub blur: u8,
-    pub brightness: u8,
     pub opaque_inactive: bool,
 }
 
-impl Default for WindowGlass {
-    fn default() -> Self {
-        Self {
-            transparency: 0,
-            blur: 0,
-            brightness: 100,
-            opaque_inactive: false,
-        }
-    }
-}
-
-/// 창 바탕 세 가지 — 재질과 투명도는 함께 켜지지 않아 설정에서는 하나를 고르는 것으로 보인다.
+/// 창 바탕 두 가지. 칸까지 비치는 창을 「투명」으로 따로 고르던 때는 유리와 무엇이 다른지 이름으로 알 수 없었다(2026-12-28).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Backdrop {
     Solid,
-    /// 뒤가 흐리게 비치는 칸 밖 — 맥은 시스템 재질, Windows 는 앱이 그린다(`desktop_glass`).
-    Material,
-    Clear,
+    /// 뒤가 흐리게 비친다 — 맥은 시스템 재질, Windows 는 앱이 그린다(`desktop_glass`).
+    Glass,
 }
 
 impl Backdrop {
-    pub(crate) const CHOICES: &'static [(Self, &'static str)] = if cfg!(any(target_os = "macos", windows)) {
-        &[(Self::Solid, "불투명"), (Self::Material, "유리"), (Self::Clear, "투명")]
-    } else {
-        &[(Self::Solid, "불투명"), (Self::Clear, "투명")]
-    };
+    pub(crate) const CHOICES: [(Self, &'static str); 2] = [(Self::Solid, "불투명"), (Self::Glass, "유리")];
 
+    /// 예전 「투명」은 유리를 끈 채 투명도만 적었다 — 그것도 유리다.
     pub(crate) fn of(glass: WindowGlass, material: bool) -> Self {
-        if glass.transparency > 0 {
-            Self::Clear
-        } else if material && cfg!(any(target_os = "macos", windows)) {
-            Self::Material
-        } else {
-            Self::Solid
-        }
+        if material || glass.transparency > 0 { Self::Glass } else { Self::Solid }
     }
 }
 
 impl WindowGlass {
-    /// 투명을 처음 고를 때의 정도.
-    pub(crate) const FIRST_TRANSPARENCY: u8 = 20;
-    /// 투명 안에서 고르는 가장 낮은 값 — 0 은 불투명이라 따로 고른다.
-    pub(crate) const MIN_TRANSPARENCY: u8 = 5;
-
     pub fn load() -> Self {
         let value = socket::read_settings();
         let mut glass: Self = value
             .get(KEY)
             .and_then(|value| serde_json::from_value(value.clone()).ok())
             .unwrap_or_default();
-        glass.transparency = glass.transparency.min(100);
-        glass.blur = glass.blur.min(MAX_BLUR);
-        glass.brightness = glass.brightness.min(MAX_BRIGHTNESS);
+        glass.transparency = glass.transparency.min(MAX_THROUGH);
         glass
+    }
+
+    /// 본창 표면이 쓸 값 — 맥과 Windows 의 본창은 유리를 표면 밑에 깔아 표면 자체는 비치지 않는다.
+    pub fn of_main_surface(self) -> Self {
+        if cfg!(any(target_os = "macos", windows)) { Self::default() } else { self }
     }
 
     pub fn wants_composition(self) -> bool {
@@ -102,8 +80,6 @@ impl WindowGlass {
         }
         Effect {
             transparency: self.transparency,
-            blur: self.blur,
-            brightness_shift: self.brightness as i16 - 100,
         }
     }
 }
@@ -111,8 +87,6 @@ impl WindowGlass {
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) struct Effect {
     transparency: u8,
-    blur: u8,
-    brightness_shift: i16,
 }
 
 impl Effect {
@@ -132,12 +106,10 @@ impl Effect {
             return false;
         }
         let transparent = next.transparency > 0;
-        gpu.set_backdrop_tint(next.transparency, next.brightness_shift);
+        gpu.set_see_through(next.transparency);
         if transparent != (previous.transparency > 0) {
             gpu.window.set_transparent(transparent);
-        }
-        if next.blur != previous.blur {
-            set_blur(&gpu.window, next.blur);
+            set_blur(&gpu.window, transparent);
         }
         gpu.window_effect = next;
         true
@@ -164,24 +136,23 @@ impl App {
 
     pub(crate) fn refresh_main_glass(&mut self, focused: bool) {
         if let Some(gpu) = &mut self.gpu {
-            let changed = Effect::apply(gpu, self.window_glass, focused);
+            let glass = Backdrop::of(self.window_glass, self.pane_options.window_material) == Backdrop::Glass;
+            let changed = Effect::apply(gpu, self.window_glass.of_main_surface(), focused);
             let painted = crate::desktop_glass::supported();
             let changed = changed | (painted && {
-                let want = self.pane_options.window_material && self.window_glass.transparency == 0;
-                if want && (focused || crate::desktop_glass::latest().is_none()) {
+                if glass && (focused || crate::desktop_glass::latest().is_none()) {
                     let proxy = self.proxy.clone();
                     crate::desktop_glass::refresh(move || { let _ = proxy.send_event(crate::UserEvent::Redraw); });
                 }
-                let on = want && crate::desktop_glass::latest().is_some();
+                let on = glass && crate::desktop_glass::latest().is_some();
                 PAINTED.store(on, std::sync::atomic::Ordering::Relaxed);
                 let was = gpu.window_material();
                 gpu.set_painted_glass(on);
                 was != on
             });
-            // 맥 재질은 창 투명도와 배타다 — 투명도를 켠 사람은 칸 뒤로 바탕화면을 보려는 것이다.
             #[cfg(target_os = "macos")]
             let changed = {
-                let want = !painted && self.pane_options.window_material && self.window_glass.transparency == 0 && !crate::macos_ui::material::reduce_transparency();
+                let want = !painted && glass && !crate::macos_ui::material::reduce_transparency();
                 let was = gpu.window_material();
                 let on = want && crate::macos_ui::material::show(true) && gpu.set_window_material(true);
                 if !on {
@@ -190,6 +161,9 @@ impl App {
                 }
                 changed || (!painted && was != on)
             };
+            let covered = !gpu.window_material() || (self.window_glass.opaque_inactive && !focused);
+            let through = if covered { 0 } else { self.window_glass.transparency };
+            let changed = changed | (THROUGH.swap(through, std::sync::atomic::Ordering::Relaxed) != through);
             if changed {
                 self.chrome_dirty = true;
                 gpu.window.request_redraw();
@@ -205,8 +179,19 @@ pub(crate) fn over_material(color: [u8; 4]) -> [u8; 4] {
     [color[0], color[1], color[2], (u16::from(color[3]) * u16::from(tint) / 255) as u8]
 }
 
+/// 유리 위에 놓인 칸 바탕 — 비치는 만큼 옅게.
+pub(crate) fn pane_ground(color: [u8; 4]) -> [u8; 4] {
+    let through = u16::from(THROUGH.load(std::sync::atomic::Ordering::Relaxed));
+    [color[0], color[1], color[2], (u16::from(color[3]) * (100 - through) / 100) as u8]
+}
+
+/// 유리가 칸까지 비치나.
+pub(crate) fn panes_clear() -> bool {
+    THROUGH.load(std::sync::atomic::Ordering::Relaxed) > 0
+}
+
 #[cfg(target_os = "macos")]
-fn set_blur(window: &Window, blur: u8) {
+fn set_blur(window: &Window, on: bool) {
     use objc2_app_kit::NSView;
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
     use std::sync::OnceLock;
@@ -243,8 +228,8 @@ fn set_blur(window: &Window, blur: u8) {
     let view = unsafe { handle.ns_view.cast::<NSView>().as_ref() };
     let Some(window) = view.window() else { return };
     let number = window.windowNumber() as i32;
-    // 50% is winit's stock radius (80).
-    let radius = i32::from(blur) * 160 / i32::from(MAX_BLUR);
+    // winit's stock radius.
+    let radius = if on { 80 } else { 0 };
     unsafe {
         let connection = connection();
         let status = set_radius(connection, number, radius);
@@ -256,7 +241,7 @@ fn set_blur(window: &Window, blur: u8) {
 }
 
 #[cfg(windows)]
-fn set_blur(window: &Window, blur: u8) {
+fn set_blur(window: &Window, on: bool) {
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
     use windows::Win32::Foundation::HWND;
     use windows::Win32::Graphics::Dwm::{
@@ -270,7 +255,7 @@ fn set_blur(window: &Window, blur: u8) {
         return;
     };
     let hwnd = HWND(handle.hwnd.get() as *mut _);
-    let kind = if blur == 0 || !crate::desktop_glass::system_blurs() {
+    let kind = if !on || !crate::desktop_glass::system_blurs() {
         DWMSBT_NONE
     } else {
         DWMSBT_TRANSIENTWINDOW
@@ -288,32 +273,29 @@ fn set_blur(window: &Window, blur: u8) {
 }
 
 #[cfg(not(any(target_os = "macos", windows)))]
-fn set_blur(_: &Window, _: u8) {}
+fn set_blur(_: &Window, _: bool) {}
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn transparency_hides_the_material_so_the_page_shows_one_choice() {
-        let clear = WindowGlass { transparency: 20, ..Default::default() };
-        assert_eq!(Backdrop::of(clear, true), Backdrop::Clear);
+    fn a_window_saved_as_clear_is_glass_that_reaches_the_panes() {
+        // 예전 「투명」이 적은 모양 — 없앤 항목은 읽고 흘린다.
+        let old: WindowGlass = serde_json::from_value(serde_json::json!({"transparency": 20, "blur": 46, "brightness": 100, "opaque_inactive": false})).unwrap();
+        assert_eq!(old, WindowGlass { transparency: 20, opaque_inactive: false });
+        assert_eq!(Backdrop::of(old, false), Backdrop::Glass);
+        assert_eq!(Backdrop::of(WindowGlass::default(), true), Backdrop::Glass);
         assert_eq!(Backdrop::of(WindowGlass::default(), false), Backdrop::Solid);
-        #[cfg(any(target_os = "macos", windows))]
-        assert_eq!(Backdrop::of(WindowGlass::default(), true), Backdrop::Material);
     }
 
     #[test]
-    fn zero_and_inactive_glass_disable_blur() {
-        let mut glass = WindowGlass {
-            blur: 50,
-            ..WindowGlass::default()
-        };
-        assert!(glass.effective(true) == Effect::default());
-        glass.transparency = 40;
-        assert_eq!(glass.effective(false).blur, 50);
+    fn a_window_in_the_back_can_cover_its_panes() {
+        let mut glass = WindowGlass { transparency: 40, opaque_inactive: false };
+        assert_eq!(glass.effective(false).transparency, 40);
         glass.opaque_inactive = true;
         assert!(glass.effective(false) == Effect::default());
         assert_eq!(glass.effective(true).transparency, 40);
+        assert!(WindowGlass::default().effective(true) == Effect::default());
     }
 }

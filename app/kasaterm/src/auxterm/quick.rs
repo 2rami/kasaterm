@@ -78,7 +78,7 @@ impl App {
         if !quick || own == 0 {
             return self.window_glass;
         }
-        crate::window_glass::WindowGlass { transparency: own, opaque_inactive: false, ..self.window_glass }
+        crate::window_glass::WindowGlass { transparency: own, opaque_inactive: false }
     }
 
     pub(crate) fn refresh_quick_glass(&mut self) {

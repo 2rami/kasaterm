@@ -131,12 +131,14 @@ impl App {
             })));
         rows.push(choice(LOOK, "motion", "움직임", self.pane_options.motion, &crate::motion::Style::CHOICES,
             |style| SettingsAction::PaneOption(Pane::Motion(style))));
-        rows.push(slider(LOOK, "window.transparency", "바탕 투명도", i64::from(self.window_glass.transparency), (0, 100, 5), "%",
-            |n| SettingsAction::WindowTransparency(n as u8)));
-        rows.push(slider(LOOK, "window.blur", "배경 흐림", i64::from(self.window_glass.blur), (0, 100, 5), "%",
-            |n| SettingsAction::WindowBlur(n as u8)));
-        rows.push(flip(LOOK, "window.opaque", "비활성일 때 불투명", self.window_glass.opaque_inactive,
-            || SettingsAction::ToggleOpaqueInactive));
+        use crate::window_glass::Backdrop;
+        let backdrop = Backdrop::of(self.window_glass, self.pane_options.window_material);
+        rows.push(choice(LOOK, "window.backdrop", "창 바탕", backdrop, &[(Backdrop::Solid, "solid", "불투명"), (Backdrop::Glass, "glass", "유리")],
+            SettingsAction::WindowBackdrop));
+        if backdrop == Backdrop::Glass {
+            rows.push(slider(LOOK, "window.transparency", "칸도 비치게", i64::from(self.window_glass.transparency), (0, i64::from(crate::window_glass::MAX_THROUGH), 5), "%",
+                |n| SettingsAction::WindowTransparency(n as u8)));
+        }
         rows.push(slider(LOOK, "pane.dim", "초점 없는 칸 글자 흐리기", i64::from(self.pane_options.inactive_dim), (0, 100, 10), "%",
             |n| SettingsAction::PaneOption(Pane::InactiveDim(n as u8))));
 
@@ -228,7 +230,7 @@ mod tests {
 
     #[test]
     fn rows_describe_themselves_and_refuse_values_the_phone_cannot_pick() {
-        let volume = slider("알림", "v", "음량", 40, (0, 100, 5), "%", |n| SettingsAction::WindowBlur(n as u8));
+        let volume = slider("알림", "v", "음량", 40, (0, 100, 5), "%", |n| SettingsAction::WindowTransparency(n as u8));
         assert_eq!(volume.json(), json!({"group": "알림", "id": "v", "title": "음량", "kind": "slider", "value": 40, "range": [0, 100, 5], "unit": "%"}));
         assert!(volume.accepts("45") && !volume.accepts("42") && !volume.accepts("105") && !volume.accepts("x"));
 
