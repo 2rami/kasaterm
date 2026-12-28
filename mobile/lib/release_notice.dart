@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import 'app_icon.dart';
 import 'contrast.dart';
+import 'glass.dart';
 import 'glyphs.dart';
 import 'look.dart';
 import 'status_style.dart';
@@ -290,8 +291,9 @@ class _PanelState extends State<_Panel> with SingleTickerProviderStateMixin {
                   child: Semantics(
                     container: true,
                     liveRegion: true,
-                    child: DecoratedBox(
-                      decoration: _plate(theme),
+                    child: Glass(
+                      radius: Look.cardCorners,
+                      thick: true,
                       child: Material(type: MaterialType.transparency, child: _row(theme)),
                     ),
                   ),
@@ -301,18 +303,6 @@ class _PanelState extends State<_Panel> with SingleTickerProviderStateMixin {
           ),
         ),
       ),
-    );
-  }
-
-  /// 글이 흐르는 화면 위에 서므로 비치지 않는 판이다. 유리였을 때는 뒤의 글과 알림의 글이 겹쳐 둘 다 안 읽혔다.
-  BoxDecoration _plate(ThemeData theme) {
-    final scheme = theme.colorScheme;
-    final dark = theme.brightness == Brightness.dark;
-    return BoxDecoration(
-      color: Color.alphaBlend(scheme.surfaceContainerHigh, theme.scaffoldBackgroundColor),
-      borderRadius: Look.cardCorners,
-      border: Border.all(color: scheme.outline),
-      boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: dark ? 0.45 : 0.16), blurRadius: 24, offset: const Offset(0, 8))],
     );
   }
 
@@ -333,7 +323,8 @@ class _PanelState extends State<_Panel> with SingleTickerProviderStateMixin {
                 widget.body,
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+                // 뒤의 색이 비치는 판이라 흐린 글자색은 묻힌다.
+                style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurface.withValues(alpha: 0.85)),
               ),
             ],
           ),

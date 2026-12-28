@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kasaterm_mobile/contrast.dart';
+import 'package:kasaterm_mobile/glass.dart';
 import 'package:kasaterm_mobile/main.dart';
 import 'package:kasaterm_mobile/release_notice.dart';
 
@@ -85,6 +86,18 @@ void main() {
       expect(contrastOf(luminance(base), 1), greaterThanOrEqualTo(4.5), reason: accent.toRadixString(16));
     }
     expect(HSLColor.fromColor(ReleaseButton.vivid(const Color(0xff7bb5ff))).saturation, greaterThan(0.8), reason: '옅은 하늘색도 또렷해진다');
+  });
+
+  test('판 뒤에 무엇이 걸려도 제목이 읽힌다', () {
+    for (final brightness in Brightness.values) {
+      final scheme = buildTheme(brightness).colorScheme;
+      final dark = brightness == Brightness.dark;
+      final tint = scheme.surface.withValues(alpha: Glass.thickTint(dark));
+      for (final behind in [Colors.white, Colors.black]) {
+        final plate = Color.alphaBlend(tint, behind);
+        expect(contrastOf(luminance(plate), luminance(scheme.onSurface)), greaterThanOrEqualTo(3.8), reason: '$brightness $behind');
+      }
+    }
   });
 
   testWidgets('단추는 눌렀다고 답하고, × 와 위로 밀기는 그냥 걷는다', (tester) async {

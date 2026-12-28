@@ -11,16 +11,24 @@ import 'weather/store.dart';
 /// 판 색은 옅게 깔아 글자 대비를 지키고, 테에는 왼쪽 위가 밝은 빛을 건다. 그림자는 판 바깥에만 —
 /// 판 밑에 그리면 유리가 그림자를 비쳐 탁해진다. 안드로이드와 「투명도 줄이기」·고대비는 같은 자리에 불투명 카드다.
 class Glass extends StatelessWidget {
-  const Glass({super.key, required this.radius, required this.child, this.shadow = true});
+  const Glass({super.key, required this.radius, required this.child, this.shadow = true, this.thick = false});
 
   final BorderRadius radius;
   final Widget child;
   final bool shadow;
 
-  static final ImageFilterConfig _frost = ImageFilterConfig.compose(
+  /// 글이 빽빽한 화면 위에 서서 저도 글을 싣는 판 — 뒤의 색은 비치되 글자 꼴은 남지 않게 더 흐린다.
+  final bool thick;
+
+  /// 두꺼운 판이 덮는 만큼 — 뒤가 온통 새하얗거나 새까매도 제목이 3.8:1 아래로 안 내려간다. 4.5:1 까지 덮으면 유리로 안 보인다.
+  static double thickTint(bool dark) => dark ? 0.62 : 0.58;
+
+  static ImageFilterConfig _frosted(double sigma) => ImageFilterConfig.compose(
     outer: ImageFilterConfig(ui.ColorFilter.matrix(_saturate(1.6))),
-    inner: const ImageFilterConfig.blur(sigmaX: 14, sigmaY: 14, bounded: true),
+    inner: ImageFilterConfig.blur(sigmaX: sigma, sigmaY: sigma, bounded: true),
   );
+
+  static final _frost = _frosted(14), _thickFrost = _frosted(26);
 
   static List<double> _saturate(double s) {
     const r = 0.2126, g = 0.7152, b = 0.0722;
@@ -51,8 +59,8 @@ class Glass extends StatelessWidget {
           borderRadius: radius,
           child: BackdropFilter(
             backdropGroupKey: BackdropGroup.of(context)?.backdropKey,
-            filterConfig: _frost,
-            child: CustomPaint(painter: _Pane(radius, theme.colorScheme.surface, dark), child: child),
+            filterConfig: thick ? _thickFrost : _frost,
+            child: CustomPaint(painter: _Pane(radius, theme.colorScheme.surface, dark, thick), child: child),
           ),
         ),
       );
@@ -62,17 +70,17 @@ class Glass extends StatelessWidget {
 
 /// 판 색 · 위쪽 윤기 · 테 빛.
 class _Pane extends CustomPainter {
-  _Pane(this.radius, this.surface, this.dark);
+  _Pane(this.radius, this.surface, this.dark, this.thick);
 
   final BorderRadius radius;
   final Color surface;
-  final bool dark;
+  final bool dark, thick;
 
   @override
   void paint(Canvas canvas, Size size) {
     final rect = Offset.zero & size;
     final shape = radius.toRRect(rect);
-    canvas.drawRRect(shape, Paint()..color = surface.withValues(alpha: dark ? 0.48 : 0.58));
+    canvas.drawRRect(shape, Paint()..color = surface.withValues(alpha: thick ? Glass.thickTint(dark) : (dark ? 0.48 : 0.58)));
     canvas.drawRRect(
       shape,
       Paint()
@@ -104,7 +112,7 @@ class _Pane extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_Pane old) => old.radius != radius || old.surface != surface || old.dark != dark;
+  bool shouldRepaint(_Pane old) => old.radius != radius || old.surface != surface || old.dark != dark || old.thick != thick;
 }
 
 /// 판 바깥으로만 번지는 그림자.
