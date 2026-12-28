@@ -13,7 +13,7 @@ const DESK_FEED: &str = if cfg!(windows) {
 } else {
     "https://2rami.github.io/kasadesk/v2/appcast.xml"
 };
-const DESK_ED_KEY: &str = "LEspOJR62N02A/l32YWcZYT24qrbP8urZxOTAyWeQ/I=";
+const DESK_ED_KEY: &str = "8K5XIDxodr9h+oQhxOh2u2sLuKsWOnnoXKIWF46LVaI=";
 const DESK_RELEASES: &str = "https://github.com/2rami/kasadesk/releases/download/";
 #[cfg(target_os = "macos")]
 const DESK_TEAM: &str = "L366799VND";
