@@ -9,7 +9,7 @@ import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 
 import '../background_grace.dart';
 import '../chat_markdown.dart';
-import '../image_viewer.dart';
+import '../chat_pictures.dart';
 import '../inline_result.dart';
 import '../conversation.dart';
 import '../conversation_cache.dart';
@@ -663,6 +663,8 @@ class _ConversationViewState extends State<ConversationView> {
         _olderAvailable = chunk.offset > _tailBytes;
         _olderStart = null;
         _olderError = null;
+        // 그림이 많은 기록은 끝 창에 말이 몇 줄뿐이다 — 화면이 덜 차면 손가락을 안 움직여도 앞 쪽을 잇는다.
+        if (_olderAvailable) WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) _onScroll(byItself: true); });
       }
       if (_loaded && !_missing && !wasCached && _rowsVersion == _conv.version) return;
       setState(() {
@@ -682,7 +684,7 @@ class _ConversationViewState extends State<ConversationView> {
     }
   }
 
-  void _onScroll() {
+  void _onScroll({bool byItself = false}) {
     final away = _scroll.hasClients && _scroll.offset > 240;
     if (away != _awayFromBottom) setState(() => _awayFromBottom = away);
     _queuePin();
@@ -690,16 +692,21 @@ class _ConversationViewState extends State<ConversationView> {
     // 손가락이 「불러오는 중」에 걸리지 않게 한다.
     if (_olderAvailable && !_olderLoading && _olderError == null && _scroll.hasClients &&
         _scroll.position.extentAfter < _olderAhead * _scroll.position.viewportDimension) {
-      unawaited(_loadOlder());
+      unawaited(_loadOlder(byItself: byItself));
     }
   }
 
   static const _olderAhead = 3;
 
+  late final _pictures = ChatPictures(
+    (p) => widget.server.transcriptPicture(widget.pane, source: _conv.source, at: p.at, n: p.n),
+  );
+
   /// 바로 앞 한 쪽을 받아 붙인다. 처음엔 끝 쪽으로 원본 꼬리를 갈아 끼운다 — 꼬리는 걸러지지 않은 원문이라 어디서
   /// 시작하는지 모른다. 받는 사이 새로 붙은 줄은 갈아 끼운 자리부터 다음 바퀴가 잇는다. 칸이 다른 기록으로 옮겨 갔으면
-  /// 그만둔다 — 지금 대화는 새 기록의 꼬리가 다시 채운다. 쪽을 모르는 옛 원본이면 처음부터 다 받는다.
-  Future<void> _loadOlder() async {
+  /// 그만둔다 — 지금 대화는 새 기록의 꼬리가 다시 채운다. 쪽을 모르는 옛 원본이면 처음부터 다 받는다 — 몇 분이 걸릴 수
+  /// 있어 사람이 청하지 않은 받기([byItself])는 거기서 멈추고, 못 받아도 말없이 단추만 남긴다.
+  Future<void> _loadOlder({bool byItself = false}) async {
     if (_olderLoading || !mounted) return;
     setState(() {
       _olderLoading = true;
@@ -711,7 +718,11 @@ class _ConversationViewState extends State<ConversationView> {
       final page = await widget.server.conversationArchivePage(widget.pane, before: before, source: source);
       if (!mounted) return;
       if (page == null) {
-        await _loadAllOlder();
+        if (byItself) {
+          setState(() => _olderLoading = false);
+        } else {
+          await _loadAllOlder();
+        }
         return;
       }
       final moved = (before != null && page.reset) ||
@@ -736,7 +747,7 @@ class _ConversationViewState extends State<ConversationView> {
       if (mounted) {
         setState(() {
           _olderLoading = false;
-          _olderError = e is ServerException ? e.message : '연결이 끊겨 앞 대화를 받지 못했어요';
+          if (!byItself) _olderError = e is ServerException ? e.message : '연결이 끊겨 앞 대화를 받지 못했어요';
         });
       }
     }
@@ -1482,6 +1493,7 @@ class _ConversationViewState extends State<ConversationView> {
     return switch (row) {
       ChatBubble b => _Bubble(
         server: widget.server,
+        pictures: _pictures,
         machine: widget.pane.machine,
         cwd: widget.pane.cwd,
         bubble: b,
@@ -1497,6 +1509,8 @@ class _ConversationViewState extends State<ConversationView> {
       ),
       ToolRun r => _ToolRunCard(
         run: r,
+        saved: widget.readOnly,
+        pictures: _pictures,
         open: _open,
         live: !widget.readOnly && widget.pane.isBusy,
         onToggle: (o) => setState(() {
@@ -1710,6 +1724,7 @@ class _ArrivalFlashState extends State<_ArrivalFlash> with SingleTickerProviderS
 class _Bubble extends StatelessWidget {
   const _Bubble({
     required this.server,
+    required this.pictures,
     this.machine,
     required this.cwd,
     required this.bubble,
@@ -1739,6 +1754,7 @@ class _Bubble extends StatelessWidget {
   final double maxWidth;
   final MarkdownStyleSheet md;
   final bool offline;
+  final ChatPictures pictures;
 
   @override
   Widget build(BuildContext context) {
@@ -1748,6 +1764,8 @@ class _Bubble extends StatelessWidget {
     final queued = mine && bubble.queued;
     final ink = queued ? scheme.onSurface : SpeechBubble.ink(context, mine: mine);
     final text = bubble.text;
+    final shown = offline ? [for (final p in bubble.images) if (p.bytes != null) p] : bubble.images;
+    final missing = bubble.omittedImages + bubble.images.length - shown.length;
     void onLink(String href) => offline
         ? ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('외부 파일과 링크는 이 텍스트 저장본에 포함되지 않아요.')))
         : showResultLink(context, server, href, cwd: cwd, machine: machine);
@@ -1755,8 +1773,12 @@ class _Bubble extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
-        for (final img in bubble.images) _Photo(bytes: img),
-        if (bubble.omittedImages > 0) Text('이미지 ${bubble.omittedImages}장 · 저장본에 포함되지 않음', style: TextStyle(fontSize: Look.sub, color: ink)),
+        for (final p in shown)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 6),
+            child: ChatPictureView(picture: p, pictures: pictures, label: '보낸 사진', height: 200),
+          ),
+        if (missing > 0) Text('이미지 $missing장 · ${offline ? '저장본에 포함되지 않음' : 'PC에서 볼 수 있어요'}', style: TextStyle(fontSize: Look.sub, color: ink)),
         if (text.isNotEmpty)
           mine
               ? LinkedText(
@@ -1902,35 +1924,19 @@ class _Initial extends StatelessWidget {
   }
 }
 
-class _Photo extends StatelessWidget {
-  const _Photo({required this.bytes});
-  final Uint8List bytes;
-
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(bottom: 6),
-    child: GestureDetector(
-      onTap: () => Navigator.of(context).push(ImageViewerScreen.route(bytes, label: '보낸 사진')),
-      child: ClipRRect(
-        borderRadius: Look.corners,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxHeight: 200),
-          child: Image.memory(bytes, fit: BoxFit.contain),
-        ),
-      ),
-    ),
-  );
-}
-
 class _ToolRunCard extends StatelessWidget {
   const _ToolRunCard({
     required this.run,
+    required this.saved,
+    required this.pictures,
     required this.open,
     required this.live,
     required this.onToggle,
   });
 
   final ToolRun run;
+  final bool saved;
+  final ChatPictures pictures;
   final Set<Object> open;
 
   /// 학생이 아직 움직이는가 — 결과 없는 도구에 도는 표시를 달지 말지.
@@ -1996,9 +2002,74 @@ class _ToolRunCard extends StatelessWidget {
                     ? null
                     : () => onToggle(t),
               ),
+            // 접힌 도구의 그림도 보인다 — 무엇을 보고 한 말인지가 그림에 있다.
+            _ToolPictures(
+              images: [for (final t in tools) ...t.images],
+              pictures: pictures,
+              omitted: tools.fold(0, (sum, t) => sum + t.omittedImages),
+              saved: saved,
+            ),
           ],
         ),
       ),
+    );
+  }
+}
+
+/// 도구가 연 그림들 — 한 장이면 크게, 여럿이면 옆으로 미는 줄. 누르면 크게 본다.
+class _ToolPictures extends StatelessWidget {
+  const _ToolPictures({required this.images, required this.pictures, required this.omitted, required this.saved});
+
+  final List<ChatPicture> images;
+  final ChatPictures pictures;
+  final int omitted;
+
+  /// 저장해 둔 대화인가.
+  final bool saved;
+
+  static const _alone = 220.0, _row = 132.0;
+
+  Widget _view(ChatPicture p, double height, {bool exact = false}) => ChatPictureView(
+    picture: p, pictures: pictures, label: '도구가 연 그림', height: height, exact: exact,
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    // 자리만 아는 그림은 원본 PC 에 물어야 나온다 — 저장본에서는 셈으로만 말한다.
+    final shown = saved ? [for (final p in images) if (p.bytes != null) p] : images;
+    final missing = omitted + images.length - shown.length;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (shown.length == 1)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(10, 2, 10, 10),
+            child: Align(alignment: Alignment.centerLeft, child: _view(shown.single, _alone)),
+          )
+        else if (shown.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 2, bottom: 10),
+            child: SizedBox(
+              height: _row,
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                itemCount: shown.length,
+                separatorBuilder: (_, _) => const SizedBox(width: 6),
+                itemBuilder: (context, i) => _view(shown[i], _row, exact: true),
+              ),
+            ),
+          ),
+        if (missing > 0)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(10, 0, 10, 8),
+            child: Text(
+              '그림 $missing장${shown.isEmpty ? '' : ' 더'} · ${saved ? '저장본에 포함되지 않음' : 'PC에서 볼 수 있어요'}',
+              style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+            ),
+          ),
+      ],
     );
   }
 }

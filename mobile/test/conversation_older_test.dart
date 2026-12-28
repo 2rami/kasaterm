@@ -70,8 +70,8 @@ class LongSource extends Server {
 const pane = Pane(id: '%1', name: 'Assistant', title: 'conversation', status: 'idle', window: 0,
     cwd: '/fixture', surfaceKey: 'key', harness: 'claude');
 
-Future<(LongSource, TermSession, ConversationCache)> _open(WidgetTester tester) async {
-  final server = LongSource();
+Future<(LongSource, TermSession, ConversationCache)> _open(WidgetTester tester, {bool paged = false}) async {
+  final server = LongSource()..paged = paged;
   final cache = ConversationCache(server, repository: ArchiveRepository(server, store: MemoryArchiveStore()));
   ConversationCache.bind(server, cache);
   final session = TermSession(server, pane);
@@ -131,6 +131,18 @@ void main() {
     final third = server.end ~/ 3;
     expect(server.asked, [null, third * 2, third], reason: '끝 쪽부터 한 쪽씩');
     expect(server.wholeReads, whole, reason: '처음부터 다 받지 않는다');
+    await _close(tester, server, session, cache);
+  });
+
+  testWidgets('a short tail fills itself from a paging source without a touch', (tester) async {
+    final (server, session, cache) = await _open(tester, paged: true);
+    final first = find.textContaining('very first question', findRichText: true);
+    for (var i = 0; i < 50 && first.evaluate().isEmpty; i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+      await tester.pump(const Duration(milliseconds: 10));
+    }
+    expect(first, findsOneWidget);
+    expect(server.asked.first, isNull, reason: '끝 쪽부터');
     await _close(tester, server, session, cache);
   });
 

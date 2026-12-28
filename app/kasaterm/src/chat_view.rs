@@ -13,6 +13,7 @@ mod bottom;
 pub(crate) mod classic;
 mod codex;
 pub(crate) mod history;
+pub(crate) mod pictures;
 pub(crate) mod parse;
 mod scrollbar;
 mod select;

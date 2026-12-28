@@ -327,6 +327,64 @@ void main() {
     expect(b.text, '경로가 안 보여');
   });
 
+  test('도구가 연 그림은 그 도구에 붙고, 데이터 없이 온 그림은 수만 센다', () {
+    final c = Conversation();
+    c.apply(
+      lines([
+        {
+          'type': 'assistant',
+          'message': {'content': [{'type': 'tool_use', 'id': 'r1', 'name': 'Read', 'input': {'file_path': '/w/a.png'}}]},
+        },
+        user([
+          {'type': 'tool_result', 'tool_use_id': 'r1', 'content': [
+            photo(),
+            {'type': 'text', 'text': '1×1'},
+            {'type': 'image', 'source': {'type': 'base64', 'media_type': 'image/png'}},
+          ]},
+        ]),
+      ]),
+      reset: true,
+      next: 1,
+    );
+    final tool = c.items.single as ChatTool;
+    expect((tool.images.length, tool.omittedImages, tool.result), (1, 1, '1×1'));
+  });
+
+  test('자리로 온 그림은 도구에도 보낸 말에도 붙고 사진 표식을 지운다', () {
+    Map<String, Object?> at(int n) => {'type': 'image', 'source': {'at': 4096, 'n': n}};
+    final c = Conversation();
+    c.apply(
+      lines([
+        {
+          'type': 'assistant',
+          'message': {'content': [{'type': 'tool_use', 'id': 'r1', 'name': 'Read', 'input': {'file_path': '/w/a.png'}}]},
+        },
+        user([{'type': 'tool_result', 'tool_use_id': 'r1', 'content': [at(0)]}]),
+        user([{'type': 'text', 'text': '[Image #1] 이거'}, at(1)]),
+      ]),
+      reset: true,
+      next: 1,
+    );
+    final tool = c.items.first as ChatTool, said = c.items.last as ChatBubble;
+    expect((tool.images.single.at, tool.images.single.n, tool.images.single.bytes), (4096, 0, null));
+    expect((said.text, said.images.single.n, said.omittedImages), ('이거', 1, 0));
+  });
+
+  test('Codex 가 연 그림도 그 도구에 붙는다', () {
+    final c = Conversation();
+    c.apply(
+      lines([
+        {'type': 'response_item', 'payload': {'type': 'function_call', 'name': 'view_image', 'call_id': 'v1', 'arguments': '{"path":"/w/a.png"}'}},
+        {'type': 'response_item', 'payload': {'type': 'function_call_output', 'call_id': 'v1', 'output': [
+          {'type': 'input_image', 'image_url': 'data:image/png;base64,$png'},
+        ]}},
+      ]),
+      reset: true,
+      next: 1,
+    );
+    expect(c.items.whereType<ChatTool>().single.images, hasLength(1));
+  });
+
   test('작업 중에 보낸 말의 사진은 흡수 첨부에서 붙는다', () {
     final c = Conversation();
     c.apply(

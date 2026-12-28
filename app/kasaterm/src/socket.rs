@@ -3227,6 +3227,19 @@ impl Backend for PtyBackend {
             .map_err(|e| anyhow::anyhow!("read transcript {path:?}: {e}"))
     }
 
+    fn transcript_live(&self, surface_id: &str, offset: u64) -> Result<TranscriptChunk> {
+        let path = self.bound.lock().unwrap().get(surface_id).cloned()
+            .ok_or_else(|| anyhow::anyhow!("pane {surface_id} has no bound transcript"))?;
+        read_live(&path, offset).map_err(|e| anyhow::anyhow!("read transcript {path:?}: {e}"))
+    }
+
+    fn transcript_picture(&self, surface_id: &str, source: &str, at: u64, n: usize) -> Result<Vec<u8>> {
+        let path = self.bound.lock().unwrap().get(surface_id).cloned()
+            .ok_or_else(|| anyhow::anyhow!("pane has no bound transcript"))?;
+        anyhow::ensure!(transcript_source(&path) == source, "conversation changed");
+        crate::chat_view::pictures::read(&path, at, n)
+    }
+
     fn transcript_history(&self, surface_id: &str, offset: u64) -> Result<TranscriptChunk> {
         let path = self
             .bound
@@ -4962,6 +4975,15 @@ fn line_start_before(f: &mut std::fs::File, start: u64) -> std::io::Result<Optio
 }
 
 pub(crate) fn read_incremental(path: &std::path::Path, offset: u64) -> std::io::Result<TranscriptChunk> {
+    read_rows(path, offset, false)
+}
+
+/// [`read_incremental`] 이되 그림은 바이트 대신 자리표로 싣는다(`chat_view::pictures`).
+pub(crate) fn read_live(path: &std::path::Path, offset: u64) -> std::io::Result<TranscriptChunk> {
+    read_rows(path, offset, true)
+}
+
+fn read_rows(path: &std::path::Path, offset: u64, marks: bool) -> std::io::Result<TranscriptChunk> {
     use std::io::{Read, Seek, SeekFrom};
     let mut f = std::fs::File::open(path)?;
     let len = f.metadata()?.len();
@@ -5003,7 +5025,21 @@ pub(crate) fn read_incremental(path: &std::path::Path, offset: u64) -> std::io::
             slice = &slice[i + 1..];
         }
     }
-    let mut raw = String::from_utf8_lossy(slice).into_owned();
+    let mut raw = if marks {
+        let mut at = next_offset - slice.len() as u64;
+        let mut out = String::new();
+        for row in slice.split_inclusive(|&b| b == b'\n') {
+            let line = String::from_utf8_lossy(&row[..row.len() - 1]);
+            if let Some(line) = crate::chat_view::pictures::live_line(&line, at) {
+                out.push_str(&line);
+                out.push('\n');
+            }
+            at += row.len() as u64;
+        }
+        out
+    } else {
+        String::from_utf8_lossy(slice).into_owned()
+    };
     // tail 윈도 밖으로 밀린 미처리 예약(queue-operation)도 채팅에 살린다 — 작업 turn 이
     // 512KB 넘게 쌓이면 오래된 enqueue 가 윈도 밖이라 큐 버블이 안 뜨던 것(사용자). 윈도
     // 시작 때 아직 처리 안 된 enqueue 만 붙인다(`scan_queue_ops_before`).

@@ -135,7 +135,14 @@ async fn transcript_raw_handler(
         };
         return ([(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")], packed_json(&headers, &body));
     }
-    let read = || read_for_source(backend.as_ref(), surface, offset, held, history);
+    let kind = if history {
+        Rows::History
+    } else if params.get("pictures").is_some_and(|v| v == "ref") {
+        Rows::Marked
+    } else {
+        Rows::Raw
+    };
+    let read = || read_for_source(backend.as_ref(), surface, offset, held, kind);
     let mut chunk = (!surface.is_empty()).then(read);
     if let (Some(wait), Some(mut seen)) = (wait, seen) {
         // 행 알림만 기다리면 행이 아닌 줄(작업 중에 보낸 말의 큐 기록·사진 첨부)이 다음 행까지
@@ -172,6 +179,10 @@ async fn transcript_raw_handler(
     ([(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")], packed_json(&headers, &body))
 }
 
+/// 기록 줄을 어떤 모양으로 주나 — 원문, 그림만 자리표로 바꾼 것(폰), 처음부터 걸러 낸 것(PC 대화 보기).
+#[derive(Clone, Copy)]
+enum Rows { Raw, Marked, History }
+
 /// `held` 는 클라이언트가 쥔 `offset` 의 파일. 그 칸이 다른 파일로 옮겨 갔으면 그 자리는 새 파일과
 /// 상관없다 — 새 파일 꼬리를 처음부터로 준다. 빈 새 파일이어도 `reset` 이어야 옛 대화가 걷힌다.
 fn read_for_source(
@@ -179,9 +190,13 @@ fn read_for_source(
     surface: &str,
     offset: u64,
     held: &str,
-    history: bool,
+    rows: Rows,
 ) -> anyhow::Result<kasa_socket::backend::TranscriptChunk> {
-    let read = |offset| if history { backend.transcript_history(surface, offset) } else { backend.transcript_raw(surface, offset) };
+    let read = |offset| match rows {
+        Rows::Raw => backend.transcript_raw(surface, offset),
+        Rows::Marked => backend.transcript_live(surface, offset),
+        Rows::History => backend.transcript_history(surface, offset),
+    };
     let chunk = read(offset)?;
     if held.is_empty() || chunk.source.is_empty() || chunk.source == held {
         return Ok(chunk);
@@ -189,6 +204,27 @@ fn read_for_source(
     let mut fresh = if offset == 0 { chunk } else { read(0)? };
     fresh.reset = true;
     Ok(fresh)
+}
+
+/// `GET /transcript-picture?surface=%N&source=<기록 파일>&at=<줄 자리>&n=<차례>` — 대화의 자리표가 가리키는 그림 한 장.
+async fn transcript_picture_handler(backend: Arc<dyn Backend>,
+    Query(params): Query<std::collections::HashMap<String, String>>) -> axum::response::Response {
+    let text = |key: &str| params.get(key).cloned().unwrap_or_default();
+    let (surface, source) = (text("surface"), text("source"));
+    let place = text("at").parse::<u64>().ok().zip(text("n").parse::<usize>().ok());
+    let picture = match place.filter(|_| !surface.is_empty()) {
+        Some((at, n)) => tokio::task::spawn_blocking(move || backend.transcript_picture(&surface, &source, at, n)).await.ok().and_then(Result::ok),
+        None => None,
+    };
+    let kind = match picture.as_deref() {
+        Some([0x89, b'P', b'N', b'G', ..]) => "image/png",
+        Some([0xff, 0xd8, 0xff, ..]) => "image/jpeg",
+        Some([b'G', b'I', b'F', b'8', ..]) => "image/gif",
+        Some([b'R', b'I', b'F', b'F', _, _, _, _, b'W', b'E', b'B', b'P', ..]) => "image/webp",
+        _ => return axum::http::StatusCode::NOT_FOUND.into_response(),
+    };
+    ([(header::CONTENT_TYPE, kind), (header::CACHE_CONTROL, "no-store"), (header::X_CONTENT_TYPE_OPTIONS, "nosniff")],
+        picture.unwrap_or_default()).into_response()
 }
 
 async fn conversation_archive_handler(backend: Arc<dyn Backend>, headers: HeaderMap,
@@ -351,6 +387,7 @@ pub(super) fn routes(backend: &Arc<dyn Backend>) -> axum::Router {
     let blocks_backend = backend.clone();
     let transcript_backend = backend.clone();
     let transcript_raw_backend = backend.clone();
+    let picture_backend = backend.clone();
     let archive_backend = backend.clone();
     let session_transcript_raw_backend = backend.clone();
     let subagents_backend = backend.clone();
@@ -370,6 +407,9 @@ pub(super) fn routes(backend: &Arc<dyn Backend>) -> axum::Router {
                 transcript_raw_handler(transcript_raw_backend.clone(), h, q)
             }),
         )
+        .route("/transcript-picture", get(move |q: Query<std::collections::HashMap<String, String>>| {
+            transcript_picture_handler(picture_backend.clone(), q)
+        }))
         .route("/conversation-archive", get(move |h: HeaderMap, q: Query<std::collections::HashMap<String, String>>| {
             conversation_archive_handler(archive_backend.clone(), h, q)
         }))
@@ -438,6 +478,53 @@ mod tests {
                 chunk: kasa_socket::backend::TranscriptChunk { raw, offset: end, reset: ask.before.is_none(), source: "s.jsonl".into() },
                 start: Some(end.saturating_sub(300)),
             })
+        }
+    }
+
+    /// 자리표를 청한 쪽에만 자리표로 답하고, 그 자리의 그림만 내준다 — 그림이 아닌 바이트는 나가지 않는다.
+    #[tokio::test]
+    async fn a_marked_transcript_hands_over_only_pictures() {
+        use tower::ServiceExt as _;
+        struct Desk;
+        impl Backend for Desk {
+            fn list_workspaces(&self) -> anyhow::Result<Vec<kasa_socket::backend::WorkspaceInfo>> { Ok(vec![]) }
+            fn current_workspace(&self) -> anyhow::Result<Option<kasa_socket::backend::WorkspaceInfo>> { Ok(None) }
+            fn list_surfaces(&self) -> anyhow::Result<Vec<kasa_socket::backend::SurfaceInfo>> { Ok(vec![]) }
+            fn focus_surface(&self, _: &str) -> anyhow::Result<()> { anyhow::bail!("unexpected") }
+            fn split_surface(&self, _: kasa_socket::SplitDirection, _: bool, _: Option<&str>) -> anyhow::Result<kasa_socket::backend::SurfaceInfo> { anyhow::bail!("unexpected") }
+            fn send_key(&self, _: Option<&str>, _: &str) -> anyhow::Result<()> { anyhow::bail!("unexpected") }
+            fn send_text(&self, _: Option<&str>, _: &str) -> anyhow::Result<()> { anyhow::bail!("unexpected") }
+            fn transcript_raw(&self, _: &str, _: u64) -> anyhow::Result<kasa_socket::backend::TranscriptChunk> {
+                Ok(kasa_socket::backend::TranscriptChunk { raw: "bytes\n".into(), offset: 6, reset: true, source: "s.jsonl".into() })
+            }
+            fn transcript_live(&self, _: &str, _: u64) -> anyhow::Result<kasa_socket::backend::TranscriptChunk> {
+                Ok(kasa_socket::backend::TranscriptChunk { raw: "marks\n".into(), offset: 6, reset: true, source: "s.jsonl".into() })
+            }
+            fn transcript_picture(&self, surface: &str, source: &str, at: u64, n: usize) -> anyhow::Result<Vec<u8>> {
+                anyhow::ensure!((surface, source, at) == ("%1", "s.jsonl", 40));
+                Ok(if n == 0 { b"\x89PNG\r\n".to_vec() } else { b"plain words".to_vec() })
+            }
+        }
+        async fn get(path: &str) -> (axum::http::StatusCode, Option<String>, Vec<u8>) {
+            let backend: Arc<dyn Backend> = Arc::new(Desk);
+            let response = routes(&backend).oneshot(axum::http::Request::get(path).body(axum::body::Body::empty()).unwrap()).await.unwrap();
+            let kind = response.headers().get(header::CONTENT_TYPE).map(|v| v.to_str().unwrap().to_string());
+            (response.status(), kind, axum::body::to_bytes(response.into_body(), 1 << 20).await.unwrap().to_vec())
+        }
+        for (path, want) in [("/transcript-raw?surface=%251", "bytes\n"), ("/transcript-raw?surface=%251&pictures=ref", "marks\n")] {
+            let body: serde_json::Value = serde_json::from_slice(&get(path).await.2).unwrap();
+            assert_eq!(body["raw"], want);
+        }
+        let (status, kind, bytes) = get("/transcript-picture?surface=%251&source=s.jsonl&at=40&n=0").await;
+        assert_eq!((status.as_u16(), kind.as_deref(), &bytes[..4]), (200, Some("image/png"), &b"\x89PNG"[..]));
+        for path in [
+            "/transcript-picture?surface=%251&source=s.jsonl&at=40&n=1",
+            "/transcript-picture?surface=%251&source=old.jsonl&at=40&n=0",
+            "/transcript-picture?surface=%251&source=s.jsonl&at=x&n=0",
+            "/transcript-picture?source=s.jsonl&at=40&n=0",
+        ] {
+            let (status, _, bytes) = get(path).await;
+            assert_eq!((status.as_u16(), bytes.len()), (404, 0), "{path}");
         }
     }
 
@@ -513,15 +600,15 @@ mod tests {
             }
         }
         let desk = Desk { len: 900 };
-        let moved = read_for_source(&desk, "%9", 400, "old-rollout.jsonl", false).unwrap();
+        let moved = read_for_source(&desk, "%9", 400, "old-rollout.jsonl", Rows::Raw).unwrap();
         assert_eq!((moved.raw.as_str(), moved.reset, moved.source.as_str()), ("tail\n", true, "new.jsonl"));
-        let same = read_for_source(&desk, "%9", 400, "new.jsonl", false).unwrap();
+        let same = read_for_source(&desk, "%9", 400, "new.jsonl", Rows::Raw).unwrap();
         assert_eq!((same.raw.as_str(), same.reset), ("middle\n", false));
         // 옛 폰은 source 를 안 보낸다 — 예전 그대로.
-        let unknown = read_for_source(&desk, "%9", 400, "", false).unwrap();
+        let unknown = read_for_source(&desk, "%9", 400, "", Rows::Raw).unwrap();
         assert_eq!((unknown.raw.as_str(), unknown.reset), ("middle\n", false));
         // 막 뜬 칸의 빈 새 파일이어도 옛 대화를 걷으라고 알린다.
-        let empty = read_for_source(&Desk { len: 0 }, "%9", 400, "old-rollout.jsonl", false).unwrap();
+        let empty = read_for_source(&Desk { len: 0 }, "%9", 400, "old-rollout.jsonl", Rows::Raw).unwrap();
         assert_eq!((empty.raw.as_str(), empty.reset), ("", true));
     }
 }

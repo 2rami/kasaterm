@@ -1808,6 +1808,16 @@ pub trait Backend: Send + Sync {
         Ok(HistoryPage { chunk: self.transcript_history(surface_id, ask.offset)?, start: None })
     }
 
+    /// `transcript_raw` 이되 그림은 바이트 대신 기록 안 자리표로 싣는다(`/transcript-raw?pictures=ref`). 모르는 백엔드는 그대로 답한다.
+    fn transcript_live(&self, surface_id: &str, offset: u64) -> Result<TranscriptChunk> {
+        self.transcript_raw(surface_id, offset)
+    }
+
+    /// 자리표가 가리키는 그림 한 장. `source` 는 그 자리표를 받은 기록 파일 — 칸이 다른 기록으로 옮겨 갔으면 오류다.
+    fn transcript_picture(&self, _surface_id: &str, _source: &str, _at: u64, _n: usize) -> Result<Vec<u8>> {
+        anyhow::bail!("transcript_picture unsupported by this backend")
+    }
+
     /// Archives require a bounded, from-the-start reader; falling back to a tail would silently lose history.
     fn transcript_archive(&self, _surface_id: &str, _offset: u64) -> Result<TranscriptChunk> {
         anyhow::bail!("transcript_archive unsupported by this backend")

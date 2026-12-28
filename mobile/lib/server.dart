@@ -1705,6 +1705,7 @@ class Server {
       query: {
         'surface': pane,
         'offset': '$offset',
+        'pictures': 'ref',
         if (source.isNotEmpty) 'source': source,
         if (waitMs != null) 'wait_ms': '$waitMs',
       },
@@ -1722,6 +1723,11 @@ class Server {
       source: body['source'] is String ? body['source'] as String : '',
     );
   }
+
+  /// 대화 기록의 한 자리에 있는 그림. [source] 는 그 자리를 알려 준 기록 파일이다.
+  Future<Uint8List> transcriptPicture(Pane pane, {required String source, required int at, required int n}) => imageBytes(
+    uri('transcript-picture', query: {'surface': pane.id, 'source': source, 'at': '$at', 'n': '$n'}, machine: pane.machine),
+  );
 
   /// 보관 형식의 한 쪽 — [before] 가 없으면 끝 쪽, 있으면 그 앞 한 쪽(파일 8MB, 걸러서 보통 1~2MB). 쪽을 모르는 옛
   /// 원본은 처음부터 조각으로 답하고 `start` 가 없다 — 그때 null 이라 부른 쪽이 처음부터 받기로 물러선다.

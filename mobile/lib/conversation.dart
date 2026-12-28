@@ -3,6 +3,16 @@ import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show compute;
 
+/// 대화 안 그림 한 장 — 바이트를 받았거나(이전 버전 PC), 원본 기록의 자리만 안다. 자리는 그 줄이 시작하는 바이트([at])와
+/// 줄 안 차례([n])이고, 보일 때 한 장씩 받는다.
+class ChatPicture {
+  const ChatPicture(Uint8List this.bytes) : at = 0, n = 0;
+  const ChatPicture.at(this.at, this.n) : bytes = null;
+
+  final Uint8List? bytes;
+  final int at, n;
+}
+
 /// 대화 보기의 한 칸. 데스크톱 웹 작업공간(`TerminalPeekPanel` 의 `eventsToItems`)가 jsonl 을
 /// 말풍선으로 펴는 규칙의 폰 버전이다. 도구 결과·질문 답은 뒤 줄에서 와 앞 칸을 채우므로
 /// 칸은 가변이다 — 서버가 덧붙은 줄만 주니 전체를 다시 펴지 않고 이어 붙인다.
@@ -35,11 +45,11 @@ class ChatBubble extends ChatItem {
 
   /// 이 폰에서 보냈고 기록에는 아직 안 닿은 말([Conversation.echo]).
   final bool sending;
-  final List<Uint8List> images = [];
+  final List<ChatPicture> images = [];
   int omittedImages = 0;
 
   /// 붙은 사진 수만큼 앞에서부터 「(사진)」 표를 걷는다 — 사람이 친 「(사진)」은 뒤에 남는다.
-  void addPhotos(Iterable<Uint8List> photos) {
+  void addPhotos(Iterable<ChatPicture> photos) {
     for (final p in photos) {
       images.add(p);
       final at = text.indexOf(_photoMark);
@@ -64,6 +74,12 @@ class ChatTool extends ChatItem {
   final String summary;
   String? result;
   bool error = false;
+
+  /// 도구가 돌려준 그림(Read 로 연 캡처 등). 터미널에는 에이전트가 직접 그려 준다.
+  final List<ChatPicture> images = [];
+
+  /// 받지 않았거나 자리를 내준 그림.
+  int omittedImages = 0;
 
   bool get done => result != null;
 }
@@ -221,6 +237,7 @@ class Conversation {
     items.clear();
     _pieces.clear();
     _byToolId.clear();
+    _pictured.clear();
     _queue.clear();
     _codexAsks.clear();
     _sessionId = null;
@@ -239,7 +256,7 @@ class Conversation {
       text: text.trim(),
       at: DateTime.now(),
       sending: true,
-    )..images.addAll(photos);
+    )..images.addAll(photos.map(ChatPicture.new));
     echoes.add(b);
     version++;
     return b;
@@ -381,14 +398,14 @@ class Conversation {
             items.add(ChatBubble(user: false, text: t.trim(), at: at));
           }
         case 'image' when user:
-          final bytes = _imageBytes(block['source']);
-          if (bytes == null && !_archive) break;
+          final photo = _picture(block);
+          if (photo == null && !_archive) break;
           final last = items.isEmpty ? null : items.last;
           if (last is ChatBubble && last.mine && last.at == at) {
-            if (bytes == null) { last.omittedImages++; } else { last.addPhotos([bytes]); }
+            if (photo == null) { last.omittedImages++; } else { last.addPhotos([photo]); }
           } else {
             final image = ChatBubble(user: true, text: '', at: at);
-            if (bytes == null) { image.omittedImages = 1; } else { image.images.add(bytes); }
+            if (photo == null) { image.omittedImages = 1; } else { image.images.add(photo); }
             items.add(image);
           }
         case 'thinking':
@@ -413,7 +430,7 @@ class Conversation {
     if (prompt is! List) return null;
     final photos = [
       for (final b in prompt)
-        if (b is Map && b['type'] == 'image') ?_imageBytes(b['source']),
+        if (b is Map && b['type'] == 'image') ?_picture(b),
     ];
     if (photos.isEmpty) return null;
     final said = stripMeta(
@@ -478,6 +495,7 @@ class Conversation {
     if (item is ChatTool) {
       item.result = text;
       item.error = b['is_error'] == true;
+      _toolImages(item, b['content']);
     } else if (item is ChatAnswered) {
       item.pairs = answeredPairs(text, item.questions);
       item.at = at;
@@ -630,6 +648,34 @@ class Conversation {
         final (text, error) = _codexOutput(p['output']);
         tool.result = text;
         tool.error = error;
+        _toolImages(tool, p['output']);
+    }
+  }
+
+  /// 그림을 바이트째 보내는 이전 버전 PC 의 대화 — 넘치면 오래된 것부터 놓는다.
+  static const _pictureBudget = 48 << 20;
+  final List<ChatTool> _pictured = [];
+
+  void _toolImages(ChatTool tool, Object? content) {
+    if (content is! List) return;
+    for (final b in content.whereType<Map>()) {
+      if (b['type'] != 'image' && b['type'] != 'input_image') continue;
+      final picture = _picture(b);
+      if (picture == null) {
+        tool.omittedImages++;
+      } else {
+        tool.images.add(picture);
+      }
+    }
+    int size(ChatTool t) => t.images.fold(0, (sum, p) => sum + (p.bytes?.length ?? 0));
+    if (size(tool) == 0 || _pictured.contains(tool)) return;
+    _pictured.add(tool);
+    var held = _pictured.fold(0, (sum, t) => sum + size(t));
+    while (held > _pictureBudget && _pictured.length > 1) {
+      final oldest = _pictured.removeAt(0);
+      held -= size(oldest);
+      oldest.omittedImages += oldest.images.length;
+      oldest.images.clear();
     }
   }
 
@@ -997,13 +1043,21 @@ String _resultText(Object? content) {
   return '';
 }
 
-Uint8List? _imageBytes(Object? source) {
-  if (source is! Map || source['type'] != 'base64') return null;
-  final data = source['data'];
+/// 그림 블록 하나. 데이터도 자리도 없으면(저장본·이전 버전 PC 의 앞 대화) null.
+ChatPicture? _picture(Map<Object?, Object?> block) {
+  final source = block['source'];
+  if (source is Map && source['at'] is int && source['n'] is int) {
+    return ChatPicture.at(source['at'] as int, source['n'] as int);
+  }
+  // Codex 는 그림을 `data:image/png;base64,…` 로 싣는다.
+  final url = block['image_url'];
+  final data = source is Map && source['type'] == 'base64'
+      ? source['data']
+      : url is String && url.startsWith('data:image/') ? url.substring(url.indexOf(',') + 1) : null;
   if (data is! String || data.isEmpty) return null;
   try {
-    return base64Decode(data);
-  } catch (_) {
+    return ChatPicture(base64Decode(data));
+  } on FormatException {
     return null;
   }
 }

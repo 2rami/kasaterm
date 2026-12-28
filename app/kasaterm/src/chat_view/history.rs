@@ -31,10 +31,13 @@ const MESSAGE_KEYS: &[&str] = &["id", "model", "usage", "stop_reason", "stop_seq
 enum HistoryView { Screen, Archive }
 
 /// 기록 한 줄을 대화 칸에 쓰이는 만큼만 남긴다. 대화에 안 쓰이는 줄이면 None.
-fn slim_for(line: &str, view: HistoryView) -> Option<String> {
+fn slim_for(line: &str, view: HistoryView, at: u64) -> Option<String> {
     let text_limit = match view { HistoryView::Screen => TEXT_CAP, HistoryView::Archive => usize::MAX };
     let mut v: Value = serde_json::from_str(line).ok()?;
-    if matches!(view, HistoryView::Archive) && !archive_event(&mut v) { return None; }
+    if matches!(view, HistoryView::Archive) {
+        super::pictures::mark(&mut v, at);
+        if !archive_event(&mut v) { return None; }
+    }
     let obj = v.as_object_mut()?;
     if obj.get("type").and_then(Value::as_str) == Some("token_usage_record") {
         return None;
@@ -152,11 +155,12 @@ fn finish(mut v: Value, text_limit: usize) -> String {
     serde_json::to_string(&v).unwrap_or_default()
 }
 
-/// 그림은 자리(블록)만 남기고 바이트는 버린다 — 대화 칸은 「그림 N장」만 센다. 생각의 서명도 버린다.
+/// 그림은 자리(블록)만 남기고 바이트는 버린다 — 대화 칸은 「그림 N장」만 세고, 보관 형식은 자리표(`pictures`)를 남긴다.
+/// 생각의 서명도 버린다.
 fn cap(v: &mut Value, limit: usize) {
     match v {
         Value::Object(map) => {
-            if map.get("type").and_then(Value::as_str) == Some("image") && map.contains_key("source") {
+            if map.get("type").and_then(Value::as_str) == Some("image") && map.get("source").is_some_and(|s| s.get("at").is_none()) {
                 map.insert("source".into(), Value::Object(Default::default()));
             }
             if map.get("type").and_then(Value::as_str) == Some("input_image") {
@@ -229,7 +233,7 @@ fn lines(mut f: std::fs::File, start: u64, until: u64, view: HistoryView, budget
             break;
         }
         let line = String::from_utf8_lossy(&buf[..n - 1]);
-        let kept = (!line.trim().is_empty()).then(|| slim_for(&line, view)).flatten();
+        let kept = (!line.trim().is_empty()).then(|| slim_for(&line, view, next)).flatten();
         if let Some(kept) = kept {
             if archive && kept.len() + 1 > kasa_remote::conversation_archive::MAX_APPEND {
                 return Err(std::io::Error::other("conversation row exceeds archive limit"));
@@ -337,7 +341,7 @@ mod tests {
     use super::*;
 
     fn slim(line: &str) -> Option<String> {
-        slim_for(line, HistoryView::Screen)
+        slim_for(line, HistoryView::Screen, 0)
     }
 
     #[test]
@@ -429,11 +433,11 @@ mod tests {
     fn archived_messages_keep_long_text_and_timestamps_without_embedding_image_payloads() {
         let text = "긴 대화 내용".repeat(20_000);
         let line = serde_json::json!({"type":"assistant","timestamp":"2026-11-04T00:00:00Z","message":{"content":[{"type":"text","text":text}]}}).to_string();
-        let archived: Value = serde_json::from_str(&slim_for(&line, HistoryView::Archive).unwrap()).unwrap();
+        let archived: Value = serde_json::from_str(&slim_for(&line, HistoryView::Archive, 0).unwrap()).unwrap();
         assert_eq!(archived["message"]["content"][0]["text"], text);
         assert_eq!(archived["timestamp"], "2026-11-04T00:00:00Z");
         let codex = serde_json::json!({"type":"event_msg","payload":{"type":"user_message","message":text,"images":["data:image/png;base64,AAAA"]}}).to_string();
-        let archived: Value = serde_json::from_str(&slim_for(&codex, HistoryView::Archive).unwrap()).unwrap();
+        let archived: Value = serde_json::from_str(&slim_for(&codex, HistoryView::Archive, 0).unwrap()).unwrap();
         assert_eq!(archived["payload"]["message"], text);
         assert!(archived["payload"]["images"][0].is_null());
     }
@@ -446,12 +450,12 @@ mod tests {
             serde_json::json!({"type":"response_item","payload":{"type":"message","role":"developer","content":"hidden context"}}),
             serde_json::json!({"type":"user","isMeta":true,"message":{"content":"hidden instruction"}}),
             serde_json::json!({"type":"assistant","isSidechain":true,"message":{"content":"another conversation"}}),
-        ] { assert!(slim_for(&line.to_string(), HistoryView::Archive).is_none()); }
+        ] { assert!(slim_for(&line.to_string(), HistoryView::Archive, 0).is_none()); }
         let error = serde_json::json!({"type":"system","subtype":"api_error","error":{"status":429,"request_headers":"private"},"retryAttempt":2,"maxRetries":3});
-        let kept = slim_for(&error.to_string(), HistoryView::Archive).unwrap();
+        let kept = slim_for(&error.to_string(), HistoryView::Archive, 0).unwrap();
         assert!(!kept.contains("private")); assert!(kept.contains("429"));
         let hook = serde_json::json!({"type":"attachment","attachment":{"type":"hook_success","stdout":serde_json::json!({"systemMessage":"visible","internal":"private"}).to_string()}});
-        let kept = slim_for(&hook.to_string(), HistoryView::Archive).unwrap();
+        let kept = slim_for(&hook.to_string(), HistoryView::Archive, 0).unwrap();
         assert!(!kept.contains("private")); assert!(kept.contains("visible"));
     }
 
