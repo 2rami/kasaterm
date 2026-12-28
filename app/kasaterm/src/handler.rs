@@ -3585,6 +3585,11 @@ impl ApplicationHandler<UserEvent> for App {
                 // bypasses toggle_maximize_no_anim) still restores on the next
                 // title double-click.
                 gpu::remember_unzoomed_frame(&window, &mut self.saved_window_frame);
+                // 앱이 그린 유리는 창 밑의 바탕화면을 따라 움직인다.
+                if crate::desktop_glass::supported() && self.gpu.as_ref().is_some_and(|g| g.window_material()) {
+                    self.chrome_dirty = true;
+                    window.request_redraw();
+                }
             }
             WindowEvent::Resized(size) => {
                 self.window_frame_save_due =

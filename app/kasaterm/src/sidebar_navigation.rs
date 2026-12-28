@@ -6,7 +6,7 @@ mod rooms_probe;
 pub(crate) mod activity;
 mod device_order;
 mod devices;
-pub(crate) use devices::wash;
+pub(crate) use devices::{slide_in, wash};
 mod device_probe;
 mod hidden_devices;
 mod hide_probe;
@@ -78,6 +78,8 @@ pub(crate) struct NavigationState {
     /// 기기 줄을 옆으로 민 거리와, 고른 기기가 보이게 밀어 둘 차례인가.
     device_scroll: f32,
     device_reveal: bool,
+    /// 기기를 바꿔 새 목록이 들어오는 쪽(1 은 오른쪽에서)과 바꾼 때.
+    device_turn: Option<(f32, Instant)>,
     /// 이름을 눌러 기기 줄을 잠깐 펴 두었나 — 시스템 메뉴가 없는 쪽에서 쓴다.
     row_open: bool,
     /// 칸을 끌고 지금 머무는 방.
@@ -962,6 +964,7 @@ pub(crate) fn draw(g: &mut gpu::GpuRenderer, info: &mut state::InfoState, cursor
     if nav.tools.open.contains(&crate::sidebar_menu::Item::Activity) { return; }
     g.push_clip(viewport.0, viewport.1, viewport.2, viewport.3);
     let top = viewport.1 - nav.scroll;
+    let (mark, turn) = (g.chrome_mark(), nav.device_turned());
 
     let kept = nav.room_cards.open_remote();
     let NavigationState { collapsed_rooms, hits, viewing, viewing_cur, rename, cell_drag,
@@ -994,6 +997,7 @@ pub(crate) fn draw(g: &mut gpu::GpuRenderer, info: &mut state::InfoState, cursor
         at + hidden + web_block_h(&info.machines_col.local_web_shells, web_open.contains(""), width)
     };
     hidden_devices::draw(g, hits, *hidden_devices_open, hidden_devices, &info.machines_col.machines, cursor, width, end, viewport);
+    devices::slide_in(g, mark, turn, width);
     g.pop_clip();
 }
 

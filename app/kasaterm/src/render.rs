@@ -2270,6 +2270,10 @@ impl App {
         let capsule_area = self.pane_area().bounds();
         let mut capsule_hits = Vec::new();
         crate::turn_probe::frame_mark(1);
+        // 앱이 그리는 유리 — 창 밑에 깔 바탕화면과 창이 놓인 자리.
+        let painted_glass = crate::desktop_glass::latest()
+            .filter(|_| crate::desktop_glass::supported() && self.gpu.as_ref().is_some_and(|g| g.window_material()));
+        let window_at = self.window.as_ref().and_then(|w| w.inner_position().ok()).map_or((0, 0), |at| (at.x, at.y));
         if let Some(g) = self.gpu.as_mut() {
             g.clear_chrome();
             g.custom_indicators = custom_indicators;
@@ -2293,6 +2297,9 @@ impl App {
                 if let Some((rgba, w, h)) = workspace_background_rgba() {
                     g.upload_image("kasa:classroom", &rgba, w, h);
                 }
+            }
+            if let Some(desktop) = painted_glass.as_ref() {
+                g.paint_desktop(desktop, window_at);
             }
             if g.window_material() {
                 // Side columns tint the material on their own; layering this under them would double the tint.
@@ -3271,6 +3278,7 @@ impl App {
             if tab_strip_w > 0.0 {
                 if sb_sliding { g.push_clip(sb_paint_x, 0.0, sb_paint_w, sb_win_h); }
                 let strip = sidebar::Strip { x: tab_strip_x, w: tab_strip_w, view: sb_view, cursor: sb_cursor };
+                let (rooms_mark, turn) = (g.chrome_mark(), self.info.navigation.device_turned());
                 sidebar::paint_rooms(
                     g,
                     &strip,
@@ -3302,6 +3310,7 @@ impl App {
                 // 「마우스오버 명단이 파일트리창에 가려져」).
                 sb_tips = (undock_tip.or(sb_tips.0.take()), deck_tip);
                 sidebar::paint_rows(g, &strip, &panes);
+                crate::sidebar_navigation::slide_in(g, rooms_mark, turn, tab_strip_w);
                 sidebar::paint_edges(
                     g,
                     &strip,
@@ -5534,6 +5543,9 @@ impl App {
     }
 
     pub(crate) fn render_frame(&mut self) {
+        if crate::desktop_glass::arrived() {
+            self.refresh_main_glass(false);
+        }
         // 유휴인데 프레임이 나가는지를 **숫자로** 본다(`KASATERM_PUMP_DEBUG=1`).
         // 펌프 사유는 그 옆 계측이 찍지만, 사유가 참인 것과 실제로 몇 장이
         // 나가는지는 다른 얘기다 — 최적화 전후를 견주려면 장수가 필요하다.
@@ -6445,8 +6457,12 @@ pub(crate) fn tab_head_span(x: f32, w: f32, left: f32, right: f32) -> (f32, f32)
 fn draw_tab_join(g: &mut gpu::GpuRenderer, (x0, x1): (f32, f32), y: f32, body: [u8; 4]) {
     let (w, h) = (x1 - x0, PANE_HEADER_HEIGHT);
     let r = (theme::radius_md() - theme::PANE_CARD_BORDER).max(0.0).min(w / 2.0).min(h / 2.0);
+    // 비치는 창의 칸 색은 반투명이라 두 판이 겹치면 그 자리만 밝다 — 둥근 위쪽과 네모난 아래쪽을 기기 픽셀에서 맞댄다.
+    let cut = ((y + r) * g.scale).round() / g.scale;
+    g.push_clip(x0, y, w, cut - y);
     g.round_rect_fill(x0, y, w, h, r, body);
-    g.rect(x0, y + r, w, h - r, body);
+    g.pop_clip();
+    g.rect(x0, cut, w, y + h - cut, body);
 }
 
 /// 위에 선 방 탭과 그 밑 칸을 잇는 판 — 탭 위에서 칸 윗변(`neck`)까지 칸 색으로 내려오고, 칸 테두리가 탭을 돌아 나간다.

@@ -60,10 +60,10 @@ pub(crate) struct Head {
 pub(crate) fn head((x, y, w, _): Rect, folds: bool) -> Head {
     let right = x + w - 6.0;
     Head {
-        fold: folds.then_some((x, y + 3.5, 16.0, 16.0)),
-        text_x: x + if folds { 17.0 } else { 5.0 },
+        fold: folds.then_some((x, y + 6.0, 16.0, 16.0)),
+        text_x: x + if folds { 18.0 } else { 5.0 },
         right,
-        close: (w >= 110.0).then_some((right - 14.0, y + 3.5, 16.0, 16.0)),
+        close: (w >= 110.0).then_some((right - 14.0, y + 6.0, 16.0, 16.0)),
     }
 }
 
@@ -95,7 +95,7 @@ pub(crate) fn paint(g: &mut gpu::GpuRenderer, card: Rect, row: &Row<'_>, look: &
     let told = (!look.open && !look.hover).then(|| lead(row.people)).flatten().and_then(|p| Some((p, p.mark()?)));
     if let Some((_, mark)) = told.filter(|(p, _)| p.rank() < 5) {
         let said = mark.width(g).min(card.2 * 0.5);
-        mark.paint_at(g, at.right - said, card.1 + 11.5, said);
+        mark.paint_at(g, at.right - said, card.1 + 14.0, said);
         end = at.right - said - 6.0;
     } else if let Some(close) = at.close.filter(|_| look.hover && look.closable) {
         let hot = look.cursor.0 >= close.0 && look.cursor.0 < close.0 + close.2 && look.cursor.1 >= close.1 && look.cursor.1 < close.1 + close.3;
@@ -105,14 +105,14 @@ pub(crate) fn paint(g: &mut gpu::GpuRenderer, card: Rect, row: &Row<'_>, look: &
     } else if let Some(n) = row.number.filter(|n| *n < 9) {
         let k = format!("\u{2318}{}", n + 1);
         let kw = g.measure_chrome_text(&k, 10.0, false);
-        g.draw_text(at.right - kw, card.1 + 6.5, &k, gpu::DrawOpts { font_size: 10.0, color: theme::text_mute(), bold: false, italic: false });
+        g.draw_text(at.right - kw, card.1 + 9.0, &k, gpu::DrawOpts { font_size: 10.0, color: theme::text_mute(), bold: false, italic: false });
         end = at.right - kw - 6.0;
     }
-    let size = crate::pane_options::sidebar_title(11.5);
+    let size = crate::pane_options::sidebar_title(13.0);
     let room = (end - at.text_x).max(0.0);
-    let y = card.1 + 5.0 + (11.5 - size) * 0.5;
+    let y = card.1 + 6.5 + (13.0 - size) * 0.5;
     if let Some(field) = look.rename {
-        field.paint(g, (at.text_x - 4.0, y - 3.0, room + 4.0, 20.0), size, true, Some(look.clip));
+        field.paint(g, (at.text_x - 4.0, y - 3.5, room + 4.0, 22.0), size, true, Some(look.clip));
     } else {
         let name = crate::screenread::clip_px(g, row.name, size, true, room);
         g.draw_text(at.text_x, y, &name, gpu::DrawOpts { font_size: size, color: ink, bold: true, italic: false });
@@ -134,14 +134,14 @@ pub(crate) struct Seat {
 
 /// 칸 하나 — 작은 얼굴, 하는 일, 상태(그림 · 낱말). 바탕은 무채색이고 색은 사람을 부르는 칸만 갖는다.
 pub(crate) fn cell(g: &mut gpu::GpuRenderer, (x, y, w, h): Rect, p: &Person, mark: Option<&crate::sidebar_map::Mark>, seat: Seat) {
-    const FACE: f32 = 22.0;
+    const FACE: f32 = 30.0;
     if w < 8.0 || h < 8.0 { return; }
     let base = theme::rooms_bg();
     let calls = matches!(p.signal, Some(PaneSignal::Yours | PaneSignal::Trouble));
     let tone = p.signal.map(PaneSignal::tone).filter(|_| calls);
     let mut ground = theme::seat_ground(if seat.cur { 0.12 } else if seat.hover { 0.1 } else { 0.055 });
     if let Some(tone) = tone { ground = theme::lerp(ground, tone, 0.15); }
-    let r = 9.0_f32.min(h * 0.3);
+    let r = 12.0_f32.min(h * 0.3);
     g.round_rect_fill(x, y, w, h, r, ground);
     // 보는 칸은 창 테두리와 같은 색을 두른다 — 두 곳이 같은 칸을 가리킨다. 기기색으로 두르면 노란 기기가 「확인」과 헷갈린다. 그 칸이 부르거나 뒤에서 돌면 상태의 테는 한 겹 안에 선다.
     let inset = if seat.cur && !seat.drop { 3.0 } else { 0.0 };
@@ -158,7 +158,7 @@ pub(crate) fn cell(g: &mut gpu::GpuRenderer, (x, y, w, h): Rect, p: &Person, mar
     }
     let face = FACE.min(h - 6.0).min(w - 6.0);
     let narrow = w < 74.0;
-    let (fx, fy) = (if narrow { x + (w - face) * 0.5 } else { x + 8.0 }, y + (h - face) * 0.5);
+    let (fx, fy) = (if narrow { x + (w - face) * 0.5 } else { x + 9.0 }, y + (h - face) * 0.5);
     // 하는 중이면 걷는다. 전신 그림이라 얼굴 자리 그대로면 얼굴보다 작아 보여 조금 키운다.
     let walk = (face + 10.0).min(h - 2.0);
     let by = (walk - face) * 0.5;
@@ -178,25 +178,35 @@ pub(crate) fn cell(g: &mut gpu::GpuRenderer, (x, y, w, h): Rect, p: &Person, mar
         if let Some(mark) = mark { mark.paint_icon(g, x + w - 15.0, y + 3.0); }
         return;
     }
-    let left = fx + face + 7.0;
+    let left = fx + face + 8.0;
     let right = x + w - 8.0;
     let ink = if p.busy || p.signal.is_some_and(|s| s != PaneSignal::Behind) || seat.cur { theme::text() } else { theme::text_dim() };
-    let title = |g: &mut gpu::GpuRenderer, y: f32, room: f32| {
-        crate::sidebar_map::with_fitted(g, &p.title, room.max(0.0), 11.5, false, 0, |g, fit| {
-            for (line, _) in fit { g.draw_text(left, y, line, gpu::DrawOpts { font_size: 11.5, color: ink, bold: false, italic: false }); }
-        });
-    };
+    let size = crate::pane_options::sidebar_title(12.5);
+    let line_h = size + 3.0;
     let mid = y + h * 0.5;
-    // 넓고 낮은 칸은 한 줄, 나머지는 두 줄.
-    if w >= 176.0 && h < 42.0 {
+    let opts = gpu::DrawOpts { font_size: size, color: ink, bold: false, italic: false };
+    // 넓고 낮은 칸은 이름과 상태가 한 줄에 선다.
+    if w >= 176.0 && h < 54.0 {
         let said = mark.map_or(0.0, |m| m.width(g).min(w * 0.42));
-        title(g, mid - 7.0, right - said - 8.0 - left);
+        crate::sidebar_map::with_fitted(g, &p.title, (right - said - 8.0 - left).max(0.0), size, false, 0, |g, fit| {
+            for (line, _) in fit { g.draw_text(left, mid - size * 0.5 - 1.0, line, opts); }
+        });
         if let Some(mark) = mark { mark.paint_at(g, right - said, mid, said); }
-    } else {
-        title(g, mid - 14.5, right - left);
-        if let Some(mark) = mark { mark.paint_at(g, left, mid + 8.0, right - left); }
+        return;
     }
+    // 나란한 칸은 좁아 한 줄이면 이름이 몇 글자 만에 잘린다 — 자리가 있으면 두 줄로 편다.
+    let told = if mark.is_some() { STATUS_H } else { 0.0 };
+    let lines = if h >= 2.0 * line_h + told + 8.0 { 2 } else { 1 };
+    let below = crate::sidebar_map::with_fitted(g, &p.title, (right - left).max(0.0), size, false, lines, |g, fit| {
+        let top = mid - (fit.len() as f32 * line_h + told) * 0.5;
+        for (i, (line, _)) in fit.iter().enumerate() { g.draw_text(left, top + i as f32 * line_h, line, opts); }
+        top + fit.len() as f32 * line_h
+    });
+    if let Some(mark) = mark { mark.paint_at(g, left, below + STATUS_H * 0.5 + 1.0, right - left); }
 }
+
+/// 이름 아래 상태 줄이 먹는 높이.
+const STATUS_H: f32 = 16.0;
 
 
 

@@ -10,8 +10,8 @@ const CARD_FACE: f32 = 24.0;
 const FONT: f32 = 11.5;
 const LINE: f32 = 16.0;
 /// 상태 그림의 지름과 상태 낱말의 글자.
-const MARK: f32 = 12.0;
-const WORD: f32 = 10.5;
+const MARK: f32 = 13.0;
+const WORD: f32 = 11.5;
 /// 도는 일의 이름을 잘라서라도 적을 가장 좁은 폭 — 이보다 좁으면 한두 글자만 남아 그림만 두는 편이 낫다.
 const NAME_MIN: f32 = 30.0;
 
@@ -231,10 +231,13 @@ pub(crate) fn with_fitted<R>(
             kept.insert(key, Fitted { title: title.to_string(), width: width.to_bits(), size: size.to_bits(), bold, lines, probe, fit });
         });
     }
+    // 쥔 채로 부르면 `draw` 안에서 다른 글을 맞추는 순간 앱이 멈춘다. 그리는 동안만 빼 둔다.
+    let taken = FITTED.with(|kept| kept.borrow_mut().get_mut(&key).map(|fitted| std::mem::take(&mut fitted.fit))).unwrap_or_default();
+    let drawn = draw(g, &taken);
     FITTED.with(|kept| {
-        let kept = kept.borrow();
-        draw(g, kept.get(&key).map_or(&[][..], |fitted| &fitted.fit))
-    })
+        if let Some(fitted) = kept.borrow_mut().get_mut(&key) { fitted.fit = taken; }
+    });
+    drawn
 }
 
 pub(crate) fn paint_title(g: &mut gpu::GpuRenderer, cell: Rect, title: &str) {

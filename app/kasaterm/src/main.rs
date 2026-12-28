@@ -166,6 +166,7 @@ mod shell_cd;
 mod mirror_follow;
 mod refit_hold;
 mod tell_memory;
+mod desktop_glass;
 mod mirror_focus_probe;
 mod mirror_reclaim_probe;
 mod character_assignment;
@@ -741,8 +742,8 @@ const SIDEBAR_W: f32 = 240.0;
 /// Sidebar layout (logical px), Warp-style. Non-selected tabs are flat
 /// (faces + two lines, no box); the selected tab gets a subtle rounded
 /// highlight inset from the strip edges. Tabs sit close together.
-const SIDEBAR_TAB_H: f32 = 23.0;
-const SIDEBAR_TAB_GAP: f32 = 7.0;
+const SIDEBAR_TAB_H: f32 = 28.0;
+const SIDEBAR_TAB_GAP: f32 = 9.0;
 /// 방을 펼쳤을 때 그 안 pane 한 줄의 높이와, 목록 위아래 숨통.
 const SIDEBAR_ROW_H: f32 = 22.0;
 /// 방 카드 배치도 아래 「별도창」 띠 — 별도 OS 창으로 뗀 pane 이 한 칸씩 앉는다.
@@ -2437,7 +2438,7 @@ struct PaneState {
     /// 여기 두면 렌더·히트테스트·resize 의 모든 기존 호출부가 그대로 맞는다.
     /// 헤더 유무는 셀 그리드를 밀므로 세 곳이 어긋나면 클릭이 행 하나씩 밀린다.
     header_override: Option<bool>,
-    /// 이 pane 이 둘 이상으로 나뉜 방의 칸인가 — 기본 헤더 방식(점 세 개)에서 분할한 방의
+    /// 이 pane 이 둘 이상으로 나뉜 방의 칸인가 — 기본 헤더 방식(칸을 나눴을 때)에서 분할한 방의
     /// 칸마다 머리를 세운다. `App::sync_split_headers` 만 쓴다.
     in_split: bool,
     /// 맨 윗줄 칸이라 머리가 제목 띠에 앉는다(`rex_band`). 머리가 없으면 본문이 신호등 줄로 올라가므로
@@ -6293,6 +6294,8 @@ struct App {
     palette: Option<palette::Palette>,
     scroll_glides: scroll_glide::Glides,
     swipe_travel: chrome::slide::SwipeTravel,
+    /// 사이드바 위에서 기기를 넘기는 손가락.
+    device_travel: chrome::slide::SwipeTravel,
     /// 「도구 막대 보이기」로 설정과 반대로 뒤집어 둔 중.
     band_flipped: bool,
     palette_pick: Option<palette::Go>,
@@ -6736,6 +6739,7 @@ impl App {
             palette: None,
             scroll_glides: Default::default(),
             swipe_travel: Default::default(),
+            device_travel: Default::default(),
             band_flipped: false,
             palette_pick: None,
             chat_view: Default::default(),

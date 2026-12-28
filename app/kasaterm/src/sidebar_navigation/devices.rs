@@ -214,6 +214,29 @@ pub(super) fn draw_tabs(g: &mut gpu::GpuRenderer, info: &mut state::InfoState, c
     info.navigation.device_tabs = seen_tabs;
 }
 
+/// 새 기기의 목록이 들어오는 시간.
+const TURN: std::time::Duration = std::time::Duration::from_millis(260);
+
+impl NavigationState {
+    /// 새 목록이 아직 밀려난 정도 — 1(또는 -1)에서 0 으로.
+    pub(crate) fn device_turned(&self) -> f32 {
+        let Some((side, at)) = self.device_turn else { return 0.0 };
+        let t = at.elapsed().as_secs_f32() / TURN.as_secs_f32();
+        if t >= 1.0 { 0.0 } else { side * (1.0 - crate::motion::ease_out(t, 3)) }
+    }
+
+    pub(crate) fn device_turning(&self) -> bool {
+        self.device_turn.is_some_and(|(_, at)| at.elapsed() < TURN)
+    }
+}
+
+/// `mark` 뒤에 그린 방 목록을 옆에서 미끄러져 들어오게 한다.
+pub(crate) fn slide_in(g: &mut gpu::GpuRenderer, mark: (usize, usize, usize), turn: f32, width: f32) {
+    if turn == 0.0 { return; }
+    g.slide_since(mark, turn * width * 0.6);
+    g.fade_since(mark, 1.0 - turn.abs());
+}
+
 fn drop_at(nav: &NavigationState, cursor: (f32, f32)) -> Option<(Order, Rect)> {
     let drag = nav.device_drag.as_ref().filter(|drag| drag.active)?;
     let (target, side, rect) = device_order::insertion(&nav.device_tabs, &drag.label, cursor)?;
@@ -354,12 +377,59 @@ impl App {
 
     pub(super) fn open_sidebar_device(&mut self, label: &str) {
         if self.info.navigation.open_device == label { return; }
+        let keys = tab_keys(&self.info.navigation, &self.info.machines_col.machines);
+        let seat = |of: &str| keys.iter().position(|key| key == of);
+        let from = shown_device(&self.info.navigation, &self.info.machines_col.machines).to_string();
+        self.info.navigation.device_turn = seat(&from).zip(seat(label)).filter(|(from, to)| from != to && !crate::motion::still())
+            .map(|(from, to)| (if to > from { 1.0 } else { -1.0 }, Instant::now()));
         self.info.navigation.open_device = label.to_string();
         self.info.navigation.device_reveal = true;
         self.info.navigation.spring = None;
         self.sidebar_scroll_px = 0.0;
         self.close_freeze.thaw();
         self.chrome_dirty = true;
+    }
+
+    /// 옆 기기로 — 폰에서 화면을 미는 것과 같다. 끝에서는 멈춘다.
+    pub(crate) fn step_sidebar_device(&mut self, by: isize) {
+        let keys = tab_keys(&self.info.navigation, &self.info.machines_col.machines);
+        let shown = shown_device(&self.info.navigation, &self.info.machines_col.machines);
+        let Some(at) = keys.iter().position(|key| key == shown) else { return };
+        if let Some(next) = at.checked_add_signed(by) { self.goto_sidebar_device(next); }
+    }
+
+    /// 기기 줄의 `index` 번째 기기로 간다.
+    pub(crate) fn goto_sidebar_device(&mut self, index: usize) {
+        let keys = tab_keys(&self.info.navigation, &self.info.machines_col.machines);
+        let Some(key) = keys.get(index).filter(|_| keys.len() > 1).cloned() else { return };
+        socket::write_setting("sidebar_device", serde_json::json!(key));
+        self.open_sidebar_device(&key);
+        self.enter_sidebar_device(&key);
+        self.chrome_dirty = true;
+        if let Some(window) = &self.window { window.request_redraw(); }
+    }
+
+    /// 사이드바 위에서 옆으로 쓸거나(트랙패드·기울이는 휠·Shift 휠) 기기 줄 위에서 휠을 굴리면 옆 기기로 간다.
+    pub(crate) fn sidebar_device_swipe(&mut self, delta: &winit::event::MouseScrollDelta, started: bool) -> bool {
+        use winit::event::MouseScrollDelta;
+        let over = self.sidebar_visible && !self.lite && !self.tabs_on_top && !self.activity.on && self.over_tab_strip(self.cursor_px.0) && self.cursor_px.1 > title_h();
+        let count = tab_keys(&self.info.navigation, &self.info.machines_col.machines).len();
+        if !over || count < 2 { return false; }
+        let on_row = self.sidebar_device_header_at(self.cursor_px);
+        // 넘치는 기기 줄 위에서는 줄이 옆으로 밀린다.
+        if on_row && tabs_overflow(count, self.tab_strip_w(), tabs_named(self.tab_strip_w())) > 0.0 { return false; }
+        let (dx, dy) = match delta {
+            MouseScrollDelta::PixelDelta(p) => (p.x as f32, p.y as f32),
+            MouseScrollDelta::LineDelta(x, y) => {
+                let sideways = if self.modifiers.shift_key() && *x == 0.0 { *y } else { *x };
+                let by = if on_row && sideways == 0.0 { *y } else { sideways };
+                if by == 0.0 { return false; }
+                (by * crate::chrome::slide::NOTCH, 0.0)
+            }
+        };
+        let Some(crossed) = self.device_travel.add((dx, dy), started, Instant::now()) else { return false };
+        if let Some(right) = crossed { self.step_sidebar_device(if right { -1 } else { 1 }); }
+        true
     }
 
     /// 보는 방이 바뀌면 그 방의 기기로 기기 줄이 따라간다. 갈 방이 없는 기기(끊긴 기기)를 들여다보는 동안은 그대로 둔다.

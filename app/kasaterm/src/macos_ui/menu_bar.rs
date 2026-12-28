@@ -61,6 +61,7 @@ const PANE: &[Line] = &[
 const GO: &[Line] = &[
     Act("palette.places"), Act("palette.commands"), Sep,
     Act("room.next"), Act("room.previous"), Act("room.rename"), Sep,
+    Act("device.next"), Act("device.previous"), Sep,
     Act("tab.next"), Act("tab.previous"),
 ];
 const MEMOS: &[Line] = &[Act(app_actions::MEMO), Act("memo.front"), Act("memo.close_all")];

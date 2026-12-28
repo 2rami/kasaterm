@@ -22,7 +22,7 @@ impl Header {
         (Self::Always, "bar", "항상"),
         (Self::Hover, "hover", "마우스를 올릴 때"),
         (Self::Hidden, "hidden", "숨김"),
-        (Self::Handle, "handle", "점 세 개"),
+        (Self::Handle, "handle", "칸을 나눴을 때"),
     ];
 
     pub(crate) fn from_id(id: &str) -> Option<Self> {
@@ -347,7 +347,7 @@ impl PaneOptions {
             tab_icon_color: IconColor::read(&settings["tab_icons_color"]),
             tab_icons: number("tab_icons", 1, Self::MAX_TAB_ICONS.into()) as u8,
             tabs_fill: toggle("tabs_fill", false),
-            window_material: toggle("window_material", true),
+            window_material: toggle("window_material", cfg!(target_os = "macos")),
             material_tint: toggle("window_material_tint", true),
             generated_titles: toggle("prefer_generated_titles", false),
             motion: read_choice(settings, "animation_style", &crate::motion::Style::CHOICES),

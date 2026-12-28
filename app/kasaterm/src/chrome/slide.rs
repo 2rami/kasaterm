@@ -20,7 +20,7 @@ impl SwipeTravel {
     const REST: Duration = Duration::from_millis(180);
 
     /// 옆으로 쓰는 중이면 `Some(이번에 넘긴 쪽)` — 오른쪽 `Some(true)`, 왼쪽 `Some(false)`, 아직이면 `Some(None)`.
-    fn add(&mut self, (dx, dy): (f32, f32), started: bool, now: Instant) -> Option<Option<bool>> {
+    pub(crate) fn add(&mut self, (dx, dy): (f32, f32), started: bool, now: Instant) -> Option<Option<bool>> {
         if started || self.last.is_none_or(|last| now.saturating_duration_since(last) > Self::REST) {
             *self = Self::default();
         }
@@ -38,10 +38,13 @@ impl SwipeTravel {
     }
 }
 
+/// 휠 한 칸 — 한 칸이면 넘어간다.
+pub(crate) const NOTCH: f32 = SwipeTravel::REACH;
+
 impl App {
     /// 사이드바·칸 움직임이 도는 중인가 — 도는 동안 펌프가 8ms 로 장면을 부른다.
     pub(crate) fn motion_running(&self) -> bool {
-        self.sidebar_slide.is_some() || self.info.navigation.glide.moving() || self.pane_motion.moving() || self.scroll_glides.moving()
+        self.sidebar_slide.is_some() || self.info.navigation.glide.moving() || self.info.navigation.device_turning() || self.pane_motion.moving() || self.scroll_glides.moving()
     }
 
     /// 사이드바 움직임이 다 가라앉을 때까지(최대 1초) 장면을 그린다. 검증 리그가 사람처럼 접히고 펴진 뒤의 자리를
@@ -64,9 +67,12 @@ impl App {
         }
     }
 
-    /// 두 손가락으로 옆으로 쓸면 그쪽으로 사이드바를 밀거나 당긴다. 옆으로 굴릴 것이 있는 칸(그림·문서) 위에서는 그 칸 몫이다.
+    /// 사이드바 위에서는 옆 기기로 넘기고, 칸 위에서 두 손가락으로 옆으로 쓸면 그쪽으로 사이드바를 밀거나 당긴다. 옆으로 굴릴 것이 있는 칸(그림·문서) 위에서는 그 칸 몫이다.
     pub(crate) fn sidebar_swipe(&mut self, delta: &MouseScrollDelta, phase: TouchPhase) -> bool {
         use crate::pane_options::Swipe;
+        if self.sidebar_device_swipe(delta, phase == TouchPhase::Started) {
+            return true;
+        }
         let MouseScrollDelta::PixelDelta(p) = delta else { return false };
         let held = self.modifiers.alt_key();
         if self.lite || self.tabs_on_top || match self.pane_options.sidebar_swipe {

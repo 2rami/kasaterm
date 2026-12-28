@@ -39,7 +39,7 @@ impl App {
         let restored = std::env::var_os("KASATERM_DEVICEORDER_RESTORE").is_some();
         self.info.machines_col.machines = vec![fixture(A, 1), fixture(B, 8)];
         self.info.machines_col.last_refresh = Some(Instant::now());
-        if step.1 >= 7 || step.0.elapsed().as_millis() < if step.1 == 0 { 6500 } else { 800 } { return; }
+        if step.1 >= 8 || step.0.elapsed().as_millis() < if step.1 == 0 { 6500 } else { 800 } { return; }
         let Some(window) = self.window.as_ref().map(|w| w.id()) else { return };
         let root = std::path::Path::new(&folder);
         let _ = std::fs::create_dir_all(root);
@@ -74,7 +74,7 @@ impl App {
                 if restored {
                     check("restored_order", order(self) == [B, "", A]);
                     check("restored_device", shown(self) == B && remote_room(self, B));
-                    step.1 = 6;
+                    step.1 = 7;
                 } else {
                     check("initial_order", order(self) == ["", A, B]);
                     check("only_local_rooms", !self.window_tab_rects.is_empty() && !remote_room(self, A) && !remote_room(self, B));
@@ -135,6 +135,40 @@ impl App {
                 paint(self);
                 check("new_room_brings_its_device", shown(self).is_empty() && !self.window_tab_rects.is_empty());
                 check("look_only_is_not_saved", socket::read_settings()["sidebar_device"] == B);
+            }
+            6 => {
+                use winit::event::{MouseScrollDelta, TouchPhase};
+                let roll = |app: &mut Self, at: (f32, f32), delta: MouseScrollDelta, phase| {
+                    move_to(app, at);
+                    app.window_event(event_loop, window, WindowEvent::MouseWheel { device_id: winit::event::DeviceId::dummy(), delta, phase });
+                };
+                let fingers = |x: f64, y: f64| MouseScrollDelta::PixelDelta(winit::dpi::PhysicalPosition::new(x, y));
+                let list = (self.tab_strip_w() * 0.5, self.sidebar_content_top() + 60.0);
+                roll(self, list, fingers(0.0, -80.0), TouchPhase::Started);
+                check("vertical_roll_stays", shown(self).is_empty());
+                roll(self, list, fingers(-80.0, 0.0), TouchPhase::Started);
+                roll(self, list, fingers(-80.0, 0.0), TouchPhase::Moved);
+                check("swipe_goes_to_the_next_device_once", shown(self) == A && self.sidebar_visible);
+                check("new_list_comes_from_the_right", self.info.navigation.device_turned() > 0.0 && self.motion_running());
+                roll(self, list, fingers(-80.0, 0.0), TouchPhase::Started);
+                check("last_device_is_the_end", shown(self) == A);
+                roll(self, list, fingers(80.0, 0.0), TouchPhase::Started);
+                check("swipe_back", shown(self).is_empty());
+                paint(self);
+                if let Some(at) = tab(self, "") {
+                    std::thread::sleep(std::time::Duration::from_millis(200));
+                    roll(self, at, MouseScrollDelta::LineDelta(0.0, -1.0), TouchPhase::Moved);
+                }
+                check("mouse_wheel_on_the_row", shown(self) == A);
+                self.run_app_action(event_loop, "device.previous");
+                self.run_app_action(event_loop, "device.previous");
+                check("key_goes_back", shown(self) == B && socket::read_settings()["sidebar_device"] == B);
+                self.goto_sidebar_device(8);
+                check("missing_number_does_nothing", shown(self) == B);
+                self.goto_sidebar_device(1);
+                check("number_key", shown(self).is_empty());
+                self.goto_sidebar_device(0);
+                paint(self);
             }
             _ => {
                 let loaded = NavigationState::from_settings(&socket::read_settings());

@@ -728,10 +728,47 @@ fn device_washed(base: [u8; 4], share: f32) -> [u8; 4] {
 /// 유리 창은 이 색을 반투명으로 얹어 절반이 뒤의 회색에 묻힌다. 그만큼 진하게 섞는다.
 fn washed(base: [u8; 4], tint: [u8; 4], share: f32, light: bool, glass: bool) -> [u8; 4] {
     if light { return lerp(base, tint, if glass { share * 1.4 } else { share }); }
-    // 어두운 바탕에는 같은 밝기의 깊은 색을 섞는다. 밝은 색을 그대로 얹으면 노랑이 올리브빛으로 탁해진다.
-    let depth = if glass { 62 } else { 34 };
-    let deep = [0, 1, 2, 3].map(|i| if i == 3 { base[3] } else { (u32::from(tint[i]) * depth / 100) as u8 });
-    lerp(base, deep, share * 2.6)
+    // 어두운 바탕은 밝기를 그대로 두고 색조만 옮긴다. 색을 섞으면 회색이 끼어 어느 기기나 흙빛으로 탁했다(2026-12-28).
+    let [l, ..] = to_oklab(base);
+    let [_, a, b] = to_oklab(tint);
+    // 살구·노랑은 어두워지면 갈색이라 절반만 스민다.
+    let warm = (1.0 - (b.atan2(a).to_degrees() - 60.0).abs() / 50.0).clamp(0.0, 1.0);
+    let strength = share * if glass { 0.38 } else { 0.28 } * (1.0 - 0.55 * warm.sqrt()) / a.hypot(b).max(0.02);
+    from_oklab([l, a * strength, b * strength], base[3])
+}
+
+/// 밝기와 색조가 눈에 보이는 대로 갈리는 색 공간(OKLab)으로.
+fn to_oklab(c: [u8; 4]) -> [f32; 3] {
+    let [r, g, b] = [c[0], c[1], c[2]].map(|v| {
+        let v = f32::from(v) / 255.0;
+        if v <= 0.040_45 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }
+    });
+    let l = (0.412_221_47 * r + 0.536_332_55 * g + 0.051_445_995 * b).cbrt();
+    let m = (0.211_903_5 * r + 0.680_699_5 * g + 0.107_396_96 * b).cbrt();
+    let s = (0.088_302_46 * r + 0.281_718_85 * g + 0.629_978_7 * b).cbrt();
+    [
+        0.210_454_26 * l + 0.793_617_8 * m - 0.004_072_047 * s,
+        1.977_998_5 * l - 2.428_592_2 * m + 0.450_593_7 * s,
+        0.025_904_037 * l + 0.782_771_77 * m - 0.808_675_77 * s,
+    ]
+}
+
+fn from_oklab([l, a, b]: [f32; 3], alpha: u8) -> [u8; 4] {
+    let [l, m, s] = [
+        l + 0.396_337_78 * a + 0.215_803_76 * b,
+        l - 0.105_561_346 * a - 0.063_854_17 * b,
+        l - 0.089_484_18 * a - 1.291_485_5 * b,
+    ].map(|v| v * v * v);
+    let [r, g, b] = [
+        4.076_741_7 * l - 3.307_711_6 * m + 0.230_969_94 * s,
+        -1.268_438 * l + 2.609_757_4 * m - 0.341_319_38 * s,
+        -0.004_196_086_3 * l - 0.703_418_6 * m + 1.707_614_7 * s,
+    ].map(|v| {
+        let v = v.clamp(0.0, 1.0);
+        let v = if v <= 0.003_130_8 { v * 12.92 } else { 1.055 * v.powf(1.0 / 2.4) - 0.055 };
+        (v * 255.0).round() as u8
+    });
+    [r, g, b, alpha]
 }
 
 /// 방 목록이 앉는 사이드바 바탕.
@@ -2275,6 +2312,15 @@ mod roster_tests {
         assert!((sum(plain) - sum(dark)).abs() < 40, "{plain:?}");
         let glass = washed(dark, amber, 0.15, false, true);
         assert!(glass[0] > plain[0], "유리에 묻히는 만큼 진하다: {glass:?}");
+        // 자동으로 배정하는 색끼리는 바탕만 봐도 어느 기기인지 갈린다.
+        let grounds: Vec<_> = crate::render::pane_identity::DEVICE_COLOR_PRESETS.iter().map(|(name, tint)| (name, washed(dark, *tint, 0.15, false, false))).collect();
+        for (i, (name, ground)) in grounds.iter().enumerate() {
+            assert!((sum(*ground) - sum(dark)).abs() < 40, "{name} 만 밝거나 어둡다: {ground:?}");
+            for (other, theirs) in &grounds[..i] {
+                let apart: i32 = (0..3).map(|c| (i32::from(ground[c]) - i32::from(theirs[c])).abs()).sum();
+                assert!(apart >= 16, "{name} 와 {other} 의 바탕이 비슷하다: {ground:?} {theirs:?}");
+            }
+        }
     }
 
     #[test]

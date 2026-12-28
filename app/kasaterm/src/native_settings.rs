@@ -3821,7 +3821,9 @@ fn paint_window_backdrop(
     if backdrop == Backdrop::Clear {
         range_row(g, s, hits, x, y, w, "비치는 정도", RangeSetting::WindowTransparency,
             u32::from(s.window_glass.transparency));
-        if cfg!(windows) {
+        if !crate::desktop_glass::system_blurs() {
+            plain_hint(g, x, y, w, "뒤를 흐리게 보려면 유리를 고르세요");
+        } else if cfg!(windows) {
             toggle_row(g, s, hits, x, y, w, "뒤를 흐리게", s.window_glass.blur > 0,
                 SettingsAction::WindowBlur(if s.window_glass.blur == 0 { 50 } else { 0 }));
         } else {
@@ -3833,8 +3835,12 @@ fn paint_window_backdrop(
         toggle_row(g, s, hits, x, y, w, "다른 앱을 쓸 때는 불투명하게", s.window_glass.opaque_inactive,
             SettingsAction::ToggleOpaqueInactive);
     }
+    if backdrop == Backdrop::Material {
+        let tint = s.pane_options.material_tint;
+        toggle_row(g, s, hits, x, y, w, "테마 색으로 물들이기", tint, SettingsAction::PaneOption(crate::pane_options::Change::MaterialTint(!tint)));
+    }
     if cfg!(windows) {
-        plain_hint(g, x, y, w, "불투명과 투명을 오가면 앱을 다시 열어야 적용돼요");
+        plain_hint(g, x, y, w, "투명으로 바꾸면 앱을 다시 열어야 적용돼요");
     }
 }
 
