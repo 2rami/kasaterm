@@ -130,11 +130,11 @@ abstract final class Look {
 
   /// 방 목록 — 이름 줄 높이(누름 자리), 칸 하나인 방의 칸, 나뉜 칸 한 줄의 높이와 사이, 칸 안 얼굴과 글(데스크톱 `SidebarMetrics`).
   static const roomHeadH = 34.0;
-  static const cellH = 44.0;
-  static const cellStackH = 50.0;
+  static const cellH = 50.0;
+  static const cellStackH = 68.0;
   static const cellGap = 4.0;
-  static const cellRadius = 11.0;
-  static const cellFace = 26.0;
+  static const cellRadius = 13.0;
+  static const cellFace = 32.0;
   static const cellText = 13.5;
 
   /// 방 화면 맨 위 이름 줄 — 높이, 메뉴 하나의 폭, 좁아도 이름에 남기는 폭.

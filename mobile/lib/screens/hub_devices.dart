@@ -152,11 +152,13 @@ class _DeviceTab extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    final fill = device.online ? Color.lerp(device.color, scheme.surface, 0.25)! : scheme.surfaceContainerHighest;
+    final fill = device.online ? Color.lerp(device.color, scheme.surface, 0.12)! : scheme.surfaceContainerHighest;
+    // 안 고른 기기도 제 색을 옅게 깐다 — 아이콘 선에만 색이 있으면 모두 같은 회색 동그라미로 보인다.
+    final rest = device.online ? Color.lerp(theme.scaffoldBackgroundColor, device.color, 0.28)! : scheme.surfaceContainerHighest;
     final light = contrastOf(luminance(Colors.white), luminance(fill)) >= contrastOf(luminance(Colors.black), luminance(fill));
     final onFill = !device.online ? scheme.onSurfaceVariant : (light ? Colors.white : const Color(0xff16181d));
     final quiet = device.online ? scheme.onSurface : scheme.onSurfaceVariant.withValues(alpha: 0.7);
-    final mark = device.online ? enforceContrast(device.color, scheme.surface, 3) : quiet;
+    final mark = device.online ? enforceContrast(device.color, rest, 3) : quiet;
     final call = device.call;
     return Semantics(
       button: true,
@@ -184,7 +186,7 @@ class _DeviceTab extends StatelessWidget {
                           width: Look.deviceFace,
                           height: Look.deviceFace,
                           decoration: BoxDecoration(
-                            color: on ? fill : scheme.surfaceContainerHighest,
+                            color: on ? fill : rest,
                             borderRadius: BorderRadius.circular(on ? Look.deviceFace / 3 : Look.deviceFace / 2),
                           ),
                           child: Icon(device.icon, size: 22, color: on ? onFill : mark),

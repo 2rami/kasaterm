@@ -42,6 +42,7 @@ class HubFixture {
     },
   ];
   final List<Map<String, dynamic>> machines = [];
+  Map<String, dynamic> appearance = {};
   final Map<String, Map<String, dynamic>> closed = {};
   String? replacedKey;
   bool requireConfirmation = false;
@@ -95,7 +96,7 @@ class HubFixture {
         ],
       };
     } else if (path.endsWith('settings/values')) {
-      value = {'appearance': {}};
+      value = {'appearance': appearance};
     } else if (path.endsWith('term/notes')) {
       value = {'notes': []};
     } else if (path.endsWith('collab/board')) {

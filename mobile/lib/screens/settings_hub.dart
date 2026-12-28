@@ -31,7 +31,7 @@ class HubSettingsScreen extends StatelessWidget {
             padding: EdgeInsets.fromLTRB(Look.pagePad, 0, Look.pagePad, Look.groupGap + MediaQuery.paddingOf(context).bottom),
             children: [
               SettingsGroup(
-                footer: '기기가 둘 이상이면 이름을 눌러 바꿔요. 한 줄로 두면 맨 위에 다 보여요.',
+                footer: '한 줄로 두면 맨 위에 기기가 다 보여요. 이름으로 두면 이름을 눌러 바꿔요.',
                 children: [
                   SettingsRow(
                     icon: Glyphs.devices_outlined,
@@ -39,8 +39,8 @@ class HubSettingsScreen extends StatelessWidget {
                     trailing: ChoiceSegments<bool>(
                       key: const Key('hub-device-row'),
                       segments: const [
-                        ButtonSegment(value: false, label: Text('이름')),
                         ButtonSegment(value: true, label: Text('한 줄로')),
+                        ButtonSegment(value: false, label: Text('이름')),
                       ],
                       showSelectedIcon: false,
                       selected: view.deviceRow,

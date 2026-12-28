@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../device_wash.dart';
 import '../apple_look.dart';
 import '../glyphs.dart';
 import '../look.dart';
@@ -115,11 +116,15 @@ class _PadSplitState extends State<PadSplit> {
     }
     final page = _page;
     final listShown = _listShown || page == null;
-    final scheme = Theme.of(context).colorScheme;
+    final base = Theme.of(context);
+    final scheme = base.colorScheme;
     const corners = BorderRadius.vertical(top: Radius.circular(Look.padDetailRadius));
     final duration = Look.still(context) ? Duration.zero : const Duration(milliseconds: 320);
     // 바탕은 화면 전체에 한 장이다 — 목록이 제 폭에만 그리면 두 판의 바탕색이 어긋난다.
-    return TwinBackdrop(
+    return ValueListenableBuilder<Color?>(
+      valueListenable: shownDeviceColor,
+      builder: (context, tint, child) => DeviceWash(tint: tint, child: child!),
+      child: TwinBackdrop(
       child: Row(
         children: [
           AnimatedContainer(
@@ -145,7 +150,7 @@ class _PadSplitState extends State<PadSplit> {
               padding: EdgeInsets.only(top: media.padding.top),
               child: Container(
                 clipBehavior: Clip.antiAlias,
-                decoration: BoxDecoration(color: Theme.of(context).scaffoldBackgroundColor, borderRadius: corners),
+                decoration: BoxDecoration(color: base.scaffoldBackgroundColor, borderRadius: corners),
                 foregroundDecoration: BoxDecoration(
                   border: Border.all(color: scheme.outline),
                   borderRadius: corners,
@@ -158,7 +163,7 @@ class _PadSplitState extends State<PadSplit> {
                       padding: media.padding.copyWith(left: 0, right: 0, top: 0),
                       viewPadding: media.viewPadding.copyWith(left: 0, right: 0, top: 0),
                     ),
-                    child: PlainBackdrop(
+                    child: Theme(data: base, child: PlainBackdrop(
                       child: _DetailScope(
                         listShown: listShown,
                         toggle: () => setState(() => _listShown = !listShown),
@@ -182,13 +187,14 @@ class _PadSplitState extends State<PadSplit> {
                           ),
                         ),
                       ),
-                    ),
+                    )),
                   ),
                 ),
               ),
             ),
           ),
         ],
+      ),
       ),
     );
   }

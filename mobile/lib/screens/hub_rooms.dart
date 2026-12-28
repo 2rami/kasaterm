@@ -397,12 +397,12 @@ class _HubCellState extends State<HubCell> {
         : still;
     final mark = CellMark.of(p, signal);
     final awake = p.isBusy || (signal != null && signal != PaneSignal.behind);
-    final title = Row(
+    Widget title(int lines) => Row(
       children: [
         Flexible(
           child: Text(
             p.mapTitle,
-            maxLines: 1,
+            maxLines: lines,
             overflow: TextOverflow.ellipsis,
             style: theme.textTheme.bodySmall?.copyWith(
               fontSize: Look.cellText,
@@ -436,7 +436,7 @@ class _HubCellState extends State<HubCell> {
               children: [
                 face,
                 const SizedBox(width: 9),
-                Expanded(child: title),
+                Expanded(child: title(1)),
                 if (mark != null) ...[
                   const SizedBox(width: 8),
                   ConstrainedBox(constraints: BoxConstraints(maxWidth: wide * 0.42), child: mark),
@@ -456,7 +456,8 @@ class _HubCellState extends State<HubCell> {
                   mainAxisAlignment: MainAxisAlignment.center,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    title,
+                    // 나란한 칸은 좁아 한 줄이면 몇 글자 만에 잘린다 — 자리가 있으면 두 줄로 편다.
+                    title(box.maxHeight >= Look.cellStackH - 2 * Look.cellGap ? 2 : 1),
                     if (mark != null) ...[const SizedBox(height: 2.5), mark],
                   ],
                 ),

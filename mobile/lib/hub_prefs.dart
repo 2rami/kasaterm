@@ -14,7 +14,7 @@ class HubView {
     this.deviceOrder = const [],
     this.roomOrders = const {},
     this.menu = const HubMenu(),
-    this.deviceRow = false,
+    this.deviceRow = true,
     this.fold = false,
   });
 
@@ -73,10 +73,18 @@ class HubPrefs {
   /// 다른 기기에서 온 모양 — 떠 있는 방 화면이 받아 입는다.
   static final arrived = ValueNotifier<Object?>(null);
 
-  static Map<String, Object?> lookOf(HubView v) => {'menu': v.menu.toJson(), 'device_row': v.deviceRow, 'fold': v.fold};
+  static Map<String, Object?> lookOf(HubView v) => {
+    'menu': v.menu.toJson(),
+    'devices': v.deviceRow ? 'row' : 'name',
+    'device_row': v.deviceRow,
+    'fold': v.fold,
+  };
+
+  /// 기기를 한 줄로 늘어놓나. `device_row` 는 이전 버전만 읽는다 — 고르지 않은 사람에게도 거짓을 적어 두어, 그것을 따르면 기기 줄이 영영 안 선다.
+  static bool _deviceRow(Map<dynamic, dynamic> look) => look['devices'] != 'name';
 
   static HubView withLook(HubView v, Object? look) => look is Map
-      ? v.copyWith(menu: HubMenu.fromJson(look['menu']), deviceRow: look['device_row'] == true, fold: look['fold'] == true)
+      ? v.copyWith(menu: HubMenu.fromJson(look['menu']), deviceRow: _deviceRow(look), fold: look['fold'] == true)
       : v;
 
   static Future<Object?> readLook() async {
@@ -112,7 +120,7 @@ class HubPrefs {
       return HubView(
         machine: m == null || m == _all ? null : m,
         menu: HubMenu.fromJson(look['menu']),
-        deviceRow: look['device_row'] == true,
+        deviceRow: _deviceRow(look),
         fold: look['fold'] == true,
         hidden: decodeHidden(h),
         openRooms: {

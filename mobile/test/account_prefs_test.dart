@@ -134,10 +134,11 @@ void main() {
   });
 
   test('방 화면과 키 줄은 모르는 모양을 기본값으로 읽는다', () async {
-    await HubPrefs.takeLook({'menu': {'order': ['settings', 'added_later'], 'hidden': ['find']}, 'device_row': true, 'fold': 'x'});
+    await HubPrefs.takeLook({'menu': {'order': ['settings', 'added_later'], 'hidden': ['find']}, 'device_row': false, 'fold': 'x'});
     final view = await const HubPrefs().load();
     expect(view.menu.order.first, HubMenuItem.settings);
-    expect(view.deviceRow, isTrue);
+    expect(view.deviceRow, isTrue, reason: '이전 버전은 고르지 않아도 거짓을 적었다');
+    expect(HubPrefs.withLook(view, {'devices': 'name'}).deviceRow, isFalse);
     expect(view.fold, isFalse);
     expect(await HubPrefs.readLook(), HubPrefs.lookOf(view));
 

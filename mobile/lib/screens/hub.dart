@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../device_wash.dart';
 import '../app_release.dart';
 import '../release_notice.dart';
 import '../approvals.dart';
@@ -524,7 +525,17 @@ class _HubScreenState extends State<HubScreen> with HubInteractions implements P
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: _shown,
     builder: (context, _) {
-      final screen = TwinBackdrop(
+      // 아이패드는 바깥(PadSplit)이 바탕 한 장을 그려 거기서 물들인다.
+      final outer = context.dependOnInheritedWidgetOfExactType<PlainBackdrop>()?.clear ?? false;
+      final tint = _deviceTint();
+      if (shownDeviceColor.value != tint) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) shownDeviceColor.value = tint;
+        });
+      }
+      final screen = DeviceWash(
+        tint: outer ? null : tint,
+        child: Builder(builder: (context) => TwinBackdrop(
           child: Scaffold(
             backgroundColor: Colors.transparent,
             resizeToAvoidBottomInset: false,
@@ -547,6 +558,7 @@ class _HubScreenState extends State<HubScreen> with HubInteractions implements P
               ],
             ),
           ),
+        )),
       );
       return UnseenDone(
         panes: widget.offline ? const {} : unseenDone(_model.sections, _model.notes),
@@ -720,6 +732,14 @@ class _HubScreenState extends State<HubScreen> with HubInteractions implements P
     return HubDeviceSwipe(devices: devices, shown: _shownKey(devices), onGo: _goToDevice, child: list);
   }
 
+  /// 화면 바탕에 번질 색 — 펴 둔 기기의 것이다. 기기가 하나뿐이면 가를 것이 없고, 끊긴 기기는 색 없이 둔다.
+  Color? _deviceTint() {
+    final devices = _devices();
+    if (devices.length < 2) return null;
+    final shown = devices.where((d) => d.key == _shownKey(devices)).firstOrNull;
+    return shown != null && shown.online ? shown.color : null;
+  }
+
   /// 고를 수 있는 기기들 — 이름 뒤의 목록과 기기 줄이 함께 쓴다.
   List<HubDevice> _devices() {
     final unseen = unseenDone(_model.sections, _model.notes);
@@ -744,7 +764,7 @@ class _HubScreenState extends State<HubScreen> with HubInteractions implements P
     ];
   }
 
-  /// 기기 줄 — 설정에서 한 줄로 나열하기를 골랐고 기기가 둘 이상일 때만.
+  /// 기기 줄 — 기기가 둘 이상일 때만. 설정에서 이름 뒤로 접을 수 있다.
   List<Widget> _deviceTabs() {
     final devices = _devices();
     if (devices.length < 2) return const [];
