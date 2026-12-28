@@ -61,6 +61,8 @@ mod shared_rooms;
 mod login_vault;
 #[path = "gateway_launcher.rs"]
 mod launcher;
+#[path = "gateway_device_sources.rs"]
+mod device_sources;
 
 use kasa_device::uplink::{
     decode, encode, safe_path, skip_header, BODY, CLOSE, END, HEAD, OPEN, STREAM_QUEUE, WS_BIN, WS_PING, WS_PONG, WS_TEXT,
@@ -89,6 +91,8 @@ struct Uplink {
     /// 기기 토큰으로 로그인한 연결이면 그 계정·기기. 토큰 없는 옛 앱은 None(주소만 쓴다).
     account: Option<String>,
     device_id: Option<String>,
+    /// 붙은 바깥 주소 — 허용 주소 설정이 바뀌면 다시 본다(`gateway_device_sources.rs`).
+    source: device_sources::Source,
     owner_slug: Option<String>,
     nacho_app: AtomicBool,
     /// 옛 앱에는 갱신 힌트를 보내지 않아 모르는 제어 프레임이 기존 연결에 영향을 주지 않게 한다.
@@ -279,6 +283,8 @@ pub struct Gate {
     launcher: Arc<launcher::Board>,
     /// 기기들이 알린 카사넷 id — 국내 중계 허용 파일로 내놓는다(`gateway_kasanet.rs`).
     kasanet_ids: Arc<kasanet::Ids>,
+    /// 정해 둔 바깥 주소에서만 토큰을 받을 기기(`gateway_device_sources.rs`).
+    sources: Arc<device_sources::Sources>,
     auth_changes: tokio::sync::watch::Sender<u64>,
     state_path: Option<PathBuf>,
     db: Option<kasa_identity::relay_db::Db>,
@@ -441,6 +447,7 @@ impl Gate {
             profiles: Arc::new(profiles),
             launcher: Arc::default(),
             kasanet_ids: Arc::new(kasanet::Ids::open(state_path.as_deref())),
+            sources: Arc::new(device_sources::Sources::from_env()),
             auth_changes: tokio::sync::watch::channel(0).0,
             state_path,
             db,
@@ -678,11 +685,16 @@ pub fn router(gate: Gate) -> Router {
         .route("/u/{slug}/", any(proxy_root))
         .route("/u/{slug}/{*rest}", any(proxy))
         .layer(axum::middleware::from_fn_with_state(gate.clone(), deletion::protect_writes))
+        .layer(axum::middleware::from_fn_with_state(gate.clone(), device_sources::guard))
         .with_state(gate)
 }
 
-async fn uplink_ws(State(gate): State<Gate>, ws: WebSocketUpgrade) -> impl IntoResponse {
-    ws.on_upgrade(move |s| uplink_run(gate, s))
+async fn uplink_ws(
+    State(gate): State<Gate>,
+    axum::Extension(source): axum::Extension<device_sources::Source>,
+    ws: WebSocketUpgrade,
+) -> impl IntoResponse {
+    ws.on_upgrade(move |s| uplink_run(gate, s, source))
 }
 
 // ── 계정 로그인과 기기 ──────────────────────────────────────────────────────────
@@ -1104,7 +1116,7 @@ fn drop_conn(map: &mut HashMap<String, Vec<Arc<Uplink>>>, slug: &str, conn: u64)
     }
 }
 
-async fn uplink_run(gate: Gate, socket: WebSocket) {
+async fn uplink_run(gate: Gate, socket: WebSocket, source: device_sources::Source) {
     let (mut tx, mut rx) = socket.split();
     let first = tokio::time::timeout(Duration::from_secs(10), rx.next()).await;
     let hello = match first {
@@ -1122,6 +1134,12 @@ async fn uplink_run(gate: Gate, socket: WebSocket) {
     // 토큰으로 붙으면 거절한다. 거절돼도 앱은 토큰 없이 다시 붙어 주소(폰)는 산다.
     let device = match device_token.as_deref() {
         None => None,
+        Some(token) if gate.token_blocked(token, source) => {
+            let _ = tx
+                .send(Message::Text(serde_json::json!({ "t": "err", "error": device_sources::REFUSED }).to_string().into()))
+                .await;
+            return;
+        }
         Some(token) => match gate.device_by_token(token) {
             Some((id, rec))
                 if rec.kind == "desktop"
@@ -1155,6 +1173,7 @@ async fn uplink_run(gate: Gate, socket: WebSocket) {
         next: AtomicU32::new(1),
         account: account.clone(),
         device_id: device_id.clone(),
+        source,
         owner_slug: owner_slug.filter(|slug| gate.claim(slug, &hash)),
         nacho_app: AtomicBool::new(nacho_app && account.is_some()),
         agent_chains: AtomicBool::new(agent_chains && account.is_some()),
@@ -1169,6 +1188,10 @@ async fn uplink_run(gate: Gate, socket: WebSocket) {
             .send(Message::Text(serde_json::json!({ "t": "err", "error": why }).to_string().into()))
             .await;
         return;
+    }
+    // 토큰을 본 뒤 명단에 오르기 전에 설정이 바뀌었으면 그 확인이 이 연결을 못 봤다.
+    if gate.uplink_blocked(&up) {
+        up.kick.notify_one();
     }
     let apply = |slugs: &[String]| -> (Vec<String>, Vec<String>) {
         let mut acc = Vec::new();
@@ -1236,8 +1259,9 @@ async fn uplink_run(gate: Gate, socket: WebSocket) {
         let m = tokio::select! {
             m = rx.next() => m,
             _ = up.kick.notified() => {
-                eprintln!("[gateway] {machine} 기기가 폐기돼 끊음(#{conn})");
-                let _ = wtx.send(Message::Text(r#"{"t":"err","error":"device_revoked"}"#.into())).await;
+                let why = gate.kick_reason(&up);
+                eprintln!("[gateway] {machine} 끊음(#{conn}) — {why}");
+                let _ = wtx.send(Message::Text(serde_json::json!({ "t": "err", "error": why }).to_string().into())).await;
                 let _ = wtx.send(Message::Close(None)).await;
                 let _ = tokio::time::timeout(Duration::from_secs(2), &mut writer).await;
                 break;
@@ -1365,6 +1389,8 @@ struct AccountAccess {
     account: String,
     device_id: String,
     token_hash: String,
+    /// 오래 열려 있는 스트림만 채운다 — 짧은 요청은 들어올 때 본 것으로 넉넉하다.
+    source: Option<device_sources::Source>,
 }
 
 impl AccountAccess {
@@ -1372,8 +1398,15 @@ impl AccountAccess {
         let devices = self.gate.devices.lock().unwrap();
         devices.get(&self.device_id).is_some_and(|d| d.revoked_at.is_none()
             && d.account == self.account && d.token_hash == self.token_hash)
+            && self.source.is_none_or(|source| !self.gate.sources.blocks(&self.device_id, source))
             && self.gate.account_active(&self.account)
     }
+}
+
+/// 헤더를 못 붙이는 브라우저 웹소켓은 하위 프로토콜에 토큰을 싣는다.
+fn socket_token(headers: &axum::http::HeaderMap) -> Option<&str> {
+    let protocols = headers.get(header::SEC_WEBSOCKET_PROTOCOL)?.to_str().ok()?;
+    protocols.split(',').map(str::trim).find_map(|s| s.strip_prefix("kasa-auth."))
 }
 
 fn account_access(gate: &Gate, headers: &axum::http::HeaderMap) -> Option<AccountAccess> {
@@ -1381,12 +1414,10 @@ fn account_access(gate: &Gate, headers: &axum::http::HeaderMap) -> Option<Accoun
         gate.device_of(headers)
     } else if headers.get(header::UPGRADE).and_then(|v| v.to_str().ok())
         .is_some_and(|v| v.eq_ignore_ascii_case("websocket")) {
-        let protocols = headers.get(header::SEC_WEBSOCKET_PROTOCOL)?.to_str().ok()?;
-        let token = protocols.split(',').map(str::trim).find_map(|s| s.strip_prefix("kasa-auth."))?;
-        gate.device_by_token(token)
+        gate.device_by_token(socket_token(headers)?)
     } else { None }?;
     Some(AccountAccess { gate: gate.clone(), account: device.1.account,
-        device_id: device.0, token_hash: device.1.token_hash })
+        device_id: device.0, token_hash: device.1.token_hash, source: None })
 }
 
 fn account_uplinks(gate: &Gate, account: &str) -> Vec<Arc<Uplink>> {
@@ -1420,9 +1451,10 @@ async fn account_proxy(State(gate): State<Gate>, AxPath(rest): AxPath<String>, r
 }
 
 async fn account_forward(gate: Gate, rest: String, req: axum::extract::Request) -> axum::response::Response {
-    let Some(access) = account_access(&gate, req.headers()) else {
+    let Some(mut access) = account_access(&gate, req.headers()) else {
         return json_err(StatusCode::UNAUTHORIZED, "unauthorized");
     };
+    access.source = req.extensions().get().copied();
     forward_scoped(gate, String::new(), rest, req, Some(access)).await
 }
 
@@ -1764,6 +1796,7 @@ mod tests {
             next: AtomicU32::new(1),
             account: None,
             device_id: None,
+            source: Default::default(),
             owner_slug: None,
             nacho_app: AtomicBool::new(false),
             agent_chains: AtomicBool::new(false),
@@ -1964,9 +1997,9 @@ mod tests {
 
     use tokio_tungstenite::tungstenite::Message as TM;
 
-    const SLUG: &str = "abcdefghijklmnopqrstuvwxy";
+    pub(super) const SLUG: &str = "abcdefghijklmnopqrstuvwxy";
 
-    struct FakeUplink {
+    pub(super) struct FakeUplink {
         opens: Arc<Mutex<Vec<(u32, serde_json::Value)>>>,
         closes: Arc<Mutex<Vec<(u32, Vec<u8>)>>>,
     }
@@ -1981,7 +2014,7 @@ mod tests {
         addr
     }
 
-    type Ws = tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
+    pub(super) type Ws = tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
 
     /// 업링크 하나를 붙이고 관문의 첫 답(JSON)을 돌려준다.
     async fn hello_uplink(addr: std::net::SocketAddr, hello: serde_json::Value) -> (Ws, serde_json::Value) {
@@ -2005,7 +2038,7 @@ mod tests {
         (addr, fake)
     }
 
-    async fn fake_uplink_at(
+    pub(super) async fn fake_uplink_at(
         addr: std::net::SocketAddr, hello: serde_json::Value,
         answer: impl Fn(u32, &serde_json::Value, mpsc::UnboundedSender<Vec<u8>>) + Send + Sync + 'static,
     ) -> FakeUplink {
@@ -2159,7 +2192,7 @@ mod tests {
         (r.status().as_u16(), r.json().await.unwrap_or_default())
     }
 
-    fn desktop_hello(machine_id: &str, token: &str) -> serde_json::Value {
+    pub(super) fn desktop_hello(machine_id: &str, token: &str) -> serde_json::Value {
         serde_json::json!({
             "t": "hello", "key": "0123456789abcdef0123", "slugs": [], "machine": "맥북",
             "machine_id": machine_id, "device_token": token, "proto": 2,

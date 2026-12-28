@@ -40,6 +40,10 @@ Nagle 이 프레임마다 상대의 지연 ACK(40ms)를 기다리게 해 요청 
   확인(`/generate_204`)은 relay-kr 두 이름에서 iroh-relay(`127.0.0.1:8480`)에 넘긴다. Caddy 는 HTTP 챌린지를 끄고 TLS-ALPN 만 쓴다.
 - **실제 접속자 주소**: nginx 가 Caddy 에 PROXY 프로토콜을 싣고, Caddy 가 관문에 `CF-Connecting-IP` 를 덮어써 넘긴다.
   관문은 루프백 상대면 그 머리를 접속자로 본다 — 로그인·OAuth·피드백 횟수 제한이 접속자마다 걸린다. 접속자가 보낸 값은 덮인다.
+- **기기 접속 주소 정하기**: 관문은 `KASA_RELAY_DEVICE_SOURCES` 가 가리키는 파일(`{"<기기 id>": ["<IP>", …]}`)에 적힌 기기의 토큰을 그
+  주소들에서 온 요청에서만 받는다. 늘 같은 망에 있는 기기의 토큰을 그 망에서만 통하게 하는 것이다. 변수나 파일이 없으면 아무도 가리지
+  않고, 파일이 바뀌면 3초 안에 붙어 있는 연결까지 다시 본다(재시작 없음). 거절은 503 `source_not_allowed` 다 — 401·403 이면 앱이 로그인을
+  버린다. 유선이 끊기면 Wi-Fi 로 나가는 기기는 두 주소를 모두 적는다. 기기 id 와 주소는 서버에만 두고 저장소에 적지 않는다.
 - **미니 역터널** 미니 launchd `com.geono.kasa-seoul-tunnel`(`ssh -N -R 127.0.0.1:18790:… -R 127.0.0.1:18794:… -R 127.0.0.1:18722:127.0.0.1:22`).
   서울 쪽 사용자 `kasa-tunnel` 의 키는 `restrict,port-forwarding,permitlisten=…,command="/bin/false"` 로 그 세 포트 열기만 된다
   (`/var/lib/kasa-tunnel/.ssh/authorized_keys`). 포트를 더하면 키의 `permitlisten` 도 같이 더한다 — 빠지면 `ExitOnForwardFailure`

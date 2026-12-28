@@ -294,6 +294,7 @@ fn uplink_usage_is_folded_per_account_and_survives_restart() {
         next: AtomicU32::new(1),
         account: Some("alice".into()),
         device_id: Some("dev_fixture".into()),
+        source: Default::default(),
         owner_slug: None,
         nacho_app: AtomicBool::new(false),
         agent_chains: AtomicBool::new(false),
