@@ -10,14 +10,15 @@ pub(crate) const PRESETS: &[(&str, &str)] = &[
 ];
 const MAX_SVG_BYTES: usize = 256 * 1024;
 
+/// 한 기기에 고른 모습 — 설정 「연결 기기」의 편집이 읽는다.
 #[derive(Clone, Debug)]
-pub(crate) struct Row {
-    pub label: String,
-    pub local: bool,
+pub(crate) struct Look {
     pub icon: String,
+    /// 고른 종류. `auto` 면 이름으로 정한 것이다.
     pub choice: String,
-    /// 사람이 고른 기기 색. 없으면 자동 배정이다.
-    pub color: Option<String>,
+    pub tint: [u8; 4],
+    /// 사람이 색을 골랐다. 아니면 자동으로 배정된 색이다.
+    pub painted: bool,
     /// 기기마다 갈리는 설정의 열쇠.
     pub key: String,
 }
@@ -129,29 +130,18 @@ pub(crate) fn icon(label: &str) -> String {
         .unwrap_or_else(|| automatic(label).into())
 }
 
-pub(crate) fn rows(devices: &[crate::render::pane_identity::DeviceColorRow]) -> Vec<Row> {
+pub(crate) fn look(label: &str) -> Look {
     ensure_loaded();
-    devices
-        .iter()
-        .map(|device| Row {
-            label: device.label.clone(),
-            local: device.local,
-            color: device.custom.then(|| device.hex.clone()),
-            key: crate::render::pane_identity::device_key(&device.label),
-            icon: icon(&device.label),
-            choice: ICONS
-                .read()
-                .ok()
-                .and_then(|icons| {
-                    icons
-                        .as_ref()?
-                        .choices
-                        .get(&normalize(&device.label))
-                        .cloned()
-                })
-                .unwrap_or_else(|| "auto".into()),
-        })
-        .collect()
+    let choice = ICONS.read().ok()
+        .and_then(|icons| icons.as_ref()?.choices.get(&normalize(label)).cloned())
+        .unwrap_or_else(|| "auto".into());
+    Look {
+        icon: icon(label),
+        choice,
+        tint: crate::render::pane_identity::machine_tint(label),
+        painted: crate::render::pane_identity::device_painted(label),
+        key: crate::render::pane_identity::device_key(label),
+    }
 }
 
 pub(crate) fn custom_svg(name: &str) -> Option<Arc<str>> {

@@ -27,11 +27,52 @@ pub(crate) struct View {
     pub closed: bool,
 }
 
-pub(crate) const TITLE: &str = "다른 기기에 설치";
-pub(crate) const PHONE: &str = "iPhone·iPad";
-pub(crate) const PHONE_BUTTON: &str = "설치하기…";
-pub(crate) const COMPUTER: &str = "Mac·Windows";
-pub(crate) const COMPUTER_BUTTON: &str = "설치 페이지 열기";
+pub(crate) const TITLE: &str = "기기 추가";
+
+/// 기기를 더하는 길 하나.
+pub(crate) struct Way {
+    #[cfg(target_os = "macos")]
+    pub symbols: &'static [&'static str],
+    #[cfg_attr(target_os = "macos", allow(dead_code))]
+    pub icons: &'static [&'static str],
+    pub title: &'static str,
+    pub note: &'static str,
+    pub button: &'static str,
+    pub action: SettingsAction,
+}
+
+/// 폰은 로그인이면 끝나지만, 컴퓨터끼리는 계정만으로 이어지지 않아 주소를 한 번 적어야 한다(docs/kasanet.md 「배우기」).
+pub(crate) fn ways() -> [Way; 3] {
+    [
+        Way {
+            #[cfg(target_os = "macos")]
+            symbols: &["ipad.and.iphone"],
+            icons: &["smartphone"],
+            title: "iPhone·iPad",
+            note: "설치하고 로그인하면 끝",
+            button: "QR 보기…",
+            action: SettingsAction::PhoneSetup(Press::Show(Step::Install)),
+        },
+        Way {
+            #[cfg(target_os = "macos")]
+            symbols: &["macbook", "pc"],
+            icons: &["laptop", "monitor"],
+            title: "Mac·Windows",
+            note: "설치한 뒤 주소로 연결",
+            button: "설치 페이지 열기",
+            action: SettingsAction::OpenInstallSite,
+        },
+        Way {
+            #[cfg(target_os = "macos")]
+            symbols: &["network"],
+            icons: &["server"],
+            title: "주소로 연결",
+            note: "SSH로 닿는 컴퓨터",
+            button: "주소 적기…",
+            action: SettingsAction::AddMachine,
+        },
+    ]
+}
 
 impl View {
     pub(crate) fn title(&self) -> &'static str {
@@ -115,32 +156,35 @@ impl App {
     }
 }
 
-const CARD_H: f32 = 116.0;
+const CARD_H: f32 = 134.0;
 
-/// 두 칸이 나란히 서고, 폰 쪽을 누르면 같은 묶음 아래에 지금 걸음이 펼쳐진다.
+/// 세 칸이 나란히 서고, 폰 쪽을 누르면 같은 묶음 아래에 지금 걸음이 펼쳐진다.
 pub(super) fn paint(g: &mut gpu::GpuRenderer, s: &Snapshot, hits: &mut Vec<Hit>, x: f32, y: &mut f32, w: f32) {
     section_title(g, x, *y, TITLE, "");
     *y += 54.0;
-    let half = w / 2.0;
-    for (index, (icons, name, label, action)) in [
-        (&["smartphone"][..], PHONE, PHONE_BUTTON, SettingsAction::PhoneSetup(Press::Show(Step::Install))),
-        (&["laptop", "monitor"][..], COMPUTER, COMPUTER_BUTTON, SettingsAction::OpenInstallSite),
-    ].into_iter().enumerate() {
-        let left = x + half * index as f32;
-        let middle = left + half / 2.0;
+    let ways = ways();
+    let cell = w / ways.len() as f32;
+    for (index, Way { icons, title, note, button: label, action, .. }) in ways.into_iter().enumerate() {
+        let left = x + cell * index as f32;
+        let middle = left + cell / 2.0;
         let row = icons.len() as f32 * 22.0 + (icons.len() - 1) as f32 * 12.0;
         for (at, icon) in icons.iter().enumerate() {
             g.queue_icon(icon, middle - row / 2.0 + at as f32 * 34.0, *y + 10.0, 22.0, theme::text_dim());
         }
-        centered(g, middle, *y + 44.0, name, 12.5, theme::text(), true);
+        centered(g, middle, *y + 44.0, title, 12.5, theme::text(), true);
+        let note = fit(g, &crate::native_strings::text(note), cell - 12.0, 11.0, false);
+        centered(g, middle, *y + 62.0, &note, 11.0, theme::text_dim(), false);
         let width = crate::native_controls::button_width(g, &crate::native_strings::text(label), CTL_H, false);
-        button(g, s, hits, (middle - width / 2.0, *y + 70.0, width, CTL_H), label, Target::Setting(action), false);
+        button(g, s, hits, (middle - width / 2.0, *y + 88.0, width, CTL_H), label, Target::Setting(action), false);
+        if index > 0 {
+            g.rect(left, *y + 10.0, 1.0, CARD_H - 26.0, theme::border());
+        }
     }
-    g.rect(x + half, *y + 10.0, 1.0, CARD_H - 26.0, theme::border());
+    super::card_row((x, *y, w, CARD_H));
     *y += CARD_H;
     let Some(view) = s.phone_setup.as_ref() else { return };
     const QR: f32 = 168.0;
-    let middle = x + half;
+    let middle = x + w / 2.0;
     centered(g, middle, *y + 6.0, view.title(), 13.0, theme::text(), true);
     *y += 30.0;
     for line in wrap_words(g, view.note(), w - 40.0, 11.0) {

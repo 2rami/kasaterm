@@ -322,9 +322,17 @@ fn pin(view: &NSView, to: &NSView, inset: NSEdgeInsets) {
 const SLOT_BITS: u32 = 24;
 const PART_BITS: u32 = 16;
 
-fn choices_of(control: &Control) -> Option<&[Choice]> {
+/// 딸린 행(`Row::inset`)의 왼쪽 — 28pt 그림이 붙은 위 행의 이름과 한 선.
+const INSET: f64 = 50.0;
+
+/// 고를 것의 이름들 — 리그의 `pick` 이 이름으로 자리를 찾는다.
+fn choice_names(control: &Control) -> Option<Vec<String>> {
     match control {
-        Control::Popup(choices) | Control::Segmented(choices) | Control::Toggles(choices) | Control::Stepper(choices) => Some(choices),
+        Control::Popup(choices) | Control::Segmented(choices) | Control::Toggles(choices) | Control::Stepper(choices) => {
+            Some(choices.iter().map(|choice| choice.label.clone()).collect())
+        }
+        Control::Glyphs(cells) => Some(cells.iter().map(|(choice, _)| choice.label.clone()).collect()),
+        Control::Inline(parts) => parts.iter().find_map(choice_names),
         _ => None,
     }
 }
@@ -720,7 +728,7 @@ impl Form {
                 let rows = self.page.groups.iter().flat_map(|group| &group.rows);
                 let names: Vec<String> = match rows.filter(|line| line.label == row).find_map(|line| line.control.as_ref()) {
                     Some(Control::Menu { items, .. }) => items.iter().map(|item| item.title.clone()).collect(),
-                    Some(other) => choices_of(other).map(|choices| choices.iter().map(|choice| choice.label.clone()).collect()).unwrap_or_default(),
+                    Some(other) => choice_names(other).unwrap_or_default(),
                     None => Vec::new(),
                 };
                 let Some(choice) = names.iter().position(|name| name == value) else { return false };
@@ -784,10 +792,11 @@ impl Form {
         line.setTranslatesAutoresizingMaskIntoConstraints(false);
         line.heightAnchor().constraintGreaterThanOrEqualToConstant(40.0).setActive(true);
         let named = !row.label.is_empty() || !row.hint.is_empty();
+        let left = if row.inset { INSET } else { 12.0 };
         let icon = row.icon.as_ref().map(|icon| self.row_icon(mtm, icon));
         if let Some(icon) = &icon {
             line.addSubview(icon);
-            icon.leadingAnchor().constraintEqualToAnchor_constant(&line.leadingAnchor(), 12.0).setActive(true);
+            icon.leadingAnchor().constraintEqualToAnchor_constant(&line.leadingAnchor(), left).setActive(true);
         }
         // 이름·설명은 왼쪽, 부품은 오른쪽에 붙인다. 쌓기 뷰에 맡기면 남는 폭이 이름 앞으로 가서 글이 오른쪽에 몰렸다.
         let words = named.then(|| {
@@ -817,7 +826,7 @@ impl Form {
             line.addSubview(&words);
             match &icon {
                 Some(icon) => words.leadingAnchor().constraintEqualToAnchor_constant(&icon.trailingAnchor(), 10.0),
-                None => words.leadingAnchor().constraintEqualToAnchor_constant(&line.leadingAnchor(), 12.0),
+                None => words.leadingAnchor().constraintEqualToAnchor_constant(&line.leadingAnchor(), left),
             }
             .setActive(true);
             words.topAnchor().constraintGreaterThanOrEqualToAnchor_constant(&line.topAnchor(), 9.0).setActive(true);
@@ -829,7 +838,7 @@ impl Form {
             (words, Some((true, view))) => {
                 view.setTranslatesAutoresizingMaskIntoConstraints(false);
                 line.addSubview(&view);
-                view.leadingAnchor().constraintEqualToAnchor_constant(&line.leadingAnchor(), 12.0).setActive(true);
+                view.leadingAnchor().constraintEqualToAnchor_constant(&line.leadingAnchor(), left).setActive(true);
                 line.trailingAnchor().constraintEqualToAnchor_constant(&view.trailingAnchor(), 12.0).setActive(true);
                 match &words {
                     Some(words) => {
@@ -859,7 +868,7 @@ impl Form {
                         line.addSubview(&view);
                         if words.is_none() && icon.is_none() {
                             // 이름 없는 단추 줄은 왼쪽부터 선다(로그인 방법·약관 단추).
-                            view.leadingAnchor().constraintEqualToAnchor_constant(&line.leadingAnchor(), 12.0).setActive(true);
+                            view.leadingAnchor().constraintEqualToAnchor_constant(&line.leadingAnchor(), left).setActive(true);
                             line.trailingAnchor().constraintGreaterThanOrEqualToAnchor_constant(&view.trailingAnchor(), 12.0).setActive(true);
                         } else {
                             line.trailingAnchor().constraintEqualToAnchor_constant(&view.trailingAnchor(), 12.0).setActive(true);
@@ -952,6 +961,32 @@ impl Form {
                 };
                 segmented.setSelectedSegment(choices.iter().position(|c| c.on).map_or(-1, |i| i as isize));
                 let tag = self.bind(Binding::Segmented(segmented.clone(), choices.iter().map(|c| c.action.clone()).collect()));
+                self.wire(&segmented, tag);
+                Retained::into_super(Retained::into_super(segmented))
+            }
+            Control::Glyphs(cells) => {
+                let images: Vec<_> = cells.iter().map(|(choice, art)| {
+                    let image = self.image(art).unwrap_or_else(NSImage::new);
+                    image.setTemplate(true);
+                    image.setSize(NSSize::new(16.0, 16.0));
+                    image.setAccessibilityDescription(Some(&text(&choice.label)));
+                    image
+                }).collect();
+                let segmented = unsafe {
+                    NSSegmentedControl::segmentedControlWithImages_trackingMode_target_action(
+                        &NSArray::from_retained_slice(&images),
+                        NSSegmentSwitchTracking::SelectOne,
+                        None,
+                        None,
+                        mtm,
+                    )
+                };
+                for (index, (choice, _)) in cells.iter().enumerate() {
+                    segmented.setToolTip_forSegment(Some(&text(&choice.label)), index as isize);
+                    segmented.setWidth_forSegment(34.0, index as isize);
+                }
+                segmented.setSelectedSegment(cells.iter().position(|(choice, _)| choice.on).map_or(-1, |i| i as isize));
+                let tag = self.bind(Binding::Segmented(segmented.clone(), cells.iter().map(|(choice, _)| choice.action.clone()).collect()));
                 self.wire(&segmented, tag);
                 Retained::into_super(Retained::into_super(segmented))
             }
@@ -1434,7 +1469,14 @@ impl Form {
             }
             icons.heightAnchor().constraintEqualToConstant(34.0).setActive(true);
             column.addArrangedSubview(&icons);
-            column.addArrangedSubview(&label(mtm, &card.title, 13.0, true, false));
+            let title = label(mtm, &card.title, 13.0, true, false);
+            column.addArrangedSubview(&title);
+            if !card.note.is_empty() {
+                let note = label(mtm, &card.note, 11.0, false, true);
+                note.setAlignment(objc2_app_kit::NSTextAlignment::Center);
+                column.addArrangedSubview(&note);
+                column.setCustomSpacing_afterView(3.0, &title);
+            }
             column.addArrangedSubview(&self.button_view(mtm, &card.button));
             cell.addSubview(&column);
             column.centerXAnchor().constraintEqualToAnchor(&cell.centerXAnchor()).setActive(true);
@@ -1763,6 +1805,10 @@ fn refresh_control<'a>(
             segmented.setSelectedSegment(choices.iter().position(|c| c.on).map_or(-1, |i| i as isize));
             *actions = choices.iter().map(|c| c.action.clone()).collect();
         }
+        (Control::Glyphs(cells), Binding::Segmented(segmented, actions)) => {
+            segmented.setSelectedSegment(cells.iter().position(|(choice, _)| choice.on).map_or(-1, |i| i as isize));
+            *actions = cells.iter().map(|(choice, _)| choice.action.clone()).collect();
+        }
         (Control::Toggles(choices), Binding::Toggles(segmented, on, actions)) => {
             for (index, choice) in choices.iter().enumerate() {
                 segmented.setSelected_forSegment(choice.on, index as isize);
@@ -1990,12 +2036,12 @@ fn same_shape(a: &Page, b: &Page) -> bool {
             Some(Control::Meters(m)) => format!("meters{}", m.len()),
             Some(Control::Picture { height, .. }) => format!("picture{height}"),
             Some(Control::Canvas { id, height }) => format!("canvas{id}{height}"),
-            Some(Control::Tiles(t) | Control::Sketches(t)) => t.iter().map(|(c, a)| format!("{}{}", c.label, a.key)).collect(),
+            Some(Control::Glyphs(t) | Control::Tiles(t) | Control::Sketches(t)) => t.iter().map(|(c, a)| format!("{}{}", c.label, a.key)).collect(),
             // 알림 카드는 안쪽을 제자리에서 다시 세운다(`refresh_notices`) — 폼 전체를 다시 세우지 않는다.
             Some(Control::Notice(_)) => "notice".into(),
             Some(Control::Check(name)) => format!("check{name}"),
             Some(Control::Roster(members)) => members.iter().map(|member| format!("{}{}", member.name, member.art.key)).collect(),
-            Some(Control::Cards(cards)) => format!("cards{}", cards.iter().map(|card| format!("{}{}", card.title, card.button.title)).collect::<Vec<_>>().join("\u{1f}")),
+            Some(Control::Cards(cards)) => format!("cards{}", cards.iter().map(|card| format!("{}{}{}", card.title, card.note, card.button.title)).collect::<Vec<_>>().join("\u{1f}")),
         }
     }
     a.note == b.note
@@ -2010,6 +2056,7 @@ fn same_shape(a: &Page, b: &Page) -> bool {
                         && a.hint == b.hint
                         && a.warn == b.warn
                         && a.info == b.info
+                        && a.inset == b.inset
                         && a.icon == b.icon
                         && kind(a.control.as_ref()) == kind(b.control.as_ref())
                 })

@@ -3,7 +3,7 @@
 use super::*;
 use super::appkit_rows::sketches;
 use super::sketches::{art, Bright, Sketch, Work};
-use crate::macos_ui::settings::{Art, Button, Choice, Control, Group, Page, Row, RowArt};
+use crate::macos_ui::settings::{Art, Button, Choice, Control, Group, Page, Row};
 use crate::weather::model::{self as wm, Change, Effect, Mood, RainAmount, RainStyle, WeatherTarget};
 
 pub(super) fn appkit_page(s: &Snapshot) -> Page {
@@ -130,47 +130,6 @@ fn custom_palette(s: &Snapshot) -> Option<Group> {
         .row(Row::new("", "", Some(Control::Buttons(vec![
             Button::new("팔레트 삭제", SettingsAction::DeleteCustomTheme(s.custom_active.clone())).destructive(),
         ])))))
-}
-
-/// 「연결 기기」 쪽이 세운다.
-pub(super) fn device_icons(s: &Snapshot) -> Group {
-    let mut icons = Group::new(Some("기기 아이콘"));
-    for row in s.device_icons.iter() {
-        let name = crate::render::pane_identity::device_name(&row.label);
-        let name = if row.local { format!("{name} · 이 기기") } else { name };
-        let presets = crate::device_icons::PRESETS
-            .iter()
-            .map(|(key, label)| Choice::new(*label, row.choice == *key, SettingsAction::DeviceIcon(row.label.clone(), key.to_string())))
-            .collect();
-        let import = if row.choice == "custom" { "SVG 바꾸기" } else { "SVG 가져오기" };
-        icons.push(
-            Row::new(name, "", Some(Control::Inline(vec![
-                Control::Popup(presets),
-                Control::Buttons(vec![
-                    Button::new(import, SettingsAction::ImportDeviceIcon(row.label.clone())),
-                    Button::new("초기화", SettingsAction::DeviceIcon(row.label.clone(), "auto".into())),
-                ]),
-            ])))
-            .icon(RowArt::new(Art { key: format!("device-icon:{}", row.icon), image: device_icon_image }, 18.0).template()),
-        );
-    }
-    if s.device_icons.is_empty() { icons.footer("연결된 기기가 있으면 여기에 보여요") } else { icons }
-}
-
-/// 기기마다 다른 사이드바 색과 하는 중 날씨. 날씨는 「작업 표시」에서 날씨를 골라 둔 때만 내리므로 그때만 고르게 둔다.
-pub(super) fn device_looks(s: &Snapshot) -> Group {
-    let mut looks = Group::new(Some("기기 배경"));
-    let falling = s.weather.enabled && s.weather.style == RainStyle::Showers && s.weather.indicator(crate::weather::indicator::Phase::Working).weather.is_some();
-    for row in s.device_icons.iter() {
-        let name = crate::render::pane_identity::device_name(&row.label);
-        let name = if row.local { format!("{name} · 이 기기") } else { name };
-        let mut picks = vec![Control::Popup(super::device_colors(row).into_iter().map(|(label, on, act)| Choice::new(label, on, act)).collect())];
-        if falling { picks.push(Control::Popup(super::device_weathers(s, row).into_iter().map(|(label, on, act)| Choice::new(label, on, act)).collect())); }
-        looks.push(Row::new(name, "", Some(Control::Inline(picks)))
-            .icon(RowArt::new(Art { key: format!("device-icon:{}", row.icon), image: device_icon_image }, 18.0).template()));
-    }
-    looks.footer(if falling { "고른 색은 그 기기를 볼 때 사이드바와 창 바탕에 번지고, 날씨는 그 기기에서 일하는 칸에 내려요" }
-        else { "고른 색은 그 기기를 볼 때 사이드바와 창 바탕에 번져요" })
 }
 
 fn text(s: &Snapshot) -> Group {
@@ -387,6 +346,10 @@ fn palette_image(key: &str) -> Option<objc2::rc::Retained<objc2_app_kit::NSImage
 }
 
 /// 기기 아이콘 — 그 이름의 앱 아이콘 SVG, 없으면 사용자가 가져온 SVG. 템플릿으로 글자색에 칠한다.
+pub(super) fn device_icon(name: &str) -> Art {
+    Art { key: format!("device-icon:{name}"), image: device_icon_image }
+}
+
 fn device_icon_image(key: &str) -> Option<objc2::rc::Retained<objc2_app_kit::NSImage>> {
     use objc2::AnyThread;
     let name = key.strip_prefix("device-icon:")?;

@@ -773,12 +773,26 @@ fn from_oklab([l, a, b]: [f32; 3], alpha: u8) -> [u8; 4] {
 
 /// 방 목록이 앉는 사이드바 바탕.
 pub(crate) fn rooms_bg() -> [u8; 4] {
-    device_washed(panel_bg(), if current_is_light() { 0.17 } else { 0.15 })
+    device_washed(panel_bg(), rooms_share())
+}
+
+fn rooms_share() -> f32 {
+    if current_is_light() { 0.17 } else { 0.15 }
+}
+
+fn ground_share() -> f32 {
+    if current_is_light() { 0.11 } else { 0.10 }
+}
+
+/// 그 색을 고르면 물들 사이드바와 창 바탕 — 설정의 예시 그림이 지금 보는 기기와 상관없이 같은 계산을 쓴다.
+pub(crate) fn device_grounds(tint: [u8; 4]) -> ([u8; 4], [u8; 4]) {
+    let light = current_is_light();
+    (washed(panel_bg(), tint, rooms_share(), light, false), washed(titlebar_bg(), tint, ground_share(), light, false))
 }
 
 /// 칸 둘레로 보이는 창 바탕. 사이드바와 한 색이면 경계가 사라져 조금 옅다.
 pub(crate) fn window_ground() -> [u8; 4] {
-    device_washed(titlebar_bg(), if current_is_light() { 0.11 } else { 0.10 })
+    device_washed(titlebar_bg(), ground_share())
 }
 
 /// 방 목록의 칸 바탕. 밝은 테마의 칸은 흰 쪽으로 떠오른다 — 글자색을 섞으면 바탕과 같은 회색이라 칸이 안 보인다.

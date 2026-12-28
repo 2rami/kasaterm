@@ -70,7 +70,7 @@ kasaterm-cli machines              # 옮겨 갈 수 있는 기기 목록
 kasaterm-cli machines move %3 mini # %3 칸을 "mini" 기기로
 ```
 
-기기는 중계소에 스스로 등록한다. 다른 기기에서 도는 세션이 내 목록에 뜨고, 꺼진 기기는 1분 안에 목록에서 빠진다. 대상 지정, 예약, 실패 확인은 [세션 이동](docs/session-transfer.md)에 있다.
+폰은 같은 KASA 계정으로 로그인하면 바로 이어진다. 컴퓨터는 설정의 「연결 기기 → 기기 추가」에 SSH 주소를 한 번 적는다. 그러면 다른 기기에서 도는 세션이 내 목록에 뜬다. 대상 지정, 예약, 실패 확인은 [세션 이동](docs/session-transfer.md)에 있다.
 
 ## 폰에서
 

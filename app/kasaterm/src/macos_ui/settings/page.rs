@@ -67,6 +67,8 @@ pub(crate) enum Control {
     Inline(Vec<Control>),
     /// NSSegmentedControl — 둘·셋처럼 한눈에 다 보이는 고르기.
     Segmented(Vec<Choice>),
+    /// 글 대신 그림이 선 나눔(기기 아이콘). 이름은 툴팁이고, 그림은 템플릿이라 고른 칸의 글자색을 따른다.
+    Glyphs(Vec<(Choice, Art)>),
     /// 여러 칸을 따로 켜고 끄는 NSSegmentedControl — 칸마다 켜짐은 `Choice.on`, 누른 칸의 동작 하나를 적용한다.
     Toggles(Vec<Choice>),
     /// NSStepper — 차례가 있는 값(끔·1초·3초…)을 한 칸씩 옮긴다. 옆에 지금 값 이름을 둔다.
@@ -194,6 +196,8 @@ pub(crate) struct Card {
     /// SF Symbol 이름들 — 한 줄로 선다.
     pub symbols: &'static [&'static str],
     pub title: String,
+    /// 제목 아래 흐린 한 줄.
+    pub note: String,
     pub button: Button,
 }
 
@@ -273,11 +277,13 @@ pub(crate) struct Row {
     pub warn: bool,
     /// 이름 옆 ⓘ 뒤에 접어 둔 설명. 늘 보일 것(상태·주소·오류)만 `hint` 에 적는다.
     pub info: &'static str,
+    /// 위 행에 딸린 행 — 위 행의 이름과 같은 선에서 시작한다.
+    pub inset: bool,
 }
 
 impl Row {
     pub(crate) fn new(label: impl Into<String>, hint: impl Into<String>, control: Option<Control>) -> Self {
-        Self { label: label.into(), hint: hint.into(), control, icon: None, warn: false, info: "" }
+        Self { label: label.into(), hint: hint.into(), control, icon: None, warn: false, info: "", inset: false }
     }
 
     pub(crate) fn icon(mut self, icon: RowArt) -> Self {
@@ -292,6 +298,11 @@ impl Row {
 
     pub(crate) fn warn(mut self) -> Self {
         self.warn = true;
+        self
+    }
+
+    pub(crate) fn inset(mut self) -> Self {
+        self.inset = true;
         self
     }
 }

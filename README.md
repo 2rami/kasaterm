@@ -70,7 +70,7 @@ kasaterm-cli machines              # list machines you can move to
 kasaterm-cli machines move %3 mini # move pane %3 to the machine named "mini"
 ```
 
-Machines register with the relay on their own. Sessions running elsewhere appear in your list, and a machine that goes away drops off within a minute. See [moving sessions](docs/session-transfer.md) for targets, scheduling and failure checks.
+A phone joins as soon as it signs in to the same KASA account. For a computer, enter its SSH address once under Settings, Connected devices, Add device. Sessions running there then appear in your list. See [moving sessions](docs/session-transfer.md) for targets, scheduling and failure checks.
 
 ## On your phone
 

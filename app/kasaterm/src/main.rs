@@ -5039,8 +5039,8 @@ pub(crate) enum SettingsAction {
     SaveMachine,
     CancelMachine,
     FocusMachineField(usize, bool),
-    /// 그 기기(id)의 화면 이름을 고치기 시작한다.
-    FocusDeviceName(String),
+    /// 「연결 기기」에서 그 기기의 편집을 펼치거나, 펼쳐 있으면 접는다.
+    OpenDevice(String),
     /// 빌드가 다른 기계 한 대에 현재 dist를 보낸다. 값은 명부의 정확한 ssh 대상.
     SyncMachine(String, String),
     /// 하단바에 **안 쓰는 계정의 한도까지** 세우는 스위치.

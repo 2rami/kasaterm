@@ -17,6 +17,7 @@ pub const TOPICS: &[Topic] = &[
     Topic { name: "jobs", file: "references/jobs.md", summary: "빌드·검사·서버 등 긴 잡 실행", text: include_str!("../../../skills/kasapane/references/jobs.md") },
     Topic { name: "media", file: "references/media.md", summary: "보여 줄 그림·캡처·음성·영상·PDF·웹 카드 전달", text: include_str!("../../../skills/kasapane/references/media.md") },
     Topic { name: "transfer", file: "references/transfer.md", summary: "다른 기기로 세션 옮기기", text: include_str!("../../../skills/kasapane/references/transfer.md") },
+    Topic { name: "devices", file: "references/devices.md", summary: "폰·컴퓨터를 카사텀에 추가하기", text: include_str!("../../../skills/kasapane/references/devices.md") },
     Topic { name: "develop", file: "references/develop.md", summary: "카사텀 자체의 코드·화면 수정", text: include_str!("../../../skills/kasapane/references/develop.md") },
     Topic { name: "lua", file: "references/lua.md", summary: "init.lua 고치기·kasaterm-cli do 스크립트", text: include_str!("../../../skills/kasapane/references/lua.md") },
 ];

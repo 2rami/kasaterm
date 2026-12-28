@@ -16,6 +16,7 @@ mod appearance_swatches;
 pub(crate) mod devices;
 pub(crate) mod phone_setup;
 mod sketches;
+mod device_art;
 use sketches::Sketch;
 #[cfg(target_os = "macos")]
 mod devices_appkit;
@@ -214,7 +215,6 @@ pub(crate) struct SettingsCache {
     custom_themes: Arc<Vec<CustomThemeChoice>>,
     custom_active: String,
     palette_hex: Arc<Vec<String>>,
-    device_icons: Arc<Vec<crate::device_icons::Row>>,
     theme_rosters: Arc<std::collections::HashMap<String, Vec<CharacterChoice>>>,
     ordered_picks: Arc<Vec<(String, Vec<String>)>>,
     accounts: Arc<Vec<AccountChoice>>,
@@ -383,9 +383,8 @@ impl SettingsCache {
             &saved,
             (!self.custom_active.is_empty()).then_some(self.custom_active.as_str()),
         ));
-        let devices = crate::render::pane_identity::device_color_rows();
+        crate::render::pane_identity::reload_device_colors();
         crate::device_icons::reload(&saved);
-        self.device_icons = Arc::new(crate::device_icons::rows(&devices));
     }
 
     pub(crate) fn refresh_palette(&mut self) {
@@ -664,8 +663,6 @@ pub(crate) enum HitCursor {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum DropdownId {
     Choice(&'static str),
-    DeviceIcon(String),
-    DeviceColor(String),
     DeviceWeather(String),
     WeatherPhase,
     WeatherCondition(crate::weather::indicator::Phase),
@@ -1025,7 +1022,6 @@ pub(crate) struct Snapshot {
     pub(crate) custom_active: String,
     pub(crate) custom_theme_label_edit: Option<(String, String)>,
     pub(crate) palette_hex: Arc<Vec<String>>,
-    pub(crate) device_icons: Arc<Vec<crate::device_icons::Row>>,
     pub(crate) palette_edit: String,
     pub(crate) picker_hsv: (f32, f32, f32),
     pub(crate) eyedropper: bool,
@@ -1073,6 +1069,8 @@ pub(crate) struct Snapshot {
     pub(crate) machines: Arc<Vec<MachineRow>>,
     pub(crate) device_names: Arc<Vec<crate::render::pane_identity::DeviceNameRow>>,
     pub(crate) device_name_edit: Option<(String, String)>,
+    /// 「편집」으로 펼친 기기.
+    pub(crate) device_open: Option<String>,
     pub(crate) login_job: Option<crate::settings::LoginJob>,
     /// 로그인이 코드를 기다릴 때 그 칸에 든 값.
     pub(crate) login_code: String,
@@ -1313,7 +1311,6 @@ impl App {
             custom_active: cache.custom_active.clone(),
             custom_theme_label_edit: self.custom_theme_label_edit.clone(),
             palette_hex: cache.palette_hex.clone(),
-            device_icons: cache.device_icons.clone(),
             palette_edit: self.set_palette_edit.clone(),
             picker_hsv: self.set_picker_hsv,
             eyedropper: crate::eyedropper::supported(),
@@ -1359,6 +1356,7 @@ impl App {
             machines: cache.machines.clone(),
             device_names: cache.device_names.clone(),
             device_name_edit: self.device_name_edit.clone(),
+            device_open: scene.device_open.clone(),
             login_job: crate::settings::hidden_login_job(),
             login_code: self.login_code_edit.clone(),
             home_accounts: home_accounts_view(),
@@ -1590,6 +1588,9 @@ impl App {
     /// `value` 가 없으면 사람이 안 고친 칸이라 버퍼에 다시 쓰지 않는다(비밀번호 가림 글).
     #[cfg(target_os = "macos")]
     pub(crate) fn native_settings_set_field(&mut self, field: SettingsInput, value: Option<&str>, commit: bool) {
+        if field == SettingsInput::DeviceName {
+            self.edit_open_device_name();
+        }
         if let Some(value) = value {
             let same = field_buffer(self, field).is_some_and(|(buffer, caret)| {
                 let same = buffer.as_str() == value;
@@ -1705,6 +1706,7 @@ impl App {
                 SettingsInput::CharacterUserName => {
                     self.character_user_name_draft = kasa_characters::character::user_name().unwrap_or_default();
                 }
+                SettingsInput::DeviceName => self.edit_open_device_name(),
                 SettingsInput::CustomThemeLabel if self.custom_theme_label_edit.is_none() => {
                     if let Some(slug) = theme::active_custom_slug() {
                         self.settings_apply(SettingsAction::FocusCustomThemeLabel(slug));
@@ -3118,7 +3120,7 @@ fn category_matches(cat: SettingsCat, query: &str) -> bool {
         SettingsCat::Accounts => "계정 로그인 로그아웃 비밀번호 패스워드 oauth kasa 구글 github 프로필 account login password profile",
         SettingsCat::Claude => "클로드 claude 코덱스 codex 계정 로그인 재인증 자동 전환 한도 사용량 차례 순서 기본 에이전트 소환 섞기 섞어 부르기 권한 상태줄 account login order permission summon mix",
         SettingsCat::Students | SettingsCat::Theme => "학생 캐릭터 이름 호칭 부를 이름 말투 페르소나 스프라이트 테마 character persona sprite theme",
-        SettingsCat::Machines => "기기 아이콘 기기 연결 현재 이 기기 다른 기기 컴퓨터 맥미니 서버 ssh 주소 폰 앱 설치 받기 다운로드 아이폰 아이패드 qr 기기 배경 기기 색 기기 날씨 색 날씨 device connection machine phone install download iphone ipad keychain secret",
+        SettingsCat::Machines => "기기 아이콘 기기 연결 기기 추가 기기 이름 현재 이 기기 다른 기기 컴퓨터 맥미니 서버 ssh 주소 폰 앱 설치 받기 다운로드 아이폰 아이패드 qr 기기 배경 기기 색 기기 날씨 색 날씨 device connection machine phone install download iphone ipad keychain secret",
         SettingsCat::Feedback => "피드백 문의 오류 버그 문제 제안 feedback bug report",
     };
     let haystack = search_text(&format!("{title} {detail} {aliases}"));
@@ -4599,68 +4601,14 @@ fn paint_color_picker(
 }
 
 /// 기기 색 고르기: (이름, 골라졌나, 할 일).
-pub(super) fn device_colors(row: &crate::device_icons::Row) -> Vec<(&'static str, bool, SettingsAction)> {
-    let pick = |hex: Option<&'static str>| SettingsAction::DeviceColor(row.label.clone(), hex);
-    let chosen = |hex: &str| row.color.as_deref().is_some_and(|c| c.eq_ignore_ascii_case(hex));
-    std::iter::once(("자동 색", row.color.is_none(), pick(None)))
-        .chain(crate::render::pane_identity::DEVICE_COLOR_CHOICES.iter().map(|(label, hex)| (*label, chosen(hex), pick(Some(hex)))))
-        .collect()
-}
-
 /// 그 기기의 하는 중 날씨 고르기.
-pub(super) fn device_weathers(s: &Snapshot, row: &crate::device_icons::Row) -> Vec<(&'static str, bool, SettingsAction)> {
-    let now = s.weather.devices.get(&row.key).copied();
-    let pick = |c| SettingsAction::DeviceWeather(row.label.clone(), c);
+fn device_weathers(s: &Snapshot, device: &devices::Device) -> Vec<(&'static str, bool, SettingsAction)> {
+    let now = s.weather.devices.get(&device.look.key).copied();
+    let pick = |c| SettingsAction::DeviceWeather(device.label.to_owned(), c);
     std::iter::once(("공통 날씨", now.is_none(), pick(None)))
         .chain(crate::weather::model::DEVICE_WEATHERS.into_iter().map(|(c, label)| (label, now == Some(c), pick(Some(c)))))
         .collect()
 }
-
-fn paint_device_looks(g: &mut gpu::GpuRenderer, s: &Snapshot, hits: &mut Vec<Hit>, x: f32, y: &mut f32, w: f32) {
-    section_title(g, x, *y, "기기 배경", "고른 색은 그 기기를 볼 때 사이드바와 창 바탕에 번지고, 날씨는 그 기기에서 일하는 칸에 내려요");
-    *y += 54.0;
-    for row in s.device_icons.iter() {
-        let name = crate::render::pane_identity::device_name(&row.label);
-        choice_row_with_id(g, s, hits, x, y, w, &format!("{name} · 색"), DropdownId::DeviceColor(row.label.clone()), "직접 고른 색", &device_colors(row));
-        choice_row_with_id(g, s, hits, x, y, w, &format!("{name} · 날씨"), DropdownId::DeviceWeather(row.label.clone()), "다른 날씨", &device_weathers(s, row));
-    }
-}
-
-fn paint_device_icons(
-    g: &mut gpu::GpuRenderer,
-    s: &Snapshot,
-    hits: &mut Vec<Hit>,
-    x: f32,
-    y: &mut f32,
-    w: f32,
-) {
-    section_title(g, x, *y, "기기 아이콘", "기기마다 종류를 고르거나 SVG 그림을 가져옵니다");
-    *y += 54.0;
-    for row in s.device_icons.iter() {
-        let name = crate::render::pane_identity::device_name(&row.label);
-        let name = if row.local { format!("{name} · 이 기기") } else { name };
-        let cells: Vec<_> = crate::device_icons::PRESETS.iter().map(|(key, label)| (
-            *label, row.choice == *key,
-            SettingsAction::DeviceIcon(row.label.clone(), key.to_string()),
-        )).collect();
-        g.queue_icon(&row.icon, x, *y + (ROW_H - theme::ICON_SIZE) / 2.0, theme::ICON_SIZE, theme::text());
-        let inset = theme::ICON_SIZE + 6.0;
-        choice_row_with_id(g, s, hits, x + inset, y, (w - inset).max(0.0), &name, DropdownId::DeviceIcon(row.label.clone()),
-            "사용자 SVG", &cells);
-        let import_label = if row.choice == "custom" { "SVG 바꾸기" } else { "SVG 가져오기" };
-        button(g, s, hits, (x, *y, 110.0, CTL_H), import_label,
-            Target::Setting(SettingsAction::ImportDeviceIcon(row.label.clone())), row.choice == "custom");
-        button(g, s, hits, (x + 116.0, *y, 64.0, CTL_H), "초기화",
-            Target::Setting(SettingsAction::DeviceIcon(row.label.clone(), "auto".into())), false);
-        *y += ROW_H;
-        g.rect(x, *y - 1.0, w, 1.0, theme::with_alpha(theme::border(), 140));
-    }
-    if s.device_icons.is_empty() {
-        draw_text(g, x, *y, "연결된 기기가 있으면 여기에 보여요", 10.5, theme::text_dim(), false);
-        *y += ROW_H;
-    }
-}
-
 
 fn hsv_rgb(h: f32, s: f32, v: f32) -> [u8; 3] {
     let h = h.rem_euclid(360.0) / 60.0;
@@ -7553,7 +7501,7 @@ fn dropdown_items(s: &Snapshot, id: &DropdownId) -> Vec<DropdownItem> {
     use crate::weather::{condition::WeatherCondition, indicator::Phase, model::Change};
 
     let items: Vec<_> = match id {
-        DropdownId::Choice(_) | DropdownId::DeviceIcon(_) | DropdownId::DeviceColor(_) | DropdownId::DeviceWeather(_)
+        DropdownId::Choice(_) | DropdownId::DeviceWeather(_)
             | DropdownId::FallbackOrder(_) => return Vec::new(),
         DropdownId::WeatherPhase => return Phase::ALL.into_iter().map(|phase| (
             phase.label().to_owned(), phase == s.weather_phase, Target::WeatherPhase(phase),
@@ -7673,7 +7621,7 @@ fn dropdown_control(
     items: impl FnOnce() -> Vec<DropdownItem>,
 ) {
     let ideal_width = match id {
-        DropdownId::Choice(_) | DropdownId::DeviceIcon(_) | DropdownId::DeviceColor(_) | DropdownId::DeviceWeather(_) => 184.0,
+        DropdownId::Choice(_) | DropdownId::DeviceWeather(_) => 184.0,
         _ => DROPDOWN_FIELD_W,
     };
     let fw = ideal_width.min(w * 0.55).max(120.0).min(w);
@@ -8341,52 +8289,6 @@ fn pill(g: &mut gpu::GpuRenderer, x: f32, y: f32, text: &str, accent: bool) -> f
         },
         false,
     );
-    w
-}
-
-/// 아이콘만 있는 단추는 뜻을 모른 채 나란히 서면 누르기가 무섭다 — 계정 줄처럼
-/// 되돌리기 어려운 것이 섞인 자리에서는 글자를 함께 세운다. 폭을 돌려주므로
-/// 오른쪽 끝에서부터 거꾸로 쌓을 수 있다.
-#[allow(clippy::too_many_arguments)]
-fn mini_text_button(
-    g: &mut gpu::GpuRenderer,
-    s: &Snapshot,
-    hits: &mut Vec<Hit>,
-    x: f32,
-    y: f32,
-    icon: &str,
-    label: &str,
-    target: Target,
-    danger: bool,
-) -> f32 {
-    let f = 10.5;
-    let w = g.measure_chrome_text(label, f, false) + 32.0;
-    let rect = (x, y, w, 26.0);
-    let hover = contains(rect, s.cursor);
-    if hover {
-        round_rect(
-            g,
-            rect.0,
-            rect.1,
-            rect.2,
-            rect.3,
-            chip_radius(),
-            theme::surface_active(),
-        );
-    }
-    let col = if hover {
-        if danger {
-            theme::danger()
-        } else {
-            theme::text()
-        }
-    } else {
-        theme::text_mute()
-    };
-    g.queue_icon(icon, x + 8.0, y + 6.5, 13.0, col);
-    draw_text(g, x + 25.0, y + 7.0, label, f, col, false);
-    register_clipped(g, hits, target, rect, HitCursor::Pointer);
-    g.hover_pointer |= hover;
     w
 }
 

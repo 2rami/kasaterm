@@ -12,6 +12,12 @@ fn inside(r: Rect, p: (f32, f32)) -> bool {
     p.0 >= r.0 && p.0 <= r.0 + r.2 && p.1 >= r.1 && p.1 <= r.1 + r.3
 }
 
+/// 지금 보이는 기기 이름 — 사람이 붙인 이름, 없으면 기기 제 이름.
+fn shown_device_name(id: &str) -> String {
+    crate::render::pane_identity::device_name_rows().into_iter().find(|row| row.id == id)
+        .map(|row| row.name.unwrap_or(row.label)).unwrap_or_default()
+}
+
 fn open_path(path: &std::path::Path) {
     #[cfg(target_os = "macos")]
     let _ = crate::proc::command("open").arg(path).spawn();
@@ -386,11 +392,22 @@ impl App {
         self.chrome_dirty = true;
     }
 
+    /// 펼친 기기의 이름 칸을 고치기 시작한다.
+    pub(crate) fn edit_open_device_name(&mut self) {
+        if self.device_name_edit.is_some() { return; }
+        let Some(id) = self.settings_scene.device_open.clone() else { return };
+        let shown = shown_device_name(&id);
+        self.settings_caret = shown.chars().count();
+        self.device_name_edit = Some((id, shown));
+    }
+
     /// 고치던 기기 이름을 계정 설정에 적는다. 빈 칸은 기기 제 이름으로 돌린다.
     pub(crate) fn flush_device_name(&mut self) {
         let Some((id, value)) = self.device_name_edit.take() else {
             return;
         };
+        // 칸을 눌러 보기만 했는데 기기 제 이름을 사람이 붙인 이름으로 적으면, 컴퓨터 이름을 바꿔도 따라가지 않는다.
+        if value == shown_device_name(&id) { return; }
         if let Err(message) = crate::render::pane_identity::set_device_name(&id, &value) {
             self.set_toast(message);
         }
@@ -1702,7 +1719,6 @@ impl App {
                     return;
                 }
                 self.machine_edit = Some(native_settings::devices::Editor::default());
-                self.settings_scene.scroll_by(-f32::MAX);
                 self.settings_caret = 0;
                 self.settings_input = Some(SettingsInput::MachineLabel);
                 self.chrome_dirty = true;
@@ -1745,21 +1761,15 @@ impl App {
                 let Some(edit) = self.machine_edit.as_ref() else { return };
                 self.settings_caret = edit.value(ssh).chars().count();
                 self.settings_input = Some(if ssh { SettingsInput::MachineAddress } else { SettingsInput::MachineLabel });
-                self.settings_scene.scroll_by(-f32::MAX);
                 self.chrome_dirty = true;
             }
-            SettingsAction::FocusDeviceName(id) => {
-                if self.device_name_edit.is_some() {
-                    self.flush_device_name();
+            SettingsAction::OpenDevice(key) => {
+                self.flush_device_name();
+                if self.settings_input == Some(SettingsInput::DeviceName) {
+                    self.settings_input = None;
                 }
-                let value = crate::render::pane_identity::device_name_rows()
-                    .into_iter()
-                    .find(|row| row.id == id)
-                    .map(|row| row.name.unwrap_or(row.label))
-                    .unwrap_or_default();
-                self.settings_caret = value.chars().count();
-                self.device_name_edit = Some((id, value));
-                self.settings_input = Some(SettingsInput::DeviceName);
+                let open = &mut self.settings_scene.device_open;
+                *open = (open.as_ref() != Some(&key)).then_some(key);
                 self.chrome_dirty = true;
             }
             SettingsAction::SyncMachine(label, expected_target) => {

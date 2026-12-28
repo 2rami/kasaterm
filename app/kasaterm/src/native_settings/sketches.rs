@@ -43,12 +43,38 @@ pub(super) enum Sketch {
 type Color = [u8; 4];
 type Area = (f32, f32, f32, f32);
 
-struct Board {
+pub(super) struct Board {
     image: image::RgbaImage,
 }
 
 impl Board {
-    fn fill(&mut self, area: Area, radius: f32, color: Color) {
+    /// 두 배로 그리는 빈 판.
+    pub(super) fn new(w: f32, h: f32) -> Self {
+        Self { image: image::RgbaImage::new((w * SCALE) as u32, (h * SCALE) as u32) }
+    }
+
+    pub(super) fn into_image(self) -> image::RgbaImage {
+        self.image
+    }
+
+    /// 앱 아이콘 하나를 한 색으로 얹는다.
+    pub(super) fn icon(&mut self, svg: &str, x: f32, y: f32, size: f32, color: Color) {
+        let side = (size * SCALE).round() as u32;
+        let Some(mask) = gpu::GpuRenderer::rasterize_icon(svg, side) else { return };
+        let (left, top) = ((x * SCALE).round() as u32, (y * SCALE).round() as u32);
+        for (index, pixel) in mask.chunks_exact(4).enumerate() {
+            let (px, py) = (left + index as u32 % side, top + index as u32 / side);
+            if pixel[3] == 0 || px >= self.image.width() || py >= self.image.height() { continue; }
+            let cover = f32::from(pixel[3]) / 255.0;
+            let under = self.image.get_pixel_mut(px, py);
+            for part in 0..3 {
+                under.0[part] = (f32::from(under.0[part]) + (f32::from(color[part]) - f32::from(under.0[part])) * cover).round() as u8;
+            }
+            under.0[3] = under.0[3].max(pixel[3]);
+        }
+    }
+
+    pub(super) fn fill(&mut self, area: Area, radius: f32, color: Color) {
         let (x, y, w, h) = (area.0 * SCALE, area.1 * SCALE, area.2 * SCALE, area.3 * SCALE);
         let radius = (radius * SCALE).min(w / 2.0).min(h / 2.0);
         let (right, bottom) = ((x + w).ceil().min(self.image.width() as f32), (y + h).ceil().min(self.image.height() as f32));
@@ -73,7 +99,7 @@ impl Board {
     }
 
     /// 창 밖으로 나간 것을 지운다 — 둥근 모서리까지.
-    fn clip(&mut self, area: Area, radius: f32) {
+    pub(super) fn clip(&mut self, area: Area, radius: f32) {
         let mut mask = Board { image: image::RgbaImage::new(self.image.width(), self.image.height()) };
         mask.fill(area, radius, [255; 4]);
         for (pixel, keep) in self.image.pixels_mut().zip(mask.image.pixels()) {
@@ -105,7 +131,7 @@ impl Ink {
 
 const WINDOW: Area = (6.0, 5.0, 76.0, 46.0);
 
-fn lines(board: &mut Board, x: f32, y: f32, widths: &[f32], color: Color) {
+pub(super) fn lines(board: &mut Board, x: f32, y: f32, widths: &[f32], color: Color) {
     for (index, width) in widths.iter().enumerate() {
         board.fill((x, y + index as f32 * 6.0, *width, 2.5), 1.2, color);
     }

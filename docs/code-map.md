@@ -84,7 +84,7 @@
 - `auxterm.rs` — 터미널 pane 을 별도 OS 창으로 뗀다(undock/dock). `auxterm/floating.rs` 는 맥에서 같은 창을 본창의 자식 창으로 붙여
   본창 안에 띄운 칸(자리 잡기·접기 알약·방 따라 숨기기)으로 쓴다. 창은 `pane_id` 만 들고 셀·PTY 는 App.ws/App.pty 에 그대로 — 그리기는 본창과 같은 `compose_terminal_pane`
 - `settings.rs` — 설정 변경 적용·계정 로그인·연결 초안 저장. `native_settings.rs`가 검색·네이티브 폼·입력 상태를 그리고, `settings_scene.rs`가 검색어·스크롤·키보드 초점을 유지한다. `settings_window.rs`는 설정 창의 GPU·위치·입력 이벤트를 쥔다.
-- `native_settings/devices.rs` — 이 기기/다른 기기 목록과 연결 추가·수정·삭제 폼. 저장 전 초안, 입력 검증, 원래 항목 대조와 메타데이터 보존을 같은 모듈에서 검사한다.
+- `native_settings/devices.rs` — 기기 목록(이름·연결·색·아이콘을 한 기기로 묶는 `list`)과 그 줄의 편집, 연결 추가·수정·삭제 폼. 색 판과 예시 그림은 `device_art.rs`, 더하는 길 셋은 `phone_setup.rs`. 저장 전 초안, 입력 검증, 원래 항목 대조와 메타데이터 보존을 같은 모듈에서 검사한다.
 - `native_settings/window_panes_appkit.rs` — 맥 설정 「창과 칸」 쪽의 AppKit 폼 선언(창 바탕·칸 모양·나누기와 초점·탭). 고르는 그림은 `sketches.rs`, 그리기는 `native_settings.rs` 의 `paint_window_backdrop`·`paint_window_panes`.
 - `native_settings/terminal_appkit.rs` — 맥 설정 「터미널」 쪽의 AppKit 폼 선언(글자·고급 글꼴·커서·텍스트 선택·키보드·터미널 권한·셸). `appkit_rows.rs` 는 AppKit 폼 쪽들이 같이 쓰는 행 도우미(스위치·차례 값).
 - `native_settings/agents_appkit.rs` — 맥 설정 「코딩 에이전트」 쪽의 AppKit 폼 선언(Claude·Codex 계정 줄·로그인 코드·자동 전환·에이전트 기본값·재시작 프로그램). 그리기는 `paint_claude`.

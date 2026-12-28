@@ -107,6 +107,11 @@ pub(crate) fn machine_tint(label: &str) -> [u8; 4] {
     .unwrap_or_else(|| hashed_device_color(&key))
 }
 
+/// 사람이 색을 고른 기기인가.
+pub(crate) fn device_painted(label: &str) -> bool {
+    with_device_colors(|c| c.overrides.contains_key(&identity_key(&c.aliases, label))).unwrap_or(false)
+}
+
 pub(crate) fn device_shade(base: [u8; 4], machine: &str) -> [u8; 4] {
     theme::lerp(base, machine_tint(machine), DEVICE_SHADE)
 }

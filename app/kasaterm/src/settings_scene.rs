@@ -41,6 +41,8 @@ pub(crate) struct SettingsScene {
     dropdown_scroll: f32,
     dropdown_scroll_max: f32,
     disclosures: std::collections::HashSet<&'static str>,
+    /// 「연결 기기」에서 편집을 펼친 기기.
+    pub(crate) device_open: Option<String>,
 }
 
 impl Default for SettingsScene {
@@ -81,6 +83,7 @@ impl Default for SettingsScene {
             dropdown_scroll: 0.0,
             dropdown_scroll_max: 0.0,
             disclosures: std::collections::HashSet::new(),
+            device_open: None,
         }
     }
 }
