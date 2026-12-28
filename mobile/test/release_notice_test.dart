@@ -70,6 +70,7 @@ void main() {
       offer(overlay);
       await tester.pumpAndSettle();
       await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/release_notice_$name.png'));
+      expect(tester.getTopLeft(action).dy, greaterThan(tester.getBottomLeft(find.byType(AppBar)).dy), reason: '이름 줄을 덮지 않는다');
       expect(tester.getSize(close).height, greaterThanOrEqualTo(44));
       await tester.tap(close);
       await tester.pumpAndSettle();
