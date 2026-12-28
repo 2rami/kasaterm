@@ -49,6 +49,8 @@ pub(crate) const ACTIONS: &[Action] = &[
     native("room.new", "새 방", Group::Room, "cmd+t", "ctrl+shift+t"),
     act("room.next", "다음 방", Group::Room, ""),
     act("room.previous", "앞 방", Group::Room, ""),
+    Action { id: "device.next", label: "다음 기기", group: Group::Room, mac: "ctrl+cmd+right", other: "ctrl+alt+right", native: false },
+    Action { id: "device.previous", label: "앞 기기", group: Group::Room, mac: "ctrl+cmd+left", other: "ctrl+alt+left", native: false },
     act("room.rename", "방 이름 바꾸기", Group::Room, ""),
     act("room.close", "방 닫기", Group::Room, ""),
     act("tab.new", "새 탭", Group::Tab, "alt+cmd+t"),
@@ -281,10 +283,10 @@ impl App {
             Err(_) => return false,
         };
         match pressed {
-            Pressed::Pass => return false,
+            Pressed::Pass => return self.device_number_key(code, event.repeat),
             Pressed::Dead => {}
             Pressed::Run(id) => {
-                let steps = ["pane.focus.", "pane.next", "pane.previous", "tab.next", "tab.previous", "room.next", "room.previous", "view.bigger", "view.smaller", "pane.bigger", "pane.smaller", "find.next", "find.previous"];
+                let steps = ["pane.focus.", "pane.next", "pane.previous", "tab.next", "tab.previous", "room.next", "room.previous", "device.", "view.bigger", "view.smaller", "pane.bigger", "pane.smaller", "find.next", "find.previous"];
                 if !event.repeat || steps.iter().any(|step| id.starts_with(step)) {
                     self.run_app_action(event_loop, id);
                 }
@@ -308,6 +310,8 @@ impl App {
             "room.new" if self.tmux.is_none() => self.request_new_window(),
             "room.next" => self.step_room(1),
             "room.previous" => self.step_room(-1),
+            "device.next" => self.step_sidebar_device(1),
+            "device.previous" => self.step_sidebar_device(-1),
             "room.rename" => self.begin_room_rename(self.active_window),
             "room.close" => self.confirm_or_close_session(self.active_window),
             "tab.new" => {
@@ -458,6 +462,15 @@ impl App {
         if let Some((outer, index)) = next {
             self.tab_list_choose(&outer, index);
         }
+    }
+
+    /// ⌥⌘1…9(그 외 OS 는 Ctrl+Alt+숫자) — 기기 줄의 그 번째 기기로. 방 번호(⌘)·칸 번호(⌃)와 같은 결이다.
+    fn device_number_key(&mut self, code: winit::keyboard::KeyCode, repeat: bool) -> bool {
+        let m = self.modifiers;
+        let held = if cfg!(target_os = "macos") { m.super_key() && m.alt_key() && !m.control_key() } else { m.control_key() && m.alt_key() && !m.super_key() };
+        let Some(index) = crate::input::room_digit(code).filter(|_| held && !m.shift_key()) else { return false };
+        if !repeat { self.goto_sidebar_device(index); }
+        true
     }
 
     fn step_room(&mut self, by: isize) {

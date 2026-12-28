@@ -15,9 +15,9 @@ impl SidebarMetrics {
         if self.density.is_wide() { 40.0 } else { crate::SIDEBAR_ROW_H }
     }
 
-    /// 배치도 높이 — 위아래로 쌓인 줄 수를 따른다. 칸이 하나면 한 줄 글이라 낮다.
+    /// 배치도 높이 — 위아래로 쌓인 줄 수를 따른다. 칸이 하나면 한 줄 글이라 낮고, 나란한 칸은 이름 두 줄과 상태가 선다.
     pub(crate) fn body_h(self, panes: usize, stacked: usize) -> f32 {
-        if panes < 2 { 38.0 } else { 44.0 * stacked.max(1) as f32 }
+        if panes < 2 { 48.0 } else { 66.0 * stacked.max(1) as f32 }
     }
 
     pub(crate) fn undocked(self, count: usize) -> (usize, f32, f32, f32) {

@@ -3278,6 +3278,7 @@ impl App {
             if tab_strip_w > 0.0 {
                 if sb_sliding { g.push_clip(sb_paint_x, 0.0, sb_paint_w, sb_win_h); }
                 let strip = sidebar::Strip { x: tab_strip_x, w: tab_strip_w, view: sb_view, cursor: sb_cursor };
+                let (rooms_mark, turn) = (g.chrome_mark(), self.info.navigation.device_turned());
                 sidebar::paint_rooms(
                     g,
                     &strip,
@@ -3309,6 +3310,7 @@ impl App {
                 // 「마우스오버 명단이 파일트리창에 가려져」).
                 sb_tips = (undock_tip.or(sb_tips.0.take()), deck_tip);
                 sidebar::paint_rows(g, &strip, &panes);
+                crate::sidebar_navigation::slide_in(g, rooms_mark, turn, tab_strip_w);
                 sidebar::paint_edges(
                     g,
                     &strip,

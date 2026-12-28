@@ -742,8 +742,8 @@ const SIDEBAR_W: f32 = 240.0;
 /// Sidebar layout (logical px), Warp-style. Non-selected tabs are flat
 /// (faces + two lines, no box); the selected tab gets a subtle rounded
 /// highlight inset from the strip edges. Tabs sit close together.
-const SIDEBAR_TAB_H: f32 = 23.0;
-const SIDEBAR_TAB_GAP: f32 = 7.0;
+const SIDEBAR_TAB_H: f32 = 28.0;
+const SIDEBAR_TAB_GAP: f32 = 9.0;
 /// 방을 펼쳤을 때 그 안 pane 한 줄의 높이와, 목록 위아래 숨통.
 const SIDEBAR_ROW_H: f32 = 22.0;
 /// 방 카드 배치도 아래 「별도창」 띠 — 별도 OS 창으로 뗀 pane 이 한 칸씩 앉는다.
@@ -6294,6 +6294,8 @@ struct App {
     palette: Option<palette::Palette>,
     scroll_glides: scroll_glide::Glides,
     swipe_travel: chrome::slide::SwipeTravel,
+    /// 사이드바 위에서 기기를 넘기는 손가락.
+    device_travel: chrome::slide::SwipeTravel,
     /// 「도구 막대 보이기」로 설정과 반대로 뒤집어 둔 중.
     band_flipped: bool,
     palette_pick: Option<palette::Go>,
@@ -6737,6 +6739,7 @@ impl App {
             palette: None,
             scroll_glides: Default::default(),
             swipe_travel: Default::default(),
+            device_travel: Default::default(),
             band_flipped: false,
             palette_pick: None,
             chat_view: Default::default(),

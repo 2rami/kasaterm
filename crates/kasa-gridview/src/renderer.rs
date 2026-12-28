@@ -1261,6 +1261,15 @@ impl GridRenderer {
         }
     }
 
+    /// `mark` 뒤로 쌓인 chrome·그림을 옆으로 `dx`(LOGICAL px) 옮긴다. 클립은 제자리라 옮긴 것이 그 밖으로 나가지 않는다.
+    pub fn slide_since(&mut self, mark: (usize, usize, usize), dx: f32) {
+        let dx = (dx * self.scale).round();
+        let quads = self.image_quads.iter_mut().skip(mark.1).chain(self.icon_quads.iter_mut().skip(mark.2)).map(|(_, c, ..)| c);
+        for c in self.chrome.iter_mut().skip(mark.0).chain(quads) {
+            c.cell_px[0] += dx;
+        }
+    }
+
     /// 이 뒤로 그리는 chrome 을 `(x, y, w, h)`(LOGICAL px) 안으로 가둔다. 이미 클립이
     /// 서 있으면 **교집합**이 된다 — 안쪽 클립이 바깥을 넓힐 수는 없다.
     ///
