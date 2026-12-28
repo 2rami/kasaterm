@@ -1,5 +1,7 @@
 use std::process::{Command, Output};
 
+use kasa_socket::guidance::TOPICS;
+
 fn cli(args: &[&str], socket: &str) -> Output {
     Command::new(env!("CARGO_BIN_EXE_kasaterm-cli"))
         .args(args)
@@ -32,7 +34,7 @@ fn guide_reads_bundled_text_without_touching_the_app_socket() {
         assert_eq!(String::from_utf8(out.stdout).unwrap(), list, "{args:?}");
     }
     let mut seen = Vec::new();
-    for name in ["collab", "panes", "jobs", "media", "transfer", "develop"] {
+    for name in TOPICS.iter().map(|t| t.name) {
         assert!(list.contains(name), "{list}");
         let out = cli(&["guide", name], socket);
         assert!(out.status.success(), "{name}: {}", String::from_utf8_lossy(&out.stderr));
@@ -65,5 +67,6 @@ fn guide_rejects_unknown_topics_and_stray_arguments() {
 fn full_help_lists_guide() {
     let out = cli(&["--help"], "/missing-kasa-guide-test/socket");
     assert!(out.status.success());
-    assert!(String::from_utf8_lossy(&out.stderr).contains("guide [collab|panes|jobs|media|transfer|develop|lua]"));
+    let names = TOPICS.iter().map(|t| t.name).collect::<Vec<_>>().join("|");
+    assert!(String::from_utf8_lossy(&out.stderr).contains(&format!("guide [{names}]")));
 }
