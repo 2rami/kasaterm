@@ -951,21 +951,24 @@ impl App {
         self.publish_pty_layout();
         // 탭 — 바깥 pane 의 거울을 활성으로 두고 그 탭으로 연다(`mirror_remote_pane` 이
         // 활성 pane 의 탭으로 여는 자리다).
+        let mut tabs: Vec<(String, String)> = Vec::new();
         for row in rows.iter().filter(|r| r.tab_of.is_some()) {
             let Some((local, _)) = seated.iter().find(|(_, rid)| Some(rid) == row.tab_of.as_ref()) else {
                 continue;
             };
             self.ws.lock().unwrap().active_pane = Some(local.clone());
-            if let Err(e) = self.mirror_remote_pane(label, &row.remote_id, &row.name, &row.remote_cwd) {
-                fail.push(format!("{} 탭: {e:#}", row.remote_id));
+            match self.mirror_remote_pane(label, &row.remote_id, &row.name, &row.remote_cwd) {
+                Ok(id) => tabs.push((id, row.remote_id.clone())),
+                Err(e) => fail.push(format!("{} 탭: {e:#}", row.remote_id)),
             }
         }
         if !room_label.is_empty() {
             self.window_name_override.insert(owner, room_label.to_string());
         }
-        match focus.and_then(mirror_of) {
-            Some(target) => {
-                self.focus_surface(&target);
+        // 누른 칸은 방금 앉힌 것 가운데서 찾는다 — 방을 열기 전의 목록(`mirror_of`)에는 없어서 늘 첫 칸으로 갔다.
+        match focus.and_then(|rid| seated.iter().chain(&tabs).find(|(_, r)| r == rid)) {
+            Some((target, _)) => {
+                self.focus_surface(target);
             }
             None => {
                 self.ws.lock().unwrap().active_pane = Some(seated[0].0.clone());

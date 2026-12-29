@@ -6941,8 +6941,9 @@ impl App {
                 };
                 match outcome {
                     Ok(id) => {
-                        eprintln!("[mirror-view-test] source={pane} viewer={id} read_only={}",
-                            kasa_remote::remote::is_view_pane(&id));
+                        eprintln!("[mirror-view-test] source={pane} viewer={id} read_only={} focused={}",
+                            kasa_remote::remote::is_view_pane(&id),
+                            self.ws.lock().unwrap().active_pane.as_deref() == Some(id.as_str()));
                         let _ = VIEW_ID.set(id);
                         if let Ok(extra) = std::env::var("KASATERM_TEST_MIRROR_EXTRA_PANE") {
                             let window = kasa_device::machines::cached_pane(label, &extra)

@@ -112,6 +112,7 @@ class App:
 cases = [
     ('idle-pane', 'pane', None, False, False),
     ('user-shell', 'pane', None, False, False),
+    ('second-cell', 'pane', None, False, False),
     ('idle-tab', 'tab', None, False, False),
     ('idle-sidebar', 'remote-pane', None, False, False),
     ('idle-room', 'session', None, False, False),
@@ -139,6 +140,8 @@ for name, kind, command, sibling, accept in cases:
             reply = source.http('/spawn-shell?window=new', {})
             assert reply['ok'], reply
             pane = reply['surface']
+        if name == 'second-cell':
+            pane = source.rpc('surface.split', {'from': pane, 'direction': 'right'})['surface']['id']
         protected = None
         if sibling:
             protected = source.rpc('surface.new_tab', {'outer': pane, 'focus': False})['surface']['id']
@@ -184,6 +187,9 @@ for name, kind, command, sibling, accept in cases:
                   'source_outcome': (pane not in after) == should_close,
                   'confirmation_only_for_jobs': (f'[mdscript] cap → {card} close_confirmation=true' in log) == should_confirm,
                   'captured': card.exists() and (folder / 'after.png').exists() and f'[mdscript] cap → {card} close_confirmation=' in log}
+        if name == 'second-cell':
+            # The room was opened by this cell, so the focus belongs to it and not to the room's first cell.
+            checks['opened_on_the_clicked_cell'] = f'[mirror-view-test] source={pane} ' in log and 'focused=true' in log
         if protected:
             checks['sibling_preserved'] = protected in after and after[protected]['surface_key'] == before[protected]['surface_key']
         if should_close:

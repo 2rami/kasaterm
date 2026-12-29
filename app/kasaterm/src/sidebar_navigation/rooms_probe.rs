@@ -65,6 +65,11 @@ impl App {
                 check("name_goes_to_the_room", self.active_window == 0);
                 check("hand_folded_room_opens_by_chevron", click(self, (!self.room_open(0)).then(|| fold(self, 0)).flatten()) || self.room_open(0));
                 check("both_rooms_open", self.room_open(0) && self.room_open(1));
+                // 다른 방의 둘째 칸을 누르면 그 방으로 가고 초점도 그 칸이다.
+                let second = self.sidebar_mini_rects.iter().filter(|(w, ..)| *w == 1).nth(1).map(|(_, pane, r)| (pane.clone(), *r));
+                check("cell_in_another_room_takes_the_focus", click(self, second.as_ref().map(|(_, r)| *r)) && self.active_window == 1
+                    && self.ws.lock().unwrap().active_pane == second.map(|(pane, _)| pane));
+                click(self, name(self, 0));
             }
             3 => {
                 click(self, fold(self, 0));

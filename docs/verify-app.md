@@ -263,7 +263,7 @@ KASATERM_AUTOFOREIGNSPLIT_MS=4000`을 더해 검사한다. `KASATERM_AUTOFOREIGN
 혼합 로컬/미러 칸과 대기 중 새 탭 추가, 유예 시간 전후 되살리기를 모두 확인한다. 본판 세션으로 닫기·되살리기를 시험하지 않는다.
 일반 셸은 `surface.close_idle_checked`로 원본에서 재검사한 뒤 확인 없이 닫힌다. 빈 셸·마지막 탭, 실행 중인 명령·셸 내장 명령,
 바쁜 형제 탭이 섞인 칸·방, 오래된 주소·이전 버전 원본을 대조한다. 자동 검사 오류 뒤의 「다시 시도」도 일반 셸 검사로 돌아가야 한다.
-`python3 app/kasaterm/src/mirror_close/tests/native.py`는 격리한 두 앱에서 이 경로를 확인한다. `--case idle-pane`처럼 한 사례만 고를 수 있고, `CARGO_TARGET_DIR`로 검증 바이너리 위치를 지정한다.
+`python3 app/kasaterm/src/mirror_close/tests/native.py`는 격리한 두 앱에서 이 경로를 확인한다. `second-cell` 사례는 다른 기기의 방을 둘째 칸으로 열 때 초점이 그 칸에 가는지도 본다. `--case idle-pane`처럼 한 사례만 고를 수 있고, `CARGO_TARGET_DIR`로 검증 바이너리 위치를 지정한다.
 
 Claude·코덱스 거울의 기본 보기와 원본 크기 잡기는 `python3 app/kasaterm/src/mirror_render/tests/native.py`가 원본 하나(크기를
 적는 가짜 Codex)와 보기 앱으로 확인한다. `default`는 풀스크린으로 열려 원본을 잡고 그려서 보기로 놓았다 다시 잡는지, `pair`·`same`은
