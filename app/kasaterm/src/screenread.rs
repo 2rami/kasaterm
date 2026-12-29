@@ -4329,12 +4329,13 @@ pub(crate) fn footer_shows_interrupt(rows: &[Vec<GridCell>]) -> bool {
 /// 「옛 인용」이 되어 학생이 스피너에 안 붙었다(2026-09-17 지적, 서브에이전트 여럿일 때).
 pub(crate) fn spinner_is_live(rows: &[Vec<GridCell>], r: usize) -> bool {
     let end = input_box_top_below(rows, r).unwrap_or(rows.len());
-    !rows[r + 1..end].iter().any(|row| {
+    !(r + 1..end).any(|i| {
+        let row = &rows[i];
         let Some(fi) = row.iter().position(|c| !matches!(c.ch, ' ' | '\0')) else {
             return false;
         };
         match row[fi].ch {
-            '⏺' => true,
+            '⏺' => !survey_at(&rows[i..end]),
             // compact 화면은 알림 아래에 `⎿ Tip: …` 를 깐다(2026-08-13 스샷 실측).
             // 대화 마커와 같은 글리프지만 본문이 아니라 스피너 UI 의 일부다 — 이걸
             // 마커로 세면 compact 알림이 스스로를 죽인다. Tip 행만 예외였는데,
@@ -4357,6 +4358,17 @@ pub(crate) fn spinner_is_live(rows: &[Vec<GridCell>], r: usize) -> bool {
             _ => false,
         }
     })
+}
+
+/// 첫 행이 Claude Code 의 설문인가 — `⏺ How is Claude doing this session?` 아래에 `1: Bad  2: Fine …` 가 선다. 답변과
+/// 같은 `⏺` 로 시작하지만 일하는 줄 **아래**에 뜨는 UI 라, 대화 마커로 세면 설문이 떠 있는 동안 학생이 사라졌다.
+/// 물음마다 문구가 달라 글이 아니라 번호 보기가 둘 이상인 것으로 가린다. 좁은 칸에서는 물음과 보기가 여러 줄로 접힌다.
+fn survey_at(rows: &[Vec<GridCell>]) -> bool {
+    let choices = rows.iter().skip(1).take(5).map(|row| {
+        let text: String = row.iter().map(|c| if c.ch == '\0' { ' ' } else { c.ch }).collect();
+        text.split_whitespace().filter(|w| matches!(w.as_bytes(), [b'0'..=b'9', b':'])).count()
+    });
+    choices.sum::<usize>() >= 2
 }
 
 /// `r` 아래에서 처음 만나는 입력창 테두리 행(`─` 가 내용 폭의 과반, 라벨 24자 이하) —
@@ -7955,6 +7967,31 @@ mod footer_hint_tests {
         assert_eq!(lenient_spinner_row(&rows).map(|(r, _)| r), Some(0), "상태줄(…)이 아니라 입력창 위 줄");
         assert!(footer_shows_interrupt(&rows), "모드 줄 힌트는 일하는 중 신호로 남는다");
         assert!(!footer_shows_interrupt(&rows[..6]));
+    }
+
+    /// 설문은 답변과 같은 `⏺` 로 시작하지만 일하는 줄과 입력창 사이에 뜬다 — 그동안에도 학생은 걷는다.
+    #[test]
+    fn a_survey_below_the_spinner_does_not_stop_the_student() {
+        let ask = |spinner: &str, title: &str, choices: &str| {
+            let mut rows = screen(Some(spinner));
+            rows.splice(4..4, [row(title), row(choices), row("")]);
+            rows
+        };
+        let (title, choices) = ("⏺ How is Claude doing this session? (optional)", "  1: Bad    2: Fine   3: Good   0: Dismiss");
+        let rows = ask("● 쿠모가 확인하는 중… (1m 4s · ↓ 5.5k tokens)", title, choices);
+        assert_eq!(find_claude_spinner(&rows), Some((2, 0)));
+        // 경과시간이 아직 안 붙은 첫 몇 초.
+        let rows = ask("● 쿠모가 도구 준비하는 중…", title, choices);
+        assert_eq!(unconfirmed_spinner_row(&rows).map(|(r, c, _)| (r, c)), Some((2, 0)));
+        let rows = ask(
+            "✻ Cerebrating… (12s · ↓ 1.2k tokens)",
+            "⏺ Can Anthropic look at your session transcript to help us improve Claude Code?",
+            "  1: Yes   2: No   3: Don't ask again",
+        );
+        assert_eq!(find_claude_spinner(&rows), Some((2, 0)));
+        // 고를 것이 없는 `⏺` 줄은 답변이다 — 그 위의 일하는 줄은 옛 인용이다.
+        let rows = ask("✻ Cerebrating… (12s · ↓ 1.2k tokens)", "⏺ 순서는 이래.", "  1: 먼저 읽고 고친다");
+        assert_eq!(find_claude_spinner(&rows), None);
     }
 
     #[test]
