@@ -59,6 +59,7 @@ import os
 
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
+    engineBridge.pluginRegistry.registrar(forPlugin: "GlassView")?.register(GlassViewFactory(), withId: "kasaterm/glass")
     if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "ScreenVideo") {
       screenVideo = ScreenVideoPlugin(registrar: registrar)
     }

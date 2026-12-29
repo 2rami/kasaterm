@@ -21,6 +21,7 @@ import 'kasanet.dart';
 import 'launch_look.dart';
 import 'glass.dart';
 import 'look.dart';
+import 'plate.dart';
 import 'network_watch.dart';
 import 'push.dart';
 import 'relay_account.dart' show AccountSession;
@@ -153,7 +154,7 @@ ThemeData buildThemeFrom({
   const pill = StadiumBorder();
   final press = WidgetStatePropertyAll(onSurface.withValues(alpha: Look.pressTint));
   final tone = Color.alphaBlend(surfaceHigh, background);
-  final twin = TwinTone.on(brightness: brightness, surfaceHigh: surfaceHigh, background: background, outline: outline);
+  final twin = TwinTone.on(brightness: brightness, surfaceHigh: surfaceHigh, background: background);
   // 쌍둥이 결 — 테 없이 채운다. 주 동작은 강조 채움, 일반은 옅은 톤 채움(design.md 「쌍둥이 결」).
   ButtonStyle filled(Color fill, Color ink) => ButtonStyle(
     backgroundColor: WidgetStateProperty.resolveWith(
@@ -219,10 +220,7 @@ ThemeData buildThemeFrom({
     cardTheme: CardThemeData(
       elevation: 0,
       color: twin.card,
-      shape: RoundedRectangleBorder(
-        borderRadius: Look.cardCorners,
-        side: twin.cardEdge.a == 0 ? BorderSide.none : BorderSide(color: twin.cardEdge),
-      ),
+      shape: PlateShape(borderRadius: Look.cardCorners, dark: twin.dark),
       margin: EdgeInsets.zero,
     ),
     listTileTheme: ListTileThemeData(
@@ -321,8 +319,8 @@ ThemeData buildThemeFrom({
     ),
     // 대화상자·시트는 둥근 판이다 — 안의 주 동작 채움은 ModalLook 이 맡는다.
     dialogTheme: DialogThemeData(
-      backgroundColor: Color.alphaBlend(surfaceHigh, background),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Look.dialogRadius)),
+      backgroundColor: twin.card,
+      shape: PlateShape(borderRadius: BorderRadius.circular(Look.dialogRadius), dark: twin.dark),
       titleTextStyle: text.titleLarge,
       contentTextStyle: text.bodyMedium,
     ),
@@ -330,24 +328,25 @@ ThemeData buildThemeFrom({
       // iOS 시트의 손잡이는 짧고 옅은 회색 알약이다.
       dragHandleColor: apple ? onSurfaceVariant.withValues(alpha: 0.35) : null,
       dragHandleSize: apple ? const Size(36, 5) : null,
-      backgroundColor: Color.alphaBlend(surface, background),
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(Look.sheetRadius)),
+      backgroundColor: background,
+      shape: PlateShape(
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(Look.sheetRadius)),
+        dark: twin.dark,
       ),
     ),
     // iOS 는 Rex·iOS 풀다운 메뉴처럼 테두리 없이 크게 둥글고 그림자로 뜬 판, 줄 글자는 본문 크기다.
     popupMenuTheme: apple
         ? PopupMenuThemeData(
-            color: Color.alphaBlend(surfaceHigh, background),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Look.appleMenuRadius)),
+            color: twin.card,
+            shape: PlateShape(borderRadius: BorderRadius.circular(Look.appleMenuRadius), dark: twin.dark),
             elevation: 12,
             shadowColor: Colors.black.withValues(alpha: 0.35),
             textStyle: text.bodyLarge,
             menuPadding: const EdgeInsets.symmetric(vertical: 6),
           )
         : PopupMenuThemeData(
-            color: Color.alphaBlend(surfaceHigh, background),
-            shape: RoundedRectangleBorder(borderRadius: Look.corners, side: line),
+            color: twin.card,
+            shape: PlateShape(borderRadius: Look.corners, dark: twin.dark),
             textStyle: text.bodyMedium,
           ),
     progressIndicatorTheme: ProgressIndicatorThemeData(color: primary, linearTrackColor: Colors.transparent),

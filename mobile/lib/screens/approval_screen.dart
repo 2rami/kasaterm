@@ -175,10 +175,7 @@ class _Body extends StatelessWidget {
                 Container(
                   key: Key('approval-field-${f.name}'),
                   padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: scheme.surfaceContainerHighest.withValues(alpha: 0.6),
-                    borderRadius: Look.corners,
-                  ),
+                  decoration: TwinTone.of(context).plate(Look.corners),
                   child: SelectableText(f.text.isEmpty ? '(빈 글)' : f.text, style: mono),
                 ),
               ],

@@ -68,7 +68,7 @@ class _InfoServer extends Server {
         cwd: '/Users/someone/work/kasaterm',
         model: 'claude-opus-5-5',
         effort: 'high',
-        facts: FocusFacts(state: 'working', tools: [FocusTool(tool: 'Bash', label: 'cargo test', ageMs: 4000)]),
+        facts: FocusFacts(state: 'working', contextPercent: 62, contextTokens: 124000, contextWindow: 200000, tools: [FocusTool(tool: 'Bash', label: 'cargo test', ageMs: 4000)]),
         ports: [FocusPort(port: 5173, name: 'node', site: 'Vite App')],
       ),
     );
@@ -105,6 +105,11 @@ Future<void> _openSheet(WidgetTester tester) async {
   await tester.pumpAndSettle();
 }
 
+Future<void> _openSaid(WidgetTester tester) async {
+  await tester.tap(_inSheet(find.text('내가 한 말 3')));
+  await tester.pumpAndSettle();
+}
+
 Finder _inSheet(Finder f) => find.descendant(of: find.byType(PaneInfoSheet), matching: f);
 
 Finder _bubble(String text) => find.descendant(
@@ -116,17 +121,18 @@ void main() {
   setUpAll(loadFonts);
   setUp(() => FlutterSecureStorage.setMockInitialValues({}));
 
-  testWidgets('칸 정보 시트 — 지금 보는 칸 카드와 내 프롬프트(새 것이 위), 터미널로 보기', (tester) async {
+  testWidgets('칸 정보 시트 — 사실과 지금 하는 일, 다른 쪽에 내가 한 말(새 것이 위)', (tester) async {
     final server = await _open(tester);
     await _openSheet(tester);
     expect(server.asked.first, {'pane': '%7', 'surface_key': 'sk', 'since': null});
-    expect(_inSheet(find.text('Claude')), findsOneWidget);
-    expect(_inSheet(find.text('일하는 중')), findsOneWidget);
+    expect(_inSheet(find.text('츠유')), findsOneWidget);
     expect(_inSheet(find.text('~/work/kasaterm')), findsOneWidget);
     expect(_inSheet(find.text('claude-opus-5-5 · high')), findsOneWidget);
-    expect(_inSheet(find.textContaining('Bash · cargo test · ')), findsOneWidget);
-    expect(_inSheet(find.text('5173 · node · Vite App')), findsOneWidget);
-    expect(_inSheet(find.text('내 프롬프트 · 3개')), findsOneWidget);
+    expect(_inSheet(find.text('62% · 124k / 200k')), findsOneWidget);
+    expect(_inSheet(find.textContaining('cargo test', findRichText: true)), findsOneWidget);
+    expect(_inSheet(find.text(':5173 Vite App')), findsOneWidget);
+    expect(_inSheet(find.textContaining('질문 — ')), findsNothing, reason: '한 말은 다른 쪽에 있다');
+    await _openSaid(tester);
     final rows = tester.widgetList<Text>(_inSheet(find.textContaining('질문 — '))).map((t) => t.data).toList();
     expect(rows, ['셋째 질문 — 커밋해 줘', '둘째 질문 — 시험도 돌려 줘', '첫째 질문 — 빌드 고쳐 줘']);
     // 체크칸 누름 영역 44.
@@ -140,23 +146,26 @@ void main() {
     final list = tester.getRect(find.byType(ListView).first);
     expect(_bubble('첫째 질문'), findsNothing, reason: '첫 질문은 아직 그려지지 않을 만큼 위에 있다');
     await _openSheet(tester);
+    await _openSaid(tester);
     await tester.tap(_inSheet(find.text('첫째 질문 — 빌드 고쳐 줘')));
     await tester.pumpAndSettle();
     expect(find.byType(PaneInfoSheet), findsNothing);
     final top = tester.getRect(_bubble('첫째 질문'));
-    expect(top.top - list.top, inInclusiveRange(0, 40), reason: '말풍선 위 끝이 목록 맨 위에 붙는다');
+    final bar = tester.getRect(find.byType(AppBar)).bottom;
+    expect(top.top - bar, inInclusiveRange(0, 40), reason: '말풍선 위 끝이 앱바 바로 밑에 붙는다');
+    expect(list.top, 0, reason: '대화는 앱바 뒤로도 흐른다');
 
     await _openSheet(tester);
+    await _openSaid(tester);
     final current = tester.widget<Text>(_inSheet(find.text('첫째 질문 — 빌드 고쳐 줘')));
     expect(current.style?.fontWeight, FontWeight.w600);
     final other = tester.widget<Text>(_inSheet(find.text('셋째 질문 — 커밋해 줘')));
-    expect(other.style?.fontWeight, isNull);
+    expect(other.style?.fontWeight, isNot(FontWeight.w600));
 
-    // 체크는 남고 줄은 흐리게 그어진다.
+    // 체크는 남고 줄은 흐려진다.
     await tester.tap(_inSheet(find.bySemanticsLabel('끝낸 것으로 체크')).last);
     await tester.pumpAndSettle();
-    expect(_inSheet(find.byIcon(Icons.check_box)), findsOneWidget);
-    expect(tester.widget<Text>(_inSheet(find.text('첫째 질문 — 빌드 고쳐 줘'))).style?.decoration, TextDecoration.lineThrough);
+    expect(_inSheet(find.byIcon(Icons.check_circle_rounded)), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 40));
   });

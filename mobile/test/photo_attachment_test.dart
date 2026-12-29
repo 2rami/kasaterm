@@ -17,6 +17,8 @@ import 'package:kasaterm_mobile/screens/controls.dart' show KeyPadButton;
 import 'package:kasaterm_mobile/screens/conversation_view.dart';
 import 'package:kasaterm_mobile/screens/terminal.dart';
 
+import 'mobile_terminal_qa_test.dart' show showKey;
+
 const slug = 'abcdefghij0123456789abcde';
 const target = Pane(
   id: '%7',
@@ -101,7 +103,7 @@ void main() {
     await tester.pump();
     await tester.pump();
     final enter = find.byWidgetPredicate((w) => w is KeyPadButton && w.termKey == TermKey.enter);
-    await tester.ensureVisible(enter);
+    await showKey(tester, enter);
     await tester.tap(enter);
     await tester.pump();
     await tester.tap(find.byTooltip('보내기'));

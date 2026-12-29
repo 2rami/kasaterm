@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../connection.dart';
 import '../conversation_cache.dart';
 import '../look.dart';
+import '../plate.dart';
 import '../relay_account.dart';
 import '../server.dart';
 import 'controls.dart';
@@ -92,10 +93,9 @@ class OfflineBand extends StatelessWidget {
       final head = checking ? '데스크톱 연결을 확인하는 중' : '데스크톱에 닿지 않아요';
       return Padding(
         padding: const EdgeInsets.only(top: Look.cardGap),
-        child: Material(
+        child: PlateBox(
           key: const Key('hub-offline-band'),
-          color: scheme.surfaceContainerHigh,
-          borderRadius: Look.corners,
+          decoration: TwinTone.of(context).plate(Look.corners),
           child: InkWell(
             onTap: onOpen,
             borderRadius: Look.corners,

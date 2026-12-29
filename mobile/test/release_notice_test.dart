@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kasaterm_mobile/contrast.dart';
 import 'package:kasaterm_mobile/glass.dart';
+import 'package:kasaterm_mobile/look.dart';
 import 'package:kasaterm_mobile/main.dart';
 import 'package:kasaterm_mobile/release_notice.dart';
 
@@ -90,9 +91,8 @@ void main() {
 
   test('판 뒤에 무엇이 걸려도 제목이 읽힌다', () {
     for (final brightness in Brightness.values) {
-      final scheme = buildTheme(brightness).colorScheme;
-      final dark = brightness == Brightness.dark;
-      final tint = scheme.surface.withValues(alpha: Glass.thickTint(dark));
+      final theme = buildTheme(brightness), scheme = theme.colorScheme;
+      final tint = theme.extension<TwinTone>()!.card.withValues(alpha: Glass.thickTint(brightness == Brightness.dark));
       for (final behind in [Colors.white, Colors.black]) {
         final plate = Color.alphaBlend(tint, behind);
         expect(contrastOf(luminance(plate), luminance(scheme.onSurface)), greaterThanOrEqualTo(3.8), reason: '$brightness $behind');

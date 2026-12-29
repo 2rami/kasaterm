@@ -2,12 +2,14 @@ import 'dart:async';
 
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
 import '../claude_style.dart' show claudeBrand;
 import '../contrast.dart';
 import '../key_bar_prefs.dart';
 import '../look.dart';
+import '../plate.dart';
 import '../shell_blocks.dart' show tildePath;
 import '../twins_loading.dart';
 import 'settings_glyph.dart';
@@ -75,7 +77,7 @@ class SendButton extends StatelessWidget {
   }
 }
 
-/// 대화 말풍선 — 내 말은 강조색, 상대 말은 올린 표면색으로 채우고 말한 쪽 아래 모서리를 꼬리로 좁힌다.
+/// 대화 말풍선 — 내 말은 강조색, 상대 말은 다른 판과 같은 색으로 채우고 말한 쪽 아래 모서리를 꼬리로 좁힌다.
 class SpeechBubble extends StatelessWidget {
   const SpeechBubble({
     super.key,
@@ -98,12 +100,6 @@ class SpeechBubble extends StatelessWidget {
     return mine ? scheme.onPrimary : scheme.onSurface;
   }
 
-  /// 상대 말풍선 채움 — 데스크톱 토큰은 반투명일 수 있어 바탕에 섞어 둔다.
-  static Color otherFill(BuildContext context) => Color.alphaBlend(
-    Theme.of(context).colorScheme.surfaceContainerHighest,
-    Theme.of(context).scaffoldBackgroundColor,
-  );
-
   @override
   Widget build(BuildContext context) {
     const r = Radius.circular(Look.bubbleRadius);
@@ -116,16 +112,14 @@ class SpeechBubble extends StatelessWidget {
         horizontal: Look.bubblePadX,
         vertical: Look.bubblePadY,
       ),
-      decoration: BoxDecoration(
-        color:
-            fill ??
-            (mine ? Theme.of(context).colorScheme.primary : otherFill(context)),
-        borderRadius: BorderRadius.only(
+      decoration: TwinTone.of(context).plate(
+        BorderRadius.only(
           topLeft: r,
           topRight: r,
           bottomLeft: mine ? r : tail,
           bottomRight: mine ? tail : r,
         ),
+        color: fill ?? (mine ? Theme.of(context).colorScheme.primary : null),
       ),
       child: child,
     );
@@ -319,10 +313,10 @@ ThemeData settingsControlsTheme(ThemeData theme) {
 }
 
 /// 설정 판의 바탕 — 아이폰은 iOS 묶음 목록처럼 테와 그림자 없이 둥근 면만, 안드로이드는 쌍둥이 카드.
-BoxDecoration settingsCard(BuildContext context) {
+Decoration settingsCard(BuildContext context) {
   final tone = TwinTone.of(context);
   return isApple(context)
-      ? BoxDecoration(color: tone.card, borderRadius: BorderRadius.circular(Look.settingRadius))
+      ? tone.plate(BorderRadius.circular(Look.settingRadius))
       : tone.cardBox();
 }
 
@@ -789,6 +783,51 @@ class DismissKeyboard extends StatelessWidget {
   );
 }
 
+/// 늘 화면에 보이는 줄(입력줄) — 커서를 보이게 하려는 굴림이 바깥 쪽 넘김까지 번져 화면이 옆으로 밀리지 않게 여기서 멈춘다.
+class StayPut extends SingleChildRenderObjectWidget {
+  const StayPut({super.key, required super.child});
+
+  @override
+  RenderObject createRenderObject(BuildContext context) => _RenderStayPut();
+}
+
+class _RenderStayPut extends RenderProxyBox {
+  @override
+  void showOnScreen({RenderObject? descendant, Rect? rect, Duration duration = Duration.zero, Curve curve = Curves.ease}) {}
+}
+
+/// 자식의 높이를 알린다 — 떠 있는 판 뒤로 흐르는 목록이 그만큼 여백을 둔다.
+class MeasuredHeight extends SingleChildRenderObjectWidget {
+  const MeasuredHeight({super.key, required this.onHeight, required super.child});
+
+  final ValueChanged<double> onHeight;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) => _RenderMeasured(onHeight);
+
+  @override
+  void updateRenderObject(BuildContext context, covariant RenderObject renderObject) =>
+      (renderObject as _RenderMeasured).onHeight = onHeight;
+}
+
+class _RenderMeasured extends RenderProxyBox {
+  _RenderMeasured(this.onHeight);
+
+  ValueChanged<double> onHeight;
+  double? _last;
+
+  @override
+  void performLayout() {
+    super.performLayout();
+    if (size.height == _last) return;
+    final height = _last = size.height;
+    // 배치 중에는 다시 그리기를 청할 수 없다 — 이 장이 끝나고 알린다.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (attached) onHeight(height);
+    });
+  }
+}
+
 /// 워프의 입력칸 위 맥락 — 지금 폴더와 브랜치. 프롬프트 대신 여기서 어디인지 말한다.
 /// 셸의 명령 쪽과 학생의 대화 쪽이 같은 줄을 쓴다. 대화 쪽([colored])은 데스크톱 상태줄과 같은 색으로
 /// 폴더·브랜치·모델·effort 를 가르고, 모델 칸을 누르면 바꾸기 시트가 열린다.
@@ -1041,10 +1080,8 @@ class KeyPad extends StatelessWidget {
   final List<Widget> children;
 
   @override
-  Widget build(BuildContext context) => Material(
-    color: Theme.of(context).colorScheme.surfaceContainerHigh,
-    shape: const StadiumBorder(),
-    clipBehavior: Clip.antiAlias,
+  Widget build(BuildContext context) => PlateBox(
+    decoration: TwinTone.of(context).plate(BorderRadius.circular(Look.tap)),
     child: Padding(
       padding: EdgeInsets.symmetric(horizontal: children.length > 1 ? Look.keyPadInset : 0),
       child: Row(mainAxisSize: MainAxisSize.min, children: children),
@@ -1149,9 +1186,12 @@ class KeyChip extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     // 쌍둥이 결 — 테 없이 톤 채움, 켜진 ctrl 은 강조 물·글자.
     final ink = selected ? scheme.primary : scheme.onSurface;
-    final chip = Material(
-      color: selected ? scheme.primary.withValues(alpha: 0.18) : scheme.surfaceContainerHigh,
-      shape: RoundedRectangleBorder(borderRadius: Look.corners),
+    final tone = TwinTone.of(context);
+    final chip = PlateBox(
+      decoration: tone.plate(
+        Look.corners,
+        color: selected ? Color.alphaBlend(scheme.primary.withValues(alpha: 0.18), tone.card) : null,
+      ),
       child: InkWell(
         onTap: onTap,
         borderRadius: Look.corners,

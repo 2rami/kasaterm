@@ -1,9 +1,13 @@
+import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 
 import 'apple_look.dart';
 import 'look.dart';
+import 'plate.dart';
 import 'weather/store.dart';
 
 /// 아이폰의 떠 있는 조작판(아래 줄·앱바 동그라미·입력 카드)을 iOS 26 처럼 유리로 세운다(design.md 「유리」).
@@ -11,7 +15,7 @@ import 'weather/store.dart';
 /// 판 색은 옅게 깔아 글자 대비를 지키고, 테에는 왼쪽 위가 밝은 빛을 건다. 그림자는 판 바깥에만 —
 /// 판 밑에 그리면 유리가 그림자를 비쳐 탁해진다. 안드로이드와 「투명도 줄이기」·고대비는 같은 자리에 불투명 카드다.
 class Glass extends StatelessWidget {
-  const Glass({super.key, required this.radius, required this.child, this.shadow = true, this.thick = false});
+  const Glass({super.key, required this.radius, required this.child, this.shadow = true, this.thick = false, this.tint});
 
   final BorderRadius radius;
   final Widget child;
@@ -20,11 +24,18 @@ class Glass extends StatelessWidget {
   /// 글이 빽빽한 화면 위에 서서 저도 글을 싣는 판 — 뒤의 색은 비치되 글자 꼴은 남지 않게 더 흐린다.
   final bool thick;
 
+  /// 유리에 입히는 색 — 내가 친 말의 띠처럼 뜻이 있는 판.
+  final Color? tint;
+
+  /// 시스템 유리(굴절·빛 테·밝기 맞춤을 iOS 가 한다)를 쓸 수 있나 — iOS 26 부터다.
+  static final bool system = Platform.isIOS &&
+      (int.tryParse(RegExp(r'(\d+)').firstMatch(Platform.operatingSystemVersion)?.group(1) ?? '') ?? 0) >= 26;
+
   /// 두꺼운 판이 덮는 만큼 — 뒤가 온통 새하얗거나 새까매도 제목이 3.8:1 아래로 안 내려간다. 4.5:1 까지 덮으면 유리로 안 보인다.
-  static double thickTint(bool dark) => dark ? 0.62 : 0.58;
+  static double thickTint(bool dark) => dark ? 0.64 : 0.58;
 
   static ImageFilterConfig _frosted(double sigma) => ImageFilterConfig.compose(
-    outer: ImageFilterConfig(ui.ColorFilter.matrix(_saturate(1.6))),
+    outer: ImageFilterConfig(ui.ColorFilter.matrix(_saturate(1.2))),
     inner: ImageFilterConfig.blur(sigmaX: sigma, sigmaY: sigma, bounded: true),
   );
 
@@ -47,12 +58,32 @@ class Glass extends StatelessWidget {
     builder: (context, reduce, _) {
       if (!isApple(context) || reduce || MediaQuery.highContrastOf(context)) {
         return DecoratedBox(
-          decoration: TwinTone.of(context).cardBox().copyWith(borderRadius: radius),
+          decoration: TwinTone.of(context).plate(radius),
           child: child,
         );
       }
       final theme = Theme.of(context);
       final dark = theme.brightness == Brightness.dark;
+      if (system) {
+        final params = {'radius': radius.topLeft.x, 'dark': dark, if (tint case final tint?) 'tint': tint.toARGB32()};
+        return Stack(
+          fit: StackFit.passthrough,
+          children: [
+            Positioned.fill(
+              child: IgnorePointer(
+                child: UiKitView(
+                  key: ValueKey(Object.hashAll(params.values)),
+                  viewType: 'kasaterm/glass',
+                  creationParams: params,
+                  creationParamsCodec: const StandardMessageCodec(),
+                  hitTestBehavior: PlatformViewHitTestBehavior.transparent,
+                ),
+              ),
+            ),
+            child,
+          ],
+        );
+      }
       return CustomPaint(
         painter: shadow ? _Shade(radius, Colors.black.withValues(alpha: dark ? 0.32 : 0.12)) : null,
         child: ClipRRect(
@@ -60,59 +91,20 @@ class Glass extends StatelessWidget {
           child: BackdropFilter(
             backdropGroupKey: BackdropGroup.of(context)?.backdropKey,
             filterConfig: thick ? _thickFrost : _frost,
-            child: CustomPaint(painter: _Pane(radius, theme.colorScheme.surface, dark, thick), child: child),
+            child: DecoratedBox(
+              decoration: Plate(
+                color: TwinTone.of(context).card.withValues(alpha: thick ? thickTint(dark) : (dark ? 0.6 : 0.58)),
+                radius: radius,
+                dark: dark,
+                floating: true,
+              ),
+              child: child,
+            ),
           ),
         ),
       );
     },
   );
-}
-
-/// 판 색 · 위쪽 윤기 · 테 빛.
-class _Pane extends CustomPainter {
-  _Pane(this.radius, this.surface, this.dark, this.thick);
-
-  final BorderRadius radius;
-  final Color surface;
-  final bool dark, thick;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final rect = Offset.zero & size;
-    final shape = radius.toRRect(rect);
-    canvas.drawRRect(shape, Paint()..color = surface.withValues(alpha: thick ? Glass.thickTint(dark) : (dark ? 0.48 : 0.58)));
-    canvas.drawRRect(
-      shape,
-      Paint()
-        ..shader = LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.center,
-          colors: [
-            Colors.white.withValues(alpha: dark ? 0.07 : 0.22),
-            Colors.white.withValues(alpha: 0),
-          ],
-        ).createShader(rect),
-    );
-    canvas.drawRRect(
-      shape.deflate(0.5),
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1
-        ..shader = LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            Colors.white.withValues(alpha: dark ? 0.34 : 0.75),
-            Colors.white.withValues(alpha: dark ? 0.04 : 0.12),
-            Colors.white.withValues(alpha: dark ? 0.14 : 0.4),
-          ],
-          stops: const [0, 0.55, 1],
-        ).createShader(rect),
-    );
-  }
-
-  @override
-  bool shouldRepaint(_Pane old) => old.radius != radius || old.surface != surface || old.dark != dark || old.thick != thick;
 }
 
 /// 판 바깥으로만 번지는 그림자.

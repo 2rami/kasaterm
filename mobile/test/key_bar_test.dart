@@ -10,7 +10,7 @@ import 'package:kasaterm_mobile/screens/controls.dart';
 import 'package:kasaterm_mobile/screens/settings_terminal.dart';
 import 'package:kasaterm_mobile/screens/terminal.dart';
 
-import 'mobile_terminal_qa_test.dart' show FixtureServer, FixtureSession, fixturePane, loadFonts;
+import 'mobile_terminal_qa_test.dart' show FixtureServer, FixtureSession, fixturePane, loadFonts, showKey;
 
 const _usual = [
   TermKey.esc,
@@ -183,11 +183,11 @@ void main() {
     final names = chipNames(tester);
     expect(names.contains('Esc'), isFalse);
     expect(names.take(4), ['찾기 · ⌘', '엔터', '줄 처음 · Home', 'Tab']);
-    await tester.ensureVisible(keyButton(TermKey.home));
+    await showKey(tester, keyButton(TermKey.home));
     await tester.tap(keyButton(TermKey.home));
     await tester.pump();
     expect(session.sent.last, '\x1b[H');
-    await tester.ensureVisible(keyButton(TermKey.background));
+    await showKey(tester, keyButton(TermKey.background));
     await tester.tap(keyButton(TermKey.background));
     await tester.pump();
     expect(session.sent.last, '\x02');

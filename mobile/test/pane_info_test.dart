@@ -5,18 +5,9 @@ import 'package:kasaterm_mobile/conversation.dart';
 import 'package:kasaterm_mobile/my_prompts.dart';
 import 'package:kasaterm_mobile/pane_info.dart';
 
-List<(String, String?)> rows(List<FocusLine> lines) => [
-      for (final l in lines)
-        switch (l) {
-          FocusKv(:final name, :final value) => (name, value),
-          FocusLink(:final name, :final value) => (name, value),
-          _ => null,
-        },
-    ].whereType<(String, String?)>().toList();
-
 void main() {
-  group('「지금 보는 칸」 — 데스크톱 info_focus.rs 시험과 같은 줄', () {
-    test('claude 칸은 상태·경로·모델·문맥·승인·도구·최근·백그라운드·포트', () {
+  group('칸 정보의 답', () {
+    test('사실은 그대로 실리고, 모르는 것은 비어 있다', () {
       final answer = PaneInfoAnswer.fromJson(jsonDecode(jsonEncode({
         'schema': 'kasa.pane-info.v1',
         'ok': true,
@@ -24,18 +15,14 @@ void main() {
         'card': {
           'pane': '%14',
           'harness': 'claude',
-          'shell': 'zsh',
-          'program': '',
           'cwd': '/Users/someone/work/repo',
-          'model': 'claude-opus-5-5',
-          'effort': 'high',
           'facts': {
             'state': 'permission',
             'tools': [
-              {'tool': 'Bash', 'label': 'npm test', 'agent': false, 'age_ms': 12000, 'took_ms': null, 'error': false},
+              {'tool': 'Bash', 'label': 'npm test', 'age_ms': 12000},
             ],
             'recent': [
-              {'tool': 'Edit', 'label': 'a.rs', 'agent': false, 'age_ms': 0, 'took_ms': 200, 'error': true},
+              {'tool': 'Edit', 'label': 'a.rs', 'took_ms': 200, 'error': true},
             ],
             'background': [
               {'kind': 'shell', 'label': 'npm run dev', 'status': 'running', 'age_ms': 180000},
@@ -48,42 +35,17 @@ void main() {
           ],
         },
       })));
-      expect(answer.seq, '4.ab');
-      final lines = focusLines(answer.card);
-      expect(lines.first, isA<FocusHead>().having((h) => h.title, 'title', 'Claude').having((h) => h.note, 'note', '%14'));
-      final r = rows(lines);
-      expect([for (final x in r) x.$1], ['상태', '경로', '모델', '문맥', '승인', '도구', '최근', '백그라운드', '포트']);
-      expect(r[0].$2, '승인 기다림');
-      expect(r[1].$2, '~/work/repo');
-      expect(r[2].$2, 'claude-opus-5-5 · high');
-      expect(r[3].$2, '62% · 124k / 200k');
-      expect(r[4].$2, startsWith('Bash · rm -rf build · '));
-      expect(r[5].$2, 'Bash · npm test · 12초');
-      expect(r[6].$2, 'Edit · a.rs · 0.2초 · 실패');
-      expect(r[7].$2, '셸 · npm run dev · 3분');
-      expect(r[8].$2, '5173 · node · Vite App');
-      final warns = [for (final l in lines) if (l is FocusKv && l.warn) l.name];
-      expect(warns, ['상태', '승인', '최근']);
-      expect(lines.whereType<FocusLink>().map((l) => (l.path, l.port)), [('/Users/someone/work/repo', null), (null, 5173)]);
-      // 받은 뒤 흐른 시간은 나이에 더한다.
-      expect(rows(focusLines(answer.card, elapsedMs: 50000))[5].$2, 'Bash · npm test · 1분');
+      final facts = answer.card!.facts!;
+      expect((answer.seq, facts.contextPercent, facts.contextTokens, facts.contextWindow), ('4.ab', 62.0, 124000, 200000));
+      expect((facts.tools.single.label, facts.recent.single.error, facts.background.single.ageMs), ('npm test', true, 180000));
+      expect((facts.askTool, facts.askPreview, answer.card!.ports.single.site), ('Bash', 'rm -rf build', 'Vite App'));
+      expect(answer.card!.model, isEmpty);
     });
 
-    test('셸은 위에 도는 프로그램을, mod 없는 claude 는 도구 칸에 까닭을 단다', () {
-      String head(FocusCard c, {bool alt = false}) => (focusLines(c, altScreen: alt).first as FocusHead).title;
-      expect(head(const FocusCard(pane: '%2', shell: 'zsh')), '셸 · zsh');
-      expect(head(const FocusCard(pane: '%2', shell: 'zsh', program: 'cargo')), 'zsh · cargo 실행 중');
-      expect(head(const FocusCard(pane: '%2', shell: 'zsh', program: 'nvim'), alt: true), '전체 화면 · nvim');
-      expect(head(const FocusCard(pane: '%2', harness: 'codex')), 'Codex');
-      final bare = focusLines(const FocusCard(pane: '%2', harness: 'claude'));
-      expect(bare.whereType<FocusKv>().single, isA<FocusKv>().having((k) => k.value, 'value', isNull));
-    });
-
-    test('못 받은 답은 까닭으로 — 옛 데스크톱·신원 바뀜', () {
+    test('못 받은 답은 까닭으로 — 이전 버전 데스크톱·신원 바뀜', () {
       expect(PaneInfoAnswer.fromJson({'schema': 'kasa.pane-info.v1', 'ok': false, 'error': 'source_changed'}).error, 'source_changed');
       expect(PaneInfoAnswer.fromJson({'ok': true}).error, 'update_needed');
-      final lines = focusLines(null, issue: paneInfoIssue('update_needed'));
-      expect(lines.last, isA<FocusText>().having((t) => t.warn, 'warn', isTrue).having((t) => t.text, 'text', contains('이전 버전')));
+      expect(paneInfoIssue('update_needed'), contains('이전 버전'));
     });
   });
 

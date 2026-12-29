@@ -243,8 +243,8 @@ class _PaletteSheetState extends State<_PaletteSheet> {
             child: ModalLook(
               child: Material(
                 key: const Key('palette'),
-                color: theme.dialogTheme.backgroundColor ?? scheme.surfaceContainerHigh,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Look.dialogRadius)),
+                color: theme.dialogTheme.backgroundColor,
+                shape: theme.dialogTheme.shape,
                 clipBehavior: Clip.antiAlias,
                 child: Column(
                   mainAxisSize: MainAxisSize.min,

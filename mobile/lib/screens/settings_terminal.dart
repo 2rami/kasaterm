@@ -199,10 +199,7 @@ class _Stepper extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return DecoratedBox(
-      decoration: ShapeDecoration(
-        color: theme.colorScheme.surfaceContainerHighest,
-        shape: const StadiumBorder(),
-      ),
+      decoration: TwinTone.of(context).plate(BorderRadius.circular(Look.tap)),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [

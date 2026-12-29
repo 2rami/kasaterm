@@ -5,15 +5,21 @@ import 'package:flutter/material.dart';
 import '../copy_notice.dart';
 import '../look.dart';
 import '../machine_look.dart';
+import '../pane_signal.dart';
+import '../plate.dart';
 import '../my_prompts.dart';
 import '../pane_info.dart';
 import '../server.dart';
+import '../shell_blocks.dart' show tildePath;
 import '../status_style.dart';
+import '../student_art.dart';
+import '../apple_look.dart';
+import 'conversation_view.dart' show toolIcon;
 import 'dev_server.dart' show openShownLink;
 import '../glyphs.dart';
 
-/// 대화 보기 앱바의 Info 단추 — 데스크톱 Info 열의 맨 위 둘(「지금 보는 칸」 카드와 「내 프롬프트」)과
-/// 터미널로 가는 길을 담은 아래 시트. 규칙 정본은 `docs/design.md` 「Info 탭」·「폰 Info 시트」.
+/// 대화 보기 앱바의 칸 정보 단추가 여는 시트 — 누구의 칸이고 지금 어떤가(머리), 「지금」(사실과 도는 일)과 「내가 한 말」을 나눠 보인다.
+/// 규칙 정본은 `docs/design.md` 「폰 Info 시트」.
 Future<void> showPaneInfoSheet(
   BuildContext context, {
   required Server server,
@@ -153,209 +159,286 @@ class _PaneInfoSheetState extends State<PaneInfoSheet> {
     }
   }
 
+  /// 0 은 지금, 1 은 내가 한 말.
+  int _tab = 0;
+
   @override
   Widget build(BuildContext context) {
     final media = MediaQuery.of(context);
     final elapsed = _cardAt == null ? 0 : DateTime.now().difference(_cardAt!).inMilliseconds;
-    final lines = focusLines(_card, issue: _issue, elapsedMs: elapsed);
+    final card = _card, pane = widget.pane;
+    final said = [
+      for (final (i, p) in _prompts.indexed)
+        _PromptRow(
+          prompt: p,
+          last: i == _prompts.length - 1,
+          checked: _checked.contains(p.checkKey),
+          current: identical(p.row, _current),
+          onTap: () => unawaited(_go(p)),
+          onCheck: () => unawaited(_toggle(p)),
+        ),
+    ];
     return ConstrainedBox(
-      constraints: BoxConstraints(maxHeight: media.size.height * 0.85),
+      constraints: BoxConstraints(maxHeight: media.size.height * 0.88),
       child: ListView(
         shrinkWrap: true,
         padding: EdgeInsets.fromLTRB(Look.pagePad, 0, Look.pagePad, Look.pagePad + media.padding.bottom),
         children: [
-          _TerminalRow(onTap: _terminal),
-          const SizedBox(height: 8),
-          _FocusCardView(lines: lines, onLink: _openLink),
-          if (_prompts.isNotEmpty) ...[
-            const SizedBox(height: 8),
-            _SectionHead('내 프롬프트 · ${_prompts.length}개'),
-            for (final p in _prompts)
-              _PromptRow(
-                prompt: p,
-                checked: _checked.contains(p.checkKey),
-                current: identical(p.row, _current),
-                onTap: () => unawaited(_go(p)),
-                onCheck: () => unawaited(_toggle(p)),
-              ),
+          _InfoHead(server: widget.server, pane: pane, facts: card?.facts, onTerminal: _terminal),
+          const SizedBox(height: 14),
+          if (said.isNotEmpty) ...[
+            ChoiceSegments<int>(
+              key: const Key('pane-info-tabs'),
+              segments: [
+                const ButtonSegment(value: 0, label: Text('지금')),
+                ButtonSegment(value: 1, label: Text('내가 한 말 ${said.length}')),
+              ],
+              showSelectedIcon: false,
+              selected: _tab,
+              onChanged: (t) => setState(() => _tab = t),
+            ),
+            const SizedBox(height: 14),
           ],
+          if (_tab == 0) ...[
+            _Facts(pane: pane, card: card, onLink: _openLink),
+            const SizedBox(height: 14),
+            _NowPlate(card: card, issue: _issue, elapsedMs: elapsed),
+          ] else
+            _InfoPlate(children: said),
         ],
       ),
     );
   }
 }
 
-/// 앱바에 있던 「터미널로 보기」 — 설정 줄과 같은 모양.
-class _TerminalRow extends StatelessWidget {
-  const _TerminalRow({required this.onTap});
-  final VoidCallback onTap;
+class _InfoPlate extends StatelessWidget {
+  const _InfoPlate({required this.children});
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) => PlateBox(
+    decoration: TwinTone.of(context).plate(BorderRadius.circular(Look.settingRadius)),
+    child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children),
+  );
+}
+
+/// 누구의 칸이고 지금 어떤가 — 얼굴, 하는 일, 상태. 오른쪽은 터미널로 가는 단추.
+class _InfoHead extends StatelessWidget {
+  const _InfoHead({required this.server, required this.pane, required this.facts, required this.onTerminal});
+  final Server server;
+  final Pane pane;
+  final FocusFacts? facts;
+  final VoidCallback onTerminal;
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return Material(
-      color: TwinTone.of(context).card,
-      borderRadius: Look.corners,
-      child: InkWell(
-        borderRadius: Look.corners,
-        onTap: onTap,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: Look.row1),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 14),
-            child: Row(
-              children: [
-                Icon(Glyphs.terminal, size: Look.iconSize, color: scheme.onSurfaceVariant),
-                const SizedBox(width: 12),
-                const Expanded(child: Text('터미널로 보기', style: TextStyle(fontSize: Look.body))),
-                Icon(Glyphs.chevron_right, size: Look.iconSize, color: scheme.onSurfaceVariant),
-              ],
-            ),
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final mark = CellMark.of(pane, paneSignalOf(pane));
+    return Row(
+      children: [
+        ClipOval(
+          child: ColoredBox(
+            color: scheme.onSurface.withValues(alpha: 0.08),
+            child: StudentFace.of(pane, server: server, size: 52),
           ),
         ),
-      ),
+        const SizedBox(width: 13),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(pane.mapTitle, maxLines: 2, overflow: TextOverflow.ellipsis, style: theme.textTheme.titleMedium),
+              const SizedBox(height: 3),
+              Row(
+                children: [
+                  Text(pane.displayName, style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant)),
+                  if (mark != null) ...[const SizedBox(width: 9), Flexible(child: mark)],
+                ],
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(width: 8),
+        Semantics(
+          button: true,
+          label: '터미널로 보기',
+          child: PlateBox(
+            decoration: TwinTone.of(context).plate(BorderRadius.circular(22)),
+            child: InkWell(key: const Key('pane-info-terminal'), onTap: onTerminal, child: SizedBox.square(dimension: 44, child: Icon(Glyphs.terminal, size: 20))),
+          ),
+        ),
+      ],
     );
   }
 }
 
-/// 「지금 보는 칸」 — 머리(칸 종류 · 칸 id) 아래 「이름 · 값」 표. 데스크톱 카드와 같은 줄, 폰 글 크기.
-class _FocusCardView extends StatelessWidget {
-  const _FocusCardView({required this.lines, required this.onLink});
-  final List<FocusLine> lines;
+String _count(int n) => n >= 1000000
+    ? '${(n / 1000000).toStringAsFixed(n % 1000000 == 0 ? 0 : 1)}M'
+    : n >= 1000
+    ? '${n ~/ 1000}k'
+    : '$n';
+
+/// 이 칸의 사실 — 문맥이 얼마나 찼나, 모델, 폴더, 떠 있는 서버. 폴더는 경로를 복사하고 서버는 연다.
+class _Facts extends StatelessWidget {
+  const _Facts({required this.pane, required this.card, required this.onLink});
+  final Pane pane;
+  final FocusCard? card;
   final ValueChanged<FocusLink> onLink;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    final warnInk = machineInk(StatusStyle.attention, scheme.surface);
-    final dim = scheme.onSurfaceVariant;
-    return Container(
-      padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
-      decoration: BoxDecoration(color: TwinTone.of(context).card, borderRadius: Look.corners),
-      child: LayoutBuilder(
-        builder: (context, box) {
-          // 이름 칸은 폭의 36%(최대 84) — 데스크톱 Info 표.
-          final nameW = (box.maxWidth * 0.36).clamp(0.0, 84.0);
-          Widget kv(String name, Widget value, {VoidCallback? onTap}) {
-            final row = ConstrainedBox(
-              constraints: BoxConstraints(minHeight: onTap == null ? 26 : Look.tap),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.center,
-                children: [
-                  SizedBox(width: nameW, child: Text(name, style: TextStyle(fontSize: Look.sub, color: dim))),
-                  Expanded(child: value),
-                ],
-              ),
-            );
-            return onTap == null ? row : InkWell(onTap: onTap, borderRadius: BorderRadius.circular(Look.radiusSm), child: row);
-          }
-
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              for (final line in lines)
-                switch (line) {
-                  FocusHead(:final title, :final note) => Padding(
-                      padding: const EdgeInsets.only(bottom: 4),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: Text(title, style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600)),
-                          ),
-                          if (note.isNotEmpty) Text(note, style: TextStyle(fontSize: Look.sub, color: dim)),
-                        ],
-                      ),
-                    ),
-                  FocusText(:final text, :final warn) => Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 4),
-                      child: Text(text, style: TextStyle(fontSize: Look.sub, color: warn ? warnInk : dim)),
-                    ),
-                  FocusKv(:final name, :final value, :final tip, :final warn) => Tooltip(
-                      message: tip,
-                      triggerMode: tip.isEmpty ? TooltipTriggerMode.manual : TooltipTriggerMode.longPress,
-                      child: kv(
-                        name,
-                        Text(
-                          value ?? '—',
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: Look.sub,
-                            color: value == null ? scheme.outline : (warn ? warnInk : scheme.onSurface),
-                          ),
-                        ),
-                      ),
-                    ),
-                  FocusLink(:final name, :final value) => kv(
-                      name,
-                      Text(value, maxLines: 2, overflow: TextOverflow.ellipsis,
-                          style: TextStyle(fontSize: Look.sub, color: scheme.primary)),
-                      onTap: () => onLink(line),
-                    ),
-                },
-            ],
-          );
-        },
+    final facts = card?.facts, percent = facts?.contextPercent;
+    final cwd = card?.cwd ?? pane.cwd;
+    Widget line(IconData icon, String name, String value, {VoidCallback? onTap, Widget? below}) => InkWell(
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 12, 12, 12),
+        child: Column(
+          children: [
+            Row(
+              children: [
+                Icon(icon, size: 19, color: scheme.primary),
+                const SizedBox(width: 12),
+                Text(name, style: theme.textTheme.bodyMedium),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(value, textAlign: TextAlign.right, maxLines: 1, overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodyMedium?.copyWith(color: scheme.onSurfaceVariant)),
+                ),
+                if (onTap != null) ...[const SizedBox(width: 5), Icon(Glyphs.chevron_right, size: 15, color: scheme.outline)],
+              ],
+            ),
+            ?below,
+          ],
+        ),
       ),
     );
+    final lines = [
+      if (percent != null)
+        line(
+          Glyphs.description_outlined,
+          '문맥',
+          '${percent.toStringAsFixed(0)}% · ${_count(facts!.contextTokens ?? 0)} / ${_count(facts.contextWindow ?? 0)}',
+          below: Padding(
+            padding: const EdgeInsets.only(top: 9, left: 31),
+            child: LinearProgressIndicator(
+              value: percent / 100,
+              minHeight: 5,
+              borderRadius: BorderRadius.circular(3),
+              color: percent >= 80 ? StatusStyle.attention : scheme.primary,
+              backgroundColor: scheme.onSurface.withValues(alpha: 0.12),
+            ),
+          ),
+        ),
+      line(Glyphs.build_outlined, '모델', [pane.modelLabel ?? card?.model ?? '', pane.effortLabel ?? card?.effort ?? ''].where((s) => s.isNotEmpty).join(' · ')),
+      if (cwd.isNotEmpty) line(Glyphs.tab_docs, '폴더', tildePath(cwd), onTap: () => onLink(FocusLink('경로', cwd, path: cwd))),
+      for (final p in card?.ports ?? const <FocusPort>[])
+        line(Glyphs.public, '서버', ':${p.port} ${p.site}', onTap: () => onLink(FocusLink('포트', '${p.port}', port: p.port))),
+    ];
+    return _InfoPlate(children: [
+      for (final (i, l) in lines.indexed) ...[if (i > 0) Divider(indent: 45, height: 1, color: scheme.outline.withValues(alpha: 0.6)), l],
+    ]);
   }
 }
 
-class _SectionHead extends StatelessWidget {
-  const _SectionHead(this.text);
-  final String text;
+/// 지금 도는 것부터 방금 끝난 것까지 — 도구마다 한 줄. 도는 것은 시간이 흐르고, 끝난 것은 걸린 시간만 남는다.
+class _NowPlate extends StatelessWidget {
+  const _NowPlate({required this.card, required this.issue, required this.elapsedMs});
+  final FocusCard? card;
+  final String? issue;
+  final int elapsedMs;
+
+  static String _took(int ms) => ms < 1000 ? '${(ms / 1000).toStringAsFixed(1)}초' : focusSeconds(ms ~/ 1000);
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return SizedBox(
-      height: 30,
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final facts = card?.facts;
+    Widget row(IconData icon, String name, String label, String time, {Color? tone, bool dim = false}) => Padding(
+      padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
       child: Row(
         children: [
-          Text(text, style: TextStyle(fontSize: Look.chip, color: scheme.onSurfaceVariant)),
-          const SizedBox(width: 8),
-          Expanded(child: Divider(height: 1, color: scheme.outlineVariant)),
+          Icon(icon, size: 17, color: tone ?? scheme.onSurfaceVariant),
+          const SizedBox(width: 11),
+          Expanded(
+            child: Text.rich(
+              TextSpan(children: [
+                TextSpan(text: name, style: TextStyle(fontWeight: FontWeight.w600, color: dim ? scheme.onSurfaceVariant : scheme.onSurface)),
+                if (label.isNotEmpty) TextSpan(text: '  $label', style: TextStyle(color: scheme.onSurfaceVariant)),
+              ]),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.bodySmall,
+            ),
+          ),
+          const SizedBox(width: 10),
+          Text(time, style: theme.textTheme.labelSmall?.copyWith(color: tone ?? scheme.onSurfaceVariant)),
         ],
       ),
     );
+    String age(int ms) => focusSeconds((ms + elapsedMs) ~/ 1000);
+    final busy = StatusStyle.successText(scheme);
+    final rows = [
+      if (facts?.askTool != null)
+        row(Glyphs.error_outline, '승인', '${facts!.askTool} ${facts.askPreview}', age(facts.askAgeMs), tone: StatusStyle.attention),
+      for (final t in facts?.tools ?? const <FocusTool>[]) row(toolIcon(t.tool), t.tool, t.label, age(t.ageMs), tone: busy),
+      for (final t in facts?.background ?? const <FocusTask>[])
+        row(Glyphs.checklist, '뒤에서', t.label.isEmpty ? t.kind : t.label, age(t.ageMs), tone: scheme.primary),
+      for (final t in (facts?.recent ?? const <FocusTool>[]).take(3))
+        row(toolIcon(t.tool), t.tool, t.label, _took(t.tookMs ?? 0), dim: true, tone: t.error ? scheme.error : null),
+    ];
+    final note = issue ??
+        (card == null
+            ? '읽는 중이에요'
+            : facts == null
+            ? '이 칸은 지금 하는 일을 알려 오지 않아요'
+            : rows.isEmpty
+            ? '지금은 쉬고 있어요'
+            : null);
+    if (note != null) {
+      rows.insert(0, Padding(
+        padding: const EdgeInsets.all(14),
+        child: Text(note, style: theme.textTheme.bodySmall?.copyWith(
+          color: issue == null ? scheme.onSurfaceVariant : machineInk(StatusStyle.attention, scheme.surface))),
+      ));
+    }
+    return _InfoPlate(children: rows);
   }
 }
 
-/// 「내 프롬프트」 한 줄 — 왼쪽 체크칸(누름 44), 첫 줄, 오른쪽 친 시각. 지금 맨 위에 보이는 질문은 왼쪽 막대와 강조 글자.
+/// 내가 한 말 한 줄 — 누르면 대화의 그 자리로 간다. 왼쪽 동그라미는 끝낸 것 표시, 지금 대화가 서 있는 말은 강조색이다.
 class _PromptRow extends StatelessWidget {
   const _PromptRow({
     required this.prompt,
+    required this.last,
     required this.checked,
     required this.current,
     required this.onTap,
     required this.onCheck,
   });
   final MyPrompt prompt;
-  final bool checked;
-  final bool current;
+  final bool last, checked, current;
   final VoidCallback onTap;
   final VoidCallback onCheck;
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final mute = scheme.outline;
-    final ink = current ? scheme.primary : (checked ? mute : scheme.onSurface);
-    final first = prompt.text.trim().split('\n').first;
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final dim = scheme.onSurfaceVariant;
     return InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(Look.radiusSm),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: Look.tap),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: current ? scheme.primary.withValues(alpha: 0.12) : null,
+          border: last ? null : Border(bottom: BorderSide(color: scheme.outline.withValues(alpha: 0.5))),
+        ),
         child: Row(
           children: [
-            SizedBox(
-              width: 6,
-              child: current
-                  ? Container(width: 2, height: 12, color: scheme.primary)
-                  : null,
-            ),
             Semantics(
               checked: checked,
               label: checked ? '체크 풀기' : '끝낸 것으로 체크',
@@ -363,42 +446,41 @@ class _PromptRow extends StatelessWidget {
                 onTap: onCheck,
                 radius: 20,
                 child: SizedBox(
-                  width: Look.tap,
-                  height: Look.tap,
+                  width: 46,
+                  height: 50,
                   child: Icon(
-                    checked ? Glyphs.check_box : Glyphs.check_box_outline_blank,
-                    size: Look.iconSize,
-                    color: checked ? StatusStyle.successText(scheme) : mute,
+                    checked ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded,
+                    size: 20,
+                    color: checked ? StatusStyle.successText(scheme) : scheme.outline,
                   ),
                 ),
               ),
             ),
-            if (prompt.asked != null)
-              Padding(
-                padding: const EdgeInsets.only(right: 6),
-                child: Text('답', style: TextStyle(fontSize: Look.chip, color: mute)),
-              ),
             Expanded(
               child: Text(
-                first,
-                maxLines: 2,
+                prompt.text.trim().split('\n').first,
+                maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: Look.sub + 1,
-                  color: ink,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: current ? scheme.primary : (checked ? dim : scheme.onSurface),
                   fontWeight: current ? FontWeight.w600 : null,
-                  decoration: checked ? TextDecoration.lineThrough : null,
-                  decorationColor: mute,
                 ),
               ),
             ),
-            if (prompt.at != null) ...[
-              const SizedBox(width: 8),
-              Text(promptClock(prompt.at!), style: TextStyle(fontSize: Look.chip, color: mute)),
+            if (prompt.at case final at?) ...[
+              const SizedBox(width: 10),
+              Text(_when(at), style: theme.textTheme.labelSmall?.copyWith(color: dim, fontWeight: FontWeight.w400)),
             ],
+            const SizedBox(width: 14),
           ],
         ),
       ),
     );
+  }
+
+  /// 오늘 한 말은 시각만.
+  static String _when(DateTime at) {
+    final now = DateTime.now(), full = promptClock(at);
+    return at.year == now.year && at.month == now.month && at.day == now.day ? full.split(' ').last : full;
   }
 }

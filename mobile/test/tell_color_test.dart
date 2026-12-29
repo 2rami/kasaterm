@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:kasaterm_mobile/conversation.dart';
+import 'package:kasaterm_mobile/look.dart';
 import 'package:kasaterm_mobile/main.dart';
 import 'package:kasaterm_mobile/screens/controls.dart';
 import 'package:kasaterm_mobile/screens/conversation_view.dart';
@@ -48,7 +49,7 @@ void main() {
         null,
         senderFill(context, const Color(0xff4c6ef5)),
       ]);
-      final plain = SpeechBubble.otherFill(context);
+      final plain = TwinTone.of(context).card;
       final tinted = senderFill(context, const Color(0xfff2a0c0));
       expect(tinted, isNot(plain));
       expect(tester.takeException(), isNull);

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'contrast.dart';
+import 'plate.dart';
 
 ({Color fill, Color line, Color ink}) settingsButtonColors(
   ColorScheme scheme, {
@@ -208,12 +209,6 @@ abstract final class Look {
   /// 끊긴 기기의 지난 방 — 판 전체를 이만큼만 비친다. 지금 일처럼 읽히지 않되 이름·얼굴은 알아볼 만큼.
   static const staleFade = 0.55;
 
-  /// 판 그림자(밝은 테마) — 검정 알파·흐림·아래. 어두운 테마는 그림자 대신 `border` [cardEdge] 테.
-  static const cardShadow = 0.06;
-  static const cardBlur = 18.0;
-  static const cardDrop = 6.0;
-  static const cardEdge = 0.6;
-
   // 대화와 모달은 A 이전 모습이다(design.md 「예외 — 대화와 모달」).
   static const bubbleRadius = 16.0;
 
@@ -307,9 +302,10 @@ class TwinTone extends ThemeExtension<TwinTone> {
     required this.skyInk,
     required this.amberInk,
     required this.card,
-    required this.cardShadow,
-    required this.cardEdge,
+    required this.dark,
   });
+
+  final bool dark;
 
   /// 그림에서 뽑은 원래 두 색 — 언니 비옷·우산 하늘 칸, 동생 비옷·우산 호박 칸.
   static const sky = Color(0xff8ccbf5);
@@ -321,8 +317,8 @@ class TwinTone extends ThemeExtension<TwinTone> {
   /// 물 위 그림 — 대비 3:1 까지 민 두 색.
   final Color skyInk, amberInk;
 
-  /// 판(방·설정 묶음) 채움·그림자·테. 그림자가 없는 테마는 투명, 테가 없는 테마도 투명이다.
-  final Color card, cardShadow, cardEdge;
+  /// 판(방·설정 묶음·말풍선) 채움.
+  final Color card;
 
   /// 판은 바탕에서 떠 보여야 한다 — 데스크톱 팔레트의 `surface` 는 대개 바탕보다 어두워(Dark #1a1d23 < #252c35,
   /// 라테도) 그대로 깔면 꺼져 보였다. 어두운 테마는 데스크톱 `panel_bg`(바탕·`surface_hover` 반반), 밝은 테마는
@@ -331,7 +327,6 @@ class TwinTone extends ThemeExtension<TwinTone> {
     required Brightness brightness,
     required Color surfaceHigh,
     required Color background,
-    required Color outline,
   }) {
     final dark = brightness == Brightness.dark;
     final card = dark
@@ -346,12 +341,7 @@ class TwinTone extends ThemeExtension<TwinTone> {
       skyInk: enforceContrast(sky, skyWash, 3),
       amberInk: enforceContrast(amber, amberWash, 3),
       card: card,
-      cardShadow: dark
-          ? Colors.transparent
-          : Colors.black.withValues(alpha: Look.cardShadow),
-      cardEdge: dark
-          ? outline.withValues(alpha: Look.cardEdge)
-          : Colors.transparent,
+      dark: dark,
     );
   }
 
@@ -362,7 +352,6 @@ class TwinTone extends ThemeExtension<TwinTone> {
           brightness: t.brightness,
           surfaceHigh: t.colorScheme.surfaceContainerHigh,
           background: t.scaffoldBackgroundColor,
-          outline: t.colorScheme.outline,
         );
   }
 
@@ -370,21 +359,12 @@ class TwinTone extends ThemeExtension<TwinTone> {
   (Color wash, Color ink) pick(int i) =>
       i.isEven ? (skyWash, skyInk) : (amberWash, amberInk);
 
+  /// 앱의 모든 판 — 뜻이 있는 색만 [color]·[edge] 로 바꾼다.
+  Plate plate(BorderRadius radius, {Color? color, Color? edge}) =>
+      Plate(color: color ?? card, radius: radius, dark: dark, edge: edge);
+
   /// 방·설정 묶음의 둥근 판.
-  BoxDecoration cardBox() => BoxDecoration(
-    color: card,
-    borderRadius: Look.cardCorners,
-    border: cardEdge.a == 0 ? null : Border.all(color: cardEdge),
-    boxShadow: cardShadow.a == 0
-        ? null
-        : [
-            BoxShadow(
-              color: cardShadow,
-              blurRadius: Look.cardBlur,
-              offset: const Offset(0, Look.cardDrop),
-            ),
-          ],
-  );
+  Plate cardBox() => plate(Look.cardCorners);
 
   @override
   TwinTone copyWith() => this;
@@ -399,8 +379,7 @@ class TwinTone extends ThemeExtension<TwinTone> {
       skyInk: m(skyInk, other.skyInk),
       amberInk: m(amberInk, other.amberInk),
       card: m(card, other.card),
-      cardShadow: m(cardShadow, other.cardShadow),
-      cardEdge: m(cardEdge, other.cardEdge),
+      dark: t < 0.5 ? dark : other.dark,
     );
   }
 }

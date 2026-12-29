@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../look.dart';
+import '../plate.dart';
 import '../server.dart';
 import '../student_art.dart';
 import '../glyphs.dart';
@@ -102,8 +103,8 @@ class _HubDragItemState extends State<HubDragItem> {
           },
           child: Material(
             elevation: 8,
-            color: scheme.surfaceContainerHigh,
-            borderRadius: Look.corners,
+            color: TwinTone.of(context).card,
+            shape: PlateShape(borderRadius: Look.corners, dark: TwinTone.of(context).dark),
             child: SizedBox(
               width: 184,
               height: feedbackHeight,
@@ -225,8 +226,8 @@ class HubActionDock extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     return Material(
       elevation: 8,
-      color: scheme.surfaceContainerHigh,
-      borderRadius: Look.corners,
+      color: TwinTone.of(context).card,
+      shape: PlateShape(borderRadius: Look.corners, dark: TwinTone.of(context).dark),
       child: Padding(
         padding: const EdgeInsets.all(8),
         child: Column(

@@ -111,6 +111,15 @@ Future<void> loadFonts() async {
   }
 }
 
+/// 키 줄만 굴려 그 키를 보인다. `ensureVisible` 은 바깥의 쪽 넘김까지 굴린다.
+Future<void> showKey(WidgetTester tester, Finder key) async {
+  final bar = find.ancestor(of: key, matching: find.byType(Scrollable)).first;
+  for (var i = 0; i < 20 && key.hitTestable().evaluate().isEmpty; i++) {
+    await tester.drag(bar, const Offset(-60, 0));
+    await tester.pump();
+  }
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(loadFonts);

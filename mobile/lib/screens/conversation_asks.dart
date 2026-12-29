@@ -8,6 +8,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../approvals.dart';
 import '../conversation.dart';
 import '../login_link.dart';
+import '../glass.dart';
 import '../look.dart';
 import '../relay_account.dart';
 import '../server.dart';
@@ -260,22 +261,33 @@ class _ConversationAsksState extends State<ConversationAsks> {
   }
 }
 
-/// 선택지 카드와 같은 판 — 판 색 모서리 18, 주의색 테(docs/design.md 「대화 보기」).
+/// 대화 위에 떠서 답을 기다리는 카드의 유리 판(승인·질문·선택지) — 테 색이 누가 부르는지 말한다.
+class AskGlass extends StatelessWidget {
+  const AskGlass({super.key, required this.edge, required this.child});
+  final Color edge;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Glass(
+    radius: Look.cardCorners,
+    thick: true,
+    child: DecoratedBox(
+      position: DecorationPosition.foreground,
+      decoration: BoxDecoration(borderRadius: Look.cardCorners, border: Border.all(color: edge)),
+      child: child,
+    ),
+  );
+}
+
 class _AskFrame extends StatelessWidget {
   const _AskFrame({required this.child, required this.border});
   final Widget child;
   final Color border;
 
   @override
-  Widget build(BuildContext context) => Container(
-    margin: const EdgeInsets.fromLTRB(12, 0, 12, 6),
-    padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
-    decoration: BoxDecoration(
-      color: TwinTone.of(context).card,
-      borderRadius: Look.cardCorners,
-      border: Border.all(color: border),
-    ),
-    child: child,
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
+    child: AskGlass(edge: border, child: Padding(padding: const EdgeInsets.fromLTRB(12, 10, 12, 10), child: child)),
   );
 }
 

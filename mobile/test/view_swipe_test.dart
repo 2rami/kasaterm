@@ -6,7 +6,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kasaterm_mobile/grid_select.dart';
 import 'package:kasaterm_mobile/screens/conversation_view.dart';
-import 'package:kasaterm_mobile/screens/pane_info_sheet.dart';
 import 'package:kasaterm_mobile/screens/shell_blocks_view.dart';
 import 'package:kasaterm_mobile/screens/terminal.dart';
 import 'package:kasaterm_mobile/server.dart';
@@ -179,11 +178,11 @@ Future<void> _open(
   await tester.pumpAndSettle();
 }
 
-/// 대화 쪽에서 터미널로 — 앱바의 칸 정보 시트 안 「터미널로 보기」.
+/// 대화 쪽에서 터미널로 — 앱바의 칸 정보 시트 머리의 터미널 단추.
 Future<void> _toTerminal(WidgetTester tester) async {
   await tester.tap(find.byTooltip('칸 정보'));
   await tester.pumpAndSettle();
-  await tester.tap(find.descendant(of: find.byType(PaneInfoSheet), matching: find.text('터미널로 보기')));
+  await tester.tap(find.byKey(const Key('pane-info-terminal')));
   await tester.pumpAndSettle();
 }
 

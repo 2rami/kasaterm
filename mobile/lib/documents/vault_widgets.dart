@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../look.dart';
+import '../plate.dart';
 import '../twins_loading.dart';
 
 class VaultPanel extends StatelessWidget {
@@ -8,12 +9,7 @@ class VaultPanel extends StatelessWidget {
   final Widget child;
 
   @override
-  Widget build(BuildContext context) => Material(
-    color: TwinTone.of(context).card,
-    shape: RoundedRectangleBorder(borderRadius: Look.cardCorners),
-    clipBehavior: Clip.antiAlias,
-    child: child,
-  );
+  Widget build(BuildContext context) => PlateBox(decoration: TwinTone.of(context).cardBox(), child: child);
 }
 
 class VaultSection extends StatelessWidget {

@@ -7,6 +7,7 @@ import '../glyphs.dart';
 import '../hub_menu.dart';
 import '../hub_model.dart';
 import '../look.dart';
+import '../plate.dart';
 import '../machine_look.dart';
 import '../pane_signal.dart';
 import '../status_style.dart';
@@ -273,7 +274,7 @@ Future<String?> showHubDevices(
             color: plate,
             elevation: 14,
             shadowColor: Colors.black,
-            borderRadius: Look.cardCorners,
+            shape: PlateShape(borderRadius: Look.cardCorners, dark: theme.brightness == Brightness.dark),
             clipBehavior: Clip.antiAlias,
             child: ConstrainedBox(
               constraints: BoxConstraints(maxHeight: math.max(160, media.size.height - anchor.bottom - media.padding.bottom - 24)),

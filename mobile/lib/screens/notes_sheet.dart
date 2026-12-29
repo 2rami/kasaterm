@@ -740,7 +740,7 @@ class _ReplyQuote extends StatelessWidget {
       padding: EdgeInsets.only(top: earlier ? 2 : 6, bottom: earlier ? 4 : 0),
       child: Container(
         padding: const EdgeInsets.fromLTRB(10, 6, 10, 6),
-        decoration: BoxDecoration(color: scheme.surfaceContainerHigh, borderRadius: Look.smallCorners),
+        decoration: TwinTone.of(context).plate(Look.smallCorners),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [

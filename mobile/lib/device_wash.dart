@@ -34,7 +34,6 @@ ThemeData washedTheme(ThemeData theme, Color? tint) {
         brightness: theme.brightness,
         surfaceHigh: washGround(high, tint, theme.brightness),
         background: ground,
-        outline: scheme.outline,
       ),
     ],
   );

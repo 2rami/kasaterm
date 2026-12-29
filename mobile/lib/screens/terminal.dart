@@ -786,6 +786,9 @@ class _TerminalScreenState extends State<TerminalScreen> {
     }
   }
 
+  /// 떠 있는 대화 입력줄의 높이.
+  double _chatFoot = 0;
+
   Widget _page(int index, int shown, Widget child) => _KeepPage(
     child: TickerMode(enabled: _paging || index == shown, child: child),
   );
@@ -816,18 +819,25 @@ class _TerminalScreenState extends State<TerminalScreen> {
       // 자판이 뜨면 머리를 앱바 한 줄로 접는다 — 글 보이는 높이가 307pt(35%)까지 줄었다. 아이패드 나뉜 화면도
       // 늘 접는다 — 폰 머리 56 에 얼굴 40 은 터미널 위에 큰 띠로 얹혀 보였다(Rex 는 작은 알약 몇 개뿐이다).
       final compact = MediaQuery.viewInsetsOf(context).bottom > 0 || PadSplit.inDetail(context);
+      final ground = chat
+          ? theme.scaffoldBackgroundColor
+          : TerminalPalette.forViewer(context, mode: phoneThemeMode.value, source: s.tokens).bg;
       return _StudentFrame(
         accent: accent,
         child: Scaffold(
           // 터미널 보기는 머리와 키 줄까지 격자와 한 바탕이다 — 화면 바탕을 그대로 두면 글 둘레에 더 어두운 띠가 선다.
-          backgroundColor: chat ? null : TerminalPalette.forViewer(context, mode: phoneThemeMode.value, source: s.tokens).bg,
+          backgroundColor: ground,
+          // 대화는 앱바 뒤로도 흐른다. 터미널·명령 쪽은 안전 영역이 앱바 높이를 비켜 준다.
+          extendBodyBehindAppBar: true,
           appBar: AppBar(
+            backgroundColor: Colors.transparent,
             // 아이패드 나뉜 화면에선 뒤로 자리가 목록 접기다 — 칸은 목록 옆에 계속 열려 있다(Rex).
             leading: PadSplit.listToggle(context),
             titleSpacing: 0,
             toolbarHeight: compact ? Look.tap : Look.appBarH,
             // 일하는 칸의 비는 본문을 덮지 않고 머리줄에 떨어져 밑선에서 튄다 — 데스크톱 창과 같다. 글과 단추 뒤로 지난다.
-            flexibleSpace: Align(
+            // 대화 쪽은 대화가 제 위쪽 바탕을 그린다 — 붙는 말이 그 위에 떠야 한다.
+            flexibleSpace: ColoredBox(color: chat ? Colors.transparent : ground, child: Align(
               alignment: Alignment.bottomCenter,
               child: SizedBox(
                 height: compact ? Look.tap : Look.appBarH,
@@ -844,7 +854,7 @@ class _TerminalScreenState extends State<TerminalScreen> {
                   ),
                 ),
               ),
-            ),
+            )),
             title: Row(
               children: [
                 // 화면의 주인공은 프사(사진) — 목록의 도트가 여기로 날아와 얼굴이 된다.
@@ -968,122 +978,147 @@ class _TerminalScreenState extends State<TerminalScreen> {
               ),
             ],
           ),
-          body: SafeArea(
-            child: Column(
-              children: [
-                Expanded(
-                  child: NotificationListener<ScrollNotification>(
-                    onNotification: _onPageScroll,
-                    child: RawGestureDetector(
-                      behavior: HitTestBehavior.translucent,
-                      gestures: _swipeGestures,
-                      child: PageView(
-                        controller: _pages,
-                        physics: const NeverScrollableScrollPhysics(),
-                        children: [
-                          // 좌우 숨 — 글자가 화면 끝에 닿으면 답답하고, 0열에 잉크가 있는 글자가
-                          // 잘려 보인다. 학생색 테는 화면 가장자리의 _StudentFrame 이 두른다.
-                          _page(
-                            0,
-                            chat ? 1 : 0,
-                            Padding(
-                              padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
-                              child: SelectionArea(
-                                key: _selection,
-                                focusNode: _selectionFocus,
-                                contextMenuBuilder: gridSelectionMenu,
-                                // 고르기 영역의 가로 끌기(마우스 고르기용)보다 먼저 밀기를 판정한다 —
-                                // 안쪽에 한 벌 더 둔다. 어느 쪽이 이겨도 같은 쪽 넘김이다.
-                                child: _selectable(_termGeometry, _termGeometryBox, RawGestureDetector(
-                                  behavior: HitTestBehavior.translucent,
-                                  gestures: _swipeGestures,
-                                  child: _view(s),
-                                )),
-                              ),
-                            ),
-                          ),
-                          if (blocks)
-                            _page(
-                              1,
-                              chat ? 1 : 0,
-                              ShellBlocksView(
-                                server: widget.server,
-                                pane: pane,
-                                session: s,
-                                onTerminal: _showTerminal,
-                                onCommand: _runCommand,
-                                onDraft: _draftCommand,
-                                input: _chatInput,
-                                bottomTick: _bottomTick,
-                                active: _paging || chat,
-                              ),
-                            ),
-                          if (canChat)
-                            _page(
-                              1,
-                              chat ? 1 : 0,
-                              WeatherScene(
-                                child: SelectionArea(
-                                  key: _chatSelection,
-                                  focusNode: _chatSelectionFocus,
-                                  contextMenuBuilder: _chatSelectionMenu,
-                                  child: _selectable(_chatGeometry, _chatGeometryBox, RawGestureDetector(
-                                    behavior: HitTestBehavior.translucent,
-                                    gestures: _swipeGestures,
-                                    child: ConversationView(
-                                      server: widget.server,
-                                      conversation: _conversation,
-                                      jump: _jump,
-                                      pane: pane,
-                                      session: s,
-                                      accent: accent,
-                                      senderAccents: s.tokens?.characterAccents ?? const {},
-                                      onTerminal: _showTerminal,
-                                      bottomTick: _bottomTick,
-                                      active: _paging || chat,
-                                      draft: _chatInput,
-                                    ),
-                                  )),
-                                ),
-                              ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
+          body: Builder(
+            builder: (context) => NotificationListener<ScrollNotification>(
+              onNotification: _onPageScroll,
+              child: PageView(
+                controller: _pages,
+                physics: const NeverScrollableScrollPhysics(),
+                children: [
+                  _page(0, chat ? 1 : 0, _terminalPage(s, pane, chat: chat)),
+                  if (blocks) _page(1, chat ? 1 : 0, _blocksPage(s, pane, chat: chat)),
+                  if (canChat) _page(1, chat ? 1 : 0, _chatPage(context, s, pane, accent: accent, chat: chat)),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    },
+  );
+
+  /// 옆으로 밀어 쪽을 넘기는 자리 — 글이 있는 곳뿐이다. 키 줄은 제가 옆으로 굴러 같이 두면 키를 찾다 쪽이 넘어간다.
+  Widget _swipeArea(Widget child) => RawGestureDetector(
+    behavior: HitTestBehavior.translucent,
+    gestures: _swipeGestures,
+    child: child,
+  );
+
+  /// 쪽마다 제 입력줄을 데리고 있다 — 한 입력줄이 바뀌면 터미널 쪽의 높이가 따라 변해 원본 격자까지 다시 접힌다.
+  Widget _terminalPage(TermSession s, Pane pane, {required bool chat}) => SafeArea(
+    child: Column(
+      children: [
+        Expanded(
+          // 좌우 숨 — 글자가 화면 끝에 닿으면 답답하고, 0열에 잉크가 있는 글자가
+          // 잘려 보인다. 학생색 테는 화면 가장자리의 _StudentFrame 이 두른다.
+          child: _swipeArea(Padding(
+            padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
+            child: SelectionArea(
+              key: _selection,
+              focusNode: _selectionFocus,
+              contextMenuBuilder: gridSelectionMenu,
+              // 고르기 영역의 가로 끌기(마우스 고르기용)보다 먼저 밀기를 판정한다 —
+              // 안쪽에 한 벌 더 둔다. 어느 쪽이 이겨도 같은 쪽 넘김이다.
+              child: _selectable(_termGeometry, _termGeometryBox, RawGestureDetector(
+                behavior: HitTestBehavior.translucent,
+                gestures: _swipeGestures,
+                child: _view(s),
+              )),
+            ),
+          )),
+        ),
+        if (s.note != null) _NoteBar(text: s.note!),
+        // 자동 초점은 입력칸이 처음 뜰 때가 아니라 그 뒤 첫 의존 변화(자판 높이 등)에 걸린다 — 덮인 채로
+        // 걸리면 찾기 판이 닫히며 위에 연 페이지 밑에서 자판을 끌어올렸다. 맨 위일 때만.
+        StayPut(child: _terminalComposer(s, pane, autofocus: !chat && ModalRoute.isCurrentOf(context) != false)),
+      ],
+    ),
+  );
+
+  Widget _blocksPage(TermSession s, Pane pane, {required bool chat}) => SafeArea(
+    child: Column(
+      children: [
+        Expanded(
+          child: _swipeArea(ShellBlocksView(
+            server: widget.server,
+            pane: pane,
+            session: s,
+            onTerminal: _showTerminal,
+            onCommand: _runCommand,
+            onDraft: _draftCommand,
+            input: _chatInput,
+            bottomTick: _bottomTick,
+            active: _paging || chat,
+          )),
+        ),
+        if (s.note != null) _NoteBar(text: s.note!),
+        StayPut(child: ChatComposer(
+          controller: _chatInput,
+          focusNode: _chatFocus,
+          enabled: s.state != TermState.gone && !_sending && !_attaching,
+          onSend: () => _send(_chatInput, _chatFocus),
+          hint: '명령 보내기',
+          command: true,
+          stopTip: '멈추기 (ctrl-c)',
+          // 셸은 도는지를 칸 상태로 모른다 — 프롬프트에서 눌러도 줄만 비워 해가 없다.
+          onStop: s.canSend ? () => s.sendText('\x03') : null,
+        )),
+      ],
+    ),
+  );
+
+  /// 대화는 화면을 다 쓰고 앱바와 입력줄이 그 위에 뜬다 — 뒤로 지나는 글과 그림이 유리에 비친다.
+  Widget _chatPage(BuildContext context, TermSession s, Pane pane, {required Color accent, required bool chat}) => SafeArea(
+    top: false,
+    bottom: false,
+    child: Stack(
+      children: [
+        Positioned.fill(
+          child: _swipeArea(WeatherScene(
+            child: SelectionArea(
+              key: _chatSelection,
+              focusNode: _chatSelectionFocus,
+              contextMenuBuilder: _chatSelectionMenu,
+              child: _selectable(_chatGeometry, _chatGeometryBox, RawGestureDetector(
+                behavior: HitTestBehavior.translucent,
+                gestures: _swipeGestures,
+                child: ConversationView(
+                  server: widget.server,
+                  conversation: _conversation,
+                  jump: _jump,
+                  pane: pane,
+                  session: s,
+                  accent: accent,
+                  senderAccents: s.tokens?.characterAccents ?? const {},
+                  onTerminal: _showTerminal,
+                  bottomTick: _bottomTick,
+                  active: _paging || chat,
+                  draft: _chatInput,
+                  top: MediaQuery.paddingOf(context).top,
+                  bottom: _chatFoot,
                 ),
-                if (s.note != null) _NoteBar(text: s.note!),
-                // 두 입력줄을 다 살려 두고 지금 쪽 것만 보인다 — 쓰던 글·초점이 쪽을 바꿔도 남는다.
-                Offstage(
-                  offstage: chat,
-                  // 자동 초점은 입력칸이 처음 뜰 때가 아니라 그 뒤 첫 의존 변화(자판 높이 등)에 걸린다 — 덮인 채로
-                  // 걸리면 찾기 판이 닫히며 위에 연 페이지 밑에서 자판을 끌어올렸다. 맨 위일 때만.
-                  child: _terminalComposer(s, pane, autofocus: !chat && ModalRoute.isCurrentOf(context) != false),
-                ),
-                if (blocks)
-                  Offstage(
-                    offstage: !chat,
-                    child: ChatComposer(
+              )),
+            ),
+          )),
+        ),
+        Positioned(
+          left: 0,
+          right: 0,
+          bottom: 0,
+          child: MeasuredHeight(
+            onHeight: (h) => setState(() => _chatFoot = h),
+            child: ComposerShore(
+              child: StayPut(child: SafeArea(
+                top: false,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (s.note != null) _NoteBar(text: s.note!),
+                    ChatComposer(
                       controller: _chatInput,
                       focusNode: _chatFocus,
-                      enabled:
-                          s.state != TermState.gone && !_sending && !_attaching,
-                      onSend: () => _send(_chatInput, _chatFocus),
-                      hint: '명령 보내기',
-                      command: true,
-                      stopTip: '멈추기 (ctrl-c)',
-                      // 셸은 도는지를 칸 상태로 모른다 — 프롬프트에서 눌러도 줄만 비워 해가 없다.
-                      onStop: s.canSend ? () => s.sendText('\x03') : null,
-                    ),
-                  ),
-                if (canChat)
-                  Offstage(
-                    offstage: !chat,
-                    child: ChatComposer(
-                      controller: _chatInput,
-                      focusNode: _chatFocus,
-                      enabled:
-                          s.state != TermState.gone && !_sending && !_attaching,
+                      header: pane.cwd.isEmpty ? null : ConversationPlace(server: widget.server, pane: pane, session: s),
+                      enabled: s.state != TermState.gone && !_sending && !_attaching,
                       onSend: () => _send(_chatInput, _chatFocus),
                       leading: _photoButton(s, pane, chat: true),
                       // 숨은 동안은 미리보기를 풀지 않는다 — 보이는 순간 다시 그린다.
@@ -1091,17 +1126,16 @@ class _TerminalScreenState extends State<TerminalScreen> {
                       files: chat ? [for (final f in _pendingFiles) f.name] : const [],
                       onRemovePhoto: (i) => _removeAttachment(photo: i),
                       onRemoveFile: (i) => _removeAttachment(file: i),
-                      onStop: pane.isBusy && s.canSend
-                          ? () => s.sendText('\x1b')
-                          : null,
+                      onStop: pane.isBusy && s.canSend ? () => s.sendText('\x1b') : null,
                     ),
-                  ),
-              ],
+                  ],
+                ),
+              )),
             ),
           ),
         ),
-      );
-    },
+      ],
+    ),
   );
 
   /// 키 줄과 그 아래 입력줄. 눕힌 폰은 둘을 한 줄에 — 입력칸 왼쪽, 키 줄 오른쪽(design.md 「터미널」).

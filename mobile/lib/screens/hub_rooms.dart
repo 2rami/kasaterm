@@ -370,7 +370,7 @@ class _HubCellState extends State<HubCell> {
     );
     final here = p != null && widget.current == p.viewKey;
     final cell = DecoratedBox(
-      decoration: BoxDecoration(color: TwinTone.of(context).card, borderRadius: corners),
+      decoration: TwinTone.of(context).plate(corners),
       child: DecoratedBox(
         position: DecorationPosition.foreground,
         decoration: BoxDecoration(

@@ -29,6 +29,7 @@ import 'controls.dart';
 import 'conversation_asks.dart';
 import 'engine_sheet.dart';
 import '../apple_look.dart';
+import '../glass.dart';
 import '../glyphs.dart';
 
 /// 학생 화면의 두 얼굴 — 격자 그대로(터미널)와 다시 그린 쪽(대화, 셸 칸은 명령 묶음). 웹이 「웹 터미널」과
@@ -54,7 +55,11 @@ class ChatComposer extends StatelessWidget {
     this.command = false,
     this.busy = false,
     this.autofocus = false,
+    this.header,
   });
+
+  /// 글칸 위의 한 줄(폴더·모델) — 판 안에 같이 선다.
+  final Widget? header;
 
   /// 보내는 중 — 단추가 돌고 두 번 안 보낸다.
   final bool busy;
@@ -100,6 +105,7 @@ class ChatComposer extends StatelessWidget {
             onRemove: enabled ? onRemovePhoto : null,
             onRemoveFile: enabled ? onRemoveFile : null,
           ),
+        ?header,
         _row(),
       ],
     ),
@@ -118,6 +124,7 @@ class ChatComposer extends StatelessWidget {
             onRemove: enabled ? onRemovePhoto : null,
             onRemoveFile: enabled ? onRemoveFile : null,
           ),
+        ?header,
         _field(composerField(hint)),
         Row(
           children: [
@@ -236,7 +243,7 @@ class _PendingPhotos extends StatelessWidget {
       height: Look.attachThumb,
       constraints: const BoxConstraints(maxWidth: 168),
       padding: const EdgeInsets.fromLTRB(10, 0, 8, 0),
-      decoration: BoxDecoration(color: scheme.surfaceContainerHighest, borderRadius: Look.smallCorners),
+      decoration: TwinTone.of(context).plate(Look.smallCorners),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -325,9 +332,15 @@ class ConversationView extends StatefulWidget {
     this.readOnly = false,
     this.asksOnly = false,
     this.jump,
+    this.top = 0,
+    this.bottom,
   });
 
   final Server server;
+
+  /// 대화 위에 떠 있는 앱바와 입력줄의 높이 — [bottom] 이 있으면 대화가 그 둘 뒤로 흐르고, 폴더·모델 줄은 입력줄이 싣는다.
+  final double top;
+  final double? bottom;
 
   /// 대화 없이 묻는 카드(승인·선택지)만 세운다 — 쪽지 시트가 대화 화면으로 가지 않고 그 자리에서 답하게 한다.
   /// 고르기 판정·키 보내기·mod 결정을 두 곳에 두지 않으려고 같은 보기를 쓴다.
@@ -369,6 +382,12 @@ class _ConversationViewState extends State<ConversationView> {
 
   late final _conv = widget.conversation ?? Conversation();
   final _scroll = ScrollController();
+
+  /// 입력줄 위에 뜬 카드(승인·선택지)의 높이.
+  double _cardsH = 0;
+
+  /// 대화가 이만큼 위에서 끝나야 마지막 말이 떠 있는 것에 가리지 않는다.
+  double get _foot => widget.bottom == null ? 0 : widget.bottom! + _cardsH;
 
   /// 기록 칸(말풍선·답한 질문 등)마다의 열쇠 — 「내 프롬프트」가 그 칸을 찾아 맨 위에 세운다. 도구 묶음은
   /// 받을 때마다 새로 묶여 열쇠가 바뀌니 달지 않는다.
@@ -832,8 +851,16 @@ class _ConversationViewState extends State<ConversationView> {
     for (var tries = 0; tries < 12 && mounted && _scroll.hasClients; tries++) {
       final ctx = key.currentContext;
       if (ctx != null && ctx.mounted) {
-        // 거꾸로 선 목록(맨 아래가 0)이라 칸의 위 끝은 끝쪽 가장자리다 — 1.0 이 화면 맨 위.
-        await Scrollable.ensureVisible(ctx, alignment: 1.0, duration: _rollSettle, curve: Curves.easeOutCubic);
+        // 거꾸로 선 목록(맨 아래가 0)이라 칸의 위 끝은 끝쪽 가장자리다 — 1.0 이 목록 맨 위, 거기서 앱바 높이만큼 덜 간다.
+        final box = ctx.findRenderObject();
+        final reveal = box == null ? null : RenderAbstractViewport.maybeOf(box)?.getOffsetToReveal(box, 1.0).offset;
+        if (reveal == null) return false;
+        final pos = _scroll.position;
+        await _scroll.animateTo(
+          (reveal + widget.top).clamp(pos.minScrollExtent, pos.maxScrollExtent),
+          duration: _rollSettle,
+          curve: Curves.easeOutCubic,
+        );
         if (mounted) setState(() => _flash = (row: row, tick: _flash.tick + 1));
         return true;
       }
@@ -914,7 +941,7 @@ class _ConversationViewState extends State<ConversationView> {
     if (!_scroll.hasClients || !mounted) return null;
     final view = context.findRenderObject();
     if (view is! RenderBox || !view.attached) return null;
-    final top = view.localToGlobal(Offset.zero).dy + 2;
+    final top = view.localToGlobal(Offset.zero).dy + widget.top + 2;
     final list = rows;
     int? start;
     for (final (i, r) in list.indexed) {
@@ -1289,35 +1316,36 @@ class _ConversationViewState extends State<ConversationView> {
     if (widget.asksOnly) {
       return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: cards);
     }
+    final cached = !_cached ? null : Padding(
+      padding: EdgeInsets.fromLTRB(0, 4 + widget.top, 0, 4),
+      child: Text('저장된 대화 · 연결 확인 중', textAlign: TextAlign.center, style: TextStyle(fontSize: Look.sub,
+          color: Theme.of(context).colorScheme.onSurfaceVariant)),
+    );
+    if (widget.bottom case final bottom?) {
+      return Stack(
+        children: [
+          Positioned.fill(child: DismissKeyboard(child: _body(context))),
+          if (cached != null) Positioned(top: 0, left: 0, right: 0, child: cached),
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: bottom,
+            child: MeasuredHeight(
+              onHeight: (h) => setState(() => _cardsH = h),
+              child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: cards),
+            ),
+          ),
+        ],
+      );
+    }
     return Column(
       children: [
-        if (_cached) Padding(
-          padding: const EdgeInsets.symmetric(vertical: 4),
-          child: Text('저장된 대화 · 연결 확인 중', style: TextStyle(fontSize: Look.sub,
-              color: Theme.of(context).colorScheme.onSurfaceVariant)),
-        ),
+        ?cached,
         // 고르는 카드가 높아 대화 쪽이 낮아지면 빈 화면 그림이 넘친다 — 카드를 덮어 그리지 않게 자른다.
         Expanded(child: ClipRect(child: DismissKeyboard(child: _body(context)))),
         ...cards,
         // 셸 명령 쪽과 같은 맥락 줄 — 앱바엔 경로가 들어갈 폭이 없다.
-        if (widget.pane.cwd.isNotEmpty)
-          PlaceLine(
-            cwd: widget.pane.cwd,
-            branch: widget.pane.branch,
-            model: widget.pane.modelLabel,
-            effort: widget.pane.effortLabel,
-            harness: widget.pane.harness,
-            colored: true,
-            onEngine: widget.session.canSend && !widget.pane.isShell
-                ? () => unawaited(showEngineSheet(context, server: widget.server, pane: widget.pane))
-                : null,
-            style: TextStyle(
-              fontFamily: 'TermMono',
-              fontFamilyFallback: Look.flowMonoFallback,
-              fontSize: Look.sub,
-              color: Theme.of(context).colorScheme.onSurfaceVariant,
-            ),
-          ),
+        if (widget.pane.cwd.isNotEmpty) ConversationPlace(server: widget.server, pane: widget.pane, session: widget.session),
       ],
     );
   }
@@ -1376,7 +1404,7 @@ class _ConversationViewState extends State<ConversationView> {
               controller: _scroll,
               reverse: true,
               keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-              padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
+              padding: EdgeInsets.fromLTRB(12, 8 + widget.top, 12, 12 + _foot),
               itemCount: list.length + extra + (older ? 1 : 0),
               itemBuilder: (context, i) {
                 if (i == list.length + extra) {
@@ -1410,10 +1438,12 @@ class _ConversationViewState extends State<ConversationView> {
                 );
               },
             ),
+            if (widget.top > 0)
+              Positioned(left: 0, right: 0, top: 0, height: widget.top + _TopShore.run, child: _TopShore(solid: widget.top)),
             Positioned(
               left: 0,
               right: 0,
-              top: 0,
+              top: widget.top,
               child: AnimatedSwitcher(
                 duration: const Duration(milliseconds: 180),
                 transitionBuilder: (child, run) => FadeTransition(
@@ -1435,16 +1465,13 @@ class _ConversationViewState extends State<ConversationView> {
             ),
             if (_awayFromBottom)
               Positioned(
-                right: 12,
-                bottom: 12,
-                child: IconButton.outlined(
-                  style: IconButton.styleFrom(
-                    backgroundColor: Theme.of(context).scaffoldBackgroundColor,
-                    side: BorderSide(color: Theme.of(context).colorScheme.outline),
-                  ),
+                right: 8,
+                bottom: 8 + _foot,
+                child: IconButton(
+                  padding: EdgeInsets.zero,
                   onPressed: _toBottom,
                   tooltip: '맨 아래로',
-                  icon: Icon(Glyphs.keyboard_arrow_down),
+                  icon: GlassDisc(child: Icon(Glyphs.keyboard_arrow_down, size: 20)),
                 ),
               ),
           ],
@@ -1589,70 +1616,143 @@ String? selectedBubbleText(RenderBox box, SelectionGeometry geometry) {
   return first != null && identical(first, at(rects.last.center)) ? first.text : null;
 }
 
-/// 위로 올려 보는 동안 맨 위에 떠 있는 내가 친 말. 누르면 그 말풍선으로 굴러 올라간다.
-/// 내 말풍선 색의 알약 — 데스크톱 웹 대화 보기의 붙는 프롬프트와 같은 얼굴(2026-12-14 「아로나 ui 때처럼」).
+/// 위로 올려 보는 동안 맨 위 가운데에 떠 있는 내가 친 말 — 글자 길이만큼의 유리 알약이다. 누르면 그 말풍선으로 굴러 올라간다.
 class _PinnedPrompt extends StatelessWidget {
   const _PinnedPrompt({super.key, required this.bubble, required this.onTap});
 
   final ChatBubble bubble;
   final VoidCallback onTap;
 
+  static final _radius = BorderRadius.circular(18);
+
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
+    final ink = Theme.of(context).colorScheme.onSurface;
     final text = bubble.text.trim().replaceAll(RegExp(r'\s*\n\s*'), ' ');
-    final photos = bubble.images.length + bubble.omittedImages;
-    final ground = theme.scaffoldBackgroundColor;
-    final fill = Color.alphaBlend(scheme.primary.withValues(alpha: 0.9), ground);
-    final ink = scheme.onPrimary;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(_pillRadius),
-          boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.18), blurRadius: 12, offset: const Offset(0, 3))],
-        ),
-        child: Material(
-          color: fill,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(_pillRadius),
-            side: BorderSide(color: Color.alphaBlend(Colors.black.withValues(alpha: 0.12), scheme.primary)),
-          ),
-          clipBehavior: Clip.antiAlias,
-          child: InkWell(
-            onTap: onTap,
-            child: Semantics(
-              button: true,
-              label: '그 말로 올라가기',
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(minHeight: Look.tap),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                  child: Row(
-                    children: [
-                      Icon(Glyphs.arrow_upward_rounded, size: 16, color: ink),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          text.isNotEmpty ? text : '그림 $photos장',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(fontSize: 14, height: 1.3, fontWeight: FontWeight.w600, color: ink),
-                        ),
-                      ),
-                    ],
+    final pill = Glass(
+      radius: _radius,
+      thick: true,
+      child: Material(
+        type: MaterialType.transparency,
+        borderRadius: _radius,
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(13, 9, 11, 9),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Flexible(
+                  child: Text(
+                    text.isNotEmpty ? text : '그림 ${bubble.images.length + bubble.omittedImages}장',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 13, height: 1.3, fontWeight: FontWeight.w500, color: ink),
                   ),
                 ),
-              ),
+                const SizedBox(width: 7),
+                Icon(Glyphs.arrow_upward_rounded, size: 13, color: ink.withValues(alpha: 0.6)),
+              ],
             ),
           ),
         ),
       ),
     );
+    return Semantics(
+      button: true,
+      label: '그 말로 올라가기',
+      // 알약은 낮지만 누르는 자리는 44다.
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
+          child: Center(
+            heightFactor: 1,
+            child: FractionallySizedBox(widthFactor: 0.72, child: Center(heightFactor: 1, child: pill)),
+          ),
+        ),
+      ),
+    );
   }
+}
 
-  static const _pillRadius = 14.0;
+/// 이 대화가 어디서 무엇으로 도는가 — 폴더 · 브랜치 · 모델. 앱바엔 경로가 들어갈 폭이 없다. 모델을 누르면 바꾸는 시트가 열린다.
+class ConversationPlace extends StatelessWidget {
+  const ConversationPlace({super.key, required this.server, required this.pane, required this.session});
+
+  final Server server;
+  final Pane pane;
+  final TermSession session;
+
+  @override
+  Widget build(BuildContext context) => PlaceLine(
+    cwd: pane.cwd,
+    branch: pane.branch,
+    model: pane.modelLabel,
+    effort: pane.effortLabel,
+    harness: pane.harness,
+    colored: true,
+    onEngine: session.canSend && !pane.isShell ? () => unawaited(showEngineSheet(context, server: server, pane: pane)) : null,
+    style: TextStyle(
+      fontFamily: 'TermMono',
+      fontFamilyFallback: Look.flowMonoFallback,
+      fontSize: Look.sub,
+      color: Theme.of(context).colorScheme.onSurfaceVariant,
+    ),
+  );
+}
+
+/// 앱바 뒤의 바탕 — 이름과 상태 줄이 뒤의 글과 겹치지 않게 앱바 높이까지는 거의 막고, 그 밑으로 짧게 스며 끝난다.
+class _TopShore extends StatelessWidget {
+  const _TopShore({required this.solid});
+
+  final double solid;
+  static const run = 18.0;
+
+  @override
+  Widget build(BuildContext context) {
+    final bg = Theme.of(context).scaffoldBackgroundColor;
+    return IgnorePointer(
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [bg, bg.withValues(alpha: 0.95), bg.withValues(alpha: 0)],
+            stops: [0, (solid - 6) / (solid + run), 1],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 떠 있는 입력줄의 바탕 — 대화가 입력창 가운데부터 바탕색으로 스며 그 밑으로는 글이 새어 보이지 않는다. 유리가 아닌
+/// 입력줄(안드로이드)은 뒤의 글과 겹치므로 통째로 막는다.
+class ComposerShore extends StatelessWidget {
+  const ComposerShore({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final bg = Theme.of(context).scaffoldBackgroundColor;
+    return DecoratedBox(
+      decoration: isApple(context)
+          ? BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [bg.withValues(alpha: 0), bg.withValues(alpha: 0), bg.withValues(alpha: 0.85), bg],
+                stops: const [0, 0.25, 0.62, 0.8],
+              ),
+            )
+          : BoxDecoration(color: bg),
+      child: child,
+    );
+  }
 }
 
 /// 이동해 도착한 칸을 한 번 반짝인다 — 옅은 띠가 번졌다 사라지고 말풍선이 살짝 부푼다. [tick] 이 오를 때만 돈다.
@@ -1957,10 +2057,7 @@ class _ToolRunCard extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.only(top: 8, left: 38),
       child: DecoratedBox(
-        decoration: BoxDecoration(
-          borderRadius: Look.corners,
-          color: scheme.surfaceContainerHigh.withValues(alpha: 0.6),
-        ),
+        decoration: TwinTone.of(context).plate(Look.corners),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -2074,6 +2171,21 @@ class _ToolPictures extends StatelessWidget {
   }
 }
 
+/// 도구 이름의 그림 — 대화의 도구 줄과 칸 정보가 같이 쓴다.
+IconData toolIcon(String name) => switch (name) {
+  'Bash' || 'shell' || 'exec_command' || 'BashOutput' => Glyphs.terminal,
+  'Read' => Glyphs.description_outlined,
+  'Edit' ||
+  'MultiEdit' ||
+  'Write' ||
+  'NotebookEdit' ||
+  'apply_patch' => Glyphs.edit_outlined,
+  'Grep' || 'Glob' || 'ToolSearch' => Glyphs.search,
+  'WebFetch' || 'WebSearch' => Glyphs.public,
+  _ when name.startsWith('Task') || name == 'TodoWrite' => Glyphs.checklist,
+  _ => Glyphs.build_outlined,
+};
+
 class _ToolRow extends StatelessWidget {
   const _ToolRow({
     required this.tool,
@@ -2086,20 +2198,6 @@ class _ToolRow extends StatelessWidget {
   final bool open;
   final bool live;
   final VoidCallback? onTap;
-
-  static IconData _icon(String name) => switch (name) {
-    'Bash' || 'shell' || 'exec_command' || 'BashOutput' => Glyphs.terminal,
-    'Read' => Glyphs.description_outlined,
-    'Edit' ||
-    'MultiEdit' ||
-    'Write' ||
-    'NotebookEdit' ||
-    'apply_patch' => Glyphs.edit_outlined,
-    'Grep' || 'Glob' || 'ToolSearch' => Glyphs.search,
-    'WebFetch' || 'WebSearch' => Glyphs.public,
-    _ when name.startsWith('Task') || name == 'TodoWrite' => Glyphs.checklist,
-    _ => Glyphs.build_outlined,
-  };
 
   @override
   Widget build(BuildContext context) {
@@ -2128,7 +2226,7 @@ class _ToolRow extends StatelessWidget {
           children: [
             Row(
               children: [
-                Icon(_icon(tool.name), size: 16, color: dim),
+                Icon(toolIcon(tool.name), size: 16, color: dim),
                 const SizedBox(width: 8),
                 Text(
                   toolLabel(tool.name),
@@ -2319,10 +2417,7 @@ class _AnsweredCard extends StatelessWidget {
       padding: const EdgeInsets.only(top: 10, left: 38),
       child: Container(
         padding: const EdgeInsets.all(10),
-        decoration: BoxDecoration(
-          borderRadius: Look.corners,
-          color: scheme.surfaceContainerHigh.withValues(alpha: 0.6),
-        ),
+        decoration: TwinTone.of(context).plate(Look.corners),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -2450,10 +2545,7 @@ class _Typing extends StatelessWidget {
             child: Container(
               constraints: const BoxConstraints(minHeight: Look.tap),
               padding: const EdgeInsets.symmetric(horizontal: 12),
-              decoration: BoxDecoration(
-                borderRadius: Look.corners,
-                color: scheme.surfaceContainerHigh.withValues(alpha: 0.6),
-              ),
+              decoration: TwinTone.of(context).plate(Look.corners),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -2639,12 +2731,7 @@ class _MenuCardState extends State<_MenuCard> {
         maxHeight: (media.size.height - media.viewInsets.bottom) * 0.45,
       ),
       margin: const EdgeInsets.fromLTRB(12, 0, 12, 6),
-      decoration: BoxDecoration(
-        color: TwinTone.of(context).card,
-        borderRadius: Look.cardCorners,
-        border: Border.all(color: accent),
-      ),
-      child: SingleChildScrollView(
+      child: AskGlass(edge: accent, child: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(12, 10, 12, 4),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -2723,7 +2810,7 @@ class _MenuCardState extends State<_MenuCard> {
             ),
           ],
         ),
-      ),
+      )),
     );
   }
 

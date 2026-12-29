@@ -225,10 +225,7 @@ class _Preview extends StatelessWidget {
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-      decoration: BoxDecoration(
-        color: scheme.surfaceContainerHighest.withValues(alpha: 0.6),
-        borderRadius: Look.corners,
-      ),
+      decoration: TwinTone.of(context).plate(Look.corners),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
