@@ -121,6 +121,10 @@ impl App {
                 check("swiping_back_returns", self.info.navigation.pages.peeked(&pane).is_none());
                 let dots = self.info.navigation.pages.dots_of(&pane);
                 click(self, dots);
+                let turned = self.info.navigation.pages.peeked(&pane);
+                click(self, cell.map(|r| (r.0 + r.2 - 10.0, r.1 + 8.0, 4.0, 4.0)));
+                check("pressing_the_peeking_face_turns_on", turned.is_some() && self.info.navigation.pages.peeked(&pane).is_none());
+                click(self, dots);
                 check("pressing_the_dots_turns_too", self.info.navigation.pages.peeked(&pane).as_deref() == Some(made.as_str()));
                 click(self, cell.map(|r| (r.0 + 8.0, r.1 + 6.0, 16.0, 16.0)));
                 check("pressing_the_cell_opens_the_tab_in_view", front(self).as_deref() == Some(made.as_str()) && self.info.navigation.pages.peeked(&pane).is_none());
