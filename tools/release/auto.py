@@ -13,7 +13,7 @@ import subprocess
 import sys
 import time
 
-from tools.release import fastpatch, plan_sweep, policy, symbols, target_sweep, verify_hosts
+from tools.release import build_hosts, fastpatch, plan_sweep, policy, symbols, target_sweep, verify_hosts
 from tools.release.backend import RealBackend
 from tools.release.common import Refused, sha256_file, validate_channel_manifest
 from tools.release.proc import Http, Runner
@@ -311,6 +311,9 @@ def recover(state_dir, plan_id, replan=False, engine=None):
                 raise Refused("an existing tag must resume its original plan; cannot replan")
             if policy.load(root)["policy_hash"] != config["policy_hash"]:
                 raise Refused("policy changed during recovery")
+            # 같은 커밋이면 계획 번호도 같아, 남은 원격 기록의 「두 번 실패」를 새 계획이 물려받아 돌지도 않고 막힌다.
+            for record in (verify_hosts.RECORD, build_hosts.RECORD):
+                (fastpatch.plan_dir(plan_id, engine.plans) / "work" / record).unlink(missing_ok=True)
             history = entry.get("cancelled_plans", []) + [plan_id]
             ledger["requests"][request] = {"state": "queued", "cancelled_plans": history}
             ledger["active"] = None

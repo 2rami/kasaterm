@@ -527,6 +527,17 @@ class PolicyFixture(unittest.TestCase):
         self.assertEqual(second["state"], "done")
         self.assertNotEqual(first["plan_id"], second["plan_id"])
 
+    def test_replan_forgets_the_remote_failures(self):
+        self.engine.local_ready = False
+        first = auto.tick(self.root, self.engine)
+        work = fastpatch.plan_dir(first["plan_id"], self.engine.plans) / "work"
+        work.mkdir(parents=True, exist_ok=True)
+        records = [work / "verify-remote.json", work / "build-remote.json"]
+        for record in records:
+            record.write_text('{"attempts": 2, "failure": "failed"}')
+        auto.recover(self.root, first["plan_id"], replan=True, engine=self.engine)
+        self.assertEqual([r.exists() for r in records], [False, False])
+
     def test_disable_exposes_commit_point_and_observe_never_resumes(self):
         self.engine.disable_after_tag = True
         with self.assertRaises(Refused): auto.tick(self.root, self.engine)
