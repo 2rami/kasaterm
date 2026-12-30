@@ -980,6 +980,11 @@ fn push_notice(surface: &str, text: &str) {
     NOTICES_WAKE.notify_waiters();
 }
 
+/// 이 칸의 이 대화가 이번 앱에 인사했나.
+fn greeted(surface: &str, session: &str) -> bool {
+    PANES.lock().unwrap().get(surface).is_some_and(|pane| pane.state.session == session)
+}
+
 /// mod 의 긴 폴링 — 그 칸에 맡긴 한 줄을 꺼내 간다. 토스트는 턴과 상관없어 일하는 중에도 연다.
 pub async fn take_notices(surface: &str, hold: Duration) -> Vec<String> {
     let deadline = tokio::time::Instant::now() + hold;
@@ -1118,6 +1123,10 @@ pub fn routes() -> Router {
                     return r;
                 }
                 let surface = q.get("surface").cloned().unwrap_or_default();
+                // 앱이 다시 켜지면 떠 있는 claude 의 사실이 비어 있다. 모르는 칸이라고 곧바로 답해 다시 인사하게 한다.
+                if q.get("session").is_some_and(|session| !greeted(&surface, session)) {
+                    return Json(json!({"notices": [], "known": false})).into_response();
+                }
                 Json(json!({"notices": take_notices(&surface, hold_of(&q)).await})).into_response()
             }),
         )
@@ -1372,6 +1381,17 @@ mod tests {
         let request = json!({"id": "toolu_z", "tool": "Bash"});
         let answer = open_and_wait("%t7", "s", &request, Duration::from_millis(30)).await;
         assert_eq!(answer, json!({"decision": "none", "pending": true}));
+    }
+
+    /// 앱이 다시 켜지면 떠 있는 claude 를 모른다 — 인사를 받기 전과, 대화가 바뀐 뒤에는 모르는 칸이다.
+    #[test]
+    fn a_pane_is_known_only_after_this_conversation_greets() {
+        let hello = [json!({"kind": "hello", "pid": 1, "mod": "t"})];
+        assert!(!greeted("%greet", "one"));
+        apply("%greet", "one", &hello);
+        assert!(greeted("%greet", "one") && !greeted("%greet", "two"));
+        apply("%greet", "two", &hello);
+        assert!(greeted("%greet", "two") && !greeted("%greet", "one"));
     }
 
     #[tokio::test]

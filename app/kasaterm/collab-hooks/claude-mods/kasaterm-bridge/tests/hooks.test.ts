@@ -124,6 +124,19 @@ test('a closed pane takes no new prompt', async ($, on) => {
   expect(await $.classic.UserPromptSubmit({ prompt: '안녕' })).toMatchObject({ preventContinuation: true, stopReason: '이 칸은 닫혔어요' })
 })
 
+test('after the app restarts a running session greets it again', async ($, on) => {
+  const clock = mock.clock(on)
+  const sent = host(on, { '/claude-mod/notices': [{ notices: [], known: false }] })
+  await $.session.start(START)
+  await $.turn.start({ text: 'go', turnId: 't1' })
+  await clock.advance(1000)
+  await settle()
+  const seen = events(sent)
+  expect(seen.filter(e => e.kind === 'hello')).toHaveLength(2)
+  expect(seen.at(-1)).toMatchObject({ kind: 'turn', phase: 'start' })
+  expect(asked(sent).at(-1)?.input).toMatchObject({ hook_event_name: 'SessionStart', source: 'reattach', transcript_path: '/p/sess-1.jsonl' })
+})
+
 test('a background job never speaks for its parent pane', async ($, on) => {
   const sent = host(on, {}, [], { env: { CLAUDE_JOB_DIR: '/tmp/job' } })
   await $.session.start(START)

@@ -175,16 +175,32 @@ async function reportTasks($: EngineInterface) {
   send($, { kind: 'background', tasks })
 }
 
+// 앱이 다시 켜졌다. 칸의 셸과 이 claude 는 그대로 돌지만 앱은 아무것도 모른다 — 인사와 대화 자리를 다시 준다.
+async function greetAgain($: EngineInterface) {
+  await hello($)
+  if (io.turnOpen) send($, { kind: 'turn', phase: 'start', turn: '', text: '' })
+  const info = await $.session.info()
+  await consult($, {
+    hook_event_name: 'SessionStart',
+    source: 'reattach',
+    session_id: io.session,
+    cwd: await $.session.cwd(),
+    transcript_path: info.transcriptPath,
+  })
+}
+
 // 보낸 칸 알림 — 앱이 맡긴 한 줄(보낸 쪽지가 버려짐)을 토스트로만 띄운다. 프롬프트로 넣으면 이 칸의 턴을
 // 깨워 일을 끊는다 — 토스트는 대화에도 모델에도 안 들어간다. 그래서 일하는 중에도 받는다.
 async function listen($: EngineInterface) {
   if (io.listening || !io.base) return
   io.listening = true
   try {
-    const query = `surface=${encodeURIComponent(io.surface)}&wait_ms=${POLL_WAIT_MS}`
+    const session = await $.session.id()
+    const query = `surface=${encodeURIComponent(io.surface)}&session=${encodeURIComponent(session)}&wait_ms=${POLL_WAIT_MS}`
     const res = await $.http.fetch(`${io.base}/claude-mod/notices?${query}`)
     if (!res.ok) return
-    const { notices } = JSON.parse(res.text) as { notices?: string[] }
+    const { notices, known } = JSON.parse(res.text) as { notices?: string[]; known?: boolean }
+    if (known === false) await greetAgain($)
     for (const text of notices ?? []) $.ui.toast(text, { timeoutMs: NOTICE_TOAST_MS })
   } catch {
     // 앱이 없으면 다음 박자에 다시 연다.

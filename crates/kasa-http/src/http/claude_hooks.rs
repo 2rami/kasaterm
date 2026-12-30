@@ -62,6 +62,10 @@ fn answer(backend: &dyn Backend, surface: &str, pid: u32, input: &Value, lang: L
     match event {
         "SessionStart" => {
             bind(backend, surface, input);
+            // 앱이 다시 켜진 뒤의 인사다. 대화는 이어지던 그대로라 턴을 비우거나 말을 또 싣지 않는다.
+            if word(input, "source") == "reattach" {
+                return json!({});
+            }
             turn(if word(input, "source") == "compact" { "compact_end" } else { "reset" });
             let context: Vec<String> = lost_persona(pid, input).into_iter().chain(kasa_socket::memo::session_brief(lang)).collect();
             json!({ "additionalContext": context })
@@ -390,6 +394,7 @@ mod tests {
         assert_eq!(started, json!({"additionalContext": [], "sessionTitle": "지금 일"}));
         ask(&host, json!({"hook_event_name": "PreCompact"}));
         ask(&host, json!({"hook_event_name": "SessionStart", "source": "compact"}));
+        assert_eq!(ask(&host, json!({"hook_event_name": "SessionStart", "source": "reattach"})), json!({}), "이어진 대화에는 아무것도 하지 않는다");
         ask(&host, json!({"hook_event_name": "Stop"}));
         ask(&host, json!({"hook_event_name": "Notification", "notification_type": "idle_prompt", "message": " 기다려요 "}));
         ask(&host, json!({"hook_event_name": "Notification", "notification_type": "auth_success"}));

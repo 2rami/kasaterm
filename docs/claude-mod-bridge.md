@@ -38,6 +38,8 @@ mod 는 `app/kasaterm/collab-hooks/claude-mods/kasaterm-bridge/`, 앱 쪽 입구
   mod 없이 다시 뜬 claude 의 칸에 지난 mod 의 사실이 남아 판정을 쥐지 않게 한다.
   mod 엔진엔 pid 를 묻는 길이 없어 자식을 하나 띄워 그 부모 pid 를 읽는다 — macOS 는 `/bin/sh -c 'echo $PPID'`,
   Windows 는 칸 셰임 폴더의 `kasaterm-cli parent-pid`(Git Bash sh 의 `$PPID` 는 Windows 부모를 몰라 1 이다).
+- **앱이 다시 켜지면**: 칸의 셸과 claude 는 그대로 도는데 앱은 아무것도 모른다. mod 의 알림 폴링(`/claude-mod/notices`)에 앱이 `known: false` 로
+  답하면, mod 가 `hello` 를 다시 보내고 `SessionStart`(`source: reattach`)로 대화 자리를 다시 잇는다. 1초 안에 돌아온다.
 - **훅은 없다**: 칸의 claude 는 settings 훅 없이 뜬다(2026-12-30). 훅이 하던 일은 아래 「사건에 답하기」가 한다. mod 를 못 싣는 이전
   claude 는 상태를 기록과 화면으로 읽는 길만 남고, 막기와 덧붙이기는 없다.
 
