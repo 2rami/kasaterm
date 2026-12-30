@@ -298,11 +298,6 @@ impl App {
                 crate::update_card::post(None);
                 return;
             }
-            Action::Releases => {
-                crate::update_card::post(None);
-                crate::chrome::open_url_in_browser(crate::version::RELEASES);
-                return;
-            }
             Action::Check => {
                 self.check_for_updates_now();
                 return;

@@ -63,12 +63,11 @@ pub(crate) enum Action {
     RelaunchWhenIdle,
     /// 「쉴 때 다시 켜기」를 거둔다.
     StopWaiting,
-    /// 설정·하단바의 「지금 확인」.
+    /// 설정·하단바의 「지금 확인」과 실패했을 때의 「다시 시도」.
     Check,
     /// 위쪽 알림의 × 나 위로 밀기 — 그 단계 동안 알림을 숨긴다.
     Dismiss,
     Close,
-    Releases,
 }
 
 /// 「나중에」가 끌 때 설치하는가 — 맥 Sparkle 은 받은 버전을 종료 때 설치하고, Windows 는 다음 확인 때 다시 묻는다.
@@ -369,9 +368,9 @@ pub(crate) fn content(stage: &Stage, facts: &Facts) -> Content {
         ),
         Stage::Failed { message } => plain(
             "업데이트하지 못했어요",
-            vec![message.clone(), "릴리스 페이지에서 직접 받을 수도 있어요.".into()],
+            vec![message.clone(), "다시 시도하면 새 버전을 처음부터 찾아요.".into()],
             Badge::Alert,
-            vec![("릴리스 페이지", Action::Releases), ("닫기", Action::Close)],
+            vec![("닫기", Action::Close), ("다시 시도", Action::Check)],
         ),
     }
 }
@@ -1164,6 +1163,16 @@ mod tests {
                 assert!(!c.buttons.iter().any(|b| matches!(b.1, Action::Later | Action::Close)), "닫기는 ×·위로 밀기가 한다: {stage:?}");
             }
         }
+    }
+
+    #[test]
+    fn a_failed_update_offers_another_try_everywhere_it_is_shown() {
+        let failed = Stage::Failed { message: "망이 끊겼어요".into() };
+        assert_eq!(content(&failed, &facts()).buttons, [("닫기", Action::Close), ("다시 시도", Action::Check)]);
+        let row = settings_content(Some(&failed), &facts(), None, SystemTime::now());
+        assert!(row.buttons.contains(&("다시 시도", Action::Check)) && row.body[0].contains("망이 끊겼어요"));
+        let notice = notice_content(&failed, &facts(), false, false).expect("실패는 알린다");
+        assert_eq!(notice.buttons, [("다시 시도", Action::Check)]);
     }
 
     #[test]
