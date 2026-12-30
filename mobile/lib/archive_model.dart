@@ -3,6 +3,9 @@ import 'dart:convert';
 const maxArchiveBytes = 32 << 20;
 const maxOfflineBytes = 256 << 20;
 
+/// 다시 받아도 결과가 같은 거절([ArchiveException.code]).
+const archiveGivenUp = 'archive_given_up';
+
 class ArchiveException implements Exception {
   const ArchiveException(this.message, {this.code});
   final String message;
@@ -226,6 +229,9 @@ abstract class ArchiveStore {
     required bool Function() current,
   });
   Future<void> remove(String scope, String id);
+
+  /// 저장본은 두고 자동 받기에서만 뺀다. 손으로 저장하면 풀린다.
+  Future<void> exclude(String scope, String id);
   Future<bool> excluded(String scope, String id);
 }
 

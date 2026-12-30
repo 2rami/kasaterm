@@ -99,6 +99,8 @@ class FakeArchiveApi implements ArchiveApi {
 class MemoryArchiveStore implements ArchiveStore {
   final exclusions = <String>{};
   @override
+  Future<void> exclude(String scope, String id) async => exclusions.add('$scope|$id');
+  @override
   Future<bool> excluded(String scope, String id) async => exclusions.contains('$scope|$id');
   final values = <String, Map<String, SavedConversation>>{};
   @override

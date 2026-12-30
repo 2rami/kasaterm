@@ -20,8 +20,10 @@ class Source extends Server {
   String raw = message('user', 'first'), source = 'one.jsonl';
   final offsets = <int>[];
   bool online = true;
+  int asked = 0;
   @override
   Future<Map<String, dynamic>> conversationArchive(Pane pane, int offset, String held) async {
+    asked++;
     if (!online) throw const ServerException('offline');
     offsets.add(offset);
     final changed = held.isNotEmpty && held != source;
@@ -30,6 +32,18 @@ class Source extends Server {
       'source':source,'reset':changed || offset > bytes.length,
       'offset':bytes.length,'raw':utf8.decode(bytes.sublist(changed || offset > bytes.length ? 0 : offset)),
       'machine_name':'fixture'};
+  }
+}
+/// 조각마다 4MB 가까이 주며 끝나지 않는 대화.
+class HugeSource extends Source {
+  bool huge = true;
+  static final piece = message('assistant', repeated('x', 4000000));
+  @override
+  Future<Map<String, dynamic>> conversationArchive(Pane pane, int offset, String held) async {
+    if (!huge) return super.conversationArchive(pane, offset, held);
+    offsets.add(offset);
+    return {'ok':true,'archive_version':1,'address':{'machine_id':'machine-a','surface_key':'key','surface_id':'%1'},
+      'source':source,'reset':false,'offset':offset+50000000,'raw':piece,'machine_name':'fixture'};
   }
 }
 class PushedSource extends Source {
@@ -181,6 +195,72 @@ void main() {
     final reused=Pane(id:'%1',name:'other',title:'other',status:'working',window:0,cwd:'/fixture',surfaceKey:'other');
     expect(await repo.openPane(reused),isNull);
     repo.dispose();server.close();
+  });
+
+  test('a conversation over the limit is given up once, across restarts, until the pane moves to another transcript', () async {
+    final server=HugeSource();
+    final store=MemoryArchiveStore();
+    var now=DateTime.utc(2026,12,30,9);
+    ConversationCache open()=>ConversationCache(server,repository:ArchiveRepository(server,store:store),clock:()=>now)
+      ..warm([pane]);
+    var cache=open();
+    await pumpEventQueue(times:200);
+    expect(server.offsets.length,greaterThan(8),reason:'the first try reads up to the limit');
+    server.offsets.clear();
+    for (var i=0;i<20;i++) { now=now.add(const Duration(seconds:31)); await cache.refresh(); }
+    expect(server.offsets,isEmpty,reason:'ten minutes in front must not fetch it again');
+    now=now.add(const Duration(minutes:31));
+    await cache.refresh();
+    expect(server.offsets,[0],reason:'one piece tells it is still the same transcript');
+    cache.dispose();
+    server.offsets.clear();
+    cache=open();
+    await pumpEventQueue(times:50);
+    expect(server.offsets,[0],reason:'a restart remembers');
+    server.offsets.clear();
+    server..huge=false..source='two.jsonl'..raw=message('user','fresh');
+    now=now.add(const Duration(minutes:31));
+    await cache.refresh();
+    expect((await cache.repository.openPane(pane))?.raw,server.raw);
+    cache.dispose();server.close();
+  });
+
+  test('a pane whose saved conversation outgrew the limit still saves the next conversation it opens', () async {
+    final server=Source();
+    final store=MemoryArchiveStore();
+    var now=DateTime.utc(2026,12,30,9);
+    final cache=ConversationCache(server,repository:ArchiveRepository(server,store:store),clock:()=>now)..warm([pane]);
+    await pumpEventQueue(times:50);
+    final old=(await cache.repository.openPane(pane))!;
+    await store.exclude(server.resumeScope,old.entry.id);
+    server.raw+=message('assistant','more');
+    now=now.add(const Duration(seconds:31));
+    await cache.refresh();
+    expect((await cache.repository.openPane(pane))?.raw,old.raw,reason:'left as it was');
+    server..source='two.jsonl'..raw=message('user','next conversation');
+    now=now.add(const Duration(minutes:31));
+    await cache.refresh();
+    expect((await store.list(server.resumeScope)).map((e)=>e.source),containsAll(['one.jsonl','two.jsonl']));
+    cache.dispose();server.close();
+  });
+
+  test('a source that keeps failing is asked less and less, and at once after the app returns', () async {
+    final server=Source()..online=false;
+    var now=DateTime.utc(2026,12,30,9);
+    final cache=ConversationCache(server,repository:ArchiveRepository(server,store:MemoryArchiveStore()),clock:()=>now)..warm([pane]);
+    await pumpEventQueue(times:20);
+    for (var i=0;i<60;i++) { now=now.add(const Duration(seconds:31)); await cache.refresh(); }
+    expect(server.asked,inInclusiveRange(4,8),reason:'half an hour of failures');
+    server.online=true;
+    BackgroundGrace.instance.resetForTest();
+    cache.start();
+    await pumpEventQueue(times:20);
+    BackgroundGrace.instance.didChangeAppLifecycleState(AppLifecycleState.paused);
+    BackgroundGrace.instance.didChangeAppLifecycleState(AppLifecycleState.resumed);
+    await pumpEventQueue(times:50);
+    expect((await cache.repository.openPane(pane))?.raw,server.raw);
+    cache.dispose();server.close();
+    BackgroundGrace.instance.resetForTest();
   });
 
   test('a new transcript resets the cache and a deleted record is not automatically resurrected', () async {

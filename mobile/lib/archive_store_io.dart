@@ -209,7 +209,7 @@ class IoArchiveStore implements ArchiveStore {
       scope,
     )).where((e) => e.id != entry.id).fold<int>(0, (sum, e) => sum + e.bytes);
     if (used + bytes.length > maxOfflineBytes) {
-      throw const ArchiveException('오프라인 저장 공간이 가득 찼어요. 필요 없는 대화를 지워 주세요.');
+      throw const ArchiveException('오프라인 저장 공간이 가득 찼어요. 필요 없는 대화를 지워 주세요.', code: archiveGivenUp);
     }
     final hash = sha256.convert(bytes).toString();
     final target = File('${dir.path}/${entry.id}-$hash.jsonl');
@@ -261,12 +261,19 @@ class IoArchiveStore implements ArchiveStore {
           != FileSystemEntityType.notFound;
 
   @override
-  Future<void> remove(String scope, String id) => _write(() async {
+  Future<void> exclude(String scope, String id) => _write(() async => _mark(await _dir(scope), id));
+
+  Future<void> _mark(Directory dir, String id) async {
     _id(id);
-    final dir = await _dir(scope);
     final marker = File('${dir.path}/$id.${DateTime.now().microsecondsSinceEpoch}.part');
     await marker.writeAsString('', flush:true);
     await marker.rename('${dir.path}/$id.excluded');
+  }
+
+  @override
+  Future<void> remove(String scope, String id) => _write(() async {
+    final dir = await _dir(scope);
+    await _mark(dir, id);
     final manifest = File('${dir.path}/${_id(id)}.json');
     if (await manifest.exists()) await manifest.delete();
     await for (final body in dir.list(followLinks: false)) {

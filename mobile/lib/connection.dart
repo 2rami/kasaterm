@@ -160,7 +160,7 @@ class ConnectionController extends ChangeNotifier {
 
   void _prepareArchives(AccountSession session, int generation) {
     archiveServer?.close();
-    archiveServer = Server.account(session, connectDirect: false)
+    archiveServer = Server.account(session)
       ..onUnauthorized = () { if (_current(generation)) unawaited(_expired(generation)); };
   }
 

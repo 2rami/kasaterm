@@ -34,6 +34,17 @@ void main() {
     expect(await reopened.excluded(scope,entry.id),isFalse);
   });
 
+  test('leaving a conversation out of automatic downloads keeps what is already saved', () async {
+    final raw=message('assistant','keep me');
+    final entry=entryFor(raw);
+    await store.save(scope,SavedConversation(entry:entry,raw:raw,savedAt:DateTime.utc(2026)),current:()=>true);
+    await store.exclude(scope,entry.id);
+    final reopened=IoArchiveStore(dir);
+    await reopened.recover();
+    expect(await reopened.excluded(scope,entry.id),isTrue);
+    expect((await reopened.read(scope,entry.id))?.raw,raw);
+  });
+
   test(
     'a new store instance reads the complete account-scoped conversation offline',
     () async {

@@ -369,12 +369,17 @@ class ArchiveRepository extends ChangeNotifier {
       }
       key = address['surface_key'] as String;
       id = sha256.convert(utf8.encode('$machine\u0000$held')).toString();
-      if (direct && !await autoAllowed(id)) throw const ArchiveException('자동 저장에서 제외한 대화예요.');
+      if (direct && !await autoAllowed(id)) {
+        throw const ArchiveException('자동 저장에서 제외한 대화예요.', code: archiveGivenUp);
+      }
       final bytes = utf8.encode(text).length;
       if (bytes > 4 << 20 ||
           size + bytes > maxArchiveBytes ||
           (next == cursor && text.isNotEmpty)) {
-        throw const ArchiveException('대화가 오프라인 저장 한도를 넘었어요.');
+        // 기록은 늘기만 해서 한 번 넘은 대화는 다시 받아도 넘는다. 적어 두지 않으면 앱이 떠 있는 내내 한도까지 받고
+        // 버리기를 되풀이한다.
+        if (direct && size + bytes > maxArchiveBytes) await (await _storage()).exclude(scope, id);
+        throw const ArchiveException('대화가 오프라인 저장 한도를 넘었어요.', code: archiveGivenUp);
       }
       raw.write(text);
       size += bytes;
@@ -436,7 +441,7 @@ class ArchiveRepository extends ChangeNotifier {
     } catch (e) {
       final message = _message(e);
       if (current(null)) error = message;
-      throw ArchiveException(message);
+      throw ArchiveException(message, code: e is ArchiveException ? e.code : null);
     } finally {
       if (_job == epoch) {
         downloading = null;

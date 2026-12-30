@@ -11,8 +11,9 @@ import 'server.dart';
 
 /// The account owns the worker so leaving a conversation does not cancel its save.
 class ConversationCache {
-  ConversationCache(this.server, {ArchiveRepository? repository})
-      : repository = repository ?? ArchiveRepository(server);
+  ConversationCache(this.server, {ArchiveRepository? repository, DateTime Function() clock = DateTime.now})
+      : repository = repository ?? ArchiveRepository(server),
+        _clock = clock;
   static final _instances = Expando<ConversationCache>();
   static ConversationCache of(Server server) =>
       _instances[server] ??= ConversationCache(server);
@@ -28,8 +29,14 @@ class ConversationCache {
 
   final Server server;
   final ArchiveRepository repository;
+  final DateTime Function() _clock;
   final _panes = <String, Pane>{};
   final _last = <String, DateTime>{};
+  final _fails = <String, int>{};
+
+  /// 다시 받아도 같은 답인 칸을 다시 볼 때. 앱이 돌아와도 지우지 않는다 — 그 칸이 새 기록으로 옮겨 갔는지만 가끔 본다.
+  final _heldUntil = <String, DateTime>{};
+  static const _hold = Duration(minutes: 30);
   final _prefetching = <String>{};
   Timer? _timer;
   bool _running = false, _disposed = false, _started = false;
@@ -81,17 +88,19 @@ class ConversationCache {
       final panes = await server.panes(machine: machine).timeout(until.difference(DateTime.now()));
       final pane = panes.where((p) => p.id == paneId).firstOrNull;
       if (pane == null || _disposed || !_remember(pane)) return false;
-      final previous = await repository.openPane(pane);
-      if (previous != null && !await repository.autoAllowed(previous.entry.id)) return false;
+      if (_heldUntil[pane.viewKey] case final until? when _clock().isBefore(until)) return false;
       while (!_disposed && !server.isClosed && DateTime.now().isBefore(until)) {
         if (repository.downloading == null) {
           try {
             await repository.savePane(pane, direct: true).timeout(until.difference(DateTime.now()));
-            _last[pane.viewKey] = DateTime.now();
+            _last[pane.viewKey] = _clock();
             return true;
-          } on ArchiveException {
+          } on ArchiveException catch (e) {
             // 다른 받기가 먼저 잡았으면 끝나길 기다린다. 그 밖의 거절은 다시 해도 같다.
-            if (repository.downloading == null) return false;
+            if (repository.downloading == null) {
+              _failed(pane.viewKey, e, _clock());
+              return false;
+            }
           }
         }
         await Future<void>.delayed(const Duration(milliseconds: 250));
@@ -105,11 +114,26 @@ class ConversationCache {
     }
   }
 
+  /// 받기가 끊기면 받던 것을 버리고 처음부터라, 실패가 이어지면 두 배씩 벌려 30분까지 쉰다.
+  Duration _pace(String key) {
+    final wait = const Duration(seconds: 30) * (1 << (_fails[key] ?? 0).clamp(0, 6));
+    return wait < _hold ? wait : _hold;
+  }
+
+  void _failed(String key, ArchiveException e, DateTime now) {
+    if (e.code == archiveGivenUp) {
+      _heldUntil[key] = now.add(_hold);
+    } else {
+      _fails[key] = (_fails[key] ?? 0) + 1;
+    }
+  }
+
   void _reconnect() {
     if (!BackgroundGrace.instance.live) { repository.cancel(pause: false); return; }
     server.freshConnections();
     repository.freshConnections();
     _last.clear();
+    _fails.clear();
     _catalogAt = null;
     unawaited(refresh());
   }
@@ -125,15 +149,18 @@ class ConversationCache {
         if (_disposed || server.isClosed || !BackgroundGrace.instance.live) break;
         final pane = _panes[key];
         if (pane == null) continue;
-        final now = DateTime.now();
-        if (_last[key] case final at? when now.difference(at) < const Duration(seconds: 30)) continue;
+        final now = _clock();
+        if (_heldUntil[key] case final until? when now.isBefore(until)) continue;
+        if (_last[key] case final at? when now.difference(at) < _pace(key)) continue;
         _last[key] = now;
         try {
-          final previous = await repository.openPane(pane);
-          if (previous != null && !await repository.autoAllowed(previous.entry.id)) continue;
-          if (repository.downloading == null) await repository.savePane(pane, direct: true);
-        } on ArchiveException {
+          if (repository.downloading != null) continue;
+          await repository.savePane(pane, direct: true);
+          _fails.remove(key);
+          _heldUntil.remove(key);
+        } on ArchiveException catch (e) {
           // A missing or disconnected source must not hide its previous snapshot.
+          _failed(key, e, now);
         } catch (_) {
           // Platform storage can be unavailable; live conversation polling still works.
         }
@@ -158,5 +185,7 @@ class ConversationCache {
     repository.dispose();
     _panes.clear();
     _last.clear();
+    _fails.clear();
+    _heldUntil.clear();
   }
 }
