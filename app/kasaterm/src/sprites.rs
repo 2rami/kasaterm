@@ -500,7 +500,8 @@ fn crop_profile_face(rgba: Vec<u8>, w: u32, h: u32) -> Option<(Vec<u8>, u32, u32
 
 pub(crate) fn student_profile_rgba(slug: &str) -> Option<(Vec<u8>, u32, u32)> {
     let (rgba, w, h) = student_profile_rgba_full(slug)?;
-    if kasa_characters::bundled::portrait(slug).is_some() {
+    // 다른 기기에서 받은 그림도 본디 이름으로 가린다 — 이미 얼굴만 담긴 그림을 또 자르면 눈 위만 남는다.
+    if kasa_characters::bundled::portrait(crate::mirror_theme::original_slug(slug)).is_some() {
         return Some((rgba, w, h));
     }
     crop_profile_face(rgba, w, h)

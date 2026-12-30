@@ -57,6 +57,11 @@ pub(crate) fn character_color(name: &str) -> Option<[u8; 4]> {
     c.sources.get(c.active.as_ref()?)?.characters.get(name)?.color
 }
 
+/// 받아 온 그림의 이름(`mirror-<지문>-<이름>`)에서 원본 기기가 부르는 이름.
+pub(crate) fn original_slug(slug: &str) -> &str {
+    slug.strip_prefix("mirror-").and_then(|rest| rest.split_once('-')).map_or(slug, |(_, original)| original)
+}
+
 pub(crate) fn asset(slug: &str, motion: &str, frame: usize) -> Option<Arc<[u8]>> {
     if !slug.starts_with("mirror-") { return None; }
     let c = cache().lock().ok()?;
@@ -174,6 +179,11 @@ fn fetch_appearance(base: &str, rows: Vec<serde_json::Value>, mut old: Appearanc
 fn apply_remote_assignments(ws: &mut Workspace, assignments: impl IntoIterator<Item = (String, String)>) -> bool {
     let mut changed = false;
     for (id, name) in assignments {
+        // 원본이 비워 둔 자리에 전에 받은 이름을 남기면 엉뚱한 얼굴이 계속 앉아 있다.
+        if name.is_empty() {
+            changed |= ws.pane_character.remove(&id).is_some();
+            continue;
+        }
         if ws.pane_character.get(&id) != Some(&name) {
             ws.pane_character.insert(id, name);
             changed = true;
@@ -195,8 +205,7 @@ impl App {
             let info = kasa_remote::remote::remote_info(id)?;
             let label = if info.label.is_empty() { kasa_device::machines::label_for_base(&info.base)? } else { info.label };
             let row = kasa_device::machines::cached_pane(&label, &info.remote_id)?;
-            let name = row.get("name").and_then(|v| v.as_str()).filter(|s| !s.is_empty())?;
-            Some((id.clone(), name.to_string()))
+            Some((id.clone(), row.get("name")?.as_str()?.to_string()))
         }).collect();
         {
             let mut ws = self.ws.lock().unwrap();
@@ -317,6 +326,8 @@ mod tests {
         assert!(apply_remote_assignments(&mut ws, [("%local-42".into(), "니지".into())]));
         assert_eq!(ws.pane_character.get("%local-42").map(String::as_str), Some("니지"));
         assert!(!apply_remote_assignments(&mut ws, [("%local-42".into(), "니지".into())]));
+        assert!(apply_remote_assignments(&mut ws, [("%local-42".into(), String::new())]));
+        assert!(!ws.pane_character.contains_key("%local-42"), "an unseated source leaves no old face behind");
 
         {
             let mut c = cache().lock().unwrap();
@@ -367,6 +378,21 @@ mod tests {
         assert_eq!(student.color, Some([0xab, 0xcd, 0xef, 255]));
         assert!(!result.characters.contains_key("하스"));
         assert_eq!(&*result.assets[&(student.slug.to_string(), "profile".into(), 0)], b"remote-avatar");
+    }
+
+    #[test]
+    fn a_mirrored_portrait_keeps_its_whole_face() {
+        let slug = "mirror-0123456789abcdef-kasa_suzu";
+        assert_eq!(original_slug(slug), "kasa_suzu");
+        assert_eq!(original_slug("kasa_suzu"), "kasa_suzu");
+        let portrait = kasa_characters::bundled::portrait("kasa_suzu").unwrap();
+        let mut appearance = Appearance::default();
+        appearance.assets.insert((slug.into(), "profile".into(), 0), portrait.to_vec().into());
+        cache().lock().unwrap().sources.insert("portrait-test-host".into(), appearance);
+        let (seen, w, h) = crate::sprites::student_profile_rgba(slug).unwrap();
+        let whole = image::load_from_memory(portrait).unwrap().resize_exact(w, h, image::imageops::FilterType::Lanczos3).to_rgba8();
+        let gap: u64 = seen.iter().zip(whole.as_raw()).map(|(a, b)| u64::from(a.abs_diff(*b))).sum();
+        assert!(gap / (seen.len() as u64) < 6, "the portrait was cropped again: {}", gap / seen.len() as u64);
     }
 
     #[test]

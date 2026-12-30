@@ -108,14 +108,28 @@ impl App {
     /// 이름으로 묻지만, tmux 서버가 떨어져 나가 하네스의 자손이 아니다 — 조상으로는 못 거른다
     /// (2026-10-14 %6 쿠모: 표본 넷이 자리를 차례로 받았다 놓아 미니맵이 로고로 떨어졌다).
     fn nested_launch_identity(&self, pane: &str, pid: u32) -> anyhow::Result<Option<serde_json::Value>> {
-        let Some(&harness) = self.pane_agent_launches.get(pane) else { return Ok(None) };
+        // 앱을 다시 켜면 누가 앉았는지의 기록은 비지만, 앱 밖에 살아남은 칸의 하네스는 계속 돈다. 기록만 보면 그 학생이
+        // 띄운 짧은 실행이 새 주인이 됐다가 끝나며 자리를 비운다(2026-12-30 %17 아사히).
+        let tracked = self.pane_agent_launches.get(pane).copied();
+        let Some(harness) = tracked.or_else(|| self.pty.get(pane)?.active_agent_pid().map(|(_, pid)| pid)) else { return Ok(None) };
         if harness == pid { return Ok(None); }
-        let name = self.ws.lock().unwrap().pane_launch_character.get(pane).cloned().unwrap_or_default();
+        let name = self.seated_student(pane);
         if name.is_empty() { return Ok(None); }
         let elsewhere = self.pty.get(pane).and_then(|s| s.hosts_process(pid)) == Some(false);
         if !elsewhere && !descends_from(&kasa_pty::fresh_process_table(), pid, harness) { return Ok(None); }
         let token = self.file_tree.instruction_launches.get(pane).cloned().unwrap_or_default();
         identity_json(kasa_characters::character::roster_in_use().as_ref(), &name, &token).map(Some)
+    }
+
+    /// 이 칸에서 도는 하네스의 학생 — 실행 때 받은 이름, 이름표, 대화에 굳은 이름 차례로 본다.
+    fn seated_student(&self, pane: &str) -> String {
+        let (launched, shown) = {
+            let ws = self.ws.lock().unwrap();
+            (ws.pane_launch_character.get(pane).cloned(), ws.pane_character.get(pane).cloned())
+        };
+        [launched, shown].into_iter().flatten().find(|name| !name.is_empty())
+            .or_else(|| self.pane_claude_sid.get(pane).and_then(|sid| kasa_characters::character::session_character(sid)))
+            .unwrap_or_default()
     }
 
     pub(crate) fn prepare_agent_identity(&mut self, pane: &str, sid: &str, requested: &str, pid: u32) -> anyhow::Result<serde_json::Value> {
@@ -262,6 +276,30 @@ impl App {
         }
     }
 
+    /// 앱을 다시 켠 뒤처럼 기록은 비고 하네스만 도는 칸 — 그 아래 뜬 실행이 자리를 가져가지 않아야 한다.
+    /// `KASATERM_AUTO_AGENT_BIN` 은 자식 하나를 띄워 그 번호를 첫 인자 파일에 적고 기다리는, 이름이 `claude` 인 프로그램이다.
+    fn probe_untracked_seat(&mut self, pane: &str) {
+        let Some(bin) = std::env::var_os("KASATERM_AUTO_AGENT_BIN") else { return };
+        let note = std::env::temp_dir().join("untracked-seat.pid");
+        self.pty[pane].send_bytes(format!("'{}' '{}'\n", bin.to_string_lossy(), note.display()).as_bytes()).unwrap();
+        let until = Instant::now() + std::time::Duration::from_secs(10);
+        let child: u32 = loop {
+            let pid = std::fs::read_to_string(&note).ok().and_then(|text| text.trim().parse().ok());
+            if let (Some(pid), true) = (pid, self.pty[pane].active_agent_pid().is_some()) { break pid; }
+            assert!(Instant::now() < until, "the stand-in agent did not start");
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        };
+        let seated = self.seated_student(pane);
+        self.pane_agent_launches.remove(pane);
+        let borrowed = self.prepare_agent_identity(pane, &kasa_characters::character::new_session_id(), "", child).unwrap();
+        assert_eq!(borrowed["character"], seated.as_str(), "a nested run borrows the seat of a harness older than this app");
+        assert!(!self.pane_agent_launches.contains_key(pane), "and does not take it");
+        let _ = crate::proc::command("/bin/kill").arg(child.to_string()).status();
+        self.release_finished_agent_identities();
+        assert_eq!(self.ws.lock().unwrap().pane_character[pane], seated, "the older harness keeps its name");
+        eprintln!("[agent-identity] PASS: a harness older than the app keeps its seat");
+    }
+
     pub(crate) fn run_agent_identity_probe(&mut self) {
         if !crate::verification_run() || std::env::var_os("KASATERM_AUTO_AGENT_IDENTITY").is_none()
             || self.pty.is_empty() { return; }
@@ -330,6 +368,7 @@ impl App {
             self.release_finished_agent_identities();
             assert_eq!(self.ws.lock().unwrap().pane_character[&pane], seated, "the seat survives the detached run");
         }
+        self.probe_untracked_seat(&pane);
         // 옛 번호를 쥔 셸에서 떠도 그 셸이 도는 칸으로 답한다.
         let shell = self.pty[&pane].shell_pid().expect("a local pane knows its shell");
         let stale = self.prepare_agent_identity_request("%stale", &kasa_characters::character::new_session_id(), "", shell, "fixture-stale").unwrap();
