@@ -148,7 +148,7 @@ objc2-app-kit = { workspace = true, features = [
     "NSBitmapImageRep", "NSColor", "NSColorSpace", "NSColorSampler", "NSEvent", "NSRunningApplication", "NSSound", "block2",
     # 맥 UI 의 AppKit 부품(macos_ui/) — 메뉴·팝오버·확인·창 크롬·설정 창이 함께 쓴다.
     "NSAccessibility", "NSAccessibilityProtocols", "NSActionCell", "NSAlert", "NSAnimationContext", "NSAppearance",
-    "NSAttributedString", "NSBox", "NSButton", "NSButtonCell", "NSCell", "NSClipView", "NSColorWell", "NSControl", "NSDatePicker", "NSDatePickerCell",
+    "NSAttributedString", "NSBezierPath", "NSBox", "NSButton", "NSButtonCell", "NSCell", "NSClipView", "NSColorWell", "NSControl", "NSDatePicker", "NSDatePickerCell",
     "NSFont", "NSFontDescriptor", "NSGlassEffectView", "NSImageView", "NSLayoutAnchor", "NSLayoutConstraint",
     "NSMenu", "NSMenuItem", "NSOutlineView", "NSPanel", "NSPopUpButton", "NSPopUpButtonCell", "NSPopover",
     "NSProgressIndicator", "NSScrollView", "NSSearchField", "NSSearchFieldCell", "NSSegmentedControl", "NSSlider",

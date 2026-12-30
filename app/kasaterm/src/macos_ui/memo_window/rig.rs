@@ -53,18 +53,37 @@ fn run(step: &str) {
             unsafe { let _: () = msg_send![&*parts.text, insertText: &*text]; }
         }
         Some(("press", name)) => {
-            let button = match name {
+            let button: &NSButton = match name {
                 "new" => &parts.icons[0],
-                "more" => &parts.icons[1],
+                "pin" => &parts.icons[1],
                 "close" => &parts.icons[2],
                 "alarm" => &parts.alarm,
-                _ => &parts.done,
+                "done" => &parts.done,
+                color => match parts.dots.iter().find(|dot| dot.ivars().color.get() == color) {
+                    Some(dot) => dot,
+                    None => return eprintln!("memo rig: 모르는 단추 {name}"),
+                },
             };
-            // SAFETY: 누른 것과 같은 동작을 부른다.
-            unsafe { button.performClick(None) };
+            let b = button.bounds();
+            click(&parts.panel, button.convertPoint_toView(NSPoint::new(b.size.width / 2.0, b.size.height / 2.0), None), false);
         }
+        // 띠의 빈 곳을 오른쪽 단추로 누른다.
+        Some(("right", _)) => click(&parts.panel, NSPoint::new(32.0, parts.panel.frame().size.height - STRIP / 2.0), true),
         Some(("key", chord)) => key(&parts.panel, chord),
         _ => eprintln!("memo rig: 모르는 걸음 {step}"),
+    }
+}
+
+fn click(panel: &NSWindow, at: NSPoint, right: bool) {
+    let app = NSApplication::sharedApplication(panel.mtm());
+    let event = |kind| NSEvent::mouseEventWithType_location_modifierFlags_timestamp_windowNumber_context_eventNumber_clickCount_pressure(
+        kind, at, NSEventModifierFlags::empty(), 0.0, panel.windowNumber(), None, 0, 1, 1.0,
+    );
+    let (down, up) = if right { (NSEventType::RightMouseDown, NSEventType::RightMouseUp) } else { (NSEventType::LeftMouseDown, NSEventType::LeftMouseUp) };
+    // 누름은 뗄 때까지 안 돌아온다 — 뗌을 먼저 줄에 세운다.
+    if let (Some(down), Some(up)) = (event(down), event(up)) {
+        app.postEvent_atStart(&up, false);
+        app.sendEvent(&down);
     }
 }
 

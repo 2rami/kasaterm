@@ -44,7 +44,7 @@
 ## 검증
 
 - `KASATERM_MEMO_FILE=<경로>` 로 저장 파일을 가른다. 격리 실행인데 이 값이 없으면 파일 없이 기억에만 둔다.
-- `KASATERM_AUTOMEMO="4000:new;5000:type:불 끄기;6000:key:cmd+a;7000:press:alarm"` — 새 메모·글 넣기·키·단추(`new`·`more`·`close`·`alarm`·`done`)·
-  앱 숨기기(`hide`). 열린 메뉴의 항목은 `KASATERM_MACUI_MENU_PICK`, 화면은 `KASATERM_MACUI_CAPTURE_MS` 다.
+- `KASATERM_AUTOMEMO="4000:new;5000:type:불 끄기;6000:key:cmd+a;7000:press:alarm"` — 새 메모·글 넣기·키·단추(`new`·`pin`·`close`·`alarm`·`done`, 색은
+  `press:green` 처럼 색 이름)·띠 오른쪽 클릭(`right:`)·앱 숨기기(`hide`). 열린 메뉴의 항목은 `KASATERM_MACUI_MENU_PICK`, 화면은 `KASATERM_MACUI_CAPTURE_MS` 다.
 - 덮개는 `KASATERM_LID_PROBE` 파일의 `closed`, 알림은 `KASATERM_NOTIFICATION_PROBE=1` 의 `notifications.jsonl` 로 본다.
 - 두 앱을 `KASATERM_HTTP_PORT` 와 `KASATERM_MACHINES='[{"label":"b","base":"http://127.0.0.1:<포트>"}]'` 로 서로 가리키게 하면 합치기를 볼 수 있다.

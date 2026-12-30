@@ -12,8 +12,8 @@ use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, NSObject, NSObjectProtocol, ProtocolObject, Sel};
 use objc2::{AnyThread, ClassType, DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send, sel};
 use objc2_app_kit::{
-    NSAlert, NSAlertFirstButtonReturn, NSAppearanceCustomization, NSApplication, NSAutoresizingMaskOptions, NSBackingStoreType, NSButton, NSCellImagePosition,
-    NSColor, NSDatePicker, NSDatePickerElementFlags, NSDatePickerStyle, NSEvent,
+    NSAlert, NSAlertFirstButtonReturn, NSAppearanceCustomization, NSApplication, NSAutoresizingMaskOptions, NSBackingStoreType, NSBezierPath, NSButton,
+    NSCellImagePosition, NSColor, NSControl, NSDatePicker, NSDatePickerElementFlags, NSDatePickerStyle, NSEvent, NSEventMask, NSEventType,
     NSFloatingWindowLevel, NSFocusRingType, NSFont, NSImage, NSLineBreakMode, NSNormalWindowLevel, NSPanel, NSPopover,
     NSPopoverBehavior, NSResponder, NSScreen, NSTextDelegate, NSTextField, NSTextInputClient, NSTextView,
     NSTextViewDelegate, NSView, NSViewController, NSWindow, NSWindowButton, NSWindowDelegate,
@@ -28,6 +28,8 @@ const MIN: NSSize = NSSize::new(190.0, 130.0);
 /// 숨긴 제목줄과 같은 높이라야 띠 전체가 끌리는 자리가 된다.
 const STRIP: f64 = 28.0;
 const FOOT: f64 = 32.0;
+/// 색 점 하나의 누르는 폭. 여섯이 가장 좁은 종이에서도 새 메모와 고정핀 사이에 든다.
+const DOT: f64 = 15.0;
 /// 치는 동안에는 저장하지 않는다 — 저장마다 다른 기기가 받아 간다.
 const SAVE_AFTER: f64 = 0.6;
 
@@ -44,6 +46,18 @@ fn paper(color: &str, light: bool) -> (Rgb, Rgb) {
         _ => (([0xFF, 0xF8, 0xD8], [0xFB, 0xE6, 0x90]), ([0x39, 0x34, 0x22], [0x5B, 0x50, 0x26])),
     };
     if light { day } else { night }
+}
+
+/// 고르는 점의 색. 띠와 같은 옅은 색이면 띠 위에서 안 보인다.
+fn swatch(color: &str) -> Rgb {
+    match color {
+        "green" => [0x6F, 0xBF, 0x53],
+        "pink" => [0xEE, 0x7F, 0xA6],
+        "purple" => [0xA5, 0x83, 0xE4],
+        "blue" => [0x5B, 0xA6, 0xE8],
+        "gray" => [0xA3, 0xA1, 0x9B],
+        _ => [0xF0, 0xBE, 0x2E],
+    }
 }
 
 fn ns(rgb: Rgb, alpha: f64) -> Retained<NSColor> {
@@ -65,6 +79,14 @@ fn fill(view: &NSView, color: &NSColor) {
     }
 }
 
+/// 풍선 도움말과 손쉬운 사용 이름을 같은 말로.
+fn label(view: &NSView, name: &str) {
+    let name = NSString::from_str(name);
+    view.setToolTip(Some(&name));
+    // SAFETY: 모든 NSView 가 받는 손쉬운 사용 이름이다.
+    unsafe { let _: () = msg_send![view, setAccessibilityLabel: &*name]; }
+}
+
 fn symbol(name: &str) -> Option<Retained<NSImage>> {
     NSImage::imageWithSystemSymbolName_accessibilityDescription(&NSString::from_str(name), None)
 }
@@ -81,6 +103,88 @@ define_class!(
         #[unsafe(method(performKeyEquivalent:))]
         fn key_equivalent(&self, event: &NSEvent) -> bool {
             self.edit_key(event) || unsafe { msg_send![super(self), performKeyEquivalent: event] }
+        }
+
+        // 글 칸은 제 메뉴를 연다. 여기까지 오는 것은 띠와 아래 줄에서 누른 것이다.
+        #[unsafe(method(rightMouseDown:))]
+        fn right_click(&self, event: &NSEvent) {
+            if let Some(sheet) = self.sheet() { sheet.open_menu(event.locationInWindow()); }
+        }
+    }
+);
+
+define_class!(
+    // SAFETY: NSButton 은 서브클래싱을 허용하고, 이 클래스는 ivar 도 Drop 도 두지 않는다.
+    #[unsafe(super(NSButton, NSControl, NSView, NSResponder, NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "KasatermMemoButton"]
+    struct Press;
+
+    impl Press {
+        // 다른 앱을 쓰다가 눌러도 한 번에 듣는다.
+        #[unsafe(method(acceptsFirstMouse:))]
+        fn first_mouse(&self, _event: Option<&NSEvent>) -> bool {
+            true
+        }
+    }
+);
+
+#[derive(Default)]
+struct Swatch {
+    color: Cell<&'static str>,
+    on: Cell<bool>,
+}
+
+define_class!(
+    // SAFETY: NSButton 은 서브클래싱을 허용하고, 이 클래스는 Drop 을 구현하지 않는다.
+    #[unsafe(super(NSButton, NSControl, NSView, NSResponder, NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "KasatermMemoDot"]
+    #[ivars = Swatch]
+    struct Dot;
+
+    impl Dot {
+        #[unsafe(method(acceptsFirstMouse:))]
+        fn first_mouse(&self, _event: Option<&NSEvent>) -> bool {
+            true
+        }
+
+        // 점 여섯이 띠의 가운데를 차지한다. 끌면 창이 따라와야 띠를 잡을 자리가 남는다.
+        #[unsafe(method(mouseDown:))]
+        fn mouse_down(&self, event: &NSEvent) {
+            let Some(window) = self.window() else { return };
+            let from = event.locationInWindow();
+            while let Some(next) = window.nextEventMatchingMask(NSEventMask::LeftMouseDragged | NSEventMask::LeftMouseUp) {
+                let at = next.locationInWindow();
+                if next.r#type() == NSEventType::LeftMouseUp {
+                    if inside(self.convertPoint_fromView(at, None), self.bounds()) {
+                        // SAFETY: 세울 때 준 동작과 받는 이 그대로다.
+                        unsafe { self.sendAction_to(self.action(), self.target().as_deref()) };
+                    }
+                    return;
+                }
+                if (at.x - from.x).hypot(at.y - from.y) > 3.0 {
+                    window.performWindowDragWithEvent(event);
+                    return;
+                }
+            }
+        }
+
+        #[unsafe(method(drawRect:))]
+        fn draw(&self, _dirty: NSRect) {
+            let (bounds, light) = (self.bounds(), super::look::is_light());
+            let circle = |size: f64| {
+                let origin = NSPoint::new((bounds.size.width - size) / 2.0, (bounds.size.height - size) / 2.0);
+                NSBezierPath::bezierPathWithOvalInRect(NSRect::new(origin, NSSize::new(size, size)))
+            };
+            ns(swatch(self.ivars().color.get()), 1.0).setFill();
+            circle(if self.ivars().on.get() { 7.0 } else { 9.0 }).fill();
+            if self.ivars().on.get() {
+                ink(light, 0.8).setStroke();
+                let ring = circle(11.5);
+                ring.setLineWidth(1.5);
+                ring.stroke();
+            }
         }
     }
 );
@@ -109,12 +213,13 @@ impl Panel {
         true
     }
 
+    fn sheet(&self) -> Option<Retained<Sheet>> {
+        let object: Retained<AnyObject> = self.delegate()?.into();
+        object.downcast::<Sheet>().ok()
+    }
+
     fn ask(&self, action: Sel) {
-        let sheet = self.delegate().and_then(|delegate| {
-            let object: Retained<AnyObject> = delegate.into();
-            object.downcast::<Sheet>().ok()
-        });
-        if let Some(sheet) = sheet {
+        if let Some(sheet) = self.sheet() {
             // SAFETY: `Sheet` 가 가진 동작이고, 보낸 이는 쓰지 않는다.
             unsafe { NSApplication::sharedApplication(self.mtm()).sendAction_to_from(action, Some(&sheet), Some(self)) };
         }
@@ -126,7 +231,8 @@ struct Parts {
     strip: Retained<NSView>,
     text: Retained<NSTextView>,
     author: Retained<NSTextField>,
-    icons: Vec<Retained<NSButton>>,
+    icons: [Retained<NSButton>; 3],
+    dots: Vec<Retained<Dot>>,
     alarm: Retained<NSButton>,
     done: Retained<NSButton>,
 }
@@ -199,9 +305,17 @@ define_class!(
             self.edit(Patch { done: Some(true), ..Default::default() });
         }
 
-        #[unsafe(method(kasaMore:))]
-        fn more(&self, sender: Option<&NSButton>) {
-            if let Some(button) = sender { self.open_menu(button); }
+        #[unsafe(method(kasaPin:))]
+        fn pin(&self, _sender: Option<&AnyObject>) {
+            let pin = !self.ivars().memo.borrow().pin;
+            self.edit(Patch { pin: Some(pin), ..Default::default() });
+        }
+
+        #[unsafe(method(kasaColor:))]
+        fn color(&self, sender: Option<&Dot>) {
+            if let Some(dot) = sender {
+                self.edit(Patch { color: Some(dot.ivars().color.get().into()), ..Default::default() });
+            }
         }
 
         #[unsafe(method(kasaAlarm:))]
@@ -230,8 +344,9 @@ impl Sheet {
         self.ivars().parts.get().expect("세울 때 채운다")
     }
 
+    /// 저장소를 고치고 창에도 곧바로 입힌다 — 저장소가 알리기를 기다리지 않는다.
     fn edit(&self, patch: Patch) {
-        edit(self.id(), patch);
+        if let Some(memo) = edit(self.id(), patch) { self.apply(&memo); }
     }
 
     fn save_later(&self) {
@@ -264,27 +379,20 @@ impl Sheet {
         keep_frame(self.id(), [f.origin.x, f.origin.y, f.size.width, f.size.height]);
     }
 
-    fn open_menu(&self, button: &NSButton) {
-        self.flush();
-        let memo = self.ivars().memo.borrow().clone();
-        let id = memo.id;
+    fn open_menu(&self, at: NSPoint) {
+        let id = self.id();
+        let Some(root) = self.parts().panel.contentView() else { return };
         let mut menu = NativeMenu::new();
-        for (color, label) in memo::COLORS {
-            let (_, strip) = paper(color, super::look::is_light());
-            menu.item(Item::new("", label).dot(strip).checked(memo.color == color), move |_, _| edit(id, Patch { color: Some(color.into()), ..Default::default() }));
-        }
-        menu.separator()
-            .item(Item::new("", "항상 위에 보이기").checked(memo.pin), move |_, _| edit(id, Patch { pin: Some(!memo.pin), ..Default::default() }))
-            .separator()
-            .item(Item::new("", "메모 지우기…").danger(true), move |_, _| with_sheet(id, Self::confirm_delete));
-        menu.open_in(Retained::into_super(Retained::into_super(button.retain())), (0.0, button.bounds().size.height + 4.0));
+        menu.item(Item::new("", "메모 지우기…").danger(true), move |_, _| with_sheet(id, Self::confirm_delete));
+        let at = root.convertPoint_fromView(at, None);
+        menu.open_in(root, (at.x, at.y));
     }
 
     fn open_alarms(&self, button: &NSButton) {
         self.flush();
         let memo = self.ivars().memo.borrow().clone();
         let (id, now) = (memo.id, memo::now_secs());
-        let set = move |alarm| edit(id, Patch { alarm: Some(alarm), ..Default::default() });
+        let set = move |alarm| with_sheet(id, |sheet| sheet.edit(Patch { alarm: Some(alarm), ..Default::default() }));
         let mut menu = NativeMenu::new();
         let round = |at: u64| Some(at.div_ceil(60) * 60);
         for (name, at) in [
@@ -398,6 +506,15 @@ impl Sheet {
         for button in parts.icons.iter().chain([&parts.alarm, &parts.done]) {
             button.setContentTintColor(Some(&soft));
         }
+        let pin = &parts.icons[1];
+        pin.setImage(symbol(if memo.pin { "pin.fill" } else { "pin" }).as_deref());
+        pin.setContentTintColor(Some(if memo.pin { &strong } else { &soft }));
+        label(pin, if memo.pin { "고정 풀기" } else { "항상 위에 고정" });
+        for dot in &parts.dots {
+            dot.ivars().on.set(dot.ivars().color.get() == memo.color);
+            let view: &NSView = dot;
+            view.setNeedsDisplay(true);
+        }
         let now = memo::now_secs();
         let label = memo.alarm_label(now);
         let passed = memo.at.is_some_and(|at| at <= now);
@@ -410,16 +527,28 @@ impl Sheet {
     fn icon(&self, name: &str, tip: &str, action: Sel) -> Retained<NSButton> {
         let button = self.button(name, action);
         button.setImagePosition(NSCellImagePosition::ImageOnly);
-        button.setToolTip(Some(&NSString::from_str(tip)));
-        // SAFETY: 모든 NSView 가 받는 손쉬운 사용 이름이다.
-        unsafe { let _: () = msg_send![&*button, setAccessibilityLabel: &*NSString::from_str(tip)]; }
+        label(&button, tip);
         button
+    }
+
+    fn dot(&self, color: &'static str, name: &str) -> Retained<Dot> {
+        let dot = Dot::alloc(self.mtm()).set_ivars(Swatch { color: Cell::new(color), ..Default::default() });
+        let dot: Retained<Dot> = unsafe { msg_send![super(dot), initWithFrame: NSRect::ZERO] };
+        dot.setBordered(false);
+        // SAFETY: `kasaColor:` 는 이 단추를 보낸 이로 받는 이 클래스의 동작이고, 창 목록이 단추보다 오래 이 객체를 쥔다.
+        unsafe {
+            dot.setTarget(Some(self));
+            dot.setAction(Some(sel!(kasaColor:)));
+        }
+        label(&dot, name);
+        dot
     }
 
     fn button(&self, name: &str, action: Sel) -> Retained<NSButton> {
         let image = symbol(name).unwrap_or_else(|| NSImage::initWithSize(NSImage::alloc(), NSSize::new(14.0, 14.0)));
         // SAFETY: `action` 은 보낸 이 하나를 받는 이 클래스의 동작이고, 창 목록이 단추보다 오래 이 객체를 쥔다.
-        let button = unsafe { NSButton::buttonWithImage_target_action(&image, Some(self), Some(action), self.mtm()) };
+        let button: Retained<Press> = unsafe { msg_send![Press::class(), buttonWithImage: &*image, target: self, action: action] };
+        let button = Retained::into_super(button);
         button.setBordered(false);
         button.setFont(Some(&NSFont::systemFontOfSize(12.0)));
         button.setImageHugsTitle(true);
@@ -461,13 +590,18 @@ impl Sheet {
         let author = NSTextField::labelWithString(&NSString::new(), mtm);
         author.setFont(Some(&NSFont::systemFontOfSize(11.0)));
         author.setLineBreakMode(NSLineBreakMode::ByTruncatingTail);
-        let icons = vec![
+        let icons = [
             this.icon("plus", "새 메모", sel!(kasaNew:)),
-            this.icon("ellipsis", "색과 더 보기", sel!(kasaMore:)),
+            this.icon("pin", "항상 위에 고정", sel!(kasaPin:)),
             this.icon("xmark", "닫기 — 메모 메뉴에 남아 있어요", sel!(kasaClose:)),
         ];
         place(&icons[0], &strip, rect(4.0, 2.0, 26.0, 24.0), Mask::ViewMaxXMargin);
-        place(&author, &strip, rect(34.0, 6.0, (w - 34.0 - 62.0).max(0.0), 16.0), Mask::ViewWidthSizable);
+        let dots: Vec<_> = memo::COLORS.iter().map(|(color, name)| this.dot(color, name)).collect();
+        let first = w - 62.0 - DOT * dots.len() as f64;
+        place(&author, &strip, rect(34.0, 6.0, (first - 38.0).max(0.0), 16.0), Mask::ViewWidthSizable);
+        for (i, dot) in dots.iter().enumerate() {
+            place(dot, &strip, rect(first + DOT * i as f64, 2.0, DOT, 24.0), Mask::ViewMinXMargin);
+        }
         place(&icons[1], &strip, rect(w - 58.0, 2.0, 26.0, 24.0), Mask::ViewMinXMargin);
         place(&icons[2], &strip, rect(w - 30.0, 2.0, 26.0, 24.0), Mask::ViewMinXMargin);
 
@@ -500,7 +634,7 @@ impl Sheet {
         root.addSubview(&strip);
         panel.setContentView(Some(&root));
         panel.setInitialFirstResponder(Some(&text));
-        let _ = this.ivars().parts.set(Parts { panel, strip, text, author, icons, alarm, done });
+        let _ = this.ivars().parts.set(Parts { panel, strip, text, author, icons, dots, alarm, done });
         this.dress();
         this
     }
@@ -556,10 +690,8 @@ fn frame_for(mtm: MainThreadMarker, id: u64) -> NSRect {
     NSRect::new(NSPoint::new(v.origin.x + v.size.width - SIZE.width - 24.0 - step, v.origin.y + v.size.height - SIZE.height - 24.0 - step), SIZE)
 }
 
-fn edit(id: u64, patch: Patch) {
-    if let Err(error) = memo::update(id, &patch) {
-        eprintln!("[memo] {error:#}");
-    }
+fn edit(id: u64, patch: Patch) -> Option<Memo> {
+    memo::update(id, &patch).inspect_err(|error| eprintln!("[memo] {error:#}")).ok()
 }
 
 fn with_sheet(id: u64, f: impl FnOnce(&Sheet)) {
