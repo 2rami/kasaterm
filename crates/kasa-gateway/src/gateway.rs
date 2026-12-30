@@ -53,6 +53,8 @@ mod chains;
 mod push_alert;
 #[path = "gateway_kasanet.rs"]
 mod kasanet;
+#[path = "gateway_roster.rs"]
+mod roster;
 #[path = "gateway_conversations.rs"]
 mod conversations;
 #[path = "gateway_shared_rooms.rs"]
@@ -122,6 +124,9 @@ struct DeviceRec {
     last_seen: u64,
     #[serde(default)]
     revoked_at: Option<u64>,
+    /// 쓰던 기기의 「허락」을 기다리기 시작한 때(`gateway_roster.rs`). 없으면 들어와 있다.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    waiting: Option<u64>,
 }
 
 const UPLINK_STALE_AFTER: Duration = Duration::from_secs(75);
@@ -283,6 +288,7 @@ pub struct Gate {
     launcher: Arc<launcher::Board>,
     /// 기기들이 알린 카사넷 id — 국내 중계 허용 파일로 내놓는다(`gateway_kasanet.rs`).
     kasanet_ids: Arc<kasanet::Ids>,
+    roster: Arc<roster::Roster>,
     /// 정해 둔 바깥 주소에서만 토큰을 받을 기기(`gateway_device_sources.rs`).
     sources: Arc<device_sources::Sources>,
     sync_deny: Arc<login_vault::Deny>,
@@ -448,6 +454,7 @@ impl Gate {
             profiles: Arc::new(profiles),
             launcher: Arc::default(),
             kasanet_ids: Arc::new(kasanet::Ids::open(state_path.as_deref())),
+            roster: Arc::new(roster::Roster::open(state_path.as_deref())),
             sources: Arc::new(device_sources::Sources::from_env()),
             sync_deny: Arc::new(login_vault::Deny::from_env()),
             auth_changes: tokio::sync::watch::channel(0).0,
@@ -504,11 +511,15 @@ impl Gate {
         Ok(result)
     }
 
-    fn save_device(&self, id: &str, device: DeviceRec, replace: ReplaceDevice) -> std::io::Result<()> {
-        let revoked = self.change_devices(|devices| {
+    /// 새 로그인을 남긴다. 쓰던 기기의 허락을 기다려야 하면 true.
+    fn save_device(&self, id: &str, mut device: DeviceRec, replace: ReplaceDevice) -> std::io::Result<bool> {
+        let (account, label) = (device.account.clone(), device.label.clone());
+        let (revoked, waits) = self.change_devices(|devices| {
             if !self.account_active(&device.account) {
                 return Err(std::io::Error::from(std::io::ErrorKind::PermissionDenied));
             }
+            let waits = self.roster.required && roster::must_wait(devices, &device);
+            device.waiting = waits.then_some(device.created);
             let mut revoked = Vec::new();
             if matches!(replace, ReplaceDevice::SameMachine) {
                 for (id, old) in devices.iter_mut() {
@@ -521,10 +532,13 @@ impl Gate {
                 }
             }
             devices.insert(id.to_string(), device);
-            Ok(revoked)
+            Ok((revoked, waits))
         })?;
         self.kick_devices(&revoked);
-        Ok(())
+        if waits {
+            self.device_waits(id, &account, &label);
+        }
+        Ok(waits)
     }
 
     /// 사람에게 보일 계정 이름 — 사람이 정한 닉네임, 없으면 구글·깃허브로 만든 계정의 이메일·아이디.
@@ -556,7 +570,7 @@ impl Gate {
     /// 카사텀·폰의 기기 토큰. 런처 토큰은 여기서 거절한다 — 앱 버전만 다루는 런처 토큰이 업링크·계정 프록시
     /// (칸 조작)·설정 동기화에 닿지 않게, 새 길도 이것을 쓰면 저절로 막힌다.
     fn device_by_token(&self, token: &str) -> Option<(String, DeviceRec)> {
-        self.any_device_by_token(token).filter(|(_, d)| d.kind != launcher::KIND)
+        self.any_device_by_token(token).filter(|(_, d)| d.kind != launcher::KIND && d.waiting.is_none())
     }
 
     fn any_device_by_token(&self, token: &str) -> Option<(String, DeviceRec)> {
@@ -594,6 +608,7 @@ impl Gate {
         if revoked.is_empty() {
             return;
         }
+        self.roster.forget_nodes(revoked);
         self.auth_changes.send_modify(|n| *n = n.wrapping_add(1));
         for (_, up) in self.live.lock().unwrap().values() {
             if up.device_id.as_ref().is_some_and(|id| revoked.contains(id)) {
@@ -672,6 +687,7 @@ pub fn router(gate: Gate) -> Router {
         .merge(login_vault::routes())
         .merge(launcher::routes())
         .merge(kasanet::routes())
+        .merge(roster::routes())
         .route("/relay/uplink", get(uplink_ws))
         .route("/relay/login", axum::routing::post(login))
         .route("/relay/whoami", get(whoami))
@@ -687,6 +703,7 @@ pub fn router(gate: Gate) -> Router {
         .route("/u/{slug}/", any(proxy_root))
         .route("/u/{slug}/{*rest}", any(proxy))
         .layer(axum::middleware::from_fn_with_state(gate.clone(), deletion::protect_writes))
+        .layer(axum::middleware::from_fn_with_state(gate.clone(), roster::guard))
         .layer(axum::middleware::from_fn_with_state(gate.clone(), device_sources::guard))
         .with_state(gate)
 }
@@ -796,13 +813,14 @@ async fn login(State(gate): State<Gate>, req: axum::extract::Request) -> axum::r
         created: now,
         last_seen: now,
         revoked_at: None,
+        waiting: None,
     };
     let replace = if kind == "phone" { ReplaceDevice::Keep } else { ReplaceDevice::SameMachine };
-    if gate.save_device(&device_id, device, replace).is_err() {
+    let Ok(waiting) = gate.save_device(&device_id, device, replace) else {
         return json_err(StatusCode::SERVICE_UNAVAILABLE, "storage_unavailable");
-    }
+    };
     eprintln!("[gateway] 로그인 — 계정 {account}, 기기 {device_id}({kind} {label:?})");
-    axum::Json(serde_json::json!({ "ok": true, "account": account, "device_id": device_id, "token": token }))
+    axum::Json(serde_json::json!({ "ok": true, "account": account, "device_id": device_id, "token": token, "waiting": waiting }))
         .into_response()
 }
 
@@ -813,6 +831,7 @@ async fn whoami(State(gate): State<Gate>, headers: axum::http::HeaderMap) -> axu
     axum::Json(serde_json::json!({
         "ok": true, "account": d.account, "display_name": gate.display_name(&d.account),
         "login": gate.accounts.login_of(&d.account), "device_id": id, "kind": d.kind, "label": d.label, "machine_id": d.machine_id,
+        "waiting": d.waiting.is_some(),
     }))
     .into_response()
 }
@@ -927,7 +946,7 @@ async fn revoke_device(
     if !same_account {
         return json_err(StatusCode::NOT_FOUND, "no_such_device");
     }
-    match gate.revoke(&target) {
+    match gate.cut_device(&target, &d.account) {
         Ok(true) => axum::Json(serde_json::json!({ "ok": true })).into_response(),
         Ok(false) => json_err(StatusCode::NOT_FOUND, "no_such_device"),
         Err(_) => json_err(StatusCode::SERVICE_UNAVAILABLE, "storage_unavailable"),
@@ -1140,6 +1159,10 @@ async fn uplink_run(gate: Gate, socket: WebSocket, source: device_sources::Sourc
             let _ = tx
                 .send(Message::Text(serde_json::json!({ "t": "err", "error": device_sources::REFUSED }).to_string().into()))
                 .await;
+            return;
+        }
+        Some(token) if gate.token_waiting(token) => {
+            let _ = tx.send(Message::Text(serde_json::json!({ "t": "err", "error": roster::PENDING }).to_string().into())).await;
             return;
         }
         Some(token) => match gate.device_by_token(token) {
@@ -2832,7 +2855,7 @@ mod tests {
         gate.devices.lock().unwrap().insert("dev_catalog_fixture".into(), DeviceRec {
             token_hash: kasa_identity::relay_auth::token_hash(&token), account: "tester".into(), kind: "desktop".into(),
             machine_id: Some("catalog-fixture-machine".into()), label: "Fixture".into(),
-            created: 1, last_seen: 1, revoked_at: None,
+            created: 1, last_seen: 1, revoked_at: None, waiting: None,
         });
         let mut headers = axum::http::HeaderMap::new();
         headers.insert(header::AUTHORIZATION, format!("Bearer {token}").parse().unwrap());

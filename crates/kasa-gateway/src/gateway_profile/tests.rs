@@ -37,7 +37,7 @@ async fn rig() -> (String, reqwest::Client, String, String, Gate, PathBuf) {
                 label: "Laptop".into(),
                 created: 1,
                 last_seen: 1,
-                revoked_at: None,
+                revoked_at: None, waiting: None,
             },
         );
         tokens.push(token);

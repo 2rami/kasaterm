@@ -17,6 +17,7 @@ use std::time::Duration;
 
 use kasa_net::iroh::endpoint::presets;
 use kasa_net::iroh::{Endpoint, EndpointId};
+use kasa_net::trust::{self, Act, Statement, Subject};
 use kasa_net::{identity, peer, relay, AllowList, Link, LinkState, RelayTrust, Route};
 
 struct Entrance {
@@ -136,6 +137,49 @@ pub extern "C" fn kasanet_id() -> *mut c_char {
         let slot = NODE.lock().unwrap_or_else(|e| e.into_inner());
         slot.as_ref()
             .map_or(std::ptr::null_mut(), |n| out(n.endpoint.id().to_string()))
+    })
+}
+
+/// 이 로그인이 이 폰의 열쇠를 쥐고 있다는 증명(`kasa_net::trust::prove`). 떠 있지 않으면 NULL.
+///
+/// # Safety
+/// 두 인자는 NUL 로 끝나는 C 문자열이어야 한다.
+#[no_mangle]
+pub unsafe extern "C" fn kasanet_prove(account: *const c_char, device: *const c_char) -> *mut c_char {
+    let (Some(account), Some(device)) = (arg(account), arg(device)) else {
+        return std::ptr::null_mut();
+    };
+    guarded(std::ptr::null_mut(), || {
+        let slot = NODE.lock().unwrap_or_else(|e| e.into_inner());
+        slot.as_ref().map_or(std::ptr::null_mut(), |n| out(trust::prove(n.endpoint.secret_key(), account, device)))
+    })
+}
+
+#[derive(serde::Deserialize)]
+struct Ask {
+    account: String,
+    act: Act,
+    at: u64,
+    subject: Subject,
+}
+
+/// 사람이 누른 「허락」·「끊기」에 이 폰의 열쇠로 서명한 줄(JSON). `ask` 는 `{account, act, at, subject:{id, kind, machine_id?, label}}`.
+/// 떠 있지 않거나 모양이 다르면 NULL.
+///
+/// # Safety
+/// `ask` 는 NUL 로 끝나는 C 문자열이어야 한다.
+#[no_mangle]
+pub unsafe extern "C" fn kasanet_statement(ask: *const c_char) -> *mut c_char {
+    let Some(text) = arg(ask) else { return std::ptr::null_mut() };
+    guarded(std::ptr::null_mut(), || {
+        let Ok(ask) = serde_json::from_str::<Ask>(text) else {
+            fail("kasanet: 서명할 것을 못 읽었다");
+            return std::ptr::null_mut();
+        };
+        let slot = NODE.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(n) = slot.as_ref() else { return std::ptr::null_mut() };
+        let line = Statement::sign(n.endpoint.secret_key(), &ask.account, ask.act, ask.subject, ask.at);
+        serde_json::to_string(&line).map_or(std::ptr::null_mut(), out)
     })
 }
 

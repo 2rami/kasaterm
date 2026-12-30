@@ -38,6 +38,8 @@ pub(crate) struct Way {
     pub title: &'static str,
     pub note: &'static str,
     pub button: &'static str,
+    /// 걸음 아래 나란히 설 때의 단추 이름 — 제목이 없어 무엇을 여는지까지 말한다.
+    pub short: &'static str,
     pub action: SettingsAction,
 }
 
@@ -51,6 +53,7 @@ pub(crate) fn ways() -> [Way; 3] {
             title: "iPhone·iPad",
             note: "설치하고 로그인하면 끝",
             button: "QR 보기…",
+            short: "폰은 QR로…",
             action: SettingsAction::PhoneSetup(Press::Show(Step::Install)),
         },
         Way {
@@ -60,6 +63,7 @@ pub(crate) fn ways() -> [Way; 3] {
             title: "Mac·Windows",
             note: "설치한 뒤 주소로 연결",
             button: "설치 페이지 열기",
+            short: "설치 페이지 열기",
             action: SettingsAction::OpenInstallSite,
         },
         Way {
@@ -69,9 +73,19 @@ pub(crate) fn ways() -> [Way; 3] {
             title: "주소로 연결",
             note: "SSH로 닿는 컴퓨터",
             button: "주소 적기…",
+            short: "주소로 연결…",
             action: SettingsAction::AddMachine,
         },
     ]
+}
+
+/// 로그인으로 더하는 세 걸음 — (아이콘, 할 일, 설명). 로그인하지 않았거나 관문이 옛 버전이면 없다.
+pub(crate) fn steps(roster: &kasa_device::roster::State) -> Option<[(&'static str, &'static str, &'static str); 3]> {
+    (roster.phase == kasa_device::roster::Phase::Member).then(|| [
+        ("download", "새 기기에 카사텀을 깔아요", "폰, 태블릿, 컴퓨터 모두 같아요"),
+        ("settings-account", "같은 계정으로 로그인해요", "주소나 열쇠를 적을 일이 없어요"),
+        ("check", "여기서 허락을 눌러요", if roster.required { "누르기 전에는 못 들어와요" } else { "컴퓨터만 물어봐요. 폰은 바로 들어와요" }),
+    ])
 }
 
 impl View {
@@ -162,6 +176,26 @@ const CARD_H: f32 = 134.0;
 pub(super) fn paint(g: &mut gpu::GpuRenderer, s: &Snapshot, hits: &mut Vec<Hit>, x: f32, y: &mut f32, w: f32) {
     section_title(g, x, *y, TITLE, "");
     *y += 54.0;
+    if let Some(steps) = steps(&s.roster) {
+        for (icon, title, note) in steps {
+            g.queue_icon(icon, x, *y + (ROW_H - 16.0) / 2.0, 16.0, theme::text_dim());
+            flat_row(g, x + 28.0, *y, w - 28.0, title, note, w - 28.0);
+            *y += ROW_H;
+        }
+        let mut left = x;
+        for Way { short, action, .. } in ways() {
+            let width = crate::native_controls::button_width(g, &crate::native_strings::text(short), CTL_H, false);
+            button(g, s, hits, (left, *y + 8.0, width, CTL_H), short, Target::Setting(action), false);
+            left += width + 8.0;
+        }
+        *y += CTL_H + 16.0;
+    } else {
+        paint_ways(g, s, hits, x, y, w);
+    }
+    paint_step(g, s, hits, x, y, w);
+}
+
+fn paint_ways(g: &mut gpu::GpuRenderer, s: &Snapshot, hits: &mut Vec<Hit>, x: f32, y: &mut f32, w: f32) {
     let ways = ways();
     let cell = w / ways.len() as f32;
     for (index, Way { icons, title, note, button: label, action, .. }) in ways.into_iter().enumerate() {
@@ -182,6 +216,9 @@ pub(super) fn paint(g: &mut gpu::GpuRenderer, s: &Snapshot, hits: &mut Vec<Hit>,
     }
     super::card_row((x, *y, w, CARD_H));
     *y += CARD_H;
+}
+
+fn paint_step(g: &mut gpu::GpuRenderer, s: &Snapshot, hits: &mut Vec<Hit>, x: f32, y: &mut f32, w: f32) {
     let Some(view) = s.phone_setup.as_ref() else { return };
     const QR: f32 = 168.0;
     let middle = x + w / 2.0;

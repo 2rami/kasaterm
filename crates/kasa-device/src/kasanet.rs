@@ -13,7 +13,7 @@
 //! 폰 입구로 돌린다 — 폰 입구는 관문 업링크와 같은 자격(`ViaUplink`, 주인 주소 아래)만 준다. 등록은 수명이
 //! 있어 폰이 관문으로 계속 다시 등록해야 산다. 관문에서 폐기된 폰은 다시 등록을 못 해 수명 안에 끊긴다.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::net::SocketAddr;
 use std::str::FromStr;
 use std::sync::{Arc, Mutex, OnceLock};
@@ -43,6 +43,8 @@ struct Node {
     handle: tokio::runtime::Handle,
     links: Mutex<HashMap<EndpointId, Link>>,
     routes: Mutex<HashMap<String, Arc<Route>>>,
+    /// 계정 명단으로만 아는 컴퓨터의 base. 뒤에 ssh 터널이 없어 카사넷이 못 실으면 바로 닫는다.
+    account_bases: Mutex<HashSet<String>>,
     /// base → 상대 id 와 화면 스트림을 받는 버전인지. `connect` 가 base 로 상대를 찾는다.
     bases: Mutex<HashMap<String, (EndpointId, bool)>>,
     /// base → 그 기기 화면 서비스 노드와의 길(`/version` 의 `screen_node`). 앱이 다시 떠도 이 길의 화면은 이어진다.
@@ -113,8 +115,13 @@ fn isolated() -> bool {
     .any(|k| std::env::var(k).is_ok_and(|v| !v.trim().is_empty()))
 }
 
+/// 이번 실행만 쓰는 열쇠로 떴나 — 그 열쇠로 서명한 것은 파일에 남기지 않는다.
+pub(crate) fn throwaway_key() -> bool {
+    std::env::var_os(identity::KEY_PATH_ENV).is_none() && isolated()
+}
+
 fn secret() -> std::io::Result<SecretKey> {
-    if std::env::var_os(identity::KEY_PATH_ENV).is_none() && isolated() {
+    if throwaway_key() {
         return Ok(SecretKey::generate());
     }
     let path =
@@ -186,6 +193,7 @@ pub async fn start(mcp_port: u16) {
         handle: tokio::runtime::Handle::current(),
         links: Mutex::new(HashMap::new()),
         routes: Mutex::new(HashMap::new()),
+        account_bases: Mutex::new(HashSet::new()),
         bases: Mutex::new(HashMap::new()),
         screens: Mutex::new(HashMap::new()),
         views: Mutex::new(HashMap::new()),
@@ -201,6 +209,7 @@ pub async fn start(mcp_port: u16) {
         }
     }
     tokio::spawn(sweep_phones());
+    tokio::spawn(crate::roster::run());
     if !loopback_rig {
         tokio::spawn(report_ids());
     }
@@ -383,7 +392,8 @@ fn route_for(n: &Node, base: &str) -> Option<Arc<Route>> {
         return Some(r.clone());
     }
     let _rt = n.handle.enter();
-    let route = Arc::new(Route::start(fallback).ok()?);
+    let account = n.account_bases.lock().is_ok_and(|bases| bases.contains(&key(base)));
+    let route = Arc::new(if account { Route::direct_only() } else { Route::start(fallback) }.ok()?);
     routes.insert(key(base), route.clone());
     Some(route)
 }
@@ -407,7 +417,7 @@ pub fn learn(base: &str, kasanet: &Value) {
     let Some((addr, port)) = peer::from_json(kasanet) else {
         return;
     };
-    if n.phones.lock().is_ok_and(|p| p.contains_key(&addr.id)) {
+    if n.phones.lock().is_ok_and(|p| p.contains_key(&addr.id)) || crate::roster::is_removed(&addr.id) {
         return;
     }
     if addr.id == n.endpoint.id() {
@@ -452,6 +462,50 @@ pub fn learn(base: &str, kasanet: &Value) {
         let _rt = n.handle.enter();
         route.set_link(link, port);
     }
+}
+
+/// 이 기기의 카사넷 열쇠 — 기기 명단에 서명한다.
+pub(crate) fn secret_key() -> Option<SecretKey> {
+    NODE.get().map(|n| n.endpoint.secret_key().clone())
+}
+
+/// 지금 기기로 알고 잇는 상대들.
+pub(crate) fn linked_ids() -> HashSet<EndpointId> {
+    NODE.get().and_then(|n| Some(n.links.lock().ok()?.keys().copied().collect())).unwrap_or_default()
+}
+
+/// 계정 명단의 컴퓨터를 잇는다. 부르는 쪽이 서명을 확인한 상대다.
+pub(crate) fn learn_account(base: &str, node: &Value) {
+    if let Some(n) = NODE.get() {
+        if let Ok(mut bases) = n.account_bases.lock() {
+            bases.insert(key(base));
+        }
+        learn(base, node);
+    }
+}
+
+/// 사람이 끊은 기기를 떼어 낸다 — 허용 목록에서 빼고, 붙어 있던 연결과 그 기기로 가던 길을 닫는다.
+pub(crate) fn cut(id: &EndpointId) {
+    let Some(n) = NODE.get() else { return };
+    if !n.allow.remove(id) {
+        return;
+    }
+    n.fwd.forget(id);
+    if let Ok(mut links) = n.links.lock() {
+        links.remove(id);
+    }
+    let gone: Vec<String> = n.bases.lock().map(|mut bases| {
+        let gone = bases.iter().filter(|(_, (peer, _))| peer == id).map(|(base, _)| base.clone()).collect::<Vec<_>>();
+        bases.retain(|_, (peer, _)| peer != id);
+        gone
+    }).unwrap_or_default();
+    if let Ok(mut routes) = n.routes.lock() {
+        routes.retain(|base, _| !gone.contains(base));
+    }
+    if let Ok(mut screens) = n.screens.lock() {
+        screens.retain(|base, _| !gone.contains(base));
+    }
+    eprintln!("[kasanet] {} 끊음 — 기기 명단에서 빠졌다", id.fmt_short());
 }
 
 /// 그 base 의 화면 서비스 노드를 배운다 — 있으면 그 노드와 길을 따로 쥐고(`SCREEN_LINK_ALPN`), 없어졌으면 놓는다.
@@ -521,7 +575,7 @@ fn apply_view(
 /// 배운 화면 서비스 노드를 키 옆에 남긴다 — 그 기기 앱이 꺼져 `/version` 이 안 와도(앱을 안 띄운 맥미니·앱 재시작 중) 다음 실행이
 /// 그 노드로 붙는다(`docs/screen-service-split.md` 「앱이 없을 때」). 공개키·주소라 비밀이 아니다.
 fn screen_nodes_path() -> Option<std::path::PathBuf> {
-    if cfg!(any(test, feature = "test-isolation")) || (std::env::var_os(identity::KEY_PATH_ENV).is_none() && isolated()) {
+    if cfg!(any(test, feature = "test-isolation")) || throwaway_key() {
         return None;
     }
     Some(identity::default_key_path()?.with_file_name("kasanet-screens.json"))

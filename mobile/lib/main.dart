@@ -9,6 +9,7 @@ import 'package:flutter/services.dart' show SystemUiOverlayStyle;
 
 import 'background_grace.dart';
 import 'connection.dart';
+import 'device_roster.dart';
 import 'contrast.dart';
 import 'app_link.dart';
 import 'attachments.dart';
@@ -27,6 +28,7 @@ import 'push.dart';
 import 'relay_account.dart' show AccountSession;
 import 'resume_spot.dart';
 import 'screens/approval_screen.dart';
+import 'screens/device_join.dart';
 import 'screens/claude_accounts.dart';
 import 'screens/connect.dart';
 import 'screens/dev_server.dart';
@@ -476,6 +478,7 @@ class _RootScreenState extends State<RootScreen> with WidgetsBindingObserver {
     AppLinkObserver.instance.attach(_openLink);
     unawaited(_takePendingShare());
     ApprovalCenter.instance.onNew = _announceApproval;
+    DeviceJoins.instance.onNew = _announceDevice;
     if (_openApproval.isNotEmpty) {
       WidgetsBinding.instance.addPostFrameCallback(
         (_) => unawaited(_openLink(AppLink(approval: _openApproval))),
@@ -513,6 +516,7 @@ class _RootScreenState extends State<RootScreen> with WidgetsBindingObserver {
   void dispose() {
     PushBridge.instance.onPush = null;
     ApprovalCenter.instance.onNew = null;
+    DeviceJoins.instance.onNew = null;
     BackgroundGrace.instance.onReturn = null;
     NetworkWatch.instance.removeListener(_freshRoutes);
     _approvalBanner?.remove();
@@ -535,11 +539,13 @@ class _RootScreenState extends State<RootScreen> with WidgetsBindingObserver {
     accountPrefs.setForeground(state == AppLifecycleState.resumed);
     if (state == AppLifecycleState.paused || state == AppLifecycleState.hidden) {
       ApprovalCenter.instance.setForeground(false);
+      DeviceJoins.instance.setForeground(false);
       // 뒤로 간 앱은 언제 거둬질지 모른다 — 묶어 둔 지난 허브 쓰기를 지금 끝낸다.
       unawaited(_snapshots.flush());
     }
     if (state == AppLifecycleState.resumed) {
       ApprovalCenter.instance.setForeground(true);
+      DeviceJoins.instance.setForeground(true);
       unawaited(PushBridge.instance.retryCleanup());
       unawaited(_takePendingShare());
       if (_connection.server case final server?) unawaited(PushBridge.reconcile(server));
@@ -726,6 +732,45 @@ class _RootScreenState extends State<RootScreen> with WidgetsBindingObserver {
     overlay.insert(entry);
   }
 
+  /// 앱을 보는 동안 새 기기가 로그인하면 — 승인 요청과 같은 위쪽 띠. 누르면 허락할지 묻는다.
+  void _announceDevice(RosterDevice device) {
+    final nav = navigatorKey.currentState;
+    final overlay = nav?.overlay;
+    if (nav == null || overlay == null || !mounted) return;
+    late final OverlayEntry entry;
+    void dismiss() {
+      if (entry.mounted) entry.remove();
+    }
+
+    entry = OverlayEntry(
+      builder: (_) => Positioned(
+        top: 0,
+        left: 0,
+        right: 0,
+        child: ListenableBuilder(
+          listenable: DeviceJoins.instance,
+          builder: (context, _) {
+            if (!DeviceJoins.instance.waiting.any((d) => d.id == device.id)) {
+              WidgetsBinding.instance.addPostFrameCallback((_) => dismiss());
+              return const SizedBox.shrink();
+            }
+            return TopBanner(
+              key: const Key('join-banner'),
+              title: '「${device.name}」 기기가 들어오려고 해요',
+              detail: '${device.kindName} · 내가 로그인한 기기면 허락해 주세요',
+              onOpen: () {
+                dismiss();
+                unawaited(answerDevice(nav.context, device));
+              },
+              onDismiss: dismiss,
+            );
+          },
+        ),
+      ),
+    );
+    overlay.insert(entry);
+  }
+
   // An explicit logout record takes precedence over development launch defaults.
   static const _baked = String.fromEnvironment('KASA_ROOT');
   static const _preferBaked = bool.fromEnvironment('KASA_ROOT_REPLACE');
@@ -758,6 +803,8 @@ class _RootScreenState extends State<RootScreen> with WidgetsBindingObserver {
       }
     }
     ApprovalCenter.instance.bind(_connection.account);
+    // 허락을 기다리는 폰은 남을 들일 수 없다.
+    DeviceJoins.instance.bind(_connection.asked == null ? _connection.account : null);
     _bindSnapshot();
     if (appIconsSupported && _connection.phase != ConnectionPhase.restoring) {
       final account = _connection.account;
@@ -921,7 +968,12 @@ class AccountWaitingScreen extends StatelessWidget {
               ),
             ),
             const SizedBox(height: Look.fieldGap),
-            AccountStatus(connection: connection),
+            ListenableBuilder(
+              listenable: connection,
+              builder: (_, _) => connection.asked == null
+                  ? AccountStatus(connection: connection)
+                  : ApprovalWaitingBody(connection: connection),
+            ),
           ],
         ),
       ),

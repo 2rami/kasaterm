@@ -23,6 +23,15 @@ abstract interface class KasanetNative {
   String? get lastError;
 }
 
+/// 이 폰의 카사넷 열쇠로 하는 서명 — 새 기기 허락(`device_roster.dart`).
+abstract interface class KasanetSigner {
+  /// 이 로그인이 이 열쇠를 쥐고 있다는 증명.
+  String? prove(String account, String device);
+
+  /// 사람이 누른 허락·끊기에 서명한 줄. [ask] 는 `kasanet_statement` 의 JSON.
+  String? statement(String ask);
+}
+
 /// 관문으로만 가는 두 요청 — 데스크톱 주소 받기와 폰 id 등록.
 abstract interface class KasanetGateway {
   Future<Map<String, Object?>?> version(String? machine);

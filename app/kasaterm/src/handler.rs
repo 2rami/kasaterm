@@ -2136,6 +2136,12 @@ impl ApplicationHandler<UserEvent> for App {
                 self.settings_request_redraw();
                 return;
             }
+            UserEvent::Roster => {
+                self.chrome_dirty = true;
+                self.settings_request_redraw();
+                if let Some(window) = &self.window { window.request_redraw(); }
+                return;
+            }
             UserEvent::Memo => {
                 #[cfg(target_os = "macos")]
                 self.sync_memos();
@@ -2571,6 +2577,7 @@ impl ApplicationHandler<UserEvent> for App {
         if !self.lite {
             crate::memo::start(self.proxy.clone());
             crate::share::start(self.proxy.clone());
+            crate::join::start(self.proxy.clone());
             #[cfg(target_os = "macos")]
             if !crate::verification_run() {
                 std::thread::spawn(kasa_socket::lid_away::retire);
@@ -3466,7 +3473,7 @@ impl ApplicationHandler<UserEvent> for App {
                 if matches!(&event, WindowEvent::MouseInput { state: ElementState::Pressed, button: MouseButton::Left, .. }) {
                     if let Some(action) = self.update_card.hit(self.cursor_px) {
                         // 알림에서 누른 흐름은 끝까지 알림이 말한다.
-                        if !matches!(action, crate::update_card::Action::Dismiss | crate::update_card::Action::Share(_)) {
+                        if !matches!(action, crate::update_card::Action::Dismiss | crate::update_card::Action::Share(_) | crate::update_card::Action::Join(_)) {
                             crate::update_card::set_asked();
                         }
                         self.update_card_act(action);

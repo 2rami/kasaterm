@@ -1067,6 +1067,9 @@ pub(crate) struct Snapshot {
     pub(crate) account_label_edit: Option<(AccountProvider, String, String)>,
     pub(crate) machine_edit: Option<devices::Editor>,
     pub(crate) phone_setup: Option<phone_setup::View>,
+    pub(crate) roster: kasa_device::roster::State,
+    /// 끊을지 묻고 있는 기기(`join::Press::AskCut`).
+    pub(crate) join_cut: Option<String>,
     pub(crate) machines: Arc<Vec<MachineRow>>,
     pub(crate) device_names: Arc<Vec<crate::render::pane_identity::DeviceNameRow>>,
     pub(crate) device_name_edit: Option<(String, String)>,
@@ -1355,6 +1358,8 @@ impl App {
             account_label_edit: self.account_label_edit.clone(),
             machine_edit: self.machine_edit.clone(),
             phone_setup: self.phone_setup_view(),
+            roster: kasa_device::roster::state(),
+            join_cut: self.join_cut.clone(),
             machines: cache.machines.clone(),
             device_names: cache.device_names.clone(),
             device_name_edit: self.device_name_edit.clone(),
@@ -5217,6 +5222,24 @@ fn machines_view() -> Vec<MachineRow> {
             label,
             ssh: "상대 기기가 연 터널로 연결됨 — 이 기기 목록에는 없어요".to_string(),
             status: machine_status(online, build_match, build, ago),
+            online,
+            build_match,
+            sync_target: String::new(),
+            key: String::new(),
+            guest: true,
+        });
+    }
+    // 같은 계정으로 이어진 컴퓨터 — 적어 둔 주소가 없어 고칠 것도 없다.
+    for machine in kasa_device::machines::machines_shared().iter().filter(|m| m.account) {
+        let hit = live.iter().find(|m| m.get("label").and_then(|v| v.as_str()) == Some(machine.label.as_str()));
+        let flag = |key: &str, unknown: bool| hit.and_then(|m| m.get(key)?.as_bool()).unwrap_or(unknown);
+        let (online, build_match) = (flag("online", false), flag("build_match", true));
+        let build = hit.and_then(|m| m.get("build")?.as_str());
+        rows.push(MachineRow {
+            machine_id: machine.machine_id.clone(),
+            label: machine.label.clone(),
+            ssh: String::new(),
+            status: machine_status(online, build_match, build, hit.and_then(|m| m.get("ago_secs")?.as_u64())),
             online,
             build_match,
             sync_target: String::new(),

@@ -13,6 +13,8 @@ typedef _OpenC = Int32 Function(Pointer<Utf8>);
 typedef _OpenD = int Function(Pointer<Utf8>);
 typedef _StateC = Pointer<Utf8> Function(Uint16);
 typedef _StateD = Pointer<Utf8> Function(int);
+typedef _TwoC = Pointer<Utf8> Function(Pointer<Utf8>, Pointer<Utf8>);
+typedef _OneC = Pointer<Utf8> Function(Pointer<Utf8>);
 typedef _VoidC = Void Function();
 typedef _VoidD = void Function();
 typedef _FreeC = Void Function(Pointer<Utf8>);
@@ -42,7 +44,7 @@ KasanetNative? startKasanet() {
   return _node;
 }
 
-class _Ffi implements KasanetNative {
+class _Ffi implements KasanetNative, KasanetSigner {
   _Ffi(DynamicLibrary lib)
     : _start = lib.lookupFunction<_StartC, _StartD>('kasanet_start'),
       _id = lib.lookupFunction<_StrC, _StrC>('kasanet_id'),
@@ -50,6 +52,8 @@ class _Ffi implements KasanetNative {
       _state = lib.lookupFunction<_StateC, _StateD>('kasanet_state'),
       _changed = lib.lookupFunction<_VoidC, _VoidD>('kasanet_network_changed'),
       _lastError = lib.lookupFunction<_StrC, _StrC>('kasanet_last_error'),
+      _prove = lib.lookupFunction<_TwoC, _TwoC>('kasanet_prove'),
+      _statement = lib.lookupFunction<_OneC, _OneC>('kasanet_statement'),
       _free = lib.lookupFunction<_FreeC, _FreeD>('kasanet_free_string');
 
   final _StartD _start;
@@ -58,7 +62,31 @@ class _Ffi implements KasanetNative {
   final _StateD _state;
   final _VoidD _changed;
   final _StrC _lastError;
+  final _TwoC _prove;
+  final _OneC _statement;
   final _FreeD _free;
+
+  @override
+  String? prove(String account, String device) {
+    final (a, d) = (account.toNativeUtf8(), device.toNativeUtf8());
+    try {
+      return _take(_prove(a, d));
+    } finally {
+      malloc
+        ..free(a)
+        ..free(d);
+    }
+  }
+
+  @override
+  String? statement(String ask) {
+    final p = ask.toNativeUtf8();
+    try {
+      return _take(_statement(p));
+    } finally {
+      malloc.free(p);
+    }
+  }
 
   String? _take(Pointer<Utf8> p) {
     if (p == nullptr) return null;

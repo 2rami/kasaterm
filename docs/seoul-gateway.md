@@ -44,6 +44,8 @@ Nagle 이 프레임마다 상대의 지연 ACK(40ms)를 기다리게 해 요청 
   주소들에서 온 요청에서만 받는다. 늘 같은 망에 있는 기기의 토큰을 그 망에서만 통하게 하는 것이다. 변수나 파일이 없으면 아무도 가리지
   않고, 파일이 바뀌면 3초 안에 붙어 있는 연결까지 다시 본다(재시작 없음). 거절은 503 `source_not_allowed` 다 — 401·403 이면 앱이 로그인을
   버린다. 유선이 끊기면 Wi-Fi 로 나가는 기기는 두 주소를 모두 적는다. 기기 id 와 주소는 서버에만 두고 저장소에 적지 않는다.
+- **새 기기 허락**: `KASA_RELAY_JOIN_APPROVAL=on` 이면 새로 로그인한 기기가 쓰던 기기의 「허락」을 기다린다([device-join.md](device-join.md)). 허락 단추가 있는 앱이
+  깔린 뒤에 켠다 — 옛 버전만 쓰는 계정은 눌러 줄 자리가 없다.
 - **미니 역터널** 미니 launchd `com.geono.kasa-seoul-tunnel`(`ssh -N -R 127.0.0.1:18790:… -R 127.0.0.1:18794:… -R 127.0.0.1:18722:127.0.0.1:22`).
   서울 쪽 사용자 `kasa-tunnel` 의 키는 `restrict,port-forwarding,permitlisten=…,command="/bin/false"` 로 그 세 포트 열기만 된다
   (`/var/lib/kasa-tunnel/.ssh/authorized_keys`). 포트를 더하면 키의 `permitlisten` 도 같이 더한다 — 빠지면 `ExitOnForwardFailure`

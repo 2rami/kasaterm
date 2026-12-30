@@ -22,7 +22,7 @@
 //! 몇 초마다 폴링하는데 기계가 꺼져 있으면 그 폴링마다 타임아웃만큼 응답이 선다.
 //! 백그라운드 루프가 미리 받아 두고, `snapshot()` 은 캐시만 즉시 읽는다.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
@@ -84,6 +84,9 @@ pub struct Machine {
     /// 여기로 되돌아오는 포트(-R)를 열어 두어 이쪽은 ssh 없이도 그 카사텀에 닿는다.
     /// 알림이 끊기면 저절로 빠지고, 설정 화면에서 고치거나 지울 것이 없다.
     pub guest: bool,
+    /// 같은 계정으로 로그인해 허락받은 컴퓨터(`roster`) — ssh 없이 카사넷으로만 잇는다. `base` 는 기기를 가르는
+    /// 열쇠일 뿐 그 포트를 듣는 것은 없다.
+    pub account: bool,
 }
 
 /// 되돌아오는 포트 — 상대 기계에서 이쪽 카사텀(8765)으로 오는 `-R` 의 번호.
@@ -211,6 +214,96 @@ fn guest_machines(taken: &[String]) -> Vec<Machine> {
             serve_socket: None,
             chrome_port: None,
             guest: true,
+            account: false,
+        })
+        .collect()
+}
+
+/// 계정 명단에서 온 컴퓨터(`roster::apply`).
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct AccountMachine {
+    pub machine_id: String,
+    pub label: String,
+    /// 그 기기가 알린 카사넷 주소.
+    pub node: Value,
+}
+
+static ACCOUNT_MACHINES: Mutex<Vec<AccountMachine>> = Mutex::new(Vec::new());
+/// 기기 id → 그 기기의 홈 폴더. 이어진 뒤 그 기기에 직접 묻는다.
+static ACCOUNT_HOMES: Mutex<BTreeMap<String, String>> = Mutex::new(BTreeMap::new());
+
+/// 믿는 컴퓨터 목록을 바꿔 끼우고 카사넷 길을 연다. 명부에 이미 있는 기기면 그 항목의 길에 주소만 알려 줘, ssh 가 안
+/// 닿아도 이어지게 한다.
+pub fn set_account_machines(list: Vec<AccountMachine>) {
+    let listed = listed_ids();
+    for machine in &list {
+        let known = listed.iter().find(|(_, id)| *id == machine.machine_id);
+        match known {
+            Some((base, _)) => crate::kasanet::learn(base, &machine.node),
+            None => crate::kasanet::learn_account(&account_base(&machine.machine_id), &machine.node),
+        }
+    }
+    let changed = {
+        let mut slot = ACCOUNT_MACHINES.lock().unwrap_or_else(|e| e.into_inner());
+        let changed = *slot != list;
+        *slot = list;
+        changed
+    };
+    if changed {
+        roster_written();
+        poke();
+    }
+}
+
+/// 명부 파일의 기기마다 주소와 기기 id. 이번에 아직 안 닿은 기기는 지난번에 배운 id 로 채운다.
+fn listed_ids() -> Vec<(String, String)> {
+    let list = listed_machines();
+    let remembered = link::remembered_ids();
+    let cached = cache().lock().map(|c| list.iter().map(|m| c.get(&m.label).and_then(|s| s.machine_id.clone())).collect::<Vec<_>>()).unwrap_or_default();
+    list.into_iter()
+        .zip(cached.into_iter().chain(std::iter::repeat(None)))
+        .filter_map(|(m, cached)| {
+            let id = m.machine_id.or(cached).or_else(|| remembered.get(m.ssh.as_deref()?.trim()).cloned())?;
+            Some((m.base, id))
+        })
+        .collect()
+}
+
+/// 계정 컴퓨터의 자리 주소. 기기 id 에서 뽑아 앱을 다시 켜도 같다 — 거울과 세션 복원이 이 주소로 기기를 찾는다.
+fn account_base(machine_id: &str) -> String {
+    let hash = machine_id.bytes().fold(0x811c_9dc5u32, |h, b| (h ^ u32::from(b)).wrapping_mul(0x0100_0193));
+    format!("http://127.0.0.1:{}", 17100 + hash % 1500)
+}
+
+fn account_machines(list: &[Machine]) -> Vec<Machine> {
+    let listed: Vec<String> = listed_ids().into_iter().map(|(_, id)| id).collect();
+    let homes = ACCOUNT_HOMES.lock().unwrap_or_else(|e| e.into_inner());
+    let my_home = kasa_socket::home_var().unwrap_or_default();
+    let mut taken: HashSet<String> = list.iter().map(|m| m.label.clone()).collect();
+    ACCOUNT_MACHINES.lock().unwrap_or_else(|e| e.into_inner()).iter()
+        .filter(|m| !listed.contains(&m.machine_id))
+        .map(|m| {
+            // 이름이 겹치면 번호를 붙인다 — 목록과 명령이 이름으로 기기를 찾는다.
+            let name = if m.label.trim().is_empty() { "이름 없는 기기" } else { m.label.trim() };
+            let label = std::iter::once(name.to_string()).chain((2..).map(|n| format!("{name} {n}"))).find(|l| !taken.contains(l)).unwrap_or_default();
+            taken.insert(label.clone());
+            let roots = homes.get(&m.machine_id).filter(|_| !my_home.is_empty()).map(|home| vec![(my_home.clone(), home.clone())]).unwrap_or_default();
+            Machine {
+                label,
+                machine_id: Some(m.machine_id.clone()),
+                base: account_base(&m.machine_id),
+                host: String::new(),
+                kvm: None,
+                roots,
+                home: false,
+                ssh: None,
+                chrome_port: None,
+                key: None,
+                tunneled: false,
+                serve_socket: None,
+                guest: false,
+                account: true,
+            }
         })
         .collect()
 }
@@ -458,6 +551,7 @@ fn parse(v: &Value) -> Vec<Machine> {
                 serve_socket,
                 chrome_port,
                 guest: false,
+                account: false,
             })
         })
         .collect()
@@ -1210,6 +1304,7 @@ fn raw_shared() -> Arc<Vec<Machine>> {
         let mut list = listed_machines();
         let taken: Vec<String> = list.iter().map(|m| m.label.clone()).collect();
         list.extend(guest_machines(&taken));
+        list.extend(account_machines(&list));
         Arc::new(list)
     })
 }
@@ -1802,7 +1897,7 @@ pub async fn poll_loop() {
                     Ok(panes) => panes,
                     // 직통은 저쪽 앱이 꺼져도 시간 초과로만 끝나 까닭을 못 가른다 — 원래 길로 한 번 더 물어
                     // 그 답(터널 끊김·앱 꺼짐)을 이유로 삼고, 원래 길이 살아 있으면 끊김으로 치지 않는다.
-                    Err(failure) if via != m.base && failure.transport() => {
+                    Err(failure) if via != m.base && !m.account && failure.transport() => {
                         via = m.base.clone();
                         asked = std::time::Instant::now();
                         match fetch_panes(client, &via).await {
@@ -1824,6 +1919,12 @@ pub async fn poll_loop() {
                 let version = version.unwrap_or_default();
                 if let Some(kasanet) = &version.kasanet {
                     crate::kasanet::learn(&m.base, kasanet);
+                }
+                if let Some(id) = m.machine_id.as_ref().filter(|_| m.account && m.roots.is_empty()) {
+                    if let Some(home) = fetch_json(client, &via, "/machines/home").await.and_then(|v| Some(v.get("home")?.as_str()?.to_string())) {
+                        ACCOUNT_HOMES.lock().unwrap_or_else(|e| e.into_inner()).insert(id.clone(), home);
+                        roster_written();
+                    }
                 }
                 let seen = Seen {
                     rtt_ms,
@@ -2168,6 +2269,7 @@ fn snapshot_machine(
         "base": m.base,
         "ssh": m.ssh,
         "guest": m.guest,
+        "account": m.account,
         "online": online,
         "online_via": via,
         "rtt_ms": rtt,
@@ -2284,6 +2386,20 @@ mod tunnel_backoff_tests {
 #[cfg(test)]
 mod tests {
     use super::same_build;
+
+    #[test]
+    fn account_computers_stand_without_an_address_and_never_share_a_name() {
+        let one = |id: &str, label: &str| AccountMachine { machine_id: id.into(), label: label.into(), node: Value::Null };
+        set_account_machines(vec![one("machine-living-room", "맥북"), one("machine-study", "맥북"), one("machine-blank", " ")]);
+        let listed = parse(&serde_json::json!([{"label": "맥북 2", "base": "http://127.0.0.1:18791"}]));
+        let got = account_machines(&listed);
+        set_account_machines(Vec::new());
+        let names: Vec<&str> = got.iter().map(|m| m.label.as_str()).collect();
+        assert_eq!(names, ["맥북", "맥북 3", "이름 없는 기기"]);
+        assert!(got.iter().all(|m| m.account && m.ssh.is_none() && !m.tunneled && m.machine_id.is_some()));
+        assert_eq!(got[0].base, account_base("machine-living-room"), "앱을 다시 켜도 같은 자리 주소");
+        assert_ne!(got[0].base, got[1].base);
+    }
 
     #[test]
     fn short_hashes_of_different_lengths_are_the_same_build() {

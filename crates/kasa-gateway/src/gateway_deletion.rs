@@ -191,6 +191,7 @@ impl Gate {
 
         self.approvals.remove_account(account, &devices).map_err(|_| "approvals")?;
         self.kasanet_ids.remove_devices(&devices).map_err(|_| "kasanet")?;
+        self.roster.remove_account(account, &devices).map_err(|_| "roster")?;
         self.push_faces.remove_account(account).map_err(|_| "push_faces")?;
         self.usage.remove_account(account).map_err(|_| "usage")?;
         self.account_sync.remove_account(account).map_err(|_| "account_sync")?;

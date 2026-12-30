@@ -242,6 +242,7 @@ async fn login(account: &str, password: &str) -> anyhow::Result<DeviceCred> {
         crate::account_sync::credentials_changed(previous.as_ref(), Some(&cred));
     }
     crate::uplink::poke();
+    crate::roster::poke();
     crate::account_sync::spawn();
     crate::account_sync::poke();
     Ok(cred)
@@ -258,6 +259,7 @@ async fn logout() -> anyhow::Result<()> {
         previous
     };
     crate::uplink::poke();
+    crate::roster::poke();
     crate::account_sync::poke();
     if let Some(c) = previous {
         // 관문이 안 받아도 이 기기에서는 지운다 — 남은 토큰은 다른 기기에서 끊을 수 있다.

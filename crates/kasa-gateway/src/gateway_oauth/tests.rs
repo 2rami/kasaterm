@@ -56,7 +56,7 @@ fn linked_device(gate: &Gate, account: &str, id: &str) -> Link {
             label: "Fixture".into(),
             created: 1,
             last_seen: 1,
-            revoked_at: None,
+            revoked_at: None, waiting: None,
         },
     );
     Link {

@@ -41,6 +41,7 @@ pub(super) fn self_view_machine() -> Result<kasa_device::machines::Machine> {
         tunneled: false,
         serve_socket: None,
         guest: false,
+        account: false,
     })
 }
 

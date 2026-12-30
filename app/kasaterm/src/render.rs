@@ -4695,7 +4695,9 @@ impl App {
             // 폰이 답을 기다리는 동안은 그 물음이 먼저다.
             let share = crate::share::notice();
             self.share_asked = share.as_ref().map(|(id, number, _)| (id.clone(), *number));
-            let notice = share.map(|(_, _, content)| content).or(notice);
+            let join = if share.is_none() { crate::join::notice() } else { None };
+            self.join_asked = join.as_ref().map(|(id, _)| id.clone());
+            let notice = share.map(|(_, _, content)| content).or(join.map(|(_, content)| content)).or(notice);
             self.update_card.card = None;
             self.update_card.hits.clear();
             // 맥은 AppKit 부품으로 얹는다(`macos_ui::notice`) — 누름도 그 부품이 받는다.

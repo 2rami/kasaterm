@@ -645,7 +645,7 @@ fn account_phones(gate: &Gate, account: &str) -> Vec<String> {
         .lock()
         .unwrap()
         .iter()
-        .filter(|(_, d)| d.account == account && d.kind == "phone" && d.revoked_at.is_none())
+        .filter(|(_, d)| d.account == account && d.kind == "phone" && d.revoked_at.is_none() && d.waiting.is_none())
         .map(|(id, _)| id.clone())
         .collect()
 }

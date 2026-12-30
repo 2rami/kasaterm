@@ -84,6 +84,8 @@ pub(super) struct Route {
     pub loopback: bool,
     /// 그쪽이 알려 온 기기 — 주소가 그쪽 ssh 가 이 기기에 열어 둔 되돌아오는 길(-R)이다.
     pub guest: bool,
+    /// 계정으로 이어진 컴퓨터 — 카사넷 말고 다른 길이 없다.
+    pub account: bool,
 }
 
 /// (사이드바 한 줄에 들어갈 이유, 원문 한 줄).
@@ -102,6 +104,7 @@ pub(super) fn describe(failure: &Failure, route: &Route) -> (String, String) {
     } else {
         let reason = match failure {
             Failure::Timeout(_) => "응답 없음".to_string(),
+            _ if route.account && failure.transport() => "직통 길이 아직 안 섬 · 그 기기가 꺼져 있을 수 있음".to_string(),
             Failure::Refused(_) if route.guest => "그쪽이 열어 둔 되돌아오는 길(-R)이 끊김".to_string(),
             Failure::Refused(_) if route.loopback && !route.tunneled => "연결 거부 · 터널이나 그 기기 앱이 꺼짐".to_string(),
             Failure::Refused(_) | Failure::Closed(_) => "그 기기 앱이 꺼짐·재시작 중".to_string(),
@@ -193,6 +196,7 @@ struct Observed {
     rooms: usize,
     machine_id: Option<String>,
     guest: bool,
+    account: bool,
     ssh: Option<String>,
     base: String,
     tunneled: bool,
@@ -223,6 +227,7 @@ fn observe(list: &[Machine], cache: &Cache) -> Vec<Observed> {
                 machine_id: m.machine_id.clone().or_else(|| hit.and_then(|seen| seen.machine_id.clone())),
                 label: m.label,
                 guest: m.guest,
+                account: m.account,
                 ssh: m.ssh,
                 base: m.base,
                 tunneled: m.tunneled,
@@ -301,10 +306,7 @@ pub(super) fn settle(list: &[Machine], failures: &HashMap<String, Failure>) -> b
 /// ssh 주소마다 마지막으로 닿았을 때의 기기 id. 앱을 다시 켜면 닿기 전까지 id 를 몰라, 꺼져 있는 기기가 계정 동기화로 온 제 사본과
 /// 나란히 두 줄로 섰다. 주소로 적어 두면 주소를 고친 뒤 옛 id 를 물려받지 않는다.
 fn recall_ids(observed: &mut [Observed]) {
-    static IDS: std::sync::OnceLock<std::sync::Mutex<std::collections::BTreeMap<String, String>>> = std::sync::OnceLock::new();
-    let Some(path) = super::machines_path().map(|path| path.with_file_name("machine-ids.json")) else { return };
-    let ids = IDS.get_or_init(|| std::sync::Mutex::new(
-        std::fs::read_to_string(&path).ok().and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default()));
+    let Some((path, ids)) = id_file() else { return };
     let Ok(mut ids) = ids.lock() else { return };
     if fill_ids(observed, &mut ids) {
         let tmp = path.with_extension("json.tmp");
@@ -312,6 +314,21 @@ fn recall_ids(observed: &mut [Observed]) {
             let _ = std::fs::write(&tmp, text).and_then(|()| std::fs::rename(&tmp, &path));
         }
     }
+}
+
+type Ids = std::collections::BTreeMap<String, String>;
+
+fn id_file() -> Option<(std::path::PathBuf, &'static std::sync::Mutex<Ids>)> {
+    static IDS: std::sync::OnceLock<std::sync::Mutex<Ids>> = std::sync::OnceLock::new();
+    let path = super::machines_path()?.with_file_name("machine-ids.json");
+    let ids = IDS.get_or_init(|| std::sync::Mutex::new(
+        std::fs::read_to_string(&path).ok().and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default()));
+    Some((path, ids))
+}
+
+/// ssh 주소 → 마지막으로 닿았을 때의 기기 id.
+pub(super) fn remembered_ids() -> Ids {
+    id_file().and_then(|(_, ids)| Some(ids.lock().ok()?.clone())).unwrap_or_default()
 }
 
 /// 아는 id 는 적고 모르는 id 는 채운다. 적은 것이 바뀌었으면 참.
@@ -360,7 +377,7 @@ fn drop_merged(table: &mut Table, list: &[Machine], observed: &[Observed]) {
 
 /// 잠금 밖에서 못 읽은 길 사정의 대신 — 명부만으로 아는 것.
 fn route_hint(o: &Observed) -> Route {
-    Route { tunneled: o.tunneled, loopback: loopback(&o.base), guest: o.guest, ..Route::default() }
+    Route { tunneled: o.tunneled, loopback: loopback(&o.base), guest: o.guest, account: o.account, ..Route::default() }
 }
 
 fn route_of(o: &Observed) -> Route {
@@ -369,7 +386,7 @@ fn route_of(o: &Observed) -> Route {
         kasa_collab::board_service::relay_base(id)?;
         Some(kasa_collab::board_service::known_route(id).is_some())
     });
-    Route { tunneled: o.tunneled, tunnel_alive, tunnel_error, relay, loopback: loopback(&o.base), guest: o.guest }
+    Route { tunneled: o.tunneled, tunnel_alive, tunnel_error, relay, loopback: loopback(&o.base), guest: o.guest, account: o.account }
 }
 
 fn apply(
@@ -557,6 +574,7 @@ mod tests {
             rooms: 2,
             machine_id: id.map(str::to_string),
             guest: false,
+            account: false,
             ssh: None,
             base: "http://127.0.0.1:1".into(),
             tunneled: false,

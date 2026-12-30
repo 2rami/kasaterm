@@ -100,6 +100,7 @@ mod session;
 mod bootstrap;
 mod pane_shims;
 mod pty_holder;
+mod join;
 mod share;
 mod shell_picker;
 mod spawn_env;
@@ -4454,6 +4455,8 @@ enum UserEvent {
     DiskGuard(bool),
     /// 폰 앱 설치 페이지 주소를 받았다(`kasa_device::phone_app`).
     PhoneInstall(String),
+    /// 기기 명단이 바뀌었다(join.rs).
+    Roster,
     /// 메모가 바뀌었다(memo.rs) — 화면의 메모 창과 메뉴를 맞춘다.
     Memo,
     /// 관문 사슬로 도는 Claude 로그인이 곧 끊기거나 끊겼다(`kasa_device::agent_chains`). (제목, 본문)
@@ -5043,6 +5046,8 @@ pub(crate) enum SettingsAction {
     PhoneSetup(native_settings::phone_setup::Press),
     /// 컴퓨터에 설치하는 페이지를 연다.
     OpenInstallSite,
+    /// 새 기기의 허락·거절, 들어온 기기 끊기.
+    Join(join::Press),
     RemoveMachine(usize),
     SaveMachine,
     CancelMachine,
@@ -6238,6 +6243,10 @@ struct App {
     update_card: update_card::Shown,
     /// 위쪽 알림이 묻고 있는 링크와 숫자 — 누르는 사이 다른 폰으로 바뀌면 그 답을 버린다.
     share_asked: Option<(String, u8)>,
+    /// 지금 위쪽 알림이 묻는 새 기기(join.rs).
+    join_asked: Option<String>,
+    /// 끊을지 묻고 있는 기기.
+    join_cut: Option<String>,
     /// 「폰에서 보는 중」 표시가 선 자리.
     share_marks: Vec<(f32, f32, f32, f32)>,
     /// History store for inline autosuggestion. See autosuggest.rs.
@@ -6755,6 +6764,8 @@ impl App {
             web_find: None,
             term_find: None,
             share_asked: None,
+            join_asked: None,
+            join_cut: None,
             share_marks: Vec::new(),
             palette: None,
             scroll_glides: Default::default(),

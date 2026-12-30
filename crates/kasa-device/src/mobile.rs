@@ -394,6 +394,10 @@ pub fn machine_name() -> String {
     if let Some(id) = crate::relayconf::machine_id() {
         return id;
     }
+    // 다른 기기에 알리는 이름을 따로 정했으면 계정 명단에도 그 이름으로 선다.
+    if let Some(label) = std::env::var("KASATERM_SELF_LABEL").ok().map(|v| v.trim().to_string()).filter(|v| !v.is_empty()) {
+        return label;
+    }
     #[cfg(target_os = "macos")]
     {
         if let Ok(o) = kasa_socket::process::no_window_command("scutil").args(["--get", "ComputerName"]).output() {

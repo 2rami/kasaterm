@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:kasaterm_mobile/device_shape.dart';
 import 'package:kasaterm_mobile/connection_store.dart';
 import 'package:kasaterm_mobile/relay_account.dart';
 import 'package:kasaterm_mobile/server.dart';
@@ -89,7 +90,7 @@ void main() {
             'account': 'fixture',
             'password': 'test-password',
             'kind': 'phone',
-            'label': '카사모바일',
+            'label': phoneLabel(),
           });
           return http.Response(
             jsonEncode({

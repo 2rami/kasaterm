@@ -91,7 +91,7 @@ async fn gateway() -> (String, Gate, String, String) {
     for (id, token) in [("dev_book", &book), ("dev_mini", &mini)] {
         gate.devices.lock().unwrap().insert(id.into(), DeviceRec {
             token_hash: kasa_identity::relay_auth::token_hash(token), account: "one".into(), kind: "desktop".into(),
-            machine_id: Some(format!("machine-{id}")), label: id.into(), created: 1, last_seen: 1, revoked_at: None,
+            machine_id: Some(format!("machine-{id}")), label: id.into(), created: 1, last_seen: 1, revoked_at: None, waiting: None,
         });
     }
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();

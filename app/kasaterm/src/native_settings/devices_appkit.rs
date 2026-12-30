@@ -6,7 +6,24 @@ use devices::{Device, Editor};
 /// 「연결 기기」의 AppKit 폼 — wgpu 쪽(`devices::paint`)과 같은 기기 목록·추가·디스크 묶음이다.
 /// 기기 하나의 이름·색·아이콘·연결은 그 줄의 「편집」 아래에만 있다. 종류별 묶음으로 나누면 같은 기기가 묶음마다 되풀이된다.
 pub(super) fn appkit_page(s: &Snapshot) -> Page {
-    let mut groups = vec![device_list(s), tint(s), add()];
+    let mut groups = Vec::new();
+    if let Some((note, asked)) = crate::join::waiting(&s.roster) {
+        groups.push(Group::new(Some("허락을 기다려요")).row(Row::new(note, asked, None).icon(plate("lock"))));
+    }
+    let asking = devices::asking(s);
+    if !asking.is_empty() {
+        let mut group = Group::new(Some("새 기기"));
+        for (title, detail, name, buttons) in asking {
+            let look = crate::device_icons::look(name);
+            let last = buttons.len() - 1;
+            let buttons = buttons.into_iter().enumerate()
+                .map(|(at, (label, action))| if at == last { Button::new(label, action).primary() } else { Button::new(label, action) }).collect();
+            group.push(Row::new(title, detail, Some(Control::Buttons(buttons)))
+                .icon(RowArt::new(device_art::art(device_art::Kind::Plate, &look.icon, look.tint), f64::from(device_art::PLATE))));
+        }
+        groups.push(group);
+    }
+    groups.extend([device_list(s), tint(s), add(s)]);
     if let Some(editor) = s.machine_edit.as_ref().filter(|editor| editor.original.is_none() && !editor.deleting) {
         let mut group = Group::new(Some("주소로 연결"));
         editor_rows(&mut group, editor, false, false);
@@ -26,7 +43,7 @@ fn device_list(s: &Snapshot) -> Group {
     for device in devices {
         let open = s.device_open.as_deref() == Some(device.key.as_str());
         group.push(
-            Row::new(device.shown, crate::native_strings::text(device.status()), Some(Control::Buttons(vec![
+            Row::new(device.shown, crate::native_strings::text(&device.status()), Some(Control::Buttons(vec![
                 Button::new(if open { "완료" } else { "편집" }, SettingsAction::OpenDevice(device.key.clone())),
             ])))
             .icon(RowArt::new(device_art::art(device_art::Kind::Plate, &device.look.icon, device.look.tint), f64::from(device_art::PLATE))),
@@ -62,6 +79,10 @@ fn tint(s: &Snapshot) -> Group {
 
 /// 「편집」을 누른 기기의 줄 바로 아래.
 fn detail(group: &mut Group, s: &Snapshot, device: &Device, several: bool) {
+    if device.only_member() {
+        cut(group, s, device);
+        return;
+    }
     group.push(Row::new("", "", Some(Control::Picture {
         art: device_art::art(device_art::Kind::Sample, &device.look.icon, device.look.tint),
         height: f64::from(device_art::SAMPLE.1),
@@ -101,6 +122,7 @@ fn detail(group: &mut Group, s: &Snapshot, device: &Device, several: bool) {
         group.push(Row::new("일할 때 날씨", "", Some(Control::Popup(choices))).inset());
     }
     runs(group, s, device);
+    cut(group, s, device);
     let Some((index, machine)) = device.machine.filter(|(_, row)| !row.guest) else { return };
     match s.machine_edit.as_ref().filter(|editor| !editor.deleting && editor.original.as_ref().is_some_and(|(at, _)| *at == index)) {
         Some(editor) => {
@@ -147,7 +169,30 @@ fn editor_rows(group: &mut Group, editor: &Editor, named: bool, inset: bool) {
     ]))));
 }
 
-fn add() -> Group {
+/// 이름 앞의 옅은 그림판 — 기기 줄의 색 판과 같은 크기다.
+fn plate(icon: &str) -> RowArt {
+    RowArt::new(device_art::art(device_art::Kind::Plate, icon, theme::text_dim()), f64::from(device_art::PLATE))
+}
+
+fn cut(group: &mut Group, s: &Snapshot, device: &Device) {
+    let Some(member) = device.member else { return };
+    let (label, note, buttons) = devices::cut_row(s, member);
+    let last = buttons.len() - 1;
+    let buttons = buttons.into_iter().enumerate()
+        .map(|(at, (label, action))| if at == last { Button::new(label, action).destructive() } else { Button::new(label, action) }).collect();
+    group.push(Row::new(label, note, Some(Control::Buttons(buttons))).inset());
+}
+
+fn add(s: &Snapshot) -> Group {
+    if let Some(steps) = phone_setup::steps(&s.roster) {
+        let mut group = Group::new(Some(phone_setup::TITLE));
+        for (icon, title, note) in steps {
+            group.push(Row::new(title, note, None).icon(plate(icon)));
+        }
+        let buttons = phone_setup::ways().map(|way| Button::new(way.short, way.action));
+        group.push(Row::new("", "", Some(Control::Buttons(buttons.into()))));
+        return group;
+    }
     let cards = phone_setup::ways().map(|way| Card {
         symbols: way.symbols,
         title: way.title.into(),

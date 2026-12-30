@@ -66,6 +66,9 @@ pub(crate) fn text(value: &str) -> Cow<'_, str> {
     if let Some(count) = value.strip_suffix("개 로그인됨") {
         return Cow::Owned(format!("{count} signed in"));
     }
+    if let Some(joined) = english_join(value) {
+        return Cow::Owned(joined);
+    }
     for (ko, en) in [
         ("테마 그림", "theme artwork"),
         ("내 그림", "custom artwork"),
@@ -78,6 +81,36 @@ pub(crate) fn text(value: &str) -> Cow<'_, str> {
         }
     }
     Cow::Borrowed(value)
+}
+
+/// 새 기기 허락(join.rs)의 글 — 기기 이름이 끼어 있다.
+fn english_join(value: &str) -> Option<String> {
+    let ago = |text: &str| -> Option<String> {
+        if text == "방금" { return Some("just now".into()); }
+        Some(format!("{} ago", english_duration(text.strip_suffix(" 전")?)?))
+    };
+    if let Some(name) = value.strip_prefix('「').and_then(|v| v.strip_suffix("」 기기가 들어오려고 해요")) {
+        return Some(format!("“{name}” wants to join"));
+    }
+    if let Some(name) = value.strip_prefix('「').and_then(|v| v.strip_suffix("」 기기도 이 계정에 있어요")) {
+        return Some(format!("“{name}” is also on this account"));
+    }
+    if let Some((name, count)) = value.strip_suffix("대에 물어봤어요").and_then(|v| v.rsplit_once(" 외 ")) {
+        return Some(format!("Asked {name} and {count} more"));
+    }
+    if let Some(name) = value.strip_suffix("에 물어봤어요") {
+        return Some(format!("Asked {name}"));
+    }
+    if let Some(name) = value.strip_suffix("에서 카사텀을 켜 주세요") {
+        return Some(format!("Open KasaTerm on {name}"));
+    }
+    if let Some(time) = value.strip_suffix(" 연결됨").and_then(ago) {
+        return Some(format!("Connected {time}"));
+    }
+    let (kind, rest) = value.split_once(" · ")?;
+    let kind = match kind { "컴퓨터" => "Computer", "폰·태블릿" => "Phone or tablet", "앱" => "App", _ => return None };
+    if rest == "내가 로그인한 기기면 허락해 주세요" { return Some(format!("{kind} · Allow it if you signed in there")); }
+    Some(format!("{kind} · signed in {}", ago(rest.strip_suffix(" 로그인")?)?))
 }
 
 fn english_duration(value: &str) -> Option<String> {
@@ -777,6 +810,26 @@ fn english(value: &str) -> Option<&'static str> {
         "답하기" => "Reply",
         "셸 입력·승인" => "Shell input and approvals",
         "보기만" => "View only",
+        "허락" => "Allow",
+        "새 기기" => "New device",
+        "허락을 기다려요" => "Waiting for approval",
+        "로그인은 됐어요. 원래 쓰던 기기에서 「허락」을 눌러 주세요" => "You’re signed in. Press Allow on a device you already use",
+        "허락하면 주소 없이 서로 이어져요" => "Allow it to connect without an address",
+        "계정 연결" => "Account link",
+        "같은 계정으로 이어졌어요" => "Connected through the same account",
+        "이 기기 끊기" => "Remove this device",
+        "이 기기를 끊을까요?" => "Remove this device?",
+        "이 기기만 못 들어와요. 다른 기기는 그대로예요" => "Only this device loses access. Your other devices stay connected",
+        "끊기" => "Remove",
+        "새 기기에 카사텀을 깔아요" => "Install KasaTerm on the new device",
+        "폰, 태블릿, 컴퓨터 모두 같아요" => "Works the same on phones, tablets and computers",
+        "같은 계정으로 로그인해요" => "Sign in to the same account",
+        "주소나 열쇠를 적을 일이 없어요" => "No addresses or keys to enter",
+        "여기서 허락을 눌러요" => "Press Allow here",
+        "누르기 전에는 못 들어와요" => "It can’t get in until you do",
+        "컴퓨터만 물어봐요. 폰은 바로 들어와요" => "Only computers ask. Phones connect right away",
+        "폰은 QR로…" => "Phone QR…",
+        "주소로 연결…" => "Connect by address…",
         "답하기까지" => "View and reply",
         "거절" => "Decline",
         "아직 없어요" => "None yet",

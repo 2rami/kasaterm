@@ -7,6 +7,7 @@ import 'browser_device.dart';
 import 'controls.dart';
 import 'desktop_tools.dart';
 import 'dev_server.dart';
+import 'device_join.dart';
 import 'device_names.dart';
 import 'settings_glyph.dart';
 import '../glyphs.dart';
@@ -40,6 +41,7 @@ class DeviceSettingsScreen extends StatelessWidget {
               title: api == null ? '주소로 연결' : '계정으로 연결',
               detail: api == null ? server.root.host : null,
             ),
+            if (api != null) DeviceRosterGroups(),
             for (final (i, (title, footer, rows)) in groups.indexed)
               SettingsGroup(title: title, footer: footer, children: rows(i)),
           ],

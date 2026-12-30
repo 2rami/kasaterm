@@ -61,6 +61,11 @@ async fn machines_announce_handler(body: axum::body::Bytes) -> impl IntoResponse
     Json(serde_json::json!({ "ok": true }))
 }
 
+/// `GET /machines/home` — 이 기기의 홈 폴더. 계정으로 이어진 컴퓨터가 「이쪽 홈 → 저쪽 홈」 규칙을 세운다. ssh 로 잇는 기기는 ssh 로 묻는다.
+async fn machines_home_handler() -> impl IntoResponse {
+    Json(serde_json::json!({ "home": kasa_socket::home_var().unwrap_or_default() }))
+}
+
 /// `POST /claude-login-code` body `{code}` — 브라우저가 주운 OAuth 코드.
 ///
 /// claude CLI 의 승인은 `platform.claude.com` 으로 되돌아온다(localhost 가 아니다).
@@ -112,6 +117,7 @@ pub(super) fn routes(backend: &Arc<dyn Backend>) -> axum::Router {
     axum::Router::new()
         .route("/machines", get(machines_handler))
         .route("/machines/announce", post(machines_announce_handler))
+        .route("/machines/home", get(machines_home_handler))
         .route("/claude-login-code", post(move |body: axum::body::Bytes|
             claude_login_code_handler(login_code_backend.clone(), body)))
         .route("/version", get(version_handler))

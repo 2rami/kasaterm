@@ -71,6 +71,16 @@ async fn phone_abi_carries_only_while_direct() {
     assert_eq!(started, [0, 0], "두 번 불러도 된다");
     let phone: EndpointId = take(kasanet_id()).unwrap().parse().unwrap();
 
+    let text = |s: &str| CString::new(s).unwrap();
+    let proof = take(unsafe { kasanet_prove(text("acct").as_ptr(), text("dev_1").as_ptr()) }).unwrap();
+    assert!(kasa_net::trust::proven(&phone.to_string(), "acct", "dev_1", &proof));
+    let other = SecretKey::generate().public();
+    let ask = serde_json::json!({"account": "acct", "act": "add", "at": 5, "subject": {"id": other.to_string(), "kind": "desktop", "machine_id": null, "label": "거실 PC"}});
+    let line = take(unsafe { kasanet_statement(text(&ask.to_string()).as_ptr()) }).unwrap();
+    let line: kasa_net::trust::Statement = serde_json::from_str(&line).unwrap();
+    assert!(line.valid("acct") && line.by == phone && line.subject.id == other && line.subject.label == "거실 PC");
+    assert!(unsafe { kasanet_statement(text("{}").as_ptr()) }.is_null());
+
     let echo_port = echo().await;
     let allow = AllowList::default();
     let server_ep = kasa_net::builder(presets::Minimal, SecretKey::generate(), &allow)

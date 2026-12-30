@@ -3,6 +3,9 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import 'connection_store.dart';
+import 'device_roster.dart';
+import 'kasanet.dart';
+import 'kasanet_native.dart';
 import 'relay_account.dart';
 import 'server.dart';
 
@@ -16,7 +19,9 @@ class ConnectionController extends ChangeNotifier {
     ConnectionStore? store,
     RelayFactory? relayFactory,
     Server Function(AccountSession)? serverFactory,
-  }) : _store = store ?? const ConnectionStore(),
+    KasanetNative? Function()? node,
+  }) : _node = node ?? startKasanet,
+       _store = store ?? const ConnectionStore(),
        _relay =
            relayFactory ??
            ((origin, session) => RelayAccountApi(origin, session: session)),
@@ -25,12 +30,16 @@ class ConnectionController extends ChangeNotifier {
   final ConnectionStore _store;
   final RelayFactory _relay;
   final Server Function(AccountSession) _serverFactory;
+  final KasanetNative? Function() _node;
   ConnectionPhase phase = ConnectionPhase.restoring;
   AccountSession? account;
   Server? server;
   /// 데스크톱에 닿지 않는 동안 지난 허브와 마지막 화면을 읽는 계정 연결. 아무것도 받지 않는다.
   Server? offlineServer;
   String? message;
+
+  /// 쓰던 기기의 허락을 기다리는 동안 물어본 기기들. 기다리는 중이 아니면 null.
+  List<(String, bool)>? asked;
   Future<bool> Function()? beforeDisconnect;
   AccountSession? _deletingAccount;
   String? _deletionReceipt;
@@ -71,6 +80,7 @@ class ConnectionController extends ChangeNotifier {
     account = null;
     devices = [];
     message = null;
+    asked = null;
     return _generation;
   }
 
@@ -170,7 +180,8 @@ class ConnectionController extends ChangeNotifier {
       _waitFails = 0;
       return;
     }
-    final wait = waitRetryFirst * (1 << _waitFails.clamp(0, 4));
+    // 허락을 기다리는 동안은 사람이 옆 기기에서 누르고 이 화면을 보고 있다 — 늘 자주 묻는다.
+    final wait = asked != null ? waitRetryFirst * 2 : waitRetryFirst * (1 << _waitFails.clamp(0, 4));
     _waitFails++;
     _waitRetry?.cancel();
     _waitRetry = Timer(wait > waitRetryMax ? waitRetryMax : wait, () {
@@ -194,8 +205,23 @@ class ConnectionController extends ChangeNotifier {
       final listed = api.devices()..ignore();
       candidate = _serverFactory(session);
       final reached = candidate.me().timeout(const Duration(seconds: 15))..ignore();
-      await verified;
+      final waits = await verified;
       if (!_current(generation)) return;
+      if (waits) {
+        final roster = await _knock(api, session);
+        if (!_current(generation)) return;
+        if (roster != null) {
+          asked = roster.asked;
+          phase = ConnectionPhase.waiting;
+          message = '원래 쓰던 기기에서 「허락」을 눌러 주세요.';
+          _retryLater(generation);
+          _notify();
+          return;
+        }
+        // 전에 허락받은 폰이라 방금 들어왔다 — 위에서 함께 띄운 요청들은 그 전에 거절됐다.
+        return await _check(generation);
+      }
+      asked = null;
       devices = await listed;
       if (!_current(generation)) return;
       await reached;
@@ -207,6 +233,7 @@ class ConnectionController extends ChangeNotifier {
         unawaited(_expired(generation));
       };
       phase = ConnectionPhase.ready;
+      unawaited(_introduce(session));
     } on AccountException catch (e) {
       if (!_current(generation)) return;
       if (e.status == 401) {
@@ -238,6 +265,28 @@ class ConnectionController extends ChangeNotifier {
     if (_current(generation)) {
       _retryLater(generation);
       _notify();
+    }
+  }
+
+  /// 허락을 기다리는 폰 — 열쇠를 증명해 보고, 그래도 기다려야 하면 누구에게 물었는지 받는다. 들어왔으면 null.
+  Future<DeviceRoster?> _knock(RelayAccountApi api, AccountSession session) async {
+    try {
+      if (await introduce(api, session, _node()) == false) return null;
+    } on AccountException catch (e) {
+      if (e.status == 401) rethrow;
+    }
+    final roster = await api.roster();
+    return roster?.waiting == true ? roster : null;
+  }
+
+  /// 들어와 있는 폰의 열쇠를 관문에 남긴다 — 다시 로그인할 때 또 묻지 않게. 못 해도 쓰는 데는 지장이 없다.
+  Future<void> _introduce(AccountSession session) async {
+    final api = _relay(session.origin, session);
+    try {
+      await introduce(api, session, _node());
+    } catch (_) {
+    } finally {
+      api.close();
     }
   }
 

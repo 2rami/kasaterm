@@ -68,6 +68,8 @@ pub(crate) enum Action {
     /// 위쪽 알림의 × 나 위로 밀기 — 그 단계 동안 알림을 숨긴다.
     Dismiss,
     Close,
+    /// 들어오려는 기기에게 답한다(`join::notice`).
+    Join(bool),
     /// 링크로 보려는 폰에게 답한다(`share::notice`).
     Share(crate::share::Consent),
 }
@@ -246,6 +248,8 @@ pub(crate) enum Badge {
     Alert,
     /// 허락을 기다리는 폰.
     Phone,
+    /// 허락을 기다리는 컴퓨터.
+    Computer,
     /// 손수 구운 버전 — 동그라미가 없다.
     Hidden,
 }
@@ -527,6 +531,7 @@ pub(crate) fn glyph_name(badge: Badge, now: Instant) -> Option<String> {
         Badge::Ready => "rotate-cw".into(),
         Badge::Alert => "update-alert".into(),
         Badge::Phone => "smartphone".into(),
+        Badge::Computer => "monitor".into(),
         Badge::Hidden => return None,
     })
 }
@@ -536,7 +541,7 @@ fn badge_colors(badge: Badge, rim: [u8; 4]) -> ([u8; 4], [u8; 4]) {
     let on = |fill: [u8; 4]| (fill, theme::enforce_contrast_at([255, 255, 255, 255], fill, 3.0));
     match badge {
         Badge::Done => on(theme::success()),
-        Badge::Found | Badge::Ready | Badge::Phone => on(theme::accent()),
+        Badge::Found | Badge::Ready | Badge::Phone | Badge::Computer => on(theme::accent()),
         Badge::Alert => on(theme::attention()),
         Badge::Spin | Badge::Fill(_) | Badge::Hidden => {
             let fill = theme::lerp(rim, theme::text(), 0.16);

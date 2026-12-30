@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:kasaterm_mobile/device_shape.dart';
 import 'package:kasaterm_mobile/relay_account.dart';
 import 'package:kasaterm_mobile/screens/connect.dart';
 import 'package:kasaterm_mobile/screens/oauth_sheet.dart';
@@ -153,7 +154,7 @@ void main() {
     // 확인 화면은 앱 안 웹뷰가 아니라 Safari 로 — 구글은 앱 안 로그인을 막고, 문서도 그렇게 정했다.
     expect(launcher.launched, [('$defaultGateway/relay/oauth/authorize/req-1', PreferredLaunchMode.externalApplication)]);
     expect(clipboard, ['ABCD-EFGH']);
-    expect(gateway.start(), {'provider': 'google', 'kind': 'phone', 'label': '카사모바일', 'machine_id': installId, 'link': false});
+    expect(gateway.start(), {'provider': 'google', 'kind': 'phone', 'label': phoneLabel(), 'machine_id': installId, 'link': false});
     expect(gateway.requests.firstWhere((r) => r.url.path == '/relay/oauth/start').headers['authorization'], isNull);
 
     await until(tester, () => adopted != null, step: const Duration(seconds: 2));

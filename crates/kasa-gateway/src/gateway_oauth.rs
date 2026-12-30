@@ -656,13 +656,14 @@ fn sign_in(gate: &Gate, account: String, ready: Ready) -> axum::response::Respon
         created: now,
         last_seen: now,
         revoked_at: None,
+        waiting: None,
     };
-    if gate.save_device(&device_id, device, ReplaceDevice::Keep).is_err() {
+    let Ok(waiting) = gate.save_device(&device_id, device, ReplaceDevice::Keep) else {
         return json_err(StatusCode::SERVICE_UNAVAILABLE, "storage_unavailable");
-    }
+    };
     // The requester may lose the response or fail to save it; existing credentials remain explicitly revocable.
     let display_name = gate.display_name(&account);
-    axum::Json(json!({"ok":true,"status":"complete","account":account,"display_name":display_name,"device_id":device_id,"token":token})).into_response()
+    axum::Json(json!({"ok":true,"status":"complete","account":account,"display_name":display_name,"device_id":device_id,"token":token,"waiting":waiting})).into_response()
 }
 
 #[derive(Deserialize)]

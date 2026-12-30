@@ -121,6 +121,7 @@ impl App {
             return;
         }
         self.share_rig();
+        self.join_rig();
         self.share_rig_panel();
         #[cfg(target_os = "macos")]
         if let Some(updater) = self.sparkle_updater.as_ref() {
@@ -286,6 +287,10 @@ impl App {
         self.chrome_dirty = true;
         self.settings_request_redraw();
         match action {
+            Action::Join(allow) => {
+                self.join_answer(allow);
+                return;
+            }
             Action::Share(consent) => {
                 self.share_consent(consent);
                 return;
@@ -293,6 +298,10 @@ impl App {
             // 묻는 알림을 치우는 것은 거절이다 — 폰이 답 없이 기다리지 않게.
             Action::Dismiss if self.share_asked.is_some() => {
                 self.share_consent(crate::share::Consent::Refuse);
+                return;
+            }
+            Action::Dismiss if self.join_asked.is_some() => {
+                self.join_later();
                 return;
             }
             Action::Dismiss => {

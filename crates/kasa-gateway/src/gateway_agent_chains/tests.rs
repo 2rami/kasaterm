@@ -40,7 +40,7 @@ async fn rig() -> (String, reqwest::Client, String, String, Gate) {
             label: "Laptop".into(),
             created: 1,
             last_seen: 1,
-            revoked_at: None,
+            revoked_at: None, waiting: None,
         });
     }
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();

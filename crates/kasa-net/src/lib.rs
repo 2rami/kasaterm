@@ -9,6 +9,7 @@ pub mod peer;
 pub mod portmap;
 pub mod relay;
 pub mod route;
+pub mod trust;
 
 pub use iroh;
 

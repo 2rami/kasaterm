@@ -634,6 +634,7 @@ async fn settle(attempt: Attempt, value: Value) -> anyhow::Result<Value> {
     }
     if credential.is_some() {
         crate::uplink::poke();
+        crate::roster::poke();
         crate::account_sync::spawn();
         crate::account_sync::poke();
     }

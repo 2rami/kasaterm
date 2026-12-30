@@ -13,6 +13,7 @@ pub mod quicktunnel;
 pub mod tunnel;
 pub mod uplink;
 pub mod relayconf;
+pub mod roster;
 pub mod push;
 pub mod workspace_assistant;
 pub mod feedback_client;

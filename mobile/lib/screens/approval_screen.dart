@@ -358,8 +358,6 @@ class ApprovalBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
     return ListenableBuilder(
       listenable: center,
       builder: (context, _) {
@@ -368,67 +366,88 @@ class ApprovalBanner extends StatelessWidget {
           WidgetsBinding.instance.addPostFrameCallback((_) => onDismiss());
           return const SizedBox.shrink();
         }
-        return SafeArea(
-          bottom: false,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(Look.pagePad, 8, Look.pagePad, 0),
-            child: DecoratedBox(
-              decoration: TwinTone.of(context).cardBox(),
-              child: Material(
-                type: MaterialType.transparency,
-                child: InkWell(
-                  key: const Key('approval-banner'),
-                  borderRadius: Look.cardCorners,
-                  onTap: onOpen,
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(minHeight: Look.row2),
-                    child: Row(
-                      children: [
-                        const SizedBox(width: Look.stripeX),
-                        Container(
-                          width: Look.stripe,
-                          height: Look.stripeH,
-                          decoration: BoxDecoration(
-                            color: StatusStyle.attention,
-                            borderRadius: BorderRadius.circular(Look.stripe),
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                '${a.student.isEmpty ? '캐릭터' : a.student} · 승인 요청',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(fontSize: Look.body, fontWeight: FontWeight.w600),
-                              ),
-                              const SizedBox(height: Look.rowGap),
-                              Text(
-                                '${a.machine} · ${a.tool} · ${a.headline}',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(fontSize: Look.sub, color: scheme.onSurfaceVariant),
-                              ),
-                            ],
-                          ),
-                        ),
-                        IconButton(
-                          tooltip: '나중에',
-                          icon: Icon(Glyphs.close_rounded, size: Look.iconSize),
-                          onPressed: onDismiss,
-                        ),
-                      ],
+        return TopBanner(
+          key: const Key('approval-banner'),
+          title: '${a.student.isEmpty ? '캐릭터' : a.student} · 승인 요청',
+          detail: '${a.machine} · ${a.tool} · ${a.headline}',
+          onOpen: onOpen,
+          onDismiss: onDismiss,
+        );
+      },
+    );
+  }
+}
+
+/// 앱을 보는 동안 사람의 답을 기다리는 일 하나 — 위쪽 띠. 누르면 열고 X 는 나중에.
+class TopBanner extends StatelessWidget {
+  const TopBanner({super.key, required this.title, required this.detail, required this.onOpen, required this.onDismiss});
+
+  final String title;
+  final String detail;
+  final VoidCallback onOpen;
+  final VoidCallback onDismiss;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return SafeArea(
+      bottom: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(Look.pagePad, 8, Look.pagePad, 0),
+        child: DecoratedBox(
+          decoration: TwinTone.of(context).cardBox(),
+          child: Material(
+            type: MaterialType.transparency,
+            child: InkWell(
+              borderRadius: Look.cardCorners,
+              onTap: onOpen,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: Look.row2),
+                child: Row(
+                  children: [
+                    const SizedBox(width: Look.stripeX),
+                    Container(
+                      width: Look.stripe,
+                      height: Look.stripeH,
+                      decoration: BoxDecoration(
+                        color: StatusStyle.attention,
+                        borderRadius: BorderRadius.circular(Look.stripe),
+                      ),
                     ),
-                  ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: Look.body, fontWeight: FontWeight.w600),
+                          ),
+                          const SizedBox(height: Look.rowGap),
+                          Text(
+                            detail,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(fontSize: Look.sub, color: scheme.onSurfaceVariant),
+                          ),
+                        ],
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: '나중에',
+                      icon: Icon(Glyphs.close_rounded, size: Look.iconSize),
+                      onPressed: onDismiss,
+                    ),
+                  ],
                 ),
               ),
             ),
           ),
-        );
-      },
+        ),
+      ),
     );
   }
 }

@@ -7,6 +7,9 @@ import 'package:crypto/crypto.dart';
 
 import 'package:http/http.dart' as http;
 
+import 'device_roster.dart';
+import 'device_shape.dart';
+
 const _legacyGateway = 'https://kasaterm.debimarlene.com';
 const _kasaPageGateway = 'https://kasaterm.kasa.page';
 const defaultGateway = _kasaPageGateway;
@@ -662,7 +665,7 @@ class RelayAccountApi {
         'account': account.trim(),
         'password': password,
         'kind': 'phone',
-        'label': '카사모바일',
+        'label': phoneLabel(),
       },
     );
     try {
@@ -732,7 +735,7 @@ class RelayAccountApi {
       body: {
         'provider': provider.id,
         'kind': 'phone',
-        'label': '카사모바일',
+        'label': phoneLabel(),
         'machine_id': machineId,
         'link': link,
         if (!link && can.choose) 'choose': true,
@@ -1038,7 +1041,32 @@ class RelayAccountApi {
     }
   }
 
-  Future<void> verify(AccountSession session) async {
+  /// 이 폰의 카사넷 주소. 열쇠를 쥐고 있다는 증명과 함께 낸다. 아직 허락을 기다려야 하면 true.
+  Future<bool> reportNode(String id, String proof) async =>
+      (await _request('roster/node', body: {'node': {'id': id}, 'proof': proof}))['waiting'] == true;
+
+  /// 이 계정의 기기 명단. 이 창구가 없는 관문이면 null.
+  Future<DeviceRoster?> roster() async {
+    try {
+      return DeviceRoster.fromJson(await _request('roster'));
+    } on AccountException catch (e) {
+      if (e.status == 404) return null;
+      rethrow;
+    }
+  }
+
+  Future<void> decideDevice(String id, bool allow, {Map<String, dynamic>? statement}) => _request(
+    'roster/devices/${Uri.encodeComponent(id)}',
+    body: {'allow': allow, 'statement': ?statement},
+    error: (code, status) => switch (code) {
+      'node_changed' => '그 기기 주소가 방금 바뀌었어요. 다시 눌러 주세요.',
+      'no_such_device' => '그 기기가 이미 나갔어요.',
+      _ => accountError(status),
+    },
+  );
+
+  /// 저장된 로그인이 아직 맞는지 본다. 쓰던 기기의 허락을 기다리는 중이면 true.
+  Future<bool> verify(AccountSession session) async {
     final json = await _request('whoami');
     if (json['ok'] != true ||
         json['account'] != session.account ||
@@ -1049,6 +1077,7 @@ class RelayAccountApi {
         status: 401,
       );
     }
+    return json['waiting'] == true;
   }
 
   Future<List<Map<String, dynamic>>> devices() async {

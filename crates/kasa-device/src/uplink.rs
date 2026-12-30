@@ -428,6 +428,7 @@ async fn session(gateway: &str, connect: &str, local_port: u16) -> anyhow::Resul
             );
             // 관문에 다시 닿았다 — 끊긴 동안 만료된 접근 토큰을 다음 주기(최대 5분)까지 두지 않고 바로 받는다.
             crate::agent_chains::poke();
+            crate::roster::poke();
         }
         other => anyhow::bail!("관문의 첫 답이 이상해요: {other:?}"),
     }
@@ -526,6 +527,7 @@ async fn session(gateway: &str, connect: &str, local_port: u16) -> anyhow::Resul
                             break Err(anyhow::anyhow!("관문 오류: {why}"));
                         }
                         Some("agent_chains") => crate::agent_chains::poke(),
+                        Some("roster") => crate::roster::poke(),
                         _ => {}
                     }
                 }

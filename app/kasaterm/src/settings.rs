@@ -1733,6 +1733,7 @@ impl App {
                 self.chrome_dirty = true;
             }
             SettingsAction::PhoneSetup(press) => self.phone_setup_press(press),
+            SettingsAction::Join(press) => self.join_press(press),
             SettingsAction::OpenInstallSite => {
                 let page = if crate::native_strings::is_english() { "en/#launcher" } else { "#launcher" };
                 self.open_url(&format!("{}{page}", kasa_device::phone_app::SITE));

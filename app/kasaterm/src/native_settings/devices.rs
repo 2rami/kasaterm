@@ -58,6 +58,8 @@ pub(super) struct Device<'a> {
     pub(super) shown: &'a str,
     pub(super) name: Option<&'a crate::render::pane_identity::DeviceNameRow>,
     pub(super) machine: Option<(usize, &'a MachineRow)>,
+    /// 계정 명단의 그 기기 — 끊을 때 쓴다.
+    pub(super) member: Option<&'a kasa_device::roster::Device>,
     pub(super) look: crate::device_icons::Look,
 }
 
@@ -68,12 +70,21 @@ pub(super) fn editor_fields(editor: &Editor, named: bool) -> Vec<(&'static str, 
 }
 
 impl Device<'_> {
-    pub(super) fn status(&self) -> &str {
-        if self.name.is_none_or(|row| row.local) && self.machine.is_none() {
+    /// 계정에만 있고 이 기기가 화면을 열 수 없는 것(폰) — 고칠 이름·색이 없다.
+    pub(super) fn only_member(&self) -> bool {
+        self.name.is_none() && self.machine.is_none() && self.member.is_some()
+    }
+
+    pub(super) fn status(&self) -> String {
+        if let Some(member) = self.member.filter(|_| self.only_member()) {
+            return crate::join::seen(member);
+        }
+        let status = if self.name.is_none_or(|row| row.local) && self.machine.is_none() {
             "사용 중 · 이 기기"
         } else {
             self.machine.map_or("연결 상태 확인 필요", |(_, row)| row.status.as_str())
-        }
+        };
+        status.to_owned()
     }
 
     pub(super) fn address(&self) -> String {
@@ -88,7 +99,21 @@ impl Device<'_> {
     }
 }
 
-/// 이 기기가 맨 앞, 그다음 명부의 차례, 끝에 이름만 아는 기기.
+/// 폰은 로그인할 때마다 새 줄로 남는다. 이보다 오래 안 온 것은 목록에 세우지 않는다.
+const PHONE_SHOWN_SECS: u64 = 30 * 24 * 3600;
+
+/// 화면을 열 기기 줄에 안 묶이는 명단의 폰 — 같은 폰이면 마지막 로그인만.
+fn phones<'a>(roster: &'a kasa_device::roster::State, now: u64) -> Vec<&'a kasa_device::roster::Device> {
+    let mut phones: Vec<_> = roster.devices.iter()
+        .filter(|d| !d.current && d.waiting.is_none() && d.kind == "phone" && now.saturating_sub(d.last_seen) < PHONE_SHOWN_SECS)
+        .collect();
+    phones.sort_by_key(|d| std::cmp::Reverse(d.last_seen));
+    let mut seen = std::collections::HashSet::new();
+    phones.retain(|d| seen.insert(d.machine_id.as_deref().unwrap_or(&d.device_id)));
+    phones
+}
+
+/// 이 기기가 맨 앞, 그다음 명부의 차례, 끝에 이름만 아는 기기와 폰.
 pub(super) fn list(s: &Snapshot) -> Vec<Device<'_>> {
     let mut rows = vec![(s.device_names.iter().find(|row| row.local), None)];
     for (index, machine) in s.machines.iter().enumerate() {
@@ -102,7 +127,9 @@ pub(super) fn list(s: &Snapshot) -> Vec<Device<'_>> {
             rows.push((Some(name), None));
         }
     }
-    rows.into_iter().map(|(name, machine)| {
+    let bare = |id: &str| id.trim_start_matches('~').to_owned();
+    let mut devices: Vec<Device<'_>> = rows.into_iter().map(|(name, machine)| {
+        let id = name.map(|row| bare(&row.id)).or_else(|| machine.and_then(|(_, row)| row.machine_id.as_deref().map(bare)));
         let label = name.map(|row| row.label.as_str())
             .or_else(|| machine.map(|(_, row)| row.label.as_str()))
             .or_else(|| crate::info::cached_local_machine_name())
@@ -115,8 +142,44 @@ pub(super) fn list(s: &Snapshot) -> Vec<Device<'_>> {
             shown,
             name,
             machine,
+            member: s.roster.devices.iter().find(|d| !d.current && d.waiting.is_none() && d.kind == "desktop" && d.machine_id.is_some() && d.machine_id == id),
             look: crate::device_icons::look(label),
         }
+    }).collect();
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    devices.extend(phones(&s.roster, now).into_iter().map(|phone| Device {
+        key: phone.device_id.clone(),
+        label: phone.name(),
+        shown: phone.name(),
+        name: None,
+        machine: None,
+        member: Some(phone),
+        look: crate::device_icons::look(phone.name()),
+    }));
+    devices
+}
+
+/// 끊기 줄 — 누르면 한 번 묻는다. (이름, 설명, 단추들). 마지막 단추가 끊는 것이다.
+pub(super) fn cut_row(s: &Snapshot, member: &kasa_device::roster::Device) -> (&'static str, &'static str, Vec<(&'static str, SettingsAction)>) {
+    use crate::join::Press;
+    let id = member.device_id.clone();
+    if s.join_cut.as_ref() == Some(&id) {
+        ("이 기기를 끊을까요?", "이 기기만 못 들어와요. 다른 기기는 그대로예요",
+            vec![("취소", SettingsAction::Join(Press::AskCut(id.clone()))), ("끊기", SettingsAction::Join(Press::Cut(id)))])
+    } else {
+        ("계정 연결", "같은 계정으로 이어졌어요", vec![("이 기기 끊기", SettingsAction::Join(Press::AskCut(id)))])
+    }
+}
+
+/// 문 앞에 선 기기와 아직 안 이어진 컴퓨터 한 줄 — (제목, 설명, 이름, 단추들). 마지막이 주 단추다.
+pub(super) fn asking(s: &Snapshot) -> Vec<(String, String, &str, Vec<(&'static str, SettingsAction)>)> {
+    use crate::join::Press;
+    s.roster.asking().into_iter().map(|device| {
+        let id = device.device_id.clone();
+        let mut buttons = Vec::new();
+        if device.waiting.is_some() { buttons.push(("거절", SettingsAction::Join(Press::Refuse(id.clone())))); }
+        buttons.push(("허락", SettingsAction::Join(Press::Allow(id))));
+        (crate::join::title(device), crate::join::detail(device), device.name(), buttons)
     }).collect()
 }
 
@@ -156,6 +219,27 @@ pub(super) fn paint(
     y: &mut f32,
     w: f32,
 ) {
+    if let Some((note, asked)) = crate::join::waiting(&s.roster) {
+        section_title(g, x, *y, "허락을 기다려요", "");
+        *y += 54.0;
+        flat_row(g, x, *y, w, note, &asked, w);
+        *y += ROW_H + 12.0;
+    }
+    let asking = asking(s);
+    if !asking.is_empty() {
+        section_title(g, x, *y, "새 기기", "");
+        *y += 54.0;
+        for (title, detail, _, buttons) in asking {
+            let last = buttons.len() - 1;
+            let mut right = x + w;
+            for (at, (label, action)) in buttons.into_iter().enumerate().rev() {
+                right = trailing_as(g, s, hits, right, *y, label, action, at == last);
+            }
+            flat_row(g, x, *y, w, &title, &detail, right - x);
+            *y += ROW_H;
+        }
+        *y += 12.0;
+    }
     section_title(g, x, *y, "내 기기", "");
     *y += 54.0;
     let devices = list(s);
@@ -227,7 +311,7 @@ fn paint_device(
     let room = (right - tx - 8.0).max(0.0);
     let shown = fit(g, device.shown, room, 13.0, false);
     draw_text(g, tx, *y + 9.0, &shown, 13.0, theme::text(), false);
-    let status = fit(g, &crate::native_strings::text(device.status()), room, 11.0, false);
+    let status = fit(g, &crate::native_strings::text(&device.status()), room, 11.0, false);
     draw_text(g, tx, *y + 28.0, &status, 11.0, theme::text_dim(), false);
     card_row((x, *y, w, DEVICE_H));
     *y += DEVICE_H;
@@ -250,6 +334,10 @@ fn paint_detail(
     several: bool,
 ) {
     use super::device_art::{paint as art, Kind, SAMPLE};
+    if device.only_member() {
+        paint_cut(g, s, hits, x, y, w, device);
+        return;
+    }
     let share = (w / SAMPLE.0).min(1.0);
     art(g, Kind::Sample, &device.look.icon, device.look.tint, x, *y + 2.0, SAMPLE.0 * share, SAMPLE.1 * share);
     *y += SAMPLE.1 * share + 10.0;
@@ -315,6 +403,7 @@ fn paint_detail(
             *y += ROW_H;
         }
     }
+    paint_cut(g, s, hits, x, y, w, device);
     let Some((index, machine)) = device.machine.filter(|(_, row)| !row.guest) else { return };
     if let Some(editor) = s.machine_edit.as_ref()
         .filter(|editor| !editor.deleting && editor.original.as_ref().is_some_and(|(at, _)| *at == index))
@@ -333,10 +422,26 @@ fn paint_detail(
     *y += ROW_H;
 }
 
+fn paint_cut(g: &mut gpu::GpuRenderer, s: &Snapshot, hits: &mut Vec<Hit>, x: f32, y: &mut f32, w: f32, device: &Device) {
+    let Some(member) = device.member else { return };
+    let (label, note, buttons) = cut_row(s, member);
+    let mut right = x + w;
+    for (label, action) in buttons.into_iter().rev() {
+        right = trailing(g, s, hits, right, *y, label, action);
+    }
+    flat_row(g, x, *y, w, label, note, right - x);
+    *y += ROW_H;
+}
+
 /// 행 오른쪽에 붙는 단추 하나. 다음 부품이 설 오른쪽 끝을 돌려준다.
 fn trailing(g: &mut gpu::GpuRenderer, s: &Snapshot, hits: &mut Vec<Hit>, right: f32, y: f32, label: &str, action: SettingsAction) -> f32 {
+    trailing_as(g, s, hits, right, y, label, action, false)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn trailing_as(g: &mut gpu::GpuRenderer, s: &Snapshot, hits: &mut Vec<Hit>, right: f32, y: f32, label: &str, action: SettingsAction, primary: bool) -> f32 {
     let width = crate::native_controls::button_width(g, &crate::native_strings::text(label), CTL_H, false);
-    button(g, s, hits, (right - width, y + (ROW_H - CTL_H) / 2.0, width, CTL_H), label, Target::Setting(action), false);
+    button(g, s, hits, (right - width, y + (ROW_H - CTL_H) / 2.0, width, CTL_H), label, Target::Setting(action), primary);
     right - width - 8.0
 }
 
