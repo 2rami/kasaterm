@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../contrast.dart';
 import '../glyphs.dart';
+import '../hub_activity.dart';
 import '../hub_menu.dart';
 import '../hub_model.dart';
 import '../look.dart';
@@ -54,6 +55,30 @@ List<({String key, String label})> hubDevices(HubModel model) {
       else
         (key: '', name: machineName(model.rootName ?? '이 기계', local: true), label: model.rootName ?? '이 기계', id: looks.rootId),
   ]);
+}
+
+/// 기기 줄과 이름 뒤 목록이 그릴 것 — 색·그림·방 수와, 그 기기에서 부르는 가장 급한 상태.
+List<HubDevice> hubDeviceTabs(HubModel model, {bool offline = false}) {
+  final unseen = unseenDone(model.sections, model.notes);
+  PaneSignal? call(HubSection s) => !s.online || offline
+      ? null
+      : mostUrgent([
+          for (final p in [...s.rooms.expand((r) => r.panes), ...s.webShells])
+            if (!model.view.hidden.contains(p.viewKey)) paneSignalOf(p, unseen: unseen.contains(p.viewKey)),
+        ]);
+  return [
+    for (final d in hubDevices(model))
+      if (model.orderedSections.where((s) => (s.machine ?? '') == d.key).firstOrNull case final s?)
+        (
+          key: d.key,
+          name: d.label,
+          icon: machineIcon(s.machine ?? model.rootName ?? ''),
+          color: machineColor(s.machine ?? model.rootName ?? '', local: s.machine == null),
+          online: s.online && !offline,
+          rooms: s.rooms.length,
+          call: call(s),
+        ),
+  ];
 }
 
 /// 목록 아래 끝의 여백 — 칸을 고르거나 끄는 동안은 아래에 뜨는 동작 판만큼.

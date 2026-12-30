@@ -760,28 +760,7 @@ class _HubScreenState extends State<HubScreen> with HubInteractions implements P
   }
 
   /// 고를 수 있는 기기들 — 이름 뒤의 목록과 기기 줄이 함께 쓴다.
-  List<HubDevice> _devices() {
-    final unseen = unseenDone(_model.sections, _model.notes);
-    PaneSignal? call(HubSection s) => !s.online || widget.offline
-        ? null
-        : mostUrgent([
-            for (final p in [...s.rooms.expand((r) => r.panes), ...s.webShells])
-              if (!_model.view.hidden.contains(p.viewKey)) paneSignalOf(p, unseen: unseen.contains(p.viewKey)),
-          ]);
-    return [
-      for (final d in hubDevices(_model))
-        if (_sectionOf(d.key) case final s?)
-          (
-            key: d.key,
-            name: d.label,
-            icon: machineIcon(s.machine ?? _model.rootName ?? ''),
-            color: machineColor(s.machine ?? _model.rootName ?? '', local: s.machine == null),
-            online: s.online && !widget.offline,
-            rooms: s.rooms.length,
-            call: call(s),
-          ),
-    ];
-  }
+  List<HubDevice> _devices() => hubDeviceTabs(_model, offline: widget.offline);
 
   /// 기기 줄 — 기기가 둘 이상일 때만. 설정에서 이름 뒤로 접을 수 있다.
   List<Widget> _deviceTabs() {

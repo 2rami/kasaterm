@@ -51,7 +51,7 @@ class HubRoomBlock extends StatelessWidget {
     super.key,
     required this.server,
     required this.room,
-    required this.onHead,
+    this.onHead,
     required this.onOpen,
     this.online = true,
     this.folds = false,
@@ -75,7 +75,8 @@ class HubRoomBlock extends StatelessWidget {
 
   /// 나란히 선 화면의 오른쪽에 열려 있는 칸(`Pane.viewKey`).
   final String? current;
-  final VoidCallback onHead;
+  /// 이름 줄을 눌렀을 때. 없으면 이름만 선다.
+  final VoidCallback? onHead;
   final VoidCallback? onMenu;
   final void Function(Pane) onOpen;
   final Widget Function(Pane, Widget)? wrapPane;
@@ -92,9 +93,9 @@ class HubRoomBlock extends StatelessWidget {
           ])
         : null;
     final head = Semantics(
-      button: true,
+      button: onHead != null,
       expanded: folds ? open : null,
-      hint: folds ? null : '방 메뉴',
+      hint: folds || onHead == null ? null : '방 메뉴',
       child: InkWell(
         onTap: onHead,
         onLongPress: onMenu,

@@ -644,7 +644,7 @@ class _RootScreenState extends State<RootScreen> with WidgetsBindingObserver {
     if (drop == null || drop.isEmpty || !mounted) return;
     nav.popUntil((r) => r.isFirst);
     final pane = await nav.push<Pane>(
-      MaterialPageRoute(fullscreenDialog: true, builder: (_) => ShareTargetScreen(server: server, drop: drop)),
+      MaterialPageRoute(fullscreenDialog: true, builder: (_) => ShareTargetScreen(server: server, drop: drop, prefs: _hubPrefs(server.account))),
     );
     if (pane == null || !mounted || server.isClosed || _connection.server != server) return;
     unawaited(nav.push(MaterialPageRoute<void>(
