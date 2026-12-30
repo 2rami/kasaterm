@@ -1955,6 +1955,25 @@ impl App {
             sb_rows.iter().map(|(_, id, _)| pane_info(id)).collect();
         let sb_mini_info: Vec<SidebarRowInfo> =
             sb_mini.iter().map(|(_, id, _)| pane_info(id)).collect();
+        // 탭이 여럿인 칸의 장들 — 앞 탭은 칸의 상태 그대로고, 나머지는 탭마다 따로 묻는다.
+        let sb_mini_sheets: Vec<(usize, Vec<crate::tab_pages::Sheet>)> = sb_mini.iter().zip(&sb_mini_info).map(|((_, id, _), info)| {
+            if info.tab_peeks.len() < 2 { return (0, Vec::new()); }
+            let tabs: Vec<Option<String>> = self.ws.lock().unwrap().panes.get(id).map(|p| p.tabs.iter().map(|t| t.pid.clone()).collect()).unwrap_or_default();
+            let front = info.tab_peeks.iter().position(|t| t.active).unwrap_or(0);
+            let sheets = info.tab_peeks.iter().zip(tabs).enumerate().map(|(i, (peek, pid))| {
+                let (person, mark) = match &pid {
+                    _ if i == front => (info.person(), sidebar::cell_mark(info)),
+                    Some(pid) => {
+                        let person = self.hidden_tab(pid, peek.who.as_deref(), &peek.label, info.quiet);
+                        let mark = person.mark();
+                        (person, mark)
+                    }
+                    None => (crate::room_row::Person { title: peek.label.clone(), icon: "file-text", ..Default::default() }, None),
+                };
+                crate::tab_pages::Sheet { id: pid.unwrap_or_else(|| format!("{}{i}", crate::tab_pages::NO_SHELL)), person, mark }
+            }).collect();
+            (front, sheets)
+        }).collect();
         // 방 줄의 얼굴들. 뒤에 깔린 탭이 부르면 앞 탭이 쉬어도 그 칸이 부른다.
         let sb_people: Vec<Vec<crate::room_row::Person>> = (0..sb_labels.len()).map(|i| {
             if !sidebar_shown || self.tabs_on_top || self.remote_view_of_window(i).is_some() { return Vec::new(); }
@@ -3284,6 +3303,9 @@ impl App {
                     row_info: &sb_row_info,
                     mini: &sb_mini,
                     mini_info: &sb_mini_info,
+                    mini_sheets: &sb_mini_sheets,
+                    pages: &self.info.navigation.pages,
+                    glide: &self.info.navigation.glide,
                     undock: &sb_undock,
                     undock_info: &sb_undock_info,
                     active_pane: sb_active_pane.as_deref(),

@@ -35,6 +35,10 @@ pub(super) struct Panes<'a> {
     pub row_info: &'a [SidebarRowInfo],
     pub mini: &'a [(usize, String, Rect)],
     pub mini_info: &'a [SidebarRowInfo],
+    /// 탭이 여럿인 칸의 앞 탭 자리와 장들. 탭이 하나면 비었다.
+    pub mini_sheets: &'a [(usize, Vec<crate::tab_pages::Sheet>)],
+    pub pages: &'a crate::tab_pages::TabPages,
+    pub glide: &'a crate::motion::Glide,
     pub undock: &'a [(usize, String, Rect)],
     pub undock_info: &'a [SidebarRowInfo],
     pub active_pane: Option<&'a str>,
@@ -124,6 +128,9 @@ pub(super) fn paint_layouts(
     let Panes {
         mini: sb_mini,
         mini_info: sb_mini_info,
+        mini_sheets: sb_mini_sheets,
+        pages,
+        glide,
         undock: sb_undock,
         undock_info: sb_undock_info,
         active_pane: sb_active_pane,
@@ -139,7 +146,7 @@ pub(super) fn paint_layouts(
     // 정상이다. 시저가 없으면 그 반쪽이 타이틀바와 트레이 위로 그대로
     // 삐져나온다(사이드바는 원래 클립을 안 세웠다).
     g.push_clip(tab_strip_x, sb_view.0, tab_strip_w, sb_view.1);
-    for ((_, id, r), info) in sb_mini.iter().zip(sb_mini_info.iter()) {
+    for (((_, id, r), info), (front, sheets)) in sb_mini.iter().zip(sb_mini_info.iter()).zip(sb_mini_sheets) {
         let mark = begin_item(g, info);
         let (mx, my, mw, mh) = (r.0 + info.shake, r.1, r.2, r.3);
         let cur = sb_active_pane.as_deref() == Some(id.as_str());
@@ -161,28 +168,13 @@ pub(super) fn paint_layouts(
         if (hov || (force_tip && deck_tip.is_none())) && info.tab_peeks.len() > 1 {
             deck_tip = Some((mx + mw + 6.0, my, info.tab_peeks.clone()));
         }
-        crate::room_row::cell(g, (mx, my, mw, mh), &info.person(), cell_mark(info).as_ref(), crate::room_row::Seat { cur, hover: hov, drop: false });
-        // 탭이 여럿인 pane 은 칸 바닥 왼쪽에 **점 줄** — 몇째 탭이 앞에
-        // 나와 있는지. 전엔 뒷장이 우상단으로 계단지는 카드 덱이었는데,
-        // 폰 배치도가 점으로 말하게 되면서 데스크톱도 같은 말로 맞췄다
-        // (2026-09-08 지시 「점 표시 있으니까 겹침은 빼고 pc 도 모바일처럼」).
-        // 명단은 그대로 마우스를 올리면 편다(`deck_tip`).
-        let n_tabs = info.tab_peeks.len();
-        if n_tabs > 1 && mw > 16.0 && mh > 16.0 {
-            let (dot, gap) = (2.5, 1.5);
-            let dy = my + mh - dot - 3.0;
-            let shown = n_tabs.min(6);
-            let mut dx = mx + 8.0;
-            for t in info.tab_peeks.iter().take(shown) {
-                let w = if t.active { dot * 1.8 } else { dot };
-                let col = if t.active {
-                    theme::text_dim()
-                } else {
-                    theme::with_alpha(theme::text_mute(), 0x70)
-                };
-                round_rect(g, dx, dy, w, dot, dot / 2.0, col);
-                dx += w + gap;
-            }
+        let seat = crate::room_row::Seat { cur, hover: hov, ..Default::default() };
+        if sheets.len() > 1 {
+            // 접히는 방에서는 카드에 잘린 만큼만 눌린다.
+            let visible = info.clip.map_or(Some(*r), |clip| crate::sidebar_navigation::clipped(*r, clip));
+            if let Some(visible) = visible { pages.paint(g, glide, id, sheets, *front, (mx, my, mw, mh), visible, seat); }
+        } else {
+            crate::room_row::cell(g, (mx, my, mw, mh), &info.person(), cell_mark(info).as_ref(), seat);
         }
         // 끌고 있는 칸이 떨어질 자리 — 대상 칸의 그 모서리에 accent 띠.
         // 목록 줄의 위/아래 선과 같은 말을 네 방향으로 한다.
@@ -262,7 +254,7 @@ pub(super) fn paint_layouts(
 }
 
 /// 칸이 상태를 말하는 그림과 낱말.
-fn cell_mark(info: &SidebarRowInfo) -> Option<crate::sidebar_map::Mark> {
+pub(super) fn cell_mark(info: &SidebarRowInfo) -> Option<crate::sidebar_map::Mark> {
     let activity = if info.signal == Some(PaneSignal::Yours) { info.person().activity() }
         else { crate::render::activity_text(info.busy_secs, info.busy || info.bg_active, info.compact_pct) };
     crate::sidebar_map::Mark::of(info.signal, info.busy, info.error && info.busy, activity,

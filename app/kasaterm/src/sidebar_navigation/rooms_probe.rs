@@ -99,6 +99,31 @@ impl App {
                 self.pane_options.rooms_fold = false;
                 paint(self);
                 check("without_folding_every_room_is_open", self.room_open(0) && fold(self, 0).is_none());
+                // 탭이 여럿인 칸 — 옆으로 쓸면 칸만 넘어가고, 눌러야 그 탭이 열린다.
+                let pane = self.ws.lock().unwrap().active_pane.clone().unwrap();
+                let made = self.spawn_new_tab(&pane, false).expect("a second tab");
+                self.focus_surface(&pane);
+                paint(self);
+                let cell = self.sidebar_mini_rects.iter().find(|(_, id, _)| *id == pane).map(|(_, _, r)| *r);
+                let front = |app: &Self| { let ws = app.ws.lock().unwrap(); let cell = &ws.panes[&pane]; cell.tabs[cell.active_tab].pid.clone() };
+                let swipe = |app: &mut Self, dx: f64| {
+                    app.window_event(event_loop, window, WindowEvent::MouseWheel { device_id,
+                        delta: MouseScrollDelta::PixelDelta(winit::dpi::PhysicalPosition::new(dx, 0.0)), phase: winit::event::TouchPhase::Started });
+                    paint(app);
+                };
+                if let Some(r) = cell { move_to(self, r); }
+                let device = |app: &Self| devices::shown_device(&app.info.navigation, &app.info.machines_col.machines).to_string();
+                let before = device(self);
+                swipe(self, -400.0);
+                check("swiping_a_cell_shows_the_tab_behind", self.info.navigation.pages.peeked(&pane).as_deref() == Some(made.as_str()));
+                check("and_leaves_the_pane_and_the_device_alone", front(self).as_deref() == Some(pane.as_str()) && device(self) == before);
+                swipe(self, 400.0);
+                check("swiping_back_returns", self.info.navigation.pages.peeked(&pane).is_none());
+                let dots = self.info.navigation.pages.dots_of(&pane);
+                click(self, dots);
+                check("pressing_the_dots_turns_too", self.info.navigation.pages.peeked(&pane).as_deref() == Some(made.as_str()));
+                click(self, cell.map(|r| (r.0 + 8.0, r.1 + 6.0, 16.0, 16.0)));
+                check("pressing_the_cell_opens_the_tab_in_view", front(self).as_deref() == Some(made.as_str()) && self.info.navigation.pages.peeked(&pane).is_none());
                 self.pane_options.rooms_fold = true;
                 paint(self);
             }

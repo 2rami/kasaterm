@@ -168,6 +168,27 @@ pub(crate) struct Seat {
     pub hover: bool,
     /// 끌던 칸이 여기 놓인다.
     pub drop: bool,
+    /// 장을 넘기는 중 — 판과 테두리는 제자리에 남아 따로 그린다.
+    pub sliding: bool,
+}
+
+pub(crate) fn radius(h: f32) -> f32 { 12.0_f32.min(h * 0.3) }
+
+/// 칸이 채우는 판. 조용한 칸은 없다.
+pub(crate) fn plate(p: &Person, seat: Seat) -> Option<[u8; 4]> {
+    let raised = if seat.cur { 0.12 } else if seat.hover || seat.drop { 0.1 } else { 0.0 };
+    let glow = p.signal.and_then(|s| Some((s.tone(), s.glow(p.quiet)?)));
+    let ground = if raised > 0.0 { theme::seat_ground(raised) } else { theme::rooms_bg() };
+    match glow {
+        Some((tone, amount)) => Some(theme::lerp(ground, tone, amount)),
+        None => (raised > 0.0).then_some(ground),
+    }
+}
+
+/// 칸의 테두리 — 보는 칸은 창과 같은 초점 색, 나머지는 옅은 선.
+pub(crate) fn frame(g: &mut gpu::GpuRenderer, (x, y, w, h): Rect, seat: Seat, ground: [u8; 4]) {
+    if seat.cur { g.round_rect_stroke(x, y, w, h, radius(h), 2.0, crate::pane_options::focus_tone()); }
+    else { g.round_rect_stroke(x, y, w, h, radius(h), theme::PANE_CARD_BORDER, theme::edge_on(ground)); }
 }
 
 /// 칸 하나 — 작은 얼굴, 하는 일, 상태(그림 · 낱말). 조용한 칸은 창처럼 옅은 테두리만 두른다. 채운 판은 보는 칸과 사람을 부르는 칸에만 서고, 부르는 판은
@@ -177,12 +198,9 @@ pub(crate) fn cell(g: &mut gpu::GpuRenderer, (x, y, w, h): Rect, p: &Person, mar
     if w < 8.0 || h < 8.0 { return; }
     let base = theme::rooms_bg();
     let calls = matches!(p.signal, Some(PaneSignal::Yours | PaneSignal::Trouble));
-    let raised = if seat.cur { 0.12 } else if seat.hover || seat.drop { 0.1 } else { 0.0 };
-    let glow = p.signal.and_then(|s| Some((s.tone(), s.glow(p.quiet)?)));
-    let mut ground = if raised > 0.0 { theme::seat_ground(raised) } else { base };
-    if let Some((tone, amount)) = glow { ground = theme::lerp(ground, tone, amount); }
-    let r = 12.0_f32.min(h * 0.3);
-    if raised > 0.0 || glow.is_some() { g.round_rect_fill(x, y, w, h, r, ground); }
+    let r = radius(h);
+    let ground = plate(p, seat).unwrap_or(base);
+    if !seat.sliding && ground != base { g.round_rect_fill(x, y, w, h, r, ground); }
     // 보는 칸은 창 테두리와 같은 색을 두른다 — 두 곳이 같은 칸을 가리킨다. 기기색으로 두르면 노란 기기가 「확인」과 헷갈린다. 그 칸이 부르거나 뒤에서 돌면 상태의 테는 한 겹 안에 선다.
     let inset = if seat.cur && !seat.drop { 3.0 } else { 0.0 };
     if seat.drop { g.round_rect_stroke(x, y, w, h, r, 1.5, theme::accent()); }
@@ -193,8 +211,8 @@ pub(crate) fn cell(g: &mut gpu::GpuRenderer, (x, y, w, h): Rect, p: &Person, mar
             g.round_rect_stroke(x, y, w, h, r, 1.5, PaneSignal::Behind.tone());
             crate::pane_signal::dash(g, (x, y, w, h), r, 1.5, ground);
         }
-        else if !seat.cur { g.round_rect_stroke(x, y, w, h, r, theme::PANE_CARD_BORDER, theme::edge_on(ground)); }
-        if seat.cur { g.round_rect_stroke(x, y, w, h, r, 2.0, crate::pane_options::focus_tone()); }
+        else if !seat.cur && !seat.sliding { frame(g, (x, y, w, h), seat, ground); }
+        if seat.cur && !seat.sliding { frame(g, (x, y, w, h), seat, ground); }
     }
     let face = FACE.min(h - 6.0).min(w - 6.0);
     let narrow = w < 74.0;

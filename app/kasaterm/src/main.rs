@@ -89,6 +89,7 @@ mod quota_alerts;
 mod render;
 mod room_row;
 mod zoom_strip;
+mod tab_pages;
 mod rich_document;
 mod vault;
 mod vault_graph;

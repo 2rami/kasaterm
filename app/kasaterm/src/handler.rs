@@ -5059,7 +5059,7 @@ impl ApplicationHandler<UserEvent> for App {
                         window.request_redraw();
                         return;
                     }
-                    if self.sidebar_navigation_click((cx, cy)) {
+                    if self.tab_dots_click((cx, cy)) || self.sidebar_navigation_click((cx, cy)) {
                         window.request_redraw();
                         return;
                     }

@@ -70,7 +70,7 @@ impl App {
     /// 사이드바 위에서는 옆 기기로 넘기고, 칸 위에서 두 손가락으로 옆으로 쓸면 그쪽으로 사이드바를 밀거나 당긴다. 옆으로 굴릴 것이 있는 칸(그림·문서) 위에서는 그 칸 몫이다.
     pub(crate) fn sidebar_swipe(&mut self, delta: &MouseScrollDelta, phase: TouchPhase) -> bool {
         use crate::pane_options::Swipe;
-        if self.sidebar_device_swipe(delta, phase == TouchPhase::Started) {
+        if self.turn_cell_tab(delta, phase == TouchPhase::Started) || self.sidebar_device_swipe(delta, phase == TouchPhase::Started) {
             return true;
         }
         let MouseScrollDelta::PixelDelta(p) = delta else { return false };

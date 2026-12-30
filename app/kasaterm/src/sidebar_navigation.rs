@@ -57,6 +57,8 @@ pub(crate) struct NavigationState {
     pub(crate) device_list: Option<(f32, f32)>,
     /// 사이드바 줄·배치도 칸·카드 높이가 가라앉는 자리(`motion.rs`).
     pub(crate) glide: crate::motion::Glide,
+    /// 탭이 여럿인 칸에서 넘겨 보는 장.
+    pub(crate) pages: crate::tab_pages::TabPages,
     pub(crate) room_cards: room_cards::RoomCards,
     device_order: device_order::Order,
     /// 탭으로 골라 둔 기기 라벨. 이 기기는 빈 문자열.
@@ -215,7 +217,7 @@ fn hit(p: (f32, f32), r: Rect) -> bool {
     p.0 >= r.0 && p.0 < r.0 + r.2 && p.1 >= r.1 && p.1 < r.1 + r.3
 }
 
-fn clipped(r: Rect, viewport: Rect) -> Option<Rect> {
+pub(crate) fn clipped(r: Rect, viewport: Rect) -> Option<Rect> {
     let left = r.0.max(viewport.0);
     let top = r.1.max(viewport.1);
     let right = (r.0 + r.2).min(viewport.0 + viewport.2);
@@ -529,9 +531,10 @@ fn draw_cell(
     cell: Rect,
     cursor: (f32, f32),
     view: Rect,
-    drag: Option<&str>,
+    ctx: &RowsCtx,
     done: Option<bool>,
 ) {
+    let drag = ctx.drag;
     let row = deck[0];
     let (mx, my, mw, mh) = cell;
     let Some(visible) = clipped(cell, view) else { return };
@@ -541,22 +544,28 @@ fn draw_cell(
     let dragging = drag.is_some_and(|d| d == row.remote_id.as_str());
     let drop_here = drag.is_some_and(|d| d != row.remote_id.as_str()) && hover;
     g.hover_pointer |= hover && !row.closed;
-    let busy = deck_busy(deck);
-    let signal = deck_signal(machine, deck, done).filter(|_| !drop_here);
-    let person = crate::room_row::Person { signal, ..deck_person(machine, deck, done) };
-    let mark = crate::sidebar_map::Mark::of(signal, busy, false, person.activity(), deck_behind(deck), machine.online && !person.who.is_empty());
-    crate::room_row::cell(g, cell, &person, mark.as_ref(), crate::room_row::Seat { cur, hover, drop: drop_here });
-    // 탭은 바닥의 점 줄 — 첫 점(바깥 자리)이 넓고, 나머지는 흐리게. 본기기와 같은 그림.
-    if deck.len() > 1 && mw > 16.0 && mh > 16.0 {
-        let (dot, gap) = (2.5, 1.5);
-        let dy = my + mh - dot - 3.0;
-        let mut dx = mx + 8.0;
-        for (k, _) in deck.iter().take(6).enumerate() {
-            let w = if k == 0 { dot * 1.8 } else { dot };
-            let col = if k == 0 { theme::text_dim() } else { theme::with_alpha(theme::text_mute(), 0x70) };
-            round_rect(g, dx, dy, w, dot, dot / 2.0, col);
-            dx += w + gap;
-        }
+    let seat = crate::room_row::Seat { cur, hover, drop: drop_here, sliding: false };
+    // 넘겨 보는 장. 보고 있던 것이 없으면 이름이 있는 탭이 칸의 얼굴이다.
+    let front = deck.iter().position(|r| !r.name.is_empty()).unwrap_or(0);
+    let face = |deck: &[&state::MachinesColRow], done: Option<bool>| {
+        let signal = deck_signal(machine, deck, done).filter(|_| !drop_here);
+        let person = crate::room_row::Person { signal, ..deck_person(machine, deck, done) };
+        let mark = crate::sidebar_map::Mark::of(signal, deck_busy(deck), false, person.activity(), deck_behind(deck), machine.online && !person.who.is_empty());
+        (person, mark)
+    };
+    let mut open = front;
+    if deck.len() > 1 {
+        let sheets: Vec<_> = deck.iter().map(|row| {
+            let one = std::slice::from_ref(row);
+            let (person, mark) = face(one, machine.online.then(|| deck_done(ctx.done, &machine.label, one)).flatten());
+            crate::tab_pages::Sheet { id: row.remote_id.clone(), person, mark }
+        }).collect();
+        let key = format!("{}:{}", machine.label, row.remote_id);
+        open = ctx.pages.shown(&key, sheets.iter().map(|s| s.id.as_str()), crate::tab_pages::first(&sheets, front));
+        ctx.pages.paint(g, ctx.glide, &key, &sheets, front, cell, visible, seat);
+    } else {
+        let (person, mark) = face(deck, done);
+        crate::room_row::cell(g, cell, &person, mark.as_ref(), seat);
     }
     if dragging && mw > 5.0 && mh > 5.0 {
         round_rect(g, mx + 1.5, my + 1.5, mw - 3.0, mh - 3.0, 1.5, theme::with_alpha(theme::bg(), 0x88));
@@ -564,7 +573,7 @@ fn draw_cell(
     if !row.closed {
         hits.push((Action::Open {
             label: machine.label.clone(), window: row.window, room: room.to_string(),
-            focus: Some(deck.iter().find(|r| !r.name.is_empty()).unwrap_or(&row).remote_id.clone()),
+            focus: Some(deck[open].remote_id.clone()),
         }, visible));
     }
 }
@@ -799,6 +808,7 @@ struct RowsCtx<'a> {
     /// 지금 끌고 있는 칸의 원격 pane id.
     drag: Option<&'a str>,
     viewing_cur: Option<&'a str>,
+    pages: &'a crate::tab_pages::TabPages,
     rename: Option<&'a (String, crate::lineedit::SingleLine)>,
     web_open: &'a std::collections::HashSet<String>,
     done: &'a DoneMarks,
@@ -905,7 +915,7 @@ fn draw_rows(
                     let cur = active && ctx.viewing_cur.is_some_and(|c| deck.iter().any(|r| r.remote_id == c));
                     let done = machine.online.then(|| deck_done(ctx.done, &machine.label, deck)).flatten();
                     let mark = g.chrome_mark();
-                    draw_cell(g, hits, machine, room, deck, cur, cell, cursor, card, ctx.drag, done);
+                    draw_cell(g, hits, machine, room, deck, cur, cell, cursor, card, ctx, done);
                     g.fade_since(mark, ctx.glide.appear(&key));
                 }
             }
@@ -939,6 +949,7 @@ fn draw_rows(
 pub(crate) fn draw(g: &mut gpu::GpuRenderer, info: &mut state::InfoState, cursor: (f32, f32), width: f32, viewport: Rect, foot: Option<f32>, new_room_key: bool, look: &crate::pane_options::PaneOptions) {
     let nav = &mut info.navigation;
     nav.hits.clear();
+    nav.pages.begin();
     nav.device_views.clear();
     nav.heads.clear();
     nav.device_tabs.clear();
@@ -972,7 +983,7 @@ pub(crate) fn draw(g: &mut gpu::GpuRenderer, info: &mut state::InfoState, cursor
     let kept = nav.room_cards.open_remote();
     let NavigationState { collapsed_rooms, hits, viewing, viewing_cur, rename, cell_drag,
         local_content_h, room_numbers, device_views, web_open, room_cards,
-        glide, hidden_devices, hidden_devices_open, .. } = nav;
+        glide, pages, hidden_devices, hidden_devices_open, .. } = nav;
     let y = top;
     let folds = Folds { on: look.rooms_fold, collapsed: collapsed_rooms, kept: &kept, viewing: viewing.as_ref() };
     let end = if let Some(machine) = machine {
@@ -985,6 +996,7 @@ pub(crate) fn draw(g: &mut gpu::GpuRenderer, info: &mut state::InfoState, cursor
             web_open,
             done: &info.machines_col.done_marks,
             glide,
+            pages,
         };
         let h = content_height(machine, folds, width, room_cards, glide)
             + web_block_h(&machine.web_shells, web_open.contains(&machine.label), width);
