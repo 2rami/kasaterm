@@ -460,6 +460,7 @@ class _RootScreenState extends State<RootScreen> with WidgetsBindingObserver {
     _connection.restore(bakedRoot: _baked, preferBaked: _preferBaked);
     unawaited(_takeSpot());
     AppLinkObserver.instance.attach(_openLink);
+    unawaited(_takePendingShare());
     ApprovalCenter.instance.onNew = _announceApproval;
     if (_openApproval.isNotEmpty) {
       WidgetsBinding.instance.addPostFrameCallback(
@@ -526,6 +527,7 @@ class _RootScreenState extends State<RootScreen> with WidgetsBindingObserver {
     if (state == AppLifecycleState.resumed) {
       ApprovalCenter.instance.setForeground(true);
       unawaited(PushBridge.instance.retryCleanup());
+      unawaited(_takePendingShare());
       if (_connection.server case final server?) unawaited(PushBridge.reconcile(server));
       if (_connection.server == null) unawaited(_connection.retry());
     }
@@ -628,11 +630,18 @@ class _RootScreenState extends State<RootScreen> with WidgetsBindingObserver {
     );
   }
 
+  Future<void> _takePendingShare() async {
+    final id = await pendingShare();
+    if (id != null && mounted) await _openLink(AppLink(share: id));
+  }
+
   /// 공유 확장이 넘긴 것 — 받을 학생을 고르게 하고 그 학생 대화를 붙인 채로 연다.
   Future<void> _receiveShare(Server server, String id) async {
-    final drop = await takeSharedDrop(id);
     final nav = navigatorKey.currentState;
-    if (drop == null || drop.isEmpty || nav == null || !mounted) return;
+    // 꺼내면 비므로, 띄울 자리가 있을 때만 꺼낸다.
+    if (nav == null) return;
+    final drop = await takeSharedDrop(id);
+    if (drop == null || drop.isEmpty || !mounted) return;
     nav.popUntil((r) => r.isFirst);
     final pane = await nav.push<Pane>(
       MaterialPageRoute(fullscreenDialog: true, builder: (_) => ShareTargetScreen(server: server, drop: drop)),

@@ -32,6 +32,16 @@ Future<List<LocalFile>> pickAttachmentFiles() async {
   ];
 }
 
+/// 공유 확장이 넘겼는데 링크로는 못 온 묶음의 id. 확장이 앱을 못 열면 사람이 직접 연 앱이 이것으로 이어받는다.
+Future<String?> pendingShare() async {
+  if (kIsWeb || defaultTargetPlatform != TargetPlatform.iOS) return null;
+  try {
+    return await _channel.invokeMethod<String>('pendingShare');
+  } on MissingPluginException {
+    return null;
+  }
+}
+
 /// 공유 확장이 [id] 로 넘긴 것을 꺼낸다(한 번만 — 꺼내면 비운다). 다른 공유의 것이거나 없으면 null.
 Future<SharedDrop?> takeSharedDrop(String id) async {
   if (kIsWeb) return null;

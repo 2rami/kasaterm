@@ -55,22 +55,39 @@ final class ShareViewController: UIViewController {
     link.scheme = "kasaterm"
     link.host = "open"
     link.queryItems = [URLQueryItem(name: "share", value: id)]
-    if let url = link.url { open(url) }
+    // 못 열어도 넘긴 것은 앱 그룹에 남아, 본 앱이 앞에 올 때 스스로 꺼내 간다(`pendingShare`).
+    guard let url = link.url, await open(url) else { return fail("카사텀을 열면 이어서 보낼 수 있어요.") }
     extensionContext?.completeRequest(returningItems: nil)
   }
 
+  /// 본 앱을 연다. 열렸는지 돌려준다.
+  ///
   /// 확장에서는 앱을 여는 공식 길이 없다 — 응답 사슬에서 앱 객체를 찾아 그 `open` 을 셀렉터로 부른다. 플러터 빌드가 확장에
   /// `APPLICATION_EXTENSION_API_ONLY=YES` 를 강제해 `UIApplication.open` 을 직접 쓸 수 없고, 옛 `openURL:` 은 iOS 18 에서 없어졌다.
-  private func open(_ url: URL) {
+  /// 셀렉터만 보고 고르면 안 된다: iOS 27 부터 사슬 중간에 장면(`UIWindowScene`)이 서는데, 이름이 같은 `open` 의 둘째 값이 사전이 아니라
+  /// 옵션 객체라 앱 객체처럼 부르면 그 자리에서 죽는다.
+  private func open(_ url: URL) async -> Bool {
+    var responder: UIResponder? = self
+    while let r = responder, !(r is UIApplication) { responder = r.next }
+    if let app = responder, await Self.open(url, through: app) { return true }
+    guard let scene = view.window?.windowScene else { return false }
+    return await Self.answered { done in scene.open(url, options: nil, completionHandler: done) }
+  }
+
+  private static func open(_ url: URL, through app: UIResponder) async -> Bool {
     typealias Open = @convention(c) (AnyObject, Selector, NSURL, NSDictionary, (@convention(block) (Bool) -> Void)?) -> Void
     let selector = NSSelectorFromString("openURL:options:completionHandler:")
-    var responder: UIResponder? = self
-    while let r = responder {
-      if r.responds(to: selector), let imp = r.method(for: selector) {
-        unsafeBitCast(imp, to: Open.self)(r, selector, url as NSURL, NSDictionary(), nil)
-        return
-      }
-      responder = r.next
+    guard app.responds(to: selector), let imp = app.method(for: selector) else { return false }
+    return await answered { done in unsafeBitCast(imp, to: Open.self)(app, selector, url as NSURL, NSDictionary(), done) }
+  }
+
+  /// 앱으로 넘어가며 답이 안 올 수도 있다 — 기다리다 공유창이 멎은 것처럼 남지 않게 3초에서 끊고, 열린 것으로 친다.
+  private static func answered(_ ask: (@escaping (Bool) -> Void) -> Void) async -> Bool {
+    await withCheckedContinuation { waiting in
+      var left: CheckedContinuation<Bool, Never>? = waiting
+      let answer = { (opened: Bool) in DispatchQueue.main.async { left?.resume(returning: opened); left = nil } }
+      ask(answer)
+      DispatchQueue.main.asyncAfter(deadline: .now() + 3) { answer(true) }
     }
   }
 

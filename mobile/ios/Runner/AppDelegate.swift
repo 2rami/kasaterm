@@ -133,6 +133,8 @@ import os
       case "takeShared":
         let id = (call.arguments as? [String: Any])?["id"] as? String ?? ""
         result(AttachmentBridge.takeShared(id: id))
+      case "pendingShare":
+        result(AttachmentBridge.pendingShare())
       default:
         result(FlutterMethodNotImplemented)
       }
@@ -760,6 +762,20 @@ final class AttachmentBridge: NSObject, UIDocumentPickerDelegate {
   func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
     pending?([])
     pending = nil
+  }
+
+  /// 공유 확장이 넘겼는데 링크로는 못 온 묶음 — 10분 안의 가장 새것. 링크로 온 것은 이미 [takeShared] 가 옮겨 가 없다.
+  static func pendingShare() -> String? {
+    let fm = FileManager.default
+    guard let root = fm.containerURL(forSecurityApplicationGroupIdentifier: "group.com.debimarlene.kasaterm")?
+      .appendingPathComponent("share", isDirectory: true) else { return nil }
+    let fresh = ((try? fm.contentsOfDirectory(at: root, includingPropertiesForKeys: [.creationDateKey])) ?? []).compactMap { dir -> (Date, String)? in
+      guard fm.fileExists(atPath: dir.appendingPathComponent("manifest.json").path),
+            let made = (try? dir.resourceValues(forKeys: [.creationDateKey]))?.creationDate,
+            made > Date(timeIntervalSinceNow: -600) else { return nil }
+      return (made, dir.lastPathComponent)
+    }
+    return fresh.max { $0.0 < $1.0 }?.1
   }
 
   /// 공유 확장이 앱 그룹 `share/<id>/` 에 둔 것을 앱 임시 폴더로 옮겨 넘긴다. 하루 넘게 남은 다른 묶음은 버려진 것이라 지운다.
