@@ -444,17 +444,26 @@ fn splash(p: vec2f, width: f32, sky: f32, t: f32, amount: f32, wind: f32, seed: 
     return min(vec2f(drop, light), vec2f(1.0));
 }
 
+// 물빛. 밝은 테마는 바탕이 물빛보다 밝아, 같은 짙기로는 선이 안 보인다. 더 짙은 물빛을 더 진하게 긋는다.
+fn waterInk(luminance: f32, day: f32) -> vec3f {
+    return mix(vec3f(0.77, 0.87, 0.96), mix(vec3f(0.35, 0.48, 0.60), vec3f(0.17, 0.38, 0.66), day), smoothstep(0.38, 0.85, luminance));
+}
+
+// 글자 위를 지나는 물은 옅게 — 어두운 테마의 글자는 밝고, 밝은 테마의 글자는 어둡다.
+fn glyphAt(luminance: f32, day: f32) -> f32 {
+    return mix(smoothstep(0.42, 0.75, luminance), 1.0 - smoothstep(0.34, 0.66, luminance), day);
+}
+
 @fragment
 fn fs_showers(in: VOut) -> @location(0) vec4f {
     let px = in.uv * g.res.xy;
     let under = textureSampleLevel(frame, samp, in.uv, 0.0);
     let base = under.rgb;
     let luminance = dot(base, vec3f(0.21, 0.72, 0.07));
-    // 밝은 테마는 바탕이 물빛보다 밝아, 같은 짙기로는 선이 안 보인다. 더 짙은 물빛을 더 진하게 긋는다.
     let day = g.rain.z;
-    let ink = mix(vec3f(0.77, 0.87, 0.96), mix(vec3f(0.35, 0.48, 0.60), vec3f(0.17, 0.38, 0.66), day), smoothstep(0.38, 0.85, luminance));
-    // 글자 위를 지나는 물은 옅게 — 어두운 테마의 글자는 밝고, 밝은 테마의 글자는 어둡다.
-    let glyph = mix(smoothstep(0.42, 0.75, luminance), 1.0 - smoothstep(0.34, 0.66, luminance), day);
+    let ink = waterInk(luminance, day);
+    let glyph = glyphAt(luminance, day);
+    var solid = under.a;
     let owner = region_any(px);
     var col = base;
     if (owner >= 0) {
@@ -480,10 +489,14 @@ fn fs_showers(in: VOut) -> @location(0) vec4f {
                 var water = vec2f(0.0);
                 if (g.rain.x > 0.5) { water = bead(local, rate, rg.a[owner].w) * opacity; }
                 let backdrop = rainSky(local, size, g.t.x, variant, g.rain.y, opacity);
-                // 물안개는 칸의 둥근 모서리를 따른다. 밝은 바탕에 깔면 때가 낀 네모로 보여 빗줄기만 남긴다.
+                // 비치는 바탕의 색은 덜 찬 만큼 어둡게 담겨 있다. 그대로 재면 밝은 사이드바에 옅은 물빛이 골라진다.
+                let seen = dot(base / max(under.a, 0.001), vec3f(0.21, 0.72, 0.07));
+                let tint = waterInk(seen, day);
+                // 빗줄기만 둥근 모서리 안에 내린다. 물안개를 깔면 판이 없는 칸에 옅은 네모가 드러난다.
                 let shape = clamp(rimDistance(local, size, 6.0) * g.t.z + 0.5, 0.0, 1.0);
-                let sky = overLayer(backdrop, atmosphere(px / g.t.z, g.t.x, rate, g.rain.y, g.rain.w, opacity, ink, day, 1.0 - 0.85 * day)) * shape * (1.0 - 0.55 * glyph * day);
+                let sky = overLayer(backdrop, atmosphere(px / g.t.z, g.t.x, rate, g.rain.y, g.rain.w, opacity, tint, day, 0.0)) * shape * (1.0 - 0.55 * glyphAt(seen, day) * day);
                 col = base * (1.0 - sky.a) + sky.rgb;
+                solid = solid * (1.0 - sky.a) + sky.a;
                 col = col * (1.0 - water.x - water.y) + vec3f(0.81, 0.90, 0.96) * water.y;
             } else {
                 let sky = conditionLayer(local, size, g.t.x, material, variant, g.rain.y, amount, opacity, ink, g.rain.w);
@@ -567,5 +580,5 @@ fn fs_showers(in: VOut) -> @location(0) vec4f {
             col = mix(col, ink, hit * 0.85 * dropAlpha);
         }
     }
-    return over_frame(under, col);
+    return over_frame(vec4f(base, solid), col);
 }

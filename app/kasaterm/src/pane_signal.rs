@@ -94,6 +94,16 @@ impl PaneSignal {
         }
     }
 
+    /// 사이드바 칸의 판에 이 색을 섞는 몫. 끝남과 내 차례는 숨쉬고, 그 방을 보러 오면 옅게 멈춘다.
+    pub(crate) fn glow(self, quiet: bool) -> Option<f32> {
+        match self {
+            Self::Yours | Self::Done if quiet => Some(0.16),
+            Self::Yours | Self::Done => Some(0.10 + 0.32 * self.level(false, 0.0)),
+            Self::Trouble => Some(0.18),
+            _ => None,
+        }
+    }
+
     /// 얼굴 대신 서는 몸짓 — 내 차례는 손을 흔들고 끝나면 만세한다. 그림이 없는 테마는 `false` 로 얼굴에 맡긴다.
     pub(crate) fn paint_pose(self, g: &mut gpu::GpuRenderer, who: &str, (fx, fy, face): (f32, f32, f32), quiet: bool) -> bool {
         let motion = match self {
@@ -197,6 +207,16 @@ fn around(g: &mut gpu::GpuRenderer, (x, y, w, h): (f32, f32, f32, f32), r: f32, 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_calling_cells_get_a_plate_and_a_visited_one_rests() {
+        for s in [PaneSignal::Yours, PaneSignal::Done] {
+            assert_eq!(s.glow(true), Some(0.16), "보러 온 방은 옅게 멈춘다");
+            assert!(s.glow(false).is_some_and(|a| (0.10..=0.42).contains(&a)));
+        }
+        assert!(PaneSignal::Trouble.glow(false).is_some());
+        for s in [PaneSignal::Behind, PaneSignal::Compacting(None)] { assert_eq!(s.glow(false), None); }
+    }
 
     #[test]
     fn the_urgent_state_wins() {

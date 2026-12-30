@@ -16,6 +16,8 @@ pub(crate) struct Person {
     pub busy: bool,
     pub secs: Option<u64>,
     pub signal: Option<PaneSignal>,
+    /// 사람이 그 방을 보러 와서 깜빡임을 멈췄다.
+    pub quiet: bool,
     /// 뒤에서 도는 일이 있다. 끝남을 아직 못 봤어도 참이다.
     pub running_behind: bool,
     /// 그 일의 이름.
@@ -132,22 +134,23 @@ pub(crate) struct Seat {
     pub drop: bool,
 }
 
-/// 칸 하나 — 작은 얼굴, 하는 일, 상태(그림 · 낱말). 바탕은 무채색이고 색은 사람을 부르는 칸만 갖는다.
+/// 칸 하나 — 작은 얼굴, 하는 일, 상태(그림 · 낱말). 조용한 칸에는 판이 없다. 판은 보는 칸과 사람을 부르는 칸에만 서고, 부르는 판은
+/// 그 색으로 숨쉰다 — 모든 칸이 판이던 때는 어느 방의 어느 칸을 봐야 하는지 갈리지 않았다.
 pub(crate) fn cell(g: &mut gpu::GpuRenderer, (x, y, w, h): Rect, p: &Person, mark: Option<&crate::sidebar_map::Mark>, seat: Seat) {
     const FACE: f32 = 30.0;
     if w < 8.0 || h < 8.0 { return; }
     let base = theme::rooms_bg();
     let calls = matches!(p.signal, Some(PaneSignal::Yours | PaneSignal::Trouble));
-    let tone = p.signal.map(PaneSignal::tone).filter(|_| calls);
-    let mut ground = theme::seat_ground(if seat.cur { 0.12 } else if seat.hover { 0.1 } else { 0.055 });
-    if let Some(tone) = tone { ground = theme::lerp(ground, tone, 0.15); }
+    let raised = if seat.cur { 0.12 } else if seat.hover || seat.drop { 0.1 } else { 0.0 };
+    let glow = p.signal.and_then(|s| Some((s.tone(), s.glow(p.quiet)?)));
+    let mut ground = if raised > 0.0 { theme::seat_ground(raised) } else { base };
+    if let Some((tone, amount)) = glow { ground = theme::lerp(ground, tone, amount); }
     let r = 12.0_f32.min(h * 0.3);
-    g.round_rect_fill(x, y, w, h, r, ground);
+    if raised > 0.0 || glow.is_some() { g.round_rect_fill(x, y, w, h, r, ground); }
     // 보는 칸은 창 테두리와 같은 색을 두른다 — 두 곳이 같은 칸을 가리킨다. 기기색으로 두르면 노란 기기가 「확인」과 헷갈린다. 그 칸이 부르거나 뒤에서 돌면 상태의 테는 한 겹 안에 선다.
     let inset = if seat.cur && !seat.drop { 3.0 } else { 0.0 };
     if seat.drop { g.round_rect_stroke(x, y, w, h, r, 1.5, theme::accent()); }
     else {
-        if let Some(tone) = tone { g.round_rect_stroke(x + inset, y + inset, w - 2.0 * inset, h - 2.0 * inset, (r - inset).max(2.0), 1.2, theme::with_alpha(tone, 0xc0)); }
         if p.running_behind && !p.busy && !calls {
             let (x, y, w, h) = crate::render::snapped(g.scale(), (x + inset, y + inset, w - 2.0 * inset, h - 2.0 * inset));
             let r = (r - inset).max(2.0);

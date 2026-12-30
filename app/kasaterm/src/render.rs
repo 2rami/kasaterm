@@ -210,6 +210,7 @@ impl SidebarRowInfo {
             busy: self.busy,
             secs: self.busy_secs,
             signal: self.signal,
+            quiet: self.quiet,
             running_behind: self.bg_active,
             behind: self.behind.clone(),
         }

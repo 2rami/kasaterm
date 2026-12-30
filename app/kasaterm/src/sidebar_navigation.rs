@@ -346,6 +346,7 @@ fn deck_person(machine: &state::MachinesColMachine, deck: &[&state::MachinesColR
         busy: deck_busy(deck),
         secs: None,
         signal: deck_signal(machine, deck, done),
+        quiet: done == Some(true),
         running_behind: deck.iter().any(|r| r.background && !r.closed),
         behind: deck_behind(deck).cloned(),
     }
