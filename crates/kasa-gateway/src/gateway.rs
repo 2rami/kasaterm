@@ -285,6 +285,7 @@ pub struct Gate {
     kasanet_ids: Arc<kasanet::Ids>,
     /// 정해 둔 바깥 주소에서만 토큰을 받을 기기(`gateway_device_sources.rs`).
     sources: Arc<device_sources::Sources>,
+    sync_deny: Arc<login_vault::Deny>,
     auth_changes: tokio::sync::watch::Sender<u64>,
     state_path: Option<PathBuf>,
     db: Option<kasa_identity::relay_db::Db>,
@@ -448,6 +449,7 @@ impl Gate {
             launcher: Arc::default(),
             kasanet_ids: Arc::new(kasanet::Ids::open(state_path.as_deref())),
             sources: Arc::new(device_sources::Sources::from_env()),
+            sync_deny: Arc::new(login_vault::Deny::from_env()),
             auth_changes: tokio::sync::watch::channel(0).0,
             state_path,
             db,

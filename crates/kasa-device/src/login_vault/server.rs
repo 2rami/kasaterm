@@ -286,6 +286,26 @@ impl Store {
         self.save(account, Vault { escrow: key.into(), ..vault }, &mut cache)
     }
 
+    /// 열쇠 하나로 보관소를 연다. 비어 있으면 그 열쇠의 것으로 만들고 열쇠도 함께 맡는다 — 만들기와 맡기기가 갈라져 있으면
+    /// 그 사이에 멎은 기기가 아무도 열 수 없는 보관소를 남긴다. 다른 열쇠의 보관소가 있으면 `Exists` 다.
+    pub fn open_with_key(&self, account: &str, key: &str, created_by: &str, now_ms: u64) -> Result<(), Error> {
+        let parsed = valid_b64(key, 64).then(|| VaultKey::from_base64(key).ok()).flatten().ok_or(Error::Invalid("bad_key"))?;
+        let (key_id, sign_pub) = (parsed.key_id(), parsed.sign_pub());
+        let mut cache = self.vaults.lock().map_err(|_| Error::Storage)?;
+        let mut vault = self.load(account, &mut cache)?;
+        if vault.key_id.is_empty() {
+            vault.created_by = created_by.chars().filter(|c| !c.is_control()).take(64).collect();
+            vault.created_ms = now_ms;
+            (vault.key_id, vault.sign_pub) = (key_id, sign_pub);
+        } else if vault.key_id != key_id || vault.sign_pub != sign_pub {
+            return Err(Error::Exists(vault.key_id));
+        } else if vault.escrow == key {
+            return Ok(());
+        }
+        vault.escrow = key.into();
+        self.save(account, vault, &mut cache)
+    }
+
     /// 맡긴 금고 열쇠. 금고가 없거나 아직 아무도 맡기지 않았으면 None.
     pub fn escrow(&self, account: &str) -> Result<Option<String>, Error> {
         let mut cache = self.vaults.lock().map_err(|_| Error::Storage)?;
