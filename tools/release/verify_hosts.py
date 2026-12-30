@@ -6,7 +6,8 @@
 이어 쓰는 target 에서 돌아 바뀐 크레이트만 다시 굽는다. 시험만 하고 결과물은 만들지 않으니 굽기·서명·공증은 그대로 미니다.
 
 원격 검사는 띄워 두고 tick 마다 상태만 읽는다(Pending). 준비(clone·fetch·도구)가 실패하거나 닿지 않은 채 20분이 지나면
-그 계획은 controller 에서 검사한다. 시험이 실패하면 한 번 더 돌리고, 또 실패하면 새 계획이 올 때까지 그 실패를 그대로 둔다.
+그 계획은 controller 에서 검사한다. 시험이 실패하면 그 자리에서 한 번 더 돌리고, 또 실패하면 새 계획이 올 때까지 그 실패를 그대로 둔다.
+첫 실패에서 계획을 막아 두면 그 사이 올라온 커밋이 새 계획으로 처음부터 다시 시작해 20분을 잃는다(2026-12-30).
 """
 
 import base64
@@ -125,6 +126,7 @@ echo "commit=$(cat "$run/commit")"
 if [ -f "$run/exit" ]; then
   echo "exit=$(cat "$run/exit")"
   [ -f "$run/why" ] && echo "why=$(head -n 1 "$run/why")"
+  [ -f "$run/test.log" ] && grep -E '^test .* \.\.\. FAILED$' "$run/test.log" | head -n 10 | sed -e 's/^test //' -e 's/ \.\.\. FAILED$//' -e 's/^/failed=/'
   [ -f "$run/test.log" ] && tail -n 60 "$run/test.log" | sed 's/^/log=/'
 elif [ -f "$run/pid" ] && kill -0 "$(cat "$run/pid")" 2>/dev/null; then
   echo "state=running"
@@ -162,18 +164,16 @@ def remote_command(script, *args):
 
 
 def parse(text):
-    facts, log = {}, []
+    facts, lists = {}, {}
     for line in (text or "").splitlines():
         key, sep, value = line.partition("=")
         if not sep:
             continue
-        if key == "log":
-            log.append(value)
+        if key in ("log", "failed"):
+            lists.setdefault(key, []).append(value)
         else:
             facts[key] = value.strip()
-    if log:
-        facts["log"] = log
-    return facts
+    return {**facts, **lists}
 
 
 def capacity(facts, personal):
@@ -204,7 +204,7 @@ def explicit_jobs(env=os.environ):
 
 def choose(runner, hosts, fixed=None):
     """{"host": None(controller)|이름, "jobs", "seen": 기기마다 판정}. 일꾼을 PERSONAL_MIN_JOBS 이상 낼 수 있는 원격이 있으면 controller
-    의 일꾼이 더 많아도 원격이다 — controller 는 LaunchAgent 의 Background 로 돌아 CPU 를 거의 못 받아서, 일꾼 수를 원격과 견줄 수 없다."""
+    의 일꾼이 더 많아도 원격이다 — controller 는 사람이 쓰는 맥이라 다른 일이 몰리면 잰 만큼 못 받는다."""
     r = runner.run(["sh", "-c", PROBE], timeout=20)
     jobs, why = capacity(parse(r.out) if r.ok else {}, personal=False)
     if fixed:
@@ -257,7 +257,12 @@ def place(runner, workdir, plan, cargo, packages, hosts=None, fixed=None, clock=
     if record.get("failure") and attempts >= REMOTE_ATTEMPTS:
         raise Refused(record["failure"])
     if record.get("host") and not record.get("failure"):
-        outcome = _poll(runner, path, record, plan, packages, clock, timeout_ms)
+        try:
+            outcome = _poll(runner, path, record, plan, packages, clock, timeout_ms)
+        except Refused:
+            if record.get("attempts", 0) >= REMOTE_ATTEMPTS:
+                raise
+            outcome = None
         if outcome is not None:
             return outcome if "done" in outcome else _local(runner, fixed, record["fallback"])
     choice = choose(runner, hosts, fixed)
@@ -272,8 +277,8 @@ def place(runner, workdir, plan, cargo, packages, hosts=None, fixed=None, clock=
     if not started.ok or parse(started.out).get("state") not in ("started", "running"):
         return _local(runner, fixed, f"{host} 에서 검사를 못 띄웠다")
     _save(path, {"host": host, "jobs": choice["jobs"], "toolchain": version, "started_ms": clock(), "seen_ms": clock(),
-                 "attempts": attempts + 1, "choice": choice})
-    raise Pending(f"{host} 에서 검사 시작(일꾼 {choice['jobs']})")
+                 "attempts": attempts + 1, "choice": choice, **({"first_failure": record["failure"]} if record.get("failure") else {})})
+    raise Pending(f"{host} 에서 검사 {'한 번 더' if record.get('failure') else '시작'}(일꾼 {choice['jobs']})")
 
 
 def _local(runner, fixed, why):
@@ -312,8 +317,10 @@ def _poll(runner, path, record, plan, packages, clock, timeout_ms):
     argv = " ".join(["cargo", f"+{record['toolchain']}", "test", *[a for p in packages for a in ("-p", p)], "--release"])
     if st["exit"] == "0" and st.get("head") == plan["commit"]:
         return {"done": {"host": host, "jobs": jobs, "toolchain": record["toolchain"], "ran": [argv], "minutes": minutes,
-                         "seen": record["choice"]["seen"], "dry": False}}
+                         "seen": record["choice"]["seen"], "dry": False,
+                         **({"first_failure": record["first_failure"]} if record.get("first_failure") else {})}}
     tail = "\n".join(st.get("log", [])[-4:])
-    record["failure"] = f"검사 실패({host}): {argv} — {tail}"
+    names = ", ".join(st.get("failed", []))
+    record["failure"] = f"검사 실패({host}): {names + ' · ' if names else ''}{argv} — {tail}"
     _save(path, record)
     raise Refused(record["failure"])

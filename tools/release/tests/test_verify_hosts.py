@@ -178,21 +178,27 @@ class PlaceTests(unittest.TestCase):
         self.assertEqual(self.place()["choice"]["fallback"], "macbook 준비 실패 — rustup 이 없다")
         self.assertEqual(len(self.hosts.started), 1)
 
-    def test_a_failing_test_is_retried_once_then_kept(self):
+    def test_a_failing_test_is_retried_at_once_then_kept(self):
         with self.assertRaises(Pending):
             self.place()
-        failed = {**self.hosts.status, "head": COMMIT, "exit": "101", "log": "test socket::x ... FAILED"}
+        failed = {**self.hosts.status, "head": COMMIT, "exit": "101", "failed": "socket::x", "log": "test result: FAILED"}
         self.hosts.status = failed
-        with self.assertRaisesRegex(Refused, "검사 실패\\(macbook\\): cargo \\+1.98.1 test .* socket::x ... FAILED"):
-            self.place()
-        with self.assertRaises(Pending):
+        with self.assertRaisesRegex(Pending, "macbook 에서 검사 한 번 더"):
             self.place()
         self.hosts.status = failed
-        with self.assertRaisesRegex(Refused, "검사 실패"):
-            self.place()
-        with self.assertRaisesRegex(Refused, "검사 실패"):
-            self.place()
+        for _ in range(2):
+            with self.assertRaisesRegex(Refused, "검사 실패\\(macbook\\): socket::x · cargo \\+1.98.1 test"):
+                self.place()
         self.assertEqual(len(self.hosts.started), 2)
+
+    def test_a_flaky_test_leaves_its_name_in_the_evidence(self):
+        with self.assertRaises(Pending):
+            self.place()
+        self.hosts.status = {**self.hosts.status, "head": COMMIT, "exit": "101", "failed": "socket::x"}
+        with self.assertRaises(Pending):
+            self.place()
+        self.hosts.status = {k: v for k, v in self.hosts.status.items() if k != "failed"} | {"head": COMMIT, "exit": "0"}
+        self.assertIn("socket::x", self.place()["done"]["first_failure"])
 
     def test_an_unreachable_host_is_waited_for_then_abandoned(self):
         with self.assertRaises(Pending):
@@ -226,9 +232,10 @@ class PlaceTests(unittest.TestCase):
     def test_a_pass_from_another_commit_is_not_evidence(self):
         with self.assertRaises(Pending):
             self.place()
-        self.hosts.status = {**self.hosts.status, "head": "d" * 40, "exit": "0"}
-        with self.assertRaisesRegex(Refused, "검사 실패"):
-            self.place()
+        for refused in (Pending, Refused):
+            self.hosts.status = {**self.hosts.status, "head": "d" * 40, "exit": "0"}
+            with self.assertRaises(refused):
+                self.place()
 
     def test_without_the_controller_toolchain_it_stays_local(self):
         run = self.hosts.run
@@ -297,6 +304,12 @@ echo "fake git: $*" >&2; exit 1
     def test_a_failing_run_reports_its_exit_code(self):
         self.sh(vh.START, PLAN["plan_id"], COMMIT, "2", "1.98.1", "-p", "kasaterm", FAKE_CARGO_EXIT="101")
         self.assertEqual(self.wait_exit()["exit"], "101")
+
+    def test_a_failing_run_names_its_tests(self):
+        (self.home / ".cargo/bin/cargo").write_text("#!/bin/sh\n[ \"$2\" = clean ] && exit 0\n"
+            "echo 'test git::fetches ... FAILED'\necho 'test git::reads ... ok'\nexit 101\n")
+        self.sh(vh.START, PLAN["plan_id"], COMMIT, "2", "1.98.1", "-p", "kasaterm")
+        self.assertEqual(self.wait_exit()["failed"], ["git::fetches"])
 
     def test_outdated_builds_are_swept_once_per_commit(self):
         cargo = self.home / ".cargo/bin/cargo"

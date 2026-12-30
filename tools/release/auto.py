@@ -479,8 +479,10 @@ def service_spec(source, state_dir, python, interval=60):
             raise Refused("background publisher source/state must be outside TCC-protected user folders")
     if not python.is_file() or not (source / "tools/release/auto.py").is_file() or interval < 30:
         raise Refused("absolute Python/source paths and interval >=30 are required")
+    # Background 로 두면 맥이 바쁠 때 CPU 를 20분의 1 밖에 못 받는다(2026-12-30 실측 14,242 대 326,697). 번들 묶기 14분·dmg 압축 12분이
+    # 거기서 나왔다. 사람 일에는 Nice 로만 물러선다 — 무거운 컴파일은 원격(build_hosts)이 하고 여기 남는 것은 몇 분이다.
     return {"Label": LABEL, "ProgramArguments": [str(python), "-m", "tools.release.auto", "--state-dir", str(root), "tick"],
-            "WorkingDirectory": str(source), "RunAtLoad": True, "StartInterval": interval, "ProcessType": "Background",
+            "WorkingDirectory": str(source), "RunAtLoad": True, "StartInterval": interval, "ProcessType": "Standard", "Nice": 5,
             "ThrottleInterval": 30, "StandardOutPath": str(root / "publisher.log"), "StandardErrorPath": str(root / "publisher.log"),
             "EnvironmentVariables": {"PYTHONDONTWRITEBYTECODE": "1", "PATH": ":".join([str(python.parent), str(Path.home()/".cargo/bin"),
                 str(Path.home()/".local/bin"), "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"])}}

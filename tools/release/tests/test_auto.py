@@ -613,6 +613,7 @@ class PolicyFixture(unittest.TestCase):
         self.assertTrue(Path(spec["ProgramArguments"][0]).is_absolute())
         self.assertTrue(Path(spec["WorkingDirectory"]).is_absolute())
         self.assertEqual(spec["StartInterval"], 60)
+        self.assertEqual(spec["ProcessType"], "Standard", "Background 는 바쁜 맥에서 CPU 를 거의 못 받는다")
         self.assertNotIn("KASATERM_RELEASE_INVOKER", spec["EnvironmentVariables"])
         self.assertNotIn("KeepAlive", spec)
 
