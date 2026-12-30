@@ -848,9 +848,23 @@ pub(crate) fn side_ground() -> [u8; 4] {
     if tint_depth_of(rooms_bg()).is_some() { rooms_bg() } else { side_panel_bg() }
 }
 
+/// 파일트리 기둥의 바탕 — 물든 창에서는 칸과 같은 색이다. 사이드바와 같은 색이면 두 기둥이 한 덩어리로 보인다.
+pub(crate) fn tree_ground() -> [u8; 4] {
+    if tint_depth_of(rooms_bg()).is_some() { pane_bg() } else { panel_bg() }
+}
+
+/// 그 바탕에 파인 입력칸. 팔레트의 `surface` 는 물들지 않아 물든 바탕에서 혼자 검거나 잿빛으로 튄다.
+pub(crate) fn field_on(base: [u8; 4], active: bool) -> [u8; 4] {
+    if active { return raised_on(base, false); }
+    if current_is_light() { lerp(base, [255, 255, 255, 255], 0.55) } else { lerp(base, [0, 0, 0, 255], 0.3) }
+}
+
 /// 그 바탕이 기기 색으로 물든 것이면 고른 진하기.
 pub(crate) fn tint_depth_of(color: [u8; 4]) -> Option<u8> {
-    let washed = [(ground(0), panel_bg()), (ground(1), titlebar_bg())].iter().any(|(tinted, plain)| color == *tinted && tinted != plain);
+    let washed = {
+        let (rooms, window) = (ground(0), ground(1));
+        rooms != panel_bg() && color == rooms || window != titlebar_bg() && color == window || rooms != panel_bg() && color == ground(2)
+    };
     washed.then(|| crate::device_tint::DeviceTint::unpacked(DEVICE_TINT.load(Ordering::Relaxed)).depth)
 }
 

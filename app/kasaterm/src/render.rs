@@ -886,7 +886,7 @@ impl App {
         let guide_col_w = self.guide_col_w();
         let guide_col_x = self.guide_col_x();
         let guide_col_bg = theme::side_ground();
-        let tree_col_bg = theme::rooms_bg();
+        let tree_col_bg = theme::tree_ground();
         // Per-pane font multipliers (keyed by pty/leaf id), so each pane's
         // glyphs can be sized independently of the shared base cell.
         let mut pane_scales = self.pane_font_scales.clone();
@@ -1973,6 +1973,7 @@ impl App {
                 person
             }).collect()
         }).collect();
+        let zoom_hidden: Vec<crate::room_row::Person> = self.zoom_hidden().iter().map(|id| pane_info(id).person()).collect();
         // 별도창 칸도 같은 정보로 — pane_info 는 트리를 안 보므로 트리 밖 pane 에도 된다.
         let sb_undock_info: Vec<SidebarRowInfo> =
             sb_undock.iter().map(|(_, id, _)| pane_info(id)).collect();
@@ -2278,6 +2279,7 @@ impl App {
             })
             .collect();
         let mut mirror_badge_hits = Vec::new();
+        let mut zoom_strip_hits = Vec::new();
         let floating_capsules = self.floating_capsules();
         let capsule_area = self.pane_area().bounds();
         let mut capsule_hits = Vec::new();
@@ -2327,7 +2329,8 @@ impl App {
                     g.rect(left, 0.0, (tree_l - left).max(0.0), win_h, base);
                     g.rect(tree_l, 0.0, tree_r - tree_l, tree_col_top, base);
                     g.rect(tree_l, tree_col_top, tree_r - tree_l, (win_h - tree_col_top).max(0.0),
-                        crate::window_glass::over_material(tree_col_bg));
+                        // 물든 창의 파일트리는 칸과 한 판이라 칸처럼 유리를 덮는다.
+                        if theme::tint_depth_of(tree_col_bg).is_some() { crate::window_glass::pane_ground(tree_col_bg) } else { crate::window_glass::over_material(tree_col_bg) });
                     g.rect(tree_r, 0.0, (right - tree_r).max(0.0), win_h, base);
                 } else {
                     g.rect(left, 0.0, (right - left).max(0.0), win_h, base);
@@ -4415,6 +4418,9 @@ impl App {
                     }
                 }
             }
+            if !zoom_hidden.is_empty() {
+                zoom_strip_hits = crate::zoom_strip::paint(g, capsule_area.tuple(), &zoom_hidden, sb_cursor);
+            }
             for (tab, body, badge) in &mirror_badges {
                 if let Some(hit) = crate::mirror_follow::paint_badge(g, *body, *badge) {
                     mirror_badge_hits.push((tab.clone(), hit));
@@ -4919,6 +4925,7 @@ impl App {
         self.pane_tab_close_rects = tab_close_hits;
         self.pane_restart_chip_rects = restart_chip_hits;
         self.mirror_badge_rects = mirror_badge_hits;
+        self.zoom_strip_rects = zoom_strip_hits;
         self.pane_plus_rects = plus_hits;
         self.pane_tab_more_rects = more_hits;
         // Tab-windowing write-back: clamped first + fit count for the wheel

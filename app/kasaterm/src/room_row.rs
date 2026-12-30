@@ -75,7 +75,7 @@ impl Person {
         }
     }
 
-    fn mark(&self) -> Option<crate::sidebar_map::Mark> {
+    pub(crate) fn mark(&self) -> Option<crate::sidebar_map::Mark> {
         crate::sidebar_map::Mark::of(self.signal, self.busy, false, self.activity(), self.behind.as_ref(),
             !self.who.is_empty() || !self.agent.is_empty())
     }

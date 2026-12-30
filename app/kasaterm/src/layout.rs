@@ -612,7 +612,7 @@ impl App {
         let area = PaneArea::new((
             left,
             crate::pane_top(),
-            size.width as f32 / scale - right,
+            size.width as f32 / scale - right - self.zoom_strip_w(),
             size.height as f32 / scale - self.bottom_reserve_h(),
         ), cell, scale);
         self.pane_area_seen.set(Some(area));

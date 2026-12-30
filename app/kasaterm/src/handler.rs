@@ -5598,6 +5598,10 @@ impl ApplicationHandler<UserEvent> for App {
                         window.request_redraw();
                         return;
                     }
+                    if self.zoom_strip_click((cx, cy)) {
+                        window.request_redraw();
+                        return;
+                    }
                     // 접힌 칸 알약은 칸 자리 위에 떠 있다 — 그 아래 칸·가름선보다 먼저 받는다.
                     if self.floating_capsule_click(cx, cy) {
                         return;

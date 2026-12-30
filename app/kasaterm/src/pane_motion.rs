@@ -201,9 +201,12 @@ impl PaneMotion {
 impl App {
     /// 지금 자리 잡힌 칸 묶음을 움직임에 알린다. 창이 없으면(시험·헤드리스) 움직일 화면이 없다.
     pub(crate) fn observe_pane_shape(&self, leaves: &[(String, PaneRect)]) {
+        // 크게 보기의 띠가 떼어 간 폭은 창이 바뀐 것이 아니다 — 자리가 바뀐 것으로 보면 확대가 움직임 없이 툭 선다.
+        let mut area = self.pane_area().bounds();
+        if !self.zoom_hidden().is_empty() { area.w = 0.0; }
         let shape = pane_motion::Shape {
             room: self.active_window,
-            area: self.pane_area().bounds(),
+            area,
             zoom: self.live_zoom().map(str::to_string),
             leaves: leaves.to_vec(),
         };
@@ -242,6 +245,7 @@ impl App {
         if self.pane_motion.moving() {
             self.chrome_dirty = true;
         }
+        self.settle_zoom_strip();
         if self.pane_motion.finish(now) {
             let (cols, rows) = self.window_cells();
             self.resize_backend(cols, rows);

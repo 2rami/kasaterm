@@ -73,11 +73,7 @@ pub(super) fn paint(g: &mut gpu::GpuRenderer, tree: &mut state::FileTreeState, f
     let search_w = (row_w - buttons_w).max(40.0);
     {
         let active = tree.search_active;
-        let fill = if active {
-            theme::surface_active()
-        } else {
-            theme::surface()
-        };
+        let fill = theme::field_on(theme::tree_ground(), active);
         round_rect(
             g,
             row_x,
@@ -366,7 +362,7 @@ pub(super) fn paint(g: &mut gpu::GpuRenderer, tree: &mut state::FileTreeState, f
                     row_w,
                     item_h,
                     theme::radius_sm(),
-                    theme::surface_active(),
+                    theme::raised_on(theme::tree_ground(), true),
                 );
             }
             if is_open {
@@ -467,7 +463,7 @@ pub(super) fn paint(g: &mut gpu::GpuRenderer, tree: &mut state::FileTreeState, f
                 row_w,
                 item_h,
                 theme::radius_sm(),
-                theme::surface_active(),
+                theme::raised_on(theme::tree_ground(), true),
             );
         } else if expanded {
             round_rect(
@@ -477,7 +473,7 @@ pub(super) fn paint(g: &mut gpu::GpuRenderer, tree: &mut state::FileTreeState, f
                 row_w,
                 item_h,
                 theme::radius_sm(),
-                theme::with_alpha(theme::surface_hover(), 0x33),
+                theme::with_alpha(theme::raised_on(theme::tree_ground(), true), 0x55),
             );
         }
         if is_open || is_selected {
@@ -741,7 +737,7 @@ pub(super) fn paint(g: &mut gpu::GpuRenderer, tree: &mut state::FileTreeState, f
                     view_top + t * fade_h,
                     tree_col_w - 1.0,
                     strip_h,
-                    theme::with_alpha(theme::rooms_bg(), a),
+                    theme::with_alpha(theme::tree_ground(), a),
                 );
             }
         }
@@ -756,7 +752,7 @@ pub(super) fn paint(g: &mut gpu::GpuRenderer, tree: &mut state::FileTreeState, f
                     view_bottom - fade_h + t * fade_h,
                     tree_col_w - 1.0,
                     strip_h,
-                    theme::with_alpha(theme::rooms_bg(), a),
+                    theme::with_alpha(theme::tree_ground(), a),
                 );
             }
         }

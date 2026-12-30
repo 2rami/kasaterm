@@ -88,6 +88,7 @@ mod onboarding;
 mod quota_alerts;
 mod render;
 mod room_row;
+mod zoom_strip;
 mod rich_document;
 mod vault;
 mod vault_graph;
@@ -5517,6 +5518,8 @@ struct App {
     pane_restart_chip_rects: Vec<(String, (f32, f32, f32, f32))>,
     /// 거울 칸의 「다른 기기 크기」 표시 — (거울 탭, 누름 영역). 그린 사각형 그대로다.
     mirror_badge_rects: Vec<(String, (f32, f32, f32, f32))>,
+    zoom_strip_rects: Vec<(crate::zoom_strip::Spot, (f32, f32, f32, f32))>,
+    zoom_strip_shown: bool,
     /// "+" new-tab button hit rect per pane: (pane id, logical rect).
     pane_plus_rects: Vec<(String, (f32, f32, f32, f32))>,
     /// 넘친 탭 띠의 「+N」 단추 hit rect: (pane id, logical rect).
@@ -6423,6 +6426,8 @@ impl App {
             pane_tab_close_rects: Vec::new(),
             pane_restart_chip_rects: Vec::new(),
             mirror_badge_rects: Vec::new(),
+            zoom_strip_rects: Vec::new(),
+            zoom_strip_shown: false,
             pane_plus_rects: Vec::new(),
             pane_tab_more_rects: Vec::new(),
             tab_list: None,
