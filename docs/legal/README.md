@@ -4,7 +4,7 @@
 
 ## 게시
 
-Python 환경에 Python-Markdown이 필요하다. `python3 docs/legal/build-site.py <출력-폴더>`로 정적 파일을 생성한다. 출력 폴더의 내용만 ZIP으로 묶어 Cloudflare Pages의 KASA 공개 사이트에 프로덕션 배포한다. 루트와 `/terms/`, `/privacy/`, `/en/`, `/en/terms/`, `/en/privacy/`가 로그인 없이 HTTPS 200을 반환하고 언어 전환과 홈·문서 링크가 맞는지 검사한다.
+Python 환경에 Python-Markdown이 필요하다. `tools/share-web/build.sh`로 링크로 보기의 쪽을 굽고 `tools/share-web/site.sh <새-출력-폴더>`로 홈페이지·약관과 `/v/`를 한 벌로 생성한다(배포가 사이트를 통째로 바꾸므로 `build-site.py`만 올리면 `/v/`가 사라진다). 출력 폴더의 내용만 ZIP으로 묶어 Cloudflare Pages의 KASA 공개 사이트에 프로덕션 배포한다. 루트와 `/terms/`, `/privacy/`, `/en/`, `/en/terms/`, `/en/privacy/`가 로그인 없이 HTTPS 200을 반환하고 언어 전환과 홈·문서 링크가 맞는지 검사한다.
 
 홈페이지는 2rami.dev와 같은 옷(종이색 바탕, 하늘색 Anton 기운 글자, 라임 알약, 잉크 테두리)을 입는다. 첫 화면은 큰 KASA 글자 앞에 우산 두 아이, 그다음 영상 판, 앱 줄 목록(가운데 온 줄이 진해지고 배경이 그 앱 색으로 바뀐다), 런처 받기 띠, 바닥 순서다. 스타일은 [landing.css](landing.css), 스크롤 반응은 [landing.js](landing.js)에 있다. Anton, Inter와 Pretendard는 사이트에서 직접 제공한다.
 

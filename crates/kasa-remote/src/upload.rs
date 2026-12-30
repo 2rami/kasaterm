@@ -46,6 +46,14 @@ fn chunk_url(base: &str, id: &str, name: &str, place: &Place, offset: u64, total
     url
 }
 
+/// 실행할 수 있는 파일인가 — scp 처럼 받는 쪽에서도 그대로 돌게 알려 준다.
+#[cfg(unix)]
+fn runs(meta: &std::fs::Metadata) -> bool {
+    std::os::unix::fs::PermissionsExt::mode(&meta.permissions()) & 0o111 != 0
+}
+#[cfg(not(unix))]
+fn runs(_: &std::fs::Metadata) -> bool { false }
+
 /// 파일 하나를 `base` 기기로 올린다. `progress` 는 조각이 닿을 때마다 그때까지 보낸 바이트로 불린다.
 /// 받는 쪽이 이미 받은 조각을 다시 보내도 한 번만 쓰므로, 끊긴 조각은 같은 자리에서 다시 보낸다.
 pub fn send_file(base: &str, file: &Path, place: Place, mut progress: impl FnMut(u64)) -> Result<Sent> {
@@ -69,7 +77,8 @@ pub fn send_file(base: &str, file: &Path, place: Place, mut progress: impl FnMut
         loop {
             let want = (total - offset).min(CHUNK as u64) as usize;
             reader.read_exact(&mut buf[..want]).with_context(|| format!("{} 이(가) 올리는 중에 바뀌었어요", file.display()))?;
-            let url = chunk_url(base, &id, &name, &place, offset, total);
+            let mut url = chunk_url(base, &id, &name, &place, offset, total);
+            if matches!(place, Place::Dest(Some(_))) && runs(&meta) { url.push_str("&exec=1"); }
             // 느린 중계도 견디게 — 최소 64KiB/s 를 기준으로 조각 크기에 맞춰 기다린다.
             let timeout = Duration::from_secs(20 + want as u64 / (64 << 10));
             let mut last = None;

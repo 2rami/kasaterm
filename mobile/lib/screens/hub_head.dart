@@ -89,7 +89,7 @@ typedef HubMenuAction = ({HubMenuItem item, VoidCallback? run, int count, bool d
 
 /// 방 화면 맨 위의 한 줄 — 왼쪽에 펴 둔 기기의 이름, 오른쪽에 메뉴(design.md 「허브 이름 줄」). 데스크톱 사이드바의 이름 줄과 같은 차례다.
 class HubTopBar extends StatelessWidget implements PreferredSizeWidget {
-  const HubTopBar({super.key, required this.name, required this.menu, this.devices = const [], this.shown = '', this.onDevices});
+  const HubTopBar({super.key, required this.name, required this.menu, this.devices = const [], this.shown = '', this.onDevices, this.trailing});
 
   final String name;
 
@@ -100,6 +100,9 @@ class HubTopBar extends StatelessWidget implements PreferredSizeWidget {
 
   /// 이름을 눌러 기기 목록을 연다. 기기 줄이 따로 서 있으면 없다.
   final void Function(Rect anchor)? onDevices;
+
+  /// 이름 줄 끝의 표시(링크로 연 허브의 「보기만」).
+  final Widget? trailing;
 
   @override
   Size get preferredSize => const Size.fromHeight(Look.hubBarH);
@@ -119,6 +122,7 @@ class HubTopBar extends StatelessWidget implements PreferredSizeWidget {
               children: [
                 Expanded(child: Align(alignment: Alignment.centerLeft, child: _title(context))),
                 for (final m in menu.take(room)) _MenuButton(m),
+                ?trailing,
               ],
             ),
           );

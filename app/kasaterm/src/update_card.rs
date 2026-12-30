@@ -68,6 +68,8 @@ pub(crate) enum Action {
     /// 위쪽 알림의 × 나 위로 밀기 — 그 단계 동안 알림을 숨긴다.
     Dismiss,
     Close,
+    /// 링크로 보려는 폰에게 답한다(`share::notice`).
+    Share(crate::share::Consent),
 }
 
 /// 「나중에」가 끌 때 설치하는가 — 맥 Sparkle 은 받은 버전을 종료 때 설치하고, Windows 는 다음 확인 때 다시 묻는다.
@@ -242,6 +244,8 @@ pub(crate) enum Badge {
     Ready,
     /// 못 함 — 주의색 느낌표.
     Alert,
+    /// 허락을 기다리는 폰.
+    Phone,
     /// 손수 구운 버전 — 동그라미가 없다.
     Hidden,
 }
@@ -522,6 +526,7 @@ pub(crate) fn glyph_name(badge: Badge, now: Instant) -> Option<String> {
         Badge::Found => "arrow-down".into(),
         Badge::Ready => "rotate-cw".into(),
         Badge::Alert => "update-alert".into(),
+        Badge::Phone => "smartphone".into(),
         Badge::Hidden => return None,
     })
 }
@@ -531,7 +536,7 @@ fn badge_colors(badge: Badge, rim: [u8; 4]) -> ([u8; 4], [u8; 4]) {
     let on = |fill: [u8; 4]| (fill, theme::enforce_contrast_at([255, 255, 255, 255], fill, 3.0));
     match badge {
         Badge::Done => on(theme::success()),
-        Badge::Found | Badge::Ready => on(theme::accent()),
+        Badge::Found | Badge::Ready | Badge::Phone => on(theme::accent()),
         Badge::Alert => on(theme::attention()),
         Badge::Spin | Badge::Fill(_) | Badge::Hidden => {
             let fill = theme::lerp(rim, theme::text(), 0.16);

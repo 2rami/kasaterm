@@ -120,6 +120,8 @@ impl App {
         if self.lite {
             return;
         }
+        self.share_rig();
+        self.share_rig_panel();
         #[cfg(target_os = "macos")]
         if let Some(updater) = self.sparkle_updater.as_ref() {
             crate::macos_sparkle::tick(updater);
@@ -284,6 +286,15 @@ impl App {
         self.chrome_dirty = true;
         self.settings_request_redraw();
         match action {
+            Action::Share(consent) => {
+                self.share_consent(consent);
+                return;
+            }
+            // 묻는 알림을 치우는 것은 거절이다 — 폰이 답 없이 기다리지 않게.
+            Action::Dismiss if self.share_asked.is_some() => {
+                self.share_consent(crate::share::Consent::Refuse);
+                return;
+            }
             Action::Dismiss => {
                 match crate::update_card::current() {
                     // 찾은 버전을 숨기면 「나중에」 — 업데이터가 다음 확인 때 다시 묻는다.

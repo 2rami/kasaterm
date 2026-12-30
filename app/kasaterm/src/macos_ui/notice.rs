@@ -315,7 +315,7 @@ fn badge_view(badge: Badge, mtm: MainThreadMarker) -> (Retained<NSView>, Option<
     let view = NSView::initWithFrame(NSView::alloc(mtm), NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(d, d)));
     let fill = match badge {
         Badge::Done => NSColor::systemGreenColor(),
-        Badge::Found | Badge::Ready => super::look::accent(),
+        Badge::Found | Badge::Ready | Badge::Phone => super::look::accent(),
         Badge::Alert => NSColor::systemOrangeColor(),
         Badge::Spin | Badge::Fill(_) | Badge::Hidden => NSColor::windowBackgroundColor(),
     };
@@ -348,6 +348,7 @@ fn badge_view(badge: Badge, mtm: MainThreadMarker) -> (Retained<NSView>, Option<
                 Badge::Done => "checkmark",
                 Badge::Found => "arrow.down",
                 Badge::Ready => "arrow.clockwise",
+                Badge::Phone => "iphone",
                 _ => "exclamationmark",
             };
             let glyph = NSImageView::new(mtm);
@@ -486,7 +487,7 @@ impl crate::App {
         }
         let Some(action) = action_for(event.tag) else { return };
         // 알림에서 누른 흐름은 끝까지 알림이 말한다.
-        if action != Action::Dismiss {
+        if !matches!(action, Action::Dismiss | Action::Share(_)) {
             crate::update_card::set_asked();
         }
         self.update_card_act(action);

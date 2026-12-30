@@ -42,6 +42,7 @@ pub(crate) fn content(sb: &state::StatusbarState, view: &crate::info::InfoSnap, 
         Kind::Clipboard => (clipboard(sb, t), 400.0, most),
         Kind::Notes => (notes_list(sb, t), 380.0, most),
         Kind::Link | Kind::Build => (devices_list(sb, t), 420.0, f64::MAX),
+        Kind::Share => (share_list(t), 300.0, f64::MAX),
     };
     let width = width.min(room.window.0 - 16.0).max(200.0) as u32;
     Some(Content { items, min_w: width, max_w: width, max_h: room.fit.min(cap).max(120.0) as u32, transient: true })
@@ -430,6 +431,21 @@ fn devices_list(sb: &state::StatusbarState, t: &mut Acts) -> Vec<Item> {
     }
     items.push(Item::Separator);
     items.push(Item::Buttons(vec![t.button("기기 설정", Hit::OpenMachines)]));
+    items
+}
+
+/// 열어 둔 링크 — 폰 하나에 스위치와 단추 한 벌.
+fn share_list(t: &mut Acts) -> Vec<Item> {
+    let mut items = Vec::new();
+    for card in crate::share::cards() {
+        if !items.is_empty() { items.push(Item::Separator); }
+        items.push(Item::Row(Row { mark: Some(icon("smartphone")), name: card.title, current: true, detail: card.detail, below: true, ..Row::default() }));
+        items.extend(card.switches.into_iter().map(|(label, on, press)| Item::Switch { label: label.into(), on, tag: t.tag(Hit::Share(press)) }));
+        items.push(Item::Buttons(card.buttons.into_iter().map(|(label, press)| {
+            let role = if matches!(press, crate::share::Press::Close(_) | crate::share::Press::Answer(_, _, None)) { Role::Destructive } else { Role::Normal };
+            Button { role, ..t.button(label, Hit::Share(press)) }
+        }).collect()));
+    }
     items
 }
 

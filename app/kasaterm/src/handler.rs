@@ -2570,6 +2570,7 @@ impl ApplicationHandler<UserEvent> for App {
         // 재지만(경고 카드를 그려 본다) 정리는 `KASATERM_DISK_ROOTS` 없이는 하지 않는다.
         if !self.lite {
             crate::memo::start(self.proxy.clone());
+            crate::share::start(self.proxy.clone());
             #[cfg(target_os = "macos")]
             if !crate::verification_run() {
                 std::thread::spawn(kasa_socket::lid_away::retire);
@@ -3465,7 +3466,7 @@ impl ApplicationHandler<UserEvent> for App {
                 if matches!(&event, WindowEvent::MouseInput { state: ElementState::Pressed, button: MouseButton::Left, .. }) {
                     if let Some(action) = self.update_card.hit(self.cursor_px) {
                         // 알림에서 누른 흐름은 끝까지 알림이 말한다.
-                        if action != crate::update_card::Action::Dismiss {
+                        if !matches!(action, crate::update_card::Action::Dismiss | crate::update_card::Action::Share(_)) {
                             crate::update_card::set_asked();
                         }
                         self.update_card_act(action);
@@ -4858,6 +4859,9 @@ impl ApplicationHandler<UserEvent> for App {
                     // 계속 삼킨다(리뷰 지적). pill 자기 클릭은 pane_action_hits
                     // 매칭이 편집 유지로 처리한다.
                     if self.palette_press((cx, cy)) {
+                        return;
+                    }
+                    if self.share_mark_press((cx, cy)) {
                         return;
                     }
                     if self.term_find.is_some() {

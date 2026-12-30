@@ -9,6 +9,8 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+  flutter_web_plugins:
+    sdk: flutter
   cupertino_icons: ^1.0.8
   flutter_svg: ^2.3.2
   # Native account sockets enforce redirect boundaries; web keeps the legacy path.
@@ -16,6 +18,8 @@ dependencies:
   # 계정 로그인 PKCE(S256) — 관문이 이 앱만 가진 verifier 로 결과를 내준다.
   crypto: ^3.0.6
   web_socket_channel: ^3.0.1
+  # 링크로 보기의 화면 소켓 — 잠긴 줄 하나 안에 소켓 모양을 만든다(share_link_web.dart).
+  stream_channel: ^2.1.4
   # 주소에 든 slug 가 곧 자격이라 평문 저장소가 아니라 Keychain 에 둔다.
   flutter_secure_storage: ^9.2.2
   url_launcher: ^6.3.2

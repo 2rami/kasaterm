@@ -1674,6 +1674,12 @@ pub trait Backend: Send + Sync {
         Err(anyhow::anyhow!("이 백엔드는 다른 기기로 파일을 못 보내요"))
     }
 
+    /// 링크로 보기(`share.open {pane, scope, minutes}` · `share.list` · `share.close {id?}`) — CLI `share`. 허락하고 답하기를 켜는 길은
+    /// 여기 없다. 앱 화면의 단추만 한다.
+    fn share(&self, _op: &str, _params: &serde_json::Value) -> Result<serde_json::Value> {
+        Err(anyhow::anyhow!("이 백엔드는 링크를 못 열어요"))
+    }
+
     /// 다른 기기에서 명령 하나 돌리기(`shell.open`, `{machine, machine_id?, pane?, start}`) — CLI `sh`·폴더 `cp`. 돌려주는
     /// `{port, key, machine}` 으로 CLI 가 이 기기 루프백에 붙는다. 길은 kasa-remote 에 있다.
     fn shell_open(&self, _params: &serde_json::Value) -> Result<serde_json::Value> {

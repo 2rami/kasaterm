@@ -100,6 +100,7 @@ mod session;
 mod bootstrap;
 mod pane_shims;
 mod pty_holder;
+mod share;
 mod shell_picker;
 mod spawn_env;
 mod server_restore;
@@ -6235,6 +6236,10 @@ struct App {
     sparkle_updater: Option<macos_sparkle::Updater>,
     /// 새 버전 카드 — 화면에 선 자리·단추·끊길 일(`update_card.rs`).
     update_card: update_card::Shown,
+    /// 위쪽 알림이 묻고 있는 링크와 숫자 — 누르는 사이 다른 폰으로 바뀌면 그 답을 버린다.
+    share_asked: Option<(String, u8)>,
+    /// 「폰에서 보는 중」 표시가 선 자리.
+    share_marks: Vec<(f32, f32, f32, f32)>,
     /// History store for inline autosuggestion. See autosuggest.rs.
     autosuggest: autosuggest::History,
     /// What the user has typed at the current shell prompt since the last
@@ -6749,6 +6754,8 @@ impl App {
             web_addr: None,
             web_find: None,
             term_find: None,
+            share_asked: None,
+            share_marks: Vec::new(),
             palette: None,
             scroll_glides: Default::default(),
             swipe_travel: Default::default(),

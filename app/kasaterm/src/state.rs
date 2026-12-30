@@ -159,6 +159,8 @@ pub(crate) enum StatusbarPopover {
     Build,
     /// 붙어 있는 기기들의 연결 — 직통·중계와 왕복 시간.
     Link,
+    /// 열어 둔 링크(`share`) — 칸 위 표시를 누르면 그 자리에 선다.
+    Share,
 }
 
 /// 팝오버 행을 눌렀을 때 할 일.
@@ -216,6 +218,8 @@ pub(crate) enum StatusbarHit {
     OpenDiskBiggest,
     /// 종 판의 메모리 줄 — 사용량 판으로 넘어간다.
     OpenUsage,
+    /// 링크로 보기 판의 스위치와 단추.
+    Share(crate::share::Press),
 }
 
 

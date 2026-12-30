@@ -249,6 +249,9 @@ pub fn dispatch(backend: &dyn Backend, req: Request) -> Response {
         "net.forward" => match backend.net_forward(&req.params) {
             Ok(value) => Response::success(id, value), Err(error) => backend_err(id, error),
         },
+        "share.open" | "share.list" | "share.close" => match backend.share(req.method.trim_start_matches("share."), &req.params) {
+            Ok(value) => Response::success(id, value), Err(error) => backend_err(id, error),
+        },
         "shell.open" => match backend.shell_open(&req.params) {
             Ok(value) => Response::success(id, value), Err(error) => backend_err(id, error),
         },
@@ -430,6 +433,9 @@ fn system_capabilities(id: Value) -> Response {
                 "machine.add_ssh",
                 "net.forward",
                 "file.copy",
+                "share.open",
+                "share.list",
+                "share.close",
                 "shell.open",
                 "shell.log",
                 "surface.split_fleet",

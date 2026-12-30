@@ -41,7 +41,7 @@ If you connect the optional GitHub App, it handles pull requests in selected rep
     - **GitHub, Inc. (United States)** — GitHub sign-in and GitHub App pull request workflows. Data: Sign-in requests, approved pull request details and connection tokens
     - **Anthropic PBC and OpenAI (United States)** — Refreshing logins when agent login sync is enabled. Data: Sign-in credentials for those services
     - **Sionic AI Inc. (OpenGateway, Republic of Korea)** — Generating Workspace Assistant replies. Data: Conversation and task context
-    - **n0 (iroh public relays, Singapore and other locations)** — Relaying connection signals between devices when the Korean relay is unavailable. Data: Device IP and encrypted connection signals
+    - **n0 (iroh public relays, Singapore and other locations)** — Relaying connection signals between devices when the Korean relay is unavailable, and carrying the screen of a view link you open. Data: Device IP and encrypted connection signals, plus encrypted screens and conversations for view links
 
 If you do not want a transfer, do not use or turn off the related feature. Only that feature becomes unavailable; other features are unaffected. Visiting kasa.page and emailing support@kasa.page go through Cloudflare.
 

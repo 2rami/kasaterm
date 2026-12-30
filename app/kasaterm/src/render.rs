@@ -4433,6 +4433,8 @@ impl App {
             });
             crate::term_find::paint(g, self.term_find.as_mut(), self.web_find.as_ref(), if self.in_preedit { &self.preedit } else { "" },
                 &body_rects, sb_cursor, field_caret_on);
+            let lowered = self.term_find.as_ref().map(|find| (find.outer.as_str(), crate::term_find::BAR_H + 6.0));
+            self.share_marks = crate::share::paint_marks(g, &body_rects, lowered, sb_cursor);
             if self.show_pane_numbers {
                 for (id, rect) in &body_rects {
                     if let Some(identity) = pane_identities.get(id) {
@@ -4690,6 +4692,10 @@ impl App {
             let notice = self.update_card.stage.as_ref().and_then(|stage| crate::update_card::notice_content(
                 stage, &self.update_card.facts(), crate::update_card::asked(), crate::update_card::dismissed(stage),
             ));
+            // 폰이 답을 기다리는 동안은 그 물음이 먼저다.
+            let share = crate::share::notice();
+            self.share_asked = share.as_ref().map(|(id, number, _)| (id.clone(), *number));
+            let notice = share.map(|(_, _, content)| content).or(notice);
             self.update_card.card = None;
             self.update_card.hits.clear();
             // 맥은 AppKit 부품으로 얹는다(`macos_ui::notice`) — 누름도 그 부품이 받는다.

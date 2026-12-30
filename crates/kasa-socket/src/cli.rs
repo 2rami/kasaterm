@@ -39,6 +39,7 @@ mod memo;
 mod cp;
 mod lua;
 mod pane_wait;
+mod share;
 mod shell;
 mod ssh_connect;
 use summon_place::SummonSpot;
@@ -663,6 +664,10 @@ fn run() -> Result<Option<Response>> {
         }
         let result = response.result.unwrap_or_default();
         println!("{}", if args.iter().any(|arg| arg == "--json") { result.to_string() } else { memo::print(&result) });
+        return Ok(None);
+    }
+    if cmd == "share" {
+        share::run(&args)?;
         return Ok(None);
     }
     if cmd == "do" || cmd == "config" {
@@ -2144,6 +2149,11 @@ const HELP_GROUPS: &[(&str, &[&str])] = &[
         "rename-window --room <칸> <이름>          그 칸이 든 방 이름",
         "  다른 기기 칸: focus·close·move·rename-window 의 %N 자리에 %N@기계 · 이름@기계 · --address JSON",
         "attach <%N@기계|주소> [--on 기계] [--into 칸] [--focus]   다른 기기 칸을 거울 탭으로(--on 그 기계 화면에)",
+    ]),
+    ("링크로 보기 — 앱 없는 폰 브라우저에", &[
+        "share [--pane %N] [--for 30m|2h]         이 칸을 볼 링크와 QR. 보기만 되고 1시간 뒤 닫힌다",
+        "share --room | --all                      이 방·이 컴퓨터 전부. 폰의 숫자를 컴퓨터에서 맞춰 보고 허락해야 열린다",
+        "share list · share close <번호|--all>     열어 둔 링크 보기 · 닫기",
     ]),
     ("메모 — 사용자가 화면에 붙여 둔 쪽지", &[
         "memo [list [--done]] [--json]             붙어 있는 메모(--done 은 끝낸 것)",

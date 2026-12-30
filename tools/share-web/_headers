@@ -1,0 +1,8 @@
+# 링크로 보기의 쪽. 주소에 열쇠가 실리므로 검색에 싣지 않고, 다른 사이트에 주소를 알리거나 그 안에 끼워지지 않게 한다.
+# 붙는 곳은 우리 쪽과 카사넷 공용 중계뿐이다.
+/v/*
+  Content-Security-Policy: default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; media-src 'self' blob:; font-src 'self' data:; connect-src 'self' blob: data: https://*.relay.n0.iroh.link wss://*.relay.n0.iroh.link; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'self'; form-action 'none'; object-src 'none'
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Robots-Tag: noindex, nofollow
+  Permissions-Policy: camera=(), microphone=(), geolocation=()

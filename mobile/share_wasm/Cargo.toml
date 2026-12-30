@@ -1,0 +1,24 @@
+# 링크로 보기의 브라우저 쪽 카사넷 — 앱 작업 공간과 따로 굽는다(wasm 전용, tools/share-web/build.sh).
+[package]
+name = "kasa-share-wasm"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+iroh = { version = "1.3", default-features = false, features = ["tls-ring"] }
+wasm-bindgen = "0.2"
+wasm-bindgen-futures = "0.4"
+tokio = { version = "1", default-features = false, features = ["sync"] }
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
+
+[workspace]

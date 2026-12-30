@@ -37,6 +37,15 @@ Use KasaShell instead of ssh for work on another machine. It takes one line, ope
 - When the app is down or the machine cannot be reached, `sh` runs the command over the ssh address in the machine list by itself (Mac and Linux; it says so on standard error). If the route opens but the command hangs, go in with `sh <machine> --ssh -- <command>` to see whether the app is at fault. While a folder permission dialog is open on a Mac's screen, commands over ssh also stop at that folder (`~/Desktop`, for example), so ask the person to answer the dialog. A command cut off midway is not run again, so check whether it finished.
 - If it says the app there is too old for KasaShell, that machine needs an update. Type ssh yourself only for servers without KasaTerm. For a machine without KasaTerm, `machines connect ssh://user@host[:port] --name name` places a server there and adds it to the list. Tell the user first what gets installed (one server in `~/.local/bin` and a user process) and get permission. Do not install it on company servers or other people's machines.
 
+## Showing panes in a phone browser
+
+When the user asks for a link or QR to watch from a phone, run `share` and put the link and the returned QR block in your answer as they are. The phone needs no app and no login.
+
+- Without more detail, share only this pane. Use `--room` for this room and `--all` for the whole computer. Set the time with `--for 30m` or `--for 2h` (one hour by default).
+- With `--room` or `--all`, also say that the link opens only after the user compares the number on the phone with the notice at the top of the computer screen and allows it. The user does that, and turning on replies, on screen. Do not press it for them.
+- For a link meant for someone else, share only this pane, and say that the first phone to open it sees the whole screen of that pane.
+- Close it with `share close <id>` when it is no longer needed. `share list` shows what is open.
+
 ## App screen and restart
 
 - `app inspect [--machine machine]` reads the current room, pane, OS focus, waiting or running restore, and what a restart would affect. Do not assume that the selection in a background app is what the user is looking at.

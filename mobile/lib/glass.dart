@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -28,7 +29,7 @@ class Glass extends StatelessWidget {
   final Color? tint;
 
   /// 시스템 유리(굴절·빛 테·밝기 맞춤을 iOS 가 한다)를 쓸 수 있나 — iOS 26 부터다.
-  static final bool system = Platform.isIOS &&
+  static final bool system = !kIsWeb && Platform.isIOS &&
       (int.tryParse(RegExp(r'(\d+)').firstMatch(Platform.operatingSystemVersion)?.group(1) ?? '') ?? 0) >= 26;
 
   /// 두꺼운 판이 덮는 만큼 — 뒤가 온통 새하얗거나 새까매도 제목이 3.8:1 아래로 안 내려간다. 4.5:1 까지 덮으면 유리로 안 보인다.

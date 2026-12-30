@@ -613,6 +613,10 @@ class _ConversationViewState extends State<ConversationView> {
 
   /// 승인 요청에 mod 결정으로 답한다(원격 승인 계약과 같은 요청 id). 거절이면 입력칸 글이 까닭이다.
   Future<void> _decide(ModPermission p, bool allow) async {
+    if (widget.server.share?.touch == false) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('승인은 컴퓨터에서 「셸 입력·승인」을 켜야 할 수 있어요')));
+      return;
+    }
     final draft = widget.draft;
     final message = allow ? '' : (draft?.text.trim() ?? '');
     if (!allow) draft?.clear();

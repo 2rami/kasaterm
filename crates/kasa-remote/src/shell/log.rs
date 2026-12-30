@@ -18,14 +18,19 @@ const MAX_LINE: usize = 600;
 static WRITE: Mutex<()> = Mutex::new(());
 
 fn path() -> Option<PathBuf> {
-    std::env::var_os("KASATERM_SHELL_LOG").map(PathBuf::from).or_else(|| {
+    beside("KASATERM_SHELL_LOG", "shell-log.jsonl")
+}
+
+/// 설정 폴더의 기록 파일 자리. 링크로 보기의 기록(`share`)도 같은 규칙을 쓴다.
+pub(crate) fn beside(over: &str, name: &str) -> Option<PathBuf> {
+    std::env::var_os(over).map(PathBuf::from).or_else(|| {
         // 격리한 검증 앱이 사람 기록에 섞지 않는다.
         if std::env::var_os("KASATERM_SETTINGS_FILE").is_some() || cfg!(test) { return None; }
-        kasa_socket::home_dir().map(|h| h.join(".config/kasaterm/shell-log.jsonl"))
+        kasa_socket::home_dir().map(|h| h.join(".config/kasaterm").join(name))
     })
 }
 
-fn append(path: &Path, line: &Value) {
+pub(crate) fn append(path: &Path, line: &Value) {
     let _held = WRITE.lock().unwrap_or_else(|e| e.into_inner());
     if std::fs::metadata(path).is_ok_and(|m| m.len() > MAX_BYTES) {
         let _ = std::fs::rename(path, path.with_extension("1.jsonl"));
@@ -36,7 +41,7 @@ fn append(path: &Path, line: &Value) {
     #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::mode(&mut open, 0o600);
     if let Err(error) = open.open(path).and_then(|mut f| writeln!(f, "{line}")) {
-        eprintln!("[shell] 기록을 못 남겼어요: {error}");
+        eprintln!("[log] {} 에 못 남겼어요: {error}", path.display());
     }
 }
 

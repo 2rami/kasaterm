@@ -3,7 +3,7 @@ import 'account_prefs.dart';
 import 'dart:async';
 
 import 'package:flutter/cupertino.dart' show CupertinoIcons, CupertinoThemeData;
-import 'package:flutter/foundation.dart' show defaultTargetPlatform;
+import 'package:flutter/foundation.dart' show defaultTargetPlatform, kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show SystemUiOverlayStyle;
 
@@ -35,10 +35,12 @@ import 'screens/hub.dart';
 import 'documents/documents_tab.dart';
 import 'screens/offline_hub.dart';
 import 'screens/pad_split.dart';
+import 'screens/share_page.dart';
 import 'screens/share_target.dart';
 import 'screens/terminal.dart';
 import 'screens/last_screens.dart';
 import 'server.dart';
+import 'share_link.dart';
 import 'term_type_prefs.dart';
 import 'theme_prefs.dart';
 import 'app_icon.dart';
@@ -54,6 +56,11 @@ final designTokens = ValueNotifier<DesignTokens?>(null);
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  if (openShareLine() case final line?) {
+    unawaited(termType.ensureLoaded());
+    runApp(KasatermApp(home: SharePage(line: line, onTokens: (tokens) => designTokens.value = tokens)));
+    return;
+  }
   AppLinkObserver.instance.install();
   await launchLook.restore(phoneThemeMode, designTokens);
   launchLook.keep(phoneThemeMode, designTokens);
@@ -105,7 +112,8 @@ ThemeData buildThemeFrom({
 }) {
   // 아이폰은 iOS 기본 글꼴(SF·Apple SD 산돌고딕 Neo)과 iOS 부품을 입는다(design.md 「iOS 부품」).
   final apple = defaultTargetPlatform == TargetPlatform.iOS;
-  final font = apple ? null : 'Pretendard';
+  // 웹은 폰의 기본 글꼴을 못 쓴다 — 비워 두면 구글에서 글꼴을 받아 온다.
+  final font = apple && !kIsWeb ? null : 'Pretendard';
   // 모든 토큰을 채운다 — 비워 두면 Material 이 글자색·원색으로 떨어뜨려 방 상자 테가 글자색 60%,
   // 경고 띠가 원색 빨강으로 그려졌다(2026-09-29).
   final scheme = ColorScheme(
@@ -134,7 +142,9 @@ ThemeData buildThemeFrom({
     onInverseSurface: enforceContrast(surface, onSurface, 4.5),
     inversePrimary: enforceContrast(primary, onSurface, 4.5),
   );
-  final base = ThemeData(brightness: brightness, fontFamily: font, useMaterial3: true).textTheme;
+  // 앱에서는 폰이 없는 글자를 알아서 채운다. 웹에는 그 뒤가 없어 싣고 있는 글꼴을 차례로 댄다.
+  const spare = kIsWeb ? ['TermHangul', 'TermSymbol', 'TermMono'] : null;
+  final base = ThemeData(brightness: brightness, fontFamily: font, fontFamilyFallback: spare, useMaterial3: true).textTheme;
   TextStyle? t(TextStyle? s, double size, FontWeight w, [double? height]) =>
       s?.copyWith(fontSize: size, fontWeight: w, height: height, color: onSurface, letterSpacing: 0);
   final text = base.copyWith(
@@ -174,6 +184,7 @@ ThemeData buildThemeFrom({
   );
   return ThemeData(
     fontFamily: font,
+    fontFamilyFallback: spare,
     useMaterial3: true,
     // iOS 는 누를 때 물결이 퍼지지 않는다 — 눌린 동안 옅게 덮이기만 한다.
     splashFactory: apple ? NoSplash.splashFactory : null,
@@ -384,7 +395,9 @@ ThemeData buildThemeFrom({
 );
 
 class KasatermApp extends StatelessWidget {
-  const KasatermApp({super.key});
+  const KasatermApp({super.key, this.home = const RootScreen()});
+
+  final Widget home;
 
   @override
   Widget build(BuildContext context) => ValueListenableBuilder<ThemeMode>(
@@ -400,7 +413,7 @@ class KasatermApp extends StatelessWidget {
           themeMode: themes.mode,
           theme: themes.light,
           darkTheme: themes.dark,
-          home: const RootScreen(),
+          home: home,
         );
       },
     ),

@@ -1,6 +1,7 @@
 //! 카사넷 — 기기끼리 iroh P2P QUIC 직통 길. 설계는 `docs/kasanet.md`.
 
 pub mod allow;
+pub mod door;
 pub mod fwd;
 pub mod identity;
 pub mod link;

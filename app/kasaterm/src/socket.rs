@@ -3433,6 +3433,10 @@ impl Backend for PtyBackend {
         kasa_remote::netfwd::handle(params)
     }
 
+    fn share(&self, op: &str, params: &serde_json::Value) -> Result<serde_json::Value> {
+        crate::share::socket(op, params, |pane| self.ws.lock().unwrap().pane_character.get(pane).cloned().unwrap_or_default())
+    }
+
     fn shell_open(&self, params: &serde_json::Value) -> Result<serde_json::Value> {
         let mut start: kasa_socket::shell_wire::Start = serde_json::from_value(params["start"].clone()).map_err(|e| anyhow::anyhow!("시작 말을 못 읽었어요: {e}"))?;
         start.from = kasa_socket::shell_wire::From {

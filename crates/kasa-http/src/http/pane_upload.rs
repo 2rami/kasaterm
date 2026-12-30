@@ -23,6 +23,8 @@ pub(super) struct Chunk<'a> {
     pub name: &'a str,
     pub pane: Option<&'a str>,
     pub dest: Option<&'a str>,
+    /// 보낸 쪽에서 실행할 수 있던 파일. 자리를 정해 보낸 `cp` 에만 뜻이 있다.
+    pub exec: bool,
     pub offset: u64,
     pub total: u64,
     pub bytes: &'a [u8],
@@ -246,6 +248,12 @@ pub(super) fn receive(root: &Path, chunk: &Chunk, limits: &Limits, now: SystemTi
     if have < chunk.total {
         return Ok(Outcome::More(have));
     }
+    #[cfg(unix)]
+    if chunk.exec && chunk.dest.is_some() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let mode = std::fs::metadata(&part).map_or(0o644, |m| m.permissions().mode());
+        std::fs::set_permissions(&part, std::fs::Permissions::from_mode(mode | 0o111)).map_err(|e| format!("실행 권한을 못 줬어요: {e}"))?;
+    }
     std::fs::rename(&part, &final_path).map_err(|e| format!("받은 파일을 제자리에 못 두었어요: {e}"))?;
     Ok(Outcome::Done(final_path))
 }
@@ -290,6 +298,7 @@ async fn handle_with(
             name: text("name").unwrap_or_default(),
             pane: text("pane"),
             dest: text("dest"),
+            exec: text("exec") == Some("1"),
             offset,
             total,
             bytes: &body,
@@ -335,7 +344,7 @@ mod tests {
         let mut offset = 0usize;
         loop {
             let end = (offset + piece).min(data.len());
-            let chunk = Chunk { upload, name, pane, dest, offset: offset as u64, total, bytes: &data[offset..end] };
+            let chunk = Chunk { upload, name, pane, dest, exec: name.ends_with(".sh"), offset: offset as u64, total, bytes: &data[offset..end] };
             match receive(root, &chunk, limits, now)? {
                 Outcome::Done(path) => return Ok(path),
                 Outcome::More(have) => offset = have as usize,
@@ -364,7 +373,7 @@ mod tests {
         let lim = limits(1 << 20, u64::MAX, &root);
         let data: Vec<u8> = (0..1000u32).map(|i| i as u8).collect();
         let now = SystemTime::now();
-        let first = Chunk { upload: "aaaaaaaa1", name: "표 파일.csv", pane: Some("%3"), dest: None, offset: 0, total: 1000, bytes: &data[..400] };
+        let first = Chunk { upload: "aaaaaaaa1", name: "표 파일.csv", pane: Some("%3"), dest: None, exec: false, offset: 0, total: 1000, bytes: &data[..400] };
         assert_eq!(receive(&root, &first, &lim, now), Ok(Outcome::More(400)));
         let final_path = root.join("panes/_3/aaaaaaaa1/표 파일.csv");
         assert!(!final_path.exists(), "다 오기 전에는 제 이름으로 안 선다");
@@ -375,7 +384,7 @@ mod tests {
         assert_eq!(receive(&root, &last, &lim, now), Ok(Outcome::Done(final_path.clone())));
         assert_eq!(std::fs::read(&final_path).unwrap(), data);
         assert_eq!(receive(&root, &last, &lim, now), Ok(Outcome::Done(final_path)), "답을 잃은 마지막 조각 재시도");
-        let empty = Chunk { upload: "bbbbbbbb1", name: "빈.txt", pane: Some("%3"), dest: None, offset: 0, total: 0, bytes: &[] };
+        let empty = Chunk { upload: "bbbbbbbb1", name: "빈.txt", pane: Some("%3"), dest: None, exec: false, offset: 0, total: 0, bytes: &[] };
         let Outcome::Done(path) = receive(&root, &empty, &lim, now).unwrap() else { panic!("빈 파일은 한 번에 끝난다") };
         assert_eq!(std::fs::metadata(path).unwrap().len(), 0);
         let _ = std::fs::remove_dir_all(&root);
@@ -469,9 +478,18 @@ mod tests {
         let renamed = send(&root, &lim, "upload002", "보고서.pdf", None, Some("~/inbox/new.pdf"), &[8; 5], 20, now).unwrap();
         assert_eq!(renamed, home.join("inbox/new.pdf"));
         std::fs::write(&renamed, b"old").unwrap();
-        let first = Chunk { upload: "upload003", name: "x", pane: None, dest: Some("~/inbox/new.pdf"), offset: 0, total: 10, bytes: &[9; 4] };
+        let first = Chunk { upload: "upload003", name: "x", pane: None, dest: Some("~/inbox/new.pdf"), exec: false, offset: 0, total: 10, bytes: &[9; 4] };
         receive(&root, &first, &lim, now).unwrap();
         assert_eq!(std::fs::read(&renamed).unwrap(), b"old", "다 오기 전에는 목적지가 그대로");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            let mode = |path: &Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o111;
+            let script = send(&root, &lim, "upload005", "run.sh", None, Some("inbox"), &[1; 50], 20, now).unwrap();
+            assert_eq!((mode(&script), mode(&into_dir)), (0o111, 0), "실행 파일만 실행할 수 있게 온다");
+            let dropped = send(&root, &lim, "upload006", "run.sh", Some("%3"), None, &[1; 5], 20, now).unwrap();
+            assert_eq!(mode(&dropped), 0, "칸에 끌어다 놓은 파일에는 권한을 주지 않는다");
+        }
         let missing = send(&root, &lim, "upload004", "a", None, Some("nowhere/a.txt"), &[1], 20, now).unwrap_err();
         assert!(missing.contains("폴더가 없어요"), "{missing}");
         let _ = std::fs::remove_dir_all(&root);

@@ -44,6 +44,7 @@ import 'palette.dart';
 import 'pane_actions.dart';
 import 'pane_info_sheet.dart';
 import 'settings_terminal.dart';
+import 'share_page.dart';
 import 'shell_blocks_view.dart';
 import 'controls.dart';
 import '../glyphs.dart';
@@ -834,7 +835,7 @@ class _TerminalScreenState extends State<_Terminal> {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: Listenable.merge([_session, _facing, RoomHost.current?.roomChanges]),
+    listenable: Listenable.merge([_session, _facing, RoomHost.current?.roomChanges, widget.screen.server.share]),
     builder: (context, _) {
       final theme = Theme.of(context);
       final scheme = theme.colorScheme;
@@ -877,7 +878,8 @@ class _TerminalScreenState extends State<_Terminal> {
             backgroundColor: Colors.transparent,
             // 아이패드 나뉜 화면에선 뒤로 자리가 목록 접기다 — 칸은 목록 옆에 계속 열려 있다(Rex).
             leading: PadSplit.listToggle(context),
-            titleSpacing: 0,
+            // 링크로 연 칸 하나는 돌아갈 곳이 없어 뒤로 단추가 안 선다 — 그 자리만큼 띄운다.
+            titleSpacing: widget.screen.server.share == null || Navigator.of(context).canPop() ? 0 : 12,
             toolbarHeight: compact ? Look.tap : Look.appBarH,
             bottom: !row
                 ? null
@@ -1021,7 +1023,9 @@ class _TerminalScreenState extends State<_Terminal> {
                         : Glyphs.forum_outlined,
                   ),
                 ),
-              BarButton(
+              if (widget.screen.server.share case final share?)
+                Padding(padding: const EdgeInsets.only(left: 4, right: 12), child: ShareBadge(share))
+              else BarButton(
                 tooltip: 'pane 닫기',
                 onPressed: () => _closePane(pane),
                 icon: Icon(Glyphs.close),
@@ -1067,6 +1071,13 @@ class _TerminalScreenState extends State<_Terminal> {
     child: child,
   );
 
+  /// 링크로 열어 아직 못 쓰는 입력줄이면 그 자리에 세울 말. [shell] 은 셸에 바로 닿는 입력이다.
+  String? _locked({required bool shell}) {
+    final share = widget.screen.server.share;
+    if (share == null || (shell ? share.touch : share.reply || share.touch)) return null;
+    return shell ? '입력하려면 컴퓨터에서 켜 주세요' : '답하려면 컴퓨터에서 켜 주세요';
+  }
+
   /// 쪽마다 제 입력줄을 데리고 있다 — 한 입력줄이 바뀌면 터미널 쪽의 높이가 따라 변해 원본 격자까지 다시 접힌다.
   Widget _terminalPage(TermSession s, Pane pane, {required bool chat}) => SafeArea(
     child: Column(
@@ -1093,7 +1104,10 @@ class _TerminalScreenState extends State<_Terminal> {
         if (s.note != null) _NoteBar(text: s.note!),
         // 자동 초점은 입력칸이 처음 뜰 때가 아니라 그 뒤 첫 의존 변화(자판 높이 등)에 걸린다 — 덮인 채로
         // 걸리면 찾기 판이 닫히며 위에 연 페이지 밑에서 자판을 끌어올렸다. 맨 위일 때만.
-        StayPut(child: _terminalComposer(s, pane, autofocus: !chat && ModalRoute.isCurrentOf(context) != false)),
+        if (_locked(shell: true) case final why?)
+          ShareLocked(why)
+        else
+          StayPut(child: _terminalComposer(s, pane, autofocus: !chat && ModalRoute.isCurrentOf(context) != false)),
       ],
     ),
   );
@@ -1107,15 +1121,15 @@ class _TerminalScreenState extends State<_Terminal> {
             pane: pane,
             session: s,
             onTerminal: _showTerminal,
-            onCommand: _runCommand,
-            onDraft: _draftCommand,
+            onCommand: _locked(shell: true) == null ? _runCommand : null,
+            onDraft: _locked(shell: true) == null ? _draftCommand : null,
             input: _chatInput,
             bottomTick: _bottomTick,
             active: _paging || chat,
           )),
         ),
         if (s.note != null) _NoteBar(text: s.note!),
-        StayPut(child: ChatComposer(
+        if (_locked(shell: true) case final why?) ShareLocked(why) else StayPut(child: ChatComposer(
           controller: _chatInput,
           focusNode: _chatFocus,
           enabled: s.state != TermState.gone && !_sending && !_attaching,
@@ -1177,13 +1191,13 @@ class _TerminalScreenState extends State<_Terminal> {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     if (s.note != null) _NoteBar(text: s.note!),
-                    ChatComposer(
+                    if (_locked(shell: false) case final why?) ShareLocked(why) else ChatComposer(
                       controller: _chatInput,
                       focusNode: _chatFocus,
                       header: pane.cwd.isEmpty ? null : ConversationPlace(server: widget.screen.server, pane: pane, session: s),
                       enabled: s.state != TermState.gone && !_sending && !_attaching,
                       onSend: () => _send(_chatInput, _chatFocus),
-                      leading: _photoButton(s, pane, chat: true),
+                      leading: widget.screen.server.share == null ? _photoButton(s, pane, chat: true) : null,
                       // 숨은 동안은 미리보기를 풀지 않는다 — 보이는 순간 다시 그린다.
                       photos: chat ? _pendingPhotos : const [],
                       files: chat ? [for (final f in _pendingFiles) f.name] : const [],
@@ -1242,7 +1256,7 @@ class _TerminalScreenState extends State<_Terminal> {
     if (flat) {
       return Row(
         children: [
-          _photoButton(s, pane),
+          if (widget.screen.server.share == null) _photoButton(s, pane),
           Expanded(flex: 2, child: field),
           Expanded(flex: 3, child: keys),
         ],
@@ -1251,7 +1265,7 @@ class _TerminalScreenState extends State<_Terminal> {
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Row(children: [_photoButton(s, pane), Expanded(child: keys)]),
+        Row(children: [if (widget.screen.server.share == null) _photoButton(s, pane), Expanded(child: keys)]),
         field,
       ],
     );

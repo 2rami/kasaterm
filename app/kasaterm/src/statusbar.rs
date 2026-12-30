@@ -9,6 +9,7 @@ use crate::gpu;
 #[cfg(target_os = "macos")]
 pub(crate) mod appkit;
 mod devices;
+mod share;
 pub(crate) mod notes;
 mod usage;
 use crate::state;
@@ -78,6 +79,7 @@ pub(crate) fn paint_popover(
             paint_clipboard_popover(g, sb, cursor, anchor, win_w, win_h)
         }
         state::StatusbarPopover::Notes => notes::paint(g, sb, cursor, anchor, (win_w, win_h)),
+        state::StatusbarPopover::Share => share::paint(g, sb, cursor, anchor, (win_w, win_h)),
     }
 }
 
@@ -1920,6 +1922,7 @@ impl crate::App {
                     self.copy_to_clipboard(tunnel_url(&h, "/app"), "안내 주소 복사됨");
                 }
             }
+            state::StatusbarHit::Share(press) => self.share_press(press),
             state::StatusbarHit::Update(action) => {
                 // 판을 닫지 않는다 — 누른 줄에서 동그라미가 돌고 결과가 그 자리에 선다.
                 self.update_card_act(action);

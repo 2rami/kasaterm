@@ -108,6 +108,7 @@ abstract final class Glyphs {
   static IconData get light_mode_outlined => _apple ? CupertinoIcons.sun_max : Icons.light_mode_outlined;
   static IconData get link => _apple ? CupertinoIcons.link : Icons.link;
   static IconData get link_off_rounded => _apple ? CupertinoIcons.link : Icons.link_off_rounded;
+  static IconData get lock_outlined => _apple ? CupertinoIcons.lock_fill : Icons.lock_outlined;
   static IconData get lock_open_outlined => _apple ? CupertinoIcons.lock_open : Icons.lock_open_outlined;
   static IconData get login => _apple ? CupertinoIcons.arrow_right_square : Icons.login;
   static IconData get login_rounded => _apple ? CupertinoIcons.arrow_right_square : Icons.login_rounded;

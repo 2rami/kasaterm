@@ -46,3 +46,7 @@ app.*.map.json
 
 # 골든 테스트가 실패할 때 flutter 가 남기는 비교 그림
 /test/failures/
+
+# 링크로 보기의 카사넷 조각 — tools/share-web/build.sh 가 굽는다
+/web/share_net/
+/share_wasm/target/

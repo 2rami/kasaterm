@@ -34,6 +34,7 @@ import 'notes_sheet.dart';
 import 'offline_hub.dart';
 import 'palette.dart';
 import 'pane_actions.dart';
+import 'share_page.dart';
 import 'settings.dart';
 import 'settings_look.dart';
 import 'settings_window.dart';
@@ -125,8 +126,11 @@ class _HubScreenState extends State<HubScreen> with HubInteractions implements P
       HomeWidgetFeed.instance.pull = _pullForWidget;
     }
     _model.start();
-    if (!widget.offline) unawaited(_watchReleases());
+    if (!widget.offline && !_shared) unawaited(_watchReleases());
   }
+
+  /// 링크로 연 허브 — 보고 여는 것뿐이다. 방·칸을 고치는 것과 설정·알림은 컴퓨터가 받지 않으니 세우지 않는다.
+  bool get _shared => widget.server.share != null;
 
   /// 끊긴 화면은 지금 일을 모르니 홈 화면 위젯을 건드리지 않는다 — 비워 버리면 「비가 그쳤어요」가 된다.
   void _feedWidget() {
@@ -213,7 +217,7 @@ class _HubScreenState extends State<HubScreen> with HubInteractions implements P
   void _graceChanged() {
     if (BackgroundGrace.instance.live) {
       _model.start();
-      if (!widget.offline) unawaited(_watchReleases());
+      if (!widget.offline && !_shared) unawaited(_watchReleases());
     } else {
       _model.stop();
       _stopWatchingReleases();
@@ -614,6 +618,7 @@ class _HubScreenState extends State<HubScreen> with HubInteractions implements P
     final shown = _model.shown;
     final devices = _devices();
     HubMenuAction? action(HubMenuItem item) {
+      if (_shared && item != HubMenuItem.shape) return null;
       final run = switch (item) {
         HubMenuItem.find => () => unawaited(showPalette(context)),
         HubMenuItem.bell => widget.offline ? null : _openBell,
@@ -644,7 +649,8 @@ class _HubScreenState extends State<HubScreen> with HubInteractions implements P
       menu: [
         for (final item in {...menu.shown, if (widget.offline) HubMenuItem.docs}) ?action(item),
       ],
-      onDevices: _model.view.deviceRow ? null : (anchor) => unawaited(_pickDevice(anchor)),
+      onDevices: _model.view.deviceRow || _shared ? null : (anchor) => unawaited(_pickDevice(anchor)),
+      trailing: widget.server.share == null ? null : ShareBadge(widget.server.share!),
     );
   }
 
@@ -821,7 +827,7 @@ class _HubScreenState extends State<HubScreen> with HubInteractions implements P
       parts.add(
         TwinsNotice(
           text: '아직 캐릭터가 없어요',
-          action: FilledButton.icon(
+          action: _shared ? null : FilledButton.icon(
             onPressed: making ? null : () => _newRoom(s),
             icon: Icon(Glyphs.add, size: Look.iconSize),
             label: const Text('새 방'),
@@ -833,14 +839,14 @@ class _HubScreenState extends State<HubScreen> with HubInteractions implements P
     final openKeys = _model.openRoomsOf(s);
     final tap = s.online ? _tapPane : _openFrozen;
     // 끊긴 방은 끌기·고르기 없이 누르면 마지막으로 본 화면 — 닿지 않는 기기에 화면을 열지 않는다.
-    final wrap = s.online ? (Pane p, Widget child) => _wrapPane(p, child, online: true) : null;
+    final wrap = s.online && !_shared ? (Pane p, Widget child) => _wrapPane(p, child, online: true) : null;
     final rooms = <Widget>[];
     for (final (roomIndex, sourceRoom) in _model.orderedRooms(s).indexed) {
       final room = sourceRoom.visible(_model.view.hidden);
       if (room.panes.isEmpty) continue;
       final chosen = openKeys.contains(sourceRoom.layoutKey);
       final open = !folds || chosen || _sprung == (s.layoutKey, sourceRoom.layoutKey);
-      void menu() => s.online ? unawaited(_roomSheet(s, sourceRoom)) : explainOffline(context, '방을 고칠');
+      void menu() => _shared ? null : s.online ? unawaited(_roomSheet(s, sourceRoom)) : explainOffline(context, '방을 고칠');
       final block = HubRoomBlock(
         server: widget.server,
         room: room,

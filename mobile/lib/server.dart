@@ -15,6 +15,7 @@ import 'kasanet_native.dart';
 import 'machine_look.dart';
 import 'pane_info.dart' show PaneInfoAnswer, paneInfoSchema;
 import 'relay_account.dart';
+import 'share_link.dart' show ShareAccess;
 import 'shell_blocks.dart' show TreeEntry;
 
 /// 사용자에게 보여도 되는 오류 — 주소(slug)가 들어 있지 않다.
@@ -716,14 +717,14 @@ class DesignTokens {
 /// 서버 하나. 주소 뒤 `/` 까지가 루트라 모든 경로는 상대로 붙는다 — `/u/<slug>/`
 /// 아래에서는 slug 가 자격이고, 그 자격은 상대경로에 저절로 따라간다.
 class Server {
-  Server(Uri root, {http.Client? client})
+  Server(Uri root, {http.Client? client, this.share})
     : root = normalize(root),
       account = null {
     _client = OriginClient(this.root, client: client);
   }
 
   Server.account(AccountSession session, {http.Client? client, KasanetNative? kasanet, bool connectDirect = true})
-    : root = session.root, account = session {
+    : root = session.root, account = session, share = null {
     final native = connectDirect ? (kasanet ?? startKasanet()) : null;
     _kasanet = native == null ? null : KasanetRouter(native, _KasanetGateway(this));
     _client = OriginClient(session.origin, client: client, token: session.token,
@@ -768,6 +769,9 @@ class Server {
 
   final Uri root;
   final AccountSession? account;
+
+  /// 링크로 연 연결이면 컴퓨터가 허락한 것. 앱으로 붙었으면 없다.
+  final ShareAccess? share;
   late final OriginClient _client;
   final Set<void Function()> _closeListeners = {};
   void Function()? onUnauthorized;

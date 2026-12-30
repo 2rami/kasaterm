@@ -2,6 +2,7 @@
 
 pub mod remote;
 pub mod netfwd;
+pub mod share;
 pub mod shell;
 pub mod upload;
 pub mod remote_restore;

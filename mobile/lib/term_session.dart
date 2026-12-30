@@ -333,7 +333,7 @@ class TermSession extends ChangeNotifier {
     notifyListeners();
   }
 
-  bool get canSend => !server.isClosed && state == TermState.connected && _channel != null;
+  bool get canSend => (server.share?.touch ?? true) && !server.isClosed && state == TermState.connected && _channel != null;
 
   void sendBytes(List<int> bytes) {
     final ch = _channel;

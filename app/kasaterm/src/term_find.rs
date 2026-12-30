@@ -17,7 +17,7 @@ type Rect = (f32, f32, f32, f32);
 /// 출력이 흐르는 칸은 이만큼마다 다시 찾는다.
 const AGAIN: Duration = Duration::from_millis(400);
 const BAR_W: f32 = 320.0;
-const BAR_H: f32 = 34.0;
+pub(crate) const BAR_H: f32 = 34.0;
 const INSET: f32 = 8.0;
 const BTN: f32 = 24.0;
 
@@ -29,7 +29,7 @@ struct Done {
 
 pub(crate) struct TermFind {
     /// 바깥 칸과, 찾는 셸(그 칸의 지금 탭).
-    outer: String,
+    pub(crate) outer: String,
     pid: String,
     /// 글자가 찾기 칸으로 가나. 터미널을 누르면 띠는 남고 글자만 터미널로 돌아간다.
     pub(crate) typing: bool,
