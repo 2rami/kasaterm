@@ -42,7 +42,7 @@ pub(super) fn routes(backend: &Arc<dyn Backend>) -> axum::Router {
     axum::Router::new().route("/claude-mod/hook", post(move |req: axum::extract::Request| handler(backend.clone(), req)))
 }
 
-fn word<'a>(value: &'a Value, key: &str) -> &'a str {
+pub(super) fn word<'a>(value: &'a Value, key: &str) -> &'a str {
     value[key].as_str().unwrap_or_default()
 }
 
@@ -202,17 +202,22 @@ fn refusal(backend: &dyn Backend, surface: &str, input: &Value, lang: Lang) -> O
     }
 }
 
-/// 이 기기의 살아 있는 칸 — 세션 id 로.
-fn live_panes() -> HashMap<String, Pane> {
-    let board = kasa_collab::board_service::snapshot(&json!({ "scope": "local" })).unwrap_or_default();
-    let panes = board["panes"].as_array().into_iter().flatten();
-    panes
+/// 이 기기의 살아 있는 칸 — 세션 id 로. 앱이 막 다시 켜져 보드가 대화를 아직 모르는 칸은 연결 mod 의 인사로 채운다.
+pub(super) fn live_panes() -> HashMap<String, Pane> {
+    local_board()
+        .iter()
         .filter_map(|pane| {
-            let session = word(&pane["address"], "session_id");
-            let pane = Pane { surface: word(&pane["address"], "surface_id").into(), character: word(pane, "character").into(), title: word(pane, "title").into() };
-            (!session.is_empty()).then(|| (session.to_string(), pane))
+            let surface = word(&pane["address"], "surface_id");
+            let session = Some(word(&pane["address"], "session_id").to_string()).filter(|session| !session.is_empty())
+                .or_else(|| kasa_students::claude_mod::live(surface).map(|state| state.session))?;
+            Some((session, Pane { surface: surface.into(), character: word(pane, "character").into(), title: word(pane, "title").into() }))
         })
         .collect()
+}
+
+pub(super) fn local_board() -> Vec<Value> {
+    let board = kasa_collab::board_service::snapshot(&json!({ "scope": "local" })).unwrap_or_default();
+    board["panes"].as_array().cloned().unwrap_or_default()
 }
 
 fn rows(backend: &dyn Backend) -> Vec<PaneActivity> {

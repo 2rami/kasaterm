@@ -2900,7 +2900,7 @@ impl Backend for PtyBackend {
                 _ => anyhow::bail!("모르는 언어예요"),
             };
             write_setting("language", serde_json::json!(lang));
-            crate::pane_shims::kasapane_skill_follows_language();
+            crate::pane_shims::pane_guides_follow_language();
             return Ok(serde_json::json!({ "ok": true, "language": lang }));
         }
         let (tx, rx) = std::sync::mpsc::channel();

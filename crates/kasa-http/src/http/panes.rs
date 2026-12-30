@@ -394,7 +394,10 @@ pub(super) fn persona_note(sid: &str) -> Option<String> {
     let persona = kasa_characters::character::characters_json()
         .and_then(|c| kasa_characters::character::persona_for(&c, &name))
         .or_else(|| kasa_characters::character::persona_for_any(&name))?;
-    Some(format!("[페르소나 유지] {persona}"))
+    Some(match kasa_socket::guidance::Lang::from_settings() {
+        kasa_socket::guidance::Lang::Ko => format!("[페르소나 유지] {persona}"),
+        kasa_socket::guidance::Lang::En => format!("[Persona] {persona}"),
+    })
 }
 
 /// `GET /persona?sid=<uuid>` — 그 세션에 바인딩된 학생의 persona(플레인 텍스트).

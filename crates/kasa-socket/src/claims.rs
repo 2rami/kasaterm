@@ -3,6 +3,9 @@
 //! 편집을 허락할 때마다 그 파일을 그 세션이 잡았다고 적는다(`claims.json`). 잡은 뒤 커밋이 없고 파일이 git 에서 아직
 //! 더럽고 잡은 세션이 살아 있으면 남의 편집을 막는다. 커밋·되돌리기·칸 닫기로 저절로 풀리고, 넘길 때는
 //! `kasaterm-cli release` 로 놓는다. 못 가르면 막지 않는다 — 가드는 틀려도 열리는 쪽이어야 한다.
+//!
+//! 고치기 전에 물어볼 수 있는 하네스(claude)는 [`take`] 로 막는다. Codex 는 고친 뒤에야 알 수 있어 [`seize`] 로 잡아 두고,
+//! 남이 잡은 파일이었으면 양쪽에 알린다.
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
@@ -107,9 +110,15 @@ fn held_at<'a>(path: &Path, file: &Path, session: &str, pane: &str, live: &'a Ha
 
 /// 이 편집을 막을 까닭. 없으면 이 칸이 파일을 잡는다.
 pub fn take(file: &Path, session: &str, pane: &str, live: &HashMap<String, Pane>, lang: Lang) -> Option<String> {
+    let (claim, holder) = seize(file, session, pane, live)?;
+    Some(reason(file, &claim, holder, lang))
+}
+
+/// 이 칸이 파일을 잡는다. 남이 잡고 있으면 그대로 두고 그 칸을 준다.
+pub fn seize<'a>(file: &Path, session: &str, pane: &str, live: &'a HashMap<String, Pane>) -> Option<(Claim, &'a Pane)> {
     let path = store().ok()?;
-    if let Some((claim, holder)) = held_at(&path, file, session, pane, live) {
-        return Some(reason(file, &claim, holder, lang));
+    if let Some(held) = held_at(&path, file, session, pane, live) {
+        return Some(held);
     }
     if !session.is_empty() {
         if let Some(key) = real(file).to_str() {
@@ -134,10 +143,17 @@ pub fn release(pane: &str, files: &[PathBuf]) -> Result<usize> {
     })
 }
 
+impl Pane {
+    /// `시오(%9)`, 캐릭터가 없으면 `%9`.
+    pub fn name(&self) -> String {
+        if self.character.is_empty() { self.surface.clone() } else { format!("{}({})", self.character, self.surface) }
+    }
+}
+
 fn reason(file: &Path, claim: &Claim, holder: &Pane, lang: Lang) -> String {
     let name = file.file_name().unwrap_or_default().to_string_lossy();
     let minutes = ((now() - claim.ts) / 60.0).max(0.0) as u64;
-    let who = if holder.character.is_empty() { holder.surface.clone() } else { format!("{}({})", holder.character, holder.surface) };
+    let who = holder.name();
     let title: String = holder.title.chars().take(70).collect();
     let (file, surface) = (file.display(), &holder.surface);
     match lang {

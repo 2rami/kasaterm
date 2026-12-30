@@ -6,7 +6,9 @@
 //! --append-system-prompt 로 적용한다. board(socket.rs)는 같은 /tmp 마커를 읽어
 //! `row.character` 를 채우므로, 마커 경로 규칙은 socket.rs 의 rslug 와 일치해야 한다.
 
+use kasa_socket::guidance::Lang;
 use serde_json::Value;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -107,6 +109,24 @@ mod user_name_tests {
             assert!(!actual.contains("팀장님"));
         }
         assert!(persona_with_user_name("말이 짧다.", "", "유나").contains(address));
+    }
+
+    /// 영어 말투는 앱에 실린 캐릭터 모두에게 있고, 고친 말투와 가져온 테마는 쓴 그대로 나간다.
+    #[test]
+    fn bundled_characters_speak_english_in_an_english_app() {
+        let bundled: Value = serde_json::from_str(include_str!("../../../app/kasaterm/collab-hooks/characters.json")).unwrap();
+        for entry in entries_of(&bundled) {
+            let name = name_of(entry).unwrap();
+            let english = persona_in(&bundled, name, Lang::En, None).unwrap();
+            let romaji = entry["slug"].as_str().unwrap().trim_start_matches("kasa_").to_string();
+            assert!(english.to_lowercase().starts_with(&format!("you are {romaji} (")) && english.contains(name), "{name}: {english}");
+            assert!(!english.contains("선생님"));
+            assert_eq!(persona_in(&bundled, name, Lang::Ko, None), raw_persona_for(&bundled, name));
+        }
+        let named = persona_in(&bundled, "시오", Lang::En, Some("Yuna".into())).unwrap();
+        assert!(named.starts_with("You are Shio") && named.ends_with("call them \"Yuna\"."), "{named}");
+        let custom = serde_json::json!({"user_title": "선생님", "members": [{"name": "시오", "slug": "kasa_shio", "persona": "말이 짧다."}]});
+        assert_eq!(persona_in(&custom, "시오", Lang::En, None).as_deref(), Some("말이 짧다."));
     }
 
     #[test]
@@ -520,11 +540,13 @@ pub fn persona_prefixes() -> Vec<(String, String)> {
         for m in entries_of(&chars) {
             let Some(name) = name_of(m) else { continue };
             let Some(p) = m.get("persona").and_then(|x| x.as_str()) else { continue };
-            let head: String = p.trim().lines().next().unwrap_or("").trim().chars().take(48).collect();
-            if head.chars().count() < 12 || !seen.insert(head.clone()) {
-                continue;
+            for p in std::iter::once(p).chain(english_persona(p)) {
+                let head: String = p.trim().lines().next().unwrap_or("").trim().chars().take(48).collect();
+                if head.chars().count() < 12 || !seen.insert(head.clone()) {
+                    continue;
+                }
+                out.push((name.to_string(), head));
             }
-            out.push((name.to_string(), head));
         }
     }
     out
@@ -920,11 +942,37 @@ fn find_character<'a>(chars: &'a Value, name: &str) -> Option<&'a Value> {
 /// 것은 빼기). 규약은 kasapane 스킬(`skills/kasapane/collab.md`)로 가서 필요할 때 읽고,
 /// 빠지면 협업이 깨지는 것은 문장 대신 장치가 맡는다 — 완료 보고는 summon·`tell --title`
 /// 이 브리프 끝에 붙이고, 셸·닫힌 창 전달과 서브에이전트 위임·파일 겹침은 서버·훅이 막는다.
+///
+/// 앱이 영어면 기본 캐릭터는 영어 말투로 뜬다. 사람이 고쳐 쓴 말투와 가져온 테마의 말투는 쓴 그대로다.
 pub fn persona_for(chars: &Value, name: &str) -> Option<String> {
+    persona_in(chars, name, Lang::from_settings(), user_name())
+}
+
+fn persona_in(chars: &Value, name: &str, lang: Lang, user: Option<String>) -> Option<String> {
     let persona = raw_persona_for(chars, name).filter(|p| !p.is_empty())?;
-    let Some(name) = user_name() else { return Some(persona) };
+    if let Some(english) = Some(&persona).filter(|_| lang == Lang::En).and_then(|persona| english_persona(persona)) {
+        return Some(match user {
+            Some(name) => format!("{english}\nWhen you address the user, call them {}.", Value::String(name)),
+            None => english.to_string(),
+        });
+    }
+    let Some(name) = user else { return Some(persona) };
     let title = chars.get("user_title").and_then(Value::as_str).unwrap_or("선생님");
     Some(persona_with_user_name(&persona, title, &name))
+}
+
+/// 앱에 실린 캐릭터의 영어 말투. 한국어 원문과 똑같을 때만 준다 — 사람이 고친 말투를 다른 글로 바꾸지 않는다.
+fn english_persona(persona: &str) -> Option<&'static str> {
+    static ENGLISH: std::sync::LazyLock<HashMap<String, String>> = std::sync::LazyLock::new(|| {
+        let read = |text: &str| serde_json::from_str::<Value>(text).expect("앱에 실린 명단은 JSON 이다");
+        let bundled = read(include_str!("../../../app/kasaterm/collab-hooks/characters.json"));
+        let english = read(include_str!("../personas.en.json"));
+        entries_of(&bundled)
+            .into_iter()
+            .filter_map(|m| Some((m["persona"].as_str()?.to_string(), english[m["slug"].as_str()?].as_str()?.to_string())))
+            .collect()
+    });
+    ENGLISH.get(persona).map(String::as_str)
 }
 
 fn persona_with_user_name(persona: &str, title: &str, name: &str) -> String {

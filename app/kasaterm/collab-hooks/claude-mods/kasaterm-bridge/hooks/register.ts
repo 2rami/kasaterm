@@ -59,6 +59,8 @@ const io = {
   others: [] as Task[],
   lastTasks: '',
   listening: false,
+  // 앱이 이 칸에 남긴 말 가운데 아직 모델이 못 읽은 것.
+  notes: [] as string[],
   // 다음 턴을 연 프롬프트가 사람·다른 세션의 말이 아니면(백그라운드 끝남 알림) 활동에 「시킴」으로 안 싣는다.
   quiet: false,
 }
@@ -199,7 +201,8 @@ async function listen($: EngineInterface) {
     const query = `surface=${encodeURIComponent(io.surface)}&session=${encodeURIComponent(session)}&wait_ms=${POLL_WAIT_MS}`
     const res = await $.http.fetch(`${io.base}/claude-mod/notices?${query}`)
     if (!res.ok) return
-    const { notices, known } = JSON.parse(res.text) as { notices?: string[]; known?: boolean }
+    const { notices, notes, known } = JSON.parse(res.text) as { notices?: string[]; notes?: string[]; known?: boolean }
+    io.notes.push(...(notes ?? []))
     if (known === false) await greetAgain($)
     for (const text of notices ?? []) $.ui.toast(text, { timeoutMs: NOTICE_TOAST_MS })
   } catch {
@@ -227,7 +230,11 @@ async function askRemote(
 
 export const register: Register = on => {
   on('classic.SessionStart', async ($, e, next) => merged(await next(e), await consult($, e)))
-  on('classic.UserPromptSubmit', async ($, e, next) => merged(await next(e), await consult($, e)))
+  on('classic.UserPromptSubmit', async ($, e, next) => {
+    const answer = await consult($, e)
+    const additionalContext = [...(answer.additionalContext ?? []), ...io.notes.splice(0)]
+    return merged(await next(e), { ...answer, additionalContext })
+  })
   on('classic.PostToolUse', async ($, e, next) => {
     const below = await next(e)
     return FOLLOWED.has(e.tool_name) ? merged(below, await consult($, { ...e, tool_response: undefined })) : below
@@ -377,7 +384,9 @@ export const register: Register = on => {
       }
       // Task·KillShell 은 다른 버전의 이름이다 — 이 버전의 도구 표에 없어 글자로 견준다.
       if (['Agent', 'Task', 'TaskStop', 'KillShell'].includes(String(e.tool))) void reportTasks($)
-      return result
+      // 오류 결과에는 말을 못 붙인다 — 다음 걸음까지 쥐고 있는다.
+      if (io.notes.length === 0 || result.deny !== undefined || result.isError) return result
+      return { ...result, context: [...(result.context ?? []), ...io.notes.splice(0)] }
     } finally {
       if (io.permissions.delete(id)) {
         send($, { kind: 'permission', phase: 'resolved', id, outcome: failed ? 'denied' : 'ran' })

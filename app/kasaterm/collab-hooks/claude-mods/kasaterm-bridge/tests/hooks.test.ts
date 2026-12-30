@@ -98,6 +98,28 @@ test('an edit the app refuses never reaches the file', async ($, on) => {
   expect(events(sent).filter(e => e.kind === 'tool')).toHaveLength(2)
 })
 
+const note = 'a.rs 를 다른 칸도 고쳤어요'
+
+test('a word the app left for the pane rides on the next result, whatever the tool', async ($, on) => {
+  const clock = mock.clock(on)
+  host(on, { '/claude-mod/notices': [{ notices: [], notes: [note] }] })
+  await $.session.start(START)
+  await clock.advance(1000)
+  await settle()
+  expect(await $.tool.call({ tool: 'Read', tool_use_id: 't1', file_path: '/a' })).toMatchObject({ result: 'ok', context: [note] })
+  expect((await $.tool.call({ tool: 'Read', tool_use_id: 't2', file_path: '/a' })).context).toBe(undefined)
+})
+
+test('a resting pane reads what was left for it with the next prompt', async ($, on) => {
+  const clock = mock.clock(on)
+  host(on, { '/claude-mod/notices': [{ notices: [], notes: [note] }] })
+  on('classic.UserPromptSubmit', () => ({}))
+  await $.session.start(START)
+  await clock.advance(1000)
+  await settle()
+  expect(await $.classic.UserPromptSubmit({ prompt: '계속' })).toMatchObject({ additionalContext: [note] })
+})
+
 test('reading tools are not held up by a question to the app', async ($, on) => {
   const sent = host(on)
   await $.session.start(START)

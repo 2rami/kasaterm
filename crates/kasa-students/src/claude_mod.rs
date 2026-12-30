@@ -956,6 +956,7 @@ const NOTICE_TTL: Duration = Duration::from_secs(600);
 const NOTICE_CAP: usize = 20;
 
 static NOTICES: LazyLock<Mutex<HashMap<String, Vec<(String, Instant)>>>> = LazyLock::new(Default::default);
+static NOTES: LazyLock<Mutex<HashMap<String, Vec<String>>>> = LazyLock::new(Default::default);
 static NOTICES_WAKE: LazyLock<tokio::sync::Notify> = LazyLock::new(tokio::sync::Notify::new);
 
 /// 그 칸 mod 에게 토스트 한 줄을 맡긴다. 프롬프트로 넣으면 그 칸의 턴을 깨운다 — 토스트는 대화에도 모델에도
@@ -980,13 +981,25 @@ fn push_notice(surface: &str, text: &str) {
     NOTICES_WAKE.notify_waiters();
 }
 
+/// 칸의 claude 가 다음 걸음(도구 결과·프롬프트)에서 한 번 읽을 말. tell 로 넣으면 쉬는 칸의 턴을 깨운다 — 이것은 기다린다.
+/// 토스트와 같은 폴링으로 건너가, 도는 도구가 끝나는 자리에서 바로 읽힌다.
+pub fn leave_note(surface: &str, text: &str) {
+    let mut notes = NOTES.lock().unwrap();
+    let list = notes.entry(surface.to_string()).or_default();
+    if list.len() < NOTICE_CAP && !list.iter().any(|held| held == text) {
+        list.push(text.to_string());
+    }
+    drop(notes);
+    NOTICES_WAKE.notify_waiters();
+}
+
 /// 이 칸의 이 대화가 이번 앱에 인사했나.
 fn greeted(surface: &str, session: &str) -> bool {
     PANES.lock().unwrap().get(surface).is_some_and(|pane| pane.state.session == session)
 }
 
-/// mod 의 긴 폴링 — 그 칸에 맡긴 한 줄을 꺼내 간다. 토스트는 턴과 상관없어 일하는 중에도 연다.
-pub async fn take_notices(surface: &str, hold: Duration) -> Vec<String> {
+/// mod 의 긴 폴링 — 그 칸에 맡긴 토스트와 모델이 읽을 말을 꺼내 간다. 토스트는 턴과 상관없어 일하는 중에도 연다.
+pub async fn take_notices(surface: &str, hold: Duration) -> (Vec<String>, Vec<String>) {
     let deadline = tokio::time::Instant::now() + hold;
     loop {
         let notified = NOTICES_WAKE.notified();
@@ -999,11 +1012,12 @@ pub async fn take_notices(surface: &str, hold: Duration) -> Vec<String> {
             .filter(|(_, at)| at.elapsed() < NOTICE_TTL)
             .map(|(text, _)| text)
             .collect();
-        if !taken.is_empty() {
-            return taken;
+        let notes = NOTES.lock().unwrap().remove(surface).unwrap_or_default();
+        if !taken.is_empty() || !notes.is_empty() {
+            return (taken, notes);
         }
         if tokio::time::timeout_at(deadline, notified).await.is_err() {
-            return Vec::new();
+            return Default::default();
         }
     }
 }
@@ -1127,7 +1141,8 @@ pub fn routes() -> Router {
                 if q.get("session").is_some_and(|session| !greeted(&surface, session)) {
                     return Json(json!({"notices": [], "known": false})).into_response();
                 }
-                Json(json!({"notices": take_notices(&surface, hold_of(&q)).await})).into_response()
+                let (notices, notes) = take_notices(&surface, hold_of(&q)).await;
+                Json(json!({"notices": notices, "notes": notes})).into_response()
             }),
         )
 }
@@ -1383,6 +1398,14 @@ mod tests {
         assert_eq!(answer, json!({"decision": "none", "pending": true}));
     }
 
+    #[tokio::test]
+    async fn a_note_for_the_model_travels_beside_the_toasts_once() {
+        leave_note("%note", "겹쳤어요");
+        leave_note("%note", "겹쳤어요");
+        assert_eq!(take_notices("%note", Duration::from_millis(10)).await, (Vec::new(), vec!["겹쳤어요".to_string()]));
+        assert_eq!(take_notices("%note", Duration::from_millis(10)).await, Default::default());
+    }
+
     /// 앱이 다시 켜지면 떠 있는 claude 를 모른다 — 인사를 받기 전과, 대화가 바뀐 뒤에는 모르는 칸이다.
     #[test]
     fn a_pane_is_known_only_after_this_conversation_greets() {
@@ -1399,10 +1422,10 @@ mod tests {
         let waiting = tokio::spawn(take_notices("%t9", Duration::from_secs(5)));
         tokio::task::yield_now().await;
         push_notice("%t9", "쪽지 못 감");
-        assert_eq!(waiting.await.unwrap(), vec!["쪽지 못 감".to_string()]);
-        assert!(take_notices("%t9", Duration::from_millis(10)).await.is_empty());
+        assert_eq!(waiting.await.unwrap(), (vec!["쪽지 못 감".to_string()], Vec::new()));
+        assert_eq!(take_notices("%t9", Duration::from_millis(10)).await, Default::default());
         push_notice("%t10", "다른 칸");
-        assert!(take_notices("%t9", Duration::from_millis(10)).await.is_empty());
+        assert_eq!(take_notices("%t9", Duration::from_millis(10)).await, Default::default());
         assert!(!notice("%t11", "mod 없는 칸"), "mod 칸이 아니면 맡기지 않는다");
     }
 

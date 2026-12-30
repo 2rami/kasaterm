@@ -184,6 +184,7 @@ pub fn spawn_http_server_at(
                     // 폰 푸시 — 학생 상태 변화(대기·끝냄)를 보고 쏜다. 기계 캐시를 합쳐
                     // 보므로 순환 이유로 본체 한정.
                     tokio::spawn(kasa_device::push::push_loop());
+                    tokio::spawn(codex_claims::watch(backend.clone()));
                 }
                 // 업링크 — 관문에 붙어 폰 주소를 살린다(uplink.rs). 되쏘는 곳은 전용 입구다.
                 let uplink_ingress = uplink_ingress.and_then(|l| {

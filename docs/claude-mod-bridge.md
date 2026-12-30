@@ -111,6 +111,10 @@ mod 가 엔진 사건을 훅 입력 형식 그대로 넘기고, 앱이 막을 �
 - `pkill`·`pgrep` 은 칸의 PATH 앞에서도 감싼다(`pane_shims::install_pkill_shims`). Codex 나 사람이 쳐도 막힌다. 다른 맥으로 보내는
   `ssh 기기 'pkill …'` 은 거기서 안 보여 위 창구가 명령 글로 본다.
 - 잡은 파일을 넘길 때는 그 칸에서 `kasaterm-cli release [파일…]` 이다.
+- **Codex 는 고친 뒤에 안다**(`kasa-http/src/http/codex_claims.rs`). 훅을 붙이려면 사람이 칸마다 승인해야 해서, 기록에 남는 `FileChange` 의
+  새 줄만 1초마다 읽는다. 고친 파일은 그 칸이 잡은 것이 되어 claude 가 덮어쓰지 못한다. 이미 남이 잡은 파일이었으면 고친 Codex 에는 tell 로,
+  잡고 있던 칸에는 다음 도구 결과나 프롬프트에 붙는 말(`claude_mod::leave_note`, 알림 폴링의 `notes`)과 토스트로 한 번 알린다. 쉬는 칸의 턴을 깨우지 않는다. Codex 가
+  셸 명령으로 고친 것은 모른다.
 - GUI 없는 호스트(`kasa tui`)에는 이 창구가 없어 `crates/kasa-collab/hooks/` 의 훅을 그대로 쓴다.
 
 ## 권한 요청 — 원격 승인 계약

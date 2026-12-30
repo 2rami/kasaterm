@@ -49,6 +49,7 @@ mod inline_media;
 mod git_api;
 mod settings;
 mod claude_hooks;
+mod codex_claims;
 mod workspace_ui;
 mod host;
 mod replay;

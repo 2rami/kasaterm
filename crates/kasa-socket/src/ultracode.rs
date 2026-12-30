@@ -64,7 +64,7 @@ fn tail(path: &Path) -> Option<String> {
 }
 
 /// `2026-12-30T08:12:07.123Z` 의 앞 열아홉 자를 유닉스 초로.
-fn epoch(text: &str) -> Option<f64> {
+pub fn epoch(text: &str) -> Option<f64> {
     let part = |range: std::ops::Range<usize>| text.get(range)?.parse::<i64>().ok();
     let (year, month, day) = (part(0..4)?, part(5..7)?, part(8..10)?);
     // Howard Hinnant 의 days_from_civil.

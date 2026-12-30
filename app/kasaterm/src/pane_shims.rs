@@ -61,10 +61,12 @@ fn skill_lang() -> kasa_socket::guidance::Lang {
     kasa_socket::guidance::Lang::of(&crate::socket::read_ui_language())
 }
 
-/// 언어를 바꾸면 이미 떠 있는 칸의 스킬도 그 말로 바꾼다.
-pub(crate) fn kasapane_skill_follows_language() {
+/// 언어를 바꾸면 이미 떠 있는 칸의 스킬도 그 말로 바꾼다. 말투는 다음에 뜨는 에이전트부터다.
+pub(crate) fn pane_guides_follow_language() {
     if let Some(dir) = std::env::var_os("KASATERM_TMUX_SHIM_DIR") {
-        install_kasapane_skill(std::path::Path::new(&dir));
+        let dir = std::path::Path::new(&dir);
+        install_kasapane_skill(dir);
+        install_student_shims(dir);
     }
 }
 
