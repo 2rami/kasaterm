@@ -2169,6 +2169,7 @@ const HELP_GROUPS: &[(&str, &[&str])] = &[
         "  예: machines move %3 맥미니 · machines move %3 local --cwd /레포 · 상세: machines move --help",
         "net forward <기기> <port> [--local L] · net list · net stop <L>   다른 기기 포트 끌어오기",
         "sh <기기> [--cwd 폴더] -- <명령>          다른 기기에서 명령 하나 돌리기(ssh 처럼). 칸을 안 만들고 입력·출력·종료 코드가 그대로 온다",
+        "                                          길이 안 열리면 명부의 ssh 주소로 돌린다(맥·리눅스). 처음부터 ssh 로 가려면 sh <기기> --ssh -- <명령>",
         "  예: sh 맥미니 -- git status --short · sh 맥미니 'cd ~/레포 && make | tail' · cat a | sh 맥미니 -- wc -l",
         "sh --log [기기] [N]                       다른 기기가 돌린 기록 — 기기를 안 주면 이 기기에 남은 것",
         "cp <파일·폴더>… <기기>:[경로]             다른 기기로 보내기 — ~/·상대 경로는 그 기기 홈 기준. 있는 폴더는 --merge 를 줘야 합친다",

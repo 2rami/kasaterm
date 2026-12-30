@@ -44,6 +44,10 @@ define_class!(
             post(bus::Kind::Action, (at.x as f32, at.y as f32));
         }
 
+        /// 할 일은 없다. 드나듦을 함께 청한 영역이라 AppKit 이 들어올 때도 부르고, 받는 메서드가 없으면 예외를 던진다.
+        #[unsafe(method(mouseEntered:))]
+        fn entered(&self, _event: &NSEvent) {}
+
         #[unsafe(method(mouseExited:))]
         fn exited(&self, _event: &NSEvent) {
             if WANTED.load(Ordering::Relaxed) {
@@ -85,6 +89,19 @@ impl App {
                 self.mirror_pointer_moved((x / zoom, y / zoom));
             }
             _ => self.mirror_pointer_left(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use objc2::{sel, ClassType};
+
+    #[test]
+    fn the_watch_answers_every_message_its_tracking_area_sends() {
+        for message in [sel!(mouseMoved:), sel!(mouseEntered:), sel!(mouseExited:)] {
+            assert!(HoverWatch::class().instance_method(message).is_some(), "{message}");
         }
     }
 }

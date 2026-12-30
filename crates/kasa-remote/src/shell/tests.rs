@@ -164,7 +164,7 @@ async fn a_folder_goes_over_whole_and_never_lands_on_another_by_surprise() {
     let _ = (std::fs::remove_dir_all(from), std::fs::remove_dir_all(to));
 }
 
-/// 앱이 연 문은 열쇠를 아는 첫 연결만 잇는다. 열쇠가 다르면 그 기기에 아무 말도 가지 않는다.
+/// 앱이 연 문은 열쇠를 아는 첫 연결만 잇는다. 열쇠가 다르면 그 기기에 아무 명령도 가지 않는다.
 #[cfg(unix)]
 #[tokio::test]
 async fn the_local_door_needs_its_key_and_carries_both_ways() {
@@ -175,7 +175,8 @@ async fn the_local_door_needs_its_key_and_carries_both_ways() {
         async move {
             let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
             let port = listener.local_addr().unwrap().port();
-            let task = tokio::spawn(async move { bridge(listener.accept().await.unwrap().0, "0123456789abcdef", &base, "시험", start()).await });
+            let far = dial(&base).await.unwrap();
+            let task = tokio::spawn(async move { bridge(listener.accept().await.unwrap().0, "0123456789abcdef", far, "시험", start()).await });
             let mut tcp = tokio::net::TcpStream::connect(("127.0.0.1", port)).await.unwrap();
             tcp.write_all(key.as_bytes()).await.unwrap();
             (tcp, task)
@@ -191,6 +192,27 @@ async fn the_local_door_needs_its_key_and_carries_both_ways() {
     task.await.unwrap().unwrap();
     assert_eq!(&all[..7], &[kind::STDOUT, 0, 0, 0, 2, b'h', b'i']);
     assert_eq!((all[7], &all[12..]), (kind::EXIT, &br#"{"code":3}"#[..]));
+}
+
+/// 못 닿은 것만 다른 길로 돌아설 수 있다. 그 기기가 거절한 것은 거절로 끝난다.
+#[tokio::test]
+async fn a_refusal_is_not_an_unreached_machine() {
+    let answering = |status: axum::http::StatusCode| async move {
+        let app = axum::Router::new().route("/shell/run", axum::routing::get(move || async move { status }));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        dial(&base).await.map(|_| ()).unwrap_err()
+    };
+    use axum::http::StatusCode;
+    for refused in [StatusCode::FORBIDDEN, StatusCode::TOO_MANY_REQUESTS] {
+        assert!(matches!(answering(refused).await, NoWay::Refused(_)), "{refused}");
+    }
+    for unreached in [StatusCode::NOT_FOUND, StatusCode::BAD_GATEWAY] {
+        assert!(matches!(answering(unreached).await, NoWay::Unreached(_)), "{unreached}");
+    }
+    let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
+    assert!(matches!(dial(&format!("http://{closed}")).await, Err(NoWay::Unreached(_))));
 }
 
 #[tokio::test]

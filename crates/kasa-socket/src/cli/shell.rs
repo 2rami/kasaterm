@@ -3,6 +3,8 @@
 //! ssh 처럼 한 줄로 끝난다 — 표준입력을 넘기고, 출력과 오류를 갈래째 그대로 내고, 종료 코드를 돌려준다. 그 기기에 칸을 만들지
 //! 않는다. 기기로 가는 길과 열쇠는 앱이 쥐고 있어, 앱이 연 루프백 문에 붙어 틀(`shell_wire`)만 주고받는다.
 
+mod over_ssh;
+
 use super::*;
 use crate::shell_wire::{kind, Start, What, MAX_FRAME};
 use std::io::Read as _;
@@ -12,21 +14,43 @@ use std::net::TcpStream;
 const NO_WAY: i32 = 255;
 const CHUNK: usize = 32 * 1024;
 
-pub(super) const USAGE: &str = "sh <기기> [--cwd 폴더] -- <명령>";
+pub(super) const USAGE: &str = "sh <기기> [--cwd 폴더] [--ssh] -- <명령>";
 
 struct Ask {
     machine: String,
     cwd: Option<String>,
+    /// 카사텀 길을 안 쓰고 바로 ssh 로.
+    ssh: bool,
     what: What,
 }
+
+/// 그 기기까지 길이 안 열렸다 — 명령은 아직 가지 않았다.
+#[derive(Debug)]
+struct Unreached {
+    why: String,
+    /// 앱이 찾은 명부 이름. 앱에 못 붙었으면 모른다.
+    machine: Option<String>,
+}
+
+impl std::fmt::Display for Unreached {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match &self.machine {
+            Some(machine) => write!(f, "{machine}: {}", self.why),
+            None => f.write_str(&self.why),
+        }
+    }
+}
+
+impl std::error::Error for Unreached {}
 
 /// 인자가 하나면 셸 한 줄(`'cd x && y | z'`), 여럿이면 낱말 그대로 넘긴다 — ssh 는 빈칸으로 이어 붙여 따옴표가 사라진다.
 fn ask(args: &[String]) -> Result<Ask> {
     let (machine, rest) = args.split_first().filter(|(m, _)| !m.starts_with('-')).ok_or_else(|| anyhow!("{USAGE}"))?;
-    let mut cwd = None;
+    let (mut cwd, mut ssh) = (None, false);
     let mut i = 0;
     while let Some(arg) = rest.get(i) {
         match arg.as_str() {
+            "--ssh" => { ssh = true; i += 1; }
             "--cwd" => {
                 cwd = Some(rest.get(i + 1).cloned().ok_or_else(|| anyhow!("--cwd 뒤에 폴더가 필요해요"))?);
                 i += 2;
@@ -41,17 +65,27 @@ fn ask(args: &[String]) -> Result<Ask> {
         [line] => What::Line(line.clone()),
         words => What::Words(words.to_vec()),
     };
-    Ok(Ask { machine: machine.clone(), cwd, what })
+    Ok(Ask { machine: machine.clone(), cwd, ssh, what })
 }
 
 pub(super) fn run(args: &[String]) -> Result<i32> {
     if args.first().is_some_and(|a| a == "--log") {
         return log(&args[1..]);
     }
-    let Ask { machine, cwd, what } = ask(args)?;
-    let mut line = match Line::open(&machine, Start { what, cwd, from: Default::default() }) {
+    let Ask { machine, cwd, ssh, what } = ask(args)?;
+    if ssh {
+        return over_ssh::run(&over_ssh::find(&machine)?, cwd.as_deref(), &what);
+    }
+    let mut line = match Line::open(&machine, Start { what: what.clone(), cwd: cwd.clone(), from: Default::default() }) {
         Ok(line) => line,
-        Err(error) => { eprintln!("kasaterm-cli: {error:#}"); return Ok(NO_WAY); }
+        Err(error) => {
+            eprintln!("kasaterm-cli: {error:#}");
+            // 거절당한 것과 달리 못 닿은 것은 명령이 가지 않았고 표준입력도 그대로라 ssh 로 처음부터 돌릴 수 있다.
+            let far = error.downcast_ref::<Unreached>().and_then(|no| over_ssh::find(no.machine.as_deref().unwrap_or(&machine)).ok());
+            let Some(far) = far else { return Ok(NO_WAY) };
+            eprintln!("kasaterm-cli: ssh({})로 돌려요. 그 기기의 기록에는 안 남아요", far.ssh);
+            return over_ssh::run(&far, cwd.as_deref(), &what);
+        }
     };
     line.feed_stdin()?;
     let (mut out, mut err) = (std::io::stdout().lock(), std::io::stderr().lock());
@@ -85,9 +119,13 @@ impl Line {
         }
         // 보드가 아는 이름(「회사 맥북」의 앞부분)도 받는다. 보드에 없는 명부 이름은 앱이 찾는다.
         let id = machine_source(machine).ok().map(|s| row_text(&s, "machine_id").to_string());
-        let resp = roundtrip(&resolve_socket_path()?, &Request { id: json!("sh"), method: "shell.open".into(),
-            params: json!({ "machine": machine, "machine_id": id, "pane": std::env::var("KASATERM_PANE_ID").ok(), "start": start }) })?;
+        let resp = resolve_socket_path().and_then(|socket| roundtrip(&socket, &Request { id: json!("sh"), method: "shell.open".into(),
+            params: json!({ "machine": machine, "machine_id": id, "pane": std::env::var("KASATERM_PANE_ID").ok(), "start": start }) }))
+            .map_err(|e| Unreached { why: format!("이 기기 카사텀에 못 붙었어요({e:#})"), machine: None })?;
         let found = resp.result.filter(|_| resp.ok).ok_or_else(|| anyhow!(resp.error.map(|e| e.message).unwrap_or_else(|| "앱이 답하지 않았어요".into())))?;
+        if let Some(why) = found["unreached"].as_str() {
+            return Err(Unreached { why: why.into(), machine: found["machine"].as_str().map(str::to_owned) }.into());
+        }
         let port = found["port"].as_u64().and_then(|p| u16::try_from(p).ok()).ok_or_else(|| anyhow!("앱이 이전 버전이라 카사셸을 몰라요"))?;
         let mut tcp = TcpStream::connect(("127.0.0.1", port))?;
         tcp.set_nodelay(true)?;
@@ -325,6 +363,8 @@ mod tests {
         let words = ask(&v(&["맥미니", "--cwd", "~/레포", "--", "git", "commit", "-m", "두 낱말"])).unwrap();
         assert_eq!((words.cwd.as_deref(), words.what), (Some("~/레포"), What::Words(v(&["git", "commit", "-m", "두 낱말"]))));
         assert_eq!(ask(&v(&["맥미니", "uptime"])).unwrap().what, What::Line("uptime".into()));
+        let ssh = ask(&v(&["맥미니", "--ssh", "--cwd", "/tmp", "--", "ls"])).unwrap();
+        assert!(ssh.ssh && !words.ssh && ssh.cwd.as_deref() == Some("/tmp") && ssh.what == What::Line("ls".into()));
         for bad in [&["맥미니"][..], &["맥미니", "--"], &["--", "ls"], &[], &["맥미니", "--tty", "ls"], &["맥미니", "--cwd"]] {
             assert!(ask(&v(bad)).is_err(), "{bad:?}");
         }

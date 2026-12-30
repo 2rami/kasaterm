@@ -463,21 +463,7 @@ fn parse(v: &Value) -> Vec<Machine> {
         .collect()
 }
 
-/// 명부 파일 경로. env `KASATERM_MACHINES_FILE` 이 있으면 그 파일(검증용 인스턴스가
-/// 설정 화면의 쓰기까지 격리하려고 준다). env `KASATERM_MACHINES`(JSON 본문)만 걸린
-/// 인스턴스는 None — 그런 버전은 사용자 명부를 읽지도 쓰지도 않는다.
-pub fn machines_path() -> Option<std::path::PathBuf> {
-    if let Ok(p) = std::env::var("KASATERM_MACHINES_FILE") {
-        if !p.is_empty() {
-            return Some(std::path::PathBuf::from(p));
-        }
-    }
-    if std::env::var("KASATERM_MACHINES").is_ok() {
-        return None;
-    }
-    let home = kasa_socket::home_var().ok()?;
-    Some(std::path::Path::new(&home).join(".config/kasaterm/machines.json"))
-}
+pub use kasa_socket::machines_path;
 
 /// 설정 화면용 — 파일의 항목을 **있는 그대로**(모르는 필드 포함) 준다. 화면이
 /// 아는 필드(label·ssh)만 고치고 나머지는 되돌려 써야 손으로 적은 roots·kvm 이
@@ -764,13 +750,18 @@ fn tunnel_death_reason(err: &std::path::Path) -> Option<String> {
 
 /// 그 기기의 앞쪽 터널이 살아 있나, 죽었으면 ssh 가 남긴 사유. 연결 기록이 「ssh 길 끊김」과
 /// 「앱 꺼짐」을 가르는 근거다.
+///
+/// 이 앱이 띄운 것만 세면 안 된다. 다시 뜬 앱은 앞 앱이 남긴 ssh 가 그 포트를 듣고 있으면 새로 열지 않고 이어 쓴다
+/// (`tunnel_tick`). 그 터널을 모르는 척해 멀쩡한 길이 「ssh 길 끊김」으로 떴다.
 fn tunnel_state(label: &str) -> (bool, Option<String>) {
-    let alive = tunnels()
+    let port = tunnel_port(label);
+    let ours = tunnels()
         .lock()
         .ok()
         .and_then(|mut t| t.get_mut(label).map(|tun| matches!(tun.child.try_wait(), Ok(None))))
         .unwrap_or(false);
-    let reason = (!alive).then(|| tunnel_death_reason(&tunnel_err_path(&tunnel_port(label).to_string()))).flatten();
+    let alive = ours || local_port_open(port);
+    let reason = (!alive).then(|| tunnel_death_reason(&tunnel_err_path(&port.to_string()))).flatten();
     (alive, reason)
 }
 
@@ -2611,6 +2602,20 @@ mod tests {
             },
         ];
         assert!(matching_uplink(&machine, None, &live).is_none());
+    }
+
+    /// 앞 앱이 남긴 ssh 가 포트를 듣고 있으면 이 앱이 띄우지 않았어도 산 터널이다.
+    #[test]
+    fn a_tunnel_left_by_the_previous_app_counts_as_alive() {
+        // 이 기기에서 도는 앱의 터널이 이미 쥔 포트는 건너뛴다.
+        let (label, left) = (0..500)
+            .map(|n| format!("이어 쓰는 터널 {n}"))
+            .find_map(|label| Some((std::net::TcpListener::bind(("127.0.0.1", tunnel_port(&label))).ok()?, label)))
+            .map(|(left, label)| (label, left))
+            .unwrap();
+        assert_eq!(tunnel_state(&label), (true, None));
+        drop(left);
+        assert!(!tunnel_state(&label).0);
     }
 
     #[test]

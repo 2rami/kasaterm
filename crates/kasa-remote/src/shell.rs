@@ -455,22 +455,34 @@ fn rt() -> &'static tokio::runtime::Runtime {
 }
 
 /// 소켓 `shell.open` — CLI 하나가 쓸 문을 연다. `{port, key, machine}`. 문은 `key` 를 아는 첫 연결 하나만 받고 10초 뒤 닫힌다.
+/// 그 기기까지 길을 먼저 연다. 못 닿으면 `{unreached, machine}` 이고 아직 아무 명령도 가지 않아, CLI 가 표준입력을 읽기 전에
+/// ssh 로 돌아설 수 있다. 그 기기가 거절한 것은 오류다 — ssh 로 돌아가 거절을 넘지 않는다.
 pub fn open(label: &str, start: Start) -> Result<Value> {
     let machine = kasa_device::machines::find_route(label).ok_or_else(|| anyhow!("명부에 「{label}」 기기가 없어요"))?;
+    let unreached = |why: String| Ok(json!({ "unreached": why, "machine": machine.label }));
     if machine.base.trim().is_empty() {
-        bail!("「{}」 로 가는 길이 아직 없어요(터널이 서는 중이거나 꺼져 있음)", machine.label);
+        return unreached("가는 길이 아직 없어요(터널이 서는 중이거나 꺼져 있음)".into());
     }
+    let (tx, rx) = std::sync::mpsc::channel();
+    let base = machine.base.clone();
+    rt().spawn(async move { let _ = tx.send(dial(&base).await); });
+    let far = match rx.recv_timeout(DIAL_TIMEOUT + Duration::from_secs(1)) {
+        Ok(Ok(far)) => far,
+        Ok(Err(NoWay::Refused(why))) => bail!("{}: {why}", machine.label),
+        Ok(Err(NoWay::Unreached(why))) => return unreached(why),
+        Err(_) => return unreached("그 기기가 답하지 않았어요".into()),
+    };
     let listener = std::net::TcpListener::bind("127.0.0.1:0")?;
     listener.set_nonblocking(true)?;
     let port = listener.local_addr()?.port();
     let key = uuid::Uuid::new_v4().simple().to_string();
-    let (secret, base, name) = (key.clone(), machine.base.clone(), machine.label.clone());
+    let (secret, name) = (key.clone(), machine.label.clone());
     rt().spawn(async move {
         let Ok(listener) = tokio::net::TcpListener::from_std(listener) else { return };
         let Ok(Ok((tcp, _))) = tokio::time::timeout(START_TIMEOUT, listener.accept()).await else { return };
         drop(listener);
         let _ = tcp.set_nodelay(true);
-        if let Err(error) = bridge(tcp, &secret, &base, &name, start).await {
+        if let Err(error) = bridge(tcp, &secret, far, &name, start).await {
             eprintln!("[shell] {name}: {error:#}");
         }
     });
@@ -496,19 +508,12 @@ pub fn log_of(label: &str, limit: usize) -> Result<Value> {
     rx.recv_timeout(DIAL_TIMEOUT + Duration::from_secs(1)).map_err(|_| anyhow!("그 기기가 답하지 않았어요"))?
 }
 
-async fn bridge(tcp: tokio::net::TcpStream, secret: &str, base: &str, name: &str, start: Start) -> Result<()> {
+async fn bridge(tcp: tokio::net::TcpStream, secret: &str, far: Far, name: &str, start: Start) -> Result<()> {
     let (mut from_cli, mut to_cli) = tcp.into_split();
     let mut offered = vec![0u8; secret.len()];
     tokio::time::timeout(START_TIMEOUT, from_cli.read_exact(&mut offered)).await??;
     // 한 번 틀리면 문이 닫혀, 견주는 시간으로 열쇠를 알아낼 틈이 없다.
     anyhow::ensure!(offered == secret.as_bytes(), "문 열쇠가 달라요");
-    let far = match dial(base).await {
-        Ok(ws) => ws,
-        Err(why) => {
-            write_frame(&mut to_cli, kind::ERROR, format!("{name}: {why}").as_bytes()).await?;
-            return Ok(());
-        }
-    };
     let (mut tx, mut rx) = far.split();
     tx.send(WsMessage::Text(serde_json::to_string(&start)?.into())).await?;
     let up = async {
@@ -549,22 +554,30 @@ async fn write_frame(to: &mut tokio::net::tcp::OwnedWriteHalf, which: u8, body: 
 
 type Far = tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
 
-async fn dial(base: &str) -> Result<Far, String> {
+#[derive(Debug)]
+enum NoWay {
+    /// 못 닿았거나 카사셸을 모른다.
+    Unreached(String),
+    /// 닿았는데 그 기기가 안 받았다.
+    Refused(String),
+}
+
+async fn dial(base: &str) -> Result<Far, NoWay> {
     let entry = kasa_device::kasanet::route_base(base);
-    let mut req = format!("{}/shell/run", crate::netfwd::ws_base(&entry)).into_client_request().map_err(|e| format!("주소를 못 만들었어요: {e}"))?;
+    let mut req = format!("{}/shell/run", crate::netfwd::ws_base(&entry)).into_client_request().map_err(|e| NoWay::Unreached(format!("주소를 못 만들었어요: {e}")))?;
     if let Some(token) = crate::remote::connection_auth_token(base).and_then(|t| t.parse().ok()) {
         req.headers_mut().insert("x-kasa-token", token);
     }
     match tokio::time::timeout(DIAL_TIMEOUT, tokio_tungstenite::connect_async_with_config(req, None, true)).await {
         Ok(Ok((ws, _))) => Ok(ws),
         Ok(Err(tokio_tungstenite::tungstenite::Error::Http(r))) => Err(match r.status().as_u16() {
-            404 => "그 기기 카사텀이 이전 버전이라 아직 카사셸을 몰라요".into(),
-            403 => "그 기기가 거부했어요".into(),
-            429 => "그 기기에서 도는 명령이 너무 많아요".into(),
-            s => format!("그 기기가 HTTP {s} 로 답했어요"),
+            404 => NoWay::Unreached("그 기기 카사텀이 이전 버전이라 아직 카사셸을 몰라요".into()),
+            401 | 403 => NoWay::Refused("그 기기가 거부했어요".into()),
+            429 => NoWay::Refused("그 기기에서 도는 명령이 너무 많아요".into()),
+            s => NoWay::Unreached(format!("그 기기가 HTTP {s} 로 답했어요")),
         }),
-        Ok(Err(e)) => Err(format!("그 기기에 못 닿았어요: {e}")),
-        Err(_) => Err("그 기기가 10초 안에 답하지 않았어요".into()),
+        Ok(Err(e)) => Err(NoWay::Unreached(format!("그 기기에 못 닿았어요: {e}"))),
+        Err(_) => Err(NoWay::Unreached("그 기기가 10초 안에 답하지 않았어요".into())),
     }
 }
 

@@ -94,6 +94,18 @@ pub fn home_dir() -> Option<std::path::PathBuf> {
         .map(std::path::PathBuf::from)
 }
 
+/// 명부 파일 경로. env `KASATERM_MACHINES_FILE` 이 있으면 그 파일(검증용 인스턴스가
+/// 설정 화면의 쓰기까지 격리하려고 준다). env `KASATERM_MACHINES`(JSON 본문)만 걸린
+/// 인스턴스는 None — 그런 버전은 사용자 명부를 읽지도 쓰지도 않는다.
+pub fn machines_path() -> Option<std::path::PathBuf> {
+    if let Some(path) = std::env::var_os("KASATERM_MACHINES_FILE").filter(|p| !p.is_empty()) {
+        return Some(path.into());
+    }
+    if std::env::var_os("KASATERM_MACHINES").is_some() {
+        return None;
+    }
+    Some(std::path::Path::new(&home_var().ok()?).join(".config/kasaterm/machines.json"))
+}
 
 /// 닫혀서 되살리기를 기다리는 칸의 표식 파일. 있으면 그 칸은 새 일을 받지 않는다.
 pub fn closing_marker(pane: &str) -> Option<std::path::PathBuf> {
