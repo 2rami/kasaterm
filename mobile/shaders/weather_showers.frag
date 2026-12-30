@@ -101,7 +101,8 @@ vec4 atmosphere(vec2 p, float t, float amount, float wind, float moving, vec3 in
   vec2 q = p / vec2(148.0, 73.0) - vec2(t * (0.06 + 0.11 * wind), t * 0.012);
   float cloud = 0.58 * haze(q) + 0.29 * haze(q * 2.13 + 11.0) + 0.13 * haze(q * 4.31);
   float canopy = 1.0 - smoothstep(24.0, 330.0, p.y);
-  float shade = (0.10 + 0.22 * amount) * (0.23 + 0.77 * canopy) * smoothstep(0.11, 0.83, cloud) * uOpacity;
+  // 칸에는 빗줄기만 내린다. 물안개를 깔면 판이 없는 칸에 옅은 네모가 드러난다(데스크톱과 같다).
+  float shade = uPass > 0.5 ? 0.0 : (0.10 + 0.22 * amount) * (0.23 + 0.77 * canopy) * smoothstep(0.11, 0.83, cloud) * uOpacity;
   float rain = moving * smoothstep(0.28, 1.0, uOpacity) * (falling(p, t, wind, amount, 0.05) +
       falling(p, t, wind, amount, 0.48) + falling(p, t, wind, amount, 1.0));
   float gleam = min(rain, 0.63);

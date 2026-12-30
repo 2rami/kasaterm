@@ -170,7 +170,7 @@ void main() {
     expect((await const HubPrefs(scope: 'fixture').load()).machine, '검증 맥');
   });
 
-  testWidgets('보는 기기의 색이 바탕에 번지고, 아이패드에서는 연 칸의 판만 제 색이다', (tester) async {
+  testWidgets('보는 기기의 색이 바탕에 번지고, 아이패드의 오른쪽 판은 옅게 따라온다', (tester) async {
     addTearDown(() => machineLooks.value = const MachineLooks());
     final f = HubFixture()
       ..appearance = {
@@ -197,7 +197,8 @@ void main() {
     await flush(tester);
     await flush(tester);
     expect(ground(), washGround(plain, const Color(0xff34d0b6), Brightness.light), reason: '두 번 물들지 않는다');
-    expect(Theme.of(tester.element(find.text('왼쪽에서 칸을 고르면 여기 열려요'))).scaffoldBackgroundColor, plain);
+    expect(Theme.of(tester.element(find.text('왼쪽에서 칸을 고르면 여기 열려요'))).scaffoldBackgroundColor,
+        washGround(plain, const Color(0xff34d0b6), Brightness.light, of: WashOf.pane));
   });
 
   testWidgets('아이패드에서 기기를 고르면 오른쪽 판도 그 기기로 가고, 돌아오면 보던 칸이다', (tester) async {

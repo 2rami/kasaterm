@@ -101,7 +101,7 @@ void main() {
       }
       expect(walked, findsOneWidget);
       final framed = {for (final f in tester.widgetList<SignalFrame>(find.byType(SignalFrame))) f.signal};
-      expect(framed, {null, PaneSignal.yours, PaneSignal.trouble, PaneSignal.compacting, PaneSignal.behind});
+      expect(framed, {null, ...PaneSignal.values});
       expect(find.text('62%'), findsOneWidget);
       expect(find.text('12분'), findsOneWidget);
       for (final word in ['확인', '오류', '완료']) {

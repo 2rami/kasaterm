@@ -49,6 +49,9 @@ extension PaneSignalLook on PaneSignal {
     PaneSignal.behind => '백그라운드',
   };
 
+  /// 사람을 부르는 상태.
+  bool get calls => this == PaneSignal.yours || this == PaneSignal.trouble || this == PaneSignal.done;
+
   /// 안쪽 판이 숨쉬는 주기. 내 차례가 끝남보다 두 배 빠르다.
   Duration? get period => switch (this) {
     PaneSignal.yours => const Duration(seconds: 1),
@@ -86,6 +89,7 @@ class SignalFrame extends StatefulWidget {
     required this.radius,
     this.percent,
     this.fill = true,
+    this.plate = false,
     this.inset = EdgeInsets.zero,
     required this.child,
   });
@@ -96,6 +100,9 @@ class SignalFrame extends StatefulWidget {
   /// 압축 진행률(0–100). 모르면 옅은 둘레만 선다.
   final int? percent;
   final bool fill;
+
+  /// 방 목록의 칸 — 부르는 상태는 테 없이 판만 그 색으로 숨쉰다(데스크톱 `PaneSignal::glow`).
+  final bool plate;
 
   /// 테두리를 [child] 안쪽으로 들인다 — 판 가장자리까지 차는 줄에서 이웃 줄과 겹치지 않게.
   final EdgeInsets inset;
@@ -156,9 +163,18 @@ class _SignalFrameState extends State<SignalFrame> with TickerProviderStateMixin
       ),
       child: CustomPaint(
         painter: widget.fill
-            ? _FillPainter(signal, tone, widget.radius, widget.inset, _breath, still: Look.still(context))
+            ? _FillPainter(
+                signal,
+                tone,
+                // 칸의 판은 보는 테두리 밑까지 찬다.
+                widget.plate ? widget.radius + widget.inset.left : widget.radius,
+                widget.plate ? EdgeInsets.zero : widget.inset,
+                _breath,
+                still: Look.still(context),
+                plate: widget.plate,
+              )
             : null,
-        foregroundPainter: _EdgePainter(signal, tone, widget.radius, widget.inset, widget.percent),
+        foregroundPainter: widget.plate && signal.calls ? null : _EdgePainter(signal, tone, widget.radius, widget.inset, widget.percent),
         child: widget.child,
       ),
     );
@@ -174,8 +190,15 @@ double pulseAt(double x) {
   return 0;
 }
 
+/// 방 목록 칸의 판에 상태 색을 섞는 몫. [beat] 는 숨의 자리(0–1).
+double glowAt(PaneSignal signal, double beat) => switch (signal) {
+  PaneSignal.yours || PaneSignal.done => 0.10 + 0.32 * beat,
+  PaneSignal.trouble => 0.18,
+  _ => 0,
+};
+
 class _FillPainter extends CustomPainter {
-  _FillPainter(this.signal, this.tone, this.radius, this.inset, this.breath, {required this.still})
+  _FillPainter(this.signal, this.tone, this.radius, this.inset, this.breath, {required this.still, required this.plate})
     : super(repaint: breath);
 
   final PaneSignal signal;
@@ -183,11 +206,11 @@ class _FillPainter extends CustomPainter {
   final double radius;
   final EdgeInsets inset;
   final Animation<double> breath;
-  final bool still;
+  final bool still, plate;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final alpha = switch (signal) {
+    final alpha = plate ? glowAt(signal, still ? 1 : pulseAt(breath.value)) : switch (signal) {
       PaneSignal.yours || PaneSignal.done => still ? 90 / 255 : (30 + 120 * pulseAt(breath.value)) / 255,
       PaneSignal.trouble => 38 / 255,
       _ => 0.0,
@@ -201,7 +224,7 @@ class _FillPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_FillPainter old) =>
-      old.signal != signal || old.tone != tone || old.radius != radius || old.inset != inset || old.still != still;
+      old.signal != signal || old.tone != tone || old.radius != radius || old.inset != inset || old.still != still || old.plate != plate;
 }
 
 class _EdgePainter extends CustomPainter {
@@ -282,7 +305,9 @@ class CellMark extends StatelessWidget {
 
   /// 쉬는 맨 셸은 말할 것이 없다.
   static CellMark? of(Pane p, PaneSignal? signal) => switch (signal) {
-    PaneSignal.yours || PaneSignal.trouble || PaneSignal.done => CellMark._(signal!.word, signal: signal, strong: true),
+    // 묻는 칸은 기다린 시간을 말한다. 갓 물었거나 시간을 안 주는 이전 버전 기기는 낱말이다.
+    PaneSignal.yours => CellMark._(elapsedLabel(p.waitingSecs) ?? signal!.word, signal: signal, strong: true),
+    PaneSignal.trouble || PaneSignal.done => CellMark._(signal!.word, signal: signal, strong: true),
     PaneSignal.compacting => CellMark._(p.compactPct == null ? '압축' : '${p.compactPct}%',
         motion: MarkMotion.squeeze, tone: PaneSignal.compacting.tone, strong: true),
     PaneSignal.behind => _behind(p),

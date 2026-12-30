@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 
 import 'contrast.dart';
+import 'device_tint.dart';
 import 'glyphs.dart';
 
 /// 기기의 얼굴(색·아이콘) — 데스크톱 설정 「기기 색」「기기 아이콘」과 같은 값을 쓴다. 폰이 이름으로
@@ -21,6 +22,7 @@ class MachineLooks {
     this.names = const {},
     this.rootId,
     this.ids = const {},
+    this.tint = const DeviceTint(),
   });
 
   /// 데스크톱 `DEVICE_COLOR_PRESETS` — 이전 버전이 `device_presets` 를 안 줄 때만 쓴다.
@@ -51,12 +53,16 @@ class MachineLooks {
   /// 정규화한 기기 이름 → id. `~id` 길로 닿는 기계를 허브가 알려 준다 — 거울 칩처럼 이름만 든 자리가 쓴다.
   final Map<String, String> ids;
 
+  /// 기기 색을 앱에 입히는 정도.
+  final DeviceTint tint;
+
   /// `appearance` 는 `settings/values` 의 `appearance`, `deviceIcons`·`deviceNames` 는 계정 설정의
   /// `device_icons`·`device_names`. [deviceNames] 가 null 이면 `appearance.device_names` 를 쓴다.
   factory MachineLooks.parse({
     Object? appearance,
     Object? deviceIcons,
     Object? deviceNames,
+    Object? account,
     String? rootId,
   }) {
     final a = appearance is Map ? appearance : const {};
@@ -91,6 +97,7 @@ class MachineLooks {
       // 계정 값을 받았으면 그것이 정본이다. 못 받았으면(계정 없이 붙은 폰·옛 관문) 기준 기기가 든 사본.
       names: parseDeviceNames(deviceNames ?? a['device_names']),
       rootId: rootId == null || rootId.isEmpty ? null : rootId,
+      tint: DeviceTint.parse(account),
     );
   }
 
@@ -102,6 +109,7 @@ class MachineLooks {
     names: names ?? this.names,
     rootId: rootId,
     ids: ids ?? this.ids,
+    tint: tint,
   );
 
   /// 기기 id — [local] 이면 기준 기기, `~id` 길이면 그 id, 아니면 허브가 알려 준 이름 표.

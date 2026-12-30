@@ -9,6 +9,7 @@ import 'app_release.dart';
 import 'claude_login.dart';
 import 'conversation.dart' show ModLive;
 import 'device_shape.dart' show originFrom;
+import 'device_tint.dart';
 import 'kasanet.dart';
 import 'kasanet_native.dart';
 import 'machine_look.dart';
@@ -45,6 +46,7 @@ class Pane {
     this.machine,
     this.kind,
     this.waitingFor,
+    this.waitingSecs,
     this.error,
     this.idleSecs,
     this.doneUntilMs,
@@ -88,6 +90,9 @@ class Pane {
   /// 사람을 부르는 것은 앞의 둘뿐이다([needsYou]).
   final String? kind;
   final String? waitingFor;
+
+  /// 사람을 기다린 지 몇 초. 이전 버전 기기는 안 준다.
+  final int? waitingSecs;
 
   /// 턴이 오류로 멈췄을 때 데스크톱이 본 실제 문구(한도·재설정 시각, API 오류, 로그인 만료).
   /// 그 칸의 `status` 는 `idle` 로 오므로 이것이 있어야 「쉬는 중」과 「멈춤」이 갈린다.
@@ -194,6 +199,13 @@ class Pane {
       const {'waiting', 'attention', 'blocked'}.contains(status) &&
       (kind == 'permission' || kind == 'question');
 
+  /// 사람에게 묻는 말 한 줄. 묻지 않으면 null.
+  String? get ask {
+    if (!needsYou) return null;
+    final line = (waitingFor ?? '').split('\n').map((l) => l.trim()).where((l) => l.isNotEmpty).firstOrNull;
+    return line ?? (kind == 'permission' ? '승인 대기' : '답 기다림');
+  }
+
   /// 도는 중 — 데스크톱 사이드바 다른 기기 줄과 같은 낱말 둘. `unknown`·빈 상태(셸)는 쉬는 것이다.
   bool get isBusy => status == 'working' || isCompacting;
   bool get isCompacting => status == 'compacting';
@@ -265,6 +277,7 @@ class Pane {
     machine: machine,
     kind: j['kind'] as String?,
     waitingFor: j['waiting_for'] as String?,
+    waitingSecs: (j['waiting_secs'] as num?)?.toInt(),
     error: switch ((j['error'] as String?)?.trim()) {
       final String text when text.isNotEmpty => text,
       _ => null,
@@ -1229,6 +1242,7 @@ class Server {
     Object? appearance;
     Object? icons;
     Object? names;
+    Object? settings;
     String? rootId;
     await Future.wait([
       () async {
@@ -1246,20 +1260,21 @@ class Server {
         final a = account;
         if (a == null) return;
         try {
-          // `device_names` 는 옵트인 키 — 이름을 대야 관문이 싣는다.
+          // 옵트인 키들 — 이름을 대야 관문이 싣는다.
           final res = await _client
-              .get(a.origin.resolve('/relay/account-sync'), headers: {'x-kasa-sync-keys': 'device_names'})
+              .get(a.origin.resolve('/relay/account-sync'), headers: {'x-kasa-sync-keys': ['device_names', ...DeviceTint.keys].join(',')})
               .timeout(const Duration(seconds: 10));
           if (res.statusCode != 200) return;
           final j = jsonDecode(utf8.decode(res.bodyBytes));
           if (j is Map && j['settings'] is Map) {
+            settings = j['settings'];
             icons = (j['settings'] as Map)['device_icons'];
             names = (j['settings'] as Map)['device_names'] ?? const <String, String>{};
           }
         } catch (_) {}
       }(),
     ]);
-    return MachineLooks.parse(appearance: appearance, deviceIcons: icons, deviceNames: names, rootId: rootId);
+    return MachineLooks.parse(appearance: appearance, deviceIcons: icons, deviceNames: names, account: settings, rootId: rootId);
   }
 
   /// 기준 기기의 id(`/version` 의 `machine_id`). 이전 버전·끊김이면 null.

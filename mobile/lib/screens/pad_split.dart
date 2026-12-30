@@ -173,7 +173,15 @@ class _PadSplitState extends State<PadSplit> {
                             pages: [
                               MaterialPage<void>(
                                 key: const ValueKey('pad-empty'),
-                                child: _Empty(onOpen: (r) => _show(r.key, r.page)),
+                                // 연 칸은 제 화면이 제 기기 색으로 물든다. 빈 판은 펴 둔 기기의 색이다.
+                                child: ValueListenableBuilder<Color?>(
+                                  valueListenable: shownDeviceColor,
+                                  builder: (context, tint, child) => DeviceWash(tint: tint, pane: true, child: child!),
+                                  child: Builder(builder: (context) => ColoredBox(
+                                    color: Theme.of(context).scaffoldBackgroundColor,
+                                    child: _Empty(onOpen: (r) => _show(r.key, r.page)),
+                                  )),
+                                ),
                               ),
                               if (page != null)
                                 MaterialPage<void>(

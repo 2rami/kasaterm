@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show mapEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -528,9 +529,12 @@ class _HubScreenState extends State<HubScreen> with HubInteractions implements P
       // 아이패드는 바깥(PadSplit)이 바탕 한 장을 그려 거기서 물들인다.
       final outer = context.dependOnInheritedWidgetOfExactType<PlainBackdrop>()?.clear ?? false;
       final tint = _deviceTint();
-      if (shownDeviceColor.value != tint) {
+      final colors = _deviceColors();
+      if (shownDeviceColor.value != tint || !mapEquals(deviceColors.value, colors)) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted) shownDeviceColor.value = tint;
+          if (!mounted) return;
+          shownDeviceColor.value = tint;
+          deviceColors.value = colors;
         });
       }
       final screen = DeviceWash(
@@ -740,6 +744,19 @@ class _HubScreenState extends State<HubScreen> with HubInteractions implements P
     if (devices.length < 2) return null;
     final shown = devices.where((d) => d.key == _shownKey(devices)).firstOrNull;
     return shown != null && shown.online ? shown.color : null;
+  }
+
+  /// 연 칸이 제 기기의 색을 찾는 표. 칸은 기기 이름이 아니라 route 를 든다.
+  Map<String?, Color> _deviceColors() {
+    final devices = {for (final d in _devices()) if (d.online) d.key: d.color};
+    if (_devices().length < 2) return const {};
+    return {
+      for (final s in _model.sections)
+        if (devices[s.machine ?? ''] case final color?) ...{
+          s.route: color,
+          for (final p in [...s.rooms.expand((r) => r.panes), ...s.webShells]) p.machine: color,
+        },
+    };
   }
 
   /// 고를 수 있는 기기들 — 이름 뒤의 목록과 기기 줄이 함께 쓴다.

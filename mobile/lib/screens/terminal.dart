@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 import '../background_grace.dart';
+import '../device_wash.dart';
 import '../device_shape.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -47,7 +48,7 @@ import 'controls.dart';
 import '../glyphs.dart';
 
 /// 학생 하나의 화면. 위는 격자(또는 그림), 아래는 키 줄과 답장 입력창.
-class TerminalScreen extends StatefulWidget {
+class TerminalScreen extends StatelessWidget {
   const TerminalScreen({
     super.key,
     required this.server,
@@ -87,12 +88,21 @@ class TerminalScreen extends StatefulWidget {
   final SharedDrop? initialShare;
 
   @override
-  State<TerminalScreen> createState() => _TerminalScreenState();
+  Widget build(BuildContext context) => DeviceWash.ofPane(route: pane.machine, child: _Terminal(this));
 }
 
-class _TerminalScreenState extends State<TerminalScreen> {
+class _Terminal extends StatefulWidget {
+  const _Terminal(this.screen);
+
+  final TerminalScreen screen;
+
+  @override
+  State<_Terminal> createState() => _TerminalScreenState();
+}
+
+class _TerminalScreenState extends State<_Terminal> {
   late final TermSession _session =
-      widget.session ?? TermSession(widget.server, widget.pane);
+      widget.screen.session ?? TermSession(widget.screen.server, widget.screen.pane);
   final _input = TextEditingController();
   final _inputFocus = FocusNode();
 
@@ -125,7 +135,7 @@ class _TerminalScreenState extends State<TerminalScreen> {
   /// 지금의 pane — 열 때 받은 것으로 시작해 목록을 다시 받아 갈아 끼운다. 셸에서
   /// claude 를 띄우면 이름·얼굴·상태가 따라오고, 사진 버튼도 그때 켜진다(2026-09-17
   /// 지적 「머리글은 셸인데 버튼은 되는데?」·「학생 이미지 안 보여」).
-  late Pane _pane = widget.pane;
+  late Pane _pane = widget.screen.pane;
   Timer? _paneTimer;
   bool _paneRefreshing = false;
   (String, String?, int?)? _readView;
@@ -134,7 +144,7 @@ class _TerminalScreenState extends State<TerminalScreen> {
 
   /// 바로 치기(기본) — 확정된 글자가 곧바로 화면의 입력상자에 붙는다. 끄면 아래
   /// 칸에 적어 두었다 한 번에 보낸다(긴 글을 다듬을 때).
-  late bool _live = widget.initialTermDraft.isEmpty;
+  late bool _live = widget.screen.initialTermDraft.isEmpty;
   final _liveInput = LiveInput();
   String _composing = '';
   DateTime _lastLiveSend = DateTime.fromMillisecondsSinceEpoch(0);
@@ -259,7 +269,7 @@ class _TerminalScreenState extends State<TerminalScreen> {
 
   /// 지금 보는 쪽 — 화면마다 따로다(아이패드 여러 열이 서로의 쪽을 끌고 가지 않게).
   late final _facing = ValueNotifier<PaneView>(
-    widget.initialView ?? PaneView.chat,
+    widget.screen.initialView ?? PaneView.chat,
   );
 
   /// 터미널(0) ↔ 대화(1) 두 쪽. 손가락은 PageView 가 아니라 [_ViewSwipe] 가 받는다 —
@@ -284,9 +294,9 @@ class _TerminalScreenState extends State<TerminalScreen> {
   Timer? _rotateCheck;
 
   void _keepSpot() {
-    if (widget.server.isClosed) return;
+    if (widget.screen.server.isClosed) return;
     unawaited(const ResumeSpotStore().save(ResumeSpot(
-      scope: widget.server.resumeScope,
+      scope: widget.screen.server.resumeScope,
       pane: _pane.id,
       machine: _pane.machine,
       view: _facing.value.name,
@@ -299,8 +309,8 @@ class _TerminalScreenState extends State<TerminalScreen> {
   @override
   void initState() {
     super.initState();
-    _chatInput.text = widget.initialChatDraft;
-    _input.text = widget.initialTermDraft;
+    _chatInput.text = widget.screen.initialChatDraft;
+    _input.text = widget.screen.initialTermDraft;
     _lifecycle = AppLifecycleListener(onHide: _keepSpot, onResume: () {
       _readView = null;
       unawaited(_refreshPane());
@@ -313,8 +323,8 @@ class _TerminalScreenState extends State<TerminalScreen> {
     _session.connect();
     _startPaneRefresh();
     unawaited(keyBarLayout.ensureLoaded());
-    _withdrawCommands = offerPaneCommands(widget.pane.viewKey, _paneCommands);
-    if (widget.initialShare case final drop?) {
+    _withdrawCommands = offerPaneCommands(widget.screen.pane.viewKey, _paneCommands);
+    if (widget.screen.initialShare case final drop?) {
       WidgetsBinding.instance.addPostFrameCallback((_) => unawaited(_takeShare(drop)));
     }
     WidgetsBinding.instance.addPostFrameCallback((_) => unawaited(_readPane(_pane)));
@@ -331,7 +341,7 @@ class _TerminalScreenState extends State<TerminalScreen> {
     if (view == _readView) return;
     _markingView = true;
     try {
-      final ids = await widget.server.markPaneRead(pane);
+      final ids = await widget.screen.server.markPaneRead(pane);
       await PushBridge.withdraw(pane.machine, ids);
       _readView = view;
     } on ServerException {
@@ -355,10 +365,10 @@ class _TerminalScreenState extends State<TerminalScreen> {
     if (_paneRefreshing || !mounted) return;
     _paneRefreshing = true;
     try {
-      final panes = await widget.server.panes(machine: widget.pane.machine);
-      final found = panes.where((p) => p.id == widget.pane.id).firstOrNull;
+      final panes = await widget.screen.server.panes(machine: widget.screen.pane.machine);
+      final found = panes.where((p) => p.id == widget.screen.pane.id).firstOrNull;
       if (found == null || !mounted ||
-          (widget.pane.surfaceKey != null && found.surfaceKey != widget.pane.surfaceKey)) {
+          (widget.screen.pane.surfaceKey != null && found.surfaceKey != widget.screen.pane.surfaceKey)) {
         return;
       }
       unawaited(_readPane(found));
@@ -524,7 +534,7 @@ class _TerminalScreenState extends State<TerminalScreen> {
       } else {
         await _session.reply(text, chat: field == _chatInput);
       }
-      if (!mounted || widget.server.isClosed) return;
+      if (!mounted || widget.screen.server.isClosed) return;
       field.clear();
       _ctrl = false;
       _clearPending();
@@ -632,7 +642,7 @@ class _TerminalScreenState extends State<TerminalScreen> {
       if (mounted) _toast(e.message);
       return;
     }
-    if (!mounted || widget.server.isClosed) return;
+    if (!mounted || widget.screen.server.isClosed) return;
     if (enter == '\r') _clearPending();
     _toBottom();
     _inputFocus.requestFocus();
@@ -664,7 +674,7 @@ class _TerminalScreenState extends State<TerminalScreen> {
   /// 데스크톱의 × 와 같다 — 허브 판과 같은 닫기 길(일 없는 셸은 묻지 않고, 닫은 뒤 되돌리기). 닫히면 허브로 돌아간다.
   /// 확인창의 칸 줄을 눌러도 이 화면이 이미 그 칸이라 새로 띄우지 않는다.
   Future<void> _closePane(Pane pane) async {
-    final closed = await closePaneFlow(context, server: widget.server, pane: pane, onOpen: (_) {});
+    final closed = await closePaneFlow(context, server: widget.screen.server, pane: pane, onOpen: (_) {});
     if (closed && mounted) Navigator.of(context).pop();
   }
 
@@ -681,7 +691,7 @@ class _TerminalScreenState extends State<TerminalScreen> {
 
   void _showInfo(Pane pane) => unawaited(showPaneInfoSheet(
         context,
-        server: widget.server,
+        server: widget.screen.server,
         pane: pane,
         prompts: () => myPrompts(groupRows(_conversation.items)),
         jump: _jump,
@@ -861,7 +871,7 @@ class _TerminalScreenState extends State<TerminalScreen> {
                 StatusFace(
                   heroTag: 'face-${pane.machine}-${pane.id}',
                   pane: pane,
-                  server: widget.server,
+                  server: widget.screen.server,
                   size: compact ? 28 : 40,
                   live: s.state != TermState.gone,
                   ring: accent,
@@ -1040,7 +1050,7 @@ class _TerminalScreenState extends State<TerminalScreen> {
       children: [
         Expanded(
           child: _swipeArea(ShellBlocksView(
-            server: widget.server,
+            server: widget.screen.server,
             pane: pane,
             session: s,
             onTerminal: _showTerminal,
@@ -1083,7 +1093,7 @@ class _TerminalScreenState extends State<TerminalScreen> {
                 behavior: HitTestBehavior.translucent,
                 gestures: _swipeGestures,
                 child: ConversationView(
-                  server: widget.server,
+                  server: widget.screen.server,
                   conversation: _conversation,
                   jump: _jump,
                   pane: pane,
@@ -1117,7 +1127,7 @@ class _TerminalScreenState extends State<TerminalScreen> {
                     ChatComposer(
                       controller: _chatInput,
                       focusNode: _chatFocus,
-                      header: pane.cwd.isEmpty ? null : ConversationPlace(server: widget.server, pane: pane, session: s),
+                      header: pane.cwd.isEmpty ? null : ConversationPlace(server: widget.screen.server, pane: pane, session: s),
                       enabled: s.state != TermState.gone && !_sending && !_attaching,
                       onSend: () => _send(_chatInput, _chatFocus),
                       leading: _photoButton(s, pane, chat: true),
@@ -1153,7 +1163,7 @@ class _TerminalScreenState extends State<TerminalScreen> {
         onCtrl: () => setState(() => _ctrl = !_ctrl),
         onKey: _toBottom,
         onSubmit: () => setState(_clearPending),
-        onPalette: () => unawaited(showPalette(context, paneId: widget.pane.viewKey)),
+        onPalette: () => unawaited(showPalette(context, paneId: widget.screen.pane.viewKey)),
       ),
     );
     final padding = flat ? const EdgeInsets.only(left: 8) : const EdgeInsets.fromLTRB(8, 0, 8, 8);
@@ -1217,7 +1227,7 @@ class _TerminalScreenState extends State<TerminalScreen> {
       // 지우기는 소켓, 붙이기는 HTTP 라 순서가 보장되지 않는다 — 붙인 사진이 먼저 닿으면 지우기에 같이 쓸린다.
       await Future<void>.delayed(TermSession.enterGap);
       for (final p in keep) {
-        await widget.server.pasteImage(pane.id, p, machine: pane.machine);
+        await widget.screen.server.pasteImage(pane.id, p, machine: pane.machine);
         pasted++;
       }
       for (final f in _pendingFiles) {
@@ -1257,10 +1267,10 @@ class _TerminalScreenState extends State<TerminalScreen> {
           }
         }
         if (png != null) {
-          await widget.server.pasteImage(pane.id, png, machine: pane.machine);
+          await widget.screen.server.pasteImage(pane.id, png, machine: pane.machine);
           if (mounted) setState(() => _pendingPhotos.add(png!));
         } else {
-          final path = await widget.server.attachFile(pane.id, f.name, bytes, machine: pane.machine);
+          final path = await widget.screen.server.attachFile(pane.id, f.name, bytes, machine: pane.machine);
           if (!await _waitSendable(session)) throw const ServerException('연결이 끊겨 파일 경로를 넣지 못했어요.');
           session.sendText(_pathPaste(path));
           if (mounted) setState(() => _pendingFiles.add((name: f.name, path: path)));
@@ -1300,11 +1310,11 @@ class _TerminalScreenState extends State<TerminalScreen> {
   }
 
   Widget _photoButton(TermSession s, Pane pane, {bool chat = false}) => PhotoAttachmentButton(
-    server: widget.server,
+    server: widget.screen.server,
     pane: pane,
     // 대화 보기는 입력줄 위 미리보기가 같은 말을 한다 — 알림 띠가 입력줄을 덮지 않게.
     confirm: !chat,
-    pickImage: widget.pickImage ?? pickAttachmentImage,
+    pickImage: widget.screen.pickImage ?? pickAttachmentImage,
     enabled:
         s.state == TermState.connected &&
         !_sending &&
@@ -1320,7 +1330,7 @@ class _TerminalScreenState extends State<TerminalScreen> {
       _pendingPhotos.add(photo);
       _bottomTick++;
     }),
-    pickFiles: widget.pickFiles ?? (canPickFiles ? pickAttachmentFiles : null),
+    pickFiles: widget.screen.pickFiles ?? (canPickFiles ? pickAttachmentFiles : null),
     onFiles: (files) => _attachLocal(files, chat: chat),
   );
 
@@ -1333,7 +1343,7 @@ class _TerminalScreenState extends State<TerminalScreen> {
     );
     final pane = _pane;
     return WrappedCanvas(
-      onOpenLink: (href) => showResultLink(context, widget.server, href, cwd: pane.cwd, machine: pane.machine),
+      onOpenLink: (href) => showResultLink(context, widget.screen.server, href, cwd: pane.cwd, machine: pane.machine),
       grid: s.grid,
       images: s.images,
       history: s.history,
@@ -1341,12 +1351,12 @@ class _TerminalScreenState extends State<TerminalScreen> {
       version: s.grid.version + s.historyVersion,
       palette: palette,
       bottomTick: _bottomTick,
-      initialScroll: widget.initialScroll,
+      initialScroll: widget.screen.initialScroll,
       composing: _live ? _composing : null,
       onViewport: s.setViewport,
       onWheel: s.scrollsApp ? s.wheel : null,
       fullScreen: s.grid.alt,
-      artServer: widget.server,
+      artServer: widget.screen.server,
       artMachine: pane.machine,
       // 웹 셸엔 학생이 없다 — 데스크톱 pane 만 학생 꾸밈을 입는다.
       student: pane.isWebShell

@@ -267,7 +267,8 @@ class _Subagents extends StatelessWidget {
   }
 }
 
-/// 칸 하나 — 얼굴, 하는 일, 상태 그림과 낱말이 한 번씩만 선다. 색은 부르는 칸에만 칠한다.
+/// 칸 하나 — 얼굴, 하는 일, 상태 그림과 낱말이 한 번씩만 선다. 조용한 칸에는 판이 없다. 판은 보는 칸과 사람을 부르는 칸에만 서고
+/// 부르는 판은 그 색으로 숨쉰다(데스크톱 `room_row::cell`).
 ///
 /// 탭이 여럿인 칸은 좌우로 넘겨 본다 — 탭마다 작은 얼굴을 줄 세우면 손가락으로 못 집는다. 한 번에 한 학생, 밑의 점이 몇째인지 말한다.
 class HubCell extends StatefulWidget {
@@ -339,7 +340,7 @@ class _HubCellState extends State<HubCell> {
         ? null
         : paneSignalOf(p, unseen: UnseenDone.of(context, p), behindTab: behindTab);
     // 점선은 못 본 끝남에 가려지지 않는다 — 말은 「완료」인데 뒤에서 아직 도는 칸이 쉬는 칸처럼 보인다.
-    final edge = signal != PaneSignal.done ? signal : (p!.bgActive || behindTab ? PaneSignal.behind : null);
+    final alsoBehind = signal == PaneSignal.done && (p!.bgActive || behindTab);
     final corners = BorderRadius.circular(Look.cellRadius);
     final body = Material(
       color: Colors.transparent,
@@ -369,21 +370,25 @@ class _HubCellState extends State<HubCell> {
       ),
     );
     final here = p != null && widget.current == p.viewKey;
+    Widget frame(PaneSignal? signal, Widget child) => SignalFrame(
+      signal: signal,
+      plate: true,
+      radius: here ? Look.cellRadius - 3 : Look.cellRadius,
+      inset: here ? const EdgeInsets.all(3) : EdgeInsets.zero,
+      percent: p?.compactPct,
+      child: child,
+    );
     final cell = DecoratedBox(
-      decoration: TwinTone.of(context).plate(corners),
+      decoration: here ? TwinTone.of(context).plate(corners) : const BoxDecoration(),
       child: DecoratedBox(
         position: DecorationPosition.foreground,
         decoration: BoxDecoration(
           borderRadius: corners,
           border: here ? Border.all(color: studentAccent(context, p, null), width: Look.signalEdge) : null,
         ),
-        child: SignalFrame(
-          // 끝난 칸은 그림과 낱말로만 말한다 — 테까지 두르면 부르는 칸이 묻힌다.
-          signal: edge,
-          radius: here ? Look.cellRadius - 3 : Look.cellRadius,
-          inset: here ? const EdgeInsets.all(3) : EdgeInsets.zero,
-          percent: p?.compactPct,
-          child: p == null || !widget.online
+        child: frame(
+          signal,
+          p == null || !widget.online
               ? body
               : WorkWeather(
                   key: ValueKey(p.viewKey),
@@ -392,7 +397,7 @@ class _HubCellState extends State<HubCell> {
                   doneUntilMs: p.doneUntilMs,
                   machine: p.machine,
                   radius: corners,
-                  child: body,
+                  child: alsoBehind ? frame(PaneSignal.behind, body) : body,
                 ),
         ),
       ),
@@ -458,6 +463,17 @@ class _HubCellState extends State<HubCell> {
         ],
       ],
     );
+    final ask = signal == PaneSignal.yours ? p.ask : null;
+    Widget askLine() => Text(
+      ask!,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: theme.textTheme.labelSmall?.copyWith(
+        fontSize: Look.cellText - 1,
+        color: scheme.onSurface.withValues(alpha: 0.86),
+        fontWeight: FontWeight.w400,
+      ),
+    );
     if (widget.row) {
       final who = p.isShell ? p.subtitle : p.displayName;
       final under = [if (who != p.mapTitle) who, if (p.isBusy) ?p.busyDetail].where((s) => s.isNotEmpty).join(' · ');
@@ -473,7 +489,8 @@ class _HubCellState extends State<HubCell> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   title(1),
-                  if (under.isNotEmpty) ...[
+                  if (ask != null) ...[const SizedBox(height: 2), askLine()]
+                  else if (under.isNotEmpty) ...[
                     const SizedBox(height: 2),
                     Text(
                       under,
@@ -511,7 +528,15 @@ class _HubCellState extends State<HubCell> {
               children: [
                 face,
                 const SizedBox(width: 9),
-                Expanded(child: title(1)),
+                Expanded(
+                  child: ask == null
+                      ? title(1)
+                      : Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [title(1), const SizedBox(height: 1), askLine()],
+                        ),
+                ),
                 if (mark != null) ...[
                   const SizedBox(width: 8),
                   ConstrainedBox(constraints: BoxConstraints(maxWidth: wide * 0.42), child: mark),
@@ -532,7 +557,8 @@ class _HubCellState extends State<HubCell> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     // 나란한 칸은 좁아 한 줄이면 몇 글자 만에 잘린다 — 자리가 있으면 두 줄로 편다.
-                    title(box.maxHeight >= Look.cellStackH - 2 * Look.cellGap ? 2 : 1),
+                    title(ask == null && box.maxHeight >= Look.cellStackH - 2 * Look.cellGap ? 2 : 1),
+                    if (ask != null && box.maxHeight >= Look.cellStackH - 2 * Look.cellGap) askLine(),
                     if (mark != null) ...[const SizedBox(height: 2.5), mark],
                   ],
                 ),

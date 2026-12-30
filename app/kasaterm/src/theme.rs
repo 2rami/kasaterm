@@ -2393,6 +2393,10 @@ mod roster_tests {
         assert!(tinted[0] > tinted[1] && tinted[1] >= tinted[2], "노란 기기는 따뜻해진다: {tinted:?}");
         assert!(sum(tinted) < sum(dark), "본디 바탕보다 깊다: {tinted:?}");
         assert_eq!(washed(dark, amber, 0.86, 0.0, false), dark, "진하기 0 은 본디 바탕이다");
+        // 폰(`device_wash.dart`)이 같은 식을 쓴다 — 두 쪽 시험이 같은 값을 본다.
+        let mint = [52, 208, 182, 255];
+        assert_eq!(washed([42, 50, 60, 255], mint, 0.86, 0.046, false), [3, 45, 47, 255]);
+        assert_eq!(washed([37, 44, 53, 255], mint, 0.80, 0.028, false), [11, 33, 35, 255]);
         // 자동으로 배정하는 색끼리는 바탕만 봐도 어느 기기인지 갈린다. 칸은 옅어서 사이드바만큼 벌어지지는 않는다.
         for (level, chroma, least) in [(0.86, 0.046, 16), (0.80, 0.028, 8)] {
             let grounds: Vec<_> = crate::render::pane_identity::DEVICE_COLOR_PRESETS.iter().map(|(name, tint)| (name, washed(dark, *tint, level, chroma, false))).collect();
