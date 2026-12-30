@@ -4,17 +4,17 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
     <channel>
         <title>kasaterm</title>
         <item>
-            <title>0.2.425</title>
-            <pubDate>Wed, 30 Dec 2026 20:12:14 +0900</pubDate>
+            <title>0.2.426</title>
+            <pubDate>Wed, 30 Dec 2026 20:27:49 +0900</pubDate>
             <link>https://github.com/2rami/kasaterm</link>
-            <sparkle:version>0.2.425</sparkle:version>
-            <sparkle:shortVersionString>0.2.425</sparkle:shortVersionString>
+            <sparkle:version>0.2.426</sparkle:version>
+            <sparkle:shortVersionString>0.2.426</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>11.0</sparkle:minimumSystemVersion>
             <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
-            <enclosure url="https://github.com/2rami/kasaterm/releases/download/v0.2.425/kasaterm-v0.2.425.dmg" length="113356734" type="application/octet-stream" sparkle:edSignature="PONVk62KCAXuK3jQxwp926b3zjtoQiyUhlMvL7T1egp2oLDRkyWGQgrI7pllMUAEaoaQ6qP0wEP+x68aWha1Aw=="></enclosure>
+            <enclosure url="https://github.com/2rami/kasaterm/releases/download/v0.2.426/kasaterm-v0.2.426.dmg" length="113485855" type="application/octet-stream" sparkle:edSignature="wcXwktcQ/C9plfLwyK7D63Ra5Wa3pGauGLRQ+WNu8XBRVhL4tqvzegT98k7kNILNky0mS5UUPhZMWmgn8BbEDA=="></enclosure>
         </item>
     </channel>
 </rss><!-- sparkle-signatures:
-edSignature: h/XxRWv7Py3oH8MuwyiIpoANwdiLj4cQfsMifeoNfhXAzSfV2OmwkeUUVRgQZZDaub9QQqYmzdZkcChd1oTcDg==
+edSignature: l9w6ExrBIHdFJxTSPPnVpQn5KCq1p7BJFnPQtxtqgswxvExHdNRqCM98NZbVmbFVZV8XJT9J0BVFH1Uy+puvDA==
 length: 1193
 -->
