@@ -335,10 +335,12 @@ jobs:
           DMG_NAME="kasaterm-$VERSION.dmg"
           # 셀프 러너의 $TMPDIR 은 아무도 안 비워 설치 파일이 실행마다 남는다. RUNNER_TEMP 는 러너가 job 마다 비운다.
           DL="$(mktemp -d "$RUNNER_TEMP/verify.XXXXXX")"
-          for i in $(seq 1 120); do
-            if gh release download "$VERSION" -p "$DMG_NAME" -D "$DL" --clobber 2>/dev/null; then break; fi
-            [[ "$i" == 120 ]] && { echo "::error::60분 안에 $DMG_NAME 이 릴리스에 안 올라왔다 — 미니(tools/release)가 올린다"; exit 1; }
-            sleep 30
+          # `gh release create` 는 초안에 파일을 올린 뒤 공개로 바꾼다. 파일만 보고 넘어가면 다음 job 이 아직 초안인 릴리스를 만난다.
+          for i in $(seq 1 360); do
+            if [[ "$(gh release view "$VERSION" --json isDraft -q .isDraft 2>/dev/null)" == "false" ]] \
+              && gh release download "$VERSION" -p "$DMG_NAME" -D "$DL" --clobber 2>/dev/null; then break; fi
+            [[ "$i" == 360 ]] && { echo "::error::60분 안에 $DMG_NAME 이 릴리스에 안 올라왔다 — 미니(tools/release)가 올린다"; exit 1; }
+            sleep 10
           done
           DMG="$DL/$DMG_NAME"
           ACTUAL_PRERELEASE="$(gh release view "$VERSION" --json isPrerelease -q .isPrerelease)"
