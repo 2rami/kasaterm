@@ -48,6 +48,18 @@ class HubRoom {
   /// 데스크톱 창의 가로÷세로 — 미니맵을 그 모양대로 그린다.
   final double? aspect;
 
+  /// [viewKey] 옆의 다른 칸들 — 배치의 자리 차례(위에서 아래, 왼쪽에서 오른쪽), 자리를 모르는 칸은 뒤에. 한 자리의 탭은 앞 탭만 센다.
+  List<Pane> mates(String viewKey) {
+    final own = panes.where((p) => p.viewKey == viewKey).firstOrNull?.id;
+    final byId = {for (final p in panes) p.id: p};
+    final placed = {for (final r in rects) ...r.seated};
+    final seats = [...rects]..sort((a, b) => a.y != b.y ? a.y.compareTo(b.y) : a.x.compareTo(b.x));
+    return [
+      ...[for (final r in seats) if (!r.seated.contains(own)) byId[r.front]].nonNulls,
+      for (final p in panes) if (p.id != own && !placed.contains(p.id)) p,
+    ];
+  }
+
   HubRoom visible(Set<String> hidden) {
     if (!panes.any((pane) => hidden.contains(pane.viewKey))) return this;
     final kept = panes.where((pane) => !hidden.contains(pane.viewKey)).toList();

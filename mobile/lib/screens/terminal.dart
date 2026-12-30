@@ -20,6 +20,7 @@ import '../hardware_keys.dart';
 import '../key_bar_prefs.dart';
 import '../live_input.dart';
 import '../resume_spot.dart';
+import '../room_faces.dart';
 import '../push.dart';
 import '../apple_look.dart';
 import 'pad_split.dart';
@@ -100,6 +101,9 @@ class TerminalScreen extends StatelessWidget {
     return true;
   }
 
+  @visibleForTesting
+  static void forgetDrafts() => _TerminalScreenState._left.clear();
+
   @override
   Widget build(BuildContext context) => DeviceWash.ofPane(route: pane.machine, child: _Terminal(this));
 }
@@ -116,6 +120,11 @@ class _Terminal extends StatefulWidget {
 class _TerminalScreenState extends State<_Terminal> {
   /// 지금 떠 있는 화면들 — 공유가 이미 연 칸을 찾는다.
   static final _screens = <_TerminalScreenState>[];
+
+  /// 보내지 않고 떠난 대화 글(칸 → 글). 얼굴을 눌러 옆 칸에 다녀와도 쓰던 글이 남는다.
+  static final _left = <String, String>{};
+
+  List<Pane> get _mates => RoomHost.current?.roomMates(widget.screen.pane.viewKey) ?? const [];
 
   late final TermSession _session =
       widget.screen.session ?? TermSession(widget.screen.server, widget.screen.pane);
@@ -325,7 +334,8 @@ class _TerminalScreenState extends State<_Terminal> {
   @override
   void initState() {
     super.initState();
-    _chatInput.text = widget.screen.initialChatDraft;
+    final left = _left.remove(widget.screen.pane.viewKey);
+    _chatInput.text = widget.screen.initialChatDraft.isNotEmpty ? widget.screen.initialChatDraft : left ?? '';
     _input.text = widget.screen.initialTermDraft;
     _lifecycle = AppLifecycleListener(onHide: _keepSpot, onResume: () {
       _readView = null;
@@ -490,6 +500,7 @@ class _TerminalScreenState extends State<_Terminal> {
   @override
   void dispose() {
     _screens.remove(this);
+    if (_chatInput.text.trim().isNotEmpty) _left[widget.screen.pane.viewKey] = _chatInput.text;
     _withdrawCommands();
     _rotateCheck?.cancel();
     _lifecycle.dispose();
@@ -823,7 +834,7 @@ class _TerminalScreenState extends State<_Terminal> {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: Listenable.merge([_session, _facing]),
+    listenable: Listenable.merge([_session, _facing, RoomHost.current?.roomChanges]),
     builder: (context, _) {
       final theme = Theme.of(context);
       final scheme = theme.colorScheme;
@@ -846,7 +857,12 @@ class _TerminalScreenState extends State<_Terminal> {
       }
       // 자판이 뜨면 머리를 앱바 한 줄로 접는다 — 글 보이는 높이가 307pt(35%)까지 줄었다. 아이패드 나뉜 화면도
       // 늘 접는다 — 폰 머리 56 에 얼굴 40 은 터미널 위에 큰 띠로 얹혀 보였다(Rex 는 작은 알약 몇 개뿐이다).
-      final compact = MediaQuery.viewInsetsOf(context).bottom > 0 || PadSplit.inDetail(context);
+      final beside = PadSplit.inDetail(context);
+      final compact = MediaQuery.viewInsetsOf(context).bottom > 0 || beside;
+      // 아이패드에서 목록이 펴져 있으면 배치도가 옆에 있다.
+      final mates = beside && !PadSplit.listFolded(context) ? const <Pane>[] : _mates;
+      final row = !compact && mates.isNotEmpty;
+      final barH = (compact ? Look.tap : Look.appBarH) + (row ? RoomFaces.extent : 0);
       final ground = chat
           ? theme.scaffoldBackgroundColor
           : TerminalPalette.forViewer(context, mode: phoneThemeMode.value, source: s.tokens).bg;
@@ -863,12 +879,18 @@ class _TerminalScreenState extends State<_Terminal> {
             leading: PadSplit.listToggle(context),
             titleSpacing: 0,
             toolbarHeight: compact ? Look.tap : Look.appBarH,
+            bottom: !row
+                ? null
+                : PreferredSize(
+                    preferredSize: const Size.fromHeight(RoomFaces.extent),
+                    child: _faces(mates, Axis.horizontal),
+                  ),
             // 일하는 칸의 비는 본문을 덮지 않고 머리줄에 떨어져 밑선에서 튄다 — 데스크톱 창과 같다. 글과 단추 뒤로 지난다.
             // 대화 쪽은 대화가 제 위쪽 바탕을 그린다 — 붙는 말이 그 위에 떠야 한다.
             flexibleSpace: ColoredBox(color: chat ? Colors.transparent : ground, child: Align(
               alignment: Alignment.bottomCenter,
               child: SizedBox(
-                height: compact ? Look.tap : Look.appBarH,
+                height: barH,
                 child: WeatherScene(
                   workOnly: true,
                   child: WorkWeather(
@@ -1006,7 +1028,7 @@ class _TerminalScreenState extends State<_Terminal> {
               ),
             ],
           ),
-          body: Builder(
+          body: _besideFaces(beside ? mates : const [], Builder(
             builder: (context) => NotificationListener<ScrollNotification>(
               onNotification: _onPageScroll,
               child: PageView(
@@ -1019,11 +1041,24 @@ class _TerminalScreenState extends State<_Terminal> {
                 ],
               ),
             ),
-          ),
+          )),
         ),
       );
     },
   );
+
+  Widget _faces(List<Pane> mates, Axis axis) => UnseenDone(
+    panes: RoomHost.current?.unseenMates ?? const {},
+    child: RoomFaces(server: widget.screen.server, mates: mates, axis: axis, onVisit: (p) => RoomHost.current?.visitMate(p)),
+  );
+
+  /// 목록을 접은 아이패드 — 데스크톱처럼 칸 오른쪽에 얼굴 띠가 선다.
+  Widget _besideFaces(List<Pane> mates, Widget body) => mates.isEmpty
+      ? body
+      : Row(children: [
+          Expanded(child: body),
+          SafeArea(left: false, child: _faces(mates, Axis.vertical)),
+        ]);
 
   /// 옆으로 밀어 쪽을 넘기는 자리 — 글이 있는 곳뿐이다. 키 줄은 제가 옆으로 굴러 같이 두면 키를 찾다 쪽이 넘어간다.
   Widget _swipeArea(Widget child) => RawGestureDetector(

@@ -120,6 +120,7 @@ Future<void> _close(WidgetTester tester) async {
 }
 
 void main() {
+  setUp(TerminalScreen.forgetDrafts);
   testWidgets('대화 보기: 사진 뒤 글은 입력상자를 비우지 않고 붙여 보낸다', (tester) async {
     final semantics = tester.ensureSemantics();
     final (server, session) = await _openChat(tester);

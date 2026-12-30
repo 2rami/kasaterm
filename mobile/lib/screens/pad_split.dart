@@ -42,6 +42,10 @@ class PadSplit extends StatefulWidget {
   /// 나뉜 화면의 오른쪽 칸 안인가.
   static bool inDetail(BuildContext context) => context.dependOnInheritedWidgetOfExactType<_DetailScope>() != null;
 
+  /// 오른쪽 칸 안이고 목록이 접혀 있나 — 방의 다른 칸이 안 보인다.
+  static bool listFolded(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<_DetailScope>()?.listShown == false;
+
   /// 오른쪽 칸 안에서 부르면 목록 접기·펴기, 그 밖이면 `null` — 칸 머리의 뒤로 자리에 이 단추를 둔다.
   static Widget? listToggle(BuildContext context) {
     final scope = context.dependOnInheritedWidgetOfExactType<_DetailScope>();

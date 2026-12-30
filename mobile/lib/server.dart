@@ -394,6 +394,10 @@ class PaneRect {
   /// `tabs` 중 지금 앞에 나온 탭의 자리.
   final int? tabActive;
 
+  /// 이 자리에 앉은 칸 모두와 지금 앞에 나온 칸.
+  List<String> get seated => tabs.isEmpty ? [surface] : tabs;
+  String get front => tabActive != null && tabActive! >= 0 && tabActive! < tabs.length ? tabs[tabActive!] : surface;
+
   Map<String, Object?> toJson() => {
     'surface_id': surface,
     'x': x,

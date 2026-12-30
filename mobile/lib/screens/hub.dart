@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import '../device_wash.dart';
 import '../app_release.dart';
 import '../release_notice.dart';
+import '../room_faces.dart';
 import '../approvals.dart';
 import '../connection.dart';
 import '../background_grace.dart';
@@ -92,7 +93,7 @@ class HubScreen extends StatefulWidget {
   State<HubScreen> createState() => _HubScreenState();
 }
 
-class _HubScreenState extends State<HubScreen> with HubInteractions implements PaletteHost {
+class _HubScreenState extends State<HubScreen> with HubInteractions implements PaletteHost, RoomHost {
   late final HubModel _model = HubModel(
     widget.server,
     prefs: widget.prefs,
@@ -118,6 +119,7 @@ class _HubScreenState extends State<HubScreen> with HubInteractions implements P
   void initState() {
     super.initState();
     PaletteHost.current = this;
+    RoomHost.current = this;
     BackgroundGrace.instance.addListener(_graceChanged);
     _model.addListener(_warmConversations);
     if (!widget.offline) {
@@ -207,6 +209,7 @@ class _HubScreenState extends State<HubScreen> with HubInteractions implements P
   @override
   void dispose() {
     if (identical(PaletteHost.current, this)) PaletteHost.current = null;
+    if (identical(RoomHost.current, this)) RoomHost.current = null;
     BackgroundGrace.instance.removeListener(_graceChanged);
     _stopWatchingReleases();
     _model.removeListener(_warmConversations);
@@ -229,7 +232,27 @@ class _HubScreenState extends State<HubScreen> with HubInteractions implements P
   }
 
   @override
-  void _open(Pane pane) {
+  Listenable get roomChanges => _model;
+
+  @override
+  List<Pane> roomMates(String viewKey) {
+    for (final section in _model.sections) {
+      if (!section.online) continue;
+      for (final room in section.rooms) {
+        if (room.panes.any((p) => p.viewKey == viewKey)) return room.mates(viewKey);
+      }
+    }
+    return const [];
+  }
+
+  @override
+  Set<String> get unseenMates => widget.offline ? const {} : unseenDone(_model.sections, _model.notes);
+
+  @override
+  void visitMate(Pane pane) => _open(pane, swap: true);
+
+  @override
+  void _open(Pane pane, {bool swap = false}) {
     // 돌아왔을 때, 아이패드면 옆에 열어 둔 동안, 그 칸의 방이 펴져 있다.
     for (final s in _model.sections) {
       for (final r in s.rooms) {
@@ -244,7 +267,11 @@ class _HubScreenState extends State<HubScreen> with HubInteractions implements P
       setState(() => _beside = pane.viewKey);
       return;
     }
-    Navigator.of(context).push(MaterialPageRoute<void>(builder: page));
+    if (swap) {
+      unawaited(Navigator.of(context).pushReplacement(SwapRoute(builder: page)));
+    } else {
+      Navigator.of(context).push(MaterialPageRoute<void>(builder: page));
+    }
   }
 
   @override
@@ -565,7 +592,7 @@ class _HubScreenState extends State<HubScreen> with HubInteractions implements P
         )),
       );
       return UnseenDone(
-        panes: widget.offline ? const {} : unseenDone(_model.sections, _model.notes),
+        panes: unseenMates,
         child: screen,
       );
     },
