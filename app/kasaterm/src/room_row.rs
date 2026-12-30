@@ -246,7 +246,7 @@ pub(crate) fn cell(g: &mut gpu::GpuRenderer, (x, y, w, h): Rect, p: &Person, mar
     let ask = p.ask.as_ref().filter(|_| p.signal == Some(PaneSignal::Yours));
     let ask_opts = gpu::DrawOpts { font_size: size - 1.0, color: theme::lerp(ground, theme::text(), 0.86), bold: false, italic: false };
     // 넓고 낮은 칸은 이름과 상태가 한 줄에 선다. 묻는 칸은 그 아래에 무엇을 묻는지 적는다.
-    if w >= 176.0 && h < 54.0 {
+    if one_line(w, h) {
         let said = mark.map_or(0.0, |m| m.width(g).min(w * 0.42));
         let top = if ask.is_some() { mid - line_h } else { mid - size * 0.5 - 1.0 };
         crate::sidebar_map::with_fitted(g, &p.title, (right - said - 8.0 - left).max(0.0), size, false, 0, |g, fit| {
@@ -269,6 +269,9 @@ pub(crate) fn cell(g: &mut gpu::GpuRenderer, (x, y, w, h): Rect, p: &Person, mar
     if let Some(ask) = ask { ask_line(g, &ask.text, left, below, right - left, ask_opts); }
     if let Some(mark) = mark { mark.paint_at(g, left, below + told - STATUS_H * 0.5 + 1.0, right - left); }
 }
+
+/// 이름과 상태가 한 줄에 서는 넓고 낮은 칸.
+pub(crate) fn one_line(w: f32, h: f32) -> bool { w >= 176.0 && h < 54.0 }
 
 fn ask_line(g: &mut gpu::GpuRenderer, text: &str, x: f32, y: f32, room: f32, opts: gpu::DrawOpts) {
     crate::sidebar_map::with_fitted(g, text, room.max(0.0), opts.font_size, false, 0, |g, fit| {
