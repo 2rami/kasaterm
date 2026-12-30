@@ -1842,6 +1842,8 @@ struct WinTabDrag {
     target: usize,
     /// 다른 기기 탭 위 — 놓으면 순서 바꾸기 대신 방째 그 기기로 이사한다.
     machine: Option<String>,
+    /// 끌지 않고 놓으면 그 방을 접거나 편다.
+    folds: bool,
 }
 
 /// In-flight file-tree → terminal drag. Armed on a press over a tree row;
@@ -3602,6 +3604,8 @@ fn build_markdown_doc(p: &std::path::Path, text: &str) -> MarkdownDoc {
 struct RoomRename {
     /// 마지막으로 누른 방 줄과 그 시각 — 다음 클릭이 "느린" 것인지 판정하는 기준.
     last_click: Option<(usize, std::time::Instant)>,
+    /// 그 누름이 이름으로 방을 접거나 폈다.
+    title_folded: bool,
     /// 편집 중인 방과 입력 버퍼. None = 편집 아님.
     editing: Option<(usize, String)>,
     /// 버퍼 안 커서(문자 단위). 편집을 열 때 이름 끝에 둔다.

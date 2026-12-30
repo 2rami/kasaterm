@@ -490,6 +490,7 @@ impl App {
             .filter(|i| !self.room_open(*i)).map(RoomId::Local);
         let over = local.or_else(|| self.info.navigation.hits.iter().find(|(_, r)| hit(at, *r)).and_then(|(action, _)| match action {
             Action::Open { label, window, room, focus: None } => Some(RoomId::Remote(room_key(label, *window, room))),
+            Action::Room(key, _) => Some(RoomId::Remote(key.clone())),
             _ => None,
         }).filter(|id| !self.info.navigation.room_cards.kept_open(id)));
         let Some(room) = over else { self.info.navigation.spring_room = None; return };

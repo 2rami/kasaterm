@@ -2113,6 +2113,35 @@ impl App {
         self.chrome_dirty = true;
     }
 
+    /// 접고 펴는 방의 이름을 눌렀다. 누를 때마다 접힘이 바뀐다 — 접혀 있던 다른 방은 그 방으로 가면서 펴진다.
+    /// 천천히 다시 누르는 것도 접기라, 이름 편집은 빠르게 두 번 누른 것으로 연다.
+    fn press_folding_title(&mut self, idx: usize, start: (f32, f32), now: std::time::Instant) {
+        const TWICE_MS: u128 = 350;
+        let again = self.room_rename.last_click.take()
+            .is_some_and(|(was, at)| was == idx && now.duration_since(at).as_millis() <= TWICE_MS);
+        self.commit_room_rename();
+        let folded = std::mem::take(&mut self.room_rename.title_folded);
+        if again {
+            // 첫 누름이 바꾼 접힘을 물린다.
+            if folded { self.toggle_window_expand(idx); }
+            self.begin_room_rename(idx);
+            return;
+        }
+        self.room_rename.last_click = Some((idx, now));
+        let visits = idx != self.active_window && !self.room_open(idx);
+        if visits {
+            self.switch_window(idx);
+            if !self.room_open(idx) { self.toggle_window_expand(idx); }
+        }
+        // 접고 펴는 것은 놓을 때 한다 — 방 차례를 바꾸려고 잡은 것일 수 있다.
+        self.win_tab_drag = Some(WinTabDrag { from: idx, start, active: false, target: idx, machine: None, folds: !visits });
+    }
+
+    pub(crate) fn fold_by_title(&mut self, idx: usize) {
+        self.toggle_window_expand(idx);
+        self.room_rename.title_folded = true;
+    }
+
     /// 방 탭 카드 안 **펼치기 버튼**의 사각.
     /// `tab` 은 그 방 카드의 사각.
     ///
@@ -2214,9 +2243,13 @@ impl App {
                     return true;
                 }
             }
+            let now = std::time::Instant::now();
+            if tab.is_some_and(|t| self.window_expand_rect(idx, t).is_some()) {
+                self.press_folding_title(idx, (cx, cy), now);
+                return true;
+            }
             // 이미 열려 있는 방을 **천천히** 다시 누르면 이름 편집(Finder 규칙).
             // 전환보다 먼저 본다 — 전환은 같은 방이면 어차피 무동작이다.
-            let now = std::time::Instant::now();
             if starts_room_rename(self.room_rename.last_click, idx, self.active_window, now) {
                 self.begin_room_rename(idx);
                 return true;
@@ -2234,6 +2267,7 @@ impl App {
                 active: false,
                 target: idx,
                 machine: None,
+                folds: false,
             });
             return true;
         }

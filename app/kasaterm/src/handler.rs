@@ -6027,6 +6027,11 @@ impl ApplicationHandler<UserEvent> for App {
                                 window.request_redraw();
                                 return;
                             }
+                            if d.folds {
+                                self.fold_by_title(d.from);
+                                window.request_redraw();
+                                return;
+                            }
                         }
                         // End an image pan drag.
                         if self.image_pan_drag.take().is_some() {

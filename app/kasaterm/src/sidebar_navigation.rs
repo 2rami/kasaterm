@@ -880,9 +880,10 @@ fn draw_rows(
                 g.icon_tip(b, crate::icon_tooltip::Tip::name(if collapsed { "방 펼치기" } else { "방 접기" }));
                 hits.push((Action::Room(key.clone(), active), b));
             }
-            hits.push((Action::Open {
+            // 접혀 있던 다른 방의 이름은 그 방으로 가면서 편다. 그 밖에는 꺾쇠와 같다.
+            hits.push((if foldable && (active || !collapsed) { Action::Room(key.clone(), active) } else { Action::Open {
                 label: machine.label.clone(), window: list[0].window, room: room.clone(), focus: None,
-            }, head_visible));
+            } }, head_visible));
         }
         // 몸통은 카드 경계로 잘라 그린다 — 접고 펴는 동안 경계가 덮고 드러내며, 펴진 정도만큼 흐리다.
         let body_view = clipped((tab_x, y, tab_w, h), view).filter(|_| body_h > 0.0);

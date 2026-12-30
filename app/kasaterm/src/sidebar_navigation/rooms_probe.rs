@@ -69,7 +69,29 @@ impl App {
                 let second = self.sidebar_mini_rects.iter().filter(|(w, ..)| *w == 1).nth(1).map(|(_, pane, r)| (pane.clone(), *r));
                 check("cell_in_another_room_takes_the_focus", click(self, second.as_ref().map(|(_, r)| *r)) && self.active_window == 1
                     && self.ws.lock().unwrap().active_pane == second.map(|(pane, _)| pane));
+                self.room_rename.last_click = None;
                 click(self, name(self, 0));
+                check("name_folds_an_open_room_without_going_there", !self.room_open(0) && self.active_window == 1);
+                self.room_rename.last_click = None;
+                click(self, name(self, 0));
+                check("name_unfolds_it_and_goes_there", self.room_open(0) && self.active_window == 0);
+                self.room_rename.last_click = None;
+                click(self, name(self, 0));
+                check("name_folds_the_viewed_room", !self.room_open(0) && self.active_window == 0);
+                self.room_rename.last_click = None;
+                click(self, name(self, 0));
+                check("and_unfolds_it_again", self.room_open(0));
+                self.room_rename.last_click = None;
+                click(self, name(self, 0));
+                check("the_first_press_folds", !self.room_open(0));
+                // 누름 사이에 장면을 여러 번 그려 느린 기계에서는 두 번 누르기 시간을 넘긴다.
+                if let Some((_, at)) = &mut self.room_rename.last_click { *at = Instant::now(); }
+                let title = name(self, 0);
+                if let Some(r) = title { self.window_strip_click(r.0, r.1); }
+                check("twice_quickly_starts_renaming", self.room_rename.editing.is_some());
+                check("and_leaves_the_fold_alone", self.room_open(0));
+                self.cancel_room_rename();
+                paint(self);
             }
             3 => {
                 click(self, fold(self, 0));
@@ -165,6 +187,9 @@ impl App {
                 paint(self);
                 click(self, hit_of(self, &|a| matches!(a, Action::Room(..))));
                 check("remote_room_peeks_open", hit_of(self, &|a| matches!(a, Action::Open { focus: Some(_), .. })).is_some());
+                let title = self.info.navigation.hits.iter().filter(|(a, _)| matches!(a, Action::Room(..))).map(|(_, r)| *r).find(|r| r.2 > 40.0);
+                click(self, title);
+                check("remote_name_folds_it", title.is_some() && hit_of(self, &|a| matches!(a, Action::Open { focus: Some(_), .. })).is_none());
             }
         }
         let _ = std::fs::write(root.join(format!("{stage:02}.json")), serde_json::json!({ "checks": checks }).to_string());
