@@ -182,6 +182,32 @@ permitopen="127.0.0.1:1",command="/bin/false"`. 미니 키만 permitlisten 이 �
 - 미니 → 거점 맥북(`homehub-wan`, 사용자 `momyomoui`)은 옮기기 전부터 거부된다 — 거점에 그 계정이 없고 미니 키가 거점 `kasa`
   authorized_keys 에 없다. 길만 옮겼다.
 
+### 로그인 뒤에 둔 주소 (2026-12-30)
+
+혼자 쓰는 화면 셋은 Cloudflare Access 뒤에 있다. 로그인하지 않은 요청이 뒤의 앱(Next·Flask·Node)에 아예 닿지 않게 하려는 것이다.
+손님이 보는 주소는 그대로 서울이 바로 받는다 — 무료 요금제 가장자리는 국내에서도 홍콩·도쿄·LA 로 가서 응답이 0.03~0.06초에서
+0.3~0.6초로 는다(같은 날 측정).
+
+| 주소 | 뒤 | 로그인 없이 되는 것 |
+|---|---|---|
+| `panel.debimarlene.com` | 봇 관리 패널 | 봇이 메시지에 거는 그림 세 장(`/assets/debi.png`·`marlen.png`·`profile.webp`) |
+| `hub.2rami.dev` | 허브. `2rami.dev`·`geono.*` 의 화면은 여기로 302 | `/file` 읽기(서명이나 허브 로그인을 허브가 확인) |
+| `debut-admin.kasa.page` | 상점 관리 화면. `debut.kasa.page/admin.html` 은 여기로 302, `/api/admin/*` 는 404 | 없음 |
+
+```
+브라우저 ─► Cloudflare(Access 로그인) ─► cloudflared(서울, systemd kasa-access, 나가는 연결만)
+          ─► Caddy 127.0.0.1:9081(로그인 확인된 것) · 9082(로그인 없이 되는 것) ─► 역터널 18890·18892
+```
+
+- `sites/access.caddy` 가 두 안쪽 입구다. cloudflared 설정(주소마다 Access `audTag`)과 터널 열쇠는 서버 `/etc/kasa-access/` 에만 둔다.
+  cloudflared 가 Access 서명을 한 번 더 확인하므로, Access 앱이 지워져도 문이 열리지 않고 닫힌다.
+- 서울 443 으로 바로 오는 `panel` 은 끊는다. `web.caddy` 에서 이 줄을 되돌리면 로그인 문을 건너뛰는 길이 생긴다.
+- 주소를 더하는 순서: Access 앱 → `/etc/kasa-access/config.yml` → `sites/access.caddy` → DNS. 거꾸로 하면 잠시 열린다.
+- `geono.*` 의 `/api/drawer/pub/*`(kasaframe 기본 서랍)은 로그인 없이 읽기만 된다.
+- 허브 패스키는 허용 출처 목록에 새 주소가 들어가고 허브를 다시 띄워야 된다. 그 전에는 비밀번호로 들어간다.
+- ⚠️ **Caddy 설정을 다시 읽히면(`SIGUSR1`) 관문 웹소켓이 모두 끊긴다.** 기기마다 1~40초 뒤 다시 붙는다(세 번 측정). 여러 곳을
+  고칠 때는 모아서 한 번에 한다.
+
 ### 웹 주소
 
 - 서울 Caddy `sites/web.caddy`: 18890(미니 Caddy 가 Host 로 가른다), 다른 사이트에 안 걸린 이름 전부 18891(미리보기 문지기),

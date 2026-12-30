@@ -1,0 +1,70 @@
+# Cloudflare Access 뒤에 둔 주소들의 안쪽 입구(2026-12-30). 서울의 cloudflared(systemd kasa-access)만 여기로 넘긴다 — 밖에서는 안 열린다.
+# 9081: cloudflared 가 Access 서명을 확인한 요청만 온다. 9082: 로그인 없이 둬야 하는 파일 몇 개만.
+# cloudflared 는 http 로 넘기니 뒤의 앱이 주소를 https 로 만들게 X-Forwarded-Proto 를 고쳐 준다.
+(access_to) {
+	reverse_proxy 127.0.0.1:{args[0]} {
+		header_up X-Forwarded-Proto https
+		flush_interval -1
+	}
+}
+
+http://:9081 {
+	bind 127.0.0.1
+	@panel host panel.debimarlene.com
+	handle @panel {
+		import access_to 18890
+	}
+	@hub host hub.2rami.dev
+	handle @hub {
+		handle /favicon.ico {
+			root * /srv/2rami.dev/icon
+			file_server
+		}
+		handle {
+			import access_to 18892
+		}
+	}
+	@shop_admin host debut-admin.kasa.page
+	handle @shop_admin {
+		redir / /admin.html 302
+		reverse_proxy 127.0.0.1:18890 {
+			header_up Host debut.kasa.page
+			header_up X-Forwarded-Proto https
+		}
+	}
+	handle {
+		respond 404
+	}
+}
+
+http://:9082 {
+	bind 127.0.0.1
+	# 봇이 Discord 메시지에 거는 그림 — 잠그면 메시지의 그림이 깨진다
+	@bot_images {
+		host panel.debimarlene.com
+		method GET HEAD
+		path /assets/debi.png /assets/marlen.png /assets/profile.webp
+	}
+	handle @bot_images {
+		import access_to 18890
+	}
+	# 허브 서랍 미리보기는 쿠키가 안 실리는 격리된 틀에서 돌아 그림을 서명 주소로 받는다. 읽기만 넘기고, 서명이나 허브 로그인은
+	# 허브가 확인한다(둘 다 없으면 403).
+	@hub_file {
+		host hub.2rami.dev
+		method GET HEAD
+		path /file
+	}
+	handle @hub_file {
+		reverse_proxy 127.0.0.1:18892 {
+			header_up X-Forwarded-Proto https
+			header_up -Next-Action
+			header_up -Rsc
+			header_up -Next-Router-State-Tree
+			header_up -X-Middleware-Subrequest
+		}
+	}
+	handle {
+		respond 404
+	}
+}

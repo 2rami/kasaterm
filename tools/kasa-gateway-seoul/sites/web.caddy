@@ -22,8 +22,16 @@ debimarlene.com, www.debimarlene.com {
 	import tunneled 18890
 }
 
-panel.debimarlene.com, nacho.debimarlene.com, mm.debimarlene.com {
+nacho.debimarlene.com, mm.debimarlene.com {
 	import tunneled 18890
+}
+
+# 봇 관리 패널은 Cloudflare Access 뒤에 있다(sites/access.caddy). 여기로 바로 오면 로그인 문을 건너뛰는 길이 되니 끊는다.
+panel.debimarlene.com {
+	tls {
+		on_demand
+	}
+	abort
 }
 
 # 디자인 미리보기 — 미니 문지기(gate.mjs, 4791). 이름은 DNS 와일드카드로 그때그때 생긴다. 위와 같은 미니 터널.
@@ -33,13 +41,40 @@ https:// {
 	import tunneled 18891
 }
 
+# 로그인 없이 허브에 닿는 길에서 Next 가 특별하게 다루는 머리를 뗀다 — 화면 틀의 구멍을 밖에서 건드리지 못하게.
+(no_server_actions) {
+	header_up -Next-Action
+	header_up -Rsc
+	header_up -Next-Router-State-Tree
+	header_up -X-Middleware-Subrequest
+}
+
 # geono 허브 — 미니 :4749(geono-hub scripts/serve-public.sh), 미니 웹 터널 com.geono.kasa-seoul-web-tunnel.
 # 2026-12-03 부터 허브는 2rami.dev 맨 앞에 선다(아래). 옛 두 이름은 화면만 2rami.dev 로 넘기고 /api/* 는 그대로 받는다 —
 # kasaframe 원격 서랍의 기본 주소가 옛 이름이고, 다른 출처로 넘기면 fetch 가 Authorization 을 떼어 토큰 쓰는 호출이 깨진다.
+# 2026-12-30: 허브는 Cloudflare Access 뒤 hub.2rami.dev 로 옮겼다. 여기는 kasaframe 이 기본으로 부르는 공개 서랍 읽기만 남긴다 —
+# 나머지 /api/* 는 허브가 로그인 없이는 어차피 403 이다. 옛 308 이 브라우저에 남아 있으니 넘기기는 302 로 한다.
 geono.2rami.dev, geono.debimarlene.com {
-	@page not path /api/*
-	redir @page https://2rami.dev{uri} 308
-	import tunneled 18892
+	tls {
+		on_demand
+	}
+	@drawer {
+		method GET HEAD
+		path /api/drawer/pub/*
+	}
+	handle @drawer {
+		reverse_proxy 127.0.0.1:18892 {
+			header_up CF-Connecting-IP {remote_host}
+			import no_server_actions
+			flush_interval -1
+		}
+	}
+	handle /api/* {
+		respond 404
+	}
+	handle {
+		redir https://hub.2rami.dev{uri} 302
+	}
 }
 
 # 새 도메인으로 옮긴 이름(2026-11-23). 뒤의 미니 Caddy·미리보기 문지기는 옛 이름으로 가르니 Host 를 옛 이름으로 바꿔 넘긴다.
@@ -64,7 +99,8 @@ geono.2rami.dev, geono.debimarlene.com {
 	}
 }
 
-# 이름 사이트 2rami.dev — 맨 앞은 허브(로그인 뒤). Host 를 그대로 넘긴다 — 허브가 이 이름으로 패스키 RP ID 를 고른다(미니 plist HUB_PUBLIC_ORIGINS).
+# 이름 사이트 2rami.dev — 맨 앞은 허브(hub.2rami.dev, Cloudflare Access 뒤)로 넘긴다. 작업 목록·자기소개·지원용 덱은 로그인 없이 여기서 바로 낸다.
+# 허브의 패스키는 미니 plist HUB_PUBLIC_ORIGINS 에 https://hub.2rami.dev 를 넣고 다시 띄워야 새 주소에서 된다(그 전엔 비밀번호).
 # 작업 목록·상세·아이콘은 이 서버 정적 폴더(/srv/2rami.dev, 2rami-dev 저장소 deploy.sh)에서, 자기소개(/whoami)와 지원용 덱(/portfolio/<이름>)은 뎁마 앱에서.
 www.2rami.dev {
 	tls {
@@ -105,11 +141,13 @@ www.2rami.dev {
 	handle @dm {
 		import dashboard_app
 	}
+	@none path /api/* /fonts/*
+	handle @none {
+		respond 404
+	}
+	# 허브는 Cloudflare Access 뒤에 있다. 여기서 바로 넘기면 로그인 문을 건너뛴다.
 	handle {
-		reverse_proxy 127.0.0.1:18892 {
-			header_up CF-Connecting-IP {remote_host}
-			flush_interval -1
-		}
+		redir https://hub.2rami.dev{uri} 302
 	}
 }
 
@@ -142,12 +180,22 @@ update.kasa.page {
 	}
 }
 
+(shop_admin_closed) {
+	# 관리 화면은 Cloudflare Access 뒤 debut-admin.kasa.page 에 있다. 폰 알림이 옛 주소로 열어서 화면만 넘긴다.
+	@admin_page path /admin /admin.html /js/admin.js
+	redir @admin_page https://debut-admin.kasa.page/admin.html 302
+	@admin_api path /api/admin /api/admin/*
+	respond @admin_api 404
+}
+
 # KASA DEBUT(Live2D 모델 상점) — 미니 Caddy 가 상점 서비스(com.kasa.debut-shop, 4310)로 넘긴다. 안 쓰면 꺼지는 미리보기로는 주문·결제 웹훅을 못 받는다.
 debut.kasa.page {
+	import shop_admin_closed
 	import tunneled 18890
 }
 
 # 상점의 옛 미리보기 이름 — 깔린 Kasa Studio 의 기본 상점 주소라 남긴다. 미리보기 사본 대신 같은 상점으로 보낸다.
 l2d-shop-q8zt.2rami.dev, l2d-shop-q8zt.debimarlene.com {
+	import shop_admin_closed
 	import tunneled_as 18890 debut.kasa.page
 }
