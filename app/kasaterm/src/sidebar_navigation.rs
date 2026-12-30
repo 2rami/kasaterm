@@ -897,15 +897,12 @@ fn draw_rows(
             if map_h > 0.0 {
                 let ma = (tab_x, y + SIDEBAR_TAB_H, tab_w, map_h);
                 let heads: Vec<&state::MachinesColRow> = stacks.iter().map(|d| d[0]).collect();
-                let placed: Vec<_> = stacks.iter().zip(cell_rects(&heads, ma)).map(|(deck, cell)| {
+                for (deck, cell) in stacks.iter().zip(cell_rects(&heads, ma)) {
                     // 칸은 배치도 안 자리를 기억한다 — 원본에서 나누고 닫으면 남은 칸이 새 몫으로 늘고 준다.
                     let key = format!("ncell:{}:{}", machine.label, deck[0].remote_id);
                     let [cx, cy, cw, ch] = ctx.glide.at(&key, [cell.0 - ma.0, cell.1 - ma.1, cell.2, cell.3]);
+                    let cell = (ma.0 + cx, ma.1 + cy, cw, ch);
                     let cur = active && ctx.viewing_cur.is_some_and(|c| deck.iter().any(|r| r.remote_id == c));
-                    (deck, key, (ma.0 + cx, ma.1 + cy, cw, ch), cur)
-                }).collect();
-                crate::room_row::seams(g, &placed.iter().map(|(_, _, cell, cur)| (*cell, *cur)).collect::<Vec<_>>());
-                for (deck, key, cell, cur) in placed {
                     let done = machine.online.then(|| deck_done(ctx.done, &machine.label, deck)).flatten();
                     let mark = g.chrome_mark();
                     draw_cell(g, hits, machine, room, deck, cur, cell, cursor, card, ctx.drag, done);
