@@ -66,6 +66,13 @@ pub(crate) fn action() -> Sel {
     sel!(kasaFire:)
 }
 
+/// 움직임마다 오는 동작을 잠깐씩 모아 한 번으로 보낸다. 끄는 동안(이벤트 추적 모드)에는 미뤄져 손을 뗀 뒤에 간다.
+pub(crate) fn settled_action() -> Sel {
+    sel!(kasaSettle:)
+}
+
+const SETTLE_SECS: f64 = 0.1;
+
 pub(crate) struct Ivars {
     owner: Owner,
     tag: u64,
@@ -74,6 +81,8 @@ pub(crate) struct Ivars {
     /// 메뉴가 닫히기 전에 고른 항목. 닫힌 뒤 한 번에 `Item` 이나 `Closed` 하나만 보낸다.
     chosen: Cell<Option<usize>>,
     tracking: Cell<bool>,
+    /// 모으는 중인 동작이 있다.
+    settling: Cell<bool>,
 }
 
 define_class!(
@@ -89,7 +98,17 @@ define_class!(
     impl UiTarget {
         #[unsafe(method(kasaFire:))]
         fn fire(&self, _sender: Option<&AnyObject>) {
+            self.ivars().settling.set(false);
             self.send(Kind::Action);
+        }
+
+        #[unsafe(method(kasaSettle:))]
+        fn settle(&self, _sender: Option<&AnyObject>) {
+            if self.ivars().settling.replace(true) { return; }
+            // SAFETY: 셀렉터는 이 클래스의 것이고, 실행 루프가 부를 때까지 타깃을 쥔다.
+            unsafe {
+                let _: () = msg_send![self, performSelector: sel!(kasaFire:), withObject: Option::<&AnyObject>::None, afterDelay: SETTLE_SECS];
+            }
         }
 
         #[unsafe(method(kasaItem:))]
@@ -157,7 +176,7 @@ fn make(owner: Owner, tag: u64, items: Vec<String>) -> Retained<UiTarget> {
         tag,
         items,
         chosen: Cell::new(None),
-        tracking: Cell::new(false),
+        tracking: Cell::new(false), settling: Cell::new(false),
     });
     unsafe { msg_send![super(this), init] }
 }

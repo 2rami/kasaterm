@@ -12,7 +12,7 @@ use objc2_app_kit::{
     NSBox, NSBoxType, NSButton, NSControlSize, NSImageView, NSProgressIndicator, NSProgressIndicatorStyle, NSCellImagePosition, NSColor, NSControl, NSControlStateValueOff,
     NSControlStateValueOn, NSFont, NSImage, NSLayoutAttribute, NSLayoutConstraintOrientation,
     NSPopUpButton, NSScrollView, NSSegmentSwitchTracking, NSSegmentedControl, NSSlider, NSStackView, NSStackViewDistribution,
-    NSColorSpace, NSColorWell, NSControlTextEditingDelegate, NSEvent, NSSecureTextField, NSStepper, NSSwitch,
+    NSColorPanel, NSColorSpace, NSColorWell, NSControlTextEditingDelegate, NSEvent, NSSecureTextField, NSStepper, NSSwitch,
     NSTextDelegate, NSTextField, NSTextFieldDelegate, NSTextView, NSTextViewDelegate, NSTitlePosition,
     NSUserInterfaceLayoutOrientation, NSView,
 };
@@ -110,8 +110,8 @@ enum Binding {
     Button(Retained<NSButton>, Target),
     Menu(Retained<NSPopUpButton>, Vec<Target>),
     Dropdown(Retained<NSPopUpButton>, Vec<Target>),
-    Color(Retained<NSColorWell>, Paint),
-    ColorField(Retained<NSColorWell>, SettingsInput),
+    Color(Well, Paint),
+    ColorField(Well, SettingsInput),
     Nudge(Retained<NSStepper>, Retained<NSTextField>, Option<SettingsAction>, Option<SettingsAction>),
     Swatch(Retained<NSButton>, SettingsAction),
     /// 이름 옆 ⓘ — 누르면 접어 둔 설명이 말풍선으로 선다.
@@ -120,6 +120,20 @@ enum Binding {
     Picture(Retained<NSImageView>),
     Notice(NoticeView),
     Key(Retained<super::key_field::KeyField>, &'static str),
+}
+
+/// 색 우물과 거기에 적어 둔 색. 고르는 중인 색은 아직 앱에 안 갔으니, 앱의 색이 바뀐 때만 덮어쓴다.
+struct Well {
+    view: Retained<NSColorWell>,
+    shown: [u8; 3],
+}
+
+impl Well {
+    fn picked(&self) -> Option<[u8; 3]> { srgb(&self.view.color()) }
+
+    fn show(&mut self, rgb: [u8; 3]) {
+        if std::mem::replace(&mut self.shown, rgb) != rgb && self.picked() != Some(rgb) { self.view.setColor(&color(rgb)); }
+    }
 }
 
 /// 세운 폼. 같은 모양이면 값만 고치고, 모양이 바뀌면(행이 늘고 줄면) 통째로 다시 세운다.
@@ -509,7 +523,7 @@ impl Form {
                 let value = watch.ivars().dirty.replace(false).then(|| typed.value());
                 Edit::Text { field: *field, value, commit: true }
             }
-            Binding::ColorField(well, field) => Edit::Paint(*field, srgb(&well.color())?),
+            Binding::ColorField(well, field) => Edit::Paint(*field, well.picked()?),
             Binding::Nudge(stepper, _, down, up) => {
                 let value = stepper.integerValue();
                 stepper.setIntegerValue(1);
@@ -531,7 +545,7 @@ impl Form {
                 let index = usize::try_from(control.indexOfSelectedItem()).ok()?.checked_sub(1)?;
                 Edit::Press(targets.get(index)?.clone())
             }
-            Binding::Color(well, paint) => press(&(paint.0)(srgb(&well.color())?)),
+            Binding::Color(well, paint) => press(&(paint.0)(well.picked()?)),
             Binding::Meters(_) | Binding::Picture(_) | Binding::Key(..) => return None,
             Binding::Notice(view) => press(&view.built.buttons.get(part.checked_sub(1)?)?.1),
         })
@@ -544,6 +558,7 @@ impl Form {
         // 보던 자리를 버리고 맨 위로 튄다.
         let fresh = std::mem::take(&mut self.fresh);
         let origin = self.scroll.documentView().filter(|_| !fresh).map(|_| self.scroll.contentView().bounds().origin);
+        let painting = self.painting();
         self.bindings.clear();
         self.labels.clear();
         self.controls.clear();
@@ -622,6 +637,10 @@ impl Form {
             Some(origin) => self.scroll_to(origin.y),
             None => self.scroll_to(f64::NEG_INFINITY),
         }
+        // 색을 고르면 「자동」 단추가 생겨 폼이 다시 선다 — 열린 색 패널을 새 우물에 잇지 않으면 다음 색부터 아무 데도 안 간다.
+        if let Some((row, nth)) = painting {
+            if let Some((_, well)) = self.wells().into_iter().filter(|(other, _)| *other == row).nth(nth) { well.activate(true); }
+        }
     }
 
     /// 고른 카드가 줄 밖에 있으면 무엇을 쓰는지 안 보인다 — 그 앞의 한 장까지 보이게 줄을 밀어 둔다.
@@ -667,6 +686,36 @@ impl Form {
     }
 
     /// 부품을 bus 로 잇고 행 이름과 함께 적어 둔다 — 리그가 이름으로 부품을 찾아 누른다.
+    /// 색 패널은 `continuous` 가 꺼진 우물에 고른 색을 끝내 알리지 않는다(손을 떼도) — 켜 두고 설정 쓰기만 모은다.
+    fn color_well(&mut self, mtm: MainThreadMarker, rgb: [u8; 3], bind: impl FnOnce(Well) -> Binding) -> Retained<NSColorWell> {
+        let view = NSColorWell::new(mtm);
+        view.setColor(&color(rgb));
+        view.setContinuous(true);
+        view.widthAnchor().constraintEqualToConstant(44.0).setActive(true);
+        view.heightAnchor().constraintEqualToConstant(24.0).setActive(true);
+        let slot = self.bind(bind(Well { view: view.clone(), shown: rgb }));
+        self.wire(&view, slot);
+        // SAFETY: 위 `wire` 가 단 타깃이 받는 셀렉터다.
+        unsafe { view.setAction(Some(bus::settled_action())) };
+        view
+    }
+
+    /// 폼의 색 우물을 놓인 차례로 — (행 이름, 우물).
+    fn wells(&self) -> Vec<(&str, &NSColorWell)> {
+        self.bindings.iter().zip(&self.labels).filter_map(|(binding, row)| match binding {
+            Binding::Color(well, _) | Binding::ColorField(well, _) => Some((row.as_str(), &*well.view)),
+            _ => None,
+        }).collect()
+    }
+
+    /// 색 패널이 붙어 있는 우물 — (행 이름, 그 행의 몇 번째).
+    fn painting(&self) -> Option<(String, usize)> {
+        let wells = self.wells();
+        let at = wells.iter().position(|(_, well)| well.isActive())?;
+        let row = wells[at].0;
+        Some((row.to_owned(), wells[..at].iter().filter(|(other, _)| *other == row).count()))
+    }
+
     fn wire(&mut self, control: &NSControl, slot: usize) {
         let target = bus::target(bus::Owner::Settings, self.tag(slot));
         // SAFETY: AppKit 은 타깃을 약하게 쥔다 — 폼이 부품과 함께 쥔다.
@@ -679,8 +728,14 @@ impl Form {
     }
 
     /// 리그 한 걸음 — 사람이 누른 것과 같은 target/action 길로 부품을 움직인다.
-    /// `press:<행>` · `pick:<행>=<고를 것>` · `type:<행>=<글>` · `slide:<행>=<값>` · `scroll:<px>`.
+    /// `press:<행>` · `pick:<행>=<고를 것>` · `type:<행>=<글>` · `slide:<행>=<값>` · `scroll:<px>` · `color:<행>=<색>` · `panel:<색>`.
     pub(crate) fn rig(&self, verb: &str, rest: &str) -> bool {
+        // 열려 있는 색 패널에서 색을 하나 더 고른다 — 패널이 아직 우물에 이어져 있는지 본다.
+        if verb == "panel" {
+            let Some(rgb) = crate::theme::parse_hex(rest) else { return false };
+            NSColorPanel::sharedColorPanel(MainThreadMarker::from(&*self.scroll)).setColor(&color(rgb));
+            return self.painting().is_some();
+        }
         if verb == "scroll" {
             let by: f64 = rest.parse().unwrap_or(0.0);
             self.scroll_to(self.scroll.contentView().bounds().origin.y + by);
@@ -753,8 +808,9 @@ impl Form {
             "color" => {
                 let Some(Binding::Color(well, _) | Binding::ColorField(well, _)) = self.bindings.get(self.controls[index].1) else { return false };
                 let Some(rgb) = crate::theme::parse_hex(value) else { return false };
-                well.setColor(&NSColor::colorWithSRGBRed_green_blue_alpha(f64::from(rgb[0]) / 255.0, f64::from(rgb[1]) / 255.0, f64::from(rgb[2]) / 255.0, 1.0));
-                unsafe { control.sendAction_to(control.action(), control.target().as_deref()) };
+                // 우물이 아니라 색 패널에 색을 준다 — 우물의 동작을 바로 부르면 패널이 색을 안 넘기는 고장을 못 본다.
+                if !well.view.isActive() { well.view.activate(true); }
+                NSColorPanel::sharedColorPanel(MainThreadMarker::from(&**control)).setColor(&color(rgb));
             }
             _ => return false,
         }
@@ -1141,14 +1197,7 @@ impl Form {
                 Retained::into_super(Retained::into_super(Retained::into_super(popup)))
             }
             Control::Color { rgb, set, reset } => {
-                let well = NSColorWell::new(mtm);
-                well.setColor(&color(*rgb));
-                // 색 패널을 끄는 동안 움직임마다 설정을 쓰지 않게 — 손을 뗄 때 한 번.
-                well.setContinuous(false);
-                well.widthAnchor().constraintEqualToConstant(44.0).setActive(true);
-                well.heightAnchor().constraintEqualToConstant(24.0).setActive(true);
-                let tag = self.bind(Binding::Color(well.clone(), *set));
-                self.wire(&well, tag);
+                let well = self.color_well(mtm, *rgb, |well| Binding::Color(well, *set));
                 let pair = stack(mtm, false, 8.0);
                 pair.setAlignment(NSLayoutAttribute::CenterY);
                 pair.addArrangedSubview(&well);
@@ -1159,15 +1208,7 @@ impl Form {
                 Retained::into_super(pair)
             }
             Control::ColorField { rgb, field } => {
-                let well = NSColorWell::new(mtm);
-                well.setColor(&color(*rgb));
-                // 색 패널을 끄는 동안 움직임마다 설정을 쓰지 않게 — 손을 뗄 때 한 번.
-                well.setContinuous(false);
-                well.widthAnchor().constraintEqualToConstant(44.0).setActive(true);
-                well.heightAnchor().constraintEqualToConstant(24.0).setActive(true);
-                let tag = self.bind(Binding::ColorField(well.clone(), *field));
-                self.wire(&well, tag);
-                Retained::into_super(Retained::into_super(well))
+                Retained::into_super(Retained::into_super(self.color_well(mtm, *rgb, |well| Binding::ColorField(well, *field))))
             }
             Control::Swatches(swatches) => {
                 let line = stack(mtm, false, 6.0);
@@ -1842,18 +1883,14 @@ fn refresh_control<'a>(
             *targets = items.iter().map(|item| item.press.clone()).collect();
         }
         (Control::Color { rgb, set, reset }, Binding::Color(well, paint)) => {
-            if srgb(&well.color()) != Some(*rgb) {
-                well.setColor(&color(*rgb));
-            }
+            well.show(*rgb);
             *paint = *set;
             if let Some(reset) = reset {
                 button(bindings, reset);
             }
         }
         (Control::ColorField { rgb, field }, Binding::ColorField(well, bound)) => {
-            if srgb(&well.color()) != Some(*rgb) {
-                well.setColor(&color(*rgb));
-            }
+            well.show(*rgb);
             *bound = *field;
         }
         (Control::Nudge { value, down, up }, Binding::Nudge(_, shown, bound_down, bound_up)) => {

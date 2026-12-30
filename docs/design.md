@@ -355,7 +355,7 @@ pub(super) fn appkit_page(s: &Snapshot) -> crate::macos_ui::settings::Page {
 
 #### 검증
 
-- `KASATERM_AUTOSETTINGS_APPKIT="press:<행>;pick:<행>=<고를 것>;type:<행>=<글>;slide:<행>=<값>;select:<칸 키>;search:<글>;submit;back;forward;find;key:cmd+w|cmd+,|cmd+f|esc;hit:<x>,<y>;open:<행>;close:<행>;shot:<png>;close;reopen:<칸 키>"`
+- `KASATERM_AUTOSETTINGS_APPKIT="press:<행>;pick:<행>=<고를 것>;type:<행>=<글>;slide:<행>=<값>;color:<행>=<색>;panel:<색>;select:<칸 키>;search:<글>;submit;back;forward;find;key:cmd+w|cmd+,|cmd+f|esc;hit:<x>,<y>;open:<행>;close:<행>;shot:<png>;close;reopen:<칸 키>"`
   — 설정이 열린 뒤 1.2초마다 한 걸음을 사람이 누른 것과 같은 target/action 길로 움직이고 `[autosettings-appkit] <번호> <걸음> ok|miss · … 창 열림|닫힘` 을 남긴다.
   `hit` 은 NSWindow 가 그 자리 마우스를 보낼 뷰의 사슬을 찍는다(wgpu 쪽 본문은 `WinitView`, 사이드바는 `NSTableView`, 폼은 그 부품이어야 한다).
 - `KASATERM_AUTOSETTINGS_TOUR` 와 AUTOCAPTURE 는 껍데기가 있으면 창 서버로 찍는다(GPU 프레임에는 AppKit 부품이 없다). 투어는 AppKit 폼도 한 화면씩 내린다.
