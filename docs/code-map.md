@@ -6,10 +6,9 @@
 `kasa-browser/{route,target,phone}.rs`가 URL 도착 기기와 폰 명령 중계를 맡고,
 `kasa-http/http/phone_browser.rs`가 HTTP 권한·라우트를 조립한다. 브라우저 엔진과 UI는 별도 `kasabrowser-go`에 있다.
 
-대화의 계정 보관·폰 오프라인 저장은 [offline-conversations.md](offline-conversations.md)가 계약이다.
-`kasa-remote/conversation_archive.rs`와 `conversation_archive/sync.rs`는 영속 저장·데스크톱 전송,
-`gateway_conversations.rs`는 계정 권한과 HTTP, 모바일 `archive_*`와 `screens/saved_conversations.dart`는 폰 저장·읽기 전용 화면을 맡는다.
-`conversation_cache.dart`는 계정당 하나의 자동 받기 워커이며, 허브 예열·최근 기록·앱 복귀를 묶고 대화 화면은 같은 저장본을 먼저 읽는다.
+폰이 마지막으로 본 대화 화면을 남기고 끊겼을 때 읽는 일은 [offline-conversations.md](offline-conversations.md)가 계약이다.
+모바일 `last_screen*.dart`는 대화마다 화면 하나의 파일과 알림 때 받기, `screens/last_screens.dart`는 목록과 읽기 화면이다.
+`kasa-remote/conversation_archive.rs`와 `gateway_conversations.rs`는 옛 앱이 읽는 계정 보관함이며 새로 올리는 쪽은 없다.
 
 계정 간 공유방은 관문 쪽만 남아 있다(PC·모바일은 걷음). [shared-rooms.md](shared-rooms.md) 참고.
 

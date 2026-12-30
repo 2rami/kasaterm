@@ -5,7 +5,7 @@ import 'package:kasaterm_mobile/hub_model.dart';
 import 'package:kasaterm_mobile/hub_snapshot.dart';
 import 'package:kasaterm_mobile/server.dart';
 
-import 'archive_fixtures.dart';
+import 'conversation_fixtures.dart';
 
 Pane _pane(String id, String route) =>
     Pane(id: id, name: '미쿠', title: '작업', status: 'idle', window: 0, cwd: '/w', machine: route);
@@ -75,7 +75,7 @@ void main() {
     final back = HubSnapshot.fromJson(snap.toJson())!;
     expect((back.rootName, back.rootId), ('모묘모의 MacBook Pro', 'mac'));
 
-    final account = Server.account(archiveSession(), connectDirect: false);
+    final account = Server.account(fixtureAccount(), connectDirect: false);
     addTearDown(account.close);
     HubModel seeded(HubSnapshot s) {
       final snapshots = HubSnapshots.memory()..put(account.resumeScope, s);

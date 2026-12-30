@@ -3,14 +3,14 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../connection.dart';
-import '../conversation_cache.dart';
+import '../last_screen.dart';
 import '../look.dart';
 import '../plate.dart';
 import '../relay_account.dart';
 import '../server.dart';
 import 'controls.dart';
 import 'settings_account.dart';
-import 'saved_conversations.dart';
+import 'last_screens.dart';
 import '../glyphs.dart';
 
 /// 끊긴 기기의 시각 — 데스크톱 상태 줄과 같은 꼴. 하루 안이면 `15:32`, 그 전이면 `2일 전 15:32`.
@@ -35,41 +35,23 @@ void explainOffline(BuildContext context, String what) {
     ..showSnackBar(SnackBar(content: Text('기기가 끊겨 $what 수 없어요. 다시 붙으면 돼요.')));
 }
 
-/// 끊긴 학생은 폰에 저장한 대화를 읽기 전용으로 연다 — 닿지 않는 기기에 화면을 열지 않는다.
-Future<void> openFrozenPane(
-  BuildContext context,
-  Server server,
-  Pane pane,
-) async {
+/// 끊긴 학생은 이 폰에서 마지막으로 본 화면을 읽기 전용으로 연다 — 닿지 않는 기기에 화면을 열지 않는다.
+Future<void> openFrozenPane(BuildContext context, Server server, Pane pane) async {
   final messenger = ScaffoldMessenger.of(context);
   void tell(String text) => messenger
     ..hideCurrentSnackBar()
     ..showSnackBar(SnackBar(content: Text(text)));
   if (pane.isShell || pane.surfaceKey == null) {
-    tell('셸은 저장한 대화가 없어요. 기기가 다시 붙으면 열 수 있어요.');
+    tell('셸은 마지막 화면을 남기지 않아요. 기기가 다시 붙으면 열 수 있어요.');
     return;
   }
-  final repository = ConversationCache.of(server).repository;
-  try {
-    final saved = await repository.openPane(pane);
-    if (!context.mounted) return;
-    if (saved == null) {
-      tell('이 캐릭터의 저장한 대화가 아직 없어요. 기기가 다시 붙으면 열 수 있어요.');
-      return;
-    }
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        settings: const RouteSettings(name: 'saved-conversation'),
-        builder: (_) => SavedConversationScreen(
-          repository: repository,
-          conversation: saved,
-          offline: true,
-        ),
-      ),
-    );
-  } catch (e) {
-    tell('저장한 대화를 열지 못했어요. $e');
+  final last = await LastScreens.of(server).open(pane);
+  if (!context.mounted) return;
+  if (last == null) {
+    tell('이 폰에서 아직 열어 본 적 없는 대화예요. 기기가 다시 붙으면 열 수 있어요.');
+    return;
   }
+  await Navigator.of(context).push(lastScreenRoute(server, last));
 }
 
 /// 닿는 데스크톱 없이 지난 허브를 보일 때 맨 위 띠 — 무엇이 낡았는지와 다음 행동. 누르면 계정·기기 시트.
@@ -120,7 +102,7 @@ class OfflineBand extends StatelessWidget {
                           Text(head, style: theme.textTheme.titleSmall),
                           const SizedBox(height: Look.rowGap),
                           Text(
-                            '마지막으로 본 화면이에요 · 캐릭터를 누르면 저장한 대화',
+                            '마지막으로 본 화면이에요 · 캐릭터를 누르면 그 대화',
                             style: theme.textTheme.bodySmall?.copyWith(
                               color: scheme.onSurfaceVariant,
                             ),
@@ -143,7 +125,7 @@ class OfflineBand extends StatelessWidget {
   );
 }
 
-/// 허브 안에서 여는 계정·기기 시트 — 대기 화면이 하던 일(로그인 상태·기기 목록·저장한 대화·로그아웃)을 그대로.
+/// 허브 안에서 여는 계정·기기 시트 — 대기 화면이 하던 일(로그인 상태·기기 목록·마지막으로 본 대화·로그아웃)을 그대로.
 Future<void> showAccountSheet(
   BuildContext context, {
   required ConnectionController connection,
@@ -243,12 +225,12 @@ class AccountStatus extends StatelessWidget {
               ],
             ),
           const SizedBox(height: 20),
-          if (connection.archiveServer case final archiveServer?) ...[
+          if (connection.offlineServer case final offline?) ...[
             FilledButton.tonalIcon(
               onPressed: () =>
-                  leaveSheet((c) => openSavedConversations(c, archiveServer)),
-              icon: Icon(Glyphs.offline_pin_outlined),
-              label: const Text('저장한 대화'),
+                  leaveSheet((c) => openLastScreens(c, offline, live: connection.server)),
+              icon: Icon(Glyphs.history),
+              label: const Text('마지막으로 본 대화'),
             ),
             const SizedBox(height: 8),
           ],

@@ -1,9 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:kasaterm_mobile/archive_model.dart';
-
-/// 루프백 가짜 계정 관문과 그 뒤 데스크톱 하나 — 허브 목록·방 배치·계정 대화 기록을 준다. 내리면 폰에선 망이 끊긴 것과 같다.
+/// 루프백 가짜 계정 관문과 그 뒤 데스크톱 하나 — 허브 목록·방 배치·대화 첫 화면을 준다. 내리면 폰에선 망이 끊긴 것과 같다.
 class OfflineHubFixture {
   OfflineHubFixture._(this.http) {
     http.listen(_reply);
@@ -22,24 +20,6 @@ class OfflineHubFixture {
         'message': {'role': role, 'content': text},
       })}\n';
   static final raw = _line('user', '끊겨도 허브가 보이나요?') + _line('assistant', answer);
-
-  static ArchiveEntry get entry => ArchiveEntry(
-    id: List.filled(64, 'c').join(),
-    machineId: desktop,
-    machineName: machine,
-    source: 'hub-fixture.jsonl',
-    surfaceKey: 'hub-fixture-key',
-    title: session,
-    name: '츠유',
-    harness: 'claude',
-    cwd: '/workspace/offline',
-    generation: List.filled(32, 'd').join(),
-    revision: 1,
-    cursor: 1000,
-    bytes: utf8.encode(raw).length,
-    updatedAt: DateTime.utc(2026, 11, 13, 6),
-    ready: true,
-  );
 
   static final panes = [
     {
@@ -119,26 +99,10 @@ class OfflineHubFixture {
           reply = {'machines': []};
         case '/relay/account/term/notes':
           reply = [];
-        case '/relay/conversations':
-          reply = {
-            'enabled': true,
-            'conversations': [entry.toJson()],
-          };
+        case '/relay/account/transcript-raw':
+          reply = {'ok': true, 'raw': raw, 'offset': 1000, 'reset': true, 'source': 'hub-fixture.jsonl'};
         default:
-          if (path == '/relay/conversations/${entry.id}') {
-            final offset = int.parse(request.uri.queryParameters['offset']!);
-            final end = int.parse(request.uri.queryParameters['end']!);
-            reply = {
-              'chunk': {
-                'raw': utf8.decode(utf8.encode(raw).sublist(offset, end)),
-                'next': end,
-                'end': end,
-                'generation': entry.generation,
-              },
-            };
-          } else {
-            status = 404;
-          }
+          status = 404;
       }
     }
     await request.drain<void>();

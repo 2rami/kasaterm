@@ -10,6 +10,7 @@ import '../glyphs.dart';
 import '../look.dart';
 import '../server.dart';
 import 'controls.dart';
+import 'last_screens.dart';
 import 'settings_app_icon.dart';
 
 /// 설정 「앱 일반」 — 데스크톱 「앱 일반」의 짝. 맨 위 버전 카드(새 버전 설치), 그 아래 앱 아이콘·지난 설치 기록.
@@ -44,10 +45,19 @@ class GeneralSettingsScreen extends StatelessWidget {
             ),
           ),
         ),
+      SettingsRow(
+        key: const Key('last-screens'),
+        tone: 1,
+        icon: Glyphs.history,
+        title: '마지막으로 본 대화',
+        subtitle: '기기에 닿지 않을 때 읽을 수 있어요',
+        chevron: true,
+        onTap: () => openLastScreens(context, server, live: server),
+      ),
       if (trail.isNotEmpty)
         SettingsRow(
           key: const Key('release-trail'),
-          tone: 1,
+          tone: 2,
           icon: Glyphs.receipt_long_outlined,
           title: '지난 설치 기록',
           subtitle: '${trail.length}줄 · 눌러서 복사하거나 데스크톱으로 보내요',
@@ -63,7 +73,7 @@ class GeneralSettingsScreen extends StatelessWidget {
           padding: const EdgeInsets.fromLTRB(Look.pagePad, 0, Look.pagePad, Look.groupGap * 2),
           children: [
             ReleaseCard(release: release, from: '설정 앱 일반'),
-            if (rows.isNotEmpty) SettingsGroup(title: '앱', children: rows),
+            SettingsGroup(title: '앱', children: rows),
           ],
         ),
       ),

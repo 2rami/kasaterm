@@ -14,7 +14,6 @@ import '../connection.dart';
 import '../background_grace.dart';
 import '../hub_activity.dart';
 import '../hub_model.dart';
-import '../conversation_cache.dart';
 import '../home_widget.dart';
 import '../hub_actions.dart';
 import '../hub_menu.dart';
@@ -71,7 +70,7 @@ class HubScreen extends StatefulWidget {
   final Server server;
   final Future<void> Function() onChangeAddress;
 
-  /// 닿는 데스크톱이 없다 — 지난 목록만 흐리게 보이고, 학생을 누르면 저장한 대화를 연다. 연결이 서면 새 허브로 바뀐다.
+  /// 닿는 데스크톱이 없다 — 지난 목록만 흐리게 보이고, 학생을 누르면 마지막으로 본 화면을 연다. 연결이 서면 새 허브로 바뀐다.
   final bool offline;
 
   /// 계정 연결 — 끊긴 허브의 띠·계정 시트가 로그인 상태·기기 목록·다시 확인을 여기서 읽는다.
@@ -121,13 +120,11 @@ class _HubScreenState extends State<HubScreen> with HubInteractions implements P
     PaletteHost.current = this;
     RoomHost.current = this;
     BackgroundGrace.instance.addListener(_graceChanged);
-    _model.addListener(_warmConversations);
     if (!widget.offline) {
       _model.addListener(_feedWidget);
       HomeWidgetFeed.instance.pull = _pullForWidget;
     }
     _model.start();
-    _warmConversations();
     if (!widget.offline) unawaited(_watchReleases());
   }
 
@@ -140,13 +137,6 @@ class _HubScreenState extends State<HubScreen> with HubInteractions implements P
     await _model.refresh();
     if (!mounted || !_model.sections.any((s) => s.online)) return;
     await HomeWidgetFeed.instance.putNow(widget.server, _groups());
-  }
-
-  void _warmConversations() {
-    ConversationCache.of(widget.server).warm([
-      for (final section in _model.orderedSections.where((s) => s.online))
-        for (final room in section.rooms) ...room.panes,
-    ]);
   }
 
   /// 이 실행에서 이미 알린 빌드 — 앱으로 돌아올 때마다 같은 버전을 또 알리지 않는다.
@@ -212,7 +202,6 @@ class _HubScreenState extends State<HubScreen> with HubInteractions implements P
     if (identical(RoomHost.current, this)) RoomHost.current = null;
     BackgroundGrace.instance.removeListener(_graceChanged);
     _stopWatchingReleases();
-    _model.removeListener(_warmConversations);
     _model.removeListener(_feedWidget);
     HomeWidgetFeed.instance.drop();
     if (HomeWidgetFeed.instance.pull == _pullForWidget) HomeWidgetFeed.instance.pull = null;
@@ -491,7 +480,7 @@ class _HubScreenState extends State<HubScreen> with HubInteractions implements P
     }, keywords: '파일 폴더 마크다운'));
     items.add(act('목록 새로 고침', Glyphs.refresh, _refresh, keywords: '다시 받기'));
     if (widget.offline) {
-      items.add(act('계정·연결', Glyphs.manage_accounts_outlined, _openAccount, keywords: '로그인 기기 저장한 대화'));
+      items.add(act('계정·연결', Glyphs.manage_accounts_outlined, _openAccount, keywords: '로그인 기기 마지막으로 본 대화'));
     } else {
       items.add(act('설정', Glyphs.settings_outlined, () {
         _toHub();
@@ -843,7 +832,7 @@ class _HubScreenState extends State<HubScreen> with HubInteractions implements P
     final folds = _model.view.fold;
     final openKeys = _model.openRoomsOf(s);
     final tap = s.online ? _tapPane : _openFrozen;
-    // 끊긴 방은 끌기·고르기 없이 누르면 저장한 대화 — 닿지 않는 기기에 화면을 열지 않는다.
+    // 끊긴 방은 끌기·고르기 없이 누르면 마지막으로 본 화면 — 닿지 않는 기기에 화면을 열지 않는다.
     final wrap = s.online ? (Pane p, Widget child) => _wrapPane(p, child, online: true) : null;
     final rooms = <Widget>[];
     for (final (roomIndex, sourceRoom) in _model.orderedRooms(s).indexed) {

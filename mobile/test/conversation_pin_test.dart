@@ -4,13 +4,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
-import 'package:kasaterm_mobile/archive_repository.dart';
-import 'package:kasaterm_mobile/conversation_cache.dart';
+import 'package:kasaterm_mobile/last_screen.dart';
 import 'package:kasaterm_mobile/screens/conversation_view.dart';
 import 'package:kasaterm_mobile/server.dart';
 import 'package:kasaterm_mobile/term_session.dart';
 
-import 'archive_fixtures.dart';
+import 'conversation_fixtures.dart';
 
 /// 두 턴 — 턴마다 사람 말 하나와 화면 몇 장 길이의 답.
 class TwoTurns extends Server {
@@ -60,8 +59,7 @@ void main() {
       ]},
     })}\n';
     final server = TwoTurns(message('user', '앞 턴') + tool);
-    final cache = ConversationCache(server, repository: ArchiveRepository(server, store: MemoryArchiveStore()));
-    ConversationCache.bind(server, cache);
+    LastScreens.bind(server, LastScreens(server, disk: MemoryLastScreenDisk()));
     const busy = Pane(id: '%1', name: 'Assistant', title: 'conversation', status: 'working', window: 0,
         cwd: '/fixture', surfaceKey: 'key', harness: 'claude', doing: 'Bash cargo test 앞턴표시');
     final session = TermSession(server, busy);
@@ -79,14 +77,12 @@ void main() {
 
     await tester.pumpWidget(const SizedBox());
     session.dispose();
-    cache.dispose();
     server.close();
   });
 
   testWidgets('scrolled up, the prompt of the turn at the top stays pinned and a tap brings it back', (tester) async {
     final server = TwoTurns();
-    final cache = ConversationCache(server, repository: ArchiveRepository(server, store: MemoryArchiveStore()));
-    ConversationCache.bind(server, cache);
+    LastScreens.bind(server, LastScreens(server, disk: MemoryLastScreenDisk()));
     final session = TermSession(server, pane);
     await tester.pumpWidget(MaterialApp(home: Scaffold(body: ConversationView(
       server: server, pane: pane, session: session, accent: Colors.blue, onTerminal: () {},
@@ -136,7 +132,6 @@ void main() {
 
     await tester.pumpWidget(const SizedBox());
     session.dispose();
-    cache.dispose();
     server.close();
   });
 }

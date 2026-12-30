@@ -6,21 +6,20 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/testing.dart';
 import 'package:kasaterm_mobile/approvals.dart';
-import 'package:kasaterm_mobile/archive_model.dart';
-import 'package:kasaterm_mobile/archive_repository.dart';
 import 'package:kasaterm_mobile/connection_store.dart';
-import 'package:kasaterm_mobile/conversation_cache.dart';
+import 'package:kasaterm_mobile/conversation.dart';
 import 'package:kasaterm_mobile/hub_model.dart';
 import 'package:kasaterm_mobile/hub_snapshot.dart';
 import 'package:kasaterm_mobile/hub_snapshot_disk.dart';
+import 'package:kasaterm_mobile/last_screen.dart';
 import 'package:kasaterm_mobile/main.dart';
 import 'package:kasaterm_mobile/screens/hub.dart';
 import 'package:kasaterm_mobile/screens/hub_rooms.dart';
 import 'package:kasaterm_mobile/screens/offline_hub.dart';
-import 'package:kasaterm_mobile/screens/saved_conversations.dart';
+import 'package:kasaterm_mobile/screens/last_screens.dart';
 import 'package:kasaterm_mobile/server.dart';
 
-import 'archive_fixtures.dart';
+import 'conversation_fixtures.dart';
 
 const _mini = '~mini';
 const _hub = '~machine-a';
@@ -296,24 +295,21 @@ void main() {
 
   group('끊긴 허브 화면', () {
     late Server server;
-    late ArchiveRepository repo;
-    late SavedConversation saved;
 
     Future<void> pumpHub(WidgetTester tester, {Size size = const Size(390, 844)}) async {
       tester.view.physicalSize = size;
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
       server = Server.account(
-        archiveSession(),
+        fixtureAccount(),
         connectDirect: false,
         client: MockClient((_) async => throw StateError('끊긴 허브는 데스크톱에 묻지 않는다')),
       );
-      final raw = message('assistant', '끊긴 기기에서도 이 답변을 읽어요.');
-      saved = SavedConversation(entry: entryFor(raw, key: 'key-%0'), raw: raw, savedAt: DateTime.utc(2026));
-      final store = MemoryArchiveStore();
-      await store.save(server.resumeScope, saved, current: () => true);
-      repo = ArchiveRepository(server, store: store, api: FakeArchiveApi(saved.entry, raw)..failCatalog = true);
-      ConversationCache.bind(server, ConversationCache(server, repository: repo));
+      final screens = LastScreens(server, disk: MemoryLastScreenDisk());
+      LastScreens.bind(server, screens);
+      final seenTalk = Conversation()
+        ..apply(message('assistant', '끊긴 기기에서도 이 답변을 읽어요.'), reset: true, next: 100, source: 'one.jsonl');
+      await screens.keep(_pane('%0'), seenTalk);
       final seen = DateTime.now().subtract(const Duration(minutes: 5));
       final snapshots = HubSnapshots.memory()
         ..put(
@@ -348,7 +344,6 @@ void main() {
     Future<void> done(WidgetTester tester) async {
       await tester.pumpWidget(const SizedBox());
       await tester.pump(const Duration(seconds: 1));
-      repo.dispose();
       server.close();
     }
 
@@ -362,22 +357,21 @@ void main() {
       expect(find.byTooltip('새 방'), findsNothing);
       expect(find.byTooltip('PC 기능'), findsNothing);
       expect(find.byTooltip('클립보드'), findsNothing);
-      expect(find.byTooltip('저장한 대화'), findsNothing);
       expect(find.byKey(const Key('hub-account')), findsOneWidget);
       expect(find.text('10분'), findsNothing, reason: '지난 도는 시간을 지금 일처럼 보이지 않는다');
       expect(tester.takeException(), isNull);
       await done(tester);
     });
 
-    testWidgets('끊긴 학생을 누르면 저장한 대화를 읽기 전용으로 연다', (tester) async {
+    testWidgets('끊긴 학생을 누르면 마지막으로 본 화면을 읽기 전용으로 연다', (tester) async {
       await pumpHub(tester);
       await tester.tap(find.text('작업 %0'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
-      expect(find.byType(SavedConversationScreen), findsOneWidget);
+      expect(find.byType(LastScreenView), findsOneWidget);
       expect(find.textContaining('끊긴 기기에서도', findRichText: true), findsOneWidget);
+      expect(find.textContaining('마지막으로 본 화면 · '), findsOneWidget);
       expect(find.textContaining('읽기 전용'), findsOneWidget);
-      expect(find.textContaining('기기가 끊겨 보내기'), findsOneWidget);
       expect(find.byType(TextField), findsNothing);
       expect(tester.takeException(), isNull);
       await done(tester);
@@ -394,8 +388,8 @@ void main() {
       await tester.tap(find.text('작업 %1'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
-      expect(find.byType(SavedConversationScreen), findsNothing);
-      expect(find.textContaining('저장한 대화가 아직 없어요'), findsOneWidget);
+      expect(find.byType(LastScreenView), findsNothing);
+      expect(find.textContaining('아직 열어 본 적 없는 대화'), findsOneWidget);
       expect(tester.takeException(), isNull);
       await done(tester);
     });
@@ -417,7 +411,7 @@ void main() {
       tester.view.physicalSize = const Size(390, 844);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
-      final account = archiveSession();
+      final account = fixtureAccount();
       FlutterSecureStorage.setMockInitialValues({ConnectionStore.key: jsonEncode(account.toJson())});
       final scope = '${account.origin}|${account.account}';
       final snapshots = HubSnapshots.memory()
@@ -437,7 +431,7 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
       expect(find.text('${account.label} 계정'), findsOneWidget);
-      expect(find.text('저장한 대화'), findsWidgets);
+      expect(find.text('마지막으로 본 대화'), findsWidgets);
       await tester.ensureVisible(find.text('로그아웃'));
       await tester.tap(find.text('로그아웃'));
       await tester.pump();
@@ -451,7 +445,7 @@ void main() {
     });
 
     testWidgets('본 허브가 하나도 없는 처음 로그인만 대기 화면을 쓴다', (tester) async {
-      final account = archiveSession('first');
+      final account = fixtureAccount('first');
       FlutterSecureStorage.setMockInitialValues({ConnectionStore.key: jsonEncode(account.toJson())});
       HubSnapshots.shared = HubSnapshots.memory();
       await tester.pumpWidget(MaterialApp(navigatorKey: navigatorKey, theme: buildTheme(Brightness.light), home: const RootScreen()));

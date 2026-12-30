@@ -28,7 +28,8 @@ class ConnectionController extends ChangeNotifier {
   ConnectionPhase phase = ConnectionPhase.restoring;
   AccountSession? account;
   Server? server;
-  Server? archiveServer;
+  /// 데스크톱에 닿지 않는 동안 지난 허브와 마지막 화면을 읽는 계정 연결. 아무것도 받지 않는다.
+  Server? offlineServer;
   String? message;
   Future<bool> Function()? beforeDisconnect;
   AccountSession? _deletingAccount;
@@ -64,9 +65,9 @@ class ConnectionController extends ChangeNotifier {
     _waitRetry = null;
     _waitFails = 0;
     server?.close();
-    archiveServer?.close();
+    offlineServer?.close();
     server = null;
-    archiveServer = null;
+    offlineServer = null;
     account = null;
     devices = [];
     message = null;
@@ -85,7 +86,7 @@ class ConnectionController extends ChangeNotifier {
       if (!_current(generation)) return;
       account = saved?.account;
       if (account != null) {
-        _prepareArchives(account!, generation);
+        _prepareOffline(account!, generation);
         await _check(generation);
         return;
       }
@@ -134,7 +135,7 @@ class ConnectionController extends ChangeNotifier {
       await _save(SavedConnection(account: session), generation);
       if (!_current(generation)) return;
       account = session;
-      _prepareArchives(session, generation);
+      _prepareOffline(session, generation);
       await _check(generation);
     } on AccountException catch (e) {
       if (!_current(generation)) return;
@@ -158,9 +159,9 @@ class ConnectionController extends ChangeNotifier {
     await _check(_generation);
   }
 
-  void _prepareArchives(AccountSession session, int generation) {
-    archiveServer?.close();
-    archiveServer = Server.account(session)
+  void _prepareOffline(AccountSession session, int generation) {
+    offlineServer?.close();
+    offlineServer = Server.account(session, connectDirect: false)
       ..onUnauthorized = () { if (_current(generation)) unawaited(_expired(generation)); };
   }
 

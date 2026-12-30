@@ -144,7 +144,7 @@ class HubSection {
   final String? route;
   String get layoutKey => route ?? machine ?? '';
 
-  /// 지금 닿는가. 거짓이면 [rooms] 는 마지막으로 본 모습([Pane.frozen])이고 조작은 저장한 대화 읽기뿐이다.
+  /// 지금 닿는가. 거짓이면 [rooms] 는 마지막으로 본 모습([Pane.frozen])이고 조작은 마지막으로 본 화면 읽기뿐이다.
   final bool online;
 
   /// 마지막으로 새 목록을 받은 때 — 끊긴 머리의 「끊김 · 15:32」. 본 적 없으면 null.

@@ -1730,7 +1730,7 @@ class Server {
       },
       machine: machine,
       // 기다리지 않는 첫 받기도 상한이 있어야 한다 — 없으면 뒤에 다녀와 죽은 연결에 매달린 받기가 끝나지 않아
-      // 대화가 저장본(「연결 확인 중」)에 멈춘다.
+      // 대화가 지난번 화면에 멈춘다.
       timeout: Duration(milliseconds: (waitMs ?? 0) + 15000),
     );
     if (body is! Map || body['ok'] != true) return null;
@@ -1748,9 +1748,8 @@ class Server {
     uri('transcript-picture', query: {'surface': pane.id, 'source': source, 'at': '$at', 'n': '$n'}, machine: pane.machine),
   );
 
-  /// 보관 형식의 한 쪽 — [before] 가 없으면 끝 쪽, 있으면 그 앞 한 쪽(파일 8MB, 걸러서 보통 1~2MB). 쪽을 모르는 옛
-  /// 원본은 처음부터 조각으로 답하고 `start` 가 없다 — 그때 null 이라 부른 쪽이 처음부터 받기로 물러선다.
-  Future<({String raw, int offset, bool reset, String source, int start})?> conversationArchivePage(
+  /// 보관 형식의 한 쪽 — [before] 가 없으면 끝 쪽, 있으면 그 앞 한 쪽(파일 8MB, 걸러서 보통 1~2MB).
+  Future<({String raw, int offset, bool reset, String source, int start})> conversationArchivePage(
     Pane pane, {
     int? before,
     String source = '',
@@ -1762,10 +1761,11 @@ class Server {
       if (source.isNotEmpty) 'source': source,
     });
     if (body is! Map<String, dynamic> || body['ok'] != true || body['archive_version'] != 1) {
-      throw const ServerException('기기 앱을 업데이트하고 대화가 준비된 뒤 다시 저장해 주세요.');
+      throw const ServerException('앞 대화를 받지 못했어요');
     }
     final raw = body['raw'], offset = body['offset'], start = body['start'];
-    if (start is! int) return null;
+    // 쪽을 모르는 이전 버전은 `start` 없이 처음부터 조각으로 답한다.
+    if (start is! int) throw const ServerException('이 기기의 카사텀을 업데이트하면 앞 대화를 볼 수 있어요');
     if (raw is! String || offset is! int) throw const ServerException('앞 대화 조각을 읽지 못했어요');
     return (
       raw: raw,
@@ -1774,15 +1774,6 @@ class Server {
       source: body['source'] is String ? body['source'] as String : '',
       start: start,
     );
-  }
-
-  Future<Map<String, dynamic>> conversationArchive(Pane pane, int offset, String source) async {
-    final body = await _getJson('conversation-archive', machine: pane.machine,
-      query: {'surface': pane.id, 'offset': '$offset', if (source.isNotEmpty) 'source': source});
-    if (body is! Map<String, dynamic> || body['ok'] != true || body['archive_version'] != 1) {
-      throw const ServerException('기기 앱을 업데이트하고 대화가 준비된 뒤 다시 저장해 주세요.');
-    }
-    return body;
   }
 
   /// Existing native paste path sets the clipboard on the actual harness host;

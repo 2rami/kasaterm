@@ -136,6 +136,9 @@ class ChatSystem extends ChatItem {
 
 class ChatInterrupted extends ChatItem {}
 
+/// 받은 기록 한 조각과 보관 형식인지 — 원본 꼬리와 앞 쪽(보관 형식)은 펴는 법이 다르다.
+typedef ConversationPiece = (String raw, bool archived);
+
 /// 한 pane 의 대화. claude 의 transcript 와 codex 의 rollout 을 같은 칸으로 편다.
 class Conversation {
   Conversation({this.archived = false});
@@ -151,7 +154,39 @@ class Conversation {
 
   /// 마지막으로 처음부터 편 뒤 받은 조각과 그때의 보관 여부. 앞 쪽을 붙일 때 이것까지 처음부터 다시 편다 —
   /// 도구 결과·대기열 줄이 앞 쪽의 호출을 가리켜 뒤에만 붙이면 짝을 잃는다.
-  final List<(String, bool)> _pieces = [];
+  final List<ConversationPiece> _pieces = [];
+
+  /// 끝에서 [max] 글자 안쪽의 조각들 — 줄 가운데를 자르지 않는다.
+  List<ConversationPiece> tail(int max) {
+    final out = <ConversationPiece>[];
+    var left = max;
+    for (final (raw, archive) in _pieces.reversed) {
+      if (raw.length > left) {
+        final cut = raw.indexOf('\n', raw.length - left);
+        if (cut >= 0 && cut + 1 < raw.length) out.add((raw.substring(cut + 1), archive));
+        break;
+      }
+      out.add((raw, archive));
+      left -= raw.length;
+    }
+    return out.reversed.toList();
+  }
+
+  /// [tail] 로 떠 둔 조각을 다시 편다.
+  void restore(List<ConversationPiece> pieces, {required int next, required String source}) {
+    clear();
+    _replaying = true;
+    try {
+      for (final (raw, archive) in pieces) {
+        _readingArchive = archive;
+        apply(raw, reset: false, next: next, source: source);
+      }
+    } finally {
+      _readingArchive = false;
+      _replaying = false;
+    }
+  }
+
   bool _replaying = false;
 
   /// [clear] 마다 오른다 — 따로 펴는 사이 대화가 통째로 갈렸으면 편 것을 버린다.
@@ -187,7 +222,7 @@ class Conversation {
     return true;
   }
 
-  static Conversation _replayed((bool, List<(String, bool)>, int, String) job) {
+  static Conversation _replayed((bool, List<ConversationPiece>, int, String) job) {
     final (archived, pieces, next, from) = job;
     final c = Conversation(archived: archived).._replaying = true;
     for (var i = 0; i < pieces.length; i++) {

@@ -12,7 +12,7 @@ import '../chat_markdown.dart';
 import '../chat_pictures.dart';
 import '../inline_result.dart';
 import '../conversation.dart';
-import '../conversation_cache.dart';
+import '../last_screen.dart';
 import '../my_prompts.dart' show ConversationJump;
 import '../file_link.dart';
 import '../grid.dart' show DefaultColor, flagInverse;
@@ -28,6 +28,7 @@ import '../twins_loading.dart';
 import 'controls.dart';
 import 'conversation_asks.dart';
 import 'engine_sheet.dart';
+import 'offline_hub.dart' show lastSeenLabel;
 import '../apple_look.dart';
 import '../glass.dart';
 import '../glyphs.dart';
@@ -401,7 +402,8 @@ class _ConversationViewState extends State<ConversationView> {
   /// 받기 한 판의 번호 — 오르면 날아가던 받기의 답은 버린다.
   int _pollRound = 0;
   bool _loaded = false;
-  bool _cached = false;
+  /// 아직 원본의 답이 안 왔고 지난번 화면을 보이는 중이면 그 시각.
+  DateTime? _lastSeen;
   bool _receivedLive = false;
   bool _bootstrapping = true;
   bool _missing = false;
@@ -484,16 +486,23 @@ class _ConversationViewState extends State<ConversationView> {
   }
 
   Future<void> _hydrate() async {
-    final cache = ConversationCache.of(widget.server);
-    cache.warm([widget.pane], priority: true);
     try {
-      final saved = await cache.repository.openPane(widget.pane);
-      if (!mounted || widget.server.isClosed || _receivedLive || _conv.items.isNotEmpty || saved == null) return;
-      _conv.hydrateArchive(saved.raw, next: saved.entry.cursor, source: saved.entry.source);
-      setState(() { _loaded = true; _cached = true; });
+      final last = await LastScreens.of(widget.server).open(widget.pane);
+      if (!mounted || widget.server.isClosed || _receivedLive || _conv.items.isNotEmpty || last == null) return;
+      _conv.restore(last.pieces, next: last.offset, source: last.source);
+      setState(() { _loaded = true; _lastSeen = last.seenAt; });
     } catch (_) {
-      // A bad cache is ignored; the source still gets a fresh request.
+      // A bad file is ignored; the source still gets a fresh request.
     }
+  }
+
+  int _keptVersion = -1;
+
+  /// 지금 화면의 끝을 폰에 남긴다 — 다음에 열자마자, 기기에 못 닿을 때도 보이게.
+  void _keep() {
+    if (widget.readOnly || widget.asksOnly || !_receivedLive || _keptVersion == _conv.version) return;
+    _keptVersion = _conv.version;
+    unawaited(LastScreens.of(widget.server).keep(widget.pane, _conv));
   }
 
   @override
@@ -512,6 +521,7 @@ class _ConversationViewState extends State<ConversationView> {
 
   @override
   void dispose() {
+    _keep();
     _timer?.cancel();
     _holdTimer?.cancel();
     _codexAimTimer?.cancel();
@@ -530,6 +540,7 @@ class _ConversationViewState extends State<ConversationView> {
       _polling = false;
       _start();
     } else {
+      _keep();
       _timer?.cancel();
       _timer = null;
     }
@@ -643,15 +654,16 @@ class _ConversationViewState extends State<ConversationView> {
     var again = false;
     try {
       final pane = widget.pane;
-      final from = _conv.offset;
+      // 지난번 화면에 이어 받지 않는다 — 한참 만에 열면 그 사이 쌓인 것이 다 온다.
+      final from = _lastSeen == null ? _conv.offset : 0;
       final epoch = _epoch;
-      final waited = _loaded && !_missing && !_cached && _receivedLive;
+      final waited = _loaded && !_missing && _lastSeen == null && _receivedLive;
       final chunk = await widget.server.transcriptRaw(
         pane.id,
         from,
         machine: pane.machine,
         waitMs: waited ? _waitMs : null,
-        source: _conv.source,
+        source: _lastSeen == null ? _conv.source : '',
       );
       if (!mounted || round != _pollRound) return;
       if (epoch != _epoch) {
@@ -659,7 +671,7 @@ class _ConversationViewState extends State<ConversationView> {
         return;
       }
       if (chunk == null) {
-        if (_cached) return;
+        if (_lastSeen != null) return;
         setState(() {
           _missing = true;
           _loaded = true;
@@ -668,8 +680,8 @@ class _ConversationViewState extends State<ConversationView> {
         return;
       }
       _receivedLive = true;
-      final wasCached = _cached;
-      _cached = false;
+      final wasLast = _lastSeen != null;
+      _lastSeen = null;
       // 기다려 받은 새 줄이면 곧바로 다음 줄을 기다린다 — 타이머 박자를 안 기다린다.
       again = waited && !chunk.reset && chunk.offset > from && widget.active;
       if (!_conv.apply(chunk.raw, reset: chunk.reset, next: chunk.offset, source: chunk.source)) {
@@ -685,12 +697,13 @@ class _ConversationViewState extends State<ConversationView> {
         // 그림이 많은 기록은 끝 창에 말이 몇 줄뿐이다 — 화면이 덜 차면 손가락을 안 움직여도 앞 쪽을 잇는다.
         if (_olderAvailable) WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) _onScroll(byItself: true); });
       }
-      if (_loaded && !_missing && !wasCached && _rowsVersion == _conv.version) return;
+      if (_loaded && !_missing && !wasLast && _rowsVersion == _conv.version) return;
       setState(() {
         _loaded = true;
         _missing = false;
         _error = null;
       });
+      if (chunk.reset) _keep();
     } on ServerException catch (e) {
       // 한 번 못 받은 것 — 이미 그린 대화는 그대로 두고, 처음이면 이유를 보인다.
       if (mounted && !_loaded && round == _pollRound) setState(() => _error = e.message);
@@ -723,8 +736,8 @@ class _ConversationViewState extends State<ConversationView> {
 
   /// 바로 앞 한 쪽을 받아 붙인다. 처음엔 끝 쪽으로 원본 꼬리를 갈아 끼운다 — 꼬리는 걸러지지 않은 원문이라 어디서
   /// 시작하는지 모른다. 받는 사이 새로 붙은 줄은 갈아 끼운 자리부터 다음 바퀴가 잇는다. 칸이 다른 기록으로 옮겨 갔으면
-  /// 그만둔다 — 지금 대화는 새 기록의 꼬리가 다시 채운다. 쪽을 모르는 옛 원본이면 처음부터 다 받는다 — 몇 분이 걸릴 수
-  /// 있어 사람이 청하지 않은 받기([byItself])는 거기서 멈추고, 못 받아도 말없이 단추만 남긴다.
+  /// 그만둔다 — 지금 대화는 새 기록의 꼬리가 다시 채운다. 사람이 청하지 않은 받기([byItself])는 못 받아도 말없이 단추만
+  /// 남긴다.
   Future<void> _loadOlder({bool byItself = false}) async {
     if (_olderLoading || !mounted) return;
     setState(() {
@@ -736,14 +749,6 @@ class _ConversationViewState extends State<ConversationView> {
     try {
       final page = await widget.server.conversationArchivePage(widget.pane, before: before, source: source);
       if (!mounted) return;
-      if (page == null) {
-        if (byItself) {
-          setState(() => _olderLoading = false);
-        } else {
-          await _loadAllOlder();
-        }
-        return;
-      }
       final moved = (before != null && page.reset) ||
           (page.source.isNotEmpty && source.isNotEmpty && page.source != source);
       var kept = !moved;
@@ -767,53 +772,6 @@ class _ConversationViewState extends State<ConversationView> {
         setState(() {
           _olderLoading = false;
           if (!byItself) _olderError = e is ServerException ? e.message : '연결이 끊겨 앞 대화를 받지 못했어요';
-        });
-      }
-    }
-  }
-
-  /// 쪽을 모르는 옛 원본 — 처음부터 지금 자리까지 저장본 조각으로 받아 대화를 갈아 끼운다.
-  Future<void> _loadAllOlder() async {
-    final target = _conv.offset;
-    final source = _conv.source;
-    final raw = StringBuffer();
-    var cursor = 0;
-    var held = '';
-    final deadline = DateTime.now().add(const Duration(minutes: 2));
-    try {
-      while (cursor < target) {
-        if (DateTime.now().isAfter(deadline)) {
-          throw const ServerException('앞 대화가 길어 시간 안에 다 못 받았어요');
-        }
-        final chunk = await widget.server.conversationArchive(widget.pane, cursor, held);
-        if (!mounted) return;
-        final next = chunk['offset'], text = chunk['raw'], origin = chunk['source'];
-        if (next is! int || text is! String) throw const ServerException('앞 대화 조각을 읽지 못했어요');
-        final moved = (cursor != 0 && chunk['reset'] == true) ||
-            (origin is String && origin.isNotEmpty && source.isNotEmpty && origin != source);
-        if (moved) {
-          setState(() {
-            _olderLoading = false;
-            _olderAvailable = false;
-          });
-          return;
-        }
-        if (next <= cursor) break;
-        raw.write(text);
-        cursor = next;
-        if (origin is String) held = origin;
-      }
-      _epoch++;
-      _conv.hydrateArchive(raw.toString(), next: cursor, source: held.isEmpty ? source : held);
-      setState(() {
-        _olderLoading = false;
-        _olderAvailable = false;
-      });
-    } catch (e) {
-      if (mounted) {
-        setState(() {
-          _olderLoading = false;
-          _olderError = e is ServerException ? e.message : '연결이 끊겨 앞 대화를 받지 못했어요';
         });
       }
     }
@@ -1316,16 +1274,16 @@ class _ConversationViewState extends State<ConversationView> {
     if (widget.asksOnly) {
       return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: cards);
     }
-    final cached = !_cached ? null : Padding(
+    final last = _lastSeen == null ? null : Padding(
       padding: EdgeInsets.fromLTRB(0, 4 + widget.top, 0, 4),
-      child: Text('저장된 대화 · 연결 확인 중', textAlign: TextAlign.center, style: TextStyle(fontSize: Look.sub,
+      child: Text('마지막으로 본 화면 · ${lastSeenLabel(_lastSeen)} · 새 대화를 받는 중', textAlign: TextAlign.center, style: TextStyle(fontSize: Look.sub,
           color: Theme.of(context).colorScheme.onSurfaceVariant)),
     );
     if (widget.bottom case final bottom?) {
       return Stack(
         children: [
           Positioned.fill(child: DismissKeyboard(child: _body(context))),
-          if (cached != null) Positioned(top: 0, left: 0, right: 0, child: cached),
+          if (last != null) Positioned(top: 0, left: 0, right: 0, child: last),
           Positioned(
             left: 0,
             right: 0,
@@ -1340,7 +1298,7 @@ class _ConversationViewState extends State<ConversationView> {
     }
     return Column(
       children: [
-        ?cached,
+        ?last,
         // 고르는 카드가 높아 대화 쪽이 낮아지면 빈 화면 그림이 넘친다 — 카드를 덮어 그리지 않게 자른다.
         Expanded(child: ClipRect(child: DismissKeyboard(child: _body(context)))),
         ...cards,
@@ -1368,7 +1326,7 @@ class _ConversationViewState extends State<ConversationView> {
     final typing = !widget.readOnly && (pane.isBusy || (live.live && (live.turnOpen || live.compacting)));
     // 기록이 아직 없어도 일하는 중이면 그 줄은 보인다 — 빈 화면이 「쉬는 중」으로 읽혔다.
     if (list.isEmpty && !typing) {
-      if (widget.readOnly) return const Center(child: Text('이 저장본에는 표시할 대화가 없어요.'));
+      if (widget.readOnly) return const Center(child: Text('마지막으로 본 화면에 표시할 대화가 없어요.'));
       return _Empty(
         icon: Glyphs.forum_outlined,
         title: '아직 대화가 없어요',

@@ -126,7 +126,6 @@ abstract final class Glyphs {
   static IconData get note_add_outlined => _apple ? CupertinoIcons.doc_append : Icons.note_add_outlined;
   static IconData get notifications_outlined => _apple ? CupertinoIcons.bell : Icons.notifications_outlined;
   static IconData get notifications_rounded => _apple ? CupertinoIcons.bell_fill : Icons.notifications_rounded;
-  static IconData get offline_pin_outlined => _apple ? CupertinoIcons.checkmark_circle : Icons.offline_pin_outlined;
   static IconData get open_in_new => _apple ? CupertinoIcons.arrow_up_right_square : Icons.open_in_new;
   static IconData get open_in_new_rounded => _apple ? CupertinoIcons.arrow_up_right_square : Icons.open_in_new_rounded;
   static IconData get palette_outlined => _apple ? CupertinoIcons.paintbrush : Icons.palette_outlined;

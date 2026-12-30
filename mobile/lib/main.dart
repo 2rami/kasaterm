@@ -1,4 +1,4 @@
-import 'conversation_cache.dart';
+import 'last_screen.dart';
 import 'account_prefs.dart';
 import 'dart:async';
 
@@ -37,7 +37,7 @@ import 'screens/offline_hub.dart';
 import 'screens/pad_split.dart';
 import 'screens/share_target.dart';
 import 'screens/terminal.dart';
-import 'screens/saved_conversations.dart';
+import 'screens/last_screens.dart';
 import 'server.dart';
 import 'term_type_prefs.dart';
 import 'theme_prefs.dart';
@@ -423,7 +423,7 @@ class _RootScreenState extends State<RootScreen> with WidgetsBindingObserver {
   /// 앱이 거둬지기 전에 보던 학생 화면 — 연결이 서면 그리로 돌아간다.
   ResumeSpot? _spot;
 
-  String? _archiveScope;
+  String? _offlineScope;
 
   /// 지난 허브 — 계정(옛 주소면 그 주소)마다 따로 두고, 로그아웃하면 지운다.
   final _snapshots = HubSnapshots.shared;
@@ -484,13 +484,13 @@ class _RootScreenState extends State<RootScreen> with WidgetsBindingObserver {
     KasanetRouter.resumed();
   }
 
-  /// 알림이 온 학생의 대화를 지금 받아 둔다 — 눌러 들어가면 저장본이 이미 새것이다.
+  /// 알림이 온 학생의 대화 첫 화면을 지금 받아 둔다 — 눌러 들어가면 새 대화가 바로 보인다.
   Future<bool> _prefetchPushed(String pane, String? machine) async {
     final server = _connection.server;
     if (server == null || server.isClosed) return false;
     // 뒤에 있는 동안 망이 바뀌었으면 카사넷 직통 입구가 옛것이다.
     if (!BackgroundGrace.instance.live) KasanetRouter.resumed();
-    final got = ConversationCache.of(server).prefetch(pane, machine: machine);
+    final got = LastScreens.of(server).fetch(pane, machine: machine);
     // 홈 화면 위젯은 앱이 적어 준 것만 보인다 — 깨어난 김에 누가 기다리는지도 새로 적는다.
     await HomeWidgetFeed.instance.pull?.call().catchError((Object _) {});
     return got;
@@ -735,17 +735,10 @@ class _RootScreenState extends State<RootScreen> with WidgetsBindingObserver {
   void _changed() {
     if (!mounted) return;
     final server = _connection.server;
-    final archiveServer = _connection.archiveServer;
-    if (archiveServer != null) {
-      final cache = ConversationCache.of(archiveServer)..start();
-      if (server != null) ConversationCache.bind(server, cache);
-    } else if (server != null) {
-      ConversationCache.of(server).start();
-    }
-    final archiveScope = archiveServer?.resumeScope;
-    if (_archiveScope != archiveScope) {
-      final previous = _archiveScope; _archiveScope = archiveScope;
-      if (previous != null && archiveRouteOpenFor(previous)) {
+    final offlineScope = _connection.offlineServer?.resumeScope;
+    if (_offlineScope != offlineScope) {
+      final previous = _offlineScope; _offlineScope = offlineScope;
+      if (previous != null && readingLastScreen(previous)) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (mounted) navigatorKey.currentState?.popUntil((route) => route.isFirst);
         });
@@ -789,12 +782,12 @@ class _RootScreenState extends State<RootScreen> with WidgetsBindingObserver {
       PushBridge.instance.unbind();
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted && _connection.server == server) {
-          final readingArchive = server != null && archiveRouteOpenFor(server.resumeScope);
-          if (!readingArchive) navigatorKey.currentState?.popUntil((route) => route.isFirst);
+          final reading = server != null && readingLastScreen(server.resumeScope);
+          if (!reading) navigatorKey.currentState?.popUntil((route) => route.isFirst);
           final pending = server == null ? null : _pendingLink;
           if (server != null) _pendingLink = null;
           if (server != null && pending != null) unawaited(_openLink(pending));
-          if (pending == null && !readingArchive) _resumeSpot();
+          if (pending == null && !reading) _resumeSpot();
         }
       });
       if (server != null) _loadTokens(server);
@@ -858,9 +851,9 @@ class _RootScreenState extends State<RootScreen> with WidgetsBindingObserver {
         return const Scaffold(body: SafeArea(child: TwinsLoading()));
       }
       final seen = scope == null ? null : _snapshots.peek(scope);
-      final archive = _connection.archiveServer;
+      final offline = _connection.offlineServer;
       // 본 적이 하나도 없을 때만 대기 화면이다. 한 번이라도 본 허브는 연결 전·끊김에도 그대로 띄운다.
-      if (seen == null || seen.isEmpty || archive == null) {
+      if (seen == null || seen.isEmpty || offline == null) {
         return MobileTabs(
           key: ValueKey(scope),
           server: null,
@@ -871,12 +864,12 @@ class _RootScreenState extends State<RootScreen> with WidgetsBindingObserver {
         key: ValueKey(scope),
         server: null,
         students: HubScreen(
-          key: ObjectKey(archive),
-          server: archive,
+          key: ObjectKey(offline),
+          server: offline,
           offline: true,
           connection: _connection,
           onChangeAddress: _connection.logout,
-          prefs: _hubPrefs(archive.account),
+          prefs: _hubPrefs(offline.account),
         ),
       );
     }
