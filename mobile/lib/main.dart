@@ -34,6 +34,7 @@ import 'screens/conversation_view.dart';
 import 'screens/hub.dart';
 import 'documents/documents_tab.dart';
 import 'screens/offline_hub.dart';
+import 'screens/pad_split.dart';
 import 'screens/share_target.dart';
 import 'screens/terminal.dart';
 import 'screens/saved_conversations.dart';
@@ -635,21 +636,28 @@ class _RootScreenState extends State<RootScreen> with WidgetsBindingObserver {
     if (id != null && mounted) await _openLink(AppLink(share: id));
   }
 
-  /// 공유 확장이 넘긴 것 — 받을 학생을 고르게 하고 그 학생 대화를 붙인 채로 연다.
+  /// 공유 확장이 넘긴 것 — 받을 칸을 고르면 그 칸의 입력줄에 붙인다. 보내기는 사람이 누른다.
   Future<void> _receiveShare(Server server, String id) async {
     final nav = navigatorKey.currentState;
     // 꺼내면 비므로, 띄울 자리가 있을 때만 꺼낸다.
     if (nav == null) return;
     final drop = await takeSharedDrop(id);
     if (drop == null || drop.isEmpty || !mounted) return;
-    nav.popUntil((r) => r.isFirst);
     final pane = await nav.push<Pane>(
       MaterialPageRoute(fullscreenDialog: true, builder: (_) => ShareTargetScreen(server: server, drop: drop, prefs: _hubPrefs(server.account))),
     );
     if (pane == null || !mounted || server.isClosed || _connection.server != server) return;
-    unawaited(nav.push(MaterialPageRoute<void>(
-      builder: (_) => TerminalScreen(server: server, pane: pane, initialView: PaneView.chat, initialShare: drop),
-    )));
+    if (TerminalScreen.handShare(nav, pane, drop)) return;
+    nav.popUntil((r) => r.isFirst);
+    // 붙이는 것은 처음 열 때 한 번뿐이다 — 아이패드는 이 화면을 다시 세울 수 있다.
+    SharedDrop? fresh = drop;
+    Widget page(BuildContext _) {
+      final share = fresh;
+      fresh = null;
+      return TerminalScreen(key: ValueKey(pane.viewKey), server: server, pane: pane, initialView: PaneView.chat, initialShare: share);
+    }
+    if (PadSplit.open(pane.viewKey, page, title: pane.displayName, subtitle: pane.session)) return;
+    unawaited(nav.push(MaterialPageRoute<void>(builder: page)));
   }
 
   OverlayEntry? _approvalBanner;

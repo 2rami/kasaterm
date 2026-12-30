@@ -18,7 +18,7 @@ import 'hub_rooms.dart';
 
 /// 다른 앱의 공유로 넘어온 것을 받을 칸 고르기. 방 화면과 같은 기기 줄·미니맵이라 늘 보던 자리에서 고른다 — 이름만 늘어놓던 때는
 /// 같은 캐릭터가 여러 칸에 있으면 어느 칸인지 몰랐다. 셸·거울 칸은 사진·파일을 받을 입력상자가 없어 흐리게 두고 눌리지 않는다.
-/// 고르면 그 칸을 돌려준다(docs/phone-attachments.md).
+/// 고르면 그 칸을 돌려준다 — 여기서 보내지지 않고, 그 칸의 입력줄에 붙기만 한다(docs/phone-attachments.md).
 class ShareTargetScreen extends StatefulWidget {
   const ShareTargetScreen({super.key, required this.server, required this.drop, this.prefs});
 
@@ -69,7 +69,7 @@ class _ShareTargetScreenState extends State<ShareTargetScreen> {
           panes: unseenDone(_model.sections, _model.notes),
           child: Builder(
             builder: (context) => Scaffold(
-              appBar: AppBar(title: const Text('어디로 보낼까요')),
+              appBar: AppBar(title: const Text('어디에 붙일까요')),
               body: ListView(
                 padding: EdgeInsets.fromLTRB(Look.pagePad, 4, Look.pagePad, Look.groupGap + MediaQuery.paddingOf(context).bottom),
                 children: [

@@ -87,6 +87,19 @@ class TerminalScreen extends StatelessWidget {
   /// 다른 앱의 공유로 이 학생을 골라 열었을 때 — 열자마자 입력줄에 붙인다(docs/phone-attachments.md).
   final SharedDrop? initialShare;
 
+  /// 이미 열려 있는 [pane] 의 화면에 [drop] 을 붙이고 그 화면으로 돌아간다. 새로 열면 그 화면에 쓰던 글이 사라진다.
+  /// 열린 화면이 없으면 `false`.
+  static bool handShare(NavigatorState root, Pane pane, SharedDrop drop) {
+    final open = _TerminalScreenState._screens.where((s) => s.mounted && s._pane.viewKey == pane.viewKey).lastOrNull;
+    if (open == null) return false;
+    final route = ModalRoute.of(open.context);
+    // 아이패드의 오른쪽 판은 제 길잡이를 따로 쓴다 — 위에 덮인 것만 걷으면 보인다.
+    root.popUntil((r) => r.isFirst || r == route);
+    open._choose(PaneView.chat);
+    unawaited(open._takeShare(drop));
+    return true;
+  }
+
   @override
   Widget build(BuildContext context) => DeviceWash.ofPane(route: pane.machine, child: _Terminal(this));
 }
@@ -101,6 +114,9 @@ class _Terminal extends StatefulWidget {
 }
 
 class _TerminalScreenState extends State<_Terminal> {
+  /// 지금 떠 있는 화면들 — 공유가 이미 연 칸을 찾는다.
+  static final _screens = <_TerminalScreenState>[];
+
   late final TermSession _session =
       widget.screen.session ?? TermSession(widget.screen.server, widget.screen.pane);
   final _input = TextEditingController();
@@ -315,6 +331,7 @@ class _TerminalScreenState extends State<_Terminal> {
       _readView = null;
       unawaited(_refreshPane());
     });
+    _screens.add(this);
     _facing.addListener(_followView);
     BackgroundGrace.instance.addListener(_graceChanged);
     _inputFocus.onKeyEvent = _onHardwareKey;
@@ -472,6 +489,7 @@ class _TerminalScreenState extends State<_Terminal> {
 
   @override
   void dispose() {
+    _screens.remove(this);
     _withdrawCommands();
     _rotateCheck?.cancel();
     _lifecycle.dispose();
@@ -1297,8 +1315,11 @@ class _TerminalScreenState extends State<_Terminal> {
 
   Future<void> _takeShare(SharedDrop drop) async {
     final text = drop.text.trim();
-    if (text.isNotEmpty && _chatInput.text.trim().isEmpty) {
-      _chatInput.value = TextEditingValue(text: text, selection: TextSelection.collapsed(offset: text.length));
+    if (text.isNotEmpty) {
+      // 쓰던 글은 그대로 두고 그 뒤에 잇는다.
+      final draft = _chatInput.text.trimRight();
+      final joined = draft.isEmpty ? text : '$draft\n$text';
+      _chatInput.value = TextEditingValue(text: joined, selection: TextSelection.collapsed(offset: joined.length));
     }
     if (drop.files.isEmpty) return;
     setState(() => _attaching = true);

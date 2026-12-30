@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -245,6 +246,25 @@ void main() {
     expect(session.entered.skip(1), ['\x1b[200~ https://example.com/a\x1b[201~', '\r']);
     expect(server.chatted, isEmpty);
     await _close(tester);
+  });
+
+  testWidgets('이미 연 칸에 공유하면 쓰던 글 뒤에 잇고, 보내지는 않는다', (tester) async {
+    final (server, session) = await _openChat(tester);
+    await tester.enterText(find.byType(TextField), '이거 어때');
+    final nav = tester.state<NavigatorState>(find.byType(Navigator).first);
+    unawaited(nav.push(MaterialPageRoute<void>(builder: (_) => const Scaffold(body: Text('덮은 화면')))));
+    await tester.pumpAndSettle(const Duration(milliseconds: 100), EnginePhase.sendSemanticsUpdate, const Duration(seconds: 2));
+    expect(TerminalScreen.handShare(nav, target, const SharedDrop(text: 'https://kasa.page/')), isTrue);
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(find.text('덮은 화면'), findsNothing);
+    expect(tester.widget<TextField>(find.byType(TextField)).controller!.text, '이거 어때\nhttps://kasa.page/');
+    expect([...server.sent, ...server.chatted, ...session.entered], isEmpty, reason: '보내기는 사람이 누른다');
+    const other = Pane(id: '%99', name: '니지', title: '', status: 'idle', window: 0, cwd: '/');
+    expect(TerminalScreen.handShare(nav, other, const SharedDrop(text: 'x')), isFalse);
+    await _close(tester);
+    expect(TerminalScreen.handShare(nav, target, const SharedDrop(text: 'x')), isFalse, reason: '닫힌 화면에는 붙이지 않는다');
   });
 
   testWidgets('대화 보기: 사진만 보내면 Enter 하나', (tester) async {
