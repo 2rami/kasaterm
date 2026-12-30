@@ -56,7 +56,7 @@ void main() {
         );
         await const ConnectionStore().save(SavedConnection(account: account));
         await tester.pumpWidget(const KasatermApp());
-        await until(tester, () => shown(room) && shown(find.text(OfflineHubFixture.session)), 'live hub');
+        await until(tester, () => shown(room) && shown(find.text(OfflineHubFixture.work)), 'live hub');
         expect(shown(status), isFalse);
         final scope = '${account.origin}|${account.account}';
         await until(tester, () => HubSnapshots.shared.peek(scope) != null, 'hub snapshot');
@@ -79,7 +79,7 @@ void main() {
         await until(tester, () => shown(find.textContaining('끊김 · ', findRichText: true)), 'disconnected header');
         await binding.takeScreenshot('hub-offline');
 
-        await tester.tap(find.text(OfflineHubFixture.session).last);
+        await tester.tap(find.text(OfflineHubFixture.work).last);
         await until(tester, () => shown(find.byType(LastScreenView)), 'last screen from frozen pane');
         expect(shown(find.textContaining(OfflineHubFixture.answer, findRichText: true)), isTrue);
         expect(find.byType(TextField), findsNothing);
@@ -95,7 +95,7 @@ void main() {
           () => !shown(find.byKey(const Key('hub-offline-band'))) && !shown(status) && shown(room),
           'live hub after reconnect',
         );
-        expect(find.text(OfflineHubFixture.session), findsWidgets);
+        expect(find.text(OfflineHubFixture.work), findsWidgets);
         await binding.takeScreenshot('hub-reconnected');
         await state.writeAsString(jsonEncode({'phase': 'passed', 'port': previous['port']}), flush: true);
         await fixture.close();

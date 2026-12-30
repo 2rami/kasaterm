@@ -11,6 +11,9 @@ class OfflineHubFixture {
   static const machine = '검증 맥북';
   static const room = '오프라인 교실';
   static const session = '끊겨도 보이는 학생';
+
+  /// 배치도 칸에 보이는 글 — 창 이름에서 도는 표시를 뗀 것(`Pane.mapTitle`).
+  static const work = '오프라인 허브 확인';
   static const answer = '기기가 끊겨도 이 답변은 폰에서 읽어요.';
   static const desktop = 'fixture-desktop';
 
@@ -25,7 +28,7 @@ class OfflineHubFixture {
     {
       'id': '%1',
       'name': '츠유',
-      'title': '◐ 오프라인 허브 확인',
+      'title': '◐ $work',
       'status': 'working',
       'window': 0,
       'cwd': '/workspace/offline',

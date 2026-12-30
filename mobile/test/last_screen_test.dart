@@ -109,6 +109,22 @@ void main() {
     expect(disk.files, before);
   });
 
+  test('a kept screen is named the way the hub names it, without the spinning mark', () async {
+    final server = Source();
+    final screens = LastScreens(server, disk: MemoryLastScreenDisk());
+    Pane at(String title, {String? session}) => Pane(id: '%1', name: '츠유', title: title, status: 'working', window: 0,
+        cwd: '/work/app', surfaceKey: 'key', harness: 'claude', session: session);
+    for (final (pane, want) in [
+      (at('◐ 카드 고치기', session: '주간 회의'), '주간 회의'),
+      (at('◐ 카드 고치기'), '카드 고치기'),
+      (at(''), 'Claude'),
+    ]) {
+      await screens.keep(pane, _talk('x'));
+      expect((await screens.list()).single.displayTitle, want);
+    }
+    server.close();
+  });
+
   test('a push fetches one first screen for that conversation only', () async {
     final server = Source();
     final screens = LastScreens(server, disk: MemoryLastScreenDisk());

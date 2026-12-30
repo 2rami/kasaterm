@@ -120,7 +120,7 @@ class LastScreens {
       await put(LastScreen(
         surfaceKey: key,
         name: pane.name,
-        title: pane.title.isNotEmpty ? pane.title : pane.session ?? '',
+        title: pane.session?.isNotEmpty == true ? pane.session! : pane.mapTitle,
         harness: pane.harness ?? 'claude',
         cwd: pane.cwd,
         source: source,
