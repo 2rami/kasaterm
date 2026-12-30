@@ -265,7 +265,7 @@ esac
 echo "fake git: $*" >&2; exit 1
 """,
             "rustup": "#!/bin/sh\n[ \"$1 $2\" = 'toolchain list' ] && [ -z \"${FAKE_NO_TOOLCHAIN:-}\" ] && echo 1.98.1-aarch64-apple-darwin\nexit 0\n",
-            "cargo": "#!/bin/sh\necho \"$CARGO_BUILD_JOBS $CARGO_TARGET_DIR $*\" > \"$HOME/cargo-args\"\n"
+            "cargo": "#!/bin/sh\necho \"$CARGO_BUILD_JOBS $CARGO_TARGET_DIR $*\" > \"$HOME/cargo-args\"\nulimit -n > \"$HOME/open-files\"\n"
                      "echo 'test result: ok'\nexit \"${FAKE_CARGO_EXIT:-0}\"\n",
         }
         for name, body in fakes.items():
@@ -297,6 +297,7 @@ echo "fake git: $*" >&2; exit 1
         st = self.wait_exit()
         self.assertEqual((st["exit"], st["head"], st["plan"]), ("0", COMMIT, PLAN["plan_id"]))
         self.assertIn("test result: ok", st["log"])
+        self.assertEqual((self.home / "open-files").read_text().strip(), str(vh.OPEN_FILES))
         root = self.home / ".local/share/kasaterm-verify"
         self.assertEqual((self.home / "cargo-args").read_text().split(),
                          ["5", str(root / "target"), "+1.98.1", "test", "-p", "kasaterm", "--release"])

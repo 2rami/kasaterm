@@ -57,6 +57,8 @@ sweep() {
 }
 """
 
+OPEN_FILES = 10240
+
 JOB = SWEEP + r"""
 set -u
 commit=$1 jobs=$2 toolchain=$3
@@ -82,10 +84,12 @@ rustup toolchain list | grep -q "^$toolchain-" || setup "rust $toolchain 을 못
 printf '%s\n' "$commit" > "$run/head"
 sweep "$commit"
 date +%s > "$run/test_started"
+# ssh 로 띄운 작업의 열린 파일 한도는 256 이라 나란히 도는 시험이 「Too many open files」로 떨어진다.
+ulimit -n @OPEN_FILES@ 2>/dev/null || :
 CARGO_TARGET_DIR="$root/target" CARGO_BUILD_JOBS="$jobs" KASATERM_SETTINGS_FILE="$run/settings.json" \
   nice -n 10 cargo "+$toolchain" test "$@" --release > "$run/test.log" 2>&1
 printf '%s\n' "$?" > "$run/exit"
-"""
+""".replace("@OPEN_FILES@", str(OPEN_FILES))
 
 # 한 기기에 검사 자리는 하나다. 다른 계획의 검사가 남아 있으면 그 계획은 이미 버려진 것이라 멈추고 새로 띄운다.
 START = r"""

@@ -7,12 +7,13 @@ import os
 from pathlib import Path
 import plistlib
 import re
+import resource
 import stat
 import subprocess
 import sys
 import time
 
-from tools.release import fastpatch, plan_sweep, policy, symbols, target_sweep
+from tools.release import fastpatch, plan_sweep, policy, symbols, target_sweep, verify_hosts
 from tools.release.backend import RealBackend
 from tools.release.common import Refused, sha256_file, validate_channel_manifest
 from tools.release.proc import Http, Runner
@@ -516,6 +517,14 @@ def install(source, state_dir, python, interval=60, apply=False):
     return {"state": "installed", "label": LABEL}
 
 
+def raise_open_files(want=verify_hosts.OPEN_FILES):
+    """launchd 가 띄운 tick 의 한도도 256 이다 — 이 맥에서 도는 시험이 물려받는다."""
+    soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+    limit = want if hard == resource.RLIM_INFINITY else min(want, hard)
+    if soft != resource.RLIM_INFINITY and soft < limit:
+        resource.setrlimit(resource.RLIMIT_NOFILE, (limit, hard))
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--state-dir", type=Path, default=DEFAULT_STATE)
@@ -560,6 +569,7 @@ def main(argv=None):
             if not policy.load(args.state_dir, require_enabled=False)["enabled"]:
                 result = {"state": "disabled"}
             else:
+                raise_open_files()
                 result = tick(args.state_dir)
                 kept = symbols.sweep_quietly(args.state_dir)
                 if kept:
