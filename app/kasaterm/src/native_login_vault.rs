@@ -4,19 +4,18 @@
 //! 시트에는 개수와 지문만 보인다. 사이트·아이디는 어디에도 그리지 않는다(docs/login-vault-sync.md).
 
 use super::*;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Ask {
-    CreateVault,
+    StartSync,
     LoginDeletions,
     BookmarkDeletions,
 }
 
 impl Ask {
     const ALL: [(Ask, &'static str); 3] = [
-        (Ask::CreateVault, "create_vault"),
+        (Ask::StartSync, "start_browser_sync"),
         (Ask::LoginDeletions, "confirm_login_deletions"),
         (Ask::BookmarkDeletions, "confirm_bookmark_deletions"),
     ];
@@ -37,12 +36,11 @@ impl Ask {
 
 /// 시트에서 누른 확인 — 완료 처리기는 App 을 못 잡으니 여기 두고 다음 poll 이 꺼내 간다.
 static ANSWER: Mutex<Option<String>> = Mutex::new(None);
-static BUSY: AtomicBool = AtomicBool::new(false);
 
 /// 지금 상태에서 그 확인을 물을 수 있나 — 브라우저가 본 상태가 그사이 바뀌었으면 시트를 띄우지 않는다.
 fn askable(ask: Ask, vault: &serde_json::Value, browser: &serde_json::Value) -> bool {
     match ask {
-        Ask::CreateVault => vault["state"] == "no_vault",
+        Ask::StartSync => browser["state"] == "not_started",
         Ask::LoginDeletions => vault["state"] == "deletions_pending",
         Ask::BookmarkDeletions => browser["state"] == "deletions_pending",
     }
@@ -51,9 +49,9 @@ fn askable(ask: Ask, vault: &serde_json::Value, browser: &serde_json::Value) -> 
 /// 시트의 (제목, 설명, 누를 단추).
 fn sheet(ask: Ask, vault: &serde_json::Value, browser: &serde_json::Value) -> (String, String, &'static str) {
     match ask {
-        Ask::CreateVault => (
+        Ask::StartSync => (
             "이 기기에서 동기화를 시작할까요?".into(),
-            "이 기기의 비밀번호를 잠가서 계정에 올리는 첫 기기가 돼요. 열쇠는 관문에도 맡겨서, 다른 기기는 같은 계정으로 로그인만 하면 받아요.".into(),
+            "이 기기의 북마크·설정·작업공간·열린 탭을 잠가서 계정에 올리는 첫 기기가 돼요. 열쇠는 관문에도 맡겨서, 다른 기기는 같은 계정으로 로그인만 하면 받아요.".into(),
             "시작하기",
         ),
         Ask::LoginDeletions => {
@@ -84,7 +82,7 @@ impl App {
     pub(crate) fn browser_sync_ask_poll(&mut self) {
         let Some(ask) = ANSWER.lock().ok().and_then(|mut a| a.take()).as_deref().and_then(Ask::parse) else { return };
         match ask {
-            Ask::CreateVault => run(|| kasa_device::login_vault::create_vault().map(|_| ())),
+            Ask::StartSync => kasa_device::browser_sync::start(),
             Ask::LoginDeletions => {
                 kasa_device::login_vault::allow_deletions();
                 kasa_device::browser_sync::poke();
@@ -92,20 +90,6 @@ impl App {
             Ask::BookmarkDeletions => kasa_device::browser_sync::allow_deletions(),
         }
     }
-}
-
-/// 금고 일은 관문을 부르니 뒤에서 한다. 실패만 알림으로 알린다 — 성공은 브라우저 화면이 다음 바퀴에 보인다.
-fn run(work: impl FnOnce() -> Result<(), String> + Send + 'static) {
-    if BUSY.swap(true, Ordering::AcqRel) {
-        return;
-    }
-    std::thread::spawn(move || {
-        if let Err(error) = work() {
-            crate::chrome::notify_desktop("동기화를 마치지 못했어요", &error, None, Some("browser-sync-ask"), None);
-        }
-        BUSY.store(false, Ordering::Release);
-        kasa_device::browser_sync::poke();
-    });
 }
 
 #[cfg(test)]
@@ -132,13 +116,13 @@ mod tests {
         let synced = json!({"state": "synced"});
         assert!(!askable(Ask::LoginDeletions, &synced, &json!({})));
         assert!(!askable(Ask::BookmarkDeletions, &synced, &json!({"state": "synced"})));
-        assert!(!askable(Ask::CreateVault, &synced, &json!({})));
-        assert!(askable(Ask::CreateVault, &json!({"state": "no_vault"}), &json!({})));
+        assert!(!askable(Ask::StartSync, &synced, &json!({"state": "synced"})));
+        assert!(askable(Ask::StartSync, &json!({"state": "offline"}), &json!({"state": "not_started"})));
     }
 
     #[test]
     fn the_first_device_sheet_says_the_relay_keeps_the_key() {
-        let (title, info, primary) = sheet(Ask::CreateVault, &json!({"state": "no_vault"}), &json!({}));
+        let (title, info, primary) = sheet(Ask::StartSync, &json!({}), &json!({"state": "not_started"}));
         assert!(title.contains("동기화"));
         assert!(info.contains("관문") && info.contains("로그인만"));
         assert_eq!(primary, "시작하기");

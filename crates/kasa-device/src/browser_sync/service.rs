@@ -1,5 +1,5 @@
-//! 앱 안에서 도는 북마크·탭 동기화 스레드. 로그인한 기기에서는 늘 맞춘다 — 켜고 끄는 단추가 있으면 기기마다 켜 줘야 해서
-//! 안 맞춰진 채로 남았다(2026-11-18). 바퀴마다 카사브라우저 설정 「동기화」에 보일 상태(`display`)를 브라우저에 넘긴다.
+//! 앱 안에서 도는 북마크·탭 동기화 스레드. 계정에서 한 번 시작하면 로그인한 기기는 늘 맞춘다 — 켜고 끄는
+//! 단추가 있으면 기기마다 켜 줘야 해서 안 맞춰진 채로 남았다(2026-11-18). 바퀴마다 카사브라우저 설정 「동기화」에 보일 상태(`display`)를 브라우저에 넘긴다.
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;
@@ -11,14 +11,13 @@ use serde_json::{json, Value};
 
 use super::bridge::{self, Bridge};
 use super::engine::{Counts, Engine, SyncError};
-use super::key;
+use super::key::{self, Settled};
 use super::state::State;
 use crate::account_sync::local::account_key;
 use crate::device_auth;
 use crate::login_vault::engine::RemoteError;
 use crate::login_vault::http::Http;
-use crate::login_vault::crypto::VaultKey;
-use crate::login_vault::vault_key::BROWSER_SYNC;
+use crate::login_vault::vault_key::{BROWSER_SYNC, LOGIN_VAULT};
 
 const INTERVAL: Duration = Duration::from_secs(15);
 const MAX_BACKOFF: Duration = Duration::from_secs(300);
@@ -32,19 +31,33 @@ fn unsettle() {
     }
 }
 
-/// 이 계정의 열쇠. None 이면 열쇠를 만든 기기가 아직 관문에 맡기지 않았다.
-fn sync_key(account: &str, http: &Http) -> Result<Option<VaultKey>, SyncError> {
-    let cached = BROWSER_SYNC.load(account).map_err(|_| SyncError::Keychain)?;
-    if cached.is_some() && SETTLED.lock().is_ok_and(|settled| settled.as_deref() == Some(account)) {
-        return Ok(cached);
+/// 사람이 시작을 누른 계정.
+static START: Mutex<Option<String>> = Mutex::new(None);
+
+/// 사람이 카사텀 창에서 「시작하기」를 확인했다.
+pub fn start() {
+    if let (Some(account), Ok(mut start)) = (current_account(), START.lock()) {
+        *start = Some(account);
     }
-    let key = key::settle(http, &mut |key| BROWSER_SYNC.save(account, key).map_err(|_| RemoteError::Failed))?;
-    if key.is_some() {
-        if let Ok(mut settled) = SETTLED.lock() {
-            *settled = Some(account.into());
-        }
+    poke();
+}
+
+/// 이 계정의 열쇠. 관문과 맞춰 본 뒤에는 키체인 것을 쓴다.
+fn sync_key(account: &str, http: &Http) -> Result<Settled, SyncError> {
+    let keychain = |_| SyncError::Keychain;
+    let cached = BROWSER_SYNC.load(account).map_err(keychain)?;
+    let settled = SETTLED.lock().is_ok_and(|settled| settled.as_deref() == Some(account));
+    let may_start = match cached {
+        Some(key) if settled => return Ok(Settled::Ready(key)),
+        // 맞추던 기기는 관문이 비면 이어서 시작한다. 금고 열쇠가 있는 기기도 그 갈래로 맞추던 기기다.
+        Some(_) => true,
+        None => LOGIN_VAULT.load(account).map_err(keychain)?.is_some() || START.lock().is_ok_and(|s| s.as_deref() == Some(account)),
+    };
+    let got = key::settle(http, may_start, &mut |key| BROWSER_SYNC.save(account, key).map_err(|_| RemoteError::Failed))?;
+    if let (Settled::Ready(_), Ok(mut settled)) = (&got, SETTLED.lock()) {
+        *settled = Some(account.into());
     }
-    Ok(key)
+    Ok(got)
 }
 
 fn now_ms() -> u64 {
@@ -151,9 +164,13 @@ fn round() -> Duration {
     };
     let Ok(http) = Http::at(&credential, "/relay/browser-sync") else { return INTERVAL };
     let key = match sync_key(&account, &http) {
-        Ok(Some(key)) => key,
-        Ok(None) => {
+        Ok(Settled::Ready(key)) => key,
+        Ok(Settled::Waiting) => {
             set_status(json!({"state": "waiting_key"}));
+            return INTERVAL;
+        }
+        Ok(Settled::NotStarted) => {
+            set_status(json!({"state": "not_started"}));
             return INTERVAL;
         }
         Err(error) => return halt(error, &account),

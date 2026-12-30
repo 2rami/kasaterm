@@ -12,30 +12,43 @@ pub trait KeyRemote {
     fn put_key(&self, key: &VaultKey) -> Result<(), RemoteError>;
 }
 
-/// 관문의 지금 기록을 여는 열쇠를 받아 `save` 로 둔다. None 이면 다른 기기가 막 만든 기록이라 다음 바퀴에 다시 묻는다.
+pub enum Settled {
+    Ready(VaultKey),
+    /// 다른 기기가 막 만든 기록이라 다음 바퀴에 다시 묻는다.
+    Waiting,
+    /// 이 계정은 아직 동기화를 시작하지 않았다 — 사람이 누를 때까지 아무것도 올리지 않는다.
+    NotStarted,
+}
+
+/// 관문의 지금 기록을 여는 열쇠를 받아 `save` 로 둔다. 관문에 열쇠가 없으면 `may_start` 일 때만 새로 만든다 — 로그인만 했다고
+/// 북마크와 열린 탭이 올라가면 안 된다.
 ///
-/// 관문에 열쇠가 없으면 이 기기에 있던 것을 쓰지 않고 늘 새로 만든다. 관문을 비워 새로 시작하는 것이 곧 열쇠를 바꾸는
-/// 방법이라, 옛 열쇠로 다시 열면 샌 열쇠가 살아남는다.
+/// 새로 만들 때 이 기기에 있던 열쇠는 쓰지 않는다. 관문을 비워 새로 시작하는 것이 곧 열쇠를 바꾸는 방법이라, 옛 열쇠로 다시
+/// 열면 샌 열쇠가 살아남는다.
 pub fn settle(
     remote: &impl KeyRemote,
+    may_start: bool,
     save: &mut dyn FnMut(&VaultKey) -> Result<(), RemoteError>,
-) -> Result<Option<VaultKey>, RemoteError> {
+) -> Result<Settled, RemoteError> {
     if let Some(key) = remote.key()? {
         save(&key)?;
-        return Ok(Some(key));
+        return Ok(Settled::Ready(key));
+    }
+    if !may_start {
+        return Ok(Settled::NotStarted);
     }
     let key = VaultKey::generate().map_err(|_| RemoteError::Failed)?;
     // 키체인에 못 두는 기기가 보관소를 열면 다시 켰을 때 제 열쇠를 모른다.
     save(&key)?;
     match remote.put_key(&key) {
-        Ok(()) => Ok(Some(key)),
-        Err(RemoteError::Exists(_)) => {
-            let first = remote.key()?;
-            if let Some(first) = &first {
-                save(first)?;
+        Ok(()) => Ok(Settled::Ready(key)),
+        Err(RemoteError::Exists(_)) => match remote.key()? {
+            Some(first) => {
+                save(&first)?;
+                Ok(Settled::Ready(first))
             }
-            Ok(first)
-        }
+            None => Ok(Settled::Waiting),
+        },
         Err(error) => Err(error),
     }
 }
@@ -91,12 +104,18 @@ mod tests {
         fn key_id(&self) -> String {
             VaultKey::from_base64(self.0.borrow().as_deref().unwrap()).unwrap().key_id()
         }
-        fn settle(&self, relay: &Relay) -> Result<Option<String>, RemoteError> {
-            let key = settle(relay, &mut |key| {
+        fn settle_if(&self, relay: &Relay, may_start: bool) -> Result<Option<String>, RemoteError> {
+            let settled = settle(relay, may_start, &mut |key| {
                 *self.0.borrow_mut() = Some(key.to_base64().to_string());
                 Ok(())
             })?;
-            Ok(key.map(|k| k.key_id()))
+            Ok(match settled {
+                Settled::Ready(key) => Some(key.key_id()),
+                Settled::Waiting | Settled::NotStarted => None,
+            })
+        }
+        fn settle(&self, relay: &Relay) -> Result<Option<String>, RemoteError> {
+            self.settle_if(relay, true)
         }
     }
 
@@ -107,6 +126,15 @@ mod tests {
         assert_eq!(second.settle(&relay).unwrap().unwrap(), made);
         assert_eq!(second.key_id(), made);
         assert_eq!(first.settle(&relay).unwrap().unwrap(), made, "다시 켜도 같은 열쇠다");
+    }
+
+    #[test]
+    fn signing_in_alone_starts_nothing_but_joins_what_was_started() {
+        let (relay, newcomer, starter) = (Relay::new(), Chain::default(), Chain::default());
+        assert_eq!(newcomer.settle_if(&relay, false).unwrap(), None);
+        assert!(relay.key().unwrap().is_none() && newcomer.0.borrow().is_none(), "관문에도 키체인에도 아무것도 안 남는다");
+        let key = starter.settle(&relay).unwrap();
+        assert_eq!(newcomer.settle_if(&relay, false).unwrap(), key);
     }
 
     #[test]

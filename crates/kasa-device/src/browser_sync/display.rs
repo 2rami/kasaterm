@@ -19,12 +19,9 @@ pub fn display(vault: &Value, browser: &Value, now_ms: u64) -> Value {
     let mut asks = Vec::new();
     let mut rows = Vec::new();
     let mut notes = Vec::new();
+    let bookmarks = browser["state"].as_str().unwrap_or("checking");
     let (phase, headline, detail) = match vault["state"].as_str().unwrap_or("checking") {
         "signed_out" => ("off", "꺼짐", "카사텀에서 KASA 계정에 로그인하면 맞춰요".to_string()),
-        "no_vault" => {
-            asks.push(ask("create_vault", "이 기기에서 동기화 시작", "이 기기의 비밀번호를 잠가서 계정에 올리는 첫 기기가 돼요", "시작하기", "accent"));
-            ("needs_you", "아직 시작 전", "한 번 시작하면 이 계정의 기기끼리 계속 맞춰요".to_string())
-        }
         "waiting_for_key" => (
             "starting",
             "열쇠를 기다리는 중",
@@ -44,6 +41,17 @@ pub fn display(vault: &Value, browser: &Value, now_ms: u64) -> Value {
             }
             (if asks.is_empty() { "on" } else { "needs_you" }, "켜짐", "비밀번호·북마크·설정·작업공간·열린 탭을 이 계정의 기기끼리 맞추고 있어요".to_string())
         }
+        // 비밀번호 금고가 없거나 닫힌 관문 — 북마크 쪽만으로 보인다.
+        _ if matches!(bookmarks, "synced" | "deletions_pending" | "browser_closed") => {
+            browser_rows(browser, &mut rows, &mut asks, &mut notes);
+            (if asks.is_empty() { "on" } else { "needs_you" }, "켜짐", "북마크·설정·작업공간·열린 탭을 이 계정의 기기끼리 맞추고 있어요".to_string())
+        }
+        _ if bookmarks == "not_started" => {
+            asks.push(ask("start_browser_sync", "이 기기에서 동기화 시작", "이 기기의 북마크·설정·작업공간·열린 탭을 잠가서 계정에 올리는 첫 기기가 돼요", "시작하기", "accent"));
+            ("needs_you", "아직 시작 전", "한 번 시작하면 이 계정의 기기끼리 계속 맞춰요".to_string())
+        }
+        _ if bookmarks == "not_allowed" => ("off", "꺼짐", browser["message"].as_str().unwrap_or_default().to_string()),
+        "no_vault" => ("starting", "확인하는 중", String::new()),
         "clock_mismatch" => ("error", "멈췄어요", message.unwrap_or("기기 시계를 맞추면 다시 맞춰요").to_string()),
         "key_mismatch" => ("error", "열쇠가 맞지 않아요", message.unwrap_or("이 기기의 금고 열쇠가 계정 금고와 달라요").to_string()),
         "unsupported_platform" => ("off", "꺼짐", "이 OS 에서는 아직 맞추지 않아요".to_string()),
@@ -130,7 +138,11 @@ mod tests {
             vault.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
             vault
         };
-        assert_eq!(ids(&display(&json!({"state": "no_vault"}), &json!({}), 0)), ["create_vault"]);
+        for vault in ["no_vault", "offline", "unsupported"] {
+            assert_eq!(ids(&display(&json!({"state": vault}), &json!({"state": "not_started"}), 0)), ["start_browser_sync"], "{vault}");
+            let on = display(&json!({"state": vault}), &json!({"state": "synced", "bookmarks": 3}), 0);
+            assert_eq!((on["phase"].as_str(), on["rows"][0]["label"].as_str()), (Some("on"), Some("북마크")), "{vault}");
+        }
         assert!(ids(&display(&json!({"state": "waiting_for_key"}), &json!({}), 0)).is_empty(), "새 기기는 누를 것 없이 열쇠를 기다린다");
         assert!(ids(&display(&json!({"state": "key_mismatch", "message": "달라요"}), &json!({}), 0)).is_empty());
         let deletions = display(&synced(json!({"state": "deletions_pending", "deletions": 12})), &json!({"state": "deletions_pending", "deletions": 3}), 0);

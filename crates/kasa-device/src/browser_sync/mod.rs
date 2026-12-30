@@ -14,7 +14,7 @@ mod service;
 pub mod state;
 pub mod tree;
 
-pub use service::{allow_deletions, poke, spawn, status};
+pub use service::{allow_deletions, poke, spawn, start, status};
 
 #[cfg(test)]
 mod tests;
