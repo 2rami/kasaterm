@@ -8,6 +8,7 @@ import 'package:flutter/painting.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
+import 'direct_return.dart';
 import 'network_watch.dart';
 import 'screen_video.dart';
 import 'server.dart';
@@ -132,6 +133,18 @@ class ScreenSession extends ChangeNotifier {
   Timer? _opening;
   bool _direct = false;
   bool _gateway = false;
+  late final _return = DirectReturn(
+    open: () {
+      final uri = _wsUri();
+      if (!server.isDirect(uri.replace(scheme: 'http'))) return null;
+      return connectTermSocket(uri, protocols: server.wsProtocolsFor(uri), ping: ping);
+    },
+    move: () {
+      _gateway = false;
+      connect();
+    },
+    wait: connectWait,
+  );
   bool _paused = false;
   bool _disposed = false;
   int _generation = 0;
@@ -236,6 +249,7 @@ class ScreenSession extends ChangeNotifier {
     if (_paused || _disposed || server.isClosed) return;
     _backoffSec = 1;
     _gateway = true;
+    _return.reset();
     connect();
   }
 
@@ -296,6 +310,7 @@ class ScreenSession extends ChangeNotifier {
         _opening = null;
         _backoffSec = 1;
         note = null;
+        if (_gateway) _return.start();
         final list = m['displays'];
         displays = list is List
             ? list.map(ScreenDisplay.parse).whereType<ScreenDisplay>().toList()
@@ -446,6 +461,7 @@ class ScreenSession extends ChangeNotifier {
     _backoffSec = 1;
     // 터미널과 같은 까닭으로 관문부터 — iOS 가 재운 직통은 한동안 살아 있는 척한다.
     _gateway = true;
+    _return.reset();
     connect();
   }
 
@@ -453,6 +469,7 @@ class ScreenSession extends ChangeNotifier {
 
   void _closeChannel() {
     _generation++;
+    _return.stop();
     _shownSeq = 0;
     _opening?.cancel();
     _opening = null;

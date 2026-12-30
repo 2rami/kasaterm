@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
 import 'device_shape.dart';
+import 'direct_return.dart';
 import 'grid.dart';
 import 'network_watch.dart';
 import 'server.dart';
@@ -128,6 +129,18 @@ class TermSession extends ChangeNotifier {
   Timer? _retry;
   Timer? _opening;
   bool _gateway = false;
+  late final _return = DirectReturn(
+    open: () {
+      final uri = _wsUri();
+      if (!server.isDirect(uri.replace(scheme: 'http'))) return null;
+      return connectTermSocket(uri, protocols: server.wsProtocolsFor(uri), ping: ping);
+    },
+    move: () {
+      _gateway = false;
+      connect();
+    },
+    wait: connectWait,
+  );
 
   /// 폰 터미널 보기가 원본 격자를 쥘 크기. 터미널 보기가 떠 있는 동안 쥔다(docs/webterm-handoff.md
   /// 「원본 크기는 마지막에 쓴 쪽이 쥔다」) — 데스크톱 폭으로 그린 TUI 를 폰 폭으로 접으면 줄 끝까지 칠한 배경·오른쪽
@@ -219,6 +232,7 @@ class TermSession extends ChangeNotifier {
     if (_paused || _disposed || server.isClosed || state == TermState.gone) return;
     _backoffSec = 1;
     _gateway = true;
+    _return.reset();
     connect();
   }
 
@@ -241,6 +255,7 @@ class TermSession extends ChangeNotifier {
         state = TermState.connected;
         note = null;
         _backoffSec = 1;
+        if (_gateway) _return.start();
         _sendJson({'t': 'history', 'rows': historyAsk});
         // 크기가 바뀔 때마다 오는 size 에는 capabilities 가 없다 — 첫 악수에서만 판정한다.
         final caps = msg['capabilities'];
@@ -459,8 +474,9 @@ class TermSession extends ChangeNotifier {
     _yielded = false;
     _backoffSec = 1;
     // The native route can still say "direct" after iOS suspended it. Recover through the same
-    // machine's gateway first; a later route-change notification may move us back to direct.
+    // machine's gateway first; _return moves us back once direct proves it is alive.
     _gateway = true;
+    _return.reset();
     state = TermState.connecting;
     connect();
   }
@@ -481,6 +497,7 @@ class TermSession extends ChangeNotifier {
 
   void _closeChannel() {
     _generation++;
+    _return.stop();
     _opening?.cancel();
     _opening = null;
     _canHold = false;

@@ -9,6 +9,7 @@ import 'package:flutter/widgets.dart' show AppLifecycleState;
 import 'package:kasaterm_mobile/kasanet.dart';
 import 'package:kasaterm_mobile/network_watch.dart';
 import 'package:kasaterm_mobile/relay_account.dart';
+import 'package:kasaterm_mobile/screen_session.dart';
 import 'package:kasaterm_mobile/server.dart';
 import 'package:kasaterm_mobile/term_session.dart';
 
@@ -45,7 +46,11 @@ class _Host {
           protocolSelector: (p) => p.contains('kasa-relay-account') ? 'kasa-relay-account' : null);
         host.sockets.add(ws);
         host.addresses.add(request.uri);
-        if (host.frames) host.frame(ws);
+        if (host.frames) {
+          request.uri.path.endsWith('screen/ws')
+              ? ws.add(jsonEncode({'t': 'hello', 'displays': <Object>[], 'display': 1}))
+              : host.frame(ws);
+        }
         ws.listen((data) {
           if (data is List<int>) host.keys.add(utf8.decode(data));
         }, onError: (Object _) {});
@@ -184,6 +189,67 @@ void main() {
     term.resume();
     await _until(() => gateway.sockets.length == 2 && term.canSend);
     expect(direct.sockets, hasLength(1), reason: 'resume bypasses the still-stale native route');
+  }, _NativeHttp()));
+
+  test('a session that fell back to the gateway returns to a direct path that never reported a change',
+      () => HttpOverrides.runWithHttpOverrides(() async {
+    final gateway = await _Host.start();
+    final direct = await _Host.start();
+    final server = gateway.server(native: _Native(direct.http.port));
+    server.uri('term/panes', machine: '~mini');
+    await _until(() => server.pathOf('~mini')?.$1 == true);
+    final term = TermSession(server, _pane)..connect();
+    addTearDown(() async { term.dispose(); server.close(); await direct.close(); await gateway.close(); });
+    await _until(() => term.canSend);
+    expect(gateway.sockets, isEmpty);
+    for (final back in [term.resume, term.networkChanged]) {
+      final before = gateway.sockets.length;
+      back();
+      await _until(() => gateway.sockets.length == before + 1 && term.canSend);
+      await _until(() => gateway.sockets.last.closeCode != null && term.canSend);
+    }
+    term.sendText('direct again');
+    await _until(() => direct.keys.isNotEmpty);
+    expect(direct.keys, ['direct again']);
+    expect(gateway.keys, isEmpty);
+  }, _NativeHttp()));
+
+  test('a device screen that fell back to the gateway returns to direct too',
+      () => HttpOverrides.runWithHttpOverrides(() async {
+    final gateway = await _Host.start();
+    final direct = await _Host.start();
+    final server = gateway.server(native: _Native(direct.http.port));
+    server.uri('term/panes', machine: '~mini');
+    await _until(() => server.pathOf('~mini')?.$1 == true);
+    final screen = ScreenSession(server, machine: '~mini', wantVideo: (_) => false)..connect();
+    addTearDown(() async { screen.dispose(); server.close(); await direct.close(); await gateway.close(); });
+    await _until(() => screen.direct && direct.sockets.length == 1);
+    screen.resume();
+    await _until(() => gateway.sockets.length == 1);
+    expect(screen.direct, isFalse);
+    await _until(() => gateway.sockets.last.closeCode != null && screen.direct);
+  }, _NativeHttp()));
+
+  test('a dead direct path is only tried on the side and never interrupts the gateway session',
+      () => HttpOverrides.runWithHttpOverrides(() async {
+    final gateway = await _Host.start();
+    final direct = await _Host.start()..frames = false;
+    final server = gateway.server(native: _Native(direct.http.port));
+    server.uri('term/panes', machine: '~mini');
+    await _until(() => server.pathOf('~mini')?.$1 == true);
+    final term = TermSession(server, _pane, connectWait: const Duration(milliseconds: 120))..connect();
+    addTearDown(() async { term.dispose(); server.close(); await direct.close(); await gateway.close(); });
+    await _until(() => term.canSend);
+    var dropped = false;
+    term.addListener(() => dropped |= !term.canSend);
+    await _until(() => direct.sockets.length == 2);
+    await Future<void>.delayed(const Duration(milliseconds: 400));
+    expect(dropped, isFalse, reason: 'the live gateway socket stays while direct is tried');
+    expect(gateway.sockets, hasLength(1));
+    term.pause();
+    final tried = direct.sockets.length;
+    await Future<void>.delayed(const Duration(milliseconds: 2500));
+    expect(direct.sockets, hasLength(tried), reason: 'nothing is tried behind a paused app');
   }, _NativeHttp()));
 
   test('attachment Enter cannot cross a reconnect or close',
