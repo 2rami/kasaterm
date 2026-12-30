@@ -710,8 +710,8 @@ class _HubScreenState extends State<HubScreen> with HubInteractions implements P
   Widget _body(ThemeData theme) {
     final sections = _model.orderedSections;
     final shown = _model.shown;
+    final row = shown != null && _model.view.deviceRow ? _deviceTabs() : const <Widget>[];
     final children = <Widget>[
-      if (shown != null && _model.view.deviceRow) ..._deviceTabs(),
       if (shown != null && !shown.online)
         Padding(
           key: const Key('hub-seen'),
@@ -757,7 +757,7 @@ class _HubScreenState extends State<HubScreen> with HubInteractions implements P
             Look.pagePad,
             hubListBottom(actionDock: _actionDock) + MediaQuery.paddingOf(context).bottom,
           ),
-          sliver: SliverList.list(children: children),
+          sliver: SliverList.list(children: [...row, for (final child in children) HubSwipeMoves(key: child.key == null ? null : ValueKey((HubSwipeMoves, child.key)), child: child)]),
         ),
       ],
     );

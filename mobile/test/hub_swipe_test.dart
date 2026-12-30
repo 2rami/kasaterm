@@ -29,7 +29,10 @@ void main() {
                   went.add(key);
                   shown = key;
                 }),
-                child: ListView(children: [for (var i = 0; i < 40; i++) SizedBox(height: 60, child: Text('$shown 줄 $i'))]),
+                child: ListView(children: [
+                  const SizedBox(height: 60, child: Text('기기 줄')),
+                  for (var i = 0; i < 40; i++) HubSwipeMoves(child: SizedBox(height: 60, child: Text('$shown 줄 $i'))),
+                ]),
               ),
             ),
           ),
@@ -56,7 +59,7 @@ void main() {
     await tester.drag(find.byType(ListView), const Offset(300, 0));
     await tester.pumpAndSettle();
     expect(went, isEmpty);
-    expect(tester.getTopLeft(find.byType(ListView)).dx, (800 - 390) / 2, reason: '제자리로 돌아온다');
+    expect(tester.getTopLeft(find.text(' 줄 0')).dx, (800 - 390) / 2, reason: '제자리로 돌아온다');
   });
 
   testWidgets('짧아도 휙 밀면 넘어가고, 위아래로 굴리는 것은 넘기지 않는다', (tester) async {
@@ -77,6 +80,9 @@ void main() {
     await hand.moveBy(const Offset(-100, 0));
     await tester.pump();
     expect(find.text('맥미니'), findsOneWidget);
+    final left = tester.getTopLeft(find.byType(ListView)).dx;
+    expect(tester.getTopLeft(find.text(' 줄 0')).dx, lessThan(left - 60), reason: '방은 손가락을 따라온다');
+    expect(tester.getTopLeft(find.text('기기 줄')).dx, left, reason: '기기 줄은 제자리에 선다');
     await hand.up();
     await tester.pumpAndSettle();
     expect(find.text('맥미니'), findsNothing);

@@ -4,7 +4,8 @@ import 'package:flutter/services.dart';
 import '../look.dart';
 import 'hub_devices.dart';
 
-/// 방 목록을 옆으로 밀면 옆 기기로 넘어간다. 목록이 손가락을 따라오고, 들어오는 쪽 가장자리에 갈 기기의 이름이 선다.
+/// 방 목록을 옆으로 밀면 옆 기기로 넘어간다. 그 기기의 것([HubSwipeMoves])만 손가락을 따라오고 기기 줄은 제자리에 선다 —
+/// 같이 밀리면 어느 기기로 가는지 볼 자리가 사라진다. 들어오는 쪽 가장자리에는 갈 기기의 이름이 선다.
 /// 탭이 여럿인 칸과 기기 줄은 제 옆 밀기가 먼저다.
 class HubDeviceSwipe extends StatefulWidget {
   const HubDeviceSwipe({super.key, required this.devices, required this.shown, required this.onGo, required this.child});
@@ -104,17 +105,14 @@ class _HubDeviceSwipeState extends State<HubDeviceSwipe> with SingleTickerProvid
           child: ClipRect(
             child: AnimatedBuilder(
               animation: _shift,
-              child: widget.child,
+              child: _Shift(shift: _shift, width: _width, child: widget.child),
               builder: (context, child) {
                 final x = _shift.value;
                 final next = _pulled == 0 ? null : _beside(_pulled);
                 return Stack(
                   fit: StackFit.expand,
                   children: [
-                    Transform.translate(
-                      offset: Offset(x, 0),
-                      child: Opacity(opacity: 1 - (x.abs() / _width * 0.6).clamp(0.0, 0.6), child: child),
-                    ),
+                    child!,
                     if (next != null)
                       Positioned(
                         top: box.maxHeight * 0.32,
@@ -127,6 +125,40 @@ class _HubDeviceSwipeState extends State<HubDeviceSwipe> with SingleTickerProvid
               },
             ),
           ),
+        );
+      },
+    );
+  }
+}
+
+class _Shift extends InheritedWidget {
+  const _Shift({required this.shift, required this.width, required super.child});
+
+  final Animation<double> shift;
+  final double width;
+
+  @override
+  bool updateShouldNotify(_Shift old) => old.shift != shift || old.width != width;
+}
+
+/// 펴 둔 기기의 것 — 옆으로 밀면 손가락을 따라간다.
+class HubSwipeMoves extends StatelessWidget {
+  const HubSwipeMoves({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final by = context.dependOnInheritedWidgetOfExactType<_Shift>();
+    if (by == null) return child;
+    return AnimatedBuilder(
+      animation: by.shift,
+      child: child,
+      builder: (context, child) {
+        final x = by.shift.value;
+        return Transform.translate(
+          offset: Offset(x, 0),
+          child: Opacity(opacity: 1 - (x.abs() / by.width * 0.6).clamp(0.0, 0.6), child: child),
         );
       },
     );
