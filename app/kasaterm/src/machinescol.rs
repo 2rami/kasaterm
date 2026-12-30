@@ -473,6 +473,7 @@ impl App {
                     .get(id)
                     .filter(|_| remote.is_none())
                     .and_then(|v| v.stalled.clone())),
+                ask: facts.as_ref().and_then(|(_, r)| crate::room_row::Ask::of_row(r)),
                 attention_kind: facts
                     .as_ref()
                     .and_then(|(_, r)| crate::agent_state::wait_kind_of_row(r))
@@ -600,6 +601,7 @@ impl App {
                                         rect: row_rect(p),
                                         window: win,
                                         tab_of: row_tab_of(p),
+                                        ask: crate::room_row::Ask::of_row(p),
                                         attention_kind: crate::agent_state::wait_kind_of_row(p)
                                             .map(|k| k.as_str().to_string()),
                                         error: p.get("error").and_then(|v| v.as_str())

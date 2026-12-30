@@ -286,6 +286,8 @@ pub(crate) struct PaneOptions {
     pub window_material: bool,
     /// 재질 위에 테마 색을 진하게 얹는다.
     pub material_tint: bool,
+    /// 보는 기기의 색을 앱에 입히는 정도.
+    pub device_tint: crate::device_tint::DeviceTint,
     pub float_corner: Spot,
     pub notice_spot: Spot,
     /// 트랙패드로 오므리고 벌려 칸 글자를 키우고 줄인다.
@@ -349,6 +351,7 @@ impl PaneOptions {
             tabs_fill: toggle("tabs_fill", false),
             window_material: toggle("window_material", cfg!(target_os = "macos")),
             material_tint: toggle("window_material_tint", true),
+            device_tint: crate::device_tint::DeviceTint::load(settings),
             generated_titles: toggle("prefer_generated_titles", false),
             motion: read_choice(settings, "animation_style", &crate::motion::Style::CHOICES),
             float_corner: read_choice(settings, "floating_corner", &Spot::CORNERS),
@@ -377,6 +380,7 @@ impl PaneOptions {
         FOCUS[0].store(self.focus_color as u8, Ordering::Relaxed);
         FOCUS[1].store(self.focus_palette_index, Ordering::Relaxed);
         crate::window_glass::set_tinted(self.material_tint);
+        crate::theme::set_device_tint(self.device_tint);
     }
 
     pub(crate) fn padding(self) -> (f32, f32) {
@@ -420,6 +424,11 @@ pub(crate) enum Change {
     Motion(crate::motion::Style),
     WindowMaterial(bool),
     MaterialTint(bool),
+    TintReach(crate::device_tint::Reach),
+    TintDepth(u8),
+    TintPane(u8),
+    TintLight(u8),
+    TintReset,
     FloatCorner(Spot),
     NoticeSpot(Spot),
     PinchZoom(bool),
@@ -447,6 +456,11 @@ impl App {
                         Ok(())
                     });
                 }
+                self.reload_pane_options(&socket::read_settings());
+                return;
+            }
+            TintReset => {
+                for (key, value) in crate::device_tint::KEYS.into_iter().zip([json!("window"), json!(50), json!(50), json!(50)]) { socket::write_setting(key, value); }
                 self.reload_pane_options(&socket::read_settings());
                 return;
             }
@@ -478,6 +492,10 @@ impl App {
             TabsFill(on) => ("tabs_fill", json!(on)),
             WindowMaterial(on) => ("window_material", json!(on)),
             MaterialTint(on) => ("window_material_tint", json!(on)),
+            TintReach(reach) => (crate::device_tint::KEYS[0], json!(choice_id(reach, &crate::device_tint::Reach::CHOICES))),
+            TintDepth(level) => (crate::device_tint::KEYS[1], json!(level)),
+            TintPane(level) => (crate::device_tint::KEYS[2], json!(level)),
+            TintLight(level) => (crate::device_tint::KEYS[3], json!(level)),
             GeneratedTitles(on) => ("prefer_generated_titles", json!(on)),
             Motion(style) => ("animation_style", json!(choice_id(style, &crate::motion::Style::CHOICES))),
             FloatCorner(spot) => ("floating_corner", json!(choice_id(spot, &Spot::CORNERS))),

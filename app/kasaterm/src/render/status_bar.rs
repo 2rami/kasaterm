@@ -25,7 +25,7 @@ pub(super) fn paint(g: &mut gpu::GpuRenderer, chips: Chips<'_>, f: &Frame<'_>) {
     let status_h = f.status_h;
     let (win_w, win_h) = f.viewport;
     let sy = win_h - status_h;
-    g.rect(0.0, sy, win_w, status_h, theme::panel_bg());
+    g.rect(0.0, sy, win_w, status_h, theme::rooms_bg());
     g.rect(0.0, sy, win_w, 1.0, theme::border());
 
     let status_prefs = f.prefs;

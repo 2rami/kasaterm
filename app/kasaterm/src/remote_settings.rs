@@ -139,6 +139,16 @@ impl App {
             rows.push(slider(LOOK, "window.transparency", "칸도 비치게", i64::from(self.window_glass.transparency), (0, i64::from(crate::window_glass::MAX_THROUGH), 5), "%",
                 |n| SettingsAction::WindowTransparency(n as u8)));
         }
+        use crate::device_tint::Reach;
+        let tint = self.pane_options.device_tint;
+        rows.push(choice(LOOK, "tint.reach", "기기 색 입히기", tint.reach, &Reach::CHOICES, |reach| SettingsAction::PaneOption(Pane::TintReach(reach))));
+        if tint.reach != Reach::Off {
+            rows.push(slider(LOOK, "tint.depth", "기기 색 진하기", i64::from(tint.depth), (0, 100, 5), "%", |n| SettingsAction::PaneOption(Pane::TintDepth(n as u8))));
+            if tint.reach == Reach::Window {
+                rows.push(slider(LOOK, "tint.pane", "창에 입히는 색 진하기", i64::from(tint.pane), (0, 100, 5), "%", |n| SettingsAction::PaneOption(Pane::TintPane(n as u8))));
+            }
+            rows.push(slider(LOOK, "tint.light", "기기 색 밝기", i64::from(tint.light), (0, 100, 5), "%", |n| SettingsAction::PaneOption(Pane::TintLight(n as u8))));
+        }
         rows.push(slider(LOOK, "pane.dim", "초점 없는 칸 글자 흐리기", i64::from(self.pane_options.inactive_dim), (0, 100, 10), "%",
             |n| SettingsAction::PaneOption(Pane::InactiveDim(n as u8))));
 

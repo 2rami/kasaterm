@@ -392,6 +392,14 @@ impl App {
         self.chrome_dirty = true;
     }
 
+    /// 「편집」을 연 기기의 이름표와 지금 색·아이콘.
+    pub(crate) fn open_device(&self) -> Option<(String, crate::device_icons::Look)> {
+        let key = self.settings_scene.device_open.clone()?;
+        let label = crate::render::pane_identity::device_name_rows().into_iter().find(|row| row.id == key).map_or(key, |row| row.label);
+        let look = crate::device_icons::look(&label);
+        Some((label, look))
+    }
+
     /// 펼친 기기의 이름 칸을 고치기 시작한다.
     pub(crate) fn edit_open_device_name(&mut self) {
         if self.device_name_edit.is_some() { return; }
@@ -998,7 +1006,7 @@ impl App {
                 self.chrome_dirty = true;
             }
             SettingsAction::DeviceColor(label, hex) => {
-                crate::render::pane_identity::choose_device_color(&label, hex);
+                crate::render::pane_identity::choose_device_color(&label, hex.as_deref());
                 self.settings_scene.refresh_palette_cache();
                 kasa_device::account_sync::poke();
                 self.chrome_dirty = true;
@@ -3495,6 +3503,10 @@ impl App {
                     SelectionColor::Background => style.background,
                 }
             }
+            SettingsInput::DeviceHex => match self.open_device() {
+                Some((_, look)) => look.tint,
+                None => return,
+            },
             _ => return,
         };
         self.set_palette_edit = theme::hex_str([color[0], color[1], color[2]]);
@@ -3528,6 +3540,9 @@ impl App {
             }
             SettingsInput::StatusbarHex(id) => self.settings_apply(SettingsAction::SetStatusbarColor(id.to_string(), hex)),
             SettingsInput::SelectionHex(field) => self.settings_apply(SettingsAction::SelectionColor(field, Some(rgb))),
+            SettingsInput::DeviceHex => {
+                if let Some((label, _)) = self.open_device() { self.settings_apply(SettingsAction::DeviceColor(label, Some(hex))); }
+            }
             _ => {}
         }
     }

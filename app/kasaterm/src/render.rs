@@ -145,6 +145,8 @@ struct SidebarRowInfo {
     waiting: bool,
     /// 사람이 이 방을 보러 와서 깜빡임을 멈춘 pane — 위 두 표시가 깜빡이지 않고 멈춰 선다.
     quiet: bool,
+    /// 사람에게 묻는 말.
+    ask: Option<crate::room_row::Ask>,
     /// 칸의 상태와, 오류가 난 순간의 흔들림(가로 px).
     signal: Option<PaneSignal>,
     shake: f32,
@@ -211,6 +213,7 @@ impl SidebarRowInfo {
             secs: self.busy_secs,
             signal: self.signal,
             quiet: self.quiet,
+            ask: self.ask.clone(),
             running_behind: self.bg_active,
             behind: self.behind.clone(),
         }
@@ -228,7 +231,7 @@ impl SidebarRowInfo {
 ///
 /// 시간대는 내림이다(올림하면 2시간 1분이 「3시간」이 되어 실제보다 오래 도는
 /// 것처럼 읽힌다).
-fn elapsed_label(secs: u64) -> Option<String> {
+pub(crate) fn elapsed_label(secs: u64) -> Option<String> {
     match secs {
         s if s < 60 => None,
         s if s < 7200 => Some(format!("{}분", s / 60)),
@@ -882,8 +885,8 @@ impl App {
         let tree_col_w = self.file_tree_col_w();
         let guide_col_w = self.guide_col_w();
         let guide_col_x = self.guide_col_x();
-        let guide_col_bg = theme::side_panel_bg();
-        let tree_col_bg = theme::panel_bg();
+        let guide_col_bg = theme::side_ground();
+        let tree_col_bg = theme::rooms_bg();
         // Per-pane font multipliers (keyed by pty/leaf id), so each pane's
         // glyphs can be sized independently of the shared base cell.
         let mut pane_scales = self.pane_font_scales.clone();
@@ -1910,6 +1913,10 @@ impl App {
                     alert: !waiting && self.unread_panes.contains(id),
                     waiting,
                     quiet: self.blink_quiet.contains(id),
+                    ask: act.filter(|_| waiting).and_then(|a| {
+                        let since = self.collab.hub.resolved(id).filter(|r| r.state.needs_you()).map(|r| r.since);
+                        crate::room_row::Ask::of(&a.state, since)
+                    }).map(crate::sidebar_pulse::fixture_ask),
                     signal: PaneSignal::of(crate::pane_signal::Facts {
                         waiting,
                         compacting: act.is_some_and(|a| matches!(a.state, crate::agent_state::AgentState::Compacting)),
@@ -1956,7 +1963,11 @@ impl App {
                 if !person.calls() {
                     let asks = |pid: &String| self.pane_needs_you(pid)
                         || self.collab.hub.resolved(pid).is_some_and(|s| s.state.needs_you() || !s.questions.is_empty());
-                    if tabs.iter().any(asks) { person.signal = Some(PaneSignal::Yours); }
+                    if let Some(pid) = tabs.iter().find(|pid| asks(pid)) {
+                        person.signal = Some(PaneSignal::Yours);
+                        person.ask = self.collab.hub.resolved(pid).and_then(|s| crate::room_row::Ask::of(&s.state, Some(s.since))
+                            .or_else(|| s.questions.first().map(|q| crate::room_row::Ask { text: q.prompt.clone(), secs: None })));
+                    }
                     else if !person.busy && tabs.iter().any(|pid| self.unread_panes.contains(pid)) { person.signal = Some(PaneSignal::Done); }
                 }
                 person

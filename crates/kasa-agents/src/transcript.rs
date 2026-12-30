@@ -610,6 +610,7 @@ fn codex_snapshot(surface_id: &str, tail: &str, idle: bool) -> PaneActivity {
         // 하네스 종류도 pane 프로세스 소관 — collab_board 가 채운다.
         harness: None,
         waiting_for: None,
+        waiting_secs: None,
         attention_kind: None,
         error: None,
         idle_secs: None,
@@ -799,6 +800,7 @@ fn agy_snapshot(surface_id: &str, tail: &str, idle: bool) -> PaneActivity {
         team: None,
         harness: None,
         waiting_for: None,
+        waiting_secs: None,
         attention_kind: None,
         error: None,
         idle_secs: None,
@@ -1138,6 +1140,7 @@ pub fn snapshot_from_tail(surface_id: &str, tail: &str, idle: bool) -> PaneActiv
         harness: None,
         // transcript는 permission 대기를 기록하지 않는다 — 화면 peek로만 보인다.
         waiting_for: None,
+        waiting_secs: None,
         attention_kind: None,
         error: None,
         idle_secs: None,

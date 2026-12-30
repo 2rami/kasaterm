@@ -142,7 +142,7 @@ pub(super) fn appkit_page(s: &Snapshot) -> Page {
     Page { note: None, groups: vec![sidebar, menu, motion, backdrops, shape, focus, tabs, floating] }
 }
 
-fn slider(label: &str, setting: RangeSetting, value: u8, action: Ramp) -> Row {
+pub(super) fn slider(label: &str, setting: RangeSetting, value: u8, action: Ramp) -> Row {
     let (min, max) = setting.bounds();
     Row::new(label, "", Some(Control::Slider { min, max, value: u32::from(value), unit: setting.unit(), action }))
 }

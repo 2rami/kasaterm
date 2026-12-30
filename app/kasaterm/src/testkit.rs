@@ -2580,7 +2580,7 @@ impl App {
                 title: "브라우저 연동".into(), status: "working".into(),
                 room: "방 1 · 브라우저".into(), remote_cwd: String::new(), closed: false,
                 rect: Some([0.0, 0.0, 1.0, 1.0]), window: Some(0), tab_of: None,
-                attention_kind: None,
+                ask: None, attention_kind: None,
                 error: None, program: None, surface_key: None,
             }],
             remote: vec![crate::state::MachinesColRow {
@@ -2589,7 +2589,7 @@ impl App {
                 title: "모바일 연결".into(), status: "idle".into(),
                 room: "방 2 · 모바일".into(), remote_cwd: String::new(), closed: false,
                 rect: Some([0.0, 0.0, 0.6, 1.0]), window: Some(1), tab_of: None,
-                attention_kind: None,
+                ask: None, attention_kind: None,
                 error: None, program: None, surface_key: None,
             }, crate::state::MachinesColRow {
                 background: false, behind: None, done_until_ms: None,
@@ -2597,7 +2597,7 @@ impl App {
                 title: "탭 학생".into(), status: "idle".into(),
                 room: "방 2 · 모바일".into(), remote_cwd: String::new(), closed: false,
                 rect: Some([0.0, 0.0, 0.6, 1.0]), window: Some(1), tab_of: Some("%4".into()),
-                attention_kind: None,
+                ask: None, attention_kind: None,
                 error: None, program: None, surface_key: None,
             }, crate::state::MachinesColRow {
                 background: false, behind: None, done_until_ms: None,
@@ -2605,7 +2605,7 @@ impl App {
                 title: "옆 자리".into(), status: "waiting".into(),
                 room: "방 2 · 모바일".into(), remote_cwd: String::new(), closed: false,
                 rect: Some([0.6, 0.0, 0.4, 1.0]), window: Some(1), tab_of: None,
-                attention_kind: Some("permission".into()),
+                ask: None, attention_kind: Some("permission".into()),
                 error: None, program: None, surface_key: None,
             }, crate::state::MachinesColRow {
                 // 같은 `waiting` 낱말인데 주황으로 부르지 않는 쪽 — 화면에서 둘을
@@ -2615,7 +2615,7 @@ impl App {
                 title: "다음 지시 기다림".into(), status: "waiting".into(),
                 room: "방 3 · 방치".into(), remote_cwd: String::new(), closed: false,
                 rect: Some([0.0, 0.0, 1.0, 1.0]), window: Some(2), tab_of: None,
-                attention_kind: Some("idle".into()),
+                ask: None, attention_kind: Some("idle".into()),
                 error: None, program: None, surface_key: None,
             }],
         }];

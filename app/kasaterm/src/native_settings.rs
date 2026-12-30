@@ -681,6 +681,9 @@ pub(crate) enum RangeSetting {
     WheelSpeed,
     CursorWidth,
     WindowTransparency,
+    TintDepth,
+    TintPane,
+    TintLight,
 }
 
 impl RangeSetting {
@@ -690,7 +693,7 @@ impl RangeSetting {
                 *socket::ACCOUNT_AUTOSWITCH_RANGE.start(),
                 *socket::ACCOUNT_AUTOSWITCH_RANGE.end(),
             ),
-            Self::NotificationVolume => (0, 100),
+            Self::NotificationVolume | Self::TintDepth | Self::TintPane | Self::TintLight => (0, 100),
             Self::WheelSpeed => (*socket::WHEEL_SLIDER_RANGE.start(), *socket::WHEEL_SLIDER_RANGE.end()),
             Self::CursorWidth => (*socket::CURSOR_WIDTH_RANGE.start(), *socket::CURSOR_WIDTH_RANGE.end()),
             Self::WindowTransparency => (0, u32::from(window_glass::MAX_THROUGH)),
@@ -704,6 +707,9 @@ impl RangeSetting {
             Self::WheelSpeed => SettingsAction::WheelPixelGain(value),
             Self::CursorWidth => SettingsAction::CursorThickness(value as u8),
             Self::WindowTransparency => SettingsAction::WindowTransparency(value as u8),
+            Self::TintDepth => SettingsAction::PaneOption(crate::pane_options::Change::TintDepth(value as u8)),
+            Self::TintPane => SettingsAction::PaneOption(crate::pane_options::Change::TintPane(value as u8)),
+            Self::TintLight => SettingsAction::PaneOption(crate::pane_options::Change::TintLight(value as u8)),
         }
     }
 
@@ -1696,7 +1702,7 @@ impl App {
                     self.settings_caret = self.set_palette_edit.len();
                 }
                 SettingsInput::PaletteHex(slot) => self.settings_apply(SettingsAction::FocusPaletteHex(slot)),
-                SettingsInput::AccentHex | SettingsInput::StatusbarHex(_) | SettingsInput::SelectionHex(_) => self.focus_custom_color(field),
+                SettingsInput::AccentHex | SettingsInput::StatusbarHex(_) | SettingsInput::SelectionHex(_) | SettingsInput::DeviceHex => self.focus_custom_color(field),
                 SettingsInput::CharacterUserName => {
                     self.character_user_name_draft = kasa_characters::character::user_name().unwrap_or_default();
                 }
@@ -1756,7 +1762,7 @@ impl App {
                     .count();
             }
             SettingsInput::ThemeLabel
-            | SettingsInput::PaletteHex(_) | SettingsInput::AccentHex | SettingsInput::StatusbarHex(_) | SettingsInput::SelectionHex(_) | SettingsInput::CursorBlinkMs => {}
+            | SettingsInput::PaletteHex(_) | SettingsInput::AccentHex | SettingsInput::StatusbarHex(_) | SettingsInput::SelectionHex(_) | SettingsInput::DeviceHex | SettingsInput::CursorBlinkMs => {}
         }
         self.ime_focus = Some(crate::ImeFocus::Settings(field));
         self.preedit.clear();
@@ -1790,6 +1796,8 @@ impl App {
             SettingsInput::AccentHex => value = socket::read_settings().get("accent").and_then(|v| v.as_str()).unwrap_or("blue").to_string(),
             SettingsInput::StatusbarHex(id) => value = self.set_statusbar.colors.get(id).cloned().unwrap_or_default(),
             SettingsInput::SelectionHex(color) => value = self.terminal_prefs.selection_color(color).map(theme::hex_str).unwrap_or_default(),
+            // 고른 적이 없으면 비운다 — 되돌릴 때 자동으로 돌아간다.
+            SettingsInput::DeviceHex => value = self.open_device().filter(|(_, look)| look.painted).map(|(_, look)| theme::hex_str([look.tint[0], look.tint[1], look.tint[2]])).unwrap_or_default(),
             _ => {}
         }
         self.settings_scene.arm_field_backup(FieldBackup {
@@ -1849,7 +1857,7 @@ impl App {
                     .unwrap_or_default(),
                 self.settings_caret,
             ),
-            SettingsInput::PaletteHex(_) | SettingsInput::AccentHex | SettingsInput::StatusbarHex(_) | SettingsInput::SelectionHex(_) | SettingsInput::CursorBlinkMs => {
+            SettingsInput::PaletteHex(_) | SettingsInput::AccentHex | SettingsInput::StatusbarHex(_) | SettingsInput::SelectionHex(_) | SettingsInput::DeviceHex | SettingsInput::CursorBlinkMs => {
                 (self.set_palette_edit.clone(), self.settings_caret)
             }
         }
@@ -1937,7 +1945,7 @@ impl App {
             SettingsInput::CursorBlinkMs => {
                 crate::lineedit::insert(&mut self.set_palette_edit, &mut self.settings_caret, text);
             }
-            field @ (SettingsInput::PaletteHex(_) | SettingsInput::AccentHex | SettingsInput::StatusbarHex(_) | SettingsInput::SelectionHex(_)) => {
+            field @ (SettingsInput::PaletteHex(_) | SettingsInput::AccentHex | SettingsInput::StatusbarHex(_) | SettingsInput::SelectionHex(_) | SettingsInput::DeviceHex) => {
                 crate::lineedit::insert(&mut self.set_palette_edit, &mut self.settings_caret, text);
                 self.update_color_edit(field);
             }
@@ -2111,6 +2119,11 @@ impl App {
             }
             SettingsInput::SelectionHex(color) => {
                 self.settings_apply(SettingsAction::SelectionColor(color, theme::parse_hex(&backup.value)));
+            }
+            SettingsInput::DeviceHex => {
+                if let Some((label, _)) = self.open_device() {
+                    self.settings_apply(SettingsAction::DeviceColor(label, theme::parse_hex(&backup.value).map(theme::hex_str)));
+                }
             }
             SettingsInput::CursorBlinkMs => self.set_palette_edit = backup.value,
         }
@@ -3015,7 +3028,7 @@ fn field_buffer(app: &mut App, field: SettingsInput) -> Option<(&mut String, &mu
             .theme_label_edit
             .as_mut()
             .map(|(_, buffer)| (buffer, &mut app.settings_caret)),
-        SettingsInput::PaletteHex(_) | SettingsInput::AccentHex | SettingsInput::StatusbarHex(_) | SettingsInput::SelectionHex(_) | SettingsInput::CursorBlinkMs => {
+        SettingsInput::PaletteHex(_) | SettingsInput::AccentHex | SettingsInput::StatusbarHex(_) | SettingsInput::SelectionHex(_) | SettingsInput::DeviceHex | SettingsInput::CursorBlinkMs => {
             Some((&mut app.set_palette_edit, &mut app.settings_caret))
         }
     }
@@ -4463,6 +4476,7 @@ fn color_values_disclosure(field: SettingsInput) -> &'static str {
         SettingsInput::AccentHex => "color-values-accent",
         SettingsInput::StatusbarHex(_) => "color-values-statusbar",
         SettingsInput::SelectionHex(_) => "color-values-selection",
+        SettingsInput::DeviceHex => "color-values-device",
         _ => "color-values-palette",
     }
 }
@@ -7915,7 +7929,7 @@ fn field_placeholder(field: SettingsInput) -> &'static str {
         SettingsInput::AccountLabel => "계정 별명…",
         SettingsInput::LoginCode => "브라우저의 인증 코드…",
         SettingsInput::ThemeLabel => "테마 이름…",
-        SettingsInput::PaletteHex(_) | SettingsInput::AccentHex | SettingsInput::StatusbarHex(_) | SettingsInput::SelectionHex(_) => "#RRGGBB",
+        SettingsInput::PaletteHex(_) | SettingsInput::AccentHex | SettingsInput::StatusbarHex(_) | SettingsInput::SelectionHex(_) | SettingsInput::DeviceHex => "#RRGGBB",
         SettingsInput::CursorBlinkMs => "100–3000",
     }
 }

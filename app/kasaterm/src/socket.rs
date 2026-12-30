@@ -3871,6 +3871,7 @@ impl Backend for PtyBackend {
                         match &r.state {
                             crate::agent_state::AgentState::Waiting { kind, reason } => {
                                 row.waiting_for = (!reason.is_empty()).then(|| reason.clone());
+                                row.waiting_secs = Some(r.since.elapsed().as_secs());
                                 row.attention_kind = Some(kind.as_str().to_string());
                             }
                             crate::agent_state::AgentState::Error { label } => {
@@ -4448,6 +4449,7 @@ fn apply_remote_board_facts(row: &mut PaneActivity, facts: &serde_json::Value) {
         row.status = "unknown".into();
         row.reach = "stale".into();
         row.waiting_for = None;
+        row.waiting_secs = None;
         row.attention_kind = None;
         row.error = None;
         return;
@@ -4482,6 +4484,7 @@ fn apply_remote_board_facts(row: &mut PaneActivity, facts: &serde_json::Value) {
         current.background = strings("background");
         current.subagents = strings("subagents");
         current.waiting_for = text("waiting_for");
+        current.waiting_secs = facts.get("waiting_secs").and_then(|v| v.as_u64());
         current.error = text("error");
         current.attention_kind = crate::agent_state::wait_kind_of_row(facts)
             .map(|kind| kind.as_str().to_string());
@@ -4672,13 +4675,15 @@ mod remote_board_tests {
         }
         apply_remote_board_facts(&mut row, &serde_json::json!({
             "harness": "codex", "status": "waiting", "attention_kind": "question", "kind": "idle",
-            "name": "current student"
+            "name": "current student", "waiting_secs": 260
         }));
         assert_eq!(row.attention_kind.as_deref(), Some("question"));
+        assert_eq!(row.waiting_secs, Some(260));
         assert!(crate::info::agent_needs_attention(&row));
         apply_remote_board_facts(&mut row, &serde_json::json!({"state_fresh": false}));
         assert_eq!(row.character.as_deref(), Some("current student"));
         assert_eq!(row.status, "unknown");
+        assert_eq!(row.waiting_secs, None, "연락이 끊긴 기기의 옛 기다림은 말하지 않는다");
         assert!(!crate::info::agent_needs_attention(&row));
     }
 }

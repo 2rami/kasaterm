@@ -263,8 +263,9 @@ pub(super) fn paint_layouts(
 
 /// 칸이 상태를 말하는 그림과 낱말.
 fn cell_mark(info: &SidebarRowInfo) -> Option<crate::sidebar_map::Mark> {
-    crate::sidebar_map::Mark::of(info.signal, info.busy, info.error && info.busy,
-        crate::render::activity_text(info.busy_secs, info.busy || info.bg_active, info.compact_pct),
+    let activity = if info.signal == Some(PaneSignal::Yours) { info.person().activity() }
+        else { crate::render::activity_text(info.busy_secs, info.busy || info.bg_active, info.compact_pct) };
+    crate::sidebar_map::Mark::of(info.signal, info.busy, info.error && info.busy, activity,
         info.behind.as_ref(), !info.who.is_empty() || !info.agent.is_empty())
 }
 

@@ -84,7 +84,7 @@ impl Mark {
     pub(crate) fn of(signal: Option<PaneSignal>, busy: bool, stumbled: bool, activity: Option<(String, [u8; 4], bool)>, behind: Option<&Behind>, agent: bool) -> Option<Self> {
         let mark = |glyph, word: &str, tint, ink, strong| Some(Self { glyph, word: word.into(), more: String::new(), tint, ink, strong });
         match signal {
-            Some(s @ PaneSignal::Yours) => mark(Glyph::Bang, "확인", s.tone(), theme::enforce_contrast_at(s.tone(), theme::panel_bg(), 4.5), true),
+            Some(s @ PaneSignal::Yours) => mark(Glyph::Bang, &activity.map_or("확인".into(), |(text, ..)| text), s.tone(), theme::enforce_contrast_at(s.tone(), theme::panel_bg(), 4.5), true),
             Some(s @ PaneSignal::Trouble) => mark(Glyph::Still("triangle-alert"), "오류", s.tone(), theme::enforce_contrast_at(s.tone(), theme::panel_bg(), 4.5), true),
             Some(s @ PaneSignal::Done) => mark(Glyph::Check, "완료", s.tone(), theme::enforce_contrast_at(s.tone(), theme::panel_bg(), 4.5), true),
             Some(s @ PaneSignal::Compacting(_)) => {

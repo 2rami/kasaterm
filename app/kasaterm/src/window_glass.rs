@@ -175,7 +175,11 @@ impl App {
 /// 유리 위에 칠할 팔레트 색 — 빛깔은 지키고 뒤만 살짝 비치게 불투명도를 낮춘다.
 pub(crate) fn over_material(color: [u8; 4]) -> [u8; 4] {
     use std::sync::atomic::Ordering::Relaxed;
-    let tint = if PAINTED.load(Relaxed) { PAINTED_TINT } else { MATERIAL_TINT }[usize::from(TINTED.load(Relaxed))];
+    let (painted, tinted) = (PAINTED.load(Relaxed), TINTED.load(Relaxed));
+    let tint = if painted { PAINTED_TINT } else { MATERIAL_TINT }[usize::from(tinted)];
+    // 재질의 회색이 절반 섞이면 기기 색이 죽어 칸과 다른 색으로 보인다 — 물든 바탕은 고른 진하기만큼 더 덮는다.
+    let lift = crate::theme::tint_depth_of(color).filter(|_| tinted).map_or(0, |depth| u16::from(depth) / if painted { 2 } else { 1 });
+    let tint = (u16::from(tint) + lift).min(245) as u8;
     [color[0], color[1], color[2], (u16::from(color[3]) * u16::from(tint) / 255) as u8]
 }
 

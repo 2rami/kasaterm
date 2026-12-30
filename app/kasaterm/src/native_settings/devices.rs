@@ -124,7 +124,7 @@ impl Device<'_> {
     pub(super) fn colors(&self) -> Vec<(&'static str, [u8; 3], bool, SettingsAction)> {
         crate::render::pane_identity::DEVICE_COLOR_CHOICES.iter().filter_map(|(label, hex)| {
             let rgb = theme::parse_hex(hex)?;
-            Some((*label, rgb, rgb[..] == self.look.tint[..3], SettingsAction::DeviceColor(self.label.to_owned(), Some(hex))))
+            Some((*label, rgb, rgb[..] == self.look.tint[..3], SettingsAction::DeviceColor(self.label.to_owned(), Some((*hex).to_owned()))))
         }).collect()
     }
 
@@ -162,6 +162,7 @@ pub(super) fn paint(
     for device in devices {
         paint_device(g, s, hits, caret, x, y, w, &device, several);
     }
+    paint_tint(g, s, hits, x, y, w);
     *y += 12.0;
     super::phone_setup::paint(g, s, hits, x, y, w);
     if let Some(editor) = s.machine_edit.as_ref().filter(|editor| editor.original.is_none() && !editor.deleting) {
@@ -172,6 +173,35 @@ pub(super) fn paint(
 }
 
 const DEVICE_H: f32 = 52.0;
+
+/// 기기 색을 입히는 정도. 눈금은 이름·지금 값·끄는 동작이 한 벌이라 맥 폼과 여기가 같은 목록을 쓴다.
+pub(super) fn tint_levels(tint: crate::device_tint::DeviceTint) -> Vec<(&'static str, RangeSetting, u8)> {
+    use crate::device_tint::Reach;
+    let mut levels = Vec::new();
+    if tint.reach == Reach::Off { return levels; }
+    levels.push(("진하기", RangeSetting::TintDepth, tint.depth));
+    if tint.reach == Reach::Window { levels.push(("창 진하기", RangeSetting::TintPane, tint.pane)); }
+    levels.push(("밝기", RangeSetting::TintLight, tint.light));
+    levels
+}
+
+fn paint_tint(g: &mut gpu::GpuRenderer, s: &Snapshot, hits: &mut Vec<Hit>, x: f32, y: &mut f32, w: f32) {
+    use crate::{device_tint::{DeviceTint, Reach}, pane_options::Change};
+    let tint = s.pane_options.device_tint;
+    *y += 12.0;
+    section_title(g, x, *y, "기기 색 입히기", "");
+    *y += 54.0;
+    choice_row(g, s, hits, x, y, w, "입힐 곳",
+        &Reach::CHOICES.map(|(reach, _, label)| (label, reach == tint.reach, SettingsAction::PaneOption(Change::TintReach(reach)))));
+    for (label, setting, value) in tint_levels(tint) {
+        range_row(g, s, hits, x, y, w, label, setting, u32::from(value));
+    }
+    if tint != DeviceTint::default() {
+        flat_row(g, x, *y, w, "", "", w * 0.3);
+        trailing(g, s, hits, x + w, *y, "기본값으로", SettingsAction::PaneOption(Change::TintReset));
+        *y += ROW_H;
+    }
+}
 
 #[allow(clippy::too_many_arguments)]
 fn paint_device(
@@ -232,6 +262,7 @@ fn paint_detail(
     if device.look.painted {
         right = trailing(g, s, hits, right, *y, "자동", SettingsAction::DeviceColor(device.label.to_owned(), None));
     }
+    right = trailing(g, s, hits, right, *y, "직접 고르기", SettingsAction::FocusColor(SettingsInput::DeviceHex));
     for (label, [r, gr, b], on, action) in device.colors().into_iter().rev() {
         const DOT: f32 = 18.0;
         right -= DOT;
@@ -246,6 +277,10 @@ fn paint_detail(
         right -= 8.0;
     }
     *y += ROW_H;
+    if s.input == Some(SettingsInput::DeviceHex) {
+        *y += paint_color_picker(g, s, hits, caret, x, *y, w, SettingsInput::DeviceHex, "기기 색", &s.palette_edit,
+            s.eyedropper.then_some(SettingsAction::ColorEyedropper(SettingsInput::DeviceHex)));
+    }
 
     flat_row(g, x, *y, w, "아이콘", "", w * 0.3);
     let mut right = x + w;

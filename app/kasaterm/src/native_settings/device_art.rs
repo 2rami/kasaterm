@@ -36,7 +36,7 @@ pub(super) fn key(kind: Kind, icon: &str, tint: [u8; 4]) -> String {
     let [r, g, b, _] = tint;
     match kind {
         Kind::Plate => format!("device-plate:{r},{g},{b}:{icon}"),
-        Kind::Sample => format!("device-sample:{r},{g},{b}:{icon}\u{1f}{:?}{:?}", theme::device_grounds(tint), theme::pane_bg()),
+        Kind::Sample => format!("device-sample:{r},{g},{b}:{icon}\u{1f}{:?}{:?}", theme::device_grounds(tint), theme::text_dim()),
     }
 }
 
@@ -62,7 +62,7 @@ pub(super) fn draw(key: &str) -> Option<image::RgbaImage> {
 
 fn sample(icon: &str, tint: [u8; 4]) -> image::RgbaImage {
     let (w, h) = SAMPLE;
-    let (side, ground) = theme::device_grounds(tint);
+    let theme::Grounds { rooms: side, window: ground, pane, .. } = theme::device_grounds(tint);
     let (line, faint) = (theme::with_alpha(theme::text_dim(), 190), theme::with_alpha(theme::text_dim(), 80));
     let window = (1.0, 1.0, w - 2.0, h - 2.0);
     let mut board = Board::new(w, h);
@@ -75,7 +75,7 @@ fn sample(icon: &str, tint: [u8; 4]) -> image::RgbaImage {
     lines(&mut board, 15.0, 66.0, &[52.0], faint);
     lines(&mut board, 15.0, 80.0, &[36.0], faint);
     for (x, width) in [(104.0, 92.0), (202.0, 91.0)] {
-        board.fill((x, 8.0, width, h - 16.0), 5.0, theme::pane_bg());
+        board.fill((x, 8.0, width, h - 16.0), 5.0, pane);
         lines(&mut board, x + 10.0, 20.0, &[width * 0.6, width * 0.42, width * 0.54], faint);
     }
     board.clip(window, 9.0);

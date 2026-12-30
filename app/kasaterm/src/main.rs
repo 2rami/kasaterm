@@ -77,6 +77,7 @@ mod native_settings;
 mod notification_settings;
 mod notification_sound;
 mod device_icons;
+mod device_tint;
 mod feedback_delivery;
 mod account_sync_ui;
 mod native_controls;
@@ -4866,12 +4867,14 @@ pub(crate) enum SettingsInput {
     AccentHex,
     StatusbarHex(&'static str),
     SelectionHex(terminal_preferences::SelectionColor),
+    /// 「편집」을 연 기기의 색.
+    DeviceHex,
     CursorBlinkMs,
 }
 
 impl SettingsInput {
     pub(crate) fn is_color(self) -> bool {
-        matches!(self, Self::PaletteHex(_) | Self::AccentHex | Self::StatusbarHex(_) | Self::SelectionHex(_))
+        matches!(self, Self::PaletteHex(_) | Self::AccentHex | Self::StatusbarHex(_) | Self::SelectionHex(_) | Self::DeviceHex)
     }
 }
 
@@ -4953,7 +4956,7 @@ pub(crate) enum SettingsAction {
     ColorEyedropper(SettingsInput),
     DeviceIcon(String, String),
     /// 기기 라벨과 고른 색(`#rrggbb`). 없으면 자동.
-    DeviceColor(String, Option<&'static str>),
+    DeviceColor(String, Option<String>),
     /// 기기 라벨과 그 기기의 하는 중 날씨. 없으면 공통 날씨.
     DeviceWeather(String, Option<crate::weather::condition::WeatherCondition>),
     ImportDeviceIcon(String),

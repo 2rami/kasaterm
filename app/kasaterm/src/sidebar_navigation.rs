@@ -347,6 +347,7 @@ fn deck_person(machine: &state::MachinesColMachine, deck: &[&state::MachinesColR
         secs: None,
         signal: deck_signal(machine, deck, done),
         quiet: done == Some(true),
+        ask: deck.iter().filter(|r| r.needs_you()).find_map(|r| r.ask.clone()),
         running_behind: deck.iter().any(|r| r.background && !r.closed),
         behind: deck_behind(deck).cloned(),
     }
@@ -543,7 +544,7 @@ fn draw_cell(
     let busy = deck_busy(deck);
     let signal = deck_signal(machine, deck, done).filter(|_| !drop_here);
     let person = crate::room_row::Person { signal, ..deck_person(machine, deck, done) };
-    let mark = crate::sidebar_map::Mark::of(signal, busy, false, None, deck_behind(deck), machine.online && !person.who.is_empty());
+    let mark = crate::sidebar_map::Mark::of(signal, busy, false, person.activity(), deck_behind(deck), machine.online && !person.who.is_empty());
     crate::room_row::cell(g, cell, &person, mark.as_ref(), crate::room_row::Seat { cur, hover, drop: drop_here });
     // 탭은 바닥의 점 줄 — 첫 점(바깥 자리)이 넓고, 나머지는 흐리게. 본기기와 같은 그림.
     if deck.len() > 1 && mw > 16.0 && mh > 16.0 {
@@ -1586,7 +1587,7 @@ mod tests {
             background: false, behind: None, done_until_ms: None,
             pane: pane.into(), remote_id: remote.into(), room: room.into(), remote_cwd: String::new(),
             name: String::new(), title: String::new(), status: String::new(), closed: false, rect: None,
-            window: None, tab_of: None, attention_kind: None, error: None, program: None, surface_key: None,
+            window: None, tab_of: None, ask: None, attention_kind: None, error: None, program: None, surface_key: None,
         };
         state::MachinesColMachine {
             label: "test".into(), online: true, ago_secs: None, outdated: false,
@@ -1672,7 +1673,7 @@ mod tests {
             background: false, behind: None, done_until_ms: None,
             pane: String::new(), remote_id: "%1".into(), room: "A".into(), remote_cwd: String::new(),
             name: String::new(), title: String::new(), status: status.into(), closed: false,
-            rect: None, window: None, tab_of: None, attention_kind: kind.map(str::to_string), error: None, program: None, surface_key: None,
+            rect: None, window: None, tab_of: None, ask: None, attention_kind: kind.map(str::to_string), error: None, program: None, surface_key: None,
         };
         assert!(row("waiting", Some("permission")).needs_you());
         assert!(row("waiting", Some("question")).needs_you());

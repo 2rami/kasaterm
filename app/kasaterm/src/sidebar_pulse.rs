@@ -270,6 +270,13 @@ pub(crate) fn fixture_busy_secs(pane: &str) -> Option<u64> {
     fixture_entry(pane)?.3
 }
 
+/// 가짜 칸이 묻는 말 — `KASATERM_AUTOWAIT_ASK="글|초"`. 진짜 질문은 학생이 물어야만 생긴다.
+pub(crate) fn fixture_ask(ask: crate::room_row::Ask) -> crate::room_row::Ask {
+    let Some(said) = std::env::var("KASATERM_AUTOWAIT_ASK").ok().filter(|_| fixture_on()) else { return ask };
+    let (text, secs) = said.split_once('|').unwrap_or((&said, ""));
+    crate::room_row::Ask { text: text.into(), secs: secs.parse().ok() }
+}
+
 impl App {
     /// 매 틱 — 펫 현황판이 떠 있으면 때마다 보드 요약 읽기를 백그라운드에 건다. 보드 스냅샷은
     /// 원격 기기까지 합친 것이라 GUI 스레드에서 기다리지 않는다.

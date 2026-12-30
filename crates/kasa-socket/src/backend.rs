@@ -295,6 +295,9 @@ pub struct PaneActivity {
     /// unless `status == "waiting"`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub waiting_for: Option<String>,
+    /// 사람을 기다린 지 몇 초.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub waiting_secs: Option<u64>,
     /// 무엇을 기다리나 — "permission"(승인) · "question"(질문·선택) · "idle"(답 없이
     /// 60초 넘게 방치). claude 의 Notification 훅이 준 종류, 화면 감지 승인은 permission.
     #[serde(default, skip_serializing_if = "Option::is_none")]

@@ -4,6 +4,33 @@ use crate::pane_signal::PaneSignal;
 
 type Rect = (f32, f32, f32, f32);
 
+/// 사람에게 묻는 말.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Ask {
+    pub text: String,
+    /// 기다린 지 몇 초.
+    pub secs: Option<u64>,
+}
+
+impl Ask {
+    /// 사람 손을 기다리는 상태만 말한다. 60초 방치는 묻는 것이 아니다.
+    pub(crate) fn of(state: &crate::agent_state::AgentState, since: Option<std::time::Instant>) -> Option<Self> {
+        let crate::agent_state::AgentState::Waiting { kind, reason } = state else { return None };
+        kind.needs_you().then(|| Self::new(*kind, reason, since.map(|at| at.elapsed().as_secs())))
+    }
+
+    /// 다른 기기의 줄(`/term/panes`)에서.
+    pub(crate) fn of_row(row: &serde_json::Value) -> Option<Self> {
+        let kind = crate::agent_state::wait_kind_of_row(row).filter(|kind| kind.needs_you())?;
+        Some(Self::new(kind, row["waiting_for"].as_str().unwrap_or(""), row["waiting_secs"].as_u64()))
+    }
+
+    fn new(kind: crate::agent_state::WaitKind, reason: &str, secs: Option<u64>) -> Self {
+        let line = reason.lines().map(str::trim).find(|line| !line.is_empty());
+        Self { text: line.unwrap_or(kind.default_reason()).to_string(), secs }
+    }
+}
+
 /// 방에 앉은 칸 하나.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Person {
@@ -18,6 +45,7 @@ pub(crate) struct Person {
     pub signal: Option<PaneSignal>,
     /// 사람이 그 방을 보러 와서 깜빡임을 멈췄다.
     pub quiet: bool,
+    pub ask: Option<Ask>,
     /// 뒤에서 도는 일이 있다. 끝남을 아직 못 봤어도 참이다.
     pub running_behind: bool,
     /// 그 일의 이름.
@@ -39,8 +67,16 @@ impl Person {
 
     pub(crate) fn calls(&self) -> bool { self.rank() < 3 }
 
+    /// 상태 그림 곁의 시간 — 묻는 칸은 기다린 시간, 아니면 도는 시간.
+    pub(crate) fn activity(&self) -> Option<(String, [u8; 4], bool)> {
+        match (self.signal, &self.ask) {
+            (Some(PaneSignal::Yours), Some(ask)) => ask.secs.and_then(crate::render::elapsed_label).map(|text| (text, PaneSignal::Yours.tone(), true)),
+            _ => crate::render::activity_text(self.secs, self.busy, None),
+        }
+    }
+
     fn mark(&self) -> Option<crate::sidebar_map::Mark> {
-        crate::sidebar_map::Mark::of(self.signal, self.busy, false, crate::render::activity_text(self.secs, self.busy, None), self.behind.as_ref(),
+        crate::sidebar_map::Mark::of(self.signal, self.busy, false, self.activity(), self.behind.as_ref(),
             !self.who.is_empty() || !self.agent.is_empty())
     }
 }
@@ -188,24 +224,37 @@ pub(crate) fn cell(g: &mut gpu::GpuRenderer, (x, y, w, h): Rect, p: &Person, mar
     let line_h = size + 3.0;
     let mid = y + h * 0.5;
     let opts = gpu::DrawOpts { font_size: size, color: ink, bold: false, italic: false };
-    // 넓고 낮은 칸은 이름과 상태가 한 줄에 선다.
+    let ask = p.ask.as_ref().filter(|_| p.signal == Some(PaneSignal::Yours));
+    let ask_opts = gpu::DrawOpts { font_size: size - 1.0, color: theme::lerp(ground, theme::text(), 0.86), bold: false, italic: false };
+    // 넓고 낮은 칸은 이름과 상태가 한 줄에 선다. 묻는 칸은 그 아래에 무엇을 묻는지 적는다.
     if w >= 176.0 && h < 54.0 {
         let said = mark.map_or(0.0, |m| m.width(g).min(w * 0.42));
+        let top = if ask.is_some() { mid - line_h } else { mid - size * 0.5 - 1.0 };
         crate::sidebar_map::with_fitted(g, &p.title, (right - said - 8.0 - left).max(0.0), size, false, 0, |g, fit| {
-            for (line, _) in fit { g.draw_text(left, mid - size * 0.5 - 1.0, line, opts); }
+            for (line, _) in fit { g.draw_text(left, top, line, opts); }
         });
-        if let Some(mark) = mark { mark.paint_at(g, right - said, mid, said); }
+        if let Some(mark) = mark { mark.paint_at(g, right - said, top + size * 0.5 + 1.0, said); }
+        if let Some(ask) = ask { ask_line(g, &ask.text, left, mid + 2.0, right - left, ask_opts); }
         return;
     }
     // 나란한 칸은 좁아 한 줄이면 이름이 몇 글자 만에 잘린다 — 자리가 있으면 두 줄로 편다.
-    let told = if mark.is_some() { STATUS_H } else { 0.0 };
+    let status = if mark.is_some() { STATUS_H } else { 0.0 };
+    let ask = ask.filter(|_| h >= 2.0 * line_h + status + 8.0);
+    let told = status + if ask.is_some() { line_h } else { 0.0 };
     let lines = if h >= 2.0 * line_h + told + 8.0 { 2 } else { 1 };
     let below = crate::sidebar_map::with_fitted(g, &p.title, (right - left).max(0.0), size, false, lines, |g, fit| {
         let top = mid - (fit.len() as f32 * line_h + told) * 0.5;
         for (i, (line, _)) in fit.iter().enumerate() { g.draw_text(left, top + i as f32 * line_h, line, opts); }
         top + fit.len() as f32 * line_h
     });
-    if let Some(mark) = mark { mark.paint_at(g, left, below + STATUS_H * 0.5 + 1.0, right - left); }
+    if let Some(ask) = ask { ask_line(g, &ask.text, left, below, right - left, ask_opts); }
+    if let Some(mark) = mark { mark.paint_at(g, left, below + told - STATUS_H * 0.5 + 1.0, right - left); }
+}
+
+fn ask_line(g: &mut gpu::GpuRenderer, text: &str, x: f32, y: f32, room: f32, opts: gpu::DrawOpts) {
+    crate::sidebar_map::with_fitted(g, text, room.max(0.0), opts.font_size, false, 0, |g, fit| {
+        for (line, _) in fit { g.draw_text(x, y, line, opts); }
+    });
 }
 
 /// 이름 아래 상태 줄이 먹는 높이.
@@ -216,6 +265,22 @@ const STATUS_H: f32 = 16.0;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_waiting_cell_says_what_it_asks_and_for_how_long() {
+        use crate::agent_state::{AgentState, WaitKind};
+        let asking = |kind, reason: &str| Ask::of(&AgentState::Waiting { kind, reason: reason.into() }, None).map(|ask| ask.text);
+        assert_eq!(asking(WaitKind::Question, "\n 테스트도 고칠까요?\n1. 응").as_deref(), Some("테스트도 고칠까요?"));
+        assert_eq!(asking(WaitKind::Permission, "").as_deref(), Some("승인 대기"));
+        assert_eq!(asking(WaitKind::Idle, "다음 지시"), None, "쉬는 칸은 묻는 것이 아니다");
+        let row = serde_json::json!({"status": "waiting", "attention_kind": "question", "waiting_for": "어느 쪽?", "waiting_secs": 260});
+        let person = |ask| Person { signal: Some(PaneSignal::Yours), ask, ..Default::default() };
+        let waited = |row: &serde_json::Value| person(Ask::of_row(row)).activity().map(|(text, ..)| text);
+        assert_eq!(waited(&row).as_deref(), Some("4분"));
+        // 갓 물었거나 시간을 안 주는 이전 버전 기기는 낱말로 부른다.
+        let old = serde_json::json!({"status": "waiting", "attention_kind": "question"});
+        assert_eq!(waited(&old), None);
+    }
 
     fn person(signal: Option<PaneSignal>, busy: bool, who: &str) -> Person {
         Person { who: who.into(), title: format!("{who} 일"), signal, busy, ..Default::default() }

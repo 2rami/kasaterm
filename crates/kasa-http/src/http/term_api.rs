@@ -365,6 +365,8 @@ fn term_panes_rows(backend: &dyn Backend) -> Vec<serde_json::Value> {
                 "effort": agent_cfg.get(&id).map(|(_, e)| e.clone()).filter(|s| !s.is_empty()),
                 "response_end": response_ends.get(&id),
             });
+            // json! 한 덩어리가 더 길어지면 매크로 되풀이 한도에 걸린다.
+            row["waiting_secs"] = serde_json::json!(b.and_then(|p| p.waiting_secs));
             row["notifications_owned"] = true.into();
             row["program"] = program.into();
             if let Some(note) = note {

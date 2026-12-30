@@ -710,7 +710,9 @@ impl Form {
             watch.ended();
             return true;
         }
-        let Some(index) = self.controls.iter().position(|(name, _, _)| name == row) else {
+        // 한 줄에 견본과 색 고르기가 함께 서면 색 고르기를 집는다.
+        let paints = |tag: usize| matches!(self.bindings.get(tag), Some(Binding::Color(..) | Binding::ColorField(..)));
+        let Some(index) = self.controls.iter().position(|(name, tag, _)| name == row && (verb != "color" || paints(*tag))) else {
             return false;
         };
         let control = &self.controls[index].2;
@@ -749,7 +751,7 @@ impl Form {
                 unsafe { control.sendAction_to(control.action(), control.target().as_deref()) };
             }
             "color" => {
-                let Some(Binding::Color(well, _)) = self.bindings.get(self.controls[index].1) else { return false };
+                let Some(Binding::Color(well, _) | Binding::ColorField(well, _)) = self.bindings.get(self.controls[index].1) else { return false };
                 let Some(rgb) = crate::theme::parse_hex(value) else { return false };
                 well.setColor(&NSColor::colorWithSRGBRed_green_blue_alpha(f64::from(rgb[0]) / 255.0, f64::from(rgb[1]) / 255.0, f64::from(rgb[2]) / 255.0, 1.0));
                 unsafe { control.sendAction_to(control.action(), control.target().as_deref()) };

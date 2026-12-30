@@ -1,12 +1,12 @@
 use super::*;
-use crate::macos_ui::settings::{Button, Card, Choice, Control, Group, Page, Row, RowArt};
+use crate::macos_ui::settings::{Button, Card, Choice, Control, Group, Page, Ramp, Row, RowArt};
 use super::appkit_rows::stepper;
 use devices::{Device, Editor};
 
 /// 「연결 기기」의 AppKit 폼 — wgpu 쪽(`devices::paint`)과 같은 기기 목록·추가·디스크 묶음이다.
 /// 기기 하나의 이름·색·아이콘·연결은 그 줄의 「편집」 아래에만 있다. 종류별 묶음으로 나누면 같은 기기가 묶음마다 되풀이된다.
 pub(super) fn appkit_page(s: &Snapshot) -> Page {
-    let mut groups = vec![device_list(s), add()];
+    let mut groups = vec![device_list(s), tint(s), add()];
     if let Some(editor) = s.machine_edit.as_ref().filter(|editor| editor.original.is_none() && !editor.deleting) {
         let mut group = Group::new(Some("주소로 연결"));
         editor_rows(&mut group, editor, false, false);
@@ -38,6 +38,28 @@ fn device_list(s: &Snapshot) -> Group {
     group
 }
 
+/// 보는 기기의 색을 앱에 입히는 정도. 예시는 색을 고른 기기들로 — 눈금을 움직이면 함께 바뀐다.
+fn tint(s: &Snapshot) -> Group {
+    use crate::{device_tint::{DeviceTint, Reach}, pane_options::Change};
+    let tint = s.pane_options.device_tint;
+    let change = SettingsAction::PaneOption;
+    let mut group = Group::new(Some("기기 색 입히기")).row(Row::new("입힐 곳", "", Some(Control::Segmented(
+        Reach::CHOICES.map(|(reach, _, label)| Choice::new(label, reach == tint.reach, change(Change::TintReach(reach)))).to_vec(),
+    ))).info("보는 기기의 색으로 앱이 물들어요. 기기가 하나뿐이면 물들이지 않아요"));
+    for (label, setting, value) in devices::tint_levels(tint) {
+        let ramp = match setting {
+            RangeSetting::TintDepth => Ramp(|value| RangeSetting::TintDepth.action(value)),
+            RangeSetting::TintPane => Ramp(|value| RangeSetting::TintPane.action(value)),
+            _ => Ramp(|value| RangeSetting::TintLight.action(value)),
+        };
+        group.push(super::window_panes_appkit::slider(label, setting, value, ramp));
+    }
+    if tint != DeviceTint::default() {
+        group.push(Row::new("", "", Some(Control::Buttons(vec![Button::new("기본값으로", change(Change::TintReset))]))));
+    }
+    group
+}
+
 /// 「편집」을 누른 기기의 줄 바로 아래.
 fn detail(group: &mut Group, s: &Snapshot, device: &Device, several: bool) {
     group.push(Row::new("", "", Some(Control::Picture {
@@ -55,7 +77,8 @@ fn detail(group: &mut Group, s: &Snapshot, device: &Device, several: bool) {
     let swatches = device.colors().into_iter()
         .map(|(label, rgb, on, action)| (Choice::new(label, on, action), rgb))
         .collect();
-    let mut picks = vec![Control::Swatches(swatches)];
+    let [r, g, b, _] = device.look.tint;
+    let mut picks = vec![Control::Swatches(swatches), Control::ColorField { rgb: [r, g, b], field: SettingsInput::DeviceHex }];
     if device.look.painted {
         picks.push(Control::Buttons(vec![Button::new("자동", SettingsAction::DeviceColor(device.label.to_owned(), None))]));
     }

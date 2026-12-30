@@ -49,8 +49,8 @@ macro_rules! layered_slot {
 // read as raised. Border = muted hairline. Accent = selection ring / cursor /
 // links. SYN_* = markdown code-block syntax (One Dark-ish).
 layered_slot!(S_BG, bg, bg, [37, 44, 53, 255]);
-color_slot!(S_PANE_BG, pane_bg, [37, 44, 53, 255]);
-color_slot!(S_HEADER_BG, header_bg, [37, 44, 53, 255]);
+color_slot!(S_PANE_BG, pane_base, [37, 44, 53, 255]);
+color_slot!(S_HEADER_BG, header_base, [37, 44, 53, 255]);
 color_slot!(S_SIDEBAR_BG, sidebar_bg, [42, 50, 60, 255]);
 color_slot!(S_TITLEBAR_BG, titlebar_bg, [37, 44, 53, 255]);
 color_slot!(S_SIDE_PANEL_BG, side_panel_bg, [42, 50, 60, 255]);
@@ -704,37 +704,90 @@ fn store_palette(p: &Palette) {
     // system 폴링 전부 통과) 훅도 여기 하나면 된다.
     // 미리보기(색 패널 드래그) 중에는 건너뛴다 — 이 한 줄이 claude 설정 파일과
     // 커스텀 테마 파일을 굽는다.
+    refresh_grounds();
     if !PREVIEWING.load(Ordering::Relaxed) {
         crate::socket::sync_claude_theme(is_light(surfaces.pane));
     }
 }
 
-/// 지금 보는 기기의 색(0x00RRGGBB)과 켜짐(최상위 비트), 유리 창(그다음 비트). 사이드바와 창 바탕에 옅게 번진다.
+/// 지금 보는 기기의 색(0x00RRGGBB)과 켜짐(최상위 비트), 유리 창(그다음 비트). 사이드바와 창이 이 색 하나로 물든다.
 static DEVICE_WASH: AtomicU32 = AtomicU32::new(0);
+/// 고른 입히기([`crate::device_tint::DeviceTint::packed`]).
+static DEVICE_TINT: AtomicU32 = AtomicU32::new(0);
+/// 물든 바탕 넷 — 사이드바·창 바탕·칸·칸 머리. 글자 칸마다 읽혀서 색 계산은 바뀔 때 한 번만 한다.
+static GROUNDS: [AtomicU32; 4] = [const { AtomicU32::new(0) }; 4];
 
 /// 기기가 하나뿐이면 `None` — 가를 것이 없다.
 pub(crate) fn set_device_wash(color: Option<[u8; 4]>, glass: bool) {
     let packed = color.map_or(0, |c| 1 << 31 | u32::from(glass) << 30 | u32::from(c[0]) << 16 | u32::from(c[1]) << 8 | u32::from(c[2]));
-    DEVICE_WASH.store(packed, Ordering::Relaxed);
+    if DEVICE_WASH.swap(packed, Ordering::Relaxed) != packed { refresh_grounds(); }
 }
 
-fn device_washed(base: [u8; 4], share: f32) -> [u8; 4] {
+pub(crate) fn set_device_tint(tint: crate::device_tint::DeviceTint) {
+    if DEVICE_TINT.swap(tint.packed(), Ordering::Relaxed) != tint.packed() { refresh_grounds(); }
+}
+
+fn refresh_grounds() {
     let packed = DEVICE_WASH.load(Ordering::Relaxed);
-    if packed == 0 { return base; }
-    let tint = [(packed >> 16) as u8, (packed >> 8) as u8, packed as u8, base[3]];
-    washed(base, tint, share, current_is_light(), packed & (1 << 30) != 0)
+    let color = (packed != 0).then_some([(packed >> 16) as u8, (packed >> 8) as u8, packed as u8, 255]);
+    let grounds = grounds_of(color, packed & (1 << 30) != 0);
+    for (slot, color) in GROUNDS.iter().zip([grounds.rooms, grounds.window, grounds.pane, grounds.header]) {
+        slot.store(pack(color), Ordering::Relaxed);
+    }
 }
 
-/// 유리 창은 이 색을 반투명으로 얹어 절반이 뒤의 회색에 묻힌다. 그만큼 진하게 섞는다.
-fn washed(base: [u8; 4], tint: [u8; 4], share: f32, light: bool, glass: bool) -> [u8; 4] {
-    if light { return lerp(base, tint, if glass { share * 1.4 } else { share }); }
-    // 어두운 바탕은 밝기를 그대로 두고 색조만 옮긴다. 색을 섞으면 회색이 끼어 어느 기기나 흙빛으로 탁했다(2026-12-28).
-    let [l, ..] = to_oklab(base);
+/// 한 기기의 색으로 물든 바탕들.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Grounds {
+    pub rooms: [u8; 4],
+    pub window: [u8; 4],
+    pub pane: [u8; 4],
+    pub header: [u8; 4],
+}
+
+fn grounds_of(color: Option<[u8; 4]>, glass: bool) -> Grounds {
+    use crate::device_tint::{DeviceTint, Reach};
+    let plain = Grounds { rooms: panel_bg(), window: titlebar_bg(), pane: pane_base(), header: header_base() };
+    let tint = DeviceTint::unpacked(DEVICE_TINT.load(Ordering::Relaxed));
+    let Some(color) = color.filter(|_| tint.reach != Reach::Off) else { return plain };
+    let light = current_is_light();
+    let shade = tint.shade();
+    // (어두울 때 밝기, 밝을 때 밝기, 색의 진하기). 유리는 뒤의 회색에 절반이 묻혀 그만큼 진하게 얹는다.
+    let wash = |base, dark: f32, bright: f32, chroma: f32, glass: bool| {
+        let level = if light { bright * (1.0 + 0.04 * shade) } else { dark * (1.0 + 0.25 * shade) };
+        washed(base, color, level, chroma * if light { 1.15 } else { 1.0 } * if glass { 1.35 } else { 1.0 }, light)
+    };
+    let (depth, pane) = (DeviceTint::strength(tint.depth), DeviceTint::strength(tint.pane));
+    let rooms = wash(plain.rooms, 0.86, 0.95, 0.046 * depth, glass);
+    if tint.reach == Reach::Sidebar { return Grounds { rooms, ..plain }; }
+    Grounds {
+        rooms,
+        window: wash(plain.window, 0.70, 0.92, 0.044 * depth, glass),
+        pane: wash(plain.pane, 0.80, 0.985, 0.028 * pane, false),
+        header: wash(plain.header, 0.80, 0.985, 0.028 * pane, false),
+    }
+}
+
+/// 바탕을 `tint` 의 색조로 옮긴다. 색을 섞으면 회색이 끼어 흙빛으로 탁해져서, 밝기(`level` 배)와 색조를 따로 정한다.
+/// `chroma` 가 0 에 가까우면 본디 바탕으로 돌아간다.
+fn washed(base: [u8; 4], tint: [u8; 4], level: f32, chroma: f32, light: bool) -> [u8; 4] {
+    let [l, base_a, base_b] = to_oklab(base);
     let [_, a, b] = to_oklab(tint);
-    // 살구·노랑은 어두워지면 갈색이라 절반만 스민다.
-    let warm = (1.0 - (b.atan2(a).to_degrees() - 60.0).abs() / 50.0).clamp(0.0, 1.0);
-    let strength = share * if glass { 0.38 } else { 0.28 } * (1.0 - 0.55 * warm.sqrt()) / a.hypot(b).max(0.02);
-    from_oklab([l, a * strength, b * strength], base[3])
+    let mut hue = b.atan2(a);
+    if !light {
+        // 어두운 색은 푸른 보라(285도) 쪽으로 조금 돌려야 맑다. 그대로 어둡게만 하면 민트는 숲색, 살구는 흙색이 된다.
+        let turn = (285.0 - hue.to_degrees() + 540.0).rem_euclid(360.0) - 180.0;
+        hue += (turn * 0.2).to_radians();
+    }
+    // 회색을 고른 기기는 색조가 없다.
+    let chroma = chroma * (a.hypot(b) / 0.05).min(1.0);
+    let sway = (chroma / 0.02).min(1.0);
+    let l = (l * (1.0 + (level - 1.0) * sway)).min(if light { 0.99 } else { 1.0 });
+    let at = |chroma: f32| [l, base_a * (1.0 - sway) + hue.cos() * chroma, base_b * (1.0 - sway) + hue.sin() * chroma];
+    // 화면이 못 내는 색은 한 채널이 0 으로 잘려 색조가 틀어진다 — 낼 수 있는 데까지 옅게 한다. 민트가 어두운 데서 가장 먼저 걸린다.
+    let mut chroma = chroma;
+    while chroma > 0.004 && light_of(at(chroma)).iter().any(|v| !(0.0008..=1.0).contains(v)) { chroma *= 0.95; }
+    from_oklab(at(chroma), base[3])
 }
 
 /// 밝기와 색조가 눈에 보이는 대로 갈리는 색 공간(OKLab)으로.
@@ -753,17 +806,22 @@ fn to_oklab(c: [u8; 4]) -> [f32; 3] {
     ]
 }
 
-fn from_oklab([l, a, b]: [f32; 3], alpha: u8) -> [u8; 4] {
+/// 색 공간의 한 점을 빛의 양으로. 0..=1 을 벗어나면 화면이 못 내는 색이다.
+fn light_of([l, a, b]: [f32; 3]) -> [f32; 3] {
     let [l, m, s] = [
         l + 0.396_337_78 * a + 0.215_803_76 * b,
         l - 0.105_561_346 * a - 0.063_854_17 * b,
         l - 0.089_484_18 * a - 1.291_485_5 * b,
     ].map(|v| v * v * v);
-    let [r, g, b] = [
+    [
         4.076_741_7 * l - 3.307_711_6 * m + 0.230_969_94 * s,
         -1.268_438 * l + 2.609_757_4 * m - 0.341_319_38 * s,
         -0.004_196_086_3 * l - 0.703_418_6 * m + 1.707_614_7 * s,
-    ].map(|v| {
+    ]
+}
+
+fn from_oklab(lab: [f32; 3], alpha: u8) -> [u8; 4] {
+    let [r, g, b] = light_of(lab).map(|v| {
         let v = v.clamp(0.0, 1.0);
         let v = if v <= 0.003_130_8 { v * 12.92 } else { 1.055 * v.powf(1.0 / 2.4) - 0.055 };
         (v * 255.0).round() as u8
@@ -771,29 +829,39 @@ fn from_oklab([l, a, b]: [f32; 3], alpha: u8) -> [u8; 4] {
     [r, g, b, alpha]
 }
 
+fn ground(slot: usize) -> [u8; 4] {
+    match GROUNDS[slot].load(Ordering::Relaxed) {
+        // 팔레트가 아직 안 실렸다.
+        0 => [panel_bg(), titlebar_bg(), pane_base(), header_base()][slot],
+        packed => unpack(packed),
+    }
+}
+
 /// 방 목록이 앉는 사이드바 바탕.
-pub(crate) fn rooms_bg() -> [u8; 4] {
-    device_washed(panel_bg(), rooms_share())
+pub(crate) fn rooms_bg() -> [u8; 4] { ground(0) }
+
+/// 칸 둘레로 보이는 창 바탕. 사이드바와 한 색이면 경계가 사라져 더 어둡다.
+pub(crate) fn window_ground() -> [u8; 4] { ground(1) }
+
+/// 곁 기둥(칸 안내)의 바탕 — 물들었으면 사이드바와 같은 색이다.
+pub(crate) fn side_ground() -> [u8; 4] {
+    if tint_depth_of(rooms_bg()).is_some() { rooms_bg() } else { side_panel_bg() }
 }
 
-fn rooms_share() -> f32 {
-    if current_is_light() { 0.17 } else { 0.15 }
+/// 그 바탕이 기기 색으로 물든 것이면 고른 진하기.
+pub(crate) fn tint_depth_of(color: [u8; 4]) -> Option<u8> {
+    let washed = [(ground(0), panel_bg()), (ground(1), titlebar_bg())].iter().any(|(tinted, plain)| color == *tinted && tinted != plain);
+    washed.then(|| crate::device_tint::DeviceTint::unpacked(DEVICE_TINT.load(Ordering::Relaxed)).depth)
 }
 
-fn ground_share() -> f32 {
-    if current_is_light() { 0.11 } else { 0.10 }
-}
+/// 터미널 본문 바탕. 물들지 않은 팔레트 값은 [`pane_base`] 다.
+pub(crate) fn pane_bg() -> [u8; 4] { ground(2) }
 
-/// 그 색을 고르면 물들 사이드바와 창 바탕 — 설정의 예시 그림이 지금 보는 기기와 상관없이 같은 계산을 쓴다.
-pub(crate) fn device_grounds(tint: [u8; 4]) -> ([u8; 4], [u8; 4]) {
-    let light = current_is_light();
-    (washed(panel_bg(), tint, rooms_share(), light, false), washed(titlebar_bg(), tint, ground_share(), light, false))
-}
+/// 칸 머리 바탕.
+pub(crate) fn header_bg() -> [u8; 4] { ground(3) }
 
-/// 칸 둘레로 보이는 창 바탕. 사이드바와 한 색이면 경계가 사라져 조금 옅다.
-pub(crate) fn window_ground() -> [u8; 4] {
-    device_washed(titlebar_bg(), ground_share())
-}
+/// 그 색을 고르면 물들 바탕들 — 설정의 예시 그림이 지금 보는 기기와 상관없이 같은 계산을 쓴다.
+pub(crate) fn device_grounds(tint: [u8; 4]) -> Grounds { grounds_of(Some(tint), false) }
 
 /// 방 목록의 칸 바탕. 밝은 테마의 칸은 흰 쪽으로 떠오른다 — 글자색을 섞으면 바탕과 같은 회색이라 칸이 안 보인다.
 pub(crate) fn seat_ground(raised: f32) -> [u8; 4] {
@@ -803,7 +871,7 @@ pub(crate) fn seat_ground(raised: f32) -> [u8; 4] {
 
 /// 초점 없는 칸 바탕이 물러나는 색 — 창 바탕이다. 칸과 창 바탕이 같은 테마에서는 끝까지 올려도 그대로라, 그때는 조금 어둡게 간다.
 pub(crate) fn receded_ground() -> [u8; 4] {
-    recede_toward(pane_bg(), titlebar_bg())
+    recede_toward(pane_bg(), window_ground())
 }
 
 fn recede_toward(pane: [u8; 4], window: [u8; 4]) -> [u8; 4] {
@@ -825,7 +893,7 @@ fn is_light(bg: [u8; 4]) -> bool {
 /// 비교하는 값. `is_light` 판정과 같은 축을 쓰므로 `sync_claude_theme` 이 쓰는
 /// 명암과 절대 어긋나지 않는다.
 pub(crate) fn current_is_light() -> bool {
-    is_light(pane_bg())
+    is_light(pane_base())
 }
 
 /// 지금 팔레트가 서야 할 **창 테마**. OS 는 이 값 하나로 자기가 그리는 언저리를
@@ -1345,7 +1413,7 @@ pub fn set_accent(name: &str) {
     // 강조색은 팔레트 적용 경로(`apply_palette`)를 안 지난다 — 그래서 claude 쪽
     // 커스텀 테마도 여기서 따로 다시 구워야 한다. 안 그러면 강조색만 바꿨을 때
     // 터미널은 새 색인데 claude 는 옛 색으로 남는다.
-    crate::socket::write_claude_custom_theme(is_light(pane_bg()));
+    crate::socket::write_claude_custom_theme(current_is_light());
 }
 
 /// Apply persisted theme + accent from settings.json at launch.
@@ -1416,7 +1484,7 @@ fn apply_from_settings_inner(sync_claude_theme: bool) {
     let accent = s.get("accent").and_then(|x| x.as_str()).unwrap_or("blue");
     store_accent(accent);
     if sync_claude_theme {
-        crate::socket::write_claude_custom_theme(is_light(pane_bg()));
+        crate::socket::write_claude_custom_theme(current_is_light());
     }
     // KASATERM_SHAPE overrides the stored key so a silhouette can be previewed
     // (or screenshot-verified) without editing the live settings file — the
@@ -2251,8 +2319,8 @@ pub fn tokens_json() -> serde_json::Value {
         "min_contrast": min_contrast(),
         "palette": {
             "bg": css_hex(bg()),
-            "pane_bg": css_hex(pane_bg()),
-            "header_bg": css_hex(header_bg()),
+            "pane_bg": css_hex(pane_base()),
+            "header_bg": css_hex(header_base()),
             "sidebar_bg": css_hex(sidebar_bg()),
             "titlebar_bg": css_hex(titlebar_bg()),
             "side_panel_bg": css_hex(side_panel_bg()),
@@ -2318,21 +2386,23 @@ mod roster_tests {
     use super::*;
 
     #[test]
-    fn a_device_colour_tints_the_ground_without_changing_how_bright_it_is() {
+    fn each_device_colour_makes_a_ground_of_its_own() {
         let (dark, amber) = ([45, 48, 58, 255], [208, 154, 34, 255]);
         let sum = |c: [u8; 4]| c[..3].iter().map(|v| i32::from(*v)).sum::<i32>();
-        let plain = washed(dark, amber, 0.15, false, false);
-        assert!(plain[0] > plain[1] && plain[1] > plain[2], "노란 기기는 따뜻해진다: {plain:?}");
-        assert!((sum(plain) - sum(dark)).abs() < 40, "{plain:?}");
-        let glass = washed(dark, amber, 0.15, false, true);
-        assert!(glass[0] > plain[0], "유리에 묻히는 만큼 진하다: {glass:?}");
-        // 자동으로 배정하는 색끼리는 바탕만 봐도 어느 기기인지 갈린다.
-        let grounds: Vec<_> = crate::render::pane_identity::DEVICE_COLOR_PRESETS.iter().map(|(name, tint)| (name, washed(dark, *tint, 0.15, false, false))).collect();
-        for (i, (name, ground)) in grounds.iter().enumerate() {
-            assert!((sum(*ground) - sum(dark)).abs() < 40, "{name} 만 밝거나 어둡다: {ground:?}");
-            for (other, theirs) in &grounds[..i] {
-                let apart: i32 = (0..3).map(|c| (i32::from(ground[c]) - i32::from(theirs[c])).abs()).sum();
-                assert!(apart >= 16, "{name} 와 {other} 의 바탕이 비슷하다: {ground:?} {theirs:?}");
+        let tinted = washed(dark, amber, 0.86, 0.046, false);
+        assert!(tinted[0] > tinted[1] && tinted[1] >= tinted[2], "노란 기기는 따뜻해진다: {tinted:?}");
+        assert!(sum(tinted) < sum(dark), "본디 바탕보다 깊다: {tinted:?}");
+        assert_eq!(washed(dark, amber, 0.86, 0.0, false), dark, "진하기 0 은 본디 바탕이다");
+        // 자동으로 배정하는 색끼리는 바탕만 봐도 어느 기기인지 갈린다. 칸은 옅어서 사이드바만큼 벌어지지는 않는다.
+        for (level, chroma, least) in [(0.86, 0.046, 16), (0.80, 0.028, 8)] {
+            let grounds: Vec<_> = crate::render::pane_identity::DEVICE_COLOR_PRESETS.iter().map(|(name, tint)| (name, washed(dark, *tint, level, chroma, false))).collect();
+            for (i, (name, ground)) in grounds.iter().enumerate() {
+                assert!((to_oklab(*ground)[0] - to_oklab(grounds[0].1)[0]).abs() < 0.02, "{name} 만 밝거나 어둡다: {ground:?}");
+                assert!(ground[..3].iter().all(|v| *v > 0), "{name} 의 색이 잘렸다: {ground:?}");
+                for (other, theirs) in &grounds[..i] {
+                    let apart: i32 = (0..3).map(|c| (i32::from(ground[c]) - i32::from(theirs[c])).abs()).sum();
+                    assert!(apart >= least, "{name} 와 {other} 의 바탕이 비슷하다: {ground:?} {theirs:?}");
+                }
             }
         }
     }

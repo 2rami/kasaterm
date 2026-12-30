@@ -419,6 +419,8 @@ pub(crate) struct MachinesColRow {
     /// 모두 `waiting` 한 낱말로 뭉개므로, 주황으로 부를지는 이 칸이 가른다.
     /// 안 보내는 이전 버전 기계에서는 None.
     pub(crate) attention_kind: Option<String>,
+    /// 사람에게 묻는 말과 기다린 지 몇 초. 이전 버전 기기는 시간을 안 준다.
+    pub(crate) ask: Option<crate::room_row::Ask>,
     /// 오류로 멈춘 턴의 문구(그 기기 board 의 `error`). 사이드바 줄 둘째 줄이 「입력 대기」 대신 이것을 말한다.
     pub(crate) error: Option<String>,
     /// 원본 기기 칸에서 도는 프로그램 낱말(`/term/panes` 의 `program`) — 얼굴 없는 칸의 아이콘. 이전 버전 기기는 None.
