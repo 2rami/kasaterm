@@ -13,6 +13,7 @@ import '../server.dart';
 import '../status_style.dart';
 import '../student_art.dart';
 import '../student_walk.dart';
+import '../tab_peek.dart';
 import '../weather/card.dart';
 import '../weather/model.dart';
 import 'hub_drag.dart';
@@ -309,23 +310,31 @@ class HubCell extends StatefulWidget {
 }
 
 class _HubCellState extends State<HubCell> {
-  late int _page = _initialPage;
+  /// 손으로 넘긴 장. 없으면 [_first] 가 선다.
+  int? _turned;
 
-  int get _initialPage {
-    final a = widget.tabActive;
-    return a != null && a >= 0 && a < widget.tabs.length ? a : 0;
+  int get _page => _turned ?? _first(widget);
+
+  /// 넘기지 않았을 때 서는 장 — 앞 탭이 조용한데 뒤 탭이 부르면 그 탭이다. 앞 탭의 얼굴이 뒤 탭의 말을 대신하면 누가 부르는지 틀린다.
+  static int _first(HubCell cell) {
+    final a = cell.tabActive;
+    final front = a != null && a >= 0 && a < cell.tabs.length ? a : 0;
+    bool calls(Pane? p) => p != null && const {PaneSignal.yours, PaneSignal.trouble}.contains(paneSignalOf(p));
+    if (cell.tabs.isEmpty || calls(cell.tabs[front])) return front;
+    final caller = cell.tabs.indexWhere(calls);
+    return caller < 0 ? front : caller;
   }
 
   @override
   void didUpdateWidget(HubCell old) {
     super.didUpdateWidget(old);
     // 데스크톱에서 앞 탭이 바뀌면 따라간다 — 손으로 넘겨 둔 자리는 그때만 밀린다.
-    if (old.tabActive != widget.tabActive || old.tabs.length != widget.tabs.length) _page = _initialPage;
+    if (_first(old) != _first(widget) || old.tabs.length != widget.tabs.length) _turned = null;
   }
 
   void _flip(int dir) {
     final n = widget.tabs.length;
-    if (n > 1) setState(() => _page = (_page + dir + n) % n);
+    if (n > 1) setState(() => _turned = (_page + dir + n) % n);
   }
 
   @override
@@ -343,6 +352,7 @@ class _HubCellState extends State<HubCell> {
     // 점선은 못 본 끝남에 가려지지 않는다 — 말은 「완료」인데 뒤에서 아직 도는 칸이 쉬는 칸처럼 보인다.
     final alsoBehind = signal == PaneSignal.done && (p!.bgActive || behindTab);
     final corners = BorderRadius.circular(Look.cellRadius);
+    final next = tabbed && widget.online ? tabs[(_page + 1) % tabs.length] : null;
     final body = Material(
       color: Colors.transparent,
       child: InkWell(
@@ -363,9 +373,34 @@ class _HubCellState extends State<HubCell> {
                   child: child,
                 ),
               ),
-              child: KeyedSubtree(key: ValueKey('face-${p?.id ?? 'shell'}'), child: _content(context, p, signal)),
+              child: KeyedSubtree(
+                key: ValueKey('face-${p?.id ?? 'shell'}'),
+                child: next == null
+                    ? _content(context, p, signal)
+                    : LayoutBuilder(
+                        builder: (context, box) => Padding(
+                          padding: EdgeInsets.only(right: TabPeek.nookOf(box.maxWidth)),
+                          child: _content(context, p, signal),
+                        ),
+                      ),
+              ),
             ),
-            if (tabbed) Positioned(left: 0, right: 0, bottom: 3, child: _dots(scheme, tabs.length)),
+            if (tabbed) Positioned(left: 0, right: 0, bottom: 3, child: _dots(scheme, tabs)),
+            if (next != null)
+              Positioned.fill(
+                child: LayoutBuilder(
+                  builder: (context, box) => Align(
+                    alignment: Alignment.centerRight,
+                    child: TabPeek(
+                      key: ValueKey('peek-${next.id}'),
+                      server: widget.server,
+                      pane: next,
+                      nook: TabPeek.nookOf(box.maxWidth),
+                      onTurn: () => _flip(1),
+                    ),
+                  ),
+                ),
+              ),
           ],
         ),
       ),
@@ -571,21 +606,27 @@ class _HubCellState extends State<HubCell> {
     );
   }
 
-  Widget _dots(ColorScheme scheme, int count) => Row(
+  /// 몇 장 가운데 몇째인지. 부르거나 끝난 탭의 점은 그 색이다.
+  Widget _dots(ColorScheme scheme, List<Pane?> tabs) => Row(
     mainAxisAlignment: MainAxisAlignment.center,
     children: [
-      for (var i = 0; i < count; i++)
+      for (final (i, tab) in tabs.indexed)
         Container(
-          width: i == _page ? 6 : 4,
-          height: 3,
-          margin: const EdgeInsets.symmetric(horizontal: 1.5),
+          width: i == _page ? 8 : 4,
+          height: 4,
+          margin: const EdgeInsets.symmetric(horizontal: 1.75),
           decoration: BoxDecoration(
-            color: scheme.onSurface.withValues(alpha: i == _page ? 0.9 : 0.3),
+            color: _toneOf(tab, scheme) ?? scheme.onSurface.withValues(alpha: i == _page ? 0.88 : 0.4),
             borderRadius: BorderRadius.circular(2),
           ),
         ),
     ],
   );
+
+  Color? _toneOf(Pane? tab, ColorScheme scheme) {
+    final signal = tab == null || !widget.online ? null : paneSignalOf(tab, unseen: UnseenDone.of(context, tab));
+    return const {PaneSignal.yours, PaneSignal.trouble, PaneSignal.done}.contains(signal) ? signal!.tone(scheme) : null;
+  }
 }
 
 /// 몸통이 생기면 펴지고 없어지면 접힌다. 접히는 동안은 마지막 몸통이 눌리지 않게 남는다.
