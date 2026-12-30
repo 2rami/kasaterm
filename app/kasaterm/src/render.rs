@@ -2728,17 +2728,6 @@ impl App {
                             .map(|m| m.contains_key(&sid))
                             .unwrap_or(false)
                     });
-                // 원격 pane 이면 어느 기계인지 — 화면은 이 창이지만 학생은 저 기계에서
-                // 돈다. 배지가 없으면 로컬과 겉이 똑같아 「왜 반응이 없지」가 된다
-                // (2026-08-28 실측: 터널이 끊긴 원격 pane 을 로컬로 알고 입력했다).
-                let title_machine: Option<(String, String)> = self
-                    .ws
-                    .lock()
-                    .ok()
-                    .and_then(|w| w.active_pane.clone())
-                    .and_then(|id| pane_identities.get(&id))
-                    .filter(|identity| identity.machine.remote)
-                    .map(|identity| (identity.machine.name.clone(), identity.machine.label.clone()));
                 // 첫 실행 마법사가 떠 있는 동안은 뒤 칸 이름 대신 시작 안내가 제목이다.
                 let title_text: String = if onboarding_title {
                     crate::native_strings::text(crate::native_onboarding::TITLE).into_owned()
@@ -2824,14 +2813,13 @@ impl App {
                 // 오른쪽에 붙인다 — 잘리는 것보다 낫다.
                 // 포크/백그라운드 세션이면 이름 뒤에 dim 배지(⑂ = 분기 기호).
                 const BG_BADGE: &str = "  ⑂ bg";
-                let machine_badge = title_machine.as_ref().map(|(name, _)| format!("  ⇄ {name}"));
                 let gl = 14.0_f32;
                 let pad = 10.0_f32;
                 let ph = 26.0_f32;
                 let py = (title_h() - ph) / 2.0;
                 let isz = theme::ICON_SIZE;
-                let (tw, bw, mw) = if title_text.is_empty() {
-                    (0.0, 0.0, 0.0)
+                let (tw, bw) = if title_text.is_empty() {
+                    (0.0, 0.0)
                 } else {
                     (
                         g.measure_chrome_text(&title_text, chrome_font, true),
@@ -2840,16 +2828,12 @@ impl App {
                         } else {
                             0.0
                         },
-                        machine_badge
-                            .as_deref()
-                            .map(|b| g.measure_chrome_text(b, chrome_font, true))
-                            .unwrap_or(0.0),
                     )
                 };
                 let pw = if title_text.is_empty() {
                     0.0
                 } else {
-                    pad + gl + 7.0 + tw + bw + mw + pad
+                    pad + gl + 7.0 + tw + bw + pad
                 };
                 let win_w = win_px.0 / scale;
                 let right_lim = if sidebar_on_right { tbx - 12.0 } else { settings_title.map_or(win_w - 8.0, |(x, ..)| x - 12.0) };
@@ -2891,7 +2875,7 @@ impl App {
                 // 우선해 칩이 오른쪽 버튼들 밑으로 뻗는다.
                 let (title_text, tw, pw) = {
                     let avail = (right_lim - left_lim).max(0.0);
-                    let fixed = pad + gl + 7.0 + bw + mw + pad;
+                    let fixed = pad + gl + 7.0 + bw + pad;
                     if title_text.is_empty() || pw <= avail {
                         (title_text, tw, pw)
                     } else if avail - fixed <= 8.0 {
@@ -2976,21 +2960,6 @@ impl App {
                                 font_size: chrome_font,
                                 color: theme::text_mute(),
                                 bold: false,
-                                italic: false,
-                            },
-                        );
-                    }
-                    if let Some(b) = machine_badge.as_deref() {
-                        g.draw_text(
-                            tx + tw + bw,
-                            ty,
-                            b,
-                            gpu::DrawOpts {
-                                font_size: chrome_font,
-                                color: theme::enforce_contrast_at(
-                                    theme::text_dim(), theme::panel_bg(), 4.5,
-                                ),
-                                bold: true,
                                 italic: false,
                             },
                         );
@@ -3505,8 +3474,7 @@ impl App {
                 // 오른쪽 버튼 무리보다 **먼저** 그린다 — 그쪽은 x 를 오른쪽 끝에서
                 // 거꾸로 잡아 나가서, 나중에 그리면 칩 위에 겹친다.
                 // 탭 띠 헤더(터미널 pane 에 탭이 둘 이상)는 오른쪽에 단추 넷 대신 ⋮ 하나만 —
-                // 같은 항목이 ⋮ 메뉴에 다 있고, 탭 이름이 자리를 쓴다. 기기 칩도 여기선
-                // 안 그린다(2026-09-14 지시 「탭 안에 있을 때 기기 표시 없애고 단추는 ⋮ 로」).
+                // 같은 항목이 ⋮ 메뉴에 다 있고, 탭 이름이 자리를 쓴다.
                 let tab_strip = h.tabs.len() > 1
                     && !h.is_image && !h.is_web && !h.is_editor && !h.is_markdown;
                 let icon_size = theme::ICON_SIZE;
@@ -3546,7 +3514,7 @@ impl App {
                     set
                 };
                 // 칩 자리는 실제로 그릴 단추 무리의 폭에서 잰다. 단추 수를 넷으로 어림하던 때는
-                // 셋뿐인 터미널 칸에서 기기 칩이 「새 창」 단추에 걸쳤다(2026-12-16).
+                // 셋뿐인 터미널 칸에서 칩이 「새 창」 단추에 걸쳤다(2026-12-16).
                 let n_btn = action_set.len() as f32;
                 let abw = icon_size + 2.0;
                 let agap = 2.0;
@@ -3663,33 +3631,6 @@ impl App {
                             h.y + (PANE_HEADER_HEIGHT - font) / 2.0,
                             &label,
                             gpu::DrawOpts { font_size: font, color: theme::accent(), bold: true, italic: false },
-                        );
-                        chip_right = cx - 6.0;
-                    }
-                }
-                // 기기 칩은 다른 기기 칸에만 — 이 기기 칸은 사이드바가 이미 기기별로 묶어 보여 주므로 모든 칸에 같은
-                // 이름이 붙을 뿐이다(2026-12-21 「탭안에 기기 보여주는것도 의미가 있나」).
-                if let Some(identity) = pane_identities.get(&h.id).filter(|i| !tab_strip && i.machine.remote) {
-                    let machine = &identity.machine;
-                    let font = chrome_font - 1.0;
-                    let icon = 12.0;
-                    let pad = 6.0;
-                    let room = (chip_right - hx0 - 140.0 - pad * 2.0 - icon - 5.0)
-                        .max(0.0).min(156.0);
-                    let label = crate::info::fit_text(g, &machine.name, room, font, false);
-                    if !label.is_empty() {
-                        let cw = g.measure_chrome_text(&label, font, false) + pad * 2.0 + icon + 5.0;
-                        let ch = PANE_HEADER_HEIGHT - 8.0;
-                        let cx = chip_right - cw;
-                        let cy = h.y + 4.0;
-                        let fg = machine.foreground(hdr_bg);
-                        g.round_rect_stroke(cx, cy, cw, ch, 4.0, 1.0, fg);
-                        g.queue_icon(machine.icon(), cx + pad, cy + (ch - icon) / 2.0, icon, fg);
-                        g.draw_text(
-                            cx + pad + icon + 5.0,
-                            h.y + (PANE_HEADER_HEIGHT - font) / 2.0,
-                            &label,
-                            gpu::DrawOpts { font_size: font, color: fg, bold: false, italic: false },
                         );
                         chip_right = cx - 6.0;
                     }
